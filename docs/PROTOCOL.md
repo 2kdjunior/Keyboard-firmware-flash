@@ -1,0 +1,28 @@
+# Soul commands (raw HID)
+
+The keyboard enumerates as USB 1209:0001 "Soul 68 HE" with a raw HID interface on usage
+page 0xFFAB / usage 0xAB. It uses 64-byte reports with no report ID. Byte 0 is the
+command. The reply echoes it, or sends 0xFF when the command was refused. Every libhmk
+command (0-0xF0) works as upstream, so hmkconf can also configure the board. The Soul
+commands are listed below. Travel is 0-255 (0 = up, 255 = bottomed out); time is in ms
+unless noted.
+
+| ID | Name | In | Out |
+|---|---|---|---|
+| C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16) |
+| C1 | Get keys | profile, offset | up to 10 x key (6 bytes) |
+| C2 | Set keys | profile, offset, len <= 10, keys | - (refused if top + bottom dead zone > 200) |
+| C3 | Key Print | 0 stop / 1 start new | recording |
+| C4 | Stats | offset | up to 6 x 10 bytes: strokes u16, depth, depth sd, down speed, up speed, rest wobble, hold/4, intent fires, shallow fires |
+| C5 | Suggestions | offset | up to 7 x (ok, actuation, rt down, rt up, intent speed, intent point, intent lift, flags: 1 Ultra ok, 2 stricter) |
+| C6 | Apply | profile, 9-byte key bitmap, bit0 = also turn Intent on | keys changed |
+| C7 | Pairs | 0 get / 1 set + 4 x (a, b) | 4 x 11 bytes: a, b, changes u16, overlaps u16, avg overlap ms u16, avg gap ms u16, SOCD advice |
+| C8 | Reset Soul settings | - | - |
+| C9 | Apply SOCD | profile, pair slot, mode (0 off, 1 last input, 2 deeper key, 255 = advice) | mode written |
+| CA | Live | offset | up to 31 x (travel, bits: 0 pressed, 1 by intent, 2 moving fast, 3 bump guard) |
+
+Key (6 bytes): flags (1 Intent Trigger, 2 Key Print, 4 Ultra Click), top dead zone,
+bottom dead zone, intent speed (units/ms), intent point, intent lift.
+
+Settings are stored in the wear-levelled settings block at offset 12288: magic "SOUL",
+version 1, size, keys[4 profiles][68], pairs[4][2].

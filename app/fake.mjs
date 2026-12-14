@@ -1,0 +1,194 @@
+// A pretend Soul 68 HE, so the app can be tried (and tested) without the
+// keyboard. It answers the same 64-byte commands as the firmware. Its numbers
+// are made up: they only show what the pages look like.
+import { CMD, FLAG, SOCD } from "./protocol.mjs";
+import { BOARD } from "./board.js";
+
+export function fakeKeyboard() {
+  const N = BOARD.numKeys;
+  const P = BOARD.numProfiles;
+  const st = {
+    profile: 0,
+    act: [...Array(P)].map(() => [...Array(N)].map(() => [116, 0, 0, 0])),
+    soul: [...Array(P)].map(() => [...Array(N)].map(() => [FLAG.PRINT, 0, 0, 6, 8, 8])),
+    keymap: [...Array(P)].map(() => BOARD.defaultKeymap.map((l) => [...l])),
+    pairs: [[31, 33], [17, 32], [255, 255], [255, 255]],
+    rec: false, recStart: 0, recMs: 0,
+    rgb: [13, 0, 255, 210, 70, 0],
+    aks: [...Array(P)].map(() => []),
+    bumpTrips: 0,
+    t0: Date.now(),
+  };
+  const now = () => Date.now() - st.t0;
+  const recSeconds = () => (st.rec ? (now() - st.recStart) / 1000 : st.recMs / 1000);
+  // Made-up typing: the movement keys get the most strokes
+  const strokesFor = (k) => {
+    const busy = { 17: 6, 31: 9, 32: 4, 33: 9, 61: 3, 44: 2, 30: 1 }[k] || (k % 7 === 0 ? 1 : 0);
+    return Math.floor(recSeconds() * busy * 0.8);
+  };
+  const stats = (k) => {
+    const n = strokesFor(k);
+    if (!n) return [0, 0, 0, 0, 0, 0, 2 + (k % 3), 0, 0, 0];
+    const s = st.soul[st.profile][k];
+    const intentOn = s[0] & (FLAG.INTENT | FLAG.ULTRA);
+    const depth = 150 + ((k * 37) % 90);
+    const fires = intentOn ? Math.min(255, Math.floor(n * 0.7)) : 0;
+    return [n & 255, n >> 8, depth, 18 + (k % 9), 40 + (k % 30), 45 + (k % 25), 2 + (k % 3), 20 + (k % 15),
+      fires, k === 44 ? Math.floor(fires / 3) : 0];
+  };
+  const suggest = (k) => {
+    const s = stats(k);
+    const n = s[0] | (s[1] << 8);
+    if (n < 8) return [0, 73, 11, 11, 6, 8, 8, 0];
+    const depth = s[2], wob = s[6], down = s[4], up = s[5];
+    const ap = Math.max(8, Math.min(200, Math.max(wob + 11, Math.round((wob + 11 + depth / 3) / 2))));
+    const rt = Math.max(4, Math.min(36, Math.max(Math.floor(depth / 8), wob + 2)));
+    const rtUp = up > down ? Math.max(4, Math.floor((rt * 3) / 4)) : rt;
+    let itSpeed = Math.max(2, Math.min(60, Math.floor(down / 2)));
+    let itPoint = Math.max(6, Math.min(40, wob + 6));
+    let flags = 0;
+    if (s[8] >= 5 && s[9] * 5 > s[8]) {
+      itSpeed = Math.min(60, Math.floor((itSpeed * 3) / 2) + 1);
+      itPoint = Math.min(40, itPoint + 4);
+      flags |= 2;
+    } else if (wob + 2 <= 6) flags |= 1;
+    return [1, ap, rt, rtUp, itSpeed, itPoint, rtUp, flags];
+  };
+  const pairInfo = (p) => {
+    const [a, b] = st.pairs[p];
+    if (a === 255) return [255, 255, 0, 0, 0, 0, 0, 0, 0, 0, SOCD.UNKNOWN];
+    const changes = Math.floor(recSeconds() * (p === 0 ? 1.6 : 0.6));
+    const overlaps = Math.floor(changes * (p === 0 ? 0.45 : 0.1));
+    const ov = p === 0 ? 14 : 55;
+    let socd = SOCD.UNKNOWN;
+    if (changes >= 8) socd = overlaps * 4 < changes ? SOCD.NONE : ov >= 40 ? SOCD.DEEPER : SOCD.LAST;
+    return [a, b, changes & 255, changes >> 8, overlaps & 255, overlaps >> 8, ov, 0, 60, 0, socd];
+  };
+  // Live: a key or two moving now and then
+  const live = (k) => {
+    const t = now() / 1000;
+    const phase = (t * (0.7 + (k % 5) * 0.13) + k * 0.37) % 6;
+    const travel = phase < 0.35 ? Math.round(Math.sin((phase / 0.35) * Math.PI) * 230) : (k * 3) % 3;
+    const s = st.soul[st.profile][k];
+    const intentOn = s[0] & (FLAG.INTENT | FLAG.ULTRA);
+    const point = s[0] & FLAG.ULTRA ? 6 : s[4];
+    const pressed = intentOn ? travel >= point && phase < 0.3 : travel >= st.act[st.profile][k][0];
+    return [travel, (pressed ? 1 : 0) | (pressed && intentOn ? 2 : 0) | (phase < 0.12 && travel > 4 ? 4 : 0)];
+  };
+
+  return async (out) => {
+    await new Promise((r) => setTimeout(r, 2));
+    const r = new Uint8Array(64);
+    const id = out[0];
+    r[0] = id;
+    const refuse = () => { r[0] = 0xff; return r; };
+    switch (id) {
+      case CMD.FIRMWARE_VERSION: r[1] = 0x01; r[2] = 0x02; break;
+      case CMD.GET_PROFILE: r[1] = st.profile; break;
+      case CMD.BOOTLOADER: case CMD.REBOOT: case CMD.RECALIBRATE: break;
+      case CMD.FACTORY_RESET:
+        for (let p = 0; p < P; p++) for (let k = 0; k < N; k++) {
+          st.act[p][k] = [116, 0, 0, 0];
+          st.soul[p][k] = [FLAG.PRINT, 0, 0, 6, 8, 8];
+        }
+        break;
+      case CMD.GET_ACTUATION_MAP: {
+        const [p, off] = [out[1], out[2]];
+        if (p >= P || off >= N) return refuse();
+        for (let i = 0; i < Math.min(15, N - off); i++) r.set(st.act[p][off + i], 1 + i * 4);
+        break;
+      }
+      case CMD.SET_ACTUATION_MAP: {
+        const [p, off, len] = [out[1], out[2], out[3]];
+        if (p >= P || off + len > N || len > 15) return refuse();
+        for (let i = 0; i < len; i++) st.act[p][off + i] = [...out.slice(4 + i * 4, 8 + i * 4)];
+        break;
+      }
+      case CMD.GET_KEYMAP: {
+        const [p, l, off] = [out[1], out[2], out[3]];
+        if (p >= P || l >= BOARD.numLayers || off >= N) return refuse();
+        r.set(st.keymap[p][l].slice(off, off + 63), 1);
+        break;
+      }
+      case CMD.SET_KEYMAP: {
+        const [p, l, off, len] = [out[1], out[2], out[3], out[4]];
+        if (p >= P || l >= BOARD.numLayers || off + len > N) return refuse();
+        for (let i = 0; i < len; i++) st.keymap[p][l][off + i] = out[5 + i];
+        break;
+      }
+      case CMD.GET_RGB: r.set([...st.rgb.slice(0, 5), BOARD.effects.length, 255, st.rgb[5]], 1); break;
+      case CMD.SET_RGB: if (out[1] >= BOARD.effects.length) return refuse(); st.rgb = [...out.slice(1, 7)]; break;
+      case CMD.SOUL_INFO: {
+        r.set([83, 79, 85, 76, 1, N, P, 4, st.rec ? 1 : 0], 1);
+        const s = Math.floor(recSeconds());
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8], 10);
+        break;
+      }
+      case CMD.SOUL_GET_KEYS: {
+        const [p, off] = [out[1], out[2]];
+        if (p >= P || off >= N) return refuse();
+        for (let i = 0; i < Math.min(10, N - off); i++) r.set(st.soul[p][off + i], 1 + i * 6);
+        break;
+      }
+      case CMD.SOUL_SET_KEYS: {
+        const [p, off, len] = [out[1], out[2], out[3]];
+        if (p >= P || off >= N || len > 10 || len > N - off) return refuse();
+        for (let i = 0; i < len; i++) {
+          const k = [...out.slice(4 + i * 6, 10 + i * 6)];
+          if (k[1] + k[2] > 200) return refuse();
+          k[0] &= 7;
+          st.soul[p][off + i] = k;
+        }
+        break;
+      }
+      case CMD.KEY_PRINT:
+        if (out[1] === 1) { st.rec = true; st.recStart = now(); }
+        else if (out[1] === 0) { if (st.rec) st.recMs = now() - st.recStart; st.rec = false; }
+        else return refuse();
+        r[1] = st.rec ? 1 : 0;
+        break;
+      case CMD.KP_STATS:
+        for (let i = 0; i < Math.min(6, N - out[1]); i++) r.set(stats(out[1] + i), 1 + i * 10);
+        break;
+      case CMD.KP_SUGGEST:
+        for (let i = 0; i < Math.min(7, N - out[1]); i++) r.set(suggest(out[1] + i), 1 + i * 8);
+        break;
+      case CMD.KP_APPLY: {
+        const p = out[1];
+        let n = 0;
+        for (let k = 0; k < N; k++) {
+          if (!(out[2 + (k >> 3)] & (1 << (k & 7)))) continue;
+          const g = suggest(k);
+          if (!g[0]) continue;
+          st.act[p][k] = [g[1], g[2], g[3], 0];
+          const s = st.soul[p][k];
+          st.soul[p][k] = [s[0] | (out[11] & 1 ? FLAG.INTENT : 0), s[1], s[2], g[4], g[5], g[6]];
+          n++;
+        }
+        r[1] = n;
+        break;
+      }
+      case CMD.PAIRS:
+        if (out[1] === 1) for (let p = 0; p < 4; p++) st.pairs[p] = [out[2 + p * 2], out[3 + p * 2]];
+        for (let p = 0; p < 4; p++) r.set(pairInfo(p), 1 + p * 11);
+        break;
+      case CMD.APPLY_SOCD: {
+        let mode = out[3];
+        if (mode === SOCD.UNKNOWN) mode = pairInfo(out[2])[10];
+        if (mode === SOCD.UNKNOWN) return refuse();
+        st.aks[out[1]][out[2]] = mode;
+        r[1] = mode;
+        break;
+      }
+      case CMD.LIVE:
+        for (let i = 0; i < Math.min(31, N - out[1]); i++) r.set(live(out[1] + i), 1 + i * 2);
+        break;
+      case CMD.SOUL_RESET:
+        for (let k = 0; k < N; k++) st.soul[st.profile][k] = [FLAG.PRINT, 0, 0, 6, 8, 8];
+        break;
+      default:
+        return refuse();
+    }
+    return r;
+  };
+}

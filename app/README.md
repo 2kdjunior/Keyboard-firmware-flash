@@ -1,0 +1,26 @@
+# Soul 68 HE control app
+
+A page that runs on your own PC and talks to the keyboard over USB. Nothing is installed,
+and nothing leaves your computer: it listens on 127.0.0.1 only.
+
+1. Install Python 3 from python.org if you don't have it.
+2. Double-click `run.bat` (or run `python run.py`). It opens http://127.0.0.1:8768/.
+3. Use **Chrome or Edge**. Firefox can't talk to USB devices.
+4. Press **Connect the keyboard** and pick "Soul 68 HE".
+
+No keyboard with the new firmware yet? Press **Try it with a pretend keyboard**. Every page
+works against a built-in fake with made-up numbers.
+
+- **Key settings:** pick keys on the picture (shift-click for a run, or W A S D / All keys),
+  choose Actuation point, Rapid Trigger, Intent Trigger or Ultra Click, set the
+  millimetres and the dead zones, then press Save. Saving writes to the profile shown at the top.
+- **Key Print:** start a recording, play for 5 to 10 minutes, stop, then read the results.
+  Tick the keys you want and use the suggestions.
+- **SOCD:** Key Print's advice for A/D and W/S (and two pairs you choose), applied with one
+  click as a Null Bind.
+- **Live:** watch each key's travel, see which presses Intent Trigger fired, and see bump
+  guard trips.
+- **Keymap / Lighting / Keyboard:** remap keys, set the lighting, recalibrate, factory
+  reset, and **Open the MadLions updater** to load a firmware file (including the stock one).
+
+The millimetre figures assume 4.0 mm of key travel.

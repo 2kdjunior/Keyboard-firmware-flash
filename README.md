@@ -1,0 +1,62 @@
+# Soul 68 HE
+
+Custom firmware and a control app for the **MadLions MAD68 HE Limited** (USB 373B:105C,
+updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
+
+| | |
+|---|---|
+| `Soul68HE-v2.01.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
+| `docs/FLASHING.md` | how to put it on, and how to go back to stock |
+| `docs/NOT-TESTED.md` | what was checked and what was not |
+| `docs/PROTOCOL.md` | the raw HID commands the app uses |
+| `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |
+| `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3) plus board `mad68he-limited` and the Soul hooks |
+| `tools/` | `gen_board.py` (board tables from the stock file), `fwfile.py` (updater file), `fwtool68.py` (PC flasher), `gen_app_data.py` |
+
+## Features
+
+- **Per-key actuation point, Rapid Trigger (press / release sensitivity, continuous)**: from libhmk.
+- **Intent Trigger** (from Soul Mouse): a fast, deliberate press fires at a shallow intent
+  point. A finger resting or sinking slowly has to reach the key's actuation point (the firm
+  point). A quick lift lets go early, and pushing back down presses again; a steady hold
+  stays held. A press must be fast on two readings in a row, so a single noisy reading
+  can't fire a key.
+- **Ultra Click**: Intent Trigger with the intent point locked at 0.10 mm.
+- **Bump guard**: when 5 or more Intent keys move fast at the same moment (the desk was
+  knocked), only firm points count for 40 ms.
+- **Dead zones**: top and bottom, per key.
+- **Key Print** (our own take on a keystroke fingerprint): records per-key depth, speed
+  down and up, rest wobble, hold time, intent fires and shallow (probably unmeant) intent
+  fires, plus how A/D and W/S overlap. On the keyboard itself it suggests actuation, Rapid
+  Trigger and Intent Trigger numbers, flags keys that suit Ultra Click, makes Intent
+  stricter on keys that misfire, and advises an SOCD mode per pair. It keeps numbers only,
+  never what you typed, and only in RAM.
+- **SOCD** (libhmk Null Bind): last input wins / deeper key wins / off, written from Key
+  Print's advice in one click. It works on top of Intent Trigger: flick D while holding A,
+  and D fires at its intent point while A lets go at the same moment.
+- Keymap with 4 layers and 4 profiles, 52 lighting effects, Caps Lock and layer lights,
+  tap dance, macros and the rest of libhmk (configurable with hmkconf too).
+- Rescue rules: crash, hang, two failed starts, or Esc held at plug-in all go to the
+  MadLions updater. Nothing in this build can write the bootloader.
+
+## Building and checking
+
+    sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
+    # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
+    python3 build.py -k mad68he-limited
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.01.bin
+    make -C core test
+    pip install unicorn==2.1.1
+    cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin
+    python3 fw/keyboards/mad68he-limited/tests/check_mad68_emu.py build/mad68he-limited/firmware.elf
+    python3 fw/keyboards/mad68he-limited/tests/check_soul_emu.py build/mad68he-limited/firmware.elf
+    node app/tests/protocol_vs_firmware.mjs build/mad68he-limited/firmware.elf
+
+## Licence
+
+GPL-3.0-or-later, like the libhmk and unmad-firmware code it is built on (`LICENSE`).
+If you share the firmware file, share this source with it. Upstream:
+thienanbeou/unmad-firmware 65969e8 (`fw/UPSTREAM.txt`), which builds on peppapighs/libhmk.
+No MadLions, Tekkusai or Finalmouse code is included. The stock MadLions firmware file
+is your own backup, for going back to stock only. Don't redistribute it.
