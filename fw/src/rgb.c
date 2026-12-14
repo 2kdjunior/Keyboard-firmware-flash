@@ -55,6 +55,18 @@ typedef struct {
   uint8_t r, g, b;
 } rgb_t;
 
+#if defined(SOUL_BOARD_BLOCK)
+// The LED tables come from the board block the Soul HE program filled in
+#include "soul_board.h"
+_Static_assert(RGB_MATRIX_ROWS == SOUL_BOARD_ROWS &&
+                   RGB_MATRIX_COLS == SOUL_BOARD_MAX_COLS &&
+                   RGB_NUM_LEDS <= SOUL_BOARD_MAX_KEYS,
+               "board block LED table sizes");
+#define led_points soul_board.led_point
+#define led_flags soul_board.led_flag
+#define key_leds soul_board.key_led
+#define matrix_leds soul_board.led_matrix
+#else
 static const uint8_t led_points[RGB_NUM_LEDS][2] = RGB_LED_POINTS;
 static const uint8_t led_flags[RGB_NUM_LEDS] = RGB_LED_FLAGS;
 static const uint8_t key_leds[NUM_KEYS] = RGB_KEY_LEDS;
@@ -62,6 +74,7 @@ static const uint8_t matrix_leds[RGB_MATRIX_ROWS][RGB_MATRIX_COLS] =
     RGB_MATRIX_LEDS;
 
 _Static_assert(M_ARRAY_SIZE(key_leds) == NUM_KEYS, "RGB_KEY_LEDS size");
+#endif
 
 // QMK k_rgb_matrix_center
 static const uint8_t center_x = 112, center_y = 32;
@@ -1181,7 +1194,9 @@ void rgb_task(void) {
     }
   }
 #if defined(RGB_CAPS_LOCK_KEY)
-  if (!eeconfig->options.caps_indicator_disabled &&
+  if (RGB_CAPS_LOCK_KEY < NUM_KEYS &&
+      key_leds[RGB_CAPS_LOCK_KEY] < RGB_NUM_LEDS &&
+      !eeconfig->options.caps_indicator_disabled &&
       ((hid_get_led_state() & 0x02) || hid_caps_word_active())) {
     bitmap_set(lit, key_leds[RGB_CAPS_LOCK_KEY], true);
     shown[key_leds[RGB_CAPS_LOCK_KEY]] = hsv_to_rgb((hsv_t){

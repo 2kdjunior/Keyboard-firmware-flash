@@ -23,6 +23,9 @@
 #include "layout.h"
 #include "matrix.h"
 #include "soul.h"
+#if defined(SOUL_BOARD_BLOCK)
+#include "soul_board.h"
+#endif
 #include "tusb.h"
 #include "wear_leveling.h"
 #include "xinput.h"
@@ -33,6 +36,14 @@ int main(void) {
   timer_init();
   crc32_init();
   flash_init();
+
+#if defined(SOUL_BOARD_BLOCK)
+  // A generic build whose board block is empty, damaged or for another key
+  // count never scans anything: straight back to the MadLions updater, where
+  // the stock file (or a good build) can go on.
+  if (!soul_board_ok())
+    board_enter_bootloader();
+#endif
 
   // Initialize the persistent configuration
   wear_leveling_init();

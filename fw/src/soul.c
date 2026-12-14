@@ -52,6 +52,26 @@ uint32_t soul_now_us(void) {
 // Settings
 //--------------------------------------------------------------------+
 
+#if defined(SOUL_BOARD_BLOCK)
+// The movement keys come from the board block the Soul HE program filled in
+#include "soul_board.h"
+#undef SOUL_KEY_A
+#undef SOUL_KEY_D
+#undef SOUL_KEY_W
+#undef SOUL_KEY_S
+static uint8_t default_pairs[SOUL_NUM_PAIRS][2] = {
+    {255, 255}, {255, 255}, {255, 255}, {255, 255}};
+static void soul_fill_default_pairs(void) {
+  default_pairs[0][0] = soul_board.key_a;
+  default_pairs[0][1] = soul_board.key_d;
+  default_pairs[1][0] = soul_board.key_w;
+  default_pairs[1][1] = soul_board.key_s;
+  for (uint8_t p = 0; p < 2; p++)
+    if (default_pairs[p][0] >= NUM_KEYS || default_pairs[p][1] >= NUM_KEYS)
+      default_pairs[p][0] = default_pairs[p][1] = 255;
+}
+#else
+static void soul_fill_default_pairs(void) {}
 static const uint8_t default_pairs[SOUL_NUM_PAIRS][2] = {
 #if defined(SOUL_KEY_A) && defined(SOUL_KEY_D)
     {SOUL_KEY_A, SOUL_KEY_D},
@@ -66,6 +86,7 @@ static const uint8_t default_pairs[SOUL_NUM_PAIRS][2] = {
     {255, 255},
     {255, 255},
 };
+#endif
 
 static void soul_load_pairs(void) {
   for (uint8_t p = 0; p < SOUL_NUM_PAIRS; p++)
@@ -79,6 +100,7 @@ bool soul_reset(void) {
   for (uint32_t p = 0; p < NUM_PROFILES; p++)
     for (uint32_t i = 0; i < NUM_KEYS; i++)
       ok &= SOUL_WRITE(keys[p][i], &def, sizeof(def));
+  soul_fill_default_pairs();
   ok &= SOUL_WRITE(pairs, default_pairs, sizeof(default_pairs));
   const uint16_t size = sizeof(soul_settings_t);
   const uint16_t version = SOUL_SETTINGS_VERSION;
@@ -121,7 +143,10 @@ enum {
   SOUL_CMD_SOCD_STATE,
   SOUL_CMD_SOCD_SET,
   SOUL_CMD_SOCD_LIST,
+  SOUL_CMD_BOARD,
 };
+
+#define BOARD_PER_PACKET 56
 
 #define KEYS_PER_PACKET 10
 #define STATS_PER_PACKET 6
@@ -308,6 +333,12 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[16] = soul_bump.active;
     out[17] = SOUL_ULTRA_POINT;
     put16(&out[18], SOUL_TRAVEL_UM);
+    // [20] 1 = generic V1 build whose keys come from the board block (0xCE)
+#if defined(SOUL_BOARD_BLOCK)
+    out[20] = 1;
+#else
+    out[20] = 0;
+#endif
     return true;
   }
   case SOUL_CMD_GET_KEYS: {
@@ -522,6 +553,22 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
                                  (intent_state[k].pressed && intent_state[k].by_intent) << 1 |
                                  intent_state[k].fast << 2 | soul_bump.active << 3);
     }
+    return true;
+  }
+  case SOUL_CMD_BOARD: {
+    // in[1..2] offset -> [1..2] block size, [3] bytes sent, [4..] the bytes
+    // of the board block (include/soul_board.h). Size 0 = no block.
+#if defined(SOUL_BOARD_BLOCK)
+    const uint32_t size = sizeof(soul_board_t);
+    const uint32_t offset = in[1] | (uint32_t)in[2] << 8;
+    const uint32_t n = offset >= size ? 0 : M_MIN(size - offset, BOARD_PER_PACKET);
+    put16(&out[1], size);
+    out[3] = (uint8_t)n;
+    memcpy(&out[4], (const uint8_t *)&soul_board + offset, n);
+#else
+    put16(&out[1], 0);
+    out[3] = 0;
+#endif
     return true;
   }
   default:

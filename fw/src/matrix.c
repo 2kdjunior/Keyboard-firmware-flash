@@ -222,6 +222,9 @@ void matrix_scan(void) {
 
 #if defined(BOOTMAGIC_KEY)
 void matrix_bootmagic(void) {
+  // (On a board-block build the key comes from the block)
+  if (BOOTMAGIC_KEY >= NUM_KEYS)
+    return;
 #if defined(BOOTMAGIC_REL_MARGIN)
   // Compare with the other keys' rest level, so the check does not depend on
   // this board's absolute sensor levels

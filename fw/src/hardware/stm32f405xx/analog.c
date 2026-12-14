@@ -36,7 +36,13 @@ static const uint16_t channel_pins[] = {
 _Static_assert(M_ARRAY_SIZE(channel_pins) == ADC_NUM_CHANNELS,
                "Invalid number of ADC channels");
 
+#if defined(SOUL_BOARD_BLOCK)
+// Soul: the pin and matrix tables come from the board block, which the Soul HE
+// program fills in for each keyboard (see include/soul_board.h)
+#include "soul_board.h"
+#endif
 #if ADC_NUM_MUX_INPUTS > 0
+#if !defined(SOUL_BOARD_BLOCK)
 // ADC channels connected to each multiplexer input
 static const uint8_t mux_input_channels[] = ADC_MUX_INPUT_CHANNELS;
 
@@ -61,6 +67,8 @@ _Static_assert(M_ARRAY_SIZE(mux_select_pins) == ADC_NUM_MUX_SELECT_PINS,
 static const uint16_t mux_input_matrix[][ADC_NUM_MUX_INPUTS] =
     ADC_MUX_INPUT_MATRIX;
 
+#endif
+
 #if defined(ADC_MUX_ONE_HOT)
 // One select line is active at a time (a column scan), one state per line
 #define ADC_MUX_NUM_STATES ADC_NUM_MUX_SELECT_PINS
@@ -76,8 +84,30 @@ static const uint16_t mux_input_matrix[][ADC_NUM_MUX_INPUTS] =
 #define ADC_MUX_NUM_STATES (1 << ADC_NUM_MUX_SELECT_PINS)
 #endif
 
+#if !defined(SOUL_BOARD_BLOCK)
 _Static_assert(M_ARRAY_SIZE(mux_input_matrix) == ADC_MUX_NUM_STATES,
                "Invalid number of multiplexer select pins");
+#endif
+
+#if defined(SOUL_BOARD_BLOCK)
+#define MUX_COLS ((uint32_t)soul_board.num_cols)
+#define MUX_PORT(i) ((GPIO_TypeDef *)(GPIOA_BASE + 0x400u * soul_board.col_port[i]))
+#define MUX_PIN(i) ((uint16_t)(1u << soul_board.col_pin[i]))
+#define MUX_CH(i) (soul_board.row_channel[i])
+#define MUX_KEY(c, i) ((uint16_t)(soul_board.matrix[c][i] < NUM_KEYS ? soul_board.matrix[c][i] + 1 : 0))
+#if defined(ADC_MUX_ONE_HOT)
+#define MUX_STATES MUX_COLS
+#else
+#error "the Soul board block needs a one-hot column scan"
+#endif
+#else
+#define MUX_COLS ADC_NUM_MUX_SELECT_PINS
+#define MUX_PORT(i) (mux_select_ports[i])
+#define MUX_PIN(i) (mux_select_pins[i])
+#define MUX_CH(i) (mux_input_channels[i])
+#define MUX_KEY(c, i) (mux_input_matrix[c][i])
+#define MUX_STATES ADC_MUX_NUM_STATES
+#endif
 
 /**
  * @brief Drive the select lines for a multiplexer state
@@ -89,14 +119,14 @@ _Static_assert(M_ARRAY_SIZE(mux_input_matrix) == ADC_MUX_NUM_STATES,
 static void analog_mux_select(uint32_t state) {
 #if defined(ADC_MUX_ONE_HOT)
   // Release every line before driving the new one, so two never overlap
-  for (uint32_t i = 0; i < ADC_NUM_MUX_SELECT_PINS; i++)
-    HAL_GPIO_WritePin(mux_select_ports[i], mux_select_pins[i],
+  for (uint32_t i = 0; i < MUX_COLS; i++)
+    HAL_GPIO_WritePin(MUX_PORT(i), MUX_PIN(i),
                       ADC_MUX_LINE_INACTIVE);
-  HAL_GPIO_WritePin(mux_select_ports[state], mux_select_pins[state],
+  HAL_GPIO_WritePin(MUX_PORT(state), MUX_PIN(state),
                     ADC_MUX_LINE_ACTIVE);
 #else
-  for (uint32_t i = 0; i < ADC_NUM_MUX_SELECT_PINS; i++)
-    HAL_GPIO_WritePin(mux_select_ports[i], mux_select_pins[i],
+  for (uint32_t i = 0; i < MUX_COLS; i++)
+    HAL_GPIO_WritePin(MUX_PORT(i), MUX_PIN(i),
                       (GPIO_PinState)((state >> i) & 1));
 #endif
 }
@@ -175,7 +205,7 @@ void analog_init(void) {
   for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++) {
     GPIO_InitTypeDef gpio_init = {0};
 
-    channel_config.Channel = mux_input_channels[i];
+    channel_config.Channel = MUX_CH(i);
     channel_config.SamplingTime = ADC_NUM_SAMPLE_CYCLES;
     for (uint32_t s = 0; s < ADC_OVERSAMPLE; s++) {
       channel_config.Rank = s * ADC_NUM_MUX_INPUTS + i + 1;
@@ -183,29 +213,29 @@ void analog_init(void) {
         board_error_handler();
     }
 
-    gpio_init.Pin = channel_pins[mux_input_channels[i]];
+    gpio_init.Pin = channel_pins[MUX_CH(i)];
     gpio_init.Mode = GPIO_MODE_ANALOG;
     gpio_init.Pull = GPIO_NOPULL;
-    HAL_GPIO_Init(channel_ports[mux_input_channels[i]], &gpio_init);
+    HAL_GPIO_Init(channel_ports[MUX_CH(i)], &gpio_init);
   }
 
   // Initialize multiplexer select pins
-  for (uint32_t i = 0; i < ADC_NUM_MUX_SELECT_PINS; i++) {
+  for (uint32_t i = 0; i < MUX_COLS; i++) {
     GPIO_InitTypeDef gpio_init = {0};
 
-    gpio_init.Pin = mux_select_pins[i];
+    gpio_init.Pin = MUX_PIN(i);
     gpio_init.Mode = GPIO_MODE_OUTPUT_PP;
     gpio_init.Pull = GPIO_NOPULL;
     gpio_init.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     // Set the level before switching the pin to output, so no line glitches
     // active while the others are configured
 #if defined(ADC_MUX_ONE_HOT)
-    HAL_GPIO_WritePin(mux_select_ports[i], mux_select_pins[i],
+    HAL_GPIO_WritePin(MUX_PORT(i), MUX_PIN(i),
                       ADC_MUX_LINE_INACTIVE);
 #else
-    HAL_GPIO_WritePin(mux_select_ports[i], mux_select_pins[i], GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(MUX_PORT(i), MUX_PIN(i), GPIO_PIN_RESET);
 #endif
-    HAL_GPIO_Init(mux_select_ports[i], &gpio_init);
+    HAL_GPIO_Init(MUX_PORT(i), &gpio_init);
   }
   analog_mux_select(0);
 #endif
@@ -301,7 +331,7 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
   if (hadc == &adc_handle) {
 #if ADC_NUM_MUX_INPUTS > 0
     for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++) {
-      const uint16_t key = mux_input_matrix[current_mux_channel][i];
+      const uint16_t key = MUX_KEY(current_mux_channel, i);
       if (key) {
         uint32_t sum = 0;
         for (uint32_t s = 0; s < ADC_OVERSAMPLE; s++)
@@ -322,7 +352,7 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
 #endif
 
 #if ADC_NUM_MUX_INPUTS > 0
-    current_mux_channel = (uint8_t)((current_mux_channel + 1) % ADC_MUX_NUM_STATES);
+    current_mux_channel = (uint8_t)((current_mux_channel + 1) % MUX_STATES);
     // We initialize all the ADC values when we have gone through all the
     // multiplexer input channels.
     adc_initialized |= (current_mux_channel == 0);

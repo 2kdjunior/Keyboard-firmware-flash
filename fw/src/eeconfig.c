@@ -26,7 +26,11 @@ static eeconfig_calibration_t default_calibration = DEFAULT_CALIBRATION;
 #if defined(RGB_NUM_LEDS)
 static const eeconfig_rgb_t default_rgb = DEFAULT_RGB;
 #endif
-#if defined(DEFAULT_KEYMAP)
+#if defined(SOUL_BOARD_BLOCK)
+// The default keymap comes from the board block the Soul HE program filled in
+#include "soul_board.h"
+_Static_assert(NUM_LAYERS <= SOUL_BOARD_LAYERS, "board block layers");
+#elif defined(DEFAULT_KEYMAP)
 // The same keymap for every profile
 static const uint8_t default_keymap[NUM_LAYERS][NUM_KEYS] = DEFAULT_KEYMAP;
 #else
@@ -57,7 +61,11 @@ _Static_assert(M_ARRAY_SIZE(default_advanced_keys) <= NUM_ADVANCED_KEYS,
 #endif
 
 const eeconfig_profile_t *eeconfig_default_profile(uint8_t profile) {
-#if defined(DEFAULT_KEYMAP)
+#if defined(SOUL_BOARD_BLOCK)
+  (void)profile;
+  for (uint32_t l = 0; l < NUM_LAYERS; l++)
+    memcpy(default_profile.keymap[l], soul_board.keymap[l], NUM_KEYS);
+#elif defined(DEFAULT_KEYMAP)
   (void)profile;
   memcpy(default_profile.keymap, default_keymap, sizeof(default_profile.keymap));
 #else
