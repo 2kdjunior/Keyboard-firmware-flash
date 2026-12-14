@@ -113,7 +113,7 @@ export function checkFirmwareFile(bytes, name = "") {
   if (header && !header.ok) return { level: "no", verdict: "Not usable: this copy of the file is damaged. Save it again.", lines };
   if (known && known.status === "ready") return { level: "ready", verdict: `Supported now: ${known.name}. The Soul firmware for it is in this program.`, lines, keyboard: known };
   if (lay?.family === "v1" && header && header.app[0] === MADLIONS_VID)
-    return { level: "usable", verdict: "Usable: same chip, bootloader and updater as the supported MAD68 HE Limited. Its wiring can be read from this file, so a Soul build can be made. Send this file (or the info file).", lines, keyboard: known };
+    return { level: "usable", verdict: "Usable: same chip, bootloader and updater as the supported MAD68 HE Limited. Soul HE reads its wiring from this file and builds Soul for it (auto-build).", lines, keyboard: known };
   if (lay?.family === "v2")
     return { level: "later", verdict: "Possible later: the newer MadLions V2 chip. Open firmware exists for it; the Soul features still have to be ported.", lines, keyboard: known };
   return { level: "research", verdict: "Needs a closer look: a readable program, but not a layout this program knows yet. Send the file to check.", lines, keyboard: known };

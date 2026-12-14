@@ -47,6 +47,8 @@ the MAD60. Both are fixed.
 | Bump guard (5 keys, 40 ms) | A first guess | Raise or lower it if it trips while you play (the Live tab counts trips) |
 | hub.f.gg taking the file | The file is built exactly like the stock one, but the page itself wasn't run | Use `tools/fwtool68.py flash` instead |
 | `fwtool68.py` on the 2027 bootloader | Written for the MAD60 HE's updater (same MadLions family); its self-test passes | Use hub.f.gg |
+| Auto-build on any real keyboard | Only one real MadLions V1 stock file was available (the 105C). Built from it, the Soul V1 file behaves exactly like the hand-made Soul 68 HE in every emulator check; a made-up 66-key board (columns reversed, rows swapped) reads every key from the right pins in the emulator. Other boards' stock files may hold their tables in a shape the reader doesn't expect | The program refuses (it says which table it couldn't find or which two disagree) and nothing is installed. If it installs and a key is wrong, the key test shows it and one button puts the stock file back; holding Esc at plug-in also opens the updater |
+| WS2812 lights on PC9 on every V1 board | True for the 105C and the MAD60 HE V1; assumed for the rest | Lights stay dark; keys are not affected |
 | 8 kHz polling | This build is the tested unmad setup: full-speed USB at 1 kHz | Nothing breaks; it just isn't 8 kHz yet |
 
 ## Names

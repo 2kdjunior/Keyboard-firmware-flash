@@ -1,6 +1,6 @@
 // Soul 68 HE control app: the keyboard's raw HID protocol (64-byte reports
 // on usage page 0xFFAB). libhmk commands 0-0xF0 plus the Soul commands
-// 0xC0-0xCD (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
+// 0xC0-0xCE (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
 // in Node against the pretend keyboard.
 
 export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
@@ -14,6 +14,7 @@ export const CMD = {
   SOUL_INFO: 0xC0, SOUL_GET_KEYS: 0xC1, SOUL_SET_KEYS: 0xC2, KEY_PRINT: 0xC3,
   KP_STATS: 0xC4, KP_SUGGEST: 0xC5, KP_APPLY: 0xC6, PAIRS: 0xC7, SOUL_RESET: 0xC8,
   APPLY_SOCD: 0xC9, LIVE: 0xCA, SOCD_STATE: 0xCB, SOCD_SET: 0xCC, SOCD_LIST: 0xCD,
+  BOARD: 0xCE,
 };
 export const FLAG = { INTENT: 1, PRINT: 2, ULTRA: 4 };
 export const SOCD = { NONE: 0, LAST: 1, DEEPER: 2, FIRST: 3, SECOND: 4, NEUTRAL: 5, OTHER: 6, UNKNOWN: 255 };
@@ -67,7 +68,26 @@ export class Keyboard {
       recordSeconds: r[10] | (r[11] << 8) | (r[12] << 16) | (r[13] << 24),
       bumpTrips: r[14] | (r[15] << 8), bumpActive: !!r[16], ultraPoint: r[17],
       travelUm: r[18] | (r[19] << 8),
+      boardBlock: r[20] === 1, // Soul V1 build: keys come from the board block (boardBlock())
     };
+  }
+
+  // The Soul V1 board block, whole (see app/boardpatch.mjs parseBlock)
+  async boardBlock() {
+    const parts = [];
+    let size = 0, got = 0;
+    do {
+      const r = await this.cmd(CMD.BOARD, got & 255, got >> 8);
+      size = r[1] | (r[2] << 8);
+      if (!size || !r[3]) break;
+      parts.push(r.slice(4, 4 + r[3]));
+      got += r[3];
+    } while (got < size);
+    if (!size) return null;
+    const out = new Uint8Array(size);
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
   }
 
   async profile() { return (await this.cmd(CMD.GET_PROFILE))[1]; }

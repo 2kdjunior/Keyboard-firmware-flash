@@ -23,6 +23,10 @@ unless noted.
 | CB | SOCD state | profile | 4 x (a, b, SOCD on the keyboard now for each Key Print pair, mode as CC; 6 = a behaviour set elsewhere) |
 | CC | Set SOCD | profile, first key, second key, mode (0 off, 1 last key pressed wins, 2 deeper key wins, 3 first key wins, 4 second key wins, 5 neither), replace (1 = take the keys out of other pairs) | result (0 ok, 1 a key is in another pair, 2 a key has another advanced key, 3 no free slot, 4 bad input), clashing pair |
 | CD | List SOCD | profile, offset | total, count, then up to 20 x (first key, second key, mode) |
+| CE | Board block (2.05) | offset (u16 LE) | block size (u16 LE, 0 = not a Soul V1 build), bytes sent (up to 56), then the bytes of `soul_board_t` (fw/include/soul_board.h) from that offset |
+
+INFO (C0) byte 20 is 1 on a Soul V1 (auto-build) firmware: the app then reads the board block
+with CE and draws that keyboard instead of the MAD68 HE Limited.
 
 SOCD is a libhmk Null Bind on layer 0 (first key = primary). A key can be in one advanced
 key per layer, so a pair that shares a key with another pair clashes; with replace the

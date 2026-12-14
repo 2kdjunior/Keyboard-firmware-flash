@@ -104,6 +104,8 @@
   .dev .st { font-weight:600; margin:2px 0 6px; }
   .dev.ready .st { color:var(--ok); } .dev.family .st, .dev.later .st { color:var(--warn); } .dev.no .st { color:var(--dim); }
   .dev small { color:var(--dim); display:block; }
+  .k.tested { outline:2px solid var(--ok); outline-offset:-2px; }
+  #autolist li.bad { color:var(--bad, #e06c6c); } #autolist li.warn { color:var(--warn); }
   .bar { height:10px; border-radius:6px; background:#0f1218; border:1px solid var(--line); overflow:hidden; margin:8px 0; }
   .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
   .notice { border:1px solid #6a5a2c; color:var(--warn); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
@@ -125,6 +127,16 @@
   <section id="home" aria-labelledby="hometitle">
     <h2 id="hometitle">Your keyboard</h2>
     <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
+    <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
+      <h4 id="autotitle">Build Soul for this keyboard</h4>
+      <p class="note" style="margin:0" id="autowhat"></p>
+      <ul id="autolist"></ul>
+      <div class="row">
+        <button id="autoinstall" class="primary" disabled>Install Soul on it</button>
+        <label class="small" style="width:auto"><input type="file" id="autofile" accept=".bin" class="hidden"><button id="autopick" type="button">Use another stock file…</button></label>
+        <button id="autocancel">Close</button>
+      </div>
+    </section>
     <div id="flashbox" class="hidden">
       <b id="flashtitle">Installing</b>
       <div class="bar"><i id="flashbar"></i></div>
@@ -155,6 +167,15 @@
   </section>
 
   <div id="settings" class="hidden">
+  <section id="keytest" class="auto hidden" aria-labelledby="keytesttitle">
+    <h4 id="keytesttitle">Test every key</h4>
+    <p class="note" style="margin:0">Soul was set up for this keyboard from its own stock firmware. Press every key once: each one turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p>
+    <p style="margin:8px 0 0"><b id="keytestcount">0 keys seen</b></p>
+    <div class="row">
+      <button id="keytestdone" class="primary">All keys work</button>
+      <button id="keytestback" class="danger">Put the stock firmware back</button>
+    </div>
+  </section>
   <section id="importbox" class="auto hidden" aria-labelledby="importtitle">
     <h4 id="importtitle">Your MadLions settings</h4>
     <p class="note" style="margin:0" id="importwhen"></p>
@@ -351,9 +372,10 @@
     <div class="row"><button id="recal" disabled>Recalibrate the keys</button><span style="color:var(--dim)">Take your hands off the keyboard first.</span></div>
     <div class="row"><button id="updater" class="danger" disabled>Open the MadLions updater</button><span style="color:var(--dim)">The keyboard stops typing and waits for a firmware file in the MadLions web updater.</span></div>
     <div class="row"><button id="importagain" disabled>Bring my MadLions settings across</button><span style="color:var(--dim)" id="importagainnote">Read from the keyboard before Soul was installed.</span></div>
+    <div class="row"><button id="keytestopen" disabled>Test every key</button><span style="color:var(--dim)">Press each key once and watch it turn green.</span></div>
     <div class="row"><button id="freset" class="danger" disabled>Factory reset</button><span style="color:var(--dim)">Every profile, key setting and the keymap back to default.</span></div>
     <details><summary>Going back to the stock MadLions firmware</summary>
-      <p class="note" style="margin-top:8px">Press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file, <code>MAD68HE-Limited-105C-stock-v1.01.bin</code>, in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
+      <p class="note" style="margin-top:8px">On the home page above, <b>Put the stock MadLions firmware back</b> does it in one go. By hand: press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file (<span id="stockname">MAD68HE-Limited-105C-stock-v1.01.bin</span>) in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
     </details>
   </section>
   </div>
@@ -367,10 +389,16 @@ import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_U
 import { BOARD } from "./board.js";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
 import { checkFirmwareFile } from "./fwcheck.mjs";
+import { readStockBoard } from "./boardread.mjs";
+import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
+import { FIRMWARE_V1 } from "./devices.mjs";
 
 const $ = (id) => document.getElementById(id);
 const U = 52; // pixels per key unit
-const N = BOARD.numKeys;
+let N = BOARD.numKeys;
+// The MAD68 HE Limited's board, kept for building other boards' keymaps and
+// to go back to when a Soul 68 HE is connected after a Soul V1 board
+const BASE_BOARD = JSON.parse(JSON.stringify(BOARD));
 let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
 let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend = false;
 let kcName = new Map();
@@ -390,12 +418,13 @@ function label(kc) {
   if (n in short) return short[n];
   return n.length <= 2 ? n.toUpperCase() : n[0].toUpperCase() + n.slice(1);
 }
-const keyName = (k) => label((keymap[0] || BOARD.defaultKeymap[0])[k]) || (k === 61 ? "Space" : "#" + k);
+const keyName = (k) => { const c = (keymap[0] || BOARD.defaultKeymap[0])[k]; return label(c) || (c === 42 ? "Space" : "#" + (k + 1)); };
 
 // Keyboard drawing
 const keyEls = [];
-(function draw() {
+function drawKeyboard() {
   const el = $("kb");
+  el.innerHTML = ""; keyEls.length = 0;
   let y = 0, maxX = 0;
   for (const row of BOARD.layout) {
     let x = 0;
@@ -416,7 +445,8 @@ const keyEls = [];
     y += 1;
   }
   el.style.width = maxX * U + "px"; el.style.height = y * U + "px";
-})();
+}
+drawKeyboard();
 
 // How a press fires (one of three) and whether Rapid Trigger is on: a key
 // can have Rapid Trigger together with Intent Trigger or Ultra Click
@@ -507,7 +537,7 @@ function pick(k, range) {
 }
 document.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click", () => {
   const v = b.dataset.sel;
-  sel = new Set(v === "all" ? [...Array(N).keys()] : v === "wasd" ? [17, 31, 32, 33] : []);
+  sel = new Set(v === "all" ? [...Array(N).keys()] : v === "wasd" ? BOARD.pairs.flat().filter((k) => k < N) : []);
   paintKeys(); fillKeyPanel(); drawSocd();
 }));
 
@@ -920,7 +950,7 @@ function supportedList() {
   const uniq = (a) => [...new Set(a)];
   $("supported").innerHTML = [
     ["Supported now", groups.ready],
-    ["Same family, can be added once its own stock file is read", groups.family],
+    ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
     ["Newer chip (8000 Hz), possible later", groups.later],
   ].map(([t, l]) => `<p class="note" style="margin:0 0 6px"><b style="color:var(--text)">${t}:</b> ${uniq(l).join(", ")}</p>`).join("") +
     `<p class="note" style="margin:0">Other MadLions boards (Pro, Light, R, FIRE68, NANO68, Z60/Z68, MAG68) have not been checked. Wooting: ${OTHER_VENDORS[0x31e3].note}</p>`;
@@ -942,10 +972,19 @@ async function scan() {
     div.className = "dev " + k.status;
     const fw = FIRMWARE[k.kind === "soul" ? 0x105c : k.pid];
     let state = "", actions = [];
-    if (k.kind === "soul") {
+    if (k.kind === "soul" && BOARD.generic && kb) {
+      const stockFile = loadStockFile(BOARD.stockPid);
+      state = `The Soul firmware is on it, set up for the ${BOARD.name} from its own stock firmware. Its settings are below.`;
+      if (stockFile) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
+      else actions.push(["Put the stock MadLions firmware back…", () => pickFile(k)]);
+      if (stockFile) actions.push([`Rebuild and reinstall Soul ${FIRMWARE_V1.version}`, () => autoStart(k, stockFile, true)]);
+    } else if (k.kind === "soul") {
       state = kb ? "The Soul firmware is on it. Its settings are below." : "Soul firmware found.";
       if (fw) actions.push([`Reinstall Soul firmware ${fw.version}`, () => install(k, null)]);
       actions.push(["Put the stock MadLions firmware back…", () => pickFile(k)]);
+    } else if (k.kind === "stock" && k.status === "family") {
+      state = "Soul can be built for it from its own stock firmware: the program reads the keyboard's wiring out of that file, checks it, and only then installs.";
+      actions.push(["Build Soul for this keyboard", () => autoStart(k)]);
     } else if (k.kind === "stock") {
       state = STATUS_TEXT[k.status] + ".";
       if (k.status === "ready" && fw) {
@@ -956,7 +995,8 @@ async function scan() {
     } else if (k.kind === "updater") {
       state = "It is in update mode (the MadLions updater is waiting for a file). " + (k.status === "ready" ? "" : STATUS_TEXT[k.status] + ".");
       if (k.status === "ready" && fw) actions.push([`Install ${fw.name} ${fw.version}`, () => install(k, null)]);
-      if (k.status === "ready") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
+      if (k.status === "family" && loadStockFile(k.pid)) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
+      if (k.status === "ready" || k.status === "family") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
     } else state = STATUS_TEXT[k.status] + ".";
     if (desktop && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID)
       actions.push(["Save its stock firmware", () => backupStock(k)]);
@@ -1023,9 +1063,16 @@ async function waitFor(match, ms) {
 }
 
 // Install a firmware file (or the bundled Soul file) on keyboard k
+// The MadLions keyboard a file must be for: a Soul keyboard is the board its
+// firmware was built for; a family board only takes a file given to it
+function targetFor(k) {
+  if (k.kind === "soul") return KEYBOARDS.find((x) => x.pid === (BOARD.generic ? BOARD.stockPid : 0x105c));
+  return KEYBOARDS.find((x) => x.pid === k.pid && (x.status === "ready" || (x.status === "family")));
+}
 async function install(k, bytes) {
-  const target = KEYBOARDS.find((x) => x.status === "ready" && (k.kind === "soul" ? x.pid === 0x105c : x.pid === k.pid));
+  const target = targetFor(k);
   if (!target) throw new Error("This keyboard is not supported yet.");
+  if (!bytes && target.status !== "ready") throw new Error("This keyboard needs Soul built for it first: press Build Soul for this keyboard.");
   if (!bytes) {
     const fw = FIRMWARE[target.pid];
     bytes = desktop ? await desktop.readBundled(fw.file) : new Uint8Array(await (await fetch(fw.file)).arrayBuffer());
@@ -1048,7 +1095,7 @@ async function install(k, bytes) {
     } else {
       if (!savedStock(k.productId)) {
         flashShow(true, `Installing ${file.version}`, 0, "Reading your MadLions settings so Soul can start with them");
-        try { await readStockSettings(k); }
+        try { await readStockSettings(k, false, auto && auto.pid === k.productId ? auto.read.slots : BOARD.stockSlot); }
         catch (e) { if (!confirm(`Your MadLions settings could not be read (${e.message}).\n\nInstall anyway? You would set actuation, Rapid Trigger and the rest again in Soul.`)) { busy = false; flashShow(false); return; } }
         flashShow(true, `Installing ${file.version}`, 0, "Switching the keyboard to update mode");
       }
@@ -1076,7 +1123,7 @@ async function install(k, bytes) {
   status(back ? `Done: firmware ${file.version} is on the ${target.name}.` : `Written. If the keyboard does not start by itself, unplug it and plug it back in.`, "ok");
   await scan();
   if (back && back.vendorId === SOUL_USB.vendorId)
-    start(await webHidTransport(back), false, back).then(() => status(`Done: firmware ${file.version} is on the ${target.name}, and its settings are below.`, "ok")).catch(() => {});
+    start(await webHidTransport(back), false, back).then(() => { status(`Done: firmware ${file.version} is on the ${target.name}, and its settings are below.`, "ok"); return scan(); }).catch((e) => status(e.message, "bad"));
 }
 
 // Keyboard info file: the USB IDs (normal and update mode) and what the
@@ -1150,6 +1197,15 @@ async function saveInfo(k) {
 const LEVEL_CLASS = { ready: "ready", usable: "ready", later: "later", research: "family", no: "no" };
 function showCheck(name, bytes, extra = "") {
   const r = checkFirmwareFile(bytes, name);
+  // A MadLions V1 stock file: say whether the auto-build can use it
+  if (r.level === "usable" || r.level === "ready") {
+    const rd = readStockBoard(bytes);
+    if (rd.ids && rd.ids.pid !== 0x105c && rd.ids.vid === MADLIONS_VID) {
+      r.lines = [...r.lines, rd.ok
+        ? `Auto-build: found its wiring (${rd.numKeys} keys, ${rd.numCols} columns), lights and layout, and every table agrees. Plug that keyboard in and press Build Soul for this keyboard.`
+        : `Auto-build can't use this file: ${rd.problems.join(" ")}`];
+    }
+  }
   const div = document.createElement("div");
   div.className = "dev " + LEVEL_CLASS[r.level];
   div.innerHTML = `<h4></h4><div class="st"></div>${extra ? `<small>${extra}</small>` : ""}<ul class="note" style="margin:6px 0 0;padding-left:18px">${r.lines.map((l) => `<li></li>`).join("")}</ul>`;
@@ -1198,14 +1254,14 @@ const savedStock = (pid) => { try { const v = JSON.parse(localStorage.getItem(ST
 const mmTxt = (v) => v.toFixed(2) + " mm";
 const SOCD_NAMES = { 1: "last input wins", 2: "deeper key wins", 3: "first key wins", 4: "second key wins", 5: "neither" };
 
-async function readStockSettings(k, again = false) {
+async function readStockSettings(k, again = false, slots = BOARD.stockSlot) {
   const d = k.devices.find((x) => hasPage(x, STOCK_HID.usagePage));
   if (!d) throw new Error("its settings channel is not open to this program");
   if (!d.opened) await d.open();
   if (!xchgs.has(d)) xchgs.set(d, stockExchange(d));
   try {
     const raw = await readStock(xchgs.get(d));
-    if (!looksRight(raw, BOARD.stockSlot)) throw new Error("the numbers it sent don't look like settings this program understands");
+    if (!looksRight(raw, slots)) throw new Error("the numbers it sent don't look like settings this program understands");
     const v = { pid: k.productId, name: k.name, at: new Date().toISOString(), raw, applied: false };
     localStorage.setItem(STOCK_KEY, JSON.stringify(v));
     stockErr.delete(k.productId);
@@ -1301,6 +1357,153 @@ $("importundo").addEventListener("click", async () => {
   } catch (e) { status("Undo failed: " + e.message, "bad"); }
 });
 
+// Soul V1 boards: the keys, picture and keymap come from the board block the
+// program filled in when it built the firmware (read back over 0xCE)
+function useBoard(raw) {
+  for (const key of Object.keys(BOARD)) if (!(key in BASE_BOARD)) delete BOARD[key];
+  Object.assign(BOARD, JSON.parse(JSON.stringify(BASE_BOARD)));
+  if (raw) {
+    const blk = parseBlock(raw);
+    if (!blk || !blk.ok) throw new Error("The keyboard's Soul board settings are damaged. Put the stock MadLions firmware back from the home page.");
+    Object.assign(BOARD, boardFromBlock(blk, BASE_BOARD), { stockBoot: blk.stockBoot });
+  }
+  N = BOARD.numKeys;
+  keymap = [];
+  sel = new Set();
+  drawKeyboard();
+  document.querySelector("h1").textContent = BOARD.generic ? `Soul HE · ${BOARD.name}` : (desktop ? "Soul HE" : "Soul 68 HE");
+  if ($("stockname")) $("stockname").textContent = BOARD.generic ? "the stock file Soul HE kept when it built Soul for this keyboard" : "MAD68HE-Limited-105C-stock-v1.01.bin";
+}
+
+// Stock firmware files the auto-build read, kept so "put the stock firmware
+// back" needs no file picking (also saved in Documents\Soul HE\stock-backup)
+const STOCKFILE_KEY = (pid) => `soulhe-stock-file-${pid}`;
+const KEYTEST_KEY = "soulhe-keytest";
+const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+function saveStockFile(pid, bytes) { try { localStorage.setItem(STOCKFILE_KEY(pid), b64(bytes)); } catch { /* full: the Documents copy still exists */ } }
+function loadStockFile(pid) { try { const t = localStorage.getItem(STOCKFILE_KEY(pid)); return t ? unb64(t) : null; } catch { return null; } }
+async function putStockBack(k) {
+  const pid = k.kind === "soul" ? BOARD.stockPid : k.pid;
+  const bytes = loadStockFile(pid);
+  if (!bytes) return pickFile(k);
+  localStorage.removeItem(KEYTEST_KEY);
+  await install(k, bytes);
+}
+
+// Auto-build: read the keyboard's own stock firmware, check every table,
+// fill in the prebuilt Soul V1 firmware for its key count, install
+let auto = null;
+async function autoStart(k, bytes = null, quiet = false) {
+  auto = { k, pid: k.kind === "soul" ? BOARD.stockPid : k.pid };
+  $("autobox").classList.remove("hidden");
+  $("autolist").innerHTML = "";
+  $("autoinstall").disabled = true;
+  $("autowhat").textContent = "Looking for this keyboard's stock firmware…";
+  if (!bytes) bytes = loadStockFile(auto.pid);
+  if (!bytes && desktop?.downloadStock) {
+    const entry = KEYBOARDS.find((x) => x.pid === auto.pid);
+    try {
+      const r = await desktop.downloadStock(entry.vid, entry.boot, entry.name);
+      for (const f of r.files) {
+        const b = await desktop.readSaved(f).catch(() => null);
+        if (b && readStockBoard(b).ids?.pid === auto.pid) { bytes = b; break; }
+      }
+    } catch { /* fall through to picking a file */ }
+  }
+  if (!bytes) {
+    $("autowhat").innerHTML = "Pick this keyboard's stock firmware file (the <code>.bin</code> the MadLions updater installs). Get it with <b>Get any keyboard's firmware file</b> below if you don't have it.";
+    $("autopick").classList.add("primary");
+    if (!quiet) $("autofile").click();
+    return;
+  }
+  autoCheck(bytes);
+}
+$("autopick").addEventListener("click", () => { $("autofile").value = ""; $("autofile").click(); });
+$("autofile").addEventListener("change", async () => {
+  const f = $("autofile").files[0];
+  if (f && auto) autoCheck(new Uint8Array(await f.arrayBuffer()));
+});
+$("autocancel").addEventListener("click", () => { $("autobox").classList.add("hidden"); auto = null; });
+
+function autoCheck(bytes) {
+  const { k, pid } = auto;
+  const entry = KEYBOARDS.find((x) => x.pid === pid);
+  const read = readStockBoard(bytes);
+  const problems = [...read.problems];
+  if (read.ids && (read.ids.pid !== entry.pid || read.ids.boot !== entry.boot))
+    problems.unshift(`That file is for USB ${hex4(read.ids.vid)}:${hex4(read.ids.pid)} (update mode ${hex4(read.ids.boot)}), not this keyboard (${hex4(entry.vid)}:${hex4(entry.pid)}, update mode ${hex4(entry.boot)}).`);
+  if (read.ok && !FIRMWARE_V1.keys.includes(read.numKeys)) problems.push(`It has ${read.numKeys} keys; this program has Soul files for ${FIRMWARE_V1.keys[0]} to ${FIRMWARE_V1.keys.at(-1)} keys.`);
+  const lines = [];
+  if (read.ok || read.numKeys) {
+    lines.push(["", `${read.numKeys} keys, wired as ${read.numCols} columns × 5 sensor rows.`]);
+    lines.push(["", `Column pins ${read.cols.map((l) => "P" + l.name).join(" ")}; sensor rows ${read.rows.map((l) => "P" + l.name).join(" ")}, read in that order.`]);
+    lines.push(["", read.leds ? `Lights: one per key (${read.numKeys}).` : "Lights: not found, so they stay off."]);
+    lines.push(["", read.vial ? "Key picture: from the keyboard's own layout file." : "Key picture: a best guess (no layout file inside)."]);
+    if (read.keys.a >= 0 && read.keys.d >= 0) lines.push(["", "Key Print watches A/D and W/S, as on the Soul 68 HE."]);
+  }
+  for (const n of read.notes) lines.push(["warn", n]);
+  for (const p of problems) lines.push(["bad", p]);
+  $("autolist").innerHTML = lines.map(() => "<li></li>").join("");
+  $("autolist").querySelectorAll("li").forEach((li, i) => { li.textContent = lines[i][1]; if (lines[i][0]) li.className = lines[i][0]; });
+  const ok = read.ok && problems.length === 0;
+  $("autowhat").textContent = ok
+    ? `Read the ${entry.name.replace("MADLIONS ", "")}'s stock firmware ${read.version}. Every table agrees, so Soul ${FIRMWARE_V1.version} can be set up for it:`
+    : "Soul can't be set up for this keyboard from that file, so nothing will be installed:";
+  $("autoinstall").disabled = !ok;
+  $("autopick").classList.toggle("primary", !ok);
+  auto.read = read; auto.bytes = bytes; auto.ok = ok;
+  return ok;
+}
+$("autoinstall").addEventListener("click", () => autoInstall().catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); }));
+async function autoInstall() {
+  const { k, pid, read, bytes } = auto;
+  const entry = KEYBOARDS.find((x) => x.pid === pid);
+  const name = entry.name.replace("MADLIONS ", "");
+  const file = FIRMWARE_V1.file(read.numKeys);
+  const generic = desktop ? await desktop.readBundled(file) : new Uint8Array(await (await fetch(file)).arrayBuffer());
+  const { block, notes } = blockFromRead(read, BASE_BOARD, name);
+  const built = patchFirmware(generic, block);
+  saveStockFile(pid, bytes);
+  if (desktop?.saveFirmware) {
+    await desktop.saveFirmware("stock", `${name.replace(/\W+/g, "-")}-${hex4(pid)}-stock-v${read.version}.bin`, bytes).catch(() => {});
+    await desktop.saveFirmware("built", `Soul-${name.replace(/\W+/g, "-")}-${hex4(pid)}-v${FIRMWARE_V1.version}.bin`, built).catch(() => {});
+  }
+  if (notes.length) status(notes.join(" "), "bad");
+  localStorage.setItem(KEYTEST_KEY, String(pid));
+  $("autobox").classList.add("hidden");
+  await install(k, built);
+}
+
+// Key test after an auto-build: every key the keyboard reports turns green
+let keyTestOn = false;
+function keyTest(on) {
+  keyTestOn = on;
+  $("keytest").classList.toggle("hidden", !on);
+  for (const d of keyEls) d?.classList.remove("tested");
+  if (!on) return;
+  const seen = new Set();
+  const tick = async () => {
+    if (!keyTestOn || !kb) return;
+    try {
+      (await kb.live()).forEach((st, k) => {
+        if ((st.pressed || st.travel > 60) && !seen.has(k)) { seen.add(k); keyEls[k]?.classList.add("tested"); }
+      });
+      $("keytestcount").textContent = seen.size >= N ? `All ${N} keys seen. If each lit up where you pressed, the keyboard is ready.` : `${seen.size} of ${N} keys seen`;
+    } catch { /* keyboard went away */ }
+    setTimeout(tick, 40);
+  };
+  tick();
+}
+$("keytestopen").addEventListener("click", () => keyTest(true));
+$("keytestdone").addEventListener("click", () => { keyTest(false); localStorage.removeItem(KEYTEST_KEY); status("Key test done.", "ok"); });
+$("keytestback").addEventListener("click", async () => {
+  const list = (await findKeyboards()).filter((x) => x.kind === "soul");
+  keyTest(false);
+  if (!list.length) return status("Plug the keyboard in first.", "bad");
+  putStockBack(list[0]).catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); });
+});
+
 // Connecting
 async function loadProfile() {
   act = await kb.actuations(profile);
@@ -1318,6 +1521,8 @@ async function start(transport, isPretend, device = null) {
   const fw = await kb.firmwareVersion();
   const info = await kb.soulInfo();
   if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul 68 HE firmware.");
+  useBoard(info.boardBlock ? await kb.boardBlock() : null);
+  kb.n = N;
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
   profile = await kb.profile();
   $("profile").innerHTML = [...Array(info.numProfiles).keys()].map((p) => `<option value="${p}">${p + 1}</option>`).join("");
@@ -1330,9 +1535,10 @@ async function start(transport, isPretend, device = null) {
   $("facts").innerHTML = [[`${fw >> 8}.${String(fw & 255).padStart(2, "0")}`, "libhmk firmware"], [`v${info.version}`, "Soul settings"],
     [`${(travelUm / 1000).toFixed(1)} mm`, "Key travel the app uses"], [`${toMm(ultraPoint, travelUm).toFixed(2)} mm`, "Ultra Click point"],
     [pretend ? "Pretend" : "USB", "Connected keyboard"]].map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join("");
-  for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset"]) $(id).disabled = false;
+  for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset", "keytestopen"]) $(id).disabled = false;
   showImport();
-  status(pretend ? "Connected to a pretend keyboard. Nothing you change here reaches a real keyboard." : "Connected to Soul 68 HE.", "ok");
+  if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
+  status(pretend ? "Connected to a pretend keyboard. Nothing you change here reaches a real keyboard." : `Connected to ${BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
 }
 $("profile").addEventListener("change", async () => { profile = +$("profile").value; await loadProfile(); status(`Showing profile ${profile + 1}. Switch the active profile on the keyboard with your profile key.`); });
 $("pretend").addEventListener("click", () => start(fakeKeyboard(), true).catch((e) => status(e.message, "bad")));

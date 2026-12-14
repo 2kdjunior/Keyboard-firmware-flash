@@ -23,13 +23,22 @@ export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab
 
 // Firmware files bundled with the program, by the keyboard's normal PID
 export const FIRMWARE = {
-  0x105c: { file: "firmware/Soul68HE-v2.04.bin", version: "2.04", name: "Soul 68 HE" },
+  0x105c: { file: "firmware/Soul68HE-v2.05.bin", version: "2.05", name: "Soul 68 HE" },
+};
+
+// Soul V1: one prebuilt file per key count for the other MadLions V1 boards.
+// The program fills in the board's wiring from its own stock firmware
+// (app/boardread.mjs + app/boardpatch.mjs) before installing it.
+export const FIRMWARE_V1 = {
+  version: "2.05",
+  keys: Array.from({ length: 20 }, (_, i) => 56 + i),
+  file: (n) => `firmware/soul-v1/soul-v1-k${n}.bin`,
 };
 
 const ml = (pid, name, boot, status, chip, note = "") => ({ vid: MADLIONS_VID, pid, name: `MADLIONS ${name}`, boot, status, chip, note });
 const V1 = "Geehy APM32F405 (MadLions V1)";
 const V2 = "Artery AT32F405 (MadLions V2)";
-const V1_NOTE = "Same chip and updater as the supported MAD68 HE Limited. Its key wiring and lights still have to be read from its own stock firmware before a safe file can be made.";
+const V1_NOTE = "Same chip and updater as the MAD68 HE Limited. Soul HE builds the Soul firmware for it from its own stock firmware file, and refuses if anything in that file does not add up. Not yet run on this keyboard.";
 const V2_NOTE = "A newer chip with 8000 Hz USB. Open firmware already runs on the MAD60 HE V2 (Leiifa60 HE), so the Soul features can be ported, but they are not yet.";
 const UNKNOWN_NOTE = "MadLions sells it on the same controller software, but which chip is inside has not been checked.";
 
@@ -42,7 +51,7 @@ export const KEYBOARDS = [
   ml(0x1059, "MAD68 HE Ultra", 0x2025, "family", V1, V1_NOTE),
   ml(0x105a, "MAD68 HE Limited", 0x2026, "family", V1, V1_NOTE),
   // V1, 60%
-  ml(0x105d, "MAD60 HE Limited", 0x2028, "family", V1, "Open firmware (unmad-firmware) already runs on this exact board, so it is the next one to add."),
+  ml(0x105d, "MAD60 HE Limited", 0x2028, "family", V1, V1_NOTE + " Open firmware (unmad-firmware) already runs on this exact board."),
   ml(0x1053, "MAD60 HE", 0x201f, "family", V1, V1_NOTE),
   ml(0x1054, "MAD60 HE RGB", 0x2020, "family", V1, V1_NOTE),
   ml(0x1202, "MAD60 HE RGB (ISO)", 0x2195, "family", V1, V1_NOTE),
@@ -76,7 +85,7 @@ export const OTHER_VENDORS = {
 
 export const STATUS_TEXT = {
   ready: "Supported: the Soul firmware can go on this keyboard",
-  family: "Not yet: same family as a supported keyboard",
+  family: "Supported by auto-build: Soul is set up for it from its own stock firmware",
   later: "Not yet: a newer chip, possible later",
   no: "Not supported",
 };

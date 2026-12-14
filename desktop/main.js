@@ -88,6 +88,18 @@ ipcMain.handle("save-settings", (e, name, text) => {
   return file;
 });
 
+// Firmware files the auto-build used and made: the keyboard's stock file in
+// Documents\Soul HE\stock-backup, the Soul file built for it in ...\built
+ipcMain.handle("save-firmware", (e, kind, name, bytes) => {
+  const sub = { stock: "stock-backup", built: "built" }[kind];
+  if (!sub || !/^[\w.-]{1,100}\.bin$/.test(String(name)) || !(bytes instanceof Uint8Array) || bytes.length > 1 << 20) throw new Error("bad firmware file");
+  const folder = path.join(app.getPath("documents"), "Soul HE", sub);
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, name);
+  fs.writeFileSync(file, bytes);
+  return file;
+});
+
 // Keyboard info as a text file in Documents\Soul HE\keyboard-info, opened in
 // Notepad (or whatever opens .txt files) so it can be read or sent on
 ipcMain.handle("save-info", async (e, name, text) => {

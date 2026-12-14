@@ -3,16 +3,22 @@
 // are made up: they only show what the pages look like.
 import { CMD, FLAG, SOCD } from "./protocol.mjs";
 import { BOARD } from "./board.js";
+import { parseBlock } from "./boardpatch.mjs";
 
-export function fakeKeyboard() {
-  const N = BOARD.numKeys;
+// opts.block: a filled-in Soul V1 board block -> a pretend keyboard running
+// the Soul V1 firmware for that board (INFO says so, 0xCE hands the block back)
+export function fakeKeyboard(opts = {}) {
+  const blk = opts.block ? parseBlock(opts.block) : null;
+  const N = blk ? blk.numKeys : BOARD.numKeys;
   const P = BOARD.numProfiles;
+  const okKey = (a, b) => (a < N && b < N ? [a, b] : [255, 255]);
   const st = {
     profile: 0,
     act: [...Array(P)].map(() => [...Array(N)].map(() => [116, 11, 11, 0])),
     soul: [...Array(P)].map(() => [...Array(N)].map(() => [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8])),
-    keymap: [...Array(P)].map(() => BOARD.defaultKeymap.map((l) => [...l])),
-    pairs: [[31, 33], [17, 32], [255, 255], [255, 255]],
+    keymap: [...Array(P)].map(() => (blk ? blk.keymap : BOARD.defaultKeymap).map((l) => [...l])),
+    pairs: blk ? [okKey(blk.keys.a, blk.keys.d), okKey(blk.keys.w, blk.keys.s), [255, 255], [255, 255]]
+      : [[31, 33], [17, 32], [255, 255], [255, 255]],
     rec: false, recStart: 0, recMs: 0,
     rgb: [13, 0, 255, 210, 70, 0],
     nb: [...Array(P)].map(() => []), // SOCD pairs: {a, b, mode}
@@ -143,7 +149,15 @@ export function fakeKeyboard() {
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 1, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, blk ? 1 : 0], 10);
+        break;
+      }
+      case 0xce: { // board block
+        if (!blk) { r.set([0, 0, 0], 1); break; }
+        const off = out[1] | (out[2] << 8);
+        const part = opts.block.subarray(off, off + 56);
+        r.set([opts.block.length & 255, opts.block.length >> 8, part.length], 1);
+        r.set(part, 4);
         break;
       }
       case CMD.SOUL_GET_KEYS: {

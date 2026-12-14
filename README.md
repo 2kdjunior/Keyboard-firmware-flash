@@ -5,7 +5,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 
 | | |
 |---|---|
-| `Soul68HE-v2.04.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `Soul68HE-v2.05.bin` | the firmware file for the MadLions web updater (in the handover folder) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
 | `docs/NOT-TESTED.md` | what was checked and what was not |
@@ -19,6 +19,19 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 `desktop/` builds **Soul HE**, a single `.exe`: it finds your keyboard, says whether it can
 take the Soul firmware, installs it (or the stock file) by itself, and then shows the
 settings. See `desktop/README.md`.
+
+**Auto-build (Soul HE 2.6.0, firmware 2.05):** the other MadLions V1 boards (MAD68 HE / RGB /
+Ultra, MAD60 HE family, same APM32F405 and updater) get Soul without anyone compiling
+anything. `fw/keyboards/soul-v1` is one build with no board compiled in: its pins, key
+matrix, lights, default keymap and Esc/Caps/WASD come from a **board block**
+(`fw/include/soul_board.h`). The program reads the keyboard's own stock firmware
+(`app/boardread.mjs`: ChibiOS pin table, ADC read order, QMK keymap, `g_led_config`, the
+xz-packed Vial layout via `app/xz.mjs`), checks every table against the others, refuses on
+any disagreement, fills the block into the prebuilt file for that key count
+(`app/boardpatch.mjs`, files in `app/firmware/soul-v1/`, `tools/build_v1_variants.sh`), and
+installs it. The firmware checks the block again at power-up (`soul_board_ok`) and goes
+straight back to the MadLions updater if it is empty or damaged. After the install a key
+test screen asks for every key once, and one button puts the board's own stock file back.
 
 ## Features
 
@@ -77,13 +90,21 @@ settings. See `desktop/README.md`.
     sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
     # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
     python3 build.py -k mad68he-limited
-    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.04.bin
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.05.bin
     make -C core test
     pip install unicorn==2.1.1
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin
     python3 fw/keyboards/mad68he-limited/tests/check_mad68_emu.py build/mad68he-limited/firmware.elf
     python3 fw/keyboards/mad68he-limited/tests/check_soul_emu.py build/mad68he-limited/firmware.elf
     node app/tests/protocol_vs_firmware.mjs build/mad68he-limited/firmware.elf
+    # auto-build (Soul V1): every key count, then the checks
+    tools/build_v1_variants.sh
+    node app/tests/xz_check.mjs stock-backup/MAD68HE-Limited-105C-stock-v1.01.bin
+    python3 app/tests/make_fake_stock.py <105C stock> /tmp/fake1057.bin      # a made-up 66-key board
+    python3 app/tests/make_fake_stock.py <105C stock> /tmp/fake-rows.bin --break rows
+    node app/tests/autobuild_prep.mjs /tmp/abcases build <105C stock> /tmp/fake1057.bin
+    python3 fw/keyboards/soul-v1/tests/check_autobuild_emu.py /tmp/abcases
+    node app/tests/autobuild_ui.cjs /tmp/fake1057.bin /tmp/fake-rows.bin <105C stock>
 
 ## Licence
 
