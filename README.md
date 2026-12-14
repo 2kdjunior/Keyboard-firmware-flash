@@ -27,13 +27,14 @@ the first time: **More info -> Run anyway**.
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
   its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
   the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
-  yourself; if you ever do, `copy /b Soul-HE-2.7.0.exe.part1 + Soul-HE-2.7.0.exe.part2 Soul-HE-2.7.0.exe`
+  yourself; if you ever do, `copy /b Soul-HE-2.8.0.exe.part1 + Soul-HE-2.8.0.exe.part2 Soul-HE-2.8.0.exe`
   on Windows joins them.
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
+| 2.8.0 | `3ece82d63b610097fd77105b462d8e38f1ff93e0f9a52e5b8ec60878e7af4682` |
 | 2.7.0 | `7f4fce3654d3ddbbe601aa13cf11d0a3aa352e7801edf19bd28a6d4fc15ed2ea` |
 | 2.6.0 | `2310b7f0f2dea55324924e709678e3be6c1b2668732762678249fd6df3f74bb5` |
 | 2.5.0 | `b901589dc184ad2e91949cda08db959328c04f18cc3d7578c225bf951874e383` |
