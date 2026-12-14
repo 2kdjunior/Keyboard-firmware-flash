@@ -1451,7 +1451,7 @@ async function install(k, bytes) {
   status(back ? `Done: firmware ${file.version} is on the ${target.name}.` : `Written. If the keyboard does not start by itself, unplug it and plug it back in.`, "ok");
   await scan();
   if (back && back.vendorId === SOUL_USB.vendorId)
-    start(await webHidTransport(back), false, back).then(() => { status(`Done: firmware ${file.version} is on the ${target.name}, and its settings are below.`, "ok"); return scan(); }).catch((e) => status(e.message, "bad"));
+    start(await webHidTransport(back), false, back).then(() => { status(`Done: firmware ${file.version} is on the ${target.name}. Its settings are in the pages on the left.`, "ok"); return scan(); }).catch((e) => status(e.message, "bad"));
 }
 
 // Keyboard info file: the USB IDs (normal and update mode) and what the
@@ -1807,6 +1807,8 @@ async function autoInstall() {
 let keyTestOn = false;
 function keyTest(on) {
   keyTestOn = on;
+  // The test box sits right above the keyboard picture, on the Test keys page
+  if (on) { $("pages").prepend($("keytest")); goPage("live"); }
   $("keytest").classList.toggle("hidden", !on);
   showKb();
   for (const d of keyEls) d?.classList.remove("tested");

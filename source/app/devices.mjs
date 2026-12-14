@@ -44,7 +44,7 @@ const UNKNOWN_NOTE = "MadLions sells it on the same controller software, but whi
 
 export const KEYBOARDS = [
   // ready
-  ml(0x105c, "MAD68 HE Limited", 0x2027, "ready", V1, "Soul 68 HE firmware included. Checked on a model of the chip; not yet run on a real keyboard."),
+  ml(0x105c, "MAD68 HE Limited", 0x2027, "ready", V1, "Soul 68 HE firmware included, and running on real MAD68 HE Limited keyboards."),
   // V1, 65% / 68
   ml(0x1057, "MAD68 HE", 0x2023, "family", V1, V1_NOTE),
   ml(0x1058, "MAD68 HE RGB", 0x2024, "family", V1, V1_NOTE),
