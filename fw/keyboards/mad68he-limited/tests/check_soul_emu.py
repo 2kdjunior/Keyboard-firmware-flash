@@ -26,6 +26,7 @@ SOUL_OFFSET = 12288
 KS = 10                                    # sizeof(key_state_t)
 REST, BOTTOM = 2000, 2800                  # inverted ADC levels
 F_CPU = 168_000_000
+GET_ACT, SET_ACT = 130, 131
 INFO, GET_KEYS, SET_KEYS, KEY_PRINT, KP_STATS, KP_SUGGEST, KP_APPLY, PAIRS, RESET, APPLY_SOCD, LIVE = range(0xC0, 0xCB)
 F_INTENT, F_PRINT, F_ULTRA = 1, 2, 4
 
@@ -64,14 +65,44 @@ def set_keys(profile, offset, keys, expect=True):
 # 1. first boot: Soul settings written with their defaults, in sector 11 only
 magic, version, size = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
 assert magic == 0x4C554F53 and version == 1 and size == 8 + 6 * N_KEYS * N_PROFILES + 8, (hex(magic), version, size)
-assert all(soul_key(p, k) == [F_PRINT, 0, 0, 6, 8, 8] for p in range(N_PROFILES) for k in range(N_KEYS))
+DEFAULT_SOUL = [F_INTENT | F_PRINT, 0, 0, 6, 8, 8]
+assert all(soul_key(p, k) == DEFAULT_SOUL for p in range(N_PROFILES) for k in range(N_KEYS))
 pairs = list(b.uc.mem_read(WL + SOUL_OFFSET + 8 + 6 * N_KEYS * N_PROFILES, 8))
 assert pairs == [A, D, W, S_KEY, 255, 255, 255, 255], pairs
 assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 out = command(INFO)
 assert out[1:5] == b"SOUL" and list(out[5:9]) == [1, N_KEYS, N_PROFILES, 4] and out[17] == 6, list(out[:20])
-print("1 first boot: Soul settings at 12 KB with defaults (Key Print on, Intent Trigger off), "
-      "pairs A/D and W/S, only sector 11 written; INFO answers (Ultra Click point 6 = 0.10 mm)")
+
+
+def actuations(profile):
+    acts = []
+    for off in range(0, N_KEYS, 15):
+        out = command(GET_ACT, profile, off)
+        for i in range(min(15, N_KEYS - off)):
+            acts.append(list(out[1 + 4 * i: 5 + 4 * i]))
+    return acts
+
+
+assert all(a == [116, 11, 11, 0] for p in range(N_PROFILES) for a in actuations(p)), actuations(0)[:3]
+print("1 first boot: Soul settings at 12 KB with defaults (Rapid Trigger 11/11 AND Intent Trigger "
+      "and Key Print on every key, every profile), pairs A/D and W/S, only sector 11 written; "
+      "INFO answers (Ultra Click point 6 = 0.10 mm)")
+
+
+def set_plain(profile=0):
+    """Every key back to a plain actuation point (no Rapid Trigger, no Intent Trigger)."""
+    for off in range(0, N_KEYS, 15):
+        n = min(15, N_KEYS - off)
+        command(SET_ACT, profile, off, n, *([116, 0, 0, 0] * n))
+    for off in range(0, N_KEYS, 9):
+        n = min(9, N_KEYS - off)
+        set_keys(profile, off, [[F_PRINT, 0, 0, 6, 8, 8]] * n)
+
+
+snap_defaults = b.snapshot()
+# The tests below start from plain keys and turn on only what each one tests
+set_plain()
+assert soul_key(0, 5)[0] == F_PRINT and actuations(0)[5] == [116, 0, 0, 0]
 
 # 2. settings commands: write, read back, refusals
 set_keys(0, A, [[F_INTENT | F_PRINT, 0, 0, 6, 8, 8]])
@@ -277,7 +308,47 @@ print(f"8 SOCD + Intent Trigger + Key Print: {changes} direction changes, {overl
 out = command(LIVE, A)
 assert len(out) == 64
 command(3)                                             # COMMAND_FACTORY_RESET
-assert soul_key(0, A) == [F_PRINT, 0, 0, 6, 8, 8] and soul_key(0, D) == [F_PRINT, 0, 0, 6, 8, 8]
+assert soul_key(0, A) == DEFAULT_SOUL and soul_key(0, D) == DEFAULT_SOUL
+assert actuations(0)[A] == [116, 11, 11, 0]
 assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 print("9 live view answers; factory reset puts the Soul settings back to defaults; still only sector 11 written")
+
+# 10. out-of-box defaults: Rapid Trigger and Intent Trigger together on A.
+# A fast press fires at the shallow intent point, a SLOW rise of about 0.2 mm
+# lets go (Rapid Trigger needs no speed), a slow push back down presses again,
+# and a slow sink from the top still waits for the firm point.
+b.restore(snap_defaults)
+for k in range(N_KEYS):
+    b.uc.mem_write(S["key_matrix"] + k * KS, struct.pack("<HHH", REST, REST, BOTTOM))
+for _ in range(20):
+    step({})
+fired = ramp([A], 0.7, 6)[A]
+assert fired < ap() // 2, f"fast press fired at {fired}"
+ramp([A], 0.7, 0, hold_ms=20, frm=0.7)
+deep = distance(A)
+let_go = None
+for i in range(1, 1001):                            # rise 0.1 of travel over 250 ms
+    step({A: 0.7 - 0.1 * i / 1000})
+    if not pressed(A):
+        let_go = distance(A)
+        break
+assert let_go is not None and deep - 14 <= let_go <= deep - 10, (deep, let_go)
+for j in range(i + 1, 1001):                        # finish the slow rise
+    step({A: 0.7 - 0.1 * j / 1000})
+assert not pressed(A)
+low = distance(A)
+again = None
+for i in range(1, 1001):                            # push down slowly again
+    step({A: 0.6 + 0.1 * i / 1000})
+    if pressed(A):
+        again = distance(A)
+        break
+assert again is not None and low + 10 <= again <= low + 14, (low, again)
+ramp([A], 0.0, 30, frm=0.7)
+assert not pressed(A)
+slow = ramp([A], 0.7, 600)[A]
+assert ap() <= slow <= ap() + 4, f"slow sink fired at {slow}"
+print(f"10 defaults, Rapid Trigger + Intent Trigger on A: fast press fired at {fired} (firm point "
+      f"{ap()}); a slow rise let go at {let_go} (deepest {deep}); a slow push re-pressed at {again} "
+      f"(from {low}); a slow sink from the top waited for the firm point ({slow})")
 print("all ok")

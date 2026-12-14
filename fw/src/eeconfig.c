@@ -92,8 +92,14 @@ static bool eeconfig_is_latest_version(void) {
 
 void eeconfig_init(void) {
   // Update default profile with its default values
-  for (uint32_t i = 0; i < NUM_KEYS; i++)
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
     default_profile.actuation_map[i].actuation_point = DEFAULT_ACTUATION_POINT;
+#if defined(DEFAULT_RT_DOWN)
+    // Rapid Trigger on every key out of the box
+    default_profile.actuation_map[i].rt_down = DEFAULT_RT_DOWN;
+    default_profile.actuation_map[i].rt_up = DEFAULT_RT_UP;
+#endif
+  }
 #if defined(DEFAULT_KEY_ACTUATIONS)
   // Per-key actuation and Rapid Trigger from keyboard.json (scripts/make.py)
   static const struct {

@@ -12,8 +12,11 @@ No keyboard with the new firmware yet? Press **Try it with a pretend keyboard**.
 works against a built-in fake with made-up numbers.
 
 - **Key settings:** pick keys on the picture (shift-click for a run, or W A S D / All keys),
-  choose Actuation point, Rapid Trigger, Intent Trigger or Ultra Click, set the
-  millimetres and the dead zones, then press Save. Saving writes to the profile shown at the top.
+  choose how a press fires (Actuation point, Intent Trigger or Ultra Click) and tick Rapid
+  Trigger on top if you want it, set the millimetres and the dead zones, then press Save.
+  The panel at the top (**On the keyboard now**) is read back from the keyboard after every
+  save, so it shows what is really on. Hover a key to see all its settings. **Rapid Trigger +
+  Intent Trigger on every key** turns both on in one click. Saving writes to the profile shown at the top.
 - **Key Print:** start a recording, play for 5 to 10 minutes, stop, then read the results.
   Tick the keys you want and use the suggestions.
 - **SOCD:** Key Print's advice for A/D and W/S (and two pairs you choose), applied with one

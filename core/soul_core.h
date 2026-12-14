@@ -78,8 +78,14 @@ typedef struct __attribute__((packed)) {
 
 _Static_assert(sizeof(soul_key_t) == 6, "soul_key_t is 6 bytes on the wire");
 
+// What a key starts with after a flash or factory reset (a board's config.h
+// can change it)
+#if !defined(SOUL_DEFAULT_FLAGS)
+#define SOUL_DEFAULT_FLAGS SOUL_KEY_PRINT
+#endif
+
 #define SOUL_KEY_DEFAULT                                                       \
-  {.flags = SOUL_KEY_PRINT, .top_dz = 0, .bottom_dz = 0, .it_speed = 6,        \
+  {.flags = SOUL_DEFAULT_FLAGS, .top_dz = 0, .bottom_dz = 0, .it_speed = 6,        \
    .it_point = 8, .it_lift = 8}
 
 // Apply the dead zones to a raw travel reading
@@ -142,6 +148,16 @@ uint8_t soul_intent_point(const soul_key_t *k);
 // Returns whether the key is pressed.
 bool intent_step(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                  uint8_t distance, uint32_t now_us, bool block);
+
+// The same, for a key that also has Rapid Trigger on. Intent Trigger still
+// decides the first press (fast = intent point, slow = firm point). Once the
+// key is down, Rapid Trigger's distances take over: it lets go after rising
+// `rt_up` from its deepest point and presses again after going down `rt_down`
+// from its highest point, at any speed, until the key is back near the top.
+// rt_down 0 = no Rapid Trigger (Intent Trigger's own quick lift).
+bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
+                    uint8_t rt_down, uint8_t rt_up, uint8_t distance,
+                    uint32_t now_us, bool block);
 
 //--------------------------------------------------------------------+
 // Bump guard: many keys moving fast at once = the board was knocked

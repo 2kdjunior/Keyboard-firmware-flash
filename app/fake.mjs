@@ -9,8 +9,8 @@ export function fakeKeyboard() {
   const P = BOARD.numProfiles;
   const st = {
     profile: 0,
-    act: [...Array(P)].map(() => [...Array(N)].map(() => [116, 0, 0, 0])),
-    soul: [...Array(P)].map(() => [...Array(N)].map(() => [FLAG.PRINT, 0, 0, 6, 8, 8])),
+    act: [...Array(P)].map(() => [...Array(N)].map(() => [116, 11, 11, 0])),
+    soul: [...Array(P)].map(() => [...Array(N)].map(() => [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8])),
     keymap: [...Array(P)].map(() => BOARD.defaultKeymap.map((l) => [...l])),
     pairs: [[31, 33], [17, 32], [255, 255], [255, 255]],
     rec: false, recStart: 0, recMs: 0,
@@ -88,8 +88,9 @@ export function fakeKeyboard() {
       case CMD.BOOTLOADER: case CMD.REBOOT: case CMD.RECALIBRATE: break;
       case CMD.FACTORY_RESET:
         for (let p = 0; p < P; p++) for (let k = 0; k < N; k++) {
-          st.act[p][k] = [116, 0, 0, 0];
-          st.soul[p][k] = [FLAG.PRINT, 0, 0, 6, 8, 8];
+          st.act[p][k] = [116, 11, 11, 0];
+          st.soul[p][k] = [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8];
+          st.aks[p] = [];
         }
         break;
       case CMD.GET_ACTUATION_MAP: {
@@ -180,11 +181,15 @@ export function fakeKeyboard() {
         r[1] = mode;
         break;
       }
+      case CMD.SOCD_STATE:
+        if (out[1] >= P) return refuse();
+        st.pairs.forEach(([a, b], p) => r.set([a, b, a < N && b < N ? st.aks[out[1]][p] || 0 : 0], 1 + p * 3));
+        break;
       case CMD.LIVE:
         for (let i = 0; i < Math.min(31, N - out[1]); i++) r.set(live(out[1] + i), 1 + i * 2);
         break;
       case CMD.SOUL_RESET:
-        for (let k = 0; k < N; k++) st.soul[st.profile][k] = [FLAG.PRINT, 0, 0, 6, 8, 8];
+        for (let k = 0; k < N; k++) st.soul[st.profile][k] = [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8];
         break;
       default:
         return refuse();

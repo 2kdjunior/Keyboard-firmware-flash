@@ -20,6 +20,15 @@ unless noted.
 | C8 | Reset Soul settings | - | - |
 | C9 | Apply SOCD | profile, pair slot, mode (0 off, 1 last input, 2 deeper key, 255 = advice) | mode written |
 | CA | Live | offset | up to 31 x (travel, bits: 0 pressed, 1 by intent, 2 moving fast, 3 bump guard) |
+| CB | SOCD state | profile | 4 x (a, b, SOCD on the keyboard now: 0 off, 1 last input wins, 2 deeper key wins, 3 another Null Bind) |
+
+Rapid Trigger lives in libhmk's actuation map (rt down, rt up). A key can have Rapid
+Trigger and Intent Trigger (or Ultra Click) at once: Intent Trigger decides the first
+press, then Rapid Trigger's distances decide let-go and re-press until the key is back
+near the top (Continuous is ignored for such keys).
+
+Out of the box (first start and factory reset) every key has Rapid Trigger 11/11 (about
+0.17 mm), Intent Trigger and Key Print on, actuation 116 (about 1.8 mm).
 
 Key (6 bytes): flags (1 Intent Trigger, 2 Key Print, 4 Ultra Click), top dead zone,
 bottom dead zone, intent speed (units/ms), intent point, intent lift.

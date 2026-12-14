@@ -1,6 +1,6 @@
 // Soul 68 HE control app: the keyboard's raw HID protocol (64-byte reports
 // on usage page 0xFFAB). libhmk commands 0-0xF0 plus the Soul commands
-// 0xC0-0xCA (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
+// 0xC0-0xCB (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
 // in Node against the pretend keyboard.
 
 export const CMD = {
@@ -11,7 +11,7 @@ export const CMD = {
   GET_RGB: 0xE0, SET_RGB: 0xE1,
   SOUL_INFO: 0xC0, SOUL_GET_KEYS: 0xC1, SOUL_SET_KEYS: 0xC2, KEY_PRINT: 0xC3,
   KP_STATS: 0xC4, KP_SUGGEST: 0xC5, KP_APPLY: 0xC6, PAIRS: 0xC7, SOUL_RESET: 0xC8,
-  APPLY_SOCD: 0xC9, LIVE: 0xCA,
+  APPLY_SOCD: 0xC9, LIVE: 0xCA, SOCD_STATE: 0xCB,
 };
 export const FLAG = { INTENT: 1, PRINT: 2, ULTRA: 4 };
 export const SOCD = { NONE: 0, LAST: 1, DEEPER: 2, UNKNOWN: 255 };
@@ -174,6 +174,13 @@ export class Keyboard {
   }
 
   async applySocd(profile, slot, mode) { return (await this.cmd(CMD.APPLY_SOCD, profile, slot, mode))[1]; }
+
+  // SOCD actually on the keyboard for each pair: 0 off, 1 last input wins,
+  // 2 deeper key wins, 3 another Null Bind
+  async socdState(profile) {
+    const r = await this.cmd(CMD.SOCD_STATE, profile);
+    return [0, 1, 2, 3].map((p) => ({ a: r[1 + p * 3], b: r[2 + p * 3], state: r[3 + p * 3] }));
+  }
 
   async live() {
     const all = [];

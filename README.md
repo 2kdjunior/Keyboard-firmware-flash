@@ -5,7 +5,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 
 | | |
 |---|---|
-| `Soul68HE-v2.01.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `Soul68HE-v2.02.bin` | the firmware file for the MadLions web updater (in the handover folder) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
 | `docs/NOT-TESTED.md` | what was checked and what was not |
@@ -17,10 +17,17 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 ## Features
 
 - **Per-key actuation point, Rapid Trigger (press / release sensitivity, continuous)**: from libhmk.
+- **Rapid Trigger and Intent Trigger together** (on every key out of the box, since 2.02):
+  Intent Trigger (or Ultra Click) decides the first press, then Rapid Trigger lets go as
+  soon as the key rises its let-go distance and presses again as soon as it goes down its
+  press distance, at any speed, until the key is back near the top.
+- **On the keyboard now**: the app's top panel reads back from the keyboard what is on
+  (Rapid Trigger, Intent Trigger, Ultra Click, both together, SOCD per pair, dead zones,
+  Key Print), each key shows a dot per feature, and hovering a key lists its settings.
 - **Intent Trigger** (from Soul Mouse): a fast, deliberate press fires at a shallow intent
   point. A finger resting or sinking slowly has to reach the key's actuation point (the firm
-  point). A quick lift lets go early, and pushing back down presses again; a steady hold
-  stays held. A press must be fast on two readings in a row, so a single noisy reading
+  point). Without Rapid Trigger, a quick lift lets go early, and pushing back down presses
+  again; a steady hold stays held. A press must be fast on two readings in a row, so a single noisy reading
   can't fire a key.
 - **Ultra Click**: Intent Trigger with the intent point locked at 0.10 mm.
 - **Bump guard**: when 5 or more Intent keys move fast at the same moment (the desk was
@@ -45,7 +52,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
     sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
     # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
     python3 build.py -k mad68he-limited
-    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.01.bin
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.02.bin
     make -C core test
     pip install unicorn==2.1.1
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin

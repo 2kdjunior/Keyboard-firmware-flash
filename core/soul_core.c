@@ -73,6 +73,15 @@ uint8_t soul_intent_point(const soul_key_t *k) {
 
 bool intent_step(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                  uint8_t distance, uint32_t now_us, bool block) {
+  return intent_step_rt(st, k, actuation, 0, 0, distance, now_us, block);
+}
+
+bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
+                    uint8_t rt_down, uint8_t rt_up, uint8_t distance,
+                    uint32_t now_us, bool block) {
+  // Rapid Trigger's own rule: no separate let-go distance = the press one
+  if (rt_down && !rt_up)
+    rt_up = rt_down;
   const int32_t speed = soul_speed_feed(&st->speed, distance, now_us);
   const int32_t commit = (int32_t)(k->it_speed ? k->it_speed : 1) * 16;
   const uint8_t lift = k->it_lift ? k->it_lift : 1;
@@ -114,9 +123,11 @@ bool intent_step(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
     if (distance <= floor_) {
       st->phase = INTENT_IDLE;
       st->pressed = false;
-    } else if (st->extremum >= distance + lift && speed <= -commit) {
-      // A quick lift: let go now. A slow, steady rise does not get here, so
-      // a held key stays held.
+    } else if (rt_down ? st->extremum >= distance + rt_up
+                       : st->extremum >= distance + lift && speed <= -commit) {
+      // Rapid Trigger: let go as soon as the key has risen rt_up.
+      // Without it, a quick lift: let go now. A slow, steady rise does not
+      // get here, so a held key stays held.
       st->phase = INTENT_LIFTED;
       st->extremum = distance;
       st->pressed = false;
@@ -128,8 +139,8 @@ bool intent_step(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       st->extremum = distance;
     if (distance <= floor_) {
       st->phase = INTENT_IDLE;
-    } else if (distance >= st->extremum + lift) {
-      // Pushed back down after a quick lift: press again, Rapid Trigger style
+    } else if (distance >= st->extremum + (rt_down ? rt_down : lift)) {
+      // Pushed back down after a lift: press again, Rapid Trigger style
       st->phase = INTENT_DOWN;
       st->extremum = distance;
       st->pressed = true;

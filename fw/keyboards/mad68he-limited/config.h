@@ -63,3 +63,10 @@
 
 // Soul settings live at this offset in the wear-leveled settings space
 #define SOUL_SETTINGS_OFFSET 12288
+
+// Out of the box every key has Rapid Trigger AND Intent Trigger on (Abel,
+// 2026-12-15): Intent Trigger decides the press, Rapid Trigger the let-go and
+// re-press. 11 units = about 0.17 mm. Key Print is ready on every key too.
+#define DEFAULT_RT_DOWN 11
+#define DEFAULT_RT_UP 11
+#define SOUL_DEFAULT_FLAGS (SOUL_KEY_INTENT | SOUL_KEY_PRINT)

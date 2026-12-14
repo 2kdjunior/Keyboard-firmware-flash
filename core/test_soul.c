@@ -25,6 +25,7 @@ typedef struct {
   intent_state_t st;
   soul_key_t k;
   uint8_t ap;
+  uint8_t rt_down, rt_up; // 0 = Intent Trigger only
   uint32_t t;
   uint8_t d;
   int fired_at, released_at;
@@ -50,7 +51,8 @@ static void sim_move(sim_t *s, int to, double ms) {
     bool before = s->st.pressed;
     s->t += DT;
     s->d = (uint8_t)d;
-    bool now = intent_step(&s->st, &s->k, s->ap, s->d, s->t, false);
+    bool now = intent_step_rt(&s->st, &s->k, s->ap, s->rt_down, s->rt_up, s->d,
+                              s->t, false);
     if (!before && now && s->fired_at < 0)
       s->fired_at = d;
     if (before && !now && s->released_at < 0)
@@ -441,6 +443,60 @@ static void test_pair_socd(void) {
   CHECK(kp_pair_socd(&p) == KP_SOCD_UNKNOWN, "unused pair");
 }
 
+static void test_intent_with_rapid_trigger(void) {
+  // Intent Trigger and Rapid Trigger on the same key
+  sim_t s;
+  sim_init(&s, 73);
+  s.rt_down = s.rt_up = 11; // 0.15 mm
+  // A slow sink still has to reach the firm point
+  sim_move(&s, 44, 400);
+  CHECK(s.fired_at < 0, "IT+RT: slow sink above actuation did not fire");
+  sim_move(&s, 0, 100);
+  // A fast tap still fires at the shallow intent point
+  sim_init(&s, 73);
+  s.rt_down = s.rt_up = 11;
+  sim_move(&s, 146, 12);
+  CHECK(s.fired_at >= 0 && s.fired_at < 30, "IT+RT: fast tap fired early at %d", s.fired_at);
+  // A SLOW rise of 0.2 mm lets go (Rapid Trigger needs no speed); Intent
+  // Trigger alone would keep holding here
+  sim_move(&s, 130, 1000);
+  CHECK(!s.st.pressed, "IT+RT: slow rise of 16 let go");
+  CHECK(s.released_at >= 133 && s.released_at <= 136, "IT+RT: let go after rising rt_up (at %d)", s.released_at);
+  // A slow push back down presses again after rt_down
+  s.fired_at = -1;
+  sim_move(&s, 150, 1000);
+  CHECK(s.st.pressed, "IT+RT: slow push down pressed again");
+  CHECK(s.fired_at >= 130 + 11 && s.fired_at <= 130 + 13, "IT+RT: re-press after rt_down (at %d)", s.fired_at);
+  // Back near the top: idle, and the next press needs Intent Trigger again
+  sim_move(&s, 0, 20);
+  CHECK(!s.st.pressed && s.st.phase == INTENT_IDLE, "IT+RT: back to idle");
+  s.fired_at = -1;
+  sim_move(&s, 44, 400);
+  CHECK(s.fired_at < 0, "IT+RT: after idle a slow sink waits for the firm point again");
+  // Separate let-go distance
+  sim_init(&s, 73);
+  s.rt_down = 11; s.rt_up = 30;
+  sim_move(&s, 200, 15);
+  sim_move(&s, 180, 500);
+  CHECK(s.st.pressed, "IT+RT: rise of 20 < rt_up 30 holds");
+  sim_move(&s, 165, 500);
+  CHECK(!s.st.pressed && s.released_at >= 168 && s.released_at <= 171, "IT+RT: let go at rt_up 30 (at %d)", s.released_at);
+  // Ultra Click with Rapid Trigger: fires at 0.10 mm, lets go by distance
+  sim_init(&s, 73);
+  s.k.flags |= SOUL_KEY_ULTRA;
+  s.rt_down = s.rt_up = 6;
+  sim_move(&s, 120, 10);
+  CHECK(s.fired_at >= 0 && s.fired_at <= 20, "Ultra+RT fired at %d", s.fired_at);
+  sim_move(&s, 100, 800);
+  CHECK(!s.st.pressed, "Ultra+RT: slow rise let go");
+  // rt_up 0 means "same as rt_down"
+  sim_init(&s, 73);
+  s.rt_down = 11; s.rt_up = 0;
+  sim_move(&s, 200, 15);
+  sim_move(&s, 180, 800);
+  CHECK(!s.st.pressed && s.released_at >= 187 && s.released_at <= 189, "IT+RT: rt_up 0 uses rt_down (at %d)", s.released_at);
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -459,6 +515,7 @@ int main(void) {
   test_bump_guard();
   test_key_print_intent();
   test_pair_socd();
+  test_intent_with_rapid_trigger();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }

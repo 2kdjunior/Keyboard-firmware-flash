@@ -151,7 +151,7 @@ def main() -> None:
             "pins_verified": True,
             "pins_source": "stock MAD68 HE Limited 105C v1.01, sha256 ffb37b3db4a22d5d27b96869884d6f80c14dda4ccd486f20467449b040283bd2",
             "container": {"app_vid": "0x373B", "app_pid": "0x105C", "boot_vid": "0x373B", "boot_pid": "0x2027",
-                          "version": "2.01", "app_base": "0x08020000", "max_image": "0x60000"},
+                          "version": "2.02", "app_base": "0x08020000", "max_image": "0x60000"},
         },
     }
     OUT.mkdir(parents=True, exist_ok=True)

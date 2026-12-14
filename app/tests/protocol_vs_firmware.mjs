@@ -22,9 +22,9 @@ const kb = new Keyboard(tx, 68);
 const info = await kb.soulInfo();
 ok(info.magic === "SOUL" && info.numKeys === 68 && info.numProfiles === 4 && info.ultraPoint === 6 && info.travelUm === 4000, "soulInfo " + JSON.stringify(info));
 const act = await kb.actuations(0);
-ok(act.length === 68 && act.every((a) => a.point === 116 && a.rtDown === 0), "actuations: 68 keys at 116");
+ok(act.length === 68 && act.every((a) => a.point === 116 && a.rtDown === 11 && a.rtUp === 11), "actuations: 68 keys at 116, Rapid Trigger on (11/11)");
 const soul = await kb.soulKeys(0);
-ok(soul.length === 68 && soul.every((s) => s.keyPrint && !s.intent && s.itPoint === 8), "soul keys: defaults");
+ok(soul.length === 68 && soul.every((s) => s.keyPrint && s.intent && !s.ultra && s.itPoint === 8), "soul keys: defaults (Intent Trigger + Key Print on)");
 // write keys 29..34 (crosses a 10-key packet edge and a 15-key one)
 const want = soul.slice(29, 35).map((s, i) => ({ ...s, intent: i % 2 === 0, ultra: i === 3, topDz: i, bottomDz: 2 * i, itSpeed: 7 + i, itPoint: 9 + i, itLift: 10 + i }));
 await kb.setSoulKeys(0, 29, want);
@@ -49,8 +49,15 @@ ok((await kb.kpApply(0, [31, 33], true)) === 0, "apply with nothing recorded cha
 let refused = false;
 try { await kb.applySocd(0, 0, SOCD.UNKNOWN); } catch { refused = true; }
 ok(refused, "SOCD 'use the advice' refused before there is advice");
+ok((await kb.socdState(0)).every((x) => x.state === 0), "SOCD state: nothing on yet");
 ok((await kb.applySocd(0, 0, SOCD.LAST)) === SOCD.LAST, "SOCD last input wins written");
+let sst = await kb.socdState(0);
+ok(sst[0].a === 31 && sst[0].b === 33 && sst[0].state === 1 && sst[1].state === 0, "SOCD state reads A/D last input wins " + JSON.stringify(sst));
+ok((await kb.applySocd(0, 1, SOCD.DEEPER)) === SOCD.DEEPER && (await kb.socdState(0))[1].state === 2, "SOCD state reads W/S deeper key wins");
+ok((await kb.socdState(1)).every((x) => x.state === 0), "SOCD state is per profile");
+await kb.applySocd(0, 1, SOCD.NONE);
 ok((await kb.applySocd(0, 0, SOCD.NONE)) === SOCD.NONE, "SOCD removed");
+ok((await kb.socdState(0)).every((x) => x.state === 0), "SOCD state: off again");
 const live = await kb.live();
 ok(live.length === 68, "live: 68 keys");
 const rgb = await kb.rgb();

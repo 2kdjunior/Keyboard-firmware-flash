@@ -138,14 +138,17 @@ void matrix_scan(void) {
       intent_state[i].pressed = intent_state[i].by_intent = false;
     }
     if (intent) {
-      // Intent Trigger / Ultra Click replace the standard and Rapid Trigger
-      // logic for this key. The key's actuation point is the firm point. The
-      // result is an ordinary key press, so SOCD (Null Bind), Key Print and
-      // everything after it see it like any other.
+      // Intent Trigger / Ultra Click decide the press for this key. The key's
+      // actuation point is the firm point. If the key also has Rapid Trigger
+      // on, its distances decide let-go and re-press once the key is down
+      // (Continuous has no effect here: it always runs until the key is back
+      // near the top). The result is an ordinary key press, so SOCD (Null
+      // Bind), Key Print and everything after it see it like any other.
       key_matrix[i].key_dir = KEY_DIR_INACTIVE;
-      key_matrix[i].is_pressed =
-          intent_step(&intent_state[i], soul, actuation->actuation_point,
-                      key_matrix[i].distance, now_us, soul_bump.active);
+      key_matrix[i].is_pressed = intent_step_rt(
+          &intent_state[i], soul, actuation->actuation_point,
+          actuation->rt_down, actuation->rt_up, key_matrix[i].distance, now_us,
+          soul_bump.active);
       soul_bump_note(&soul_bump, &intent_state[i]);
     } else
 #endif

@@ -45,8 +45,19 @@
   .k.down .fill { background:#2f6a49; }
   .k.intentfire .fill { background:#5a3f8f; }
   .k.m-intent { border-color:#5b4590; } .k.m-ultra { border-color:#8f4572; } .k.m-rt { border-color:#3c5a92; }
-  .k .mark { position:absolute; right:4px; top:3px; width:7px; height:7px; border-radius:50%; z-index:1; }
-  .k.m-intent .mark { background:var(--intent); } .k.m-ultra .mark { background:var(--ultra); } .k.m-rt .mark { background:var(--accent); }
+  .k .marks { position:absolute; right:4px; top:3px; display:flex; gap:3px; z-index:1; }
+  .k .marks i { width:7px; height:7px; border-radius:50%; display:none; }
+  .k.m-rt .marks .d-rt { display:block; background:var(--accent); }
+  .k.m-intent .marks .d-it { display:block; background:var(--intent); }
+  .k.m-ultra .marks .d-it { display:block; background:var(--ultra); }
+  .onnow { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:12px; }
+  .on { border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .on b { display:block; font-size:14px; }
+  .on span { color:var(--dim); font-size:13px; font-variant-numeric:tabular-nums; }
+  .on b::before { content:""; display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; vertical-align:1px; border:1.5px solid var(--dim); }
+  .on.yes { border-color:#2f5a41; } .on.yes b::before { background:var(--ok); border-color:var(--ok); }
+  .on.part { border-color:#6a5a2c; } .on.part b::before { background:var(--warn); border-color:var(--warn); }
+  .k[title] { cursor:pointer; }
   .legend { display:flex; gap:16px; flex-wrap:wrap; color:var(--dim); font-size:13px; }
   .legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
   .selbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:6px; color:var(--dim); font-size:13px; }
@@ -87,6 +98,15 @@
   </header>
   <p id="status">Not connected. Use Chrome or Edge. Your keyboard needs the Soul 68 HE firmware on it.</p>
 
+  <section aria-labelledby="onnowtitle">
+    <h2 id="onnowtitle">On the keyboard now</h2>
+    <div class="onnow" id="onnow"><p class="note">Connect the keyboard (or the pretend one) to see what is on.</p></div>
+    <div class="row">
+      <button id="bothall" disabled>Rapid Trigger + Intent Trigger on every key</button>
+      <span style="color:var(--dim);font-size:13px">Read back from the keyboard after every save, so this is what the keyboard is really doing. Hover a key to see its settings.</span>
+    </div>
+  </section>
+
   <section>
     <div class="selbar">
       <span id="selinfo">Click keys to pick them. Shift-click picks a run of keys.</span>
@@ -100,7 +120,7 @@
       <span><i style="background:var(--accent)"></i>Rapid Trigger</span>
       <span><i style="background:var(--intent)"></i>Intent Trigger</span>
       <span><i style="background:var(--ultra)"></i>Ultra Click</span>
-      <span>No dot: press at the actuation point. The number is where a press fires (for Intent Trigger, a fast one), in mm.</span>
+      <span>A key can show two dots: both are on. No dot: it presses at the actuation point. The number is where a press fires (for Intent Trigger, a fast one), in mm.</span>
     </div>
   </section>
 
@@ -117,22 +137,27 @@
   <!-- Key settings -->
   <section data-panel="keys">
     <h3 id="keystitle">Pick one or more keys above</h3>
+    <h2>How a press fires (pick one)</h2>
     <div class="modes" id="modes">
-      <label class="mode"><input type="radio" name="mode" value="normal"><b>Actuation point</b><small>Presses at one depth, lets go above it.</small></label>
-      <label class="mode"><input type="radio" name="mode" value="rt"><b>Rapid Trigger</b><small>Lets go the moment the key starts rising, presses again the moment it goes down.</small></label>
+      <label class="mode"><input type="radio" name="mode" value="normal"><b>Actuation point</b><small>Every press fires at one depth.</small></label>
       <label class="mode"><input type="radio" name="mode" value="intent"><b>Intent Trigger</b><small>A fast, deliberate press fires at a shallow point. A finger resting or sinking slowly has to reach the actuation point.</small></label>
       <label class="mode"><input type="radio" name="mode" value="ultra"><b>Ultra Click</b><small>Intent Trigger with the shallow point locked at 0.10 mm.</small></label>
+    </div>
+    <h2>Letting go (works with any of the three)</h2>
+    <div class="modes">
+      <label class="mode" id="rtmode"><input type="checkbox" id="rton"><b>Rapid Trigger</b><small>Lets go the moment the key starts rising, presses again the moment it goes down. With Intent Trigger or Ultra Click, they decide the first press and Rapid Trigger does the rest.</small></label>
     </div>
     <div class="row"><label for="ap">Actuation point<br><small id="aplabel">where any press fires</small></label><input type="range" id="ap" min="1" max="250"><span class="val" id="apv"></span></div>
     <div class="grp" id="rtgrp">
       <div class="row"><label for="rtd">Press again after going down</label><input type="range" id="rtd" min="1" max="60"><span class="val" id="rtdv"></span></div>
       <div class="row"><label for="rtu">Let go after rising</label><input type="range" id="rtu" min="1" max="60"><span class="val" id="rtuv"></span></div>
-      <div class="row"><label for="cont">Continuous</label><input type="checkbox" id="cont"><small style="color:var(--dim)">Stays in Rapid Trigger until the key is all the way up.</small></div>
+      <div class="row" id="controw"><label for="cont">Continuous</label><input type="checkbox" id="cont"><small style="color:var(--dim)">Stays in Rapid Trigger until the key is all the way up.</small></div>
+      <p class="note hidden" id="contnote">With Intent Trigger, Rapid Trigger always stays on until the key is back near the top, so Continuous isn't needed.</p>
     </div>
     <div class="grp" id="itgrp">
       <div class="row" id="itpointrow"><label for="itp">Intent point<br><small>where a fast press fires</small></label><input type="range" id="itp" min="1" max="80"><span class="val" id="itpv"></span></div>
       <div class="row"><label for="its">Counts as fast from</label><input type="range" id="its" min="1" max="60"><span class="val" id="itsv"></span></div>
-      <div class="row"><label for="itl">Quick lift to let go</label><input type="range" id="itl" min="1" max="60"><span class="val" id="itlv"></span></div>
+      <div class="row" id="itlrow"><label for="itl">Quick lift to let go</label><input type="range" id="itl" min="1" max="60"><span class="val" id="itlv"></span></div>
       <p class="note">A press has to be fast on two readings in a row (about half a millisecond), so one noisy reading never fires a key. If five or more keys move fast at the same moment (the desk was knocked), only the actuation point counts for 40 ms.</p>
     </div>
     <div class="grp">
@@ -259,7 +284,7 @@ const keyEls = [];
       d.className = "k";
       d.style.left = x * U + "px"; d.style.top = y * U + "px";
       d.style.width = w * U - 4 + "px"; d.style.height = U - 4 + "px";
-      d.innerHTML = `<div class="fill"></div><span class="mark"></span><span class="lab"></span><span class="sub"></span>`;
+      d.innerHTML = `<div class="fill"></div><span class="marks"><i class="d-rt"></i><i class="d-it"></i></span><span class="lab"></span><span class="sub"></span>`;
       d.addEventListener("click", (e) => pick(k.key, e.shiftKey));
       el.appendChild(d);
       keyEls[k.key] = d;
@@ -271,11 +296,55 @@ const keyEls = [];
   el.style.width = maxX * U + "px"; el.style.height = y * U + "px";
 })();
 
-function modeOf(k) {
+// How a press fires (one of three) and whether Rapid Trigger is on: a key
+// can have Rapid Trigger together with Intent Trigger or Ultra Click
+function pressOf(k) {
   if (!soul[k]) return "normal";
   if (soul[k].ultra) return "ultra";
   if (soul[k].intent) return "intent";
-  return act[k] && act[k].rtDown ? "rt" : "normal";
+  return "normal";
+}
+const rtOf = (k) => !!(act[k] && act[k].rtDown);
+
+function keyTitle(k) {
+  const p = pressOf(k), a = act[k], s = soul[k];
+  if (!a || !s) return keyName(k);
+  const lines = [keyName(k)];
+  lines.push(p === "ultra" ? "Ultra Click: a fast press fires at 0.10 mm"
+    : p === "intent" ? `Intent Trigger: a fast press fires at ${mm(s.itPoint)}` : "No Intent Trigger");
+  lines.push(`${p === "normal" ? "Actuation point" : "Slow press fires at"} ${mm(a.point)}`);
+  lines.push(a.rtDown ? `Rapid Trigger on: press again after ${mm(a.rtDown)}, let go after ${mm(a.rtUp || a.rtDown)}` : "Rapid Trigger off");
+  if (s.topDz || s.bottomDz) lines.push(`Dead zones: top ${mm(s.topDz)}, bottom ${mm(s.bottomDz)}`);
+  const socd = socdNow.find((x) => x.state && (x.a === k || x.b === k));
+  if (socd) lines.push(`SOCD with ${keyName(socd.a === k ? socd.b : socd.a)}: ${SOCD_ON[socd.state]}`);
+  lines.push(s.keyPrint ? "Key Print watches it" : "Key Print ignores it");
+  return lines.join("\n");
+}
+
+const SOCD_ON = ["off", "last input wins", "deeper key wins", "a Null Bind set in another app"];
+let socdNow = [];
+function paintOnNow() {
+  if (!kb || !act.length) return;
+  const n = act.length;
+  const count = (f) => [...Array(n).keys()].filter(f).length;
+  const rt = count((k) => rtOf(k)), it = count((k) => pressOf(k) === "intent"), ul = count((k) => pressOf(k) === "ultra");
+  const both = count((k) => rtOf(k) && pressOf(k) !== "normal");
+  const dz = count((k) => soul[k] && (soul[k].topDz || soul[k].bottomDz)), kp = count((k) => soul[k] && soul[k].keyPrint);
+  const cls = (c) => (c === n ? "yes" : c ? "part" : "no");
+  const of = (c) => (c === n ? `every key (${n})` : `${c} of ${n} keys`);
+  const socdRows = socdNow.filter((x) => x.a < n && x.b < n);
+  const socdOn = socdRows.filter((x) => x.state);
+  $("onnow").innerHTML = [
+    [`Rapid Trigger`, of(rt), cls(rt)],
+    [`Intent Trigger`, of(it + ul) + (ul ? ` (${ul} as Ultra Click)` : ""), cls(it + ul)],
+    [`Ultra Click`, of(ul), cls(ul)],
+    [`Rapid + Intent together`, of(both), cls(both)],
+    [`SOCD`, socdRows.length ? socdRows.map((x) => `${keyName(x.a)}/${keyName(x.b)}: ${SOCD_ON[x.state]}`).join(", ") : "no pairs set", socdOn.length === socdRows.length && socdRows.length ? "yes" : socdOn.length ? "part" : "no"],
+    [`Dead zones`, dz ? of(dz) : "none set", dz ? "part" : "no"],
+    [`Key Print`, `watching ${of(kp)}`, cls(kp)],
+  ].map(([t, v, c]) => `<div class="on ${c}"><b>${t}</b><span>${v}</span></div>`).join("");
+  $("onnowtitle").textContent = `On the keyboard now (profile ${profile + 1})`;
+  $("bothall").disabled = both === n;
 }
 
 function paintKeys() {
@@ -285,8 +354,10 @@ function paintKeys() {
     if (!d) continue;
     d.classList.toggle("sel", sel.has(k));
     d.classList.remove("m-intent", "m-ultra", "m-rt");
-    const m = modeOf(k);
+    const m = pressOf(k);
     if (m !== "normal") d.classList.add("m-" + m);
+    if (rtOf(k)) d.classList.add("m-rt");
+    d.title = keyTitle(k);
     d.querySelector(".lab").textContent = label(km[k]) || (k === 61 ? "Space" : "");
     let sub = "";
     if (act[k]) {
@@ -297,6 +368,7 @@ function paintKeys() {
     }
     d.querySelector(".sub").textContent = sub;
   }
+  paintOnNow();
   $("selinfo").textContent = sel.size ? `${sel.size} key${sel.size > 1 ? "s" : ""} picked` : "Click keys to pick them. Shift-click picks a run of keys.";
 }
 
@@ -329,13 +401,17 @@ function status(text, kind = "") { const s = $("status"); s.textContent = text; 
 const sliders = [["ap", "apv", mm], ["rtd", "rtdv", mm], ["rtu", "rtuv", mm], ["itp", "itpv", mm], ["its", "itsv", mmms],
   ["itl", "itlv", mm], ["tdz", "tdzv", mm], ["bdz", "bdzv", mm]];
 for (const [id, vid, f] of sliders) $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); dirty(); });
-$("cont").addEventListener("change", dirty); $("kp").addEventListener("change", dirty);
+$("cont").addEventListener("change", dirty); $("rton").addEventListener("change", () => { showMode(); dirty(); }); $("kp").addEventListener("change", dirty);
 document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => { showMode(); dirty(); }));
 function dirty() { $("savekeys").disabled = !kb || !sel.size; $("savenote").textContent = sel.size ? "Not saved yet" : ""; }
 function showMode() {
   const m = document.querySelector("input[name=mode]:checked")?.value || "normal";
+  const rt = $("rton").checked;
   document.querySelectorAll(".mode").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked));
-  $("rtgrp").classList.toggle("hidden", m !== "rt");
+  $("rtgrp").classList.toggle("hidden", !rt);
+  $("controw").classList.toggle("hidden", m !== "normal");
+  $("contnote").classList.toggle("hidden", m === "normal");
+  $("itlrow").classList.toggle("hidden", rt);
   $("itgrp").classList.toggle("hidden", m !== "intent" && m !== "ultra");
   $("itpointrow").classList.toggle("hidden", m === "ultra");
   $("aplabel").textContent = m === "intent" || m === "ultra" ? "the firm point: where a slow press fires" : "where any press fires";
@@ -346,7 +422,8 @@ function fillKeyPanel() {
     : sel.size === 1 ? `Settings for ${keyName(k)}` : `Settings for ${sel.size} keys (shown: ${keyName(k)})`;
   if (k === undefined || !act[k]) { showMode(); return; }
   const a = act[k], s = soul[k];
-  document.querySelector(`input[name=mode][value=${modeOf(k)}]`).checked = true;
+  document.querySelector(`input[name=mode][value=${pressOf(k)}]`).checked = true;
+  $("rton").checked = rtOf(k);
   const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event("input")); };
   set("ap", a.point); set("rtd", a.rtDown || 11); set("rtu", a.rtUp || a.rtDown || 11); $("cont").checked = a.continuous;
   set("itp", s.itPoint); set("its", s.itSpeed); set("itl", s.itLift); set("tdz", s.topDz); set("bdz", s.bottomDz);
@@ -359,8 +436,9 @@ $("savekeys").addEventListener("click", async () => {
   const keys = [...sel].sort((a, b) => a - b);
   try {
     for (const k of keys) {
-      act[k] = { point: +$("ap").value, rtDown: m === "rt" ? +$("rtd").value : 0, rtUp: m === "rt" ? +$("rtu").value : 0,
-        continuous: m === "rt" && $("cont").checked };
+      const rt = $("rton").checked;
+      act[k] = { point: +$("ap").value, rtDown: rt ? +$("rtd").value : 0, rtUp: rt ? +$("rtu").value : 0,
+        continuous: rt && m === "normal" && $("cont").checked };
       soul[k] = { intent: m === "intent", ultra: m === "ultra", keyPrint: $("kp").checked, topDz: +$("tdz").value,
         bottomDz: +$("bdz").value, itSpeed: +$("its").value, itPoint: +$("itp").value, itLift: +$("itl").value };
       if (soul[k].topDz + soul[k].bottomDz > 200) throw new Error("The two dead zones together cover too much of the key");
@@ -374,8 +452,22 @@ $("savekeys").addEventListener("click", async () => {
       i = j + 1;
     }
     $("savekeys").disabled = true; $("savenote").textContent = "Saved";
+    // Read everything back, so the picture shows what the keyboard really has
+    await loadProfile();
     status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.`, "ok");
-    paintKeys();
+  } catch (e) { status(e.message, "bad"); }
+});
+
+// One click: Rapid Trigger and Intent Trigger together on every key. Keeps
+// each key's own numbers where it has them; Ultra Click keys stay Ultra Click.
+$("bothall").addEventListener("click", async () => {
+  try {
+    const acts = act.map((a) => ({ ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false }));
+    const souls = soul.map((x) => ({ ...x, intent: !x.ultra, ultra: x.ultra }));
+    await kb.setActuations(profile, 0, acts);
+    await kb.setSoulKeys(profile, 0, souls);
+    await loadProfile();
+    status(`Rapid Trigger and Intent Trigger are on for every key in profile ${profile + 1}.`, "ok");
   } catch (e) { status(e.message, "bad"); }
 });
 
@@ -440,6 +532,7 @@ function drawPairs() {
     const [i, mode] = b.dataset.socd.split(":").map(Number);
     try {
       const w = await kb.applySocd(profile, i, mode);
+      socdNow = await kb.socdState(profile); paintKeys();
       status(`${keyName(pairData[i].a)} and ${keyName(pairData[i].b)}: ${["SOCD off", "last input wins", "deeper key wins"][w]} (profile ${profile + 1}).`, "ok");
     } catch { status("Save the pairs first, and check that there is a free advanced key slot.", "bad"); }
   }));
@@ -518,6 +611,7 @@ async function loadProfile() {
   act = await kb.actuations(profile);
   soul = await kb.soulKeys(profile);
   keymap[0] = await kb.keymap(profile, 0);
+  socdNow = await kb.socdState(profile);
   paintKeys(); fillKeyPanel();
 }
 async function start(transport, isPretend) {

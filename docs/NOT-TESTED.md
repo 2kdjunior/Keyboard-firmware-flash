@@ -17,8 +17,10 @@ Nothing in this folder has run on a real MAD68 HE. Here is what was checked and 
     never), all 52 lighting effects, Caps Lock and layer lights, and Esc-at-plug-in rescue.
   - `check_soul_emu.py`: Intent Trigger, Ultra Click, the bump guard, dead zones, Key Print
     recording, suggestions and applying them, SOCD advice to Null Bind, holding A then
-    flicking D, and factory reset.
-- **Core logic tests** (`make -C core test`): 20,070 checks, including deliberately broken
+    flicking D, factory reset, and the out-of-box Rapid Trigger + Intent Trigger keys (a
+    fast press fires shallow, a slow rise lets go, a slow push presses again, a slow sink
+    from the top waits for the firm point).
+- **Core logic tests** (`make -C core test`): 20,083 checks, including deliberately broken
   copies to prove the tests catch faults.
 - **Control app:** driven in a real browser against the pretend keyboard, and its
   protocol code was run against the real firmware file in the emulator.

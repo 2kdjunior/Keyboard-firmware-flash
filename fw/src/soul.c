@@ -118,6 +118,7 @@ enum {
   SOUL_CMD_RESET,
   SOUL_CMD_APPLY_SOCD,
   SOUL_CMD_LIVE,
+  SOUL_CMD_SOCD_STATE,
 };
 
 #define KEYS_PER_PACKET 10
@@ -346,6 +347,32 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // in: [1] profile [2] pair slot [3] KP_SOCD_NONE / LAST / DEEPER, or
     // KP_SOCD_UNKNOWN = use Key Print's advice; out: [1] what was written
     return soul_apply_socd(in[1], in[2], in[3], &out[1]);
+  case SOUL_CMD_SOCD_STATE: {
+    // in: [1] profile; out: per pair [2 x key, SOCD on the keyboard now:
+    // 0 off, 1 last input wins, 2 deeper key wins, 3 another Null Bind]
+    const uint8_t profile = in[1];
+    if (profile >= NUM_PROFILES)
+      return false;
+    const advanced_key_t *aks = eeconfig->profiles[profile].advanced_keys;
+    for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++) {
+      const uint8_t a = soul_settings->pairs[p][0];
+      const uint8_t b = soul_settings->pairs[p][1];
+      uint8_t state = 0;
+      for (uint32_t i = 0; a < NUM_KEYS && b < NUM_KEYS && i < NUM_ADVANCED_KEYS; i++)
+        if (aks[i].type == AK_TYPE_NULL_BIND && aks[i].layer == 0 &&
+            ((aks[i].key == a && aks[i].null_bind.secondary_key == b) ||
+             (aks[i].key == b && aks[i].null_bind.secondary_key == a))) {
+          state = aks[i].null_bind.behavior == NB_BEHAVIOR_LAST       ? 1
+                  : aks[i].null_bind.behavior == NB_BEHAVIOR_DISTANCE ? 2
+                                                                      : 3;
+          break;
+        }
+      out[1 + p * 3] = a;
+      out[2 + p * 3] = b;
+      out[3 + p * 3] = state;
+    }
+    return true;
+  }
   case SOUL_CMD_LIVE: {
     // in: [1] offset; out: up to 31 x [travel after dead zones, state bits:
     // 0 pressed, 1 fired by Intent Trigger, 2 moving fast, 3 bump guard]
