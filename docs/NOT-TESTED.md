@@ -20,6 +20,10 @@ Nothing in this folder has run on a real MAD68 HE. Here is what was checked and 
     flicking D, factory reset, and the out-of-box Rapid Trigger + Intent Trigger keys (a
     fast press fires shallow, a slow rise lets go, a slow push presses again, a slow sink
     from the top waits for the firm point).
+- **The Windows program's installer** (`app/flasher.mjs`): same packets as
+  `tools/fwtool68.py` byte for byte, wrong or damaged files refused, and the whole page
+  flow (stock keyboard -> updater -> Soul) against pretend USB devices. Never run on
+  Windows or a real keyboard; the stock download from MadLions could not be tried.
 - **Core logic tests** (`make -C core test`): 20,083 checks, including deliberately broken
   copies to prove the tests catch faults.
 - **Control app:** driven in a real browser against the pretend keyboard, and its

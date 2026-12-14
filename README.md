@@ -14,6 +14,12 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3) plus board `mad68he-limited` and the Soul hooks |
 | `tools/` | `gen_board.py` (board tables from the stock file), `fwfile.py` (updater file), `fwtool68.py` (PC flasher), `gen_app_data.py` |
 
+## Windows program
+
+`desktop/` builds **Soul HE**, a single `.exe`: it finds your keyboard, says whether it can
+take the Soul firmware, installs it (or the stock file) by itself, and then shows the
+settings. See `desktop/README.md`.
+
 ## Features
 
 - **Per-key actuation point, Rapid Trigger (press / release sensitivity, continuous)**: from libhmk.

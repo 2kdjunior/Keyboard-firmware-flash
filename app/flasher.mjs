@@ -1,0 +1,125 @@
+// Puts a firmware file on a MadLions V1 keyboard through the MadLions
+// updater (the vendor bootloader that stays in the first 128 KB and is never
+// written). The same steps as tools/fwtool68.py (and the vendor's web
+// updater), over WebHID, so the desktop program can do it by itself.
+//
+// File (all big-endian): u16 normal VID, u16 normal PID, u16 boot VID,
+// u16 boot PID, u8 major, u8 minor, u32 length N, image[N], u32 check =
+// 0x55555555 - byte sum of the image.
+//
+// Updater protocol: 64-byte reports, byte 63 = OR of bytes 0..62, the reply's
+// last byte must echo it.
+//   AA 01 <u32 pages of 0x800> <u32 base>
+//   AA 02 <u32 sectors of 0x20000> <u32 base>    erase, then 0.3 s a sector
+//   AA 03 <u32 addr> <idx> <len> <last> <data[<=54]>   per 0x800 page
+//   AA 96                                       done, start the firmware
+
+export const BASE = 0x08020000;
+const PAGE = 0x800, SECTOR = 0x20000, CHUNK = 54;
+export const MAX_IMAGE = 3 * SECTOR;
+export const UPDATER_USAGE = { usagePage: 0xff, usage: 0x01 };
+export const STOCK_RAW = { usagePage: 0xff60, usage: 0x61 };
+
+const be16 = (b, o) => (b[o] << 8) | b[o + 1];
+const be32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+const sum = (img) => { let s = 0; for (const x of img) s = (s + x) >>> 0; return s; };
+
+export function parseFirmware(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (b.length < 18) throw new Error("This is not a MadLions firmware file (too short).");
+  const len = be32(b, 10);
+  if (14 + len + 4 !== b.length) throw new Error("This is not a MadLions firmware file (its length does not match).");
+  const image = b.subarray(14, 14 + len);
+  const check = be32(b, 14 + len);
+  if (check !== ((0x55555555 - sum(image)) >>> 0)) throw new Error("The file is damaged (its check number is wrong).");
+  if (len % 4) throw new Error("The firmware image size is not a multiple of 4.");
+  if (len > MAX_IMAGE) throw new Error("The firmware image is too big for this keyboard.");
+  const sp = image[0] | (image[1] << 8) | (image[2] << 16) | (image[3] << 24);
+  const reset = (image[4] | (image[5] << 8) | (image[6] << 16) | (image[7] << 24)) >>> 0;
+  if ((sp >>> 0) < 0x20000000 || (sp >>> 0) > 0x20020000 || reset < BASE || reset >= BASE + len)
+    throw new Error("The firmware image does not start like a program for this keyboard.");
+  return {
+    normal: [be16(b, 0), be16(b, 2)], boot: [be16(b, 4), be16(b, 6)],
+    version: `${b[8]}.${b[9].toString(16).padStart(2, "0")}`, image,
+  };
+}
+
+export function frame(body) {
+  const p = new Uint8Array(64);
+  p.set(body);
+  let acc = 0;
+  for (let i = 0; i < 63; i++) acc |= p[i];
+  p[63] = acc;
+  return p;
+}
+
+const u32 = (v) => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+
+export function flashPackets(image) {
+  const pages = Math.ceil(image.length / PAGE), sectors = Math.ceil(image.length / SECTOR);
+  const setup = [frame([0xaa, 0x01, ...u32(pages), ...u32(BASE)]), frame([0xaa, 0x02, ...u32(sectors), ...u32(BASE)])];
+  const data = [];
+  let off = 0;
+  for (let p = 0; p < image.length; p += PAGE) {
+    const page = image.subarray(p, Math.min(p + PAGE, image.length));
+    const n = Math.ceil(page.length / CHUNK);
+    for (let i = 0; i < n; i++) {
+      const c = page.subarray(i * CHUNK, Math.min((i + 1) * CHUNK, page.length));
+      data.push(frame([0xaa, 0x03, ...u32(BASE + off), i, c.length, i === n - 1 ? 1 : 0, ...c]));
+      off += c.length;
+    }
+  }
+  return { setup, data, sectors };
+}
+
+// The packet the stock firmware takes to jump to the updater (raw HID, 32
+// bytes). 96 96 96 98 is what the vendor app sends (it also resets the stock
+// settings, which does not matter when the stock firmware is being replaced).
+export function stockToUpdaterPacket() {
+  const p = new Uint8Array(32);
+  p.set([0x96, 0x96, 0x96, 0x98]);
+  return p;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Write the image. `updater` is a function (64-byte packet) -> reply bytes or
+// null on timeout. `progress(fraction, text)` is called as it goes.
+export async function writeImage(updater, image, progress = () => {}, wait = sleep) {
+  const { setup, data, sectors } = flashPackets(image);
+  progress(0, "Preparing the keyboard");
+  for (const p of setup) {
+    const r = await updater(p);
+    if (!r || r[0] !== 0xaa)
+      throw new Error("The updater did not answer. Nothing was written: unplug the keyboard and plug it back in.");
+  }
+  progress(0, "Erasing the old firmware");
+  await wait(300 * sectors);
+  for (let i = 0; i < data.length; i++) {
+    const r = await updater(data[i]);
+    if (!r || r[63] !== data[i][63])
+      throw new Error(`Writing stopped at ${i + 1} of ${data.length}. The keyboard stays in update mode: leave it plugged in and install a file again (Soul or stock).`);
+    if (i % 16 === 0 || i === data.length - 1) progress((i + 1) / data.length, "Writing");
+  }
+  await wait(200);
+  await updater(frame([0xaa, 0x96]));
+  progress(1, "Starting the new firmware");
+}
+
+// WebHID: a request/reply function for an opened HIDDevice
+export function hidExchange(device, size = 64, timeoutMs = 2000) {
+  let waiting = null;
+  device.addEventListener("inputreport", (e) => {
+    if (!waiting) return;
+    const w = waiting; waiting = null;
+    w(new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength).slice(0, size));
+  });
+  return async (pkt) => {
+    const reply = new Promise((resolve) => {
+      waiting = resolve;
+      setTimeout(() => { if (waiting === resolve) { waiting = null; resolve(null); } }, timeoutMs);
+    });
+    await device.sendReport(0, pkt);
+    return reply;
+  };
+}

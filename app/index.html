@@ -93,6 +93,15 @@
   .fact span { color:var(--dim); font-size:13px; }
   .pair { border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px; }
   .hidden { display:none !important; }
+  .devs { display:grid; gap:10px; margin-bottom:10px; }
+  .dev { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .dev.ready { border-color:#2f5a41; } .dev.family, .dev.later { border-color:#6a5a2c; }
+  .dev h4 { margin:0 0 2px; font-size:16px; }
+  .dev .st { font-weight:600; margin:2px 0 6px; }
+  .dev.ready .st { color:var(--ok); } .dev.family .st, .dev.later .st { color:var(--warn); } .dev.no .st { color:var(--dim); }
+  .dev small { color:var(--dim); display:block; }
+  .bar { height:10px; border-radius:6px; background:#0f1218; border:1px solid var(--line); overflow:hidden; margin:8px 0; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
   .notice { border:1px solid #6a5a2c; color:var(--warn); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
   details summary { cursor:pointer; color:var(--dim); }
 </style>
@@ -109,6 +118,22 @@
   </header>
   <p id="status">Not connected. Use Chrome or Edge. Your keyboard needs the Soul 68 HE firmware on it.</p>
 
+  <section id="home" aria-labelledby="hometitle">
+    <h2 id="hometitle">Your keyboard</h2>
+    <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
+    <div id="flashbox" class="hidden">
+      <b id="flashtitle">Installing</b>
+      <div class="bar"><i id="flashbar"></i></div>
+      <span id="flashtext" style="color:var(--dim)"></span>
+    </div>
+    <div class="row">
+      <button id="scan">Check again</button>
+      <label class="small" style="width:auto"><input type="file" id="fwfile" accept=".bin" class="hidden"><button id="fwpick" type="button">Install a firmware file…</button></label>
+      <details style="flex:1"><summary>Which keyboards work?</summary><div id="supported" style="margin-top:8px"></div></details>
+    </div>
+  </section>
+
+  <div id="settings" class="hidden">
   <section aria-labelledby="onnowtitle">
     <h2 id="onnowtitle">On the keyboard now</h2>
     <div class="onnow" id="onnow"><p class="note">Connect the keyboard (or the pretend one) to see what is on.</p></div>
@@ -280,11 +305,14 @@
       <p class="note" style="margin-top:8px">Press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file, <code>MAD68HE-Limited-105C-stock-v1.01.bin</code>, in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
     </details>
   </section>
+  </div>
 </main>
 
 <script type="module">
 import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT } from "./protocol.mjs";
 import { fakeKeyboard } from "./fake.mjs";
+import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS } from "./devices.mjs";
+import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
 import { BOARD } from "./board.js";
 
 const $ = (id) => document.getElementById(id);
@@ -731,6 +759,188 @@ $("freset").addEventListener("click", async () => {
   await kb.cmd(3); await loadProfile(); status("Factory reset done.", "ok");
 });
 
+// Your keyboard: find it, say what it can take, install firmware
+const desktop = window.soulDesktop || null;      // set by the Windows program
+let kbDevice = null, busy = false;
+const hex4 = (v) => v.toString(16).toUpperCase().padStart(4, "0");
+const hasPage = (d, page) => d.collections.some((c) => c.usagePage === page);
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function hidDevices() {
+  if (!("hid" in navigator)) return [];
+  try { return await navigator.hid.getDevices(); } catch { return []; }
+}
+
+// One entry per keyboard (a keyboard shows up as several HID interfaces)
+async function findKeyboards() {
+  const seen = new Map();
+  for (const d of await hidDevices()) {
+    const id = identify(d.vendorId, d.productId);
+    if (!id) continue;
+    const key = `${d.vendorId}:${d.productId}`;
+    if (!seen.has(key)) seen.set(key, { ...id, vendorId: d.vendorId, productId: d.productId, devices: [] });
+    seen.get(key).devices.push(d);
+  }
+  return [...seen.values()];
+}
+
+function supportedList() {
+  const groups = { ready: [], family: [], later: [], no: [] };
+  for (const k of KEYBOARDS) groups[k.status].push(k.name.replace("MADLIONS ", ""));
+  const uniq = (a) => [...new Set(a)];
+  $("supported").innerHTML = [
+    ["Supported now", groups.ready],
+    ["Same family, can be added once its own stock file is read", groups.family],
+    ["Newer chip (8000 Hz), possible later", groups.later],
+  ].map(([t, l]) => `<p class="note" style="margin:0 0 6px"><b style="color:var(--text)">${t}:</b> ${uniq(l).join(", ")}</p>`).join("") +
+    `<p class="note" style="margin:0">Other MadLions boards (Pro, Light, R, FIRE68, NANO68, Z60/Z68, MAG68) have not been checked. Wooting: ${OTHER_VENDORS[0x31e3].note}</p>`;
+}
+
+async function scan() {
+  if (busy) return;
+  const list = await findKeyboards();
+  const box = $("devs");
+  if (!("hid" in navigator)) { box.innerHTML = `<p class="note">This window cannot see USB keyboards. Use the Soul HE program, or Chrome / Edge.</p>`; return; }
+  if (!list.length) {
+    box.innerHTML = desktop ? `<p class="note">No supported or known keyboard is plugged in. Plug it in with its cable (not wireless) and press Check again.</p>`
+      : `<p class="note">Press <b>Check again</b> and pick your keyboard in the list Chrome shows.</p>`;
+    return;
+  }
+  box.innerHTML = "";
+  for (const k of list) {
+    const div = document.createElement("div");
+    div.className = "dev " + k.status;
+    const fw = FIRMWARE[k.kind === "soul" ? 0x105c : k.pid];
+    let state = "", actions = [];
+    if (k.kind === "soul") {
+      state = kb ? "The Soul firmware is on it. Its settings are below." : "Soul firmware found.";
+      if (fw) actions.push([`Reinstall Soul firmware ${fw.version}`, () => install(k, null)]);
+      actions.push(["Put the stock MadLions firmware back…", () => pickFile(k)]);
+    } else if (k.kind === "stock") {
+      state = STATUS_TEXT[k.status] + ".";
+      if (k.status === "ready" && fw) {
+        actions.push([`Install ${fw.name} ${fw.version}`, () => install(k, null)]);
+        if (desktop) actions.push(["Save the stock firmware first", () => backupStock(k)]);
+      }
+    } else if (k.kind === "updater") {
+      state = "It is in update mode (the MadLions updater is waiting for a file). " + (k.status === "ready" ? "" : STATUS_TEXT[k.status] + ".");
+      if (k.status === "ready" && fw) actions.push([`Install ${fw.name} ${fw.version}`, () => install(k, null)]);
+      if (k.status === "ready") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
+    } else state = STATUS_TEXT[k.status] + ".";
+    div.innerHTML = `<h4>${k.name}</h4><div class="st">${state}</div>
+      <small>USB ${hex4(k.vendorId)}:${hex4(k.productId)}${k.chip ? ` · chip: ${k.chip}` : ""}</small>
+      ${k.note ? `<small>${k.note}</small>` : ""}<div class="row" style="margin-top:8px"></div>`;
+    const row = div.querySelector(".row");
+    actions.forEach(([t, f], i) => {
+      const b = document.createElement("button");
+      b.textContent = t; if (i === 0) b.className = "primary";
+      b.addEventListener("click", () => f().catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); }));
+      row.appendChild(b);
+    });
+    box.appendChild(div);
+  }
+}
+$("scan").addEventListener("click", async () => {
+  if (!desktop && "hid" in navigator) {
+    try {
+      await navigator.hid.requestDevice({ filters: [{ vendorId: MADLIONS_VID }, { vendorId: SOUL_USB.vendorId, productId: SOUL_USB.productId }, { vendorId: 0x31e3 }] });
+    } catch { /* closed the chooser */ }
+  }
+  scan();
+});
+if ("hid" in navigator) {
+  navigator.hid.addEventListener("connect", () => setTimeout(scan, 300));
+  navigator.hid.addEventListener("disconnect", () => setTimeout(scan, 300));
+}
+
+function flashShow(on, title = "", frac = 0, text = "") {
+  $("flashbox").classList.toggle("hidden", !on);
+  document.querySelectorAll("#home button, #settings button").forEach((b) => { if (on) { b.dataset.was ??= b.disabled; b.disabled = true; } else if (b.dataset.was !== undefined) { b.disabled = b.dataset.was === "true"; delete b.dataset.was; } });
+  $("flashtitle").textContent = title; $("flashbar").style.width = Math.round(frac * 100) + "%"; $("flashtext").textContent = text;
+}
+
+async function pickFile(k) {
+  const input = $("fwfile");
+  input.value = "";
+  input.onchange = async () => {
+    const f = input.files[0];
+    if (f) install(k, new Uint8Array(await f.arrayBuffer())).catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); });
+  };
+  input.click();
+}
+$("fwpick").addEventListener("click", async () => {
+  const list = (await findKeyboards()).filter((k) => k.status === "ready");
+  if (list.length !== 1) return status(list.length ? "Unplug the other keyboards first, so it is clear which one to install on." : "Plug in a supported keyboard first.", "bad");
+  pickFile(list[0]);
+});
+
+async function waitFor(match, ms) {
+  for (let t = 0; t < ms; t += 250) {
+    const d = (await hidDevices()).find(match);
+    if (d) return d;
+    await sleepMs(250);
+  }
+  return null;
+}
+
+// Install a firmware file (or the bundled Soul file) on keyboard k
+async function install(k, bytes) {
+  const target = KEYBOARDS.find((x) => x.status === "ready" && (k.kind === "soul" ? x.pid === 0x105c : x.pid === k.pid));
+  if (!target) throw new Error("This keyboard is not supported yet.");
+  if (!bytes) {
+    const fw = FIRMWARE[target.pid];
+    bytes = desktop ? await desktop.readBundled(fw.file) : new Uint8Array(await (await fetch(fw.file)).arrayBuffer());
+  }
+  const file = parseFirmware(bytes);
+  if (file.normal[0] !== target.vid || file.normal[1] !== target.pid || file.boot[1] !== target.boot)
+    throw new Error(`That file is for a different keyboard (USB ${hex4(file.normal[0])}:${hex4(file.normal[1])}), not the ${target.name}. Nothing was changed.`);
+  if (!confirm(`Install firmware ${file.version} on the ${target.name}?\n\n` +
+    `Keep the keyboard plugged in until it says it is done (under a minute). ` +
+    `If anything goes wrong, the keyboard stays in update mode and you can install again, or put the stock firmware back.`)) return;
+  busy = true;
+  flashShow(true, `Installing ${file.version}`, 0, "Switching the keyboard to update mode");
+  const isUpdater = (d) => d.vendorId === target.vid && d.productId === target.boot && hasPage(d, UPDATER_USAGE.usagePage);
+  if (k.kind !== "updater") {
+    if (k.kind === "soul") {
+      const d = kbDevice || k.devices.find((x) => hasPage(x, SOUL_USB.usagePage));
+      if (!d.opened) await d.open();
+      const p = new Uint8Array(64); p[0] = 2;               // libhmk COMMAND_BOOTLOADER
+      await d.sendReport(0, p).catch(() => {});
+    } else {
+      const d = k.devices.find((x) => hasPage(x, STOCK_RAW.usagePage));
+      if (!d) throw new Error("Could not reach the keyboard's settings channel. Close the MadLions web page or other keyboard apps and try again.");
+      if (!d.opened) await d.open();
+      await d.sendReport(0, stockToUpdaterPacket()).catch(() => {});
+    }
+    kb = null; kbDevice = null;
+  }
+  let up = await waitFor(isUpdater, 20000);
+  if (!up && !desktop) {
+    flashShow(true, `Installing ${file.version}`, 0, "Pick the keyboard's updater in Chrome's list to carry on");
+    try { [up] = await navigator.hid.requestDevice({ filters: [{ vendorId: target.vid, productId: target.boot }] }); } catch { up = null; }
+  }
+  if (!up) throw new Error("The keyboard did not switch to update mode. Nothing was written. Unplug it, plug it back in, and try again.");
+  if (!up.opened) await up.open();
+  await writeImage(hidExchange(up), file.image, (f, t) => flashShow(true, `Installing ${file.version}`, f, `${t} ${Math.round(f * 100)}%`));
+  try { await up.close(); } catch { /* it restarts */ }
+  flashShow(true, `Installing ${file.version}`, 1, "Waiting for the keyboard to start");
+  const back = await waitFor((d) => (d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId) || (d.vendorId === target.vid && d.productId === target.pid), 15000);
+  busy = false;
+  flashShow(false);
+  status(back ? `Done: firmware ${file.version} is on the ${target.name}.` : `Written. If the keyboard does not start by itself, unplug it and plug it back in.`, "ok");
+  await scan();
+  if (back && back.vendorId === SOUL_USB.vendorId)
+    start(await webHidTransport(back), false, back).then(() => status(`Done: firmware ${file.version} is on the ${target.name}, and its settings are below.`, "ok")).catch(() => {});
+}
+
+async function backupStock(k) {
+  status("Asking MadLions for this keyboard's stock firmware…");
+  try {
+    const r = await desktop.downloadStock(k.vid, k.boot);
+    status(r.files.length ? `Saved ${r.files.length} stock file${r.files.length > 1 ? "s" : ""} in ${r.folder}` : "MadLions had no stock file for this keyboard.", r.files.length ? "ok" : "bad");
+  } catch (e) { status("Could not download the stock firmware: " + e.message, "bad"); }
+}
+
 // Connecting
 async function loadProfile() {
   act = await kb.actuations(profile);
@@ -740,7 +950,9 @@ async function loadProfile() {
   socdAll = await kb.socdList(profile);
   paintKeys(); fillKeyPanel(); drawSocd();
 }
-async function start(transport, isPretend) {
+async function start(transport, isPretend, device = null) {
+  kbDevice = device;
+  $("settings").classList.remove("hidden");
   kb = new Keyboard(transport, N);
   pretend = isPretend;
   const fw = await kb.firmwareVersion();
@@ -768,13 +980,19 @@ $("connect").addEventListener("click", async () => {
   try {
     const [dev] = await navigator.hid.requestDevice({ filters: [{ vendorId: USB.vendorId, productId: USB.productId, usagePage: USB.usagePage }] });
     if (!dev) return;
-    await start(await webHidTransport(dev), false);
+    await start(await webHidTransport(dev), false, dev);
   } catch (e) { status(e.message, "bad"); }
 });
 if ("hid" in navigator) navigator.hid.getDevices().then(async (ds) => {
   const d = ds.find((x) => x.vendorId === USB.vendorId && x.productId === USB.productId && x.collections.some((c) => c.usagePage === USB.usagePage));
-  if (d) start(await webHidTransport(d), false).catch((e) => status(e.message, "bad"));
+  if (d) start(await webHidTransport(d), false, d).then(scan).catch((e) => status(e.message, "bad"));
 });
+supportedList(); scan();
+if (desktop) {
+  $("connect").classList.add("hidden");
+  document.querySelector("h1").textContent = "Soul HE";
+  status("Plug in your keyboard. The program finds it by itself.");
+}
 paintKeys(); drawPairs(); showMode(); drawSocd();
 </script>
 </body>
