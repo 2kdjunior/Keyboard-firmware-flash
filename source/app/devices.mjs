@@ -9,6 +9,13 @@
 // - V2 boards (Artery AT32F405, high-speed USB): Leiifa/Leiifa60-HE runs open
 //   firmware on the MAD60 HE V2; libhmk (GPL-3) has the AT32F405 port.
 // - Wooting: Mewski/openwoot runs open firmware on the Wooting 80HE only.
+// - Other brands (research of 2026-12-15, public sources only, see
+//   docs/other-brands.md): ATK/VXE IDs and controller classes from the ATK hub
+//   bundle as tabulated by PashOK7/HallJoy; RongYuan "RY5088" boards (Attack
+//   Shark, MonsGeek, Akko, Ajazz, Epomaker, ...) from dot-agi/ry5088-flasher
+//   and dniminenn/sharkfin; Keychron/Lemokey HE from Keychron's own GPL QMK
+//   source; AULA platforms from cvanelteren/OpenAula, shizunavn/OpenAula,
+//   caioalonso/win-68-he-tool and HallJoy.
 //
 // status:
 //   "ready"  the Soul firmware for this exact keyboard ships with this program
@@ -16,6 +23,8 @@
 //            been read yet: needs that keyboard's stock firmware file first
 //   "later"  open firmware exists for this chip, the Soul features are not
 //            ported to it yet
+//   "research" a chip Soul could run on, but how it updates or how it is
+//            wired is not known yet
 //   "no"     no safe way known
 
 export const MADLIONS_VID = 0x373b;
@@ -36,6 +45,11 @@ export const FIRMWARE_V1 = {
 };
 
 const ml = (pid, name, boot, status, chip, note = "") => ({ vid: MADLIONS_VID, pid, name: `MADLIONS ${name}`, boot, status, chip, note });
+const atk = (pid, name, boot, status, chip, note = "") => ({ vid: MADLIONS_VID, pid, name: name.startsWith("ATK") ? name : `ATK ${name}`, brand: "ATK", boot, status, chip, note });
+const DUCK = "MadLions controller (DUCKBREAD class), most likely Geehy APM32F405";
+const ATK_DUCK_NOTE = "ATK sells it on the same controller as the MadLions V1 boards. Soul HE checks its stock firmware file first and only builds Soul for it if the file is the MadLions V1 layout, its wiring reads cleanly, and its way back to update mode is there. Get the file with Get any keyboard's firmware file (ATK hub). Not yet run on this keyboard.";
+const ATK_OTHER_NOTE = "A different controller and updater from the MadLions boards; the Soul firmware can't go on it.";
+const ATK_BITYUAN_NOTE = "ATK's newer boards use a much faster chip whose model is not public, with a different updater. The Soul firmware can't go on it.";
 const V1 = "Geehy APM32F405 (MadLions V1)";
 const V2 = "Artery AT32F405 (MadLions V2)";
 const V1_NOTE = "Same chip and updater as the MAD68 HE Limited. Soul HE builds the Soul firmware for it from its own stock firmware file, and refuses if anything in that file does not add up. Not yet run on this keyboard.";
@@ -76,17 +90,81 @@ export const KEYBOARDS = [
     [0x110b, "MAD63 HE", 0x2102], [0x10f6, "MAD Light 60 HE", 0x2085], [0x112a, "Z60", 0x2115], [0x112b, "Z60", 0x2116],
     [0x112c, "Z60", 0x2117], [0x107d, "MAD Smart", 0x2035], [0x107e, "MAD Smart", 0x2036]]
     .map(([pid, name, boot]) => ml(pid, name, boot, "no", "not checked", UNKNOWN_NOTE)),
+  // ATK (VXE / VGN) boards share MadLions' USB vendor ID. ATK's hub sorts them
+  // into four controller classes; only DUCKBREAD is the MadLions controller.
+  // Their update-mode IDs are not public for sure, so boot is null: the
+  // auto-build takes it from the keyboard's own stock file header.
+  atk(0x1048, "ATK68 V2 Pro", null, "family", DUCK, ATK_DUCK_NOTE),
+  atk(0x1044, "RS7 RGB", null, "later", DUCK, "The MadLions controller (DUCKBREAD) like the ATK68 V2 Pro, but 6 rows of keys: the Soul V1 builds are for 5-row boards, so a 6-row build is needed first. Its stock file can be checked already (Check a firmware file)."),
+  ...[[0x105e, "ATK68 V2"], [0x10c2, "ATK68 V2"]].map(([pid, name]) => atk(pid, name, 0x2029, "no", "ATK ARBITER controller (reported as a WCH RISC-V chip)", ATK_OTHER_NOTE)),
+  atk(0x1005, "ATK68 Air", null, "no", "ATK GTECH controller (two chips)", ATK_OTHER_NOTE),
+  ...[[[0x1082, 0x10af, 0x10b0, 0x1114, 0x115f, 0x1160, 0x1161, 0x12eb], "EDGE 60 HE"], [[0x11c5, 0x11c6, 0x11c7, 0x11fc], "60 RX"],
+    [[0x113b, 0x113c, 0x113d, 0x1168, 0x1169, 0x116a], "EDGE 63 HE"], [[0x126a, 0x126b], "RS63 Air"],
+    [[0x109c, 0x109d, 0x109e, 0x1162, 0x1163, 0x1164, 0x11b8, 0x11b9, 0x11d6, 0x11e8, 0x11e9, 0x11ea, 0x11eb, 0x12ad, 0x12ae, 0x12fc, 0x12fd], "RS6"],
+    [[0x1112, 0x116b, 0x11e6, 0x120f, 0x1210, 0x12fe], "RS6 / 68 V3"], [[0x1259, 0x12f0], "RS6 Cube (68 V4)"], [[0x119a, 0x11c0, 0x11c1], "68 RX"],
+    [[0x11d0, 0x1209, 0x125b, 0x125c, 0x1294, 0x12cf], "RS6 Air"], [[0x108e, 0x1090, 0x1206], "EDGE 75 HE"],
+    [[0x1174, 0x1197, 0x1198, 0x11a8, 0x11ad, 0x11ae, 0x11af, 0x11b0, 0x11ba, 0x11da, 0x11df, 0x1220, 0x1221, 0x122b, 0x1257, 0x1258, 0x1295, 0x1318, 0x1335, 0x1336, 0x1339, 0x12c1], "RS7 V2 / Air"],
+    [[0x11e0, 0x11e1], "RS7 Turbo"], [[0x1176, 0x1177, 0x1250], "Hex80"]]
+    .flatMap(([pids, name]) => pids.map((pid) => atk(pid, name, null, "no", "ATK BITYUAN controller (480 MHz class chip, model not public)", ATK_BITYUAN_NOTE))),
 ];
 
-// Other makers' boards people ask about (matched by vendor ID only)
-export const OTHER_VENDORS = {
-  0x31e3: { name: "Wooting", status: "no", note: "Wooting keyboards load only Wooting's own firmware through Wootility. Open firmware runs on the Wooting 80HE (openwoot), not on the 60HE v2 or others; the Soul features are not ported to it." },
-};
+// Other makers' Hall effect keyboards: { vid, pids (null = any product of
+// that maker), name, chip, status, note }. Only listed products show up,
+// except where pids is null, so a maker's mice and webcams stay out of it.
+const RY_CHIP = "Artery AT32F405 (RongYuan \"RY5088\" board)";
+const RY_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS and about 60 other brands). Same chip as the MadLions V2 boards, and its update method is known and unsigned, but: going into update mode erases the keyboard's program, the maker's stock file is public for only a few models (so the way back has to be saved first), and models are told apart by a model number inside, not the USB ID. Soul has not been ported to it yet.";
+const KC_NOTE = "Keychron's Hall effect boards use an STM32F401 whose update mode is in the chip itself (Esc or the reset button while plugging in), so a bad build can always be undone, and Keychron publishes the full wiring. Soul has to be ported to this chip first; it is the safest next brand.";
+const SONIX_NOTE = "A Sonix SN32 chip. Its update method is known and a stock file can go back on, but nothing open reads Hall effect keys on this chip yet, so Soul would be a large reverse-engineering job.";
+export const OTHER_BOARDS = [
+  { vid: 0x31e3, pids: null, name: "Wooting", chip: "GigaDevice GD32 (varies by model)", status: "no", note: "Wooting keyboards load only Wooting's own firmware through Wootility. Open firmware runs on the Wooting 80HE (openwoot), not on the 60HE v2 or others; the Soul features are not ported to it." },
+  // RongYuan RY5088 (Attack Shark and many more)
+  { vid: 0x3151, pids: [0x5029, 0x502d, 0x502f, 0x5030], name: "RongYuan Hall effect keyboard (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, ...)", chip: RY_CHIP, status: "later", note: RY_NOTE },
+  { vid: 0x3151, pids: [0x502a], updater: true, name: "RongYuan Hall effect keyboard in update mode", chip: RY_CHIP, status: "later", note: "Its program was erased when it went into update mode; only the maker's own driver (or its stock file) can finish it. " + RY_NOTE },
+  { vid: 0x3151, pids: [0x4010, 0x4035, 0x502c], name: "RongYuan Hall effect keyboard (older YiChip board)", chip: "YiChip YC3121", status: "no", note: "An older RongYuan board on a YiChip chip that open Hall effect firmware doesn't run on." },
+  { vid: 0x3151, pids: null, name: "RongYuan keyboard (not a model this program knows)", status: "no", note: "Many brands use RongYuan boards. Press Save keyboard info: the file has what is needed to look into it." },
+  { vid: 0x39ab, pids: null, name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X68 HE V2, X68 MAX, X83 HE, ...)", chip: RY_CHIP, status: "later", note: "Newer RongYuan boards with their own USB ID; their update-mode ID is not known yet. " + RY_NOTE },
+  { vid: 0x38ee, pids: null, name: "MonsGeek keyboard (RongYuan board)", chip: RY_CHIP, status: "later", note: RY_NOTE },
+  { vid: 0x374a, pids: null, name: "VKMS keyboard (RongYuan board)", chip: RY_CHIP, status: "later", note: RY_NOTE },
+  { vid: 0x379a, pids: null, name: "Hator keyboard (RongYuan board)", chip: RY_CHIP, status: "later", note: RY_NOTE },
+  { vid: 0x2e3c, pids: [0xdf11], updater: true, name: "Artery chip in its built-in recovery mode", chip: "Artery AT32", status: "no", note: "A keyboard on an Artery chip started with its BOOT pin held: the chip's own recovery mode, used to put firmware back on a board whose update mode no longer starts. This program doesn't write in this mode." },
+  // Keychron / Lemokey
+  ...[[[0x0b00, "Q0 HE"], [0x0b10, "Q1 HE"], [0x0b11, "Q1 HE"], [0x0b12, "Q1 HE"], [0x0b20, "Q2 HE"], [0x0b30, "Q3 HE"], [0x0b31, "Q3 HE"], [0x0b32, "Q3 HE"],
+    [0x0b40, "Q4 HE"], [0x0b50, "Q5 HE"], [0x0b60, "Q6 HE"], [0x0b61, "Q6 HE"], [0x0b62, "Q6 HE"], [0x0bc0, "Q12 HE"], [0x0bc1, "Q12 HE"],
+    [0x0e20, "K2 HE"], [0x0e21, "K2 HE"], [0x0e22, "K2 HE"], [0x0e40, "K4 HE"], [0x0e41, "K4 HE"], [0x0e60, "K6 HE"],
+    [0x0e80, "K8 HE"], [0x0e81, "K8 HE"], [0x0e82, "K8 HE"], [0x0ea0, "K10 HE"], [0x0ea1, "K10 HE"]]]
+    .flat().map(([pid, name]) => ({ vid: 0x3434, pids: [pid], name: `Keychron ${name}`, chip: "ST STM32F401", status: "later", note: KC_NOTE })),
+  ...[[0x0510, "L1 HE"], [0x0610, "P1 HE"], [0x0620, "P2 HE"], [0x0630, "P3 HE"]]
+    .map(([pid, name]) => ({ vid: 0x362d, pids: [pid], name: `Lemokey ${name}`, chip: "ST STM32F401", status: "later", note: KC_NOTE.replace("Keychron's", "Lemokey's (Keychron's brand)") })),
+  // AULA and the brands on the same boards
+  { vid: 0x0c45, pids: [0x80a2, 0x80b2, 0x8032, 0x80a1], name: "AULA MINI 60 HE (PRO / MAX)", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
+  { vid: 0x38a6, pids: [0x2729, 0x2742], name: "AULA F75 HE", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
+  { vid: 0x0c45, pids: [0x80b1, 0x8043], name: "AJAZZ AK820 / AK980 MAX HE", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
+  { vid: 0x0c45, pids: [0x8092], name: "Epomaker HE80", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
+  { vid: 0x0c45, pids: [0x7210], updater: true, name: "Sonix keyboard in update mode", chip: "Sonix SN32", status: "no", note: "Its update mode is in the chip, so the maker's tool can always finish an update. " + SONIX_NOTE },
+  { vid: 0x372e, pids: [0x103e], name: "AULA HERO HE (68 / 75 / 84 / 87 / 99 / 108, Air, XS, MINI) or WIN68 HE Ultra", chip: "Geehy APM32 (Bytech board)", status: "research", note: "A Geehy chip like the MadLions V1 boards, and its firmware file is not encrypted, but the update tool's protocol and the wiring are not known yet. A recording of one update with the maker's tool, and its stock firmware file, would settle it." },
+  { vid: 0x314b, pids: [0x03ec], updater: true, name: "Geehy APM32 keyboard in update mode (AULA HERO HE and similar)", chip: "Geehy APM32", status: "research", note: "The update mode of Bytech boards (AULA HERO HE and similar). This program doesn't write in this mode yet." },
+  { vid: 0x1ca2, pids: [0x1901, 0x1902], name: "AULA WIN 60 / 68 HE PRO or MAX", chip: "RISC-V (XS105 class)", status: "no", note: "A RISC-V chip: the Soul firmware is built for ARM chips, so it would need a new port from scratch." },
+  { vid: 0x1ca5, pids: [0x0407, 0x0409], name: "AULA HERO 68 HE PRO / ULTRA", chip: "not known", status: "research", note: "Same maker's board as the AULA WIN HE PRO; which chip is inside is not known yet." },
+  { vid: 0x2e3c, pids: [0xc365], name: "AULA WIN 60 / 68 HE (standard)", chip: "ARM Cortex-M (model not known)", status: "research", note: "Updated only by a signed Windows tool; the chip model is not known yet." },
+  { vid: 0x38a6, pids: Array.from({ length: 0x28f2 - 0x28de + 1 }, (_, i) => 0x28de + i), name: "AULA AG75", chip: "not known", status: "research", note: "Only its USB IDs are known so far." },
+  // Others
+  { vid: 0x1a81, pids: [0x207e, 0x2083, 0x2075, 0x2082], name: "ATK68 / ATK68 L / ATK75 (first version)", chip: "two chips (ATK GTECH controller)", status: "no", note: ATK_OTHER_NOTE },
+  { vid: 0x352d, pids: null, name: "DrunkDeer keyboard", chip: "not known (RongYuan updater)", status: "research", note: "Updated with RongYuan's tool, so probably a RongYuan board, but its chip is not known yet." },
+  { vid: 0x19f5, pids: [0x6120], name: "NuPhy Air75 HE", chip: "not known", status: "research", note: "NuPhy's firmware is closed and the chip is not known yet." },
+  { vid: 0x19f5, pids: [0x6f10], updater: true, name: "NuPhy Air75 HE in update mode", chip: "not known", status: "research", note: "NuPhy's firmware is closed and the chip is not known yet." },
+];
+// Kept for older callers: the Wooting note
+export const OTHER_VENDORS = { 0x31e3: OTHER_BOARDS[0] };
+
+// Every USB vendor ID this program looks at (the Windows program asks for
+// access to these only; nothing is sent to a keyboard until a button is pressed)
+export const KNOWN_VIDS = [...new Set([MADLIONS_VID, SOUL_USB.vendorId, ...OTHER_BOARDS.map((b) => b.vid)])];
 
 export const STATUS_TEXT = {
   ready: "Supported: the Soul firmware can go on this keyboard",
   family: "Supported by auto-build: Soul is set up for it from its own stock firmware",
-  later: "Not yet: a newer chip, possible later",
+  later: "Not yet: possible later (Soul has to be ported to this board first)",
+  research: "Not yet: needs a closer look (how it updates or how it is wired isn't known yet)",
   no: "Not supported",
 };
 
@@ -98,7 +176,9 @@ export function identify(vendorId, productId) {
   if (byNormal) return { kind: "stock", ...byNormal };
   const byBoot = KEYBOARDS.find((k) => k.vid === vendorId && k.boot === productId);
   if (byBoot) return { kind: "updater", ...byBoot };
-  if (OTHER_VENDORS[vendorId]) return { kind: "other", ...OTHER_VENDORS[vendorId] };
+  const other = OTHER_BOARDS.find((b) => b.vid === vendorId && b.pids?.includes(productId))
+    || OTHER_BOARDS.find((b) => b.vid === vendorId && !b.pids);
+  if (other) return { kind: "other", vid: vendorId, pid: productId, ...other };
   if (vendorId === MADLIONS_VID)
     return { kind: "unknown", vid: vendorId, pid: productId, status: "no", name: "MadLions keyboard (not on this program's list)",
       note: "Press Save keyboard info and send the file: it has what is needed to look into this keyboard." };

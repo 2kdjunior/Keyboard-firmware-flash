@@ -221,6 +221,11 @@ export function readStockBoard(bytes) {
   const img = fw.image;
   const ids = { vid: fw.normal[0], pid: fw.normal[1], bootVid: fw.boot[0], boot: fw.boot[1] };
   if (ids.vid !== 0x373b) problems.push(`This file is for USB maker ${hex(ids.vid)}, not MadLions.`);
+  // The Soul firmware goes back to update mode the MadLions V1 way: a flag at
+  // 0x2001FFFC that the bootloader reads. The stock program must use it too.
+  let flag = false;
+  for (let i = 0; i + 4 <= img.length && !flag; i += 4) flag = img[i] === 0xfc && img[i + 1] === 0xff && img[i + 2] === 0x01 && img[i + 3] === 0x20;
+  if (!flag) problems.push("Could not find the MadLions way back to update mode (the flag at 0x2001FFFC) in this firmware, so the Soul firmware might not be able to return to the updater on this keyboard.");
 
   const pins = findPins(img, problems);
   const cols = pins ? pins.cols.length : 0;

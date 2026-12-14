@@ -173,10 +173,10 @@
   .hidden { display:none !important; }
   .devs { display:grid; gap:10px; margin-bottom:10px; }
   .dev { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
-  .dev.ready { border-color:#2f5a41; } .dev.family, .dev.later { border-color:#6a5a2c; }
+  .dev.ready { border-color:#2f5a41; } .dev.family, .dev.later, .dev.research { border-color:#6a5a2c; }
   .dev h4 { margin:0 0 2px; font-size:16px; }
   .dev .st { font-weight:600; margin:2px 0 6px; }
-  .dev.ready .st { color:var(--ok); } .dev.family .st, .dev.later .st { color:var(--warn); } .dev.no .st { color:var(--dim); }
+  .dev.ready .st { color:var(--ok); } .dev.family .st, .dev.later .st, .dev.research .st { color:var(--warn); } .dev.no .st { color:var(--dim); }
   .dev small { color:var(--dim); display:block; }
   .k.tested { outline:2px solid var(--ok); outline-offset:-2px; }
   #autolist li.bad { color:var(--bad, #e06c6c); } #autolist li.warn { color:var(--warn); }
@@ -532,7 +532,7 @@
 <script type="module">
 import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, AK, DKS, dksBits } from "./protocol.mjs";
 import { fakeKeyboard } from "./fake.mjs";
-import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS } from "./devices.mjs";
+import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS, OTHER_BOARDS, KNOWN_VIDS } from "./devices.mjs";
 import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
 import { BOARD } from "./board.js";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
@@ -1266,15 +1266,19 @@ async function findKeyboards() {
 }
 
 function supportedList() {
-  const groups = { ready: [], family: [], later: [], no: [] };
+  const groups = { ready: [], family: [], later: [], research: [], no: [] };
   for (const k of KEYBOARDS) groups[k.status].push(k.name.replace("MADLIONS ", ""));
   const uniq = (a) => [...new Set(a)];
+  const later = uniq(groups.later.filter((n) => !n.startsWith("ATK")));
   $("supported").innerHTML = [
     ["Supported now", groups.ready],
     ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
-    ["Newer chip (8000 Hz), possible later", groups.later],
-  ].map(([t, l]) => `<p class="note" style="margin:0 0 6px"><b style="color:var(--text)">${t}:</b> ${uniq(l).join(", ")}</p>`).join("") +
-    `<p class="note" style="margin:0">Other MadLions boards (Pro, Light, R, FIRE68, NANO68, Z60/Z68, MAG68) have not been checked. Wooting: ${OTHER_VENDORS[0x31e3].note}</p>`;
+    ["MadLions V2 (8000 Hz chip), possible later", later],
+    ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "RongYuan boards: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS and more", "Keychron Q0-Q6, Q12 and K2-K10 HE", "Lemokey L1 and P1-P3 HE"]],
+    ["Needs a closer look first", ["AULA HERO HE (Bytech board)", "AULA HERO 68 HE PRO / ULTRA", "AULA WIN 60 / 68 HE (standard)", "AULA AG75", "DrunkDeer", "NuPhy Air75 HE"]],
+    ["Not possible", ["ATK EDGE, RS6, RS7 V2 / Turbo, 68 RX, Hex80, ATK68 V2 and the first ATK68 / ATK75", "AULA MINI 60 HE and F75 HE (Sonix chip)", "AULA WIN HE PRO / MAX (RISC-V chip)", "Wooting"]],
+  ].filter(([, l]) => l.length).map(([t, l]) => `<p class="note" style="margin:0 0 6px"><b style="color:var(--text)">${t}:</b> ${uniq(l).join(", ")}</p>`).join("") +
+    `<p class="note" style="margin:0">Other MadLions boards (Pro, Light, R, FIRE68, NANO68, Z60/Z68, MAG68) have not been checked. Plug any of these in and press Check again: the card says what each one needs.</p>`;
 }
 
 function setSteps(list) {
@@ -1302,9 +1306,10 @@ async function scan() {
     let state = "", actions = [];
     if (k.kind === "soul" && BOARD.generic && kb) {
       const stockFile = loadStockFile(BOARD.stockPid);
+      const maker = KEYBOARDS.find((x) => x.pid === BOARD.stockPid)?.brand || "MadLions";
       state = `The Soul firmware is on it, set up for the ${BOARD.name} from its own stock firmware. Its settings are in the pages on the left.`;
-      if (stockFile) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
-      else actions.push(["Put the stock MadLions firmware back…", () => pickFile(k)]);
+      if (stockFile) actions.push([`Put the stock ${maker} firmware back`, () => putStockBack(k)]);
+      else actions.push([`Put the stock ${maker} firmware back…`, () => pickFile(k)]);
       if (stockFile) actions.push([`Rebuild and reinstall Soul ${FIRMWARE_V1.version}`, () => autoStart(k, stockFile, true)]);
     } else if (k.kind === "soul") {
       state = kb ? "The Soul firmware is on it. Its settings are in the pages on the left." : "Soul firmware found.";
@@ -1313,6 +1318,7 @@ async function scan() {
     } else if (k.kind === "stock" && k.status === "family") {
       state = "Soul can be built for it from its own stock firmware: the program reads the keyboard's wiring out of that file, checks it, and only then installs.";
       actions.push(["Build Soul for this keyboard", () => autoStart(k)]);
+      if (k.boot == null && desktop?.openCatcher) actions.push(["Get its stock firmware file (ATK hub)", async () => { $("getfw").open = true; await desktop.openCatcher("https://hub.atk.pro/"); }]);
     } else if (k.kind === "stock") {
       state = STATUS_TEXT[k.status] + ".";
       if (k.status === "ready" && fw) {
@@ -1326,9 +1332,10 @@ async function scan() {
       if (k.status === "family" && loadStockFile(k.pid)) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
       if (k.status === "ready" || k.status === "family") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
     } else state = STATUS_TEXT[k.status] + ".";
-    if (desktop && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID)
+    if (desktop && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID && k.boot != null)
       actions.push(["Save its stock firmware", () => backupStock(k)]);
     if (k.kind === "unknown") state = "Not on this program's list yet.";
+    if (k.kind === "other" && k.updater) state = "It is in update mode. " + state;
     actions.push(["Save keyboard info", () => saveInfo(k)]);
     div.innerHTML = `<h4>${k.name}</h4><div class="st">${state}</div>
       <small>USB ${hex4(k.vendorId)}:${hex4(k.productId)}${k.chip ? ` · chip: ${k.chip}` : ""}</small>
@@ -1350,7 +1357,7 @@ async function scan() {
 $("scan").addEventListener("click", async () => {
   if (!desktop && "hid" in navigator) {
     try {
-      await navigator.hid.requestDevice({ filters: [{ vendorId: MADLIONS_VID }, { vendorId: SOUL_USB.vendorId, productId: SOUL_USB.productId }, { vendorId: 0x31e3 }] });
+      await navigator.hid.requestDevice({ filters: KNOWN_VIDS.map((v) => (v === SOUL_USB.vendorId ? { vendorId: v, productId: SOUL_USB.productId } : { vendorId: v })) });
     } catch { /* closed the chooser */ }
   }
   scan();
@@ -1503,7 +1510,9 @@ async function infoText(k) {
   if (k.kind === "soul" && kb) {
     try { const fw = await kb.firmwareVersion(); const i = await kb.soulInfo(); L.push("", `Soul firmware: libhmk ${fw >> 8}.${String(fw & 255).padStart(2, "0")}, Soul settings v${i.version}`); } catch { /* not connected */ }
   }
-  const others = Object.entries(seen).filter(([id]) => id.startsWith("VID_373B") || id.startsWith("VID_1209") || id.startsWith("VID_31E3"));
+  if (k.kind === "other" || k.kind === "unknown") L.push("", "What this program knows about it:", `  ${k.note || "nothing yet"}`,
+    "", "To look into it: the stock firmware file (Get any keyboard's firmware file), a clear photo of the chip on the keyboard's board, and its update-mode ID (start the maker's own updater, then press Check again and save this file again).");
+  const others = Object.entries(seen).filter(([id]) => KNOWN_VIDS.some((v) => id.startsWith(`VID_${hex4(v)}`)));
   if (others.length) L.push("", "Every keyboard ID this program has seen:", ...others.map(([id, x]) => `  ${id}  ${x.name}  (${x.kind}, last ${new Date(x.last).toLocaleString()})`));
   return L.join("\n") + "\n";
 }
@@ -1706,6 +1715,10 @@ function useBoard(raw) {
 // Stock firmware files the auto-build read, kept so "put the stock firmware
 // back" needs no file picking (also saved in Documents\Soul HE\stock-backup)
 const STOCKFILE_KEY = (pid) => `soulhe-stock-file-${pid}`;
+// Update-mode IDs learned from a board's own stock file (ATK boards)
+const BOOT_KEY = (pid) => `soulhe-boot-${pid}`;
+function learnBoot(entry, boot) { entry.boot = boot; try { localStorage.setItem(BOOT_KEY(entry.pid), String(boot)); } catch { /* full */ } }
+for (const e of KEYBOARDS) if (e.boot == null) { const b = Number(localStorage.getItem(BOOT_KEY(e.pid))); if (b > 0 && b <= 0xffff) e.boot = b; }
 const KEYTEST_KEY = "soulhe-keytest";
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
@@ -1729,8 +1742,9 @@ async function autoStart(k, bytes = null, quiet = false) {
   $("autoinstall").disabled = true;
   $("autowhat").textContent = "Looking for this keyboard's stock firmware…";
   if (!bytes) bytes = loadStockFile(auto.pid);
-  if (!bytes && desktop?.downloadStock) {
-    const entry = KEYBOARDS.find((x) => x.pid === auto.pid);
+  const entry0 = KEYBOARDS.find((x) => x.pid === auto.pid);
+  if (!bytes && desktop?.downloadStock && entry0?.boot != null && entry0.vid === MADLIONS_VID && !entry0.brand) {
+    const entry = entry0;
     try {
       const r = await desktop.downloadStock(entry.vid, entry.boot, entry.name);
       for (const f of r.files) {
@@ -1740,7 +1754,7 @@ async function autoStart(k, bytes = null, quiet = false) {
     } catch { /* fall through to picking a file */ }
   }
   if (!bytes) {
-    $("autowhat").innerHTML = "Pick this keyboard's stock firmware file (the <code>.bin</code> the MadLions updater installs). Get it with <b>Get any keyboard's firmware file</b> below if you don't have it.";
+    $("autowhat").innerHTML = "Pick this keyboard's stock firmware file (the <code>.bin</code> the " + (entry0?.brand === "ATK" ? "ATK hub" : "MadLions updater") + " installs). Get it with <b>Get any keyboard's firmware file</b> below if you don't have it.";
     $("autopick").classList.add("primary");
     if (!quiet) $("autofile").click();
     return;
@@ -1758,11 +1772,14 @@ function autoCheck(bytes) {
   const { k, pid } = auto;
   const entry = KEYBOARDS.find((x) => x.pid === pid);
   const read = readStockBoard(bytes);
-  const problems = [...read.problems];
-  if (read.ids && (read.ids.pid !== entry.pid || read.ids.boot !== entry.boot))
-    problems.unshift(`That file is for USB ${hex4(read.ids.vid)}:${hex4(read.ids.pid)} (update mode ${hex4(read.ids.boot)}), not this keyboard (${hex4(entry.vid)}:${hex4(entry.pid)}, update mode ${hex4(entry.boot)}).`);
+  const problems = [...read.problems], lines0 = [];
+  // ATK boards: the update-mode ID is not public, so it comes from the file
+  const boot = entry.boot ?? (read.ids && read.ids.pid === entry.pid && read.ids.boot !== entry.pid ? read.ids.boot : null);
+  if (read.ids && (read.ids.vid !== entry.vid || read.ids.pid !== entry.pid || read.ids.boot !== boot))
+    problems.unshift(`That file is for USB ${hex4(read.ids.vid)}:${hex4(read.ids.pid)} (update mode ${hex4(read.ids.boot)}), not this keyboard (${hex4(entry.vid)}:${hex4(entry.pid)}${entry.boot != null ? `, update mode ${hex4(entry.boot)}` : ""}).`);
+  else if (read.ids && entry.boot == null) lines0.push(["", `Update mode (from the file): USB ${hex4(read.ids.vid)}:${hex4(read.ids.boot)}.`]);
   if (read.ok && !FIRMWARE_V1.keys.includes(read.numKeys)) problems.push(`It has ${read.numKeys} keys; this program has Soul files for ${FIRMWARE_V1.keys[0]} to ${FIRMWARE_V1.keys.at(-1)} keys.`);
-  const lines = [];
+  const lines = [...lines0];
   if (read.ok || read.numKeys) {
     lines.push(["", `${read.numKeys} keys, wired as ${read.numCols} columns × 5 sensor rows.`]);
     lines.push(["", `Column pins ${read.cols.map((l) => "P" + l.name).join(" ")}; sensor rows ${read.rows.map((l) => "P" + l.name).join(" ")}, read in that order.`]);
@@ -1792,6 +1809,7 @@ async function autoInstall() {
   const generic = desktop ? await desktop.readBundled(file) : new Uint8Array(await (await fetch(file)).arrayBuffer());
   const { block, notes } = blockFromRead(read, BASE_BOARD, name);
   const built = patchFirmware(generic, block);
+  if (entry.boot == null) learnBoot(entry, read.ids.boot);
   saveStockFile(pid, bytes);
   if (desktop?.saveFirmware) {
     await desktop.saveFirmware("stock", `${name.replace(/\W+/g, "-")}-${hex4(pid)}-stock-v${read.version}.bin`, bytes).catch(() => {});

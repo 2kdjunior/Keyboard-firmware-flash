@@ -1,0 +1,98 @@
+// Other brands: catalogue sanity, identify() and the firmware-file check.
+// Run: node app/tests/brands_check.mjs [path to MAD68 HE Limited stock .bin]
+import { KEYBOARDS, OTHER_BOARDS, KNOWN_VIDS, identify, STATUS_TEXT } from "../devices.mjs";
+import { checkFirmwareFile } from "../fwcheck.mjs";
+import { readStockBoard } from "../boardread.mjs";
+import fs from "node:fs";
+
+let fails = 0;
+const ok = (c, m) => { console.log(`${c ? "ok  " : "FAIL"} ${m}`); if (!c) fails++; };
+const h = (v) => v.toString(16).padStart(4, "0");
+
+// Catalogue
+const pids = KEYBOARDS.map((k) => k.pid);
+ok(new Set(pids).size === pids.length, `${KEYBOARDS.length} MadLions-VID boards, no PID listed twice`);
+ok(!KEYBOARDS.some((k) => k.boot != null && pids.includes(k.boot)), "no update-mode ID is also a normal ID");
+const seen = new Set();
+let dup = 0;
+for (const b of OTHER_BOARDS) for (const p of b.pids || []) { const k = `${b.vid}:${p}`; if (seen.has(k)) dup++; seen.add(k); }
+ok(dup === 0, `${OTHER_BOARDS.length} other-brand entries, no USB ID listed twice`);
+ok([...KEYBOARDS, ...OTHER_BOARDS].every((k) => STATUS_TEXT[k.status] && k.note), "every entry has a known status and a note");
+ok(KNOWN_VIDS.includes(0x3151) && KNOWN_VIDS.includes(0x3434) && KNOWN_VIDS.includes(0x0c45), "the Windows program asks for RongYuan, Keychron and Sonix IDs");
+
+{
+  const main = fs.readFileSync(new URL("../../desktop/main.js", import.meta.url), "utf8");
+  const m = /const VENDORS = new Set\(\[([^\]]+)\]\)/.exec(main);
+  const v = m ? m[1].split(",").map((x) => parseInt(x.trim(), 16)) : [];
+  ok(v.length === KNOWN_VIDS.length && KNOWN_VIDS.every((x) => v.includes(x)), "desktop/main.js gives access to exactly the known vendor IDs");
+}
+
+// identify()
+const id = (v, p) => identify(v, p) || { kind: "none" };
+ok(id(0x373b, 0x105c).status === "ready", "MAD68 HE Limited still ready");
+ok(id(0x373b, 0x1048).status === "family" && id(0x373b, 0x1048).boot == null, "ATK68 V2 Pro: auto-build, update mode taken from its file");
+ok(id(0x373b, 0x1044).status === "later", "ATK RS7 RGB: later (6 rows)");
+ok(id(0x373b, 0x2029).kind === "updater" && id(0x373b, 0x2029).status === "no", "ATK68 V2 (ARBITER) update mode: no");
+ok(id(0x373b, 0x11e0).status === "no", "ATK RS7 Turbo (BITYUAN): no");
+ok(id(0x3151, 0x5030).status === "later" && /RongYuan/.test(id(0x3151, 0x5030).name), "Attack Shark / MonsGeek 3151:5030: RongYuan, later");
+ok(id(0x3151, 0x502a).updater && id(0x3151, 0x502a).status === "later", "RongYuan update mode 3151:502A known");
+ok(id(0x3151, 0x4035).status === "no", "RongYuan YiChip board: no");
+ok(id(0x3151, 0x9999).status === "no" && id(0x3151, 0x9999).kind === "other", "unknown RongYuan product: listed, not supported");
+ok(id(0x3434, 0x0b60).name === "Keychron Q6 HE" && id(0x3434, 0x0b60).status === "later", "Keychron Q6 HE: later");
+ok(id(0x3434, 0x0123).kind === "none", "a non-HE Keychron product is not listed");
+ok(id(0x0c45, 0x80a2).status === "no" && id(0x0c45, 0x6366).kind === "none", "AULA MINI 60 HE PRO: no; a Sonix webcam is not listed");
+ok(id(0x372e, 0x103e).status === "research", "AULA HERO HE (Bytech): needs a closer look");
+ok(id(0x1ca2, 0x1901).status === "no", "AULA WIN 68 HE PRO (RISC-V): no");
+ok(id(0x31e3, 0x1312).name === "Wooting", "Wooting still known");
+ok(id(0x046d, 0xc08b).kind === "none", "a Logitech mouse is not listed");
+
+// Firmware files
+const le = (n) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+const prog = (reset, len = 4096) => { const a = new Uint8Array(len); for (let i = 8; i < len; i++) a[i] = (i * 7 + (i >> 5)) & 0x7f; a.set([...le(0x20008000), ...le(reset)]); return a; };
+// RongYuan whole flash: bootloader, header "AT32F405 8KMKB" at 0x5000, program at 0x5200
+{
+  const f = new Uint8Array(0x5200 + 4096).fill(0xff);
+  f.set(prog(0x08000101, 0x1000), 0);
+  f.set(new TextEncoder().encode("AT32F405 8KMKB"), 0x5000);
+  f.set(prog(0x08005301), 0x5200);
+  const r = checkFirmwareFile(f, "x65he.bin");
+  ok(r.level === "later" && /RongYuan/.test(r.verdict), `RongYuan whole-flash file -> ${r.level}`);
+  const r2 = checkFirmwareFile(f.subarray(0x5000), "app.bin");
+  ok(r2.level === "later" && /RongYuan/.test(r2.verdict), `RongYuan app-only file -> ${r2.level}`);
+}
+{
+  const f = new Uint8Array(0x8000 + 4096).fill(0xff);
+  f.set(prog(0x08010101), 0x8000);
+  const r = checkFirmwareFile(f, "firmware.bin");
+  ok(r.level === "research" && /Bytech/.test(r.verdict), `Bytech file -> ${r.level}`);
+}
+{
+  const r = checkFirmwareFile(prog(0x00000101), "sonix.bin");
+  ok(r.level === "no" && /Sonix/.test(r.verdict), `Sonix-style file -> ${r.level}`);
+}
+// A MadLions-style file for an ATK BITYUAN board is refused by name
+{
+  const img = prog(0x08020101);
+  let sum = 0; for (const x of img) sum = (sum + x) >>> 0;
+  const f = new Uint8Array(14 + img.length + 4); const dv = new DataView(f.buffer);
+  dv.setUint16(0, 0x373b); dv.setUint16(2, 0x11e0); dv.setUint16(4, 0x373b); dv.setUint16(6, 0x21c9); f[8] = 1; f[9] = 2; dv.setUint32(10, img.length);
+  f.set(img, 14); dv.setUint32(14 + img.length, (0x55555555 - sum) >>> 0);
+  const r = checkFirmwareFile(f, "rs7turbo.bin");
+  ok(r.level === "no" && /RS7 Turbo/.test(r.verdict), `ATK RS7 Turbo file -> ${r.level}`);
+}
+// The real stock file still passes, and the new update-mode flag check is in
+const stock = process.argv[2];
+if (stock && fs.existsSync(stock)) {
+  const b = new Uint8Array(fs.readFileSync(stock));
+  const r = readStockBoard(b);
+  ok(r.ok, "MAD68 HE Limited stock file still reads cleanly (update-mode flag found)");
+  const nf = b.slice();
+  for (let i = 14; i + 4 <= nf.length - 4; i += 4) if (nf[i] === 0xfc && nf[i + 1] === 0xff && nf[i + 2] === 0x01 && nf[i + 3] === 0x20) nf[i] = 0xf8;
+  const len = new DataView(nf.buffer).getUint32(10);
+  let sum = 0; for (let i = 14; i < 14 + len; i++) sum = (sum + nf[i]) >>> 0;
+  new DataView(nf.buffer).setUint32(14 + len, (0x55555555 - sum) >>> 0);
+  const r2 = readStockBoard(nf);
+  ok(r2.problems.some((p) => p.includes("0x2001FFFC")), "a file without the update-mode flag is refused");
+}
+console.log(fails ? `${fails} FAILED` : "all ok");
+process.exit(fails ? 1 : 0);

@@ -21,7 +21,10 @@ const LAYOUTS = {
   0x08004000: { family: "other", chip: "unknown", text: "after a 16 KB bootloader" },
   0x08005000: { family: "other", chip: "unknown", text: "after a 20 KB bootloader" },
   0x08008000: { family: "other", chip: "unknown", text: "after a 32 KB bootloader" },
+  0x08005200: { family: "ry", chip: "Artery AT32F405 (RongYuan \"RY5088\" board)", text: "after RongYuan's 20 KB bootloader and its 512-byte header, the RongYuan Hall effect board layout (Attack Shark, MonsGeek, Akko, ...)" },
+  0x00000000: { family: "sonix", chip: "Sonix SN32 (likely)", text: "at address 0, as on Sonix SN32 chips (AULA MINI 60 HE / F75 HE, AJAZZ AK820 MAX HE)" },
 };
+const RY_MARK = "AT32F405 8KMKB";
 
 // Shannon entropy in bits per byte (near 8 = encrypted or packed)
 function entropy(b) {
@@ -38,6 +41,7 @@ function vectors(img) {
   const sp = le32(img, 0), reset = le32(img, 4);
   if (sp < 0x20000000 || sp > 0x20080000 || !(reset & 1)) return null;
   const base = Object.keys(LAYOUTS).map(Number).filter((a) => reset >= a && reset < a + img.length + 0x100).sort((a, b) => b - a)[0];
+  if (base === undefined && reset < 0x00080000) return { sp, reset, base: 0 };
   return { sp, reset, base: base ?? (reset & 0xffff0000) >>> 0 };
 }
 
@@ -91,6 +95,19 @@ export function checkFirmwareFile(bytes, name = "") {
     const h = parseHex(new TextDecoder().decode(b));
     if (h) { img = h.img; base = h.start; lines.push(`File type: Intel HEX, starts at 0x${base.toString(16).toUpperCase()}`); }
   }
+  // RongYuan RY5088: "AT32F405 8KMKB" header 0x200 bytes before the program,
+  // either as a full flash dump (header at 0x5000) or as the app part alone
+  let ry = null, bytech = false;
+  if (!header && base === null) {
+    const txt = new TextDecoder("latin1").decode(b.subarray(0, Math.min(b.length, 0x6000)));
+    const at = txt.indexOf(RY_MARK);
+    if (at >= 0 && b.length > at + 0x208) { ry = at; img = b.subarray(at + 0x200); base = 0x08005200; lines.push(`File type: RongYuan firmware image ("${RY_MARK}" header${at === 0x5000 ? ", whole flash including the bootloader" : ""})`); }
+  }
+  // Bytech (AULA HERO HE and similar): file starts at 0x08008000, program at 0x08010000
+  if (!header && base === null && !ry && b.length > 0x8008 && !vectors(b)) {
+    const v2 = vectors(b.subarray(0x8000));
+    if (v2 && v2.reset >= 0x08010000 && v2.reset < 0x08100000) { img = b.subarray(0x8000); base = 0x08010000; bytech = true; lines.push("File type: Bytech-style image (starts at 0x08008000, program at 0x08010000; AULA HERO HE and similar)"); }
+  }
   if (!header && base === null) lines.push(`File type: plain image (${b.length.toLocaleString()} bytes)`);
 
   const v = vectors(img);
@@ -101,7 +118,8 @@ export function checkFirmwareFile(bytes, name = "") {
     return { level, verdict: level === "no" ? "Not usable: the file is encrypted or packed, so the keyboard's wiring can't be read from it." : "Needs a closer look: it isn't a firmware layout this program knows.", lines };
   }
   base = base ?? v.base;
-  const lay = LAYOUTS[base];
+  const lay = !bytech ? LAYOUTS[base]
+    : { family: "bytech", chip: "Geehy APM32 (Bytech board)", text: "after a 64 KB bootloader area, the Bytech layout (AULA HERO HE and similar)" };
   lines.push(`Program starts at 0x${base.toString(16).toUpperCase().padStart(8, "0")} ${lay ? lay.text : "(a layout this program doesn't know)"}; reset 0x${v.reset.toString(16).toUpperCase().padStart(8, "0")}, stack 0x${v.sp.toString(16).toUpperCase().padStart(8, "0")}`);
   if (lay && lay.chip !== "unknown") lines.push(`Chip family: ${lay.chip}`);
   const w = words(img);
@@ -111,9 +129,17 @@ export function checkFirmwareFile(bytes, name = "") {
   const known = header && KEYBOARDS.find((k) => k.vid === header.app[0] && k.pid === header.app[1]);
   if (known) lines.push(`Keyboard: ${known.name}`);
   if (header && !header.ok) return { level: "no", verdict: "Not usable: this copy of the file is damaged. Save it again.", lines };
+  if (known && known.status === "no") return { level: "no", verdict: `Not usable: ${known.name}. ${known.note}`, lines, keyboard: known };
+  if (known && known.status === "later" && lay?.family === "v1") return { level: "later", verdict: `Possible later: ${known.name}. ${known.note}`, lines, keyboard: known };
   if (known && known.status === "ready") return { level: "ready", verdict: `Supported now: ${known.name}. The Soul firmware for it is in this program.`, lines, keyboard: known };
   if (lay?.family === "v1" && header && header.app[0] === MADLIONS_VID)
     return { level: "usable", verdict: "Usable: same chip, bootloader and updater as the supported MAD68 HE Limited. Soul HE reads its wiring from this file and builds Soul for it (auto-build).", lines, keyboard: known };
+  if (lay?.family === "ry")
+    return { level: "later", verdict: "Possible later: a RongYuan Hall effect board (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, ...). Not encrypted, and its update method is known, but Soul has not been ported to these boards yet. Keep this file: going into update mode erases these keyboards' program, so this file is the way back to stock.", lines };
+  if (lay?.family === "bytech")
+    return { level: "research", verdict: "Needs a closer look: a Bytech board (AULA HERO HE and similar) on a Geehy chip like the MadLions V1. Not encrypted, but its update tool's protocol and its wiring have to be worked out first.", lines };
+  if (lay?.family === "sonix")
+    return { level: "no", verdict: "Not usable for Soul yet: a Sonix chip (AULA MINI 60 HE / F75 HE, AJAZZ AK820 MAX HE). Its stock file can be put back with the maker's tool, but nothing open reads Hall effect keys on this chip.", lines };
   if (lay?.family === "v2")
     return { level: "later", verdict: "Possible later: the newer MadLions V2 chip. Open firmware exists for it; the Soul features still have to be ported.", lines, keyboard: known };
   return { level: "research", verdict: "Needs a closer look: a readable program, but not a layout this program knows yet. Send the file to check.", lines, keyboard: known };

@@ -33,6 +33,12 @@ installs it. The firmware checks the block again at power-up (`soul_board_ok`) a
 straight back to the MadLions updater if it is empty or damaged. After the install a key
 test screen asks for every key once, and one button puts the board's own stock file back.
 
+**Other brands (Soul HE 2.9.0):** the program knows ATK (VXE), RongYuan boards (most Attack
+Shark HE, MonsGeek, Akko, Ajazz, Epomaker, ...), Keychron/Lemokey HE, AULA, DrunkDeer and NuPhy
+by USB ID and says what each one needs; the ATK68 V2 Pro (MadLions controller) joins the
+auto-build, with its update-mode ID taken from its own stock file. The firmware-file check
+also recognises RongYuan, Bytech and Sonix images. See `docs/OTHER-BRANDS.md`.
+
 **Layout (Soul HE 2.8.0):** a sidebar of pages like Wootility and Keychron Launcher
 (Home, Performance, Game keys, Key Print, SOCD, Keymap, Lighting, Test keys, Keyboard),
 greyed out until a keyboard is connected, with the keyboard and profile at the bottom.
@@ -139,6 +145,9 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
     node app/tests/game_keys_ui.cjs      # app/run.py serving the app
     node app/tests/friendly_ui.cjs       # 2.8.0 layout: pages, Quick setups, Pick by pressing, save bar
     node app/tests/autobuild_ui.cjs /tmp/fake1057.bin /tmp/fake-rows.bin <105C stock>
+    node app/tests/atk_autobuild_ui.cjs /tmp/fake1057.bin <105C stock>   # ATK68 V2 Pro, update mode from its file
+    node app/tests/brands_check.mjs <105C stock>   # other brands: list, identify, firmware-file check
+    node app/tests/brands_ui.cjs                   # other brands' cards on the home page
 
 ## Licence
 
