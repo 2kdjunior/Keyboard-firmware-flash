@@ -33,6 +33,16 @@ installs it. The firmware checks the block again at power-up (`soul_board_ok`) a
 straight back to the MadLions updater if it is empty or damaged. After the install a key
 test screen asks for every key once, and one button puts the board's own stock file back.
 
+**Layout (Soul HE 2.8.0):** a sidebar of pages like Wootility and Keychron Launcher
+(Home, Performance, Game keys, Key Print, SOCD, Keymap, Lighting, Test keys, Keyboard),
+greyed out until a keyboard is connected, with the keyboard and profile at the bottom.
+Home has three start steps, then **Quick setups** (Competitive, Movement keys, Lowest point,
+Typing; one click for the whole profile, each with Undo). Key pages show the keyboard picture,
+which shrinks to fit; **Pick by pressing** picks keys by pressing them on the real keyboard
+(key presses don't reach the window meanwhile). Performance has a save bar that lights up
+with unsaved changes (Discard, Ctrl+S). The icon is `art/icon.svg`; `desktop/set-icon.js`
+puts it and the version info on the .exe after packing (resedit, no wine needed).
+
 ## Features
 
 - **Per-key actuation point, Rapid Trigger (press / release sensitivity, continuous)**: from libhmk.
@@ -127,6 +137,7 @@ test screen asks for every key once, and one button puts the board's own stock f
     node app/tests/autobuild_prep.mjs /tmp/abcases build <105C stock> /tmp/fake1057.bin
     python3 fw/keyboards/soul-v1/tests/check_autobuild_emu.py /tmp/abcases
     node app/tests/game_keys_ui.cjs      # app/run.py serving the app
+    node app/tests/friendly_ui.cjs       # 2.8.0 layout: pages, Quick setups, Pick by pressing, save bar
     node app/tests/autobuild_ui.cjs /tmp/fake1057.bin /tmp/fake-rows.bin <105C stock>
 
 ## Licence

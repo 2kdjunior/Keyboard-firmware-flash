@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1b2030"/><stop offset="1" stop-color="#0c0e14"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8fb0ff"/><stop offset=".55" stop-color="#7c9cff"/><stop offset="1" stop-color="#b48cff"/>
+    </linearGradient>
+    <linearGradient id="top" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".28"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="244" height="244" rx="58" fill="url(#bg)"/>
+  <rect x="6.5" y="6.5" width="243" height="243" rx="57.5" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="3"/>
+  <!-- keycap: side walls, then the dished top -->
+  <rect x="38" y="44" width="180" height="176" rx="38" fill="#4a5fae"/>
+  <rect x="38" y="36" width="180" height="168" rx="38" fill="url(#cap)"/>
+  <rect x="58" y="50" width="140" height="128" rx="28" fill="url(#top)"/>
+  <!-- S -->
+  <path d="M164 84 C155 73 143 69 128 69 C106 69 92 81 92 98 C92 117 110 121 128 125 C147 129 165 134 165 154 C165 171 149 181 128 181 C111 181 98 175 89 163"
+        fill="none" stroke="#0c0e14" stroke-width="22" stroke-linecap="round"/>
+  <!-- actuation mark: the shallow point -->
+  <circle cx="198" cy="58" r="11" fill="#5fd08a" stroke="#0c0e14" stroke-width="5"/>
+</svg>

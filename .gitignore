@@ -3,3 +3,4 @@ core/test_soul
 __pycache__/
 *.pyc
 fw/keyboards/soul-v1-k*/
+!desktop/build/

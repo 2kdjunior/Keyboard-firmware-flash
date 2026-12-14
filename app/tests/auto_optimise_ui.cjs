@@ -14,7 +14,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await page.goto("http://127.0.0.1:8768/index.html");
   await page.click("#pretend");
   await page.waitForSelector("#onnow .onbox");
-  const onnow = async () => page.$eval("#onnow", (e) => e.innerText);
+  const onnow = async () => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g, " "));
   const before = await onnow();
   ok(/Dead zones\s*none set/.test(before) && /Ultra Click\s*0 of 68/.test(before), "out of the box: no dead zones, no Ultra Click");
   await page.click('.tabs button[data-tab="print"]');

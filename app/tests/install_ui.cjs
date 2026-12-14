@@ -160,6 +160,7 @@ const mock = () => {
   await p.click('.tabs button[data-tab="keys"]');
   const caps = await p.$$eval(".k", (els) => els[30].textContent);
   ok(/Ctrl/.test(caps), "Caps Lock is Ctrl on the keyboard picture: " + caps);
+  await p.click('.tabs button[data-tab="home"]');
   await p.click("#importundo");
   await p.waitForFunction(() => /Undone/.test(document.querySelector("#importresult").textContent));
   ok((await onnow()) === before, "Undo puts every setting back");

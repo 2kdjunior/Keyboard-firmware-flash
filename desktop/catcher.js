@@ -99,6 +99,7 @@ function openCatcher(startUrl, notify) {
 
   const win = new BrowserWindow({
     width: 1280, height: 860, title: "Firmware catcher - " + new URL(startUrl).hostname, autoHideMenuBar: true,
+    icon: path.join(__dirname, "web", "icon.png"),
     webPreferences: { session: ses, contextIsolation: true, sandbox: true },
   });
   const dbg = win.webContents.debugger;

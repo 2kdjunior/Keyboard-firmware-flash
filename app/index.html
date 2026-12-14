@@ -4,14 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Soul 68 HE</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
   :root { --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --text:#e8eaf0; --dim:#9aa3b2; --accent:#7c9cff; --ok:#5fd08a; --bad:#ff7b7b; --warn:#f1c466; --intent:#b48cff; --ultra:#ff9ad5; --key:#1f2430; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
-  main { max-width: 1000px; margin:0 auto; padding:24px 16px 64px; }
-  header { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-bottom:6px; }
-  h1 { font-size:22px; margin:0; }
+  .app { display:grid; grid-template-columns:236px minmax(0, 1fr); min-height:100vh; }
+  aside.side { position:sticky; top:0; height:100vh; overflow-y:auto; background:#0b0d12; border-right:1px solid var(--line); display:flex; flex-direction:column; padding:18px 12px 14px; gap:6px; }
+  .brand { display:flex; gap:10px; align-items:center; padding:0 6px 14px; }
+  .brand img { width:36px; height:36px; flex:none; }
+  .brand small { display:block; color:var(--dim); font-size:12px; font-weight:400; }
+  main { max-width:1100px; width:100%; padding:0 28px 96px; }
+  .topbar { position:sticky; top:0; z-index:20; background:var(--bg); display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:18px 0 10px; border-bottom:1px solid var(--line); margin-bottom:12px; }
+  .topbar .pagehead { flex:1; min-width:240px; }
+  .topbar .pagehead b { font-size:20px; display:block; }
+  .topbar .pagehead span { color:var(--dim); font-size:13px; }
+  h1 { font-size:17px; margin:0; line-height:1.2; }
   h2 { font-size:15px; margin:0 0 12px; color:var(--dim); font-weight:600; }
   h3 { font-size:16px; margin:0 0 10px; }
   p.note { color:var(--dim); margin:0 0 12px; }
@@ -32,9 +40,47 @@
   #status { min-height:22px; margin:0 0 14px; color:var(--dim); }
   #status.ok { color:var(--ok); } #status.bad { color:var(--bad); }
   .spacer { flex:1; }
-  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 14px; }
-  .tabs button { border-radius:999px; padding:6px 14px; }
-  .tabs button[aria-selected=true] { background:var(--accent); color:#0b0e14; border-color:var(--accent); font-weight:600; }
+  .tabs { display:flex; flex-direction:column; gap:2px; margin:0; }
+  .tabs button { display:flex; align-items:center; gap:11px; border:0; border-radius:8px; background:transparent; color:var(--dim); padding:9px 10px; text-align:left; position:relative; }
+  .tabs button svg { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .tabs button:hover:not(:disabled) { background:#161a24; color:var(--text); }
+  .tabs button[aria-selected=true] { background:#1c2234; color:var(--text); font-weight:600; }
+  .tabs button[aria-selected=true]::before { content:""; position:absolute; left:-12px; top:8px; bottom:8px; width:3px; border-radius:0 3px 3px 0; background:var(--accent); }
+  .tabs .navsep { height:1px; background:var(--line); margin:8px 6px; }
+  .devpill { margin-top:auto; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:13px; }
+  .devpill .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--dim); margin-right:6px; vertical-align:1px; }
+  .devpill.on .dot { background:var(--ok); box-shadow:0 0 0 3px #5fd08a22; }
+  .devpill.fake .dot { background:var(--warn); }
+  .devpill b { font-size:13px; }
+  .devpill small { display:block; color:var(--dim); margin:2px 0 8px; }
+  .devpill select { width:100%; }
+  @media (max-width: 1100px) {
+    .app { grid-template-columns:64px minmax(0, 1fr); }
+    aside.side { padding:14px 8px; }
+    .brand { padding:0 4px 10px; justify-content:center; } .brand div, .tabs button span, .devpill small, .devpill b, .devpill label { display:none; }
+    .tabs button { justify-content:center; padding:10px 0; }
+    .devpill { padding:8px 4px; text-align:center; } .devpill select { padding:4px 2px; font-size:12px; }
+  }
+  #kbsec .kbscroll { overflow-x:auto; padding-bottom:4px; }
+  .selbar .picked { color:var(--text); font-weight:600; }
+  button.toggle[aria-pressed=true] { background:#20402d; border-color:var(--ok); color:var(--text); }
+  .savebar { position:sticky; bottom:0; z-index:10; display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:14px -16px -16px; padding:12px 16px; background:var(--panel); border-top:1px solid var(--line); border-radius:0 0 10px 10px; }
+  .savebar.dirty { border-top-color:var(--accent); box-shadow:0 -8px 24px #0008; }
+  .savebar.dirty #savenote { color:var(--warn); font-weight:600; }
+  .steps { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; margin-bottom:14px; }
+  .step { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--panel); }
+  .step b { display:flex; align-items:center; gap:8px; }
+  .step b i { font-style:normal; width:22px; height:22px; border-radius:50%; display:inline-grid; place-items:center; font-size:12px; background:#232a3d; color:var(--accent); flex:none; }
+  .step small { display:block; color:var(--dim); margin-top:4px; }
+  .step.done b i { background:var(--ok); color:#0b0e14; } .step.now { border-color:var(--accent); }
+  .presets { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; }
+  .preset { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:#151820; display:flex; flex-direction:column; gap:6px; }
+  .preset b { font-size:15px; } .preset small { color:var(--dim); flex:1; }
+  .preset button { align-self:flex-start; }
+  .preset.used { border-color:#2f5a41; }
+  [data-panel=home] { display:flex; flex-direction:column; }
+  body.connected #home { order:5; }
+  details.how { margin-top:10px; } details.how > div, details.how > p { margin-top:8px; }
   .kb { position:relative; margin:4px auto 10px; user-select:none; }
   .k { position:absolute; background:var(--key); border:1px solid var(--line); border-radius:6px; overflow:hidden; cursor:pointer; padding:3px 5px; font-size:11px; line-height:1.15; }
   .k:hover { border-color:var(--accent); }
@@ -141,17 +187,40 @@
 </style>
 </head>
 <body>
+<div class="app">
+<aside class="side">
+  <div class="brand"><img src="icon.svg" alt=""><div><h1>Soul 68 HE</h1><small>Hall effect keyboard setup</small></div></div>
+  <nav class="tabs" role="tablist" aria-label="Pages">
+    <button role="tab" data-tab="home" aria-selected="true" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Home</span></button>
+    <div class="navsep"></div>
+    <button role="tab" data-tab="keys" aria-selected="false" title="Performance" disabled><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Performance</span></button>
+    <button role="tab" data-tab="game" aria-selected="false" title="Game keys" disabled><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/></svg><span>Game keys</span></button>
+    <button role="tab" data-tab="print" aria-selected="false" title="Key Print" disabled><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-8 8v2M20 11a8 8 0 0 0-4-6.9M8 21a12 12 0 0 1-1-5v-5a5 5 0 0 1 10 0v2M12 11v5a10 10 0 0 0 2 6M17 17v1"/></svg><span>Key Print</span></button>
+    <button role="tab" data-tab="socd" aria-selected="false" title="SOCD" disabled><svg viewBox="0 0 24 24"><path d="M8 7H3l3-3M3 7l3 3M16 17h5l-3-3M21 17l-3 3"/><rect x="9" y="4" width="12" height="6" rx="2"/><rect x="3" y="14" width="12" height="6" rx="2"/></svg><span>SOCD</span></button>
+    <button role="tab" data-tab="keymap" aria-selected="false" title="Keymap" disabled><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span>Keymap</span></button>
+    <button role="tab" data-tab="light" aria-selected="false" title="Lighting" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Lighting</span></button>
+    <div class="navsep"></div>
+    <button role="tab" data-tab="live" aria-selected="false" title="Test keys" disabled><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Test keys</span></button>
+    <button role="tab" data-tab="board" aria-selected="false" title="Keyboard" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Keyboard</span></button>
+  </nav>
+  <div class="devpill" id="devpill"><span class="dot"></span><b id="devname">No keyboard</b><small id="devfw">Plug it in to start</small>
+    <label for="profile" style="color:var(--dim);font-size:12px">Profile</label>
+    <select id="profile" disabled></select></div>
+</aside>
 <main>
-  <header>
-    <h1>Soul 68 HE</h1>
-    <span class="spacer"></span>
-    <label class="sub" for="profile" style="color:var(--dim)">Profile</label>
-    <select id="profile" disabled></select>
+  <div class="topbar">
+    <div class="pagehead"><b id="pagetitle">Home</b><span id="pagedesc">Your keyboard, what is on it now, and one-click setups.</span></div>
     <button id="connect" class="primary">Connect the keyboard</button>
     <button id="pretend">Try it with a pretend keyboard</button>
-  </header>
+  </div>
   <p id="status">Not connected. Use Chrome or Edge. Your keyboard needs the Soul 68 HE firmware on it.</p>
 
+  <div data-panel="home">
+  <div class="steps" id="startsteps">
+    <div class="step now" id="step1"><b><i>1</i>Plug in your keyboard</b><small>The program finds it by itself and checks what it can do.</small></div>
+    <div class="step" id="step2"><b><i>2</i>Install Soul on it</b><small>One button below. Your stock firmware is saved first, and one button puts it back.</small></div>
+    <div class="step" id="step3"><b><i>3</i>Pick a quick setup</b><small>Then fine-tune keys in Performance, or let Key Print learn how you press.</small></div>
+  </div>
   <section id="home" aria-labelledby="hometitle">
     <h2 id="hometitle">Your keyboard</h2>
     <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
@@ -215,53 +284,55 @@
     </div>
     <div id="importresult"></div>
   </section>
+  <section aria-labelledby="presettitle">
+    <h2 id="presettitle">Quick setups</h2>
+    <p class="note">One click sets up the whole profile (profile <span class="profnum">1</span>). Each one can be undone, and you can fine-tune any key afterwards in Performance.</p>
+    <div class="presets">
+      <div class="preset" id="pr-comp"><b>Competitive</b><small>Rapid Trigger and Intent Trigger on every key. Fast presses fire shallow, resting fingers don't.</small><button id="bothall" class="primary" disabled>Use it</button></div>
+      <div class="preset" id="pr-move"><b>Movement keys</b><small>Ultra Click and Rapid Trigger on W A S D, and A + D, W + S set to "last key pressed wins".</small><button id="presetmove" disabled>Use it</button></div>
+      <div class="preset" id="pr-low"><b>Lowest point</b><small>Every key fires at 0.10 mm on purpose and learns your misclicks as you play. No per-key setup.</small><button id="presetlow" disabled>Use it</button></div>
+      <div class="preset" id="pr-type"><b>Typing</b><small>Every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off. Calm and predictable.</small><button id="presettype" disabled>Use it</button></div>
+    </div>
+    <div class="row hidden" id="presetundorow" style="margin-top:10px"><button id="presetundo">Undo</button><span class="note" id="presetundonote" style="margin:0"></span></div>
+  </section>
   <section aria-labelledby="onnowtitle">
     <h2 id="onnowtitle">On the keyboard now</h2>
     <div class="onnow" id="onnow"><p class="note">Connect the keyboard (or the pretend one) to see what is on.</p></div>
+    <p class="note" style="margin:0">Read back from the keyboard after every save, so this is what the keyboard is really doing.</p>
+    <details class="how"><summary>How the settings fit together</summary>
     <div class="flow" aria-label="How the settings work together">
       <div><b>How a press fires</b>Each key uses one: actuation point, Intent Trigger or Ultra Click.</div>
       <div><b>Rapid Trigger</b>Then decides when the key lets go and presses again. Works with all three.</div>
       <div><b>SOCD</b>Only when both keys of a pair are down: decides which one the game gets.</div>
       <div><b>Key Print</b>Only watches while it records. It never changes a key until you press <i>Auto optimise</i> or <i>Use the suggestions</i>.</div>
-    </div>
-    <div class="row">
-      <button id="bothall" disabled>Rapid Trigger + Intent Trigger on every key</button>
-      <span style="color:var(--dim);font-size:13px">Read back from the keyboard after every save, so this is what the keyboard is really doing. Hover a key to see its settings.</span>
-    </div>
+    </div></details>
   </section>
+  </div>
+  </div>
+  <div id="pages">
 
-  <section>
+  <section id="kbsec" class="hidden">
     <div class="selbar">
       <span id="selinfo">Click keys to pick them. Shift-click picks a run of keys.</span>
       <span class="spacer"></span>
+      <button class="small toggle" id="presspick" aria-pressed="false" title="Press keys on your keyboard to pick them here">Pick by pressing</button>
       <button class="small" data-sel="wasd">W A S D</button>
       <button class="small" data-sel="all">All keys</button>
       <button class="small" data-sel="none">None</button>
     </div>
-    <div id="kb" class="kb"></div>
+    <div class="kbscroll"><div id="kb" class="kb"></div></div>
     <div class="legend">
       <span><i style="background:var(--accent)"></i>Rapid Trigger</span>
       <span><i style="background:var(--intent)"></i>Intent Trigger</span>
       <span><i style="background:var(--ultra)"></i>Ultra Click</span>
       <span><i style="background:var(--ok)"></i>Lowest point mode</span>
       <span><i style="background:var(--warn)"></i>SOCD pair</span>
-      <span>Several dots: all of those are on. No dot: it presses at the actuation point. The top number is where a press fires (for Intent Trigger, a fast one), the blue one Rapid Trigger, in mm.</span>
+      <details style="flex-basis:100%"><summary>What the numbers on the keys mean</summary><p class="note" style="margin:6px 0 0">The top number is where a press fires (for Intent Trigger, a fast one), the blue one is Rapid Trigger, both in mm. Several dots: all of those are on. No dot: it presses at the actuation point. Hover a key to see all its settings.</p></details>
     </div>
   </section>
 
-  <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="keys" aria-selected="true">Key settings</button>
-    <button role="tab" data-tab="game">Game keys</button>
-    <button role="tab" data-tab="print">Key Print</button>
-    <button role="tab" data-tab="socd">SOCD</button>
-    <button role="tab" data-tab="live">Live</button>
-    <button role="tab" data-tab="keymap">Keymap</button>
-    <button role="tab" data-tab="light">Lighting</button>
-    <button role="tab" data-tab="board">Keyboard</button>
-  </nav>
-
   <!-- Key settings -->
-  <section data-panel="keys">
+  <section data-panel="keys" class="hidden">
     <h3 id="keystitle">Pick one or more keys above</h3>
     <div class="banner hidden" id="lpkeynote"><b>Lowest point mode is on in this profile.</b> How a press fires is learned per key (see Key Print). Rapid Trigger, Continuous and the bottom dead zone below still apply.</div>
     <div class="row"><label>Precision<br><small>slider steps</small></label><span class="seg" id="precision">
@@ -295,7 +366,7 @@
       <div class="row"><label for="bdz">Bottom dead zone</label><input type="range" id="bdz" min="0" max="80"><span class="val" id="bdzv"></span></div>
       <div class="row"><label for="kp">Key Print watches this key</label><input type="checkbox" id="kp"></div>
     </div>
-    <div class="row" style="margin-top:14px"><button id="savekeys" class="primary" disabled>Save to the keyboard</button><span id="savenote" style="color:var(--dim)"></span></div>
+    <div class="savebar" id="savebar"><button id="savekeys" class="primary" disabled>Save to the keyboard</button><button id="discard" class="hidden">Discard changes</button><span id="savenote" style="color:var(--dim)"></span><span class="spacer"></span><small style="color:var(--dim)">Ctrl+S saves</small></div>
   </section>
 
   <!-- Game keys -->
@@ -410,13 +481,13 @@
 
   <!-- Live -->
   <section data-panel="live" class="hidden">
-    <h3>Live</h3>
-    <p class="note">The keys above fill as you press them: blue while travelling, green when pressed, purple when Intent Trigger fired the press.</p>
+    <h3>Test keys</h3>
+    <p class="note">Press keys and watch them fill on the picture: blue while travelling, green when pressed, purple when Intent Trigger fired the press. A key that never fills, or fills in the wrong place, needs <i>Recalibrate</i> on the Keyboard page.</p>
     <div class="facts">
       <div class="fact"><b id="bumpnow">No</b><span>Bump guard on now</span></div>
       <div class="fact"><b id="bumptrips">0</b><span>Knocks caught since plugged in</span></div>
     </div>
-    <div class="row"><button id="livebtn" disabled>Start live view</button></div>
+    <div class="row"><button id="livebtn" class="primary" disabled>Start live view</button></div>
   </section>
 
   <!-- Keymap -->
@@ -456,6 +527,7 @@
   </section>
   </div>
 </main>
+</div>
 
 <script type="module">
 import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, AK, DKS, dksBits } from "./protocol.mjs";
@@ -527,8 +599,16 @@ function drawKeyboard() {
     y += 1;
   }
   el.style.width = maxX * U + "px"; el.style.height = y * U + "px";
+  fitKb();
 }
 drawKeyboard();
+// Shrink the picture to fit a narrow window instead of scrolling it
+function fitKb() {
+  const box = document.querySelector("#kbsec .kbscroll"), el = $("kb");
+  if (!box || !box.clientWidth) return;
+  el.style.zoom = Math.min(1, box.clientWidth / parseFloat(el.style.width || "1"));
+}
+new ResizeObserver(fitKb).observe(document.querySelector("#kbsec .kbscroll"));
 
 // How a press fires (one of three) and whether Rapid Trigger is on: a key
 // can have Rapid Trigger together with Intent Trigger or Ultra Click
@@ -595,6 +675,7 @@ function paintOnNow() {
   ].map(([t, v, c]) => `<div class="onbox ${c}"><b>${t}</b><span>${v}</span></div>`).join("");
   $("onnowtitle").textContent = `On the keyboard now (profile ${profile + 1})`;
   $("bothall").disabled = both === n;
+  $("bothall").textContent = both === n ? "On now" : "Use it";
 }
 
 function paintKeys() {
@@ -622,7 +703,9 @@ function paintKeys() {
     d.querySelector(".sub2").textContent = rtOf(k) ? toMm(act[k].rtDown, travelUm).toFixed(2) : "";
   }
   paintOnNow();
-  $("selinfo").textContent = sel.size ? `${sel.size} key${sel.size > 1 ? "s" : ""} picked` : "Click keys to pick them. Shift-click picks a run of keys.";
+  const names = [...sel].sort((a, b) => a - b).map(keyName);
+  $("selinfo").innerHTML = sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
+    : "Click keys to pick them. Shift-click picks a run of keys.";
 }
 
 function pick(k, range) {
@@ -640,13 +723,60 @@ document.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click
   paintKeys(); fillKeyPanel(); drawSocd(); drawGame();
 }));
 
-// Tabs
-let liveOn = false;
-document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
-  document.querySelectorAll("[data-tab]").forEach((x) => x.setAttribute("aria-selected", x === b));
-  document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== b.dataset.tab));
-  if (b.dataset.tab !== "live" && liveOn) toggleLive();
-}));
+// Pages: the sidebar picks one. Pages that work on keys show the keyboard
+// picture above them; Home shows it only during the key test.
+let liveOn = false, page = "home";
+const PAGES = {
+  home: ["Home", "Your keyboard, what is on it now, and one-click setups."],
+  keys: ["Performance", "Pick keys on the picture (or press them on the keyboard), then choose how they fire and let go."],
+  game: ["Game keys", "Quick Stop, Multi-tap and full-press keys for games. Each is off until you turn it on."],
+  print: ["Key Print", "Lowest point mode, and recordings that learn how you press and suggest settings."],
+  socd: ["SOCD", "What the game gets when both keys of a pair are down."],
+  keymap: ["Keymap", "Change what each key does, on the normal layer and the Fn layers."],
+  light: ["Lighting", "Effect, brightness, speed and colour."],
+  live: ["Test keys", "Watch each key move as you press it."],
+  board: ["Keyboard", "Recalibrate, test every key, firmware and factory reset."],
+};
+const KB_PAGES = new Set(["keys", "game", "print", "socd", "keymap", "live"]);
+function showKb() { $("kbsec").classList.toggle("hidden", !(KB_PAGES.has(page) || keyTestOn)); }
+function goPage(name) {
+  page = name;
+  document.querySelectorAll("[data-tab]").forEach((x) => x.setAttribute("aria-selected", x.dataset.tab === name));
+  document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== name));
+  $("pagetitle").textContent = PAGES[name][0]; $("pagedesc").textContent = PAGES[name][1];
+  if (name !== "live" && liveOn) toggleLive();
+  if (!["keys", "game", "socd", "keymap"].includes(name) && pressPick) togglePressPick();
+  showKb();
+}
+document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => goPage(b.dataset.tab)));
+
+// Pick by pressing: press keys on the real keyboard to pick them on the
+// picture. While it is on, key presses don't reach this window (a Space or
+// Enter would otherwise press the focused button).
+let pressPick = false;
+const swallowKeys = (e) => { if (pressPick) { e.preventDefault(); e.stopPropagation(); } };
+window.addEventListener("keydown", swallowKeys, true); window.addEventListener("keypress", swallowKeys, true);
+function togglePressPick() {
+  pressPick = !pressPick && !!kb;
+  $("presspick").setAttribute("aria-pressed", pressPick);
+  $("presspick").textContent = pressPick ? "Picking by pressing: press keys (click to stop)" : "Pick by pressing";
+  if (!pressPick) return;
+  document.activeElement?.blur?.();
+  const down = new Set();
+  const tick = async () => {
+    if (!pressPick || !kb) return;
+    try {
+      (await kb.live()).forEach((st, k) => {
+        const d = st.pressed || st.travel > 60;
+        if (d && !down.has(k)) { down.add(k); pick(k, false); }
+        if (!d && st.travel < 30) down.delete(k);
+      });
+    } catch { pressPick = true; togglePressPick(); return; }
+    setTimeout(tick, 30);
+  };
+  tick();
+}
+$("presspick").addEventListener("click", togglePressPick);
 
 function status(text, kind = "") { const s = $("status"); s.textContent = text; s.className = kind; }
 
@@ -656,7 +786,19 @@ const sliders = [["ap", "apv", mm], ["rtd", "rtdv", mm], ["rtu", "rtuv", mm], ["
 for (const [id, vid, f] of sliders) $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); dirty(); });
 $("cont").addEventListener("change", dirty); $("rton").addEventListener("change", () => { showMode(); dirty(); }); $("kp").addEventListener("change", dirty);
 document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => { showMode(); dirty(); }));
-function dirty() { $("savekeys").disabled = !kb || !sel.size; $("savenote").textContent = sel.size ? "Not saved yet" : ""; }
+function dirty() {
+  const d = !!kb && sel.size > 0;
+  $("savekeys").disabled = !d; $("savenote").textContent = d ? "Not saved yet" : "";
+  $("savebar").classList.toggle("dirty", d); $("discard").classList.toggle("hidden", !d);
+}
+function clean(note = "") { $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); }
+$("discard").addEventListener("click", () => { fillKeyPanel(); status("Changes thrown away. The keys keep what the keyboard has."); });
+window.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !pressPick) {
+    e.preventDefault();
+    if (page === "keys" && !$("savekeys").disabled) $("savekeys").click();
+  }
+});
 function showMode() {
   const m = document.querySelector("input[name=mode]:checked")?.value || "normal";
   const rt = $("rton").checked;
@@ -674,16 +816,18 @@ function fillKeyPanel() {
   const k = [...sel][0];
   $("keystitle").textContent = !sel.size ? "Pick one or more keys above"
     : sel.size === 1 ? `Settings for ${keyName(k)}` : `Settings for ${sel.size} keys (shown: ${keyName(k)})`;
-  if (k === undefined || !act[k]) { showMode(); return; }
+  if (k === undefined || !act[k]) { showMode(); clean(); return; }
   const a = act[k], s = soul[k];
-  document.querySelector(`input[name=mode][value=${pressOf(k)}]`).checked = true;
+  // With Lowest point mode on the key's own mode is kept underneath; show that
+  const own = s.ultra ? "ultra" : s.intent ? "intent" : "normal";
+  document.querySelector(`input[name=mode][value=${pressOf(k) === "lp" ? own : pressOf(k)}]`).checked = true;
   $("rton").checked = rtOf(k);
-  const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event("input")); };
+  const set = (id, v) => { $(id).step = 1; $(id).value = v; $(id).dispatchEvent(new Event("input")); };
   set("ap", a.point); set("rtd", a.rtDown || 11); set("rtu", a.rtUp || a.rtDown || 11); $("cont").checked = a.continuous;
   set("itp", s.itPoint); set("its", s.itSpeed); set("itl", s.itLift); set("tdz", s.topDz); set("bdz", s.bottomDz);
   $("kp").checked = s.keyPrint;
   showMode();
-  $("savekeys").disabled = true; $("savenote").textContent = "";
+  clean();
 }
 $("savekeys").addEventListener("click", async () => {
   const m = document.querySelector("input[name=mode]:checked").value;
@@ -705,7 +849,7 @@ $("savekeys").addEventListener("click", async () => {
       await kb.setSoulKeys(profile, keys[i], soul.slice(keys[i], keys[j] + 1));
       i = j + 1;
     }
-    $("savekeys").disabled = true; $("savenote").textContent = "Saved";
+    clean("Saved");
     // Read everything back, so the picture shows what the keyboard really has
     await loadProfile();
     status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.`, "ok");
@@ -716,13 +860,89 @@ $("savekeys").addEventListener("click", async () => {
 // each key's own numbers where it has them; Ultra Click keys stay Ultra Click.
 $("bothall").addEventListener("click", async () => {
   try {
+    await snapshot("Competitive");
     const acts = act.map((a) => ({ ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false }));
     const souls = soul.map((x) => ({ ...x, intent: !x.ultra, ultra: x.ultra }));
     await kb.setActuations(profile, 0, acts);
     await kb.setSoulKeys(profile, 0, souls);
     await loadProfile();
-    status(`Rapid Trigger and Intent Trigger are on for every key in profile ${profile + 1}.`, "ok");
+    presetDone("pr-comp", "Competitive", `Rapid Trigger and Intent Trigger are on for every key in profile ${profile + 1}.`);
   } catch (e) { status(e.message, "bad"); }
+});
+
+// Quick setups (one click for the whole profile, each with Undo)
+let presetUndo = null;
+async function snapshot(name) {
+  presetUndo = { name, profile, act: act.map((a) => ({ ...a })), soul: soul.map((x) => ({ ...x })), socd: socdAll.map((x) => ({ ...x })),
+    lowest: lowestOn() };
+}
+function presetDone(id, name, text) {
+  document.querySelectorAll(".preset").forEach((e) => e.classList.toggle("used", e.id === id));
+  $("presetundorow").classList.remove("hidden");
+  $("presetundo").textContent = `Undo ${name}`;
+  $("presetundonote").textContent = "Puts back every key, SOCD pair and switch it changed.";
+  status(text, "ok");
+}
+async function writeAll(acts, souls) {
+  await kb.setActuations(profile, 0, acts);
+  await kb.setSoulKeys(profile, 0, souls);
+}
+$("presetmove").addEventListener("click", async () => {
+  try {
+    await snapshot("Movement keys");
+    const keys = BOARD.pairs.flat().filter((k) => k < N);
+    const acts = act.map((a, k) => keys.includes(k) ? { ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false } : a);
+    const souls = soul.map((x, k) => keys.includes(k) ? { ...x, intent: false, ultra: true } : x);
+    await writeAll(acts, souls);
+    const skipped = [];
+    for (const [a, b] of BOARD.pairs) {
+      if (a >= N || b >= N) continue;
+      const r = await kb.socdSet(profile, a, b, SOCD.LAST, true);
+      if (r.result !== SOCD_RESULT.OK) skipped.push(`${keyName(a)} + ${keyName(b)}`);
+    }
+    await loadProfile();
+    presetDone("pr-move", "Movement keys", `Movement keys set in profile ${profile + 1}: Ultra Click + Rapid Trigger on ${keys.map(keyName).join(" ")}`
+      + (skipped.length ? `. SOCD not set on ${skipped.join(", ")}: a key there has a full-press or another advanced key.` : ", last key pressed wins on both pairs."));
+  } catch (e) { status(e.message, "bad"); }
+});
+$("presetlow").addEventListener("click", async () => {
+  try {
+    await snapshot("Lowest point");
+    lp.bits = await kb.setLowest(profile, true); lp = await kb.lowest();
+    await loadProfile();
+    presetDone("pr-low", "Lowest point", `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`);
+  } catch (e) { status(e.message, "bad"); }
+});
+$("presettype").addEventListener("click", async () => {
+  try {
+    await snapshot("Typing");
+    const point = toUnits(1.5, travelUm);
+    await writeAll(act.map((a) => ({ ...a, point, rtDown: 0, rtUp: 0, continuous: false })), soul.map((x) => ({ ...x, intent: false, ultra: false })));
+    if (lowestOn()) await kb.setLowest(profile, false);
+    await loadProfile();
+    presetDone("pr-type", "Typing", `Typing setup in profile ${profile + 1}: every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off.`);
+  } catch (e) { status(e.message, "bad"); }
+});
+$("presetundo").addEventListener("click", async () => {
+  const u = presetUndo; if (!u) return;
+  try {
+    const p = profile; profile = u.profile;
+    await writeAll(u.act, u.soul);
+    for (const [a, b] of BOARD.pairs) {
+      if (a >= N || b >= N) continue;
+      const old = u.socd.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+      if (old && old.mode === SOCD.OTHER) continue;
+      await kb.socdSet(profile, old ? old.a : a, old ? old.b : b, old ? old.mode : SOCD.NONE, true);
+    }
+    if (gameKeys && lowestOn() !== u.lowest) await kb.setLowest(profile, u.lowest);
+    if (gameKeys) lp = await kb.lowest();
+    profile = p;
+    await loadProfile();
+    presetUndo = null;
+    $("presetundorow").classList.add("hidden");
+    document.querySelectorAll(".preset").forEach((e) => e.classList.remove("used"));
+    status(`${u.name} undone. Profile ${u.profile + 1} is back to how it was.`, "ok");
+  } catch (e) { status("Undo failed: " + e.message, "bad"); }
 });
 
 // SOCD: pick two keys on the picture, choose who wins
@@ -1057,9 +1277,16 @@ function supportedList() {
     `<p class="note" style="margin:0">Other MadLions boards (Pro, Light, R, FIRE68, NANO68, Z60/Z68, MAG68) have not been checked. Wooting: ${OTHER_VENDORS[0x31e3].note}</p>`;
 }
 
+function setSteps(list) {
+  const found = !!kb || list.length > 0, soulOn = !!kb || list.some((k) => k.kind === "soul");
+  const st = (id, done, now) => { $(id).classList.toggle("done", done); $(id).classList.toggle("now", now); };
+  st("step1", found, !found); st("step2", soulOn, found && !soulOn); st("step3", false, soulOn);
+  $("startsteps").classList.toggle("hidden", !!kb);
+}
 async function scan() {
   if (busy) return;
   const list = await findKeyboards();
+  setSteps(list);
   const box = $("devs");
   if (!("hid" in navigator)) { box.innerHTML = `<p class="note">This window cannot see USB keyboards. Use the Soul HE program, or Chrome / Edge.</p>`; return; }
   if (!list.length) {
@@ -1075,12 +1302,12 @@ async function scan() {
     let state = "", actions = [];
     if (k.kind === "soul" && BOARD.generic && kb) {
       const stockFile = loadStockFile(BOARD.stockPid);
-      state = `The Soul firmware is on it, set up for the ${BOARD.name} from its own stock firmware. Its settings are below.`;
+      state = `The Soul firmware is on it, set up for the ${BOARD.name} from its own stock firmware. Its settings are in the pages on the left.`;
       if (stockFile) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
       else actions.push(["Put the stock MadLions firmware back…", () => pickFile(k)]);
       if (stockFile) actions.push([`Rebuild and reinstall Soul ${FIRMWARE_V1.version}`, () => autoStart(k, stockFile, true)]);
     } else if (k.kind === "soul") {
-      state = kb ? "The Soul firmware is on it. Its settings are below." : "Soul firmware found.";
+      state = kb ? "The Soul firmware is on it. Its settings are in the pages on the left." : "Soul firmware found.";
       if (fw) actions.push([`Reinstall Soul firmware ${fw.version}`, () => install(k, null)]);
       actions.push(["Put the stock MadLions firmware back…", () => pickFile(k)]);
     } else if (k.kind === "stock" && k.status === "family") {
@@ -1581,6 +1808,7 @@ let keyTestOn = false;
 function keyTest(on) {
   keyTestOn = on;
   $("keytest").classList.toggle("hidden", !on);
+  showKb();
   for (const d of keyEls) d?.classList.remove("tested");
   if (!on) return;
   const seen = new Set();
@@ -1608,8 +1836,14 @@ $("keytestback").addEventListener("click", async () => {
 
 // Precision: how fine the distance sliders move
 const PREC_NOTE = { 6: "0.1 mm steps", 3: "0.05 mm steps", 1: "finest: one sensor step, about 0.016 mm" };
+// The coarse step only applies once you take hold of a slider: a value read
+// from the keyboard that is between steps stays exactly as it is until then.
+const PREC_IDS = ["ap", "rtd", "rtu", "itp", "tdz", "bdz"];
+let precStep = 6;
+for (const id of PREC_IDS) for (const ev of ["pointerdown", "keydown", "focus"]) $(id).addEventListener(ev, () => { $(id).step = precStep; });
 function setPrecision(step) {
-  for (const id of ["ap", "rtd", "rtu", "itp", "tdz", "bdz"]) $(id).step = step;
+  precStep = step;
+  for (const id of PREC_IDS) $(id).step = step;
   document.querySelectorAll("#precision button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.prec === String(step)));
   $("precnote").textContent = PREC_NOTE[step];
   try { localStorage.setItem("soulhe-precision", String(step)); } catch { /* private mode */ }
@@ -1864,6 +2098,7 @@ async function loadProfile() {
     lp = await kb.lowest(); qs = await kb.quickStop(profile); multi = await kb.multiTap(profile); aks = await kb.advancedKeys(profile);
   }
   paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
+  document.querySelectorAll(".profnum").forEach((e) => { e.textContent = profile + 1; });
 }
 async function start(transport, isPretend, device = null) {
   kbDevice = device;
@@ -1892,6 +2127,17 @@ async function start(transport, isPretend, device = null) {
   for (const id of ["lpon", "lpshow", "lpreset", "qssave"]) $(id).disabled = !gameKeys;
   if (!gameKeys) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.06 to get Lowest point mode and the Game keys.</p>`);
   showImport();
+  document.querySelectorAll("[data-tab]").forEach((b) => { b.disabled = false; });
+  for (const id of ["presetmove", "presettype"]) $(id).disabled = false;
+  $("presetlow").disabled = !gameKeys;
+  if (!gameKeys) $("presetlow").textContent = "Needs firmware 2.06";
+  $("devpill").className = "devpill " + (pretend ? "fake" : "on");
+  $("devname").textContent = pretend ? "Pretend keyboard" : (BOARD.generic ? BOARD.name : "Soul 68 HE");
+  // The firmware reports libhmk's version; Soul's own shows in what it can do
+  $("devfw").textContent = `Soul firmware ${gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older"}${pretend ? " (pretend)" : ""}`;
+  $("connect").classList.add("hidden"); $("pretend").classList.add("hidden");
+  document.body.classList.add("connected");
+  setSteps([]);
   if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
   status(pretend ? "Connected to a pretend keyboard. Nothing you change here reaches a real keyboard." : `Connected to ${BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
 }

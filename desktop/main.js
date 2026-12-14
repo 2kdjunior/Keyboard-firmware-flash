@@ -21,6 +21,7 @@ function createWindow() {
   const win = mainWin = new BrowserWindow({
     width: 1180, height: 900, minWidth: 900, minHeight: 640,
     backgroundColor: "#0f1115", title: "Soul HE", autoHideMenuBar: true,
+    icon: path.join(__dirname, "web", "icon.png"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
   });
   win.loadURL(`${ORIGIN}/index.html`);
