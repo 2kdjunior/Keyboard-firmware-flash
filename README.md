@@ -24,6 +24,11 @@ the first time: **More info -> Run anyway**.
 
 - `firmware/Soul68HE-v2.04.bin`: the Soul 68 HE firmware file on its own, for the MadLions
   web updater (`.sha256` next to it).
+- `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
+  its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
+  the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
+  yourself; if you ever do, `copy /b Soul-HE-2.5.0.exe.part1 + Soul-HE-2.5.0.exe.part2 Soul-HE-2.5.0.exe`
+  on Windows joins them.
 
 ## Releases
 

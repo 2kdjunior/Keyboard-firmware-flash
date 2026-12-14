@@ -1,0 +1,49 @@
+# Publishes each program in upload/ as a GitHub Release.
+#
+# The .exe is bigger than GitHub's 100 MB file limit, so it is committed in
+# parts: upload/<name>.exe.part1, .part2, ... plus upload/<name>.exe.sha256 and
+# upload/<name>.md (the release notes; its first line is the title).
+# This joins the parts, checks the sha256, and makes release v<version>
+# with the whole .exe attached. A release that already exists is left alone.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ["upload/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Join, check and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for sum in upload/*.exe.sha256; do
+            exe="${sum%.sha256}"
+            name="$(basename "$exe")"
+            version="$(echo "$name" | sed -E 's/.*-([0-9]+\.[0-9]+\.[0-9]+)\.exe$/\1/')"
+            tag="v$version"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "$tag already released"; continue
+            fi
+            parts=$(ls "$exe".part* | sort -V)
+            cat $parts > "/tmp/$name"
+            want="$(cut -d' ' -f1 "$sum")"
+            got="$(sha256sum "/tmp/$name" | cut -d' ' -f1)"
+            if [ "$want" != "$got" ]; then
+              echo "::error::$name sha256 is $got, expected $want"; exit 1
+            fi
+            notes="${exe%.exe}.md"
+            title="$(head -n1 "$notes" | sed 's/^# *//')"
+            tail -n +2 "$notes" > /tmp/notes.md
+            gh release create "$tag" "/tmp/$name" --title "$title" --notes-file /tmp/notes.md --target "$GITHUB_SHA"
+          done
