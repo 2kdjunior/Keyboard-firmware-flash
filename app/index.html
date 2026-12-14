@@ -135,6 +135,23 @@
       <label class="small" style="width:auto"><input type="file" id="fwfile" accept=".bin" class="hidden"><button id="fwpick" type="button">Install a firmware file…</button></label>
       <details style="flex:1"><summary>Which keyboards work?</summary><div id="supported" style="margin-top:8px"></div></details>
     </div>
+    <details id="getfw" style="margin-top:12px"><summary><b style="color:var(--text)">Get any keyboard's firmware file, and check if Soul can work on it</b></summary>
+      <p class="note" style="margin-top:8px">A keyboard can't hand its own firmware back: the chips lock their memory against reading, and makers' updaters only ever write. The file shows up when the maker's own updater page fetches it from the maker's server. This program opens that page in its own window and keeps a copy of every firmware file the page fetches or lists, then checks it.</p>
+      <div id="catcherrow" class="row hidden">
+        <select id="catchsite" style="max-width:340px">
+          <option value="https://hub.f.gg/">MadLions web updater (hub.f.gg)</option>
+          <option value="https://hub.atk.pro/">ATK / VXE hub (hub.atk.pro)</option>
+          <option value="https://hed.aulacn.com/">AULA HE web driver (hed.aulacn.com)</option>
+          <option value="">Another maker: type its web driver address</option>
+        </select>
+        <input id="catchurl" type="url" placeholder="https://..." class="hidden" style="width:260px">
+        <button id="catchopen" class="primary">Open the maker's page</button>
+      </div>
+      <p class="note hidden" id="catchhelp">In the window that opens, connect your keyboard the way the page asks and open its firmware or update screen; pressing <i>Check for updates</i> is usually enough. You don't have to install anything there. Each file caught shows up below with a verdict.</p>
+      <p class="note" id="catchweb">Catching files works in the Soul HE program. Here you can still check a file you already have.</p>
+      <div class="row"><label class="small" style="width:auto"><input type="file" id="checkfile" class="hidden"><button id="checkpick" type="button">Check a firmware file…</button></label></div>
+      <div id="caught"></div>
+    </details>
   </section>
 
   <div id="settings" class="hidden">
@@ -349,6 +366,7 @@ import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTH
 import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
 import { BOARD } from "./board.js";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
+import { checkFirmwareFile } from "./fwcheck.mjs";
 
 const $ = (id) => document.getElementById(id);
 const U = 52; // pixels per key unit
@@ -1128,10 +1146,45 @@ async function saveInfo(k) {
   return text;
 }
 
+// Firmware files: catch them from a maker's page, check what they are
+const LEVEL_CLASS = { ready: "ready", usable: "ready", later: "later", research: "family", no: "no" };
+function showCheck(name, bytes, extra = "") {
+  const r = checkFirmwareFile(bytes, name);
+  const div = document.createElement("div");
+  div.className = "dev " + LEVEL_CLASS[r.level];
+  div.innerHTML = `<h4></h4><div class="st"></div>${extra ? `<small>${extra}</small>` : ""}<ul class="note" style="margin:6px 0 0;padding-left:18px">${r.lines.map((l) => `<li></li>`).join("")}</ul>`;
+  div.querySelector("h4").textContent = name;
+  div.querySelector(".st").textContent = r.verdict;
+  div.querySelectorAll("li").forEach((li, i) => { li.textContent = r.lines[i]; });
+  $("caught").prepend(div);
+  $("getfw").open = true;
+  return r;
+}
+if (desktop?.openCatcher) {
+  $("catcherrow").classList.remove("hidden"); $("catchhelp").classList.remove("hidden"); $("catchweb").classList.add("hidden");
+  $("catchsite").addEventListener("change", () => $("catchurl").classList.toggle("hidden", !!$("catchsite").value));
+  $("catchopen").addEventListener("click", async () => {
+    const url = $("catchsite").value || $("catchurl").value.trim();
+    if (!/^https:\/\//.test(url)) return status("Type the maker's web driver address, starting with https://", "bad");
+    try { await desktop.openCatcher(url); } catch (e) { status(e.message, "bad"); }
+  });
+  desktop.onCatcher((m) => {
+    if (m.type === "opened") status(`Opened ${m.url}. Files it fetches are kept in ${m.folder}.`, "ok");
+    if (m.type === "caught") { showCheck(m.item.name, m.item.bytes, `${(m.item.size / 1024).toFixed(0)} KB, saved in ${m.folder}`); status(`Caught ${m.item.name}.`, "ok"); }
+    if (m.type === "closed") status(m.count ? `Kept ${m.count} firmware file${m.count === 1 ? "" : "s"} in ${m.folder}.` : "The page closed without fetching a firmware file. Try its update screen, or Check for updates.", m.count ? "ok" : "bad");
+  });
+}
+$("checkpick").addEventListener("click", () => { $("checkfile").value = ""; $("checkfile").click(); });
+$("checkfile").addEventListener("change", async () => {
+  const f = $("checkfile").files[0];
+  if (f) showCheck(f.name, new Uint8Array(await f.arrayBuffer()));
+});
+
 async function backupStock(k) {
   status("Asking MadLions for this keyboard's stock firmware…");
   try {
     const r = await desktop.downloadStock(k.vid, k.boot, k.name);
+    for (const f of r.files) { try { showCheck(f.split(/[\\/]/).pop(), await desktop.readSaved(f), `saved in ${r.folder}`); } catch { /* keep going */ } }
     status(r.files.length ? `Saved ${r.files.length} stock file${r.files.length > 1 ? "s" : ""} in ${r.folder}` : "MadLions' server had no stock file under the names this program tried. Save it from the MadLions updater page instead.", r.files.length ? "ok" : "bad");
   } catch (e) { status("Could not download the stock firmware: " + e.message, "bad"); }
 }

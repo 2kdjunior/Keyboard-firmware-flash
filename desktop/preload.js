@@ -6,4 +6,8 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   downloadStock: (vid, boot, name) => ipcRenderer.invoke("download-stock", vid, boot, name),
   saveSettings: (name, text) => ipcRenderer.invoke("save-settings", name, text),
   saveInfo: (name, text) => ipcRenderer.invoke("save-info", name, text),
+  openCatcher: (url) => ipcRenderer.invoke("open-catcher", url),
+  onCatcher: (cb) => ipcRenderer.on("catcher", (e, msg) => cb(msg)),
+  readSaved: (file) => ipcRenderer.invoke("read-saved", file),
+  showFolder: (folder) => ipcRenderer.invoke("show-folder", folder),
 });

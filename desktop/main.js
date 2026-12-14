@@ -4,6 +4,7 @@ const { app, BrowserWindow, protocol, net, ipcMain, session, shell } = require("
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
+const { openCatcher } = require("./catcher");
 
 const WEB = path.join(__dirname, "web");
 const ORIGIN = "app://soul";
@@ -15,8 +16,9 @@ protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
 
+let mainWin = null;
 function createWindow() {
-  const win = new BrowserWindow({
+  const win = mainWin = new BrowserWindow({
     width: 1180, height: 900, minWidth: 900, minHeight: 640,
     backgroundColor: "#0f1115", title: "Soul HE", autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
@@ -52,6 +54,27 @@ ipcMain.handle("read-bundled", (e, rel) => {
   const file = path.normalize(path.join(WEB, rel));
   if (!file.startsWith(path.join(WEB, "firmware"))) throw new Error("not a bundled firmware file");
   return new Uint8Array(fs.readFileSync(file));
+});
+
+// Firmware catcher: a maker's own updater page in a window of this program,
+// keeping a copy of every firmware file it downloads (see catcher.js)
+ipcMain.handle("open-catcher", (e, url) => openCatcher(String(url), (msg) => {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  if (msg.type === "caught") msg.item.bytes = new Uint8Array(fs.readFileSync(msg.item.file));
+  mainWin.webContents.send("catcher", msg);
+}));
+
+// Read back a file this program saved (stock downloads), to check it
+ipcMain.handle("read-saved", (e, file) => {
+  const root = path.join(app.getPath("documents"), "Soul HE");
+  const p = path.normalize(String(file));
+  if (!p.startsWith(root + path.sep)) throw new Error("not a file this program saved");
+  return new Uint8Array(fs.readFileSync(p));
+});
+ipcMain.handle("show-folder", (e, folder) => {
+  const root = path.join(app.getPath("documents"), "Soul HE");
+  const p = path.normalize(String(folder));
+  if (p === root || p.startsWith(root + path.sep)) shell.openPath(p);
 });
 
 // Keep a copy of the MadLions settings read off the keyboard, in

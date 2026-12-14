@@ -10,7 +10,7 @@
   "build": {
     "appId": "cc.soultune.soulhe",
     "productName": "Soul HE",
-    "files": ["main.js", "preload.js", "web/**/*", "package.json"],
+    "files": ["main.js", "preload.js", "catcher.js", "web/**/*", "package.json"],
     "win": { "target": "portable", "signAndEditExecutable": false },
     "portable": { "artifactName": "Soul-HE-${version}.exe" },
     "directories": { "output": "dist" }

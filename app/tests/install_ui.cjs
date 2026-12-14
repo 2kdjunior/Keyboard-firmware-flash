@@ -62,6 +62,9 @@ const mock = () => {
   window.soulDesktop = {
     readBundled: async (rel) => new Uint8Array(await (await fetch("/" + rel)).arrayBuffer()),
     downloadStock: async (...a) => (window.__dl = a, { folder: "C:\\Users\\you\\Documents\\Soul HE\\stock-backup", files: ["Mad68_list_v1.01.bin"] }),
+    openCatcher: async (url) => { window.__catchUrl = url; window.__catcherCb({ type: "opened", url, folder: "C:\\Users\\you\\Documents\\Soul HE\\caught-firmware\\hub.f.gg" }); },
+    onCatcher: (cb) => { window.__catcherCb = cb; },
+    readSaved: async () => new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.04.bin")).arrayBuffer()),
     saveInfo: async (name, text) => { window.__info = { name, text }; return "C:\\Users\\you\\Documents\\Soul HE\\keyboard-info\\" + name; },
     saveSettings: async (name, text) => { window.__savedSettings = { name, text }; return "C:\\Users\\you\\Documents\\Soul HE\\settings-backup\\" + name; },
   };
@@ -102,6 +105,22 @@ const mock = () => {
   await p.click("text=Save the stock firmware first");
   await p.waitForTimeout(200);
   ok(/Saved 1 stock file/.test(await p.textContent("#status")), "stock backup button reports where it saved");
+  ok(/Supported now: MADLIONS MAD68 HE Limited/.test(await p.textContent("#caught")), "the saved stock file is checked straight away");
+  await p.setInputFiles("#checkfile", "/mnt/project-files/madlions-68he/stock-backup/MAD68HE-Limited-105C-stock-v1.01.bin");
+  await p.waitForFunction(() => document.querySelectorAll("#caught .dev").length >= 2);
+  const chk = (await p.textContent("#caught .dev")).replace(/\s+/g, " ");
+  ok(/Supported now/.test(chk) && /VID_373B&PID_2027/.test(chk) && /APM32F405/.test(chk), "Check a firmware file reads the IDs and chip from the file: " + chk.slice(0, 120));
+  ok(await p.isVisible("#catchopen"), "the program shows the firmware catcher");
+  await p.click("#catchopen");
+  ok(await p.evaluate(() => window.__catchUrl === "https://hub.f.gg/"), "it opens the MadLions updater page in the catcher");
+  await p.evaluate(async () => {
+    const b = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.04.bin")).arrayBuffer());
+    b[3] = 0x53; b[7] = 0x1f; b[5] = 0x20;   // pretend it is the MAD60 HE's file (373B:1053, update mode 201F)
+    let sum = 0; const len = (b[10] << 24) | (b[11] << 16) | (b[12] << 8) | b[13];
+    window.__catcherCb({ type: "caught", folder: "x", item: { name: "Mad60_list_v1.02.bin", size: b.length, bytes: b } });
+  });
+  const c2 = (await p.textContent("#caught .dev")).replace(/\s+/g, " ");
+  ok(/Mad60_list_v1.02.bin/.test(c2) && /Usable: same chip/.test(c2) && /MAD60 HE/.test(c2), "a caught MAD60 HE file gets the verdict Usable: " + c2.slice(0, 140));
   await p.click("text=Install Soul 68 HE 2.04");
   await p.waitForSelector("#flashbox:not(.hidden)");
   await p.waitForTimeout(600);
