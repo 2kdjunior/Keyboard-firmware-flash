@@ -9,13 +9,21 @@ export const CMD = {
   FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4,
   GET_PROFILE: 8, RESET_PROFILE: 11,
   GET_KEYMAP: 128, SET_KEYMAP: 129, GET_ACTUATION_MAP: 130, SET_ACTUATION_MAP: 131,
-  GET_ADVANCED_KEYS: 132,
+  GET_ADVANCED_KEYS: 132, SET_ADVANCED_KEYS: 133,
   GET_RGB: 0xE0, SET_RGB: 0xE1,
   SOUL_INFO: 0xC0, SOUL_GET_KEYS: 0xC1, SOUL_SET_KEYS: 0xC2, KEY_PRINT: 0xC3,
   KP_STATS: 0xC4, KP_SUGGEST: 0xC5, KP_APPLY: 0xC6, PAIRS: 0xC7, SOUL_RESET: 0xC8,
   APPLY_SOCD: 0xC9, LIVE: 0xCA, SOCD_STATE: 0xCB, SOCD_SET: 0xCC, SOCD_LIST: 0xCD,
-  BOARD: 0xCE,
+  BOARD: 0xCE, LP_GET: 0xCF, LP_SET: 0xD0, LP_RESET: 0xD1, QSTOP: 0xD2, UNFIRED: 0xD3,
+  MULTI: 0xD4,
 };
+// libhmk advanced keys (12 bytes each: layer, key, type, then the type's data)
+export const AK = { NONE: 0, NULL_BIND: 1, DKS: 2, TAP_HOLD: 3, TOGGLE: 4, MACRO: 5, TAP_DANCE: 6 };
+export const AK_SIZE = 12;
+// Dynamic Keystroke actions (2 bits each, for press / bottom-out / release
+// from bottom-out / release)
+export const DKS = { NONE: 0, PRESS: 1, RELEASE: 2, TAP: 3 };
+export const dksBits = (press, bottom, fromBottom, release) => press | (bottom << 2) | (fromBottom << 4) | (release << 6);
 export const FLAG = { INTENT: 1, PRINT: 2, ULTRA: 4 };
 export const SOCD = { NONE: 0, LAST: 1, DEEPER: 2, FIRST: 3, SECOND: 4, NEUTRAL: 5, OTHER: 6, UNKNOWN: 255 };
 // Results of socdSet
@@ -69,6 +77,8 @@ export class Keyboard {
       bumpTrips: r[14] | (r[15] << 8), bumpActive: !!r[16], ultraPoint: r[17],
       travelUm: r[18] | (r[19] << 8),
       boardBlock: r[20] === 1, // Soul V1 build: keys come from the board block (boardBlock())
+      // 2.06: Lowest point mode, Quick Stop, Multi-tap, unfired strokes
+      gameKeys: r[21] === 1,
     };
   }
 
@@ -88,6 +98,77 @@ export class Keyboard {
     let o = 0;
     for (const p of parts) { out.set(p, o); o += p.length; }
     return out;
+  }
+
+  // Lowest point mode: on per profile (bits) + what each key learned
+  async lowest() {
+    const keys = [];
+    let bits = 0, current = 0;
+    for (let off = 0; off < this.n; off += 8) {
+      const r = await this.cmd(CMD.LP_GET, off);
+      bits = r[1]; current = r[2];
+      for (let i = 0; i < r[3]; i++) {
+        const o = 4 + i * 7;
+        keys.push({ speed: r[o], firm: r[o + 1], rest: r[o + 2], presses: r[o + 3] | (r[o + 4] << 8), misclicks: r[o + 5] | (r[o + 6] << 8) });
+      }
+    }
+    return { bits, current, keys };
+  }
+  async setLowest(profile, on) { return (await this.cmd(CMD.LP_SET, profile, on ? 1 : 0))[1]; }
+  async resetLowest(key = 255) { await this.cmd(CMD.LP_RESET, key); }
+
+  // Quick Stop: bit per Key Print pair slot, tap length in ms
+  async quickStop(profile) {
+    const r = await this.cmd(CMD.QSTOP, profile, 0);
+    return { mask: r[1], ms: r[2], count: r[3] | (r[4] << 8) };
+  }
+  async setQuickStop(profile, mask, ms) {
+    const r = await this.cmd(CMD.QSTOP, profile, 1, mask, ms);
+    return { mask: r[1], ms: r[2], count: r[3] | (r[4] << 8) };
+  }
+
+  // Multi-tap: up to 4 x {key, count, gapMs}
+  async multiTap(profile) {
+    const r = await this.cmd(CMD.MULTI, profile, 0);
+    const out = [];
+    for (let i = 0; i < 4; i++) if (r[1 + i * 3] !== 255) out.push({ key: r[1 + i * 3], count: r[2 + i * 3], gapMs: r[3 + i * 3] });
+    return out;
+  }
+  async setMultiTap(profile, list) {
+    const b = [];
+    for (let i = 0; i < 4; i++) { const m = list[i]; b.push(...(m ? [m.key, m.count, m.gapMs] : [255, 0, 0])); }
+    await this.cmd(CMD.MULTI, profile, 1, b);
+    return this.multiTap(profile);
+  }
+
+  // Key Print: strokes that never fired, per key {count, deepest, average}
+  async unfired() {
+    const out = [];
+    for (let off = 0; off < this.n; off += 15) {
+      const r = await this.cmd(CMD.UNFIRED, off);
+      for (let i = 0; i < Math.min(15, this.n - off); i++) {
+        const o = 1 + i * 4;
+        out.push({ count: r[o] | (r[o + 1] << 8), deepest: r[o + 2], average: r[o + 3] });
+      }
+    }
+    return out;
+  }
+
+  // libhmk advanced keys of a profile, raw (12 bytes each)
+  async advancedKeys(profile, count = 32) {
+    const size = count * AK_SIZE, out = new Uint8Array(size);
+    for (let off = 0; off < size;) {
+      const r = await this.cmd(CMD.GET_ADVANCED_KEYS, profile, off & 255, off >> 8);
+      const n = Math.min(r[1], size - off);
+      if (!n) break;
+      out.set(r.slice(2, 2 + n), off);
+      off += n;
+    }
+    return [...Array(count).keys()].map((i) => out.slice(i * AK_SIZE, (i + 1) * AK_SIZE));
+  }
+  async setAdvancedKey(profile, index, bytes) {
+    const off = index * AK_SIZE;
+    await this.cmd(CMD.SET_ADVANCED_KEYS, profile, off & 255, off >> 8, AK_SIZE, bytes);
   }
 
   async profile() { return (await this.cmd(CMD.GET_PROFILE))[1]; }

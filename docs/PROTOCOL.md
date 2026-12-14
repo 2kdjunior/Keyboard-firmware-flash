@@ -25,7 +25,25 @@ unless noted.
 | CD | List SOCD | profile, offset | total, count, then up to 20 x (first key, second key, mode) |
 | CE | Board block (2.05) | offset (u16 LE) | block size (u16 LE, 0 = not a Soul V1 build), bytes sent (up to 56), then the bytes of `soul_board_t` (fw/include/soul_board.h) from that offset |
 
-INFO (C0) byte 20 is 1 on a Soul V1 (auto-build) firmware: the app then reads the board block
+| CF | Lowest point: get (2.06) | offset | bit per profile where it is on, current profile, keys in packet, then up to 8 x (speed limit, firm point, rest = top dead zone, presses u16, misclicks u16); presses and misclicks count since power-up |
+| D0 | Lowest point: set (2.06) | profile, 0 off / 1 on | bit per profile |
+| D1 | Lowest point: forget (2.06) | key, or 255 = every key | - (saved at once) |
+| D2 | Quick Stop (2.06) | profile, 0 get / 1 set, bit per Key Print pair slot, tap ms (1-150) | bits, tap ms, stops since power-up u16 |
+| D3 | Unfired strokes (2.06) | offset | up to 15 x (count u16, deepest, average): Key Print strokes that went down and back up without a press |
+| D4 | Multi-tap (2.06) | profile, 0 get / 1 set, 4 x (key 255 = unused, presses 2-8, gap ms 5-50) | the 4 entries |
+
+Settings version 2 (2.06) adds, after the version 1 table: Lowest point on per profile,
+Quick Stop bits and tap ms per profile, 4 Multi-tap entries per profile, then 3 learned
+bytes per key. A version 1 table (2.05 and older) is kept and these are added with
+everything off. Learned values are written only after the keys have been still for 3 s,
+and at most every 2 minutes.
+
+"Full press adds a key" in the program is a libhmk Dynamic Keystroke (advanced key type
+2) written with libhmk's own command 133: the key's own keycode presses at the first
+press and lets go at release; the added key presses at the bottom-out point and lets go
+when the key rises from it.
+
+INFO (C0) byte 21 is 1 on 2.06 and later (the commands above). INFO (C0) byte 20 is 1 on a Soul V1 (auto-build) firmware: the app then reads the board block
 with CE and draws that keyboard instead of the MAD68 HE Limited.
 
 SOCD is a libhmk Null Bind on layer 0 (first key = primary). A key can be in one advanced

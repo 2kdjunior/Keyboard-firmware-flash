@@ -103,6 +103,9 @@ void matrix_scan(void) {
 #if defined(SOUL_SETTINGS_OFFSET)
   const uint32_t now_us = soul_now_us();
   soul_bump_begin(&soul_bump, now_us);
+  // Lowest point mode: every key plays with what it has learned
+  const bool lowest = soul_lowest_on();
+  bool lp_active = false;
 #endif
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     const uint16_t new_adc_filtered =
@@ -124,10 +127,21 @@ void matrix_scan(void) {
 #if defined(SOUL_SETTINGS_OFFSET)
     const soul_key_t *soul = SOUL_KEY(i);
     const bool was_pressed = key_matrix[i].is_pressed;
+    const uint8_t raw_distance = key_matrix[i].distance;
+    // The firm point: the key's actuation point, or in Lowest point mode the
+    // learned one (never later than the actuation point)
+    uint8_t firm = actuation->actuation_point;
+    soul_key_t lp_key;
+    const bool lp = lowest && !bitmap_get(rapid_trigger_disabled, i);
+    if (lp) {
+      lp_effective(soul, &soul_lp_learned[i], actuation->actuation_point,
+                   &lp_key, &firm);
+      soul = &lp_key;
+    }
     // Key Print reads the travel before the dead zones (it learns the rest
     // wobble from it)
     if (soul_kp.running && (soul->flags & SOUL_KEY_PRINT))
-      kp_feed(&soul_kp, (uint8_t)i, key_matrix[i].distance, now_us);
+      kp_feed(&soul_kp, (uint8_t)i, raw_distance, now_us);
     key_matrix[i].distance = soul_dead_zone(soul, key_matrix[i].distance);
 
     const bool intent = soul_intent_on(soul) && !bitmap_get(rapid_trigger_disabled, i);
@@ -146,10 +160,15 @@ void matrix_scan(void) {
       // Bind), Key Print and everything after it see it like any other.
       key_matrix[i].key_dir = KEY_DIR_INACTIVE;
       key_matrix[i].is_pressed = intent_step_rt(
-          &intent_state[i], soul, actuation->actuation_point,
-          actuation->rt_down, actuation->rt_up, key_matrix[i].distance, now_us,
-          soul_bump.active);
+          &intent_state[i], soul, firm, actuation->rt_down, actuation->rt_up,
+          key_matrix[i].distance, now_us, soul_bump.active);
       soul_bump_note(&soul_bump, &intent_state[i]);
+      if (lp) {
+        if (lp_feed(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
+                    &intent_state[i]))
+          soul_lp_dirty = true;
+        lp_active |= soul_lp_keys[i].in_stroke;
+      }
     } else
 #endif
     if (bitmap_get(rapid_trigger_disabled, i) | (actuation->rt_down == 0)) {
@@ -217,6 +236,7 @@ void matrix_scan(void) {
   }
 #if defined(SOUL_SETTINGS_OFFSET)
   soul_bump_end(&soul_bump, now_us);
+  soul_lp_task(now_us, lp_active);
 #endif
 }
 

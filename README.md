@@ -5,7 +5,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 
 | | |
 |---|---|
-| `Soul68HE-v2.05.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `Soul68HE-v2.06.bin` | the firmware file for the MadLions web updater (in the handover folder) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
 | `docs/NOT-TESTED.md` | what was checked and what was not |
@@ -76,6 +76,27 @@ test screen asks for every key once, and one button puts the board's own stock f
 - **SOCD** (libhmk Null Bind) on any two keys: click them on the app's keyboard picture
   and choose who wins (last key pressed, deeper key, the first key always, the second key
   always, or neither). Key Print's advice for A/D and W/S still applies in one click.
+- **Lowest point mode** (2.06, Key Print tab): one switch per profile. Every key fires at
+  0.10 mm on a press made on purpose, and the keyboard learns each key while you play: a
+  press that fires and then stays shallow, and was only just fast enough to fire, is a
+  misclick and makes that key's speed limit a step stricter; a slow press that fires at
+  the firm point (0.6 mm, never later than the key's actuation point) and stays shallow
+  moves that firm point deeper; 32 clean presses in a row loosen it a step; small slow
+  movements at rest that go back up set the key's top dead zone. Learned values are saved
+  on the keyboard (after 3 s of stillness, at most every 2 minutes). Rapid Trigger and the
+  bottom dead zone still come from the key's own settings.
+- **Game keys** (2.06): Quick Stop (let go of one key of a pair after holding it, with the
+  other one up, and the keyboard taps the other one for 10-150 ms), Multi-tap (one press
+  sends a key 2-8 times), and Full press adds a key (Sprint / Crouch: libhmk Dynamic
+  Keystroke). Counter-Strike 2 kicks players for this kind of automation on official
+  servers (Valve, August 2024).
+- **Your print** (2.06, Key Print tab): after a recording, a curve of how you press (rest,
+  press speed, hold, release speed), a hand type, and one-click suggestions: protect keys
+  your fingers brush from misclicks, lower the actuation of keys whose taps stop short,
+  Ultra Click on steady movement keys, stricter Intent Trigger where it misfired.
+- **Keymap picker**: Main / Fn / layer buttons, a searchable key list, Clear key and Reset
+  layer. Precision (Standard / High / Ultra) sets how fine the distance sliders move
+  (Ultra = one sensor step, about 0.016 mm on a 4 mm switch).
 - **Polling rate: 1000 Hz, the board's limit.** USB-C is wired to the chip's built-in
   full-speed USB, which tops out at 1000 Hz; 8000 Hz would need a high-speed USB chip the
   board doesn't have (its pins are used for keys). It works on top of Intent Trigger: flick D while holding A,
@@ -90,12 +111,13 @@ test screen asks for every key once, and one button puts the board's own stock f
     sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
     # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
     python3 build.py -k mad68he-limited
-    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.05.bin
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.06.bin
     make -C core test
     pip install unicorn==2.1.1
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin
     python3 fw/keyboards/mad68he-limited/tests/check_mad68_emu.py build/mad68he-limited/firmware.elf
     python3 fw/keyboards/mad68he-limited/tests/check_soul_emu.py build/mad68he-limited/firmware.elf
+    python3 fw/keyboards/mad68he-limited/tests/check_206_emu.py build/mad68he-limited/firmware.elf
     node app/tests/protocol_vs_firmware.mjs build/mad68he-limited/firmware.elf
     # auto-build (Soul V1): every key count, then the checks
     tools/build_v1_variants.sh
@@ -104,6 +126,7 @@ test screen asks for every key once, and one button puts the board's own stock f
     python3 app/tests/make_fake_stock.py <105C stock> /tmp/fake-rows.bin --break rows
     node app/tests/autobuild_prep.mjs /tmp/abcases build <105C stock> /tmp/fake1057.bin
     python3 fw/keyboards/soul-v1/tests/check_autobuild_emu.py /tmp/abcases
+    node app/tests/game_keys_ui.cjs      # app/run.py serving the app
     node app/tests/autobuild_ui.cjs /tmp/fake1057.bin /tmp/fake-rows.bin <105C stock>
 
 ## Licence

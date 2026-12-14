@@ -14,6 +14,7 @@
  */
 
 #include "layout.h"
+#include "soul.h"
 
 #include "advanced_keys.h"
 #include "deferred_actions.h"
@@ -366,6 +367,11 @@ void layout_task(void) {
     advanced_key_tick(has_non_tap_hold_press);
     last_ak_tick = timer_read();
   }
+
+#if defined(SOUL_SETTINGS_OFFSET)
+  if (soul_layout_task())
+    should_send_reports = true;
+#endif
 
   if (should_send_reports) {
     hid_send_reports();

@@ -8,7 +8,7 @@ No debug probe is needed.
 ## What you need
 
 - Chrome or Edge.
-- `Soul68HE-v2.05.bin`, the Soul 68 HE firmware file.
+- `Soul68HE-v2.06.bin`, the Soul 68 HE firmware file.
 - Your stock backup, `stock-backup/MAD68HE-Limited-105C-stock-v1.01.bin`.
   Copy it somewhere safe, such as a USB stick or cloud storage, before you start.
 - A second keyboard nearby is handy. While the MAD68 is in the updater it does not type.
@@ -17,7 +17,7 @@ No debug probe is needed.
 
 1. Open the MadLions web updater (hub.f.gg) in Chrome or Edge, and connect the keyboard
    there the way you normally would.
-2. Choose to add your own firmware file, and pick `Soul68HE-v2.05.bin`.
+2. Choose to add your own firmware file, and pick `Soul68HE-v2.06.bin`.
    The file carries the same IDs as the stock file (373B:105C, updater 373B:2027),
    so the updater accepts it for this keyboard.
 3. Let it finish, and don't unplug the keyboard while it writes. Afterwards the keyboard

@@ -89,6 +89,34 @@
   th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align:left; }
   th { color:var(--dim); font-weight:600; }
   td { white-space:nowrap; }
+  .k .sub2 { display:block; position:relative; z-index:1; color:var(--accent); font-size:9px; font-variant-numeric:tabular-nums; line-height:1; }
+  .k.m-lp .marks .d-it { display:block; background:var(--ok); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:10px; margin-top:10px; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:#151820; }
+  .card h4 { margin:0 0 2px; font-size:15px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .card p { margin:2px 0 8px; color:var(--dim); font-size:13px; }
+  .card.on { border-color:#2f5a41; }
+  .card .row { margin:6px 0; flex-wrap:nowrap; gap:8px; }
+  .card .row > label:first-child { width:96px; flex:none; }
+  .card .row input[type=range] { flex:1; min-width:0; }
+  .card .row .val { min-width:56px; text-align:right; }
+  .card label.row { color:var(--text); cursor:pointer; }
+  .card label.row input { flex:none; }
+  .card select { width:auto; max-width:100%; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; background:transparent; padding:4px 12px; font-size:13px; }
+  .seg button[aria-pressed=true] { background:#2a3350; color:var(--text); }
+  .switch { display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; }
+  .switch input { width:38px; height:20px; accent-color:var(--ok); }
+  .dna { display:grid; grid-template-columns:minmax(260px, 1.2fr) 1fr; gap:14px; align-items:start; }
+  .dna svg { width:100%; height:auto; display:block; }
+  .dna .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; text-align:center; font-size:12px; color:var(--dim); }
+  .dna .stats b { display:block; color:var(--text); font-size:14px; font-variant-numeric:tabular-nums; }
+  .sugg { display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); padding:8px 0; }
+  .sugg div { flex:1; } .sugg small { display:block; color:var(--dim); }
+  .palette { display:flex; flex-wrap:wrap; gap:4px; max-height:220px; overflow:auto; margin-top:8px; }
+  .palette button { padding:3px 8px; font-size:12px; }
+  .lprows td, .lprows th { font-variant-numeric:tabular-nums; }
   .chip { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:0 8px; font-size:12px; color:var(--dim); margin-left:4px; }
   .chip.ok { color:var(--ok); border-color:#2f5a41; } .chip.warn { color:var(--warn); border-color:#6a5a2c; } .chip.ultra { color:var(--ultra); border-color:#6a3656; }
   .facts { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:12px; }
@@ -215,13 +243,15 @@
       <span><i style="background:var(--accent)"></i>Rapid Trigger</span>
       <span><i style="background:var(--intent)"></i>Intent Trigger</span>
       <span><i style="background:var(--ultra)"></i>Ultra Click</span>
+      <span><i style="background:var(--ok)"></i>Lowest point mode</span>
       <span><i style="background:var(--warn)"></i>SOCD pair</span>
-      <span>Several dots: all of those are on. No dot: it presses at the actuation point. The number is where a press fires (for Intent Trigger, a fast one), in mm.</span>
+      <span>Several dots: all of those are on. No dot: it presses at the actuation point. The top number is where a press fires (for Intent Trigger, a fast one), the blue one Rapid Trigger, in mm.</span>
     </div>
   </section>
 
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="keys" aria-selected="true">Key settings</button>
+    <button role="tab" data-tab="game">Game keys</button>
     <button role="tab" data-tab="print">Key Print</button>
     <button role="tab" data-tab="socd">SOCD</button>
     <button role="tab" data-tab="live">Live</button>
@@ -233,6 +263,10 @@
   <!-- Key settings -->
   <section data-panel="keys">
     <h3 id="keystitle">Pick one or more keys above</h3>
+    <div class="banner hidden" id="lpkeynote"><b>Lowest point mode is on in this profile.</b> How a press fires is learned per key (see Key Print). Rapid Trigger, Continuous and the bottom dead zone below still apply.</div>
+    <div class="row"><label>Precision<br><small>slider steps</small></label><span class="seg" id="precision">
+      <button data-prec="6" aria-pressed="true">Standard</button><button data-prec="3" aria-pressed="false">High</button><button data-prec="1" aria-pressed="false">Ultra</button></span>
+      <small style="color:var(--dim)" id="precnote">0.1 mm steps</small></div>
     <h2>How a press fires (pick one)</h2>
     <div class="modes" id="modes">
       <label class="mode"><input type="radio" name="mode" value="normal"><b>Actuation point</b><small>Every press fires at one depth.</small></label>
@@ -264,9 +298,42 @@
     <div class="row" style="margin-top:14px"><button id="savekeys" class="primary" disabled>Save to the keyboard</button><span id="savenote" style="color:var(--dim)"></span></div>
   </section>
 
+  <!-- Game keys -->
+  <section data-panel="game" class="hidden">
+    <h3>Game keys</h3>
+    <p class="note">Quick setups for games. Each one is off until you turn it on, and each works per profile (profile <span id="gameprof">1</span>).
+      Some games count one press that sends other keys as automation: <b>Counter-Strike 2 kicks players for Quick Stop and SOCD-style tricks on official servers</b> (Valve, August 2024). Check your game's rules before using Quick Stop or Multi-tap.</p>
+    <div class="cards">
+      <div class="card" id="cardprio"><h4>Key Priority <span class="chip warn">SOCD</span></h4><p>Which key wins when both of a pair are down (A and D, W and S).</p>
+        <div id="prionow" class="note"></div><div class="row"><button class="small" id="gotosocd">Set it up</button></div></div>
+      <div class="card" id="cardqs"><h4>Quick Stop <span class="chip">pairs</span></h4><p>Let go of A after moving and the keyboard taps D for a moment, so you stop dead instead of sliding (and the other way round). Same for W and S.</p>
+        <div id="qspairs"></div>
+        <div class="row"><label for="qsms">Tap length</label><input type="range" id="qsms" min="10" max="150" value="40"><span class="val" id="qsmsv">40 ms</span></div>
+        <div class="row"><button class="small primary" id="qssave" disabled>Save</button><span class="note" id="qscount"></span></div></div>
+      <div class="card" id="cardmt"><h4>Multi-tap <span class="chip">loot</span></h4><p>One press sends the key several times, for picking up loot or spamming a use key. Pick one key above (for example E).</p>
+        <div class="row"><label for="mtcount">Presses</label><input type="range" id="mtcount" min="2" max="8" value="4"><span class="val" id="mtcountv">4</span></div>
+        <div class="row"><label for="mtgap">Time between</label><input type="range" id="mtgap" min="5" max="50" value="15"><span class="val" id="mtgapv">15 ms</span></div>
+        <div class="row"><button class="small primary" id="mtadd" disabled>Add for the picked key</button></div><div id="mtlist"></div></div>
+      <div class="card" id="cardfp"><h4>Full press adds a key <span class="chip">depth</span></h4><p>Press the key normally and it does its own job; push it all the way down and a second key joins in: Sprint (Shift) on W, or Crouch (Ctrl) for a quiet walk. Pick one key above.</p>
+        <div class="row"><label for="fpkc">Adds</label><select id="fpkc"><option value="124">Shift (sprint)</option><option value="123">Ctrl (crouch)</option><option value="126">Alt</option><option value="44">Space (jump)</option></select></div>
+        <div class="row"><label for="fpdepth">From</label><input type="range" id="fpdepth" min="64" max="250" value="191"><span class="val" id="fpdepthv"></span></div>
+        <div class="row"><button class="small primary" id="fpadd" disabled>Add for the picked key</button></div><div id="fplist"></div>
+        <p class="note">This uses the keyboard's own Dynamic Keystroke. While a key has it, that key's Rapid Trigger and Intent Trigger rest, and it can't be in a SOCD pair.</p></div>
+    </div>
+  </section>
+
   <!-- Key Print -->
   <section data-panel="print" class="hidden">
     <h3>Key Print</h3>
+    <div class="auto" id="lpbox">
+      <h4><label class="switch"><input type="checkbox" id="lpon" disabled> Lowest point mode</label> <span class="chip ok hidden" id="lpchip">on in profile 1</span></h4>
+      <p class="note" style="margin:4px 0 0">Play on the lowest actuation point without setting keys one by one. Every key fires at 0.10 mm when you press it on purpose, and the keyboard learns each key while you play:
+        a press that only brushes a key and goes back up makes that key a little stricter, a run of clean presses loosens it again, and a finger resting on a key
+        sets its top dead zone. Nothing to record or apply. A twitch that moves exactly like a real press can't be told apart from one.</p>
+      <div class="facts" id="lpfacts"></div>
+      <div class="row"><button class="small" id="lpshow" disabled>Show what each key learned</button><button class="small danger" id="lpreset" disabled>Forget what it learned</button></div>
+      <div id="lptable"></div>
+    </div>
     <div class="banner" id="kpbanner">Not recording. Your keys work exactly as set; Key Print is not watching.</div>
     <div class="flow">
       <div><b>Start a recording</b>Your settings stay exactly as they are while it records.</div>
@@ -286,6 +353,12 @@
       <button id="kpread" disabled>Read the results</button>
     </div>
     <p class="note">Play or type normally for 5 to 10 minutes, then stop and read the results. A key needs at least 8 presses to get its own suggestion.</p>
+    <div class="auto hidden" id="dnabox">
+      <h4>Your print: <span id="dnatype"></span></h4>
+      <div class="dna"><div><svg id="dnasvg" viewBox="0 0 400 140" role="img" aria-label="How your presses move"></svg>
+        <div class="stats" id="dnastats"></div></div>
+        <div><div style="display:flex;justify-content:space-between;color:var(--dim);font-size:12px"><span>Suggestions</span><span>from this recording</span></div><div id="dnasugg"></div></div></div>
+    </div>
     <div class="auto">
       <h4>Auto optimise for movement</h4>
       <p class="note" style="margin:0">After a recording, one press tunes every key Key Print learned for how you strafe and move:</p>
@@ -349,8 +422,11 @@
   <!-- Keymap -->
   <section data-panel="keymap" class="hidden">
     <h3>Keymap</h3>
-    <div class="row"><label for="layer">Layer</label><select id="layer"></select></div>
-    <div class="row"><label for="kc">Key does</label><select id="kc" class="wide"></select><button id="kcset" disabled>Set for the picked key</button></div>
+    <div class="row"><label>Layer</label><span class="seg" id="layerseg"></span><select id="layer" class="hidden"></select>
+      <span class="spacer"></span><button class="small" id="kcclear" disabled>Clear key</button><button class="small danger" id="kcreset" disabled>Reset layer</button></div>
+    <div class="row"><label for="kcsearch">Find a key</label><input id="kcsearch" type="search" placeholder="Search keys (e.g. home, f5, shift)" style="flex:1"></div>
+    <div class="palette" id="kcpal"></div>
+    <div class="row"><label for="kc">Or pick</label><select id="kc" class="wide"></select><button id="kcset" disabled>Set for the picked key</button></div>
     <p class="note">Layer 0 is the normal layer. Fn opens layer 1. For tap/hold keys, macros and other advanced keys use the libhmk configurator (hmkconf), which this firmware also speaks.</p>
   </section>
 
@@ -382,7 +458,7 @@
 </main>
 
 <script type="module">
-import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA } from "./protocol.mjs";
+import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, AK, DKS, dksBits } from "./protocol.mjs";
 import { fakeKeyboard } from "./fake.mjs";
 import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS } from "./devices.mjs";
 import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
@@ -402,6 +478,12 @@ const BASE_BOARD = JSON.parse(JSON.stringify(BOARD));
 let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
 let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend = false;
 let kcName = new Map();
+// 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
+let gameKeys = false, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
+const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
+const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
+// Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
+const lpMm = (k) => (lpPoint(k) === ultraPoint ? "0.10" : toMm(lpPoint(k), travelUm).toFixed(2));
 for (const [n, v] of BOARD.keycodes) if (!kcName.has(v)) kcName.set(v, n);
 const mm = (u) => toMm(u, travelUm).toFixed(2) + " mm";
 const mmms = (u) => toMm(u, travelUm).toFixed(3) + " mm/ms";
@@ -435,7 +517,7 @@ function drawKeyboard() {
       d.className = "k";
       d.style.left = x * U + "px"; d.style.top = y * U + "px";
       d.style.width = w * U - 4 + "px"; d.style.height = U - 4 + "px";
-      d.innerHTML = `<div class="fill"></div><span class="marks"><i class="d-rt"></i><i class="d-it"></i><i class="d-so"></i></span><span class="lab"></span><span class="sub"></span>`;
+      d.innerHTML = `<div class="fill"></div><span class="marks"><i class="d-rt"></i><i class="d-it"></i><i class="d-so"></i></span><span class="lab"></span><span class="sub"></span><span class="sub2"></span>`;
       d.addEventListener("click", (e) => pick(k.key, e.shiftKey));
       el.appendChild(d);
       keyEls[k.key] = d;
@@ -451,6 +533,7 @@ drawKeyboard();
 // How a press fires (one of three) and whether Rapid Trigger is on: a key
 // can have Rapid Trigger together with Intent Trigger or Ultra Click
 function pressOf(k) {
+  if (lowestOn()) return "lp";
   if (!soul[k]) return "normal";
   if (soul[k].ultra) return "ultra";
   if (soul[k].intent) return "intent";
@@ -462,13 +545,22 @@ function keyTitle(k) {
   const p = pressOf(k), a = act[k], s = soul[k];
   if (!a || !s) return keyName(k);
   const lines = [keyName(k)];
+  if (p === "lp") {
+    const l = lp.keys[k] || {};
+    lines.push(`Lowest point mode: a press on purpose fires at ${lpMm(k)} mm`);
+    lines.push(`Learned: a slow press fires at ${mm(Math.min(l.firm ?? 38, a.point))}, top dead zone ${mm(l.rest ?? 0)}, ${l.misclicks ?? 0} misclicks caught`);
+  } else
   lines.push(p === "ultra" ? "Ultra Click: a fast press fires at 0.10 mm"
     : p === "intent" ? `Intent Trigger: a fast press fires at ${mm(s.itPoint)}` : "No Intent Trigger");
-  lines.push(`${p === "normal" ? "Actuation point" : "Slow press fires at"} ${mm(a.point)}`);
+  if (p !== "lp") lines.push(`${p === "normal" ? "Actuation point" : "Slow press fires at"} ${mm(a.point)}`);
   lines.push(a.rtDown ? `Rapid Trigger on: press again after ${mm(a.rtDown)}, let go after ${mm(a.rtUp || a.rtDown)}` : "Rapid Trigger off");
   if (s.topDz || s.bottomDz) lines.push(`Dead zones: top ${mm(s.topDz)}, bottom ${mm(s.bottomDz)}`);
   const socd = socdAll.find((x) => x.a === k || x.b === k);
   if (socd) lines.push(`SOCD with ${keyName(socd.a === k ? socd.b : socd.a)}: ${socdText(socd)}`);
+  const m = multi.find((x) => x.key === k);
+  if (m) lines.push(`Multi-tap: one press sends it ${m.count} times`);
+  const f = fullPressOf(k);
+  if (f) lines.push(`Full press (from ${mm(f.depth)}) adds ${label(f.adds)}`);
   lines.push(s.keyPrint ? (kpState.recording ? "Key Print is recording it now" : "Key Print will watch it when you record") : "Key Print ignores it");
   return lines.join("\n");
 }
@@ -493,6 +585,11 @@ function paintOnNow() {
     [`Rapid + Intent together`, of(both), cls(both)],
     [`SOCD`, socdAll.length ? socdAll.map((x) => `${keyName(x.a)}/${keyName(x.b)}: ${socdText(x)}`).join(", ") : "off (no pairs)", socdAll.length ? "yes" : "no"],
     [`Dead zones`, dz ? of(dz) : "none set", dz ? "part" : "no"],
+    ...(gameKeys ? [[`Lowest point mode`, lowestOn() ? `on: every key fires at 0.10 mm on purpose and learns misclicks` : "off", lowestOn() ? "yes" : "no"],
+      [`Game keys`, [qs.mask ? `Quick Stop on ${pairData.filter((p, i) => qs.mask & (1 << i) && p.a < N && p.b < N).map((p) => `${keyName(p.a)}/${keyName(p.b)}`).join(", ")}` : "",
+        multi.length ? `Multi-tap on ${multi.map((x) => keyName(x.key)).join(" ")}` : "",
+        fullPressList().length ? `full press on ${fullPressList().map((x) => keyName(x.key)).join(" ")}` : ""].filter(Boolean).join("; ") || "none on",
+        qs.mask || multi.length || fullPressList().length ? "part" : "no"]] : []),
     [`Key Print`, kpState.recording ? `recording now (${mins(kpState.recordSeconds)}), ${kp === n ? "every key" : kp + " keys"}`
       : `not recording (watches ${kp === n ? "every key" : kp + " keys"} when you start)`, kpState.recording ? "yes" : "no"],
   ].map(([t, v, c]) => `<div class="onbox ${c}"><b>${t}</b><span>${v}</span></div>`).join("");
@@ -506,7 +603,7 @@ function paintKeys() {
     const d = keyEls[k];
     if (!d) continue;
     d.classList.toggle("sel", sel.has(k));
-    d.classList.remove("m-intent", "m-ultra", "m-rt");
+    d.classList.remove("m-intent", "m-ultra", "m-rt", "m-lp");
     const m = pressOf(k);
     if (m !== "normal") d.classList.add("m-" + m);
     if (rtOf(k)) d.classList.add("m-rt");
@@ -519,8 +616,10 @@ function paintKeys() {
       // Intent keys show where a fast press fires; the firm point is in the panel
       if (m === "intent") sub = toMm(soul[k].itPoint, travelUm).toFixed(2);
       if (m === "ultra") sub = "0.10";
+      if (m === "lp") sub = lpMm(k);
     }
     d.querySelector(".sub").textContent = sub;
+    d.querySelector(".sub2").textContent = rtOf(k) ? toMm(act[k].rtDown, travelUm).toFixed(2) : "";
   }
   paintOnNow();
   $("selinfo").textContent = sel.size ? `${sel.size} key${sel.size > 1 ? "s" : ""} picked` : "Click keys to pick them. Shift-click picks a run of keys.";
@@ -533,12 +632,12 @@ function pick(k, range) {
   } else if (sel.has(k)) sel.delete(k);
   else sel.add(k);
   lastClick = k;
-  paintKeys(); fillKeyPanel(); drawSocd();
+  paintKeys(); fillKeyPanel(); drawSocd(); drawGame();
 }
 document.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click", () => {
   const v = b.dataset.sel;
   sel = new Set(v === "all" ? [...Array(N).keys()] : v === "wasd" ? BOARD.pairs.flat().filter((k) => k < N) : []);
-  paintKeys(); fillKeyPanel(); drawSocd();
+  paintKeys(); fillKeyPanel(); drawSocd(); drawGame();
 }));
 
 // Tabs
@@ -571,6 +670,7 @@ function showMode() {
   $("aplabel").textContent = m === "intent" || m === "ultra" ? "the firm point: where a slow press fires" : "where any press fires";
 }
 function fillKeyPanel() {
+  $("lpkeynote").classList.toggle("hidden", !lowestOn());
   const k = [...sel][0];
   $("keystitle").textContent = !sel.size ? "Pick one or more keys above"
     : sel.size === 1 ? `Settings for ${keyName(k)}` : `Settings for ${sel.size} keys (shown: ${keyName(k)})`;
@@ -727,7 +827,8 @@ async function kpRead() {
   const [stats, sug] = [await kb.kpStats(), await kb.kpSuggestions()];
   kpRows = stats.map((s, k) => ({ k, s, g: sug[k] })).filter((r) => r.s.strokes > 0).sort((a, b) => b.s.strokes - a.s.strokes);
   $("kpkeys").textContent = kpRows.filter((r) => r.g.ok).length;
-  if (!kpRows.length) { $("kptable").innerHTML = `<p class="note">Nothing recorded yet.</p>`; $("kpapplyrow").classList.add("hidden"); return; }
+  if (!kpRows.length) { $("kptable").innerHTML = `<p class="note">Nothing recorded yet.</p>`; $("kpapplyrow").classList.add("hidden"); $("dnabox").classList.add("hidden"); return; }
+  drawDna(gameKeys ? await kb.unfired() : null);
   const ms = (u) => toMm(u, travelUm).toFixed(2);
   $("kptable").innerHTML = `<table><thead><tr><th></th><th>Key</th><th>Presses</th><th>Depth</th><th>Down speed</th><th>Rest wobble</th><th>Hold</th><th>Intent fires</th>
     <th>Suggested actuation</th><th>Rapid Trigger</th><th>Intent point / speed</th><th>Dead zones top / bottom</th><th></th></tr></thead><tbody>${kpRows.map(({ k, s, g }) => `
@@ -1504,6 +1605,254 @@ $("keytestback").addEventListener("click", async () => {
   putStockBack(list[0]).catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); });
 });
 
+
+// Precision: how fine the distance sliders move
+const PREC_NOTE = { 6: "0.1 mm steps", 3: "0.05 mm steps", 1: "finest: one sensor step, about 0.016 mm" };
+function setPrecision(step) {
+  for (const id of ["ap", "rtd", "rtu", "itp", "tdz", "bdz"]) $(id).step = step;
+  document.querySelectorAll("#precision button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.prec === String(step)));
+  $("precnote").textContent = PREC_NOTE[step];
+  try { localStorage.setItem("soulhe-precision", String(step)); } catch { /* private mode */ }
+}
+document.querySelectorAll("#precision button").forEach((b) => b.addEventListener("click", () => setPrecision(+b.dataset.prec)));
+setPrecision(+(localStorage.getItem("soulhe-precision") || 6));
+
+// Lowest point mode
+const strictWord = (sp) => sp <= 4 ? "loose" : sp <= 7 ? "normal" : sp <= 12 ? "strict" : "very strict";
+function drawLowest() {
+  if (!gameKeys) return;
+  const on = lowestOn();
+  $("lpon").checked = on;
+  $("lpchip").classList.toggle("hidden", !on); $("lpchip").textContent = `on in profile ${profile + 1}`;
+  $("lpbox").classList.toggle("on", on);
+  const ks = lp.keys.slice(0, N);
+  const learning = ks.filter((x) => x.presses > 0).length, caught = ks.reduce((t, x) => t + x.misclicks, 0);
+  const stricter = ks.filter((x) => x.speed > 6 || x.firm > 38).length;
+  $("lpfacts").innerHTML = [[on ? "On" : "Off", `Profile ${profile + 1}`], [learning, "Keys pressed since plug-in"], [caught, "Misclicks caught since plug-in"],
+    [stricter, "Keys made stricter (saved)"]].map(([b, t]) => `<div class="fact"><b>${b}</b><span>${t}</span></div>`).join("");
+  if ($("lptable").dataset.open === "1") drawLowestTable();
+}
+function drawLowestTable() {
+  const rows = lp.keys.slice(0, N).map((x, k) => ({ k, ...x })).sort((a, b) => b.misclicks - a.misclicks || b.presses - a.presses);
+  $("lptable").dataset.open = "1";
+  $("lptable").innerHTML = `<table class="lprows"><thead><tr><th>Key</th><th>Presses</th><th>Misclicks caught</th><th>How strict</th><th>Fires on purpose at</th><th>Slow press fires at</th><th>Top dead zone</th><th></th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td>${keyName(r.k)}</td><td>${r.presses}</td><td>${r.misclicks}</td><td>${strictWord(r.speed)} (${mmms(r.speed)})</td>
+      <td>${lpMm(r.k)} mm</td><td>${mm(Math.min(r.firm, act[r.k]?.point ?? 255))}</td><td>${mm(r.rest)}</td>
+      <td><button class="small" data-lpreset="${r.k}">Reset</button></td></tr>`).join("")}</tbody></table>
+    <p class="note">Presses and misclicks count since the keyboard was plugged in. How strict, the slow-press point and the dead zone are kept on the keyboard (saved when your keys have been still for a few seconds, at most every 2 minutes). A slow press never fires later than the key's own actuation point.</p>`;
+  document.querySelectorAll("[data-lpreset]").forEach((b) => b.addEventListener("click", async () => {
+    await kb.resetLowest(+b.dataset.lpreset); lp = await kb.lowest(); drawLowest(); paintKeys();
+    status(`${keyName(+b.dataset.lpreset)} starts learning again.`, "ok");
+  }));
+}
+$("lpon").addEventListener("change", async () => {
+  try {
+    lp.bits = await kb.setLowest(profile, $("lpon").checked);
+    await loadProfile();
+    status($("lpon").checked ? `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`
+      : `Lowest point mode is off in profile ${profile + 1}. Keys use their own settings again.`, "ok");
+  } catch (e) { status(e.message, "bad"); }
+});
+$("lpshow").addEventListener("click", async () => { lp = await kb.lowest(); drawLowest(); drawLowestTable(); });
+$("lpreset").addEventListener("click", async () => {
+  if (!confirm("Forget what Lowest point mode learned on every key? They start again from the defaults.")) return;
+  await kb.resetLowest(); lp = await kb.lowest(); drawLowest(); paintKeys(); status("Lowest point mode starts learning again on every key.", "ok");
+});
+
+// Game keys
+function fullPressList() {
+  return aks.map((b, i) => ({ i, b })).filter(({ b }) => b[0] === 0 && b[2] === AK.DKS && b[1] < N)
+    .map(({ i, b }) => ({ i, key: b[1], adds: b[4], depth: b[11], ours: b[7] === dksBits(DKS.PRESS, 0, 0, DKS.RELEASE) && b[8] === dksBits(0, DKS.PRESS, DKS.RELEASE, DKS.RELEASE) }));
+}
+const fullPressOf = (k) => fullPressList().find((x) => x.key === k);
+function drawGame() {
+  $("gameprof").textContent = profile + 1;
+  const pairs = pairData.map((p, i) => ({ ...p, i })).filter((p) => p.a < N && p.b < N);
+  $("prionow").innerHTML = socdAll.length ? socdAll.map((x) => `<b>${keyName(x.a)} + ${keyName(x.b)}</b>: ${socdText(x)}`).join("<br>") : "No pairs yet.";
+  $("qspairs").innerHTML = pairs.length ? pairs.map((p) => `<label class="row" style="margin:4px 0"><input type="checkbox" data-qs="${p.i}" ${qs.mask & (1 << p.i) ? "checked" : ""} ${gameKeys ? "" : "disabled"}>
+      <span>Let go of <b>${keyName(p.a)}</b> taps <b>${keyName(p.b)}</b>, and the other way round</span></label>`).join("")
+    : `<p class="note">No key pairs set. Set them in the SOCD tab (Key Print pairs).</p>`;
+  $("qsms").value = qs.ms || 40; $("qsmsv").textContent = `${qs.ms || 40} ms`;
+  $("qscount").textContent = gameKeys ? `${qs.count} stops since the keyboard was plugged in` : "";
+  $("cardqs").classList.toggle("on", !!qs.mask);
+  $("cardprio").classList.toggle("on", socdAll.length > 0);
+  $("mtlist").innerHTML = multi.map((m, i) => `<div class="pair" style="padding:6px 10px;display:flex;gap:8px;align-items:center"><b>${keyName(m.key)}</b><span>${m.count} presses, ${m.gapMs} ms apart</span>
+    <span class="spacer"></span><button class="small danger" data-mtdel="${i}">Remove</button></div>`).join("");
+  $("cardmt").classList.toggle("on", multi.length > 0);
+  const fp = fullPressList();
+  $("fplist").innerHTML = fp.map((f) => `<div class="pair" style="padding:6px 10px;display:flex;gap:8px;align-items:center"><b>${keyName(f.key)}</b>
+    <span>${f.ours ? `adds ${label(f.adds) || "?"} from ${mm(f.depth)}` : "Dynamic Keystroke set in another app"}</span><span class="spacer"></span>
+    <button class="small danger" data-fpdel="${f.i}">Remove</button></div>`).join("");
+  $("cardfp").classList.toggle("on", fp.length > 0);
+  $("fpdepthv").textContent = mm(+$("fpdepth").value);
+  const one = sel.size === 1 && gameKeys;
+  $("mtadd").disabled = !one || (multi.length >= 4 && !multi.some((m) => m.key === [...sel][0]));
+  $("fpadd").disabled = !one;
+  if (one) { $("mtadd").textContent = `Add for ${keyName([...sel][0])}`; $("fpadd").textContent = `Add for ${keyName([...sel][0])}`; }
+  else { $("mtadd").textContent = "Pick one key above"; $("fpadd").textContent = "Pick one key above"; }
+  document.querySelectorAll("[data-mtdel]").forEach((b) => b.addEventListener("click", async () => {
+    const k = multi[+b.dataset.mtdel].key;
+    multi = await kb.setMultiTap(profile, multi.filter((_, i) => i !== +b.dataset.mtdel)); drawGame(); paintKeys();
+    status(`Multi-tap removed from ${keyName(k)}.`, "ok");
+  }));
+  document.querySelectorAll("[data-fpdel]").forEach((b) => b.addEventListener("click", async () => {
+    const i = +b.dataset.fpdel, k = aks[i][1];
+    await kb.setAdvancedKey(profile, i, new Uint8Array(12)); await loadProfile();
+    status(`${keyName(k)} is a normal key again (full press removed).`, "ok");
+  }));
+  document.querySelectorAll("[data-qs]").forEach((c) => c.addEventListener("change", () => { $("qssave").disabled = !gameKeys; }));
+}
+for (const [id, vid, f] of [["qsms", "qsmsv", (v) => `${v} ms`], ["mtcount", "mtcountv", (v) => `${v}`], ["mtgap", "mtgapv", (v) => `${v} ms`], ["fpdepth", "fpdepthv", (v) => mm(v)]])
+  $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); if (id === "qsms") $("qssave").disabled = !gameKeys; });
+$("gotosocd").addEventListener("click", () => document.querySelector('[data-tab="socd"]').click());
+$("qssave").addEventListener("click", async () => {
+  const mask = [...document.querySelectorAll("[data-qs]:checked")].reduce((m, c) => m | (1 << +c.dataset.qs), 0);
+  try {
+    qs = await kb.setQuickStop(profile, mask, +$("qsms").value);
+    drawGame(); paintOnNow(); $("qssave").disabled = true;
+    status(mask ? `Quick Stop on in profile ${profile + 1}: ${+$("qsms").value} ms tap.` : `Quick Stop off in profile ${profile + 1}.`, "ok");
+  } catch (e) { status(e.message, "bad"); }
+});
+$("mtadd").addEventListener("click", async () => {
+  const k = [...sel][0];
+  const list = multi.filter((m) => m.key !== k).concat([{ key: k, count: +$("mtcount").value, gapMs: +$("mtgap").value }]);
+  try { multi = await kb.setMultiTap(profile, list); drawGame(); paintKeys(); status(`${keyName(k)}: one press now sends it ${$("mtcount").value} times.`, "ok"); }
+  catch (e) { status(e.message, "bad"); }
+});
+$("fpadd").addEventListener("click", async () => {
+  const k = [...sel][0], adds = +$("fpkc").value, depth = +$("fpdepth").value;
+  if (socdAll.some((x) => x.a === k || x.b === k)) return status(`${keyName(k)} is in a SOCD pair. A key can't have both: remove the pair in the SOCD tab first.`, "bad");
+  const own = (keymap[0] || BOARD.defaultKeymap[0])[k];
+  let i = aks.findIndex((b) => b[0] === 0 && b[1] === k && b[2] !== AK.NONE);
+  if (i >= 0 && aks[i][2] !== AK.DKS) return status(`${keyName(k)} already has another advanced key (set in hmkconf). Remove it there first.`, "bad");
+  if (i < 0) i = aks.findIndex((b) => b[2] === AK.NONE);
+  if (i < 0) return status("Every advanced key slot is in use (32). Remove one first.", "bad");
+  const b = new Uint8Array(12);
+  b.set([0, k, AK.DKS, own, adds, 0, 0, dksBits(DKS.PRESS, 0, 0, DKS.RELEASE), dksBits(0, DKS.PRESS, DKS.RELEASE, DKS.RELEASE), 0, 0, depth]);
+  try { await kb.setAdvancedKey(profile, i, b); await loadProfile(); status(`${keyName(k)}: full press (from ${mm(depth)}) adds ${label(adds)}.`, "ok"); }
+  catch (e) { status(e.message, "bad"); }
+});
+
+// Your print: Key Print's picture of how you press, and one-click suggestions
+const round05 = (mmv, up) => (up ? Math.ceil(mmv * 20 - 1e-6) : Math.floor(mmv * 20 + 1e-6)) / 20;
+function drawDna(unf) {
+  const rows = kpRows.filter((r) => r.s.strokes >= 8);
+  if (!rows.length) { $("dnabox").classList.add("hidden"); return; }
+  $("dnabox").classList.remove("hidden");
+  const avg = (f) => rows.reduce((t, r) => t + f(r), 0) / rows.length;
+  const restMm = toMm(avg((r) => r.s.restWobble), travelUm), pressMms = toMm(avg((r) => r.s.downSpeed), travelUm) * 1000;
+  const releaseMms = toMm(avg((r) => r.s.upSpeed), travelUm) * 1000, sdMm = toMm(avg((r) => r.s.depthSd), travelUm);
+  const depthMm = toMm(avg((r) => r.s.depth), travelUm);
+  const type = restMm >= 0.25 ? "Heavy resting hand" : pressMms >= 150 ? "Fast, light hand" : depthMm >= 3.2 ? "Bottoms out" : "Light resting hand";
+  $("dnatype").textContent = type;
+  // The curve: rest, press (slope from speed), hold, release, rest
+  const W = 400, H = 140, base = 120, top = 20, travel = travelUm / 1000;
+  const yOf = (mmv) => base - (Math.min(mmv, travel) / travel) * (base - top) * 1.0;
+  const curve = (rest, depth, down, up) => {
+    const rise = Math.max(18, Math.min(110, 9000 / Math.max(down, 20))), fall = Math.max(18, Math.min(110, 9000 / Math.max(up, 20)));
+    const x1 = 60, x2 = x1 + rise, x4 = W - 60, x3 = x4 - fall, yr = yOf(rest), yd = yOf(depth);
+    return { d: `M10 ${yr} L${x1} ${yr} C${x1 + rise * 0.5} ${yr} ${x2 - rise * 0.5} ${yd} ${x2} ${yd} L${x3} ${yd} C${x3 + fall * 0.5} ${yd} ${x4 - fall * 0.5} ${yr} ${x4} ${yr} L${W - 10} ${yr}`,
+      px: x1 + rise * 0.45, py: (yr + yd) / 2, rx: x3 + fall * 0.55, ry: (yr + yd) / 2 };
+  };
+  const you = curve(restMm, depthMm, pressMms, releaseMms), def = curve(0, depthMm, 100, 100);
+  $("dnasvg").innerHTML = `<path d="${def.d}" fill="none" stroke="#5a6375" stroke-dasharray="5 5" stroke-width="1.5"/>
+    <path d="${you.d} L${W - 10} ${base + 10} L10 ${base + 10} Z" fill="rgba(95,208,138,0.10)" stroke="none"/>
+    <path d="${you.d}" fill="none" stroke="var(--ok)" stroke-width="2.5"/>
+    <circle cx="${you.px}" cy="${you.py}" r="4" fill="var(--ok)"/><circle cx="${you.rx}" cy="${you.ry}" r="4" fill="var(--ok)"/>
+    <text x="${W - 12}" y="12" text-anchor="end" fill="#9aa3b2" font-size="11">— your hand   - - default</text>`;
+  $("dnastats").innerHTML = [["Rest", `${restMm.toFixed(2)} mm`], ["Press", `${Math.round(pressMms)} mm/s`], ["Hold", sdMm < 0.25 ? "Steady" : "Varies"], ["Release", `${Math.round(releaseMms)} mm/s`]]
+    .map(([t, v]) => `<div>${t}<b>${v}</b></div>`).join("");
+  // Suggestions
+  const sugg = [];
+  const by = new Map();
+  if (unf) {
+    // every key: a key that was only ever brushed has no full strokes
+    for (let k = 0; k < N; k++) {
+      const r = { k }, u = unf[k], a = act[k];
+      if (!u || !a || u.count < 3) continue;
+      const point = toMm(a.point, travelUm), deep = toMm(u.deepest, travelUm), av = toMm(u.average, travelUm);
+      // Brushes (mostly shallow) that came within 0.15 mm of firing, or past it
+      // and were only held back by Intent Trigger: move the point past them
+      if (u.average < a.point * 0.6 && deep >= point - 0.15) {
+        const want = round05(deep + 0.15, true);
+        if (want > point && want <= 2.5) { const key = "p" + want; by.set(key, { kind: "protect", mm: want, deep: Math.max(by.get(key)?.deep ?? 0, deep), keys: [...(by.get(key)?.keys ?? []), r.k] }); }
+      } else if (u.average >= a.point * 0.6 && u.average < a.point) {
+        // Taps that went most of the way and stopped short: bring the point to them
+        const want = round05(av - 0.05, false);
+        if (want >= 0.1 && want < point) sugg.push({ kind: "lower", mm: want, av, keys: [r.k] });
+      }
+    }
+  }
+  for (const g of by.values()) sugg.unshift(g);
+  const moveKeys = new Set(pairData.filter((p) => p.a < N && p.b < N).flatMap((p) => [p.a, p.b]));
+  const ultraKeys = rows.filter((r) => r.g.ultraOk && moveKeys.has(r.k) && !soul[r.k]?.ultra).map((r) => r.k);
+  if (ultraKeys.length && !lowestOn()) sugg.push({ kind: "ultra", keys: ultraKeys });
+  const stricter = rows.filter((r) => r.g.stricter).map((r) => r.k);
+  if (stricter.length) sugg.push({ kind: "stricter", keys: stricter, rows: rows.filter((r) => r.g.stricter) });
+  const names = (ks) => ks.map(keyName).join(", ");
+  $("dnasugg").innerHTML = sugg.length ? sugg.map((g, i) => {
+    const [t, why] = g.kind === "protect" ? [`Protect ${names(g.keys)} from misclicks (${g.mm.toFixed(2)} mm)`, `Your fingers brushed ${g.keys.length > 1 ? "these keys" : "this key"} as deep as ${g.deep.toFixed(2)} mm without a full press.`]
+      : g.kind === "lower" ? [`Lower ${names(g.keys)} actuation to ${g.mm.toFixed(2)} mm`, `Your lighter taps peaked around ${g.av.toFixed(2)} mm, short of the actuation point.`]
+      : g.kind === "ultra" ? [`Ultra Click on ${names(g.keys)}`, "These movement keys sit still under your fingers, so 0.10 mm is safe on them."]
+      : [`Stricter Intent Trigger on ${names(g.keys)}`, "Intent Trigger fired on shallow presses you probably did not mean."];
+    return `<div class="sugg"><div><b>${t}</b><small>${why}</small></div><button class="small" data-sugg="${i}">Apply</button></div>`;
+  }).join("") : `<p class="note">Nothing to change: no brushes, short taps or shaky keys in this recording.</p>`;
+  document.querySelectorAll("[data-sugg]").forEach((b) => b.addEventListener("click", async () => {
+    const g = sugg[+b.dataset.sugg];
+    try {
+      if (g.kind === "protect" || g.kind === "lower") {
+        for (const k of g.keys) await kb.setActuations(profile, k, [{ ...act[k], point: toUnits(g.mm, travelUm) }]);
+      } else if (g.kind === "ultra") {
+        for (const k of g.keys) await kb.setSoulKeys(profile, k, [{ ...soul[k], ultra: true, intent: false }]);
+      } else {
+        for (const r of g.rows) await kb.setSoulKeys(profile, r.k, [{ ...soul[r.k], itSpeed: r.g.itSpeed, itPoint: r.g.itPoint, intent: !soul[r.k].ultra }]);
+      }
+      await loadProfile();
+      b.textContent = "Applied"; b.disabled = true;
+      status(`Applied: ${b.parentElement.querySelector("b").textContent} (profile ${profile + 1}).`, "ok");
+    } catch (e) { status(e.message, "bad"); }
+  }));
+}
+
+// Keymap: layer buttons, a searchable key list, clear and reset
+const LAYER_NAMES = ["Main", "Fn", "Layer 2", "Layer 3", "Layer 4", "Layer 5", "Layer 6", "Layer 7"];
+$("layerseg").innerHTML = [...Array(BOARD.numLayers).keys()].map((l) => `<button data-layer="${l}" aria-pressed="${l === 0}">${LAYER_NAMES[l]}</button>`).join("");
+document.querySelectorAll("[data-layer]").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-layer]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  $("layer").value = b.dataset.layer; $("layer").dispatchEvent(new Event("change"));
+}));
+const KC_COMMON = ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Z", "X", "C", "V", "B", "N", "M",
+  "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "ESCAPE", "TAB", "CAPS_LOCK", "LEFT_SHIFT", "LEFT_CTRL", "LEFT_ALT", "RIGHT_ALT", "LEFT_GUI", "SPACE", "ENTER", "BACKSPACE",
+  "UP", "LEFT", "DOWN", "RIGHT", "INSERT", "DELETE", "HOME", "END", "PAGE_UP", "PAGE_DOWN"];
+function drawPalette() {
+  const q = $("kcsearch").value.trim().toLowerCase().replace(/\s+/g, "_");
+  const all = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => [v, n.replace(/^KC_|^SP_/, "")]);
+  const list = q ? all.filter(([, n]) => n.toLowerCase().includes(q)).slice(0, 120) : KC_COMMON.map((n) => all.find(([, m]) => m === n)).filter(Boolean);
+  $("kcpal").innerHTML = list.map(([v, n]) => `<button data-kcv="${v}" title="${n}">${label(v) || n.replace(/_/g, " ").toLowerCase()}</button>`).join("")
+    + (q ? "" : [1, 2, 3].map((l) => `<button data-kcv="${BOARD.moMin + l}">Hold: ${LAYER_NAMES[l]}</button>`).join(""));
+  document.querySelectorAll("[data-kcv]").forEach((b) => b.addEventListener("click", () => setKeycode(+b.dataset.kcv)));
+}
+$("kcsearch").addEventListener("input", drawPalette);
+async function setKeycode(v) {
+  if (!kb) return;
+  if (!sel.size) return status("Pick a key on the keyboard above first.", "bad");
+  const l = +$("layer").value;
+  for (const k of sel) await kb.setKey(profile, l, k, v);
+  keymap[l] = await kb.keymap(profile, l);
+  paintKeys(); status(`${[...sel].map(keyName).join(", ")} on ${LAYER_NAMES[l]} now ${v === 0 ? "does nothing" : "does " + (label(v) || kcName.get(v))}.`, "ok");
+}
+$("kcclear").addEventListener("click", () => setKeycode(0));
+$("kcreset").addEventListener("click", async () => {
+  const l = +$("layer").value;
+  if (!confirm(`Put every key on ${LAYER_NAMES[l]} back to how it came?`)) return;
+  const def = BOARD.defaultKeymap[l] || [], cur = await kb.keymap(profile, l);
+  let n = 0;
+  for (let k = 0; k < N; k++) if (def[k] !== undefined && cur[k] !== def[k]) { await kb.setKey(profile, l, k, def[k]); n++; }
+  keymap[l] = await kb.keymap(profile, l); paintKeys();
+  status(`${LAYER_NAMES[l]} reset (${n} key${n === 1 ? "" : "s"} changed back).`, "ok");
+});
+drawPalette();
+
 // Connecting
 async function loadProfile() {
   act = await kb.actuations(profile);
@@ -1511,7 +1860,10 @@ async function loadProfile() {
   keymap[0] = await kb.keymap(profile, 0);
   socdNow = await kb.socdState(profile);
   socdAll = await kb.socdList(profile);
-  paintKeys(); fillKeyPanel(); drawSocd();
+  if (gameKeys) {
+    lp = await kb.lowest(); qs = await kb.quickStop(profile); multi = await kb.multiTap(profile); aks = await kb.advancedKeys(profile);
+  }
+  paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
 }
 async function start(transport, isPretend, device = null) {
   kbDevice = device;
@@ -1521,6 +1873,7 @@ async function start(transport, isPretend, device = null) {
   const fw = await kb.firmwareVersion();
   const info = await kb.soulInfo();
   if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul 68 HE firmware.");
+  gameKeys = info.gameKeys;
   useBoard(info.boardBlock ? await kb.boardBlock() : null);
   kb.n = N;
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
@@ -1535,7 +1888,9 @@ async function start(transport, isPretend, device = null) {
   $("facts").innerHTML = [[`${fw >> 8}.${String(fw & 255).padStart(2, "0")}`, "libhmk firmware"], [`v${info.version}`, "Soul settings"],
     [`${(travelUm / 1000).toFixed(1)} mm`, "Key travel the app uses"], [`${toMm(ultraPoint, travelUm).toFixed(2)} mm`, "Ultra Click point"],
     [pretend ? "Pretend" : "USB", "Connected keyboard"]].map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join("");
-  for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset", "keytestopen"]) $(id).disabled = false;
+  for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset", "keytestopen", "kcclear", "kcreset"]) $(id).disabled = false;
+  for (const id of ["lpon", "lpshow", "lpreset", "qssave"]) $(id).disabled = !gameKeys;
+  if (!gameKeys) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.06 to get Lowest point mode and the Game keys.</p>`);
   showImport();
   if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
   status(pretend ? "Connected to a pretend keyboard. Nothing you change here reaches a real keyboard." : `Connected to ${BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
@@ -1560,7 +1915,7 @@ if (desktop) {
   document.querySelector("h1").textContent = "Soul HE";
   status("Plug in your keyboard. The program finds it by itself.");
 }
-paintKeys(); drawPairs(); showMode(); drawSocd();
+paintKeys(); drawPairs(); showMode(); drawSocd(); drawGame();
 </script>
 </body>
 </html>

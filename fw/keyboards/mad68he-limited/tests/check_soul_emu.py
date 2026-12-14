@@ -29,6 +29,7 @@ F_CPU = 168_000_000
 GET_ACT, SET_ACT = 130, 131
 INFO, GET_KEYS, SET_KEYS, KEY_PRINT, KP_STATS, KP_SUGGEST, KP_APPLY, PAIRS, RESET, APPLY_SOCD, LIVE, \
     SOCD_STATE, SOCD_SET, SOCD_LIST = range(0xC0, 0xCE)
+LP_GET, LP_SET, LP_RESET, QSTOP, UNFIRED, MULTI = range(0xCF, 0xD5)
 KC_W, KC_S = 0x18, 0x14             # libhmk keycodes (HID usage - 2)
 S_OFF, S_LAST, S_DEEPER, S_FIRST, S_SECOND, S_NEUTRAL = range(6)
 F_INTENT, F_PRINT, F_ULTRA = 1, 2, 4
@@ -67,14 +68,24 @@ def set_keys(profile, offset, keys, expect=True):
 
 # 1. first boot: Soul settings written with their defaults, in sector 11 only
 magic, version, size = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
-assert magic == 0x4C554F53 and version == 1 and size == 8 + 6 * N_KEYS * N_PROFILES + 8, (hex(magic), version, size)
+V1_SIZE = 8 + 6 * N_KEYS * N_PROFILES + 8
+LOWEST_AT = SOUL_OFFSET + V1_SIZE
+QSTOP_AT = LOWEST_AT + N_PROFILES
+MULTI_AT = QSTOP_AT + 2 * N_PROFILES
+LEARNED_AT = MULTI_AT + 12 * N_PROFILES
+V2_SIZE = V1_SIZE + 3 * N_PROFILES + 12 * N_PROFILES + 3 * N_KEYS
+assert magic == 0x4C554F53 and version == 2 and size == V2_SIZE, (hex(magic), version, size)
+assert list(b.uc.mem_read(WL + QSTOP_AT, 2 * N_PROFILES)) == [0] * N_PROFILES + [40] * N_PROFILES
+assert list(b.uc.mem_read(WL + MULTI_AT, 12 * N_PROFILES)) == [255] * 12 * N_PROFILES
+assert list(b.uc.mem_read(WL + LOWEST_AT, N_PROFILES)) == [0] * N_PROFILES
+assert list(b.uc.mem_read(WL + LEARNED_AT, 3 * N_KEYS)) == [6, 38, 0] * N_KEYS
 DEFAULT_SOUL = [F_INTENT | F_PRINT, 0, 0, 6, 8, 8]
 assert all(soul_key(p, k) == DEFAULT_SOUL for p in range(N_PROFILES) for k in range(N_KEYS))
 pairs = list(b.uc.mem_read(WL + SOUL_OFFSET + 8 + 6 * N_KEYS * N_PROFILES, 8))
 assert pairs == [A, D, W, S_KEY, 255, 255, 255, 255], pairs
 assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 out = command(INFO)
-assert out[1:5] == b"SOUL" and list(out[5:9]) == [1, N_KEYS, N_PROFILES, 4] and out[17] == 6, list(out[:20])
+assert out[1:5] == b"SOUL" and list(out[5:9]) == [2, N_KEYS, N_PROFILES, 4] and out[17] == 6 and out[21] == 1, list(out[:22])
 
 
 def actuations(profile):
@@ -439,4 +450,5 @@ assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector
 print(f"11 SOCD on two picked keys: W first -> {first}, S second -> {second}, neutral -> {neutral}, "
       f"last input -> {last}; picked the other way round it still reads right; a clash is reported "
       f"(and replaced only when asked); bad keys refused; 32 pairs fill every slot, the 33rd is refused")
+
 print("all ok")

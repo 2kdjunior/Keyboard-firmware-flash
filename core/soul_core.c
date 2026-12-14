@@ -265,6 +265,13 @@ void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us) {
       if (shallow && k->shallow_fires < 0xFFFF)
         k->shallow_fires++;
     }
+    if (!k->stroke_fired && k->unfired < 0xFFFF) {
+      k->unfired++;
+      k->sum_unfired += k->peak;
+      if (k->peak > k->unfired_max)
+        k->unfired_max = k->peak;
+    }
+    k->stroke_fired = false;
     if (k->strokes < 0xFFFF) {
       k->strokes++;
       k->sum_depth += k->peak;
@@ -305,6 +312,8 @@ void kp_logical(key_print_t *kp, uint8_t key, bool pressed, bool by_intent,
                 uint32_t now_us) {
   if (key >= SOUL_NUM_KEYS)
     return;
+  if (kp->running && pressed)
+    kp->keys[key].stroke_fired = true;
   if (kp->running && pressed && by_intent) {
     kp_key_t *k = &kp->keys[key];
     if (k->intent_fires < 0xFFFF)
@@ -362,6 +371,16 @@ void kp_summary(const key_print_t *kp, uint8_t key, kp_summary_t *out) {
   out->down_speed = (uint8_t)MIN255(k->sum_down / n / 16);
   out->up_speed = (uint8_t)MIN255(k->sum_up / n / 16);
   out->hold_ms_4 = (uint8_t)MIN255(k->sum_hold_ms / n / 4);
+}
+
+void kp_unfired(const key_print_t *kp, uint8_t key, kp_unfired_t *out) {
+  memset(out, 0, sizeof(*out));
+  if (key >= SOUL_NUM_KEYS)
+    return;
+  const kp_key_t *k = &kp->keys[key];
+  out->count = k->unfired;
+  out->deepest = k->unfired_max;
+  out->average = (uint8_t)(k->unfired ? MIN255(k->sum_unfired / k->unfired) : 0u);
 }
 
 uint8_t kp_pair_socd(const kp_pair_t *p) {
@@ -451,4 +470,123 @@ bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out) {
   if (s.depth >= 235)
     out->bottom_dz = (uint8_t)CLAMP(255 - s.depth + 1, 2, 6);
   return true;
+}
+
+//--------------------------------------------------------------------+
+// Lowest point mode
+//--------------------------------------------------------------------+
+
+uint8_t lp_point(const lp_learned_t *l) {
+  const uint32_t rest = l->rest > LP_REST_MAX ? LP_REST_MAX : l->rest;
+  return (uint8_t)(rest + 2 > SOUL_ULTRA_POINT ? rest + 2 : SOUL_ULTRA_POINT);
+}
+
+void lp_effective(const soul_key_t *user, const lp_learned_t *l,
+                  uint8_t actuation, soul_key_t *out, uint8_t *firm) {
+  const uint8_t point = lp_point(l);
+  *out = *user;
+  out->flags = (uint8_t)((user->flags & SOUL_KEY_PRINT) | SOUL_KEY_INTENT);
+  out->it_point = point;
+  out->it_speed = (uint8_t)CLAMP(l->speed, LP_SPEED_MIN, LP_SPEED_MAX);
+  out->top_dz = l->rest < point ? l->rest : (uint8_t)(point - 1);
+  if (!out->it_lift)
+    out->it_lift = 8;
+  uint32_t f = CLAMP(l->firm, LP_FIRM_MIN, LP_FIRM_MAX);
+  if (actuation && f > actuation)
+    f = actuation; // never later than the key's own actuation point
+  if (f < (uint32_t)point + 2)
+    f = (uint32_t)point + 2;
+  *firm = (uint8_t)f;
+}
+
+void lp_reset_key(lp_key_t *k, lp_learned_t *l) {
+  memset(k, 0, sizeof(*k));
+  const lp_learned_t def = LP_LEARNED_DEFAULT;
+  *l = def;
+}
+
+// The stroke counts as shallow: well above how deep this key is usually
+// pressed (a third of it), or above 0.6 mm until that is known
+static bool lp_shallow(const lp_key_t *k) {
+  if (k->depth_n >= 4)
+    return (uint32_t)k->peak * 3 * 16 < k->depth_x16;
+  return k->peak < LP_FIRM_DEFAULT;
+}
+
+static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l) {
+  const lp_learned_t before = *l;
+  if (!k->fired) {
+    // Went back up without firing. Small and slow = movement at rest: the
+    // top dead zone grows towards it, a small step at a time
+    if (k->peak <= LP_REST_MAX && k->peak > l->rest &&
+        k->max_speed < (int32_t)l->speed * 16) {
+      const uint32_t r = (uint32_t)l->rest + LP_REST_STEP;
+      l->rest = (uint8_t)(k->peak < r ? k->peak : r);
+    }
+  } else {
+    if (k->presses < 0xFFFF)
+      k->presses++;
+    const bool shallow = lp_shallow(k);
+    // Only just fast enough to fire (under twice the limit)
+    const bool marginal = k->fire_speed < (int32_t)l->speed * 2 * 16;
+    if (shallow && (k->fired_intent ? marginal : true)) {
+      if (k->misclicks < 0xFFFF)
+        k->misclicks++;
+      k->clean_run = 0;
+      if (k->fired_intent) {
+        const uint32_t step = l->speed / 4 ? l->speed / 4 : 1;
+        l->speed = (uint8_t)CLAMP(l->speed + step, LP_SPEED_MIN, LP_SPEED_MAX);
+      } else {
+        l->firm = (uint8_t)CLAMP(l->firm + LP_FIRM_STEP, LP_FIRM_MIN, LP_FIRM_MAX);
+      }
+    } else {
+      // A clean press: learn how deep it usually goes
+      if (!k->depth_n)
+        k->depth_x16 = (uint16_t)(k->peak * 16);
+      else
+        k->depth_x16 = (uint16_t)(k->depth_x16 + ((int32_t)k->peak * 16 - k->depth_x16) / 8);
+      if (k->depth_n < 255)
+        k->depth_n++;
+      if (++k->clean_run >= LP_LOOSEN_AFTER) {
+        k->clean_run = 0;
+        if (l->speed > LP_SPEED_MIN)
+          l->speed--;
+        if (l->firm > LP_FIRM_MIN)
+          l->firm--;
+        if (l->rest)
+          l->rest--; // relearned at once if the wobble is still there
+      }
+    }
+  }
+  k->in_stroke = false;
+  return memcmp(&before, l, sizeof(before)) != 0;
+}
+
+bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw,
+             const intent_state_t *st) {
+  const uint32_t gate = (uint32_t)l->rest + 2;
+  const bool rising = st->pressed && !k->was_pressed;
+  k->was_pressed = st->pressed;
+  if (!k->in_stroke) {
+    if (raw < gate && !rising)
+      return false;
+    k->in_stroke = true;
+    k->fired = k->fired_intent = false;
+    k->peak = raw;
+    k->fire_speed = k->max_speed = 0;
+  }
+  if (raw > k->peak)
+    k->peak = raw;
+  if (st->speed.last > k->max_speed)
+    k->max_speed = st->speed.last;
+  if (rising && !k->fired) {
+    // Only the first press of a stroke is judged (Rapid Trigger re-presses
+    // after a lift are deliberate)
+    k->fired = true;
+    k->fired_intent = st->by_intent;
+    k->fire_speed = st->speed.last;
+  }
+  if (raw < gate && !st->pressed)
+    return lp_stroke_end(k, l);
+  return false;
 }

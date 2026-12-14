@@ -2,7 +2,7 @@
 // usage: node protocol_vs_firmware.mjs firmware.elf
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { Keyboard, SOCD } from "../protocol.mjs";
+import { Keyboard, SOCD, AK, DKS, dksBits } from "../protocol.mjs";
 
 const py = spawn("python3", [new URL("./emu_bridge.py", import.meta.url).pathname, process.argv[2]]);
 const rl = createInterface({ input: py.stdout });
@@ -77,4 +77,27 @@ await kb.setRgb({ ...rgb, effect: 2, val: 100 });
 const rgb2 = await kb.rgb();
 ok(rgb2.effect === 2 && rgb2.val === 100, "lighting write");
 ok((await kb.profile()) === 0 && (await kb.firmwareVersion()) > 0, "profile and firmware version");
+// 2.06
+ok(info.version === 2 && info.gameKeys, "2.06: settings v2, game keys");
+let lp = await kb.lowest();
+ok(lp.bits === 0 && lp.keys.length === 68 && lp.keys.every((k) => k.speed === 6 && k.firm === 38 && k.rest === 0 && !k.presses), "lowest: off, defaults for 68 keys");
+ok((await kb.setLowest(2, true)) === 4 && (await kb.lowest()).bits === 4, "lowest on in profile 3");
+await kb.setLowest(2, false);
+await kb.resetLowest(5);
+let q = await kb.setQuickStop(1, 0b11, 55);
+ok(q.mask === 3 && q.ms === 55 && JSON.stringify(await kb.quickStop(1)) === JSON.stringify(q) && (await kb.quickStop(0)).mask === 0, "quick stop per profile");
+let qsRefused = false; try { await kb.setQuickStop(0, 1, 200); } catch { qsRefused = true; }
+ok(qsRefused, "quick stop 200 ms refused");
+const mt = await kb.setMultiTap(0, [{ key: 18, count: 4, gapMs: 15 }, { key: 20, count: 2, gapMs: 30 }]);
+ok(JSON.stringify(mt) === JSON.stringify([{ key: 18, count: 4, gapMs: 15 }, { key: 20, count: 2, gapMs: 30 }]), "multi-tap written and read back");
+const unf = await kb.unfired();
+ok(unf.length === 68 && unf.every((u) => u.count === 0), "unfired: 68 keys, none yet");
+const aks = await kb.advancedKeys(0);
+ok(aks.length === 32 && aks.every((b) => b.length === 12), "advanced keys read: 32 x 12 bytes");
+const dks = new Uint8Array(12);
+dks.set([0, 17, AK.DKS, 0x18, 0x7c, 0, 0, dksBits(DKS.PRESS, 0, 0, DKS.RELEASE), dksBits(0, DKS.PRESS, DKS.RELEASE, DKS.RELEASE), 0, 0, 191]);
+await kb.setAdvancedKey(0, 3, dks);
+const aks2 = await kb.advancedKeys(0);
+ok(aks2[3].join() === dks.join() && aks2[2].every((x) => x === 0), "full press (DKS) written in slot 4 and read back");
+await kb.setAdvancedKey(0, 3, new Uint8Array(12));
 py.stdin.end();

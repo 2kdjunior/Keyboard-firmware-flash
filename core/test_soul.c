@@ -510,6 +510,260 @@ static void test_intent_with_rapid_trigger(void) {
   CHECK(!s.st.pressed && s.released_at >= 187 && s.released_at <= 189, "IT+RT: rt_up 0 uses rt_down (at %d)", s.released_at);
 }
 
+
+// Lowest point mode: one key played through the effective settings, learning
+typedef struct {
+  intent_state_t st;
+  soul_key_t user;
+  lp_learned_t l;
+  lp_key_t k;
+  uint8_t ap, rt_down, rt_up;
+  uint32_t t;
+  uint8_t d;
+  int fired_at;
+  int fires;
+} lps_t;
+
+static void lps_init(lps_t *s, uint8_t ap) {
+  memset(s, 0, sizeof(*s));
+  soul_key_t u = SOUL_KEY_DEFAULT;
+  s->user = u;
+  lp_reset_key(&s->k, &s->l);
+  s->ap = ap;
+  s->t = 1000;
+}
+
+static void lps_move(lps_t *s, int to, double ms) {
+  int from = s->d;
+  int steps = (int)(ms * 1000 / DT);
+  if (steps < 1)
+    steps = 1;
+  for (int i = 1; i <= steps; i++) {
+    soul_key_t eff;
+    uint8_t firm;
+    lp_effective(&s->user, &s->l, s->ap, &eff, &firm);
+    int d = from + (to - from) * i / steps;
+    s->t += DT;
+    s->d = (uint8_t)d;
+    const bool before = s->st.pressed;
+    const bool now = intent_step_rt(&s->st, &eff, firm, s->rt_down, s->rt_up,
+                                    soul_dead_zone(&eff, s->d), s->t, false);
+    lp_feed(&s->k, &s->l, s->d, &s->st);
+    if (!before && now) {
+      s->fires++;
+      if (s->fired_at < 0)
+        s->fired_at = d;
+    }
+  }
+}
+
+// A press: down to `depth` in `ms_down`, hold, back up to 0
+static void lps_press(lps_t *s, int depth, double ms_down, double ms_hold) {
+  lps_move(s, depth, ms_down);
+  lps_move(s, depth, ms_hold);
+  lps_move(s, 0, ms_down);
+  lps_move(s, 0, 20);
+}
+
+static void test_lowest_effective(void) {
+  lp_learned_t l = LP_LEARNED_DEFAULT;
+  soul_key_t u = SOUL_KEY_DEFAULT, e;
+  u.bottom_dz = 3;
+  u.it_lift = 9;
+  uint8_t firm;
+  lp_effective(&u, &l, 128, &e, &firm);
+  CHECK(e.flags == (SOUL_KEY_INTENT | SOUL_KEY_PRINT), "lp flags %d", e.flags);
+  CHECK(e.it_point == SOUL_ULTRA_POINT, "lp point = 0.10 mm (%d)", e.it_point);
+  CHECK(e.it_speed == LP_SPEED_DEFAULT && e.top_dz == 0 && e.bottom_dz == 3 &&
+            e.it_lift == 9, "lp keeps the user's let-go and bottom zone");
+  CHECK(firm == LP_FIRM_DEFAULT, "lp firm 0.6 mm (%d)", firm);
+  lp_effective(&u, &l, 20, &e, &firm);
+  CHECK(firm == 20, "lp firm never past the key's actuation (%d)", firm);
+  lp_effective(&u, &l, 3, &e, &firm);
+  CHECK(firm == SOUL_ULTRA_POINT + 2, "lp firm stays past the point (%d)", firm);
+  l.rest = 9;
+  lp_effective(&u, &l, 128, &e, &firm);
+  CHECK(e.it_point == 11 && e.top_dz == 9, "lp point just past the rest (%d/%d)",
+        e.it_point, e.top_dz);
+  l.rest = 200;
+  CHECK(lp_point(&l) == LP_REST_MAX + 2, "lp rest capped");
+}
+
+static void test_lowest_fires_low_and_loosens(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  // Deliberate presses: 2 mm in 10 ms (about 13 units/ms), always deep
+  for (int i = 0; i < LP_LOOSEN_AFTER; i++) {
+    s.fired_at = -1;
+    lps_press(&s, 128, 10, 40);
+    CHECK(s.fired_at >= SOUL_ULTRA_POINT && s.fired_at <= 20,
+          "lp deliberate press fires low (%d)", s.fired_at);
+  }
+  CHECK(s.k.presses == LP_LOOSEN_AFTER && s.k.misclicks == 0,
+        "lp presses %d misclicks %d", s.k.presses, s.k.misclicks);
+  CHECK(s.l.speed == LP_SPEED_DEFAULT - 1, "lp loosened after a clean run (%d)",
+        s.l.speed);
+  for (int i = 0; i < 20 * LP_LOOSEN_AFTER; i++)
+    lps_press(&s, 128, 10, 40);
+  CHECK(s.l.speed == LP_SPEED_MIN && s.l.firm == LP_FIRM_MIN,
+        "lp never looser than the floor (%d/%d)", s.l.speed, s.l.firm);
+  CHECK(s.k.misclicks == 0, "lp: no misclicks on clean play");
+}
+
+static void test_lowest_catches_brushes(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  // Learn the usual depth first
+  for (int i = 0; i < 8; i++)
+    lps_press(&s, 160, 12, 40);
+  const uint16_t clean = s.k.presses;
+  // A finger brushing the key: about 8 units/ms down to 0.3 mm and back.
+  // Fires at first (over the limit of 6), then the key learns.
+  int fired_brushes = 0, last = 0;
+  for (int i = 0; i < 12; i++) {
+    const int before = s.fires;
+    lps_move(&s, 20, 2.5);
+    lps_move(&s, 0, 6);
+    lps_move(&s, 0, 30);
+    last = s.fires - before;
+    fired_brushes += last;
+  }
+  CHECK(fired_brushes >= 1 && fired_brushes <= 3, "lp brushes that fired: %d",
+        fired_brushes);
+  CHECK(last == 0, "lp: brushes stop firing once learned");
+  CHECK(s.k.misclicks == fired_brushes && s.k.presses == clean + fired_brushes,
+        "lp misclicks counted (%d of %d)", s.k.misclicks, s.k.presses);
+  CHECK(s.l.speed > LP_SPEED_DEFAULT, "lp speed limit raised (%d)", s.l.speed);
+  // A real press is still fast enough and still fires at the lowest point
+  s.fired_at = -1;
+  lps_press(&s, 160, 10, 40);
+  CHECK(s.fired_at >= SOUL_ULTRA_POINT && s.fired_at <= 24,
+        "lp real press still fires low (%d)", s.fired_at);
+}
+
+static void test_lowest_fast_shallow_tap_is_kept(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_press(&s, 160, 12, 40);
+  // A deliberate quick tap: shallow but far over the speed limit
+  for (int i = 0; i < 10; i++)
+    lps_press(&s, 40, 2, 20);
+  CHECK(s.k.misclicks == 0 && s.l.speed == LP_SPEED_DEFAULT,
+        "lp fast shallow taps are not misclicks (%d)", s.k.misclicks);
+}
+
+static void test_lowest_slow_sinks(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_press(&s, 160, 12, 40);
+  // A resting finger sinking slowly past the firm point and back up
+  int fired = 0;
+  for (int i = 0; i < 10; i++) {
+    const int before = s.fires;
+    lps_move(&s, 44, 300);
+    lps_move(&s, 0, 300);
+    fired += s.fires - before;
+  }
+  CHECK(fired >= 1 && fired <= 3, "lp slow sinks that fired: %d", fired);
+  CHECK(s.l.firm > 44, "lp firm point moved past the sink (%d)", s.l.firm);
+  // A slow deliberate press still fires at the firm point
+  s.fired_at = -1;
+  lps_press(&s, 160, 200, 40);
+  CHECK(s.fired_at == s.l.firm || s.fired_at == s.l.firm + 1,
+        "lp slow press fires at the firm point (%d / %d)", s.fired_at, s.l.firm);
+}
+
+static void test_lowest_rest_wobble(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  // Slow wobble at rest up to 9 units: never fires, sets the top dead zone
+  for (int i = 0; i < 20; i++) {
+    lps_move(&s, 9, 40);
+    lps_move(&s, 0, 40);
+  }
+  CHECK(s.fires == 0, "lp wobble never fires");
+  // (a wobble of one unit over the rest never starts a stroke, and stays
+  // under the point anyway)
+  CHECK(s.l.rest >= 8 && s.l.rest <= 9 && lp_point(&s.l) > 9,
+        "lp rest learned %d point %d",
+        s.l.rest, lp_point(&s.l));
+  // One slow sink to 18 and back raises it a step only
+  const uint8_t r0 = s.l.rest;
+  lps_move(&s, 18, 200);
+  lps_move(&s, 0, 200);
+  CHECK(s.l.rest == r0 + LP_REST_STEP, "lp rest steps up slowly (%d)", s.l.rest);
+  // Deep slow sinks are not wobble
+  lp_reset_key(&s.k, &s.l);
+  lps_move(&s, 30, 300);
+  lps_move(&s, 0, 300);
+  CHECK(s.l.rest == 0, "lp: a sink past 0.3 mm is not rest wobble (%d)", s.l.rest);
+}
+
+static void test_lowest_rapid_trigger(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  s.rt_down = s.rt_up = 11;
+  for (int i = 0; i < 8; i++)
+    lps_press(&s, 160, 12, 40);
+  // Pressed, then lifted and pushed again without going back to the top:
+  // Rapid Trigger re-presses are not judged
+  const uint16_t p = s.k.presses;
+  lps_move(&s, 160, 12);
+  for (int i = 0; i < 5; i++) {
+    lps_move(&s, 120, 5);
+    lps_move(&s, 160, 5);
+  }
+  lps_move(&s, 0, 12);
+  lps_move(&s, 0, 20);
+  CHECK(s.fires >= 8 + 6, "lp + Rapid Trigger re-presses (%d)", s.fires);
+  CHECK(s.k.presses == p + 1 && s.k.misclicks == 0,
+        "lp: one stroke judged once (%d)", s.k.presses - p);
+}
+
+static void test_lowest_noise(void) {
+  // Sensor noise of 0-5 units at rest for 10 s at 2 kHz: never fires at the
+  // lowest point, and is learned as rest movement
+  lps_t s;
+  lps_init(&s, 128);
+  srand(11);
+  for (int i = 0; i < 20000; i++) {
+    soul_key_t eff;
+    uint8_t firm;
+    lp_effective(&s.user, &s.l, s.ap, &eff, &firm);
+    s.t += DT;
+    const uint8_t d = (uint8_t)(rand() % 6);
+    intent_step_rt(&s.st, &eff, firm, 0, 0, soul_dead_zone(&eff, d), s.t, false);
+    lp_feed(&s.k, &s.l, d, &s.st);
+    if (s.st.pressed) {
+      CHECK(false, "lp noise fired at sample %d", i);
+      break;
+    }
+  }
+  CHECK(s.l.rest >= 3 && s.l.rest <= 5, "lp noise learned as rest (%d)", s.l.rest);
+}
+
+static void test_key_print_unfired(void) {
+  kp_init(&kp);
+  kp_start(&kp, 1000);
+  uint32_t t = 2000;
+  // 10 real presses (fire at 73), 4 brushes to 30 and 2 taps that stop at 60
+  for (int i = 0; i < 10; i++)
+    kp_stroke(&kp, 9, &t, 200, 15, 50, 15, 73);
+  for (int i = 0; i < 4; i++)
+    kp_stroke(&kp, 9, &t, 30, 10, 10, 10, 73);
+  for (int i = 0; i < 2; i++)
+    kp_stroke(&kp, 9, &t, 60, 10, 10, 10, 73);
+  kp_unfired_t u;
+  kp_unfired(&kp, 9, &u);
+  CHECK(u.count == 6 && u.deepest == 60 && u.average == 40,
+        "unfired strokes %d deepest %d average %d", u.count, u.deepest, u.average);
+  kp_summary_t sm;
+  kp_summary(&kp, 9, &sm);
+  CHECK(sm.strokes == 16, "all strokes still counted (%d)", sm.strokes);
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -529,6 +783,15 @@ int main(void) {
   test_key_print_intent();
   test_pair_socd();
   test_intent_with_rapid_trigger();
+  test_lowest_effective();
+  test_lowest_fires_low_and_loosens();
+  test_lowest_catches_brushes();
+  test_lowest_fast_shallow_tap_is_kept();
+  test_lowest_slow_sinks();
+  test_lowest_rest_wobble();
+  test_lowest_rapid_trigger();
+  test_lowest_noise();
+  test_key_print_unfired();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }
