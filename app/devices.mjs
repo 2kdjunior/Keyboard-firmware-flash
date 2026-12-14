@@ -90,5 +90,8 @@ export function identify(vendorId, productId) {
   const byBoot = KEYBOARDS.find((k) => k.vid === vendorId && k.boot === productId);
   if (byBoot) return { kind: "updater", ...byBoot };
   if (OTHER_VENDORS[vendorId]) return { kind: "other", ...OTHER_VENDORS[vendorId] };
+  if (vendorId === MADLIONS_VID)
+    return { kind: "unknown", vid: vendorId, pid: productId, status: "no", name: "MadLions keyboard (not on this program's list)",
+      note: "Press Save keyboard info and send the file: it has what is needed to look into this keyboard." };
   return null;
 }

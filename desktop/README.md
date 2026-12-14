@@ -39,6 +39,9 @@ first time: **More info -> Run anyway**.
 - `../app/tests/install_ui.cjs`: the page with pretend USB devices: finds a stock MAD68 HE
   Limited (and ignores a mouse), installs through a pretend updater, ends with the Soul
   firmware connected and its settings shown.
+- `install_ui.cjs` also reads a pretend stock keyboard's settings (per-key actuation and
+  Rapid Trigger, dead zones, SOCD and Rappy Snappy, a remapped key), checks nothing was
+  written to it, brings them across after the install, and undoes it.
 - `../app/tests/auto_optimise_ui.cjs`: Key Print's Auto optimise against the pretend
   keyboard: refuses before a recording, then sets dead zones, Ultra Click and SOCD on the
   movement keys, lists what it changed, and Undo puts it all back.

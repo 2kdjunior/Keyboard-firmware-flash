@@ -1,7 +1,9 @@
-// What the page may ask the program for: the bundled firmware and a stock
-// backup. Everything else goes through WebHID in the page itself.
+// What the page may ask the program for: the bundled firmware, a stock
+// backup, and saving the keyboard's MadLions settings as a file. Everything else goes through WebHID in the page itself.
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("soulDesktop", {
   readBundled: (rel) => ipcRenderer.invoke("read-bundled", rel),
-  downloadStock: (vid, boot) => ipcRenderer.invoke("download-stock", vid, boot),
+  downloadStock: (vid, boot, name) => ipcRenderer.invoke("download-stock", vid, boot, name),
+  saveSettings: (name, text) => ipcRenderer.invoke("save-settings", name, text),
+  saveInfo: (name, text) => ipcRenderer.invoke("save-info", name, text),
 });

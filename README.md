@@ -45,6 +45,14 @@ settings. See `desktop/README.md`.
   Trigger and Intent Trigger numbers, flags keys that suit Ultra Click, makes Intent
   stricter on keys that misfire, and advises an SOCD mode per pair. It keeps numbers only,
   never what you typed, and only in RAM.
+- **Your MadLions settings come across** (Soul HE 2.5.0): before installing, the program
+  reads what the stock firmware has on the keyboard (actuation and Rapid Trigger per key,
+  dead zones, SOCD / Rappy Snappy pairs, key remaps), shows it on the keyboard's card,
+  keeps a copy in Documents\Soul HE\settings-backup, and once Soul is running offers
+  **Bring them across** (with Undo). It only reads from the stock firmware, never writes.
+  The packet layouts follow OpenMAD (GPL-3), which was checked on a real 105C. Soul's own
+  settings live in their own flash block, so reinstalling or updating Soul keeps them, and
+  the app reads them back every time the keyboard connects.
 - **Auto optimise** (since 2.04, Key Print tab): after a recording, one press writes every
   key's suggested actuation, Rapid Trigger and Intent numbers, turns Intent Trigger on,
   sets a top dead zone just past the key's resting wobble (and a bottom zone of 2 to 6

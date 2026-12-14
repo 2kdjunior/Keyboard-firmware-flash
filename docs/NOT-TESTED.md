@@ -42,6 +42,7 @@ the MAD60. Both are fixed.
 | Flash size | The chip reports 512 KB, but settings live at the 1 MB mark (it worked on the MAD60 HE V1, which uses the same chip) | Settings can't be saved, and the board goes to the updater at start. Flash stock back |
 | Switch travel | The app assumes 4.0 mm | The mm numbers shown in the app are off by the same ratio; Ultra Click's 0.10 mm becomes, say, 0.09 mm |
 | Intent Trigger / Ultra Click numbers | My own starting values, the same idea as Soul Mouse | Tune them in the app, or let Key Print suggest them |
+| Reading the stock MadLions settings | Packet layouts from OpenMAD (checked by its users on a real 105C, protocol version 9); tested here only against a pretend stock keyboard | If the stock firmware answers differently the program says it couldn't read them (or the numbers look wrong and it refuses); install still works and you set things by hand. It never writes to the stock firmware |
 | Auto optimise's dead zones | The top zone is the resting wobble Key Print measured plus 1 unit; the bottom zone (2 to 6 units) only where you pressed to the floor. First guesses, never tried by a player | Undo puts the keys back; or change the zones by hand in Key settings |
 | Bump guard (5 keys, 40 ms) | A first guess | Raise or lower it if it trips while you play (the Live tab counts trips) |
 | hub.f.gg taking the file | The file is built exactly like the stock one, but the page itself wasn't run | Use `tools/fwtool68.py flash` instead |

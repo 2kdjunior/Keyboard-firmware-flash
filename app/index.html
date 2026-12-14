@@ -138,6 +138,17 @@
   </section>
 
   <div id="settings" class="hidden">
+  <section id="importbox" class="auto hidden" aria-labelledby="importtitle">
+    <h4 id="importtitle">Your MadLions settings</h4>
+    <p class="note" style="margin:0" id="importwhen"></p>
+    <ul id="importlist"></ul>
+    <div class="row" style="margin-top:10px">
+      <button id="importgo" class="primary">Bring them across</button>
+      <button id="importlater">Not now</button>
+      <button id="importundo" class="hidden">Undo</button>
+    </div>
+    <div id="importresult"></div>
+  </section>
   <section aria-labelledby="onnowtitle">
     <h2 id="onnowtitle">On the keyboard now</h2>
     <div class="onnow" id="onnow"><p class="note">Connect the keyboard (or the pretend one) to see what is on.</p></div>
@@ -322,6 +333,7 @@
     <div class="facts" id="facts"></div>
     <div class="row"><button id="recal" disabled>Recalibrate the keys</button><span style="color:var(--dim)">Take your hands off the keyboard first.</span></div>
     <div class="row"><button id="updater" class="danger" disabled>Open the MadLions updater</button><span style="color:var(--dim)">The keyboard stops typing and waits for a firmware file in the MadLions web updater.</span></div>
+    <div class="row"><button id="importagain" disabled>Bring my MadLions settings across</button><span style="color:var(--dim)" id="importagainnote">Read from the keyboard before Soul was installed.</span></div>
     <div class="row"><button id="freset" class="danger" disabled>Factory reset</button><span style="color:var(--dim)">Every profile, key setting and the keymap back to default.</span></div>
     <details><summary>Going back to the stock MadLions firmware</summary>
       <p class="note" style="margin-top:8px">Press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file, <code>MAD68HE-Limited-105C-stock-v1.01.bin</code>, in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
@@ -336,6 +348,7 @@ import { fakeKeyboard } from "./fake.mjs";
 import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS } from "./devices.mjs";
 import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
 import { BOARD } from "./board.js";
+import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
 
 const $ = (id) => document.getElementById(id);
 const U = 52; // pixels per key unit
@@ -879,6 +892,7 @@ async function findKeyboards() {
     if (!seen.has(key)) seen.set(key, { ...id, vendorId: d.vendorId, productId: d.productId, devices: [] });
     seen.get(key).devices.push(d);
   }
+  rememberSeen([...seen.values()]);
   return [...seen.values()];
 }
 
@@ -919,15 +933,20 @@ async function scan() {
       if (k.status === "ready" && fw) {
         actions.push([`Install ${fw.name} ${fw.version}`, () => install(k, null)]);
         if (desktop) actions.push(["Save the stock firmware first", () => backupStock(k)]);
+        actions.push(["Read my settings again", () => readStockSettings(k, true).then(scan)]);
       }
     } else if (k.kind === "updater") {
       state = "It is in update mode (the MadLions updater is waiting for a file). " + (k.status === "ready" ? "" : STATUS_TEXT[k.status] + ".");
       if (k.status === "ready" && fw) actions.push([`Install ${fw.name} ${fw.version}`, () => install(k, null)]);
       if (k.status === "ready") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
     } else state = STATUS_TEXT[k.status] + ".";
+    if (desktop && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID)
+      actions.push(["Save its stock firmware", () => backupStock(k)]);
+    if (k.kind === "unknown") state = "Not on this program's list yet.";
+    actions.push(["Save keyboard info", () => saveInfo(k)]);
     div.innerHTML = `<h4>${k.name}</h4><div class="st">${state}</div>
       <small>USB ${hex4(k.vendorId)}:${hex4(k.productId)}${k.chip ? ` · chip: ${k.chip}` : ""}</small>
-      ${k.note ? `<small>${k.note}</small>` : ""}<div class="row" style="margin-top:8px"></div>`;
+      ${k.note ? `<small>${k.note}</small>` : ""}${k.kind === "stock" && k.status === "ready" ? `<div class="stockset">${stockCardText(k)}</div>` : ""}<div class="row" style="margin-top:8px"></div>`;
     const row = div.querySelector(".row");
     actions.forEach(([t, f], i) => {
       const b = document.createElement("button");
@@ -936,6 +955,10 @@ async function scan() {
       row.appendChild(b);
     });
     box.appendChild(div);
+    if (k.kind === "stock" && k.status === "ready" && !stockTried.has(k.productId)) {
+      stockTried.add(k.productId);
+      readStockSettings(k).then(scan).catch(() => scan());
+    }
   }
 }
 $("scan").addEventListener("click", async () => {
@@ -1005,6 +1028,12 @@ async function install(k, bytes) {
       const p = new Uint8Array(64); p[0] = 2;               // libhmk COMMAND_BOOTLOADER
       await d.sendReport(0, p).catch(() => {});
     } else {
+      if (!savedStock(k.productId)) {
+        flashShow(true, `Installing ${file.version}`, 0, "Reading your MadLions settings so Soul can start with them");
+        try { await readStockSettings(k); }
+        catch (e) { if (!confirm(`Your MadLions settings could not be read (${e.message}).\n\nInstall anyway? You would set actuation, Rapid Trigger and the rest again in Soul.`)) { busy = false; flashShow(false); return; } }
+        flashShow(true, `Installing ${file.version}`, 0, "Switching the keyboard to update mode");
+      }
       const d = k.devices.find((x) => hasPage(x, STOCK_RAW.usagePage));
       if (!d) throw new Error("Could not reach the keyboard's settings channel. Close the MadLions web page or other keyboard apps and try again.");
       if (!d.opened) await d.open();
@@ -1018,6 +1047,7 @@ async function install(k, bytes) {
     try { [up] = await navigator.hid.requestDevice({ filters: [{ vendorId: target.vid, productId: target.boot }] }); } catch { up = null; }
   }
   if (!up) throw new Error("The keyboard did not switch to update mode. Nothing was written. Unplug it, plug it back in, and try again.");
+  rememberSeen([{ ...identify(up.vendorId, up.productId), vendorId: up.vendorId, productId: up.productId, devices: [up] }]);
   if (!up.opened) await up.open();
   await writeImage(hidExchange(up), file.image, (f, t) => flashShow(true, `Installing ${file.version}`, f, `${t} ${Math.round(f * 100)}%`));
   try { await up.close(); } catch { /* it restarts */ }
@@ -1031,13 +1061,192 @@ async function install(k, bytes) {
     start(await webHidTransport(back), false, back).then(() => status(`Done: firmware ${file.version} is on the ${target.name}, and its settings are below.`, "ok")).catch(() => {});
 }
 
+// Keyboard info file: the USB IDs (normal and update mode) and what the
+// program knows, as plain text to read or send on
+const SEEN_KEY = "soulhe-seen-usb";
+const idTxt = (vid, pid) => `VID_${hex4(vid)}&PID_${hex4(pid)}`;
+function seenIds() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || "{}"); } catch { return {}; } }
+function rememberSeen(list) {
+  const seen = seenIds();
+  const now = new Date().toISOString();
+  for (const k of list) {
+    const id = idTxt(k.vendorId, k.productId);
+    seen[id] = { name: k.name, kind: k.kind, first: seen[id]?.first || now, last: now,
+      pages: [...new Set(k.devices.flatMap((d) => d.collections.map((c) => `${hex4(c.usagePage)}/${hex4(c.usage)}`)))] };
+  }
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* full */ }
+}
+async function infoText(k) {
+  const seen = seenIds();
+  const cat = KEYBOARDS.find((x) => x.vid === k.vendorId && (x.pid === k.productId || x.boot === k.productId));
+  const normal = k.kind === "updater" ? cat?.pid : k.productId;
+  const boot = k.kind === "updater" ? k.productId : cat?.boot;
+  const seenTxt = (pid) => (pid != null && seen[idTxt(k.vendorId, pid)] ? `seen by this program ${new Date(seen[idTxt(k.vendorId, pid)].last).toLocaleString()}` : "not seen by this program yet");
+  const L = [];
+  L.push("Soul HE keyboard info", `Saved ${new Date().toLocaleString()}`, "");
+  L.push(`Keyboard: ${k.kind === "soul" ? "MADLIONS MAD68 HE Limited running the Soul firmware" : k.name}`);
+  L.push(`Status: ${k.kind === "soul" ? "Soul firmware on it" : k.kind === "updater" ? "in update mode right now" : (STATUS_TEXT[k.status] || k.status)}`);
+  if (cat?.chip || k.chip) L.push(`Chip: ${cat?.chip || k.chip}`);
+  L.push("", "USB IDs (the same as Device Manager > the keyboard > Details > Hardware Ids)");
+  if (k.kind === "soul") {
+    L.push(`  Now (Soul firmware):  ${idTxt(k.vendorId, k.productId)}`);
+    const seenMl = (pid) => (seen[idTxt(MADLIONS_VID, pid)] ? `seen by this program ${new Date(seen[idTxt(MADLIONS_VID, pid)].last).toLocaleString()}` : "not seen by this program yet");
+    L.push(`  Stock firmware:       ${idTxt(MADLIONS_VID, 0x105c)}  (${seenMl(0x105c)})`);
+    L.push(`  Update mode:          ${idTxt(MADLIONS_VID, 0x2027)}  (${seenMl(0x2027)})`);
+  } else {
+    L.push(`  Normal:       ${normal != null ? idTxt(k.vendorId, normal) : "unknown"}${normal != null ? `  (${seenTxt(normal)})` : ""}`);
+    L.push(`  Update mode:  ${boot != null ? idTxt(k.vendorId, boot) : "unknown: hold Esc while plugging the keyboard in, then press Check again and save this file again"}${boot != null ? `  (${seenTxt(boot)}${seen[idTxt(k.vendorId, boot)] ? "" : "; from MadLions' own list of keyboards"})` : ""}`);
+  }
+  L.push("", "HID interfaces (usage page / usage):", "  " + [...new Set(k.devices.flatMap((d) => d.collections.map((c) => `${hex4(c.usagePage)}/${hex4(c.usage)}`)))].join(", "));
+  L.push(`USB name: ${k.devices[0]?.productName || "(none given)"}`);
+  if (k.kind === "stock" && k.vid === MADLIONS_VID) {
+    let v = savedStock(k.productId);
+    if (!v && k.devices.some((d) => hasPage(d, STOCK_HID.usagePage))) { try { v = await readStockSettings(k); } catch (e) { L.push("", `Settings: could not be read (${e.message})`); } }
+    if (v) {
+      L.push("", `Stock firmware: settings format ${v.raw.protocol}${v.raw.firmware != null ? `, firmware version 0x${v.raw.firmware.toString(16).toUpperCase()}` : ""}`);
+      if (k.status === "ready") L.push("Settings on it now:", ...describeStock(v.raw).lines.map((l) => "  " + l.replace(/<[^>]+>/g, "")));
+    }
+  }
+  if (k.kind === "soul" && kb) {
+    try { const fw = await kb.firmwareVersion(); const i = await kb.soulInfo(); L.push("", `Soul firmware: libhmk ${fw >> 8}.${String(fw & 255).padStart(2, "0")}, Soul settings v${i.version}`); } catch { /* not connected */ }
+  }
+  const others = Object.entries(seen).filter(([id]) => id.startsWith("VID_373B") || id.startsWith("VID_1209") || id.startsWith("VID_31E3"));
+  if (others.length) L.push("", "Every keyboard ID this program has seen:", ...others.map(([id, x]) => `  ${id}  ${x.name}  (${x.kind}, last ${new Date(x.last).toLocaleString()})`));
+  return L.join("\n") + "\n";
+}
+async function saveInfo(k) {
+  const text = await infoText(k);
+  const name = `keyboard-info-${idTxt(k.vendorId, k.productId).replace("&", "-")}-${new Date().toISOString().slice(0, 10)}.txt`;
+  if (desktop?.saveInfo) {
+    const file = await desktop.saveInfo(name, text);
+    status(`Saved the keyboard's info in ${file} and opened it.`, "ok");
+  } else {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name; a.click();
+    status(`Saved the keyboard's info as ${name}.`, "ok");
+  }
+  return text;
+}
+
 async function backupStock(k) {
   status("Asking MadLions for this keyboard's stock firmware…");
   try {
-    const r = await desktop.downloadStock(k.vid, k.boot);
-    status(r.files.length ? `Saved ${r.files.length} stock file${r.files.length > 1 ? "s" : ""} in ${r.folder}` : "MadLions had no stock file for this keyboard.", r.files.length ? "ok" : "bad");
+    const r = await desktop.downloadStock(k.vid, k.boot, k.name);
+    status(r.files.length ? `Saved ${r.files.length} stock file${r.files.length > 1 ? "s" : ""} in ${r.folder}` : "MadLions' server had no stock file under the names this program tried. Save it from the MadLions updater page instead.", r.files.length ? "ok" : "bad");
   } catch (e) { status("Could not download the stock firmware: " + e.message, "bad"); }
 }
+
+// MadLions settings: read from the stock firmware before Soul goes on, then
+// brought across once Soul is running, so nothing has to be typed in again
+const STOCK_KEY = "soulhe-madlions-settings";
+const stockTried = new Set(), stockErr = new Map();
+const xchgs = new WeakMap();
+const savedStock = (pid) => { try { const v = JSON.parse(localStorage.getItem(STOCK_KEY) || "null"); return v && (pid === undefined || v.pid === pid) ? v : null; } catch { return null; } };
+const mmTxt = (v) => v.toFixed(2) + " mm";
+const SOCD_NAMES = { 1: "last input wins", 2: "deeper key wins", 3: "first key wins", 4: "second key wins", 5: "neither" };
+
+async function readStockSettings(k, again = false) {
+  const d = k.devices.find((x) => hasPage(x, STOCK_HID.usagePage));
+  if (!d) throw new Error("its settings channel is not open to this program");
+  if (!d.opened) await d.open();
+  if (!xchgs.has(d)) xchgs.set(d, stockExchange(d));
+  try {
+    const raw = await readStock(xchgs.get(d));
+    if (!looksRight(raw, BOARD.stockSlot)) throw new Error("the numbers it sent don't look like settings this program understands");
+    const v = { pid: k.productId, name: k.name, at: new Date().toISOString(), raw, applied: false };
+    localStorage.setItem(STOCK_KEY, JSON.stringify(v));
+    stockErr.delete(k.productId);
+    if (desktop?.saveSettings) desktop.saveSettings(`madlions-settings-${v.at.slice(0, 10)}.json`, JSON.stringify(v, null, 2)).catch(() => {});
+    if (again) status("Read your MadLions settings again.", "ok");
+    return v;
+  } catch (e) { stockErr.set(k.productId, e.message); throw e; }
+}
+
+// Plain-words list of what was read (mm as the stock firmware keeps them)
+function describeStock(raw) {
+  const slots = BOARD.stockSlot, conv = stockToSoul(raw, BOARD, 4000);
+  const names = (ks) => ks.map((k) => label(BOARD.defaultKeymap[0][k]) || (k === 61 ? "Space" : "#" + k)).join(" ");
+  const byAct = new Map();
+  slots.forEach((s, k) => { const v = raw.actuation[s].toFixed(2); byAct.set(v, [...(byAct.get(v) || []), k]); });
+  const acts = [...byAct.entries()].sort((a, b) => b[1].length - a[1].length);
+  const lines = [`<b>Actuation</b>: ${acts.map(([v, ks], i) => `${v} mm on ${i === 0 && ks.length > 8 ? `${ks.length} keys` : names(ks)}`).join(", ")}`];
+  const rtKeys = slots.map((s, k) => [k, raw.rapid[s]]).filter(([, r]) => r.on);
+  lines.push(rtKeys.length ? `<b>Rapid Trigger</b> on ${rtKeys.length > 8 ? rtKeys.length + " keys" : names(rtKeys.map(([k]) => k))} (press ${mmTxt(rtKeys[0][1].press)}, let go ${mmTxt(rtKeys[0][1].release)}${rtKeys.some(([, r]) => r.press !== rtKeys[0][1].press || r.release !== rtKeys[0][1].release) ? ", some keys differ" : ""})` : "<b>Rapid Trigger</b>: off on every key");
+  lines.push(`<b>Dead zones</b>: top ${mmTxt(raw.deadBand.top)}, bottom ${mmTxt(raw.deadBand.bottom)} (every key)`);
+  lines.push(conv.socd.length ? `<b>SOCD</b>: ${conv.socd.map((p) => `${names([p.a])} + ${names([p.b])} (${SOCD_NAMES[p.mode]})`).join(", ")}` : "<b>SOCD</b>: none");
+  const remaps = conv.keymap[0].map((c, k) => [k, c]).filter(([k, c]) => c !== BOARD.defaultKeymap[0][k]);
+  lines.push(remaps.length ? `<b>Remapped keys</b>: ${remaps.map(([k, c]) => `${names([k])} → ${label(c) || "nothing"}`).join(", ")}` : "<b>Remapped keys</b>: none");
+  return { lines, notes: conv.notes };
+}
+
+function stockCardText(k) {
+  const v = savedStock(k.productId);
+  if (stockErr.has(k.productId)) return `<small style="color:var(--warn)">Could not read its settings: ${stockErr.get(k.productId)}. Install still works; you would set them again in Soul.</small>`;
+  if (!v) return `<small>Reading its settings…</small>`;
+  const d = describeStock(v.raw);
+  return `<p class="note" style="margin:8px 0 0"><b style="color:var(--text)">Its settings now</b> (Soul starts with these after the install):</p><ul class="note" style="margin:4px 0 0;padding-left:18px">${d.lines.map((l) => `<li>${l}</li>`).join("")}</ul>`;
+}
+
+let importUndo = null, importHidden = false;
+function showImport() {
+  const v = savedStock();
+  $("importagain").disabled = !v || !kb;
+  $("importagainnote").textContent = v ? `Read ${new Date(v.at).toLocaleString()}${v.applied ? ", already brought across once" : ""}.` : "None read yet: the program reads them from a keyboard that still has the MadLions firmware.";
+  if (!v || !kb || pretend || (v.applied && !importUndo) || importHidden) { if (!importUndo) $("importbox").classList.add("hidden"); return; }
+  const d = describeStock(v.raw);
+  $("importwhen").textContent = `Read from your ${v.name.replace("MADLIONS ", "")} before Soul was installed (${new Date(v.at).toLocaleString()}). Bring them across so you don't have to set them again. Soul's own features (Intent Trigger, Key Print) stay as they are.`;
+  $("importlist").innerHTML = d.lines.map((l) => `<li>${l}</li>`).join("") + d.notes.map((n) => `<li>${n}</li>`).join("");
+  $("importgo").textContent = `Bring them across to profile ${profile + 1}`;
+  $("importbox").classList.remove("hidden");
+}
+async function applyStock() {
+  const v = savedStock();
+  if (!v || !kb) return;
+  const keymaps = [];
+  for (let l = 0; l < BOARD.numLayers; l++) keymaps.push(await kb.keymap(profile, l));
+  const conv = stockToSoul(v.raw, BOARD, travelUm, keymaps);
+  const before = { profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
+    socd: await kb.socdList(profile), keymaps, added: [] };
+  await kb.setActuations(profile, 0, conv.act);
+  const dz = conv.deadZones;
+  await kb.setSoulKeys(profile, 0, before.soul.map((x) => ({ ...x, topDz: dz.top, bottomDz: dz.bottom })));
+  let remapped = 0;
+  for (let l = 0; l < conv.keymap.length; l++)
+    for (let k = 0; k < N; k++) if (conv.keymap[l][k] !== keymaps[l][k]) { await kb.setKey(profile, l, k, conv.keymap[l][k]); remapped++; }
+  const socdOut = [];
+  for (const p of conv.socd) {
+    const r = await kb.socdSet(profile, p.a, p.b, p.mode, true);
+    if (r.result === 0) { before.added.push(p); socdOut.push(`${keyName(p.a)} + ${keyName(p.b)} (${SOCD_NAMES[p.mode]})`); }
+  }
+  importUndo = before;
+  v.applied = true; localStorage.setItem(STOCK_KEY, JSON.stringify(v));
+  await loadProfile();
+  $("importresult").innerHTML = `<p style="color:var(--ok);margin:10px 0 0"><b>Done: profile ${profile + 1} now has your MadLions settings.</b> Actuation and Rapid Trigger on all ${N} keys, dead zones, ${socdOut.length ? "SOCD " + socdOut.join(", ") : "no SOCD"}, ${remapped} keymap change${remapped === 1 ? "" : "s"}. Undo puts back what was there.</p>`;
+  $("importgo").classList.add("hidden"); $("importlater").classList.add("hidden"); $("importundo").classList.remove("hidden");
+  $("importbox").classList.remove("hidden");
+  status(`Your MadLions settings are on profile ${profile + 1}.`, "ok");
+}
+$("importgo").addEventListener("click", () => applyStock().catch((e) => status("Could not bring the settings across: " + e.message, "bad")));
+$("importlater").addEventListener("click", () => { importHidden = true; $("importbox").classList.add("hidden"); status("You can bring them across later from the Keyboard tab."); });
+$("importagain").addEventListener("click", () => { importHidden = false; importUndo = null; $("importresult").innerHTML = ""; $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
+  const v = savedStock(); if (v) { v.applied = false; localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } showImport(); $("importbox").scrollIntoView({ behavior: "smooth" }); });
+$("importundo").addEventListener("click", async () => {
+  const u = importUndo; if (!u) return;
+  try {
+    await kb.setActuations(u.profile, 0, u.act);
+    await kb.setSoulKeys(u.profile, 0, u.soul);
+    const now = [];
+    for (let l = 0; l < u.keymaps.length; l++) now.push(await kb.keymap(u.profile, l));
+    for (let l = 0; l < u.keymaps.length; l++) for (let k = 0; k < N; k++) if (now[l][k] !== u.keymaps[l][k]) await kb.setKey(u.profile, l, k, u.keymaps[l][k]);
+    for (const p of u.added) await kb.socdSet(u.profile, p.a, p.b, SOCD.NONE, false);
+    for (const p of u.socd) if (p.mode !== SOCD.OTHER) await kb.socdSet(u.profile, p.a, p.b, p.mode, true);
+    importUndo = null;
+    if (u.profile === profile) await loadProfile();
+    $("importresult").innerHTML = `<p class="note">Undone: profile ${u.profile + 1} is back to how it was.</p>`;
+    $("importundo").classList.add("hidden");
+    status("MadLions settings taken back off.", "ok");
+  } catch (e) { status("Undo failed: " + e.message, "bad"); }
+});
 
 // Connecting
 async function loadProfile() {
@@ -1069,6 +1278,7 @@ async function start(transport, isPretend, device = null) {
     [`${(travelUm / 1000).toFixed(1)} mm`, "Key travel the app uses"], [`${toMm(ultraPoint, travelUm).toFixed(2)} mm`, "Ultra Click point"],
     [pretend ? "Pretend" : "USB", "Connected keyboard"]].map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join("");
   for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset"]) $(id).disabled = false;
+  showImport();
   status(pretend ? "Connected to a pretend keyboard. Nothing you change here reaches a real keyboard." : "Connected to Soul 68 HE.", "ok");
 }
 $("profile").addEventListener("change", async () => { profile = +$("profile").value; await loadProfile(); status(`Showing profile ${profile + 1}. Switch the active profile on the keyboard with your profile key.`); });

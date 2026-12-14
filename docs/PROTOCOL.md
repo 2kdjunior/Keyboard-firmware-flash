@@ -42,3 +42,18 @@ bottom dead zone, intent speed (units/ms), intent point, intent lift.
 
 Settings are stored in the wear-levelled settings block at offset 12288: magic "SOUL",
 version 1, size, keys[4 profiles][68], pairs[4][2].
+
+## Reading the stock MadLions firmware (Soul HE 2.5.0)
+
+`app/stock.mjs`, read-only, 32-byte reports on usage page 0xFF60 (report id 0). Layouts from
+OpenMAD (github.com/acciaw/OpenMAD, GPL-3), protocol version 9. Travel values are u16
+big-endian in 0.01 mm. Key slot = row * 15 + col (`BOARD.stockSlot` maps Soul keys to slots).
+
+| Read | Request | Reply |
+|---|---|---|
+| Protocol version | `01` | u16 at [1] |
+| Actuation, 12 keys | `02 96 0D 00 00 off_hi off_lo n` | n x u16 from [8] |
+| Rapid Trigger, 4 keys | `02 96 0E 00 00 off_hi off_lo n` | n x (on, release u16, press u16) from [8] |
+| Dead band | `02 96 0B` | top u16 at [3], bottom u16 at [5] |
+| Advanced key i (16) | `02 96 20 00 00 01 i i` | mode [7] (1 Rappy Snappy, 2 SOCD last, 3 key 1, 4 key 2, 5 neutral, 6 OKS), key 1 row/col [13] [14], key 2 [15] [16], layer [17] |
+| Keymap, 28 bytes | `12 off_hi off_lo n` | n bytes from [4]: 4 layers x 75 slots x u16 BE (QMK codes; 0x409 = Fn) |

@@ -40,12 +40,20 @@ const mock = () => {
       add(new Dev(0x1209, 0x0001, "Soul 68 HE", [0xffab], async (dd, q) => dd.reply(await fk(q))));
     }, 300);
   });
+  let fs = null;
   const stock = new Dev(0x373b, 0x105c, "MAD68 HE", [0x01, 0xff60], async (d, p) => {
-    log.push("iap:" + [...p.slice(0, 4)].map((x) => x.toString(16)).join(" "));
-    if (p[0] === 0x96 && p[3] === 0x98) setTimeout(() => { remove(stock); add(updater); }, 400);
+    if (p[0] === 0x96 && p[3] === 0x98) {
+      log.push("iap:" + [...p.slice(0, 4)].map((x) => x.toString(16)).join(" "));
+      setTimeout(() => { remove(stock); add(updater); }, 400);
+      return;
+    }
+    if (p[0] === 0x03 || p[0] === 0x05 || p[0] === 0x07 || p[0] === 0x09 || p[0] === 0x0a || p[0] === 0x13) window.__stockWrites = (window.__stockWrites || 0) + 1;
+    fs ??= (await import("/fake_stock.mjs")).fakeStock();
+    d.reply(fs(p));
   });
   devices.push(stock);
   devices.push(new Dev(0x046d, 0xc08b, "Some mouse", [0xff00], async () => {}));
+  devices.push(new Dev(0x373b, 0x1053, "MAD60 HE", [0x01], async () => {}));
   Object.defineProperty(navigator, "hid", { value: {
     getDevices: async () => [...devices],
     requestDevice: async () => [],
@@ -53,7 +61,9 @@ const mock = () => {
   } });
   window.soulDesktop = {
     readBundled: async (rel) => new Uint8Array(await (await fetch("/" + rel)).arrayBuffer()),
-    downloadStock: async () => ({ folder: "C:\\Users\\you\\Documents\\Soul HE\\stock-backup", files: ["Mad68_list_v1.01.bin"] }),
+    downloadStock: async (...a) => (window.__dl = a, { folder: "C:\\Users\\you\\Documents\\Soul HE\\stock-backup", files: ["Mad68_list_v1.01.bin"] }),
+    saveInfo: async (name, text) => { window.__info = { name, text }; return "C:\\Users\\you\\Documents\\Soul HE\\keyboard-info\\" + name; },
+    saveSettings: async (name, text) => { window.__savedSettings = { name, text }; return "C:\\Users\\you\\Documents\\Soul HE\\settings-backup\\" + name; },
   };
   window.confirm = () => true;
 };
@@ -70,6 +80,24 @@ const mock = () => {
   const devs = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/MAD68 HE Limited/.test(devs) && /Supported/.test(devs) && !/mouse/i.test(devs), "finds the stock MAD68 HE Limited, says it is supported, ignores the mouse");
   ok(await p.isHidden("#settings"), "settings stay hidden until a Soul keyboard is connected");
+  await p.click("text=Save its stock firmware");
+  await p.waitForTimeout(200);
+  ok(await p.evaluate(() => window.__dl && window.__dl[1] === 0x201f && /MAD60 HE/.test(window.__dl[2])), "a not-yet-supported MadLions board can save its stock firmware too: " + JSON.stringify(await p.evaluate(() => window.__dl)));
+  await p.waitForSelector(".stockset ul", { timeout: 10000 });
+  const card = (await p.textContent(".stockset")).replace(/\s+/g, " ");
+  console.log("     card:", card);
+  ok(/Actuation: 1.20 mm on 64 keys, 0.40 mm on W A S D/.test(card) && /Rapid Trigger on W A S D \(press 0.15 mm, let go 0.10 mm\)/.test(card), "reads the stock actuation and Rapid Trigger per key");
+  ok(/top 0.08 mm, bottom 0.15 mm/.test(card) && /A \+ D \(last input wins\)/.test(card) && /W \+ S \(deeper key wins\)/.test(card), "reads the stock dead zones and SOCD pairs");
+  ok(/Caps → Ctrl/.test(card), "reads the stock keymap (Caps Lock made Ctrl)");
+  ok(await p.evaluate(() => /madlions-settings-.*\.json/.test(window.__savedSettings?.name || "")), "keeps a copy as a file in Documents");
+  ok(await p.evaluate(() => !window.__stockWrites), "reading sent nothing that writes to the stock firmware");
+  await p.click(".dev.ready >> text=Save keyboard info");
+  await p.waitForFunction(() => window.__info);
+  const info = await p.evaluate(() => window.__info.text);
+  console.log(info.split("\n").map((l) => "     | " + l).join("\n"));
+  ok(/Normal:\s+VID_373B&PID_105C/.test(info) && /Update mode:\s+VID_373B&PID_2027/.test(info), "keyboard info file has the normal and update-mode USB IDs");
+  ok(/keyboard-info-VID_373B-PID_105C-.*\.txt/.test(await p.evaluate(() => window.__info.name)), "saved as a .txt file named after the keyboard");
+  ok(/Actuation: 1.20 mm/.test(info) && /settings format 9/.test(info), "it also lists the stock firmware's settings");
   await p.screenshot({ path: "/tmp/ui-found.png" });
   await p.click("text=Save the stock firmware first");
   await p.waitForTimeout(200);
@@ -93,6 +121,29 @@ const mock = () => {
   ok(log[0] === "iap:96 96 96 98" && log[1] === 1 && log[2] === 2 && log.at(-1) === 0x96, "stock -> updater packet, then AA 01, AA 02, data, AA 96");
   const devs2 = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/Soul firmware is on it/.test(devs2), "after install the page shows the Soul firmware and its settings");
+  await p.evaluate(() => { window.__info = null; });
+  await p.click(".dev:has-text(\"Soul firmware is on it\") >> text=Save keyboard info");
+  await p.waitForFunction(() => window.__info);
+  const info2 = await p.evaluate(() => window.__info.text);
+  ok(/Update mode:\s+VID_373B&PID_2027\s+\(seen by this program/.test(info2) && /Now \(Soul firmware\):\s+VID_1209&PID_0001/.test(info2), "after the install the info file shows the update-mode ID as really seen");
+  await p.waitForSelector("#importbox:not(.hidden)");
+  ok(/Bring them across to profile 1/.test(await p.textContent("#importgo")), "after install it offers to bring the MadLions settings across");
+  await (await p.$("#importbox")).screenshot({ path: "/tmp/ui-import.png" });
+  const onnow = async () => (await p.textContent("#onnow")).replace(/\s+/g, " ");
+  const before = await onnow();
+  await p.click("#importgo");
+  await p.waitForFunction(() => /Done: profile 1/.test(document.querySelector("#importresult").textContent));
+  const after = await onnow();
+  console.log("     after:", after);
+  ok(/Rapid Trigger\s*4 of 68 keys/.test(after), "Rapid Trigger now only on the 4 keys it was on in MadLions");
+  ok(/A\/D: last key pressed wins/.test(after) && /W\/S: deeper key wins/.test(after), "both SOCD pairs came across");
+  ok(/Dead zones\s*every key/.test(after), "dead zones came across");
+  await p.click('.tabs button[data-tab="keys"]');
+  const caps = await p.$$eval(".k", (els) => els[30].textContent);
+  ok(/Ctrl/.test(caps), "Caps Lock is Ctrl on the keyboard picture: " + caps);
+  await p.click("#importundo");
+  await p.waitForFunction(() => /Undone/.test(document.querySelector("#importresult").textContent));
+  ok((await onnow()) === before, "Undo puts every setting back");
   await p.screenshot({ path: "/tmp/ui-done.png", fullPage: false });
   ok(!errs.length, "no page errors " + JSON.stringify(errs));
   await b.close();
