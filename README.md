@@ -22,6 +22,12 @@ the first time: **More info -> Run anyway**.
 
 ## What's in this repository
 
+- `source/`: the whole source code, with its history: the Soul firmware (`source/fw`, a
+  libhmk fork, GPL-3), the shared key logic and its tests (`source/core`), the program's
+  pages (`source/app`) and the Windows program (`source/desktop`). `source/README.md`
+  explains how to build and check each part. MadLions' own stock firmware files are not in
+  here; the program saves those on your PC (`Documents\Soul HE`).
+
 - `firmware/Soul68HE-v2.06.bin`: the Soul 68 HE firmware file on its own, for the MadLions
   web updater (`.sha256` next to it). Older versions are kept next to it.
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
