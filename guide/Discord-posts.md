@@ -4,7 +4,7 @@ Post them in this order. Each post: paste the text, then attach the pictures lis
 
 ---
 
-## Post 1 (1294 characters)
+## Post 1 (1529 characters)
 
 Attach: none
 
@@ -21,7 +21,8 @@ Your keyboard's own MadLions firmware is saved first, and one button puts it bac
 **Which keyboards work**
 - **MADLIONS MAD68 HE Limited**: ready, installs in one click.
 - **Other MadLions V1 boards** (MAD68 HE / RGB / Ultra, MAD60 HE family): Soul is built for your exact keyboard from its own stock firmware (see the auto-build post).
-- **MadLions V2 boards and other brands**: not yet. The program tells you what it found.
+- **ATK68 V2 Pro** (ATK / VXE): built from its own stock firmware too (see the ATK and other brands post).
+- **MadLions V2 boards and other brands** (Attack Shark, MonsGeek, Akko, Keychron, AULA, ...): not yet. The program recognises them and says what each one needs.
 
 **Before you start**
 - Plug the keyboard in **with its cable**, not wireless.
@@ -29,7 +30,7 @@ Your keyboard's own MadLions firmware is saved first, and one button puts it bac
 - **Never unplug it while the progress bar is moving.**
 
 **1. Download and open**
-1. Download **Soul-HE-2.8.1.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
+1. Download **Soul-HE-2.9.0.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
 2. Double-click it. Nothing gets installed: the program is the one file.
 3. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. The program isn't code-signed yet.
 
@@ -230,4 +231,26 @@ Attach: none
 **A key feels wrong.** On the **Keyboard** page, press **Recalibrate the keys** with your hands off the keyboard, then check it on **Test keys**.
 
 **Something went wrong during the install.** Unplug the keyboard, hold **Esc** and plug it back in. That opens the MadLions updater, where you can load your stock backup.
+```
+
+---
+
+## Post 12 (1221 characters)
+
+Attach: images/22-other-brands.png
+
+```
+**12. ATK and other brands**
+**ATK68 V2 Pro:** it uses the same controller as the MadLions boards.
+1. Plug it in and press **Get its stock firmware file (ATK hub)**. The ATK hub opens inside Soul HE: start its firmware update screen and Soul HE keeps a copy of the file.
+2. Press **Build Soul for this keyboard** and pick that file. Soul HE reads the keyboard's update-mode ID from the file and installs nothing unless every check passes.
+3. Press every key once on the key test.
+
+**Other brands:** plug the keyboard in and press **Check again**. Each known keyboard gets a card saying what it is, its chip, and what Soul would need. Nothing is sent to these keyboards.
+- **Most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker** (RongYuan boards): possible later. Going into update mode erases these keyboards, so the stock file must be saved first.
+- **Keychron / Lemokey HE**: possible later, the safest next brand.
+- **AULA HERO HE, DrunkDeer, NuPhy Air75 HE**: need a closer look.
+- **AULA MINI 60 HE / F75 HE, AULA WIN HE PRO / MAX, ATK EDGE / RS6 / RS7 V2, Wooting**: not possible.
+
+Want yours added? Press **Save keyboard info** on its card and send the file, with its stock firmware file and a photo of the chip.
 ```

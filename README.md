@@ -20,7 +20,12 @@ the first time: **More info -> Run anyway**.
 |---|---|---|
 | MADLIONS MAD68 HE Limited | 373B:105C | Soul 68 HE firmware included (2.06 from 2.7.0) |
 | Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | 373B:1053-105D, 1202 | Auto-build (2.6.0): Soul is set up from the keyboard's own stock firmware |
-| MadLions V2 boards | 373B:1120-1125, 11C2 | Later (newer chip) |
+| ATK68 V2 Pro (ATK / VXE, MadLions controller) | 373B:1048 | Auto-build (2.9.0); update-mode ID read from its own stock file |
+| MadLions V2 boards, ATK RS7 RGB | 373B:1120-1125, 11C2, 1044 | Later |
+| RongYuan boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, ...), Keychron / Lemokey HE | 3151:*, 39AB:*, 3434:*, 362D:* | Recognised (2.9.0), later: Soul has to be ported to their chips |
+| AULA, DrunkDeer, NuPhy, other ATK boards, Wooting | various | Recognised (2.9.0): the program says what each one needs or why it can't |
+
+Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md).
 
 ## What's in this repository
 
@@ -35,13 +40,14 @@ the first time: **More info -> Run anyway**.
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
   its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
   the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
-  yourself; if you ever do, `copy /b Soul-HE-2.8.1.exe.part1 + Soul-HE-2.8.1.exe.part2 Soul-HE-2.8.1.exe`
+  yourself; if you ever do, `copy /b Soul-HE-2.9.0.exe.part1 + Soul-HE-2.9.0.exe.part2 Soul-HE-2.9.0.exe`
   on Windows joins them.
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
+| 2.9.0 | `9810272f73600deeadc61a43208256801359d8dea331feaa349b575bfe8a87c1` |
 | 2.8.1 | `dc64d674a53657e273a765595fd1333a15b5602f560917d3501c40f27fb067ea` |
 | 2.8.0 | `3ece82d63b610097fd77105b462d8e38f1ff93e0f9a52e5b8ec60878e7af4682` |
 | 2.7.0 | `7f4fce3654d3ddbbe601aa13cf11d0a3aa352e7801edf19bd28a6d4fc15ed2ea` |

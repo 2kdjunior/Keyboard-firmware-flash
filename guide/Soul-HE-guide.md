@@ -1,6 +1,6 @@
 # Soul HE: the full guide
 
-Soul HE is a Windows program for MadLions Hall effect keyboards. It installs the **Soul firmware** on your keyboard and lets you set it up: Rapid Trigger, Intent Trigger, Ultra Click, Lowest point mode, Key Print, SOCD and game keys.
+Soul HE is a Windows program for MadLions (and ATK) Hall effect keyboards. It installs the **Soul firmware** on your keyboard and lets you set it up: Rapid Trigger, Intent Trigger, Ultra Click, Lowest point mode, Key Print, SOCD and game keys.
 
 Your keyboard's own MadLions firmware is saved first, and one button puts it back, so nothing is permanent.
 
@@ -10,8 +10,9 @@ Your keyboard's own MadLions firmware is saved first, and one button puts it bac
 |---|---|
 | MADLIONS MAD68 HE Limited | Ready: Soul installs in one click. |
 | Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | Soul is built for your exact keyboard from its own stock firmware, then installed (part 6). |
-| MadLions V2 boards (newer chip) | Not yet. |
-| Other brands | Not yet. The program tells you what it found. |
+| ATK68 V2 Pro (ATK / VXE) | Same as other MadLions V1 boards: built from its own stock firmware (part 7). |
+| MadLions V2 boards (newer chip), ATK RS7 RGB | Not yet. |
+| Other brands (Attack Shark, MonsGeek, Akko, Keychron, AULA, DrunkDeer, NuPhy, ...) | Not yet. The program recognises them and tells you what each one needs (part 7). |
 
 **Before you start**
 
@@ -23,7 +24,7 @@ Your keyboard's own MadLions firmware is saved first, and one button puts it bac
 
 ## Part 1: Download and open
 
-1. Download **Soul-HE-2.8.1.exe** from https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest (the newest version is always there).
+1. Download **Soul-HE-2.9.0.exe** from https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest (the newest version is always there).
 2. Double-click it. Nothing gets installed on your PC: the program is the one file.
 3. Windows may say **"Windows protected your PC"**, because the program isn't code-signed yet. Click **More info**, then **Run anyway**.
 
@@ -201,7 +202,30 @@ After the install, **press every key once**. Each one turns green on the picture
 
 ![Key test](images/21-key-test.png)
 
-## Part 7: Going back to the stock MadLions firmware
+## Part 7: ATK and other brands
+
+**ATK68 V2 Pro.** It uses the same controller as the MadLions boards, so it works like part 6, with one difference: its stock firmware comes from the ATK hub, not MadLions.
+
+1. Plug it in. Its card offers **Build Soul for this keyboard** and **Get its stock firmware file (ATK hub)**.
+2. Press **Get its stock firmware file (ATK hub)**. The ATK hub opens inside Soul HE. Start its firmware update screen, and Soul HE keeps a copy of the file it downloads.
+3. Press **Build Soul for this keyboard** and pick that file.
+
+Soul HE reads the keyboard's update-mode ID from the file itself and installs nothing unless every check passes. Then press every key once, as in part 6.
+
+**Other brands.** Plug the keyboard in and press **Check again**. Each known keyboard gets a card that says what it is, which chip it has, and what would be needed for Soul. Nothing is sent to these keyboards.
+
+![Other brands' keyboards on Home](images/22-other-brands.png)
+
+| Keyboards | Verdict |
+|---|---|
+| Most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS (RongYuan boards) | Possible later. Soul has to be ported to this board. Going into update mode erases these keyboards, so the stock file has to be saved first. |
+| Keychron Q / K HE, Lemokey HE | Possible later. This is the safest next brand: its update mode is built into the chip. |
+| AULA HERO HE, DrunkDeer, NuPhy Air75 HE | Needs a closer look: how they update or how they are wired isn't known yet. |
+| AULA MINI 60 HE / F75 HE, AULA WIN HE PRO / MAX, ATK EDGE / RS6 / RS7 V2, Wooting | Not possible (a chip Soul can't run on, or a locked updater). |
+
+Want your keyboard added? Press **Save keyboard info** on its card and send the file, together with its stock firmware file (**Get any keyboard's firmware file**) and a photo of the chip on its board.
+
+## Part 8: Going back to the stock MadLions firmware
 
 **The easy way:** on **Home**, press **Put the stock MadLions firmware back** and pick your backup from `Documents\Soul HE\stock-backup`.
 
