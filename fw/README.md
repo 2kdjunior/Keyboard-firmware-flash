@@ -1,0 +1,116 @@
+# libhmk
+
+> **Project Unmad fork.** This fork adds open firmware for the Madlions MAD60
+> HE (unofficial). Start at [keyboards/mad60he](keyboards/mad60he/README.md)
+> for the quick start, release files and the other two Unmad repos. Upstream:
+> [peppapighs/libhmk](https://github.com/peppapighs/libhmk).
+
+This repository contains libraries for building a Hall-effect keyboard firmware.
+
+## Table of Contents
+
+- [Features](#features)
+- [Limitations](#limitations)
+- [Getting Started](#getting-started)
+- [Development](#development)
+- [Porting](#porting)
+- [Acknowledgements](#acknowledgements)
+
+## Features
+
+- [x] **Analog Input**: Customizable actuation point for each key and many other features.
+- [x] **Rapid Trigger**: Register a key press or release based on the change in key position and the direction of that change
+- [x] **Continuous Rapid Trigger**: Deactivate Rapid Trigger only when the key is fully released.
+- [x] **Null Bind (SOCD + Rappy Snappy)**: Monitor 2 keys and select which one is active based on the chosen behavior.
+- [x] **Dynamic Keystroke**: Assign up to 4 keycodes to a single key. Each keycode can be assigned up to 4 actions for 4 different parts of the keystroke.
+- [x] **Tap-Hold**: Send a different keycode depending on whether the key is tapped or held.
+- [x] **Toggle**: Toggle between key press and key release. Hold the key for normal behavior.
+- [x] **N-Key Rollover**: Support for N-Key Rollover and automatically fall back to 6-Key Rollover in BIOS.
+- [x] **Automatic Calibration**: Automatically calibrate the analog input without requiring user intervention.
+- [x] **EEPROM Emulation**: No external EEPROM required. Emulate EEPROM using the internal flash memory.
+- [x] **Web Configurator**: Configure the firmware using [hmkconf](https://github.com/peppapighs/hmkconf) without needing to recompile the firmware.
+- [x] **Tick Rate**: Customizable tick rate for Tap-Hold and Dynamic Keystroke.
+- [x] **8kHz Polling Rate**: Support for 8kHz polling rate on some microcontrollers (e.g., AT32F405xx).
+- [x] **Gamepad**: Support for XInput gamepad mode, allowing the keyboard to be used as a game controller.
+
+Added in this fork (MAD60 HE, configured with [unmad-configurator](https://thienanbeou.github.io/unmad-configurator/); details in [keyboards/mad60he](keyboards/mad60he/README.md)):
+
+- [x] **RGB Lighting**: All 52 QMK RGB Matrix effects, a colour range for the rainbow effects, per-key colours, a Caps Lock indicator with its own colour and brightness, and from v1.2 a white balance (colour calibration) that corrects every effect. From v1.5 the RGB keys (effect, colour, brightness, speed from the keyboard) and a lighting idle timeout.
+- [x] **Tap Dance**: A different action (each one a macro) for tap, hold, double tap and tap-then-hold.
+- [x] **Stock switches**: WASD swap, Win lock, 6KRO and Mac mode, as settings and as keys.
+- [x] **QMK extras**: Grave Escape, Repeat Key and Bootmagic (Esc held while plugging in starts the bootloader); from v1.2 One Shot keys, TO / DF layer keys, Tri Layer and a layer indicator; from v1.3 a colour per layer and four indicator modes (effect, off, whole board, pass-through), and the lights go off while the computer is off or asleep. From v1.5 Caps Word.
+- [x] **Profiles and layers**: From v1.4 up to 8 profiles x 8 layers (4 x 6 in use at first, more added or removed in the configurator) and 40 advanced keys / 160 macro steps per profile.
+- [x] **Rescue**: A build that crashes or hangs drops into the bootloader by itself.
+
+## Limitations
+
+- **RGB Lighting**: Only on the MAD60 HE (this fork's `src/rgb.c` and its WS2812 driver). Upstream libhmk has no lighting, and the other keyboards here still have none.
+- **8kHz Polling Rate**: Not on the MAD60 HE. Its USB port is wired to the chip's built-in Full Speed PHY, which tops out at 1000 Hz.
+
+## Getting Started
+
+### Prerequisites
+
+- [PlatformIO](https://platformio.org/)
+- [Python 3](https://www.python.org/)
+
+### Building the Firmware
+
+1. Clone the repository:
+
+   ```bash
+   git clone https://github.com/thienanbeou/unmad-firmware.git
+   ```
+
+   (This fork; its default branch is `unmad`. Upstream is `https://github.com/peppapighs/libhmk.git`, which has no MAD60 HE.)
+
+2. Open the project in PlatformIO, such as through Visual Studio Code.
+
+3. Run `python setup.py -k <YOUR_KEYBOARD>` to generate the `platformio.ini` file.
+
+4. Wait for PlatformIO to finish initializing the environment.
+
+5. Build the firmware using either `pio run` in the PlatformIO Core CLI or through the PlatformIO IDE's "Build" option. The firmware binaries will be generated in the `.pio/build/<YOUR_KEYBOARD>/` directory with the following files:
+   - `firmware.bin`: The binary firmware file
+   - `firmware.elf`: The ELF firmware file
+
+   For the MAD60 HE, flash with `fwtool.py` instead (it needs the raw image, not `firmware.bin`): see [keyboards/mad60he](keyboards/mad60he/README.md).
+
+6. Flash the firmware to your keyboard using your preferred method (e.g., DFU, ISP). If your keyboard has a DFU bootloader, you can set `upload_protocol = dfu` in `platformio.ini` and use the command `pio run --target upload` or the PlatformIO IDE's "Upload" option while the keyboard is in DFU mode. If your browser supports WebUSB, you can also use [WebUSB DFU](https://devanlai.github.io/webdfu/dfu-util/) (Recommended method).
+
+## Development
+
+In this fork, MAD60 HE work happens on `unmad`, with [unmad-configurator](https://github.com/thienanbeou/unmad-configurator). Upstream's development branch is `dev`, which contains the latest features and bug fixes. The corresponding `dev` branch of [hmkconf](https://github.com/peppapighs/hmkconf/tree/dev) deployed at [https://dev.hmkconf.com](https://dev.hmkconf.com) is required to configure the `dev` branch of the firmware. To contribute, please create a pull request against the `dev` branch.
+
+### Developing a New Keyboard
+
+To develop a new keyboard, create a new directory under `keyboards/` with your keyboard's name. This directory should include the following files:
+
+- `keyboard.json`: A JSON file containing metadata about your keyboard, used for both firmware compilation and the web configurator. Refer to [`scripts/schema/keyboard.py`](scripts/schema/keyboard.py) for the schema.
+- `config.h` (Optional): Additional configuration header for your keyboard to define custom configurations beyond what's specified in `keyboard.json`.
+
+You can use an existing keyboard implementation as a reference. If your keyboard hardware isn't currently supported by the firmware, you'll need to implement the necessary drivers and features. See the [Porting](#porting) section for more details.
+
+## Porting
+
+### Hardware Driver Structure
+
+Hardware drivers follow this directory structure:
+
+- [`hardware/`](hardware/): Contains hardware-specific header files. Each subdirectory may contain `config.h` and `board_def.h` for additional configuration, and board-specific definitions, respectively.
+- [`include/hardware/`](include/hardware/): Contains hardware driver interface headers that declare functions to be implemented
+- [`src/hardware/`](src/hardware/): Contains hardware driver implementations of the functions declared in the header files
+- [`linker/`](linker/): Contains linker scripts for supported microcontrollers
+- [`scripts/drivers.py`](scripts/drivers.py): Contains the driver configuration for each supported microcontroller. Each driver must implement the `Driver` class.
+
+You can refer to existing hardware drivers as examples when implementing support for new hardware.
+
+## Acknowledgements
+
+- [hathach/tinyusb](https://github.com/hathach/tinyusb) for the USB stack.
+- [qmk/qmk_firmware](https://github.com/qmk/qmk_firmware) for inspiration, including EEPROM emulation and matrix scanning.
+- [@riskable](https://github.com/riskable) for pioneering custom Hall-effect keyboard firmware development.
+- [@heiso](https://github.com/heiso/) for his [macrolev](https://github.com/heiso/macrolev) and his helpfulness throughout the development process.
+- [Wooting](https://wooting.io/) for pioneering Hall-effect gaming keyboards and introducing many advanced features based on analog input.
+- [GEONWORKS](https://geon.works/) for the Venom 60HE PCB and inspiring the web configurator.
+- [@devanlai](https://github.com/devanlai) for [WebUSB DFU](https://devanlai.github.io/webdfu/dfu-util/).

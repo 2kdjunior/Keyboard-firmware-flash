@@ -1,0 +1,4 @@
+build/
+core/test_soul
+__pycache__/
+*.pyc
