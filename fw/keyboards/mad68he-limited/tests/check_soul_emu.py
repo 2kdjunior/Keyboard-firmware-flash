@@ -27,7 +27,10 @@ KS = 10                                    # sizeof(key_state_t)
 REST, BOTTOM = 2000, 2800                  # inverted ADC levels
 F_CPU = 168_000_000
 GET_ACT, SET_ACT = 130, 131
-INFO, GET_KEYS, SET_KEYS, KEY_PRINT, KP_STATS, KP_SUGGEST, KP_APPLY, PAIRS, RESET, APPLY_SOCD, LIVE = range(0xC0, 0xCB)
+INFO, GET_KEYS, SET_KEYS, KEY_PRINT, KP_STATS, KP_SUGGEST, KP_APPLY, PAIRS, RESET, APPLY_SOCD, LIVE, \
+    SOCD_STATE, SOCD_SET, SOCD_LIST = range(0xC0, 0xCE)
+KC_W, KC_S = 0x18, 0x14             # libhmk keycodes (HID usage - 2)
+S_OFF, S_LAST, S_DEEPER, S_FIRST, S_SECOND, S_NEUTRAL = range(6)
 F_INTENT, F_PRINT, F_ULTRA = 1, 2, 4
 
 b = Board(ELF)
@@ -351,4 +354,81 @@ assert ap() <= slow <= ap() + 4, f"slow sink fired at {slow}"
 print(f"10 defaults, Rapid Trigger + Intent Trigger on A: fast press fired at {fired} (firm point "
       f"{ap()}); a slow rise let go at {let_go} (deepest {deep}); a slow push re-pressed at {again} "
       f"(from {low}); a slow sink from the top waited for the firm point ({slow})")
+# 11. SOCD on any two keys with a chosen priority (W then S)
+b.restore(snap)
+T_US[0] = 10_000_000                                  # the clock as it was at the snapshot
+
+
+def socd_set(a, bk, mode, replace=0):
+    out = command(SOCD_SET, 0, a, bk, mode, replace)
+    return out[1], (out[2], out[3])
+
+
+def socd_list():
+    pairs, off = [], 0
+    while True:
+        out = command(SOCD_LIST, 0, off)
+        pairs += [tuple(out[3 + 3 * i: 6 + 3 * i]) for i in range(out[2])]
+        off += out[2]
+        if off >= out[1] or not out[2]:
+            return pairs
+
+
+def hold_w_press_s():
+    """Hold W, then press S while W is held; returns which of W/S are registered."""
+    events.clear()
+    for _ in range(20):
+        step({})
+    for _ in range(40):
+        step({W: 0.8})
+    for j in range(1, 41):
+        step({W: 0.8, S_KEY: min(0.8, j / 8)})
+    down = set()
+    for _, sgn, kc in events:
+        (down.add if sgn == "+" else down.discard)(kc)
+    for _ in range(40):
+        step({})
+    return {"W": KC_W in down, "S": KC_S in down}
+
+
+# (keys without an advanced key register through an inlined path the hook
+# cannot see, so only SOCD keys are watched here)
+assert socd_set(W, S_KEY, S_FIRST) == (0, (255, 255))
+assert socd_list() == [(W, S_KEY, S_FIRST)], socd_list()
+first = hold_w_press_s()
+assert first == {"W": True, "S": False}, first
+assert socd_set(W, S_KEY, S_SECOND)[0] == 0 and socd_list() == [(W, S_KEY, S_SECOND)]
+second = hold_w_press_s()
+assert second == {"W": False, "S": True}, second
+assert socd_set(W, S_KEY, S_NEUTRAL)[0] == 0
+neutral = hold_w_press_s()
+assert neutral == {"W": False, "S": False}, neutral
+assert socd_set(W, S_KEY, S_LAST)[0] == 0
+last = hold_w_press_s()
+assert last == {"W": False, "S": True}, last
+st = command(SOCD_STATE, 0)
+assert list(st[4:7]) == [W, S_KEY, S_LAST], list(st[1:13])
+# the same pair picked the other way round: S first, W second
+assert socd_set(S_KEY, W, S_FIRST)[0] == 0 and socd_list() == [(S_KEY, W, S_FIRST)]
+assert list(command(SOCD_STATE, 0)[4:7]) == [W, S_KEY, S_SECOND], "Key Print pair W/S sees S as 'second key'"
+assert hold_w_press_s() == {"W": False, "S": True}
+# a key can only be in one pair: W with A clashes with S/W unless replaced
+r, clash = socd_set(W, A, S_LAST)
+assert r == 1 and set(clash) == {S_KEY, W}, (r, clash)
+assert socd_list() == [(S_KEY, W, S_FIRST)], "nothing changed on a clash"
+assert socd_set(W, A, S_LAST, replace=1)[0] == 0 and socd_list() == [(W, A, S_LAST)], socd_list()
+assert socd_set(D, 61, S_DEEPER)[0] == 0 and len(socd_list()) == 2
+assert socd_set(W, A, S_OFF)[0] == 0 and socd_list() == [(D, 61, S_DEEPER)]
+assert socd_set(W, W, S_LAST)[0] == 4 and socd_set(W, 99, S_LAST)[0] == 4 and socd_set(W, A, 7)[0] == 4
+# fill every free advanced key slot: then a new pair has no room
+free = [k for k in range(N_KEYS) if k not in (D, 61)]
+results = [socd_set(free[i], free[i + 1], S_LAST)[0] for i in range(0, 64, 2)]
+assert results == [0] * 31 + [3], results
+assert len(socd_list()) == 32
+out = command(SOCD_LIST, 0, 20)
+assert out[1] == 32 and out[2] == 12
+assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
+print(f"11 SOCD on two picked keys: W first -> {first}, S second -> {second}, neutral -> {neutral}, "
+      f"last input -> {last}; picked the other way round it still reads right; a clash is reported "
+      f"(and replaced only when asked); bad keys refused; 32 pairs fill every slot, the 33rd is refused")
 print("all ok")

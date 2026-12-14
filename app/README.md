@@ -19,8 +19,12 @@ works against a built-in fake with made-up numbers.
   Intent Trigger on every key** turns both on in one click. Saving writes to the profile shown at the top.
 - **Key Print:** start a recording, play for 5 to 10 minutes, stop, then read the results.
   Tick the keys you want and use the suggestions.
-- **SOCD:** Key Print's advice for A/D and W/S (and two pairs you choose), applied with one
-  click as a Null Bind.
+- **SOCD:** click two keys on the keyboard picture, choose who wins when both are down, and
+  press Save. Your pairs are listed underneath with Change and Remove. Key Print's advice
+  for A/D and W/S is under the list.
+- **Key Print:** the banner says plainly whether it is recording. It only watches; every
+  other setting keeps working while it records, and nothing changes until you press
+  *Use the suggestions*.
 - **Live:** watch each key's travel, see which presses Intent Trigger fired, and see bump
   guard trips.
 - **Keymap / Lighting / Keyboard:** remap keys, set the lighting, recalibrate, factory

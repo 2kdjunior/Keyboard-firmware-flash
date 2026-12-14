@@ -15,11 +15,27 @@ export function fakeKeyboard() {
     pairs: [[31, 33], [17, 32], [255, 255], [255, 255]],
     rec: false, recStart: 0, recMs: 0,
     rgb: [13, 0, 255, 210, 70, 0],
-    aks: [...Array(P)].map(() => []),
+    nb: [...Array(P)].map(() => []), // SOCD pairs: {a, b, mode}
     bumpTrips: 0,
     t0: Date.now(),
   };
   const now = () => Date.now() - st.t0;
+  // Same rules as the firmware: a key is in one pair at most; 32 slots
+  const setSocd = (p, a, b, mode, replace) => {
+    if (p >= P || a >= N || b >= N || a === b || mode > 5) return [4, [255, 255]];
+    const list = st.nb[p];
+    const same = (x) => (x.a === a && x.b === b) || (x.a === b && x.b === a);
+    if (mode === 0) { st.nb[p] = list.filter((x) => !same(x)); return [0, [255, 255]]; }
+    const clash = list.find((x) => !same(x) && [x.a, x.b].some((k) => k === a || k === b));
+    if (clash && !replace) return [1, [clash.a, clash.b]];
+    const rest = list.filter((x) => !same(x) && ![x.a, x.b].some((k) => k === a || k === b));
+    if (rest.length >= 32) return [3, [255, 255]];
+    const i = list.findIndex(same);
+    const keep = list.filter((x) => rest.includes(x) || same(x));
+    if (i >= 0) keep[keep.findIndex(same)] = { a, b, mode }; else keep.push({ a, b, mode });
+    st.nb[p] = keep;
+    return [0, [255, 255]];
+  };
   const recSeconds = () => (st.rec ? (now() - st.recStart) / 1000 : st.recMs / 1000);
   // Made-up typing: the movement keys get the most strokes
   const strokesFor = (k) => {
@@ -90,7 +106,7 @@ export function fakeKeyboard() {
         for (let p = 0; p < P; p++) for (let k = 0; k < N; k++) {
           st.act[p][k] = [116, 11, 11, 0];
           st.soul[p][k] = [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8];
-          st.aks[p] = [];
+          st.nb[p] = [];
         }
         break;
       case CMD.GET_ACTUATION_MAP: {
@@ -177,14 +193,32 @@ export function fakeKeyboard() {
         let mode = out[3];
         if (mode === SOCD.UNKNOWN) mode = pairInfo(out[2])[10];
         if (mode === SOCD.UNKNOWN) return refuse();
-        st.aks[out[1]][out[2]] = mode;
+        const [a, b] = st.pairs[out[2]];
+        if (setSocd(out[1], a, b, mode, false)[0] !== 0) return refuse();
         r[1] = mode;
         break;
       }
       case CMD.SOCD_STATE:
         if (out[1] >= P) return refuse();
-        st.pairs.forEach(([a, b], p) => r.set([a, b, a < N && b < N ? st.aks[out[1]][p] || 0 : 0], 1 + p * 3));
+        st.pairs.forEach(([a, b], p) => {
+          const e = st.nb[out[1]].find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+          let m = e ? e.mode : 0;
+          if (e && e.a === b && (m === 3 || m === 4)) m = 7 - m;
+          r.set([a, b, m], 1 + p * 3);
+        });
         break;
+      case CMD.SOCD_SET: {
+        const [res, clash] = setSocd(out[1], out[2], out[3], out[4], out[5] === 1);
+        r[1] = res; r[2] = clash[0]; r[3] = clash[1];
+        break;
+      }
+      case CMD.SOCD_LIST: {
+        if (out[1] >= P) return refuse();
+        const list = st.nb[out[1]].slice(out[2], out[2] + 20);
+        r[1] = st.nb[out[1]].length; r[2] = list.length;
+        list.forEach((x, i) => r.set([x.a, x.b, x.mode], 3 + i * 3));
+        break;
+      }
       case CMD.LIVE:
         for (let i = 0; i < Math.min(31, N - out[1]); i++) r.set(live(out[1] + i), 1 + i * 2);
         break;

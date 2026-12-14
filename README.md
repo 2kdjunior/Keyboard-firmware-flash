@@ -5,7 +5,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 
 | | |
 |---|---|
-| `Soul68HE-v2.02.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `Soul68HE-v2.03.bin` | the firmware file for the MadLions web updater (in the handover folder) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
 | `docs/NOT-TESTED.md` | what was checked and what was not |
@@ -39,8 +39,12 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
   Trigger and Intent Trigger numbers, flags keys that suit Ultra Click, makes Intent
   stricter on keys that misfire, and advises an SOCD mode per pair. It keeps numbers only,
   never what you typed, and only in RAM.
-- **SOCD** (libhmk Null Bind): last input wins / deeper key wins / off, written from Key
-  Print's advice in one click. It works on top of Intent Trigger: flick D while holding A,
+- **SOCD** (libhmk Null Bind) on any two keys: click them on the app's keyboard picture
+  and choose who wins (last key pressed, deeper key, the first key always, the second key
+  always, or neither). Key Print's advice for A/D and W/S still applies in one click.
+- **Polling rate: 1000 Hz, the board's limit.** USB-C is wired to the chip's built-in
+  full-speed USB, which tops out at 1000 Hz; 8000 Hz would need a high-speed USB chip the
+  board doesn't have (its pins are used for keys). It works on top of Intent Trigger: flick D while holding A,
   and D fires at its intent point while A lets go at the same moment.
 - Keymap with 4 layers and 4 profiles, 52 lighting effects, Caps Lock and layer lights,
   tap dance, macros and the rest of libhmk (configurable with hmkconf too).
@@ -52,7 +56,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
     sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
     # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
     python3 build.py -k mad68he-limited
-    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.02.bin
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.03.bin
     make -C core test
     pip install unicorn==2.1.1
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin

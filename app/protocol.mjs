@@ -1,6 +1,6 @@
 // Soul 68 HE control app: the keyboard's raw HID protocol (64-byte reports
 // on usage page 0xFFAB). libhmk commands 0-0xF0 plus the Soul commands
-// 0xC0-0xCB (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
+// 0xC0-0xCD (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
 // in Node against the pretend keyboard.
 
 export const CMD = {
@@ -11,10 +11,12 @@ export const CMD = {
   GET_RGB: 0xE0, SET_RGB: 0xE1,
   SOUL_INFO: 0xC0, SOUL_GET_KEYS: 0xC1, SOUL_SET_KEYS: 0xC2, KEY_PRINT: 0xC3,
   KP_STATS: 0xC4, KP_SUGGEST: 0xC5, KP_APPLY: 0xC6, PAIRS: 0xC7, SOUL_RESET: 0xC8,
-  APPLY_SOCD: 0xC9, LIVE: 0xCA, SOCD_STATE: 0xCB,
+  APPLY_SOCD: 0xC9, LIVE: 0xCA, SOCD_STATE: 0xCB, SOCD_SET: 0xCC, SOCD_LIST: 0xCD,
 };
 export const FLAG = { INTENT: 1, PRINT: 2, ULTRA: 4 };
-export const SOCD = { NONE: 0, LAST: 1, DEEPER: 2, UNKNOWN: 255 };
+export const SOCD = { NONE: 0, LAST: 1, DEEPER: 2, FIRST: 3, SECOND: 4, NEUTRAL: 5, OTHER: 6, UNKNOWN: 255 };
+// Results of socdSet
+export const SOCD_RESULT = { OK: 0, IN_OTHER_PAIR: 1, IN_OTHER_AK: 2, NO_SLOT: 3, BAD: 4 };
 export const USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
 
 // Travel units (0-255) <-> millimetres, for a given full travel
@@ -174,6 +176,24 @@ export class Keyboard {
   }
 
   async applySocd(profile, slot, mode) { return (await this.cmd(CMD.APPLY_SOCD, profile, slot, mode))[1]; }
+
+  // SOCD on any two keys: first key a, second key b, mode SOCD.*; with
+  // replace, a or b are taken out of any other SOCD pair first
+  async socdSet(profile, a, b, mode, replace = false) {
+    const r = await this.cmd(CMD.SOCD_SET, profile, a, b, mode, replace ? 1 : 0);
+    return { result: r[1], clash: [r[2], r[3]] };
+  }
+
+  // Every SOCD pair on the base layer of a profile
+  async socdList(profile) {
+    const all = [];
+    for (let off = 0; ;) {
+      const r = await this.cmd(CMD.SOCD_LIST, profile, off);
+      for (let i = 0; i < r[2]; i++) all.push({ a: r[3 + i * 3], b: r[4 + i * 3], mode: r[5 + i * 3] });
+      off += r[2];
+      if (off >= r[1] || !r[2]) return all;
+    }
+  }
 
   // SOCD actually on the keyboard for each pair: 0 off, 1 last input wins,
   // 2 deeper key wins, 3 another Null Bind

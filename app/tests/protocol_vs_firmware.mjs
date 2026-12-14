@@ -58,6 +58,17 @@ ok((await kb.socdState(1)).every((x) => x.state === 0), "SOCD state is per profi
 await kb.applySocd(0, 1, SOCD.NONE);
 ok((await kb.applySocd(0, 0, SOCD.NONE)) === SOCD.NONE, "SOCD removed");
 ok((await kb.socdState(0)).every((x) => x.state === 0), "SOCD state: off again");
+let sr = await kb.socdSet(0, 17, 32, SOCD.FIRST);
+ok(sr.result === 0 && JSON.stringify(await kb.socdList(0)) === JSON.stringify([{ a: 17, b: 32, mode: SOCD.FIRST }]), "SOCD on two picked keys: W first wins");
+ok((await kb.socdState(0))[1].state === SOCD.FIRST, "Key Print pair W/S sees 'first key wins'");
+sr = await kb.socdSet(0, 32, 17, SOCD.FIRST);
+ok(sr.result === 0 && (await kb.socdState(0))[1].state === SOCD.SECOND, "picked the other way round: S first = W/S 'second key wins'");
+sr = await kb.socdSet(0, 17, 31, SOCD.NEUTRAL);
+ok(sr.result === 1 && sr.clash.includes(17) && sr.clash.includes(32), "clash reported " + JSON.stringify(sr));
+sr = await kb.socdSet(0, 17, 31, SOCD.NEUTRAL, true);
+ok(sr.result === 0 && JSON.stringify(await kb.socdList(0)) === JSON.stringify([{ a: 17, b: 31, mode: SOCD.NEUTRAL }]), "replaced when asked");
+ok((await kb.socdSet(0, 17, 17, SOCD.LAST)).result === 4, "a key with itself refused");
+ok((await kb.socdSet(0, 17, 31, SOCD.NONE)).result === 0 && (await kb.socdList(0)).length === 0, "pair removed");
 const live = await kb.live();
 ok(live.length === 68, "live: 68 keys");
 const rgb = await kb.rgb();

@@ -45,11 +45,22 @@
   .k.down .fill { background:#2f6a49; }
   .k.intentfire .fill { background:#5a3f8f; }
   .k.m-intent { border-color:#5b4590; } .k.m-ultra { border-color:#8f4572; } .k.m-rt { border-color:#3c5a92; }
-  .k .marks { position:absolute; right:4px; top:3px; display:flex; gap:3px; z-index:1; }
-  .k .marks i { width:7px; height:7px; border-radius:50%; display:none; }
+  .k .marks { position:absolute; right:4px; bottom:5px; display:flex; gap:2px; z-index:1; }
+  .k .marks i { width:6px; height:6px; border-radius:50%; display:none; }
   .k.m-rt .marks .d-rt { display:block; background:var(--accent); }
   .k.m-intent .marks .d-it { display:block; background:var(--intent); }
   .k.m-ultra .marks .d-it { display:block; background:var(--ultra); }
+  .k.m-socd .marks .d-so { display:block; background:var(--warn); }
+  .flow { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; margin:4px 0 12px; counter-reset:step; }
+  .flow div { border-left:3px solid var(--line); padding:2px 10px; font-size:13px; color:var(--dim); }
+  .flow div b { color:var(--text); display:block; font-size:14px; }
+  .flow div b::before { counter-increment:step; content:counter(step) ". "; color:var(--accent); }
+  .banner { border-radius:8px; padding:10px 12px; margin-bottom:12px; border:1px solid var(--line); }
+  .banner.rec { border-color:#2f5a41; color:var(--ok); }
+  .banner b { color:var(--text); }
+  .prio { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:8px; margin:8px 0 12px; }
+  .socdlist .pair { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .socdlist .pair b { min-width:110px; }
   .onnow { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:12px; }
   .onbox { border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
   .onbox b { display:block; font-size:14px; }
@@ -101,6 +112,12 @@
   <section aria-labelledby="onnowtitle">
     <h2 id="onnowtitle">On the keyboard now</h2>
     <div class="onnow" id="onnow"><p class="note">Connect the keyboard (or the pretend one) to see what is on.</p></div>
+    <div class="flow" aria-label="How the settings work together">
+      <div><b>How a press fires</b>Each key uses one: actuation point, Intent Trigger or Ultra Click.</div>
+      <div><b>Rapid Trigger</b>Then decides when the key lets go and presses again. Works with all three.</div>
+      <div><b>SOCD</b>Only when both keys of a pair are down: decides which one the game gets.</div>
+      <div><b>Key Print</b>Only watches while it records. It never changes a key until you press <i>Use the suggestions</i>.</div>
+    </div>
     <div class="row">
       <button id="bothall" disabled>Rapid Trigger + Intent Trigger on every key</button>
       <span style="color:var(--dim);font-size:13px">Read back from the keyboard after every save, so this is what the keyboard is really doing. Hover a key to see its settings.</span>
@@ -120,7 +137,8 @@
       <span><i style="background:var(--accent)"></i>Rapid Trigger</span>
       <span><i style="background:var(--intent)"></i>Intent Trigger</span>
       <span><i style="background:var(--ultra)"></i>Ultra Click</span>
-      <span>A key can show two dots: both are on. No dot: it presses at the actuation point. The number is where a press fires (for Intent Trigger, a fast one), in mm.</span>
+      <span><i style="background:var(--warn)"></i>SOCD pair</span>
+      <span>Several dots: all of those are on. No dot: it presses at the actuation point. The number is where a press fires (for Intent Trigger, a fast one), in mm.</span>
     </div>
   </section>
 
@@ -171,7 +189,14 @@
   <!-- Key Print -->
   <section data-panel="print" class="hidden">
     <h3>Key Print</h3>
-    <p class="note">The keyboard watches how you press each key: how deep, how fast down and up, how much the key moves while you rest on it, how long you hold, how often Intent Trigger fired and whether those presses went deep, and how A and D (and W and S) overlap when you change direction. From that it works out settings for each key, on the keyboard itself. It keeps no record of what you type, only these numbers, and they are gone when you unplug it.</p>
+    <div class="banner" id="kpbanner">Not recording. Your keys work exactly as set; Key Print is not watching.</div>
+    <div class="flow">
+      <div><b>Start a recording</b>Your settings stay exactly as they are while it records.</div>
+      <div><b>Play normally</b>5 to 10 minutes. It counts how you press every key it watches.</div>
+      <div><b>Stop and read</b>It shows what it saw and what it would change.</div>
+      <div><b>Use the suggestions</b>Only the keys you tick change, and only when you press the button.</div>
+    </div>
+    <details><summary>What it measures</summary><p class="note" style="margin-top:8px">The keyboard watches how you press each key: how deep, how fast down and up, how much the key moves while you rest on it, how long you hold, how often Intent Trigger fired and whether those presses went deep, and how A and D (and W and S) overlap when you change direction. From that it works out settings for each key, on the keyboard itself. It keeps no record of what you type, only these numbers, and they are gone when you unplug it.</p></details>
     <div class="facts">
       <div class="fact"><b id="kpstate">Stopped</b><span>Recording</span></div>
       <div class="fact"><b id="kptime">0:00</b><span>Recorded</span></div>
@@ -192,10 +217,26 @@
 
   <!-- SOCD -->
   <section data-panel="socd" class="hidden">
-    <h3>SOCD (opposite keys)</h3>
-    <p class="note">When both keys of a pair are down at once, SOCD decides which one the game sees. It works on top of Intent Trigger and Ultra Click: a fast flick onto D while A is held fires D at the intent point and A lets go at that same moment. Key Print watches each pair and advises a setting from how you change direction.</p>
-    <div id="pairs"></div>
-    <div class="row"><button id="pairsread" disabled>Read Key Print's advice</button><button id="pairssave" disabled>Save the pairs</button></div>
+    <h3>SOCD (two keys pressed at once)</h3>
+    <p class="note">When both keys of a pair are down, SOCD decides which one the game gets. It works on top of every key setting: with Intent Trigger, a fast flick onto D while A is held fires D at once and lets A go at that same moment.</p>
+    <div class="banner" id="socdpick">Click two keys on the keyboard above (for example A and D).</div>
+    <div id="socdprio" class="hidden">
+      <b>Who wins when both are down?</b>
+      <div class="prio">
+        <label class="mode"><input type="radio" name="prio" value="1" checked><b>Last key pressed</b><small>The key you pressed most recently wins. The usual choice for A/D.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="2"><b>Deeper key</b><small>Whichever key is pressed further down wins.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="3"><b id="prioa">First key</b><small>This key always wins while it is down.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="4"><b id="priob">Second key</b><small>This key always wins while it is down.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="5"><b>Neither</b><small>Both pressed = neither counts (you stop).</small></label>
+      </div>
+      <div class="row"><button id="socdsave" class="primary" disabled>Save this pair</button><button id="socdoff" disabled>Remove SOCD from this pair</button></div>
+    </div>
+    <h3 style="margin-top:16px">Your SOCD pairs (profile <span id="socdprof">1</span>)</h3>
+    <div class="socdlist" id="socdlist"><p class="note">None yet.</p></div>
+    <details style="margin-top:12px"><summary>Key Print's advice for A/D, W/S and two pairs you choose</summary>
+      <div id="pairs" style="margin-top:10px"></div>
+      <div class="row"><button id="pairsread" disabled>Read Key Print's advice</button><button id="pairssave" disabled>Save the pairs</button></div>
+    </details>
   </section>
 
   <!-- Live -->
@@ -242,7 +283,7 @@
 </main>
 
 <script type="module">
-import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD } from "./protocol.mjs";
+import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT } from "./protocol.mjs";
 import { fakeKeyboard } from "./fake.mjs";
 import { BOARD } from "./board.js";
 
@@ -284,7 +325,7 @@ const keyEls = [];
       d.className = "k";
       d.style.left = x * U + "px"; d.style.top = y * U + "px";
       d.style.width = w * U - 4 + "px"; d.style.height = U - 4 + "px";
-      d.innerHTML = `<div class="fill"></div><span class="marks"><i class="d-rt"></i><i class="d-it"></i></span><span class="lab"></span><span class="sub"></span>`;
+      d.innerHTML = `<div class="fill"></div><span class="marks"><i class="d-rt"></i><i class="d-it"></i><i class="d-so"></i></span><span class="lab"></span><span class="sub"></span>`;
       d.addEventListener("click", (e) => pick(k.key, e.shiftKey));
       el.appendChild(d);
       keyEls[k.key] = d;
@@ -315,14 +356,15 @@ function keyTitle(k) {
   lines.push(`${p === "normal" ? "Actuation point" : "Slow press fires at"} ${mm(a.point)}`);
   lines.push(a.rtDown ? `Rapid Trigger on: press again after ${mm(a.rtDown)}, let go after ${mm(a.rtUp || a.rtDown)}` : "Rapid Trigger off");
   if (s.topDz || s.bottomDz) lines.push(`Dead zones: top ${mm(s.topDz)}, bottom ${mm(s.bottomDz)}`);
-  const socd = socdNow.find((x) => x.state && (x.a === k || x.b === k));
-  if (socd) lines.push(`SOCD with ${keyName(socd.a === k ? socd.b : socd.a)}: ${SOCD_ON[socd.state]}`);
-  lines.push(s.keyPrint ? "Key Print watches it" : "Key Print ignores it");
+  const socd = socdAll.find((x) => x.a === k || x.b === k);
+  if (socd) lines.push(`SOCD with ${keyName(socd.a === k ? socd.b : socd.a)}: ${socdText(socd)}`);
+  lines.push(s.keyPrint ? (kpState.recording ? "Key Print is recording it now" : "Key Print will watch it when you record") : "Key Print ignores it");
   return lines.join("\n");
 }
 
-const SOCD_ON = ["off", "last input wins", "deeper key wins", "a Null Bind set in another app"];
-let socdNow = [];
+const SOCD_ON = ["off", "last key pressed wins", "deeper key wins", "first key wins", "second key wins", "neither counts", "set in another app"];
+let socdNow = [], socdAll = [], kpState = { recording: false, recordSeconds: 0 };
+const socdText = (x) => x.mode === 3 ? `${keyName(x.a)} wins` : x.mode === 4 ? `${keyName(x.b)} wins` : SOCD_ON[x.mode];
 function paintOnNow() {
   if (!kb || !act.length) return;
   const n = act.length;
@@ -332,16 +374,16 @@ function paintOnNow() {
   const dz = count((k) => soul[k] && (soul[k].topDz || soul[k].bottomDz)), kp = count((k) => soul[k] && soul[k].keyPrint);
   const cls = (c) => (c === n ? "yes" : c ? "part" : "no");
   const of = (c) => (c === n ? `every key (${n})` : `${c} of ${n} keys`);
-  const socdRows = socdNow.filter((x) => x.a < n && x.b < n);
-  const socdOn = socdRows.filter((x) => x.state);
+  const mins = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
   $("onnow").innerHTML = [
     [`Rapid Trigger`, of(rt), cls(rt)],
     [`Intent Trigger`, of(it + ul) + (ul ? ` (${ul} as Ultra Click)` : ""), cls(it + ul)],
     [`Ultra Click`, of(ul), cls(ul)],
     [`Rapid + Intent together`, of(both), cls(both)],
-    [`SOCD`, socdRows.length ? socdRows.map((x) => `${keyName(x.a)}/${keyName(x.b)}: ${SOCD_ON[x.state]}`).join(", ") : "no pairs set", socdOn.length === socdRows.length && socdRows.length ? "yes" : socdOn.length ? "part" : "no"],
+    [`SOCD`, socdAll.length ? socdAll.map((x) => `${keyName(x.a)}/${keyName(x.b)}: ${socdText(x)}`).join(", ") : "off (no pairs)", socdAll.length ? "yes" : "no"],
     [`Dead zones`, dz ? of(dz) : "none set", dz ? "part" : "no"],
-    [`Key Print`, `watching ${of(kp)}`, cls(kp)],
+    [`Key Print`, kpState.recording ? `recording now (${mins(kpState.recordSeconds)}), ${kp === n ? "every key" : kp + " keys"}`
+      : `not recording (watches ${kp === n ? "every key" : kp + " keys"} when you start)`, kpState.recording ? "yes" : "no"],
   ].map(([t, v, c]) => `<div class="onbox ${c}"><b>${t}</b><span>${v}</span></div>`).join("");
   $("onnowtitle").textContent = `On the keyboard now (profile ${profile + 1})`;
   $("bothall").disabled = both === n;
@@ -357,6 +399,7 @@ function paintKeys() {
     const m = pressOf(k);
     if (m !== "normal") d.classList.add("m-" + m);
     if (rtOf(k)) d.classList.add("m-rt");
+    d.classList.toggle("m-socd", socdAll.some((x) => x.a === k || x.b === k));
     d.title = keyTitle(k);
     d.querySelector(".lab").textContent = label(km[k]) || (k === 61 ? "Space" : "");
     let sub = "";
@@ -379,12 +422,12 @@ function pick(k, range) {
   } else if (sel.has(k)) sel.delete(k);
   else sel.add(k);
   lastClick = k;
-  paintKeys(); fillKeyPanel();
+  paintKeys(); fillKeyPanel(); drawSocd();
 }
 document.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click", () => {
   const v = b.dataset.sel;
   sel = new Set(v === "all" ? [...Array(N).keys()] : v === "wasd" ? [17, 31, 32, 33] : []);
-  paintKeys(); fillKeyPanel();
+  paintKeys(); fillKeyPanel(); drawSocd();
 }));
 
 // Tabs
@@ -471,6 +514,79 @@ $("bothall").addEventListener("click", async () => {
   } catch (e) { status(e.message, "bad"); }
 });
 
+// SOCD: pick two keys on the picture, choose who wins
+function socdPair() {
+  // The two picked keys, in the order they were clicked
+  return sel.size === 2 ? [...sel] : null;
+}
+let lastSocdPair = "", shownSocd = "";
+function drawSocd() {
+  $("socdprof").textContent = profile + 1;
+  const pr = socdPair();
+  $("socdprio").classList.toggle("hidden", !pr);
+  if (!pr) {
+    $("socdpick").textContent = sel.size > 2 ? `${sel.size} keys are picked. Press None, then click just two keys on the keyboard above.`
+      : sel.size === 1 ? `${keyName([...sel][0])} picked. Click one more key on the keyboard above.`
+      : "Click two keys on the keyboard above (for example A and D).";
+  } else {
+    const [a, b] = pr;
+    const cur = socdAll.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+    $("socdpick").innerHTML = `Pair: <b>${keyName(a)}</b> and <b>${keyName(b)}</b>` + (cur ? ` (now: ${socdText(cur)})` : " (no SOCD yet)");
+    $("prioa").textContent = `${keyName(a)} always wins`; $("priob").textContent = `${keyName(b)} always wins`;
+    if (pr.join() !== lastSocdPair) {
+      // A newly picked pair starts on its saved priority, else last key pressed
+      lastSocdPair = pr.join(); shownSocd = "";
+      document.querySelector(`input[name=prio][value="1"]`).checked = true;
+    }
+    if (cur && pr.join() !== shownSocd) {
+      shownSocd = pr.join();
+      let m = cur.mode;
+      if (cur.a === b && (m === 3 || m === 4)) m = 7 - m; // stored the other way round
+      const r = document.querySelector(`input[name=prio][value="${m}"]`);
+      if (r) r.checked = true;
+    }
+    $("socdsave").disabled = !kb; $("socdoff").disabled = !kb || !cur;
+  }
+  document.querySelectorAll("#socdprio .mode").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked));
+  $("socdlist").innerHTML = socdAll.length ? socdAll.map((x, i) => `<div class="pair"><b>${keyName(x.a)} + ${keyName(x.b)}</b>
+      <span>${socdText(x)}</span><span class="spacer"></span>
+      <button class="small" data-socdpick="${i}">Change</button><button class="small danger" data-socddel="${i}">Remove</button></div>`).join("")
+    : `<p class="note">None yet. Without SOCD, both keys count when both are down.</p>`;
+  document.querySelectorAll("[data-socdpick]").forEach((bt) => bt.addEventListener("click", () => {
+    const x = socdAll[+bt.dataset.socdpick];
+    sel = new Set([x.a, x.b]); lastClick = x.b; paintKeys(); fillKeyPanel(); drawSocd();
+  }));
+  document.querySelectorAll("[data-socddel]").forEach((bt) => bt.addEventListener("click", async () => {
+    const x = socdAll[+bt.dataset.socddel];
+    await kb.socdSet(profile, x.a, x.b, SOCD.NONE);
+    await loadProfile();
+    status(`SOCD removed from ${keyName(x.a)} + ${keyName(x.b)}.`, "ok");
+  }));
+}
+document.querySelectorAll("input[name=prio]").forEach((r) => r.addEventListener("change", drawSocd));
+$("socdsave").addEventListener("click", async () => {
+  const [a, b] = socdPair();
+  const mode = +document.querySelector("input[name=prio]:checked").value;
+  let r = await kb.socdSet(profile, a, b, mode);
+  if (r.result === SOCD_RESULT.IN_OTHER_PAIR) {
+    const [x, y] = r.clash;
+    if (!confirm(`${keyName(a === x || a === y ? a : b)} is already in the SOCD pair ${keyName(x)} + ${keyName(y)}. A key can only be in one pair, so any pair using ${keyName(a)} or ${keyName(b)} will be removed. Go ahead?`)) return;
+    r = await kb.socdSet(profile, a, b, mode, true);
+  }
+  if (r.result === SOCD_RESULT.IN_OTHER_AK) return status(`${keyName(r.clash[0])} already has another advanced key (set in hmkconf). Remove it there first.`, "bad");
+  if (r.result === SOCD_RESULT.NO_SLOT) return status("Every advanced key slot is in use (32). Remove a pair first.", "bad");
+  if (r.result !== SOCD_RESULT.OK) return status("The keyboard refused that pair.", "bad");
+  await loadProfile();
+  const now = socdAll.find((x) => x.a === a && x.b === b);
+  status(`Saved: ${keyName(a)} + ${keyName(b)}, ${now ? socdText(now) : ""} (profile ${profile + 1}).`, "ok");
+});
+$("socdoff").addEventListener("click", async () => {
+  const [a, b] = socdPair();
+  await kb.socdSet(profile, a, b, SOCD.NONE);
+  await loadProfile();
+  status(`SOCD removed from ${keyName(a)} + ${keyName(b)}.`, "ok");
+});
+
 // Key Print
 let kpRows = [];
 async function kpInfo() {
@@ -478,8 +594,17 @@ async function kpInfo() {
   $("kpstate").textContent = i.recording ? "Recording" : "Stopped";
   $("kptime").textContent = `${Math.floor(i.recordSeconds / 60)}:${String(i.recordSeconds % 60).padStart(2, "0")}`;
   $("kpstart").disabled = false; $("kpstop").disabled = !i.recording; $("kpread").disabled = false;
+  kpState = i;
+  const watched = soul.filter((x) => x && x.keyPrint).length;
+  $("kpbanner").className = "banner" + (i.recording ? " rec" : "");
+  $("kpbanner").innerHTML = i.recording
+    ? `<b>Recording now</b> (${$("kptime").textContent}), watching ${watched} keys. Your keys keep working exactly as set: Rapid Trigger, Intent Trigger, Ultra Click, SOCD and dead zones all stay on while it records.`
+    : `<b>Not recording.</b> Your keys work exactly as set. Key Print only watches while a recording runs, and changes nothing until you press <i>Use the suggestions</i>.`;
+  paintOnNow();
   return i;
 }
+// Keep the Key Print status fresh (recording time) while connected
+setInterval(() => { if (kb && !liveOn && kpState.recording) kpInfo().catch(() => {}); }, 2000);
 $("kpstart").addEventListener("click", async () => {
   if (!confirm("Start a new recording? The last one's numbers are cleared.")) return;
   await kb.keyPrint(true); await kpInfo(); status("Key Print is recording. Play or type normally.", "ok");
@@ -532,7 +657,7 @@ function drawPairs() {
     const [i, mode] = b.dataset.socd.split(":").map(Number);
     try {
       const w = await kb.applySocd(profile, i, mode);
-      socdNow = await kb.socdState(profile); paintKeys();
+      await loadProfile();
       status(`${keyName(pairData[i].a)} and ${keyName(pairData[i].b)}: ${["SOCD off", "last input wins", "deeper key wins"][w]} (profile ${profile + 1}).`, "ok");
     } catch { status("Save the pairs first, and check that there is a free advanced key slot.", "bad"); }
   }));
@@ -612,7 +737,8 @@ async function loadProfile() {
   soul = await kb.soulKeys(profile);
   keymap[0] = await kb.keymap(profile, 0);
   socdNow = await kb.socdState(profile);
-  paintKeys(); fillKeyPanel();
+  socdAll = await kb.socdList(profile);
+  paintKeys(); fillKeyPanel(); drawSocd();
 }
 async function start(transport, isPretend) {
   kb = new Keyboard(transport, N);
@@ -649,7 +775,7 @@ if ("hid" in navigator) navigator.hid.getDevices().then(async (ds) => {
   const d = ds.find((x) => x.vendorId === USB.vendorId && x.productId === USB.productId && x.collections.some((c) => c.usagePage === USB.usagePage));
   if (d) start(await webHidTransport(d), false).catch((e) => status(e.message, "bad"));
 });
-paintKeys(); drawPairs(); showMode();
+paintKeys(); drawPairs(); showMode(); drawSocd();
 </script>
 </body>
 </html>

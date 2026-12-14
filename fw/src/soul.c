@@ -119,6 +119,8 @@ enum {
   SOUL_CMD_APPLY_SOCD,
   SOUL_CMD_LIVE,
   SOUL_CMD_SOCD_STATE,
+  SOUL_CMD_SOCD_SET,
+  SOUL_CMD_SOCD_LIST,
 };
 
 #define KEYS_PER_PACKET 10
@@ -132,66 +134,158 @@ static void put16(uint8_t *p, uint32_t v) {
   p[1] = (uint8_t)(v >> 8);
 }
 
-// Write (or remove) a Null Bind (SOCD) advanced key for a Key Print pair, on
-// the base layer. Reuses the pair's existing Null Bind, else the first free
-// advanced key slot.
+//--------------------------------------------------------------------+
+// SOCD = libhmk Null Bind on the base layer
+//--------------------------------------------------------------------+
+
+// SOCD priorities as the app sends them (0-2 are also Key Print's advice)
+enum {
+  SOCD_OFF = 0,
+  SOCD_LAST = 1,   // last input wins
+  SOCD_DEEPER = 2, // the key pressed further wins
+  SOCD_FIRST = 3,  // the first key of the pair always wins
+  SOCD_SECOND = 4, // the second key of the pair always wins
+  SOCD_NEUTRAL = 5, // both pressed = neither
+  SOCD_OTHER = 6,  // (state only) a behaviour this app does not offer
+};
+
+// Results of a SOCD write
+enum {
+  SOCD_OK = 0,
+  SOCD_IN_OTHER_PAIR = 1, // a key is already in another SOCD pair
+  SOCD_IN_OTHER_AK = 2,   // a key already has another advanced key
+  SOCD_NO_SLOT = 3,       // every advanced key slot is in use
+  SOCD_BAD = 4,
+};
+
+static uint8_t socd_from_behavior(uint8_t behavior) {
+  switch (behavior) {
+  case NB_BEHAVIOR_LAST:
+    return SOCD_LAST;
+  case NB_BEHAVIOR_DISTANCE:
+    return SOCD_DEEPER;
+  case NB_BEHAVIOR_PRIMARY:
+    return SOCD_FIRST;
+  case NB_BEHAVIOR_SECONDARY:
+    return SOCD_SECOND;
+  case NB_BEHAVIOR_NEUTRAL:
+    return SOCD_NEUTRAL;
+  default:
+    return SOCD_OTHER;
+  }
+}
+
+static uint8_t socd_to_behavior(uint8_t mode) {
+  return mode == SOCD_DEEPER    ? NB_BEHAVIOR_DISTANCE
+         : mode == SOCD_FIRST   ? NB_BEHAVIOR_PRIMARY
+         : mode == SOCD_SECOND  ? NB_BEHAVIOR_SECONDARY
+         : mode == SOCD_NEUTRAL ? NB_BEHAVIOR_NEUTRAL
+                                : NB_BEHAVIOR_LAST;
+}
+
+static bool ak_uses(const advanced_key_t *ak, uint8_t key) {
+  return ak->key == key ||
+         (ak->type == AK_TYPE_NULL_BIND && ak->null_bind.secondary_key == key);
+}
+
+static bool ak_is_pair(const advanced_key_t *ak, uint8_t a, uint8_t b) {
+  return ak->type == AK_TYPE_NULL_BIND && ak->layer == 0 &&
+         ((ak->key == a && ak->null_bind.secondary_key == b) ||
+          (ak->key == b && ak->null_bind.secondary_key == a));
+}
+
+// Write (or with SOCD_OFF remove) the SOCD for keys a and b in a profile. The
+// first key is the Null Bind's primary key. A key can only be in one advanced
+// key per layer: with `replace` other SOCD pairs using a or b are removed,
+// else they are reported in `clash` and nothing changes. Other advanced keys
+// (tap-hold, macros...) on a or b are never touched.
+static uint8_t soul_write_socd(uint8_t profile, uint8_t a, uint8_t b,
+                               uint8_t mode, bool replace, uint8_t clash[2]) {
+  if (profile >= NUM_PROFILES || a >= NUM_KEYS || b >= NUM_KEYS || a == b ||
+      mode > SOCD_NEUTRAL)
+    return SOCD_BAD;
+  const advanced_key_t *aks = eeconfig->profiles[profile].advanced_keys;
+  uint32_t idx = NUM_ADVANCED_KEYS, free_idx = NUM_ADVANCED_KEYS;
+  uint32_t n_remove = 0;
+  uint8_t remove[NUM_ADVANCED_KEYS];
+  for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
+    const advanced_key_t *ak = &aks[i];
+    if (ak->type == AK_TYPE_NONE) {
+      if (free_idx == NUM_ADVANCED_KEYS)
+        free_idx = i;
+      continue;
+    }
+    if (ak_is_pair(ak, a, b)) {
+      idx = i;
+      continue;
+    }
+    // Removing a pair never touches anything else
+    if (mode == SOCD_OFF || ak->layer != 0 ||
+        !(ak_uses(ak, a) || ak_uses(ak, b)))
+      continue;
+    if (ak->type != AK_TYPE_NULL_BIND) {
+      clash[0] = ak->key;
+      clash[1] = 255;
+      return SOCD_IN_OTHER_AK;
+    }
+    if (!replace) {
+      clash[0] = ak->key;
+      clash[1] = ak->null_bind.secondary_key;
+      return SOCD_IN_OTHER_PAIR;
+    }
+    remove[n_remove++] = (uint8_t)i;
+  }
+  if (mode != SOCD_OFF && idx == NUM_ADVANCED_KEYS) {
+    idx = free_idx;
+    if (idx == NUM_ADVANCED_KEYS && n_remove)
+      idx = remove[--n_remove]; // reuse a slot we are clearing anyway
+    if (idx == NUM_ADVANCED_KEYS)
+      return SOCD_NO_SLOT;
+  }
+
+  const bool current = profile == eeconfig->current_profile;
+  if (current)
+    advanced_key_clear();
+  bool ok = true;
+  advanced_key_t ak;
+  memset(&ak, 0, sizeof(ak));
+  for (uint32_t i = 0; i < n_remove; i++)
+    ok &= EECONFIG_WRITE_N(profiles[profile].advanced_keys[remove[i]], &ak,
+                           sizeof(ak));
+  if (idx < NUM_ADVANCED_KEYS) {
+    if (mode != SOCD_OFF) {
+      ak.layer = 0;
+      ak.key = a;
+      ak.type = AK_TYPE_NULL_BIND;
+      ak.null_bind.secondary_key = b;
+      ak.null_bind.behavior = socd_to_behavior(mode);
+      ak.null_bind.bottom_out_point = 0;
+    }
+    ok &= EECONFIG_WRITE_N(profiles[profile].advanced_keys[idx], &ak,
+                           sizeof(ak));
+  }
+  if (current)
+    layout_load_advanced_keys();
+  return ok ? SOCD_OK : SOCD_BAD;
+}
+
+// SOCD for a Key Print pair slot, from Key Print's advice or a given mode
 static bool soul_apply_socd(uint8_t profile, uint8_t slot, uint8_t mode,
                             uint8_t *written) {
   if (profile >= NUM_PROFILES || slot >= SOUL_NUM_PAIRS)
-    return false;
-  const uint8_t a = soul_settings->pairs[slot][0];
-  const uint8_t b = soul_settings->pairs[slot][1];
-  if (a >= NUM_KEYS || b >= NUM_KEYS)
     return false;
   if (mode == KP_SOCD_UNKNOWN) {
     mode = kp_pair_socd(&soul_kp.pairs[slot]);
     if (mode == KP_SOCD_UNKNOWN)
       return false; // not enough recorded yet
   }
-  if (mode != KP_SOCD_NONE && mode != KP_SOCD_LAST && mode != KP_SOCD_DEEPER)
+  uint8_t clash[2];
+  if (soul_write_socd(profile, soul_settings->pairs[slot][0],
+                      soul_settings->pairs[slot][1], mode, false,
+                      clash) != SOCD_OK)
     return false;
-
-  const advanced_key_t *aks = eeconfig->profiles[profile].advanced_keys;
-  uint32_t idx = NUM_ADVANCED_KEYS, free_idx = NUM_ADVANCED_KEYS;
-  for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
-    if (aks[i].type == AK_TYPE_NULL_BIND && aks[i].layer == 0 &&
-        ((aks[i].key == a && aks[i].null_bind.secondary_key == b) ||
-         (aks[i].key == b && aks[i].null_bind.secondary_key == a))) {
-      idx = i;
-      break;
-    }
-    if (aks[i].type == AK_TYPE_NONE && free_idx == NUM_ADVANCED_KEYS)
-      free_idx = i;
-  }
-  if (idx == NUM_ADVANCED_KEYS) {
-    if (mode == KP_SOCD_NONE) {
-      *written = KP_SOCD_NONE; // nothing to remove
-      return true;
-    }
-    idx = free_idx;
-  }
-  if (idx == NUM_ADVANCED_KEYS)
-    return false; // every advanced key slot is in use
-
-  advanced_key_t ak;
-  memset(&ak, 0, sizeof(ak));
-  if (mode != KP_SOCD_NONE) {
-    ak.layer = 0;
-    ak.key = a;
-    ak.type = AK_TYPE_NULL_BIND;
-    ak.null_bind.secondary_key = b;
-    ak.null_bind.behavior =
-        mode == KP_SOCD_DEEPER ? NB_BEHAVIOR_DISTANCE : NB_BEHAVIOR_LAST;
-    ak.null_bind.bottom_out_point = 0;
-  }
-  if (profile == eeconfig->current_profile)
-    advanced_key_clear();
-  const bool ok = EECONFIG_WRITE_N(profiles[profile].advanced_keys[idx], &ak,
-                                   sizeof(ak));
-  if (profile == eeconfig->current_profile)
-    layout_load_advanced_keys();
   *written = mode;
-  return ok;
+  return true;
 }
 
 bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
@@ -348,8 +442,8 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // KP_SOCD_UNKNOWN = use Key Print's advice; out: [1] what was written
     return soul_apply_socd(in[1], in[2], in[3], &out[1]);
   case SOUL_CMD_SOCD_STATE: {
-    // in: [1] profile; out: per pair [2 x key, SOCD on the keyboard now:
-    // 0 off, 1 last input wins, 2 deeper key wins, 3 another Null Bind]
+    // in: [1] profile; out: per Key Print pair [2 x key, SOCD on the keyboard
+    // now: SOCD_OFF..SOCD_OTHER]
     const uint8_t profile = in[1];
     if (profile >= NUM_PROFILES)
       return false;
@@ -357,20 +451,49 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++) {
       const uint8_t a = soul_settings->pairs[p][0];
       const uint8_t b = soul_settings->pairs[p][1];
-      uint8_t state = 0;
+      uint8_t state = SOCD_OFF;
       for (uint32_t i = 0; a < NUM_KEYS && b < NUM_KEYS && i < NUM_ADVANCED_KEYS; i++)
-        if (aks[i].type == AK_TYPE_NULL_BIND && aks[i].layer == 0 &&
-            ((aks[i].key == a && aks[i].null_bind.secondary_key == b) ||
-             (aks[i].key == b && aks[i].null_bind.secondary_key == a))) {
-          state = aks[i].null_bind.behavior == NB_BEHAVIOR_LAST       ? 1
-                  : aks[i].null_bind.behavior == NB_BEHAVIOR_DISTANCE ? 2
-                                                                      : 3;
+        if (ak_is_pair(&aks[i], a, b)) {
+          state = socd_from_behavior(aks[i].null_bind.behavior);
+          // stored the other way round: first / second key swap
+          if (aks[i].key == b && (state == SOCD_FIRST || state == SOCD_SECOND))
+            state = state == SOCD_FIRST ? SOCD_SECOND : SOCD_FIRST;
           break;
         }
       out[1 + p * 3] = a;
       out[2 + p * 3] = b;
       out[3 + p * 3] = state;
     }
+    return true;
+  }
+  case SOUL_CMD_SOCD_SET:
+    // in: [1] profile [2] first key [3] second key [4] SOCD_OFF..SOCD_NEUTRAL
+    // [5] 1 = take a or b out of any other SOCD pair
+    // out: [1] result [2..3] the clashing pair (or key, 255)
+    out[2] = out[3] = 255;
+    out[1] = soul_write_socd(in[1], in[2], in[3], in[4], in[5] == 1, &out[2]);
+    return true;
+  case SOUL_CMD_SOCD_LIST: {
+    // in: [1] profile [2] offset; out: [1] pairs in all [2] in this packet,
+    // then up to 20 x (first key, second key, SOCD mode), base layer only
+    const uint8_t profile = in[1], offset = in[2];
+    if (profile >= NUM_PROFILES)
+      return false;
+    const advanced_key_t *aks = eeconfig->profiles[profile].advanced_keys;
+    uint8_t total = 0, n = 0;
+    for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
+      if (aks[i].type != AK_TYPE_NULL_BIND || aks[i].layer != 0)
+        continue;
+      if (total >= offset && n < 20) {
+        out[3 + n * 3] = aks[i].key;
+        out[4 + n * 3] = aks[i].null_bind.secondary_key;
+        out[5 + n * 3] = socd_from_behavior(aks[i].null_bind.behavior);
+        n++;
+      }
+      total++;
+    }
+    out[1] = total;
+    out[2] = n;
     return true;
   }
   case SOUL_CMD_LIVE: {

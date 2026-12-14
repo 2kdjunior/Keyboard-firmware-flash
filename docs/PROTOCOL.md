@@ -18,9 +18,16 @@ unless noted.
 | C6 | Apply | profile, 9-byte key bitmap, bit0 = also turn Intent on | keys changed |
 | C7 | Pairs | 0 get / 1 set + 4 x (a, b) | 4 x 11 bytes: a, b, changes u16, overlaps u16, avg overlap ms u16, avg gap ms u16, SOCD advice |
 | C8 | Reset Soul settings | - | - |
-| C9 | Apply SOCD | profile, pair slot, mode (0 off, 1 last input, 2 deeper key, 255 = advice) | mode written |
+| C9 | Apply SOCD | profile, pair slot, mode (0 off, 1 last input, 2 deeper key, 3-5 as CC, 255 = advice) | mode written (refused on a clash) |
 | CA | Live | offset | up to 31 x (travel, bits: 0 pressed, 1 by intent, 2 moving fast, 3 bump guard) |
-| CB | SOCD state | profile | 4 x (a, b, SOCD on the keyboard now: 0 off, 1 last input wins, 2 deeper key wins, 3 another Null Bind) |
+| CB | SOCD state | profile | 4 x (a, b, SOCD on the keyboard now for each Key Print pair, mode as CC; 6 = a behaviour set elsewhere) |
+| CC | Set SOCD | profile, first key, second key, mode (0 off, 1 last key pressed wins, 2 deeper key wins, 3 first key wins, 4 second key wins, 5 neither), replace (1 = take the keys out of other pairs) | result (0 ok, 1 a key is in another pair, 2 a key has another advanced key, 3 no free slot, 4 bad input), clashing pair |
+| CD | List SOCD | profile, offset | total, count, then up to 20 x (first key, second key, mode) |
+
+SOCD is a libhmk Null Bind on layer 0 (first key = primary). A key can be in one advanced
+key per layer, so a pair that shares a key with another pair clashes; with replace the
+other pairs using either key are removed. Other advanced keys (tap-hold, macros) are never
+touched. 32 advanced key slots per profile.
 
 Rapid Trigger lives in libhmk's actuation map (rt down, rt up). A key can have Rapid
 Trigger and Intent Trigger (or Ultra Click) at once: Intent Trigger decides the first
