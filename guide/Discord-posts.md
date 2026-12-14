@@ -1,0 +1,233 @@
+# Discord posts for the Soul HE guide
+
+Post them in this order. Each post: paste the text, then attach the pictures listed (from the `images` folder). Replace DOWNLOAD_LINK in post 1 with your download link.
+
+---
+
+## Post 1 (1294 characters)
+
+Attach: none
+
+```
+# Soul HE: the full guide
+Soul HE is a Windows program for **MadLions Hall effect keyboards**. It installs the **Soul firmware** on your keyboard and lets you set it up:
+- Rapid Trigger
+- Intent Trigger and Ultra Click
+- Lowest point mode and Key Print
+- SOCD and game keys
+
+Your keyboard's own MadLions firmware is saved first, and one button puts it back, so nothing is permanent.
+
+**Which keyboards work**
+- **MADLIONS MAD68 HE Limited**: ready, installs in one click.
+- **Other MadLions V1 boards** (MAD68 HE / RGB / Ultra, MAD60 HE family): Soul is built for your exact keyboard from its own stock firmware (see the auto-build post).
+- **MadLions V2 boards and other brands**: not yet. The program tells you what it found.
+
+**Before you start**
+- Plug the keyboard in **with its cable**, not wireless.
+- Keep a mouse or second keyboard handy: the keyboard stops typing for a few seconds while installing.
+- **Never unplug it while the progress bar is moving.**
+
+**1. Download and open**
+1. Download **Soul-HE-2.8.1.exe**: DOWNLOAD_LINK
+2. Double-click it. Nothing gets installed: the program is the one file.
+3. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. The program isn't code-signed yet.
+
+Everything it saves goes in **Documents\Soul HE**.
+```
+
+---
+
+## Post 2 (512 characters)
+
+Attach: images/01-keyboard-found.png, images/02-stock-saved-install.png, images/03-installing.png
+
+```
+**2. Install Soul (MAD68 HE Limited)**
+**Step 1.** Plug the keyboard in. The program finds it by itself and shows:
+- whether Soul can go on it
+- the settings the keyboard has right now
+
+**Step 2.** Press **Save the stock firmware first**. Your keyboard's own firmware is saved in `Documents\Soul HE\stock-backup`. This file is your way back, so always do this first.
+
+**Step 3.** Press **Install Soul 68 HE 2.06**. The keyboard switches to update mode and the bar fills up in under a minute. **Don't unplug it.**
+```
+
+---
+
+## Post 3 (409 characters)
+
+Attach: images/04-bring-settings-across.png, images/05-settings-brought-across.png
+
+```
+**Step 4. Bring your settings across**
+When the install is done, the program offers to copy over what you had in the MadLions software:
+- actuation
+- Rapid Trigger
+- dead zones
+- SOCD
+- remapped keys
+
+Press **Bring them across** (or **Undo** if you change your mind).
+
+The sidebar on the left now opens every page. The box at the bottom left shows your keyboard, its firmware and which profile you're editing.
+```
+
+---
+
+## Post 4 (688 characters)
+
+Attach: images/06-quick-setups.png, images/07-on-the-keyboard-now.png
+
+```
+**3. The fast way: Quick setups** (on Home)
+One click sets the whole profile, and each setup has an **Undo** button.
+- **Competitive**: Rapid Trigger and Intent Trigger on every key. Fast presses fire shallow, resting fingers don't. (Soul starts with this on.)
+- **Movement keys**: Ultra Click and Rapid Trigger on W A S D. A + D and W + S set to "last key pressed wins".
+- **Lowest point**: every key fires at 0.10 mm when you press it on purpose, and learns your misclicks while you play.
+- **Typing**: 1.50 mm on every key, with Rapid Trigger and Intent Trigger off.
+
+**On the keyboard now** is read back from the keyboard after every save, so if it says something is on, it really is.
+```
+
+---
+
+## Post 5 (1027 characters)
+
+Attach: images/08-performance-pick-keys.png, images/09-performance-settings.png, images/10-pick-by-pressing.png
+
+```
+**4. Fine-tune keys (Performance)**
+**1. Pick keys** on the picture:
+- Click a key to pick it, or shift-click to pick a run of keys.
+- Use the **W A S D / All keys / None** buttons.
+- Turn on **Pick by pressing** and press keys on your real keyboard.
+
+Each key shows where it fires (top number) and its Rapid Trigger distance (blue number).
+
+**2. How a press fires** (pick one):
+- **Actuation point**: one depth for every press.
+- **Intent Trigger**: a fast, deliberate press fires shallow, while a resting or slowly sinking finger has to reach the actuation point. No more misclicks.
+- **Ultra Click**: Intent Trigger with the shallow point locked at 0.10 mm.
+
+**3. Rapid Trigger** decides when the key lets go and presses again. It works with all three.
+
+**4. Save:** press **Save to the keyboard** or **Ctrl+S**. The bar at the bottom lights up when something isn't saved, and **Discard changes** throws edits away.
+
+Tip: **Precision** (Standard / High / Ultra) makes the sliders finer. Hover a key to see everything it has.
+```
+
+---
+
+## Post 6 (561 characters)
+
+Attach: images/11-lowest-point-mode.png
+
+```
+**5. Let the keyboard learn you: Lowest point mode** (Key Print page)
+Lowest point mode lets you play on the lowest actuation point without setting keys one by one. Turn on the **Lowest point mode** switch.
+- Every key fires at **0.10 mm** when you press it on purpose.
+- A press that only brushes a key makes that key a little stricter.
+- A run of clean presses loosens it again.
+- A finger resting on a key sets its top dead zone.
+
+There's nothing to record or apply: it learns while you play and keeps what it learned. **Forget what it learned** starts over.
+```
+
+---
+
+## Post 7 (714 characters)
+
+Attach: images/12-your-print.png, images/13-auto-optimise.png
+
+```
+**Recordings, Your print and Auto optimise** (Key Print page)
+1. Press **Start a new recording**. Your settings stay exactly as they are while it records.
+2. Play normally for 5 to 10 minutes.
+3. Press **Stop**.
+
+**Your print** then shows:
+- your hand type
+- a curve of how you press
+- suggestions, each with an **Apply** button (for example "Protect Q, E from misclicks")
+
+**Auto optimise** tunes your movement keys in one press. It sets actuation, Rapid Trigger, Intent Trigger, dead zones, Ultra Click and SOCD from how you actually strafe. **Undo auto optimise** puts everything back.
+
+Key Print keeps no record of what you type, only numbers about how keys move, and they're gone when you unplug the keyboard.
+```
+
+---
+
+## Post 8 (890 characters)
+
+Attach: images/14-game-keys.png, images/15-socd.png, images/16-test-keys.png
+
+```
+**Game keys, SOCD and Test keys**
+**Game keys** (each is off until you turn it on):
+- **Quick Stop**: let go of A and the keyboard taps D for a moment, so you stop dead instead of sliding.
+- **Multi-tap**: one press sends a key several times, for loot or a use key.
+- **Full press adds a key**: push W all the way down and Shift joins in to sprint (or Ctrl to crouch).
+:warning: **Check your game's rules first.** Counter-Strike 2 kicks players for Quick Stop and SOCD-style tricks on official servers (Valve, August 2024).
+
+**SOCD:**
+1. Click two keys (for example A and D).
+2. Choose who wins when both are down: last key pressed, deeper key, one key always, or neither.
+3. Press **Save this pair**.
+
+**Test keys:** press **Start live view**, then press keys and watch them fill. If a key never fills, press **Recalibrate the keys** on the Keyboard page, with your hands off the keyboard.
+```
+
+---
+
+## Post 9 (686 characters)
+
+Attach: images/19-other-madlions-build.png, images/20-build-checks.png, images/21-key-test.png
+
+```
+**6. Other MadLions keyboards (auto-build)**
+For a MAD68 HE / RGB / Ultra or a MAD60 HE board:
+1. Plug it in.
+2. Press **Save its stock firmware**.
+3. Press **Build Soul for this keyboard**.
+
+The program reads your keyboard's wiring, lights and layout out of its own stock firmware and checks every table against the others. If anything doesn't add up, it says what and **installs nothing**. When everything agrees, press **Install Soul on it**.
+
+After the install, **press every key once**. Each one turns green on the picture.
+- If every key lit up where you pressed it, press **All keys work**.
+- If a key stays grey or the wrong key lights up, press **Put the stock firmware back**.
+```
+
+---
+
+## Post 10 (500 characters)
+
+Attach: images/18-put-stock-back.png, images/17-keyboard-page.png
+
+```
+**7. Going back to the stock MadLions firmware**
+**Easy way:** on **Home**, press **Put the stock MadLions firmware back** and pick your backup from `Documents\Soul HE\stock-backup`.
+
+**By hand:**
+1. Press **Open the MadLions updater** on the Keyboard page, or **hold Esc while you plug the keyboard in**.
+2. Load your stock backup file in the MadLions web updater (hub.f.gg).
+
+The keyboard also goes to the updater by itself if the Soul firmware ever crashes, hangs or fails to start twice in a row.
+```
+
+---
+
+## Post 11 (647 characters)
+
+Attach: none
+
+```
+**Questions**
+**Does it do 8000 Hz?** No. These boards' USB connection is limited to 1000 Hz by the chip itself.
+
+**I changed profile and my settings are gone.** Each profile has its own settings. The profile box at the bottom left picks which one you're editing. Switch the active profile on the keyboard with your profile key.
+
+**A key feels wrong.** On the **Keyboard** page, press **Recalibrate the keys** with your hands off the keyboard, then check it on **Test keys**.
+
+**Something went wrong during the install.** Unplug the keyboard, hold **Esc** and plug it back in. That opens the MadLions updater, where you can load your stock backup.
+```

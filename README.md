@@ -5,6 +5,8 @@ Soul firmware can go on it, and installs it (or puts the stock firmware back) by
 
 ## Download
 
+**New here? Read the [step-by-step guide with pictures](guide/Soul-HE-guide.md)** (also as a [PDF](guide/Soul-HE-guide.pdf)).
+
 The program is on the [Releases](../../releases) page: `Soul-HE-<version>.exe`.
 It is one file: double-click it, nothing is installed. It is too big (110 MB) to keep in
 the repository itself, because GitHub only takes files up to 100 MB there.
@@ -33,13 +35,14 @@ the first time: **More info -> Run anyway**.
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
   its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
   the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
-  yourself; if you ever do, `copy /b Soul-HE-2.8.0.exe.part1 + Soul-HE-2.8.0.exe.part2 Soul-HE-2.8.0.exe`
+  yourself; if you ever do, `copy /b Soul-HE-2.8.1.exe.part1 + Soul-HE-2.8.1.exe.part2 Soul-HE-2.8.1.exe`
   on Windows joins them.
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
+| 2.8.1 | `dc64d674a53657e273a765595fd1333a15b5602f560917d3501c40f27fb067ea` |
 | 2.8.0 | `3ece82d63b610097fd77105b462d8e38f1ff93e0f9a52e5b8ec60878e7af4682` |
 | 2.7.0 | `7f4fce3654d3ddbbe601aa13cf11d0a3aa352e7801edf19bd28a6d4fc15ed2ea` |
 | 2.6.0 | `2310b7f0f2dea55324924e709678e3be6c1b2668732762678249fd6df3f74bb5` |
