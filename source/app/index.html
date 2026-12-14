@@ -1,0 +1,2167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soul 68 HE</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root { --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --text:#e8eaf0; --dim:#9aa3b2; --accent:#7c9cff; --ok:#5fd08a; --bad:#ff7b7b; --warn:#f1c466; --intent:#b48cff; --ultra:#ff9ad5; --key:#1f2430; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, "Segoe UI", sans-serif; }
+  .app { display:grid; grid-template-columns:236px minmax(0, 1fr); min-height:100vh; }
+  aside.side { position:sticky; top:0; height:100vh; overflow-y:auto; background:#0b0d12; border-right:1px solid var(--line); display:flex; flex-direction:column; padding:18px 12px 14px; gap:6px; }
+  .brand { display:flex; gap:10px; align-items:center; padding:0 6px 14px; }
+  .brand img { width:36px; height:36px; flex:none; }
+  .brand small { display:block; color:var(--dim); font-size:12px; font-weight:400; }
+  main { max-width:1100px; width:100%; padding:0 28px 96px; }
+  .topbar { position:sticky; top:0; z-index:20; background:var(--bg); display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:18px 0 10px; border-bottom:1px solid var(--line); margin-bottom:12px; }
+  .topbar .pagehead { flex:1; min-width:240px; }
+  .topbar .pagehead b { font-size:20px; display:block; }
+  .topbar .pagehead span { color:var(--dim); font-size:13px; }
+  h1 { font-size:17px; margin:0; line-height:1.2; }
+  h2 { font-size:15px; margin:0 0 12px; color:var(--dim); font-weight:600; }
+  h3 { font-size:16px; margin:0 0 10px; }
+  p.note { color:var(--dim); margin:0 0 12px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:14px; }
+  .row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:10px; }
+  .row > label:first-child { width:210px; color:var(--dim); }
+  .row:last-child { margin-bottom:0; }
+  input[type=number], select { background:#0f1218; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; width:96px; }
+  select.wide { width:240px; }
+  input[type=range] { width:220px; accent-color:var(--accent); }
+  input:focus-visible, select:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  button { background:#232836; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 14px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:var(--accent); }
+  button.primary { background:var(--accent); color:#0b0e14; border-color:var(--accent); font-weight:600; }
+  button.small { padding:4px 10px; font-size:13px; }
+  button.danger:hover:not(:disabled) { border-color:var(--bad); }
+  button:disabled { opacity:.45; cursor:default; }
+  #status { min-height:22px; margin:0 0 14px; color:var(--dim); }
+  #status.ok { color:var(--ok); } #status.bad { color:var(--bad); }
+  .spacer { flex:1; }
+  .tabs { display:flex; flex-direction:column; gap:2px; margin:0; }
+  .tabs button { display:flex; align-items:center; gap:11px; border:0; border-radius:8px; background:transparent; color:var(--dim); padding:9px 10px; text-align:left; position:relative; }
+  .tabs button svg { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .tabs button:hover:not(:disabled) { background:#161a24; color:var(--text); }
+  .tabs button[aria-selected=true] { background:#1c2234; color:var(--text); font-weight:600; }
+  .tabs button[aria-selected=true]::before { content:""; position:absolute; left:-12px; top:8px; bottom:8px; width:3px; border-radius:0 3px 3px 0; background:var(--accent); }
+  .tabs .navsep { height:1px; background:var(--line); margin:8px 6px; }
+  .devpill { margin-top:auto; border:1px solid var(--line); border-radius:10px; padding:10px 12px; font-size:13px; }
+  .devpill .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--dim); margin-right:6px; vertical-align:1px; }
+  .devpill.on .dot { background:var(--ok); box-shadow:0 0 0 3px #5fd08a22; }
+  .devpill.fake .dot { background:var(--warn); }
+  .devpill b { font-size:13px; }
+  .devpill small { display:block; color:var(--dim); margin:2px 0 8px; }
+  .devpill select { width:100%; }
+  @media (max-width: 1100px) {
+    .app { grid-template-columns:64px minmax(0, 1fr); }
+    aside.side { padding:14px 8px; }
+    .brand { padding:0 4px 10px; justify-content:center; } .brand div, .tabs button span, .devpill small, .devpill b, .devpill label { display:none; }
+    .tabs button { justify-content:center; padding:10px 0; }
+    .devpill { padding:8px 4px; text-align:center; } .devpill select { padding:4px 2px; font-size:12px; }
+  }
+  #kbsec .kbscroll { overflow-x:auto; padding-bottom:4px; }
+  .selbar .picked { color:var(--text); font-weight:600; }
+  button.toggle[aria-pressed=true] { background:#20402d; border-color:var(--ok); color:var(--text); }
+  .savebar { position:sticky; bottom:0; z-index:10; display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:14px -16px -16px; padding:12px 16px; background:var(--panel); border-top:1px solid var(--line); border-radius:0 0 10px 10px; }
+  .savebar.dirty { border-top-color:var(--accent); box-shadow:0 -8px 24px #0008; }
+  .savebar.dirty #savenote { color:var(--warn); font-weight:600; }
+  .steps { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; margin-bottom:14px; }
+  .step { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:var(--panel); }
+  .step b { display:flex; align-items:center; gap:8px; }
+  .step b i { font-style:normal; width:22px; height:22px; border-radius:50%; display:inline-grid; place-items:center; font-size:12px; background:#232a3d; color:var(--accent); flex:none; }
+  .step small { display:block; color:var(--dim); margin-top:4px; }
+  .step.done b i { background:var(--ok); color:#0b0e14; } .step.now { border-color:var(--accent); }
+  .presets { display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; }
+  .preset { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:#151820; display:flex; flex-direction:column; gap:6px; }
+  .preset b { font-size:15px; } .preset small { color:var(--dim); flex:1; }
+  .preset button { align-self:flex-start; }
+  .preset.used { border-color:#2f5a41; }
+  [data-panel=home] { display:flex; flex-direction:column; }
+  body.connected #home { order:5; }
+  details.how { margin-top:10px; } details.how > div, details.how > p { margin-top:8px; }
+  .kb { position:relative; margin:4px auto 10px; user-select:none; }
+  .k { position:absolute; background:var(--key); border:1px solid var(--line); border-radius:6px; overflow:hidden; cursor:pointer; padding:3px 5px; font-size:11px; line-height:1.15; }
+  .k:hover { border-color:var(--accent); }
+  .k.sel { outline:2px solid var(--accent); outline-offset:-2px; }
+  .k .lab { position:relative; z-index:1; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
+  .k .sub { position:relative; z-index:1; color:var(--dim); font-size:10px; font-variant-numeric:tabular-nums; }
+  .k .fill { position:absolute; left:0; right:0; bottom:0; height:0; background:#2d3a63; }
+  .k.down .fill { background:#2f6a49; }
+  .k.intentfire .fill { background:#5a3f8f; }
+  .k.m-intent { border-color:#5b4590; } .k.m-ultra { border-color:#8f4572; } .k.m-rt { border-color:#3c5a92; }
+  .k .marks { position:absolute; right:4px; bottom:5px; display:flex; gap:2px; z-index:1; }
+  .k .marks i { width:6px; height:6px; border-radius:50%; display:none; }
+  .k.m-rt .marks .d-rt { display:block; background:var(--accent); }
+  .k.m-intent .marks .d-it { display:block; background:var(--intent); }
+  .k.m-ultra .marks .d-it { display:block; background:var(--ultra); }
+  .k.m-socd .marks .d-so { display:block; background:var(--warn); }
+  .flow { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:8px; margin:4px 0 12px; counter-reset:step; }
+  .flow div { border-left:3px solid var(--line); padding:2px 10px; font-size:13px; color:var(--dim); }
+  .flow div b { color:var(--text); display:block; font-size:14px; }
+  .flow div b::before { counter-increment:step; content:counter(step) ". "; color:var(--accent); }
+  .banner { border-radius:8px; padding:10px 12px; margin-bottom:12px; border:1px solid var(--line); }
+  .banner.rec { border-color:#2f5a41; color:var(--ok); }
+  .banner b { color:var(--text); }
+  .auto { border:1px solid #3a4670; background:#151a28; border-radius:10px; padding:12px 14px; margin:12px 0; }
+  .auto h4 { margin:0 0 4px; font-size:15px; }
+  .auto ul { margin:8px 0 0; padding-left:18px; color:var(--dim); font-size:13px; }
+  .auto ul b { color:var(--text); font-weight:600; }
+  .prio { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:8px; margin:8px 0 12px; }
+  .socdlist .pair { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .socdlist .pair b { min-width:110px; }
+  .onnow { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:12px; }
+  .onbox { border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .onbox b { display:block; font-size:14px; }
+  .onbox span { color:var(--dim); font-size:13px; font-variant-numeric:tabular-nums; }
+  .onbox b::before { content:""; display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; vertical-align:1px; border:1.5px solid var(--dim); }
+  .onbox.yes { border-color:#2f5a41; } .onbox.yes b::before { background:var(--ok); border-color:var(--ok); }
+  .onbox.part { border-color:#6a5a2c; } .onbox.part b::before { background:var(--warn); border-color:var(--warn); }
+  .k[title] { cursor:pointer; }
+  .legend { display:flex; gap:16px; flex-wrap:wrap; color:var(--dim); font-size:13px; }
+  .legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
+  .selbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:6px; color:var(--dim); font-size:13px; }
+  .modes { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:14px; }
+  .mode { border:1px solid var(--line); border-radius:10px; padding:10px 12px; cursor:pointer; }
+  .mode input { margin-right:8px; }
+  .mode b { font-size:15px; }
+  .mode small { display:block; color:var(--dim); margin-top:2px; }
+  .mode.on { border-color:var(--accent); background:#1c2130; }
+  .val { font-variant-numeric:tabular-nums; min-width:80px; }
+  .grp { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; font-size:13px; }
+  th, td { text-align:right; padding:4px 6px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align:left; }
+  th { color:var(--dim); font-weight:600; }
+  td { white-space:nowrap; }
+  .k .sub2 { display:block; position:relative; z-index:1; color:var(--accent); font-size:9px; font-variant-numeric:tabular-nums; line-height:1; }
+  .k.m-lp .marks .d-it { display:block; background:var(--ok); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:10px; margin-top:10px; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; background:#151820; }
+  .card h4 { margin:0 0 2px; font-size:15px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .card p { margin:2px 0 8px; color:var(--dim); font-size:13px; }
+  .card.on { border-color:#2f5a41; }
+  .card .row { margin:6px 0; flex-wrap:nowrap; gap:8px; }
+  .card .row > label:first-child { width:96px; flex:none; }
+  .card .row input[type=range] { flex:1; min-width:0; }
+  .card .row .val { min-width:56px; text-align:right; }
+  .card label.row { color:var(--text); cursor:pointer; }
+  .card label.row input { flex:none; }
+  .card select { width:auto; max-width:100%; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; background:transparent; padding:4px 12px; font-size:13px; }
+  .seg button[aria-pressed=true] { background:#2a3350; color:var(--text); }
+  .switch { display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-weight:600; }
+  .switch input { width:38px; height:20px; accent-color:var(--ok); }
+  .dna { display:grid; grid-template-columns:minmax(260px, 1.2fr) 1fr; gap:14px; align-items:start; }
+  .dna svg { width:100%; height:auto; display:block; }
+  .dna .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; text-align:center; font-size:12px; color:var(--dim); }
+  .dna .stats b { display:block; color:var(--text); font-size:14px; font-variant-numeric:tabular-nums; }
+  .sugg { display:flex; gap:10px; align-items:center; border-top:1px solid var(--line); padding:8px 0; }
+  .sugg div { flex:1; } .sugg small { display:block; color:var(--dim); }
+  .palette { display:flex; flex-wrap:wrap; gap:4px; max-height:220px; overflow:auto; margin-top:8px; }
+  .palette button { padding:3px 8px; font-size:12px; }
+  .lprows td, .lprows th { font-variant-numeric:tabular-nums; }
+  .chip { display:inline-block; border:1px solid var(--line); border-radius:999px; padding:0 8px; font-size:12px; color:var(--dim); margin-left:4px; }
+  .chip.ok { color:var(--ok); border-color:#2f5a41; } .chip.warn { color:var(--warn); border-color:#6a5a2c; } .chip.ultra { color:var(--ultra); border-color:#6a3656; }
+  .facts { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-bottom:12px; }
+  .fact { border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .fact b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
+  .fact span { color:var(--dim); font-size:13px; }
+  .pair { border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:10px; }
+  .hidden { display:none !important; }
+  .devs { display:grid; gap:10px; margin-bottom:10px; }
+  .dev { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .dev.ready { border-color:#2f5a41; } .dev.family, .dev.later { border-color:#6a5a2c; }
+  .dev h4 { margin:0 0 2px; font-size:16px; }
+  .dev .st { font-weight:600; margin:2px 0 6px; }
+  .dev.ready .st { color:var(--ok); } .dev.family .st, .dev.later .st { color:var(--warn); } .dev.no .st { color:var(--dim); }
+  .dev small { color:var(--dim); display:block; }
+  .k.tested { outline:2px solid var(--ok); outline-offset:-2px; }
+  #autolist li.bad { color:var(--bad, #e06c6c); } #autolist li.warn { color:var(--warn); }
+  .bar { height:10px; border-radius:6px; background:#0f1218; border:1px solid var(--line); overflow:hidden; margin:8px 0; }
+  .bar i { display:block; height:100%; width:0; background:var(--accent); transition:width .2s; }
+  .notice { border:1px solid #6a5a2c; color:var(--warn); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
+  details summary { cursor:pointer; color:var(--dim); }
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side">
+  <div class="brand"><img src="icon.svg" alt=""><div><h1>Soul 68 HE</h1><small>Hall effect keyboard setup</small></div></div>
+  <nav class="tabs" role="tablist" aria-label="Pages">
+    <button role="tab" data-tab="home" aria-selected="true" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Home</span></button>
+    <div class="navsep"></div>
+    <button role="tab" data-tab="keys" aria-selected="false" title="Performance" disabled><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Performance</span></button>
+    <button role="tab" data-tab="game" aria-selected="false" title="Game keys" disabled><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/></svg><span>Game keys</span></button>
+    <button role="tab" data-tab="print" aria-selected="false" title="Key Print" disabled><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-8 8v2M20 11a8 8 0 0 0-4-6.9M8 21a12 12 0 0 1-1-5v-5a5 5 0 0 1 10 0v2M12 11v5a10 10 0 0 0 2 6M17 17v1"/></svg><span>Key Print</span></button>
+    <button role="tab" data-tab="socd" aria-selected="false" title="SOCD" disabled><svg viewBox="0 0 24 24"><path d="M8 7H3l3-3M3 7l3 3M16 17h5l-3-3M21 17l-3 3"/><rect x="9" y="4" width="12" height="6" rx="2"/><rect x="3" y="14" width="12" height="6" rx="2"/></svg><span>SOCD</span></button>
+    <button role="tab" data-tab="keymap" aria-selected="false" title="Keymap" disabled><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span>Keymap</span></button>
+    <button role="tab" data-tab="light" aria-selected="false" title="Lighting" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Lighting</span></button>
+    <div class="navsep"></div>
+    <button role="tab" data-tab="live" aria-selected="false" title="Test keys" disabled><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Test keys</span></button>
+    <button role="tab" data-tab="board" aria-selected="false" title="Keyboard" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Keyboard</span></button>
+  </nav>
+  <div class="devpill" id="devpill"><span class="dot"></span><b id="devname">No keyboard</b><small id="devfw">Plug it in to start</small>
+    <label for="profile" style="color:var(--dim);font-size:12px">Profile</label>
+    <select id="profile" disabled></select></div>
+</aside>
+<main>
+  <div class="topbar">
+    <div class="pagehead"><b id="pagetitle">Home</b><span id="pagedesc">Your keyboard, what is on it now, and one-click setups.</span></div>
+    <button id="connect" class="primary">Connect the keyboard</button>
+    <button id="pretend">Try it with a pretend keyboard</button>
+  </div>
+  <p id="status">Not connected. Use Chrome or Edge. Your keyboard needs the Soul 68 HE firmware on it.</p>
+
+  <div data-panel="home">
+  <div class="steps" id="startsteps">
+    <div class="step now" id="step1"><b><i>1</i>Plug in your keyboard</b><small>The program finds it by itself and checks what it can do.</small></div>
+    <div class="step" id="step2"><b><i>2</i>Install Soul on it</b><small>One button below. Your stock firmware is saved first, and one button puts it back.</small></div>
+    <div class="step" id="step3"><b><i>3</i>Pick a quick setup</b><small>Then fine-tune keys in Performance, or let Key Print learn how you press.</small></div>
+  </div>
+  <section id="home" aria-labelledby="hometitle">
+    <h2 id="hometitle">Your keyboard</h2>
+    <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
+    <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
+      <h4 id="autotitle">Build Soul for this keyboard</h4>
+      <p class="note" style="margin:0" id="autowhat"></p>
+      <ul id="autolist"></ul>
+      <div class="row">
+        <button id="autoinstall" class="primary" disabled>Install Soul on it</button>
+        <label class="small" style="width:auto"><input type="file" id="autofile" accept=".bin" class="hidden"><button id="autopick" type="button">Use another stock file…</button></label>
+        <button id="autocancel">Close</button>
+      </div>
+    </section>
+    <div id="flashbox" class="hidden">
+      <b id="flashtitle">Installing</b>
+      <div class="bar"><i id="flashbar"></i></div>
+      <span id="flashtext" style="color:var(--dim)"></span>
+    </div>
+    <div class="row">
+      <button id="scan">Check again</button>
+      <label class="small" style="width:auto"><input type="file" id="fwfile" accept=".bin" class="hidden"><button id="fwpick" type="button">Install a firmware file…</button></label>
+      <details style="flex:1"><summary>Which keyboards work?</summary><div id="supported" style="margin-top:8px"></div></details>
+    </div>
+    <details id="getfw" style="margin-top:12px"><summary><b style="color:var(--text)">Get any keyboard's firmware file, and check if Soul can work on it</b></summary>
+      <p class="note" style="margin-top:8px">A keyboard can't hand its own firmware back: the chips lock their memory against reading, and makers' updaters only ever write. The file shows up when the maker's own updater page fetches it from the maker's server. This program opens that page in its own window and keeps a copy of every firmware file the page fetches or lists, then checks it.</p>
+      <div id="catcherrow" class="row hidden">
+        <select id="catchsite" style="max-width:340px">
+          <option value="https://hub.f.gg/">MadLions web updater (hub.f.gg)</option>
+          <option value="https://hub.atk.pro/">ATK / VXE hub (hub.atk.pro)</option>
+          <option value="https://hed.aulacn.com/">AULA HE web driver (hed.aulacn.com)</option>
+          <option value="">Another maker: type its web driver address</option>
+        </select>
+        <input id="catchurl" type="url" placeholder="https://..." class="hidden" style="width:260px">
+        <button id="catchopen" class="primary">Open the maker's page</button>
+      </div>
+      <p class="note hidden" id="catchhelp">In the window that opens, connect your keyboard the way the page asks and open its firmware or update screen; pressing <i>Check for updates</i> is usually enough. You don't have to install anything there. Each file caught shows up below with a verdict.</p>
+      <p class="note" id="catchweb">Catching files works in the Soul HE program. Here you can still check a file you already have.</p>
+      <div class="row"><label class="small" style="width:auto"><input type="file" id="checkfile" class="hidden"><button id="checkpick" type="button">Check a firmware file…</button></label></div>
+      <div id="caught"></div>
+    </details>
+  </section>
+
+  <div id="settings" class="hidden">
+  <section id="keytest" class="auto hidden" aria-labelledby="keytesttitle">
+    <h4 id="keytesttitle">Test every key</h4>
+    <p class="note" style="margin:0">Soul was set up for this keyboard from its own stock firmware. Press every key once: each one turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p>
+    <p style="margin:8px 0 0"><b id="keytestcount">0 keys seen</b></p>
+    <div class="row">
+      <button id="keytestdone" class="primary">All keys work</button>
+      <button id="keytestback" class="danger">Put the stock firmware back</button>
+    </div>
+  </section>
+  <section id="importbox" class="auto hidden" aria-labelledby="importtitle">
+    <h4 id="importtitle">Your MadLions settings</h4>
+    <p class="note" style="margin:0" id="importwhen"></p>
+    <ul id="importlist"></ul>
+    <div class="row" style="margin-top:10px">
+      <button id="importgo" class="primary">Bring them across</button>
+      <button id="importlater">Not now</button>
+      <button id="importundo" class="hidden">Undo</button>
+    </div>
+    <div id="importresult"></div>
+  </section>
+  <section aria-labelledby="presettitle">
+    <h2 id="presettitle">Quick setups</h2>
+    <p class="note">One click sets up the whole profile (profile <span class="profnum">1</span>). Each one can be undone, and you can fine-tune any key afterwards in Performance.</p>
+    <div class="presets">
+      <div class="preset" id="pr-comp"><b>Competitive</b><small>Rapid Trigger and Intent Trigger on every key. Fast presses fire shallow, resting fingers don't.</small><button id="bothall" class="primary" disabled>Use it</button></div>
+      <div class="preset" id="pr-move"><b>Movement keys</b><small>Ultra Click and Rapid Trigger on W A S D, and A + D, W + S set to "last key pressed wins".</small><button id="presetmove" disabled>Use it</button></div>
+      <div class="preset" id="pr-low"><b>Lowest point</b><small>Every key fires at 0.10 mm on purpose and learns your misclicks as you play. No per-key setup.</small><button id="presetlow" disabled>Use it</button></div>
+      <div class="preset" id="pr-type"><b>Typing</b><small>Every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off. Calm and predictable.</small><button id="presettype" disabled>Use it</button></div>
+    </div>
+    <div class="row hidden" id="presetundorow" style="margin-top:10px"><button id="presetundo">Undo</button><span class="note" id="presetundonote" style="margin:0"></span></div>
+  </section>
+  <section aria-labelledby="onnowtitle">
+    <h2 id="onnowtitle">On the keyboard now</h2>
+    <div class="onnow" id="onnow"><p class="note">Connect the keyboard (or the pretend one) to see what is on.</p></div>
+    <p class="note" style="margin:0">Read back from the keyboard after every save, so this is what the keyboard is really doing.</p>
+    <details class="how"><summary>How the settings fit together</summary>
+    <div class="flow" aria-label="How the settings work together">
+      <div><b>How a press fires</b>Each key uses one: actuation point, Intent Trigger or Ultra Click.</div>
+      <div><b>Rapid Trigger</b>Then decides when the key lets go and presses again. Works with all three.</div>
+      <div><b>SOCD</b>Only when both keys of a pair are down: decides which one the game gets.</div>
+      <div><b>Key Print</b>Only watches while it records. It never changes a key until you press <i>Auto optimise</i> or <i>Use the suggestions</i>.</div>
+    </div></details>
+  </section>
+  </div>
+  </div>
+  <div id="pages">
+
+  <section id="kbsec" class="hidden">
+    <div class="selbar">
+      <span id="selinfo">Click keys to pick them. Shift-click picks a run of keys.</span>
+      <span class="spacer"></span>
+      <button class="small toggle" id="presspick" aria-pressed="false" title="Press keys on your keyboard to pick them here">Pick by pressing</button>
+      <button class="small" data-sel="wasd">W A S D</button>
+      <button class="small" data-sel="all">All keys</button>
+      <button class="small" data-sel="none">None</button>
+    </div>
+    <div class="kbscroll"><div id="kb" class="kb"></div></div>
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>Rapid Trigger</span>
+      <span><i style="background:var(--intent)"></i>Intent Trigger</span>
+      <span><i style="background:var(--ultra)"></i>Ultra Click</span>
+      <span><i style="background:var(--ok)"></i>Lowest point mode</span>
+      <span><i style="background:var(--warn)"></i>SOCD pair</span>
+      <details style="flex-basis:100%"><summary>What the numbers on the keys mean</summary><p class="note" style="margin:6px 0 0">The top number is where a press fires (for Intent Trigger, a fast one), the blue one is Rapid Trigger, both in mm. Several dots: all of those are on. No dot: it presses at the actuation point. Hover a key to see all its settings.</p></details>
+    </div>
+  </section>
+
+  <!-- Key settings -->
+  <section data-panel="keys" class="hidden">
+    <h3 id="keystitle">Pick one or more keys above</h3>
+    <div class="banner hidden" id="lpkeynote"><b>Lowest point mode is on in this profile.</b> How a press fires is learned per key (see Key Print). Rapid Trigger, Continuous and the bottom dead zone below still apply.</div>
+    <div class="row"><label>Precision<br><small>slider steps</small></label><span class="seg" id="precision">
+      <button data-prec="6" aria-pressed="true">Standard</button><button data-prec="3" aria-pressed="false">High</button><button data-prec="1" aria-pressed="false">Ultra</button></span>
+      <small style="color:var(--dim)" id="precnote">0.1 mm steps</small></div>
+    <h2>How a press fires (pick one)</h2>
+    <div class="modes" id="modes">
+      <label class="mode"><input type="radio" name="mode" value="normal"><b>Actuation point</b><small>Every press fires at one depth.</small></label>
+      <label class="mode"><input type="radio" name="mode" value="intent"><b>Intent Trigger</b><small>A fast, deliberate press fires at a shallow point. A finger resting or sinking slowly has to reach the actuation point.</small></label>
+      <label class="mode"><input type="radio" name="mode" value="ultra"><b>Ultra Click</b><small>Intent Trigger with the shallow point locked at 0.10 mm.</small></label>
+    </div>
+    <h2>Letting go (works with any of the three)</h2>
+    <div class="modes">
+      <label class="mode" id="rtmode"><input type="checkbox" id="rton"><b>Rapid Trigger</b><small>Lets go the moment the key starts rising, presses again the moment it goes down. With Intent Trigger or Ultra Click, they decide the first press and Rapid Trigger does the rest.</small></label>
+    </div>
+    <div class="row"><label for="ap">Actuation point<br><small id="aplabel">where any press fires</small></label><input type="range" id="ap" min="1" max="250"><span class="val" id="apv"></span></div>
+    <div class="grp" id="rtgrp">
+      <div class="row"><label for="rtd">Press again after going down</label><input type="range" id="rtd" min="1" max="60"><span class="val" id="rtdv"></span></div>
+      <div class="row"><label for="rtu">Let go after rising</label><input type="range" id="rtu" min="1" max="60"><span class="val" id="rtuv"></span></div>
+      <div class="row" id="controw"><label for="cont">Continuous</label><input type="checkbox" id="cont"><small style="color:var(--dim)">Stays in Rapid Trigger until the key is all the way up.</small></div>
+      <p class="note hidden" id="contnote">With Intent Trigger, Rapid Trigger always stays on until the key is back near the top, so Continuous isn't needed.</p>
+    </div>
+    <div class="grp" id="itgrp">
+      <div class="row" id="itpointrow"><label for="itp">Intent point<br><small>where a fast press fires</small></label><input type="range" id="itp" min="1" max="80"><span class="val" id="itpv"></span></div>
+      <div class="row"><label for="its">Counts as fast from</label><input type="range" id="its" min="1" max="60"><span class="val" id="itsv"></span></div>
+      <div class="row" id="itlrow"><label for="itl">Quick lift to let go</label><input type="range" id="itl" min="1" max="60"><span class="val" id="itlv"></span></div>
+      <p class="note">A press has to be fast on two readings in a row (about half a millisecond), so one noisy reading never fires a key. If five or more keys move fast at the same moment (the desk was knocked), only the actuation point counts for 40 ms.</p>
+    </div>
+    <div class="grp">
+      <div class="row"><label for="tdz">Top dead zone</label><input type="range" id="tdz" min="0" max="80"><span class="val" id="tdzv"></span></div>
+      <div class="row"><label for="bdz">Bottom dead zone</label><input type="range" id="bdz" min="0" max="80"><span class="val" id="bdzv"></span></div>
+      <div class="row"><label for="kp">Key Print watches this key</label><input type="checkbox" id="kp"></div>
+    </div>
+    <div class="savebar" id="savebar"><button id="savekeys" class="primary" disabled>Save to the keyboard</button><button id="discard" class="hidden">Discard changes</button><span id="savenote" style="color:var(--dim)"></span><span class="spacer"></span><small style="color:var(--dim)">Ctrl+S saves</small></div>
+  </section>
+
+  <!-- Game keys -->
+  <section data-panel="game" class="hidden">
+    <h3>Game keys</h3>
+    <p class="note">Quick setups for games. Each one is off until you turn it on, and each works per profile (profile <span id="gameprof">1</span>).
+      Some games count one press that sends other keys as automation: <b>Counter-Strike 2 kicks players for Quick Stop and SOCD-style tricks on official servers</b> (Valve, August 2024). Check your game's rules before using Quick Stop or Multi-tap.</p>
+    <div class="cards">
+      <div class="card" id="cardprio"><h4>Key Priority <span class="chip warn">SOCD</span></h4><p>Which key wins when both of a pair are down (A and D, W and S).</p>
+        <div id="prionow" class="note"></div><div class="row"><button class="small" id="gotosocd">Set it up</button></div></div>
+      <div class="card" id="cardqs"><h4>Quick Stop <span class="chip">pairs</span></h4><p>Let go of A after moving and the keyboard taps D for a moment, so you stop dead instead of sliding (and the other way round). Same for W and S.</p>
+        <div id="qspairs"></div>
+        <div class="row"><label for="qsms">Tap length</label><input type="range" id="qsms" min="10" max="150" value="40"><span class="val" id="qsmsv">40 ms</span></div>
+        <div class="row"><button class="small primary" id="qssave" disabled>Save</button><span class="note" id="qscount"></span></div></div>
+      <div class="card" id="cardmt"><h4>Multi-tap <span class="chip">loot</span></h4><p>One press sends the key several times, for picking up loot or spamming a use key. Pick one key above (for example E).</p>
+        <div class="row"><label for="mtcount">Presses</label><input type="range" id="mtcount" min="2" max="8" value="4"><span class="val" id="mtcountv">4</span></div>
+        <div class="row"><label for="mtgap">Time between</label><input type="range" id="mtgap" min="5" max="50" value="15"><span class="val" id="mtgapv">15 ms</span></div>
+        <div class="row"><button class="small primary" id="mtadd" disabled>Add for the picked key</button></div><div id="mtlist"></div></div>
+      <div class="card" id="cardfp"><h4>Full press adds a key <span class="chip">depth</span></h4><p>Press the key normally and it does its own job; push it all the way down and a second key joins in: Sprint (Shift) on W, or Crouch (Ctrl) for a quiet walk. Pick one key above.</p>
+        <div class="row"><label for="fpkc">Adds</label><select id="fpkc"><option value="124">Shift (sprint)</option><option value="123">Ctrl (crouch)</option><option value="126">Alt</option><option value="44">Space (jump)</option></select></div>
+        <div class="row"><label for="fpdepth">From</label><input type="range" id="fpdepth" min="64" max="250" value="191"><span class="val" id="fpdepthv"></span></div>
+        <div class="row"><button class="small primary" id="fpadd" disabled>Add for the picked key</button></div><div id="fplist"></div>
+        <p class="note">This uses the keyboard's own Dynamic Keystroke. While a key has it, that key's Rapid Trigger and Intent Trigger rest, and it can't be in a SOCD pair.</p></div>
+    </div>
+  </section>
+
+  <!-- Key Print -->
+  <section data-panel="print" class="hidden">
+    <h3>Key Print</h3>
+    <div class="auto" id="lpbox">
+      <h4><label class="switch"><input type="checkbox" id="lpon" disabled> Lowest point mode</label> <span class="chip ok hidden" id="lpchip">on in profile 1</span></h4>
+      <p class="note" style="margin:4px 0 0">Play on the lowest actuation point without setting keys one by one. Every key fires at 0.10 mm when you press it on purpose, and the keyboard learns each key while you play:
+        a press that only brushes a key and goes back up makes that key a little stricter, a run of clean presses loosens it again, and a finger resting on a key
+        sets its top dead zone. Nothing to record or apply. A twitch that moves exactly like a real press can't be told apart from one.</p>
+      <div class="facts" id="lpfacts"></div>
+      <div class="row"><button class="small" id="lpshow" disabled>Show what each key learned</button><button class="small danger" id="lpreset" disabled>Forget what it learned</button></div>
+      <div id="lptable"></div>
+    </div>
+    <div class="banner" id="kpbanner">Not recording. Your keys work exactly as set; Key Print is not watching.</div>
+    <div class="flow">
+      <div><b>Start a recording</b>Your settings stay exactly as they are while it records.</div>
+      <div><b>Play normally</b>5 to 10 minutes. It counts how you press every key it watches.</div>
+      <div><b>Stop and read</b>It shows what it saw and what it would change.</div>
+      <div><b>Auto optimise</b>One press sets everything it learned for movement. Or tick keys and use the suggestions. Either can be undone.</div>
+    </div>
+    <details><summary>What it measures</summary><p class="note" style="margin-top:8px">The keyboard watches how you press each key: how deep, how fast down and up, how much the key moves while you rest on it, how long you hold, how often Intent Trigger fired and whether those presses went deep, and how A and D (and W and S) overlap when you change direction. From that it works out settings for each key, on the keyboard itself. It keeps no record of what you type, only these numbers, and they are gone when you unplug it.</p></details>
+    <div class="facts">
+      <div class="fact"><b id="kpstate">Stopped</b><span>Recording</span></div>
+      <div class="fact"><b id="kptime">0:00</b><span>Recorded</span></div>
+      <div class="fact"><b id="kpkeys">0</b><span>Keys with enough presses</span></div>
+    </div>
+    <div class="row">
+      <button id="kpstart" class="primary" disabled>Start a new recording</button>
+      <button id="kpstop" disabled>Stop</button>
+      <button id="kpread" disabled>Read the results</button>
+    </div>
+    <p class="note">Play or type normally for 5 to 10 minutes, then stop and read the results. A key needs at least 8 presses to get its own suggestion.</p>
+    <div class="auto hidden" id="dnabox">
+      <h4>Your print: <span id="dnatype"></span></h4>
+      <div class="dna"><div><svg id="dnasvg" viewBox="0 0 400 140" role="img" aria-label="How your presses move"></svg>
+        <div class="stats" id="dnastats"></div></div>
+        <div><div style="display:flex;justify-content:space-between;color:var(--dim);font-size:12px"><span>Suggestions</span><span>from this recording</span></div><div id="dnasugg"></div></div></div>
+    </div>
+    <div class="auto">
+      <h4>Auto optimise for movement</h4>
+      <p class="note" style="margin:0">After a recording, one press tunes every key Key Print learned for how you strafe and move:</p>
+      <ul>
+        <li><b>Actuation and Rapid Trigger</b> to how deep and how fast you press and let go</li>
+        <li><b>Intent Trigger</b> on, with its point and speed from your presses (stricter if it fired on presses you didn't mean)</li>
+        <li><b>Dead zones</b>: a top zone just past how much the key wobbles under a resting finger, and a small bottom zone only on keys you press to the floor</li>
+        <li><b>Ultra Click</b> on movement keys whose presses are steady enough for it, off where they aren't</li>
+        <li><b>SOCD</b> for A + D and W + S from how you change direction</li>
+      </ul>
+      <div class="row" style="margin-top:10px">
+        <button id="autoopt" class="primary" disabled>Auto optimise</button>
+        <label style="width:auto;color:var(--text)"><input type="checkbox" id="autoall" checked> also the other keys it watched</label>
+        <button id="autoundo" class="hidden">Undo auto optimise</button>
+      </div>
+      <div id="autoresult"></div>
+    </div>
+    <div id="kptable"></div>
+    <div class="row hidden" id="kpapplyrow" style="margin-top:12px">
+      <button id="kpapply" class="primary">Use the suggestions for the ticked keys</button>
+      <label style="width:auto;color:var(--text)"><input type="checkbox" id="kpintent"> and turn Intent Trigger on for them</label>
+      <label style="width:auto;color:var(--text)"><input type="checkbox" id="kpdz"> and set their dead zones</label>
+    </div>
+  </section>
+
+  <!-- SOCD -->
+  <section data-panel="socd" class="hidden">
+    <h3>SOCD (two keys pressed at once)</h3>
+    <p class="note">When both keys of a pair are down, SOCD decides which one the game gets. It works on top of every key setting: with Intent Trigger, a fast flick onto D while A is held fires D at once and lets A go at that same moment.</p>
+    <div class="banner" id="socdpick">Click two keys on the keyboard above (for example A and D).</div>
+    <div id="socdprio" class="hidden">
+      <b>Who wins when both are down?</b>
+      <div class="prio">
+        <label class="mode"><input type="radio" name="prio" value="1" checked><b>Last key pressed</b><small>The key you pressed most recently wins. The usual choice for A/D.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="2"><b>Deeper key</b><small>Whichever key is pressed further down wins.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="3"><b id="prioa">First key</b><small>This key always wins while it is down.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="4"><b id="priob">Second key</b><small>This key always wins while it is down.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="5"><b>Neither</b><small>Both pressed = neither counts (you stop).</small></label>
+      </div>
+      <div class="row"><button id="socdsave" class="primary" disabled>Save this pair</button><button id="socdoff" disabled>Remove SOCD from this pair</button></div>
+    </div>
+    <h3 style="margin-top:16px">Your SOCD pairs (profile <span id="socdprof">1</span>)</h3>
+    <div class="socdlist" id="socdlist"><p class="note">None yet.</p></div>
+    <details style="margin-top:12px"><summary>Key Print's advice for A/D, W/S and two pairs you choose</summary>
+      <div id="pairs" style="margin-top:10px"></div>
+      <div class="row"><button id="pairsread" disabled>Read Key Print's advice</button><button id="pairssave" disabled>Save the pairs</button></div>
+    </details>
+  </section>
+
+  <!-- Live -->
+  <section data-panel="live" class="hidden">
+    <h3>Test keys</h3>
+    <p class="note">Press keys and watch them fill on the picture: blue while travelling, green when pressed, purple when Intent Trigger fired the press. A key that never fills, or fills in the wrong place, needs <i>Recalibrate</i> on the Keyboard page.</p>
+    <div class="facts">
+      <div class="fact"><b id="bumpnow">No</b><span>Bump guard on now</span></div>
+      <div class="fact"><b id="bumptrips">0</b><span>Knocks caught since plugged in</span></div>
+    </div>
+    <div class="row"><button id="livebtn" class="primary" disabled>Start live view</button></div>
+  </section>
+
+  <!-- Keymap -->
+  <section data-panel="keymap" class="hidden">
+    <h3>Keymap</h3>
+    <div class="row"><label>Layer</label><span class="seg" id="layerseg"></span><select id="layer" class="hidden"></select>
+      <span class="spacer"></span><button class="small" id="kcclear" disabled>Clear key</button><button class="small danger" id="kcreset" disabled>Reset layer</button></div>
+    <div class="row"><label for="kcsearch">Find a key</label><input id="kcsearch" type="search" placeholder="Search keys (e.g. home, f5, shift)" style="flex:1"></div>
+    <div class="palette" id="kcpal"></div>
+    <div class="row"><label for="kc">Or pick</label><select id="kc" class="wide"></select><button id="kcset" disabled>Set for the picked key</button></div>
+    <p class="note">Layer 0 is the normal layer. Fn opens layer 1. For tap/hold keys, macros and other advanced keys use the libhmk configurator (hmkconf), which this firmware also speaks.</p>
+  </section>
+
+  <!-- Lighting -->
+  <section data-panel="light" class="hidden">
+    <h3>Lighting</h3>
+    <div class="row"><label for="eff">Effect</label><select id="eff" class="wide"></select></div>
+    <div class="row"><label for="val">Brightness</label><input type="range" id="val" min="0" max="255"></div>
+    <div class="row"><label for="spd">Speed</label><input type="range" id="spd" min="0" max="255"></div>
+    <div class="row"><label for="hue">Colour</label><input type="range" id="hue" min="0" max="255"></div>
+    <div class="row"><label for="sat">Colour strength</label><input type="range" id="sat" min="0" max="255"></div>
+    <div class="row"><button id="rgbsave" class="primary" disabled>Save lighting</button></div>
+  </section>
+
+  <!-- Keyboard -->
+  <section data-panel="board" class="hidden">
+    <h3>Keyboard</h3>
+    <div class="facts" id="facts"></div>
+    <div class="row"><button id="recal" disabled>Recalibrate the keys</button><span style="color:var(--dim)">Take your hands off the keyboard first.</span></div>
+    <div class="row"><button id="updater" class="danger" disabled>Open the MadLions updater</button><span style="color:var(--dim)">The keyboard stops typing and waits for a firmware file in the MadLions web updater.</span></div>
+    <div class="row"><button id="importagain" disabled>Bring my MadLions settings across</button><span style="color:var(--dim)" id="importagainnote">Read from the keyboard before Soul was installed.</span></div>
+    <div class="row"><button id="keytestopen" disabled>Test every key</button><span style="color:var(--dim)">Press each key once and watch it turn green.</span></div>
+    <div class="row"><button id="freset" class="danger" disabled>Factory reset</button><span style="color:var(--dim)">Every profile, key setting and the keymap back to default.</span></div>
+    <details><summary>Going back to the stock MadLions firmware</summary>
+      <p class="note" style="margin-top:8px">On the home page above, <b>Put the stock MadLions firmware back</b> does it in one go. By hand: press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file (<span id="stockname">MAD68HE-Limited-105C-stock-v1.01.bin</span>) in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
+    </details>
+  </section>
+  </div>
+</main>
+</div>
+
+<script type="module">
+import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, AK, DKS, dksBits } from "./protocol.mjs";
+import { fakeKeyboard } from "./fake.mjs";
+import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS } from "./devices.mjs";
+import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
+import { BOARD } from "./board.js";
+import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
+import { checkFirmwareFile } from "./fwcheck.mjs";
+import { readStockBoard } from "./boardread.mjs";
+import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
+import { FIRMWARE_V1 } from "./devices.mjs";
+
+const $ = (id) => document.getElementById(id);
+const U = 52; // pixels per key unit
+let N = BOARD.numKeys;
+// The MAD68 HE Limited's board, kept for building other boards' keymaps and
+// to go back to when a Soul 68 HE is connected after a Soul V1 board
+const BASE_BOARD = JSON.parse(JSON.stringify(BOARD));
+let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
+let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend = false;
+let kcName = new Map();
+// 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
+let gameKeys = false, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
+const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
+const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
+// Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
+const lpMm = (k) => (lpPoint(k) === ultraPoint ? "0.10" : toMm(lpPoint(k), travelUm).toFixed(2));
+for (const [n, v] of BOARD.keycodes) if (!kcName.has(v)) kcName.set(v, n);
+const mm = (u) => toMm(u, travelUm).toFixed(2) + " mm";
+const mmms = (u) => toMm(u, travelUm).toFixed(3) + " mm/ms";
+
+function label(kc) {
+  if (kc >= BOARD.moMin && kc < BOARD.moMin + 8) return "Fn" + (kc - BOARD.moMin);
+  let n = kcName.get(kc) || "?";
+  n = n.replace(/^KC_|^SP_/, "").replace(/_/g, " ").toLowerCase();
+  const short = { "escape": "Esc", "backspace": "Bksp", "enter": "Enter", "space": "", "left shift": "Shift", "right shift": "Shift",
+    "left ctrl": "Ctrl", "right ctrl": "Ctrl", "left alt": "Alt", "right alt": "Alt", "left gui": "Win", "right gui": "Win",
+    "caps lock": "Caps", "tab": "Tab", "minus": "-", "equal": "=", "left bracket": "[", "right bracket": "]", "backslash": "\\",
+    "semicolon": ";", "quote": "'", "comma": ",", "dot": ".", "slash": "/", "grave": "`", "page up": "PgUp", "page down": "PgDn",
+    "delete": "Del", "insert": "Ins", "up": "↑", "down": "↓", "left": "←", "right": "→", "transparent": "▽", "no": "" };
+  if (n in short) return short[n];
+  return n.length <= 2 ? n.toUpperCase() : n[0].toUpperCase() + n.slice(1);
+}
+const keyName = (k) => { const c = (keymap[0] || BOARD.defaultKeymap[0])[k]; return label(c) || (c === 42 ? "Space" : "#" + (k + 1)); };
+
+// Keyboard drawing
+const keyEls = [];
+function drawKeyboard() {
+  const el = $("kb");
+  el.innerHTML = ""; keyEls.length = 0;
+  let y = 0, maxX = 0;
+  for (const row of BOARD.layout) {
+    let x = 0;
+    for (const k of row) {
+      x += k.x || 0;
+      const w = k.w || 1;
+      const d = document.createElement("div");
+      d.className = "k";
+      d.style.left = x * U + "px"; d.style.top = y * U + "px";
+      d.style.width = w * U - 4 + "px"; d.style.height = U - 4 + "px";
+      d.innerHTML = `<div class="fill"></div><span class="marks"><i class="d-rt"></i><i class="d-it"></i><i class="d-so"></i></span><span class="lab"></span><span class="sub"></span><span class="sub2"></span>`;
+      d.addEventListener("click", (e) => pick(k.key, e.shiftKey));
+      el.appendChild(d);
+      keyEls[k.key] = d;
+      x += w;
+      maxX = Math.max(maxX, x);
+    }
+    y += 1;
+  }
+  el.style.width = maxX * U + "px"; el.style.height = y * U + "px";
+  fitKb();
+}
+drawKeyboard();
+// Shrink the picture to fit a narrow window instead of scrolling it
+function fitKb() {
+  const box = document.querySelector("#kbsec .kbscroll"), el = $("kb");
+  if (!box || !box.clientWidth) return;
+  el.style.zoom = Math.min(1, box.clientWidth / parseFloat(el.style.width || "1"));
+}
+new ResizeObserver(fitKb).observe(document.querySelector("#kbsec .kbscroll"));
+
+// How a press fires (one of three) and whether Rapid Trigger is on: a key
+// can have Rapid Trigger together with Intent Trigger or Ultra Click
+function pressOf(k) {
+  if (lowestOn()) return "lp";
+  if (!soul[k]) return "normal";
+  if (soul[k].ultra) return "ultra";
+  if (soul[k].intent) return "intent";
+  return "normal";
+}
+const rtOf = (k) => !!(act[k] && act[k].rtDown);
+
+function keyTitle(k) {
+  const p = pressOf(k), a = act[k], s = soul[k];
+  if (!a || !s) return keyName(k);
+  const lines = [keyName(k)];
+  if (p === "lp") {
+    const l = lp.keys[k] || {};
+    lines.push(`Lowest point mode: a press on purpose fires at ${lpMm(k)} mm`);
+    lines.push(`Learned: a slow press fires at ${mm(Math.min(l.firm ?? 38, a.point))}, top dead zone ${mm(l.rest ?? 0)}, ${l.misclicks ?? 0} misclicks caught`);
+  } else
+  lines.push(p === "ultra" ? "Ultra Click: a fast press fires at 0.10 mm"
+    : p === "intent" ? `Intent Trigger: a fast press fires at ${mm(s.itPoint)}` : "No Intent Trigger");
+  if (p !== "lp") lines.push(`${p === "normal" ? "Actuation point" : "Slow press fires at"} ${mm(a.point)}`);
+  lines.push(a.rtDown ? `Rapid Trigger on: press again after ${mm(a.rtDown)}, let go after ${mm(a.rtUp || a.rtDown)}` : "Rapid Trigger off");
+  if (s.topDz || s.bottomDz) lines.push(`Dead zones: top ${mm(s.topDz)}, bottom ${mm(s.bottomDz)}`);
+  const socd = socdAll.find((x) => x.a === k || x.b === k);
+  if (socd) lines.push(`SOCD with ${keyName(socd.a === k ? socd.b : socd.a)}: ${socdText(socd)}`);
+  const m = multi.find((x) => x.key === k);
+  if (m) lines.push(`Multi-tap: one press sends it ${m.count} times`);
+  const f = fullPressOf(k);
+  if (f) lines.push(`Full press (from ${mm(f.depth)}) adds ${label(f.adds)}`);
+  lines.push(s.keyPrint ? (kpState.recording ? "Key Print is recording it now" : "Key Print will watch it when you record") : "Key Print ignores it");
+  return lines.join("\n");
+}
+
+const SOCD_ON = ["off", "last key pressed wins", "deeper key wins", "first key wins", "second key wins", "neither counts", "set in another app"];
+let socdNow = [], socdAll = [], kpState = { recording: false, recordSeconds: 0 };
+const socdText = (x) => x.mode === 3 ? `${keyName(x.a)} wins` : x.mode === 4 ? `${keyName(x.b)} wins` : SOCD_ON[x.mode];
+function paintOnNow() {
+  if (!kb || !act.length) return;
+  const n = act.length;
+  const count = (f) => [...Array(n).keys()].filter(f).length;
+  const rt = count((k) => rtOf(k)), it = count((k) => pressOf(k) === "intent"), ul = count((k) => pressOf(k) === "ultra");
+  const both = count((k) => rtOf(k) && pressOf(k) !== "normal");
+  const dz = count((k) => soul[k] && (soul[k].topDz || soul[k].bottomDz)), kp = count((k) => soul[k] && soul[k].keyPrint);
+  const cls = (c) => (c === n ? "yes" : c ? "part" : "no");
+  const of = (c) => (c === n ? `every key (${n})` : `${c} of ${n} keys`);
+  const mins = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  $("onnow").innerHTML = [
+    [`Rapid Trigger`, of(rt), cls(rt)],
+    [`Intent Trigger`, of(it + ul) + (ul ? ` (${ul} as Ultra Click)` : ""), cls(it + ul)],
+    [`Ultra Click`, of(ul), cls(ul)],
+    [`Rapid + Intent together`, of(both), cls(both)],
+    [`SOCD`, socdAll.length ? socdAll.map((x) => `${keyName(x.a)}/${keyName(x.b)}: ${socdText(x)}`).join(", ") : "off (no pairs)", socdAll.length ? "yes" : "no"],
+    [`Dead zones`, dz ? of(dz) : "none set", dz ? "part" : "no"],
+    ...(gameKeys ? [[`Lowest point mode`, lowestOn() ? `on: every key fires at 0.10 mm on purpose and learns misclicks` : "off", lowestOn() ? "yes" : "no"],
+      [`Game keys`, [qs.mask ? `Quick Stop on ${pairData.filter((p, i) => qs.mask & (1 << i) && p.a < N && p.b < N).map((p) => `${keyName(p.a)}/${keyName(p.b)}`).join(", ")}` : "",
+        multi.length ? `Multi-tap on ${multi.map((x) => keyName(x.key)).join(" ")}` : "",
+        fullPressList().length ? `full press on ${fullPressList().map((x) => keyName(x.key)).join(" ")}` : ""].filter(Boolean).join("; ") || "none on",
+        qs.mask || multi.length || fullPressList().length ? "part" : "no"]] : []),
+    [`Key Print`, kpState.recording ? `recording now (${mins(kpState.recordSeconds)}), ${kp === n ? "every key" : kp + " keys"}`
+      : `not recording (watches ${kp === n ? "every key" : kp + " keys"} when you start)`, kpState.recording ? "yes" : "no"],
+  ].map(([t, v, c]) => `<div class="onbox ${c}"><b>${t}</b><span>${v}</span></div>`).join("");
+  $("onnowtitle").textContent = `On the keyboard now (profile ${profile + 1})`;
+  $("bothall").disabled = both === n;
+  $("bothall").textContent = both === n ? "On now" : "Use it";
+}
+
+function paintKeys() {
+  const km = keymap[0] || BOARD.defaultKeymap[0];
+  for (let k = 0; k < N; k++) {
+    const d = keyEls[k];
+    if (!d) continue;
+    d.classList.toggle("sel", sel.has(k));
+    d.classList.remove("m-intent", "m-ultra", "m-rt", "m-lp");
+    const m = pressOf(k);
+    if (m !== "normal") d.classList.add("m-" + m);
+    if (rtOf(k)) d.classList.add("m-rt");
+    d.classList.toggle("m-socd", socdAll.some((x) => x.a === k || x.b === k));
+    d.title = keyTitle(k);
+    d.querySelector(".lab").textContent = label(km[k]) || (k === 61 ? "Space" : "");
+    let sub = "";
+    if (act[k]) {
+      sub = toMm(act[k].point, travelUm).toFixed(1);
+      // Intent keys show where a fast press fires; the firm point is in the panel
+      if (m === "intent") sub = toMm(soul[k].itPoint, travelUm).toFixed(2);
+      if (m === "ultra") sub = "0.10";
+      if (m === "lp") sub = lpMm(k);
+    }
+    d.querySelector(".sub").textContent = sub;
+    d.querySelector(".sub2").textContent = rtOf(k) ? toMm(act[k].rtDown, travelUm).toFixed(2) : "";
+  }
+  paintOnNow();
+  const names = [...sel].sort((a, b) => a - b).map(keyName);
+  $("selinfo").innerHTML = sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
+    : "Click keys to pick them. Shift-click picks a run of keys.";
+}
+
+function pick(k, range) {
+  if (range && lastClick !== null) {
+    const [a, b] = [Math.min(lastClick, k), Math.max(lastClick, k)];
+    for (let i = a; i <= b; i++) sel.add(i);
+  } else if (sel.has(k)) sel.delete(k);
+  else sel.add(k);
+  lastClick = k;
+  paintKeys(); fillKeyPanel(); drawSocd(); drawGame();
+}
+document.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click", () => {
+  const v = b.dataset.sel;
+  sel = new Set(v === "all" ? [...Array(N).keys()] : v === "wasd" ? BOARD.pairs.flat().filter((k) => k < N) : []);
+  paintKeys(); fillKeyPanel(); drawSocd(); drawGame();
+}));
+
+// Pages: the sidebar picks one. Pages that work on keys show the keyboard
+// picture above them; Home shows it only during the key test.
+let liveOn = false, page = "home";
+const PAGES = {
+  home: ["Home", "Your keyboard, what is on it now, and one-click setups."],
+  keys: ["Performance", "Pick keys on the picture (or press them on the keyboard), then choose how they fire and let go."],
+  game: ["Game keys", "Quick Stop, Multi-tap and full-press keys for games. Each is off until you turn it on."],
+  print: ["Key Print", "Lowest point mode, and recordings that learn how you press and suggest settings."],
+  socd: ["SOCD", "What the game gets when both keys of a pair are down."],
+  keymap: ["Keymap", "Change what each key does, on the normal layer and the Fn layers."],
+  light: ["Lighting", "Effect, brightness, speed and colour."],
+  live: ["Test keys", "Watch each key move as you press it."],
+  board: ["Keyboard", "Recalibrate, test every key, firmware and factory reset."],
+};
+const KB_PAGES = new Set(["keys", "game", "print", "socd", "keymap", "live"]);
+function showKb() { $("kbsec").classList.toggle("hidden", !(KB_PAGES.has(page) || keyTestOn)); }
+function goPage(name) {
+  page = name;
+  document.querySelectorAll("[data-tab]").forEach((x) => x.setAttribute("aria-selected", x.dataset.tab === name));
+  document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== name));
+  $("pagetitle").textContent = PAGES[name][0]; $("pagedesc").textContent = PAGES[name][1];
+  if (name !== "live" && liveOn) toggleLive();
+  if (!["keys", "game", "socd", "keymap"].includes(name) && pressPick) togglePressPick();
+  showKb();
+}
+document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => goPage(b.dataset.tab)));
+
+// Pick by pressing: press keys on the real keyboard to pick them on the
+// picture. While it is on, key presses don't reach this window (a Space or
+// Enter would otherwise press the focused button).
+let pressPick = false;
+const swallowKeys = (e) => { if (pressPick) { e.preventDefault(); e.stopPropagation(); } };
+window.addEventListener("keydown", swallowKeys, true); window.addEventListener("keypress", swallowKeys, true);
+function togglePressPick() {
+  pressPick = !pressPick && !!kb;
+  $("presspick").setAttribute("aria-pressed", pressPick);
+  $("presspick").textContent = pressPick ? "Picking by pressing: press keys (click to stop)" : "Pick by pressing";
+  if (!pressPick) return;
+  document.activeElement?.blur?.();
+  const down = new Set();
+  const tick = async () => {
+    if (!pressPick || !kb) return;
+    try {
+      (await kb.live()).forEach((st, k) => {
+        const d = st.pressed || st.travel > 60;
+        if (d && !down.has(k)) { down.add(k); pick(k, false); }
+        if (!d && st.travel < 30) down.delete(k);
+      });
+    } catch { pressPick = true; togglePressPick(); return; }
+    setTimeout(tick, 30);
+  };
+  tick();
+}
+$("presspick").addEventListener("click", togglePressPick);
+
+function status(text, kind = "") { const s = $("status"); s.textContent = text; s.className = kind; }
+
+// Key settings panel
+const sliders = [["ap", "apv", mm], ["rtd", "rtdv", mm], ["rtu", "rtuv", mm], ["itp", "itpv", mm], ["its", "itsv", mmms],
+  ["itl", "itlv", mm], ["tdz", "tdzv", mm], ["bdz", "bdzv", mm]];
+for (const [id, vid, f] of sliders) $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); dirty(); });
+$("cont").addEventListener("change", dirty); $("rton").addEventListener("change", () => { showMode(); dirty(); }); $("kp").addEventListener("change", dirty);
+document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => { showMode(); dirty(); }));
+function dirty() {
+  const d = !!kb && sel.size > 0;
+  $("savekeys").disabled = !d; $("savenote").textContent = d ? "Not saved yet" : "";
+  $("savebar").classList.toggle("dirty", d); $("discard").classList.toggle("hidden", !d);
+}
+function clean(note = "") { $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); }
+$("discard").addEventListener("click", () => { fillKeyPanel(); status("Changes thrown away. The keys keep what the keyboard has."); });
+window.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !pressPick) {
+    e.preventDefault();
+    if (page === "keys" && !$("savekeys").disabled) $("savekeys").click();
+  }
+});
+function showMode() {
+  const m = document.querySelector("input[name=mode]:checked")?.value || "normal";
+  const rt = $("rton").checked;
+  document.querySelectorAll(".mode").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked));
+  $("rtgrp").classList.toggle("hidden", !rt);
+  $("controw").classList.toggle("hidden", m !== "normal");
+  $("contnote").classList.toggle("hidden", m === "normal");
+  $("itlrow").classList.toggle("hidden", rt);
+  $("itgrp").classList.toggle("hidden", m !== "intent" && m !== "ultra");
+  $("itpointrow").classList.toggle("hidden", m === "ultra");
+  $("aplabel").textContent = m === "intent" || m === "ultra" ? "the firm point: where a slow press fires" : "where any press fires";
+}
+function fillKeyPanel() {
+  $("lpkeynote").classList.toggle("hidden", !lowestOn());
+  const k = [...sel][0];
+  $("keystitle").textContent = !sel.size ? "Pick one or more keys above"
+    : sel.size === 1 ? `Settings for ${keyName(k)}` : `Settings for ${sel.size} keys (shown: ${keyName(k)})`;
+  if (k === undefined || !act[k]) { showMode(); clean(); return; }
+  const a = act[k], s = soul[k];
+  // With Lowest point mode on the key's own mode is kept underneath; show that
+  const own = s.ultra ? "ultra" : s.intent ? "intent" : "normal";
+  document.querySelector(`input[name=mode][value=${pressOf(k) === "lp" ? own : pressOf(k)}]`).checked = true;
+  $("rton").checked = rtOf(k);
+  const set = (id, v) => { $(id).step = 1; $(id).value = v; $(id).dispatchEvent(new Event("input")); };
+  set("ap", a.point); set("rtd", a.rtDown || 11); set("rtu", a.rtUp || a.rtDown || 11); $("cont").checked = a.continuous;
+  set("itp", s.itPoint); set("its", s.itSpeed); set("itl", s.itLift); set("tdz", s.topDz); set("bdz", s.bottomDz);
+  $("kp").checked = s.keyPrint;
+  showMode();
+  clean();
+}
+$("savekeys").addEventListener("click", async () => {
+  const m = document.querySelector("input[name=mode]:checked").value;
+  const keys = [...sel].sort((a, b) => a - b);
+  try {
+    for (const k of keys) {
+      const rt = $("rton").checked;
+      act[k] = { point: +$("ap").value, rtDown: rt ? +$("rtd").value : 0, rtUp: rt ? +$("rtu").value : 0,
+        continuous: rt && m === "normal" && $("cont").checked };
+      soul[k] = { intent: m === "intent", ultra: m === "ultra", keyPrint: $("kp").checked, topDz: +$("tdz").value,
+        bottomDz: +$("bdz").value, itSpeed: +$("its").value, itPoint: +$("itp").value, itLift: +$("itl").value };
+      if (soul[k].topDz + soul[k].bottomDz > 200) throw new Error("The two dead zones together cover too much of the key");
+    }
+    // write runs of neighbouring keys together
+    for (let i = 0; i < keys.length;) {
+      let j = i;
+      while (j + 1 < keys.length && keys[j + 1] === keys[j] + 1) j++;
+      await kb.setActuations(profile, keys[i], act.slice(keys[i], keys[j] + 1));
+      await kb.setSoulKeys(profile, keys[i], soul.slice(keys[i], keys[j] + 1));
+      i = j + 1;
+    }
+    clean("Saved");
+    // Read everything back, so the picture shows what the keyboard really has
+    await loadProfile();
+    status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.`, "ok");
+  } catch (e) { status(e.message, "bad"); }
+});
+
+// One click: Rapid Trigger and Intent Trigger together on every key. Keeps
+// each key's own numbers where it has them; Ultra Click keys stay Ultra Click.
+$("bothall").addEventListener("click", async () => {
+  try {
+    await snapshot("Competitive");
+    const acts = act.map((a) => ({ ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false }));
+    const souls = soul.map((x) => ({ ...x, intent: !x.ultra, ultra: x.ultra }));
+    await kb.setActuations(profile, 0, acts);
+    await kb.setSoulKeys(profile, 0, souls);
+    await loadProfile();
+    presetDone("pr-comp", "Competitive", `Rapid Trigger and Intent Trigger are on for every key in profile ${profile + 1}.`);
+  } catch (e) { status(e.message, "bad"); }
+});
+
+// Quick setups (one click for the whole profile, each with Undo)
+let presetUndo = null;
+async function snapshot(name) {
+  presetUndo = { name, profile, act: act.map((a) => ({ ...a })), soul: soul.map((x) => ({ ...x })), socd: socdAll.map((x) => ({ ...x })),
+    lowest: lowestOn() };
+}
+function presetDone(id, name, text) {
+  document.querySelectorAll(".preset").forEach((e) => e.classList.toggle("used", e.id === id));
+  $("presetundorow").classList.remove("hidden");
+  $("presetundo").textContent = `Undo ${name}`;
+  $("presetundonote").textContent = "Puts back every key, SOCD pair and switch it changed.";
+  status(text, "ok");
+}
+async function writeAll(acts, souls) {
+  await kb.setActuations(profile, 0, acts);
+  await kb.setSoulKeys(profile, 0, souls);
+}
+$("presetmove").addEventListener("click", async () => {
+  try {
+    await snapshot("Movement keys");
+    const keys = BOARD.pairs.flat().filter((k) => k < N);
+    const acts = act.map((a, k) => keys.includes(k) ? { ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false } : a);
+    const souls = soul.map((x, k) => keys.includes(k) ? { ...x, intent: false, ultra: true } : x);
+    await writeAll(acts, souls);
+    const skipped = [];
+    for (const [a, b] of BOARD.pairs) {
+      if (a >= N || b >= N) continue;
+      const r = await kb.socdSet(profile, a, b, SOCD.LAST, true);
+      if (r.result !== SOCD_RESULT.OK) skipped.push(`${keyName(a)} + ${keyName(b)}`);
+    }
+    await loadProfile();
+    presetDone("pr-move", "Movement keys", `Movement keys set in profile ${profile + 1}: Ultra Click + Rapid Trigger on ${keys.map(keyName).join(" ")}`
+      + (skipped.length ? `. SOCD not set on ${skipped.join(", ")}: a key there has a full-press or another advanced key.` : ", last key pressed wins on both pairs."));
+  } catch (e) { status(e.message, "bad"); }
+});
+$("presetlow").addEventListener("click", async () => {
+  try {
+    await snapshot("Lowest point");
+    lp.bits = await kb.setLowest(profile, true); lp = await kb.lowest();
+    await loadProfile();
+    presetDone("pr-low", "Lowest point", `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`);
+  } catch (e) { status(e.message, "bad"); }
+});
+$("presettype").addEventListener("click", async () => {
+  try {
+    await snapshot("Typing");
+    const point = toUnits(1.5, travelUm);
+    await writeAll(act.map((a) => ({ ...a, point, rtDown: 0, rtUp: 0, continuous: false })), soul.map((x) => ({ ...x, intent: false, ultra: false })));
+    if (lowestOn()) await kb.setLowest(profile, false);
+    await loadProfile();
+    presetDone("pr-type", "Typing", `Typing setup in profile ${profile + 1}: every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off.`);
+  } catch (e) { status(e.message, "bad"); }
+});
+$("presetundo").addEventListener("click", async () => {
+  const u = presetUndo; if (!u) return;
+  try {
+    const p = profile; profile = u.profile;
+    await writeAll(u.act, u.soul);
+    for (const [a, b] of BOARD.pairs) {
+      if (a >= N || b >= N) continue;
+      const old = u.socd.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+      if (old && old.mode === SOCD.OTHER) continue;
+      await kb.socdSet(profile, old ? old.a : a, old ? old.b : b, old ? old.mode : SOCD.NONE, true);
+    }
+    if (gameKeys && lowestOn() !== u.lowest) await kb.setLowest(profile, u.lowest);
+    if (gameKeys) lp = await kb.lowest();
+    profile = p;
+    await loadProfile();
+    presetUndo = null;
+    $("presetundorow").classList.add("hidden");
+    document.querySelectorAll(".preset").forEach((e) => e.classList.remove("used"));
+    status(`${u.name} undone. Profile ${u.profile + 1} is back to how it was.`, "ok");
+  } catch (e) { status("Undo failed: " + e.message, "bad"); }
+});
+
+// SOCD: pick two keys on the picture, choose who wins
+function socdPair() {
+  // The two picked keys, in the order they were clicked
+  return sel.size === 2 ? [...sel] : null;
+}
+let lastSocdPair = "", shownSocd = "";
+function drawSocd() {
+  $("socdprof").textContent = profile + 1;
+  const pr = socdPair();
+  $("socdprio").classList.toggle("hidden", !pr);
+  if (!pr) {
+    $("socdpick").textContent = sel.size > 2 ? `${sel.size} keys are picked. Press None, then click just two keys on the keyboard above.`
+      : sel.size === 1 ? `${keyName([...sel][0])} picked. Click one more key on the keyboard above.`
+      : "Click two keys on the keyboard above (for example A and D).";
+  } else {
+    const [a, b] = pr;
+    const cur = socdAll.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+    $("socdpick").innerHTML = `Pair: <b>${keyName(a)}</b> and <b>${keyName(b)}</b>` + (cur ? ` (now: ${socdText(cur)})` : " (no SOCD yet)");
+    $("prioa").textContent = `${keyName(a)} always wins`; $("priob").textContent = `${keyName(b)} always wins`;
+    if (pr.join() !== lastSocdPair) {
+      // A newly picked pair starts on its saved priority, else last key pressed
+      lastSocdPair = pr.join(); shownSocd = "";
+      document.querySelector(`input[name=prio][value="1"]`).checked = true;
+    }
+    if (cur && pr.join() !== shownSocd) {
+      shownSocd = pr.join();
+      let m = cur.mode;
+      if (cur.a === b && (m === 3 || m === 4)) m = 7 - m; // stored the other way round
+      const r = document.querySelector(`input[name=prio][value="${m}"]`);
+      if (r) r.checked = true;
+    }
+    $("socdsave").disabled = !kb; $("socdoff").disabled = !kb || !cur;
+  }
+  document.querySelectorAll("#socdprio .mode").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked));
+  $("socdlist").innerHTML = socdAll.length ? socdAll.map((x, i) => `<div class="pair"><b>${keyName(x.a)} + ${keyName(x.b)}</b>
+      <span>${socdText(x)}</span><span class="spacer"></span>
+      <button class="small" data-socdpick="${i}">Change</button><button class="small danger" data-socddel="${i}">Remove</button></div>`).join("")
+    : `<p class="note">None yet. Without SOCD, both keys count when both are down.</p>`;
+  document.querySelectorAll("[data-socdpick]").forEach((bt) => bt.addEventListener("click", () => {
+    const x = socdAll[+bt.dataset.socdpick];
+    sel = new Set([x.a, x.b]); lastClick = x.b; paintKeys(); fillKeyPanel(); drawSocd();
+  }));
+  document.querySelectorAll("[data-socddel]").forEach((bt) => bt.addEventListener("click", async () => {
+    const x = socdAll[+bt.dataset.socddel];
+    await kb.socdSet(profile, x.a, x.b, SOCD.NONE);
+    await loadProfile();
+    status(`SOCD removed from ${keyName(x.a)} + ${keyName(x.b)}.`, "ok");
+  }));
+}
+document.querySelectorAll("input[name=prio]").forEach((r) => r.addEventListener("change", drawSocd));
+$("socdsave").addEventListener("click", async () => {
+  const [a, b] = socdPair();
+  const mode = +document.querySelector("input[name=prio]:checked").value;
+  let r = await kb.socdSet(profile, a, b, mode);
+  if (r.result === SOCD_RESULT.IN_OTHER_PAIR) {
+    const [x, y] = r.clash;
+    if (!confirm(`${keyName(a === x || a === y ? a : b)} is already in the SOCD pair ${keyName(x)} + ${keyName(y)}. A key can only be in one pair, so any pair using ${keyName(a)} or ${keyName(b)} will be removed. Go ahead?`)) return;
+    r = await kb.socdSet(profile, a, b, mode, true);
+  }
+  if (r.result === SOCD_RESULT.IN_OTHER_AK) return status(`${keyName(r.clash[0])} already has another advanced key (set in hmkconf). Remove it there first.`, "bad");
+  if (r.result === SOCD_RESULT.NO_SLOT) return status("Every advanced key slot is in use (32). Remove a pair first.", "bad");
+  if (r.result !== SOCD_RESULT.OK) return status("The keyboard refused that pair.", "bad");
+  await loadProfile();
+  const now = socdAll.find((x) => x.a === a && x.b === b);
+  status(`Saved: ${keyName(a)} + ${keyName(b)}, ${now ? socdText(now) : ""} (profile ${profile + 1}).`, "ok");
+});
+$("socdoff").addEventListener("click", async () => {
+  const [a, b] = socdPair();
+  await kb.socdSet(profile, a, b, SOCD.NONE);
+  await loadProfile();
+  status(`SOCD removed from ${keyName(a)} + ${keyName(b)}.`, "ok");
+});
+
+// Key Print
+let kpRows = [];
+async function kpInfo() {
+  const i = await kb.soulInfo();
+  $("kpstate").textContent = i.recording ? "Recording" : "Stopped";
+  $("kptime").textContent = `${Math.floor(i.recordSeconds / 60)}:${String(i.recordSeconds % 60).padStart(2, "0")}`;
+  $("kpstart").disabled = false; $("kpstop").disabled = !i.recording; $("kpread").disabled = false; $("autoopt").disabled = false;
+  kpState = i;
+  const watched = soul.filter((x) => x && x.keyPrint).length;
+  $("kpbanner").className = "banner" + (i.recording ? " rec" : "");
+  $("kpbanner").innerHTML = i.recording
+    ? `<b>Recording now</b> (${$("kptime").textContent}), watching ${watched} keys. Your keys keep working exactly as set: Rapid Trigger, Intent Trigger, Ultra Click, SOCD and dead zones all stay on while it records.`
+    : `<b>Not recording.</b> Your keys work exactly as set. Key Print only watches while a recording runs, and changes nothing until you press <i>Auto optimise</i> or <i>Use the suggestions</i>.`;
+  paintOnNow();
+  return i;
+}
+// Keep the Key Print status fresh (recording time) while connected
+setInterval(() => { if (kb && !liveOn && kpState.recording) kpInfo().catch(() => {}); }, 2000);
+$("kpstart").addEventListener("click", async () => {
+  if (!confirm("Start a new recording? The last one's numbers are cleared.")) return;
+  await kb.keyPrint(true); await kpInfo(); status("Key Print is recording. Play or type normally.", "ok");
+});
+$("kpstop").addEventListener("click", async () => { await kb.keyPrint(false); await kpInfo(); await kpRead(); });
+$("kpread").addEventListener("click", kpRead);
+async function kpRead() {
+  await kpInfo();
+  const [stats, sug] = [await kb.kpStats(), await kb.kpSuggestions()];
+  kpRows = stats.map((s, k) => ({ k, s, g: sug[k] })).filter((r) => r.s.strokes > 0).sort((a, b) => b.s.strokes - a.s.strokes);
+  $("kpkeys").textContent = kpRows.filter((r) => r.g.ok).length;
+  if (!kpRows.length) { $("kptable").innerHTML = `<p class="note">Nothing recorded yet.</p>`; $("kpapplyrow").classList.add("hidden"); $("dnabox").classList.add("hidden"); return; }
+  drawDna(gameKeys ? await kb.unfired() : null);
+  const ms = (u) => toMm(u, travelUm).toFixed(2);
+  $("kptable").innerHTML = `<table><thead><tr><th></th><th>Key</th><th>Presses</th><th>Depth</th><th>Down speed</th><th>Rest wobble</th><th>Hold</th><th>Intent fires</th>
+    <th>Suggested actuation</th><th>Rapid Trigger</th><th>Intent point / speed</th><th>Dead zones top / bottom</th><th></th></tr></thead><tbody>${kpRows.map(({ k, s, g }) => `
+    <tr><td><input type="checkbox" data-k="${k}" ${g.ok ? "checked" : "disabled"}></td><td>${keyName(k)}</td><td>${s.strokes}</td>
+    <td>${ms(s.depth)} mm</td><td>${(toMm(s.downSpeed, travelUm)).toFixed(2)} mm/ms</td><td>${ms(s.restWobble)} mm</td><td>${s.holdMs} ms</td>
+    <td>${s.intentFires}${s.shallowFires ? ` (${s.shallowFires} shallow)` : ""}</td>
+    <td>${g.ok ? ms(g.point) + " mm" : "needs 8 presses"}</td><td>${g.ok ? ms(g.rtDown) + " / " + ms(g.rtUp) : ""}</td>
+    <td>${g.ok ? ms(g.itPoint) + " mm / " + toMm(g.itSpeed, travelUm).toFixed(2) : ""}</td>
+    <td>${g.ok ? ms(g.topDz) + " / " + ms(g.bottomDz) + " mm" : ""}</td>
+    <td>${g.ultraOk ? '<span class="chip ultra">Ultra Click suits it</span>' : ""}${g.stricter ? '<span class="chip warn" title="Intent Trigger fired on shallow presses you probably did not mean, so it asks for a faster press">stricter</span>' : ""}</td></tr>`).join("")}</tbody></table>`;
+  $("kpapplyrow").classList.remove("hidden");
+}
+$("kpapply").addEventListener("click", async () => {
+  const keys = [...document.querySelectorAll("#kptable input[data-k]:checked")].map((c) => +c.dataset.k);
+  if (!keys.length) return;
+  const n = await kb.kpApply(profile, keys, ($("kpintent").checked ? KP_APPLY_INTENT : 0) | ($("kpdz").checked ? KP_APPLY_DEAD_ZONES : 0));
+  await loadProfile();
+  status(`Key Print's settings are now on ${n} key${n === 1 ? "" : "s"} in profile ${profile + 1}.`, "ok");
+});
+
+// Auto optimise: everything Key Print learned, in one press, with an undo
+let autoUndo = null;
+$("autoopt").addEventListener("click", async () => {
+  const box = $("autoresult");
+  try {
+    await kpRead();
+    pairData = await kb.pairs(); drawPairs();
+    const ready = kpRows.filter((r) => r.g.ok);
+    if (!ready.length) {
+      box.innerHTML = `<p class="note" style="color:var(--warn)">Nothing to optimise yet. Start a recording, play for 5 to 10 minutes, stop it, then press Auto optimise. A key needs at least 8 presses.</p>`;
+      return;
+    }
+    const pairs = pairData.filter((p) => p.a < N && p.b < N);
+    const moveKeys = new Set(pairs.flatMap((p) => [p.a, p.b]));
+    const moving = ready.filter((r) => moveKeys.has(r.k)).map((r) => r.k);
+    const others = $("autoall").checked ? ready.filter((r) => !moveKeys.has(r.k)).map((r) => r.k) : [];
+    if (!moving.length && !others.length) {
+      box.innerHTML = `<p class="note" style="color:var(--warn)">Your movement keys (${[...moveKeys].map(keyName).join(" ")}) don't have 8 presses yet. Record a bit longer, or tick "also the other keys it watched".</p>`;
+      return;
+    }
+    // what is on the keyboard now, for the undo
+    const before = { profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
+      socd: await kb.socdList(profile), pairs: [] };
+    let n = 0;
+    if (moving.length) n += await kb.kpApply(profile, moving, KP_APPLY_INTENT | KP_APPLY_DEAD_ZONES | KP_APPLY_ULTRA);
+    if (others.length) n += await kb.kpApply(profile, others, KP_APPLY_INTENT | KP_APPLY_DEAD_ZONES);
+    // SOCD from how the pairs overlap
+    const socdLines = [];
+    for (const p of pairs) {
+      const name = `${keyName(p.a)} + ${keyName(p.b)}`;
+      if (p.socd === SOCD.LAST || p.socd === SOCD.DEEPER) {
+        const r = await kb.socdSet(profile, p.a, p.b, p.socd, false);
+        if (r.result === 0) {
+          before.pairs.push({ a: p.a, b: p.b });
+          socdLines.push(`<b>${name}</b>: SOCD ${p.socd === SOCD.LAST ? "last input wins" : "deeper key wins"}`);
+        } else if (r.result === 1) socdLines.push(`<b>${name}</b>: kept your own SOCD on ${keyName(r.clash[0])} + ${keyName(r.clash[1])} (change it in the SOCD tab)`);
+        else socdLines.push(`<b>${name}</b>: no SOCD written (${r.result === 3 ? "no free slot" : "one of the keys has another advanced key"})`);
+      } else if (p.socd === SOCD.NONE) socdLines.push(`<b>${name}</b>: you rarely hold both, so SOCD was left as it is`);
+      else socdLines.push(`<b>${name}</b>: not enough direction changes recorded to judge SOCD, left as it is`);
+    }
+    autoUndo = before;
+    await loadProfile();
+    const after = new Map(ready.map((r) => [r.k, r.g]));
+    const mm = (u) => toMm(u, travelUm).toFixed(2);
+    const ultraOff = moving.filter((k) => !soul[k]?.ultra);
+    const dzText = (g) => `top dead zone ${mm(g.topDz)} mm, ${g.bottomDz ? `bottom ${mm(g.bottomDz)} mm` : "no bottom zone"}`;
+    const keyLine = (k) => { const g = after.get(k); return `<b>${keyName(k)}</b>: ${soul[k]?.ultra ? `Ultra Click (fires at about ${toMm(ultraPoint, travelUm).toFixed(1)} mm on a fast press)` : `Intent Trigger at ${mm(g.itPoint)} mm`}, firm point ${mm(g.point)} mm, Rapid Trigger ${mm(g.rtDown)} / ${mm(g.rtUp)} mm, ${dzText(g)}`; };
+    box.innerHTML = `<p style="color:var(--ok);margin:10px 0 0"><b>Done: ${n} key${n === 1 ? "" : "s"} optimised in profile ${profile + 1}.</b> Press Undo to go back to how they were.</p><ul>
+      ${moving.map((k) => `<li>${keyLine(k)}</li>`).join("")}
+      ${others.length ? `<li><b>${others.length} other key${others.length === 1 ? "" : "s"}</b> (${others.map(keyName).join(" ")}): their own actuation, Rapid Trigger, Intent and dead zones</li>` : ""}
+      ${ultraOff.length ? `<li>Ultra Click off for ${ultraOff.map(keyName).join(" ")}: their presses aren't steady enough for 0.1 mm, so they use Intent Trigger</li>` : ""}
+      ${socdLines.map((l) => `<li>${l}</li>`).join("")}</ul>`;
+    $("autoundo").classList.remove("hidden");
+    status(`Auto optimise: ${n} key${n === 1 ? "" : "s"} tuned in profile ${profile + 1}.`, "ok");
+  } catch (e) { status("Auto optimise stopped: " + e.message, "bad"); }
+});
+$("autoundo").addEventListener("click", async () => {
+  if (!autoUndo) return;
+  const u = autoUndo;
+  try {
+    await kb.setActuations(u.profile, 0, u.act);
+    await kb.setSoulKeys(u.profile, 0, u.soul);
+    for (const p of u.pairs) {
+      const old = u.socd.find((x) => (x.a === p.a && x.b === p.b) || (x.a === p.b && x.b === p.a));
+      if (old && old.mode === SOCD.OTHER) continue;
+      await kb.socdSet(u.profile, old ? old.a : p.a, old ? old.b : p.b, old ? old.mode : SOCD.NONE, false);
+    }
+    autoUndo = null;
+    if (u.profile === profile) await loadProfile();
+    $("autoundo").classList.add("hidden");
+    $("autoresult").innerHTML = `<p class="note">Undone: profile ${u.profile + 1} is back to how it was before Auto optimise.</p>`;
+    status("Auto optimise undone.", "ok");
+  } catch (e) { status("Undo failed: " + e.message, "bad"); }
+});
+
+// SOCD
+const SOCD_TEXT = { [SOCD.NONE]: "You rarely hold both: no SOCD needed", [SOCD.LAST]: "Last input wins (you roll from one key to the other)",
+  [SOCD.DEEPER]: "Deeper key wins (you press the new key in while still holding the old one)", [SOCD.UNKNOWN]: "Not enough direction changes recorded yet" };
+let pairData = BOARD.pairs.concat([[255, 255], [255, 255]]).map(([a, b]) => ({ a, b, changes: 0, overlaps: 0, overlapMs: 0, socd: 255 }));
+function keyOptions(v) {
+  return `<option value="255">(none)</option>` + [...Array(N).keys()].map((k) => `<option value="${k}" ${k === v ? "selected" : ""}>${keyName(k)}</option>`).join("");
+}
+function drawPairs() {
+  $("pairs").innerHTML = pairData.map((p, i) => `<div class="pair"><div class="row">
+    <select data-pa="${i}">${keyOptions(p.a)}</select> and <select data-pb="${i}">${keyOptions(p.b)}</select>
+    <span style="color:var(--dim)">${p.changes ? `${p.changes} direction changes, ${p.overlaps} with both down${p.overlaps ? ` (about ${p.overlapMs} ms)` : ""}` : ""}</span></div>
+    <div class="row"><b>Key Print's advice:</b> ${SOCD_TEXT[p.socd] ?? ""}</div>
+    <div class="row">${p.a < N && p.b < N ? `
+      <button class="small" data-socd="${i}:255" ${p.socd === 255 ? "disabled" : ""}>Use the advice</button>
+      <button class="small" data-socd="${i}:1">Last input wins</button>
+      <button class="small" data-socd="${i}:2">Deeper key wins</button>
+      <button class="small" data-socd="${i}:0">Off</button>` : ""}</div></div>`).join("");
+  document.querySelectorAll("[data-socd]").forEach((b) => b.addEventListener("click", async () => {
+    const [i, mode] = b.dataset.socd.split(":").map(Number);
+    try {
+      const w = await kb.applySocd(profile, i, mode);
+      await loadProfile();
+      status(`${keyName(pairData[i].a)} and ${keyName(pairData[i].b)}: ${["SOCD off", "last input wins", "deeper key wins"][w]} (profile ${profile + 1}).`, "ok");
+    } catch { status("Save the pairs first, and check that there is a free advanced key slot.", "bad"); }
+  }));
+  document.querySelectorAll("[data-pa],[data-pb]").forEach((s) => s.addEventListener("change", () => {
+    const i = +(s.dataset.pa ?? s.dataset.pb);
+    pairData[i][s.dataset.pa !== undefined ? "a" : "b"] = +s.value;
+    $("pairssave").disabled = !kb;
+  }));
+}
+$("pairsread").addEventListener("click", async () => { pairData = await kb.pairs(); drawPairs(); });
+$("pairssave").addEventListener("click", async () => {
+  try { pairData = await kb.pairs(pairData.map((p) => [p.a, p.b])); drawPairs(); status("Pairs saved. Their numbers start again.", "ok"); }
+  catch { status("Each pair needs two different keys.", "bad"); }
+});
+
+// Live
+let liveTimer = null;
+async function toggleLive() {
+  liveOn = !liveOn;
+  $("livebtn").textContent = liveOn ? "Stop live view" : "Start live view";
+  if (!liveOn) { clearTimeout(liveTimer); for (const d of keyEls) if (d) { d.querySelector(".fill").style.height = "0"; d.classList.remove("down", "intentfire"); } return; }
+  let n = 0;
+  const tick = async () => {
+    if (!liveOn) return;
+    try {
+      const l = await kb.live();
+      l.forEach((s, k) => {
+        const d = keyEls[k]; if (!d) return;
+        d.querySelector(".fill").style.height = (s.travel / 255) * 100 + "%";
+        d.classList.toggle("down", s.pressed); d.classList.toggle("intentfire", s.byIntent);
+      });
+      $("bumpnow").textContent = l[0]?.bump ? "Yes" : "No";
+      if (++n % 10 === 0) $("bumptrips").textContent = (await kb.soulInfo()).bumpTrips;
+    } catch (e) { status(e.message, "bad"); liveOn = true; toggleLive(); return; }
+    liveTimer = setTimeout(tick, 33);
+  };
+  tick();
+}
+$("livebtn").addEventListener("click", toggleLive);
+
+// Keymap
+for (let l = 0; l < BOARD.numLayers; l++) $("layer").insertAdjacentHTML("beforeend", `<option value="${l}">${l === 0 ? "0 (normal)" : l === 1 ? "1 (Fn)" : l}</option>`);
+$("kc").innerHTML = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => `<option value="${v}">${n.replace(/^KC_|^SP_/, "")}</option>`).join("")
+  + [1, 2, 3].map((l) => `<option value="${BOARD.moMin + l}">Hold for layer ${l} (MO(${l}))</option>`).join("");
+$("layer").addEventListener("change", async () => { if (kb) { keymap[+$("layer").value] = await kb.keymap(profile, +$("layer").value); } });
+$("kcset").addEventListener("click", async () => {
+  if (sel.size !== 1) { status("Pick exactly one key for the keymap.", "bad"); return; }
+  const k = [...sel][0], l = +$("layer").value, v = +$("kc").value;
+  await kb.setKey(profile, l, k, v);
+  keymap[l] = await kb.keymap(profile, l);
+  paintKeys(); status(`${keyName(k)} on layer ${l} now does ${label(v) || kcName.get(v)}.`, "ok");
+});
+
+// Lighting
+$("eff").innerHTML = BOARD.effects.map((e, i) => `<option value="${i}">${e.replace("RGB_EFFECT_", "").replace(/_/g, " ").toLowerCase()}</option>`).join("");
+let rgbRange = 255;
+$("rgbsave").addEventListener("click", async () => {
+  await kb.setRgb({ effect: +$("eff").value, hue: +$("hue").value, sat: +$("sat").value, val: +$("val").value, speed: +$("spd").value, range: rgbRange });
+  status("Lighting saved.", "ok");
+});
+
+// Keyboard
+$("recal").addEventListener("click", async () => { await kb.cmd(4); status("Recalibrated. Keys read their resting level again.", "ok"); });
+$("updater").addEventListener("click", async () => {
+  if (!confirm("Open the MadLions updater now? The keyboard stops typing until a firmware file is loaded or it is unplugged and plugged back in.")) return;
+  try { await kb.cmd(2); } catch {}
+  status("The keyboard is in the MadLions updater. Load a firmware file there, or unplug it and plug it back in.", "ok");
+});
+$("freset").addEventListener("click", async () => {
+  if (!confirm("Reset every profile, key setting and the keymap to default?")) return;
+  await kb.cmd(3); await loadProfile(); status("Factory reset done.", "ok");
+});
+
+// Your keyboard: find it, say what it can take, install firmware
+const desktop = window.soulDesktop || null;      // set by the Windows program
+let kbDevice = null, busy = false;
+const hex4 = (v) => v.toString(16).toUpperCase().padStart(4, "0");
+const hasPage = (d, page) => d.collections.some((c) => c.usagePage === page);
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function hidDevices() {
+  if (!("hid" in navigator)) return [];
+  try { return await navigator.hid.getDevices(); } catch { return []; }
+}
+
+// One entry per keyboard (a keyboard shows up as several HID interfaces)
+async function findKeyboards() {
+  const seen = new Map();
+  for (const d of await hidDevices()) {
+    const id = identify(d.vendorId, d.productId);
+    if (!id) continue;
+    const key = `${d.vendorId}:${d.productId}`;
+    if (!seen.has(key)) seen.set(key, { ...id, vendorId: d.vendorId, productId: d.productId, devices: [] });
+    seen.get(key).devices.push(d);
+  }
+  rememberSeen([...seen.values()]);
+  return [...seen.values()];
+}
+
+function supportedList() {
+  const groups = { ready: [], family: [], later: [], no: [] };
+  for (const k of KEYBOARDS) groups[k.status].push(k.name.replace("MADLIONS ", ""));
+  const uniq = (a) => [...new Set(a)];
+  $("supported").innerHTML = [
+    ["Supported now", groups.ready],
+    ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
+    ["Newer chip (8000 Hz), possible later", groups.later],
+  ].map(([t, l]) => `<p class="note" style="margin:0 0 6px"><b style="color:var(--text)">${t}:</b> ${uniq(l).join(", ")}</p>`).join("") +
+    `<p class="note" style="margin:0">Other MadLions boards (Pro, Light, R, FIRE68, NANO68, Z60/Z68, MAG68) have not been checked. Wooting: ${OTHER_VENDORS[0x31e3].note}</p>`;
+}
+
+function setSteps(list) {
+  const found = !!kb || list.length > 0, soulOn = !!kb || list.some((k) => k.kind === "soul");
+  const st = (id, done, now) => { $(id).classList.toggle("done", done); $(id).classList.toggle("now", now); };
+  st("step1", found, !found); st("step2", soulOn, found && !soulOn); st("step3", false, soulOn);
+  $("startsteps").classList.toggle("hidden", !!kb);
+}
+async function scan() {
+  if (busy) return;
+  const list = await findKeyboards();
+  setSteps(list);
+  const box = $("devs");
+  if (!("hid" in navigator)) { box.innerHTML = `<p class="note">This window cannot see USB keyboards. Use the Soul HE program, or Chrome / Edge.</p>`; return; }
+  if (!list.length) {
+    box.innerHTML = desktop ? `<p class="note">No supported or known keyboard is plugged in. Plug it in with its cable (not wireless) and press Check again.</p>`
+      : `<p class="note">Press <b>Check again</b> and pick your keyboard in the list Chrome shows.</p>`;
+    return;
+  }
+  box.innerHTML = "";
+  for (const k of list) {
+    const div = document.createElement("div");
+    div.className = "dev " + k.status;
+    const fw = FIRMWARE[k.kind === "soul" ? 0x105c : k.pid];
+    let state = "", actions = [];
+    if (k.kind === "soul" && BOARD.generic && kb) {
+      const stockFile = loadStockFile(BOARD.stockPid);
+      state = `The Soul firmware is on it, set up for the ${BOARD.name} from its own stock firmware. Its settings are in the pages on the left.`;
+      if (stockFile) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
+      else actions.push(["Put the stock MadLions firmware back…", () => pickFile(k)]);
+      if (stockFile) actions.push([`Rebuild and reinstall Soul ${FIRMWARE_V1.version}`, () => autoStart(k, stockFile, true)]);
+    } else if (k.kind === "soul") {
+      state = kb ? "The Soul firmware is on it. Its settings are in the pages on the left." : "Soul firmware found.";
+      if (fw) actions.push([`Reinstall Soul firmware ${fw.version}`, () => install(k, null)]);
+      actions.push(["Put the stock MadLions firmware back…", () => pickFile(k)]);
+    } else if (k.kind === "stock" && k.status === "family") {
+      state = "Soul can be built for it from its own stock firmware: the program reads the keyboard's wiring out of that file, checks it, and only then installs.";
+      actions.push(["Build Soul for this keyboard", () => autoStart(k)]);
+    } else if (k.kind === "stock") {
+      state = STATUS_TEXT[k.status] + ".";
+      if (k.status === "ready" && fw) {
+        actions.push([`Install ${fw.name} ${fw.version}`, () => install(k, null)]);
+        if (desktop) actions.push(["Save the stock firmware first", () => backupStock(k)]);
+        actions.push(["Read my settings again", () => readStockSettings(k, true).then(scan)]);
+      }
+    } else if (k.kind === "updater") {
+      state = "It is in update mode (the MadLions updater is waiting for a file). " + (k.status === "ready" ? "" : STATUS_TEXT[k.status] + ".");
+      if (k.status === "ready" && fw) actions.push([`Install ${fw.name} ${fw.version}`, () => install(k, null)]);
+      if (k.status === "family" && loadStockFile(k.pid)) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
+      if (k.status === "ready" || k.status === "family") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
+    } else state = STATUS_TEXT[k.status] + ".";
+    if (desktop && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID)
+      actions.push(["Save its stock firmware", () => backupStock(k)]);
+    if (k.kind === "unknown") state = "Not on this program's list yet.";
+    actions.push(["Save keyboard info", () => saveInfo(k)]);
+    div.innerHTML = `<h4>${k.name}</h4><div class="st">${state}</div>
+      <small>USB ${hex4(k.vendorId)}:${hex4(k.productId)}${k.chip ? ` · chip: ${k.chip}` : ""}</small>
+      ${k.note ? `<small>${k.note}</small>` : ""}${k.kind === "stock" && k.status === "ready" ? `<div class="stockset">${stockCardText(k)}</div>` : ""}<div class="row" style="margin-top:8px"></div>`;
+    const row = div.querySelector(".row");
+    actions.forEach(([t, f], i) => {
+      const b = document.createElement("button");
+      b.textContent = t; if (i === 0) b.className = "primary";
+      b.addEventListener("click", () => f().catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); }));
+      row.appendChild(b);
+    });
+    box.appendChild(div);
+    if (k.kind === "stock" && k.status === "ready" && !stockTried.has(k.productId)) {
+      stockTried.add(k.productId);
+      readStockSettings(k).then(scan).catch(() => scan());
+    }
+  }
+}
+$("scan").addEventListener("click", async () => {
+  if (!desktop && "hid" in navigator) {
+    try {
+      await navigator.hid.requestDevice({ filters: [{ vendorId: MADLIONS_VID }, { vendorId: SOUL_USB.vendorId, productId: SOUL_USB.productId }, { vendorId: 0x31e3 }] });
+    } catch { /* closed the chooser */ }
+  }
+  scan();
+});
+if ("hid" in navigator) {
+  navigator.hid.addEventListener("connect", () => setTimeout(scan, 300));
+  navigator.hid.addEventListener("disconnect", () => setTimeout(scan, 300));
+}
+
+function flashShow(on, title = "", frac = 0, text = "") {
+  $("flashbox").classList.toggle("hidden", !on);
+  document.querySelectorAll("#home button, #settings button").forEach((b) => { if (on) { b.dataset.was ??= b.disabled; b.disabled = true; } else if (b.dataset.was !== undefined) { b.disabled = b.dataset.was === "true"; delete b.dataset.was; } });
+  $("flashtitle").textContent = title; $("flashbar").style.width = Math.round(frac * 100) + "%"; $("flashtext").textContent = text;
+}
+
+async function pickFile(k) {
+  const input = $("fwfile");
+  input.value = "";
+  input.onchange = async () => {
+    const f = input.files[0];
+    if (f) install(k, new Uint8Array(await f.arrayBuffer())).catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); });
+  };
+  input.click();
+}
+$("fwpick").addEventListener("click", async () => {
+  const list = (await findKeyboards()).filter((k) => k.status === "ready");
+  if (list.length !== 1) return status(list.length ? "Unplug the other keyboards first, so it is clear which one to install on." : "Plug in a supported keyboard first.", "bad");
+  pickFile(list[0]);
+});
+
+async function waitFor(match, ms) {
+  for (let t = 0; t < ms; t += 250) {
+    const d = (await hidDevices()).find(match);
+    if (d) return d;
+    await sleepMs(250);
+  }
+  return null;
+}
+
+// Install a firmware file (or the bundled Soul file) on keyboard k
+// The MadLions keyboard a file must be for: a Soul keyboard is the board its
+// firmware was built for; a family board only takes a file given to it
+function targetFor(k) {
+  if (k.kind === "soul") return KEYBOARDS.find((x) => x.pid === (BOARD.generic ? BOARD.stockPid : 0x105c));
+  return KEYBOARDS.find((x) => x.pid === k.pid && (x.status === "ready" || (x.status === "family")));
+}
+async function install(k, bytes) {
+  const target = targetFor(k);
+  if (!target) throw new Error("This keyboard is not supported yet.");
+  if (!bytes && target.status !== "ready") throw new Error("This keyboard needs Soul built for it first: press Build Soul for this keyboard.");
+  if (!bytes) {
+    const fw = FIRMWARE[target.pid];
+    bytes = desktop ? await desktop.readBundled(fw.file) : new Uint8Array(await (await fetch(fw.file)).arrayBuffer());
+  }
+  const file = parseFirmware(bytes);
+  if (file.normal[0] !== target.vid || file.normal[1] !== target.pid || file.boot[1] !== target.boot)
+    throw new Error(`That file is for a different keyboard (USB ${hex4(file.normal[0])}:${hex4(file.normal[1])}), not the ${target.name}. Nothing was changed.`);
+  if (!confirm(`Install firmware ${file.version} on the ${target.name}?\n\n` +
+    `Keep the keyboard plugged in until it says it is done (under a minute). ` +
+    `If anything goes wrong, the keyboard stays in update mode and you can install again, or put the stock firmware back.`)) return;
+  busy = true;
+  flashShow(true, `Installing ${file.version}`, 0, "Switching the keyboard to update mode");
+  const isUpdater = (d) => d.vendorId === target.vid && d.productId === target.boot && hasPage(d, UPDATER_USAGE.usagePage);
+  if (k.kind !== "updater") {
+    if (k.kind === "soul") {
+      const d = kbDevice || k.devices.find((x) => hasPage(x, SOUL_USB.usagePage));
+      if (!d.opened) await d.open();
+      const p = new Uint8Array(64); p[0] = 2;               // libhmk COMMAND_BOOTLOADER
+      await d.sendReport(0, p).catch(() => {});
+    } else {
+      if (!savedStock(k.productId)) {
+        flashShow(true, `Installing ${file.version}`, 0, "Reading your MadLions settings so Soul can start with them");
+        try { await readStockSettings(k, false, auto && auto.pid === k.productId ? auto.read.slots : BOARD.stockSlot); }
+        catch (e) { if (!confirm(`Your MadLions settings could not be read (${e.message}).\n\nInstall anyway? You would set actuation, Rapid Trigger and the rest again in Soul.`)) { busy = false; flashShow(false); return; } }
+        flashShow(true, `Installing ${file.version}`, 0, "Switching the keyboard to update mode");
+      }
+      const d = k.devices.find((x) => hasPage(x, STOCK_RAW.usagePage));
+      if (!d) throw new Error("Could not reach the keyboard's settings channel. Close the MadLions web page or other keyboard apps and try again.");
+      if (!d.opened) await d.open();
+      await d.sendReport(0, stockToUpdaterPacket()).catch(() => {});
+    }
+    kb = null; kbDevice = null;
+  }
+  let up = await waitFor(isUpdater, 20000);
+  if (!up && !desktop) {
+    flashShow(true, `Installing ${file.version}`, 0, "Pick the keyboard's updater in Chrome's list to carry on");
+    try { [up] = await navigator.hid.requestDevice({ filters: [{ vendorId: target.vid, productId: target.boot }] }); } catch { up = null; }
+  }
+  if (!up) throw new Error("The keyboard did not switch to update mode. Nothing was written. Unplug it, plug it back in, and try again.");
+  rememberSeen([{ ...identify(up.vendorId, up.productId), vendorId: up.vendorId, productId: up.productId, devices: [up] }]);
+  if (!up.opened) await up.open();
+  await writeImage(hidExchange(up), file.image, (f, t) => flashShow(true, `Installing ${file.version}`, f, `${t} ${Math.round(f * 100)}%`));
+  try { await up.close(); } catch { /* it restarts */ }
+  flashShow(true, `Installing ${file.version}`, 1, "Waiting for the keyboard to start");
+  const back = await waitFor((d) => (d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId) || (d.vendorId === target.vid && d.productId === target.pid), 15000);
+  busy = false;
+  flashShow(false);
+  status(back ? `Done: firmware ${file.version} is on the ${target.name}.` : `Written. If the keyboard does not start by itself, unplug it and plug it back in.`, "ok");
+  await scan();
+  if (back && back.vendorId === SOUL_USB.vendorId)
+    start(await webHidTransport(back), false, back).then(() => { status(`Done: firmware ${file.version} is on the ${target.name}, and its settings are below.`, "ok"); return scan(); }).catch((e) => status(e.message, "bad"));
+}
+
+// Keyboard info file: the USB IDs (normal and update mode) and what the
+// program knows, as plain text to read or send on
+const SEEN_KEY = "soulhe-seen-usb";
+const idTxt = (vid, pid) => `VID_${hex4(vid)}&PID_${hex4(pid)}`;
+function seenIds() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || "{}"); } catch { return {}; } }
+function rememberSeen(list) {
+  const seen = seenIds();
+  const now = new Date().toISOString();
+  for (const k of list) {
+    const id = idTxt(k.vendorId, k.productId);
+    seen[id] = { name: k.name, kind: k.kind, first: seen[id]?.first || now, last: now,
+      pages: [...new Set(k.devices.flatMap((d) => d.collections.map((c) => `${hex4(c.usagePage)}/${hex4(c.usage)}`)))] };
+  }
+  try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* full */ }
+}
+async function infoText(k) {
+  const seen = seenIds();
+  const cat = KEYBOARDS.find((x) => x.vid === k.vendorId && (x.pid === k.productId || x.boot === k.productId));
+  const normal = k.kind === "updater" ? cat?.pid : k.productId;
+  const boot = k.kind === "updater" ? k.productId : cat?.boot;
+  const seenTxt = (pid) => (pid != null && seen[idTxt(k.vendorId, pid)] ? `seen by this program ${new Date(seen[idTxt(k.vendorId, pid)].last).toLocaleString()}` : "not seen by this program yet");
+  const L = [];
+  L.push("Soul HE keyboard info", `Saved ${new Date().toLocaleString()}`, "");
+  L.push(`Keyboard: ${k.kind === "soul" ? "MADLIONS MAD68 HE Limited running the Soul firmware" : k.name}`);
+  L.push(`Status: ${k.kind === "soul" ? "Soul firmware on it" : k.kind === "updater" ? "in update mode right now" : (STATUS_TEXT[k.status] || k.status)}`);
+  if (cat?.chip || k.chip) L.push(`Chip: ${cat?.chip || k.chip}`);
+  L.push("", "USB IDs (the same as Device Manager > the keyboard > Details > Hardware Ids)");
+  if (k.kind === "soul") {
+    L.push(`  Now (Soul firmware):  ${idTxt(k.vendorId, k.productId)}`);
+    const seenMl = (pid) => (seen[idTxt(MADLIONS_VID, pid)] ? `seen by this program ${new Date(seen[idTxt(MADLIONS_VID, pid)].last).toLocaleString()}` : "not seen by this program yet");
+    L.push(`  Stock firmware:       ${idTxt(MADLIONS_VID, 0x105c)}  (${seenMl(0x105c)})`);
+    L.push(`  Update mode:          ${idTxt(MADLIONS_VID, 0x2027)}  (${seenMl(0x2027)})`);
+  } else {
+    L.push(`  Normal:       ${normal != null ? idTxt(k.vendorId, normal) : "unknown"}${normal != null ? `  (${seenTxt(normal)})` : ""}`);
+    L.push(`  Update mode:  ${boot != null ? idTxt(k.vendorId, boot) : "unknown: hold Esc while plugging the keyboard in, then press Check again and save this file again"}${boot != null ? `  (${seenTxt(boot)}${seen[idTxt(k.vendorId, boot)] ? "" : "; from MadLions' own list of keyboards"})` : ""}`);
+  }
+  L.push("", "HID interfaces (usage page / usage):", "  " + [...new Set(k.devices.flatMap((d) => d.collections.map((c) => `${hex4(c.usagePage)}/${hex4(c.usage)}`)))].join(", "));
+  L.push(`USB name: ${k.devices[0]?.productName || "(none given)"}`);
+  if (k.kind === "stock" && k.vid === MADLIONS_VID) {
+    let v = savedStock(k.productId);
+    if (!v && k.devices.some((d) => hasPage(d, STOCK_HID.usagePage))) { try { v = await readStockSettings(k); } catch (e) { L.push("", `Settings: could not be read (${e.message})`); } }
+    if (v) {
+      L.push("", `Stock firmware: settings format ${v.raw.protocol}${v.raw.firmware != null ? `, firmware version 0x${v.raw.firmware.toString(16).toUpperCase()}` : ""}`);
+      if (k.status === "ready") L.push("Settings on it now:", ...describeStock(v.raw).lines.map((l) => "  " + l.replace(/<[^>]+>/g, "")));
+    }
+  }
+  if (k.kind === "soul" && kb) {
+    try { const fw = await kb.firmwareVersion(); const i = await kb.soulInfo(); L.push("", `Soul firmware: libhmk ${fw >> 8}.${String(fw & 255).padStart(2, "0")}, Soul settings v${i.version}`); } catch { /* not connected */ }
+  }
+  const others = Object.entries(seen).filter(([id]) => id.startsWith("VID_373B") || id.startsWith("VID_1209") || id.startsWith("VID_31E3"));
+  if (others.length) L.push("", "Every keyboard ID this program has seen:", ...others.map(([id, x]) => `  ${id}  ${x.name}  (${x.kind}, last ${new Date(x.last).toLocaleString()})`));
+  return L.join("\n") + "\n";
+}
+async function saveInfo(k) {
+  const text = await infoText(k);
+  const name = `keyboard-info-${idTxt(k.vendorId, k.productId).replace("&", "-")}-${new Date().toISOString().slice(0, 10)}.txt`;
+  if (desktop?.saveInfo) {
+    const file = await desktop.saveInfo(name, text);
+    status(`Saved the keyboard's info in ${file} and opened it.`, "ok");
+  } else {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name; a.click();
+    status(`Saved the keyboard's info as ${name}.`, "ok");
+  }
+  return text;
+}
+
+// Firmware files: catch them from a maker's page, check what they are
+const LEVEL_CLASS = { ready: "ready", usable: "ready", later: "later", research: "family", no: "no" };
+function showCheck(name, bytes, extra = "") {
+  const r = checkFirmwareFile(bytes, name);
+  // A MadLions V1 stock file: say whether the auto-build can use it
+  if (r.level === "usable" || r.level === "ready") {
+    const rd = readStockBoard(bytes);
+    if (rd.ids && rd.ids.pid !== 0x105c && rd.ids.vid === MADLIONS_VID) {
+      r.lines = [...r.lines, rd.ok
+        ? `Auto-build: found its wiring (${rd.numKeys} keys, ${rd.numCols} columns), lights and layout, and every table agrees. Plug that keyboard in and press Build Soul for this keyboard.`
+        : `Auto-build can't use this file: ${rd.problems.join(" ")}`];
+    }
+  }
+  const div = document.createElement("div");
+  div.className = "dev " + LEVEL_CLASS[r.level];
+  div.innerHTML = `<h4></h4><div class="st"></div>${extra ? `<small>${extra}</small>` : ""}<ul class="note" style="margin:6px 0 0;padding-left:18px">${r.lines.map((l) => `<li></li>`).join("")}</ul>`;
+  div.querySelector("h4").textContent = name;
+  div.querySelector(".st").textContent = r.verdict;
+  div.querySelectorAll("li").forEach((li, i) => { li.textContent = r.lines[i]; });
+  $("caught").prepend(div);
+  $("getfw").open = true;
+  return r;
+}
+if (desktop?.openCatcher) {
+  $("catcherrow").classList.remove("hidden"); $("catchhelp").classList.remove("hidden"); $("catchweb").classList.add("hidden");
+  $("catchsite").addEventListener("change", () => $("catchurl").classList.toggle("hidden", !!$("catchsite").value));
+  $("catchopen").addEventListener("click", async () => {
+    const url = $("catchsite").value || $("catchurl").value.trim();
+    if (!/^https:\/\//.test(url)) return status("Type the maker's web driver address, starting with https://", "bad");
+    try { await desktop.openCatcher(url); } catch (e) { status(e.message, "bad"); }
+  });
+  desktop.onCatcher((m) => {
+    if (m.type === "opened") status(`Opened ${m.url}. Files it fetches are kept in ${m.folder}.`, "ok");
+    if (m.type === "caught") { showCheck(m.item.name, m.item.bytes, `${(m.item.size / 1024).toFixed(0)} KB, saved in ${m.folder}`); status(`Caught ${m.item.name}.`, "ok"); }
+    if (m.type === "closed") status(m.count ? `Kept ${m.count} firmware file${m.count === 1 ? "" : "s"} in ${m.folder}.` : "The page closed without fetching a firmware file. Try its update screen, or Check for updates.", m.count ? "ok" : "bad");
+  });
+}
+$("checkpick").addEventListener("click", () => { $("checkfile").value = ""; $("checkfile").click(); });
+$("checkfile").addEventListener("change", async () => {
+  const f = $("checkfile").files[0];
+  if (f) showCheck(f.name, new Uint8Array(await f.arrayBuffer()));
+});
+
+async function backupStock(k) {
+  status("Asking MadLions for this keyboard's stock firmware…");
+  try {
+    const r = await desktop.downloadStock(k.vid, k.boot, k.name);
+    for (const f of r.files) { try { showCheck(f.split(/[\\/]/).pop(), await desktop.readSaved(f), `saved in ${r.folder}`); } catch { /* keep going */ } }
+    status(r.files.length ? `Saved ${r.files.length} stock file${r.files.length > 1 ? "s" : ""} in ${r.folder}` : "MadLions' server had no stock file under the names this program tried. Save it from the MadLions updater page instead.", r.files.length ? "ok" : "bad");
+  } catch (e) { status("Could not download the stock firmware: " + e.message, "bad"); }
+}
+
+// MadLions settings: read from the stock firmware before Soul goes on, then
+// brought across once Soul is running, so nothing has to be typed in again
+const STOCK_KEY = "soulhe-madlions-settings";
+const stockTried = new Set(), stockErr = new Map();
+const xchgs = new WeakMap();
+const savedStock = (pid) => { try { const v = JSON.parse(localStorage.getItem(STOCK_KEY) || "null"); return v && (pid === undefined || v.pid === pid) ? v : null; } catch { return null; } };
+const mmTxt = (v) => v.toFixed(2) + " mm";
+const SOCD_NAMES = { 1: "last input wins", 2: "deeper key wins", 3: "first key wins", 4: "second key wins", 5: "neither" };
+
+async function readStockSettings(k, again = false, slots = BOARD.stockSlot) {
+  const d = k.devices.find((x) => hasPage(x, STOCK_HID.usagePage));
+  if (!d) throw new Error("its settings channel is not open to this program");
+  if (!d.opened) await d.open();
+  if (!xchgs.has(d)) xchgs.set(d, stockExchange(d));
+  try {
+    const raw = await readStock(xchgs.get(d));
+    if (!looksRight(raw, slots)) throw new Error("the numbers it sent don't look like settings this program understands");
+    const v = { pid: k.productId, name: k.name, at: new Date().toISOString(), raw, applied: false };
+    localStorage.setItem(STOCK_KEY, JSON.stringify(v));
+    stockErr.delete(k.productId);
+    if (desktop?.saveSettings) desktop.saveSettings(`madlions-settings-${v.at.slice(0, 10)}.json`, JSON.stringify(v, null, 2)).catch(() => {});
+    if (again) status("Read your MadLions settings again.", "ok");
+    return v;
+  } catch (e) { stockErr.set(k.productId, e.message); throw e; }
+}
+
+// Plain-words list of what was read (mm as the stock firmware keeps them)
+function describeStock(raw) {
+  const slots = BOARD.stockSlot, conv = stockToSoul(raw, BOARD, 4000);
+  const names = (ks) => ks.map((k) => label(BOARD.defaultKeymap[0][k]) || (k === 61 ? "Space" : "#" + k)).join(" ");
+  const byAct = new Map();
+  slots.forEach((s, k) => { const v = raw.actuation[s].toFixed(2); byAct.set(v, [...(byAct.get(v) || []), k]); });
+  const acts = [...byAct.entries()].sort((a, b) => b[1].length - a[1].length);
+  const lines = [`<b>Actuation</b>: ${acts.map(([v, ks], i) => `${v} mm on ${i === 0 && ks.length > 8 ? `${ks.length} keys` : names(ks)}`).join(", ")}`];
+  const rtKeys = slots.map((s, k) => [k, raw.rapid[s]]).filter(([, r]) => r.on);
+  lines.push(rtKeys.length ? `<b>Rapid Trigger</b> on ${rtKeys.length > 8 ? rtKeys.length + " keys" : names(rtKeys.map(([k]) => k))} (press ${mmTxt(rtKeys[0][1].press)}, let go ${mmTxt(rtKeys[0][1].release)}${rtKeys.some(([, r]) => r.press !== rtKeys[0][1].press || r.release !== rtKeys[0][1].release) ? ", some keys differ" : ""})` : "<b>Rapid Trigger</b>: off on every key");
+  lines.push(`<b>Dead zones</b>: top ${mmTxt(raw.deadBand.top)}, bottom ${mmTxt(raw.deadBand.bottom)} (every key)`);
+  lines.push(conv.socd.length ? `<b>SOCD</b>: ${conv.socd.map((p) => `${names([p.a])} + ${names([p.b])} (${SOCD_NAMES[p.mode]})`).join(", ")}` : "<b>SOCD</b>: none");
+  const remaps = conv.keymap[0].map((c, k) => [k, c]).filter(([k, c]) => c !== BOARD.defaultKeymap[0][k]);
+  lines.push(remaps.length ? `<b>Remapped keys</b>: ${remaps.map(([k, c]) => `${names([k])} → ${label(c) || "nothing"}`).join(", ")}` : "<b>Remapped keys</b>: none");
+  return { lines, notes: conv.notes };
+}
+
+function stockCardText(k) {
+  const v = savedStock(k.productId);
+  if (stockErr.has(k.productId)) return `<small style="color:var(--warn)">Could not read its settings: ${stockErr.get(k.productId)}. Install still works; you would set them again in Soul.</small>`;
+  if (!v) return `<small>Reading its settings…</small>`;
+  const d = describeStock(v.raw);
+  return `<p class="note" style="margin:8px 0 0"><b style="color:var(--text)">Its settings now</b> (Soul starts with these after the install):</p><ul class="note" style="margin:4px 0 0;padding-left:18px">${d.lines.map((l) => `<li>${l}</li>`).join("")}</ul>`;
+}
+
+let importUndo = null, importHidden = false;
+function showImport() {
+  const v = savedStock();
+  $("importagain").disabled = !v || !kb;
+  $("importagainnote").textContent = v ? `Read ${new Date(v.at).toLocaleString()}${v.applied ? ", already brought across once" : ""}.` : "None read yet: the program reads them from a keyboard that still has the MadLions firmware.";
+  if (!v || !kb || pretend || (v.applied && !importUndo) || importHidden) { if (!importUndo) $("importbox").classList.add("hidden"); return; }
+  const d = describeStock(v.raw);
+  $("importwhen").textContent = `Read from your ${v.name.replace("MADLIONS ", "")} before Soul was installed (${new Date(v.at).toLocaleString()}). Bring them across so you don't have to set them again. Soul's own features (Intent Trigger, Key Print) stay as they are.`;
+  $("importlist").innerHTML = d.lines.map((l) => `<li>${l}</li>`).join("") + d.notes.map((n) => `<li>${n}</li>`).join("");
+  $("importgo").textContent = `Bring them across to profile ${profile + 1}`;
+  $("importbox").classList.remove("hidden");
+}
+async function applyStock() {
+  const v = savedStock();
+  if (!v || !kb) return;
+  const keymaps = [];
+  for (let l = 0; l < BOARD.numLayers; l++) keymaps.push(await kb.keymap(profile, l));
+  const conv = stockToSoul(v.raw, BOARD, travelUm, keymaps);
+  const before = { profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
+    socd: await kb.socdList(profile), keymaps, added: [] };
+  await kb.setActuations(profile, 0, conv.act);
+  const dz = conv.deadZones;
+  await kb.setSoulKeys(profile, 0, before.soul.map((x) => ({ ...x, topDz: dz.top, bottomDz: dz.bottom })));
+  let remapped = 0;
+  for (let l = 0; l < conv.keymap.length; l++)
+    for (let k = 0; k < N; k++) if (conv.keymap[l][k] !== keymaps[l][k]) { await kb.setKey(profile, l, k, conv.keymap[l][k]); remapped++; }
+  const socdOut = [];
+  for (const p of conv.socd) {
+    const r = await kb.socdSet(profile, p.a, p.b, p.mode, true);
+    if (r.result === 0) { before.added.push(p); socdOut.push(`${keyName(p.a)} + ${keyName(p.b)} (${SOCD_NAMES[p.mode]})`); }
+  }
+  importUndo = before;
+  v.applied = true; localStorage.setItem(STOCK_KEY, JSON.stringify(v));
+  await loadProfile();
+  $("importresult").innerHTML = `<p style="color:var(--ok);margin:10px 0 0"><b>Done: profile ${profile + 1} now has your MadLions settings.</b> Actuation and Rapid Trigger on all ${N} keys, dead zones, ${socdOut.length ? "SOCD " + socdOut.join(", ") : "no SOCD"}, ${remapped} keymap change${remapped === 1 ? "" : "s"}. Undo puts back what was there.</p>`;
+  $("importgo").classList.add("hidden"); $("importlater").classList.add("hidden"); $("importundo").classList.remove("hidden");
+  $("importbox").classList.remove("hidden");
+  status(`Your MadLions settings are on profile ${profile + 1}.`, "ok");
+}
+$("importgo").addEventListener("click", () => applyStock().catch((e) => status("Could not bring the settings across: " + e.message, "bad")));
+$("importlater").addEventListener("click", () => { importHidden = true; $("importbox").classList.add("hidden"); status("You can bring them across later from the Keyboard tab."); });
+$("importagain").addEventListener("click", () => { importHidden = false; importUndo = null; $("importresult").innerHTML = ""; $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
+  const v = savedStock(); if (v) { v.applied = false; localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } showImport(); $("importbox").scrollIntoView({ behavior: "smooth" }); });
+$("importundo").addEventListener("click", async () => {
+  const u = importUndo; if (!u) return;
+  try {
+    await kb.setActuations(u.profile, 0, u.act);
+    await kb.setSoulKeys(u.profile, 0, u.soul);
+    const now = [];
+    for (let l = 0; l < u.keymaps.length; l++) now.push(await kb.keymap(u.profile, l));
+    for (let l = 0; l < u.keymaps.length; l++) for (let k = 0; k < N; k++) if (now[l][k] !== u.keymaps[l][k]) await kb.setKey(u.profile, l, k, u.keymaps[l][k]);
+    for (const p of u.added) await kb.socdSet(u.profile, p.a, p.b, SOCD.NONE, false);
+    for (const p of u.socd) if (p.mode !== SOCD.OTHER) await kb.socdSet(u.profile, p.a, p.b, p.mode, true);
+    importUndo = null;
+    if (u.profile === profile) await loadProfile();
+    $("importresult").innerHTML = `<p class="note">Undone: profile ${u.profile + 1} is back to how it was.</p>`;
+    $("importundo").classList.add("hidden");
+    status("MadLions settings taken back off.", "ok");
+  } catch (e) { status("Undo failed: " + e.message, "bad"); }
+});
+
+// Soul V1 boards: the keys, picture and keymap come from the board block the
+// program filled in when it built the firmware (read back over 0xCE)
+function useBoard(raw) {
+  for (const key of Object.keys(BOARD)) if (!(key in BASE_BOARD)) delete BOARD[key];
+  Object.assign(BOARD, JSON.parse(JSON.stringify(BASE_BOARD)));
+  if (raw) {
+    const blk = parseBlock(raw);
+    if (!blk || !blk.ok) throw new Error("The keyboard's Soul board settings are damaged. Put the stock MadLions firmware back from the home page.");
+    Object.assign(BOARD, boardFromBlock(blk, BASE_BOARD), { stockBoot: blk.stockBoot });
+  }
+  N = BOARD.numKeys;
+  keymap = [];
+  sel = new Set();
+  drawKeyboard();
+  document.querySelector("h1").textContent = BOARD.generic ? `Soul HE · ${BOARD.name}` : (desktop ? "Soul HE" : "Soul 68 HE");
+  if ($("stockname")) $("stockname").textContent = BOARD.generic ? "the stock file Soul HE kept when it built Soul for this keyboard" : "MAD68HE-Limited-105C-stock-v1.01.bin";
+}
+
+// Stock firmware files the auto-build read, kept so "put the stock firmware
+// back" needs no file picking (also saved in Documents\Soul HE\stock-backup)
+const STOCKFILE_KEY = (pid) => `soulhe-stock-file-${pid}`;
+const KEYTEST_KEY = "soulhe-keytest";
+const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+function saveStockFile(pid, bytes) { try { localStorage.setItem(STOCKFILE_KEY(pid), b64(bytes)); } catch { /* full: the Documents copy still exists */ } }
+function loadStockFile(pid) { try { const t = localStorage.getItem(STOCKFILE_KEY(pid)); return t ? unb64(t) : null; } catch { return null; } }
+async function putStockBack(k) {
+  const pid = k.kind === "soul" ? BOARD.stockPid : k.pid;
+  const bytes = loadStockFile(pid);
+  if (!bytes) return pickFile(k);
+  localStorage.removeItem(KEYTEST_KEY);
+  await install(k, bytes);
+}
+
+// Auto-build: read the keyboard's own stock firmware, check every table,
+// fill in the prebuilt Soul V1 firmware for its key count, install
+let auto = null;
+async function autoStart(k, bytes = null, quiet = false) {
+  auto = { k, pid: k.kind === "soul" ? BOARD.stockPid : k.pid };
+  $("autobox").classList.remove("hidden");
+  $("autolist").innerHTML = "";
+  $("autoinstall").disabled = true;
+  $("autowhat").textContent = "Looking for this keyboard's stock firmware…";
+  if (!bytes) bytes = loadStockFile(auto.pid);
+  if (!bytes && desktop?.downloadStock) {
+    const entry = KEYBOARDS.find((x) => x.pid === auto.pid);
+    try {
+      const r = await desktop.downloadStock(entry.vid, entry.boot, entry.name);
+      for (const f of r.files) {
+        const b = await desktop.readSaved(f).catch(() => null);
+        if (b && readStockBoard(b).ids?.pid === auto.pid) { bytes = b; break; }
+      }
+    } catch { /* fall through to picking a file */ }
+  }
+  if (!bytes) {
+    $("autowhat").innerHTML = "Pick this keyboard's stock firmware file (the <code>.bin</code> the MadLions updater installs). Get it with <b>Get any keyboard's firmware file</b> below if you don't have it.";
+    $("autopick").classList.add("primary");
+    if (!quiet) $("autofile").click();
+    return;
+  }
+  autoCheck(bytes);
+}
+$("autopick").addEventListener("click", () => { $("autofile").value = ""; $("autofile").click(); });
+$("autofile").addEventListener("change", async () => {
+  const f = $("autofile").files[0];
+  if (f && auto) autoCheck(new Uint8Array(await f.arrayBuffer()));
+});
+$("autocancel").addEventListener("click", () => { $("autobox").classList.add("hidden"); auto = null; });
+
+function autoCheck(bytes) {
+  const { k, pid } = auto;
+  const entry = KEYBOARDS.find((x) => x.pid === pid);
+  const read = readStockBoard(bytes);
+  const problems = [...read.problems];
+  if (read.ids && (read.ids.pid !== entry.pid || read.ids.boot !== entry.boot))
+    problems.unshift(`That file is for USB ${hex4(read.ids.vid)}:${hex4(read.ids.pid)} (update mode ${hex4(read.ids.boot)}), not this keyboard (${hex4(entry.vid)}:${hex4(entry.pid)}, update mode ${hex4(entry.boot)}).`);
+  if (read.ok && !FIRMWARE_V1.keys.includes(read.numKeys)) problems.push(`It has ${read.numKeys} keys; this program has Soul files for ${FIRMWARE_V1.keys[0]} to ${FIRMWARE_V1.keys.at(-1)} keys.`);
+  const lines = [];
+  if (read.ok || read.numKeys) {
+    lines.push(["", `${read.numKeys} keys, wired as ${read.numCols} columns × 5 sensor rows.`]);
+    lines.push(["", `Column pins ${read.cols.map((l) => "P" + l.name).join(" ")}; sensor rows ${read.rows.map((l) => "P" + l.name).join(" ")}, read in that order.`]);
+    lines.push(["", read.leds ? `Lights: one per key (${read.numKeys}).` : "Lights: not found, so they stay off."]);
+    lines.push(["", read.vial ? "Key picture: from the keyboard's own layout file." : "Key picture: a best guess (no layout file inside)."]);
+    if (read.keys.a >= 0 && read.keys.d >= 0) lines.push(["", "Key Print watches A/D and W/S, as on the Soul 68 HE."]);
+  }
+  for (const n of read.notes) lines.push(["warn", n]);
+  for (const p of problems) lines.push(["bad", p]);
+  $("autolist").innerHTML = lines.map(() => "<li></li>").join("");
+  $("autolist").querySelectorAll("li").forEach((li, i) => { li.textContent = lines[i][1]; if (lines[i][0]) li.className = lines[i][0]; });
+  const ok = read.ok && problems.length === 0;
+  $("autowhat").textContent = ok
+    ? `Read the ${entry.name.replace("MADLIONS ", "")}'s stock firmware ${read.version}. Every table agrees, so Soul ${FIRMWARE_V1.version} can be set up for it:`
+    : "Soul can't be set up for this keyboard from that file, so nothing will be installed:";
+  $("autoinstall").disabled = !ok;
+  $("autopick").classList.toggle("primary", !ok);
+  auto.read = read; auto.bytes = bytes; auto.ok = ok;
+  return ok;
+}
+$("autoinstall").addEventListener("click", () => autoInstall().catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); }));
+async function autoInstall() {
+  const { k, pid, read, bytes } = auto;
+  const entry = KEYBOARDS.find((x) => x.pid === pid);
+  const name = entry.name.replace("MADLIONS ", "");
+  const file = FIRMWARE_V1.file(read.numKeys);
+  const generic = desktop ? await desktop.readBundled(file) : new Uint8Array(await (await fetch(file)).arrayBuffer());
+  const { block, notes } = blockFromRead(read, BASE_BOARD, name);
+  const built = patchFirmware(generic, block);
+  saveStockFile(pid, bytes);
+  if (desktop?.saveFirmware) {
+    await desktop.saveFirmware("stock", `${name.replace(/\W+/g, "-")}-${hex4(pid)}-stock-v${read.version}.bin`, bytes).catch(() => {});
+    await desktop.saveFirmware("built", `Soul-${name.replace(/\W+/g, "-")}-${hex4(pid)}-v${FIRMWARE_V1.version}.bin`, built).catch(() => {});
+  }
+  if (notes.length) status(notes.join(" "), "bad");
+  localStorage.setItem(KEYTEST_KEY, String(pid));
+  $("autobox").classList.add("hidden");
+  await install(k, built);
+}
+
+// Key test after an auto-build: every key the keyboard reports turns green
+let keyTestOn = false;
+function keyTest(on) {
+  keyTestOn = on;
+  $("keytest").classList.toggle("hidden", !on);
+  showKb();
+  for (const d of keyEls) d?.classList.remove("tested");
+  if (!on) return;
+  const seen = new Set();
+  const tick = async () => {
+    if (!keyTestOn || !kb) return;
+    try {
+      (await kb.live()).forEach((st, k) => {
+        if ((st.pressed || st.travel > 60) && !seen.has(k)) { seen.add(k); keyEls[k]?.classList.add("tested"); }
+      });
+      $("keytestcount").textContent = seen.size >= N ? `All ${N} keys seen. If each lit up where you pressed, the keyboard is ready.` : `${seen.size} of ${N} keys seen`;
+    } catch { /* keyboard went away */ }
+    setTimeout(tick, 40);
+  };
+  tick();
+}
+$("keytestopen").addEventListener("click", () => keyTest(true));
+$("keytestdone").addEventListener("click", () => { keyTest(false); localStorage.removeItem(KEYTEST_KEY); status("Key test done.", "ok"); });
+$("keytestback").addEventListener("click", async () => {
+  const list = (await findKeyboards()).filter((x) => x.kind === "soul");
+  keyTest(false);
+  if (!list.length) return status("Plug the keyboard in first.", "bad");
+  putStockBack(list[0]).catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); });
+});
+
+
+// Precision: how fine the distance sliders move
+const PREC_NOTE = { 6: "0.1 mm steps", 3: "0.05 mm steps", 1: "finest: one sensor step, about 0.016 mm" };
+// The coarse step only applies once you take hold of a slider: a value read
+// from the keyboard that is between steps stays exactly as it is until then.
+const PREC_IDS = ["ap", "rtd", "rtu", "itp", "tdz", "bdz"];
+let precStep = 6;
+for (const id of PREC_IDS) for (const ev of ["pointerdown", "keydown", "focus"]) $(id).addEventListener(ev, () => { $(id).step = precStep; });
+function setPrecision(step) {
+  precStep = step;
+  for (const id of PREC_IDS) $(id).step = step;
+  document.querySelectorAll("#precision button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.prec === String(step)));
+  $("precnote").textContent = PREC_NOTE[step];
+  try { localStorage.setItem("soulhe-precision", String(step)); } catch { /* private mode */ }
+}
+document.querySelectorAll("#precision button").forEach((b) => b.addEventListener("click", () => setPrecision(+b.dataset.prec)));
+setPrecision(+(localStorage.getItem("soulhe-precision") || 6));
+
+// Lowest point mode
+const strictWord = (sp) => sp <= 4 ? "loose" : sp <= 7 ? "normal" : sp <= 12 ? "strict" : "very strict";
+function drawLowest() {
+  if (!gameKeys) return;
+  const on = lowestOn();
+  $("lpon").checked = on;
+  $("lpchip").classList.toggle("hidden", !on); $("lpchip").textContent = `on in profile ${profile + 1}`;
+  $("lpbox").classList.toggle("on", on);
+  const ks = lp.keys.slice(0, N);
+  const learning = ks.filter((x) => x.presses > 0).length, caught = ks.reduce((t, x) => t + x.misclicks, 0);
+  const stricter = ks.filter((x) => x.speed > 6 || x.firm > 38).length;
+  $("lpfacts").innerHTML = [[on ? "On" : "Off", `Profile ${profile + 1}`], [learning, "Keys pressed since plug-in"], [caught, "Misclicks caught since plug-in"],
+    [stricter, "Keys made stricter (saved)"]].map(([b, t]) => `<div class="fact"><b>${b}</b><span>${t}</span></div>`).join("");
+  if ($("lptable").dataset.open === "1") drawLowestTable();
+}
+function drawLowestTable() {
+  const rows = lp.keys.slice(0, N).map((x, k) => ({ k, ...x })).sort((a, b) => b.misclicks - a.misclicks || b.presses - a.presses);
+  $("lptable").dataset.open = "1";
+  $("lptable").innerHTML = `<table class="lprows"><thead><tr><th>Key</th><th>Presses</th><th>Misclicks caught</th><th>How strict</th><th>Fires on purpose at</th><th>Slow press fires at</th><th>Top dead zone</th><th></th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td>${keyName(r.k)}</td><td>${r.presses}</td><td>${r.misclicks}</td><td>${strictWord(r.speed)} (${mmms(r.speed)})</td>
+      <td>${lpMm(r.k)} mm</td><td>${mm(Math.min(r.firm, act[r.k]?.point ?? 255))}</td><td>${mm(r.rest)}</td>
+      <td><button class="small" data-lpreset="${r.k}">Reset</button></td></tr>`).join("")}</tbody></table>
+    <p class="note">Presses and misclicks count since the keyboard was plugged in. How strict, the slow-press point and the dead zone are kept on the keyboard (saved when your keys have been still for a few seconds, at most every 2 minutes). A slow press never fires later than the key's own actuation point.</p>`;
+  document.querySelectorAll("[data-lpreset]").forEach((b) => b.addEventListener("click", async () => {
+    await kb.resetLowest(+b.dataset.lpreset); lp = await kb.lowest(); drawLowest(); paintKeys();
+    status(`${keyName(+b.dataset.lpreset)} starts learning again.`, "ok");
+  }));
+}
+$("lpon").addEventListener("change", async () => {
+  try {
+    lp.bits = await kb.setLowest(profile, $("lpon").checked);
+    await loadProfile();
+    status($("lpon").checked ? `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`
+      : `Lowest point mode is off in profile ${profile + 1}. Keys use their own settings again.`, "ok");
+  } catch (e) { status(e.message, "bad"); }
+});
+$("lpshow").addEventListener("click", async () => { lp = await kb.lowest(); drawLowest(); drawLowestTable(); });
+$("lpreset").addEventListener("click", async () => {
+  if (!confirm("Forget what Lowest point mode learned on every key? They start again from the defaults.")) return;
+  await kb.resetLowest(); lp = await kb.lowest(); drawLowest(); paintKeys(); status("Lowest point mode starts learning again on every key.", "ok");
+});
+
+// Game keys
+function fullPressList() {
+  return aks.map((b, i) => ({ i, b })).filter(({ b }) => b[0] === 0 && b[2] === AK.DKS && b[1] < N)
+    .map(({ i, b }) => ({ i, key: b[1], adds: b[4], depth: b[11], ours: b[7] === dksBits(DKS.PRESS, 0, 0, DKS.RELEASE) && b[8] === dksBits(0, DKS.PRESS, DKS.RELEASE, DKS.RELEASE) }));
+}
+const fullPressOf = (k) => fullPressList().find((x) => x.key === k);
+function drawGame() {
+  $("gameprof").textContent = profile + 1;
+  const pairs = pairData.map((p, i) => ({ ...p, i })).filter((p) => p.a < N && p.b < N);
+  $("prionow").innerHTML = socdAll.length ? socdAll.map((x) => `<b>${keyName(x.a)} + ${keyName(x.b)}</b>: ${socdText(x)}`).join("<br>") : "No pairs yet.";
+  $("qspairs").innerHTML = pairs.length ? pairs.map((p) => `<label class="row" style="margin:4px 0"><input type="checkbox" data-qs="${p.i}" ${qs.mask & (1 << p.i) ? "checked" : ""} ${gameKeys ? "" : "disabled"}>
+      <span>Let go of <b>${keyName(p.a)}</b> taps <b>${keyName(p.b)}</b>, and the other way round</span></label>`).join("")
+    : `<p class="note">No key pairs set. Set them in the SOCD tab (Key Print pairs).</p>`;
+  $("qsms").value = qs.ms || 40; $("qsmsv").textContent = `${qs.ms || 40} ms`;
+  $("qscount").textContent = gameKeys ? `${qs.count} stops since the keyboard was plugged in` : "";
+  $("cardqs").classList.toggle("on", !!qs.mask);
+  $("cardprio").classList.toggle("on", socdAll.length > 0);
+  $("mtlist").innerHTML = multi.map((m, i) => `<div class="pair" style="padding:6px 10px;display:flex;gap:8px;align-items:center"><b>${keyName(m.key)}</b><span>${m.count} presses, ${m.gapMs} ms apart</span>
+    <span class="spacer"></span><button class="small danger" data-mtdel="${i}">Remove</button></div>`).join("");
+  $("cardmt").classList.toggle("on", multi.length > 0);
+  const fp = fullPressList();
+  $("fplist").innerHTML = fp.map((f) => `<div class="pair" style="padding:6px 10px;display:flex;gap:8px;align-items:center"><b>${keyName(f.key)}</b>
+    <span>${f.ours ? `adds ${label(f.adds) || "?"} from ${mm(f.depth)}` : "Dynamic Keystroke set in another app"}</span><span class="spacer"></span>
+    <button class="small danger" data-fpdel="${f.i}">Remove</button></div>`).join("");
+  $("cardfp").classList.toggle("on", fp.length > 0);
+  $("fpdepthv").textContent = mm(+$("fpdepth").value);
+  const one = sel.size === 1 && gameKeys;
+  $("mtadd").disabled = !one || (multi.length >= 4 && !multi.some((m) => m.key === [...sel][0]));
+  $("fpadd").disabled = !one;
+  if (one) { $("mtadd").textContent = `Add for ${keyName([...sel][0])}`; $("fpadd").textContent = `Add for ${keyName([...sel][0])}`; }
+  else { $("mtadd").textContent = "Pick one key above"; $("fpadd").textContent = "Pick one key above"; }
+  document.querySelectorAll("[data-mtdel]").forEach((b) => b.addEventListener("click", async () => {
+    const k = multi[+b.dataset.mtdel].key;
+    multi = await kb.setMultiTap(profile, multi.filter((_, i) => i !== +b.dataset.mtdel)); drawGame(); paintKeys();
+    status(`Multi-tap removed from ${keyName(k)}.`, "ok");
+  }));
+  document.querySelectorAll("[data-fpdel]").forEach((b) => b.addEventListener("click", async () => {
+    const i = +b.dataset.fpdel, k = aks[i][1];
+    await kb.setAdvancedKey(profile, i, new Uint8Array(12)); await loadProfile();
+    status(`${keyName(k)} is a normal key again (full press removed).`, "ok");
+  }));
+  document.querySelectorAll("[data-qs]").forEach((c) => c.addEventListener("change", () => { $("qssave").disabled = !gameKeys; }));
+}
+for (const [id, vid, f] of [["qsms", "qsmsv", (v) => `${v} ms`], ["mtcount", "mtcountv", (v) => `${v}`], ["mtgap", "mtgapv", (v) => `${v} ms`], ["fpdepth", "fpdepthv", (v) => mm(v)]])
+  $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); if (id === "qsms") $("qssave").disabled = !gameKeys; });
+$("gotosocd").addEventListener("click", () => document.querySelector('[data-tab="socd"]').click());
+$("qssave").addEventListener("click", async () => {
+  const mask = [...document.querySelectorAll("[data-qs]:checked")].reduce((m, c) => m | (1 << +c.dataset.qs), 0);
+  try {
+    qs = await kb.setQuickStop(profile, mask, +$("qsms").value);
+    drawGame(); paintOnNow(); $("qssave").disabled = true;
+    status(mask ? `Quick Stop on in profile ${profile + 1}: ${+$("qsms").value} ms tap.` : `Quick Stop off in profile ${profile + 1}.`, "ok");
+  } catch (e) { status(e.message, "bad"); }
+});
+$("mtadd").addEventListener("click", async () => {
+  const k = [...sel][0];
+  const list = multi.filter((m) => m.key !== k).concat([{ key: k, count: +$("mtcount").value, gapMs: +$("mtgap").value }]);
+  try { multi = await kb.setMultiTap(profile, list); drawGame(); paintKeys(); status(`${keyName(k)}: one press now sends it ${$("mtcount").value} times.`, "ok"); }
+  catch (e) { status(e.message, "bad"); }
+});
+$("fpadd").addEventListener("click", async () => {
+  const k = [...sel][0], adds = +$("fpkc").value, depth = +$("fpdepth").value;
+  if (socdAll.some((x) => x.a === k || x.b === k)) return status(`${keyName(k)} is in a SOCD pair. A key can't have both: remove the pair in the SOCD tab first.`, "bad");
+  const own = (keymap[0] || BOARD.defaultKeymap[0])[k];
+  let i = aks.findIndex((b) => b[0] === 0 && b[1] === k && b[2] !== AK.NONE);
+  if (i >= 0 && aks[i][2] !== AK.DKS) return status(`${keyName(k)} already has another advanced key (set in hmkconf). Remove it there first.`, "bad");
+  if (i < 0) i = aks.findIndex((b) => b[2] === AK.NONE);
+  if (i < 0) return status("Every advanced key slot is in use (32). Remove one first.", "bad");
+  const b = new Uint8Array(12);
+  b.set([0, k, AK.DKS, own, adds, 0, 0, dksBits(DKS.PRESS, 0, 0, DKS.RELEASE), dksBits(0, DKS.PRESS, DKS.RELEASE, DKS.RELEASE), 0, 0, depth]);
+  try { await kb.setAdvancedKey(profile, i, b); await loadProfile(); status(`${keyName(k)}: full press (from ${mm(depth)}) adds ${label(adds)}.`, "ok"); }
+  catch (e) { status(e.message, "bad"); }
+});
+
+// Your print: Key Print's picture of how you press, and one-click suggestions
+const round05 = (mmv, up) => (up ? Math.ceil(mmv * 20 - 1e-6) : Math.floor(mmv * 20 + 1e-6)) / 20;
+function drawDna(unf) {
+  const rows = kpRows.filter((r) => r.s.strokes >= 8);
+  if (!rows.length) { $("dnabox").classList.add("hidden"); return; }
+  $("dnabox").classList.remove("hidden");
+  const avg = (f) => rows.reduce((t, r) => t + f(r), 0) / rows.length;
+  const restMm = toMm(avg((r) => r.s.restWobble), travelUm), pressMms = toMm(avg((r) => r.s.downSpeed), travelUm) * 1000;
+  const releaseMms = toMm(avg((r) => r.s.upSpeed), travelUm) * 1000, sdMm = toMm(avg((r) => r.s.depthSd), travelUm);
+  const depthMm = toMm(avg((r) => r.s.depth), travelUm);
+  const type = restMm >= 0.25 ? "Heavy resting hand" : pressMms >= 150 ? "Fast, light hand" : depthMm >= 3.2 ? "Bottoms out" : "Light resting hand";
+  $("dnatype").textContent = type;
+  // The curve: rest, press (slope from speed), hold, release, rest
+  const W = 400, H = 140, base = 120, top = 20, travel = travelUm / 1000;
+  const yOf = (mmv) => base - (Math.min(mmv, travel) / travel) * (base - top) * 1.0;
+  const curve = (rest, depth, down, up) => {
+    const rise = Math.max(18, Math.min(110, 9000 / Math.max(down, 20))), fall = Math.max(18, Math.min(110, 9000 / Math.max(up, 20)));
+    const x1 = 60, x2 = x1 + rise, x4 = W - 60, x3 = x4 - fall, yr = yOf(rest), yd = yOf(depth);
+    return { d: `M10 ${yr} L${x1} ${yr} C${x1 + rise * 0.5} ${yr} ${x2 - rise * 0.5} ${yd} ${x2} ${yd} L${x3} ${yd} C${x3 + fall * 0.5} ${yd} ${x4 - fall * 0.5} ${yr} ${x4} ${yr} L${W - 10} ${yr}`,
+      px: x1 + rise * 0.45, py: (yr + yd) / 2, rx: x3 + fall * 0.55, ry: (yr + yd) / 2 };
+  };
+  const you = curve(restMm, depthMm, pressMms, releaseMms), def = curve(0, depthMm, 100, 100);
+  $("dnasvg").innerHTML = `<path d="${def.d}" fill="none" stroke="#5a6375" stroke-dasharray="5 5" stroke-width="1.5"/>
+    <path d="${you.d} L${W - 10} ${base + 10} L10 ${base + 10} Z" fill="rgba(95,208,138,0.10)" stroke="none"/>
+    <path d="${you.d}" fill="none" stroke="var(--ok)" stroke-width="2.5"/>
+    <circle cx="${you.px}" cy="${you.py}" r="4" fill="var(--ok)"/><circle cx="${you.rx}" cy="${you.ry}" r="4" fill="var(--ok)"/>
+    <text x="${W - 12}" y="12" text-anchor="end" fill="#9aa3b2" font-size="11">— your hand   - - default</text>`;
+  $("dnastats").innerHTML = [["Rest", `${restMm.toFixed(2)} mm`], ["Press", `${Math.round(pressMms)} mm/s`], ["Hold", sdMm < 0.25 ? "Steady" : "Varies"], ["Release", `${Math.round(releaseMms)} mm/s`]]
+    .map(([t, v]) => `<div>${t}<b>${v}</b></div>`).join("");
+  // Suggestions
+  const sugg = [];
+  const by = new Map();
+  if (unf) {
+    // every key: a key that was only ever brushed has no full strokes
+    for (let k = 0; k < N; k++) {
+      const r = { k }, u = unf[k], a = act[k];
+      if (!u || !a || u.count < 3) continue;
+      const point = toMm(a.point, travelUm), deep = toMm(u.deepest, travelUm), av = toMm(u.average, travelUm);
+      // Brushes (mostly shallow) that came within 0.15 mm of firing, or past it
+      // and were only held back by Intent Trigger: move the point past them
+      if (u.average < a.point * 0.6 && deep >= point - 0.15) {
+        const want = round05(deep + 0.15, true);
+        if (want > point && want <= 2.5) { const key = "p" + want; by.set(key, { kind: "protect", mm: want, deep: Math.max(by.get(key)?.deep ?? 0, deep), keys: [...(by.get(key)?.keys ?? []), r.k] }); }
+      } else if (u.average >= a.point * 0.6 && u.average < a.point) {
+        // Taps that went most of the way and stopped short: bring the point to them
+        const want = round05(av - 0.05, false);
+        if (want >= 0.1 && want < point) sugg.push({ kind: "lower", mm: want, av, keys: [r.k] });
+      }
+    }
+  }
+  for (const g of by.values()) sugg.unshift(g);
+  const moveKeys = new Set(pairData.filter((p) => p.a < N && p.b < N).flatMap((p) => [p.a, p.b]));
+  const ultraKeys = rows.filter((r) => r.g.ultraOk && moveKeys.has(r.k) && !soul[r.k]?.ultra).map((r) => r.k);
+  if (ultraKeys.length && !lowestOn()) sugg.push({ kind: "ultra", keys: ultraKeys });
+  const stricter = rows.filter((r) => r.g.stricter).map((r) => r.k);
+  if (stricter.length) sugg.push({ kind: "stricter", keys: stricter, rows: rows.filter((r) => r.g.stricter) });
+  const names = (ks) => ks.map(keyName).join(", ");
+  $("dnasugg").innerHTML = sugg.length ? sugg.map((g, i) => {
+    const [t, why] = g.kind === "protect" ? [`Protect ${names(g.keys)} from misclicks (${g.mm.toFixed(2)} mm)`, `Your fingers brushed ${g.keys.length > 1 ? "these keys" : "this key"} as deep as ${g.deep.toFixed(2)} mm without a full press.`]
+      : g.kind === "lower" ? [`Lower ${names(g.keys)} actuation to ${g.mm.toFixed(2)} mm`, `Your lighter taps peaked around ${g.av.toFixed(2)} mm, short of the actuation point.`]
+      : g.kind === "ultra" ? [`Ultra Click on ${names(g.keys)}`, "These movement keys sit still under your fingers, so 0.10 mm is safe on them."]
+      : [`Stricter Intent Trigger on ${names(g.keys)}`, "Intent Trigger fired on shallow presses you probably did not mean."];
+    return `<div class="sugg"><div><b>${t}</b><small>${why}</small></div><button class="small" data-sugg="${i}">Apply</button></div>`;
+  }).join("") : `<p class="note">Nothing to change: no brushes, short taps or shaky keys in this recording.</p>`;
+  document.querySelectorAll("[data-sugg]").forEach((b) => b.addEventListener("click", async () => {
+    const g = sugg[+b.dataset.sugg];
+    try {
+      if (g.kind === "protect" || g.kind === "lower") {
+        for (const k of g.keys) await kb.setActuations(profile, k, [{ ...act[k], point: toUnits(g.mm, travelUm) }]);
+      } else if (g.kind === "ultra") {
+        for (const k of g.keys) await kb.setSoulKeys(profile, k, [{ ...soul[k], ultra: true, intent: false }]);
+      } else {
+        for (const r of g.rows) await kb.setSoulKeys(profile, r.k, [{ ...soul[r.k], itSpeed: r.g.itSpeed, itPoint: r.g.itPoint, intent: !soul[r.k].ultra }]);
+      }
+      await loadProfile();
+      b.textContent = "Applied"; b.disabled = true;
+      status(`Applied: ${b.parentElement.querySelector("b").textContent} (profile ${profile + 1}).`, "ok");
+    } catch (e) { status(e.message, "bad"); }
+  }));
+}
+
+// Keymap: layer buttons, a searchable key list, clear and reset
+const LAYER_NAMES = ["Main", "Fn", "Layer 2", "Layer 3", "Layer 4", "Layer 5", "Layer 6", "Layer 7"];
+$("layerseg").innerHTML = [...Array(BOARD.numLayers).keys()].map((l) => `<button data-layer="${l}" aria-pressed="${l === 0}">${LAYER_NAMES[l]}</button>`).join("");
+document.querySelectorAll("[data-layer]").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll("[data-layer]").forEach((x) => x.setAttribute("aria-pressed", x === b));
+  $("layer").value = b.dataset.layer; $("layer").dispatchEvent(new Event("change"));
+}));
+const KC_COMMON = ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Z", "X", "C", "V", "B", "N", "M",
+  "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "ESCAPE", "TAB", "CAPS_LOCK", "LEFT_SHIFT", "LEFT_CTRL", "LEFT_ALT", "RIGHT_ALT", "LEFT_GUI", "SPACE", "ENTER", "BACKSPACE",
+  "UP", "LEFT", "DOWN", "RIGHT", "INSERT", "DELETE", "HOME", "END", "PAGE_UP", "PAGE_DOWN"];
+function drawPalette() {
+  const q = $("kcsearch").value.trim().toLowerCase().replace(/\s+/g, "_");
+  const all = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => [v, n.replace(/^KC_|^SP_/, "")]);
+  const list = q ? all.filter(([, n]) => n.toLowerCase().includes(q)).slice(0, 120) : KC_COMMON.map((n) => all.find(([, m]) => m === n)).filter(Boolean);
+  $("kcpal").innerHTML = list.map(([v, n]) => `<button data-kcv="${v}" title="${n}">${label(v) || n.replace(/_/g, " ").toLowerCase()}</button>`).join("")
+    + (q ? "" : [1, 2, 3].map((l) => `<button data-kcv="${BOARD.moMin + l}">Hold: ${LAYER_NAMES[l]}</button>`).join(""));
+  document.querySelectorAll("[data-kcv]").forEach((b) => b.addEventListener("click", () => setKeycode(+b.dataset.kcv)));
+}
+$("kcsearch").addEventListener("input", drawPalette);
+async function setKeycode(v) {
+  if (!kb) return;
+  if (!sel.size) return status("Pick a key on the keyboard above first.", "bad");
+  const l = +$("layer").value;
+  for (const k of sel) await kb.setKey(profile, l, k, v);
+  keymap[l] = await kb.keymap(profile, l);
+  paintKeys(); status(`${[...sel].map(keyName).join(", ")} on ${LAYER_NAMES[l]} now ${v === 0 ? "does nothing" : "does " + (label(v) || kcName.get(v))}.`, "ok");
+}
+$("kcclear").addEventListener("click", () => setKeycode(0));
+$("kcreset").addEventListener("click", async () => {
+  const l = +$("layer").value;
+  if (!confirm(`Put every key on ${LAYER_NAMES[l]} back to how it came?`)) return;
+  const def = BOARD.defaultKeymap[l] || [], cur = await kb.keymap(profile, l);
+  let n = 0;
+  for (let k = 0; k < N; k++) if (def[k] !== undefined && cur[k] !== def[k]) { await kb.setKey(profile, l, k, def[k]); n++; }
+  keymap[l] = await kb.keymap(profile, l); paintKeys();
+  status(`${LAYER_NAMES[l]} reset (${n} key${n === 1 ? "" : "s"} changed back).`, "ok");
+});
+drawPalette();
+
+// Connecting
+async function loadProfile() {
+  act = await kb.actuations(profile);
+  soul = await kb.soulKeys(profile);
+  keymap[0] = await kb.keymap(profile, 0);
+  socdNow = await kb.socdState(profile);
+  socdAll = await kb.socdList(profile);
+  if (gameKeys) {
+    lp = await kb.lowest(); qs = await kb.quickStop(profile); multi = await kb.multiTap(profile); aks = await kb.advancedKeys(profile);
+  }
+  paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
+  document.querySelectorAll(".profnum").forEach((e) => { e.textContent = profile + 1; });
+}
+async function start(transport, isPretend, device = null) {
+  kbDevice = device;
+  $("settings").classList.remove("hidden");
+  kb = new Keyboard(transport, N);
+  pretend = isPretend;
+  const fw = await kb.firmwareVersion();
+  const info = await kb.soulInfo();
+  if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul 68 HE firmware.");
+  gameKeys = info.gameKeys;
+  useBoard(info.boardBlock ? await kb.boardBlock() : null);
+  kb.n = N;
+  travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
+  profile = await kb.profile();
+  $("profile").innerHTML = [...Array(info.numProfiles).keys()].map((p) => `<option value="${p}">${p + 1}</option>`).join("");
+  $("profile").value = profile; $("profile").disabled = false;
+  await loadProfile();
+  const rgb = await kb.rgb();
+  $("eff").value = rgb.effect; $("val").max = rgb.max; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range;
+  pairData = await kb.pairs(); drawPairs();
+  await kpInfo();
+  $("facts").innerHTML = [[`${fw >> 8}.${String(fw & 255).padStart(2, "0")}`, "libhmk firmware"], [`v${info.version}`, "Soul settings"],
+    [`${(travelUm / 1000).toFixed(1)} mm`, "Key travel the app uses"], [`${toMm(ultraPoint, travelUm).toFixed(2)} mm`, "Ultra Click point"],
+    [pretend ? "Pretend" : "USB", "Connected keyboard"]].map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join("");
+  for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset", "keytestopen", "kcclear", "kcreset"]) $(id).disabled = false;
+  for (const id of ["lpon", "lpshow", "lpreset", "qssave"]) $(id).disabled = !gameKeys;
+  if (!gameKeys) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.06 to get Lowest point mode and the Game keys.</p>`);
+  showImport();
+  document.querySelectorAll("[data-tab]").forEach((b) => { b.disabled = false; });
+  for (const id of ["presetmove", "presettype"]) $(id).disabled = false;
+  $("presetlow").disabled = !gameKeys;
+  if (!gameKeys) $("presetlow").textContent = "Needs firmware 2.06";
+  $("devpill").className = "devpill " + (pretend ? "fake" : "on");
+  $("devname").textContent = pretend ? "Pretend keyboard" : (BOARD.generic ? BOARD.name : "Soul 68 HE");
+  // The firmware reports libhmk's version; Soul's own shows in what it can do
+  $("devfw").textContent = `Soul firmware ${gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older"}${pretend ? " (pretend)" : ""}`;
+  $("connect").classList.add("hidden"); $("pretend").classList.add("hidden");
+  document.body.classList.add("connected");
+  setSteps([]);
+  if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
+  status(pretend ? "Connected to a pretend keyboard. Nothing you change here reaches a real keyboard." : `Connected to ${BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
+}
+$("profile").addEventListener("change", async () => { profile = +$("profile").value; await loadProfile(); status(`Showing profile ${profile + 1}. Switch the active profile on the keyboard with your profile key.`); });
+$("pretend").addEventListener("click", () => start(fakeKeyboard(), true).catch((e) => status(e.message, "bad")));
+$("connect").addEventListener("click", async () => {
+  if (!("hid" in navigator)) { status("This browser cannot talk to USB keyboards. Use Chrome or Edge, and open the page with run.bat.", "bad"); return; }
+  try {
+    const [dev] = await navigator.hid.requestDevice({ filters: [{ vendorId: USB.vendorId, productId: USB.productId, usagePage: USB.usagePage }] });
+    if (!dev) return;
+    await start(await webHidTransport(dev), false, dev);
+  } catch (e) { status(e.message, "bad"); }
+});
+if ("hid" in navigator) navigator.hid.getDevices().then(async (ds) => {
+  const d = ds.find((x) => x.vendorId === USB.vendorId && x.productId === USB.productId && x.collections.some((c) => c.usagePage === USB.usagePage));
+  if (d) start(await webHidTransport(d), false, d).then(scan).catch((e) => status(e.message, "bad"));
+});
+supportedList(); scan();
+if (desktop) {
+  $("connect").classList.add("hidden");
+  document.querySelector("h1").textContent = "Soul HE";
+  status("Plug in your keyboard. The program finds it by itself.");
+}
+paintKeys(); drawPairs(); showMode(); drawSocd(); drawGame();
+</script>
+</body>
+</html>

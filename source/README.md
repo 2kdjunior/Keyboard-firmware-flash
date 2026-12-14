@@ -1,0 +1,149 @@
+# Soul 68 HE
+
+Custom firmware and a control app for the **MadLions MAD68 HE Limited** (USB 373B:105C,
+updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
+
+| | |
+|---|---|
+| `Soul68HE-v2.06.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
+| `docs/FLASHING.md` | how to put it on, and how to go back to stock |
+| `docs/NOT-TESTED.md` | what was checked and what was not |
+| `docs/PROTOCOL.md` | the raw HID commands the app uses |
+| `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |
+| `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3) plus board `mad68he-limited` and the Soul hooks |
+| `tools/` | `gen_board.py` (board tables from the stock file), `fwfile.py` (updater file), `fwtool68.py` (PC flasher), `gen_app_data.py` |
+
+## Windows program
+
+`desktop/` builds **Soul HE**, a single `.exe`: it finds your keyboard, says whether it can
+take the Soul firmware, installs it (or the stock file) by itself, and then shows the
+settings. See `desktop/README.md`.
+
+**Auto-build (Soul HE 2.6.0, firmware 2.05):** the other MadLions V1 boards (MAD68 HE / RGB /
+Ultra, MAD60 HE family, same APM32F405 and updater) get Soul without anyone compiling
+anything. `fw/keyboards/soul-v1` is one build with no board compiled in: its pins, key
+matrix, lights, default keymap and Esc/Caps/WASD come from a **board block**
+(`fw/include/soul_board.h`). The program reads the keyboard's own stock firmware
+(`app/boardread.mjs`: ChibiOS pin table, ADC read order, QMK keymap, `g_led_config`, the
+xz-packed Vial layout via `app/xz.mjs`), checks every table against the others, refuses on
+any disagreement, fills the block into the prebuilt file for that key count
+(`app/boardpatch.mjs`, files in `app/firmware/soul-v1/`, `tools/build_v1_variants.sh`), and
+installs it. The firmware checks the block again at power-up (`soul_board_ok`) and goes
+straight back to the MadLions updater if it is empty or damaged. After the install a key
+test screen asks for every key once, and one button puts the board's own stock file back.
+
+**Layout (Soul HE 2.8.0):** a sidebar of pages like Wootility and Keychron Launcher
+(Home, Performance, Game keys, Key Print, SOCD, Keymap, Lighting, Test keys, Keyboard),
+greyed out until a keyboard is connected, with the keyboard and profile at the bottom.
+Home has three start steps, then **Quick setups** (Competitive, Movement keys, Lowest point,
+Typing; one click for the whole profile, each with Undo). Key pages show the keyboard picture,
+which shrinks to fit; **Pick by pressing** picks keys by pressing them on the real keyboard
+(key presses don't reach the window meanwhile). Performance has a save bar that lights up
+with unsaved changes (Discard, Ctrl+S). The icon is `art/icon.svg`; `desktop/set-icon.js`
+puts it and the version info on the .exe after packing (resedit, no wine needed).
+
+## Features
+
+- **Per-key actuation point, Rapid Trigger (press / release sensitivity, continuous)**: from libhmk.
+- **Rapid Trigger and Intent Trigger together** (on every key out of the box, since 2.02):
+  Intent Trigger (or Ultra Click) decides the first press, then Rapid Trigger lets go as
+  soon as the key rises its let-go distance and presses again as soon as it goes down its
+  press distance, at any speed, until the key is back near the top.
+- **On the keyboard now**: the app's top panel reads back from the keyboard what is on
+  (Rapid Trigger, Intent Trigger, Ultra Click, both together, SOCD per pair, dead zones,
+  Key Print), each key shows a dot per feature, and hovering a key lists its settings.
+- **Intent Trigger** (from Soul Mouse): a fast, deliberate press fires at a shallow intent
+  point. A finger resting or sinking slowly has to reach the key's actuation point (the firm
+  point). Without Rapid Trigger, a quick lift lets go early, and pushing back down presses
+  again; a steady hold stays held. A press must be fast on two readings in a row, so a single noisy reading
+  can't fire a key.
+- **Ultra Click**: Intent Trigger with the intent point locked at 0.10 mm.
+- **Bump guard**: when 5 or more Intent keys move fast at the same moment (the desk was
+  knocked), only firm points count for 40 ms.
+- **Dead zones**: top and bottom, per key.
+- **Key Print** (our own take on a keystroke fingerprint): records per-key depth, speed
+  down and up, rest wobble, hold time, intent fires and shallow (probably unmeant) intent
+  fires, plus how A/D and W/S overlap. On the keyboard itself it suggests actuation, Rapid
+  Trigger and Intent Trigger numbers, flags keys that suit Ultra Click, makes Intent
+  stricter on keys that misfire, and advises an SOCD mode per pair. It keeps numbers only,
+  never what you typed, and only in RAM.
+- **Your MadLions settings come across** (Soul HE 2.5.0): before installing, the program
+  reads what the stock firmware has on the keyboard (actuation and Rapid Trigger per key,
+  dead zones, SOCD / Rappy Snappy pairs, key remaps), shows it on the keyboard's card,
+  keeps a copy in Documents\Soul HE\settings-backup, and once Soul is running offers
+  **Bring them across** (with Undo). It only reads from the stock firmware, never writes.
+  The packet layouts follow OpenMAD (GPL-3), which was checked on a real 105C. Soul's own
+  settings live in their own flash block, so reinstalling or updating Soul keeps them, and
+  the app reads them back every time the keyboard connects.
+- **Auto optimise** (since 2.04, Key Print tab): after a recording, one press writes every
+  key's suggested actuation, Rapid Trigger and Intent numbers, turns Intent Trigger on,
+  sets a top dead zone just past the key's resting wobble (and a bottom zone of 2 to 6
+  units only on keys pressed to the floor), puts Ultra Click on the movement keys (the
+  Key Print pairs, A/D and W/S) whose presses are steady enough and takes it off the
+  others, and writes Key Print's SOCD advice for each pair (a pair you already set up in
+  another way is kept). It lists what it changed and has an Undo.
+- **SOCD** (libhmk Null Bind) on any two keys: click them on the app's keyboard picture
+  and choose who wins (last key pressed, deeper key, the first key always, the second key
+  always, or neither). Key Print's advice for A/D and W/S still applies in one click.
+- **Lowest point mode** (2.06, Key Print tab): one switch per profile. Every key fires at
+  0.10 mm on a press made on purpose, and the keyboard learns each key while you play: a
+  press that fires and then stays shallow, and was only just fast enough to fire, is a
+  misclick and makes that key's speed limit a step stricter; a slow press that fires at
+  the firm point (0.6 mm, never later than the key's actuation point) and stays shallow
+  moves that firm point deeper; 32 clean presses in a row loosen it a step; small slow
+  movements at rest that go back up set the key's top dead zone. Learned values are saved
+  on the keyboard (after 3 s of stillness, at most every 2 minutes). Rapid Trigger and the
+  bottom dead zone still come from the key's own settings.
+- **Game keys** (2.06): Quick Stop (let go of one key of a pair after holding it, with the
+  other one up, and the keyboard taps the other one for 10-150 ms), Multi-tap (one press
+  sends a key 2-8 times), and Full press adds a key (Sprint / Crouch: libhmk Dynamic
+  Keystroke). Counter-Strike 2 kicks players for this kind of automation on official
+  servers (Valve, August 2024).
+- **Your print** (2.06, Key Print tab): after a recording, a curve of how you press (rest,
+  press speed, hold, release speed), a hand type, and one-click suggestions: protect keys
+  your fingers brush from misclicks, lower the actuation of keys whose taps stop short,
+  Ultra Click on steady movement keys, stricter Intent Trigger where it misfired.
+- **Keymap picker**: Main / Fn / layer buttons, a searchable key list, Clear key and Reset
+  layer. Precision (Standard / High / Ultra) sets how fine the distance sliders move
+  (Ultra = one sensor step, about 0.016 mm on a 4 mm switch).
+- **Polling rate: 1000 Hz, the board's limit.** USB-C is wired to the chip's built-in
+  full-speed USB, which tops out at 1000 Hz; 8000 Hz would need a high-speed USB chip the
+  board doesn't have (its pins are used for keys). It works on top of Intent Trigger: flick D while holding A,
+  and D fires at its intent point while A lets go at the same moment.
+- Keymap with 4 layers and 4 profiles, 52 lighting effects, Caps Lock and layer lights,
+  tap dance, macros and the rest of libhmk (configurable with hmkconf too).
+- Rescue rules: crash, hang, two failed starts, or Esc held at plug-in all go to the
+  MadLions updater. Nothing in this build can write the bootloader.
+
+## Building and checking
+
+    sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
+    # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
+    python3 build.py -k mad68he-limited
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.06.bin
+    make -C core test
+    pip install unicorn==2.1.1
+    cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin
+    python3 fw/keyboards/mad68he-limited/tests/check_mad68_emu.py build/mad68he-limited/firmware.elf
+    python3 fw/keyboards/mad68he-limited/tests/check_soul_emu.py build/mad68he-limited/firmware.elf
+    python3 fw/keyboards/mad68he-limited/tests/check_206_emu.py build/mad68he-limited/firmware.elf
+    node app/tests/protocol_vs_firmware.mjs build/mad68he-limited/firmware.elf
+    # auto-build (Soul V1): every key count, then the checks
+    tools/build_v1_variants.sh
+    node app/tests/xz_check.mjs stock-backup/MAD68HE-Limited-105C-stock-v1.01.bin
+    python3 app/tests/make_fake_stock.py <105C stock> /tmp/fake1057.bin      # a made-up 66-key board
+    python3 app/tests/make_fake_stock.py <105C stock> /tmp/fake-rows.bin --break rows
+    node app/tests/autobuild_prep.mjs /tmp/abcases build <105C stock> /tmp/fake1057.bin
+    python3 fw/keyboards/soul-v1/tests/check_autobuild_emu.py /tmp/abcases
+    node app/tests/game_keys_ui.cjs      # app/run.py serving the app
+    node app/tests/friendly_ui.cjs       # 2.8.0 layout: pages, Quick setups, Pick by pressing, save bar
+    node app/tests/autobuild_ui.cjs /tmp/fake1057.bin /tmp/fake-rows.bin <105C stock>
+
+## Licence
+
+GPL-3.0-or-later, like the libhmk and unmad-firmware code it is built on (`LICENSE`).
+If you share the firmware file, share this source with it. Upstream:
+thienanbeou/unmad-firmware 65969e8 (`fw/UPSTREAM.txt`), which builds on peppapighs/libhmk.
+No MadLions, Tekkusai or Finalmouse code is included. The stock MadLions firmware file
+is your own backup, for going back to stock only. Don't redistribute it.

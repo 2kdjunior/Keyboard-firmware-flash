@@ -1,0 +1,72 @@
+/*
+ * Soul 68 HE: board settings for the MadLions MAD68 HE Limited (373B:105C).
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. See <https://www.gnu.org/licenses/>.
+ *
+ * Based on keyboards/mad60he/config.h from unmad-firmware (GPL-3).
+ */
+
+#pragma once
+
+// Pin, LED and layout tables read out of the stock 105C v1.01 firmware by
+// tools/gen_board.py
+#include "board_tables.h"
+
+// Rescue rules kept from unmad: a crash, 2 boots in a row without USB, a
+// watchdog reset after our own boot, or Esc held at plug-in -> the MadLions
+// updater (the vendor bootloader), from where the stock file can go back on.
+#define BOARD_RESCUE_ON_WATCHDOG 1
+
+// Never replace the MadLions bootloader in sector 0: it is the way back to the
+// stock firmware without a debug probe. The unmad bootloader-install commands
+// are left out of this build.
+#define BOARD_NO_BOOTLOADER_INSTALL 1
+
+// Lighting: 68 WS2812 on PC9 (TIM3_CH4, same as the MAD60 HE V1)
+#define RGB_MAX_BRIGHTNESS 255
+#define RGB_DEFAULT_EFFECT RGB_EFFECT_RAINBOW_PINWHEELS
+#define RGB_DEFAULT_HUE 0
+#define RGB_DEFAULT_SAT 255
+#define RGB_DEFAULT_VAL 210
+#define RGB_DEFAULT_SPEED 70
+
+// Layer indicator colours, layers 1 to 3 (blue, green, red)
+#define RGB_DEFAULT_LAYER_HSV                                                  \
+  {{170, 255, RGB_DEFAULT_VAL}, {85, 255, RGB_DEFAULT_VAL},                    \
+   {0, 255, RGB_DEFAULT_VAL}}
+
+// 4 profiles x 4 layers. The last 4 KB of the 16 KB settings space holds the
+// Soul settings (dead zones, Soul Press, Key Print pairs), see src/soul.c.
+#define DEFAULT_ACTIVE_PROFILES 4
+#define DEFAULT_ACTIVE_LAYERS 4
+// A fresh board has no older libhmk settings; same sizes = no migration
+#define MIGRATION_OLD_NUM_PROFILES 4
+#define MIGRATION_OLD_NUM_LAYERS 4
+#define MIGRATION_OLD_NUM_ADVANCED_KEYS 32
+#define MIGRATION_OLD_NUM_MACRO_NODES 128
+#define WL_LEGACY_VIRTUAL_SIZE 8192
+
+// Bootmagic: hold Esc (key 0) while plugging in -> the MadLions updater.
+// The MAD68's sensor levels have not been measured, so instead of a fixed
+// level (2600 on the MAD60) Esc counts as held when it reads this much above
+// the average rest level of all the other keys. On the MAD60 a full press is
+// about 800 above rest; 400 is half way.
+#define BOOTMAGIC_REL_MARGIN 400
+#define BOOTMAGIC_MIN_ADC 0
+
+// Settle time after switching a column (unmad measured 10 us as enough on the
+// MAD60 HE V1, which uses the same column drive)
+#define ADC_SAMPLE_DELAY 10
+
+// Soul settings live at this offset in the wear-leveled settings space
+#define SOUL_SETTINGS_OFFSET 12288
+
+// Out of the box every key has Rapid Trigger AND Intent Trigger on (Abel,
+// 2026-12-15): Intent Trigger decides the press, Rapid Trigger the let-go and
+// re-press. 11 units = about 0.17 mm. Key Print is ready on every key too.
+#define DEFAULT_RT_DOWN 11
+#define DEFAULT_RT_UP 11
+#define SOUL_DEFAULT_FLAGS (SOUL_KEY_INTENT | SOUL_KEY_PRINT)

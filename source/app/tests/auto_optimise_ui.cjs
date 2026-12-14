@@ -1,0 +1,53 @@
+// Key Print's Auto optimise button with the pretend keyboard: refuses with no
+// recording, tunes the movement keys (dead zones, Ultra Click, SOCD) after one,
+// and Undo puts everything back.
+// usage: node auto_optimise_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py)
+const { chromium } = require("playwright");
+let fails = 0;
+const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++; };
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1300, height: 1000 }, deviceScaleFactor: process.env.SHOT ? 2 : 1 });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
+  await page.goto("http://127.0.0.1:8768/index.html");
+  await page.click("#pretend");
+  await page.waitForSelector("#onnow .onbox");
+  const onnow = async () => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g, " "));
+  const before = await onnow();
+  ok(/Dead zones\s*none set/.test(before) && /Ultra Click\s*0 of 68/.test(before), "out of the box: no dead zones, no Ultra Click");
+  await page.click('.tabs button[data-tab="print"]');
+  await page.click("#autoopt");
+  await page.waitForFunction(() => document.querySelector("#autoresult").innerText.length > 0);
+  ok(/Nothing to optimise yet/.test(await page.$eval("#autoresult", (e) => e.innerText)), "no recording: tells you to record first, changes nothing");
+  ok((await onnow()) === before, "no recording: keyboard unchanged");
+  await page.click("#kpstart");
+  await page.waitForTimeout(12000);
+  await page.click("#kpstop");
+  await page.waitForSelector("#kptable table");
+  ok(/Dead zones top \/ bottom/.test(await page.$eval("#kptable", (e) => e.innerText)), "Key Print table shows the dead-zone suggestions");
+  await page.click("#autoopt");
+  await page.waitForFunction(() => /Done:/.test(document.querySelector("#autoresult").innerText));
+  const res = await page.$eval("#autoresult", (e) => e.innerText);
+  console.log(res.split("\n").map((l) => "     | " + l).join("\n"));
+  ok(/^Done: \d+ keys optimised in profile 1/.test(res), "result says how many keys");
+  ok(["W", "A", "S", "D"].every((k) => new RegExp(`^${k}: (Ultra Click|Intent Trigger)`, "m").test(res)), "W A S D each listed with their new numbers");
+  ok(/A \+ D: SOCD (last input wins|deeper key wins)/.test(res), "A + D got SOCD from the recording");
+  ok(/W \+ S: /.test(res), "W + S reported");
+  const after = await onnow();
+  ok(/Ultra Click\s*\d+ of 68/.test(after) && !/Ultra Click\s*0 of 68/.test(after), "Ultra Click now on some movement keys");
+  ok(!/Dead zones\s*none set/.test(after), "dead zones now set");
+  ok(/SOCD\s*A\/D/.test(after), "SOCD A/D shows on the keyboard summary");
+  ok(await page.isVisible("#autoundo"), "Undo offered");
+  if (process.env.SHOT) await (await page.$(".auto")).screenshot({ path: process.env.SHOT });
+  await page.click("#autoundo");
+  await page.waitForFunction(() => /Undone/.test(document.querySelector("#autoresult").innerText));
+  const undone = await onnow();
+  ok(/Dead zones\s*none set/.test(undone) && /Ultra Click\s*0 of 68/.test(undone) && /SOCD\s*off/.test(undone), "Undo: dead zones, Ultra Click and SOCD back to how they were");
+  await page.screenshot({ path: "/tmp/auto_opt.png", fullPage: true });
+  ok(!errors.length, "no page errors " + errors.join("; "));
+  await browser.close();
+  console.log(fails ? `${fails} FAILED` : "all ok");
+  process.exit(fails ? 1 : 0);
+})();

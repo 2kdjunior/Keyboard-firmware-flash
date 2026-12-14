@@ -1,0 +1,64 @@
+# What has not been tested
+
+Nothing in this folder has run on a real MAD68 HE. Here is what was checked and what was not.
+
+## Checked
+
+- **Board wiring:** read out of your own stock firmware file (v1.01, sha256 ffb37b3d...).
+  That covers the 15 column pins, the 5 sensor rows in the order the stock firmware's ADC
+  reads them, the 68 lights on PC9, the lighting map and the Vial layout. Three
+  independent tables in the stock file (keymap, lighting, layout) were checked against
+  each other.
+- **Firmware file:** it passes the same checks the updater relies on: IDs 373B:105C /
+  2027, length, checksum, and a stack and start address inside the image at 0x08020000.
+- **Emulator** (the real firmware file, run on a model of the chip):
+  - `check_mad68_emu.py`: boot, clock setup, rescue rules (crash, two failed starts,
+    watchdog), flash guard (only the settings block is ever written; the bootloader block
+    never), all 52 lighting effects, Caps Lock and layer lights, and Esc-at-plug-in rescue.
+  - `check_soul_emu.py`: Intent Trigger, Ultra Click, the bump guard, dead zones, Key Print
+    recording, suggestions and applying them, SOCD advice to Null Bind, holding A then
+    flicking D, factory reset, and the out-of-box Rapid Trigger + Intent Trigger keys (a
+    fast press fires shallow, a slow rise lets go, a slow push presses again, a slow sink
+    from the top waits for the firm point), and Auto optimise's apply (dead zones and
+    Ultra Click written only when asked).
+- **The Windows program's installer** (`app/flasher.mjs`): same packets as
+  `tools/fwtool68.py` byte for byte, wrong or damaged files refused, and the whole page
+  flow (stock keyboard -> updater -> Soul) against pretend USB devices. Never run on
+  Windows or a real keyboard; the stock download from MadLions could not be tried.
+- **Core logic tests** (`make -C core test`): 20,089 checks, including deliberately broken
+  copies to prove the tests catch faults.
+- **Control app:** driven in a real browser against the pretend keyboard, and its
+  protocol code was run against the real firmware file in the emulator.
+
+The emulator check found two real bugs before any flash. The build left the interrupt
+table pointing at the bootloader's, and Esc rescue used a fixed sensor level measured on
+the MAD60. Both are fixed.
+
+## Not checked, and what could go wrong
+
+| What | Why it's unknown | If it's wrong |
+|---|---|---|
+| Sensor levels on the MAD68 | Calibration starts from MAD60 numbers | Keys feel off until **Recalibrate** is pressed; the firmware also learns each key's bottom as you use it |
+| Flash size | The chip reports 512 KB, but settings live at the 1 MB mark (it worked on the MAD60 HE V1, which uses the same chip) | Settings can't be saved, and the board goes to the updater at start. Flash stock back |
+| Switch travel | The app assumes 4.0 mm | The mm numbers shown in the app are off by the same ratio; Ultra Click's 0.10 mm becomes, say, 0.09 mm |
+| Intent Trigger / Ultra Click numbers | My own starting values, the same idea as Soul Mouse | Tune them in the app, or let Key Print suggest them |
+| Reading the stock MadLions settings | Packet layouts from OpenMAD (checked by its users on a real 105C, protocol version 9); tested here only against a pretend stock keyboard | If the stock firmware answers differently the program says it couldn't read them (or the numbers look wrong and it refuses); install still works and you set things by hand. It never writes to the stock firmware |
+| Auto optimise's dead zones | The top zone is the resting wobble Key Print measured plus 1 unit; the bottom zone (2 to 6 units) only where you pressed to the floor. First guesses, never tried by a player | Undo puts the keys back; or change the zones by hand in Key settings |
+| Bump guard (5 keys, 40 ms) | A first guess | Raise or lower it if it trips while you play (the Live tab counts trips) |
+| hub.f.gg taking the file | The file is built exactly like the stock one, but the page itself wasn't run | Use `tools/fwtool68.py flash` instead |
+| `fwtool68.py` on the 2027 bootloader | Written for the MAD60 HE's updater (same MadLions family); its self-test passes | Use hub.f.gg |
+| Auto-build on any real keyboard | Only one real MadLions V1 stock file was available (the 105C). Built from it, the Soul V1 file behaves exactly like the hand-made Soul 68 HE in every emulator check; a made-up 66-key board (columns reversed, rows swapped) reads every key from the right pins in the emulator. Other boards' stock files may hold their tables in a shape the reader doesn't expect | The program refuses (it says which table it couldn't find or which two disagree) and nothing is installed. If it installs and a key is wrong, the key test shows it and one button puts the stock file back; holding Esc at plug-in also opens the updater |
+| WS2812 lights on PC9 on every V1 board | True for the 105C and the MAD60 HE V1; assumed for the rest | Lights stay dark; keys are not affected |
+| Lowest point mode's numbers on a real hand | The learner is checked on the PC (brushes stop firing after 2-3, real presses keep firing at the lowest point, fast shallow taps are never called misclicks, sensor noise is learned as rest) and in the chip emulator. The steps (speed limit +25% per misclick, -1 per 32 clean presses, firm point +4) are my estimates | If it feels too strict or too loose, tell me which and the step sizes change; Reset puts a key back to its start |
+| Saving the learned values | Written only after 3 s with no key moving, at most every 2 minutes. When the settings log fills (rare), the keyboard clears a 128 KB flash block, which pauses it for about a second | Happens only while your keys are still |
+| Quick Stop timing in games | 40 ms tap by default, adjustable 10-150 ms. Games stop you at different speeds | Change the tap length; Counter-Strike 2 kicks for it on official servers |
+| Multi-tap in games | 15 ms between presses by default. A game that reads keys once per frame can merge presses closer than a frame | Raise the time between to 20-30 ms |
+| 8 kHz polling | This build is the tested unmad setup: full-speed USB at 1 kHz | Nothing breaks; it just isn't 8 kHz yet |
+
+## Names
+
+"Intent Trigger" and "Ultra Click" are the names you chose for Soul Mouse, after
+Finalmouse's public descriptions. Finalmouse says its version is patented, and Tekkusai
+says KeystrokeDNA is patent pending. None of their code was used, and how theirs works
+isn't published. Before selling anything with these features, rename them and get advice
+on the patents.

@@ -1,0 +1,148 @@
+// Soul HE desktop program: the Soul 68 HE app in its own window, with USB
+// (WebHID) access to keyboards, the bundled firmware, and a stock backup.
+const { app, BrowserWindow, protocol, net, ipcMain, session, shell } = require("electron");
+const path = require("node:path");
+const fs = require("node:fs");
+const { pathToFileURL } = require("node:url");
+const { openCatcher } = require("./catcher");
+
+const WEB = path.join(__dirname, "web");
+const ORIGIN = "app://soul";
+// Keyboards this program may talk to: MadLions, the Soul firmware (pid.codes
+// 1209:0001) and Wooting (only to say it is not supported)
+const VENDORS = new Set([0x373b, 0x1209, 0x31e3]);
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+]);
+
+let mainWin = null;
+function createWindow() {
+  const win = mainWin = new BrowserWindow({
+    width: 1180, height: 900, minWidth: 900, minHeight: 640,
+    backgroundColor: "#0f1115", title: "Soul HE", autoHideMenuBar: true,
+    icon: path.join(__dirname, "web", "icon.png"),
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
+  });
+  win.loadURL(`${ORIGIN}/index.html`);
+  // Links to the web open in the normal browser
+  win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
+  win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(ORIGIN)) e.preventDefault(); });
+}
+
+app.whenReady().then(() => {
+  protocol.handle("app", (req) => {
+    const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, "");
+    const file = path.normalize(path.join(WEB, rel));
+    if (!file.startsWith(WEB)) return new Response("no", { status: 403 });
+    return net.fetch(pathToFileURL(file).toString());
+  });
+  const ses = session.defaultSession;
+  // Only our own pages get USB, and only for the keyboards above
+  ses.setPermissionCheckHandler((wc, permission, origin) => permission === "hid" && origin === ORIGIN);
+  ses.setDevicePermissionHandler((d) => d.deviceType === "hid" && d.origin === ORIGIN && VENDORS.has(d.device.vendorId));
+  ses.on("select-hid-device", (event, details, callback) => {
+    event.preventDefault();
+    const pick = details.deviceList.find((d) => VENDORS.has(d.vendorId));
+    callback(pick ? pick.deviceId : "");
+  });
+  createWindow();
+});
+app.on("window-all-closed", () => app.quit());
+
+// The bundled firmware file (path inside web/, checked to stay inside it)
+ipcMain.handle("read-bundled", (e, rel) => {
+  const file = path.normalize(path.join(WEB, rel));
+  if (!file.startsWith(path.join(WEB, "firmware"))) throw new Error("not a bundled firmware file");
+  return new Uint8Array(fs.readFileSync(file));
+});
+
+// Firmware catcher: a maker's own updater page in a window of this program,
+// keeping a copy of every firmware file it downloads (see catcher.js)
+ipcMain.handle("open-catcher", (e, url) => openCatcher(String(url), (msg) => {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  if (msg.type === "caught") msg.item.bytes = new Uint8Array(fs.readFileSync(msg.item.file));
+  mainWin.webContents.send("catcher", msg);
+}));
+
+// Read back a file this program saved (stock downloads), to check it
+ipcMain.handle("read-saved", (e, file) => {
+  const root = path.join(app.getPath("documents"), "Soul HE");
+  const p = path.normalize(String(file));
+  if (!p.startsWith(root + path.sep)) throw new Error("not a file this program saved");
+  return new Uint8Array(fs.readFileSync(p));
+});
+ipcMain.handle("show-folder", (e, folder) => {
+  const root = path.join(app.getPath("documents"), "Soul HE");
+  const p = path.normalize(String(folder));
+  if (p === root || p.startsWith(root + path.sep)) shell.openPath(p);
+});
+
+// Keep a copy of the MadLions settings read off the keyboard, in
+// Documents\Soul HE\settings-backup (plain JSON, a name the page picks)
+ipcMain.handle("save-settings", (e, name, text) => {
+  if (!/^[\w.-]{1,80}\.json$/.test(name) || typeof text !== "string" || text.length > 1e6) throw new Error("bad settings file");
+  const folder = path.join(app.getPath("documents"), "Soul HE", "settings-backup");
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, name);
+  fs.writeFileSync(file, text);
+  return file;
+});
+
+// Firmware files the auto-build used and made: the keyboard's stock file in
+// Documents\Soul HE\stock-backup, the Soul file built for it in ...\built
+ipcMain.handle("save-firmware", (e, kind, name, bytes) => {
+  const sub = { stock: "stock-backup", built: "built" }[kind];
+  if (!sub || !/^[\w.-]{1,100}\.bin$/.test(String(name)) || !(bytes instanceof Uint8Array) || bytes.length > 1 << 20) throw new Error("bad firmware file");
+  const folder = path.join(app.getPath("documents"), "Soul HE", sub);
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, name);
+  fs.writeFileSync(file, bytes);
+  return file;
+});
+
+// Keyboard info as a text file in Documents\Soul HE\keyboard-info, opened in
+// Notepad (or whatever opens .txt files) so it can be read or sent on
+ipcMain.handle("save-info", async (e, name, text) => {
+  if (!/^[\w.-]{1,80}\.txt$/.test(name) || typeof text !== "string" || text.length > 1e6) throw new Error("bad info file");
+  const folder = path.join(app.getPath("documents"), "Soul HE", "keyboard-info");
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, name);
+  fs.writeFileSync(file, text.replace(/\r?\n/g, "\r\n"));
+  shell.openPath(file);
+  return file;
+});
+
+// Save the keyboard's stock firmware from MadLions' own update server, the
+// same files its web updater installs, into Documents\Soul HE\stock-backup.
+// The address is firmware/<vid>/<update-mode pid>/<model mark>; the mark is
+// not published, so "Mad68" / "Mad60" are guesses from the model name, and
+// the other one is tried if the first finds nothing.
+ipcMain.handle("download-stock", async (e, vid, boot, name = "") => {
+  if (vid !== 0x373b || !Number.isInteger(boot) || boot < 0 || boot > 0xffff) throw new Error("not a MadLions keyboard");
+  const marks = /60|63/.test(String(name)) ? ["Mad60", "Mad68"] : ["Mad68", "Mad60"];
+  const folder = path.join(app.getPath("documents"), "Soul HE", "stock-backup");
+  fs.mkdirSync(folder, { recursive: true });
+  const files = [];
+  const model = String(name).replace(/^MADLIONS /, "").replace(/[^\w]+/g, "-");
+  for (const mark of marks) {
+    for (const suffix of ["/list", "-private", "-performance"]) {
+      const url = `https://api-hub-cloud.atk.pro/firmware/${vid}/${boot}/${mark}${suffix}`;
+      let res;
+      try { res = await net.fetch(url); } catch { continue; }
+      if (!res.ok) continue;
+      let data;
+      try { data = (await res.json()).data; } catch { continue; }
+      for (const entry of Array.isArray(data) ? data : data ? [data] : []) {
+        if (!entry || typeof entry.file !== "string" || !entry.file.startsWith("https://")) continue;
+        const bin = await net.fetch(entry.file);
+        if (!bin.ok) continue;
+        const dest = path.join(folder, `${model || mark}_${suffix.replace(/[/-]/g, "")}_v${String(entry.version).replace(/[^\w.]/g, "")}.bin`);
+        fs.writeFileSync(dest, Buffer.from(await bin.arrayBuffer()));
+        files.push(dest);
+      }
+    }
+    if (files.length) break;
+  }
+  return { folder, files };
+});

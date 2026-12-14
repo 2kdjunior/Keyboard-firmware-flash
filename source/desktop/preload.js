@@ -1,0 +1,14 @@
+// What the page may ask the program for: the bundled firmware, a stock
+// backup, and saving the keyboard's MadLions settings as a file. Everything else goes through WebHID in the page itself.
+const { contextBridge, ipcRenderer } = require("electron");
+contextBridge.exposeInMainWorld("soulDesktop", {
+  readBundled: (rel) => ipcRenderer.invoke("read-bundled", rel),
+  downloadStock: (vid, boot, name) => ipcRenderer.invoke("download-stock", vid, boot, name),
+  saveSettings: (name, text) => ipcRenderer.invoke("save-settings", name, text),
+  saveInfo: (name, text) => ipcRenderer.invoke("save-info", name, text),
+  saveFirmware: (kind, name, bytes) => ipcRenderer.invoke("save-firmware", kind, name, bytes),
+  openCatcher: (url) => ipcRenderer.invoke("open-catcher", url),
+  onCatcher: (cb) => ipcRenderer.on("catcher", (e, msg) => cb(msg)),
+  readSaved: (file) => ipcRenderer.invoke("read-saved", file),
+  showFolder: (folder) => ipcRenderer.invoke("show-folder", folder),
+});
