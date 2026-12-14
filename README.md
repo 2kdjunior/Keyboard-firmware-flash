@@ -1,0 +1,37 @@
+# Keyboard firmware flasher (Soul HE)
+
+Soul HE is a Windows program that checks which keyboard is plugged in, says whether the
+Soul firmware can go on it, and installs it (or puts the stock firmware back) by itself.
+
+## Download
+
+The program is on the [Releases](../../releases) page: `Soul-HE-<version>.exe`.
+It is one file: double-click it, nothing is installed. It is too big (110 MB) to keep in
+the repository itself, because GitHub only takes files up to 100 MB there.
+
+The `.exe` is not code-signed yet, so Windows SmartScreen shows "Windows protected your PC"
+the first time: **More info -> Run anyway**.
+
+## What it works on
+
+| Keyboard | USB ID | Status |
+|---|---|---|
+| MADLIONS MAD68 HE Limited | 373B:105C | Soul 68 HE firmware included |
+| Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | 373B:1053-105D, 1202 | Needs that board's stock file first (auto-build coming in 2.6.0) |
+| MadLions V2 boards | 373B:1120-1125, 11C2 | Later (newer chip) |
+
+## What's in this repository
+
+- `firmware/Soul68HE-v2.04.bin`: the Soul 68 HE firmware file on its own, for the MadLions
+  web updater (`.sha256` next to it).
+
+## Releases
+
+| Version | sha256 of the .exe |
+|---|---|
+| 2.5.0 | `b901589dc184ad2e91949cda08db959328c04f18cc3d7578c225bf951874e383` |
+
+## Not checked
+
+Never run on Windows or on a real keyboard yet. Checked in a Linux container with pretend
+USB devices and an emulator of the keyboard's chip.
