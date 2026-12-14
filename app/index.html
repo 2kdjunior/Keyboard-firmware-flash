@@ -51,12 +51,12 @@
   .k.m-intent .marks .d-it { display:block; background:var(--intent); }
   .k.m-ultra .marks .d-it { display:block; background:var(--ultra); }
   .onnow { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:12px; }
-  .on { border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
-  .on b { display:block; font-size:14px; }
-  .on span { color:var(--dim); font-size:13px; font-variant-numeric:tabular-nums; }
-  .on b::before { content:""; display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; vertical-align:1px; border:1.5px solid var(--dim); }
-  .on.yes { border-color:#2f5a41; } .on.yes b::before { background:var(--ok); border-color:var(--ok); }
-  .on.part { border-color:#6a5a2c; } .on.part b::before { background:var(--warn); border-color:var(--warn); }
+  .onbox { border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .onbox b { display:block; font-size:14px; }
+  .onbox span { color:var(--dim); font-size:13px; font-variant-numeric:tabular-nums; }
+  .onbox b::before { content:""; display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; vertical-align:1px; border:1.5px solid var(--dim); }
+  .onbox.yes { border-color:#2f5a41; } .onbox.yes b::before { background:var(--ok); border-color:var(--ok); }
+  .onbox.part { border-color:#6a5a2c; } .onbox.part b::before { background:var(--warn); border-color:var(--warn); }
   .k[title] { cursor:pointer; }
   .legend { display:flex; gap:16px; flex-wrap:wrap; color:var(--dim); font-size:13px; }
   .legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; }
@@ -342,7 +342,7 @@ function paintOnNow() {
     [`SOCD`, socdRows.length ? socdRows.map((x) => `${keyName(x.a)}/${keyName(x.b)}: ${SOCD_ON[x.state]}`).join(", ") : "no pairs set", socdOn.length === socdRows.length && socdRows.length ? "yes" : socdOn.length ? "part" : "no"],
     [`Dead zones`, dz ? of(dz) : "none set", dz ? "part" : "no"],
     [`Key Print`, `watching ${of(kp)}`, cls(kp)],
-  ].map(([t, v, c]) => `<div class="on ${c}"><b>${t}</b><span>${v}</span></div>`).join("");
+  ].map(([t, v, c]) => `<div class="onbox ${c}"><b>${t}</b><span>${v}</span></div>`).join("");
   $("onnowtitle").textContent = `On the keyboard now (profile ${profile + 1})`;
   $("bothall").disabled = both === n;
 }
