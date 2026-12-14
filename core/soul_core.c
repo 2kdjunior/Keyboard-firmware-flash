@@ -386,6 +386,8 @@ bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out) {
   out->it_point = 8;
   out->it_lift = 8;
   out->flags = 0;
+  out->top_dz = 0;
+  out->bottom_dz = 0;
   if (key >= SOUL_NUM_KEYS || kp->keys[key].strokes < KP_MIN_STROKES)
     return false;
 
@@ -432,5 +434,21 @@ bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out) {
   // at rest and is not firing by accident
   if (!noisy && s.rest_wobble + 2 <= SOUL_ULTRA_POINT)
     out->flags |= KP_SUGGEST_ULTRA_OK;
+
+  // Dead zones. Top: just over the wobble of a resting finger, so it reads 0
+  // and can never look like a press; always below the points that fire (and
+  // below 0.10 mm when Ultra Click suits the key).
+  int32_t top = s.rest_wobble + 1;
+  if (out->flags & KP_SUGGEST_ULTRA_OK && top > SOUL_ULTRA_POINT - 1)
+    top = SOUL_ULTRA_POINT - 1;
+  if (top >= out->it_point)
+    top = out->it_point - 1;
+  out->top_dz = (uint8_t)CLAMP(top, 0, 30);
+  // Bottom: only if you press the key all the way down. The last sliver of
+  // travel reads as fully down, so the key bouncing on the bottom can never
+  // look like a Rapid Trigger let-go. Kept to 6 units (0.1 mm) at most: a
+  // bigger zone would make Rapid Trigger let go later after a bottom-out.
+  if (s.depth >= 235)
+    out->bottom_dz = (uint8_t)CLAMP(255 - s.depth + 1, 2, 6);
   return true;
 }

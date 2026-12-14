@@ -262,9 +262,11 @@ typedef struct __attribute__((packed)) {
   uint8_t it_point;
   uint8_t it_lift;
   uint8_t flags; // KP_SUGGEST_*
+  uint8_t top_dz;    // hides the finger's rest wobble
+  uint8_t bottom_dz; // bottomed-out bounce reads as fully down
 } kp_suggestion_t;
 
-_Static_assert(sizeof(kp_suggestion_t) == 7, "kp_suggestion_t is 7 bytes on the wire");
+_Static_assert(sizeof(kp_suggestion_t) == 9, "kp_suggestion_t is 9 bytes on the wire");
 
 // SOCD advice for a pair of opposite keys (from how they overlap)
 enum {

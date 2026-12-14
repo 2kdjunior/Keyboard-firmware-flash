@@ -58,6 +58,10 @@
   .banner { border-radius:8px; padding:10px 12px; margin-bottom:12px; border:1px solid var(--line); }
   .banner.rec { border-color:#2f5a41; color:var(--ok); }
   .banner b { color:var(--text); }
+  .auto { border:1px solid #3a4670; background:#151a28; border-radius:10px; padding:12px 14px; margin:12px 0; }
+  .auto h4 { margin:0 0 4px; font-size:15px; }
+  .auto ul { margin:8px 0 0; padding-left:18px; color:var(--dim); font-size:13px; }
+  .auto ul b { color:var(--text); font-weight:600; }
   .prio { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:8px; margin:8px 0 12px; }
   .socdlist .pair { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   .socdlist .pair b { min-width:110px; }
@@ -141,7 +145,7 @@
       <div><b>How a press fires</b>Each key uses one: actuation point, Intent Trigger or Ultra Click.</div>
       <div><b>Rapid Trigger</b>Then decides when the key lets go and presses again. Works with all three.</div>
       <div><b>SOCD</b>Only when both keys of a pair are down: decides which one the game gets.</div>
-      <div><b>Key Print</b>Only watches while it records. It never changes a key until you press <i>Use the suggestions</i>.</div>
+      <div><b>Key Print</b>Only watches while it records. It never changes a key until you press <i>Auto optimise</i> or <i>Use the suggestions</i>.</div>
     </div>
     <div class="row">
       <button id="bothall" disabled>Rapid Trigger + Intent Trigger on every key</button>
@@ -219,7 +223,7 @@
       <div><b>Start a recording</b>Your settings stay exactly as they are while it records.</div>
       <div><b>Play normally</b>5 to 10 minutes. It counts how you press every key it watches.</div>
       <div><b>Stop and read</b>It shows what it saw and what it would change.</div>
-      <div><b>Use the suggestions</b>Only the keys you tick change, and only when you press the button.</div>
+      <div><b>Auto optimise</b>One press sets everything it learned for movement. Or tick keys and use the suggestions. Either can be undone.</div>
     </div>
     <details><summary>What it measures</summary><p class="note" style="margin-top:8px">The keyboard watches how you press each key: how deep, how fast down and up, how much the key moves while you rest on it, how long you hold, how often Intent Trigger fired and whether those presses went deep, and how A and D (and W and S) overlap when you change direction. From that it works out settings for each key, on the keyboard itself. It keeps no record of what you type, only these numbers, and they are gone when you unplug it.</p></details>
     <div class="facts">
@@ -233,10 +237,28 @@
       <button id="kpread" disabled>Read the results</button>
     </div>
     <p class="note">Play or type normally for 5 to 10 minutes, then stop and read the results. A key needs at least 8 presses to get its own suggestion.</p>
+    <div class="auto">
+      <h4>Auto optimise for movement</h4>
+      <p class="note" style="margin:0">After a recording, one press tunes every key Key Print learned for how you strafe and move:</p>
+      <ul>
+        <li><b>Actuation and Rapid Trigger</b> to how deep and how fast you press and let go</li>
+        <li><b>Intent Trigger</b> on, with its point and speed from your presses (stricter if it fired on presses you didn't mean)</li>
+        <li><b>Dead zones</b>: a top zone just past how much the key wobbles under a resting finger, and a small bottom zone only on keys you press to the floor</li>
+        <li><b>Ultra Click</b> on movement keys whose presses are steady enough for it, off where they aren't</li>
+        <li><b>SOCD</b> for A + D and W + S from how you change direction</li>
+      </ul>
+      <div class="row" style="margin-top:10px">
+        <button id="autoopt" class="primary" disabled>Auto optimise</button>
+        <label style="width:auto;color:var(--text)"><input type="checkbox" id="autoall" checked> also the other keys it watched</label>
+        <button id="autoundo" class="hidden">Undo auto optimise</button>
+      </div>
+      <div id="autoresult"></div>
+    </div>
     <div id="kptable"></div>
     <div class="row hidden" id="kpapplyrow" style="margin-top:12px">
       <button id="kpapply" class="primary">Use the suggestions for the ticked keys</button>
       <label style="width:auto;color:var(--text)"><input type="checkbox" id="kpintent"> and turn Intent Trigger on for them</label>
+      <label style="width:auto;color:var(--text)"><input type="checkbox" id="kpdz"> and set their dead zones</label>
     </div>
   </section>
 
@@ -309,7 +331,7 @@
 </main>
 
 <script type="module">
-import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT } from "./protocol.mjs";
+import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA } from "./protocol.mjs";
 import { fakeKeyboard } from "./fake.mjs";
 import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS } from "./devices.mjs";
 import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
@@ -621,13 +643,13 @@ async function kpInfo() {
   const i = await kb.soulInfo();
   $("kpstate").textContent = i.recording ? "Recording" : "Stopped";
   $("kptime").textContent = `${Math.floor(i.recordSeconds / 60)}:${String(i.recordSeconds % 60).padStart(2, "0")}`;
-  $("kpstart").disabled = false; $("kpstop").disabled = !i.recording; $("kpread").disabled = false;
+  $("kpstart").disabled = false; $("kpstop").disabled = !i.recording; $("kpread").disabled = false; $("autoopt").disabled = false;
   kpState = i;
   const watched = soul.filter((x) => x && x.keyPrint).length;
   $("kpbanner").className = "banner" + (i.recording ? " rec" : "");
   $("kpbanner").innerHTML = i.recording
     ? `<b>Recording now</b> (${$("kptime").textContent}), watching ${watched} keys. Your keys keep working exactly as set: Rapid Trigger, Intent Trigger, Ultra Click, SOCD and dead zones all stay on while it records.`
-    : `<b>Not recording.</b> Your keys work exactly as set. Key Print only watches while a recording runs, and changes nothing until you press <i>Use the suggestions</i>.`;
+    : `<b>Not recording.</b> Your keys work exactly as set. Key Print only watches while a recording runs, and changes nothing until you press <i>Auto optimise</i> or <i>Use the suggestions</i>.`;
   paintOnNow();
   return i;
 }
@@ -647,21 +669,97 @@ async function kpRead() {
   if (!kpRows.length) { $("kptable").innerHTML = `<p class="note">Nothing recorded yet.</p>`; $("kpapplyrow").classList.add("hidden"); return; }
   const ms = (u) => toMm(u, travelUm).toFixed(2);
   $("kptable").innerHTML = `<table><thead><tr><th></th><th>Key</th><th>Presses</th><th>Depth</th><th>Down speed</th><th>Rest wobble</th><th>Hold</th><th>Intent fires</th>
-    <th>Suggested actuation</th><th>Rapid Trigger</th><th>Intent point / speed</th><th></th></tr></thead><tbody>${kpRows.map(({ k, s, g }) => `
+    <th>Suggested actuation</th><th>Rapid Trigger</th><th>Intent point / speed</th><th>Dead zones top / bottom</th><th></th></tr></thead><tbody>${kpRows.map(({ k, s, g }) => `
     <tr><td><input type="checkbox" data-k="${k}" ${g.ok ? "checked" : "disabled"}></td><td>${keyName(k)}</td><td>${s.strokes}</td>
     <td>${ms(s.depth)} mm</td><td>${(toMm(s.downSpeed, travelUm)).toFixed(2)} mm/ms</td><td>${ms(s.restWobble)} mm</td><td>${s.holdMs} ms</td>
     <td>${s.intentFires}${s.shallowFires ? ` (${s.shallowFires} shallow)` : ""}</td>
     <td>${g.ok ? ms(g.point) + " mm" : "needs 8 presses"}</td><td>${g.ok ? ms(g.rtDown) + " / " + ms(g.rtUp) : ""}</td>
     <td>${g.ok ? ms(g.itPoint) + " mm / " + toMm(g.itSpeed, travelUm).toFixed(2) : ""}</td>
+    <td>${g.ok ? ms(g.topDz) + " / " + ms(g.bottomDz) + " mm" : ""}</td>
     <td>${g.ultraOk ? '<span class="chip ultra">Ultra Click suits it</span>' : ""}${g.stricter ? '<span class="chip warn" title="Intent Trigger fired on shallow presses you probably did not mean, so it asks for a faster press">stricter</span>' : ""}</td></tr>`).join("")}</tbody></table>`;
   $("kpapplyrow").classList.remove("hidden");
 }
 $("kpapply").addEventListener("click", async () => {
   const keys = [...document.querySelectorAll("#kptable input[data-k]:checked")].map((c) => +c.dataset.k);
   if (!keys.length) return;
-  const n = await kb.kpApply(profile, keys, $("kpintent").checked);
+  const n = await kb.kpApply(profile, keys, ($("kpintent").checked ? KP_APPLY_INTENT : 0) | ($("kpdz").checked ? KP_APPLY_DEAD_ZONES : 0));
   await loadProfile();
   status(`Key Print's settings are now on ${n} key${n === 1 ? "" : "s"} in profile ${profile + 1}.`, "ok");
+});
+
+// Auto optimise: everything Key Print learned, in one press, with an undo
+let autoUndo = null;
+$("autoopt").addEventListener("click", async () => {
+  const box = $("autoresult");
+  try {
+    await kpRead();
+    pairData = await kb.pairs(); drawPairs();
+    const ready = kpRows.filter((r) => r.g.ok);
+    if (!ready.length) {
+      box.innerHTML = `<p class="note" style="color:var(--warn)">Nothing to optimise yet. Start a recording, play for 5 to 10 minutes, stop it, then press Auto optimise. A key needs at least 8 presses.</p>`;
+      return;
+    }
+    const pairs = pairData.filter((p) => p.a < N && p.b < N);
+    const moveKeys = new Set(pairs.flatMap((p) => [p.a, p.b]));
+    const moving = ready.filter((r) => moveKeys.has(r.k)).map((r) => r.k);
+    const others = $("autoall").checked ? ready.filter((r) => !moveKeys.has(r.k)).map((r) => r.k) : [];
+    if (!moving.length && !others.length) {
+      box.innerHTML = `<p class="note" style="color:var(--warn)">Your movement keys (${[...moveKeys].map(keyName).join(" ")}) don't have 8 presses yet. Record a bit longer, or tick "also the other keys it watched".</p>`;
+      return;
+    }
+    // what is on the keyboard now, for the undo
+    const before = { profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
+      socd: await kb.socdList(profile), pairs: [] };
+    let n = 0;
+    if (moving.length) n += await kb.kpApply(profile, moving, KP_APPLY_INTENT | KP_APPLY_DEAD_ZONES | KP_APPLY_ULTRA);
+    if (others.length) n += await kb.kpApply(profile, others, KP_APPLY_INTENT | KP_APPLY_DEAD_ZONES);
+    // SOCD from how the pairs overlap
+    const socdLines = [];
+    for (const p of pairs) {
+      const name = `${keyName(p.a)} + ${keyName(p.b)}`;
+      if (p.socd === SOCD.LAST || p.socd === SOCD.DEEPER) {
+        const r = await kb.socdSet(profile, p.a, p.b, p.socd, false);
+        if (r.result === 0) {
+          before.pairs.push({ a: p.a, b: p.b });
+          socdLines.push(`<b>${name}</b>: SOCD ${p.socd === SOCD.LAST ? "last input wins" : "deeper key wins"}`);
+        } else if (r.result === 1) socdLines.push(`<b>${name}</b>: kept your own SOCD on ${keyName(r.clash[0])} + ${keyName(r.clash[1])} (change it in the SOCD tab)`);
+        else socdLines.push(`<b>${name}</b>: no SOCD written (${r.result === 3 ? "no free slot" : "one of the keys has another advanced key"})`);
+      } else if (p.socd === SOCD.NONE) socdLines.push(`<b>${name}</b>: you rarely hold both, so SOCD was left as it is`);
+      else socdLines.push(`<b>${name}</b>: not enough direction changes recorded to judge SOCD, left as it is`);
+    }
+    autoUndo = before;
+    await loadProfile();
+    const after = new Map(ready.map((r) => [r.k, r.g]));
+    const mm = (u) => toMm(u, travelUm).toFixed(2);
+    const ultraOff = moving.filter((k) => !soul[k]?.ultra);
+    const dzText = (g) => `top dead zone ${mm(g.topDz)} mm, ${g.bottomDz ? `bottom ${mm(g.bottomDz)} mm` : "no bottom zone"}`;
+    const keyLine = (k) => { const g = after.get(k); return `<b>${keyName(k)}</b>: ${soul[k]?.ultra ? `Ultra Click (fires at about ${toMm(ultraPoint, travelUm).toFixed(1)} mm on a fast press)` : `Intent Trigger at ${mm(g.itPoint)} mm`}, firm point ${mm(g.point)} mm, Rapid Trigger ${mm(g.rtDown)} / ${mm(g.rtUp)} mm, ${dzText(g)}`; };
+    box.innerHTML = `<p style="color:var(--ok);margin:10px 0 0"><b>Done: ${n} key${n === 1 ? "" : "s"} optimised in profile ${profile + 1}.</b> Press Undo to go back to how they were.</p><ul>
+      ${moving.map((k) => `<li>${keyLine(k)}</li>`).join("")}
+      ${others.length ? `<li><b>${others.length} other key${others.length === 1 ? "" : "s"}</b> (${others.map(keyName).join(" ")}): their own actuation, Rapid Trigger, Intent and dead zones</li>` : ""}
+      ${ultraOff.length ? `<li>Ultra Click off for ${ultraOff.map(keyName).join(" ")}: their presses aren't steady enough for 0.1 mm, so they use Intent Trigger</li>` : ""}
+      ${socdLines.map((l) => `<li>${l}</li>`).join("")}</ul>`;
+    $("autoundo").classList.remove("hidden");
+    status(`Auto optimise: ${n} key${n === 1 ? "" : "s"} tuned in profile ${profile + 1}.`, "ok");
+  } catch (e) { status("Auto optimise stopped: " + e.message, "bad"); }
+});
+$("autoundo").addEventListener("click", async () => {
+  if (!autoUndo) return;
+  const u = autoUndo;
+  try {
+    await kb.setActuations(u.profile, 0, u.act);
+    await kb.setSoulKeys(u.profile, 0, u.soul);
+    for (const p of u.pairs) {
+      const old = u.socd.find((x) => (x.a === p.a && x.b === p.b) || (x.a === p.b && x.b === p.a));
+      if (old && old.mode === SOCD.OTHER) continue;
+      await kb.socdSet(u.profile, old ? old.a : p.a, old ? old.b : p.b, old ? old.mode : SOCD.NONE, false);
+    }
+    autoUndo = null;
+    if (u.profile === profile) await loadProfile();
+    $("autoundo").classList.add("hidden");
+    $("autoresult").innerHTML = `<p class="note">Undone: profile ${u.profile + 1} is back to how it was before Auto optimise.</p>`;
+    status("Auto optimise undone.", "ok");
+  } catch (e) { status("Undo failed: " + e.message, "bad"); }
 });
 
 // SOCD

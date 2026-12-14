@@ -14,8 +14,8 @@ unless noted.
 | C2 | Set keys | profile, offset, len <= 10, keys | - (refused if top + bottom dead zone > 200) |
 | C3 | Key Print | 0 stop / 1 start new | recording |
 | C4 | Stats | offset | up to 6 x 10 bytes: strokes u16, depth, depth sd, down speed, up speed, rest wobble, hold/4, intent fires, shallow fires |
-| C5 | Suggestions | offset | up to 7 x (ok, actuation, rt down, rt up, intent speed, intent point, intent lift, flags: 1 Ultra ok, 2 stricter) |
-| C6 | Apply | profile, 9-byte key bitmap, bit0 = also turn Intent on | keys changed |
+| C5 | Suggestions | offset | up to 6 x (ok, actuation, rt down, rt up, intent speed, intent point, intent lift, flags: 1 Ultra ok, 2 stricter, top dead zone, bottom dead zone) (2.04; 2.03 and before sent 7 x 8 bytes without the dead zones) |
+| C6 | Apply | profile, 9-byte key bitmap, flags: bit0 also turn Intent on, bit1 also the dead zones (2.04), bit2 Ultra Click on where it suits the key and off where not (2.04) | keys changed |
 | C7 | Pairs | 0 get / 1 set + 4 x (a, b) | 4 x 11 bytes: a, b, changes u16, overlaps u16, avg overlap ms u16, avg gap ms u16, SOCD advice |
 | C8 | Reset Soul settings | - | - |
 | C9 | Apply SOCD | profile, pair slot, mode (0 off, 1 last input, 2 deeper key, 3-5 as CC, 255 = advice) | mode written (refused on a clash) |

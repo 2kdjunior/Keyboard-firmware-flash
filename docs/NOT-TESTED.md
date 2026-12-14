@@ -19,12 +19,13 @@ Nothing in this folder has run on a real MAD68 HE. Here is what was checked and 
     recording, suggestions and applying them, SOCD advice to Null Bind, holding A then
     flicking D, factory reset, and the out-of-box Rapid Trigger + Intent Trigger keys (a
     fast press fires shallow, a slow rise lets go, a slow push presses again, a slow sink
-    from the top waits for the firm point).
+    from the top waits for the firm point), and Auto optimise's apply (dead zones and
+    Ultra Click written only when asked).
 - **The Windows program's installer** (`app/flasher.mjs`): same packets as
   `tools/fwtool68.py` byte for byte, wrong or damaged files refused, and the whole page
   flow (stock keyboard -> updater -> Soul) against pretend USB devices. Never run on
   Windows or a real keyboard; the stock download from MadLions could not be tried.
-- **Core logic tests** (`make -C core test`): 20,083 checks, including deliberately broken
+- **Core logic tests** (`make -C core test`): 20,089 checks, including deliberately broken
   copies to prove the tests catch faults.
 - **Control app:** driven in a real browser against the pretend keyboard, and its
   protocol code was run against the real firmware file in the emulator.
@@ -41,6 +42,7 @@ the MAD60. Both are fixed.
 | Flash size | The chip reports 512 KB, but settings live at the 1 MB mark (it worked on the MAD60 HE V1, which uses the same chip) | Settings can't be saved, and the board goes to the updater at start. Flash stock back |
 | Switch travel | The app assumes 4.0 mm | The mm numbers shown in the app are off by the same ratio; Ultra Click's 0.10 mm becomes, say, 0.09 mm |
 | Intent Trigger / Ultra Click numbers | My own starting values, the same idea as Soul Mouse | Tune them in the app, or let Key Print suggest them |
+| Auto optimise's dead zones | The top zone is the resting wobble Key Print measured plus 1 unit; the bottom zone (2 to 6 units) only where you pressed to the floor. First guesses, never tried by a player | Undo puts the keys back; or change the zones by hand in Key settings |
 | Bump guard (5 keys, 40 ms) | A first guess | Raise or lower it if it trips while you play (the Live tab counts trips) |
 | hub.f.gg taking the file | The file is built exactly like the stock one, but the page itself wasn't run | Use `tools/fwtool68.py flash` instead |
 | `fwtool68.py` on the 2027 bootloader | Written for the MAD60 HE's updater (same MadLions family); its self-test passes | Use hub.f.gg |

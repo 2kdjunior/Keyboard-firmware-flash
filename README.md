@@ -5,7 +5,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 
 | | |
 |---|---|
-| `Soul68HE-v2.03.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `Soul68HE-v2.04.bin` | the firmware file for the MadLions web updater (in the handover folder) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
 | `docs/NOT-TESTED.md` | what was checked and what was not |
@@ -45,6 +45,13 @@ settings. See `desktop/README.md`.
   Trigger and Intent Trigger numbers, flags keys that suit Ultra Click, makes Intent
   stricter on keys that misfire, and advises an SOCD mode per pair. It keeps numbers only,
   never what you typed, and only in RAM.
+- **Auto optimise** (since 2.04, Key Print tab): after a recording, one press writes every
+  key's suggested actuation, Rapid Trigger and Intent numbers, turns Intent Trigger on,
+  sets a top dead zone just past the key's resting wobble (and a bottom zone of 2 to 6
+  units only on keys pressed to the floor), puts Ultra Click on the movement keys (the
+  Key Print pairs, A/D and W/S) whose presses are steady enough and takes it off the
+  others, and writes Key Print's SOCD advice for each pair (a pair you already set up in
+  another way is kept). It lists what it changed and has an Undo.
 - **SOCD** (libhmk Null Bind) on any two keys: click them on the app's keyboard picture
   and choose who wins (last key pressed, deeper key, the first key always, the second key
   always, or neither). Key Print's advice for A/D and W/S still applies in one click.
@@ -62,7 +69,7 @@ settings. See `desktop/README.md`.
     sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
     # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
     python3 build.py -k mad68he-limited
-    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.03.bin
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.04.bin
     make -C core test
     pip install unicorn==2.1.1
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin

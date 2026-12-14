@@ -55,7 +55,7 @@ export function fakeKeyboard() {
   const suggest = (k) => {
     const s = stats(k);
     const n = s[0] | (s[1] << 8);
-    if (n < 8) return [0, 73, 11, 11, 6, 8, 8, 0];
+    if (n < 8) return [0, 73, 11, 11, 6, 8, 8, 0, 0, 0];
     const depth = s[2], wob = s[6], down = s[4], up = s[5];
     const ap = Math.max(8, Math.min(200, Math.max(wob + 11, Math.round((wob + 11 + depth / 3) / 2))));
     const rt = Math.max(4, Math.min(36, Math.max(Math.floor(depth / 8), wob + 2)));
@@ -68,7 +68,12 @@ export function fakeKeyboard() {
       itPoint = Math.min(40, itPoint + 4);
       flags |= 2;
     } else if (wob + 2 <= 6) flags |= 1;
-    return [1, ap, rt, rtUp, itSpeed, itPoint, rtUp, flags];
+    let top = wob + 1;
+    if (flags & 1 && top > 5) top = 5;
+    if (top >= itPoint) top = itPoint - 1;
+    top = Math.max(0, Math.min(30, top));
+    const bottom = depth >= 235 ? Math.max(2, Math.min(6, 256 - depth)) : 0;
+    return [1, ap, rt, rtUp, itSpeed, itPoint, rtUp, flags, top, bottom];
   };
   const pairInfo = (p) => {
     const [a, b] = st.pairs[p];
@@ -168,7 +173,7 @@ export function fakeKeyboard() {
         for (let i = 0; i < Math.min(6, N - out[1]); i++) r.set(stats(out[1] + i), 1 + i * 10);
         break;
       case CMD.KP_SUGGEST:
-        for (let i = 0; i < Math.min(7, N - out[1]); i++) r.set(suggest(out[1] + i), 1 + i * 8);
+        for (let i = 0; i < Math.min(6, N - out[1]); i++) r.set(suggest(out[1] + i), 1 + i * 10);
         break;
       case CMD.KP_APPLY: {
         const p = out[1];
@@ -179,7 +184,9 @@ export function fakeKeyboard() {
           if (!g[0]) continue;
           st.act[p][k] = [g[1], g[2], g[3], 0];
           const s = st.soul[p][k];
-          st.soul[p][k] = [s[0] | (out[11] & 1 ? FLAG.INTENT : 0), s[1], s[2], g[4], g[5], g[6]];
+          let f = s[0] | (out[11] & 1 ? FLAG.INTENT : 0);
+          if (out[11] & 4) f = g[7] & 1 ? f | FLAG.ULTRA : f & ~FLAG.ULTRA;
+          st.soul[p][k] = out[11] & 2 ? [f, g[8], g[9], g[4], g[5], g[6]] : [f, s[1], s[2], g[4], g[5], g[6]];
           n++;
         }
         r[1] = n;

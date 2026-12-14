@@ -44,7 +44,7 @@ ok((await kb.keyPrint(false)) === false, "Key Print stops");
 const st = await kb.kpStats();
 ok(st.length === 68 && st.every((s) => s.strokes === 0), "stats: 68 keys, nothing recorded");
 const sg = await kb.kpSuggestions();
-ok(sg.length === 68 && sg.every((s) => !s.ok && s.point === 73), "suggestions: 68 keys, safe defaults");
+ok(sg.length === 68 && sg.every((s) => !s.ok && s.point === 73 && s.topDz === 0 && s.bottomDz === 0), "suggestions: 68 keys, safe defaults, no dead zones");
 ok((await kb.kpApply(0, [31, 33], true)) === 0, "apply with nothing recorded changes nothing");
 let refused = false;
 try { await kb.applySocd(0, 0, SOCD.UNKNOWN); } catch { refused = true; }

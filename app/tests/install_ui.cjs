@@ -74,16 +74,16 @@ const mock = () => {
   await p.click("text=Save the stock firmware first");
   await p.waitForTimeout(200);
   ok(/Saved 1 stock file/.test(await p.textContent("#status")), "stock backup button reports where it saved");
-  await p.click("text=Install Soul 68 HE 2.03");
+  await p.click("text=Install Soul 68 HE 2.04");
   await p.waitForSelector("#flashbox:not(.hidden)");
   await p.waitForTimeout(600);
   await p.screenshot({ path: "/tmp/ui-flashing.png" });
   await p.waitForSelector("#settings:not(.hidden)", { timeout: 60000 });
   await p.waitForTimeout(800);
   const st = await p.textContent("#status");
-  ok(/Done: firmware 2.03/.test(st) || /Connected/.test(st), "install finished: " + st);
+  ok(/Done: firmware 2.04/.test(st) || /Connected/.test(st), "install finished: " + st);
   const same = await p.evaluate(async () => {
-    const f = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.03.bin")).arrayBuffer());
+    const f = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.04.bin")).arrayBuffer());
     const n = (f[10] << 24) | (f[11] << 16) | (f[12] << 8) | f[13];
     const img = f.subarray(14, 14 + n);
     return img.every((x, i) => x === window.__flash[i]);

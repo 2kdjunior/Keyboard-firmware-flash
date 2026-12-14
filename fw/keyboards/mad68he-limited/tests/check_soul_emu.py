@@ -249,18 +249,26 @@ out = command(KP_STATS, A)
 strokes, depth, sd, down, up, wobble, hold4, ifires, shallow = struct.unpack("<HBBBBBBBB", out[1:11])
 assert strokes == 12 and ifires == 12 and shallow == 0, (strokes, ifires, shallow)
 out = command(KP_SUGGEST, A)
-okflag, sug = out[1], list(out[2:9])
+okflag, sug = out[1], list(out[2:11])
 assert okflag == 1 and sug[6] & 1, (okflag, sug)          # Ultra Click ok on a steady key
+assert sug[7] < 6 and sug[7] < sug[4], sug                 # top dead zone below 0.10 mm and the intent point
+assert (2 <= sug[8] <= 6) if depth >= 235 else sug[8] == 0, (depth, sug)   # bottom zone only for keys pressed to the floor
+out2 = command(KP_SUGGEST, A + 1)                       # next packet start: 6 keys per packet
+assert out2[1] == 0 and out2[2] == 73, list(out2[:12])
 before = bytes(b.uc.mem_read(b.r32(S["eeconfig"]), 1))   # make sure eeconfig is readable
 bitmap = bytearray(9)
 bitmap[A // 8] |= 1 << (A % 8)
 out = command(KP_APPLY, 0, *bitmap, 1)
 assert out[1] == 1, out[1]
 k = soul_key(0, A)
-assert k[0] & F_INTENT and k[3:6] == sug[3:6], (k, sug)
+assert k[0] & F_INTENT and k[3:6] == sug[3:6] and k[1:3] == [0, 0] and not k[0] & F_ULTRA, (k, sug)
+# Auto optimise: also the dead zones and Ultra Click where it suits
+out = command(KP_APPLY, 0, *bitmap, 1 | 2 | 4)
+k = soul_key(0, A)
+assert out[1] == 1 and k[0] & F_ULTRA and k[1:3] == sug[7:9], (k, sug)
 print(f"7 Key Print: 12 strokes, depth {depth}, down {down} / up {up} units/ms, 12 intent fires, "
       f"0 shallow; suggests actuation {sug[0]}, RT {sug[1]}/{sug[2]}, intent {sug[3]}/{sug[4]}/{sug[5]}, "
-      "Ultra Click ok; applied on the board")
+      f"Ultra Click ok, dead zones {sug[7]}/{sug[8]}; applied on the board (Auto optimise also wrote the dead zones and Ultra Click)")
 
 # 8. SOCD with Intent Trigger: A/D overlaps recorded, Null Bind written from
 # the advice, then holding A and flicking D lets D win at once

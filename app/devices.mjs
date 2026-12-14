@@ -23,7 +23,7 @@ export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab
 
 // Firmware files bundled with the program, by the keyboard's normal PID
 export const FIRMWARE = {
-  0x105c: { file: "firmware/Soul68HE-v2.03.bin", version: "2.03", name: "Soul 68 HE" },
+  0x105c: { file: "firmware/Soul68HE-v2.04.bin", version: "2.04", name: "Soul 68 HE" },
 };
 
 const ml = (pid, name, boot, status, chip, note = "") => ({ vid: MADLIONS_VID, pid, name: `MADLIONS ${name}`, boot, status, chip, note });

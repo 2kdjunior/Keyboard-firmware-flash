@@ -235,6 +235,19 @@ static void test_key_print_learns(void) {
   CHECK(sa.it_speed > sb.it_speed, "fast presser gets a higher Intent Trigger speed (%u vs %u)", sa.it_speed, sb.it_speed);
   CHECK(sa.rt_down >= 4 && sa.rt_down <= 36, "rt in range %u", sa.rt_down);
   CHECK(sb.rt_down > sa.rt_down, "deeper strokes, bigger RT (%u vs %u)", sb.rt_down, sa.rt_down);
+  // Dead zones: the top one sits just over the rest wobble and below every
+  // firing point; the bottom one only for a key pressed all the way down, and
+  // never more than 0.1 mm so Rapid Trigger's let-go is not slowed
+  CHECK(sa.top_dz == a.rest_wobble + 1 && sa.top_dz < sa.it_point && sa.top_dz < sa.actuation,
+        "top dead zone %u (wobble %u, intent %u)", sa.top_dz, a.rest_wobble, sa.it_point);
+  CHECK(!(sa.flags & KP_SUGGEST_ULTRA_OK) || sa.top_dz < SOUL_ULTRA_POINT, "Ultra keys keep 0.10 mm reachable");
+  CHECK(sa.bottom_dz == 0, "shallow presser: no bottom dead zone (%u)", sa.bottom_dz);
+  CHECK(sb.bottom_dz >= 2 && sb.bottom_dz <= 6, "bottoming key: small bottom dead zone (%u)", sb.bottom_dz);
+  CHECK(sn.top_dz == 0 && sn.bottom_dz == 0, "no data: no dead zones");
+  soul_key_t dz = SOUL_KEY_DEFAULT;
+  dz.top_dz = sa.top_dz;
+  CHECK(soul_dead_zone(&dz, a.rest_wobble) == 0 && soul_dead_zone(&dz, sa.it_point) == sa.it_point,
+        "with it, the wobble reads 0 and the intent point still reads");
 }
 
 static void test_wobble_learned(void) {

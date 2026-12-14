@@ -3,6 +3,8 @@
 // 0xC0-0xCD (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
 // in Node against the pretend keyboard.
 
+export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
+
 export const CMD = {
   FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4,
   GET_PROFILE: 8, RESET_PROFILE: 11,
@@ -140,24 +142,30 @@ export class Keyboard {
 
   async kpSuggestions() {
     const all = [];
-    for (let off = 0; off < this.n; off += 7) {
+    for (let off = 0; off < this.n; off += 6) {
       const r = await this.cmd(CMD.KP_SUGGEST, off);
-      for (let i = 0; i < Math.min(7, this.n - off); i++) {
-        const b = r.subarray(1 + i * 8);
+      for (let i = 0; i < Math.min(6, this.n - off); i++) {
+        const b = r.subarray(1 + i * 10);
         all.push({
           ok: !!b[0], point: b[1], rtDown: b[2], rtUp: b[3], itSpeed: b[4], itPoint: b[5],
           itLift: b[6], ultraOk: !!(b[7] & 1), stricter: !!(b[7] & 2),
+          topDz: b[8], bottomDz: b[9],
         });
       }
     }
     return all;
   }
 
-  // Apply Key Print's suggestions on the board for these keys
-  async kpApply(profile, keys, turnIntentOn) {
+  // Apply Key Print's suggestions on the board for these keys.
+  // flags: KP_APPLY_INTENT turns Intent Trigger on, KP_APPLY_DEAD_ZONES writes
+  // the suggested dead zones, KP_APPLY_ULTRA sets Ultra Click where Key Print
+  // says it suits the key and clears it where it doesn't. true/false = old form.
+  async kpApply(profile, keys, flags) {
+    if (flags === true) flags = KP_APPLY_INTENT;
+    if (!flags) flags = 0;
     const bitmap = new Uint8Array(9);
     for (const k of keys) bitmap[k >> 3] |= 1 << (k & 7);
-    return (await this.cmd(CMD.KP_APPLY, profile, bitmap, turnIntentOn ? 1 : 0))[1];
+    return (await this.cmd(CMD.KP_APPLY, profile, bitmap, flags))[1];
   }
 
   async pairs(setTo) {

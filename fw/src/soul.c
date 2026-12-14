@@ -125,7 +125,7 @@ enum {
 
 #define KEYS_PER_PACKET 10
 #define STATS_PER_PACKET 6
-#define SUGGEST_PER_PACKET 7
+#define SUGGEST_PER_PACKET 6
 #define LIVE_PER_PACKET 31
 
 static void put16(uint8_t *p, uint32_t v) {
@@ -359,7 +359,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     return true;
   }
   case SOUL_CMD_KP_SUGGEST: {
-    // in: [1] offset; out: up to 7 x (ok, kp_suggestion_t)
+    // in: [1] offset; out: up to 6 x (ok, kp_suggestion_t)
     const uint8_t offset = in[1];
     if (offset >= NUM_KEYS)
       return false;
@@ -373,9 +373,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   }
   case SOUL_CMD_KP_APPLY: {
     // in: [1] profile [2..10] bitmap of keys (68 bits) [11] bit 0: also turn
-    // Intent Trigger on; out: [1] keys changed. Writes each picked key's
-    // suggested actuation (the firm point), Rapid Trigger and Intent Trigger
-    // numbers; keys without enough strokes are left alone.
+    // Intent Trigger on, bit 1: also the dead zones, bit 2: Ultra Click on
+    // where Key Print says it suits the key (and off where it does not);
+    // out: [1] keys changed. Writes each picked key's suggested actuation (the
+    // firm point), Rapid Trigger and Intent Trigger numbers; keys without
+    // enough strokes are left alone.
     const uint8_t profile = in[1];
     if (profile >= NUM_PROFILES)
       return false;
@@ -398,6 +400,16 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       k.it_lift = s.it_lift;
       if (in[11] & 1)
         k.flags |= SOUL_KEY_INTENT;
+      if (in[11] & 2) {
+        k.top_dz = s.top_dz;
+        k.bottom_dz = s.bottom_dz;
+      }
+      if (in[11] & 4) {
+        if (s.flags & KP_SUGGEST_ULTRA_OK)
+          k.flags |= SOUL_KEY_ULTRA;
+        else
+          k.flags &= (uint8_t)~SOUL_KEY_ULTRA;
+      }
       ok &= SOUL_WRITE(keys[profile][i], &k, sizeof(k));
       changed++;
     }
