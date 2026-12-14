@@ -23,7 +23,7 @@ Your keyboard's own MadLions firmware is saved first, and one button puts it bac
 
 ## Part 1: Download and open
 
-1. Download **Soul-HE-2.8.1.exe** from the download link.
+1. Download **Soul-HE-2.8.1.exe** from https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest (the newest version is always there).
 2. Double-click it. Nothing gets installed on your PC: the program is the one file.
 3. Windows may say **"Windows protected your PC"**, because the program isn't code-signed yet. Click **More info**, then **Run anyway**.
 

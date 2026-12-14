@@ -1,6 +1,6 @@
 # Discord posts for the Soul HE guide
 
-Post them in this order. Each post: paste the text, then attach the pictures listed (from the `images` folder). Replace DOWNLOAD_LINK in post 1 with your download link.
+Post them in this order. Each post: paste the text, then attach the pictures listed (from the `images` folder). Replace https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest in post 1 with your download link.
 
 ---
 
@@ -29,7 +29,7 @@ Your keyboard's own MadLions firmware is saved first, and one button puts it bac
 - **Never unplug it while the progress bar is moving.**
 
 **1. Download and open**
-1. Download **Soul-HE-2.8.1.exe**: DOWNLOAD_LINK
+1. Download **Soul-HE-2.8.1.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
 2. Double-click it. Nothing gets installed: the program is the one file.
 3. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. The program isn't code-signed yet.
 
