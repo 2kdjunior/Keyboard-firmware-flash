@@ -15,6 +15,7 @@
 
 #include "eeconfig.h"
 
+#include "hardware/hardware.h"
 #include "keycodes.h"
 #include "migration.h"
 
@@ -114,6 +115,78 @@ static bool eeconfig_is_latest_version(void) {
          eeconfig->version == EECONFIG_VERSION;
 }
 
+bool eeconfig_actuation_fix(actuation_t *a) {
+  const actuation_t before = *a;
+  // Read as a byte: a `bool` holding anything but 0 or 1 is not one
+  const uint8_t continuous =
+      ((const uint8_t *)a)[offsetof(actuation_t, continuous)];
+  a->actuation_point = M_MIN(M_MAX(a->actuation_point, EECONFIG_ACTUATION_MIN),
+                             EECONFIG_ACTUATION_MAX);
+  ((uint8_t *)a)[offsetof(actuation_t, continuous)] = continuous != 0;
+  return memcmp(&before, a, sizeof(before)) != 0;
+}
+
+bool eeconfig_calibration_ok(const eeconfig_calibration_t *c) {
+  return c->initial_rest_value <= ADC_MAX_VALUE &&
+         c->initial_bottom_out_threshold >= EECONFIG_CALIBRATION_MIN_THRESHOLD &&
+         c->initial_bottom_out_threshold <= ADC_MAX_VALUE;
+}
+
+/**
+ * @brief Put right the values a damaged entry (a power loss in the middle of
+ * a write on an older build, a bad value from an older configurator) left
+ * out of range
+ *
+ * Only what is wrong is rewritten, each value on its own: a damaged
+ * actuation (Continuous neither 0 nor 1, as when its last bytes read 0xFF)
+ * goes back to the key's default, the rest is clamped into range. Nothing is
+ * written when all is well.
+ *
+ * @return None
+ */
+static void eeconfig_repair(void) {
+  if (!eeconfig_calibration_ok(&eeconfig->calibration))
+    EECONFIG_WRITE(calibration, &default_calibration);
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    if (eeconfig->bottom_out_threshold[i] > ADC_MAX_VALUE) {
+      // A key that could never reach its bottom-out: learned again
+      const uint16_t none = 0;
+      EECONFIG_WRITE(bottom_out_threshold[i], &none);
+    }
+
+  if (eeconfig->active_profiles < 1 || eeconfig->active_profiles > NUM_PROFILES) {
+    const uint8_t n = DEFAULT_ACTIVE_PROFILES;
+    EECONFIG_WRITE(active_profiles, &n);
+  }
+  if (eeconfig->active_layers < 1 || eeconfig->active_layers > NUM_LAYERS) {
+    const uint8_t n = DEFAULT_ACTIVE_LAYERS;
+    EECONFIG_WRITE(active_layers, &n);
+  }
+  if (eeconfig->current_profile >= eeconfig->active_profiles) {
+    const uint8_t p = 0;
+    EECONFIG_WRITE(current_profile, &p);
+  }
+  if (eeconfig->last_non_default_profile >= NUM_PROFILES) {
+    const uint8_t p = M_MIN(1, NUM_PROFILES - 1);
+    EECONFIG_WRITE(last_non_default_profile, &p);
+  }
+
+  for (uint32_t p = 0; p < NUM_PROFILES; p++)
+    for (uint32_t i = 0; i < NUM_KEYS; i++) {
+      const actuation_t *now = &eeconfig->profiles[p].actuation_map[i];
+      actuation_t a = *now;
+      const uint8_t continuous =
+          ((const uint8_t *)now)[offsetof(actuation_t, continuous)];
+      if (continuous > 1)
+        // Nothing writes anything but 0 or 1 there: the entry is damaged (all
+        // 0xFF when its last bytes never reached the flash)
+        a = default_profile.actuation_map[i];
+      eeconfig_actuation_fix(&a);
+      if (memcmp(&a, now, sizeof(a)) != 0)
+        EECONFIG_WRITE(profiles[p].actuation_map[i], &a);
+    }
+}
+
 void eeconfig_init(void) {
   // Update default profile with its default values
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
@@ -145,6 +218,7 @@ void eeconfig_init(void) {
   }
   if (!eeconfig_is_latest_version() && !migration_try_migrate())
     eeconfig_reset();
+  eeconfig_repair();
 }
 
 // Helper macro for writing rvalue
@@ -160,6 +234,10 @@ bool eeconfig_reset(void) {
   // We must not perform any action here that requires reading from
   // the configuration as it may be in an invalid state.
   bool status = true;
+  // All of it or nothing: a reset cut short by a power loss is left out at
+  // the next start, so the settings are never half old and half default
+  // (room for every field, each split into entries on its own)
+  const bool transaction = wear_leveling_begin(sizeof(eeconfig_t) + 256);
   EECONFIG_WRITE_LOCAL(magic_start, EECONFIG_MAGIC_START);
   EECONFIG_WRITE_LOCAL(version, EECONFIG_VERSION);
   status &= EECONFIG_WRITE(calibration, &default_calibration);
@@ -178,6 +256,8 @@ bool eeconfig_reset(void) {
   for (uint32_t i = 0; i < NUM_PROFILES; i++)
     status &= eeconfig_write_default_profile(i);
   EECONFIG_WRITE_LOCAL(magic_end, EECONFIG_MAGIC_END);
+  if (transaction)
+    status &= wear_leveling_commit();
 
   return status;
 }

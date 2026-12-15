@@ -11,7 +11,7 @@ unless noted.
 |---|---|---|---|
 | C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16) |
 | C1 | Get keys | profile, offset | up to 10 x key (6 bytes) |
-| C2 | Set keys | profile, offset, len <= 10, keys | - (refused if top + bottom dead zone > 200) |
+| C2 | Set keys | profile, offset, len <= 10, keys | - (refused if top + bottom dead zone > 200; intent speed and point clamped, see Value checks) |
 | C3 | Key Print | 0 stop / 1 start new | recording |
 | C4 | Stats | offset | up to 6 x 10 bytes: strokes u16, depth, depth sd, down speed, up speed, rest wobble, hold/4, intent fires, shallow fires |
 | C5 | Suggestions | offset | up to 6 x (ok, actuation, rt down, rt up, intent speed, intent point, intent lift, flags: 1 Ultra ok, 2 stricter, top dead zone, bottom dead zone) (2.04; 2.03 and before sent 7 x 8 bytes without the dead zones) |
@@ -64,6 +64,67 @@ bottom dead zone, intent speed (units/ms), intent point, intent lift.
 
 Settings are stored in the wear-levelled settings block at offset 12288: magic "SOUL",
 version 1, size, keys[4 profiles][68], pairs[4][2].
+
+## Value checks (2.07)
+
+The firmware checks what the settings commands send. A value it can bring into range is
+clamped and the command succeeds (read the setting back to see what was stored); a value
+it cannot is refused (0xFF reply, nothing written).
+
+| Command | Value | Rule |
+|---|---|---|
+| C2 Set keys | top + bottom dead zone | over 200 refused |
+| C2 Set keys | flags | unknown bits dropped |
+| C2 Set keys | intent speed | at least 3 units/ms (1 and 2 are raised to 3: at 1, sensor noise at rest fired 2,878 presses in 10 s) |
+| C2 Set keys | intent point | at least 4, and at least top dead zone + 2 (raised to that) |
+| C6 Apply | actuation, intent speed, intent point | the same clamps as 83 and C2; dead zones that would cover over 200 keep the key's old ones |
+| 83 Set actuation map | actuation point | 4-250 (0-3 raised to 4, 251-255 lowered to 250) |
+| 83 Set actuation map | Rapid Trigger down / up | kept as sent: 0 = off (rt up 0 = same as rt down) |
+| 83 Set actuation map | Continuous | anything but 0 stored as 1 |
+| 07 Set calibration | rest value | over 4095 (12 bits) refused |
+| 07 Set calibration | bottom-out threshold (counts from rest to bottom-out) | under 100 or over 4095 refused |
+| 8B Set gamepad options | analog curve | points not in left-to-right order refused |
+| 85 Set advanced keys | advanced key | unknown type refused; a key or layer that does not exist refused (type 0, none, always accepted) |
+
+Profile, layer, key and offset indices were already checked on every command (out of
+range = refused), as were the pairs (C7), Quick Stop (D2), Multi-tap (D4), Lowest point
+(D0) and SOCD (C9, CC) values.
+
+At start the firmware also checks what is stored, so settings damaged by a power loss
+during a write on an older build (or written by an older configurator) cannot leave a
+dead key. Only what is wrong is rewritten, each value on its own:
+
+- Soul key that reads all 0xFF, or whose dead zones cover over 200: the default key
+  settings; otherwise the C2 clamps above.
+- Actuation whose Continuous byte is neither 0 nor 1 (as when its last bytes read 0xFF):
+  the key's default actuation; otherwise the 83 clamps above.
+- Calibration outside the 07 rules: the board's default calibration. A key's saved
+  bottom-out threshold over 4095: 0 (learned again).
+- Profiles / layers in use outside 1..max: all; current profile not in use: 0.
+- Pairs with a missing key or a key twice: unused. Lowest point not 0/1: off. Quick
+  Stop bits for missing pairs dropped, tap length outside 1-150 ms: 40. Multi-tap
+  entries outside their ranges: unused. Learned Lowest point values outside their
+  ranges: the defaults.
+
+## Settings store (2.07)
+
+The settings live in a wear-levelled store (16 KB of settings, then a 64 KB write log, in
+the last 128 KB flash sector). Each change is appended to the log; when the log is full
+the sector is erased and the settings written again in one piece (a consolidation, about
+a second with the keyboard stopped).
+
+- A log entry's payload word is programmed before its header word, so a power loss
+  between them leaves an empty header (seen at the next start: the store is
+  consolidated without it) instead of a header pointing at 0xFF.
+- With under 4 KB of log left, writes still go in the log and the consolidation waits
+  until the keyboard is idle: no key pressed for 2 s with USB up, or USB suspended. Only
+  a full log consolidates at once. The settings in use are in RAM either way.
+- The watchdog is stretched to its longest (about 30 s) for the sector erase and set
+  back afterwards, so a consolidation never resets the board into the updater.
+- The settings migration after an update and a factory reset are written as one
+  transaction (begin and commit marks in the log): if the power goes before the
+  commit, the next start leaves the whole of it out, finds the old settings and runs
+  it again.
 
 ## Reading the stock MadLions firmware (Soul HE 2.5.0)
 

@@ -171,6 +171,105 @@ bool soul_reset(void) {
   return ok;
 }
 
+// Least Intent Trigger speed (units/ms) and intent point: below them sensor
+// noise at rest fires the key (speed 1 and point 1 gave 2,878 presses in
+// 10 s nobody made). The intent point also stays 2 past the top dead zone.
+#define SOUL_IT_SPEED_MIN 3
+#define SOUL_IT_POINT_MIN 4
+#define SOUL_IT_POINT_PAST_DZ 2
+// The dead zones together never cover more of the travel than this
+#define SOUL_DZ_MAX_SUM 200
+
+/**
+ * @brief Bring a key's settings into range (docs/PROTOCOL.md, "Value checks")
+ *
+ * Unknown flag bits dropped, Intent Trigger speed at least 3, intent point
+ * at least 4 and 2 past the top dead zone.
+ *
+ * @param k Key settings, changed in place
+ *
+ * @return false (nothing changed) when the dead zones together cover more
+ * than 200 of the 255 travel units
+ */
+static bool soul_key_fix(soul_key_t *k) {
+  if ((uint32_t)k->top_dz + k->bottom_dz > SOUL_DZ_MAX_SUM)
+    return false;
+  k->flags &= SOUL_KEY_FLAGS;
+  if (k->it_speed < SOUL_IT_SPEED_MIN)
+    k->it_speed = SOUL_IT_SPEED_MIN;
+  const uint32_t point =
+      M_MAX(SOUL_IT_POINT_MIN, (uint32_t)k->top_dz + SOUL_IT_POINT_PAST_DZ);
+  if (k->it_point < point)
+    k->it_point = (uint8_t)point;
+  return true;
+}
+
+/**
+ * @brief Put right the stored values a damaged entry (a power loss in the
+ * middle of a write on an older build) or an older configurator left out of
+ * range, each on its own; nothing is written when all is well
+ *
+ * A key that reads all 0xFF (never written: top dead zone 255 would make it
+ * dead) or whose dead zones cover the travel gets the default settings.
+ *
+ * @return None
+ */
+static void soul_repair(void) {
+  static const soul_key_t def = SOUL_KEY_DEFAULT;
+  static const uint8_t erased[sizeof(soul_key_t)] = {0xFF, 0xFF, 0xFF,
+                                                     0xFF, 0xFF, 0xFF};
+  for (uint32_t p = 0; p < NUM_PROFILES; p++)
+    for (uint32_t i = 0; i < NUM_KEYS; i++) {
+      const soul_key_t *now = &soul_settings->keys[p][i];
+      soul_key_t k = *now;
+      if (memcmp(now, erased, sizeof(erased)) == 0 || !soul_key_fix(&k))
+        k = def;
+      if (memcmp(&k, now, sizeof(k)) != 0)
+        SOUL_WRITE(keys[p][i], &k, sizeof(k));
+    }
+
+  uint8_t pairs[SOUL_NUM_PAIRS][2];
+  memcpy(pairs, soul_settings->pairs, sizeof(pairs));
+  for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++)
+    if ((pairs[p][0] >= NUM_KEYS || pairs[p][1] >= NUM_KEYS ||
+         pairs[p][0] == pairs[p][1]) &&
+        !(pairs[p][0] == 255 && pairs[p][1] == 255))
+      pairs[p][0] = pairs[p][1] = 255;
+  if (memcmp(pairs, soul_settings->pairs, sizeof(pairs)) != 0)
+    SOUL_WRITE(pairs, pairs, sizeof(pairs));
+
+  for (uint32_t p = 0; p < NUM_PROFILES; p++) {
+    const uint8_t off = 0, ms = SOUL_QSTOP_DEFAULT_MS;
+    const uint8_t bits = soul_settings->qstop[p] & ((1u << SOUL_NUM_PAIRS) - 1);
+    if (soul_settings->lowest[p] > 1)
+      SOUL_WRITE(lowest[p], &off, 1);
+    if (soul_settings->qstop[p] != bits)
+      SOUL_WRITE(qstop[p], &bits, 1);
+    if (!soul_settings->qstop_ms[p] ||
+        soul_settings->qstop_ms[p] > SOUL_QSTOP_MAX_MS)
+      SOUL_WRITE(qstop_ms[p], &ms, 1);
+    for (uint32_t i = 0; i < SOUL_NUM_MULTI; i++) {
+      const soul_multi_t *m = &soul_settings->multi[p][i];
+      if (m->key == 255 ||
+          (m->key < NUM_KEYS && m->count >= 2 && m->count <= 8 &&
+           m->gap_ms >= 5 && m->gap_ms <= 50))
+        continue;
+      const soul_multi_t none = {255, 255, 255};
+      SOUL_WRITE(multi[p][i], &none, sizeof(none));
+    }
+  }
+
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    const lp_learned_t *l = &soul_settings->learned[i];
+    if (l->speed >= LP_SPEED_MIN && l->speed <= LP_SPEED_MAX &&
+        l->firm >= LP_FIRM_MIN && l->firm <= LP_FIRM_MAX &&
+        l->rest <= LP_REST_MAX)
+      continue;
+    const lp_learned_t learned = LP_LEARNED_DEFAULT;
+    SOUL_WRITE(learned[i], &learned, sizeof(learned));
+  }
+}
+
 void soul_init(void) {
   soul_settings = (const soul_settings_t *)&wl_cache[SOUL_SETTINGS_OFFSET];
   kp_init(&soul_kp);
@@ -188,8 +287,8 @@ void soul_init(void) {
       soul_settings->version != SOUL_SETTINGS_VERSION ||
       soul_settings->size != sizeof(soul_settings_t))
     soul_reset();
-  else
-    soul_load_pairs();
+  soul_repair();
+  soul_load_pairs();
   soul_lp_load();
 }
 
@@ -619,12 +718,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       return false;
     soul_key_t keys[KEYS_PER_PACKET];
     memcpy(keys, &in[4], len * sizeof(soul_key_t));
-    for (uint32_t i = 0; i < len; i++) {
-      // Keep the dead zones from covering the whole travel
-      if ((uint32_t)keys[i].top_dz + keys[i].bottom_dz > 200)
+    // Dead zones over 200 together refused; flags, Intent Trigger speed and
+    // point brought into range (soul_key_fix)
+    for (uint32_t i = 0; i < len; i++)
+      if (!soul_key_fix(&keys[i]))
         return false;
-      keys[i].flags &= SOUL_KEY_FLAGS;
-    }
     return SOUL_WRITE(keys[profile][offset], keys, len * sizeof(soul_key_t));
   }
   case SOUL_CMD_KEY_PRINT: {
@@ -684,6 +782,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       a.actuation_point = s.actuation;
       a.rt_down = s.rt_down;
       a.rt_up = s.rt_up;
+      eeconfig_actuation_fix(&a);
       ok &= EECONFIG_WRITE(profiles[profile].actuation_map[i], &a);
       soul_key_t k = soul_settings->keys[profile][i];
       k.it_speed = s.it_speed;
@@ -700,6 +799,12 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
           k.flags |= SOUL_KEY_ULTRA;
         else
           k.flags &= (uint8_t)~SOUL_KEY_ULTRA;
+      }
+      if (!soul_key_fix(&k)) {
+        // Dead zones that cover the travel together: left as they were
+        k.top_dz = soul_settings->keys[profile][i].top_dz;
+        k.bottom_dz = soul_settings->keys[profile][i].bottom_dz;
+        soul_key_fix(&k);
       }
       ok &= SOUL_WRITE(keys[profile][i], &k, sizeof(k));
       changed++;
