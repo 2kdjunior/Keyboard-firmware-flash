@@ -25,6 +25,9 @@
 #define ADC_NUM_SAMPLE_CYCLES ADC_SAMPLETIME_28CYCLES
 #endif
 
+// The ADC interrupt counts finished frames (`analog_frame_count`)
+#define ANALOG_HAS_FRAME_COUNT 1
+
 #if !defined(ADC_OVERSAMPLE)
 // Conversions per multiplexer input per select state, averaged (stock takes 3
 // per row). The regular sequence holds at most 16 conversions.

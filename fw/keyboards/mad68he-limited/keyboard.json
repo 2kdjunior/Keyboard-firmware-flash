@@ -141,7 +141,7 @@
     }
   },
   "calibration": {
-    "initial_rest_value": 2300,
+    "initial_rest_value": 4095,
     "initial_bottom_out_threshold": 650
   },
   "layout": {

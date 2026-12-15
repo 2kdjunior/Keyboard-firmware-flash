@@ -60,6 +60,15 @@ class Board:
         uc.hook_add(UC_HOOK_MEM_WRITE, lambda u, acc, a, s, v, d: self.flash_writes.append(a),
                     begin=0x08000000, end=0x080FFFFF)
         uc.hook_add(UC_HOOK_CODE, self._on_code)
+        # Soul: matrix_scan only works on a new ADC frame, which the ADC
+        # interrupt counts. No interrupts run here, so each call of
+        # matrix_scan gets one new frame (as every scan used to).
+        if "adc_frame_count" in self.syms and "matrix_scan" in self.syms:
+            self.calls[self.syms["matrix_scan"]] = self.next_frame
+
+    def next_frame(self, _board=None):
+        a = self.syms["adc_frame_count"]
+        self.w32(a, (self.r32(a) + 1) & 0xFFFFFFFF)
 
     # peripherals
 
