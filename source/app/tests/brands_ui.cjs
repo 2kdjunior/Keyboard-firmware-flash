@@ -1,6 +1,7 @@
 // Other brands on the home page: an Attack Shark (RongYuan) board, a Keychron
 // Q6 HE, an AULA HERO 68 HE and a webcam plugged in at once. Each known board
-// gets a card saying what it needs, nothing is sent to any of them, the webcam
+// gets a card saying what it needs (the RongYuan one: the chip's recovery
+// mode and the key finder), nothing is sent to any of them, the webcam
 // is ignored, and Which keyboards work lists the brands.
 // usage: node brands_ui.cjs   (app served on :8768)
 const { chromium } = require("playwright");
@@ -24,7 +25,7 @@ const mock = () => {
   await p.waitForFunction(() => document.querySelectorAll(".dev").length >= 3);
   const cards = await p.$$eval(".dev", (ds) => ds.map((d) => d.textContent.replace(/\s+/g, " ")));
   ok(cards.length === 3, `3 cards (the webcam is left out): ${cards.length}`);
-  ok(cards.some((c) => /RongYuan/.test(c) && /Attack Shark/.test(c) && /possible later/.test(c) && /erases/.test(c)), "Attack Shark board: RongYuan, possible later, warns that update mode erases it");
+  ok(cards.some((c) => /RongYuan/.test(c) && /Attack Shark/.test(c) && /recovery mode/.test(c) && /BOOT pad/.test(c) && /saved first/.test(c)), "Attack Shark board: RongYuan, through the chip's recovery mode (BOOT pad, whole chip saved first)");
   ok(cards.some((c) => /Keychron Q6 HE/.test(c) && /STM32F401/.test(c)), "Keychron Q6 HE: STM32F401, possible later");
   ok(cards.some((c) => /AULA HERO/.test(c) && /closer look/.test(c)), "AULA HERO 68 HE: needs a closer look");
   ok(!cards.some((c) => /Install|Build Soul/.test(c)), "no install or build button on any of them");

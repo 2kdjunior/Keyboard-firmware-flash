@@ -8,6 +8,10 @@ is `app/devices.mjs` (`KEYBOARDS` for MadLions' USB vendor ID, `OTHER_BOARDS`
 for the rest); `app/tests/brands_check.mjs` and `app/tests/brands_ui.cjs`
 check it.
 
+> **Soul HE 2.10.0:** Artery AT32F405 boards (RongYuan and MadLions V2) now
+> take Soul AT32 through the chip's own recovery mode, with the key finder
+> learning the wiring. See `AT32-KEY-FINDER.md`. Not yet run on a real board.
+
 ## What the program does with each
 
 | Board | USB IDs | Chip / platform | In Soul HE 2.9.0 |
@@ -19,7 +23,7 @@ check it.
 | ATK EDGE / RS6 / RS7 V2 / 68 RX / Hex80 | 373B:10xx-13xx | ATK "BITYUAN" (480 MHz class chip, model not public) | Listed as not possible |
 | ATK68 V2 | 373B:105E, 10C2 (update 2029) | ATK "ARBITER" (reported WCH RISC-V) | Listed as not possible |
 | ATK68 / ATK75 first versions, ATK68 Air | 1A81:207E/2083/2075/2082, 373B:1005 | ATK "GTECH" (two chips) | Listed as not possible |
-| RongYuan "RY5088" boards: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS, Hator, ... | 3151:5029/502D/502F/5030, update 3151:502A; newer 39AB:9016; own IDs 38EE, 374A, 379A | Artery AT32F405 (+ PAN1080 radio) | Listed, possible later. Firmware-file check recognises their images |
+| RongYuan "RY5088" boards: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS, Hator, ... | 3151:5029/502D/502F/5030, update 3151:502A; newer 39AB:9016; own IDs 38EE, 374A, 379A | Artery AT32F405 (+ PAN1080 radio) | **Since 2.10.0: Soul AT32** through the chip's own recovery mode (BOOT pad) and the key finder, see `AT32-KEY-FINDER.md`. Firmware-file check recognises their images |
 | Older RongYuan boards | 3151:4010/4035/502C | YiChip YC3121 | Listed as not possible |
 | Keychron Q0-Q6, Q12, K2-K10 HE; Lemokey L1, P1-P3 HE | 3434:0B00-0BC1, 0E20-0EA1; 362D:0510-0630 | ST STM32F401, ROM DFU 0483:DF11 | Listed, possible later (safest next brand) |
 | AULA HERO HE family | 372E:103E, update 314B:03EC | Geehy APM32 (Bytech board) | Listed, needs a closer look. Firmware-file check recognises the Bytech layout |

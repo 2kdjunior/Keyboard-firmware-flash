@@ -1,7 +1,7 @@
 {
   "name": "soul-he",
   "productName": "Soul HE",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "Soul HE: checks your Hall effect keyboard, installs the Soul firmware and sets it up",
   "main": "main.js",
   "license": "GPL-3.0-only",
@@ -31,7 +31,16 @@
     "directories": {
       "output": "dist"
     },
-    "afterPack": "./set-icon.js"
+    "afterPack": "./set-icon.js",
+    "extraResources": [
+      {
+        "from": "drivers",
+        "to": "drivers",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ]
   },
   "devDependencies": {
     "electron": "45.7.0",

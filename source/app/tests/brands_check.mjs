@@ -34,8 +34,8 @@ ok(id(0x373b, 0x1048).status === "family" && id(0x373b, 0x1048).boot == null, "A
 ok(id(0x373b, 0x1044).status === "later", "ATK RS7 RGB: later (6 rows)");
 ok(id(0x373b, 0x2029).kind === "updater" && id(0x373b, 0x2029).status === "no", "ATK68 V2 (ARBITER) update mode: no");
 ok(id(0x373b, 0x11e0).status === "no", "ATK RS7 Turbo (BITYUAN): no");
-ok(id(0x3151, 0x5030).status === "later" && /RongYuan/.test(id(0x3151, 0x5030).name), "Attack Shark / MonsGeek 3151:5030: RongYuan, later");
-ok(id(0x3151, 0x502a).updater && id(0x3151, 0x502a).status === "later", "RongYuan update mode 3151:502A known");
+ok(id(0x3151, 0x5030).status === "recovery" && /RongYuan/.test(id(0x3151, 0x5030).name), "Attack Shark / MonsGeek 3151:5030: RongYuan, recovery mode route");
+ok(id(0x3151, 0x502a).updater && id(0x3151, 0x502a).status === "recovery", "RongYuan update mode 3151:502A known");
 ok(id(0x3151, 0x4035).status === "no", "RongYuan YiChip board: no");
 ok(id(0x3151, 0x9999).status === "no" && id(0x3151, 0x9999).kind === "other", "unknown RongYuan product: listed, not supported");
 ok(id(0x3434, 0x0b60).name === "Keychron Q6 HE" && id(0x3434, 0x0b60).status === "later", "Keychron Q6 HE: later");

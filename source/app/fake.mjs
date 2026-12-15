@@ -7,17 +7,20 @@ import { parseBlock } from "./boardpatch.mjs";
 
 // opts.block: a filled-in Soul V1 board block -> a pretend keyboard running
 // the Soul V1 firmware for that board (INFO says so, 0xCE hands the block back)
+// opts.at32: { numKeys, keymap, pairs, extra(out) } -> a pretend keyboard
+// running Soul AT32 (INFO byte 20 = 2; commands it does not know go to extra)
 export function fakeKeyboard(opts = {}) {
   const blk = opts.block ? parseBlock(opts.block) : null;
-  const N = blk ? blk.numKeys : BOARD.numKeys;
+  const a32 = opts.at32 || null;
+  const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
   const P = BOARD.numProfiles;
   const okKey = (a, b) => (a < N && b < N ? [a, b] : [255, 255]);
   const st = {
     profile: 0,
     act: [...Array(P)].map(() => [...Array(N)].map(() => [116, 11, 11, 0])),
     soul: [...Array(P)].map(() => [...Array(N)].map(() => [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8])),
-    keymap: [...Array(P)].map(() => (blk ? blk.keymap : BOARD.defaultKeymap).map((l) => [...l])),
-    pairs: blk ? [okKey(blk.keys.a, blk.keys.d), okKey(blk.keys.w, blk.keys.s), [255, 255], [255, 255]]
+    keymap: [...Array(P)].map(() => (blk ? blk.keymap : a32?.keymap || BOARD.defaultKeymap).map((l) => [...l])),
+    pairs: a32?.pairs ? [...a32.pairs, [255, 255], [255, 255]].slice(0, 4) : blk ? [okKey(blk.keys.a, blk.keys.d), okKey(blk.keys.w, blk.keys.s), [255, 255], [255, 255]]
       : [[31, 33], [17, 32], [255, 255], [255, 255]],
     rec: false, recStart: 0, recMs: 0,
     rgb: [13, 0, 255, 210, 70, 0],
@@ -155,7 +158,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 2, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, blk ? 1 : 0, 1], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1], 10);
         break;
       }
       case 0xce: { // board block
@@ -332,6 +335,7 @@ export function fakeKeyboard(opts = {}) {
         for (let k = 0; k < N; k++) st.soul[st.profile][k] = [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8];
         break;
       default:
+        if (a32?.extra) return (await a32.extra(out)) || refuse();
         return refuse();
     }
     return r;

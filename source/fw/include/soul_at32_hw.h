@@ -1,0 +1,39 @@
+/*
+ * What src/soul_at32.c needs from the chip. The AT32F405 version is in
+ * src/hardware/at32f405xx/soul_at32_hw.c; tests/at32 has a pretend board.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. See <https://www.gnu.org/licenses/>.
+ */
+#pragma once
+
+#include "soul_at32.h"
+
+enum {
+  SA_MODE_FLOAT = 0,
+  SA_MODE_PULL_UP = 1,
+  SA_MODE_PULL_DOWN = 2,
+  SA_MODE_ANALOG = 3,
+  SA_MODE_LOW = 4,
+  SA_MODE_HIGH = 5,
+};
+
+void sa_hw_pin_mode(uint8_t pin, uint8_t mode);
+// Push-pull pins only: change the level without touching the mode
+void sa_hw_pin_write(uint8_t pin, bool level);
+bool sa_hw_pin_read(uint8_t pin);
+uint16_t sa_hw_adc(uint8_t channel);
+void sa_hw_delay_us(uint32_t us);
+
+// The block page in flash
+const sa_block_t *sa_hw_page(void);
+bool sa_hw_page_erase(void);
+bool sa_hw_page_write(const void *data, uint32_t len);
+// After a commit: calibration and default keymap from the new block
+void sa_hw_after_commit(const sa_block_t *b);
+
+uint8_t sa_hw_usb_port(void); // SA_USB_*
+bool sa_hw_hext(void);        // a crystal started
+uint16_t sa_hw_flash_kb(void);

@@ -14,6 +14,9 @@ const ORIGIN = "app://soul";
 // Keep in step with KNOWN_VIDS in app/devices.mjs (app/tests/brands_check.mjs checks it)
 const VENDORS = new Set([0x373b, 0x1209, 0x31e3, 0x3151, 0x39ab, 0x38ee, 0x374a, 0x379a, 0x2e3c, 0x3434, 0x362d, 0x0c45, 0x38a6, 0x372e, 0x314b, 0x1ca2, 0x1ca5, 0x1a81, 0x352d, 0x19f5]);
 
+// Chip recovery modes (USB DFU in the chip's ROM) the program may use over WebUSB
+const RECOVERY = [{ vendorId: 0x2e3c, productId: 0xdf11 }];   // Artery AT32
+
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
@@ -41,8 +44,15 @@ app.whenReady().then(() => {
   });
   const ses = session.defaultSession;
   // Only our own pages get USB, and only for the keyboards above
-  ses.setPermissionCheckHandler((wc, permission, origin) => permission === "hid" && origin === ORIGIN);
-  ses.setDevicePermissionHandler((d) => d.deviceType === "hid" && d.origin === ORIGIN && VENDORS.has(d.device.vendorId));
+  ses.setPermissionCheckHandler((wc, permission, origin) => (permission === "hid" || permission === "usb") && origin === ORIGIN);
+  // WebUSB only for the chip recovery modes this program writes in
+  ses.setDevicePermissionHandler((d) => d.origin === ORIGIN && (d.deviceType === "hid" ? VENDORS.has(d.device.vendorId)
+    : d.deviceType === "usb" && RECOVERY.some((r) => r.vendorId === d.device.vendorId && r.productId === d.device.productId)));
+  ses.on("select-usb-device", (event, details, callback) => {
+    event.preventDefault();
+    const pick = details.deviceList.find((d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.productId === d.productId));
+    callback(pick ? pick.deviceId : "");
+  });
   ses.on("select-hid-device", (event, details, callback) => {
     event.preventDefault();
     const pick = details.deviceList.find((d) => VENDORS.has(d.vendorId));
@@ -147,4 +157,21 @@ ipcMain.handle("download-stock", async (e, vid, boot, name = "") => {
     if (files.length) break;
   }
   return { folder, files };
+});
+
+// Windows needs a driver (its own WinUSB) on the chip's recovery mode before
+// WebUSB can reach it: QMK's driver installer, for USB 2E3C:DF11 only. It asks
+// for administrator rights; resolves when it has finished.
+ipcMain.handle("install-recovery-driver", async () => {
+  if (process.platform !== "win32") return { ok: true, note: "Only Windows needs a driver." };
+  const dir = app.isPackaged ? path.join(process.resourcesPath, "drivers") : path.join(__dirname, "drivers");
+  const exe = path.join(dir, "qmk_driver_installer.exe"), list = path.join(dir, "drivers.txt");
+  if (!fs.existsSync(exe) || !fs.existsSync(list)) throw new Error("The driver installer is missing from this program.");
+  const { spawn } = require("node:child_process");
+  const ps = `$p = Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--all','--force','"${list.replace(/'/g, "''")}"' -Verb RunAs -Wait -PassThru; exit $p.ExitCode`;
+  return await new Promise((resolve) => {
+    const c = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], { windowsHide: true });
+    c.on("exit", (code) => resolve({ ok: code === 0, code }));
+    c.on("error", (e) => resolve({ ok: false, error: e.message }));
+  });
 });

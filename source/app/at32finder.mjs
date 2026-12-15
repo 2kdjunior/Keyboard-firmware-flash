@@ -1,0 +1,353 @@
+// Soul AT32 key finder: learns how an unknown AT32F405 Hall effect keyboard is
+// wired by watching it, then by having the user press each key.
+//
+// It only uses the firmware's finder commands (0xD8..0xDF, fw/src/soul_at32.c),
+// and the firmware itself enforces the safety rules: pins are only moved with
+// the weak (~40 kOhm) pulls while finding, and only pins that just proved
+// nothing else drives them may ever be driven for real.
+//
+//   1. look:     which pins something drives (sensor outputs, other chips)
+//                and which float (pins the keyboard chip drives)
+//   2. controls: wiggle each floating pin with the weak pulls and watch the
+//                sensors: address pins change them while held, a counter
+//                clock moves them on every pulse, a counter reset puts them
+//                back to the same place every time
+//   3. keys:     press each key; the place whose reading moves is that key
+//   4. timing:   the fastest scan that still reads the same as the slow one
+//   5. commit:   the firmware checks the block and every pin once more
+import {
+  CMD, FLAG, MODE, SA, REASON, USB_PORT, ADC_PIN, adcChannelOf, addrStates, encodeBlock, encodeScan,
+  planSites, siteCount, siteStep, pinName,
+} from "./at32block.mjs";
+import { keyPos, KEYCODE } from "./at32layouts.mjs";
+
+export class FinderError extends Error {}
+
+const u16 = (r, i) => r[i] | (r[i + 1] << 8);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export class At32Finder {
+  // kb: anything with cmd(id, ...bytes) -> 64-byte reply (protocol.mjs Keyboard)
+  constructor(kb, { log = () => {} } = {}) {
+    this.kb = kb;
+    this.log = log;
+  }
+
+  async info() {
+    const r = await this.kb.cmd(CMD.INFO);
+    const usable = [];
+    for (let p = 0; p < 80; p++) if (r[9 + (p >> 3)] & (1 << (p & 7))) usable.push(p);
+    return {
+      version: r[1], state: r[2], usbPort: r[3], crystal: !!r[4], maxKeys: r[5], numKeys: r[6],
+      flashKb: u16(r, 7), usable, maxSites: u16(r, 19),
+    };
+  }
+
+  async probe(pins) {
+    const res = new Map();
+    for (let i = 0; i < pins.length; i += 40) {
+      const part = pins.slice(i, i + 40);
+      const r = await this.kb.cmd(CMD.PROBE, part.length, part);
+      part.forEach((p, j) => res.set(p, r[2 + j]));
+    }
+    return res;
+  }
+
+  async setModes(pairs) {
+    for (let i = 0; i < pairs.length; i += 30) {
+      const part = pairs.slice(i, i + 30);
+      await this.kb.cmd(CMD.SET, part.length, part.flat());
+    }
+  }
+
+  // Average and spread of some ADC channels
+  async adc(channels, samples = 16) {
+    const out = new Map();
+    for (let i = 0; i < channels.length; i += 15) {
+      const part = channels.slice(i, i + 15);
+      const r = await this.kb.cmd(CMD.ADC, part.length, samples, part);
+      part.forEach((c, j) => out.set(c, { avg: u16(r, 1 + j * 4), spread: u16(r, 3 + j * 4) }));
+    }
+    return out;
+  }
+
+  async pulse(pin, count = 1) {
+    await this.kb.cmd(CMD.PULSE, pin, MODE.PULL_DOWN, MODE.PULL_UP, 20, count, 20);
+  }
+
+  async pulseInverted(pin, count = 1) {
+    await this.kb.cmd(CMD.PULSE, pin, MODE.PULL_UP, MODE.PULL_DOWN, 20, count, 20);
+  }
+
+  async sendPlan(scan) {
+    const b = encodeScan(scan);
+    for (let off = 0; off < b.length; off += 40) await this.kb.cmd(CMD.PLAN, off, Math.min(40, b.length - off), b.slice(off, off + 40));
+    const r = await this.kb.cmd(CMD.SCAN, 0);
+    if (r[1]) throw new FinderError(`The keyboard refused the scan plan: ${REASON[r[1]] || r[1]}`);
+    return u16(r, 2);
+  }
+
+  async baseline(samples = 8) {
+    const r = await this.kb.cmd(CMD.SCAN, 1, samples);
+    if (r[1]) throw new FinderError(REASON[r[1]] || "scan failed");
+  }
+
+  // The biggest changes against the baseline: [{site, value, base, delta}]
+  async top(samples = 2, wanted = 6) {
+    const r = await this.kb.cmd(CMD.SCAN, 2, samples, wanted);
+    const out = [];
+    for (let i = 0; i < r[2]; i++) {
+      const value = u16(r, 5 + i * 6), base = u16(r, 7 + i * 6);
+      out.push({ site: u16(r, 3 + i * 6), value, base, delta: value - base });
+    }
+    return out;
+  }
+
+  // Every value of the last scan (which 0) or the baseline (which 1)
+  async values(which = 0) {
+    let total = 1;
+    const vals = [];
+    for (let first = 0; first < total; first += 30) {
+      const r = await this.kb.cmd(CMD.SCAN, 3, first & 255, first >> 8, which);
+      total = u16(r, 2);
+      for (let i = 0; i < Math.min(30, total - first); i++) vals.push(u16(r, 4 + i * 2));
+    }
+    return vals;
+  }
+
+  async scanValues(samples = 4) {
+    const r = await this.kb.cmd(CMD.SCAN, 4, samples);
+    if (r[1]) throw new FinderError(REASON[r[1]] || "scan failed");
+    return this.values(0);
+  }
+
+  //--------------------------------------------------------------------
+  // 1 + 2: look at the pins, find the sensors and the pins that step them
+  //--------------------------------------------------------------------
+  async discover(progress = () => {}) {
+    const info = await this.info();
+    this.infoCache = info;
+    if (info.state === 1) throw new FinderError("This keyboard is already set up. Forget its wiring first.");
+    progress("Looking at every pin", 0.05);
+    // Twice: a pin only counts as floating if it followed both pulls both times
+    const p1 = await this.probe(info.usable), p2 = await this.probe(info.usable);
+    const follows = info.usable.filter((p) => p1.get(p) & p2.get(p) & 4);
+    const driven = info.usable.filter((p) => !follows.includes(p));
+    // Sensors: ADC pins something else drives (a sensor or a multiplexer output)
+    const sensorCh = driven.map(adcChannelOf).filter((c) => c >= 0);
+    if (!sensorCh.length) throw new FinderError("No sensor inputs found: every ADC pin floats. This board is not wired like a Hall effect keyboard this finder knows.");
+    // Candidate control pins: floating pins (never an ADC pin we read)
+    const controls = follows.filter((p) => !sensorCh.includes(adcChannelOf(p)));
+    this.log(`sensors ${sensorCh.join(",")} controls ${controls.map(pinName).join(" ")}`);
+
+    let best = null;
+    for (const idleHigh of [false, true]) {
+      const found = await this.classify(controls, sensorCh, idleHigh, progress);
+      const score = found.level.length * 2 + (found.clock !== undefined ? 3 : 0) + (found.reset !== undefined ? 3 : 0);
+      this.log(`idle ${idleHigh ? "high" : "low"}: level ${found.level.map(pinName)} clock ${pinName(found.clock ?? 255)} reset ${pinName(found.reset ?? 255)}`);
+      if (!best || score > best.score) best = { ...found, idleHigh, score };
+      if (score >= 2 && !idleHigh) break;
+    }
+    if (best.clock !== undefined && best.reset === undefined)
+      throw new FinderError("This board steps its sensors with a counter the finder cannot reset. It is not supported yet.");
+    if (best.level.length > SA.MAX_BINARY_ADDR)
+      throw new FinderError(`This board has ${best.level.length} select lines (one per column). That wiring is not supported yet.`);
+
+    // Every pin that is not part of the scan goes back to floating, as it
+    // will be when the keyboard runs
+    const plan = {
+      numSteps: 1, flags: FLAG.WEAK | (best.idleHigh ? FLAG.RESET_LOW : 0), settleUs: 30, stepUs: 30, holdLevel: 0,
+      addr: best.level, hold: [], clock: best.clock ?? SA.NONE, reset: best.reset ?? SA.NONE,
+      data: SA.NONE, latch: SA.NONE, inputs: sensorCh.slice(0, SA.MAX_INPUTS),
+    };
+    if (best.clock !== undefined) plan.numSteps = Math.max(1, Math.min(SA.MAX_STEPS, Math.floor(info.maxSites / (addrStates(plan) * plan.inputs.length))));
+    while (siteCount(plan) > info.maxSites && plan.inputs.length > 1) plan.inputs.pop();
+    const used = new Set([...plan.addr, plan.clock, plan.reset]);
+    await this.setModes(controls.filter((p) => !used.has(p)).map((p) => [p, MODE.FLOAT]));
+
+    progress("Checking the scan", 0.9);
+    await this.sendPlan(plan);
+    const vals = await this.scanValues(4);
+    const sites = planSites(plan);
+    // Drop inputs that only ever read the rails (not a sensor after all)
+    const live = plan.inputs.filter((_, i) => vals.some((v, j) => sites[j] % 16 === i && v > 120 && v < 3975));
+    if (!live.length) throw new FinderError("The sensors never read a sensible value. The finder could not work out this board.");
+    if (live.length !== plan.inputs.length) {
+      plan.inputs = live;
+      await this.sendPlan(plan);
+    }
+    await this.baseline(8);
+    this.plan = plan;
+    this.sites = planSites(plan);
+    this.reference = await this.values(1);
+    progress("Ready for key presses", 1);
+    return { plan, sensors: plan.inputs, controls: controls.length, info };
+  }
+
+  // Wiggle each candidate pin with the weak pulls and see what the sensors do
+  async classify(controls, sensorCh, idleHigh, progress) {
+    const idle = idleHigh ? MODE.PULL_UP : MODE.PULL_DOWN;
+    const act = idleHigh ? MODE.PULL_DOWN : MODE.PULL_UP;
+    await this.setModes(controls.map((p) => [p, idle]));
+    // Sensors at rest differ from each other by a few tens of counts; an
+    // average of 32 readings shows that. The noise floor is measured: two
+    // snapshots with nothing changed.
+    const snap = async () => this.adc(sensorCh, 32);
+    const r1 = await snap(), r2 = await snap();
+    const floor = Math.max(...sensorCh.map((c) => Math.abs(r1.get(c).avg - r2.get(c).avg)));
+    const noise = Math.max(8, 3 * floor);
+    this.log(`noise floor ${floor}, threshold ${noise}`);
+    const differ = (a, b) => sensorCh.some((c) => Math.abs(a.get(c).avg - b.get(c).avg) > noise);
+    const pulse = (p, n = 1) => (idleHigh ? this.pulseInverted(p, n) : this.pulse(p, n));
+
+    const level = [], persistent = [], clocks = [], quiet = [];
+    for (let i = 0; i < controls.length; i++) {
+      const p = controls[i];
+      progress(`Testing pin ${pinName(p)}`, 0.1 + (0.6 * i) / controls.length);
+      const s0 = await snap();
+      await this.setModes([[p, act]]);
+      const s1 = await snap();
+      await this.setModes([[p, idle]]);
+      const s2 = await snap();
+      if (differ(s0, s1) && !differ(s0, s2)) { level.push(p); continue; }
+      if (!differ(s0, s2)) { quiet.push(p); continue; }
+      await pulse(p);
+      const s4 = await snap();
+      if (differ(s2, s4)) clocks.push(p); else persistent.push(p);
+    }
+    const found = { level, clock: undefined, reset: undefined };
+    if (clocks.length) {
+      found.clock = clocks[0];
+      // A reset puts the readings back to the same place every time, from
+      // wherever the clock left them
+      for (const r of [...persistent, ...quiet, ...clocks.slice(1)]) {
+        progress(`Looking for the counter reset (${pinName(r)})`, 0.75);
+        await pulse(found.clock, 3);
+        const a = await snap();
+        await pulse(r);
+        const b = await snap();
+        await pulse(found.clock, 2);
+        await pulse(r);
+        const d = await snap();
+        await pulse(found.clock, 1);
+        const e = await snap();
+        if (differ(a, b) && !differ(b, d) && differ(d, e)) { found.reset = r; break; }
+      }
+    }
+    return found;
+  }
+
+  //--------------------------------------------------------------------
+  // 3: one key press
+  //--------------------------------------------------------------------
+  // Resolves when a key has gone down and come back up:
+  // { site, delta } (delta signed: negative = pressed reads lower)
+  async waitForKey({ minDelta = 250, signal, poll = 40 } = {}) {
+    let cand = null, down = 0, peak = 0;
+    for (;;) {
+      if (signal?.aborted) throw new FinderError("stopped");
+      const top = await this.top(2, 6);
+      if (!cand) {
+        const big = top.filter((t) => Math.abs(t.delta) >= minDelta);
+        if (big.length) {
+          const max = Math.max(...big.map((t) => Math.abs(t.delta)));
+          // The same key can show at several counter steps (the counter
+          // wraps round): take the first
+          cand = big.filter((t) => Math.abs(t.delta) >= 0.85 * max).sort((x, y) => x.site - y.site)[0];
+          down = 1;
+          peak = cand.delta;
+        }
+      } else {
+        const now = top.find((t) => t.site === cand.site);
+        const d = now ? now.delta : 0;
+        if (Math.abs(d) >= minDelta / 3) {
+          down++;
+          if (Math.abs(d) > Math.abs(peak)) peak = d;
+        } else {
+          if (down >= 2) return { site: cand.site, delta: peak };
+          cand = null;
+        }
+      }
+      await sleep(poll);
+    }
+  }
+
+  //--------------------------------------------------------------------
+  // 4: the fastest timing that reads like the slow one
+  //--------------------------------------------------------------------
+  async tuneTiming(sitesUsed, travel) {
+    const plan = { ...this.plan, flags: this.plan.flags & ~FLAG.WEAK };
+    // The pins prove themselves again before they may be driven
+    const pins = [...plan.addr, plan.clock, plan.reset].filter((p) => p !== SA.NONE);
+    const pr = await this.probe(pins);
+    const bad = pins.filter((p) => !(pr.get(p) & 4));
+    if (bad.length) throw new FinderError(`Pin ${bad.map(pinName).join(", ")} failed the safety check. Nothing was written.`);
+    const idx = sitesUsed.map((s) => this.sites.indexOf(s));
+    const allow = Math.max(40, Math.round(travel * 0.08));
+    for (const us of [5, 10, 20, 40, 80]) {
+      plan.settleUs = us;
+      plan.stepUs = us;
+      await this.sendPlan(plan);
+      const v = await this.scanValues(4);
+      const worst = Math.max(0, ...idx.map((i) => Math.abs(v[i] - this.reference[i])));
+      this.log(`timing ${us} us: worst ${worst}`);
+      if (worst <= allow) return { settleUs: us, stepUs: us };
+    }
+    throw new FinderError("With normal pin driving the sensors read differently than while finding. Nothing was written.");
+  }
+
+  //--------------------------------------------------------------------
+  // 5: block + commit
+  //--------------------------------------------------------------------
+  // keys: [{ site, delta, code, fn, pos:[x,w,row], label }] in key order
+  buildBlock(keys, { name, stockVid = 0, stockPid = 0, timing }) {
+    if (!keys.length) throw new FinderError("No keys were found.");
+    if (keys.length > SA.MAX_KEYS) throw new FinderError(`More than ${SA.MAX_KEYS} keys.`);
+    const lower = keys.filter((k) => k.delta < 0).length;
+    if (lower && lower !== keys.length)
+      throw new FinderError("Some keys read higher when pressed and some lower. The finder cannot tell this board's sensors apart.");
+    const travels = keys.map((k) => Math.abs(k.delta)).sort((a, b) => a - b);
+    const travel = travels[Math.floor(travels.length * 0.2)];
+    const maxStep = Math.max(...keys.map((k) => siteStep(k.site)));
+    const scan = {
+      ...this.plan, flags: (this.plan.flags & ~FLAG.WEAK) | (lower ? FLAG.INVERT : 0),
+      numSteps: this.plan.clock === SA.NONE ? 1 : maxStep + 1, ...(timing || {}),
+    };
+    const find = (code) => { const i = keys.findIndex((k) => k.code === code); return i < 0 ? SA.NONE : i; };
+    const kc = KEYCODE;
+    return encodeBlock({
+      name, numKeys: keys.length, usbPort: this.infoCache?.usbPort ?? USB_PORT.UNKNOWN, travel, stockVid, stockPid, scan,
+      keys: { esc: find(kc.KC_ESCAPE), caps: find(kc.KC_CAPS_LOCK), a: find(kc.KC_A), d: find(kc.KC_D), w: find(kc.KC_W), s: find(kc.KC_S) },
+      keySite: keys.map((k) => k.site),
+      keymap: [keys.map((k) => k.code ?? 0), keys.map((k) => k.fn ?? 1)],
+      keyPos: keys.map((k) => k.pos || keyPos(k)),
+    });
+  }
+
+  async commit(block) {
+    for (let off = 0; off < block.length; off += 56)
+      await this.kb.cmd(CMD.BOARD, 1, off & 255, off >> 8, Math.min(56, block.length - off), block.slice(off, off + 56));
+    const r = await this.kb.cmd(CMD.BOARD, 2);
+    if (r[1]) throw new FinderError(`The keyboard refused the wiring: ${REASON[r[1]] || r[1]}`);
+  }
+
+  async forget() {
+    const r = await this.kb.cmd(CMD.BOARD, 3);
+    if (r[1]) throw new FinderError(REASON[r[1]] || "erase failed");
+  }
+
+  async readBlock() {
+    const parts = [];
+    let size = 1;
+    for (let off = 0; off < size;) {
+      const r = await this.kb.cmd(CMD.BOARD, 0, off & 255, off >> 8);
+      size = u16(r, 1);
+      if (!r[3]) break;
+      parts.push(...r.slice(4, 4 + r[3]));
+      off += r[3];
+    }
+    return new Uint8Array(parts);
+  }
+}
+
+export { ADC_PIN };
