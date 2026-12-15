@@ -56,6 +56,15 @@ void soul_lp_task(uint32_t now_us, bool active);
 // Quick Stop and Multi-tap, once per layout pass before the reports go out.
 // Returns true when they changed the keyboard report.
 bool soul_layout_task(void);
+// Ends any Quick Stop tap and Multi-tap now and forgets the keys seen down
+// (profile switch, profile reset). Returns true when the report changed.
+bool soul_layout_reset(void);
+
+// A profile's Soul tables (per-key settings, Lowest point mode switch, Quick
+// Stop, Multi-tap) copied to another profile / set to the defaults. Key Print
+// pairs and what Lowest point mode learned are for every profile and stay.
+bool soul_profile_copy(uint8_t from, uint8_t to);
+bool soul_profile_reset(uint8_t profile);
 
 void soul_init(void);
 bool soul_reset(void);

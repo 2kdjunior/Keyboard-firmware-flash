@@ -219,11 +219,33 @@ static uint8_t active_advanced_keys[NUM_KEYS];
 // ponytail: keys held back together replay in key index order, not press order
 static bitmap_t deferred_presses[] = MAKE_BITMAP(NUM_KEYS);
 
+/**
+ * @brief Release every key pressed as a plain (not advanced) key
+ *
+ * Used on a profile switch: the keys stay down, but send nothing until they
+ * are pressed again in the new profile.
+ *
+ * @return None
+ */
+static void layout_release_active_normal_keys(void) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    const uint8_t keycode = active_keycodes[i];
+    if (keycode != KC_NO) {
+      active_keycodes[i] = KC_NO;
+      layout_unregister(i, keycode);
+    }
+  }
+}
+
 void layout_init(void) { layout_load_advanced_keys(); }
 
 void layout_load_advanced_keys(void) {
   advanced_key_init();
 
+  // The advanced key slots may hold other advanced keys now: held keys no
+  // longer send their events to the old ones (they were released by
+  // `advanced_key_clear`)
+  memset(active_advanced_keys, 0, sizeof(active_advanced_keys));
   memset(advanced_key_indices, 0, sizeof(advanced_key_indices));
   for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
     const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
@@ -232,11 +254,39 @@ void layout_load_advanced_keys(void) {
         ak->key >= NUM_KEYS)
       continue;
 
-    advanced_key_indices[ak->layer][ak->key] = i + 1;
-    if (ak->type == AK_TYPE_NULL_BIND && ak->null_bind.secondary_key < NUM_KEYS)
-      // Null Bind advanced keys also have a secondary key
+    if (ak->type == AK_TYPE_NULL_BIND) {
+      if (ak->null_bind.secondary_key >= NUM_KEYS)
+        // A Null Bind needs both keys
+        continue;
       advanced_key_indices[ak->layer][ak->null_bind.secondary_key] = i + 1;
+    }
+    advanced_key_indices[ak->layer][ak->key] = i + 1;
   }
+}
+
+uint8_t layout_advanced_key_type(uint8_t layer, uint8_t key) {
+  if (layer >= NUM_LAYERS || key >= NUM_KEYS ||
+      !advanced_key_indices[layer][key])
+    return AK_TYPE_NONE;
+  return CURRENT_PROFILE.advanced_keys[advanced_key_indices[layer][key] - 1]
+      .type;
+}
+
+uint8_t layout_key_output(uint8_t key) {
+  return layout_wasd_swap(layout_current_keycode(key));
+}
+
+uint8_t layout_active_keycode(uint8_t key) {
+  return key < NUM_KEYS ? active_keycodes[key] : KC_NO;
+}
+
+bool layout_keycode_held(uint8_t keycode) {
+  if (keycode == KC_NO)
+    return false;
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    if (active_keycodes[i] == keycode)
+      return true;
+  return advanced_key_null_bind_holds(keycode);
 }
 
 void layout_task(void) {
@@ -262,26 +312,33 @@ void layout_task(void) {
       is_pressed = true;
     }
 
-    if ((current_layer == 0) & eeconfig->options.xinput_enabled) {
-      // XInput key only applies to layer 0. We process it first since the
-      // subsequent key processing may be skipped due to the gamepad options.
+    // New presses of this key are ignored. Its release is always processed,
+    // so a key pressed before a layer, profile or lock change never sticks.
+    bool kb_disabled = false;
+    if ((current_layer == 0) & eeconfig->options.xinput_enabled &&
+        xinput_is_active()) {
+      // XInput key only applies to layer 0, and only once the host has set
+      // up the gamepad.
       if (CURRENT_PROFILE.gamepad_buttons[i] != GP_BUTTON_NONE) {
         xinput_process(i);
 
         if (CURRENT_PROFILE.gamepad_options.gamepad_override)
           // If the key is mapped to a gamepad button, and the gamepad override
-          // is enabled, we skip the key processing.
-          continue;
+          // is enabled, the key is only a gamepad button.
+          kb_disabled = true;
       }
 
       if (!CURRENT_PROFILE.gamepad_options.keyboard_enabled)
-        // If the keyboard is disabled for this profile, we skip the key
-        // processing.
-        continue;
+        // The keyboard is disabled for this profile
+        kb_disabled = true;
     }
 
     if ((current_layer == 0) & bitmap_get(key_disabled, i))
       // Only keys in layer 0 can be disabled.
+      kb_disabled = true;
+
+    if (kb_disabled & is_pressed & !last_key_press)
+      // Not pressed as far as the keyboard goes
       continue;
 
     if (is_pressed & !last_key_press) {
@@ -395,8 +452,17 @@ void layout_task(void) {
 static bool layout_set_profile(uint8_t profile) {
   if (profile >= eeconfig->active_profiles)
     return false;
+  if (profile == eeconfig->current_profile)
+    return true;
 
+  // Everything held is let go: advanced keys, plain keys, and what Quick Stop
+  // and Multi-tap are sending. Held keys work again once pressed again.
   advanced_key_clear();
+  layout_release_active_normal_keys();
+#if defined(SOUL_SETTINGS_OFFSET)
+  if (soul_layout_reset())
+    should_send_reports = true;
+#endif
   bool status = EECONFIG_WRITE(current_profile, &profile);
   if (status && profile != 0)
     status = EECONFIG_WRITE(last_non_default_profile, &profile);
