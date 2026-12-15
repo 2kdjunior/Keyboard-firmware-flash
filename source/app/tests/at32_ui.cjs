@@ -13,7 +13,7 @@ const root = path.resolve(__dirname, "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
 const bin = "/tmp/sa_bridge_ui";
 execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`,
-  `${root}/fw/src/soul_at32.c`, `${T}/sa_bridge.c`, `${T}/sa_fake_board.c`, "-o", bin]);
+  `${root}/fw/src/soul_at32.c`, `${root}/fw/src/soul_rescue.c`, `${T}/sa_bridge.c`, `${T}/sa_fake_board.c`, "-o", bin]);
 
 function bridge() {
   const p = spawn(bin, [], { stdio: ["pipe", "pipe", "inherit"] });
@@ -152,7 +152,7 @@ const mock = () => {
   await p.click(".dev.recovery >> text=2. Install Soul AT32");
   await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
   const chip = await p.evaluate(async () => {
-    const fw = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.0.bin")).arrayBuffer());
+    const fw = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.1.bin")).arrayBuffer());
     const m = window.__chip, s = window.__stock;
     let fwOk = true, blank = true, rest = true;
     for (let i = 0; i < 128 * 1024; i++) { if (i < fw.length) { if (m[i] !== fw[i]) fwOk = false; } else if (m[i] !== 0xff) blank = false; }

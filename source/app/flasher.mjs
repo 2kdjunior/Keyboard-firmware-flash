@@ -13,10 +13,17 @@
 //   AA 02 <u32 sectors of 0x20000> <u32 base>    erase, then 0.3 s a sector
 //   AA 03 <u32 addr> <idx> <len> <last> <data[<=54]>   per 0x800 page
 //   AA 96                                       done, start the firmware
+//
+// MadLions V2 (Artery AT32F405) has the same file and packets, but the app
+// starts at 0x08010000 and both erase packets count 2 KB pages (erase then
+// waits 20 ms a page), and the reply must also echo the command in byte 1
+// (as Leiifa/Leiifa60-HE does on real MAD60 HE V2 boards). Pass V2 as opts.
 
 export const BASE = 0x08020000;
 const PAGE = 0x800, SECTOR = 0x20000, CHUNK = 54;
 export const MAX_IMAGE = 3 * SECTOR;
+// MadLions V2: app slot 0x08010000-0x0803BFFF (the stock settings follow)
+export const V2 = { base: 0x08010000, max: 176 * 1024, v2: true };
 export const UPDATER_USAGE = { usagePage: 0xff, usage: 0x01 };
 export const STOCK_RAW = { usagePage: 0xff60, usage: 0x61 };
 
@@ -24,7 +31,7 @@ const be16 = (b, o) => (b[o] << 8) | b[o + 1];
 const be32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
 const sum = (img) => { let s = 0; for (const x of img) s = (s + x) >>> 0; return s; };
 
-export function parseFirmware(bytes) {
+export function parseFirmware(bytes, { base = BASE, max = MAX_IMAGE } = {}) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (b.length < 18) throw new Error("This is not a MadLions firmware file (too short).");
   const len = be32(b, 10);
@@ -33,10 +40,10 @@ export function parseFirmware(bytes) {
   const check = be32(b, 14 + len);
   if (check !== ((0x55555555 - sum(image)) >>> 0)) throw new Error("The file is damaged (its check number is wrong).");
   if (len % 4) throw new Error("The firmware image size is not a multiple of 4.");
-  if (len > MAX_IMAGE) throw new Error("The firmware image is too big for this keyboard.");
+  if (len > max) throw new Error("The firmware image is too big for this keyboard.");
   const sp = image[0] | (image[1] << 8) | (image[2] << 16) | (image[3] << 24);
   const reset = (image[4] | (image[5] << 8) | (image[6] << 16) | (image[7] << 24)) >>> 0;
-  if ((sp >>> 0) < 0x20000000 || (sp >>> 0) > 0x20020000 || reset < BASE || reset >= BASE + len)
+  if ((sp >>> 0) < 0x20000000 || (sp >>> 0) > 0x20020000 || reset < base || reset >= base + len)
     throw new Error("The firmware image does not start like a program for this keyboard.");
   return {
     normal: [be16(b, 0), be16(b, 2)], boot: [be16(b, 4), be16(b, 6)],
@@ -55,9 +62,10 @@ export function frame(body) {
 
 const u32 = (v) => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
 
-export function flashPackets(image) {
+export function flashPackets(image, { base = BASE, v2 = false } = {}) {
+  const BASE = base;
   const pages = Math.ceil(image.length / PAGE), sectors = Math.ceil(image.length / SECTOR);
-  const setup = [frame([0xaa, 0x01, ...u32(pages), ...u32(BASE)]), frame([0xaa, 0x02, ...u32(sectors), ...u32(BASE)])];
+  const setup = [frame([0xaa, 0x01, ...u32(pages), ...u32(BASE)]), frame([0xaa, 0x02, ...u32(v2 ? pages : sectors), ...u32(BASE)])];
   const data = [];
   let off = 0;
   for (let p = 0; p < image.length; p += PAGE) {
@@ -69,7 +77,7 @@ export function flashPackets(image) {
       off += c.length;
     }
   }
-  return { setup, data, sectors };
+  return { setup, data, sectors, pages };
 }
 
 // The packet the stock firmware takes to jump to the updater (raw HID, 32
@@ -85,8 +93,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Write the image. `updater` is a function (64-byte packet) -> reply bytes or
 // null on timeout. `progress(fraction, text)` is called as it goes.
-export async function writeImage(updater, image, progress = () => {}, wait = sleep) {
-  const { setup, data, sectors } = flashPackets(image);
+export async function writeImage(updater, image, progress = () => {}, wait = sleep, opts = {}) {
+  const { setup, data, sectors, pages } = flashPackets(image, opts);
   progress(0, "Preparing the keyboard");
   for (const p of setup) {
     const r = await updater(p);
@@ -94,10 +102,10 @@ export async function writeImage(updater, image, progress = () => {}, wait = sle
       throw new Error("The updater did not answer. Nothing was written: unplug the keyboard and plug it back in.");
   }
   progress(0, "Erasing the old firmware");
-  await wait(300 * sectors);
+  await wait(opts.v2 ? 20 * pages : 300 * sectors);
   for (let i = 0; i < data.length; i++) {
     const r = await updater(data[i]);
-    if (!r || r[63] !== data[i][63])
+    if (!r || r[63] !== data[i][63] || (opts.v2 && r[1] !== 0x03))
       throw new Error(`Writing stopped at ${i + 1} of ${data.length}. The keyboard stays in update mode: leave it plugged in and install a file again (Soul or stock).`);
     if (i % 16 === 0 || i === data.length - 1) progress((i + 1) / data.length, "Writing");
   }

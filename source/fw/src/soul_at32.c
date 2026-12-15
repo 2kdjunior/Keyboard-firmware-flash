@@ -62,6 +62,10 @@ enum {
   SA_CMD_PLAN,
   SA_CMD_SCAN,
   SA_CMD_BOARD,
+  // Leave for the maker's updater or the chip's recovery mode:
+  // in [1] 0 updater (keep the wiring and settings), 1 updater after erasing
+  // them (going back to the stock firmware), 2 the chip's ROM recovery mode
+  SA_CMD_LEAVE = 0xD7,
 };
 
 //--------------------------------------------------------------------+
@@ -569,6 +573,8 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
       if (sa_pin_usable(p))
         out[9 + p / 8] |= (uint8_t)(1u << (p % 8));
     put16(&out[19], SA_MAX_SITES);
+    // [21] which updater Soul sits behind (soul_vendor.h SOUL_VENDOR_*)
+    out[21] = sa_hw_vendor();
     return true;
   }
   case SA_CMD_PROBE: {
@@ -783,6 +789,11 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
       return false;
     }
   }
+  case SA_CMD_LEAVE:
+    if (in[1] > 2)
+      return false;
+    sa_hw_leave(in[1]);
+    return true;
   default:
     *handled = false;
     return false;

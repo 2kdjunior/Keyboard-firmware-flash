@@ -10,6 +10,9 @@ RongYuan Hall effect board (most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5
 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS and more) and the MadLions V2 boards
 (MAD68 HE V2, MAD60 HE V2).
 
+Soul HE 2.11.0 adds a route with no case opening for MadLions V2 and some
+RongYuan models: see `CASE-FREE.md`.
+
 Nothing here has run on a real keyboard yet. Everything was checked against
 pretend keyboards (see Checks).
 

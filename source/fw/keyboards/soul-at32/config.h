@@ -36,6 +36,9 @@
 
 #define SOUL_SETTINGS_OFFSET 12288
 
+// The program can read the chip (flash, option bytes, IDs) to keep a copy
+#define BOARD_HAS_READ_MEMORY
+
 #define DEFAULT_RT_DOWN 11
 #define DEFAULT_RT_UP 11
 #define SOUL_DEFAULT_FLAGS (SOUL_KEY_INTENT | SOUL_KEY_PRINT)

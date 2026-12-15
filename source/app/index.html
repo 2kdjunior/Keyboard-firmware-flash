@@ -173,10 +173,10 @@
   .hidden { display:none !important; }
   .devs { display:grid; gap:10px; margin-bottom:10px; }
   .dev { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
-  .dev.ready { border-color:#2f5a41; } .dev.family, .dev.later, .dev.research, .dev.recovery { border-color:#6a5a2c; }
+  .dev.ready { border-color:#2f5a41; } .dev.family, .dev.later, .dev.research, .dev.recovery, .dev.casefree { border-color:#6a5a2c; }
   .dev h4 { margin:0 0 2px; font-size:16px; }
   .dev .st { font-weight:600; margin:2px 0 6px; }
-  .dev.ready .st { color:var(--ok); } .dev.family .st, .dev.later .st, .dev.research .st, .dev.recovery .st { color:var(--warn); } .dev.no .st { color:var(--dim); }
+  .dev.ready .st { color:var(--ok); } .dev.family .st, .dev.later .st, .dev.research .st, .dev.recovery .st, .dev.casefree .st { color:var(--warn); } .dev.no .st { color:var(--dim); }
   .dev small { color:var(--dim); display:block; }
   .k.tested { outline:2px solid var(--ok); outline-offset:-2px; }
   #autolist li.bad { color:var(--bad, #e06c6c); } #autolist li.warn { color:var(--warn); }
@@ -543,6 +543,7 @@ import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
 import { FIRMWARE_V1 } from "./devices.mjs";
 import { createAt32UI } from "./at32ui.mjs";
+import { createCaseFreeUI } from "./casefreeui.mjs";
 
 const $ = (id) => document.getElementById(id);
 const U = 52; // pixels per key unit
@@ -1269,14 +1270,15 @@ async function findKeyboards() {
 }
 
 function supportedList() {
-  const groups = { ready: [], family: [], recovery: [], later: [], research: [], no: [] };
+  const groups = { ready: [], family: [], casefree: [], recovery: [], later: [], research: [], no: [] };
   for (const k of KEYBOARDS) groups[k.status].push(k.name.replace("MADLIONS ", ""));
   const uniq = (a) => [...new Set(a)];
   const later = uniq(groups.later.filter((n) => !n.startsWith("ATK")));
   $("supported").innerHTML = [
     ["Supported now", groups.ready],
     ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
-    ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every RongYuan Hall effect board: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS and more"]],
+    ["No case opening (Soul AT32 through the maker's own updater, the key finder learns the wiring)", [...uniq(groups.casefree), "the 34 RongYuan models whose stock firmware RongYuan's server has: MonsGeek FUN60 (all), Attack Shark X65HE / X68 MAX, VKMS MAG75, Akko MOD007S V3 HE / TAC75 HE, Hator, TITAN68HE / TITAN60 and more (the card checks the model)"]],
+    ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every other RongYuan Hall effect board: most Attack Shark HE, MonsGeek M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and more"]],
     ["MadLions V2 (8000 Hz chip), possible later", later],
     ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "Keychron Q0-Q6, Q12 and K2-K10 HE", "Lemokey L1 and P1-P3 HE"]],
     ["Needs a closer look first", ["AULA HERO HE (Bytech board)", "AULA HERO 68 HE PRO / ULTRA", "AULA WIN 60 / 68 HE (standard)", "AULA AG75", "DrunkDeer", "NuPhy Air75 HE"]],
@@ -1295,6 +1297,7 @@ async function scan() {
   if (busy) return;
   const inRecovery = await at32ui.render();
   const list = await findKeyboards();
+  await cfui.prepare(list).catch(() => {});
   setSteps(list);
   const box = $("devs");
   if (!("hid" in navigator)) { box.innerHTML = `<p class="note">This window cannot see USB keyboards. Use the Soul HE program, or Chrome / Edge.</p>`; return; }
@@ -1310,14 +1313,19 @@ async function scan() {
     div.className = "dev " + k.status;
     const fw = FIRMWARE[k.kind === "soul" ? 0x105c : k.pid];
     let state = "", actions = [], title = k.name, noPrimary = false;
-    if (k.kind === "soul" && (BOARD.at32 || at32Kb) && (kb || at32Kb)) {
+    const cf = cfui.card(k);
+    if (cf) {
+      state = cf.state; actions = cf.actions;
+    } else if (k.kind === "soul" && (BOARD.at32 || at32Kb) && (kb || at32Kb)) {
       const link = kb || at32Kb;
-      title = "Soul AT32 (Artery chip, set up by the key finder)";
+      const vendor = at32ui.info?.vendor || 0;
+      title = vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : "Soul AT32 (Artery chip, set up by the key finder)";
       noPrimary = true;
       state = BOARD.at32 ? `Soul AT32 is on it, set up for "${BOARD.name}" by the key finder. Its settings are in the pages on the left.`
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
-      actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link)]);
+      if (vendor) actions.push(...cfui.soulActions(link, vendor));
+      else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {
       const stockFile = loadStockFile(BOARD.stockPid);
       const maker = KEYBOARDS.find((x) => x.pid === BOARD.stockPid)?.brand || "MadLions";
@@ -1346,7 +1354,7 @@ async function scan() {
       if (k.status === "family" && loadStockFile(k.pid)) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
       if (k.status === "ready" || k.status === "family") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
     } else state = STATUS_TEXT[k.status] + ".";
-    if (desktop && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID && k.boot != null)
+    if (desktop && !cf && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID && k.boot != null)
       actions.push(["Save its stock firmware", () => backupStock(k)]);
     if (k.kind === "unknown") state = "Not on this program's list yet.";
     if (k.kind === "other" && k.updater) state = "It is in update mode. " + state;
@@ -1358,11 +1366,13 @@ async function scan() {
     actions.forEach(([t, f], i) => {
       const b = document.createElement("button");
       b.textContent = t; if (i === 0 && !noPrimary) b.className = "primary";
-      b.addEventListener("click", () => f().catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); }));
+      if (!f) b.disabled = true;
+      else b.addEventListener("click", () => f().then(() => cf && scan()).catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); if (cf) scan(); }));
       row.appendChild(b);
     });
-    if (k.status === "recovery" && k.kind !== "soul")
-      div.querySelector(".st").textContent = STATUS_TEXT.recovery + ". Unplug it, open the case, hold the chip's BOOT pad to 3.3 V while plugging it back in, and the recovery card shows up here (the guide shows how).";
+    const bootSteps = "Unplug it, open the case, hold the chip's BOOT pad to 3.3 V while plugging it back in, and the recovery card shows up here (the guide shows how).";
+    if (cf?.recovery) div.querySelector(".st").textContent = cf.state + " " + bootSteps;
+    else if (k.status === "recovery" && k.kind !== "soul") div.querySelector(".st").textContent = STATUS_TEXT.recovery + ". " + bootSteps;
     box.appendChild(div);
     if (k.kind === "stock" && k.status === "ready" && !stockTried.has(k.productId)) {
       stockTried.add(k.productId);
@@ -2137,6 +2147,14 @@ const at32ui = createAt32UI({
   $, status, desktop, flashShow, sleepMs,
   setBusy: (on) => { busy = on; },
   connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
+});
+// Soul AT32 through the makers' own updaters (no case opening)
+const cfui = createCaseFreeUI({
+  status, desktop, flashShow, sleepMs, hidDevices, waitFor, hasPage,
+  setBusy: (on) => { busy = on; },
+  connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
+  scan: () => scan(),
+  dropKeyboard: () => { kb = null; kbDevice = null; at32Kb = null; },
 });
 
 // Connecting

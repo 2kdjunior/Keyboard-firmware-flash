@@ -1,7 +1,7 @@
 // Other brands on the home page: an Attack Shark (RongYuan) board, a Keychron
 // Q6 HE, an AULA HERO 68 HE and a webcam plugged in at once. Each known board
-// gets a card saying what it needs (the RongYuan one: the chip's recovery
-// mode and the key finder), nothing is sent to any of them, the webcam
+// gets a card saying what it needs (the RongYuan one: check its model, then
+// no case opening or the recovery mode), nothing is sent to any of them, the webcam
 // is ignored, and Which keyboards work lists the brands.
 // usage: node brands_ui.cjs   (app served on :8768)
 const { chromium } = require("playwright");

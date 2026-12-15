@@ -17,11 +17,24 @@
 
 #include "at32f402_405.h"
 
+#if defined(SOUL_AT32_UNIVERSAL)
+// Soul AT32 only ever writes its own pages: the wiring block page and the
+// settings above it. Never the bootloader, the maker's data or the program.
+extern const uint8_t _sa_page[];
+#define FLASH_FIRST_OWN ((uint32_t)_sa_page - FLASH_BASE)
+#else
+#define FLASH_FIRST_OWN 0u
+#endif
+
 void flash_init(void) {}
 
 bool flash_erase(uint32_t sector) {
-  if (sector >= FLASH_NUM_SECTORS)
+  if (sector >= FLASH_NUM_SECTORS ||
+      sector * FLASH_SECTOR_SIZE < FLASH_FIRST_OWN)
     return false;
+#if defined(SOUL_AT32_VENDOR)
+  WDT->cmd = WDT_CMD_RELOAD;
+#endif
 
   flash_unlock();
   bool success =
@@ -48,7 +61,7 @@ bool flash_read(uint32_t addr, void *buf, uint32_t len) {
 }
 
 bool flash_write(uint32_t addr, const void *buf, uint32_t len) {
-  if (addr + len * 4 > FLASH_SIZE)
+  if (addr + len * 4 > FLASH_SIZE || addr < FLASH_FIRST_OWN)
     return false;
 
   const uint32_t *buf32 = buf;
