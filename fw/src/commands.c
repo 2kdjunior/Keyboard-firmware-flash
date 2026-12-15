@@ -64,6 +64,13 @@ static bool command_write_staged_advanced_key(void) {
   if (profile >= NUM_PROFILES || key_index >= NUM_ADVANCED_KEYS)
     return false;
 
+  // An unknown type, or a key or layer that does not exist, is refused
+  const advanced_key_t *ak = &staged_buffer.data.advanced_key;
+  if (ak->type >= AK_TYPE_COUNT ||
+      (ak->type != AK_TYPE_NONE &&
+       (ak->layer >= NUM_LAYERS || ak->key >= NUM_KEYS)))
+    return false;
+
   if (profile == eeconfig->current_profile)
     advanced_key_clear();
 
@@ -235,6 +242,10 @@ static void command_process(void) {
     break;
   }
   case COMMAND_SET_CALIBRATION: {
+    // A rest value past 12 bits or a bottom-out threshold under 100 counts
+    // (or past 12 bits) is refused (eeconfig_calibration_ok)
+    COMMAND_VERIFY(eeconfig_calibration_ok(&in->calibration));
+
     success = EECONFIG_WRITE(calibration, &in->calibration);
     break;
   }
@@ -364,8 +375,15 @@ static void command_process(void) {
     COMMAND_VERIFY(p->len <= M_ARRAY_SIZE(p->actuation_map) &&
                    p->len <= NUM_KEYS - p->offset);
 
+    // Actuation points clamped to 4-250, Continuous to 0/1
+    // (eeconfig_actuation_fix)
+    actuation_t actuation_map[M_ARRAY_SIZE(p->actuation_map)];
+    memcpy(actuation_map, p->actuation_map, sizeof(actuation_t) * p->len);
+    for (uint32_t i = 0; i < p->len; i++)
+      eeconfig_actuation_fix(&actuation_map[i]);
+
     success = EECONFIG_WRITE_N(profiles[p->profile].actuation_map[p->offset],
-                               p->actuation_map, sizeof(actuation_t) * p->len);
+                               actuation_map, sizeof(actuation_t) * p->len);
     break;
   }
   case COMMAND_GET_ADVANCED_KEYS: {
@@ -479,6 +497,10 @@ static void command_process(void) {
     const command_in_gamepad_options_t *p = &in->gamepad_options;
 
     COMMAND_VERIFY(p->profile < NUM_PROFILES);
+    // The analog curve's points go left to right
+    const uint8_t(*curve)[2] = p->gamepad_options.analog_curve;
+    COMMAND_VERIFY(curve[0][0] <= curve[1][0] && curve[1][0] <= curve[2][0] &&
+                   curve[2][0] <= curve[3][0]);
 
     success = EECONFIG_WRITE(profiles[p->profile].gamepad_options,
                              &p->gamepad_options);

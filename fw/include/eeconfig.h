@@ -366,6 +366,44 @@ bool eeconfig_reset_profile(uint8_t profile);
  */
 const eeconfig_profile_t *eeconfig_default_profile(uint8_t profile);
 
+//--------------------------------------------------------------------+
+// Value Checks (docs/PROTOCOL.md, "Value checks")
+//--------------------------------------------------------------------+
+
+// Least actuation point: below it sensor noise at rest presses the key
+#define EECONFIG_ACTUATION_MIN 4
+// Deepest actuation point (the configurator's limit): deeper is never reached
+// on some switches
+#define EECONFIG_ACTUATION_MAX 250
+// Least calibration bottom-out threshold (ADC counts from rest to bottom-out)
+#define EECONFIG_CALIBRATION_MIN_THRESHOLD 100
+
+/**
+ * @brief Bring an actuation setting into range
+ *
+ * Actuation point within EECONFIG_ACTUATION_MIN..EECONFIG_ACTUATION_MAX;
+ * Rapid Trigger distances as given (0 = off, rt_up 0 = same as rt_down);
+ * Continuous 0 or 1.
+ *
+ * @param a Actuation setting, changed in place
+ *
+ * @return true if anything was changed
+ */
+bool eeconfig_actuation_fix(actuation_t *a);
+
+/**
+ * @brief Whether calibration values make sense
+ *
+ * The rest value is a 12-bit ADC reading; the bottom-out threshold is how far
+ * past it a key reads when bottomed out, at least
+ * EECONFIG_CALIBRATION_MIN_THRESHOLD and within 12 bits.
+ *
+ * @param c Calibration values
+ *
+ * @return true if they are usable
+ */
+bool eeconfig_calibration_ok(const eeconfig_calibration_t *c);
+
 /**
  * @brief Write a value to a field in the persistent configuration
  *

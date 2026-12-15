@@ -305,6 +305,14 @@ _Static_assert(MIGRATION_V1_13_GLOBAL_CONFIG_SIZE +
 _Static_assert(MIGRATION_V1_5_MACRO_NODE_NONE == MACRO_NODE_NONE,
                "Invalid MACRO_NODE_NONE");
 
+// The migrated configuration (and a factory reset, eeconfig_reset) is written
+// in one wear-leveling transaction, which has to fit in the write log
+_Static_assert((sizeof(eeconfig_t) + 256 + WL_MAX_BYTES_PER_ENTRY - 1) /
+                           WL_MAX_BYTES_PER_ENTRY * WL_LOG_ENTRY_SIZE +
+                       64 <
+                   WL_WRITE_LOG_SIZE,
+               "The migration does not fit the write log");
+
 bool migration_try_migrate(void) {
   if (eeconfig->magic_start != EECONFIG_MAGIC_START)
     // The magic start is always the same for any version.
@@ -359,8 +367,28 @@ bool migration_try_migrate(void) {
 
   // Make sure the configuration is valid after migration
   ((eeconfig_t *)bufs[current_buf])->magic_end = EECONFIG_MAGIC_END;
-  // We reflect the update in the flash.
-  return wear_leveling_write(0, &bufs[current_buf], sizeof(eeconfig_t));
+  // We reflect the update in the flash, all of it or nothing: a migration
+  // cut short by a power loss is left out at the next start, which finds the
+  // old settings as they were and runs the migration again. Without that the
+  // new version number (written first) and a magic end that was already in
+  // place passed a half-migrated configuration as good.
+  eeconfig_t *const migrated = (eeconfig_t *)bufs[current_buf];
+  // (room for the whole of it plus the few small writes around it)
+  const bool transaction = wear_leveling_begin(sizeof(eeconfig_t) + 64);
+  // Belt and braces (and the order if there were no transaction): the magic
+  // end goes invalid first, the version and the magic end go in last
+  const uint32_t no_magic = 0;
+  const uint16_t new_version = migrated->version;
+  bool ok = EECONFIG_WRITE(magic_end, &no_magic);
+  migrated->version = config_version;
+  migrated->magic_end = no_magic;
+  ok &= wear_leveling_write(0, migrated, sizeof(eeconfig_t));
+  ok &= EECONFIG_WRITE(version, &new_version);
+  const uint32_t magic_end = EECONFIG_MAGIC_END;
+  ok &= EECONFIG_WRITE(magic_end, &magic_end);
+  if (transaction)
+    ok &= wear_leveling_commit();
+  return ok;
 }
 
 //--------------------------------------------------------------------+
