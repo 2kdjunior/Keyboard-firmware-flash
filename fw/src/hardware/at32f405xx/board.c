@@ -203,6 +203,10 @@ static uint32_t board_pair_low(gpio_type *gpio, uint16_t a, uint16_t b) {
 }
 
 static uint8_t board_pick_usb(void) {
+#if defined(SOUL_AT32_USB_PORT)
+  // Behind a maker's updater the board is known: no guessing, no swapping
+  return SOUL_AT32_USB_PORT;
+#endif
   // The HS port needs a 12 MHz crystal
   if (!board_hext_ok)
     return 0;
@@ -251,6 +255,9 @@ static void board_usb_init(void) {
 }
 
 static void board_usb_watch(void) {
+#if defined(SOUL_AT32_USB_PORT)
+  return;
+#endif
   static uint32_t since;
   static uint8_t state; // 0 not started, 1 waiting, 2 done
   if (state == 2 || !board_hext_ok)
@@ -335,7 +342,22 @@ static void board_bootloader_jump(void) {
 extern uint32_t _board_bootloader_flag[];
 #define BOARD_BOOTLOADER_FLAG _board_bootloader_flag[0]
 
+#if defined(SOUL_AT32_VENDOR)
+#include "soul_vendor.h"
+
+void board_vendor_rom_jump(void) {
+  board_bootloader_jump();
+  while (1)
+    ;
+}
+#endif
+
 void board_init(void) {
+#if defined(SOUL_AT32_VENDOR)
+  // Rescue decision, then the watchdog (soul_vendor_hw.c). The flag word
+  // belongs to the maker's updater here.
+  soul_vendor_start();
+#else
   // We need to enter the bootloader before the clock peripheral is initialized
   // since it is initialized differently in the bootloader.
   if (BOARD_BOOTLOADER_FLAG == BOOTLOADER_MAGIC) {
@@ -343,6 +365,7 @@ void board_init(void) {
     BOARD_BOOTLOADER_FLAG = 0;
     board_bootloader_jump();
   }
+#endif
 
   // Configure NVIC priority group
   nvic_priority_group_config(NVIC_PRIORITY_GROUP_4);
@@ -354,9 +377,16 @@ void board_init(void) {
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
   DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
   DWT->CYCCNT = 0;
+#if defined(SOUL_AT32_VENDOR)
+  // Reset_Handler left interrupts off while the maker's state was cleared
+  __enable_irq();
+#endif
 }
 
 void board_error_handler(void) {
+#if defined(SOUL_AT32_VENDOR)
+  soul_vendor_leave(SOUL_REQUEST_UPDATER, true);
+#endif
   __disable_irq();
   while (1)
     ;
@@ -366,11 +396,19 @@ void board_task(void) {
 #if defined(SOUL_AT32_UNIVERSAL)
   board_usb_watch();
 #endif
+#if defined(SOUL_AT32_VENDOR)
+  soul_vendor_task();
+#endif
 }
 
 void board_reset(void) { NVIC_SystemReset(); }
 
 void board_enter_bootloader(void) {
+#if defined(SOUL_AT32_VENDOR)
+  // Esc at plug-in and the program's update button: the maker's updater,
+  // which needs no case opening
+  soul_vendor_leave(SOUL_REQUEST_UPDATER, true);
+#endif
   // Set the bootloader flag
   BOARD_BOOTLOADER_FLAG = BOOTLOADER_MAGIC;
 
@@ -390,6 +428,31 @@ uint32_t board_serial(char *buf) {
 }
 
 uint32_t board_cycle_count(void) { return DWT->CYCCNT; }
+
+#if defined(BOARD_HAS_READ_MEMORY)
+bool board_read_memory(uint32_t addr, uint32_t len, uint8_t *out) {
+  // Only regions that read without a fault: the whole flash (to the size the
+  // chip reports), the user system data (option bytes) and the ID words.
+  uint32_t kb = *(const volatile uint16_t *)0x1FFFF7E0;
+  if (kb == 0 || kb == 0xFFFF || kb > 256)
+    kb = 128;
+  const struct {
+    uint32_t start, end;
+  } regions[] = {
+      {0x08000000, 0x08000000 + kb * 1024},
+      {0x1FFFC000, 0x1FFFC200},
+      {0x1FFFF7E0, 0x1FFFF800},
+  };
+  for (uint32_t i = 0; i < M_ARRAY_SIZE(regions); i++) {
+    if (addr < regions[i].start || addr >= regions[i].end ||
+        len > regions[i].end - addr)
+      continue;
+    memcpy(out, (const void *)addr, len);
+    return true;
+  }
+  return false;
+}
+#endif
 
 //--------------------------------------------------------------------+
 // Interrupt Handlers

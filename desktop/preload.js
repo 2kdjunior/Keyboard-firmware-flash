@@ -12,4 +12,5 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   readSaved: (file) => ipcRenderer.invoke("read-saved", file),
   showFolder: (folder) => ipcRenderer.invoke("show-folder", folder),
   installRecoveryDriver: () => ipcRenderer.invoke("install-recovery-driver"),
+  ryCloud: (devId) => ipcRenderer.invoke("ry-cloud", devId),
 });

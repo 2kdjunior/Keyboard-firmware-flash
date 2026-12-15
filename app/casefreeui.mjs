@@ -1,0 +1,397 @@
+// Soul AT32 without opening the case (app/casefree.mjs): the cards for
+// MadLions V2 and RongYuan keyboards, their updaters, and Soul AT32 running
+// behind one of them.
+//
+// Order, always: the keyboard's own stock firmware is saved first (and
+// checked to be for this exact keyboard); only then can Soul go on. The way
+// back is the same updater with that saved file.
+//
+// ctx: { status(text, kind), desktop, flashShow(on, title, frac, text),
+//        setBusy(on), sleepMs(ms), hidDevices(), waitFor(match, ms),
+//        hasPage(dev, page), connectSoul(), scan(), dropKeyboard() }
+import { writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW, V2 } from "./flasher.mjs";
+import {
+  VENDOR, ML2_BOOT, ML2_BOOT_PIDS, checkSoulVendorImage, parseStockV2,
+  RY_VID, RY_BOOT_PID, RY_NORMAL_USAGE, RY_BOOT_USAGE, ryGetInfor, ryIspPrepare, ryEnterUpdater,
+  ryParseInfor, rySlice, ryUnpack, ryWrite, ryVerdict, sha256hex,
+} from "./casefree.mjs";
+import { FIRMWARE_CASEFREE, SOUL_USB } from "./devices.mjs";
+
+const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+const hex4 = (v) => v.toString(16).toUpperCase().padStart(4, "0");
+const KEY = (vendor, id) => `soulhe-cf-stock-${vendor}-${id}`;
+const INSTALLED = "soulhe-cf-installed"; // { vendor, id } of the last Soul AT32 install
+const view = (dv) => new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
+
+export function createCaseFreeUI(ctx) {
+  const { status, desktop } = ctx;
+  const devIds = new Map(); // "vid:pid" -> { devId, version } | { error }
+
+  //--------------------------------------------------------------------
+  // Saved stock files (localStorage + Documents\Soul HE\stock-backup)
+  //--------------------------------------------------------------------
+  function saved(vendor, id) {
+    try {
+      const t = localStorage.getItem(KEY(vendor, id));
+      if (!t) return null;
+      const v = JSON.parse(t);
+      return { ...v, bytes: unb64(v.b64) };
+    } catch { return null; }
+  }
+  async function keep(vendor, id, bytes, meta) {
+    const name = `${vendor === VENDOR.madlions ? "MadLions" : "RongYuan"}-${vendor === VENDOR.madlions ? hex4(id) : id}-stock${meta.version ? "-" + String(meta.version).replace(/[^\w.]/g, "") : ""}.bin`;
+    let where = "";
+    if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", name, bytes).catch(() => "");
+    const v = { ...meta, name, size: bytes.length, sha: await sha256hex(bytes), when: new Date().toISOString(), b64: b64(bytes) };
+    try { localStorage.setItem(KEY(vendor, id), JSON.stringify(v)); } catch { /* full: the Documents copy is there */ }
+    return where;
+  }
+  const installed = () => { try { return JSON.parse(localStorage.getItem(INSTALLED) || "null"); } catch { return null; } };
+  const setInstalled = (v) => { try { localStorage.setItem(INSTALLED, JSON.stringify(v)); } catch { /* full */ } };
+
+  function pick() {
+    return new Promise((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file"; input.accept = ".bin,.zip,application/octet-stream";
+      input.onchange = async () => resolve(input.files[0] ? new Uint8Array(await input.files[0].arrayBuffer()) : null);
+      input.click();
+    });
+  }
+  const soulFile = async (vendor) => {
+    const f = FIRMWARE_CASEFREE[vendor];
+    const bytes = desktop ? await desktop.readBundled(f.file) : new Uint8Array(await (await fetch(f.file)).arrayBuffer());
+    checkSoulVendorImage(bytes, vendor);
+    return { ...f, bytes };
+  };
+  const run = (fn) => async (...a) => {
+    ctx.setBusy(true);
+    try { return await fn(...a); } finally { ctx.setBusy(false); ctx.flashShow(false); }
+  };
+  const isSoul = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && ctx.hasPage(d, SOUL_USB.usagePage);
+
+  //--------------------------------------------------------------------
+  // MadLions V2
+  //--------------------------------------------------------------------
+  const ml2Pid = (k) => (k.kind === "updater" ? Object.keys(ML2_BOOT).map(Number).find((p) => ML2_BOOT[p].includes(k.productId) && saved(VENDOR.madlions, p))
+    ?? Object.keys(ML2_BOOT).map(Number).find((p) => ML2_BOOT[p][0] === k.productId) : k.productId);
+
+  async function ml2SaveStock(k) {
+    let files = [];
+    if (desktop?.downloadStock && k.boot != null) {
+      status("Asking MadLions for this keyboard's stock firmware…");
+      try { files = (await desktop.downloadStock(k.vid, k.boot, k.name)).files; } catch { files = []; }
+    }
+    for (const f of files) {
+      try {
+        const bytes = await desktop.readSaved(f);
+        const s = parseStockV2(bytes, k.productId);
+        const where = await keep(VENDOR.madlions, k.productId, bytes, { version: s.version, from: "MadLions' server" });
+        return status(`Saved the stock firmware ${s.version} for the ${k.name}${where ? ` (${where})` : ""}. Now press Install Soul AT32.`, "ok");
+      } catch { /* try the next one */ }
+    }
+    status(files.length ? "MadLions' server answered, but not with a file for this exact keyboard. Choose the stock firmware file instead (from the MadLions updater page, or Get any keyboard's firmware file)." :
+      "MadLions' server had no stock file under the names this program tried. Choose the stock firmware file instead (Get any keyboard's firmware file saves it from MadLions' own updater page).", "bad");
+  }
+  async function ml2ChooseStock(k) {
+    const pid = ml2Pid(k);
+    const bytes = await pick();
+    if (!bytes) return;
+    const s = parseStockV2(bytes, pid);
+    const where = await keep(VENDOR.madlions, pid, bytes, { version: s.version, from: "chosen file" });
+    status(`That file is the stock firmware ${s.version} for this keyboard, and it is saved${where ? ` (${where})` : ""}.`, "ok");
+  }
+
+  async function ml2ToUpdater(k) {
+    const d = k.devices.find((x) => ctx.hasPage(x, STOCK_RAW.usagePage));
+    if (!d) throw new Error("Could not reach the keyboard's settings channel. Close the MadLions web page or other keyboard apps and try again.");
+    if (!d.opened) await d.open();
+    await d.sendReport(0, stockToUpdaterPacket()).catch(() => {});
+  }
+  async function ml2Write(pid, image, title) {
+    const boots = ML2_BOOT[pid];
+    ctx.flashShow(true, title, 0, "Waiting for the MadLions updater");
+    let up = await ctx.waitFor((d) => d.vendorId === 0x373b && boots.includes(d.productId) && ctx.hasPage(d, UPDATER_USAGE.usagePage), 20000);
+    if (!up && !desktop) {
+      try { [up] = await navigator.hid.requestDevice({ filters: boots.map((p) => ({ vendorId: 0x373b, productId: p })) }); } catch { up = null; }
+    }
+    if (!up) throw new Error("The keyboard did not switch to update mode. Nothing was written. Unplug it, plug it back in, and try again.");
+    if (!up.opened) await up.open();
+    await ctx.sleepMs(1200);   // the updater needs a moment after it opens
+    await writeImage(hidExchange(up), image, (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs, V2);
+    try { await up.close(); } catch { /* it restarts */ }
+  }
+
+  async function ml2Install(k) {
+    const pid = ml2Pid(k);
+    const stock = saved(VENDOR.madlions, pid);
+    if (!stock) throw new Error("Save this keyboard's stock firmware first: it is the way back.");
+    parseStockV2(stock.bytes, pid);
+    const soul = await soulFile(VENDOR.madlions);
+    if (!confirm(`Install Soul AT32 ${soul.version} on the ${k.name}, without opening the case?\n\n` +
+      `It goes on through MadLions' own updater, which stays on the keyboard. The stock firmware you saved (${stock.version || stock.name}) goes back the same way, with one button.\n\n` +
+      `The keyboard's MadLions settings (actuation, lighting, calibration) are reset when it enters update mode. With Soul AT32 the lights stay off.\n\nAfter it restarts, the key finder asks you to press every key once.`)) return;
+    const title = `Installing Soul AT32 ${soul.version}`;
+    ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
+    if (k.kind !== "updater") await ml2ToUpdater(k);
+    ctx.dropKeyboard();
+    await ml2Write(pid, soul.bytes, title);
+    setInstalled({ vendor: VENDOR.madlions, id: pid });
+    ctx.flashShow(true, title, 1, "Waiting for Soul to start");
+    await afterSoul();
+  }
+
+  async function ml2PutBack(k, pid, image, version) {
+    if (!confirm(`Put the stock MadLions firmware ${version || ""} back on the keyboard?`)) return;
+    const title = "Putting the stock firmware back";
+    ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
+    await ml2Write(pid, image, title);
+    const back = await ctx.waitFor((d) => d.vendorId === 0x373b && d.productId === pid, 15000);
+    status(back ? "The stock MadLions firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
+  }
+
+  //--------------------------------------------------------------------
+  // RongYuan
+  //--------------------------------------------------------------------
+  const ryNormal = (k) => k.devices.find((d) => d.collections.some((c) => c.usagePage === RY_NORMAL_USAGE.usagePage && c.usage === RY_NORMAL_USAGE.usage))
+    || k.devices.find((d) => ctx.hasPage(d, RY_NORMAL_USAGE.usagePage));
+
+  async function ryInfo(k, again = false) {
+    const key = `${k.vendorId}:${k.productId}`;
+    if (devIds.has(key) && !again) return devIds.get(key);
+    const d = ryNormal(k);
+    let r;
+    try {
+      if (!d) throw new Error("its settings channel is not open to this program");
+      if (!d.opened) await d.open();
+      await d.sendFeatureReport(0, ryGetInfor());
+      await ctx.sleepMs(50);
+      r = ryParseInfor(view(await d.receiveFeatureReport(0)));
+      if (!r) throw new Error("it did not say which model it is");
+    } catch (e) { r = { error: e.message }; }
+    devIds.set(key, r);
+    return r;
+  }
+
+  async function ryGetStock(k, devId) {
+    const v = ryVerdict(devId);
+    if (!v.casefree) throw new Error(v.why);
+    status(`Asking RongYuan's server for the ${v.model.brand} ${v.model.name} stock firmware…`);
+    const got = await desktop.ryCloud(devId);
+    const unpacked = await ryUnpack(got.bytes);
+    const slice = rySlice(unpacked);
+    const sha = await sha256hex(unpacked);
+    const where = await keep(VENDOR.rongyuan, devId, slice, { version: got.version, from: "RongYuan's server", listed: sha === v.model.sha256 });
+    status(`Saved the stock firmware ${got.version} for the ${v.model.brand} ${v.model.name}${where ? ` (${where})` : ""}. ` +
+      (sha === v.model.sha256 ? "It matches the published checksum. " : "It is newer than the published list (RongYuan's server sends its latest). ") + "Now press Install Soul AT32.", "ok");
+  }
+  async function ryChooseStock(devId) {
+    const bytes = await pick();
+    if (!bytes) return;
+    const slice = rySlice(bytes[0] === 0x50 && bytes[1] === 0x4b ? await ryUnpack(bytes) : bytes);
+    const where = await keep(VENDOR.rongyuan, devId, slice, { from: "chosen file" });
+    status(`That file is a RongYuan keyboard firmware, and it is saved for model ${devId}${where ? ` (${where})` : ""}.`, "ok");
+  }
+
+  async function ryOpenUpdater(title) {
+    ctx.flashShow(true, title, 0, "Waiting for RongYuan's updater");
+    const match = (d) => d.vendorId === RY_VID && d.productId === RY_BOOT_PID && ctx.hasPage(d, RY_BOOT_USAGE.usagePage);
+    let up = await ctx.waitFor(match, 20000);
+    if (!up && !desktop) {
+      try { [up] = await navigator.hid.requestDevice({ filters: [{ vendorId: RY_VID, productId: RY_BOOT_PID }] }); } catch { up = null; }
+    }
+    if (!up) throw new Error("The keyboard did not come back in RongYuan's update mode. Unplug it and plug it back in: it stays in update mode until a firmware is installed.");
+    if (!up.opened) await up.open();
+    return up;
+  }
+  async function ryWriteTo(up, slice, title) {
+    await ryWrite((f) => up.sendFeatureReport(0, f), async () => view(await up.receiveFeatureReport(0)), slice,
+      (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs);
+    try { await up.close(); } catch { /* it restarts */ }
+  }
+
+  async function ryInstall(k, devId) {
+    const v = ryVerdict(devId);
+    if (!v.casefree) throw new Error(v.why);
+    const stock = saved(VENDOR.rongyuan, devId);
+    if (!stock) throw new Error("Save this keyboard's stock firmware first: it is the way back.");
+    rySlice(stock.bytes);
+    const soul = await soulFile(VENDOR.rongyuan);
+    if (!confirm(`Install Soul AT32 ${soul.version} on the ${v.model.brand} ${v.model.name}, without opening the case?\n\n` +
+      `It goes on through RongYuan's own updater, which stays on the keyboard. The stock firmware you saved (${stock.version || stock.name}) goes back the same way, with one button.\n\n` +
+      `Entering update mode resets the keyboard's own settings and keymap (its key calibration stays). With Soul AT32 the keyboard works by cable only and the lights stay off; both come back with the stock firmware.\n\nAfter it restarts, the key finder asks you to press every key once.`)) return;
+    const title = `Installing Soul AT32 ${soul.version}`;
+    if (k.productId !== RY_BOOT_PID) {
+      ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
+      const d = ryNormal(k);
+      if (!d.opened) await d.open();
+      await d.sendFeatureReport(0, ryIspPrepare());
+      await ctx.sleepMs(100);
+      await d.sendFeatureReport(0, ryEnterUpdater()).catch(() => {});   // it restarts at once
+      ctx.dropKeyboard();
+    }
+    const up = await ryOpenUpdater(title);
+    await ryWriteTo(up, rySlice(soul.bytes), title);
+    setInstalled({ vendor: VENDOR.rongyuan, id: devId });
+    ctx.flashShow(true, title, 1, "Waiting for Soul to start");
+    await afterSoul();
+  }
+
+  async function ryPutBack(stock, title = "Putting the stock firmware back") {
+    if (!confirm(`Put the stock RongYuan firmware ${stock.version || ""} back on the keyboard?`)) return;
+    const up = await ryOpenUpdater(title);
+    await ryWriteTo(up, rySlice(stock.bytes), title);
+    const back = await ctx.waitFor((d) => d.vendorId === RY_VID && d.productId !== RY_BOOT_PID, 20000);
+    status(back ? "The stock firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
+  }
+
+  async function afterSoul() {
+    const back = await ctx.waitFor(isSoul, 20000);
+    ctx.flashShow(false);
+    if (!back) {
+      status("Written. If Soul does not show up, unplug the keyboard and plug it back in. If it still doesn't, it went back to the maker's update mode by itself (its safety net): put the stock firmware back from there.", "bad");
+      return ctx.scan();
+    }
+    status("Soul AT32 is on, with no case opening. Now the key finder: press each key once.", "ok");
+    await ctx.connectSoul();
+  }
+
+  //--------------------------------------------------------------------
+  // Soul AT32 running behind a maker's updater
+  //--------------------------------------------------------------------
+  async function soulLeave(kb, mode) {
+    try { await kb.cmd(0xd7, mode); } catch { /* restarting */ }
+    ctx.dropKeyboard();
+  }
+  async function soulBackToStock(kb, vendor) {
+    const inst = installed();
+    if (!inst || inst.vendor !== vendor) throw new Error("This program has no record of which stock firmware goes back on this keyboard. Press Restart in update mode, then Install a firmware file there.");
+    const stock = saved(vendor, inst.id);
+    if (!stock) throw new Error("The saved stock firmware is missing from this program. Press Restart in update mode, then Install a firmware file there.");
+    if (!confirm("Put the stock firmware back?\n\nSoul's wiring and settings are wiped first, so the stock firmware starts clean.")) return;
+    ctx.flashShow(true, "Putting the stock firmware back", 0, "Restarting in update mode");
+    await soulLeave(kb, 1);
+    if (vendor === VENDOR.madlions) {
+      const title = "Putting the stock firmware back";
+      await ml2Write(inst.id, parseStockV2(stock.bytes, inst.id).image, title);
+      const back = await ctx.waitFor((d) => d.vendorId === 0x373b && d.productId === inst.id, 15000);
+      status(back ? "The stock MadLions firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
+    } else {
+      const up = await ryOpenUpdater("Putting the stock firmware back");
+      await ryWriteTo(up, rySlice(stock.bytes), "Putting the stock firmware back");
+      const back = await ctx.waitFor((d) => d.vendorId === RY_VID && d.productId !== RY_BOOT_PID, 20000);
+      status(back ? "The stock firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
+    }
+    ctx.scan();
+  }
+  // The whole chip as Soul sees it (bootloader, settings, calibration): read
+  // twice over USB, kept only if both reads match
+  async function soulSaveChip(kb) {
+    const total = 256 * 1024, step = 60;
+    const read = async (pass) => {
+      const out = new Uint8Array(total);
+      for (let a = 0; a < total; a += step) {
+        const n = Math.min(step, total - a);
+        const addr = 0x08000000 + a;
+        const r = await kb.cmd(0xe4, addr & 255, (addr >> 8) & 255, (addr >> 16) & 255, addr >>> 24, n);
+        if (!r || r[0] !== 0xe4) throw new Error("The keyboard would not let its chip be read. Nothing was saved.");
+        out.set(r.subarray(1, 1 + n), a);
+        if (a % (step * 256) === 0) ctx.flashShow(true, "Saving the whole chip", (pass + a / total) / 2, `Reading ${pass + 1} of 2`);
+      }
+      return out;
+    };
+    const a = await read(0), b = await read(1);
+    if (a.some((x, i) => x !== b[i])) throw new Error("Two reads of the chip came back different. Nothing was saved.");
+    const name = `AT32-soul-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.bin`;
+    const where = desktop?.saveFirmware ? await desktop.saveFirmware("stock", name, a).catch(() => "") : "";
+    status(`Saved the whole chip (256 KB, read twice and matched)${where ? ` in ${where}` : ""}. It holds the maker's bootloader and the key calibration; the stock program itself was replaced by Soul.`, "ok");
+  }
+
+  //--------------------------------------------------------------------
+  // What the device cards show
+  //--------------------------------------------------------------------
+  // Called by the page before it draws the cards. Nothing is sent to a
+  // keyboard until a button is pressed (the RongYuan model number too).
+  async function prepare() {}
+
+  // { state, actions: [[label, fn]] } for a keyboard this module handles, or null
+  function card(k) {
+    if (!k.casefree) return null;
+    const A = [];
+    if (k.vendorId === 0x373b) {
+      const pid = ml2Pid(k);
+      const stock = pid != null ? saved(VENDOR.madlions, pid) : null;
+      if (k.kind === "updater") {
+        if (stock) A.push(["Install Soul AT32 (no case opening)", run(() => ml2Install(k))]);
+        if (stock) A.push([`Put the stock firmware ${stock.version || ""} back`, run(() => ml2PutBack(k, pid, parseStockV2(stock.bytes, pid).image, stock.version))]);
+        A.push(["Install a stock firmware file…", run(async () => { const b = await pick(); if (b) { const s = parseStockV2(b, pid); await keep(VENDOR.madlions, pid, b, { version: s.version, from: "chosen file" }); await ml2PutBack(k, pid, s.image, s.version); } })]);
+        return { state: "It is in MadLions' update mode, waiting for a firmware file.", actions: A };
+      }
+      if (!stock) {
+        if (desktop?.downloadStock) A.push(["1. Save the stock firmware", run(() => ml2SaveStock(k))]);
+        A.push([desktop?.downloadStock ? "Choose the stock firmware file…" : "1. Choose the stock firmware file…", run(() => ml2ChooseStock(k))]);
+      }
+      A.push([`${stock ? "" : "2. "}Install Soul AT32 (no case opening)`, stock ? run(() => ml2Install(k)) : null]);
+      return {
+        state: stock ? `Its stock firmware ${stock.version || ""} is saved: Soul AT32 can go on through MadLions' own updater, and back off the same way. No case opening.`
+          : "Soul AT32 goes on through MadLions' own updater, no case opening. First save its stock firmware: that is the way back.",
+        actions: A,
+      };
+    }
+    if (k.vendorId === RY_VID && k.productId === RY_BOOT_PID) {
+      const inst = installed();
+      const stock = inst && inst.vendor === VENDOR.rongyuan ? saved(VENDOR.rongyuan, inst.id) : null;
+      if (stock) A.push([`Put the stock firmware ${stock.version || ""} back`, run(() => ryPutBack(stock))]);
+      if (stock) A.push(["Install Soul AT32 (no case opening)", run(() => ryInstall(k, inst.id))]);
+      A.push(["Install a firmware file…", run(async () => {
+        const b = await pick();
+        if (!b) return;
+        const slice = rySlice(b[0] === 0x50 && b[1] === 0x4b ? await ryUnpack(b) : b);
+        await ryPutBack({ bytes: slice, version: "" }, "Installing the firmware file");
+      })]);
+      return { state: "It is in RongYuan's update mode: its program is erased until a firmware is installed.", actions: A };
+    }
+    if (k.vendorId === RY_VID) {
+      const info = devIds.get(`${k.vendorId}:${k.productId}`);
+      if (!info || info.error) {
+        A.push(["Check which model it is", run(async () => { await ryInfo(k, true); })]);
+        return { state: info?.error ? `Could not ask the keyboard which model it is (${info.error}). Close the maker's driver and other keyboard apps, then press Check which model it is.`
+          : "Whether Soul AT32 can go on without opening the case depends on the exact model (RongYuan's server must have its stock firmware). Press Check which model it is: the keyboard is only asked its model number.", actions: A };
+      }
+      const v = ryVerdict(info.devId);
+      if (!v.casefree) {
+        return { state: `${v.model ? `${v.model.brand} ${v.model.name} (model ${info.devId}, firmware ${info.version}). ` : `Model ${info.devId}. `}${v.why} So Soul AT32 goes on through the chip's recovery mode instead (open the case once, BOOT pad), where the whole chip is saved first.`, actions: A, recovery: true };
+      }
+      const stock = saved(VENDOR.rongyuan, info.devId);
+      if (!stock) {
+        if (desktop?.ryCloud) A.push(["1. Get the stock firmware (RongYuan's server)", run(() => ryGetStock(k, info.devId))]);
+        A.push([desktop?.ryCloud ? "Choose the stock firmware file…" : "1. Choose the stock firmware file…", run(() => ryChooseStock(info.devId))]);
+      }
+      A.push([`${stock ? "" : "2. "}Install Soul AT32 (no case opening)`, stock ? run(() => ryInstall(k, info.devId)) : null]);
+      return {
+        state: `${v.model.brand} ${v.model.name} (model ${info.devId}, firmware ${info.version}). ` + (stock
+          ? `Its stock firmware ${stock.version || ""} is saved: Soul AT32 can go on through RongYuan's own updater, and back off the same way. No case opening.`
+          : "Soul AT32 goes on through RongYuan's own updater, no case opening. First get its stock firmware: that is the way back."),
+        actions: A,
+      };
+    }
+    return null;
+  }
+
+  // Actions for Soul AT32 running behind a maker's updater
+  function soulActions(kb, vendor) {
+    const maker = vendor === VENDOR.madlions ? "MadLions" : "RongYuan";
+    return [
+      [`Put the stock ${maker} firmware back`, run(() => soulBackToStock(kb, vendor))],
+      [`Restart in ${maker === "MadLions" ? "MadLions'" : maker + "'s"} update mode`, run(async () => {
+        if (!confirm(`Restart the keyboard in ${maker === "MadLions" ? "MadLions'" : maker + "'s"} update mode?\n\nIt stops typing until a firmware is installed there.${vendor === VENDOR.rongyuan ? " RongYuan's updater erases the program as it starts, so Soul has to be installed again from there." : ""}`)) return;
+        await soulLeave(kb, 0); await ctx.sleepMs(2500); ctx.scan();
+      })],
+      ["Save a copy of the whole chip", run(() => soulSaveChip(kb))],
+    ];
+  }
+
+  return { prepare, card, soulActions, saved, installed };
+}
+
+export { VENDOR, ML2_BOOT_PIDS };

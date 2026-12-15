@@ -59,3 +59,16 @@ any keyboard that isn't MadLions or ATK until a button is pressed.
   the stock file would settle it.
 - **ATK.** Only the DUCKBREAD boards use the MadLions controller; the newer
   BITYUAN boards use a different, much faster chip.
+
+## No case opening (Soul HE 2.11.0)
+
+MadLions V2 boards and the 34 RongYuan models whose stock firmware is on
+RongYuan's server now get Soul AT32 through the maker's own updater, with no
+case opening: see `CASE-FREE.md`. Other RongYuan models keep the
+recovery-mode route (BOOT pad), because there is no way back to stock
+through the updater for them.
+
+Also found while researching (not built): the Wooting 80HE has a proven
+case-free route (openwoot through Wooting's own bootloader), and so does the
+NuPhy Air75 HE. Keychron HE boards have a reset button under the spacebar
+keycap that starts the chip's own recovery mode without opening the case.

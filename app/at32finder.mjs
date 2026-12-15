@@ -40,6 +40,9 @@ export class At32Finder {
     return {
       version: r[1], state: r[2], usbPort: r[3], crystal: !!r[4], maxKeys: r[5], numKeys: r[6],
       flashKb: u16(r, 7), usable, maxSites: u16(r, 19),
+      // which maker's updater this Soul AT32 sits behind (0: the chip's
+      // recovery mode, 1 MadLions V2, 2 RongYuan; app/casefree.mjs VENDOR)
+      vendor: r[21] || 0,
     };
   }
 

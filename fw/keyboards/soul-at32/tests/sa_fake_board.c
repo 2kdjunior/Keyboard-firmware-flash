@@ -86,6 +86,9 @@ void sa_hw_after_commit(const sa_block_t *b) {
 uint8_t sa_hw_usb_port(void) { return SA_USB_FS; }
 bool sa_hw_hext(void) { return true; }
 uint16_t sa_hw_flash_kb(void) { return 256; }
+uint8_t sa_hw_vendor(void) { return 0; }
+int leaves = -1;
+void sa_hw_leave(uint8_t mode) { leaves = mode; }
 
 //--------------------------------------------------------------------+
 // Board 1: RongYuan-style. One ADC input (PA2), 3 row-select pins on a

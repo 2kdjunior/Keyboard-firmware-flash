@@ -1,0 +1,312 @@
+// Soul AT32 with no case opening, end to end in the program with pretend
+// devices (app/casefreeui.mjs):
+//  A. MadLions MAD68 HE V2: save its stock firmware (MadLions' server) ->
+//     install Soul AT32 through the MadLions V2 updater -> the key finder
+//     opens -> save the whole chip over USB -> put the stock firmware back.
+//  B. MonsGeek FUN60 Ultra (RongYuan, model 2307): ask its model -> get the
+//     stock firmware from RongYuan's server (a ZIP) -> install Soul AT32
+//     through RongYuan's updater -> put the stock firmware back.
+//  C. MonsGeek M1 V5 TMR (model 2247, no stock image on the server): no
+//     case-free install, the card says why.
+// The Soul AT32 that starts is the real finder code (sa_bridge).
+// usage: node casefree_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py)
+const { chromium } = require("playwright");
+const { spawn, execFileSync } = require("node:child_process");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "../..");
+const T = path.join(root, "fw/keyboards/soul-at32/tests");
+const bin = "/tmp/sa_bridge_cf";
+execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`,
+  `${root}/fw/src/soul_at32.c`, `${root}/fw/src/soul_rescue.c`, `${T}/sa_bridge.c`, `${T}/sa_fake_board.c`, "-o", bin]);
+
+function bridge() {
+  const p = spawn(bin, [], { stdio: ["pipe", "pipe", "inherit"] });
+  let buf = "";
+  const waiting = [];
+  p.stdout.on("data", (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); waiting.shift()?.(l); }
+  });
+  let chain = Promise.resolve();
+  const line = (s) => (chain = chain.then(() => new Promise((res) => { waiting.push(res); p.stdin.write(s + "\n"); })));
+  return { line, close: () => p.stdin.end() };
+}
+
+// A RongYuan stock image (from 0x08005000) zipped like RongYuan's server does
+const ryStock = (() => {
+  const b = Buffer.alloc(0x9000);
+  let x = 777;
+  for (let i = 0x208; i < b.length; i++) { x = (x * 1103515245 + 12345) >>> 0; b[i] = x >>> 24; }
+  b.fill(0, 0, 0x200);
+  b.write("AT32F405 8KMKB  ", 0, "latin1");
+  b.writeUInt32LE(0x20018000, 0x200); b.writeUInt32LE(0x08005301, 0x204);
+  return b;
+})();
+const ryZip = execFileSync("python3", ["-c", `import zipfile,io,sys
+s=sys.stdin.buffer.read();b=io.BytesIO();z=zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED)
+z.writestr('firmwareRFFile.bin',b'r'*64);z.writestr('firmwareFile.bin',s);z.close();sys.stdout.buffer.write(b.getvalue())`], { input: ryStock });
+
+const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
+  const L = { connect: [], disconnect: [] };
+  const hid = [];
+  window.__log = [];
+  const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+  const bridgeTx = async (out) => {
+    const r = await window.__bridge("C " + [...out].map((b) => b.toString(16).padStart(2, "0")).join(""));
+    return Uint8Array.from(r.slice(2).match(/../g).map((h) => parseInt(h, 16)));
+  };
+  class Dev {
+    constructor(vid, pid, name, cols, h = {}) {
+      Object.assign(this, { vendorId: vid, productId: pid, productName: name, opened: false, ls: [], h });
+      this.collections = cols.map(([usagePage, usage]) => ({ usagePage, usage }));
+    }
+    async open() { this.opened = true; } async close() { this.opened = false; }
+    addEventListener(t, f) { if (t === "inputreport") this.ls.push(f); }
+    removeEventListener() {}
+    reply(bytes) { const data = new DataView(Uint8Array.from(bytes).buffer); setTimeout(() => this.ls.forEach((f) => f({ data, reportId: 0 })), 1); }
+    async sendReport(id, data) { if (!this.opened) throw new Error("not open"); await this.h.report?.(this, new Uint8Array(data)); }
+    async sendFeatureReport(id, data) { if (!this.opened) throw new Error("not open"); await this.h.feature?.(this, new Uint8Array(data)); }
+    async receiveFeatureReport() { const r = (await this.h.getFeature?.(this)) || new Uint8Array(64); return new DataView(Uint8Array.from(r).buffer); }
+  }
+  const add = (d) => { hid.push(d); L.connect.forEach((f) => f({ device: d })); };
+  const drop = (d) => { if (hid.includes(d)) { hid.splice(hid.indexOf(d), 1); L.disconnect.forEach((f) => f({ device: d })); } };
+  const later = (ms, f) => setTimeout(f, ms);
+  const same = (a, b, n = b.length) => { for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false; return true; };
+
+  // The chip: what the maker's updater wrote, and a pretend bootloader/calibration
+  const chip = new Uint8Array(256 * 1024).fill(0xff);
+  for (let i = 0; i < 0x4000; i++) chip[i] = (i * 7) & 255;
+  window.__chip = chip;
+
+  // Soul AT32 on the chip, behind vendor `vendor`; LEAVE -> that updater
+  async function soulBoots(vendor, toUpdater) {
+    const { fakeKeyboard } = await import("/fake.mjs");
+    await window.__bridge("B");
+    window.__log.push("soul:" + vendor);
+    const extra = async (q) => {
+      const r = await bridgeTx(q);
+      if (q[0] === 0xd8) r[21] = vendor;
+      return r;
+    };
+    const fk = fakeKeyboard({ at32: { numKeys: 110, extra } });
+    const d = new Dev(0x1209, 0x0001, "Soul AT32 HE", [[0xffab, 1]], { report: async (dd, q) => {
+      if (q[0] === 0xd7) {
+        window.__log.push("leave:" + q[1]);
+        if (q[1] === 1) await window.__bridge("M ry");   // Soul's own pages wiped
+        later(50, () => { drop(d); later(300, toUpdater); });
+        return;
+      }
+      if (q[0] === 0xe4) {
+        const a = (q[1] | (q[2] << 8) | (q[3] << 16) | (q[4] << 24)) >>> 0, n = q[5];
+        const r = new Uint8Array(64); r[0] = 0xe4; r.set(chip.subarray(a - 0x08000000, a - 0x08000000 + n), 1);
+        window.__reads = (window.__reads || 0) + 1;
+        return dd.reply(r);
+      }
+      dd.reply(await fk(q));
+    } });
+    add(d);
+  }
+
+  if (scenario === "ml2") {
+    // MAD68 HE V2 stock file: 373B:1123 / boot 373B:210E, app at 0x08010000
+    const img = new Uint8Array(0x9000);
+    for (let i = 8; i < img.length; i++) img[i] = (i * 31 + 7) & 255;
+    new DataView(img.buffer).setUint32(0, 0x20018000, true); new DataView(img.buffer).setUint32(4, 0x08010201, true);
+    const file = new Uint8Array(14 + img.length + 4), dv = new DataView(file.buffer);
+    dv.setUint16(0, 0x373b); dv.setUint16(2, 0x1123); dv.setUint16(4, 0x373b); dv.setUint16(6, 0x210e); file[8] = 1; file[9] = 3;
+    dv.setUint32(10, img.length); file.set(img, 14);
+    let s = 0; for (const b of img) s = (s + b) >>> 0; dv.setUint32(14 + img.length, (0x55555555 - s) >>> 0);
+    window.__ml2Stock = img;
+    let soulBytes = null;
+    const stock = () => new Dev(0x373b, 0x1123, "MAD68 HE V2", [[1, 6], [0xff60, 0x61]], { report: async (d, p) => {
+      if (p[0] === 0x96 && p[1] === 0x96 && p[2] === 0x96 && p[3] === 0x98) { window.__log.push("to-updater"); later(300, () => { drop(d); add(updater()); }); }
+    } });
+    const updater = () => {
+      let pages = 0;
+      return new Dev(0x373b, 0x210e, "MadLions updater", [[0xff, 1]], { report: async (d, p) => {
+        let acc = 0; for (let i = 0; i < 63; i++) acc |= p[i];
+        if (p[0] !== 0xaa || acc !== p[63]) return;
+        if (p[1] === 0x02) { pages = (p[2] << 24) | (p[3] << 16) | (p[4] << 8) | p[5]; chip.fill(0xff, 0x10000, 0x10000 + pages * 2048); window.__log.push("erase:" + pages); }
+        if (p[1] === 0x03) {
+          const a = (((p[2] << 24) | (p[3] << 16) | (p[4] << 8) | p[5]) >>> 0) - 0x08000000;
+          if (a < 0x10000 || a + p[7] > 0x10000 + pages * 2048) { window.__log.push("bad-addr"); return; }
+          chip.set(p.subarray(9, 9 + p[7]), a);
+        }
+        const r = new Uint8Array(64); r[0] = 0xaa; r[1] = p[1]; r[63] = p[63]; d.reply(r);
+        if (p[1] === 0x96) later(200, async () => {
+          drop(d);
+          soulBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-v1.1.bin")).arrayBuffer());
+          if (same(chip.subarray(0x10000), soulBytes)) soulBoots(1, () => add(updater()));
+          else if (same(chip.subarray(0x10000), img)) { window.__log.push("stock-back"); add(stock()); }
+          else window.__log.push("garbage");
+        });
+      } });
+    };
+    add(stock());
+    window.soulDesktop = {
+      downloadStock: async (vid, boot) => { window.__log.push(`download:${vid.toString(16)}:${boot.toString(16)}`); return { folder: "C:\\x", files: ["C:\\x\\MAD68-V2_list_v1.03.bin"] }; },
+      readSaved: async () => file,
+    };
+  } else {
+    const model = scenario === "ry-nocloud" ? 2247 : 2307;
+    const stockSlice = unb64(ryStockB64);
+    let soulSlice = null;
+    const normal = () => {
+      let last = null;
+      return new Dev(0x3151, 0x5030, "FUN60 Ultra", [[1, 6], [0xffff, 2]], {
+        feature: async (d, f) => {
+          last = f;
+          if (f[0] === 0x7f && f[1] === 0x55) { window.__log.push("to-updater"); chip.fill(0xff, 0x5000, 0x28000); later(300, () => { drop(d); add(updater()); }); }
+          if (f[0] === 0xc5) window.__log.push("isp");
+        },
+        getFeature: async () => {
+          if (last && last[0] === 0x8f) { window.__log.push("infor"); return [0x8f, model & 255, model >> 8, 0, 0, 0, 0, 6, 3]; }
+          return new Uint8Array(64);
+        },
+      });
+    };
+    const updater = () => {
+      let count = 0, got = 0, sum = 0, ack = null;
+      return new Dev(0x3151, 0x502a, "RongYuan updater", [[0xff01, 1]], {
+        feature: async (d, f) => {
+          if (f[0] === 0xba && f[1] === 0xc0) { count = f[2] | (f[3] << 8); got = 0; sum = 0; return; }
+          if (f[0] === 0xba && f[1] === 0xc2) {
+            const good = (f[4] | (f[5] << 8) | (f[6] << 16)) === (sum & 0xffffff) && got === count;
+            ack = [0xab, 0xc2, 0, 0, good ? 0x55 : 0xaa];
+            if (good) later(300, async () => {
+              drop(d);
+              soulSlice ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-RY-v1.1.bin")).arrayBuffer());
+              const at = chip.subarray(0x5000);
+              if (same(at, soulSlice)) soulBoots(2, () => { chip.fill(0xff, 0x5000, 0x28000); add(updater()); });
+              else if (same(at, stockSlice)) { window.__log.push("stock-back"); add(normal()); }
+              else window.__log.push("garbage");
+            });
+            return;
+          }
+          for (const x of f) sum += x;
+          chip.set(f.subarray(0, Math.min(64, 0x28000 - 0x5000 - got * 64)), 0x5000 + got * 64); got++;
+        },
+        getFeature: async () => ack,
+      });
+    };
+    add(normal());
+    window.soulDesktop = {
+      ryCloud: async (id) => { window.__log.push("cloud:" + id); return { bytes: unb64(ryZipB64), version: "v306", file: "x/fw.zip" }; },
+    };
+    window.__ryStock = stockSlice;
+  }
+  Object.assign(window.soulDesktop, {
+    readBundled: async (rel) => new Uint8Array(await (await fetch("/" + rel)).arrayBuffer()),
+    saveFirmware: async (kind, name, bytes) => { (window.__saved ||= []).push({ kind, name, size: bytes.length }); return "C:\\Users\\you\\Documents\\Soul HE\\stock-backup"; },
+    saveInfo: async () => "C:\\x", saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
+  });
+  Object.defineProperty(navigator, "hid", { value: { getDevices: async () => [...hid], requestDevice: async () => [], addEventListener: (t, f) => L[t] && L[t].push(f) } });
+  window.confirm = () => true;
+};
+
+(async () => {
+  const ok = (c, m) => { if (!c) { console.log("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
+  const br = bridge();
+  const b = await chromium.launch();
+  const page = async (scenario) => {
+    await br.line("M ry");
+    const p = await b.newPage({ viewport: { width: 1180, height: 1000 } });
+    p.errs = [];
+    p.on("pageerror", (e) => p.errs.push(String(e)));
+    p.on("console", (m) => { if (m.type() === "error") p.errs.push(m.text()); });
+    await p.exposeFunction("__bridge", (l) => br.line(l));
+    await p.addInitScript(mock, { scenario, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64") });
+    await p.goto("http://127.0.0.1:8768/");
+    return p;
+  };
+  const text = async (p, sel) => (await p.textContent(sel)).replace(/\s+/g, " ");
+  const waitStatus = (p, re, timeout = 60000) => p.waitForFunction((s) => new RegExp(s).test(document.querySelector("#status").textContent), re.source, { timeout });
+
+  // A. MadLions MAD68 HE V2
+  {
+    const p = await page("ml2");
+    await p.waitForSelector(".dev.casefree");
+    let card = await text(p, ".dev.casefree");
+    ok(/MAD68 HE V2/.test(card) && /no case opening/i.test(card) && /First save its stock firmware/.test(card), "MAD68 HE V2: case-free card, stock first");
+    ok(await p.isDisabled(".dev.casefree >> text=2. Install Soul AT32 (no case opening)"), "Install locked until the stock firmware is saved");
+    await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ml2-start.png" });
+    await p.click(".dev.casefree >> text=1. Save the stock firmware");
+    await waitStatus(p, /Saved the stock firmware 1\.03/);
+    ok((await p.evaluate(() => window.__log)).includes("download:373b:210e"), "asked MadLions' server with its update-mode ID 210E");
+    ok(await p.evaluate(() => !!localStorage.getItem("soulhe-cf-stock-1-4387")), "stock file kept in the program (and Documents)");
+    await p.waitForSelector(".dev.casefree button:has-text('Install Soul AT32 (no case opening)'):not([disabled])");
+    card = await text(p, ".dev.casefree");
+    ok(/stock firmware 1\.03 is saved/.test(card), "card says the stock firmware is saved");
+    await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ml2-saved.png" });
+    await p.click(".dev.casefree >> text=Install Soul AT32 (no case opening)");
+    await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
+    const log = await p.evaluate(() => window.__log);
+    ok(log.includes("to-updater") && log.includes("soul:1") && !log.includes("bad-addr"), "stock -> MadLions updater -> Soul AT32 started: " + log.join(","));
+    ok(log.some((l) => l === `erase:${Math.ceil(56520 / 2048)}`), "updater told to erase the image's pages (2 KB each)");
+    ok((await p.textContent("#devname")) === "Soul AT32 (not set up)", "Soul AT32 is up, the key finder is next");
+    ok(await p.evaluate(() => { for (let i = 0; i < 0x10000; i++) if (window.__chip[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; return true; }), "nothing below 0x08010000 (bootloader, EasyFlash) was written");
+    card = await text(p, "#devs .dev");
+    ok(/MadLions updater/.test(card) && /Put the stock MadLions firmware back/.test(card) && /Save a copy of the whole chip/.test(card), "Soul card: back to stock, update mode, whole-chip copy");
+    await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ml2-soul.png" });
+    await p.click("#devs .dev >> text=Save a copy of the whole chip");
+    await waitStatus(p, /Saved the whole chip \(256 KB, read twice and matched\)/, 120000);
+    ok(await p.evaluate(() => window.__saved.some((s) => s.size === 256 * 1024)), "whole chip saved (read twice over USB)");
+    await p.click("#devs .dev >> text=Put the stock MadLions firmware back");
+    await waitStatus(p, /stock MadLions firmware is back/);
+    const log2 = await p.evaluate(() => window.__log);
+    ok(log2.includes("leave:1") && log2.includes("stock-back"), "Soul wiped its own pages, the updater took the stock file, the stock keyboard is back");
+    ok(await p.evaluate(() => { const s = window.__ml2Stock, c = window.__chip; for (let i = 0; i < s.length; i++) if (c[0x10000 + i] !== s[i]) return false; return true; }), "the stock image is back at 0x08010000, byte for byte");
+    ok(p.errs.length === 0, "MadLions: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // B. MonsGeek FUN60 Ultra (RongYuan model 2307)
+  {
+    const p = await page("ry");
+    await p.waitForSelector(".dev.casefree");
+    let card = await text(p, ".dev.casefree");
+    ok(/Check which model it is/.test(card) && !(await p.evaluate(() => window.__log.length)), "RongYuan: nothing sent until Check which model it is");
+    await p.click(".dev.casefree button:has-text('Check which model it is')");
+    try { await p.waitForSelector(".dev.casefree >> text=1. Get the stock firmware (RongYuan's server)", { timeout: 8000 }); }
+    catch (e) { console.log("CARD:", await text(p, ".dev.casefree"), "\nLOG:", await p.evaluate(() => JSON.stringify(window.__log)), "\nSTATUS:", await p.evaluate(() => document.querySelector("#status")?.textContent)); throw e; }
+    card = await text(p, ".dev.casefree");
+    ok(/MonsGeek FUN60 Ultra \(model 2307, firmware v306\)/.test(card), "model 2307 = MonsGeek FUN60 Ultra, firmware v306");
+    await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ry-model.png" });
+    await p.click(".dev.casefree >> text=1. Get the stock firmware (RongYuan's server)");
+    await waitStatus(p, /Saved the stock firmware v306/);
+    ok((await p.evaluate(() => window.__log)).includes("cloud:2307"), "asked RongYuan's server for model 2307 (ZIP unpacked, checked)");
+    await p.waitForSelector(".dev.casefree button:has-text('Install Soul AT32 (no case opening)'):not([disabled])");
+    await p.click(".dev.casefree >> text=Install Soul AT32 (no case opening)");
+    await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
+    const log = await p.evaluate(() => window.__log);
+    ok(log.includes("isp") && log.includes("to-updater") && log.includes("soul:2"), "ISP, enter update mode, RongYuan updater, Soul AT32 started: " + log.join(","));
+    ok(await p.evaluate(() => { const c = window.__chip; for (let i = 0; i < 0x5000; i++) if (c[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; for (let i = 0x28000; i < c.length; i++) if (c[i] !== 0xff) return false; return true; }), "nothing written outside 0x08005000-0x08027FFF (bootloader, settings, calibration)");
+    card = await text(p, "#devs .dev");
+    ok(/RongYuan updater/.test(card) && /Put the stock RongYuan firmware back/.test(card), "Soul card: back to stock through RongYuan's updater");
+    await p.click("#devs .dev >> text=Put the stock RongYuan firmware back");
+    await waitStatus(p, /stock firmware is back/);
+    const log2 = await p.evaluate(() => window.__log);
+    ok(log2.includes("leave:1") && log2.includes("stock-back"), "Soul -> RongYuan updater -> stock firmware back");
+    ok(await p.evaluate(() => { const s = window.__ryStock, c = window.__chip; for (let i = 0; i < s.length; i++) if (c[0x5000 + i] !== s[i]) return false; return true; }), "the stock image is back at 0x08005000, byte for byte");
+    ok(p.errs.length === 0, "RongYuan: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // C. A RongYuan model with no stock image on the server: no case-free install
+  {
+    const p = await page("ry-nocloud");
+    await p.waitForSelector(".dev.casefree");
+    await p.click(".dev.casefree button:has-text('Check which model it is')");
+    await p.waitForFunction(() => /no stock firmware/.test(document.querySelector(".dev.casefree").textContent));
+    const card = await text(p, ".dev.casefree");
+    ok(/M1 V5 TMR/.test(card) && /no way back/.test(card) && /BOOT pad/.test(card), "M1 V5 TMR: no stock image, so the recovery-mode route instead");
+    ok(!/Install Soul AT32/.test(card), "no case-free install button on it");
+    await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ry-nocloud.png" });
+    ok(p.errs.length === 0, "no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+  await b.close();
+  br.close();
+})().catch((e) => { console.log("FAIL", e.message); process.exit(1); });

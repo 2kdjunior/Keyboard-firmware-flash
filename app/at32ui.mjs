@@ -219,9 +219,10 @@ export function createAt32UI(ctx) {
   //--------------------------------------------------------------------
   let fs = null; // finder state
 
+  let lastInfo = null;
   async function onSoul(kb) {
     const finder = new At32Finder(kb, { log: (t) => console.debug("[finder]", t) });
-    const info = await finder.info();
+    const info = lastInfo = await finder.info();
     if (info.state === 1) {
       const blk = decodeBlock(await finder.readBlock());
       if (!blk || !blk.checkOk) throw new Error("The keyboard's wiring block is damaged. Forget the wiring and run the key finder again.");
@@ -410,5 +411,5 @@ export function createAt32UI(ctx) {
     navigator.usb.addEventListener("disconnect", () => setTimeout(render, 300));
   }
 
-  return { render, onSoul, forget, toRecovery, boardFromAt32, get session() { return session; } };
+  return { render, onSoul, forget, toRecovery, boardFromAt32, get session() { return session; }, get info() { return lastInfo; } };
 }

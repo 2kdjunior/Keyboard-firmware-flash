@@ -1,0 +1,186 @@
+// Case-free install logic (app/casefree.mjs, app/flasher.mjs V2): packets
+// against ry5088-flasher's own test vectors, the Soul AT32 vendor files
+// against the firmware build, stock-file checks, the RongYuan package
+// unpacker, and pretend updaters that keep what they are sent.
+// usage: node casefree_check.mjs [ML2.bin RY.bin]   (defaults: the build)
+import { readFileSync, existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { deflateRawSync } from "node:zlib";
+import * as cf from "../casefree.mjs";
+import { flashPackets, writeImage, frame, V2 } from "../flasher.mjs";
+import { ryModel, RY_MODELS } from "../ry_models.mjs";
+
+let n = 0, fails = 0;
+const ok = (c, m) => { n++; if (!c) { fails++; console.log("FAIL", m); } };
+const root = new URL("../../", import.meta.url).pathname;
+const [ml2Path = `${root}build/soul-at32-ml2/soul-at32-ml2.bin`, ryPath = `${root}build/soul-at32-ry/soul-at32-ry.bin`] = process.argv.slice(2);
+const ML2 = new Uint8Array(readFileSync(ml2Path)), RY = new Uint8Array(readFileSync(ryPath));
+const throws = (f) => { try { f(); return false; } catch { return true; } };
+const throwsA = async (f) => { try { await f(); return false; } catch { return true; } };
+
+// --- RongYuan frames: ry5088-flasher proto.rs unit tests
+const hex = (a) => [...a].map((x) => x.toString(16).padStart(2, "0")).join(" ");
+ok(hex(cf.ryStart(1403, 89788).slice(0, 7)) === "ba c0 7b 05 bc 5e 01", "START bytes as ry5088-flasher");
+ok(hex(cf.ryComplete(1403, 0x8687e8).slice(0, 7)) === "ba c2 7b 05 e8 87 86", "COMPLETE bytes as ry5088-flasher");
+ok(cf.ryChecksum(new Uint8Array([1, 2])) === 1 + 2 + 62 * 0xff, "checksum counts the 0xFF padding");
+const gi = cf.ryGetInfor();
+ok(gi[0] === 0x8f && gi[7] === 0x70 && gi.slice(0, 8).reduce((a, b) => (a + b) & 255, 0) === 0xff, "GET_INFOR header sums to 0xFF");
+ok(hex(cf.ryEnterUpdater().slice(0, 8)) === "7f 55 aa 55 aa 00 00 " + ((0xff - ((0x7f + 0x55 + 0xaa + 0x55 + 0xaa) & 255)) & 255).toString(16).padStart(2, "0"), "enter-updater frame");
+ok(JSON.stringify(cf.ryParseInfor(Uint8Array.from([0x8f, 0x03, 0x09, 0, 0, 0, 0, 0x06, 0x03]))) === JSON.stringify({ devId: 2307, version: "v306" }), "GET_INFOR 2307 v306");
+ok(cf.ryParseInfor(Uint8Array.from([0, 0x8f, 0x53, 0x09, 0, 0, 0, 0, 0x02, 0x03]))?.devId === 2387, "GET_INFOR with a leading report ID");
+ok(cf.ryAck(Uint8Array.from([0xab, 0xc2, 0, 0, 0x55])) === true && cf.ryAck(Uint8Array.from([0xab, 0xc2, 0, 0, 0xaa])) === false, "ACK ok / fail");
+
+// --- the model list
+ok(RY_MODELS.length === 291 && RY_MODELS.filter((m) => m.length > 5).length === 34, "291 RY5088 models, 34 with a stock image");
+ok(cf.ryVerdict(2307).casefree && ryModel(2307).name === "FUN60 Ultra", "FUN60 Ultra 2307: case-free");
+ok(!cf.ryVerdict(1933).casefree && !cf.ryVerdict(2247).casefree, "M1 V5 (no stock image on the server): not case-free");
+ok(!cf.ryVerdict(1).casefree && cf.ryVerdict(1).model === null, "unknown model: not case-free");
+
+// --- the Soul AT32 vendor files
+ok(cf.checkSoulVendorImage(ML2, cf.VENDOR.madlions).length === ML2.length, "Soul ML2 file passes (CRC as the build)");
+ok(cf.checkSoulVendorImage(RY, cf.VENDOR.rongyuan).length === RY.length - 0x200, "Soul RY file passes (CRC as the build)");
+ok(throws(() => cf.checkSoulVendorImage(ML2, cf.VENDOR.rongyuan)), "ML2 file refused for RongYuan");
+ok(throws(() => cf.checkSoulVendorImage(RY, cf.VENDOR.madlions)), "RY file refused for MadLions");
+for (const at of [0x300, ML2.length >> 1, ML2.length - 4]) {
+  const b = ML2.slice(); b[at] ^= 0x10;
+  ok(throws(() => cf.checkSoulVendorImage(b, cf.VENDOR.madlions)), `one bit changed at ${at.toString(16)} refused`);
+}
+ok(throws(() => cf.checkSoulVendorImage(ML2.subarray(0, ML2.length - 4), cf.VENDOR.madlions)), "cut-short file refused");
+const universal = new Uint8Array(readFileSync(`${root}build/soul-at32/firmware.bin`));
+ok(throws(() => cf.checkSoulVendorImage(universal, cf.VENDOR.madlions)), "the universal (recovery-mode) build is refused for an updater");
+ok(cf.rySlice(RY).length <= RY.length && cf.rySlice(RY)[0] === 0x41, "Soul RY file is a valid RongYuan slice");
+
+// The CRC agrees with the firmware's own C code (fw/src/soul_rescue.c)
+{
+  const words = Array.from({ length: 64 }, (_, i) => Math.imul(i, 0x9e3779b1) >>> 0);
+  ok(cf.soulCrc(words, 5, 6) === 0x01794567 && cf.soulCrc([0x12345678], -1, -1) === 0xdf8a8a2b, "CRC = soul_image_crc_sw");
+}
+
+// --- MadLions V2 packets: page counts in both erase packets, base 0x08010000
+{
+  const { setup, data, pages } = flashPackets(ML2, V2);
+  const be = (p, o) => ((p[o] << 24) | (p[o + 1] << 16) | (p[o + 2] << 8) | p[o + 3]) >>> 0;
+  ok(pages === Math.ceil(ML2.length / 2048) && be(setup[0], 2) === pages && be(setup[1], 2) === pages, `AA 01 / AA 02 both count ${pages} pages`);
+  ok(be(setup[0], 6) === 0x08010000 && be(data[0], 2) === 0x08010000, "base 0x08010000");
+  const v1 = flashPackets(ML2);
+  ok(be(v1.setup[1], 2) === 1 && be(v1.setup[0], 6) === 0x08020000, "V1 packets unchanged (sectors, 0x08020000)");
+}
+
+// pretend MadLions V2 updater: page erase, reply echoes cmd and check byte
+function pretendV2({ failAt = -1, noCmdEcho = false } = {}) {
+  const flash = new Uint8Array(0x30000).fill(0xff); let erasedPages = 0, started = false, i = 0;
+  const fn = async (p) => {
+    let acc = 0; for (let j = 0; j < 63; j++) acc |= p[j];
+    if (p[0] !== 0xaa || acc !== p[63]) return null;
+    if (p[1] === 0x02) { erasedPages = (p[2] << 24) | (p[3] << 16) | (p[4] << 8) | p[5]; }
+    if (p[1] === 0x03) {
+      if (i++ === failAt) return null;
+      const a = (((p[2] << 24) | (p[3] << 16) | (p[4] << 8) | p[5]) >>> 0) - 0x08010000;
+      if (a < 0 || a + p[7] > erasedPages * 2048) return null;
+      flash.set(p.subarray(9, 9 + p[7]), a);
+    }
+    if (p[1] === 0x96) started = true;
+    const r = new Uint8Array(64); r[0] = 0xaa; r[1] = noCmdEcho ? 0 : p[1]; r[63] = p[63]; return r;
+  };
+  return { fn, flash, get started() { return started; }, get pages() { return erasedPages; } };
+}
+{
+  const u = pretendV2(); let waited = 0;
+  await writeImage(u.fn, ML2, () => {}, async (ms) => { waited += ms; }, V2);
+  ok(u.started && u.flash.subarray(0, ML2.length).every((x, i) => x === ML2[i]), "V2 updater holds the Soul ML2 image, started");
+  ok(waited >= 20 * u.pages, `waited ${waited} ms for ${u.pages} pages`);
+  const bad = pretendV2({ noCmdEcho: true });
+  ok(await throwsA(() => writeImage(bad.fn, ML2, () => {}, async () => {}, V2)) && !bad.started, "V2: a reply that does not echo the command stops it");
+  const cut = pretendV2({ failAt: 50 });
+  ok(await throwsA(() => writeImage(cut.fn, ML2, () => {}, async () => {}, V2)) && !cut.started, "V2: a failed write never starts a half image");
+}
+
+// --- MadLions V2 stock files: IDs must be this keyboard's
+function container(image, normal, boot) {
+  const b = new Uint8Array(14 + image.length + 4);
+  const dv = new DataView(b.buffer);
+  dv.setUint16(0, 0x373b); dv.setUint16(2, normal); dv.setUint16(4, 0x373b); dv.setUint16(6, boot);
+  b[8] = 1; b[9] = 3; dv.setUint32(10, image.length); b.set(image, 14);
+  let s = 0; for (const x of image) s = (s + x) >>> 0;
+  dv.setUint32(14 + image.length, (0x55555555 - s) >>> 0);
+  return b;
+}
+{
+  const img = new Uint8Array(0x8000).fill(0x11);
+  new DataView(img.buffer).setUint32(0, 0x20018000, true); new DataView(img.buffer).setUint32(4, 0x08010201, true);
+  ok(cf.parseStockV2(container(img, 0x1123, 0x210e), 0x1123).boot[1] === 0x210e, "MAD68 HE V2 stock file accepted");
+  ok(throws(() => cf.parseStockV2(container(img, 0x1123, 0x210e), 0x1125)), "MAD68 V2 file refused for MAD68 V2 Ultra (2110)");
+  ok(throws(() => cf.parseStockV2(container(img, 0x105c, 0x2027), 0x1123)), "a V1 file refused for a V2 board");
+  ok(!throws(() => cf.parseStockV2(container(img, 0x1122, 0x210d), 0x1120)), "MAD60 V2 file with 210D accepted for 1120");
+  const v1img = img.slice(); new DataView(v1img.buffer).setUint32(4, 0x08020201, true);
+  ok(throws(() => cf.parseStockV2(container(v1img, 0x1123, 0x210e), 0x1123)), "an image that starts at 0x08020000 refused");
+}
+
+// --- RongYuan slices
+{
+  const fake = new Uint8Array(0x8000).fill(0xff);
+  fake.set(new TextEncoder().encode("AT32F405 8KMKB  "));
+  new DataView(fake.buffer).setUint32(0x200, 0x20018000, true); new DataView(fake.buffer).setUint32(0x204, 0x08005301, true);
+  fake.fill(0x22, 0x208, 0x4000);
+  ok(cf.rySlice(fake).length === 0x4000, "slice: erased tail dropped");
+  const whole = new Uint8Array(0x40000).fill(0x33); whole.set(fake.subarray(0, 0x4000), 0x5000); whole.fill(0xff, 0x9000, 0x28000);
+  ok(cf.rySlice(whole).length === 0x4000, "whole-chip image: only the program part, settings left out");
+  const big = new Uint8Array(0x24000).fill(0x44); big.set(fake.subarray(0, 0x208));
+  ok(throws(() => cf.rySlice(big)), "image past 0x08028000 refused");
+  const dongle = fake.slice(); dongle.set(new TextEncoder().encode("AT32F405 8K-DGKB"));
+  ok(throws(() => cf.rySlice(dongle)), "dongle image refused");
+  const badVec = fake.slice(); new DataView(badVec.buffer).setUint32(0x204, 0x08030001, true);
+  ok(throws(() => cf.rySlice(badVec)), "program start outside the updater's area refused");
+  // a real stock image, when this machine has one (never in the repo)
+  const real = "/tmp/research/monsgeek-akko-linux/firmwares/2679-v402/firmware_2679_v402.bin";
+  if (existsSync(real)) {
+    const s = cf.rySlice(new Uint8Array(readFileSync(real)));
+    ok(s.length > 0x10000 && s.length <= 0x23000, `real MonsGeek 2679 stock image slices to ${s.length} B`);
+    const dump = "/tmp/research/monsgeek-akko-linux/firmwares/2679-v402/flash_256k.bin";
+    if (existsSync(dump)) ok(cf.rySlice(new Uint8Array(readFileSync(dump))).length <= 0x23000, "real whole-chip dump slices to the program part");
+  }
+
+  // RongYuan's server packages: ZIP (deflate / stored, with a data descriptor) or raw DEFLATE
+  const zip = (name, data, method, descriptor) => {
+    const py = `import zipfile,io,sys
+b=io.BytesIO();z=zipfile.ZipFile(b,'w',${method === 8 ? "zipfile.ZIP_DEFLATED" : "zipfile.ZIP_STORED"})
+z.writestr('firmwareRFFile.bin',b'x'*100);z.writestr(${JSON.stringify(name)},open(sys.argv[1],'rb').read());z.close();sys.stdout.buffer.write(b.getvalue())`;
+    return new Uint8Array(execFileSync("python3", ["-c", py, ryPath]));
+  };
+  for (const m of [8, 0]) {
+    const out = await cf.ryUnpack(zip("firmwareFile.bin", RY, m));
+    ok(out.length === RY.length && out.every((x, i) => x === RY[i]), `ZIP (${m ? "deflate" : "stored"}) unpacked`);
+  }
+  ok(await throwsA(() => cf.ryUnpack(zip("other.bin", RY, 8))), "ZIP without firmwareFile.bin refused");
+  const raw = await cf.ryUnpack(new Uint8Array(deflateRawSync(RY)));
+  ok(raw.length === RY.length && raw.every((x, i) => x === RY[i]), "raw DEFLATE unpacked");
+}
+
+// --- pretend RongYuan updater: keeps 0x08005000.., checks the sum, ACKs
+function pretendRy({ corrupt = -1 } = {}) {
+  const flash = new Uint8Array(0x23000).fill(0xff); let st = null, sum = 0, got = 0, ack = null;
+  const send = async (f) => {
+    if (f[0] === 0xba && f[1] === 0xc0) { st = { count: f[2] | (f[3] << 8) }; sum = 0; got = 0; return; }
+    if (f[0] === 0xba && f[1] === 0xc2) {
+      const want = f[4] | (f[5] << 8) | (f[6] << 16);
+      ack = Uint8Array.from([0xab, 0xc2, 0, 0, want === (sum & 0xffffff) && got === st.count ? 0x55 : 0xaa]);
+      return;
+    }
+    const c = f.slice(); if (got === corrupt) c[5] ^= 1;
+    for (const x of c) sum += x;
+    flash.set(c.subarray(0, Math.min(64, flash.length - got * 64)), got * 64); got++;
+  };
+  return { send, recv: async () => ack, flash };
+}
+{
+  const u = pretendRy();
+  const s = cf.rySlice(RY);
+  ok(await cf.ryWrite(u.send, u.recv, s, () => {}, async () => {}) === true, "RongYuan updater ACKs the Soul RY file");
+  ok(u.flash.subarray(0, s.length).every((x, i) => x === s[i]), "it holds exactly the slice from 0x08005000");
+  const bad = pretendRy({ corrupt: 10 });
+  ok(await throwsA(() => cf.ryWrite(bad.send, bad.recv, s, () => {}, async () => {})), "a damaged chunk: the sum does not add up, refused");
+  ok(await throwsA(() => cf.ryWrite(u.send, u.recv, new Uint8Array(0x23004), () => {}, async () => {})), "too big refused before sending");
+}
+
+console.log(`${n} checks, ${fails} failed`);
+process.exitCode = fails ? 1 : 0;

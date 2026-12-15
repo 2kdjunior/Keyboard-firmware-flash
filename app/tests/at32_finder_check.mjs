@@ -17,7 +17,7 @@ const T = path.join(root, "fw/keyboards/soul-at32/tests");
 const bridgeBin = "/tmp/sa_bridge_check";
 const checkBin = "/tmp/sa_host_check";
 const cc = (out, main) => execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`,
-  `${root}/fw/src/soul_at32.c`, `${T}/${main}`, `${T}/sa_fake_board.c`, "-o", out]);
+  `${root}/fw/src/soul_at32.c`, `${root}/fw/src/soul_rescue.c`, `${T}/${main}`, `${T}/sa_fake_board.c`, "-o", out]);
 cc(bridgeBin, "sa_bridge.c");
 cc(checkBin, "sa_host_test.c");
 

@@ -115,6 +115,68 @@ def limit_flash(flags: list[str], size: int, kb_json: dict) -> list[str]:
     return out
 
 
+def symbols(elf: Path) -> dict[str, tuple[int, int]]:
+    out = subprocess.run([tool("nm"), "-S", str(elf)], check=True, capture_output=True, text=True).stdout
+    syms = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 4:
+            syms[parts[3]] = (int(parts[0], 16), int(parts[1], 16))
+        elif len(parts) == 3:
+            syms[parts[2]] = (int(parts[0], 16), 0)
+    return syms
+
+
+def soul_crc(words: list[int]) -> int:
+    """STM32-style CRC-32 (fw/src/soul_rescue.c soul_image_crc_sw)."""
+    crc = 0xFFFFFFFF
+    for w in words:
+        crc ^= w
+        for _ in range(32):
+            crc = ((crc << 1) ^ 0x04C11DB7) & 0xFFFFFFFF if crc & 0x80000000 else (crc << 1) & 0xFFFFFFFF
+    return crc
+
+
+def finish_vendor_image(elf: Path, raw: Path, vendor: dict, kb: str) -> None:
+    """Fill in the soul_image header (length + CRC) the start-up code checks,
+    and check the layout the maker's bootloader expects."""
+    import struct
+    app_origin = int(vendor["app_origin"], 16)
+    hdr = int(vendor["header_size"], 16)
+    origin = app_origin - hdr
+    syms = symbols(elf)
+    img = bytearray(raw.read_bytes())
+    img += b"\xff" * (-len(img) % 4)
+    assert syms["g_pfnVectors"][0] == app_origin, "vector table not at the app address"
+    # VTOR needs the table aligned to its size rounded up to a power of two
+    vsize = syms["g_pfnVectors"][1]
+    align = 1 << (vsize - 1).bit_length()
+    assert app_origin % align == 0, f"vector table ({vsize} B) needs {align}-byte alignment"
+    end = syms["_soul_app_end"][0]
+    assert origin + len(img) >= end, "image shorter than the linker says"
+    at, size = syms["soul_image"]
+    assert size == 16
+    off = at - origin
+    magic, _len, _crc, ven = struct.unpack_from("<4I", img, off)
+    assert magic == 0x4C554F53, "soul_image magic missing"
+    length = len(img) - hdr
+    struct.pack_into("<I", img, off + 4, length)
+    words = list(struct.unpack_from(f"<{length // 4}I", img, hdr))
+    k = (at - app_origin) // 4
+    words[k + 1] = 0
+    words[k + 2] = 0
+    crc = soul_crc(words)
+    struct.pack_into("<I", img, off + 8, crc)
+    if vendor["name"] == "rongyuan":
+        assert img[:14] == b"AT32F405 8KMKB", "RongYuan header missing"
+        # The updater erases 0x08005000-0x08027FFF; nothing may go further
+        assert origin + len(img) <= 0x08028000, "image runs into the RongYuan settings"
+    raw.write_bytes(bytes(img))
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    print(f"vendor image: {named} ({len(img)} bytes at {origin:#010x}, crc {crc:#010x}, vendor {ven})")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-k", "--keyboard", default="mad68he-limited")
@@ -139,6 +201,13 @@ def main() -> None:
     flash_kb = kb_json.get("_soul", {}).get("flash_kb")
     if flash_kb:
         flags = limit_flash(flags, int(flash_kb) * 1024, kb_json)
+    vendor = kb_json.get("_soul", {}).get("vendor")
+    if vendor:
+        # Behind a maker's own updater (include/soul_vendor.h)
+        app_origin = int(vendor["app_origin"], 16)
+        hdr = int(vendor["header_size"], 16)
+        flags += [f"-Wl,--defsym,APP_ORIGIN={app_origin:#x}", f"-Wl,--defsym,VENDOR_HDR_SIZE={hdr:#x}",
+                  f"-DVECT_TAB_OFFSET={app_origin - 0x08000000:#x}"]
 
     out = ROOT / "build" / kb
     obj_dir = out / "obj"
@@ -187,7 +256,16 @@ def main() -> None:
                 f"-I{lib / 'cmsis' / 'cm4' / 'device_support'}", f"-I{FW / 'hardware' / driver}"]
         defs = ["-DAT32F405RCT7", "-DUSE_STDPERIPH_DRIVER", "-DF_CPU=216000000L"]
         sdk_srcs += sorted((lib / "drivers" / "src").glob("*.c"))
-        sdk_srcs += [lib / "cmsis" / "cm4" / "device_support" / "system_at32f402_405.c"]
+        # Same as the STM32 template: VECT_TAB_OFFSET is forced to 0, which
+        # behind a maker's bootloader would point the vectors at its table.
+        conf = obj_dir / "conf"
+        conf.mkdir()
+        sysfile = (lib / "cmsis" / "cm4" / "device_support" / "system_at32f402_405.c").read_text()
+        forced = "#define VECT_TAB_OFFSET                  0x0"
+        assert sysfile.count(forced) == 1, "system_at32f402_405.c changed"
+        sysfile = sysfile.replace(forced, "#ifndef VECT_TAB_OFFSET\n" + forced + "\n#endif")
+        (conf / "system_at32f402_405.c").write_text(sysfile)
+        sdk_srcs += [conf / "system_at32f402_405.c"]
         asm += [lib / "cmsis" / "cm4" / "device_support" / "startup" / "gcc" / "startup_at32f402_405.s"]
     else:
         sys.exit(f"unknown driver {driver}")
@@ -230,6 +308,8 @@ def main() -> None:
     subprocess.run([tool("size"), str(elf)], check=True)
 
     soul = kb_json.get("_soul", {})
+    if vendor:
+        finish_vendor_image(elf, raw, vendor, kb)
     if soul.get("container"):
         c = soul["container"]
         image = raw.read_bytes()

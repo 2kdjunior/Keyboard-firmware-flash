@@ -159,6 +159,27 @@ ipcMain.handle("download-stock", async (e, vid, boot, name = "") => {
   return { folder, files };
 });
 
+// A RongYuan keyboard's stock firmware from RongYuan's own firmware server
+// (the one its maker's driver updates from; no sign-in). By the dev_id the
+// keyboard reports. The page unpacks and checks it (app/casefree.mjs).
+ipcMain.handle("ry-cloud", async (e, devId) => {
+  if (!Number.isInteger(devId) || devId <= 0 || devId > 0xffff) throw new Error("bad model number");
+  const api = "https://api2.rongyuan.tech:3816";
+  const res = await net.fetch(`${api}/api/v2/get_fw_version`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ dev_id: devId }),
+  });
+  if (!res.ok) throw new Error(`RongYuan's server has no firmware for model ${devId} (HTTP ${res.status}).`);
+  const j = await res.json();
+  const data = j && (j.data || j);
+  const file = data && data.file_path;
+  if (typeof file !== "string" || !/^[\w./-]{1,200}$/.test(file) || file.includes("..")) throw new Error(`RongYuan's server has no firmware for model ${devId}.`);
+  const bin = await net.fetch(`${api}/download/${file}`);
+  if (!bin.ok) throw new Error(`The firmware download from RongYuan failed (HTTP ${bin.status}).`);
+  const bytes = new Uint8Array(await bin.arrayBuffer());
+  if (bytes.length > 4 << 20) throw new Error("The download from RongYuan is far too big for a keyboard firmware.");
+  return { bytes, version: String(data.version_str || ""), file };
+});
+
 // Windows needs a driver (its own WinUSB) on the chip's recovery mode before
 // WebUSB can reach it: QMK's driver installer, for USB 2E3C:DF11 only. It asks
 // for administrator rights; resolves when it has finished.

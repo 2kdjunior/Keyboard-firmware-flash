@@ -29,6 +29,10 @@
 //            own ROM recovery mode (case opened once, BOOT pad held at
 //            plug-in), after the whole chip is saved; the key finder learns
 //            the wiring (app/at32finder.mjs). Not yet run on a real board.
+//   "casefree" an Artery AT32F405 board whose maker's own updater can take
+//            Soul AT32 and give the stock firmware back, so the case stays
+//            shut (app/casefree.mjs): MadLions V2, and RongYuan models whose
+//            stock firmware RongYuan's server has. Not yet run on a real board.
 //   "no"     no safe way known
 
 export const MADLIONS_VID = 0x373b;
@@ -57,7 +61,7 @@ const ATK_BITYUAN_NOTE = "ATK's newer boards use a much faster chip whose model 
 const V1 = "Geehy APM32F405 (MadLions V1)";
 const V2 = "Artery AT32F405 (MadLions V2)";
 const V1_NOTE = "Same chip and updater as the MAD68 HE Limited. Soul HE builds the Soul firmware for it from its own stock firmware file, and refuses if anything in that file does not add up. Not yet run on this keyboard.";
-const V2_NOTE = "An Artery AT32F405 board. Soul AT32 goes on through the chip's own recovery mode: open the case once and hold its BOOT pad while plugging in. The whole chip is saved first, and the key finder learns the wiring while you press each key. With Soul AT32 the lights stay off (they come back with the saved copy). Not yet run on this keyboard.";
+const V2_NOTE = "An Artery AT32F405 board. Soul AT32 goes on through MadLions' own updater, with no case opening: its stock firmware is saved first and goes back the same way, and the key finder learns the wiring while you press each key. If Soul ever fails to start, the keyboard sends itself back to that updater. With Soul AT32 the lights stay off (they come back with the stock firmware). Open firmware has run this way on the MAD60 HE V2 (Leiifa60-HE); Soul AT32 itself has not yet run on this keyboard.";
 const UNKNOWN_NOTE = "MadLions sells it on the same controller software, but which chip is inside has not been checked.";
 
 export const KEYBOARDS = [
@@ -76,13 +80,13 @@ export const KEYBOARDS = [
   ml(0x1055, "MAD60 HE Ultra", 0x2021, "family", V1, V1_NOTE),
   ml(0x1056, "MAD60 HE Limited", 0x2022, "family", V1, V1_NOTE),
   // V2
-  ml(0x1120, "MAD60 HE V2", 0x210b, "recovery", V2, V2_NOTE),
-  ml(0x1121, "MAD60 HE V2 RGB", 0x210c, "recovery", V2, V2_NOTE),
-  ml(0x1122, "MAD60 HE V2 Ultra", 0x210d, "recovery", V2, V2_NOTE),
-  ml(0x11c2, "MAD60 HE RGB V2", 0x2179, "recovery", V2, V2_NOTE),
-  ml(0x1123, "MAD68 HE V2", 0x210e, "recovery", V2, V2_NOTE),
-  ml(0x1124, "MAD68 HE V2 RGB", 0x210f, "recovery", V2, V2_NOTE),
-  ml(0x1125, "MAD68 HE V2 Ultra", 0x2110, "recovery", V2, V2_NOTE),
+  { ...ml(0x1120, "MAD60 HE V2", 0x210b, "casefree", V2, V2_NOTE), casefree: true },
+  { ...ml(0x1121, "MAD60 HE V2 RGB", 0x210c, "casefree", V2, V2_NOTE), casefree: true },
+  { ...ml(0x1122, "MAD60 HE V2 Ultra", 0x210d, "casefree", V2, V2_NOTE), casefree: true },
+  { ...ml(0x11c2, "MAD60 HE RGB V2", 0x2179, "casefree", V2, V2_NOTE), casefree: true },
+  { ...ml(0x1123, "MAD68 HE V2", 0x210e, "casefree", V2, V2_NOTE), casefree: true },
+  { ...ml(0x1124, "MAD68 HE V2 RGB", 0x210f, "casefree", V2, V2_NOTE), casefree: true },
+  { ...ml(0x1125, "MAD68 HE V2 Ultra", 0x2110, "casefree", V2, V2_NOTE), casefree: true },
   // MadLions, chip not checked
   ...[[0x10a7, "MAD68 R", 0x204e], [0x10d6, "MAD68 Pro", 0x2075], [0x10d7, "MAD68 Pro", 0x2076], [0x10ae, "MAD68 Pro", 0x2054],
     [0x10bd, "MAD68 Pro", 0x2064], [0x1108, "MAD68 Pro", 0x2091], [0x10b8, "MAD68 Light", 0x2061], [0x10b9, "MAD68 Light", 0x2062],
@@ -117,13 +121,14 @@ export const KEYBOARDS = [
 // except where pids is null, so a maker's mice and webcams stay out of it.
 const RY_CHIP = "Artery AT32F405 (RongYuan \"RY5088\" board)";
 const RY_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS and about 60 other brands), an Artery AT32F405 chip. Soul AT32 goes on through the chip's own recovery mode: open the case once and hold its BOOT pad while plugging in. The whole chip (program, settings and calibration) is saved first and one button puts it back; the key finder learns the wiring while you press each key. With Soul AT32 the keyboard works by cable only, with the lights off (wireless and lighting come back with the saved copy). Not yet run on a real RongYuan board.";
+const RY_CF_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS and about 60 other brands), an Artery AT32F405 chip. For the 34 models whose stock firmware RongYuan's own server has (MonsGeek FUN60, Attack Shark X65HE / X68 MAX, VKMS MAG75, Hator, TITAN68HE, ...), Soul AT32 goes on through RongYuan's own updater with no case opening, and the stock firmware goes back the same way. Other models have no way back that way, so for them Soul AT32 goes on only through the chip's recovery mode (case opened once, BOOT pad), where the whole chip is saved first. The key finder learns the wiring while you press each key. With Soul AT32 the keyboard works by cable only, with the lights off. Not yet run on a real RongYuan board.";
 const KC_NOTE = "Keychron's Hall effect boards use an STM32F401 whose update mode is in the chip itself (Esc or the reset button while plugging in), so a bad build can always be undone, and Keychron publishes the full wiring. Soul has to be ported to this chip first; it is the safest next brand.";
 const SONIX_NOTE = "A Sonix SN32 chip. Its update method is known and a stock file can go back on, but nothing open reads Hall effect keys on this chip yet, so Soul would be a large reverse-engineering job.";
 export const OTHER_BOARDS = [
   { vid: 0x31e3, pids: null, name: "Wooting", chip: "GigaDevice GD32 (varies by model)", status: "no", note: "Wooting keyboards load only Wooting's own firmware through Wootility. Open firmware runs on the Wooting 80HE (openwoot), not on the 60HE v2 or others; the Soul features are not ported to it." },
   // RongYuan RY5088 (Attack Shark and many more)
-  { vid: 0x3151, pids: [0x5029, 0x502d, 0x502f, 0x5030], name: "RongYuan Hall effect keyboard (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, ...)", chip: RY_CHIP, status: "recovery", note: RY_NOTE },
-  { vid: 0x3151, pids: [0x502a], updater: true, name: "RongYuan Hall effect keyboard in update mode", chip: RY_CHIP, status: "recovery", note: "Its program was erased when it went into update mode: finish the update with the maker's own driver first, or use the chip's recovery mode (a whole-chip copy saved earlier puts it back). " + RY_NOTE },
+  { vid: 0x3151, pids: [0x5029, 0x502d, 0x502f, 0x5030, 0x5033], name: "RongYuan Hall effect keyboard (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, ...)", chip: RY_CHIP, status: "casefree", casefree: true, note: RY_CF_NOTE },
+  { vid: 0x3151, pids: [0x502a], updater: true, name: "RongYuan Hall effect keyboard in update mode", chip: RY_CHIP, status: "casefree", casefree: true, note: "Its program was erased when it went into update mode: a firmware has to be installed here (the stock one, Soul AT32, or the maker's own driver finishes the update). " + RY_CF_NOTE },
   { vid: 0x3151, pids: [0x4010, 0x4035, 0x502c], name: "RongYuan Hall effect keyboard (older YiChip board)", chip: "YiChip YC3121", status: "no", note: "An older RongYuan board on a YiChip chip that open Hall effect firmware doesn't run on." },
   { vid: 0x3151, pids: null, name: "RongYuan keyboard (not a model this program knows)", status: "no", note: "Many brands use RongYuan boards. Press Save keyboard info: the file has what is needed to look into it." },
   { vid: 0x39ab, pids: null, name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X68 HE V2, X68 MAX, X83 HE, ...)", chip: RY_CHIP, status: "recovery", note: "Newer RongYuan boards with their own USB ID. " + RY_NOTE },
@@ -170,12 +175,18 @@ export const STATUS_TEXT = {
   later: "Not yet: possible later (Soul has to be ported to this board first)",
   research: "Not yet: needs a closer look (how it updates or how it is wired isn't known yet)",
   recovery: "Supported through the chip's recovery mode (Soul AT32): open the case once, the key finder learns the wiring",
+  casefree: "Supported with no case opening (Soul AT32 through the maker's own updater): the key finder learns the wiring",
   no: "Not supported",
 };
 
 // Soul AT32: one build for every Artery AT32F405 board, installed through
 // the chip's ROM recovery mode; the key finder writes its wiring block
-export const FIRMWARE_AT32 = { version: "1.0", file: "firmware/soul-at32/Soul-AT32-v1.0.bin", kb: 128 };
+export const FIRMWARE_AT32 = { version: "1.1", file: "firmware/soul-at32/Soul-AT32-v1.1.bin", kb: 128 };
+// Soul AT32 behind the makers' own updaters (app/casefree.mjs), by vendor
+export const FIRMWARE_CASEFREE = {
+  1: { version: "1.1", file: "firmware/soul-at32/Soul-AT32-ML2-v1.1.bin", maker: "MadLions" },
+  2: { version: "1.1", file: "firmware/soul-at32/Soul-AT32-RY-v1.1.bin", maker: "RongYuan" },
+};
 
 // What a HID device (vendorId, productId) is, as far as this program knows
 export function identify(vendorId, productId) {

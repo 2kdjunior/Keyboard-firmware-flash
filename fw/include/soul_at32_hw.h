@@ -37,3 +37,8 @@ void sa_hw_after_commit(const sa_block_t *b);
 uint8_t sa_hw_usb_port(void); // SA_USB_*
 bool sa_hw_hext(void);        // a crystal started
 uint16_t sa_hw_flash_kb(void);
+// SOUL_VENDOR_* of this build (0: installed through the chip's recovery mode)
+uint8_t sa_hw_vendor(void);
+// 0 maker's updater, 1 updater after erasing Soul's pages, 2 ROM recovery
+// mode. On the keyboard this does not return.
+void sa_hw_leave(uint8_t mode);

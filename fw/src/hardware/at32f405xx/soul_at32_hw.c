@@ -18,6 +18,9 @@
 #include "soul.h"
 #include "soul_at32.h"
 #include "soul_at32_hw.h"
+#if defined(SOUL_AT32_VENDOR)
+#include "soul_vendor.h"
+#endif
 
 static gpio_type *const sa_ports[4] = {GPIOA, GPIOB, GPIOC, GPIOD};
 
@@ -149,6 +152,28 @@ void sa_hw_after_commit(const sa_block_t *b) {
   EECONFIG_WRITE(calibration, &cal);
 #if defined(SOUL_SETTINGS_OFFSET)
   soul_reset();
+#endif
+}
+
+uint8_t sa_hw_vendor(void) {
+#if defined(SOUL_AT32_VENDOR)
+  return SOUL_AT32_VENDOR;
+#else
+  return 0;
+#endif
+}
+
+void sa_hw_leave(uint8_t mode) {
+#if defined(SOUL_AT32_VENDOR)
+  // 0 maker's updater, 1 maker's updater with Soul's pages wiped (back to
+  // stock), 2 the chip's own recovery mode
+  soul_vendor_leave(mode == 2 ? SOUL_REQUEST_ROM : SOUL_REQUEST_UPDATER,
+                    mode != 1);
+#else
+  // The universal build's way in and out is the chip's recovery mode
+  if (mode == 1)
+    sa_hw_page_erase();
+  board_enter_bootloader();
 #endif
 }
 

@@ -1,0 +1,93 @@
+/*
+ * Soul AT32 behind a keyboard maker's own updater (no case opening).
+ *
+ * The maker's bootloader stays on the chip and installs Soul like any of its
+ * own firmware files. Because there is no BOOT pad to fall back on, Soul must
+ * always be able to send itself back to that updater:
+ *
+ *  1. Image check: a CRC over the whole image (header below) at every start.
+ *     A damaged or half-written image goes straight to the updater.
+ *  2. Watchdog started before anything else; every fault handler, the error
+ *     handler and main() returning go to the updater.
+ *  3. Failed-start counter (battery-domain registers, which survive a reset):
+ *     a start counts as failed until the PC has set the keyboard up over USB.
+ *     After SOUL_RESCUE_MAX_FAILED failed starts in a row, or one watchdog
+ *     reset, the next start goes to the updater. A power-on clears it.
+ *  4. Esc held at plug-in and the program's "update mode" button.
+ *
+ * Makers:
+ *  - MadLions V2 (MAD68 HE V2, MAD60 HE V2): bootloader + EasyFlash below
+ *    0x08010000; updater flag 0x96969696 at the top word of the 96 KB RAM.
+ *  - RongYuan RY5088 (Attack Shark, MonsGeek, Akko, ...): bootloader below
+ *    0x08004800; mailbox word 0x55AA55AA at 0x08004800 (flash); the image
+ *    starts with a 512-byte header ("AT32F405 8KMKB") at 0x08005000; key
+ *    calibration at 0x08032000 is never touched.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. See <https://www.gnu.org/licenses/>.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define SOUL_VENDOR_NONE 0
+#define SOUL_VENDOR_MADLIONS_V2 1
+#define SOUL_VENDOR_RONGYUAN 2
+
+// Right after the vector table. build.py fills in length and crc: STM32-style
+// CRC-32 (poly 0x04C11DB7, init 0xFFFFFFFF, 32-bit words, no reflection, the
+// AT32 CRC unit's default) over `length` bytes from the vector table, with
+// the length and crc words counted as 0.
+#define SOUL_IMAGE_MAGIC 0x4C554F53u // "SOUL"
+typedef struct {
+  uint32_t magic;
+  uint32_t length; // bytes from the vector table, a multiple of 4
+  uint32_t crc;
+  uint32_t vendor; // SOUL_VENDOR_*
+} soul_image_t;
+
+// What Soul asks of a start (kept in the battery-domain registers)
+#define SOUL_RESCUE_MAGIC 0x52534355u // "RSCU"
+#define SOUL_REQUEST_NONE 0
+#define SOUL_REQUEST_UPDATER 0x55504454u // "UPDT"
+#define SOUL_REQUEST_ROM 0x524F4D21u     // "ROM!": the chip's own recovery mode
+
+typedef struct {
+  uint32_t magic;
+  uint32_t failed; // starts in a row that never got set up over USB
+  uint32_t boots;
+  uint32_t request;
+} soul_rescue_t;
+
+typedef enum {
+  SOUL_RESCUE_RUN = 0,
+  SOUL_RESCUE_UPDATER = 1,
+  SOUL_RESCUE_ROM = 2,
+} soul_rescue_action_t;
+
+// The start-up decision (pure, tested on the PC in tests/sa_host_test.c).
+// power_on: power-on reset (counters start from zero). wdt: watchdog reset.
+soul_rescue_action_t soul_rescue_boot(soul_rescue_t *r, bool power_on, bool wdt,
+                                      uint32_t max_failed);
+// The PC has set the keyboard up over USB: this start worked
+void soul_rescue_mounted(soul_rescue_t *r);
+
+// CRC of an image as soul_image_t describes (pure; word source supplied)
+uint32_t soul_image_crc_sw(const uint32_t *words, uint32_t n_words,
+                           uint32_t length_word, uint32_t crc_word);
+
+#if defined(SOUL_AT32_VENDOR)
+// Leave for the maker's updater (keep_settings false: also erase Soul's
+// wiring and settings pages, for going back to the stock firmware) or the
+// chip's ROM recovery mode. Never returns.
+__attribute__((noreturn)) void soul_vendor_leave(uint32_t request,
+                                                 bool keep_settings);
+// board.c calls these (src/hardware/at32f405xx/soul_vendor_hw.c)
+void soul_vendor_start(void); // first thing in board_init
+void soul_vendor_task(void);  // every board_task
+// board.c: the chip's ROM recovery mode, from a fresh start
+__attribute__((noreturn)) void board_vendor_rom_jump(void);
+#endif

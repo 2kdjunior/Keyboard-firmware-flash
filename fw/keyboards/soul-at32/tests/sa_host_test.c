@@ -13,6 +13,7 @@
  * touching a USB / SWD / crystal pin.
  */
 #include "sa_fake_board.h"
+#include "soul_vendor.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -426,6 +427,82 @@ static int check_file(const char *path) {
   return r == 0 && check == b.check ? 0 : 1;
 }
 
+//--------------------------------------------------------------------+
+// Behind a maker's updater: start-up decision, image CRC, LEAVE command
+//--------------------------------------------------------------------+
+
+extern int leaves;
+
+static void test_rescue(void) {
+  soul_rescue_t r;
+  memset(&r, 0xA5, sizeof(r)); // whatever RAM held at power-on
+  // Power-on: counters start fresh, the start runs
+  CHECK(soul_rescue_boot(&r, true, false, 3) == SOUL_RESCUE_RUN, "power-on runs");
+  CHECK(r.magic == SOUL_RESCUE_MAGIC && r.failed == 1 && r.boots == 1,
+        "power-on counters %u %u", (unsigned)r.failed, (unsigned)r.boots);
+  // Two more starts that never get set up over USB still run ...
+  CHECK(soul_rescue_boot(&r, false, false, 3) == SOUL_RESCUE_RUN, "2nd start runs");
+  CHECK(soul_rescue_boot(&r, false, false, 3) == SOUL_RESCUE_RUN, "3rd start runs");
+  // ... the next goes to the maker's updater and counting starts again
+  CHECK(soul_rescue_boot(&r, false, false, 3) == SOUL_RESCUE_UPDATER,
+        "3 failed starts -> updater");
+  CHECK(r.failed == 0, "count cleared after updater");
+  // A start the PC set up clears the count
+  soul_rescue_boot(&r, false, false, 3);
+  soul_rescue_boot(&r, false, false, 3);
+  soul_rescue_mounted(&r);
+  CHECK(r.failed == 0, "mounted clears");
+  CHECK(soul_rescue_boot(&r, false, false, 3) == SOUL_RESCUE_RUN, "runs after a good start");
+  // A watchdog reset with our counters -> updater
+  CHECK(soul_rescue_boot(&r, false, true, 3) == SOUL_RESCUE_UPDATER, "watchdog -> updater");
+  // A watchdog flag without our counters (left by the stock firmware) runs
+  memset(&r, 0, sizeof(r));
+  CHECK(soul_rescue_boot(&r, false, true, 3) == SOUL_RESCUE_RUN,
+        "foreign watchdog flag runs");
+  // Power-on always wins over a stale watchdog flag
+  CHECK(soul_rescue_boot(&r, true, true, 3) == SOUL_RESCUE_RUN, "power-on + wdt runs");
+  // Requests are used once
+  r.request = SOUL_REQUEST_ROM;
+  CHECK(soul_rescue_boot(&r, false, false, 3) == SOUL_RESCUE_ROM, "ROM request");
+  CHECK(soul_rescue_boot(&r, false, false, 3) == SOUL_RESCUE_RUN, "ROM request used once");
+  r.request = SOUL_REQUEST_UPDATER;
+  CHECK(soul_rescue_boot(&r, false, false, 3) == SOUL_RESCUE_UPDATER, "updater request");
+  // A request left over before a power cut is forgotten
+  r.request = SOUL_REQUEST_ROM;
+  CHECK(soul_rescue_boot(&r, true, false, 3) == SOUL_RESCUE_RUN, "power-on drops requests");
+}
+
+static void test_image_crc(void) {
+  // Same CRC as build.py soul_crc (reference values computed there)
+  const uint32_t one = 0x12345678u;
+  CHECK(soul_image_crc_sw(&one, 1, 99, 99) == 0xDF8A8A2Bu, "CRC of one word");
+  uint32_t w[64];
+  for (uint32_t i = 0; i < 64; i++)
+    w[i] = i * 0x9E3779B1u;
+  const uint32_t a = soul_image_crc_sw(w, 64, 5, 6);
+  CHECK(a == 0x01794567u, "CRC with length/crc words skipped: %08x", (unsigned)a);
+  w[5] = 1234;
+  w[6] = a; // filling those two in does not change it
+  CHECK(soul_image_crc_sw(w, 64, 5, 6) == a, "header words not counted");
+  w[40] ^= 1;
+  CHECK(soul_image_crc_sw(w, 64, 5, 6) != a, "one bit changed is caught");
+}
+
+static void test_leave_cmd(void) {
+  leaves = -1;
+  memset(in, 0, sizeof(in));
+  in[0] = 0xD7;
+  in[1] = 3;
+  CHECK(!cmd(), "LEAVE mode 3 refused");
+  CHECK(leaves == -1, "nothing left on a bad mode");
+  for (int m = 0; m <= 2; m++) {
+    leaves = -1;
+    in[1] = (uint8_t)m;
+    CHECK(cmd(), "LEAVE %d", m);
+    CHECK(leaves == m, "LEAVE %d reached the board (%d)", m, leaves);
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc > 1)
     return check_file(argv[1]);
@@ -436,6 +513,9 @@ int main(int argc, char **argv) {
   test_finder_rongyuan();
   test_commit_and_scan();
   test_madlions_v2();
+  test_rescue();
+  test_image_crc();
+  test_leave_cmd();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }
