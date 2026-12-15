@@ -21,11 +21,13 @@ the first time: **More info -> Run anyway**.
 | MADLIONS MAD68 HE Limited | 373B:105C | Soul 68 HE firmware included (2.06 from 2.7.0) |
 | Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | 373B:1053-105D, 1202 | Auto-build (2.6.0): Soul is set up from the keyboard's own stock firmware |
 | ATK68 V2 Pro (ATK / VXE, MadLions controller) | 373B:1048 | Auto-build (2.9.0); update-mode ID read from its own stock file |
-| Artery AT32F405 boards: RongYuan (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, ...) and MadLions V2 | 3151:*, 39AB:*, 373B:1120-1125, 11C2 | Soul AT32 (2.10.0): through the chip's own recovery mode (open the case once), the key finder learns the wiring. Not yet tried on a real keyboard |
+| MadLions V2 (MAD68 HE V2, MAD60 HE V2, ...) | 373B:1120-1125, 11C2 | Soul AT32 with **no case opening** (2.11.0): through MadLions' own updater after the stock firmware is saved; the key finder learns the wiring. Not yet tried on a real keyboard |
+| RongYuan boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, ...) | 3151:* | **No case opening** (2.11.0) for the 34 models whose stock firmware RongYuan's server has; the rest through the chip's own recovery mode (2.10.0, open the case once). Then the key finder. Not yet tried on a real keyboard |
+| Other Artery AT32F405 boards | 39AB:*, ... | Soul AT32 (2.10.0): through the chip's own recovery mode (open the case once), the key finder learns the wiring. Not yet tried on a real keyboard |
 | ATK RS7 RGB, Keychron / Lemokey HE | 373B:1044, 3434:*, 362D:* | Recognised, later |
 | AULA, DrunkDeer, NuPhy, other ATK boards, Wooting | various | Recognised (2.9.0): the program says what each one needs or why it can't |
 
-Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md), and for Soul AT32 [`source/docs/AT32-KEY-FINDER.md`](source/docs/AT32-KEY-FINDER.md).
+Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md), for Soul AT32 [`source/docs/AT32-KEY-FINDER.md`](source/docs/AT32-KEY-FINDER.md), and for the no-case-opening route [`source/docs/CASE-FREE.md`](source/docs/CASE-FREE.md).
 
 ## What's in this repository
 
@@ -40,13 +42,14 @@ Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
   its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
   the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
-  yourself; if you ever do, `copy /b Soul-HE-2.10.0.exe.part1 + Soul-HE-2.10.0.exe.part2 Soul-HE-2.10.0.exe`
+  yourself; if you ever do, `copy /b Soul-HE-2.11.0.exe.part1 + Soul-HE-2.11.0.exe.part2 Soul-HE-2.11.0.exe`
   on Windows joins them.
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
+| 2.11.0 | `c712a0db1ff25e375ee2854a14bbeebdc0ed64029ae488d5c6f4e09ac5357f03` |
 | 2.10.0 | `213a11684b0e97058d1366f231b48c726f68625913395898de7212160619e03c` |
 | 2.9.0 | `9810272f73600deeadc61a43208256801359d8dea331feaa349b575bfe8a87c1` |
 | 2.8.1 | `dc64d674a53657e273a765595fd1333a15b5602f560917d3501c40f27fb067ea` |

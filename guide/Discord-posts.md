@@ -271,3 +271,24 @@ Most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamak
 5. Pick your shape, press **Start**, hands off for a minute, then press each key it asks for all the way down. **Finish and save**.
 Going back: Home > **Restart in recovery mode** > **Put the saved copy back**.
 ```
+
+---
+
+## Post 14 (1163 characters)
+
+Attach: images/29-no-case-madlions.png, images/32-no-case-rongyuan.png, images/31-no-case-soul-on.png
+
+```
+**14. Artery-chip keyboards with NO case opening (new, not yet tried on a real keyboard)**
+MadLions V2 boards (MAD68 HE V2, MAD60 HE V2) and 34 RongYuan-made models (MonsGeek FUN60, Attack Shark X65HE / X68 MAX, VKMS MAG75, Hator, ...) can now get Soul AT32 through the maker's own updater. The case stays shut. It's only offered when the stock firmware can be downloaded first, because that's your way back.
+**MadLions V2**
+1. Plug in with the cable, open Soul HE.
+2. **1. Save the stock firmware** (downloaded from MadLions, kept in Documents\Soul HE\stock-backup).
+3. **Install Soul AT32 (no case opening)**. The stock settings are cleared, like any MadLions update.
+4. The key finder opens: pick your shape, hands off for a minute, press each key.
+**RongYuan-made (MonsGeek, Attack Shark, ...)**
+1. Press **Check which model it is**.
+2. Model on the list? **1. Get the stock firmware (RongYuan's server)**, then **Install Soul AT32 (no case opening)**. Not on the list? The card sends you to post 13 (recovery mode).
+Going back: Home > **Put the stock ... firmware back**.
+If Soul ever fails to start, the keyboard goes back to the maker's updater by itself.
+```

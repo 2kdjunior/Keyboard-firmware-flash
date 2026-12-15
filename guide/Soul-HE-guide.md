@@ -11,7 +11,8 @@ Your keyboard's own firmware is saved first, and one button puts it back, so not
 | MADLIONS MAD68 HE Limited | Ready: Soul installs in one click. |
 | Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | Soul is built for your exact keyboard from its own stock firmware, then installed (part 6). |
 | ATK68 V2 Pro (ATK / VXE) | Same as other MadLions V1 boards: built from its own stock firmware (part 7). |
-| Artery-chip boards: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS, and MadLions V2 boards | New and not yet tried on a real keyboard: through the chip's own recovery mode (open the case once), then the key finder learns your keys (part 8). |
+| MadLions V2 boards (MAD68 HE V2, MAD60 HE V2) and 34 RongYuan-made models (MonsGeek FUN60, Attack Shark X65HE / X68 MAX, VKMS MAG75, ...) | New and not yet tried on a real keyboard: **no case opening**. Soul AT32 goes on through the maker's own updater, then the key finder learns your keys (part 8A). |
+| Other Artery-chip boards: Attack Shark HE, MonsGeek M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS, ... | New and not yet tried on a real keyboard: through the chip's own recovery mode (open the case once), then the key finder (part 8B). |
 | ATK RS7 RGB, Keychron, AULA, DrunkDeer, NuPhy, ... | Not yet. The program recognises them and tells you what each one needs (part 7). |
 
 **Before you start**
@@ -212,13 +213,13 @@ After the install, **press every key once**. Each one turns green on the picture
 
 Soul HE reads the keyboard's update-mode ID from the file itself and installs nothing unless every check passes. Then press every key once, as in part 6.
 
-**Other brands.** Plug the keyboard in and press **Check again**. Each known keyboard gets a card that says what it is, which chip it has, and what would be needed for Soul. Nothing is sent to these keyboards.
+**Other brands.** Plug the keyboard in and press **Check again**. Each known keyboard gets a card that says what it is, which chip it has, and what would be needed for Soul. Nothing is sent to these keyboards until you press a button on their card.
 
 ![Other brands' keyboards on Home](images/22-other-brands.png)
 
 | Keyboards | Verdict |
 |---|---|
-| Most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS (RongYuan boards) | Through the chip's recovery mode and the key finder (part 8). |
+| Most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS (RongYuan boards) | With no case opening for 34 models whose stock firmware RongYuan's server has (part 8A); the rest through the chip's recovery mode (part 8B). Then the key finder. |
 | Keychron Q / K HE, Lemokey HE | Possible later. This is the safest next brand: its update mode is built into the chip. |
 | AULA HERO HE, DrunkDeer, NuPhy Air75 HE | Needs a closer look: how they update or how they are wired isn't known yet. |
 | AULA MINI 60 HE / F75 HE, AULA WIN HE PRO / MAX, ATK EDGE / RS6 / RS7 V2, Wooting | Not possible (a chip Soul can't run on, or a locked updater). |
@@ -227,14 +228,58 @@ Want your keyboard added? Press **Save keyboard info** on its card and send the 
 
 ## Part 8: Attack Shark, MonsGeek and other Artery-chip keyboards
 
-> **Read this first.** This route is new and has **not been tried on a real keyboard yet**. It was tested on pretend keyboards only. You open the case once. If anything looks different from these steps, stop and put the saved copy back.
+> **Read this first.** Both routes below are new and have **not been tried on a real keyboard yet**. They were tested on pretend keyboards only. If anything looks different from these steps, stop and put the stock firmware back.
 
-These keyboards use an **Artery AT32F405** chip: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and VKMS boards (all made on RongYuan's board), and the MadLions V2 boards. The chip has its own **recovery mode** built in, so nothing Soul HE writes can lock you out: you can always put your keyboard's own firmware back.
+These keyboards use an **Artery AT32F405** chip: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and VKMS boards (all made on RongYuan's board), and the MadLions V2 boards. Soul for them is called **Soul AT32**.
 
 What changes with Soul AT32:
 
 - Soul HE does not know your keyboard's wiring in advance, so the **key finder** learns it while you press each key once.
-- It works **by cable only, with the lights off**. Wireless and lighting come back when you put the saved copy back.
+- It works **by cable only, with the lights off**. Wireless and lighting come back when you put the stock firmware back.
+
+There are two ways on. Soul HE picks the right one for your keyboard and shows it on the card.
+
+### 8A: No case opening (MadLions V2 and 34 RongYuan-made models)
+
+Soul AT32 goes on through **your keyboard maker's own updater**, the same way their own firmware updates do. The case stays shut. This route is only offered when your keyboard's stock firmware can be downloaded first, because that is your way back.
+
+**MadLions V2 (MAD68 HE V2, MAD60 HE V2, ...)**
+
+1. Plug the keyboard in with its cable and open Soul HE. The card says **Soul AT32 goes on through MadLions' own updater, no case opening**.
+2. Press **1. Save the stock firmware**. Soul HE downloads your keyboard's own firmware from MadLions and keeps it (also in `Documents\Soul HE\stock-backup`). If you already have the file, use **Choose the stock firmware file...** instead.
+
+![MadLions V2: save the stock firmware first](images/29-no-case-madlions.png)
+
+3. **Install Soul AT32 (no case opening)** unlocks. Press it. The keyboard switches to MadLions' updater (this clears the stock firmware's own settings, the same as a MadLions update does), Soul AT32 is written, and the keyboard restarts.
+
+![Install unlocks after the save](images/30-no-case-saved.png)
+
+4. The key finder opens: do step 4 of part 8B below (pick the shape, hands off for a minute, press each key).
+
+**RongYuan-made keyboards (MonsGeek, Attack Shark, VKMS, Hator, ...)**
+
+1. The card asks you to press **Check which model it is**. Only then does Soul HE ask the keyboard its model number (nothing is sent before you press it).
+2. If RongYuan's server has the stock firmware for your model, the card shows your keyboard's name and **1. Get the stock firmware (RongYuan's server)**. Press it. The download is checked and kept.
+
+![RongYuan: model found, get the stock firmware](images/32-no-case-rongyuan.png)
+
+3. Press **Install Soul AT32 (no case opening)**. The keyboard goes to RongYuan's updater, Soul AT32 is written, and the keyboard restarts with the key finder (step 4 of part 8B). Your stock key maps are reset; the key calibration is never touched.
+
+If RongYuan's server has **no** stock firmware for your model, the card says so and points you to part 8B instead: without a download there would be no way back with the case shut.
+
+![No stock firmware on the server: recovery mode instead](images/33-no-case-not-listed.png)
+
+**Going back (both makers)**
+
+On **Home**, press **Put the stock MadLions firmware back** (or **Put the stock RongYuan firmware back**). Soul AT32 clears its own settings, switches to the maker's updater, and the saved stock firmware goes back on.
+
+![Soul AT32 on: one button back](images/31-no-case-soul-on.png)
+
+**If Soul AT32 ever fails to start,** the keyboard sends itself back to the maker's updater after three failed starts (or straight away if Soul is damaged). Soul HE then shows the updater card with **Put the stock firmware back**. In the rare case it does not come back at all, part 8B's recovery mode still works.
+
+### 8B: Through the chip's recovery mode (open the case once)
+
+For every other Artery-chip keyboard. The chip has its own **recovery mode** built in, so nothing Soul HE writes can lock you out: you can always put your keyboard's own firmware back.
 
 **1. Put the keyboard in recovery mode**
 
@@ -305,3 +350,7 @@ The keyboard also goes to the updater by itself if the Soul firmware ever crashe
 **A key feels wrong.** Go to **Keyboard** and press **Recalibrate the keys** with your hands off the keyboard. Then check it on **Test keys**.
 
 **Something went wrong during the install.** Unplug the keyboard, hold **Esc** and plug it back in. It opens the MadLions updater, where you can load your stock backup.
+
+**Do I have to open my keyboard?** Not for a MAD68 HE Limited, other MadLions V1 boards, the ATK68 V2 Pro, MadLions V2 boards, or the 34 RongYuan-made models whose stock firmware RongYuan's server has (part 8A). Other Artery-chip keyboards need the case opened once (part 8B), because without a stock firmware download there would be no safe way back.
+
+**Soul AT32 went on without opening the case, and now the keyboard does nothing.** Unplug it and plug it back in. If Soul still doesn't start, the keyboard goes back to the maker's updater by itself after a few tries, and Soul HE shows **Put the stock firmware back**. If even that doesn't happen, use the recovery mode in part 8B.
