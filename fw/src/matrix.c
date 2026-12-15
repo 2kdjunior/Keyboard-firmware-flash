@@ -132,7 +132,11 @@ void matrix_scan(void) {
     // learned one (never later than the actuation point)
     uint8_t firm = actuation->actuation_point;
     soul_key_t lp_key;
-    const bool lp = lowest && !bitmap_get(rapid_trigger_disabled, i);
+    // Dynamic Keystroke turns Rapid Trigger off while the key is down; that
+    // must leave Lowest point and Intent Trigger alone (only the Rapid Trigger
+    // part goes), or the key flips between the two and chatters
+    const bool rt_off = bitmap_get(rapid_trigger_disabled, i);
+    const bool lp = lowest;
     if (lp) {
       lp_effective(soul, &soul_lp_learned[i], actuation->actuation_point,
                    &lp_key, &firm);
@@ -144,37 +148,47 @@ void matrix_scan(void) {
       kp_feed(&soul_kp, (uint8_t)i, raw_distance, now_us);
     key_matrix[i].distance = soul_dead_zone(soul, key_matrix[i].distance);
 
-    const bool intent = soul_intent_on(soul) && !bitmap_get(rapid_trigger_disabled, i);
-    if (!intent && intent_state[i].phase != INTENT_IDLE) {
-      // Intent Trigger was turned off (or Dynamic Keystroke took the key):
-      // start clean next time
-      intent_state[i].phase = INTENT_IDLE;
-      intent_state[i].pressed = intent_state[i].by_intent = false;
+    const bool intent = soul_intent_on(soul);
+    if (!intent && (intent_state[i].phase != INTENT_IDLE ||
+                    intent_state[i].run || intent_state[i].speed.count)) {
+      // Intent Trigger was turned off: start clean next time (no old speed
+      // samples or fast run carried over)
+      intent_state[i] = (intent_state_t){0};
     }
     if (intent) {
       // Intent Trigger / Ultra Click decide the press for this key. The key's
       // actuation point is the firm point. If the key also has Rapid Trigger
-      // on, its distances decide let-go and re-press once the key is down
-      // (Continuous has no effect here: it always runs until the key is back
-      // near the top). The result is an ordinary key press, so SOCD (Null
+      // on, its distances decide let-go and re-press once the key is down,
+      // with its Continuous setting. The speed comes from the travel before
+      // the dead zones. The result is an ordinary key press, so SOCD (Null
       // Bind), Key Print and everything after it see it like any other.
       key_matrix[i].key_dir = KEY_DIR_INACTIVE;
       key_matrix[i].is_pressed = intent_step_rt(
-          &intent_state[i], soul, firm, actuation->rt_down, actuation->rt_up,
-          key_matrix[i].distance, now_us, soul_bump.active);
+          &intent_state[i], soul, firm, rt_off ? 0 : actuation->rt_down,
+          actuation->rt_up, actuation->continuous, key_matrix[i].distance,
+          raw_distance, now_us, soul_bump.active);
       soul_bump_note(&soul_bump, &intent_state[i]);
       if (lp) {
         if (lp_feed(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
-                    &intent_state[i]))
+                    actuation->actuation_point, &intent_state[i], now_us))
           soul_lp_dirty = true;
-        lp_active |= soul_lp_keys[i].in_stroke;
+        // Playing: a key down or moving down fast (a key at rest with a
+        // stroke left open does not hold back the save)
+        lp_active |= intent_state[i].pressed || intent_state[i].run > 0;
       }
     } else
 #endif
     if (bitmap_get(rapid_trigger_disabled, i) | (actuation->rt_down == 0)) {
+      // Plain key: presses at the actuation point, lets go a little above
+      // it (up to 6 units, at most half the point), so travel sitting on the
+      // point cannot chatter
+      const uint8_t ap = actuation->actuation_point;
+      const uint8_t hysteresis = (uint8_t)M_MIN(6, ap / 2);
       key_matrix[i].key_dir = KEY_DIR_INACTIVE;
       key_matrix[i].is_pressed =
-          (key_matrix[i].distance >= actuation->actuation_point);
+          key_matrix[i].is_pressed && hysteresis
+              ? key_matrix[i].distance > ap - hysteresis
+              : key_matrix[i].distance >= ap;
     } else {
       const uint8_t reset_point =
           actuation->continuous ? 0 : actuation->actuation_point;

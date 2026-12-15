@@ -73,22 +73,30 @@ uint8_t soul_intent_point(const soul_key_t *k) {
 
 bool intent_step(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                  uint8_t distance, uint32_t now_us, bool block) {
-  return intent_step_rt(st, k, actuation, 0, 0, distance, now_us, block);
+  return intent_step_rt(st, k, actuation, 0, 0, true, distance, distance,
+                        now_us, block);
 }
 
 bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
-                    uint8_t rt_down, uint8_t rt_up, uint8_t distance,
-                    uint32_t now_us, bool block) {
+                    uint8_t rt_down, uint8_t rt_up, bool continuous,
+                    uint8_t distance, uint8_t raw, uint32_t now_us,
+                    bool block) {
   // Rapid Trigger's own rule: no separate let-go distance = the press one
   if (rt_down && !rt_up)
     rt_up = rt_down;
-  const int32_t speed = soul_speed_feed(&st->speed, distance, now_us);
+  // Speed from the travel before dead zones: leaving a top dead zone makes the
+  // travel jump from 0, which must not look like a fast press
+  const int32_t speed = soul_speed_feed(&st->speed, raw, now_us);
   const int32_t commit = (int32_t)(k->it_speed ? k->it_speed : 1) * 16;
   const uint8_t lift = k->it_lift ? k->it_lift : 1;
   const uint8_t point = soul_intent_point(k);
   // Back near the top: always a clean release. Half the intent point, so
   // the key cannot chatter between the two.
   const uint8_t floor_ = (uint8_t)(point / 2);
+  // Rapid Trigger without Continuous stops once the key rises back over the
+  // point the press fired at (libhmk resets at the actuation point)
+  const uint8_t fired_at = st->by_intent || !actuation ? point : actuation;
+  const bool reset = rt_down && !continuous && distance < fired_at;
 
   if (st->speed.stored != st->seen) {
     st->seen = st->speed.stored;
@@ -98,6 +106,7 @@ bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
 
   switch (st->phase) {
   case INTENT_IDLE:
+    st->still = false;
     if (actuation && distance >= actuation) {
       // The firm point: any press, however slow
       st->phase = INTENT_DOWN;
@@ -120,30 +129,45 @@ bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
   case INTENT_DOWN:
     if (distance > st->extremum)
       st->extremum = distance;
-    if (distance <= floor_) {
+    if (distance <= floor_ || reset) {
       st->phase = INTENT_IDLE;
       st->pressed = false;
-    } else if (rt_down ? st->extremum >= distance + rt_up
+    } else if (rt_down ? distance + rt_up < st->extremum
                        : st->extremum >= distance + lift && speed <= -commit) {
-      // Rapid Trigger: let go as soon as the key has risen rt_up.
-      // Without it, a quick lift: let go now. A slow, steady rise does not
-      // get here, so a held key stays held.
+      // Rapid Trigger: let go as soon as the key has risen more than rt_up
+      // (as libhmk does). Without it, a quick lift: let go now. A slow,
+      // steady rise does not get here, so a held key stays held.
       st->phase = INTENT_LIFTED;
       st->extremum = distance;
       st->pressed = false;
+      st->still = false;
     }
     break;
 
   case INTENT_LIFTED:
     if (distance < st->extremum)
       st->extremum = distance;
-    if (distance <= floor_) {
+    if (distance <= floor_ || reset) {
       st->phase = INTENT_IDLE;
-    } else if (distance >= st->extremum + (rt_down ? rt_down : lift)) {
+    } else if (rt_down ? distance > st->extremum + rt_down
+                       : distance >= st->extremum + lift) {
       // Pushed back down after a lift: press again, Rapid Trigger style
       st->phase = INTENT_DOWN;
       st->extremum = distance;
       st->pressed = true;
+    } else if (distance < point && speed < INTENT_STILL_SPEED &&
+               speed > -INTENT_STILL_SPEED) {
+      // Back under the intent point and still: the key is at rest, even if
+      // it rests a little lower than before. Ready for a fresh press.
+      if (!st->still) {
+        st->still = true;
+        st->still_us = now_us;
+      } else if (now_us - st->still_us >= INTENT_REARM_US) {
+        st->phase = INTENT_IDLE;
+        st->still = false;
+      }
+    } else {
+      st->still = false;
     }
     break;
 
@@ -161,7 +185,12 @@ bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
 
 void soul_bump_begin(soul_bump_t *b, uint32_t now_us) {
   b->count = 0;
-  b->active = (int32_t)(b->until_us - now_us) > 0;
+  // Time left is only believed if it is within one guard window: the clock
+  // is 32-bit microseconds and wraps every 71.6 min
+  const uint32_t left = b->until_us - now_us;
+  b->active = left != 0 && left <= SOUL_BUMP_US;
+  if (!b->active)
+    b->until_us = now_us;
 }
 
 void soul_bump_note(soul_bump_t *b, const intent_state_t *st) {
@@ -174,8 +203,6 @@ void soul_bump_end(soul_bump_t *b, uint32_t now_us) {
     if (!b->active)
       b->trips++;
     b->until_us = now_us + SOUL_BUMP_US;
-    if (b->until_us == 0)
-      b->until_us = 1;
   }
 }
 
@@ -209,9 +236,40 @@ void kp_start(key_print_t *kp, uint32_t now_us) {
   }
   kp->running = true;
   kp->started_us = now_us;
+  kp->clock_us = now_us;
 }
 
 void kp_stop(key_print_t *kp) { kp->running = false; }
+
+void kp_tick(key_print_t *kp, uint32_t now_us) {
+  const uint32_t dt = now_us - kp->clock_us;
+  kp->clock_us = now_us;
+  if ((int32_t)dt < 0)
+    return; // earlier than the last tick (or a gap over 35 min): skip it
+  if (!kp->running)
+    return;
+  kp->elapsed_ms += dt / 1000u;
+  kp->elapsed_rem_us += dt % 1000u;
+  if (kp->elapsed_rem_us >= 1000u) {
+    kp->elapsed_ms++;
+    kp->elapsed_rem_us -= 1000u;
+  }
+}
+
+uint32_t kp_elapsed_s(const key_print_t *kp) {
+  return kp->running ? kp->elapsed_ms / 1000u : 0;
+}
+
+// Start a stroke at the last travel fed in
+static void kp_stroke_begin(kp_key_t *k, uint8_t distance, int32_t speed,
+                            uint32_t now_us) {
+  k->in_stroke = true;
+  k->low = false;
+  k->peak = distance;
+  k->peak_down = speed > 0 ? speed : 0;
+  k->peak_up = 0;
+  k->stroke_start_us = now_us;
+}
 
 void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b) {
   if (slot >= SOUL_NUM_PAIRS)
@@ -231,14 +289,18 @@ void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us) {
 
   if (!k->in_stroke) {
     if (distance >= gate && speed > 0) {
-      k->in_stroke = true;
-      k->peak = distance;
-      k->peak_down = speed;
-      k->peak_up = 0;
-      k->stroke_start_us = now_us;
-    } else if (distance > k->rest_wobble && distance < gate &&
-               speed < 16 && speed > -16) {
-      // Slow movement near the top: the key's own wobble or a resting finger
+      kp_stroke_begin(k, distance, speed, now_us);
+    } else if (distance > KP_WOBBLE_MAX) {
+      k->low = false;
+    } else if (!k->low) {
+      k->low = true;
+      k->low_us = now_us;
+    } else if (now_us - k->low_us >= KP_WOBBLE_US && distance > k->rest_wobble &&
+               distance < gate && speed < 16 && speed > -16) {
+      // Slow movement near the top, after the key has stayed near the top for
+      // a while: the key's own wobble or a resting finger. (A slow press
+      // passes through here too fast to count, and at most KP_WOBBLE_MAX
+      // can ever be taken as wobble.)
       k->rest_wobble = distance;
     }
     return;
@@ -251,8 +313,9 @@ void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us) {
   if (speed < k->peak_up)
     k->peak_up = speed;
 
-  if (distance < gate) {
-    // Stroke over
+  if (distance < gate && !kp->down[key]) {
+    // Stroke over (a key still pressed under the gate, as a shallow Intent
+    // Trigger or Ultra Click press can be, ends when it lets go)
     k->in_stroke = false;
     if (k->stroke_intent) {
       // An intent fire counts as shallow when the stroke stayed well above how
@@ -312,8 +375,17 @@ void kp_logical(key_print_t *kp, uint8_t key, bool pressed, bool by_intent,
                 uint32_t now_us) {
   if (key >= SOUL_NUM_KEYS)
     return;
-  if (kp->running && pressed)
-    kp->keys[key].stroke_fired = true;
+  if (kp->running && pressed) {
+    kp_key_t *k = &kp->keys[key];
+    if (!k->in_stroke && k->speed.count) {
+      // A press that fired before the travel reached the stroke gate (Ultra
+      // Click or Lowest point can fire under it): it is a stroke all the same
+      const uint8_t last =
+          k->speed.d[(k->speed.head + SOUL_SPEED_WINDOW - 1) % SOUL_SPEED_WINDOW];
+      kp_stroke_begin(k, last, k->speed.last, now_us);
+    }
+    k->stroke_fired = true;
+  }
   if (kp->running && pressed && by_intent) {
     kp_key_t *k = &kp->keys[key];
     if (k->intent_fires < 0xFFFF)
@@ -481,22 +553,36 @@ uint8_t lp_point(const lp_learned_t *l) {
   return (uint8_t)(rest + 2 > SOUL_ULTRA_POINT ? rest + 2 : SOUL_ULTRA_POINT);
 }
 
-void lp_effective(const soul_key_t *user, const lp_learned_t *l,
-                  uint8_t actuation, soul_key_t *out, uint8_t *firm) {
-  const uint8_t point = lp_point(l);
-  *out = *user;
-  out->flags = (uint8_t)((user->flags & SOUL_KEY_PRINT) | SOUL_KEY_INTENT);
-  out->it_point = point;
-  out->it_speed = (uint8_t)CLAMP(l->speed, LP_SPEED_MIN, LP_SPEED_MAX);
-  out->top_dz = l->rest < point ? l->rest : (uint8_t)(point - 1);
-  if (!out->it_lift)
-    out->it_lift = 8;
+// The firm point a key plays with: the learned one, never past the key's own
+// actuation point, always a little past the lowest point
+static uint32_t lp_firm(const lp_learned_t *l, uint8_t actuation,
+                        uint32_t point) {
   uint32_t f = CLAMP(l->firm, LP_FIRM_MIN, LP_FIRM_MAX);
   if (actuation && f > actuation)
-    f = actuation; // never later than the key's own actuation point
-  if (f < (uint32_t)point + 2)
-    f = (uint32_t)point + 2;
-  *firm = (uint8_t)f;
+    f = actuation;
+  if (f < point + 2)
+    f = point + 2;
+  return f > 255 ? 255 : f;
+}
+
+void lp_effective(const soul_key_t *user, const lp_learned_t *l,
+                  uint8_t actuation, soul_key_t *out, uint8_t *firm) {
+  uint32_t point = lp_point(l);
+  *out = *user;
+  out->flags = (uint8_t)((user->flags & SOUL_KEY_PRINT) | SOUL_KEY_INTENT);
+  out->it_speed = (uint8_t)CLAMP(l->speed, LP_SPEED_MIN, LP_SPEED_MAX);
+  // Top dead zone: the learned rest movement, or the user's own zone if that
+  // is larger (the lowest point then sits just past it)
+  uint32_t top = l->rest < point ? l->rest : point - 1;
+  if (user->top_dz > top)
+    top = user->top_dz > 253 ? 253 : user->top_dz;
+  if (point <= top)
+    point = top + 1;
+  out->top_dz = (uint8_t)top;
+  out->it_point = (uint8_t)point;
+  if (!out->it_lift)
+    out->it_lift = 8;
+  *firm = (uint8_t)lp_firm(l, actuation, point);
 }
 
 void lp_reset_key(lp_key_t *k, lp_learned_t *l) {
@@ -505,41 +591,137 @@ void lp_reset_key(lp_key_t *k, lp_learned_t *l) {
   *l = def;
 }
 
-// The stroke counts as shallow: well above how deep this key is usually
-// pressed (a third of it), or above 0.6 mm until that is known
-static bool lp_shallow(const lp_key_t *k) {
-  if (k->depth_n >= 4)
-    return (uint32_t)k->peak * 3 * 16 < k->depth_x16;
-  return k->peak < LP_FIRM_DEFAULT;
+bool lp_clamp(lp_learned_t *l) {
+  const lp_learned_t before = *l;
+  l->speed = (uint8_t)CLAMP(l->speed, LP_SPEED_MIN, LP_SPEED_MAX);
+  l->firm = (uint8_t)CLAMP(l->firm, LP_FIRM_MIN, LP_FIRM_MAX);
+  if (l->rest > LP_REST_MAX)
+    l->rest = LP_REST_MAX;
+  return memcmp(&before, l, sizeof(before)) != 0;
 }
 
-static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l) {
+#define LP_WINDOW_MASK ((1u << LP_WINDOW) - 1u)
+
+static uint32_t lp_bits(uint32_t v) {
+  uint32_t n = 0;
+  for (; v; v &= v - 1)
+    n++;
+  return n;
+}
+
+// One step towards the floor: quick while above the default (it undoes a
+// tightening), four times slower below it
+static void lp_loosen(lp_key_t *k, lp_learned_t *l) {
+  const bool over = l->speed > LP_SPEED_DEFAULT || l->firm > LP_FIRM_DEFAULT;
+  if (!over && k->clean_run < LP_LOOSEN_AFTER * 4)
+    return;
+  k->clean_run = 0;
+  if (over) {
+    if (l->speed > LP_SPEED_DEFAULT)
+      l->speed--;
+    if (l->firm > LP_FIRM_DEFAULT)
+      l->firm = (uint8_t)(l->firm - LP_FIRM_STEP < LP_FIRM_DEFAULT
+                              ? LP_FIRM_DEFAULT
+                              : l->firm - LP_FIRM_STEP);
+  } else {
+    if (l->speed > LP_SPEED_MIN)
+      l->speed--;
+    if (l->firm > LP_FIRM_MIN)
+      l->firm = (uint8_t)(l->firm - LP_FIRM_STEP < LP_FIRM_MIN
+                              ? LP_FIRM_MIN
+                              : l->firm - LP_FIRM_STEP);
+  }
+}
+
+// One step back towards the defaults
+static void lp_decay(lp_learned_t *l) {
+  if (l->speed > LP_SPEED_DEFAULT)
+    l->speed--;
+  else if (l->speed < LP_SPEED_DEFAULT)
+    l->speed++;
+  if (l->firm > LP_FIRM_DEFAULT)
+    l->firm = (uint8_t)(l->firm - LP_FIRM_DEFAULT > LP_FIRM_STEP
+                            ? l->firm - LP_FIRM_STEP
+                            : LP_FIRM_DEFAULT);
+  else if (l->firm < LP_FIRM_DEFAULT)
+    l->firm = (uint8_t)(LP_FIRM_DEFAULT - l->firm > LP_FIRM_STEP
+                            ? l->firm + LP_FIRM_STEP
+                            : LP_FIRM_DEFAULT);
+  if (l->rest)
+    l->rest--; // learned again soon if the wobble is still there
+}
+
+// Learn the key's rest movement, a small step at a time
+static void lp_rest_toward(lp_learned_t *l, uint32_t to) {
+  if (to > LP_REST_MAX)
+    to = LP_REST_MAX;
+  if (to <= l->rest)
+    return;
+  const uint32_t r = (uint32_t)l->rest + LP_REST_STEP;
+  l->rest = (uint8_t)(to < r ? to : r);
+}
+
+// `still`: the stroke ended because the key sat still at `raw`
+static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
+                          uint8_t raw, bool still) {
   const lp_learned_t before = *l;
   if (!k->fired) {
-    // Went back up without firing. Small and slow = movement at rest: the
-    // top dead zone grows towards it, a small step at a time
-    if (k->peak <= LP_REST_MAX && k->peak > l->rest &&
-        k->max_speed < (int32_t)l->speed * 16) {
-      const uint32_t r = (uint32_t)l->rest + LP_REST_STEP;
-      l->rest = (uint8_t)(k->peak < r ? k->peak : r);
+    if (still) {
+      // Sitting still without firing: a resting finger or drift
+      lp_rest_toward(l, raw);
+    } else if (k->peak <= LP_REST_MAX &&
+               k->max_speed < (int32_t)l->speed * 16) {
+      // Went back up without firing. Small and slow = movement at rest: the
+      // top dead zone grows towards it
+      lp_rest_toward(l, k->peak);
     }
   } else {
     if (k->presses < 0xFFFF)
       k->presses++;
-    const bool shallow = lp_shallow(k);
+    // Shallow: well above how deep this key is usually pressed (a third of
+    // it, once that is known), and for a fast press under 0.6 mm, for a slow
+    // one barely past the firm point
+    const bool usual =
+        k->depth_n >= 4 ? (uint32_t)k->peak * 3 * 16 < k->depth_x16 : true;
+    const uint32_t firm = lp_firm(l, actuation, lp_point(l));
     // Only just fast enough to fire (under twice the limit)
     const bool marginal = k->fire_speed < (int32_t)l->speed * 2 * 16;
-    if (shallow && (k->fired_intent ? marginal : true)) {
+    const bool shallow =
+        usual && (k->fired_intent ? k->peak < LP_SHALLOW_MAX && marginal
+                                  : k->peak < firm + LP_FIRM_MARGIN);
+    // Held a while: meant, whatever the depth
+    const bool held = k->held_us >= LP_HOLD_US;
+    k->holding = false;
+    k->miss_speed = (k->miss_speed << 1) & LP_WINDOW_MASK;
+    k->miss_firm = (k->miss_firm << 1) & LP_WINDOW_MASK;
+    if (shallow && !held) {
       if (k->misclicks < 0xFFFF)
         k->misclicks++;
       k->clean_run = 0;
+      // Tighten one step only on the second misclick of a kind within the
+      // window (one alone can be chance)
       if (k->fired_intent) {
-        const uint32_t step = l->speed / 4 ? l->speed / 4 : 1;
-        l->speed = (uint8_t)CLAMP(l->speed + step, LP_SPEED_MIN, LP_SPEED_MAX);
+        k->miss_speed |= 1u;
+        if (lp_bits(k->miss_speed) >= LP_WINDOW_MISCLICKS) {
+          k->miss_speed = 0;
+          if (l->speed < LP_SPEED_MAX)
+            l->speed++;
+        }
       } else {
-        l->firm = (uint8_t)CLAMP(l->firm + LP_FIRM_STEP, LP_FIRM_MIN, LP_FIRM_MAX);
+        k->miss_firm |= 1u;
+        if (lp_bits(k->miss_firm) >= LP_WINDOW_MISCLICKS) {
+          k->miss_firm = 0;
+          // Not past the key's own actuation point: the firm point stops
+          // there, so going deeper would change nothing
+          uint32_t f = (uint32_t)l->firm + LP_FIRM_STEP;
+          if (f > LP_FIRM_MAX)
+            f = LP_FIRM_MAX;
+          if (actuation && f > actuation)
+            f = actuation > l->firm ? actuation : l->firm;
+          l->firm = (uint8_t)f;
+        }
       }
-    } else {
+    } else if (!shallow) {
       // A clean press: learn how deep it usually goes
       if (!k->depth_n)
         k->depth_x16 = (uint16_t)(k->peak * 16);
@@ -547,33 +729,40 @@ static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l) {
         k->depth_x16 = (uint16_t)(k->depth_x16 + ((int32_t)k->peak * 16 - k->depth_x16) / 8);
       if (k->depth_n < 255)
         k->depth_n++;
-      if (++k->clean_run >= LP_LOOSEN_AFTER) {
-        k->clean_run = 0;
-        if (l->speed > LP_SPEED_MIN)
-          l->speed--;
-        if (l->firm > LP_FIRM_MIN)
-          l->firm--;
-        if (l->rest)
-          l->rest--; // relearned at once if the wobble is still there
-      }
+      if (k->clean_run < 255)
+        k->clean_run++;
+      if (k->clean_run >= LP_LOOSEN_AFTER)
+        lp_loosen(k, l);
+    }
+    if (++k->decay_run >= LP_DECAY_EVERY) {
+      k->decay_run = 0;
+      lp_decay(l);
     }
   }
   k->in_stroke = false;
   return memcmp(&before, l, sizeof(before)) != 0;
 }
 
-bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw,
-             const intent_state_t *st) {
+bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
+             const intent_state_t *st, uint32_t now_us) {
+  // Values saved by older firmware come into the current bounds (and are
+  // saved again)
+  const bool changed = lp_clamp(l);
   const uint32_t gate = (uint32_t)l->rest + 2;
   const bool rising = st->pressed && !k->was_pressed;
+  const bool falling = !st->pressed && k->was_pressed;
   k->was_pressed = st->pressed;
   if (!k->in_stroke) {
     if (raw < gate && !rising)
-      return false;
+      return changed;
     k->in_stroke = true;
     k->fired = k->fired_intent = false;
     k->peak = raw;
     k->fire_speed = k->max_speed = 0;
+    k->held_us = 0;
+    k->holding = false;
+    k->still_ref = raw;
+    k->still_us = now_us;
   }
   if (raw > k->peak)
     k->peak = raw;
@@ -585,8 +774,26 @@ bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw,
     k->fired = true;
     k->fired_intent = st->by_intent;
     k->fire_speed = st->speed.last;
+    k->fire_us = now_us;
+    k->fire_raw = raw;
+    k->holding = true;
+  }
+  if (k->holding && (falling || raw + LP_STILL_BAND < k->fire_raw)) {
+    // How long it stayed down at least as deep as where it fired (a slow
+    // sink that turns straight back is not a hold, a held key is)
+    k->holding = false;
+    k->held_us = now_us - k->fire_us;
   }
   if (raw < gate && !st->pressed)
-    return lp_stroke_end(k, l);
-  return false;
+    return lp_stroke_end(k, l, actuation, raw, false) || changed;
+  // A stroke that is not pressed and has not moved for a while is the key
+  // at rest (a finger resting on it, or drift): it ends there
+  if (st->pressed || raw > k->still_ref + LP_STILL_BAND ||
+      raw + LP_STILL_BAND < k->still_ref) {
+    k->still_ref = raw;
+    k->still_us = now_us;
+  } else if (now_us - k->still_us >= LP_STILL_US) {
+    return lp_stroke_end(k, l, actuation, raw, true) || changed;
+  }
+  return changed;
 }

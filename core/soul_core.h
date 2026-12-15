@@ -137,7 +137,18 @@ typedef struct {
   bool pressed;
   bool fast;      // moving down fast, not pressed yet (for the bump guard)
   bool by_intent; // the current press fired at the intent point
+  // After a let-go: the key has sat still under the intent point since
+  // still_us (it goes back to idle after INTENT_REARM_US)
+  bool still;
+  uint32_t still_us;
 } intent_state_t;
+
+// After a let-go the key is ready for a fresh press (idle) once it is back
+// under the intent point and has sat still there this long, so a little drift
+// at rest cannot leave it half pressed
+#define INTENT_REARM_US 100000u
+// "Still": slower than this, units/ms x16 (1 unit/ms)
+#define INTENT_STILL_SPEED 16
 
 bool soul_intent_on(const soul_key_t *k);
 // The shallow point a fast press fires at (fixed for Ultra Click)
@@ -145,7 +156,8 @@ uint8_t soul_intent_point(const soul_key_t *k);
 
 // Step one key. `actuation` is the key's normal (firm) actuation point, which
 // still fires a slow press. With `block` set only the firm point counts.
-// Returns whether the key is pressed.
+// Returns whether the key is pressed. (`distance` is both the travel after
+// dead zones and the one speed is taken from.)
 bool intent_step(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                  uint8_t distance, uint32_t now_us, bool block);
 
@@ -153,11 +165,18 @@ bool intent_step(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
 // decides the first press (fast = intent point, slow = firm point). Once the
 // key is down, Rapid Trigger's distances take over: it lets go after rising
 // `rt_up` from its deepest point and presses again after going down `rt_down`
-// from its highest point, at any speed, until the key is back near the top.
-// rt_down 0 = no Rapid Trigger (Intent Trigger's own quick lift).
+// from its highest point, at any speed (strictly more than the distance, like
+// libhmk's Rapid Trigger). With `continuous` it runs until the key is back
+// near the top; without, it stops (released, idle) once the key rises back
+// over the point the press fired at, like libhmk's reset at the actuation
+// point. rt_down 0 = no Rapid Trigger (Intent Trigger's own quick lift).
+// `distance` is the travel after dead zones (every point is compared with
+// it); `raw` the travel before them, which the speed is taken from (a top dead
+// zone makes the travel jump, which is not a fast press).
 bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
-                    uint8_t rt_down, uint8_t rt_up, uint8_t distance,
-                    uint32_t now_us, bool block);
+                    uint8_t rt_down, uint8_t rt_up, bool continuous,
+                    uint8_t distance, uint8_t raw, uint32_t now_us,
+                    bool block);
 
 //--------------------------------------------------------------------+
 // Bump guard: many keys moving fast at once = the board was knocked
@@ -171,6 +190,8 @@ bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
 #endif
 
 typedef struct {
+  // While tripped: when it ends. Otherwise kept at the time of the last scan,
+  // so the 32-bit clock wrapping can never make it look tripped
   uint32_t until_us;
   uint8_t count;
   bool active;
@@ -195,8 +216,11 @@ typedef struct {
   uint32_t sum_hold_ms;
   uint16_t strokes;
   // Largest travel seen while the key was at rest (sensor wobble and
-  // resting fingers)
+  // resting fingers): only learned under KP_WOBBLE_MAX, once the key has
+  // stayed that low for KP_WOBBLE_US (low_us = since when)
   uint8_t rest_wobble;
+  bool low;
+  uint32_t low_us;
   // Stroke in progress
   bool in_stroke;
   uint8_t peak;
@@ -229,6 +253,11 @@ typedef struct {
 typedef struct {
   bool running;
   uint32_t started_us;
+  // Time recorded, kept by kp_tick so it does not wrap with the 32-bit
+  // microsecond clock (71.6 min)
+  uint32_t clock_us; // last tick
+  uint32_t elapsed_ms;
+  uint32_t elapsed_rem_us;
   kp_key_t keys[SOUL_NUM_KEYS];
   kp_pair_t pairs[SOUL_NUM_PAIRS];
   // Logical press state and times, for the pair overlap
@@ -287,9 +316,18 @@ uint8_t kp_pair_socd(const kp_pair_t *p);
 // Least strokes before a key gets its own suggestion
 #define KP_MIN_STROKES 8
 
+// Rest wobble is learned only under this travel (about 0.3 mm) and only
+// after the key has stayed under it this long
+#define KP_WOBBLE_MAX 20
+#define KP_WOBBLE_US 50000u
+
 void kp_init(key_print_t *kp);
 void kp_start(key_print_t *kp, uint32_t now_us);
 void kp_stop(key_print_t *kp);
+// Keep the recording time: call often (every scan); gaps over 71 min are lost
+void kp_tick(key_print_t *kp, uint32_t now_us);
+// Seconds recorded since kp_start (0 when not running)
+uint32_t kp_elapsed_s(const key_print_t *kp);
 void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b);
 // Feed one travel sample (after dead zones)
 void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us);
@@ -317,15 +355,21 @@ bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out);
 //
 // One switch for a whole profile: every key fires at the lowest point
 // (Ultra Click, 0.10 mm) when pressed fast, and the board learns each key on
-// its own while you play, so there is nothing to set per key:
-//   - a press that fires and then stays shallow, and was only just fast
-//     enough to fire, is a misclick: that key's speed limit goes up a step
-//   - a slow press that fires at the firm point and stays shallow is a
-//     misclick too: that key's firm point goes a little deeper
-//   - after a run of clean presses the key is loosened again, one small step
+// its own while you play, so there is nothing to set per key. It works like a
+// thermostat on the rate of misclicks, in small, even steps:
+//   - a press that fires at the lowest point, stays shallow (under 0.6 mm and
+//     well above how deep you usually press) and was only just fast enough to
+//     fire is a misclick; so is a slow press that fires at the firm point and
+//     goes barely past it. A press held over LP_HOLD_US is never a misclick.
+//   - two misclicks of one kind within the last LP_WINDOW presses tighten the
+//     key one step (speed limit +1, or firm point a little deeper); one alone
+//     does nothing
+//   - every LP_LOOSEN_AFTER clean presses in a row loosen it one step
+//   - every LP_DECAY_EVERY presses it also drifts one step back towards the
+//     defaults, so nothing stays stuck far from them
 //   - small slow movements at rest (a resting finger, sensor wobble) that go
-//     back up without firing set the key's top dead zone (and the lowest point
-//     sits just under it)
+//     back up without firing, or that sit still for LP_STILL_US, set the key's
+//     top dead zone (and the lowest point sits just under it)
 // The learned values are kept on the keyboard. A twitch that moves exactly
 // like a real press cannot be told apart from one.
 //--------------------------------------------------------------------+
@@ -339,19 +383,37 @@ typedef struct __attribute__((packed)) {
 
 _Static_assert(sizeof(lp_learned_t) == 3, "lp_learned_t is 3 bytes on the wire");
 
+// Values saved by older firmware outside these bounds are clamped into them
+// the first time the key is played (and saved again)
 #define LP_SPEED_DEFAULT 6
-#define LP_SPEED_MIN 3
-#define LP_SPEED_MAX 40
-// About 0.6 mm (default) and 0.3 mm (least) on a 4 mm switch
+#define LP_SPEED_MIN 4
+#define LP_SPEED_MAX 12
+// About 0.6 mm (default), 0.4 mm (least) and 0.8 mm (most) on a 4 mm switch
 #define LP_FIRM_DEFAULT ((255 * 600 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
-#define LP_FIRM_MIN ((255 * 300 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
-#define LP_FIRM_MAX ((255 * 1400 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
-#define LP_FIRM_STEP 4
+#define LP_FIRM_MIN ((255 * 400 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+#define LP_FIRM_MAX ((255 * 800 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+#define LP_FIRM_STEP 3
+// A slow press that goes less than this past the firm point stayed shallow
+// (about 0.2 mm)
+#define LP_FIRM_MARGIN 14
+// A fast press deeper than this (0.6 mm) is never a misclick
+#define LP_SHALLOW_MAX LP_FIRM_DEFAULT
 // Rest movement taken as wobble, at most about 0.3 mm
 #define LP_REST_MAX 20
 #define LP_REST_STEP 2
+// A stroke that has not fired and has not moved for this long is the key
+// at rest (a resting finger or drift): it ends there
+#define LP_STILL_US 1000000u
+#define LP_STILL_BAND 2
+// Misclicks are counted over this many presses
+#define LP_WINDOW 20
+#define LP_WINDOW_MISCLICKS 2
 // Clean presses in a row before a key is loosened one step
-#define LP_LOOSEN_AFTER 32
+#define LP_LOOSEN_AFTER 8
+// Presses between steps back towards the defaults
+#define LP_DECAY_EVERY 64
+// A press held longer than this was meant
+#define LP_HOLD_US 150000u
 #define LP_LEARNED_DEFAULT                                                     \
   {.speed = LP_SPEED_DEFAULT, .firm = LP_FIRM_DEFAULT, .rest = 0}
 
@@ -363,6 +425,15 @@ typedef struct {
   bool was_pressed;
   uint8_t peak;
   uint8_t clean_run;
+  uint8_t decay_run;
+  uint8_t still_ref;   // travel the stroke has stayed around since still_us
+  uint32_t still_us;
+  bool holding;        // still down at least as deep as where it fired
+  uint8_t fire_raw;    // travel where it fired
+  uint32_t fire_us;    // when the stroke's first press fired
+  uint32_t held_us;    // how long it stayed down that deep
+  uint32_t miss_speed; // last LP_WINDOW presses, bit set = speed misclick
+  uint32_t miss_firm;  // the same for firm point misclicks
   int32_t fire_speed;  // speed when it fired, units/ms x16
   int32_t max_speed;   // fastest downward speed in the stroke, x16
   uint16_t depth_x16;  // usual depth of clean presses x16 (0 = not known yet)
@@ -374,12 +445,17 @@ typedef struct {
 // Where a fast press fires: 0.10 mm, or just past the key's rest movement
 uint8_t lp_point(const lp_learned_t *l);
 // The key settings Lowest point mode plays with. `user` gives the let-go
-// distance, bottom dead zone and Key Print flag; `actuation` is the key's own
+// distance, the dead zones (the top one is the larger of the user's and the
+// learned rest) and the Key Print flag; `actuation` is the key's own
 // actuation point (the firm point never goes past it). Writes the firm point.
 void lp_effective(const soul_key_t *user, const lp_learned_t *l,
                   uint8_t actuation, soul_key_t *out, uint8_t *firm);
 void lp_reset_key(lp_key_t *k, lp_learned_t *l);
+// Bring learned values into the current bounds; true if any changed
+bool lp_clamp(lp_learned_t *l);
 // Once per scan per key, after Intent Trigger has run. `raw` is the travel
-// before dead zones. Returns true when the learned values changed.
-bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw,
-             const intent_state_t *st);
+// before dead zones, `actuation` the key's own actuation point (the firm
+// point is not raised past it, where it would do nothing). Returns true when
+// the learned values changed.
+bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
+             const intent_state_t *st, uint32_t now_us);

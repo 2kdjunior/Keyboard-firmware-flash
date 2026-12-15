@@ -218,16 +218,24 @@ static bool soul_lp_save(void) {
 
 void soul_lp_task(uint32_t now_us, bool active) {
   static uint32_t last_active_us, last_save_us;
-  static bool saved_once;
+  // Latched once each wait is over, so a long wait cannot look short again
+  // when the 32-bit microsecond clock wraps (every 71.6 min)
+  static bool idle, may_save = true;
+  // Called every scan: also keeps Key Print's recording time
+  kp_tick(&soul_kp, now_us);
+  if (!may_save && now_us - last_save_us >= LP_SAVE_EVERY_US)
+    may_save = true;
   if (active) {
+    // A key down or moving down fast
     last_active_us = now_us;
+    idle = false;
     return;
   }
-  if (!soul_lp_dirty || now_us - last_active_us < LP_SAVE_IDLE_US)
+  if (!idle && now_us - last_active_us >= LP_SAVE_IDLE_US)
+    idle = true;
+  if (!soul_lp_dirty || !idle || !may_save)
     return;
-  if (saved_once && now_us - last_save_us < LP_SAVE_EVERY_US)
-    return;
-  saved_once = true;
+  may_save = false;
   last_save_us = now_us;
   soul_lp_dirty = false;
   soul_lp_save();
@@ -581,8 +589,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[7] = NUM_PROFILES;
     out[8] = SOUL_NUM_PAIRS;
     out[9] = soul_kp.running;
-    const uint32_t secs =
-        soul_kp.running ? (soul_now_us() - soul_kp.started_us) / 1000000 : 0;
+    // (kept in ms by kp_tick: does not wrap like the microsecond clock)
+    kp_tick(&soul_kp, soul_now_us());
+    const uint32_t secs = kp_elapsed_s(&soul_kp);
     memcpy(&out[10], &secs, 4);
     put16(&out[14], soul_bump.trips);
     out[16] = soul_bump.active;
