@@ -28,10 +28,28 @@
 
 #if !defined(MATRIX_EMA_ALPHA_EXPONENT)
 // Exponent of the alpha parameter of the exponential moving average (EMA)
-// filter used to smooth the ADC values. Higher values will result in smoother
-// but slower changes in the filtered ADC values. The alpha parameter is used in
-// the formula: y_n = alpha * x_n + (1 - alpha) * y_{n-1}
+// filter used to smooth the ADC values, for analog drivers without a frame
+// counter (the filter then runs on every call of `matrix_scan`). Higher values
+// will result in smoother but slower changes in the filtered ADC values. The
+// alpha parameter is used in the formula: y_n = alpha * x_n + (1 - alpha) *
+// y_{n-1}. The filter keeps 4 fractional bits, so it settles on the input from
+// both sides.
 #define MATRIX_EMA_ALPHA_EXPONENT 4
+#endif
+
+#if !defined(MATRIX_FRAME_EMA_EXPONENT)
+// With an analog driver that counts its frames (`ANALOG_HAS_FRAME_COUNT`) the
+// filter runs once per new ADC frame (every key read once more), with alpha =
+// 1 / 2^n. 1/2 per frame is about as smooth as 1/16 per main loop pass was
+// (the loop ran about 13 times per frame), without the lag depending on how
+// fast the loop runs.
+#define MATRIX_FRAME_EMA_EXPONENT 1
+#endif
+
+#if !defined(MATRIX_FRAME_EMA_FAST_DELTA)
+// A new reading this many ADC counts or more away from the filtered value is
+// a key moving fast: alpha 3/4 for that frame instead (noise is a few counts)
+#define MATRIX_FRAME_EMA_FAST_DELTA 24
 #endif
 
 #if !defined(MATRIX_CALIBRATION_EPSILON)
@@ -40,10 +58,110 @@
 #define MATRIX_CALIBRATION_EPSILON 5
 #endif
 
+//--------------------------------------------------------------------+
+// Rest calibration
+//--------------------------------------------------------------------+
+
+#if !defined(MATRIX_BOOT_HELD_MARGIN)
+// After the boot calibration, a key whose rest value is this many ADC counts
+// above the median rest of all keys is taken as held at plug-in: it starts
+// from the median instead (and is still pressed while held)
+#define MATRIX_BOOT_HELD_MARGIN 60
+#endif
+
+#if !defined(MATRIX_BOOT_HELD_MAX_KEYS)
+// More keys than this above the median is not a few held keys but sensors
+// that rest at different levels: then every key keeps its own value
+#define MATRIX_BOOT_HELD_MAX_KEYS 8
+#endif
+
+#if !defined(MATRIX_BOOT_HELD_CONFIRM_MS)
+// A key taken as held at plug-in that stays still this long without coming
+// down is resting there after all: its rest value becomes that level
+#define MATRIX_BOOT_HELD_CONFIRM_MS 3000
+#endif
+
+#if !defined(MATRIX_REST_TRACK_INTERVAL)
+// Rest tracking: every this many milliseconds, a key that has been still near
+// its rest (not pressed, distance below `MATRIX_REST_TRACK_MAX_DISTANCE`, the
+// filtered value within `MATRIX_REST_STILL_RANGE` counts) for at least
+// `MATRIX_REST_STILL_MS` moves its rest value 1 count toward the filtered
+// value (temperature, magnet and supply drift)
+#define MATRIX_REST_TRACK_INTERVAL 100
+#endif
+
+#if !defined(MATRIX_REST_STILL_MS)
+#define MATRIX_REST_STILL_MS 200
+#endif
+
+#if !defined(MATRIX_REST_STILL_RANGE)
+#define MATRIX_REST_STILL_RANGE 6
+#endif
+
+#if !defined(MATRIX_REST_TRACK_MAX_DISTANCE)
+#define MATRIX_REST_TRACK_MAX_DISTANCE 10
+#endif
+
+#if !defined(MATRIX_REST_TRACK_MARGIN)
+// The rest value moves up only when the filtered value stays more than this
+// many counts above it, and down only when it stays below it (the boot
+// calibration also puts the rest at the low edge of the noise)
+#define MATRIX_REST_TRACK_MARGIN 2
+#endif
+
+#if !defined(MATRIX_REST_TRACK_UP_LIMIT)
+// How far (ADC counts) the rest value may move up from its boot value; a
+// finger resting on a key must not become its rest
+#define MATRIX_REST_TRACK_UP_LIMIT 10
+#endif
+
+#if !defined(MATRIX_REST_TRACK_DOWN_LIMIT)
+// How far (ADC counts) the rest value may move down from its boot value
+#define MATRIX_REST_TRACK_DOWN_LIMIT 200
+#endif
+
+//--------------------------------------------------------------------+
+// Bottom-out calibration
+//--------------------------------------------------------------------+
+
+#if !defined(MATRIX_BOTTOM_OUT_SETTLE_FRAMES)
+// The bottom-out value only grows from a settled reading: the filtered value
+// at least `MATRIX_CALIBRATION_EPSILON` past it and the raw reading within
+// `MATRIX_BOTTOM_OUT_SETTLE_DELTA` counts of the filtered value for this many
+// frames in a row. Each time, it moves 1/2^`MATRIX_BOTTOM_OUT_STEP_SHIFT` of
+// the way, so one slam (a short overshoot) cannot shrink the travel.
+#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 8
+#endif
+
+#if !defined(MATRIX_BOTTOM_OUT_SETTLE_DELTA)
+#define MATRIX_BOTTOM_OUT_SETTLE_DELTA 6
+#endif
+
+#if !defined(MATRIX_BOTTOM_OUT_STEP_SHIFT)
+#define MATRIX_BOTTOM_OUT_STEP_SHIFT 2
+#endif
+
+#if !defined(MATRIX_MIN_SAVED_THRESHOLD)
+// A saved per-key bottom-out threshold below this is ignored (the keyboard's
+// initial threshold is used instead)
+#define MATRIX_MIN_SAVED_THRESHOLD 100
+#endif
+
 #if !defined(MATRIX_INACTIVITY_TIMEOUT)
-// Inactivity timeout in milliseconds. Bottom-out threshold will be saved after
-// there is no change to the threshold of any key for this duration.
-#define MATRIX_INACTIVITY_TIMEOUT 3000
+// Inactivity timeout in milliseconds. The bottom-out thresholds learned since
+// the last save are saved once no key has been pressed for this duration.
+#define MATRIX_INACTIVITY_TIMEOUT 30000
+#endif
+
+#if !defined(MATRIX_SAVE_MIN_INTERVAL)
+// At most one automatic threshold save per this many milliseconds
+#define MATRIX_SAVE_MIN_INTERVAL 300000
+#endif
+
+#if !defined(MATRIX_SAVE_MIN_CHANGE)
+// A learned threshold is saved only when it differs from the saved one by at
+// least this many ADC counts
+#define MATRIX_SAVE_MIN_CHANGE 8
 #endif
 
 //--------------------------------------------------------------------+
@@ -104,9 +222,13 @@ void matrix_recalibrate(bool reset_bottom_out_threshold);
 /**
  * @brief Update the key matrix to reflect the current state of the keys
  *
- * @return None
+ * With an analog driver that counts its frames, this does nothing (and
+ * returns false) until the ADC has finished a new frame, so the filter, the
+ * key states and everything timed from them move once per frame.
+ *
+ * @return Whether a new ADC frame was processed
  */
-void matrix_scan(void);
+bool matrix_scan(void);
 
 /**
  * @brief Disable Rapid Trigger of a key

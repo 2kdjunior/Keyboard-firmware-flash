@@ -113,3 +113,25 @@ void analog_task(void);
  * @return Raw ADC value
  */
 uint16_t analog_read(uint8_t key);
+
+#if defined(ANALOG_HAS_FRAME_COUNT)
+/**
+ * @brief Number of ADC frames finished so far
+ *
+ * A frame is one full pass over every key (the last multiplexer state, or
+ * every raw input, converted). The ADC interrupt counts them; the matrix
+ * filters and decides key states once per new frame. Drivers that have this
+ * define `ANALOG_HAS_FRAME_COUNT` (in their `board_def.h`); without it every
+ * `matrix_scan` call counts as a frame.
+ *
+ * @return Frame count (wraps around)
+ */
+uint32_t analog_frame_count(void);
+
+/**
+ * @brief When the last ADC frame finished
+ *
+ * @return `board_cycle_count()` at the end of the last frame
+ */
+uint32_t analog_frame_cycles(void);
+#endif
