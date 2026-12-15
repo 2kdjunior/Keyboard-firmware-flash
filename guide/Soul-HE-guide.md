@@ -1,8 +1,8 @@
 # Soul HE: the full guide
 
-Soul HE is a Windows program for MadLions (and ATK) Hall effect keyboards. It installs the **Soul firmware** on your keyboard and lets you set it up: Rapid Trigger, Intent Trigger, Ultra Click, Lowest point mode, Key Print, SOCD and game keys.
+Soul HE is a Windows program for MadLions, ATK and Artery-chip (Attack Shark, MonsGeek, Akko, ...) Hall effect keyboards. It installs the **Soul firmware** on your keyboard and lets you set it up: Rapid Trigger, Intent Trigger, Ultra Click, Lowest point mode, Key Print, SOCD and game keys.
 
-Your keyboard's own MadLions firmware is saved first, and one button puts it back, so nothing is permanent.
+Your keyboard's own firmware is saved first, and one button puts it back, so nothing is permanent.
 
 **Which keyboards work**
 
@@ -11,8 +11,8 @@ Your keyboard's own MadLions firmware is saved first, and one button puts it bac
 | MADLIONS MAD68 HE Limited | Ready: Soul installs in one click. |
 | Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | Soul is built for your exact keyboard from its own stock firmware, then installed (part 6). |
 | ATK68 V2 Pro (ATK / VXE) | Same as other MadLions V1 boards: built from its own stock firmware (part 7). |
-| MadLions V2 boards (newer chip), ATK RS7 RGB | Not yet. |
-| Other brands (Attack Shark, MonsGeek, Akko, Keychron, AULA, DrunkDeer, NuPhy, ...) | Not yet. The program recognises them and tells you what each one needs (part 7). |
+| Artery-chip boards: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS, and MadLions V2 boards | New and not yet tried on a real keyboard: through the chip's own recovery mode (open the case once), then the key finder learns your keys (part 8). |
+| ATK RS7 RGB, Keychron, AULA, DrunkDeer, NuPhy, ... | Not yet. The program recognises them and tells you what each one needs (part 7). |
 
 **Before you start**
 
@@ -218,14 +218,70 @@ Soul HE reads the keyboard's update-mode ID from the file itself and installs no
 
 | Keyboards | Verdict |
 |---|---|
-| Most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS (RongYuan boards) | Possible later. Soul has to be ported to this board. Going into update mode erases these keyboards, so the stock file has to be saved first. |
+| Most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS (RongYuan boards) | Through the chip's recovery mode and the key finder (part 8). |
 | Keychron Q / K HE, Lemokey HE | Possible later. This is the safest next brand: its update mode is built into the chip. |
 | AULA HERO HE, DrunkDeer, NuPhy Air75 HE | Needs a closer look: how they update or how they are wired isn't known yet. |
 | AULA MINI 60 HE / F75 HE, AULA WIN HE PRO / MAX, ATK EDGE / RS6 / RS7 V2, Wooting | Not possible (a chip Soul can't run on, or a locked updater). |
 
 Want your keyboard added? Press **Save keyboard info** on its card and send the file, together with its stock firmware file (**Get any keyboard's firmware file**) and a photo of the chip on its board.
 
-## Part 8: Going back to the stock MadLions firmware
+## Part 8: Attack Shark, MonsGeek and other Artery-chip keyboards
+
+> **Read this first.** This route is new and has **not been tried on a real keyboard yet**. It was tested on pretend keyboards only. You open the case once. If anything looks different from these steps, stop and put the saved copy back.
+
+These keyboards use an **Artery AT32F405** chip: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and VKMS boards (all made on RongYuan's board), and the MadLions V2 boards. The chip has its own **recovery mode** built in, so nothing Soul HE writes can lock you out: you can always put your keyboard's own firmware back.
+
+What changes with Soul AT32:
+
+- Soul HE does not know your keyboard's wiring in advance, so the **key finder** learns it while you press each key once.
+- It works **by cable only, with the lights off**. Wireless and lighting come back when you put the saved copy back.
+
+**1. Put the keyboard in recovery mode**
+
+1. Unplug the keyboard and open the case (keycaps and screws as your keyboard's maker shows).
+2. Near the chip, find a pad marked **BOOT** (or **B0**) and a **3V3** pad. If your board has no marked BOOT pad, stop here and send a photo of the board (see below).
+3. Touch the two pads together with metal tweezers, and **while holding them**, plug the cable in. Let go after two seconds.
+4. In Soul HE, press **Check again**. A card **Keyboard in recovery mode (Artery chip)** shows up.
+
+On Windows, the first time only, press **Install the recovery driver** on that card and say yes. Then unplug and do step 3 again.
+
+![The recovery-mode card](images/23-recovery-mode.png)
+
+**2. Save the whole chip**
+
+Press **1. Save the whole chip**. Soul HE reads the chip twice and checks both reads match: the stock firmware, its settings and its key calibration. The copy goes to `Documents\Soul HE\stock-backup`. If the chip is locked, Soul HE says so and stops: nothing changes, and Soul can't go on that keyboard.
+
+**3. Install Soul AT32**
+
+The **2. Install Soul AT32** button only unlocks after the save. Press it. The keyboard restarts with Soul and the key finder opens.
+
+![After the save: Install unlocks](images/24-chip-saved.png)
+
+**4. The key finder**
+
+1. Pick your keyboard's **shape** (60%, 65%, 75%, TKL or full size) and give it a name.
+2. Press **Start** and keep your hands off for about a minute while it watches the board.
+3. Press each key it asks for **all the way down, then let go**. The picture shows which key is next.
+   - Your keyboard has no such key: press **My keyboard has no such key**.
+   - Pressed the wrong one: press **Back one key**.
+   - Extra keys (knob button, macro keys): press them after the list, they are added at the end.
+4. Press **Finish and save**. The keyboard restarts with every key working, and all of Soul's pages open.
+
+![The key finder](images/25-key-finder-start.png)
+
+![Pressing each key](images/26-key-finder-keys.png)
+
+![All keys found](images/27-key-finder-done.png)
+
+The finder stops and writes nothing if it can't work out the wiring (some boards are wired in a way it doesn't know yet). Put the saved copy back in that case and send your keyboard info.
+
+**5. Going back**
+
+On **Home**, press **Restart in recovery mode**, then **Put the saved copy back**. (Or use the BOOT pad again, as in step 1.) **Forget the wiring and find the keys again** reruns the key finder.
+
+![Soul AT32 on Home](images/28-soul-at32-on.png)
+
+## Part 9: Going back to the stock MadLions firmware
 
 **The easy way:** on **Home**, press **Put the stock MadLions firmware back** and pick your backup from `Documents\Soul HE\stock-backup`.
 

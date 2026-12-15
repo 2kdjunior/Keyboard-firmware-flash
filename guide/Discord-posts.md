@@ -235,7 +235,7 @@ Attach: none
 
 ---
 
-## Post 12 (1221 characters)
+## Post 12 (1166 characters)
 
 Attach: images/22-other-brands.png
 
@@ -247,10 +247,27 @@ Attach: images/22-other-brands.png
 3. Press every key once on the key test.
 
 **Other brands:** plug the keyboard in and press **Check again**. Each known keyboard gets a card saying what it is, its chip, and what Soul would need. Nothing is sent to these keyboards.
-- **Most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker** (RongYuan boards): possible later. Going into update mode erases these keyboards, so the stock file must be saved first.
+- **Most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker** (RongYuan boards): through the chip's recovery mode, see post 13.
 - **Keychron / Lemokey HE**: possible later, the safest next brand.
 - **AULA HERO HE, DrunkDeer, NuPhy Air75 HE**: need a closer look.
 - **AULA MINI 60 HE / F75 HE, AULA WIN HE PRO / MAX, ATK EDGE / RS6 / RS7 V2, Wooting**: not possible.
 
 Want yours added? Press **Save keyboard info** on its card and send the file, with its stock firmware file and a photo of the chip.
+```
+
+---
+
+## Post 13 (1131 characters)
+
+Attach: images/23-recovery-mode.png, images/26-key-finder-keys.png, images/28-soul-at32-on.png
+
+```
+**13. Attack Shark, MonsGeek and other Artery-chip keyboards (new, not yet tried on a real keyboard)**
+Most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS and MadLions V2 boards use an Artery AT32F405 chip with a recovery mode built in, so you can always go back. Soul AT32 works by cable only, lights off; both come back with your saved copy.
+1. Unplug, open the case, find the **BOOT** (or B0) pad and a **3V3** pad near the chip. Hold them together with tweezers while plugging in. No BOOT pad? Stop and send a photo of the board.
+2. Press **Check again**: the **Keyboard in recovery mode** card shows up. On Windows, first time only: **Install the recovery driver**, then replug with the pads held.
+3. **1. Save the whole chip** (read twice, kept in Documents\Soul HE\stock-backup). A locked chip stops here and nothing changes.
+4. **2. Install Soul AT32**. The key finder opens.
+5. Pick your shape, press **Start**, hands off for a minute, then press each key it asks for all the way down. **Finish and save**.
+Going back: Home > **Restart in recovery mode** > **Put the saved copy back**.
 ```
