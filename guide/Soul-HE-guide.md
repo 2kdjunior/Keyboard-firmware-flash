@@ -47,7 +47,7 @@ The program keeps everything it saves in **Documents\Soul HE**:
 
 **Step 2. Press "Save the stock firmware first".** This downloads your keyboard's own MadLions firmware and keeps it in `Documents\Soul HE\stock-backup`. This file is your way back, so always do this first.
 
-**Step 3. Press "Install Soul 68 HE 2.06".**
+**Step 3. Press "Install Soul 68 HE 2.07".**
 
 ![Stock firmware saved, now install](images/02-stock-saved-install.png)
 
@@ -127,9 +127,9 @@ Each key shows two numbers. The top one is where it fires, and the blue one is i
 Lowest point mode lets you play on the lowest actuation point without setting keys one by one. Turn on the **Lowest point mode** switch.
 
 - Every key fires at 0.10 mm when you press it on purpose.
-- A press that only brushes a key makes that key a little stricter.
-- A run of clean presses loosens it again.
-- A finger resting on a key sets its top dead zone.
+- Two brushes on a key within 20 presses make that key one step stricter. One brush alone changes nothing.
+- 8 clean presses in a row loosen it one step again, and it slowly drifts back towards the start, so a key never stays stuck strict.
+- A finger resting on a key (or a key that sits still for a second) sets its top dead zone.
 
 There's nothing to record or apply: it learns while you play and keeps what it learned. **Forget what it learned** starts again.
 
@@ -167,6 +167,17 @@ Each game key is off until you turn it on.
 > **Check your game's rules first.** Counter-Strike 2 kicks players for Quick Stop and SOCD-style tricks on official servers (Valve, August 2024). Other games may have their own rules.
 
 ![Game keys](images/14-game-keys.png)
+
+### Tournament mode (firmware 2.07)
+
+For official servers and tournaments. Turn on the **Tournament mode** switch at the top of the Game keys page (or put the **TOURNAMENT** key on your keymap and press it).
+
+- Every key sends only its own press: SOCD, Quick Stop, Multi-tap, Full press and macros pause, and their keys act as normal keys.
+- Rapid Trigger, Intent Trigger, Ultra Click and Lowest point mode stay on, because each one only decides when that one key presses. No game rule we found names them, but check your game's own rules.
+- Your settings are kept. Turn it off and everything comes back.
+- Switching lets go of any key you're holding, so nothing gets stuck.
+
+![Tournament mode](images/34-tournament-mode.png)
 
 ### SOCD
 

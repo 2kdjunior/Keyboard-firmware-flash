@@ -51,7 +51,7 @@ Attach: images/01-keyboard-found.png, images/02-stock-saved-install.png, images/
 
 **Step 2.** Press **Save the stock firmware first**. Your keyboard's own firmware is saved in `Documents\Soul HE\stock-backup`. This file is your way back, so always do this first.
 
-**Step 3.** Press **Install Soul 68 HE 2.06**. The keyboard switches to update mode and the bar fills up in under a minute. **Don't unplug it.**
+**Step 3.** Press **Install Soul 68 HE 2.07**. The keyboard switches to update mode and the bar fills up in under a minute. **Don't unplug it.**
 ```
 
 ---
@@ -291,4 +291,23 @@ MadLions V2 boards (MAD68 HE V2, MAD60 HE V2) and 34 RongYuan-made models (MonsG
 2. Model on the list? **1. Get the stock firmware (RongYuan's server)**, then **Install Soul AT32 (no case opening)**. Not on the list? The card sends you to post 13 (recovery mode).
 Going back: Home > **Put the stock ... firmware back**.
 If Soul ever fails to start, the keyboard goes back to the maker's updater by itself.
+```
+
+---
+
+## Post 15 (977 characters)
+
+Attach: images/34-tournament-mode.png
+
+```
+**15. Firmware 2.07: fixes + Tournament mode (Soul HE 2.12.0, not yet tried on a real keyboard)**
+Install it the same way as post 3 (**Install Soul 68 HE 2.07**). Your settings stay.
+**Fixed**
+- Lowest point stopped working about 36 minutes after plugging in (the knock guard switched itself on). Fixed.
+- Lowest point learning: two brushes within 20 presses make a key stricter, 8 clean presses loosen it, so keys no longer get stuck strict.
+- Keys could stick when switching profile while holding them, or with Full press on W. Fixed.
+- Smoother, slightly faster sensor reading; each key's bottom is now remembered.
+**New: Tournament mode** (Game keys page, or a TOURNAMENT key on your keymap)
+Every key sends only its own press: SOCD, Quick Stop, Multi-tap, Full press and macros pause. Rapid Trigger, Intent Trigger, Ultra Click and Lowest point stay on. Turn it off and everything comes back.
+Check your game's rules: CS2 kicks for SOCD and Quick Stop on official servers.
 ```
