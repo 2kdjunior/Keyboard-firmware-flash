@@ -210,9 +210,18 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
   const ok = (c, m) => { if (!c) { console.log("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
   const br = bridge();
   const b = await chromium.launch();
+  // SHOTS=DIR node casefree_ui.cjs   also saves the guide's pictures in DIR:
+  // the keyboard card, with a red ring round the button to press
+  const SHOTS = process.env.SHOTS;
+  const shot = async (p, name, button) => {
+    if (!SHOTS) return;
+    await p.evaluate((t) => { const e = [...document.querySelectorAll("#home .dev button")].find((x) => x.textContent.startsWith(t)); if (e) { e.dataset.ring = "1"; e.style.outline = "3px solid #ff3b3b"; e.style.outlineOffset = "2px"; } }, button || "\u0000");
+    await (await p.$("#home .dev")).screenshot({ path: `${SHOTS}/${name}` });
+    await p.evaluate(() => document.querySelectorAll("[data-ring]").forEach((e) => { e.style.outline = ""; delete e.dataset.ring; }));
+  };
   const page = async (scenario) => {
     await br.line("M ry");
-    const p = await b.newPage({ viewport: { width: 1180, height: 1000 } });
+    const p = await b.newPage({ viewport: { width: 1180, height: 1000 }, deviceScaleFactor: SHOTS ? 2 : 1 });
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") p.errs.push(m.text()); });
@@ -232,6 +241,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
     ok(/MAD68 HE V2/.test(card) && /no case opening/i.test(card) && /First save its stock firmware/.test(card), "MAD68 HE V2: case-free card, stock first");
     ok(await p.isDisabled(".dev.casefree >> text=2. Install Soul AT32 (no case opening)"), "Install locked until the stock firmware is saved");
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ml2-start.png" });
+    await shot(p, "29-no-case-madlions.png", "1. Save the stock firmware");
     await p.click(".dev.casefree >> text=1. Save the stock firmware");
     await waitStatus(p, /Saved the stock firmware 1\.03/);
     ok((await p.evaluate(() => window.__log)).includes("download:373b:210e"), "asked MadLions' server with its update-mode ID 210E");
@@ -240,6 +250,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
     card = await text(p, ".dev.casefree");
     ok(/stock firmware 1\.03 is saved/.test(card), "card says the stock firmware is saved");
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ml2-saved.png" });
+    await shot(p, "30-no-case-saved.png", "Install Soul AT32 (no case opening)");
     await p.click(".dev.casefree >> text=Install Soul AT32 (no case opening)");
     await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
     const log = await p.evaluate(() => window.__log);
@@ -250,6 +261,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
     card = await text(p, "#devs .dev");
     ok(/MadLions updater/.test(card) && /Put the stock MadLions firmware back/.test(card) && /Save a copy of the whole chip/.test(card), "Soul card: back to stock, update mode, whole-chip copy");
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ml2-soul.png" });
+    await shot(p, "31-no-case-soul-on.png", "Put the stock MadLions firmware back");
     await p.click("#devs .dev >> text=Save a copy of the whole chip");
     await waitStatus(p, /Saved the whole chip \(256 KB, read twice and matched\)/, 120000);
     ok(await p.evaluate(() => window.__saved.some((s) => s.size === 256 * 1024)), "whole chip saved (read twice over USB)");
@@ -274,6 +286,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
     card = await text(p, ".dev.casefree");
     ok(/MonsGeek FUN60 Ultra \(model 2307, firmware v306\)/.test(card), "model 2307 = MonsGeek FUN60 Ultra, firmware v306");
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ry-model.png" });
+    await shot(p, "32-no-case-rongyuan.png", "1. Get the stock firmware");
     await p.click(".dev.casefree >> text=1. Get the stock firmware (RongYuan's server)");
     await waitStatus(p, /Saved the stock firmware v306/);
     ok((await p.evaluate(() => window.__log)).includes("cloud:2307"), "asked RongYuan's server for model 2307 (ZIP unpacked, checked)");
@@ -304,6 +317,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
     ok(/M1 V5 TMR/.test(card) && /no way back/.test(card) && /BOOT pad/.test(card), "M1 V5 TMR: no stock image, so the recovery-mode route instead");
     ok(!/Install Soul AT32/.test(card), "no case-free install button on it");
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ry-nocloud.png" });
+    await shot(p, "33-no-case-not-listed.png", null);
     ok(p.errs.length === 0, "no page errors " + JSON.stringify(p.errs));
     await p.close();
   }
