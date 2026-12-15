@@ -1,0 +1,177 @@
+/*
+ * Pretend AT32F405 keyboards for the Soul AT32 PC tests. See sa_fake_board.h.
+ */
+#include "sa_fake_board.h"
+
+#include <stdio.h>
+#include <string.h>
+
+extern int failures;
+
+//--------------------------------------------------------------------+
+// Pretend chip
+//--------------------------------------------------------------------+
+
+uint8_t pin_mode[80];
+int ext[80];  // -1 = nothing drives it, else the level something else drives
+int contention, forbidden;
+uint8_t page[SA_PAGE_SIZE];
+int commits;
+uint32_t now_us;
+
+static bool forbidden_pin(uint8_t p) {
+  return p == SA_PIN(0, 11) || p == SA_PIN(0, 12) || p == SA_PIN(0, 13) ||
+         p == SA_PIN(0, 14) || p == SA_PIN(1, 14) || p == SA_PIN(1, 15) ||
+         p == SA_PIN(2, 14) || p == SA_PIN(2, 15) || p >= SA_PIN(5, 0);
+}
+
+static int level(uint8_t p) {
+  if (ext[p] >= 0)
+    return ext[p];
+  switch (pin_mode[p]) {
+  case SA_MODE_PULL_UP:
+  case SA_MODE_HIGH:
+    return 1;
+  default:
+    return 0;
+  }
+}
+
+const model_t *model;
+
+void sa_hw_pin_mode(uint8_t p, uint8_t mode) {
+  if (forbidden_pin(p))
+    forbidden++;
+  if ((mode == SA_MODE_LOW || mode == SA_MODE_HIGH) && ext[p] >= 0)
+    contention++;
+  pin_mode[p] = mode;
+  model->changed();
+}
+
+void sa_hw_pin_write(uint8_t p, bool lv) {
+  if (forbidden_pin(p))
+    forbidden++;
+  if (pin_mode[p] != SA_MODE_LOW && pin_mode[p] != SA_MODE_HIGH) {
+    printf("FAIL: write to pin %u that is not an output\n", p);
+    failures++;
+  }
+  if (ext[p] >= 0)
+    contention++;
+  pin_mode[p] = lv ? SA_MODE_HIGH : SA_MODE_LOW;
+  model->changed();
+}
+
+bool sa_hw_pin_read(uint8_t p) {
+  if (forbidden_pin(p))
+    forbidden++;
+  return level(p);
+}
+
+uint16_t sa_hw_adc(uint8_t ch) { return model->adc(ch); }
+void sa_hw_delay_us(uint32_t us) { now_us += us; }
+const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)page; }
+bool sa_hw_page_erase(void) {
+  memset(page, 0xFF, sizeof(page));
+  return true;
+}
+bool sa_hw_page_write(const void *d, uint32_t len) {
+  memset(page, 0xFF, sizeof(page));
+  memcpy(page, d, len);
+  return true;
+}
+void sa_hw_after_commit(const sa_block_t *b) {
+  (void)b;
+  commits++;
+}
+uint8_t sa_hw_usb_port(void) { return SA_USB_FS; }
+bool sa_hw_hext(void) { return true; }
+uint16_t sa_hw_flash_kb(void) { return 256; }
+
+//--------------------------------------------------------------------+
+// Board 1: RongYuan-style. One ADC input (PA2), 3 row-select pins on a
+// 4051 (PC6, PC7, PC8), a CD4017-style column counter (reset PA4 active
+// high, clock PA5 rising). 14 columns x 8 rows. A pressed key reads LOWER.
+// PD2 is a radio IRQ line the radio drives high; PB3 is driven low.
+//--------------------------------------------------------------------+
+
+static int r_count, r_clock_last;
+int r_press[R_COLS][R_ROWS]; // 0..100 % travel
+
+static void r_changed(void) {
+  if (level(SA_PIN(0, 4)))
+    r_count = 0;
+  const int clk = level(SA_PIN(0, 5));
+  if (clk && !r_clock_last && !level(SA_PIN(0, 4)))
+    r_count = (r_count + 1) % 16;
+  r_clock_last = clk;
+}
+
+static uint16_t r_adc(uint8_t ch) {
+  if (ch != 2)
+    return (uint16_t)(1000 + ch * 37); // floating inputs: something
+  const int row = level(SA_PIN(2, 6)) | level(SA_PIN(2, 7)) << 1 |
+                  level(SA_PIN(2, 8)) << 2;
+  if (r_count >= R_COLS)
+    return 0; // column not powered
+  // About 2200 at rest (every sensor a little different, as real ones are),
+  // 800 lower at the bottom, a little wobble
+  const int rest = 2200 + ((r_count * 7 + row * 13) % 40) * 3 - 60;
+  return (uint16_t)(rest - r_press[r_count][row] * 8 + ((now_us / 7) % 3));
+}
+
+const model_t board_ry = {"rongyuan", r_changed, r_adc};
+
+//--------------------------------------------------------------------+
+// Board 2: MadLions V2-style. 9 ADC inputs, 3 select pins (PC1..PC3) on
+// 4051s, no counter. A pressed key reads HIGHER.
+//--------------------------------------------------------------------+
+
+const uint8_t v2_inputs[9] = {3, 4, 5, 6, 7, 14, 15, 8, 9};
+int v2_press[8][9];
+
+static void v2_changed(void) {}
+
+static uint16_t v2_adc(uint8_t ch) {
+  const int sel = level(SA_PIN(2, 1)) | level(SA_PIN(2, 2)) << 1 |
+                  level(SA_PIN(2, 3)) << 2;
+  for (int i = 0; i < 9; i++)
+    if (v2_inputs[i] == ch)
+      return (uint16_t)(2400 + ((sel * 11 + i * 5) % 30) * 4 - 60 +
+                        v2_press[sel][i] * 7 + ((now_us / 5) % 3));
+  return 3000;
+}
+
+const model_t board_v2 = {"madlions-v2", v2_changed, v2_adc};
+
+void reset_chip(const model_t *m) {
+  model = m;
+  memset(pin_mode, SA_MODE_FLOAT, sizeof(pin_mode));
+  for (int i = 0; i < 80; i++)
+    ext[i] = -1;
+  // USB pins have the PC on them; the crystal drives its pins
+  ext[SA_PIN(0, 11)] = ext[SA_PIN(0, 12)] = 0;
+  ext[SA_PIN(1, 14)] = ext[SA_PIN(1, 15)] = 0;
+  // Sensor / multiplexer outputs are driven by the sensors
+  if (m == &board_ry)
+    ext[SA_PIN(0, 2)] = 1;
+  if (m == &board_v2)
+    for (int i = 0; i < 9; i++) {
+      static const uint8_t pin[16] = {0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 32, 33, 34, 35, 36, 37};
+      ext[pin[v2_inputs[i]]] = 1;
+    }
+  contention = forbidden = 0;
+  memset(page, 0xFF, sizeof(page));
+  commits = 0;
+  r_count = r_clock_last = 0;
+  memset(r_press, 0, sizeof(r_press));
+  memset(v2_press, 0, sizeof(v2_press));
+}
+
+void fake_press(uint16_t site, int pct) {
+  const int st = SA_SITE_STEP(site), a = SA_SITE_ADDR(site), in = SA_SITE_INPUT(site);
+  if (model == &board_ry && st < R_COLS && a < R_ROWS && in == 0)
+    r_press[st][a] = pct;
+  else if (model == &board_v2 && st == 0 && a < 8 && in < 9)
+    v2_press[a][in] = pct;
+}
+

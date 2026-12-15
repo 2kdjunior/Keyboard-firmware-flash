@@ -173,10 +173,10 @@
   .hidden { display:none !important; }
   .devs { display:grid; gap:10px; margin-bottom:10px; }
   .dev { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
-  .dev.ready { border-color:#2f5a41; } .dev.family, .dev.later, .dev.research { border-color:#6a5a2c; }
+  .dev.ready { border-color:#2f5a41; } .dev.family, .dev.later, .dev.research, .dev.recovery { border-color:#6a5a2c; }
   .dev h4 { margin:0 0 2px; font-size:16px; }
   .dev .st { font-weight:600; margin:2px 0 6px; }
-  .dev.ready .st { color:var(--ok); } .dev.family .st, .dev.later .st, .dev.research .st { color:var(--warn); } .dev.no .st { color:var(--dim); }
+  .dev.ready .st { color:var(--ok); } .dev.family .st, .dev.later .st, .dev.research .st, .dev.recovery .st { color:var(--warn); } .dev.no .st { color:var(--dim); }
   .dev small { color:var(--dim); display:block; }
   .k.tested { outline:2px solid var(--ok); outline-offset:-2px; }
   #autolist li.bad { color:var(--bad, #e06c6c); } #autolist li.warn { color:var(--warn); }
@@ -224,6 +224,8 @@
   <section id="home" aria-labelledby="hometitle">
     <h2 id="hometitle">Your keyboard</h2>
     <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
+    <div class="devs" id="at32rec"></div>
+    <section id="finderbox" class="auto hidden" aria-label="Key finder"></section>
     <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
       <h4 id="autotitle">Build Soul for this keyboard</h4>
       <p class="note" style="margin:0" id="autowhat"></p>
@@ -540,6 +542,7 @@ import { checkFirmwareFile } from "./fwcheck.mjs";
 import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
 import { FIRMWARE_V1 } from "./devices.mjs";
+import { createAt32UI } from "./at32ui.mjs";
 
 const $ = (id) => document.getElementById(id);
 const U = 52; // pixels per key unit
@@ -1266,15 +1269,16 @@ async function findKeyboards() {
 }
 
 function supportedList() {
-  const groups = { ready: [], family: [], later: [], research: [], no: [] };
+  const groups = { ready: [], family: [], recovery: [], later: [], research: [], no: [] };
   for (const k of KEYBOARDS) groups[k.status].push(k.name.replace("MADLIONS ", ""));
   const uniq = (a) => [...new Set(a)];
   const later = uniq(groups.later.filter((n) => !n.startsWith("ATK")));
   $("supported").innerHTML = [
     ["Supported now", groups.ready],
     ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
+    ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every RongYuan Hall effect board: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS and more"]],
     ["MadLions V2 (8000 Hz chip), possible later", later],
-    ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "RongYuan boards: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS and more", "Keychron Q0-Q6, Q12 and K2-K10 HE", "Lemokey L1 and P1-P3 HE"]],
+    ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "Keychron Q0-Q6, Q12 and K2-K10 HE", "Lemokey L1 and P1-P3 HE"]],
     ["Needs a closer look first", ["AULA HERO HE (Bytech board)", "AULA HERO 68 HE PRO / ULTRA", "AULA WIN 60 / 68 HE (standard)", "AULA AG75", "DrunkDeer", "NuPhy Air75 HE"]],
     ["Not possible", ["ATK EDGE, RS6, RS7 V2 / Turbo, 68 RX, Hex80, ATK68 V2 and the first ATK68 / ATK75", "AULA MINI 60 HE and F75 HE (Sonix chip)", "AULA WIN HE PRO / MAX (RISC-V chip)", "Wooting"]],
   ].filter(([, l]) => l.length).map(([t, l]) => `<p class="note" style="margin:0 0 6px"><b style="color:var(--text)">${t}:</b> ${uniq(l).join(", ")}</p>`).join("") +
@@ -1289,10 +1293,12 @@ function setSteps(list) {
 }
 async function scan() {
   if (busy) return;
+  const inRecovery = await at32ui.render();
   const list = await findKeyboards();
   setSteps(list);
   const box = $("devs");
   if (!("hid" in navigator)) { box.innerHTML = `<p class="note">This window cannot see USB keyboards. Use the Soul HE program, or Chrome / Edge.</p>`; return; }
+  if (!list.length && inRecovery) { box.innerHTML = ""; return; }
   if (!list.length) {
     box.innerHTML = desktop ? `<p class="note">No supported or known keyboard is plugged in. Plug it in with its cable (not wireless) and press Check again.</p>`
       : `<p class="note">Press <b>Check again</b> and pick your keyboard in the list Chrome shows.</p>`;
@@ -1303,8 +1309,16 @@ async function scan() {
     const div = document.createElement("div");
     div.className = "dev " + k.status;
     const fw = FIRMWARE[k.kind === "soul" ? 0x105c : k.pid];
-    let state = "", actions = [];
-    if (k.kind === "soul" && BOARD.generic && kb) {
+    let state = "", actions = [], title = k.name, noPrimary = false;
+    if (k.kind === "soul" && (BOARD.at32 || at32Kb) && (kb || at32Kb)) {
+      const link = kb || at32Kb;
+      title = "Soul AT32 (Artery chip, set up by the key finder)";
+      noPrimary = true;
+      state = BOARD.at32 ? `Soul AT32 is on it, set up for "${BOARD.name}" by the key finder. Its settings are in the pages on the left.`
+        : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
+      if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
+      actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link)]);
+    } else if (k.kind === "soul" && BOARD.generic && kb) {
       const stockFile = loadStockFile(BOARD.stockPid);
       const maker = KEYBOARDS.find((x) => x.pid === BOARD.stockPid)?.brand || "MadLions";
       state = `The Soul firmware is on it, set up for the ${BOARD.name} from its own stock firmware. Its settings are in the pages on the left.`;
@@ -1337,16 +1351,18 @@ async function scan() {
     if (k.kind === "unknown") state = "Not on this program's list yet.";
     if (k.kind === "other" && k.updater) state = "It is in update mode. " + state;
     actions.push(["Save keyboard info", () => saveInfo(k)]);
-    div.innerHTML = `<h4>${k.name}</h4><div class="st">${state}</div>
+    div.innerHTML = `<h4>${title}</h4><div class="st">${state}</div>
       <small>USB ${hex4(k.vendorId)}:${hex4(k.productId)}${k.chip ? ` · chip: ${k.chip}` : ""}</small>
       ${k.note ? `<small>${k.note}</small>` : ""}${k.kind === "stock" && k.status === "ready" ? `<div class="stockset">${stockCardText(k)}</div>` : ""}<div class="row" style="margin-top:8px"></div>`;
     const row = div.querySelector(".row");
     actions.forEach(([t, f], i) => {
       const b = document.createElement("button");
-      b.textContent = t; if (i === 0) b.className = "primary";
+      b.textContent = t; if (i === 0 && !noPrimary) b.className = "primary";
       b.addEventListener("click", () => f().catch((e) => { busy = false; flashShow(false); status(e.message, "bad"); }));
       row.appendChild(b);
     });
+    if (k.status === "recovery" && k.kind !== "soul")
+      div.querySelector(".st").textContent = STATUS_TEXT.recovery + ". Unplug it, open the case, hold the chip's BOOT pad to 3.3 V while plugging it back in, and the recovery card shows up here (the guide shows how).";
     box.appendChild(div);
     if (k.kind === "stock" && k.status === "ready" && !stockTried.has(k.productId)) {
       stockTried.add(k.productId);
@@ -1696,9 +1712,10 @@ $("importundo").addEventListener("click", async () => {
 
 // Soul V1 boards: the keys, picture and keymap come from the board block the
 // program filled in when it built the firmware (read back over 0xCE)
-function useBoard(raw) {
+function useBoard(raw, at32Board = null) {
   for (const key of Object.keys(BOARD)) if (!(key in BASE_BOARD)) delete BOARD[key];
   Object.assign(BOARD, JSON.parse(JSON.stringify(BASE_BOARD)));
+  if (at32Board) Object.assign(BOARD, at32Board);
   if (raw) {
     const blk = parseBlock(raw);
     if (!blk || !blk.ok) throw new Error("The keyboard's Soul board settings are damaged. Put the stock MadLions firmware back from the home page.");
@@ -2107,6 +2124,21 @@ $("kcreset").addEventListener("click", async () => {
 });
 drawPalette();
 
+// Soul AT32 (any Artery AT32F405 board): recovery mode + key finder
+let at32Kb = null;
+async function connectSoul() {
+  const d = await waitFor((x) => x.vendorId === SOUL_USB.vendorId && x.productId === SOUL_USB.productId && hasPage(x, SOUL_USB.usagePage), 15000);
+  if (!d) { status("Soul did not show up. Unplug the keyboard and plug it back in.", "bad"); return scan(); }
+  kb = null; at32Kb = null;
+  await start(await webHidTransport(d), false, d);
+  await scan();
+}
+const at32ui = createAt32UI({
+  $, status, desktop, flashShow, sleepMs,
+  setBusy: (on) => { busy = on; },
+  connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
+});
+
 // Connecting
 async function loadProfile() {
   act = await kb.actuations(profile);
@@ -2129,14 +2161,29 @@ async function start(transport, isPretend, device = null) {
   const info = await kb.soulInfo();
   if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul 68 HE firmware.");
   gameKeys = info.gameKeys;
-  useBoard(info.boardBlock ? await kb.boardBlock() : null);
+  if (info.at32) {
+    // Soul AT32: the wiring comes from the key finder; until it has run,
+    // only the finder is shown
+    const r = await at32ui.onSoul(kb);
+    if (!r.setUp) {
+      at32Kb = kb;
+      $("settings").classList.add("hidden");
+      $("devpill").className = "devpill on";
+      $("devname").textContent = "Soul AT32 (not set up)";
+      $("devfw").textContent = "Run the key finder";
+      $("connect").classList.add("hidden"); $("pretend").classList.add("hidden");
+      return;
+    }
+    useBoard(null, r.board);
+  } else useBoard(info.boardBlock ? await kb.boardBlock() : null);
   kb.n = N;
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
   profile = await kb.profile();
   $("profile").innerHTML = [...Array(info.numProfiles).keys()].map((p) => `<option value="${p}">${p + 1}</option>`).join("");
   $("profile").value = profile; $("profile").disabled = false;
   await loadProfile();
-  const rgb = await kb.rgb();
+  // Soul AT32 has no lighting (the LED wiring is not known)
+  const rgb = await kb.rgb().catch(() => ({ effect: 0, max: 0, val: 0, speed: 0, hue: 0, sat: 0, range: 0, none: true }));
   $("eff").value = rgb.effect; $("val").max = rgb.max; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range;
   pairData = await kb.pairs(); drawPairs();
   await kpInfo();

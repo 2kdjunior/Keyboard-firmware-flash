@@ -15,6 +15,9 @@
 
 #include "hardware/hardware.h"
 
+// Soul AT32 scans with src/soul_at32.c instead
+#if !defined(SOUL_AT32_UNIVERSAL)
+
 #include "at32f402_405.h"
 
 // GPIO ports for each ADC channel
@@ -285,4 +288,6 @@ void TMR6_GLOBAL_IRQHandler(void) {
     adc_ordinary_software_trigger_enable(ADC1, TRUE);
   }
 }
+#endif
+
 #endif

@@ -96,6 +96,25 @@ def make_key_variant(base: str, n: int) -> str:
     return name
 
 
+def limit_flash(flags: list[str], size: int, kb_json: dict) -> list[str]:
+    """Lay the build out for a smaller chip than the driver's (soul-at32 runs
+    on 128 KB and 256 KB AT32F405 parts): flash size, sector count and the
+    wear-leveling area move to the end of the first `size` bytes."""
+    wl = kb_json.get("wear_leveling") or {}
+    store = wl.get("virtual_size", 8192) + wl.get("write_log_size", 65536)
+    sector = 2048
+    wl_base = size - (store + sector - 1) // sector * sector
+    out = []
+    for f in flags:
+        f = re.sub(r"^(-DFLASH_SIZE=).*", rf"\g<1>{size}", f)
+        f = re.sub(r"^(-Wl,--defsym,FLASH_SIZE=).*", rf"\g<1>{size}", f)
+        f = re.sub(r"^(-DFLASH_NUM_SECTORS=).*", rf"\g<1>{size // sector}", f)
+        f = re.sub(r"^(-DWL_BASE_ADDRESS=).*", rf"\g<1>{wl_base}", f)
+        f = re.sub(r"^(-Wl,--defsym,WL_BASE_ADDRESS=).*", rf"\g<1>{wl_base}", f)
+        out.append(f)
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-k", "--keyboard", default="mad68he-limited")
@@ -117,6 +136,9 @@ def main() -> None:
     for s in ("validate.py", "make.py", "metadata.py"):
         run_helper(s, env)
     flags = [unquote(f) for f in env.build_flags]
+    flash_kb = kb_json.get("_soul", {}).get("flash_kb")
+    if flash_kb:
+        flags = limit_flash(flags, int(flash_kb) * 1024, kb_json)
 
     out = ROOT / "build" / kb
     obj_dir = out / "obj"

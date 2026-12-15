@@ -57,7 +57,25 @@ uint32_t soul_now_us(void) {
 // Settings
 //--------------------------------------------------------------------+
 
-#if defined(SOUL_BOARD_BLOCK)
+#if defined(SOUL_AT32_UNIVERSAL)
+// The movement keys come from the wiring block the key finder wrote
+#include "soul_at32.h"
+#undef SOUL_KEY_A
+#undef SOUL_KEY_D
+#undef SOUL_KEY_W
+#undef SOUL_KEY_S
+static uint8_t default_pairs[SOUL_NUM_PAIRS][2] = {
+    {255, 255}, {255, 255}, {255, 255}, {255, 255}};
+static void soul_fill_default_pairs(void) {
+  default_pairs[0][0] = sa_key(2);
+  default_pairs[0][1] = sa_key(3);
+  default_pairs[1][0] = sa_key(4);
+  default_pairs[1][1] = sa_key(5);
+  for (uint8_t p = 0; p < 2; p++)
+    if (default_pairs[p][0] >= NUM_KEYS || default_pairs[p][1] >= NUM_KEYS)
+      default_pairs[p][0] = default_pairs[p][1] = 255;
+}
+#elif defined(SOUL_BOARD_BLOCK)
 // The movement keys come from the board block the Soul HE program filled in
 #include "soul_board.h"
 #undef SOUL_KEY_A
@@ -570,8 +588,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[16] = soul_bump.active;
     out[17] = SOUL_ULTRA_POINT;
     put16(&out[18], SOUL_TRAVEL_UM);
-    // [20] 1 = generic V1 build whose keys come from the board block (0xCE)
-#if defined(SOUL_BOARD_BLOCK)
+    // [20] 1 = generic V1 build whose keys come from the board block (0xCE),
+    // 2 = Soul AT32, wiring from the key finder (0xD8..0xDF)
+#if defined(SOUL_AT32_UNIVERSAL)
+    out[20] = 2;
+#elif defined(SOUL_BOARD_BLOCK)
     out[20] = 1;
 #else
     out[20] = 0;
@@ -919,8 +940,12 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     return true;
   }
   default:
+#if defined(SOUL_AT32_UNIVERSAL)
+    return sa_command(in, out, handled);
+#else
     *handled = false;
     return false;
+#endif
   }
 }
 

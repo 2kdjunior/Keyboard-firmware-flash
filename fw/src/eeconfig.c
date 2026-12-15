@@ -26,7 +26,10 @@ static eeconfig_calibration_t default_calibration = DEFAULT_CALIBRATION;
 #if defined(RGB_NUM_LEDS)
 static const eeconfig_rgb_t default_rgb = DEFAULT_RGB;
 #endif
-#if defined(SOUL_BOARD_BLOCK)
+#if defined(SOUL_AT32_UNIVERSAL)
+// The default keymap comes from the wiring block the key finder wrote
+#include "soul_at32.h"
+#elif defined(SOUL_BOARD_BLOCK)
 // The default keymap comes from the board block the Soul HE program filled in
 #include "soul_board.h"
 _Static_assert(NUM_LAYERS <= SOUL_BOARD_LAYERS, "board block layers");
@@ -61,7 +64,20 @@ _Static_assert(M_ARRAY_SIZE(default_advanced_keys) <= NUM_ADVANCED_KEYS,
 #endif
 
 const eeconfig_profile_t *eeconfig_default_profile(uint8_t profile) {
-#if defined(SOUL_BOARD_BLOCK)
+#if defined(SOUL_AT32_UNIVERSAL)
+  (void)profile;
+  {
+    // Layers 0 and 1 from the block, the rest pass through; nothing at all
+    // before the wiring is known
+    const sa_block_t *b = sa_block_written();
+    for (uint32_t l = 0; l < NUM_LAYERS; l++)
+      for (uint32_t k = 0; k < NUM_KEYS; k++)
+        default_profile.keymap[l][k] =
+            !b || k >= b->num_keys ? KC_NO
+            : l < SA_LAYERS        ? b->keymap[l][k]
+                                   : KC_TRANSPARENT;
+  }
+#elif defined(SOUL_BOARD_BLOCK)
   (void)profile;
   for (uint32_t l = 0; l < NUM_LAYERS; l++)
     memcpy(default_profile.keymap[l], soul_board.keymap[l], NUM_KEYS);

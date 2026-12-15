@@ -1,0 +1,31 @@
+/*
+ * Pretend AT32F405 keyboards for the Soul AT32 PC tests (sa_host_test.c,
+ * sa_bridge.c). Implements include/soul_at32_hw.h.
+ */
+#pragma once
+#include "soul_at32.h"
+#include "soul_at32_hw.h"
+
+#define R_COLS 14
+#define R_ROWS 8
+
+typedef struct {
+  const char *name;
+  void (*changed)(void);
+  uint16_t (*adc)(uint8_t ch);
+} model_t;
+
+extern uint8_t pin_mode[80];
+extern int ext[80];
+extern int contention, forbidden, commits;
+extern uint8_t page[SA_PAGE_SIZE];
+extern uint32_t now_us;
+extern const model_t *model;
+extern const model_t board_ry, board_v2;
+extern int r_press[R_COLS][R_ROWS];
+extern int v2_press[8][9];
+extern const uint8_t v2_inputs[9];
+
+void reset_chip(const model_t *m);
+// Press the key at a site (step, address, input) to pct % of its travel
+void fake_press(uint16_t site, int pct);

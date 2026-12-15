@@ -1,0 +1,160 @@
+/*
+ * Soul AT32 on the AT32F405: pins, single ADC conversions, the wiring block
+ * page and what happens after a commit. See include/soul_at32_hw.h.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. See <https://www.gnu.org/licenses/>.
+ */
+#include "common.h"
+
+#if defined(SOUL_AT32_UNIVERSAL)
+
+#include "hardware/hardware.h"
+
+#include "at32f402_405.h"
+#include "eeconfig.h"
+#include "soul.h"
+#include "soul_at32.h"
+#include "soul_at32_hw.h"
+
+static gpio_type *const sa_ports[4] = {GPIOA, GPIOB, GPIOC, GPIOD};
+
+static gpio_type *sa_port(uint8_t pin) { return sa_ports[(pin / 16) & 3]; }
+
+void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
+  gpio_type *gpio = sa_port(pin);
+  const uint32_t n = pin % 16;
+  const uint16_t bit = (uint16_t)(1u << n);
+  // Level first, so an output never starts at the wrong level
+  if (mode == SA_MODE_HIGH)
+    gpio->scr = bit;
+  else if (mode == SA_MODE_LOW)
+    gpio->clr = bit;
+  uint32_t iomc, pull;
+  switch (mode) {
+  case SA_MODE_PULL_UP:
+    iomc = 0, pull = 1;
+    break;
+  case SA_MODE_PULL_DOWN:
+    iomc = 0, pull = 2;
+    break;
+  case SA_MODE_ANALOG:
+    iomc = 3, pull = 0;
+    break;
+  case SA_MODE_LOW:
+  case SA_MODE_HIGH:
+    iomc = 1, pull = 0;
+    break;
+  default:
+    iomc = 0, pull = 0;
+    break;
+  }
+  gpio->omode &= ~(uint32_t)bit; // push-pull
+  gpio->pull = (gpio->pull & ~(3u << (n * 2))) | (pull << (n * 2));
+  gpio->cfgr = (gpio->cfgr & ~(3u << (n * 2))) | (iomc << (n * 2));
+}
+
+void sa_hw_pin_write(uint8_t pin, bool level) {
+  gpio_type *gpio = sa_port(pin);
+  const uint16_t bit = (uint16_t)(1u << (pin % 16));
+  if (level)
+    gpio->scr = bit;
+  else
+    gpio->clr = bit;
+}
+
+bool sa_hw_pin_read(uint8_t pin) {
+  return (sa_port(pin)->idt >> (pin % 16)) & 1;
+}
+
+void sa_hw_delay_us(uint32_t us) {
+  const uint32_t start = DWT->CYCCNT;
+  const uint32_t cycles = us * (F_CPU / 1000000);
+  while (DWT->CYCCNT - start < cycles)
+    ;
+}
+
+static bool sa_adc_ready;
+
+static void sa_adc_init(void) {
+  adc_base_config_type base;
+  crm_periph_clock_enable(CRM_ADC1_PERIPH_CLOCK, TRUE);
+  adc_clock_div_set(ADC_DIV_8);
+  adc_reset(ADC1);
+  adc_base_default_para_init(&base);
+  base.sequence_mode = FALSE;
+  base.repeat_mode = FALSE;
+  base.data_align = ADC_RIGHT_ALIGNMENT;
+  base.ordinary_channel_length = 1;
+  adc_base_config(ADC1, &base);
+  adc_ordinary_conversion_trigger_set(ADC1, ADC12_ORDINARY_TRIG_SOFTWARE, TRUE);
+  adc_enable(ADC1, TRUE);
+  adc_calibration_init(ADC1);
+  while (adc_calibration_init_status_get(ADC1) == SET)
+    ;
+  adc_calibration_start(ADC1);
+  while (adc_calibration_status_get(ADC1) == SET)
+    ;
+  sa_adc_ready = true;
+}
+
+uint16_t sa_hw_adc(uint8_t channel) {
+  if (!sa_adc_ready)
+    sa_adc_init();
+  adc_ordinary_channel_set(ADC1, (adc_channel_select_type)channel, 1,
+                           ADC_NUM_SAMPLE_CYCLES);
+  adc_ordinary_software_trigger_enable(ADC1, TRUE);
+  uint32_t guard = 100000;
+  while (adc_flag_get(ADC1, ADC_CCE_FLAG) == RESET && --guard)
+    ;
+  return adc_ordinary_conversion_data_get(ADC1);
+}
+
+extern const uint8_t _sa_page[];
+
+const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)_sa_page; }
+
+static uint32_t sa_page_sector(void) {
+  return ((uint32_t)_sa_page - FLASH_BASE) / FLASH_SECTOR_SIZE;
+}
+
+bool sa_hw_page_erase(void) { return flash_erase(sa_page_sector()); }
+
+bool sa_hw_page_write(const void *data, uint32_t len) {
+  static uint32_t words[SA_PAGE_SIZE / 4];
+  if (len > SA_PAGE_SIZE)
+    return false;
+  memset(words, 0xFF, sizeof(words));
+  memcpy(words, data, len);
+  return flash_erase(sa_page_sector()) &&
+         flash_write((uint32_t)_sa_page - FLASH_BASE, words, (len + 3) / 4);
+}
+
+void sa_hw_after_commit(const sa_block_t *b) {
+  // Every setting back to defaults: the default keymap and Key Print pairs
+  // come from the block just written. The rest value calibrates down from
+  // the top at every power-up; the travel is what the finder measured.
+  eeconfig_reset();
+  uint16_t travel = b->travel;
+  if (travel < 120)
+    travel = 120;
+  if (travel > 3000)
+    travel = 3000;
+  const eeconfig_calibration_t cal = {
+      .initial_rest_value = 4095,
+      .initial_bottom_out_threshold = travel,
+  };
+  EECONFIG_WRITE(calibration, &cal);
+#if defined(SOUL_SETTINGS_OFFSET)
+  soul_reset();
+#endif
+}
+
+uint16_t sa_hw_flash_kb(void) {
+  const uint16_t kb = *(const volatile uint16_t *)0x1FFFF7E0;
+  return (kb == 0 || kb == 0xFFFF) ? 0 : kb;
+}
+
+#endif

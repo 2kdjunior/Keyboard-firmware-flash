@@ -254,6 +254,12 @@ static void generate_desc_configuration(uint8_t *dst) {
     // 8 frames for USB HS instead.
     polling_interval = 4;
 #endif
+#if defined(SOUL_AT32_UNIVERSAL)
+  // Soul AT32 picks its USB port at run time: on the full-speed port frames
+  // are 1 ms and bInterval counts frames
+  if (tud_speed_get() != TUSB_SPEED_HIGH)
+    polling_interval = 1;
+#endif
 
   const uint8_t src[] = {
       // Configuration descriptor header. Request maximum 500mA for the device

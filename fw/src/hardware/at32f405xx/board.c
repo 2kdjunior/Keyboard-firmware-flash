@@ -23,6 +23,47 @@
  *
  * @return None
  */
+#if defined(SOUL_AT32_UNIVERSAL)
+#include "soul_at32.h"
+
+// Soul AT32 does not know the board's crystal (there may be none), so the
+// core always runs from the internal 48 MHz oscillator: HICK 8 MHz x 108 / 4
+// = 216 MHz (Artery's own HICK example). A crystal is only used for the
+// high-speed USB port, whose PHY needs 12 MHz from it.
+static bool board_hext_ok;
+
+static void board_clock_init(void) {
+  crm_reset();
+  flash_psr_set(FLASH_WAIT_CYCLE_6);
+  crm_periph_clock_enable(CRM_PWC_PERIPH_CLOCK, TRUE);
+  pwc_ldo_output_voltage_set(PWC_LDO_OUTPUT_1V3);
+
+  crm_clock_source_enable(CRM_CLOCK_SOURCE_HICK, TRUE);
+  while (crm_flag_get(CRM_HICK_STABLE_FLAG) != SET)
+    ;
+  crm_pll_config(CRM_PLL_SOURCE_HICK, 108, 1, CRM_PLL_FP_4);
+  crm_pllu_div_set(CRM_PLL_FU_18);
+  crm_clock_source_enable(CRM_CLOCK_SOURCE_PLL, TRUE);
+  while (crm_flag_get(CRM_PLL_STABLE_FLAG) != SET)
+    ;
+  crm_ahb_div_set(CRM_AHB_DIV_1);
+  crm_apb2_div_set(CRM_APB2_DIV_1);
+  crm_apb1_div_set(CRM_APB1_DIV_2);
+  crm_auto_step_mode_enable(TRUE);
+  crm_sysclk_switch(CRM_SCLK_PLL);
+  while (crm_sysclk_switch_status_get() != CRM_SCLK_PLL)
+    ;
+  crm_auto_step_mode_enable(FALSE);
+  system_core_clock_update();
+
+  // Is there a crystal? (Give it a few tries: they can take ~10 ms.)
+  crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, TRUE);
+  for (uint32_t i = 0; i < 4 && !board_hext_ok; i++)
+    board_hext_ok = crm_hext_stable_wait() == SUCCESS;
+  if (!board_hext_ok)
+    crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, FALSE);
+}
+#else
 static void board_clock_init(void) {
   // Reset the CRM
   crm_reset();
@@ -70,8 +111,9 @@ static void board_clock_init(void) {
   // Update system core clock variable
   system_core_clock_update();
 }
+#endif
 
-#if defined(BOARD_USB_FS)
+#if defined(BOARD_USB_FS) || defined(SOUL_AT32_UNIVERSAL)
 /**
  * @brief Reduce power consumption of USB HS PHY when not initialized (FAQ0148)
  *
@@ -111,7 +153,9 @@ static void board_reduce_power_consumption(void) {
 }
 #endif
 
-#if defined(BOARD_USB_FS)
+#if defined(SOUL_AT32_UNIVERSAL)
+static otg_global_type *otg_global = OTG1_GLOBAL;
+#elif defined(BOARD_USB_FS)
 static otg_global_type *otg_global = OTG1_GLOBAL;
 #elif defined(BOARD_USB_HS)
 static otg_global_type *otg_global = OTG2_GLOBAL;
@@ -124,6 +168,108 @@ static otg_global_type *otg_global = OTG2_GLOBAL;
  *
  * @return None
  */
+#if defined(SOUL_AT32_UNIVERSAL)
+// Which USB port is wired to the USB-C socket is not known either. The
+// FS core sits on PA11/PA12, the HS core on PB14/PB15. A guess first (the
+// PC's 15 kOhm pull-downs hold the wired pair low against our weak pull-ups),
+// then, if the PC has not talked to us within 2 s, a reset onto the other
+// port. The try survives the reset in .noinit.
+#define BOARD_USB_TRY_MAGIC 0x50524F54u
+__attribute__((section(".noinit"))) static uint32_t board_usb_try[2];
+static uint8_t board_rhport;
+
+uint8_t board_usb_rhport(void) { return board_rhport; }
+
+uint8_t sa_hw_usb_port(void) {
+  return board_rhport ? SA_USB_HS : SA_USB_FS;
+}
+
+bool sa_hw_hext(void) { return board_hext_ok; }
+
+static uint32_t board_pair_low(gpio_type *gpio, uint16_t a, uint16_t b) {
+  gpio_init_type init;
+  gpio_default_para_init(&init);
+  init.gpio_pins = a | b;
+  init.gpio_mode = GPIO_MODE_INPUT;
+  init.gpio_pull = GPIO_PULL_UP;
+  gpio_init(gpio, &init);
+  for (volatile uint32_t d = 0; d < 2000; d++)
+    ;
+  const uint32_t idt = gpio->idt;
+  const uint32_t low = ((idt & a) ? 0 : 1) + ((idt & b) ? 0 : 1);
+  init.gpio_pull = GPIO_PULL_NONE;
+  gpio_init(gpio, &init);
+  return low;
+}
+
+static uint8_t board_pick_usb(void) {
+  // The HS port needs a 12 MHz crystal
+  if (!board_hext_ok)
+    return 0;
+  if (board_usb_try[0] == BOARD_USB_TRY_MAGIC)
+    return board_usb_try[1] & 1;
+  const sa_block_t *b = sa_block_written();
+  if (b && b->usb_port != SA_USB_UNKNOWN)
+    return b->usb_port == SA_USB_HS;
+  crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, TRUE);
+  crm_periph_clock_enable(CRM_GPIOB_PERIPH_CLOCK, TRUE);
+  const uint32_t fs = board_pair_low(GPIOA, GPIO_PINS_11, GPIO_PINS_12);
+  const uint32_t hs = board_pair_low(GPIOB, GPIO_PINS_14, GPIO_PINS_15);
+  return hs > fs;
+}
+
+static void board_usb_init(void) {
+  board_rhport = board_pick_usb();
+  if (board_rhport == 0) {
+    if (board_hext_ok)
+      board_reduce_power_consumption();
+    crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, TRUE);
+    crm_periph_clock_enable(CRM_OTGFS1_PERIPH_CLOCK, TRUE);
+    // 48 MHz straight from HICK, kept on the PC's 1 ms frames by ACC
+    // (Artery's ACC calibration example)
+    crm_usb_clock_source_select(CRM_USB_CLOCK_SOURCE_HICK);
+    crm_periph_clock_enable(CRM_ACC_PERIPH_CLOCK, TRUE);
+    acc_write_c1(8000 - 10);
+    acc_write_c2(8000);
+    acc_write_c3(8000 + 10);
+    acc_calibration_mode_enable(ACC_CAL_HICKTRIM, TRUE);
+    otg_global = OTG1_GLOBAL;
+    otg_global->gccfg_bit.vbusig = TRUE;
+    NVIC_SetPriority(OTGFS1_IRQn, 0);
+  } else {
+    crm_periph_clock_enable(CRM_GPIOB_PERIPH_CLOCK, TRUE);
+    crm_periph_clock_enable(CRM_OTGHS_PERIPH_CLOCK, TRUE);
+    crm_usb_phy12_clock_select(CRM_USB_PHY12_CLOCK_HEXT_DIV_1);
+    crm_pllu_output_set(TRUE);
+    while (crm_flag_get(CRM_PLLU_STABLE_FLAG) != SET)
+      ;
+    crm_usb_clock_source_select(CRM_USB_CLOCK_SOURCE_PLLU);
+    otg_global = OTG2_GLOBAL;
+    otg_global->gccfg_bit.vbusig = TRUE;
+    NVIC_SetPriority(OTGHS_IRQn, 0);
+  }
+}
+
+static void board_usb_watch(void) {
+  static uint32_t since;
+  static uint8_t state; // 0 not started, 1 waiting, 2 done
+  if (state == 2 || !board_hext_ok)
+    return;
+  if (state == 0) {
+    since = timer_read();
+    state = 1;
+    return;
+  }
+  if (tud_connected()) {
+    board_usb_try[0] = 0;
+    state = 2;
+  } else if (timer_elapsed(since) > 2000) {
+    board_usb_try[0] = BOARD_USB_TRY_MAGIC;
+    board_usb_try[1] = board_rhport ^ 1u;
+    NVIC_SystemReset();
+  }
+}
+#else
 static void board_usb_init(void) {
 #if defined(BOARD_USB_FS)
   board_reduce_power_consumption();
@@ -157,6 +303,7 @@ static void board_usb_init(void) {
   NVIC_SetPriority(OTGHS_IRQn, 0);
 #endif
 }
+#endif
 
 static void board_bootloader_jump(void) {
   volatile const uint32_t *bootloader_vector =
@@ -215,7 +362,11 @@ void board_error_handler(void) {
     ;
 }
 
-void board_task(void) {}
+void board_task(void) {
+#if defined(SOUL_AT32_UNIVERSAL)
+  board_usb_watch();
+#endif
+}
 
 void board_reset(void) { NVIC_SystemReset(); }
 

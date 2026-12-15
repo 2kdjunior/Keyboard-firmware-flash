@@ -1,0 +1,414 @@
+// Soul AT32 screens: the chip's recovery mode (save the whole chip, install
+// Soul AT32, put the saved copy back) and the key finder wizard.
+//
+// ctx: { $, status(text, kind), desktop, flashShow(on, title, frac, text),
+//        setBusy(on), connectSoul(), sleepMs(ms) }
+import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
+import { At32Finder, FinderError } from "./at32finder.mjs";
+import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
+import { shapeKeys, SHAPE_IDS, shapeName, keyPos } from "./at32layouts.mjs";
+import { FIRMWARE_AT32 } from "./devices.mjs";
+
+const STOCK_KEY = "soulhe-at32-stock";        // the newest whole-chip copy (base64)
+const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when }
+const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+async function sha256(bytes) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return [...h].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function createAt32UI(ctx) {
+  const { $, status, desktop } = ctx;
+  // The whole-chip copy read in THIS session: Soul only goes on after one
+  let session = null; // { bytes, size, kind, sha, name }
+  let dfuBusy = false;
+
+  //--------------------------------------------------------------------
+  // Recovery mode
+  //--------------------------------------------------------------------
+  const isDfu = (d) => d.vendorId === ARTERY_DFU.vendorId && d.productId === ARTERY_DFU.productId;
+  async function recoveryDevices() {
+    if (!("usb" in navigator)) return [];
+    try { return (await navigator.usb.getDevices()).filter(isDfu); } catch { return []; }
+  }
+  function savedCopy() {
+    try {
+      const t = localStorage.getItem(STOCK_KEY);
+      return t ? { bytes: unb64(t), ...JSON.parse(localStorage.getItem(STOCK_META) || "{}") } : null;
+    } catch { return null; }
+  }
+  function keepCopy(c) {
+    try {
+      localStorage.setItem(STOCK_KEY, b64(c.bytes));
+      localStorage.setItem(STOCK_META, JSON.stringify({ name: c.name, size: c.size, kind: c.kind, sha: c.sha, when: c.when }));
+    } catch { /* full: the Documents copy still exists */ }
+  }
+
+  async function render() {
+    const box = $("at32rec");
+    if (!box) return 0;
+    const list = await recoveryDevices();
+    box.innerHTML = "";
+    if (!list.length) {
+      if (!desktop && "usb" in navigator) {
+        box.innerHTML = `<div class="row"><button id="at32find">Find a keyboard in recovery mode…</button></div>`;
+        $("at32find").addEventListener("click", async () => {
+          try { await navigator.usb.requestDevice({ filters: [ARTERY_DFU] }); } catch { /* closed */ }
+          render();
+        });
+      }
+      return 0;
+    }
+    for (const dev of list) box.appendChild(card(dev));
+    return list.length;
+  }
+
+  function card(dev) {
+    const div = document.createElement("div");
+    div.className = "dev recovery";
+    const saved = savedCopy();
+    const fromSession = session ? `Saved this time: ${esc(session.name)} (${session.size / 1024} KB, ${esc(session.kindText)})` : "";
+    div.innerHTML = `<h4>Keyboard in recovery mode (Artery chip)</h4>
+      <div class="st">The chip's own recovery mode is waiting. You can let go of the BOOT pad now.</div>
+      <small>USB 2E3C:DF11 · built into the chip, so nothing done here can remove it</small>
+      <small id="at32recinfo">${fromSession || (saved ? `Last whole-chip copy: ${esc(saved.name || "")} (${(saved.size || saved.bytes.length) / 1024} KB)` : "No whole-chip copy saved yet.")}</small>
+      <ol class="note" style="margin:8px 0 0 18px;padding:0">
+        <li>Save the whole chip: the stock firmware, its settings and key calibration. Soul only goes on after this.</li>
+        <li>Install Soul AT32. The keyboard restarts with Soul, and the key finder opens.</li>
+      </ol>
+      <div class="row" style="margin-top:8px"></div>`;
+    const row = div.querySelector(".row");
+    const add = (text, fn, primary = false, enabled = true) => {
+      const b = document.createElement("button");
+      b.textContent = text; if (primary) b.className = "primary"; b.disabled = !enabled;
+      b.addEventListener("click", () => fn(dev).catch((e) => { dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false); status(e.message, "bad"); render(); }));
+      row.appendChild(b);
+    };
+    add("1. Save the whole chip", saveChip, !session);
+    add(`2. Install Soul AT32 ${FIRMWARE_AT32.version}`, installSoul, !!session, !!session);
+    add(saved || session ? "Put the saved copy back" : "Put a saved copy back…", putBack);
+    if (saved || session) add("Put another copy back…", (d) => putBack(d, true));
+    if (desktop?.installRecoveryDriver) add("Install the recovery driver", installDriver);
+    return div;
+  }
+
+  async function openDfu(dev) {
+    const dfu = new Dfu(dev);
+    try {
+      await dfu.open();
+    } catch (e) {
+      const driver = desktop?.installRecoveryDriver ? " Press Install the recovery driver (Windows needs it once), then unplug and replug the keyboard with the BOOT pad held." : "";
+      throw new Error(`Could not open the recovery mode (${e.message}).${driver}`);
+    }
+    return dfu;
+  }
+
+  async function installDriver() {
+    status("Installing the recovery driver. Windows asks for permission once.");
+    const r = await desktop.installRecoveryDriver();
+    status(r.ok ? "Recovery driver installed. Unplug the keyboard and plug it back in with the BOOT pad held." : `The driver installer stopped (code ${r.code}).`, r.ok ? "ok" : "bad");
+  }
+
+  async function readAll(dfu, title) {
+    const size = dfu.layout.size;
+    const read = async (pass) => dfu.read(0x08000000, size, (f) => ctx.flashShow(true, title, (pass + f) / 2, `Reading ${pass + 1} of 2: ${Math.round(f * 100)}%`));
+    let a;
+    try { a = await read(0); } catch (e) {
+      if (e.locked) throw new Error("The chip refuses to be read: its memory is locked. Nothing was changed, and Soul will not go on this keyboard (its stock firmware could not be saved).");
+      throw e;
+    }
+    const b = await read(1);
+    if (!same(a, b)) throw new Error("Two reads of the chip came back different. Nothing was changed. Try another USB port or cable.");
+    return a;
+  }
+
+  async function saveChip(dev) {
+    if (dfuBusy) return;
+    dfuBusy = true; ctx.setBusy(true);
+    const dfu = await openDfu(dev);
+    const bytes = await readAll(dfu, "Saving the whole chip");
+    const what = describeDump(bytes);
+    if (what.kind === "empty") {
+      dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
+      throw new Error(`${what.text} Nothing was saved, and Soul will not be installed from here.`);
+    }
+    const sha = await sha256(bytes);
+    const when = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
+    const name = `AT32-${what.kind}-${bytes.length / 1024}KB-${when}.bin`;
+    let where = "";
+    if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", name, bytes).catch(() => "");
+    else download(name, bytes);
+    session = { bytes, size: bytes.length, kind: what.kind, kindText: what.text, sha, name };
+    keepCopy({ ...session, when });
+    dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
+    status(`Saved the whole chip (${bytes.length / 1024} KB, read twice and matched). ${what.text}${where ? ` Kept in ${where}.` : " Kept in your downloads."} Now press Install Soul AT32.`, "ok");
+    render();
+  }
+
+  function download(name, bytes) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+
+  async function writeVerify(dfu, image, title) {
+    await dfu.write(0x08000000, image, (f) => ctx.flashShow(true, title, f * 0.8, `Writing ${Math.round(f * 100)}%`));
+    const back = await dfu.read(0x08000000, image.length, (f) => ctx.flashShow(true, title, 0.8 + f * 0.2, `Checking ${Math.round(f * 100)}%`));
+    if (!same(back, image)) throw new Error("The chip does not hold what was written. It is still in recovery mode: put the saved copy back.");
+  }
+
+  async function installSoul(dev) {
+    if (!session) throw new Error("Save the whole chip first.");
+    if (!confirm(`Install Soul AT32 ${FIRMWARE_AT32.version}?\n\nThe chip's own program is replaced. The copy you just saved (${session.name}) puts it back with one button, from this same recovery mode.\n\nAfter it restarts, the key finder asks you to press every key once.`)) return;
+    dfuBusy = true; ctx.setBusy(true);
+    const fw = desktop ? await desktop.readBundled(FIRMWARE_AT32.file) : new Uint8Array(await (await fetch(FIRMWARE_AT32.file)).arrayBuffer());
+    const dfu = await openDfu(dev);
+    const size = FIRMWARE_AT32.kb * 1024;
+    if (dfu.layout.size < size) throw new Error(`This chip has ${dfu.layout.size / 1024} KB; Soul AT32 needs ${FIRMWARE_AT32.kb} KB. Nothing was written.`);
+    // Soul, then blank up to 128 KB: the wiring page and settings area start empty
+    const image = new Uint8Array(size).fill(0xff);
+    image.set(fw.subarray(0, size));
+    await writeVerify(dfu, image, `Installing Soul AT32 ${FIRMWARE_AT32.version}`);
+    ctx.flashShow(true, `Installing Soul AT32 ${FIRMWARE_AT32.version}`, 1, "Starting Soul");
+    await dfu.leave();
+    dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
+    status("Soul AT32 is on. If the keyboard does not show up within a few seconds, unplug it and plug it back in (without the BOOT pad).", "ok");
+    await ctx.sleepMs(1500);
+    await ctx.connectSoul();
+    render();
+  }
+
+  async function putBack(dev, pick = false) {
+    let copy = !pick ? session || savedCopy() : null;
+    if (!copy) copy = await pickCopy();
+    if (!copy) return;
+    const bytes = copy.bytes;
+    const dfu = await openDfu(dev);
+    if (bytes.length !== dfu.layout.size)
+      throw new Error(`That copy is ${bytes.length / 1024} KB but this chip holds ${dfu.layout.size / 1024} KB: it is from a different keyboard. Nothing was written.`);
+    const what = describeDump(bytes);
+    if (!confirm(`Put this copy back on the chip?\n\n${copy.name || "chosen file"}\n${what.text}\n\nEverything on the chip now is replaced.`)) return;
+    dfuBusy = true; ctx.setBusy(true);
+    await writeVerify(dfu, bytes, "Putting the saved copy back");
+    await dfu.leave();
+    dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
+    status("Done: the saved copy is back on the chip. Unplug the keyboard and plug it back in (without the BOOT pad).", "ok");
+    render();
+  }
+
+  function pickCopy() {
+    return new Promise((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file"; input.accept = ".bin";
+      input.onchange = async () => {
+        const f = input.files[0];
+        resolve(f ? { bytes: new Uint8Array(await f.arrayBuffer()), name: f.name } : null);
+      };
+      input.click();
+    });
+  }
+
+  //--------------------------------------------------------------------
+  // Key finder
+  //--------------------------------------------------------------------
+  let fs = null; // finder state
+
+  async function onSoul(kb) {
+    const finder = new At32Finder(kb, { log: (t) => console.debug("[finder]", t) });
+    const info = await finder.info();
+    if (info.state === 1) {
+      const blk = decodeBlock(await finder.readBlock());
+      if (!blk || !blk.checkOk) throw new Error("The keyboard's wiring block is damaged. Forget the wiring and run the key finder again.");
+      hideFinder();
+      return { setUp: true, board: boardFromAt32(blk), info, finder };
+    }
+    showFinder(finder, info);
+    return { setUp: false, info, finder };
+  }
+
+  function boardFromAt32(blk) {
+    const rows = [];
+    blk.keyPos.forEach((p, k) => { (rows[p[2]] ||= []).push({ k, x: p[0] / 4, w: p[1] / 4 }); });
+    const layout = rows.filter(Boolean).map((row) => {
+      row.sort((a, b) => a.x - b.x);
+      let x = 0;
+      return row.map((p) => {
+        const e = { key: p.k };
+        const gap = Math.round((p.x - x) * 100) / 100;
+        if (gap > 0) e.x = gap;
+        if (p.w !== 1) e.w = p.w;
+        x = p.x + p.w;
+        return e;
+      });
+    });
+    const pairs = [[blk.keys.a, blk.keys.d], [blk.keys.w, blk.keys.s]].filter(([a, b]) => a < blk.numKeys && b < blk.numKeys);
+    const trns = new Array(blk.numKeys).fill(1);
+    return {
+      name: blk.name || "Soul AT32", numKeys: blk.numKeys, layout, pairs, generic: true, at32: true,
+      defaultKeymap: [blk.keymap[0], blk.keymap[1], trns, trns], stockSlot: null, stockPid: blk.stockPid,
+    };
+  }
+
+  function hideFinder() { $("finderbox")?.classList.add("hidden"); fs = null; }
+
+  function showFinder(finder, info) {
+    const box = $("finderbox");
+    fs = { finder, info, keys: [], shape: null, list: [], i: 0, extras: 0, abort: null };
+    box.classList.remove("hidden");
+    box.innerHTML = `<h4>Set up this keyboard: the key finder</h4>
+      <p class="note" style="margin:0">Soul AT32 is running, but it does not know this keyboard's wiring yet, so no key works. The finder learns it: first it watches the board for a minute (don't touch it), then you press each key once, all the way down.</p>
+      <div class="row" style="margin-top:8px">
+        <label for="fshape" style="width:auto">Keyboard shape</label>
+        <select id="fshape" style="width:auto;min-width:190px">${SHAPE_IDS.map((id) => `<option value="${id}">${esc(shapeName(id))}</option>`).join("")}</select>
+        <label for="fname" style="width:auto">Name</label>
+        <input id="fname" value="My keyboard" maxlength="31" style="width:180px">
+        <button id="fstart" class="primary">Start</button>
+      </div>
+      <div id="fstage" class="hidden" style="margin-top:10px">
+        <div class="bar"><i id="fbar"></i></div>
+        <p id="fask" style="font-size:18px;margin:6px 0"></p>
+        <div id="fpic" style="position:relative;margin:8px 0"></div>
+        <div class="row">
+          <button id="fskip">My keyboard has no such key</button>
+          <button id="fback">Back one key</button>
+          <button id="ffinish" class="primary hidden">Finish and save</button>
+          <button id="fstop">Stop</button>
+        </div>
+        <p class="note" id="fnote"></p>
+      </div>`;
+    $("fstart").addEventListener("click", () => startFinder().catch(finderFail));
+    $("fskip").addEventListener("click", () => { if (fs) { fs.skip = true; fs.abort?.abort(); } });
+    $("fback").addEventListener("click", () => { if (fs) { fs.back = true; fs.abort?.abort(); } });
+    $("ffinish").addEventListener("click", () => { if (fs) { fs.finish = true; fs.abort?.abort(); } });
+    $("fstop").addEventListener("click", () => { if (fs) { fs.stop = true; fs.abort?.abort(); } });
+    status("Soul AT32 is on the keyboard. Run the key finder to set it up.", "ok");
+  }
+
+  function finderFail(e) {
+    ctx.setBusy(false);
+    $("fbar") && ($("fbar").style.width = "0");
+    if (e instanceof FinderError && e.message === "stopped") { status("Key finder stopped. Nothing was written.", ""); $("fstage")?.classList.add("hidden"); $("fstart").disabled = false; return; }
+    status(`${e.message}`, "bad");
+    if ($("fask")) $("fask").textContent = e instanceof FinderError ? "The finder stopped: " + e.message : "Something went wrong: " + e.message;
+    $("fstart").disabled = false;
+  }
+
+  function drawPic() {
+    const el = $("fpic"), U = 34;
+    if (!el || !fs) return;
+    let maxX = 0, maxY = 0;
+    el.innerHTML = fs.list.map((k, i) => {
+      const done = fs.keys.find((f) => f.index === i), skipped = fs.skipped.has(i);
+      maxX = Math.max(maxX, (k.x + k.w) * U); maxY = Math.max(maxY, (k.y + 1) * U);
+      const bg = i === fs.i ? "var(--accent)" : done ? "#2f5a41" : skipped ? "#2a2d35" : "#171a21";
+      return `<div title="${esc(k.label)}" style="position:absolute;left:${k.x * U}px;top:${k.y * U}px;width:${k.w * U - 3}px;height:${U - 3}px;border:1px solid var(--line);border-radius:5px;background:${bg};font-size:10px;display:flex;align-items:center;justify-content:center;color:${skipped ? "var(--dim)" : "var(--text)"}">${esc(k.label)}</div>`;
+    }).join("");
+    el.style.height = maxY + "px"; el.style.width = maxX + "px";
+  }
+
+  async function startFinder() {
+    $("fstart").disabled = true;
+    $("fstage").classList.remove("hidden");
+    fs.shape = $("fshape").value;
+    fs.list = shapeKeys(fs.shape);
+    fs.keys = []; fs.skipped = new Set(); fs.i = 0;
+    drawPic();
+    $("fask").textContent = "Watching the board. Don't touch the keys.";
+    const res = await fs.finder.discover((text, frac) => { $("fbar").style.width = Math.round(frac * 100) + "%"; $("fnote").textContent = text; });
+    $("fnote").textContent = `Found ${res.sensors.length} sensor input${res.sensors.length === 1 ? "" : "s"}${res.plan.addr.length ? `, ${res.plan.addr.length} select pins` : ""}${res.plan.clock !== 255 ? ", a column counter" : ""}.`;
+    await keyLoop();
+  }
+
+  async function keyLoop() {
+    const total = fs.list.length;
+    for (;;) {
+      if (fs.i >= total) {
+        $("fask").innerHTML = `All keys done. Press any key the picture did not have (it is added at the bottom), or press <b>Finish and save</b>.`;
+        $("ffinish").classList.remove("hidden");
+      } else {
+        const k = fs.list[fs.i];
+        $("fask").innerHTML = `Press <b>${esc(k.label)}</b> all the way down, then let go.`;
+        if (fs.keys.length >= 1) $("ffinish").classList.remove("hidden");
+      }
+      $("fbar").style.width = Math.round((Math.min(fs.i, total) / total) * 100) + "%";
+      drawPic();
+      fs.abort = new AbortController();
+      fs.skip = fs.back = fs.finish = fs.stop = false;
+      let got = null;
+      try { got = await fs.finder.waitForKey({ signal: fs.abort.signal }); } catch (e) {
+        if (!(e instanceof FinderError) || e.message !== "stopped") throw e;
+      }
+      if (fs.stop) throw new FinderError("stopped");
+      if (fs.finish) return finish();
+      if (fs.back) {
+        if (fs.i > 0) { fs.i--; fs.skipped.delete(fs.i); fs.keys = fs.keys.filter((x) => x.index !== fs.i); }
+        continue;
+      }
+      if (fs.skip) { if (fs.i < total) { fs.skipped.add(fs.i); fs.i++; } continue; }
+      if (!got) continue;
+      const taken = fs.keys.find((x) => x.site === got.site);
+      if (taken) {
+        $("fnote").textContent = `That was ${taken.label} again (already found). ${fs.i < total ? `Press ${fs.list[fs.i].label}.` : ""}`;
+        continue;
+      }
+      if (fs.i < total) {
+        const k = fs.list[fs.i];
+        fs.keys.push({ ...k, site: got.site, delta: got.delta, pos: keyPos(k) });
+        $("fnote").textContent = `${k.label}: found (place ${siteStep(got.site)}.${siteAddr(got.site)}.${siteInput(got.site)}).`;
+        fs.i++;
+      } else {
+        fs.extras++;
+        const maxY = Math.max(...fs.list.map((k) => k.y)) + 1;
+        const k = { label: `Extra ${fs.extras}`, code: 0, fn: 1, x: fs.extras - 1, w: 1, y: maxY, index: total + fs.extras };
+        fs.list.push(k);
+        fs.keys.push({ ...k, site: got.site, delta: got.delta, pos: keyPos(k) });
+        $("fnote").textContent = `Extra key ${fs.extras} added. Set what it types on the Keymap page afterwards.`;
+      }
+    }
+  }
+
+  async function finish() {
+    if (!fs.keys.length) throw new FinderError("No keys were found.");
+    ctx.setBusy(true);
+    $("fask").textContent = "Checking the fastest safe scan speed and saving.";
+    const travel = Math.min(...fs.keys.map((k) => Math.abs(k.delta)));
+    const timing = await fs.finder.tuneTiming(fs.keys.map((k) => k.site), travel);
+    const block = fs.finder.buildBlock(fs.keys, { name: $("fname").value || "My keyboard", timing });
+    await fs.finder.commit(block);
+    try { await fs.finder.kb.cmd(1); } catch { /* restarting */ }   // libhmk COMMAND_REBOOT
+    ctx.setBusy(false);
+    $("fask").textContent = "Saved. The keyboard restarts with its keys working.";
+    status(`Key finder done: ${fs.keys.length} keys saved on the keyboard. Reconnecting…`, "ok");
+    hideFinder();
+    await ctx.sleepMs(2000);
+    await ctx.connectSoul();
+  }
+
+  // Soul AT32 card actions (Home page, keyboard connected and set up)
+  async function forget(kb) {
+    if (!confirm("Forget this keyboard's wiring and run the key finder again?\n\nNo key works until the finder is done. Your Soul settings are reset.")) return;
+    const f = new At32Finder(kb);
+    await f.forget();
+    showFinder(f, await f.info());
+  }
+
+  async function toRecovery(kb) {
+    if (!confirm("Restart the keyboard in its chip's recovery mode?\n\nThere you can put the saved whole-chip copy back. The keyboard stops typing until something is installed again.")) return;
+    try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
+    await ctx.sleepMs(2000);
+    render();
+  }
+
+  if ("usb" in navigator) {
+    navigator.usb.addEventListener("connect", () => setTimeout(render, 300));
+    navigator.usb.addEventListener("disconnect", () => setTimeout(render, 300));
+  }
+
+  return { render, onSoul, forget, toRecovery, boardFromAt32, get session() { return session; } };
+}

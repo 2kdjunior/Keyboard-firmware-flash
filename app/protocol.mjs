@@ -77,6 +77,7 @@ export class Keyboard {
       bumpTrips: r[14] | (r[15] << 8), bumpActive: !!r[16], ultraPoint: r[17],
       travelUm: r[18] | (r[19] << 8),
       boardBlock: r[20] === 1, // Soul V1 build: keys come from the board block (boardBlock())
+      at32: r[20] === 2, // Soul AT32 build: wiring from the key finder (at32finder.mjs)
       // 2.06: Lowest point mode, Quick Stop, Multi-tap, unfired strokes
       gameKeys: r[21] === 1,
     };
