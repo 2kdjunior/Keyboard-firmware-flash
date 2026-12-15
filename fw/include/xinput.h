@@ -104,3 +104,10 @@ void xinput_process(uint8_t key);
  * @return None
  */
 void xinput_task(void);
+
+/**
+ * @brief Whether the host has set up the XInput gamepad
+ *
+ * @return true once the gamepad endpoints are open
+ */
+bool xinput_is_active(void);

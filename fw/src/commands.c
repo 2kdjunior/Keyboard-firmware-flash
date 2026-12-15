@@ -258,6 +258,11 @@ static void command_process(void) {
     if (p->profile == eeconfig->current_profile)
       advanced_key_clear();
     success = eeconfig_reset_profile(p->profile);
+#if defined(SOUL_SETTINGS_OFFSET)
+    // The profile's Soul tables too (per-key settings, Lowest point mode,
+    // Quick Stop, Multi-tap)
+    success &= soul_profile_reset(p->profile);
+#endif
     if (p->profile == eeconfig->current_profile)
       layout_load_advanced_keys();
     break;
@@ -272,6 +277,11 @@ static void command_process(void) {
       advanced_key_clear();
     success = EECONFIG_WRITE(profiles[p->profile],
                              &eeconfig->profiles[p->src_profile]);
+#if defined(SOUL_SETTINGS_OFFSET)
+    // The profile's Soul tables too (per-key settings, Lowest point mode,
+    // Quick Stop, Multi-tap)
+    success &= soul_profile_copy(p->src_profile, p->profile);
+#endif
     if (p->profile == eeconfig->current_profile)
       layout_load_advanced_keys();
     break;

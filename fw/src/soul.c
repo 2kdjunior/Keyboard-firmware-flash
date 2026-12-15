@@ -171,6 +171,48 @@ bool soul_reset(void) {
   return ok;
 }
 
+// Quick Stop and Multi-tap of the current profile start over before its
+// tables change
+static void soul_profile_changing(uint8_t profile) {
+  if (profile == eeconfig->current_profile && soul_layout_reset())
+    hid_send_reports();
+}
+
+bool soul_profile_copy(uint8_t from, uint8_t to) {
+  if (from >= NUM_PROFILES || to >= NUM_PROFILES)
+    return false;
+  if (from == to)
+    return true;
+  soul_profile_changing(to);
+  bool ok = true;
+  ok &= SOUL_WRITE(keys[to], soul_settings->keys[from],
+                   sizeof(soul_settings->keys[from]));
+  ok &= SOUL_WRITE(lowest[to], &soul_settings->lowest[from], 1);
+  ok &= SOUL_WRITE(qstop[to], &soul_settings->qstop[from], 1);
+  ok &= SOUL_WRITE(qstop_ms[to], &soul_settings->qstop_ms[from], 1);
+  ok &= SOUL_WRITE(multi[to], soul_settings->multi[from],
+                   sizeof(soul_settings->multi[from]));
+  return ok;
+}
+
+bool soul_profile_reset(uint8_t profile) {
+  static const soul_key_t def = SOUL_KEY_DEFAULT;
+  if (profile >= NUM_PROFILES)
+    return false;
+  soul_profile_changing(profile);
+  bool ok = true;
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    ok &= SOUL_WRITE(keys[profile][i], &def, sizeof(def));
+  const uint8_t off = 0, ms = SOUL_QSTOP_DEFAULT_MS;
+  ok &= SOUL_WRITE(lowest[profile], &off, 1);
+  ok &= SOUL_WRITE(qstop[profile], &off, 1);
+  ok &= SOUL_WRITE(qstop_ms[profile], &ms, 1);
+  soul_multi_t none[SOUL_NUM_MULTI];
+  memset(none, 255, sizeof(none));
+  ok &= SOUL_WRITE(multi[profile], none, sizeof(none));
+  return ok;
+}
+
 void soul_init(void) {
   soul_settings = (const soul_settings_t *)&wl_cache[SOUL_SETTINGS_OFFSET];
   kp_init(&soul_kp);
@@ -257,6 +299,36 @@ static bool qs_down[SOUL_NUM_PAIRS][2];
 static uint32_t qs_since[SOUL_NUM_PAIRS][2];
 uint16_t soul_qstop_count;
 
+/**
+ * @brief End a Quick Stop tap now
+ *
+ * The tapped keycode is taken out of the report unless the layout holds it
+ * (the key pressed for real, or the side a SOCD lets through).
+ *
+ * @param p Pair slot
+ *
+ * @return true if the report changed
+ */
+static bool soul_qstop_end(uint32_t p) {
+  bool changed = false;
+  if (qs[p].on) {
+    if (!layout_keycode_held(qs[p].keycode))
+      hid_keycode_remove(qs[p].keycode);
+    qs[p].on = false;
+    changed = true;
+  }
+  return changed;
+}
+
+static bool soul_qstop_reset(void) {
+  bool changed = false;
+  for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++) {
+    changed |= soul_qstop_end(p);
+    qs_down[p][0] = qs_down[p][1] = false;
+  }
+  return changed;
+}
+
 static bool soul_qstop_task(void) {
   const uint8_t prof = eeconfig->current_profile;
   const uint8_t mask = soul_settings->qstop[prof];
@@ -264,17 +336,11 @@ static bool soul_qstop_task(void) {
   bool changed = false;
   for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++) {
     const uint8_t k[2] = {soul_settings->pairs[p][0], soul_settings->pairs[p][1]};
-    if (qs[p].on) {
-      // Ends after its time, or at once when the let-go key comes back down;
-      // a tapped key you are now holding yourself stays down
-      if ((int32_t)(now - qs[p].until_us) >= 0 ||
-          key_matrix[qs[p].released].is_pressed) {
-        if (!key_matrix[qs[p].tapped].is_pressed)
-          hid_keycode_remove(qs[p].keycode);
-        qs[p].on = false;
-        changed = true;
-      }
-    }
+    // Ends after its time, or at once when the let-go key comes back down;
+    // a tapped key you are now holding yourself stays down
+    if (qs[p].on && ((int32_t)(now - qs[p].until_us) >= 0 ||
+                     key_matrix[qs[p].released].is_pressed))
+      changed |= soul_qstop_end(p);
     if (k[0] >= NUM_KEYS || k[1] >= NUM_KEYS) {
       qs_down[p][0] = qs_down[p][1] = false;
       continue;
@@ -290,8 +356,13 @@ static bool soul_qstop_task(void) {
       if ((mask & (1u << p)) && !qs[p].on && qs_down[p][i] && !down[i] &&
           !down[o] && now - qs_since[p][i] >= SOUL_QSTOP_HELD_US &&
           layout_current_layer() == 0) {
-        const uint8_t kc = layout_current_keycode(k[o]);
-        if (kc != KC_NO && kc != KC_TRANSPARENT) {
+        // What the other key sends, WASD swap included. A key with an
+        // advanced key other than its SOCD (Null Bind) does not send its
+        // keycode, so it gets no stop.
+        const uint8_t ak = layout_advanced_key_type(0, k[o]);
+        const uint8_t kc = layout_key_output(k[o]);
+        if ((ak == AK_TYPE_NONE || ak == AK_TYPE_NULL_BIND) &&
+            KC_A <= kc && kc <= KC_RIGHT_GUI) {
           uint32_t ms = soul_settings->qstop_ms[prof];
           ms = ms ? M_MIN(ms, SOUL_QSTOP_MAX_MS) : SOUL_QSTOP_DEFAULT_MS;
           hid_keycode_add(kc);
@@ -315,6 +386,8 @@ static bool soul_qstop_task(void) {
 // Multi-tap: one press of the key sends it several times (picking up loot).
 // The key's own press is the first; the extra ones follow `gap_ms` apart
 // whether the key is still held or not, and it ends as the key really is.
+// Only plain keys: a key with an advanced key on the base layer (a SOCD pair
+// key, Dynamic Keystroke, ...) gets no Multi-tap.
 //--------------------------------------------------------------------+
 
 static struct {
@@ -327,6 +400,35 @@ static struct {
   uint32_t next_us;
 } mt[SOUL_NUM_MULTI];
 static bool mt_was[SOUL_NUM_MULTI];
+
+/**
+ * @brief End a Multi-tap now, leaving its keycode as the layout has it
+ *
+ * @param i Multi-tap slot
+ *
+ * @return true if the report changed
+ */
+static bool soul_multi_end(uint32_t i) {
+  if (!mt[i].on)
+    return false;
+  if (layout_keycode_held(mt[i].keycode)) {
+    if (!mt[i].down)
+      hid_keycode_add(mt[i].keycode);
+  } else if (mt[i].down)
+    hid_keycode_remove(mt[i].keycode);
+  mt[i].on = false;
+  return true;
+}
+
+static bool soul_multi_reset(void) {
+  bool changed = false;
+  for (uint32_t i = 0; i < SOUL_NUM_MULTI; i++) {
+    changed |= soul_multi_end(i);
+    // A key held now needs a new press to start one
+    mt_was[i] = true;
+  }
+  return changed;
+}
 
 static bool soul_multi_task(void) {
   const uint8_t prof = eeconfig->current_profile;
@@ -345,18 +447,18 @@ static bool soul_multi_task(void) {
           hid_keycode_remove(mt[i].keycode);
         mt[i].left--;
         mt[i].next_us = now + mt[i].gap_ms * 1000u;
-      } else {
+        changed = true;
+      } else
         // Done: leave the key as it really is
-        if (!key_matrix[mt[i].key].is_pressed)
-          hid_keycode_remove(mt[i].keycode);
-        mt[i].on = false;
-      }
-      changed = true;
+        changed |= soul_multi_end(i);
     }
     if (used && pressed && !mt_was[i] && !mt[i].on &&
-        layout_current_layer() == 0) {
-      const uint8_t kc = layout_current_keycode(m->key);
-      if (kc != KC_NO && kc != KC_TRANSPARENT) {
+        layout_current_layer() == 0 &&
+        layout_advanced_key_type(0, m->key) == AK_TYPE_NONE) {
+      // The keycode the layout registered for this press (WASD swap
+      // included); none when the press was not taken (key lock, gamepad)
+      const uint8_t kc = layout_active_keycode(m->key);
+      if (KC_A <= kc && kc <= KC_RIGHT_GUI) {
         mt[i].on = true;
         mt[i].down = true; // the key's own press
         mt[i].key = m->key;
@@ -368,6 +470,12 @@ static bool soul_multi_task(void) {
     }
     mt_was[i] = pressed;
   }
+  return changed;
+}
+
+bool soul_layout_reset(void) {
+  bool changed = soul_qstop_reset();
+  changed |= soul_multi_reset();
   return changed;
 }
 
@@ -728,6 +836,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
              pairs[p][0] == pairs[p][1]) &&
             !(pairs[p][0] == 255 && pairs[p][1] == 255))
           return false;
+      // Quick Stop follows the pair slots: start over with the new keys
+      if (soul_qstop_reset())
+        hid_send_reports();
       if (!SOUL_WRITE(pairs, pairs, sizeof(pairs)))
         return false;
       soul_load_pairs();
@@ -914,6 +1025,8 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
           if (m[j].key == m[i].key)
             return false;
       }
+      if (profile == eeconfig->current_profile && soul_multi_reset())
+        hid_send_reports();
       if (!SOUL_WRITE(multi[profile], m, sizeof(m)))
         return false;
     }

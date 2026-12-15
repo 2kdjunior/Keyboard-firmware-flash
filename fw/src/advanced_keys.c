@@ -27,6 +27,7 @@ static advanced_key_state_t ak_states[NUM_ADVANCED_KEYS];
 static void advanced_key_null_bind_reset_state(ak_state_null_bind_t *state) {
   state->is_pressed[0] = state->is_pressed[1] = false;
   state->keycodes[0] = state->keycodes[1] = KC_NO;
+  state->last_pressed = 0;
 }
 
 static void advanced_key_null_bind(const advanced_key_event_t *event) {
@@ -38,12 +39,16 @@ static void advanced_key_null_bind(const advanced_key_event_t *event) {
       CURRENT_PROFILE.advanced_keys[event->ak_index].key,
       null_bind->secondary_key,
   };
+  if (keys[0] >= NUM_KEYS || keys[1] >= NUM_KEYS)
+    return;
+
   const uint8_t index = event->key == keys[0] ? 0 : 1;
 
   // Update the active keycodes
   switch (event->type) {
   case AK_EVENT_TYPE_PRESS:
     state->keycodes[index] = event->keycode;
+    state->last_pressed = index;
     break;
 
   case AK_EVENT_TYPE_RELEASE:
@@ -63,50 +68,84 @@ static void advanced_key_null_bind(const advanced_key_event_t *event) {
       state->keycodes[0] != KC_NO,
       state->keycodes[1] != KC_NO,
   };
-  if (is_pressed[0] & is_pressed[1]) {
+  if (is_pressed[0] && is_pressed[1]) {
     // Both keys are pressed so we perform the Null Bind resolution.
+    const uint8_t last = state->last_pressed & 1;
     if ((null_bind->bottom_out_point > 0) &&
-        ((key_matrix[keys[0]].distance >= null_bind->bottom_out_point) &
-         (key_matrix[keys[1]].distance >= null_bind->bottom_out_point)))
+        (key_matrix[keys[0]].distance >= null_bind->bottom_out_point) &&
+        (key_matrix[keys[1]].distance >= null_bind->bottom_out_point)) {
       // Input on both bottom out is enabled and both keys are bottomed out so
       // we register both keys.
       is_pressed[0] = is_pressed[1] = true;
-    else if (null_bind->behavior == NB_BEHAVIOR_DISTANCE) {
+    } else if (null_bind->behavior == NB_BEHAVIOR_DISTANCE) {
       // Always compare the distance, regardless of the event type. If there is
-      // a tie between the travel distances, the last pressed key is
-      // prioritized.
-      is_pressed[index] = key_matrix[keys[index]].distance >=
-                          key_matrix[keys[index ^ 1]].distance;
-      is_pressed[index ^ 1] = !is_pressed[index];
-    } else if (event->type == AK_EVENT_TYPE_PRESS) {
-      // Other behaviors only require comparison on press events.
-      is_pressed[index] =
-          (null_bind->behavior != NB_BEHAVIOR_NEUTRAL) &
-          ((null_bind->behavior == NB_BEHAVIOR_LAST) |
-           ((null_bind->behavior == NB_BEHAVIOR_PRIMARY) & (index == 0)) |
-           ((null_bind->behavior == NB_BEHAVIOR_SECONDARY) & (index == 1)));
-      // Only one key can be registered at a time except for the
-      // `NB_BEHAVIOR_NEUTRAL`.
-      is_pressed[index ^ 1] =
-          (null_bind->behavior != NB_BEHAVIOR_NEUTRAL) & !is_pressed[index];
+      // a tie between the travel distances (both bottomed out in a
+      // counter-strafe), the last pressed key is prioritized, whichever key's
+      // event this is.
+      const uint8_t d0 = key_matrix[keys[0]].distance;
+      const uint8_t d1 = key_matrix[keys[1]].distance;
+      if (d0 != d1) {
+        is_pressed[0] = d0 > d1;
+        is_pressed[1] = d1 > d0;
+      } else {
+        is_pressed[last] = true;
+        is_pressed[last ^ 1] = false;
+      }
     } else {
-      // No action is required for other event types.
-      is_pressed[0] = state->is_pressed[0];
-      is_pressed[1] = state->is_pressed[1];
+      // Every event applies the behavior, so lifting one key above the
+      // bottom out point while holding both goes back to one key.
+      switch (null_bind->behavior) {
+      case NB_BEHAVIOR_PRIMARY:
+        is_pressed[0] = true;
+        is_pressed[1] = false;
+        break;
+
+      case NB_BEHAVIOR_SECONDARY:
+        is_pressed[0] = false;
+        is_pressed[1] = true;
+        break;
+
+      case NB_BEHAVIOR_NEUTRAL:
+        is_pressed[0] = is_pressed[1] = false;
+        break;
+
+      case NB_BEHAVIOR_LAST:
+      default:
+        is_pressed[last] = true;
+        is_pressed[last ^ 1] = false;
+        break;
+      }
     }
   }
 
   // Update the key states. The only changes here are the results of the Null
-  // Bind resolution.
+  // Bind resolution. Releases go first so the report never has both keys.
   for (uint32_t i = 0; i < 2; i++) {
-    if (is_pressed[i] & !state->is_pressed[i]) {
-      layout_register(keys[i], state->keycodes[i]);
-      state->is_pressed[i] = true;
-    } else if (!is_pressed[i] & state->is_pressed[i]) {
+    if (!is_pressed[i] & state->is_pressed[i]) {
       layout_unregister(keys[i], state->keycodes[i]);
       state->is_pressed[i] = false;
     }
   }
+  for (uint32_t i = 0; i < 2; i++) {
+    if (is_pressed[i] & !state->is_pressed[i]) {
+      layout_register(keys[i], state->keycodes[i]);
+      state->is_pressed[i] = true;
+    }
+  }
+}
+
+bool advanced_key_null_bind_holds(uint8_t keycode) {
+  if (keycode == KC_NO)
+    return false;
+  for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
+    if (CURRENT_PROFILE.advanced_keys[i].type != AK_TYPE_NULL_BIND)
+      continue;
+    const ak_state_null_bind_t *state = &ak_states[i].null_bind;
+    for (uint32_t j = 0; j < 2; j++)
+      if (state->is_pressed[j] && state->keycodes[j] == keycode)
+        return true;
+  }
+  return false;
 }
 
 static void advanced_key_dynamic_keystroke_reset_state(
@@ -116,32 +155,19 @@ static void advanced_key_dynamic_keystroke_reset_state(
   state->is_bottomed_out = false;
 }
 
-static void advanced_key_dynamic_keystroke(const advanced_key_event_t *event) {
-  static deferred_action_t deferred_action = {0};
-
-  const dynamic_keystroke_t *dks =
-      &CURRENT_PROFILE.advanced_keys[event->ak_index].dynamic_keystroke;
-  ak_state_dynamic_keystroke_t *state =
-      &ak_states[event->ak_index].dynamic_keystroke;
-
-  const bool is_bottomed_out =
-      (key_matrix[event->key].distance >= dks->bottom_out_point);
-  uint8_t event_type = event->type;
-
-  if (is_bottomed_out & !state->is_bottomed_out)
-    event_type = AK_EVENT_TYPE_BOTTOM_OUT;
-  else if ((event_type != AK_EVENT_TYPE_RELEASE) & !is_bottomed_out &
-           state->is_bottomed_out)
-    // Key release is prioritized over release from bottom out.
-    event_type = AK_EVENT_TYPE_RELEASE_FROM_BOTTOM_OUT;
-  state->is_bottomed_out = is_bottomed_out;
-
-  if (event_type == AK_EVENT_TYPE_HOLD)
-    // Nothing to do for hold events
-    return;
-
-  // Disable Rapid Trigger when the key is bound with Dynamic Keystroke
-  matrix_disable_rapid_trigger(event->key, event_type != AK_EVENT_TYPE_RELEASE);
+/**
+ * @brief Run the DKS actions of one stage (press, bottom out, ...)
+ *
+ * @param dks Dynamic Keystroke configuration
+ * @param state Dynamic Keystroke state
+ * @param key Key index
+ * @param event_type Stage (`AK_EVENT_TYPE_PRESS` to `AK_EVENT_TYPE_RELEASE`)
+ *
+ * @return None
+ */
+static void advanced_key_dynamic_keystroke_stage(
+    const dynamic_keystroke_t *dks, ak_state_dynamic_keystroke_t *state,
+    uint8_t key, uint8_t event_type) {
   for (uint32_t i = 0; i < NUM_DYNAMIC_KEYSTROKE_MAX_BINDINGS; i++) {
     const uint8_t keycode = dks->keycodes[i];
     // We arrange the event types so that we can use the event type as an index
@@ -154,18 +180,21 @@ static void advanced_key_dynamic_keystroke(const advanced_key_event_t *event) {
 
     if (state->is_pressed[i]) {
       // All actions except for `DKS_ACTION_HOLD` require the key to be
-      // unregistered first if it was registered.
-      layout_unregister(event->key, keycode);
+      // unregistered first if it was registered. A press still waiting in the
+      // deferred queue is cancelled instead, or it would fire later and stay
+      // down (a quick tap of W or Shift).
+      if (!deferred_action_cancel(key, keycode, DEFERRED_ACTION_TYPE_PRESS))
+        layout_unregister(key, keycode);
       state->is_pressed[i] = false;
     }
 
     if ((action == DKS_ACTION_PRESS) | (action == DKS_ACTION_TAP)) {
       // The report may have been modified in the previous step so we defer
       // the actual DKS action to the next matrix scan.
-      deferred_action = (deferred_action_t){
+      const deferred_action_t deferred_action = {
           .type = action == DKS_ACTION_PRESS ? DEFERRED_ACTION_TYPE_PRESS
                                              : DEFERRED_ACTION_TYPE_TAP,
-          .key = event->key,
+          .key = key,
           .keycode = keycode,
       };
       state->is_pressed[i] = (deferred_action_push(&deferred_action) &
@@ -174,14 +203,56 @@ static void advanced_key_dynamic_keystroke(const advanced_key_event_t *event) {
   }
 }
 
+static void advanced_key_dynamic_keystroke(const advanced_key_event_t *event) {
+  const dynamic_keystroke_t *dks =
+      &CURRENT_PROFILE.advanced_keys[event->ak_index].dynamic_keystroke;
+  ak_state_dynamic_keystroke_t *state =
+      &ak_states[event->ak_index].dynamic_keystroke;
+
+  const bool is_bottomed_out =
+      (key_matrix[event->key].distance >= dks->bottom_out_point);
+  const bool was_bottomed_out = state->is_bottomed_out;
+
+  if (event->type == AK_EVENT_TYPE_RELEASE) {
+    // A release is always a release, never a bottom out (with a bottom out
+    // point of 0 every key is "bottomed out")
+    state->is_bottomed_out = false;
+    matrix_disable_rapid_trigger(event->key, false);
+    advanced_key_dynamic_keystroke_stage(dks, state, event->key,
+                                         AK_EVENT_TYPE_RELEASE);
+    return;
+  }
+
+  state->is_bottomed_out = is_bottomed_out;
+
+  if (event->type == AK_EVENT_TYPE_PRESS) {
+    // Disable Rapid Trigger when the key is bound with Dynamic Keystroke
+    matrix_disable_rapid_trigger(event->key, true);
+    advanced_key_dynamic_keystroke_stage(dks, state, event->key,
+                                         AK_EVENT_TYPE_PRESS);
+    if (is_bottomed_out & !was_bottomed_out)
+      // Pressed past the bottom out point in one scan: the press actions run
+      // first, then the bottom out ones
+      advanced_key_dynamic_keystroke_stage(dks, state, event->key,
+                                           AK_EVENT_TYPE_BOTTOM_OUT);
+    return;
+  }
+
+  // Hold event
+  if (is_bottomed_out & !was_bottomed_out)
+    advanced_key_dynamic_keystroke_stage(dks, state, event->key,
+                                         AK_EVENT_TYPE_BOTTOM_OUT);
+  else if (!is_bottomed_out & was_bottomed_out)
+    advanced_key_dynamic_keystroke_stage(
+        dks, state, event->key, AK_EVENT_TYPE_RELEASE_FROM_BOTTOM_OUT);
+}
+
 static void advanced_key_tap_hold_reset_state(ak_state_tap_hold_t *state) {
   state->since = 0;
   state->stage = TAP_HOLD_STAGE_NONE;
 }
 
 static void advanced_key_tap_hold(const advanced_key_event_t *event) {
-  static deferred_action_t deferred_action = {0};
-
   const tap_hold_t *tap_hold =
       &CURRENT_PROFILE.advanced_keys[event->ak_index].tap_hold;
   ak_state_tap_hold_t *state = &ak_states[event->ak_index].tap_hold;
@@ -194,7 +265,7 @@ static void advanced_key_tap_hold(const advanced_key_event_t *event) {
 
   case AK_EVENT_TYPE_RELEASE:
     if (state->stage == TAP_HOLD_STAGE_TAP) {
-      deferred_action = (deferred_action_t){
+      const deferred_action_t deferred_action = {
           .type = DEFERRED_ACTION_TYPE_RELEASE,
           .key = event->key,
           .keycode = tap_hold->tap_keycode,
@@ -226,14 +297,17 @@ static void advanced_key_toggle(const advanced_key_event_t *event) {
 
   switch (event->type) {
   case AK_EVENT_TYPE_PRESS:
-    layout_register(event->key, toggle->keycode);
-    state->is_toggled = !state->is_toggled;
-    if (state->is_toggled) {
+    if (!state->is_toggled) {
+      state->is_toggled = true;
       state->since = timer_read();
       state->stage = TOGGLE_STAGE_TOGGLE;
-    } else
-      // If the key is toggled off, we use the normal key behavior.
+      layout_register(event->key, toggle->keycode);
+    } else {
+      // Toggled on, so the keycode is already registered: use the normal key
+      // behavior, and the release unregisters it once.
+      state->is_toggled = false;
       state->stage = TOGGLE_STAGE_NORMAL;
+    }
     break;
 
   case AK_EVENT_TYPE_RELEASE:
@@ -254,17 +328,21 @@ static void advanced_key_macro_reset_state(ak_state_macro_t *state) {
   state->num_active_keycodes = 0;
 }
 
+static bool advanced_key_macro_has_active_keycode(const ak_state_macro_t *state,
+                                                  uint8_t keycode) {
+  for (uint32_t i = 0; i < state->num_active_keycodes; i++) {
+    if (state->active_keycodes[i] == keycode)
+      return true;
+  }
+  return false;
+}
+
 static void advanced_key_macro_add_active_keycode(ak_state_macro_t *state,
                                                   uint8_t keycode) {
   if (keycode == KC_NO ||
-      state->num_active_keycodes >= MAX_MACRO_ACTIVE_KEYCODES)
+      state->num_active_keycodes >= MAX_MACRO_ACTIVE_KEYCODES ||
+      advanced_key_macro_has_active_keycode(state, keycode))
     return;
-
-  for (uint32_t i = 0; i < state->num_active_keycodes; i++) {
-    if (state->active_keycodes[i] == keycode)
-      // Keycode is already active
-      return;
-  }
 
   state->active_keycodes[state->num_active_keycodes] = keycode;
   state->num_active_keycodes++;
@@ -301,20 +379,28 @@ static void advanced_key_macro_run_step(ak_state_macro_t *state, uint8_t key,
   state->since = timer_read();
 
   switch (node->action) {
+  // A keycode the macro already holds is not registered again, and one it
+  // does not hold is not unregistered (that would release another key's)
   case MACRO_ACTION_PRESS:
-    layout_register(key, node->keycode);
-    advanced_key_macro_add_active_keycode(state, node->keycode);
+    if (!advanced_key_macro_has_active_keycode(state, node->keycode)) {
+      layout_register(key, node->keycode);
+      advanced_key_macro_add_active_keycode(state, node->keycode);
+    }
     break;
 
   case MACRO_ACTION_TAP:
-    layout_register(key, node->keycode);
-    advanced_key_macro_add_active_keycode(state, node->keycode);
-    state->deferred_tap_ticks = CURRENT_PROFILE.tick_rate;
+    if (!advanced_key_macro_has_active_keycode(state, node->keycode)) {
+      layout_register(key, node->keycode);
+      advanced_key_macro_add_active_keycode(state, node->keycode);
+    }
+    state->deferred_tap_ticks = M_MAX(CURRENT_PROFILE.tick_rate, 1);
     break;
 
   case MACRO_ACTION_RELEASE:
-    layout_unregister(key, node->keycode);
-    advanced_key_macro_remove_active_keycode(state, node->keycode);
+    if (advanced_key_macro_has_active_keycode(state, node->keycode)) {
+      layout_unregister(key, node->keycode);
+      advanced_key_macro_remove_active_keycode(state, node->keycode);
+    }
     break;
 
   default:
@@ -668,6 +754,28 @@ void advanced_key_clear(void) {
     advanced_key_state_t *state = &ak_states[i];
 
     switch (ak->type) {
+    case AK_TYPE_NULL_BIND:
+      if (state->null_bind.is_pressed[0])
+        layout_unregister(ak->key, state->null_bind.keycodes[0]);
+      if (state->null_bind.is_pressed[1])
+        layout_unregister(ak->null_bind.secondary_key,
+                          state->null_bind.keycodes[1]);
+      break;
+
+    case AK_TYPE_DYNAMIC_KEYSTROKE:
+      for (uint32_t j = 0; j < NUM_DYNAMIC_KEYSTROKE_MAX_BINDINGS; j++) {
+        const uint8_t keycode = ak->dynamic_keystroke.keycodes[j];
+        if (state->dynamic_keystroke.is_pressed[j] &&
+            !deferred_action_cancel(ak->key, keycode,
+                                    DEFERRED_ACTION_TYPE_PRESS))
+          layout_unregister(ak->key, keycode);
+      }
+      // Rapid Trigger back on: the key may be held, and its release no
+      // longer reaches this Dynamic Keystroke
+      if (ak->key < NUM_KEYS)
+        matrix_disable_rapid_trigger(ak->key, false);
+      break;
+
     case AK_TYPE_TAP_HOLD:
       if (state->tap_hold.stage == TAP_HOLD_STAGE_HOLD)
         layout_unregister(ak->key, ak->tap_hold.hold_keycode);
@@ -690,6 +798,9 @@ void advanced_key_clear(void) {
       break;
     }
   }
+
+  // Queued tap releases run now, queued presses and taps are dropped
+  deferred_action_clear();
 
   // Clear the advanced key states
   advanced_key_reset_states();
@@ -742,8 +853,10 @@ void advanced_key_tick(bool has_non_tap_hold_press) {
           ((has_non_tap_hold_press & ak->tap_hold.hold_on_other_key_press) ||
            // Otherwise, the key must be held for the tapping term.
            timer_elapsed(state->tap_hold.since) >= ak->tap_hold.tapping_term)) {
-        layout_register(ak->key, ak->tap_hold.hold_keycode);
+        // Stage first: the hold keycode may switch the profile, which clears
+        // this state
         state->tap_hold.stage = TAP_HOLD_STAGE_HOLD;
+        layout_register(ak->key, ak->tap_hold.hold_keycode);
       }
       break;
 

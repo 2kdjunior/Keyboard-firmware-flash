@@ -27,6 +27,8 @@ typedef struct {
   bool is_pressed[2];
   // Active keycodes of the primary and secondary keys
   uint8_t keycodes[2];
+  // Index (0 = primary, 1 = secondary) of the most recently pressed key
+  uint8_t last_pressed;
 } ak_state_null_bind_t;
 
 //--------------------------------------------------------------------+
@@ -225,6 +227,15 @@ void advanced_key_process(const advanced_key_event_t *event);
  * @return None
  */
 void advanced_key_tick(bool has_non_tap_hold_press);
+
+/**
+ * @brief Whether a Null Bind (SOCD) has a keycode registered right now
+ *
+ * @param keycode Keycode
+ *
+ * @return true if a Null Bind of the current profile sends the keycode
+ */
+bool advanced_key_null_bind_holds(uint8_t keycode);
 
 /**
  * @brief Whether a Tap Dance is still deciding or still sending its action

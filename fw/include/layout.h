@@ -62,6 +62,44 @@ uint8_t layout_current_layer(void);
 uint8_t layout_current_keycode(uint8_t key);
 
 /**
+ * @brief Keycode a press of the key would send now: `layout_current_keycode`
+ * with the WASD / arrow swap applied
+ *
+ * @param key Key index
+ *
+ * @return Keycode
+ */
+uint8_t layout_key_output(uint8_t key);
+
+/**
+ * @brief Type of the advanced key bound to a key on a layer (current profile)
+ *
+ * @param layer Layer
+ * @param key Key index
+ *
+ * @return `AK_TYPE_NONE` if the key has none
+ */
+uint8_t layout_advanced_key_type(uint8_t layer, uint8_t key);
+
+/**
+ * @brief Keycode the key registered as a plain key and still holds
+ *
+ * @param key Key index
+ *
+ * @return `KC_NO` if the key is up or pressed as an advanced key
+ */
+uint8_t layout_active_keycode(uint8_t key);
+
+/**
+ * @brief Whether a held plain key or a Null Bind (SOCD) sends the keycode
+ *
+ * @param keycode Keycode
+ *
+ * @return true if the layout holds the keycode down
+ */
+bool layout_keycode_held(uint8_t keycode);
+
+/**
  * @brief Set the profiles and layers in use
  *
  * Profiles and layers taken out of use are cleared: profiles to their
