@@ -162,6 +162,18 @@ static TIM_HandleTypeDef tim_handle;
 _Static_assert(ADC_OVERSAMPLE >= 1 && ADC_NUM_CONVERSIONS <= 16,
                "The ADC regular sequence holds at most 16 conversions");
 
+#if defined(ADC_SKIP_FIRST_OVERSAMPLE)
+// Leave the first of the `ADC_OVERSAMPLE` conversions of each multiplexer
+// input out of the average (in case the settle delay turns out too short for
+// it); off by default
+_Static_assert(ADC_OVERSAMPLE >= 2,
+               "ADC_SKIP_FIRST_OVERSAMPLE needs ADC_OVERSAMPLE >= 2");
+#define ADC_FIRST_OVERSAMPLE 1
+#else
+#define ADC_FIRST_OVERSAMPLE 0
+#endif
+#define ADC_AVERAGED_OVERSAMPLE (ADC_OVERSAMPLE - ADC_FIRST_OVERSAMPLE)
+
 // Set to true when `adc_values` is filled for the first time
 static volatile bool adc_initialized = false;
 // Buffer for DMA transfer
@@ -169,6 +181,9 @@ __attribute__((aligned(8))) static volatile uint16_t
     adc_buffer[ADC_NUM_CONVERSIONS];
 // ADC values for each key
 static volatile uint16_t adc_values[NUM_KEYS];
+// Finished frames (every key read once more) and when the last one finished
+static volatile uint32_t adc_frame_count = 0;
+static volatile uint32_t adc_frame_cycles = 0;
 
 void analog_init(void) {
   ADC_ChannelConfTypeDef channel_config = {0};
@@ -311,6 +326,20 @@ void analog_task(void) {}
 
 uint16_t analog_read(uint8_t key) { return adc_values[key]; }
 
+uint32_t analog_frame_count(void) { return adc_frame_count; }
+
+uint32_t analog_frame_cycles(void) { return adc_frame_cycles; }
+
+/**
+ * @brief Count a finished frame (called from the ADC interrupt)
+ *
+ * @return None
+ */
+static inline void analog_frame_done(void) {
+  adc_frame_cycles = board_cycle_count();
+  adc_frame_count = adc_frame_count + 1;
+}
+
 //--------------------------------------------------------------------+
 // Interrupt Handlers
 //--------------------------------------------------------------------+
@@ -334,10 +363,10 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
       const uint16_t key = MUX_KEY(current_mux_channel, i);
       if (key) {
         uint32_t sum = 0;
-        for (uint32_t s = 0; s < ADC_OVERSAMPLE; s++)
+        for (uint32_t s = ADC_FIRST_OVERSAMPLE; s < ADC_OVERSAMPLE; s++)
           sum += adc_buffer[s * ADC_NUM_MUX_INPUTS + i];
-        adc_values[key - 1] =
-            (uint16_t)((sum + ADC_OVERSAMPLE / 2) / ADC_OVERSAMPLE);
+        adc_values[key - 1] = (uint16_t)((sum + ADC_AVERAGED_OVERSAMPLE / 2) /
+                                         ADC_AVERAGED_OVERSAMPLE);
       }
     }
 #endif
@@ -356,6 +385,9 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
     // We initialize all the ADC values when we have gone through all the
     // multiplexer input channels.
     adc_initialized |= (current_mux_channel == 0);
+    // The last column of a frame is in
+    if (current_mux_channel == 0)
+      analog_frame_done();
 
     // Set the multiplexer select pins
     analog_mux_select(current_mux_channel);
@@ -365,6 +397,7 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
 #else
     // We initialize all the ADC values when we have read all the raw input.
     adc_initialized = true;
+    analog_frame_done();
     // Immediately start the next conversion
     HAL_ADC_Start_DMA(&adc_handle, (uint32_t *)adc_buffer,
                       ADC_NUM_CONVERSIONS);

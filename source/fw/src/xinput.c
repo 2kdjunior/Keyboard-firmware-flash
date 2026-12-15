@@ -58,17 +58,23 @@ static uint8_t apply_analog_curve(uint8_t value, bool *is_key_end_deadzone) {
     // Key start deadzone
     return 0;
 
-  // Find the segment in the curve where the value falls
+  // Find the segment in the curve where the value falls (i stays in 0..2, so
+  // a curve whose points are out of order never reads past its end)
   uint8_t i = 0;
-  for (; i < 3; i++) {
+  for (; i < 2; i++) {
     if (curve[i + 1][0] >= value)
       break;
   }
 
-  const int16_t x1 = curve[i][0], y1 = curve[i][1];
-  const int16_t x2 = curve[i + 1][0], y2 = curve[i + 1][1];
+  const int32_t x1 = curve[i][0], y1 = curve[i][1];
+  const int32_t x2 = curve[i + 1][0], y2 = curve[i + 1][1];
 
-  return y1 + (y2 - y1) * (value - x1) / (x2 - x1);
+  if (x2 <= x1)
+    // Points out of order or on top of each other: no division by zero
+    return (uint8_t)y2;
+
+  const int32_t res = y1 + (y2 - y1) * ((int32_t)value - x1) / (x2 - x1);
+  return (uint8_t)M_MIN(M_MAX(res, 0), 255);
 }
 
 // Mapping for digital gamepad buttons to XInput button bitmasks
@@ -102,9 +108,10 @@ static const uint8_t joystick_axes[][2] = {
 static uint8_t endpoint_in;
 static uint8_t endpoint_out;
 
-// We track key press states independently of the layout module in case
-// layout processing is disabled for some keys.
-static bitmap_t key_press_states[] = MAKE_BITMAP(NUM_KEYS);
+// Digital buttons, rebuilt from scratch every scan like `analog_states`, so
+// two keys on one button, or a layer / profile change while a key is held,
+// never leave a button stuck
+static uint16_t pending_buttons;
 // Track maximum analog values for analog buttons
 // (2 joysticks * 4 directions + 2 triggers)
 static uint16_t analog_states[10];
@@ -112,11 +119,28 @@ static uint16_t analog_states[10];
 // Access analog states using the button index
 #define ANALOG_STATE(button) analog_states[(button) - GP_BUTTON_LS_UP]
 
-static xinput_report_t report = {.report_size = sizeof(xinput_report_t)};
+// The report being sent: only written when no transfer is in flight
+CFG_TUSB_MEM_SECTION CFG_TUSB_MEM_ALIGN static xinput_report_t tx_report = {
+    .report_size = sizeof(xinput_report_t),
+};
+// The last report queued, to send only changes
+static xinput_report_t last_report = {.report_size = sizeof(xinput_report_t)};
 
-void xinput_init(void) {}
+static void xinput_reset_state(void) {
+  pending_buttons = 0;
+  memset(analog_states, 0, sizeof(analog_states));
+  memset(&last_report, 0, sizeof(last_report));
+  last_report.report_size = sizeof(xinput_report_t);
+}
+
+void xinput_init(void) { xinput_reset_state(); }
+
+bool xinput_is_active(void) { return endpoint_in != 0; }
 
 void xinput_process(uint8_t key) {
+  if (key >= NUM_KEYS)
+    return;
+
   const key_state_t *k = &key_matrix[key];
   const uint8_t keycode = CURRENT_PROFILE.gamepad_buttons[key];
 
@@ -125,17 +149,8 @@ void xinput_process(uint8_t key) {
 
   switch (keycode) {
   case GP_BUTTON_A ... GP_BUTTON_RB: {
-    const bool last_key_press = bitmap_get(key_press_states, key);
-
-    if (k->is_pressed & !last_key_press)
-      // Key press event
-      report.buttons |= keycode_to_bm[keycode];
-    else if (!k->is_pressed & last_key_press)
-      // Key release event
-      report.buttons &= ~keycode_to_bm[keycode];
-
-    // Finally, update the key state
-    bitmap_set(key_press_states, key, k->is_pressed);
+    if (k->is_pressed)
+      pending_buttons |= keycode_to_bm[keycode];
     break;
   }
   case GP_BUTTON_LS_UP ... GP_BUTTON_RT: {
@@ -150,7 +165,20 @@ void xinput_process(uint8_t key) {
 }
 
 void xinput_task(void) {
-  static xinput_report_t last_report = {.report_size = sizeof(xinput_report_t)};
+  if (!eeconfig->options.xinput_enabled || endpoint_in == 0) {
+    // No gamepad set up by the host
+    pending_buttons = 0;
+    memset(analog_states, 0, sizeof(analog_states));
+    return;
+  }
+
+  // The report is built here and copied to `tx_report` only when it is sent,
+  // so a transfer in flight is never changed under the USB controller
+  xinput_report_t report = {.report_size = sizeof(xinput_report_t)};
+
+  // Digital buttons pressed during this scan
+  report.buttons = pending_buttons;
+  pending_buttons = 0;
 
   bool is_key_end_deadzone = false;
   // Update trigger states in the report
@@ -225,26 +253,31 @@ void xinput_task(void) {
   for (uint32_t i = 0; i < 4; i++) {
     const uint8_t neg_axis = joystick_axes[i][0];
     const uint8_t pos_axis = joystick_axes[i][1];
-    // Scale range from [0, 255] to [0, 32767]
-    const int16_t joystick_state = joystick_states[i] << 7;
+    // Scale range from [0, 255] to [0, 32767], 255 = full scale
+    const int32_t joystick_state =
+        joystick_states[i] >= 255 ? 32767 : (int32_t)joystick_states[i] << 7;
 
     // Assign signed joystick values to the report
     if (ANALOG_STATE(pos_axis) > ANALOG_STATE(neg_axis))
       // Positive axis
-      report.joysticks[i] = joystick_state;
+      report.joysticks[i] = (int16_t)joystick_state;
     else
-      // Negative axis
-      report.joysticks[i] = -joystick_state;
+      // Negative axis, full scale down to -32768
+      report.joysticks[i] =
+          (int16_t)(joystick_states[i] >= 255 ? -32768 : -joystick_state);
   }
 
-  if (tud_ready() && endpoint_in != 0 && !usbd_edpt_busy(0, endpoint_in) &&
+  if (tud_ready() && !usbd_edpt_busy(0, endpoint_in) &&
       // Only send report if it has changed
-      memcmp(&report, &last_report, sizeof(xinput_report_t)) != 0) {
-    usbd_edpt_claim(0, endpoint_in);
-    usbd_edpt_xfer(0, endpoint_in, (uint8_t *)&report, sizeof(xinput_report_t));
-    usbd_edpt_release(0, endpoint_in);
-    // Update the last report to the current one
-    memcpy(&last_report, &report, sizeof(xinput_report_t));
+      memcmp(&report, &last_report, sizeof(xinput_report_t)) != 0 &&
+      usbd_edpt_claim(0, endpoint_in)) {
+    tx_report = report;
+    if (usbd_edpt_xfer(0, endpoint_in, (uint8_t *)&tx_report,
+                       sizeof(xinput_report_t)))
+      // Only a queued report counts as sent
+      last_report = report;
+    else
+      usbd_edpt_release(0, endpoint_in);
   }
 
   // Reset analog states for the next scan
@@ -257,7 +290,12 @@ void xinput_task(void) {
 
 static void xinput_driver_init(void) {}
 
-static void xinput_driver_reset(uint8_t rhport) {}
+static void xinput_driver_reset(uint8_t rhport) {
+  (void)rhport;
+  // Bus reset: the gamepad is gone until the host sets it up again
+  endpoint_in = endpoint_out = 0;
+  xinput_reset_state();
+}
 
 static uint16_t xinput_driver_open(uint8_t rhport,
                                    const tusb_desc_interface_t *desc_intf,

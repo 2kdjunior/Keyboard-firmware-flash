@@ -79,8 +79,25 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   ok(/Applied: Protect/.test(await page.$eval("#status", (e) => e.textContent)), "Apply writes it");
   if (process.env.SHOT) { await page.locator("#dnabox").scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT + "-print.png", fullPage: true }); }
 
+  // Tournament mode (2.07)
+  ok(/Soul firmware 2\.07/.test(await page.$eval("#devfw", (e) => e.textContent)), "device pill says firmware 2.07");
+  ok(/Tournament mode\s*off/.test(await onnow()), "On the keyboard now: Tournament mode off");
+  await page.click('.tabs button[data-tab="game"]');
+  ok(await page.isVisible("#tmbox") && !(await page.isDisabled("#tmon")) && !(await page.isVisible("#tmold")), "Tournament mode switch on the Game keys tab");
+  await page.check("#tmon");
+  await page.waitForFunction(() => /Tournament mode\s*on/.test(document.querySelector("#onnow").innerText));
+  ok(await page.$eval("#gamecards", (e) => e.classList.contains("paused")) && /Tournament mode is on/.test(await page.$eval("#status", (e) => e.textContent)), "on: game cards paused, status says so");
+  if (process.env.SHOT) { await page.locator("#tmbox").scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT + "-tournament.png" }); }
+  await page.uncheck("#tmon");
+  await page.waitForFunction(() => /Tournament mode\s*off/.test(document.querySelector("#onnow").innerText));
+  ok(!(await page.$eval("#gamecards", (e) => e.classList.contains("paused"))), "off again: cards back");
+  await page.click('.tabs button[data-tab="keys"]');
+  ok((await page.$eval("#its", (e) => e.min)) === "3" && (await page.$eval("#itp", (e) => e.min)) === "4", "Intent sliders start at 3 (speed) and 4 (point)");
+
   // Keymap
   await page.click('.tabs button[data-tab="keymap"]');
+  await page.fill("#kcsearch", "tournament");
+  ok(await page.locator('[data-kcv="248"]').count() === 1, "keymap picker has the TOURNAMENT key");
   await page.fill("#kcsearch", "home");
   ok(await page.locator('[data-kcv]').count() >= 1, "search finds Home");
   await page.click('[data-layer="1"]');

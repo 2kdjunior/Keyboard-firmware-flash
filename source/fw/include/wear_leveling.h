@@ -115,3 +115,40 @@ bool wear_leveling_read(uint32_t addr, void *buf, uint32_t len);
  * @return true if the write was successful, false otherwise
  */
 bool wear_leveling_write(uint32_t addr, const void *buf, uint32_t len);
+
+/**
+ * @brief Background work, once per main loop pass
+ *
+ * When the write log is nearly full, the store is consolidated (its sector
+ * erased and rewritten: about a second on a 128 KB sector, with the keyboard
+ * stopped) here, once `idle` says nobody is typing or playing. Writes keep
+ * going to the log until then; only a full log consolidates at once. The
+ * cache is the settings in use either way, so nothing waits on this.
+ *
+ * @param idle Whether a consolidation may run now
+ *
+ * @return None
+ */
+void wear_leveling_task(bool idle);
+
+/**
+ * @brief Start a transaction: writes up to `wear_leveling_commit()` are kept
+ * all together or not at all
+ *
+ * If power is lost before the commit, the next start leaves them all out
+ * (the cache is what it was before `wear_leveling_begin()`). Makes room in
+ * the write log first, consolidating if needed, so nothing in the
+ * transaction triggers a consolidation.
+ *
+ * @param len Bytes the transaction writes at most
+ *
+ * @return true if the transaction started, false otherwise
+ */
+bool wear_leveling_begin(uint32_t len);
+
+/**
+ * @brief Commit the transaction `wear_leveling_begin()` started
+ *
+ * @return true if successful, false otherwise
+ */
+bool wear_leveling_commit(void);

@@ -75,6 +75,27 @@ void deferred_action_init(void);
 bool deferred_action_push(const deferred_action_t *action);
 
 /**
+ * @brief Cancel a queued deferred action that has not run yet
+ *
+ * @param key Key index
+ * @param keycode Keycode
+ * @param type Deferred action type
+ *
+ * @return true if a matching queued action was found and removed
+ */
+bool deferred_action_cancel(uint8_t key, uint8_t keycode, uint8_t type);
+
+/**
+ * @brief Empty the queue: queued releases run now, presses and taps are dropped
+ *
+ * Called when the advanced keys are cleared (profile switch or reload), so a
+ * tapped key is still released and nothing pressed later.
+ *
+ * @return None
+ */
+void deferred_action_clear(void);
+
+/**
  * @brief Process all deferred actions and clear the stack
  *
  * @return None

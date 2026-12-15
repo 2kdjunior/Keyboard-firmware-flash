@@ -27,6 +27,7 @@ export function fakeKeyboard(opts = {}) {
     nb: [...Array(P)].map(() => []), // SOCD pairs: {a, b, mode}
     bumpTrips: 0,
     lowest: 0, // bit per profile
+    tournament: 0,
     learned: [...Array(N)].map((_, k) => ({ speed: 6 + (k % 5 === 0 ? 3 : 0), firm: 38 + (k % 9 === 0 ? 8 : 0), rest: k % 4 })),
     presses: [...Array(N)].map((_, k) => (k * 13) % 120), misclicks: [...Array(N)].map((_, k) => (k % 9 === 0 ? 3 : 0)),
     qstop: [...Array(P)].map(() => ({ mask: 0, ms: 40 })), qcount: 0,
@@ -156,9 +157,9 @@ export function fakeKeyboard(opts = {}) {
       case CMD.GET_RGB: r.set([...st.rgb.slice(0, 5), BOARD.effects.length, 255, st.rgb[5]], 1); break;
       case CMD.SET_RGB: if (out[1] >= BOARD.effects.length) return refuse(); st.rgb = [...out.slice(1, 7)]; break;
       case CMD.SOUL_INFO: {
-        r.set([83, 79, 85, 76, 2, N, P, 4, st.rec ? 1 : 0], 1);
+        r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament], 10);
         break;
       }
       case 0xce: { // board block
@@ -300,6 +301,11 @@ export function fakeKeyboard(opts = {}) {
         for (let i = 0; i < 4; i++) { const m = st.multi[p][i]; r.set(m ? [m.key, m.count, m.gap] : [255, 0, 0], 1 + i * 3); }
         break;
       }
+      case CMD.TOURNAMENT:
+        if (out[1] > 1 || (out[1] === 1 && out[2] > 1)) return refuse();
+        if (out[1] === 1) st.tournament = out[2];
+        r[1] = st.tournament;
+        break;
       case CMD.UNFIRED: {
         const off = out[1];
         if (off >= N) return refuse();

@@ -31,11 +31,28 @@ typedef enum {
 // The write log starts after the CRC32 checksum.
 #define WL_LOG_START_ADDR (WL_CRC_ADDR + 4)
 
+// Below this much free write log, the store is consolidated (the sector
+// erased and rewritten, about a second with the keyboard stopped) the next
+// time the keyboard is idle instead of in the middle of a game
+#if !defined(WL_CONSOLIDATE_SOON_BYTES)
+#define WL_CONSOLIDATE_SOON_BYTES 4096
+#endif
+_Static_assert(WL_CONSOLIDATE_SOON_BYTES < WL_WRITE_LOG_SIZE,
+               "WL_CONSOLIDATE_SOON_BYTES must be below the write log size");
+
+// Transaction marks in the write log (wear_leveling_begin / _commit). Both
+// read as an invalid entry (address and length all ones) in any layout, and
+// neither is FLASH_EMPTY_VAL.
+#define WL_MARK_BEGIN 0x42FFFFFFu
+#define WL_MARK_COMMIT 0x43FFFFFFu
+
 uint8_t wl_cache[WL_VIRTUAL_SIZE];
 
 static uint32_t starting_sector;
 static uint32_t base_address;
 static uint32_t write_address;
+// The log is nearly full: clean up (consolidate) once the keyboard is idle
+static bool consolidate_pending;
 
 /**
  * @brief Erase the flash memory used by the wear leveling module
@@ -129,6 +146,8 @@ static wear_leveling_status_t wear_leveling_write_consolidated(void) {
 }
 
 static wear_leveling_status_t wear_leveling_consolidate_force(void) {
+  // The cache holds everything, so a clean-up that was waiting is done too
+  consolidate_pending = false;
   if (!wear_leveling_flash_erase())
     return WL_STATUS_FAILED;
 
@@ -139,79 +158,146 @@ static wear_leveling_status_t wear_leveling_consolidate_force(void) {
 }
 
 static wear_leveling_status_t wear_leveling_consolidate_if_needed(void) {
-  if (write_address >= WL_BACKING_STORE_SIZE)
-    // Consolidate the cache if the write log is full
+  if (write_address + WL_LOG_ENTRY_SIZE > WL_BACKING_STORE_SIZE)
+    // Consolidate the cache if the write log cannot take one more entry
     return wear_leveling_consolidate_force();
 
+  if (write_address + WL_CONSOLIDATE_SOON_BYTES > WL_BACKING_STORE_SIZE)
+    // Little room left: clean up the next time the keyboard is idle
+    // (wear_leveling_task), small writes still go in the log until then
+    consolidate_pending = true;
+
   return WL_STATUS_OK;
+}
+
+typedef struct {
+  // Address after the last good word of the log
+  uint32_t end;
+  // Address of a transaction mark that was never committed, 0 = none
+  uint32_t open_begin;
+  // The log ends in a bad or torn entry
+  bool bad;
+} wear_leveling_scan_t;
+
+/**
+ * @brief Walk the write log
+ *
+ * Entries are applied to the cache (when `apply`) up to `stop`. A torn entry
+ * (power lost between its payload word and its header word: an empty header
+ * slot with a programmed word after it) or an invalid one ends the walk and
+ * marks the log bad. Transaction marks are not data: `open_begin` is the first
+ * WL_MARK_BEGIN with no WL_MARK_COMMIT after it.
+ *
+ * @return What was found
+ */
+static wear_leveling_scan_t wear_leveling_scan(uint32_t stop, bool apply) {
+  wear_leveling_scan_t scan = {.end = WL_LOG_START_ADDR};
+  uint32_t addr = WL_LOG_START_ADDR;
+
+  while (addr < WL_BACKING_STORE_SIZE && addr < stop) {
+    uint32_t value;
+
+    if (!wear_leveling_flash_read(addr, &value, 1)) {
+      scan.bad = true;
+      break;
+    }
+    if (value == FLASH_EMPTY_VAL) {
+      // A header is never all ones, so this is the end of the log, unless a
+      // payload word was programmed after it and the header never was
+      uint32_t next = FLASH_EMPTY_VAL;
+      if (addr + 4 < WL_BACKING_STORE_SIZE &&
+          (!wear_leveling_flash_read(addr + 4, &next, 1) ||
+           next != FLASH_EMPTY_VAL))
+        scan.bad = true;
+      break;
+    }
+    if (value == WL_MARK_BEGIN || value == WL_MARK_COMMIT) {
+      if (value == WL_MARK_COMMIT)
+        scan.open_begin = 0;
+      else if (scan.open_begin == 0)
+        scan.open_begin = addr;
+      addr += 4;
+      continue;
+    }
+
+    wl_log_entry_t entry;
+    entry.raw[0] = value;
+
+    if (entry.fields.len == 0 || entry.fields.len > WL_MAX_BYTES_PER_ENTRY ||
+        (uint32_t)entry.fields.addr + entry.fields.len > WL_VIRTUAL_SIZE) {
+      // The entry is invalid
+      scan.bad = true;
+      break;
+    }
+
+    if (entry.fields.len > 2) {
+      // More data in the second word
+      if (addr + 8 > WL_BACKING_STORE_SIZE ||
+          !wear_leveling_flash_read(addr + 4, &entry.raw[1], 1)) {
+        scan.bad = true;
+        break;
+      }
+      addr += 4;
+    }
+    addr += 4;
+
+    // Update the cache with the entry
+    if (apply)
+      memcpy(wl_cache + entry.fields.addr, entry.fields.data,
+             WL_FIRST_WORD_BYTES == 1 && entry.fields.len == 2
+                 ? 1
+                 : entry.fields.len);
+  }
+
+  scan.end = addr;
+  return scan;
 }
 
 /**
  * @brief Replay the write log
  *
  * This function replays the write log to update the cache with the latest
- * changes. The cache must be consolidated before calling this function.
+ * changes. The cache must be consolidated before calling this function. A
+ * transaction that was never committed is left out (the cache keeps what was
+ * there before it), and a log that ends in a bad or torn entry is replayed up
+ * to it; either way the store is then consolidated, which clears the log.
  *
  * @return Wear leveling status
  */
 static wear_leveling_status_t wear_leveling_replay_log(void) {
-  wear_leveling_status_t status = WL_STATUS_OK;
-  uint32_t addr = WL_LOG_START_ADDR;
+  const wear_leveling_scan_t scan =
+      wear_leveling_scan(WL_BACKING_STORE_SIZE, false);
+  wear_leveling_scan(scan.open_begin ? scan.open_begin : scan.end, true);
 
-  while (addr < WL_BACKING_STORE_SIZE) {
-    uint32_t value;
-
-    if (!wear_leveling_flash_read(addr, &value, 1)) {
-      status = WL_STATUS_FAILED;
-      break;
-    }
-    if (value == FLASH_EMPTY_VAL)
-      // No more entries in the write log
-      break;
-    addr += 4;
-
-    wl_log_entry_t entry;
-    entry.raw[0] = value;
-
-    if (entry.fields.len == 0 || entry.fields.len > WL_MAX_BYTES_PER_ENTRY ||
-        entry.fields.addr + entry.fields.len > WL_VIRTUAL_SIZE) {
-      // The entry is invalid
-      status = WL_STATUS_FAILED;
-      break;
-    }
-
-    if (entry.fields.len > 2) {
-      // More data in the second word
-      if (!wear_leveling_flash_read(addr, &entry.raw[1], 1)) {
-        status = WL_STATUS_FAILED;
-        break;
-      }
-      addr += 4;
-    }
-
-    // Update the cache with the entry
-    memcpy(wl_cache + entry.fields.addr, entry.fields.data,
-           WL_FIRST_WORD_BYTES == 1 && entry.fields.len == 2
-               ? 1
-               : entry.fields.len);
-  }
-
-  write_address = addr;
-  if (status == WL_STATUS_FAILED)
-    // If the replay failed, we stick with the current cache
-    status = wear_leveling_consolidate_force();
-  else
-    // Otherwise, we consolidate the cache if needed
-    status = wear_leveling_consolidate_if_needed();
-
-  return status;
+  write_address = scan.end;
+  if (scan.bad || scan.open_begin)
+    // Stick with the cache as replayed
+    return wear_leveling_consolidate_force();
+  // Otherwise, we consolidate the cache if needed
+  return wear_leveling_consolidate_if_needed();
 }
 
-static wear_leveling_status_t wear_leveling_append(uint32_t value) {
-  // Append the value to the write log
-  if (!wear_leveling_flash_write(write_address, &value, 1))
+/**
+ * @brief Append one entry (one or two words) to the write log
+ *
+ * The payload word goes in before the header word, so a power loss in
+ * between leaves an empty header slot (seen as torn at the next start)
+ * instead of a valid header in front of an empty payload.
+ *
+ * @return Wear leveling status
+ */
+static wear_leveling_status_t wear_leveling_append(const wl_log_entry_t *entry,
+                                                   uint32_t words) {
+  if (write_address + words * 4 > WL_BACKING_STORE_SIZE)
+    // The log is full: the cache already holds the new bytes
+    return wear_leveling_consolidate_force();
+
+  if (words == 2 &&
+      !wear_leveling_flash_write(write_address + 4, &entry->raw[1], 1))
     return WL_STATUS_FAILED;
-  write_address += 4;
+  if (!wear_leveling_flash_write(write_address, &entry->raw[0], 1))
+    return WL_STATUS_FAILED;
+  write_address += words * 4;
 
   return wear_leveling_consolidate_if_needed();
 }
@@ -231,19 +317,12 @@ wear_leveling_write_raw(uint32_t addr, const void *buf, uint32_t len) {
     entry.fields.len = write_len;
     memcpy(entry.fields.data, buf8, write_len);
 
-    wear_leveling_status_t status = wear_leveling_append(entry.raw[0]);
+    const wear_leveling_status_t status =
+        wear_leveling_append(&entry, write_len > 2 ? 2 : 1);
     if (status != WL_STATUS_OK)
       // If we consolidate the cache, the changes have been applied to the
       // consolidated data so no need to continue the write operation.
       return status;
-
-    if (write_len > 2) {
-      // More data in the second word
-      status = wear_leveling_append(entry.raw[1]);
-      if (status != WL_STATUS_OK)
-        // Same as above
-        return status;
-    }
 
     addr += write_len;
     buf8 += write_len;
@@ -373,4 +452,39 @@ bool wear_leveling_write(uint32_t addr, const void *buf, uint32_t len) {
     status = wear_leveling_consolidate_if_needed();
 
   return status != WL_STATUS_FAILED;
+}
+
+void wear_leveling_task(bool idle) {
+  if (consolidate_pending && idle &&
+      wear_leveling_consolidate_force() == WL_STATUS_FAILED)
+    board_error_handler();
+}
+
+bool wear_leveling_begin(uint32_t len) {
+  // Room for the whole transaction, so that it is never cut by a
+  // consolidation (which would keep only the part written so far)
+  const uint32_t words =
+      (len + WL_MAX_BYTES_PER_ENTRY - 1) / WL_MAX_BYTES_PER_ENTRY * 2 + 2;
+  if (words * 4 > WL_WRITE_LOG_SIZE - 4 - WL_LOG_ENTRY_SIZE)
+    return false;
+  if (write_address + words * 4 + WL_LOG_ENTRY_SIZE > WL_BACKING_STORE_SIZE &&
+      wear_leveling_consolidate_force() == WL_STATUS_FAILED)
+    return false;
+
+  const uint32_t mark = WL_MARK_BEGIN;
+  if (!wear_leveling_flash_write(write_address, &mark, 1))
+    return false;
+  write_address += 4;
+  return true;
+}
+
+bool wear_leveling_commit(void) {
+  const uint32_t mark = WL_MARK_COMMIT;
+  if (write_address + 4 > WL_BACKING_STORE_SIZE)
+    // Consolidated: everything is in the store already
+    return wear_leveling_consolidate_force() != WL_STATUS_FAILED;
+  if (!wear_leveling_flash_write(write_address, &mark, 1))
+    return false;
+  write_address += 4;
+  return wear_leveling_consolidate_if_needed() != WL_STATUS_FAILED;
 }

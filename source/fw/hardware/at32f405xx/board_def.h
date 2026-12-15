@@ -24,6 +24,13 @@
 #define ADC_NUM_SAMPLE_CYCLES ADC_SAMPLETIME_7_5
 #endif
 
+#if !defined(SOUL_AT32_UNIVERSAL)
+// The ADC interrupt counts finished frames (`analog_frame_count`). The Soul
+// AT32 scan (src/soul_at32.c) reads every key in `analog_task` instead, so
+// there every `matrix_scan` call is a new frame.
+#define ANALOG_HAS_FRAME_COUNT 1
+#endif
+
 // ADC resolution in bits, set by `scripts/make.py`
 #if ADC_RESOLUTION != 12
 #error "Unsupported ADC resolution"

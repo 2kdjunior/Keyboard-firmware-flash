@@ -25,7 +25,13 @@ Nothing in this folder has run on a real MAD68 HE. Here is what was checked and 
   `tools/fwtool68.py` byte for byte, wrong or damaged files refused, and the whole page
   flow (stock keyboard -> updater -> Soul) against pretend USB devices. Never run on
   Windows or a real keyboard; the stock download from MadLions could not be tried.
-- **Core logic tests** (`make -C core test`): 20,089 checks, including deliberately broken
+- **Firmware 2.07** (`docs/CHANGES-2.07.md`): `check_207_keys_emu.py` (SOCD tie, profile
+  switch with keys held, Full press taps and slams, Quick Stop / Multi-tap with the WASD
+  swap, duplicate / reset profile), `check_207_matrix_emu.py` (smoothing, rest drift,
+  bottom-out saving), `check_207_store_emu.py` (power cut while saving or migrating, the
+  clean-up and the watchdog, value clamps), `check_207_tournament_emu.py` (Tournament mode
+  on / off / key / while keys are held / update from 2.06).
+- **Core logic tests** (`make -C core test`): 20,224 checks (2.07), including deliberately broken
   copies to prove the tests catch faults.
 - **Control app:** driven in a real browser against the pretend keyboard, and its
   protocol code was run against the real firmware file in the emulator.
@@ -53,6 +59,10 @@ the MAD60. Both are fixed.
 | Saving the learned values | Written only after 3 s with no key moving, at most every 2 minutes. When the settings log fills (rare), the keyboard clears a 128 KB flash block, which pauses it for about a second | Happens only while your keys are still |
 | Quick Stop timing in games | 40 ms tap by default, adjustable 10-150 ms. Games stop you at different speeds | Change the tap length; Counter-Strike 2 kicks for it on official servers |
 | Multi-tap in games | 15 ms between presses by default. A game that reads keys once per frame can merge presses closer than a frame | Raise the time between to 20-30 ms |
+| The 2.07 Lowest point learner on a real hand | Checked with made-up presses on the PC: brushes are caught after two, real presses keep firing at the lowest point. Two misclicks in 20 presses are needed before a key tightens, so it reacts more slowly than 2.06 did | If a key still misclicks, use "Show what each key learned" and press Reset on it, or set that key by hand |
+| Sensor smoothing and rest tracking numbers (2.07) | Tuned on the emulator's made-up sensor noise | Keys could feel a touch slower or noisier than expected; tell me what you see in the Live tab |
+| Bottom-out saving (2.07) | Saved after 30 s with no key moving, at most every 5 minutes | If a key's bottom is learned wrong, **Recalibrate** puts it back |
+| Tournament mode and anti-cheat | It only stops features that send more than the key's own press. Games can change their rules | Check your game's rules; turn off anything it names |
 | 8 kHz polling | This build is the tested unmad setup: full-speed USB at 1 kHz | Nothing breaks; it just isn't 8 kHz yet |
 
 ## Names

@@ -141,7 +141,7 @@
     }
   },
   "calibration": {
-    "initial_rest_value": 2300,
+    "initial_rest_value": 4095,
     "initial_bottom_out_threshold": 650
   },
   "layout": {
@@ -670,7 +670,7 @@
       "app_pid": "0x0000",
       "boot_vid": "0x373B",
       "boot_pid": "0x0000",
-      "version": "2.06",
+      "version": "2.07",
       "app_base": "0x08020000",
       "max_image": "0x60000"
     }

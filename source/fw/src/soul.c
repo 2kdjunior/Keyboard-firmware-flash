@@ -160,6 +160,8 @@ bool soul_reset(void) {
   soul_fill_default_pairs();
   ok &= SOUL_WRITE(pairs, default_pairs, sizeof(default_pairs));
   ok &= soul_lp_defaults();
+  const uint8_t off = 0;
+  ok &= SOUL_WRITE(tournament, &off, 1);
   const uint16_t size = sizeof(soul_settings_t);
   const uint16_t version = SOUL_SETTINGS_VERSION;
   const uint32_t magic = SOUL_MAGIC;
@@ -171,6 +173,160 @@ bool soul_reset(void) {
   return ok;
 }
 
+// Quick Stop and Multi-tap of the current profile start over before its
+// tables change
+static void soul_profile_changing(uint8_t profile) {
+  if (profile == eeconfig->current_profile && soul_layout_reset())
+    hid_send_reports();
+}
+
+bool soul_profile_copy(uint8_t from, uint8_t to) {
+  if (from >= NUM_PROFILES || to >= NUM_PROFILES)
+    return false;
+  if (from == to)
+    return true;
+  soul_profile_changing(to);
+  bool ok = true;
+  ok &= SOUL_WRITE(keys[to], soul_settings->keys[from],
+                   sizeof(soul_settings->keys[from]));
+  ok &= SOUL_WRITE(lowest[to], &soul_settings->lowest[from], 1);
+  ok &= SOUL_WRITE(qstop[to], &soul_settings->qstop[from], 1);
+  ok &= SOUL_WRITE(qstop_ms[to], &soul_settings->qstop_ms[from], 1);
+  ok &= SOUL_WRITE(multi[to], soul_settings->multi[from],
+                   sizeof(soul_settings->multi[from]));
+  return ok;
+}
+
+bool soul_profile_reset(uint8_t profile) {
+  static const soul_key_t def = SOUL_KEY_DEFAULT;
+  if (profile >= NUM_PROFILES)
+    return false;
+  soul_profile_changing(profile);
+  bool ok = true;
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    ok &= SOUL_WRITE(keys[profile][i], &def, sizeof(def));
+  const uint8_t off = 0, ms = SOUL_QSTOP_DEFAULT_MS;
+  ok &= SOUL_WRITE(lowest[profile], &off, 1);
+  ok &= SOUL_WRITE(qstop[profile], &off, 1);
+  ok &= SOUL_WRITE(qstop_ms[profile], &ms, 1);
+  soul_multi_t none[SOUL_NUM_MULTI];
+  memset(none, 255, sizeof(none));
+  ok &= SOUL_WRITE(multi[profile], none, sizeof(none));
+  return ok;
+}
+
+// Least Intent Trigger speed (units/ms) and intent point: below them sensor
+// noise at rest fires the key (speed 1 and point 1 gave 2,878 presses in
+// 10 s nobody made). The intent point also stays 2 past the top dead zone.
+#define SOUL_IT_SPEED_MIN 3
+#define SOUL_IT_POINT_MIN 4
+#define SOUL_IT_POINT_PAST_DZ 2
+// The dead zones together never cover more of the travel than this
+#define SOUL_DZ_MAX_SUM 200
+
+/**
+ * @brief Bring a key's settings into range (docs/PROTOCOL.md, "Value checks")
+ *
+ * Unknown flag bits dropped, Intent Trigger speed at least 3, intent point
+ * at least 4 and 2 past the top dead zone.
+ *
+ * @param k Key settings, changed in place
+ *
+ * @return false (nothing changed) when the dead zones together cover more
+ * than 200 of the 255 travel units
+ */
+static bool soul_key_fix(soul_key_t *k) {
+  if ((uint32_t)k->top_dz + k->bottom_dz > SOUL_DZ_MAX_SUM)
+    return false;
+  k->flags &= SOUL_KEY_FLAGS;
+  if (k->it_speed < SOUL_IT_SPEED_MIN)
+    k->it_speed = SOUL_IT_SPEED_MIN;
+  const uint32_t point =
+      M_MAX(SOUL_IT_POINT_MIN, (uint32_t)k->top_dz + SOUL_IT_POINT_PAST_DZ);
+  if (k->it_point < point)
+    k->it_point = (uint8_t)point;
+  return true;
+}
+
+/**
+ * @brief Put right the stored values a damaged entry (a power loss in the
+ * middle of a write on an older build) or an older configurator left out of
+ * range, each on its own; nothing is written when all is well
+ *
+ * A key that reads all 0xFF (never written: top dead zone 255 would make it
+ * dead) or whose dead zones cover the travel gets the default settings.
+ *
+ * @return None
+ */
+static void soul_repair(void) {
+  static const soul_key_t def = SOUL_KEY_DEFAULT;
+  static const uint8_t erased[sizeof(soul_key_t)] = {0xFF, 0xFF, 0xFF,
+                                                     0xFF, 0xFF, 0xFF};
+  for (uint32_t p = 0; p < NUM_PROFILES; p++)
+    for (uint32_t i = 0; i < NUM_KEYS; i++) {
+      const soul_key_t *now = &soul_settings->keys[p][i];
+      soul_key_t k = *now;
+      if (memcmp(now, erased, sizeof(erased)) == 0 || !soul_key_fix(&k))
+        k = def;
+      if (memcmp(&k, now, sizeof(k)) != 0)
+        SOUL_WRITE(keys[p][i], &k, sizeof(k));
+    }
+
+  if (soul_settings->tournament > 1) {
+    const uint8_t off = 0;
+    SOUL_WRITE(tournament, &off, 1);
+  }
+
+  uint8_t pairs[SOUL_NUM_PAIRS][2];
+  memcpy(pairs, soul_settings->pairs, sizeof(pairs));
+  for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++)
+    if ((pairs[p][0] >= NUM_KEYS || pairs[p][1] >= NUM_KEYS ||
+         pairs[p][0] == pairs[p][1]) &&
+        !(pairs[p][0] == 255 && pairs[p][1] == 255))
+      pairs[p][0] = pairs[p][1] = 255;
+  if (memcmp(pairs, soul_settings->pairs, sizeof(pairs)) != 0)
+    SOUL_WRITE(pairs, pairs, sizeof(pairs));
+
+  for (uint32_t p = 0; p < NUM_PROFILES; p++) {
+    const uint8_t off = 0, ms = SOUL_QSTOP_DEFAULT_MS;
+    const uint8_t bits = soul_settings->qstop[p] & ((1u << SOUL_NUM_PAIRS) - 1);
+    if (soul_settings->lowest[p] > 1)
+      SOUL_WRITE(lowest[p], &off, 1);
+    if (soul_settings->qstop[p] != bits)
+      SOUL_WRITE(qstop[p], &bits, 1);
+    if (!soul_settings->qstop_ms[p] ||
+        soul_settings->qstop_ms[p] > SOUL_QSTOP_MAX_MS)
+      SOUL_WRITE(qstop_ms[p], &ms, 1);
+    for (uint32_t i = 0; i < SOUL_NUM_MULTI; i++) {
+      const soul_multi_t *m = &soul_settings->multi[p][i];
+      if (m->key == 255 ||
+          (m->key < NUM_KEYS && m->count >= 2 && m->count <= 8 &&
+           m->gap_ms >= 5 && m->gap_ms <= 50))
+        continue;
+      const soul_multi_t none = {255, 255, 255};
+      SOUL_WRITE(multi[p][i], &none, sizeof(none));
+    }
+  }
+
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    // Older builds learned within wider bounds: pull those values in (an
+    // erased entry, all 0xFF, goes back to the defaults)
+    const lp_learned_t *l = &soul_settings->learned[i];
+    lp_learned_t learned = *l;
+    if (learned.speed < LP_SPEED_MIN) learned.speed = LP_SPEED_MIN;
+    if (learned.speed > LP_SPEED_MAX) learned.speed = LP_SPEED_MAX;
+    if (learned.firm < LP_FIRM_MIN) learned.firm = LP_FIRM_MIN;
+    if (learned.firm > LP_FIRM_MAX) learned.firm = LP_FIRM_MAX;
+    if (learned.rest > LP_REST_MAX) learned.rest = LP_REST_MAX;
+    if (l->speed == 0xFF && l->firm == 0xFF) {
+      const lp_learned_t def = LP_LEARNED_DEFAULT;
+      learned = def;
+    }
+    if (memcmp(&learned, l, sizeof(learned)) != 0)
+      SOUL_WRITE(learned[i], &learned, sizeof(learned));
+  }
+}
+
 void soul_init(void) {
   soul_settings = (const soul_settings_t *)&wl_cache[SOUL_SETTINGS_OFFSET];
   kp_init(&soul_kp);
@@ -179,6 +335,19 @@ void soul_init(void) {
     // Settings from 2.05 or older: keep them, add Lowest point mode (off).
     // Size and version last, so a cut-short update is redone at next boot.
     soul_lp_defaults();
+    const uint8_t off = 0;
+    SOUL_WRITE(tournament, &off, 1);
+    const uint16_t size = sizeof(soul_settings_t);
+    const uint16_t version = SOUL_SETTINGS_VERSION;
+    SOUL_WRITE(size, &size, sizeof(size));
+    SOUL_WRITE(version, &version, sizeof(version));
+  }
+  if (soul_settings->magic == SOUL_MAGIC && soul_settings->version == 2 &&
+      soul_settings->size == offsetof(soul_settings_t, tournament)) {
+    // Settings from 2.06: keep them, add Tournament mode (off). Size and
+    // version last, so a cut-short update is redone at next boot.
+    const uint8_t off = 0;
+    SOUL_WRITE(tournament, &off, 1);
     const uint16_t size = sizeof(soul_settings_t);
     const uint16_t version = SOUL_SETTINGS_VERSION;
     SOUL_WRITE(size, &size, sizeof(size));
@@ -188,8 +357,8 @@ void soul_init(void) {
       soul_settings->version != SOUL_SETTINGS_VERSION ||
       soul_settings->size != sizeof(soul_settings_t))
     soul_reset();
-  else
-    soul_load_pairs();
+  soul_repair();
+  soul_load_pairs();
   soul_lp_load();
 }
 
@@ -199,6 +368,25 @@ void soul_init(void) {
 
 bool soul_lowest_on(void) {
   return soul_settings->lowest[eeconfig->current_profile] == 1;
+}
+
+//--------------------------------------------------------------------+
+// Tournament mode: every key sends only its own press and release. SOCD
+// (Null Bind), Full press (DKS) and macros act as plain keys, Quick Stop and
+// Multi-tap stop. Rapid Trigger, Intent Trigger, Ultra Click and Lowest point
+// mode stay: each still turns one key's own movement into its own press.
+//--------------------------------------------------------------------+
+
+bool soul_tournament_on(void) { return soul_settings->tournament == 1; }
+
+bool soul_tournament_set(bool on) {
+  const uint8_t v = on ? 1 : 0;
+  if (soul_settings->tournament == v)
+    return true;
+  // Let go of everything first: a held SOCD or Full press key would
+  // otherwise keep what it sent under the old rules
+  layout_release_all();
+  return SOUL_WRITE(tournament, &v, 1);
 }
 
 // Learned values are saved once the keys have been still this long, and at
@@ -218,16 +406,24 @@ static bool soul_lp_save(void) {
 
 void soul_lp_task(uint32_t now_us, bool active) {
   static uint32_t last_active_us, last_save_us;
-  static bool saved_once;
+  // Latched once each wait is over, so a long wait cannot look short again
+  // when the 32-bit microsecond clock wraps (every 71.6 min)
+  static bool idle, may_save = true;
+  // Called every scan: also keeps Key Print's recording time
+  kp_tick(&soul_kp, now_us);
+  if (!may_save && now_us - last_save_us >= LP_SAVE_EVERY_US)
+    may_save = true;
   if (active) {
+    // A key down or moving down fast
     last_active_us = now_us;
+    idle = false;
     return;
   }
-  if (!soul_lp_dirty || now_us - last_active_us < LP_SAVE_IDLE_US)
+  if (!idle && now_us - last_active_us >= LP_SAVE_IDLE_US)
+    idle = true;
+  if (!soul_lp_dirty || !idle || !may_save)
     return;
-  if (saved_once && now_us - last_save_us < LP_SAVE_EVERY_US)
-    return;
-  saved_once = true;
+  may_save = false;
   last_save_us = now_us;
   soul_lp_dirty = false;
   soul_lp_save();
@@ -249,6 +445,36 @@ static bool qs_down[SOUL_NUM_PAIRS][2];
 static uint32_t qs_since[SOUL_NUM_PAIRS][2];
 uint16_t soul_qstop_count;
 
+/**
+ * @brief End a Quick Stop tap now
+ *
+ * The tapped keycode is taken out of the report unless the layout holds it
+ * (the key pressed for real, or the side a SOCD lets through).
+ *
+ * @param p Pair slot
+ *
+ * @return true if the report changed
+ */
+static bool soul_qstop_end(uint32_t p) {
+  bool changed = false;
+  if (qs[p].on) {
+    if (!layout_keycode_held(qs[p].keycode))
+      hid_keycode_remove(qs[p].keycode);
+    qs[p].on = false;
+    changed = true;
+  }
+  return changed;
+}
+
+static bool soul_qstop_reset(void) {
+  bool changed = false;
+  for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++) {
+    changed |= soul_qstop_end(p);
+    qs_down[p][0] = qs_down[p][1] = false;
+  }
+  return changed;
+}
+
 static bool soul_qstop_task(void) {
   const uint8_t prof = eeconfig->current_profile;
   const uint8_t mask = soul_settings->qstop[prof];
@@ -256,17 +482,11 @@ static bool soul_qstop_task(void) {
   bool changed = false;
   for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++) {
     const uint8_t k[2] = {soul_settings->pairs[p][0], soul_settings->pairs[p][1]};
-    if (qs[p].on) {
-      // Ends after its time, or at once when the let-go key comes back down;
-      // a tapped key you are now holding yourself stays down
-      if ((int32_t)(now - qs[p].until_us) >= 0 ||
-          key_matrix[qs[p].released].is_pressed) {
-        if (!key_matrix[qs[p].tapped].is_pressed)
-          hid_keycode_remove(qs[p].keycode);
-        qs[p].on = false;
-        changed = true;
-      }
-    }
+    // Ends after its time, or at once when the let-go key comes back down;
+    // a tapped key you are now holding yourself stays down
+    if (qs[p].on && ((int32_t)(now - qs[p].until_us) >= 0 ||
+                     key_matrix[qs[p].released].is_pressed))
+      changed |= soul_qstop_end(p);
     if (k[0] >= NUM_KEYS || k[1] >= NUM_KEYS) {
       qs_down[p][0] = qs_down[p][1] = false;
       continue;
@@ -282,8 +502,13 @@ static bool soul_qstop_task(void) {
       if ((mask & (1u << p)) && !qs[p].on && qs_down[p][i] && !down[i] &&
           !down[o] && now - qs_since[p][i] >= SOUL_QSTOP_HELD_US &&
           layout_current_layer() == 0) {
-        const uint8_t kc = layout_current_keycode(k[o]);
-        if (kc != KC_NO && kc != KC_TRANSPARENT) {
+        // What the other key sends, WASD swap included. A key with an
+        // advanced key other than its SOCD (Null Bind) does not send its
+        // keycode, so it gets no stop.
+        const uint8_t ak = layout_advanced_key_type(0, k[o]);
+        const uint8_t kc = layout_key_output(k[o]);
+        if ((ak == AK_TYPE_NONE || ak == AK_TYPE_NULL_BIND) &&
+            KC_A <= kc && kc <= KC_RIGHT_GUI) {
           uint32_t ms = soul_settings->qstop_ms[prof];
           ms = ms ? M_MIN(ms, SOUL_QSTOP_MAX_MS) : SOUL_QSTOP_DEFAULT_MS;
           hid_keycode_add(kc);
@@ -307,6 +532,8 @@ static bool soul_qstop_task(void) {
 // Multi-tap: one press of the key sends it several times (picking up loot).
 // The key's own press is the first; the extra ones follow `gap_ms` apart
 // whether the key is still held or not, and it ends as the key really is.
+// Only plain keys: a key with an advanced key on the base layer (a SOCD pair
+// key, Dynamic Keystroke, ...) gets no Multi-tap.
 //--------------------------------------------------------------------+
 
 static struct {
@@ -319,6 +546,35 @@ static struct {
   uint32_t next_us;
 } mt[SOUL_NUM_MULTI];
 static bool mt_was[SOUL_NUM_MULTI];
+
+/**
+ * @brief End a Multi-tap now, leaving its keycode as the layout has it
+ *
+ * @param i Multi-tap slot
+ *
+ * @return true if the report changed
+ */
+static bool soul_multi_end(uint32_t i) {
+  if (!mt[i].on)
+    return false;
+  if (layout_keycode_held(mt[i].keycode)) {
+    if (!mt[i].down)
+      hid_keycode_add(mt[i].keycode);
+  } else if (mt[i].down)
+    hid_keycode_remove(mt[i].keycode);
+  mt[i].on = false;
+  return true;
+}
+
+static bool soul_multi_reset(void) {
+  bool changed = false;
+  for (uint32_t i = 0; i < SOUL_NUM_MULTI; i++) {
+    changed |= soul_multi_end(i);
+    // A key held now needs a new press to start one
+    mt_was[i] = true;
+  }
+  return changed;
+}
 
 static bool soul_multi_task(void) {
   const uint8_t prof = eeconfig->current_profile;
@@ -337,18 +593,18 @@ static bool soul_multi_task(void) {
           hid_keycode_remove(mt[i].keycode);
         mt[i].left--;
         mt[i].next_us = now + mt[i].gap_ms * 1000u;
-      } else {
+        changed = true;
+      } else
         // Done: leave the key as it really is
-        if (!key_matrix[mt[i].key].is_pressed)
-          hid_keycode_remove(mt[i].keycode);
-        mt[i].on = false;
-      }
-      changed = true;
+        changed |= soul_multi_end(i);
     }
     if (used && pressed && !mt_was[i] && !mt[i].on &&
-        layout_current_layer() == 0) {
-      const uint8_t kc = layout_current_keycode(m->key);
-      if (kc != KC_NO && kc != KC_TRANSPARENT) {
+        layout_current_layer() == 0 &&
+        layout_advanced_key_type(0, m->key) == AK_TYPE_NONE) {
+      // The keycode the layout registered for this press (WASD swap
+      // included); none when the press was not taken (key lock, gamepad)
+      const uint8_t kc = layout_active_keycode(m->key);
+      if (KC_A <= kc && kc <= KC_RIGHT_GUI) {
         mt[i].on = true;
         mt[i].down = true; // the key's own press
         mt[i].key = m->key;
@@ -363,7 +619,15 @@ static bool soul_multi_task(void) {
   return changed;
 }
 
+bool soul_layout_reset(void) {
+  bool changed = soul_qstop_reset();
+  changed |= soul_multi_reset();
+  return changed;
+}
+
 bool soul_layout_task(void) {
+  if (soul_tournament_on())
+    return soul_layout_reset();
   bool changed = soul_qstop_task();
   changed |= soul_multi_task();
   return changed;
@@ -395,6 +659,7 @@ enum {
   SOUL_CMD_QSTOP,    // 0xD2
   SOUL_CMD_UNFIRED,  // 0xD3
   SOUL_CMD_MULTI,    // 0xD4
+  SOUL_CMD_TOURNAMENT, // 0xD5
 };
 
 #define UNFIRED_PER_PACKET 15
@@ -581,8 +846,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[7] = NUM_PROFILES;
     out[8] = SOUL_NUM_PAIRS;
     out[9] = soul_kp.running;
-    const uint32_t secs =
-        soul_kp.running ? (soul_now_us() - soul_kp.started_us) / 1000000 : 0;
+    // (kept in ms by kp_tick: does not wrap like the microsecond clock)
+    kp_tick(&soul_kp, soul_now_us());
+    const uint32_t secs = kp_elapsed_s(&soul_kp);
     memcpy(&out[10], &secs, 4);
     put16(&out[14], soul_bump.trips);
     out[16] = soul_bump.active;
@@ -599,6 +865,19 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #endif
     // [21] 1 = Lowest point mode (0xCF..0xD1)
     out[21] = 1;
+    // [22] 1 = firmware 2.07 or newer (Tournament mode, 0xD5) [23] 1 =
+    // Tournament mode on
+    out[22] = 1;
+    out[23] = soul_tournament_on();
+    return true;
+  }
+  case SOUL_CMD_TOURNAMENT: {
+    // in [1] 0 = read, 1 = set to [2] (0 off, 1 on); out [1] 1 = on
+    if (in[1] > 1 || (in[1] == 1 && in[2] > 1))
+      return false;
+    if (in[1] == 1 && !soul_tournament_set(in[2] == 1))
+      return false;
+    out[1] = soul_tournament_on();
     return true;
   }
   case SOUL_CMD_GET_KEYS: {
@@ -619,12 +898,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       return false;
     soul_key_t keys[KEYS_PER_PACKET];
     memcpy(keys, &in[4], len * sizeof(soul_key_t));
-    for (uint32_t i = 0; i < len; i++) {
-      // Keep the dead zones from covering the whole travel
-      if ((uint32_t)keys[i].top_dz + keys[i].bottom_dz > 200)
+    // Dead zones over 200 together refused; flags, Intent Trigger speed and
+    // point brought into range (soul_key_fix)
+    for (uint32_t i = 0; i < len; i++)
+      if (!soul_key_fix(&keys[i]))
         return false;
-      keys[i].flags &= SOUL_KEY_FLAGS;
-    }
     return SOUL_WRITE(keys[profile][offset], keys, len * sizeof(soul_key_t));
   }
   case SOUL_CMD_KEY_PRINT: {
@@ -684,6 +962,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       a.actuation_point = s.actuation;
       a.rt_down = s.rt_down;
       a.rt_up = s.rt_up;
+      eeconfig_actuation_fix(&a);
       ok &= EECONFIG_WRITE(profiles[profile].actuation_map[i], &a);
       soul_key_t k = soul_settings->keys[profile][i];
       k.it_speed = s.it_speed;
@@ -700,6 +979,12 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
           k.flags |= SOUL_KEY_ULTRA;
         else
           k.flags &= (uint8_t)~SOUL_KEY_ULTRA;
+      }
+      if (!soul_key_fix(&k)) {
+        // Dead zones that cover the travel together: left as they were
+        k.top_dz = soul_settings->keys[profile][i].top_dz;
+        k.bottom_dz = soul_settings->keys[profile][i].bottom_dz;
+        soul_key_fix(&k);
       }
       ok &= SOUL_WRITE(keys[profile][i], &k, sizeof(k));
       changed++;
@@ -719,6 +1004,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
              pairs[p][0] == pairs[p][1]) &&
             !(pairs[p][0] == 255 && pairs[p][1] == 255))
           return false;
+      // Quick Stop follows the pair slots: start over with the new keys
+      if (soul_qstop_reset())
+        hid_send_reports();
       if (!SOUL_WRITE(pairs, pairs, sizeof(pairs)))
         return false;
       soul_load_pairs();
@@ -905,6 +1193,8 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
           if (m[j].key == m[i].key)
             return false;
       }
+      if (profile == eeconfig->current_profile && soul_multi_reset())
+        hid_send_reports();
       if (!SOUL_WRITE(multi[profile], m, sizeof(m)))
         return false;
     }

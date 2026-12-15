@@ -52,12 +52,14 @@ for _ in range(6):                                   # the usual depth
     ramp([K], 0.0, 8, hold_ms=10, frm=0.8)
 _, learned0, presses0, _ = lp_get(K)
 brush_fires = []
-for _ in range(10):                                  # a finger brushing the key
+for _ in range(16):                                  # a finger brushing the key
     hit = ramp([K], 0.03, 3)                         # to about 0.4 mm
     ramp([K], 0.0, 6, hold_ms=30, frm=0.03)
     brush_fires.append(K in hit)
 bits, learned, presses, misclicks = lp_get(K)
-assert 1 <= sum(brush_fires) <= 3 and not any(brush_fires[-4:]), brush_fires
+# (the key tightens one step per two misclicks, so a few more brushes fire
+# before it has learned than with the old one-misclick steps)
+assert 2 <= sum(brush_fires) <= 10 and not any(brush_fires[-4:]), brush_fires
 assert misclicks == sum(brush_fires) and presses == presses0 + misclicks, (presses, misclicks)
 assert learned[0] > learned0[0], (learned0, learned)
 real = ramp([K], 0.8, 60)
@@ -86,10 +88,11 @@ assert lp_get(K)[1:] == ((6, 38, 0), 0, 0) and list(b.uc.mem_read(at, 3)) == [6,
 # Settings from 2.05 (version 1) are kept: Lowest point mode is added, off
 set_keys(1, 7, [[F_ULTRA, 3, 2, 9, 12, 10]])
 b.uc.mem_write(WL + SOUL_OFFSET + 4, struct.pack("<HH", 1, V1_SIZE))
-b.uc.mem_write(WL + LOWEST_AT, bytes(i & 255 for i in range(V2_SIZE - V1_SIZE)))  # leftovers
+b.uc.mem_write(WL + LOWEST_AT, bytes(i & 255 for i in range(V3_SIZE - V1_SIZE)))  # leftovers
 b.run(S["soul_init"], count=5_000_000)
 magic, version, size = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
-assert version == 2 and size == V2_SIZE, (version, size)
+assert version == 3 and size == V3_SIZE, (version, size)
+assert b.uc.mem_read(WL + TOURN_AT, 1)[0] == 0, "Tournament mode on after the update"
 assert soul_key(1, 7) == [F_ULTRA, 3, 2, 9, 12, 10], soul_key(1, 7)
 assert list(b.uc.mem_read(WL + LOWEST_AT, N_PROFILES)) == [0] * N_PROFILES
 assert list(b.uc.mem_read(WL + LEARNED_AT, 3 * N_KEYS)) == [6, 38, 0] * N_KEYS

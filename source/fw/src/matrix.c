@@ -21,12 +21,6 @@
 #include "lib/bitmap.h"
 #include "soul.h"
 
-// Exponential moving average (EMA) filter
-#define EMA(x, y)                                                              \
-  (((uint32_t)(x) +                                                            \
-    ((uint32_t)(y) * ((1 << MATRIX_EMA_ALPHA_EXPONENT) - 1))) >>               \
-   MATRIX_EMA_ALPHA_EXPONENT)
-
 __attribute__((always_inline)) static inline uint16_t
 matrix_analog_read(uint8_t key) {
 #if defined(MATRIX_INVERT_ADC_VALUES)
@@ -36,12 +30,25 @@ matrix_analog_read(uint8_t key) {
 #endif
 }
 
+/**
+ * @brief Bottom-out threshold (ADC counts from rest to bottom-out) of a key
+ *
+ * The saved per-key threshold when there is one, else the keyboard's initial
+ * threshold. (Taking the larger of the two kept keys with less travel than
+ * the initial threshold from ever reaching full distance.)
+ */
+__attribute__((always_inline)) static inline uint16_t
+matrix_bottom_out_threshold(uint8_t key) {
+  const uint16_t saved = eeconfig->bottom_out_threshold[key];
+  return (saved >= MATRIX_MIN_SAVED_THRESHOLD && saved <= ADC_MAX_VALUE)
+             ? saved
+             : eeconfig->calibration.initial_bottom_out_threshold;
+}
+
 __attribute__((always_inline)) static inline uint16_t
 matrix_bottom_out_value(uint8_t key, uint16_t rest_value) {
-  return M_MIN(rest_value +
-                   M_MAX(eeconfig->calibration.initial_bottom_out_threshold,
-                         eeconfig->bottom_out_threshold[key]),
-               ADC_MAX_VALUE);
+  return (uint16_t)M_MIN((uint32_t)rest_value + matrix_bottom_out_threshold(key),
+                         ADC_MAX_VALUE);
 }
 
 key_state_t key_matrix[NUM_KEYS];
@@ -53,6 +60,328 @@ intent_state_t intent_state[NUM_KEYS];
 // Bitmap for tracking which keys have Rapid Trigger disabled
 static bitmap_t rapid_trigger_disabled[] = MAKE_BITMAP(NUM_KEYS);
 
+// Fractional part of the filter, 1/16 counts: the filter's state is
+// `adc_filtered * 16 + ema_frac` (-8..7), so `adc_filtered` stays the rounded
+// 12-bit value and the filter still settles exactly on its input
+static int8_t ema_frac[NUM_KEYS];
+// Rest value after the boot calibration: rest tracking stays near it
+static uint16_t boot_rest[NUM_KEYS];
+// Lowest / highest filtered value in the current rest tracking window
+static uint16_t window_min[NUM_KEYS];
+static uint16_t window_max[NUM_KEYS];
+// Keys that were pressed at some point of the current window
+static bitmap_t window_pressed[] = MAKE_BITMAP(NUM_KEYS);
+// Rest tracking windows in a row a key has been still
+static uint8_t still_windows[NUM_KEYS];
+// Frames in a row a key has read settled past its bottom-out value
+static uint8_t bottom_settle[NUM_KEYS];
+// Keys whose bottom-out value has grown since the boot calibration
+static bitmap_t bottom_learned[] = MAKE_BITMAP(NUM_KEYS);
+// Keys taken as held at plug-in (rest set to the median of all keys)
+static bitmap_t boot_held[] = MAKE_BITMAP(NUM_KEYS);
+
+#if defined(ANALOG_HAS_FRAME_COUNT)
+// Last ADC frame the matrix has worked on
+static uint32_t last_frame;
+#endif
+// Start of the current rest tracking window (ms)
+static uint32_t window_start;
+// Last time a key was pressed (ms)
+static uint32_t last_active;
+// Last automatic threshold save (ms), and whether there was one
+static uint32_t last_save;
+static bool saved_once;
+// A bottom-out value grew since the last automatic save
+static bool save_pending;
+
+// Frames the boot calibration lets the filter settle before taking the rest
+#define MATRIX_CALIBRATION_WARMUP_FRAMES 16
+
+#define MATRIX_REST_STILL_WINDOWS                                              \
+  M_DIV_CEIL(MATRIX_REST_STILL_MS, MATRIX_REST_TRACK_INTERVAL)
+#define MATRIX_BOOT_HELD_CONFIRM_WINDOWS                                       \
+  M_DIV_CEIL(MATRIX_BOOT_HELD_CONFIRM_MS, MATRIX_REST_TRACK_INTERVAL)
+
+_Static_assert(MATRIX_REST_STILL_WINDOWS < 255 &&
+                   MATRIX_BOOT_HELD_CONFIRM_WINDOWS < 255,
+               "Rest tracking times too long for the window count");
+
+/**
+ * @brief Whether the ADC has finished a frame the matrix has not seen yet
+ *
+ * Takes the frame (the next call returns false until the next frame). Drivers
+ * without a frame counter: always true.
+ */
+static bool matrix_take_frame(void) {
+#if defined(ANALOG_HAS_FRAME_COUNT)
+  const uint32_t frame = analog_frame_count();
+  if (frame == last_frame)
+    return false;
+  last_frame = frame;
+#endif
+  return true;
+}
+
+/**
+ * @brief Start a key's filter at a reading
+ */
+static void matrix_filter_seed(uint32_t key, uint16_t raw) {
+  key_matrix[key].adc_filtered = raw;
+  ema_frac[key] = 0;
+}
+
+/**
+ * @brief Run a key's EMA filter on a new reading
+ *
+ * Fixed point with 4 fractional bits; every step is rounded away from zero
+ * (and never past the input), so the filter reaches its input from above and
+ * from below (the old integer filter stopped up to 15 counts short when
+ * coming from below).
+ *
+ * @return The new reading minus the new filtered value (ADC counts)
+ */
+static int32_t matrix_filter(uint32_t key, uint16_t raw) {
+  int32_t acc = (int32_t)key_matrix[key].adc_filtered * 16 + ema_frac[key];
+  const int32_t err = ((int32_t)raw << 4) - acc;
+  const uint32_t mag = (uint32_t)(err < 0 ? -err : err);
+  uint32_t step;
+#if defined(ANALOG_HAS_FRAME_COUNT)
+  if (mag >= (uint32_t)MATRIX_FRAME_EMA_FAST_DELTA << 4)
+    // Moving fast: alpha 3/4
+    step = mag - (mag >> 2);
+  else
+    step = (mag + (1u << MATRIX_FRAME_EMA_EXPONENT) - 1) >>
+           MATRIX_FRAME_EMA_EXPONENT;
+#else
+  step = (mag + (1u << MATRIX_EMA_ALPHA_EXPONENT) - 1) >>
+         MATRIX_EMA_ALPHA_EXPONENT;
+#endif
+  acc += err < 0 ? -(int32_t)step : (int32_t)step;
+  if (acc < 0)
+    acc = 0;
+  else if (acc > (int32_t)ADC_MAX_VALUE << 4)
+    acc = (int32_t)ADC_MAX_VALUE << 4;
+
+  const uint16_t filtered = (uint16_t)((acc + 8) >> 4);
+  key_matrix[key].adc_filtered = filtered;
+  ema_frac[key] = (int8_t)(acc - (int32_t)filtered * 16);
+  return (int32_t)raw - filtered;
+}
+
+/**
+ * @brief Move a key's rest value, its bottom-out value with it (same travel)
+ */
+static void matrix_move_rest(uint32_t key, uint16_t rest) {
+  const uint16_t old = key_matrix[key].adc_rest_value;
+  const uint16_t bottom = key_matrix[key].adc_bottom_out_value;
+  const uint16_t span = bottom > old ? (uint16_t)(bottom - old) : 0;
+  key_matrix[key].adc_rest_value = rest;
+  key_matrix[key].adc_bottom_out_value =
+      (uint16_t)M_MIN((uint32_t)rest + span, ADC_MAX_VALUE);
+}
+
+/**
+ * @brief Learn a key's bottom-out value from a settled reading
+ *
+ * The bottom-out value only grows when the key has read settled at least
+ * `MATRIX_CALIBRATION_EPSILON` past it for `MATRIX_BOTTOM_OUT_SETTLE_FRAMES`
+ * frames, and then by a fraction of the difference: the short overshoot of a
+ * slammed key no longer compresses the travel of every later press.
+ */
+static void matrix_learn_bottom_out(uint32_t key, int32_t err) {
+  const uint16_t filtered = key_matrix[key].adc_filtered;
+  const uint16_t bottom = key_matrix[key].adc_bottom_out_value;
+  if (filtered < bottom + MATRIX_CALIBRATION_EPSILON ||
+      err > MATRIX_BOTTOM_OUT_SETTLE_DELTA ||
+      err < -MATRIX_BOTTOM_OUT_SETTLE_DELTA) {
+    bottom_settle[key] = 0;
+    return;
+  }
+  if (++bottom_settle[key] < MATRIX_BOTTOM_OUT_SETTLE_FRAMES)
+    return;
+  bottom_settle[key] = 0;
+  const uint16_t step =
+      (uint16_t)M_MAX((filtered - bottom) >> MATRIX_BOTTOM_OUT_STEP_SHIFT, 1);
+  key_matrix[key].adc_bottom_out_value =
+      (uint16_t)M_MIN((uint32_t)bottom + step, ADC_MAX_VALUE);
+  bitmap_set(bottom_learned, key, true);
+  save_pending = true;
+}
+
+/**
+ * @brief Keys held at plug-in: compare every rest value with the median
+ *
+ * A key whose boot rest value is more than `MATRIX_BOOT_HELD_MARGIN` above
+ * the median of all keys was most likely held while the keyboard started: it
+ * starts from the median (so it is pressed while still held and has its full
+ * travel once let go). Readings at the very ends of the ADC range (keys with
+ * no sensor) are left out. With more than `MATRIX_BOOT_HELD_MAX_KEYS` such
+ * keys the sensors simply rest at different levels and nothing changes.
+ */
+static void matrix_find_held_keys(void) {
+  uint16_t sorted[NUM_KEYS];
+  uint32_t n = 0;
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    const uint16_t rest = key_matrix[i].adc_rest_value;
+    if (rest < 64 || rest > ADC_MAX_VALUE - 64)
+      continue;
+    // Insertion sort
+    uint32_t j = n++;
+    while (j > 0 && sorted[j - 1] > rest) {
+      sorted[j] = sorted[j - 1];
+      j--;
+    }
+    sorted[j] = rest;
+  }
+  if (n < 4)
+    return;
+  const uint16_t median = sorted[n / 2];
+
+  uint32_t held = 0;
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    const uint16_t rest = key_matrix[i].adc_rest_value;
+    if (rest <= ADC_MAX_VALUE - 64 && rest > median + MATRIX_BOOT_HELD_MARGIN)
+      held++;
+  }
+  if (held == 0 || held > MATRIX_BOOT_HELD_MAX_KEYS)
+    return;
+
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    const uint16_t rest = key_matrix[i].adc_rest_value;
+    if (rest <= ADC_MAX_VALUE - 64 && rest > median + MATRIX_BOOT_HELD_MARGIN) {
+      key_matrix[i].adc_rest_value = median;
+      key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, median);
+      boot_rest[i] = median;
+      bitmap_set(boot_held, i, true);
+    }
+  }
+}
+
+/**
+ * @brief Rest tracking for one key at the end of a window
+ */
+static void matrix_track_rest(uint32_t key) {
+  const uint16_t lo = window_min[key], hi = window_max[key];
+  if (lo > hi)
+    // No frame in this window
+    return;
+  const uint16_t rest = key_matrix[key].adc_rest_value;
+  const bool held = bitmap_get(boot_held, key);
+  // A key held at plug-in counts as still while it does not move, pressed or
+  // not: it may be resting there after all
+  const bool still =
+      hi - lo <= MATRIX_REST_STILL_RANGE &&
+      (held ||
+       (!bitmap_get(window_pressed, key) &&
+        adc_to_distance(hi, rest, key_matrix[key].adc_bottom_out_value) <
+            MATRIX_REST_TRACK_MAX_DISTANCE));
+  if (!still) {
+    still_windows[key] = 0;
+    return;
+  }
+  if (still_windows[key] < 255)
+    still_windows[key]++;
+
+  if (held) {
+    if (still_windows[key] >= MATRIX_BOOT_HELD_CONFIRM_WINDOWS &&
+        lo > rest + MATRIX_REST_TRACK_MARGIN) {
+      // Still there after all this time: that is where this key rests
+      matrix_move_rest(key, lo);
+      boot_rest[key] = lo;
+      bitmap_set(boot_held, key, false);
+      return;
+    }
+    if (still_windows[key] >= MATRIX_REST_STILL_WINDOWS &&
+        lo <= rest + MATRIX_REST_TRACK_MARGIN)
+      // Let go: from now on an ordinary key
+      bitmap_set(boot_held, key, false);
+  }
+  if (still_windows[key] < MATRIX_REST_STILL_WINDOWS)
+    return;
+
+  if (lo > rest + MATRIX_REST_TRACK_MARGIN) {
+    // Up, 1 count at a time and only a little above the boot value
+    if (rest < boot_rest[key] + MATRIX_REST_TRACK_UP_LIMIT)
+      matrix_move_rest(key, rest + 1);
+  } else if (hi < rest) {
+    // Down: 1 count, or a quarter of the way after a large drop
+    const uint16_t floor = boot_rest[key] > MATRIX_REST_TRACK_DOWN_LIMIT
+                               ? boot_rest[key] - MATRIX_REST_TRACK_DOWN_LIMIT
+                               : 0;
+    const uint16_t step = (uint16_t)M_MAX((rest - hi) >> 2, 1);
+    if (rest > floor)
+      matrix_move_rest(key, (uint16_t)M_MAX(rest - step, floor));
+  }
+}
+
+/**
+ * @brief Save the learned bottom-out thresholds once the keyboard is idle
+ *
+ * The same values (bottom-out minus rest) as the save threshold command
+ * writes, for the keys that have learned theirs; at most every
+ * `MATRIX_SAVE_MIN_INTERVAL` and only after no key has been pressed for
+ * `MATRIX_INACTIVITY_TIMEOUT`, and only when a threshold changed by at least
+ * `MATRIX_SAVE_MIN_CHANGE`.
+ */
+static void matrix_autosave(uint32_t now) {
+  if (!save_pending || now - last_active < MATRIX_INACTIVITY_TIMEOUT ||
+      (saved_once && now - last_save < MATRIX_SAVE_MIN_INTERVAL))
+    return;
+  save_pending = false;
+
+  uint16_t bottom_out_threshold[NUM_KEYS];
+  bool changed = false;
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    bottom_out_threshold[i] = eeconfig->bottom_out_threshold[i];
+    const uint16_t rest = key_matrix[i].adc_rest_value;
+    const uint16_t bottom = key_matrix[i].adc_bottom_out_value;
+    if (!bitmap_get(bottom_learned, i) || bottom <= rest)
+      continue;
+    const uint16_t learned = bottom - rest;
+    const uint16_t saved = bottom_out_threshold[i];
+    if (learned >= saved + MATRIX_SAVE_MIN_CHANGE ||
+        learned + MATRIX_SAVE_MIN_CHANGE <= saved) {
+      bottom_out_threshold[i] = learned;
+      changed = true;
+    }
+  }
+  if (changed && EECONFIG_WRITE(bottom_out_threshold, bottom_out_threshold)) {
+    last_save = now;
+    saved_once = true;
+  }
+}
+
+/**
+ * @brief Rest tracking and the automatic threshold save, once per frame
+ */
+static void matrix_track(uint32_t now) {
+  bool any_pressed = false;
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    const uint16_t filtered = key_matrix[i].adc_filtered;
+    if (filtered < window_min[i])
+      window_min[i] = filtered;
+    if (filtered > window_max[i])
+      window_max[i] = filtered;
+    if (key_matrix[i].is_pressed) {
+      bitmap_set(window_pressed, i, true);
+      any_pressed = true;
+    }
+  }
+  if (any_pressed)
+    last_active = now;
+
+  if (now - window_start >= MATRIX_REST_TRACK_INTERVAL) {
+    window_start = now;
+    for (uint32_t i = 0; i < NUM_KEYS; i++) {
+      matrix_track_rest(i);
+      window_min[i] = UINT16_MAX;
+      window_max[i] = 0;
+      bitmap_set(window_pressed, i, false);
+    }
+  }
+  matrix_autosave(now);
+}
+
 void matrix_init(void) { matrix_recalibrate(false); }
 
 void matrix_recalibrate(bool reset_bottom_out_threshold) {
@@ -61,45 +390,76 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
     EECONFIG_WRITE(bottom_out_threshold, bottom_out_threshold);
   }
 
+  // Every rest value starts at the top of the ADC range and only comes down,
+  // so a sensor resting higher than a fixed guess can never look pressed
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    key_matrix[i].adc_filtered = eeconfig->calibration.initial_rest_value;
-    key_matrix[i].adc_rest_value = eeconfig->calibration.initial_rest_value;
-    key_matrix[i].adc_bottom_out_value =
-        matrix_bottom_out_value(i, eeconfig->calibration.initial_rest_value);
+    key_matrix[i].adc_filtered = ADC_MAX_VALUE;
+    ema_frac[i] = 0;
+    key_matrix[i].adc_rest_value = ADC_MAX_VALUE;
+    key_matrix[i].adc_bottom_out_value = ADC_MAX_VALUE;
     key_matrix[i].distance = 0;
     key_matrix[i].extremum = 0;
     key_matrix[i].key_dir = KEY_DIR_INACTIVE;
     key_matrix[i].is_pressed = false;
+    window_min[i] = UINT16_MAX;
+    window_max[i] = 0;
+    still_windows[i] = 0;
+    bottom_settle[i] = 0;
+    bitmap_set(window_pressed, i, false);
+    bitmap_set(bottom_learned, i, false);
+    bitmap_set(boot_held, i, false);
   }
 
-  // We only calibrate the rest value. The bottom-out value will be updated
-  // during the scan process.
+  // We only calibrate the rest value: the lowest filtered value once the
+  // filter has settled, the low edge of the noise (rest tracking keeps it
+  // there). The bottom-out value will be updated during the scan process.
+  uint32_t frames = 0;
+  matrix_take_frame();
   const uint32_t calibration_start = timer_read();
   while (timer_elapsed(calibration_start) < MATRIX_CALIBRATION_DURATION) {
     // Run the analog task to possibly update the ADC values
     analog_task();
+    if (!matrix_take_frame())
+      continue;
 
     for (uint32_t i = 0; i < NUM_KEYS; i++) {
-      const uint16_t new_adc_filtered =
-          EMA(matrix_analog_read(i), key_matrix[i].adc_filtered);
+      const uint16_t raw = matrix_analog_read(i);
+      if (frames == 0)
+        // The filter starts at the first reading instead of far away
+        matrix_filter_seed(i, raw);
+      else
+        matrix_filter(i, raw);
 
-      key_matrix[i].adc_filtered = new_adc_filtered;
-
-      if (new_adc_filtered + MATRIX_CALIBRATION_EPSILON <=
-          key_matrix[i].adc_rest_value)
-        // Only update the rest value if the new value is smaller and the
-        // difference is at least the calibration epsilon
-        key_matrix[i].adc_rest_value = new_adc_filtered;
-
-      // Update the bottom-out value to be the minimum bottom-out value based on
-      // the updated rest value
-      key_matrix[i].adc_bottom_out_value =
-          matrix_bottom_out_value(i, key_matrix[i].adc_rest_value);
+      if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES &&
+          key_matrix[i].adc_filtered < key_matrix[i].adc_rest_value)
+        key_matrix[i].adc_rest_value = key_matrix[i].adc_filtered;
     }
+    frames++;
   }
+
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    boot_rest[i] = key_matrix[i].adc_rest_value;
+    key_matrix[i].adc_bottom_out_value =
+        matrix_bottom_out_value(i, key_matrix[i].adc_rest_value);
+  }
+  matrix_find_held_keys();
+
+  // The scan starts from a fresh frame, with clean tracking and save timers
+  matrix_take_frame();
+  const uint32_t now = timer_read();
+  window_start = now;
+  last_active = now;
+  save_pending = false;
 }
 
-void matrix_scan(void) {
+bool matrix_scan(void) {
+  // Nothing new from the ADC: the keys keep their state, and everything timed
+  // from the key travel (filter, Rapid Trigger, Intent Trigger speeds) only
+  // sees real frames, whatever the speed of the main loop
+  if (!matrix_take_frame())
+    return false;
+  const uint32_t now_ms = timer_read();
+
 #if defined(SOUL_SETTINGS_OFFSET)
   const uint32_t now_us = soul_now_us();
   soul_bump_begin(&soul_bump, now_us);
@@ -108,20 +468,14 @@ void matrix_scan(void) {
   bool lp_active = false;
 #endif
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    const uint16_t new_adc_filtered =
-        EMA(matrix_analog_read(i), key_matrix[i].adc_filtered);
+    const int32_t err = matrix_filter(i, matrix_analog_read(i));
     const actuation_t *actuation = &CURRENT_PROFILE.actuation_map[i];
 
-    key_matrix[i].adc_filtered = new_adc_filtered;
-
-    if (new_adc_filtered >=
-        key_matrix[i].adc_bottom_out_value + MATRIX_CALIBRATION_EPSILON)
-      // Only update the bottom-out value if the new value is larger and the
-      // difference is at least the calibration epsilon.
-      key_matrix[i].adc_bottom_out_value = new_adc_filtered;
+    matrix_learn_bottom_out(i, err);
 
     key_matrix[i].distance =
-        adc_to_distance(new_adc_filtered, key_matrix[i].adc_rest_value,
+        adc_to_distance(key_matrix[i].adc_filtered,
+                        key_matrix[i].adc_rest_value,
                         key_matrix[i].adc_bottom_out_value);
 
 #if defined(SOUL_SETTINGS_OFFSET)
@@ -132,7 +486,11 @@ void matrix_scan(void) {
     // learned one (never later than the actuation point)
     uint8_t firm = actuation->actuation_point;
     soul_key_t lp_key;
-    const bool lp = lowest && !bitmap_get(rapid_trigger_disabled, i);
+    // Dynamic Keystroke turns Rapid Trigger off while the key is down; that
+    // must leave Lowest point and Intent Trigger alone (only the Rapid Trigger
+    // part goes), or the key flips between the two and chatters
+    const bool rt_off = bitmap_get(rapid_trigger_disabled, i);
+    const bool lp = lowest;
     if (lp) {
       lp_effective(soul, &soul_lp_learned[i], actuation->actuation_point,
                    &lp_key, &firm);
@@ -144,37 +502,47 @@ void matrix_scan(void) {
       kp_feed(&soul_kp, (uint8_t)i, raw_distance, now_us);
     key_matrix[i].distance = soul_dead_zone(soul, key_matrix[i].distance);
 
-    const bool intent = soul_intent_on(soul) && !bitmap_get(rapid_trigger_disabled, i);
-    if (!intent && intent_state[i].phase != INTENT_IDLE) {
-      // Intent Trigger was turned off (or Dynamic Keystroke took the key):
-      // start clean next time
-      intent_state[i].phase = INTENT_IDLE;
-      intent_state[i].pressed = intent_state[i].by_intent = false;
+    const bool intent = soul_intent_on(soul);
+    if (!intent && (intent_state[i].phase != INTENT_IDLE ||
+                    intent_state[i].run || intent_state[i].speed.count)) {
+      // Intent Trigger was turned off: start clean next time (no old speed
+      // samples or fast run carried over)
+      intent_state[i] = (intent_state_t){0};
     }
     if (intent) {
       // Intent Trigger / Ultra Click decide the press for this key. The key's
       // actuation point is the firm point. If the key also has Rapid Trigger
-      // on, its distances decide let-go and re-press once the key is down
-      // (Continuous has no effect here: it always runs until the key is back
-      // near the top). The result is an ordinary key press, so SOCD (Null
+      // on, its distances decide let-go and re-press once the key is down,
+      // with its Continuous setting. The speed comes from the travel before
+      // the dead zones. The result is an ordinary key press, so SOCD (Null
       // Bind), Key Print and everything after it see it like any other.
       key_matrix[i].key_dir = KEY_DIR_INACTIVE;
       key_matrix[i].is_pressed = intent_step_rt(
-          &intent_state[i], soul, firm, actuation->rt_down, actuation->rt_up,
-          key_matrix[i].distance, now_us, soul_bump.active);
+          &intent_state[i], soul, firm, rt_off ? 0 : actuation->rt_down,
+          actuation->rt_up, actuation->continuous, key_matrix[i].distance,
+          raw_distance, now_us, soul_bump.active);
       soul_bump_note(&soul_bump, &intent_state[i]);
       if (lp) {
         if (lp_feed(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
-                    &intent_state[i]))
+                    actuation->actuation_point, &intent_state[i], now_us))
           soul_lp_dirty = true;
-        lp_active |= soul_lp_keys[i].in_stroke;
+        // Playing: a key down or moving down fast (a key at rest with a
+        // stroke left open does not hold back the save)
+        lp_active |= intent_state[i].pressed || intent_state[i].run > 0;
       }
     } else
 #endif
     if (bitmap_get(rapid_trigger_disabled, i) | (actuation->rt_down == 0)) {
+      // Plain key: presses at the actuation point, lets go a little above
+      // it (up to 6 units, at most half the point), so travel sitting on the
+      // point cannot chatter
+      const uint8_t ap = actuation->actuation_point;
+      const uint8_t hysteresis = (uint8_t)M_MIN(6, ap / 2);
       key_matrix[i].key_dir = KEY_DIR_INACTIVE;
       key_matrix[i].is_pressed =
-          (key_matrix[i].distance >= actuation->actuation_point);
+          key_matrix[i].is_pressed && hysteresis
+              ? key_matrix[i].distance > ap - hysteresis
+              : key_matrix[i].distance >= ap;
     } else {
       const uint8_t reset_point =
           actuation->continuous ? 0 : actuation->actuation_point;
@@ -238,6 +606,8 @@ void matrix_scan(void) {
   soul_bump_end(&soul_bump, now_us);
   soul_lp_task(now_us, lp_active);
 #endif
+  matrix_track(now_ms);
+  return true;
 }
 
 #if defined(BOOTMAGIC_KEY)

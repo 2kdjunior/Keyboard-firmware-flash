@@ -246,6 +246,9 @@ typedef enum {
   // turn on layer 3
   SP_TRI_LAYER_LOWER = 0xF6,
   SP_TRI_LAYER_UPPER = 0xF7,
+  // Soul 2.07: Tournament mode on/off (SOCD, Quick Stop, Multi-tap, Full
+  // press and macros off, so every key sends only its own press)
+  SP_TOURNAMENT = 0xF8,
 
   XXXXXXX = KC_NO,
   _______ = KC_TRANSPARENT,

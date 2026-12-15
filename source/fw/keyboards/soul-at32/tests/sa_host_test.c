@@ -2,7 +2,7 @@
  * PC test for Soul AT32 (src/soul_at32.c): the scan engine, the key finder
  * commands and the wiring block, run against pretend AT32F405 keyboards.
  *
- *   cc -DSA_HOST_TEST -I fw/include fw/src/soul_at32.c \
+ *   cc -DSA_HOST_TEST -I fw/include fw/src/soul_at32.c fw/src/soul_rescue.c \
  *      fw/keyboards/soul-at32/tests/sa_host_test.c \
  *      fw/keyboards/soul-at32/tests/sa_fake_board.c -o /tmp/sa_host_test
  *   /tmp/sa_host_test            # all checks

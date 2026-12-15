@@ -11,7 +11,8 @@
 
 #define SOUL_MAGIC 0x4C554F53u // "SOUL"
 // 2: Lowest point mode (switch per profile + what was learned per key)
-#define SOUL_SETTINGS_VERSION 2
+// 3: Tournament mode (one switch for the whole keyboard)
+#define SOUL_SETTINGS_VERSION 3
 
 #define SOUL_NUM_MULTI 4
 typedef struct __attribute__((packed)) {
@@ -34,6 +35,9 @@ typedef struct __attribute__((packed)) {
   // Multi-tap: one press sends the key `count` times (255 key = unused)
   soul_multi_t multi[NUM_PROFILES][SOUL_NUM_MULTI];
   lp_learned_t learned[NUM_KEYS];
+  // Version 3: 1 = Tournament mode: every key sends only its own press and
+  // release (no SOCD, Quick Stop, Multi-tap, Full press or macros)
+  uint8_t tournament;
 } soul_settings_t;
 
 _Static_assert(SOUL_NUM_KEYS == NUM_KEYS, "soul_core.h SOUL_NUM_KEYS");
@@ -50,12 +54,24 @@ extern bool soul_lp_dirty; // learned values differ from the saved ones
 
 // Lowest point mode on in the current profile
 bool soul_lowest_on(void);
+// Tournament mode (settings version 3)
+bool soul_tournament_on(void);
+bool soul_tournament_set(bool on);
 // Once per scan, after every key: saves what Lowest point mode learned once
 // the keyboard has been still for a while (`active` = a key is moving)
 void soul_lp_task(uint32_t now_us, bool active);
 // Quick Stop and Multi-tap, once per layout pass before the reports go out.
 // Returns true when they changed the keyboard report.
 bool soul_layout_task(void);
+// Ends any Quick Stop tap and Multi-tap now and forgets the keys seen down
+// (profile switch, profile reset). Returns true when the report changed.
+bool soul_layout_reset(void);
+
+// A profile's Soul tables (per-key settings, Lowest point mode switch, Quick
+// Stop, Multi-tap) copied to another profile / set to the defaults. Key Print
+// pairs and what Lowest point mode learned are for every profile and stay.
+bool soul_profile_copy(uint8_t from, uint8_t to);
+bool soul_profile_reset(uint8_t profile);
 
 void soul_init(void);
 bool soul_reset(void);

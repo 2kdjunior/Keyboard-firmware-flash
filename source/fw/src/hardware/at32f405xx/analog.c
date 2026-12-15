@@ -95,6 +95,19 @@ __attribute__((aligned(8))) static volatile uint16_t
     adc_buffer[ADC_NUM_MUX_INPUTS + ADC_NUM_RAW_INPUTS];
 // ADC values for each key
 static volatile uint16_t adc_values[NUM_KEYS];
+// Finished frames (every key read once more) and when the last one finished
+static volatile uint32_t adc_frame_count = 0;
+static volatile uint32_t adc_frame_cycles = 0;
+
+/**
+ * @brief Count a finished frame (called from the DMA interrupt)
+ *
+ * @return None
+ */
+static inline void analog_frame_done(void) {
+  adc_frame_cycles = board_cycle_count();
+  adc_frame_count = adc_frame_count + 1;
+}
 
 void analog_init(void) {
   // Enable peripheral clocks
@@ -225,6 +238,10 @@ void analog_task(void) {}
 
 uint16_t analog_read(uint8_t key) { return adc_values[key]; }
 
+uint32_t analog_frame_count(void) { return adc_frame_count; }
+
+uint32_t analog_frame_cycles(void) { return adc_frame_cycles; }
+
 //--------------------------------------------------------------------+
 // Interrupt Handlers
 //--------------------------------------------------------------------+
@@ -260,6 +277,9 @@ void DMA1_Channel1_IRQHandler(void) {
     // We initialize all the ADC values when we have gone through all the
     // multiplexer input channels.
     adc_initialized |= (current_mux_channel == 0);
+    // The last multiplexer state of a frame is in
+    if (current_mux_channel == 0)
+      analog_frame_done();
 
     // Set the multiplexer select pins
     for (uint32_t i = 0; i < ADC_NUM_MUX_SELECT_PINS; i++)
@@ -271,6 +291,7 @@ void DMA1_Channel1_IRQHandler(void) {
 #else
     // We initialize all the ADC values when we have read all the raw input.
     adc_initialized = true;
+    analog_frame_done();
     // Immediately start the next conversion
     adc_ordinary_software_trigger_enable(ADC1, TRUE);
 #endif

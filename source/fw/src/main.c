@@ -30,6 +30,28 @@
 #include "wear_leveling.h"
 #include "xinput.h"
 
+// No key pressed for this long counts as idle for a settings clean-up
+#define MAIN_SETTINGS_IDLE_MS 2000
+
+/**
+ * @brief Let the wear leveling clean up (consolidate) its flash when nobody
+ * is typing or playing: no key pressed for 2 s while USB is up, or USB
+ * suspended
+ *
+ * @return None
+ */
+__attribute__((noinline)) void main_settings_task(void) {
+  static uint32_t last_pressed_ms;
+  bool pressed = false;
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    pressed |= key_matrix[i].is_pressed;
+  if (pressed)
+    last_pressed_ms = timer_read();
+  wear_leveling_task(tud_suspended() ||
+                     (tud_mounted() && !pressed &&
+                      timer_elapsed(last_pressed_ms) >= MAIN_SETTINGS_IDLE_MS));
+}
+
 int main(void) {
   // Initialize the hardware
   board_init();
@@ -76,6 +98,7 @@ int main(void) {
     matrix_scan();
     layout_task();
     xinput_task();
+    main_settings_task();
   }
 
   return 0;
