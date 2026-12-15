@@ -29,6 +29,14 @@
 void layout_init(void);
 
 /**
+ * @brief Let go of every key, advanced key, Quick Stop and Multi-tap at once
+ * (Tournament mode switching). Held keys work again once pressed again.
+ *
+ * @return None
+ */
+void layout_release_all(void);
+
+/**
  * @brief Load advanced keys
  *
  * This function loads the advanced keys from the current profile. It should be

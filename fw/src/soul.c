@@ -160,6 +160,8 @@ bool soul_reset(void) {
   soul_fill_default_pairs();
   ok &= SOUL_WRITE(pairs, default_pairs, sizeof(default_pairs));
   ok &= soul_lp_defaults();
+  const uint8_t off = 0;
+  ok &= SOUL_WRITE(tournament, &off, 1);
   const uint16_t size = sizeof(soul_settings_t);
   const uint16_t version = SOUL_SETTINGS_VERSION;
   const uint32_t magic = SOUL_MAGIC;
@@ -270,6 +272,11 @@ static void soul_repair(void) {
         SOUL_WRITE(keys[p][i], &k, sizeof(k));
     }
 
+  if (soul_settings->tournament > 1) {
+    const uint8_t off = 0;
+    SOUL_WRITE(tournament, &off, 1);
+  }
+
   uint8_t pairs[SOUL_NUM_PAIRS][2];
   memcpy(pairs, soul_settings->pairs, sizeof(pairs));
   for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++)
@@ -328,6 +335,19 @@ void soul_init(void) {
     // Settings from 2.05 or older: keep them, add Lowest point mode (off).
     // Size and version last, so a cut-short update is redone at next boot.
     soul_lp_defaults();
+    const uint8_t off = 0;
+    SOUL_WRITE(tournament, &off, 1);
+    const uint16_t size = sizeof(soul_settings_t);
+    const uint16_t version = SOUL_SETTINGS_VERSION;
+    SOUL_WRITE(size, &size, sizeof(size));
+    SOUL_WRITE(version, &version, sizeof(version));
+  }
+  if (soul_settings->magic == SOUL_MAGIC && soul_settings->version == 2 &&
+      soul_settings->size == offsetof(soul_settings_t, tournament)) {
+    // Settings from 2.06: keep them, add Tournament mode (off). Size and
+    // version last, so a cut-short update is redone at next boot.
+    const uint8_t off = 0;
+    SOUL_WRITE(tournament, &off, 1);
     const uint16_t size = sizeof(soul_settings_t);
     const uint16_t version = SOUL_SETTINGS_VERSION;
     SOUL_WRITE(size, &size, sizeof(size));
@@ -348,6 +368,25 @@ void soul_init(void) {
 
 bool soul_lowest_on(void) {
   return soul_settings->lowest[eeconfig->current_profile] == 1;
+}
+
+//--------------------------------------------------------------------+
+// Tournament mode: every key sends only its own press and release. SOCD
+// (Null Bind), Full press (DKS) and macros act as plain keys, Quick Stop and
+// Multi-tap stop. Rapid Trigger, Intent Trigger, Ultra Click and Lowest point
+// mode stay: each still turns one key's own movement into its own press.
+//--------------------------------------------------------------------+
+
+bool soul_tournament_on(void) { return soul_settings->tournament == 1; }
+
+bool soul_tournament_set(bool on) {
+  const uint8_t v = on ? 1 : 0;
+  if (soul_settings->tournament == v)
+    return true;
+  // Let go of everything first: a held SOCD or Full press key would
+  // otherwise keep what it sent under the old rules
+  layout_release_all();
+  return SOUL_WRITE(tournament, &v, 1);
 }
 
 // Learned values are saved once the keys have been still this long, and at
@@ -587,6 +626,8 @@ bool soul_layout_reset(void) {
 }
 
 bool soul_layout_task(void) {
+  if (soul_tournament_on())
+    return soul_layout_reset();
   bool changed = soul_qstop_task();
   changed |= soul_multi_task();
   return changed;
@@ -618,6 +659,7 @@ enum {
   SOUL_CMD_QSTOP,    // 0xD2
   SOUL_CMD_UNFIRED,  // 0xD3
   SOUL_CMD_MULTI,    // 0xD4
+  SOUL_CMD_TOURNAMENT, // 0xD5
 };
 
 #define UNFIRED_PER_PACKET 15
@@ -823,6 +865,19 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #endif
     // [21] 1 = Lowest point mode (0xCF..0xD1)
     out[21] = 1;
+    // [22] 1 = firmware 2.07 or newer (Tournament mode, 0xD5) [23] 1 =
+    // Tournament mode on
+    out[22] = 1;
+    out[23] = soul_tournament_on();
+    return true;
+  }
+  case SOUL_CMD_TOURNAMENT: {
+    // in [1] 0 = read, 1 = set to [2] (0 off, 1 on); out [1] 1 = on
+    if (in[1] > 1 || (in[1] == 1 && in[2] > 1))
+      return false;
+    if (in[1] == 1 && !soul_tournament_set(in[2] == 1))
+      return false;
+    out[1] = soul_tournament_on();
     return true;
   }
   case SOUL_CMD_GET_KEYS: {

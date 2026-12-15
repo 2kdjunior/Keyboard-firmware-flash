@@ -15,7 +15,7 @@ export const CMD = {
   KP_STATS: 0xC4, KP_SUGGEST: 0xC5, KP_APPLY: 0xC6, PAIRS: 0xC7, SOUL_RESET: 0xC8,
   APPLY_SOCD: 0xC9, LIVE: 0xCA, SOCD_STATE: 0xCB, SOCD_SET: 0xCC, SOCD_LIST: 0xCD,
   BOARD: 0xCE, LP_GET: 0xCF, LP_SET: 0xD0, LP_RESET: 0xD1, QSTOP: 0xD2, UNFIRED: 0xD3,
-  MULTI: 0xD4,
+  MULTI: 0xD4, TOURNAMENT: 0xD5,
 };
 // libhmk advanced keys (12 bytes each: layer, key, type, then the type's data)
 export const AK = { NONE: 0, NULL_BIND: 1, DKS: 2, TAP_HOLD: 3, TOGGLE: 4, MACRO: 5, TAP_DANCE: 6 };
@@ -80,6 +80,8 @@ export class Keyboard {
       at32: r[20] === 2, // Soul AT32 build: wiring from the key finder (at32finder.mjs)
       // 2.06: Lowest point mode, Quick Stop, Multi-tap, unfired strokes
       gameKeys: r[21] === 1,
+      // 2.07: Tournament mode (0xD5), byte 23 = on
+      v207: r[22] === 1, tournament: r[23] === 1,
     };
   }
 
@@ -127,6 +129,11 @@ export class Keyboard {
     const r = await this.cmd(CMD.QSTOP, profile, 1, mask, ms);
     return { mask: r[1], ms: r[2], count: r[3] | (r[4] << 8) };
   }
+
+  // Tournament mode (2.07, whole keyboard): SOCD, Full press, macros, Quick
+  // Stop and Multi-tap off, so every key sends only its own press
+  async tournament() { return (await this.cmd(CMD.TOURNAMENT, 0))[1] === 1; }
+  async setTournament(on) { return (await this.cmd(CMD.TOURNAMENT, 1, on ? 1 : 0))[1] === 1; }
 
   // Multi-tap: up to 4 x {key, count, gapMs}
   async multiTap(profile) {

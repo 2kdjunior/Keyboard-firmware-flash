@@ -74,7 +74,10 @@ QSTOP_AT = LOWEST_AT + N_PROFILES
 MULTI_AT = QSTOP_AT + 2 * N_PROFILES
 LEARNED_AT = MULTI_AT + 12 * N_PROFILES
 V2_SIZE = V1_SIZE + 3 * N_PROFILES + 12 * N_PROFILES + 3 * N_KEYS
-assert magic == 0x4C554F53 and version == 2 and size == V2_SIZE, (hex(magic), version, size)
+TOURN_AT = SOUL_OFFSET + V2_SIZE              # 2.07: Tournament mode, 1 byte
+V3_SIZE = V2_SIZE + 1
+assert magic == 0x4C554F53 and version == 3 and size == V3_SIZE, (hex(magic), version, size)
+assert b.uc.mem_read(WL + TOURN_AT, 1)[0] == 0
 assert list(b.uc.mem_read(WL + QSTOP_AT, 2 * N_PROFILES)) == [0] * N_PROFILES + [40] * N_PROFILES
 assert list(b.uc.mem_read(WL + MULTI_AT, 12 * N_PROFILES)) == [255] * 12 * N_PROFILES
 assert list(b.uc.mem_read(WL + LOWEST_AT, N_PROFILES)) == [0] * N_PROFILES
@@ -85,7 +88,8 @@ pairs = list(b.uc.mem_read(WL + SOUL_OFFSET + 8 + 6 * N_KEYS * N_PROFILES, 8))
 assert pairs == [A, D, W, S_KEY, 255, 255, 255, 255], pairs
 assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 out = command(INFO)
-assert out[1:5] == b"SOUL" and list(out[5:9]) == [2, N_KEYS, N_PROFILES, 4] and out[17] == 6 and out[21] == 1, list(out[:22])
+assert out[1:5] == b"SOUL" and list(out[5:9]) == [3, N_KEYS, N_PROFILES, 4] and out[17] == 6 and out[21] == 1 \
+    and out[22] == 1 and out[23] == 0, list(out[:24])
 
 
 def actuations(profile):

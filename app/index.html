@@ -105,6 +105,8 @@
   .banner.rec { border-color:#2f5a41; color:var(--ok); }
   .banner b { color:var(--text); }
   .auto { border:1px solid #3a4670; background:#151a28; border-radius:10px; padding:12px 14px; margin:12px 0; }
+  .auto.on { border-color: var(--ok); }
+  #gamecards.paused .card { opacity:.55; }
   .auto h4 { margin:0 0 4px; font-size:15px; }
   .auto ul { margin:8px 0 0; padding-left:18px; color:var(--dim); font-size:13px; }
   .auto ul b { color:var(--text); font-weight:600; }
@@ -358,8 +360,8 @@
       <p class="note hidden" id="contnote">With Intent Trigger, Rapid Trigger always stays on until the key is back near the top, so Continuous isn't needed.</p>
     </div>
     <div class="grp" id="itgrp">
-      <div class="row" id="itpointrow"><label for="itp">Intent point<br><small>where a fast press fires</small></label><input type="range" id="itp" min="1" max="80"><span class="val" id="itpv"></span></div>
-      <div class="row"><label for="its">Counts as fast from</label><input type="range" id="its" min="1" max="60"><span class="val" id="itsv"></span></div>
+      <div class="row" id="itpointrow"><label for="itp">Intent point<br><small>where a fast press fires</small></label><input type="range" id="itp" min="4" max="80"><span class="val" id="itpv"></span></div>
+      <div class="row"><label for="its">Counts as fast from</label><input type="range" id="its" min="3" max="60"><span class="val" id="itsv"></span></div>
       <div class="row" id="itlrow"><label for="itl">Quick lift to let go</label><input type="range" id="itl" min="1" max="60"><span class="val" id="itlv"></span></div>
       <p class="note">A press has to be fast on two readings in a row (about half a millisecond), so one noisy reading never fires a key. If five or more keys move fast at the same moment (the desk was knocked), only the actuation point counts for 40 ms.</p>
     </div>
@@ -376,7 +378,15 @@
     <h3>Game keys</h3>
     <p class="note">Quick setups for games. Each one is off until you turn it on, and each works per profile (profile <span id="gameprof">1</span>).
       Some games count one press that sends other keys as automation: <b>Counter-Strike 2 kicks players for Quick Stop and SOCD-style tricks on official servers</b> (Valve, August 2024). Check your game's rules before using Quick Stop or Multi-tap.</p>
-    <div class="cards">
+    <div class="auto" id="tmbox">
+      <h4><label class="switch"><input type="checkbox" id="tmon" disabled> Tournament mode</label> <span class="chip ok hidden" id="tmchip">on</span></h4>
+      <p class="note" style="margin:4px 0 0">One switch for the whole keyboard, for official servers and tournaments. While it is on, every key sends only its own press:
+        SOCD (Key Priority), Quick Stop, Multi-tap, Full press and macros stop, and their keys act as plain keys. Rapid Trigger, Intent Trigger, Ultra Click and
+        Lowest point mode stay on, because each still only decides when that one key presses (no rule we found names them, but check your game's own rules).
+        Your settings are kept and come back when you turn it off. You can also put a <b>TOURNAMENT</b> key on your keymap (Keymap tab) to switch it without the app.</p>
+      <p class="note hidden" id="tmold" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.07 to get Tournament mode.</p>
+    </div>
+    <div class="cards" id="gamecards">
       <div class="card" id="cardprio"><h4>Key Priority <span class="chip warn">SOCD</span></h4><p>Which key wins when both of a pair are down (A and D, W and S).</p>
         <div id="prionow" class="note"></div><div class="row"><button class="small" id="gotosocd">Set it up</button></div></div>
       <div class="card" id="cardqs"><h4>Quick Stop <span class="chip">pairs</span></h4><p>Let go of A after moving and the keyboard taps D for a moment, so you stop dead instead of sliding (and the other way round). Same for W and S.</p>
@@ -391,7 +401,7 @@
         <div class="row"><label for="fpkc">Adds</label><select id="fpkc"><option value="124">Shift (sprint)</option><option value="123">Ctrl (crouch)</option><option value="126">Alt</option><option value="44">Space (jump)</option></select></div>
         <div class="row"><label for="fpdepth">From</label><input type="range" id="fpdepth" min="64" max="250" value="191"><span class="val" id="fpdepthv"></span></div>
         <div class="row"><button class="small primary" id="fpadd" disabled>Add for the picked key</button></div><div id="fplist"></div>
-        <p class="note">This uses the keyboard's own Dynamic Keystroke. While a key has it, that key's Rapid Trigger and Intent Trigger rest, and it can't be in a SOCD pair.</p></div>
+        <p class="note">This uses the keyboard's own Dynamic Keystroke. While a key has it, that key's Rapid Trigger rests (Intent Trigger and Lowest point mode still decide when it fires), and it can't be in a SOCD pair.</p></div>
     </div>
   </section>
 
@@ -555,7 +565,7 @@ let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
 let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend = false;
 let kcName = new Map();
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
-let gameKeys = false, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
+let gameKeys = false, v207 = false, tournament = false, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
 const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
 const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
 // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
@@ -674,6 +684,7 @@ function paintOnNow() {
         multi.length ? `Multi-tap on ${multi.map((x) => keyName(x.key)).join(" ")}` : "",
         fullPressList().length ? `full press on ${fullPressList().map((x) => keyName(x.key)).join(" ")}` : ""].filter(Boolean).join("; ") || "none on",
         qs.mask || multi.length || fullPressList().length ? "part" : "no"]] : []),
+    ...(v207 ? [[`Tournament mode`, tournament ? "on: every key sends only its own press (SOCD, Quick Stop, Multi-tap, Full press and macros paused)" : "off", tournament ? "yes" : "no"]] : []),
     [`Key Print`, kpState.recording ? `recording now (${mins(kpState.recordSeconds)}), ${kp === n ? "every key" : kp + " keys"}`
       : `not recording (watches ${kp === n ? "every key" : kp + " keys"} when you start)`, kpState.recording ? "yes" : "no"],
   ].map(([t, v, c]) => `<div class="onbox ${c}"><b>${t}</b><span>${v}</span></div>`).join("");
@@ -1899,7 +1910,8 @@ document.querySelectorAll("#precision button").forEach((b) => b.addEventListener
 setPrecision(+(localStorage.getItem("soulhe-precision") || 6));
 
 // Lowest point mode
-const strictWord = (sp) => sp <= 4 ? "loose" : sp <= 7 ? "normal" : sp <= 12 ? "strict" : "very strict";
+// 2.07 keeps the learned speed limit between 4 and 12 (6 to start)
+const strictWord = (sp) => sp <= 5 ? "loose" : sp <= 8 ? "normal" : sp <= 10 ? "strict" : "very strict";
 function drawLowest() {
   if (!gameKeys) return;
   const on = lowestOn();
@@ -1940,6 +1952,24 @@ $("lpreset").addEventListener("click", async () => {
   await kb.resetLowest(); lp = await kb.lowest(); drawLowest(); paintKeys(); status("Lowest point mode starts learning again on every key.", "ok");
 });
 
+// Tournament mode (2.07, whole keyboard)
+function drawTournament() {
+  $("tmon").checked = tournament;
+  $("tmchip").classList.toggle("hidden", !tournament);
+  $("tmbox").classList.toggle("on", tournament);
+  $("gamecards").classList.toggle("paused", tournament);
+  document.body.classList.toggle("tournament", tournament);
+  paintOnNow();
+}
+$("tmon").addEventListener("change", async () => {
+  try {
+    tournament = await kb.setTournament($("tmon").checked);
+    drawTournament();
+    status(tournament ? "Tournament mode is on: every key sends only its own press. SOCD, Quick Stop, Multi-tap, Full press and macros are paused (your settings are kept)."
+      : "Tournament mode is off: SOCD, Quick Stop, Multi-tap, Full press and macros work again.", "ok");
+  } catch (e) { $("tmon").checked = tournament; status(e.message, "bad"); }
+});
+
 // Game keys
 function fullPressList() {
   return aks.map((b, i) => ({ i, b })).filter(({ b }) => b[0] === 0 && b[2] === AK.DKS && b[1] < N)
@@ -1956,8 +1986,10 @@ function drawGame() {
   $("qsms").value = qs.ms || 40; $("qsmsv").textContent = `${qs.ms || 40} ms`;
   $("qscount").textContent = gameKeys ? `${qs.count} stops since the keyboard was plugged in` : "";
   $("cardqs").classList.toggle("on", !!qs.mask);
+  $("gamecards").classList.toggle("paused", tournament);
+  if (tournament) $("qscount").textContent = "Paused: Tournament mode is on";
   $("cardprio").classList.toggle("on", socdAll.length > 0);
-  $("mtlist").innerHTML = multi.map((m, i) => `<div class="pair" style="padding:6px 10px;display:flex;gap:8px;align-items:center"><b>${keyName(m.key)}</b><span>${m.count} presses, ${m.gapMs} ms apart</span>
+  $("mtlist").innerHTML = multi.map((m, i) => `<div class="pair" style="padding:6px 10px;display:flex;gap:8px;align-items:center"><b>${keyName(m.key)}</b><span>${m.count} presses, ${m.gapMs} ms apart${socdAll.some((x) => x.a === m.key || x.b === m.key) ? ` <span style="color:var(--warn)">(won't repeat: ${keyName(m.key)} is in a SOCD pair, which wins)</span>` : ""}</span>
     <span class="spacer"></span><button class="small danger" data-mtdel="${i}">Remove</button></div>`).join("");
   $("cardmt").classList.toggle("on", multi.length > 0);
   const fp = fullPressList();
@@ -2179,6 +2211,7 @@ async function start(transport, isPretend, device = null) {
   const info = await kb.soulInfo();
   if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul 68 HE firmware.");
   gameKeys = info.gameKeys;
+  v207 = !!info.v207; tournament = !!info.tournament;
   if (info.at32) {
     // Soul AT32: the wiring comes from the key finder; until it has run,
     // only the finder is shown
@@ -2210,16 +2243,18 @@ async function start(transport, isPretend, device = null) {
     [pretend ? "Pretend" : "USB", "Connected keyboard"]].map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join("");
   for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset", "keytestopen", "kcclear", "kcreset"]) $(id).disabled = false;
   for (const id of ["lpon", "lpshow", "lpreset", "qssave"]) $(id).disabled = !gameKeys;
-  if (!gameKeys) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.06 to get Lowest point mode and the Game keys.</p>`);
+  if (!gameKeys) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.07 to get Lowest point mode and the Game keys.</p>`);
+  $("tmon").disabled = !v207; $("tmold").classList.toggle("hidden", v207);
+  drawTournament();
   showImport();
   document.querySelectorAll("[data-tab]").forEach((b) => { b.disabled = false; });
   for (const id of ["presetmove", "presettype"]) $(id).disabled = false;
   $("presetlow").disabled = !gameKeys;
-  if (!gameKeys) $("presetlow").textContent = "Needs firmware 2.06";
+  if (!gameKeys) $("presetlow").textContent = "Needs firmware 2.07";
   $("devpill").className = "devpill " + (pretend ? "fake" : "on");
   $("devname").textContent = pretend ? "Pretend keyboard" : (BOARD.generic ? BOARD.name : "Soul 68 HE");
   // The firmware reports libhmk's version; Soul's own shows in what it can do
-  $("devfw").textContent = `Soul firmware ${gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older"}${pretend ? " (pretend)" : ""}`;
+  $("devfw").textContent = `Soul firmware ${v207 ? "2.07" : gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older"}${pretend ? " (pretend)" : ""}`;
   $("connect").classList.add("hidden"); $("pretend").classList.add("hidden");
   document.body.classList.add("connected");
   setSteps([]);

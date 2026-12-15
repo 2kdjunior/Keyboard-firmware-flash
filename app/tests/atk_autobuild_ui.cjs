@@ -121,7 +121,7 @@ const mock = () => {
   await p.waitForSelector("#settings:not(.hidden)", { timeout: 60000 });
   await p.waitForSelector("#keytest:not(.hidden)", { timeout: 20000 });
   const saved = await p.evaluate(() => window.__saved);
-  ok(saved.some(([k]) => k === "stock") && saved.some(([k, n]) => k === "built" && /^Soul-ATK68-V2-Pro-1048-v2.06.bin$/.test(n)), "the stock file and the built file are saved: " + JSON.stringify(saved));
+  ok(saved.some(([k]) => k === "stock") && saved.some(([k, n]) => k === "built" && /^Soul-ATK68-V2-Pro-1048-v2.07.bin$/.test(n)), "the stock file and the built file are saved: " + JSON.stringify(saved));
   const flashOk = await p.evaluate(async () => {
     const m = new TextEncoder().encode("SOULBRD1");
     const f = window.__flash;

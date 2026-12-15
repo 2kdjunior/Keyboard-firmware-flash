@@ -78,7 +78,7 @@ const rgb2 = await kb.rgb();
 ok(rgb2.effect === 2 && rgb2.val === 100, "lighting write");
 ok((await kb.profile()) === 0 && (await kb.firmwareVersion()) > 0, "profile and firmware version");
 // 2.06
-ok(info.version === 2 && info.gameKeys, "2.06: settings v2, game keys");
+ok(info.version === 3 && info.gameKeys && info.v207 && !info.tournament, "2.07: settings v3, game keys, Tournament mode off");
 let lp = await kb.lowest();
 ok(lp.bits === 0 && lp.keys.length === 68 && lp.keys.every((k) => k.speed === 6 && k.firm === 38 && k.rest === 0 && !k.presses), "lowest: off, defaults for 68 keys");
 ok((await kb.setLowest(2, true)) === 4 && (await kb.lowest()).bits === 4, "lowest on in profile 3");
@@ -100,4 +100,7 @@ await kb.setAdvancedKey(0, 3, dks);
 const aks2 = await kb.advancedKeys(0);
 ok(aks2[3].join() === dks.join() && aks2[2].every((x) => x === 0), "full press (DKS) written in slot 4 and read back");
 await kb.setAdvancedKey(0, 3, new Uint8Array(12));
+// 2.07
+ok((await kb.setTournament(true)) === true && (await kb.tournament()) === true && (await kb.soulInfo()).tournament, "tournament mode on, INFO shows it");
+ok((await kb.setTournament(false)) === false && !(await kb.soulInfo()).tournament, "tournament mode off");
 py.stdin.end();

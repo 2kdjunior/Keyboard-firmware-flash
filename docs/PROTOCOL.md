@@ -31,12 +31,19 @@ unless noted.
 | D2 | Quick Stop (2.06) | profile, 0 get / 1 set, bit per Key Print pair slot, tap ms (1-150) | bits, tap ms, stops since power-up u16 |
 | D3 | Unfired strokes (2.06) | offset | up to 15 x (count u16, deepest, average): Key Print strokes that went down and back up without a press |
 | D4 | Multi-tap (2.06) | profile, 0 get / 1 set, 4 x (key 255 = unused, presses 2-8, gap ms 5-50) | the 4 entries |
+| D5 | Tournament mode (2.07) | 0 get / 1 set, 0 off / 1 on | 1 = on. Whole keyboard, saved. With it on SOCD (Null Bind), Full press (Dynamic Keystroke) and macro keys act as plain keys, Quick Stop and Multi-tap stop; switching lets go of every held key first |
+
+INFO (C0) byte 5 is the settings version (3 from 2.07); byte 22 = 1 on 2.07 or newer, byte 23 = 1 while Tournament mode is on.
+The Tournament mode key is keycode 0xF8 (SP_TOURNAMENT): each press switches it.
 
 Settings version 2 (2.06) adds, after the version 1 table: Lowest point on per profile,
 Quick Stop bits and tap ms per profile, 4 Multi-tap entries per profile, then 3 learned
 bytes per key. A version 1 table (2.05 and older) is kept and these are added with
 everything off. Learned values are written only after the keys have been still for 3 s,
 and at most every 2 minutes.
+
+Settings version 3 (2.07) adds one byte after the version 2 table: Tournament mode
+(0 off, 1 on). A version 2 table (2.06) is kept and Tournament mode is added off.
 
 "Full press adds a key" in the program is a libhmk Dynamic Keystroke (advanced key type
 2) written with libhmk's own command 133: the key's own keycode presses at the first

@@ -239,6 +239,38 @@ static void layout_release_active_normal_keys(void) {
 
 void layout_init(void) { layout_load_advanced_keys(); }
 
+/**
+ * @brief The advanced key a press starts, or 0 when Tournament mode turns it
+ * into a plain key: SOCD (Null Bind), Full press (Dynamic Keystroke) and
+ * macros send more than the key's own press, which games and tournaments
+ * forbid. Tap-Hold, Toggle and Tap Dance stay.
+ *
+ * @param ak_index Index + 1 of the key's advanced key, 0 for none
+ *
+ * @return ak_index, or 0
+ */
+static uint8_t layout_ak_allowed(uint8_t ak_index) {
+#if defined(SOUL_SETTINGS_OFFSET)
+  if (ak_index && soul_tournament_on()) {
+    const uint8_t type = CURRENT_PROFILE.advanced_keys[ak_index - 1].type;
+    if (type == AK_TYPE_NULL_BIND || type == AK_TYPE_DYNAMIC_KEYSTROKE ||
+        type == AK_TYPE_MACRO)
+      return 0;
+  }
+#endif
+  return ak_index;
+}
+
+void layout_release_all(void) {
+  advanced_key_clear();
+  layout_release_active_normal_keys();
+#if defined(SOUL_SETTINGS_OFFSET)
+  soul_layout_reset();
+#endif
+  layout_load_advanced_keys();
+  should_send_reports = true;
+}
+
 void layout_load_advanced_keys(void) {
   advanced_key_init();
 
@@ -345,7 +377,8 @@ void layout_task(void) {
       // Key press event
       const uint8_t keycode =
           layout_wasd_swap(layout_get_keycode(current_layer, i));
-      const uint8_t ak_index = advanced_key_indices[current_layer][i];
+      const uint8_t ak_index =
+          layout_ak_allowed(advanced_key_indices[current_layer][i]);
       const bool is_tap_dance =
           ak_index && CURRENT_PROFILE.advanced_keys[ak_index - 1].type ==
                           AK_TYPE_TAP_DANCE;
@@ -595,6 +628,12 @@ void layout_register(uint8_t key, uint8_t keycode) {
   case SP_MAC_MODE:
     layout_toggle_option(keycode);
     break;
+
+#if defined(SOUL_SETTINGS_OFFSET)
+  case SP_TOURNAMENT:
+    soul_tournament_set(!soul_tournament_on());
+    break;
+#endif
 
   case SP_GRAVE_ESCAPE:
     hid_grave_escape_press();
