@@ -16,7 +16,7 @@
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
 const URL = `http://127.0.0.1:${PORT}/`;
-const SOUL = "firmware/nuphy/Soul-NuPhy-Air75HE-v2.09.bin";
+const SOUL = "firmware/nuphy/Soul-NuPhy-Air75HE-v2.09.1.bin";
 
 const mock = ({ desktop, extra, grantNeeded }) => {
   const L = { connect: [], disconnect: [] };
@@ -121,16 +121,16 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     const p = await page({}, soulImg);
     await p.waitForSelector("#nuphycard");
     ok(!/not built yet/.test(await text(p, "#nuphycard")), "with the Soul build bundled the box does not say not built yet");
-    ok(await p.isDisabled('#nuphycard button:has-text("2. Install Soul NuPhy Air75 HE 2.09 (beta)")'), "Install locked before the way back is ticked and the identity saved");
+    ok(await p.isDisabled('#nuphycard button:has-text("2. Install Soul NuPhy Air75 HE 2.09.1 (beta)")'), "Install locked before the way back is ticked and the identity saved");
     await choose(p, "Keep a NuPhy stock file", "Air75HE_APP_V110.bin", stockImg);
     await msg(p, /Kept the stock file Air75HE_APP_V110\.bin/);
     await p.click('#nuphycard button:has-text("1. Save what can be read")');
     await msg(p, /Saved what can be read/);
     ok(await p.isDisabled('#nuphycard button:has-text("2. Install")'), "still locked until 'I know the way back' is ticked");
     await p.check("#nuphyack");
-    await p.waitForSelector('#nuphycard button:has-text("2. Install Soul NuPhy Air75 HE 2.09 (beta)"):not([disabled])');
+    await p.waitForSelector('#nuphycard button:has-text("2. Install Soul NuPhy Air75 HE 2.09.1 (beta)"):not([disabled])');
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-nuphy-ready.png" });
-    await p.click('#nuphycard button:has-text("2. Install Soul NuPhy Air75 HE 2.09 (beta)")');
+    await p.click('#nuphycard button:has-text("2. Install Soul NuPhy Air75 HE 2.09.1 (beta)")');
     await msg(p, /is on, with no case opening/);
     const kb = await p.evaluate(() => ({ log: window.__kb.log, bad: window.__kb.bad, sent: [...new Set(window.__kb.sent)], untouched: window.__kb.untouched() }));
     ok(kb.log.join() === "stock-report:550600020100000001,enter,erase,end,success,app:soul", "stock -> 9-byte report -> update mode -> erase, write, verify, end, success -> Soul: " + kb.log.join());
@@ -162,8 +162,8 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     const p = await page({ extra: "update" }, otherIdSoul);
     await p.waitForSelector("#nuphycard");
     await p.check("#nuphyack");
-    await p.waitForSelector('#nuphycard button:has-text("Install Soul NuPhy Air75 HE 2.09 (beta)"):not([disabled])');
-    await p.click('#nuphycard button:has-text("Install Soul NuPhy Air75 HE 2.09 (beta)")');
+    await p.waitForSelector('#nuphycard button:has-text("Install Soul NuPhy Air75 HE 2.09.1 (beta)"):not([disabled])');
+    await p.click('#nuphycard button:has-text("Install Soul NuPhy Air75 HE 2.09.1 (beta)")');
     await msg(p, /identity block/);
     ok((await p.evaluate(() => window.__kb.sent.length)) === 0, "a Soul file with another identity block: refused, nothing sent");
     await choose(p, "Put a NuPhy stock file on", "Air60HE_APP_V120.bin", air60Img);
@@ -215,7 +215,7 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     const dl = await page.download;
     ok(/nuphy-air75he-identity-.*\.json/.test(dl.suggestedFilename()), "browser: the identity is downloaded as a file");
     await p.check("#nuphyack");
-    await p.click('#nuphycard button:has-text("2. Install Soul NuPhy Air75 HE 2.09 (beta)")');
+    await p.click('#nuphycard button:has-text("2. Install Soul NuPhy Air75 HE 2.09.1 (beta)")');
     await p.waitForSelector('#nuphyallow button:has-text("Allow the keyboard in update mode")', { timeout: 20000 });
     await p.click('#nuphyallow button:has-text("Allow the keyboard in update mode")');
     await msg(p, /is on, with no case opening/);

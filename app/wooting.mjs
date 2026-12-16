@@ -49,7 +49,7 @@ export const MODELS = {
     ram: [0x20000000, 0x20030000],
     combo: "Pause (the top-right key) + Right arrow",
     installable: true,
-    firmware: { version: "2.09", file: "firmware/wooting/Soul-Wooting-80HE-v2.09.bin" },
+    firmware: { version: "2.09.1", file: "firmware/wooting/Soul-Wooting-80HE-v2.09.1.bin" },
   },
   0x1320: {
     name: "Wooting 60HE+", boot: 0x132f, chip: "GigaDevice GD32F303",

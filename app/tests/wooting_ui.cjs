@@ -80,7 +80,7 @@ const mock = ({ opts, imgB64, desktop }) => {
     await p.waitForFunction(() => [...document.querySelectorAll("#devs .dev")].some((d) => /Wooting 80HE/.test(d.textContent)));
     const devCard = await p.$eval("#devs .dev", (d) => d.className + " " + d.textContent.replace(/\s+/g, " "));
     ok(/beta/.test(devCard) && /No case opening \(beta\)/.test(devCard) && !/Not supported/.test(devCard), "the device list says no case opening (beta), not 'not supported'");
-    ok(await p.isDisabled(`${card} >> text=2. Install Soul 2.09 (no case opening, beta)`), "Install locked until the details are saved and the way back agreed");
+    ok(await p.isDisabled(`${card} >> text=2. Install Soul 2.09.1 (no case opening, beta)`), "Install locked until the details are saved and the way back agreed");
     const refused = await p.evaluate(() => window.soulWooting.install(0x1400).then(() => "went", (e) => e.message));
     ok(/Save the Wooting 80HE's details/.test(refused) && /Nothing was written/.test(refused), "install without a saved copy/plan is refused: " + refused);
     ok(!(await fakeLog(p)).some((l) => /^(to-update|bl:)/.test(l)), "nothing was sent to the keyboard");
@@ -90,10 +90,10 @@ const mock = ({ opts, imgB64, desktop }) => {
     ok(info.length === 1 && /2\.14\.1/.test(info[0].text) && /Wootility/.test(info[0].text) && /Pause/.test(info[0].text) && /\.txt$/.test(info[0].name), "details + way back saved in Documents\\Soul HE\\keyboard-info");
     ok((await p.evaluate(() => window.__confirms))[0].includes("cannot be copied off"), "the user is told the stock firmware cannot be copied, and the way back is Wootility");
     ok((await fakeLog(p)).filter((l) => l.startsWith("stock:")).join() === "stock:1,stock:3,stock:3,stock:19", "only read commands were sent (version, serial, settings)");
-    await p.waitForSelector(`${card} button:has-text('Install Soul 2.09 (no case opening, beta)'):not([disabled])`);
+    await p.waitForSelector(`${card} button:has-text('Install Soul 2.09.1 (no case opening, beta)'):not([disabled])`);
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-wooting-saved.png" });
-    await p.click(`${card} >> text=Install Soul 2.09 (no case opening, beta)`);
-    await waitStatus(p, /Soul 2\.09 is on the Wooting 80HE/);
+    await p.click(`${card} >> text=Install Soul 2.09.1 (no case opening, beta)`);
+    await waitStatus(p, /Soul 2\.09\.1 is on the Wooting 80HE/);
     const log = await fakeLog(p);
     const n = Math.ceil(img.length / 256);
     const seq = log.filter((l) => /^(to-update|bl:|boot:)/.test(l));
@@ -126,11 +126,11 @@ const mock = ({ opts, imgB64, desktop }) => {
     await p.waitForSelector(card);
     await p.click(`${card} >> text=1. Save its details and the way back`);
     await waitStatus(p, /Saved what the Wooting 80HE reports/);
-    await p.click(`${card} >> text=Install Soul 2.09 (no case opening, beta)`);
+    await p.click(`${card} >> text=Install Soul 2.09.1 (no case opening, beta)`);
     await waitStatus(p, /did not switch to update mode by itself.*Pause \(the top-right key\) \+ Right arrow/, 40000);
     ok(true, "the program asks for Pause + Right arrow at plug-in");
     await p.evaluate(() => window.__fake.holdCombo());
-    await waitStatus(p, /Soul 2\.09 is on the Wooting 80HE/);
+    await waitStatus(p, /Soul 2\.09\.1 is on the Wooting 80HE/);
     const log = await fakeLog(p);
     ok(log.includes("bl:5:1") && log.includes("boot:soul") && !log.some((l) => /bad-report-size|overflow|refused/.test(l)), "64-byte reports: written, checked, started: " + log.filter((l) => /^(bl:[0-9]:|boot)/.test(l)).join(","));
     ok(await p.evaluate(() => { const f = window.__fake; for (let i = 0; i < 0x8000; i++) if (f.chip[i] !== f.original[i]) return false; return true; }), "bootloader untouched");
@@ -144,7 +144,7 @@ const mock = ({ opts, imgB64, desktop }) => {
     await p.waitForSelector(card);
     await p.click(`${card} >> text=1. Save its details and the way back`);
     await waitStatus(p, /Saved what the Wooting 80HE reports/);
-    await p.click(`${card} >> text=Install Soul 2.09 (no case opening, beta)`);
+    await p.click(`${card} >> text=Install Soul 2.09.1 (no case opening, beta)`);
     await waitStatus(p, /does not match the file.*stays in update mode/);
     const log = await fakeLog(p);
     ok(log.includes("bl:4") && !log.includes("bl:5:1") && !log.some((l) => l.startsWith("boot:")), "CRC-24 mismatch: no reboot(1), the new firmware is not allowed to start");
@@ -160,7 +160,7 @@ const mock = ({ opts, imgB64, desktop }) => {
     await p.waitForSelector(card);
     await p.waitForFunction(() => /not built yet/.test(document.querySelector("#wootingbox").textContent));
     const c = await text(p, card);
-    ok(/Soul-Wooting-80HE-v2\.09\.bin\) is not built yet/.test(c), "card: the Soul build is not built yet");
+    ok(/Soul-Wooting-80HE-v2\.09\.1\.bin\) is not built yet/.test(c), "card: the Soul build is not built yet");
     await p.click(`${card} >> text=1. Save its details and the way back`);
     await waitStatus(p, /Saved what the Wooting 80HE reports/);
     await p.waitForSelector(`${card} button:has-text('Install Soul (not built yet)')`);
