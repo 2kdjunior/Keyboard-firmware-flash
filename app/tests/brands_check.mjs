@@ -56,9 +56,9 @@ ok(id(0x1038, 0x1628).status === "research" && /GG/.test(id(0x1038, 0x1628).note
 ok(id(0x1038, 0x1642).status === "research", "SteelSeries Apex Pro TKL Gen 3: research");
 ok(id(0x1038, 0x161e).status === "no" && /read-protected/.test(id(0x1038, 0x161e).note), "SteelSeries Apex Pro Mini: not possible without losing stock");
 ok(["02a6", "02a7", "02b0", "02cf"].every((p) => id(0x1532, parseInt(p, 16)).status === "no") && id(0x1532, 0x110e).updater, "Razer Huntsman V3 Pro family: not possible yet");
-ok([[0x1b1c, 0x1bc0], [0x046d, 0xc35b], [0x0b05, 0x1b7e], [0x03f0, 0x0cc2]].every(([v, p]) => id(v, p).status === "no"), "Corsair / Logitech / ASUS / HyperX: not known or locked");
+ok([[0x046d, 0xc35b], [0x0b05, 0x1b7e], [0x03f0, 0x0cc2]].every(([v, p]) => id(v, p).status === "no"), "Logitech / ASUS / HyperX: not known or locked");
 ok(id(0x342d, 0xe3e0).status === "no" && /YiChip/.test(id(0x342d, 0xe3e0).chip), "Glorious GMMK 3 HE: YiChip, not possible");
-ok([0x0110, 0x0112, 0x0114].every((p) => id(0x0416, p).status === "no" && /encrypted/.test(id(0x0416, p).note)), "MelGeek: not possible (encrypted updates)");
+ok([0x0110, 0x0112, 0x0114].every((p) => id(0x0416, p).status === "later" && /HPMicro RISC-V/.test(id(0x0416, p).chip) && /not a Nuvoton/.test(id(0x0416, p).note) && /large new port/.test(id(0x0416, p).note)), "MelGeek: HPMicro RISC-V (not Nuvoton), later: a large new port");
 ok(id(0x352d, 0x2383).status === "no" && id(0x352d, 0x2387).status === "later" && /LPC55/.test(id(0x352d, 0x2387).chip), "DrunkDeer A75: encrypted; A75 Ultra: later (NXP LPC55)");
 ok(id(0x352d, 0x9999).kind === "other" && id(0x352d, 0x9999).status === "research", "an unknown DrunkDeer product: listed, research");
 ok(id(0x0c45, 0x80a2).note.includes("too little memory"), "Sonix SN34F280: Soul can't run (too little memory, no USB code)");
@@ -67,6 +67,33 @@ ok(id(0x31e3, 0x1312).name === "Wooting 60HE (ARM)" && id(0x31e3, 0x1312).status
 ok(id(0x31e3, 0x1400).status === "beta" && id(0x31e3, 0x140f).updater && id(0x31e3, 0x1320).status === "later", "Wooting 80HE: beta (update mode 140F known), 60HE+: later");
 ok(id(0x31e3, 0x1340).status === "no" && id(0x31e3, 0x1410).status === "no" && id(0x31e3, 0x1300).status === "no" && id(0x31e3, 0x1999).kind === "other", "Wooting 60HE v2 / 80HE+ (signed) and AVR boards: no; unknown Wooting still listed");
 ok(id(0x046d, 0xc08b).kind === "none", "a Logitech mouse is not listed");
+
+// Round 2 (docs/research/any-keyboard-r2/)
+const r2 = (v, p) => id(v, p);
+ok(["103e", "10a3", "10bf", "10c0", "105c", "106c", "10e0", "10f8", "10f9", "1058", "1042", "1043"].every((p) => { const k = r2(0x372e, parseInt(p, 16)); return k.status === "research" && /APM32F405/.test(k.chip) && /7F AA 55 on report 09/.test(k.note) && /one recording of the maker's updater/.test(k.note); }), "Bytech boards (AULA HERO, FURYCUBE, IPI, RK): APM32F405 class, research, missing one recording of the updater");
+ok(r2(0x372e, 0x10a3).name.includes("M35HE") && r2(0x314b, 0x03ec).updater, "FURYCUBE M35HE named; Bytech update mode 314B:03EC still known");
+ok(r2(0x372e, 0x1000).kind === "none" && r2(0x372e, 0x9999).kind === "none", "a Bytech 2.4G dongle or unknown 372E product is not listed");
+ok(r2(0x2e3c, 0xc365).status === "recovery" && /Witmod/.test(r2(0x2e3c, 0xc365).note) && /Ruilian Micro/.test(r2(0x2e3c, 0xc365).note), "W669: recovery, made by Witmod (Ruilian Micro)");
+ok(r2(0x0416, 0x7372).status === "no" && /E-YOOSO HZ-94/.test(r2(0x0416, 0x7372).name) && /AK820 MAX HE \(wired 8K\)/.test(r2(0x0416, 0x7372).name) && /M484/.test(r2(0x0416, 0x7372).chip), "Witmod M484 (IROK ND75, E-YOOSO HZ-94, AJAZZ AK820 MAX HE wired 8K): no");
+ok(r2(0x0c45, 0x80b1).status === "no" && /Sonix/.test(r2(0x0c45, 0x80b1).chip), "AJAZZ AK820 MAX HE on Sonix 0C45:80B1 still Sonix");
+ok(r2(0x1038, 0x1628).status === "research" && /CRC32/.test(r2(0x1038, 0x1628).note) && /One chip reads the keys/.test(r2(0x1038, 0x1628).note) && /never been recorded/.test(r2(0x1038, 0x1628).note), "SteelSeries Apex Pro TKL 2023: research (CRC32 only, one chip, update sequence not recorded)");
+ok(r2(0x1532, 0x02a6).status === "no" && /never sends Razer/.test(r2(0x1532, 0x02a6).note), "Razer: still never sent anything");
+ok(r2(0x1b1c, 0x1bc0).status === "research" && /LPC55/.test(r2(0x1b1c, 0x1bc0).chip), "Corsair K70 MAX: likely NXP LPC55, research");
+ok(r2(0x1b1c, 0x2b14).status === "research" && r2(0x1b1c, 0x2b0e).status === "research" && r2(0x1b1c, 0x1b2d).kind === "none", "Corsair K70 PRO TKL / VANGUARD PRO 96: research; another Corsair product is not listed");
+ok(/AES/.test(r2(0x352d, 0x2383).note) && /RongYuan's update tool/.test(r2(0x352d, 0x2383).note), "DrunkDeer A75 / G-series: AES-encrypted, RongYuan's tool");
+ok(/blhost/.test(r2(0x352d, 0x2387).note) && /DualBankBoot/.test(r2(0x352d, 0x2387).note), "DrunkDeer A75 Ultra / Master: blhost + DualBankBoot (NXP)");
+ok(r2(0x38a6, 0x28de).status === "research" && /SparkLink/.test(r2(0x38a6, 0x28de).name), "AULA AG75: SparkLink board, research");
+ok(r2(0x1ca5, 0x2201).status === "research" && /ARM/.test(r2(0x1ca5, 0x2201).chip) && r2(0x1ca2, 0x2201).status === "no", "GravaStar Mercury V75 (ARM): research; V75 Lite (RISC-V): no");
+ok([[0x1ca6, 0x3002], [0x1ca6, 0x3007], [0x1ca6, 0x5a01], [0x1ca6, 0x5e01], [0x36a7, 0xf887], [0x1ca3, 0x0701], [0x1ca2, 0x0401], [0x1ca5, 0x0806]].every(([v, p]) => r2(v, p).status === "research" && /SparkLink/.test(r2(v, p).note)), "SparkLink: Everglide, Weikav, EWEADN, WLMOUSE Ying75, Chilkey, IROK: research");
+ok(r2(0x1ca6, 0x1a10).status === "no" && r2(0x1c4f, 0xee88).updater && r2(0x1c4f, 0x0002).kind === "none" && r2(0x36a7, 0x0001).kind === "none", "IPI Flash75 Pro (multi-chip): no; SparkLink update mode known; other SiGma / WLMOUSE products (mice) not listed");
+ok(r2(0x3837, 0x3003).status === "research" && r2(0x41e4, 0x2132).status === "research" && /ARM/.test(r2(0x3837, 0x3003).chip), "MCHOSE ARM group: research");
+ok(r2(0x41e4, 0x2103).status === "no" && r2(0x3837, 0x3002).status === "no" && r2(0x3837, 0x3026).status === "no" && /RISC-V/.test(r2(0x41e4, 0x2103).chip), "MCHOSE WCH RISC-V groups: no");
+ok(r2(0x3837, 0x3040).status === "research" && r2(0x3837, 0x0001).kind === "none" && r2(0x41e4, 0x0001).kind === "none", "MCHOSE board with no image: research; an MCHOSE mouse ID is not listed");
+ok([[0x0c45, 0x80b5], [0x0c45, 0x80ac], [0x30fa, 0x1440]].every(([v, p]) => r2(v, p).status === "no" && /SN34F280/.test(r2(v, p).chip)) && /Red Square/.test(r2(0x0c45, 0x80a2).name), "more Sonix SN34F280 boards (Langtu BOOM68, Red Square Alumix, Fantech ATOM HE68): no");
+ok([[0x046d, 0xc35b], [0x0b05, 0x1c10], [0x0b05, 0x1c11], [0x0b05, 0x1c2f], [0x0b05, 0x1c30]].every(([v, p]) => r2(v, p).status === "no" && /Nordic/.test(r2(v, p).chip)), "Nordic boards (Logitech PRO X TKL RAPID, ASUS Azoth 96 HE, Falcata): no");
+ok(r2(0x0b05, 0x1b2c).kind === "none", "an ASUS motherboard / other ASUS product is not listed");
+ok(r2(0x19f5, 0xfb28).status === "no" && /WCH RISC-V/.test(r2(0x19f5, 0xfb28).chip) && r2(0x19f5, 0xff8b).updater && !r2(0x19f5, 0xfb28).nuphy, "FuryCube M30HE (WCH RISC-V on NuPhy's ID): no, not taken for a NuPhy");
+ok(OTHER_BOARDS.every((b) => b.pids !== null || [0x31e3, 0x3151, 0x39ab, 0x38ee, 0x374a, 0x379a, 0x352d].includes(b.vid)), "no new whole-vendor entries (round 2 rows use exact product IDs)");
 
 // Firmware files
 const le = (n) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];

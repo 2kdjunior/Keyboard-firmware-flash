@@ -19,6 +19,14 @@ Updated 2026-12-16 from the "any keyboard" research (`docs/research/any-keyboard
 `universal-route.md`; the Wooting, NuPhy and Keychron rows have their own reports
 there). Each row's reason is the one the program shows on the keyboard's card.
 
+Updated again on 2026-12-16 from the round-2 reports in `docs/research/any-keyboard-r2/`
+(`melgeek-hpm.md`, `bytech-w669.md`, `steelseries-pulsar-razer.md`, `other-brands.md`,
+`update-mode-entry.md`, `universal-finder.md`, plus `madlions.md` and `attackshark-rongyuan.md`,
+whose rows are handled separately). A board only gets a row in `app/devices.mjs` when a report
+gives its exact USB IDs; boards without one are listed below the table. A maker's whole vendor ID
+is never listed when it also covers mice, webcams or motherboards (Logitech, ASUS, Corsair,
+MCHOSE, WLMOUSE, SiGma 1C4F): only the exact keyboard products are.
+
 | Board | USB IDs | Chip / platform | What Soul HE says | Source |
 |---|---|---|---|---|
 | MadLions MAD68 HE Limited | 373B:105C | Geehy APM32F405 (V1) | Supported (bundled Soul 68 HE) | — |
@@ -34,31 +42,60 @@ there). Each row's reason is the one the program shows on the keyboard's card.
 | ATK68 / ATK75 first versions, ATK68 Air | 1A81:207E/2083/2075/2082, 373B:1005 | ATK GTECH (two chips) | Not possible | [chip-families](research/any-keyboard/chip-families.md) §6 |
 | RongYuan "RY5088" boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS, Hator, ...) | 3151:5029/502D/502F/5030, update 502A; 39AB; 38EE, 374A, 379A | Artery AT32F405 | Soul AT32: no case opening (34 models) or recovery mode | `CASE-FREE.md`, `AT32-KEY-FINDER.md` |
 | Older RongYuan boards; MonsGeek MG75S HE, M1W HE; Akko MOD007B V3 HE | 3151:4010/4035/502C | YiChip YC3121 | Not possible: no open tools or code for YiChip | [chip-families](research/any-keyboard/chip-families.md) §9 |
-| **AULA WIN 60/68 HE (standard), Redragon K673 HE / K686 HE / K617 HE / K552-M** | 2E3C:C365 | **Probably Artery AT32** (2E3C is Artery's USB ID; 256 KiB image at 0x0801xxxx) | **Recovery mode (open the case once)**: Soul AT32 + the key finder; if no recovery card shows up, it isn't that chip | [chip-families](research/any-keyboard/chip-families.md) §7 |
-| AULA HERO HE family, FURYCUBE M68HE v2, Royal Kludge RK68 HE, IPI / GravaStar K98 Pro | 372E:103E, 10A3, 10BF/10C0, 105C; update 314B:03EC | Geehy APM32 (Bytech board, part not known: APM32F4 or E103) | Needs a closer look: the updater checks no signature (UUID tags only), but its protocol and the chip part are not known | [chip-families](research/any-keyboard/chip-families.md) §1 |
+| **AULA WIN 60/68 HE (standard) / KP-TE153, Redragon K673 HE / K686 HE / K617 HE / K552-M** | 2E3C:C365 | **Probably Artery AT32** (2E3C is Artery's USB ID; 256 KiB image at 0x0801xxxx). Board and tools by **Witmod (Ruilian Micro)**, who also put their Nuvoton M484 boards on Nuvoton's own ID | **Recovery mode (open the case once)**: Soul AT32 + the key finder; if no recovery card shows up, it isn't that chip. Witmod's update protocol is still not public | [chip-families](research/any-keyboard/chip-families.md) §7, [bytech-w669](research/any-keyboard-r2/bytech-w669.md) |
+| **Bytech "BY" (BeiYing) boards**: AULA HERO HE family, FURYCUBE M68HE v2 / M35HE, Royal Kludge RK68 HE, IPI QBZ65 / AURORA65 / RAIN65, GravaStar K98 Pro | 372E:103E, 10A3, 10BF/10C0, 105C; update 314B:03EC | **Geehy APM32F405 class with Geehy's high-speed USB PHY** (not an APM32E103; round 2 read the stock HERO 68 HE image) | Needs a closer look: unsigned images (UUID check only), update mode entered with `7F AA 55` on report 09. Very likely no case opening; the missing piece is one recording of the maker's updater | [bytech-w669](research/any-keyboard-r2/bytech-w669.md) |
+| Bytech boards, more IDs: IPI QBZ75 / Aurora 75 / G75 (or the AULA 8K receiver), IPI "+" revisions, IPI Flash75, Royal Kludge RK-C60 / R75 Pro / RK_858 | 372E:106C, 10E0, 10F8/10F9, 1058/1042/1043 | same | same | [bytech-w669](research/any-keyboard-r2/bytech-w669.md), [other-brands](research/any-keyboard-r2/other-brands.md) E |
 | AULA WIN 60/68 HE PRO/MAX | 1CA2:1901/1902 | RISC-V "XS105", most likely WCH CH32V30x | Possible later: needs a WCH CH32V30x port | [chip-families](research/any-keyboard/chip-families.md) §3 |
-| AULA HERO 68 HE PRO/ULTRA, AG75 | 1CA5:0407/0409, 38A6:28DE-28F2 | not known | Needs a closer look | [chip-families](research/any-keyboard/chip-families.md) |
-| AULA MINI 60 HE, F75 HE; AJAZZ AK820/AK980 MAX HE; Epomaker HE80 | 0C45:80A2/80B2/8032/80A1/80B1/8043/8092, 38A6:2729/2742 | Sonix SN34F280 | Not possible: too little memory, no USB code Soul could use, Hall block undocumented | [chip-families](research/any-keyboard/chip-families.md) §2 |
-| IROK ND75 HE | 0416:7372 | Nuvoton M484 (Witmod) | Not possible yet: no Nuvoton port | [chip-families](research/any-keyboard/chip-families.md) §8 |
-| **MelGeek MADE68 Pro / Air, Real67** (and the rest of the HE line) | 0416:0110, 0114, 0112 | Not known (the USB ID is Nuvoton's; see the warning below) | Not possible: encrypted updates, chip unknown | [melgeek](research/any-keyboard/melgeek.md) |
-| DrunkDeer A75 / A75 Pro / G60 / G65 / G75 | 352D:2382/2383/2384/2386/2391, update 1101 | not known | Not possible: encrypted updates | [nuphy-drunkdeer-others](research/any-keyboard/nuphy-drunkdeer-others.md) |
-| **DrunkDeer A75 Ultra / A75 Master** | 352D:2387, NXP ROM updater 1FC9:0021 | NXP LPC55 (LPC55S2x class) | Possible later: plain images through the chip's own updater, needs a new LPC55 port | [nuphy-drunkdeer-others](research/any-keyboard/nuphy-drunkdeer-others.md) |
+| AULA HERO 68 HE PRO/ULTRA | 1CA5:0407/0409 | not known | Needs a closer look | [chip-families](research/any-keyboard/chip-families.md) |
+| AULA MINI 60 HE (and Red Square Alumix 68 Yotei on the same ID), F75 HE; AJAZZ AK820/AK980 MAX HE; Epomaker HE80 | 0C45:80A2/80B2/8032/80A1/80B1/8043/8092, 38A6:2729/2742 | Sonix SN34F280 | Not possible: too little memory, no USB code Soul could use, Hall block undocumented | [chip-families](research/any-keyboard/chip-families.md) §2 |
+| Fantech ATOM HE68 / HE68 Pro, Langtu BOOM68, Red Square Alumix 104 Yotei | 30FA:1440 [likely], 0C45:80B5, 0C45:80AC | Sonix SN34F280 (Fantech's updater is the Sonix ISP tool) | Not possible (same as the other Sonix boards) | [other-brands](research/any-keyboard-r2/other-brands.md) C |
+| IROK ND75 HE / MU68 / NA87, E-YOOSO HZ-94, AJAZZ AK820 MAX HE **wired 8K** | 0416:7372 | Nuvoton M484 (Witmod / Ruilian Micro) | Not possible yet: no Nuvoton port, debug probe only | [chip-families](research/any-keyboard/chip-families.md) §8, [other-brands](research/any-keyboard-r2/other-brands.md) D |
+| **MelGeek MADE68 Pro** (Air and Real67 most likely the same) | 0416:0110 (Air 0114, Real67 0112) | **HPMicro RISC-V, HPM5300 family best fit** (proven from the MADE68 Pro update file; 0416 is a reused vendor ID, not Nuvoton) | **Later**: no case-free route (MelGeek's updater only takes MelGeek's own files); opening the case once (BOOT-pin USB ISP or SWD) is plausible if MelGeek didn't fuse the chip's OTP; needs a large new RISC-V port | [melgeek-hpm](research/any-keyboard-r2/melgeek-hpm.md) |
+| DrunkDeer A75 / A75 Pro / G60 / G65 / G75 | 352D:2382/2383/2384/2386/2391, update 1101 | not known (RongYuan RY72xx class) | Not possible: images are AES-encrypted and go on with RongYuan's update tool (`Ry_Online_Update`) | [update-mode-entry](research/any-keyboard-r2/update-mode-entry.md) §1.7, §2 |
+| **DrunkDeer A75 Ultra / A75 Master** | 352D:2387, NXP ROM updater 1FC9:0021 | NXP LPC55 (LPC55S2x class) | Possible later: DrunkDeer ships NXP's `blhost` and its own `DualBankBoot`; plain images; how the board reaches 1FC9:0021 without the case is not confirmed; needs a new LPC55 port | [update-mode-entry](research/any-keyboard-r2/update-mode-entry.md) §1.7 |
 | Newer DrunkDeer boards | 19F5:FB3E/FB5E/FB5C/FB63/FB50/FB42/FB7B | not known | Needs a closer look | [nuphy-drunkdeer-others](research/any-keyboard/nuphy-drunkdeer-others.md) |
-| **SteelSeries Apex Pro TKL 2023 / Gen 3** (+ Cyber/Steel) | 1038:1628, 1642, 1660, 1662; update 1629, 1643, 1661, 1663 | ST STM32 (part not public) | Needs a closer look: **maybe through SteelSeries GG's own updater** (plain images, GG can restore); untested, and needs an STM32 port | [big-brands](research/any-keyboard/big-brands.md) |
+| **SteelSeries Apex Pro TKL 2023 / Gen 3** (+ Cyber/Steel) | 1038:1628, 1642, 1660, 1662; update 1629, 1643, 1661, 1663 | ST STM32 (part not public; probably STM32L4 class) | Needs a closer look: **maybe through SteelSeries GG's own updater** (plain images, GG can restore). One chip reads the keys; SteelSeries' update protocol checks files with CRC32 only (fwupd's fizz plugin, written for mice and headsets). The keyboard's own update sequence is unconfirmed; needs an STM32 port | [big-brands](research/any-keyboard/big-brands.md), [steelseries-pulsar-razer](research/any-keyboard-r2/steelseries-pulsar-razer.md) §1 |
 | SteelSeries Apex Pro (Gen 1, 2024) | 1038:1610, 1640 (update 1641) | two STM32F103 | Needs a closer look (same GG route, untested) | [big-brands](research/any-keyboard/big-brands.md) |
 | SteelSeries Apex Pro Mini (wired, 2024) | 1038:161E, 1648 (update 1649) | STM32L412RB | Not possible without losing stock: read-protected, only a debug-probe erase gets in, and GG can't restore the bootloader | [big-brands](research/any-keyboard/big-brands.md) |
 | SteelSeries Apex Pro TKL Wireless | 1038:1630/1632/1644/1646 | radio chip + STM32 | Not possible (not known enough; Soul doesn't run on radio chips) | [big-brands](research/any-keyboard/big-brands.md) |
-| **Razer Huntsman V3 Pro / TKL / Mini** | 1532:02A6, 02CF, 02A7, 02B0; update 110E | NXP LPC5528 + encrypted analog chip | Not possible yet. **The program never sends Razer keyboards anything** (`FORBIDDEN_COMMANDS` in `app/devices.mjs`, enforced by `app/sendguard.mjs`): the Razer bootloader read command 0x10/0x83 bricked a Huntsman Mini | [big-brands](research/any-keyboard/big-brands.md) |
+| **Razer Huntsman V3 Pro / TKL / Mini** | 1532:02A6, 02CF, 02A7, 02B0; update 110E | NXP LPC5528 + encrypted analog chip | Not possible yet. **The program never sends Razer keyboards anything** (`FORBIDDEN_COMMANDS` in `app/devices.mjs`, enforced by `app/sendguard.mjs`): the Razer bootloader read command 0x10/0x83 bricked a Huntsman Mini. Round 2: the main image is plain Intel HEX, but the bootloader's checks are unverified and the key-reading chip's firmware is encrypted | [big-brands](research/any-keyboard/big-brands.md), [steelseries-pulsar-razer](research/any-keyboard-r2/steelseries-pulsar-razer.md) §3 |
 | Razer Huntsman V2 Analog, Mini Analog, V3 HE Magnetic | 1532:0266, 0282, 02E4, 02EA | not known | Not known (treated as locked) | [big-brands](research/any-keyboard/big-brands.md) |
-| Corsair K70 MAX | 1B1C:1BC0 | not public | Not known (treated as locked) | [big-brands](research/any-keyboard/big-brands.md) |
-| Logitech G PRO X TKL RAPID, G515 RAPID | 046D:C35B, C363 | not public | Locked: signed updates | [big-brands](research/any-keyboard/big-brands.md) |
+| Corsair K70 MAX | 1B1C:1BC0 | **NXP LPC55 [likely]** (plain image at 0x10000, USB stack in ROM) | Needs a closer look: signing not known, needs an LPC55 port | [other-brands](research/any-keyboard-r2/other-brands.md) I |
+| Corsair K70 PRO TKL, VANGUARD PRO 96 | 1B1C:2B14, 2B0E | ARM, part not known (the Vanguard uses ≥330 KB RAM) | Needs a closer look: plain images, signing not known | [other-brands](research/any-keyboard-r2/other-brands.md) I |
+| Logitech G PRO X TKL RAPID, G515 RAPID | 046D:C35B, C363 | Nordic nRF52833 + GTRY52 + a GTRY12 Hall chip per key | Locked: signed and encrypted updates, Nordic chip | [big-brands](research/any-keyboard/big-brands.md), [other-brands](research/any-keyboard-r2/other-brands.md) I |
+| ASUS ROG Azoth 96 HE, ROG Falcata | 0B05:1C10/1C12 (update 1C11), 0B05:1C2F/1C31 (update 1C30) | Nordic nRF54H20 + Zephyr | Not possible (Nordic chip; updates most likely signed) | [other-brands](research/any-keyboard-r2/other-brands.md) I |
 | Glorious GMMK 3 HE / Pro HE | 342D:E3D7-E3F4, 3794:B300-B33B | YiChip YC3121-L + nRF52820 | Not possible (YiChip) | [big-brands](research/any-keyboard/big-brands.md) |
 | ASUS ROG Falchion Ace HFX; HyperX Origins 2 65 | 0B05:1B7E; 03F0:0CC2 | not public | Not known (treated as locked) | [big-brands](research/any-keyboard/big-brands.md) |
 | Endgame Gear KB65HE, Cherry Xtrfy MX 8.2 / K5 Pro TMR, Turtle Beach Vulcan II TKL Pro | not found | not public (Cherry uses TMR sensors, not Hall) | Not in the program's list (no USB IDs); not known | [big-brands](research/any-keyboard/big-brands.md) |
-| Pulsar PCMK 2 HE | not found | not public | Not in the program's list yet; research: its updater is a UF2 drive (`PULSARUF2`), the best unknown. The firmware-file check reads `.uf2` files and names their chip family | [big-brands](research/any-keyboard/big-brands.md) |
+| Pulsar PCMK 2 HE | not found | not public | Not in the program's list (no USB ID in any report); research: its updater is a UF2 drag-and-drop drive (`PULSARUF2`), standard UF2 checks only the family ID. The firmware-file check reads `.uf2` files and names their chip family, so one stock `.uf2` settles the chip | [big-brands](research/any-keyboard/big-brands.md), [steelseries-pulsar-razer](research/any-keyboard-r2/steelseries-pulsar-razer.md) §2 |
+| **SparkLink / XSYD boards**: AULA AG75; GravaStar Mercury V75 / V75 Pro (ARM + RT-Thread, the best SparkLink lead); Everglide SU75 Pro / Ultra / AE68 Max; Weikav EG75 HE; IROK NA87 Pro / ND63 / MU68 Pro / Mercury68 / Mars68; WLMOUSE Ying75; Chilkey Slice75 HE; EWEADN | 38A6:28DE-28F2; 1CA5:2201/2202; 1CA6:3001-300F; 1CA6:5A01; 1CA2:0401/0402/0406, 1CA5:0806; 36A7:F887; 1CA3:0701; 1CA6:5E01; update mode 1C4F:EE88 | XS105 RISC-V, XS117 / 1CA5 ARM, XS125 multi-chip | Needs a closer look: the chip of most boards is not known yet; the updater took any file on the boards checked | [other-brands](research/any-keyboard-r2/other-brands.md) F |
+| GravaStar Mercury V75 Lite | 1CA2:2201 | RV32 RISC-V | Not possible (RISC-V) | [other-brands](research/any-keyboard-r2/other-brands.md) F |
+| IPI Flash75 Pro ("Gemini" three-chip) | 1CA6:1A08/1A0F/1A10/1A11 | XS125, several chips | Not possible for now (multi-chip [guess]) | [other-brands](research/any-keyboard-r2/other-brands.md) F |
+| **MCHOSE ARM group**: Mix 87 III, Ace 68 III / Air III / Air 2 / V2 III / Turbo 8K, Ace 75 8K, Ace 60 | 3837:3003/300A/3024/3028/303C, 41E4:2132, 41E4:2101 | ARM Cortex-M, part not known (app at 0x08008000) | Needs a closer look: chip, update protocol and signing not known | [other-brands](research/any-keyboard-r2/other-brands.md) G |
+| MCHOSE RISC-V groups: Jet 75 I/II, Zero75X, Ace 68 I / Pro / Air II, Ace 60 Pro / X, Mix 87 I; Ace 68 GT, Ace 68 Turbo 16K | 41E4:2103/2112/2114/2116/2118/211A/211C/2120/2122/2126, 3837:3002; 3837:3007/3026 | WCH RISC-V (app at 0x5000); newer two-image WCH core | Not possible (RISC-V) | [other-brands](research/any-keyboard-r2/other-brands.md) G |
+| MCHOSE Ace 60 Pro ISO FR, Ace 75 16K, GOD 60, Jet 75 III, GT75 | 3837:3040/301D/3020/3008/302D | not known (no image checked) | Needs a closer look | [other-brands](research/any-keyboard-r2/other-brands.md) G |
+| FuryCube M30HE (29-key pad) | 19F5:FB28, update 19F5:FF8B | WCH RISC-V, CH32V30x class (same ODM as NuPhy's RISC-V boards) | Not possible (RISC-V) | [other-brands](research/any-keyboard-r2/other-brands.md) H |
 | Keychron Q0-Q6, Q12, K2-K10 HE; Lemokey L1, P1-P3 HE | 3434:0B00-0BC1, 0E20-0EA1; 362D:0510-0630 | ST STM32F401, ROM DFU 0483:DF11 | Listed, possible later (safest next brand) | [keychron](research/any-keyboard/keychron.md) |
 | NuPhy Air75 HE | 19F5:6120 (update 6F10) | see the NuPhy report | Listed, needs a closer look | [nuphy-drunkdeer-others](research/any-keyboard/nuphy-drunkdeer-others.md) |
 | Wooting | 31E3:* | GD32 | Listed as not possible | [wooting](research/any-keyboard/wooting.md) |
+
+### Round 2: boards with no USB ID (not in the program's list)
+
+| Board | What the reports say | Source |
+|---|---|---|
+| Redragon K709PLB (and the OEM "M68Pro", "FR_7446", "KB901", "KG18+") | Bytech board on 372E, product ID not published; same verdict as the other Bytech rows | [bytech-w669](research/any-keyboard-r2/bytech-w669.md) |
+| Akko TAC75 HE (BY revision) | Bytech board on **38EE:0016**, Akko's (RongYuan-shared) vendor ID. Not added here: the 38EE rows belong to the RongYuan catalogue | [bytech-w669](research/any-keyboard-r2/bytech-w669.md) |
+| MelGeek MADE68 Ultra / V2, Cyber01, MADE90 / 84 | HPMicro most likely, like the MADE68 Pro; exact IDs not public | [melgeek-hpm](research/any-keyboard-r2/melgeek-hpm.md) |
+| Meletrix Zoom65 V3 HE, BOOG75 / Zoom75 HE | GTECH "KG…_MCU1" two-chip family [likely], like the first ATK68: not possible | [other-brands](research/any-keyboard-r2/other-brands.md) J |
+| IROK MG75 Pro / MG75 V2 | ARM Cortex-M on SparkLink V1 / JingTai (image base 0x08040000); IDs only as "1CA5/1C4F family" | [other-brands](research/any-keyboard-r2/other-brands.md) F |
+| Pwnage Zenblade 65 / V2 | VIA/QMK-like protocol; V1 3662:1001 (boot 1002), V2 runtime 3662:1002 clashes with V1's update ID, so not listed | [other-brands](research/any-keyboard-r2/other-brands.md) I |
+| Corsair MAKR 75, Sony INZONE KBD-H75, Turtle Beach Vulcan II TKL Pro, HyperX Origins 2 Pro 65, Endgame Gear KB65HE | chip or ID not public | [other-brands](research/any-keyboard-r2/other-brands.md) I |
+| IQUNIX, Lamzu, Luminkey, Varmilo, Arbiter Polar, Wobkey, Higround, Machenike, Darmoshark, Dareu, Durgod | no chip identity in public sources | [other-brands](research/any-keyboard-r2/other-brands.md) K |
+| Ducky One X, Rapoo magnetic line | inductive, not Hall: Soul's sensing doesn't apply | [other-brands](research/any-keyboard-r2/other-brands.md) L |
+
+RongYuan-made boards on other brands' IDs (Hator 379A, Cherry Xtrfy 046A, MSI 0DB0, VGN 391D,
+Lenovo Legion K98) and the MadLions / ATK IDs from round 2 are handled in the RongYuan and
+MadLions catalogue work, not here.
 
 Main public sources behind these rows (full lists at the end of each report):
 Razer: [qmk-razer](https://github.com/Almo7aya/qmk-razer) (bootloader protocol, the 0x10/0x83 brick, V3 Pro Mini
@@ -76,6 +113,8 @@ WCH: [wchisp](https://github.com/ch32-rs/wchisp), [wlink](https://github.com/ch3
 [HallJoy MELGEEK notes](https://github.com/PashOK7/HallJoy), [MelGeek Hive guide](https://www.melgeek.com/pages/hive-driver-guide);
 chip identification: [OpenOCD artery.c](https://openocd.org/doc/doxygen/html/artery_8c_source.html),
 [SEGGER APM32F4](https://kb.segger.com/Geehy_APM32F4xx), [SEGGER GD32](https://kb.segger.com/GigaDevice_GD32).
+
+> [!note] Settled in round 2 (`melgeek-hpm.md`): HPMicro RISC-V, not Nuvoton. The note below is kept for the record.
 
 > [!warning] Contradiction (MelGeek chip)
 > `melgeek.md` guesses a Nuvoton Cortex-M part from the USB ID 0416 and calls the whole `.mg` payload encrypted.
@@ -142,9 +181,13 @@ and three AT32 layouts), NuPhy Air60 HE (AT32 at 0x08005000), NuPhy Halo65 HE
   Keychron publishes full GPL QMK source with pins. Needs an STM32F401 port of
   libhmk (full-speed USB, 1000 Hz) and a DFU path (WebUSB) in the program.
 - **AULA.** Five different platforms. The Bytech/Geehy HERO boards are the best
-  fit (Geehy chip, plain firmware file, app at 0x08010000), but the update
+  fit (an APM32F405-class chip with Geehy's high-speed USB, close to the
+  MadLions V1 chip; plain firmware file, app at 0x08010000), but the update
   tool's protocol and the wiring are unknown: one USB capture of an update and
   the stock file would settle it.
+- **MelGeek.** An HPMicro RISC-V chip (round 2). Soul is ARM-only, so it needs a
+  new architecture port, and with no case-free route the first install would
+  need the case open once.
 - **ATK.** Only the DUCKBREAD boards use the MadLions controller; the newer
   BITYUAN boards use a different, much faster chip.
 

@@ -17,6 +17,13 @@
 //   and dniminenn/sharkfin; Keychron/Lemokey HE from Keychron's own GPL QMK
 //   source; AULA platforms from cvanelteren/OpenAula, shizunavn/OpenAula,
 //   caioalonso/win-68-he-tool and HallJoy.
+// - Round 2 (2026-12-16, docs/research/any-keyboard-r2/): MelGeek is HPMicro
+//   RISC-V (melgeek-hpm.md); Bytech is APM32F405 class with Geehy's HS PHY and
+//   W669 is Witmod / Ruilian Micro (bytech-w669.md); SteelSeries CRC32-only
+//   updates, Corsair LPC55 (steelseries-pulsar-razer.md); SparkLink, MCHOSE,
+//   more Sonix / Witmod M484 / Nordic boards (other-brands.md); DrunkDeer
+//   update tools (update-mode-entry.md). Rows only where a report gives exact
+//   USB IDs; a whole vendor ID is never listed when it also covers mice.
 //
 // status:
 //   "ready"  the Soul firmware for this exact keyboard ships with this program
@@ -144,13 +151,20 @@ const KC_NEW_NOTE = "A newer Keychron HE revision or model that is not in Keychr
 const KC_8K_NOTE = "Keychron's 8000 Hz HE boards: wired only, chip not public. Every Keychron 8K board in the public source is an Artery AT32F405, so these probably are too [guess]; if so the reset button would show the Artery recovery mode (2E3C:DF11) and Soul AT32 with the key finder could cover them. Not checked.";
 const SONIX_NOTE = "Not possible: a Sonix SN34F280 chip. Soul can't run on it: it has too little memory, no USB code Soul could use, and nothing open reads Hall effect keys on it. Its update method is known, so the stock file can always go back on with the maker's tool.";
 const YICHIP_NOTE = "Not possible: a YiChip chip. There are no open tools or code for it, so open Hall effect firmware doesn't run on it.";
-const BYTECH_NOTE = "A Geehy chip (exact model not known). Its updater doesn't check a signature (an owner changed a stock file and it still went on), but the updater's protocol and the wiring are not known yet. A recording of one update with the maker's tool, and its stock firmware file, would settle it.";
-const W669_NOTE = "Probably an Artery AT32 chip: its USB ID is Artery's and its firmware fits an AT32F405. If so, Soul AT32 goes on through the chip's own recovery mode: open the case once and hold its BOOT pad while plugging in. The whole chip is saved first and one button puts it back; the key finder learns the wiring. If no recovery card shows up, it isn't that chip. Not yet run on this keyboard.";
-const MELGEEK_NOTE = "Not possible: MelGeek's update files are encrypted, and the chip (most likely Nuvoton) has never been named or seen. Nobody has a way in yet.";
+const BYTECH_CHIP = "Geehy APM32F405 class with Geehy's high-speed USB (Bytech board)";
+const BYTECH_NOTE = "Needs a closer look: a Geehy APM32F405-class chip with Geehy's own high-speed USB, close to the chip in the MadLions V1 boards Soul already runs on. Its update files are not signed: the maker's updater only checks the keyboard's own ID number, and the stock firmware goes to update mode when it gets 7F AA 55 on report 09. Very likely no case opening. The missing piece is one recording of the maker's updater doing an update.";
+const W669_NOTE = "Made on Witmod's board (Ruilian Micro). Probably an Artery AT32 chip: its USB ID is Artery's and its firmware fits an AT32F405. If so, Soul AT32 goes on through the chip's own recovery mode: open the case once and hold its BOOT pad while plugging in. The whole chip is saved first and one button puts it back; the key finder learns the wiring. If no recovery card shows up, it isn't that chip. Not yet run on this keyboard.";
+const MELGEEK_NOTE = "Later: needs a large new port. MelGeek's chip is an HPMicro RISC-V chip (its update file shows it), not a Nuvoton one, and Soul runs on ARM chips only. There is no way in with the case shut: MelGeek's updater only takes MelGeek's own files. Opening the case once (the chip's BOOT pins or its debug pads) may work, if MelGeek didn't lock the chip at the factory.";
+const MELGEEK_GUESS = " Only the MADE68 Pro's file has been checked; this model is most likely the same chip.";
 const RAZER_NOTE = "Not possible yet: an NXP LPC55 chip Soul doesn't run on, and the keys are read by a second chip with encrypted firmware. This program never sends Razer keyboards anything (one Razer update command is known to wipe a keyboard's start-up code).";
 const NOT_KNOWN_NOTE = (maker) => `Not known: ${maker} doesn't say which chip it uses and nobody has looked inside its update files, so treat it as locked. Its own software keeps working as before.`;
 const WOOT_80HE_NOTE = "No case opening (beta): Soul goes on through Wooting's own bootloader, which is never written, so Pause + Right arrow held at plug-in always gets back to Wooting's update mode. The stock firmware cannot be copied off a Wooting; the way back is Wootility's own update. The Wooting card has the steps. Open firmware (openwoot) runs this way on real 80HEs; Soul has not yet run on one.";
 const NUPHY_NOTE = "Beta, no case opening: Soul goes on through NuPhy's own update mode (19F5:6F10), the way the open-air75he project installs its firmware. NuPhy's update mode sits in a part of the chip this program never writes, so NuPhy's own updater (nuphy.io) with the stock firmware file always puts the stock firmware back; every stock file is archived at github.com/LOVECHEN/nuphy-firmware. Use the NuPhy Air75 HE box below. The wiring comes from a fixed board profile (two SPI converters), not the key finder. Not yet run on a real Air75 HE.";
+const DD_ENC_NOTE = "Not possible: DrunkDeer's updates for these models are encrypted (AES) and go on with RongYuan's update tool, so neither the chip nor a way in is known.";
+const SPARKLINK_NOTE = "Needs a closer look: a SparkLink (XSYD) board, which comes with an ARM chip or a RISC-V chip. SparkLink's updater took any file on the boards checked so far, so if this one has an ARM chip Soul could follow with no case opening. Which chip it has is not known yet: one look at its stock firmware file would tell.";
+const MCHOSE_ARM_NOTE = "Needs a closer look: MCHOSE's update file for it is ARM code, so Soul could run on it, but the chip model, how its updater works and whether it checks a signature are not known yet.";
+const MCHOSE_RISCV_NOTE = "Not possible: a WCH RISC-V chip (by MCHOSE's own update file). The Soul firmware is built for ARM chips, so it would need a new port from scratch.";
+const NORDIC_NOTE = "Not possible: a Nordic radio chip runs this keyboard, and Soul doesn't run on Nordic chips. Its updates are most likely locked by the maker too.";
 const NUPHY_RISCV_NOTE = "A WCH RISC-V chip (by its stock firmware file): the Soul firmware is built for ARM chips, so it would need a new port from scratch.";
 export const OTHER_BOARDS = [
   // Wooting (research/any-keyboard-2026-12-16/wooting.md): normal PID = base
@@ -178,42 +192,74 @@ export const OTHER_BOARDS = [
   // No public USB IDs: listed for the record, never matched
   ...KEYCHRON_8K.map((k) => ({ vid: KEYCHRON_VID, pids: [], name: k.name, chip: "not known (maybe Artery AT32F405)", status: "research", note: KC_8K_NOTE })),
   // AULA and the brands on the same boards
-  { vid: 0x0c45, pids: [0x80a2, 0x80b2, 0x8032, 0x80a1], name: "AULA MINI 60 HE (PRO / MAX)", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
+  { vid: 0x0c45, pids: [0x80a2, 0x80b2, 0x8032, 0x80a1], name: "AULA MINI 60 HE (PRO / MAX) or Red Square Alumix 68 Yotei", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
   { vid: 0x38a6, pids: [0x2729, 0x2742], name: "AULA F75 HE", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
   { vid: 0x0c45, pids: [0x80b1, 0x8043], name: "AJAZZ AK820 / AK980 MAX HE", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
   { vid: 0x0c45, pids: [0x8092], name: "Epomaker HE80", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
+  // Round 2 (docs/research/any-keyboard-r2/other-brands.md C): more Sonix SN34F280 boards
+  { vid: 0x0c45, pids: [0x80b5], name: "Langtu BOOM68", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
+  { vid: 0x0c45, pids: [0x80ac], name: "Red Square Alumix 104 Yotei", chip: "Sonix SN34F280 (most likely)", status: "no", note: SONIX_NOTE },
+  { vid: 0x30fa, pids: [0x1440], name: "Fantech ATOM HE68 / HE68 Pro", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
   { vid: 0x0c45, pids: [0x7210], updater: true, name: "Sonix keyboard in update mode", chip: "Sonix SN32", status: "no", note: "Its update mode is in the chip, so the maker's tool can always finish an update. " + SONIX_NOTE },
-  // Bytech "BY" board (Geehy APM32, updater 314B:03EC): no signature, UUID tags only (furycube-m68he-v2-firmware-fix)
-  { vid: 0x372e, pids: [0x103e], name: "AULA HERO HE (68 / 75 / 84 / 87 / 99 / 108, Air, XS, MINI) or WIN68 HE Ultra", chip: "Geehy APM32 (Bytech board)", status: "research", note: BYTECH_NOTE },
-  { vid: 0x372e, pids: [0x10a3], name: "FURYCUBE M68HE v2", chip: "Geehy APM32 (Bytech board)", status: "research", note: BYTECH_NOTE },
-  { vid: 0x372e, pids: [0x10bf, 0x10c0], name: "Royal Kludge RK68 HE", chip: "Geehy APM32 (Bytech board)", status: "research", note: BYTECH_NOTE },
-  { vid: 0x372e, pids: [0x105c], name: "IPI / GravaStar K98 Pro (Bytech board)", chip: "Geehy APM32 (Bytech board)", status: "research", note: BYTECH_NOTE },
-  { vid: 0x314b, pids: [0x03ec], updater: true, name: "Geehy APM32 keyboard in update mode (AULA HERO HE and similar)", chip: "Geehy APM32", status: "research", note: "The update mode of Bytech boards (AULA HERO HE, FURYCUBE M68HE v2, Royal Kludge RK68 HE and similar). This program doesn't write in this mode yet." },
+  // Bytech "BY" (BeiYing) board: Geehy APM32F405 class with Geehy's high-speed USB PHY (round 2,
+  // docs/research/any-keyboard-r2/bytech-w669.md); updater 314B:03EC, unsigned, UUID tags only
+  // (furycube-m68he-v2-firmware-fix). Akko TAC75 HE (BY) is on 38EE:0016, a RongYuan-shared ID: not listed here.
+  { vid: 0x372e, pids: [0x103e], name: "AULA HERO HE (68 / 75 / 84 / 87 / 99 / 108, Air, XS, MINI) or WIN68 HE Ultra", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE },
+  { vid: 0x372e, pids: [0x10a3], name: "FURYCUBE M68HE v2 / M35HE", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE },
+  { vid: 0x372e, pids: [0x10bf, 0x10c0], name: "Royal Kludge RK68 HE", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE },
+  { vid: 0x372e, pids: [0x1058, 0x1042, 0x1043], name: "Royal Kludge RK-C60 / R75 Pro (magnetic) / RK_858", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE },
+  { vid: 0x372e, pids: [0x105c], name: "IPI QBZ65 / AURORA65 / RAIN65 or GravaStar K98 Pro (Bytech board)", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE },
+  { vid: 0x372e, pids: [0x106c], name: "IPI QBZ75 / Aurora 75 / G75 (Bytech board), or an AULA HERO 8K receiver", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE + " If this is the wireless receiver, plug the keyboard in by cable instead." },
+  { vid: 0x372e, pids: [0x10e0], name: "IPI AURORA65+ / AURORA 75 PRO+ / QBZ65+ / flash68+ (Bytech board)", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE },
+  { vid: 0x372e, pids: [0x10f8, 0x10f9], name: "IPI Flash75 (Deep Ocean / Thunder V2, Bytech board)", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE },
+  { vid: 0x314b, pids: [0x03ec], updater: true, name: "Geehy APM32 keyboard in update mode (AULA HERO HE and similar)", chip: "Geehy APM32F405 class", status: "research", note: "The update mode of Bytech boards (AULA HERO HE, FURYCUBE, IPI, Royal Kludge RK68 HE and similar). It stays in this mode until a good firmware goes on, so the maker's updater can always finish. This program doesn't write in this mode yet: how the maker's updater talks to it has not been recorded." },
   { vid: 0x1ca2, pids: [0x1901, 0x1902], name: "AULA WIN 60 / 68 HE PRO or MAX", chip: "RISC-V, most likely WCH CH32V30x (\"XS105\")", status: "later", note: "A RISC-V chip, most likely a WCH CH32V30x, and its updater takes any file. The Soul firmware is built for ARM chips, so it needs a port to this chip first (the same port would also cover the ATK68 V2)." },
   { vid: 0x1ca5, pids: [0x0407, 0x0409], name: "AULA HERO 68 HE PRO / ULTRA", chip: "not known", status: "research", note: "Same maker's board as the AULA WIN HE PRO; which chip is inside is not known yet." },
-  // W669 / Witmod board: 2E3C is Artery's USB vendor ID; 256 KiB image at 0x0801xxxx (HallJoy, chip-families research)
-  { vid: 0x2e3c, pids: [0xc365], name: "AULA WIN 60 / 68 HE (standard), Redragon K673 HE / K686 HE / K617 HE / K552-M", chip: "probably Artery AT32 (the USB ID is Artery's)", status: "recovery", note: W669_NOTE },
-  { vid: 0x0416, pids: [0x7372], name: "IROK ND75 HE", chip: "Nuvoton M484 (Witmod board)", status: "no", note: "Not possible yet: a Nuvoton chip, which Soul has no port for, and no known way in short of a debug probe." },
-  { vid: 0x38a6, pids: Array.from({ length: 0x28f2 - 0x28de + 1 }, (_, i) => 0x28de + i), name: "AULA AG75", chip: "not known", status: "research", note: "Only its USB IDs are known so far." },
+  // W669 / Witmod (Ruilian Micro) board: 2E3C is Artery's USB vendor ID; 256 KiB image at 0x0801xxxx
+  // (HallJoy, chip-families research; round 2 bytech-w669.md: update protocol still not public)
+  { vid: 0x2e3c, pids: [0xc365], name: "AULA WIN 60 / 68 HE (standard) or KP-TE153, Redragon K673 HE / K686 HE / K617 HE / K552-M", chip: "probably Artery AT32 (the USB ID is Artery's)", status: "recovery", note: W669_NOTE },
+  { vid: 0x0416, pids: [0x7372], name: "IROK ND75 HE / MU68 / NA87, E-YOOSO HZ-94 or AJAZZ AK820 MAX HE (wired 8K)", chip: "Nuvoton M484 (Witmod board, Ruilian Micro)", status: "no", note: "Not possible yet: a Nuvoton M484 chip on Witmod's board. Soul has no port for it, and there is no known way in short of a debug probe." },
+  // SparkLink / XSYD boards (round 2 other-brands.md F): exact product IDs only
+  { vid: 0x38a6, pids: Array.from({ length: 0x28f2 - 0x28de + 1 }, (_, i) => 0x28de + i), name: "AULA AG75 (SparkLink board)", chip: "not known (SparkLink V2 board)", status: "research", note: SPARKLINK_NOTE },
+  { vid: 0x1ca5, pids: [0x2201, 0x2202], name: "GravaStar Mercury V75 / V75 Pro", chip: "ARM Cortex-M, model not known (SparkLink board)", status: "research", note: "Needs a closer look: an ARM chip (model not known yet) on a SparkLink board, so Soul could run on it. SparkLink's updater took any file on the boards checked so far. One look at its stock firmware file would name the chip." },
+  { vid: 0x1ca2, pids: [0x2201], name: "GravaStar Mercury V75 Lite", chip: "RISC-V (SparkLink board)", status: "no", note: "Not possible: a RISC-V chip. The Soul firmware is built for ARM chips, so it would need a new port." },
+  { vid: 0x1ca2, pids: [0x0401, 0x0402, 0x0406], name: "IROK NA87 Pro / ND63 / MU68 Pro / Mercury68 / Mars68 (SparkLink board)", chip: "not known (SparkLink board)", status: "research", note: SPARKLINK_NOTE },
+  { vid: 0x1ca5, pids: [0x0806], name: "IROK magnetic keyboard (SparkLink board)", chip: "not known (SparkLink board)", status: "research", note: SPARKLINK_NOTE },
+  { vid: 0x1ca6, pids: Array.from({ length: 0x300f - 0x3001 + 1 }, (_, i) => 0x3001 + i), name: "Everglide SU75 Pro / SU75 Ultra / AE68 Max (SparkLink board)", chip: "not known (SparkLink XS117 or XS125 board)", status: "research", note: SPARKLINK_NOTE },
+  { vid: 0x1ca6, pids: [0x5a01], name: "Weikav EG75 HE (SparkLink board)", chip: "not known (SparkLink board)", status: "research", note: SPARKLINK_NOTE },
+  { vid: 0x1ca6, pids: [0x5e01], name: "EWEADN magnetic keyboard (SparkLink board)", chip: "not known (SparkLink board)", status: "research", note: SPARKLINK_NOTE },
+  { vid: 0x1ca6, pids: [0x1a08, 0x1a0f, 0x1a10, 0x1a11], name: "IPI Flash75 Pro (\"Gemini\" three-chip board)", chip: "several chips (SparkLink XS125 board)", status: "no", note: "Not possible for now: this board splits the work over several chips, and Soul runs on one chip." },
+  { vid: 0x36a7, pids: [0xf887], name: "WLMOUSE Ying75 (SparkLink board)", chip: "not known (SparkLink XS117 board)", status: "research", note: SPARKLINK_NOTE },
+  { vid: 0x1ca3, pids: [0x0701], name: "Chilkey Slice75 HE (SparkLink board)", chip: "not known (SparkLink XS117 board)", status: "research", note: SPARKLINK_NOTE },
+  { vid: 0x1c4f, pids: [0xee88], updater: true, name: "SparkLink keyboard in update mode (AULA WIN HE PRO, IROK, ...)", chip: "not known (SparkLink board)", status: "research", note: "The update mode of SparkLink (XSYD) boards. This program doesn't write in this mode; the maker's own updater finishes the update from here." },
+  // MCHOSE (M HUB, round 2 other-brands.md G): three platforms, by MCHOSE's own update files
+  { vid: 0x3837, pids: [0x3003, 0x300a, 0x3024, 0x3028, 0x303c], name: "MCHOSE Mix 87 III / Ace 68 III / Ace 68 Air III / Air 2 / V2 III / Turbo 8K", chip: "ARM Cortex-M, model not known", status: "research", note: MCHOSE_ARM_NOTE },
+  { vid: 0x41e4, pids: [0x2132, 0x2101], name: "MCHOSE Ace 75 8K / Ace 60", chip: "ARM Cortex-M, model not known", status: "research", note: MCHOSE_ARM_NOTE },
+  { vid: 0x41e4, pids: [0x2103, 0x2112, 0x2114, 0x2116, 0x2118, 0x211a, 0x211c, 0x2120, 0x2122, 0x2126], name: "MCHOSE Jet 75 / Zero75X / Ace 68 / Ace 68 Pro / Ace 60 Pro / Ace 60X / Mix 87 (first versions)", chip: "WCH RISC-V", status: "no", note: MCHOSE_RISCV_NOTE },
+  { vid: 0x3837, pids: [0x3002], name: "MCHOSE keyboard (WCH RISC-V)", chip: "WCH RISC-V", status: "no", note: MCHOSE_RISCV_NOTE },
+  { vid: 0x3837, pids: [0x3007, 0x3026], name: "MCHOSE Ace 68 GT / Ace 68 Turbo 16K", chip: "newer WCH RISC-V chip (two programs)", status: "no", note: MCHOSE_RISCV_NOTE },
+  { vid: 0x3837, pids: [0x3040, 0x301d, 0x3020, 0x3008, 0x302d], name: "MCHOSE Ace 60 Pro ISO / Ace 75 16K / GOD 60 / Jet 75 III / GT75", chip: "not known", status: "research", note: "Needs a closer look: MCHOSE makes boards on ARM and on RISC-V chips, and no update file for this one has been checked yet." },
   // DrunkDeer (deerios/DrunkDeerFirmware updaters, read statically)
-  { vid: 0x352d, pids: [0x2382, 0x2383, 0x2384, 0x2386, 0x2391], name: "DrunkDeer A75 / A75 Pro / G60 / G65 / G75", chip: "not known (encrypted RongYuan updates)", status: "no", note: "Not possible: DrunkDeer's updates for these models are encrypted, so neither the chip nor a way in is known." },
-  { vid: 0x352d, pids: [0x1101], updater: true, name: "DrunkDeer keyboard in update mode", chip: "not known (encrypted RongYuan updates)", status: "no", note: "Not possible: DrunkDeer's updates for these models are encrypted, so neither the chip nor a way in is known." },
-  { vid: 0x352d, pids: [0x2387], name: "DrunkDeer A75 Ultra / A75 Master", chip: "NXP LPC55 (LPC55S2x class)", status: "later", note: "An NXP LPC55 chip. DrunkDeer updates it through the chip's own built-in updater with plain (not encrypted) files, so Soul could go on with no case opening and the stock firmware could go back the same way. Soul needs a new port to this chip first." },
+  { vid: 0x352d, pids: [0x2382, 0x2383, 0x2384, 0x2386, 0x2391], name: "DrunkDeer A75 / A75 Pro / G60 / G65 / G75", chip: "not known (RongYuan RY72xx class, encrypted updates)", status: "no", note: DD_ENC_NOTE },
+  { vid: 0x352d, pids: [0x1101], updater: true, name: "DrunkDeer keyboard in update mode", chip: "not known (RongYuan RY72xx class, encrypted updates)", status: "no", note: DD_ENC_NOTE },
+  { vid: 0x352d, pids: [0x2387], name: "DrunkDeer A75 Ultra / A75 Master", chip: "NXP LPC55 (LPC55S2x class)", status: "later", note: "Later: needs a new port. An NXP LPC55 chip. DrunkDeer's updater for it ships NXP's standard tool (blhost) and DrunkDeer's own start-up program (DualBankBoot), and its files are plain (not encrypted), so the stock firmware can always go back the same way. How the keyboard gets to the chip's built-in update mode without opening the case is not confirmed yet." },
   { vid: 0x1fc9, pids: [0x0021], updater: true, name: "NXP chip in its built-in update mode (DrunkDeer A75 Ultra and others)", chip: "NXP LPC55", status: "later", note: "The update mode built into NXP LPC55 chips. Soul has no port for this chip yet, so this program doesn't write in this mode." },
   { vid: 0x19f5, pids: [0xfb3e, 0xfb5e, 0xfb5c, 0xfb63, 0xfb50, 0xfb42, 0xfb7b], name: "DrunkDeer keyboard (newer USB ID)", chip: "not known", status: "research", note: "A newer DrunkDeer board on the same USB vendor ID as NuPhy; which chip is inside is not known yet." },
   { vid: 0x352d, pids: null, name: "DrunkDeer keyboard (not a model this program knows)", chip: "not known", status: "research", note: "Press Save keyboard info: the file has what is needed to look into it." },
   // MadLions boards on GigaDevice's USB vendor ID (updater exe holds a plain Cortex-M image)
   { vid: 0x28e9, pids: [0x31fd], name: "MADLIONS Titan68 Turbo", chip: "ARM Cortex-M, maker not known (GigaDevice's USB ID, so maybe a GD32)", status: "research", note: "Its updater holds a plain (not encrypted) program, but which chip it is and how the updater talks to it are not known yet. Its updater file can go in Check a firmware file." },
   { vid: 0x28e9, pids: [0x3265], name: "MADLIONS MAD68 V2 Dual", chip: "not known (GigaDevice's USB ID, so maybe a GD32)", status: "research", note: "Which chip is inside and how it updates are not known yet." },
-  // MelGeek: Nuvoton USB vendor ID, encrypted .mg update files (HallJoy, melgeek research)
-  ...[[0x0110, "MADE68 Pro"], [0x0112, "Real67"], [0x0114, "MADE68 Air"]]
-    .map(([pid, name]) => ({ vid: 0x0416, pids: [pid], name: `MelGeek ${name}`, chip: "not known (most likely Nuvoton)", status: "no", note: MELGEEK_NOTE })),
+  // MelGeek (round 2, docs/research/any-keyboard-r2/melgeek-hpm.md): the MADE68 Pro .mg holds a
+  // plain RISC-V program with HPMicro addresses; 0416 is a reused Nuvoton/Winbond vendor ID.
+  { vid: 0x0416, pids: [0x0110], name: "MelGeek MADE68 Pro", chip: "HPMicro RISC-V (HPM5300 family best fit)", status: "later", note: MELGEEK_NOTE },
+  ...[[0x0112, "Real67"], [0x0114, "MADE68 Air"]]
+    .map(([pid, name]) => ({ vid: 0x0416, pids: [pid], name: `MelGeek ${name}`, chip: "most likely HPMicro RISC-V (like the MADE68 Pro)", status: "later", note: MELGEEK_NOTE + MELGEEK_GUESS })),
   // Big brands (research of 2026-12-16, docs/research/any-keyboard/big-brands.md)
   // SteelSeries: GG ships plain firmware images; update mode = normal PID + 1 (steelseriesgg-rs)
   // [normal PID, update-mode PID or null where the source doesn't give it]
   ...[[0x1628, 0x1629, "Apex Pro TKL (2023)"], [0x1642, 0x1643, "Apex Pro TKL (Gen 3)"], [0x1660, 0x1661, "Apex Pro TKL (Gen 3)"], [0x1662, 0x1663, "Apex Pro TKL (Gen 3)"]]
-    .flatMap(([pid, boot, name]) => [false, true].filter((up) => !up || boot).map((up) => ({ vid: 0x1038, pids: [up ? boot : pid], updater: up || undefined, name: `SteelSeries ${name}${up ? " in update mode" : ""}`, chip: "ST STM32 (exact model not public)", status: "research",
-      note: "Maybe through SteelSeries GG's own updater, with no case opening: GG ships its firmware unencrypted and can always put the stock firmware back. Not tried yet: whether that updater takes a file SteelSeries didn't make is not known, and Soul needs a port to this chip first." }))),
+    .flatMap(([pid, boot, name]) => [false, true].filter((up) => !up || boot).map((up) => ({ vid: 0x1038, pids: [up ? boot : pid], updater: up || undefined, name: `SteelSeries ${name}${up ? " in update mode" : ""}`, chip: "ST STM32 (probably STM32L4 class, not confirmed)", status: "research",
+      note: "Needs a closer look: maybe through SteelSeries GG's own updater, with no case opening. One chip reads the keys (no second chip), GG ships its firmware unencrypted, and SteelSeries' update protocol checks files with a simple checksum (CRC32), not a signature (open fwupd tool). But how this keyboard's own update mode takes a file has never been recorded, so whether it takes one SteelSeries didn't make is not known. Soul also needs a port to this chip first." }))),
   ...[[0x1610, null, "Apex Pro"], [0x1640, 0x1641, "Apex Pro (2024)"]]
     .flatMap(([pid, boot, name]) => [false, true].filter((up) => !up || boot).map((up) => ({ vid: 0x1038, pids: [up ? boot : pid], updater: up || undefined, name: `SteelSeries ${name}${up ? " in update mode" : ""}`, chip: "two ST STM32F103 chips", status: "research",
       note: "Two older ST chips. SteelSeries GG ships their firmware unencrypted, so its updater might be a way in, but that is not tried, and Soul would need a port to this chip first." }))),
@@ -226,11 +272,18 @@ export const OTHER_BOARDS = [
     .map(([pids, name]) => ({ vid: 0x1532, pids, name: `Razer ${name}`, chip: "NXP LPC5528 + an encrypted key-reading chip", status: "no", note: RAZER_NOTE })),
   { vid: 0x1532, pids: [0x110e], updater: true, name: "Razer keyboard in update mode", chip: "NXP LPC55", status: "no", note: RAZER_NOTE },
   { vid: 0x1532, pids: [0x0266, 0x0282, 0x02e4, 0x02ea], name: "Razer Huntsman analog / HE Magnetic (V2 Analog, Mini Analog, V3 HE Magnetic)", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("Razer") + " This program never sends Razer keyboards anything." },
-  { vid: 0x1b1c, pids: [0x1bc0], name: "Corsair K70 MAX", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("Corsair") },
-  { vid: 0x046d, pids: [0xc35b, 0xc363], name: "Logitech G PRO X TKL RAPID / G515 RAPID TKL", chip: "not known", status: "no", note: "Locked: Logitech's updater only takes files signed by Logitech, and the chip is not known. Its own software keeps working as before." },
+  // Corsair (round 2 other-brands.md I): plain update images, signing not known
+  { vid: 0x1b1c, pids: [0x1bc0], name: "Corsair K70 MAX", chip: "NXP LPC55 (likely, by its update file)", status: "research", note: "Needs a closer look: most likely an NXP LPC55 chip (its update file is not encrypted). Whether Corsair's updater checks a signature is not known, and Soul has no port for this chip yet. Its own software keeps working as before." },
+  { vid: 0x1b1c, pids: [0x2b14], name: "Corsair K70 PRO TKL", chip: "ARM Cortex-M, model not known", status: "research", note: "Needs a closer look: an ARM chip (model not known yet) with plain (not encrypted) update files. How Corsair's updater checks a file is not known. Its own software keeps working as before." },
+  { vid: 0x1b1c, pids: [0x2b0e], name: "Corsair VANGUARD PRO 96", chip: "ARM Cortex-M with a lot of RAM, model not known", status: "research", note: "Needs a closer look: an ARM chip (model not known yet) with plain (not encrypted) update files. How Corsair's updater checks a file is not known. Its own software keeps working as before." },
+  { vid: 0x046d, pids: [0xc35b, 0xc363], name: "Logitech G PRO X TKL RAPID / G515 RAPID TKL", chip: "Nordic nRF52833 + a Hall chip under each key", status: "no", note: "Locked: Logitech's updater only takes files signed by Logitech, its update files are encrypted, and a Nordic radio chip runs it, which Soul doesn't run on. Its own software keeps working as before." },
   { vid: 0x342d, pids: Array.from({ length: 0xe3f4 - 0xe3d7 + 1 }, (_, i) => 0xe3d7 + i), name: "Glorious GMMK 3 HE / Pro HE", chip: "YiChip YC3121-L (+ Nordic radio)", status: "no", note: YICHIP_NOTE },
   { vid: 0x3794, pids: Array.from({ length: 0xb33b - 0xb300 + 1 }, (_, i) => 0xb300 + i), name: "Glorious GMMK 3 HE / Pro HE", chip: "YiChip YC3121-L (+ Nordic radio)", status: "no", note: YICHIP_NOTE },
   { vid: 0x0b05, pids: [0x1b7e], name: "ASUS ROG Falchion Ace HFX", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("ASUS") },
+  { vid: 0x0b05, pids: [0x1c10, 0x1c12], name: "ASUS ROG Azoth 96 HE", chip: "Nordic nRF54H20", status: "no", note: NORDIC_NOTE },
+  { vid: 0x0b05, pids: [0x1c11], updater: true, name: "ASUS ROG Azoth 96 HE in update mode", chip: "Nordic nRF54H20", status: "no", note: NORDIC_NOTE },
+  { vid: 0x0b05, pids: [0x1c2f, 0x1c31], name: "ASUS ROG Falcata", chip: "Nordic nRF54H class (likely)", status: "no", note: NORDIC_NOTE },
+  { vid: 0x0b05, pids: [0x1c30], updater: true, name: "ASUS ROG Falcata in update mode", chip: "Nordic nRF54H class (likely)", status: "no", note: NORDIC_NOTE },
   { vid: 0x03f0, pids: [0x0cc2], name: "HyperX Origins 2 65", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("HyperX") },
   // Others
   { vid: 0x1a81, pids: [0x207e, 0x2083, 0x2075, 0x2082], name: "ATK68 / ATK68 L / ATK75 (first version)", chip: "two chips (ATK GTECH controller)", status: "no", note: ATK_OTHER_NOTE },
@@ -243,6 +296,9 @@ export const OTHER_BOARDS = [
   { vid: 0x19f5, pids: [0xfee0], name: "NuPhy Air60 HE", chip: "Artery AT32F405 (from its stock firmware file)", status: "later", note: "Same platform as the Air75 HE by its stock firmware file (same NuPhy update mode and flash layout), but how its keys are wired is not known yet, so there is no Soul build for it. One look at its board, or a careful read of its stock file, would give the wiring." },
   { vid: 0x19f5, pids: [0x6112, 0x6113], name: "NuPhy Halo65 HE", chip: "WCH CH32V30x class (RISC-V)", status: "no", note: NUPHY_RISCV_NOTE },
   { vid: 0x19f5, pids: [0xfe70, 0xfe71], name: "NuPhy Field75 HE", chip: "WCH CH32V30x class (RISC-V)", status: "no", note: NUPHY_RISCV_NOTE },
+  // The same ODM's WCH RISC-V boards on 19F5 (round 2 other-brands.md H)
+  { vid: 0x19f5, pids: [0xfb28], name: "FuryCube M30HE", chip: "WCH RISC-V (CH32V30x class)", status: "no", note: NUPHY_RISCV_NOTE },
+  { vid: 0x19f5, pids: [0xff8b], updater: true, name: "FuryCube M30HE in update mode", chip: "WCH RISC-V (CH32V30x class)", status: "no", note: NUPHY_RISCV_NOTE },
   { vid: 0x19f5, pids: [0x6135, 0x6139, 0x6131], name: "NuPhy BH65 / WH80 / WINMIX (magnetic)", chip: "not known (ARM or RISC-V)", status: "research", note: "NuPhy makes its Hall effect boards on two platforms (ARM like the Air75 HE, RISC-V like the Halo65 HE). Which one this is has not been checked; its stock firmware file would tell." },
 ];
 // Commands this program must never send to a keyboard, whatever button was

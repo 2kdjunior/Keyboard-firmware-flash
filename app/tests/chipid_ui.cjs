@@ -44,7 +44,7 @@ function riscvFile() {
   ok(cards.some((c) => /Razer Huntsman V3 Pro/.test(c) && /Not possible yet/.test(c) && /never sends Razer keyboards anything/.test(c)), "Razer Huntsman V3 Pro: not possible yet, nothing is ever sent to it");
   ok(cards.some((c) => /SteelSeries Apex Pro TKL \(2023\)/.test(c) && /SteelSeries GG's own updater/.test(c) && /closer look/.test(c)), "SteelSeries Apex Pro TKL 2023: maybe through SteelSeries GG's updater");
   ok(cards.some((c) => /AULA WIN 60 \/ 68 HE \(standard\)/.test(c) && /probably Artery/.test(c) && /BOOT pad/.test(c)), "AULA WIN 68 HE (W669): probably Artery, recovery mode with the BOOT pad");
-  ok(cards.some((c) => /MelGeek MADE68 Pro/.test(c) && /encrypted/.test(c)), "MelGeek MADE68 Pro: not possible, encrypted updates");
+  ok(cards.some((c) => /MelGeek MADE68 Pro/.test(c) && /HPMicro RISC-V/.test(c) && /possible later/.test(c) && /large new port/.test(c)), "MelGeek MADE68 Pro: HPMicro RISC-V, possible later (a large new port)");
   ok(!cards.some((c) => /Install|Build Soul/.test(c)), "no install or build button on any of them");
   await p.click(".dev:has-text('Razer') >> text=Save keyboard info");
   await p.waitForFunction(() => window.__info);
