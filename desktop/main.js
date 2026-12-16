@@ -1,11 +1,12 @@
 // Soul HE desktop program: the Soul 68 HE app in its own window, with USB
 // (WebHID) access to keyboards, the bundled firmware, and a stock backup.
-const { app, BrowserWindow, protocol, net, ipcMain, session, shell } = require("electron");
+const { app, BrowserWindow, protocol, net, ipcMain, session, shell, dialog } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 const { openCatcher } = require("./catcher");
 const { registerWatcherIpc } = require("./watcher");
+const { registerUpdWatchIpc } = require("./updwatch");
 
 const WEB = path.join(__dirname, "web");
 const ORIGIN = "app://soul";
@@ -111,6 +112,13 @@ ipcMain.handle("open-catcher", (e, url) => openCatcher(String(url), (msg) => {
   if (msg.type === "caught") msg.item.bytes = new Uint8Array(fs.readFileSync(msg.item.file));
   mainWin.webContents.send("catcher", msg);
 }));
+
+// Updater watcher (off until the page turns it on, stops by itself after 15
+// minutes): copies firmware-looking files a maker's updater program puts in
+// Temp, AppData, Downloads or its own folder, before it deletes them, into
+// Documents\Soul HE\caught-firmware (see updwatch.js). Reads and copies only.
+const updWatcher = registerUpdWatchIpc(ipcMain, () => mainWin, { app, dialog });
+app.on("will-quit", () => updWatcher.stop());
 
 // Read back a file this program saved (stock downloads), to check it
 ipcMain.handle("read-saved", (e, file) => {
