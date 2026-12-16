@@ -213,3 +213,38 @@ wiring is read at the finder's own timing; the program only tries 30/40/80
 us for them). rydrive's multiplexers now lag 20 us after a select change:
 with the floor at 1 us sa_universal fails the fast-timing check, at 30 all
 836 pass.
+
+## 2.15.8: Soul AT32 1.9, select pins on ADC-capable pins + drive survey
+
+Abel's X68 on 1.8.1: only the bottom row is ever seen (one multiplexer
+position), also with driving allowed. The 1.8 finder never drove a pin with
+an ADC channel (it might be a multiplexer output), and on the X68 every
+held pin left is one: PA0 PA1 PA3 PA4 PA5 PC3. Report 4 (19:44): PA0 PA3
+PC3 move by themselves (±490) with the sensors on, so another chip drives
+those; PA1 PA4 PA5 sit quietly near ground (PA4/PA5 ~370 ohm).
+
+- Firmware: sa_hw_drive_sample (up to 4 pins driven together, interrupts
+  off, read back after ~1 us, all let go at once if one does not follow,
+  inputs sampled while driven).
+- Finder (sw_drive_ok): a held pin with an ADC channel can be a drive
+  candidate only if, with the sensors on, it reads quietly (spread <= 150)
+  within 300 counts of its resting rail floating and with both pulls, passes
+  the two ~1 us drive tests, and its own ADC reads near the driven rail while
+  driven (sw_hw_drive_adc). Sensor inputs (mid-rail) never pass. The same
+  check runs at commit and every start (sw_prove). Inputs that move by
+  themselves (spread > 300 at rest, not floating) are not watched.
+  uniform_shift counts only sensors. Pretend boards rydriveadc (selects PA1
+  PA4 PA5, PA0 PA3 PC3 toggled by another chip: 68/68, no fights),
+  rymuxgnd, rycountadc (counter clock/reset on ADC pins: 112/112).
+- SCAN op 10 "drive and sample" (owner flag, up to 4 pins, settle <= 100 us,
+  repeat for pulses; refuses busy ADC pins) and INFO[26] = 1.
+- Finder report (3): with the owner's OK a "drive survey": each held pin
+  driven both ways and pulsed, which inputs move; then a held-key search
+  (hold Esc, Q, A, Z: every pin, pair and triple driven) that names the pins
+  that bring each key into view.
+- Tests: finder 1532, sa_host 363, sa_universal 1064, at32_wire_ui rydrive
+  32 / rydriveadc 16 / rypower 21 / keychron 15, at32_ui 27, casefree_ui 82,
+  probe_ui 33, at32_finder_check 154. Done by two parallel agents (survey,
+  finder) on top of the shared primitive.
+- Real-board risk: assumes the AT32 ADC reads a pin set as a push-pull
+  output; if not, those pins are refused (nothing driven, still short).
