@@ -14,6 +14,10 @@
 //     ground): if there is one, it is held on and the whole survey runs
 //     again with the sensors powered, every pin pulsed too, and the sensor
 //     inputs watched for a few seconds (does the board stay up)
+//   - newer Soul AT32 (SCAN op 11): raw readings of the woken inputs right
+//     after the power switch first goes on (do they settle slowly), and the
+//     ADC check: the held ADC pins (and two sensor inputs to compare) read
+//     back to back with each pull, weak pulls only
 //   - the drive survey (with the power on, owner's leave): the pins held by
 //     a resistor or a part the weak pulls can't move (multiplexer selects,
 //     a counter) driven push-pull for moments, each after a readback check:
@@ -21,6 +25,7 @@
 //     two or three together) bring out a key the owner holds down
 //   - if the keyboard stops answering, what was learnt so far is kept
 import { MODE, ADC_PIN, adcChannelOf, pinName } from "./at32block.mjs";
+import { RAW_MODE } from "./at32finder.mjs";
 
 const fmt = (m) => [...m].map(([c, v]) => `ch${c}=${v.avg}±${v.spread}`).join(" ");
 const AWAKE = 300;
@@ -40,7 +45,7 @@ export async function finderReport(finder, { progress = () => {}, lines = [], re
 
 async function survey(finder, say, progress, lines, reason, ask) {
   const info = await finder.info();
-  say("Soul AT32 finder report (3)");
+  say("Soul AT32 finder report (4)");
   say(`time ${new Date().toISOString()}`);
   say(`info version=${info.version} state=${info.state} vendor=${info.vendor} universal=${info.universal} usbPort=${info.usbPort} crystal=${info.crystal} maxSites=${info.maxSites}`);
   if (reason) say(`finder said: ${reason}`);
@@ -70,6 +75,11 @@ async function survey(finder, say, progress, lines, reason, ask) {
   say("");
   say(`===== with the sensor power ON (${pinName(power.pin)} pull-${power.mode} held from here on) =====`);
   await finder.setModes([[power.pin, pmode]]);
+  const t0 = now();
+  if (info.rawAdc) {
+    const before = chans.filter((c) => awake(first.base.get(c).avg));
+    await powerOnSettle(finder, say, [...new Set([...power.woke, ...before])].sort((a, b) => a - b), t0);
+  }
   await sleep(50);
   const rest = usable.filter((p) => p !== power.pin);
   // The drive survey takes the last part of the bar when there is one
@@ -86,6 +96,7 @@ async function survey(finder, say, progress, lines, reason, ask) {
     seq.push(watch.map((c) => a.get(c).avg).join(","));
   }
   say(`awake inputs over 4 s (${watch.map((c) => `ch${c}`).join(",")}): ${seq.join(" | ")}`);
+  if (info.rawAdc) await adcCheck(finder, say, progress, { rest, on, watch, at: drv ? 0.715 : 0.97 });
   if (drv) await driveSurvey(finder, say, progress, ask, { rest, on, watch, span: [0.72, 0.27] });
   await finder.setModes([[power.pin, MODE.FLOAT]]);
   progress("Done", 1);
@@ -169,6 +180,54 @@ async function pulses(finder, say, progress, { pins, chans, base, follows, span,
   }
 }
 
+// Right after the sensor power first goes on: 28 raw readings back to back
+// of each input, at about 0, 5, 20 and 100 ms (the real time is printed; the
+// inputs are read one after the other)
+const SETTLE_MS = [0, 5, 20, 100];
+async function powerOnSettle(finder, say, inputs, t0) {
+  if (!inputs.length) return;
+  say(`power-on settle: 28 readings back to back of ${inputs.map((c) => `ch${c}`).join(",")}, ms after the power went on`);
+  for (const ms of SETTLE_MS) {
+    const left = ms - (now() - t0);
+    if (left > 0) await sleep(left);
+    for (const c of inputs) {
+      const t = Math.round(now() - t0);
+      const r = await rawRead(finder, c, RAW_MODE.ANALOG, 28, 0);
+      say(`power-on settle ch${c} (${pinName(ADC_PIN[c])}) at ${t} ms: ${rawText(r)}`);
+    }
+  }
+}
+
+// A refused read is noted and the report goes on (if the keyboard has
+// really stopped answering, the next command stops the report)
+const rawRead = (finder, ch, mode, n, settle) => finder.rawAdc(ch, mode, n, settle).catch((e) => ({ status: -1, values: [], error: e?.message || String(e) }));
+const rawText = (r) => (r.error ? `no answer (${r.error})` : r.status || !r.values.length ? "refused"
+  : `${r.values.join(",")} (spread ${Math.max(...r.values) - Math.min(...r.values)})`);
+
+// Held pins: not floating with the power on, not an awake sensor input
+const heldPins = (rest, on, awakeChs) => rest.filter((p) => !on.follows.includes(p) && !awakeChs.includes(adcChannelOf(p)));
+
+// The ADC check (power still on): each held ADC pin that is not a sensor
+// input, and the first two awake inputs to compare, read 16 times back to
+// back in each mode. Pulls only, nothing driven.
+const CHECK_MODES = [[RAW_MODE.ANALOG, 0, "analog"], [RAW_MODE.ANALOG, 50, "analog"], [RAW_MODE.FLOAT, 50, "float"],
+  [RAW_MODE.PULL_UP, 50, "pull-up"], [RAW_MODE.PULL_DOWN, 50, "pull-down"]];
+async function adcCheck(finder, say, progress, { rest, on, watch, at }) {
+  say("");
+  say("===== ADC check =====");
+  const held = heldPins(rest, on, watch).filter((p) => adcChannelOf(p) >= 0);
+  const refs = watch.slice(0, 2).map((c) => ADC_PIN[c]);
+  say(`16 readings back to back (mode/settle time): held ADC pins ${held.map(pinName).join(" ") || "none"}; sensor inputs to compare ${refs.map(pinName).join(" ") || "none"}`);
+  for (const p of [...held, ...refs]) {
+    progress(`Reading pin ${pinName(p)}`, at);
+    for (const [mode, settle, word] of CHECK_MODES) {
+      const r = await rawRead(finder, adcChannelOf(p), mode, 16, settle);
+      say(`${pinName(p)} ${word}/${settle}us: ${rawText(r)}`);
+    }
+    await finder.setModes([[p, MODE.FLOAT]]);
+  }
+}
+
 // The drive survey: the pins the weak pulls can't move (held by a resistor
 // or another part) driven push-pull, with the owner's leave. The keyboard
 // checks each pin follows about a microsecond after it starts driving it
@@ -190,8 +249,7 @@ async function driveSurvey(finder, say, progress, ask, { rest, on, watch: awakeC
   if (noisy.length) say(`inputs not watched (floating or noisy): ${noisy.map((c) => `ch${c} ±${on.base.get(c).spread}`).join(" ")}`);
   if (!watch.length) { say("no steady sensor inputs to watch: skipped"); return; }
   // Held pins: not floating with the power on, not an awake sensor input
-  const awakeCh = new Set(awakeChs);
-  const held = rest.filter((p) => !on.follows.includes(p) && !awakeCh.has(adcChannelOf(p)));
+  const held = heldPins(rest, on, awakeChs);
   const busy = held.filter((p) => adcChannelOf(p) >= 0 && on.base.get(adcChannelOf(p))?.spread > 150);
   if (busy.length) say(`skipped (busy): ${busy.map((p) => `${pinName(p)} (ch${adcChannelOf(p)} ±${on.base.get(adcChannelOf(p)).spread})`).join(" ")}`);
   let cands = held.filter((p) => !busy.includes(p));
@@ -209,7 +267,9 @@ async function driveSurvey(finder, say, progress, ask, { rest, on, watch: awakeC
     return;
   }
   const levels = (pins) => pins.reduce((m, p, i) => m | (opp(p) << i), 0);
-  const failed = (r) => (r.status === 3 ? "its input moves by itself (busy), left alone" : `did not follow (status ${r.status}), let go`);
+  const failed = (r) => (r.status !== 3 ? `did not follow (status ${r.status}), let go`
+    : r.raw ? `its input moved while being checked (busy): lo ${r.lo} hi ${r.hi}, readings ${r.raw.join(",")}`
+      : "its input moves by itself (busy), left alone");
   const bad = new Set();
 
   // b. Each pin alone: while driven, then pulsed (a counter's clock)
@@ -298,3 +358,4 @@ async function driveSurvey(finder, say, progress, ask, { rest, on, watch: awakeC
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => performance.now();
