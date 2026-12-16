@@ -19,6 +19,7 @@
       "catcher.js",
       "watcher.js",
       "updwatch.js",
+      "pcscan.js",
       "web/**/*",
       "package.json"
     ],

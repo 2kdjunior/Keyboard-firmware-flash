@@ -7,6 +7,7 @@ const { pathToFileURL } = require("node:url");
 const { openCatcher } = require("./catcher");
 const { registerWatcherIpc } = require("./watcher");
 const { registerUpdWatchIpc } = require("./updwatch");
+const { registerPcScanIpc } = require("./pcscan");
 
 const WEB = path.join(__dirname, "web");
 const ORIGIN = "app://soul";
@@ -119,6 +120,13 @@ ipcMain.handle("open-catcher", (e, url) => openCatcher(String(url), (msg) => {
 // Documents\Soul HE\caught-firmware (see updwatch.js). Reads and copies only.
 const updWatcher = registerUpdWatchIpc(ipcMain, () => mainWin, { app, dialog });
 app.on("will-quit", () => updWatcher.stop());
+
+// Search this PC (one search, started by the owner, with Stop): Temp, the
+// folders and download caches of known keyboard driver apps, Downloads and
+// one picked folder, for a firmware an app left behind (see pcscan.js).
+// Reads only; never opens sign-ins, cookies, history or browser storage.
+const pcScan = registerPcScanIpc(ipcMain, () => mainWin, { app, dialog });
+app.on("will-quit", () => pcScan.stop());
 
 // Read back a file this program saved (stock downloads), to check it
 ipcMain.handle("read-saved", (e, file) => {

@@ -652,6 +652,7 @@
           </div>
           <p class="note hidden" id="catchhelp">In the window that opens, connect your keyboard the way the page asks and open its firmware or update screen; pressing <i>Check for updates</i> is usually enough. You don't have to install anything there. Each file caught shows up below with a verdict.</p>
           <p class="note" id="catchweb">Catching files works in the Soul HE program. Here you can still check a file you already have.</p>
+          <div id="pcscanbox"></div>
           <div id="getstockbox"></div>
           <div class="row"><label class="small" style="width:auto"><input type="file" id="checkfile" class="hidden"><button id="checkpick" type="button">Check a firmware file…</button></label></div>
           <p class="note">Any maker's file can go in: .bin, .hex, .uf2, .dfu, .elf, or the maker's updater .exe itself. The check says what kind of chip the file was made for and where its program sits. It only reads the file: nothing is installed because of it.</p>
@@ -1015,6 +1016,7 @@ import "./nuphyui.mjs";
 import "./probeui.mjs";
 import "./fwextractui.mjs";   // Find the firmware in the maker's updater (reads files only)
 import "./getstockui.mjs";   // updater watcher + USB recording (two more ways to a stock file)
+import "./pcscanui.mjs";   // Search this PC for my keyboard's firmware (the program only; reads files only)
 // Soul 2.08 features, each in its own module
 import { createTravelGraph } from "./travel.mjs";
 import { createCalib } from "./calib.mjs";

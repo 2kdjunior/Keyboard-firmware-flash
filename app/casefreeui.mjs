@@ -206,6 +206,11 @@ export function createCaseFreeUI(ctx) {
       if (!r) throw new Error("it did not say which model it is");
     } catch (e) { r = { error: e.message }; }
     devIds.set(key, r);
+    // other cards (app/pcscanui.mjs) use the model number too
+    if (r.devId) {
+      try { sessionStorage.setItem(`soulhe-ry-model-${key}`, JSON.stringify({ devId: r.devId, version: r.version })); } catch { /* fine */ }
+      window.dispatchEvent(new CustomEvent("soulhe-ry-model", { detail: { vid: k.vendorId, pid: k.productId, devId: r.devId, version: r.version } }));
+    }
     return r;
   }
 

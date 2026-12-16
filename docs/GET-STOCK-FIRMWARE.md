@@ -4,7 +4,80 @@ The stock firmware is the way back to how the keyboard came. Soul HE wants a
 copy before it puts anything on a keyboard. Some makers post the file; many
 don't. Here are the ways to get it, easiest first.
 
-## 1. From the maker's updater file
+## 1. Search this PC
+
+Keyboard apps sometimes leave the firmware behind after an update: in Temp,
+in their own folders, in their download cache, or in Downloads. This is in
+the Soul HE program only (not the web page).
+
+Where: Home, **Other ways in**, **Get any keyboard's firmware file**,
+**Search this PC for my keyboard's firmware**.
+
+1. Plug the keyboard in (so each find can be matched to it).
+2. If the maker's app or a file it gave you sits somewhere unusual, press
+   **Also search a folder…** and pick it.
+3. Press **Search this PC**. **Stop** ends it at any time.
+
+Each firmware image found is listed with what it is (the same plain words as
+**Find the firmware in the maker's updater**), where it was (the folder and
+the file, or the web address the app downloaded it from when it sat in the
+app's download cache), and whether it is for the keyboard plugged in (its USB
+ID, or the RongYuan model number once its card has read it). **Save** keeps a
+copy in Documents\Soul HE\stock-backup. **Use as this keyboard's stock copy**
+(MadLions and RongYuan boards) keeps it as the way back, the same way as a
+copy from the maker's server.
+
+Where it looks (desktop/pcscan.js):
+
+- %TEMP% and %LOCALAPPDATA%\Temp.
+- The folders of keyboard driver apps in %APPDATA%, %LOCALAPPDATA% and
+  %LOCALAPPDATA%\Programs: Attack Shark Driver (iot_driver), MonsGeek, Akko
+  Cloud, AULA, VGN / ATK hub, MadLions, NuPhy Console, Wootility
+  (wootility-lekker), Keychron Launcher, DrunkDeer, Razer Synapse, SteelSeries
+  GG, Corsair iCUE, Logitech G HUB (LGHUB), MelGeek Hive, and any folder whose
+  name has one of their brand words in it.
+- Downloads, and the folder you add.
+
+What it reads: every file the firmware finder can open (zip, Windows
+programs, app.asar, gzip, HEX, UF2, DFU, RongYuan x1 and the rest), and the
+download caches of those apps (Chromium and Electron "Cache\Cache_Data", in
+both of Chromium's layouts: index + data_0..3 + f_xxxxxx, and the
+<hash>_0 files). A cached download is unpacked the way it was sent (gzip,
+deflate, brotli) before the finder looks at it. Pictures, fonts, scripts and
+web pages are skipped.
+
+What it never reads: cookies, saved sign-ins and passwords (Login Data, Web
+Data), Local State, Network Persistent State, History, Preferences, browser
+storage (Local Storage, Session Storage, IndexedDB, leveldb and their .ldb /
+.log files, Service Worker), and any file or folder named like credentials,
+tokens, secrets, sessions or keys. Those names are checked before any file
+call is made on them, in one list (DENY_NAMES in desktop/pcscan.js). It never
+follows a link or junction out of the folder it is searching.
+
+Limits: files over 64 MB are skipped; folders at most 10 deep; it stops by
+itself after 4000 files, 2 GB read or 3 minutes, and says which. Nothing is
+uploaded, run, unlocked or sent to the keyboard.
+
+### When nothing is found
+
+That is the usual case when the keyboard is already up to date: driver apps
+only download the firmware during an update, and many delete it after. The
+card then lists what to try next, in order:
+
+1. **RongYuan-made boards** (Attack Shark, MonsGeek, Akko, VGN, Epomaker and
+   more): on the keyboard's card, press **Check which model it is**. The
+   keyboard is only asked its model number, and the program then asks
+   RongYuan's server for that model. The server only has some models
+   (app/ry_models.mjs), and the card says which: for example the Attack
+   Shark X68 HE (models 2270, 2472 and 2902) has no copy there, so the card
+   says so and goes on.
+2. **Ask the maker's support** for the offline update file (way 6 below).
+3. **A USB recording** while the maker's app updates the keyboard (way 4).
+   This needs an update to run: a keyboard that is already up to date has
+   nothing to record until the maker puts out a new version.
+4. **Read the chip in recovery mode** (way 5).
+
+## 2. From the maker's updater file
 
 Many makers only ship the firmware inside their updater: a Windows program
 (.exe), a .zip, or an installer folder.
@@ -32,66 +105,23 @@ What it can't do:
 - **Installers packed with NSIS, Inno Setup, 7-Zip or RAR**: install the
   updater (or unpack it with 7-Zip), then choose its folder.
 - **Updaters that download the firmware when they run**: there is no file to
-  find. Use way 2 or 3.
+  find. Use way 3 or 4.
 
 The same reader for the command line (used by the checks):
 `python3 -I tools/fw_extract.py --out DIR UPDATER.exe`
 
-## 2. Catch it while the updater runs
+## 3. Catch it while the updater runs
 
-Makers' web updaters fetch the firmware from their server. Soul HE (the
-desktop program) opens that page in its own window and keeps a copy of every
-firmware file it fetches: Home, **Other ways in**, **Get any keyboard's
-firmware file**. Catching the file from a Windows updater program while it
-runs is being added to the desktop program.
+Many makers' updaters download the firmware, write it to the keyboard, then
+delete it. Soul HE (the program) can keep a copy as it goes by, two ways.
+Both are under **Get any keyboard's firmware file**.
 
-## 3. A USB recording
+**Updater in a web page.** Makers' web updaters fetch the firmware from their
+server. Soul HE opens that page in its own window and keeps a copy of every
+firmware file it fetches.
 
-Record one update with the maker's tool (Wireshark with USBPcap), updating
-the keyboard to the version it already has. The firmware is in the
-recording. The steps are in [BYTECH.md](BYTECH.md#recording-one-update-with-the-makers-tool-windows).
-Keep the recording private: it holds the keyboard's serial number.
-
-## 4. Read it off the chip
-
-A keyboard can't hand its firmware back over its normal USB connection, but
-the chip often can:
-
-- **Recovery mode** (the chip's own USB update mode in its ROM, BOOT pad):
-  Soul HE saves the whole chip before it writes anything. See
-  [AT32-KEY-FINDER.md](AT32-KEY-FINDER.md).
-- **Debug probe** (case open, 3 or 4 wires): Home, **Any keyboard: debug
-  probe**. It reads the whole chip twice and keeps it only if both reads
-  match. Locked chips can't be read.
-
-## 5. Ask the maker's support
-
-Write to the maker: name the keyboard, its USB ID (Home, **Save keyboard
-info**) and the version on it, and ask for the stock firmware file "to
-restore the keyboard". Many makers send it.
-
-## Checks
-
-- `node app/tests/fwextract_check.mjs`: pretend updaters made by
-  `app/tests/make_fx_samples.py` (no vendor firmware: a zip on a program, HEX
-  text in a program, x1 in a zip, app.asar, program resources, UF2, DFU,
-  gzip and zlib data, an encrypted file, zip bombs, a too-deep zip), the
-  page's reader and `tools/fw_extract.py` giving the same answer on them and
-  on 90 damaged copies, and the same images as the RongYuan reader.
-- `PORT=8781 node app/tests/fwextract_ui.cjs` (with `PORT=8781 python3 run.py`
-  running in app/): the card in the desktop program and in a browser.
-
-How Soul HE can get a stock firmware file
-
-## Catch it while the updater runs
-
-Many makers' Windows updater programs download the firmware, write it to the
-keyboard, then delete it. The Soul HE program can keep a copy as it goes by.
-This is in the program only (not the web page).
-
-Where: Your keyboard > Other ways in > Get any keyboard's firmware file >
-**Updater program on this PC** (next to **Updater in a web page**, the catcher
-for makers' web updaters).
+**Updater program on this PC.** For a maker's Windows updater program, right
+under **Updater in a web page**:
 
 1. Press **Start watching**. If the updater is installed somewhere unusual,
    press **Also watch the updater's folder…** first and pick its folder.
@@ -126,11 +156,13 @@ it to disk gives nothing here (try pulling it out of the updater itself, or a
 USB recording). An encrypted file is caught as it is; it can only go back on
 through the maker's own updater.
 
-## Read a USB recording
+## 4. Read a USB recording
 
 An updater has to send the firmware to the keyboard over USB. A recording of
 that, made on your own PC, carries the whole image, and Soul HE puts it back
-together. This works in the web page and in the program.
+together. This works in the web page and in the program. It needs an update
+to run: updating the keyboard to the version it already has works when the
+maker's tool allows it.
 
 Where: Get any keyboard's firmware file > **Read a USB recording**.
 
@@ -172,3 +204,53 @@ same files). The tests write their own recordings: app/tests/make_usbcap.mjs
 makes valid pcapng files (USBPcap, link type 249) with the packets each
 protocol sends for a known image, and app/tests/usbcap_check.mjs checks each
 rebuild is byte for byte.
+
+Keep the recording private: it holds the keyboard's serial number. More on
+recording Bytech boards: [BYTECH.md](BYTECH.md#recording-one-update-with-the-makers-tool-windows).
+
+## 5. Read it off the chip
+
+A keyboard can't hand its firmware back over its normal USB connection, but
+the chip often can:
+
+- **Recovery mode** (the chip's own USB update mode in its ROM, BOOT pad):
+  Soul HE saves the whole chip before it writes anything. See
+  [AT32-KEY-FINDER.md](AT32-KEY-FINDER.md).
+- **Debug probe** (case open, 3 or 4 wires): Home, **Any keyboard: debug
+  probe**. It reads the whole chip twice and keeps it only if both reads
+  match. Locked chips can't be read.
+
+## 6. Ask the maker's support
+
+Write to the maker: name the keyboard, its USB ID (Home, **Save keyboard
+info**) and the version on it, and ask for the stock firmware file "to
+restore the keyboard" (for RongYuan boards, the offline "ry_upgrade" file).
+Many makers send it. Open it with **Find the firmware in the maker's
+updater** (way 2).
+
+## Checks
+
+- `node app/tests/fwextract_check.mjs`: pretend updaters made by
+  `app/tests/make_fx_samples.py` (no vendor firmware: a zip on a program, HEX
+  text in a program, x1 in a zip, app.asar, program resources, UF2, DFU,
+  gzip and zlib data, an encrypted file, zip bombs, a too-deep zip), the
+  page's reader and `tools/fw_extract.py` giving the same answer on them and
+  on 90 damaged copies, and the same images as the RongYuan reader.
+- `PORT=8781 node app/tests/fwextract_ui.cjs` (with `PORT=8781 python3 run.py`
+  running in app/): the card in the desktop program and in a browser.
+- `node desktop/tests/pcscan_check.js`: Search this PC on a pretend Windows
+  user folder made in a temp folder (made-up firmware only): a blockfile
+  cache (brotli'd body in an f_ file, a long address over two blocks, a
+  script that is skipped), a Simple Cache entry with a gzip'd body, a zip in
+  Downloads, a .tmp in Temp, a 65 MB file, links out of Temp, and Cookies,
+  Login Data, Local State, History, leveldb, IndexedDB, credentials and
+  tokens files that each hold a firmware. fs is wrapped to prove none of
+  those is ever opened, listed or read. Also the deny list, the app folder
+  names, gzip / deflate / brotli, the limits, Stop, and the IPC.
+- `PORT=8783 node app/tests/pcscan_ui.cjs` (with `PORT=8783 python3 run.py`
+  running in app/): the card with a pretend program: progress, finds with
+  their places, Save, the stock copy, Stop, the next steps when nothing is
+  found (Attack Shark X68 HE: no copy promised from RongYuan's server), and
+  the line a browser tab gets.
+- `node desktop/tests/updwatch_check.js` and `PORT=8782 node
+  app/tests/getstock_ui.cjs`: the updater watcher and the USB recording.

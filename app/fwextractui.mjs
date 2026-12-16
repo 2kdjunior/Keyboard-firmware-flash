@@ -41,8 +41,8 @@ const CSS = `
 #fxbox #fxkb { width:auto; min-width:280px; max-width:100%; margin-left:8px; }
 `;
 
-// In plain words: what kind of program it is
-function whatItIs(im) {
+// In plain words: what kind of program it is (also used by app/pcscanui.mjs)
+export function whatItIs(im) {
   return {
     madlions: "MadLions program", rongyuan: im.extra?.whole ? "RongYuan program (with the maker's bootloader)" : "RongYuan program",
     "rongyuan-dongle": "RongYuan wireless receiver program (not the keyboard's)", bytech: "Bytech (BY) program", nuphy: "NuPhy program",
@@ -50,12 +50,59 @@ function whatItIs(im) {
     dfuse: "Program from a DfuSe file", elf: "Program from an ELF file", riscv: "RISC-V program", plain: "Program",
   }[im.kind] || "Program";
 }
-function chipOf(im) {
+export function chipOf(im) {
   if (im.kind === "madlions") return im.base === 0x08020000 ? "a Geehy APM32F405 (MadLions V1)" : im.base === 0x08010000 ? "an Artery AT32F405" : "an ARM chip";
   if (im.kind === "rongyuan" || im.kind === "nuphy") return "an Artery AT32F405";
   if (im.kind === "bytech") return "a Geehy APM32F405-class chip (Bytech board)";
   if (im.kind === "riscv") return `a RISC-V chip (${im.extra?.family || "WCH or HPMicro"} style)`;
   try { return chipPhrase(fingerprint(im.bytes)) || "a chip this check can't name"; } catch { return "a chip this check can't name"; }
+}
+
+// Which keyboard's stock copy an image can be: { vendor, id, label } or
+// null. devId: the RongYuan model number picked or read off the keyboard,
+// used when the file itself does not name one.
+export function stockTargetFor(im, devId = null) {
+  if (im.kind === "madlions" && im.extra?.normal?.[0] === 0x373b && ML2_BOOT[im.extra.normal[1]]) {
+    const m = ML2_MODELS.find(([pid]) => pid === im.extra.normal[1]);
+    return { vendor: VENDOR.madlions, id: im.extra.normal[1], label: `MADLIONS ${m[1]}` };
+  }
+  if (im.kind === "rongyuan") {
+    const named = [...new Set([...(im.hints?.ids || []), ...(im.hints?.toolIds || [])])];
+    const id = named.length === 1 ? named[0] : devId;
+    if (!id) return null;
+    const v = ryVerdict(id);
+    if (!v.model || v.refuse || !v.importable) return null;
+    return { vendor: VENDOR.rongyuan, id, label: `${v.model.brand} ${v.model.name}` };
+  }
+  return null;
+}
+
+// Keep an image as a keyboard's stock copy (the way back), after the same
+// checks as a copy from the maker's server, through keepStock. Returns
+// where the Documents copy went. Nothing is written to a keyboard.
+export async function keepImageAsStock(im, t, desktop = null, from = null) {
+  if (!t) throw new Error("This firmware is not one Soul HE keeps as a stock copy.");
+  let where;
+  if (t.vendor === VENDOR.madlions) {
+    const s = parseStockV2(im.file, t.id);
+    where = await keepStock(VENDOR.madlions, t.id, im.file, { version: s.version, from: from || "the maker's updater", file: im.fileName }, desktop);
+  } else {
+    const v = ryVerdict(t.id);
+    const { slice } = checkRyImage(im.bytes);
+    const sha = await sha256hex(im.bytes);
+    const how = matchRyPackage(im.hints, t.id, { sha256: sha, published: v.model.sha256 });
+    where = await keepStock(VENDOR.rongyuan, t.id, slice, { version: im.hints.version || "", from: from || "the maker's update file", file: im.fileName, devId: t.id, matchedBy: how, imageSha: sha }, desktop);
+  }
+  window.dispatchEvent(new CustomEvent("soulhe-stock-saved", { detail: { vendor: t.vendor, id: t.id } }));
+  return where;
+}
+
+// The name a saved image gets
+export function firmwareFileName(im) {
+  const ids = [...new Set([...(im.hints?.ids || []), ...(im.hints?.toolIds || [])])];
+  const who = im.kind === "madlions" ? `MadLions-${im.usb[0]?.replace(":", "-") || ""}` : im.kind === "rongyuan" ? `RongYuan-${ids.join("-") || "model"}` : `${im.kind}-${(im.usb[0] || "").replace(":", "-")}`;
+  const v = im.versions[0] || im.hints?.version || "";
+  return `${who}${v ? "-v" + String(v).replace(/^v/i, "") : ""}-${im.sha256.slice(0, 8)}.bin`.replace(/[^\w.-]+/g, "_").replace(/_+/g, "_").slice(-100);
 }
 
 export function createFirmwareFinder(box, { desktop = window.soulDesktop || null, status: pageStatus = null } = {}) {
@@ -115,22 +162,7 @@ export function createFirmwareFinder(box, { desktop = window.soulDesktop || null
     return "";
   }
 
-  // Which keyboard's stock copy it can be: { vendor, id, label } or null
-  function stockTarget(im) {
-    if (im.kind === "madlions" && im.extra.normal?.[0] === 0x373b && ML2_BOOT[im.extra.normal[1]]) {
-      const m = ML2_MODELS.find(([pid]) => pid === im.extra.normal[1]);
-      return { vendor: VENDOR.madlions, id: im.extra.normal[1], label: `MADLIONS ${m[1]}` };
-    }
-    if (im.kind === "rongyuan") {
-      const named = [...new Set([...im.hints.ids, ...im.hints.toolIds])];
-      const devId = named.length === 1 ? named[0] : picked().devId;
-      if (!devId) return null;
-      const v = ryVerdict(devId);
-      if (!v.model || v.refuse || !v.importable) return null;
-      return { vendor: VENDOR.rongyuan, id: devId, label: `${v.model.brand} ${v.model.name}` };
-    }
-    return null;
-  }
+  const stockTarget = (im) => stockTargetFor(im, picked().devId);
 
   function sentence(im, i) {
     const bits = [`${i + 1}. ${whatItIs(im)} for ${chipOf(im)}, ${kb(im.size)}`];
@@ -183,11 +215,7 @@ export function createFirmwareFinder(box, { desktop = window.soulDesktop || null
     try { await fn(); } catch (e) { say(e.message, "bad"); } finally { busy = false; }
   };
 
-  function fileName(im) {
-    const who = im.kind === "madlions" ? `MadLions-${im.usb[0]?.replace(":", "-") || ""}` : im.kind === "rongyuan" ? `RongYuan-${[...new Set([...im.hints.ids, ...im.hints.toolIds])].join("-") || "model"}` : `${im.kind}-${(im.usb[0] || "").replace(":", "-")}`;
-    const v = im.versions[0] || im.hints?.version || "";
-    return `${who}${v ? "-v" + String(v).replace(/^v/i, "") : ""}-${im.sha256.slice(0, 8)}.bin`.replace(/[^\w.-]+/g, "_").replace(/_+/g, "_").slice(-100);
-  }
+  const fileName = firmwareFileName;
   function download(name, bytes) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
@@ -206,20 +234,8 @@ export function createFirmwareFinder(box, { desktop = window.soulDesktop || null
   // after the same checks. Nothing is written to the keyboard here.
   async function useAsStock(im) {
     const t = stockTarget(im);
-    if (!t) throw new Error("This firmware is not one Soul HE keeps as a stock copy.");
-    let where;
-    if (t.vendor === VENDOR.madlions) {
-      const s = parseStockV2(im.file, t.id);
-      where = await keepStock(VENDOR.madlions, t.id, im.file, { version: s.version, from: "the maker's updater", file: im.fileName }, desktop);
-    } else {
-      const v = ryVerdict(t.id);
-      const { slice } = checkRyImage(im.bytes);
-      const sha = await sha256hex(im.bytes);
-      const how = matchRyPackage(im.hints, t.id, { sha256: sha, published: v.model.sha256 });
-      where = await keepStock(VENDOR.rongyuan, t.id, slice, { version: im.hints.version || "", from: "the maker's update file", file: im.fileName, devId: t.id, matchedBy: how, imageSha: sha }, desktop);
-    }
+    const where = await keepImageAsStock(im, t, desktop);
     say(`Kept as the stock copy of the ${t.label}${where ? ` (also in ${where})` : ""}. It is the way back: its card on this page now offers Soul AT32 with no case opening. Nothing was sent to the keyboard.`, "ok");
-    window.dispatchEvent(new CustomEvent("soulhe-stock-saved", { detail: { vendor: t.vendor, id: t.id } }));
   }
 
   async function read(list) {
