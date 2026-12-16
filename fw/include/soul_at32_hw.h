@@ -27,6 +27,10 @@ bool sa_hw_pin_read(uint8_t pin);
 // Push-pull at `level` for ~1 us with interrupts off, read back, floating
 // again: true if the pin followed
 bool sa_hw_drive_test(uint8_t pin, bool level);
+// Several pins driven together, inputs sampled while they are (see .c)
+uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
+                           uint32_t settle_us, const uint8_t *ch, uint8_t nch,
+                           uint8_t samples, uint16_t *avg);
 uint16_t sa_hw_adc(uint8_t channel);
 void sa_hw_delay_us(uint32_t us);
 
