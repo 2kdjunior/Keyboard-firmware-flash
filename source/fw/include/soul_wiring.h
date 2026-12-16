@@ -11,7 +11,8 @@
  *            / RY2608 / TMUX1208 ...)
  *   ONE_HOT  1..16 lines of which exactly one is active: column drives
  *            (MadLions V1), multiplexer enables sharing one ADC input (bank
- *            select)
+ *            select), row power switches (SW_SF_POWER: one switched supply
+ *            per row of sensors, their outputs shared per column)
  *   SHIFT    a shift-register chain (74HC164 / 74HC595) walking one active
  *            bit: data, clock, optional reset (MR) and latch (595 RCLK)
  *   COUNTER  a CD4017-style counter: clock, optional reset; without a reset
@@ -79,6 +80,11 @@ enum {
 #define SW_SF_CLOCK_FALLING 0x02 // steps on a falling clock edge
 #define SW_SF_RESET_LOW 0x04    // reset is active low (74HC164 MR)
 #define SW_SF_SYNC 0x08         // counter without reset: phase from rest readings
+// one-hot: each line switches one row of sensors' power (through a
+// transistor, as on the Attack Shark X68 HE): moved with the weak pulls
+// only, never driven (so no proof); settle_us counts 10 us steps (the
+// switch and the sensors take far longer than a select line)
+#define SW_SF_POWER 0x10
 
 enum {
   SW_SRC_ADC = 1,         // the chip's own ADC, ch[] = channel numbers
@@ -222,7 +228,8 @@ typedef struct {
 // other control pin (unless weak), then put the pins in their start state.
 // SW_OK or SW_E_PROOF (nothing was driven push-pull).
 uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak);
-// The pin is a weak hold (kept with its pull, never driven)
+// The pin is only ever moved with its weak pulls (never driven, no proof):
+// a weak hold, or a line of a row power stage (SW_SF_POWER)
 bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin);
 // Put the weak holds (sensor power) on and wait for the supply
 void sw_power_on(const sw_wiring_t *w);
@@ -234,15 +241,25 @@ void sw_power_on(const sw_wiring_t *w);
 // float) and nothing else toggles it; and while driven its own channel must
 // read within a quarter of the scale of the driven rail.
 bool sw_drive_ok(uint8_t pin);
-#define SW_QUIET_RAIL 300   // at most this far from the rail
-#define SW_QUIET_SPREAD 150 // max - min of 8 readings
+#define SW_QUIET_RAIL 300   // median at most this far from the rail
+#define SW_QUIET_SPREAD 150 // spread of 8 readings (one outlier left out)
+// Steady readings of one ADC channel: wait SW_ADC_SETTLE_US (after a pin
+// mode change), throw away SW_ADC_DISCARD conversions (the ADC's sampling
+// capacitor still holds part of the last channel's charge: on the Attack
+// Shark X68 HE a ~100 count input read ~590 right after a ~2400 sensor),
+// then n (1..32) readings into raw[] (may be NULL). Returns their median;
+// *spread = highest - lowest with the single highest and lowest left out
+// (n >= 4: one stray reading is no toggling line).
+#define SW_ADC_SETTLE_US 25
+#define SW_ADC_DISCARD 2
+uint16_t sw_adc_steady(uint8_t ch, uint8_t n, uint16_t *spread, uint16_t *raw);
 // The ADC channel of a pin (SW_NONE: none)
 uint8_t sw_pin_channel(uint8_t pin);
 // Prove every control pin of w (weak holds need none; a DRIVEN scan's pins
 // may pass sw_drive_ok instead of the weak-pull probe). SW_OK / SW_E_PROOF
 uint8_t sw_prove(const sw_wiring_t *w);
-// The wait after a stage changes (DRIVEN scans: at least
-// SW_DRIVEN_MIN_SETTLE_US)
+// The wait after a stage changes (row power stages: settle_us x 10; DRIVEN
+// scans: at least SW_DRIVEN_MIN_SETTLE_US)
 uint32_t sw_settle_us(const sw_wiring_t *w, const sw_stage_t *s);
 // Read the given sites (ascending) into out[] (raw readings)
 void sw_read(sw_walk_t *k, const uint16_t *sites, uint32_t n, uint16_t *out);
@@ -260,6 +277,24 @@ uint16_t sw_value(const sw_wiring_t *w, uint16_t raw);
 //--------------------------------------------------------------------+
 // Universal key finder (discovery part: everything before key presses)
 //--------------------------------------------------------------------+
+// Finder notes: what a pin or input was refused for. Up to SW_MAX_NOTES (a
+// 64-byte answer holds 10 of 6 bytes).
+#define SW_MAX_NOTES 10
+enum {
+  SW_NOTE_NOISY = 1,      // 1a: an input left unwatched (a median, b spread)
+  SW_NOTE_QUIET_FLOAT,    // sw_quiet failed floating (a median, b spread)
+  SW_NOTE_QUIET_UP,       // ... with the weak pull-up
+  SW_NOTE_QUIET_DOWN,     // ... with the weak pull-down
+  SW_NOTE_DRIVE,          // the drive test failed (a level tried)
+  SW_NOTE_DRIVE_ADC,      // its own ADC while driven (a level, b reading)
+  SW_NOTE_ADC_OK,         // ADC pin accepted for driving (a median at rest)
+  SW_NOTE_RAIL,           // measure(): never 300..3795 (a lo, b hi)
+};
+typedef struct {
+  uint8_t pin, code;
+  uint16_t a, b;
+} sw_note_t;
+
 typedef struct {
   uint8_t reason;    // SW_OK or why nothing was found
   char why[96];      // human-readable
@@ -271,7 +306,15 @@ typedef struct {
   bool spi;          // the sensors sit behind an external SPI ADC
   uint8_t power;     // the sensor power switch held on (SW_NONE: none)
   uint8_t ndriven;   // drive-checked pins the scan uses
+  // Why pins and inputs were left out (SCAN op 12, the finder report)
+  uint8_t nnotes;
+  sw_note_t note[SW_MAX_NOTES];
 } sw_find_report_t;
+
+// Add a note to the running finder's report (nothing outside a finder run).
+// The same pin and code again updates its note; when full, a drive-test
+// note (SW_NOTE_DRIVE) makes room for any other.
+void sw_note(uint8_t pin, uint8_t code, uint16_t a, uint16_t b);
 
 // The owner allowed the finder to drive pins that pass sw_drive_ok (set
 // before sw_find; the finder only uses them if the weak pulls can't move a pin)
@@ -284,6 +327,10 @@ extern bool sw_find_drive;
 #define SW_POWER_AWAKE 300
 #define SW_POWER_ASLEEP 3
 #define SW_POWER_SETTLE_US 2000
+// Several pins that each wake sensors from nothing are row power switches
+// (SW_SF_POWER): the finder walks them with this settle (x 10 us: 1 ms);
+// the program's timing check makes it shorter
+#define SW_ROW_SETTLE 100
 
 // Learn the select stages, holds and inputs. On success *out holds a scan
 // (nkeys = 0) that sw_prepare(weak) can walk; key sites come from presses.

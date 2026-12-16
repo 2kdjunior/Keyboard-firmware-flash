@@ -248,3 +248,30 @@ those; PA1 PA4 PA5 sit quietly near ground (PA4/PA5 ~370 ohm).
   finder) on top of the shared primitive.
 - Real-board risk: assumes the AT32 ADC reads a pin set as a push-pull
   output; if not, those pins are refused (nothing driven, still short).
+
+## 2.15.9: Soul AT32 1.9.1, port C switched on + diagnostics
+
+Report 5 (2.15.8, 20:31): the finder found only 3 inputs and refused PA1
+PA4 PA5 as "busy"; PC6..PC13 "did not follow" a drive.
+- Port C was never clocked in Soul AT32 builds (its analog_init replaces
+  the stock one that turned GPIOC on; analog.o links empty), so PC6..PC13
+  read 0 and ignored every mode. sa_hw_pin_mode now clocks A..C on first
+  use. Board photos (pin-trace.md): the X68 has no multiplexers, it powers
+  one row of sensors at a time (5 NPN + P-MOSFET switches; PA8 = bottom
+  row; the others most likely PC6..PC9) and reads 15 ADC columns.
+- The ADC carries part of the previous channel's charge into the first
+  conversion: checks now settle 25 us and throw away 2 conversions
+  (sw_adc_steady, median + spread without the extremes). 1a drops an input
+  only if it sits near a rail and spikes, twice 20 ms apart.
+- Diagnostics: SCAN op 10 status 3 returns the readings, op 11 raw ADC,
+  op 12 finder notes (max 10), INFO[27]. Report (4): finder notes, ADC
+  check, power-on settle lines, busy numbers.
+- Tests: finder 1659, sa_host 387, sa_universal 1178, at32_report_check 59.
+- Row power switches (from the board photos): when two or more pins each
+  wake sensors from nothing, they are one switched supply per row, not a
+  sensor power switch. They become the outer one-hot stage (SW_SF_POWER
+  0x10), only ever pulled (selected row weak pull-up, others pull-down),
+  never held, never driven; settle_us counts 10 us steps on that stage; the
+  program tries 50 us .. 1.6 ms a row. Pretend board ryrows (PA8 + PC6..PC9,
+  15 ADC columns, rows rise 150 us): 68/68, ~930 scans/s at 200 us a row.
+  Finder 1877, sa_universal 1310, at32_wire_ui ryrows 16.

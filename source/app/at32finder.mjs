@@ -27,12 +27,38 @@ import {
   CMD, FLAG, MODE, SA, REASON, USB_PORT, ADC_PIN, adcChannelOf, addrStates, encodeBlock, encodeScan,
   planSites, siteCount, siteStep, pinName, WIRE_SCAN,
 } from "./at32block.mjs";
-import { decodeWire, describeWire, numSites, valueModeOf, withKeys, PHASE, SW, SW_REASON } from "./at32wire.mjs";
+import { decodeWire, describeWire, hasRows, numSites, valueModeOf, withKeys, PHASE, SW, SW_REASON } from "./at32wire.mjs";
 import { keyPos, KEYCODE } from "./at32layouts.mjs";
 
 export class FinderError extends Error {}
 
 const u16 = (r, i) => r[i] | (r[i + 1] << 8);
+
+// SCAN op 11's pin modes
+export const RAW_MODE = { KEEP: 0, ANALOG: 1, FLOAT: 2, PULL_UP: 3, PULL_DOWN: 4 };
+
+// SCAN op 12's note codes
+export const NOTE = { NOISY: 1, HELD_FLOAT: 2, HELD_UP: 3, HELD_DOWN: 4, DRIVE_FAILED: 5, OWN_ADC_FAILED: 6, DRIVE_OK: 7, NEVER_AWAKE: 8 };
+
+// One finder note in plain words
+export function noteText({ pin, code, a, b }) {
+  const name = pinName(pin);
+  const ch = adcChannelOf(pin);
+  const input = ch >= 0 ? `ch${ch} (${name})` : name;
+  const level = (x) => (x ? "high" : "low");
+  switch (code) {
+    case NOTE.NOISY: return `${input} dropped as noisy (median ${a}, spread ${b})`;
+    case NOTE.HELD_FLOAT: return `${name} not steady floating (median ${a}, spread ${b})`;
+    case NOTE.HELD_UP: return `${name} not steady with the pull-up (median ${a}, spread ${b})`;
+    case NOTE.HELD_DOWN: return `${name} not steady with the pull-down (median ${a}, spread ${b})`;
+    case NOTE.DRIVE_FAILED: return `${name} did not follow when driven ${level(a)}`;
+    case NOTE.OWN_ADC_FAILED: return `${name} driven ${level(a)}, but its own input read ${b}`;
+    case NOTE.DRIVE_OK: return `${name} accepted for driving (rests at ${a})`;
+    case NOTE.NEVER_AWAKE: return `${input} never read between 300 and 3795 (lowest ${a}, highest ${b})`;
+    default: return `${name}: note ${code} (${a}, ${b})`;
+  }
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class At32Finder {
@@ -50,6 +76,7 @@ export class At32Finder {
 
   async info() {
     const r = await this.kb.cmd(CMD.INFO);
+    this.hasRaw = r[27] === 1;
     const usable = [];
     for (let p = 0; p < 80; p++) if (r[9 + (p >> 3)] & (1 << (p & 7))) usable.push(p);
     // PF0..PF7 (Soul AT32 1.7+; older ones leave byte 24 at 0)
@@ -66,6 +93,8 @@ export class At32Finder {
       // SCAN op 10, drive and sample (newer Soul AT32 only; the finder report's
       // drive survey)
       driveSample: r[26] === 1,
+      // SCAN ops 11 (raw ADC readings) and 12 (the universal finder's notes)
+      rawAdc: r[27] === 1,
     };
   }
 
@@ -117,7 +146,53 @@ export class At32Finder {
     const r = await this.kb.cmd(CMD.SCAN, 10, 1, settle, samples, pins.length, four, levels, repeat, chans.length, chans);
     const values = new Map();
     if (r[1] === 0) chans.forEach((c, j) => values.set(c, u16(r, 3 + j * 2)));
-    return { status: r[1], followed: r[2], values };
+    const res = { status: r[1], followed: r[2], values };
+    // Newer Soul AT32 (INFO rawAdc) says why a pin was busy: the lowest and
+    // highest of 8 readings of its own input while it was checked
+    if (r[1] === 3 && (this.hasRaw ?? (await this.info()).rawAdc)) {
+      res.lo = u16(r, 3);
+      res.hi = u16(r, 5);
+      res.raw = [...Array(8).keys()].map((i) => u16(r, 7 + i * 2));
+    }
+    return res;
+  }
+
+  // SCAN op 11: n raw readings of one ADC channel back to back, the pin first
+  // put in a mode (RAW_MODE) and left settle us. -> {status: 0 ok, 1
+  // refused, values: [n]}
+  async rawAdc(ch, mode = RAW_MODE.KEEP, n = 16, settle = 0) {
+    n = Math.max(1, Math.min(28, n));
+    const r = await this.kb.cmd(CMD.SCAN, 11, ch, mode, n, Math.max(0, Math.min(200, settle)));
+    const got = r[1] ? 0 : Math.min(r[2], 28);
+    return { status: r[1], values: [...Array(got).keys()].map((i) => u16(r, 3 + i * 2)) };
+  }
+
+  // SCAN op 12: what the last universal finder run noted about each pin it
+  // dropped, refused or accepted -> [{pin, code, a, b}] (NOTE)
+  async finderNotes() {
+    const r = await this.kb.cmd(CMD.SCAN, 12);
+    // 6 bytes a note from out[2]: at most 10 fit in a reply
+    const n = Math.min(r[1], 12, Math.floor((r.length - 2) / 6));
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const o = 2 + i * 6;
+      out.push({ pin: r[o], code: r[o + 1], a: u16(r, o + 2), b: u16(r, o + 4) });
+    }
+    return out;
+  }
+
+  // The notes in the finder's log, in plain words (newer Soul AT32 only)
+  async logNotes() {
+    if (!(this.hasRaw ?? (await this.info()).rawAdc)) return [];
+    let notes;
+    try {
+      notes = await this.finderNotes();
+    } catch (e) {
+      this.log(`finder note: could not read the notes (${e?.message || e})`);
+      return [];
+    }
+    for (const n of notes) this.log(`finder note: ${noteText(n)}`);
+    return notes;
   }
 
   async sendPlan(scan) {
@@ -288,6 +363,8 @@ export class At32Finder {
       await sleep(this.pollMs);
     }
     const why = new TextDecoder().decode(st.slice(15, 63)).replace(/\0.*$/s, "");
+    // Why it dropped inputs or refused pins (newer Soul AT32), success or not
+    await this.logNotes();
     if (st[1] !== 3) {
       const first = this.firstRefusal ? ` (${this.firstRefusal})` : "";
       const err = new FinderError(`Neither finder could work out how this board's keys are wired${first}. ${why || "No sensor ever gave a reading."}. Nothing was written.`);
@@ -461,14 +538,17 @@ export class At32Finder {
     const { valueMode, center } = valueModeOf(list);
     const allow = Math.max(40, Math.round(travel * 0.08));
     // Drive-checked select pins: never faster than the finder's own 30 us
-    // (rest readings side by side are too alike to show a one-step lag)
+    // (rest readings side by side are too alike to show a one-step lag).
+    // Row power switches count 10 us steps: 50 us .. 1.6 ms a row
+    const rows = hasRows(this.wire);
     const steps = (this.wire?.src?.flags & 1) ? [30, 40, 80] : [5, 10, 20, 40, 80];
+    if (rows) steps.push(160);
     for (const us of steps) {
       await this.stageWire(withKeys(this.wireRaw, list, { valueMode, center, travel, name: "", settleUs: us }));
       await this.useWire(false);
       const v = await this.scanValues(4);
       const worst = Math.max(0, ...list.map((k) => Math.abs(v[k.site] - this.reference[k.site])));
-      this.log(`timing ${us} us: worst ${worst}`);
+      this.log(`timing ${us} us${rows ? ` (rows ${us * 10} us)` : ""}: worst ${worst}`);
       if (worst <= allow) return { settleUs: us, stepUs: us };
     }
     throw new FinderError("With normal pin driving the sensors read differently than while finding. Nothing was written.");

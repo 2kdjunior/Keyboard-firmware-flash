@@ -199,7 +199,7 @@ big-endian in 0.01 mm. Key slot = row * 15 + col (`BOARD.stockSlot` maps Soul ke
 | Advanced key i (16) | `02 96 20 00 00 01 i i` | mode [7] (1 Rappy Snappy, 2 SOCD last, 3 key 1, 4 key 2, 5 neutral, 6 OKS), key 1 row/col [13] [14], key 2 [15] [16], layer [17] |
 | Keymap, 28 bytes | `12 off_hi off_lo n` | n bytes from [4]: 4 layers x 75 slots x u16 BE (QMK codes; 0x409 = Fn) |
 
-## Soul AT32: the universal finder (SCAN 5-10, BOARD 4-5)
+## Soul AT32: the universal finder (SCAN 5-12, BOARD 4-5)
 
 Soul AT32's own commands sit at 0xD7-0xDF (LEAVE, INFO, PROBE, SET, ADC, PULSE, PLAN,
 SCAN, BOARD; see `AT32-KEY-FINDER.md`). Every ID in the range was taken, so the finder
@@ -215,7 +215,9 @@ speak this.
 | DE | 7 read | [2..3] offset | the working SOULWIRE block (703 B): [1..2] size [3] n [4..59] bytes |
 | DE | 8 stage | [2..3] offset [4] len <= 56 [5..] bytes | changes the working block (keys, timing, name) |
 | DE | 9 use | [2] 1 weak pulls, 0 push-pull | [1] reason [2..3] places [4] SOULWIRE reason; SCAN ops 1-4 then walk the working block (until the next PLAN) |
-| DE | 10 drive and sample | [2] 1 = the owner allows driving [3] settle us 1..100 [4] samples 1..8 [5] npins 1..4 [6..9] pins [10] levels (bit i = pin i high) [11] repeat 1..64 (driven and let go that many times; read on the last) [12] nch 0..15 [13..27] channels | [1] 0 ok, 1 refused (bad request, no leave, finder busy, unusable / repeated pin, a pin whose own channel is in the list), 2 a pin did not follow (all let go; [2] the pins that did), 3 a pin's own ADC input moves by itself, spread > 300 over 8 reads ([2] its index) [2] pins that followed [3..] u16 average per channel. The finder report's drive survey |
+| DE | 10 drive and sample | [2] 1 = the owner allows driving [3] settle us 1..100 [4] samples 1..8 [5] npins 1..4 [6..9] pins [10] levels (bit i = pin i high) [11] repeat 1..64 (driven and let go that many times; read on the last) [12] nch 0..15 [13..27] channels | [1] 0 ok, 1 refused (bad request, no leave, finder busy, unusable / repeated pin, a pin whose own channel is in the list), 2 a pin did not follow (all let go; [2] the pins that did), 3 a pin's own ADC input moves by itself ([2] its index [3..4] lowest u16 [5..6] highest u16 [7..22] the 8 readings, u16 each) [2] pins that followed [3..] u16 average per channel. The finder report's drive survey |
+| DE | 11 raw ADC | [2] channel 0..15 [3] pin mode first: 0 keep as it is, 1 analog, 2 floating, 3 weak pull-up, 4 weak pull-down [4] n 1..28 [5] wait in us before the first reading 0..200 | [1] 0 ok, 1 refused (finder busy or a block scanning, bad request, unusable pin) [2] n [3..] n readings back to back, u16 each, nothing thrown away. The pin floats afterwards unless mode 0. Never drives a pin |
+| DE | 12 finder notes | - | [1] n (0..10) [2..] n x 6 bytes: pin, code, a u16, b u16. Why the last finder run left pins and inputs out (below); refused while the finder runs |
 | DF | 4 commit | (wiring block staged with op 1, scan flags = 0x80) | [1] reason [2] SOULWIRE reason. Both checked, each control pin proved, SOULWIRE page written first, then the wiring block, both read back |
 | DF | 5 read | [2..3] offset | the SOULWIRE page, as op 0 |
 | DF | 3 erase | - | erases the wiring block page and, if not blank, the SOULWIRE page |
@@ -233,7 +235,22 @@ speak this.
 - SCAN op 10 drives push-pull pins the weak pulls can't move, only with in[2] = 1 (the
   program asks the owner first): all pins at once with interrupts off, each read back
   about 1 us later (all let go at once if one did not follow), then settle, read, let go.
-- INFO (0xD8): out[26] 1 = SCAN op 10 is there.
+- SCAN op 10's busy check (each pin with an ADC channel, before anything is driven): the
+  pin in analog mode, 25 us, two conversions thrown away (the ADC's sampling capacitor
+  still holds part of the last channel's charge), then 8 readings; busy when they spread
+  over 300 with the single highest and lowest left out (builds with INFO out[27] = 1;
+  before, the plain spread of 8 readings taken at once, which refused the X68 HE's PA1
+  PA4 PA5 right after the sensors were read).
+- Finder note codes (op 12; a and b u16): 1 step 1a left an input unwatched: it rests
+  within 300 of a rail and jumps (median, spread), seen twice 20 ms apart; 2 / 3 / 4 the
+  quiet check failed floating / with the pull-up / with the pull-down (median, spread);
+  5 the ~1 us drive test failed (level tried, 0); 6 its own ADC while driven was not near
+  that rail (level, reading; 65535 = did not follow); 7 a held pin with an ADC channel was
+  accepted for driving (median at rest, 0); 8 an input never read between 300 and 3795
+  (lowest, highest). At most 10 (one 64-byte answer); the same pin and code again
+  updates its note; when full, a code 5 note makes room for another code.
+- INFO (0xD8): out[26] 1 = SCAN op 10 is there. out[27] 1 = SCAN ops 11 and 12 are there
+  (and op 10's status 3 carries the readings).
 - INFO (0xD8): out[22] SOULWIRE version (0 on builds without the universal finder),
   out[23] 1 = scanning from the SOULWIRE page. Block state 4 = a column counter without a
   reset line could not line itself up with the keys at start.

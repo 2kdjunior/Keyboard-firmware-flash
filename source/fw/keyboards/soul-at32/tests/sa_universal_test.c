@@ -90,12 +90,14 @@ typedef struct {
   uint8_t kinds[3];
   uint8_t nholds, ninputs;
   bool drive; // start the finder allowed to drive drive-tested pins
+  uint8_t settle; // the settle the timing check should end on (0: 5)
 } expect_t;
 
 static void run(const expect_t *e) {
   const board_t *b = ub_board(e->name);
   printf("== %s\n", e->name);
   ub_new(b);
+  fake_row_pushed = 0;
   analog_init();
   CHECK(sa_block_state() == 0, "blank");
 
@@ -120,6 +122,26 @@ static void run(const expect_t *e) {
         w.src.flags);
   printf("  found: %u stages, %u holds, %u inputs, %u polls\n", w.nstages,
          w.nhold, w.src.ninputs, ub_polls);
+  // The finder's notes (SCAN op 12): on the X68 copies, the ADC select pins
+  // accepted for driving and the toggled inputs left unwatched
+  req(0xDE, 12, 0, 0);
+  CHECK(cmd() && out[1] <= SW_MAX_NOTES, "notes (%u)", out[1]);
+  if (e->drive && (strcmp(e->name, "rydriveadc") == 0 ||
+                   strcmp(e->name, "rysettle") == 0 ||
+                   strcmp(e->name, "rymuxgnd") == 0)) {
+    static const uint8_t sel[3] = {1, 4, 5}, busy[3] = {0, 3, 32 + 3};
+    int ok = 0, nb = 0;
+    for (int i = 0; i < out[1]; i++) {
+      const uint8_t *nt = &out[2 + i * 6];
+      for (int j = 0; j < 3; j++) {
+        ok += nt[0] == sel[j] && nt[1] == SW_NOTE_ADC_OK && u16(&nt[2]) < 300;
+        nb += nt[0] == busy[j] && nt[1] == SW_NOTE_NOISY && u16(&nt[4]) > 300;
+      }
+    }
+    CHECK(ok == 3 && nb == 3,
+          "notes: PA1 PA4 PA5 accepted (%d of 3), PA0 PA3 PC3 busy (%d of 3)",
+          ok, nb);
+  }
 
   // 2. Every key, with the weak pulls
   req(0xDE, 9, 1, 0);
@@ -188,7 +210,16 @@ static void run(const expect_t *e) {
     if (worst <= 40)
       best = try_us[t];
   }
-  CHECK(best == 5, "fast timing (%u us)", best);
+  CHECK(best == (e->settle ? e->settle : 5), "fast timing (%u)", best);
+  if (b == &board_ryrows) {
+    // Row power switches: the outer stage, one row on at a time with the
+    // weak pulls; 20 steps of 10 us (200 us) is the first that reads right
+    static const uint8_t rows[5] = {8, 32 + 6, 32 + 7, 32 + 8, 32 + 9};
+    CHECK(w.nstages == 1 && w.stage[0].flags == SW_SF_POWER &&
+              w.stage[0].npins == 5 && memcmp(w.stage[0].pins, rows, 5) == 0,
+          "rows: flags %02X, %u pins", w.stage[0].flags, w.stage[0].npins);
+    printf("  rows settle %u us\n", best * 10);
+  }
 
   // 5. Commit both blocks
   static sa_block_t blk;
@@ -221,7 +252,16 @@ static void run(const expect_t *e) {
           sa_block_state());
     if (sa_block_state() != 1)
       return;
+    // Nobody types in the first 30 ms (rysettle's sensors settle in ~20)
+    sa_hw_delay_us(30000);
     analog_task();
+    if (b == &board_ryrows) {
+      // A scan of all 68 keys: five rows, each 200 us to come up
+      const uint32_t t0 = now_us;
+      analog_task();
+      CHECK(now_us - t0 == 5 * 200, "cycle %d: a scan takes %u us", cycle,
+            now_us - t0);
+    }
     uint16_t rest[SA_MAX_KEYS];
     for (int k = 0; k < nkeys; k++)
       rest[k] = analog_read((uint8_t)k);
@@ -260,8 +300,90 @@ static void run(const expect_t *e) {
   else
     CHECK(drive_tests == 0 && brief_fights == 0,
           "no drive tests (%d, %d brief fights)", drive_tests, brief_fights);
-  if (strcmp(e->name, "rydriveadc") == 0 || strcmp(e->name, "rymuxgnd") == 0)
+  if (strcmp(e->name, "rydriveadc") == 0 || strcmp(e->name, "rymuxgnd") == 0 ||
+      strcmp(e->name, "rysettle") == 0)
     CHECK(brief_fights == 0, "%d brief fights", brief_fights);
+  CHECK(fake_row_pushed == 0, "a row power switch driven %d times",
+        fake_row_pushed);
+}
+
+// The finder report's diagnostics on the X68 copies: SCAN op 10's busy check
+// right after the sensors were read (PA1 keeps part of the last channel's
+// charge on rysettle: raw readings show it, the check forgives it), its
+// status 3 extras on a pin another chip toggles, op 11's pin modes
+static void sensors_read(void) {
+  static const uint8_t ch[9] = {2, 6, 7, 8, 10, 11, 12, 14, 15};
+  req(0xDB, 9, 8, ch[0]);
+  memcpy(&in[3], ch, 9);
+  CHECK(cmd(), "sensors read");
+}
+
+static void raw(uint8_t ch, uint8_t mode, uint8_t n, uint8_t wait) {
+  req(0xDE, 11, ch, mode);
+  in[4] = n;
+  in[5] = wait;
+  CHECK(cmd(), "op 11 answered");
+}
+
+static void drive1(uint8_t pin, uint8_t level) {
+  static const uint8_t ch[9] = {2, 6, 7, 8, 10, 11, 12, 14, 15};
+  req(0xDE, 10, 1, 30);
+  in[4] = 4, in[5] = 1, in[6] = pin, in[10] = level, in[11] = 1, in[12] = 9;
+  memcpy(&in[13], ch, 9);
+  CHECK(cmd(), "op 10 answered");
+}
+
+static void test_diag(void) {
+  printf("== diagnostics (ops 10, 11, 12)\n");
+  ub_new(ub_board("rysettle"));
+  analog_init();
+  req(0xD8, 0, 0, 0);
+  CHECK(cmd() && out[26] == 1 && out[27] == 1, "info: ops 10, 11, 12");
+  // Sensor power on (PA8 pull-up), settled
+  req(0xDA, 1, SA_PIN(0, 8), SA_MODE_PULL_UP);
+  CHECK(cmd(), "power on");
+  sa_hw_delay_us(30000);
+  // Right after the sensors (~2400), PA1 (~80) read raw: the first reading
+  // still carries the last channel's charge, the rest settle
+  sensors_read();
+  raw(1, 1, 8, 0);
+  const uint16_t first = u16(&out[3]), last = u16(&out[3 + 7 * 2]);
+  CHECK(out[1] == 0 && out[2] == 8 && first > 400 && last < 150,
+        "op 11: PA1 right after the sensors: %u ... %u", first, last);
+  CHECK(pin_mode[SA_PIN(0, 1)] == SA_MODE_FLOAT, "op 11: PA1 floats after");
+  raw(1, 3, 6, 30);
+  CHECK(out[1] == 0 && u16(&out[3 + 5 * 2]) > 100 && u16(&out[3 + 5 * 2]) < 140,
+        "op 11: PA1 with the pull-up ~117 (%u)", u16(&out[3 + 5 * 2]));
+  raw(1, 4, 6, 30);
+  CHECK(out[1] == 0 && u16(&out[3 + 5 * 2]) < 100, "op 11: PA1 pulled down ~80 (%u)",
+        u16(&out[3 + 5 * 2]));
+  raw(2, 1, 4, 0);
+  CHECK(out[1] == 0 && u16(&out[3]) > 2000, "op 11: a sensor (%u)", u16(&out[3]));
+  // Op 10 after the sensors: PA1 is no busy pin, it is driven and followed
+  sensors_read();
+  const int f0 = brief_fights;
+  drive1(SA_PIN(0, 1), 1);
+  CHECK(out[1] == 0 && out[2] == 1, "op 10: PA1 accepted after the sensors were read (status %u)",
+        out[1]);
+  // PA0 toggled by another chip: status 3 with what the check saw
+  sensors_read();
+  drive1(SA_PIN(0, 0), 1);
+  const uint16_t lo = u16(&out[3]), hi = u16(&out[5]);
+  uint16_t mn = 0xFFFF, mx = 0;
+  for (int i = 0; i < 8; i++) {
+    const uint16_t v = u16(&out[7 + i * 2]);
+    mn = v < mn ? v : mn;
+    mx = v > mx ? v : mx;
+  }
+  CHECK(out[1] == 3 && out[2] == 0 && lo == mn && hi == mx && hi - lo > 300,
+        "op 10: PA0 busy (status %u), lo %u hi %u, readings %u..%u", out[1], lo, hi, mn, mx);
+  CHECK(pin_mode[SA_PIN(0, 0)] == SA_MODE_FLOAT && brief_fights == f0,
+        "op 10: PA0 never driven, floats");
+  // Op 12 answers from the last finder run (rysettle's, above) until the next
+  req(0xDE, 12, 0, 0);
+  CHECK(cmd() && out[1] >= 6 && out[1] <= SW_MAX_NOTES, "op 12: the last run's notes (%u)",
+        out[1]);
+  CHECK(contention == 0 && forbidden == 0, "diagnostics: pin safety");
 }
 
 int main(void) {
@@ -293,11 +415,21 @@ int main(void) {
       // ... one multiplexer output resting on a grounded channel: it passes
       // the drive check, but ends up an input (read, never driven)
       {"rymuxgnd", {SW_STAGE_BINARY, 0, 0}, 1, 9, true},
+      // The X68 as its board shows it: one power switch per row (PC6..PC9,
+      // PA8), 15 shared column inputs, no multiplexer. Found with the weak
+      // pulls; the rows are never driven and settle 200 us each
+      {"ryrows", {SW_STAGE_ONE_HOT, 0, 0}, 0, 15, false, 20},
       // A counter whose reset and clock are ADC pins held by resistors
       {"rycountadc", {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1, true},
+      // The X68 copy whose sensors drift and jump for ~20 ms after their
+      // supply comes on and whose select pins keep part of the last ADC
+      // channel's charge: all nine inputs, the select accepted
+      // (last: the diagnostics below read its notes)
+      {"rysettle", {SW_STAGE_BINARY, 0, 0}, 1, 9, true},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     run(&cases[i]);
+  test_diag();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

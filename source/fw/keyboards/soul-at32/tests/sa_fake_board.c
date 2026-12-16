@@ -131,6 +131,15 @@ int noisy_ch = -1;
 uint16_t sa_hw_adc(uint8_t ch) {
   if (ch == noisy_ch)
     return (uint16_t)(now_us++ & 1 ? 3000 : 100);
+  // A pin nothing else drives reads its weak pull's rail
+  static const uint8_t pin[16] = {0,  1,  2,  3,  4,  5,  6,  7,
+                                  16, 17, 32, 33, 34, 35, 36, 37};
+  if (ch < 16 && ext[pin[ch]] < 0) {
+    if (pin_mode[pin[ch]] == SA_MODE_PULL_UP)
+      return 4095;
+    if (pin_mode[pin[ch]] == SA_MODE_PULL_DOWN)
+      return 0;
+  }
   return model->adc(ch);
 }
 void sa_hw_delay_us(uint32_t us) { now_us += us; }

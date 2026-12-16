@@ -7,7 +7,8 @@
  *
  *   M <board>         new pretend keyboard, blank pages (ry v2 keychron v1
  *                     woot80 bank noreset nuphy he16 rypower
- *                     rydrive rydriveadc rymuxgnd rycountadc) -> OK <name> <keys> <usb>
+ *                     rydrive rydriveadc rymuxgnd rycountadc rysettle
+ *                     ryrows) -> OK <name> <keys> <usb>
  *   C <128 hex>       one 64-byte command -> R <128 hex> (byte 0 = 0xFF if
  *                     refused); then the main loop runs once. A finder the
  *                     command started runs here, and while it runs every

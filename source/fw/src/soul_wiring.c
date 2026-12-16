@@ -140,8 +140,10 @@ uint16_t sw_spi_read(const uint8_t bus_pins[3], uint8_t cs, uint8_t ch,
 
 
 static uint8_t sw_validate_stage(const sw_stage_t *s, uint8_t index) {
+  // Only a one-hot stage switches row power (its lines are never driven)
   if (s->settle_us == 0 || s->settle_us > 200 || s->states == 0 ||
-      s->states > SW_MAX_STATES)
+      s->states > SW_MAX_STATES ||
+      ((s->flags & SW_SF_POWER) && s->kind != SW_STAGE_ONE_HOT))
     return SW_E_STAGE;
   switch (s->kind) {
   case SW_STAGE_BINARY:
@@ -279,16 +281,14 @@ uint8_t sw_probe(uint8_t pin) {
   return (uint8_t)((u ? 1 : 0) | (d ? 2 : 0) | (u && !d ? 4 : 0));
 }
 
-static void sw_start(const sw_walk_t *k, uint8_t pin, bool level) {
-  sw_hw_pin_mode(pin, k->weak ? (level ? SW_MODE_PULL_UP : SW_MODE_PULL_DOWN)
-                              : (level ? SW_MODE_HIGH : SW_MODE_LOW));
+__attribute__((noinline)) static void sw_start(bool weak, uint8_t pin,
+                                               bool level) {
+  sw_hw_pin_mode(pin, weak ? (level ? SW_MODE_PULL_UP : SW_MODE_PULL_DOWN)
+                           : (level ? SW_MODE_HIGH : SW_MODE_LOW));
 }
 
 static void sw_drive(const sw_walk_t *k, uint8_t pin, bool level) {
-  if (k->weak)
-    sw_hw_pin_mode(pin, level ? SW_MODE_PULL_UP : SW_MODE_PULL_DOWN);
-  else
-    sw_hw_pin_write(pin, level);
+  sw_spi_drive(pin, level, k->weak);
 }
 
 static uint32_t sw_edge_us(const sw_walk_t *k) { return k->weak ? 10 : 1; }
@@ -313,6 +313,10 @@ bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin) {
   for (uint8_t i = 0; i < w->nhold && i < SW_MAX_HOLD; i++)
     if (w->hold_pin[i] == pin && ((w->hold_weak >> i) & 1))
       return true;
+  // (only called on a checked wiring: npins <= SW_MAX_STAGE_PINS)
+  for (const sw_stage_t *s = w->stage; s < &w->stage[w->nstages]; s++)
+    if ((s->flags & SW_SF_POWER) && memchr(s->pins, pin, s->npins))
+      return true;
   return false;
 }
 
@@ -321,11 +325,13 @@ bool sw_find_drive;
 // A scan with drive-checked pins never settles faster than the finder's
 // own 30 us: the timing check compares rest readings, and next to each
 // other on one input those are too alike to show a read that lags one step
-// (Attack Shark X68 HE: keys showed up one row off)
+// (Attack Shark X68 HE: keys showed up one row off). A row power stage
+// counts 10 us steps.
 uint32_t sw_settle_us(const sw_wiring_t *w, const sw_stage_t *s) {
-  if ((w->src.flags & SW_SRCF_DRIVEN) && s->settle_us < SW_DRIVEN_MIN_SETTLE_US)
+  const uint32_t us = s->settle_us * (s->flags & SW_SF_POWER ? 10u : 1u);
+  if ((w->src.flags & SW_SRCF_DRIVEN) && us < SW_DRIVEN_MIN_SETTLE_US)
     return SW_DRIVEN_MIN_SETTLE_US;
-  return s->settle_us;
+  return us;
 }
 
 uint8_t sw_pin_channel(uint8_t pin) {
@@ -335,23 +341,47 @@ uint8_t sw_pin_channel(uint8_t pin) {
   return SW_NONE;
 }
 
-// Floating, then with the weak pull-up, then the pull-down: 8 readings each
-// within SW_QUIET_SPREAD of each other and SW_QUIET_RAIL of the `high` rail
-static bool sw_quiet(uint8_t pin, uint8_t ch, bool high) {
+uint16_t sw_adc_steady(uint8_t ch, uint8_t n, uint16_t *spread,
+                       uint16_t *raw) {
+  uint16_t v[32];
+  if (n == 0 || n > 32)
+    n = 32;
+  sw_hw_delay_us(SW_ADC_SETTLE_US);
+  for (uint8_t i = 0; i < SW_ADC_DISCARD; i++)
+    (void)sw_hw_adc(ch);
+  for (uint8_t i = 0; i < n; i++) {
+    uint16_t x = sw_hw_adc(ch);
+    if (raw)
+      raw[i] = x;
+    // Insertion sort as they come
+    uint8_t j = i;
+    for (; j && v[j - 1] > x; j--)
+      v[j] = v[j - 1];
+    v[j] = x;
+  }
+  const uint8_t k = n >= 4 ? 1 : 0;
+  *spread = (uint16_t)(v[n - 1 - k] - v[k]);
+  return v[n / 2];
+}
+
+// Floating, then with the weak pull-up, then the pull-down: 8 steady
+// readings each (sw_adc_steady) within SW_QUIET_SPREAD of each other, their
+// median within SW_QUIET_RAIL of the `high` rail. *rest = the floating
+// median. A failure is noted (SW_NOTE_QUIET_*) while the finder runs.
+static bool sw_quiet(uint8_t pin, uint8_t ch, bool high, uint16_t *rest) {
   static const uint8_t modes[3] = {SW_MODE_FLOAT, SW_MODE_PULL_UP,
                                    SW_MODE_PULL_DOWN};
   bool ok = true;
   for (uint8_t m = 0; m < 3 && ok; m++) {
     sw_hw_pin_mode(pin, modes[m]);
-    sw_hw_delay_us(30);
-    uint16_t lo = 0xFFFF, hi = 0;
-    for (uint8_t i = 0; i < 8; i++) {
-      const uint16_t v = sw_hw_adc(ch);
-      lo = v < lo ? v : lo;
-      hi = v > hi ? v : hi;
-    }
-    ok = hi - lo <= SW_QUIET_SPREAD &&
-         (high ? lo >= SW_ADC_MAX - SW_QUIET_RAIL : hi <= SW_QUIET_RAIL);
+    uint16_t spread;
+    const uint16_t med = sw_adc_steady(ch, 8, &spread, NULL);
+    if (m == 0)
+      *rest = med;
+    ok = spread <= SW_QUIET_SPREAD &&
+         (high ? med >= SW_ADC_MAX - SW_QUIET_RAIL : med <= SW_QUIET_RAIL);
+    if (!ok)
+      sw_note(pin, (uint8_t)(SW_NOTE_QUIET_FLOAT + m), med, spread);
   }
   sw_hw_pin_mode(pin, SW_MODE_FLOAT);
   return ok;
@@ -361,8 +391,22 @@ static bool sw_quiet(uint8_t pin, uint8_t ch, bool high) {
 // that rail (a resistor holds it, nothing as strong as the pin)
 static bool sw_drive_reads(uint8_t pin, uint8_t ch, bool level) {
   const uint16_t v = sw_hw_drive_adc(pin, level, ch);
-  return v != SW_DRIVE_ADC_NO &&
-         (level ? v >= SW_ADC_MAX - SW_ADC_MAX / 4 : v <= SW_ADC_MAX / 4);
+  const bool ok = v != SW_DRIVE_ADC_NO &&
+                  (level ? v >= SW_ADC_MAX - SW_ADC_MAX / 4 : v <= SW_ADC_MAX / 4);
+  if (!ok)
+    sw_note(pin, SW_NOTE_DRIVE_ADC, level, v);
+  return ok;
+}
+
+static bool sw_drive_both(uint8_t pin, bool nat) {
+  for (uint8_t i = 0; i < 2; i++) {
+    const bool lv = i ? nat : !nat;
+    if (!sw_hw_drive_test(pin, lv)) {
+      sw_note(pin, SW_NOTE_DRIVE, lv, 0);
+      return false;
+    }
+  }
+  return true;
 }
 
 bool sw_drive_ok(uint8_t pin) {
@@ -373,12 +417,17 @@ bool sw_drive_ok(uint8_t pin) {
   const bool nat = sw_hw_pin_read(pin);
   // A pin with an ADC channel: quiet near its rail before anything drives it
   const uint8_t ch = sw_pin_channel(pin);
-  if (ch != SW_NONE && !sw_quiet(pin, ch, nat))
+  uint16_t rest = 0;
+  if (ch != SW_NONE && !sw_quiet(pin, ch, nat, &rest))
     return false;
-  if (!sw_hw_drive_test(pin, !nat) || !sw_hw_drive_test(pin, nat))
+  if (!sw_drive_both(pin, nat))
     return false;
-  return ch == SW_NONE ||
-         (sw_drive_reads(pin, ch, !nat) && sw_drive_reads(pin, ch, nat));
+  if (ch == SW_NONE)
+    return true;
+  if (!sw_drive_reads(pin, ch, !nat) || !sw_drive_reads(pin, ch, nat))
+    return false;
+  sw_note(pin, SW_NOTE_ADC_OK, rest, 0);
+  return true;
 }
 
 uint8_t sw_prove(const sw_wiring_t *w) {
@@ -416,30 +465,32 @@ uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak) {
     for (uint8_t i = 0; i < w->src.ninputs; i++)
       sw_hw_pin_mode(sw_hw_adc_pin(w->src.ch[i]), SW_MODE_ANALOG);
   } else {
-    sw_start(k, w->src.spi_cs, true);
+    sw_start(weak, w->src.spi_cs, true);
     for (uint8_t b = 0; b < 2; b++)
       if (w->src.spi[b][2] != SW_NONE) {
-        sw_start(k, w->src.spi[b][0], false);
-        sw_start(k, w->src.spi[b][1], false);
+        sw_start(weak, w->src.spi[b][0], false);
+        sw_start(weak, w->src.spi[b][1], false);
         sw_hw_pin_mode(w->src.spi[b][2], SW_MODE_FLOAT);
       }
   }
   for (uint8_t i = 0; i < w->nhold; i++)
     if (!((w->hold_weak >> i) & 1))
-      sw_start(k, w->hold_pin[i], (w->hold_level >> i) & 1);
+      sw_start(weak, w->hold_pin[i], (w->hold_level >> i) & 1);
   for (uint8_t i = 0; i < w->nstages; i++) {
     const sw_stage_t *s = &w->stage[i];
     const bool low = s->flags & SW_SF_ACTIVE_LOW;
+    // Row power switches: every row off, with the weak pulls
     for (uint8_t j = 0; j < s->npins; j++)
-      sw_start(k, s->pins[j], s->kind == SW_STAGE_ONE_HOT ? low : false);
+      sw_start(weak || (s->flags & SW_SF_POWER), s->pins[j],
+               s->kind == SW_STAGE_ONE_HOT ? low : false);
     if (s->clock != SW_NONE)
-      sw_start(k, s->clock, (s->flags & SW_SF_CLOCK_FALLING) != 0);
+      sw_start(weak, s->clock, (s->flags & SW_SF_CLOCK_FALLING) != 0);
     if (s->reset != SW_NONE)
-      sw_start(k, s->reset, (s->flags & SW_SF_RESET_LOW) != 0);
+      sw_start(weak, s->reset, (s->flags & SW_SF_RESET_LOW) != 0);
     if (s->data != SW_NONE)
-      sw_start(k, s->data, low);
+      sw_start(weak, s->data, low);
     if (s->latch != SW_NONE)
-      sw_start(k, s->latch, false);
+      sw_start(weak, s->latch, false);
   }
   return SW_OK;
 }
@@ -505,11 +556,13 @@ static void sw_set_state(sw_walk_t *k, uint8_t stage, uint8_t state) {
       sw_drive(k, s->pins[j], (state >> j) & 1);
     break;
   case SW_STAGE_ONE_HOT: {
+    // Row power switches only ever get the weak pulls
     const bool on = !(s->flags & SW_SF_ACTIVE_LOW);
+    const bool weak = k->weak || (s->flags & SW_SF_POWER);
     for (uint8_t j = 0; j < s->npins; j++) // break before make
       if (j != state)
-        sw_drive(k, s->pins[j], !on);
-    sw_drive(k, s->pins[state], on);
+        sw_spi_drive(s->pins[j], !on, weak);
+    sw_spi_drive(s->pins[state], on, weak);
     break;
   }
   default:

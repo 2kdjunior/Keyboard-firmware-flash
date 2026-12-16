@@ -427,7 +427,7 @@ static uint8_t finder_status(void) {
   return out[1];
 }
 
-static int busy_info, busy_status, busy_refused, busy_seen;
+static int busy_info, busy_status, busy_refused, busy_seen, busy_diag;
 static void poll_during_find(void) {
   // A program asking while the finder runs (the firmware's USB poll)
   if (busy_seen++ % 50)
@@ -449,6 +449,13 @@ static void poll_during_find(void) {
   bool handled;
   memset(out, 0, sizeof(out));
   busy_refused += !sa_command(in, out, &handled) && out[1] == SA_E_BUSY_CODE;
+  // SCAN ops 11 (raw ADC) and 12 (notes): not while it runs
+  for (uint8_t op = 11; op <= 12; op++) {
+    memset(in, 0, sizeof(in));
+    in[0] = 0xDE, in[1] = op, in[2] = 2, in[3] = 1, in[4] = 1;
+    memset(out, 0, sizeof(out));
+    busy_diag += !sa_command(in, out, &handled) && out[1] == SA_E_BUSY_CODE;
+  }
   memcpy(in, save_in, 64);
   memcpy(out, save_out, 64);
 }
@@ -512,11 +519,25 @@ static void test_universal_rongyuan(void) {
         busy_status);
   CHECK(busy_refused > 0, "pin commands refused while it runs (%d)",
         busy_refused);
+  CHECK(busy_diag == 2 * busy_refused, "ops 11 and 12 refused while it runs (%d)",
+        busy_diag);
   CHECK(finder_status() == 3 && out[6] == SW_OK && out[13] == 1,
         "finder done: %u reason %u inputs %u (%s)", out[1], out[6], out[13],
         (char *)&out[15]);
   CHECK(out[2] == SW_PH_DONE && out[14] > 10, "progress done, %u floating",
         out[14]);
+  // SCAN op 12: the finder's notes, each a known code
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 12;
+  {
+    const bool ok = cmd();
+    int known = 0;
+    for (int i = 0; i < out[1] && i < 10; i++)
+      known += out[3 + i * 6] >= SW_NOTE_NOISY && out[3 + i * 6] <= SW_NOTE_RAIL &&
+               out[2 + i * 6] < SW_MAX_PINS;
+    CHECK(ok && out[1] <= SW_MAX_NOTES && known == out[1], "op 12: %u notes, %d known", out[1], known);
+  }
 
   static sw_wiring_t w;
   wire_read(&w, 0xDE, 7);
@@ -933,8 +954,86 @@ static void test_drive_sample(void) {
   drive_sample(1, busy, 2, 3, 1, ch2, 1);
   CHECK(out[1] == 3 && out[2] == 1 && drive_samples == ds, "op 10: busy ADC pin PA4 refused (status %u index %u)", out[1], out[2]);
   CHECK(pin_mode[SA_PIN(0, 4)] == SA_MODE_FLOAT, "op 10: the busy pin floats again");
+  // Status 3 says what it saw: lowest, highest and the 8 readings
+  {
+    const uint16_t lo = (uint16_t)(out[3] | out[4] << 8), hi = (uint16_t)(out[5] | out[6] << 8);
+    int ok = 0, lows = 0;
+    uint16_t mn = 0xFFFF, mx = 0;
+    for (int i = 0; i < 8; i++) {
+      const uint16_t r = (uint16_t)(out[7 + i * 2] | out[8 + i * 2] << 8);
+      ok += r == 100 || r == 3000;
+      lows += r == 100;
+      mn = r < mn ? r : mn;
+      mx = r > mx ? r : mx;
+    }
+    CHECK(lo == 100 && hi == 3000 && mn == lo && mx == hi && ok == 8 && lows == 4,
+          "op 10 status 3: lo %u hi %u and the 8 readings (%d fit, %d low)", lo, hi, ok, lows);
+  }
   noisy_ch = -1;
   CHECK(contention == 0 && forbidden == 0, "pin safety (op 10)");
+}
+
+// SCAN op 11 (raw ADC readings in a chosen pin mode) and INFO byte 27
+static void raw_adc(uint8_t ch, uint8_t mode, uint8_t n, uint8_t wait) {
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 11;
+  in[2] = ch;
+  in[3] = mode;
+  in[4] = n;
+  in[5] = wait;
+  CHECK(cmd(), "op 11 answered");
+}
+
+static int raw_all(int n, uint16_t lo, uint16_t hi) {
+  int k = 0;
+  for (int i = 0; i < n; i++) {
+    const uint16_t v = (uint16_t)(out[3 + i * 2] | out[4 + i * 2] << 8);
+    k += v >= lo && v <= hi;
+  }
+  return k;
+}
+
+static void test_raw_adc(void) {
+  reset_chip(&board_ry);
+  analog_init();
+  memset(in, 0, sizeof(in));
+  in[0] = 0xD8;
+  CHECK(cmd() && out[27] == 1, "info: ops 11 and 12 are there");
+  const uint8_t pb1 = SA_PIN(1, 1); // ch9, nothing drives it
+  raw_adc(9, 3, 28, 30);
+  CHECK(out[1] == 0 && out[2] == 28 && raw_all(28, 4095, 4095) == 28,
+        "op 11: PB1 with the pull-up reads the top (%u %u)", out[1], out[2]);
+  CHECK(pin_mode[pb1] == SA_MODE_FLOAT, "op 11: the pin floats after");
+  raw_adc(9, 4, 5, 0);
+  CHECK(out[1] == 0 && out[2] == 5 && raw_all(5, 0, 0) == 5, "op 11: with the pull-down, ground");
+  raw_adc(9, 1, 3, 0);
+  CHECK(out[1] == 0 && raw_all(3, 1333, 1333) == 3, "op 11: analog, the charge left on it");
+  CHECK(pin_mode[pb1] == SA_MODE_FLOAT, "op 11: floats after analog too");
+  // Mode 0: as it is, and left that way
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDA, in[1] = 1, in[2] = pb1, in[3] = SA_MODE_PULL_UP;
+  CHECK(cmd(), "PB1 pulled up");
+  raw_adc(9, 0, 2, 0);
+  CHECK(out[1] == 0 && raw_all(2, 4095, 4095) == 2 && pin_mode[pb1] == SA_MODE_PULL_UP,
+        "op 11 mode 0: read as it is, left pulled up");
+  // The sensor input: rest readings, wait counted
+  const uint32_t t = now_us;
+  raw_adc(2, 1, 4, 200);
+  CHECK(out[1] == 0 && raw_all(4, 2100, 2300) == 4 && now_us - t >= 200,
+        "op 11: the sensor's rest readings after 200 us");
+  // Refusals: nothing touched
+  pin_mode[pb1] = SA_MODE_PULL_DOWN;
+  const struct { uint8_t ch, mode, n, wait; } bad[] = {
+      {16, 1, 1, 0}, {9, 5, 1, 0}, {9, 1, 0, 0}, {9, 1, 29, 0}, {9, 1, 1, 201}};
+  int refused = 0;
+  for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+    raw_adc(bad[i].ch, bad[i].mode, bad[i].n, bad[i].wait);
+    refused += out[1] == 1 && out[2] == 0;
+  }
+  CHECK(refused == 5 && pin_mode[pb1] == SA_MODE_PULL_DOWN, "op 11: bad requests refused (%d)", refused);
+  CHECK(contention == 0 && forbidden == 0 && drive_tests == 0 && drive_samples == 0,
+        "op 11 never drives a pin");
 }
 
 int main(int argc, char **argv) {
@@ -952,6 +1051,7 @@ int main(int argc, char **argv) {
   test_image_crc();
   test_leave_cmd();
   test_drive_sample();
+  test_raw_adc();
   test_universal_rongyuan();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;

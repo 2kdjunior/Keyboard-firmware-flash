@@ -11,7 +11,9 @@ export const SW = {
   MAX_KEYS: 128, SIZE: 703, VERSION: 1,
 };
 export const STAGE = { NONE: 0, BINARY: 1, ONE_HOT: 2, SHIFT: 3, COUNTER: 4 };
-export const SF = { ACTIVE_LOW: 0x01, CLOCK_FALLING: 0x02, RESET_LOW: 0x04, SYNC: 0x08 };
+// POWER: a one-hot stage of row power switches (one switched supply per row
+// of sensors): only ever pulled, its settle counts 10 us steps
+export const SF = { ACTIVE_LOW: 0x01, CLOCK_FALLING: 0x02, RESET_LOW: 0x04, SYNC: 0x08, POWER: 0x10 };
 export const SRC = { ADC: 1, SPI_ADS795X: 2 };
 export const SRCF = { DRIVEN: 0x01 };
 export const VALUE = { RAW: 0, INVERT: 1, FOLD: 2 };
@@ -64,6 +66,9 @@ export function decodeWire(bytes) {
 
 export const numSites = (w) => w.stages.reduce((n, s) => n * s.states, w.src.ninputs);
 
+// The wiring switches row power (a one-hot stage of SF.POWER lines)
+export const hasRows = (w) => !!w?.stages?.some((s) => s.kind === STAGE.ONE_HOT && s.flags & SF.POWER);
+
 // Site -> stage states (outer first) and input
 export function splitSite(w, site) {
   const input = site % w.src.ninputs;
@@ -74,7 +79,8 @@ export function splitSite(w, site) {
 }
 
 // The finder's block with the keys (and timing) put in, sealed. keys: [{site, rest}]
-// opts: { valueMode, center, travel, name, settleUs }
+// opts: { valueMode, center, travel, name, settleUs } (settleUs goes in every
+// stage: a row power stage reads it in 10 us steps)
 export function withKeys(raw, keys, { valueMode = VALUE.RAW, center = 0, travel = 0, name = "Keyboard", settleUs } = {}) {
   if (keys.length > SW.MAX_KEYS) throw new Error(`More than ${SW.MAX_KEYS} keys.`);
   const b = new Uint8Array(raw.slice(0, SW.SIZE));
@@ -143,6 +149,8 @@ export function describeWire(w, pinName) {
     if (s.kind === STAGE.COUNTER)
       parts.push(`a column counter with ${s.states} steps${s.reset === SW.NONE ? " and no reset line (it lines itself up at every start)" : ""}`);
     else if (s.kind === STAGE.SHIFT) parts.push(`a shift register chain with ${s.states} steps`);
+    else if (s.kind === STAGE.ONE_HOT && s.flags & SF.POWER)
+      parts.push(`${s.npins} row power switches (${s.pins.map(pinName).join(" ")}, one row on at a time)`);
     else if (s.kind === STAGE.ONE_HOT) parts.push(`${s.npins} column lines`);
     else if (s.kind === STAGE.BINARY) parts.push(`${s.npins} select pin${s.npins === 1 ? "" : "s"} (${s.pins.map(pinName).join(" ")})`);
   }
