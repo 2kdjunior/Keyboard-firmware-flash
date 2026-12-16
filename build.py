@@ -171,10 +171,27 @@ def finish_vendor_image(elf: Path, raw: Path, vendor: dict, kb: str) -> None:
         assert img[:14] == b"AT32F405 8KMKB", "RongYuan header missing"
         # The updater erases 0x08005000-0x08027FFF; nothing may go further
         assert origin + len(img) <= 0x08028000, "image runs into the RongYuan settings"
+    if "app_limit" in vendor:
+        # The code must end before the maker's own blocks (NuPhy: identity
+        # block at 0x08020000)
+        limit = int(vendor["app_limit"], 16)
+        assert origin + len(img) <= limit, f"code runs past {limit:#x}"
+        sp, reset = struct.unpack_from("<II", img, app_origin - origin)
+        assert 0x20000000 < sp <= 0x20018000, "stack pointer not in RAM"
+        assert reset & 1 and app_origin <= (reset & ~1) < origin + len(img), "reset vector"
+    for block in vendor.get("tail", []):
+        # The maker's blocks after the code (NuPhy: identity block, flag
+        # byte), the gap filled with erased flash; not under the CRC
+        at = int(block["at"], 16)
+        data = bytes.fromhex(block["hex"])
+        assert at >= origin + len(img), "tail block overlaps the image"
+        img += b"\xff" * (at - origin - len(img)) + data
     raw.write_bytes(bytes(img))
     named = raw.parent / f"{kb}.bin"
     named.write_bytes(bytes(img))
-    print(f"vendor image: {named} ({len(img)} bytes at {origin:#010x}, crc {crc:#010x}, vendor {ven})")
+    import hashlib
+    print(f"vendor image: {named} ({len(img)} bytes at {origin:#010x}, crc {crc:#010x}, vendor {ven}, "
+          f"sha256 {hashlib.sha256(img).hexdigest()})")
 
 
 def main() -> None:

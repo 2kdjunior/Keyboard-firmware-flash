@@ -17,9 +17,11 @@
 
 #include "at32f402_405.h"
 
-#if defined(SOUL_AT32_UNIVERSAL)
+#if defined(SOUL_AT32_UNIVERSAL) || defined(SOUL_AT32_VENDOR)
 // Soul AT32 only ever writes its own pages: the wiring block page and the
 // settings above it. Never the bootloader, the maker's data or the program.
+// (Behind NuPhy's bootloader the one exception, its flag sector, is written
+// by soul_vendor_hw.c alone.)
 extern const uint8_t _sa_page[];
 #define FLASH_FIRST_OWN ((uint32_t)_sa_page - FLASH_BASE)
 #else

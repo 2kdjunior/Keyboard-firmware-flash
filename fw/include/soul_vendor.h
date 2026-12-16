@@ -22,6 +22,18 @@
  *    0x08004800; mailbox word 0x55AA55AA at 0x08004800 (flash); the image
  *    starts with a 512-byte header ("AT32F405 8KMKB") at 0x08005000; key
  *    calibration at 0x08032000 is never touched.
+ *  - NuPhy (Air75 HE, 19F5:6120; update mode 19F5:6F10): bootloader below
+ *    0x08005000, app at 0x08005000. The bootloader starts the app only when
+ *    the identity block (f5 19 20 61 10 01 f5 08) is at 0x08020000, the
+ *    marker BC FA at 0x0803F802, and bit 0 of the flag byte at 0x08020800 is
+ *    0; an erased flag sector (bit 0 = 1) keeps it in update mode once (it
+ *    then writes 0xFE). It has no key of its own, so Soul runs an "armed
+ *    boot" (dead-man switch, as open-air75he does): the flag sector is erased
+ *    first thing at every start and the flag byte 0x50 is written back only
+ *    after USB has been set up for 3 s. Any reset, fault or hang before that,
+ *    or no USB set-up within 10 s, lands in NuPhy's updater. Soul never
+ *    writes below 0x08037000 except that one flag sector, and never the
+ *    identity block or the marker sector.
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
@@ -36,6 +48,7 @@
 #define SOUL_VENDOR_NONE 0
 #define SOUL_VENDOR_MADLIONS_V2 1
 #define SOUL_VENDOR_RONGYUAN 2
+#define SOUL_VENDOR_NUPHY 3
 
 // Right after the vector table. build.py fills in length and crc: STM32-style
 // CRC-32 (poly 0x04C11DB7, init 0xFFFFFFFF, 32-bit words, no reflection, the
@@ -90,4 +103,28 @@ void soul_vendor_start(void); // first thing in board_init
 void soul_vendor_task(void);  // every board_task
 // board.c: the chip's ROM recovery mode, from a fresh start
 __attribute__((noreturn)) void board_vendor_rom_jump(void);
+
+#if !defined(SOUL_AT32_UNIVERSAL)
+// Raw HID commands of a fixed-board vendor build (the key finder builds
+// answer them in src/soul_at32.c): LEAVE 0xD7 (in [1] 0 = the maker's
+// updater, 1 = the same after erasing Soul's settings pages), and on NuPhy
+// boards NuPhy's own "update mode" packet 55 06 00 02 01 00 00 00 01
+bool soul_vendor_command(const uint8_t *in, uint8_t *out, bool *handled);
+#endif
+
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+// NuPhy's bootloader (see above)
+#define SOUL_NUPHY_ID_ADDR 0x08020000u
+#define SOUL_NUPHY_FLAG_ADDR 0x08020800u
+#define SOUL_NUPHY_FLAG_APP 0x50u
+#define SOUL_NUPHY_MARKER_SECTOR 0x0803F800u
+// USB set up this long: the start worked, the flag byte goes back
+#define SOUL_NUPHY_DISARM_MS 3000u
+// No USB set-up this long after a start: back to NuPhy's updater
+#define SOUL_NUPHY_USB_TIMEOUT_MS 10000u
+// 1 while the flag sector is erased (a reset now lands in NuPhy's updater)
+bool soul_nuphy_armed(void);
+// The LED drivers into shutdown (board.c, after the clocks are up)
+void soul_nuphy_leds_off(void);
+#endif
 #endif

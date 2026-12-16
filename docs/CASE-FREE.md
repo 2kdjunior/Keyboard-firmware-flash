@@ -51,6 +51,13 @@ before a button is pressed.
 | Soul-AT32-ML2 | `fw/keyboards/soul-at32-ml2` | 0x08010000 | 176 KB (stock app slot) | high-speed core (PB14/PB15) |
 | Soul-AT32-RY | `fw/keyboards/soul-at32-ry` | 0x08005000 (header) / 0x08005200 (app) | 0x23000 (updater limit, ends by 0x08028000) | full-speed core |
 | Soul-AT32 (recovery mode) | `fw/keyboards/soul-at32` | 0x08000000 | whole chip | picked at run time |
+| Soul-AT32-NUPHY (NuPhy Air75 HE, fixed board, no key finder) | `fw/keyboards/soul-at32-nuphy` | 0x08005000 | 0x1B000 (code ends before NuPhy's identity block at 0x08020000); the file is 0x1B840 bytes with the identity block and flag byte | high-speed core |
+
+The NuPhy build has its own README (`fw/keyboards/soul-at32-nuphy/README.md`):
+NuPhy's bootloader (19F5:6F10) has no key of its own, so that build adds an
+armed boot (its flag sector is erased at every start and written back after
+3 s of USB), and its keys are read from two external SPI ADCs with a wiring
+table from open-air75he (GPL-3).
 
 `build.py` patches the image length and a CRC-32 into a `soul_image` record
 and asserts the vector table address, the RongYuan header and the end
