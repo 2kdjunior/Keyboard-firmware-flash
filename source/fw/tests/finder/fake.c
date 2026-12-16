@@ -304,6 +304,12 @@ static int rd_held_fn(uint8_t p) {
   return in_list(p, rd_held, sizeof(rd_held)) ? 0 : -1;
 }
 
+static int rd_prev, rd_cur;
+static uint32_t rd_t;
+static int rd_sel(void) {
+  return mcu_level(P(C, 6)) | mcu_level(P(C, 7)) << 1 | mcu_level(P(C, 8)) << 2;
+}
+
 static int rd_drive(uint8_t p) {
   if (p == P(A, 8))
     return 870; // transistor base: about 0.7 V whatever the pull
@@ -312,8 +318,9 @@ static int rd_drive(uint8_t p) {
   for (int i = 0; i < 9; i++) {
     if (rd_in[i] != p)
       continue;
-    const int s = mcu_level(P(C, 6)) | mcu_level(P(C, 7)) << 1 |
-                  mcu_level(P(C, 8)) << 2;
+    // The multiplexers settle slowly (sensor behind them): for 20 us after
+    // a select change they still show the previous channel
+    const int s = now_us - rd_t < 20 ? rd_prev : rd_sel();
     const int k = s * 9 + i;
     if (k >= 68)
       return 0; // multiplexer channel not connected
@@ -324,8 +331,15 @@ static int rd_drive(uint8_t p) {
   return -1;
 }
 
-static void rd_changed(void) {}
-static void rd_reset(void) {}
+static void rd_changed(void) {
+  const int s = rd_sel();
+  if (s != rd_cur) {
+    rd_prev = now_us - rd_t < 20 ? rd_prev : rd_cur;
+    rd_cur = s;
+    rd_t = now_us;
+  }
+}
+static void rd_reset(void) { rd_prev = rd_cur = 0; rd_t = 0; }
 
 const board_t board_rydrive = {"rydrive", rp_usable, rd_drive, rd_changed,
                                rd_reset,  16,        f4_adc,   68,

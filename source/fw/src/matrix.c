@@ -923,11 +923,18 @@ void matrix_bootmagic(void) {
 #if defined(BOOTMAGIC_REL_MARGIN)
   // Compare with the other keys' rest level, so the check does not depend on
   // this board's absolute sensor levels
-  uint32_t sum = 0;
+  // Only keys in use: on a board-block build the unused key slots read 0,
+  // and counting them dragged the average down until Esc at rest looked
+  // held (every start went to the updater)
+  uint32_t sum = 0, n = 0;
   for (uint32_t i = 0; i < NUM_KEYS; i++)
-    if (i != BOOTMAGIC_KEY)
+    if (i != BOOTMAGIC_KEY && key_matrix[i].adc_rest_value != 0) {
       sum += key_matrix[i].adc_rest_value;
-  const uint32_t avg_rest = sum / (NUM_KEYS - 1);
+      n++;
+    }
+  if (n < 2)
+    return;
+  const uint32_t avg_rest = sum / n;
   if (key_matrix[BOOTMAGIC_KEY].adc_filtered >= avg_rest + BOOTMAGIC_REL_MARGIN)
 #else
   if (key_matrix[BOOTMAGIC_KEY].adc_filtered >= BOOTMAGIC_MIN_ADC)

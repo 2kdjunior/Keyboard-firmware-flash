@@ -117,6 +117,7 @@ typedef struct __attribute__((packed)) {
 // so the weak pulls lose): it is always walked push-pull, and at start every
 // such pin must pass sw_drive_ok (driven ~1 us each way and read back)
 #define SW_SRCF_DRIVEN 0x01
+#define SW_DRIVEN_MIN_SETTLE_US 30
 
 typedef struct __attribute__((packed)) {
   char magic[8]; // "SOULWIRE"
@@ -224,6 +225,9 @@ bool sw_drive_ok(uint8_t pin);
 // Prove every control pin of w (weak holds need none; a DRIVEN scan's pins
 // may pass sw_drive_ok instead of the weak-pull probe). SW_OK / SW_E_PROOF
 uint8_t sw_prove(const sw_wiring_t *w);
+// The wait after a stage changes (DRIVEN scans: at least
+// SW_DRIVEN_MIN_SETTLE_US)
+uint32_t sw_settle_us(const sw_wiring_t *w, const sw_stage_t *s);
 // Read the given sites (ascending) into out[] (raw readings)
 void sw_read(sw_walk_t *k, const uint16_t *sites, uint32_t n, uint16_t *out);
 // Counter without reset: find the phase from w->key_rest. SW_OK / SW_E_SYNC.
