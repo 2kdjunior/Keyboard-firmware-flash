@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 rm -rf web && mkdir -p web/firmware
-cp ../app/index.html ../app/icon.svg ../app/icon.png ../app/protocol.mjs ../app/fake.mjs ../app/board.js ../app/devices.mjs ../app/flasher.mjs ../app/stock.mjs ../app/fwcheck.mjs ../app/xz.mjs ../app/boardread.mjs ../app/boardpatch.mjs ../app/dfu.mjs ../app/at32block.mjs ../app/at32finder.mjs ../app/at32layouts.mjs ../app/at32ui.mjs ../app/casefree.mjs ../app/casefreeui.mjs ../app/ry_models.mjs web/
+cp ../app/index.html ../app/icon.svg ../app/icon.png ../app/protocol.mjs ../app/fake.mjs ../app/ui208.mjs ../app/games.mjs ../app/travel.mjs ../app/calib.mjs ../app/presets.mjs ../app/guard.mjs ../app/share.mjs ../app/watcher.mjs ../app/board.js ../app/devices.mjs ../app/flasher.mjs ../app/stock.mjs ../app/fwcheck.mjs ../app/xz.mjs ../app/boardread.mjs ../app/boardpatch.mjs ../app/dfu.mjs ../app/at32block.mjs ../app/at32finder.mjs ../app/at32layouts.mjs ../app/at32ui.mjs ../app/casefree.mjs ../app/casefreeui.mjs ../app/ry_models.mjs web/
 mkdir -p web/firmware/soul-v1 && cp ../app/firmware/soul-v1/*.bin web/firmware/soul-v1/
 cp ../app/firmware/Soul68HE-v2.07.bin web/firmware/Soul68HE-v2.07.bin
 mkdir -p web/firmware/soul-at32 && cp ../app/firmware/soul-at32/*.bin web/firmware/soul-at32/

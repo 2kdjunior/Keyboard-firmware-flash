@@ -1,5 +1,6 @@
 // What the page may ask the program for: the bundled firmware, a stock
-// backup, and saving the keyboard's MadLions settings as a file. Everything else goes through WebHID in the page itself.
+// backup, saving the keyboard's MadLions settings as a file, and the game
+// watcher (the name of the program in front, only while it is turned on). Everything else goes through WebHID in the page itself.
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("soulDesktop", {
   readBundled: (rel) => ipcRenderer.invoke("read-bundled", rel),
@@ -13,4 +14,6 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   showFolder: (folder) => ipcRenderer.invoke("show-folder", folder),
   installRecoveryDriver: () => ipcRenderer.invoke("install-recovery-driver"),
   ryCloud: (devId) => ipcRenderer.invoke("ry-cloud", devId),
+  watchGames: (on) => ipcRenderer.invoke("watch-games", !!on),
+  onForeground: (cb) => ipcRenderer.on("foreground", (e, name) => cb(String(name))),
 });

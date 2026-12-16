@@ -17,6 +17,7 @@
       "main.js",
       "preload.js",
       "catcher.js",
+      "watcher.js",
       "web/**/*",
       "package.json"
     ],
