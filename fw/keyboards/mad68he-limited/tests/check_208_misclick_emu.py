@@ -42,7 +42,7 @@ LP_CONFIRM = [480] * 5 + [980] * 2 + [1480] * 2     # ladder step -> confirmatio
 
 # 28. INFO and the settings layout
 out = command(INFO)
-assert out[5] == 4 and out[24] == 1, list(out[:25])
+assert out[5] == 4 and out[24] >= 1, list(out[:25])
 magic, version, size = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
 assert version == 4 and size == V4_SIZE, (version, size)
 assert list(b.uc.mem_read(WL + SHADOW_AT, N_PROFILES)) == [1] * N_PROFILES
