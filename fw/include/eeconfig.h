@@ -221,7 +221,7 @@ typedef struct __attribute__((packed)) {
   uint8_t current_profile;
   // Last non-default profile index, used for profile swapping
   uint8_t last_non_default_profile;
-#if defined(RGB_NUM_LEDS)
+#if defined(RGB_NUM_LEDS) && !defined(EECONFIG_RGB_AT_END)
   // Lighting configuration (added in v1.6 of this fork, hue_range in v1.7,
   // the Caps Lock colour in v1.8, the white balance in v1.9, the layer
   // indicator colour in v1.10, one per layer in v1.11)
@@ -232,7 +232,7 @@ typedef struct __attribute__((packed)) {
   // more; profile keys stay within them
   uint8_t active_profiles;
   uint8_t active_layers;
-#if defined(RGB_NUM_LEDS)
+#if defined(RGB_NUM_LEDS) && !defined(EECONFIG_RGB_AT_END)
   // Lights off after this many minutes without a key press, 0 = never
   // (v1.13 of this fork)
   uint8_t rgb_idle_minutes;
@@ -244,7 +244,20 @@ typedef struct __attribute__((packed)) {
 
   // Magic number to identify the end of the configuration
   uint32_t magic_end;
+#if defined(EECONFIG_RGB_AT_END)
+  // Soul AT32 with lighting: the lighting settings after the end mark, so
+  // settings saved by a build without lighting keep their place (same
+  // version). `rgb_saved` is EECONFIG_RGB_SAVED once they were written;
+  // until then (the first start after the update) the defaults go in.
+  eeconfig_rgb_t rgb;
+  uint8_t rgb_idle_minutes;
+  uint8_t rgb_saved;
+#endif
 } eeconfig_t;
+
+#if defined(EECONFIG_RGB_AT_END)
+#define EECONFIG_RGB_SAVED 0x5A
+#endif
 
 _Static_assert(
     sizeof(eeconfig_t) <= WL_VIRTUAL_SIZE,

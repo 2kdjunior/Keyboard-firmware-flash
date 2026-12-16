@@ -46,6 +46,7 @@
 #undef sw_hw_drive_adc
 
 #include "sa_universal_board.h"
+#include "sa_fake_leds.h"
 
 uint8_t ub_page[SA_PAGE_SIZE], ub_wire_page[SA_PAGE_SIZE];
 int ub_commits, ub_polls, ub_leaves = -1;
@@ -53,7 +54,19 @@ void (*ub_poll_hook)(void);
 
 void sa_hw_pin_mode(uint8_t pin, uint8_t mode) { fk_pin_mode(pin, mode); }
 void sa_hw_pin_write(uint8_t pin, bool level) { fk_pin_write(pin, level); }
-bool sa_hw_pin_read(uint8_t pin) { return fk_pin_read(pin); }
+// Pins another chip holds at 0 / 1 (ub_hold; -1 = not held): read as that
+// level while the chip only listens, and a drive check against it fails
+int8_t ub_held[SW_MAX_PINS];
+void ub_hold(uint8_t pin, int level) {
+  if (pin < SW_MAX_PINS)
+    ub_held[pin] = (int8_t)(level < 0 ? -1 : level != 0);
+}
+bool sa_hw_pin_read(uint8_t pin) {
+  if (pin < SW_MAX_PINS && ub_held[pin] >= 0 &&
+      pin_mode[pin] != SW_MODE_HIGH && pin_mode[pin] != SW_MODE_LOW)
+    return ub_held[pin];
+  return fk_pin_read(pin);
+}
 // Channels another chip drives up and down by about 490 counts (the X68's
 // PA0 PA3 PC3 with its sensor power on): bit per channel, 0 = none. On
 // rydrive only while its sensor power is on.
@@ -69,7 +82,10 @@ uint16_t sa_hw_adc(uint8_t channel) {
 }
 void sa_hw_delay_us(uint32_t us) { fk_delay_us(us); }
 bool sa_hw_drive_test(uint8_t pin, bool level) {
-  return fk_drive_test(pin, level);
+  const bool ok = fk_drive_test(pin, level);
+  if (pin < SW_MAX_PINS && ub_held[pin] >= 0 && ub_held[pin] != level)
+    return false;
+  return ok;
 }
 // Several pins driven at once (soul_at32_hw.h) on the board model: a pin
 // another chip drives is a brief fight, counted as fk_drive_test counts them
@@ -171,6 +187,9 @@ void ub_new(const board_t *b) {
   memset(ub_page, 0xFF, sizeof(ub_page));
   memset(ub_wire_page, 0xFF, sizeof(ub_wire_page));
   ub_commits = ub_polls = 0;
+  memset(ub_held, -1, sizeof(ub_held));
+  leds_reset();
+  sl_test_reset();
 }
 
 // Power cycle: the board's own start-up state (a counter without reset at a
@@ -178,6 +197,7 @@ void ub_new(const board_t *b) {
 void ub_power_cycle(void) {
   const int c = contention, f = forbidden, t = drive_tests, b = brief_fights;
   reset_chip(board);
+  leds_power_cycle();
   contention = c;
   forbidden = f;
   drive_tests = t;
@@ -192,3 +212,6 @@ void ub_forbidden_mask(uint8_t mask[14]) {
     if (!board->usable(p))
       mask[p / 8] |= (uint8_t)(1u << (p % 8));
 }
+
+// The pretend LED chain (PA10) and light page, with the firmware's lighting
+#include "sa_fake_leds.c"

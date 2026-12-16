@@ -135,6 +135,14 @@ const sa_block_t *sa_block_written(void);
 // Movement and Esc keys of the block in flash (SA_NONE without one)
 uint8_t sa_key(uint8_t which); // 0 esc 1 caps 2 a 3 d 4 w 5 s
 
+// For the lighting (src/soul_light.c): a pin the firmware may use at all
+// (not SWD, the USB pair in use, a running crystal, nor one the program
+// marked off limits); a control or input pin of the saved key wiring; the
+// universal key finder is running
+bool sa_pin_free(uint8_t pin);
+bool sa_wiring_has_pin(uint8_t pin);
+bool sa_finder_busy(void);
+
 // Raw HID key finder commands (0xD8..0xDF); see docs/AT32-KEY-FINDER.md
 bool sa_command(const uint8_t *in, uint8_t *out, bool *handled);
 

@@ -25,10 +25,31 @@
  *   N [ch ...]        these ADC channels move by themselves (another chip
  *                     drives their pins; on rydrive only with the sensor
  *                     power on); none = all quiet -> OK
+ *   L                 the pretend LED chain on PA10 (a WS2812 chain, GRB on
+ *                     the wire, as many LEDs as a frame carries) ->
+ *                     L <frames> <n> <rrggbb> x n  (frames the chain took
+ *                     since M; n LEDs in the last one, each as it shows; "L 0
+ *                     0" before any frame). The lighting is the firmware's own
+ *                     (src/soul_light.c, SCAN ops 13..19 via C)
+ *   LP                -> LP <pin the LED output drives, 255 none> <faults:
+ *                     frames sent with the pin not an output, bytes that are no
+ *                     WS2812 bit, a latch gap under 280 us> <PA10 mode>
+ *                     <light state, SCAN op 13 out[10]>
+ *   E <rrggbb>        what the lighting effects would do (src/rgb.c, solid
+ *                     colour): every LED of the saved block set to this colour
+ *                     through the LED driver (the block's brightness ceiling
+ *                     applies), then sent -> OK
+ *   H <pin> <level>   another chip holds this pin at 0 / 1 (-1 lets go; the
+ *                     data pin's drive check then fails: SCAN op 14 status 2)
+ *                     -> OK
  *
  * Between commands (C) 500 us pass on the board, as between USB commands.
+ * After each command the main loop runs once: a finder the command started,
+ * and the LED driver sends a frame if an LED changed. M and B start the
+ * lighting from the light page as the firmware does at power-up.
  */
 #include "sa_universal_board.h"
+#include "sa_fake_leds.h"
 
 #include <poll.h>
 #include <stdio.h>
@@ -102,6 +123,7 @@ int main(void) {
   srand(5);
   ub_new(ub_board("keychron"));
   analog_init();
+  sl_init();
   setvbuf(stdout, NULL, _IOLBF, 0);
   ub_poll_hook = serve_while_finding;
   while (next_line(line, sizeof(line), true))
@@ -123,6 +145,7 @@ static void handle(char *line) {
       ub_new(b);
       ub_noisy = 0;
       analog_init();
+      sl_init();
       printf("OK %s %d %u\n", b->name, b->nkeys, sa_hw_usb_port());
       break;
     }
@@ -140,8 +163,10 @@ static void handle(char *line) {
         printf("%02x", out[i]);
       printf("\n");
       fflush(stdout);
-      if (!in_poll)
+      if (!in_poll) {
         sa_test_task();
+        rgb_driver_flush();
+      }
       break;
     }
     case 'K': {
@@ -155,8 +180,38 @@ static void handle(char *line) {
     case 'B':
       ub_power_cycle();
       sa_test_reload();
+      sl_init();
       printf("OK %u\n", sa_block_state());
       break;
+    case 'L':
+      if (line[1] == 'P') {
+        uint8_t o[64] = {0}, i2[64] = {0xDE, SL_SCAN_OP};
+        sl_command(0, i2, o);
+        printf("LP %u %d %u %u\n", leds_pin(), led_faults, pin_mode[SA_PIN(0, 10)], o[10]);
+        break;
+      }
+      printf("L %d %d", led_frames, led_n);
+      for (int i = 0; i < led_n; i++)
+        printf(" %02x%02x%02x", led_rgb[i][0], led_rgb[i][1], led_rgb[i][2]);
+      printf("\n");
+      break;
+    case 'E': {
+      unsigned c = 0;
+      sscanf(line + 2, "%x", &c);
+      for (int i = 0; i < SL_MAX_LEDS; i++)
+        rgb_driver_set((uint8_t)i, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
+      rgb_driver_flush();
+      printf("OK\n");
+      break;
+    }
+    case 'H': {
+      int pin = -1, lv = -1;
+      sscanf(line + 2, "%d %d", &pin, &lv);
+      if (pin >= 0 && pin < SW_MAX_PINS)
+        ub_hold((uint8_t)pin, lv);
+      printf("OK\n");
+      break;
+    }
     case 'A':
       analog_task();
       printf("V");

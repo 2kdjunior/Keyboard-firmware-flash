@@ -48,9 +48,11 @@ pretend keyboards (see Checks).
   256 KB AT32F405 parts). Wiring block page at 0x08015800, the SOULWIRE
   page (universal finder) at 0x08016000, settings (wear levelling) from
   0x08016800 to 0x0801BFFF. MadLions V2 build: 0x0802F800 / 0x08030000 /
-  0x08030800; RongYuan build: 0x08028000 / 0x08028800 / 0x08029000 (past
-  the area RongYuan's updater erases, below its key calibration at
-  0x08032000). The bootloader area and the option bytes are never written.
+  settings 0x08030800 to 0x0803B7FF, light page 0x0803B800 (below the stock
+  settings at 0x0803C000); RongYuan build: 0x08028000 / 0x08028800 /
+  settings 0x08029000 to 0x080317FF, light page 0x08031800 (past the area
+  RongYuan's updater erases, below its key calibration at 0x08032000). The
+  bootloader area and the option bytes are never written.
 - Clock: HICK (internal 48 MHz) PLL to 216 MHz, always, so it starts on any
   board. If a 12 MHz crystal answers it is noted (needed only for the
   high-speed USB PHY).
@@ -62,8 +64,12 @@ pretend keyboards (see Checks).
   keeping the try with its failed-start counter instead (docs/CASE-FREE.md,
   "The USB port on RongYuan boards"); the MadLions V2 build stays on the
   high-speed core.
-- No lighting (the LED wiring is not known) and no wireless: Soul AT32 works by
-  cable. Both come back when the saved copy is put back.
+- Lighting: the RongYuan and MadLions V2 builds drive a WS2812 chain on PA10
+  (SPI2 with DMA) once the program has saved a light block (which pin, the
+  LED count, colour order, brightness ceiling and each key's LED); with none
+  saved the LEDs stay dark. The generic build has no room for it. See
+  PROTOCOL.md, "Soul AT32: lighting". No wireless: Soul AT32 works by cable.
+  Both come back in full when the saved copy is put back.
 
 ### Safety rules the firmware enforces
 

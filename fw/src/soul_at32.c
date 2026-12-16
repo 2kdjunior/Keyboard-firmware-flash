@@ -28,6 +28,15 @@
 #include "hardware/hardware.h"
 #endif
 
+// Lighting from a saved light block (src/soul_light.c): SCAN ops 13..19
+#if defined(SOUL_LIGHT) || defined(SA_HOST_TEST)
+#include "soul_light.h"
+#define SA_LIGHT 1
+#else
+#define SA_LIGHT 0
+#define sl_pin_owned(pin) false
+#endif
+
 #define SA_MAX_SITES 1024
 #define SA_ADC_MAX 4095
 
@@ -87,9 +96,11 @@ static const uint8_t sa_adc_pin[16] = {
 
 // Pins the firmware never touches: USB (PA11, PA12, PB14, PB15), SWD (PA13,
 // PA14), the 32 kHz crystal (PC14, PC15). Only GPIOA..C and PD2 are used;
-// GPIOF carries the main crystal and BOOT0.
+// GPIOF carries the main crystal and BOOT0. Nor pins the lights hold.
 static bool sa_pin_usable(uint8_t pin) {
   const uint8_t port = pin / 16, n = pin % 16;
+  if (sl_pin_owned(pin))
+    return false;
   switch (port) {
   case 0:
     return n != 11 && n != 12 && n != 13 && n != 14;
@@ -460,7 +471,7 @@ static uint8_t sw_forbid[SW_MAX_PINS / 8];
 // 32 kHz crystal runs (some boards use them as multiplexer selects); and what
 // the program says this board must not have touched. Ports A..C and PD2 (the
 // AT32F405's pins; GPIOF holds the main crystal).
-bool sw_hw_pin_usable(uint8_t pin) {
+bool sa_pin_free(uint8_t pin) {
   if (pin >= SW_MAX_PINS || (sw_forbid[pin / 8] >> (pin % 8)) & 1)
     return false;
   const uint8_t port = pin / 16, n = pin % 16;
@@ -481,6 +492,11 @@ bool sw_hw_pin_usable(uint8_t pin) {
   default:
     return false;
   }
+}
+
+// The same, and not a pin the lights hold (they are the only user of it)
+bool sw_hw_pin_usable(uint8_t pin) {
+  return !sl_pin_owned(pin) && sa_pin_free(pin);
 }
 
 void sw_hw_pin_mode(uint8_t pin, uint8_t mode) {
@@ -805,6 +821,45 @@ static bool sa_finder_free(void) {
   return sa_state != 1 && sa_job != SA_JOB_PENDING && sa_job != SA_JOB_RUNNING;
 }
 
+bool sa_finder_busy(void) {
+  return sa_job == SA_JOB_PENDING || sa_job == SA_JOB_RUNNING;
+}
+
+// A control or input pin of the saved key wiring (the wiring block, and the
+// SOULWIRE block it points at), whether or not it is scanning now
+bool sa_wiring_has_pin(uint8_t pin) {
+  const sa_block_t *b = sa_block_written();
+  if (!b)
+    return false;
+  if (!(b->scan.flags & SA_FLAG_WIRE)) {
+    uint8_t pins[SA_MAX_ADDR + SA_MAX_HOLD + 4];
+    const uint32_t n = sa_control_pins(&b->scan, pins);
+    if (memchr(pins, pin, n))
+      return true;
+    for (uint32_t i = 0; i < b->scan.num_inputs && i < SA_MAX_INPUTS; i++)
+      if (b->scan.input_ch[i] < 16 && sa_adc_pin[b->scan.input_ch[i]] == pin)
+        return true;
+    return false;
+  }
+  const sw_wiring_t *w = sa_wire_page();
+  if (sw_validate(w) != SW_OK)
+    return false;
+  uint8_t pins[SW_MAX_CONTROL];
+  const uint32_t n = sw_control_pins(w, pins);
+  if (memchr(pins, pin, n))
+    return true;
+  if (w->src.kind == SW_SRC_ADC) {
+    for (uint32_t i = 0; i < w->src.ninputs && i < SW_MAX_INPUTS; i++)
+      if (w->src.ch[i] < 16 && sa_adc_pin[w->src.ch[i]] == pin)
+        return true;
+  } else {
+    for (uint32_t b2 = 0; b2 < 2; b2++)
+      if (w->src.spi[b2][2] == pin)
+        return true;
+  }
+  return false;
+}
+
 // Universal finder status and the SOULWIRE block in parts: SCAN ops 5..9;
 // op 10 drives and samples for the finder report
 static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
@@ -1107,6 +1162,9 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[26] = 1;
     // [27] 1 = SCAN op 11 (raw ADC readings) and op 12 (finder notes)
     out[27] = 1;
+    // [28] 1 = SCAN ops 13..19 (lighting from a saved light block); 0 = this
+    // build has no LED driver
+    out[28] = SA_LIGHT;
     return true;
   }
   case SA_CMD_PROBE: {
@@ -1191,8 +1249,13 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
   }
   case SA_CMD_SCAN: {
     // in [1] op: 0 check, 1 baseline, 2 top changes, 3 read values, 4 scan;
-    // 5..9 the universal finder, 10 drive and sample (sa_wire_command)
+    // 5..9 the universal finder, 10 drive and sample, 11 raw ADC, 12 finder
+    // notes (sa_wire_command); 13..19 lighting (src/soul_light.c)
     const uint8_t op = in[1];
+#if SA_LIGHT
+    if (op >= SL_SCAN_OP && op < SL_SCAN_OP + SL_NUM_OPS)
+      return sl_command((uint8_t)(op - SL_SCAN_OP), in, out);
+#endif
     if (op >= 5)
       return sa_wire_command(in, out);
     if (!sa_finder_free()) {

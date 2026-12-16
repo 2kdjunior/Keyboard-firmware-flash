@@ -58,7 +58,21 @@ typedef struct {
   uint8_t r, g, b;
 } rgb_t;
 
-#if defined(SOUL_BOARD_BLOCK)
+#if defined(RGB_RUNTIME_LAYOUT)
+// Soul AT32: the LED count, places, flags and key LEDs come from the light
+// block saved on the keyboard (src/soul_light.c), RGB_NUM_LEDS is only the
+// most there can be. LEDs past the count are never drawn or sent.
+#include "soul_light.h"
+_Static_assert(RGB_NUM_LEDS == SL_MAX_LEDS && NUM_KEYS <= SA_MAX_KEYS &&
+                   RGB_MATRIX_ROWS == SL_MATRIX_ROWS &&
+                   RGB_MATRIX_COLS == SL_MATRIX_COLS,
+               "light block table sizes");
+#define RGB_LEDS (sl_rt_count)
+#define led_points sl_rt_point
+#define led_flags sl_rt_flag
+#define key_leds sl_rt_key_led
+#define matrix_leds sl_rt_matrix
+#elif defined(SOUL_BOARD_BLOCK)
 // The LED tables come from the board block the Soul HE program filled in
 #include "soul_board.h"
 _Static_assert(RGB_MATRIX_ROWS == SOUL_BOARD_ROWS &&
@@ -77,6 +91,11 @@ static const uint8_t matrix_leds[RGB_MATRIX_ROWS][RGB_MATRIX_COLS] =
     RGB_MATRIX_LEDS;
 
 _Static_assert(M_ARRAY_SIZE(key_leds) == NUM_KEYS, "RGB_KEY_LEDS size");
+#endif
+
+#if !defined(RGB_LEDS)
+// LEDs the effects draw: all of them
+#define RGB_LEDS RGB_NUM_LEDS
 #endif
 
 // QMK k_rgb_matrix_center
@@ -132,7 +151,7 @@ static rgb_t frame[RGB_NUM_LEDS];
 static bitmap_t covered[] = MAKE_BITMAP(RGB_NUM_LEDS);
 
 static void led_set(uint8_t led, uint8_t r, uint8_t g, uint8_t b) {
-  if (led >= RGB_NUM_LEDS)
+  if (led >= RGB_LEDS)
     return;
   frame[led] = (rgb_t){r, g, b};
   if (!bitmap_get(covered, led))
@@ -239,7 +258,7 @@ static void set_hsv(uint8_t i, hsv_t hsv) {
 }
 
 static void set_all(uint8_t r, uint8_t g, uint8_t b) {
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+  for (uint8_t i = 0; i < RGB_LEDS; i++)
     led_set(i, r, g, b);
 }
 
@@ -287,13 +306,13 @@ static void effect_custom(void) {
 static void effect_alphas_mods(void) {
   hsv_t mods = base;
   mods.h += speed;
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+  for (uint8_t i = 0; i < RGB_LEDS; i++)
     set_hsv(i, led_flags[i] & RGB_LED_FLAG_MODIFIER ? mods : base);
 }
 
 static void effect_gradient(bool up_down) {
   const uint8_t scale = scale8(64, speed);
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     hsv_t hsv = base;
     // The y range 0..64 maps to 0..4, the x range 0..224 to 0..7
     hsv.h = up_down ? base.h + scale * (led_points[i][1] >> 4)
@@ -305,7 +324,7 @@ static void effect_gradient(bool up_down) {
 // Effects built on QMK effect_runner_i
 static void effect_runner_i(rgb_effect_t effect) {
   const uint8_t time = runner_i_time();
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     hsv_t hsv = base;
     const uint8_t x = led_points[i][0];
     switch (effect) {
@@ -341,7 +360,7 @@ static void effect_runner_i(rgb_effect_t effect) {
 // Effects built on QMK effect_runner_dx_dy and effect_runner_dx_dy_dist
 static void effect_runner_dx_dy(rgb_effect_t effect) {
   const uint8_t time = runner_dx_dy_time();
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     hsv_t hsv = base;
     const int16_t dx = led_points[i][0] - center_x;
     const int16_t dy = led_points[i][1] - center_y;
@@ -369,7 +388,7 @@ static void effect_rainbow_pinwheels(void) {
   const uint16_t time = scale16by8(rgb_timer, speed / 4);
   const int8_t cos_value = cos8(time) - 128;
   const int8_t sin_value = sin8(time) - 128;
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     hsv_t hsv = base;
     // QMK passes cos_value as the effect's `sin` and sin_value as its `cos`
     hsv.h = rainbow_hue(
@@ -382,13 +401,13 @@ static void effect_rainbow_pinwheels(void) {
 
 static void effect_jellybean_raindrops(bool init) {
   if (init) {
-    for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+    for (uint8_t i = 0; i < RGB_LEDS; i++) {
       const uint8_t h = rainbow_hue(random8());
       set_hsv(i, (hsv_t){h, random8_min_max(127, 255), base.v});
     }
   } else if (scale16by8(rgb_timer, qadd8(speed, 16)) % 5 == 0) {
     // Change one LED per trigger
-    const uint8_t led = random8_max(RGB_NUM_LEDS);
+    const uint8_t led = random8_max(RGB_LEDS);
     const uint8_t h = rainbow_hue(random8());
     set_hsv(led, (hsv_t){h, random8_min_max(127, 255), base.v});
   }
@@ -472,7 +491,7 @@ static void effect_digital_rain(bool init) {
 // QMK SOLID_REACTIVE_SIMPLE on effect_runner_reactive
 static void effect_solid_reactive_simple(void) {
   const uint16_t max_tick = 65535 / qadd8(speed, 1);
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     uint16_t tick = max_tick;
     // Reverse search for the most recent hit on this LED
     for (int8_t j = hits.count - 1; j >= 0; j--) {
@@ -502,7 +521,7 @@ static void effect_reactive_splash(rgb_effect_t effect) {
       effect == RGB_EFFECT_SPLASH || effect == RGB_EFFECT_SOLID_REACTIVE_CROSS
           ? qsub8(hits.count, 1)
           : 0;
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     hsv_t hsv = base;
     hsv.v = 0;
     uint8_t offset = 0;
@@ -555,14 +574,14 @@ typedef hsv_t (*splash_f)(hsv_t hsv, int16_t dx, int16_t dy, uint8_t dist,
 // QMK effect_runner_i
 static void runner_i(i_f f) {
   const uint8_t time = runner_i_time();
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+  for (uint8_t i = 0; i < RGB_LEDS; i++)
     set_hsv(i, f(base, i, time));
 }
 
 // QMK effect_runner_dx_dy
 static void runner_dx_dy(dx_dy_f f) {
   const uint8_t time = runner_dx_dy_time();
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+  for (uint8_t i = 0; i < RGB_LEDS; i++)
     set_hsv(i, f(base, led_points[i][0] - center_x,
                  led_points[i][1] - center_y, time));
 }
@@ -570,7 +589,7 @@ static void runner_dx_dy(dx_dy_f f) {
 // QMK effect_runner_dx_dy_dist
 static void runner_dist(dist_f f) {
   const uint8_t time = runner_dx_dy_time();
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     const int16_t dx = led_points[i][0] - center_x;
     const int16_t dy = led_points[i][1] - center_y;
     set_hsv(i, f(base, dx, dy, sqrt16(dx * dx + dy * dy), time));
@@ -583,13 +602,13 @@ static void runner_sin_cos_i(sin_cos_i_f f) {
   const uint16_t time = scale16by8(rgb_timer, speed / 4);
   const int8_t cos_value = cos8(time) - 128;
   const int8_t sin_value = sin8(time) - 128;
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+  for (uint8_t i = 0; i < RGB_LEDS; i++)
     set_hsv(i, f(base, cos_value, sin_value, i, time));
 }
 
 // QMK effect_runner_reactive_splash
 static void runner_splash(uint8_t start, splash_f f) {
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     hsv_t hsv = base;
     hsv.v = 0;
     for (uint8_t j = start; j < hits.count; j++) {
@@ -734,7 +753,7 @@ static uint16_t reactive_tick(uint8_t led, uint16_t max_tick) {
 // QMK SOLID_REACTIVE on effect_runner_reactive
 static void effect_solid_reactive(void) {
   const uint16_t max_tick = 65535 / qadd8(speed, 1);
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     uint16_t offset = scale16by8(reactive_tick(i, max_tick), qadd8(speed, 1));
     if (offset > 255)
       offset = 255;
@@ -750,11 +769,11 @@ static void effect_raindrops(bool init) {
   // always 128, so -32 after the cast
   const int8_t delta_h = -32;
   if (init) {
-    for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+    for (uint8_t i = 0; i < RGB_LEDS; i++)
       set_hsv(i, (hsv_t){(uint8_t)(base.h + delta_h * random8_max(3)), base.s,
                          base.v});
   } else if (scale16by8(rgb_timer, qadd8(speed, 16)) % 10 == 0) {
-    const uint8_t led = random8_max(RGB_NUM_LEDS);
+    const uint8_t led = random8_max(RGB_LEDS);
     set_hsv(led, (hsv_t){(uint8_t)(base.h + delta_h * random8_max(3)), base.s,
                          base.v});
   }
@@ -774,10 +793,10 @@ static void starlight_set(uint8_t i, rgb_effect_t effect) {
 
 static void effect_starlight(rgb_effect_t effect, bool init) {
   if (init) {
-    for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+    for (uint8_t i = 0; i < RGB_LEDS; i++)
       starlight_set(i, effect);
   } else if (scale16by8(rgb_timer, qadd8(speed, 5)) % 5 == 0) {
-    starlight_set(random8_max(RGB_NUM_LEDS), effect);
+    starlight_set(random8_max(RGB_LEDS), effect);
   }
 }
 
@@ -793,10 +812,10 @@ static void effect_pixel_rain(bool init) {
   static uint8_t index = 0;
   static uint32_t timer = 0;
   if (init)
-    index = random8_max(RGB_NUM_LEDS);
+    index = random8_max(RGB_LEDS);
   if (timer < rgb_timer) {
     set_hsv(index, pixel_hsv());
-    index = random8_max(RGB_NUM_LEDS);
+    index = random8_max(RGB_LEDS);
     timer = rgb_timer + (2048u - scale16by8(1792, speed));
   }
 }
@@ -808,13 +827,13 @@ static void effect_pixel_flow(bool init) {
     return;
   if (init) {
     set_all(0, 0, 0);
-    for (uint8_t j = 0; j < RGB_NUM_LEDS; j++)
+    for (uint8_t j = 0; j < RGB_LEDS; j++)
       led[j] = hsv_to_rgb(pixel_hsv());
   }
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+  for (uint8_t i = 0; i < RGB_LEDS; i++)
     led_set(i, led[i].r, led[i].g, led[i].b);
-  memmove(&led[0], &led[1], (RGB_NUM_LEDS - 1) * sizeof(rgb_t));
-  led[RGB_NUM_LEDS - 1] = hsv_to_rgb(pixel_hsv());
+  memmove(&led[0], &led[1], (RGB_LEDS - 1) * sizeof(rgb_t));
+  led[RGB_LEDS - 1] = hsv_to_rgb(pixel_hsv());
   wait_timer = rgb_timer + 3000u / scale16by8(qadd8(speed, 16), 16);
 }
 
@@ -850,7 +869,7 @@ static void effect_pixel_fractal(bool init) {
 // other way and swaps red and blue
 static void effect_flower_blooming(void) {
   const uint8_t time = scale16by8(rgb_timer, qadd8(speed / 10, 1));
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     const bool lower = led_points[i][1] > center_y;
     hsv_t hsv = base;
     hsv.h = rainbow_hue(led_points[i][0] * 3 - led_points[i][1] * 3 +
@@ -876,7 +895,7 @@ static uint8_t heat[RGB_NUM_LEDS];
 // QMK process_rgb_matrix_typing_heatmap
 static void heatmap_hit(uint8_t led) {
   heat[led] = qadd8(heat[led], HEATMAP_INCREASE_STEP);
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     if (i == led) {
       heat[i] = qadd8(heat[i], HEATMAP_INCREASE_STEP);
       continue;
@@ -902,7 +921,7 @@ static void effect_typing_heatmap(bool init) {
   const uint32_t delay = HEATMAP_DECREASE_DELAY_MS;
   const uint32_t steps = (rgb_timer - decrease_timer) / delay;
   decrease_timer += steps * delay;
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     const uint8_t val = heat[i];
     set_hsv(i, (hsv_t){(uint8_t)(170 - qsub8(val, 85)), base.s,
                        scale8((qadd8(170, val) - 170) * 3, base.v)});
@@ -921,7 +940,7 @@ static void rgb_render(bool init) {
     effect_custom();
     break;
   case RGB_EFFECT_SOLID_COLOR:
-    for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+    for (uint8_t i = 0; i < RGB_LEDS; i++)
       set_hsv(i, base);
     break;
   case RGB_EFFECT_ALPHAS_MODS:
@@ -1100,6 +1119,22 @@ void rgb_task(void) {
     rgb_driver_init();
     started = true;
   }
+#if defined(RGB_RUNTIME_LAYOUT)
+  // A light block saved, forgotten or reloaded: the effect starts over on
+  // the new layout. With none there is nothing to draw.
+  static uint8_t layout_gen = 0;
+  if (layout_gen != sl_rt_gen) {
+    layout_gen = sl_rt_gen;
+    last_effect = 0xFF;
+    hits.count = 0;
+    memset(frame, 0, sizeof(frame));
+    memset(covered, 0, sizeof(covered));
+  }
+  if (RGB_LEDS == 0) {
+    rgb_driver_flush();
+    return;
+  }
+#endif
 
   // Key presses feed the reactive effects, the typing heatmap and the idle
   // timeout. Looked at once per millisecond (no press is shorter), not on
@@ -1134,7 +1169,7 @@ void rgb_task(void) {
       (idle_ms && now - last_press >= idle_ms)) {
     if (!dark) {
       dark = true;
-      for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+      for (uint8_t i = 0; i < RGB_LEDS; i++)
         rgb_driver_set(i, 0, 0, 0);
     }
     rgb_driver_flush();
@@ -1142,7 +1177,7 @@ void rgb_task(void) {
   }
   if (dark) {
     dark = false;
-    for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+    for (uint8_t i = 0; i < RGB_LEDS; i++)
       led_write(i, frame[i]);
   }
 
@@ -1174,7 +1209,7 @@ void rgb_task(void) {
     const rgb_t c = hsv_to_rgb(
         (hsv_t){hsv[0], hsv[1], M_MIN(hsv[2], RGB_MAX_BRIGHTNESS)});
     if (mode == LAYER_INDICATOR_WHOLE_BOARD)
-      for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+      for (uint8_t i = 0; i < RGB_LEDS; i++) {
         bitmap_set(lit, i, true);
         shown[i] = c;
       }
@@ -1198,7 +1233,7 @@ void rgb_task(void) {
   }
 #if defined(RGB_CAPS_LOCK_KEY)
   if (RGB_CAPS_LOCK_KEY < NUM_KEYS &&
-      key_leds[RGB_CAPS_LOCK_KEY] < RGB_NUM_LEDS &&
+      key_leds[RGB_CAPS_LOCK_KEY] < RGB_LEDS &&
       !eeconfig->options.caps_indicator_disabled &&
       ((hid_get_led_state() & 0x02) || hid_caps_word_active())) {
     bitmap_set(lit, key_leds[RGB_CAPS_LOCK_KEY], true);
@@ -1220,7 +1255,7 @@ void rgb_task(void) {
     for (uint8_t k = 0; k < NUM_KEYS && key == NUM_KEYS; k++)
       if (CURRENT_PROFILE.keymap[0][k] == KC_ESCAPE)
         key = k;
-    if (key < NUM_KEYS && key_leds[key] < RGB_NUM_LEDS) {
+    if (key < NUM_KEYS && key_leds[key] < RGB_LEDS) {
       bitmap_set(lit, key_leds[key], true);
       shown[key_leds[key]] = hsv_to_rgb(
           (hsv_t){soul_tournament_keeps_socd() ? 213 : 16, 255,
@@ -1229,18 +1264,18 @@ void rgb_task(void) {
   }
 #endif
   const bool rest_covered = layer_on && mode == LAYER_INDICATOR_OFF;
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+  for (uint8_t i = 0; i < RGB_LEDS; i++)
     bitmap_set(cover, i, rest_covered || bitmap_get(lit, i));
 
   // LEDs no longer covered get the effect back, then the effect renders
   // (covered LEDs only into `frame`), then the indicators go on top
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++) {
+  for (uint8_t i = 0; i < RGB_LEDS; i++) {
     if (bitmap_get(covered, i) && !bitmap_get(cover, i))
       led_write(i, frame[i]);
     bitmap_set(covered, i, bitmap_get(cover, i));
   }
   rgb_render(init);
-  for (uint8_t i = 0; i < RGB_NUM_LEDS; i++)
+  for (uint8_t i = 0; i < RGB_LEDS; i++)
     if (bitmap_get(covered, i))
       led_write(i, bitmap_get(lit, i) ? shown[i] : (rgb_t){0, 0, 0});
 }

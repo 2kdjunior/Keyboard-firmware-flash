@@ -28,11 +28,24 @@ extern const uint8_t _sa_page[];
 #define FLASH_FIRST_OWN 0u
 #endif
 
+#if defined(SOUL_LIGHT)
+// Soul AT32 with lighting: the light page right after the settings (at
+// FLASH_SIZE, outside the wear-levelling area), and nothing else past it
+extern const uint8_t _sl_page[];
+#define FLASH_LIGHT_OFF ((uint32_t)_sl_page - FLASH_BASE)
+static bool flash_is_light(uint32_t addr, uint32_t bytes) {
+  return addr >= FLASH_LIGHT_OFF && addr + bytes <= FLASH_LIGHT_OFF + FLASH_SECTOR_SIZE;
+}
+#else
+#define flash_is_light(addr, bytes) false
+#endif
+
 void flash_init(void) {}
 
 bool flash_erase(uint32_t sector) {
-  if (sector >= FLASH_NUM_SECTORS ||
-      sector * FLASH_SECTOR_SIZE < FLASH_FIRST_OWN)
+  if ((sector >= FLASH_NUM_SECTORS ||
+       sector * FLASH_SECTOR_SIZE < FLASH_FIRST_OWN) &&
+      !flash_is_light(sector * FLASH_SECTOR_SIZE, FLASH_SECTOR_SIZE))
     return false;
 #if defined(SOUL_AT32_VENDOR)
   WDT->cmd = WDT_CMD_RELOAD;
@@ -63,7 +76,8 @@ bool flash_read(uint32_t addr, void *buf, uint32_t len) {
 }
 
 bool flash_write(uint32_t addr, const void *buf, uint32_t len) {
-  if (addr + len * 4 > FLASH_SIZE || addr < FLASH_FIRST_OWN)
+  if ((addr + len * 4 > FLASH_SIZE || addr < FLASH_FIRST_OWN) &&
+      !flash_is_light(addr, len * 4))
     return false;
 
   const uint32_t *buf32 = buf;

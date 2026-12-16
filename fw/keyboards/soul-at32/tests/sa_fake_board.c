@@ -2,6 +2,7 @@
  * Pretend AT32F405 keyboards for the Soul AT32 PC tests. See sa_fake_board.h.
  */
 #include "sa_fake_board.h"
+#include "sa_fake_leds.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -264,6 +265,8 @@ void reset_chip(const model_t *m) {
   r_count = r_clock_last = 0;
   memset(r_press, 0, sizeof(r_press));
   memset(v2_press, 0, sizeof(v2_press));
+  leds_reset();
+  sl_test_reset();
 }
 
 void fake_press(uint16_t site, int pct) {
@@ -274,3 +277,5 @@ void fake_press(uint16_t site, int pct) {
     v2_press[a][in] = pct;
 }
 
+// The pretend LED chain and light page, with the firmware's lighting
+#include "sa_fake_leds.c"

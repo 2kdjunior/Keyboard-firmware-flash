@@ -416,6 +416,11 @@ def main() -> None:
     flash_kb = kb_json.get("_soul", {}).get("flash_kb")
     if flash_kb:
         flags = limit_flash(flags, int(flash_kb) * 1024, kb_json)
+    # Soul AT32 with lighting: the light page sits right after the settings
+    # (FLASH_SIZE), and the LED driver is built in (src/soul_light.c)
+    light_page = 2048 if soul_cfg.get("light_page") else 0
+    if light_page:
+        flags.append("-DSOUL_LIGHT=1")
     vendor = kb_json.get("_soul", {}).get("vendor")
     if vendor:
         # Behind a maker's own updater (include/soul_vendor.h)
@@ -560,7 +565,7 @@ def main() -> None:
         # Soul AT32 key finder builds keep the universal finder's SOULWIRE
         # page right after the wiring block page; fixed boards have none
         sw_page = 2048 if kb_json.get("_soul", {}).get("at32_universal") else 0
-        link += [f"-Wl,--defsym,SW_PAGE_SIZE={sw_page}"]
+        link += [f"-Wl,--defsym,SW_PAGE_SIZE={sw_page}", f"-Wl,--defsym,LIGHT_PAGE_SIZE={light_page}"]
     link += [str(o) for o in objs] + ["-o", str(elf), "-lm"]
     subprocess.run(link, check=True)
     raw = out / "firmware.bin"

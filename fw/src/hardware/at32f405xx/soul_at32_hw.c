@@ -21,6 +21,9 @@
 #include "soul_at32_hw.h"
 #include "soul_wiring.h"
 #include "tusb.h"
+#if defined(SOUL_LIGHT)
+#include "soul_light.h"
+#endif
 #if defined(SOUL_AT32_VENDOR)
 #include "soul_vendor.h"
 #endif
@@ -285,6 +288,119 @@ void sa_hw_leave(uint8_t mode) {
   board_enter_bootloader();
 #endif
 }
+
+#if defined(SOUL_LIGHT)
+//--------------------------------------------------------------------+
+// Lighting (src/soul_light.c): a WS2812 chain on PA10 = SPI2 MOSI (mux 5),
+// as RongYuan's own boards wire it. SPI2 is a master sending only (one-wire
+// transmit), 8-bit frames, most significant bit first, clock idle low, on
+// APB1 = 216 MHz / 2 = 108 MHz (board.c) divided by 16: 6.75 MHz, 148 ns a
+// bit, 1.185 us a byte. Each byte is one WS2812 bit: 0xC0 is high for 2 x
+// 148 = 296 ns (a 0: T0H 220..380 ns), 0xF0 for 4 x 148 = 593 ns (a 1: T1H
+// 580..1000 ns), the rest of the 1.185 us low. Both end low, so the line
+// rests low between frames; the 256 zero bytes after the LEDs (303 us) are
+// the latch. DMA1 channel 1, DMAMUX request SPI2_TX (0x0D), one shot per
+// frame, no interrupt: sl_hw_busy looks at the channel's done flag.
+//--------------------------------------------------------------------+
+
+#define SL_PIN_PA10 SA_PIN(0, 10)
+static bool sl_inflight;
+
+bool sl_hw_pin_supported(uint8_t pin) { return pin == SL_PIN_PA10; }
+
+void sl_hw_start(uint8_t pin) {
+  if (pin != SL_PIN_PA10)
+    return;
+  crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, TRUE);
+  crm_periph_clock_enable(CRM_SPI2_PERIPH_CLOCK, TRUE);
+  crm_periph_clock_enable(CRM_DMA1_PERIPH_CLOCK, TRUE);
+
+  // The pin low first (push-pull output), so it never glitches high
+  sa_hw_pin_mode(pin, SA_MODE_LOW);
+
+  spi_init_type spi;
+  spi_i2s_reset(SPI2);
+  spi_default_para_init(&spi);
+  spi.transmission_mode = SPI_TRANSMIT_HALF_DUPLEX_TX;
+  spi.master_slave_mode = SPI_MODE_MASTER;
+  spi.mclk_freq_division = SPI_MCLK_DIV_16;
+  spi.first_bit_transmission = SPI_FIRST_BIT_MSB;
+  spi.frame_bit_num = SPI_FRAME_8BIT;
+  spi.clock_polarity = SPI_CLOCK_POLARITY_LOW;
+  spi.clock_phase = SPI_CLOCK_PHASE_2EDGE;
+  spi.cs_mode_selection = SPI_CS_SOFTWARE_MODE;
+  spi_init(SPI2, &spi);
+  spi_half_duplex_direction_set(SPI2, SPI_HALF_DUPLEX_DIRECTION_TX);
+  spi_i2s_dma_transmitter_enable(SPI2, TRUE);
+  spi_enable(SPI2, TRUE);
+
+  dma_init_type dma;
+  dma_reset(DMA1_CHANNEL1);
+  dma_default_para_init(&dma);
+  dma.buffer_size = 0;
+  dma.direction = DMA_DIR_MEMORY_TO_PERIPHERAL;
+  dma.memory_base_addr = 0;
+  dma.memory_data_width = DMA_MEMORY_DATA_WIDTH_BYTE;
+  dma.memory_inc_enable = TRUE;
+  dma.peripheral_base_addr = (uint32_t)&SPI2->dt;
+  dma.peripheral_data_width = DMA_PERIPHERAL_DATA_WIDTH_BYTE;
+  dma.peripheral_inc_enable = FALSE;
+  dma.priority = DMA_PRIORITY_LOW;
+  dma.loop_mode_enable = FALSE;
+  dma_init(DMA1_CHANNEL1, &dma);
+  dmamux_enable(DMA1, TRUE);
+  dmamux_init(DMA1MUX_CHANNEL1, DMAMUX_DMAREQ_ID_SPI2_TX);
+  sl_inflight = false;
+
+  // Then SPI2 takes the pin: mux 5 (PA10 is in the high mux register),
+  // strong drive, multiplexed push-pull
+  GPIOA->muxh = (GPIOA->muxh & ~(0xFu << 8)) | (5u << 8);
+  GPIOA->odrvr = (GPIOA->odrvr & ~(3u << 20)) | (1u << 20);
+  GPIOA->cfgr = (GPIOA->cfgr & ~(3u << 20)) | (2u << 20);
+}
+
+bool sl_hw_busy(void) {
+  if (!sl_inflight)
+    return false;
+  if (DMA1->sts & DMA1_FDT1_FLAG) {
+    sl_inflight = false;
+    return false;
+  }
+  return true;
+}
+
+void sl_hw_send(const uint8_t *bytes, uint32_t n) {
+  if (n == 0 || n > 0xFFFF)
+    return;
+  DMA1_CHANNEL1->ctrl_bit.chen = FALSE;
+  DMA1->clr = DMA1_GL1_FLAG | DMA1_FDT1_FLAG | DMA1_HDT1_FLAG | DMA1_DTERR1_FLAG;
+  DMA1_CHANNEL1->maddr = (uint32_t)bytes;
+  DMA1_CHANNEL1->dtcnt = n;
+  sl_inflight = true;
+  DMA1_CHANNEL1->ctrl_bit.chen = TRUE;
+}
+
+void sl_hw_stop(uint8_t pin) {
+  // The last bytes leave the shift register (a few us), then all stops
+  for (uint32_t i = 0; i < 2000 && sl_hw_busy(); i++)
+    sa_hw_delay_us(10);
+  for (uint32_t i = 0; i < 100 && spi_i2s_flag_get(SPI2, SPI_I2S_BF_FLAG); i++)
+    sa_hw_delay_us(1);
+  DMA1_CHANNEL1->ctrl_bit.chen = FALSE;
+  sl_inflight = false;
+  sa_hw_pin_mode(pin, SA_MODE_PULL_DOWN);
+  spi_enable(SPI2, FALSE);
+}
+
+// The light page: right after the settings (FLASH_SIZE), past what the
+// maker's updater erases (linker script, build.py _soul.light_page)
+extern const uint8_t _sl_page[];
+const uint8_t *sl_hw_page(void) { return _sl_page; }
+bool sl_hw_page_erase(void) { return flash_erase(sa_page_sector(_sl_page)); }
+bool sl_hw_page_write(const void *data, uint32_t len) {
+  return sa_write_page(_sl_page, data, len);
+}
+#endif
 
 uint16_t sa_hw_flash_kb(void) {
   const uint16_t kb = *(const volatile uint16_t *)0x1FFFF7E0;

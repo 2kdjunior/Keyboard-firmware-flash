@@ -17,6 +17,9 @@
 
 #include "at32f402_405.h"
 #include "tusb.h"
+#if defined(RGB_NUM_LEDS)
+#include "rgb.h"
+#endif
 
 /**
  * @brief Initialize the clock
@@ -448,6 +451,10 @@ void board_error_handler(void) {
 void board_task(void) {
 #if defined(SOUL_AT32_UNIVERSAL)
   board_usb_watch();
+#endif
+#if defined(RGB_NUM_LEDS)
+  // Lighting (Soul AT32 with a light block, src/soul_light.c)
+  rgb_task();
 #endif
 #if defined(SOUL_AT32_VENDOR)
   soul_vendor_task();

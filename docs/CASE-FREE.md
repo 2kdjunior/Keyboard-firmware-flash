@@ -270,10 +270,12 @@ Those need the recovery-mode route (BOOT pad).
 ## What the user loses
 
 - MadLions V2: the stock settings are wiped when the stock firmware switches
-  to its updater (that is how MadLions' updater works). Lights are off under
-  Soul AT32; they come back with the stock firmware.
+  to its updater (that is how MadLions' updater works). Lights stay off under
+  Soul AT32 until the program saves a light block (PROTOCOL.md, "Soul AT32:
+  lighting"); they come back with the stock firmware.
 - RongYuan: the stock keymaps stored at 0x08028800+ are overwritten by Soul's
-  settings area. Calibration is never touched.
+  settings area and light page (up to 0x08031FFF). Calibration is never
+  touched.
 
 ## Checks
 
