@@ -24,6 +24,9 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode);
 // Push-pull pins only: change the level without touching the mode
 void sa_hw_pin_write(uint8_t pin, bool level);
 bool sa_hw_pin_read(uint8_t pin);
+// Push-pull at `level` for ~1 us with interrupts off, read back, floating
+// again: true if the pin followed
+bool sa_hw_drive_test(uint8_t pin, bool level);
 uint16_t sa_hw_adc(uint8_t channel);
 void sa_hw_delay_us(uint32_t us);
 

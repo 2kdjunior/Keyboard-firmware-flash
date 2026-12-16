@@ -18,6 +18,7 @@ typedef struct {
 extern uint8_t pin_mode[96];
 extern int ext[96];
 extern int contention, forbidden, commits;
+extern int drive_tests, brief_fights; // sa_hw_drive_test calls / against ext[]
 extern uint8_t page[SA_PAGE_SIZE], wire_page[SA_PAGE_SIZE];
 extern int finder_polls;
 extern void (*finder_poll_hook)(void);

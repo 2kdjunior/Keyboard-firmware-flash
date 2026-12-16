@@ -1,6 +1,7 @@
 /*
  * The universal finder's pretend boards (fw/tests/finder/fake.c: RongYuan
- * (also behind a switched sensor supply),
+ * (also behind a switched sensor supply, and as the Attack Shark X68 HE
+ * whose multiplexer select only moves push-pull),
  * MadLions V1 / V2, Keychron 74HC164, Wooting 80HE, bank select, a counter
  * without reset, NuPhy, libhmk he16) as AT32F405 keyboards for Soul AT32
  * (src/soul_at32.c, include/soul_at32_hw.h). Used by sa_universal_test.c and
@@ -26,6 +27,7 @@
 #define sw_hw_adc_channels fk_adc_channels
 #define sw_hw_poll fk_poll
 #define sw_hw_find_ram fk_find_ram
+#define sw_hw_drive_test fk_drive_test
 #include "../../../tests/finder/fake.c"
 #undef sw_hw_pin_mode
 #undef sw_hw_pin_write
@@ -37,6 +39,7 @@
 #undef sw_hw_adc_channels
 #undef sw_hw_poll
 #undef sw_hw_find_ram
+#undef sw_hw_drive_test
 
 #include "sa_universal_board.h"
 
@@ -49,6 +52,9 @@ void sa_hw_pin_write(uint8_t pin, bool level) { fk_pin_write(pin, level); }
 bool sa_hw_pin_read(uint8_t pin) { return fk_pin_read(pin); }
 uint16_t sa_hw_adc(uint8_t channel) { return fk_adc(channel); }
 void sa_hw_delay_us(uint32_t us) { fk_delay_us(us); }
+bool sa_hw_drive_test(uint8_t pin, bool level) {
+  return fk_drive_test(pin, level);
+}
 
 const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)ub_page; }
 bool sa_hw_page_erase(void) {
@@ -94,7 +100,7 @@ void sa_hw_finder_poll(void) {
 const board_t *const ub_boards[] = {
     &board_ry,     &board_v2,   &board_keychron, &board_v1,  &board_woot80,
     &board_bank,   &board_noreset, &board_nuphy, &board_he16, &board_rypower,
-    NULL};
+    &board_rydrive, NULL};
 
 const board_t *ub_board(const char *name) {
   for (int i = 0; ub_boards[i]; i++)
@@ -113,10 +119,12 @@ void ub_new(const board_t *b) {
 // Power cycle: the board's own start-up state (a counter without reset at a
 // random step), every pin floating, the pages kept
 void ub_power_cycle(void) {
-  const int c = contention, f = forbidden;
+  const int c = contention, f = forbidden, t = drive_tests, b = brief_fights;
   reset_chip(board);
   contention = c;
   forbidden = f;
+  drive_tests = t;
+  brief_fights = b;
 }
 
 // Pins this board keeps off limits that Soul AT32's own rule allows: what a

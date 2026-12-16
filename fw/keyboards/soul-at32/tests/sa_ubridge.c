@@ -6,7 +6,8 @@
  * (app/tests/at32_finder_check.mjs, app/tests/at32_ui.cjs).
  *
  *   M <board>         new pretend keyboard, blank pages (ry v2 keychron v1
- *                     woot80 bank noreset nuphy he16 rypower) -> OK <name> <keys> <usb>
+ *                     woot80 bank noreset nuphy he16 rypower
+ *                     rydrive) -> OK <name> <keys> <usb>
  *   C <128 hex>       one 64-byte command -> R <128 hex> (byte 0 = 0xFF if
  *                     refused); then the main loop runs once. A finder the
  *                     command started runs here, and while it runs every
@@ -17,7 +18,8 @@
  *   B                 power cycle (the board's own start-up state) -> OK <state>
  *   A                 one scan -> V <value of key 0> ... <key 109>
  *   S                 -> S <driven pin driven> <forbidden pin touched>
- *                        <commits> <finder polls>
+ *                        <commits> <finder polls> <brief fights>
+ *                        <drive tests>
  *   F                 -> F <pins this board keeps off limits, ids < 64>
  */
 #include "sa_universal_board.h"
@@ -154,7 +156,8 @@ static void handle(char *line) {
       printf("\n");
       break;
     case 'S':
-      printf("S %d %d %d %d\n", contention, forbidden, ub_commits, ub_polls);
+      printf("S %d %d %d %d %d %d\n", contention, forbidden, ub_commits,
+             ub_polls, brief_fights, drive_tests);
       break;
     case 'F': {
       uint8_t m[14];

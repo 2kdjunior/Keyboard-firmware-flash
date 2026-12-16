@@ -150,3 +150,38 @@ pin pulsed 12 times each way, threshold 25); watches the awake inputs for 4 s
 answering. Firmware unchanged (Soul AT32 1.7). Tests: at32_wire_ui
 BOARD=rypower 17 (report finds PF7, counter pins float with power on, clock
 shows when pulsed), keychron 12, at32_ui 27.
+
+## 2.15.6: Soul AT32 1.8, select pins held by resistors
+
+Abel's third report (2.15.5, sensors powered via PA8): 9 inputs awake (PA2
+PA6 PA7 PB0 PC0 PC1 PC2 PC4 PC5, ~2400); no pin moved them with weak pulls;
+the select pins sit among pins that read 0 with both pulls even powered (held
+low through resistors). PB12 pulled down raised every input by ~170.
+
+- Drive check: sw_drive_ok (soul_wiring.c) floats the pin, reads its level,
+  drives it push-pull to the other level and back for ~1 us each with
+  interrupts off (sa_hw_drive_test), reading back each time. A pin a
+  stronger driver holds fails and is left alone.
+- Finder, only when the owner allows it (SCAN 5 in[2] bit0, the program asks
+  when the gentle run finds fewer places than the shape has keys): pins that
+  aren't floating, have no ADC channel (could be a multiplexer output) and
+  pass the drive check become push-pull candidates idling at their resistor's
+  level. A scan using them gets SOULWIRE src.flags SW_SRCF_DRIVEN: always
+  walked push-pull, proved at every start with sw_prove (weak probe, or the
+  drive check for DRIVEN scans). Op 8 can't switch DRIVEN on. SCAN 6 out[63]
+  = drive-checked pins used; INFO byte 25 = 1.
+- uniform_shift: a pin that moves every live input the same way by about the
+  same amount (> 2x noise threshold) is a supply/reference change, not a
+  select (PB12 on the X68).
+- sw_find floats every usable pin first (an earlier run may have left the
+  power switch on, so it was never found again).
+- Program: asks once, in plain words, before letting Soul drive pins.
+- Tests: pretend board rydrive (X68 copy: PA8 power, nine 8:1 muxes selected
+  by PC6-PC8 held low by resistors, 17 held decoys, PB12 shift; 68 keys):
+  weak run 9 sites, drive run 1 binary stage PC6-8 + PA8 weak hold, 72 sites,
+  68/68 keys, 0 brief fights. finder 1186, sa_universal 803, sa_host_test
+  334, at32_wire_ui rydrive 16 / keychron 15 / rypower 19, at32_ui 27,
+  finder_check 154, RongYuan emulator 82, MadLions V2 49. Safety review by a
+  separate agent: 5 hardening points applied (no ADC pins as drive
+  candidates, op 8 guard, DRIVEN scans never walked weak, flag set after the
+  busy check, stricter uniform_shift).

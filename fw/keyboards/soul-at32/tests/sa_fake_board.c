@@ -68,6 +68,25 @@ bool sa_hw_pin_read(uint8_t p) {
   return level(p);
 }
 
+// A microsecond push-pull pulse, read back, float: does the pin follow?
+// Against a level something else drives it is a brief fight (counted)
+int drive_tests, brief_fights;
+bool sa_hw_drive_test(uint8_t p, bool lv) {
+  if (forbidden_pin(p))
+    forbidden++;
+  drive_tests++;
+  bool follows = true;
+  if (ext[p] >= 0) {
+    brief_fights++;
+    follows = ext[p] == (int)lv;
+  }
+  pin_mode[p] = lv ? SA_MODE_HIGH : SA_MODE_LOW;
+  model->changed();
+  pin_mode[p] = SA_MODE_FLOAT;
+  model->changed();
+  return follows;
+}
+
 uint16_t sa_hw_adc(uint8_t ch) { return model->adc(ch); }
 void sa_hw_delay_us(uint32_t us) { now_us += us; }
 const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)page; }
@@ -183,6 +202,7 @@ void reset_chip(const model_t *m) {
       ext[pin[v2_inputs[i]]] = 1;
     }
   contention = forbidden = 0;
+  drive_tests = brief_fights = 0;
   memset(page, 0xFF, sizeof(page));
   memset(wire_page, 0xFF, sizeof(wire_page));
   commits = 0;

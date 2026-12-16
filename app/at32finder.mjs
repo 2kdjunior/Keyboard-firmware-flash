@@ -27,7 +27,7 @@ import {
   CMD, FLAG, MODE, SA, REASON, USB_PORT, ADC_PIN, adcChannelOf, addrStates, encodeBlock, encodeScan,
   planSites, siteCount, siteStep, pinName, WIRE_SCAN,
 } from "./at32block.mjs";
-import { decodeWire, describeWire, valueModeOf, withKeys, PHASE, SW, SW_REASON } from "./at32wire.mjs";
+import { decodeWire, describeWire, numSites, valueModeOf, withKeys, PHASE, SW, SW_REASON } from "./at32wire.mjs";
 import { keyPos, KEYCODE } from "./at32layouts.mjs";
 
 export class FinderError extends Error {}
@@ -147,9 +147,12 @@ export class At32Finder {
   //--------------------------------------------------------------------
   // 1 + 2: look at the pins, find the sensors and the pins that step them
   //--------------------------------------------------------------------
-  async discover(progress = () => {}, { engine = this.engine } = {}) {
+  // drive: let the universal finder drive pins push-pull that pass its drive
+  // check (select pins held low by resistors). With drive the quick finder,
+  // which already refused this board, is skipped.
+  async discover(progress = () => {}, { engine = this.engine, drive = false } = {}) {
     this.wire = null;
-    if (engine === "wire") return this.discoverWire(progress);
+    if (engine === "wire" || (drive && engine !== "old")) return this.discoverWire(progress, { drive });
     try {
       return await this.discoverSimple(progress);
     } catch (e) {
@@ -236,14 +239,23 @@ export class At32Finder {
   //--------------------------------------------------------------------
   // 1 + 2, universal: the firmware learns the scan on the keyboard
   //--------------------------------------------------------------------
-  async discoverWire(progress = () => {}) {
+  async discoverWire(progress = () => {}, { drive = false } = {}) {
     const info = await this.info();
     this.infoCache = info;
     if (info.state === 1) throw new FinderError("This keyboard is already set up. Forget its wiring first.");
     if (!info.universal) throw new FinderError("This Soul AT32 has no universal finder yet. Update Soul AT32, then run the key finder again.");
     const mask = new Array(14).fill(0);
     for (const p of this.forbidden) if (p >= 0 && p < 112) mask[p >> 3] |= 1 << (p & 7);
-    const go = await this.kb.cmd(CMD.SCAN, 5, 0, mask);
+    // in[2] bit0: pins that pass the drive check may be driven push-pull
+    this.log(`universal finder: ${drive ? "driving checked pins allowed" : "weak pulls only"}`);
+    let go;
+    try {
+      go = await this.kb.cmd(CMD.SCAN, 5, drive ? 1 : 0, mask);
+    } catch (e) {
+      // Soul AT32 before the drive check refuses any flag
+      if (drive) throw new FinderError("This Soul AT32 cannot drive the select pins yet. Update Soul AT32, then run the key finder again. Nothing was written.");
+      throw e;
+    }
     if (go[1]) throw new FinderError(`The keyboard did not start the finder: ${REASON[go[1]] || go[1]}.`);
     // Hands off while it runs (a few seconds); it answers how far it is
     const span = [0, [0.05, 0.1], [0.15, 0.35], [0.5, 0.35], [0.85, 0.1], null, [0.95, 0]];
@@ -260,7 +272,10 @@ export class At32Finder {
     const why = new TextDecoder().decode(st.slice(15, 63)).replace(/\0.*$/s, "");
     if (st[1] !== 3) {
       const first = this.firstRefusal ? ` (${this.firstRefusal})` : "";
-      throw new FinderError(`Neither finder could work out how this board's keys are wired${first}. ${why || "No sensor ever gave a reading."}. Nothing was written.`);
+      const err = new FinderError(`Neither finder could work out how this board's keys are wired${first}. ${why || "No sensor ever gave a reading."}. Nothing was written.`);
+      err.wireFailed = true;
+      err.drive = drive;
+      throw err;
     }
     // What it learnt (stages, holds, inputs; no keys yet)
     const parts = [];
@@ -277,14 +292,15 @@ export class At32Finder {
     if (!w) throw new FinderError("The keyboard sent back a damaged result. Nothing was written.");
     this.wire = w;
     this.plan = null;
-    this.log(`universal finder: ${describeWire(w, pinName)}; ${st[14]} floating pins`);
+    const sites = numSites(w), driven = st[63] || 0;
+    this.log(`universal finder: ${describeWire(w, pinName)}; ${st[14]} floating pins; ${sites} places; ${driven} drive-checked pins used`);
     progress("Checking the scan", 0.97);
     const n = await this.useWire(true);
     this.sites = [...Array(n).keys()];
     await this.baseline(8);
     this.reference = await this.values(1);
     progress("Ready for key presses", 1);
-    return { wire: w, sensors: w.src.ch, controls: st[14], info, text: describeWire(w, pinName), engine: "wire" };
+    return { wire: w, sensors: w.src.ch, controls: st[14], info, text: describeWire(w, pinName), engine: "wire", sites, driven, drive };
   }
 
   // Scan the working SOULWIRE block with the plan commands: weak pulls, or

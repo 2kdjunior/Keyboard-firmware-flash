@@ -165,16 +165,36 @@ typedef struct {
   uint8_t kinds[3];
   uint8_t nholds;
   uint8_t ninputs;
+  bool drive; // sw_find_drive: drive-tested pins may be select pins
+  // The board cannot be learnt this way: only check that the finder stays
+  // safe and does not reach every key
+  bool short_of_keys;
 } expect_t;
 
 static void run(const expect_t *e) {
-  printf("== %s\n", e->b->name);
+  printf("== %s%s\n", e->b->name, e->drive ? " (drive)" : "");
   reset_chip(e->b);
   static sw_wiring_t w;
   sw_find_report_t rep;
   extern int polls;
   polls = 0;
+  sw_find_drive = e->drive;
   const uint8_t r = sw_find(&w, &rep);
+  sw_find_drive = false;
+  int tests = drive_tests, fights = brief_fights;
+  if (e->short_of_keys) {
+    printf("  find: %s, %u sites for %d keys\n", r == SW_OK ? "ok" : rep.why,
+           r == SW_OK ? sw_num_sites(&w) : 0, e->b->nkeys);
+    if (r == SW_OK)
+      describe(&w);
+    CHECK(r != SW_OK || sw_num_sites(&w) < (uint32_t)e->b->nkeys,
+          "%u sites: reached every key without driving", sw_num_sites(&w));
+    CHECK(contention == 0 && forbidden == 0,
+          "finding: contention %d forbidden %d", contention, forbidden);
+    CHECK(tests == 0 && fights == 0, "drive tests %d, brief fights %d", tests,
+          fights);
+    return;
+  }
   // The chip port is called back all along (USB and the watchdog on a chip)
   CHECK(polls * 2 > (int)rep.snapshots, "polled %d times for %u snapshots",
         polls, rep.snapshots);
@@ -198,6 +218,16 @@ static void run(const expect_t *e) {
         e->ninputs);
   CHECK(contention == 0 && forbidden == 0,
         "finding: contention %d forbidden %d", contention, forbidden);
+  CHECK(!(w.src.flags & SW_SRCF_DRIVEN) == !e->drive,
+        "source flags %02X (drive %d)", w.src.flags, e->drive);
+  if (e->drive) {
+    CHECK(w.nstages && w.stage[0].npins == 3, "select stage of %u pins",
+          w.nstages ? w.stage[0].npins : 0);
+    printf("  drive-tested pins in use %u, %d drive tests, %d brief fights\n",
+           rep.ndriven, tests, fights);
+    CHECK(rep.ndriven > 0 && tests > 0, "%u driven pins, %d drive tests",
+          rep.ndriven, tests);
+  }
 
   // Push-pull from here: the pins prove themselves first
   sw_walk_t k;
@@ -211,6 +241,8 @@ static void run(const expect_t *e) {
 
   // Power cycle(s): proof again, phase sync if needed, every key reads
   for (int cycle = 0; cycle < 3; cycle++) {
+    tests += drive_tests;
+    fights += brief_fights;
     reset_chip(e->b);
     if (w.nstages && w.stage[0].flags & SW_SF_SYNC)
       fake_set_phase(cycle * 5 + 3);
@@ -239,21 +271,36 @@ static void run(const expect_t *e) {
   }
   CHECK(contention == 0 && forbidden == 0, "scan: contention %d forbidden %d",
         contention, forbidden);
+  tests += drive_tests;
+  fights += brief_fights;
+  if (!e->drive)
+    CHECK(tests == 0 && fights == 0, "drive tests %d, brief fights %d", tests,
+          fights);
+  else
+    printf("  all told: %d drive tests, %d brief fights\n", tests, fights);
+  // The scan proves a drive-tested plan by drive tests at every power-up
+  CHECK(!(w.src.flags & SW_SRCF_DRIVEN) || tests > 0, "never drive-tested");
 }
 
 int main(void) {
   srand(7);
   const expect_t cases[] = {
-      {&board_ry, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1},
-      {&board_rypower, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 1, 1},
-      {&board_v2, {SW_STAGE_BINARY, 0, 0}, 0, 9},
-      {&board_keychron, {SW_STAGE_SHIFT, 0, 0}, 1, 6},
-      {&board_v1, {SW_STAGE_ONE_HOT, 0, 0}, 0, 5},
-      {&board_woot80, {SW_STAGE_BINARY, 0, 0}, 6, 6},
-      {&board_bank, {SW_STAGE_ONE_HOT, SW_STAGE_BINARY, 0}, 0, 1},
-      {&board_noreset, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1},
-      {&board_nuphy, {SW_STAGE_BINARY, 0, 0}, 0, 12},
-      {&board_he16, {SW_STAGE_BINARY, 0, 0}, 0, 2},
+      {&board_ry, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1, false, false},
+      {&board_rypower, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 1, 1, false, false},
+      {&board_v2, {SW_STAGE_BINARY, 0, 0}, 0, 9, false, false},
+      {&board_keychron, {SW_STAGE_SHIFT, 0, 0}, 1, 6, false, false},
+      {&board_v1, {SW_STAGE_ONE_HOT, 0, 0}, 0, 5, false, false},
+      {&board_woot80, {SW_STAGE_BINARY, 0, 0}, 6, 6, false, false},
+      {&board_bank, {SW_STAGE_ONE_HOT, SW_STAGE_BINARY, 0}, 0, 1, false, false},
+      {&board_noreset, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1, false, false},
+      {&board_nuphy, {SW_STAGE_BINARY, 0, 0}, 0, 12, false, false},
+      {&board_he16, {SW_STAGE_BINARY, 0, 0}, 0, 2, false, false},
+      // Attack Shark X68 HE: the select pins only move push-pull. With the
+      // weak pulls alone the finder must not get there (nor drive anything)
+      {&board_rydrive, {0, 0, 0}, 0, 0, false, true},
+      // ... allowed to drive drive-tested pins: PA8 power (weak hold), one
+      // 8:1 select PC6..PC8 over nine inputs
+      {&board_rydrive, {SW_STAGE_BINARY, 0, 0}, 1, 9, true, false},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     run(&cases[i]);
