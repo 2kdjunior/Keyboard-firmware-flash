@@ -184,6 +184,12 @@ static volatile uint16_t adc_values[NUM_KEYS];
 // Finished frames (every key read once more) and when the last one finished
 static volatile uint32_t adc_frame_count = 0;
 static volatile uint32_t adc_frame_cycles = 0;
+#if ADC_NUM_MUX_INPUTS > 0
+// Per column: conversions so far and when the last one went in
+#define ADC_MAX_COLUMNS 16
+static volatile uint32_t adc_column_seq[ADC_MAX_COLUMNS];
+static volatile uint32_t adc_column_cycles[ADC_MAX_COLUMNS];
+#endif
 
 void analog_init(void) {
   ADC_ChannelConfTypeDef channel_config = {0};
@@ -330,6 +336,50 @@ uint32_t analog_frame_count(void) { return adc_frame_count; }
 
 uint32_t analog_frame_cycles(void) { return adc_frame_cycles; }
 
+uint32_t analog_num_columns(void) {
+#if ADC_NUM_MUX_INPUTS > 0 && ADC_NUM_RAW_INPUTS == 0
+  return MUX_STATES <= ADC_MAX_COLUMNS ? MUX_STATES : 0;
+#else
+  // Raw inputs are read with every column: whole frames only
+  return 0;
+#endif
+}
+
+uint32_t analog_column_keys(uint32_t column, uint8_t *keys) {
+  uint32_t n = 0;
+#if ADC_NUM_MUX_INPUTS > 0
+  if (column >= MUX_STATES)
+    return 0;
+  for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++) {
+    const uint16_t key = MUX_KEY(column, i);
+    if (key && key <= NUM_KEYS && n < NUM_KEYS)
+      keys[n++] = (uint8_t)(key - 1);
+  }
+#else
+  (void)column;
+  (void)keys;
+#endif
+  return n;
+}
+
+uint32_t analog_column_seq(uint32_t column) {
+#if ADC_NUM_MUX_INPUTS > 0
+  return column < ADC_MAX_COLUMNS ? adc_column_seq[column] : 0;
+#else
+  (void)column;
+  return 0;
+#endif
+}
+
+uint32_t analog_column_cycles(uint32_t column) {
+#if ADC_NUM_MUX_INPUTS > 0
+  return column < ADC_MAX_COLUMNS ? adc_column_cycles[column] : 0;
+#else
+  (void)column;
+  return 0;
+#endif
+}
+
 /**
  * @brief Count a finished frame (called from the ADC interrupt)
  *
@@ -381,6 +431,12 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
 #endif
 
 #if ADC_NUM_MUX_INPUTS > 0
+    // This column's readings are in: the matrix may work on its keys now
+    if (current_mux_channel < ADC_MAX_COLUMNS) {
+      adc_column_cycles[current_mux_channel] = board_cycle_count();
+      adc_column_seq[current_mux_channel] =
+          adc_column_seq[current_mux_channel] + 1;
+    }
     current_mux_channel = (uint8_t)((current_mux_channel + 1) % MUX_STATES);
     // We initialize all the ADC values when we have gone through all the
     // multiplexer input channels.

@@ -142,7 +142,7 @@
   },
   "calibration": {
     "initial_rest_value": 4095,
-    "initial_bottom_out_threshold": 650
+    "initial_bottom_out_threshold": 740
   },
   "layout": {
     "keymap": [

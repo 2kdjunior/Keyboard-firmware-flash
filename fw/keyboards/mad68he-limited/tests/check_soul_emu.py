@@ -148,6 +148,8 @@ now = [0]
 b.calls[S["layout_register"]] = lambda bd: events.append((now[0], "+", bd.reg(UC_ARM_REG_R1)))
 b.calls[S["layout_unregister"]] = lambda bd: events.append((now[0], "-", bd.reg(UC_ARM_REG_R1)))
 T_US = [10_000_000]
+# The spike gate's last two raw readings (2.08), when the build has it
+GATE = [S[n] for n in ("raw_prev", "raw_prev2") if n in S]
 
 
 def step(travel: dict, dt_us=250):
@@ -158,6 +160,8 @@ def step(travel: dict, dt_us=250):
         adc = REST + int(800 * travel.get(k, 0.0))
         b.uc.mem_write(S["adc_values"] + 2 * k, struct.pack("<H", 4095 - adc))
         b.uc.mem_write(S["key_matrix"] + k * KS, struct.pack("<H", adc))  # EMA settled
+        for gate in GATE:                   # (2.08) and the spike gate on the same line
+            b.uc.mem_write(gate + 2 * k, struct.pack("<H", adc))
     b.shadow[0xE0001004] = (T_US[0] * (F_CPU // 1_000_000)) & 0xFFFFFFFF
     b.w32(S["uwTick"], T_US[0] // 1000)
     b.run(S["matrix_scan"], count=2_000_000, reset_sp=False)
