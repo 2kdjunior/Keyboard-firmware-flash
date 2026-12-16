@@ -67,7 +67,8 @@ def check_image(image: bytes, app_base: int, max_image: int) -> None:
 
 
 def default_ldscript(driver: str) -> str:
-    return {"stm32f405xx": "stm32f405xg.ld", "at32f405xx": "at32f405xc.ld"}[driver]
+    return {"stm32f405xx": "stm32f405xg.ld", "stm32f446xx": "stm32f446retx.ld", "stm32f401xx": "stm32f401xe.ld",
+            "at32f405xx": "at32f405xc.ld"}[driver]
 
 
 def board_container(board: str) -> dict:

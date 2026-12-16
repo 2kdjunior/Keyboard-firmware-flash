@@ -231,14 +231,23 @@ def main() -> None:
     sdk_srcs: list[Path] = []
     asm: list[Path] = []
 
-    if driver == "stm32f405xx":
+    # STM32F4 drivers: CMSIS device define, core clock, startup file.
+    # stm32f401xx is built for the F401xE (512 KB flash, 96 KB RAM) at 84 MHz;
+    # the same image runs on an F411xE, which is a superset of it.
+    stm32f4 = {
+        "stm32f405xx": ("STM32F405xx", 168000000, "startup_stm32f405xx.s"),
+        "stm32f446xx": ("STM32F446xx", 180000000, "startup_stm32f446xx.s"),
+        "stm32f401xx": ("STM32F401xE", 84000000, "startup_stm32f401xe.s"),
+    }
+    if driver in stm32f4:
+        dev, f_cpu, startup = stm32f4[driver]
         hal = deps / "stm32f4xx-hal-driver"
         cdev = deps / "cmsis-device-f4"
         conf = obj_dir / "conf"
         conf.mkdir()
         shutil.copy(hal / "Inc" / "stm32f4xx_hal_conf_template.h", conf / "stm32f4xx_hal_conf.h")
         inc += [f"-I{conf}", f"-I{hal / 'Inc'}", f"-I{cdev / 'Include'}", f"-I{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}"]
-        defs = ["-DSTM32F405xx", "-DUSE_HAL_DRIVER", "-DF_CPU=168000000L"]
+        defs = [f"-D{dev}", "-DUSE_HAL_DRIVER", f"-DF_CPU={f_cpu}L"]
         sdk_srcs += [p for p in sorted((hal / "Src").glob("*.c")) if "template" not in p.name]
         # The template forces VECT_TAB_OFFSET to 0, which would leave the
         # vector table on the vendor bootloader's (caught by the emulator
@@ -249,7 +258,7 @@ def main() -> None:
         sysfile = sysfile.replace(forced, "#ifndef VECT_TAB_OFFSET\n" + forced + "\n#endif")
         (conf / "system_stm32f4xx.c").write_text(sysfile)
         sdk_srcs += [conf / "system_stm32f4xx.c"]
-        asm += [cdev / "Source" / "Templates" / "gcc" / "startup_stm32f405xx.s"]
+        asm += [cdev / "Source" / "Templates" / "gcc" / startup]
     elif driver == "at32f405xx":
         lib = deps / "at32lib" / "libraries"
         inc += [f"-I{lib / 'drivers' / 'inc'}", f"-I{lib / 'cmsis' / 'cm4' / 'core_support'}",

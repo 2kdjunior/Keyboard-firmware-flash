@@ -269,3 +269,25 @@ STM32F405XX = Driver(
         adc=STM32F446XX.metadata.adc,
     ),
 )
+
+# STM32F401xE (512 KB flash, 96 KB RAM, 84 MHz), the chip of many
+# Keychron-class boards; an STM32F411xE runs the same image. Factory ROM DFU
+# bootloader at 0x1FFF0000 (BOOT0 or the RAM flag), firmware from 0x08000000.
+# Same flash sectors and ADC1 inputs as the STM32F446.
+STM32F401XX = Driver(
+    platformio=PlatformIO(
+        board="blackpill_f401ce",
+        ldscript="stm32f401xe.ld",
+        framework="stm32cube",
+        platform="ststm32",
+    ),
+    tinyusb=TinyUSB(mcu="stm32f4"),
+    metadata=Metadata(
+        bootloader=Bootloader(
+            address=0x1FFF0000,
+            magic=0xDEADBEEF,
+        ),
+        flash=STM32F446XX.metadata.flash,
+        adc=STM32F446XX.metadata.adc,
+    ),
+)
