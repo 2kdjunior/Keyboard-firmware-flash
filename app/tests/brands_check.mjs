@@ -38,6 +38,22 @@ ok(id(0x3151, 0x5030).status === "casefree" && id(0x3151, 0x5030).casefree && /R
 ok(id(0x3151, 0x502a).updater && id(0x3151, 0x502a).status === "casefree", "RongYuan update mode 3151:502A known");
 ok(id(0x3151, 0x4035).status === "no", "RongYuan YiChip board: no");
 ok(id(0x3151, 0x9999).status === "no" && id(0x3151, 0x9999).kind === "other", "unknown RongYuan product: listed, not supported");
+// RongYuan: every listed model's USB ID is known; the chip is told by model number, not by these IDs
+{
+  const { RY_MODELS } = await import("../ry_models.mjs");
+  const miss = RY_MODELS.filter((m) => !["casefree", "recovery"].includes(id(m[1], m[2]).status) || id(m[1], m[2]).kind !== "other");
+  ok(miss.length === 0, `all ${RY_MODELS.length} RongYuan RY5088 models' USB IDs are on the list (${miss.map((m) => m[0]).join(",")})`);
+}
+ok(id(0x3151, 0x502e).casefree && id(0x3151, 0x5025).casefree && id(0x3151, 0x5054).casefree, "RongYuan 3151:502E / 5025 / 5054 (FUN60 2299, Ajazz, VGN): checked by model number");
+ok(id(0x3151, 0x5056).status === "no" && id(0x3151, 0x504c).status === "no" && /ry6602/.test(id(0x3151, 0x5056).chip), "RongYuan's own ry6602 / ry6609 boards (3151:5056 / 504C): no");
+ok(id(0x3151, 0x4015).status === "no" && id(0x3151, 0x5002).status === "no", "RongYuan YiChip 3151:4015 / 5002: no");
+ok(["9016", "9007", "9008"].every((p) => { const r = id(0x39ab, parseInt(p, 16)); return r.status === "recovery" && r.ryCheck && !r.casefree && /not confirmed/.test(r.note); }), "39AB:9016 / 9007 / 9008: recovery only, update mode not confirmed (said on the card)");
+ok(id(0x046a, 0x012d).name === "Cherry Xtrfy MX 8.2 Pro TMR" && id(0x046a, 0x0141).status === "recovery" && !id(0x046a, 0x012d).casefree, "Cherry Xtrfy MX 8.2 Pro TMR / K5 Pro TMR (046A): recovery");
+ok(id(0x0db0, 0x32c0).name === "MSI STRIKE 700 HE" && id(0x0db0, 0xebbe).status === "recovery", "MSI STRIKE 700 HE (0DB0:32C0 / EBBE): recovery");
+ok(id(0x391d, 0x2001).status === "recovery" && /VGN/.test(id(0x391d, 0x2001).name), "VGN Neon75 (391D:2001): recovery");
+ok(id(0x379a, 0x1803).status === "recovery" && id(0x379a, 0x1805).status === "no", "Hator 379A:1803 RongYuan AT32: recovery; 1805 YiChip: no");
+ok([[0x046a, 0x0011], [0x0db0, 0x7c56], [0x391d, 0x1001], [0x046a, 0x012e]].every(([v, p]) => id(v, p).kind === "none"), "other Cherry / MSI / VGN products (mice, motherboards) are not listed");
+ok([0x046a, 0x0db0, 0x391d].every((v) => KNOWN_VIDS.includes(v)), "the Windows program asks for Cherry, MSI and VGN IDs");
 ok(id(0x3434, 0x0b60).name === "Keychron Q6 HE ANSI" && id(0x3434, 0x0b60).status === "romdfu", "Keychron Q6 HE ANSI: update mode, no case opening (beta)");
 ok(OTHER_BOARDS.filter((b) => b.status === "romdfu" && (b.vid === 0x3434 || b.vid === 0x362d)).length === 35, "35 Keychron / Lemokey HE variants in the update-mode route");
 ok(id(0x362d, 0x0612).name === "Lemokey P1 HE JIS" && id(0x362d, 0x0612).status === "romdfu", "Lemokey P1 HE JIS: update mode");

@@ -15,11 +15,13 @@ const ORIGIN = "app://soul";
 // and FuryCube boards: the page acts only on the NuPhy Air75 HE, 19F5:6120 and
 // its update mode 19F5:6F10 (app/nuphy.mjs).
 // Keep in step with KNOWN_VIDS in app/devices.mjs (app/tests/brands_check.mjs checks it).
+// 0x046a (Cherry), 0x0db0 (MSI) and 0x391d (VGN): the page lists only their
+// RongYuan-made keyboards, by exact product ID.
 // 0x31e3 (Wooting) is by vendor, so it covers the 80HE (31E3:1400) and its
 // update mode (31E3:140F) that app/wooting.mjs writes through.
 const VENDORS = new Set([0x373b, 0x1209, 0x31e3, 0x3151, 0x39ab, 0x38ee, 0x374a, 0x379a, 0x2e3c, 0x3434, 0x362d, 0x0c45, 0x38a6, 0x372e, 0x314b, 0x1ca2, 0x1ca5, 0x1a81, 0x352d, 0x19f5,
   0x0416, 0x1fc9, 0x28e9, 0x1038, 0x1532, 0x1b1c, 0x046d, 0x342d, 0x3794, 0x0b05, 0x03f0,
-  0x30fa, 0x1ca6, 0x36a7, 0x1ca3, 0x1c4f, 0x3837, 0x41e4]);
+  0x30fa, 0x1ca6, 0x36a7, 0x1ca3, 0x1c4f, 0x3837, 0x41e4, 0x046a, 0x0db0, 0x391d]);
 
 // Chip recovery modes (USB DFU in the chip's ROM) the program may use over WebUSB
 // Keep in step with ROM_DFU in app/dfu.mjs (app/tests/keychron_ui.cjs checks it)

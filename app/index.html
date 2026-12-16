@@ -1881,20 +1881,22 @@ function supportedList() {
   $("supported").innerHTML = [
     ["Supported now", groups.ready],
     ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
-    ["No case opening (Soul AT32 through the maker's own updater, the key finder learns the wiring)", [...uniq(groups.casefree), "the 34 RongYuan models whose stock firmware RongYuan's server has: MonsGeek FUN60 (all), Attack Shark X65HE / X68 MAX, VKMS MAG75, Akko MOD007S V3 HE / TAC75 HE, Hator, TITAN68HE / TITAN60 and more (the card checks the model)"]],
-    ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every other RongYuan Hall effect board: most Attack Shark HE, MonsGeek M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and more", "AULA WIN 60 / 68 HE (standard) and Redragon K673 / K686 / K617 HE / K552-M (Witmod board, probably an Artery chip: the recovery card confirms it)"]],
+    ["No case opening (Soul AT32 through the maker's own updater, the key finder learns the wiring)", [...uniq(groups.casefree), "the 25 RongYuan models on RongYuan's own USB ID whose stock firmware RongYuan's server has: MonsGeek FUN60 (all), Attack Shark X65HE / X68 MAX, VKMS MAG75 Max, Akko MOD007S V3 HE / TAC75 HE, TITAN68HE / TITAN60 and more (the card checks the model)", "any other RongYuan Artery model when the maker sent you its update file (ry_upgrade)"]],
+    ["No case opening, beta (a Soul build made for the board, not yet run on a real one)", ["Wooting 80HE (through Wooting's own bootloader)", "NuPhy Air75 HE (through NuPhy's own update mode)", "Keychron Q0-Q6, Q12 and K2-K10 HE, Lemokey L1 and P1-P3 HE (through the chip's own update mode)"]],
+    ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every other RongYuan Hall effect board on an Artery chip: most Attack Shark HE, MonsGeek M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and more", "RongYuan boards under their brand's own USB ID: Attack Shark X68 HE V2 / X83 HE (39AB), Cherry Xtrfy MX 8.2 Pro TMR / K5 Pro TMR, MSI STRIKE 700 HE, VGN Neon75, Hator Skyfall MAG", "AULA WIN 60 / 68 HE (standard) and Redragon K673 / K686 / K617 HE / K552-M (Witmod board, probably an Artery chip: the recovery card confirms it)"]],
     ["MadLions boards on a RISC-V chip, possible later (Soul needs a port to that chip first)", later],
-    ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "ATK68 V2 (a WCH RISC-V chip)", "Keychron Q0-Q6, Q12 and K2-K10 HE", "Lemokey L1 and P1-P3 HE", "AULA WIN 60 / 68 HE PRO / MAX (a WCH RISC-V chip)", "DrunkDeer A75 Ultra / A75 Master (an NXP LPC55 chip)",
+    ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "ATK68 V2 (a WCH RISC-V chip)", "Wooting 60HE+ (Wooting's bootloader route is proven, the Soul build isn't made yet)", "NuPhy Air60 HE (same chip as the Air75 HE, wiring not known yet)", "AULA WIN 60 / 68 HE PRO / MAX (a WCH RISC-V chip)", "DrunkDeer A75 Ultra / A75 Master (an NXP LPC55 chip)",
       "MelGeek MADE68 Pro / Air, Real67 (an HPMicro RISC-V chip: a large new port, and the case opened once)"]],
-    ["Needs a closer look first", ["AULA HERO HE, FURYCUBE M68HE v2 / M35HE, IPI, Royal Kludge RK68 HE / RK-C60 / R75 Pro, Redragon K709PLB and Akko TAC75 HE (BY) (Bytech board, a Geehy APM32F405-class chip: very likely no case opening, needs one recording of the maker's updater)", "AULA HERO 68 HE PRO / ULTRA", "newer DrunkDeer boards", "NuPhy Air75 HE",
+    ["Needs a closer look first", ["AULA HERO HE, FURYCUBE M68HE v2 / M35HE, IPI, Royal Kludge RK68 HE / RK-C60 / R75 Pro, Redragon K709PLB and Akko TAC75 HE (BY) (Bytech board, a Geehy APM32F405-class chip: very likely no case opening, needs one recording of the maker's updater)", "AULA HERO 68 HE PRO / ULTRA", "newer DrunkDeer boards",
       "SparkLink boards: AULA AG75, GravaStar Mercury V75, Everglide SU75, Weikav EG75 HE, IROK, WLMOUSE Ying75, Chilkey Slice75 HE, EWEADN (chip not known yet)",
       "MCHOSE Mix 87 III, Ace 68 III / Air III / Turbo 8K, Ace 75 8K (an ARM chip, model not known)",
-      "SteelSeries Apex Pro TKL (2023 / Gen 3) and Apex Pro (maybe through SteelSeries GG's own updater)", "Corsair K70 MAX (most likely an NXP LPC55 chip), K70 PRO TKL and VANGUARD PRO 96", "Pulsar PCMK 2 HE (its updater is a UF2 drive)", "MadLions MAD60 Light / MAD68 Light (older revisions), MAD Smart, Titan68 Turbo and MAD68 V2 Dual"]],
-    ["Not possible", ["ATK EDGE, RS6, RS7 V2 / Turbo, 68 RX, Hex80 and the first ATK68 / ATK75", "AULA MINI 60 HE and F75 HE, Fantech ATOM HE68, Langtu BOOM68 and Red Square Alumix Yotei (Sonix chip)", "Wooting",
+      "SteelSeries Apex Pro TKL (2023 / Gen 3) and Apex Pro (maybe through SteelSeries GG's own updater)", "Corsair K70 MAX (most likely an NXP LPC55 chip), K70 PRO TKL and VANGUARD PRO 96", "Pulsar PCMK 2 HE (its updater is a UF2 drive)", "Wooting 60HE (ARM), Two HE (ARM), UwU", "MadLions MAD60 Light / MAD68 Light (older revisions), MAD Smart, Titan68 Turbo and MAD68 V2 Dual"]],
+    ["Not possible", ["ATK EDGE, RS6, RS7 V2 / Turbo, 68 RX, Hex80 and the first ATK68 / ATK75", "AULA MINI 60 HE and F75 HE, Fantech ATOM HE68, Langtu BOOM68 and Red Square Alumix Yotei (Sonix chip)", "Wooting 60HE v2 and 80HE+ (signed updates) and the older AVR Wootings",
       "IROK ND75 HE, E-YOOSO HZ-94 and the wired 8K AJAZZ AK820 MAX HE (Nuvoton chip on Witmod's board)",
       "DrunkDeer A75 / A75 Pro / G60 / G65 / G75 (encrypted updates)", "Razer Huntsman V3 Pro (not possible yet)", "SteelSeries Apex Pro Mini (only by erasing the stock firmware for good)",
       "Glorious GMMK 3 HE (YiChip chip)", "Logitech PRO X TKL RAPID and ASUS ROG Azoth 96 HE / Falcata (Nordic radio chip, locked updates)",
-      "MCHOSE Jet 75, Ace 68 / Ace 60 (first versions), Ace 68 GT and FuryCube M30HE (WCH RISC-V chip)", "Meletrix Zoom65 V3 HE and BOOG75 (two chips)",
+      "MCHOSE Jet 75, Ace 68 / Ace 60 (first versions), Ace 68 GT, FuryCube M30HE and NuPhy Halo65 / Field75 HE (WCH RISC-V chip)", "Meletrix Zoom65 V3 HE and BOOG75 (two chips)",
+      "RongYuan boards on YiChip or RongYuan's own ry6602 / ry6609 chips (Attack Shark K86 HE, X85 Pro, R86 / R96 Ultra, M86, ...)",
       "ASUS ROG Falchion Ace HFX, Endgame Gear, HyperX (chip not known, treated as locked)"]],
   ].filter(([, l]) => l.length).map(([t, l]) => `<p class="note" style="margin:0 0 6px"><b style="color:var(--text)">${t}:</b> ${uniq(l).join(", ")}</p>`).join("") +
     `<p class="note" style="margin:0">Plug any of these in and press Check again: the card says what each one needs.</p>`;
@@ -1996,7 +1998,7 @@ async function scan() {
     });
     const bootSteps = "Unplug it, open the case, hold the chip's BOOT pad to 3.3 V while plugging it back in, and the recovery card shows up here (the guide shows how).";
     if (cf?.recovery) div.querySelector(".st").textContent = cf.state + " " + bootSteps;
-    else if (k.status === "recovery" && k.kind !== "soul") div.querySelector(".st").textContent = STATUS_TEXT.recovery + ". " + bootSteps;
+    else if (!cf && k.status === "recovery" && k.kind !== "soul") div.querySelector(".st").textContent = STATUS_TEXT.recovery + ". " + bootSteps;
     box.appendChild(div);
     if (k.kind === "stock" && k.status === "ready" && !stockTried.has(k.productId)) {
       stockTried.add(k.productId);

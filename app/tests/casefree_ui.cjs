@@ -8,6 +8,16 @@
 //     through RongYuan's updater -> put the stock firmware back.
 //  C. MonsGeek M1 V5 TMR (model 2247, no stock image on the server): no
 //     case-free install, the card says why.
+//  D. MonsGeek M1 V5 TMR (model 2949, no stock image on the server) with the
+//     maker's update file (a pretend ry_upgrade zip from make_ry_packages.py):
+//     another model's package is refused, the right one becomes the stock
+//     copy -> install Soul AT32 -> put that stock firmware back.
+//  E. A board on RongYuan's own ry6602 chip (model 4039, 3151:502D): only
+//     its model number is asked, then nothing is offered.
+//  F. Attack Shark X68 HE V2 (39AB:9016, model 4298): recovery only, the
+//     card says the update mode on that ID is not confirmed.
+//  G. A keyboard already in RongYuan's update mode (3151:502A, program
+//     erased): Install a firmware file takes the maker's update file too.
 // The Soul AT32 that starts is the real finder code (sa_bridge).
 // usage: node casefree_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py)
 const { chromium } = require("playwright");
@@ -44,11 +54,19 @@ const ryStock = (() => {
   b.writeUInt32LE(0x20018000, 0x200); b.writeUInt32LE(0x08005301, 0x204);
   return b;
 })();
+// The maker's update packages, made up by make_ry_packages.py, and the stock
+// part the Python twin (tools/ry_package.py) gets out of the right one
+const fs = require("node:fs");
+const pkgDir = fs.mkdtempSync("/tmp/rypkg-ui-");
+execFileSync("python3", ["-I", path.join(root, "app/tests/make_ry_packages.py"), pkgDir]);
+const PKG_OK = "ID_2949_RY5088_TEST_M1V5 TMR_RY1033_KB_V408_20260101.zip", PKG_OTHER = "ID_2270_RY5088_X68HE_V101.zip";
+execFileSync("python3", ["-I", path.join(root, "tools/ry_package.py"), "--dev-id", "2949", "--out", `${pkgDir}/slice.bin`, `${pkgDir}/${PKG_OK}`]);
+const pkgSlice = fs.readFileSync(`${pkgDir}/slice.bin`);
 const ryZip = execFileSync("python3", ["-c", `import zipfile,io,sys
 s=sys.stdin.buffer.read();b=io.BytesIO();z=zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED)
 z.writestr('firmwareRFFile.bin',b'r'*64);z.writestr('firmwareFile.bin',s);z.close();sys.stdout.buffer.write(b.getvalue())`], { input: ryStock });
 
-const mock = ({ scenario, ryZipB64, ryStockB64, ml = {} }) => {
+const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
   const L = { connect: [], disconnect: [] };
   const hid = [];
   window.__log = [];
@@ -162,14 +180,17 @@ const mock = ({ scenario, ryZipB64, ryStockB64, ml = {} }) => {
       readSaved: async () => file,
     };
   } else {
-    const model = scenario === "ry-nocloud" ? 2247 : 2307;
-    const stockSlice = unb64(ryStockB64);
+    const RY = { "ry-boot-pkg": [2949, 0x3151, 0x5030], "ry": [2307, 0x3151, 0x5030], "ry-nocloud": [2247, 0x3151, 0x5030], "ry-pkg": [2949, 0x3151, 0x5030], "ry-other": [4039, 0x3151, 0x502d], "ry-39ab": [4298, 0x39ab, 0x9016] };
+    const [model, vid, pid] = RY[scenario];
+    const stockSlice = unb64(scenario === "ry-pkg" || scenario === "ry-boot-pkg" ? pkgSliceB64 : ryStockB64);
     let soulSlice = null;
+    window.__sent = [];
     const normal = () => {
       let last = null;
-      return new Dev(0x3151, 0x5030, "FUN60 Ultra", [[1, 6], [0xffff, 2]], {
+      return new Dev(vid, pid, "RongYuan keyboard", [[1, 6], [0xffff, 2]], {
         feature: async (d, f) => {
           last = f;
+          window.__sent.push(f[0]);
           if (f[0] === 0x7f && f[1] === 0x55) { window.__log.push("to-updater"); chip.fill(0xff, 0x5000, 0x28000); later(300, () => { drop(d); add(updater()); }); }
           if (f[0] === 0xc5) window.__log.push("isp");
         },
@@ -203,7 +224,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, ml = {} }) => {
         getFeature: async () => ack,
       });
     };
-    add(normal());
+    if (scenario === "ry-boot-pkg") add(updater()); else add(normal());
     window.soulDesktop = {
       ryCloud: async (id) => { window.__log.push("cloud:" + id); return { bytes: unb64(ryZipB64), version: "v306", file: "x/fw.zip" }; },
     };
@@ -238,7 +259,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, ml = {} }) => {
     p.on("pageerror", (e) => p.errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") p.errs.push(m.text()); });
     await p.exposeFunction("__bridge", (l) => br.line(l));
-    await p.addInitScript(mock, { scenario, ml, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64") });
+    await p.addInitScript(mock, { scenario, ml, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64"), pkgSliceB64: pkgSlice.toString("base64") });
     await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
     return p;
   };
@@ -385,6 +406,87 @@ const mock = ({ scenario, ryZipB64, ryStockB64, ml = {} }) => {
     ok(p.errs.length === 0, "not AT32F405: no page errors " + JSON.stringify(p.errs));
     await p.close();
   }
+  // D. M1 V5 TMR 2949 with the maker's update file
+  const choose = async (p, button, file) => {
+    const [fc] = await Promise.all([p.waitForEvent("filechooser", { timeout: 10000 }), p.click(button)]);
+    await fc.setFiles({ name: file, mimeType: "application/zip", buffer: fs.readFileSync(`${pkgDir}/${file}`) });
+  };
+  {
+    const p = await page("ry-pkg");
+    await p.waitForSelector(".dev.casefree");
+    await p.click(".dev.casefree button:has-text('Check which model it is')");
+    await p.waitForSelector(".dev.casefree >> text=I have the maker's update file…");
+    let card = await text(p, ".dev.casefree");
+    ok(/M1 V5 TMR \(model 2949/.test(card) && /no stock firmware/.test(card) && /update file/.test(card) && /BOOT pad/.test(card), "2949: no server copy; the card offers the maker's update file, or recovery mode");
+    ok(!/Install Soul AT32/.test(card), "no install button before a stock copy is saved");
+    await shot(p, "34-no-case-update-file.png", "I have the maker's update file");
+    await choose(p, ".dev.casefree >> text=I have the maker's update file…", PKG_OTHER);
+    await waitStatus(p, /for model 2270, not this keyboard \(model 2949\)/);
+    ok(await p.evaluate(() => !localStorage.getItem("soulhe-cf-stock-2-2949")), "another model's package refused, nothing saved");
+    await p.waitForSelector(".dev.casefree >> text=I have the maker's update file…");
+    await choose(p, ".dev.casefree >> text=I have the maker's update file…", PKG_OK);
+    await waitStatus(p, /Found the stock firmware v408 for the MonsGeek M1 V5 TMR/);
+    const st = await p.textContent("#status");
+    ok(/going by the package's name/.test(st) && /Nothing in the file was run/.test(st), "the right package: matched by its name, nothing run");
+    ok(await p.evaluate(() => { const v = JSON.parse(localStorage.getItem("soulhe-cf-stock-2-2949")); return v.matchedBy === "the package's name" && v.from === "the maker's update file"; }), "kept as this model's stock copy, like a server copy");
+    ok(await p.evaluate(() => window.__saved.some((x) => x.kind === "stock" && /RongYuan-2949-stock-v408/.test(x.name))), "also saved in Documents\\Soul HE\\stock-backup");
+    await p.waitForSelector(".dev.casefree button:has-text('Install Soul AT32 (no case opening)'):not([disabled])");
+    card = await text(p, ".dev.casefree");
+    ok(/stock firmware v408 is saved \(from the maker's update file\)/.test(card), "card: stock copy from the maker's update file is saved");
+    await p.click(".dev.casefree >> text=Install Soul AT32 (no case opening)");
+    await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
+    ok((await p.evaluate(() => window.__log)).includes("soul:2"), "Soul AT32 installed through RongYuan's updater");
+    ok(await p.evaluate(() => { const c = window.__chip; for (let i = 0; i < 0x5000; i++) if (c[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; return true; }), "the bootloader area was not written (the package's bootloader is never used)");
+    await p.click("#devs .dev >> text=Put the stock RongYuan firmware back");
+    await waitStatus(p, /stock firmware is back/);
+    ok((await p.evaluate(() => window.__log)).includes("stock-back"), "the stock firmware from the update file went back");
+    ok(await p.evaluate(() => { const s = window.__ryStock, c = window.__chip; for (let i = 0; i < s.length; i++) if (c[0x5000 + i] !== s[i]) return false; return true; }), "it is at 0x08005000 byte for byte as the Python twin read it");
+    ok(p.errs.length === 0, "update file: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // E. RongYuan's own ry6602 chip on 3151:502D
+  {
+    const p = await page("ry-other");
+    await p.waitForSelector(".dev.casefree");
+    await p.click(".dev.casefree button:has-text('Check which model it is')");
+    await p.waitForFunction(() => /not an Artery AT32 chip/.test(document.querySelector(".dev.casefree").textContent));
+    const card = await text(p, ".dev.casefree");
+    ok(/model 4039/.test(card) && /ry6602/.test(card) && /Soul can't go on it/.test(card), "model 4039: RongYuan's own ry6602 chip, refused in a plain sentence");
+    const st = await text(p, ".dev.casefree .st"), buttons = await text(p, ".dev.casefree .row");
+    ok(!/Install Soul AT32|update file|Check which/.test(buttons) && !/BOOT pad/.test(st), "no install, no update file, no recovery steps: " + buttons);
+    ok(JSON.stringify(await p.evaluate(() => window.__sent)) === JSON.stringify([0x8f]), "only the model number was asked (0x8F), nothing else sent");
+    ok(p.errs.length === 0, "ry6602: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // F. 39AB:9016 (X68 HE V2): recovery only
+  {
+    const p = await page("ry-39ab");
+    await p.waitForSelector(".dev.recovery");
+    let card = await text(p, ".dev.recovery");
+    ok(/not confirmed/.test(card) && /Check which model it is/.test(card) && !/Install Soul AT32/.test(card), "39AB:9016: says the update mode is not confirmed, no case-free install");
+    await p.click(".dev.recovery button:has-text('Check which model it is')");
+    await p.waitForFunction(() => /model 4298/.test(document.querySelector(".dev.recovery .st").textContent));
+    const st = await text(p, ".dev.recovery .st"), buttons = await text(p, ".dev.recovery .row");
+    ok(/X68 HE V2 \(model 4298/.test(st) && /not confirmed/.test(st) && /BOOT pad/.test(st) && !/Install|update file/.test(buttons), "model 4298: an Artery board, recovery mode only: " + st);
+    ok(JSON.stringify(await p.evaluate(() => window.__sent)) === JSON.stringify([0x8f]), "only the model number was asked");
+    ok(p.errs.length === 0, "39AB: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+  // G. In RongYuan's update mode: the maker's update file installs from there
+  {
+    const p = await page("ry-boot-pkg");
+    await p.waitForSelector(".dev.casefree >> text=Install a firmware file…");
+    ok(/update mode/.test(await text(p, ".dev.casefree .st")), "502A: in RongYuan's update mode");
+    await choose(p, ".dev.casefree >> text=Install a firmware file…", PKG_OK);
+    await waitStatus(p, /stock firmware is back/);
+    ok((await p.evaluate(() => window.__log)).includes("stock-back"), "the maker's update file went on from update mode");
+    ok(await p.evaluate(() => { const s = window.__ryStock, c = window.__chip; for (let i = 0; i < s.length; i++) if (c[0x5000 + i] !== s[i]) return false; for (let i = 0; i < 0x5000; i++) if (c[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; return true; }), "its program part at 0x08005000 byte for byte, the bootloader area untouched");
+    ok(p.errs.length === 0, "update mode: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+  fs.rmSync(pkgDir, { recursive: true, force: true });
   await b.close();
   br.close();
 })().catch((e) => { console.log("FAIL", e.message); process.exit(1); });

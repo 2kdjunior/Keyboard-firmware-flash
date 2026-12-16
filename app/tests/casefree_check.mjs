@@ -4,7 +4,7 @@
 // unpacker, and pretend updaters that keep what they are sent.
 // usage: node casefree_check.mjs [ML2.bin RY.bin]   (defaults: the build)
 import { readFileSync, existsSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import * as cf from "../casefree.mjs";
 import { flashPackets, writeImage, frame, V2 } from "../flasher.mjs";
@@ -35,6 +35,27 @@ ok(RY_MODELS.length === 291 && RY_MODELS.filter((m) => m.length > 5).length === 
 ok(cf.ryVerdict(2307).casefree && ryModel(2307).name === "FUN60 Ultra", "FUN60 Ultra 2307: case-free");
 ok(!cf.ryVerdict(1933).casefree && !cf.ryVerdict(2247).casefree, "M1 V5 (no stock image on the server): not case-free");
 ok(!cf.ryVerdict(1).casefree && cf.ryVerdict(1).model === null, "unknown model: not case-free");
+
+// --- the platform gate: by model number (dev_id), never by product ID
+{
+  const { ryPlatform, RY_PLATFORM_IDS, RY_PLATFORMS } = await import("../ry_platforms.mjs");
+  ok(RY_MODELS.every((m) => ryPlatform(m[0])?.at32), "every model in the RY5088 list is an Artery AT32 board");
+  ok(RY_PLATFORM_IDS.every((i) => RY_PLATFORMS[ryPlatform(i).platform]), `${RY_PLATFORM_IDS.length} dev_ids in the platform table, each with a known platform`);
+  for (const [dev, plat] of [[4039, "ry6602"], [3477, "ry6609"], [1466, "yc3121"], [2730, "yc3123"], [1025, "yc500"], [2408, "pan1086"], [4244, "ry6602"], [3733, "yc3123"]]) {
+    const v = cf.ryVerdict(dev);
+    ok(v.refuse && !v.casefree && !v.importable && v.platform.platform === plat && /not an Artery AT32 chip/.test(v.why), `model ${dev} (${plat}): refused, plain sentence`);
+  }
+  const m1 = cf.ryVerdict(2949);
+  ok(!m1.casefree && m1.importable && !m1.refuse && /no way back/.test(m1.why), "M1 V5 TMR 2949 (no server copy): not case-free, but the maker's update file can unlock it");
+  ok(cf.ryVerdict(2949, { stock: { matchedBy: "the package's name" } }).casefree, "2949 with a matched stock copy saved: case-free");
+  const v2 = cf.ryVerdict(4298);
+  ok(v2.importable && v2.model.name === "X68 HE V2" && !v2.casefree, "X68 HE V2 4298 (not in the server list): known AT32, update file accepted");
+  ok(!cf.ryVerdict(2307, { vid: 0x39ab }).casefree && !cf.ryVerdict(2949, { vid: 0x39ab, stock: {} }).casefree && /not confirmed/.test(cf.ryVerdict(4298, { vid: 0x39ab }).why), "a newer USB ID (39AB): no case-free, even with a stock copy");
+  ok(!cf.ryVerdict(99999).importable && !cf.ryVerdict(99999).casefree, "unknown model number: no case-free, no update file");
+  const onServer = RY_MODELS.filter((m) => m.length > 5);
+  ok(onServer.filter((m) => cf.ryVerdict(m[0], { vid: m[1] }).casefree).length === 25 && onServer.filter((m) => m[1] !== cf.RY_VID).every((m) => !cf.ryVerdict(m[0], { vid: m[1] }).casefree),
+    "of the 34 models on RongYuan's server, the 25 on USB ID 3151 are case-free; the VKMS / Hator / Cherry ones on their own IDs are not");
+}
 
 // --- the Soul AT32 vendor files
 ok(cf.checkSoulVendorImage(ML2, cf.VENDOR.madlions).length === ML2.length, "Soul ML2 file passes (CRC as the build)");
@@ -243,6 +264,88 @@ function pretendRy({ corrupt = -1 } = {}) {
   const bad = pretendRy({ corrupt: 10 });
   ok(await throwsA(() => cf.ryWrite(bad.send, bad.recv, s, () => {}, async () => {})), "a damaged chunk: the sum does not add up, refused");
   ok(await throwsA(() => cf.ryWrite(u.send, u.recv, new Uint8Array(0x23004), () => {}, async () => {})), "too big refused before sending");
+}
+
+// --- the maker's update package (app/rypackage.mjs) against its Python twin
+// (tools/ry_package.py), on pretend packages made by make_ry_packages.py
+{
+  const rp = await import("../rypackage.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { createHash } = await import("node:crypto");
+  const { inflateRawSync, constants: Z } = await import("node:zlib");
+  const sha = (b) => createHash("sha256").update(b).digest("hex");
+  const dir = mkdtempSync("/tmp/rypkg-");
+  execFileSync("python3", ["-I", `${root}app/tests/make_ry_packages.py`, dir]);
+  const man = JSON.parse(readFileSync(`${dir}/manifest.json`, "utf8"));
+  ok(man.length >= 17, `${man.length} pretend packages made`);
+  for (const m of man) {
+    const bytes = new Uint8Array(readFileSync(`${dir}/${m.file}`));
+    const run = spawnSync("python3", ["-I", `${root}tools/ry_package.py`, "--json", "--dev-id", String(m.dev),
+      ...(m.published ? ["--published", m.published] : []), `${dir}/${m.file}`], { encoding: "utf8" });
+    const py = JSON.parse(run.stdout.trim() || "{}");
+    ok(run.status === (py.ok ? 0 : 1), `${m.file}: Python twin exit code ${run.status} fits its answer`);
+    let pkg = null, err = null, how = null, merr = null;
+    try { pkg = await rp.readRyPackage(bytes, m.file.split("/").pop()); } catch (e) { err = e.message; }
+    if (pkg) { try { how = rp.matchRyPackage(pkg, m.dev, { sha256: sha(pkg.image), published: m.published }); } catch (e) { merr = e.message; } }
+    const tag = `package ${m.file}`;
+    if (!m.ok) {
+      ok(!pkg && new RegExp(m.error).test(err || ""), `${tag}: refused ("${err}")`);
+      ok(py.ok === false && !py.image_sha256 && (py.error || "").includes(m.py_error), `${tag}: Python twin refuses too ("${py.error}")`);
+      ok(/Nothing was saved\.$/.test(err || ""), `${tag}: the message ends "Nothing was saved."`);
+      continue;
+    }
+    ok(!!pkg, `${tag}: read (${err || pkg?.format})`);
+    if (!pkg) continue;
+    ok(pkg.image.length <= rp.MAX_IMAGE && pkg.slice.length <= 0x23000, `${tag}: within the chip and the updater's area`);
+    ok(sha(pkg.image) === py.image_sha256 && sha(pkg.slice) === py.slice_sha256, `${tag}: same image as the Python twin`);
+    if (m.slice_sha256) ok(sha(pkg.slice) === m.slice_sha256, `${tag}: the part from 0x08005000 is the made-up stock, byte for byte`);
+    if (m.image_sha256) ok(sha(pkg.image) === m.image_sha256, `${tag}: an x1 that never ends decodes like zlib's decompressobj`);
+    ok(cf.rySlice(pkg.image).length === pkg.slice.length, `${tag}: the slice is what rySlice writes`);
+    if (pkg.format.includes("payload")) ok(pkg.decoders === "two decoders agree", `${tag}: DecompressionStream and the small decoder agree`);
+    if (m.version) ok(pkg.version === m.version && py.version === m.version, `${tag}: version ${m.version} from its name`);
+    if (m.matched_by) ok(how === m.matched_by && py.matched_by === m.matched_by, `${tag}: matched to model ${m.dev} by ${how}`);
+    if (m.match_error) ok(!how && new RegExp(m.match_error).test(merr || "") && (py.error || "").includes(m.py_error) && !py.matched_by, `${tag}: not matched ("${merr}")`);
+    if (m.other_dev) {
+      let e2 = null; try { rp.matchRyPackage(pkg, m.other_dev); } catch (e) { e2 = e.message; }
+      ok(new RegExp(`for model ${m.dev}, not this keyboard \\(model ${m.other_dev}\\)`).test(e2 || ""), `${tag}: refused for model ${m.other_dev}`);
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
+
+  // the small decoder against zlib: whole streams, and streams cut short
+  let same = 0, cutSame = 0, rounds = 60;
+  for (let r = 0; r < rounds; r++) {
+    let x = 1000 + r * 7919;
+    const rnd = () => ((x = (x * 1103515245 + 12345) >>> 0) >>> 16);
+    const len = 1 + (rnd() % 60000), alpha = 2 + (rnd() % 254);
+    const data = new Uint8Array(len);
+    for (let i = 0; i < len; i++) data[i] = rnd() % 3 ? rnd() % alpha : data[Math.max(0, i - 1 - (rnd() % 300))];
+    const z = new Uint8Array((await import("node:zlib")).deflateRawSync(data, { level: r % 10, strategy: r % 7 === 3 ? Z.Z_FIXED : Z.Z_DEFAULT_STRATEGY }));
+    const out = rp.inflateRawJs(z);
+    if (out.length === data.length && out.every((v, i) => v === data[i])) same++;
+    const cutAt = 1 + (rnd() % (z.length - 1));
+    const piece = z.subarray(0, cutAt);
+    const want = new Uint8Array(inflateRawSync(piece, { finishFlush: Z.Z_SYNC_FLUSH }));
+    const got = rp.inflateRawJs(piece);
+    if (got.length === want.length && got.every((v, i) => v === want[i])) cutSame++;
+  }
+  ok(same === rounds, `small decoder = zlib on ${same}/${rounds} streams (levels 0-9, fixed and dynamic blocks)`);
+  ok(cutSame === rounds, `small decoder = zlib on ${cutSame}/${rounds} streams cut short`);
+  {
+    const bomb = new Uint8Array((await import("node:zlib")).deflateRawSync(new Uint8Array(8 << 20)));
+    ok(throws(() => rp.inflateRawJs(bomb)), "a stream that inflates past 256 KB is stopped");
+    ok(rp.scanBlob(new Uint8Array(1 << 20).map((_, i) => (i * 2654435761) >>> 24)).length === 0, "a 1 MB file with no firmware: nothing found");
+  }
+  // the public MonsGeek M1 V5 TMR 2949 v408 x1 (echtzeit), when this machine has it (never in the repo)
+  const realX1 = "/tmp/research/monsgeek-akko-linux/firmwares/2949-v408/resources/x1";
+  if (existsSync(realX1)) {
+    const p = await rp.readRyPackage(new Uint8Array(readFileSync(realX1)), "x1");
+    const ref = new Uint8Array(readFileSync(realX1.replace("resources/x1", "firmware_2949_v408.bin")));
+    ok(p.image.length === 155363 && p.whole && p.decoders === "two decoders agree", "real 2949 v408 x1: 155,363 B, bootloader + program, two decoders agree");
+    ok(p.image.subarray(0x5000, 0x5000 + 0x206f0).every((v, i) => v === ref[i]), "real 2949 v408 x1: program matches the captured firmware up to 0x206F0");
+    const py = JSON.parse(execFileSync("python3", ["-I", `${root}tools/ry_package.py`, "--json", realX1], { stdio: ["ignore", "pipe", "ignore"] }).toString());
+    ok(py.slice_sha256 === sha(p.slice), "real 2949 v408 x1: Python twin gives the same slice");
+  }
 }
 
 console.log(`${n} checks, ${fails} failed`);
