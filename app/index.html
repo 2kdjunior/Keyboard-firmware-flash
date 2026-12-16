@@ -2293,7 +2293,8 @@ async function start(transport, isPretend, device = null) {
   setSteps([]);
   if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
   status(pretend ? "Connected to a pretend keyboard. Nothing you change here reaches a real keyboard." : `Connected to ${BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
-  for (const f of f208) await f.connect();
+  // the 2.08 modules draw themselves after start() has finished
+  setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });
 }
 $("profile").addEventListener("change", async () => { profile = +$("profile").value; await loadProfile(); status(`Showing profile ${profile + 1}. Switch the active profile on the keyboard with your profile key.`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
