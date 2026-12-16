@@ -110,8 +110,13 @@ typedef struct __attribute__((packed)) {
   uint8_t ch[SW_MAX_INPUTS];
   uint8_t spi[2][3]; // SPI ADC buses: sck, mosi, miso (SW_NONE = unused)
   uint8_t spi_cs;    // shared chip select (active low)
-  uint8_t reserved;
+  uint8_t flags;     // SW_SRCF_* (0 in old blocks)
 } sw_source_t;
+
+// The scan uses pins that only follow a push-pull drive (held by a resistor,
+// so the weak pulls lose): it is always walked push-pull, and at start every
+// such pin must pass sw_drive_ok (driven ~1 us each way and read back)
+#define SW_SRCF_DRIVEN 0x01
 
 typedef struct __attribute__((packed)) {
   char magic[8]; // "SOULWIRE"
@@ -162,6 +167,9 @@ enum {
 void sw_hw_pin_mode(uint8_t pin, uint8_t mode);
 void sw_hw_pin_write(uint8_t pin, bool level); // push-pull pins only
 bool sw_hw_pin_read(uint8_t pin);
+// Drive the pin push-pull at `level` for about a microsecond, read it back,
+// leave it floating: true if it followed (nothing stronger holds it)
+bool sw_hw_drive_test(uint8_t pin, bool level);
 uint16_t sw_hw_adc(uint8_t channel);
 void sw_hw_delay_us(uint32_t us);
 bool sw_hw_pin_usable(uint8_t pin);    // not USB / SWD / crystal / BOOT
@@ -210,6 +218,12 @@ uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak);
 bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin);
 // Put the weak holds (sensor power) on and wait for the supply
 void sw_power_on(const sw_wiring_t *w);
+// The pin follows a brief push-pull drive both ways (from its own level to
+// the other one and back): a resistor may hold it, nothing stronger
+bool sw_drive_ok(uint8_t pin);
+// Prove every control pin of w (weak holds need none; a DRIVEN scan's pins
+// may pass sw_drive_ok instead of the weak-pull probe). SW_OK / SW_E_PROOF
+uint8_t sw_prove(const sw_wiring_t *w);
 // Read the given sites (ascending) into out[] (raw readings)
 void sw_read(sw_walk_t *k, const uint16_t *sites, uint32_t n, uint16_t *out);
 // Counter without reset: find the phase from w->key_rest. SW_OK / SW_E_SYNC.
@@ -236,7 +250,12 @@ typedef struct {
   bool idle_high;    // the pass that won
   bool spi;          // the sensors sit behind an external SPI ADC
   uint8_t power;     // the sensor power switch held on (SW_NONE: none)
+  uint8_t ndriven;   // drive-checked pins the scan uses
 } sw_find_report_t;
+
+// The owner allowed the finder to drive pins that pass sw_drive_ok (set
+// before sw_find; the finder only uses them if the weak pulls can't move a pin)
+extern bool sw_find_drive;
 
 // Sensor power search: an input counts as awake this far inside the rails
 // (an unpowered Hall sensor reads within ~3 % of ground), after this long

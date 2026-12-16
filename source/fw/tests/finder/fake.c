@@ -25,6 +25,10 @@
  *   nuphy     two SPI ADCs behind 8:1 muxes (NuPhy Air75 HE)
  *   he16      libhmk he16: 8:1 mux selected by PC13..PC15 (crystal pins as
  *             GPIO), inputs PA2 PA3
+ *   rypower   ry behind a sensor supply switched by PF7 (a transistor base)
+ *   rydrive   Attack Shark X68 HE as measured: supply switched by PA8, nine
+ *             8:1 muxes whose select PC6..PC8 is held low through resistors
+ *             (only push-pull moves it), PB12 a global-shift decoy
  */
 #include "fake.h"
 
@@ -34,6 +38,7 @@
 
 uint8_t pin_mode[SW_MAX_PINS];
 int contention, forbidden;
+int drive_tests, brief_fights;
 uint32_t now_us;
 const board_t *board;
 int press[MAX_FAKE_KEYS];
@@ -41,12 +46,20 @@ int press[MAX_FAKE_KEYS];
 #define P(port, n) ((uint8_t)((port) * 16 + (n)))
 enum { A, B, C, D, E, F, G };
 
+// Held through a resistor: -1 = not held, else the level
+static int held_level(uint8_t p) { return board->held ? board->held(p) : -1; }
+
 // Level of an MCU pin as the board sees it
 static int mcu_level(uint8_t p) {
   const int d = board->drive(p);
   if (d >= 0)
     return d > 2048;
-  return pin_mode[p] == SW_MODE_PULL_UP || pin_mode[p] == SW_MODE_HIGH;
+  if (pin_mode[p] == SW_MODE_HIGH || pin_mode[p] == SW_MODE_LOW)
+    return pin_mode[p] == SW_MODE_HIGH; // push-pull beats a resistor
+  const int h = held_level(p);
+  if (h >= 0)
+    return h;
+  return pin_mode[p] == SW_MODE_PULL_UP;
 }
 
 static uint32_t rng = 1;
@@ -89,6 +102,26 @@ bool sw_hw_pin_read(uint8_t p) {
   return mcu_level(p);
 }
 
+// Drive the pin push-pull for a microsecond or two, read it back, float it.
+// Against something that drives the pin: a brief fight (counted, allowed)
+bool sw_hw_drive_test(uint8_t p, bool level) {
+  if (!board->usable(p)) {
+    forbidden++;
+    if (getenv("FAKE_DEBUG")) fprintf(stderr, "forbidden drive test pin %u\n", p);
+  }
+  drive_tests++;
+  const int d = board->drive(p);
+  if (d >= 0 && getenv("FAKE_DEBUG"))
+    fprintf(stderr, "brief fight pin %u (driven %d, tried %d)\n", p, d, level);
+  brief_fights += d >= 0;
+  pin_mode[p] = level ? SW_MODE_HIGH : SW_MODE_LOW; // the pulse reaches the board
+  board->changed();
+  const bool ok = d >= 0 ? (d > 2048) == level : true;
+  pin_mode[p] = SW_MODE_FLOAT;
+  board->changed();
+  return ok;
+}
+
 uint16_t sw_hw_adc(uint8_t ch) {
   if (ch >= board->nch)
     return 0;
@@ -100,6 +133,9 @@ uint16_t sw_hw_adc(uint8_t ch) {
     int v = d + wobble();
     return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
   }
+  const int h = held_level(p);
+  if (h >= 0 && pin_mode[p] != SW_MODE_HIGH && pin_mode[p] != SW_MODE_LOW)
+    return (uint16_t)(h ? 4095 - 3 - wobble() : 3 + wobble());
   switch (pin_mode[p]) {
   case SW_MODE_PULL_UP:
   case SW_MODE_HIGH:
@@ -189,7 +225,7 @@ static void ry_reset(void) {
 }
 
 const board_t board_ry = {"ry", ry_usable, ry_drive, ry_changed, ry_reset,
-                          16, f4_adc, 14 * 8};
+                          16, f4_adc, 14 * 8, NULL};
 
 //--------------------------------------------------------------------+
 // rypower: the ry board with its sensors, 4051 and counter on a supply
@@ -238,7 +274,62 @@ static void rp_changed(void) {
 }
 
 const board_t board_rypower = {"rypower", rp_usable, rp_drive, rp_changed,
-                               ry_reset, 16, f4_adc, 14 * 8};
+                               ry_reset, 16, f4_adc, 14 * 8, NULL};
+
+//--------------------------------------------------------------------+
+// rydrive: the Attack Shark X68 HE (RongYuan RY5088) as its finder reports
+// show it. The sensors' supply comes on while PA8 (a transistor base, about
+// 0.7 V whatever the pull) is pulled up. Supply on: nine ADC inputs read
+// about 2400, each the output of an 8:1 multiplexer; the shared select
+// PC6 (bit0) PC7 (bit1) PC8 (bit2) is held low through resistors, so both
+// weak pulls read 0 and only push-pull moves it. Input i at select s is
+// key s * 9 + i (68 keys; the last four channels are not connected and read
+// 0). Pressed reads lower. More pins held low through resistors that do
+// nothing (decoys); PB12 floats, and pulled down (or driven low) it raises
+// every awake input by about 170. Supply off: everything clamped near
+// ground (rp_clamped).
+//--------------------------------------------------------------------+
+static const uint8_t rd_in[9] = {P(A, 2), P(A, 6), P(A, 7), P(B, 0), P(C, 0),
+                                 P(C, 1), P(C, 2), P(C, 4), P(C, 5)};
+static const uint8_t rd_held[] = {
+    P(A, 0),  P(A, 1),  P(A, 3),  P(A, 4),  P(A, 5),  P(A, 10), P(B, 11),
+    P(B, 13), P(C, 3),  P(C, 6),  P(C, 7),  P(C, 8),  P(C, 9),  P(C, 10),
+    P(C, 11), P(C, 12), P(C, 13)};
+
+static bool rd_on(void) {
+  return pin_mode[P(A, 8)] == SW_MODE_PULL_UP || pin_mode[P(A, 8)] == SW_MODE_HIGH;
+}
+
+static int rd_held_fn(uint8_t p) {
+  return in_list(p, rd_held, sizeof(rd_held)) ? 0 : -1;
+}
+
+static int rd_drive(uint8_t p) {
+  if (p == P(A, 8))
+    return 870; // transistor base: about 0.7 V whatever the pull
+  if (!rd_on())
+    return in_list(p, rp_clamped, sizeof(rp_clamped)) ? 50 + (p * 7) % 60 : -1;
+  for (int i = 0; i < 9; i++) {
+    if (rd_in[i] != p)
+      continue;
+    const int s = mcu_level(P(C, 6)) | mcu_level(P(C, 7)) << 1 |
+                  mcu_level(P(C, 8)) << 2;
+    const int k = s * 9 + i;
+    if (k >= 68)
+      return 0; // multiplexer channel not connected
+    const bool shift = pin_mode[P(B, 12)] == SW_MODE_PULL_DOWN ||
+                       pin_mode[P(B, 12)] == SW_MODE_LOW;
+    return 2400 + offset(s, i) + (shift ? 170 : 0) - press[k] * 8;
+  }
+  return -1;
+}
+
+static void rd_changed(void) {}
+static void rd_reset(void) {}
+
+const board_t board_rydrive = {"rydrive", rp_usable, rd_drive, rd_changed,
+                               rd_reset,  16,        f4_adc,   68,
+                               rd_held_fn};
 
 //--------------------------------------------------------------------+
 // noreset: the same with the reset not reachable, random phase
@@ -256,7 +347,7 @@ static int nr_drive(uint8_t p) {
 }
 
 const board_t board_noreset = {"noreset", ry_usable, nr_drive, ry_changed,
-                               nr_reset, 16, f4_adc, 14 * 8};
+                               nr_reset, 16, f4_adc, 14 * 8, NULL};
 
 void fake_set_phase(int phase) { ry_count = phase % 16; }
 
@@ -278,7 +369,7 @@ static void v2_changed(void) {}
 static void v2_reset(void) {}
 
 const board_t board_v2 = {"v2", ry_usable, v2_drive, v2_changed, v2_reset,
-                          16, f4_adc, 8 * 9};
+                          16, f4_adc, 8 * 9, NULL};
 
 //--------------------------------------------------------------------+
 // keychron: 74HC164 chain + one ADC per row + sensor power
@@ -328,7 +419,7 @@ static int kc_drive(uint8_t p) {
 static void kc_reset(void) { kc_q = 0x5A5A; kc_clk_last = 0; }
 
 const board_t board_keychron = {"keychron", kc_usable, kc_drive, kc_changed,
-                                kc_reset, 16, f4_adc, 15 * 6};
+                                kc_reset, 16, f4_adc, 15 * 6, NULL};
 
 //--------------------------------------------------------------------+
 // v1: one-hot column lines (active low), 5 rows
@@ -364,7 +455,7 @@ static int v1_drive(uint8_t p) {
 }
 
 const board_t board_v1 = {"v1", v1_usable, v1_drive, v2_changed, v2_reset,
-                          16, f4_adc, 15 * 5};
+                          16, f4_adc, 15 * 5, NULL};
 
 //--------------------------------------------------------------------+
 // woot80: 6 x 16:1, shared address, enable per mux, input per mux
@@ -402,7 +493,7 @@ static int w_drive(uint8_t p) {
 }
 
 const board_t board_woot80 = {"woot80", w_usable, w_drive, v2_changed,
-                              v2_reset, 16, f4_adc, 6 * 15};
+                              v2_reset, 16, f4_adc, 6 * 15, NULL};
 
 //--------------------------------------------------------------------+
 // bank: 4 x 16:1 muxes on one input, enables active low
@@ -426,7 +517,7 @@ static int b_drive(uint8_t p) {
 }
 
 const board_t board_bank = {"bank", ry_usable, b_drive, v2_changed, v2_reset,
-                            16, f4_adc, 4 * 16};
+                            16, f4_adc, 4 * 16, NULL};
 
 //--------------------------------------------------------------------+
 // he16: libhmk he16 style. One 8:1 multiplexer selected by PC13 PC14 PC15
@@ -448,7 +539,7 @@ static int he_drive(uint8_t p) {
 }
 
 const board_t board_he16 = {"he16", he_usable, he_drive, v2_changed,
-                            v2_reset, 16, f4_adc, 16};
+                            v2_reset, 16, f4_adc, 16, NULL};
 
 //--------------------------------------------------------------------+
 
@@ -458,6 +549,7 @@ void reset_chip(const board_t *b) {
   memset(pin_mode, SW_MODE_FLOAT, sizeof(pin_mode));
   memset(press, 0, sizeof(press));
   contention = forbidden = 0;
+  drive_tests = brief_fights = 0;
   b->reset();
   b->changed();
 }
@@ -544,4 +636,4 @@ static void np_reset(void) {
 }
 
 const board_t board_nuphy = {"nuphy", np_usable, np_drive, np_changed,
-                             np_reset, 16, f4_adc, 96};
+                             np_reset, 16, f4_adc, 96, NULL};

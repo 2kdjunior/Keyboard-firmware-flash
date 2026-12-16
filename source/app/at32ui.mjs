@@ -351,7 +351,29 @@ export function createAt32UI(ctx) {
     fs.keys = []; fs.skipped = new Set(); fs.i = 0;
     drawPic();
     $("fask").textContent = "Watching the board. Don't touch the keys.";
-    const res = await fs.finder.discover((text, frac) => { $("fbar").style.width = Math.round(frac * 100) + "%"; $("fnote").textContent = text; });
+    const progress = (text, frac) => { $("fbar").style.width = Math.round(frac * 100) + "%"; $("fnote").textContent = text; };
+    // The universal finder only uses the weak pulls. Select pins held down by
+    // resistors beat those, so it can end up with too few places for the
+    // keys (or none at all): offer to let Soul drive the pins that pass its
+    // drive check, and look again.
+    const keys = fs.list.length;
+    const askDrive = (found) => confirm((found ? `The keyboard found only ${found} place${found === 1 ? "" : "s"} for keys, but this keyboard has ${keys} keys.\n\n`
+      : `The keyboard could not find where its ${keys} keys are read.\n\n`)
+      + `The pins that choose which key is read ${found ? "are" : "may be"} held down too firmly for the gentle test it uses. Soul can drive those pins instead.\n\n`
+      + "Before it uses any pin, it drives it for about a millionth of a second and checks that it follows. A pin another chip holds fails that check and is left alone.\n\n"
+      + "Nothing is written to the keyboard until you press Finish and save.\n\nLook again with Soul driving those pins?");
+    let res;
+    try {
+      res = await fs.finder.discover(progress);
+    } catch (e) {
+      if (!(e instanceof FinderError) || !e.wireFailed || e.drive || !askDrive(0)) throw e;
+      $("fask").textContent = "Looking again, with Soul driving the pins that pass the check. Don't touch the keys.";
+      res = await fs.finder.discover(progress, { drive: true });
+    }
+    if (res.engine === "wire" && !res.drive && res.sites < keys && askDrive(res.sites)) {
+      $("fask").textContent = "Looking again, with Soul driving the pins that pass the check. Don't touch the keys.";
+      res = await fs.finder.discover(progress, { drive: true });
+    }
     $("fnote").textContent = res.engine === "wire"
       ? `This board is wired in a way the quick finder does not know, so the keyboard worked it out itself. Found ${res.text}.`
       : `Found ${res.text}.`;

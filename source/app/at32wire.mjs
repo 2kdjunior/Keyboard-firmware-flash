@@ -13,6 +13,7 @@ export const SW = {
 export const STAGE = { NONE: 0, BINARY: 1, ONE_HOT: 2, SHIFT: 3, COUNTER: 4 };
 export const SF = { ACTIVE_LOW: 0x01, CLOCK_FALLING: 0x02, RESET_LOW: 0x04, SYNC: 0x08 };
 export const SRC = { ADC: 1, SPI_ADS795X: 2 };
+export const SRCF = { DRIVEN: 0x01 };
 export const VALUE = { RAW: 0, INVERT: 1, FOLD: 2 };
 
 // Finder phases (SW_PH_*) and why a SOULWIRE block was refused (SW_E_*)
@@ -50,6 +51,8 @@ export function decodeWire(bytes) {
     src: {
       kind: b[s], ninputs: b[s + 1], sample: b[s + 2], refCh: b[s + 3], ch: [...b.slice(s + 4, s + 4 + b[s + 1])],
       spi: [[...b.slice(s + 36, s + 39)], [...b.slice(s + 39, s + 42)]], spiCs: b[s + 42],
+      // SW_SRCF_DRIVEN: the scan drives pins that passed the drive check
+      flags: b[s + 43],
     },
     keySite: [...Array(nkeys)].map((_, i) => dv.getUint16(O.keySite + i * 2, true)),
     keyRest: [...Array(nkeys)].map((_, i) => dv.getUint16(O.keyRest + i * 2, true)),
@@ -148,6 +151,7 @@ export function describeWire(w, pinName) {
   const steady = w.hold.filter((_, i) => !weak(i));
   if (power.length) parts.push(`the sensor power switch (${power.map(pinName).join(" ")}, kept on)`);
   if (steady.length) parts.push(`${steady.length} pin${steady.length === 1 ? "" : "s"} held steady (${steady.map(pinName).join(" ")})`);
+  if ((w.src.flags || 0) & SRCF.DRIVEN) parts.push("select pins Soul drives after a safety check");
   const ins = w.src.ninputs;
   const what = w.src.kind === SRC.SPI_ADS795X ? `${ins} sensor input${ins === 1 ? "" : "s"} on an add-on sensor chip` : `${ins} sensor input${ins === 1 ? "" : "s"}`;
   return [what, ...parts].join(", ");

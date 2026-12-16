@@ -82,6 +82,20 @@ bool sa_hw_pin_read(uint8_t pin) {
   return (sa_port(pin)->idt >> (pin % 16)) & 1;
 }
 
+bool sa_hw_drive_test(uint8_t pin, bool level) {
+  // Interrupts off so the drive lasts about a microsecond, never longer
+  const uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  sa_hw_pin_mode(pin, level ? SA_MODE_HIGH : SA_MODE_LOW);
+  const uint32_t start = DWT->CYCCNT;
+  while (DWT->CYCCNT - start < F_CPU / 1000000)
+    ;
+  const bool got = sa_hw_pin_read(pin);
+  sa_hw_pin_mode(pin, SA_MODE_FLOAT);
+  __set_PRIMASK(primask);
+  return got == level;
+}
+
 void sa_hw_delay_us(uint32_t us) {
   const uint32_t start = DWT->CYCCNT;
   const uint32_t cycles = us * (F_CPU / 1000000);

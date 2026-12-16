@@ -89,6 +89,7 @@ typedef struct {
   const char *name;
   uint8_t kinds[3];
   uint8_t nholds, ninputs;
+  bool drive; // start the finder allowed to drive drive-tested pins
 } expect_t;
 
 static void run(const expect_t *e) {
@@ -99,7 +100,7 @@ static void run(const expect_t *e) {
   CHECK(sa_block_state() == 0, "blank");
 
   // 1. Find, with the board's forbidden pins from the "program"
-  req(0xDE, 5, 0, 0);
+  req(0xDE, 5, e->drive ? 1 : 0, 0);
   ub_forbidden_mask(&in[3]);
   CHECK(cmd() && out[1] == 0, "start");
   analog_task();
@@ -115,6 +116,8 @@ static void run(const expect_t *e) {
           "stage %d kind %u", i, i < w.nstages ? w.stage[i].kind : 0);
   CHECK(w.nhold == e->nholds && w.src.ninputs == e->ninputs,
         "%u holds %u inputs", w.nhold, w.src.ninputs);
+  CHECK(!(w.src.flags & SW_SRCF_DRIVEN) == !e->drive, "source flags %02X",
+        w.src.flags);
   printf("  found: %u stages, %u holds, %u inputs, %u polls\n", w.nstages,
          w.nhold, w.src.ninputs, ub_polls);
 
@@ -238,6 +241,11 @@ static void run(const expect_t *e) {
   }
   CHECK(contention == 0, "never drove a driven pin (%d)", contention);
   CHECK(forbidden == 0, "never touched a forbidden pin (%d)", forbidden);
+  if (e->drive)
+    printf("  %d drive tests, %d brief fights\n", drive_tests, brief_fights);
+  else
+    CHECK(drive_tests == 0 && brief_fights == 0,
+          "no drive tests (%d, %d brief fights)", drive_tests, brief_fights);
 }
 
 int main(void) {
@@ -258,6 +266,10 @@ int main(void) {
       {"noreset", {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1},
       {"nuphy", {SW_STAGE_BINARY, 0, 0}, 0, 12},
       {"he16", {SW_STAGE_BINARY, 0, 0}, 0, 2},
+      // Attack Shark X68 HE: supply switched by PA8 (a weak hold), nine 8:1
+      // multiplexers whose select PC6..PC8 is held low through resistors:
+      // only found when the program allows driving (SCAN 5 in[2] bit0)
+      {"rydrive", {SW_STAGE_BINARY, 0, 0}, 1, 9, true},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     run(&cases[i]);

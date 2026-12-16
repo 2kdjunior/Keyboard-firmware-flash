@@ -493,6 +493,9 @@ void sw_hw_pin_write(uint8_t pin, bool level) { sa_hw_pin_write(pin, level); }
 bool sw_hw_pin_read(uint8_t pin) {
   return sw_hw_pin_usable(pin) && sa_hw_pin_read(pin);
 }
+bool sw_hw_drive_test(uint8_t pin, bool level) {
+  return sw_hw_pin_usable(pin) && sa_hw_drive_test(pin, level);
+}
 uint16_t sw_hw_adc(uint8_t channel) {
   return channel < 16 ? sa_hw_adc(channel) : 0;
 }
@@ -703,6 +706,9 @@ static uint16_t get16(const uint8_t *p) {
 // without reset keeps its position across plans (the proof's pull-up would
 // clock it, so it locks on again from the staged keys' rest readings).
 static uint8_t sa_wire_plan(bool weak, uint8_t *detail) {
+  // A scan with drive-checked pins is always walked push-pull (sw_prepare)
+  if (sw_work.src.flags & SW_SRCF_DRIVEN)
+    weak = false;
   uint32_t n = 0;
   *detail = sw_validate_scan(&sw_work, &n);
   if (*detail != SW_OK)
@@ -797,15 +803,17 @@ static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
   const uint32_t size = sizeof(sw_wiring_t);
   switch (op) {
   case 5: {
-    // Start: in [2] flags (0), [3..16] pins this board must not have
-    // touched (bit per pin id) -> out [1] reason (0 = started). Runs from
-    // the main loop; ask with op 6 how far it is.
-    if (in[2] != 0)
+    // Start: in [2] flags (bit0: the owner allows driving pins that pass
+    // the drive check), [3..16] pins this board must not have touched (bit
+    // per pin id) -> out [1] reason (0 = started). Runs from the main loop;
+    // ask with op 6 how far it is.
+    if (in[2] & ~1u)
       return false;
     if (!sa_finder_free()) {
       out[1] = sa_state == 1 ? SA_E_ACTIVE : SA_E_BUSY;
       return true;
     }
+    sw_find_drive = (in[2] & 1) != 0;
     memcpy(sw_forbid, &in[3], sizeof(sw_forbid));
     sa_use_wire = false;
     sa_plan_n = 0;
@@ -837,6 +845,7 @@ static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     out[14] = floating;
     memcpy(&out[15], sw_rep.why, 47);
     out[62] = 0;
+    out[63] = sw_rep.ndriven;
     return true;
   }
   case 7: {
@@ -856,7 +865,14 @@ static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     const uint32_t off = get16(&in[2]), len = in[4];
     if (!sa_finder_free() || len > 56 || off + len > size)
       return false;
+    // Only the finder marks a scan as using drive-checked pins (when the
+    // owner allowed it): the program can't switch that on
+    const uint8_t was = sw_work.src.flags;
     memcpy((uint8_t *)&sw_work + off, &in[5], len);
+    if ((sw_work.src.flags & SW_SRCF_DRIVEN) && !(was & SW_SRCF_DRIVEN)) {
+      sw_work.src.flags = was;
+      return false;
+    }
     sa_use_wire = false; // walked again only after op 9
     return true;
   }
@@ -903,12 +919,9 @@ static uint8_t sa_wire_commit(uint8_t *detail) {
       r = SA_E_WIRE;
   }
   if (r == SA_OK) {
-    uint8_t pins[SW_MAX_CONTROL];
-    const uint32_t n = sw_control_pins(&sw_work, pins);
     sw_power_on(&sw_work); // a sensor supply first: it frees the other pins
-    for (uint32_t i = 0; i < n && r == SA_OK; i++)
-      if (!sw_weak_hold(&sw_work, pins[i]) && !(sw_probe(pins[i]) & 4))
-        r = SA_E_PROOF;
+    if (sw_prove(&sw_work) != SW_OK)
+      r = SA_E_PROOF;
   }
   // The SOULWIRE page first: the wiring block that points at it last
   if (r == SA_OK &&
@@ -959,6 +972,8 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // version; [23] 1 = the scan runs from a SOULWIRE block
     out[22] = SW_VERSION;
     out[23] = sa_wire != NULL;
+    // [25] 1 = the universal finder can drive drive-checked pins
+    out[25] = 1;
     return true;
   }
   case SA_CMD_PROBE: {

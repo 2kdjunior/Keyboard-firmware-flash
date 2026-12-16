@@ -94,12 +94,21 @@ typedef struct {
   uint8_t floating[SW_MAX_PINS / 8];
   uint32_t snaps;
   uint8_t power, power_level; // sensor power switch held on (SW_NONE: none)
+  // Drive-checked candidates (sw_find_drive): a resistor holds them, so
+  // they are moved push-pull; nat = the level the resistor holds
+  uint8_t drv[SW_MAX_PINS / 8], nat[SW_MAX_PINS / 8];
 } fctx_t;
 
+static bool bit_of(const uint8_t *m, uint8_t p) { return (m[p / 8] >> (p % 8)) & 1; }
+static void bit_set(uint8_t *m, uint8_t p) { m[p / 8] |= (uint8_t)(1u << (p % 8)); }
+static uint8_t drive_pins(const fctx_t *f, const sw_wiring_t *w);
+
 static void set_level(fctx_t *f, uint8_t pin, bool level) {
-  sw_hw_pin_mode(pin, level ? SW_MODE_PULL_UP : SW_MODE_PULL_DOWN);
+  if (bit_of(f->drv, pin))
+    sw_hw_pin_mode(pin, level ? SW_MODE_HIGH : SW_MODE_LOW);
+  else
+    sw_hw_pin_mode(pin, level ? SW_MODE_PULL_UP : SW_MODE_PULL_DOWN);
   sw_hw_delay_us(30);
-  (void)f;
 }
 
 static void take(fctx_t *f, snap_t *s) {
@@ -161,6 +170,36 @@ static void pulse(fctx_t *f, uint8_t pin, uint32_t n) {
   }
 }
 
+// Every live input (but the pin's own) moved the same way by about the
+// same amount, well past the noise: a supply or reference change
+static bool uniform_shift(const fctx_t *f, const snap_t *a, const snap_t *b,
+                          uint32_t eff, int own) {
+  uint32_t live = live_mask(f, a);
+  if (own >= 0)
+    live &= ~(1u << own);
+  if (eff != live)
+    return false;
+  int n = 0, lo = 1 << 20, hi = -(1 << 20);
+  long sum = 0;
+  for (uint8_t c = 0; c < f->nch; c++) {
+    if (!((eff >> c) & 1))
+      continue;
+    if (dead(b->v[c]))
+      return false;
+    const int d = (int)b->v[c] - (int)a->v[c];
+    lo = d < lo ? d : lo;
+    hi = d > hi ? d : hi;
+    sum += d;
+    n++;
+  }
+  if (n < 3 || (lo < 0 && hi > 0))
+    return false;
+  const int mean = (int)((sum < 0 ? -sum : sum) / n);
+  if (mean <= 2 * f->thr)
+    return false;
+  return hi - lo <= mean / 2;
+}
+
 // Move one candidate and see what the inputs do
 static void classify(fctx_t *f, uint8_t p) {
   snap_t s0, s1, s2, s3;
@@ -174,6 +213,12 @@ static void classify(fctx_t *f, uint8_t p) {
   const uint32_t pers = differ(f, &s0, &s2, own);
   f->on[p] = f->off[p] = f->chg[p] = 0;
   if (!eff && !pers) {
+    f->cls[p] = C_QUIET;
+    return;
+  }
+  if (!pers && uniform_shift(f, &s0, &s1, eff, own)) {
+    // Every input moved the same way by about the same amount: a supply or
+    // reference change, not a select (a select swaps in other sensors)
     f->cls[p] = C_QUIET;
     return;
   }
@@ -381,8 +426,10 @@ static void run_pass(fctx_t *f, bool high, plan_t *pl) {
     sw_progress.phase = high ? SW_PH_PASS_HIGH : SW_PH_PASS_LOW;
   sw_progress.total = f->ncand;
   for (uint8_t i = 0; i < f->ncand; i++) {
-    f->idle[f->cand[i]] = high;
-    f->cls[f->cand[i]] = C_UNTESTED;
+    const uint8_t p = f->cand[i];
+    // A drive-checked pin idles where its resistor holds it
+    f->idle[p] = bit_of(f->drv, p) ? bit_of(f->nat, p) : high;
+    f->cls[p] = C_UNTESTED;
   }
   apply_idle(f);
   // Noise: two snapshots with nothing moved
@@ -533,6 +580,7 @@ static void build(const fctx_t *f, const plan_t *pl, sw_wiring_t *w,
     w->hold_pin[w->nhold++] = f->power;
   }
   w->src.kind = f->spi ? SW_SRC_SPI_ADS795X : SW_SRC_ADC;
+  w->src.flags = 0;
   w->src.ref_ch = SW_NONE;
   memset(w->src.spi, SW_NONE, sizeof(w->src.spi));
   w->src.spi_cs = SW_NONE;
@@ -543,6 +591,18 @@ static void build(const fctx_t *f, const plan_t *pl, sw_wiring_t *w,
   for (uint8_t c = 0; c < f->nch; c++)
     if (inputs & (1u << c) && w->src.ninputs < SW_MAX_INPUTS)
       w->src.ch[w->src.ninputs++] = c;
+  if (drive_pins(f, w))
+    w->src.flags |= SW_SRCF_DRIVEN;
+}
+
+// Control pins of w that are drive-checked candidates
+static uint8_t drive_pins(const fctx_t *f, const sw_wiring_t *w) {
+  uint8_t pins[SW_MAX_CONTROL], n = 0;
+  const uint32_t c = sw_control_pins(w, pins);
+  for (uint32_t i = 0; i < c; i++)
+    if (bit_of(f->drv, pins[i]))
+      n++;
+  return n;
 }
 
 // Walk the plan with the weak pulls. An input counts as live at a site when
@@ -841,6 +901,13 @@ uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep) {
   }
   sw_progress.phase = SW_PH_PINS;
   sw_progress.total = SW_MAX_PINS;
+  // Start from nothing held: an earlier run (or the program's quick
+  // finder) may have left the sensor power switch on, and it must be found
+  // again to be kept on
+  for (uint8_t p = 0; p < SW_MAX_PINS; p++)
+    if (sw_hw_pin_usable(p))
+      sw_hw_pin_mode(p, SW_MODE_FLOAT);
+  sw_hw_delay_us(SW_POWER_SETTLE_US * 5);
   find_power(f);
   rep->power = f->power;
   for (uint8_t c = 0; c < F_MAX_CH; c++)
@@ -859,8 +926,32 @@ uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep) {
       f->cand[f->ncand++] = p;
     }
   }
+  // 1b. Pins a resistor holds (the weak pulls lose to it), when the owner
+  // allows driving: each must follow a ~1 us push-pull drive both ways
+  // first. Inputs that read a sensor are never driven.
+  if (sw_find_drive) {
+    for (uint8_t p = 0; p < SW_MAX_PINS && f->ncand < SW_MAX_PINS; p++) {
+      sw_progress.pin = p;
+      sw_hw_poll();
+      if (!sw_hw_pin_usable(p) || p == f->power || bit_of(rep->floating, p))
+        continue;
+      // Never a pin with an ADC channel: it may be a multiplexer output
+      // that reads a rail only while an empty channel is selected
+      if (own_channel(f, p) >= 0)
+        continue;
+      if (!sw_drive_ok(p))
+        continue;
+      sw_hw_pin_mode(p, SW_MODE_FLOAT);
+      sw_hw_delay_us(5);
+      if (sw_hw_pin_read(p))
+        bit_set(f->nat, p);
+      bit_set(f->drv, p);
+      f->cand[f->ncand++] = p;
+    }
+  }
   // 2. The chip's own ADC
   if (run_passes(f, out, rep, rep->why)) {
+    rep->ndriven = drive_pins(f, out);
     rep->snapshots = f->snaps;
     rep->ninputs_seen = out->src.ninputs;
     rep->reason = SW_OK;

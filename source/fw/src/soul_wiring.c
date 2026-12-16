@@ -316,24 +316,48 @@ bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin) {
   return false;
 }
 
+bool sw_find_drive;
+
+bool sw_drive_ok(uint8_t pin) {
+  if (!sw_hw_pin_usable(pin))
+    return false;
+  sw_hw_pin_mode(pin, SW_MODE_FLOAT);
+  sw_hw_delay_us(5);
+  const bool nat = sw_hw_pin_read(pin);
+  return sw_hw_drive_test(pin, !nat) && sw_hw_drive_test(pin, nat);
+}
+
+uint8_t sw_prove(const sw_wiring_t *w) {
+  uint8_t pins[SW_MAX_CONTROL];
+  const uint32_t n = sw_control_pins(w, pins);
+  const bool driven = (w->src.flags & SW_SRCF_DRIVEN) != 0;
+  for (uint32_t i = 0; i < n; i++) {
+    if (sw_weak_hold(w, pins[i]) || (sw_probe(pins[i]) & 4))
+      continue;
+    if (driven && sw_drive_ok(pins[i]))
+      continue;
+    return SW_E_PROOF;
+  }
+  return SW_OK;
+}
+
 uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak) {
+  // A scan with drive-checked pins can't be walked with the weak pulls
+  if (w->src.flags & SW_SRCF_DRIVEN)
+    weak = false;
   memset(k, 0, sizeof(*k));
   k->w = w;
   k->weak = weak;
   k->pos = -1;
   if (sw_validate_scan(w, NULL) != SW_OK)
     return SW_E_COUNTS;
-  uint8_t pins[SW_MAX_CONTROL];
-  const uint32_t n = sw_control_pins(w, pins);
   // A weak hold (sensor power switch) only ever has its weak pull, so it
   // needs no proof. It goes on first: the other pins are only free once the
   // sensors, multiplexers and counter have power.
   sw_power_on(w);
   // Proof first, for every other pin, before any pin is driven
-  if (!weak)
-    for (uint32_t i = 0; i < n; i++)
-      if (!sw_weak_hold(w, pins[i]) && !(sw_probe(pins[i]) & 4))
-        return SW_E_PROOF;
+  if (!weak && sw_prove(w) != SW_OK)
+    return SW_E_PROOF;
   if (w->src.kind == SW_SRC_ADC) {
     for (uint8_t i = 0; i < w->src.ninputs; i++)
       sw_hw_pin_mode(sw_hw_adc_pin(w->src.ch[i]), SW_MODE_ANALOG);

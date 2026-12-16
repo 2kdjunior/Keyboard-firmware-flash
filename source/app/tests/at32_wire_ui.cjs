@@ -7,7 +7,11 @@
 // from its SOULWIRE page.
 // BOARD=rypower: a RongYuan board whose sensors, multiplexer and counter sit
 // on a supply PF7 switches (Attack Shark X68 HE): found and kept on.
-// usage: [BOARD=rypower] node at32_wire_ui.cjs   (app on 127.0.0.1:$PORT by app/run.py)
+// BOARD=rydrive: a copy of the X68 whose 8:1 multiplexers are selected by
+// PC6 PC7 PC8 held low by resistors (sensor power PA8, nine inputs): the
+// weak-pull finder only finds the inputs, the program asks to let Soul drive
+// the checked select pins, and the second run finds the whole matrix.
+// usage: [BOARD=rypower|rydrive] node at32_wire_ui.cjs   (app on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const { spawn, execFileSync } = require("node:child_process");
 const path = require("node:path");
@@ -80,7 +84,8 @@ const mock = () => {
     saveFirmware: async () => "C:\\x", installRecoveryDriver: async () => ({ ok: true, code: 0 }),
     saveInfo: async (name, text) => { window.__report = { name, text }; return "C:\\x"; }, saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
   };
-  window.confirm = () => true;
+  window.__confirms = [];
+  window.confirm = (t) => { window.__confirms.push(String(t)); return true; };
 };
 
 (async () => {
@@ -118,12 +123,23 @@ const mock = () => {
   await p.evaluate(() => new MutationObserver(() => window.__note(document.querySelector("#fnote").textContent))
     .observe(document.querySelector("#fnote"), { childList: true, characterData: true, subtree: true }));
   await p.click("#fstart");
-  await p.waitForFunction(() => /Press/.test(document.querySelector("#fask").textContent), null, { timeout: 120000 });
+  await p.waitForFunction(() => /Press|stopped|went wrong/.test(document.querySelector("#fask").textContent), null, { timeout: 240000 })
+    .catch(() => {});
+  const ask = await p.textContent("#fask");
+  if (!/Press/.test(ask)) throw new Error("the finder did not get to the key presses: " + ask + " / " + (await p.textContent("#fnote")) + " / asked: " + JSON.stringify(await p.evaluate(() => window.__confirms)));
   const note = await p.textContent("#fnote");
   ok(/does not know, so the keyboard worked it out itself/.test(note), "falls back to the finder in the keyboard, says so plainly");
+  const asked = (await p.evaluate(() => window.__confirms)).filter((t) => /millionth of a second/.test(t));
+  if (board === "rydrive") {
+    ok(asked.length === 1 && /found only \d+ places? for keys, but this keyboard has 61 keys|could not find where its 61 keys/.test(asked[0]), "asked once, in plain words, to let Soul drive the select pins: " + JSON.stringify(asked[0]));
+    ok(asked.length === 1 && /another chip holds fails that check/.test(asked[0]) && /Nothing is written .* until you press Finish/.test(asked[0]) && !/0x|PC\d|PA\d/.test(asked[0]), "the question says how pins are checked, and no codes or pin names");
+    ok(/3 select pins \(PC6 PC7 PC8\)/.test(note) && /sensor power switch \(PA8, kept on\)/.test(note), "wiring told in plain words, select pins and power switch found: " + note);
+    ok(/Soul drives after a safety check/.test(note), "the note says the select pins are driven after a safety check");
+  } else ok(asked.length === 0, "no question about driving pins (enough places found with the weak pulls)");
   if (board === "rypower")
     ok(/column counter/i.test(note) && /sensor power switch \(PF7, kept on\)/.test(note), "wiring told in plain words, power switch found: " + note);
-  else ok(/shift register/i.test(note) && /held/i.test(note), "wiring told in plain words: " + note);
+  else if (board === "keychron") ok(/shift register/i.test(note) && /held/i.test(note), "wiring told in plain words: " + note);
+  if (board !== "rydrive") ok(!/safety check/.test(note), "no driven select pins with the weak pulls enough");
   ok(notes.some((t) => /Trying each free pin|Watching|Looking/i.test(t)), `progress shown while the keyboard works (${notes.length} updates)`);
   ok(!/0x|undefined|NaN/.test(notes.join(" ")), "no codes or blanks in the progress text");
 
