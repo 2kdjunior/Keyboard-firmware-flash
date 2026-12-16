@@ -132,3 +132,21 @@ switched it on. Port F was also off limits to Soul.
   ~40 kOhm), the weak pull can't win and the finder still fails; the finder
   report shows that case.
 - NuPhy build unchanged (still 2.09.1).
+
+## 2.15.5: finder report with the sensor power on
+
+Abel's second report (2.15.4): the power switch is PA8, not PF7. Its pull-up
+wakes ch2/6/7/8/11/12/14/15 (PA2 PA6 PA7 PB0 PC1 PC2 PC4 PC5) to ~2400; ch3
+and ch13 move a little. The universal finder kept PA8 on and found 10 inputs,
+but no pin moved them, so no select stage; the page then lost the keyboard
+("Failed to write the report", a WebHID send failure). The report had tested
+every other pin with the power OFF, so it could not show the select wiring.
+
+The report (app/at32report.mjs) now: surveys with everything floating; picks
+the pin and pull that wakes the most inputs; holds it and runs the whole
+survey again with the sensors powered (probe, ADC, every pin's pulls, every
+pin pulsed 12 times each way, threshold 25); watches the awake inputs for 4 s
+(does the board stay up); keeps what it read if the keyboard stops
+answering. Firmware unchanged (Soul AT32 1.7). Tests: at32_wire_ui
+BOARD=rypower 17 (report finds PF7, counter pins float with power on, clock
+shows when pulsed), keychron 12, at32_ui 27.

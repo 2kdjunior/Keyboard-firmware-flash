@@ -78,7 +78,7 @@ const mock = () => {
   window.soulDesktop = {
     readBundled: async (rel) => new Uint8Array(await (await fetch("/" + rel)).arrayBuffer()),
     saveFirmware: async () => "C:\\x", installRecoveryDriver: async () => ({ ok: true, code: 0 }),
-    saveInfo: async () => "C:\\x", saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
+    saveInfo: async (name, text) => { window.__report = { name, text }; return "C:\\x"; }, saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
   };
   window.confirm = () => true;
 };
@@ -99,6 +99,18 @@ const mock = () => {
   await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
   ok((await p.textContent("#devname")) === "Soul AT32 (not set up)", "the keyboard shows as Soul AT32, not set up");
 
+  if (board === "rypower") {
+    // The finder report first: it finds the sensor power switch and looks
+    // again with it on
+    await p.click("#freport");
+    await p.waitForFunction(() => window.__report, null, { timeout: 240000 });
+    const rep = await p.evaluate(() => window.__report.text);
+    require("fs").writeFileSync("/tmp/rypower-report.txt", rep);
+    ok(/sensor power switch: PF7 pull-up wakes .*ch2/.test(rep), "report: finds the sensor power switch");
+    ok(/with the sensor power ON \(PF7 pull-up/.test(rep) && /floating: .*PA4/.test(rep.split("power ON")[1]), "report: looks again with the power on (the counter pins float then)");
+    ok(/pulse PA5 \(idle low\), channels/.test(rep), "report: the column counter's clock shows when pulsed with the power on");
+    ok(/awake inputs over 4 s/.test(rep) && !/STOPPED/.test(rep), "report: watches the inputs with the power on, board stays up");
+  }
   await p.selectOption("#fshape", "60");
   await p.fill("#fname", "Wire board");
   const notes = [];
