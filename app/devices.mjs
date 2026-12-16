@@ -124,6 +124,8 @@ const RY_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, A
 const RY_CF_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS and about 60 other brands), an Artery AT32F405 chip. For the 34 models whose stock firmware RongYuan's own server has (MonsGeek FUN60, Attack Shark X65HE / X68 MAX, VKMS MAG75, Hator, TITAN68HE, ...), Soul AT32 goes on through RongYuan's own updater with no case opening, and the stock firmware goes back the same way. Other models have no way back that way, so for them Soul AT32 goes on only through the chip's recovery mode (case opened once, BOOT pad), where the whole chip is saved first. The key finder learns the wiring while you press each key. With Soul AT32 the keyboard works by cable only, with the lights off. Not yet run on a real RongYuan board.";
 const KC_NOTE = "Keychron's Hall effect boards use an STM32F401 whose update mode is in the chip itself (Esc or the reset button while plugging in), so a bad build can always be undone, and Keychron publishes the full wiring. Soul has to be ported to this chip first; it is the safest next brand.";
 const SONIX_NOTE = "A Sonix SN32 chip. Its update method is known and a stock file can go back on, but nothing open reads Hall effect keys on this chip yet, so Soul would be a large reverse-engineering job.";
+const NUPHY_NOTE = "Beta, no case opening: Soul goes on through NuPhy's own update mode (19F5:6F10), the way the open-air75he project installs its firmware. NuPhy's update mode sits in a part of the chip this program never writes, so NuPhy's own updater (nuphy.io) with the stock firmware file always puts the stock firmware back; every stock file is archived at github.com/LOVECHEN/nuphy-firmware. Use the NuPhy Air75 HE box below. The wiring comes from a fixed board profile (two SPI converters), not the key finder. Not yet run on a real Air75 HE.";
+const NUPHY_RISCV_NOTE = "A WCH RISC-V chip (by its stock firmware file): the Soul firmware is built for ARM chips, so it would need a new port from scratch.";
 export const OTHER_BOARDS = [
   { vid: 0x31e3, pids: null, name: "Wooting", chip: "GigaDevice GD32 (varies by model)", status: "no", note: "Wooting keyboards load only Wooting's own firmware through Wootility. Open firmware runs on the Wooting 80HE (openwoot), not on the 60HE v2 or others; the Soul features are not ported to it." },
   // RongYuan RY5088 (Attack Shark and many more)
@@ -159,8 +161,17 @@ export const OTHER_BOARDS = [
   // Others
   { vid: 0x1a81, pids: [0x207e, 0x2083, 0x2075, 0x2082], name: "ATK68 / ATK68 L / ATK75 (first version)", chip: "two chips (ATK GTECH controller)", status: "no", note: ATK_OTHER_NOTE },
   { vid: 0x352d, pids: null, name: "DrunkDeer keyboard", chip: "not known (RongYuan updater)", status: "research", note: "Updated with RongYuan's tool, so probably a RongYuan board, but its chip is not known yet." },
-  { vid: 0x19f5, pids: [0x6120], name: "NuPhy Air75 HE", chip: "not known", status: "research", note: "NuPhy's firmware is closed and the chip is not known yet." },
-  { vid: 0x19f5, pids: [0x6f10], updater: true, name: "NuPhy Air75 HE in update mode", chip: "not known", status: "research", note: "NuPhy's firmware is closed and the chip is not known yet." },
+  // NuPhy (USB vendor ID 19F5). The same vendor ID is on some DrunkDeer and
+  // FuryCube boards, so only these products count as NuPhy's, and only the
+  // Air75 HE (6120 / update mode 6F10) is acted on (app/nuphy.mjs, app/nuphyui.mjs).
+  // Research of 2026-12-16 (open-air75he, LOVECHEN/nuphy-firmware stock files).
+  { vid: 0x19f5, pids: [0x6120], name: "NuPhy Air75 HE", chip: "Artery AT32F405", status: "casefree", nuphy: true, beta: true, note: NUPHY_NOTE },
+  { vid: 0x19f5, pids: [0x6f10], updater: true, name: "NuPhy Air75 HE in NuPhy's update mode", chip: "Artery AT32F405", status: "casefree", nuphy: true, beta: true, note: "NuPhy's own update mode (its bootloader), waiting for a firmware. NuPhy's updater (nuphy.io) or the NuPhy Air75 HE box below puts the stock firmware on from here. " + NUPHY_NOTE },
+  { vid: 0x19f5, pids: [0xfee0], name: "NuPhy Air60 HE", chip: "Artery AT32F405 (from its stock firmware file)", status: "later", note: "Same platform as the Air75 HE by its stock firmware file (same NuPhy update mode and flash layout), but how its keys are wired is not known yet, so there is no Soul build for it. One look at its board, or a careful read of its stock file, would give the wiring." },
+  { vid: 0x19f5, pids: [0x6112, 0x6113], name: "NuPhy Halo65 HE", chip: "WCH CH32V30x class (RISC-V)", status: "no", note: NUPHY_RISCV_NOTE },
+  { vid: 0x19f5, pids: [0xfe70, 0xfe71], name: "NuPhy Field75 HE", chip: "WCH CH32V30x class (RISC-V)", status: "no", note: NUPHY_RISCV_NOTE },
+  { vid: 0x19f5, pids: [0x6135, 0x6139, 0x6131], name: "NuPhy BH65 / WH80 / WINMIX (magnetic)", chip: "not known (ARM or RISC-V)", status: "research", note: "NuPhy makes its Hall effect boards on two platforms (ARM like the Air75 HE, RISC-V like the Halo65 HE). Which one this is has not been checked; its stock firmware file would tell." },
+  { vid: 0x19f5, pids: [0xfb3e, 0xfb5e, 0xfb5c, 0xfb63, 0xfb50, 0xfb42, 0xfb7b], name: "DrunkDeer keyboard (on NuPhy's USB vendor ID)", chip: "not known", status: "research", note: "Some newer DrunkDeer keyboards (A75 Ultra and others) use the same USB vendor ID as NuPhy, but they are not NuPhy boards: the chip and how they update are not known, and nothing NuPhy-specific is sent to them." },
 ];
 // Kept for older callers: the Wooting note
 export const OTHER_VENDORS = { 0x31e3: OTHER_BOARDS[0] };
