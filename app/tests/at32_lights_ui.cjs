@@ -46,10 +46,10 @@ function bridge() {
   return { line, close: () => p.stdin.end() };
 }
 
-// The bridge's "L" line: L <count> then the colours, as rrggbb hex words or
+// The bridge's "L" line: L <frames> <count> then the colours, as rrggbb hex words or
 // as numbers three to a light -> { count, lit: [index of each light that is on] , colours }
 function parseL(text) {
-  const t = String(text).trim().split(/\s+/).slice(1);
+  const t = String(text).trim().split(/\s+/).slice(2);
   const count = Number(t[0]) || 0;
   const rest = t.slice(1);
   let colours;

@@ -17,10 +17,11 @@ import { KEYCODE } from "./at32layouts.mjs";
 //--------------------------------------------------------------------
 // id: the command byte. op(n): the bytes before the op's own data; the op's
 // data starts right after them. outShift: where the reply's fields start
-// past out[1]. As the firmware has it now: 0xD6, out[1] the first field.
+// past out[1]. The firmware has it as SCAN (0xDE) ops 13..19 (0xD6 is Soul's
+// noise command), out[1] the first field.
 // If it moves to SCAN ops 13..19: { id: 0xDE, op: (n) => [13 + n], outShift: 0 };
 // as one SCAN op with a sub-op byte: { id: 0xDE, op: (n) => [13, n], outShift: 1 }.
-export const LIGHT_WIRE = { id: 0xd6, op: (n) => [n], outShift: 0 };
+export const LIGHT_WIRE = { id: 0xde, op: (n) => [13 + n], outShift: 0 };
 export const LIGHT_OP = { INFO: 0, TEST: 1, OFF: 2, STAGE: 3, COMMIT: 4, READ: 5, FORGET: 6 };
 // INFO (SA_CMD_INFO) byte that says the light command is in this build
 export const INFO_LIGHT_BYTE = 28;
