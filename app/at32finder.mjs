@@ -95,6 +95,9 @@ export class At32Finder {
       driveSample: r[26] === 1,
       // SCAN ops 11 (raw ADC readings) and 12 (the universal finder's notes)
       rawAdc: r[27] === 1,
+      // the light command (app/at32light.mjs): the keyboard's lights can be
+      // found and saved
+      light: r[28] === 1,
     };
   }
 
