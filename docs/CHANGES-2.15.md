@@ -72,3 +72,19 @@ model number the keyboard reports, and nothing is sent to the keyboard. If the
 server has a copy, it is checked (RongYuan AT32F405 image), saved as that
 model's way back, and Soul AT32 can go on with no case opening. If the server
 has nothing, it says so and nothing changes. Page test: casefree_ui 74.
+
+## 2.15.2: install with no way back (the owner's choice)
+
+For a RongYuan Artery model with no stock copy anywhere (not on RongYuan's
+server, no update file), the card now also offers **Install Soul AT32 with no
+way back…**. Two plain warnings come first: the stock firmware is erased for
+good, with wireless, the lights and the maker's app. Soul goes on through
+RongYuan's own updater, which is never written, so the keyboard can always go
+back to update mode and take Soul again, or a stock copy if one ever turns up.
+The Soul card then shows no "put the stock firmware back" button, and in
+update mode there is **Install Soul AT32 again**. Page test: casefree_ui 82.
+
+From dot-agi/ry5088-flasher (re-read 2026-12-16): all three X68 HE models are
+8 kHz designs (2270 x68rt004, 2472 x682, 2902 x68v2), so they use the chip's
+high-speed USB port (2.15.0 picks it by itself). No pin profile for them is
+published; the key finder learns the wiring.

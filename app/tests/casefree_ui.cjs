@@ -353,7 +353,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     await p.waitForFunction(() => /no stock firmware/.test(document.querySelector(".dev.casefree").textContent));
     const card = await text(p, ".dev.casefree");
     ok(/M1 V5 TMR/.test(card) && /no way back/.test(card) && /BOOT pad/.test(card), "M1 V5 TMR: no stock image, so the recovery-mode route instead");
-    ok(!/Install Soul AT32/.test(card), "no case-free install button on it");
+    ok(!/Install Soul AT32 \(no case opening\)/.test(card), "no case-free install button on it");
     ok(/Ask RongYuan's server anyway/.test(card) && /out of date/.test(card), "offers to ask the server anyway (the list may be out of date)");
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ry-nocloud.png" });
     await shot(p, "33-no-case-not-listed.png", null);
@@ -363,7 +363,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     ok((await p.evaluate(() => window.__log)).includes("cloud:2247"), "the server was asked by model number");
     ok((await p.evaluate(() => window.__sent)).length === sent && !(await p.evaluate(() => window.__log)).includes("to-updater"), "nothing sent to the keyboard while asking");
     ok(await p.evaluate(() => !localStorage.getItem("soulhe-cf-stock-2-2247")), "nothing saved when the server has nothing");
-    ok(!/Install Soul AT32/.test(await text(p, ".dev.casefree")), "still no install button");
+    ok(!/Install Soul AT32 \(no case opening\)/.test(await text(p, ".dev.casefree")), "still no install button");
     ok(p.errs.length === 0, "no page errors " + JSON.stringify(p.errs));
     await p.close();
   }
@@ -380,6 +380,33 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     await p.waitForSelector(".dev.casefree button:has-text('Install Soul AT32 (no case opening)'):not([disabled])");
     ok(/stock firmware v306 is saved/.test(await text(p, ".dev.casefree")), "card: the server copy is the way back, install offered");
     ok(p.errs.length === 0, "server copy found: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+  // C3. Not on the list and no copy anywhere: the owner's own one-way install
+  {
+    const p = await page("ry-nocloud");
+    await p.waitForSelector(".dev.casefree");
+    await p.click(".dev.casefree button:has-text('Check which model it is')");
+    const btn = ".dev.casefree button:has-text(\"Install Soul AT32 with no way back\")";
+    await p.waitForSelector(btn);
+    ok(/accept losing the stock firmware for good/.test(await text(p, ".dev.casefree")), "card: the no-way-back choice is explained");
+    // said no at the last check: nothing happens
+    await p.evaluate(() => { window.__asks = []; window.confirm = (m) => { window.__asks.push(m); return window.__asks.length < 2; }; });
+    await p.click(btn);
+    await p.waitForTimeout(500);
+    let asks = await p.evaluate(() => window.__asks);
+    ok(asks.length === 2 && /NO WAY BACK/.test(asks[0]) && /wireless, the lights and the maker's app/.test(asks[0]) && /never written/.test(asks[0]) && /no undo/.test(asks[1]), "two plain warnings before anything is sent");
+    ok(!(await p.evaluate(() => window.__log)).includes("to-updater"), "said no at the last check: nothing sent");
+    await p.evaluate(() => { window.__asks = []; window.confirm = (m) => { window.__asks.push(m); return true; }; });
+    await p.click(btn);
+    await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
+    const log = await p.evaluate(() => window.__log);
+    ok(log.includes("to-updater") && log.includes("soul:2"), "Soul AT32 installed through RongYuan's updater: " + log.join(","));
+    ok(await p.evaluate(() => { const c = window.__chip; for (let i = 0; i < 0x5000; i++) if (c[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; for (let i = 0x28000; i < c.length; i++) if (c[i] !== 0xff) return false; return true; }), "RongYuan's bootloader, settings and calibration not written");
+    ok(await p.evaluate(() => JSON.parse(localStorage.getItem("soulhe-cf-installed") || "null")?.oneWay === true || Object.keys(localStorage).some((k) => /installed/.test(k) && /oneWay/.test(localStorage.getItem(k)))), "remembered as installed with no way back");
+    const card = await text(p, "#devs .dev");
+    ok(!/Put the stock RongYuan firmware back/.test(card) && /Restart in RongYuan's update mode/.test(card), "Soul card: no false put-back button, update mode still reachable");
+    ok(p.errs.length === 0, "one-way install: no page errors " + JSON.stringify(p.errs));
     await p.close();
   }
   // D. MAD68 R 10A7 (Artery revision): a board beyond the V2, its own
@@ -445,7 +472,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     await p.waitForSelector(".dev.casefree >> text=I have the maker's update file…");
     let card = await text(p, ".dev.casefree");
     ok(/M1 V5 TMR \(model 2949/.test(card) && /no stock firmware/.test(card) && /update file/.test(card) && /BOOT pad/.test(card), "2949: no server copy; the card offers the maker's update file, or recovery mode");
-    ok(!/Install Soul AT32/.test(card), "no install button before a stock copy is saved");
+    ok(!/Install Soul AT32 \(no case opening\)/.test(card), "no install button before a stock copy is saved");
     await shot(p, "34-no-case-update-file.png", "I have the maker's update file");
     await choose(p, ".dev.casefree >> text=I have the maker's update file…", PKG_OTHER);
     await waitStatus(p, /for model 2270, not this keyboard \(model 2949\)/);
