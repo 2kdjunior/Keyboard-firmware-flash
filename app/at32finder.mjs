@@ -442,7 +442,10 @@ export class At32Finder {
     const list = this.wireKeys(keys);
     const { valueMode, center } = valueModeOf(list);
     const allow = Math.max(40, Math.round(travel * 0.08));
-    for (const us of [5, 10, 20, 40, 80]) {
+    // Drive-checked select pins: never faster than the finder's own 30 us
+    // (rest readings side by side are too alike to show a one-step lag)
+    const steps = (this.wire?.src?.flags & 1) ? [30, 40, 80] : [5, 10, 20, 40, 80];
+    for (const us of steps) {
       await this.stageWire(withKeys(this.wireRaw, list, { valueMode, center, travel, name: "", settleUs: us }));
       await this.useWire(false);
       const v = await this.scanValues(4);

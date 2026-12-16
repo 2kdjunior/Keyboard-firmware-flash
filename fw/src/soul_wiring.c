@@ -318,6 +318,16 @@ bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin) {
 
 bool sw_find_drive;
 
+// A scan with drive-checked pins never settles faster than the finder's
+// own 30 us: the timing check compares rest readings, and next to each
+// other on one input those are too alike to show a read that lags one step
+// (Attack Shark X68 HE: keys showed up one row off)
+uint32_t sw_settle_us(const sw_wiring_t *w, const sw_stage_t *s) {
+  if ((w->src.flags & SW_SRCF_DRIVEN) && s->settle_us < SW_DRIVEN_MIN_SETTLE_US)
+    return SW_DRIVEN_MIN_SETTLE_US;
+  return s->settle_us;
+}
+
 bool sw_drive_ok(uint8_t pin) {
   if (!sw_hw_pin_usable(pin))
     return false;
@@ -462,7 +472,7 @@ static void sw_set_state(sw_walk_t *k, uint8_t stage, uint8_t state) {
     sw_step_to(k, s, state);
     break;
   }
-  sw_hw_delay_us(s->settle_us);
+  sw_hw_delay_us(sw_settle_us(k->w, s));
 }
 
 static uint16_t sw_sample(const sw_walk_t *k, uint8_t input) {

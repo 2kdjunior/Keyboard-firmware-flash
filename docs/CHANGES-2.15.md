@@ -200,3 +200,16 @@ Fix: average only keys in use (rest != 0), skip with fewer than 2.
 sa_universal checks Esc at rest against that rule after every power cycle
 (836). The saved wiring (0x08028000, outside the updater's erase range)
 survives reinstalling, so the owner just installs 1.8.1 again.
+
+Also in 2.15.7 (Abel: "the bottom row was returning the top row's key
+presses" in the key tester, first run): the timing check after the key
+presses picks the fastest settle that reads like the finder's own 30 us, by
+comparing rest readings; on one multiplexer input, neighbouring channels rest
+too alike for that to show a read that lags one select step, so the saved
+scan could read every key one step late (the last step wrapping to the
+first). DRIVEN scans now never settle faster than 30 us
+(SW_DRIVEN_MIN_SETTLE_US, sw_settle_us in the firmware, so an already saved
+wiring is read at the finder's own timing; the program only tries 30/40/80
+us for them). rydrive's multiplexers now lag 20 us after a select change:
+with the floor at 1 us sa_universal fails the fast-timing check, at 30 all
+836 pass.
