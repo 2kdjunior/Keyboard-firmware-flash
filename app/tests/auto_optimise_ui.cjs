@@ -25,8 +25,8 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await page.click("#kpstart");
   await page.waitForTimeout(12000);
   await page.click("#kpstop");
-  await page.waitForSelector("#kptable table");
-  ok(/Dead zones top \/ bottom/.test(await page.$eval("#kptable", (e) => e.innerText)), "Key Print table shows the dead-zone suggestions");
+  await page.waitForSelector("#kptable table", { state: "attached" }); // the table is tucked under "Show every key's numbers"
+  ok(/Dead zones top \/ bottom/.test(await page.$eval("#kptable", (e) => e.textContent)), "Key Print table shows the dead-zone suggestions");
   await page.click("#autoopt");
   await page.waitForFunction(() => /Done:/.test(document.querySelector("#autoresult").innerText));
   const res = await page.$eval("#autoresult", (e) => e.innerText);
