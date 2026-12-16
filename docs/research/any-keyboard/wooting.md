@@ -207,6 +207,47 @@ Sources: [S1 flashing.md; crates/openwoot-host/src/bootloader/{command,port,sess
 - 60HE v2 / 80HE+: the "secure bootloader" claim comes from one README. If it is wrong they may be
   open, but nobody should try until their update file has been looked at.
 
+### TinyUSB fixes from Wooting (ported 2026-12-16)
+
+Wooting keeps its own TinyUSB, [S8] `WootingKb/tinyusb`, branch `feature/gd32f4-improved` (MIT, the
+same licence file as TinyUSB 0.20.0), read at `c66f00e3c5ed`. It forked from upstream `d23c9b7cd681`
+(May 2022, between 0.13.0 and 0.14.0) and carries 48 commits of Wooting's own. Soul builds against
+TinyUSB 0.20.0, whose DWC2 driver was rewritten since, so no file can be copied: the fixes that
+matter are rewritten for 0.20.0 in `fw/hardware/gd32f4xx/tinyusb_wooting.py` (MIT text, source and
+commit per fix). `build.py` applies them only to its per-build copy of `dcd_dwc2.c` for the
+`gd32f4xx` driver; `deps/` is untouched and every other target builds byte-identical (checked with
+a fixed GUID and gzip time: mad68he-limited, soul-at32, -ml2, -ry, -nuphy, keychron-q1he-ansi,
+keychron-k2he-ansi). Checked only in the emulator (`check_80he_emu.py` part 5), not on a keyboard.
+
+Ported:
+
+| Wooting commit | What it fixes | In Soul |
+|---|---|---|
+| `058624043` | GD32F4 hardware bug: with DCFG.NZLSOHSK set, an OUT on a non-control endpoint right after a once-NAKed EP0 status OUT is taken for the status stage and STALLed (stuck endpoint / keys) | NZLSOHSK left clear |
+| `7c2565e42` | EP0 OUT completion and SETUP in one interrupt handled SETUP first (dead lock) | OUT completion reported first. 0.20.0 dropped it instead of misordering |
+| `3bf09cc8c` | bus reset only seen at its end; a long reset left the stack "configured" on dead endpoints | reset reported at USBRST too |
+| `db2002e4b` + `a7c8b8c91` | wake-up interrupt reported RESUME at once; a wake signal not lifted, or a suspend racing it, left the board awake on a sleeping bus or asleep on a running one | wake-up turns on SOF; the first SOF ends the suspend (backup SOF signal). Soul's scan does not use SOF, but its reports and remote wake-up go by `tud_suspended()` |
+| (FIFO layout) | Wooting: 4096-byte FIFO RAM, 6 endpoints (Soul's guess was right), RX FIFO sized for 512-byte packets | GRXFSIZ 284 words (was 60), TX FIFOs unchanged: EP0 and each IN endpoint 16 words |
+
+Already in 0.20.0 (or Soul's port header): GD32F4 IDs/PHY/endpoint count and ULPI turnaround
+(`e18e736d4`, `b743b4b52`, `f6ac03ed1`, `fe7dc1856`, `8e2a3d718`, `5bbb6e007`, `83bc77074`,
+`b5f352e2b`); FIFO flushes on reset/open/disable written with `=` (`0bd4978c2`, `c2ca503ed`,
+`20db790a2`, `4e5b66f67`); RXFLVL loop on GINTSTS and every endpoint interrupt cleared (`173b3f87d`,
+`c66f00e3c`); test mode (`1a0128a3e`); HID: OUTPUT type and failed-transfer re-arm on the OUT
+endpoint (`106d433ac`), control SET_REPORT in its own buffer (`8c57bf89a`, `f715fc9de`), 16-bit
+report length (`233354a7f`, `d6cc67f71`, `e22d42db7`).
+
+Not ported: features Soul does not use (speed switch `d34e062c0`, OS fingerprinting `37ed870c8`,
+`d1386c3bf`, HID instance/itf lookups `6c2013756`, `3e9241624`, OUT re-arm API `6a2de82ae`);
+`e90a40975` (bounds checks in `tud_hid_n_get_protocol`/`_interface_protocol`; Soul never calls
+them with a variable instance); usbd.c callback and queue changes (`bff9440d9`, `ca9aaaa6b`,
+`05a34347e`, `60560925f`; Soul has no mount/umount/resume callbacks and polls `tud_mounted()` /
+`tud_suspended()`, and usbd.c is shared by every target); other chips (GD32F303 FSDEV, STM32U5,
+`f8708f08b` per-port IRQs: Soul uses USBHS only); examples and CI. No Wooting commit names an
+80HE-only freeze: the GD32F4-specific ones are `058624043` (ported) and `e90a40975` (a hard fault
+Soul cannot reach). WootingKb/GD32Firmware `patched` only drops two unused variables in the FMC
+library, which Soul does not build.
+
 ---
 
 ## 4. Sources
@@ -238,6 +279,9 @@ Sources: [S1 flashing.md; crates/openwoot-host/src/bootloader/{command,port,sess
   https://techpowerup.com/review/wooting-80he-hall-effect-analog-gaming-keyboard/4.html
 - **[S7]** modding.fr Wooting 60HE+ test p.5: GD32F303VET6.
   https://www.modding.fr/test-clavier-wooting-60he/5/
+- **[S8]** WootingKb/tinyusb, branch `feature/gd32f4-improved` at `c66f00e3c5ed` (MIT):
+  `src/portable/synopsys/dwc2/dcd_dwc2.c`, `dwc2_gd32f.h`, `src/device/usbd.c`,
+  `src/class/hid/hid_device.c`. https://github.com/WootingKb/tinyusb/tree/feature/gd32f4-improved
 - **[S8]** TechPowerUp Two HE review p.4: Atmel XMEGA 128A4U, W25Q128JV, 16-ch mux.
   https://techpowerup.com/review/wooting-two-he/4.html
 - **[S9]** Wooting help, "How to reset, recover or restore my Wooting": restore key combos per
