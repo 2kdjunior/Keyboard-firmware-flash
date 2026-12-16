@@ -650,6 +650,7 @@
           <p class="note hidden" id="catchhelp">In the window that opens, connect your keyboard the way the page asks and open its firmware or update screen; pressing <i>Check for updates</i> is usually enough. You don't have to install anything there. Each file caught shows up below with a verdict.</p>
           <p class="note" id="catchweb">Catching files works in the Soul HE program. Here you can still check a file you already have.</p>
           <div class="row"><label class="small" style="width:auto"><input type="file" id="checkfile" class="hidden"><button id="checkpick" type="button">Check a firmware file…</button></label></div>
+          <p class="note">Any maker's file can go in: .bin, .hex, .uf2, .dfu, .elf, or the maker's updater .exe itself. The check says what kind of chip the file was made for and where its program sits. It only reads the file: nothing is installed because of it.</p>
           <div id="caught" class="devs"></div>
         </details>
       </details>
@@ -995,6 +996,7 @@ import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_U
 import { BOARD } from "./board.js";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
 import { checkFirmwareFile } from "./fwcheck.mjs";
+import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
 import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
 import { FIRMWARE_V1 } from "./devices.mjs";
@@ -1871,13 +1873,16 @@ function supportedList() {
     ["Supported now", groups.ready],
     ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
     ["No case opening (Soul AT32 through the maker's own updater, the key finder learns the wiring)", [...uniq(groups.casefree), "the 34 RongYuan models whose stock firmware RongYuan's server has: MonsGeek FUN60 (all), Attack Shark X65HE / X68 MAX, VKMS MAG75, Akko MOD007S V3 HE / TAC75 HE, Hator, TITAN68HE / TITAN60 and more (the card checks the model)"]],
-    ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every other RongYuan Hall effect board: most Attack Shark HE, MonsGeek M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and more"]],
+    ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every other RongYuan Hall effect board: most Attack Shark HE, MonsGeek M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and more", "AULA WIN 60 / 68 HE (standard) and Redragon K673 / K686 / K617 HE / K552-M (probably an Artery chip: the recovery card confirms it)"]],
     ["MadLions V2 (8000 Hz chip), possible later", later],
-    ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "Keychron Q0-Q6, Q12 and K2-K10 HE", "Lemokey L1 and P1-P3 HE"]],
-    ["Needs a closer look first", ["AULA HERO HE (Bytech board)", "AULA HERO 68 HE PRO / ULTRA", "AULA WIN 60 / 68 HE (standard)", "AULA AG75", "DrunkDeer", "NuPhy Air75 HE"]],
-    ["Not possible", ["ATK EDGE, RS6, RS7 V2 / Turbo, 68 RX, Hex80, ATK68 V2 and the first ATK68 / ATK75", "AULA MINI 60 HE and F75 HE (Sonix chip)", "AULA WIN HE PRO / MAX (RISC-V chip)", "Wooting"]],
+    ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "Keychron Q0-Q6, Q12 and K2-K10 HE", "Lemokey L1 and P1-P3 HE", "AULA WIN 60 / 68 HE PRO / MAX (a WCH RISC-V chip)", "DrunkDeer A75 Ultra / A75 Master (an NXP LPC55 chip)"]],
+    ["Needs a closer look first", ["AULA HERO HE, FURYCUBE M68HE v2 and Royal Kludge RK68 HE (Bytech board: its updater checks no signature, the chip model isn't known)", "AULA HERO 68 HE PRO / ULTRA", "AULA AG75", "newer DrunkDeer boards", "NuPhy Air75 HE",
+      "SteelSeries Apex Pro TKL (2023 / Gen 3) and Apex Pro (maybe through SteelSeries GG's own updater)", "Pulsar PCMK 2 HE (its updater is a UF2 drive)", "MadLions MAD 68 Pro R, Titan68 Turbo and MAD68 V2 Dual"]],
+    ["Not possible", ["ATK EDGE, RS6, RS7 V2 / Turbo, 68 RX, Hex80, ATK68 V2 and the first ATK68 / ATK75", "AULA MINI 60 HE and F75 HE (Sonix chip)", "Wooting",
+      "MelGeek (encrypted updates)", "DrunkDeer A75 / A75 Pro / G60 / G65 / G75 (encrypted updates)", "Razer Huntsman V3 Pro (not possible yet)", "SteelSeries Apex Pro Mini (only by erasing the stock firmware for good)",
+      "Glorious GMMK 3 HE (YiChip chip)", "Corsair, Logitech, ASUS ROG, Endgame Gear, Cherry Xtrfy and HyperX (chip not known, or updates locked)"]],
   ].filter(([, l]) => l.length).map(([t, l]) => `<p class="note" style="margin:0 0 6px"><b style="color:var(--text)">${t}:</b> ${uniq(l).join(", ")}</p>`).join("") +
-    `<p class="note" style="margin:0">Other MadLions boards (Pro, Light, R, FIRE68, NANO68, Z60/Z68, MAG68) have not been checked. Plug any of these in and press Check again: the card says what each one needs.</p>`;
+    `<p class="note" style="margin:0">Other MadLions boards (Pro, Light, FIRE68, Z60/Z68, MAG68) have not been checked. Plug any of these in and press Check again: the card says what each one needs.</p>`;
 }
 
 function setSteps(list) {

@@ -57,7 +57,7 @@ const atk = (pid, name, boot, status, chip, note = "") => ({ vid: MADLIONS_VID, 
 const DUCK = "MadLions controller (DUCKBREAD class), most likely Geehy APM32F405";
 const ATK_DUCK_NOTE = "ATK sells it on the same controller as the MadLions V1 boards. Soul HE checks its stock firmware file first and only builds Soul for it if the file is the MadLions V1 layout, its wiring reads cleanly, and its way back to update mode is there. Get the file with Get any keyboard's firmware file (ATK hub). Not yet run on this keyboard.";
 const ATK_OTHER_NOTE = "A different controller and updater from the MadLions boards; the Soul firmware can't go on it.";
-const ATK_BITYUAN_NOTE = "ATK's newer boards use a much faster chip whose model is not public, with a different updater. The Soul firmware can't go on it.";
+const ATK_BITYUAN_NOTE = "Not possible: ATK's newer boards use a fast main chip (model not public) plus 12 to 15 helper chips that each read a few keys, with a different updater. The Soul firmware can't drive that.";
 const V1 = "Geehy APM32F405 (MadLions V1)";
 const V2 = "Artery AT32F405 (MadLions V2)";
 const V1_NOTE = "Same chip and updater as the MAD68 HE Limited. Soul HE builds the Soul firmware for it from its own stock firmware file, and refuses if anything in that file does not add up. Not yet run on this keyboard.";
@@ -88,11 +88,17 @@ export const KEYBOARDS = [
   { ...ml(0x1124, "MAD68 HE V2 RGB", 0x210f, "casefree", V2, V2_NOTE), casefree: true },
   { ...ml(0x1125, "MAD68 HE V2 Ultra", 0x2110, "casefree", V2, V2_NOTE), casefree: true },
   // MadLions, chip not checked
-  ...[[0x10a7, "MAD68 R", 0x204e], [0x10d6, "MAD68 Pro", 0x2075], [0x10d7, "MAD68 Pro", 0x2076], [0x10ae, "MAD68 Pro", 0x2054],
+  // MAD68 R: the FGG hub binds it to the DUCKBREAD controller, like the ATK68 V2 Pro (HallJoy)
+  ml(0x10a7, "MAD68 R", 0x204e, "family", DUCK, "Runs MadLions' DUCKBREAD controller like the ATK68 V2 Pro, so the auto-build may fit it. Soul HE checks its stock firmware file first and only builds Soul for it if the file is the MadLions V1 layout, its wiring reads cleanly, and its way back to update mode is there. Not yet run on this keyboard."),
+  // MAD 68 Pro R: "Fire" controller in the FGG hub; not in MadLions' own registry, update-mode ID not known
+  ml(0x1109, "MAD 68 Pro R", null, "research", "not known (MadLions \"Fire\" controller)", "Runs MadLions' \"Fire\" controller firmware; which chip is inside is not known yet. Its stock firmware file would tell: put it in Check a firmware file."),
+  // NANO68 / NANO68 Pro: ATK's ARBITER controller
+  ...[[0x10a3, "NANO68", 0x204a], [0x10c5, "NANO68", 0x206a], [0x10a4, "NANO68 Pro", 0x204b], [0x10a5, "NANO68 Pro", 0x204c]]
+    .map(([pid, name, boot]) => ml(pid, name, boot, "no", "ATK ARBITER controller (a WCH chip)", "Runs ATK's ARBITER controller, a WCH chip (reported as RISC-V on the ATK68 V2, though this keyboard's own file is ARM code). Soul has not been ported to WCH chips, so it can't go on it yet.")),
+  ...[[0x10d6, "MAD68 Pro", 0x2075], [0x10d7, "MAD68 Pro", 0x2076], [0x10ae, "MAD68 Pro", 0x2054],
     [0x10bd, "MAD68 Pro", 0x2064], [0x1108, "MAD68 Pro", 0x2091], [0x10b8, "MAD68 Light", 0x2061], [0x10b9, "MAD68 Light", 0x2062],
     [0x1144, "MAD Light 68 HE", 0x212d], [0x1139, "MAG68", 0x2124], [0x1136, "Z68", 0x2121], [0x1137, "Z68", 0x2122], [0x1138, "Z68", 0x2123],
     [0x10a9, "FIRE68", 0x2050], [0x10aa, "FIRE68 Pro", 0x2051], [0x10ab, "FIRE68 Ultra", 0x2052], [0x1077, "FIRE68 Ultra Limited", 0x2031],
-    [0x10a3, "NANO68", 0x204a], [0x10c5, "NANO68", 0x206a], [0x10a4, "NANO68 Pro", 0x204b], [0x10a5, "NANO68 Pro", 0x204c],
     [0x10ad, "MAD60 Pro", 0x2053], [0x1103, "MAD60 Pro", 0x208e], [0x1104, "MAD60 Pro", 0x208f], [0x1105, "MAD60 Pro", 0x2090],
     [0x110a, "MAD60 Pro", 0x2101], [0x10bc, "MAD60 Pro", 0x2063], [0x10ba, "MAD60 Light", 0x205e], [0x10bb, "MAD60 Light", 0x2060],
     [0x110b, "MAD63 HE", 0x2102], [0x10f6, "MAD Light 60 HE", 0x2085], [0x112a, "Z60", 0x2115], [0x112b, "Z60", 0x2116],
@@ -123,13 +129,19 @@ const RY_CHIP = "Artery AT32F405 (RongYuan \"RY5088\" board)";
 const RY_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS and about 60 other brands), an Artery AT32F405 chip. Soul AT32 goes on through the chip's own recovery mode: open the case once and hold its BOOT pad while plugging in. The whole chip (program, settings and calibration) is saved first and one button puts it back; the key finder learns the wiring while you press each key. With Soul AT32 the keyboard works by cable only, with the lights off (wireless and lighting come back with the saved copy). Not yet run on a real RongYuan board.";
 const RY_CF_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS and about 60 other brands), an Artery AT32F405 chip. For the 34 models whose stock firmware RongYuan's own server has (MonsGeek FUN60, Attack Shark X65HE / X68 MAX, VKMS MAG75, Hator, TITAN68HE, ...), Soul AT32 goes on through RongYuan's own updater with no case opening, and the stock firmware goes back the same way. Other models have no way back that way, so for them Soul AT32 goes on only through the chip's recovery mode (case opened once, BOOT pad), where the whole chip is saved first. The key finder learns the wiring while you press each key. With Soul AT32 the keyboard works by cable only, with the lights off. Not yet run on a real RongYuan board.";
 const KC_NOTE = "Keychron's Hall effect boards use an STM32F401 whose update mode is in the chip itself (Esc or the reset button while plugging in), so a bad build can always be undone, and Keychron publishes the full wiring. Soul has to be ported to this chip first; it is the safest next brand.";
-const SONIX_NOTE = "A Sonix SN32 chip. Its update method is known and a stock file can go back on, but nothing open reads Hall effect keys on this chip yet, so Soul would be a large reverse-engineering job.";
+const SONIX_NOTE = "Not possible: a Sonix SN34F280 chip. Soul can't run on it: it has too little memory, no USB code Soul could use, and nothing open reads Hall effect keys on it. Its update method is known, so the stock file can always go back on with the maker's tool.";
+const YICHIP_NOTE = "Not possible: a YiChip chip. There are no open tools or code for it, so open Hall effect firmware doesn't run on it.";
+const BYTECH_NOTE = "A Geehy chip (exact model not known). Its updater doesn't check a signature (an owner changed a stock file and it still went on), but the updater's protocol and the wiring are not known yet. A recording of one update with the maker's tool, and its stock firmware file, would settle it.";
+const W669_NOTE = "Probably an Artery AT32 chip: its USB ID is Artery's and its firmware fits an AT32F405. If so, Soul AT32 goes on through the chip's own recovery mode: open the case once and hold its BOOT pad while plugging in. The whole chip is saved first and one button puts it back; the key finder learns the wiring. If no recovery card shows up, it isn't that chip. Not yet run on this keyboard.";
+const MELGEEK_NOTE = "Not possible: MelGeek's update files are encrypted, and the chip (most likely Nuvoton) has never been named or seen. Nobody has a way in yet.";
+const RAZER_NOTE = "Not possible yet: an NXP LPC55 chip Soul doesn't run on, and the keys are read by a second chip with encrypted firmware. This program never sends Razer keyboards anything (one Razer update command is known to wipe a keyboard's start-up code).";
+const NOT_KNOWN_NOTE = (maker) => `Not known: ${maker} doesn't say which chip it uses and nobody has looked inside its update files, so treat it as locked. Its own software keeps working as before.`;
 export const OTHER_BOARDS = [
   { vid: 0x31e3, pids: null, name: "Wooting", chip: "GigaDevice GD32 (varies by model)", status: "no", note: "Wooting keyboards load only Wooting's own firmware through Wootility. Open firmware runs on the Wooting 80HE (openwoot), not on the 60HE v2 or others; the Soul features are not ported to it." },
   // RongYuan RY5088 (Attack Shark and many more)
   { vid: 0x3151, pids: [0x5029, 0x502d, 0x502f, 0x5030, 0x5033], name: "RongYuan Hall effect keyboard (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, ...)", chip: RY_CHIP, status: "casefree", casefree: true, note: RY_CF_NOTE },
   { vid: 0x3151, pids: [0x502a], updater: true, name: "RongYuan Hall effect keyboard in update mode", chip: RY_CHIP, status: "casefree", casefree: true, note: "Its program was erased when it went into update mode: a firmware has to be installed here (the stock one, Soul AT32, or the maker's own driver finishes the update). " + RY_CF_NOTE },
-  { vid: 0x3151, pids: [0x4010, 0x4035, 0x502c], name: "RongYuan Hall effect keyboard (older YiChip board)", chip: "YiChip YC3121", status: "no", note: "An older RongYuan board on a YiChip chip that open Hall effect firmware doesn't run on." },
+  { vid: 0x3151, pids: [0x4010, 0x4035, 0x502c], name: "RongYuan Hall effect keyboard (older YiChip board)", chip: "YiChip YC3121", status: "no", note: "An older RongYuan board. " + YICHIP_NOTE },
   { vid: 0x3151, pids: null, name: "RongYuan keyboard (not a model this program knows)", status: "no", note: "Many brands use RongYuan boards. Press Save keyboard info: the file has what is needed to look into it." },
   { vid: 0x39ab, pids: null, name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X68 HE V2, X68 MAX, X83 HE, ...)", chip: RY_CHIP, status: "recovery", note: "Newer RongYuan boards with their own USB ID. " + RY_NOTE },
   { vid: 0x38ee, pids: null, name: "MonsGeek keyboard (RongYuan board)", chip: RY_CHIP, status: "recovery", note: RY_NOTE },
@@ -150,18 +162,82 @@ export const OTHER_BOARDS = [
   { vid: 0x0c45, pids: [0x80b1, 0x8043], name: "AJAZZ AK820 / AK980 MAX HE", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
   { vid: 0x0c45, pids: [0x8092], name: "Epomaker HE80", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
   { vid: 0x0c45, pids: [0x7210], updater: true, name: "Sonix keyboard in update mode", chip: "Sonix SN32", status: "no", note: "Its update mode is in the chip, so the maker's tool can always finish an update. " + SONIX_NOTE },
-  { vid: 0x372e, pids: [0x103e], name: "AULA HERO HE (68 / 75 / 84 / 87 / 99 / 108, Air, XS, MINI) or WIN68 HE Ultra", chip: "Geehy APM32 (Bytech board)", status: "research", note: "A Geehy chip like the MadLions V1 boards, and its firmware file is not encrypted, but the update tool's protocol and the wiring are not known yet. A recording of one update with the maker's tool, and its stock firmware file, would settle it." },
-  { vid: 0x314b, pids: [0x03ec], updater: true, name: "Geehy APM32 keyboard in update mode (AULA HERO HE and similar)", chip: "Geehy APM32", status: "research", note: "The update mode of Bytech boards (AULA HERO HE and similar). This program doesn't write in this mode yet." },
-  { vid: 0x1ca2, pids: [0x1901, 0x1902], name: "AULA WIN 60 / 68 HE PRO or MAX", chip: "RISC-V (XS105 class)", status: "no", note: "A RISC-V chip: the Soul firmware is built for ARM chips, so it would need a new port from scratch." },
+  // Bytech "BY" board (Geehy APM32, updater 314B:03EC): no signature, UUID tags only (furycube-m68he-v2-firmware-fix)
+  { vid: 0x372e, pids: [0x103e], name: "AULA HERO HE (68 / 75 / 84 / 87 / 99 / 108, Air, XS, MINI) or WIN68 HE Ultra", chip: "Geehy APM32 (Bytech board)", status: "research", note: BYTECH_NOTE },
+  { vid: 0x372e, pids: [0x10a3], name: "FURYCUBE M68HE v2", chip: "Geehy APM32 (Bytech board)", status: "research", note: BYTECH_NOTE },
+  { vid: 0x372e, pids: [0x10bf, 0x10c0], name: "Royal Kludge RK68 HE", chip: "Geehy APM32 (Bytech board)", status: "research", note: BYTECH_NOTE },
+  { vid: 0x372e, pids: [0x105c], name: "IPI / GravaStar K98 Pro (Bytech board)", chip: "Geehy APM32 (Bytech board)", status: "research", note: BYTECH_NOTE },
+  { vid: 0x314b, pids: [0x03ec], updater: true, name: "Geehy APM32 keyboard in update mode (AULA HERO HE and similar)", chip: "Geehy APM32", status: "research", note: "The update mode of Bytech boards (AULA HERO HE, FURYCUBE M68HE v2, Royal Kludge RK68 HE and similar). This program doesn't write in this mode yet." },
+  { vid: 0x1ca2, pids: [0x1901, 0x1902], name: "AULA WIN 60 / 68 HE PRO or MAX", chip: "RISC-V, most likely WCH CH32V30x (\"XS105\")", status: "later", note: "A RISC-V chip, most likely a WCH CH32V30x, and its updater takes any file. The Soul firmware is built for ARM chips, so it needs a port to this chip first (the same port would also cover the ATK68 V2)." },
   { vid: 0x1ca5, pids: [0x0407, 0x0409], name: "AULA HERO 68 HE PRO / ULTRA", chip: "not known", status: "research", note: "Same maker's board as the AULA WIN HE PRO; which chip is inside is not known yet." },
-  { vid: 0x2e3c, pids: [0xc365], name: "AULA WIN 60 / 68 HE (standard)", chip: "ARM Cortex-M (model not known)", status: "research", note: "Updated only by a signed Windows tool; the chip model is not known yet." },
+  // W669 / Witmod board: 2E3C is Artery's USB vendor ID; 256 KiB image at 0x0801xxxx (HallJoy, chip-families research)
+  { vid: 0x2e3c, pids: [0xc365], name: "AULA WIN 60 / 68 HE (standard), Redragon K673 HE / K686 HE / K617 HE / K552-M", chip: "probably Artery AT32 (the USB ID is Artery's)", status: "recovery", note: W669_NOTE },
+  { vid: 0x0416, pids: [0x7372], name: "IROK ND75 HE", chip: "Nuvoton M484 (Witmod board)", status: "no", note: "Not possible yet: a Nuvoton chip, which Soul has no port for, and no known way in short of a debug probe." },
   { vid: 0x38a6, pids: Array.from({ length: 0x28f2 - 0x28de + 1 }, (_, i) => 0x28de + i), name: "AULA AG75", chip: "not known", status: "research", note: "Only its USB IDs are known so far." },
+  // DrunkDeer (deerios/DrunkDeerFirmware updaters, read statically)
+  { vid: 0x352d, pids: [0x2382, 0x2383, 0x2384, 0x2386, 0x2391], name: "DrunkDeer A75 / A75 Pro / G60 / G65 / G75", chip: "not known (encrypted RongYuan updates)", status: "no", note: "Not possible: DrunkDeer's updates for these models are encrypted, so neither the chip nor a way in is known." },
+  { vid: 0x352d, pids: [0x1101], updater: true, name: "DrunkDeer keyboard in update mode", chip: "not known (encrypted RongYuan updates)", status: "no", note: "Not possible: DrunkDeer's updates for these models are encrypted, so neither the chip nor a way in is known." },
+  { vid: 0x352d, pids: [0x2387], name: "DrunkDeer A75 Ultra / A75 Master", chip: "NXP LPC55 (LPC55S2x class)", status: "later", note: "An NXP LPC55 chip. DrunkDeer updates it through the chip's own built-in updater with plain (not encrypted) files, so Soul could go on with no case opening and the stock firmware could go back the same way. Soul needs a new port to this chip first." },
+  { vid: 0x1fc9, pids: [0x0021], updater: true, name: "NXP chip in its built-in update mode (DrunkDeer A75 Ultra and others)", chip: "NXP LPC55", status: "later", note: "The update mode built into NXP LPC55 chips. Soul has no port for this chip yet, so this program doesn't write in this mode." },
+  { vid: 0x19f5, pids: [0xfb3e, 0xfb5e, 0xfb5c, 0xfb63, 0xfb50, 0xfb42, 0xfb7b], name: "DrunkDeer keyboard (newer USB ID)", chip: "not known", status: "research", note: "A newer DrunkDeer board on the same USB vendor ID as NuPhy; which chip is inside is not known yet." },
+  { vid: 0x352d, pids: null, name: "DrunkDeer keyboard (not a model this program knows)", chip: "not known", status: "research", note: "Press Save keyboard info: the file has what is needed to look into it." },
+  // MadLions boards on GigaDevice's USB vendor ID (updater exe holds a plain Cortex-M image)
+  { vid: 0x28e9, pids: [0x31fd], name: "MADLIONS Titan68 Turbo", chip: "ARM Cortex-M, maker not known (GigaDevice's USB ID, so maybe a GD32)", status: "research", note: "Its updater holds a plain (not encrypted) program, but which chip it is and how the updater talks to it are not known yet. Its updater file can go in Check a firmware file." },
+  { vid: 0x28e9, pids: [0x3265], name: "MADLIONS MAD68 V2 Dual", chip: "not known (GigaDevice's USB ID, so maybe a GD32)", status: "research", note: "Which chip is inside and how it updates are not known yet." },
+  // MelGeek: Nuvoton USB vendor ID, encrypted .mg update files (HallJoy, melgeek research)
+  ...[[0x0110, "MADE68 Pro"], [0x0112, "Real67"], [0x0114, "MADE68 Air"]]
+    .map(([pid, name]) => ({ vid: 0x0416, pids: [pid], name: `MelGeek ${name}`, chip: "not known (most likely Nuvoton)", status: "no", note: MELGEEK_NOTE })),
+  // Big brands (research of 2026-12-16, docs/research/any-keyboard/big-brands.md)
+  // SteelSeries: GG ships plain firmware images; update mode = normal PID + 1 (steelseriesgg-rs)
+  // [normal PID, update-mode PID or null where the source doesn't give it]
+  ...[[0x1628, 0x1629, "Apex Pro TKL (2023)"], [0x1642, 0x1643, "Apex Pro TKL (Gen 3)"], [0x1660, 0x1661, "Apex Pro TKL (Gen 3)"], [0x1662, 0x1663, "Apex Pro TKL (Gen 3)"]]
+    .flatMap(([pid, boot, name]) => [false, true].filter((up) => !up || boot).map((up) => ({ vid: 0x1038, pids: [up ? boot : pid], updater: up || undefined, name: `SteelSeries ${name}${up ? " in update mode" : ""}`, chip: "ST STM32 (exact model not public)", status: "research",
+      note: "Maybe through SteelSeries GG's own updater, with no case opening: GG ships its firmware unencrypted and can always put the stock firmware back. Not tried yet: whether that updater takes a file SteelSeries didn't make is not known, and Soul needs a port to this chip first." }))),
+  ...[[0x1610, null, "Apex Pro"], [0x1640, 0x1641, "Apex Pro (2024)"]]
+    .flatMap(([pid, boot, name]) => [false, true].filter((up) => !up || boot).map((up) => ({ vid: 0x1038, pids: [up ? boot : pid], updater: up || undefined, name: `SteelSeries ${name}${up ? " in update mode" : ""}`, chip: "two ST STM32F103 chips", status: "research",
+      note: "Two older ST chips. SteelSeries GG ships their firmware unencrypted, so its updater might be a way in, but that is not tried, and Soul would need a port to this chip first." }))),
+  ...[[0x161e, null, "Apex Pro Mini"], [0x1648, 0x1649, "Apex Pro Mini (2024)"]]
+    .flatMap(([pid, boot, name]) => [false, true].filter((up) => !up || boot).map((up) => ({ vid: 0x1038, pids: [up ? boot : pid], updater: up || undefined, name: `SteelSeries ${name}${up ? " in update mode" : ""}`, chip: "ST STM32L412RB", status: "no",
+      note: "Not possible without losing the stock firmware: the chip is read-protected, so the only way in is a debug probe that erases it, and SteelSeries GG can't put the stock firmware back afterwards." }))),
+  { vid: 0x1038, pids: [0x1630, 0x1632, 0x1644, 0x1646], name: "SteelSeries Apex Pro TKL Wireless", chip: "radio chip + ST STM32 (not confirmed)", status: "no", note: "A wireless board with a radio chip and a separate key-reading chip. Not known enough, and Soul doesn't run on radio chips." },
+  // Razer: NEVER send the bootloader read command 0x10/0x83 (see FORBIDDEN_COMMANDS below)
+  ...[[[0x02a6, 0x02cf], "Huntsman V3 Pro"], [[0x02a7], "Huntsman V3 Pro TKL"], [[0x02b0], "Huntsman V3 Pro Mini"]]
+    .map(([pids, name]) => ({ vid: 0x1532, pids, name: `Razer ${name}`, chip: "NXP LPC5528 + an encrypted key-reading chip", status: "no", note: RAZER_NOTE })),
+  { vid: 0x1532, pids: [0x110e], updater: true, name: "Razer keyboard in update mode", chip: "NXP LPC55", status: "no", note: RAZER_NOTE },
+  { vid: 0x1532, pids: [0x0266, 0x0282, 0x02e4, 0x02ea], name: "Razer Huntsman analog / HE Magnetic (V2 Analog, Mini Analog, V3 HE Magnetic)", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("Razer") + " This program never sends Razer keyboards anything." },
+  { vid: 0x1b1c, pids: [0x1bc0], name: "Corsair K70 MAX", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("Corsair") },
+  { vid: 0x046d, pids: [0xc35b, 0xc363], name: "Logitech G PRO X TKL RAPID / G515 RAPID TKL", chip: "not known", status: "no", note: "Locked: Logitech's updater only takes files signed by Logitech, and the chip is not known. Its own software keeps working as before." },
+  { vid: 0x342d, pids: Array.from({ length: 0xe3f4 - 0xe3d7 + 1 }, (_, i) => 0xe3d7 + i), name: "Glorious GMMK 3 HE / Pro HE", chip: "YiChip YC3121-L (+ Nordic radio)", status: "no", note: YICHIP_NOTE },
+  { vid: 0x3794, pids: Array.from({ length: 0xb33b - 0xb300 + 1 }, (_, i) => 0xb300 + i), name: "Glorious GMMK 3 HE / Pro HE", chip: "YiChip YC3121-L (+ Nordic radio)", status: "no", note: YICHIP_NOTE },
+  { vid: 0x0b05, pids: [0x1b7e], name: "ASUS ROG Falchion Ace HFX", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("ASUS") },
+  { vid: 0x03f0, pids: [0x0cc2], name: "HyperX Origins 2 65", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("HyperX") },
   // Others
   { vid: 0x1a81, pids: [0x207e, 0x2083, 0x2075, 0x2082], name: "ATK68 / ATK68 L / ATK75 (first version)", chip: "two chips (ATK GTECH controller)", status: "no", note: ATK_OTHER_NOTE },
-  { vid: 0x352d, pids: null, name: "DrunkDeer keyboard", chip: "not known (RongYuan updater)", status: "research", note: "Updated with RongYuan's tool, so probably a RongYuan board, but its chip is not known yet." },
   { vid: 0x19f5, pids: [0x6120], name: "NuPhy Air75 HE", chip: "not known", status: "research", note: "NuPhy's firmware is closed and the chip is not known yet." },
   { vid: 0x19f5, pids: [0x6f10], updater: true, name: "NuPhy Air75 HE in update mode", chip: "not known", status: "research", note: "NuPhy's firmware is closed and the chip is not known yet." },
 ];
+// Commands this program must never send to a keyboard, whatever button was
+// pressed. Checked on every HID report the page sends (app/sendguard.mjs).
+// - Razer: the bootloader read command 0x10/0x83, sent outside an update,
+//   made a Huntsman Mini's bootloader erase its own vector table: dead until
+//   a debug probe (Almo7aya/qmk-razer, razer_bootloader_protocol.md). The
+//   program sends Razer keyboards nothing at all, so any Razer report is
+//   refused; the 0x10/0x83 pair is named so it stays refused if that changes.
+export const FORBIDDEN_COMMANDS = [
+  { vid: 0x1532, all: true, why: "This program never sends anything to Razer keyboards." },
+  { vid: 0x1532, bytes: [0x10, 0x83], why: "Razer's bootloader read command (0x10/0x83) can wipe the keyboard's start-up code." },
+];
+// The rule a report breaks, or null. data: the report's bytes (without the report ID)
+export function forbiddenCommand(vendorId, reportId, data) {
+  const b = data instanceof Uint8Array ? data : ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data || []);
+  const head = [reportId & 0xff, ...b.subarray(0, 16)];
+  for (const r of FORBIDDEN_COMMANDS) {
+    if (r.vid !== vendorId) continue;
+    if (r.bytes && head.some((x, i) => r.bytes.every((y, j) => head[i + j] === y))) return r;
+  }
+  return FORBIDDEN_COMMANDS.find((r) => r.vid === vendorId && r.all) || null;
+}
+
 // Kept for older callers: the Wooting note
 export const OTHER_VENDORS = { 0x31e3: OTHER_BOARDS[0] };
 

@@ -42,7 +42,24 @@ ok(id(0x3434, 0x0b60).name === "Keychron Q6 HE" && id(0x3434, 0x0b60).status ===
 ok(id(0x3434, 0x0123).kind === "none", "a non-HE Keychron product is not listed");
 ok(id(0x0c45, 0x80a2).status === "no" && id(0x0c45, 0x6366).kind === "none", "AULA MINI 60 HE PRO: no; a Sonix webcam is not listed");
 ok(id(0x372e, 0x103e).status === "research", "AULA HERO HE (Bytech): needs a closer look");
-ok(id(0x1ca2, 0x1901).status === "no", "AULA WIN 68 HE PRO (RISC-V): no");
+ok(id(0x1ca2, 0x1901).status === "later" && /CH32V/.test(id(0x1ca2, 0x1901).chip), "AULA WIN 68 HE PRO (RISC-V): later, a WCH CH32V30x port");
+// Research of 2026-12-16 (docs/research/any-keyboard/)
+ok(id(0x2e3c, 0xc365).status === "recovery" && /Artery/.test(id(0x2e3c, 0xc365).chip) && /Redragon/.test(id(0x2e3c, 0xc365).name), "AULA W669 / Redragon K673: probably Artery AT32, recovery mode");
+ok(["103e", "10a3", "10bf", "10c0", "105c"].every((p) => id(0x372e, parseInt(p, 16)).status === "research"), "Bytech/Geehy boards (AULA HERO HE, FURYCUBE, RK68 HE): research");
+ok(id(0x373b, 0x10a7).status === "family" && /DUCKBREAD/.test(id(0x373b, 0x10a7).chip), "MAD68 R: auto-build may fit (DUCKBREAD), checked from its stock file");
+ok(id(0x373b, 0x1109).status === "research" && id(0x373b, 0x1109).name === "MADLIONS MAD 68 Pro R", "MAD 68 Pro R 373B:1109 listed: research");
+ok(id(0x28e9, 0x31fd).status === "research" && id(0x28e9, 0x3265).status === "research", "Titan68 Turbo / MAD68 V2 Dual (28E9): research");
+ok(id(0x1038, 0x1628).status === "research" && /GG/.test(id(0x1038, 0x1628).note) && id(0x1038, 0x1629).updater, "SteelSeries Apex Pro TKL 2023: research through GG's updater; 1629 is its update mode");
+ok(id(0x1038, 0x1642).status === "research", "SteelSeries Apex Pro TKL Gen 3: research");
+ok(id(0x1038, 0x161e).status === "no" && /read-protected/.test(id(0x1038, 0x161e).note), "SteelSeries Apex Pro Mini: not possible without losing stock");
+ok(["02a6", "02a7", "02b0", "02cf"].every((p) => id(0x1532, parseInt(p, 16)).status === "no") && id(0x1532, 0x110e).updater, "Razer Huntsman V3 Pro family: not possible yet");
+ok([[0x1b1c, 0x1bc0], [0x046d, 0xc35b], [0x0b05, 0x1b7e], [0x03f0, 0x0cc2]].every(([v, p]) => id(v, p).status === "no"), "Corsair / Logitech / ASUS / HyperX: not known or locked");
+ok(id(0x342d, 0xe3e0).status === "no" && /YiChip/.test(id(0x342d, 0xe3e0).chip), "Glorious GMMK 3 HE: YiChip, not possible");
+ok([0x0110, 0x0112, 0x0114].every((p) => id(0x0416, p).status === "no" && /encrypted/.test(id(0x0416, p).note)), "MelGeek: not possible (encrypted updates)");
+ok(id(0x352d, 0x2383).status === "no" && id(0x352d, 0x2387).status === "later" && /LPC55/.test(id(0x352d, 0x2387).chip), "DrunkDeer A75: encrypted; A75 Ultra: later (NXP LPC55)");
+ok(id(0x352d, 0x9999).kind === "other" && id(0x352d, 0x9999).status === "research", "an unknown DrunkDeer product: listed, research");
+ok(id(0x0c45, 0x80a2).note.includes("too little memory"), "Sonix SN34F280: Soul can't run (too little memory, no USB code)");
+ok(id(0x046d, 0xc077).kind === "none" && id(0x1532, 0x0084).kind === "none", "a Logitech or Razer mouse is still not listed");
 ok(id(0x31e3, 0x1312).name === "Wooting", "Wooting still known");
 ok(id(0x046d, 0xc08b).kind === "none", "a Logitech mouse is not listed");
 
