@@ -318,3 +318,36 @@ After: 0 phantom presses in every case, all three settings; sa_holds 135 +
 ~830 scans/s). Sizes: soul-at32 87624 (440 B free), RY 115888, ML2 114140.
 Finder 1877, sa_host 786, sa_universal 1641, vendor emulators RY 109,
 ML2 76.
+
+## 2.15.10: Soul AT32 1.10 - lights, Key Print, no phantom holds, per-keyboard settings, polling
+
+Abel on 2.15.9 (2026-12-16 21:53Z): "IT WORKED THE KEYBOARD WORKS", then:
+lights dark, Key Print records but doesn't read back, random W/D holds,
+settings from the MAD68 seem to carry over, no polling-rate choice. Built
+by parallel agents (lights research/firmware/program, Key Print, holds,
+per-keyboard settings, polling).
+- Lights (RY + ML2 builds): WS2812 over SPI2 + DMA on PA10 (6.75 MHz,
+  0xC0/0xF0, GRB, 303 us latch), optional power pin; SCAN ops 13..19
+  (info, test, off, stage, commit, read, forget), INFO[28]; light block
+  "SLIT" 509 B in its own page after the settings (survives reinstall);
+  rgb.c runtime layout. Program: "Find the lights" (PA10 alone, then power
+  pin candidates; colour order; light one LED, owner presses the key under
+  it), Lighting tab once saved. X68 research: ~70 per-key LEDs, power
+  likely PB13 high, no underglow fitted.
+- Key Print: kp_feed measured strokes from 0; a key resting above 0 (held-
+  at-plug-in rest) swallowed every later press and noise counted as
+  strokes. Rest level per key, noise-aware gate; KP_APPLY reads 72 keys.
+  kp_emu.py (Unicorn, real RY build) + at32_keyprint_ui.
+- Phantom holds: ADC carry-over into the next column at runtime (1-2
+  discarded conversions per key), row settle >= 100 us, noise floor in
+  matrix.c (MATRIX_NOISE_FLOOR), LED common-mode shift removed
+  (MATRIX_COMMON_MODE, lit builds), plug-in held keys judged against the
+  finder's rest. sa_holds_run.sh (old firmware fails 32/135). ~830 scans/s.
+- Per-keyboard settings: keyboards told apart by chip ID (GET_SERIAL 14);
+  MadLions settings, game rules, Undo, chip copies and install records are
+  per keyboard; nothing is applied to another keyboard; unplug noticed.
+- Polling: the X68 already runs high-speed USB at 8000 Hz; new picker
+  8000/4000/2000/1000 (eeconfig poll_slower), descriptors follow the real
+  link speed, INFO[40..43] link speed, rate, key reads/s.
+- Neighbour table loads after the wiring block (soul_init ran first).
+- Command handlers built -Os so the generic build fits (87896 / 88064).
