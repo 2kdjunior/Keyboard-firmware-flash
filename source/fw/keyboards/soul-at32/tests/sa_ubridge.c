@@ -7,7 +7,7 @@
  *
  *   M <board>         new pretend keyboard, blank pages (ry v2 keychron v1
  *                     woot80 bank noreset nuphy he16 rypower
- *                     rydrive) -> OK <name> <keys> <usb>
+ *                     rydrive rydriveadc rymuxgnd rycountadc) -> OK <name> <keys> <usb>
  *   C <128 hex>       one 64-byte command -> R <128 hex> (byte 0 = 0xFF if
  *                     refused); then the main loop runs once. A finder the
  *                     command started runs here, and while it runs every
@@ -21,6 +21,11 @@
  *                        <commits> <finder polls> <brief fights>
  *                        <drive tests>
  *   F                 -> F <pins this board keeps off limits, ids < 64>
+ *   N [ch ...]        these ADC channels move by themselves (another chip
+ *                     drives their pins; on rydrive only with the sensor
+ *                     power on); none = all quiet -> OK
+ *
+ * Between commands (C) 500 us pass on the board, as between USB commands.
  */
 #include "sa_universal_board.h"
 
@@ -115,6 +120,7 @@ static void handle(char *line) {
         break;
       }
       ub_new(b);
+      ub_noisy = 0;
       analog_init();
       printf("OK %s %d %u\n", b->name, b->nkeys, sa_hw_usb_port());
       break;
@@ -124,6 +130,8 @@ static void handle(char *line) {
       for (int i = 0; i < 64 && line[2 + i * 2] && line[3 + i * 2]; i++)
         in[i] = (uint8_t)(hexval(line[2 + i * 2]) << 4 | hexval(line[3 + i * 2]));
       bool handled = false;
+      if (!in_poll)
+        now_us += 500;
       const bool ok = sa_command(in, out, &handled);
       out[0] = ok && handled ? in[0] : 0xFF;
       printf("R ");
@@ -159,6 +167,13 @@ static void handle(char *line) {
       printf("S %d %d %d %d %d %d\n", contention, forbidden, ub_commits,
              ub_polls, brief_fights, drive_tests);
       break;
+    case 'N': {
+      ub_noisy = 0;
+      for (char *t = strtok(line + 1, " \n"); t; t = strtok(NULL, " \n"))
+        ub_noisy |= (uint16_t)(1u << (atoi(t) & 15));
+      printf("OK\n");
+      break;
+    }
     case 'F': {
       uint8_t m[14];
       ub_forbidden_mask(m);

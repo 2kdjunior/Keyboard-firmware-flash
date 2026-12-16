@@ -260,6 +260,8 @@ static void run(const expect_t *e) {
   else
     CHECK(drive_tests == 0 && brief_fights == 0,
           "no drive tests (%d, %d brief fights)", drive_tests, brief_fights);
+  if (strcmp(e->name, "rydriveadc") == 0 || strcmp(e->name, "rymuxgnd") == 0)
+    CHECK(brief_fights == 0, "%d brief fights", brief_fights);
 }
 
 int main(void) {
@@ -284,6 +286,15 @@ int main(void) {
       // multiplexers whose select PC6..PC8 is held low through resistors:
       // only found when the program allows driving (SCAN 5 in[2] bit0)
       {"rydrive", {SW_STAGE_BINARY, 0, 0}, 1, 9, true},
+      // ... with the select on ADC pins PA1 PA4 PA5 (quiet near ground,
+      // held by resistors) and PA0 PA3 PC3 toggled by another chip: those
+      // are refused before any drive (no brief fight at all)
+      {"rydriveadc", {SW_STAGE_BINARY, 0, 0}, 1, 9, true},
+      // ... one multiplexer output resting on a grounded channel: it passes
+      // the drive check, but ends up an input (read, never driven)
+      {"rymuxgnd", {SW_STAGE_BINARY, 0, 0}, 1, 9, true},
+      // A counter whose reset and clock are ADC pins held by resistors
+      {"rycountadc", {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1, true},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     run(&cases[i]);

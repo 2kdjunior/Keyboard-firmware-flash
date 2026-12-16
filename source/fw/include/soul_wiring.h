@@ -27,9 +27,11 @@
  * Safety rules are the Soul AT32 ones, kept by this code and not by the app:
  *  - pins the chip port marks unusable (USB, SWD, crystal) are never touched;
  *  - the finder moves pins with the weak pulls only;
- *  - a pin is driven push-pull only right after it followed both weak pulls,
- *    at every power-up again;
- *  - an input (ADC) pin is never driven at all.
+ *  - a pin is driven push-pull only right after it followed both weak pulls
+ *    (or, when the owner allows driving, passed sw_drive_ok), at every
+ *    power-up again;
+ *  - an input (a sensor's ADC pin) is never driven at all; a pin with an ADC
+ *    channel is driven only if it reads quietly near a rail (sw_drive_ok).
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
@@ -171,6 +173,11 @@ bool sw_hw_pin_read(uint8_t pin);
 // Drive the pin push-pull at `level` for about a microsecond, read it back,
 // leave it floating: true if it followed (nothing stronger holds it)
 bool sw_hw_drive_test(uint8_t pin, bool level);
+// The same for a pin with an ADC channel: drive it push-pull at `level` for a
+// few microseconds, read channel ch (its own) while it is driven, leave it
+// floating. The reading, or SW_DRIVE_ADC_NO if the pin did not follow.
+uint16_t sw_hw_drive_adc(uint8_t pin, bool level, uint8_t ch);
+#define SW_DRIVE_ADC_NO 0xFFFF
 uint16_t sw_hw_adc(uint8_t channel);
 void sw_hw_delay_us(uint32_t us);
 bool sw_hw_pin_usable(uint8_t pin);    // not USB / SWD / crystal / BOOT
@@ -220,8 +227,17 @@ bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin);
 // Put the weak holds (sensor power) on and wait for the supply
 void sw_power_on(const sw_wiring_t *w);
 // The pin follows a brief push-pull drive both ways (from its own level to
-// the other one and back): a resistor may hold it, nothing stronger
+// the other one and back): a resistor may hold it, nothing stronger.
+// A pin with an ADC channel must first read quietly near the rail it rests
+// on (SW_QUIET_*: floating and with each weak pull, sensor power on), so it
+// is no sensor or multiplexer output (those read between the rails, or
+// float) and nothing else toggles it; and while driven its own channel must
+// read within a quarter of the scale of the driven rail.
 bool sw_drive_ok(uint8_t pin);
+#define SW_QUIET_RAIL 300   // at most this far from the rail
+#define SW_QUIET_SPREAD 150 // max - min of 8 readings
+// The ADC channel of a pin (SW_NONE: none)
+uint8_t sw_pin_channel(uint8_t pin);
 // Prove every control pin of w (weak holds need none; a DRIVEN scan's pins
 // may pass sw_drive_ok instead of the weak-pull probe). SW_OK / SW_E_PROOF
 uint8_t sw_prove(const sw_wiring_t *w);

@@ -96,6 +96,50 @@ bool sa_hw_drive_test(uint8_t pin, bool level) {
   return got == level;
 }
 
+// Drive up to 4 pins push-pull at once (bit i of levels = pins[i] high)
+// with interrupts off. After about a microsecond each pin is read back: if
+// any did not follow (another chip holds it), all are floated at once and
+// nothing is sampled. Otherwise wait settle_us (<= 100), take `samples`
+// readings of each channel in ch[] (the caller put them in analog mode) into
+// avg[], read the pins back again and float them. Returns a bitmask of the
+// pins that read back their level both times (all bits = every pin followed).
+uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
+                           uint32_t settle_us, const uint8_t *ch, uint8_t nch,
+                           uint8_t samples, uint16_t *avg) {
+  if (npins == 0 || npins > 4 || settle_us > 100 || samples == 0)
+    return 0;
+  const uint8_t all = (uint8_t)((1u << npins) - 1);
+  const uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  for (uint8_t i = 0; i < npins; i++)
+    sa_hw_pin_mode(pins[i], (levels >> i) & 1 ? SA_MODE_HIGH : SA_MODE_LOW);
+  uint32_t start = DWT->CYCCNT;
+  while (DWT->CYCCNT - start < F_CPU / 1000000)
+    ;
+  uint8_t ok = 0;
+  for (uint8_t i = 0; i < npins; i++)
+    if (sa_hw_pin_read(pins[i]) == (bool)((levels >> i) & 1))
+      ok |= (uint8_t)(1u << i);
+  if (ok == all) {
+    start = DWT->CYCCNT;
+    while (DWT->CYCCNT - start < settle_us * (F_CPU / 1000000))
+      ;
+    for (uint8_t c = 0; c < nch; c++) {
+      uint32_t sum = 0;
+      for (uint8_t s = 0; s < samples; s++)
+        sum += sa_hw_adc(ch[c]);
+      avg[c] = (uint16_t)(sum / samples);
+    }
+    for (uint8_t i = 0; i < npins; i++)
+      if (sa_hw_pin_read(pins[i]) != (bool)((levels >> i) & 1))
+        ok &= (uint8_t)~(1u << i);
+  }
+  for (uint8_t i = 0; i < npins; i++)
+    sa_hw_pin_mode(pins[i], SA_MODE_FLOAT);
+  __set_PRIMASK(primask);
+  return ok;
+}
+
 void sa_hw_delay_us(uint32_t us) {
   const uint32_t start = DWT->CYCCNT;
   const uint32_t cycles = us * (F_CPU / 1000000);

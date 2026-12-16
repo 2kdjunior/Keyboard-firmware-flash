@@ -10,6 +10,7 @@
 extern uint8_t ub_page[SA_PAGE_SIZE], ub_wire_page[SA_PAGE_SIZE];
 extern int ub_commits, ub_polls, ub_leaves;
 extern void (*ub_poll_hook)(void);
+extern uint16_t ub_noisy; // ADC channels another chip drives up and down
 extern const board_t *const ub_boards[];
 
 const board_t *ub_board(const char *name);
