@@ -19,6 +19,8 @@ extern uint8_t pin_mode[96];
 extern int ext[96];
 extern int contention, forbidden, commits;
 extern int drive_tests, brief_fights; // sa_hw_drive_test calls / against ext[]
+extern int drive_samples;              // sa_hw_drive_sample calls
+extern int noisy_ch; // an ADC channel another chip drives up and down (-1)
 extern uint8_t page[SA_PAGE_SIZE], wire_page[SA_PAGE_SIZE];
 extern int finder_polls;
 extern void (*finder_poll_hook)(void);

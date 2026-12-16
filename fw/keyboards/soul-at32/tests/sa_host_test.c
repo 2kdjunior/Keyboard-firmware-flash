@@ -846,6 +846,97 @@ static void test_leave_cmd(void) {
   }
 }
 
+// SCAN op 10: drive up to 4 pins, read channels while they are driven
+static void drive_sample(uint8_t flag, const uint8_t *pins, uint8_t np,
+                         uint8_t levels, uint8_t repeat, const uint8_t *ch,
+                         uint8_t nch) {
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 10;
+  in[2] = flag;
+  in[3] = 30;
+  in[4] = 4;
+  in[5] = np;
+  memcpy(&in[6], pins, np < 4 ? np : 4);
+  in[10] = levels;
+  in[11] = repeat;
+  in[12] = nch;
+  memcpy(&in[13], ch, nch < 15 ? nch : 15);
+  CHECK(cmd(), "op 10 answered");
+}
+
+static void test_drive_sample(void) {
+  reset_chip(&board_ry);
+  analog_init();
+  memset(in, 0, sizeof(in));
+  in[0] = 0xD8;
+  CHECK(cmd() && out[26] == 1, "info: op 10 is there");
+  const uint8_t c6 = SA_PIN(2, 6), c7 = SA_PIN(2, 7), c8 = SA_PIN(2, 8);
+  const uint8_t ch2[1] = {2};
+  // Refusals: nothing driven
+  const uint8_t sel[2] = {c6, c7};
+  drive_sample(0, sel, 2, 3, 1, ch2, 1);
+  CHECK(out[1] == 1 && drive_samples == 0, "op 10 without the owner's leave refused");
+  const uint8_t five[5] = {c6, c7, c8, SA_PIN(2, 9), SA_PIN(2, 10)};
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE, in[1] = 10, in[2] = 1, in[3] = 30, in[4] = 4, in[5] = 5;
+  memcpy(&in[6], five, 4);
+  in[11] = 1;
+  CHECK(cmd() && out[1] == 1 && drive_samples == 0, "op 10: more than 4 pins refused");
+  const uint8_t pa2[1] = {SA_PIN(0, 2)};
+  drive_sample(1, pa2, 1, 1, 1, ch2, 1);
+  CHECK(out[1] == 1 && drive_samples == 0, "op 10: a pin whose own channel is read refused");
+  const uint8_t dup[2] = {c6, c6};
+  drive_sample(1, dup, 2, 1, 1, ch2, 1);
+  CHECK(out[1] == 1 && drive_samples == 0, "op 10: the same pin twice refused");
+  const uint8_t usb[1] = {SA_PIN(0, 12)};
+  drive_sample(1, usb, 1, 1, 1, ch2, 1);
+  CHECK(out[1] == 1 && drive_samples == 0 && forbidden == 0, "op 10: a USB pin refused, untouched");
+  drive_sample(1, sel, 2, 3, 0, ch2, 1);
+  CHECK(out[1] == 1 && drive_samples == 0, "op 10: repeat 0 refused");
+  in[3] = 101;
+  CHECK(cmd() && out[1] == 1 && drive_samples == 0, "op 10: settle over 100 us refused");
+
+  // Normal: PC6 + PC7 high select row 3 while ch2 is read
+  drive_sample(1, sel, 2, 3, 1, ch2, 1);
+  const int rest3 = 2200 + ((3 * 13) % 40) * 3 - 60;
+  int v = out[3] | out[4] << 8;
+  CHECK(out[1] == 0 && out[2] == 3 && v >= rest3 && v <= rest3 + 2,
+        "op 10: row 3 read while PC6 PC7 driven (status %u, %d, want %d)", out[1], v, rest3);
+  CHECK(pin_mode[c6] == SA_MODE_FLOAT && pin_mode[c7] == SA_MODE_FLOAT, "op 10: pins float after");
+  CHECK(pin_mode[SA_PIN(0, 2)] == SA_MODE_ANALOG, "op 10: the input pin in analog mode");
+  r_press[0][3] = 100;
+  drive_sample(1, sel, 2, 3, 1, ch2, 1);
+  v = out[3] | out[4] << 8;
+  CHECK(out[1] == 0 && v < rest3 - 700, "op 10: a pressed key shows (%d)", v);
+  r_press[0][3] = 0;
+  // Pulses: the counter clock PA5 driven high 3 times, then read
+  const uint8_t clk[1] = {SA_PIN(0, 5)};
+  const int before = drive_samples;
+  drive_sample(1, clk, 1, 1, 3, ch2, 1);
+  v = out[3] | out[4] << 8;
+  const int rest_c3 = 2200 + ((3 * 7) % 40) * 3 - 60;
+  CHECK(out[1] == 0 && drive_samples - before == 3 && v >= rest_c3 && v <= rest_c3 + 2,
+        "op 10: repeat 3 clocks the counter to column 3 (%d, want %d)", v, rest_c3);
+  CHECK(contention == 0 && brief_fights == 0, "op 10: no fights so far");
+
+  // A pin another chip holds: does not follow, everything floats, nothing read
+  ext[SA_PIN(3, 2)] = 1;
+  const uint8_t held[2] = {c8, SA_PIN(3, 2)};
+  drive_sample(1, held, 2, 0, 1, ch2, 1);
+  CHECK(out[1] == 2 && out[2] == 1 && brief_fights == 1, "op 10: PD2 held high by another chip does not follow (status %u mask %u)", out[1], out[2]);
+  CHECK(pin_mode[c8] == SA_MODE_FLOAT && pin_mode[SA_PIN(3, 2)] == SA_MODE_FLOAT, "op 10: all float after a pin did not follow");
+  // An ADC pin another chip drives up and down: refused before driving
+  noisy_ch = 4;
+  const uint8_t busy[2] = {c6, SA_PIN(0, 4)};
+  const int ds = drive_samples;
+  drive_sample(1, busy, 2, 3, 1, ch2, 1);
+  CHECK(out[1] == 3 && out[2] == 1 && drive_samples == ds, "op 10: busy ADC pin PA4 refused (status %u index %u)", out[1], out[2]);
+  CHECK(pin_mode[SA_PIN(0, 4)] == SA_MODE_FLOAT, "op 10: the busy pin floats again");
+  noisy_ch = -1;
+  CHECK(contention == 0 && forbidden == 0, "pin safety (op 10)");
+}
+
 int main(int argc, char **argv) {
   if (argc > 1)
     return check_file(argv[1], argc > 2 ? argv[2] : NULL);
@@ -860,6 +951,7 @@ int main(int argc, char **argv) {
   test_usb_retry();
   test_image_crc();
   test_leave_cmd();
+  test_drive_sample();
   test_universal_rongyuan();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;

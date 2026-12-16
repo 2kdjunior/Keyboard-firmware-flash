@@ -797,7 +797,8 @@ static bool sa_finder_free(void) {
   return sa_state != 1 && sa_job != SA_JOB_PENDING && sa_job != SA_JOB_RUNNING;
 }
 
-// Universal finder status and the SOULWIRE block in parts: SCAN ops 5..9
+// Universal finder status and the SOULWIRE block in parts: SCAN ops 5..9;
+// op 10 drives and samples for the finder report
 static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
   const uint8_t op = in[1];
   const uint32_t size = sizeof(sw_wiring_t);
@@ -895,6 +896,76 @@ static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     out[4] = detail;
     return true;
   }
+  case 10: {
+    // Drive and sample (the finder report's drive survey): drive up to 4
+    // pins push-pull at once, only with the owner's leave and only after
+    // each pin reads back its level about a microsecond later (else all
+    // float at once), and read ADC channels while they are driven.
+    // in [2] 1 = the owner allows driving [3] settle us (1..100) [4]
+    // samples (1..8) [5] npins (1..4) [6..9] pins [10] levels (bit i = pin
+    // i high) [11] repeat (1..64: driven and let go that many times, a
+    // clock for a counter; the channels are read on the last one) [12] nch
+    // (0..15) [13..27] channels.
+    // -> out [1] 0 ok, 1 refused (bad request, no leave, finder busy, an
+    // unusable or repeated pin, a pin whose own channel is in the list), 2
+    // a pin did not follow (all floated; [2] the pins that did), 3 a pin's
+    // own ADC input moves by itself (another chip drives it; [2] its index)
+    // [2] pins that followed [3..] u16 average per channel
+    const uint8_t settle = in[3], samples = in[4], np = in[5];
+    const uint8_t rep = in[11], nch = in[12];
+    const uint8_t *pins = &in[6], *ch = &in[13];
+    out[1] = 1;
+    out[2] = 0;
+    if (in[2] != 1 || !sa_finder_free() || settle - 1u >= 100 ||
+        samples - 1u >= 8 || np - 1u >= 4 || rep - 1u >= 64 || nch > 15)
+      return true;
+    for (uint8_t c = 0; c < nch; c++)
+      if (ch[c] >= 16)
+        return true;
+    for (uint8_t i = 0; i < np; i++) {
+      const int a = sa_adc_channel_of(pins[i]);
+      if (!sa_pin_usable(pins[i]) || memchr(pins, pins[i], i) ||
+          (a >= 0 && memchr(ch, a, nch)))
+        return true;
+    }
+    for (uint8_t i = 0; i < np; i++) {
+      const int a = sa_adc_channel_of(pins[i]);
+      if (a < 0)
+        continue;
+      sa_hw_pin_mode(pins[i], SA_MODE_ANALOG);
+      uint16_t lo = 0xFFFF, hi = 0;
+      for (uint8_t s = 0; s < 8; s++) {
+        const uint16_t v = sa_hw_adc((uint8_t)a);
+        lo = v < lo ? v : lo;
+        hi = v > hi ? v : hi;
+      }
+      sa_hw_pin_mode(pins[i], SA_MODE_FLOAT);
+      if (hi - lo > 300) {
+        out[1] = 3;
+        out[2] = i;
+        return true;
+      }
+    }
+    for (uint8_t c = 0; c < nch; c++)
+      sa_hw_pin_mode(sa_adc_pin[ch[c]], SA_MODE_ANALOG);
+    uint16_t avg[15];
+    const uint8_t all = (uint8_t)((1u << np) - 1);
+    for (uint8_t r = 0; r < rep; r++) {
+      if (r)
+        sa_hw_delay_us(settle);
+      const uint8_t ok = sa_hw_drive_sample(pins, np, in[10], settle, ch,
+                                            r + 1 == rep ? nch : 0, samples, avg);
+      out[2] = ok;
+      if (ok != all) {
+        out[1] = 2;
+        return true;
+      }
+    }
+    out[1] = 0;
+    for (uint8_t c = 0; c < nch; c++)
+      put16(&out[3 + c * 2], avg[c]);
+    return true;
+  }
   default:
     return false;
   }
@@ -974,6 +1045,8 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[23] = sa_wire != NULL;
     // [25] 1 = the universal finder can drive drive-checked pins
     out[25] = 1;
+    // [26] 1 = SCAN op 10 (drive and sample, the finder report's survey)
+    out[26] = 1;
     return true;
   }
   case SA_CMD_PROBE: {
@@ -1058,7 +1131,7 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
   }
   case SA_CMD_SCAN: {
     // in [1] op: 0 check, 1 baseline, 2 top changes, 3 read values, 4 scan;
-    // 5..9 the universal finder (sa_wire_command)
+    // 5..9 the universal finder, 10 drive and sample (sa_wire_command)
     const uint8_t op = in[1];
     if (op >= 5)
       return sa_wire_command(in, out);
