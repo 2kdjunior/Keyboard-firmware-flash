@@ -33,7 +33,17 @@ static gpio_type *sa_port(uint8_t pin) { return sa_ports[(pin / 16) & 7]; }
 
 void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   gpio_type *gpio = sa_port(pin);
-  // Ports D and F are clocked on first use (A..C are on from the start)
+  // Every port is clocked on first use. Soul AT32 has no analog_init of
+  // the stock kind, so nothing else turns port C on: without its clock PC6..
+  // PC13 read 0 and ignore every mode (seen on the Attack Shark X68 HE: its
+  // row switches never moved)
+  static bool sa_abc_on;
+  if (!sa_abc_on) {
+    crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, TRUE);
+    crm_periph_clock_enable(CRM_GPIOB_PERIPH_CLOCK, TRUE);
+    crm_periph_clock_enable(CRM_GPIOC_PERIPH_CLOCK, TRUE);
+    sa_abc_on = true;
+  }
   if (gpio == GPIOD)
     crm_periph_clock_enable(CRM_GPIOD_PERIPH_CLOCK, TRUE);
   else if (gpio == GPIOF)
