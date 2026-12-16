@@ -180,7 +180,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
       readSaved: async () => file,
     };
   } else {
-    const RY = { "ry-boot-pkg": [2949, 0x3151, 0x5030], "ry": [2307, 0x3151, 0x5030], "ry-nocloud": [2247, 0x3151, 0x5030], "ry-pkg": [2949, 0x3151, 0x5030], "ry-other": [4039, 0x3151, 0x502d], "ry-39ab": [4298, 0x39ab, 0x9016] };
+    const RY = { "ry-boot-pkg": [2949, 0x3151, 0x5030], "ry": [2307, 0x3151, 0x5030], "ry-nocloud": [2247, 0x3151, 0x5030], "ry-nocloud-has": [2247, 0x3151, 0x5030], "ry-pkg": [2949, 0x3151, 0x5030], "ry-other": [4039, 0x3151, 0x502d], "ry-39ab": [4298, 0x39ab, 0x9016] };
     const [model, vid, pid] = RY[scenario];
     const stockSlice = unb64(scenario === "ry-pkg" || scenario === "ry-boot-pkg" ? pkgSliceB64 : ryStockB64);
     let soulSlice = null;
@@ -226,7 +226,11 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     };
     if (scenario === "ry-boot-pkg") add(updater()); else add(normal());
     window.soulDesktop = {
-      ryCloud: async (id) => { window.__log.push("cloud:" + id); return { bytes: unb64(ryZipB64), version: "v306", file: "x/fw.zip" }; },
+      ryCloud: async (id) => {
+        window.__log.push("cloud:" + id);
+        if (scenario === "ry-nocloud") throw new Error(`RongYuan's server has no firmware for model ${id} (HTTP 404).`);
+        return { bytes: unb64(ryZipB64), version: "v306", file: "x/fw.zip" };
+      },
     };
     window.__ryStock = stockSlice;
   }
@@ -350,9 +354,32 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     const card = await text(p, ".dev.casefree");
     ok(/M1 V5 TMR/.test(card) && /no way back/.test(card) && /BOOT pad/.test(card), "M1 V5 TMR: no stock image, so the recovery-mode route instead");
     ok(!/Install Soul AT32/.test(card), "no case-free install button on it");
+    ok(/Ask RongYuan's server anyway/.test(card) && /out of date/.test(card), "offers to ask the server anyway (the list may be out of date)");
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ry-nocloud.png" });
     await shot(p, "33-no-case-not-listed.png", null);
+    const sent = (await p.evaluate(() => window.__sent)).length;
+    await p.click(".dev.casefree button:has-text(\"Ask RongYuan's server anyway\")");
+    await waitStatus(p, /still has no stock firmware for the MonsGeek M1 V5 TMR \(model 2247\)/);
+    ok((await p.evaluate(() => window.__log)).includes("cloud:2247"), "the server was asked by model number");
+    ok((await p.evaluate(() => window.__sent)).length === sent && !(await p.evaluate(() => window.__log)).includes("to-updater"), "nothing sent to the keyboard while asking");
+    ok(await p.evaluate(() => !localStorage.getItem("soulhe-cf-stock-2-2247")), "nothing saved when the server has nothing");
+    ok(!/Install Soul AT32/.test(await text(p, ".dev.casefree")), "still no install button");
     ok(p.errs.length === 0, "no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+  // C2. Not on the list, but the server has it now: that copy is the way back
+  {
+    const p = await page("ry-nocloud-has");
+    await p.waitForSelector(".dev.casefree");
+    await p.click(".dev.casefree button:has-text('Check which model it is')");
+    await p.waitForSelector(".dev.casefree button:has-text(\"Ask RongYuan's server anyway\")");
+    await p.click(".dev.casefree button:has-text(\"Ask RongYuan's server anyway\")");
+    await waitStatus(p, /Saved the stock firmware v306/);
+    ok(await p.evaluate(() => { const v = JSON.parse(localStorage.getItem("soulhe-cf-stock-2-2247")); return v && v.from === "RongYuan's server" && /asked by model number 2247/.test(v.matchedBy); }), "kept as this model's stock copy, matched by model number");
+    ok(!(await p.evaluate(() => window.__log)).includes("to-updater"), "nothing sent to the keyboard yet");
+    await p.waitForSelector(".dev.casefree button:has-text('Install Soul AT32 (no case opening)'):not([disabled])");
+    ok(/stock firmware v306 is saved/.test(await text(p, ".dev.casefree")), "card: the server copy is the way back, install offered");
+    ok(p.errs.length === 0, "server copy found: no page errors " + JSON.stringify(p.errs));
     await p.close();
   }
   // D. MAD68 R 10A7 (Artery revision): a board beyond the V2, its own

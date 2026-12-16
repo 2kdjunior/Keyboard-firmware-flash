@@ -224,13 +224,20 @@ export function createCaseFreeUI(ctx) {
 
   async function ryGetStock(k, devId) {
     const v = ryVerdict(devId, { vid: k.vendorId });
-    if (!v.casefree) throw new Error(v.why);
+    // A model the published list has no copy for is still asked: the list
+    // is a snapshot, and the server keys its files by this model number
+    const unlisted = !v.casefree && v.importable && !v.model.cloud;
+    if (!v.casefree && !unlisted) throw new Error(v.why);
     status(`Asking RongYuan's server for the ${v.model.brand} ${v.model.name} stock firmware…`);
-    const got = await desktop.ryCloud(devId);
+    let got;
+    try { got = await desktop.ryCloud(devId); } catch (e) {
+      if (!unlisted) throw e;
+      throw new Error(`RongYuan's server still has no stock firmware for the ${ryLabel(v)} (model ${devId}), so there is no way back yet and no install without opening the case. Nothing was sent to the keyboard. ${e.message}`);
+    }
     const unpacked = await ryUnpack(got.bytes);
     const slice = rySlice(unpacked);
     const sha = await sha256hex(unpacked);
-    const where = await keep(VENDOR.rongyuan, devId, slice, { version: got.version, from: "RongYuan's server", listed: sha === v.model.sha256, devId });
+    const where = await keep(VENDOR.rongyuan, devId, slice, { version: got.version, from: "RongYuan's server", listed: sha === v.model.sha256, devId, ...(unlisted ? { matchedBy: `RongYuan's server, asked by model number ${devId}` } : {}) });
     status(`Saved the stock firmware ${got.version} for the ${v.model.brand} ${v.model.name}${where ? ` (${where})` : ""}. ` +
       (sha === v.model.sha256 ? "It matches the published checksum. " : "It is newer than the published list (RongYuan's server sends its latest). ") + "Now press Install Soul AT32.", "ok");
   }
@@ -452,8 +459,9 @@ export function createCaseFreeUI(ctx) {
       const who = v.model ? `${ryLabel(v)} (model ${info.devId}, firmware ${info.version}). ` : `Model ${info.devId}. `;
       if (v.refuse) return { state: who + v.why, actions: A, refused: true };
       if (!v.casefree && v.importable) {
+        if (desktop?.ryCloud) A.push(["Ask RongYuan's server anyway", run(() => ryGetStock(k, info.devId))]);
         A.push(["I have the maker's update file…", run(() => ryImport(k, info.devId))]);
-        return { state: `${who}${v.why} If the maker sent you its update file (ry_upgrade), add it here: it is the way back, and then Soul AT32 can go on with no case opening. Without it, use the chip's recovery mode: open the case once (BOOT pad), and the whole chip is saved first.`, actions: A };
+        return { state: `${who}${v.why} ${desktop?.ryCloud ? "That list may be out of date: Ask RongYuan's server anyway checks now (it only downloads; nothing is sent to the keyboard). " : ""}If the maker sent you its update file (ry_upgrade), add it here: it is the way back, and then Soul AT32 can go on with no case opening. Without it, use the chip's recovery mode: open the case once (BOOT pad), and the whole chip is saved first.`, actions: A };
       }
       if (!v.casefree) {
         return { state: `${who}${v.why} So Soul AT32 goes on through the chip's recovery mode instead (open the case once, BOOT pad), where the whole chip is saved first.`, actions: A, recovery: true };

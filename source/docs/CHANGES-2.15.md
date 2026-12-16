@@ -62,3 +62,13 @@ Firmware: sa_host_test 334, sa_universal 638, finder 925, core 20,333,
 vendor emulator ML2 49 and RY 82, NuPhy 78, 80HE 32, MAD68 2.07-2.09 suites.
 App: fwextract 136, usbcap 88, pcscan 44, updwatch 46, protocol 54, and all
 19 page tests (getstock 32, pcscan 39, fwextract 25, wooting 40, nuphy 39).
+
+## 2.15.1: ask RongYuan's server anyway
+
+The list of RongYuan models whose stock firmware is on RongYuan's server is a
+snapshot. A model not on it (for example the Attack Shark X68 HE) now gets an
+**Ask RongYuan's server anyway** button on its card. It only downloads, by the
+model number the keyboard reports, and nothing is sent to the keyboard. If the
+server has a copy, it is checked (RongYuan AT32F405 image), saved as that
+model's way back, and Soul AT32 can go on with no case opening. If the server
+has nothing, it says so and nothing changes. Page test: casefree_ui 74.
