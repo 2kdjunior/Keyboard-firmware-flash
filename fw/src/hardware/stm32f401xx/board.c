@@ -26,7 +26,8 @@
 #include "stm32f4xx_hal.h"
 #include "tusb.h"
 
-_Static_assert(F_CPU == 84000000, "board_clock_init sets 84 MHz");
+_Static_assert(F_CPU == 84000000 || F_CPU == 72000000,
+               "board_clock_init sets 84 MHz or 72 MHz");
 _Static_assert(BOARD_HSE_VALUE % 1000000 == 0 && BOARD_HSE_VALUE >= 4000000 &&
                    BOARD_HSE_VALUE <= 26000000,
                "HSE must be a whole number of MHz, 4-26 MHz");
@@ -34,10 +35,16 @@ _Static_assert(BOARD_HSE_VALUE % 1000000 == 0 && BOARD_HSE_VALUE >= 4000000 &&
 /**
  * @brief Initialize the clock
  *
- * PLL input 1 MHz (HSE / M), VCO 336 MHz, system clock 84 MHz (P = 4), USB
- * 48 MHz (Q = 7). APB1 42 MHz (its timers 84 MHz), APB2 84 MHz, the same
- * peripheral clocks as the F405 at 168 MHz, which the shared analog and RGB
+ * 84 MHz (the default): PLL input 1 MHz (HSE / M), VCO 336 MHz, P = 4, USB
+ * 48 MHz (Q = 7). APB1 42 MHz (its timers 84 MHz), APB2 84 MHz, ADC 21 MHz:
+ * the same peripheral clocks as the F405 at 168 MHz, which the shared RGB
  * code depends on. An F411 runs this image at 84 MHz too.
+ *
+ * 72 MHz (`hardware.sysclk`, Keychron / Lemokey HE boards, the clock their
+ * own firmware runs at): PLL input 2 MHz (16 MHz HSE / 8), VCO 288 MHz,
+ * P = 4, Q = 6 for 48 MHz USB, exactly Keychron's settings. APB1 36 MHz (its
+ * timers 72 MHz), APB2 72 MHz. TIM10 (the multiplexer settle timer) runs at
+ * F_CPU either way, so ADC_SAMPLE_DELAY stays in microseconds.
  *
  * @return None
  */
@@ -52,10 +59,23 @@ static void board_clock_init(void) {
   rcc_osc_init.HSEState = RCC_HSE_ON;
   rcc_osc_init.PLL.PLLState = RCC_PLL_ON;
   rcc_osc_init.PLL.PLLSource = RCC_PLLSOURCE_HSE;
+#if F_CPU == 72000000
+#if BOARD_HSE_VALUE % 2000000 == 0
+  // 2 MHz PLL input (ST's recommendation for the least jitter)
+  rcc_osc_init.PLL.PLLM = BOARD_HSE_VALUE / 2000000;
+  rcc_osc_init.PLL.PLLN = 144;
+#else
+  rcc_osc_init.PLL.PLLM = BOARD_HSE_VALUE / 1000000;
+  rcc_osc_init.PLL.PLLN = 288;
+#endif
+  rcc_osc_init.PLL.PLLP = RCC_PLLP_DIV4;
+  rcc_osc_init.PLL.PLLQ = 6;
+#else
   rcc_osc_init.PLL.PLLM = BOARD_HSE_VALUE / 1000000;
   rcc_osc_init.PLL.PLLN = 336;
   rcc_osc_init.PLL.PLLP = RCC_PLLP_DIV4;
   rcc_osc_init.PLL.PLLQ = 7;
+#endif
   if (HAL_RCC_OscConfig(&rcc_osc_init) != HAL_OK)
     board_error_handler();
 
@@ -65,7 +85,7 @@ static void board_clock_init(void) {
   rcc_clk_init.AHBCLKDivider = RCC_SYSCLK_DIV1;
   rcc_clk_init.APB1CLKDivider = RCC_HCLK_DIV2;
   rcc_clk_init.APB2CLKDivider = RCC_HCLK_DIV1;
-  // 84 MHz at 2.7-3.6 V: 2 wait states
+  // 72 or 84 MHz at 2.7-3.6 V: 2 wait states
   if (HAL_RCC_ClockConfig(&rcc_clk_init, FLASH_LATENCY_2) != HAL_OK)
     board_error_handler();
 }
@@ -153,6 +173,8 @@ static void board_bootloader_jump(void) {
 
 extern uint32_t _board_bootloader_flag[];
 #define BOARD_BOOTLOADER_FLAG _board_bootloader_flag[0]
+// Second word of the 16 bytes kept at the top of RAM: a sleep request
+#define BOARD_SLEEP_FLAG _board_bootloader_flag[1]
 
 void board_init(void) {
   // Enter the bootloader before the clocks are set up: it expects the reset
@@ -161,6 +183,14 @@ void board_init(void) {
     BOARD_BOOTLOADER_FLAG = 0;
     board_bootloader_jump();
   }
+#if defined(KEYCHRON_HE)
+  // Asked for by keychron.c before the reset: sleep until USB or the mode
+  // switch changes (it resets the chip then), before the watchdog starts
+  if (BOARD_SLEEP_FLAG == KEYCHRON_SLEEP_MAGIC) {
+    BOARD_SLEEP_FLAG = 0;
+    keychron_sleep();
+  }
+#endif
 
   board_watchdog_init();
 
@@ -168,6 +198,10 @@ void board_init(void) {
 
   board_clock_init();
   board_usb_init();
+
+  // Board pins that must be set before anything else runs (sensor power, a
+  // radio module held in reset: see keychron.c)
+  board_keyboard_init();
 
   // Enable cycle counter
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -182,8 +216,13 @@ void board_error_handler(void) {
     ;
 }
 
+__attribute__((weak)) void board_keyboard_init(void) {}
+
+__attribute__((weak)) void board_keyboard_task(void) {}
+
 void board_task(void) {
   IWDG->KR = 0xAAAA;
+  board_keyboard_task();
 
 #if defined(RGB_NUM_LEDS)
   rgb_task();
@@ -191,6 +230,13 @@ void board_task(void) {
 }
 
 void board_reset(void) { NVIC_SystemReset(); }
+
+#if defined(KEYCHRON_HE)
+void board_request_sleep(void) {
+  BOARD_SLEEP_FLAG = KEYCHRON_SLEEP_MAGIC;
+  NVIC_SystemReset();
+}
+#endif
 
 void board_enter_bootloader(void) {
   BOARD_BOOTLOADER_FLAG = BOOTLOADER_MAGIC;

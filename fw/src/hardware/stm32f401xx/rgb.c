@@ -17,4 +17,9 @@
 // as the STM32F405, with the same peripheral clocks (APB1 timers 84 MHz, APB2
 // 84 MHz, ADC 21 MHz), so the F405 driver file is used as it is. Its settings
 // come from this driver's board_def.h.
+#include "hardware/hardware.h"
+
+#if defined(RGB_NUM_LEDS) && F_CPU != 84000000
+#error "The WS2812 timing in the F405 RGB driver needs the 84 MHz clock"
+#endif
 #include "../stm32f405xx/rgb.c"

@@ -38,12 +38,21 @@
 #error "ADC_NUM_MUX_SELECT_PINS is not defined"
 #endif
 
+#if defined(ADC_MUX_SHIFT_REGISTER)
+// Columns from a shift register (keyboard.json analog.mux.shift_register)
+#if !defined(ADC_MUX_SHIFT_COLUMNS) || !defined(ADC_MUX_SHIFT_START) ||       \
+    !defined(ADC_MUX_SHIFT_DS_PORT) || !defined(ADC_MUX_SHIFT_CP_PORT) ||      \
+    !defined(ADC_MUX_SHIFT_MR_PORT)
+#error "ADC_MUX_SHIFT_REGISTER needs ADC_MUX_SHIFT_{COLUMNS,START,DS_*,CP_*,MR_*}"
+#endif
+#else
 #if !defined(ADC_MUX_SELECT_PORTS)
 #error "ADC_MUX_SELECT_PORTS is not defined"
 #endif
 
 #if !defined(ADC_MUX_SELECT_PINS)
 #error "ADC_MUX_SELECT_PINS is not defined"
+#endif
 #endif
 
 #if !defined(ADC_MUX_INPUT_MATRIX)
@@ -71,6 +80,16 @@ _Static_assert((F_CPU / 1000000) * ADC_SAMPLE_DELAY < 65536,
 
 #if !defined(ADC_RAW_INPUT_VECTOR)
 #error "ADC_RAW_INPUT_VECTOR is not defined"
+#endif
+#endif
+
+#if !defined(ANALOG_MAX_COLUMNS)
+// Most multiplexer columns the driver and the matrix keep apart (more falls
+// back to whole frames)
+#if defined(ADC_MUX_SHIFT_COLUMNS) && ADC_MUX_SHIFT_COLUMNS > 16
+#define ANALOG_MAX_COLUMNS ADC_MUX_SHIFT_COLUMNS
+#else
+#define ANALOG_MAX_COLUMNS 16
 #endif
 #endif
 

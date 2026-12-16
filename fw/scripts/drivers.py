@@ -291,3 +291,27 @@ STM32F401XX = Driver(
         adc=STM32F446XX.metadata.adc,
     ),
 )
+
+# STM32F401xC (256 KB flash, 64 KB RAM): every Keychron / Lemokey Hall effect
+# board in Keychron's public source. Same driver code as the F401xE; only the
+# flash sectors (4 x 16 + 64 + 128 KB) and the RAM size differ. Chosen with
+# `hardware.chip: "stm32f401xc"` in keyboard.json.
+STM32F401XC = Driver(
+    platformio=PlatformIO(
+        board="genericSTM32F401RC",
+        ldscript="stm32f401xc.ld",
+        framework="stm32cube",
+        platform="ststm32",
+    ),
+    tinyusb=TinyUSB(mcu="stm32f4"),
+    metadata=Metadata(
+        bootloader=STM32F401XX.metadata.bootloader,
+        flash=Flash(
+            sector_sizes=NonUniformSectors(
+                sizes=[16 * 1024] * 4 + [64 * 1024, 128 * 1024]
+            ),
+            empty_value=0xFFFFFFFF,
+        ),
+        adc=STM32F401XX.metadata.adc,
+    ),
+)

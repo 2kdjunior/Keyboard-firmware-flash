@@ -198,6 +198,10 @@ def main() -> None:
     for s in ("validate.py", "make.py", "metadata.py"):
         run_helper(s, env)
     flags = [unquote(f) for f in env.build_flags]
+    # Defines every file must see alike (core/ structure sizes): config.h is
+    # not included by core/soul_core.h
+    for name, value in kb_json.get("_soul", {}).get("defines", {}).items():
+        flags.append(f"-D{name}={value}")
     flash_kb = kb_json.get("_soul", {}).get("flash_kb")
     if flash_kb:
         flags = limit_flash(flags, int(flash_kb) * 1024, kb_json)
@@ -239,8 +243,16 @@ def main() -> None:
         "stm32f446xx": ("STM32F446xx", 180000000, "startup_stm32f446xx.s"),
         "stm32f401xx": ("STM32F401xE", 84000000, "startup_stm32f401xe.s"),
     }
+    hw = kb_json["hardware"]
+    if driver == "stm32f401xx" and hw.get("chip") == "stm32f401xc":
+        # 256 KB flash / 64 KB RAM (Keychron / Lemokey HE boards)
+        stm32f4[driver] = ("STM32F401xC", 84000000, "startup_stm32f401xc.s")
     if driver in stm32f4:
         dev, f_cpu, startup = stm32f4[driver]
+        if hw.get("sysclk"):
+            if driver != "stm32f401xx" or hw["sysclk"] not in (72000000, 84000000):
+                sys.exit(f"hardware.sysclk {hw['sysclk']} is not supported by {driver}")
+            f_cpu = hw["sysclk"]
         hal = deps / "stm32f4xx-hal-driver"
         cdev = deps / "cmsis-device-f4"
         conf = obj_dir / "conf"
@@ -305,7 +317,7 @@ def main() -> None:
         if p.wait():
             sys.exit("compile failed")
 
-    ld = FW / "linker" / kb_json.get("_soul", {}).get("ldscript", fwfile.default_ldscript(driver))
+    ld = FW / "linker" / kb_json.get("_soul", {}).get("ldscript", fwfile.default_ldscript(driver, hw.get("chip")))
     elf = out / "firmware.elf"
     link = [tool("gcc")] + mcu + ["-Wl,--gc-sections", "-specs=nano.specs", "-specs=nosys.specs",
                                   f"-T{ld}", f"-Wl,-Map={out / 'firmware.map'}", "-Wl,--print-memory-usage"]

@@ -25,7 +25,7 @@ check it.
 | ATK68 / ATK75 first versions, ATK68 Air | 1A81:207E/2083/2075/2082, 373B:1005 | ATK "GTECH" (two chips) | Listed as not possible |
 | RongYuan "RY5088" boards: most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS, Hator, ... | 3151:5029/502D/502F/5030, update 3151:502A; newer 39AB:9016; own IDs 38EE, 374A, 379A | Artery AT32F405 (+ PAN1080 radio) | **Since 2.10.0: Soul AT32** through the chip's own recovery mode (BOOT pad) and the key finder, see `AT32-KEY-FINDER.md`. Firmware-file check recognises their images |
 | Older RongYuan boards | 3151:4010/4035/502C | YiChip YC3121 | Listed as not possible |
-| Keychron Q0-Q6, Q12, K2-K10 HE; Lemokey L1, P1-P3 HE | 3434:0B00-0BC1, 0E20-0EA1; 362D:0510-0630 | ST STM32F401, ROM DFU 0483:DF11 | Listed, possible later (safest next brand) |
+| Keychron Q0-Q6, Q12, K2-K10 HE; Lemokey L1, P1-P3 HE | 3434:0B00-0BC1, 0E20-0EA1; 362D:0510-0630 | ST STM32F401, ROM DFU 0483:DF11 | **Soul builds for all 35 layout variants** (wired only, no lighting), generated from Keychron's GPL source; not yet run on a keyboard. See `KEYCHRON.md` |
 | AULA HERO HE family | 372E:103E, update 314B:03EC | Geehy APM32 (Bytech board) | Listed, needs a closer look. Firmware-file check recognises the Bytech layout |
 | AULA MINI 60 HE, F75 HE; AJAZZ AK820/AK980 MAX HE; Epomaker HE80 | 0C45:80A2/80B2/8032/80A1/80B1/8043/8092, 38A6:2729/2742 | Sonix SN34F280 | Listed as not possible (no open Hall-key code for this chip) |
 | AULA WIN 60/68 HE PRO/MAX | 1CA2:1901/1902 | RISC-V | Listed as not possible (Soul is ARM-only) |
@@ -51,8 +51,9 @@ any keyboard that isn't MadLions or ATK until a button is pressed.
   calibration page at 0x08032000, a RongYuan flasher in the app, and one board
   on the desk with a stock dump taken first.
 - **Keychron / Lemokey HE.** Safest: the update mode is in the chip's ROM and
-  Keychron publishes full GPL QMK source with pins. Needs an STM32F401 port of
-  libhmk (full-speed USB, 1000 Hz) and a DFU path (WebUSB) in the program.
+  Keychron publishes full GPL QMK source with pins. The STM32F401 port and a
+  build per layout variant exist (`KEYCHRON.md`); the program still needs the
+  DFU path (WebUSB) to install them.
 - **AULA.** Five different platforms. The Bytech/Geehy HERO boards are the best
   fit (Geehy chip, plain firmware file, app at 0x08010000), but the update
   tool's protocol and the wiring are unknown: one USB capture of an update and

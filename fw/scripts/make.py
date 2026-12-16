@@ -108,11 +108,26 @@ if kb_json.analog.mux is not None:
         "ADC_MUX_INPUT_CHANNELS",
         utils.to_c_array(driver.metadata.adc.to_adc_inputs(mux.input)),
     )
-    build_flags.define("ADC_NUM_MUX_SELECT_PINS", len(mux.select))
+    if mux.shift_register is not None:
+        # Columns from a shift register: one multiplexer state per column
+        sr = mux.shift_register
+        assert not mux.select, "analog.mux: select and shift_register exclude each other"
+        assert all(len(row) == sr.columns for row in mux.matrix), \
+            "analog.mux.matrix needs one entry per shift register column"
+        build_flags.define("ADC_MUX_SHIFT_REGISTER")
+        build_flags.define("ADC_MUX_SHIFT_COLUMNS", sr.columns)
+        build_flags.define("ADC_MUX_SHIFT_START", sr.start_index)
+        for name, pin in (("DS", sr.ds), ("CP", sr.cp), ("MR", sr.mr)):
+            ports, pin_nums = driver.metadata.adc.to_gpio_array([pin])
+            build_flags.define(f"ADC_MUX_SHIFT_{name}_PORT", ports[0])
+            build_flags.define(f"ADC_MUX_SHIFT_{name}_PIN", pin_nums[0])
+        build_flags.define("ADC_NUM_MUX_SELECT_PINS", sr.columns)
+    else:
+        build_flags.define("ADC_NUM_MUX_SELECT_PINS", len(mux.select))
 
-    ports, pin_nums = driver.metadata.adc.to_gpio_array(mux.select)
-    build_flags.define("ADC_MUX_SELECT_PORTS", utils.to_c_array(ports))
-    build_flags.define("ADC_MUX_SELECT_PINS", utils.to_c_array(pin_nums))
+        ports, pin_nums = driver.metadata.adc.to_gpio_array(mux.select)
+        build_flags.define("ADC_MUX_SELECT_PORTS", utils.to_c_array(ports))
+        build_flags.define("ADC_MUX_SELECT_PINS", utils.to_c_array(pin_nums))
 
     build_flags.define(
         "ADC_MUX_INPUT_MATRIX", utils.to_c_array(list(map(list, zip(*mux.matrix))))
@@ -121,6 +136,19 @@ if kb_json.analog.mux is not None:
         build_flags.define("ADC_MUX_ONE_HOT")
         if mux.active_low:
             build_flags.define("ADC_MUX_ACTIVE_LOW")
+
+# Keys on plain GPIOs (a knob's push switch), read as fake ADC values
+if kb_json.analog.digital is not None:
+    dig = kb_json.analog.digital
+    assert dig.keys and all(k.key < kb_json.keyboard.num_keys for k in dig.keys), "analog.digital: bad key"
+    ports, pin_nums = driver.metadata.adc.to_gpio_array([k.pin for k in dig.keys])
+    build_flags.define("ANALOG_NUM_DIGITAL_KEYS", len(dig.keys))
+    build_flags.define("ANALOG_DIGITAL_PORTS", utils.to_c_array(ports))
+    build_flags.define("ANALOG_DIGITAL_PINS", utils.to_c_array(pin_nums))
+    build_flags.define("ANALOG_DIGITAL_KEYS", utils.to_c_array([k.key for k in dig.keys]))
+    build_flags.define("ANALOG_DIGITAL_ACTIVE_LOW", utils.to_c_array([int(k.active_low) for k in dig.keys]))
+    build_flags.define("ANALOG_DIGITAL_REST", dig.rest)
+    build_flags.define("ANALOG_DIGITAL_PRESSED", dig.pressed)
 
 # Calibration Configuration
 build_flags.define(

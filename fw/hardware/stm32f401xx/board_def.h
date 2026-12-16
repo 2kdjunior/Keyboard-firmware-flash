@@ -15,8 +15,9 @@
 
 #pragma once
 
-// STM32F401xE / STM32F411xE at 84 MHz, factory ROM DFU bootloader, USB on
-// OTG_FS (PA11/PA12). The analog, flash, CRC, timer and RGB code is the
+// STM32F401xC / STM32F401xE / STM32F411xE at 84 MHz (or 72 MHz, set by
+// keyboard.json hardware.sysclk), factory ROM DFU bootloader, USB on OTG_FS
+// (PA11/PA12). The analog, flash, CRC, timer and RGB code is the
 // STM32F405 driver's (src/hardware/stm32f401xx/*.c include it), so this file
 // gives the same settings that driver reads.
 
@@ -86,4 +87,30 @@
 // code stretches it while a 128 KB sector is erased and puts it back to this.
 #if !defined(BOARD_RESCUE_WATCHDOG_MS)
 #define BOARD_RESCUE_WATCHDOG_MS 2000
+#endif
+
+//--------------------------------------------------------------------+
+// Keyboard hooks
+//--------------------------------------------------------------------+
+
+// Called by board_init once the clocks run, before anything else is set up,
+// and by every board_task. Weak, empty by default (keychron.c has the
+// Keychron / Lemokey HE ones).
+void board_keyboard_init(void);
+void board_keyboard_task(void);
+
+#if defined(KEYCHRON_HE)
+// The Mac/Win slide switch picks the default layer (Win 0, Mac 2)
+uint8_t keychron_default_layer(void);
+#if defined(KEYCHRON_OS_SWITCH_PORT)
+#define BOARD_DEFAULT_LAYER() keychron_default_layer()
+#endif
+// A Keychron board left on Bluetooth / 2.4 GHz with no USB host sleeps
+// (stop mode) instead of draining its battery: the RAM flag below asks for it
+// across a reset, so the sleep starts with the clocks in their reset state
+// and the watchdog not running
+void keychron_sleep(void);
+// Reset into keychron_sleep (board.c)
+void board_request_sleep(void);
+#define KEYCHRON_SLEEP_MAGIC 0x534C4550u // "SLEP"
 #endif

@@ -66,7 +66,9 @@ def check_image(image: bytes, app_base: int, max_image: int) -> None:
         raise ValueError(f"reset vector {reset:#010x} is not a Thumb address inside the image at {app_base:#010x}")
 
 
-def default_ldscript(driver: str) -> str:
+def default_ldscript(driver: str, chip: str | None = None) -> str:
+    if driver == "stm32f401xx" and chip == "stm32f401xc":
+        return "stm32f401xc.ld"
     return {"stm32f405xx": "stm32f405xg.ld", "stm32f446xx": "stm32f446retx.ld", "stm32f401xx": "stm32f401xe.ld",
             "at32f405xx": "at32f405xc.ld"}[driver]
 

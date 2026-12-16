@@ -9,3 +9,15 @@ test_soul: soul_core.c soul_core.h test_soul.c
 clean:
 	rm -f test_soul
 .PHONY: test clean
+
+# SOUL_SPEED_WINDOW 4 (the Keychron HE builds) gives the same speeds as 8 at
+# frames of 0.5 ms or more
+WINDOW_TMP ?= /tmp/soul_test_window
+test-window: soul_core.c soul_core.h test_speed_window.c
+	$(CC) $(CFLAGS) -DSOUL_SPEED_WINDOW=8 -o $(WINDOW_TMP)8 soul_core.c test_speed_window.c
+	$(CC) $(CFLAGS) -DSOUL_SPEED_WINDOW=4 -o $(WINDOW_TMP)4 soul_core.c test_speed_window.c
+	$(WINDOW_TMP)8 > $(WINDOW_TMP)8.out
+	$(WINDOW_TMP)4 > $(WINDOW_TMP)4.out
+	cmp $(WINDOW_TMP)8.out $(WINDOW_TMP)4.out
+	@echo "speed window 4 = 8 over $$(wc -l < $(WINDOW_TMP)8.out) speeds"
+.PHONY: test-window
