@@ -2517,7 +2517,7 @@ function drawLowest() {
   $("lpbox").classList.toggle("on", on);
   const ks = lp.keys.slice(0, N);
   const learning = ks.filter((x) => x.presses > 0).length, caught = ks.reduce((t, x) => t + x.misclicks, 0);
-  const stricter = ks.filter((x) => x.speed > 6 || x.firm > 38).length;
+  const stricter = ks.filter((x) => x.speed > (x.reach ? 8 : 6) || x.confirmMs > 0.5 || x.firm > 38).length;
   $("lpfacts").innerHTML = [[on ? "On" : "Off", `Profile ${profile + 1}`], [learning, "Keys pressed since plug-in"], [caught, "Misclicks caught since plug-in"],
     [stricter, "Keys made stricter (saved)"]].map(([b, t]) => `<div class="fact"><b>${b}</b><span>${t}</span></div>`).join("");
   if ($("lptable").dataset.open === "1") drawLowestTable();

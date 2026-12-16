@@ -669,7 +669,7 @@
       "app_pid": "0x105C",
       "boot_vid": "0x373B",
       "boot_pid": "0x2027",
-      "version": "2.07",
+      "version": "2.08",
       "app_base": "0x08020000",
       "max_image": "0x60000"
     }

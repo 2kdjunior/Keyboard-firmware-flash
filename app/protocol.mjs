@@ -118,7 +118,9 @@ export class Keyboard {
       bits = r[1]; current = r[2];
       for (let i = 0; i < r[3]; i++) {
         const o = 4 + i * 7;
-        keys.push({ speed: r[o], firm: r[o + 1], rest: r[o + 2], presses: r[o + 3] | (r[o + 4] << 8), misclicks: r[o + 5] | (r[o + 6] << 8) });
+        // 2.08: [60] confirms for 1 ms or longer, [61] 1.5 ms, [62] a reach key (starts stricter: limit 8)
+        keys.push({ speed: r[o], firm: r[o + 1], rest: r[o + 2], presses: r[o + 3] | (r[o + 4] << 8), misclicks: r[o + 5] | (r[o + 6] << 8),
+          confirmMs: r[61] >> i & 1 ? 1.5 : r[60] >> i & 1 ? 1 : 0.5, reach: !!(r[62] >> i & 1) });
       }
     }
     return { bits, current, keys };
