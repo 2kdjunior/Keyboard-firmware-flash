@@ -288,6 +288,10 @@ static void board_usb_init(void) {
   // Configure USB HS clock
   crm_periph_clock_enable(CRM_GPIOB_PERIPH_CLOCK, TRUE);
   crm_periph_clock_enable(CRM_OTGHS_PERIPH_CLOCK, TRUE);
+#if defined(SOUL_AT32_VENDOR)
+  // The PHY's 12 MHz from the crystal, whatever the maker's bootloader set
+  crm_usb_phy12_clock_select(CRM_USB_PHY12_CLOCK_HEXT_DIV_1);
+#endif
 #endif
 
   // Configure PLLU for USB
@@ -372,6 +376,9 @@ void board_init(void) {
 
   board_clock_init();
   board_usb_init();
+#if defined(SOUL_AT32_VENDOR) && SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+  soul_nuphy_leds_off();
+#endif
 
   // Enable cycle counter
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;

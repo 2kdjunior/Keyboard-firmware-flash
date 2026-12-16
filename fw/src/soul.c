@@ -1179,6 +1179,17 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // and 0xB1, per-key noise (0xD6), the speed ladder in 0xCF; 2 = 2.09 or
     // newer (the hold guard)
     out[24] = 2;
+#if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_UNIVERSAL)
+    // [25] a fixed board behind a maker's updater: which one
+    // (include/soul_vendor.h: 3 = NuPhy); LEAVE 0xD7 takes it back there.
+    // The key finder builds tell theirs in 0xD8 INFO.
+    out[25] = SOUL_AT32_VENDOR;
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+    // [26] 1 = armed: a reset now lands in NuPhy's updater (USB not yet up
+    // for 3 s), 0 = the next start runs Soul
+    out[26] = soul_nuphy_armed() ? 1 : 0;
+#endif
+#endif
     return true;
   }
   case SOUL_CMD_MISCLICK: {
@@ -1618,6 +1629,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   default:
 #if defined(SOUL_AT32_UNIVERSAL)
     return sa_command(in, out, handled);
+#elif defined(SOUL_AT32_VENDOR)
+    // A fixed board behind a maker's updater (NuPhy): LEAVE 0xD7
+    return soul_vendor_command(in, out, handled);
 #else
     *handled = false;
     return false;
