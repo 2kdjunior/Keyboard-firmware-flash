@@ -660,6 +660,15 @@ void analog_task(void) {
         invert ? (uint16_t)(SA_ADC_MAX - sa_order_val[i]) : sa_order_val[i];
 }
 
+// The finder's rest reading of each key (SOULWIRE key_rest), so a key held
+// at plug-in is told by its own rest, not the other keys' (sensors on this
+// kind of board rest further apart than MATRIX_BOOT_HELD_MARGIN)
+uint16_t analog_rest_hint(uint8_t key) {
+  return sa_wire && key < sa_wire->nkeys && sa_wire->key_rest[key]
+             ? sw_value(sa_wire, sa_wire->key_rest[key])
+             : 0;
+}
+
 uint16_t analog_read(uint8_t key) {
   // Unused keys (and every key before the wiring is known) read a flat 0:
   // they calibrate to it and never press

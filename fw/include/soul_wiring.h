@@ -126,6 +126,8 @@ typedef struct __attribute__((packed)) {
 // such pin must pass sw_drive_ok (driven ~1 us each way and read back)
 #define SW_SRCF_DRIVEN 0x01
 #define SW_DRIVEN_MIN_SETTLE_US 30
+// A row power stage (SW_SF_POWER) settles at least this long (us) a row
+#define SW_POWER_MIN_SETTLE_US 100
 
 typedef struct __attribute__((packed)) {
   char magic[8]; // "SOULWIRE"
