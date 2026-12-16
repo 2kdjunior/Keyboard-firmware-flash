@@ -1,5 +1,6 @@
 // Soul AT32 without opening the case (app/casefree.mjs): the cards for
-// MadLions V2 and RongYuan keyboards, their updaters, and Soul AT32 running
+// MadLions keyboards on its Artery updater (MAD60 / MAD68 HE V2 and more)
+// and RongYuan keyboards, their updaters, and Soul AT32 running
 // behind one of them.
 //
 // Order, always: the keyboard's own stock firmware is saved first (and
@@ -11,7 +12,7 @@
 //        hasPage(dev, page), connectSoul(), scan(), dropKeyboard() }
 import { writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW, V2 } from "./flasher.mjs";
 import {
-  VENDOR, ML2_BOOT, ML2_BOOT_PIDS, checkSoulVendorImage, parseStockV2,
+  VENDOR, ML2_BOOT, ML2_BOOT_PIDS, checkSoulVendorImage, parseStockV2, stockMarks, NOT_AT32,
   RY_VID, RY_BOOT_PID, RY_NORMAL_USAGE, RY_BOOT_USAGE, ryGetInfor, ryIspPrepare, ryEnterUpdater,
   ryParseInfor, rySlice, ryUnpack, ryWrite, ryVerdict, sha256hex,
 } from "./casefree.mjs";
@@ -27,6 +28,10 @@ const view = (dv) => new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
 export function createCaseFreeUI(ctx) {
   const { status, desktop } = ctx;
   const devIds = new Map(); // "vid:pid" -> { devId, version } | { error }
+  // MadLions keyboards (normal PID) with no way back found this session:
+  // pid -> why. No case-free install is offered for them.
+  const noStock = new Map();
+  const checked = new Map();   // pid -> sha of the saved stock file that passed
 
   //--------------------------------------------------------------------
   // Saved stock files (localStorage + Documents\Soul HE\stock-backup)
@@ -71,7 +76,7 @@ export function createCaseFreeUI(ctx) {
   const isSoul = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && ctx.hasPage(d, SOUL_USB.usagePage);
 
   //--------------------------------------------------------------------
-  // MadLions V2
+  // MadLions (Artery updater)
   //--------------------------------------------------------------------
   const ml2Pid = (k) => (k.kind === "updater" ? Object.keys(ML2_BOOT).map(Number).find((p) => ML2_BOOT[p].includes(k.productId) && saved(VENDOR.madlions, p))
     ?? Object.keys(ML2_BOOT).map(Number).find((p) => ML2_BOOT[p][0] === k.productId) : k.productId);
@@ -80,25 +85,33 @@ export function createCaseFreeUI(ctx) {
     let files = [];
     if (desktop?.downloadStock && k.boot != null) {
       status("Asking MadLions for this keyboard's stock firmware…");
-      try { files = (await desktop.downloadStock(k.vid, k.boot, k.name)).files; } catch { files = []; }
+      try { files = (await desktop.downloadStock(k.vid, k.boot, k.name, stockMarks(k.productId))).files; } catch { files = []; }
     }
+    let notAt32 = false;
     for (const f of files) {
       try {
         const bytes = await desktop.readSaved(f);
         const s = parseStockV2(bytes, k.productId);
         const where = await keep(VENDOR.madlions, k.productId, bytes, { version: s.version, from: "MadLions' server" });
+        noStock.delete(k.productId);
         return status(`Saved the stock firmware ${s.version} for the ${k.name}${where ? ` (${where})` : ""}. Now press Install Soul AT32.`, "ok");
-      } catch { /* try the next one */ }
+      } catch (e) { if (e.message === NOT_AT32) notAt32 = true; /* try the next one */ }
     }
-    status(files.length ? "MadLions' server answered, but not with a file for this exact keyboard. Choose the stock firmware file instead (from the MadLions updater page, or Get any keyboard's firmware file)." :
-      "MadLions' server had no stock file under the names this program tried. Choose the stock firmware file instead (Get any keyboard's firmware file saves it from MadLions' own updater page).", "bad");
+    // No usable stock file means no way back: no case-free install
+    const why = notAt32 ? NOT_AT32
+      : files.length ? "MadLions' server answered, but not with a stock firmware for this exact keyboard. Without it there is no way back, so Soul AT32 is not offered here. If you have its stock firmware file, choose it."
+      : "No stock firmware could be found for this keyboard on MadLions' server. Without it there is no way back, so Soul AT32 is not offered here. If you have its stock firmware file, choose it.";
+    noStock.set(k.productId, why);
+    status(why, "bad");
   }
   async function ml2ChooseStock(k) {
     const pid = ml2Pid(k);
     const bytes = await pick();
     if (!bytes) return;
-    const s = parseStockV2(bytes, pid);
+    let s;
+    try { s = parseStockV2(bytes, pid); } catch (e) { if (e.message === NOT_AT32) noStock.set(pid, NOT_AT32); throw e; }
     const where = await keep(VENDOR.madlions, pid, bytes, { version: s.version, from: "chosen file" });
+    noStock.delete(pid);
     status(`That file is the stock firmware ${s.version} for this keyboard, and it is saved${where ? ` (${where})` : ""}.`, "ok");
   }
 
@@ -320,12 +333,20 @@ export function createCaseFreeUI(ctx) {
     const A = [];
     if (k.vendorId === 0x373b) {
       const pid = ml2Pid(k);
-      const stock = pid != null ? saved(VENDOR.madlions, pid) : null;
+      let stock = pid != null ? saved(VENDOR.madlions, pid) : null;
+      // A saved file is the way back only if it is still a good one
+      if (stock && checked.get(pid) !== stock.sha) {
+        try { parseStockV2(stock.bytes, pid); checked.set(pid, stock.sha); } catch (e) { noStock.set(pid, e.message); stock = null; }
+      }
       if (k.kind === "updater") {
         if (stock) A.push(["Install Soul AT32 (no case opening)", run(() => ml2Install(k))]);
         if (stock) A.push([`Put the stock firmware ${stock.version || ""} back`, run(() => ml2PutBack(k, pid, parseStockV2(stock.bytes, pid).image, stock.version))]);
         A.push(["Install a stock firmware file…", run(async () => { const b = await pick(); if (b) { const s = parseStockV2(b, pid); await keep(VENDOR.madlions, pid, b, { version: s.version, from: "chosen file" }); await ml2PutBack(k, pid, s.image, s.version); } })]);
         return { state: "It is in MadLions' update mode, waiting for a firmware file.", actions: A };
+      }
+      if (!stock && noStock.has(pid)) {
+        A.push(["Choose the stock firmware file…", run(() => ml2ChooseStock(k))]);
+        return { state: noStock.get(pid), actions: A };
       }
       if (!stock) {
         if (desktop?.downloadStock) A.push(["1. Save the stock firmware", run(() => ml2SaveStock(k))]);

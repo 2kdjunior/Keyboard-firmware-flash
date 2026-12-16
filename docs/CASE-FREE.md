@@ -18,12 +18,79 @@ Nothing here has run on a real keyboard yet.
 | Maker | Normal ID | Update mode ID | Way back | Case-free |
 | --- | --- | --- | --- | --- |
 | MadLions V2 (MAD68 HE V2, MAD60 HE V2, ...) | 373B:1120-1125, 11C2 | 373B:210B-2110, 2179 | stock file from MadLions' server, or one the user chooses | yes |
+| More MadLions boards on the same Artery updater (below) | 33 more IDs, `app/casefree.mjs` `ML2_MODELS` | MadLions' Artery list | the same, and the stock file must pass the AT32F405 check | yes, once a checked stock file is saved |
+| MadLions boards whose stock file can't be found or fails the check | | | none | no (the card says so plainly) |
 | RongYuan RY5088 (Attack Shark, MonsGeek, Akko, ...) with a stock image on RongYuan's server (34 of 291 models, `app/ry_models.mjs`) | 3151:5029/502D/502F/5030/5033 | 3151:502A | RongYuan's server (`api2.rongyuan.tech`), sha256 checked against the published list | yes |
 | RongYuan models with no stock image on the server | same | same | none through the updater | no: recovery mode (BOOT pad) |
 
 The RongYuan model number is only read when the user presses **Check which
 model it is** (GET_INFOR, feature report 0x8F). Nothing is sent to a keyboard
 before a button is pressed.
+
+## More MadLions boards (Soul HE, December 2026)
+
+MadLions' own web driver (a May 2026 copy of hub.f.gg in the public repo
+Ahaha0214/mad68-backup, `site/assets/index-bMg6fBH7.js`, sha256 `46ca31a1…`,
+read as text only, never run) holds a list of 40 Artery ("Yateli")
+update-mode IDs (export `Wl`). Its upgrade code sends those boards down the
+page path: app at 0x08010000, 2 KB pages, the same 14-byte file header and
+`96 96 96 98` entry as the V2. All 40 are in `ML2_MODELS` with their normal
+ID and the name MadLions' server files their stock firmware under
+(`firmwareMark` in the driver's registry):
+
+| Keyboards | Normal ID | Update mode | Stock file name |
+| --- | --- | --- | --- |
+| MAD60 / MAD68 HE V2 (7 boards) | 1120-1125, 11C2 | 210B-2110, 2179 | mad60 / mad68 / Mad60 |
+| MAD60 HE RGB (ISO) (was listed as V1) | 1202 | 2195 | Mad60 |
+| MAD68 R (Artery revision) | 10A7 | 204E | mad68r |
+| MAD68 Pro | 10AE, 10BD, 10D6, 10D7, 1108 | 2054, 2064, 2075, 2076, 2091 | mad68pro |
+| MAD60 Pro | 10AD, 1103, 1104, 1105, 110A, 10BC | 2053, 208E-2090, 2101, 2063 | mad60 [guess] |
+| MAD60 Light / MAD68 Light | 10BB / 10B8 | 2060 / 2061 | mad60 / mad68 [guess] |
+| MAD Light 60 HE / 68 HE | 10F6 / 1144 | 2085 / 212D | mad60-light (1144: [guess]) |
+| MAG68 | 1139 | 2124 | mag68 [guess] |
+| Z60 Ultra / Z68 Ultra | 112A-112C / 1136-1138 | 2115-2117 / 2121-2123 | z60 / z68 [guess] |
+| MAD63 HE | 110B | 2102 | mad63 [guess] |
+| FIRE68 / Pro / Ultra / Ultra Limited (Artery revisions) | 10A9, 10AA, 10AB, 1077 | 2050-2052, 2031 | fire68-ultra [guess] |
+| NANO68 / NANO68 Pro (Artery revisions) | 10A3, 10C5 / 10A4, 10A5 | 204A, 206A / 204B, 204C | nano68 (Pro: [guess]) |
+
+[guess]: the registry gives no stock file name (MadLions' own page offers no
+download for that board), so its picture name is tried. Not listed: MAD60
+Light 10BA, MAD68 Light 10B9 and MAD Smart (not on the Artery list: MadLions'
+older updater) stay "needs a closer look".
+
+**Stock file names.** `download-stock` (desktop/main.js) takes the names from
+the page: the exact name, then the other case (`mad60`, then `Mad60`), then
+all lower case. Without names (a keyboard not in the table) it guesses
+`Mad68` / `Mad60` as before. When nothing usable comes back, the card says so
+in one sentence and drops the install button: no stock file, no way back,
+no case-free offer. A file the owner already has can still be chosen.
+
+**The chip check** (`checkMl2StockChip` in `app/casefree.mjs`), on every
+saved, downloaded or chosen stock file, before Install is offered and again
+before it runs:
+- initial stack pointer inside the AT32F405's 96 KB of RAM (a V1 APM32F405
+  program puts it at 0x20020000), reset vector a Thumb address inside the
+  image at 0x08010000;
+- the chip fingerprint of `app/chipid.mjs`, used only to refuse: it must look
+  like an ARM program, and a program that reads the chip ID where ST / Geehy
+  keep it (0x1FFF7A10) or that uses another chip family's addresses is
+  refused;
+- for the boards beyond the V2 also the high-speed USB block (0x40040000):
+  Soul-AT32-ML2 runs USB on the high-speed core, and MadLions does not name
+  which Artery part these boards use (an AT32F403A / F415 has none).
+
+A refusal reads: "That stock firmware is not for the chip Soul AT32 is built
+for, so Soul AT32 can't go on this keyboard without opening the case.
+Nothing was written."
+
+**RISC-V boards** ("Fire" controller, ATK's ARBITER): FIRE68 / Pro / Ultra /
+V2, NANO68 / Pro / Plus / Ultra on their RISC-V revisions, MAD68 R 106E /
+10A8, MAD 68 Pro R, ATK68 V2. Status "later": "A WCH RISC-V chip: Soul is
+built for ARM chips, so it needs a new chip port first." The FIRE68, NANO68
+and MAD68 R names exist on both platforms: the USB ID decides.
+
+**28E9 boards** (MAD 68 V2 Dual 28E9:3265, TITAN68 Turbo 28E9:31FD): research,
+nothing sent.
 
 ## The user's steps
 
@@ -107,16 +174,23 @@ Those need the recovery-mode route (BOOT pad).
   watchdog reset, ROM request, every fault, LEAVE 0/1/2, flash guard,
   protected mailbox. MadLions V2 42/42, RongYuan 45/45.
 - `app/tests/casefree_check.mjs`: frames, slicing, unzip, verdicts, the V2
-  updater packets: 50 checks.
+  updater packets, the 40 Artery IDs, stock file names, the AT32F405 check:
+  76 checks.
 - `app/tests/casefree_ui.cjs`: the whole flow with pretend keyboards
   (MAD68 HE V2; MonsGeek FUN60 Ultra with a zipped stock image; MonsGeek M1
-  V5 TMR with none): 26 checks, including nothing written outside the image
-  area and the stock image back byte for byte.
+  V5 TMR with none; MAD68 R 10A7 end to end; MAD60 Pro with no stock file;
+  MAD60 HE RGB (ISO) with an APM32 program): 41 checks, including nothing
+  written outside the image area and the stock image back byte for byte.
 
 ## Not checked (needs a real board)
 
 - Every 2.10.0 item (USB clock, real sensor noise).
 - MadLions V2 update-mode IDs other than the ones in the table.
+- The boards beyond the V2: which Artery part each one uses (no stock image
+  of them was read; the vendor's servers were not reachable from where this
+  was built), whether their updater takes the 0x96969696 flag at 0x20017FFC
+  like the V2's, and whether the key finder reads their sensor wiring.
+- Whether MadLions' server names are case-sensitive, and the [guess] names.
 - Whether RongYuan's mailbox page is write-protected on shipping boards (the
   header-erase fallback covers it).
 - RongYuan's server answers (blocked from where this was built); the format

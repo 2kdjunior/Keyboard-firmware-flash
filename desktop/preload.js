@@ -4,7 +4,7 @@
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("soulDesktop", {
   readBundled: (rel) => ipcRenderer.invoke("read-bundled", rel),
-  downloadStock: (vid, boot, name) => ipcRenderer.invoke("download-stock", vid, boot, name),
+  downloadStock: (vid, boot, name, marks) => ipcRenderer.invoke("download-stock", vid, boot, name, Array.isArray(marks) ? marks : []),
   saveSettings: (name, text) => ipcRenderer.invoke("save-settings", name, text),
   saveInfo: (name, text) => ipcRenderer.invoke("save-info", name, text),
   saveFirmware: (kind, name, bytes) => ipcRenderer.invoke("save-firmware", kind, name, bytes),

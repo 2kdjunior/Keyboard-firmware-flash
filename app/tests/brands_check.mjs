@@ -32,7 +32,7 @@ const id = (v, p) => identify(v, p) || { kind: "none" };
 ok(id(0x373b, 0x105c).status === "ready", "MAD68 HE Limited still ready");
 ok(id(0x373b, 0x1048).status === "family" && id(0x373b, 0x1048).boot == null, "ATK68 V2 Pro: auto-build, update mode taken from its file");
 ok(id(0x373b, 0x1044).status === "later", "ATK RS7 RGB: later (6 rows)");
-ok(id(0x373b, 0x2029).kind === "updater" && id(0x373b, 0x2029).status === "no", "ATK68 V2 (ARBITER) update mode: no");
+ok(id(0x373b, 0x2029).kind === "updater" && id(0x373b, 0x2029).status === "later" && /RISC-V/.test(id(0x373b, 0x105e).chip), "ATK68 V2 (ARBITER, WCH RISC-V): later, needs a chip port");
 ok(id(0x373b, 0x11e0).status === "no", "ATK RS7 Turbo (BITYUAN): no");
 ok(id(0x3151, 0x5030).status === "casefree" && id(0x3151, 0x5030).casefree && /RongYuan/.test(id(0x3151, 0x5030).name), "Attack Shark / MonsGeek 3151:5030: RongYuan, case-free route (by model)");
 ok(id(0x3151, 0x502a).updater && id(0x3151, 0x502a).status === "casefree", "RongYuan update mode 3151:502A known");
@@ -49,8 +49,24 @@ ok(id(0x1ca2, 0x1901).status === "later" && /CH32V/.test(id(0x1ca2, 0x1901).chip
 // Research of 2026-12-16 (docs/research/any-keyboard/)
 ok(id(0x2e3c, 0xc365).status === "recovery" && /Artery/.test(id(0x2e3c, 0xc365).chip) && /Redragon/.test(id(0x2e3c, 0xc365).name), "AULA W669 / Redragon K673: probably Artery AT32, recovery mode");
 ok(["103e", "10a3", "10bf", "10c0", "105c"].every((p) => id(0x372e, parseInt(p, 16)).status === "research"), "Bytech/Geehy boards (AULA HERO HE, FURYCUBE, RK68 HE): research");
-ok(id(0x373b, 0x10a7).status === "family" && /DUCKBREAD/.test(id(0x373b, 0x10a7).chip), "MAD68 R: auto-build may fit (DUCKBREAD), checked from its stock file");
-ok(id(0x373b, 0x1109).status === "research" && id(0x373b, 0x1109).name === "MADLIONS MAD 68 Pro R", "MAD 68 Pro R 373B:1109 listed: research");
+ok(id(0x373b, 0x10a7).status === "casefree" && id(0x373b, 0x10a7).casefree && /Artery/.test(id(0x373b, 0x10a7).chip), "MAD68 R 10A7: on MadLions' Artery updater, case-free route");
+ok(id(0x373b, 0x1109).status === "later" && id(0x373b, 0x1109).name === "MADLIONS MAD 68 Pro R" && id(0x373b, 0x1109).boot === 0x2100, "MAD 68 Pro R 373B:1109 (RISC-V): later, update mode 2100");
+// MadLions' own driver (Artery list, export Wl): the catalogue follows it
+{
+  const cf = await import("../casefree.mjs");
+  const ml = KEYBOARDS.filter((k) => k.vid === 0x373b && k.casefree);
+  ok(ml.length === 40 && ml.every((k) => k.status === "casefree" && cf.ML2_BOOT[k.pid]?.includes(k.boot)), "40 MadLions keyboards on the case-free route, each with its Artery update-mode ID");
+  ok(Object.keys(cf.ML2_BOOT).every((p) => ml.some((k) => k.pid === Number(p))), "every keyboard on the Artery route is in the catalogue as case-free");
+  ok(id(0x373b, 0x1202).status === "casefree" && id(0x373b, 0x1202).boot === 0x2195 && !/APM32|V1/.test(id(0x373b, 0x1202).chip), "MAD60 HE RGB (ISO) 1202: Artery (update mode 2195), no longer V1");
+  ok(id(0x373b, 0x2195).kind === "updater" && id(0x373b, 0x2195).casefree, "its update mode 2195 is known");
+  ok(["10d6", "10ad", "10bb", "10b8", "10f6", "1144", "1139", "112a", "1138", "110b", "10a9", "1077", "10a3", "10c5", "10a4", "10a5"]
+    .every((p) => id(0x373b, parseInt(p, 16)).status === "casefree"), "MAD68 / MAD60 Pro, Light 10BB / 10B8, MAD Light 60 / 68 HE, MAG68, Z60 / Z68, MAD63 HE, FIRE68 and NANO68 (Artery revisions): case-free");
+  ok(["10ba", "10b9", "107d"].every((p) => id(0x373b, parseInt(p, 16)).status === "research" && !id(0x373b, parseInt(p, 16)).casefree), "MAD60 / MAD68 Light 10BA / 10B9 and MAD Smart (older updater): not case-free");
+  const fire = ["1038", "103b", "1050", "1061", "10c1", "10d5", "10f2", "10f5", "1064", "106b", "106d", "1100", "1101", "11a1", "106e", "10a8", "10d3", "1102", "1131"];
+  ok(fire.every((p) => { const k = id(0x373b, parseInt(p, 16)); return k.status === "later" && /RISC-V/.test(k.chip) && k.note.split(". ").length === 1; }), "FIRE68 / NANO68 / MAD68 R / Pro R RISC-V revisions: later, one plain sentence");
+  ok(id(0x373b, 0x202e).kind === "updater" && id(0x373b, 0x202e).status === "later", "a RISC-V update mode (NANO68 Pro 202E) is known, nothing offered");
+  ok(KEYBOARDS.filter((k) => k.vid === 0x373b && !k.brand).every((k) => !/Tekkusai/i.test(k.name + k.note)), "no other product's name on a card");
+}
 ok(id(0x28e9, 0x31fd).status === "research" && id(0x28e9, 0x3265).status === "research", "Titan68 Turbo / MAD68 V2 Dual (28E9): research");
 ok(id(0x1038, 0x1628).status === "research" && /GG/.test(id(0x1038, 0x1628).note) && id(0x1038, 0x1629).updater, "SteelSeries Apex Pro TKL 2023: research through GG's updater; 1629 is its update mode");
 ok(id(0x1038, 0x1642).status === "research", "SteelSeries Apex Pro TKL Gen 3: research");
@@ -128,6 +144,16 @@ const prog = (reset, len = 4096) => { const a = new Uint8Array(len); for (let i 
   f.set(img, 14); dv.setUint32(14 + img.length, (0x55555555 - sum) >>> 0);
   const r = checkFirmwareFile(f, "rs7turbo.bin");
   ok(r.level === "no" && /RS7 Turbo/.test(r.verdict), `ATK RS7 Turbo file -> ${r.level}`);
+}
+// A stock file of a case-free MadLions board: kept as the way back, not "later"
+{
+  const img = prog(0x08010201);
+  let sum = 0; for (const x of img) sum = (sum + x) >>> 0;
+  const f = new Uint8Array(14 + img.length + 4); const dv = new DataView(f.buffer);
+  dv.setUint16(0, 0x373b); dv.setUint16(2, 0x10a7); dv.setUint16(4, 0x373b); dv.setUint16(6, 0x204e); f[8] = 1; f[9] = 5; dv.setUint32(10, img.length);
+  f.set(img, 14); dv.setUint32(14 + img.length, (0x55555555 - sum) >>> 0);
+  const r = checkFirmwareFile(f, "MAD68R_V105.bin");
+  ok(r.level === "casefree" && /MAD68 R/.test(r.verdict) && /way back/.test(r.verdict), `MAD68 R stock file -> ${r.level}`);
 }
 // The real stock file still passes, and the new update-mode flag check is in
 const stock = process.argv[2];
