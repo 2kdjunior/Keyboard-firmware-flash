@@ -18,7 +18,7 @@ the first time: **More info -> Run anyway**.
 
 | Keyboard | USB ID | Status |
 |---|---|---|
-| MADLIONS MAD68 HE Limited | 373B:105C | Soul 68 HE firmware included (2.08 from 2.13.0: neighbour guard, new learner, Tournament mode) |
+| MADLIONS MAD68 HE Limited | 373B:105C | Soul 68 HE firmware included (2.09 from 2.13.1: hold guard; 2.08: neighbour guard, new learner, Tournament mode) |
 | Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | 373B:1053-105D, 1202 | Auto-build (2.6.0): Soul is set up from the keyboard's own stock firmware |
 | ATK68 V2 Pro (ATK / VXE, MadLions controller) | 373B:1048 | Auto-build (2.9.0); update-mode ID read from its own stock file |
 | MadLions V2 (MAD68 HE V2, MAD60 HE V2, ...) | 373B:1120-1125, 11C2 | Soul AT32 with **no case opening** (2.11.0): through MadLions' own updater after the stock firmware is saved; the key finder learns the wiring. Not yet tried on a real keyboard |
@@ -37,18 +37,19 @@ Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md
   explains how to build and check each part. MadLions' own stock firmware files are not in
   here; the program saves those on your PC (`Documents\Soul HE`).
 
-- `firmware/Soul68HE-v2.08.bin`: the Soul 68 HE firmware file on its own, for the MadLions
+- `firmware/Soul68HE-v2.09.bin`: the Soul 68 HE firmware file on its own, for the MadLions
   web updater (`.sha256` next to it). Older versions are kept next to it.
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
   its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
   the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
-  yourself; if you ever do, `copy /b Soul-HE-2.13.0.exe.part1 + Soul-HE-2.13.0.exe.part2 Soul-HE-2.13.0.exe`
+  yourself; if you ever do, `copy /b Soul-HE-2.13.1.exe.part1 + Soul-HE-2.13.1.exe.part2 Soul-HE-2.13.1.exe`
   on Windows joins them.
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
+| 2.13.1 | `d25eabafe76dc3ea56365512e62372be1548ffa93a089c4ee7357ef1f4847af0` |
 | 2.13.0 | `899d8c6c351c9901737dff19523f92fc4bc29c218810ac1ae73106db2396e27e` |
 | 2.12.0 | `bb7ea489dab7a6901fee70de0746c3a57123db1c19b8c67d46c9ed93e30dbaa4` |
 | 2.11.0 | `c712a0db1ff25e375ee2854a14bbeebdc0ed64029ae488d5c6f4e09ac5357f03` |
