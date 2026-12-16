@@ -49,6 +49,8 @@
 #define SOUL_VENDOR_MADLIONS_V2 1
 #define SOUL_VENDOR_RONGYUAN 2
 #define SOUL_VENDOR_NUPHY 3
+// Bytech "BY" boards (APM32F4, STM32F405 build): include/soul_bytech.h
+#define SOUL_VENDOR_BYTECH 4
 
 // Right after the vector table. build.py fills in length and crc: STM32-style
 // CRC-32 (poly 0x04C11DB7, init 0xFFFFFFFF, 32-bit words, no reflection, the
