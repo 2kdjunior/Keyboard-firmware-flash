@@ -19,7 +19,7 @@
     --bg:#0c0e14; --s1:#12151d; --s2:#181c26; --s3:#1f2430; --key:#1c212c; --key-top:#232937; --side:#090b10;
     --line:#252a36; --line-2:#323949;
     /* ink */
-    --text:#eceef4; --dim:#a3aaba; --faint:#717a8d;
+    --text:#eceef4; --dim:#a3aaba; --faint:#7f889b;
     /* one UI accent */
     --accent:#7c9cff; --accent-hi:#97b0ff; --accent-ink:#0b0e14; --accent-soft:#7c9cff1f; --accent-line:#7c9cff66;
     /* state only (never decoration) */
@@ -58,6 +58,7 @@
   /* Sidebar */
   aside.side { position:sticky; top:0; height:100vh; overflow-y:auto; background:var(--side); border-right:1px solid var(--line); display:flex; flex-direction:column; padding:20px 12px 14px; gap:2px; transition:opacity .2s; }
   body.flashing aside.side { pointer-events:none; opacity:.5; }
+  body.flashing #devs, body.flashing #at32rec, body.flashing .homemore { opacity:.45; }
   .brand { display:flex; gap:11px; align-items:center; padding:0 8px 18px; }
   .brand img { width:32px; height:32px; flex:none; }
   h1 { font-size:15px; font-weight:600; margin:0; line-height:1.25; letter-spacing:-.005em; }
@@ -199,7 +200,7 @@
   .val:empty::before { content:"–"; color:var(--faint); }
   .rng { flex:1; min-width:160px; max-width:380px; display:flex; flex-direction:column; }
   .rng input[type=range] { max-width:none; width:100%; }
-  .rng .ends { display:flex; justify-content:space-between; font-size:11px; color:var(--faint); margin-top:1px; line-height:1.2; }
+  .rng .ends { display:flex; justify-content:space-between; font-size:11px; color:var(--faint); margin-top:5px; line-height:1.2; }
   .row:has(.rng) { margin-bottom:8px; }
 
   /* Segmented control */
@@ -280,7 +281,7 @@
   .hero { display:flex; flex-direction:column; align-items:center; text-align:center; padding:12px 8px 8px; }
   .heroart { position:relative; padding-top:64px; margin-bottom:22px; }
   .heroart::before { content:""; position:absolute; left:50%; top:0; height:58px; width:2px; margin-left:-1px; background:linear-gradient(to bottom, transparent, var(--line-2)); }
-  .heroart::after { content:""; position:absolute; left:50%; top:40px; width:14px; height:20px; margin-left:-7px; border-radius:4px 4px 3px 3px; background:linear-gradient(var(--s3), var(--s2)); border:1px solid var(--line-2); box-shadow:0 0 0 4px var(--s1), 0 0 24px #7c9cff22; }
+  .heroart::after { content:""; position:absolute; left:50%; top:40px; width:14px; height:20px; margin-left:-7px; border-radius:4px 4px 3px 3px; background:linear-gradient(var(--s3), var(--s2)); border:1px solid var(--line-2); box-shadow:0 0 0 4px var(--s1); }
   .hero .mini { opacity:.9; }
   .hero h2 { font-size:22px; letter-spacing:-.015em; margin:0 0 6px; }
   .hero p.note { margin:0 auto 20px; max-width:46ch; font-size:14px; }
@@ -322,8 +323,8 @@
   .mini i { position:absolute; border-radius:3px; background:var(--key-top); box-shadow:inset 0 0 0 1px #ffffff0a; transition:background-color .2s, box-shadow .2s; }
   .mini i.intent { background:#b48cff99; } .mini i.ultra { background:#ff9ad599; } .mini i.lp { background:#35d3b499; }
   .mini i.rt { box-shadow:inset 0 -3px 0 #56c8f5cc, inset 0 0 0 1px #ffffff0a; }
-  .mini i.pair { box-shadow:0 0 0 1.5px var(--d-socd); }
-  .mini i.pair.rt { box-shadow:0 0 0 1.5px var(--d-socd), inset 0 -3px 0 #56c8f5cc; }
+  .mini i.pair { box-shadow:inset 0 0 0 1.5px var(--d-socd); }
+  .mini i.pair.rt { box-shadow:inset 0 0 0 1.5px var(--d-socd), inset 0 -3px 0 #56c8f5cc; }
   .hero .mini i { background:var(--s2); box-shadow:inset 0 0 0 1px var(--line-2); }
 
   /* Home: quick setups and what is on */
@@ -504,7 +505,7 @@
   .palette button { min-width:36px; height:34px; padding:0 10px; font-size:12.5px; background:linear-gradient(180deg, var(--key-top), var(--key)); border-color:var(--line-2); box-shadow:inset 0 1px 0 #ffffff0d, 0 1px 0 #0006; }
   @media (hover:hover) and (pointer:fine) { .palette button:hover:not(:disabled) { border-color:var(--accent-line); background:linear-gradient(180deg, #283044, #1f2533); } }
   #kcsearch { flex:1; max-width:420px; padding-left:34px;
-    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%23717a8d' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:11px center; }
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%237f889b' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:11px center; }
 
   /* Lighting */
   .lightgrid { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:32px; align-items:center; }
@@ -606,6 +607,12 @@
       </div>
       <div class="heroalt"><button id="pretend" class="link">No keyboard handy? Try a pretend one</button></div>
     </div>
+    <div id="flashbox" class="hidden" role="group" aria-label="Installing">
+      <b id="flashtitle">Installing</b>
+      <div class="bar"><i id="flashbar"></i></div>
+      <span id="flashtext" style="color:var(--dim)"></span>
+      <p class="warnline">Don't unplug the keyboard until it says it is done.</p>
+    </div>
     <h2 id="hometitle">Your keyboard</h2>
     <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
     <div class="devs" id="at32rec"></div>
@@ -620,12 +627,6 @@
         <button id="autocancel" class="ghost">Close</button>
       </div>
     </section>
-    <div id="flashbox" class="hidden" role="group" aria-label="Installing">
-      <b id="flashtitle">Installing</b>
-      <div class="bar"><i id="flashbar"></i></div>
-      <span id="flashtext" style="color:var(--dim)"></span>
-      <p class="warnline">Don't unplug the keyboard until it says it is done.</p>
-    </div>
     <div class="homemore">
       <details id="whichkb"><summary>Which keyboards work?</summary><div id="supported"></div></details>
       <details id="otherways"><summary>Other ways in</summary>
@@ -682,7 +683,7 @@
     <div class="glbody">
       <div class="glkb" id="glancebox" role="button" tabindex="0" title="Open Performance to change keys">
         <div class="mini" id="glancekb"></div>
-        <div class="gllegend"><span><i style="background:#b48cff99"></i>Intent</span><span><i style="background:#ff9ad599"></i>Ultra Click</span><span><i style="background:#35d3b499"></i>Lowest point</span><span><i style="background:var(--key-top);box-shadow:inset 0 -3px 0 #56c8f5cc"></i>Rapid Trigger</span><span><i style="background:transparent;box-shadow:0 0 0 1.5px var(--d-socd)"></i>Pair</span></div>
+        <div class="gllegend"><span><i style="background:#b48cff99"></i>Intent</span><span><i style="background:#ff9ad599"></i>Ultra Click</span><span><i style="background:#35d3b499"></i>Lowest point</span><span><i style="background:var(--key-top);box-shadow:inset 0 -3px 0 #56c8f5cc"></i>Rapid Trigger</span><span><i style="background:transparent;box-shadow:inset 0 0 0 1.5px var(--d-socd)"></i>Pair</span></div>
       </div>
       <dl class="gllines" id="gllines"></dl>
     </div>
@@ -1162,12 +1163,12 @@ function setupName() {
   const n = act.length, all = [...Array(n).keys()];
   if (!n) return "";
   if (lowestOn()) return "Lowest point";
-  if (all.every((k) => rtOf(k) && pressOf(k) !== "normal")) return "Competitive";
-  const typing = toUnits(1.5, travelUm);
-  if (all.every((k) => !rtOf(k) && pressOf(k) === "normal" && act[k].point === typing)) return "Typing";
   const move = BOARD.pairs.flat().filter((k) => k < N);
   const lastWins = BOARD.pairs.filter(([a, b]) => a < N && b < N).every(([a, b]) => socdAll.some((x) => ((x.a === a && x.b === b) || (x.a === b && x.b === a)) && x.mode === SOCD.LAST));
   if (move.length && move.every((k) => rtOf(k) && pressOf(k) === "ultra") && lastWins) return "Movement keys";
+  if (all.every((k) => rtOf(k) && pressOf(k) !== "normal")) return "Competitive";
+  const typing = toUnits(1.5, travelUm);
+  if (all.every((k) => !rtOf(k) && pressOf(k) === "normal" && act[k].point === typing)) return "Typing";
   return "Custom";
 }
 function firesAt(k) {
@@ -1981,7 +1982,9 @@ if ("hid" in navigator) {
 }
 
 function flashShow(on, title = "", frac = 0, text = "") {
+  const appearing = on && $("flashbox").classList.contains("hidden");
   $("flashbox").classList.toggle("hidden", !on);
+  if (appearing) $("flashbox").scrollIntoView({ block: "center", behavior: calm.matches ? "auto" : "smooth" });
   document.body.classList.toggle("flashing", on);
   document.querySelectorAll("#home button, #settings button").forEach((b) => { if (on) { b.dataset.was ??= b.disabled; b.disabled = true; } else if (b.dataset.was !== undefined) { b.disabled = b.dataset.was === "true"; delete b.dataset.was; } });
   $("flashtitle").textContent = title; $("flashbar").style.width = Math.round(frac * 100) + "%"; $("flashtext").textContent = text;
@@ -2879,7 +2882,7 @@ supportedList(); scan();
 if (desktop) {
   $("connect").classList.add("hidden"); $("listening").classList.remove("hidden");
   document.querySelector("h1").textContent = "Soul HE";
-  status("Plug in your keyboard. The program finds it by itself.");
+  status("");   // the first-run picture says it
 } else $("heroline").textContent = "Use the cable, not wireless. Press Connect and pick it in the list.";
 paintKeys(); drawPairs(); showMode(); drawSocd(); drawGame();
 </script>
