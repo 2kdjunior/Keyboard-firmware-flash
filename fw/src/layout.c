@@ -633,6 +633,13 @@ void layout_register(uint8_t key, uint8_t keycode) {
   case SP_TOURNAMENT:
     soul_tournament_set(!soul_tournament_on());
     break;
+
+  case SP_MISCLICK: {
+    // The last key that fired early (not this one) one step stricter
+    uint8_t kind, value;
+    soul_misclick(255, key, &kind, &value);
+    break;
+  }
 #endif
 
   case SP_GRAVE_ESCAPE:

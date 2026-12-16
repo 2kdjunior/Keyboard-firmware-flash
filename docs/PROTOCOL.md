@@ -32,9 +32,14 @@ unless noted.
 | D3 | Unfired strokes (2.06) | offset | up to 15 x (count u16, deepest, average): Key Print strokes that went down and back up without a press |
 | D4 | Multi-tap (2.06) | profile, 0 get / 1 set, 4 x (key 255 = unused, presses 2-8, gap ms 5-50) | the 4 entries |
 | D5 | Tournament mode (2.07) | 0 get / 1 set, 0 off / 1 on | 1 = on. Whole keyboard, saved. With it on SOCD (Null Bind), Full press (Dynamic Keystroke) and macro keys act as plain keys, Quick Stop and Multi-tap stop; switching lets go of every held key first |
+| D6 | Per-key noise (2.08) | 0 read + key offset, or 1 = start a new measurement | read: keys in packet (up to 7), then per key 8 bytes: rest ADC (u16 LE), bottom-out ADC (u16 LE), idle peak-to-peak in ADC counts (cap 255), idle standard deviation x10 (cap 255), deepest travel of a movement that went back up without pressing, 0. Start: out[1] = 0 |
+| B1 | Misclick (2.08) | key, or 255 = the last key that fired early (Intent Trigger, Ultra Click, Lowest point) in the last 2 s | key changed (255 = none), what (0 nothing, 1 Lowest point ladder step, 2 the key's own Intent speed), its new value |
+| B2 | Neighbour shadow (2.08) | profile, 0 get / 1 set, 0 off / 1 on | bit per profile where it is on, early fires held back since power-up (u16 LE), 1 = this build knows its key positions (0 = the shadow never acts) |
 
-INFO (C0) byte 5 is the settings version (3 from 2.07); byte 22 = 1 on 2.07 or newer, byte 23 = 1 while Tournament mode is on.
+INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = 1 while Tournament mode is on; byte 24 = 1 on 2.08 or newer (B1, B2, D6, the speed ladder in CF).
 The Tournament mode key is keycode 0xF8 (SP_TOURNAMENT): each press switches it.
+The misclick key is keycode 0xF9 (SP_MISCLICK, 2.08): it marks the last key that fired early
+in the last 2 s (never itself) one step stricter, like B1 with 255, and sends nothing.
 
 Settings version 2 (2.06) adds, after the version 1 table: Lowest point on per profile,
 Quick Stop bits and tap ms per profile, 4 Multi-tap entries per profile, then 3 learned
@@ -44,6 +49,45 @@ and at most every 2 minutes.
 
 Settings version 3 (2.07) adds one byte after the version 2 table: Tournament mode
 (0 off, 1 on). A version 2 table (2.06) is kept and Tournament mode is added off.
+
+Settings version 4 (2.08) adds 4 bytes after the version 3 table: the neighbour shadow
+per profile (0 off, 1 on, default on). The learned speed byte of each key is now a step
+on the speed ladder (0-8) instead of a speed in units/ms. A version 3 table (2.07) is
+kept (Tournament mode too); a version 2 table (2.06, or a 2.07 update cut short: version
+2 with the version 3 size) is kept with Tournament mode off; a version 1 table gets the
+Lowest point defaults. Learned speeds become the nearest step (4 -> 0, 5 -> 1, 6 -> 2,
+7 -> 3, 8 -> 4, 9 -> 5, 10 -> 6, 11 -> 7, 12 and up -> 8). The whole update is one
+wear-levelling transaction (wear_leveling_begin / commit): if the power goes half way the
+next start finds the old table and updates it again. Factory reset is a transaction too.
+
+Speed ladder (2.08, Lowest point mode), per step: speed limit in units/ms and how long a
+fast press must stay fast before it fires (time, so the same at any scan rate):
+
+| Step | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|---|
+| Limit | 4 | 5 | 6 | 7 | 8 | 8 | 10 | 10 | 12 |
+| Confirm us | 480 | 480 | 480 | 480 | 480 | 980 | 980 | 1480 | 1480 |
+
+Home keys (W A S D, the SOCD / Key Print move pairs, and keys whose layer-0 keycode is
+W, A, S, D, Left Shift, Left Ctrl or Space) start on step 2; reach keys start 2 steps
+stricter (step 4) and step back to their own start, not the home one. A key tightens one
+step after 2 misclicks of a kind in 20 presses (the misclick key: one step at once), steps
+back after 256 presses with no misclick, and loosens 2 steps when a fast stroke reached
+the firm point without firing (a dropped press). Intent Trigger keys outside Lowest point
+mode also confirm for 480 us (2.07: 2 scans).
+
+CF (2.08): the speed byte of each key is the step's limit in units/ms (as before); out[60]
+bit per key in the packet whose step confirms for 1 ms or more, out[61] for 1.5 ms,
+out[62] bit per reach key.
+
+Neighbour shadow (2.08): while a neighbour N moves at least 3 times as fast as a key K
+(K's speed counted as at least 1 unit/ms) and is at least 3 times as deep plus 4 units
+(speed[N] >= 3 x max(speed[K], 1 unit/ms) and travel[N] >= 3 x travel[K] + 4), K fires
+only at its firm point and does not count for the bump guard. Never between a Key Print pair, a
+layer-0 SOCD pair, or the W A S D keys. Neighbours: the MAD68 HE Limited has a table
+generated from keyboard.json (tools/gen_neighbours.py -> soul_neighbours.h); Soul V1 and
+Soul AT32 builds compute it at start from the key positions in their board block; with no
+positions (B2 out[4] = 0) the shadow is off.
 
 "Full press adds a key" in the program is a libhmk Dynamic Keystroke (advanced key type
 2) written with libhmk's own command 133: the key's own keycode presses at the first

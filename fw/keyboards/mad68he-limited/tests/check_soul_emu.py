@@ -76,19 +76,26 @@ LEARNED_AT = MULTI_AT + 12 * N_PROFILES
 V2_SIZE = V1_SIZE + 3 * N_PROFILES + 12 * N_PROFILES + 3 * N_KEYS
 TOURN_AT = SOUL_OFFSET + V2_SIZE              # 2.07: Tournament mode, 1 byte
 V3_SIZE = V2_SIZE + 1
-assert magic == 0x4C554F53 and version == 3 and size == V3_SIZE, (hex(magic), version, size)
+SHADOW_AT = SOUL_OFFSET + V3_SIZE             # 2.08: neighbour shadow per profile
+V4_SIZE = V3_SIZE + N_PROFILES
+assert magic == 0x4C554F53 and version == 4 and size == V4_SIZE, (hex(magic), version, size)
 assert b.uc.mem_read(WL + TOURN_AT, 1)[0] == 0
+assert list(b.uc.mem_read(WL + SHADOW_AT, N_PROFILES)) == [1] * N_PROFILES
 assert list(b.uc.mem_read(WL + QSTOP_AT, 2 * N_PROFILES)) == [0] * N_PROFILES + [40] * N_PROFILES
 assert list(b.uc.mem_read(WL + MULTI_AT, 12 * N_PROFILES)) == [255] * 12 * N_PROFILES
 assert list(b.uc.mem_read(WL + LOWEST_AT, N_PROFILES)) == [0] * N_PROFILES
-assert list(b.uc.mem_read(WL + LEARNED_AT, 3 * N_KEYS)) == [6, 38, 0] * N_KEYS
+# 2.08: the learned speed byte is a step on the speed ladder; home keys (W A
+# S D, Shift, Ctrl, Space) start on step 2 (6 units/ms), the others on step 4
+HOME_KEYS = {17, 31, 32, 33, 44, 58, 61}
+LEARNED_DEFAULT = [x for k in range(N_KEYS) for x in ([2, 38, 0] if k in HOME_KEYS else [4, 38, 0])]
+assert list(b.uc.mem_read(WL + LEARNED_AT, 3 * N_KEYS)) == LEARNED_DEFAULT
 DEFAULT_SOUL = [F_INTENT | F_PRINT, 0, 0, 6, 8, 8]
 assert all(soul_key(p, k) == DEFAULT_SOUL for p in range(N_PROFILES) for k in range(N_KEYS))
 pairs = list(b.uc.mem_read(WL + SOUL_OFFSET + 8 + 6 * N_KEYS * N_PROFILES, 8))
 assert pairs == [A, D, W, S_KEY, 255, 255, 255, 255], pairs
 assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 out = command(INFO)
-assert out[1:5] == b"SOUL" and list(out[5:9]) == [3, N_KEYS, N_PROFILES, 4] and out[17] == 6 and out[21] == 1 \
+assert out[1:5] == b"SOUL" and list(out[5:9]) == [4, N_KEYS, N_PROFILES, 4] and out[17] == 6 and out[21] == 1 \
     and out[22] == 1 and out[23] == 0, list(out[:24])
 
 
@@ -198,7 +205,10 @@ b.restore(snap)
 for _ in range(20):
     step({})
 fast = ramp([A, W], 0.7, 6)                          # 0.7 of travel in 6 ms
-assert fast[A] < ap() // 2, f"fast press on A fired at {fast[A]}"
+# 2.08: the confirmation is time-based (480 us), so at these 250 us steps it
+# takes 3 samples (2.07 took 2): 62 here against 45 in 2.07. At the real scan
+# rate (~650 us) both fire at the same travel.
+assert fast[A] < ap() * 6 // 10, f"fast press on A fired at {fast[A]}"
 assert fast[W] >= ap(), f"plain key fired at {fast[W]}"
 ramp([A, W], 0.0, 30, frm=0.7)
 assert not pressed(A) and not pressed(W)
@@ -214,7 +224,10 @@ set_keys(0, A, [[F_INTENT | F_PRINT, 0, 0, 6, 40, 8]])
 for _ in range(20):
     step({})
 r = ramp([A, D], 0.7, 60)
-assert 6 <= r[D] <= 8 and 40 <= r[A] <= 46, r
+# (2.08: speed over 1.5 ms and 480 us of confirmation, so at these 250 us
+# steps a ~9 units/ms press fires at about 14; 2.07 took 7 here. At the real
+# ~650 us scan both fire at the same travel)
+assert 6 <= r[D] <= 16 and 40 <= r[A] <= 46, r
 print(f"4 Ultra Click: fired at travel {r[D]} (0.10 mm = 6); Intent Trigger with point 40 at {r[A]}")
 
 # 5. bump guard: 8 Intent keys moving fast at once fire only at the firm point
@@ -230,7 +243,7 @@ ramp(BUMP_KEYS, 0.0, 30, frm=0.7)
 for _ in range(200):                                  # 50 ms: the guard window ends
     step({})
 alone = ramp([45], 0.7, 6)
-assert alone[45] < ap() // 2, alone
+assert alone[45] < ap() * 6 // 10, alone  # (2.08: see test 3)
 print(f"5 bump guard: 8 keys knocked at once all waited for the firm point (trips {trips}); "
       f"one key alone afterwards fired at {alone[45]}")
 set_keys(0, 45, [[F_PRINT, 0, 0, 6, 8, 8]] * 8)
@@ -349,7 +362,7 @@ for k in range(N_KEYS):
 for _ in range(20):
     step({})
 fired = ramp([A], 0.7, 6)[A]
-assert fired < ap() // 2, f"fast press fired at {fired}"
+assert fired < ap() * 6 // 10, f"fast press fired at {fired}"  # (2.08: see test 3)
 ramp([A], 0.7, 0, hold_ms=20, frm=0.7)
 deep = distance(A)
 let_go = None

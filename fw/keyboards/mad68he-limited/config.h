@@ -14,6 +14,9 @@
 // Pin, LED and layout tables read out of the stock 105C v1.01 firmware by
 // tools/gen_board.py
 #include "board_tables.h"
+// Neighbours of each key for the neighbour shadow (Soul 2.08), made from
+// keyboard.json by tools/gen_neighbours.py
+#include "soul_neighbours.h"
 
 // Rescue rules kept from unmad: a crash, 2 boots in a row without USB, a
 // watchdog reset after our own boot, or Esc held at plug-in -> the MadLions

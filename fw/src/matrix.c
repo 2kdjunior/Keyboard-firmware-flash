@@ -463,6 +463,8 @@ bool matrix_scan(void) {
 #if defined(SOUL_SETTINGS_OFFSET)
   const uint32_t now_us = soul_now_us();
   soul_bump_begin(&soul_bump, now_us);
+  // Neighbour shadow from the last scan (2.08)
+  soul_scan_begin(now_us);
   // Lowest point mode: every key plays with what it has learned
   const bool lowest = soul_lowest_on();
   bool lp_active = false;
@@ -517,11 +519,17 @@ bool matrix_scan(void) {
       // the dead zones. The result is an ordinary key press, so SOCD (Null
       // Bind), Key Print and everything after it see it like any other.
       key_matrix[i].key_dir = KEY_DIR_INACTIVE;
-      key_matrix[i].is_pressed = intent_step_rt(
+      // Only the firm point counts while the bump guard is on or a
+      // neighbour much faster and deeper shadows this key (2.08); Lowest
+      // point mode's strict steps confirm a fast press for longer
+      const bool shadowed = soul_shadow_on(i);
+      key_matrix[i].is_pressed = intent_step_cfm(
           &intent_state[i], soul, firm, rt_off ? 0 : actuation->rt_down,
           actuation->rt_up, actuation->continuous, key_matrix[i].distance,
-          raw_distance, now_us, soul_bump.active);
-      soul_bump_note(&soul_bump, &intent_state[i]);
+          raw_distance, now_us, soul_bump.active || shadowed,
+          lp ? lp_confirm_us(&soul_lp_learned[i]) : INTENT_CONFIRM_US);
+      if (!shadowed)
+        soul_bump_note(&soul_bump, &intent_state[i]);
       if (lp) {
         if (lp_feed(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
                     actuation->actuation_point, &intent_state[i], now_us))
@@ -600,6 +608,10 @@ bool matrix_scan(void) {
     if (soul_kp.running && key_matrix[i].is_pressed != was_pressed)
       kp_logical(&soul_kp, (uint8_t)i, key_matrix[i].is_pressed,
                  intent && intent_state[i].by_intent, now_us);
+    // Neighbour shadow, per-key noise, the misclick key (reading before the
+    // filter = filtered + err)
+    soul_scan_key(i, (uint16_t)((int32_t)key_matrix[i].adc_filtered + err),
+                  raw_distance, was_pressed, intent, now_us);
 #endif
   }
 #if defined(SOUL_SETTINGS_OFFSET)
