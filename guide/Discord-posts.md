@@ -2,27 +2,30 @@
 
 Post them in this order. Each post: paste the text, then attach the pictures listed (from the `images` folder). Replace https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest in post 1 with your download link.
 
+Updated for Soul HE 2.13.0 / firmware 2.08: every post with pictures has new pictures (the program has a new look). Post 16 is new.
+
 ---
 
-## Post 1 (1529 characters)
+## Post 1 (1728 characters)
 
 Attach: none
 
 ```
 # Soul HE: the full guide
-Soul HE is a Windows program for **MadLions Hall effect keyboards**. It installs the **Soul firmware** on your keyboard and lets you set it up:
+Soul HE is a Windows program for **MadLions, ATK and Artery-chip Hall effect keyboards**. It installs the **Soul firmware** on your keyboard and lets you set it up:
 - Rapid Trigger
 - Intent Trigger and Ultra Click
 - Lowest point mode and Key Print
-- SOCD and game keys
+- SOCD, game keys and game setups
 
-Your keyboard's own MadLions firmware is saved first, and one button puts it back, so nothing is permanent.
+Your keyboard's own firmware is saved first, and one button puts it back, so nothing is permanent.
 
 **Which keyboards work**
 - **MADLIONS MAD68 HE Limited**: ready, installs in one click.
 - **Other MadLions V1 boards** (MAD68 HE / RGB / Ultra, MAD60 HE family): Soul is built for your exact keyboard from its own stock firmware (see the auto-build post).
 - **ATK68 V2 Pro** (ATK / VXE): built from its own stock firmware too (see the ATK and other brands post).
-- **MadLions V2 boards and other brands** (Attack Shark, MonsGeek, Akko, Keychron, AULA, ...): not yet. The program recognises them and says what each one needs.
+- **MadLions V2 boards, Attack Shark, MonsGeek, Akko and other Artery-chip boards**: new and not yet tried on a real keyboard (see posts 13 and 14).
+- **Keychron, AULA, DrunkDeer, NuPhy, ...**: not yet. The program recognises them and says what each one needs.
 
 **Before you start**
 - Plug the keyboard in **with its cable**, not wireless.
@@ -30,16 +33,17 @@ Your keyboard's own MadLions firmware is saved first, and one button puts it bac
 - **Never unplug it while the progress bar is moving.**
 
 **1. Download and open**
-1. Download **Soul-HE-2.9.0.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
+1. Download **Soul-HE-2.13.0.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
 2. Double-click it. Nothing gets installed: the program is the one file.
 3. If Windows says **"Windows protected your PC"**, click **More info**, then **Run anyway**. The program isn't code-signed yet.
+4. The first screen says **Watching for your keyboard**. Just plug it in.
 
 Everything it saves goes in **Documents\Soul HE**.
 ```
 
 ---
 
-## Post 2 (512 characters)
+## Post 2 (608 characters)
 
 Attach: images/01-keyboard-found.png, images/02-stock-saved-install.png, images/03-installing.png
 
@@ -51,12 +55,13 @@ Attach: images/01-keyboard-found.png, images/02-stock-saved-install.png, images/
 
 **Step 2.** Press **Save the stock firmware first**. Your keyboard's own firmware is saved in `Documents\Soul HE\stock-backup`. This file is your way back, so always do this first.
 
-**Step 3.** Press **Install Soul 68 HE 2.07**. The keyboard switches to update mode and the bar fills up in under a minute. **Don't unplug it.**
+**Step 3.** Press **Install Soul 68 HE 2.08**. The keyboard switches to update mode and the bar fills up in under a minute. **Don't unplug it.**
+Already on an older Soul? The button says **Reinstall Soul firmware 2.08**. Your settings stay.
 ```
 
 ---
 
-## Post 3 (409 characters)
+## Post 3 (568 characters)
 
 Attach: images/04-bring-settings-across.png, images/05-settings-brought-across.png
 
@@ -69,31 +74,35 @@ When the install is done, the program offers to copy over what you had in the Ma
 - SOCD
 - remapped keys
 
-Press **Bring them across** (or **Undo** if you change your mind).
+Press **Bring them across to profile 1** (or **Undo** if you change your mind).
+
+**Step 5 (optional): Check my keys.** Takes 20 seconds and finds the lowest point each key can safely fire at (see post 16). **Later** skips it.
 
 The sidebar on the left now opens every page. The box at the bottom left shows your keyboard, its firmware and which profile you're editing.
 ```
 
 ---
 
-## Post 4 (688 characters)
+## Post 4 (1002 characters)
 
-Attach: images/06-quick-setups.png, images/07-on-the-keyboard-now.png
+Attach: images/06-quick-setups.png, images/07-on-the-keyboard-now.png, images/35-game-setups.png
 
 ```
-**3. The fast way: Quick setups** (on Home)
+**3. The fast way: Quick setups** (on Home, "How do you play?")
 One click sets the whole profile, and each setup has an **Undo** button.
 - **Competitive**: Rapid Trigger and Intent Trigger on every key. Fast presses fire shallow, resting fingers don't. (Soul starts with this on.)
 - **Movement keys**: Ultra Click and Rapid Trigger on W A S D. A + D and W + S set to "last key pressed wins".
 - **Lowest point**: every key fires at 0.10 mm when you press it on purpose, and learns your misclicks while you play.
 - **Typing**: 1.50 mm on every key, with Rapid Trigger and Intent Trigger off.
 
+**For your game** (firmware 2.08): CS2, Valorant, Fortnite, Apex, Overwatch 2, Typing. **Use it** sets how keys fire, Rapid Trigger and Tournament mode. Quick Stop stays off. Valorant: tick **Keep SOCD on** if you want it. **Undo** puts it all back. Rules change; check your event's rulebook.
+
 **On the keyboard now** is read back from the keyboard after every save, so if it says something is on, it really is.
 ```
 
 ---
 
-## Post 5 (1027 characters)
+## Post 5 (1046 characters)
 
 Attach: images/08-performance-pick-keys.png, images/09-performance-settings.png, images/10-pick-by-pressing.png
 
@@ -106,33 +115,36 @@ Attach: images/08-performance-pick-keys.png, images/09-performance-settings.png,
 
 Each key shows where it fires (top number) and its Rapid Trigger distance (blue number).
 
-**2. How a press fires** (pick one):
+**2. Press** (pick one way a press fires):
 - **Actuation point**: one depth for every press.
 - **Intent Trigger**: a fast, deliberate press fires shallow, while a resting or slowly sinking finger has to reach the actuation point. No more misclicks.
 - **Ultra Click**: Intent Trigger with the shallow point locked at 0.10 mm.
 
-**3. Rapid Trigger** decides when the key lets go and presses again. It works with all three.
+**3. Letting go: Rapid Trigger** decides when the key lets go and presses again. It works with all three.
 
 **4. Save:** press **Save to the keyboard** or **Ctrl+S**. The bar at the bottom lights up when something isn't saved, and **Discard changes** throws edits away.
 
-Tip: **Precision** (Standard / High / Ultra) makes the sliders finer. Hover a key to see everything it has.
+Tip: **Fine steps** (Standard / High / Ultra) makes the sliders finer. Hover a key to see everything it has.
 ```
 
 ---
 
-## Post 6 (561 characters)
+## Post 6 (930 characters)
 
-Attach: images/11-lowest-point-mode.png
+Attach: images/11-lowest-point-mode.png, images/36-neighbour-guard-misclick.png
 
 ```
 **5. Let the keyboard learn you: Lowest point mode** (Key Print page)
-Lowest point mode lets you play on the lowest actuation point without setting keys one by one. Turn on the **Lowest point mode** switch.
+Play on the lowest actuation point without setting keys one by one. Turn on the **Lowest point mode** switch.
 - Every key fires at **0.10 mm** when you press it on purpose.
-- A press that only brushes a key makes that key a little stricter.
-- A run of clean presses loosens it again.
+- Keys your fingers rest on (W A S D, Shift, Ctrl, Space) start normal. Keys you reach for start stricter.
+- Two brushes within 20 presses make a key a little stricter. 8 clean presses loosen it again.
 - A finger resting on a key sets its top dead zone.
 
-There's nothing to record or apply: it learns while you play and keeps what it learned. **Forget what it learned** starts over.
+Nothing to record or apply: it learns while you play. **Forget what it learned** starts over.
+
+**Neighbour guard** (2.08, on out of the box): while a key goes down hard, the keys next to it can't fire early. A finger rolling off E no longer fires R. W A S D and SOCD pairs are never held back.
+**Misclick key** (2.08): press **Put it on Fn + Backspace**. After a misclick, press it and the key that just fired gets stricter at once.
 ```
 
 ---
@@ -159,9 +171,9 @@ Key Print keeps no record of what you type, only numbers about how keys move, an
 
 ---
 
-## Post 8 (890 characters)
+## Post 8 (1158 characters)
 
-Attach: images/14-game-keys.png, images/15-socd.png, images/16-test-keys.png
+Attach: images/14-game-keys.png, images/15-socd.png, images/16-test-keys.png, images/38-travel-graph.png
 
 ```
 **Game keys, SOCD and Test keys**
@@ -169,14 +181,15 @@ Attach: images/14-game-keys.png, images/15-socd.png, images/16-test-keys.png
 - **Quick Stop**: let go of A and the keyboard taps D for a moment, so you stop dead instead of sliding.
 - **Multi-tap**: one press sends a key several times, for loot or a use key.
 - **Full press adds a key**: push W all the way down and Shift joins in to sprint (or Ctrl to crouch).
-:warning: **Check your game's rules first.** Counter-Strike 2 kicks players for Quick Stop and SOCD-style tricks on official servers (Valve, August 2024).
+:warning: **Check your game's rules first.** Counter-Strike 2 kicks players for Quick Stop and SOCD-style tricks on official servers (Valve, August 2024). Rules change; check your event's rulebook.
 
 **SOCD:**
 1. Click two keys (for example A and D).
 2. Choose who wins when both are down: last key pressed, deeper key, one key always, or neither.
 3. Press **Save this pair**.
 
-**Test keys:** press **Start live view**, then press keys and watch them fill. If a key never fills, press **Recalibrate the keys** on the Keyboard page, with your hands off the keyboard.
+**Test keys:** live view starts by itself. Keys fill grey while travelling, blue when pressed, purple when Intent Trigger fired. If a key never fills, press **Recalibrate the keys** on the Keyboard page, with your hands off the keyboard.
+**Travel graph** (under it): pick up to 4 keys and see brushes, near misses and light presses that fired. **Make this key stricter** fixes a key that fires too easily (2.08).
 ```
 
 ---
@@ -218,7 +231,7 @@ The keyboard also goes to the updater by itself if the Soul firmware ever crashe
 
 ---
 
-## Post 11 (647 characters)
+## Post 11 (798 characters)
 
 Attach: none
 
@@ -226,16 +239,18 @@ Attach: none
 **Questions**
 **Does it do 8000 Hz?** No. These boards' USB connection is limited to 1000 Hz by the chip itself.
 
-**I changed profile and my settings are gone.** Each profile has its own settings. The profile box at the bottom left picks which one you're editing. Switch the active profile on the keyboard with your profile key.
+**I changed profile and my settings are gone.** Each profile has its own settings. The profile box at the bottom left picks which one you're editing. Switch the active profile on the keyboard with your profile key (or let **Switch by game** do it).
 
-**A key feels wrong.** On the **Keyboard** page, press **Recalibrate the keys** with your hands off the keyboard, then check it on **Test keys**.
+**A key feels wrong.** On the **Keyboard** page, press **Recalibrate the keys** with your hands off the keyboard, then run **Check my keys** and look at it on **Test keys**.
+
+**A page says "needs Soul firmware 2.08".** Install 2.08 from Home. Your settings stay.
 
 **Something went wrong during the install.** Unplug the keyboard, hold **Esc** and plug it back in. That opens the MadLions updater, where you can load your stock backup.
 ```
 
 ---
 
-## Post 12 (1166 characters)
+## Post 12 (1253 characters)
 
 Attach: images/22-other-brands.png
 
@@ -246,8 +261,8 @@ Attach: images/22-other-brands.png
 2. Press **Build Soul for this keyboard** and pick that file. Soul HE reads the keyboard's update-mode ID from the file and installs nothing unless every check passes.
 3. Press every key once on the key test.
 
-**Other brands:** plug the keyboard in and press **Check again**. Each known keyboard gets a card saying what it is, its chip, and what Soul would need. Nothing is sent to these keyboards.
-- **Most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker** (RongYuan boards): through the chip's recovery mode, see post 13.
+**Other brands:** plug the keyboard in (no card? **Other ways in** > **Check again**). Each known keyboard gets a card saying what it is, its chip, and what Soul would need. Nothing is sent until you press a button on its card.
+- **Most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker** (RongYuan boards): 34 models with no case opening (post 14), the rest through the chip's recovery mode (post 13).
 - **Keychron / Lemokey HE**: possible later, the safest next brand.
 - **AULA HERO HE, DrunkDeer, NuPhy Air75 HE**: need a closer look.
 - **AULA MINI 60 HE / F75 HE, AULA WIN HE PRO / MAX, ATK EDGE / RS6 / RS7 V2, Wooting**: not possible.
@@ -257,7 +272,7 @@ Want yours added? Press **Save keyboard info** on its card and send the file, wi
 
 ---
 
-## Post 13 (1131 characters)
+## Post 13 (1191 characters)
 
 Attach: images/23-recovery-mode.png, images/26-key-finder-keys.png, images/28-soul-at32-on.png
 
@@ -265,16 +280,16 @@ Attach: images/23-recovery-mode.png, images/26-key-finder-keys.png, images/28-so
 **13. Attack Shark, MonsGeek and other Artery-chip keyboards (new, not yet tried on a real keyboard)**
 Most Attack Shark HE, MonsGeek FUN60 / M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay, VKMS and MadLions V2 boards use an Artery AT32F405 chip with a recovery mode built in, so you can always go back. Soul AT32 works by cable only, lights off; both come back with your saved copy.
 1. Unplug, open the case, find the **BOOT** (or B0) pad and a **3V3** pad near the chip. Hold them together with tweezers while plugging in. No BOOT pad? Stop and send a photo of the board.
-2. Press **Check again**: the **Keyboard in recovery mode** card shows up. On Windows, first time only: **Install the recovery driver**, then replug with the pads held.
+2. The **Keyboard in recovery mode** card shows up (if not: **Other ways in** > **Check again**). On Windows, first time only: **Install the recovery driver**, then replug with the pads held.
 3. **1. Save the whole chip** (read twice, kept in Documents\Soul HE\stock-backup). A locked chip stops here and nothing changes.
-4. **2. Install Soul AT32**. The key finder opens.
+4. **2. Install Soul AT32 1.3**. The key finder opens.
 5. Pick your shape, press **Start**, hands off for a minute, then press each key it asks for all the way down. **Finish and save**.
-Going back: Home > **Restart in recovery mode** > **Put the saved copy back**.
+Going back: Home > **Restart in recovery mode (to put the stock firmware back)** > **Put the saved copy back**.
 ```
 
 ---
 
-## Post 14 (1163 characters)
+## Post 14 (1162 characters)
 
 Attach: images/29-no-case-madlions.png, images/32-no-case-rongyuan.png, images/31-no-case-soul-on.png
 
@@ -295,13 +310,13 @@ If Soul ever fails to start, the keyboard goes back to the maker's updater by it
 
 ---
 
-## Post 15 (977 characters)
+## Post 15 (1109 characters)
 
 Attach: images/34-tournament-mode.png
 
 ```
 **15. Firmware 2.07: fixes + Tournament mode (Soul HE 2.12.0, not yet tried on a real keyboard)**
-Install it the same way as post 3 (**Install Soul 68 HE 2.07**). Your settings stay.
+Install the newest firmware the same way as post 2 (now **Install Soul 68 HE 2.08**). Your settings stay.
 **Fixed**
 - Lowest point stopped working about 36 minutes after plugging in (the knock guard switched itself on). Fixed.
 - Lowest point learning: two brushes within 20 presses make a key stricter, 8 clean presses loosen it, so keys no longer get stuck strict.
@@ -309,5 +324,30 @@ Install it the same way as post 3 (**Install Soul 68 HE 2.07**). Your settings s
 - Smoother, slightly faster sensor reading; each key's bottom is now remembered.
 **New: Tournament mode** (Game keys page, or a TOURNAMENT key on your keymap)
 Every key sends only its own press: SOCD, Quick Stop, Multi-tap, Full press and macros pause. Rapid Trigger, Intent Trigger, Ultra Click and Lowest point stay on. Turn it off and everything comes back.
-Check your game's rules: CS2 kicks for SOCD and Quick Stop on official servers.
+Since 2.08: **Keep SOCD on in Tournament mode**, for Valorant only.
+Check your game's rules: CS2 kicks for SOCD and Quick Stop on official servers. Rules change; check your event's rulebook.
+```
+
+---
+
+## Post 16 (1343 characters)
+
+Attach: images/38-travel-graph.png, images/41-check-my-keys-result.png, images/37-switch-by-game.png, images/42-share-code.png, images/35-game-setups.png, images/36-neighbour-guard-misclick.png
+
+```
+**16. Soul HE 2.13.0 + firmware 2.08 (not yet tried on a real keyboard)**
+New look and new tools. Install with **Install Soul 68 HE 2.08** (post 2). Your settings stay.
+**Fewer misclicks**
+- **Neighbour guard** (on by default): a key can't fire early while the key next to it goes down hard. W A S D and SOCD pairs are never held back.
+- **Lowest point** reworked: brushes that fired fell from 45% to 16% in the simulator, no real presses dropped. Keys you reach for start stricter. A fast press waits about 1 ms longer.
+- **Misclick key**: press it after a misclick and that key gets stricter at once.
+**Faster:** keys are handled as soon as their column is read, key reports never wait, Full press fires at once.
+**New in the program**
+- **Game setups** (Home): CS2, Valorant, Fortnite, Apex, Overwatch 2, Typing. Quick Stop always off.
+- **Tournament mode** can keep SOCD on, for Valorant only.
+- **Travel graph** (Test keys) with **Make this key stricter**.
+- **Check my keys** (Keyboard page): hands off, press every key, get each key's noise and a safe lowest point.
+- **Switch by game** (Windows program only, off until you turn it on): picks a profile and Tournament mode by the game in front. It reads only the program's name.
+- **Share a profile** as a file or a share code (Keyboard page).
+Rules change; check your event's rulebook.
 ```
