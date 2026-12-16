@@ -38,7 +38,10 @@ ok(id(0x3151, 0x5030).status === "casefree" && id(0x3151, 0x5030).casefree && /R
 ok(id(0x3151, 0x502a).updater && id(0x3151, 0x502a).status === "casefree", "RongYuan update mode 3151:502A known");
 ok(id(0x3151, 0x4035).status === "no", "RongYuan YiChip board: no");
 ok(id(0x3151, 0x9999).status === "no" && id(0x3151, 0x9999).kind === "other", "unknown RongYuan product: listed, not supported");
-ok(id(0x3434, 0x0b60).name === "Keychron Q6 HE" && id(0x3434, 0x0b60).status === "later", "Keychron Q6 HE: later");
+ok(id(0x3434, 0x0b60).name === "Keychron Q6 HE ANSI" && id(0x3434, 0x0b60).status === "romdfu", "Keychron Q6 HE ANSI: update mode, no case opening (beta)");
+ok(OTHER_BOARDS.filter((b) => b.status === "romdfu" && (b.vid === 0x3434 || b.vid === 0x362d)).length === 35, "35 Keychron / Lemokey HE variants in the update-mode route");
+ok(id(0x362d, 0x0612).name === "Lemokey P1 HE JIS" && id(0x362d, 0x0612).status === "romdfu", "Lemokey P1 HE JIS: update mode");
+ok(id(0x3434, 0x0b14).status === "research" && id(0x3434, 0x0bb0).status === "research", "newer Keychron HE revisions and the Q11 HE: research");
 ok(id(0x3434, 0x0123).kind === "none", "a non-HE Keychron product is not listed");
 ok(id(0x0c45, 0x80a2).status === "no" && id(0x0c45, 0x6366).kind === "none", "AULA MINI 60 HE PRO: no; a Sonix webcam is not listed");
 ok(id(0x372e, 0x103e).status === "research", "AULA HERO HE (Bytech): needs a closer look");

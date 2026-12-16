@@ -33,7 +33,14 @@
 //            Soul AT32 and give the stock firmware back, so the case stays
 //            shut (app/casefree.mjs): MadLions V2, and RongYuan models whose
 //            stock firmware RongYuan's server has. Not yet run on a real board.
+//   "romdfu" a Keychron / Lemokey HE board (STM32F401): Soul goes on through
+//            the chip's own ROM update mode (Esc or the reset button under
+//            the spacebar while plugging in, USB 0483:DF11), no case opening,
+//            after the whole chip is saved twice (app/keychronui.mjs). Beta:
+//            not yet run on a real board.
 //   "no"     no safe way known
+
+import { KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID } from "./keychron_models.mjs";
 
 export const MADLIONS_VID = 0x373b;
 export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
@@ -128,7 +135,9 @@ export const KEYBOARDS = [
 const RY_CHIP = "Artery AT32F405 (RongYuan \"RY5088\" board)";
 const RY_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS and about 60 other brands), an Artery AT32F405 chip. Soul AT32 goes on through the chip's own recovery mode: open the case once and hold its BOOT pad while plugging in. The whole chip (program, settings and calibration) is saved first and one button puts it back; the key finder learns the wiring while you press each key. With Soul AT32 the keyboard works by cable only, with the lights off (wireless and lighting come back with the saved copy). Not yet run on a real RongYuan board.";
 const RY_CF_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS and about 60 other brands), an Artery AT32F405 chip. For the 34 models whose stock firmware RongYuan's own server has (MonsGeek FUN60, Attack Shark X65HE / X68 MAX, VKMS MAG75, Hator, TITAN68HE, ...), Soul AT32 goes on through RongYuan's own updater with no case opening, and the stock firmware goes back the same way. Other models have no way back that way, so for them Soul AT32 goes on only through the chip's recovery mode (case opened once, BOOT pad), where the whole chip is saved first. The key finder learns the wiring while you press each key. With Soul AT32 the keyboard works by cable only, with the lights off. Not yet run on a real RongYuan board.";
-const KC_NOTE = "Keychron's Hall effect boards use an STM32F401 whose update mode is in the chip itself (Esc or the reset button while plugging in), so a bad build can always be undone, and Keychron publishes the full wiring. Soul has to be ported to this chip first; it is the safest next brand.";
+const KC_NOTE = "Keychron's and Lemokey's Hall effect boards use an STM32F401 whose update mode is built into the chip (Cable mode, hold Esc or the reset button under the spacebar while plugging in), so no case opening, and a bad install can always be undone. Use the Keychron / Lemokey box on the Home page: it saves the whole chip twice first, installs the Soul build for your model, and puts the saved copy back on request. Wired only with Soul (the wireless module keeps its own firmware). Beta: not yet run on a real board.";
+const KC_NEW_NOTE = "A newer Keychron HE revision or model that is not in Keychron's public source: its sensors and wiring are not known (some use TMR sensors). Press \"Ask the keyboard which chip it has\" in the Keychron / Lemokey box: if it answers STM32F401 a build with the key finder may follow.";
+const KC_8K_NOTE = "Keychron's 8000 Hz HE boards: wired only, chip not public. Every Keychron 8K board in the public source is an Artery AT32F405, so these probably are too [guess]; if so the reset button would show the Artery recovery mode (2E3C:DF11) and Soul AT32 with the key finder could cover them. Not checked.";
 const SONIX_NOTE = "Not possible: a Sonix SN34F280 chip. Soul can't run on it: it has too little memory, no USB code Soul could use, and nothing open reads Hall effect keys on it. Its update method is known, so the stock file can always go back on with the maker's tool.";
 const YICHIP_NOTE = "Not possible: a YiChip chip. There are no open tools or code for it, so open Hall effect firmware doesn't run on it.";
 const BYTECH_NOTE = "A Geehy chip (exact model not known). Its updater doesn't check a signature (an owner changed a stock file and it still went on), but the updater's protocol and the wiring are not known yet. A recording of one update with the maker's tool, and its stock firmware file, would settle it.";
@@ -148,14 +157,11 @@ export const OTHER_BOARDS = [
   { vid: 0x374a, pids: null, name: "VKMS keyboard (RongYuan board)", chip: RY_CHIP, status: "recovery", note: RY_NOTE },
   { vid: 0x379a, pids: null, name: "Hator keyboard (RongYuan board)", chip: RY_CHIP, status: "recovery", note: RY_NOTE },
   { vid: 0x2e3c, pids: [0xdf11], updater: true, name: "Artery chip in its built-in recovery mode", chip: "Artery AT32", status: "recovery", note: "A keyboard on an Artery chip started with its BOOT pad held: the chip's own recovery mode, built into the chip so nothing can remove it. Soul HE saves the whole chip here, installs Soul AT32, and puts the saved copy back on request." },
-  // Keychron / Lemokey
-  ...[[[0x0b00, "Q0 HE"], [0x0b10, "Q1 HE"], [0x0b11, "Q1 HE"], [0x0b12, "Q1 HE"], [0x0b20, "Q2 HE"], [0x0b30, "Q3 HE"], [0x0b31, "Q3 HE"], [0x0b32, "Q3 HE"],
-    [0x0b40, "Q4 HE"], [0x0b50, "Q5 HE"], [0x0b60, "Q6 HE"], [0x0b61, "Q6 HE"], [0x0b62, "Q6 HE"], [0x0bc0, "Q12 HE"], [0x0bc1, "Q12 HE"],
-    [0x0e20, "K2 HE"], [0x0e21, "K2 HE"], [0x0e22, "K2 HE"], [0x0e40, "K4 HE"], [0x0e41, "K4 HE"], [0x0e60, "K6 HE"],
-    [0x0e80, "K8 HE"], [0x0e81, "K8 HE"], [0x0e82, "K8 HE"], [0x0ea0, "K10 HE"], [0x0ea1, "K10 HE"]]]
-    .flat().map(([pid, name]) => ({ vid: 0x3434, pids: [pid], name: `Keychron ${name}`, chip: "ST STM32F401", status: "later", note: KC_NOTE })),
-  ...[[0x0510, "L1 HE"], [0x0610, "P1 HE"], [0x0620, "P2 HE"], [0x0630, "P3 HE"]]
-    .map(([pid, name]) => ({ vid: 0x362d, pids: [pid], name: `Lemokey ${name}`, chip: "ST STM32F401", status: "later", note: KC_NOTE.replace("Keychron's", "Lemokey's (Keychron's brand)") })),
+  // Keychron / Lemokey (app/keychron_models.mjs: 35 variants from Keychron's GPL source)
+  ...KEYCHRON_VARIANTS.map((v) => ({ vid: v.vid, pids: [v.pid], name: v.name, chip: "ST STM32F401", status: "romdfu", keychron: v.id, note: KC_NOTE })),
+  ...KEYCHRON_RESEARCH.map((r) => ({ vid: KEYCHRON_VID, pids: r.pids, name: r.name, chip: "not known (probably ST STM32F401)", status: "research", note: KC_NEW_NOTE })),
+  // No public USB IDs: listed for the record, never matched
+  ...KEYCHRON_8K.map((k) => ({ vid: KEYCHRON_VID, pids: [], name: k.name, chip: "not known (maybe Artery AT32F405)", status: "research", note: KC_8K_NOTE })),
   // AULA and the brands on the same boards
   { vid: 0x0c45, pids: [0x80a2, 0x80b2, 0x8032, 0x80a1], name: "AULA MINI 60 HE (PRO / MAX)", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
   { vid: 0x38a6, pids: [0x2729, 0x2742], name: "AULA F75 HE", chip: "Sonix SN34F280", status: "no", note: SONIX_NOTE },
@@ -252,6 +258,7 @@ export const STATUS_TEXT = {
   research: "Not yet: needs a closer look (how it updates or how it is wired isn't known yet)",
   recovery: "Supported through the chip's recovery mode (Soul AT32): open the case once, the key finder learns the wiring",
   casefree: "Supported with no case opening (Soul AT32 through the maker's own updater): the key finder learns the wiring",
+  romdfu: "Beta, no case opening: Soul goes on through the chip's own update mode (Keychron / Lemokey box below), after the whole chip is saved",
   no: "Not supported",
 };
 

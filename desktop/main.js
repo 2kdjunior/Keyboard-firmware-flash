@@ -17,7 +17,13 @@ const VENDORS = new Set([0x373b, 0x1209, 0x31e3, 0x3151, 0x39ab, 0x38ee, 0x374a,
   0x0416, 0x1fc9, 0x28e9, 0x1038, 0x1532, 0x1b1c, 0x046d, 0x342d, 0x3794, 0x0b05, 0x03f0]);
 
 // Chip recovery modes (USB DFU in the chip's ROM) the program may use over WebUSB
-const RECOVERY = [{ vendorId: 0x2e3c, productId: 0xdf11 }];   // Artery AT32
+// Keep in step with ROM_DFU in app/dfu.mjs (app/tests/keychron_ui.cjs checks it)
+const RECOVERY = [
+  { vendorId: 0x2e3c, productId: 0xdf11 },   // Artery AT32
+  { vendorId: 0x0483, productId: 0xdf11 },   // ST STM32 (Keychron / Lemokey HE; the page acts on it only after a Keychron card is picked)
+  { vendorId: 0x28e9, productId: 0x0189 },   // GigaDevice GD32
+  { vendorId: 0x314b, productId: 0x0106 },   // Geehy APM32
+];
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -188,7 +194,8 @@ ipcMain.handle("ry-cloud", async (e, devId) => {
 });
 
 // Windows needs a driver (its own WinUSB) on the chip's recovery mode before
-// WebUSB can reach it: QMK's driver installer, for USB 2E3C:DF11 only. It asks
+// WebUSB can reach it: QMK's driver installer, for the RECOVERY IDs only
+// (drivers/drivers.txt). It asks
 // for administrator rights; resolves when it has finished.
 ipcMain.handle("install-recovery-driver", async () => {
   if (process.platform !== "win32") return { ok: true, note: "Only Windows needs a driver." };
