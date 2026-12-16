@@ -7,6 +7,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 |---|---|
 | `Soul68HE-v2.08.bin` | the firmware file for the MadLions web updater (in the handover folder) |
 | `docs/CHANGES-2.08.md` | what firmware 2.08 / Soul HE 2.13.0 changed (neighbour guard, new learner, faster scanning, new look) |
+| `docs/CHANGES-2.09.md` | what firmware 2.09 / Soul HE 2.13.1 changed (hold guard: a held key no longer lets go on a small wobble) |
 | `docs/CHANGES-2.07.md` | what firmware 2.07 fixed and added (Tournament mode) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
@@ -113,6 +114,9 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
 - **Neighbour guard and misclick key** (2.08): a key can't fire early while the key next
   to it is moving much faster and deeper (never between W A S D or SOCD pairs); the
   MISCLICK key makes the key that just fired early one step stricter.
+- **Hold guard** (2.09): a key held for 0.15 s or more lets go only on a quick rise or a
+  0.25 mm rise, so W held while walking no longer drops out on a small finger float or
+  when you ease off at the bottom; taps are unchanged.
 - **Tournament mode** (2.07, Game keys tab, or a TOURNAMENT key on the keymap): one
   switch for the whole keyboard. SOCD, Full press and macro keys act as plain keys and
   Quick Stop / Multi-tap stop, so every key sends only its own press; Rapid Trigger,

@@ -105,7 +105,7 @@ ok((await kb.setTournament(true)) === true && (await kb.tournament()) === true &
 ok((await kb.setTournament(false)) === false && !(await kb.soulInfo()).tournament, "tournament mode off");
 // 2.08 (skipped on older firmware: INFO byte 24 is not 1)
 const i8 = await kb.soulInfo();
-if (!i8.v208) console.log("skip 2.08 checks: this firmware is older (INFO byte 24 is not 1)");
+if (!i8.v208) console.log("skip 2.08 checks: this firmware is older (INFO byte 24 is 0)");
 else {
   ok((await kb.setTournamentFlags(3)) === 3 && (await kb.tournamentFlags()) === 3, "tournament flags: on + keep SOCD");
   const t8 = await kb.soulInfo();

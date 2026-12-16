@@ -1176,8 +1176,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[22] = 1;
     out[23] = soul_tournament_flags();
     // [24] 1 = firmware 2.08 or newer: neighbour shadow (0xB2), misclick key
-    // and 0xB1, per-key noise (0xD6), the speed ladder in 0xCF
-    out[24] = 1;
+    // and 0xB1, per-key noise (0xD6), the speed ladder in 0xCF; 2 = 2.09 or
+    // newer (the hold guard)
+    out[24] = 2;
     return true;
   }
   case SOUL_CMD_MISCLICK: {

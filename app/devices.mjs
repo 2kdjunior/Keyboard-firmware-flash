@@ -40,14 +40,14 @@ export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab
 
 // Firmware files bundled with the program, by the keyboard's normal PID
 export const FIRMWARE = {
-  0x105c: { file: "firmware/Soul68HE-v2.08.bin", version: "2.08", name: "Soul 68 HE" },
+  0x105c: { file: "firmware/Soul68HE-v2.09.bin", version: "2.09", name: "Soul 68 HE" },
 };
 
 // Soul V1: one prebuilt file per key count for the other MadLions V1 boards.
 // The program fills in the board's wiring from its own stock firmware
 // (app/boardread.mjs + app/boardpatch.mjs) before installing it.
 export const FIRMWARE_V1 = {
-  version: "2.08",
+  version: "2.09",
   keys: Array.from({ length: 20 }, (_, i) => 56 + i),
   file: (n) => `firmware/soul-v1/soul-v1-k${n}.bin`,
 };
@@ -181,11 +181,11 @@ export const STATUS_TEXT = {
 
 // Soul AT32: one build for every Artery AT32F405 board, installed through
 // the chip's ROM recovery mode; the key finder writes its wiring block
-export const FIRMWARE_AT32 = { version: "1.3", file: "firmware/soul-at32/Soul-AT32-v1.3.bin", kb: 128 };
+export const FIRMWARE_AT32 = { version: "1.4", file: "firmware/soul-at32/Soul-AT32-v1.4.bin", kb: 128 };
 // Soul AT32 behind the makers' own updaters (app/casefree.mjs), by vendor
 export const FIRMWARE_CASEFREE = {
-  1: { version: "1.3", file: "firmware/soul-at32/Soul-AT32-ML2-v1.3.bin", maker: "MadLions" },
-  2: { version: "1.3", file: "firmware/soul-at32/Soul-AT32-RY-v1.3.bin", maker: "RongYuan" },
+  1: { version: "1.4", file: "firmware/soul-at32/Soul-AT32-ML2-v1.4.bin", maker: "MadLions" },
+  2: { version: "1.4", file: "firmware/soul-at32/Soul-AT32-RY-v1.4.bin", maker: "RongYuan" },
 };
 
 // What a HID device (vendorId, productId) is, as far as this program knows

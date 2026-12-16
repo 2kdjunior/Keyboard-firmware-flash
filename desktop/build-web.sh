@@ -7,5 +7,5 @@ cp ../app/index.html ../app/icon.svg ../app/icon.png ../app/protocol.mjs ../app/
 # Geist fonts (SIL Open Font License) so the pages look the same offline
 mkdir -p web/fonts && cp ../app/fonts/*.woff2 ../app/fonts/OFL-Geist.txt web/fonts/
 mkdir -p web/firmware/soul-v1 && cp ../app/firmware/soul-v1/*.bin web/firmware/soul-v1/
-cp ../app/firmware/Soul68HE-v2.08.bin web/firmware/Soul68HE-v2.08.bin
+cp ../app/firmware/Soul68HE-v2.09.bin web/firmware/Soul68HE-v2.09.bin
 mkdir -p web/firmware/soul-at32 && cp ../app/firmware/soul-at32/*.bin web/firmware/soul-at32/

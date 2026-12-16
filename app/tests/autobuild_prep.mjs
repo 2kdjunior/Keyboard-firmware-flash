@@ -14,7 +14,7 @@ function make(name, stockFile, n) {
   const read = readStockBoard(new Uint8Array(readFileSync(stockFile)));
   if (!read.ok) throw new Error(name + ": " + read.problems.join(" "));
   const { block } = blockFromRead(read, BOARD, name);
-  const file = patchFirmware(new Uint8Array(readFileSync(`${build}/soul-v1-k${n}/soul-v1-k${n}-v2.08.bin`)), block);
+  const file = patchFirmware(new Uint8Array(readFileSync(`${build}/soul-v1-k${n}/soul-v1-k${n}-v2.09.bin`)), block);
   copyFileSync(`${build}/soul-v1-k${n}/firmware.elf`, `${dir}/firmware.elf`);
   writeFileSync(`${dir}/raw.bin`, file.subarray(14, file.length - 4));
   const blk = parseBlock(block);
