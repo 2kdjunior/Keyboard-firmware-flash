@@ -24,9 +24,9 @@ uint8_t soul_dead_zone(const soul_key_t *k, uint8_t distance) {
 }
 
 //--------------------------------------------------------------------+
-// Speed over a short window. Taking the difference across a few samples
-// (about 1.5 ms at the board's scan rate) keeps the one-unit flicker of the
-// sensor well below any speed threshold.
+// Speed over a short time (SOUL_SPEED_SPAN_US, about 1.5-2 ms). Taking the
+// difference across that time keeps the one-unit flicker of the sensor well
+// below any speed threshold, at any scan rate.
 //--------------------------------------------------------------------+
 
 int32_t soul_speed_feed(soul_speed_t *s, uint8_t distance, uint32_t now_us) {
@@ -45,13 +45,21 @@ int32_t soul_speed_feed(soul_speed_t *s, uint8_t distance, uint32_t now_us) {
     s->count++;
   if (s->count < 2)
     return 0;
-  // Oldest sample still in the window
-  const uint8_t oldest =
+  // The newest sample at least SOUL_SPEED_SPAN_US old, else the oldest kept
+  uint8_t from =
       s->count < SOUL_SPEED_WINDOW ? 0 : s->head; // head now points at oldest
-  const uint32_t dt = now_us - s->t[oldest];
+  for (uint8_t j = 1; j < s->count; j++) {
+    const uint8_t i =
+        (uint8_t)((newest + SOUL_SPEED_WINDOW - j) % SOUL_SPEED_WINDOW);
+    if (now_us - s->t[i] >= SOUL_SPEED_SPAN_US) {
+      from = i;
+      break;
+    }
+  }
+  const uint32_t dt = now_us - s->t[from];
   if (dt == 0)
     return 0;
-  const int32_t dd = (int32_t)s->d[newest] - (int32_t)s->d[oldest];
+  const int32_t dd = (int32_t)s->d[newest] - (int32_t)s->d[from];
   // units per ms x16
   s->last = (int32_t)((int64_t)dd * 16000 / (int64_t)dt);
   return s->last;
@@ -81,6 +89,14 @@ bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                     uint8_t rt_down, uint8_t rt_up, bool continuous,
                     uint8_t distance, uint8_t raw, uint32_t now_us,
                     bool block) {
+  return intent_step_cfm(st, k, actuation, rt_down, rt_up, continuous, distance,
+                         raw, now_us, block, INTENT_CONFIRM_US);
+}
+
+bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
+                     uint8_t rt_down, uint8_t rt_up, bool continuous,
+                     uint8_t distance, uint8_t raw, uint32_t now_us,
+                     bool block, uint32_t confirm_us) {
   // Rapid Trigger's own rule: no separate let-go distance = the press one
   if (rt_down && !rt_up)
     rt_up = rt_down;
@@ -100,9 +116,19 @@ bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
 
   if (st->speed.stored != st->seen) {
     st->seen = st->speed.stored;
-    st->run = speed >= commit ? (uint8_t)(st->run < 255 ? st->run + 1 : 255) : 0;
+    if (speed >= commit) {
+      if (!st->run)
+        st->run_us = now_us;
+      st->run = (uint8_t)(st->run < 255 ? st->run + 1 : 255);
+    } else {
+      st->run = 0;
+    }
   }
+  // Over the limit on INTENT_RUN samples in a row and for confirm_us
+  const bool confirmed =
+      st->run >= INTENT_RUN && now_us - st->run_us >= confirm_us;
   st->fast = false;
+  st->held_back = false;
 
   switch (st->phase) {
   case INTENT_IDLE:
@@ -115,7 +141,8 @@ bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       st->by_intent = false;
     } else if (distance > floor_ && st->run > 0) {
       st->fast = true;
-      if (!block && distance >= point && st->run >= INTENT_RUN) {
+      st->held_back = block;
+      if (!block && distance >= point && confirmed) {
         // A deliberate, fast press: fire at the intent point
         st->phase = INTENT_DOWN;
         st->extremum = distance;
@@ -204,6 +231,242 @@ void soul_bump_end(soul_bump_t *b, uint32_t now_us) {
       b->trips++;
     b->until_us = now_us + SOUL_BUMP_US;
   }
+}
+
+//--------------------------------------------------------------------+
+// Neighbour shadow
+//--------------------------------------------------------------------+
+
+// Are two keys neighbours (positions in quarter keys)? Caps touching in the
+// same row (a gap of at most a quarter key, for split blocks), or
+// overlapping in the row above or below. *dist2 = squared distance between
+// the centres, in quarter keys, for "nearest first".
+static bool soul_nb_pair(uint32_t xa, uint32_t wa, uint32_t ra, uint32_t xb,
+                         uint32_t wb, uint32_t rb, uint32_t *dist2) {
+  if (!wa || !wb)
+    return false;
+  const uint32_t dr = ra > rb ? ra - rb : rb - ra;
+  if (dr > 1)
+    return false;
+  const int32_t lo = (int32_t)(xa > xb ? xa : xb);
+  const int32_t hi = (int32_t)(xa + wa < xb + wb ? xa + wa : xb + wb);
+  const int32_t gap = lo - hi; // > 0: gap, < 0: overlap
+  if (dr == 0 ? gap > 1 : gap >= 0)
+    return false;
+  // Centres x2, so half quarters stay whole
+  const int32_t dx = (int32_t)(2 * xa + wa) - (int32_t)(2 * xb + wb);
+  const int32_t dy = 8 * (int32_t)dr;
+  *dist2 = (uint32_t)(dx * dx + dy * dy);
+  return true;
+}
+
+uint32_t soul_nb_build(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
+                       const uint8_t *w4, const uint8_t *row,
+                       uint32_t stride) {
+  if (n > SOUL_NB_NONE)
+    n = SOUL_NB_NONE;
+  memset(nb, SOUL_NB_NONE, n * sizeof(soul_nb_t));
+  // Each key's nearest SOUL_NB_MAX neighbours (as near: lower number first)
+  for (uint32_t a = 0; a < n; a++) {
+    uint32_t dist[SOUL_NB_MAX];
+    uint32_t used = 0;
+    for (uint32_t b = 0; b < n; b++) {
+      uint32_t d;
+      if (b == a ||
+          !soul_nb_pair(x4[a * stride], w4[a * stride], row[a * stride],
+                        x4[b * stride], w4[b * stride], row[b * stride], &d))
+        continue;
+      uint32_t at = used;
+      while (at > 0 && dist[at - 1] > d)
+        at--;
+      if (at >= SOUL_NB_MAX)
+        continue;
+      for (uint32_t j = (used < SOUL_NB_MAX ? used : SOUL_NB_MAX - 1); j > at; j--) {
+        dist[j] = dist[j - 1];
+        nb[a][j] = nb[a][j - 1];
+      }
+      dist[at] = d;
+      nb[a][at] = (uint8_t)b;
+      if (used < SOUL_NB_MAX)
+        used++;
+    }
+  }
+  // A pair only when each is among the other's nearest, so the table always
+  // goes both ways (a key moving fast looks at its own list)
+  uint32_t with = 0;
+  for (uint32_t a = 0; a < n; a++) {
+    uint32_t keep = 0;
+    for (uint32_t j = 0; j < SOUL_NB_MAX && nb[a][j] != SOUL_NB_NONE; j++) {
+      const uint32_t b = nb[a][j];
+      bool back = false;
+      for (uint32_t m = 0; m < SOUL_NB_MAX; m++)
+        back |= nb[b][m] == a;
+      if (back)
+        nb[a][keep++] = (uint8_t)b;
+    }
+    with += keep > 0;
+    // (pairs dropped here are still read as "back" by later keys: they were
+    // dropped on both sides, since each side checks the other's full list)
+    for (uint32_t j = keep; j < SOUL_NB_MAX; j++)
+      nb[a][j] = SOUL_NB_NONE;
+  }
+  return with;
+}
+
+bool soul_shadow_rule(uint8_t dk, int32_t vk, uint8_t dn, int32_t vn) {
+  const int32_t own = vk > SOUL_SHADOW_FLOOR ? vk : SOUL_SHADOW_FLOOR;
+  return vn >= SOUL_SHADOW_RATIO * own &&
+         (int32_t)dn >= SOUL_SHADOW_RATIO * (int32_t)dk + SOUL_SHADOW_MARGIN;
+}
+
+void soul_shadow_begin(soul_shadow_t *sh, const soul_nb_t *nb, uint32_t n,
+                       soul_shadow_exempt_t exempt, uint32_t now_us) {
+  sh->t_prev = sh->t_now;
+  sh->t_now = now_us;
+  memset(sh->on, 0, sizeof(sh->on));
+  if (!nb)
+    return;
+  if (n > SOUL_NUM_KEYS)
+    n = SOUL_NUM_KEYS;
+  // Only a key that is itself moving down fast and past the noise can
+  // shadow its neighbours: nothing to do while no key moves
+  for (uint32_t m = 0; m < n; m++) {
+    const int32_t vm = sh->v[m];
+    if (vm < SOUL_SHADOW_RATIO * SOUL_SHADOW_FLOOR ||
+        sh->d[m] < SOUL_SHADOW_MARGIN)
+      continue;
+    for (uint32_t j = 0; j < SOUL_NB_MAX; j++) {
+      const uint32_t k = nb[m][j];
+      if (k >= n)
+        break;
+      if (soul_shadowed(sh, k) || !soul_shadow_rule(sh->d[k], sh->v[k], sh->d[m], vm))
+        continue;
+      if (exempt && exempt((uint8_t)k, (uint8_t)m))
+        continue;
+      sh->on[k / 8] |= (uint8_t)(1u << (k % 8));
+    }
+  }
+}
+
+void soul_shadow_note(soul_shadow_t *sh, uint32_t key, uint8_t raw,
+                      int32_t speed) {
+  if (key >= SOUL_NUM_KEYS)
+    return;
+  if (speed == SOUL_SPEED_UNKNOWN) {
+    // No speed tracker on this key: the change since the last scan,
+    // smoothed over two scans
+    const uint32_t dt = sh->t_now - sh->t_prev;
+    const int32_t inst =
+        dt && dt < 100000u
+            ? (int32_t)(((int32_t)raw - (int32_t)sh->d[key]) * 16000 / (int32_t)dt)
+            : 0;
+    speed = (sh->v[key] + inst) / 2;
+  }
+  sh->d[key] = raw;
+  sh->v[key] = (int16_t)(speed > INT16_MAX ? INT16_MAX
+                                           : speed < INT16_MIN ? INT16_MIN : speed);
+}
+
+//--------------------------------------------------------------------+
+// Per-key sensor noise
+//--------------------------------------------------------------------+
+
+void soul_noise_reset(soul_noise_t *z) {
+  memset(z, 0, sizeof(*z));
+  z->lo = z->p_lo = 0xFFFF;
+}
+
+// The pending readings into the measurement (while it has room)
+static void soul_noise_merge(soul_noise_t *z) {
+  if (z->p_n && (uint32_t)z->n + z->p_n <= 0xFFFF) {
+    z->n = (uint16_t)(z->n + z->p_n);
+    z->sum += z->p_sum;
+    z->sum_sq += z->p_sum_sq;
+    if (z->p_lo < z->lo)
+      z->lo = z->p_lo;
+    if (z->p_hi > z->hi)
+      z->hi = z->p_hi;
+  } else if (z->p_n) {
+    z->n = 0xFFFF; // full: the measurement is over
+  }
+  z->p_n = 0;
+  z->p_sum = 0;
+  z->p_sum_sq = 0;
+  z->p_lo = 0xFFFF;
+  z->p_hi = 0;
+}
+
+void soul_noise_feed(soul_noise_t *z, uint16_t adc, uint8_t raw, bool pressed,
+                     uint32_t now_us) {
+  const uint16_t ms = (uint16_t)(now_us >> 10);
+  const uint16_t settle = (uint16_t)(SOUL_NOISE_SETTLE_US >> 10);
+  // The deepest movement that went back to rest without pressing the key
+  if (pressed) {
+    z->pressed_now = true;
+  } else if (raw <= SOUL_NOISE_REST) {
+    if (!z->pressed_now && z->cur > z->deep)
+      z->deep = z->cur;
+    z->cur = raw;
+    z->pressed_now = false;
+  } else if (raw > z->cur) {
+    z->cur = raw;
+  }
+  if (pressed || raw > SOUL_NOISE_IDLE_MAX) {
+    // A stroke: the readings just before it were its start, not noise
+    z->busy_ms = ms;
+    z->p_n = 0;
+    z->p_sum = 0;
+    z->p_sum_sq = 0;
+    z->p_lo = 0xFFFF;
+    z->p_hi = 0;
+    return;
+  }
+  // Settled after the last stroke (about 50 ms, in 1.024 ms ticks)
+  if ((uint16_t)(ms - z->busy_ms) < settle || z->n == 0xFFFF)
+    return;
+  if (!z->n && !z->p_n)
+    z->ref = adc;
+  if (!z->p_n)
+    z->p_ms = ms;
+  int32_t d = (int32_t)adc - (int32_t)z->ref;
+  // A reading 255 counts from the first is no longer noise: capped so the
+  // sums cannot overflow
+  if (d > 255)
+    d = 255;
+  else if (d < -255)
+    d = -255;
+  if (adc < z->p_lo)
+    z->p_lo = adc;
+  if (adc > z->p_hi)
+    z->p_hi = adc;
+  z->p_n++;
+  z->p_sum += d;
+  z->p_sum_sq += (uint32_t)(d * d);
+  // No stroke for a whole settle time after these: they were idle
+  if ((uint16_t)(ms - z->p_ms) >= settle || z->p_n == 0xFFFF)
+    soul_noise_merge(z);
+}
+
+uint8_t soul_noise_p2p(const soul_noise_t *z) {
+  if (!z->n || z->hi < z->lo)
+    return 0;
+  const uint32_t p = (uint32_t)(z->hi - z->lo);
+  return (uint8_t)(p > 255 ? 255 : p);
+}
+
+static uint32_t isqrt(uint32_t v);
+
+uint8_t soul_noise_sd10(const soul_noise_t *z) {
+  if (z->n < 2)
+    return 0;
+  // Variance x100 = (n * sum_sq - sum^2) * 100 / n^2
+  const int64_t n = z->n;
+  const int64_t num = n * (int64_t)z->sum_sq - (int64_t)z->sum * z->sum;
+  if (num <= 0)
+    return 0;
+  const uint64_t var100 = (uint64_t)num * 100u / (uint64_t)(n * n);
+  const uint32_t sd = isqrt(var100 > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)var100);
+  return (uint8_t)(sd > 255 ? 255 : sd);
 }
 
 //--------------------------------------------------------------------+
@@ -548,6 +811,41 @@ bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out) {
 // Lowest point mode
 //--------------------------------------------------------------------+
 
+static const uint8_t lp_ladder_limit[LP_SPEED_STEPS] = {4, 5, 6, 7, 8,
+                                                        8, 10, 10, 12};
+// In 0.5 ms (each minus 20 us of slack for clock jitter, like
+// INTENT_CONFIRM_US)
+static const uint8_t lp_ladder_confirm[LP_SPEED_STEPS] = {1, 1, 1, 1, 1,
+                                                          2, 2, 3, 3};
+
+static uint32_t lp_step(const lp_learned_t *l) {
+  return l->speed > LP_SPEED_MAX ? LP_SPEED_MAX : l->speed;
+}
+
+uint8_t lp_speed_limit(const lp_learned_t *l) {
+  return lp_ladder_limit[lp_step(l)];
+}
+
+uint32_t lp_confirm_us(const lp_learned_t *l) {
+  return lp_ladder_confirm[lp_step(l)] * 500u - (500u - INTENT_CONFIRM_US);
+}
+
+uint8_t lp_step_from_limit(uint8_t limit) {
+  if (limit <= lp_ladder_limit[0])
+    return 0;
+  if (limit >= lp_ladder_limit[LP_SPEED_MAX])
+    return LP_SPEED_MAX;
+  // The first step with that limit, or the last one under it
+  uint8_t step = 0;
+  for (uint8_t i = 0; i < LP_SPEED_STEPS; i++) {
+    if (lp_ladder_limit[i] == limit)
+      return i;
+    if (lp_ladder_limit[i] < limit)
+      step = i;
+  }
+  return step;
+}
+
 uint8_t lp_point(const lp_learned_t *l) {
   const uint32_t rest = l->rest > LP_REST_MAX ? LP_REST_MAX : l->rest;
   return (uint8_t)(rest + 2 > SOUL_ULTRA_POINT ? rest + 2 : SOUL_ULTRA_POINT);
@@ -570,7 +868,7 @@ void lp_effective(const soul_key_t *user, const lp_learned_t *l,
   uint32_t point = lp_point(l);
   *out = *user;
   out->flags = (uint8_t)((user->flags & SOUL_KEY_PRINT) | SOUL_KEY_INTENT);
-  out->it_speed = (uint8_t)CLAMP(l->speed, LP_SPEED_MIN, LP_SPEED_MAX);
+  out->it_speed = lp_speed_limit(l);
   // Top dead zone: the learned rest movement, or the user's own zone if that
   // is larger (the lowest point then sits just past it)
   uint32_t top = l->rest < point ? l->rest : point - 1;
@@ -585,11 +883,15 @@ void lp_effective(const soul_key_t *user, const lp_learned_t *l,
   *firm = (uint8_t)lp_firm(l, actuation, point);
 }
 
-void lp_reset_key(lp_key_t *k, lp_learned_t *l) {
+void lp_reset_key_as(lp_key_t *k, lp_learned_t *l, bool reach) {
   memset(k, 0, sizeof(*k));
+  k->base = reach ? LP_SPEED_DEFAULT + LP_REACH_STEPS : LP_SPEED_DEFAULT;
   const lp_learned_t def = LP_LEARNED_DEFAULT;
   *l = def;
+  l->speed = k->base;
 }
+
+void lp_reset_key(lp_key_t *k, lp_learned_t *l) { lp_reset_key_as(k, l, false); }
 
 bool lp_clamp(lp_learned_t *l) {
   const lp_learned_t before = *l;
@@ -609,41 +911,28 @@ static uint32_t lp_bits(uint32_t v) {
   return n;
 }
 
-// One step towards the floor: quick while above the default (it undoes a
-// tightening), four times slower below it
-static void lp_loosen(lp_key_t *k, lp_learned_t *l) {
-  const bool over = l->speed > LP_SPEED_DEFAULT || l->firm > LP_FIRM_DEFAULT;
-  if (!over && k->clean_run < LP_LOOSEN_AFTER * 4)
-    return;
-  k->clean_run = 0;
-  if (over) {
-    if (l->speed > LP_SPEED_DEFAULT)
-      l->speed--;
-    if (l->firm > LP_FIRM_DEFAULT)
-      l->firm = (uint8_t)(l->firm - LP_FIRM_STEP < LP_FIRM_DEFAULT
-                              ? LP_FIRM_DEFAULT
-                              : l->firm - LP_FIRM_STEP);
-  } else {
-    if (l->speed > LP_SPEED_MIN)
-      l->speed--;
-    if (l->firm > LP_FIRM_MIN)
-      l->firm = (uint8_t)(l->firm - LP_FIRM_STEP < LP_FIRM_MIN
-                              ? LP_FIRM_MIN
-                              : l->firm - LP_FIRM_STEP);
-  }
+static uint8_t lp_firm_up(uint8_t firm, uint8_t actuation) {
+  // Not past the key's own actuation point: the firm point stops there, so
+  // going deeper would change nothing
+  uint32_t f = (uint32_t)firm + LP_FIRM_STEP;
+  if (f > LP_FIRM_MAX)
+    f = LP_FIRM_MAX;
+  if (actuation && f > actuation)
+    f = actuation > firm ? actuation : firm;
+  return (uint8_t)f;
 }
 
-// One step back towards the defaults
-static void lp_decay(lp_learned_t *l) {
-  if (l->speed > LP_SPEED_DEFAULT)
-    l->speed--;
-  else if (l->speed < LP_SPEED_DEFAULT)
+static uint8_t lp_firm_down(uint8_t firm, uint8_t floor_) {
+  return (uint8_t)(firm < floor_ + LP_FIRM_STEP ? floor_ : firm - LP_FIRM_STEP);
+}
+
+// Every LP_DECAY_EVERY presses: a key looser than its start drifts one step
+// back up (a key tighter than its start is left alone: it only steps back
+// after LP_QUIET presses with no misclick of that kind)
+static void lp_decay(const lp_key_t *k, lp_learned_t *l) {
+  if (l->speed < k->base)
     l->speed++;
-  if (l->firm > LP_FIRM_DEFAULT)
-    l->firm = (uint8_t)(l->firm - LP_FIRM_DEFAULT > LP_FIRM_STEP
-                            ? l->firm - LP_FIRM_STEP
-                            : LP_FIRM_DEFAULT);
-  else if (l->firm < LP_FIRM_DEFAULT)
+  if (l->firm < LP_FIRM_DEFAULT)
     l->firm = (uint8_t)(LP_FIRM_DEFAULT - l->firm > LP_FIRM_STEP
                             ? l->firm + LP_FIRM_STEP
                             : LP_FIRM_DEFAULT);
@@ -661,46 +950,67 @@ static void lp_rest_toward(lp_learned_t *l, uint32_t to) {
   l->rest = (uint8_t)(to < r ? to : r);
 }
 
+static uint16_t lp_inc16(uint16_t v) { return (uint16_t)(v < 0xFFFF ? v + 1 : v); }
+
 // `still`: the stroke ended because the key sat still at `raw`
 static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
                           uint8_t raw, bool still) {
   const lp_learned_t before = *l;
   if (!k->fired) {
-    if (still) {
+    if (!still && k->deep_held && !k->blocked &&
+        k->max_speed >= (int32_t)lp_speed_limit(l) * 16) {
+      // A dropped press: fast, deep enough and held, yet it never fired.
+      // LP_MISS_STEPS speed steps looser (a lost input is worse than a
+      // misclick), and the misclicks counted so far forgotten
+      k->missed = lp_inc16(k->missed);
+      k->miss_speed = 0;
+      k->quiet_speed = 0;
+      l->speed = (uint8_t)(l->speed > LP_SPEED_MIN + LP_MISS_STEPS
+                               ? l->speed - LP_MISS_STEPS
+                               : LP_SPEED_MIN);
+    } else if (still) {
       // Sitting still without firing: a resting finger or drift
       lp_rest_toward(l, raw);
     } else if (k->peak <= LP_REST_MAX &&
-               k->max_speed < (int32_t)l->speed * 16) {
+               k->max_speed < (int32_t)lp_speed_limit(l) * 16) {
       // Went back up without firing. Small and slow = movement at rest: the
       // top dead zone grows towards it
       lp_rest_toward(l, k->peak);
     }
   } else {
-    if (k->presses < 0xFFFF)
-      k->presses++;
+    k->presses = lp_inc16(k->presses);
+    k->quiet_speed = lp_inc16(k->quiet_speed);
+    k->quiet_firm = lp_inc16(k->quiet_firm);
     // Shallow: well above how deep this key is usually pressed (a third of
     // it, once that is known), and for a fast press under 0.6 mm, for a slow
     // one barely past the firm point
     const bool usual =
         k->depth_n >= 4 ? (uint32_t)k->peak * 3 * 16 < k->depth_x16 : true;
     const uint32_t firm = lp_firm(l, actuation, lp_point(l));
-    // Only just fast enough to fire (under twice the limit)
-    const bool marginal = k->fire_speed < (int32_t)l->speed * 2 * 16;
+    // Only just fast enough to fire: even its fastest moment was under twice
+    // the limit. (The speed at the moment it fired is nearly always just
+    // over the limit: it fires the moment it gets there.)
+    // Twice the limit of the key's start, not of where it is now: as a key
+    // tightens, "twice the limit" would grow with it and take more and more
+    // real quick taps for misclicks
+    const bool marginal =
+        k->max_speed < (int32_t)lp_ladder_limit[k->base < LP_SPEED_STEPS ? k->base : LP_SPEED_MAX] * 2 * 16;
     const bool shallow =
         usual && (k->fired_intent ? k->peak < LP_SHALLOW_MAX && marginal
                                   : k->peak < firm + LP_FIRM_MARGIN);
     // Held a while: meant, whatever the depth
-    const bool held = k->held_us >= LP_HOLD_US;
+    const bool held =
+        k->held_us >= (k->fired_intent ? LP_HOLD_US : LP_HOLD_FIRM_US);
     k->holding = false;
     k->miss_speed = (k->miss_speed << 1) & LP_WINDOW_MASK;
     k->miss_firm = (k->miss_firm << 1) & LP_WINDOW_MASK;
     if (shallow && !held) {
-      if (k->misclicks < 0xFFFF)
-        k->misclicks++;
-      k->clean_run = 0;
+      k->misclicks = lp_inc16(k->misclicks);
       // Tighten one step only on the second misclick of a kind within the
       // window (one alone can be chance)
       if (k->fired_intent) {
+        k->clean_speed = 0;
+        k->quiet_speed = 0;
         k->miss_speed |= 1u;
         if (lp_bits(k->miss_speed) >= LP_WINDOW_MISCLICKS) {
           k->miss_speed = 0;
@@ -708,17 +1018,12 @@ static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
             l->speed++;
         }
       } else {
+        k->clean_firm = 0;
+        k->quiet_firm = 0;
         k->miss_firm |= 1u;
         if (lp_bits(k->miss_firm) >= LP_WINDOW_MISCLICKS) {
           k->miss_firm = 0;
-          // Not past the key's own actuation point: the firm point stops
-          // there, so going deeper would change nothing
-          uint32_t f = (uint32_t)l->firm + LP_FIRM_STEP;
-          if (f > LP_FIRM_MAX)
-            f = LP_FIRM_MAX;
-          if (actuation && f > actuation)
-            f = actuation > l->firm ? actuation : l->firm;
-          l->firm = (uint8_t)f;
+          l->firm = lp_firm_up(l->firm, actuation);
         }
       }
     } else if (!shallow) {
@@ -729,17 +1034,54 @@ static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
         k->depth_x16 = (uint16_t)(k->depth_x16 + ((int32_t)k->peak * 16 - k->depth_x16) / 8);
       if (k->depth_n < 255)
         k->depth_n++;
-      if (k->clean_run < 255)
-        k->clean_run++;
-      if (k->clean_run >= LP_LOOSEN_AFTER)
-        lp_loosen(k, l);
+      // At its start: a long clean run loosens the kind of press it was one
+      // step (a fast press says nothing about the firm point); never more
+      // than that one step under the start
+      if (k->fired_intent) {
+        if (k->clean_speed < 255)
+          k->clean_speed++;
+        if (k->clean_speed >= LP_LOOSEN_AFTER) {
+          k->clean_speed = 0;
+          if (l->speed == k->base && l->speed > LP_SPEED_MIN)
+            l->speed--;
+        }
+      } else {
+        if (k->clean_firm < 255)
+          k->clean_firm++;
+        if (k->clean_firm >= LP_LOOSEN_AFTER) {
+          k->clean_firm = 0;
+          if (l->firm == LP_FIRM_DEFAULT)
+            l->firm = lp_firm_down(l->firm, LP_FIRM_MIN);
+        }
+      }
+    }
+    // Tighter than its start: one step back of a kind once LP_QUIET presses
+    // went by with no misclick of that kind
+    if (l->speed > k->base && k->quiet_speed >= LP_QUIET) {
+      k->quiet_speed = 0;
+      l->speed--;
+    }
+    if (l->firm > LP_FIRM_DEFAULT && k->quiet_firm >= LP_QUIET) {
+      k->quiet_firm = 0;
+      l->firm = lp_firm_down(l->firm, LP_FIRM_DEFAULT);
     }
     if (++k->decay_run >= LP_DECAY_EVERY) {
       k->decay_run = 0;
-      lp_decay(l);
+      lp_decay(k, l);
     }
   }
   k->in_stroke = false;
+  return memcmp(&before, l, sizeof(before)) != 0;
+}
+
+bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l) {
+  const lp_learned_t before = *l;
+  lp_clamp(l);
+  k->misclicks = lp_inc16(k->misclicks);
+  k->clean_speed = 0;
+  k->quiet_speed = 0;
+  if (l->speed < LP_SPEED_MAX)
+    l->speed++;
   return memcmp(&before, l, sizeof(before)) != 0;
 }
 
@@ -763,9 +1105,19 @@ bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
     k->holding = false;
     k->still_ref = raw;
     k->still_us = now_us;
+    k->deep = k->deep_held = k->blocked = false;
   }
   if (raw > k->peak)
     k->peak = raw;
+  k->blocked |= st->held_back;
+  if (raw < LP_MISS_DEPTH) {
+    k->deep = false;
+  } else if (!k->deep) {
+    k->deep = true;
+    k->deep_us = now_us;
+  } else if (now_us - k->deep_us >= LP_MISS_HOLD_US) {
+    k->deep_held = true;
+  }
   if (st->speed.last > k->max_speed)
     k->max_speed = st->speed.last;
   if (rising && !k->fired) {
