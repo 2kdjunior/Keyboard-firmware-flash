@@ -36,6 +36,16 @@
 
 #define SOUL_SETTINGS_OFFSET 12288
 
+// Sensors read through the key finder's wiring can be noisier than the
+// settings expect (Attack Shark X68 HE: phantom W / D holds with settings
+// made on a MAD68, docs/CHANGES-2.15.md "phantom holds"). matrix.c: a reading
+// within twice the noise band each key showed at calibration (or 1.2 x the
+// noise measured since), plus this many counts, is at rest
+#define MATRIX_NOISE_FLOOR 2
+// A key held at plug-in is told by its own rest reading from the finder
+// (analog_rest_hint), not by the median of all keys
+#define ANALOG_HAS_REST_HINT 1
+
 // The program can read the chip (flash, option bytes, IDs) to keep a copy
 #define BOARD_HAS_READ_MEMORY
 
@@ -60,6 +70,10 @@
 #define RGB_DEFAULT_SAT 255
 #define RGB_DEFAULT_VAL 210
 #define RGB_DEFAULT_SPEED 70
+// The LED current pulls every sensor's supply: every reading loses the
+// median movement of the keys at rest (matrix.c), at most this many counts
+// (keys further off their rest are not counted)
+#define MATRIX_COMMON_MODE 120
 // The lighting settings sit after the rest (eeconfig.h): settings saved by
 // a build without lighting keep their place
 #define EECONFIG_RGB_AT_END 1

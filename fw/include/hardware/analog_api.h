@@ -136,6 +136,18 @@ void analog_task(void);
  */
 uint16_t analog_read(uint8_t key);
 
+#if defined(ANALOG_HAS_REST_HINT)
+/**
+ * @brief The key's rest reading as the board was set up (Soul AT32: what
+ * the key finder read with every key at rest), in `analog_read` units
+ *
+ * @param key Key index
+ *
+ * @return The reading, 0 = not known
+ */
+uint16_t analog_rest_hint(uint8_t key);
+#endif
+
 #if defined(ANALOG_HAS_FRAME_COUNT)
 /**
  * @brief Number of ADC frames finished so far

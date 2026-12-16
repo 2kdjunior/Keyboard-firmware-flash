@@ -331,6 +331,12 @@ uint32_t sw_settle_us(const sw_wiring_t *w, const sw_stage_t *s) {
   const uint32_t us = s->settle_us * (s->flags & SW_SF_POWER ? 10u : 1u);
   if ((w->src.flags & SW_SRCF_DRIVEN) && us < SW_DRIVEN_MIN_SETTLE_US)
     return SW_DRIVEN_MIN_SETTLE_US;
+  // A row power switch never faster than SW_POWER_MIN_SETTLE_US: the
+  // timing check compares rest readings, which can't show the last row
+  // still dying away (a key held in it reads into the same column of the
+  // next row: sa_holds_test, rows at 50 us)
+  if ((s->flags & SW_SF_POWER) && us < SW_POWER_MIN_SETTLE_US)
+    return SW_POWER_MIN_SETTLE_US;
   return us;
 }
 
@@ -577,6 +583,17 @@ static uint16_t sw_sample(const sw_walk_t *k, uint8_t input) {
   if (src->kind == SW_SRC_SPI_ADS795X)
     return sw_spi_read(src->spi[src->ch[input] >> 4], src->spi_cs,
                        src->ch[input] & 15, k->weak);
+  // Conversions thrown away first: the ADC's sampling capacitor still holds
+  // part of the last conversion (another key, often another channel), and a
+  // resting key read right after a pressed one would read part pressed
+  // (~20 % on the Attack Shark X68 HE's high-impedance inputs; sa_holds_test:
+  // phantom D while S is held). Each one leaves that part of what was left.
+  // Row power boards (the X68): two, so 20 % becomes 0.8 %; the row settle
+  // dwarfs them. Others: one. About 1 us each a key.
+  const sw_stage_t *s0 = &k->w->stage[0];
+  uint32_t n = k->w->nstages && (s0->flags & SW_SF_POWER) ? 2 : 1;
+  while (n--)
+    (void)sw_hw_adc(src->ch[input]);
   return sw_hw_adc(src->ch[input]);
 }
 

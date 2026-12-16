@@ -97,6 +97,27 @@ static uint16_t deep_last[NUM_KEYS];
 // Last ADC frame the matrix has worked on
 static uint32_t last_frame;
 #endif
+
+#if defined(MATRIX_NOISE_FLOOR)
+// The board's own noise (Soul AT32): how far above its rest value a key's
+// filtered reading went while the keyboard calibrated with every key at
+// rest, doubled, plus MATRIX_NOISE_FLOOR counts. A reading inside it is at
+// rest (distance 0) whatever the settings ask for: no actuation point,
+// Intent Trigger or Lowest point can sit in the noise, and a Continuous
+// Rapid Trigger key that a wobble pressed comes back to the top and lets go
+// (otherwise the hold guard keeps it down: a phantom hold).
+static uint8_t noise_floor[NUM_KEYS];
+// ... at most this many counts (a key held at plug-in moves in calibration)
+#define MATRIX_NOISE_FLOOR_MAX 32
+#endif
+#if defined(MATRIX_COMMON_MODE)
+// Every sensor moving the same way at once is not a key (the sensors'
+// supply sagging with the LED current, USB load, temperature): the median of
+// (reading - rest) over the keys at rest, x16, taken off every reading
+static int32_t cm16;
+static int16_t cm_dev[NUM_KEYS];
+static uint8_t cm_n;
+#endif
 // Start of the current rest tracking window (ms)
 static uint32_t window_start;
 // Last time a key was pressed (ms)
@@ -297,6 +318,17 @@ static void matrix_learn_bottom_out(uint32_t key, int32_t err) {
     deep_now[key] = (uint16_t)M_MAX(deep_now[key], filtered - bottom);
 }
 
+#if defined(ANALOG_HAS_REST_HINT)
+// Each key against its own rest from the board's set-up (the key finder's
+// reading), after the shift every key shares (settle time, supply,
+// temperature): sensors on such boards rest further apart than the margin
+#define MATRIX_REST_HINT(i) ((int32_t)analog_rest_hint((uint8_t)(i)))
+typedef int16_t matrix_rest_d_t;
+#else
+#define MATRIX_REST_HINT(i) 0
+typedef uint16_t matrix_rest_d_t;
+#endif
+
 /**
  * @brief Keys held at plug-in: compare every rest value with the median
  *
@@ -308,28 +340,32 @@ static void matrix_learn_bottom_out(uint32_t key, int32_t err) {
  * keys the sensors simply rest at different levels and nothing changes.
  */
 static void matrix_find_held_keys(void) {
-  uint16_t sorted[NUM_KEYS];
+  // Rest values (minus the hint, where there is one), sorted
+  matrix_rest_d_t sorted[NUM_KEYS];
   uint32_t n = 0;
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     const uint16_t rest = key_matrix[i].adc_rest_value;
     if (rest < 64 || rest > ADC_MAX_VALUE - 64)
       continue;
+    const matrix_rest_d_t d =
+        (matrix_rest_d_t)((int32_t)rest - MATRIX_REST_HINT(i));
     // Insertion sort
     uint32_t j = n++;
-    while (j > 0 && sorted[j - 1] > rest) {
+    while (j > 0 && sorted[j - 1] > d) {
       sorted[j] = sorted[j - 1];
       j--;
     }
-    sorted[j] = rest;
+    sorted[j] = d;
   }
   if (n < 4)
     return;
-  const uint16_t median = sorted[n / 2];
+  const matrix_rest_d_t median = sorted[n / 2];
 
   uint32_t held = 0;
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     const uint16_t rest = key_matrix[i].adc_rest_value;
-    if (rest <= ADC_MAX_VALUE - 64 && rest > median + MATRIX_BOOT_HELD_MARGIN)
+    if (rest <= ADC_MAX_VALUE - 64 &&
+        rest - MATRIX_REST_HINT(i) > median + MATRIX_BOOT_HELD_MARGIN)
       held++;
   }
   if (held == 0 || held > MATRIX_BOOT_HELD_MAX_KEYS)
@@ -337,10 +373,12 @@ static void matrix_find_held_keys(void) {
 
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     const uint16_t rest = key_matrix[i].adc_rest_value;
-    if (rest <= ADC_MAX_VALUE - 64 && rest > median + MATRIX_BOOT_HELD_MARGIN) {
-      key_matrix[i].adc_rest_value = median;
-      key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, median);
-      boot_rest[i] = median;
+    if (rest <= ADC_MAX_VALUE - 64 &&
+        rest - MATRIX_REST_HINT(i) > median + MATRIX_BOOT_HELD_MARGIN) {
+      const uint16_t to = (uint16_t)(MATRIX_REST_HINT(i) + median);
+      key_matrix[i].adc_rest_value = to;
+      key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, to);
+      boot_rest[i] = to;
       bitmap_set(boot_held, i, true);
     }
   }
@@ -461,6 +499,16 @@ static void matrix_track(uint32_t now) {
   if (now - window_start >= MATRIX_REST_TRACK_INTERVAL) {
     window_start = now;
     for (uint32_t i = 0; i < NUM_KEYS; i++) {
+#if defined(MATRIX_NOISE_FLOOR) && defined(SOUL_SETTINGS_OFFSET)
+      // The noise measured at rest since (raw readings, standard deviation
+      // x10): the filtered reading wanders about 1.2 of it above its rest
+      // over hours (the filter takes ~1/5 of white noise; rest is its low
+      // edge). The floor only grows.
+      const uint32_t f =
+          soul_noise_sd10(&soul_noise[i]) * 12u / 100u + MATRIX_NOISE_FLOOR;
+      if (f > noise_floor[i])
+        noise_floor[i] = (uint8_t)M_MIN(f, MATRIX_NOISE_FLOOR_MAX);
+#endif
       matrix_track_rest(i);
       window_min[i] = UINT16_MAX;
       window_max[i] = 0;
@@ -502,6 +550,10 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
     deep_now[i] = deep_last[i] = 0;
   }
 
+#if defined(MATRIX_COMMON_MODE)
+  cm16 = 0;
+  cm_n = 0;
+#endif
   // We only calibrate the rest value: the lowest filtered value once the
   // filter has settled, the low edge of the noise (rest tracking keeps it
   // there). The bottom-out value will be updated during the scan process.
@@ -525,11 +577,25 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
       if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES &&
           key_matrix[i].adc_filtered < key_matrix[i].adc_rest_value)
         key_matrix[i].adc_rest_value = key_matrix[i].adc_filtered;
+#if defined(MATRIX_NOISE_FLOOR)
+      if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES &&
+          key_matrix[i].adc_filtered > window_max[i])
+        window_max[i] = key_matrix[i].adc_filtered;
+#endif
     }
     frames++;
   }
 
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
+#if defined(MATRIX_NOISE_FLOOR)
+    const uint32_t band =
+        window_max[i] > key_matrix[i].adc_rest_value
+            ? window_max[i] - key_matrix[i].adc_rest_value
+            : 0;
+    noise_floor[i] =
+        (uint8_t)M_MIN(band * 2 + MATRIX_NOISE_FLOOR, MATRIX_NOISE_FLOOR_MAX);
+    window_max[i] = 0;
+#endif
     boot_rest[i] = key_matrix[i].adc_rest_value;
     key_matrix[i].adc_bottom_out_value =
         matrix_bottom_out_value(i, key_matrix[i].adc_rest_value);
@@ -569,6 +635,29 @@ static void matrix_frame_begin(void) {
  * the threshold save
  */
 static void matrix_frame_end(void) {
+#if defined(MATRIX_COMMON_MODE)
+  // Half way to the median each frame, with half of the keys in use or
+  // more at rest (a hand on the board is not the supply)
+  uint32_t used = 0;
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    used += key_matrix[i].adc_rest_value >= 64;
+  if (cm_n >= 8 && cm_n * 2 >= used) {
+    // Insertion sort
+    for (uint32_t a = 1; a < cm_n; a++) {
+      const int16_t v = cm_dev[a];
+      uint32_t b = a;
+      for (; b && cm_dev[b - 1] > v; b--)
+        cm_dev[b] = cm_dev[b - 1];
+      cm_dev[b] = v;
+    }
+    cm16 += cm_dev[cm_n / 2] * 8;
+    if (cm16 > MATRIX_COMMON_MODE * 16)
+      cm16 = MATRIX_COMMON_MODE * 16;
+    if (cm16 < -MATRIX_COMMON_MODE * 16)
+      cm16 = -MATRIX_COMMON_MODE * 16;
+  }
+  cm_n = 0;
+#endif
 #if defined(SOUL_SETTINGS_OFFSET)
   const uint32_t now_us = soul_now_us();
   soul_bump_end(&soul_bump, now_us);
@@ -587,8 +676,20 @@ static void matrix_frame_end(void) {
 static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
   (void)now_us;
   (void)lowest;
+#if defined(MATRIX_COMMON_MODE)
+  // Off the common movement; keys at rest measure it for the next frame
+  const int32_t rest_now = key_matrix[i].adc_rest_value;
+  int32_t raw_cm = (int32_t)matrix_analog_read(i) - ((cm16 + 8) >> 4);
+  raw_cm = raw_cm < 0 ? 0 : raw_cm > ADC_MAX_VALUE ? ADC_MAX_VALUE : raw_cm;
+  const int32_t dev = raw_cm - rest_now;
+  if (!key_matrix[i].is_pressed && rest_now >= 64 &&
+      dev < MATRIX_COMMON_MODE && dev > -MATRIX_COMMON_MODE)
+    cm_dev[cm_n++] = (int16_t)dev;
+  const int32_t err = matrix_filter(i, matrix_spike_gate(i, (uint16_t)raw_cm));
+#else
   const int32_t err =
       matrix_filter(i, matrix_spike_gate(i, matrix_analog_read(i)));
+#endif
   const actuation_t *actuation = &CURRENT_PROFILE.actuation_map[i];
 
   matrix_learn_bottom_out(i, err);
@@ -620,6 +721,11 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
   if (soul_kp.running && (soul->flags & SOUL_KEY_PRINT))
     kp_feed(&soul_kp, (uint8_t)i, raw_distance, now_us);
   key_matrix[i].distance = soul_dead_zone(soul, key_matrix[i].distance);
+#if defined(MATRIX_NOISE_FLOOR)
+  if (key_matrix[i].adc_filtered <=
+      key_matrix[i].adc_rest_value + noise_floor[i])
+    key_matrix[i].distance = 0;
+#endif
 
   const bool intent = soul_intent_on(soul);
   if (!intent) {

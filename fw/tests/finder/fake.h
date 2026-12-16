@@ -50,5 +50,32 @@ extern const board_t board_ry, board_v2, board_keychron, board_v1,
 // finder and the scan only pull them)
 extern int fake_row_pushed;
 
+// ryrows with the real board's imperfections (all 0: the ideal pretend board
+// the finder tests use). sa_holds_test.c turns them on.
+typedef struct {
+  // Every conversion, any channel, keeps this % of the difference from the
+  // last one (the ADC's sampling capacitor: a resting key read right after
+  // a pressed one in the scan reads a little pressed too)
+  int carry_pct;
+  // Rows rise and fall exponentially with this time constant (us) instead
+  // of ryrows' straight ramps: a row read too soon reads low (the pressed
+  // side), the last row lingers into the next one
+  int tail_us;
+  // Sensor noise, standard deviation (counts)
+  int noise_sd;
+  // Supply droop from the LED current: every powered sensor reads this many
+  // counts lower (the pressed side). Set as the lights change.
+  int led;
+  // Counts a full press moves a sensor (0: 800)
+  int travel;
+  // How far apart the sensors rest: % of ryrows' own spread (0: 100 %,
+  // about +-60 counts)
+  int spread;
+  // Keys pressed part way (0..100 %, by physical key) come from press[]
+} fake_real_t;
+extern fake_real_t fake_real;
+// ryrows: a key's raw rest reading (row powered, nothing pressed)
+int fake_ryrows_rest(int key);
+
 void reset_chip(const board_t *b);
 void fake_set_phase(int phase);
