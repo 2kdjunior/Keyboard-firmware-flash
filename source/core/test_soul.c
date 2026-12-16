@@ -549,8 +549,9 @@ static void lps_move(lps_t *s, int to, double ms) {
     s->d = (uint8_t)d;
     const bool before = s->st.pressed;
     const bool now =
-        intent_step_rt(&s->st, &eff, firm, s->rt_down, s->rt_up, true,
-                       soul_dead_zone(&eff, s->d), s->d, s->t, false);
+        intent_step_cfm(&s->st, &eff, firm, s->rt_down, s->rt_up, true,
+                        soul_dead_zone(&eff, s->d), s->d, s->t, false,
+                        lp_confirm_us(&s->l));
     lp_feed(&s->k, &s->l, s->d, s->ap, &s->st, s->t);
     if (!before && now) {
       s->fires++;
@@ -577,7 +578,7 @@ static void test_lowest_effective(void) {
   lp_effective(&u, &l, 128, &e, &firm);
   CHECK(e.flags == (SOUL_KEY_INTENT | SOUL_KEY_PRINT), "lp flags %d", e.flags);
   CHECK(e.it_point == SOUL_ULTRA_POINT, "lp point = 0.10 mm (%d)", e.it_point);
-  CHECK(e.it_speed == LP_SPEED_DEFAULT && e.top_dz == 0 && e.bottom_dz == 3 &&
+  CHECK(e.it_speed == 6 && lp_confirm_us(&l) == INTENT_CONFIRM_US && e.top_dz == 0 && e.bottom_dz == 3 &&
             e.it_lift == 9, "lp keeps the user's let-go and bottom zone");
   CHECK(firm == LP_FIRM_DEFAULT, "lp firm 0.6 mm (%d)", firm);
   lp_effective(&u, &l, 20, &e, &firm);
@@ -609,8 +610,9 @@ static void lps_ease(lps_t *s, int to, double ms) {
     s->d = (uint8_t)(d + 0.5);
     const bool before = s->st.pressed;
     const bool now =
-        intent_step_rt(&s->st, &eff, firm, s->rt_down, s->rt_up, true,
-                       soul_dead_zone(&eff, s->d), s->d, s->t, false);
+        intent_step_cfm(&s->st, &eff, firm, s->rt_down, s->rt_up, true,
+                        soul_dead_zone(&eff, s->d), s->d, s->t, false,
+                        lp_confirm_us(&s->l));
     lp_feed(&s->k, &s->l, s->d, s->ap, &s->st, s->t);
     if (!before && now) {
       s->fires++;
@@ -640,25 +642,50 @@ static void test_lowest_fires_low_and_loosens(void) {
   }
   CHECK(s.k.presses == 32 && s.k.misclicks == 0,
         "lp presses %d misclicks %d", s.k.presses, s.k.misclicks);
-  CHECK(s.l.speed == LP_SPEED_DEFAULT - 1, "lp loosened below the default after 32 clean presses (%d)",
-        s.l.speed);
+  // Clean play: a step looser after LP_LOOSEN_AFTER clean presses of a kind,
+  // a step back up every LP_DECAY_EVERY presses: they balance, so a clean key
+  // stays at its start (2.07 drifted to the floor: 73 % of rare brushes
+  // fired there in the simulation, 50 % at the start)
   for (int i = 0; i < 2000; i++)
     lps_press(&s, 128, 10, 40);
-  CHECK(s.l.speed >= LP_SPEED_MIN && s.l.speed < LP_SPEED_DEFAULT &&
-            s.l.firm >= LP_FIRM_MIN && s.l.firm < LP_FIRM_DEFAULT,
-        "lp clean play: looser, never past the floor (%d/%d)", s.l.speed, s.l.firm);
+  CHECK(s.l.speed >= LP_SPEED_DEFAULT - 1 && s.l.speed <= LP_SPEED_DEFAULT &&
+            s.l.firm == LP_FIRM_DEFAULT,
+        "lp clean fast play: speed stays at its start, firm point untouched (%d/%d)",
+        s.l.speed, s.l.firm);
   CHECK(s.k.misclicks == 0, "lp: no misclicks on clean play");
-  // Tightened by hand: a run of LP_LOOSEN_AFTER clean presses undoes one step
+  // Loosened by hand (an old value): drifts back up to the start, one step
+  // every LP_DECAY_EVERY presses
+  lps_init(&s, 128);
+  s.l.speed = LP_SPEED_MIN;
+  s.l.firm = LP_FIRM_MIN;
+  for (int i = 0; i < 2 * LP_DECAY_EVERY; i++)
+    lps_press(&s, 128, 10, 40);
+  CHECK(s.l.speed == LP_SPEED_MIN + 2 && s.l.firm == LP_FIRM_MIN + 2 * LP_FIRM_STEP,
+        "lp: looser than the start drifts back up (%d/%d)", s.l.speed, s.l.firm);
+  // A clean run of slow presses loosens only the firm point (and the decay
+  // brings it back): the speed step never moves
+  lps_init(&s, 128);
+  s.k.decay_run = 1; // (so the two do not fall on the same press)
+  for (int i = 0; i < LP_LOOSEN_AFTER; i++)
+    lps_press(&s, 160, 200, 40);
+  CHECK(s.l.speed == LP_SPEED_DEFAULT && s.l.firm == LP_FIRM_DEFAULT - LP_FIRM_STEP,
+        "lp clean slow play loosens only the firm point (%d/%d)", s.l.speed, s.l.firm);
+  // Tightened (by hand here): no step back until LP_QUIET presses went by with
+  // no misclick of that kind, then one step of each kind
   lps_init(&s, 128);
   for (int i = 0; i < 8; i++)
     lps_press(&s, 128, 10, 40);
-  s.l.speed = 9;
+  s.l.speed = 6;
   s.l.firm = LP_FIRM_DEFAULT + 2 * LP_FIRM_STEP;
-  for (int i = 0; i < LP_LOOSEN_AFTER; i++)
+  for (int i = 8; i < LP_QUIET - 1; i++)
     lps_press(&s, 128, 10, 40);
-  CHECK(s.l.speed == 8 && s.l.firm == LP_FIRM_DEFAULT + LP_FIRM_STEP,
-        "lp loosened one step after %d clean presses (%d/%d)", LP_LOOSEN_AFTER,
+  CHECK(s.l.speed == 6 && s.l.firm == LP_FIRM_DEFAULT + 2 * LP_FIRM_STEP,
+        "lp: a tightened key keeps its step for %d clean presses (%d/%d)", LP_QUIET - 1,
         s.l.speed, s.l.firm);
+  lps_press(&s, 128, 10, 40);
+  CHECK(s.l.speed == 5 && s.l.firm == LP_FIRM_DEFAULT + LP_FIRM_STEP,
+        "lp: one step back of each kind after %d presses with no misclick (%d/%d)",
+        LP_QUIET, s.l.speed, s.l.firm);
 }
 
 static void test_lowest_catches_brushes(void) {
@@ -812,12 +839,21 @@ static void test_lowest_bounds_and_recovery(void) {
   CHECK(s.l.speed <= LP_SPEED_MAX && s.l.firm <= LP_FIRM_MAX,
         "lp: bounded (%d/%d)", s.l.speed, s.l.firm);
   CHECK(s.l.firm > LP_FIRM_DEFAULT, "lp: firm point raised (%d)", s.l.firm);
-  int n = 0;
-  while ((s.l.speed > LP_SPEED_DEFAULT || s.l.firm > LP_FIRM_DEFAULT) && n < 1000) {
+  // Clean play brings it back, one step per LP_QUIET presses (no forced
+  // re-learning: 2.07 stepped back every 8, so a key that needed to be
+  // stricter had to misclick again and again)
+  const uint8_t tight = s.l.speed;
+  int n = 0, first_step = -1;
+  while ((s.l.speed > LP_SPEED_DEFAULT || s.l.firm > LP_FIRM_DEFAULT) && n < 4000) {
     lps_tap(&s, 160, 14, 40, 14);
     n++;
+    if (first_step < 0 && s.l.speed < tight)
+      first_step = n;
   }
-  CHECK(n <= 120, "lp: back to the defaults after %d clean presses", n);
+  CHECK(tight > LP_SPEED_DEFAULT && first_step == LP_QUIET,
+        "lp: tightened to %d, first step back after %d clean presses", tight, first_step);
+  CHECK(n <= (LP_SPEED_MAX - LP_SPEED_DEFAULT) * LP_QUIET && s.k.misclicks > 0,
+        "lp: back to the defaults after %d clean presses", n);
   // Values saved by older firmware are brought into the bounds (and the
   // change is reported so they get saved)
   lp_key_t k;
@@ -1207,15 +1243,18 @@ static void test_key_print_shallow_fires(void) {
   intent_state_t st;
   memset(&st, 0, sizeof(st));
   uint32_t t = 1000;
-  // Rest wobble of 3 (a slow 0-3-0 drift)
+  // Rest wobble of 11 (a slow 0-11-0 drift): the stroke gate is at 17
   for (int r = 0; r < 5; r++)
-    for (int i = 0; i <= 6; i++) {
+    for (int i = 0; i <= 22; i++) {
       t += 20000;
-      kp_feed(&k3, 0, (uint8_t)(i <= 3 ? i : 6 - i), t);
+      kp_feed(&k3, 0, (uint8_t)(i <= 11 ? i : 22 - i), t);
     }
-  CHECK(k3.keys[0].rest_wobble == 3, "kp wobble %u", k3.keys[0].rest_wobble);
+  CHECK(k3.keys[0].rest_wobble == 11, "kp wobble %u", k3.keys[0].rest_wobble);
   int fires = 0;
-  static const int tap[] = {0, 3, 6, 8, 8, 5, 2, 0};
+  // (2.08: the speed is taken over 1.5 ms at any scan rate, so a tap has to
+  // cover about 9 units in that time to pass 6 units/ms; 2.07 took it over 4
+  // samples, 0.75 ms at this 4 kHz step)
+  static const int tap[] = {0, 4, 8, 12, 16, 16, 10, 4, 0};
   for (int n = 0; n < 10; n++) {
     for (int i = 0; i < 20; i++) {
       t += 500;
@@ -1225,7 +1264,7 @@ static void test_key_print_shallow_fires(void) {
       if (p != was)
         kp_logical(&k3, 0, p, st.by_intent, t);
     }
-    for (unsigned i = 0; i < 8; i++) {
+    for (unsigned i = 0; i < 9; i++) {
       t += 250;
       kp_feed(&k3, 0, (uint8_t)tap[i], t);
       const bool was = st.pressed;
@@ -1329,6 +1368,694 @@ static void test_key_print_clock(void) {
   CHECK(kp_elapsed_s(&k5) == 0, "kp clock stopped");
 }
 
+//--------------------------------------------------------------------+
+// 2.08: time-based speed and confirmation, the speed ladder, home / reach
+// keys, the learner fixes, the misclick key, the neighbour shadow and the
+// per-key noise statistics. Numbers in the comments come from the
+// misclick simulation (misclicks.md, re-run on this core).
+//--------------------------------------------------------------------+
+
+static double t208_smooth(double x) {
+  if (x <= 0)
+    return 0;
+  if (x >= 1)
+    return 1;
+  return x * x * x * (10 - 15 * x + 6 * x * x);
+}
+
+static uint32_t t208_seed = 1;
+static double t208_rand(void) {
+  t208_seed = t208_seed * 1103515245u + 12345u;
+  return (double)((t208_seed >> 8) & 0xFFFFFF) / 16777216.0;
+}
+
+// One Intent Trigger key at a fixed limit and confirmation, scanned every dt
+// us: an eased stroke to `depth` in `ms_down`, held, back up. Returns the
+// travel it first fired at (-1 = never)
+static int t208_stroke(uint32_t dt, uint8_t limit, uint32_t confirm, double depth,
+                       double ms_down, double ms_hold, double ms_up, int noise) {
+  intent_state_t st;
+  memset(&st, 0, sizeof(st));
+  soul_key_t k = SOUL_KEY_DEFAULT;
+  k.flags = SOUL_KEY_INTENT;
+  k.it_speed = limit;
+  k.it_point = SOUL_ULTRA_POINT;
+  k.top_dz = 3;
+  uint32_t t = 1000;
+  int fired = -1;
+  const double total = 20 + ms_down + ms_hold + ms_up + 20;
+  for (double ms = 0; ms < total; ms += dt / 1000.0) {
+    double p = 0;
+    const double m = ms - 20;
+    if (m < 0)
+      p = 0;
+    else if (m < ms_down)
+      p = depth * t208_smooth(m / ms_down);
+    else if (m < ms_down + ms_hold)
+      p = depth;
+    else
+      p = depth * (1 - t208_smooth((m - ms_down - ms_hold) / ms_up));
+    int r = (int)(p + 0.5) + (noise ? (int)(t208_rand() * (noise + 1)) : 0);
+    if (r > 255)
+      r = 255;
+    t += dt;
+    const uint8_t raw = (uint8_t)r;
+    intent_step_cfm(&st, &k, 128, 0, 0, true, soul_dead_zone(&k, raw), raw, t,
+                    false, confirm);
+    if (st.pressed && fired < 0)
+      fired = raw;
+  }
+  return fired;
+}
+
+// The same strokes at 4 kHz, 2 kHz and the board's real ~1.55 kHz: the speed
+// is taken over time and a fast press confirmed over time, so the scan rate
+// barely changes what fires (2.07 counted readings: 53 % of brushes fired at
+// 2 kHz, 65 % at 4 kHz in the simulation)
+static void test_208_scan_rate(void) {
+  static const uint32_t dts[] = {250, 500, 650};
+  int brushes[3] = {0, 0, 0};
+  double depth_sum[3] = {0, 0, 0};
+  int missed[3] = {0, 0, 0};
+  for (int r = 0; r < 3; r++) {
+    t208_seed = 7;
+    for (int i = 0; i < 200; i++) {
+      const double d = 10 + t208_rand() * 20, tm = 2 + t208_rand() * 10;
+      if (t208_stroke(dts[r], 6, INTENT_CONFIRM_US, d, tm, 0, tm, 0) >= 0)
+        brushes[r]++;
+    }
+    t208_seed = 9;
+    for (int i = 0; i < 100; i++) {
+      const double d = 64 + t208_rand() * 190, tm = 6 + t208_rand() * 9;
+      const int f = t208_stroke(dts[r], 6, INTENT_CONFIRM_US, d, tm, 40, tm, 0);
+      if (f < 0)
+        missed[r]++;
+      else
+        depth_sum[r] += f;
+    }
+  }
+  printf("2.08 scan rate: brushes fired of 200 at 4 / 2 / 1.55 kHz: %d / %d / %d; "
+         "real presses: mean fire depth %.1f / %.1f / %.1f\n",
+         brushes[0], brushes[1], brushes[2], depth_sum[0] / 100, depth_sum[1] / 100,
+         depth_sum[2] / 100);
+  CHECK(!missed[0] && !missed[1] && !missed[2], "2.08: real presses all fire (%d %d %d)",
+        missed[0], missed[1], missed[2]);
+  CHECK(abs(brushes[0] - brushes[1]) <= 20 && abs(brushes[2] - brushes[1]) <= 20,
+        "2.08: brushes fired at 4 / 2 / 1.55 kHz: %d / %d / %d", brushes[0], brushes[1],
+        brushes[2]);
+  CHECK(depth_sum[0] / 100 - depth_sum[1] / 100 < 3 && depth_sum[1] / 100 - depth_sum[0] / 100 < 3,
+        "2.08: fire depth at 4 vs 2 kHz %.1f / %.1f", depth_sum[0] / 100, depth_sum[1] / 100);
+  // Two samples over the limit are never enough on their own at 4 kHz (0.25
+  // ms apart): a run needs INTENT_CONFIRM_US
+  intent_state_t st;
+  memset(&st, 0, sizeof(st));
+  soul_key_t k = SOUL_KEY_DEFAULT;
+  k.flags = SOUL_KEY_INTENT;
+  uint32_t t = 1000;
+  int samples_over = 0, fired_after = -1;
+  for (int i = 0; i < 40; i++) {
+    t += 250;
+    const uint8_t d = (uint8_t)(i < 10 ? 0 : (i - 10) * 5); // 20 units/ms
+    intent_step_cfm(&st, &k, 200, 0, 0, true, d, d, t, false, INTENT_CONFIRM_US);
+    if (st.run)
+      samples_over = st.run;
+    if (st.pressed && fired_after < 0)
+      fired_after = samples_over;
+  }
+  CHECK(fired_after == 3, "2.08: at 4 kHz a fast press fires on its 3rd sample over "
+        "the limit (0.5 ms), not its 2nd (%d)", fired_after);
+}
+
+// Noise at rest with the scan twice as fast as the board's: never a press,
+// even at the loosest Lowest point step (latency.md exp7: 79 false presses
+// with 2.07's 4-sample window at 325 us frames)
+static void test_208_fast_scan_noise(void) {
+  for (int dtc = 0; dtc < 2; dtc++) {
+    const uint32_t dt = dtc ? 325 : 250;
+    lp_learned_t l = LP_LEARNED_DEFAULT;
+    l.speed = LP_SPEED_MIN;
+    soul_key_t u = SOUL_KEY_DEFAULT, e;
+    uint8_t firm;
+    lp_effective(&u, &l, 128, &e, &firm);
+    intent_state_t st;
+    memset(&st, 0, sizeof(st));
+    uint32_t t = 1000;
+    int fires = 0;
+    t208_seed = 3;
+    for (int i = 0; i < 40000; i++) {
+      t += dt;
+      // Sensor noise: about +-3 ADC counts = 0-4 travel units over the rest
+      const uint8_t d = (uint8_t)(t208_rand() * 5);
+      const bool was = st.pressed;
+      intent_step_cfm(&st, &e, firm, 0, 0, true, soul_dead_zone(&e, d), d, t, false,
+                      lp_confirm_us(&l));
+      fires += st.pressed && !was;
+    }
+    CHECK(fires == 0, "2.08: noise at %u us frames, loosest step: %d presses", dt, fires);
+  }
+}
+
+static void test_208_ladder(void) {
+  // The ladder and the 2.07 values
+  static const uint8_t limit[LP_SPEED_STEPS] = {4, 5, 6, 7, 8, 8, 10, 10, 12};
+  static const uint32_t cfm[LP_SPEED_STEPS] = {480, 480, 480, 480, 480, 980, 980, 1480, 1480};
+  for (uint8_t i = 0; i < LP_SPEED_STEPS; i++) {
+    lp_learned_t l = LP_LEARNED_DEFAULT;
+    l.speed = i;
+    CHECK(lp_speed_limit(&l) == limit[i] && lp_confirm_us(&l) == cfm[i],
+          "ladder step %u: %u units/ms %u us", i, lp_speed_limit(&l), lp_confirm_us(&l));
+  }
+  static const uint8_t from207[13] = {0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8};
+  for (uint8_t v = 0; v <= 12; v++)
+    CHECK(lp_step_from_limit(v) == from207[v], "2.07 limit %u -> step %u (%u)", v,
+          from207[v], lp_step_from_limit(v));
+  CHECK(lp_step_from_limit(40) == LP_SPEED_MAX, "2.07 limit 40 -> top step");
+  // At the strict end the confirmation stops brushes a higher limit alone
+  // does not: step 7 (limit 10, 1.5 ms) against 2.07's top (limit 12, 2
+  // readings). Real presses from rest still all fire, early.
+  int b7 = 0, b12 = 0, real_missed = 0;
+  double real_depth = 0;
+  t208_seed = 21;
+  for (int i = 0; i < 200; i++) {
+    const double d = 10 + t208_rand() * 20, tm = 2 + t208_rand() * 10;
+    const uint32_t s = t208_seed;
+    b7 += t208_stroke(500, 10, 1480, d, tm, 0, tm, 3) >= 0;
+    t208_seed = s;
+    b12 += t208_stroke(500, 12, 480, d, tm, 0, tm, 3) >= 0;
+  }
+  t208_seed = 23;
+  for (int i = 0; i < 100; i++) {
+    const double d = 64 + t208_rand() * 190, tm = 6 + t208_rand() * 9;
+    const int f = t208_stroke(500, 10, 1480, d, tm, 40, tm, 3);
+    if (f < 0)
+      real_missed++;
+    else
+      real_depth += f;
+  }
+  printf("2.08 ladder: brushes fired of 200 at step 7 (10 units/ms, 1.5 ms) %d, at "
+         "limit 12 / 0.5 ms %d; real presses at step 7 fire at %.1f on average\n",
+         b7, b12, real_depth / 100);
+  CHECK(b7 <= 4 && b7 * 4 < b12, "2.08 ladder: step 7 fired %d of 200 brushes (limit 12: %d)",
+        b7, b12);
+  // (about +1 ms; in Lowest point mode the firm point, 0.6 mm = 38, comes
+  // first for most of them)
+  CHECK(real_missed == 0 && real_depth / 100 <= 64,
+        "2.08 ladder: real presses at step 7: %d missed, mean depth %.1f", real_missed,
+        real_depth / 100);
+}
+
+static void lps_init_reach(lps_t *s, uint8_t ap) {
+  lps_init(s, ap);
+  lp_reset_key_as(&s->k, &s->l, true);
+}
+
+// Reach keys (abilities, Q E R F...) start two steps stricter: a finger
+// arriving from a hover (15 units/ms) still fires low, a brush does not
+static void test_208_reach_keys(void) {
+  lps_t s;
+  lps_init_reach(&s, 128);
+  CHECK(s.k.base == LP_SPEED_DEFAULT + LP_REACH_STEPS && s.l.speed == s.k.base &&
+            lp_speed_limit(&s.l) == 8,
+        "reach key starts at step %u (limit %u)", s.l.speed, lp_speed_limit(&s.l));
+  lps_t h;
+  lps_init(&h, 128);
+  CHECK(h.k.base == LP_SPEED_DEFAULT && h.l.speed == LP_SPEED_DEFAULT, "home key start");
+  int worst = 0, worst_home = 0;
+  for (int i = 0; i < 10; i++) {
+    s.fired_at = h.fired_at = -1;
+    lps_move(&s, 150, 10); // 15 units/ms, straight from a hover
+    lps_move(&s, 150, 30);
+    lps_move(&s, 0, 10);
+    lps_move(&s, 0, 30);
+    lps_move(&h, 150, 10);
+    lps_move(&h, 150, 30);
+    lps_move(&h, 0, 10);
+    lps_move(&h, 0, 30);
+    if (s.fired_at < 0 || s.fired_at > worst)
+      worst = s.fired_at < 0 ? 999 : s.fired_at;
+    if (h.fired_at > worst_home)
+      worst_home = h.fired_at;
+  }
+  CHECK(worst <= worst_home + 2 && worst <= 24,
+        "reach key: strikes at 15 units/ms fire by %d (home key %d)", worst, worst_home);
+  const int f0 = s.fires;
+  lps_ease(&s, 20, 5); // peaks at 7.5 units/ms
+  lps_ease(&s, 0, 5);
+  lps_move(&s, 0, 30);
+  CHECK(s.fires == f0, "reach key: a brush to 0.3 mm does not fire");
+  const int g0 = h.fires;
+  lps_ease(&h, 20, 5);
+  lps_ease(&h, 0, 5);
+  lps_move(&h, 0, 30);
+  CHECK(h.fires == g0 + 1, "home key: the same brush fires (the default step)");
+  // A reach key's start is where it drifts back to
+  s.l.speed = LP_SPEED_MIN;
+  for (int i = 0; i < 4 * LP_DECAY_EVERY; i++)
+    lps_press(&s, 128, 10, 40);
+  CHECK(s.l.speed >= s.k.base - 1 && s.l.speed <= s.k.base,
+        "reach key drifts back to its start (%u)", s.l.speed);
+}
+
+// Quick deliberate shallow taps (0.47 mm, held 50 ms) among brushes: every
+// tap fires, the brushes are still learned (2.07 took such taps for
+// misclicks and tightened until they never fired: misclicks.md 3.2)
+static void test_208_taps_never_dropped(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  int missed = 0, rose = 0;
+  uint8_t top = s.l.speed;
+  for (int i = 0; i < 220; i++) {
+    if (i % 11 == 10) {
+      lps_ease(&s, 20, 5);
+      lps_ease(&s, 0, 5);
+      lps_move(&s, 0, 30);
+    } else {
+      const int before = s.fires;
+      lps_tap(&s, 30, 3, 50, 4);
+      missed += s.fires == before;
+    }
+    if (s.l.speed > top) {
+      top = s.l.speed;
+      rose++;
+    }
+  }
+  CHECK(missed == 0, "2.08: quick shallow taps dropped: %d of 200", missed);
+  // (the brushes are as deep as these taps, so they are not taken for
+  // misclicks here: the usual depth is the taps')
+  CHECK(s.k.misclicks <= 25 && rose >= 0,
+        "2.08: misclicks %u, tightened %d times, step %u", s.k.misclicks, rose, s.l.speed);
+  // A shallow press held 40 ms is meant; held 30 ms it can be a misclick
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  lps_tap(&s, 24, 5, 45, 5);
+  CHECK(s.k.misclicks == 0, "2.08: a shallow press held 45 ms is not a misclick");
+  lps_tap(&s, 24, 5, 20, 5);
+  CHECK(s.k.misclicks == 1, "2.08: one held 20 ms is (%u)", s.k.misclicks);
+  // "Only just fast enough" is judged on the fastest moment of the stroke:
+  // a shallow tap that peaked far over the limit is not a misclick, even
+  // though it fired right as it passed the limit
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  lps_tap(&s, 34, 2, 10, 3);
+  CHECK(s.k.misclicks == 0 && s.k.presses == 9,
+        "2.08: a quick tap peaking far over the limit is not a misclick (%u)", s.k.misclicks);
+}
+
+// A key tightened to the top by brushes, then a quick shallow tap that does
+// not fire: that is a dropped press, and the key loosens at once
+static void test_208_dropped_press_loosens(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  s.l.speed = LP_SPEED_MAX;
+  const int before = s.fires;
+  lps_tap(&s, 30, 4, 50, 4); // 0.47 mm, about 12 units/ms at its fastest
+  CHECK(s.fires == before, "2.08: the tap does not fire at the top step");
+  CHECK(s.k.missed == 1 && s.l.speed == LP_SPEED_MAX - LP_MISS_STEPS,
+        "2.08: a dropped press loosens %d steps (%u, missed %u)", LP_MISS_STEPS,
+        s.l.speed, s.k.missed);
+  // A brush (no hold) and a slow sink do not count
+  lps_init(&s, 128);
+  s.l.speed = LP_SPEED_MAX;
+  lps_ease(&s, 30, 5);
+  lps_ease(&s, 0, 5);
+  lps_move(&s, 0, 30);
+  lps_move(&s, 30, 300);
+  lps_move(&s, 30, 100);
+  lps_move(&s, 0, 300);
+  CHECK(s.k.missed == 0 && s.l.speed == LP_SPEED_MAX,
+        "2.08: brushes and slow sinks are not dropped presses (%u)", s.k.missed);
+}
+
+// The misclick key: one speed step stricter at once, counted as a misclick,
+// and not stepped back for LP_QUIET presses
+static void test_208_mark_misclick(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  CHECK(lp_mark_misclick(&s.k, &s.l) && s.l.speed == LP_SPEED_DEFAULT + 1 &&
+            s.k.misclicks == 1 && s.k.quiet_speed == 0,
+        "2.08 misclick key: one step (%u)", s.l.speed);
+  for (int i = 0; i < LP_QUIET - 1; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  CHECK(s.l.speed == LP_SPEED_DEFAULT + 1, "2.08 misclick key: kept for %d presses",
+        LP_QUIET - 1);
+  lps_tap(&s, 160, 14, 40, 14);
+  CHECK(s.l.speed == LP_SPEED_DEFAULT, "2.08 misclick key: then one step back (%u)",
+        s.l.speed);
+  s.l.speed = LP_SPEED_MAX;
+  CHECK(!lp_mark_misclick(&s.k, &s.l) && s.l.speed == LP_SPEED_MAX,
+        "2.08 misclick key: not past the top");
+}
+
+//--------------------------------------------------------------------+
+// Neighbour shadow
+//--------------------------------------------------------------------+
+
+#include "../fw/keyboards/mad68he-limited/soul_neighbours.h"
+
+static void test_208_neighbour_table(void) {
+  static const uint8_t pos[SOUL_NEIGHBOURS_KEYS][3] = SOUL_KEY_POS_QUARTERS;
+  static const soul_nb_t gen[SOUL_NEIGHBOURS_KEYS] = SOUL_NEIGHBOURS;
+  static soul_nb_t nb[SOUL_NEIGHBOURS_KEYS];
+  const uint32_t with =
+      soul_nb_build(nb, SOUL_NEIGHBOURS_KEYS, &pos[0][0], &pos[0][1], &pos[0][2], 3);
+  CHECK(with == SOUL_NEIGHBOURS_KEYS && memcmp(nb, gen, sizeof(nb)) == 0,
+        "the firmware's neighbour builder gives the generated MAD68 table (%u keys)", with);
+  // Both ways, never itself
+  bool sym = true;
+  for (uint32_t a = 0; a < SOUL_NEIGHBOURS_KEYS; a++)
+    for (uint32_t j = 0; j < SOUL_NB_MAX && nb[a][j] != SOUL_NB_NONE; j++) {
+      const uint8_t b = nb[a][j];
+      bool back = false;
+      for (uint32_t m = 0; m < SOUL_NB_MAX; m++)
+        back |= nb[b][m] == a;
+      sym &= back && b != a;
+    }
+  CHECK(sym, "neighbour table goes both ways");
+  // S (32): A, D, W, E, Z, X; W (17): Q, E, S, 2, 3, A
+  static const uint8_t s_nb[] = {31, 33, 17, 18, 45, 46};
+  static const uint8_t w_nb[] = {16, 18, 32, 2, 3, 31};
+  for (uint32_t i = 0; i < 6; i++) {
+    bool fs = false, fw = false;
+    for (uint32_t j = 0; j < SOUL_NB_MAX; j++) {
+      fs |= nb[32][j] == s_nb[i];
+      fw |= nb[17][j] == w_nb[i];
+    }
+    CHECK(fs && fw, "S and W neighbours (%u, %u)", s_nb[i], w_nb[i]);
+  }
+  CHECK(nb[32][6] == SOUL_NB_NONE, "S has 6 neighbours");
+  // No positions: no neighbours
+  static const uint8_t none[4][3] = {{0}};
+  soul_nb_t nb0[4];
+  CHECK(soul_nb_build(nb0, 4, &none[0][0], &none[0][1], &none[0][2], 3) == 0 &&
+            nb0[0][0] == SOUL_NB_NONE,
+        "no positions, no neighbours");
+}
+
+// A row of keys, each with Intent Trigger at the lowest point; key j's
+// travel comes from a function of time
+enum { NBS_N = 8 };
+typedef struct {
+  intent_state_t st[NBS_N];
+  soul_key_t k;
+  soul_shadow_t sh;
+  soul_bump_t bump;
+  soul_nb_t nb[NBS_N];
+  uint32_t t;
+  int fired_at[NBS_N];
+  bool early[NBS_N]; // that first fire was early (Intent Trigger)
+  double fired_ms[NBS_N];
+  bool shadow_on;
+} nbs_t;
+
+static bool nbs_exempt_01(uint8_t a, uint8_t b) {
+  return (a == 0 && b == 1) || (a == 1 && b == 0);
+}
+
+static void nbs_init(nbs_t *s, bool shadow_on) {
+  memset(s, 0, sizeof(*s));
+  soul_key_t k = SOUL_KEY_DEFAULT;
+  k.flags = SOUL_KEY_INTENT;
+  k.it_point = SOUL_ULTRA_POINT;
+  k.top_dz = 3;
+  s->k = k;
+  // Key 0 is everyone's neighbour (a pressed key in the middle)
+  memset(s->nb, SOUL_NB_NONE, sizeof(s->nb));
+  for (uint8_t j = 1; j < NBS_N; j++) {
+    s->nb[0][j - 1] = j;
+    s->nb[j][0] = 0;
+  }
+  s->t = 1000;
+  s->shadow_on = shadow_on;
+  for (int j = 0; j < NBS_N; j++)
+    s->fired_at[j] = -1;
+}
+
+static void nbs_step(nbs_t *s, const double *pos, int n, double ms,
+                     soul_shadow_exempt_t ex) {
+  s->t += DT;
+  soul_bump_begin(&s->bump, s->t);
+  soul_shadow_begin(&s->sh, s->shadow_on ? s->nb : NULL, (uint32_t)n, ex, s->t);
+  for (int j = 0; j < n; j++) {
+    int r = (int)(pos[j] + 0.5) + (int)(t208_rand() * 4);
+    if (r > 255)
+      r = 255;
+    const uint8_t raw = (uint8_t)r;
+    const bool sh = soul_shadowed(&s->sh, (uint32_t)j);
+    intent_step_cfm(&s->st[j], &s->k, 38, 11, 11, true, soul_dead_zone(&s->k, raw), raw,
+                    s->t, s->bump.active || sh, INTENT_CONFIRM_US);
+    if (!sh)
+      soul_bump_note(&s->bump, &s->st[j]);
+    soul_shadow_note(&s->sh, (uint32_t)j, raw, s->st[j].speed.last);
+    if (s->st[j].pressed && s->fired_at[j] < 0) {
+      s->fired_at[j] = raw;
+      s->early[j] = s->st[j].by_intent;
+      s->fired_ms[j] = ms;
+    }
+  }
+  soul_bump_end(&s->bump, s->t);
+}
+
+// Eased press from rest starting at `off` ms: down in T, held 80 ms, up in T
+static double nbs_pos(double D, double T, double off, double ms) {
+  ms -= off;
+  if (ms < 0)
+    return 0;
+  if (ms < T)
+    return D * t208_smooth(ms / T);
+  if (ms < T + 80)
+    return D;
+  return D * (1 - t208_smooth((ms - T - 80) / T));
+}
+
+// A finger pulled along by a deep press next to it, at 5-20 % of its travel
+// (under the firm point): with the shadow none fires (2.07: 452 of 4,000
+// in the simulation); the pressed key itself still fires low
+static void test_208_shadow_sympathetic(void) {
+  int fired[2] = {0, 0}, main_late = 0;
+  t208_seed = 5;
+  for (int i = 0; i < 2000; i++) {
+    const double D = 100 + t208_rand() * 155, T = 5 + t208_rand() * 15;
+    const double sc = 0.05 + t208_rand() * 0.15;
+    if (sc * D >= 34)
+      continue;
+    int main_at[2];
+    for (int on = 0; on < 2; on++) {
+      const uint32_t seed = t208_seed;
+      nbs_t s;
+      nbs_init(&s, on);
+      for (double ms = -30; ms < 200; ms += DT / 1000.0) {
+        const double p0 = nbs_pos(D, T, 0, ms);
+        const double pos[2] = {p0, sc * p0};
+        nbs_step(&s, pos, 2, ms, NULL);
+      }
+      fired[on] += s.fired_at[1] >= 0;
+      main_at[on] = s.fired_at[0];
+      if (!on)
+        t208_seed = seed;
+    }
+    main_late += main_at[1] != main_at[0];
+  }
+  printf("2.08 shadow: sympathetic neighbour fires without / with it: %d / %d\n", fired[0],
+         fired[1]);
+  CHECK(fired[0] > 50 && fired[1] == 0, "shadow: sympathetic fires %d -> %d", fired[0],
+        fired[1]);
+  CHECK(main_late == 0, "shadow: the pressed key fires exactly as without it (%d differ)",
+        main_late);
+}
+
+// Two keys pressed on purpose (a chord, the second starting 10 ms before to
+// 10 ms after the first): the shadow costs little (simulation: +0.14 ms on
+// average, 14 % delayed)
+static void test_208_shadow_chords(void) {
+  double extra = 0, worst = 0;
+  int n = 0, later = 0, lost = 0;
+  t208_seed = 9;
+  for (int i = 0; i < 1500; i++) {
+    const double D0 = 100 + t208_rand() * 155, T0 = 5 + t208_rand() * 15;
+    const double D1 = 60 + t208_rand() * 195, T1 = 5 + t208_rand() * 20,
+                 off = -10 + t208_rand() * 20;
+    double ms_fire[2];
+    for (int on = 0; on < 2; on++) {
+      const uint32_t seed = t208_seed;
+      nbs_t s;
+      nbs_init(&s, on);
+      for (double ms = -30; ms < 250; ms += DT / 1000.0) {
+        const double pos[2] = {nbs_pos(D0, T0, 0, ms), nbs_pos(D1, T1, off, ms)};
+        nbs_step(&s, pos, 2, ms, NULL);
+      }
+      ms_fire[on] = s.fired_at[1] >= 0 ? s.fired_ms[1] : -1e9;
+      if (!on)
+        t208_seed = seed;
+    }
+    if (ms_fire[0] < -1e8)
+      continue;
+    if (ms_fire[1] < -1e8) {
+      lost++;
+      continue;
+    }
+    const double c = ms_fire[1] - ms_fire[0];
+    extra += c;
+    n++;
+    later += c > 0.01;
+    if (c > worst)
+      worst = c;
+  }
+  printf("2.08 shadow: chords: extra delay %.3f ms on average, %d of %d later, worst %.1f "
+         "ms, lost %d\n", extra / n, later, n, worst, lost);
+  CHECK(lost == 0, "shadow: a chord key never lost (%d)", lost);
+  CHECK(extra / n <= 0.35 && worst <= 5.0, "shadow: chord delay %.3f ms, worst %.1f",
+        extra / n, worst);
+}
+
+static void test_208_shadow_rules(void) {
+  // The rule
+  CHECK(soul_shadow_rule(5, 20, 40, 60) && !soul_shadow_rule(5, 20, 40, 59) &&
+            !soul_shadow_rule(12, 20, 39, 300) && soul_shadow_rule(12, 20, 40, 300),
+        "shadow rule: 3x as fast (at least 3 units/ms) and 3x + 4 as deep");
+  CHECK(!soul_shadow_rule(0, 0, 3, 200), "shadow: a neighbour under 4 units never shadows");
+  // A held neighbour (still) never shadows: W held, D tapped
+  int at[2];
+  for (int on = 0; on < 2; on++) {
+    t208_seed = 31;
+    nbs_t s;
+    nbs_init(&s, on);
+    for (double ms = 0; ms < 60; ms += 0.5) {
+      const double pos[2] = {nbs_pos(200, 8, 0, ms < 30 ? ms : 30), 0};
+      nbs_step(&s, pos, 2, ms, NULL);
+    }
+    for (double ms = 60; ms < 120; ms += 0.5) {
+      const double pos[2] = {200, nbs_pos(160, 12, 62, ms)};
+      nbs_step(&s, pos, 2, ms, NULL);
+    }
+    at[on] = s.fired_at[1];
+  }
+  CHECK(at[1] >= 0 && at[1] == at[0] && at[1] <= 26,
+        "shadow: a key next to a held key taps as low as without it (%d / %d)", at[1], at[0]);
+  // Exempt pair (SOCD / movement keys): the sympathetic one fires as before
+  int fired = 0;
+  t208_seed = 5;
+  for (int i = 0; i < 300; i++) {
+    const double D = 200, T = 5 + t208_rand() * 5, sc = 0.14;
+    nbs_t e;
+    nbs_init(&e, true);
+    for (double ms = -30; ms < 150; ms += 0.5) {
+      const double p0 = nbs_pos(D, T, 0, ms);
+      const double pos[2] = {p0, sc * p0};
+      nbs_step(&e, pos, 2, ms, nbs_exempt_01);
+    }
+    fired += e.fired_at[1] >= 0;
+  }
+  CHECK(fired > 0, "shadow: never between an exempt pair (%d fired)", fired);
+  // Off: nothing shadowed
+  nbs_t o;
+  nbs_init(&o, false);
+  o.sh.v[0] = 500;
+  o.sh.d[0] = 200;
+  soul_shadow_begin(&o.sh, NULL, 2, NULL, 2000);
+  CHECK(!soul_shadowed(&o.sh, 1), "shadow off: no table, nothing shadowed");
+  // A key without a speed tracker still leads (speed from the change between
+  // scans)
+  soul_shadow_t sh;
+  memset(&sh, 0, sizeof(sh));
+  soul_shadow_begin(&sh, NULL, 2, NULL, 1000);
+  soul_shadow_note(&sh, 0, 0, SOUL_SPEED_UNKNOWN);
+  soul_shadow_begin(&sh, NULL, 2, NULL, 1500);
+  soul_shadow_note(&sh, 0, 20, SOUL_SPEED_UNKNOWN);
+  CHECK(sh.v[0] >= 16 * 15 && sh.d[0] == 20, "shadow: untracked key's speed %d", sh.v[0]);
+}
+
+// One hard press with 6 neighbours pulled along at 15 %: no neighbour fires
+// and the bump guard does not trip (2.07: they fired, or tripped the guard
+// in 12-26 % of trials)
+static void test_208_shadow_bump(void) {
+  int trips = 0, fires = 0;
+  t208_seed = 17;
+  for (int i = 0; i < 200; i++) {
+    nbs_t s;
+    nbs_init(&s, true);
+    const double D = 200 + t208_rand() * 55, T = 5 + t208_rand() * 5;
+    for (double ms = -20; ms < 150; ms += 0.5) {
+      double pos[7];
+      pos[0] = nbs_pos(D, T, 0, ms);
+      for (int j = 1; j < 7; j++)
+        pos[j] = 0.15 * pos[0];
+      nbs_step(&s, pos, 7, ms, NULL);
+    }
+    trips += s.bump.trips;
+    for (int j = 1; j < 7; j++)
+      fires += s.fired_at[j] >= 0 && s.early[j];
+  }
+  CHECK(trips == 0 && fires == 0, "shadow + bump guard: %d trips, %d early neighbour fires",
+        trips, fires);
+}
+
+//--------------------------------------------------------------------+
+// Per-key noise
+//--------------------------------------------------------------------+
+
+static void test_208_noise(void) {
+  soul_noise_t z;
+  soul_noise_reset(&z);
+  uint32_t t = 1000;
+  CHECK(soul_noise_p2p(&z) == 0 && soul_noise_sd10(&z) == 0 && z.deep == 0, "noise: empty");
+  // Idle readings 2000 +- 3 (a square wave: sd 3)
+  for (int i = 0; i < 1000; i++) {
+    t += 650;
+    soul_noise_feed(&z, (uint16_t)(i & 1 ? 2003 : 1997), (uint8_t)(i & 1 ? 2 : 0), false, t);
+  }
+  CHECK(soul_noise_p2p(&z) == 6 && soul_noise_sd10(&z) >= 29 && soul_noise_sd10(&z) <= 30,
+        "noise: peak-to-peak %u sd x10 %u", soul_noise_p2p(&z), soul_noise_sd10(&z));
+  CHECK(z.deep == 2, "noise: deepest movement at rest %u", z.deep);
+  // A brush to 30 and back: the deepest unpressed movement; neither its
+  // readings, nor the 50 ms before (its start) or after it are idle
+  for (int i = 0; i < 200; i++) {
+    t += 650;
+    soul_noise_feed(&z, 2000, 0, false, t);
+  }
+  const uint16_t n0 = z.n;
+  for (int i = 0; i <= 30; i++) {
+    t += 650;
+    const int d = i <= 15 ? i * 2 : (30 - i) * 2;
+    soul_noise_feed(&z, (uint16_t)(2000 + d * 8), (uint8_t)d, false, t);
+  }
+  CHECK(z.deep == 30, "noise: brush depth %u", z.deep);
+  CHECK(z.n == n0 && soul_noise_p2p(&z) == 6, "noise: a brush is not noise (%u, %u)",
+        z.n - n0, soul_noise_p2p(&z));
+  for (int i = 0; i < 200; i++) {
+    t += 650;
+    soul_noise_feed(&z, 2000, 0, false, t);
+  }
+  CHECK(z.n - n0 > 50 && z.n - n0 < 200 - 70, "noise: idle again after it (%u)", z.n - n0);
+  // A press deeper than anything: not an unpressed movement
+  for (int i = 0; i < 100; i++) {
+    t += 650;
+    const int d = i < 50 ? i * 4 : (100 - i) * 4;
+    soul_noise_feed(&z, (uint16_t)(2000 + d * 3), (uint8_t)d, d >= 20, t);
+  }
+  t += 650;
+  soul_noise_feed(&z, 2000, 0, false, t);
+  CHECK(z.deep == 30, "noise: a press is not counted as unpressed (%u)", z.deep);
+  CHECK(soul_noise_p2p(&z) == 6, "noise: press readings not idle (%u)", soul_noise_p2p(&z));
+  // Reset: a new measurement
+  soul_noise_reset(&z);
+  CHECK(z.n == 0 && z.deep == 0 && soul_noise_p2p(&z) == 0, "noise: reset");
+  // Saturates instead of wrapping
+  for (int i = 0; i < 70000; i++) {
+    t += 650;
+    soul_noise_feed(&z, (uint16_t)(2000 + (i % 3)), 0, false, t);
+  }
+  CHECK(z.n == 0xFFFF && soul_noise_sd10(&z) >= 7 && soul_noise_sd10(&z) <= 9,
+        "noise: long run %u sd %u", z.n, soul_noise_sd10(&z));
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -1369,6 +2096,19 @@ int main(void) {
   test_key_print_shallow_fires();
   test_key_print_wobble_no_ratchet();
   test_key_print_clock();
+  test_208_scan_rate();
+  test_208_fast_scan_noise();
+  test_208_ladder();
+  test_208_reach_keys();
+  test_208_taps_never_dropped();
+  test_208_dropped_press_loosens();
+  test_208_mark_misclick();
+  test_208_neighbour_table();
+  test_208_shadow_sympathetic();
+  test_208_shadow_chords();
+  test_208_shadow_rules();
+  test_208_shadow_bump();
+  test_208_noise();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }

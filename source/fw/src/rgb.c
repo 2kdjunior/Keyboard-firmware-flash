@@ -25,6 +25,9 @@
 #include "layout.h"
 #include "lib/bitmap.h"
 #include "matrix.h"
+#if defined(SOUL_SETTINGS_OFFSET)
+#include "soul.h"
+#endif
 #include "tusb.h"
 
 #include <stdlib.h>
@@ -1201,6 +1204,28 @@ void rgb_task(void) {
     bitmap_set(lit, key_leds[RGB_CAPS_LOCK_KEY], true);
     shown[key_leds[RGB_CAPS_LOCK_KEY]] = hsv_to_rgb((hsv_t){
         cfg->caps_hue, cfg->caps_sat, M_MIN(cfg->caps_val, RGB_MAX_BRIGHTNESS)});
+  }
+#endif
+#if defined(SOUL_SETTINGS_OFFSET)
+  if (soul_tournament_on()) {
+    // Tournament mode: the Tournament mode key (or Esc when there is none)
+    // stays orange, magenta while SOCD is kept on (Valorant)
+    uint8_t key = NUM_KEYS;
+    for (uint8_t l = 0; l < NUM_LAYERS && key == NUM_KEYS; l++)
+      for (uint8_t k = 0; k < NUM_KEYS; k++)
+        if (CURRENT_PROFILE.keymap[l][k] == SP_TOURNAMENT) {
+          key = k;
+          break;
+        }
+    for (uint8_t k = 0; k < NUM_KEYS && key == NUM_KEYS; k++)
+      if (CURRENT_PROFILE.keymap[0][k] == KC_ESCAPE)
+        key = k;
+    if (key < NUM_KEYS && key_leds[key] < RGB_NUM_LEDS) {
+      bitmap_set(lit, key_leds[key], true);
+      shown[key_leds[key]] = hsv_to_rgb(
+          (hsv_t){soul_tournament_keeps_socd() ? 213 : 16, 255,
+                  M_MIN(M_MAX(cfg->caps_val, 64), RGB_MAX_BRIGHTNESS)});
+    }
   }
 #endif
   const bool rest_covered = layer_on && mode == LAYER_INDICATOR_OFF;

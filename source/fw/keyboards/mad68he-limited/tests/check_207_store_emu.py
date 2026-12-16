@@ -268,8 +268,8 @@ for _ in range(12):
     tick(500)
 assert len(b5.erases) == n_erase, "consolidated while a key was held"
 b5.uc.mem_write(kaddr, b"\0")
-tick(1000)
-assert len(b5.erases) == n_erase, "consolidated less than 2 s after the last key"
+tick(29000)                                                  # 2.08: 30 s, was 2 s
+assert len(b5.erases) == n_erase, "consolidated less than 30 s after the last key"
 tick(1100)
 assert len(b5.erases) == n_erase + 1 and b5.erases[-1] == (11, 6, 0xFFF), b5.erases[n_erase:]
 assert b5.shadow[IWDG_PR] == 3 and b5.shadow[IWDG_RLR] == 2000

@@ -12,7 +12,9 @@
 #define SOUL_MAGIC 0x4C554F53u // "SOUL"
 // 2: Lowest point mode (switch per profile + what was learned per key)
 // 3: Tournament mode (one switch for the whole keyboard)
-#define SOUL_SETTINGS_VERSION 3
+// 4: neighbour shadow switch per profile; the learned speed byte is a step on
+//    the speed ladder (2.07 stored the speed limit itself)
+#define SOUL_SETTINGS_VERSION 4
 
 #define SOUL_NUM_MULTI 4
 typedef struct __attribute__((packed)) {
@@ -38,6 +40,9 @@ typedef struct __attribute__((packed)) {
   // Version 3: 1 = Tournament mode: every key sends only its own press and
   // release (no SOCD, Quick Stop, Multi-tap, Full press or macros)
   uint8_t tournament;
+  // Version 4: 1 = neighbour shadow on in that profile (a key cannot fire
+  // early while a neighbouring key is much faster and deeper)
+  uint8_t shadow[NUM_PROFILES];
 } soul_settings_t;
 
 _Static_assert(SOUL_NUM_KEYS == NUM_KEYS, "soul_core.h SOUL_NUM_KEYS");
@@ -52,10 +57,43 @@ extern lp_learned_t soul_lp_learned[NUM_KEYS];
 extern lp_key_t soul_lp_keys[NUM_KEYS];
 extern bool soul_lp_dirty; // learned values differ from the saved ones
 
+// Neighbour shadow and per-key noise (2.08)
+extern soul_shadow_t soul_shadow;
+extern soul_noise_t soul_noise[NUM_KEYS];
+// The neighbour shadow holds this key's early fire back this scan
+static inline bool soul_shadow_on(uint32_t key) {
+  return soul_shadowed(&soul_shadow, key);
+}
+// Once per scan before the keys: works out the neighbour shadow
+void soul_scan_begin(uint32_t now_us);
+// Once per key per scan, after its state is known: `adc` is the reading
+// before the filter, `raw` the travel before dead zones, `intent` whether
+// Intent Trigger decided the key (its speed is then in intent_state)
+void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
+                   bool intent, uint32_t now_us);
+// The misclick key (SP_MISCLICK) and command 0xB1: the key's last early fire
+// (Intent Trigger, Ultra Click, Lowest point) was a misclick, so that key
+// goes one step stricter. `key` 255 = the last key that fired early in the
+// last 2 s other than `except`. Returns the key changed (255 = none); *kind:
+// 1 Lowest point step, 2 the key's own Intent speed limit; *value the new one
+uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
+                      uint8_t *value);
+
 // Lowest point mode on in the current profile
 bool soul_lowest_on(void);
 // Tournament mode (settings version 3)
+// Tournament mode flags (the saved byte): bit 0 on, bit 1 SOCD (Null Bind)
+// pairs stay on while it is on (Valorant: VCT allows SOCD). Other bits are
+// refused and cleared at start. The old value 1 still means on, SOCD off.
+#define SOUL_TOURNAMENT_ON 0x01
+#define SOUL_TOURNAMENT_KEEP_SOCD 0x02
+#define SOUL_TOURNAMENT_FLAGS (SOUL_TOURNAMENT_ON | SOUL_TOURNAMENT_KEEP_SOCD)
 bool soul_tournament_on(void);
+// Tournament mode on and SOCD kept on
+bool soul_tournament_keeps_socd(void);
+uint8_t soul_tournament_flags(void);
+// Refused (false) for unknown bits
+bool soul_tournament_set_flags(uint8_t flags);
 bool soul_tournament_set(bool on);
 // Once per scan, after every key: saves what Lowest point mode learned once
 // the keyboard has been still for a while (`active` = a key is moving)
@@ -78,7 +116,7 @@ bool soul_reset(void);
 // Microseconds since boot (DWT cycle counter, extended past its 25 s wrap)
 uint32_t soul_now_us(void);
 
-// Raw HID commands 0xC0..0xC7 (see docs/PROTOCOL.md). Returns false when the
+// Raw HID commands 0xC0..0xD6, 0xB1, 0xB2 (see docs/PROTOCOL.md). Returns false when the
 // command is not a Soul command or its parameters are wrong.
 bool soul_command(const uint8_t *in, uint8_t *out, bool *handled);
 

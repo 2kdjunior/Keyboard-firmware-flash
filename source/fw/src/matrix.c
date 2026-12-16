@@ -79,6 +79,17 @@ static uint8_t bottom_settle[NUM_KEYS];
 static bitmap_t bottom_learned[] = MAKE_BITMAP(NUM_KEYS);
 // Keys taken as held at plug-in (rest set to the median of all keys)
 static bitmap_t boot_held[] = MAKE_BITMAP(NUM_KEYS);
+// Spike gate: the raw readings of the last two frames
+static uint16_t raw_prev[NUM_KEYS];
+static uint16_t raw_prev2[NUM_KEYS];
+// Bottom-out learning: keys more than half way down (a press in progress),
+// the most a settled reading of the current press went past the bottom-out
+// value, and the same for the last press that went past it
+static bitmap_t deep_press[] = MAKE_BITMAP(NUM_KEYS);
+// ... and the current press settled at the bottom-out value (not past it)
+static bitmap_t deep_at_bottom[] = MAKE_BITMAP(NUM_KEYS);
+static uint16_t deep_now[NUM_KEYS];
+static uint16_t deep_last[NUM_KEYS];
 
 #if defined(ANALOG_HAS_FRAME_COUNT)
 // Last ADC frame the matrix has worked on
@@ -128,6 +139,35 @@ static bool matrix_take_frame(void) {
 static void matrix_filter_seed(uint32_t key, uint16_t raw) {
   key_matrix[key].adc_filtered = raw;
   ema_frac[key] = 0;
+  raw_prev[key] = raw_prev2[key] = raw;
+}
+
+/**
+ * @brief Throw out a single wild reading before it reaches the filter
+ *
+ * A reading that continues the key's last two (a straight line, so a key
+ * moving at any steady speed) within `MATRIX_SPIKE_DELTA` counts goes
+ * through as it is, with no delay. Anything else (one frame far off, in
+ * either direction) is replaced by the median of the last three readings: a
+ * lone spike or dip never reaches the filter, a real jump gets through one
+ * frame later. Costs nothing on a smooth press; on a key that jumps from
+ * still to more than `MATRIX_SPIKE_DELTA` counts per frame, one frame.
+ *
+ * @param key Key index
+ * @param raw New reading
+ *
+ * @return Reading to filter
+ */
+static uint16_t matrix_spike_gate(uint32_t key, uint16_t raw) {
+  const int32_t p1 = raw_prev[key], p2 = raw_prev2[key];
+  raw_prev2[key] = (uint16_t)p1;
+  raw_prev[key] = raw;
+  const int32_t off = (int32_t)raw - (2 * p1 - p2);
+  if (off <= MATRIX_SPIKE_DELTA && off >= -MATRIX_SPIKE_DELTA)
+    return raw;
+  // Median of three
+  const int32_t lo = M_MIN(p1, p2), hi = M_MAX(p1, p2);
+  return (uint16_t)((int32_t)raw < lo ? lo : (int32_t)raw > hi ? hi : raw);
 }
 
 /**
@@ -181,31 +221,78 @@ static void matrix_move_rest(uint32_t key, uint16_t rest) {
 }
 
 /**
- * @brief Learn a key's bottom-out value from a settled reading
+ * @brief Learn a key's bottom-out value from settled readings
  *
- * The bottom-out value only grows when the key has read settled at least
- * `MATRIX_CALIBRATION_EPSILON` past it for `MATRIX_BOTTOM_OUT_SETTLE_FRAMES`
- * frames, and then by a fraction of the difference: the short overshoot of a
- * slammed key no longer compresses the travel of every later press.
+ * A reading counts when the key has read settled at least
+ * `MATRIX_CALIBRATION_EPSILON` past the bottom-out value for
+ * `MATRIX_BOTTOM_OUT_SETTLE_FRAMES` frames (the short overshoot of a slammed
+ * key never does). Each press remembers how far past it went. The value only
+ * grows once two presses have both gone past it, by half of the smaller of
+ * the two: one press with the stem flexed (or anything else odd) can no
+ * longer stretch the key's travel for good, and so make it fire deeper than
+ * set. A travel that is too short instead (the key reads deeper than it is,
+ * the misclick side) is still corrected within a few presses.
  */
 static void matrix_learn_bottom_out(uint32_t key, int32_t err) {
   const uint16_t filtered = key_matrix[key].adc_filtered;
+  const uint16_t rest = key_matrix[key].adc_rest_value;
   const uint16_t bottom = key_matrix[key].adc_bottom_out_value;
-  if (filtered < bottom + MATRIX_CALIBRATION_EPSILON ||
+  const uint16_t span = bottom > rest ? (uint16_t)(bottom - rest) : 0;
+
+  if (!bitmap_get(deep_press, key)) {
+    // A press starts half way down
+    if (filtered > rest + span / 2) {
+      bitmap_set(deep_press, key, true);
+      bitmap_set(deep_at_bottom, key, false);
+      deep_now[key] = 0;
+    }
+    bottom_settle[key] = 0;
+    return;
+  }
+  if (filtered < rest + span / 4) {
+    // The press is over
+    bitmap_set(deep_press, key, false);
+    bottom_settle[key] = 0;
+    const uint16_t now = deep_now[key];
+    if (!now) {
+      // A press that bottomed out where expected: an earlier deeper one was
+      // the odd one out
+      if (bitmap_get(deep_at_bottom, key))
+        deep_last[key] = 0;
+      return;
+    }
+    const uint16_t last = deep_last[key];
+    if (!last) {
+      // The first press past the bottom-out value: wait for a second one
+      deep_last[key] = now;
+      return;
+    }
+    const uint16_t step = (uint16_t)M_MAX(M_MIN(now, last) >> 1, 1);
+    key_matrix[key].adc_bottom_out_value =
+        (uint16_t)M_MIN((uint32_t)bottom + step, ADC_MAX_VALUE);
+    // Measured from the new value
+    deep_last[key] = now > step ? (uint16_t)(now - step) : 0;
+    bitmap_set(bottom_learned, key, true);
+    save_pending = true;
+    return;
+  }
+
+  if (filtered + MATRIX_CALIBRATION_EPSILON < bottom ||
       err > MATRIX_BOTTOM_OUT_SETTLE_DELTA ||
       err < -MATRIX_BOTTOM_OUT_SETTLE_DELTA) {
     bottom_settle[key] = 0;
     return;
   }
-  if (++bottom_settle[key] < MATRIX_BOTTOM_OUT_SETTLE_FRAMES)
+  if (bottom_settle[key] < MATRIX_BOTTOM_OUT_SETTLE_FRAMES) {
+    bottom_settle[key]++;
     return;
-  bottom_settle[key] = 0;
-  const uint16_t step =
-      (uint16_t)M_MAX((filtered - bottom) >> MATRIX_BOTTOM_OUT_STEP_SHIFT, 1);
-  key_matrix[key].adc_bottom_out_value =
-      (uint16_t)M_MIN((uint32_t)bottom + step, ADC_MAX_VALUE);
-  bitmap_set(bottom_learned, key, true);
-  save_pending = true;
+  }
+  if (filtered < bottom + MATRIX_CALIBRATION_EPSILON)
+    // Settled at the bottom-out value
+    bitmap_set(deep_at_bottom, key, true);
+  else
+    // Settled past it
+    deep_now[key] = (uint16_t)M_MAX(deep_now[key], filtered - bottom);
 }
 
 /**
@@ -304,13 +391,12 @@ static void matrix_track_rest(uint32_t key) {
     if (rest < boot_rest[key] + MATRIX_REST_TRACK_UP_LIMIT)
       matrix_move_rest(key, rest + 1);
   } else if (hi < rest) {
-    // Down: 1 count, or a quarter of the way after a large drop
-    const uint16_t floor = boot_rest[key] > MATRIX_REST_TRACK_DOWN_LIMIT
-                               ? boot_rest[key] - MATRIX_REST_TRACK_DOWN_LIMIT
-                               : 0;
+    // Down: 1 count, or a quarter of the way after a large drop. No limit:
+    // a still key reading below its rest means the rest is too high (a key
+    // held at plug-in and taken as resting there, then let go), and every
+    // count too high is travel the key loses
     const uint16_t step = (uint16_t)M_MAX((rest - hi) >> 2, 1);
-    if (rest > floor)
-      matrix_move_rest(key, (uint16_t)M_MAX(rest - step, floor));
+    matrix_move_rest(key, (uint16_t)(rest - step));
   }
 }
 
@@ -382,6 +468,8 @@ static void matrix_track(uint32_t now) {
   matrix_autosave(now);
 }
 
+static void matrix_columns_init(void);
+
 void matrix_init(void) { matrix_recalibrate(false); }
 
 void matrix_recalibrate(bool reset_bottom_out_threshold) {
@@ -408,6 +496,8 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
     bitmap_set(window_pressed, i, false);
     bitmap_set(bottom_learned, i, false);
     bitmap_set(boot_held, i, false);
+    bitmap_set(deep_press, i, false);
+    deep_now[i] = deep_last[i] = 0;
   }
 
   // We only calibrate the rest value: the lowest filtered value once the
@@ -428,7 +518,7 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
         // The filter starts at the first reading instead of far away
         matrix_filter_seed(i, raw);
       else
-        matrix_filter(i, raw);
+        matrix_filter(i, matrix_spike_gate(i, raw));
 
       if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES &&
           key_matrix[i].adc_filtered < key_matrix[i].adc_rest_value)
@@ -446,167 +536,354 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
 
   // The scan starts from a fresh frame, with clean tracking and save timers
   matrix_take_frame();
+  matrix_columns_init();
   const uint32_t now = timer_read();
   window_start = now;
   last_active = now;
   save_pending = false;
 }
 
+#if defined(SOUL_SETTINGS_OFFSET)
+// A key of the frame being worked on was pressed or moving down fast (Lowest
+// point mode holds its save back while playing)
+static bool frame_lp_active;
+#endif
+
+/**
+ * @brief Start of a frame: the bump guard counts the fast keys of one frame
+ */
+static void matrix_frame_begin(void) {
+#if defined(SOUL_SETTINGS_OFFSET)
+  const uint32_t now_us = soul_now_us();
+  soul_bump_begin(&soul_bump, now_us);
+  // Neighbour shadow from the last frame (2.08)
+  soul_scan_begin(now_us);
+  frame_lp_active = false;
+#endif
+}
+
+/**
+ * @brief End of a frame: bump guard, Lowest point save, rest tracking and
+ * the threshold save
+ */
+static void matrix_frame_end(void) {
+#if defined(SOUL_SETTINGS_OFFSET)
+  const uint32_t now_us = soul_now_us();
+  soul_bump_end(&soul_bump, now_us);
+  soul_lp_task(now_us, frame_lp_active);
+#endif
+  matrix_track(timer_read());
+}
+
+/**
+ * @brief Work on one key's new reading
+ *
+ * @param i Key index
+ * @param now_us When the reading was taken (Soul builds)
+ * @param lowest Lowest point mode on (Soul builds)
+ */
+static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
+  (void)now_us;
+  (void)lowest;
+  const int32_t err =
+      matrix_filter(i, matrix_spike_gate(i, matrix_analog_read(i)));
+  const actuation_t *actuation = &CURRENT_PROFILE.actuation_map[i];
+
+  matrix_learn_bottom_out(i, err);
+
+  key_matrix[i].distance = adc_to_distance(key_matrix[i].adc_filtered,
+                                           key_matrix[i].adc_rest_value,
+                                           key_matrix[i].adc_bottom_out_value);
+
+#if defined(SOUL_SETTINGS_OFFSET)
+  const soul_key_t *soul = SOUL_KEY(i);
+  const bool was_pressed = key_matrix[i].is_pressed;
+  const uint8_t raw_distance = key_matrix[i].distance;
+  // The firm point: the key's actuation point, or in Lowest point mode the
+  // learned one (never later than the actuation point)
+  uint8_t firm = actuation->actuation_point;
+  soul_key_t lp_key;
+  // Dynamic Keystroke turns Rapid Trigger off while the key is down; that
+  // must leave Lowest point and Intent Trigger alone (only the Rapid Trigger
+  // part goes), or the key flips between the two and chatters
+  const bool rt_off = bitmap_get(rapid_trigger_disabled, i);
+  const bool lp = lowest;
+  if (lp) {
+    lp_effective(soul, &soul_lp_learned[i], actuation->actuation_point,
+                 &lp_key, &firm);
+    soul = &lp_key;
+  }
+  // Key Print reads the travel before the dead zones (it learns the rest
+  // wobble from it)
+  if (soul_kp.running && (soul->flags & SOUL_KEY_PRINT))
+    kp_feed(&soul_kp, (uint8_t)i, raw_distance, now_us);
+  key_matrix[i].distance = soul_dead_zone(soul, key_matrix[i].distance);
+
+  const bool intent = soul_intent_on(soul);
+  if (!intent && (intent_state[i].phase != INTENT_IDLE ||
+                  intent_state[i].run || intent_state[i].speed.count)) {
+    // Intent Trigger was turned off: start clean next time (no old speed
+    // samples or fast run carried over)
+    intent_state[i] = (intent_state_t){0};
+  }
+  if (intent) {
+    // Intent Trigger / Ultra Click decide the press for this key. The key's
+    // actuation point is the firm point. If the key also has Rapid Trigger
+    // on, its distances decide let-go and re-press once the key is down,
+    // with its Continuous setting. The speed comes from the travel before
+    // the dead zones. The result is an ordinary key press, so SOCD (Null
+    // Bind), Key Print and everything after it see it like any other.
+    key_matrix[i].key_dir = KEY_DIR_INACTIVE;
+    // Only the firm point counts while the bump guard is on or a
+    // neighbour much faster and deeper shadows this key (2.08); Lowest
+    // point mode's strict steps confirm a fast press for longer
+    const bool shadowed = soul_shadow_on(i);
+    key_matrix[i].is_pressed = intent_step_cfm(
+        &intent_state[i], soul, firm, rt_off ? 0 : actuation->rt_down,
+        actuation->rt_up, actuation->continuous, key_matrix[i].distance,
+        raw_distance, now_us, soul_bump.active || shadowed,
+        lp ? lp_confirm_us(&soul_lp_learned[i]) : INTENT_CONFIRM_US);
+    if (!shadowed)
+      soul_bump_note(&soul_bump, &intent_state[i]);
+    if (lp) {
+      if (lp_feed(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
+                  actuation->actuation_point, &intent_state[i], now_us))
+        soul_lp_dirty = true;
+      // Playing: a key down or moving down fast (a key at rest with a
+      // stroke left open does not hold back the save)
+      frame_lp_active |= intent_state[i].pressed || intent_state[i].run > 0;
+    }
+  } else
+#endif
+      if (bitmap_get(rapid_trigger_disabled, i) | (actuation->rt_down == 0)) {
+    // Plain key: presses at the actuation point, lets go a little above
+    // it (up to 6 units, at most half the point), so travel sitting on the
+    // point cannot chatter
+    const uint8_t ap = actuation->actuation_point;
+    const uint8_t hysteresis = (uint8_t)M_MIN(6, ap / 2);
+    key_matrix[i].key_dir = KEY_DIR_INACTIVE;
+    key_matrix[i].is_pressed = key_matrix[i].is_pressed && hysteresis
+                                   ? key_matrix[i].distance > ap - hysteresis
+                                   : key_matrix[i].distance >= ap;
+  } else {
+    // Rapid Trigger. Every point is reached at exactly its distance (the
+    // same >= as a plain key's actuation point): the first press at the
+    // actuation point, a let-go after rising rt_up, a re-press after going
+    // down rt_down, and the reset below the actuation point (Continuous: at
+    // the very top)
+    const uint8_t d = key_matrix[i].distance;
+    const bool at_reset = actuation->continuous
+                              ? d == 0
+                              : d < actuation->actuation_point;
+    const uint8_t rt_up =
+        actuation->rt_up == 0 ? actuation->rt_down : actuation->rt_up;
+
+    switch (key_matrix[i].key_dir) {
+    case KEY_DIR_INACTIVE:
+      if (d >= actuation->actuation_point && d > 0) {
+        // Pressed down past actuation point
+        key_matrix[i].extremum = key_matrix[i].distance;
+        key_matrix[i].key_dir = KEY_DIR_DOWN;
+        key_matrix[i].is_pressed = true;
+      } else
+        // Not pressed. A press left by Intent Trigger, Ultra Click or Lowest
+        // point mode (or the plain key logic) when they were turned off under
+        // a held key ends here, not at the next full press.
+        key_matrix[i].is_pressed = false;
+      break;
+
+    case KEY_DIR_DOWN:
+      if (at_reset) {
+        // Released past reset point
+        key_matrix[i].extremum = key_matrix[i].distance;
+        key_matrix[i].key_dir = KEY_DIR_INACTIVE;
+        key_matrix[i].is_pressed = false;
+      } else if (key_matrix[i].distance + rt_up <= key_matrix[i].extremum) {
+        // Released by Rapid Trigger
+        key_matrix[i].extremum = key_matrix[i].distance;
+        key_matrix[i].key_dir = KEY_DIR_UP;
+        key_matrix[i].is_pressed = false;
+      } else if (key_matrix[i].distance > key_matrix[i].extremum)
+        // Pressed down further
+        key_matrix[i].extremum = key_matrix[i].distance;
+      break;
+
+    case KEY_DIR_UP:
+      if (at_reset) {
+        // Released past reset point
+        key_matrix[i].extremum = key_matrix[i].distance;
+        key_matrix[i].key_dir = KEY_DIR_INACTIVE;
+        key_matrix[i].is_pressed = false;
+      } else if (key_matrix[i].extremum + actuation->rt_down <=
+                 key_matrix[i].distance) {
+        // Pressed by Rapid Trigger
+        key_matrix[i].extremum = key_matrix[i].distance;
+        key_matrix[i].key_dir = KEY_DIR_DOWN;
+        key_matrix[i].is_pressed = true;
+      } else if (key_matrix[i].distance < key_matrix[i].extremum)
+        // Released further
+        key_matrix[i].extremum = key_matrix[i].distance;
+      break;
+
+    default:
+      break;
+    }
+  }
+#if defined(SOUL_SETTINGS_OFFSET)
+  if (soul_kp.running && key_matrix[i].is_pressed != was_pressed)
+    kp_logical(&soul_kp, (uint8_t)i, key_matrix[i].is_pressed,
+               intent && intent_state[i].by_intent, now_us);
+  // Neighbour shadow, per-key noise, the misclick key (reading before the
+  // filter = filtered + err)
+  soul_scan_key(i, (uint16_t)((int32_t)key_matrix[i].adc_filtered + err),
+                raw_distance, was_pressed, intent, now_us);
+#endif
+}
+
+#if defined(ANALOG_HAS_COLUMN_SEQ)
+// Work on each column as soon as the ADC has converted it, instead of on
+// the whole frame after the last column: every key is looked at about half a
+// frame sooner on average, and no key waits for the columns after its own.
+
+#define MATRIX_MAX_COLUMNS 16
+// Columns, 0 = whole frames only
+static uint8_t col_count;
+// Keys by column: those of column c are col_keys[col_start[c]] up to
+// col_keys[col_start[c + 1] - 1]
+static uint8_t col_keys[NUM_KEYS];
+static uint8_t col_start[MATRIX_MAX_COLUMNS + 1];
+// Conversion count of each column last worked on
+static uint32_t col_seen[MATRIX_MAX_COLUMNS];
+// The column that comes next
+static uint8_t col_next;
+// The driver has delivered columns (until then, whole frames)
+static bool col_live;
+#endif
+
+/**
+ * @brief Set up the work by column (if the ADC driver can tell columns
+ * apart), starting from the readings there are now
+ */
+static void matrix_columns_init(void) {
+#if defined(ANALOG_HAS_COLUMN_SEQ)
+  col_count = 0;
+  col_live = false;
+  col_next = 0;
+  const uint32_t n = analog_num_columns();
+  if (n == 0 || n > MATRIX_MAX_COLUMNS)
+    return;
+  // Every key in exactly one column, or whole frames
+  bitmap_t seen[M_DIV_CEIL(NUM_KEYS, 32)] = {0};
+  uint8_t keys[NUM_KEYS];
+  uint32_t total = 0;
+  for (uint32_t c = 0; c < n; c++) {
+    col_start[c] = (uint8_t)total;
+    const uint32_t k = analog_column_keys(c, keys);
+    for (uint32_t j = 0; j < k; j++) {
+      if (keys[j] >= NUM_KEYS || bitmap_get(seen, keys[j]) || total >= NUM_KEYS)
+        return;
+      bitmap_set(seen, keys[j], true);
+      col_keys[total++] = keys[j];
+    }
+    col_seen[c] = analog_column_seq(c);
+  }
+  if (total != NUM_KEYS)
+    return;
+  col_start[n] = (uint8_t)total;
+  col_count = (uint8_t)n;
+#endif
+}
+
+#if defined(ANALOG_HAS_COLUMN_SEQ)
+/**
+ * @brief Work on the columns converted since the last call, in order
+ *
+ * @return Whether there was a new column
+ */
+static bool matrix_scan_columns(void) {
+  bool any = false;
+#if defined(SOUL_SETTINGS_OFFSET)
+  const bool lowest = soul_lowest_on();
+  const uint32_t per_us = F_CPU / 1000000;
+#else
+  const bool lowest = false;
+#endif
+  if (analog_column_seq(col_next) - col_seen[col_next] >= 2) {
+    // The main loop fell a frame or more behind (a flash erase, USB): start
+    // after the newest column, so the columns go in the order they were read
+    const uint32_t now = board_cycle_count();
+    uint32_t newest = col_next, newest_age = UINT32_MAX;
+    for (uint32_t c = 0; c < col_count; c++) {
+      const uint32_t age = now - analog_column_cycles(c);
+      if (age < newest_age) {
+        newest_age = age;
+        newest = c;
+      }
+    }
+    col_next = (uint8_t)(newest + 1 == col_count ? 0 : newest + 1);
+  }
+  // At most one frame: a column converted twice since is still worked on
+  // once, with its newest readings
+  for (uint32_t n = 0; n < col_count; n++) {
+    const uint32_t c = col_next;
+    const uint32_t seq = analog_column_seq(c);
+    if (seq == col_seen[c])
+      break;
+    col_seen[c] = seq;
+    any = true;
+    if (c == 0)
+      matrix_frame_begin();
+    uint32_t now_us = 0;
+#if defined(SOUL_SETTINGS_OFFSET)
+    // Intent Trigger speeds use when the column was read, not when the main
+    // loop got to it (the lighting or USB can hold it up)
+    now_us = soul_now_us();
+    const uint32_t age_us =
+        (board_cycle_count() - analog_column_cycles(c)) / per_us;
+    if (age_us < MATRIX_COLUMN_MAX_AGE_US)
+      now_us -= age_us;
+#endif
+    for (uint32_t j = col_start[c]; j < col_start[c + 1]; j++)
+      matrix_scan_key(col_keys[j], now_us, lowest);
+    if (c == col_count - 1u)
+      matrix_frame_end();
+    col_next = (uint8_t)(c + 1 == col_count ? 0 : c + 1);
+  }
+  return any;
+}
+#endif
+
 bool matrix_scan(void) {
+#if defined(ANALOG_HAS_COLUMN_SEQ)
+  if (col_count) {
+    if (matrix_scan_columns()) {
+      col_live = true;
+      return true;
+    }
+    if (col_live)
+      return false;
+    // No column has come in yet (or the driver only counts frames): whole
+    // frames until one does
+  }
+#endif
   // Nothing new from the ADC: the keys keep their state, and everything timed
   // from the key travel (filter, Rapid Trigger, Intent Trigger speeds) only
   // sees real frames, whatever the speed of the main loop
   if (!matrix_take_frame())
     return false;
-  const uint32_t now_ms = timer_read();
 
+  matrix_frame_begin();
 #if defined(SOUL_SETTINGS_OFFSET)
   const uint32_t now_us = soul_now_us();
-  soul_bump_begin(&soul_bump, now_us);
   // Lowest point mode: every key plays with what it has learned
   const bool lowest = soul_lowest_on();
-  bool lp_active = false;
+#else
+  const uint32_t now_us = 0;
+  const bool lowest = false;
 #endif
-  for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    const int32_t err = matrix_filter(i, matrix_analog_read(i));
-    const actuation_t *actuation = &CURRENT_PROFILE.actuation_map[i];
-
-    matrix_learn_bottom_out(i, err);
-
-    key_matrix[i].distance =
-        adc_to_distance(key_matrix[i].adc_filtered,
-                        key_matrix[i].adc_rest_value,
-                        key_matrix[i].adc_bottom_out_value);
-
-#if defined(SOUL_SETTINGS_OFFSET)
-    const soul_key_t *soul = SOUL_KEY(i);
-    const bool was_pressed = key_matrix[i].is_pressed;
-    const uint8_t raw_distance = key_matrix[i].distance;
-    // The firm point: the key's actuation point, or in Lowest point mode the
-    // learned one (never later than the actuation point)
-    uint8_t firm = actuation->actuation_point;
-    soul_key_t lp_key;
-    // Dynamic Keystroke turns Rapid Trigger off while the key is down; that
-    // must leave Lowest point and Intent Trigger alone (only the Rapid Trigger
-    // part goes), or the key flips between the two and chatters
-    const bool rt_off = bitmap_get(rapid_trigger_disabled, i);
-    const bool lp = lowest;
-    if (lp) {
-      lp_effective(soul, &soul_lp_learned[i], actuation->actuation_point,
-                   &lp_key, &firm);
-      soul = &lp_key;
-    }
-    // Key Print reads the travel before the dead zones (it learns the rest
-    // wobble from it)
-    if (soul_kp.running && (soul->flags & SOUL_KEY_PRINT))
-      kp_feed(&soul_kp, (uint8_t)i, raw_distance, now_us);
-    key_matrix[i].distance = soul_dead_zone(soul, key_matrix[i].distance);
-
-    const bool intent = soul_intent_on(soul);
-    if (!intent && (intent_state[i].phase != INTENT_IDLE ||
-                    intent_state[i].run || intent_state[i].speed.count)) {
-      // Intent Trigger was turned off: start clean next time (no old speed
-      // samples or fast run carried over)
-      intent_state[i] = (intent_state_t){0};
-    }
-    if (intent) {
-      // Intent Trigger / Ultra Click decide the press for this key. The key's
-      // actuation point is the firm point. If the key also has Rapid Trigger
-      // on, its distances decide let-go and re-press once the key is down,
-      // with its Continuous setting. The speed comes from the travel before
-      // the dead zones. The result is an ordinary key press, so SOCD (Null
-      // Bind), Key Print and everything after it see it like any other.
-      key_matrix[i].key_dir = KEY_DIR_INACTIVE;
-      key_matrix[i].is_pressed = intent_step_rt(
-          &intent_state[i], soul, firm, rt_off ? 0 : actuation->rt_down,
-          actuation->rt_up, actuation->continuous, key_matrix[i].distance,
-          raw_distance, now_us, soul_bump.active);
-      soul_bump_note(&soul_bump, &intent_state[i]);
-      if (lp) {
-        if (lp_feed(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
-                    actuation->actuation_point, &intent_state[i], now_us))
-          soul_lp_dirty = true;
-        // Playing: a key down or moving down fast (a key at rest with a
-        // stroke left open does not hold back the save)
-        lp_active |= intent_state[i].pressed || intent_state[i].run > 0;
-      }
-    } else
-#endif
-    if (bitmap_get(rapid_trigger_disabled, i) | (actuation->rt_down == 0)) {
-      // Plain key: presses at the actuation point, lets go a little above
-      // it (up to 6 units, at most half the point), so travel sitting on the
-      // point cannot chatter
-      const uint8_t ap = actuation->actuation_point;
-      const uint8_t hysteresis = (uint8_t)M_MIN(6, ap / 2);
-      key_matrix[i].key_dir = KEY_DIR_INACTIVE;
-      key_matrix[i].is_pressed =
-          key_matrix[i].is_pressed && hysteresis
-              ? key_matrix[i].distance > ap - hysteresis
-              : key_matrix[i].distance >= ap;
-    } else {
-      const uint8_t reset_point =
-          actuation->continuous ? 0 : actuation->actuation_point;
-      const uint8_t rt_up =
-          actuation->rt_up == 0 ? actuation->rt_down : actuation->rt_up;
-
-      switch (key_matrix[i].key_dir) {
-      case KEY_DIR_INACTIVE:
-        if (key_matrix[i].distance > actuation->actuation_point) {
-          // Pressed down past actuation point
-          key_matrix[i].extremum = key_matrix[i].distance;
-          key_matrix[i].key_dir = KEY_DIR_DOWN;
-          key_matrix[i].is_pressed = true;
-        }
-        break;
-
-      case KEY_DIR_DOWN:
-        if (key_matrix[i].distance <= reset_point) {
-          // Released past reset point
-          key_matrix[i].extremum = key_matrix[i].distance;
-          key_matrix[i].key_dir = KEY_DIR_INACTIVE;
-          key_matrix[i].is_pressed = false;
-        } else if (key_matrix[i].distance + rt_up < key_matrix[i].extremum) {
-          // Released by Rapid Trigger
-          key_matrix[i].extremum = key_matrix[i].distance;
-          key_matrix[i].key_dir = KEY_DIR_UP;
-          key_matrix[i].is_pressed = false;
-        } else if (key_matrix[i].distance > key_matrix[i].extremum)
-          // Pressed down further
-          key_matrix[i].extremum = key_matrix[i].distance;
-        break;
-
-      case KEY_DIR_UP:
-        if (key_matrix[i].distance <= reset_point) {
-          // Released past reset point
-          key_matrix[i].extremum = key_matrix[i].distance;
-          key_matrix[i].key_dir = KEY_DIR_INACTIVE;
-          key_matrix[i].is_pressed = false;
-        } else if (key_matrix[i].extremum + actuation->rt_down <
-                   key_matrix[i].distance) {
-          // Pressed by Rapid Trigger
-          key_matrix[i].extremum = key_matrix[i].distance;
-          key_matrix[i].key_dir = KEY_DIR_DOWN;
-          key_matrix[i].is_pressed = true;
-        } else if (key_matrix[i].distance < key_matrix[i].extremum)
-          // Released further
-          key_matrix[i].extremum = key_matrix[i].distance;
-        break;
-
-      default:
-        break;
-      }
-    }
-#if defined(SOUL_SETTINGS_OFFSET)
-    if (soul_kp.running && key_matrix[i].is_pressed != was_pressed)
-      kp_logical(&soul_kp, (uint8_t)i, key_matrix[i].is_pressed,
-                 intent && intent_state[i].by_intent, now_us);
-#endif
-  }
-#if defined(SOUL_SETTINGS_OFFSET)
-  soul_bump_end(&soul_bump, now_us);
-  soul_lp_task(now_us, lp_active);
-#endif
-  matrix_track(now_ms);
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    matrix_scan_key(i, now_us, lowest);
+  matrix_frame_end();
   return true;
 }
 

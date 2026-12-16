@@ -9,7 +9,9 @@ import { parseBlock } from "./boardpatch.mjs";
 // the Soul V1 firmware for that board (INFO says so, 0xCE hands the block back)
 // opts.at32: { numKeys, keymap, pairs, extra(out) } -> a pretend keyboard
 // running Soul AT32 (INFO byte 20 = 2; commands it does not know go to extra)
+// opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
 export function fakeKeyboard(opts = {}) {
+  const v208 = opts.fw !== "2.07";
   const blk = opts.block ? parseBlock(opts.block) : null;
   const a32 = opts.at32 || null;
   const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
@@ -27,7 +29,10 @@ export function fakeKeyboard(opts = {}) {
     nb: [...Array(P)].map(() => []), // SOCD pairs: {a, b, mode}
     bumpTrips: 0,
     lowest: 0, // bit per profile
-    tournament: 0,
+    tournament: 0, // 2.08: flags (1 on, 2 keep SOCD)
+    nguard: 0b1111, // neighbour guard, bit per profile (on out of the box)
+    lastEarly: 18, // the last key that fired early (made up: E)
+    statsT0: -1e9, // when the idle measurement started (0xD6 reset)
     learned: [...Array(N)].map((_, k) => ({ speed: 6 + (k % 5 === 0 ? 3 : 0), firm: 38 + (k % 9 === 0 ? 8 : 0), rest: k % 4 })),
     presses: [...Array(N)].map((_, k) => (k * 13) % 120), misclicks: [...Array(N)].map((_, k) => (k % 9 === 0 ? 3 : 0)),
     qstop: [...Array(P)].map(() => ({ mask: 0, ms: 40 })), qcount: 0,
@@ -102,15 +107,39 @@ export function fakeKeyboard(opts = {}) {
     return [a, b, changes & 255, changes >> 8, overlaps & 255, overlaps >> 8, ov, 0, 60, 0, socd];
   };
   // Live: a key or two moving now and then
+  // Q, W, E and A are brushed now and then (a slow, shallow dip that never
+  // fires), W and E sometimes stop just short of firing (a near miss).
+  // After a key-stats reset (Check my keys): 5 s still, then every key is
+  // pressed to the floor once in turn; key 50 only goes part of the way.
   const live = (k) => {
+    const ap = st.act[st.profile][k][0];
+    const since = now() - st.statsT0;
+    if (since >= 0 && since < 5000) return [(k * 3) % 2, 0];
+    const at = since - 5500 - k * 45;
+    if (since >= 5000 && since < 5500 + N * 45 + 400) {
+      const travel = at > 0 && at < 260 ? Math.round(Math.sin((at / 260) * Math.PI) * (k === 50 ? 170 : 255)) : 0;
+      return [travel, travel >= ap ? 1 : 0];
+    }
     const t = now() / 1000;
-    const phase = (t * (0.7 + (k % 5) * 0.13) + k * 0.37) % 6;
-    const travel = phase < 0.35 ? Math.round(Math.sin((phase / 0.35) * Math.PI) * 230) : (k * 3) % 3;
+    const pos = t * (0.7 + (k % 5) * 0.13) + k * 0.37, phase = pos % 6, cycle = Math.floor(pos / 6);
+    const brush = [16, 17, 18, 31].includes(k) && cycle % 3 === 1, near = (k === 17 || k === 18) && cycle % 3 === 2;
+    const peak = brush ? Math.round(ap * 0.4) : near ? Math.round(ap * 0.88) : 230;
+    const dur = brush ? 0.6 : 0.35;
+    const travel = phase < dur ? Math.round(Math.sin((phase / dur) * Math.PI) * peak) : (k * 3) % 3;
     const s = st.soul[st.profile][k];
-    const intentOn = s[0] & (FLAG.INTENT | FLAG.ULTRA);
+    const intentOn = s[0] & (FLAG.INTENT | FLAG.ULTRA) && !brush && !near;
     const point = s[0] & FLAG.ULTRA ? 6 : s[4];
-    const pressed = intentOn ? travel >= point && phase < 0.3 : travel >= st.act[st.profile][k][0];
-    return [travel, (pressed ? 1 : 0) | (pressed && intentOn ? 2 : 0) | (phase < 0.12 && travel > 4 ? 4 : 0)];
+    const pressed = intentOn ? travel >= point && phase < 0.3 : travel >= ap;
+    return [travel, (pressed ? 1 : 0) | (pressed && intentOn ? 2 : 0) | (phase < 0.12 && travel > 4 && !brush ? 4 : 0)];
+  };
+  // 2.08 key stats (made up): the bottom row is noisy (as with a moving
+  // lighting effect), Caps a little, key 23 (I) has a weak magnet
+  const keyStat = (k) => {
+    const rest = 1980 + ((k * 37) % 70), span = k === 23 ? 470 : 820 + ((k * 53) % 90) - 45;
+    const bottomRow = k >= 58 && N === 68;
+    const pp = bottomRow ? 14 + (k % 6) : k === 30 ? 8 : 3 + (k % 3);
+    const sd = bottomRow ? 22 + (k % 5) : k === 30 ? 12 : 4 + (k % 3);
+    return [rest & 255, rest >> 8, (rest - span) & 255, (rest - span) >> 8, pp, sd, Math.round(pp * 1.1), 0];
   };
 
   return async (out) => {
@@ -159,7 +188,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, v208 ? 1 : 0], 10);
         break;
       }
       case 0xce: { // board block
@@ -302,10 +331,40 @@ export function fakeKeyboard(opts = {}) {
         break;
       }
       case CMD.TOURNAMENT:
-        if (out[1] > 1 || (out[1] === 1 && out[2] > 1)) return refuse();
+        if (out[1] > 1 || (out[1] === 1 && out[2] > (v208 ? 3 : 1))) return refuse();
         if (out[1] === 1) st.tournament = out[2];
         r[1] = st.tournament;
         break;
+      case CMD.SET_PROFILE:
+        if (!v208 || out[1] >= P) return refuse();
+        st.profile = out[1]; r[1] = st.profile;
+        break;
+      case CMD.MISCLICK: {
+        if (!v208 || (out[1] !== 255 && out[1] >= N)) return refuse();
+        const k = out[1] === 255 ? st.lastEarly : out[1];
+        if (k === 255) { r[1] = 255; break; }
+        const l = st.learned[k];
+        st.learned[k] = { ...l, speed: Math.min(12, l.speed + 1), firm: Math.min(80, l.firm + 4) };
+        st.misclicks[k]++;
+        if (out[1] === 255) st.lastEarly = 255;
+        r[1] = k;
+        break;
+      }
+      case CMD.NEIGHBOUR:
+        if (!v208 || out[1] >= P || out[2] > 1 || out[3] > 1) return refuse();
+        if (out[2] === 1) st.nguard = out[3] ? st.nguard | (1 << out[1]) : st.nguard & ~(1 << out[1]);
+        r[1] = st.nguard;
+        break;
+      case CMD.KEY_STATS: {
+        if (!v208 || out[1] > 1) return refuse();
+        if (out[1] === 1) { st.statsT0 = now(); break; }
+        const off = out[2];
+        if (off >= N) return refuse();
+        const n = Math.min(7, N - off);
+        r[1] = n;
+        for (let i = 0; i < n; i++) r.set(keyStat(off + i), 2 + i * 8);
+        break;
+      }
       case CMD.UNFIRED: {
         const off = out[1];
         if (off >= N) return refuse();

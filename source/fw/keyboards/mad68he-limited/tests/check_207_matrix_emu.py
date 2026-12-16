@@ -37,6 +37,7 @@ _src = (_here / "check_soul_emu.py").read_text()
 exec(compile(_src[: _src.index("# 3. Intent Trigger")], str(_here / "check_soul_emu.py"), "exec"))
 
 FRAME_US = 650
+INIT = 740                  # keyboard.json initial_bottom_out_threshold (650 before 2.08)
 RECALIBRATE, SAVE_THRESHOLD = 4, 15
 LEVEL = [2000 + (k * 7) % 21 - 10 for k in range(N_KEYS)]     # rest levels, 1990..2010
 level = list(LEVEL)
@@ -134,7 +135,7 @@ level[:] = LEVEL
 set_time(20_000_000)
 recalibrate()
 assert [ks(k)[1] for k in range(N_KEYS)] == LEVEL, [ks(k)[1] for k in range(N_KEYS)]
-assert [ks(k)[2] - ks(k)[1] for k in range(N_KEYS)] == [650] * N_KEYS
+assert [ks(k)[2] - ks(k)[1] for k in range(N_KEYS)] == [INIT] * N_KEYS
 frames(20)
 L = LEVEL[K]
 move(K, L + 40, 2000)                              # slow approach from below
@@ -159,9 +160,13 @@ frames(30)
 level[K] = L + 400                                 # a fast press: a step of 400 counts
 frame()
 one = ks(K)[0] - L
+frame()
+two = ks(K)[0] - L
 level[K] = L
 frames(40)
-assert one >= 200, one
+# 2.08: the spike gate holds a jump from still back for one frame (it could
+# be a single wild reading), then lets it through
+assert one == 0 and two >= 200, (one, two)
 del b.calls[S["matrix_scan"]]                      # no new frame: no work
 before = bytes(b.uc.mem_read(S["key_matrix"], KS * N_KEYS))
 level[K] = L + 300
@@ -170,12 +175,13 @@ b.run(S["matrix_scan"], count=2_000_000, reset_sp=False)
 idle_ret = b.reg(UC_ARM_REG_R0) & 0xFF
 assert idle_ret == 0 and bytes(b.uc.mem_read(S["key_matrix"], KS * N_KEYS)) == before
 b.calls[S["matrix_scan"]] = b.next_frame
-assert frame() == 1 and ks(K)[0] > L
+assert frame() == 1 and frame() == 1 and ks(K)[0] > L
 level[K] = L
 frames(40)
 print(f"1 filter: a slow approach settles at +{up - L} (target +40) from below and +{down - L} (target +20) "
       f"from above (the old filter stopped up to 15 short from below); noise sd 2.0 raw -> "
-      f"{sd:.2f} filtered, mean off by {mean_err:+.2f}; a 400-count step is at {one} after one frame; "
+      f"{sd:.2f} filtered, mean off by {mean_err:+.2f}; a 400-count step is at {one} after one frame "
+      f"(spike gate) and {two} after two; "
       "no new frame -> matrix_scan returns false and changes nothing")
 
 # 2. rest drift: +6 counts over 2 minutes on 8 keys, noise 1 count, every key
@@ -217,7 +223,7 @@ H = next(k for k in range(N_KEYS) if LEVEL[k] < med - 3)
 level[H] = LEVEL[H] + 500
 set_time(20_000_000)
 recalibrate()
-assert ks(H)[1] == med and ks(H)[2] == med + 650, ks(H)
+assert ks(H)[1] == med and ks(H)[2] == med + INIT, ks(H)
 held = frames(80, watch=[H])
 assert H in held, "the held key is not pressed"
 move(H, LEVEL[H], 10)
@@ -250,24 +256,37 @@ recalibrate()
 assert all(ks(k)[1] == LEVEL[k] + 100 for k in HIGH), [ks(k)[1] for k in HIGH]
 print(f"3c {len(HIGH)} keys 100 above the rest (more than 8): every key keeps its own rest")
 
-# 4. bottom-out: the switch bottoms out 800 counts past rest; nothing saved
-# yet, so the travel starts at the initial 650
+# 4. bottom-out: the switch bottoms out 900 counts past rest; nothing saved
+# yet, so the travel starts at the initial threshold. 2.08: one press alone
+# teaches nothing; from the second press on each grows it by half the smaller
+# excess of the last two
+BOTTOM = 900
 b.restore(fresh)
 level[:] = LEVEL
 set_time(20_000_000)
 recalibrate()
 frames(20)
 R = ks(K)[1]
-move(K, R + 800, 30)
-frames(int(150_000 / FRAME_US))
-learned = ks(K)[2] - R
-move(K, R, 20)
-frames(60)
-assert 792 <= learned <= 800, learned
-move(K, R + 800, 5)                                # slam: 100 counts of overshoot for 2 ms
-level[K] = R + 900
+
+
+def full_press(k, to, hold_ms=150):
+    rest = ks(k)[1]
+    move(k, rest + to, 30)
+    frames(int(hold_ms * 1000 / FRAME_US))
+    move(k, rest, 20)
+    frames(60)
+    return ks(k)[2] - ks(k)[1]
+
+
+first = full_press(K, BOTTOM)
+assert first == INIT, first
+spans = [full_press(K, BOTTOM) for _ in range(8)]
+learned = spans[-1]
+assert spans[0] == INIT + (BOTTOM - INIT) // 2 and BOTTOM - 8 <= learned <= BOTTOM, spans
+move(K, R + BOTTOM, 5)                             # slam: 100 counts of overshoot for 2 ms
+level[K] = R + BOTTOM + 100
 frames(3)
-level[K] = R + 800
+level[K] = R + BOTTOM
 frames(int(30_000 / FRAME_US))
 full = ks(K)[3]
 move(K, R, 5)
@@ -275,8 +294,9 @@ frames(60)
 after = ks(K)[2] - R
 assert after - learned <= 2 and full == 255, (learned, after, full)
 t_release = T_US[0]
-print(f"4 bottom-out: a held full press (800 counts) learned {learned} (from 650); a slam with "
-      f"100 counts of overshoot for 2 ms -> {after} (the old code took the peak: 900); full press reads {full}")
+print(f"4 bottom-out: one full press ({BOTTOM} counts) leaves the initial {INIT}; the presses after "
+      f"it learn {spans} (half way each); a slam with 100 counts of overshoot for 2 ms -> {after}; "
+      f"full press reads {full}")
 
 # 5. automatic save once idle for 30 s (no key pressed), one frame per 100 ms
 b.flash_writes.clear()
@@ -290,10 +310,9 @@ assert thr[K] == learned and all(t == 0 for i, t in enumerate(thr) if i != K), (
 assert b.flash_writes and all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 K2 = 21
 R2 = ks(K2)[1]
-move(K2, R2 + 760, 30)
-frames(int(150_000 / FRAME_US))
-learned2 = ks(K2)[2] - R2
-move(K2, R2, 20)
+full_press(K2, 860)
+learned2 = full_press(K2, 860)
+assert learned2 == INIT + 60, learned2
 t2 = T_US[0]
 while T_US[0] - t2 < 40_000_000:
     frame(500_000)
@@ -308,7 +327,7 @@ print(f"5 save: threshold {learned} of key {K} saved after 30 s with no key pres
 # (0x04, 500 ms) resets them; nothing pressed afterwards
 recalibrate()
 assert ks(K)[1] == LEVEL[K] and ks(K)[2] == LEVEL[K] + learned, ks(K)
-assert ks(K2)[2] == ks(K2)[1] + learned2 and ks(0)[2] == ks(0)[1] + 650
+assert ks(K2)[2] == ks(K2)[1] + learned2 and ks(0)[2] == ks(0)[1] + INIT
 frames(30)
 b.calls[S["analog_task"]] = cal_tick
 b.uc.mem_write(CMD_BUF, bytes([RECALIBRATE]).ljust(64, b"\0"))
@@ -317,13 +336,13 @@ b.run(S["command_task"], count=100_000_000)
 b.uc.mem_write(S["command_response_pending"], b"\0")
 del b.calls[S["analog_task"]]
 assert saved_thresholds() == [0] * N_KEYS
-assert all(ks(k)[1] == LEVEL[k] and ks(k)[2] == LEVEL[k] + 650 and not ks(k)[4] and ks(k)[3] == 0
+assert all(ks(k)[1] == LEVEL[k] and ks(k)[2] == LEVEL[k] + INIT and not ks(k)[4] and ks(k)[3] == 0
            for k in range(N_KEYS)), [ks(k) for k in range(3)]
 fired = move(K, LEVEL[K] + 600, 20, watch=[K])
 assert K in fired
 move(K, LEVEL[K], 20)
 frames(60)
 assert not ks(K)[4]
-print(f"6 recalibrate: a reboot calibration keeps the saved thresholds ({learned}, {learned2}; others 650); "
+print(f"6 recalibrate: a reboot calibration keeps the saved thresholds ({learned}, {learned2}; others {INIT}); "
       "the 0x04 command clears them, every key at its rest, nothing pressed, keys press again")
 print("all ok")

@@ -5,6 +5,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 const { openCatcher } = require("./catcher");
+const { registerWatcherIpc } = require("./watcher");
 
 const WEB = path.join(__dirname, "web");
 const ORIGIN = "app://soul";
@@ -61,6 +62,11 @@ app.whenReady().then(() => {
   createWindow();
 });
 app.on("window-all-closed", () => app.quit());
+
+// Game watcher (off until the page turns it on): the name of the program in
+// front, so the page can switch profile and Tournament mode per game
+const gameWatcher = registerWatcherIpc(ipcMain, () => mainWin);
+app.on("will-quit", () => gameWatcher.stop());
 
 // The bundled firmware file (path inside web/, checked to stay inside it)
 ipcMain.handle("read-bundled", (e, rel) => {

@@ -47,7 +47,9 @@ typedef struct {
   uint8_t key;
   // Keycode associated with the action
   uint8_t keycode;
-  // Number of matrix scans to wait before executing the action
+  // Milliseconds to wait before executing the action (set by
+  // `deferred_action_push`: 0 for a press or a tap, which run at the end of
+  // the layout pass, the tick rate for a release)
   uint8_t ticks;
 } deferred_action_t;
 

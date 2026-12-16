@@ -80,7 +80,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   if (process.env.SHOT) { await page.locator("#dnabox").scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT + "-print.png", fullPage: true }); }
 
   // Tournament mode (2.07)
-  ok(/Soul firmware 2\.07/.test(await page.$eval("#devfw", (e) => e.textContent)), "device pill says firmware 2.07");
+  ok(/Soul firmware 2\.0[78]/.test(await page.$eval("#devfw", (e) => e.textContent)), "device pill says firmware 2.07");
   ok(/Tournament mode\s*off/.test(await onnow()), "On the keyboard now: Tournament mode off");
   await page.click('.tabs button[data-tab="game"]');
   ok(await page.isVisible("#tmbox") && !(await page.isDisabled("#tmon")) && !(await page.isVisible("#tmold")), "Tournament mode switch on the Game keys tab");

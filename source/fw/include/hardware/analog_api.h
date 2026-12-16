@@ -135,3 +135,47 @@ uint32_t analog_frame_count(void);
  */
 uint32_t analog_frame_cycles(void);
 #endif
+
+#if defined(ANALOG_HAS_COLUMN_SEQ)
+/**
+ * @brief Number of multiplexer columns the matrix can work on one at a time
+ *
+ * Each column's keys get new readings together, once per frame. 0 when the
+ * driver cannot tell (no multiplexer, or raw inputs read with every column):
+ * the matrix then works on whole frames.
+ *
+ * @return Number of columns
+ */
+uint32_t analog_num_columns(void);
+
+/**
+ * @brief The keys read in a column
+ *
+ * @param column Column index
+ * @param keys Filled with the key indices (at most `NUM_KEYS`)
+ *
+ * @return Number of keys written
+ */
+uint32_t analog_column_keys(uint32_t column, uint8_t *keys);
+
+/**
+ * @brief How many times a column has been converted (wraps around)
+ *
+ * The ADC interrupt counts it up right after the column's readings are in
+ * `analog_read`.
+ *
+ * @param column Column index
+ *
+ * @return Conversion count
+ */
+uint32_t analog_column_seq(uint32_t column);
+
+/**
+ * @brief When a column was last converted
+ *
+ * @param column Column index
+ *
+ * @return `board_cycle_count()` when its readings went in
+ */
+uint32_t analog_column_cycles(uint32_t column);
+#endif

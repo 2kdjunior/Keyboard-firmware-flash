@@ -27,6 +27,9 @@
 
 // The ADC interrupt counts finished frames (`analog_frame_count`)
 #define ANALOG_HAS_FRAME_COUNT 1
+// ... and finished multiplexer columns (`analog_column_seq`), so the matrix
+// can work on each column as soon as it is converted
+#define ANALOG_HAS_COLUMN_SEQ 1
 
 #if !defined(ADC_OVERSAMPLE)
 // Conversions per multiplexer input per select state, averaged (stock takes 3

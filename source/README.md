@@ -5,7 +5,8 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 
 | | |
 |---|---|
-| `Soul68HE-v2.07.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `Soul68HE-v2.08.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `docs/CHANGES-2.08.md` | what firmware 2.08 / Soul HE 2.13.0 changed (neighbour guard, new learner, faster scanning, new look) |
 | `docs/CHANGES-2.07.md` | what firmware 2.07 fixed and added (Tournament mode) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
@@ -109,6 +110,9 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
   sends a key 2-8 times), and Full press adds a key (Sprint / Crouch: libhmk Dynamic
   Keystroke). Counter-Strike 2 kicks players for this kind of automation on official
   servers (Valve, August 2024).
+- **Neighbour guard and misclick key** (2.08): a key can't fire early while the key next
+  to it is moving much faster and deeper (never between W A S D or SOCD pairs); the
+  MISCLICK key makes the key that just fired early one step stricter.
 - **Tournament mode** (2.07, Game keys tab, or a TOURNAMENT key on the keymap): one
   switch for the whole keyboard. SOCD, Full press and macro keys act as plain keys and
   Quick Stop / Multi-tap stop, so every key sends only its own press; Rapid Trigger,
@@ -135,14 +139,14 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
     sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
     # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
     python3 build.py -k mad68he-limited
-    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.07.bin
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.08.bin
     make -C core test
     pip install unicorn==2.1.1
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin
     python3 fw/keyboards/mad68he-limited/tests/check_mad68_emu.py build/mad68he-limited/firmware.elf
     python3 fw/keyboards/mad68he-limited/tests/check_soul_emu.py build/mad68he-limited/firmware.elf
     python3 fw/keyboards/mad68he-limited/tests/check_206_emu.py build/mad68he-limited/firmware.elf
-    for t in 207_keys 207_matrix 207_store 207_tournament; do python3 fw/keyboards/mad68he-limited/tests/check_${t}_emu.py build/mad68he-limited/firmware.elf; done
+    for t in 207_keys 207_matrix 207_store 207_tournament 208_keys 208_matrix 208_misclick; do python3 fw/keyboards/mad68he-limited/tests/check_${t}_emu.py build/mad68he-limited/firmware.elf; done
     node app/tests/protocol_vs_firmware.mjs build/mad68he-limited/firmware.elf
     # auto-build (Soul V1): every key count, then the checks
     tools/build_v1_variants.sh

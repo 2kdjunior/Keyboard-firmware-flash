@@ -52,6 +52,20 @@
 #define MATRIX_FRAME_EMA_FAST_DELTA 24
 #endif
 
+#if !defined(MATRIX_SPIKE_DELTA)
+// Spike gate: a raw reading more than this many ADC counts off the straight
+// line through the key's last two readings is replaced by the median of the
+// last three (a single wild reading never reaches the filter). Smooth key
+// travel at any speed passes with no delay.
+#define MATRIX_SPIKE_DELTA 16
+#endif
+
+#if !defined(MATRIX_COLUMN_MAX_AGE_US)
+// Work by column: a column's readings are taken as read when the ADC
+// converted them, unless that was this long ago or more (then: now)
+#define MATRIX_COLUMN_MAX_AGE_US 5000
+#endif
+
 #if !defined(MATRIX_CALIBRATION_EPSILON)
 // Minimum change in ADC values required to update the calibration values. This
 // is used to mitigate the inconsistency of the Hall effect sensors.
@@ -115,30 +129,21 @@
 #define MATRIX_REST_TRACK_UP_LIMIT 10
 #endif
 
-#if !defined(MATRIX_REST_TRACK_DOWN_LIMIT)
-// How far (ADC counts) the rest value may move down from its boot value
-#define MATRIX_REST_TRACK_DOWN_LIMIT 200
-#endif
-
 //--------------------------------------------------------------------+
 // Bottom-out calibration
 //--------------------------------------------------------------------+
 
 #if !defined(MATRIX_BOTTOM_OUT_SETTLE_FRAMES)
-// The bottom-out value only grows from a settled reading: the filtered value
+// The bottom-out value only grows from settled readings: the filtered value
 // at least `MATRIX_CALIBRATION_EPSILON` past it and the raw reading within
 // `MATRIX_BOTTOM_OUT_SETTLE_DELTA` counts of the filtered value for this many
-// frames in a row. Each time, it moves 1/2^`MATRIX_BOTTOM_OUT_STEP_SHIFT` of
-// the way, so one slam (a short overshoot) cannot shrink the travel.
+// frames in a row, on two presses (see matrix.c), so one slam (a short
+// overshoot) or one odd press cannot change the travel.
 #define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 8
 #endif
 
 #if !defined(MATRIX_BOTTOM_OUT_SETTLE_DELTA)
 #define MATRIX_BOTTOM_OUT_SETTLE_DELTA 6
-#endif
-
-#if !defined(MATRIX_BOTTOM_OUT_STEP_SHIFT)
-#define MATRIX_BOTTOM_OUT_STEP_SHIFT 2
 #endif
 
 #if !defined(MATRIX_MIN_SAVED_THRESHOLD)

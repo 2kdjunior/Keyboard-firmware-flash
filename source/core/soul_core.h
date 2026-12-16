@@ -95,7 +95,16 @@ uint8_t soul_dead_zone(const soul_key_t *k, uint8_t distance);
 // Speed tracker (shared by Intent Trigger and Key Print)
 //--------------------------------------------------------------------+
 
-#define SOUL_SPEED_WINDOW 4
+// Samples kept. The speed is taken over a fixed time (SOUL_SPEED_SPAN_US),
+// not a fixed number of samples, so a faster scan does not shorten it (a
+// shorter window lets sensor noise look like a fast press: 0 false presses
+// with 4 samples at 650 us frames, 79 at 325 us frames, latency.md exp7)
+#define SOUL_SPEED_WINDOW 8
+// Speed = newest sample minus the newest one at least this old (the oldest
+// kept when none is that old yet). 3 frames (1.95 ms) at the board's real
+// ~1.55 kHz scan, as in 2.07; 3 samples (1.5 ms) at 2 kHz, also as before;
+// 5-6 samples at 3-4 kHz instead of 3
+#define SOUL_SPEED_SPAN_US 1500u
 // Samples closer together than this are not stored (the last speed is
 // returned), so a main loop that runs much faster than the ADC refresh does
 // not fill the window with copies of one reading
@@ -124,9 +133,13 @@ typedef enum {
   INTENT_LIFTED,
 } intent_phase_t;
 
-// A fast press must be over the speed limit on this many samples in a row
-// (about 0.5 ms), so one noisy reading cannot fire a key
+// A fast press must be over the speed limit on at least this many samples in
+// a row, so one noisy reading can never fire a key
 #define INTENT_RUN 2
+// ... and for at least this long (time, not readings: 2 samples at 2 kHz or
+// at the real ~1.55 kHz scan, 3 at 4 kHz, so a faster scan does not confirm
+// sooner). 20 us under 0.5 ms so clock jitter at 2 kHz cannot add a sample.
+#define INTENT_CONFIRM_US 480u
 
 typedef struct {
   soul_speed_t speed;
@@ -134,9 +147,13 @@ typedef struct {
   uint8_t extremum;
   uint8_t run;  // samples in a row over the speed limit
   uint8_t seen; // last speed sample looked at
+  uint32_t run_us; // when the run of samples over the limit started
   bool pressed;
   bool fast;      // moving down fast, not pressed yet (for the bump guard)
   bool by_intent; // the current press fired at the intent point
+  // This step the key was moving down fast, not pressed, while `block` held
+  // early fires back (neighbour shadow or bump guard)
+  bool held_back;
   // After a let-go: the key has sat still under the intent point since
   // still_us (it goes back to idle after INTENT_REARM_US)
   bool still;
@@ -177,6 +194,12 @@ bool intent_step_rt(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                     uint8_t rt_down, uint8_t rt_up, bool continuous,
                     uint8_t distance, uint8_t raw, uint32_t now_us,
                     bool block);
+// The same with the confirmation time given (intent_step_rt uses
+// INTENT_CONFIRM_US; Lowest point mode's strictest steps wait longer)
+bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
+                     uint8_t rt_down, uint8_t rt_up, bool continuous,
+                     uint8_t distance, uint8_t raw, uint32_t now_us,
+                     bool block, uint32_t confirm_us);
 
 //--------------------------------------------------------------------+
 // Bump guard: many keys moving fast at once = the board was knocked
@@ -198,10 +221,115 @@ typedef struct {
   uint16_t trips; // times it has tripped since boot (shown in the app)
 } soul_bump_t;
 
-// Once per scan: begin, note every Intent Trigger key after its step, end
+// Once per scan: begin, note every Intent Trigger key after its step (not a
+// key the neighbour shadow held back: that one is moving because a
+// neighbour is pressed, not because the board was knocked), end
 void soul_bump_begin(soul_bump_t *b, uint32_t now_us);
 void soul_bump_note(soul_bump_t *b, const intent_state_t *st);
 void soul_bump_end(soul_bump_t *b, uint32_t now_us);
+
+//--------------------------------------------------------------------+
+// Neighbour shadow (2.08): a key may not fire early (Intent Trigger, Ultra
+// Click, Lowest point) while a neighbouring key is much deeper and much
+// faster than it. That is a finger pulled along by the one next to it, or
+// the side of a keycap: the pressed key is the real press. The shadowed key
+// still fires at its firm point. It costs nothing while no neighbour moves;
+// the shadow lifts as soon as the neighbour stops (bottomed out or held), so
+// a held W never holds D back. In the misclick simulation it stopped every
+// sympathetic fire (452 of 4,000 -> 0) for +0.14 ms on average in real
+// two-key chords (misclicks.md 3.3).
+//
+// Neighbours: keys whose caps touch in a row or overlap the row above or
+// below, at most SOUL_NB_MAX each (nearest first), always both ways.
+//--------------------------------------------------------------------+
+
+#define SOUL_NB_MAX 8
+#define SOUL_NB_NONE 255
+// N shadows K when N is at least this many times as fast as K (K counted at
+// least SOUL_SHADOW_FLOOR) and at least this many times as deep plus the
+// margin (noise at rest)
+#define SOUL_SHADOW_RATIO 3
+#define SOUL_SHADOW_FLOOR 16 // units/ms x16 = 1 unit/ms
+#define SOUL_SHADOW_MARGIN 4
+
+typedef uint8_t soul_nb_t[SOUL_NB_MAX];
+
+// Build the table from key positions in quarter keys: x (left edge), width
+// and row of each key. A key with width 0 has no position (no neighbours).
+// Returns the number of keys that got at least one neighbour.
+uint32_t soul_nb_build(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
+                       const uint8_t *w4, const uint8_t *row,
+                       uint32_t stride);
+
+// The rule on its own: does a neighbour at travel dn / speed vn shadow a key
+// at travel dk / speed vk (raw travel, speed in units/ms x16)?
+bool soul_shadow_rule(uint8_t dk, int32_t vk, uint8_t dn, int32_t vn);
+
+typedef struct {
+  uint8_t d[SOUL_NUM_KEYS];   // raw travel at the last scan
+  int16_t v[SOUL_NUM_KEYS];   // speed at the last scan, units/ms x16
+  uint8_t on[(SOUL_NUM_KEYS + 7) / 8]; // shadowed this scan
+  uint32_t t_prev, t_now;     // the last two scans (for keys with no speed)
+  uint32_t held_back;         // early fires held back since power-up
+} soul_shadow_t;
+
+// Never between these two keys (a SOCD pair, the movement keys...): may be
+// NULL
+typedef bool (*soul_shadow_exempt_t)(uint8_t a, uint8_t b);
+
+// Start of a scan: work out which keys are shadowed from the last scan's
+// travel and speed. With nb NULL nothing is shadowed.
+void soul_shadow_begin(soul_shadow_t *sh, const soul_nb_t *nb, uint32_t n,
+                       soul_shadow_exempt_t exempt, uint32_t now_us);
+static inline bool soul_shadowed(const soul_shadow_t *sh, uint32_t key) {
+  return key < SOUL_NUM_KEYS && ((uint32_t)sh->on[key / 8] >> (key % 8) & 1u);
+}
+// After a key's step: its raw travel and speed (units/ms x16), or
+// SOUL_SPEED_UNKNOWN for a key without a speed tracker (taken from the
+// change since the last scan)
+#define SOUL_SPEED_UNKNOWN INT32_MIN
+void soul_shadow_note(soul_shadow_t *sh, uint32_t key, uint8_t raw,
+                      int32_t speed);
+
+//--------------------------------------------------------------------+
+// Per-key sensor noise (2.08). Idle = not pressed, under
+// SOUL_NOISE_IDLE_MAX and no stroke (deeper than that, or pressed) for
+// SOUL_NOISE_SETTLE_US before and after: the spread of the key's raw sensor
+// reading then.
+// Also the deepest travel of a movement that went back to rest without
+// pressing the key (brushes, resting fingers, noise). O(1) per scan. The
+// idle measurement covers the first 65,535 idle readings after a reset
+// (about 42 s at the real scan rate); the deepest travel keeps going.
+//--------------------------------------------------------------------+
+
+#define SOUL_NOISE_IDLE_MAX 20      // about 0.3 mm
+#define SOUL_NOISE_REST 2           // back at rest: a movement is over
+#define SOUL_NOISE_SETTLE_US 50000u // after a stroke or press
+
+typedef struct {
+  uint16_t ref;   // first idle reading (sums are kept around it)
+  uint16_t lo, hi;
+  uint16_t n;
+  int32_t sum;
+  uint32_t sum_sq;
+  // Idle readings of the last SOUL_NOISE_SETTLE_US, counted only once that
+  // time has passed with no stroke (the start of a slow press is not noise)
+  uint16_t p_lo, p_hi, p_n, p_ms;
+  int32_t p_sum;
+  uint32_t p_sum_sq;
+  uint16_t busy_ms; // (now_us >> 10) when it last was not idle
+  uint8_t deep;     // deepest unpressed movement
+  uint8_t cur;      // deepest travel of the movement going on now
+  bool pressed_now; // the movement going on now pressed the key
+} soul_noise_t;
+
+void soul_noise_reset(soul_noise_t *z);
+void soul_noise_feed(soul_noise_t *z, uint16_t adc, uint8_t raw, bool pressed,
+                     uint32_t now_us);
+// Idle peak-to-peak (ADC counts, capped at 255) and standard deviation x10
+// (capped at 255); both 0 before any idle reading
+uint8_t soul_noise_p2p(const soul_noise_t *z);
+uint8_t soul_noise_sd10(const soul_noise_t *z);
 
 //--------------------------------------------------------------------+
 // Key Print
@@ -358,36 +486,61 @@ bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out);
 // its own while you play, so there is nothing to set per key. It works like a
 // thermostat on the rate of misclicks, in small, even steps:
 //   - a press that fires at the lowest point, stays shallow (under 0.6 mm and
-//     well above how deep you usually press) and was only just fast enough to
-//     fire is a misclick; so is a slow press that fires at the firm point and
-//     goes barely past it. A press held over LP_HOLD_US is never a misclick.
+//     well above how deep you usually press) and was only just fast enough
+//     (its fastest moment under twice the limit) is a misclick; so is a slow
+//     press that fires at the firm point and goes barely past it. A fast
+//     press held LP_HOLD_US (40 ms) or longer is never a misclick (a slow
+//     one: LP_HOLD_FIRM_US, 150 ms): a brush has
+//     almost no hold, a quick tap you meant does (2.07 used 150 ms and the
+//     peak-of-the-moment speed, which took quick shallow taps for misclicks
+//     and tightened until they never fired: misclicks.md 3.2)
 //   - two misclicks of one kind within the last LP_WINDOW presses tighten the
-//     key one step (speed limit +1, or firm point a little deeper); one alone
-//     does nothing
-//   - every LP_LOOSEN_AFTER clean presses in a row loosen it one step
-//   - every LP_DECAY_EVERY presses it also drifts one step back towards the
-//     defaults, so nothing stays stuck far from them
+//     key one step of that kind (speed ladder, or firm point a little
+//     deeper); one alone does nothing. The misclick key (SP_MISCLICK) or the
+//     app tightens one speed step at once.
+//   - a key tighter than its start steps back one step of a kind only after
+//     LP_QUIET presses with no misclick of that kind (2.07 stepped back after
+//     8 clean presses or every 64 presses, so a key that needed to be
+//     stricter had to misclick again and again)
+//   - at its start, LP_LOOSEN_AFTER clean presses of a kind in a row loosen
+//     that kind one step (never more than one step under the start), and
+//     every LP_DECAY_EVERY presses a looser key drifts a step back up
+//     towards its start (only from the looser side)
 //   - small slow movements at rest (a resting finger, sensor wobble) that go
 //     back up without firing, or that sit still for LP_STILL_US, set the key's
 //     top dead zone (and the lowest point sits just under it)
+// The speed byte is a step on a ladder: at the strict end a longer
+// confirmation stops far more brushes than a higher speed for the same delay
+// (limit 10 for 1.5 ms: 0.4 % of synthetic brushes fire; limit 12 for
+// 0.5 ms: 13.6 %, misclicks.md 3.1).
+// Home keys (W A S D, Shift, Ctrl, Space: fingers rest there) start on the
+// default step; reach keys (everything else, hit by moving a finger over)
+// start LP_REACH_STEPS stricter.
 // The learned values are kept on the keyboard. A twitch that moves exactly
 // like a real press cannot be told apart from one.
 //--------------------------------------------------------------------+
 
 // What is learned per key and kept on the keyboard (3 bytes)
 typedef struct __attribute__((packed)) {
-  uint8_t speed; // speed limit for a fast press, units/ms
+  uint8_t speed; // step on the speed ladder (lp_speed_limit / lp_confirm_us)
   uint8_t firm;  // firm point for a slow press
   uint8_t rest;  // largest movement at rest = top dead zone
 } lp_learned_t;
 
 _Static_assert(sizeof(lp_learned_t) == 3, "lp_learned_t is 3 bytes on the wire");
 
+// The speed ladder (2.08): step -> speed limit (units/ms) and confirmation
+//   step   0    1    2    3    4    5     6     7     8
+//   limit  4    5    6    7    8    8     10    10    12
+//   ms     0.5  0.5  0.5  0.5  0.5  1.0   1.0   1.5   1.5
 // Values saved by older firmware outside these bounds are clamped into them
 // the first time the key is played (and saved again)
-#define LP_SPEED_DEFAULT 6
-#define LP_SPEED_MIN 4
-#define LP_SPEED_MAX 12
+#define LP_SPEED_STEPS 9
+#define LP_SPEED_DEFAULT 2
+#define LP_SPEED_MIN 0
+#define LP_SPEED_MAX (LP_SPEED_STEPS - 1)
+// Reach keys start this many steps stricter (limit 8)
+#define LP_REACH_STEPS 2
 // About 0.6 mm (default), 0.4 mm (least) and 0.8 mm (most) on a 4 mm switch
 #define LP_FIRM_DEFAULT ((255 * 600 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
 #define LP_FIRM_MIN ((255 * 400 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
@@ -408,14 +561,41 @@ _Static_assert(sizeof(lp_learned_t) == 3, "lp_learned_t is 3 bytes on the wire")
 // Misclicks are counted over this many presses
 #define LP_WINDOW 20
 #define LP_WINDOW_MISCLICKS 2
-// Clean presses in a row before a key is loosened one step
-#define LP_LOOSEN_AFTER 8
-// Presses between steps back towards the defaults
+// A key tighter than its start steps back one step of a kind after this many
+// presses with no misclick of that kind
+#define LP_QUIET 256
+// Clean presses of a kind in a row before a key at its start is loosened
+// one step of that kind
+#define LP_LOOSEN_AFTER 64
+// Presses between steps back up towards the start (looser side only)
 #define LP_DECAY_EVERY 64
-// A press held longer than this was meant
-#define LP_HOLD_US 150000u
+// A fast press held this long was meant (a brush has almost no hold, a
+// quick tap you meant does)
+#define LP_HOLD_US 40000u
+// A slow (firm point) press held this long was meant: a resting finger that
+// sinks slowly past the firm point and back lingers there much longer than
+// a brush, so it keeps 2.07's time
+#define LP_HOLD_FIRM_US 150000u
+// A dropped press: a stroke that never fired, although it went at least
+// LP_MISS_DEPTH deep (about 0.35 mm), stayed there LP_MISS_HOLD_US, and was
+// at some moment over the speed limit (and was never held back by the
+// neighbour shadow or the bump guard). A brush does not stay that deep that
+// long. It loosens the speed LP_MISS_STEPS steps: a quick shallow tap you
+// meant must not be lost because brushes tightened the key (misclicks.md
+// 3.2; in the 2.08 simulation it cut such dropped taps from 755 to 41 of
+// 1,009)
+#define LP_MISS_DEPTH 22
+#define LP_MISS_HOLD_US 15000u
+#define LP_MISS_STEPS 2
 #define LP_LEARNED_DEFAULT                                                     \
   {.speed = LP_SPEED_DEFAULT, .firm = LP_FIRM_DEFAULT, .rest = 0}
+
+// Speed limit (units/ms) and confirmation time of a step (clamped)
+uint8_t lp_speed_limit(const lp_learned_t *l);
+uint32_t lp_confirm_us(const lp_learned_t *l);
+// The step a 2.07 speed limit (4-12) becomes: the one with the same limit
+// (9 -> 5, 11 -> 7)
+uint8_t lp_step_from_limit(uint8_t limit);
 
 // Kept in RAM only (counts start again at power-up)
 typedef struct {
@@ -424,7 +604,9 @@ typedef struct {
   bool fired_intent;
   bool was_pressed;
   uint8_t peak;
-  uint8_t clean_run;
+  uint8_t base;        // the step this key starts on (home / reach)
+  uint8_t clean_speed; // clean fast presses in a row
+  uint8_t clean_firm;  // clean firm point presses in a row
   uint8_t decay_run;
   uint8_t still_ref;   // travel the stroke has stayed around since still_us
   uint32_t still_us;
@@ -434,12 +616,19 @@ typedef struct {
   uint32_t held_us;    // how long it stayed down that deep
   uint32_t miss_speed; // last LP_WINDOW presses, bit set = speed misclick
   uint32_t miss_firm;  // the same for firm point misclicks
+  uint16_t quiet_speed; // presses since the last speed misclick
+  uint16_t quiet_firm;  // presses since the last firm point misclick
+  uint32_t deep_us;    // since when the stroke is LP_MISS_DEPTH deep
+  bool deep;           // it is that deep now
+  bool deep_held;      // it stayed that deep for LP_MISS_HOLD_US
+  bool blocked;        // a fast press was held back in this stroke
+  uint16_t missed;     // strokes taken as dropped presses (since power-up)
   int32_t fire_speed;  // speed when it fired, units/ms x16
   int32_t max_speed;   // fastest downward speed in the stroke, x16
   uint16_t depth_x16;  // usual depth of clean presses x16 (0 = not known yet)
   uint8_t depth_n;
   uint16_t presses;    // presses since power-up
-  uint16_t misclicks;  // of those, caught as misclicks
+  uint16_t misclicks;  // of those, caught as misclicks (or marked)
 } lp_key_t;
 
 // Where a fast press fires: 0.10 mm, or just past the key's rest movement
@@ -448,8 +637,13 @@ uint8_t lp_point(const lp_learned_t *l);
 // distance, the dead zones (the top one is the larger of the user's and the
 // learned rest) and the Key Print flag; `actuation` is the key's own
 // actuation point (the firm point never goes past it). Writes the firm point.
+// (The confirmation time comes from lp_confirm_us.)
 void lp_effective(const soul_key_t *user, const lp_learned_t *l,
                   uint8_t actuation, soul_key_t *out, uint8_t *firm);
+// Forget everything: a home key (reach false) starts on the default step, a
+// reach key LP_REACH_STEPS stricter
+void lp_reset_key_as(lp_key_t *k, lp_learned_t *l, bool reach);
+// A home key
 void lp_reset_key(lp_key_t *k, lp_learned_t *l);
 // Bring learned values into the current bounds; true if any changed
 bool lp_clamp(lp_learned_t *l);
@@ -459,3 +653,6 @@ bool lp_clamp(lp_learned_t *l);
 // the learned values changed.
 bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
              const intent_state_t *st, uint32_t now_us);
+// The player says the key's last early fire was a misclick: one speed step
+// stricter now (counted as a misclick). Returns true when it changed.
+bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l);

@@ -111,3 +111,10 @@ bool hid_shift_held(void);
  * @return None
  */
 void hid_send_reports(void);
+
+/**
+ * @brief Send what is still waiting for a free endpoint (main loop)
+ *
+ * @return None
+ */
+void hid_task(void);
