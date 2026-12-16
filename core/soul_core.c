@@ -10,6 +10,13 @@
 
 #define CLAMP(x, lo, hi) ((x) < (lo) ? (lo) : ((x) > (hi) ? (hi) : (x)))
 #define MIN255(x) ((x) > 255u ? 255u : (x))
+// For what runs once a press or once a command, not on every scan: small
+// beats fast on a chip whose flash is nearly full (the generic Soul AT32)
+#if defined(__arm__) && !defined(__clang__)
+#define KP_SMALL __attribute__((optimize("Os")))
+#else
+#define KP_SMALL
+#endif
 
 //--------------------------------------------------------------------+
 // Dead zones
@@ -522,8 +529,6 @@ void kp_start(key_print_t *kp, uint32_t now_us) {
   kp->clock_us = now_us;
 }
 
-void kp_stop(key_print_t *kp) { kp->running = false; }
-
 void kp_tick(key_print_t *kp, uint32_t now_us) {
   const uint32_t dt = now_us - kp->clock_us;
   kp->clock_us = now_us;
@@ -552,6 +557,52 @@ static void kp_stroke_begin(kp_key_t *k, uint8_t distance, int32_t speed,
   k->peak_down = speed > 0 ? speed : 0;
   k->peak_up = 0;
   k->stroke_start_us = now_us;
+  k->trough = distance;
+  k->moved_us = now_us;
+}
+
+// Count the stroke in progress, which ended at end_us
+KP_SMALL static void kp_stroke_end(kp_key_t *k, uint32_t end_us) {
+  k->in_stroke = false;
+  if (k->stroke_intent) {
+    // An intent fire counts as shallow when the stroke stayed well above how
+    // deep you usually press (a third of it), or above 0.6 mm before there
+    // is a usual
+    k->stroke_intent = false;
+    const bool shallow = k->strokes >= 4
+                             ? (uint32_t)k->peak * 3 < k->sum_depth / k->strokes
+                             : k->peak < KP_SHALLOW_DEFAULT;
+    if (shallow && k->shallow_fires < 0xFFFF)
+      k->shallow_fires++;
+  }
+  if (!k->stroke_fired && k->unfired < 0xFFFF) {
+    k->unfired++;
+    k->sum_unfired += k->peak;
+    if (k->peak > k->unfired_max)
+      k->unfired_max = k->peak;
+  }
+  k->stroke_fired = false;
+  if (k->strokes < 0xFFFF) {
+    k->strokes++;
+    k->sum_depth += k->peak;
+    k->sum_depth_sq += (uint32_t)k->peak * k->peak;
+    k->sum_down += (uint32_t)k->peak_down;
+    k->sum_up += (uint32_t)(-k->peak_up);
+    k->sum_hold_ms += (end_us - k->stroke_start_us) / 1000u;
+  }
+}
+
+KP_SMALL void kp_stop(key_print_t *kp) {
+  if (!kp->running)
+    return;
+  kp->running = false;
+  // A press that fired and was let go but is still on its way back up (the
+  // reading eases back over tens of ms) counts: it is not cut from the end
+  for (uint8_t i = 0; i < SOUL_NUM_KEYS; i++) {
+    kp_key_t *k = &kp->keys[i];
+    if (k->in_stroke && k->stroke_fired && !kp->down[i])
+      kp_stroke_end(k, kp->release_us[i]);
+  }
 }
 
 void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b) {
@@ -568,64 +619,78 @@ void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us) {
     return;
   kp_key_t *k = &kp->keys[key];
   const int32_t speed = soul_speed_feed(&k->speed, distance, now_us);
-  const uint16_t gate = (uint16_t)(k->rest_wobble + KP_STROKE_MARGIN);
+  if (!k->in_stroke && distance < k->rest_level)
+    k->rest_level = distance;
+  const uint8_t base = k->rest_level;
+  const uint16_t gate = (uint16_t)(base + k->rest_wobble + KP_STROKE_MARGIN);
 
   if (!k->in_stroke) {
-    if (distance >= gate && speed > 0) {
+    const uint8_t rel = (uint8_t)(distance - base);
+    if (distance >= gate) {
+      // (With no speed down too: a reading that comes up over the gate and
+      // stays there, as when the matrix has a key's rest wrong, starts one
+      // that settles as rest movement)
       kp_stroke_begin(k, distance, speed, now_us);
-    } else if (distance > KP_WOBBLE_MAX) {
+    } else if (rel > KP_WOBBLE_MAX) {
       k->low = false;
     } else if (!k->low) {
       k->low = true;
       k->low_us = now_us;
-    } else if (now_us - k->low_us >= KP_WOBBLE_US && distance > k->rest_wobble &&
-               distance < gate && speed < 16 && speed > -16) {
+    } else if (now_us - k->low_us >= KP_WOBBLE_US && rel > k->rest_wobble &&
+               speed < 16 && speed > -16) {
       // Slow movement near the top, after the key has stayed near the top for
       // a while: the key's own wobble or a resting finger. (A slow press
       // passes through here too fast to count, and at most KP_WOBBLE_MAX
       // can ever be taken as wobble.)
-      k->rest_wobble = distance;
+      k->rest_wobble = rel;
     }
     return;
   }
 
-  if (distance > k->peak)
+  if (distance > k->peak) {
     k->peak = distance;
+    k->trough = distance;
+    k->moved_us = now_us;
+  } else if (distance < k->trough) {
+    k->trough = distance;
+    k->moved_us = now_us;
+  }
   if (speed > k->peak_down)
     k->peak_down = speed;
   if (speed < k->peak_up)
     k->peak_up = speed;
 
-  if (distance < gate && !kp->down[key]) {
+  if (kp->down[key])
+    return; // a stroke lasts while the key is held, however shallow
+
+  const uint8_t depth = (uint8_t)(k->peak > base ? k->peak - base : 0);
+  if (distance < gate) {
+    const uint8_t was = k->rest_wobble;
+    if (!k->stroke_fired && depth <= KP_REST_MOVE_MAX &&
+        depth <= was + 2 * KP_REST_MARGIN) {
+      // A shallow movement that never fired: the wobble steps towards it.
+      // Within KP_REST_MARGIN of the wobble, or no deeper than KP_REST_FLOOR,
+      // it is rest movement, not a stroke
+      if (depth > was)
+        k->rest_wobble = (uint8_t)(depth - was > KP_WOBBLE_STEP ? was + KP_WOBBLE_STEP
+                                                                : depth);
+      if (depth <= was + KP_REST_MARGIN || depth <= KP_REST_FLOOR) {
+        k->in_stroke = false;
+        return;
+      }
+    }
     // Stroke over (a key still pressed under the gate, as a shallow Intent
     // Trigger or Ultra Click press can be, ends when it lets go)
+    kp_stroke_end(k, now_us);
+  } else if (now_us - k->moved_us >= KP_REST_STILL_US) {
+    // Settled above the gate: that is where the key rests now. A press that
+    // fired is a stroke all the same; a movement that never fired is not one.
+    if (k->stroke_fired)
+      kp_stroke_end(k, k->moved_us);
     k->in_stroke = false;
-    if (k->stroke_intent) {
-      // An intent fire counts as shallow when the stroke stayed well above how
-      // deep you usually press (a third of it), or above 0.6 mm before there
-      // is a usual
-      k->stroke_intent = false;
-      const bool shallow = k->strokes >= 4
-                               ? (uint32_t)k->peak * 3 < k->sum_depth / k->strokes
-                               : k->peak < KP_SHALLOW_DEFAULT;
-      if (shallow && k->shallow_fires < 0xFFFF)
-        k->shallow_fires++;
-    }
-    if (!k->stroke_fired && k->unfired < 0xFFFF) {
-      k->unfired++;
-      k->sum_unfired += k->peak;
-      if (k->peak > k->unfired_max)
-        k->unfired_max = k->peak;
-    }
     k->stroke_fired = false;
-    if (k->strokes < 0xFFFF) {
-      k->strokes++;
-      k->sum_depth += k->peak;
-      k->sum_depth_sq += (uint32_t)k->peak * k->peak;
-      k->sum_down += (uint32_t)k->peak_down;
-      k->sum_up += (uint32_t)(-k->peak_up);
-      k->sum_hold_ms += (now_us - k->stroke_start_us) / 1000u;
-    }
+    k->stroke_intent = false;
+    k->rest_level = k->trough;
   }
 }
 
@@ -654,12 +719,16 @@ static void kp_pair_event(key_print_t *kp, kp_pair_t *p, uint8_t key,
   }
 }
 
-void kp_logical(key_print_t *kp, uint8_t key, bool pressed, bool by_intent,
-                uint32_t now_us) {
+KP_SMALL void kp_logical(key_print_t *kp, uint8_t key, bool pressed,
+                         bool by_intent, uint32_t now_us) {
   if (key >= SOUL_NUM_KEYS)
     return;
   if (kp->running && pressed) {
     kp_key_t *k = &kp->keys[key];
+    if (k->in_stroke && k->stroke_fired && !kp->down[key])
+      // Pressed again before the last press got back under the gate (or
+      // settled): that one ended when it was let go
+      kp_stroke_end(k, kp->release_us[key]);
     if (!k->in_stroke && k->speed.count) {
       // A press that fired before the travel reached the stroke gate (Ultra
       // Click or Lowest point can fire under it): it is a stroke all the same
@@ -707,13 +776,13 @@ static uint32_t isqrt(uint32_t v) {
   return r;
 }
 
-void kp_summary(const key_print_t *kp, uint8_t key, kp_summary_t *out) {
+KP_SMALL void kp_summary(const key_print_t *kp, uint8_t key, kp_summary_t *out) {
   memset(out, 0, sizeof(*out));
   if (key >= SOUL_NUM_KEYS)
     return;
   const kp_key_t *k = &kp->keys[key];
   out->strokes = k->strokes;
-  out->rest_wobble = k->rest_wobble;
+  out->rest_wobble = (uint8_t)MIN255((uint32_t)k->rest_level + k->rest_wobble);
   out->intent_fires = (uint8_t)MIN255(k->intent_fires);
   out->shallow_fires = (uint8_t)MIN255(k->shallow_fires);
   if (!k->strokes)
@@ -751,7 +820,7 @@ uint8_t kp_pair_socd(const kp_pair_t *p) {
   return p->sum_overlap_ms / p->overlaps >= 40 ? KP_SOCD_DEEPER : KP_SOCD_LAST;
 }
 
-bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out) {
+KP_SMALL bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out) {
   // Safe starting point: 1.0 mm actuation, 0.15 mm Rapid Trigger
   out->actuation = 73;
   out->rt_down = 11;

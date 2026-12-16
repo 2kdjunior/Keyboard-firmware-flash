@@ -1299,9 +1299,11 @@ static void test_key_print_shallow_fires(void) {
         s.strokes, s.intent_fires, s.shallow_fires, u.count);
   CHECK(!k3.keys[0].stroke_fired && !k3.keys[0].stroke_intent, "kp: no flags left over");
   // A slow brush that does not fire is an unfired stroke, not a fired one
-  for (int i = 0; i <= 60; i++) {
+  // (deeper than KP_REST_MOVE_MAX: a slow one up to 30 is learned as wobble
+  // on the way up and is rest movement)
+  for (int i = 0; i <= 100; i++) {
     t += 5000;
-    kp_feed(&k3, 0, (uint8_t)(i <= 30 ? i : 60 - i), t);
+    kp_feed(&k3, 0, (uint8_t)(i <= 50 ? i : 100 - i), t);
   }
   kp_unfired(&k3, 0, &u);
   kp_summary(&k3, 0, &s);
@@ -1353,6 +1355,82 @@ static void test_key_print_wobble_no_ratchet(void) {
   CHECK(k4.keys[3].rest_wobble == 0, "kp: no wobble right after being deep (%u)",
         k4.keys[3].rest_wobble);
   (void)g;
+}
+
+// Key Print on noisy sensors and on a reading that sits above 0 at rest (an
+// X68 HE on the AT32 firmware: a key whose rest the matrix has not got right
+// reads 50 at rest for good). Every press must be counted, from the first one
+// on, and the noise of keys nobody touches must not make strokes.
+static uint32_t kp_noise_seed = 12345;
+static int kp_noise(int span) { // -span..span
+  kp_noise_seed = kp_noise_seed * 1103515245u + 12345u;
+  return (int)((kp_noise_seed >> 16) % (uint32_t)(2 * span + 1)) - span;
+}
+
+static void test_key_print_noisy_rest(void) {
+  static key_print_t kn;
+  kp_init(&kn);
+  kp_start(&kn, 0);
+  uint32_t t = 0;
+  bool down = false;
+  int walk = 0;   // key 1: slow drift 0-15 plus a little white noise
+  int presses = 0;
+  // Key 0: rests at 50 (+-4), pressed from the first millisecond on. Keys 2
+  // and 3 rest at 50 and 0 with the same noise; key 1 drifts.
+  for (int round = 0; round < 2; round++) {
+    for (int n = 0; n < 20; n++) {
+      // 15 ms down to 220, held 40 ms, 15 ms back up, 120 ms at rest
+      for (int ms = 0; ms < 190; ms++) {
+        t += 1000;
+        int d = 50;
+        if (ms < 15)
+          d = 50 + (220 - 50) * ms / 15;
+        else if (ms < 55)
+          d = 220;
+        else if (ms < 70)
+          d = 220 - (220 - 50) * (ms - 55) / 15;
+        d += kp_noise(4);
+        kp_feed(&kn, 0, (uint8_t)d, t);
+        if (!down && d >= 120) {
+          down = true;
+          presses++;
+          kp_logical(&kn, 0, true, false, t);
+        } else if (down && d < 100) {
+          down = false;
+          kp_logical(&kn, 0, false, false, t);
+        }
+        walk += kp_noise(1);
+        walk = walk < 0 ? 0 : walk > 15 ? 15 : walk;
+        const int w = walk + kp_noise(2);
+        kp_feed(&kn, 1, (uint8_t)(w < 0 ? 0 : w), t);
+        kp_feed(&kn, 2, (uint8_t)(50 + kp_noise(4)), t);
+        kp_feed(&kn, 3, (uint8_t)(4 + kp_noise(4)), t);
+      }
+    }
+    for (int ms = 0; ms < 1000; ms++) { // a second at rest between the rounds
+      t += 1000;
+      kp_feed(&kn, 0, (uint8_t)(50 + kp_noise(4)), t);
+      kp_feed(&kn, 1, (uint8_t)(walk + 2), t);
+      kp_feed(&kn, 2, (uint8_t)(50 + kp_noise(4)), t);
+      kp_feed(&kn, 3, (uint8_t)(4 + kp_noise(4)), t);
+    }
+  }
+  kp_summary_t s[4];
+  kp_unfired_t u[4];
+  for (uint8_t k = 0; k < 4; k++) {
+    kp_summary(&kn, k, &s[k]);
+    kp_unfired(&kn, k, &u[k]);
+  }
+  CHECK(presses == 40 && s[0].strokes == 40 && u[0].count == 0,
+        "kp offset rest: %d presses, %u strokes, %u unfired", presses, s[0].strokes,
+        u[0].count);
+  CHECK(s[0].depth >= 210 && s[0].rest_wobble >= 46 && s[0].rest_wobble <= 70,
+        "kp offset rest: depth %u rest wobble %u", s[0].depth, s[0].rest_wobble);
+  CHECK(s[1].strokes == 0 && s[2].strokes == 0 && s[3].strokes == 0,
+        "kp noise strokes on keys nobody touched: drift %u, rest 50 %u, rest 4 %u",
+        s[1].strokes, s[2].strokes, s[3].strokes);
+  printf("kp noisy rest: wobble drift %u, rest 50 %u, rest 4 %u\n", s[1].rest_wobble,
+         s[2].rest_wobble, s[3].rest_wobble);
 }
 
 // The Key Print clock keeps going past the 32-bit microsecond wrap (71.6 min)
@@ -2218,6 +2296,7 @@ int main(void) {
   test_lowest_user_top_dead_zone();
   test_key_print_shallow_fires();
   test_key_print_wobble_no_ratchet();
+  test_key_print_noisy_rest();
   test_key_print_clock();
   test_208_scan_rate();
   test_208_fast_scan_noise();

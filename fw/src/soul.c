@@ -1337,7 +1337,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       return false;
     uint8_t changed = 0;
     bool ok = true;
-    for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    // (The bitmap names keys 0-71: on a board with more keys, in[11] is the
+    // flags, not keys 72-79)
+    for (uint32_t i = 0; i < M_MIN(NUM_KEYS, 72u); i++) {
       if (!(in[2 + i / 8] & (1u << (i % 8))))
         continue;
       kp_suggestion_t s;
