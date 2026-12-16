@@ -303,7 +303,7 @@ export function createAt32UI(ctx) {
   }
 
   async function saveReport(finder) {
-    if (!confirm("Save a finder report?\n\nFor about a minute Soul moves each free pin with its weak pulls and reads the sensor inputs, the same as the key finder does. Don't touch the keys. Nothing is written to the keyboard.")) return;
+    if (!confirm("Save a finder report?\n\nFor two or three minutes Soul moves each pin with its weak pulls and reads the sensor inputs, the same as the key finder does. If it finds the switch that powers the sensors, it keeps it on and looks again. Don't touch the keys. Nothing is written to the keyboard.")) return;
     ctx.setBusy(true);
     const title = "Finder report";
     const text = await finderReport(finder, { lines: finderLines, reason: lastFail, progress: (t, f) => ctx.flashShow(true, title, f, t) });
