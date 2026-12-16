@@ -37,7 +37,7 @@ unless noted.
 | B1 | Misclick (2.08) | key, or 255 = the last key that fired early (Intent Trigger, Ultra Click, Lowest point) in the last 2 s | key changed (255 = none), what (0 nothing, 1 Lowest point ladder step, 2 the key's own Intent speed), its new value |
 | B2 | Neighbour shadow (2.08) | profile, 0 get / 1 set, 0 off / 1 on | bit per profile where it is on, early fires held back since power-up (u16 LE), 1 = this build knows its key positions (0 = the shadow never acts) |
 
-INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = the Tournament mode flags (2.07: 1 while it is on; 2.08: bit 0 on, bit 1 SOCD kept); byte 24 = 1 on 2.08 or newer (B1, B2, D6, the speed ladder in CF).
+INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = the Tournament mode flags (2.07: 1 while it is on; 2.08: bit 0 on, bit 1 SOCD kept); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 or newer (the hold guard; no new commands).
 The Tournament mode key is keycode 0xF8 (SP_TOURNAMENT): each press switches it on or off and keeps bit 1 as it is.
 While Tournament mode is on (2.08) the Tournament mode key, or Esc when the keymap has none, lights orange over the effect (magenta with SOCD kept).
 

@@ -64,6 +64,7 @@ the MAD60. Both are fixed.
 | Bottom-out saving (2.07) | Saved after 30 s with no key moving, at most every 5 minutes | If a key's bottom is learned wrong, **Recalibrate** puts it back |
 | Tournament mode and anti-cheat | It only stops features that send more than the key's own press. Games can change their rules | Check your game's rules; turn off anything it names |
 | Neighbour guard (2.08) | Rules tuned on made-up strokes (3x faster and 3x deeper than the key) | A real roll could still fire a neighbour, or a quick chord could fire at the firm point instead of early; turn it off per profile on the Key Print page |
+| Hold guard (2.09) | Made-up finger movement: a 0.1 mm float, quick 0.05 mm eases, a spring let-go of 15-30 units/ms | A real finger may float further than 0.25 mm while holding (then it still lets go), or a real let-go may be slower than 0.09 mm/ms at first (then it waits up to 0.25 mm of rise) |
 | Speed ladder and confirmation times (2.08) | Simulator only. A fast press waits about 1 ms longer than in 2.07 | If keys feel late, use Show what each key learned and Reset; tell me |
 | Column-by-column scanning and reports that never wait (2.08) | Emulator only; ADC timing on the real chip not measured | Keys could read a frame late or noisy; the Live tab shows it |
 | Game watcher (2.13.0) | PowerShell foreground-window query never run on Windows | It simply doesn't switch; it is off until you turn it on |

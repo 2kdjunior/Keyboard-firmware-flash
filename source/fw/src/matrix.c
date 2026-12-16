@@ -55,6 +55,8 @@ key_state_t key_matrix[NUM_KEYS];
 
 #if defined(SOUL_SETTINGS_OFFSET)
 intent_state_t intent_state[NUM_KEYS];
+// When each Rapid Trigger press (not Intent Trigger) started: the hold guard
+static uint32_t rt_down_us[NUM_KEYS];
 #endif
 
 // Bitmap for tracking which keys have Rapid Trigger disabled
@@ -620,11 +622,17 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
   key_matrix[i].distance = soul_dead_zone(soul, key_matrix[i].distance);
 
   const bool intent = soul_intent_on(soul);
-  if (!intent && (intent_state[i].phase != INTENT_IDLE ||
-                  intent_state[i].run || intent_state[i].speed.count)) {
-    // Intent Trigger was turned off: start clean next time (no old speed
-    // samples or fast run carried over)
-    intent_state[i] = (intent_state_t){0};
+  if (!intent) {
+    if (intent_state[i].phase != INTENT_IDLE || intent_state[i].run ||
+        intent_state[i].pressed) {
+      // Intent Trigger was turned off: start clean next time (no fast run
+      // carried over). The speed stays: it is kept up to date for every key
+      // (the hold guard of Rapid Trigger below uses it)
+      const soul_speed_t speed = intent_state[i].speed;
+      intent_state[i] = (intent_state_t){0};
+      intent_state[i].speed = speed;
+    }
+    soul_speed_feed(&intent_state[i].speed, raw_distance, now_us);
   }
   if (intent) {
     // Intent Trigger / Ultra Click decide the press for this key. The key's
@@ -640,7 +648,12 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     const bool shadowed = soul_shadow_on(i);
     key_matrix[i].is_pressed = intent_step_cfm(
         &intent_state[i], soul, firm, rt_off ? 0 : actuation->rt_down,
-        actuation->rt_up, actuation->continuous, key_matrix[i].distance,
+        actuation->rt_up,
+        // Lowest point mode: a press stays a press until the key is back
+        // near the top or Rapid Trigger lets it go, whichever point it fired
+        // at (a slow press fires at the learned firm point; rising back over
+        // it while held gently is no let-go)
+        lp || actuation->continuous, key_matrix[i].distance,
         raw_distance, now_us, soul_bump.active || shadowed,
         lp ? lp_confirm_us(&soul_lp_learned[i]) : INTENT_CONFIRM_US);
     if (!shadowed)
@@ -685,6 +698,9 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
         key_matrix[i].extremum = key_matrix[i].distance;
         key_matrix[i].key_dir = KEY_DIR_DOWN;
         key_matrix[i].is_pressed = true;
+#if defined(SOUL_SETTINGS_OFFSET)
+        rt_down_us[i] = now_us;
+#endif
       } else
         // Not pressed. A press left by Intent Trigger, Ultra Click or Lowest
         // point mode (or the plain key logic) when they were turned off under
@@ -698,7 +714,16 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
         key_matrix[i].extremum = key_matrix[i].distance;
         key_matrix[i].key_dir = KEY_DIR_INACTIVE;
         key_matrix[i].is_pressed = false;
-      } else if (key_matrix[i].distance + rt_up <= key_matrix[i].extremum) {
+      } else if (
+#if defined(SOUL_SETTINGS_OFFSET)
+          // The hold guard: a key held down lets go on a real lift only
+          soul_letgo(key_matrix[i].extremum, key_matrix[i].distance, rt_up,
+                     intent_state[i].speed.last, 0,
+                     now_us - rt_down_us[i] >= SOUL_HOLD_US)
+#else
+          key_matrix[i].distance + rt_up <= key_matrix[i].extremum
+#endif
+      ) {
         // Released by Rapid Trigger
         key_matrix[i].extremum = key_matrix[i].distance;
         key_matrix[i].key_dir = KEY_DIR_UP;
@@ -720,6 +745,9 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
         key_matrix[i].extremum = key_matrix[i].distance;
         key_matrix[i].key_dir = KEY_DIR_DOWN;
         key_matrix[i].is_pressed = true;
+#if defined(SOUL_SETTINGS_OFFSET)
+        rt_down_us[i] = now_us;
+#endif
       } else if (key_matrix[i].distance < key_matrix[i].extremum)
         // Released further
         key_matrix[i].extremum = key_matrix[i].distance;

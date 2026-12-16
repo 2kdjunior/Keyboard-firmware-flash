@@ -472,11 +472,12 @@ static void test_intent_with_rapid_trigger(void) {
   s.rt_down = s.rt_up = 11;
   sim_move(&s, 146, 12);
   CHECK(s.fired_at >= 0 && s.fired_at < 30, "IT+RT: fast tap fired early at %d", s.fired_at);
-  // A SLOW rise of 0.2 mm lets go (Rapid Trigger needs no speed); Intent
-  // Trigger alone would keep holding here
+  // A SLOW rise of 0.25 mm lets go (Rapid Trigger needs no speed); Intent
+  // Trigger alone would keep holding here. The press is a hold by then, so
+  // the slow rise lets go at SOUL_HOLD_LIFT, not at rt_up (2.09 hold guard)
   sim_move(&s, 130, 1000);
   CHECK(!s.st.pressed, "IT+RT: slow rise of 16 let go");
-  CHECK(s.released_at >= 133 && s.released_at <= 136, "IT+RT: let go after rising rt_up (at %d)", s.released_at);
+  CHECK(s.released_at == 146 - SOUL_HOLD_LIFT, "IT+RT: held key let go after rising SOUL_HOLD_LIFT (at %d)", s.released_at);
   // A slow push back down presses again after rt_down
   s.fired_at = -1;
   sim_move(&s, 150, 1000);
@@ -509,6 +510,11 @@ static void test_intent_with_rapid_trigger(void) {
   s.rt_down = 11; s.rt_up = 0;
   sim_move(&s, 200, 15);
   sim_move(&s, 180, 800);
+  CHECK(!s.st.pressed && s.released_at == 200 - SOUL_HOLD_LIFT, "IT+RT: rt_up 0, held: a slow rise lets go at SOUL_HOLD_LIFT (at %d)", s.released_at);
+  sim_init(&s, 73);
+  s.rt_down = 11; s.rt_up = 0;
+  sim_move(&s, 200, 15);
+  sim_move(&s, 180, 40);
   CHECK(!s.st.pressed && s.released_at >= 187 && s.released_at <= 189, "IT+RT: rt_up 0 uses rt_down (at %d)", s.released_at);
 }
 
@@ -1171,9 +1177,10 @@ static void test_intent_rt_like_libhmk(void) {
   s.rt_down = s.rt_up = 10;
   sim_move(&s, 100, 8);
   CHECK(s.st.pressed, "strict: pressed");
-  sim_move(&s, 90, 400); // rose exactly rt_up
+  // (quick moves: a press under SOUL_HOLD_US, so no hold guard)
+  sim_move(&s, 90, 40); // rose exactly rt_up
   CHECK(s.st.pressed, "strict: a rise of exactly rt_up holds");
-  sim_move(&s, 89, 50);
+  sim_move(&s, 89, 10);
   CHECK(!s.st.pressed, "strict: a rise of more lets go");
   sim_move(&s, 99, 400); // pushed exactly rt_down
   CHECK(!s.st.pressed, "strict: a push of exactly rt_down stays up");
@@ -2056,6 +2063,121 @@ static void test_208_noise(void) {
         "noise: long run %u sd %u", z.n, soul_noise_sd10(&z));
 }
 
+// 2.09 hold guard: a held key (W while walking) does not let go on a small
+// wobble of the finger, and still lets go quickly on a real let-go
+static uint32_t hold_letgo_us(sim_t *s, int to, double ms) {
+  // Time from the start of the move to the let-go (0 = none)
+  const uint32_t t0 = s->t;
+  s->released_at = -1;
+  int from = s->d;
+  int steps = (int)(ms * 1000 / DT);
+  for (int i = 1; i <= steps; i++) {
+    bool before = s->st.pressed;
+    s->t += DT;
+    s->d = (uint8_t)(from + (to - from) * i / steps);
+    bool now = intent_step_rt(&s->st, &s->k, s->ap, s->rt_down, s->rt_up,
+                              s->cont, s->d, s->d, s->t, false);
+    if (before && !now)
+      return s->t - t0;
+  }
+  return 0;
+}
+
+static void test_hold_guard(void) {
+  CHECK(SOUL_HOLD_LIFT == 16 && SOUL_HOLD_BOTTOM == 10, "hold guard: 0.25 mm / 0.15 mm on 4 mm (%d, %d)", SOUL_HOLD_LIFT, SOUL_HOLD_BOTTOM);
+  sim_t s;
+  // Rapid Trigger 0.06 mm (the least Auto optimise sets), W held at 200
+  for (int cont = 0; cont < 2; cont++) {
+    sim_init(&s, 73);
+    s.rt_down = s.rt_up = 4;
+    s.cont = cont;
+    sim_move(&s, 200, 15);
+    sim_move(&s, 200, 1000);
+    CHECK(s.st.pressed, "hold: W held 1 s");
+    // The finger floats up 12 units (0.19 mm) over 0.3 s, and wobbles
+    sim_move(&s, 188, 300);
+    for (int i = 0; i < 20; i++) {
+      sim_move(&s, 192, 40);
+      sim_move(&s, 186, 40);
+    }
+    CHECK(s.st.pressed, "hold: a slow float of 0.22 mm keeps W held (cont %d)", cont);
+    // Pressure change while held: quick small eases of 3 units
+    for (int i = 0; i < 20; i++) {
+      sim_move(&s, 189, 2);
+      sim_move(&s, 186, 2);
+    }
+    CHECK(s.st.pressed, "hold: quick 3-unit eases keep W held");
+    // A real let-go (the spring, about 15 units/ms): within 1 ms
+    const uint32_t us = hold_letgo_us(&s, 0, 12);
+    CHECK(us > 0 && us <= 1000, "hold: a real let-go after a hold within 1 ms (%u us)", us);
+  }
+  // The same let-go without a hold (a tap): as before, within 0.5 ms
+  sim_init(&s, 73);
+  s.rt_down = s.rt_up = 4;
+  sim_move(&s, 200, 15);
+  sim_move(&s, 200, 50);
+  {
+    const uint32_t us = hold_letgo_us(&s, 0, 12);
+    CHECK(us > 0 && us <= 500, "tap: let-go within 0.5 ms (%u us)", us);
+  }
+  // Without the guard the float would have let go: a tap's slow rise
+  sim_init(&s, 73);
+  s.rt_down = s.rt_up = 4;
+  sim_move(&s, 200, 15);
+  sim_move(&s, 194, 60);
+  CHECK(!s.st.pressed, "tap: a slow rise of 6 lets go (no hold yet)");
+  // Bottomed out and held: easing off the pressure (255 -> 246, quick) is
+  // not a lift
+  sim_init(&s, 73);
+  s.rt_down = s.rt_up = 4;
+  sim_move(&s, 255, 20);
+  sim_move(&s, 255, 500);
+  for (int i = 0; i < 10; i++) {
+    sim_move(&s, 246, 1);
+    sim_move(&s, 255, 1);
+  }
+  sim_move(&s, 246, 1);
+  CHECK(s.st.pressed, "hold: easing off at the bottom keeps W held");
+  {
+    const uint32_t us = hold_letgo_us(&s, 0, 16);
+    CHECK(us > 0 && us <= 1000, "hold: let-go from the bottom within 1 ms (%u us)", us);
+  }
+  // A clear slow rise of a held key still lets go (0.25 mm)
+  sim_init(&s, 73);
+  s.rt_down = s.rt_up = 4;
+  sim_move(&s, 200, 15);
+  sim_move(&s, 200, 500);
+  sim_move(&s, 150, 2000);
+  CHECK(!s.st.pressed && s.released_at == 200 - SOUL_HOLD_LIFT, "hold: slow rise lets go at 0.25 mm (at %d)", s.released_at);
+  // Rapid Trigger larger than the guard: unchanged (rt_up 30)
+  sim_init(&s, 73);
+  s.rt_down = 11; s.rt_up = 30;
+  sim_move(&s, 200, 15);
+  sim_move(&s, 200, 500);
+  sim_move(&s, 150, 2000);
+  CHECK(s.released_at == 169, "hold: rt_up 30 still lets go after 31 (at %d)", s.released_at);
+  // Intent Trigger alone (quick lift): a held key's quick small ease of 10
+  // at 2 units/ms stays held, a real let-go goes
+  sim_init(&s, 73);
+  sim_move(&s, 200, 15);
+  sim_move(&s, 200, 500);
+  sim_move(&s, 190, 5);
+  CHECK(s.st.pressed, "hold (IT): an ease of 10 at 2 units/ms stays held");
+  {
+    const uint32_t us = hold_letgo_us(&s, 0, 12);
+    CHECK(us > 0 && us <= 1000, "hold (IT): real let-go within 1 ms (%u us)", us);
+  }
+  // soul_letgo itself
+  CHECK(soul_letgo(100, 95, 5, 0, 0, false), "letgo: RT, not held, rise 5 of 5");
+  CHECK(!soul_letgo(100, 96, 5, 0, 0, false), "letgo: RT, rise 4 of 5");
+  CHECK(!soul_letgo(100, 95, 5, -16, 0, true), "letgo: held, slow rise 5");
+  CHECK(soul_letgo(100, 95, 5, -SOUL_LETGO_SPEED, 0, true), "letgo: held, quick rise 5");
+  CHECK(soul_letgo(100, 100 - SOUL_HOLD_LIFT, 5, 0, 0, true), "letgo: held, slow rise of the hold lift");
+  CHECK(!soul_letgo(100, 100 - SOUL_HOLD_LIFT, 8, 0, 6 * 16, true), "letgo: held, Intent quick lift needs speed");
+  CHECK(!soul_letgo(255, 250, 4, -200, 0, true), "letgo: held at the bottom, 5 up is no lift");
+  CHECK(soul_letgo(255, 240, 4, -200, 0, true), "letgo: held at the bottom, out of the bottom zone");
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -2092,6 +2214,7 @@ int main(void) {
   test_dead_zone_no_speed_spike();
   test_intent_rearms_when_still();
   test_intent_rt_like_libhmk();
+  test_hold_guard();
   test_lowest_user_top_dead_zone();
   test_key_print_shallow_fires();
   test_key_print_wobble_no_ratchet();

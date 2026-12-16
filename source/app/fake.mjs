@@ -12,6 +12,7 @@ import { parseBlock } from "./boardpatch.mjs";
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
 export function fakeKeyboard(opts = {}) {
   const v208 = opts.fw !== "2.07";
+  const v209 = v208 && opts.fw !== "2.08";
   const blk = opts.block ? parseBlock(opts.block) : null;
   const a32 = opts.at32 || null;
   const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
@@ -188,7 +189,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, v208 ? 1 : 0], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, v209 ? 2 : v208 ? 1 : 0], 10);
         break;
       }
       case 0xce: { // board block

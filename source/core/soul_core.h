@@ -158,6 +158,9 @@ typedef struct {
   // still_us (it goes back to idle after INTENT_REARM_US)
   bool still;
   uint32_t still_us;
+  // When the current press started (a press from INTENT_DOWN; the hold
+  // guard counts from it)
+  uint32_t down_us;
 } intent_state_t;
 
 // After a let-go the key is ready for a fresh press (idle) once it is back
@@ -166,6 +169,31 @@ typedef struct {
 #define INTENT_REARM_US 100000u
 // "Still": slower than this, units/ms x16 (1 unit/ms)
 #define INTENT_STILL_SPEED 16
+
+//--------------------------------------------------------------------+
+// Hold guard (2.09): a key held down does not let go on a small wobble
+//--------------------------------------------------------------------+
+
+// A press this long is a hold
+#if !defined(SOUL_HOLD_US)
+#define SOUL_HOLD_US 150000u
+#endif
+// While held, finger pressure at the bottom of the travel is not a lift:
+// the deepest point counts as at most this far above the bottom (0.15 mm)
+#define SOUL_HOLD_BOTTOM ((255 * 150 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+// While held, a let-go must be quick (the spring pushing the key up, at
+// least 6 units/ms, units/ms x16), or (Rapid Trigger) a clear rise of at
+// least this much (0.25 mm): a finger that slowly floats up a little keeps
+// the key down
+#define SOUL_HOLD_LIFT ((255 * 250 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+#define SOUL_LETGO_SPEED (6 * 16)
+
+// Whether a pressed key lets go. `need`: the rise from `extremum` (the
+// deepest point of the press) that lets go; `min_speed`: the upward speed it
+// also needs (units/ms x16), 0 = none (Rapid Trigger); `held`: the press has
+// lasted SOUL_HOLD_US.
+bool soul_letgo(uint8_t extremum, uint8_t distance, uint32_t need,
+                int32_t speed, int32_t min_speed, bool held);
 
 bool soul_intent_on(const soul_key_t *k);
 // The shallow point a fast press fires at (fixed for Ultra Click)

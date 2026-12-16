@@ -87,7 +87,8 @@ export class Keyboard {
       // 2.07: Tournament mode (0xD5), byte 23 = on (2.08: flags, TM.*)
       v207: r[22] === 1, tournament: (r[23] & TM.ON) === TM.ON, tournamentFlags: r[23],
       // 2.08: set profile, misclick key, neighbour guard, key stats
-      v208: r[24] === 1,
+      v208: r[24] >= 1,
+      v209: r[24] >= 2,
     };
   }
 

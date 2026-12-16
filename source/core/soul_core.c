@@ -69,6 +69,20 @@ int32_t soul_speed_feed(soul_speed_t *s, uint8_t distance, uint32_t now_us) {
 // Intent Trigger
 //--------------------------------------------------------------------+
 
+bool soul_letgo(uint8_t extremum, uint8_t distance, uint32_t need,
+                int32_t speed, int32_t min_speed, bool held) {
+  if (held && extremum > 255 - SOUL_HOLD_BOTTOM)
+    extremum = 255 - SOUL_HOLD_BOTTOM;
+  if (distance >= extremum || (uint32_t)(extremum - distance) < need)
+    return false;
+  if (!held)
+    return !min_speed || speed <= -min_speed;
+  // A hold: a quick let-go, or with Rapid Trigger a clear rise
+  if (speed <= -(min_speed > SOUL_LETGO_SPEED ? min_speed : SOUL_LETGO_SPEED))
+    return true;
+  return !min_speed && extremum - distance >= SOUL_HOLD_LIFT;
+}
+
 bool soul_intent_on(const soul_key_t *k) {
   return (k->flags & (SOUL_KEY_INTENT | SOUL_KEY_ULTRA)) != 0;
 }
@@ -139,6 +153,7 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       st->extremum = distance;
       st->pressed = true;
       st->by_intent = false;
+      st->down_us = now_us;
     } else if (distance > floor_ && st->run > 0) {
       st->fast = true;
       st->held_back = block;
@@ -149,6 +164,7 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
         st->pressed = true;
         st->by_intent = true;
         st->fast = false;
+        st->down_us = now_us;
       }
     }
     break;
@@ -159,11 +175,14 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
     if (distance <= floor_ || reset) {
       st->phase = INTENT_IDLE;
       st->pressed = false;
-    } else if (rt_down ? distance + rt_up < st->extremum
-                       : st->extremum >= distance + lift && speed <= -commit) {
+    } else if (soul_letgo(st->extremum, distance,
+                          rt_down ? (uint32_t)rt_up + 1 : lift, speed,
+                          rt_down ? 0 : commit,
+                          now_us - st->down_us >= SOUL_HOLD_US)) {
       // Rapid Trigger: let go as soon as the key has risen more than rt_up
       // (as libhmk does). Without it, a quick lift: let go now. A slow,
-      // steady rise does not get here, so a held key stays held.
+      // steady rise does not get here, so a held key stays held. Once the
+      // press is a hold, the hold guard (soul_letgo) wants a real let-go.
       st->phase = INTENT_LIFTED;
       st->extremum = distance;
       st->pressed = false;
@@ -182,6 +201,7 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       st->phase = INTENT_DOWN;
       st->extremum = distance;
       st->pressed = true;
+      st->down_us = now_us;
     } else if (distance < point && speed < INTENT_STILL_SPEED &&
                speed > -INTENT_STILL_SPEED) {
       // Back under the intent point and still: the key is at rest, even if

@@ -17,7 +17,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await page.click("#pretend");
   await page.waitForSelector("#onnow .onbox");
   ok(!(await page.$$eval(".tabs button", (bs) => bs.some((b) => b.disabled))), "connected: every page opens");
-  ok(/Pretend keyboard/.test(await page.textContent("#devpill")) && /2\.0[78]/.test(await page.textContent("#devfw")), "sidebar shows the keyboard and its Soul firmware");
+  ok(/Pretend keyboard/.test(await page.textContent("#devpill")) && /2\.0[789]/.test(await page.textContent("#devfw")), "sidebar shows the keyboard and its Soul firmware");
   ok(!(await page.isVisible("#startsteps")) && !(await page.isVisible("#pretend")), "start steps and connect buttons go away");
   const onnow = () => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g, " "));
   const before = await onnow();

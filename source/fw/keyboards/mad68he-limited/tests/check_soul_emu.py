@@ -370,19 +370,21 @@ assert fired < ap() * 6 // 10, f"fast press fired at {fired}"  # (2.08: see test
 ramp([A], 0.7, 0, hold_ms=20, frm=0.7)
 deep = distance(A)
 let_go = None
-for i in range(1, 1001):                            # rise 0.1 of travel over 250 ms
-    step({A: 0.7 - 0.1 * i / 1000})
+for i in range(1, 2001):                            # rise 0.2 of travel over 500 ms
+    step({A: 0.7 - 0.2 * i / 2000})
     if not pressed(A):
         let_go = distance(A)
         break
-assert let_go is not None and deep - 14 <= let_go <= deep - 10, (deep, let_go)
-for j in range(i + 1, 1001):                        # finish the slow rise
-    step({A: 0.7 - 0.1 * j / 1000})
+# (2.09 hold guard: the key has been down over 0.15 s by then, so a slow rise
+# lets go after 0.25 mm = 16 units, not after rt_up)
+assert let_go is not None and deep - 18 <= let_go <= deep - 16, (deep, let_go)
+for j in range(i + 1, 2001):                        # finish the slow rise
+    step({A: 0.7 - 0.2 * j / 2000})
 assert not pressed(A)
 low = distance(A)
 again = None
 for i in range(1, 1001):                            # push down slowly again
-    step({A: 0.6 + 0.1 * i / 1000})
+    step({A: 0.5 + 0.1 * i / 1000})
     if pressed(A):
         again = distance(A)
         break
