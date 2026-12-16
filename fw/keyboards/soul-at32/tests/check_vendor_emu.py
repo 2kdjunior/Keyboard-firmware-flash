@@ -59,6 +59,7 @@ IMAGE = RAW.read_bytes()
 ORIGIN = APP - (0x200 if APP == 0x08005200 else 0)
 RY = APP == 0x08005200
 SA_PAGE = SYMS["_sa_page"]
+SW_PAGE = SYMS["_sw_page"]           # the universal finder's SOULWIRE page
 
 
 class Chip:
@@ -302,6 +303,7 @@ wl_end = SYMS.get("_soul_flash_end", 0)
 ok(n.reset and n.updater_requested(), "LEAVE 1 -> updater")
 ok(erased and erased[0] == SA_PAGE and all(p >= SA_PAGE for p in erased),
    f"LEAVE 1 erases only Soul's pages ({[hex(p) for p in erased[:2]]}..)")
+ok(SW_PAGE in erased, f"LEAVE 1 erases the SOULWIRE page too ({SW_PAGE:#x})")
 if RY:
     ok(all(p < 0x08032000 for p in erased), "RongYuan key calibration (0x08032000) untouched")
 else:
@@ -321,6 +323,16 @@ ok(n.call("flash_erase", first_own - 1) == 0, "the page below the wiring block r
 ok(n.call("flash_write", 0x5000, SYMS["soul_image"], 1) == 0, "writing the program refused")
 ok(not any(e[0] in ("erase", "program") for e in n.log), "nothing reached the flash")
 ok(n.call("flash_erase", first_own) == 1, "the wiring block page can be erased")
+ok(n.call("flash_erase", first_own + 1) == 1, "the SOULWIRE page can be erased")
+
+# The SOULWIRE page: right after the wiring block, before the settings, clear
+# of the stock firmware's own data and of the maker's updater
+ok(SW_PAGE == SA_PAGE + 0x800 and ORIGIN + len(IMAGE) <= SA_PAGE, f"SOULWIRE page at {SW_PAGE:#x}, after the program and the wiring block")
+if RY:
+    ok(0x08028000 <= SW_PAGE and SW_PAGE + 0x800 <= 0x08032000,
+       "RongYuan: SOULWIRE page past the updater's erase area, below the key calibration")
+else:
+    ok(SW_PAGE + 0x800 <= 0x0803C000, "MadLions: SOULWIRE page below the stock settings")
 
 if RY:
     # The mailbox page will not take the word: the header page goes instead

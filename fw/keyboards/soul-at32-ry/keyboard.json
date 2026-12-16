@@ -848,7 +848,7 @@
     "at32_universal": true,
     "ldscript": "at32f405-soul-vendor.ld",
     "flash_kb": 200,
-    "note": "RongYuan RY5088 boards (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, ...). Installed through RongYuan's own updater (3151:502A): 512-byte header at 0x08005000, app at 0x08005200 (the updater erases 0x08005000-0x08027FFF). Wiring block 0x08028000, settings 0x08028800-0x08031FFF; key calibration from 0x08032000 and the bootloader are never written. Safety net: include/soul_vendor.h.",
+    "note": "RongYuan RY5088 boards (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, ...). Installed through RongYuan's own updater (3151:502A): 512-byte header at 0x08005000, app at 0x08005200 (the updater erases 0x08005000-0x08027FFF). Wiring block 0x08028000, SOULWIRE page (universal finder) 0x08028800, settings 0x08029000-0x08031FFF; key calibration from 0x08032000 and the bootloader are never written. Safety net: include/soul_vendor.h.",
     "vendor": {
       "name": "rongyuan",
       "app_origin": "0x08005200",

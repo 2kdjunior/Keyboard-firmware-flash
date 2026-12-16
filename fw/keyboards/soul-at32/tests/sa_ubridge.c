@@ -8,8 +8,11 @@
  *   M <board>         new pretend keyboard, blank pages (ry v2 keychron v1
  *                     woot80 bank noreset nuphy he16) -> OK <name> <keys> <usb>
  *   C <128 hex>       one 64-byte command -> R <128 hex> (byte 0 = 0xFF if
- *                     refused); then the main loop runs once (a finder the
- *                     command started runs to the end here)
+ *                     refused); then the main loop runs once. A finder the
+ *                     command started runs here, and while it runs every
+ *                     line that comes in is answered from its poll, as the
+ *                     firmware answers USB from it (status, INFO; the rest
+ *                     refused as busy)
  *   K <key> <pct>     press physical key <key> to pct % (0 = let go)
  *   B                 power cycle (the board's own start-up state) -> OK <state>
  *   A                 one scan -> V <value of key 0> ... <key 109>
@@ -19,9 +22,11 @@
  */
 #include "sa_universal_board.h"
 
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 void analog_init(void);
 void analog_task(void);
@@ -33,13 +38,71 @@ static int hexval(char c) {
   return c <= '9' ? c - '0' : (c | 32) - 'a' + 10;
 }
 
+// Lines from stdin without stdio's buffering, so the finder's poll can see
+// whether one is waiting
+static char rx[8192];
+static size_t rx_n;
+
+static bool next_line(char *line, size_t cap, bool wait) {
+  for (;;) {
+    char *nl = memchr(rx, '\n', rx_n);
+    if (nl) {
+      size_t len = (size_t)(nl - rx) + 1;
+      size_t c = len < cap - 1 ? len : cap - 1;
+      memcpy(line, rx, c);
+      line[c] = 0;
+      memmove(rx, rx + len, rx_n - len);
+      rx_n -= len;
+      return true;
+    }
+    if (!wait) {
+      struct pollfd pf = {0, POLLIN, 0};
+      if (poll(&pf, 1, 0) <= 0)
+        return false;
+    }
+    const ssize_t r = read(0, rx + rx_n, sizeof(rx) - rx_n);
+    if (r <= 0)
+      return false;
+    rx_n += (size_t)r;
+  }
+}
+
+static void handle(char *line);
+static int in_poll;
+
+// The finder's USB poll: answer what came in meanwhile
+static void serve_while_finding(void) {
+  static int calls;
+  char line[512];
+  if (in_poll)
+    return;
+  in_poll = 1;
+  // On the host the finder takes milliseconds; every 25th poll waits a
+  // little for the program's next status request, so it sees it running
+  if (++calls % 25 == 0) {
+    struct pollfd pf = {0, POLLIN, 0};
+    if (!memchr(rx, '\n', rx_n))
+      poll(&pf, 1, 20);
+  }
+  while (next_line(line, sizeof(line), false))
+    handle(line);
+  in_poll = 0;
+}
+
 int main(void) {
   char line[512];
   srand(5);
   ub_new(ub_board("keychron"));
   analog_init();
   setvbuf(stdout, NULL, _IOLBF, 0);
-  while (fgets(line, sizeof(line), stdin)) {
+  ub_poll_hook = serve_while_finding;
+  while (next_line(line, sizeof(line), true))
+    handle(line);
+  return 0;
+}
+
+static void handle(char *line) {
+  {
     switch (line[0]) {
     case 'M': {
       char name[32] = {0};
@@ -65,7 +128,9 @@ int main(void) {
       for (int i = 0; i < 64; i++)
         printf("%02x", out[i]);
       printf("\n");
-      sa_test_task();
+      fflush(stdout);
+      if (!in_poll)
+        sa_test_task();
       break;
     }
     case 'K': {
@@ -106,5 +171,5 @@ int main(void) {
       break;
     }
   }
-  return 0;
+  fflush(stdout);
 }

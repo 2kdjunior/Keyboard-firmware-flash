@@ -48,8 +48,9 @@ RAM (xrw)       : ORIGIN = 0x20000000, LENGTH = 102K - 4 /* Reserve 4 bytes for 
 _sa_page = ORIGIN(SA_PAGE);
 /* The universal finder's SOULWIRE page (soul_wiring.h), right after it, when
    build.py passes SW_PAGE_SIZE = 2048 (Soul AT32 key finder builds; 0 for
-   fixed boards). Both pages sit between the program and the settings. */
-_sw_page = ORIGIN(SA_PAGE) + 2048;
+   fixed boards: then _sw_page is 0, which the flash guard refuses). Both
+   pages sit between the program and the settings. */
+_sw_page = SW_PAGE_SIZE ? ORIGIN(SA_PAGE) + 2048 : 0;
 
 /* Define output sections */
 SECTIONS

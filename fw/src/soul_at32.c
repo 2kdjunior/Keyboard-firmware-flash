@@ -792,14 +792,14 @@ static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
   switch (op) {
   case 5: {
     // Start: in [2] flags (0), [3..16] pins this board must not have
-    // touched (bit per pin id) -> out [1] reason. Runs from the main loop;
-    // ask with op 6 how far it is.
-    if (!sa_finder_free()) {
-      out[1] = sa_state == 1 ? SA_E_ACTIVE : SA_E_BUSY;
-      return false;
-    }
+    // touched (bit per pin id) -> out [1] reason (0 = started). Runs from
+    // the main loop; ask with op 6 how far it is.
     if (in[2] != 0)
       return false;
+    if (!sa_finder_free()) {
+      out[1] = sa_state == 1 ? SA_E_ACTIVE : SA_E_BUSY;
+      return true;
+    }
     memcpy(sw_forbid, &in[3], sizeof(sw_forbid));
     sa_use_wire = false;
     sa_plan_n = 0;
@@ -858,12 +858,12 @@ static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     // Scan the working block with ops 1..4 (until the next PLAN): in [2]
     // 1 weak pulls, 0 push-pull -> out [1] reason [2..3] sites [4] the
     // SOULWIRE reason (SW_E_*)
-    if (!sa_finder_free()) {
-      out[1] = sa_state == 1 ? SA_E_ACTIVE : SA_E_BUSY;
-      return false;
-    }
     if (in[2] > 1)
       return false;
+    if (!sa_finder_free()) {
+      out[1] = sa_state == 1 ? SA_E_ACTIVE : SA_E_BUSY;
+      return true;
+    }
     uint8_t detail = SW_OK;
     uint8_t r = sa_wire_plan(in[2] == 1, &detail);
     if (r == SA_OK)
@@ -1106,7 +1106,8 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     }
   }
   case SA_CMD_BOARD: {
-    // in [1] op: 0 read, 1 stage, 2 commit, 3 erase
+    // in [1] op: 0 read, 1 stage, 2 commit, 3 erase (both pages), 4 commit
+    // with the working SOULWIRE block, 5 read the SOULWIRE page
     const uint8_t op = in[1];
     const uint32_t size = sizeof(sa_block_t);
     switch (op) {

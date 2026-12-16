@@ -626,7 +626,7 @@ static void test_universal_rongyuan(void) {
   memset(in, 0, sizeof(in));
   in[0] = 0xDE;
   in[1] = 5;
-  CHECK(!cmd() && out[1] == 17, "finder refused on a set-up keyboard");
+  CHECK(cmd() && out[1] == 17, "finder refused on a set-up keyboard");
   // A damaged SOULWIRE page: no scan
   wire_page[100] ^= 1;
   sa_test_reload();

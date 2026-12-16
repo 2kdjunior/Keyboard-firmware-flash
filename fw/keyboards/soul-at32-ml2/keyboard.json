@@ -848,7 +848,7 @@
     "at32_universal": true,
     "ldscript": "at32f405-soul-vendor.ld",
     "flash_kb": 240,
-    "note": "MadLions V2 boards (MAD68 HE V2, MAD60 HE V2). Installed through MadLions' own updater: app at 0x08010000 behind the 32 KB bootloader + 32 KB EasyFlash, which are never written. Wiring block at 0x0802F800, settings 0x08030000-0x0803BFFF; the stock settings store from 0x0803C000 is left alone. Safety net: include/soul_vendor.h.",
+    "note": "MadLions V2 boards (MAD68 HE V2, MAD60 HE V2). Installed through MadLions' own updater: app at 0x08010000 behind the 32 KB bootloader + 32 KB EasyFlash, which are never written. Wiring block at 0x0802F800, SOULWIRE page (universal finder) 0x08030000, settings 0x08030800-0x0803BFFF; the stock settings store from 0x0803C000 is left alone. Safety net: include/soul_vendor.h.",
     "vendor": {
       "name": "madlions-v2",
       "app_origin": "0x08010000",

@@ -9,6 +9,8 @@ export const SA = {
 };
 export const FLAG = {
   INVERT: 0x01, ONE_HOT: 0x02, ONE_HOT_LOW: 0x04, CLOCK_FALLING: 0x08, RESET_LOW: 0x10, WEAK: 0x20, DATA_LOW: 0x40,
+  // the scan is the SOULWIRE block's (app/at32wire.mjs), committed with it
+  WIRE: 0x80,
 };
 export const USB_PORT = { UNKNOWN: 0, FS: 1, HS: 2 };
 export const MODE = { FLOAT: 0, PULL_UP: 1, PULL_DOWN: 2, ANALOG: 3, LOW: 4, HIGH: 5 };
@@ -21,6 +23,8 @@ export const REASON = [
   "too many places to scan", "two keys in one place (or a key nowhere)", "Esc / WASD key out of range",
   "name too long", "the block is damaged", "bad timing", "a pin failed the safety check (something else drives it)",
   "writing the flash failed", "the keyboard is already set up (forget the wiring first)", "bad request",
+  "the learnt wiring does not check out", "the counter has no reset line and could not line itself up with the keys",
+  "the finder is still running",
 ];
 
 export const site = (step, addr, input) => ((step * 64 + addr) * 16 + input) & 0xffff;
@@ -48,8 +52,15 @@ export function emptyScan() {
   };
 }
 
+// A block whose scan comes from its SOULWIRE block
+export const WIRE_SCAN = Object.freeze({ wire: true });
+
 export function encodeScan(s) {
   const b = new Uint8Array(SCAN_SIZE).fill(SA.NONE);
+  if (s.wire) {
+    b[4] = FLAG.WIRE;
+    return b;
+  }
   b[0] = s.addr.length;
   b[1] = s.hold.length;
   b[2] = s.inputs.length;
@@ -69,6 +80,7 @@ export function encodeScan(s) {
 }
 
 export function decodeScan(b) {
+  if (b[4] === FLAG.WIRE) return { ...WIRE_SCAN, flags: FLAG.WIRE };
   return {
     numSteps: b[3], flags: b[4], settleUs: b[5], stepUs: b[6], holdLevel: b[7],
     addr: [...b.slice(8, 8 + b[0])], hold: [...b.slice(24, 24 + b[1])],
