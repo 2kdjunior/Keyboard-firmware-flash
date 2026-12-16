@@ -3,7 +3,9 @@
 set -e
 cd "$(dirname "$0")"
 rm -rf web && mkdir -p web/firmware
-cp ../app/index.html ../app/icon.svg ../app/icon.png ../app/protocol.mjs ../app/fake.mjs ../app/ui208.mjs ../app/games.mjs ../app/travel.mjs ../app/calib.mjs ../app/presets.mjs ../app/guard.mjs ../app/share.mjs ../app/watcher.mjs ../app/board.js ../app/devices.mjs ../app/flasher.mjs ../app/stock.mjs ../app/fwcheck.mjs ../app/xz.mjs ../app/boardread.mjs ../app/boardpatch.mjs ../app/dfu.mjs ../app/at32block.mjs ../app/at32finder.mjs ../app/at32layouts.mjs ../app/at32ui.mjs ../app/casefree.mjs ../app/casefreeui.mjs ../app/ry_models.mjs web/
+cp ../app/index.html ../app/icon.svg ../app/icon.png ../app/protocol.mjs ../app/fake.mjs ../app/ui208.mjs ../app/games.mjs ../app/travel.mjs ../app/calib.mjs ../app/presets.mjs ../app/guard.mjs ../app/share.mjs ../app/watcher.mjs ../app/board.js ../app/devices.mjs ../app/flasher.mjs ../app/stock.mjs ../app/fwcheck.mjs ../app/xz.mjs ../app/boardread.mjs ../app/boardpatch.mjs ../app/dfu.mjs ../app/at32block.mjs ../app/at32finder.mjs ../app/at32layouts.mjs ../app/at32ui.mjs ../app/casefree.mjs ../app/casefreeui.mjs ../app/ry_models.mjs ../app/probeui.mjs web/
+# Debug probe route (app/probe/: CMSIS-DAP, SWD, identification, flash drivers)
+mkdir -p web/probe/flash && cp ../app/probe/*.mjs web/probe/ && cp ../app/probe/flash/*.mjs web/probe/flash/
 # Geist fonts (SIL Open Font License) so the pages look the same offline
 mkdir -p web/fonts && cp ../app/fonts/*.woff2 ../app/fonts/OFL-Geist.txt web/fonts/
 mkdir -p web/firmware/soul-v1 && cp ../app/firmware/soul-v1/*.bin web/firmware/soul-v1/

@@ -18,6 +18,19 @@ const VENDORS = new Set([0x373b, 0x1209, 0x31e3, 0x3151, 0x39ab, 0x38ee, 0x374a,
 // Chip recovery modes (USB DFU in the chip's ROM) the program may use over WebUSB
 const RECOVERY = [{ vendorId: 0x2e3c, productId: 0xdf11 }];   // Artery AT32
 
+// Debug probes (CMSIS-DAP) for the "Any keyboard: debug probe" route
+// (app/probeui.mjs): WebUSB for CMSIS-DAP v2, WebHID for v1 probes, which
+// also qualify by "CMSIS-DAP" in their product name.
+// Keep in step with PROBE_USB in app/probe/transport.mjs (app/tests/probe_check.mjs checks it)
+const PROBES = [
+  { vendorId: 0x2e8a, productId: 0x000c },   // Raspberry Pi Debug Probe / Pico debugprobe
+  { vendorId: 0x1a86, productId: 0x8012 },   // WCH-LinkE, ARM (CMSIS-DAP) mode
+  { vendorId: 0x0d28, productId: 0x0204 },   // DAPLink / mbed CMSIS-DAP
+];
+const isProbe = (d) => PROBES.some((p) => p.vendorId === d.vendorId && p.productId === d.productId);
+const isProbeHid = (d) => isProbe(d) || /CMSIS-DAP/i.test(d.name || d.productName || "");
+const isRecovery = (d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.productId === d.productId);
+
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);
@@ -46,17 +59,19 @@ app.whenReady().then(() => {
   const ses = session.defaultSession;
   // Only our own pages get USB, and only for the keyboards above
   ses.setPermissionCheckHandler((wc, permission, origin) => (permission === "hid" || permission === "usb") && origin === ORIGIN);
-  // WebUSB only for the chip recovery modes this program writes in
-  ses.setDevicePermissionHandler((d) => d.origin === ORIGIN && (d.deviceType === "hid" ? VENDORS.has(d.device.vendorId)
-    : d.deviceType === "usb" && RECOVERY.some((r) => r.vendorId === d.device.vendorId && r.productId === d.device.productId)));
+  // WebUSB only for the chip recovery modes this program writes in, and debug probes
+  ses.setDevicePermissionHandler((d) => d.origin === ORIGIN && (d.deviceType === "hid" ? VENDORS.has(d.device.vendorId) || isProbeHid(d.device)
+    : d.deviceType === "usb" && (isRecovery(d.device) || isProbe(d.device))));
   ses.on("select-usb-device", (event, details, callback) => {
     event.preventDefault();
-    const pick = details.deviceList.find((d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.productId === d.productId));
+    const pick = details.deviceList.find(isRecovery) || details.deviceList.find(isProbe);
     callback(pick ? pick.deviceId : "");
   });
   ses.on("select-hid-device", (event, details, callback) => {
     event.preventDefault();
-    const pick = details.deviceList.find((d) => VENDORS.has(d.vendorId));
+    // a keyboard request lists only keyboards (it filters by their vendor IDs);
+    // a probe request may also list keyboards with a vendor page, so a probe wins
+    const pick = details.deviceList.find(isProbeHid) || details.deviceList.find((d) => VENDORS.has(d.vendorId));
     callback(pick ? pick.deviceId : "");
   });
   createWindow();
