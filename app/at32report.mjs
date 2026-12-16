@@ -6,8 +6,9 @@
 //
 //   - every usable pin: does it follow the weak pull-up and pull-down
 //   - every ADC channel with all pins floating (average, spread)
-//   - each floating pin held with the pull-up, then the pull-down: which ADC
-//     channels move, and how far
+//   - each usable pin (driven ones too: a weak pull never fights anything;
+//     a sensor power switch behind a transistor does not float) held with
+//     the pull-up, then the pull-down: which ADC channels move, how far
 //   - each pin that moved something: 24 weak pulses, ADC after each (a
 //     counter clock shows a repeating pattern)
 import { MODE, ADC_PIN, pinName } from "./at32block.mjs";
@@ -41,12 +42,12 @@ export async function finderReport(finder, { progress = () => {}, lines = [], re
   const base2 = await finder.adc(chans, 32);
   say(`adc, again:        ${fmt(base2)}`);
 
-  // Each floating pin held both ways: which channels move
+  // Each usable pin held both ways: which channels move
   const movers = [];
   const ctrl = follows;
-  for (let i = 0; i < ctrl.length; i++) {
-    const p = ctrl[i];
-    progress(`Trying pin ${pinName(p)}`, 0.15 + (0.55 * i) / ctrl.length);
+  for (let i = 0; i < usable.length; i++) {
+    const p = usable[i];
+    progress(`Trying pin ${pinName(p)}`, 0.15 + (0.55 * i) / usable.length);
     const res = [];
     for (const mode of [MODE.PULL_UP, MODE.PULL_DOWN]) {
       await finder.setModes([[p, mode]]);
@@ -56,7 +57,7 @@ export async function finderReport(finder, { progress = () => {}, lines = [], re
       res.push(`${mode === MODE.PULL_UP ? "up" : "down"}: ${moved.length ? moved.map((c) => `ch${c} ${base.get(c).avg}->${a.get(c).avg}`).join(", ") : "nothing"}`);
       if (moved.length && !movers.includes(p)) movers.push(p);
     }
-    say(`pin ${pinName(p)}  ${res.join(" | ")}`);
+    say(`pin ${pinName(p)}${follows.includes(p) ? "" : " (driven)"}  ${res.join(" | ")}`);
   }
   say(`pins that move a sensor input: ${movers.map(pinName).join(" ") || "none"}`);
 

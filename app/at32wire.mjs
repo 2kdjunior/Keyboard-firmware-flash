@@ -24,7 +24,7 @@ export const SW_REASON = ["ok", "not a SOULWIRE block", "bad counts", "a select 
 
 const O = {
   magic: 0, size: 8, version: 10, chip: 11, nstages: 12, nhold: 13, valueMode: 14, nkeys: 15, center: 16, travel: 18,
-  stage: 20, holdPin: 101, holdLevel: 109, src: 111, keySite: 155, keyRest: 411, name: 667, check: 699,
+  stage: 20, holdPin: 101, holdLevel: 109, holdWeak: 110, src: 111, keySite: 155, keyRest: 411, name: 667, check: 699,
 };
 const STAGE_SIZE = 27;
 
@@ -46,7 +46,7 @@ export function decodeWire(bytes) {
     magicOk: new TextDecoder().decode(b.slice(0, 8)) === "SOULWIRE",
     version: b[O.version], chip: b[O.chip], valueMode: b[O.valueMode], nkeys,
     center: dv.getUint16(O.center, true), travel: dv.getUint16(O.travel, true), stages,
-    hold: [...b.slice(O.holdPin, O.holdPin + b[O.nhold])], holdLevel: b[O.holdLevel],
+    hold: [...b.slice(O.holdPin, O.holdPin + b[O.nhold])], holdLevel: b[O.holdLevel], holdWeak: b[O.holdWeak],
     src: {
       kind: b[s], ninputs: b[s + 1], sample: b[s + 2], refCh: b[s + 3], ch: [...b.slice(s + 4, s + 4 + b[s + 1])],
       spi: [[...b.slice(s + 36, s + 39)], [...b.slice(s + 39, s + 42)]], spiCs: b[s + 42],
@@ -143,7 +143,11 @@ export function describeWire(w, pinName) {
     else if (s.kind === STAGE.ONE_HOT) parts.push(`${s.npins} column lines`);
     else if (s.kind === STAGE.BINARY) parts.push(`${s.npins} select pin${s.npins === 1 ? "" : "s"} (${s.pins.map(pinName).join(" ")})`);
   }
-  if (w.hold.length) parts.push(`${w.hold.length} pin${w.hold.length === 1 ? "" : "s"} held steady (${w.hold.map(pinName).join(" ")})`);
+  const weak = (i) => ((w.holdWeak || 0) >> i) & 1;
+  const power = w.hold.filter((_, i) => weak(i));
+  const steady = w.hold.filter((_, i) => !weak(i));
+  if (power.length) parts.push(`the sensor power switch (${power.map(pinName).join(" ")}, kept on)`);
+  if (steady.length) parts.push(`${steady.length} pin${steady.length === 1 ? "" : "s"} held steady (${steady.map(pinName).join(" ")})`);
   const ins = w.src.ninputs;
   const what = w.src.kind === SRC.SPI_ADS795X ? `${ins} sensor input${ins === 1 ? "" : "s"} on an add-on sensor chip` : `${ins} sensor input${ins === 1 ? "" : "s"}`;
   return [what, ...parts].join(", ");

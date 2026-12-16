@@ -278,7 +278,7 @@ static void test_finder_rongyuan(void) {
   CHECK(contention == 0 && forbidden == 0, "pin safety (finder, weak)");
   // Weak plans never make a pin an output
   int outputs = 0;
-  for (int p = 0; p < 80; p++)
+  for (int p = 0; p < 96; p++)
     outputs += pin_mode[p] == SA_MODE_LOW || pin_mode[p] == SA_MODE_HIGH;
   CHECK(outputs == 0, "weak plan made %d outputs", outputs);
 }

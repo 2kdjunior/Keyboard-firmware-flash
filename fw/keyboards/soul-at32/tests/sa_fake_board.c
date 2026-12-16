@@ -12,8 +12,8 @@ extern int failures;
 // Pretend chip
 //--------------------------------------------------------------------+
 
-uint8_t pin_mode[80];
-int ext[80];  // -1 = nothing drives it, else the level something else drives
+uint8_t pin_mode[96];
+int ext[96];  // -1 = nothing drives it, else the level something else drives
 int contention, forbidden;
 uint8_t page[SA_PAGE_SIZE];
 int commits;
@@ -22,7 +22,8 @@ uint32_t now_us;
 static bool forbidden_pin(uint8_t p) {
   return p == SA_PIN(0, 11) || p == SA_PIN(0, 12) || p == SA_PIN(0, 13) ||
          p == SA_PIN(0, 14) || p == SA_PIN(1, 14) || p == SA_PIN(1, 15) ||
-         p == SA_PIN(2, 14) || p == SA_PIN(2, 15) || p >= SA_PIN(5, 0);
+         p == SA_PIN(2, 14) || p == SA_PIN(2, 15) ||
+         (p >= SA_PIN(5, 0) && !(p >= SA_PIN(5, 4) && p <= SA_PIN(5, 7)));
 }
 
 static int level(uint8_t p) {
@@ -168,7 +169,7 @@ const model_t board_v2 = {"madlions-v2", v2_changed, v2_adc};
 void reset_chip(const model_t *m) {
   model = m;
   memset(pin_mode, SA_MODE_FLOAT, sizeof(pin_mode));
-  for (int i = 0; i < 80; i++)
+  for (int i = 0; i < 96; i++)
     ext[i] = -1;
   // USB pins have the PC on them; the crystal drives its pins
   ext[SA_PIN(0, 11)] = ext[SA_PIN(0, 12)] = 0;

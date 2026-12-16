@@ -297,6 +297,25 @@ static uint32_t sw_edge_us(const sw_walk_t *k) { return k->weak ? 10 : 1; }
 // Walk
 //--------------------------------------------------------------------+
 
+void sw_power_on(const sw_wiring_t *w) {
+  bool any = false;
+  for (uint8_t i = 0; i < w->nhold && i < SW_MAX_HOLD; i++)
+    if ((w->hold_weak >> i) & 1) {
+      const bool lv = (w->hold_level >> i) & 1;
+      sw_hw_pin_mode(w->hold_pin[i], lv ? SW_MODE_PULL_UP : SW_MODE_PULL_DOWN);
+      any = true;
+    }
+  if (any)
+    sw_hw_delay_us(SW_POWER_SETTLE_US);
+}
+
+bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin) {
+  for (uint8_t i = 0; i < w->nhold && i < SW_MAX_HOLD; i++)
+    if (w->hold_pin[i] == pin && ((w->hold_weak >> i) & 1))
+      return true;
+  return false;
+}
+
 uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak) {
   memset(k, 0, sizeof(*k));
   k->w = w;
@@ -306,10 +325,14 @@ uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak) {
     return SW_E_COUNTS;
   uint8_t pins[SW_MAX_CONTROL];
   const uint32_t n = sw_control_pins(w, pins);
-  // Proof first, for every pin, before any pin is driven
+  // A weak hold (sensor power switch) only ever has its weak pull, so it
+  // needs no proof. It goes on first: the other pins are only free once the
+  // sensors, multiplexers and counter have power.
+  sw_power_on(w);
+  // Proof first, for every other pin, before any pin is driven
   if (!weak)
     for (uint32_t i = 0; i < n; i++)
-      if (!(sw_probe(pins[i]) & 4))
+      if (!sw_weak_hold(w, pins[i]) && !(sw_probe(pins[i]) & 4))
         return SW_E_PROOF;
   if (w->src.kind == SW_SRC_ADC) {
     for (uint8_t i = 0; i < w->src.ninputs; i++)
@@ -324,7 +347,8 @@ uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak) {
       }
   }
   for (uint8_t i = 0; i < w->nhold; i++)
-    sw_start(k, w->hold_pin[i], (w->hold_level >> i) & 1);
+    if (!((w->hold_weak >> i) & 1))
+      sw_start(k, w->hold_pin[i], (w->hold_level >> i) & 1);
   for (uint8_t i = 0; i < w->nstages; i++) {
     const sw_stage_t *s = &w->stage[i];
     const bool low = s->flags & SW_SF_ACTIVE_LOW;

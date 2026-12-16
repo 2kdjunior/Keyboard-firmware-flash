@@ -127,7 +127,8 @@ typedef struct __attribute__((packed)) {
   sw_stage_t stage[SW_MAX_STAGES];
   uint8_t hold_pin[SW_MAX_HOLD];
   uint8_t hold_level; // bit i = level of hold_pin[i]
-  uint8_t reserved;
+  uint8_t hold_weak;  // bit i: hold_pin[i] keeps its weak pull for good and is
+                      // never driven (a sensor power switch; 0 in old files)
   sw_source_t src;
   uint16_t key_site[SW_MAX_KEYS];
   uint16_t key_rest[SW_MAX_KEYS]; // rest reading of each key (phase sync, hints)
@@ -201,9 +202,14 @@ typedef struct {
   bool cur_valid;
 } sw_walk_t;
 
-// Prove every control pin (unless weak), then put the pins in their start
-// state. SW_OK or SW_E_PROOF (nothing was driven).
+// Turn on the weak holds (sensor power) and let them settle, prove every
+// other control pin (unless weak), then put the pins in their start state.
+// SW_OK or SW_E_PROOF (nothing was driven push-pull).
 uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak);
+// The pin is a weak hold (kept with its pull, never driven)
+bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin);
+// Put the weak holds (sensor power) on and wait for the supply
+void sw_power_on(const sw_wiring_t *w);
 // Read the given sites (ascending) into out[] (raw readings)
 void sw_read(sw_walk_t *k, const uint16_t *sites, uint32_t n, uint16_t *out);
 // Counter without reset: find the phase from w->key_rest. SW_OK / SW_E_SYNC.
@@ -229,7 +235,16 @@ typedef struct {
   uint32_t snapshots; // cost: ADC snapshots taken
   bool idle_high;    // the pass that won
   bool spi;          // the sensors sit behind an external SPI ADC
+  uint8_t power;     // the sensor power switch held on (SW_NONE: none)
 } sw_find_report_t;
+
+// Sensor power search: an input counts as awake this far inside the rails
+// (an unpowered Hall sensor reads within ~3 % of ground), after this long
+// for the supply to come up. The search runs only with no input awake and
+// at least SW_POWER_ASLEEP inputs held near ground.
+#define SW_POWER_AWAKE 300
+#define SW_POWER_ASLEEP 3
+#define SW_POWER_SETTLE_US 2000
 
 // Learn the select stages, holds and inputs. On success *out holds a scan
 // (nkeys = 0) that sw_prepare(weak) can walk; key sites come from presses.

@@ -63,7 +63,7 @@ int main(void) {
     case 'E': {
       int pin = 0, lv = -1;
       sscanf(line + 2, "%d %d", &pin, &lv);
-      if (pin >= 0 && pin < 80)
+      if (pin >= 0 && pin < 96)
         ext[pin] = lv;
       printf("OK\n");
       break;
