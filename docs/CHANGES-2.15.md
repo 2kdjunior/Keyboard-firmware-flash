@@ -88,3 +88,13 @@ From dot-agi/ry5088-flasher (re-read 2026-12-16): all three X68 HE models are
 8 kHz designs (2270 x68rt004, 2472 x682, 2902 x68v2), so they use the chip's
 high-speed USB port (2.15.0 picks it by itself). No pin profile for them is
 published; the key finder learns the wiring.
+
+## 2.15.3: finder report
+
+The key finder panel has **Save a finder report**. For about a minute Soul
+holds each free pin with its weak pull-up, then pull-down, and pulses it 12
+times each way, reading the sensor inputs after each step (the finder's own
+commands, weak pulls only, nothing written). The text file lists which pins
+float, which are driven, every ADC input, and what each pin does to them, so a
+board the finder can't learn (first case: Attack Shark X68 HE) can be worked
+out and the finder taught. Page test: at32_ui 27.

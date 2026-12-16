@@ -106,7 +106,7 @@ const mock = () => {
     readBundled: async (rel) => new Uint8Array(await (await fetch("/" + rel)).arrayBuffer()),
     saveFirmware: async (kind, name, bytes) => { window.__saved = { kind, name, bytes }; return "C:\\Users\\you\\Documents\\Soul HE\\stock-backup"; },
     installRecoveryDriver: async () => ({ ok: true, code: 0 }),
-    saveInfo: async () => "C:\\x", saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
+    saveInfo: async (name, text) => { window.__report = { name, text }; return "C:\\x"; }, saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
   };
   window.confirm = () => true;
 };
@@ -166,6 +166,17 @@ const mock = () => {
   ok((await p.textContent("#devname")) === "Soul AT32 (not set up)", "the keyboard shows as Soul AT32, not set up");
   ok(await p.isHidden("#settings"), "settings stay hidden until the finder has run");
   await (await p.$("#home")).screenshot({ path: "/tmp/ui-at32-finder-start.png" });
+
+  // 2b. A finder report (what a board the finder can't work out looks like)
+  await p.click("#freport");
+  await p.waitForFunction(() => window.__report, null, { timeout: 120000 });
+  const rep = await p.evaluate(() => window.__report);
+  ok(/^soul-at32-finder-report-.*\.txt$/.test(rep.name) && /^Soul AT32 finder report/.test(rep.text), "finder report saved as a text file: " + rep.name);
+  ok(/floating: .*PA4/.test(rep.text) && /driven: /.test(rep.text), "report: which pins float and which are driven");
+  ok(/watched inputs \(ADC pins something drives\): ch2\/PA2/.test(rep.text), "report: the sensor input is watched");
+  ok(/pulse PA5 \(idle low\), channels 2, before \d+:/.test(rep.text) && /  12: /.test(rep.text) && /pulse PB0 \(idle low\): nothing/.test(rep.text), "report: pulsing the counter clock moves the sensor; an unused pin does nothing");
+  ok(/Saved the finder report/.test(await p.textContent("#status")), "status says where the report is");
+  ok((await p.textContent("#devname")) === "Soul AT32 (not set up)", "still not set up: the report wrote nothing");
 
   // 3. Key finder on a 60% board
   await p.selectOption("#fshape", "60");
