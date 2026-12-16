@@ -44,6 +44,9 @@ class TinyUSB:
     # Port header that replaces TinyUSB's own for this chip (build.py copies
     # the DWC2 sources and points them at it), or None for TinyUSB's own
     dwc2_port_header: str | None = None
+    # Fixes build.py applies to that copy of the DWC2 driver: a Python file in
+    # fw/hardware/<driver>/ with a FIXES list, or None
+    dwc2_fixes: str | None = None
 
 
 @dataclass
@@ -357,8 +360,10 @@ GD32F4XX = Driver(
     ),
     # A DWC2 core like the STM32F4's, but its ID and hardware-configuration
     # registers read zero, so TinyUSB's DWC2 driver runs with the port header
-    # fw/hardware/gd32f4xx/dwc2_gd32f4.h (build.py)
-    tinyusb=TinyUSB(mcu="stm32f4", dwc2_port_header="dwc2_gd32f4.h"),
+    # fw/hardware/gd32f4xx/dwc2_gd32f4.h (build.py), with Wooting's own GD32F4
+    # fixes to it (fw/hardware/gd32f4xx/tinyusb_wooting.py)
+    tinyusb=TinyUSB(mcu="stm32f4", dwc2_port_header="dwc2_gd32f4.h",
+                    dwc2_fixes="tinyusb_wooting.py"),
     metadata=Metadata(
         bootloader=Bootloader(
             address=0x08000000,

@@ -18,6 +18,15 @@ Checks:
      address lines on.
   3. flash_erase / flash_write refuse everything below the settings sector.
   4. board_enter_bootloader writes 0x504 to RTC_BKP0, 0 to RTC_BKP2 and resets.
+  5. Wooting's TinyUSB fixes (fw/hardware/gd32f4xx/tinyusb_wooting.py), by
+     calling TinyUSB's interrupt handler with the USBHS status bits set by
+     hand: DCFG.NZLSOHSK left clear (058624043, wrong STALL); a bus reset is
+     reported when it starts (3bf09cc8c) and lays out the FIFOs as Wooting
+     does (GRXFSIZ 284 words, EP0 IN 16 words at 1008, the four HID/XInput
+     IN FIFOs 16 words each below it); an EP0 OUT completion and a SETUP in
+     one interrupt are reported in that order (7c2565e42); a wake-up
+     interrupt leaves the stack suspended and turns on SOF, and the first SOF
+     ends the suspend and turns SOF off again (db2002e4b, a7c8b8c91).
 """
 import json
 import struct
@@ -44,6 +53,10 @@ DMA1_INTF0 = 0x40026400
 TIMER9_CTL0 = 0x40014400
 GPIOA, GPIOB, GPIOC = 0x40020000, 0x40020400, 0x40020800
 AIRCR, VTOR = 0xE000ED0C, 0xE000ED08
+USBHS = 0x40040000
+GINTSTS, GINTMSK, GRXFSIZ, DIEPTXF0 = USBHS + 0x14, USBHS + 0x18, USBHS + 0x24, USBHS + 0x28
+DCFG, DAINT, DOEPINT0 = USBHS + 0x800, USBHS + 0x818, USBHS + 0xB08
+EV_BUS_RESET, EV_SOF, EV_RESUME, EV_SETUP, EV_XFER = 1, 3, 5, 6, 7  # TinyUSB dcd_eventid_t
 
 
 def symbols(elf: Path) -> dict[str, int]:
@@ -167,6 +180,55 @@ def gpio_af(b, port, pin):
     return (b.shadow.get(reg, 0) >> (4 * (pin % 8))) & 0xF
 
 
+def usb_checks(b):
+    """5. Wooting's TinyUSB fixes, on the state start-up left (dcd_init done)."""
+    s = b.syms
+    events = []
+    b.uc.hook_add(UC_HOOK_CODE, lambda u, a, sz, d: events.append(
+        u.mem_read(u.reg_read(UC_ARM_REG_R0) + 1, 1)[0]),
+                  begin=s["dcd_event_handler"], end=s["dcd_event_handler"])
+
+    def irq(bits, **regs):
+        events.clear()
+        b.shadow[GINTSTS] = bits
+        for a, v in regs.items():
+            b.shadow[int(a[1:], 16)] = v
+        b.run(start=s["dcd_int_handler"], args=(0,), count=200000)
+        return list(events)
+
+    dcfg = b.shadow.get(DCFG, 0)
+    check(not dcfg & (1 << 2), f"DCFG {dcfg:#x}: NZLSOHSK clear (Wooting 058624043, no wrong STALL)")
+
+    ev = irq(1 << 12)  # USBRST
+    check(ev == [EV_BUS_RESET], f"bus reset reported at its start, USBRST (events {ev})")
+    check(b.shadow.get(GRXFSIZ) == 284, f"GRXFSIZ {b.shadow.get(GRXFSIZ)} words (Wooting: room for 512-byte packets)")
+    check(b.shadow.get(DIEPTXF0) == 16 << 16 | 1008, f"DIEPTXF0 {b.shadow.get(DIEPTXF0, 0):#010x}: 16 words at 1008")
+    # SET_CONFIGURATION opens the endpoints: 4 IN (64 bytes), 2 OUT
+    desc = RAM + 0x20000
+    for i, ep in enumerate((0x81, 0x82, 0x83, 0x84, 0x01, 0x02)):
+        b.uc.mem_write(desc, bytes([7, 5, ep, 3, 64, 0, 1]))
+        b.run(start=s["dcd_edpt_open"], args=(0, desc), count=200000)
+    tx = [b.shadow.get(USBHS + 0x104 + 4 * n, 0) for n in range(4)]
+    check(tx == [16 << 16 | (1008 - 16 * (n + 1)) for n in range(4)] and b.shadow.get(GRXFSIZ) == 284,
+          f"IN FIFOs 1-4: 16 words each from 992 down, RX FIFO unchanged ({[hex(v) for v in tx]})")
+    check(1008 - 16 * 4 >= 284, "TX FIFOs and RX FIFO fit the 4 KB FIFO RAM without overlap")
+
+    ev = irq(1 << 19, x40040818=1 << 16, x40040B08=0x9)  # OEPINT; EP0 OUT: XFRC + STUP
+    check(ev == [EV_XFER, EV_SETUP], f"EP0 OUT completion before the SETUP (Wooting 7c2565e42, events {ev})")
+
+    dev = s["_usbd_dev"]
+    b.w8(dev, b.r8(dev) | 0x05)  # connected, suspended
+    ev = irq(1 << 31)  # WKUINT
+    msk = b.shadow.get(GINTMSK, 0)
+    check(EV_RESUME not in ev and b.r8(dev) & 0x04 and msk & (1 << 3),
+          f"wake-up: still suspended, SOF interrupt on (events {ev}, GINTMSK {msk:#x})")
+    ev = irq(1 << 3)  # SOF
+    msk = b.shadow.get(GINTMSK, 0)
+    check(ev == [EV_SOF] and not b.r8(dev) & 0x04 and not msk & (1 << 3),
+          f"first SOF ends the suspend, SOF interrupt off again (events {ev}, GINTMSK {msk:#x})")
+    b.shadow[GINTSTS] = 0
+
+
 def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "wooting-80he"
     kb = json.loads((ROOT / "fw" / "keyboards" / "wooting-80he" / "keyboard.json").read_text())
@@ -209,6 +271,8 @@ def main():
     enables = [(GPIOB, 14), (GPIOB, 15), (GPIOC, 6), (GPIOC, 7), (GPIOC, 8), (GPIOC, 9)]
     check(all(gpio_mode(b, p, n) == 1 and not (b.shadow.get(p + 0x14, 0) >> n) & 1 for p, n in enables),
           "all six multiplexer enables on (low)")
+
+    usb_checks(b)
 
     # 2. Multiplexer scan
     matrix = kb["analog"]["mux"]["matrix"]  # [input][address] -> key + 1
