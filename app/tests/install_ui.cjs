@@ -78,7 +78,7 @@ const mock = () => {
   p.on("pageerror", (e) => errs.push(String(e)));
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:8768/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
   await p.waitForSelector(".dev");
   const devs = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/MAD68 HE Limited/.test(devs) && /Supported/.test(devs) && !/mouse/i.test(devs), "finds the stock MAD68 HE Limited, says it is supported, ignores the mouse");

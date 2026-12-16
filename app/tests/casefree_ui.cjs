@@ -227,7 +227,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
     p.on("console", (m) => { if (m.type() === "error") p.errs.push(m.text()); });
     await p.exposeFunction("__bridge", (l) => br.line(l));
     await p.addInitScript(mock, { scenario, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64") });
-    await p.goto("http://127.0.0.1:8768/");
+    await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
     return p;
   };
   const text = async (p, sel) => (await p.textContent(sel)).replace(/\s+/g, " ");

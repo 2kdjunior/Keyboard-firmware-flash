@@ -130,7 +130,7 @@ const mock = () => {
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.exposeFunction("__bridge", (l) => br.line(l));
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:8768/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
   await p.waitForSelector(".dev.recovery");
   const card = (await p.textContent(".dev.recovery")).replace(/\s+/g, " ");
   ok(/recovery mode/.test(card) && /No whole-chip copy saved yet/.test(card), "recovery-mode card shows, nothing saved yet");

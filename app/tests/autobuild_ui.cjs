@@ -91,7 +91,7 @@ const mock = () => {
     r.fulfill({ body: fs.readFileSync(f), contentType: "application/octet-stream" });
   });
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:8768/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
   await p.waitForSelector(".dev");
   const card = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/MAD68 HE/.test(card) && /Build Soul for this keyboard/.test(card), "a MAD68 HE (family board) offers Build Soul for this keyboard");

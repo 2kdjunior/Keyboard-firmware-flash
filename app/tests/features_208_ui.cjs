@@ -9,7 +9,7 @@ const os = require("node:os");
 const path = require("node:path");
 let fails = 0;
 const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++; };
-const URL = "http://127.0.0.1:8768/index.html";
+const URL = "http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html";
 
 async function open(context, query = "") {
   const page = await context.newPage();

@@ -21,7 +21,7 @@ const mock = () => {
   const errs = [];
   p.on("pageerror", (e) => errs.push(String(e)));
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:8768/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
   await p.waitForFunction(() => document.querySelectorAll(".dev").length >= 3);
   const cards = await p.$$eval(".dev", (ds) => ds.map((d) => d.textContent.replace(/\s+/g, " ")));
   ok(cards.length === 3, `3 cards (the webcam is left out): ${cards.length}`);
