@@ -97,6 +97,7 @@ typedef struct {
   // Drive-checked candidates (sw_find_drive): a resistor holds them, so
   // they are moved push-pull; nat = the level the resistor holds
   uint8_t drv[SW_MAX_PINS / 8], nat[SW_MAX_PINS / 8];
+  uint16_t rest[16]; // 1a: median of each driven ADC input at rest
 } fctx_t;
 
 static bool bit_of(const uint8_t *m, uint8_t p) { return (m[p / 8] >> (p % 8)) & 1; }
@@ -129,6 +130,10 @@ static void take(fctx_t *f, snap_t *s) {
       s->v[c] = sw_spi_read(f->spi_pins[c >> 4], f->spi_cs, c & 15, true);
       continue;
     }
+    // The first conversions after a channel change still carry part of the
+    // last channel's charge (sw_adc_steady)
+    for (uint8_t i = 0; i < SW_ADC_DISCARD; i++)
+      (void)sw_hw_adc(c);
     uint32_t sum = 0;
     for (uint8_t i = 0; i < F_SAMPLES; i++)
       sum += sw_hw_adc(c);
@@ -685,12 +690,19 @@ static uint32_t measure(fctx_t *f, sw_wiring_t *w, uint32_t *inputs_live) {
   const bool selects = n > w->src.ninputs;
   // An input counts if it changes with the selects and reads well inside
   // the rails somewhere (a line held near a rail is no sensor)
-  for (uint8_t i = 0; i < w->src.ninputs; i++)
-    if (hi[i] >= lo[i] && (!selects || hi[i] - lo[i] > f->thr) &&
-        hi[i] > SW_POWER_AWAKE && lo[i] < SW_ADC_MAX - SW_POWER_AWAKE)
+  for (uint8_t i = 0; i < w->src.ninputs; i++) {
+    if (hi[i] < lo[i])
+      continue;
+    if (hi[i] <= SW_POWER_AWAKE || lo[i] >= SW_ADC_MAX - SW_POWER_AWAKE) {
+      if (!f->spi)
+        sw_note(sw_hw_adc_pin(w->src.ch[i]), SW_NOTE_RAIL, lo[i], hi[i]);
+      continue;
+    }
+    if (!selects || hi[i] - lo[i] > f->thr)
       *inputs_live |= 1u << (f->spi ? (w->src.ch[i] >> 4) * 16 +
                                          (w->src.ch[i] & 15)
                                    : w->src.ch[i]);
+  }
   if (!f->spi)
     for (uint8_t i = 0; i < w->src.ninputs; i++)
       sw_hw_pin_mode(sw_hw_adc_pin(w->src.ch[i]), SW_MODE_ANALOG);
@@ -909,10 +921,48 @@ static void find_power(fctx_t *f) {
   }
 }
 
+// The running finder's report, for sw_note (NULL outside a finder run)
+static sw_find_report_t *f_rep;
+
+void sw_note(uint8_t pin, uint8_t code, uint16_t a, uint16_t b) {
+  sw_find_report_t *const r = f_rep;
+  if (!r)
+    return;
+  uint8_t i = 0;
+  while (i < r->nnotes && (r->note[i].pin != pin || r->note[i].code != code))
+    i++;
+  if (i == r->nnotes) {
+    if (r->nnotes < SW_MAX_NOTES) {
+      r->nnotes++;
+    } else {
+      // Full: a drive-test note (many held pins fail it) makes room
+      if (code == SW_NOTE_DRIVE)
+        return;
+      for (i = 0; i < SW_MAX_NOTES && r->note[i].code != SW_NOTE_DRIVE; i++)
+        ;
+      if (i == SW_MAX_NOTES)
+        return;
+    }
+  }
+  r->note[i].pin = pin;
+  r->note[i].code = code;
+  r->note[i].a = a;
+  r->note[i].b = b;
+}
+
+static uint8_t find(fctx_t *f, sw_wiring_t *out, sw_find_report_t *rep);
+
 uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep) {
   fctx_t *const f = &RAM->f;
   memset(f, 0, sizeof(*f));
   memset(rep, 0, sizeof(*rep));
+  f_rep = rep;
+  const uint8_t r = find(f, out, rep);
+  f_rep = NULL;
+  return r;
+}
+
+static uint8_t find(fctx_t *f, sw_wiring_t *out, sw_find_report_t *rep) {
   f->nch = sw_hw_adc_channels() < 16 ? sw_hw_adc_channels() : 16;
   // Every usable ADC pin is watched (read only; floating ones are also
   // candidates: they may be control lines or inputs not yet selected)
@@ -948,20 +998,43 @@ uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep) {
       f->cand[f->ncand++] = p;
     }
   }
-  // 1a. An input that something drives and that jumps about at rest (another
-  // chip toggles it) is no sensor: it is not watched
-  for (uint8_t c = 0; c < f->nch; c++) {
-    const uint8_t p = f->ch_pin[c];
-    if (!f->obs[c] || bit_of(f->floating, p))
-      continue;
-    uint16_t lo = 0xFFFF, hi = 0;
-    for (uint8_t i = 0; i < 32; i++) {
-      const uint16_t v = sw_hw_adc(c);
-      lo = v < lo ? v : lo;
-      hi = v > hi ? v : hi;
+  // 1a. An input that something drives, that rests near a rail and jumps
+  // about (another chip toggles it) is no sensor: it is not watched. A
+  // sensor rests well inside the rails and is never dropped here, however it
+  // wobbles while the supply just switched on comes up. Steady readings
+  // (sw_adc_steady) in analog mode; an input that looks busy is looked at
+  // again 20 ms later and dropped only if it still does.
+  uint32_t busy = 0;
+  for (uint8_t round = 0; round < 2; round++) {
+    if (round) {
+      if (!busy)
+        break;
+      for (uint8_t i = 0; i < 20; i++) {
+        sw_hw_delay_us(1000);
+        sw_hw_poll();
+      }
     }
-    if (hi - lo > 2 * SW_QUIET_SPREAD)
-      f->obs[c] = false;
+    for (uint8_t c = 0; c < f->nch && c < 16; c++) {
+      const uint8_t p = f->ch_pin[c];
+      if (!f->obs[c] || bit_of(f->floating, p) ||
+          (round && !((busy >> c) & 1)))
+        continue;
+      sw_hw_pin_mode(p, SW_MODE_ANALOG);
+      uint16_t spread;
+      const uint16_t med = sw_adc_steady(c, 32, &spread, NULL);
+      sw_hw_pin_mode(p, SW_MODE_FLOAT);
+      f->rest[c] = med;
+      const bool rail =
+          med <= SW_QUIET_RAIL || med >= SW_ADC_MAX - SW_QUIET_RAIL;
+      if (rail && spread > 2 * SW_QUIET_SPREAD)
+        busy |= 1u << c;
+      else
+        busy &= ~(1u << c);
+      if (round && ((busy >> c) & 1)) {
+        f->obs[c] = false;
+        sw_note(p, SW_NOTE_NOISY, med, spread);
+      }
+    }
   }
   // 1b. Pins a resistor holds (the weak pulls lose to it), when the owner
   // allows driving: each must follow a ~1 us push-pull drive both ways
@@ -975,6 +1048,13 @@ uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep) {
       sw_progress.pin = p;
       sw_hw_poll();
       if (!sw_hw_pin_usable(p) || p == f->power || bit_of(rep->floating, p))
+        continue;
+      // Not an input 1a left unwatched (busy), nor one resting between the
+      // rails (a sensor: it could never pass sw_drive_ok's quiet check)
+      const int c = own_channel(f, p);
+      if (c >= 0 && c < 16 &&
+          (!f->obs[c] || (f->rest[c] > SW_QUIET_RAIL &&
+                          f->rest[c] < SW_ADC_MAX - SW_QUIET_RAIL)))
         continue;
       if (!sw_drive_ok(p))
         continue;

@@ -174,6 +174,13 @@ typedef struct {
   bool no_fights;
 } expect_t;
 
+static bool has_note(const sw_find_report_t *r, uint8_t pin, uint8_t code) {
+  for (uint8_t i = 0; i < r->nnotes; i++)
+    if (r->note[i].pin == pin && r->note[i].code == code)
+      return true;
+  return false;
+}
+
 static void run(const expect_t *e) {
   printf("== %s%s\n", e->b->name, e->drive ? " (drive)" : "");
   reset_chip(e->b);
@@ -185,6 +192,33 @@ static void run(const expect_t *e) {
   const uint8_t r = sw_find(&w, &rep);
   sw_find_drive = false;
   int tests = drive_tests, fights = brief_fights;
+  if (rep.nnotes) {
+    char n[8];
+    printf("  notes:");
+    for (uint8_t i = 0; i < rep.nnotes; i++) {
+      pin_name(rep.note[i].pin, n);
+      printf(" %s:%u(%u,%u)", n, rep.note[i].code, rep.note[i].a,
+             rep.note[i].b);
+    }
+    printf("\n");
+  }
+  // The X68 HE copies: the notes say why (SCAN op 12 on the chip)
+  if (e->drive && (e->b == &board_rydriveadc || e->b == &board_rysettle)) {
+    static const uint8_t sel[3] = {1, 4, 5}, busy[3] = {0, 3, 32 + 3};
+    static const uint8_t in[9] = {2, 6, 7, 16, 32, 33, 34, 36, 37};
+    for (int i = 0; i < 3; i++) {
+      CHECK(has_note(&rep, sel[i], SW_NOTE_ADC_OK),
+            "note: select pin %u accepted for driving", sel[i]);
+      CHECK(has_note(&rep, busy[i], SW_NOTE_NOISY), "note: pin %u left as busy",
+            busy[i]);
+    }
+    int sensor_notes = 0;
+    for (uint8_t i = 0; i < rep.nnotes; i++)
+      for (int j = 0; j < 9; j++)
+        sensor_notes += rep.note[i].pin == in[j];
+    CHECK(sensor_notes == 0, "%d notes about sensor inputs", sensor_notes);
+  }
+  CHECK(rep.nnotes <= SW_MAX_NOTES, "%u notes", rep.nnotes);
   if (e->short_of_keys) {
     printf("  find: %s, %u sites for %d keys\n", r == SW_OK ? "ok" : rep.why,
            r == SW_OK ? sw_num_sites(&w) : 0, e->b->nkeys);
@@ -315,6 +349,10 @@ int main(void) {
       // ... with one multiplexer output resting on a grounded channel: it
       // passes the drive check but must end up an input, not a select
       {&board_rymuxgnd, {SW_STAGE_BINARY, 0, 0}, 1, 9, true, false, true},
+      // ... with sensors that drift and jump for ~20 ms after the supply
+      // comes on (never dropped as busy) and select pins whose ADC keeps
+      // part of the last channel's charge
+      {&board_rysettle, {SW_STAGE_BINARY, 0, 0}, 1, 9, true, false, true},
       // A counter whose reset and clock are ADC pins held low by resistors:
       // found only when driving is allowed
       {&board_rycountadc, {0, 0, 0}, 0, 0, false, true, false},

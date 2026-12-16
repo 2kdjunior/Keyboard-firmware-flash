@@ -22,7 +22,13 @@ typedef struct {
   // What a held pin's ADC reads in a pin mode (NULL / -1: the rail, or the
   // push-pull level)
   int (*held_adc)(uint8_t p, uint8_t mode);
+  // Channels whose pin has a high source impedance (bit per channel): while
+  // the chip does not drive the pin, a conversion keeps FAKE_GHOST_PCT % of
+  // the last conversion's difference (the ADC's sampling capacitor, as the
+  // X68 HE's PA0 PA3 PC3 show: ~100 read ~590 right after a ~2400 sensor)
+  uint16_t ghost;
 } board_t;
+#define FAKE_GHOST_PCT 21
 
 extern uint8_t pin_mode[SW_MAX_PINS];
 extern int contention, forbidden;
@@ -36,7 +42,7 @@ extern int press[MAX_FAKE_KEYS]; // 0..100 % travel, by physical key
 extern const board_t board_ry, board_v2, board_keychron, board_v1,
     board_woot80, board_bank, board_noreset, board_nuphy, board_he16,
     board_rypower, board_rydrive, board_rydriveadc, board_rycountadc,
-    board_rymuxgnd;
+    board_rymuxgnd, board_rysettle;
 
 void reset_chip(const board_t *b);
 void fake_set_phase(int phase);

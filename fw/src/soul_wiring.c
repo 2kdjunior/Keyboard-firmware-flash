@@ -335,23 +335,47 @@ uint8_t sw_pin_channel(uint8_t pin) {
   return SW_NONE;
 }
 
-// Floating, then with the weak pull-up, then the pull-down: 8 readings each
-// within SW_QUIET_SPREAD of each other and SW_QUIET_RAIL of the `high` rail
-static bool sw_quiet(uint8_t pin, uint8_t ch, bool high) {
+uint16_t sw_adc_steady(uint8_t ch, uint8_t n, uint16_t *spread,
+                       uint16_t *raw) {
+  uint16_t v[32];
+  if (n == 0 || n > 32)
+    n = 32;
+  sw_hw_delay_us(SW_ADC_SETTLE_US);
+  for (uint8_t i = 0; i < SW_ADC_DISCARD; i++)
+    (void)sw_hw_adc(ch);
+  for (uint8_t i = 0; i < n; i++) {
+    uint16_t x = sw_hw_adc(ch);
+    if (raw)
+      raw[i] = x;
+    // Insertion sort as they come
+    uint8_t j = i;
+    for (; j && v[j - 1] > x; j--)
+      v[j] = v[j - 1];
+    v[j] = x;
+  }
+  const uint8_t k = n >= 4 ? 1 : 0;
+  *spread = (uint16_t)(v[n - 1 - k] - v[k]);
+  return v[n / 2];
+}
+
+// Floating, then with the weak pull-up, then the pull-down: 8 steady
+// readings each (sw_adc_steady) within SW_QUIET_SPREAD of each other, their
+// median within SW_QUIET_RAIL of the `high` rail. *rest = the floating
+// median. A failure is noted (SW_NOTE_QUIET_*) while the finder runs.
+static bool sw_quiet(uint8_t pin, uint8_t ch, bool high, uint16_t *rest) {
   static const uint8_t modes[3] = {SW_MODE_FLOAT, SW_MODE_PULL_UP,
                                    SW_MODE_PULL_DOWN};
   bool ok = true;
   for (uint8_t m = 0; m < 3 && ok; m++) {
     sw_hw_pin_mode(pin, modes[m]);
-    sw_hw_delay_us(30);
-    uint16_t lo = 0xFFFF, hi = 0;
-    for (uint8_t i = 0; i < 8; i++) {
-      const uint16_t v = sw_hw_adc(ch);
-      lo = v < lo ? v : lo;
-      hi = v > hi ? v : hi;
-    }
-    ok = hi - lo <= SW_QUIET_SPREAD &&
-         (high ? lo >= SW_ADC_MAX - SW_QUIET_RAIL : hi <= SW_QUIET_RAIL);
+    uint16_t spread;
+    const uint16_t med = sw_adc_steady(ch, 8, &spread, NULL);
+    if (m == 0)
+      *rest = med;
+    ok = spread <= SW_QUIET_SPREAD &&
+         (high ? med >= SW_ADC_MAX - SW_QUIET_RAIL : med <= SW_QUIET_RAIL);
+    if (!ok)
+      sw_note(pin, (uint8_t)(SW_NOTE_QUIET_FLOAT + m), med, spread);
   }
   sw_hw_pin_mode(pin, SW_MODE_FLOAT);
   return ok;
@@ -361,8 +385,22 @@ static bool sw_quiet(uint8_t pin, uint8_t ch, bool high) {
 // that rail (a resistor holds it, nothing as strong as the pin)
 static bool sw_drive_reads(uint8_t pin, uint8_t ch, bool level) {
   const uint16_t v = sw_hw_drive_adc(pin, level, ch);
-  return v != SW_DRIVE_ADC_NO &&
-         (level ? v >= SW_ADC_MAX - SW_ADC_MAX / 4 : v <= SW_ADC_MAX / 4);
+  const bool ok = v != SW_DRIVE_ADC_NO &&
+                  (level ? v >= SW_ADC_MAX - SW_ADC_MAX / 4 : v <= SW_ADC_MAX / 4);
+  if (!ok)
+    sw_note(pin, SW_NOTE_DRIVE_ADC, level, v);
+  return ok;
+}
+
+static bool sw_drive_both(uint8_t pin, bool nat) {
+  for (uint8_t i = 0; i < 2; i++) {
+    const bool lv = i ? nat : !nat;
+    if (!sw_hw_drive_test(pin, lv)) {
+      sw_note(pin, SW_NOTE_DRIVE, lv, 0);
+      return false;
+    }
+  }
+  return true;
 }
 
 bool sw_drive_ok(uint8_t pin) {
@@ -373,12 +411,17 @@ bool sw_drive_ok(uint8_t pin) {
   const bool nat = sw_hw_pin_read(pin);
   // A pin with an ADC channel: quiet near its rail before anything drives it
   const uint8_t ch = sw_pin_channel(pin);
-  if (ch != SW_NONE && !sw_quiet(pin, ch, nat))
+  uint16_t rest = 0;
+  if (ch != SW_NONE && !sw_quiet(pin, ch, nat, &rest))
     return false;
-  if (!sw_hw_drive_test(pin, !nat) || !sw_hw_drive_test(pin, nat))
+  if (!sw_drive_both(pin, nat))
     return false;
-  return ch == SW_NONE ||
-         (sw_drive_reads(pin, ch, !nat) && sw_drive_reads(pin, ch, nat));
+  if (ch == SW_NONE)
+    return true;
+  if (!sw_drive_reads(pin, ch, !nat) || !sw_drive_reads(pin, ch, nat))
+    return false;
+  sw_note(pin, SW_NOTE_ADC_OK, rest, 0);
+  return true;
 }
 
 uint8_t sw_prove(const sw_wiring_t *w) {

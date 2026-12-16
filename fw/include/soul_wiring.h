@@ -234,8 +234,18 @@ void sw_power_on(const sw_wiring_t *w);
 // float) and nothing else toggles it; and while driven its own channel must
 // read within a quarter of the scale of the driven rail.
 bool sw_drive_ok(uint8_t pin);
-#define SW_QUIET_RAIL 300   // at most this far from the rail
-#define SW_QUIET_SPREAD 150 // max - min of 8 readings
+#define SW_QUIET_RAIL 300   // median at most this far from the rail
+#define SW_QUIET_SPREAD 150 // spread of 8 readings (one outlier left out)
+// Steady readings of one ADC channel: wait SW_ADC_SETTLE_US (after a pin
+// mode change), throw away SW_ADC_DISCARD conversions (the ADC's sampling
+// capacitor still holds part of the last channel's charge: on the Attack
+// Shark X68 HE a ~100 count input read ~590 right after a ~2400 sensor),
+// then n (1..32) readings into raw[] (may be NULL). Returns their median;
+// *spread = highest - lowest with the single highest and lowest left out
+// (n >= 4: one stray reading is no toggling line).
+#define SW_ADC_SETTLE_US 25
+#define SW_ADC_DISCARD 2
+uint16_t sw_adc_steady(uint8_t ch, uint8_t n, uint16_t *spread, uint16_t *raw);
 // The ADC channel of a pin (SW_NONE: none)
 uint8_t sw_pin_channel(uint8_t pin);
 // Prove every control pin of w (weak holds need none; a DRIVEN scan's pins
@@ -260,6 +270,24 @@ uint16_t sw_value(const sw_wiring_t *w, uint16_t raw);
 //--------------------------------------------------------------------+
 // Universal key finder (discovery part: everything before key presses)
 //--------------------------------------------------------------------+
+// Finder notes: what a pin or input was refused for. Up to SW_MAX_NOTES (a
+// 64-byte answer holds 10 of 6 bytes).
+#define SW_MAX_NOTES 10
+enum {
+  SW_NOTE_NOISY = 1,      // 1a: an input left unwatched (a median, b spread)
+  SW_NOTE_QUIET_FLOAT,    // sw_quiet failed floating (a median, b spread)
+  SW_NOTE_QUIET_UP,       // ... with the weak pull-up
+  SW_NOTE_QUIET_DOWN,     // ... with the weak pull-down
+  SW_NOTE_DRIVE,          // the drive test failed (a level tried)
+  SW_NOTE_DRIVE_ADC,      // its own ADC while driven (a level, b reading)
+  SW_NOTE_ADC_OK,         // ADC pin accepted for driving (a median at rest)
+  SW_NOTE_RAIL,           // measure(): never 300..3795 (a lo, b hi)
+};
+typedef struct {
+  uint8_t pin, code;
+  uint16_t a, b;
+} sw_note_t;
+
 typedef struct {
   uint8_t reason;    // SW_OK or why nothing was found
   char why[96];      // human-readable
@@ -271,7 +299,15 @@ typedef struct {
   bool spi;          // the sensors sit behind an external SPI ADC
   uint8_t power;     // the sensor power switch held on (SW_NONE: none)
   uint8_t ndriven;   // drive-checked pins the scan uses
+  // Why pins and inputs were left out (SCAN op 12, the finder report)
+  uint8_t nnotes;
+  sw_note_t note[SW_MAX_NOTES];
 } sw_find_report_t;
+
+// Add a note to the running finder's report (nothing outside a finder run).
+// The same pin and code again updates its note; when full, a drive-test
+// note (SW_NOTE_DRIVE) makes room for any other.
+void sw_note(uint8_t pin, uint8_t code, uint16_t a, uint16_t b);
 
 // The owner allowed the finder to drive pins that pass sw_drive_ok (set
 // before sw_find; the finder only uses them if the weak pulls can't move a pin)

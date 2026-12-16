@@ -917,7 +917,8 @@ static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     // -> out [1] 0 ok, 1 refused (bad request, no leave, finder busy, an
     // unusable or repeated pin, a pin whose own channel is in the list), 2
     // a pin did not follow (all floated; [2] the pins that did), 3 a pin's
-    // own ADC input moves by itself (another chip drives it; [2] its index)
+    // own ADC input moves by itself (another chip drives it; [2] its index
+    // [3..4] lowest [5..6] highest [7..22] the 8 readings, u16 each)
     // [2] pins that followed [3..] u16 average per channel
     const uint8_t settle = in[3], samples = in[4], np = in[5];
     const uint8_t rep = in[11], nch = in[12];
@@ -940,17 +941,23 @@ static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
       const int a = sa_adc_channel_of(pins[i]);
       if (a < 0)
         continue;
+      // Settled, the first conversions thrown away (they still carry the
+      // last channel's charge), one stray reading forgiven (sw_adc_steady)
       sa_hw_pin_mode(pins[i], SA_MODE_ANALOG);
-      uint16_t lo = 0xFFFF, hi = 0;
-      for (uint8_t s = 0; s < 8; s++) {
-        const uint16_t v = sa_hw_adc((uint8_t)a);
-        lo = v < lo ? v : lo;
-        hi = v > hi ? v : hi;
-      }
+      uint16_t raw[8], spread;
+      (void)sw_adc_steady((uint8_t)a, 8, &spread, raw);
       sa_hw_pin_mode(pins[i], SA_MODE_FLOAT);
-      if (hi - lo > 300) {
+      if (spread > 300) {
+        uint16_t lo = 0xFFFF, hi = 0;
+        for (uint8_t s = 0; s < 8; s++) {
+          lo = raw[s] < lo ? raw[s] : lo;
+          hi = raw[s] > hi ? raw[s] : hi;
+          put16(&out[7 + s * 2], raw[s]);
+        }
         out[1] = 3;
         out[2] = i;
+        put16(&out[3], lo);
+        put16(&out[5], hi);
         return true;
       }
     }
@@ -972,6 +979,49 @@ static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     out[1] = 0;
     for (uint8_t c = 0; c < nch; c++)
       put16(&out[3 + c * 2], avg[c]);
+    return true;
+  }
+  case 11: {
+    // Raw ADC readings (finder report): in [2] channel 0..15 [3] pin mode
+    // first (0 keep, 1 analog, 2 floating, 3 weak pull-up, 4 weak pull-down)
+    // [4] n (1..28) [5] wait in us before the first reading (0..200) -> out
+    // [1] 0 ok, 1 refused (finder busy, bad request, unusable pin) [2] n
+    // [3..] n readings back to back, u16 each, nothing thrown away. The pin
+    // floats afterwards (unless mode 0). Never driven.
+    static const uint8_t modes[5] = {0, SA_MODE_ANALOG, SA_MODE_FLOAT,
+                                     SA_MODE_PULL_UP, SA_MODE_PULL_DOWN};
+    const uint8_t ch = in[2], mode = in[3], n = in[4], wait = in[5];
+    out[1] = 1;
+    out[2] = 0;
+    if (!sa_finder_free() || ch >= 16 || mode > 4 || n - 1u >= 28 ||
+        wait > 200 || !sa_pin_usable(sa_adc_pin[ch]))
+      return true;
+    const uint8_t pin = sa_adc_pin[ch];
+    if (mode)
+      sa_hw_pin_mode(pin, modes[mode]);
+    sa_hw_delay_us(wait);
+    for (uint8_t i = 0; i < n; i++)
+      put16(&out[3 + i * 2], sa_hw_adc(ch));
+    if (mode)
+      sa_hw_pin_mode(pin, SA_MODE_FLOAT);
+    out[1] = 0;
+    out[2] = n;
+    return true;
+  }
+  case 12: {
+    // The last finder run's notes (why pins and inputs were left out) ->
+    // out [1] n (<= 10) [2..] n x (pin, code, a u16, b u16)
+    if (sa_job == SA_JOB_PENDING || sa_job == SA_JOB_RUNNING)
+      return false;
+    const uint8_t n = sw_rep.nnotes <= SW_MAX_NOTES ? sw_rep.nnotes : 0;
+    out[1] = n;
+    for (uint8_t i = 0; i < n; i++) {
+      uint8_t *const o = &out[2 + i * 6];
+      o[0] = sw_rep.note[i].pin;
+      o[1] = sw_rep.note[i].code;
+      put16(&o[2], sw_rep.note[i].a);
+      put16(&o[4], sw_rep.note[i].b);
+    }
     return true;
   }
   default:
@@ -1055,6 +1105,8 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[25] = 1;
     // [26] 1 = SCAN op 10 (drive and sample, the finder report's survey)
     out[26] = 1;
+    // [27] 1 = SCAN op 11 (raw ADC readings) and op 12 (finder notes)
+    out[27] = 1;
     return true;
   }
   case SA_CMD_PROBE: {
