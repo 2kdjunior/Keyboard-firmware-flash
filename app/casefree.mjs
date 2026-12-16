@@ -12,6 +12,7 @@
 // flasher/src/proto.rs, and our own read of the updater (research notes).
 import { parseFirmware, V2 } from "./flasher.mjs";
 import { ryModel } from "./ry_models.mjs";
+import { ryPlatform } from "./ry_platforms.mjs";
 
 export const VENDOR = { madlions: 1, rongyuan: 2 };
 
@@ -217,12 +218,27 @@ export async function sha256hex(bytes) {
   return [...h].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-// What can be done with a RongYuan board, by dev_id
-export function ryVerdict(devId) {
-  const m = ryModel(devId);
-  if (!m) return { model: null, casefree: false, why: "This RongYuan model is not on the list this program has." };
-  if (!m.cloud) return { model: m, casefree: false, why: `RongYuan's server has no stock firmware for the ${m.brand} ${m.name}, so once Soul is on, there would be no way back without opening the case.` };
-  return { model: m, casefree: true, why: "" };
+// What can be done with a RongYuan board, by its dev_id (GET_INFOR), never
+// by its USB product ID: RongYuan uses the same product IDs for boards on
+// other chips (app/ry_platforms.mjs).
+//   vid    the keyboard's USB vendor ID: only 3151 has a confirmed update
+//          mode (3151:502A); newer IDs (39AB, ...) get no case-free install
+//   stock  a saved stock copy for this dev_id (RongYuan's server, or the
+//          maker's update file matched to this model): the way back
+// Returns { model, platform, casefree, importable, refuse, why }:
+//   casefree    Soul AT32 can go on through RongYuan's updater (once a stock
+//               copy is saved, which is the way back)
+//   importable  the maker's update file can give the stock copy
+//   refuse      not an Artery AT32 chip: nothing is offered
+export function ryVerdict(devId, { vid = RY_VID, stock = null } = {}) {
+  const p = ryPlatform(devId), m = ryModel(devId);
+  if (!p) return { model: null, platform: null, casefree: false, importable: false, refuse: false, why: "This RongYuan model is not on the list this program has." };
+  const model = m || { devId, brand: p.brand, name: p.name, cloud: false, sha256: null, bytes: 0 };
+  const label = `${model.brand} ${model.name}`;
+  if (!p.at32) return { model, platform: p, casefree: false, importable: false, refuse: true, why: `The ${label} is built on ${p.chip}, not an Artery AT32 chip, so Soul can't go on it. Nothing will be sent to it.` };
+  if (vid !== RY_VID) return { model, platform: p, casefree: false, importable: false, refuse: false, why: "Its USB ID is a newer RongYuan one, and the update mode behind it is not confirmed, so there is no install without opening the case, even with the maker's update file." };
+  if (m?.cloud || stock) return { model, platform: p, casefree: true, importable: true, refuse: false, why: "" };
+  return { model, platform: p, casefree: false, importable: true, refuse: false, why: `RongYuan's server has no stock firmware for the ${label}, so once Soul is on, there would be no way back without opening the case.` };
 }
 
 // Write through RongYuan's updater. `send(frame)` sends a 64-byte feature
