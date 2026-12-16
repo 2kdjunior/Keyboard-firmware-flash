@@ -410,6 +410,25 @@ static void drive1(uint8_t pin, uint8_t level) {
   CHECK(cmd(), "op 10 answered");
 }
 
+// INFO [40..43] on a board whose USB-C goes to the high-speed pair (the
+// Attack Shark X68 HE's: PA11 / PA12 free): high speed, 8000 Hz
+static void test_polling_info(void) {
+  printf("== polling rate (INFO 40..43)\n");
+  ub_new(ub_board("ryrows"));
+  analog_init();
+  req(0xD8, 0, 0, 0);
+  CHECK(cmd() && out[3] == SA_USB_HS && out[40] == 2 && out[41] == 8 &&
+            (out[42] | out[43] << 8) == 930,
+        "info: high speed, 8000 Hz, 930 key reads a second (%u %u %u %u)",
+        out[3], out[40], out[41], out[42] | out[43] << 8);
+  ub_new(ub_board("ry"));
+  analog_init();
+  req(0xD8, 0, 0, 0);
+  CHECK(cmd() && out[3] == SA_USB_FS && out[40] == 1 && out[41] == 1,
+        "info: a full-speed board says 1000 Hz (%u %u %u)", out[3], out[40],
+        out[41]);
+}
+
 static void test_diag(void) {
   printf("== diagnostics (ops 10, 11, 12)\n");
   ub_new(ub_board("rysettle"));
@@ -507,6 +526,7 @@ int main(void) {
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     run(&cases[i]);
   test_diag();
+  test_polling_info();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

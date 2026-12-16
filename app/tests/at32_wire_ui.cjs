@@ -79,9 +79,18 @@ const mock = () => {
       at32 = { numKeys: blk.numKeys, keymap: [blk.keymap[0], blk.keymap[1], trns, trns], pairs: [[blk.keys.a, blk.keys.d], [blk.keys.w, blk.keys.s]], extra: bridgeTx };
     }
     window.__log.push("boot:" + info.state + (info.wireScan ? ":wire" : ""));
-    const fk = fakeKeyboard({ at32 });
+    // the saved options outlive a reconnect (they are in the keyboard's flash)
+    const fk = fakeKeyboard({ at32, options: window.__opts, onOptions: (v) => { window.__opts = v; } });
     const d = new Hid(async (dd, q) => {
       if (q[0] === 1) { window.__log.push("reboot"); await window.__bridge("B"); setTimeout(() => { dropHid(d); setTimeout(soulBoots, 300); }, 50); return; }
+      // A new polling rate: the reply, then off USB 30 ms later and back
+      // 0.1 s after that, with no restart (fw/src/commands.c)
+      if (q[0] === 10) {
+        const was = window.__opts ?? 4;
+        dd.reply(await fk(q));
+        if ((was ^ window.__opts) & 0x3004) { window.__log.push("usb-reconnect"); setTimeout(() => { dropHid(d); setTimeout(soulBoots, 100); }, 30); }
+        return;
+      }
       dd.reply(await fk(q));
     });
     addHid(d);
@@ -249,6 +258,41 @@ const mock = () => {
   const s = (await br.line("S")).split(" ");
   ok(s[1] === "0" && s[2] === "0", `never drove a driven pin or an off-limits pin (${s.slice(1).join(" ")})`);
   await (await p.$("#home")).screenshot({ path: `/tmp/ui-at32-wire-setup-${board}.png` });
+
+  // The polling rate (Keyboard page): a board on the high-speed pair offers
+  // 8000 / 4000 / 2000 / 1000 Hz; one on the full-speed pair is locked at 1000
+  await p.click('[data-tab="board"]');
+  await p.waitForSelector("#pollrow[data-ready]:not(.hidden)", { timeout: 5000 });
+  const hs = /^(rypower|rydrive|rydriveadc|ryrows)$/.test(board);
+  const opts = async () => p.$$eval("#pollrate option", (o) => o.map((x) => [x.value, x.selected, x.textContent]));
+  const reads = await p.textContent("#pollreads");
+  ok(/reads every key about 930 times a second \(every 1\.08 ms\)/.test(reads), "key reads a second shown in plain words: " + reads);
+  if (hs) {
+    const o = await opts();
+    ok(o.map((x) => x[0]).join() === "8000,4000,2000,1000" && o[0][1] && /8,000 Hz \(every 0\.125 ms\)/.test(o[0][2]), "high-speed board: 8000 to 1000 Hz offered, 8000 Hz now: " + JSON.stringify(o));
+    ok(!(await p.isDisabled("#pollrate")) && (await p.isDisabled("#pollsave")), "the rate can be picked; Use this rate waits for a change");
+    ok(/within about 1\.2 ms at 8,000 Hz \(2\.08 ms at 1,000 Hz\)\. Most of that is reading the keys/.test(reads), "says honestly what 8000 Hz gives with this many key reads");
+    await p.selectOption("#pollrate", "2000");
+    await p.click("#pollsave");
+    await p.waitForFunction(() => /back at 2,000 Hz/.test(document.querySelector("#status").textContent), null, { timeout: 20000 });
+    const log2 = await p.evaluate(() => window.__log);
+    ok(log2.includes("usb-reconnect") && !log2.slice(log2.indexOf("usb-reconnect")).includes("reboot"), "the keyboard left USB and came back, no restart: " + log2.join(","));
+    ok(((await p.evaluate(() => window.__opts)) & 0x3004) === 0x2004, "saved: fast on, two halvings (2000 Hz)");
+    await p.click('[data-tab="board"]');
+    await p.waitForSelector("#pollrow[data-ready]:not(.hidden)");
+    ok((await opts()).find((x) => x[1])?.[0] === "2000", "after the reconnect the page shows 2000 Hz");
+    ok((await p.textContent("#devname")) === "Wire board", "still the same keyboard, set up");
+    await p.selectOption("#pollrate", "8000");
+    await p.click("#pollsave");
+    await p.waitForFunction(() => /back at 8,000 Hz/.test(document.querySelector("#status").textContent), null, { timeout: 20000 });
+    ok(((await p.evaluate(() => window.__opts)) & 0x3004) === 0x0004, "back to 8000 Hz");
+  } else {
+    const o = await opts();
+    ok(o.length === 1 && o[0][0] === "1000" && (await p.isDisabled("#pollrate")) && (await p.isHidden("#pollsave")), "full-speed board: locked at 1000 Hz: " + JSON.stringify(o));
+    ok(/full speed, which tops out at 1000 Hz/.test(await p.textContent("#pollwhy")), "says why in plain words");
+    ok(/within about 2\.08 ms at 1,000 Hz\.$/.test(reads), "no talk of 8000 Hz on a board that can't: " + reads);
+  }
+  await (await p.$("[data-panel=board]")).screenshot({ path: `/tmp/ui-at32-polling-${board}.png` });
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
   await b.close();
   br.close();

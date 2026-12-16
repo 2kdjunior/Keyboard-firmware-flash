@@ -47,7 +47,7 @@ async function survey(finder, say, progress, lines, reason, ask) {
   const info = await finder.info();
   say("Soul AT32 finder report (4)");
   say(`time ${new Date().toISOString()}`);
-  say(`info version=${info.version} state=${info.state} vendor=${info.vendor} universal=${info.universal} usbPort=${info.usbPort} crystal=${info.crystal} maxSites=${info.maxSites}`);
+  say(`info version=${info.version} state=${info.state} vendor=${info.vendor} universal=${info.universal} usbPort=${info.usbPort} crystal=${info.crystal} maxSites=${info.maxSites} usbSpeed=${info.usbSpeed} pollHz=${info.pollHz} keyReads=${info.keyReads}`);
   if (reason) say(`finder said: ${reason}`);
   for (const l of lines) say(`log: ${l}`);
   const usable = info.usable.filter((p) => !finder.forbidden.includes(p));

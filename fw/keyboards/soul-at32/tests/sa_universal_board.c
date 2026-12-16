@@ -157,6 +157,15 @@ void sa_hw_after_commit(const sa_block_t *b) {
 uint8_t sa_hw_usb_port(void) {
   return board->usable(P(A, 11)) ? SA_USB_HS : SA_USB_FS;
 }
+// On the high-speed pair the link is high speed, at 8000 Hz (the default);
+// 930 key reads a second (a RongYuan row board at 200 us a row)
+void sa_hw_usb_rate(uint8_t *out) {
+  const bool hs = sa_hw_usb_port() == SA_USB_HS;
+  out[0] = hs ? 2 : 1;
+  out[1] = hs ? 8 : 1;
+  out[2] = 930 & 0xFF;
+  out[3] = 930 >> 8;
+}
 // The 32 kHz crystal runs unless the board uses its pins
 bool sa_hw_lext(void) { return !board->usable(P(C, 14)); }
 bool sa_hw_hext(void) { return true; }

@@ -20,6 +20,7 @@
 #include "sa_fake_leds.h"
 #include "soul_vendor.h"
 #include "soul_wiring.h"
+#include "usb_poll.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -1534,6 +1535,44 @@ static void test_light(void) {
         contention, forbidden, led_faults);
 }
 
+// The polling rate (include/usb_poll.h): bInterval and the INFO bytes
+static void test_polling(void) {
+  // fast (high_polling_rate_enabled), slower (poll_slower) -> bInterval on a
+  // high-speed link (125 us microframes, 2^(n-1) of them), reports a second
+  static const struct {
+    bool fast;
+    uint8_t slower, interval, khz;
+  } t[] = {{true, 0, 1, 8},  {true, 1, 2, 4},  {true, 2, 3, 2},
+           {true, 3, 4, 1},  {false, 0, 4, 1}, {false, 2, 4, 1},
+           {true, 7, 4, 1}}; // only the 2 bits count
+  for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+    const uint8_t iv = usb_poll_interval(true, t[i].fast, t[i].slower);
+    CHECK(iv == t[i].interval && 8000u / (1u << (iv - 1)) == t[i].khz * 1000u,
+          "high speed, fast %d slower %u: bInterval %u", t[i].fast,
+          t[i].slower, iv);
+    CHECK(usb_poll_khz(true, t[i].fast, t[i].slower) == t[i].khz,
+          "high speed: %u kHz", t[i].khz);
+    // Full speed counts 1 ms frames: 1000 Hz, whatever is saved
+    CHECK(usb_poll_interval(false, t[i].fast, t[i].slower) == 1 &&
+              usb_poll_khz(false, t[i].fast, t[i].slower) == 1,
+          "full speed: 1000 Hz whatever is saved");
+  }
+  CHECK(USB_POLL_OPTION_BITS == (1u << 2 | 3u << 12),
+        "the option bits: high_polling_rate_enabled, poll_slower");
+  // INFO [40..43]: this pretend board is on the full-speed port
+  reset_chip(&board_ry);
+  analog_init();
+  memset(in, 0, sizeof(in));
+  in[0] = 0xD8;
+  CHECK(cmd(), "info");
+  CHECK(out[3] == SA_USB_FS && out[40] == 1 && out[41] == 1 &&
+            (out[42] | out[43] << 8) == 930,
+        "info: full speed, 1000 Hz, 930 key reads a second (%u %u %u)",
+        out[40], out[41], out[42] | out[43] << 8);
+  CHECK(out[28] <= 1 && out[29] == 0 && out[39] == 0,
+        "info: the bytes between the finder's and the rate's stay 0");
+}
+
 int main(int argc, char **argv) {
   if (argc > 1)
     return check_file(argv[1], argc > 2 ? argv[2] : NULL);
@@ -1552,6 +1591,7 @@ int main(int argc, char **argv) {
   test_raw_adc();
   test_universal_rongyuan();
   test_light();
+  test_polling();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

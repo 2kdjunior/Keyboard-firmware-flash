@@ -258,6 +258,22 @@ speak this.
   in the SOULWIRE reason: 0 ok, 1 magic, 2 counts, 3 stage, 4 pins, 5 inputs, 6 sites,
   7 keys, 8 proof, 9 sync, 10 check, 11 timing), 20 could not line up, 21 busy.
 
+## Soul AT32: polling rate (INFO out[40..43], libhmk 09 / 0A)
+
+- INFO (0xD8): out[40] the USB link (1 full speed, 2 high speed; 0 on older builds: no
+  rate choice), out[41] the polling rate in effect in thousands a second (1, 2, 4, 8),
+  out[42..43] key reads a second over the last second (u16 LE: main loop passes, each
+  reads every key once). Kept apart from the finder's bytes (out[29..39] stay 0).
+- The rate is in libhmk's options (09 get / 0A set, 16 bits LE): bit 2
+  `high_polling_rate_enabled`, bits 12..13 `poll_slower`. On a high-speed link the HID
+  endpoints' bInterval is 1 + poll_slower with the bit on (8000 / 4000 / 2000 / 1000 Hz),
+  4 (1000 Hz) with it off; on a full-speed link 1 (1000 Hz) whatever is saved
+  (`include/usb_poll.h`). Older settings read poll_slower 0: 8000 Hz, as before.
+- On a high-speed build (`BOARD_USB_HS`) a 0A that changes those bits answers, then the
+  keyboard leaves USB 30 ms later and comes back 100 ms after that (soft disconnect, no
+  restart, nothing counts as a failed start), so the PC reads the new descriptors. The
+  program waits for it to go and connects again (`app/polling.mjs`).
+
 ## Soul AT32: lighting (SCAN 13-19)
 
 The RongYuan (`soul-at32-ry`) and MadLions V2 (`soul-at32-ml2`) builds drive a WS2812 LED

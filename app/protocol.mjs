@@ -7,7 +7,7 @@ export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
 
 export const CMD = {
   FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4,
-  GET_PROFILE: 8, RESET_PROFILE: 11,
+  GET_PROFILE: 8, GET_OPTIONS: 9, SET_OPTIONS: 10, RESET_PROFILE: 11,
   GET_KEYMAP: 128, SET_KEYMAP: 129, GET_ACTUATION_MAP: 130, SET_ACTUATION_MAP: 131,
   GET_ADVANCED_KEYS: 132, SET_ADVANCED_KEYS: 133,
   GET_RGB: 0xE0, SET_RGB: 0xE1,
@@ -70,6 +70,13 @@ export class Keyboard {
     const r = await this.cmd(CMD.FIRMWARE_VERSION);
     return r[1] | (r[2] << 8);
   }
+
+  // libhmk's saved options (16 bits: XInput, polling rate, ...; app/polling.mjs)
+  async options() {
+    const r = await this.cmd(CMD.GET_OPTIONS);
+    return r[1] | (r[2] << 8);
+  }
+  async setOptions(raw) { await this.cmd(CMD.SET_OPTIONS, raw & 255, (raw >> 8) & 255); }
 
   async soulInfo() {
     const r = await this.cmd(CMD.SOUL_INFO);
