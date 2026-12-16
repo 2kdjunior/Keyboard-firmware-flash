@@ -657,6 +657,7 @@
   </section>
 
   <div id="settings" class="hidden">
+  <div id="caliboffer"></div><!-- 2.08: Check my keys, offered after an install -->
   <section id="keytest" class="auto hidden" aria-labelledby="keytesttitle">
     <h4 id="keytesttitle">Press every key once</h4>
     <p class="note" style="margin:0">Each key turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p>
@@ -698,6 +699,7 @@
       <div class="preset" id="pr-type"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></span><b>Typing</b><small>Every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off. Calm and predictable.</small><button id="presettype" disabled>Use it</button></div>
     </div>
     <div class="row hidden" id="presetundorow" style="margin-top:14px"><button id="presetundo">Undo</button><span class="note" id="presetundonote" style="margin:0"></span></div>
+    <div id="gamepresets"></div><!-- per-game setups (presets.mjs) -->
   </section>
   <section aria-labelledby="onnowtitle">
     <h2 id="onnowtitle">On the keyboard now</h2>
@@ -800,7 +802,9 @@
         Lowest point mode stay on, because each still only decides when that one key presses (no rule we found names them, but check your game's own rules).
         Your settings are kept and come back when you turn it off. You can also put a <b>TOURNAMENT</b> key on your keymap (Keymap tab) to switch it without the app.</p></details>
       <p class="note hidden" id="tmold" style="color:var(--warn);margin:8px 0 0">This keyboard runs older Soul firmware. Install 2.07 to get Tournament mode.</p>
+      <div id="tmextra"></div><!-- 2.08: keep SOCD on (presets.mjs) -->
     </div>
+    <div class="auto f8-box" id="watchbox"></div><!-- switch by game (watcher.mjs) -->
     <div class="cards" id="gamecards">
       <div class="card" id="cardprio"><h4>SOCD</h4><p>Key priority: which key wins when both of a pair are down (A and D, W and S).</p>
         <div id="prionow" class="note"></div><div class="row cardfoot"><button class="small" id="gotosocd">Set it up</button></div></div>
@@ -883,6 +887,7 @@
       <div class="facts" id="lpfacts"></div>
       <div class="row"><button class="small" id="lpshow" disabled>Show what each key learned</button><button class="small danger" id="lpreset" disabled>Forget what it learned</button></div>
       <div id="lptable" class="tablewrap"></div>
+      <div id="guardbox"></div><!-- 2.08: neighbour guard, misclick key (guard.mjs) -->
     </div>
   </section>
 
@@ -921,6 +926,7 @@
       <div class="fact"><b id="bumpnow">No</b><span>Desk-knock guard on now</span></div>
       <div class="fact"><b id="bumptrips">0</b><span>Knocks caught since plugged in</span></div>
     </div>
+    <div id="travelbox" class="f8-box"></div><!-- travel graph (travel.mjs) -->
   </section>
 
   <!-- Keymap -->
@@ -959,9 +965,11 @@
     <div class="lgroup"><span class="eyebrow">Check</span>
       <div class="lrow"><div><b>Test every key</b><small>Press each key once and watch it turn green.</small></div><button id="keytestopen" disabled>Test every key</button></div>
       <div class="lrow"><div><b>Recalibrate</b><small>Take your hands off the keyboard first. Keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
+      <div class="auto f8-box" id="calibbox"></div><!-- 2.08: Check my keys (calib.mjs) -->
     </div>
     <div class="lgroup"><span class="eyebrow">Settings</span>
       <div class="lrow"><div><b>Your MadLions settings</b><small id="importagainnote">Read from the keyboard before Soul was installed.</small></div><button id="importagain" disabled>Bring my MadLions settings across</button></div>
+      <div class="auto f8-box" id="sharebox"></div><!-- profile file and share code (share.mjs) -->
     </div>
     <div class="lgroup"><span class="eyebrow">Firmware</span>
       <div class="lrow"><div><b>MadLions updater</b><small>The keyboard stops typing and waits for a firmware file in the MadLions web updater.</small></div><button id="updater" disabled>Open the MadLions updater</button></div>
@@ -992,6 +1000,13 @@ import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boar
 import { FIRMWARE_V1 } from "./devices.mjs";
 import { createAt32UI } from "./at32ui.mjs";
 import { createCaseFreeUI } from "./casefreeui.mjs";
+// Soul 2.08 features, each in its own module
+import { createTravelGraph } from "./travel.mjs";
+import { createCalib } from "./calib.mjs";
+import { createPresets } from "./presets.mjs";
+import { createGuard } from "./guard.mjs";
+import { createShare } from "./share.mjs";
+import { createWatcher } from "./watcher.mjs";
 
 const $ = (id) => document.getElementById(id);
 const U = 52; // pixels per key unit
@@ -1003,7 +1018,7 @@ let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
 let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend = false;
 let kcName = new Map();
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
-let gameKeys = false, v207 = false, tournament = false, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
+let gameKeys = false, v207 = false, v208 = false, tournament = false, tournamentFlags = 0, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
 const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
 const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
 // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
@@ -1762,6 +1777,7 @@ async function toggleLive() {
     if (!liveOn) return;
     try {
       const l = await kb.live();
+      travel.feed(l);
       l.forEach((s, k) => {
         const d = keyEls[k]; if (!d) return;
         d.querySelector(".fill").style.transform = `scaleY(${Math.min(1, s.travel / 255)})`;
@@ -1809,7 +1825,7 @@ $("rgbsave").addEventListener("click", async () => {
 });
 
 // Keyboard
-$("recal").addEventListener("click", async () => { await kb.cmd(4); status("Recalibrated. Keys read their resting level again.", "ok"); });
+$("recal").addEventListener("click", async () => { await kb.cmd(4); status("Recalibrated. Keys read their resting level again.", "ok"); calib.offer("recal"); });
 $("updater").addEventListener("click", async () => {
   if (!confirm("Open the MadLions updater now? The keyboard stops typing until a firmware file is loaded or it is unplugged and plugged back in.")) return;
   try { await kb.cmd(2); } catch {}
@@ -2075,7 +2091,7 @@ async function install(k, bytes) {
   status(back ? `Done: firmware ${file.version} is on the ${target.name}.` : `Written. If the keyboard does not start by itself, unplug it and plug it back in.`, "ok");
   await scan();
   if (back && back.vendorId === SOUL_USB.vendorId)
-    start(await webHidTransport(back), false, back).then(() => { status(`Done: firmware ${file.version} is on the ${target.name}. Its settings are in the pages on the left.`, "ok"); return scan(); }).catch((e) => status(e.message, "bad"));
+    start(await webHidTransport(back), false, back).then(() => { status(`Done: firmware ${file.version} is on the ${target.name}. Its settings are in the pages on the left.`, "ok"); calib.offer("install"); return scan(); }).catch((e) => status(e.message, "bad"));
 }
 
 // Keyboard info file: the USB IDs (normal and update mode) and what the
@@ -2544,7 +2560,8 @@ function drawTournament() {
 }
 $("tmon").addEventListener("change", async () => {
   try {
-    tournament = await kb.setTournament($("tmon").checked);
+    if (v208) { tournamentFlags = await kb.setTournamentFlags(($("tmon").checked ? 1 : 0) | (tournamentFlags & 2)); tournament = !!(tournamentFlags & 1); }
+    else { tournament = await kb.setTournament($("tmon").checked); tournamentFlags = tournament ? 1 : 0; }
     drawTournament();
     status(tournament ? "Tournament mode is on: every key sends only its own press. SOCD, Quick Stop, Multi-tap, Full press and macros are paused (your settings are kept)."
       : "Tournament mode is off: SOCD, Quick Stop, Multi-tap, Full press and macros work again.", "ok");
@@ -2718,7 +2735,7 @@ document.querySelectorAll("[data-layer]").forEach((b) => b.addEventListener("cli
 }));
 const KC_COMMON = ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Z", "X", "C", "V", "B", "N", "M",
   "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "ESCAPE", "TAB", "CAPS_LOCK", "LEFT_SHIFT", "LEFT_CTRL", "LEFT_ALT", "RIGHT_ALT", "LEFT_GUI", "SPACE", "ENTER", "BACKSPACE",
-  "UP", "LEFT", "DOWN", "RIGHT", "INSERT", "DELETE", "HOME", "END", "PAGE_UP", "PAGE_DOWN"];
+  "UP", "LEFT", "DOWN", "RIGHT", "INSERT", "DELETE", "HOME", "END", "PAGE_UP", "PAGE_DOWN", "TOURNAMENT", "MISCLICK"];
 function drawPalette() {
   const q = $("kcsearch").value.trim().toLowerCase().replace(/\s+/g, "_");
   const all = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => [v, n.replace(/^KC_|^SP_/, "")]);
@@ -2783,6 +2800,21 @@ const cfui = createCaseFreeUI({
   dropKeyboard: () => { kb = null; kbDevice = null; at32Kb = null; },
 });
 
+// Soul 2.08 features (travel.mjs, calib.mjs, presets.mjs, guard.mjs,
+// share.mjs, watcher.mjs): what they may read and call on this page
+const ctx208 = {
+  $, status, BOARD, desktop, toMm, toUnits,
+  get kb() { return kb; }, get N() { return N; }, get profile() { return profile; }, get travelUm() { return travelUm; },
+  get ultraPoint() { return ultraPoint; }, get act() { return act; }, get soul() { return soul; }, get sel() { return sel; },
+  get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
+  get v208() { return v208; }, get tournament() { return tournament; }, get tournamentFlags() { return tournamentFlags; },
+  keyName, label, lowestOn, lpPoint, loadProfile, goPage,
+  setTournamentState(flags) { tournamentFlags = flags; tournament = !!(flags & 1); drawTournament(); },
+  async showProfile(p) { profile = p; $("profile").value = p; await loadProfile(); },
+};
+const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
+const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), createWatcher(ctx208)];
+
 // Connecting
 async function loadProfile() {
   act = await kb.actuations(profile);
@@ -2795,6 +2827,7 @@ async function loadProfile() {
   }
   paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
   document.querySelectorAll(".profnum").forEach((e) => { e.textContent = profile + 1; });
+  for (const f of f208) f.refresh();
 }
 async function start(transport, isPretend, device = null) {
   kbDevice = device;
@@ -2805,7 +2838,7 @@ async function start(transport, isPretend, device = null) {
   const info = await kb.soulInfo();
   if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul 68 HE firmware.");
   gameKeys = info.gameKeys;
-  v207 = !!info.v207; tournament = !!info.tournament;
+  v207 = !!info.v207; tournament = !!info.tournament; v208 = !!info.v208; tournamentFlags = info.tournamentFlags & (v208 ? 3 : 1);
   if (info.at32) {
     // Soul AT32: the wiring comes from the key finder; until it has run,
     // only the finder is shown
@@ -2833,7 +2866,7 @@ async function start(transport, isPretend, device = null) {
   pairData = await kb.pairs(); drawPairs();
   await kpInfo();
   // Soul's own version, the same one the sidebar shows (the firmware reports libhmk's)
-  const soulVer = v207 ? "2.07" : gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older";
+  const soulVer = v208 ? "2.08" : v207 ? "2.07" : gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older";
   // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
   $("facts").innerHTML = [[soulVer, "Soul firmware"], [`${(travelUm / 1000).toFixed(1)} mm`, "Key travel"], ["0.10 mm", "Ultra Click point"],
     [pretend ? "Pretend" : "USB cable", "Connection"]].map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join("");
@@ -2863,9 +2896,12 @@ async function start(transport, isPretend, device = null) {
   setSteps([]);
   if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
   status(pretend ? "Connected to the pretend keyboard." : `Connected to ${BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
+  // the 2.08 modules draw themselves after start() has finished
+  setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });
 }
 $("profile").addEventListener("change", async () => { profile = +$("profile").value; await loadProfile(); status(`Showing profile ${profile + 1}. Switch the active profile on the keyboard with your profile key.`); });
-$("pretend").addEventListener("click", () => start(fakeKeyboard(), true).catch((e) => status(e.message, "bad")));
+// ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
+$("pretend").addEventListener("click", () => start(fakeKeyboard({ fw: new URLSearchParams(location.search).get("pretend") || "" }), true).catch((e) => status(e.message, "bad")));
 $("connect").addEventListener("click", async () => {
   if (!("hid" in navigator)) { status("This browser cannot talk to USB keyboards. Use Chrome or Edge, and open the page with run.bat.", "bad"); return; }
   try {

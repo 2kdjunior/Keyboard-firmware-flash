@@ -1,6 +1,6 @@
 // Soul 68 HE control app: the keyboard's raw HID protocol (64-byte reports
 // on usage page 0xFFAB). libhmk commands 0-0xF0 plus the Soul commands
-// 0xC0-0xCE (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
+// 0xC0-0xD6 and 0xB0-0xB2 (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
 // in Node against the pretend keyboard.
 
 export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
@@ -16,7 +16,11 @@ export const CMD = {
   APPLY_SOCD: 0xC9, LIVE: 0xCA, SOCD_STATE: 0xCB, SOCD_SET: 0xCC, SOCD_LIST: 0xCD,
   BOARD: 0xCE, LP_GET: 0xCF, LP_SET: 0xD0, LP_RESET: 0xD1, QSTOP: 0xD2, UNFIRED: 0xD3,
   MULTI: 0xD4, TOURNAMENT: 0xD5,
+  // 2.08
+  KEY_STATS: 0xD6, SET_PROFILE: 0xB0, MISCLICK: 0xB1, NEIGHBOUR: 0xB2,
 };
+// Tournament mode flags (2.08; 2.07 knows only TM.ON)
+export const TM = { ON: 1, KEEP_SOCD: 2 };
 // libhmk advanced keys (12 bytes each: layer, key, type, then the type's data)
 export const AK = { NONE: 0, NULL_BIND: 1, DKS: 2, TAP_HOLD: 3, TOGGLE: 4, MACRO: 5, TAP_DANCE: 6 };
 export const AK_SIZE = 12;
@@ -80,8 +84,10 @@ export class Keyboard {
       at32: r[20] === 2, // Soul AT32 build: wiring from the key finder (at32finder.mjs)
       // 2.06: Lowest point mode, Quick Stop, Multi-tap, unfired strokes
       gameKeys: r[21] === 1,
-      // 2.07: Tournament mode (0xD5), byte 23 = on
-      v207: r[22] === 1, tournament: r[23] === 1,
+      // 2.07: Tournament mode (0xD5), byte 23 = on (2.08: flags, TM.*)
+      v207: r[22] === 1, tournament: (r[23] & TM.ON) === TM.ON, tournamentFlags: r[23],
+      // 2.08: set profile, misclick key, neighbour guard, key stats
+      v208: r[24] === 1,
     };
   }
 
@@ -134,6 +140,44 @@ export class Keyboard {
   // Stop and Multi-tap off, so every key sends only its own press
   async tournament() { return (await this.cmd(CMD.TOURNAMENT, 0))[1] === 1; }
   async setTournament(on) { return (await this.cmd(CMD.TOURNAMENT, 1, on ? 1 : 0))[1] === 1; }
+  // 2.08: the flags (TM.ON, TM.KEEP_SOCD = SOCD stays on, for Valorant)
+  async tournamentFlags() { return (await this.cmd(CMD.TOURNAMENT, 0))[1]; }
+  async setTournamentFlags(flags) { return (await this.cmd(CMD.TOURNAMENT, 1, flags & 3))[1]; }
+
+  // 2.08: make a profile the active one (as the profile key does)
+  async setProfile(p) { return (await this.cmd(CMD.SET_PROFILE, p))[1]; }
+
+  // 2.08: mark a key's last early press as a misclick (255 = the last key
+  // that fired early). Returns the key made stricter, or null for none.
+  async misclick(key = 255) {
+    const k = (await this.cmd(CMD.MISCLICK, key))[1];
+    return k === 255 ? null : k;
+  }
+
+  // 2.08: neighbour guard (a key can't fire early while a neighbour is going
+  // down hard), per profile. Returns the bit per profile where it is on.
+  async neighbourGuard() { return (await this.cmd(CMD.NEIGHBOUR, 0, 0, 0))[1]; }
+  async setNeighbourGuard(profile, on) { return (await this.cmd(CMD.NEIGHBOUR, profile, 1, on ? 1 : 0))[1]; }
+
+  // 2.08: per-key sensor numbers. rest and bottom are ADC counts; pp, sd
+  // and deepest are from the idle measurement since the last resetKeyStats()
+  // (peak-to-peak counts, standard deviation in counts, deepest travel 0-255
+  // seen while the key was not pressed).
+  async keyStats() {
+    const all = [];
+    for (let off = 0; off < this.n;) {
+      const r = await this.cmd(CMD.KEY_STATS, 0, off);
+      const n = Math.min(r[1], 7, this.n - off);
+      if (!n) break;
+      for (let i = 0; i < n; i++) {
+        const b = r.subarray(2 + i * 8);
+        all.push({ rest: b[0] | (b[1] << 8), bottom: b[2] | (b[3] << 8), pp: b[4], sd: b[5] / 10, deepest: b[6] });
+      }
+      off += n;
+    }
+    return all;
+  }
+  async resetKeyStats() { await this.cmd(CMD.KEY_STATS, 1); }
 
   // Multi-tap: up to 4 x {key, count, gapMs}
   async multiTap(profile) {

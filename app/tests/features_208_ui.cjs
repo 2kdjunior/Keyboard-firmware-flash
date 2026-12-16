@@ -1,0 +1,251 @@
+// Soul 2.08 features with the pretend keyboard: travel graph and "Make this
+// key stricter", Check my keys, per-game setups, neighbour guard and the
+// misclick key, profile file and share code, switch by game (with a stand-in
+// for the Windows program), and the same pages on a 2.07 keyboard.
+// usage: node features_208_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py)
+const { chromium } = require("playwright");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+let fails = 0;
+const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++; };
+const URL = "http://127.0.0.1:8768/index.html";
+
+async function open(context, query = "") {
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
+  await page.goto(URL + query);
+  await page.click("#pretend");
+  await page.waitForSelector("#onnow .onbox");
+  await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
+  page.errors = errors;
+  return page;
+}
+const tab = (page, t) => page.click(`.tabs button[data-tab="${t}"]`);
+const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
+const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector("#status").innerText), re.source, { timeout: 15000 });
+
+(async () => {
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true });
+  const page = await open(context);
+  ok(/2\.08/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.08");
+
+  // Travel graph
+  await tab(page, "live");
+  for (const k of [16, 17, 18, 31]) await page.locator("#kb .k").nth(k).click();
+  await page.waitForFunction(() => document.querySelectorAll("#travelbox canvas").length === 4);
+  ok(true, "travel graph: one plot per picked key (Q W E A)");
+  await page.click("#livebtn");
+  await page.waitForFunction(() => /[1-9] (near miss|brush)/.test(document.querySelector("#travelbox").innerText), null, { timeout: 30000 });
+  ok(true, "travel graph marks brushes or near misses: " + (await page.$$eval("[data-tgc]", (es) => es.map((e) => e.textContent).join(" / "))));
+  const px = await page.$eval("#travelbox canvas", (c) => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3]) n++; return n; });
+  ok(px > 1000, "travel graph draws lines");
+  await page.click('#tgzoom [data-tgz="top"]');
+  ok((await page.getAttribute('[data-tgz="top"]', "aria-pressed")) === "true", "Top 1 mm zoom");
+  await page.click('[data-tgstrict="17"]');
+  await statusIs(page, /W is a little stricter now/);
+  ok(true, "Make this key stricter on W (0xB1 with the key)");
+  await page.click("#livebtn");
+  await page.click('[data-sel="none"]');
+
+  // Check my keys, offered after Recalibrate
+  await tab(page, "board");
+  await page.click("#recal");
+  await page.waitForFunction(() => { const e = document.querySelector("#calibbox"); return e.classList.contains("offered") && /Recalibrated/.test(e.innerText); });
+  ok(true, "Recalibrate offers Check my keys");
+  await page.click("#calgo");
+  ok(/Take your hands off/.test(await text(page, "#calibbox")), "step 1: hands off");
+  await page.waitForSelector("#caldone", { timeout: 15000 });
+  ok(/Press every key all the way down/.test(await text(page, "#calibbox")), "step 2: press every key");
+  await page.waitForFunction(() => /6[0-9] of 68 keys/.test(document.querySelector("#calcount")?.textContent || ""), null, { timeout: 15000 });
+  await page.waitForTimeout(800);
+  await page.click("#caldone");
+  await page.waitForSelector("#caluse");
+  const res = await text(page, "#calibbox");
+  ok(/10\s*noisy/.test(res) && /1\s*not pressed all the way/.test(res) && /1\s*read differently/.test(res), "result: 10 noisy (bottom row), 1 not pressed all the way, 1 reads differently");
+  ok(/Not pressed all the way: N/.test(res) && /Reads differently from the others: I/.test(res) && /moving lighting effect/.test(res), "result in plain words");
+  ok((await page.$$("#calmini .mk")).length === 68, "result picture: 68 keys");
+  const row = async (name) => page.$$eval("#calibbox tbody tr", (rs, n) => rs.map((r) => [...r.cells].map((c) => c.textContent)).find((c) => c[0] === n), name);
+  ok((await row("Space"))[5] === "1.82 mm", "nothing changed before Use these points");
+  await page.click("#caluse");
+  await statusIs(page, /Safe lowest points set on 68 keys in profile 1; noisy keys start stricter/);
+  const sp = await row("Space");
+  ok(sp[4] === sp[5] && sp[4] === "0.44 mm", `Space now fires at its safe point (${sp[4]})`);
+  await page.click("#calundo");
+  await statusIs(page, /Undone/);
+  ok((await row("Space"))[5] === "1.82 mm", "Undo puts it back");
+
+  // Per-game setups
+  await tab(page, "home");
+  const gp = await text(page, "#gamepresets");
+  ok(["Counter-Strike 2", "Valorant", "Fortnite", "Apex Legends", "Overwatch 2", "Typing"].every((g) => gp.includes(g)), "six setups: CS2, Valorant, Fortnite, Apex, Overwatch 2, Typing");
+  ok(/Rules change; check your event's rulebook\. Last checked 16 Dec 2026\./.test(gp), "dated rules note");
+  const all = (await page.evaluate(() => document.body.innerText)).toLowerCase();
+  ok(!/\blegal\b|undetectable/.test(all), "never says legal or undetectable");
+  await page.check("#gpkeepsocd");
+  await page.click('[data-gp="valorant"]');
+  await statusIs(page, /Valorant setup on profile 1: .*Lowest point mode on.*neighbour guard on.*Tournament mode on \(SOCD kept\)/);
+  let onnow = await text(page, "#onnow");
+  ok(/Lowest point mode\s*on/.test(onnow) && /Tournament mode\s*on/.test(onnow), "Valorant: Lowest point mode and Tournament mode on");
+  await tab(page, "game");
+  ok(await page.isChecked("#tmon") && await page.isChecked("#tmkeepsocd"), "Game keys: Tournament on, SOCD kept");
+  await tab(page, "home");
+  await page.click("#gpundo");
+  await statusIs(page, /Valorant setup undone/);
+  onnow = await text(page, "#onnow");
+  ok(/Lowest point mode\s*off/.test(onnow) && /Tournament mode\s*off/.test(onnow), "Undo: both back off");
+  await page.click('[data-gp="cs2"]');
+  await statusIs(page, /Counter-Strike 2 setup on profile 1: Rapid Trigger 0\.15 mm/);
+  ok(!/SOCD kept/.test(await text(page, "#status")), "CS2: SOCD not kept");
+  await page.click('[data-gp="typing"]');
+  await statusIs(page, /Typing setup on profile 1: Rapid Trigger off, slow presses fire at 1\.50 mm, Lowest point mode off, Tournament mode off/);
+  onnow = await text(page, "#onnow");
+  ok(/Rapid Trigger\s*0 of 68/.test(onnow) && /Tournament mode\s*off/.test(onnow), "Typing: Rapid Trigger and Tournament mode off");
+  await page.click("#gpundo");
+  await statusIs(page, /Typing setup undone/);
+  ok(/Tournament mode\s*on/.test(await text(page, "#onnow")), "Undo Typing: back to the CS2 setup");
+
+  // Tournament mode: keep SOCD on its own
+  await tab(page, "game");
+  await page.uncheck("#tmon");
+  await statusIs(page, /Tournament mode is off/);
+  await page.check("#tmon");
+  await statusIs(page, /Tournament mode is on/);
+  await page.uncheck("#tmkeepsocd").catch(() => {});
+  await page.check("#tmkeepsocd");
+  await statusIs(page, /SOCD stays on while Tournament mode is on/);
+  await page.uncheck("#tmon");
+  await statusIs(page, /Tournament mode is off/);
+  await page.check("#tmon");
+  ok(await page.isChecked("#tmkeepsocd"), "turning Tournament mode off and on keeps the SOCD choice");
+  await page.uncheck("#tmkeepsocd"); await page.uncheck("#tmon");
+  ok(/Windows program only/.test(await text(page, "#watchbox")), "switch by game in a browser: Windows program only");
+
+  // Neighbour guard and the misclick key
+  await tab(page, "print");
+  ok(await page.isChecked("#nguard"), "neighbour guard on out of the box");
+  await page.uncheck("#nguard");
+  await statusIs(page, /Neighbour guard is off in profile 1/);
+  await page.check("#nguard");
+  await statusIs(page, /Neighbour guard is on in profile 1/);
+  ok(/Not on your keymap yet/.test(await text(page, "#guardbox")), "misclick key not on the keymap yet");
+  await page.click("#mcput");
+  await page.waitForFunction(() => /It is on Bksp \(Fn layer\)/.test(document.querySelector("#mcwhere")?.innerText || ""));
+  ok(true, "misclick key put on Fn + Backspace");
+  await tab(page, "keymap");
+  ok(await page.$('[data-kcv="249"]') !== null && await page.$('[data-kcv="248"]') !== null, "keymap picker offers MISCLICK and TOURNAMENT");
+  await page.click("#guardbox #mckeymap").catch(() => {});
+
+  // Profile file and share code
+  await tab(page, "board");
+  await page.click("#shmake");
+  await page.waitForFunction(() => document.querySelector("#shcode").value.length > 0);
+  const code = await page.$eval("#shcode", (e) => e.value);
+  ok(/^SOUL1-[\w-]+$/.test(code) && code.length < 400, `share code (${code.length} characters)`);
+  const dl = page.waitForEvent("download");
+  await page.click("#shsave");
+  const file = path.join(os.tmpdir(), "a208-profile.json");
+  await (await dl).saveAs(file);
+  const json = JSON.parse(fs.readFileSync(file, "utf8"));
+  ok(json.soulhe === 1 && json.act.length === 68 && json.keymap.length === 4 && json.guard === true && json.keymap[1][13] === 249, "file: whole profile, keymap with the misclick key, neighbour guard");
+  await page.selectOption("#profile", { value: "1" });
+  await page.waitForFunction(() => /profile\s*2/.test(document.querySelector("#sharebox h4").innerText));
+  await page.fill("#shpaste", code);
+  await page.click("#shcheck");
+  await page.waitForSelector("#shgo");
+  const prev = await text(page, "#shpreview");
+  ok(/Load the share code onto profile 2\?/.test(prev) && /Keymap: 1 key, for example Bksp \(Fn\) → Misclick/.test(prev), "preview says what will change and asks first");
+  await page.click("#shgo");
+  await statusIs(page, /Loaded onto profile 2/);
+  await page.fill("#shpaste", code);
+  await page.click("#shcheck");
+  await page.waitForFunction(() => /already matches/.test(document.querySelector("#shpreview").innerText));
+  ok(true, "loaded: profile 2 now matches the code");
+  await page.click("#shcancel");
+  await page.click("#shundo");
+  await statusIs(page, /Import undone/);
+  await page.fill("#shpaste", code);
+  await page.click("#shcheck");
+  await page.waitForSelector("#shgo");
+  ok(true, "Undo: profile 2 differs from the code again");
+  await page.click("#shcancel");
+  json.act[17].point = 30;
+  fs.writeFileSync(file, JSON.stringify(json));
+  await page.setInputFiles("#shfile", file);
+  await page.waitForSelector("#shgo");
+  ok(/Actuation on 1 key \(W\)|Actuation on \d+ keys/.test(await text(page, "#shpreview")), "a file shows its changes too");
+  await page.click("#shcancel");
+  await page.fill("#shpaste", "SOUL1-nonsense!!");
+  await page.click("#shcheck");
+  await page.waitForFunction(() => /damaged|cut short|not a Soul/.test(document.querySelector("#shpreview").innerText));
+  ok(true, "a broken code is refused in plain words");
+  ok(!page.errors.length, "no page errors " + page.errors.join(" | "));
+
+  // Switch by game, with a stand-in for the Windows program
+  const desk = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+  await desk.addInitScript(() => {
+    window.__watch = [];
+    window.soulDesktop = {
+      watchGames: async (on) => { window.__watch.push(on); return { ok: true, current: null }; },
+      onForeground: (cb) => { window.__fg = cb; },
+    };
+  });
+  const w = await open(desk);
+  await tab(w, "game");
+  ok(!(await w.isChecked("#wgon")) && /Off until you turn it on/.test(await text(w, "#watchbox")) && /reads only the name of the program in front/.test(await text(w, "#watchbox")), "off by default, says it reads only the program name");
+  await w.selectOption('[data-wgp="0"]', { value: "1" });
+  await w.check("#wgon");
+  await w.waitForFunction(() => window.__watch.at(-1) === true);
+  await w.evaluate(() => window.__fg("cs2.exe"));
+  await statusIs(w, /Counter-Strike 2 is in front: profile 2, Tournament mode on/);
+  ok((await w.$eval("#profile", (e) => e.value)) === "1" && /Tournament mode\s*on/.test(await text(w, "#onnow")), "CS2 in front: profile 2 shown, Tournament mode on (0xB0, 0xD5)");
+  await w.evaluate(() => window.__fg("explorer.exe"));
+  await w.waitForFunction(() => /explorer\.exe.*not on the list/.test(document.querySelector("#wgnow").innerText));
+  ok(true, "a program not on the list leaves the keyboard alone");
+  await w.selectOption("#wgother", { value: "0" });
+  await statusIs(w, /explorer\.exe is in front: profile 1/);
+  ok((await w.$eval("#profile", (e) => e.value)) === "0", "'anything else' rule: back to profile 1");
+  await w.selectOption("#wgadd", { value: "" });
+  await w.fill("#wgexe", "MyGame");
+  await w.click("#wgaddbtn");
+  ok(/mygame\.exe/.test(await text(w, "#watchbox")), "another program added by name");
+  const saved = await w.evaluate(() => JSON.parse(localStorage.getItem("soulhe-watch-v1")));
+  ok(saved.on && saved.rules[0].profile === 1 && saved.rules.some((r) => r.exe === "mygame.exe"), "choices kept on this PC");
+  await w.uncheck("#wgon");
+  await w.waitForFunction(() => window.__watch.at(-1) === false);
+  ok(true, "turning it off stops the watcher");
+  ok(!w.errors.length, "no page errors (switch by game) " + w.errors.join(" | "));
+
+  // A 2.07 keyboard: the 2.08 parts say what they need
+  const o = await open(desk, "?pretend=2.07");
+  ok(/2\.07/.test(await o.textContent("#devfw")), "pretend 2.07 keyboard");
+  await tab(o, "board");
+  ok(/Check my keys needs Soul firmware 2\.08/.test(await text(o, "#calibbox")) && !(await o.$("#calgo")), "Check my keys: needs firmware 2.08");
+  await o.click("#recal");
+  await statusIs(o, /Recalibrated/);
+  ok(!(await o.$eval("#calibbox", (e) => e.classList.contains("offered"))), "no offer after Recalibrate on 2.07");
+  await tab(o, "print");
+  ok(/needs Soul firmware 2\.08/.test(await text(o, "#guardbox")) && !(await o.$("#nguard")), "neighbour guard: needs firmware 2.08");
+  await tab(o, "live");
+  ok(!(await o.$("[data-tgstrict]")) && /Make this key stricter needs Soul firmware 2\.08/.test(await text(o, "#travelbox")) && (await o.$$("#travelbox canvas")).length === 4, "travel graph works, Make this key stricter needs 2.08");
+  await tab(o, "game");
+  ok(/Switch by game needs Soul firmware 2\.08/.test(await text(o, "#watchbox")) && await o.isDisabled("#wgon"), "switch by game: needs firmware 2.08");
+  ok(await o.isDisabled("#tmkeepsocd"), "keep SOCD: needs 2.08");
+  await tab(o, "home");
+  ok(await o.isDisabled("#gpkeepsocd") && /needs firmware 2\.08/.test(await text(o, "#gamepresets")), "Valorant's keep-SOCD needs 2.08");
+  await o.click('[data-gp="cs2"]');
+  await statusIs(o, /Counter-Strike 2 setup on profile 1: .*Tournament mode on/);
+  ok(/Tournament mode\s*on/.test(await text(o, "#onnow")), "CS2 setup on 2.07: Tournament mode on");
+  await tab(o, "board");
+  await o.click("#shmake");
+  await o.waitForFunction(() => document.querySelector("#shcode").value.length > 0);
+  ok(/^SOUL1-/.test(await o.$eval("#shcode", (e) => e.value)) && !/neighbour guard/.test(await text(o, "#sharebox")), "share code works on 2.07 (no neighbour guard)");
+  ok(!o.errors.length, "no page errors (2.07) " + o.errors.join(" | "));
+
+  await browser.close();
+  console.log(fails ? `${fails} FAILED` : "all ok");
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

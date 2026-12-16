@@ -103,4 +103,27 @@ await kb.setAdvancedKey(0, 3, new Uint8Array(12));
 // 2.07
 ok((await kb.setTournament(true)) === true && (await kb.tournament()) === true && (await kb.soulInfo()).tournament, "tournament mode on, INFO shows it");
 ok((await kb.setTournament(false)) === false && !(await kb.soulInfo()).tournament, "tournament mode off");
+// 2.08 (skipped on older firmware: INFO byte 24 is not 1)
+const i8 = await kb.soulInfo();
+if (!i8.v208) console.log("skip 2.08 checks: this firmware is older (INFO byte 24 is not 1)");
+else {
+  ok((await kb.setTournamentFlags(3)) === 3 && (await kb.tournamentFlags()) === 3, "tournament flags: on + keep SOCD");
+  const t8 = await kb.soulInfo();
+  ok(t8.tournament && t8.tournamentFlags === 3, "INFO byte 23 has the flags");
+  ok((await kb.setTournamentFlags(0)) === 0 && !(await kb.soulInfo()).tournament, "tournament flags off");
+  ok((await kb.setProfile(1)) === 1 && (await kb.profile()) === 1, "set active profile 2 (0xB0)");
+  ok((await kb.setProfile(0)) === 0 && (await kb.profile()) === 0, "back to profile 1");
+  let badProfile = false; try { await kb.setProfile(9); } catch { badProfile = true; }
+  ok(badProfile, "profile 10 refused");
+  const mc = await kb.misclick();
+  ok(mc === null || (mc >= 0 && mc < 68), `misclick with no key given: ${mc === null ? "none yet" : "key " + mc}`);
+  ok((await kb.misclick(5)) === 5, "misclick on key 6 makes it stricter (0xB1)");
+  await kb.resetLowest(5);
+  const ng = await kb.neighbourGuard();
+  ok(ng === 15, "neighbour guard on in every profile out of the box");
+  ok((await kb.setNeighbourGuard(2, false)) === 11 && (await kb.setNeighbourGuard(2, true)) === 15, "neighbour guard per profile (0xB2)");
+  await kb.resetKeyStats();
+  const ks = await kb.keyStats();
+  ok(ks.length === 68 && ks.every((k) => k.rest <= 4095 && k.bottom <= 4095 && k.deepest <= 255), "key stats: 68 keys (0xD6)");
+}
 py.stdin.end();
