@@ -27,6 +27,9 @@ typedef struct {
   // the last conversion's difference (the ADC's sampling capacitor, as the
   // X68 HE's PA0 PA3 PC3 show: ~100 read ~590 right after a ~2400 sensor)
   uint16_t ghost;
+  // The same decided per conversion (NULL: only `ghost`): ryrows' inputs
+  // while none of their sensors has power
+  bool (*ghost_fn)(uint8_t ch);
 } board_t;
 #define FAKE_GHOST_PCT 21
 
@@ -42,7 +45,10 @@ extern int press[MAX_FAKE_KEYS]; // 0..100 % travel, by physical key
 extern const board_t board_ry, board_v2, board_keychron, board_v1,
     board_woot80, board_bank, board_noreset, board_nuphy, board_he16,
     board_rypower, board_rydrive, board_rydriveadc, board_rycountadc,
-    board_rymuxgnd, board_rysettle;
+    board_rymuxgnd, board_rysettle, board_ryrows;
+// ryrows: times a row power switch was driven push-pull (never allowed: the
+// finder and the scan only pull them)
+extern int fake_row_pushed;
 
 void reset_chip(const board_t *b);
 void fake_set_phase(int phase);

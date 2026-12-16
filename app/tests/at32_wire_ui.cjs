@@ -16,8 +16,12 @@
 // BOARD=rydrive, before that: the finder report with its drive survey (PA0 PA3 PC3 busy as
 // on the real X68): PC6 PC7 PC8 move inputs when driven, and the held-key
 // search brings out Q (key 47: select 5) with PC6 + PC8 driven high.
+// BOARD=ryrows: the X68 as its board shows it: no multiplexer, one power
+// switch per row (PC6 PC7 PC8 PC9, PA8 the bottom row), 15 shared column
+// inputs. Found with the weak pulls (no question about driving), told as
+// row power switches, never driven; the finder report names them too.
 // The reports go to /tmp/<board>-report-<PORT>.txt.
-// usage: [BOARD=keychron|rypower|rydrive|rydriveadc] node at32_wire_ui.cjs   (app on 127.0.0.1:$PORT by app/run.py)
+// usage: [BOARD=keychron|rypower|rydrive|rydriveadc|ryrows] node at32_wire_ui.cjs   (app on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const { spawn, execFileSync } = require("node:child_process");
 const path = require("node:path");
@@ -141,6 +145,15 @@ const mock = () => {
     ok(/pulse PA5 \(idle low\), channels/.test(rep), "report: the column counter's clock shows when pulsed with the power on");
     ok(/awake inputs over 4 s/.test(rep) && !/STOPPED/.test(rep), "report: watches the inputs with the power on, board stays up");
   }
+  if (board === "ryrows") {
+    // The finder report: every row switch wakes its own row from nothing
+    await p.click("#freport");
+    await p.waitForFunction(() => window.__report, null, { timeout: 600000 });
+    const rep = await p.evaluate(() => window.__report.text);
+    require("fs").writeFileSync(reportFile, rep);
+    ok(/^row power switches: PA8 \(9\) PC6 \(15\) PC7 \(15\) PC8 \(15\) PC9 \(14\), one per row of sensors$/m.test(rep) && !/STOPPED/.test(rep),
+      "report: names the five row power switches: " + (rep.match(/^row power switches.*/m) || ["none"])[0]);
+  }
   if (board === "rydrive") {
     // The finder report with the drive survey; PA0 PA3 PC3 move by
     // themselves with the power on, as on the real X68
@@ -200,6 +213,9 @@ const mock = () => {
   if (board === "rypower")
     ok(/column counter/i.test(note) && /sensor power switch \(PF7, kept on\)/.test(note), "wiring told in plain words, power switch found: " + note);
   else if (board === "keychron") ok(/shift register/i.test(note) && /held/i.test(note), "wiring told in plain words: " + note);
+  else if (board === "ryrows")
+    ok(/15 sensor inputs, 5 row power switches \(PA8 PC6 PC7 PC8 PC9, one row on at a time\)/.test(note) && !/sensor power switch|held steady/.test(note),
+      "wiring told in plain words, five row power switches: " + note);
   if (!drives) ok(!/safety check/.test(note), "no driven select pins with the weak pulls enough");
   ok(notes.some((t) => /Trying each free pin|Watching|Looking/i.test(t)), `progress shown while the keyboard works (${notes.length} updates)`);
   ok(!/0x|undefined|NaN/.test(notes.join(" ")), "no codes or blanks in the progress text");

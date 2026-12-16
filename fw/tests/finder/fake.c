@@ -39,6 +39,10 @@
  *   rysettle  rydriveadc with sensors that drift and jump for ~20 ms after
  *             their supply comes on, and PA0 PA1 PA3 PA4 PA5 PC3 keeping
  *             part of the last ADC conversion (high source impedance)
+ *   ryrows    the Attack Shark X68 HE as its board photos show it: no
+ *             multiplexer, one power switch per row (PC6 PC7 PC8 PC9 and
+ *             PA8, the bottom row), sensor outputs shared per column on 15
+ *             ADC inputs
  */
 #include "fake.h"
 
@@ -155,8 +159,8 @@ static int adc_last; // the last conversion (the sampling capacitor)
 uint16_t sw_hw_adc(uint8_t ch) {
   int v = adc_level(ch);
   const uint8_t p = ch < board->nch ? board->adc_pin[ch] : SW_NONE;
-  if ((board->ghost >> ch) & 1 && pin_mode[p] != SW_MODE_HIGH &&
-      pin_mode[p] != SW_MODE_LOW)
+  if (((board->ghost >> ch) & 1 || (board->ghost_fn && board->ghost_fn(ch))) &&
+      pin_mode[p] != SW_MODE_HIGH && pin_mode[p] != SW_MODE_LOW)
     v += (adc_last - v) * FAKE_GHOST_PCT / 100;
   adc_last = v;
   return (uint16_t)v;
@@ -545,6 +549,119 @@ const board_t board_rysettle = {
     rs_reset,   16,          f4_adc,       68,
     rda_held_fn, rda_held_adc,
     (1u << 0) | (1u << 1) | (1u << 3) | (1u << 4) | (1u << 5) | (1u << 13)};
+
+//--------------------------------------------------------------------+
+// ryrows: the Attack Shark X68 HE as its board photos show it (no
+// multiplexer, no counter). 68 linear Hall sensors in five rows; each row's
+// supply is switched by a P-MOSFET whose gate an NPN pulls low, the NPN's
+// base fed from a chip pin through a resistor: PC6 PC7 PC8 PC9 (15, 15, 15,
+// 14 keys) and PA8 (the bottom row, 9 keys on ch 2 6 7 8 10 11 12 14 15).
+// The base holds the pin low whatever the pull (held(): it reads low), yet
+// the weak pull-up (or push-pull high) powers the row: it comes up over
+// ~150 us and dies away over ~120 us after the pin lets go. The outputs of
+// a column's sensors are wired together on one ADC input (ch 0..8, 10..15;
+// PB1 / ch9 floats): powered ones read ~2400 at rest (lower pressed), two
+// rows on at once read the average, an input with no powered sensor reads
+// 50..110 and keeps part of the last conversion (ghost_fn). PC10..PC13,
+// PB11, PB13, PA10 held low by resistors, connected to nothing. PB12
+// floats; pulled down it raises every powered sensor by ~170.
+//--------------------------------------------------------------------+
+#define RR_ON_US 150
+#define RR_OFF_US 120
+static const uint8_t rr_row[5] = {P(C, 6), P(C, 7), P(C, 8), P(C, 9), P(A, 8)};
+static const uint8_t rr_ch[15] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15};
+static const uint8_t rr_held[] = {P(C, 6),  P(C, 7),  P(C, 8),  P(C, 9),
+                                  P(A, 8),  P(C, 10), P(C, 11), P(C, 12),
+                                  P(C, 13), P(B, 11), P(B, 13), P(A, 10)};
+static int rr_key[5][15]; // key at row r, column c (-1: none)
+static bool rr_on[5];
+static uint32_t rr_t[5];
+static int rr_lvl0[5]; // power (per mille) when the row last switched
+int fake_row_pushed;
+
+static int rr_held_fn(uint8_t p) {
+  return in_list(p, rr_held, sizeof(rr_held)) ? 0 : -1;
+}
+
+// How far row r's supply is up, per mille
+static int rr_level(int r) {
+  const int dt = (int)(now_us - rr_t[r]);
+  const int v = rr_on[r] ? rr_lvl0[r] + dt * 1000 / RR_ON_US
+                         : rr_lvl0[r] - dt * 1000 / RR_OFF_US;
+  return v < 0 ? 0 : v > 1000 ? 1000 : v;
+}
+
+static void rr_changed(void) {
+  for (int r = 0; r < 5; r++) {
+    const uint8_t m = pin_mode[rr_row[r]];
+    fake_row_pushed += m == SW_MODE_HIGH || m == SW_MODE_LOW;
+    const bool on = m == SW_MODE_PULL_UP || m == SW_MODE_HIGH;
+    if (on != rr_on[r]) {
+      rr_lvl0[r] = rr_level(r);
+      rr_on[r] = on;
+      rr_t[r] = now_us;
+    }
+  }
+}
+
+static void rr_reset(void) {
+  int k = 0;
+  for (int r = 0; r < 5; r++) {
+    rr_on[r] = false;
+    rr_t[r] = 0;
+    rr_lvl0[r] = 0;
+    for (int c = 0; c < 15; c++) {
+      const uint8_t ch = rr_ch[c];
+      const bool has = r < 3 || (r == 3 && ch != 13) ||
+                       (r == 4 && (ch == 2 || (ch >= 6 && ch <= 8) ||
+                                   (ch >= 10 && ch <= 12) || ch >= 14));
+      rr_key[r][c] = has ? k++ : -1;
+    }
+  }
+}
+
+// Column c: its sensors' power (per mille, summed) and their reading
+static int rr_column(int c, int *power) {
+  const bool shift = pin_mode[P(B, 12)] == SW_MODE_PULL_DOWN ||
+                     pin_mode[P(B, 12)] == SW_MODE_LOW;
+  const uint8_t p = f4_adc[rr_ch[c]];
+  const int idle = 50 + (p * 7) % 60;
+  int acc = 0;
+  *power = 0;
+  for (int r = 0; r < 5; r++) {
+    const int k = rr_key[r][c];
+    if (k < 0)
+      continue;
+    const int lvl = rr_level(r);
+    const int v = 2400 + offset(r, c) + (shift ? 170 : 0) - press[k] * 8;
+    acc += lvl * (v - idle);
+    *power += lvl;
+  }
+  return idle + acc / (*power > 1000 ? *power : 1000);
+}
+
+static int rr_drive(uint8_t p) {
+  for (int c = 0; c < 15; c++)
+    if (f4_adc[rr_ch[c]] == p) {
+      int power;
+      return rr_column(c, &power);
+    }
+  return -1;
+}
+
+static bool rr_ghost(uint8_t ch) {
+  for (int c = 0; c < 15; c++)
+    if (rr_ch[c] == ch) {
+      int power;
+      rr_column(c, &power);
+      return power < 500;
+    }
+  return false;
+}
+
+const board_t board_ryrows = {"ryrows",   rp_usable,  rr_drive, rr_changed,
+                              rr_reset,   16,         f4_adc,   68,
+                              rr_held_fn, NULL,       0,        rr_ghost};
 
 //--------------------------------------------------------------------+
 // noreset: the same with the reset not reachable, random phase

@@ -72,6 +72,11 @@ async function survey(finder, say, progress, lines, reason, ask) {
   }
   const pmode = power.mode === "up" ? MODE.PULL_UP : MODE.PULL_DOWN;
   say(`sensor power switch: ${pinName(power.pin)} pull-${power.mode} wakes ${power.woke.map((c) => `ch${c}`).join(" ")}`);
+  // Several pins that each wake inputs: one power switch per row of
+  // sensors (the finder scans them one row at a time; this survey holds one)
+  const rows = first.tries.filter((t) => t.woke.length && t.mode === power.mode);
+  if (rows.length > 1)
+    say(`row power switches: ${rows.map((t) => `${pinName(t.pin)} (${t.woke.length})`).join(" ")}, one per row of sensors`);
   say("");
   say(`===== with the sensor power ON (${pinName(power.pin)} pull-${power.mode} held from here on) =====`);
   await finder.setModes([[power.pin, pmode]]);

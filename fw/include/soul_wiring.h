@@ -11,7 +11,8 @@
  *            / RY2608 / TMUX1208 ...)
  *   ONE_HOT  1..16 lines of which exactly one is active: column drives
  *            (MadLions V1), multiplexer enables sharing one ADC input (bank
- *            select)
+ *            select), row power switches (SW_SF_POWER: one switched supply
+ *            per row of sensors, their outputs shared per column)
  *   SHIFT    a shift-register chain (74HC164 / 74HC595) walking one active
  *            bit: data, clock, optional reset (MR) and latch (595 RCLK)
  *   COUNTER  a CD4017-style counter: clock, optional reset; without a reset
@@ -79,6 +80,11 @@ enum {
 #define SW_SF_CLOCK_FALLING 0x02 // steps on a falling clock edge
 #define SW_SF_RESET_LOW 0x04    // reset is active low (74HC164 MR)
 #define SW_SF_SYNC 0x08         // counter without reset: phase from rest readings
+// one-hot: each line switches one row of sensors' power (through a
+// transistor, as on the Attack Shark X68 HE): moved with the weak pulls
+// only, never driven (so no proof); settle_us counts 10 us steps (the
+// switch and the sensors take far longer than a select line)
+#define SW_SF_POWER 0x10
 
 enum {
   SW_SRC_ADC = 1,         // the chip's own ADC, ch[] = channel numbers
@@ -222,7 +228,8 @@ typedef struct {
 // other control pin (unless weak), then put the pins in their start state.
 // SW_OK or SW_E_PROOF (nothing was driven push-pull).
 uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak);
-// The pin is a weak hold (kept with its pull, never driven)
+// The pin is only ever moved with its weak pulls (never driven, no proof):
+// a weak hold, or a line of a row power stage (SW_SF_POWER)
 bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin);
 // Put the weak holds (sensor power) on and wait for the supply
 void sw_power_on(const sw_wiring_t *w);
@@ -251,8 +258,8 @@ uint8_t sw_pin_channel(uint8_t pin);
 // Prove every control pin of w (weak holds need none; a DRIVEN scan's pins
 // may pass sw_drive_ok instead of the weak-pull probe). SW_OK / SW_E_PROOF
 uint8_t sw_prove(const sw_wiring_t *w);
-// The wait after a stage changes (DRIVEN scans: at least
-// SW_DRIVEN_MIN_SETTLE_US)
+// The wait after a stage changes (row power stages: settle_us x 10; DRIVEN
+// scans: at least SW_DRIVEN_MIN_SETTLE_US)
 uint32_t sw_settle_us(const sw_wiring_t *w, const sw_stage_t *s);
 // Read the given sites (ascending) into out[] (raw readings)
 void sw_read(sw_walk_t *k, const uint16_t *sites, uint32_t n, uint16_t *out);
@@ -320,6 +327,10 @@ extern bool sw_find_drive;
 #define SW_POWER_AWAKE 300
 #define SW_POWER_ASLEEP 3
 #define SW_POWER_SETTLE_US 2000
+// Several pins that each wake sensors from nothing are row power switches
+// (SW_SF_POWER): the finder walks them with this settle (x 10 us: 1 ms);
+// the program's timing check makes it shorter
+#define SW_ROW_SETTLE 100
 
 // Learn the select stages, holds and inputs. On success *out holds a scan
 // (nkeys = 0) that sw_prepare(weak) can walk; key sites come from presses.

@@ -94,6 +94,9 @@ typedef struct {
   uint8_t floating[SW_MAX_PINS / 8];
   uint32_t snaps;
   uint8_t power, power_level; // sensor power switch held on (SW_NONE: none)
+  // ... or one power switch per row (each wakes its row's sensors): the
+  // scan's outer one-hot stage (SW_SF_POWER), all on while the finder looks
+  uint8_t nrow, row_level, row[SW_MAX_STAGE_PINS];
   // Drive-checked candidates (sw_find_drive): a resistor holds them, so
   // they are moved push-pull; nat = the level the resistor holds
   uint8_t drv[SW_MAX_PINS / 8], nat[SW_MAX_PINS / 8];
@@ -101,6 +104,11 @@ typedef struct {
 } fctx_t;
 
 static bool bit_of(const uint8_t *m, uint8_t p) { return (m[p / 8] >> (p % 8)) & 1; }
+// The sensor power switch or a row power switch: never probed nor driven
+static bool is_power(const fctx_t *f, uint8_t p) {
+  return p == f->power || memchr(f->row, p, f->nrow);
+}
+static void power_on(fctx_t *f);
 static void bit_set(uint8_t *m, uint8_t p) { m[p / 8] |= (uint8_t)(1u << (p % 8)); }
 static uint8_t drive_pins(const fctx_t *f, const sw_wiring_t *w);
 
@@ -449,6 +457,8 @@ static void run_pass(fctx_t *f, bool high, plan_t *pl) {
   if (sw_progress.phase != SW_PH_SPI)
     sw_progress.phase = high ? SW_PH_PASS_HIGH : SW_PH_PASS_LOW;
   sw_progress.total = f->ncand;
+  if (f->nrow)
+    power_on(f); // every row (the last walk left one on)
   for (uint8_t i = 0; i < f->ncand; i++) {
     const uint8_t p = f->cand[i];
     // A drive-checked pin idles where its resistor holds it
@@ -547,52 +557,54 @@ static void run_pass(fctx_t *f, bool high, plan_t *pl) {
   }
 }
 
+// The next select stage of w (the last one again if all are in use)
+static sw_stage_t *add_stage(sw_wiring_t *w, uint8_t kind, uint8_t flags,
+                             uint8_t states, uint8_t npins,
+                             const uint8_t *pins) {
+  sw_stage_t *s = &w->stage[w->nstages < SW_MAX_STAGES ? w->nstages++
+                                                       : SW_MAX_STAGES - 1];
+  memset(s, SW_NONE, sizeof(*s));
+  s->kind = kind;
+  s->flags = flags;
+  s->states = states;
+  s->npins = npins;
+  s->settle_us = 30;
+  s->skip = s->flush = 0;
+  memcpy(s->pins, pins, npins);
+  return s;
+}
+
 // Turn a plan into a wiring scan (weak timing, no keys yet)
 static void build(const fctx_t *f, const plan_t *pl, sw_wiring_t *w,
                   uint32_t inputs) {
   memset(w, 0, sizeof(*w));
   for (uint8_t i = 0; i < SW_MAX_KEYS; i++)
     w->key_site[i] = 0xFFFF;
-  uint8_t ns = 0;
   if (pl->clock != SW_NONE && !pl->bad) {
-    sw_stage_t *s = &w->stage[ns++];
-    memset(s, SW_NONE, sizeof(*s));
-    s->kind = pl->shift ? SW_STAGE_SHIFT : SW_STAGE_COUNTER;
-    s->flags = (uint8_t)((f->idle[pl->clock] ? SW_SF_CLOCK_FALLING : 0) |
-                         (pl->reset_low ? SW_SF_RESET_LOW : 0) |
-                         (pl->data_low ? SW_SF_ACTIVE_LOW : 0) |
-                         (pl->sync ? SW_SF_SYNC : 0));
-    s->states = pl->steps;
-    s->npins = 0;
-    s->settle_us = 30;
-    s->skip = 0;
+    sw_stage_t *s = add_stage(
+        w, pl->shift ? SW_STAGE_SHIFT : SW_STAGE_COUNTER,
+        (uint8_t)((f->idle[pl->clock] ? SW_SF_CLOCK_FALLING : 0) |
+                  (pl->reset_low ? SW_SF_RESET_LOW : 0) |
+                  (pl->data_low ? SW_SF_ACTIVE_LOW : 0) |
+                  (pl->sync ? SW_SF_SYNC : 0)),
+        pl->steps, 0, pl->hot);
     s->flush = pl->period;
     s->clock = pl->clock;
     s->reset = pl->reset;
     s->data = pl->data;
   }
-  if (pl->nhot) {
-    sw_stage_t *s = &w->stage[ns++];
-    memset(s, SW_NONE, sizeof(*s));
-    s->kind = SW_STAGE_ONE_HOT;
-    s->flags = pl->hot_low ? SW_SF_ACTIVE_LOW : 0;
-    s->states = s->npins = pl->nhot;
-    s->settle_us = 30;
-    s->skip = s->flush = 0;
-    memcpy(s->pins, pl->hot, pl->nhot);
-  }
-  if (pl->naddr && pl->naddr <= SW_MAX_BINARY) {
-    sw_stage_t *s = &w->stage[ns++];
-    memset(s, SW_NONE, sizeof(*s));
-    s->kind = SW_STAGE_BINARY;
-    s->flags = 0;
-    s->npins = pl->naddr;
-    s->states = (uint8_t)(1u << pl->naddr);
-    s->settle_us = 30;
-    s->skip = s->flush = 0;
-    memcpy(s->pins, pl->addr, pl->naddr);
-  }
-  w->nstages = ns;
+  // Row power switches: one row on at a time, outside every select
+  if (f->nrow)
+    add_stage(w, SW_STAGE_ONE_HOT,
+              SW_SF_POWER | (f->row_level ? 0 : SW_SF_ACTIVE_LOW), f->nrow,
+              f->nrow, f->row)
+        ->settle_us = SW_ROW_SETTLE;
+  if (pl->nhot)
+    add_stage(w, SW_STAGE_ONE_HOT, pl->hot_low ? SW_SF_ACTIVE_LOW : 0,
+              pl->nhot, pl->nhot, pl->hot);
+  if (pl->naddr && pl->naddr <= SW_MAX_BINARY)
+    add_stage(w, SW_STAGE_BINARY, 0, (uint8_t)(1u << pl->naddr), pl->naddr,
+              pl->addr);
   w->nhold = pl->nhold;
   memcpy(w->hold_pin, pl->hold, pl->nhold);
   w->hold_level = pl->hold_level;
@@ -698,7 +710,9 @@ static uint32_t measure(fctx_t *f, sw_wiring_t *w, uint32_t *inputs_live) {
         sw_note(sw_hw_adc_pin(w->src.ch[i]), SW_NOTE_RAIL, lo[i], hi[i]);
       continue;
     }
-    if (!selects || hi[i] - lo[i] > f->thr)
+    // Behind row power switches every input slept with them all off: what
+    // wakes is a sensor, however alike its rows read
+    if (!selects || f->nrow || hi[i] - lo[i] > f->thr)
       *inputs_live |= 1u << (f->spi ? (w->src.ch[i] >> 4) * 16 +
                                          (w->src.ch[i] & 15)
                                    : w->src.ch[i]);
@@ -884,8 +898,13 @@ static uint8_t floating_pins(uint8_t skip) {
 // most inputs (more freed pins break a tie) keeps its pull and becomes a
 // weak hold of the scan. The switch may sit behind a transistor, so the pin
 // need not float: it is never driven, only pulled.
+// Several pins that each wake inputs (the same level) are one power switch
+// per row of sensors whose outputs share the inputs (Attack Shark X68 HE:
+// five rows, 15 inputs): none is held, they become the scan's outer
+// one-hot stage (SW_SF_POWER), all on while the finder looks further.
 static void find_power(fctx_t *f) {
   f->power = SW_NONE;
+  f->nrow = 0;
   uint8_t awake, asleep;
   driven_inputs(f, SW_NONE, &awake, &asleep);
   if (awake || asleep < SW_POWER_ASLEEP)
@@ -905,6 +924,11 @@ static void find_power(fctx_t *f) {
       if (awake) {
         const uint8_t freed = floating_pins(p);
         score = (uint16_t)(awake * 64 + (freed > free0 ? freed - free0 : 0));
+        if (f->nrow < SW_MAX_STAGE_PINS && !is_power(f, p) &&
+            (!f->nrow || lvl == f->row_level)) {
+          f->row_level = lvl;
+          f->row[f->nrow++] = p;
+        }
       }
       if (score > best) {
         best = score;
@@ -915,10 +939,21 @@ static void find_power(fctx_t *f) {
       sw_hw_delay_us(SW_POWER_SETTLE_US);
     }
   }
-  if (f->power != SW_NONE) {
+  if (f->nrow > 1)
+    f->power = SW_NONE;
+  else
+    f->nrow = 0;
+  if (f->power != SW_NONE || f->nrow)
+    power_on(f);
+}
+
+// The sensor supply: the power switch, or every row power switch
+static void power_on(fctx_t *f) {
+  if (f->power != SW_NONE)
     set_level(f, f->power, f->power_level);
-    sw_hw_delay_us(SW_POWER_SETTLE_US);
-  }
+  for (uint8_t i = 0; i < f->nrow; i++)
+    set_level(f, f->row[i], f->row_level);
+  sw_hw_delay_us(SW_POWER_SETTLE_US);
 }
 
 // The running finder's report, for sw_note (NULL outside a finder run)
@@ -983,14 +1018,14 @@ static uint8_t find(fctx_t *f, sw_wiring_t *out, sw_find_report_t *rep) {
   find_power(f);
   rep->power = f->power;
   for (uint8_t c = 0; c < F_MAX_CH; c++)
-    if (f->power != SW_NONE && f->ch_pin[c] == f->power)
+    if (f->ch_pin[c] != SW_NONE && is_power(f, f->ch_pin[c]))
       f->obs[c] = false, f->ch_pin[c] = SW_NONE;
   // 1. Which pins float (we may move them) and which are driven
   for (uint8_t p = 0; p < SW_MAX_PINS; p++) {
     sw_progress.done = p;
     sw_progress.pin = p;
     sw_hw_poll();
-    if (!sw_hw_pin_usable(p) || p == f->power)
+    if (!sw_hw_pin_usable(p) || is_power(f, p))
       continue;
     if (sw_probe(p) & sw_probe(p) & 4) {
       rep->floating[p / 8] |= (uint8_t)(1u << (p % 8));
@@ -1047,7 +1082,7 @@ static uint8_t find(fctx_t *f, sw_wiring_t *out, sw_find_report_t *rep) {
     for (uint8_t p = 0; p < SW_MAX_PINS && f->ncand < SW_MAX_PINS; p++) {
       sw_progress.pin = p;
       sw_hw_poll();
-      if (!sw_hw_pin_usable(p) || p == f->power || bit_of(rep->floating, p))
+      if (!sw_hw_pin_usable(p) || is_power(f, p) || bit_of(rep->floating, p))
         continue;
       // Not an input 1a left unwatched (busy), nor one resting between the
       // rails (a sensor: it could never pass sw_drive_ok's quiet check)

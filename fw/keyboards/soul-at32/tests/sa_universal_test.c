@@ -90,12 +90,14 @@ typedef struct {
   uint8_t kinds[3];
   uint8_t nholds, ninputs;
   bool drive; // start the finder allowed to drive drive-tested pins
+  uint8_t settle; // the settle the timing check should end on (0: 5)
 } expect_t;
 
 static void run(const expect_t *e) {
   const board_t *b = ub_board(e->name);
   printf("== %s\n", e->name);
   ub_new(b);
+  fake_row_pushed = 0;
   analog_init();
   CHECK(sa_block_state() == 0, "blank");
 
@@ -208,7 +210,16 @@ static void run(const expect_t *e) {
     if (worst <= 40)
       best = try_us[t];
   }
-  CHECK(best == 5, "fast timing (%u us)", best);
+  CHECK(best == (e->settle ? e->settle : 5), "fast timing (%u)", best);
+  if (b == &board_ryrows) {
+    // Row power switches: the outer stage, one row on at a time with the
+    // weak pulls; 20 steps of 10 us (200 us) is the first that reads right
+    static const uint8_t rows[5] = {8, 32 + 6, 32 + 7, 32 + 8, 32 + 9};
+    CHECK(w.nstages == 1 && w.stage[0].flags == SW_SF_POWER &&
+              w.stage[0].npins == 5 && memcmp(w.stage[0].pins, rows, 5) == 0,
+          "rows: flags %02X, %u pins", w.stage[0].flags, w.stage[0].npins);
+    printf("  rows settle %u us\n", best * 10);
+  }
 
   // 5. Commit both blocks
   static sa_block_t blk;
@@ -244,6 +255,13 @@ static void run(const expect_t *e) {
     // Nobody types in the first 30 ms (rysettle's sensors settle in ~20)
     sa_hw_delay_us(30000);
     analog_task();
+    if (b == &board_ryrows) {
+      // A scan of all 68 keys: five rows, each 200 us to come up
+      const uint32_t t0 = now_us;
+      analog_task();
+      CHECK(now_us - t0 == 5 * 200, "cycle %d: a scan takes %u us", cycle,
+            now_us - t0);
+    }
     uint16_t rest[SA_MAX_KEYS];
     for (int k = 0; k < nkeys; k++)
       rest[k] = analog_read((uint8_t)k);
@@ -285,6 +303,8 @@ static void run(const expect_t *e) {
   if (strcmp(e->name, "rydriveadc") == 0 || strcmp(e->name, "rymuxgnd") == 0 ||
       strcmp(e->name, "rysettle") == 0)
     CHECK(brief_fights == 0, "%d brief fights", brief_fights);
+  CHECK(fake_row_pushed == 0, "a row power switch driven %d times",
+        fake_row_pushed);
 }
 
 // The finder report's diagnostics on the X68 copies: SCAN op 10's busy check
@@ -395,11 +415,16 @@ int main(void) {
       // ... one multiplexer output resting on a grounded channel: it passes
       // the drive check, but ends up an input (read, never driven)
       {"rymuxgnd", {SW_STAGE_BINARY, 0, 0}, 1, 9, true},
+      // The X68 as its board shows it: one power switch per row (PC6..PC9,
+      // PA8), 15 shared column inputs, no multiplexer. Found with the weak
+      // pulls; the rows are never driven and settle 200 us each
+      {"ryrows", {SW_STAGE_ONE_HOT, 0, 0}, 0, 15, false, 20},
       // A counter whose reset and clock are ADC pins held by resistors
       {"rycountadc", {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1, true},
       // The X68 copy whose sensors drift and jump for ~20 ms after their
       // supply comes on and whose select pins keep part of the last ADC
       // channel's charge: all nine inputs, the select accepted
+      // (last: the diagnostics below read its notes)
       {"rysettle", {SW_STAGE_BINARY, 0, 0}, 1, 9, true},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)

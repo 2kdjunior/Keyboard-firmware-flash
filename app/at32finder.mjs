@@ -27,7 +27,7 @@ import {
   CMD, FLAG, MODE, SA, REASON, USB_PORT, ADC_PIN, adcChannelOf, addrStates, encodeBlock, encodeScan,
   planSites, siteCount, siteStep, pinName, WIRE_SCAN,
 } from "./at32block.mjs";
-import { decodeWire, describeWire, numSites, valueModeOf, withKeys, PHASE, SW, SW_REASON } from "./at32wire.mjs";
+import { decodeWire, describeWire, hasRows, numSites, valueModeOf, withKeys, PHASE, SW, SW_REASON } from "./at32wire.mjs";
 import { keyPos, KEYCODE } from "./at32layouts.mjs";
 
 export class FinderError extends Error {}
@@ -538,14 +538,17 @@ export class At32Finder {
     const { valueMode, center } = valueModeOf(list);
     const allow = Math.max(40, Math.round(travel * 0.08));
     // Drive-checked select pins: never faster than the finder's own 30 us
-    // (rest readings side by side are too alike to show a one-step lag)
+    // (rest readings side by side are too alike to show a one-step lag).
+    // Row power switches count 10 us steps: 50 us .. 1.6 ms a row
+    const rows = hasRows(this.wire);
     const steps = (this.wire?.src?.flags & 1) ? [30, 40, 80] : [5, 10, 20, 40, 80];
+    if (rows) steps.push(160);
     for (const us of steps) {
       await this.stageWire(withKeys(this.wireRaw, list, { valueMode, center, travel, name: "", settleUs: us }));
       await this.useWire(false);
       const v = await this.scanValues(4);
       const worst = Math.max(0, ...list.map((k) => Math.abs(v[k.site] - this.reference[k.site])));
-      this.log(`timing ${us} us: worst ${worst}`);
+      this.log(`timing ${us} us${rows ? ` (rows ${us * 10} us)` : ""}: worst ${worst}`);
       if (worst <= allow) return { settleUs: us, stepUs: us };
     }
     throw new FinderError("With normal pin driving the sensors read differently than while finding. Nothing was written.");

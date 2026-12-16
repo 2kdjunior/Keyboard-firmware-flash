@@ -114,6 +114,18 @@ each control pin is proved again (weak pulls only until then); a counter
 without reset lines itself up from the keys' rest values (state 4 if it
 cannot).
 
+Row power switches (stage flag `SW_SF_POWER` 0x10, a one-hot stage): one
+switched supply per row of sensors, the sensors' outputs shared per column
+(Attack Shark X68 HE: PC6 PC7 PC8 PC9 and PA8 each drive a transistor that
+powers one row; 15 column inputs). The finder spots them because, with
+nothing held, each of several pins wakes inputs on its own with its weak
+pull. They are never held on and never driven: the scan pulls one row up
+at a time (the others pulled down), so they need no proof, and their settle
+counts 10 us steps (the finder walks them at 1 ms a row; the program's
+timing check then tries 50 us .. 1.6 ms a row). A 68-key scan is five row
+settles plus ~70 us of conversions: ~1 ms (about 900 scans a second) at
+200 us a row, ~0.6 ms at 100 us.
+
 ## The universal finder (`src/soul_finder.c`, in the keyboard)
 
 Runs when the first finder refuses (or the program asks). The program sends
