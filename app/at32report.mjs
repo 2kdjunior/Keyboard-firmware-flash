@@ -1,8 +1,9 @@
 // Soul AT32 finder report: when the key finder can't work a board out, this
 // records what the board looks like to Soul so its wiring can be worked out
-// by hand and the finder taught. It only uses the finder's own commands with
-// the weak (~40 kOhm) pulls, the same as the finder: nothing is driven,
-// nothing is written to flash.
+// by hand and the finder taught. It uses the finder's own commands with the
+// weak (~40 kOhm) pulls, the same as the finder; nothing is written to flash.
+// Only the drive survey at the end drives pins, and only when the owner
+// says yes (ask()) and the keyboard has SCAN op 10.
 //
 //   - every usable pin: does it follow the weak pull-up and pull-down
 //   - every ADC channel with all pins floating (average, spread)
@@ -13,27 +14,33 @@
 //     ground): if there is one, it is held on and the whole survey runs
 //     again with the sensors powered, every pin pulsed too, and the sensor
 //     inputs watched for a few seconds (does the board stay up)
+//   - the drive survey (with the power on, owner's leave): the pins held by
+//     a resistor or a part the weak pulls can't move (multiplexer selects,
+//     a counter) driven push-pull for moments, each after a readback check:
+//     which inputs move while driven, after pulses, and which pins (alone,
+//     two or three together) bring out a key the owner holds down
 //   - if the keyboard stops answering, what was learnt so far is kept
-import { MODE, ADC_PIN, pinName } from "./at32block.mjs";
+import { MODE, ADC_PIN, adcChannelOf, pinName } from "./at32block.mjs";
 
 const fmt = (m) => [...m].map(([c, v]) => `ch${c}=${v.avg}±${v.spread}`).join(" ");
 const AWAKE = 300;
 const awake = (v) => v > AWAKE && v < 4095 - AWAKE;
 
-export async function finderReport(finder, { progress = () => {}, lines = [], reason = "" } = {}) {
+// ask(text) -> true / false: the owner's answer to a question (confirm())
+export async function finderReport(finder, { progress = () => {}, lines = [], reason = "", ask = () => false } = {}) {
   const out = [];
   const say = (t) => out.push(t);
   try {
-    await survey(finder, say, progress, lines, reason);
+    await survey(finder, say, progress, lines, reason, ask);
   } catch (e) {
     say(`STOPPED: the keyboard stopped answering (${e?.message || e}). Everything above was read before that.`);
   }
   return out.join("\n") + "\n";
 }
 
-async function survey(finder, say, progress, lines, reason) {
+async function survey(finder, say, progress, lines, reason, ask) {
   const info = await finder.info();
-  say("Soul AT32 finder report (2)");
+  say("Soul AT32 finder report (3)");
   say(`time ${new Date().toISOString()}`);
   say(`info version=${info.version} state=${info.state} vendor=${info.vendor} universal=${info.universal} usbPort=${info.usbPort} crystal=${info.crystal} maxSites=${info.maxSites}`);
   if (reason) say(`finder said: ${reason}`);
@@ -65,10 +72,12 @@ async function survey(finder, say, progress, lines, reason) {
   await finder.setModes([[power.pin, pmode]]);
   await sleep(50);
   const rest = usable.filter((p) => p !== power.pin);
-  const on = await pass(finder, say, progress, { usable: rest, chans, power, pulses: true, span: [0.42, 0.5] });
+  // The drive survey takes the last part of the bar when there is one
+  const drv = info.driveSample;
+  const on = await pass(finder, say, progress, { usable: rest, chans, power, pulses: true, span: [0.42, drv ? 0.28 : 0.5] });
 
   // Does the board stay up with the sensors powered: inputs every 0.5 s
-  progress("Watching the sensors with the power on", 0.95);
+  progress("Watching the sensors with the power on", drv ? 0.71 : 0.95);
   const watch = chans.filter((c) => awake(on.base.get(c).avg));
   const seq = [];
   for (let k = 0; k < 8; k++) {
@@ -77,6 +86,7 @@ async function survey(finder, say, progress, lines, reason) {
     seq.push(watch.map((c) => a.get(c).avg).join(","));
   }
   say(`awake inputs over 4 s (${watch.map((c) => `ch${c}`).join(",")}): ${seq.join(" | ")}`);
+  if (drv) await driveSurvey(finder, say, progress, ask, { rest, on, watch, span: [0.72, 0.27] });
   await finder.setModes([[power.pin, MODE.FLOAT]]);
   progress("Done", 1);
 }
@@ -129,7 +139,7 @@ async function pass(finder, say, progress, { usable, chans, power, pulses: doPul
   say(`pins that move a sensor input: ${movers.map(pinName).join(" ") || "none"}`);
 
   if (doPulses) await pulses(finder, say, progress, { pins: usable, chans, base, follows, span: [at(0.6), sw * 0.4], rehold });
-  return { follows, base, tries };
+  return { follows, base, tries, probe: p1, probe2: p2 };
 }
 
 // A counter clock or shift clock only shows when pulsed: 12 weak pulses on
@@ -155,6 +165,134 @@ async function pulses(finder, say, progress, { pins, chans, base, follows, span,
       if (!changed.length) { say(`pulse ${pinName(p)} ${inverted ? "(idle high)" : "(idle low)"}: nothing`); continue; }
       say(`pulse ${pinName(p)} ${inverted ? "(idle high)" : "(idle low)"}, channels ${look.join(",")}, before ${look.map((c) => pre.get(c).avg).join(",")}:`);
       seq.forEach((v, k) => say(`  ${k + 1}: ${v.join(",")}`));
+    }
+  }
+}
+
+// The drive survey: the pins the weak pulls can't move (held by a resistor
+// or another part) driven push-pull, with the owner's leave. The keyboard
+// checks each pin follows about a microsecond after it starts driving it
+// (else it lets go of all at once) and refuses an ADC pin whose own input
+// moves by itself (another chip drives it).
+const MOVE = 25, KEY = 300, MAX_COMBOS = 1500;
+const HELD_KEYS = ["Esc", "Q", "A", "Z"];
+const chList = (vals, base, cs) => cs.map((c) => `ch${c} ${base.get(c).avg}->${vals.get(c)}`).join(", ");
+
+async function driveSurvey(finder, say, progress, ask, { rest, on, watch: awakeChs, span }) {
+  const at = (f) => span[0] + span[1] * f;
+  say("");
+  say("===== drive survey =====");
+  // Inputs to watch: awake, something drives them (a floating ADC pin reads
+  // whatever charge is left on it) and steady (a noisy one would show keys
+  // that are not there)
+  const watch = awakeChs.filter((c) => !on.follows.includes(ADC_PIN[c]) && on.base.get(c).spread <= 150);
+  const noisy = awakeChs.filter((c) => !watch.includes(c));
+  if (noisy.length) say(`inputs not watched (floating or noisy): ${noisy.map((c) => `ch${c} ±${on.base.get(c).spread}`).join(" ")}`);
+  if (!watch.length) { say("no steady sensor inputs to watch: skipped"); return; }
+  // Held pins: not floating with the power on, not an awake sensor input
+  const awakeCh = new Set(awakeChs);
+  const held = rest.filter((p) => !on.follows.includes(p) && !awakeCh.has(adcChannelOf(p)));
+  const busy = held.filter((p) => adcChannelOf(p) >= 0 && on.base.get(adcChannelOf(p))?.spread > 150);
+  if (busy.length) say(`skipped (busy): ${busy.map((p) => `${pinName(p)} (ch${adcChannelOf(p)} ±${on.base.get(adcChannelOf(p)).spread})`).join(" ")}`);
+  let cands = held.filter((p) => !busy.includes(p));
+  if (!cands.length) { say("candidates: none (no held pins)"); return; }
+  // Resting level: high if it read high with both pulls
+  const restHigh = new Map(cands.map((p) => [p, (on.probe.get(p) & 3) === 3]));
+  const opp = (p) => (restHigh.get(p) ? 0 : 1);
+  const word = (p) => (opp(p) ? "high" : "low");
+  say(`candidates (${cands.length}): ${cands.map((p) => `${pinName(p)}${restHigh.get(p) ? "(rests high)" : ""}`).join(" ")}`);
+  if (!ask("Also try the pins that are held down?\n\n"
+    + `${cands.length} pins are held by a part on the board, so the weak pulls can't move them. The pins that choose which key is read may be among them. Soul can drive each one for a moment and watch the sensors.\n\n`
+    + "Before it drives a pin, it checks that the pin follows. A pin another chip holds fails that check and is left alone.\n\n"
+    + "Then it asks you to hold down a few keys, one at a time.\n\nNothing is written to the keyboard.")) {
+    say("not run: the owner said no");
+    return;
+  }
+  const levels = (pins) => pins.reduce((m, p, i) => m | (opp(p) << i), 0);
+  const failed = (r) => (r.status === 3 ? "its input moves by itself (busy), left alone" : `did not follow (status ${r.status}), let go`);
+  const bad = new Set();
+
+  // b. Each pin alone: while driven, then pulsed (a counter's clock)
+  say(`each pin driven to the other level, inputs ${watch.map((c) => `ch${c}`).join(",")} (moves of ${MOVE}+ shown):`);
+  for (let i = 0; i < cands.length; i++) {
+    const p = cands[i];
+    progress(`Driving pin ${pinName(p)}`, at((0.3 * i) / cands.length));
+    const base = await finder.adc(watch, 8);
+    const r = await finder.driveSample([p], levels([p]), watch, { settle: 30, samples: 4 });
+    if (r.status) { say(`${pinName(p)} ${word(p)}: ${failed(r)}`); bad.add(p); continue; }
+    const moved = watch.filter((c) => Math.abs(r.values.get(c) - base.get(c).avg) >= MOVE);
+    say(`${pinName(p)} ${word(p)}: ${moved.length ? chList(r.values, base, moved) : "nothing"}`);
+    for (const repeat of [1, 4]) {
+      const pre = await finder.adc(watch, 8);
+      const q = await finder.driveSample([p], levels([p]), [], { settle: 30, samples: 1, repeat });
+      if (q.status) { say(`${pinName(p)} pulsed ${repeat}x: ${failed(q)}`); bad.add(p); break; }
+      const a = await finder.adc(watch, 8);
+      const vals = new Map(watch.map((c) => [c, a.get(c).avg]));
+      const lasting = watch.filter((c) => Math.abs(vals.get(c) - pre.get(c).avg) >= MOVE);
+      say(`${pinName(p)} pulsed ${repeat}x: ${lasting.length ? chList(vals, pre, lasting) + " (stays after)" : "nothing"}`);
+    }
+  }
+  cands = cands.filter((p) => !bad.has(p));
+  if (!cands.length) { say("held-key search: no pins left to try"); return; }
+
+  // c. Held keys: which pins (alone, two, three) bring out a held key
+  const combos = [];
+  for (let a = 0; a < cands.length; a++) {
+    combos.push([cands[a]]);
+    for (let b = a + 1; b < cands.length; b++) {
+      combos.push([cands[a], cands[b]]);
+      for (let c = b + 1; c < cands.length; c++) combos.push([cands[a], cands[b], cands[c]]);
+    }
+  }
+  combos.sort((x, y) => x.length - y.length);
+  const tried = combos.slice(0, MAX_COMBOS);
+  say(`held-key search: ${tried.length} combinations of ${cands.length} pins${tried.length < combos.length ? ` (first ${MAX_COMBOS} of ${combos.length})` : ""}, a hit = an input ${KEY}+ lower than with the same pins driven and no key held`);
+  // Every combination once with no key held (before the first question):
+  // what each input reads with those pins driven
+  const sweeps = HELD_KEYS.length + 1;
+  const sweep = async (k, what, chans) => {
+    const res = [];
+    for (let i = 0; i < tried.length; i++) {
+      if (i % 20 === 0) progress(`${what}: ${i} of ${tried.length} pin combinations`, at(0.3 + (0.7 * (k + i / tried.length)) / sweeps));
+      const pins = tried[i];
+      res.push(await finder.driveSample(pins, levels(pins), chans, { settle: 30, samples: 4 }));
+    }
+    return res;
+  };
+  const base = await finder.adc(watch, 16);
+  const ref = await sweep(0, "Driving pins with no key held", watch);
+  for (let k = 0; k < HELD_KEYS.length; k++) {
+    const key = HELD_KEYS[k];
+    const last = k === HELD_KEYS.length - 1;
+    if (!ask(`Hold down ${key} now and keep holding it, then press OK. ${last ? "Let go when the report is saved." : "Let go when the next question appears."}`)) {
+      say(`${key}: skipped (the owner said no)`);
+      continue;
+    }
+    const now = await finder.adc(watch, 8);
+    const already = watch.filter((c) => now.get(c).avg <= base.get(c).avg - KEY);
+    if (already.length)
+      say(`${key} shows with nothing driven: ${chList(new Map(already.map((c) => [c, now.get(c).avg])), base, already)}`);
+    const look = watch.filter((c) => !already.includes(c));
+    const hits = [];
+    let fails = 0;
+    const got = look.length ? await sweep(k + 1, `Looking for ${key}`, look) : [];
+    got.forEach((r, i) => {
+      if (r.status || ref[i].status) { fails++; return; }
+      const low = look.filter((c) => r.values.get(c) <= ref[i].values.get(c) - KEY);
+      if (low.length) hits.push({ pins: tried[i], low, vals: r.values, ref: ref[i].values });
+    });
+    // A combination that adds pins to a smaller hit with the same inputs is
+    // the same hit: listed under it
+    const shown = [];
+    for (const h of hits) {
+      const sub = shown.find((g) => g.pins.every((p) => h.pins.includes(p)) && g.low.join() === h.low.join());
+      if (sub) sub.also.push(...h.pins.filter((p) => !sub.pins.includes(p)));
+      else shown.push({ ...h, also: [] });
+    }
+    if (!shown.length) say(`no combination showed ${key}${already.length ? " on another input" : ""}${fails ? ` (${fails} did not follow)` : ""}`);
+    for (const h of shown) {
+      const also = [...new Set(h.also)];
+      say(`${key}: ${h.pins.map((p) => `${pinName(p)} ${word(p)}`).join(" + ")}: ${h.low.map((c) => `ch${c} ${h.ref.get(c)}->${h.vals.get(c)}`).join(", ")}${also.length ? ` (also with ${also.length === 1 ? "" : "any of "}${also.map(pinName).join(" ")} added)` : ""}`);
     }
   }
 }

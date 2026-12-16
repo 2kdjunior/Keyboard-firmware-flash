@@ -14,15 +14,17 @@ import { shapeKeys, keyPos, KEYCODE } from "../at32layouts.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
-const bridgeBin = "/tmp/sa_bridge_check";
-const checkBin = "/tmp/sa_host_check";
+// BIN_TAG: a suffix for the test programs, for runs side by side
+const tag = process.env.BIN_TAG || "";
+const bridgeBin = `/tmp/sa_bridge_check${tag}`;
+const checkBin = `/tmp/sa_host_check${tag}`;
 const fwSrc = ["soul_at32.c", "soul_rescue.c", "soul_wiring.c", "soul_finder.c"].map((f) => `${root}/fw/src/${f}`);
 const cc = (out, main, board = "sa_fake_board.c") => execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`,
   ...fwSrc, `${T}/${main}`, `${T}/${board}`, "-o", out]);
 cc(bridgeBin, "sa_bridge.c");
 cc(checkBin, "sa_host_test.c");
 // The universal finder's pretend boards (fw/tests/finder/fake.c) as Soul AT32 keyboards
-const ubridgeBin = "/tmp/sa_ubridge_check";
+const ubridgeBin = `/tmp/sa_ubridge_check${tag}`;
 cc(ubridgeBin, "sa_ubridge.c", "sa_universal_board.c");
 
 let fails = 0, n = 0;
@@ -91,8 +93,8 @@ async function run(model, shape, siteOf, expect, planSiteOf = siteOf) {
   const timing = await f.tuneTiming(found.map((k) => k.site), travel);
   ok(timing.settleUs <= 10, `${model}: fast timing ${timing.settleUs} us`);
   const block = f.buildBlock(found, { name: `Pretend ${model}`, timing });
-  writeFileSync(`/tmp/sa_${model}.bin`, block);
-  const c = JSON.parse(execFileSync(checkBin, [`/tmp/sa_${model}.bin`]).toString());
+  writeFileSync(`/tmp/sa_${model}${tag}.bin`, block);
+  const c = JSON.parse(execFileSync(checkBin, [`/tmp/sa_${model}${tag}.bin`]).toString());
   ok(c.reason === 0 && c.check_ok, `${model}: firmware accepts the JS block ${JSON.stringify(c)}`);
   const dec = decodeBlock(block);
   ok(dec.checkOk && dec.numKeys === keys.length, `${model}: block decodes`);

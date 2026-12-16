@@ -11,7 +11,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
-const bin = "/tmp/sa_bridge_ui";
+const bin = process.env.BRIDGE_BIN || "/tmp/sa_bridge_ui";
 execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`,
   ...["soul_at32.c", "soul_rescue.c", "soul_wiring.c", "soul_finder.c"].map((f) => `${root}/fw/src/${f}`),
   `${T}/sa_bridge.c`, `${T}/sa_fake_board.c`, "-o", bin]);
