@@ -54,6 +54,10 @@ void sa_hw_finder_poll(void);
 
 uint8_t sa_hw_usb_port(void); // SA_USB_*
 bool sa_hw_hext(void);        // a crystal started
+// INFO [40..43]: out[0] the USB link (1 full speed, 2 high speed), out[1]
+// the polling rate in effect in thousands a second (1, 2, 4, 8; usb_poll.h),
+// out[2..3] key reads a second over the last second (little endian)
+void sa_hw_usb_rate(uint8_t *out);
 uint16_t sa_hw_flash_kb(void);
 // SOUL_VENDOR_* of this build (0: installed through the chip's recovery mode)
 uint8_t sa_hw_vendor(void);

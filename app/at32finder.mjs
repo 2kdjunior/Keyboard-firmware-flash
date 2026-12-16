@@ -98,6 +98,10 @@ export class At32Finder {
       // the light command (app/at32light.mjs): the keyboard's lights can be
       // found and saved
       light: r[28] === 1,
+      // the polling rate (app/polling.mjs): USB link 1 full speed, 2 high
+      // speed (0: older Soul AT32, no rate choice); the rate in effect; key
+      // reads a second over the last second
+      usbSpeed: r[40] || 0, pollHz: (r[41] || 0) * 1000, keyReads: u16(r, 42),
     };
   }
 

@@ -178,6 +178,13 @@ void sa_hw_finder_poll(void) {
     finder_poll_hook();
 }
 uint8_t sa_hw_usb_port(void) { return SA_USB_FS; }
+// Full speed: 1000 Hz, whatever is saved; 930 key reads a second
+void sa_hw_usb_rate(uint8_t *out) {
+  out[0] = 1;
+  out[1] = 1;
+  out[2] = 930 & 0xFF;
+  out[3] = 930 >> 8;
+}
 bool sa_hw_hext(void) { return true; }
 uint16_t sa_hw_flash_kb(void) { return 256; }
 uint8_t sa_hw_vendor(void) { return 0; }

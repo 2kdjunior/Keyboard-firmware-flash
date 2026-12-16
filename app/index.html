@@ -525,6 +525,9 @@
   .lrow > div { flex:1; min-width:240px; }
   .lrow > div b { display:block; font-size:14px; }
   .lrow > div small { display:block; color:var(--dim); font-size:13px; }
+  .lrow > div.pollctl { flex:0 0 auto; min-width:0; display:flex; gap:8px; align-items:center; }
+  #pollreads { margin-top:4px; }
+  #pollrate { min-width:216px; }
   .lrow > button { min-width:200px; }
   .danger-zone { border:1px solid var(--bad-line); background:var(--bad-soft); border-radius:var(--r); padding:4px 18px; }
   .danger-zone .lrow { border-top-color:#ff7b7b26; }
@@ -981,6 +984,7 @@
       <div class="auto f8-box" id="calibbox"></div><!-- 2.08: Check my keys (calib.mjs) -->
     </div>
     <div class="lgroup"><span class="eyebrow">Settings</span>
+      <div class="lrow hidden" id="pollrow"><div><b>Polling rate</b><small id="pollwhy"></small><small id="pollreads"></small></div><div class="pollctl"><select id="pollrate" aria-label="Polling rate" disabled></select><button id="pollsave" disabled>Use this rate</button></div></div>
       <div class="lrow"><div><b>Your MadLions settings</b><small id="importagainnote">Read from the keyboard before Soul was installed.</small></div><button id="importagain" disabled>Bring my MadLions settings across</button></div>
       <div class="auto f8-box" id="sharebox"></div><!-- profile file and share code (share.mjs) -->
     </div>
@@ -1013,6 +1017,7 @@ import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
 import { FIRMWARE_V1 } from "./devices.mjs";
 import { createAt32UI } from "./at32ui.mjs";
+import { createPolling } from "./polling.mjs";
 import { createCaseFreeUI } from "./casefreeui.mjs";
 import { stockMarks } from "./casefree.mjs";
 import "./keychronui.mjs";
@@ -1320,7 +1325,7 @@ const PAGES = {
   keymap: ["Keymap", "Change what each key does, on the normal layer and the Fn layers."],
   light: ["Lighting", "Effect, brightness, speed and colour."],
   live: ["Test keys", "Watch each key move as you press it."],
-  board: ["Keyboard", "Recalibrate, test every key, firmware and factory reset."],
+  board: ["Keyboard", "Recalibrate, test every key, polling rate, firmware and factory reset."],
 };
 const KB_PAGES = new Set(["keys", "game", "print", "socd", "keymap", "live"]);
 // The key test card and its green outlines show only on Test keys
@@ -2874,6 +2879,24 @@ async function at32LightTab(reload = false) {
     if (rgb) { $("eff").value = rgb.effect; $("val").max = rgb.max; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range; paintLight(); }
   }
 }
+// Soul AT32 on high-speed USB: the polling rate (Keyboard page). A new rate
+// makes the keyboard leave USB for a moment and come back (no restart).
+const polling = createPolling({
+  $, status, sleepMs,
+  getKb: () => (BOARD.at32 ? kb : null),
+  setBusy: (on) => { busy = on; },
+  async hidGone(ms) {
+    const was = kbDevice;
+    for (let t = 0; t < ms && was; t += 50) {
+      if (!(await hidDevices()).includes(was)) return true;
+      await sleepMs(50);
+    }
+    return false;
+  },
+  reconnect: () => connectSoul(),
+});
+// The key reads a second change with the wiring and settle: read them again
+document.querySelector('[data-tab="board"]').addEventListener("click", () => polling.refresh().catch(() => {}));
 // Soul AT32 through the makers' own updaters (no case opening)
 const cfui = createCaseFreeUI({
   status, desktop, flashShow, sleepMs, hidDevices, waitFor, hasPage,
@@ -3047,6 +3070,7 @@ async function start(transport, isPretend, device = null) {
   showImport();
   document.querySelectorAll("[data-tab]").forEach((b) => { b.disabled = false; b.title = b.textContent.trim(); });
   await at32LightTab();
+  await polling.refresh().catch(() => {});
   for (const id of ["presetmove", "presettype"]) $(id).disabled = false;
   $("presetlow").disabled = !gameKeys;
   if (!gameKeys) $("presetlow").textContent = "Needs firmware 2.07";

@@ -19,6 +19,7 @@
 #include "hardware/hardware.h"
 #include "metadata.h"
 #include "tusb.h"
+#include "usb_poll.h"
 #include "xinput.h"
 
 // Device descriptor
@@ -234,10 +235,11 @@ _Static_assert(M_ARRAY_SIZE(desc_ms_os_20) == MS_OS_20_DESC_LEN,
  * configuration
  *
  * @param dst Buffer to write to
+ * @param high_speed Whether the descriptor is for a high-speed link
  *
  * @return None
  */
-static void generate_desc_configuration(uint8_t *dst) {
+static void generate_desc_configuration(uint8_t *dst, bool high_speed) {
   uint8_t num_interfaces = USB_ITF_COUNT;
   uint16_t total_length = CONFIG_TOTAL_LEN;
   if (!eeconfig->options.xinput_enabled) {
@@ -247,18 +249,17 @@ static void generate_desc_configuration(uint8_t *dst) {
     total_length -= XINPUT_DESC_LEN;
   }
 
-  uint8_t polling_interval = 1;
 #if defined(BOARD_USB_HS)
-  if (!eeconfig->options.high_polling_rate_enabled)
-    // If high polling rate is not enabled, use 1kHz polling rate = 2^(4 - 1) =
-    // 8 frames for USB HS instead.
-    polling_interval = 4;
-#endif
-#if defined(SOUL_AT32_UNIVERSAL)
-  // Soul AT32 picks its USB port at run time: on the full-speed port frames
-  // are 1 ms and bInterval counts frames
-  if (tud_speed_get() != TUSB_SPEED_HIGH)
-    polling_interval = 1;
+  // The saved rate on a high-speed link (8000 Hz down to 1000 Hz); 1000 Hz
+  // on a full-speed one, where bInterval counts 1 ms frames (Soul AT32 picks
+  // its port at run time, and any high-speed port can end up on a USB 1.1
+  // hub)
+  const uint8_t polling_interval =
+      usb_poll_interval(high_speed, eeconfig->options.high_polling_rate_enabled,
+                        eeconfig->options.poll_slower);
+#else
+  (void)high_speed;
+  const uint8_t polling_interval = 1;
 #endif
 
   const uint8_t src[] = {
@@ -312,7 +313,8 @@ const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
 
 const uint8_t *tud_descriptor_configuration_cb(uint8_t index) {
   // We only have one configuration so we don't need to check the index
-  generate_desc_configuration(desc_configuration);
+  generate_desc_configuration(desc_configuration,
+                              tud_speed_get() == TUSB_SPEED_HIGH);
   return desc_configuration;
 }
 
@@ -322,7 +324,9 @@ const uint8_t *tud_descriptor_device_qualifier_cb(void) {
 }
 
 const uint8_t *tud_descriptor_other_speed_configuration_cb(uint8_t index) {
-  generate_desc_configuration(desc_other_speed_config);
+  // The configuration the other speed would have
+  generate_desc_configuration(desc_other_speed_config,
+                              tud_speed_get() != TUSB_SPEED_HIGH);
   desc_other_speed_config[1] = TUSB_DESC_OTHER_SPEED_CONFIG;
 
   return desc_other_speed_config;

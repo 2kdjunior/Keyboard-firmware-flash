@@ -1174,6 +1174,9 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // [28] 1 = SCAN ops 13..19 (lighting from a saved light block); 0 = this
     // build has no LED driver
     out[28] = SA_LIGHT;
+    // [40..43] the polling rate: USB link, rate in effect, key reads a
+    // second (sa_hw_usb_rate). Kept apart from the finder's bytes above.
+    sa_hw_usb_rate(&out[40]);
     return true;
   }
   case SA_CMD_PROBE: {

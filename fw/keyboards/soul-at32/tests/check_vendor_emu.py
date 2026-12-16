@@ -699,5 +699,97 @@ else:
     ok(not loop_at(n, 3000) and not loop_at(n, 60_000), "MadLions V2 never swaps ports")
     ok(n.rescue()[1] == 1, "MadLions V2: strike counting as before")
 
+# 9. The polling rate (include/usb_poll.h, usb_descriptors.c, commands.c):
+# the HID endpoints' bInterval from the saved options and the link speed, the
+# INFO bytes [40..43], and a new rate going out through a USB reconnect with
+# no reset
+NUM_KEYS = 110
+OTG2_DCTL, SDIS = 0x40040000 + 0x804, 1 << 1
+SPEED_FULL, SPEED_HIGH = 0, 2
+n = start(PC_ON_HS)
+ok(n.stopped_at == RUNNING and port(n) == SA_USB_HS and otg(n) == "HS", f"polling: on the high-speed core ({otg(n)})")
+ee = n.r32(SYMS["eeconfig"])
+ok(struct.unpack("<H", n.rd(ee + 4, 2))[0] == 0x010D, "polling: settings found in RAM")
+OPT = ee + 4 + 2 + 4 + 2 * NUM_KEYS                     # eeconfig_t.options
+
+
+def opts(n):
+    return struct.unpack("<H", n.rd(OPT, 2))[0]
+
+
+ok(opts(n) & 0x3004 == 0x0004, f"polling: default 8000 Hz (fast on, none slower: {opts(n):#06x})")
+
+
+def intervals(n, cb):
+    a = n.call(cb, 0)
+    d = n.rd(a, 9)
+    total = d[2] | d[3] << 8
+    d = n.rd(a, total)
+    out, i = [], 0
+    while i < total and d[i]:
+        if d[i + 1] == 5:                               # endpoint descriptor
+            out.append(d[i + 6])
+        i += d[i]
+    return out
+
+
+def set_speed(n, speed):
+    n.uc.mem_write(SYMS["_usbd_dev"] + 2, bytes([speed]))
+
+
+SCRATCH = SYMS["in_buf"] + 32                           # 4 bytes nobody uses here
+base = opts(n) & ~0x3004
+for fast, slower, hs_iv, khz in ((1, 0, 1, 8), (1, 1, 2, 4), (1, 2, 3, 2), (1, 3, 4, 1), (0, 0, 4, 1), (0, 3, 4, 1)):
+    n.uc.mem_write(OPT, struct.pack("<H", base | fast << 2 | slower << 12))
+    set_speed(n, SPEED_HIGH)
+    iv = intervals(n, "tud_descriptor_configuration_cb")
+    ok(len(iv) >= 4 and set(iv) == {hs_iv}, f"polling: high speed, fast={fast} slower={slower}: bInterval {iv} (want {hs_iv}, {khz * 1000} Hz)")
+    ok(set(intervals(n, "tud_descriptor_other_speed_configuration_cb")) == {1}, "polling: its full-speed twin stays at 1 (1000 Hz)")
+    n.call("sa_hw_usb_rate", SCRATCH)
+    r = n.rd(SCRATCH, 2)
+    ok(r[0] == 2 and r[1] == khz, f"polling: INFO says high speed, {khz} kHz ({list(r)})")
+    set_speed(n, SPEED_FULL)
+    iv = intervals(n, "tud_descriptor_configuration_cb")
+    ok(set(iv) == {1}, f"polling: full speed, fast={fast} slower={slower}: bInterval {iv} (1 ms frames: 1000 Hz)")
+    n.call("sa_hw_usb_rate", SCRATCH)
+    r = n.rd(SCRATCH, 2)
+    ok(r[0] == 1 and r[1] == 1, f"polling: INFO says full speed, 1 kHz ({list(r)})")
+set_speed(n, SPEED_HIGH)
+
+
+def set_options(n, raw):
+    """COMMAND_SET_OPTIONS (10) through the command handler"""
+    n.uc.mem_write(SYMS["in_buf"], bytes([10, raw & 255, raw >> 8]) + bytes(61))
+    n.call("command_process")
+    return n.rd(SYMS["out_buf"], 1)[0] == 10
+
+
+def reconnect_at(n, ms):
+    n.uc.mem_write(SYMS["command_response_pending"], b"\x00")   # the reply went out
+    n.uc.mem_write(SYMS["counter"], struct.pack("<I", ms))
+    n.log.clear()
+    n.call("command_task")
+    return bool(n.shadow.get(OTG2_DCTL, 0) & SDIS)
+
+
+n.uc.mem_write(OPT, struct.pack("<H", base | 1 << 2))
+n.uc.mem_write(SYMS["_usbd_rhport"], b"\x01")             # as tud_init(1) leaves it
+n.shadow[OTG2_DCTL] = 0
+before = opts(n)
+ok(set_options(n, before | 2 << 12) and opts(n) == before | 2 << 12, f"polling: 2000 Hz saved through the command ({opts(n):#06x})")
+ok(n.rd(SYMS["command_reconnect"], 1)[0] == 1, "polling: a reconnect is due once the reply is out")
+ok(not reconnect_at(n, 5000), "polling: still on the bus as the reply goes out")
+ok(not reconnect_at(n, 5010), "polling: ... and 10 ms later (the PC takes the reply)")
+ok(reconnect_at(n, 5035), "polling: off the bus 30 ms after the reply")
+ok(reconnect_at(n, 5100), "polling: ... still off at 100 ms")
+ok(not reconnect_at(n, 5130) and n.rd(SYMS["command_reconnect"], 1)[0] == 0, "polling: back on the bus at 130 ms, done")
+ok(not n.reset and not n.updater_requested(), "polling: no reset and no updater request for the reconnect")
+ok(not reconnect_at(n, 9000), "polling: stays on the bus after that")
+ok(set_options(n, opts(n) | 1 << 3) and n.rd(SYMS["command_reconnect"], 1)[0] == 0, "polling: another option (WASD swap) changes no rate: no reconnect")
+ok(set_options(n, opts(n)) and n.rd(SYMS["command_reconnect"], 1)[0] == 0, "polling: the same rate again: no reconnect")
+ok(set_options(n, opts(n) & ~0x3004) and n.rd(SYMS["command_reconnect"], 1)[0] == 1, "polling: 1000 Hz (fast off): reconnect")
+set_speed(n, SPEED_HIGH)
+ok(set(intervals(n, "tud_descriptor_configuration_cb")) == {4}, "polling: ... and the descriptors ask for 1 ms")
+
 print(f"{name}: {checks} checks, {fails} failed")
 sys.exit(1 if fails else 0)

@@ -23,6 +23,7 @@
 #include "rgb.h"
 #include "soul.h"
 #include "tusb.h"
+#include "usb_poll.h"
 #if defined(SOUL_BYTECH)
 #include "soul_bytech.h"
 #endif
@@ -43,6 +44,33 @@ static uint8_t in_buf[RAW_HID_EP_SIZE];
 static uint8_t out_buf[RAW_HID_EP_SIZE];
 
 command_staged_buffer_t staged_buffer;
+
+#if defined(BOARD_USB_HS)
+// A new polling rate: the reply goes out, then the keyboard leaves the bus
+// and comes back, so the PC reads the descriptors (the new bInterval) again.
+// No reset: nothing counts as a failed start, the USB port stays the same,
+// and keys keep being read the whole time.
+#define COMMAND_RECONNECT_OFF_MS 30 // after the reply: let the PC take it
+#define COMMAND_RECONNECT_ON_MS 130 // off the bus for 100 ms
+// 1: the reply has not gone out yet; 2: it went out at command_reconnect_at
+static uint8_t command_reconnect;
+static uint32_t command_reconnect_at;
+
+static void command_reconnect_task(void) {
+  if (command_reconnect == 1 && !command_response_pending) {
+    command_reconnect = 2;
+    command_reconnect_at = timer_read();
+  }
+  if (command_reconnect != 2)
+    return;
+  const uint32_t ms = timer_elapsed(command_reconnect_at);
+  if (ms >= COMMAND_RECONNECT_ON_MS) {
+    tud_connect();
+    command_reconnect = 0;
+  } else if (ms >= COMMAND_RECONNECT_OFF_MS)
+    tud_disconnect();
+}
+#endif
 
 static void command_reset_staged_buffer(void) {
   staged_buffer.staged_id = COMMAND_STAGED_NONE;
@@ -269,7 +297,16 @@ static void command_process(void) {
     break;
   }
   case COMMAND_SET_OPTIONS: {
+#if defined(BOARD_USB_HS)
+    // A new polling rate is in the descriptors: the PC reads them again
+    // once this reply is out (command_task)
+    const eeconfig_options_t was = eeconfig->options;
+#endif
     success = EECONFIG_WRITE(options, &in->options);
+#if defined(BOARD_USB_HS)
+    if (success && ((was.raw ^ eeconfig->options.raw) & USB_POLL_OPTION_BITS))
+      command_reconnect = 1;
+#endif
     break;
   }
   case COMMAND_RESET_PROFILE: {
@@ -603,4 +640,7 @@ void command_task(void) {
       tud_hid_n_report(USB_ITF_RAW_HID, 0, out_buf, RAW_HID_EP_SIZE))
     // The command response has been sent, so clear the queue.
     command_response_pending = false;
+#if defined(BOARD_USB_HS)
+  command_reconnect_task();
+#endif
 }

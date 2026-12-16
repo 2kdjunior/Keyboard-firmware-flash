@@ -70,8 +70,13 @@ typedef union __attribute__((packed)) {
     uint16_t layer_indicator_mode : 2;
     // Both Shifts pressed together turn on Caps Word (v1.5 of this fork)
     bool caps_word_both_shifts : 1;
+    // With `high_polling_rate_enabled` on a high-speed link: report this many
+    // halvings below 8000 Hz (0 = 8000, 1 = 4000, 2 = 2000, 3 = 1000 Hz;
+    // include/usb_poll.h). Configurations from before it read 0: 8000 Hz,
+    // as they always had.
+    uint16_t poll_slower : 2;
     // Reserved bits for future use
-    uint16_t reserved : 4;
+    uint16_t reserved : 2;
   };
   uint16_t raw;
 } eeconfig_options_t;
