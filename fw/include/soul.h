@@ -112,6 +112,9 @@ bool soul_profile_copy(uint8_t from, uint8_t to);
 bool soul_profile_reset(uint8_t profile);
 
 void soul_init(void);
+#if defined(SOUL_AT32_UNIVERSAL)
+void soul_wiring_loaded(void);
+#endif
 bool soul_reset(void);
 // Microseconds since boot (DWT cycle counter, extended past its 25 s wrap)
 uint32_t soul_now_us(void);

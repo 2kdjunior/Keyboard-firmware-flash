@@ -209,6 +209,12 @@ static const soul_nb_t *const soul_nb = NULL;
 static void soul_load_neighbours(void) {}
 #endif
 
+#if defined(SOUL_AT32_UNIVERSAL)
+// Soul AT32 loads its wiring block in analog_init, after soul_init: the
+// neighbour table is worked out again once the key positions are there
+void soul_wiring_loaded(void) { soul_load_neighbours(); }
+#endif
+
 // Never between the two keys of a Key Print pair, a SOCD pair (Null Bind on
 // layer 0 of the current profile) or two movement keys: those are pressed
 // together on purpose
