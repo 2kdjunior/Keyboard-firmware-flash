@@ -871,7 +871,14 @@ bool sa_wiring_has_pin(uint8_t pin) {
 
 // Universal finder status and the SOULWIRE block in parts: SCAN ops 5..9;
 // op 10 drives and samples for the finder report
-static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
+// Command handling runs once per HID request: small beats fast
+#if defined(__arm__) && !defined(__clang__)
+#define SA_COLD __attribute__((optimize("Os")))
+#else
+#define SA_COLD
+#endif
+
+SA_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
   const uint8_t op = in[1];
   const uint32_t size = sizeof(sw_wiring_t);
   switch (op) {
@@ -1126,7 +1133,7 @@ static uint8_t sa_wire_commit(uint8_t *detail) {
   return r;
 }
 
-bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
+SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
   *handled = true;
   // While the universal finder runs (the command came in through its USB
   // poll) only INFO and its status are answered
