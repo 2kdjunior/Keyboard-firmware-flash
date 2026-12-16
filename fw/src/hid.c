@@ -147,22 +147,86 @@ static uint8_t hid_mac_swap(uint8_t keycode) {
 }
 
 #if !defined(HID_DISABLED)
+// The keyboard report never waits for the host (a wait stopped the key scan
+// for up to 1 ms whenever two changes fell in one USB frame). While the
+// endpoint still holds the last report, changes pile up and the next report
+// goes as soon as the host has taken it. So that no press or release is lost
+// in between (a key pressed and let go within one poll), the next report
+// shows every key that changed since the last one in its first new state
+// (pressed if it was up, up if it was pressed); if that is not the state now,
+// one more report follows. Bytes compared: the modifiers and the key bitmap
+// (the 6-key list is for the BIOS only and always goes as it is now).
+#define HID_KB_BITS_BYTES (1 + NUM_NKRO_BYTES)
+
+// The report the host was last handed
+static hid_nkro_kb_report_t kb_sent;
+// Modifiers + bitmap at the last look, and the bits that changed at least
+// once since `kb_sent`
+static uint8_t kb_seen[HID_KB_BITS_BYTES];
+static uint8_t kb_flips[HID_KB_BITS_BYTES];
+// A report is waiting for the endpoint
+static bool kb_pending;
+
+static void hid_kb_bits(const hid_nkro_kb_report_t *r, uint8_t *bits) {
+  bits[0] = r->modifiers;
+  memcpy(&bits[1], r->bitmap, NUM_NKRO_BYTES);
+}
+
 /**
- * @brief Send the keyboard report
- *
- * This function will send the keyboard report to its exclusive interface.
+ * @brief Take note of the keyboard report as it is now
+ */
+static void hid_kb_observe(void) {
+  uint8_t now[HID_KB_BITS_BYTES], sent[HID_KB_BITS_BYTES];
+  hid_kb_bits(&kb_report, now);
+  if (!tud_mounted() || tud_suspended()) {
+    // The host is not listening: what happens meanwhile is not played back
+    // later, only the state when it is back counts
+    hid_kb_bits(&kb_sent, sent);
+    for (uint32_t i = 0; i < HID_KB_BITS_BYTES; i++)
+      kb_flips[i] = sent[i] ^ now[i];
+  } else
+    for (uint32_t i = 0; i < HID_KB_BITS_BYTES; i++)
+      kb_flips[i] |= now[i] ^ kb_seen[i];
+  memcpy(kb_seen, now, sizeof(now));
+  for (uint32_t i = 0; i < HID_KB_BITS_BYTES; i++)
+    if (kb_flips[i]) {
+      kb_pending = true;
+      return;
+    }
+  // Nothing changed since the last report except perhaps the BIOS list
+  kb_pending = memcmp(kb_sent.keycodes, kb_report.keycodes,
+                      sizeof(kb_report.keycodes)) != 0;
+}
+
+/**
+ * @brief Hand the next keyboard report to USB if the endpoint is free
  *
  * @return None
  */
 static void hid_send_keyboard_report(void) {
-  static hid_nkro_kb_report_t prev_kb_report = {0};
-
-  if (memcmp(&prev_kb_report, &kb_report, sizeof(prev_kb_report)) == 0)
-    // Don't send the report if it hasn't changed
+  if (!kb_pending || !tud_hid_n_ready(USB_ITF_KEYBOARD))
     return;
 
-  prev_kb_report = kb_report;
-  tud_hid_n_report(USB_ITF_KEYBOARD, 0, &kb_report, sizeof(kb_report));
+  uint8_t bits[HID_KB_BITS_BYTES];
+  hid_kb_bits(&kb_sent, bits);
+  for (uint32_t i = 0; i < HID_KB_BITS_BYTES; i++)
+    bits[i] ^= kb_flips[i];
+  hid_nkro_kb_report_t next = kb_report;
+  next.modifiers = bits[0];
+  memcpy(next.bitmap, &bits[1], NUM_NKRO_BYTES);
+  if (!tud_hid_n_report(USB_ITF_KEYBOARD, 0, &next, sizeof(next)))
+    return;
+  kb_sent = next;
+
+  // What still differs from now goes in the next report
+  uint8_t now[HID_KB_BITS_BYTES];
+  hid_kb_bits(&kb_report, now);
+  kb_pending = false;
+  for (uint32_t i = 0; i < HID_KB_BITS_BYTES; i++) {
+    kb_flips[i] = bits[i] ^ now[i];
+    kb_pending |= kb_flips[i] != 0;
+  }
+  memcpy(kb_seen, now, sizeof(now));
 }
 #endif
 
@@ -369,48 +433,67 @@ void hid_repeat_release(void) {
 uint8_t hid_get_led_state(void) { return led_state; }
 
 #if !defined(HID_DISABLED)
-// Long enough for a host to resume after a remote wakeup
-#define HID_READY_TIMEOUT_MS 100
+// Remote wakeup: only for a deliberate press (a key pressed at least this
+// far, and past its own actuation point), and at most this often. With keys
+// set to fire at 0.1 mm a bump of the desk no longer wakes the PC.
+#define HID_WAKE_MIN_DISTANCE 64
+#define HID_WAKE_INTERVAL_MS 500
+
+// Other reports (system, consumer, mouse) changed while their endpoint was
+// busy
+static bool hid_pending;
 
 /**
- * @brief Wait for an interface to be ready, but not for a host that is asleep
- *
- * A host that is off or asleep with USB power still on never polls. Waiting
- * for it forever stopped the main loop until the watchdog sent the board to
- * the bootloader. The report is dropped instead; the next one carries the
- * current state.
- *
- * @param instance HID interface
- *
- * @return Whether the interface is ready
+ * @brief Whether a key is pressed deep enough to wake the host
  */
-static bool hid_wait_ready(uint8_t instance) {
-  const uint32_t start = timer_read();
-  while (!tud_hid_n_ready(instance)) {
-    if (timer_elapsed(start) >= HID_READY_TIMEOUT_MS)
-      return false;
-    tud_task();
+static bool hid_wake_press(void) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    const uint8_t d = key_matrix[i].distance;
+    if (key_matrix[i].is_pressed && d >= HID_WAKE_MIN_DISTANCE &&
+        d >= CURRENT_PROFILE.actuation_map[i].actuation_point)
+      return true;
   }
-  return true;
+  return false;
 }
 #endif
 
 void hid_send_reports(void) {
 #if !defined(HID_DISABLED)
-  if (tud_suspended())
-    // Wake up the host if it's suspended
-    tud_remote_wakeup();
+  static uint32_t last_wake;
+  static bool woke_once;
 
-  if (!hid_wait_ready(USB_ITF_KEYBOARD))
-    return;
+  if (tud_suspended()) {
+    if (hid_wake_press() &&
+        (!woke_once || timer_elapsed(last_wake) >= HID_WAKE_INTERVAL_MS)) {
+      // Wake up the host
+      tud_remote_wakeup();
+      last_wake = timer_read();
+      woke_once = true;
+    }
+  }
 
+  hid_kb_observe();
   hid_send_keyboard_report();
 
-  if (!hid_wait_ready(USB_ITF_HID))
-    return;
+  hid_pending = true;
+  if (tud_hid_n_ready(USB_ITF_HID)) {
+    hid_pending = false;
+    // Start from the first report ID
+    hid_send_hid_report(REPORT_ID_SYSTEM_CONTROL);
+  }
+#endif
+}
 
-  // Start from the first report ID
-  hid_send_hid_report(REPORT_ID_SYSTEM_CONTROL);
+void hid_task(void) {
+#if !defined(HID_DISABLED)
+  // Backstop for the completion callback (a report that waited out a
+  // suspend or a reset of the bus)
+  if (kb_pending)
+    hid_send_keyboard_report();
+  if (hid_pending && tud_hid_n_ready(USB_ITF_HID)) {
+    hid_pending = false;
+    hid_send_hid_report(REPORT_ID_SYSTEM_CONTROL);
+  }
 #endif
 }
 
@@ -438,7 +521,18 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
 
 void tud_hid_report_complete_cb(uint8_t instance, const uint8_t *report,
                                 uint16_t len) {
-  if (instance == USB_ITF_HID)
-    // Start from the next report ID
-    hid_send_hid_report(report[0] + 1);
+#if !defined(HID_DISABLED)
+  if (instance == USB_ITF_KEYBOARD)
+    // The host has the last report: the next one goes at once
+    hid_send_keyboard_report();
+  else if (instance == USB_ITF_HID) {
+    // Start from the next report ID, or from the first when one changed
+    // while the endpoint was busy
+    if (hid_pending) {
+      hid_pending = false;
+      hid_send_hid_report(REPORT_ID_SYSTEM_CONTROL);
+    } else
+      hid_send_hid_report(report[0] + 1);
+  }
+#endif
 }

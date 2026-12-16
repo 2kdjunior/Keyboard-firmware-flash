@@ -122,6 +122,16 @@ bool layout_keycode_held(uint8_t keycode);
 bool layout_set_in_use(uint8_t profiles, uint8_t layers);
 
 /**
+ * @brief Switch to a profile like the profile keys do (everything held is
+ * let go first)
+ *
+ * @param profile Profile index
+ *
+ * @return false if the profile is not in use or the switch was not saved
+ */
+bool layout_select_profile(uint8_t profile);
+
+/**
  * @brief Manually register a key press
  *
  * @param key Key code

@@ -243,7 +243,8 @@ void layout_init(void) { layout_load_advanced_keys(); }
  * @brief The advanced key a press starts, or 0 when Tournament mode turns it
  * into a plain key: SOCD (Null Bind), Full press (Dynamic Keystroke) and
  * macros send more than the key's own press, which games and tournaments
- * forbid. Tap-Hold, Toggle and Tap Dance stay.
+ * forbid. Tap-Hold, Toggle and Tap Dance stay; SOCD too with the "keep SOCD"
+ * flag (Valorant).
  *
  * @param ak_index Index + 1 of the key's advanced key, 0 for none
  *
@@ -253,8 +254,9 @@ static uint8_t layout_ak_allowed(uint8_t ak_index) {
 #if defined(SOUL_SETTINGS_OFFSET)
   if (ak_index && soul_tournament_on()) {
     const uint8_t type = CURRENT_PROFILE.advanced_keys[ak_index - 1].type;
-    if (type == AK_TYPE_NULL_BIND || type == AK_TYPE_DYNAMIC_KEYSTROKE ||
-        type == AK_TYPE_MACRO)
+    // SOCD may stay on (Valorant: VCT allows it)
+    if ((type == AK_TYPE_NULL_BIND && !soul_tournament_keeps_socd()) ||
+        type == AK_TYPE_DYNAMIC_KEYSTROKE || type == AK_TYPE_MACRO)
       return 0;
   }
 #endif
@@ -282,8 +284,10 @@ void layout_load_advanced_keys(void) {
   for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
     const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
 
-    if (ak->type == AK_TYPE_NONE || ak->layer >= NUM_LAYERS ||
-        ak->key >= NUM_KEYS)
+    // An advanced key of a type this firmware does not know (written by a
+    // newer configurator, or damaged) is left out
+    if (ak->type == AK_TYPE_NONE || ak->type >= AK_TYPE_COUNT ||
+        ak->layer >= NUM_LAYERS || ak->key >= NUM_KEYS)
       continue;
 
     if (ak->type == AK_TYPE_NULL_BIND) {
@@ -321,133 +325,194 @@ bool layout_keycode_held(uint8_t keycode) {
   return advanced_key_null_bind_holds(keycode);
 }
 
-void layout_task(void) {
+/**
+ * @brief Look at one key's state: press, release or hold event
+ *
+ * @param i Key index
+ * @param current_layer Current layer
+ * @param tap_dance_busy A Tap Dance is deciding or sending (updated)
+ * @param has_non_tap_hold_press A key other than a Tap-Hold was pressed
+ * (updated)
+ * @param defer_press Presses of keys that are not Tap-Holds are not handled
+ * but left for a second pass (bit set in `later`)
+ * @param later Keys left for the second pass
+ *
+ * @return Whether a Tap-Hold was pressed
+ */
+static bool layout_process_key(uint32_t i, uint8_t current_layer,
+                               bool *tap_dance_busy,
+                               bool *has_non_tap_hold_press, bool defer_press,
+                               bitmap_t *later) {
   static advanced_key_event_t ak_event = {0};
-  static uint32_t last_ak_tick = 0;
+  const key_state_t *k = &key_matrix[i];
+  const bool last_key_press = bitmap_get(key_press_states, i);
+  bool is_pressed = k->is_pressed;
+  bool replay = false;
+  bool tap_hold_pressed = false;
 
-  const uint8_t current_layer = layout_get_current_layer();
-  bool has_non_tap_hold_press = false;
-  bool tap_dance_busy = advanced_key_tap_dance_busy();
+  if (bitmap_get(deferred_presses, i)) {
+    if (*tap_dance_busy)
+      // Still waiting for the Tap Dance
+      return false;
+    // Replay the press now. If the key is already up, its release follows
+    // in the next scan.
+    is_pressed = true;
+    replay = true;
+  }
 
-  for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    const key_state_t *k = &key_matrix[i];
-    const bool last_key_press = bitmap_get(key_press_states, i);
-    bool is_pressed = k->is_pressed;
+  // New presses of this key are ignored. Its release is always processed,
+  // so a key pressed before a layer, profile or lock change never sticks.
+  bool kb_disabled = false;
+  if ((current_layer == 0) & eeconfig->options.xinput_enabled &&
+      xinput_is_active()) {
+    // XInput key only applies to layer 0, and only once the host has set
+    // up the gamepad.
+    if (CURRENT_PROFILE.gamepad_buttons[i] != GP_BUTTON_NONE) {
+      xinput_process(i);
 
-    if (bitmap_get(deferred_presses, i)) {
-      if (tap_dance_busy)
-        // Still waiting for the Tap Dance
-        continue;
-      bitmap_set(deferred_presses, i, false);
-      // Replay the press now. If the key is already up, its release follows
-      // in the next scan.
-      is_pressed = true;
-    }
-
-    // New presses of this key are ignored. Its release is always processed,
-    // so a key pressed before a layer, profile or lock change never sticks.
-    bool kb_disabled = false;
-    if ((current_layer == 0) & eeconfig->options.xinput_enabled &&
-        xinput_is_active()) {
-      // XInput key only applies to layer 0, and only once the host has set
-      // up the gamepad.
-      if (CURRENT_PROFILE.gamepad_buttons[i] != GP_BUTTON_NONE) {
-        xinput_process(i);
-
-        if (CURRENT_PROFILE.gamepad_options.gamepad_override)
-          // If the key is mapped to a gamepad button, and the gamepad override
-          // is enabled, the key is only a gamepad button.
-          kb_disabled = true;
-      }
-
-      if (!CURRENT_PROFILE.gamepad_options.keyboard_enabled)
-        // The keyboard is disabled for this profile
+      if (CURRENT_PROFILE.gamepad_options.gamepad_override)
+        // If the key is mapped to a gamepad button, and the gamepad override
+        // is enabled, the key is only a gamepad button.
         kb_disabled = true;
     }
 
-    if ((current_layer == 0) & bitmap_get(key_disabled, i))
-      // Only keys in layer 0 can be disabled.
+    if (!CURRENT_PROFILE.gamepad_options.keyboard_enabled)
+      // The keyboard is disabled for this profile
       kb_disabled = true;
+  }
 
-    if (kb_disabled & is_pressed & !last_key_press)
-      // Not pressed as far as the keyboard goes
-      continue;
+  if ((current_layer == 0) & bitmap_get(key_disabled, i))
+    // Only keys in layer 0 can be disabled.
+    kb_disabled = true;
 
-    if (is_pressed & !last_key_press) {
-      // Key press event
-      const uint8_t keycode =
-          layout_wasd_swap(layout_get_keycode(current_layer, i));
-      const uint8_t ak_index =
-          layout_ak_allowed(advanced_key_indices[current_layer][i]);
-      const bool is_tap_dance =
-          ak_index && CURRENT_PROFILE.advanced_keys[ak_index - 1].type ==
-                          AK_TYPE_TAP_DANCE;
+  if (kb_disabled & is_pressed & !last_key_press) {
+    // Not pressed as far as the keyboard goes
+    if (replay)
+      bitmap_set(deferred_presses, i, false);
+    return false;
+  }
 
-      if (tap_dance_busy & !is_tap_dance) {
-        // Another key interrupts the Tap Dance, and waits for its output
-        advanced_key_tap_dance_interrupt();
-        bitmap_set(deferred_presses, i, true);
-        continue;
-      }
-      tap_dance_busy |= is_tap_dance;
-
-      if (ak_index) {
-        active_advanced_keys[i] = ak_index;
-        ak_event = (advanced_key_event_t){
-            .type = AK_EVENT_TYPE_PRESS,
-            .key = i,
-            .keycode = keycode,
-            .ak_index = ak_index - 1,
-        };
-        advanced_key_process(&ak_event);
-        has_non_tap_hold_press |=
-            (CURRENT_PROFILE.advanced_keys[ak_index - 1].type !=
-             AK_TYPE_TAP_HOLD);
-      } else {
-        active_keycodes[i] = keycode;
-        layout_register(i, keycode);
-        has_non_tap_hold_press |= (keycode != KC_NO);
-      }
-      if (ak_index || !(SP_OSL_MIN <= keycode && keycode <= SP_OSM_MAX))
-        layout_oneshot_consume(i);
-    } else if (!is_pressed & last_key_press) {
-      // Key release event
-      const uint8_t keycode = active_keycodes[i];
-      const uint8_t ak_index = active_advanced_keys[i];
-
-      if (ak_index) {
-        active_advanced_keys[i] = 0;
-        ak_event = (advanced_key_event_t){
-            .type = AK_EVENT_TYPE_RELEASE,
-            .key = i,
-            .keycode = keycode,
-            .ak_index = ak_index - 1,
-        };
-        advanced_key_process(&ak_event);
-      } else {
-        active_keycodes[i] = KC_NO;
-        layout_unregister(i, keycode);
-      }
-      if (i == oneshot_trigger_key)
-        layout_oneshot_release_mods();
-    } else if (is_pressed) {
-      // Key hold event
-      const uint8_t keycode = active_keycodes[i];
-      const uint8_t ak_index = active_advanced_keys[i];
-
-      if (ak_index) {
-        ak_event = (advanced_key_event_t){
-            .type = AK_EVENT_TYPE_HOLD,
-            .key = i,
-            .keycode = keycode,
-            .ak_index = ak_index - 1,
-        };
-        advanced_key_process(&ak_event);
-      }
+  if (is_pressed & !last_key_press) {
+    // Key press event
+    const uint8_t ak_index =
+        layout_ak_allowed(advanced_key_indices[current_layer][i]);
+    const uint8_t ak_type =
+        ak_index ? CURRENT_PROFILE.advanced_keys[ak_index - 1].type
+                 : AK_TYPE_NONE;
+    if (defer_press && ak_type != AK_TYPE_TAP_HOLD) {
+      // A Tap-Hold is still deciding: it becomes a hold first, then this
+      // press is looked up on the layer that hold turns on (second pass)
+      bitmap_set(later, i, true);
+      return false;
     }
+    if (replay)
+      bitmap_set(deferred_presses, i, false);
 
-    // Finally, update the key state
-    bitmap_set(key_press_states, i, is_pressed);
+    const uint8_t keycode =
+        layout_wasd_swap(layout_get_keycode(current_layer, i));
+    const bool is_tap_dance = ak_type == AK_TYPE_TAP_DANCE;
+
+    if (*tap_dance_busy & !is_tap_dance) {
+      // Another key interrupts the Tap Dance, and waits for its output
+      advanced_key_tap_dance_interrupt();
+      bitmap_set(deferred_presses, i, true);
+      return false;
+    }
+    *tap_dance_busy |= is_tap_dance;
+
+    if (ak_index) {
+      active_advanced_keys[i] = ak_index;
+      ak_event = (advanced_key_event_t){
+          .type = AK_EVENT_TYPE_PRESS,
+          .key = i,
+          .keycode = keycode,
+          .ak_index = ak_index - 1,
+      };
+      advanced_key_process(&ak_event);
+      *has_non_tap_hold_press |= (ak_type != AK_TYPE_TAP_HOLD);
+      tap_hold_pressed = ak_type == AK_TYPE_TAP_HOLD;
+    } else {
+      active_keycodes[i] = keycode;
+      layout_register(i, keycode);
+      *has_non_tap_hold_press |= (keycode != KC_NO);
+    }
+    if (ak_index || !(SP_OSL_MIN <= keycode && keycode <= SP_OSM_MAX))
+      layout_oneshot_consume(i);
+  } else if (!is_pressed & last_key_press) {
+    // Key release event
+    const uint8_t keycode = active_keycodes[i];
+    const uint8_t ak_index = active_advanced_keys[i];
+
+    if (ak_index) {
+      active_advanced_keys[i] = 0;
+      ak_event = (advanced_key_event_t){
+          .type = AK_EVENT_TYPE_RELEASE,
+          .key = i,
+          .keycode = keycode,
+          .ak_index = ak_index - 1,
+      };
+      advanced_key_process(&ak_event);
+    } else {
+      active_keycodes[i] = KC_NO;
+      layout_unregister(i, keycode);
+    }
+    if (i == oneshot_trigger_key)
+      layout_oneshot_release_mods();
+  } else if (is_pressed) {
+    if (replay)
+      bitmap_set(deferred_presses, i, false);
+    // Key hold event
+    const uint8_t keycode = active_keycodes[i];
+    const uint8_t ak_index = active_advanced_keys[i];
+
+    if (ak_index) {
+      ak_event = (advanced_key_event_t){
+          .type = AK_EVENT_TYPE_HOLD,
+          .key = i,
+          .keycode = keycode,
+          .ak_index = ak_index - 1,
+      };
+      advanced_key_process(&ak_event);
+    }
+  } else if (replay)
+    bitmap_set(deferred_presses, i, false);
+
+  // Finally, update the key state
+  bitmap_set(key_press_states, i, is_pressed);
+  return tap_hold_pressed;
+}
+
+void layout_task(void) {
+  static uint32_t last_ak_tick = 0;
+
+  bool has_non_tap_hold_press = false;
+  bool tap_dance_busy = advanced_key_tap_dance_busy();
+  // Presses left for the second pass
+  bitmap_t later[M_DIV_CEIL(NUM_KEYS, 32)] = {0};
+  bool any_later = false;
+
+  // First pass: releases, holds, Tap-Hold presses, and every press when no
+  // Tap-Hold is deciding. A press while a Tap-Hold with "hold on other key
+  // press" decides waits for the second pass, so that LT(1) + J pressed
+  // quickly gives J of layer 1 (the layer went on only after the lookup).
+  const uint8_t first_layer = layout_get_current_layer();
+  bool waiting = advanced_key_tap_hold_waiting();
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    if (layout_process_key(i, first_layer, &tap_dance_busy,
+                           &has_non_tap_hold_press, waiting, later))
+      waiting = advanced_key_tap_hold_waiting();
+    any_later |= bitmap_get(later, i);
+  }
+
+  if (any_later) {
+    // The other key's press makes the deciding Tap-Holds holds, then the
+    // presses are looked up on the layer as it is now
+    advanced_key_tap_hold_interrupt();
+    const uint8_t layer = layout_get_current_layer();
+    for (uint32_t i = 0; i < NUM_KEYS; i++)
+      if (bitmap_get(later, i))
+        (void)layout_process_key(i, layer, &tap_dance_busy,
+                                 &has_non_tap_hold_press, false, later);
   }
 
   if (has_non_tap_hold_press || timer_elapsed(last_ak_tick) > 0) {
@@ -502,6 +567,10 @@ static bool layout_set_profile(uint8_t profile) {
   layout_load_advanced_keys();
 
   return status;
+}
+
+bool layout_select_profile(uint8_t profile) {
+  return layout_set_profile(profile);
 }
 
 bool layout_set_in_use(uint8_t profiles, uint8_t layers) {

@@ -41,7 +41,7 @@ assert tournament() == 0 and command(INFO)[23] == 0
 assert tournament(True) == 1 and tournament() == 1 and command(INFO)[23] == 1 and tourn_byte() == 1
 assert tournament(True) == 1
 command(TOURNAMENT, 2, expect=False)
-command(TOURNAMENT, 1, 2, expect=False)
+command(TOURNAMENT, 1, 4, expect=False)              # 2.08: 2 is the keep-SOCD flag
 assert tournament() == 1
 assert tournament(False) == 0 and tourn_byte() == 0 and command(INFO)[23] == 0
 assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
@@ -159,8 +159,9 @@ assert soul_key(1, 7) == [F_ULTRA, 3, 2, 9, 12, 10], soul_key(1, 7)
 assert list(command(QSTOP, 2, 0)[1:3]) == [0b11, 55]
 b.uc.mem_write(WL + TOURN_AT, b"\x07")
 b.run(S["soul_init"], count=5_000_000)
-assert tourn_byte() == 0 and soul_key(1, 7) == [F_ULTRA, 3, 2, 9, 12, 10]
+# 2.08: the byte holds flags, unknown bits are cleared (7 -> on + SOCD kept)
+assert tourn_byte() == 3 and soul_key(1, 7) == [F_ULTRA, 3, 2, 9, 12, 10]
 assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 print("27 2.06 settings (version 2) kept on update, Tournament mode added off; a broken switch "
-      "byte (7) is repaired to off at start")
+      "byte (7) has its unknown bits cleared at start (3)")
 print("all ok")

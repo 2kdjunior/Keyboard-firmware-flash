@@ -480,6 +480,12 @@ static void command_process(void) {
     COMMAND_VERIFY(p->offset < NUM_KEYS);
     COMMAND_VERIFY(p->len <= M_ARRAY_SIZE(p->gamepad_buttons) &&
                    p->len <= NUM_KEYS - p->offset);
+    // A button that does not exist is refused (it would be stored and read
+    // back as garbage)
+    bool buttons_ok = true;
+    for (uint32_t i = 0; i < p->len; i++)
+      buttons_ok &= p->gamepad_buttons[i] <= GP_BUTTON_RT;
+    COMMAND_VERIFY(buttons_ok);
 
     success = EECONFIG_WRITE_N(profiles[p->profile].gamepad_buttons[p->offset],
                                p->gamepad_buttons, sizeof(uint8_t) * p->len);

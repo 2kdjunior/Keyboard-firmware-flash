@@ -840,6 +840,30 @@ void advanced_key_process(const advanced_key_event_t *event) {
   }
 }
 
+bool advanced_key_tap_hold_waiting(void) {
+  for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
+    const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
+    if (ak->type == AK_TYPE_TAP_HOLD && ak->tap_hold.hold_on_other_key_press &&
+        ak_states[i].tap_hold.stage == TAP_HOLD_STAGE_TAP)
+      return true;
+  }
+  return false;
+}
+
+void advanced_key_tap_hold_interrupt(void) {
+  for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
+    const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
+    advanced_key_state_t *state = &ak_states[i];
+    if (ak->type == AK_TYPE_TAP_HOLD && ak->tap_hold.hold_on_other_key_press &&
+        state->tap_hold.stage == TAP_HOLD_STAGE_TAP) {
+      // Stage first: the hold keycode may switch the profile, which clears
+      // this state
+      state->tap_hold.stage = TAP_HOLD_STAGE_HOLD;
+      layout_register(ak->key, ak->tap_hold.hold_keycode);
+    }
+  }
+}
+
 void advanced_key_tick(bool has_non_tap_hold_press) {
   for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
     const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];

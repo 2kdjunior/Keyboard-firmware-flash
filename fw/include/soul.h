@@ -55,7 +55,18 @@ extern bool soul_lp_dirty; // learned values differ from the saved ones
 // Lowest point mode on in the current profile
 bool soul_lowest_on(void);
 // Tournament mode (settings version 3)
+// Tournament mode flags (the saved byte): bit 0 on, bit 1 SOCD (Null Bind)
+// pairs stay on while it is on (Valorant: VCT allows SOCD). Other bits are
+// refused and cleared at start. The old value 1 still means on, SOCD off.
+#define SOUL_TOURNAMENT_ON 0x01
+#define SOUL_TOURNAMENT_KEEP_SOCD 0x02
+#define SOUL_TOURNAMENT_FLAGS (SOUL_TOURNAMENT_ON | SOUL_TOURNAMENT_KEEP_SOCD)
 bool soul_tournament_on(void);
+// Tournament mode on and SOCD kept on
+bool soul_tournament_keeps_socd(void);
+uint8_t soul_tournament_flags(void);
+// Refused (false) for unknown bits
+bool soul_tournament_set_flags(uint8_t flags);
 bool soul_tournament_set(bool on);
 // Once per scan, after every key: saves what Lowest point mode learned once
 // the keyboard has been still for a while (`active` = a key is moving)

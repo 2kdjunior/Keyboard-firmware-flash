@@ -30,12 +30,13 @@
 #include "wear_leveling.h"
 #include "xinput.h"
 
-// No key pressed for this long counts as idle for a settings clean-up
-#define MAIN_SETTINGS_IDLE_MS 2000
+// No key pressed for this long counts as idle for a settings clean-up (the
+// erase stops the keyboard for 1-2 s: never in a pause between two fights)
+#define MAIN_SETTINGS_IDLE_MS 30000
 
 /**
  * @brief Let the wear leveling clean up (consolidate) its flash when nobody
- * is typing or playing: no key pressed for 2 s while USB is up, or USB
+ * is typing or playing: no key pressed for 30 s while USB is up, or USB
  * suspended
  *
  * @return None
@@ -92,6 +93,7 @@ int main(void) {
   while (1) {
     board_task();
     tud_task();
+    hid_task();
 
     command_task();
     analog_task();

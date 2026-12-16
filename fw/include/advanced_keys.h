@@ -229,6 +229,22 @@ void advanced_key_process(const advanced_key_event_t *event);
 void advanced_key_tick(bool has_non_tap_hold_press);
 
 /**
+ * @brief Whether a Tap-Hold with "hold on other key press" is still deciding
+ *
+ * @return true if one is in its tap stage
+ */
+bool advanced_key_tap_hold_waiting(void);
+
+/**
+ * @brief Another key was pressed: the Tap-Holds with "hold on other key
+ * press" that are still deciding become holds now (their layer or modifier
+ * goes on before that key's press is looked up)
+ *
+ * @return None
+ */
+void advanced_key_tap_hold_interrupt(void);
+
+/**
  * @brief Whether a Null Bind (SOCD) has a keycode registered right now
  *
  * @param keycode Keycode
