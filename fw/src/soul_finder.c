@@ -28,13 +28,47 @@
  */
 #include "soul_wiring.h"
 
-#include <stdio.h>
 #include <string.h>
+#if defined(SW_FINDER_DEBUG)
+#include <stdio.h>
+#endif
+
+// It runs once per keyboard: small beats fast on a chip
+#if defined(__arm__) && !defined(__clang__)
+#pragma GCC optimize("Os")
+#endif
 
 #define F_MAX_CH 32
 #define F_SAMPLES 8
 #define F_RAIL 60
 #define F_MAX_STEP_SCAN 64
+#define F_CHUNK 128 // sites measured per walk (working memory)
+
+volatile sw_progress_t sw_progress;
+
+// "pre" + number + "post" (no printf on a chip); num < 0 = no number
+static void why_set(char *out, const char *pre, int num, const char *post) {
+  uint32_t n = 0;
+  const uint32_t cap = 95;
+  while (*pre && n < cap)
+    out[n++] = *pre++;
+  if (num >= 0) {
+    char d[8];
+    int k = 0;
+    do {
+      d[k++] = (char)('0' + num % 10);
+      num /= 10;
+    } while (num && k < 8);
+    while (k && n < cap)
+      out[n++] = d[--k];
+  }
+  while (*post && n < cap)
+    out[n++] = *post++;
+  out[n] = 0;
+}
+
+#define F_STR2(x) #x
+#define F_STR(x) F_STR2(x)
 
 enum { C_UNTESTED, C_QUIET, C_LEVEL, C_CLOCK, C_PERSIST };
 
@@ -69,6 +103,7 @@ static void set_level(fctx_t *f, uint8_t pin, bool level) {
 
 static void take(fctx_t *f, snap_t *s) {
   f->snaps++;
+  sw_hw_poll();
   for (uint8_t c = 0; c < f->nch; c++) {
     if (!f->obs[c]) {
       s->v[c] = 0;
@@ -169,6 +204,26 @@ typedef struct {
   char why[96];
 } plan_t;
 
+// All the finder's working memory, from the chip port (sw_hw_find_ram):
+// a port may share it with buffers that are idle while the finder runs
+typedef struct {
+  fctx_t f;
+  plan_t pl[2];
+  sw_wiring_t w[2];
+  union {
+    snap_t seq[F_MAX_STEP_SCAN + 2];   // find_stepper
+    struct {
+      uint16_t sites[F_CHUNK], up[F_CHUNK], down[F_CHUNK];
+    } m;                               // measure
+    uint8_t follows_high[SW_MAX_PINS]; // find_spi
+  } u;
+} fram_t;
+
+_Static_assert(sizeof(fram_t) <= SW_FIND_RAM_BYTES,
+               "SW_FIND_RAM_BYTES too small");
+
+#define RAM ((fram_t *)sw_hw_find_ram())
+
 static bool is_used(const plan_t *pl, uint8_t p) {
   if (p == pl->clock || p == pl->reset || p == pl->data)
     return true;
@@ -260,7 +315,7 @@ static void find_stepper(fctx_t *f, plan_t *pl) {
     f->idle[pl->data] = pl->data_low;
   }
   // Positions: walk from the start and note the last live one and the period
-  static snap_t seq[F_MAX_STEP_SCAN + 2];
+  snap_t *const seq = RAM->u.seq;
   if (pl->reset != SW_NONE) {
     restart(f, pl);
     for (uint32_t k = 0; k < F_MAX_STEP_SCAN + 2; k++) {
@@ -292,9 +347,8 @@ static void find_stepper(fctx_t *f, plan_t *pl) {
   } else {
     if (!period) {
       pl->bad = true;
-      snprintf(pl->why, sizeof(pl->why),
-               "The stepping line never comes back round (no period <= %d)",
-               F_MAX_STEP_SCAN / 2);
+      why_set(pl->why, "The stepping line never comes back round (no period <= ",
+              F_MAX_STEP_SCAN / 2, ")");
       return;
     }
     pl->period = period;
@@ -322,6 +376,9 @@ static void run_pass(fctx_t *f, bool high, plan_t *pl) {
   memset(pl, 0, sizeof(*pl));
   pl->clock = pl->reset = pl->data = SW_NONE;
   f->idle_high = high;
+  if (sw_progress.phase != SW_PH_SPI)
+    sw_progress.phase = high ? SW_PH_PASS_HIGH : SW_PH_PASS_LOW;
+  sw_progress.total = f->ncand;
   for (uint8_t i = 0; i < f->ncand; i++) {
     f->idle[f->cand[i]] = high;
     f->cls[f->cand[i]] = C_UNTESTED;
@@ -347,6 +404,8 @@ static void run_pass(fctx_t *f, bool high, plan_t *pl) {
       if (is_used(pl, p) ||
           (f->cls[p] != C_UNTESTED && f->cls[p] != C_QUIET))
         continue;
+      sw_progress.done = i;
+      sw_progress.pin = p;
       classify(f, p);
       if (f->cls[p] != C_QUIET)
         news = true;
@@ -410,9 +469,9 @@ static void run_pass(fctx_t *f, bool high, plan_t *pl) {
   }
   if (pl->naddr > SW_MAX_BINARY && !pl->bad) {
     pl->bad = true;
-    snprintf(pl->why, sizeof(pl->why),
-             "%u lines change the sensors like address lines (at most %u)",
-             pl->naddr, SW_MAX_BINARY);
+    why_set(pl->why, "", pl->naddr,
+            " lines change the sensors like address lines (at most " F_STR(
+                SW_MAX_BINARY) ")");
   }
 }
 
@@ -491,38 +550,51 @@ static uint32_t measure(fctx_t *f, sw_wiring_t *w, uint32_t *inputs_live) {
   sw_walk_t k;
   if (sw_prepare(&k, w, true) != SW_OK)
     return 0;
-  static uint16_t sites[SW_MAX_SITES], up[SW_MAX_SITES], down[SW_MAX_SITES];
-  for (uint32_t i = 0; i < n; i++)
-    sites[i] = (uint16_t)i;
+  uint16_t *const sites = RAM->u.m.sites, *const up = RAM->u.m.up,
+                 *const down = RAM->u.m.down;
   if (w->nstages && w->stage[0].flags & SW_SF_SYNC)
     k.pos = 0; // any phase will do for counting live sites
-  for (int pass = 0; pass < 2; pass++) {
-    if (!f->spi)
-      for (uint8_t i = 0; i < w->src.ninputs; i++)
-        sw_hw_pin_mode(sw_hw_adc_pin(w->src.ch[i]),
-                       pass ? SW_MODE_PULL_DOWN : SW_MODE_PULL_UP);
-    k.cur_valid = false; // set every stage again (a counter without reset
-                         // goes forward round its period to the same place)
-    sw_read(&k, sites, n, pass ? down : up);
-  }
+  const uint8_t phase = sw_progress.phase;
+  sw_progress.phase = SW_PH_MEASURE;
+  sw_progress.pin = SW_NONE;
+  sw_progress.total = 100;
   uint32_t live = 0;
   uint16_t lo[SW_MAX_INPUTS], hi[SW_MAX_INPUTS];
   for (uint8_t i = 0; i < w->src.ninputs; i++) {
     lo[i] = 0xFFFF;
     hi[i] = 0;
   }
-  for (uint32_t i = 0; i < n; i++) {
-    const int d = (int)up[i] - (int)down[i];
-    const uint16_t avg = (uint16_t)((up[i] + down[i]) / 2);
-    if ((d < 200 && d > -200) && !dead(avg)) {
-      const uint8_t in = (uint8_t)(i % w->src.ninputs);
-      live++;
-      if (avg < lo[in])
-        lo[in] = avg;
-      if (avg > hi[in])
-        hi[in] = avg;
+  // A part of the sites at a time (working memory), each read with the
+  // inputs' weak pull-up, then with their pull-down
+  for (uint32_t first = 0; first < n; first += F_CHUNK) {
+    const uint32_t cnt = n - first < F_CHUNK ? n - first : F_CHUNK;
+    for (uint32_t i = 0; i < cnt; i++)
+      sites[i] = (uint16_t)(first + i);
+    for (int pass = 0; pass < 2; pass++) {
+      if (!f->spi)
+        for (uint8_t i = 0; i < w->src.ninputs; i++)
+          sw_hw_pin_mode(sw_hw_adc_pin(w->src.ch[i]),
+                         pass ? SW_MODE_PULL_DOWN : SW_MODE_PULL_UP);
+      k.cur_valid = false; // set every stage again (a counter without reset
+                           // goes forward round its period to the same place)
+      sw_read(&k, sites, cnt, pass ? down : up);
     }
+    for (uint32_t i = 0; i < cnt; i++) {
+      const int d = (int)up[i] - (int)down[i];
+      const uint16_t avg = (uint16_t)((up[i] + down[i]) / 2);
+      if ((d < 200 && d > -200) && !dead(avg)) {
+        const uint8_t in = (uint8_t)((first + i) % w->src.ninputs);
+        live++;
+        if (avg < lo[in])
+          lo[in] = avg;
+        if (avg > hi[in])
+          hi[in] = avg;
+      }
+    }
+    sw_progress.done = (uint8_t)((first + cnt) * 100 / n);
+    sw_hw_poll();
   }
+  sw_progress.phase = phase;
   const bool selects = n > w->src.ninputs;
   for (uint8_t i = 0; i < w->src.ninputs; i++)
     if (hi[i] >= lo[i] && (!selects || hi[i] - lo[i] > f->thr))
@@ -550,10 +622,14 @@ static void remove_cand(fctx_t *f, uint8_t pin) {
 // that makes the ADC answer its own channel number (ADS7953 manual mode).
 static bool find_spi(fctx_t *f) {
   uint8_t miso[4];
-  static uint8_t follows_high[SW_MAX_PINS];
+  uint8_t *const follows_high = RAM->u.follows_high;
+  sw_progress.total = f->ncand;
   for (uint8_t i = 0; i < f->ncand; i++) {
     const uint8_t cs = f->cand[i];
     uint8_t nm = 0;
+    sw_progress.done = i;
+    sw_progress.pin = cs;
+    sw_hw_poll();
     // Every usable pin (driven ones too: a weak pull cannot hurt them),
     // with the candidate held high, then low. A pin that floats while it is
     // high and is driven while it is low is a data-out behind a chip select.
@@ -582,6 +658,7 @@ static bool find_spi(fctx_t *f) {
           const uint8_t mosi = f->cand[b];
           if (mosi == cs || mosi == sck || mosi == miso[m])
             continue;
+          sw_hw_poll();
           const uint8_t pins[3] = {sck, mosi, miso[m]};
           sw_hw_pin_mode(sck, SW_MODE_PULL_DOWN);
           sw_hw_pin_mode(mosi, SW_MODE_PULL_DOWN);
@@ -621,8 +698,8 @@ static bool find_spi(fctx_t *f) {
 // Both passes; the plan that reaches the most live sites. 0 = none.
 static uint32_t run_passes(fctx_t *f, sw_wiring_t *out, sw_find_report_t *rep,
                            char *why) {
-  static plan_t pl[2];
-  static sw_wiring_t w[2];
+  plan_t *const pl = RAM->pl;
+  sw_wiring_t *const w = RAM->w;
   uint32_t live[2] = {0, 0}, inputs[2] = {0, 0};
   uint16_t thr[2];
   for (int pass = 0; pass < 2; pass++) {
@@ -662,8 +739,8 @@ static uint32_t run_passes(fctx_t *f, sw_wiring_t *out, sw_find_report_t *rep,
   rep->noise = thr[best];
   if (!live[best]) {
     const plan_t *p = pl[0].bad ? &pl[0] : &pl[1];
-    snprintf(why, 96, "%s",
-             p->bad ? p->why : "No sensor ever read between the rails");
+    why_set(why, p->bad ? p->why : "No sensor ever read between the rails", -1,
+            "");
     return 0;
   }
   *out = w[best];
@@ -671,55 +748,64 @@ static uint32_t run_passes(fctx_t *f, sw_wiring_t *out, sw_find_report_t *rep,
 }
 
 uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep) {
-  static fctx_t f;
-  memset(&f, 0, sizeof(f));
+  fctx_t *const f = &RAM->f;
+  memset(f, 0, sizeof(*f));
   memset(rep, 0, sizeof(*rep));
   // 1. Which pins float (we may move them) and which are driven
-  f.nch = sw_hw_adc_channels() < 16 ? sw_hw_adc_channels() : 16;
+  f->nch = sw_hw_adc_channels() < 16 ? sw_hw_adc_channels() : 16;
+  sw_progress.phase = SW_PH_PINS;
+  sw_progress.total = SW_MAX_PINS;
   for (uint8_t p = 0; p < SW_MAX_PINS; p++) {
+    sw_progress.done = p;
+    sw_progress.pin = p;
+    sw_hw_poll();
     if (!sw_hw_pin_usable(p))
       continue;
     if (sw_probe(p) & sw_probe(p) & 4) {
       rep->floating[p / 8] |= (uint8_t)(1u << (p % 8));
-      f.floating[p / 8] |= (uint8_t)(1u << (p % 8));
-      f.cand[f.ncand++] = p;
+      f->floating[p / 8] |= (uint8_t)(1u << (p % 8));
+      f->cand[f->ncand++] = p;
     }
   }
   // 2. Every usable ADC pin is watched (read only; floating ones are also
   // candidates: they may be control lines or inputs not yet selected)
   for (uint8_t c = 0; c < F_MAX_CH; c++) {
-    const uint8_t pin = c < f.nch ? sw_hw_adc_pin(c) : SW_NONE;
-    f.ch_pin[c] = (pin != SW_NONE && sw_hw_pin_usable(pin)) ? pin : SW_NONE;
-    f.obs[c] = f.ch_pin[c] != SW_NONE;
+    const uint8_t pin = c < f->nch ? sw_hw_adc_pin(c) : SW_NONE;
+    f->ch_pin[c] = (pin != SW_NONE && sw_hw_pin_usable(pin)) ? pin : SW_NONE;
+    f->obs[c] = f->ch_pin[c] != SW_NONE;
   }
   // 3. The chip's own ADC
-  if (run_passes(&f, out, rep, rep->why)) {
-    rep->snapshots = f.snaps;
+  if (run_passes(f, out, rep, rep->why)) {
+    rep->snapshots = f->snaps;
     rep->ninputs_seen = out->src.ninputs;
     rep->reason = SW_OK;
+    sw_progress.phase = SW_PH_DONE;
     return SW_OK;
   }
   // 4. No sensor on the chip's own ADC: an external SPI ADC?
-  if (find_spi(&f)) {
+  sw_progress.phase = SW_PH_SPI;
+  if (find_spi(f)) {
     rep->spi = true;
     for (uint8_t b = 0; b < 2; b++)
       for (uint8_t j = 0; j < 3; j++)
-        if (f.spi_pins[b][j] != SW_NONE)
-          remove_cand(&f, f.spi_pins[b][j]);
-    remove_cand(&f, f.spi_cs);
-    f.nch = f.spi_pins[1][2] != SW_NONE ? 32 : 16;
+        if (f->spi_pins[b][j] != SW_NONE)
+          remove_cand(f, f->spi_pins[b][j]);
+    remove_cand(f, f->spi_cs);
+    f->nch = f->spi_pins[1][2] != SW_NONE ? 32 : 16;
     for (uint8_t c = 0; c < F_MAX_CH; c++) {
-      f.ch_pin[c] = SW_NONE;
-      f.obs[c] = c < f.nch;
+      f->ch_pin[c] = SW_NONE;
+      f->obs[c] = c < f->nch;
     }
-    if (run_passes(&f, out, rep, rep->why)) {
-      rep->snapshots = f.snaps;
+    if (run_passes(f, out, rep, rep->why)) {
+      rep->snapshots = f->snaps;
       rep->ninputs_seen = out->src.ninputs;
       rep->reason = SW_OK;
+      sw_progress.phase = SW_PH_DONE;
       return SW_OK;
     }
   }
-  rep->snapshots = f.snaps;
+  rep->snapshots = f->snaps;
   rep->reason = SW_E_INPUTS;
+  sw_progress.phase = SW_PH_DONE;
   return rep->reason;
 }

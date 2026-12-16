@@ -198,3 +198,40 @@ big-endian in 0.01 mm. Key slot = row * 15 + col (`BOARD.stockSlot` maps Soul ke
 | Dead band | `02 96 0B` | top u16 at [3], bottom u16 at [5] |
 | Advanced key i (16) | `02 96 20 00 00 01 i i` | mode [7] (1 Rappy Snappy, 2 SOCD last, 3 key 1, 4 key 2, 5 neutral, 6 OKS), key 1 row/col [13] [14], key 2 [15] [16], layer [17] |
 | Keymap, 28 bytes | `12 off_hi off_lo n` | n bytes from [4]: 4 layers x 75 slots x u16 BE (QMK codes; 0x409 = Fn) |
+
+## Soul AT32: the universal finder (SCAN 5-9, BOARD 4-5)
+
+Soul AT32's own commands sit at 0xD7-0xDF (LEAVE, INFO, PROBE, SET, ADC, PULSE, PLAN,
+SCAN, BOARD; see `AT32-KEY-FINDER.md`). Every ID in the range was taken, so the finder
+that runs inside the keyboard (`src/soul_finder.c`, `src/soul_wiring.c`) is added as
+sub-ops of SCAN (0xDE) and BOARD (0xDF). `in[1]` is the op. A refused command answers
+0xFF in byte 0 with the reason in `out[1]`. `app/at32finder.mjs` and `app/at32wire.mjs`
+speak this.
+
+| Cmd | Op | In | Out |
+|---|---|---|---|
+| DE | 5 start | [2] flags (0), [3..16] pins the board keeps off limits (bit per pin id = port * 16 + pin, PA0 = 0) | [1] reason: 0 started, 17 a block is scanning, 21 already running |
+| DE | 6 status | - | [1] job (0 none, 1 waiting, 2 running, 3 done, 4 failed) [2] phase (1 every pin, 2 each free pin, 3 again the other way round, 4 SPI sensor chip, 5 checking the scan, 6 done) [3] pin [4] done [5] of [6] SOULWIRE reason [7..10] snapshots [11] idle high [12] SPI chip [13] inputs seen [14] floating pins [15..61] why it failed (text) |
+| DE | 7 read | [2..3] offset | the working SOULWIRE block (703 B): [1..2] size [3] n [4..59] bytes |
+| DE | 8 stage | [2..3] offset [4] len <= 56 [5..] bytes | changes the working block (keys, timing, name) |
+| DE | 9 use | [2] 1 weak pulls, 0 push-pull | [1] reason [2..3] places [4] SOULWIRE reason; SCAN ops 1-4 then walk the working block (until the next PLAN) |
+| DF | 4 commit | (wiring block staged with op 1, scan flags = 0x80) | [1] reason [2] SOULWIRE reason. Both checked, each control pin proved, SOULWIRE page written first, then the wiring block, both read back |
+| DF | 5 read | [2..3] offset | the SOULWIRE page, as op 0 |
+| DF | 3 erase | - | erases the wiring block page and, if not blank, the SOULWIRE page |
+
+- The finder runs from the main loop. While it runs, USB is served from its poll
+  (about every 1 ms) and only INFO and SCAN op 6 are answered; everything else in
+  0xD7-0xDF is refused with reason 21 (busy).
+- It drives pins with the weak pulls only. Push-pull (op 9 with 0, op 4) only on pins that
+  passed the proof (followed both weak pulls) at that moment.
+- Pins it never touches: SWD (PA13, PA14); the USB pair in use (PA11/12 on the full-speed
+  core, PB14/15 on the high-speed one); PC14/PC15 while the 32 kHz crystal is on; ports
+  other than A, B, C and PD2; plus the start mask.
+- A wiring block with scan flags 0x80 (`SA_FLAG_WIRE`) has its scan bytes all 0xFF and its
+  key sites are SOULWIRE places; BOARD op 2 refuses it (reason 5), op 4 takes it.
+- INFO (0xD8): out[22] SOULWIRE version (0 on builds without the universal finder),
+  out[23] 1 = scanning from the SOULWIRE page. Block state 4 = a column counter without a
+  reset line could not line itself up with the keys at start.
+- New reasons: 19 the SOULWIRE block is bad or does not match the wiring block (detail
+  in the SOULWIRE reason: 0 ok, 1 magic, 2 counts, 3 stage, 4 pins, 5 inputs, 6 sites,
+  7 keys, 8 proof, 9 sync, 10 check, 11 timing), 20 could not line up, 21 busy.

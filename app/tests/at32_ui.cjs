@@ -13,7 +13,8 @@ const root = path.resolve(__dirname, "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
 const bin = "/tmp/sa_bridge_ui";
 execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`,
-  `${root}/fw/src/soul_at32.c`, `${root}/fw/src/soul_rescue.c`, `${T}/sa_bridge.c`, `${T}/sa_fake_board.c`, "-o", bin]);
+  ...["soul_at32.c", "soul_rescue.c", "soul_wiring.c", "soul_finder.c"].map((f) => `${root}/fw/src/${f}`),
+  `${T}/sa_bridge.c`, `${T}/sa_fake_board.c`, "-o", bin]);
 
 function bridge() {
   const p = spawn(bin, [], { stdio: ["pipe", "pipe", "inherit"] });

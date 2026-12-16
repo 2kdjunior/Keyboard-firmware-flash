@@ -16,7 +16,7 @@
   },
   "wear_leveling": {
     "virtual_size": 16384,
-    "write_log_size": 32768
+    "write_log_size": 22528
   },
   "hardware": {
     "hse_value": 12000000,

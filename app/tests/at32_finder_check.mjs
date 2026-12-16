@@ -16,16 +16,20 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
 const bridgeBin = "/tmp/sa_bridge_check";
 const checkBin = "/tmp/sa_host_check";
-const cc = (out, main) => execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`,
-  `${root}/fw/src/soul_at32.c`, `${root}/fw/src/soul_rescue.c`, `${T}/${main}`, `${T}/sa_fake_board.c`, "-o", out]);
+const fwSrc = ["soul_at32.c", "soul_rescue.c", "soul_wiring.c", "soul_finder.c"].map((f) => `${root}/fw/src/${f}`);
+const cc = (out, main, board = "sa_fake_board.c") => execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`,
+  ...fwSrc, `${T}/${main}`, `${T}/${board}`, "-o", out]);
 cc(bridgeBin, "sa_bridge.c");
 cc(checkBin, "sa_host_test.c");
+// The universal finder's pretend boards (fw/tests/finder/fake.c) as Soul AT32 keyboards
+const ubridgeBin = "/tmp/sa_ubridge_check";
+cc(ubridgeBin, "sa_ubridge.c", "sa_universal_board.c");
 
 let fails = 0, n = 0;
 const ok = (c, msg) => { n++; if (!c) { fails++; console.log("FAIL", msg); } };
 
-function bridge() {
-  const p = spawn(bridgeBin, [], { stdio: ["pipe", "pipe", "inherit"] });
+function bridge(bin = bridgeBin) {
+  const p = spawn(bin, [], { stdio: ["pipe", "pipe", "inherit"] });
   let buf = "";
   const waiting = [];
   p.stdout.on("data", (d) => {
@@ -129,6 +133,103 @@ const V2 = [3, 4, 5, 6, 7, 14, 15, 8, 9], V2_SORTED = [...V2].sort((x, y) => x -
 await run("v2", "65", (i) => site(0, i % 8, Math.floor(i / 8)),
   { addr: [P(2, 1), P(2, 2), P(2, 3)], clock: 255, reset: 255, inputs: V2_SORTED, sign: 1 },
   (i) => site(0, i % 8, V2_SORTED.indexOf(V2[Math.floor(i / 8)])));
+
+//--------------------------------------------------------------------
+// The universal finder: boards the first finder refuses, learnt end to end
+// (the first finder tries, refuses, the firmware's finder learns the scan,
+// every key pressed, timing, both blocks committed, power cycles)
+//--------------------------------------------------------------------
+const { decodeWire, STAGE, SF, VALUE } = await import("../at32wire.mjs");
+
+async function runWire(model, expect) {
+  const b = bridge(ubridgeBin);
+  const [, , nkeysText, usb] = (await b.line(`M ${model}`)).split(" ");
+  const forbidden = (await b.line("F")).split(" ").slice(1).map(Number);
+  const kb = new Keyboard(b.tx, 110);
+  const logs = [];
+  const f = new At32Finder(kb, { log: (s) => logs.push(s), forbidden, pollMs: 0 });
+  const info = await f.info();
+  ok(info.state === 0 && info.universal === 1, `${model}: blank keyboard with the universal finder (${info.state}, ${info.universal})`);
+  const steps = [];
+  let res;
+  try {
+    res = await f.discover((t) => steps.push(t));
+  } catch (e) {
+    console.log(logs.join("\n"));
+    ok(false, `${model}: ${e.message}`);
+    b.close();
+    return;
+  }
+  ok((res.engine || "first") === (expect.engine || "wire"), `${model}: ${res.engine || "first"} finder (first one said: ${f.firstRefusal || "-"})`);
+  if (res.engine !== "wire") { b.close(); return; }
+  const w = res.wire;
+  ok(JSON.stringify(w.stages.map((s) => s.kind)) === JSON.stringify(expect.kinds), `${model}: stages ${w.stages.map((s) => s.kind)} (${res.text})`);
+  ok(w.src.ninputs === expect.inputs && w.hold.length === expect.holds, `${model}: ${w.src.ninputs} inputs, ${w.hold.length} holds`);
+  if (expect.check) ok(expect.check(w), `${model}: ${expect.checkText}`);
+  ok(steps.some((t) => /Trying each free pin/.test(t)), `${model}: progress in plain words (${steps.length} updates)`);
+
+  // Every physical key, one at a time (the first 61 as a 60% board, the rest as extras)
+  const nk = Math.min(Number(nkeysText), 110);
+  const shape = shapeKeys("60");
+  const found = [];
+  for (let i = 0; i < nk; i++) {
+    const wait = f.waitForKey({ poll: 1 });
+    await b.line(`K ${i} 100`);
+    await new Promise((r) => setTimeout(r, 15));
+    await b.line(`K ${i} 0`);
+    const got = await wait;
+    if (found.some((k) => k.site === got.site)) { ok(false, `${model}: key ${i} found where key ${found.find((k) => k.site === got.site).i} was`); break; }
+    const k = i < shape.length ? shape[i] : { label: `Extra ${i}`, code: 0, fn: 1, x: i - shape.length, w: 1, y: 5 };
+    found.push({ ...k, i, site: got.site, delta: got.delta, pos: keyPos(k) });
+  }
+  ok(found.length === nk, `${model}: all ${nk} keys found (${found.length})`);
+  const travel = Math.min(...found.map((k) => Math.abs(k.delta)));
+  ok(travel > 500, `${model}: travel ${travel}`);
+  const timing = await f.tuneTiming(found.map((k) => k.site), travel, found);
+  ok(timing.settleUs <= 10, `${model}: fast timing ${timing.settleUs} us`);
+  const block = f.buildBlock(found, { name: `Pretend ${model}`, timing });
+  const dw = decodeWire(block.wire);
+  ok(dw.magicOk && dw.checkOk && dw.nkeys === nk && dw.valueMode === expect.value, `${model}: SOULWIRE block with ${dw.nkeys} keys, value mode ${dw.valueMode}`);
+  const dec = decodeBlock(block);
+  ok(dec.checkOk && dec.scan.flags === FLAG.WIRE && dec.usbPort === Number(usb), `${model}: wiring block points at it (usb ${dec.usbPort})`);
+  await f.commit(block);
+  const ka = found.findIndex((k) => k.code === KEYCODE.KC_A), a = ka >= 0 ? ka : 5;
+  for (let cycle = 0; cycle < 2; cycle++) {
+    const st = await b.line("B");
+    ok(st === "OK 1", `${model}: runs from the SOULWIRE block after power cycle ${cycle + 1} (${st})`);
+    const v0 = (await b.line("A")).split(" ").slice(1).map(Number);
+    await b.line(`K ${found[a].i} 100`);
+    const v1 = (await b.line("A")).split(" ").slice(1).map(Number);
+    await b.line(`K ${found[a].i} 0`);
+    ok(v1[a] > v0[a] + 400 && Math.abs(v1[a + 1] - v0[a + 1]) < 40, `${model}: key A reads deeper when pressed (${v0[a]} -> ${v1[a]}), its neighbour stays`);
+  }
+  const info2 = await f.info();
+  ok(info2.state === 1 && info2.wireScan && info2.numKeys === nk, `${model}: info after setup`);
+  ok(Buffer.from(await f.readWire()).equals(Buffer.from(block.wire)), `${model}: the SOULWIRE block reads back`);
+  ok(Buffer.from(await f.readBlock()).equals(Buffer.from(block)), `${model}: the wiring block reads back`);
+  const s = (await b.line("S")).split(" ");
+  ok(s[1] === "0", `${model}: never drove a pin something else drives (${s[1]})`);
+  ok(s[2] === "0", `${model}: never touched a pin the board keeps off limits (${s[2]})`);
+  await f.forget();
+  ok((await f.info()).state === 0 && (await f.readWire()).every((x) => x === 0xff), `${model}: forget clears both blocks`);
+  b.close();
+}
+
+await runWire("keychron", { kinds: [STAGE.SHIFT], inputs: 6, holds: 1, value: VALUE.INVERT,
+  check: (w) => w.stages[0].clock === P(1, 5) && w.stages[0].data === P(1, 3) && w.stages[0].reset === P(3, 2) && w.stages[0].flags & SF.RESET_LOW && w.hold[0] === P(2, 13),
+  checkText: "74HC164: clock PB5, data PB3, reset PD2 (active low), sensor power PC13 held" });
+await runWire("v1", { kinds: [STAGE.ONE_HOT], inputs: 5, holds: 0, value: VALUE.RAW,
+  check: (w) => w.stages[0].npins === 15 && w.stages[0].pins.includes(P(0, 11)) && w.stages[0].flags & SF.ACTIVE_LOW,
+  checkText: "15 column lines (active low), PA11 / PA12 among them: USB is on the HS pair" });
+await runWire("noreset", { kinds: [STAGE.COUNTER, STAGE.BINARY], inputs: 1, holds: 0, value: VALUE.INVERT,
+  check: (w) => w.stages[0].reset === 255 && w.stages[0].flags & SF.SYNC && w.stages[0].states === 16,
+  checkText: "counter with no reset line, 16 steps, lines itself up at start" });
+await runWire("he16", { kinds: [STAGE.BINARY], inputs: 2, holds: 0, value: VALUE.INVERT,
+  check: (w) => JSON.stringify(w.stages[0].pins) === JSON.stringify([P(2, 13), P(2, 14), P(2, 15)]),
+  checkText: "select PC13 PC14 PC15: the crystal pins, free on this board" });
+await runWire("woot80", { kinds: [STAGE.BINARY], inputs: 6, holds: 4, value: VALUE.FOLD });
+// A board the first finder handles stays with it
+await runWire("v2", { engine: "first" });
 
 console.log(`${n} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);

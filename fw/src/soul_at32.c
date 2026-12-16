@@ -19,6 +19,7 @@
 
 #include "soul_at32.h"
 #include "soul_at32_hw.h"
+#include "soul_wiring.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -51,6 +52,10 @@ enum {
   SA_E_FLASH,
   SA_E_ACTIVE,
   SA_E_PARAM,
+  // universal finder (SOULWIRE)
+  SA_E_WIRE,  // the SOULWIRE block does not check out (out[] has its reason)
+  SA_E_SYNC,  // a counter without reset could not lock on to its keys
+  SA_E_BUSY,  // the universal finder is still running
 };
 
 enum {
@@ -195,6 +200,9 @@ static uint32_t sa_control_pins(const sa_scan_t *s, uint8_t *out) {
 }
 
 uint8_t sa_scan_validate(const sa_scan_t *s, uint32_t *num_sites) {
+  // A SOULWIRE scan is not walked by this engine
+  if (s->flags & SA_FLAG_WIRE)
+    return SA_E_COUNTS;
   const bool one_hot = s->flags & SA_FLAG_ONE_HOT;
   if (s->num_addr > (one_hot ? SA_MAX_ADDR : SA_MAX_BINARY_ADDR) ||
       s->num_hold > SA_MAX_HOLD || s->num_inputs == 0 ||
@@ -253,9 +261,20 @@ uint8_t sa_block_validate(const sa_block_t *b) {
     return SA_E_VERSION;
   if (b->num_keys == 0 || b->num_keys > SA_MAX_KEYS || b->usb_port > SA_USB_HS)
     return SA_E_KEYS;
-  const uint8_t r = sa_scan_validate(&b->scan, NULL);
-  if (r != SA_OK)
-    return r;
+  // With SA_FLAG_WIRE the scan is the SOULWIRE block's (checked with it)
+  const bool wire = b->scan.flags & SA_FLAG_WIRE;
+  if (wire) {
+    const uint8_t *p = (const uint8_t *)&b->scan;
+    for (uint32_t i = 0; i < sizeof(sa_scan_t); i++)
+      if (i != offsetof(sa_scan_t, flags) && p[i] != 0xFF)
+        return SA_E_COUNTS;
+    if (b->scan.flags != SA_FLAG_WIRE)
+      return SA_E_COUNTS;
+  } else {
+    const uint8_t r = sa_scan_validate(&b->scan, NULL);
+    if (r != SA_OK)
+      return r;
+  }
   for (uint32_t k = 0; k < SA_MAX_KEYS; k++) {
     const uint16_t site = b->key_site[k];
     if (k >= b->num_keys) {
@@ -263,7 +282,7 @@ uint8_t sa_block_validate(const sa_block_t *b) {
         return SA_E_KEY_SITES;
       continue;
     }
-    if (site == SA_SITE_NONE || !sa_site_ok(&b->scan, site))
+    if (site == SA_SITE_NONE || (!wire && !sa_site_ok(&b->scan, site)))
       return SA_E_KEY_SITES;
     for (uint32_t j = 0; j < k; j++)
       if (b->key_site[j] == site)
@@ -426,8 +445,93 @@ static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t n,
 }
 
 //--------------------------------------------------------------------+
+// The universal finder's chip port (include/soul_wiring.h, sw_hw_*)
+//--------------------------------------------------------------------+
+
+// Pins a board's own finder session marks off limits (from the program)
+static uint8_t sw_forbid[SW_MAX_PINS / 8];
+
+// Forbidden per board, not per chip family: SWD always; the USB pair in use
+// (the other pair is plain GPIO on some boards); PC14 / PC15 only while the
+// 32 kHz crystal runs (some boards use them as multiplexer selects); and what
+// the program says this board must not have touched. Ports A..C and PD2 (the
+// AT32F405's pins; GPIOF holds the main crystal).
+bool sw_hw_pin_usable(uint8_t pin) {
+  if (pin >= SW_MAX_PINS || (sw_forbid[pin / 8] >> (pin % 8)) & 1)
+    return false;
+  const uint8_t port = pin / 16, n = pin % 16;
+  const uint8_t usb = sa_hw_usb_port();
+  switch (port) {
+  case 0:
+    if (n == 13 || n == 14)
+      return false;
+    return !((n == 11 || n == 12) && usb != SA_USB_HS);
+  case 1:
+    return !((n == 14 || n == 15) && usb != SA_USB_FS);
+  case 2:
+    return !((n == 14 || n == 15) && sa_hw_lext());
+  case 3:
+    return n == 2;
+  default:
+    return false;
+  }
+}
+
+void sw_hw_pin_mode(uint8_t pin, uint8_t mode) {
+  // Same mode numbers (SW_MODE_* == SA_MODE_*); never a forbidden pin
+  if (sw_hw_pin_usable(pin))
+    sa_hw_pin_mode(pin, mode);
+}
+// Only pins sw_hw_pin_mode made outputs (checked there): the scan's hot path
+void sw_hw_pin_write(uint8_t pin, bool level) { sa_hw_pin_write(pin, level); }
+bool sw_hw_pin_read(uint8_t pin) {
+  return sw_hw_pin_usable(pin) && sa_hw_pin_read(pin);
+}
+uint16_t sw_hw_adc(uint8_t channel) {
+  return channel < 16 ? sa_hw_adc(channel) : 0;
+}
+void sw_hw_delay_us(uint32_t us) { sa_hw_delay_us(us); }
+uint8_t sw_hw_adc_pin(uint8_t channel) {
+  return channel < 16 ? sa_adc_pin[channel] : SW_NONE;
+}
+uint8_t sw_hw_adc_channels(void) { return 16; }
+void sw_hw_poll(void) { sa_hw_finder_poll(); }
+
+_Static_assert((int)SW_MODE_PULL_UP == (int)SA_MODE_PULL_UP &&
+                   (int)SW_MODE_PULL_DOWN == (int)SA_MODE_PULL_DOWN &&
+                   (int)SW_MODE_ANALOG == (int)SA_MODE_ANALOG &&
+                   (int)SW_MODE_LOW == (int)SA_MODE_LOW &&
+                   (int)SW_MODE_HIGH == (int)SA_MODE_HIGH,
+               "pin mode numbers");
+
+//--------------------------------------------------------------------+
 // Analog API (replaces the libhmk scanner in this build)
 //--------------------------------------------------------------------+
+
+// A block with SA_FLAG_WIRE scans from the SOULWIRE page
+static const sw_wiring_t *sa_wire;
+static sw_walk_t sa_wire_walk;
+
+static const sw_wiring_t *sa_wire_page(void) {
+  return (const sw_wiring_t *)sa_hw_wire_page();
+}
+
+// The two blocks belong together: same keys at the same sites
+static bool sa_wire_matches(const sa_block_t *b, const sw_wiring_t *w) {
+  if (w->nkeys != b->num_keys)
+    return false;
+  for (uint32_t k = 0; k < b->num_keys; k++)
+    if (w->key_site[k] != b->key_site[k])
+      return false;
+  return true;
+}
+
+static void sa_wire_float(const sw_wiring_t *w) {
+  uint8_t pins[SW_MAX_CONTROL];
+  const uint32_t n = sw_control_pins(w, pins);
+  for (uint32_t i = 0; i < n; i++)
+    sw_hw_pin_mode(pins[i], SW_MODE_FLOAT);
+}
 
 static uint16_t sa_order_site[SA_MAX_KEYS]; // committed keys, sorted by site
 static uint8_t sa_order_key[SA_MAX_KEYS];
@@ -438,6 +542,7 @@ static uint8_t sa_order_n;
 static void sa_load(void) {
   sa_active = sa_hw_page();
   sa_order_n = 0;
+  sa_wire = NULL;
   if (sa_block_blank(sa_active)) {
     sa_state = 0;
     return;
@@ -447,14 +552,35 @@ static void sa_load(void) {
     sa_state = 2;
     return;
   }
-  // Power-up proof: nothing else may drive a pin the scan is about to drive
-  uint8_t pins[SA_MAX_ADDR + SA_MAX_HOLD + 4];
-  const uint32_t n = sa_control_pins(&sa_active->scan, pins);
-  for (uint32_t i = 0; i < n; i++)
-    if (!(sa_probe(pins[i]) & 4)) {
+  if (sa_active->scan.flags & SA_FLAG_WIRE) {
+    // The universal finder's wiring, in the next page
+    const sw_wiring_t *w = sa_wire_page();
+    if (sw_validate(w) != SW_OK || !sa_wire_matches(sa_active, w)) {
+      sa_state = 2;
+      return;
+    }
+    // sw_prepare proves every control pin before it drives any
+    if (sw_prepare(&sa_wire_walk, w, false) != SW_OK) {
       sa_state = 3;
       return;
     }
+    // A counter without reset: lock on to the keys' rest readings
+    if (sw_sync(&sa_wire_walk) != SW_OK) {
+      sa_wire_float(w);
+      sa_state = 4;
+      return;
+    }
+    sa_wire = w;
+  } else {
+    // Power-up proof: nothing else may drive a pin the scan is about to drive
+    uint8_t pins[SA_MAX_ADDR + SA_MAX_HOLD + 4];
+    const uint32_t n = sa_control_pins(&sa_active->scan, pins);
+    for (uint32_t i = 0; i < n; i++)
+      if (!(sa_probe(pins[i]) & 4)) {
+        sa_state = 3;
+        return;
+      }
+  }
   // Insertion sort of the keys by site
   for (uint8_t k = 0; k < sa_active->num_keys; k++) {
     const uint16_t site = sa_active->key_site[k];
@@ -468,7 +594,8 @@ static void sa_load(void) {
     sa_order_key[j] = k;
   }
   sa_state = 1;
-  sa_scan_prepare(&sa_active->scan);
+  if (!sa_wire)
+    sa_scan_prepare(&sa_active->scan);
 }
 
 #if defined(SA_HOST_TEST)
@@ -480,10 +607,19 @@ void analog_init(void) {
   sa_load();
 }
 
+static void sa_task(void);
+
 void analog_task(void) {
+  sa_task();
   const sa_block_t *b = sa_block();
   if (!b)
     return;
+  if (sa_wire) {
+    sw_read(&sa_wire_walk, sa_order_site, sa_order_n, sa_order_val);
+    for (uint32_t i = 0; i < sa_order_n; i++)
+      sa_values[sa_order_key[i]] = sw_value(sa_wire, sa_order_val[i]);
+    return;
+  }
   sa_walk(&b->scan, sa_order_site, sa_order_n, sa_order_val);
   const bool invert = b->scan.flags & SA_FLAG_INVERT;
   for (uint32_t i = 0; i < sa_order_n; i++)
@@ -502,11 +638,50 @@ uint16_t analog_read(uint8_t key) {
 //--------------------------------------------------------------------+
 
 static sa_scan_t sa_plan;
-static uint16_t sa_plan_sites[SA_MAX_SITES];
-static uint16_t sa_base[SA_MAX_SITES];
-static uint16_t sa_cur[SA_MAX_SITES];
 static uint32_t sa_plan_n;
 static sa_block_t sa_stage;
+
+// The plan's buffers and the universal finder's working memory share RAM:
+// they are never in use at the same time (a finder run throws the plan's
+// readings away; the program takes a new baseline after it)
+static union {
+  struct {
+    uint16_t plan_sites[SA_MAX_SITES];
+    uint16_t base[SA_MAX_SITES];
+    uint16_t cur[SA_MAX_SITES];
+    uint32_t acc[SA_MAX_SITES];
+  } plan;
+  uint32_t finder[SW_FIND_RAM_BYTES / 4];
+} sa_ram;
+#define sa_plan_sites sa_ram.plan.plan_sites
+#define sa_base sa_ram.plan.base
+#define sa_cur sa_ram.plan.cur
+
+void *sw_hw_find_ram(void) { return sa_ram.finder; }
+
+// The universal finder: its result (then the wiring the program stages, with
+// keys) and whether the scan commands walk it instead of sa_plan
+static sw_wiring_t sw_work;
+static sw_find_report_t sw_rep;
+static sw_walk_t sw_work_walk;
+static bool sa_use_wire;
+enum { SA_JOB_NONE, SA_JOB_PENDING, SA_JOB_RUNNING, SA_JOB_DONE, SA_JOB_FAILED };
+static volatile uint8_t sa_job;
+
+// Runs a requested finder from the main loop (not from inside the command
+// that asked for it, so the program can keep asking how far it is)
+static void sa_task(void) {
+  if (sa_job != SA_JOB_PENDING)
+    return;
+  sa_job = SA_JOB_RUNNING;
+  sa_plan_n = 0;
+  const uint8_t r = sw_find(&sw_work, &sw_rep);
+  sa_job = r == SW_OK ? SA_JOB_DONE : SA_JOB_FAILED;
+}
+
+#if defined(SA_HOST_TEST)
+void sa_test_task(void) { sa_task(); }
+#endif
 
 static void put16(uint8_t *p, uint16_t v) {
   p[0] = (uint8_t)v;
@@ -517,8 +692,56 @@ static uint16_t get16(const uint8_t *p) {
   return (uint16_t)(p[0] | (p[1] << 8));
 }
 
+// Use the finder's wiring (sw_work) as the plan: weak pulls while keys are
+// found, push-pull (after the pin proof) for the timing check. A counter
+// without reset keeps its position across plans (the proof's pull-up would
+// clock it, so it locks on again from the staged keys' rest readings).
+static uint8_t sa_wire_plan(bool weak, uint8_t *detail) {
+  uint32_t n = 0;
+  *detail = sw_validate_scan(&sw_work, &n);
+  if (*detail != SW_OK)
+    return SA_E_WIRE;
+  if (n > SA_MAX_SITES)
+    return SA_E_SITES;
+  const bool sync = sw_work.nstages && (sw_work.stage[0].flags & SW_SF_SYNC);
+  if (!weak && sync && sw_work.nkeys == 0)
+    return SA_E_SYNC;
+  const int16_t pos = sw_work_walk.pos;
+  const bool had = sa_use_wire && sw_work_walk.w == &sw_work;
+  *detail = sw_prepare(&sw_work_walk, &sw_work, weak);
+  if (*detail != SW_OK) {
+    sa_use_wire = false;
+    return *detail == SW_E_PROOF ? SA_E_PROOF : SA_E_WIRE;
+  }
+  if (sync) {
+    if (!weak) {
+      *detail = sw_sync(&sw_work_walk);
+      if (*detail != SW_OK) {
+        sa_wire_float(&sw_work);
+        sa_use_wire = false;
+        return SA_E_SYNC;
+      }
+    } else {
+      // Weak pulls: nothing moved the counter, any phase will do as long
+      // as it is kept
+      sw_work_walk.pos = had && pos >= 0 ? pos : 0;
+    }
+  }
+  sa_use_wire = true;
+  return SA_OK;
+}
+
 // Plan check + the full site list, in walking order
 static uint8_t sa_plan_ready(void) {
+  if (sa_use_wire) {
+    uint32_t n = 0;
+    if (sw_validate_scan(&sw_work, &n) != SW_OK || n > SA_MAX_SITES)
+      return SA_E_WIRE;
+    for (uint32_t i = 0; i < n; i++)
+      sa_plan_sites[i] = (uint16_t)i;
+    sa_plan_n = n;
+    return SA_OK;
+  }
   uint32_t n = 0;
   const uint8_t r = sa_scan_validate(&sa_plan, &n);
   if (r != SA_OK)
@@ -542,11 +765,15 @@ static uint8_t sa_plan_ready(void) {
 }
 
 static void sa_plan_scan(uint16_t *dst, uint32_t samples) {
-  static uint32_t acc[SA_MAX_SITES];
+  uint32_t *const acc = sa_ram.plan.acc;
   memset(acc, 0, sa_plan_n * sizeof(acc[0]));
-  sa_scan_prepare(&sa_plan);
+  if (!sa_use_wire)
+    sa_scan_prepare(&sa_plan);
   for (uint32_t r = 0; r < samples; r++) {
-    sa_walk(&sa_plan, sa_plan_sites, sa_plan_n, dst);
+    if (sa_use_wire)
+      sw_read(&sw_work_walk, sa_plan_sites, sa_plan_n, dst);
+    else
+      sa_walk(&sa_plan, sa_plan_sites, sa_plan_n, dst);
     for (uint32_t i = 0; i < sa_plan_n; i++)
       acc[i] += dst[i];
   }
@@ -554,10 +781,151 @@ static void sa_plan_scan(uint16_t *dst, uint32_t samples) {
     dst[i] = (uint16_t)(acc[i] / samples);
 }
 
-static bool sa_finder_free(void) { return sa_state != 1; }
+static bool sa_finder_free(void) {
+  return sa_state != 1 && sa_job != SA_JOB_PENDING && sa_job != SA_JOB_RUNNING;
+}
+
+// Universal finder status and the SOULWIRE block in parts: SCAN ops 5..9
+static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
+  const uint8_t op = in[1];
+  const uint32_t size = sizeof(sw_wiring_t);
+  switch (op) {
+  case 5: {
+    // Start: in [2] flags (0), [3..16] pins this board must not have
+    // touched (bit per pin id) -> out [1] reason (0 = started). Runs from
+    // the main loop; ask with op 6 how far it is.
+    if (in[2] != 0)
+      return false;
+    if (!sa_finder_free()) {
+      out[1] = sa_state == 1 ? SA_E_ACTIVE : SA_E_BUSY;
+      return true;
+    }
+    memcpy(sw_forbid, &in[3], sizeof(sw_forbid));
+    sa_use_wire = false;
+    sa_plan_n = 0;
+    memset(&sw_rep, 0, sizeof(sw_rep));
+    sw_progress.phase = SW_PH_IDLE;
+    sa_job = SA_JOB_PENDING;
+    out[1] = SA_OK;
+    return true;
+  }
+  case 6: {
+    // Status -> out [1] job (0 none, 1 waiting, 2 running, 3 done, 4 failed)
+    // [2] phase (SW_PH_*) [3] pin [4] done [5] of [6] reason [7..10]
+    // snapshots [11] idle high [12] SPI ADC [13] inputs [14] floating pins
+    // [15..62] why it failed (text)
+    out[1] = sa_job;
+    out[2] = sw_progress.phase;
+    out[3] = sw_progress.pin;
+    out[4] = sw_progress.done;
+    out[5] = sw_progress.total;
+    out[6] = sw_rep.reason;
+    memcpy(&out[7], &sw_rep.snapshots, 4);
+    out[11] = sw_rep.idle_high;
+    out[12] = sw_rep.spi;
+    out[13] = sw_rep.ninputs_seen;
+    uint8_t floating = 0;
+    for (uint32_t i = 0; i < sizeof(sw_rep.floating); i++)
+      for (uint8_t b = sw_rep.floating[i]; b; b &= (uint8_t)(b - 1))
+        floating++;
+    out[14] = floating;
+    memcpy(&out[15], sw_rep.why, 47);
+    out[62] = 0;
+    return true;
+  }
+  case 7: {
+    // Read the working SOULWIRE block: in [2..3] offset -> out [1..2] size
+    // [3] n [4..59] bytes
+    if (sa_job == SA_JOB_PENDING || sa_job == SA_JOB_RUNNING)
+      return false;
+    const uint32_t off = get16(&in[2]);
+    const uint32_t n = off >= size ? 0 : (size - off < 56 ? size - off : 56);
+    put16(&out[1], (uint16_t)size);
+    out[3] = (uint8_t)n;
+    memcpy(&out[4], (const uint8_t *)&sw_work + off, n);
+    return true;
+  }
+  case 8: {
+    // Change the working block: in [2..3] offset [4] len (<= 56) [5..]
+    const uint32_t off = get16(&in[2]), len = in[4];
+    if (!sa_finder_free() || len > 56 || off + len > size)
+      return false;
+    memcpy((uint8_t *)&sw_work + off, &in[5], len);
+    sa_use_wire = false; // walked again only after op 9
+    return true;
+  }
+  case 9: {
+    // Scan the working block with ops 1..4 (until the next PLAN): in [2]
+    // 1 weak pulls, 0 push-pull -> out [1] reason [2..3] sites [4] the
+    // SOULWIRE reason (SW_E_*)
+    if (in[2] > 1)
+      return false;
+    if (!sa_finder_free()) {
+      out[1] = sa_state == 1 ? SA_E_ACTIVE : SA_E_BUSY;
+      return true;
+    }
+    uint8_t detail = SW_OK;
+    uint8_t r = sa_wire_plan(in[2] == 1, &detail);
+    if (r == SA_OK)
+      r = sa_plan_ready();
+    out[1] = r;
+    put16(&out[2], r == SA_OK ? (uint16_t)sa_plan_n : 0);
+    out[4] = detail;
+    return true;
+  }
+  default:
+    return false;
+  }
+}
+
+// Commit the staged wiring block (SA_FLAG_WIRE) together with the working
+// SOULWIRE block: both checked, every control pin proved, both pages written
+// and read back. BOARD op 4.
+static uint8_t sa_wire_commit(uint8_t *detail) {
+  uint8_t r = sa_block_validate(&sa_stage);
+  *detail = SW_OK;
+  if (r == SA_OK &&
+      sa_fnv1a(&sa_stage, offsetof(sa_block_t, check)) != sa_stage.check)
+    r = SA_E_CHECK;
+  if (r == SA_OK && !(sa_stage.scan.flags & SA_FLAG_WIRE))
+    r = SA_E_COUNTS;
+  if (r == SA_OK && !sa_finder_free())
+    r = SA_E_ACTIVE;
+  if (r == SA_OK) {
+    *detail = sw_validate(&sw_work);
+    if (*detail != SW_OK || !sa_wire_matches(&sa_stage, &sw_work))
+      r = SA_E_WIRE;
+  }
+  if (r == SA_OK) {
+    uint8_t pins[SW_MAX_CONTROL];
+    const uint32_t n = sw_control_pins(&sw_work, pins);
+    for (uint32_t i = 0; i < n && r == SA_OK; i++)
+      if (!(sw_probe(pins[i]) & 4))
+        r = SA_E_PROOF;
+  }
+  // The SOULWIRE page first: the wiring block that points at it last
+  if (r == SA_OK &&
+      (!sa_hw_wire_write(&sw_work, sizeof(sw_work)) ||
+       memcmp(sa_hw_wire_page(), &sw_work, sizeof(sw_work)) != 0 ||
+       !sa_hw_page_write(&sa_stage, sizeof(sa_stage)) ||
+       memcmp(sa_hw_page(), &sa_stage, sizeof(sa_stage)) != 0))
+    r = SA_E_FLASH;
+  return r;
+}
 
 bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
   *handled = true;
+  // While the universal finder runs (the command came in through its USB
+  // poll) only INFO and its status are answered
+  if ((sa_job == SA_JOB_PENDING || sa_job == SA_JOB_RUNNING) &&
+      in[0] != SA_CMD_INFO && !(in[0] == SA_CMD_SCAN && in[1] == 6)) {
+    if (in[0] < SA_CMD_LEAVE || in[0] > SA_CMD_BOARD) {
+      *handled = false;
+      return false;
+    }
+    out[1] = SA_E_BUSY;
+    return false;
+  }
   switch (in[0]) {
   case SA_CMD_INFO: {
     out[1] = SA_VERSION;
@@ -575,6 +943,10 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     put16(&out[19], SA_MAX_SITES);
     // [21] which updater Soul sits behind (soul_vendor.h SOUL_VENDOR_*)
     out[21] = sa_hw_vendor();
+    // [22] the universal finder (SCAN ops 5..9, BOARD ops 4..5): SOULWIRE
+    // version; [23] 1 = the scan runs from a SOULWIRE block
+    out[22] = SW_VERSION;
+    out[23] = sa_wire != NULL;
     return true;
   }
   case SA_CMD_PROBE: {
@@ -654,11 +1026,15 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
       return false;
     memcpy((uint8_t *)&sa_plan + off, &in[3], len);
     sa_plan_n = 0;
+    sa_use_wire = false;
     return true;
   }
   case SA_CMD_SCAN: {
-    // in [1] op: 0 check, 1 baseline, 2 top changes, 3 read values, 4 scan
+    // in [1] op: 0 check, 1 baseline, 2 top changes, 3 read values, 4 scan;
+    // 5..9 the universal finder (sa_wire_command)
     const uint8_t op = in[1];
+    if (op >= 5)
+      return sa_wire_command(in, out);
     if (!sa_finder_free()) {
       out[1] = SA_E_ACTIVE;
       return false;
@@ -730,7 +1106,8 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     }
   }
   case SA_CMD_BOARD: {
-    // in [1] op: 0 read, 1 stage, 2 commit, 3 erase
+    // in [1] op: 0 read, 1 stage, 2 commit, 3 erase (both pages), 4 commit
+    // with the working SOULWIRE block, 5 read the SOULWIRE page
     const uint8_t op = in[1];
     const uint32_t size = sizeof(sa_block_t);
     switch (op) {
@@ -759,6 +1136,9 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
         r = SA_E_CHECK;
       if (r == SA_OK && !sa_finder_free())
         r = SA_E_ACTIVE;
+      // A block whose scan is a SOULWIRE block goes in with it (op 4)
+      if (r == SA_OK && (sa_stage.scan.flags & SA_FLAG_WIRE))
+        r = SA_E_COUNTS;
       if (r == SA_OK) {
         // Every pin the block drives must prove itself right now
         uint8_t pins[SA_MAX_ADDR + SA_MAX_HOLD + 4];
@@ -778,11 +1158,41 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     }
     case 3: {
       // Forget the wiring: scanning stops now, the finder may run
-      const bool ok = sa_hw_page_erase();
+      bool ok = sa_hw_page_erase();
+      const uint8_t *wp = sa_hw_wire_page();
+      bool blank = true;
+      for (uint32_t i = 0; i < sizeof(sw_wiring_t); i++)
+        blank &= wp[i] == 0xFF;
+      if (!blank)
+        ok &= sa_hw_wire_erase();
+      if (sa_wire)
+        sa_wire_float(sa_wire);
+      sa_wire = NULL;
       sa_state = 0;
       sa_order_n = 0;
       memset(sa_values, 0, sizeof(sa_values));
       out[1] = ok ? SA_OK : SA_E_FLASH;
+      return true;
+    }
+    case 4: {
+      // Commit the staged block (SA_FLAG_WIRE) with the working SOULWIRE
+      // block -> out [1] reason [2] the SOULWIRE reason
+      uint8_t detail;
+      const uint8_t r = sa_wire_commit(&detail);
+      out[1] = r;
+      out[2] = detail;
+      if (r == SA_OK)
+        sa_hw_after_commit(&sa_stage);
+      return true;
+    }
+    case 5: {
+      // Read the SOULWIRE page: in [2..3] offset -> as op 0
+      const uint32_t wsize = sizeof(sw_wiring_t);
+      const uint32_t off = get16(&in[2]);
+      const uint32_t n = off >= wsize ? 0 : (wsize - off < 56 ? wsize - off : 56);
+      put16(&out[1], (uint16_t)wsize);
+      out[3] = (uint8_t)n;
+      memcpy(&out[4], sa_hw_wire_page() + off, n);
       return true;
     }
     default:

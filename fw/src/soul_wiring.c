@@ -68,7 +68,7 @@ void sw_site_split(const sw_wiring_t *w, uint16_t site, uint8_t *state,
 //--------------------------------------------------------------------+
 
 // Every pin the scan drives
-static uint32_t sw_control_pins(const sw_wiring_t *w, uint8_t *out) {
+uint32_t sw_control_pins(const sw_wiring_t *w, uint8_t *out) {
   uint32_t n = 0;
   for (uint8_t i = 0; i < w->nstages && i < SW_MAX_STAGES; i++) {
     const sw_stage_t *s = &w->stage[i];
@@ -138,7 +138,6 @@ uint16_t sw_spi_read(const uint8_t bus_pins[3], uint8_t cs, uint8_t ch,
   return r & 0x0FFF;
 }
 
-#define SW_MAX_CONTROL (SW_MAX_STAGES * (SW_MAX_STAGE_PINS + 4) + SW_MAX_HOLD)
 
 static uint8_t sw_validate_stage(const sw_stage_t *s, uint8_t index) {
   if (s->settle_us == 0 || s->settle_us > 200 || s->states == 0 ||

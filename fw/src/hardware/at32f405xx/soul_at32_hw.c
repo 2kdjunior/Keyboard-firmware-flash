@@ -14,10 +14,13 @@
 #include "hardware/hardware.h"
 
 #include "at32f402_405.h"
+#include "commands.h"
 #include "eeconfig.h"
 #include "soul.h"
 #include "soul_at32.h"
 #include "soul_at32_hw.h"
+#include "soul_wiring.h"
+#include "tusb.h"
 #if defined(SOUL_AT32_VENDOR)
 #include "soul_vendor.h"
 #endif
@@ -116,23 +119,54 @@ uint16_t sa_hw_adc(uint8_t channel) {
 }
 
 extern const uint8_t _sa_page[];
+// The SOULWIRE page, right after the wiring block page (linker script)
+extern const uint8_t _sw_page[];
 
 const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)_sa_page; }
+const uint8_t *sa_hw_wire_page(void) { return _sw_page; }
 
-static uint32_t sa_page_sector(void) {
-  return ((uint32_t)_sa_page - FLASH_BASE) / FLASH_SECTOR_SIZE;
+static uint32_t sa_page_sector(const uint8_t *page) {
+  return ((uint32_t)page - FLASH_BASE) / FLASH_SECTOR_SIZE;
 }
 
-bool sa_hw_page_erase(void) { return flash_erase(sa_page_sector()); }
-
-bool sa_hw_page_write(const void *data, uint32_t len) {
+static bool sa_write_page(const uint8_t *page, const void *data, uint32_t len) {
   static uint32_t words[SA_PAGE_SIZE / 4];
   if (len > SA_PAGE_SIZE)
     return false;
   memset(words, 0xFF, sizeof(words));
   memcpy(words, data, len);
-  return flash_erase(sa_page_sector()) &&
-         flash_write((uint32_t)_sa_page - FLASH_BASE, words, (len + 3) / 4);
+  return flash_erase(sa_page_sector(page)) &&
+         flash_write((uint32_t)page - FLASH_BASE, words, (len + 3) / 4);
+}
+
+bool sa_hw_page_erase(void) { return flash_erase(sa_page_sector(_sa_page)); }
+
+bool sa_hw_page_write(const void *data, uint32_t len) {
+  return sa_write_page(_sa_page, data, len);
+}
+
+bool sa_hw_wire_erase(void) { return flash_erase(sa_page_sector(_sw_page)); }
+
+bool sa_hw_wire_write(const void *data, uint32_t len) {
+  return sa_write_page(_sw_page, data, len);
+}
+
+// LEXTEN lives in the battery domain: a stock firmware's 32 kHz crystal
+// may still be on after a reset into Soul
+bool sa_hw_lext(void) { return CRM->bpdc_bit.lexten != 0; }
+
+// The universal finder takes a few seconds: keep USB answering (its status
+// command; everything else on the finder is refused meanwhile) and the
+// maker's watchdog fed (board_task), about every millisecond
+void sa_hw_finder_poll(void) {
+  static uint32_t last;
+  const uint32_t now = DWT->CYCCNT;
+  if (now - last < F_CPU / 1000)
+    return;
+  last = now;
+  board_task();
+  tud_task();
+  command_task();
 }
 
 void sa_hw_after_commit(const sa_block_t *b) {

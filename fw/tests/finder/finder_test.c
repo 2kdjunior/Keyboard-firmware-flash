@@ -172,7 +172,14 @@ static void run(const expect_t *e) {
   reset_chip(e->b);
   static sw_wiring_t w;
   sw_find_report_t rep;
+  extern int polls;
+  polls = 0;
   const uint8_t r = sw_find(&w, &rep);
+  // The chip port is called back all along (USB and the watchdog on a chip)
+  CHECK(polls * 2 > (int)rep.snapshots, "polled %d times for %u snapshots",
+        polls, rep.snapshots);
+  CHECK(sw_progress.phase == SW_PH_DONE, "progress ends at done (%u)",
+        sw_progress.phase);
   printf("  find: %s (pass idle-%s, noise thr %u, %u snapshots, ~%u ms of "
          "pin time)\n",
          r == SW_OK ? "ok" : rep.why, rep.idle_high ? "high" : "low",
@@ -245,6 +252,7 @@ int main(void) {
       {&board_bank, {SW_STAGE_ONE_HOT, SW_STAGE_BINARY, 0}, 0, 1},
       {&board_noreset, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1},
       {&board_nuphy, {SW_STAGE_BINARY, 0, 0}, 0, 12},
+      {&board_he16, {SW_STAGE_BINARY, 0, 0}, 0, 2},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     run(&cases[i]);

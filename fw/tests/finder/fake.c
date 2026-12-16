@@ -22,6 +22,9 @@
  *             low), address PC6..PC9
  *   noreset   a counter whose reset is not on a pin (period 16, 14 columns
  *             + 2 dead steps), clock PA5, 4051 PC6..PC8, input PA2
+ *   nuphy     two SPI ADCs behind 8:1 muxes (NuPhy Air75 HE)
+ *   he16      libhmk he16: 8:1 mux selected by PC13..PC15 (crystal pins as
+ *             GPIO), inputs PA2 PA3
  */
 #include "fake.h"
 
@@ -113,6 +116,14 @@ uint8_t sw_hw_adc_pin(uint8_t ch) {
   return ch < board->nch ? board->adc_pin[ch] : SW_NONE;
 }
 uint8_t sw_hw_adc_channels(void) { return board->nch; }
+
+int polls;
+void sw_hw_poll(void) { polls++; }
+static uint32_t find_ram[SW_FIND_RAM_BYTES / 4];
+void *sw_hw_find_ram(void) {
+  // Not zeroed between runs, as on a chip where it is shared
+  return find_ram;
+}
 
 // ST-F4 / AT32 / GD32F4 / APM32F4: ADC123 channels 0..15
 static const uint8_t f4_adc[16] = {
@@ -362,6 +373,28 @@ static int b_drive(uint8_t p) {
 
 const board_t board_bank = {"bank", ry_usable, b_drive, v2_changed, v2_reset,
                             16, f4_adc, 4 * 16};
+
+//--------------------------------------------------------------------+
+// he16: libhmk he16 style. One 8:1 multiplexer selected by PC13 PC14 PC15
+// (the 32 kHz crystal pins used as GPIO: no crystal on this board), two
+// inputs PA2 PA3, 16 keys. USB on PA11 / PA12. Pressed reads lower.
+//--------------------------------------------------------------------+
+static bool he_usable(uint8_t p) {
+  static const uint8_t no[] = {P(A, 11), P(A, 12), P(A, 13), P(A, 14)};
+  return port_ok(p) && !in_list(p, no, sizeof(no));
+}
+
+static int he_drive(uint8_t p) {
+  if (p != P(A, 2) && p != P(A, 3))
+    return -1;
+  const int in = p == P(A, 3);
+  const int sel = mcu_level(P(C, 13)) | mcu_level(P(C, 14)) << 1 |
+                  mcu_level(P(C, 15)) << 2;
+  return 2300 + offset(sel, in) - press[sel * 2 + in] * 8;
+}
+
+const board_t board_he16 = {"he16", he_usable, he_drive, v2_changed,
+                            v2_reset, 16, f4_adc, 16};
 
 //--------------------------------------------------------------------+
 

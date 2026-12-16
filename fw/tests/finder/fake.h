@@ -24,7 +24,7 @@ extern const board_t *board;
 extern int press[MAX_FAKE_KEYS]; // 0..100 % travel, by physical key
 
 extern const board_t board_ry, board_v2, board_keychron, board_v1,
-    board_woot80, board_bank, board_noreset, board_nuphy;
+    board_woot80, board_bank, board_noreset, board_nuphy, board_he16;
 
 void reset_chip(const board_t *b);
 void fake_set_phase(int phase);

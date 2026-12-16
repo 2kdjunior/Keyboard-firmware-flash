@@ -458,6 +458,11 @@ def main() -> None:
     link = [tool("gcc")] + mcu + ["-Wl,--gc-sections", "-specs=nano.specs", "-specs=nosys.specs",
                                   f"-T{ld}", f"-Wl,-Map={out / 'firmware.map'}", "-Wl,--print-memory-usage"]
     link += [f for f in flags if f.startswith("-Wl,")]
+    if ld.name.startswith("at32f405-soul"):
+        # Soul AT32 key finder builds keep the universal finder's SOULWIRE
+        # page right after the wiring block page; fixed boards have none
+        sw_page = 2048 if kb_json.get("_soul", {}).get("at32_universal") else 0
+        link += [f"-Wl,--defsym,SW_PAGE_SIZE={sw_page}"]
     link += [str(o) for o in objs] + ["-o", str(elf), "-lm"]
     subprocess.run(link, check=True)
     raw = out / "firmware.bin"
