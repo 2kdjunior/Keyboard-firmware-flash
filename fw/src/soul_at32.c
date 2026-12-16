@@ -496,6 +496,14 @@ bool sw_hw_pin_read(uint8_t pin) {
 bool sw_hw_drive_test(uint8_t pin, bool level) {
   return sw_hw_pin_usable(pin) && sa_hw_drive_test(pin, level);
 }
+// Its own channel read while it is driven (interrupts off, a few us)
+uint16_t sw_hw_drive_adc(uint8_t pin, bool level, uint8_t ch) {
+  uint16_t v = SW_DRIVE_ADC_NO;
+  if (!sw_hw_pin_usable(pin) || ch >= 16 ||
+      sa_hw_drive_sample(&pin, 1, level, 2, &ch, 1, 4, &v) != 1)
+    return SW_DRIVE_ADC_NO;
+  return v;
+}
 uint16_t sw_hw_adc(uint8_t channel) {
   return channel < 16 ? sa_hw_adc(channel) : 0;
 }

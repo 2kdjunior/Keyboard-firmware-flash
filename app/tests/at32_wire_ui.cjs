@@ -11,7 +11,9 @@
 // PC6 PC7 PC8 held low by resistors (sensor power PA8, nine inputs): the
 // weak-pull finder only finds the inputs, the program asks to let Soul drive
 // the checked select pins, and the second run finds the whole matrix.
-// usage: [BOARD=rypower|rydrive] node at32_wire_ui.cjs   (app on 127.0.0.1:$PORT by app/run.py)
+// BOARD=rydriveadc: the same with the select on ADC pins PA1 PA4 PA5 (quiet
+// near ground) and PA0 PA3 PC3 toggled by another chip (never driven).
+// usage: [BOARD=rypower|rydrive|rydriveadc] node at32_wire_ui.cjs   (app on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const { spawn, execFileSync } = require("node:child_process");
 const path = require("node:path");
@@ -110,7 +112,7 @@ const mock = () => {
     await p.click("#freport");
     await p.waitForFunction(() => window.__report, null, { timeout: 240000 });
     const rep = await p.evaluate(() => window.__report.text);
-    require("fs").writeFileSync("/tmp/rypower-report.txt", rep);
+    require("fs").writeFileSync(process.env.REPORT_OUT || "/tmp/rypower-report.txt", rep);
     ok(/sensor power switch: PF7 pull-up wakes .*ch2/.test(rep), "report: finds the sensor power switch");
     ok(/with the sensor power ON \(PF7 pull-up/.test(rep) && /floating: .*PA4/.test(rep.split("power ON")[1]), "report: looks again with the power on (the counter pins float then)");
     ok(/pulse PA5 \(idle low\), channels/.test(rep), "report: the column counter's clock shows when pulsed with the power on");
@@ -130,16 +132,17 @@ const mock = () => {
   const note = await p.textContent("#fnote");
   ok(/does not know, so the keyboard worked it out itself/.test(note), "falls back to the finder in the keyboard, says so plainly");
   const asked = (await p.evaluate(() => window.__confirms)).filter((t) => /millionth of a second/.test(t));
-  if (board === "rydrive") {
+  const drives = board === "rydrive" || board === "rydriveadc";
+  if (drives) {
     ok(asked.length === 1 && /found only \d+ places? for keys, but this keyboard has 61 keys|could not find where its 61 keys/.test(asked[0]), "asked once, in plain words, to let Soul drive the select pins: " + JSON.stringify(asked[0]));
     ok(asked.length === 1 && /another chip holds fails that check/.test(asked[0]) && /Nothing is written .* until you press Finish/.test(asked[0]) && !/0x|PC\d|PA\d/.test(asked[0]), "the question says how pins are checked, and no codes or pin names");
-    ok(/3 select pins \(PC6 PC7 PC8\)/.test(note) && /sensor power switch \(PA8, kept on\)/.test(note), "wiring told in plain words, select pins and power switch found: " + note);
+    ok((board === "rydrive" ? /3 select pins \(PC6 PC7 PC8\)/ : /3 select pins \(PA1 PA4 PA5\)/).test(note) && /sensor power switch \(PA8, kept on\)/.test(note), "wiring told in plain words, select pins and power switch found: " + note);
     ok(/Soul drives after a safety check/.test(note), "the note says the select pins are driven after a safety check");
   } else ok(asked.length === 0, "no question about driving pins (enough places found with the weak pulls)");
   if (board === "rypower")
     ok(/column counter/i.test(note) && /sensor power switch \(PF7, kept on\)/.test(note), "wiring told in plain words, power switch found: " + note);
   else if (board === "keychron") ok(/shift register/i.test(note) && /held/i.test(note), "wiring told in plain words: " + note);
-  if (board !== "rydrive") ok(!/safety check/.test(note), "no driven select pins with the weak pulls enough");
+  if (!drives) ok(!/safety check/.test(note), "no driven select pins with the weak pulls enough");
   ok(notes.some((t) => /Trying each free pin|Watching|Looking/i.test(t)), `progress shown while the keyboard works (${notes.length} updates)`);
   ok(!/0x|undefined|NaN/.test(notes.join(" ")), "no codes or blanks in the progress text");
 

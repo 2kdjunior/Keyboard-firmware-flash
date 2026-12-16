@@ -103,8 +103,14 @@ static bool bit_of(const uint8_t *m, uint8_t p) { return (m[p / 8] >> (p % 8)) &
 static void bit_set(uint8_t *m, uint8_t p) { m[p / 8] |= (uint8_t)(1u << (p % 8)); }
 static uint8_t drive_pins(const fctx_t *f, const sw_wiring_t *w);
 
+static int own_channel(const fctx_t *f, uint8_t pin);
+
+// A drive-checked pin is driven push-pull; one with an ADC channel only away
+// from the level its resistor holds (at that level it keeps a weak pull and
+// stays watched: if it is a multiplexer output after all, the sensors show)
 static void set_level(fctx_t *f, uint8_t pin, bool level) {
-  if (bit_of(f->drv, pin))
+  if (bit_of(f->drv, pin) &&
+      (level != bit_of(f->nat, pin) || own_channel(f, pin) < 0))
     sw_hw_pin_mode(pin, level ? SW_MODE_HIGH : SW_MODE_LOW);
   else
     sw_hw_pin_mode(pin, level ? SW_MODE_PULL_UP : SW_MODE_PULL_DOWN);
@@ -140,12 +146,16 @@ static uint32_t live_mask(const fctx_t *f, const snap_t *s) {
   return m;
 }
 
-// Channels where a and b differ (liveness or level), except `skip`
+// Channels where a and b differ (liveness or level), except `skip` and
+// drive-checked pins' own (they rest near a rail: no sensor shows there
+// while pins are tried; measure() still reads them, in case one is a
+// multiplexer output after all)
 static uint32_t differ(const fctx_t *f, const snap_t *a, const snap_t *b,
                        int skip) {
   uint32_t m = 0;
   for (uint8_t c = 0; c < f->nch; c++) {
-    if (!f->obs[c] || c == skip)
+    if (!f->obs[c] || c == skip ||
+        (f->ch_pin[c] != SW_NONE && bit_of(f->drv, f->ch_pin[c])))
       continue;
     const bool da = dead(a->v[c]), db = dead(b->v[c]);
     const int d = (int)a->v[c] - (int)b->v[c];
@@ -170,22 +180,31 @@ static void pulse(fctx_t *f, uint8_t pin, uint32_t n) {
   }
 }
 
-// Every live input (but the pin's own) moved the same way by about the
-// same amount, well past the noise: a supply or reference change
+// Every sensor (an input well inside the rails, not the pin's own) moved the
+// same way by about the same amount, well past the noise, and no input came
+// to life or died: a supply or reference change. Inputs near a rail that
+// are not dead (a line held low, one another chip toggles) are no sensors
+// and don't count.
 static bool uniform_shift(const fctx_t *f, const snap_t *a, const snap_t *b,
                           uint32_t eff, int own) {
-  uint32_t live = live_mask(f, a);
-  if (own >= 0)
-    live &= ~(1u << own);
-  if (eff != live)
+  uint32_t sens = 0;
+  for (uint8_t c = 0; c < f->nch; c++) {
+    if (!((eff >> c) & 1))
+      continue;
+    if (dead(a->v[c]) != dead(b->v[c]))
+      return false;
+  }
+  for (uint8_t c = 0; c < f->nch; c++)
+    if (f->obs[c] && c != own && a->v[c] > SW_POWER_AWAKE &&
+        a->v[c] < SW_ADC_MAX - SW_POWER_AWAKE)
+      sens |= 1u << c;
+  if ((eff & sens) != sens)
     return false;
   int n = 0, lo = 1 << 20, hi = -(1 << 20);
   long sum = 0;
   for (uint8_t c = 0; c < f->nch; c++) {
-    if (!((eff >> c) & 1))
+    if (!((sens >> c) & 1))
       continue;
-    if (dead(b->v[c]))
-      return false;
     const int d = (int)b->v[c] - (int)a->v[c];
     lo = d < lo ? d : lo;
     hi = d > hi ? d : hi;
@@ -664,8 +683,11 @@ static uint32_t measure(fctx_t *f, sw_wiring_t *w, uint32_t *inputs_live) {
   }
   sw_progress.phase = phase;
   const bool selects = n > w->src.ninputs;
+  // An input counts if it changes with the selects and reads well inside
+  // the rails somewhere (a line held near a rail is no sensor)
   for (uint8_t i = 0; i < w->src.ninputs; i++)
-    if (hi[i] >= lo[i] && (!selects || hi[i] - lo[i] > f->thr))
+    if (hi[i] >= lo[i] && (!selects || hi[i] - lo[i] > f->thr) &&
+        hi[i] > SW_POWER_AWAKE && lo[i] < SW_ADC_MAX - SW_POWER_AWAKE)
       *inputs_live |= 1u << (f->spi ? (w->src.ch[i] >> 4) * 16 +
                                          (w->src.ch[i] & 15)
                                    : w->src.ch[i]);
@@ -926,18 +948,33 @@ uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep) {
       f->cand[f->ncand++] = p;
     }
   }
+  // 1a. An input that something drives and that jumps about at rest (another
+  // chip toggles it) is no sensor: it is not watched
+  for (uint8_t c = 0; c < f->nch; c++) {
+    const uint8_t p = f->ch_pin[c];
+    if (!f->obs[c] || bit_of(f->floating, p))
+      continue;
+    uint16_t lo = 0xFFFF, hi = 0;
+    for (uint8_t i = 0; i < 32; i++) {
+      const uint16_t v = sw_hw_adc(c);
+      lo = v < lo ? v : lo;
+      hi = v > hi ? v : hi;
+    }
+    if (hi - lo > 2 * SW_QUIET_SPREAD)
+      f->obs[c] = false;
+  }
   // 1b. Pins a resistor holds (the weak pulls lose to it), when the owner
   // allows driving: each must follow a ~1 us push-pull drive both ways
-  // first. Inputs that read a sensor are never driven.
+  // first. Inputs that read a sensor are never driven: a pin with an ADC
+  // channel only if, with the sensor power on, it reads quietly near a rail
+  // floating and with both weak pulls (a sensor or a selected multiplexer
+  // output reads between the rails, an unselected one floats) and its own
+  // channel follows the drive (sw_drive_ok).
   if (sw_find_drive) {
     for (uint8_t p = 0; p < SW_MAX_PINS && f->ncand < SW_MAX_PINS; p++) {
       sw_progress.pin = p;
       sw_hw_poll();
       if (!sw_hw_pin_usable(p) || p == f->power || bit_of(rep->floating, p))
-        continue;
-      // Never a pin with an ADC channel: it may be a multiplexer output
-      // that reads a rail only while an empty channel is selected
-      if (own_channel(f, p) >= 0)
         continue;
       if (!sw_drive_ok(p))
         continue;

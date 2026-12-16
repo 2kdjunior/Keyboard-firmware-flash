@@ -169,6 +169,9 @@ typedef struct {
   // The board cannot be learnt this way: only check that the finder stays
   // safe and does not reach every key
   bool short_of_keys;
+  // Nothing else drives a pin the finder may drive-test (a pin something
+  // drives is refused before any drive: no brief fight at all)
+  bool no_fights;
 } expect_t;
 
 static void run(const expect_t *e) {
@@ -221,8 +224,9 @@ static void run(const expect_t *e) {
   CHECK(!(w.src.flags & SW_SRCF_DRIVEN) == !e->drive,
         "source flags %02X (drive %d)", w.src.flags, e->drive);
   if (e->drive) {
-    CHECK(w.nstages && w.stage[0].npins == 3, "select stage of %u pins",
-          w.nstages ? w.stage[0].npins : 0);
+    CHECK(!w.nstages || w.stage[0].kind != SW_STAGE_BINARY ||
+              w.stage[0].npins == 3,
+          "select stage of %u pins", w.nstages ? w.stage[0].npins : 0);
     printf("  drive-tested pins in use %u, %d drive tests, %d brief fights\n",
            rep.ndriven, tests, fights);
     CHECK(rep.ndriven > 0 && tests > 0, "%u driven pins, %d drive tests",
@@ -278,6 +282,7 @@ static void run(const expect_t *e) {
           fights);
   else
     printf("  all told: %d drive tests, %d brief fights\n", tests, fights);
+  CHECK(!e->no_fights || fights == 0, "%d brief fights", fights);
   // The scan proves a drive-tested plan by drive tests at every power-up
   CHECK(!(w.src.flags & SW_SRCF_DRIVEN) || tests > 0, "never drive-tested");
 }
@@ -285,22 +290,36 @@ static void run(const expect_t *e) {
 int main(void) {
   srand(7);
   const expect_t cases[] = {
-      {&board_ry, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1, false, false},
-      {&board_rypower, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 1, 1, false, false},
-      {&board_v2, {SW_STAGE_BINARY, 0, 0}, 0, 9, false, false},
-      {&board_keychron, {SW_STAGE_SHIFT, 0, 0}, 1, 6, false, false},
-      {&board_v1, {SW_STAGE_ONE_HOT, 0, 0}, 0, 5, false, false},
-      {&board_woot80, {SW_STAGE_BINARY, 0, 0}, 6, 6, false, false},
-      {&board_bank, {SW_STAGE_ONE_HOT, SW_STAGE_BINARY, 0}, 0, 1, false, false},
-      {&board_noreset, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1, false, false},
-      {&board_nuphy, {SW_STAGE_BINARY, 0, 0}, 0, 12, false, false},
-      {&board_he16, {SW_STAGE_BINARY, 0, 0}, 0, 2, false, false},
+      {&board_ry, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1, false, false, false},
+      {&board_rypower, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 1, 1, false, false, false},
+      {&board_v2, {SW_STAGE_BINARY, 0, 0}, 0, 9, false, false, false},
+      {&board_keychron, {SW_STAGE_SHIFT, 0, 0}, 1, 6, false, false, false},
+      {&board_v1, {SW_STAGE_ONE_HOT, 0, 0}, 0, 5, false, false, false},
+      {&board_woot80, {SW_STAGE_BINARY, 0, 0}, 6, 6, false, false, false},
+      {&board_bank, {SW_STAGE_ONE_HOT, SW_STAGE_BINARY, 0}, 0, 1, false, false, false},
+      {&board_noreset, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1, false, false, false},
+      {&board_nuphy, {SW_STAGE_BINARY, 0, 0}, 0, 12, false, false, false},
+      {&board_he16, {SW_STAGE_BINARY, 0, 0}, 0, 2, false, false, false},
       // Attack Shark X68 HE: the select pins only move push-pull. With the
       // weak pulls alone the finder must not get there (nor drive anything)
-      {&board_rydrive, {0, 0, 0}, 0, 0, false, true},
+      {&board_rydrive, {0, 0, 0}, 0, 0, false, true, false},
       // ... allowed to drive drive-tested pins: PA8 power (weak hold), one
       // 8:1 select PC6..PC8 over nine inputs
-      {&board_rydrive, {SW_STAGE_BINARY, 0, 0}, 1, 9, true, false},
+      {&board_rydrive, {SW_STAGE_BINARY, 0, 0}, 1, 9, true, false, false},
+      // The X68 HE as its latest report suggests: the select on ADC pins
+      // PA1 PA4 PA5 held low by resistors, PC6..PC13 held but unconnected,
+      // PA0 PA3 PC3 toggled by another chip (never driven: they are not
+      // quiet). Weak pulls: one select position (9 sites) only
+      {&board_rydriveadc, {0, 0, 0}, 0, 0, false, true, false},
+      {&board_rydriveadc, {SW_STAGE_BINARY, 0, 0}, 1, 9, true, false, true},
+      // ... with one multiplexer output resting on a grounded channel: it
+      // passes the drive check but must end up an input, not a select
+      {&board_rymuxgnd, {SW_STAGE_BINARY, 0, 0}, 1, 9, true, false, true},
+      // A counter whose reset and clock are ADC pins held low by resistors:
+      // found only when driving is allowed
+      {&board_rycountadc, {0, 0, 0}, 0, 0, false, true, false},
+      {&board_rycountadc, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1, true,
+       false, false},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     run(&cases[i]);

@@ -328,13 +328,57 @@ uint32_t sw_settle_us(const sw_wiring_t *w, const sw_stage_t *s) {
   return s->settle_us;
 }
 
+uint8_t sw_pin_channel(uint8_t pin) {
+  for (uint8_t c = 0; c < sw_hw_adc_channels(); c++)
+    if (sw_hw_adc_pin(c) == pin)
+      return c;
+  return SW_NONE;
+}
+
+// Floating, then with the weak pull-up, then the pull-down: 8 readings each
+// within SW_QUIET_SPREAD of each other and SW_QUIET_RAIL of the `high` rail
+static bool sw_quiet(uint8_t pin, uint8_t ch, bool high) {
+  static const uint8_t modes[3] = {SW_MODE_FLOAT, SW_MODE_PULL_UP,
+                                   SW_MODE_PULL_DOWN};
+  bool ok = true;
+  for (uint8_t m = 0; m < 3 && ok; m++) {
+    sw_hw_pin_mode(pin, modes[m]);
+    sw_hw_delay_us(30);
+    uint16_t lo = 0xFFFF, hi = 0;
+    for (uint8_t i = 0; i < 8; i++) {
+      const uint16_t v = sw_hw_adc(ch);
+      lo = v < lo ? v : lo;
+      hi = v > hi ? v : hi;
+    }
+    ok = hi - lo <= SW_QUIET_SPREAD &&
+         (high ? lo >= SW_ADC_MAX - SW_QUIET_RAIL : hi <= SW_QUIET_RAIL);
+  }
+  sw_hw_pin_mode(pin, SW_MODE_FLOAT);
+  return ok;
+}
+
+// Driven at `level`, its own channel reads within a quarter of the scale of
+// that rail (a resistor holds it, nothing as strong as the pin)
+static bool sw_drive_reads(uint8_t pin, uint8_t ch, bool level) {
+  const uint16_t v = sw_hw_drive_adc(pin, level, ch);
+  return v != SW_DRIVE_ADC_NO &&
+         (level ? v >= SW_ADC_MAX - SW_ADC_MAX / 4 : v <= SW_ADC_MAX / 4);
+}
+
 bool sw_drive_ok(uint8_t pin) {
   if (!sw_hw_pin_usable(pin))
     return false;
   sw_hw_pin_mode(pin, SW_MODE_FLOAT);
   sw_hw_delay_us(5);
   const bool nat = sw_hw_pin_read(pin);
-  return sw_hw_drive_test(pin, !nat) && sw_hw_drive_test(pin, nat);
+  // A pin with an ADC channel: quiet near its rail before anything drives it
+  const uint8_t ch = sw_pin_channel(pin);
+  if (ch != SW_NONE && !sw_quiet(pin, ch, nat))
+    return false;
+  if (!sw_hw_drive_test(pin, !nat) || !sw_hw_drive_test(pin, nat))
+    return false;
+  return ch == SW_NONE ||
+         (sw_drive_reads(pin, ch, !nat) && sw_drive_reads(pin, ch, nat));
 }
 
 uint8_t sw_prove(const sw_wiring_t *w) {

@@ -28,6 +28,7 @@
 #define sw_hw_poll fk_poll
 #define sw_hw_find_ram fk_find_ram
 #define sw_hw_drive_test fk_drive_test
+#define sw_hw_drive_adc fk_drive_adc
 #include "../../../tests/finder/fake.c"
 #undef sw_hw_pin_mode
 #undef sw_hw_pin_write
@@ -40,6 +41,7 @@
 #undef sw_hw_poll
 #undef sw_hw_find_ram
 #undef sw_hw_drive_test
+#undef sw_hw_drive_adc
 
 #include "sa_universal_board.h"
 
@@ -54,6 +56,41 @@ uint16_t sa_hw_adc(uint8_t channel) { return fk_adc(channel); }
 void sa_hw_delay_us(uint32_t us) { fk_delay_us(us); }
 bool sa_hw_drive_test(uint8_t pin, bool level) {
   return fk_drive_test(pin, level);
+}
+// Pins driven together for a moment (each a drive test: a pin something
+// else drives is a brief fight); the channels sampled only if all followed
+uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
+                           uint32_t settle_us, const uint8_t *ch, uint8_t nch,
+                           uint8_t samples, uint16_t *avg) {
+  if (npins == 0 || npins > 4 || settle_us > 100 || samples == 0)
+    return 0;
+  for (uint8_t i = 0; i < npins; i++) {
+    if (!board->usable(pins[i]))
+      forbidden++;
+    drive_tests++;
+    brief_fights += board->drive(pins[i]) >= 0;
+    pin_mode[pins[i]] = (levels >> i) & 1 ? SW_MODE_HIGH : SW_MODE_LOW;
+    board->changed();
+  }
+  now_us += 1;
+  uint8_t ok = 0;
+  for (uint8_t i = 0; i < npins; i++)
+    if (mcu_level(pins[i]) == ((levels >> i) & 1))
+      ok |= (uint8_t)(1u << i);
+  if (ok == (1u << npins) - 1) {
+    now_us += settle_us;
+    for (uint8_t c = 0; c < nch; c++) {
+      uint32_t sum = 0;
+      for (uint8_t s = 0; s < samples; s++)
+        sum += fk_adc(ch[c]);
+      avg[c] = (uint16_t)(sum / samples);
+    }
+  }
+  for (uint8_t i = 0; i < npins; i++) {
+    pin_mode[pins[i]] = SW_MODE_FLOAT;
+    board->changed();
+  }
+  return ok;
 }
 
 const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)ub_page; }
@@ -100,7 +137,8 @@ void sa_hw_finder_poll(void) {
 const board_t *const ub_boards[] = {
     &board_ry,     &board_v2,   &board_keychron, &board_v1,  &board_woot80,
     &board_bank,   &board_noreset, &board_nuphy, &board_he16, &board_rypower,
-    &board_rydrive, NULL};
+    &board_rydrive, &board_rydriveadc, &board_rycountadc,
+    &board_rymuxgnd, NULL};
 
 const board_t *ub_board(const char *name) {
   for (int i = 0; ub_boards[i]; i++)

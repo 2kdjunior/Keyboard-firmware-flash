@@ -87,6 +87,37 @@ bool sa_hw_drive_test(uint8_t p, bool lv) {
   return follows;
 }
 
+// Pins driven together for a moment, channels sampled if all followed
+uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
+                           uint32_t settle_us, const uint8_t *ch, uint8_t nch,
+                           uint8_t samples, uint16_t *avg) {
+  if (npins == 0 || npins > 4 || settle_us > 100 || samples == 0)
+    return 0;
+  uint8_t ok = 0;
+  for (uint8_t i = 0; i < npins; i++) {
+    const bool lv = (levels >> i) & 1;
+    if (forbidden_pin(pins[i]))
+      forbidden++;
+    drive_tests++;
+    brief_fights += ext[pins[i]] >= 0;
+    if (ext[pins[i]] < 0 || ext[pins[i]] == (int)lv)
+      ok |= (uint8_t)(1u << i);
+    pin_mode[pins[i]] = lv ? SA_MODE_HIGH : SA_MODE_LOW;
+  }
+  model->changed();
+  if (ok == (1u << npins) - 1)
+    for (uint8_t c = 0; c < nch; c++) {
+      uint32_t sum = 0;
+      for (uint8_t s = 0; s < samples; s++)
+        sum += model->adc(ch[c]);
+      avg[c] = (uint16_t)(sum / samples);
+    }
+  for (uint8_t i = 0; i < npins; i++)
+    pin_mode[pins[i]] = SA_MODE_FLOAT;
+  model->changed();
+  return ok;
+}
+
 uint16_t sa_hw_adc(uint8_t ch) { return model->adc(ch); }
 void sa_hw_delay_us(uint32_t us) { now_us += us; }
 const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)page; }
