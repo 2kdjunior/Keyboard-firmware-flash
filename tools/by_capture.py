@@ -14,7 +14,10 @@ them for devices already plugged in when the capture starts). Interrupt
 transfers and HID SET_REPORT / GET_REPORT control transfers are printed, one
 line each: time, direction, endpoint or request, the bytes in hex.
 
-Reads only: it never talks to a USB device.
+Reads only: it never talks to a USB device. To rebuild the firmware an updater
+wrote (MadLions, RongYuan, NuPhy, Wooting, ROM DFU, or a guess for unknown
+protocols), use "Read a USB recording" in the app (app/usbcap.mjs), which reads
+the same files the same way; docs/GET-STOCK-FIRMWARE.md.
 
 This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU General Public License as published by the Free Software

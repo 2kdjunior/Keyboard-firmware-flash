@@ -18,6 +18,7 @@
       "preload.js",
       "catcher.js",
       "watcher.js",
+      "updwatch.js",
       "web/**/*",
       "package.json"
     ],

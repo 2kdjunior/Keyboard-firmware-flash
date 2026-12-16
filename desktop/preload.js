@@ -10,6 +10,10 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   saveFirmware: (kind, name, bytes) => ipcRenderer.invoke("save-firmware", kind, name, bytes),
   openCatcher: (url) => ipcRenderer.invoke("open-catcher", url),
   onCatcher: (cb) => ipcRenderer.on("catcher", (e, msg) => cb(msg)),
+  // Updater watcher: start (with an extra folder or null), stop, pick a folder; news as "updwatch"
+  watchUpdater: (on, extra = null) => ipcRenderer.invoke(on ? "updwatch-start" : "updwatch-stop", typeof extra === "string" ? extra : null),
+  pickUpdaterFolder: () => ipcRenderer.invoke("updwatch-pick"),
+  onUpdWatch: (cb) => ipcRenderer.on("updwatch", (e, msg) => cb(msg)),
   readSaved: (file) => ipcRenderer.invoke("read-saved", file),
   showFolder: (folder) => ipcRenderer.invoke("show-folder", folder),
   installRecoveryDriver: () => ipcRenderer.invoke("install-recovery-driver"),
