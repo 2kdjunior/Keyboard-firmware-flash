@@ -244,6 +244,9 @@ int main(void) {
   srand(11);
   static const expect_t cases[] = {
       {"ry", {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1},
+      // Sensors, multiplexer and counter on a supply PF7 switches through a
+      // transistor (Attack Shark X68 HE): a weak hold, never driven
+      {"rypower", {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 1, 1},
       {"v2", {SW_STAGE_BINARY, 0, 0}, 0, 9},
       {"keychron", {SW_STAGE_SHIFT, 0, 0}, 1, 6},
       {"v1", {SW_STAGE_ONE_HOT, 0, 0}, 0, 5},

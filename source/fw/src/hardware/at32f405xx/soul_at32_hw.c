@@ -25,12 +25,19 @@
 #include "soul_vendor.h"
 #endif
 
-static gpio_type *const sa_ports[4] = {GPIOA, GPIOB, GPIOC, GPIOD};
+// Ports A..D and F (the AT32F405 has no port E; F holds the crystal on
+// PF0 / PF1 and, on RongYuan boards, a sensor power switch on PF4..PF7)
+static gpio_type *const sa_ports[8] = {GPIOA, GPIOB, GPIOC, GPIOD, GPIOD, GPIOF, GPIOF, GPIOF};
 
-static gpio_type *sa_port(uint8_t pin) { return sa_ports[(pin / 16) & 3]; }
+static gpio_type *sa_port(uint8_t pin) { return sa_ports[(pin / 16) & 7]; }
 
 void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   gpio_type *gpio = sa_port(pin);
+  // Ports D and F are clocked on first use (A..C are on from the start)
+  if (gpio == GPIOD)
+    crm_periph_clock_enable(CRM_GPIOD_PERIPH_CLOCK, TRUE);
+  else if (gpio == GPIOF)
+    crm_periph_clock_enable(CRM_GPIOF_PERIPH_CLOCK, TRUE);
   const uint32_t n = pin % 16;
   const uint16_t bit = (uint16_t)(1u << n);
   // Level first, so an output never starts at the wrong level

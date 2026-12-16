@@ -245,6 +245,7 @@ int main(void) {
   srand(7);
   const expect_t cases[] = {
       {&board_ry, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1},
+      {&board_rypower, {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 1, 1},
       {&board_v2, {SW_STAGE_BINARY, 0, 0}, 0, 9},
       {&board_keychron, {SW_STAGE_SHIFT, 0, 0}, 1, 6},
       {&board_v1, {SW_STAGE_ONE_HOT, 0, 0}, 0, 5},

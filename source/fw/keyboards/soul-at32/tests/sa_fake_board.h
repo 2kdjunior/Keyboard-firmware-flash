@@ -15,8 +15,8 @@ typedef struct {
   uint16_t (*adc)(uint8_t ch);
 } model_t;
 
-extern uint8_t pin_mode[80];
-extern int ext[80];
+extern uint8_t pin_mode[96];
+extern int ext[96];
 extern int contention, forbidden, commits;
 extern uint8_t page[SA_PAGE_SIZE], wire_page[SA_PAGE_SIZE];
 extern int finder_polls;

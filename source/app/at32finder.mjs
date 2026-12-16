@@ -52,6 +52,8 @@ export class At32Finder {
     const r = await this.kb.cmd(CMD.INFO);
     const usable = [];
     for (let p = 0; p < 80; p++) if (r[9 + (p >> 3)] & (1 << (p & 7))) usable.push(p);
+    // PF0..PF7 (Soul AT32 1.7+; older ones leave byte 24 at 0)
+    for (let p = 80; p < 88; p++) if (r[24] & (1 << (p - 80))) usable.push(p);
     return {
       version: r[1], state: r[2], usbPort: r[3], crystal: !!r[4], maxKeys: r[5], numKeys: r[6],
       flashKb: u16(r, 7), usable, maxSites: u16(r, 19),

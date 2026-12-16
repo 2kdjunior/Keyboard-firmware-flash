@@ -98,3 +98,37 @@ commands, weak pulls only, nothing written). The text file lists which pins
 float, which are driven, every ADC input, and what each pin does to them, so a
 board the finder can't learn (first case: Attack Shark X68 HE) can be worked
 out and the finder taught. Page test: at32_ui 27.
+
+## 2.15.4: Soul AT32 1.7, the sensor power switch
+
+First hardware run (Attack Shark X68 HE, RongYuan RY5088): Soul AT32 ran, but
+both finders said the sensors never read a sensible value. The finder report
+showed why: every sensor input read 47-106 of 4095 and 30 chip pins were held
+at ground. The sensors, multiplexer and column counter sit on a supply that a
+pin switches on (as on the FUN60 Ultra reference design, PF7), and Soul never
+switched it on. Port F was also off limits to Soul.
+
+- Soul AT32 may now use PF4-PF7 (never PF0/PF1, crystal, or PF11, BOOT0).
+  INFO byte 24 = usable PF0-PF7.
+- Universal finder step 0, sensor power: when no input reads inside the
+  rails and at least 3 inputs something drives sit near ground, every usable
+  pin is given its weak pull each way for 2 ms. The pin that wakes the most
+  inputs (more freed pins break a tie) keeps its pull.
+- It becomes a weak hold of the scan: SOULWIRE byte 110 (was reserved, 0 in
+  old blocks) = hold_weak, bit i = hold i keeps its weak pull for good and is
+  never driven push-pull, so it needs no proof (the switch may sit behind a
+  transistor and not float). sw_prepare and the commit check put weak holds
+  on first and wait 2 ms, then prove the other pins (they are only free once
+  the chips have power). Program text: "the sensor power switch (PF7, kept
+  on)".
+- Finder report: every usable pin (driven ones too) is now held both ways,
+  not only floating pins.
+- Tests: pretend board "rypower" (ry behind a PF7 switch through a
+  transistor base, unpowered pins clamped, PB1 floating, USB on the HS pair);
+  pretend chips have PF4-PF7 unconnected. finder 1059, sa_host_test 334,
+  sa_universal 712, at32_wire_ui (keychron + BOARD=rypower), at32_ui 27,
+  probe_ui 33, casefree_ui 82, RongYuan emulator 82, MadLions V2 49.
+- Limit: if the board pulls the switch off with a strong resistor (under
+  ~40 kOhm), the weak pull can't win and the finder still fails; the finder
+  report shows that case.
+- NuPhy build unchanged (still 2.09.1).

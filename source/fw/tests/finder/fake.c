@@ -60,8 +60,10 @@ static int wobble(void) {
 //--------------------------------------------------------------------+
 
 void sw_hw_pin_mode(uint8_t p, uint8_t mode) {
-  if (!board->usable(p))
+  if (!board->usable(p)) {
     forbidden++;
+    if (getenv("FAKE_DEBUG")) fprintf(stderr, "forbidden mode pin %u\n", p);
+  }
   if ((mode == SW_MODE_LOW || mode == SW_MODE_HIGH) && board->drive(p) >= 0)
     contention++;
   pin_mode[p] = mode;
@@ -137,8 +139,11 @@ static bool in_list(uint8_t p, const uint8_t *l, int n) {
   return false;
 }
 
-// Ports A..E exist on every pretend chip
-static bool port_ok(uint8_t p) { return p < P(F, 0); }
+// Ports A..E exist on every pretend chip, and PF4..PF7 (an AT32F405 has
+// them; Soul AT32 may use them): unconnected unless the board says so
+static bool port_ok(uint8_t p) {
+  return p < P(F, 0) || (p >= P(F, 4) && p <= P(F, 7));
+}
 
 // Sensor rest offsets: every sensor a little different
 static int offset(int a, int b) { return ((a * 7 + b * 13) % 40) * 3 - 60; }
@@ -185,6 +190,55 @@ static void ry_reset(void) {
 
 const board_t board_ry = {"ry", ry_usable, ry_drive, ry_changed, ry_reset,
                           16, f4_adc, 14 * 8};
+
+//--------------------------------------------------------------------+
+// rypower: the ry board with its sensors, 4051 and counter on a supply
+// switched by PF7 through a transistor (Attack Shark X68 HE, as its finder
+// report shows). The switch pin does not float: the transistor's base holds
+// it near 0.7 V, yet the weak pull-up turns the supply on. Pushing it would
+// be contention. Supply off: the unpowered chips clamp their pins to ground
+// and every sensor input reads 50..110; PB1 floats (as on the real board).
+//--------------------------------------------------------------------+
+static const uint8_t rp_clamped[] = {
+    P(A, 0), P(A, 1), P(A, 2), P(A, 3), P(A, 4),  P(A, 5),  P(A, 6),  P(A, 7),
+    P(A, 8), P(A, 10), P(B, 0), P(B, 11), P(B, 13), P(C, 0), P(C, 1), P(C, 2),
+    P(C, 3), P(C, 4), P(C, 5), P(C, 6), P(C, 7),  P(C, 8),  P(C, 9),  P(C, 10),
+    P(C, 11), P(C, 12), P(C, 13)};
+
+static bool rp_on(void) {
+  return pin_mode[P(F, 7)] == SW_MODE_PULL_UP || pin_mode[P(F, 7)] == SW_MODE_HIGH;
+}
+
+// USB on the high-speed pair PB14 / PB15 (8 kHz boards): PA11 / PA12 are free
+static bool rp_usable(uint8_t p) {
+  if (p == P(A, 11) || p == P(A, 12))
+    return true;
+  return ry_usable(p);
+}
+
+static int rp_drive(uint8_t p) {
+  if (p == P(F, 7))
+    return 870; // transistor base: about 0.7 V whatever the pull
+  if (rp_on())
+    return ry_drive(p);
+  if (p == P(D, 2))
+    return 4095;
+  if (in_list(p, rp_clamped, sizeof(rp_clamped)))
+    return 50 + (p * 7) % 60;
+  return -1;
+}
+
+static void rp_changed(void) {
+  if (!rp_on()) { // no supply: the counter forgets
+    ry_count = 0;
+    ry_clk_last = 0;
+    return;
+  }
+  ry_changed();
+}
+
+const board_t board_rypower = {"rypower", rp_usable, rp_drive, rp_changed,
+                               ry_reset, 16, f4_adc, 14 * 8};
 
 //--------------------------------------------------------------------+
 // noreset: the same with the reset not reachable, random phase

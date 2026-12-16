@@ -1,5 +1,6 @@
 /*
- * The universal finder's pretend boards (fw/tests/finder/fake.c: RongYuan,
+ * The universal finder's pretend boards (fw/tests/finder/fake.c: RongYuan
+ * (also behind a switched sensor supply),
  * MadLions V1 / V2, Keychron 74HC164, Wooting 80HE, bank select, a counter
  * without reset, NuPhy, libhmk he16) as AT32F405 keyboards for Soul AT32
  * (src/soul_at32.c, include/soul_at32_hw.h). Used by sa_universal_test.c and
@@ -92,7 +93,8 @@ void sa_hw_finder_poll(void) {
 
 const board_t *const ub_boards[] = {
     &board_ry,     &board_v2,   &board_keychron, &board_v1,  &board_woot80,
-    &board_bank,   &board_noreset, &board_nuphy, &board_he16, NULL};
+    &board_bank,   &board_noreset, &board_nuphy, &board_he16, &board_rypower,
+    NULL};
 
 const board_t *ub_board(const char *name) {
   for (int i = 0; ub_boards[i]; i++)
@@ -121,7 +123,7 @@ void ub_power_cycle(void) {
 // board profile in the program would send (SCAN op 5)
 void ub_forbidden_mask(uint8_t mask[14]) {
   memset(mask, 0, 14);
-  for (uint8_t p = 0; p < 64; p++)
+  for (uint8_t p = 0; p < SW_MAX_PINS; p++)
     if (!board->usable(p))
       mask[p / 8] |= (uint8_t)(1u << (p % 8));
 }

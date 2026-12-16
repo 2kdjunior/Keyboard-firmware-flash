@@ -99,6 +99,10 @@ static bool sa_pin_usable(uint8_t pin) {
     return n != 14 && n != 15;
   case 3:
     return n == 2;
+  case 5:
+    // PF4..PF7: a RongYuan board's sensor power switch sits here (PF7 on the
+    // FUN60 Ultra). Never PF0 / PF1 (crystal) or PF11 (BOOT0)
+    return n >= 4 && n <= 7;
   default:
     return false;
   }
@@ -112,14 +116,14 @@ static int sa_adc_channel_of(uint8_t pin) {
 }
 
 // Pins that have just proved nothing else drives them (followed both pulls)
-static uint8_t sa_proven[80 / 8];
+static uint8_t sa_proven[96 / 8];
 
 static bool sa_is_proven(uint8_t pin) {
-  return pin < 80 && (sa_proven[pin / 8] >> (pin % 8)) & 1;
+  return pin < 96 && (sa_proven[pin / 8] >> (pin % 8)) & 1;
 }
 
 static void sa_set_proven(uint8_t pin, bool on) {
-  if (pin >= 80)
+  if (pin >= 96)
     return;
   if (on)
     sa_proven[pin / 8] |= (uint8_t)(1u << (pin % 8));
@@ -472,6 +476,8 @@ bool sw_hw_pin_usable(uint8_t pin) {
     return !((n == 14 || n == 15) && sa_hw_lext());
   case 3:
     return n == 2;
+  case 5:
+    return n >= 4 && n <= 7;
   default:
     return false;
   }
@@ -899,8 +905,9 @@ static uint8_t sa_wire_commit(uint8_t *detail) {
   if (r == SA_OK) {
     uint8_t pins[SW_MAX_CONTROL];
     const uint32_t n = sw_control_pins(&sw_work, pins);
+    sw_power_on(&sw_work); // a sensor supply first: it frees the other pins
     for (uint32_t i = 0; i < n && r == SA_OK; i++)
-      if (!(sw_probe(pins[i]) & 4))
+      if (!sw_weak_hold(&sw_work, pins[i]) && !(sw_probe(pins[i]) & 4))
         r = SA_E_PROOF;
   }
   // The SOULWIRE page first: the wiring block that points at it last
@@ -941,6 +948,11 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
       if (sa_pin_usable(p))
         out[9 + p / 8] |= (uint8_t)(1u << (p % 8));
     put16(&out[19], SA_MAX_SITES);
+    // [24] usable pins PF0..PF7 (ids 80..87), same bit order
+    out[24] = 0;
+    for (uint8_t p = 80; p < 88; p++)
+      if (sa_pin_usable(p))
+        out[24] |= (uint8_t)(1u << (p - 80));
     // [21] which updater Soul sits behind (soul_vendor.h SOUL_VENDOR_*)
     out[21] = sa_hw_vendor();
     // [22] the universal finder (SCAN ops 5..9, BOARD ops 4..5): SOULWIRE

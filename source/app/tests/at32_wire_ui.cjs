@@ -5,7 +5,9 @@
 // firmware code in sa_ubridge: soul_at32.c + soul_finder.c + soul_wiring.c),
 // the same press-each-key steps follow, and the keyboard restarts scanning
 // from its SOULWIRE page.
-// usage: node at32_wire_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
+// BOARD=rypower: a RongYuan board whose sensors, multiplexer and counter sit
+// on a supply PF7 switches (Attack Shark X68 HE): found and kept on.
+// usage: [BOARD=rypower] node at32_wire_ui.cjs   (app on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const { spawn, execFileSync } = require("node:child_process");
 const path = require("node:path");
@@ -84,7 +86,8 @@ const mock = () => {
 (async () => {
   const ok = (c, m) => { if (!c) { console.log("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
   const br = bridge();
-  ok(/^OK keychron/.test(await br.line("M keychron")), "pretend Keychron-style board with Soul AT32, not set up");
+  const board = process.env.BOARD || "keychron";
+  ok(new RegExp("^OK " + board).test(await br.line("M " + board)), `pretend ${board} board with Soul AT32, not set up`);
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1180, height: 1000 } });
   const errs = [];
@@ -106,7 +109,9 @@ const mock = () => {
   await p.waitForFunction(() => /Press/.test(document.querySelector("#fask").textContent), null, { timeout: 120000 });
   const note = await p.textContent("#fnote");
   ok(/does not know, so the keyboard worked it out itself/.test(note), "falls back to the finder in the keyboard, says so plainly");
-  ok(/shift register/i.test(note) && /held/i.test(note), "wiring told in plain words: " + note);
+  if (board === "rypower")
+    ok(/column counter/i.test(note) && /sensor power switch \(PF7, kept on\)/.test(note), "wiring told in plain words, power switch found: " + note);
+  else ok(/shift register/i.test(note) && /held/i.test(note), "wiring told in plain words: " + note);
   ok(notes.some((t) => /Trying each free pin|Watching|Looking/i.test(t)), `progress shown while the keyboard works (${notes.length} updates)`);
   ok(!/0x|undefined|NaN/.test(notes.join(" ")), "no codes or blanks in the progress text");
 
@@ -138,7 +143,7 @@ const mock = () => {
   ok(v1[3] > v0[3] + 400 && Math.abs(v1[4] - v0[4]) < 40, `the fourth key reads deeper when pressed (${v0[3]} -> ${v1[3]})`);
   const s = (await br.line("S")).split(" ");
   ok(s[1] === "0" && s[2] === "0", `never drove a driven pin or an off-limits pin (${s.slice(1).join(" ")})`);
-  await (await p.$("#home")).screenshot({ path: "/tmp/ui-at32-wire-setup.png" });
+  await (await p.$("#home")).screenshot({ path: `/tmp/ui-at32-wire-setup-${board}.png` });
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
   await b.close();
   br.close();

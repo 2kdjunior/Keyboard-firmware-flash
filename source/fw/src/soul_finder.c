@@ -93,6 +93,7 @@ typedef struct {
   uint8_t spi_pins[2][3], spi_cs;
   uint8_t floating[SW_MAX_PINS / 8];
   uint32_t snaps;
+  uint8_t power, power_level; // sensor power switch held on (SW_NONE: none)
 } fctx_t;
 
 static void set_level(fctx_t *f, uint8_t pin, bool level) {
@@ -524,6 +525,13 @@ static void build(const fctx_t *f, const plan_t *pl, sw_wiring_t *w,
   w->nhold = pl->nhold;
   memcpy(w->hold_pin, pl->hold, pl->nhold);
   w->hold_level = pl->hold_level;
+  // The sensor power switch is held on like any other hold
+  w->hold_weak = 0;
+  if (f->power != SW_NONE && w->nhold < SW_MAX_HOLD) {
+    w->hold_level |= (uint8_t)(f->power_level << w->nhold);
+    w->hold_weak |= (uint8_t)(1u << w->nhold);
+    w->hold_pin[w->nhold++] = f->power;
+  }
   w->src.kind = f->spi ? SW_SRC_SPI_ADS795X : SW_SRC_ADC;
   w->src.ref_ch = SW_NONE;
   memset(w->src.spi, SW_NONE, sizeof(w->src.spi));
@@ -635,7 +643,8 @@ static bool find_spi(fctx_t *f) {
     // high and is driven while it is low is a data-out behind a chip select.
     sw_hw_pin_mode(cs, SW_MODE_PULL_UP);
     for (uint8_t p = 0; p < SW_MAX_PINS; p++)
-      follows_high[p] = p != cs && sw_hw_pin_usable(p) && (sw_probe(p) & 4);
+      follows_high[p] = p != cs && p != f->power && sw_hw_pin_usable(p) &&
+                        (sw_probe(p) & 4);
     sw_hw_pin_mode(cs, SW_MODE_PULL_DOWN);
     for (uint8_t p = 0; p < SW_MAX_PINS && nm < 4; p++)
       if (follows_high[p] && !(sw_probe(p) & 4))
@@ -732,7 +741,7 @@ static uint32_t run_passes(fctx_t *f, sw_wiring_t *out, sw_find_report_t *rep,
   for (uint8_t i = 0; i < f->ncand; i++)
     sw_hw_pin_mode(f->cand[i], SW_MODE_FLOAT);
   for (uint8_t c = 0; c < f->nch; c++)
-    if (f->ch_pin[c] != SW_NONE)
+    if (f->ch_pin[c] != SW_NONE && f->ch_pin[c] != f->power)
       sw_hw_pin_mode(f->ch_pin[c], SW_MODE_FLOAT);
   const int best = live[1] > live[0] ? 1 : 0;
   rep->idle_high = best == 1;
@@ -747,19 +756,102 @@ static uint32_t run_passes(fctx_t *f, sw_wiring_t *out, sw_find_report_t *rep,
   return live[best];
 }
 
+// Observed inputs something drives (not floating: a floating pin reads
+// whatever charge it holds) that read well inside the rails (awake) or near
+// ground (asleep: an unpowered sensor or multiplexer output)
+static void driven_inputs(fctx_t *f, uint8_t skip, uint8_t *awake,
+                          uint8_t *asleep) {
+  snap_t s;
+  take(f, &s);
+  *awake = *asleep = 0;
+  for (uint8_t c = 0; c < f->nch; c++) {
+    if (!f->obs[c] || f->ch_pin[c] == skip || (sw_probe(f->ch_pin[c]) & 4))
+      continue;
+    if (s.v[c] > SW_POWER_AWAKE && s.v[c] < SW_ADC_MAX - SW_POWER_AWAKE)
+      (*awake)++;
+    else if (s.v[c] <= SW_POWER_AWAKE)
+      (*asleep)++;
+  }
+}
+
+static uint8_t floating_pins(uint8_t skip) {
+  uint8_t n = 0;
+  for (uint8_t p = 0; p < SW_MAX_PINS; p++)
+    if (p != skip && sw_hw_pin_usable(p) && (sw_probe(p) & 4))
+      n++;
+  return n;
+}
+
+// 0. Sensor power. Some boards (RongYuan's) feed the sensors, multiplexers
+// and counter from a supply that a pin switches on. Off, every input reads
+// near ground and the unpowered chips clamp many chip pins low. Only then
+// (no input awake, several held near ground) each usable pin is given its
+// weak pull each way (a pull never fights anything): the one that wakes the
+// most inputs (more freed pins break a tie) keeps its pull and becomes a
+// weak hold of the scan. The switch may sit behind a transistor, so the pin
+// need not float: it is never driven, only pulled.
+static void find_power(fctx_t *f) {
+  f->power = SW_NONE;
+  uint8_t awake, asleep;
+  driven_inputs(f, SW_NONE, &awake, &asleep);
+  if (awake || asleep < SW_POWER_ASLEEP)
+    return;
+  const uint8_t free0 = floating_pins(SW_NONE);
+  uint16_t best = 0;
+  for (uint8_t p = 0; p < SW_MAX_PINS; p++) {
+    sw_progress.pin = p;
+    if (!sw_hw_pin_usable(p))
+      continue;
+    for (uint8_t lvl = 0; lvl < 2; lvl++) {
+      sw_hw_poll();
+      set_level(f, p, lvl);
+      sw_hw_delay_us(SW_POWER_SETTLE_US);
+      driven_inputs(f, p, &awake, &asleep);
+      uint16_t score = 0;
+      if (awake) {
+        const uint8_t freed = floating_pins(p);
+        score = (uint16_t)(awake * 64 + (freed > free0 ? freed - free0 : 0));
+      }
+      if (score > best) {
+        best = score;
+        f->power = p;
+        f->power_level = lvl;
+      }
+      sw_hw_pin_mode(p, SW_MODE_FLOAT);
+      sw_hw_delay_us(SW_POWER_SETTLE_US);
+    }
+  }
+  if (f->power != SW_NONE) {
+    set_level(f, f->power, f->power_level);
+    sw_hw_delay_us(SW_POWER_SETTLE_US);
+  }
+}
+
 uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep) {
   fctx_t *const f = &RAM->f;
   memset(f, 0, sizeof(*f));
   memset(rep, 0, sizeof(*rep));
-  // 1. Which pins float (we may move them) and which are driven
   f->nch = sw_hw_adc_channels() < 16 ? sw_hw_adc_channels() : 16;
+  // Every usable ADC pin is watched (read only; floating ones are also
+  // candidates: they may be control lines or inputs not yet selected)
+  for (uint8_t c = 0; c < F_MAX_CH; c++) {
+    const uint8_t pin = c < f->nch ? sw_hw_adc_pin(c) : SW_NONE;
+    f->ch_pin[c] = (pin != SW_NONE && sw_hw_pin_usable(pin)) ? pin : SW_NONE;
+    f->obs[c] = f->ch_pin[c] != SW_NONE;
+  }
   sw_progress.phase = SW_PH_PINS;
   sw_progress.total = SW_MAX_PINS;
+  find_power(f);
+  rep->power = f->power;
+  for (uint8_t c = 0; c < F_MAX_CH; c++)
+    if (f->power != SW_NONE && f->ch_pin[c] == f->power)
+      f->obs[c] = false, f->ch_pin[c] = SW_NONE;
+  // 1. Which pins float (we may move them) and which are driven
   for (uint8_t p = 0; p < SW_MAX_PINS; p++) {
     sw_progress.done = p;
     sw_progress.pin = p;
     sw_hw_poll();
-    if (!sw_hw_pin_usable(p))
+    if (!sw_hw_pin_usable(p) || p == f->power)
       continue;
     if (sw_probe(p) & sw_probe(p) & 4) {
       rep->floating[p / 8] |= (uint8_t)(1u << (p % 8));
@@ -767,14 +859,7 @@ uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep) {
       f->cand[f->ncand++] = p;
     }
   }
-  // 2. Every usable ADC pin is watched (read only; floating ones are also
-  // candidates: they may be control lines or inputs not yet selected)
-  for (uint8_t c = 0; c < F_MAX_CH; c++) {
-    const uint8_t pin = c < f->nch ? sw_hw_adc_pin(c) : SW_NONE;
-    f->ch_pin[c] = (pin != SW_NONE && sw_hw_pin_usable(pin)) ? pin : SW_NONE;
-    f->obs[c] = f->ch_pin[c] != SW_NONE;
-  }
-  // 3. The chip's own ADC
+  // 2. The chip's own ADC
   if (run_passes(f, out, rep, rep->why)) {
     rep->snapshots = f->snaps;
     rep->ninputs_seen = out->src.ninputs;
