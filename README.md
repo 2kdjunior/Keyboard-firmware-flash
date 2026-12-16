@@ -22,12 +22,14 @@ the first time: **More info -> Run anyway**.
 | Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | 373B:1053-105D, 1202 | Auto-build (2.6.0): Soul is set up from the keyboard's own stock firmware |
 | ATK68 V2 Pro (ATK / VXE, MadLions controller) | 373B:1048 | Auto-build (2.9.0); update-mode ID read from its own stock file |
 | MadLions V2 and 33 more Artery MadLions boards (MAD68 R, MAD60/68 Pro, Light, MAG68, Z60/Z68, MAD63 HE, MAD60 HE RGB ISO, ...) | 373B:1120-1125, 11C2, 10A7, ... | Soul AT32 with **no case opening** (2.11.0, more boards in 2.14.0): through MadLions' own updater after the stock firmware is saved and checked; the key finder learns the wiring. Not yet tried on a real keyboard |
-| RongYuan boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, ...) | 3151:* | **No case opening** for the models whose stock firmware RongYuan's server has, or (2.14.0) any Artery model when you have the maker's update file; the rest through the chip's own recovery mode (open the case once). Boards on other chips are refused by model number. Not yet tried on a real keyboard |
+| RongYuan boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, ...) | 3151:* | **No case opening** for the models whose stock firmware RongYuan's server has, or (2.14.0) any Artery model when you have the maker's update file (2.15.0: the program can also search your PC, the maker's updater or a USB recording for it; RongYuan boards pick their own USB port, 8000 Hz on the high-speed one); the rest through the chip's own recovery mode (open the case once). Boards on other chips are refused by model number. Not yet tried on a real keyboard |
 | Wooting 80HE | 31E3:1400 | **No case opening, beta** (2.14.0): through Wooting's own bootloader; way back = Wootility. Not yet tried on a real keyboard |
 | NuPhy Air75 HE | 19F5:6120 | **No case opening, beta** (2.14.0): through NuPhy's own update mode; way back = NuPhy's updater. Not yet tried on a real keyboard |
 | Keychron Q0-Q6, Q12, K2-K10 HE; Lemokey L1, P1-P3 HE | 3434:*, 362D:* | **No case opening, beta** (2.14.0): through the chip's own update mode, whole chip saved first. Not yet tried on a real keyboard |
 | Other Artery AT32F405 boards | 39AB:*, ... | Soul AT32 through the chip's own recovery mode (open the case once); the key finder (2.14.0: also shift-register and one-hot boards). Not yet tried on a real keyboard |
 | ATK RS7 RGB, MelGeek, Bytech (AULA HERO, RK68 HE), SteelSeries, ... | various | Recognised: the program says what each one needs or why it can't (about 160 entries) |
+
+Getting a keyboard's stock firmware when the maker doesn't post it (2.15.0): [`source/docs/GET-STOCK-FIRMWARE.md`](source/docs/GET-STOCK-FIRMWARE.md).
 
 Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md), for Soul AT32 [`source/docs/AT32-KEY-FINDER.md`](source/docs/AT32-KEY-FINDER.md), and for the no-case-opening route [`source/docs/CASE-FREE.md`](source/docs/CASE-FREE.md).
 
@@ -44,13 +46,14 @@ Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
   its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
   the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
-  yourself; if you ever do, `copy /b Soul-HE-2.14.0.exe.part1 + Soul-HE-2.14.0.exe.part2 Soul-HE-2.14.0.exe`
+  yourself; if you ever do, `copy /b Soul-HE-2.15.0.exe.part1 + Soul-HE-2.15.0.exe.part2 Soul-HE-2.15.0.exe`
   on Windows joins them.
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
+| 2.15.0 | `b7f8ea7683ff30358ca7b5f09d5c6961f6bd0b4626ebc6d1c8dc110f3c01dc9c` |
 | 2.14.0 | `9ef56e647378114d5f13d31ace42353f8bc5aca4a2120be540630fe4f8c8d8a5` |
 | 2.13.1 | `d25eabafe76dc3ea56365512e62372be1548ffa93a089c4ee7357ef1f4847af0` |
 | 2.13.0 | `899d8c6c351c9901737dff19523f92fc4bc29c218810ac1ae73106db2396e27e` |
