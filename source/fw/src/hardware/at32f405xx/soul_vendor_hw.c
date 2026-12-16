@@ -1,6 +1,6 @@
 /*
- * Soul AT32 behind a keyboard maker's own updater (MadLions V2, RongYuan):
- * start-up, safety net and the way back. See include/soul_vendor.h.
+ * Soul AT32 behind a keyboard maker's own updater (MadLions V2, RongYuan,
+ * NuPhy): start-up, safety net and the way back. See include/soul_vendor.h.
  *
  * Order at every start:
  *  1. Reset_Handler (ours, replaces the startup file's): interrupts off, the
@@ -111,6 +111,114 @@ static bool soul_ry_set_mailbox(void) {
 }
 #endif
 
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+// NuPhy's bootloader reads bit 0 of the byte at 0x08020800 at every start:
+// 1 (an erased sector) = stay in update mode, 0 = start the app. These two
+// are the only places Soul writes outside its own pages, and only ever that
+// one sector (never the identity block just below it).
+static bool soul_nuphy_flag_erased(void) {
+  const volatile uint32_t *w = (const volatile uint32_t *)SOUL_NUPHY_FLAG_ADDR;
+  for (uint32_t i = 0; i < 16; i++) // the flag byte and the 63 bytes after it
+    if (w[i] != 0xFFFFFFFFu)
+      return false;
+  return true;
+}
+
+bool soul_nuphy_armed(void) {
+  return (*(const volatile uint8_t *)SOUL_NUPHY_FLAG_ADDR & 1u) != 0;
+}
+
+// Arm: erase the flag sector, so the next start stays in NuPhy's updater
+static void soul_nuphy_arm(void) {
+  if (soul_nuphy_flag_erased())
+    return;
+  WDT->cmd = WDT_CMD_RELOAD;
+  flash_unlock();
+  flash_flag_clear(FLASH_PRGMERR_FLAG | FLASH_EPPERR_FLAG | FLASH_ODF_FLAG);
+  flash_sector_erase(SOUL_NUPHY_FLAG_ADDR);
+  flash_lock();
+  WDT->cmd = WDT_CMD_RELOAD;
+}
+
+// Disarm: the flag byte 0x50 back (bit 0 = 0: start the app). If this fails
+// the flag stays set, which is the safe way round.
+static void soul_nuphy_disarm(void) {
+  if (!soul_nuphy_flag_erased())
+    return;
+  flash_unlock();
+  flash_flag_clear(FLASH_PRGMERR_FLAG | FLASH_EPPERR_FLAG | FLASH_ODF_FLAG);
+  flash_word_program(SOUL_NUPHY_FLAG_ADDR, 0xFFFFFF00u | SOUL_NUPHY_FLAG_APP);
+  flash_lock();
+}
+
+// The two IS31FL3733 LED drivers (I2C2 on PF6 SCL / PF7 SDA, addresses 0x50
+// and 0x53, from open-air75he leds.rs) keep whatever the stock firmware last
+// showed until the power goes: put them in software shutdown. Every wait is
+// bounded and a failure only leaves the lights as they were.
+#define SOUL_NUPHY_I2C_TRIES 200000u
+
+static bool soul_nuphy_i2c_wait(uint32_t mask) {
+  for (uint32_t n = 0; n < SOUL_NUPHY_I2C_TRIES; n++)
+    if (I2C2->sts & mask)
+      return true;
+  return false;
+}
+
+static bool soul_nuphy_i2c_write2(uint8_t addr, uint8_t reg, uint8_t val) {
+  const uint32_t TDIS = 1u << 1, ACKFAIL = 1u << 4, STOPF = 1u << 5,
+                 BUSYF = 1u << 15;
+  uint32_t n = 0;
+  while ((I2C2->sts & BUSYF) && ++n < SOUL_NUPHY_I2C_TRIES)
+    ;
+  if (I2C2->sts & BUSYF)
+    return false;
+  I2C2->clr = ACKFAIL | STOPF;
+  // 7-bit address, write, 2 bytes, automatic stop, start
+  I2C2->ctrl2 = ((uint32_t)addr << 1) | (2u << 16) | (1u << 25) | (1u << 13);
+  const uint8_t bytes[2] = {reg, val};
+  for (uint32_t i = 0; i < 2; i++) {
+    if (!soul_nuphy_i2c_wait(TDIS | ACKFAIL) || (I2C2->sts & ACKFAIL)) {
+      soul_nuphy_i2c_wait(STOPF);
+      I2C2->clr = ACKFAIL | STOPF;
+      return false;
+    }
+    I2C2->txdt = bytes[i];
+  }
+  const bool stopped = soul_nuphy_i2c_wait(STOPF);
+  const bool nack = (I2C2->sts & ACKFAIL) != 0;
+  I2C2->clr = ACKFAIL | STOPF;
+  return stopped && !nack;
+}
+
+void soul_nuphy_leds_off(void) {
+  crm_periph_clock_enable(CRM_GPIOF_PERIPH_CLOCK, TRUE);
+  crm_periph_clock_enable(CRM_I2C2_PERIPH_CLOCK, TRUE);
+  gpio_init_type g;
+  gpio_default_para_init(&g);
+  g.gpio_pins = GPIO_PINS_6 | GPIO_PINS_7;
+  g.gpio_mode = GPIO_MODE_MUX;
+  g.gpio_out_type = GPIO_OUTPUT_OPEN_DRAIN;
+  g.gpio_pull = GPIO_PULL_UP;
+  g.gpio_drive_strength = GPIO_DRIVE_STRENGTH_STRONGER;
+  gpio_init(GPIOF, &g);
+  gpio_pin_mux_config(GPIOF, GPIO_PINS_SOURCE6, GPIO_MUX_4);
+  gpio_pin_mux_config(GPIOF, GPIO_PINS_SOURCE7, GPIO_MUX_4);
+  I2C2->ctrl1 = 0;
+  I2C2->clkctrl = 0x10A0101Cu; // open-air75he's timing at APB1 108 MHz
+  I2C2->ctrl1 = 1;
+  static const uint8_t chips[2] = {0x50, 0x53};
+  for (uint32_t i = 0; i < 2; i++) {
+    WDT->cmd = WDT_CMD_RELOAD;
+    // Unlock the page register, page 3 (function registers), then the
+    // configuration register's SSD bit to 0: software shutdown
+    if (soul_nuphy_i2c_write2(chips[i], 0xFE, 0xC5) &&
+        soul_nuphy_i2c_write2(chips[i], 0xFD, 0x03))
+      soul_nuphy_i2c_write2(chips[i], 0x00, 0x00);
+  }
+  I2C2->ctrl1 = 0;
+}
+#endif
+
 // Erase Soul's own pages: the wiring block and the settings (wear-leveling).
 // Used on the way back to the stock firmware, which keeps its own settings in
 // that area on some boards.
@@ -168,6 +276,11 @@ __attribute__((noreturn)) static void soul_leave_now(uint32_t request,
   __disable_irq();
   if (!keep_settings)
     soul_erase_own_pages();
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+  // The chip's own recovery mode talks on the full-speed pins, which the
+  // Air75 HE does not wire to its USB-C socket: NuPhy's updater instead
+  request = SOUL_REQUEST_UPDATER;
+#endif
   if (request == SOUL_REQUEST_ROM) {
     // The next start (before the watchdog) jumps to the chip's own updater
     soul_request(SOUL_REQUEST_ROM);
@@ -177,6 +290,8 @@ __attribute__((noreturn)) static void soul_leave_now(uint32_t request,
 #elif SOUL_AT32_VENDOR == SOUL_VENDOR_RONGYUAN
     if (!soul_ry_set_mailbox() && soul_ram_ready)
       soul_ry_erase_header_and_reset();
+#elif SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+    soul_nuphy_arm();
 #endif
   }
   __DSB();
@@ -186,7 +301,9 @@ __attribute__((noreturn)) static void soul_leave_now(uint32_t request,
 }
 
 void soul_vendor_leave(uint32_t request, bool keep_settings) {
-  if (soul_ram_ready && __get_IPSR() == 0) {
+  // (Not before tud_init: Esc held at plug-in comes here first, and
+  // tud_disconnect would then index the USB cores with an invalid port)
+  if (soul_ram_ready && __get_IPSR() == 0 && tud_inited()) {
     // Let the PC see the keyboard go before it comes back as the updater
     tud_disconnect();
     const uint32_t start = DWT->CYCCNT;
@@ -254,6 +371,11 @@ __attribute__((noreturn, used)) void soul_reset_c(void) {
   __DSB();
   __ISB();
   soul_quiesce();
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+  // Armed boot: from here on any reset lands in NuPhy's updater, until USB
+  // has been up for 3 s (soul_vendor_task)
+  soul_nuphy_arm();
+#endif
 
   if (!soul_image_ok())
     soul_leave_now(SOUL_REQUEST_UPDATER, true);
@@ -313,13 +435,48 @@ void soul_vendor_start(void) {
       soul_rescue_boot(&soul_rescue, power_on, wdt, SOUL_RESCUE_MAX_FAILED);
   soul_rescue_store(&soul_rescue);
 
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+  // Never asked for here (soul_leave_now), and not wired on this board
+  if (action == SOUL_RESCUE_ROM)
+    soul_leave_now(SOUL_REQUEST_UPDATER, true);
+#else
   if (action == SOUL_RESCUE_ROM)
     board_vendor_rom_jump();
+#endif
   if (action == SOUL_RESCUE_UPDATER)
     soul_leave_now(SOUL_REQUEST_UPDATER, true);
 
   soul_wdt_start();
 }
+
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+static bool soul_nuphy_done, soul_nuphy_up, soul_nuphy_ever_up;
+static uint32_t soul_nuphy_up_since;
+
+// Disarm once USB has been set up for 3 s in a row. Before USB has ever been
+// set up, 10 s is the limit: back to NuPhy's updater (a keyboard whose USB
+// does not work could not be reached any other way). After that there is no
+// limit (Windows may reset the bus while it installs drivers); a replug
+// starts the count again.
+static void soul_nuphy_task(void) {
+  if (soul_nuphy_done)
+    return;
+  const uint32_t now = timer_read();
+  if (tud_mounted()) {
+    if (!soul_nuphy_up) {
+      soul_nuphy_up = soul_nuphy_ever_up = true;
+      soul_nuphy_up_since = now;
+    } else if (now - soul_nuphy_up_since >= SOUL_NUPHY_DISARM_MS) {
+      soul_nuphy_disarm();
+      soul_nuphy_done = true;
+    }
+  } else {
+    soul_nuphy_up = false;
+    if (!soul_nuphy_ever_up && now >= SOUL_NUPHY_USB_TIMEOUT_MS)
+      soul_vendor_leave(SOUL_REQUEST_UPDATER, true);
+  }
+}
+#endif
 
 void soul_vendor_task(void) {
   soul_wdt_feed();
@@ -328,7 +485,46 @@ void soul_vendor_task(void) {
     soul_rescue_mounted(&soul_rescue);
     soul_rescue_store(&soul_rescue);
   }
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+  soul_nuphy_task();
+#endif
 }
+
+#if !defined(SOUL_AT32_UNIVERSAL)
+//--------------------------------------------------------------------+
+// Raw HID (fixed-board builds; the key finder builds use src/soul_at32.c)
+//--------------------------------------------------------------------+
+
+#define SOUL_VENDOR_CMD_LEAVE 0xD7
+
+bool soul_vendor_command(const uint8_t *in, uint8_t *out, bool *handled) {
+  (void)out;
+  *handled = true;
+  if (in[0] == SOUL_VENDOR_CMD_LEAVE) {
+    // in [1] 0 = the maker's updater, keep Soul's settings; 1 = the same
+    // after erasing them (going back to the stock firmware). No reply: the
+    // keyboard leaves USB and comes back as the updater.
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+    if (in[1] > 1)
+      return false; // 2 (the chip's recovery mode) is not wired on this board
+#else
+    if (in[1] > 2)
+      return false;
+#endif
+    soul_vendor_leave(in[1] == 2 ? SOUL_REQUEST_ROM : SOUL_REQUEST_UPDATER,
+                      in[1] != 1);
+  }
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+  // NuPhy's own "update mode" packet, which the stock firmware takes too
+  static const uint8_t nuphy_enter[9] = {0x55, 0x06, 0x00, 0x02, 0x01,
+                                         0x00, 0x00, 0x00, 0x01};
+  if (memcmp(in, nuphy_enter, sizeof(nuphy_enter)) == 0)
+    soul_vendor_leave(SOUL_REQUEST_UPDATER, true);
+#endif
+  *handled = false;
+  return false;
+}
+#endif
 
 //--------------------------------------------------------------------+
 // Faults: back to the maker's updater

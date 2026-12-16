@@ -47,6 +47,12 @@ class KeyboardHardware(BaseModel):
     hse_value: PositiveInt
     # Keyboard driver name
     driver: str
+    # Exact chip when the driver covers several sizes (stm32f401xx: "stm32f401xe"
+    # by default, or "stm32f401xc" for 256 KB flash / 64 KB RAM)
+    chip: str | None = None
+    # System clock in Hz when the driver supports more than one (stm32f401xx:
+    # 84000000 by default, or 72000000)
+    sysclk: PositiveInt | None = None
 
 
 # Raw ADC input configuration
@@ -57,10 +63,24 @@ class KeyboardAnalogRaw(BaseModel):
     vector: list[NonNegativeInt]
 
 
+# Columns driven by a 74HC164-style shift register chain: one "1" walks along
+# the outputs, one output per column (Keychron / Lemokey HE boards)
+class KeyboardAnalogShiftRegister(BaseModel):
+    # Data in (DS), clock (CP) and reset (MR, active low) pins
+    ds: str
+    cp: str
+    mr: str
+    # Number of columns (multiplexer states)
+    columns: int = Field(ge=1, le=32)
+    # Outputs skipped before column 0 (Keychron SHIFTER_START_INDEX)
+    start_index: int = Field(ge=0, le=8, default=0)
+
+
 # Analog Multiplexer ADC input configuration
 class KeyboardAnalogMux(BaseModel):
-    # Array of GPIO pin names for the multiplexer select lines
-    select: list[str]
+    # Array of GPIO pin names for the multiplexer select lines (empty with
+    # `shift_register`)
+    select: list[str] = []
     # Array of ADC input channels for the multiplexers. If a string is provided, it is used as the GPIO pin name
     input: list[NonNegativeInt | str]
     # Mapping from multiplexers to ADC input channels
@@ -70,6 +90,23 @@ class KeyboardAnalogMux(BaseModel):
     one_hot: bool = False
     # Selected line is driven low and the others high. Only used with `one_hot`.
     active_low: bool = False
+    # Columns from a shift register instead of select lines. The matrix then
+    # has one entry per column.
+    shift_register: KeyboardAnalogShiftRegister | None = None
+
+
+# A key on a plain GPIO (a knob's push switch), fed to the matrix as an ADC
+# reading: `rest` when up, `pressed` when down (raw values, before invert_adc)
+class KeyboardAnalogDigitalKey(BaseModel):
+    pin: str
+    key: NonNegativeInt
+    active_low: bool = True
+
+
+class KeyboardAnalogDigital(BaseModel):
+    keys: list[KeyboardAnalogDigitalKey]
+    rest: int = Field(ge=0, le=65535)
+    pressed: int = Field(ge=0, le=65535)
 
 
 # Analog Configuration
@@ -82,6 +119,7 @@ class KeyboardAnalog(BaseModel):
     delay: int | None = None
     raw: KeyboardAnalogRaw | None = None
     mux: KeyboardAnalogMux | None = None
+    digital: KeyboardAnalogDigital | None = None
 
 
 # Calibration Configuration

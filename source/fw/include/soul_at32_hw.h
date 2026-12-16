@@ -34,6 +34,17 @@ bool sa_hw_page_write(const void *data, uint32_t len);
 // After a commit: calibration and default keymap from the new block
 void sa_hw_after_commit(const sa_block_t *b);
 
+// The SOULWIRE page (the universal finder's wiring, include/soul_wiring.h),
+// the page after the wiring block page
+const uint8_t *sa_hw_wire_page(void);
+bool sa_hw_wire_erase(void);
+bool sa_hw_wire_write(const void *data, uint32_t len);
+// The 32 kHz crystal is running (then PC14 / PC15 are not free)
+bool sa_hw_lext(void);
+// Called often while the universal finder runs: keeps USB (finder status
+// commands) and the watchdog going
+void sa_hw_finder_poll(void);
+
 uint8_t sa_hw_usb_port(void); // SA_USB_*
 bool sa_hw_hext(void);        // a crystal started
 uint16_t sa_hw_flash_kb(void);

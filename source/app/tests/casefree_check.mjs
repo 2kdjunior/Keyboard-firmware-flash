@@ -4,7 +4,7 @@
 // unpacker, and pretend updaters that keep what they are sent.
 // usage: node casefree_check.mjs [ML2.bin RY.bin]   (defaults: the build)
 import { readFileSync, existsSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import * as cf from "../casefree.mjs";
 import { flashPackets, writeImage, frame, V2 } from "../flasher.mjs";
@@ -35,6 +35,27 @@ ok(RY_MODELS.length === 291 && RY_MODELS.filter((m) => m.length > 5).length === 
 ok(cf.ryVerdict(2307).casefree && ryModel(2307).name === "FUN60 Ultra", "FUN60 Ultra 2307: case-free");
 ok(!cf.ryVerdict(1933).casefree && !cf.ryVerdict(2247).casefree, "M1 V5 (no stock image on the server): not case-free");
 ok(!cf.ryVerdict(1).casefree && cf.ryVerdict(1).model === null, "unknown model: not case-free");
+
+// --- the platform gate: by model number (dev_id), never by product ID
+{
+  const { ryPlatform, RY_PLATFORM_IDS, RY_PLATFORMS } = await import("../ry_platforms.mjs");
+  ok(RY_MODELS.every((m) => ryPlatform(m[0])?.at32), "every model in the RY5088 list is an Artery AT32 board");
+  ok(RY_PLATFORM_IDS.every((i) => RY_PLATFORMS[ryPlatform(i).platform]), `${RY_PLATFORM_IDS.length} dev_ids in the platform table, each with a known platform`);
+  for (const [dev, plat] of [[4039, "ry6602"], [3477, "ry6609"], [1466, "yc3121"], [2730, "yc3123"], [1025, "yc500"], [2408, "pan1086"], [4244, "ry6602"], [3733, "yc3123"]]) {
+    const v = cf.ryVerdict(dev);
+    ok(v.refuse && !v.casefree && !v.importable && v.platform.platform === plat && /not an Artery AT32 chip/.test(v.why), `model ${dev} (${plat}): refused, plain sentence`);
+  }
+  const m1 = cf.ryVerdict(2949);
+  ok(!m1.casefree && m1.importable && !m1.refuse && /no way back/.test(m1.why), "M1 V5 TMR 2949 (no server copy): not case-free, but the maker's update file can unlock it");
+  ok(cf.ryVerdict(2949, { stock: { matchedBy: "the package's name" } }).casefree, "2949 with a matched stock copy saved: case-free");
+  const v2 = cf.ryVerdict(4298);
+  ok(v2.importable && v2.model.name === "X68 HE V2" && !v2.casefree, "X68 HE V2 4298 (not in the server list): known AT32, update file accepted");
+  ok(!cf.ryVerdict(2307, { vid: 0x39ab }).casefree && !cf.ryVerdict(2949, { vid: 0x39ab, stock: {} }).casefree && /not confirmed/.test(cf.ryVerdict(4298, { vid: 0x39ab }).why), "a newer USB ID (39AB): no case-free, even with a stock copy");
+  ok(!cf.ryVerdict(99999).importable && !cf.ryVerdict(99999).casefree, "unknown model number: no case-free, no update file");
+  const onServer = RY_MODELS.filter((m) => m.length > 5);
+  ok(onServer.filter((m) => cf.ryVerdict(m[0], { vid: m[1] }).casefree).length === 25 && onServer.filter((m) => m[1] !== cf.RY_VID).every((m) => !cf.ryVerdict(m[0], { vid: m[1] }).casefree),
+    "of the 34 models on RongYuan's server, the 25 on USB ID 3151 are case-free; the VKMS / Hator / Cherry ones on their own IDs are not");
+}
 
 // --- the Soul AT32 vendor files
 ok(cf.checkSoulVendorImage(ML2, cf.VENDOR.madlions).length === ML2.length, "Soul ML2 file passes (CRC as the build)");
@@ -105,15 +126,78 @@ function container(image, normal, boot) {
   dv.setUint32(14 + image.length, (0x55555555 - s) >>> 0);
   return b;
 }
+// A stock program the way a compiler lays it out: vector table, handlers,
+// and a literal pool with the peripheral addresses it uses
+// (AT32F405: STM32F4-style map, chip ID at 0x1FFFF7E0, high-speed USB at 0x40040000)
+const AT32F405 = [0x40023800, 0x40023c00, 0x40020000, 0x40020800, 0x40012000, 0x40012300, 0x40040000, 0x40026400, 0x40013c00, 0x1ffff7e0, 0x1ffff7e8];
+function stockImage({ base = 0x08010000, sp = 0x20018000, consts = AT32F405, len = 0x8000 } = {}) {
+  const a = new Uint8Array(len), dv = new DataView(a.buffer);
+  for (let i = 0x200; i < len; i += 2) { a[i] = 0x00; a[i + 1] = 0xbf; }
+  const h = (base + 0x201) >>> 0;
+  dv.setUint32(0, sp, true); dv.setUint32(4, (base + 0x211) >>> 0, true);
+  for (let i = 2; i < 64; i++) if (i < 7 || i > 10) dv.setUint32(i * 4, i === 13 ? 0 : h, true);
+  a.set([0x10, 0xb5], 0x200); a.set([0x10, 0xb5], 0x210);
+  consts.forEach((c, i) => dv.setUint32(0x400 + i * 4, c, true));
+  return a;
+}
 {
-  const img = new Uint8Array(0x8000).fill(0x11);
-  new DataView(img.buffer).setUint32(0, 0x20018000, true); new DataView(img.buffer).setUint32(4, 0x08010201, true);
+  const img = stockImage();
   ok(cf.parseStockV2(container(img, 0x1123, 0x210e), 0x1123).boot[1] === 0x210e, "MAD68 HE V2 stock file accepted");
   ok(throws(() => cf.parseStockV2(container(img, 0x1123, 0x210e), 0x1125)), "MAD68 V2 file refused for MAD68 V2 Ultra (2110)");
   ok(throws(() => cf.parseStockV2(container(img, 0x105c, 0x2027), 0x1123)), "a V1 file refused for a V2 board");
   ok(!throws(() => cf.parseStockV2(container(img, 0x1122, 0x210d), 0x1120)), "MAD60 V2 file with 210D accepted for 1120");
   const v1img = img.slice(); new DataView(v1img.buffer).setUint32(4, 0x08020201, true);
   ok(throws(() => cf.parseStockV2(container(v1img, 0x1123, 0x210e), 0x1123)), "an image that starts at 0x08020000 refused");
+}
+
+// --- More boards on MadLions' Artery updater (MadLions' own driver, export Wl)
+{
+  const WL = [0x2195, 0x2179, 0x2121, 0x2122, 0x2123, 0x2115, 0x2116, 0x2117, 0x2085, 0x212d, 0x204e, 0x204a, 0x204b, 0x204c, 0x206a, 0x2050,
+    0x2051, 0x2052, 0x2031, 0x2102, 0x2053, 0x208e, 0x208f, 0x2090, 0x2101, 0x2063, 0x2054, 0x2064, 0x2075, 0x2076, 0x2091, 0x2060, 0x2061,
+    0x2124, 0x210b, 0x210c, 0x210d, 0x210e, 0x210f, 0x2110];
+  ok(WL.length === 40 && cf.ML2_BOOT_PIDS.length === 40 && WL.every((p) => cf.ML2_BOOT_PIDS.includes(p)), "the 40 Artery update-mode IDs of MadLions' driver, no more, no less");
+  ok(cf.ML2_MODELS.length === 40 && new Set(cf.ML2_MODELS.map((m) => m[0])).size === 40, "40 keyboards on the Artery route, none twice");
+  ok(cf.ML2_BOOT[0x1202]?.[0] === 0x2195 && cf.ML2_BOOT[0x10a7]?.[0] === 0x204e && cf.ML2_BOOT[0x1144]?.[0] === 0x212d, "MAD60 HE RGB (ISO) 2195, MAD68 R 204E, MAD Light 68 HE 212D");
+  ok(!cf.ML2_BOOT[0x10ba] && !cf.ML2_BOOT[0x10b9] && !cf.ML2_BOOT[0x107d] && !cf.ML2_BOOT[0x105c], "Light 10BA / 10B9, MAD Smart and the V1 boards stay off it");
+  ok(!cf.ML2_BOOT[0x1064] && !cf.ML2_BOOT[0x106e] && !cf.ML2_BOOT[0x1109], "the RISC-V NANO68 1064, MAD68 R 106E, MAD 68 Pro R 1109 stay off it");
+  // stock file names on MadLions' server: exact name first, then the other case
+  ok(JSON.stringify(cf.stockMarks(0x1125)) === JSON.stringify(["mad68", "Mad68"]), "MAD68 HE V2 Ultra: mad68, then Mad68");
+  ok(JSON.stringify(cf.stockMarks(0x11c2)) === JSON.stringify(["Mad60", "mad60"]), "MAD60 HE RGB V2: Mad60, then mad60");
+  ok(JSON.stringify(cf.stockMarks(0x10a7)) === JSON.stringify(["mad68r", "Mad68r"]), "MAD68 R 10A7: mad68r (its own name)");
+  ok(cf.stockMarks(0x10d6)[0] === "mad68pro" && cf.stockMarks(0x10f6)[0] === "mad60-light" && cf.stockMarks(0x10a3)[0] === "nano68", "MAD68 Pro, MAD Light 60 HE, NANO68: the driver's names");
+  ok(cf.stockMarks(0x1061).includes("Fire68Ultra") && cf.stockMarks(0x1061).includes("fire68ultra"), "FIRE68 Ultra: Fire68Ultra and lower case");
+  ok(cf.stockMarks(0x1057)[0] === "Mad68" && cf.stockMarks(0x1234).length === 0, "V1 MAD68 HE: Mad68; a keyboard not listed: none");
+  ok(cf.ML2_MODELS.every(([pid]) => cf.stockMarks(pid).length >= 2), "every Artery-route keyboard has names to try");
+  // the desktop download takes the page's names, checked
+  const main = readFileSync(`${root}desktop/main.js`, "utf8"), pre = readFileSync(`${root}desktop/preload.js`, "utf8");
+  ok(/download-stock", async \(e, vid, boot, name = "", given = \[\]\)/.test(main) && /\[A-Za-z0-9-\]\{1,32\}/.test(main), "download-stock takes the names to try, letters / digits / dashes only");
+  ok(/downloadStock: \(vid, boot, name, marks\)/.test(pre), "preload passes the names on");
+
+  // stock files for the new boards: IDs, then the AT32F405 check
+  const img = stockImage();
+  ok(cf.parseStockV2(container(img, 0x10a7, 0x204e), 0x10a7).boot[1] === 0x204e, "MAD68 R 10A7 stock file (AT32F405, high-speed USB) accepted");
+  ok(cf.parseStockV2(container(img, 0x1202, 0x2195), 0x1202).boot[1] === 0x2195, "MAD60 HE RGB (ISO) stock file accepted on the Artery route");
+  ok(throws(() => cf.parseStockV2(container(img, 0x10a7, 0x204e), 0x1202)), "MAD68 R file refused for the MAD60 HE RGB (ISO)");
+  const msg = (f) => { try { f(); return ""; } catch (e) { return e.message; } };
+  // V1 Geehy APM32F405: stack at the top of 128 KB, program at 0x08020000
+  const apm = stockImage({ base: 0x08020000, sp: 0x20020000, consts: [...AT32F405.slice(0, 9), 0x1fff7a10], len: 0x18000 });
+  ok(msg(() => cf.parseStockV2(container(apm, 0x1202, 0x2195), 0x1202)) === cf.NOT_AT32, "a V1 (APM32) program in a 1202 file: refused, plain message");
+  const hiSp = stockImage({ sp: 0x20020000 });
+  ok(msg(() => cf.parseStockV2(container(hiSp, 0x10a7, 0x204e), 0x10a7)) === cf.NOT_AT32, "stack above the AT32F405's 96 KB of RAM: refused");
+  const outReset = stockImage(); new DataView(outReset.buffer).setUint32(4, 0x08030001, true);
+  ok(msg(() => cf.parseStockV2(container(outReset, 0x10a7, 0x204e), 0x10a7)).length > 0, "reset vector outside the image: refused");
+  const evenReset = stockImage(); new DataView(evenReset.buffer).setUint32(4, 0x08010210, true);
+  ok(msg(() => cf.parseStockV2(container(evenReset, 0x10a7, 0x204e), 0x10a7)) === cf.NOT_AT32, "reset vector that is not Thumb code: refused");
+  const stId = stockImage({ consts: [...AT32F405.slice(0, 9), 0x1fff7a10] });
+  ok(msg(() => cf.parseStockV2(container(stId, 0x1123, 0x210e), 0x1123)) === cf.NOT_AT32, "reads the chip ID where ST / Geehy keep it: refused, V2 boards too");
+  const f1 = stockImage({ consts: [0x40021000, 0x40022000, 0x40010800, 0x40010c00, 0x40011400, 0x40012400, 0x40005c00, 0x40006000, 0x1ffff7e0] });
+  ok(msg(() => cf.parseStockV2(container(f1, 0x10a7, 0x204e), 0x10a7)) === cf.NOT_AT32, "an STM32F1-style program (AT32F403A / F415 class, no high-speed USB): refused");
+  const noHs = stockImage({ consts: AT32F405.filter((c) => c !== 0x40040000) });
+  ok(msg(() => cf.parseStockV2(container(noHs, 0x10a7, 0x204e), 0x10a7)) === cf.NOT_AT32, "MAD68 R file that never uses high-speed USB: refused");
+  ok(!throws(() => cf.parseStockV2(container(noHs, 0x1123, 0x210e), 0x1123)), "the same for a MAD68 HE V2 (proven board): accepted as before");
+  const noise = new Uint8Array(0x8000); for (let i = 0, x = 1; i < noise.length; i++) { x = (x * 1103515245 + 12345) >>> 0; noise[i] = x >>> 24; }
+  new DataView(noise.buffer).setUint32(0, 0x20018000, true); new DataView(noise.buffer).setUint32(4, 0x08010201, true);
+  ok(msg(() => cf.parseStockV2(container(noise, 0x1123, 0x210e), 0x1123)) === cf.NOT_AT32, "a file that does not look like an ARM program: refused");
 }
 
 // --- RongYuan slices
@@ -180,6 +264,88 @@ function pretendRy({ corrupt = -1 } = {}) {
   const bad = pretendRy({ corrupt: 10 });
   ok(await throwsA(() => cf.ryWrite(bad.send, bad.recv, s, () => {}, async () => {})), "a damaged chunk: the sum does not add up, refused");
   ok(await throwsA(() => cf.ryWrite(u.send, u.recv, new Uint8Array(0x23004), () => {}, async () => {})), "too big refused before sending");
+}
+
+// --- the maker's update package (app/rypackage.mjs) against its Python twin
+// (tools/ry_package.py), on pretend packages made by make_ry_packages.py
+{
+  const rp = await import("../rypackage.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { createHash } = await import("node:crypto");
+  const { inflateRawSync, constants: Z } = await import("node:zlib");
+  const sha = (b) => createHash("sha256").update(b).digest("hex");
+  const dir = mkdtempSync("/tmp/rypkg-");
+  execFileSync("python3", ["-I", `${root}app/tests/make_ry_packages.py`, dir]);
+  const man = JSON.parse(readFileSync(`${dir}/manifest.json`, "utf8"));
+  ok(man.length >= 17, `${man.length} pretend packages made`);
+  for (const m of man) {
+    const bytes = new Uint8Array(readFileSync(`${dir}/${m.file}`));
+    const run = spawnSync("python3", ["-I", `${root}tools/ry_package.py`, "--json", "--dev-id", String(m.dev),
+      ...(m.published ? ["--published", m.published] : []), `${dir}/${m.file}`], { encoding: "utf8" });
+    const py = JSON.parse(run.stdout.trim() || "{}");
+    ok(run.status === (py.ok ? 0 : 1), `${m.file}: Python twin exit code ${run.status} fits its answer`);
+    let pkg = null, err = null, how = null, merr = null;
+    try { pkg = await rp.readRyPackage(bytes, m.file.split("/").pop()); } catch (e) { err = e.message; }
+    if (pkg) { try { how = rp.matchRyPackage(pkg, m.dev, { sha256: sha(pkg.image), published: m.published }); } catch (e) { merr = e.message; } }
+    const tag = `package ${m.file}`;
+    if (!m.ok) {
+      ok(!pkg && new RegExp(m.error).test(err || ""), `${tag}: refused ("${err}")`);
+      ok(py.ok === false && !py.image_sha256 && (py.error || "").includes(m.py_error), `${tag}: Python twin refuses too ("${py.error}")`);
+      ok(/Nothing was saved\.$/.test(err || ""), `${tag}: the message ends "Nothing was saved."`);
+      continue;
+    }
+    ok(!!pkg, `${tag}: read (${err || pkg?.format})`);
+    if (!pkg) continue;
+    ok(pkg.image.length <= rp.MAX_IMAGE && pkg.slice.length <= 0x23000, `${tag}: within the chip and the updater's area`);
+    ok(sha(pkg.image) === py.image_sha256 && sha(pkg.slice) === py.slice_sha256, `${tag}: same image as the Python twin`);
+    if (m.slice_sha256) ok(sha(pkg.slice) === m.slice_sha256, `${tag}: the part from 0x08005000 is the made-up stock, byte for byte`);
+    if (m.image_sha256) ok(sha(pkg.image) === m.image_sha256, `${tag}: an x1 that never ends decodes like zlib's decompressobj`);
+    ok(cf.rySlice(pkg.image).length === pkg.slice.length, `${tag}: the slice is what rySlice writes`);
+    if (pkg.format.includes("payload")) ok(pkg.decoders === "two decoders agree", `${tag}: DecompressionStream and the small decoder agree`);
+    if (m.version) ok(pkg.version === m.version && py.version === m.version, `${tag}: version ${m.version} from its name`);
+    if (m.matched_by) ok(how === m.matched_by && py.matched_by === m.matched_by, `${tag}: matched to model ${m.dev} by ${how}`);
+    if (m.match_error) ok(!how && new RegExp(m.match_error).test(merr || "") && (py.error || "").includes(m.py_error) && !py.matched_by, `${tag}: not matched ("${merr}")`);
+    if (m.other_dev) {
+      let e2 = null; try { rp.matchRyPackage(pkg, m.other_dev); } catch (e) { e2 = e.message; }
+      ok(new RegExp(`for model ${m.dev}, not this keyboard \\(model ${m.other_dev}\\)`).test(e2 || ""), `${tag}: refused for model ${m.other_dev}`);
+    }
+  }
+  rmSync(dir, { recursive: true, force: true });
+
+  // the small decoder against zlib: whole streams, and streams cut short
+  let same = 0, cutSame = 0, rounds = 60;
+  for (let r = 0; r < rounds; r++) {
+    let x = 1000 + r * 7919;
+    const rnd = () => ((x = (x * 1103515245 + 12345) >>> 0) >>> 16);
+    const len = 1 + (rnd() % 60000), alpha = 2 + (rnd() % 254);
+    const data = new Uint8Array(len);
+    for (let i = 0; i < len; i++) data[i] = rnd() % 3 ? rnd() % alpha : data[Math.max(0, i - 1 - (rnd() % 300))];
+    const z = new Uint8Array((await import("node:zlib")).deflateRawSync(data, { level: r % 10, strategy: r % 7 === 3 ? Z.Z_FIXED : Z.Z_DEFAULT_STRATEGY }));
+    const out = rp.inflateRawJs(z);
+    if (out.length === data.length && out.every((v, i) => v === data[i])) same++;
+    const cutAt = 1 + (rnd() % (z.length - 1));
+    const piece = z.subarray(0, cutAt);
+    const want = new Uint8Array(inflateRawSync(piece, { finishFlush: Z.Z_SYNC_FLUSH }));
+    const got = rp.inflateRawJs(piece);
+    if (got.length === want.length && got.every((v, i) => v === want[i])) cutSame++;
+  }
+  ok(same === rounds, `small decoder = zlib on ${same}/${rounds} streams (levels 0-9, fixed and dynamic blocks)`);
+  ok(cutSame === rounds, `small decoder = zlib on ${cutSame}/${rounds} streams cut short`);
+  {
+    const bomb = new Uint8Array((await import("node:zlib")).deflateRawSync(new Uint8Array(8 << 20)));
+    ok(throws(() => rp.inflateRawJs(bomb)), "a stream that inflates past 256 KB is stopped");
+    ok(rp.scanBlob(new Uint8Array(1 << 20).map((_, i) => (i * 2654435761) >>> 24)).length === 0, "a 1 MB file with no firmware: nothing found");
+  }
+  // the public MonsGeek M1 V5 TMR 2949 v408 x1 (echtzeit), when this machine has it (never in the repo)
+  const realX1 = "/tmp/research/monsgeek-akko-linux/firmwares/2949-v408/resources/x1";
+  if (existsSync(realX1)) {
+    const p = await rp.readRyPackage(new Uint8Array(readFileSync(realX1)), "x1");
+    const ref = new Uint8Array(readFileSync(realX1.replace("resources/x1", "firmware_2949_v408.bin")));
+    ok(p.image.length === 155363 && p.whole && p.decoders === "two decoders agree", "real 2949 v408 x1: 155,363 B, bootloader + program, two decoders agree");
+    ok(p.image.subarray(0x5000, 0x5000 + 0x206f0).every((v, i) => v === ref[i]), "real 2949 v408 x1: program matches the captured firmware up to 0x206F0");
+    const py = JSON.parse(execFileSync("python3", ["-I", `${root}tools/ry_package.py`, "--json", realX1], { stdio: ["ignore", "pipe", "ignore"] }).toString());
+    ok(py.slice_sha256 === sha(p.slice), "real 2949 v408 x1: Python twin gives the same slice");
+  }
 }
 
 console.log(`${n} checks, ${fails} failed`);

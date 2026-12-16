@@ -55,6 +55,11 @@
 #define SA_FLAG_RESET_LOW 0x10     // counter reset is active low
 #define SA_FLAG_WEAK 0x20          // drive with the weak pulls only (key finder)
 #define SA_FLAG_DATA_LOW 0x40      // shift register data is active low
+// The scan is not in this block: it is the SOULWIRE block (include/
+// soul_wiring.h) in the page after this one, learnt by the universal finder.
+// Then scan.flags is exactly this, the rest of scan is 0xFF, and key_site[]
+// are SOULWIRE sites (the same as that block's key_site[]).
+#define SA_FLAG_WIRE 0x80
 
 // usb_port
 #define SA_USB_UNKNOWN 0
@@ -116,7 +121,8 @@ _Static_assert(sizeof(sa_block_t) <= SA_PAGE_SIZE, "block fits one page");
 // The committed block, or NULL when there is none, it is damaged, or its
 // control pins failed the power-up proof
 const sa_block_t *sa_block(void);
-// 0 = no block, 1 = good, 2 = damaged, 3 = a control pin failed the proof
+// 0 = no block, 1 = good, 2 = damaged, 3 = a control pin failed the proof,
+// 4 = a counter without reset could not lock on (SOULWIRE)
 uint8_t sa_block_state(void);
 uint32_t sa_fnv1a(const void *data, uint32_t len);
 // Checks a block's fields (not its check word). Returns 0 or a reason code.

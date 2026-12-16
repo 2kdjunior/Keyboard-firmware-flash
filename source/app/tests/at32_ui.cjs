@@ -13,7 +13,8 @@ const root = path.resolve(__dirname, "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
 const bin = "/tmp/sa_bridge_ui";
 execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`,
-  `${root}/fw/src/soul_at32.c`, `${root}/fw/src/soul_rescue.c`, `${T}/sa_bridge.c`, `${T}/sa_fake_board.c`, "-o", bin]);
+  ...["soul_at32.c", "soul_rescue.c", "soul_wiring.c", "soul_finder.c"].map((f) => `${root}/fw/src/${f}`),
+  `${T}/sa_bridge.c`, `${T}/sa_fake_board.c`, "-o", bin]);
 
 function bridge() {
   const p = spawn(bin, [], { stdio: ["pipe", "pipe", "inherit"] });
@@ -130,7 +131,7 @@ const mock = () => {
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.exposeFunction("__bridge", (l) => br.line(l));
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:8768/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
   await p.waitForSelector(".dev.recovery");
   const card = (await p.textContent(".dev.recovery")).replace(/\s+/g, " ");
   ok(/recovery mode/.test(card) && /No whole-chip copy saved yet/.test(card), "recovery-mode card shows, nothing saved yet");
@@ -152,7 +153,7 @@ const mock = () => {
   await p.click(".dev.recovery >> text=2. Install Soul AT32");
   await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
   const chip = await p.evaluate(async () => {
-    const fw = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.4.bin")).arrayBuffer());
+    const fw = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.5.bin")).arrayBuffer());
     const m = window.__chip, s = window.__stock;
     let fwOk = true, blank = true, rest = true;
     for (let i = 0; i < 128 * 1024; i++) { if (i < fw.length) { if (m[i] !== fw[i]) fwOk = false; } else if (m[i] !== 0xff) blank = false; }

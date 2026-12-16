@@ -62,6 +62,13 @@ def get_driver(keyboard: str):
             return AT32F405XX
         case "stm32f405xx":
             return STM32F405XX
+        case "stm32f401xx":
+            # The F401xC (256 KB / 64 KB) has fewer flash sectors than the xE
+            if kb_json.hardware.chip == "stm32f401xc":
+                return STM32F401XC
+            return STM32F401XX
+        case "gd32f4xx":
+            return GD32F4XX
         case _:
             raise ValueError(f"Unsupported driver: {driver}")
 

@@ -11,7 +11,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
-  await page.goto("http://127.0.0.1:8768/index.html");
+  await page.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html");
   await page.click("#pretend");
   await page.waitForSelector("#onnow .onbox");
   const onnow = async () => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g, " "));

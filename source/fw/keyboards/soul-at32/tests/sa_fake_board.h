@@ -18,7 +18,9 @@ typedef struct {
 extern uint8_t pin_mode[80];
 extern int ext[80];
 extern int contention, forbidden, commits;
-extern uint8_t page[SA_PAGE_SIZE];
+extern uint8_t page[SA_PAGE_SIZE], wire_page[SA_PAGE_SIZE];
+extern int finder_polls;
+extern void (*finder_poll_hook)(void);
 extern uint32_t now_us;
 extern const model_t *model;
 extern const model_t board_ry, board_v2;

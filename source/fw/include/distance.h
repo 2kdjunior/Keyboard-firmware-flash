@@ -30,6 +30,10 @@
 // obtained through fitting the curve to the samples from GEON Raw HE switches
 // and OH49E-S Hall sensors. The table values are board-specific and should be
 // recalculated for each board. See https://www.desmos.com/calculator/nzl6twp6ui
+#if defined(DISTANCE_LUT_HEADER)
+// A board-specific table (keyboard config.h)
+#include DISTANCE_LUT_HEADER
+#else
 static const uint8_t distance_lut[] = {
     0,   1,   2,   3,   4,   5,   6,   6,   7,   8,   9,   10,  11,  12,  12,
     13,  14,  15,  16,  17,  17,  18,  19,  20,  21,  21,  22,  23,  24,  24,
@@ -101,6 +105,7 @@ static const uint8_t distance_lut[] = {
     253, 253, 253, 253, 254, 254, 254, 254, 254, 254, 254, 254, 254, 254, 255,
     255, 255, 255, 255,
 };
+#endif
 
 _Static_assert(M_ARRAY_SIZE(distance_lut) == DISTANCE_LUT_SIZE,
                "Invalid distance lookup table size");

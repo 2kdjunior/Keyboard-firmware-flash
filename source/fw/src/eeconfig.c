@@ -216,7 +216,14 @@ void eeconfig_init(void) {
     const uint16_t version = 0x0100 | (eeconfig->version & 0xFF);
     EECONFIG_WRITE(version, &version);
   }
+#if defined(EECONFIG_NO_MIGRATION)
+  // A migration holds two copies of the settings on the stack (2 x
+  // sizeof(eeconfig_t), 16 KB on a 113-key board), more than a 64 KB chip has
+  // left: settings from another version start over from the defaults instead
+  if (!eeconfig_is_latest_version())
+#else
   if (!eeconfig_is_latest_version() && !migration_try_migrate())
+#endif
     eeconfig_reset();
   eeconfig_repair();
 }

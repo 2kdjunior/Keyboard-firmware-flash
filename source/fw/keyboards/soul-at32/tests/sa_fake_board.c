@@ -83,6 +83,25 @@ void sa_hw_after_commit(const sa_block_t *b) {
   (void)b;
   commits++;
 }
+uint8_t wire_page[SA_PAGE_SIZE];
+const uint8_t *sa_hw_wire_page(void) { return wire_page; }
+bool sa_hw_wire_erase(void) {
+  memset(wire_page, 0xFF, sizeof(wire_page));
+  return true;
+}
+bool sa_hw_wire_write(const void *d, uint32_t len) {
+  memset(wire_page, 0xFF, sizeof(wire_page));
+  memcpy(wire_page, d, len);
+  return true;
+}
+bool sa_hw_lext(void) { return true; } // PC14 / PC15 stay off limits
+int finder_polls;
+void (*finder_poll_hook)(void);
+void sa_hw_finder_poll(void) {
+  finder_polls++;
+  if (finder_poll_hook)
+    finder_poll_hook();
+}
 uint8_t sa_hw_usb_port(void) { return SA_USB_FS; }
 bool sa_hw_hext(void) { return true; }
 uint16_t sa_hw_flash_kb(void) { return 256; }
@@ -164,6 +183,7 @@ void reset_chip(const model_t *m) {
     }
   contention = forbidden = 0;
   memset(page, 0xFF, sizeof(page));
+  memset(wire_page, 0xFF, sizeof(wire_page));
   commits = 0;
   r_count = r_clock_last = 0;
   memset(r_press, 0, sizeof(r_press));

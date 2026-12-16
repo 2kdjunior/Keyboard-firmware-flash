@@ -15,10 +15,19 @@
 //   3. keys:     press each key; the place whose reading moves is that key
 //   4. timing:   the fastest scan that still reads the same as the slow one
 //   5. commit:   the firmware checks the block and every pin once more
+//
+// When this finder cannot work a board out (column lines, shift registers, a
+// counter without a reset line, more than 6 select lines, sensors that only
+// show once something is switched on), the firmware's universal finder
+// (fw/src/soul_finder.c, SCAN ops 5..9) learns the scan on the keyboard
+// itself; the same key presses, timing check and commit follow, and the
+// wiring goes on the keyboard as a SOULWIRE block (app/at32wire.mjs) next to
+// the usual wiring block.
 import {
   CMD, FLAG, MODE, SA, REASON, USB_PORT, ADC_PIN, adcChannelOf, addrStates, encodeBlock, encodeScan,
-  planSites, siteCount, siteStep, pinName,
+  planSites, siteCount, siteStep, pinName, WIRE_SCAN,
 } from "./at32block.mjs";
+import { decodeWire, describeWire, valueModeOf, withKeys, PHASE, SW, SW_REASON } from "./at32wire.mjs";
 import { keyPos, KEYCODE } from "./at32layouts.mjs";
 
 export class FinderError extends Error {}
@@ -28,9 +37,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class At32Finder {
   // kb: anything with cmd(id, ...bytes) -> 64-byte reply (protocol.mjs Keyboard)
-  constructor(kb, { log = () => {} } = {}) {
+  // forbidden: pins this board must never have touched (a board profile);
+  // engine: "auto" (this finder, then the universal one), "old", "wire"
+  constructor(kb, { log = () => {}, forbidden = [], engine = "auto", pollMs = 50 } = {}) {
     this.kb = kb;
     this.log = log;
+    this.forbidden = forbidden;
+    this.engine = engine;
+    this.pollMs = pollMs;
+    this.wire = null;
   }
 
   async info() {
@@ -43,6 +58,9 @@ export class At32Finder {
       // which maker's updater this Soul AT32 sits behind (0: the chip's
       // recovery mode, 1 MadLions V2, 2 RongYuan; app/casefree.mjs VENDOR)
       vendor: r[21] || 0,
+      // the universal finder (0: this firmware has none) and whether the
+      // keyboard scans from a SOULWIRE block
+      universal: r[22] || 0, wireScan: !!r[23],
     };
   }
 
@@ -127,15 +145,34 @@ export class At32Finder {
   //--------------------------------------------------------------------
   // 1 + 2: look at the pins, find the sensors and the pins that step them
   //--------------------------------------------------------------------
-  async discover(progress = () => {}) {
+  async discover(progress = () => {}, { engine = this.engine } = {}) {
+    this.wire = null;
+    if (engine === "wire") return this.discoverWire(progress);
+    try {
+      return await this.discoverSimple(progress);
+    } catch (e) {
+      if (!(e instanceof FinderError) || engine === "old" || e.message === "stopped") throw e;
+      const info = this.infoCache || (await this.info());
+      if (info.state === 1) throw e;
+      if (!info.universal)
+        throw new FinderError(`${e.message} Update Soul AT32: newer versions have a second finder that learns more kinds of boards.`);
+      this.log(`first finder: ${e.message} -> universal finder`);
+      this.firstRefusal = e.message;
+      return this.discoverWire(progress);
+    }
+  }
+
+  async discoverSimple(progress = () => {}) {
     const info = await this.info();
     this.infoCache = info;
     if (info.state === 1) throw new FinderError("This keyboard is already set up. Forget its wiring first.");
     progress("Looking at every pin", 0.05);
+    // Pins a board profile keeps off limits are never probed
+    const usable = info.usable.filter((p) => !this.forbidden.includes(p));
     // Twice: a pin only counts as floating if it followed both pulls both times
-    const p1 = await this.probe(info.usable), p2 = await this.probe(info.usable);
-    const follows = info.usable.filter((p) => p1.get(p) & p2.get(p) & 4);
-    const driven = info.usable.filter((p) => !follows.includes(p));
+    const p1 = await this.probe(usable), p2 = await this.probe(usable);
+    const follows = usable.filter((p) => p1.get(p) & p2.get(p) & 4);
+    const driven = usable.filter((p) => !follows.includes(p));
     // Sensors: ADC pins something else drives (a sensor or a multiplexer output)
     const sensorCh = driven.map(adcChannelOf).filter((c) => c >= 0);
     if (!sensorCh.length) throw new FinderError("No sensor inputs found: every ADC pin floats. This board is not wired like a Hall effect keyboard this finder knows.");
@@ -175,6 +212,10 @@ export class At32Finder {
     // Drop inputs that only ever read the rails (not a sensor after all)
     const live = plan.inputs.filter((_, i) => vals.some((v, j) => sites[j] % 16 === i && v > 120 && v < 3975));
     if (!live.length) throw new FinderError("The sensors never read a sensible value. The finder could not work out this board.");
+    // Fewer places than any keyboard has keys: part of the wiring is out of
+    // this finder's reach (select lines on pins it never moves, say)
+    const places = live.length * addrStates(plan) * (plan.clock === SA.NONE ? 1 : plan.numSteps);
+    if (places < 16) throw new FinderError(`It found only ${places} places for keys, fewer than any keyboard has.`);
     if (live.length !== plan.inputs.length) {
       plan.inputs = live;
       await this.sendPlan(plan);
@@ -184,7 +225,80 @@ export class At32Finder {
     this.sites = planSites(plan);
     this.reference = await this.values(1);
     progress("Ready for key presses", 1);
-    return { plan, sensors: plan.inputs, controls: controls.length, info };
+    const parts = [`${plan.inputs.length} sensor input${plan.inputs.length === 1 ? "" : "s"}`];
+    if (plan.addr.length) parts.push(`${plan.addr.length} select pins`);
+    if (plan.clock !== SA.NONE) parts.push("a column counter");
+    return { plan, sensors: plan.inputs, controls: controls.length, info, text: parts.join(", ") };
+  }
+
+  //--------------------------------------------------------------------
+  // 1 + 2, universal: the firmware learns the scan on the keyboard
+  //--------------------------------------------------------------------
+  async discoverWire(progress = () => {}) {
+    const info = await this.info();
+    this.infoCache = info;
+    if (info.state === 1) throw new FinderError("This keyboard is already set up. Forget its wiring first.");
+    if (!info.universal) throw new FinderError("This Soul AT32 has no universal finder yet. Update Soul AT32, then run the key finder again.");
+    const mask = new Array(14).fill(0);
+    for (const p of this.forbidden) if (p >= 0 && p < 112) mask[p >> 3] |= 1 << (p & 7);
+    const go = await this.kb.cmd(CMD.SCAN, 5, 0, mask);
+    if (go[1]) throw new FinderError(`The keyboard did not start the finder: ${REASON[go[1]] || go[1]}.`);
+    // Hands off while it runs (a few seconds); it answers how far it is
+    const span = [0, [0.05, 0.1], [0.15, 0.35], [0.5, 0.35], [0.85, 0.1], null, [0.95, 0]];
+    let st, frac = 0.05;
+    for (;;) {
+      st = await this.kb.cmd(CMD.SCAN, 6);
+      if (st[1] >= 3) break;
+      const [phase, pin, done, of] = [st[2], st[3], st[4], st[5]];
+      if (span[phase]) frac = span[phase][0] + (span[phase][1] * done) / Math.max(1, of);
+      const which = pin !== SW.NONE && phase >= 2 && phase <= 4 ? ` (pin ${pinName(pin)})` : "";
+      progress((PHASE[phase] || "Watching the board") + which, frac);
+      await sleep(this.pollMs);
+    }
+    const why = new TextDecoder().decode(st.slice(15, 63)).replace(/\0.*$/s, "");
+    if (st[1] !== 3) {
+      const first = this.firstRefusal ? ` (${this.firstRefusal})` : "";
+      throw new FinderError(`Neither finder could work out how this board's keys are wired${first}. ${why || "No sensor ever gave a reading."}. Nothing was written.`);
+    }
+    // What it learnt (stages, holds, inputs; no keys yet)
+    const parts = [];
+    let size = SW.SIZE;
+    for (let off = 0; off < size; ) {
+      const r = await this.kb.cmd(CMD.SCAN, 7, off & 255, off >> 8);
+      size = u16(r, 1);
+      if (!r[3]) break;
+      parts.push(...r.slice(4, 4 + r[3]));
+      off += r[3];
+    }
+    this.wireRaw = new Uint8Array(parts);
+    const w = decodeWire(this.wireRaw);
+    if (!w) throw new FinderError("The keyboard sent back a damaged result. Nothing was written.");
+    this.wire = w;
+    this.plan = null;
+    this.log(`universal finder: ${describeWire(w, pinName)}; ${st[14]} floating pins`);
+    progress("Checking the scan", 0.97);
+    const n = await this.useWire(true);
+    this.sites = [...Array(n).keys()];
+    await this.baseline(8);
+    this.reference = await this.values(1);
+    progress("Ready for key presses", 1);
+    return { wire: w, sensors: w.src.ch, controls: st[14], info, text: describeWire(w, pinName), engine: "wire" };
+  }
+
+  // Scan the working SOULWIRE block with the plan commands: weak pulls, or
+  // push-pull (the firmware proves every pin first)
+  async useWire(weak) {
+    const r = await this.kb.cmd(CMD.SCAN, 9, weak ? 1 : 0);
+    if (r[1]) {
+      const detail = r[4] ? ` (${SW_REASON[r[4]] || r[4]})` : "";
+      throw new FinderError(`The keyboard refused the learnt wiring: ${REASON[r[1]] || r[1]}${detail}. Nothing was written.`);
+    }
+    return u16(r, 2);
+  }
+
+  async stageWire(bytes) {
+    for (let off = 0; off < bytes.length; off += 56)
+      await this.kb.cmd(CMD.SCAN, 8, off & 255, off >> 8, Math.min(56, bytes.length - off), bytes.slice(off, off + 56));
   }
 
   // Wiggle each candidate pin with the weak pulls and see what the sensors do
@@ -278,7 +392,8 @@ export class At32Finder {
   //--------------------------------------------------------------------
   // 4: the fastest timing that reads like the slow one
   //--------------------------------------------------------------------
-  async tuneTiming(sitesUsed, travel) {
+  async tuneTiming(sitesUsed, travel, keys) {
+    if (this.wire) return this.tuneTimingWire(keys || sitesUsed.map((site) => ({ site, delta: travel })), travel);
     const plan = { ...this.plan, flags: this.plan.flags & ~FLAG.WEAK };
     // The pins prove themselves again before they may be driven
     const pins = [...plan.addr, plan.clock, plan.reset].filter((p) => p !== SA.NONE);
@@ -299,6 +414,27 @@ export class At32Finder {
     throw new FinderError("With normal pin driving the sensors read differently than while finding. Nothing was written.");
   }
 
+  // Universal: the same check with the keys in the block (a counter without
+  // reset lines itself up from their rest readings when it drives for real)
+  wireKeys(keys) {
+    return keys.map((k) => ({ site: k.site, delta: k.delta, rest: this.reference[k.site] }));
+  }
+
+  async tuneTimingWire(keys, travel) {
+    const list = this.wireKeys(keys);
+    const { valueMode, center } = valueModeOf(list);
+    const allow = Math.max(40, Math.round(travel * 0.08));
+    for (const us of [5, 10, 20, 40, 80]) {
+      await this.stageWire(withKeys(this.wireRaw, list, { valueMode, center, travel, name: "", settleUs: us }));
+      await this.useWire(false);
+      const v = await this.scanValues(4);
+      const worst = Math.max(0, ...list.map((k) => Math.abs(v[k.site] - this.reference[k.site])));
+      this.log(`timing ${us} us: worst ${worst}`);
+      if (worst <= allow) return { settleUs: us, stepUs: us };
+    }
+    throw new FinderError("With normal pin driving the sensors read differently than while finding. Nothing was written.");
+  }
+
   //--------------------------------------------------------------------
   // 5: block + commit
   //--------------------------------------------------------------------
@@ -306,6 +442,7 @@ export class At32Finder {
   buildBlock(keys, { name, stockVid = 0, stockPid = 0, timing }) {
     if (!keys.length) throw new FinderError("No keys were found.");
     if (keys.length > SA.MAX_KEYS) throw new FinderError(`More than ${SA.MAX_KEYS} keys.`);
+    if (this.wire) return this.buildWire(keys, { name, stockVid, stockPid, timing });
     const lower = keys.filter((k) => k.delta < 0).length;
     if (lower && lower !== keys.length)
       throw new FinderError("Some keys read higher when pressed and some lower. The finder cannot tell this board's sensors apart.");
@@ -327,11 +464,57 @@ export class At32Finder {
     });
   }
 
+  // Universal: the wiring block (keymap, key pictures, Esc / WASD; its scan
+  // says "see the SOULWIRE block") and the SOULWIRE block with the keys
+  buildWire(keys, { name, stockVid = 0, stockPid = 0, timing }) {
+    const list = this.wireKeys(keys);
+    const { valueMode, center } = valueModeOf(list);
+    const travels = keys.map((k) => Math.abs(k.delta)).sort((a, b) => a - b);
+    const travel = travels[Math.floor(travels.length * 0.2)];
+    const wire = withKeys(this.wireRaw, list, { valueMode, center, travel, name: name || "Keyboard", settleUs: timing?.settleUs });
+    const find = (code) => { const i = keys.findIndex((k) => k.code === code); return i < 0 ? SA.NONE : i; };
+    const kc = KEYCODE;
+    const block = encodeBlock({
+      name, numKeys: keys.length, usbPort: this.infoCache?.usbPort ?? USB_PORT.UNKNOWN, travel, stockVid, stockPid, scan: WIRE_SCAN,
+      keys: { esc: find(kc.KC_ESCAPE), caps: find(kc.KC_CAPS_LOCK), a: find(kc.KC_A), d: find(kc.KC_D), w: find(kc.KC_W), s: find(kc.KC_S) },
+      keySite: keys.map((k) => k.site),
+      keymap: [keys.map((k) => k.code ?? 0), keys.map((k) => k.fn ?? 1)],
+      keyPos: keys.map((k) => k.pos || keyPos(k)),
+    });
+    block.wire = wire;
+    return block;
+  }
+
   async commit(block) {
+    if (block.wire) return this.commitWire(block, block.wire);
     for (let off = 0; off < block.length; off += 56)
       await this.kb.cmd(CMD.BOARD, 1, off & 255, off >> 8, Math.min(56, block.length - off), block.slice(off, off + 56));
     const r = await this.kb.cmd(CMD.BOARD, 2);
     if (r[1]) throw new FinderError(`The keyboard refused the wiring: ${REASON[r[1]] || r[1]}`);
+  }
+
+  async commitWire(block, wire) {
+    await this.stageWire(wire);
+    for (let off = 0; off < block.length; off += 56)
+      await this.kb.cmd(CMD.BOARD, 1, off & 255, off >> 8, Math.min(56, block.length - off), block.slice(off, off + 56));
+    const r = await this.kb.cmd(CMD.BOARD, 4);
+    if (r[1]) {
+      const detail = r[2] ? ` (${SW_REASON[r[2]] || r[2]})` : "";
+      throw new FinderError(`The keyboard refused the wiring: ${REASON[r[1]] || r[1]}${detail}`);
+    }
+  }
+
+  async readWire() {
+    const parts = [];
+    let size = 1;
+    for (let off = 0; off < size; ) {
+      const r = await this.kb.cmd(CMD.BOARD, 5, off & 255, off >> 8);
+      size = u16(r, 1);
+      if (!r[3]) break;
+      parts.push(...r.slice(4, 4 + r[3]));
+      off += r[3];
+    }
+    return new Uint8Array(parts);
   }
 
   async forget() {

@@ -23,6 +23,9 @@
 #include "rgb.h"
 #include "soul.h"
 #include "tusb.h"
+#if defined(SOUL_BYTECH)
+#include "soul_bytech.h"
+#endif
 
 // Helper macro to verify command parameters
 #define COMMAND_VERIFY(cond)                                                   \
@@ -196,6 +199,14 @@ bool command_enqueue(const uint8_t *buf, uint16_t len) {
 static void command_process(void) {
   const command_in_buffer_t *in = (const command_in_buffer_t *)in_buf;
   command_out_buffer_t *out = (command_out_buffer_t *)out_buf;
+
+#if defined(SOUL_BYTECH)
+  // The BY vendor protocol's "enter update mode" (report 09, 7F AA 55, sum
+  // 0xFF), as one raw HID packet: back to the BY updater, where the maker's
+  // tool finds the board (include/soul_bytech.h)
+  if (soul_by_is_enter_frame(in_buf, RAW_HID_EP_SIZE))
+    board_enter_bootloader();
+#endif
 
   bool success = true;
   switch (in->command_id) {

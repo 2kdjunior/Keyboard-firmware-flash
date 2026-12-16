@@ -99,7 +99,18 @@ uint8_t soul_dead_zone(const soul_key_t *k, uint8_t distance);
 // not a fixed number of samples, so a faster scan does not shorten it (a
 // shorter window lets sensor noise look like a fast press: 0 false presses
 // with 4 samples at 650 us frames, 79 at 325 us frames, latency.md exp7)
+//
+// A board whose frames are always 0.5 ms or longer can keep 4 (the build
+// sets it for every file, keyboard.json _soul.defines): the sample at least
+// SOUL_SPEED_SPAN_US old is then always among the last 4, so the speeds are
+// the same as with 8, in 20 bytes less per tracker (two per key). The
+// Keychron HE boards with 14 or more columns (frames of 1.1-1.9 ms, 64 KB
+// of RAM) do.
+#if !defined(SOUL_SPEED_WINDOW)
 #define SOUL_SPEED_WINDOW 8
+#endif
+_Static_assert(SOUL_SPEED_WINDOW >= 2 && SOUL_SPEED_WINDOW <= 255,
+               "SOUL_SPEED_WINDOW");
 // Speed = newest sample minus the newest one at least this old (the oldest
 // kept when none is that old yet). 3 frames (1.95 ms) at the board's real
 // ~1.55 kHz scan, as in 2.07; 3 samples (1.5 ms) at 2 kHz, also as before;

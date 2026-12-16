@@ -1,0 +1,493 @@
+/*
+ * Pretend keyboards for the universal key finder test (finder_test.c).
+ * Implements the sw_hw_* chip port of include/soul_wiring.h on a pretend
+ * chip whose pins, ADC map and forbidden pins come from the board.
+ *
+ * Every board watches the two things that must never happen: a pin driven
+ * push-pull while something else drives it, and a forbidden pin touched.
+ *
+ * Boards (front ends from public firmware sources, see the design note
+ * research/any-keyboard-r2/universal-finder.md):
+ *   ry        RongYuan RY5088: CD4017-style counter (reset PA4, clock PA5) +
+ *             4051 select PC6..PC8, one input PA2, 14 x 8
+ *   v2        MadLions V2 / libhmk he60-v2: 4051 select PC1..PC3, 9 inputs
+ *   keychron  Keychron HE (STM32F401): 74HC164 chain DS PB3, CP PB5, MR PD2
+ *             (active low), sensor power PC13, rows PC0..PC3 PA0 PA1, 15 cols
+ *   v1        MadLions V1 (APM32F405): 15 one-hot column lines (active low),
+ *             rows PA3 PA2 PA1 PA0 PA7, a supply monitor on PB1
+ *   woot80    Wooting 80HE (GD32F425): 6 x 16:1 muxes, address PA8..PA11,
+ *             enables PB14 PB15 PC6..PC9 (active low), one input each,
+ *             bipolar sensors around 2048, ULPI pins forbidden
+ *   bank      4 x 16:1 muxes sharing input PA0, enables PB0..PB3 (active
+ *             low), address PC6..PC9
+ *   noreset   a counter whose reset is not on a pin (period 16, 14 columns
+ *             + 2 dead steps), clock PA5, 4051 PC6..PC8, input PA2
+ *   nuphy     two SPI ADCs behind 8:1 muxes (NuPhy Air75 HE)
+ *   he16      libhmk he16: 8:1 mux selected by PC13..PC15 (crystal pins as
+ *             GPIO), inputs PA2 PA3
+ */
+#include "fake.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+uint8_t pin_mode[SW_MAX_PINS];
+int contention, forbidden;
+uint32_t now_us;
+const board_t *board;
+int press[MAX_FAKE_KEYS];
+
+#define P(port, n) ((uint8_t)((port) * 16 + (n)))
+enum { A, B, C, D, E, F, G };
+
+// Level of an MCU pin as the board sees it
+static int mcu_level(uint8_t p) {
+  const int d = board->drive(p);
+  if (d >= 0)
+    return d > 2048;
+  return pin_mode[p] == SW_MODE_PULL_UP || pin_mode[p] == SW_MODE_HIGH;
+}
+
+static uint32_t rng = 1;
+static int wobble(void) {
+  rng = rng * 1103515245u + 12345u;
+  return (int)((rng >> 16) % 5) - 2;
+}
+
+//--------------------------------------------------------------------+
+// Chip port
+//--------------------------------------------------------------------+
+
+void sw_hw_pin_mode(uint8_t p, uint8_t mode) {
+  if (!board->usable(p))
+    forbidden++;
+  if ((mode == SW_MODE_LOW || mode == SW_MODE_HIGH) && board->drive(p) >= 0)
+    contention++;
+  pin_mode[p] = mode;
+  board->changed();
+}
+
+void sw_hw_pin_write(uint8_t p, bool lv) {
+  if (!board->usable(p))
+    forbidden++;
+  if (pin_mode[p] != SW_MODE_LOW && pin_mode[p] != SW_MODE_HIGH) {
+    printf("FAIL: write to pin %u that is not an output\n", p);
+    contention++;
+  }
+  if (board->drive(p) >= 0)
+    contention++;
+  pin_mode[p] = lv ? SW_MODE_HIGH : SW_MODE_LOW;
+  board->changed();
+}
+
+bool sw_hw_pin_read(uint8_t p) {
+  if (!board->usable(p))
+    forbidden++;
+  return mcu_level(p);
+}
+
+uint16_t sw_hw_adc(uint8_t ch) {
+  if (ch >= board->nch)
+    return 0;
+  const uint8_t p = board->adc_pin[ch];
+  if (!board->usable(p))
+    forbidden++;
+  const int d = board->drive(p);
+  if (d >= 0) {
+    int v = d + wobble();
+    return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
+  }
+  switch (pin_mode[p]) {
+  case SW_MODE_PULL_UP:
+  case SW_MODE_HIGH:
+    return 4095;
+  case SW_MODE_PULL_DOWN:
+  case SW_MODE_LOW:
+    return 0;
+  default:
+    return (uint16_t)(1000 + ch * 37 + wobble()); // charge left on the pin
+  }
+}
+
+void sw_hw_delay_us(uint32_t us) { now_us += us; }
+bool sw_hw_pin_usable(uint8_t p) { return p < SW_MAX_PINS && board->usable(p); }
+uint8_t sw_hw_adc_pin(uint8_t ch) {
+  return ch < board->nch ? board->adc_pin[ch] : SW_NONE;
+}
+uint8_t sw_hw_adc_channels(void) { return board->nch; }
+
+int polls;
+void sw_hw_poll(void) { polls++; }
+static uint32_t find_ram[SW_FIND_RAM_BYTES / 4];
+void *sw_hw_find_ram(void) {
+  // Not zeroed between runs, as on a chip where it is shared
+  return find_ram;
+}
+
+// ST-F4 / AT32 / GD32F4 / APM32F4: ADC123 channels 0..15
+static const uint8_t f4_adc[16] = {
+    P(A, 0), P(A, 1), P(A, 2), P(A, 3), P(A, 4), P(A, 5), P(A, 6), P(A, 7),
+    P(B, 0), P(B, 1), P(C, 0), P(C, 1), P(C, 2), P(C, 3), P(C, 4), P(C, 5)};
+
+static bool in_list(uint8_t p, const uint8_t *l, int n) {
+  for (int i = 0; i < n; i++)
+    if (l[i] == p)
+      return true;
+  return false;
+}
+
+// Ports A..E exist on every pretend chip
+static bool port_ok(uint8_t p) { return p < P(F, 0); }
+
+// Sensor rest offsets: every sensor a little different
+static int offset(int a, int b) { return ((a * 7 + b * 13) % 40) * 3 - 60; }
+
+//--------------------------------------------------------------------+
+// ry: counter + 4051
+//--------------------------------------------------------------------+
+static int ry_count, ry_clk_last;
+static bool ry_has_reset = true;
+
+static bool ry_usable(uint8_t p) {
+  static const uint8_t no[] = {P(A, 11), P(A, 12), P(A, 13), P(A, 14),
+                               P(B, 14), P(B, 15), P(C, 14), P(C, 15)};
+  return port_ok(p) && !in_list(p, no, sizeof(no));
+}
+
+static void ry_changed(void) {
+  if (ry_has_reset && mcu_level(P(A, 4)))
+    ry_count = 0;
+  const int clk = mcu_level(P(A, 5));
+  if (clk && !ry_clk_last && !(ry_has_reset && mcu_level(P(A, 4))))
+    ry_count = (ry_count + 1) % 16;
+  ry_clk_last = clk;
+}
+
+static int ry_drive(uint8_t p) {
+  if (p == P(D, 2))
+    return 4095; // a radio IRQ line, driven high
+  if (p == P(B, 3))
+    return 0; // driven low by something
+  if (p != P(A, 2))
+    return -1;
+  const int row = mcu_level(P(C, 6)) | mcu_level(P(C, 7)) << 1 |
+                  mcu_level(P(C, 8)) << 2;
+  if (ry_count >= 14)
+    return 0; // column not powered: the line sits at ground
+  return 2200 + offset(ry_count, row) - press[ry_count * 8 + row] * 8;
+}
+
+static void ry_reset(void) {
+  ry_count = ry_clk_last = 0;
+  ry_has_reset = true;
+}
+
+const board_t board_ry = {"ry", ry_usable, ry_drive, ry_changed, ry_reset,
+                          16, f4_adc, 14 * 8};
+
+//--------------------------------------------------------------------+
+// noreset: the same with the reset not reachable, random phase
+//--------------------------------------------------------------------+
+static void nr_reset(void) {
+  ry_count = rand() % 16;
+  ry_clk_last = 0;
+  ry_has_reset = false;
+}
+
+static int nr_drive(uint8_t p) {
+  if (p == P(A, 4))
+    return -1;
+  return ry_drive(p);
+}
+
+const board_t board_noreset = {"noreset", ry_usable, nr_drive, ry_changed,
+                               nr_reset, 16, f4_adc, 14 * 8};
+
+void fake_set_phase(int phase) { ry_count = phase % 16; }
+
+//--------------------------------------------------------------------+
+// v2: 4051 select, 9 inputs
+//--------------------------------------------------------------------+
+static const uint8_t v2_ch[9] = {3, 4, 5, 6, 7, 14, 15, 8, 9};
+
+static int v2_drive(uint8_t p) {
+  for (int i = 0; i < 9; i++)
+    if (f4_adc[v2_ch[i]] == p) {
+      const int sel = mcu_level(P(C, 1)) | mcu_level(P(C, 2)) << 1 |
+                      mcu_level(P(C, 3)) << 2;
+      return 2400 + offset(sel, i) + press[sel * 9 + i] * 7;
+    }
+  return -1;
+}
+static void v2_changed(void) {}
+static void v2_reset(void) {}
+
+const board_t board_v2 = {"v2", ry_usable, v2_drive, v2_changed, v2_reset,
+                          16, f4_adc, 8 * 9};
+
+//--------------------------------------------------------------------+
+// keychron: 74HC164 chain + one ADC per row + sensor power
+//--------------------------------------------------------------------+
+static uint32_t kc_q;
+static int kc_clk_last;
+static const uint8_t kc_rows[6] = {P(C, 0), P(C, 1), P(C, 2),
+                                   P(C, 3), P(A, 0), P(A, 1)};
+
+static bool kc_usable(uint8_t p) {
+  static const uint8_t no[] = {P(A, 11), P(A, 12), P(A, 13),
+                               P(A, 14), P(C, 14), P(C, 15)};
+  return port_ok(p) && !in_list(p, no, sizeof(no));
+}
+
+static void kc_changed(void) {
+  const bool mr = mcu_level(P(D, 2)); // active low
+  if (!mr)
+    kc_q = 0;
+  const int clk = mcu_level(P(B, 5));
+  if (clk && !kc_clk_last && mr)
+    kc_q = ((kc_q << 1) | (uint32_t)mcu_level(P(B, 3))) & 0xFFFF;
+  kc_clk_last = clk;
+}
+
+static int kc_drive(uint8_t p) {
+  if (p == P(B, 0))
+    return 0; // USB power sense, driven low while USB is present
+  if (p == P(A, 9) || p == P(A, 10))
+    return p == P(A, 9) ? 4095 : 0; // mode switch on Cable
+  for (int r = 0; r < 6; r++) {
+    if (kc_rows[r] != p)
+      continue;
+    if (!mcu_level(P(C, 13)))
+      return -1; // sensors off: the row floats
+    int n = 0, sum = 0;
+    for (int c = 0; c < 15; c++)
+      if (kc_q >> c & 1) {
+        n++;
+        sum += 3000 + offset(c, r) - press[c * 6 + r] * 9;
+      }
+    return n ? sum / n : -1;
+  }
+  return -1;
+}
+
+static void kc_reset(void) { kc_q = 0x5A5A; kc_clk_last = 0; }
+
+const board_t board_keychron = {"keychron", kc_usable, kc_drive, kc_changed,
+                                kc_reset, 16, f4_adc, 15 * 6};
+
+//--------------------------------------------------------------------+
+// v1: one-hot column lines (active low), 5 rows
+//--------------------------------------------------------------------+
+static const uint8_t v1_cols[15] = {
+    P(A, 8),  P(A, 9),  P(A, 10), P(A, 11), P(A, 12), P(A, 15), P(C, 10), P(C, 11),
+    P(C, 12), P(D, 2),  P(B, 3),  P(B, 4),  P(B, 5),  P(B, 6),  P(B, 7)};
+static const uint8_t v1_rows[5] = {P(A, 3), P(A, 2), P(A, 1), P(A, 0), P(A, 7)};
+
+static bool v1_usable(uint8_t p) {
+  static const uint8_t no[] = {P(A, 13), P(A, 14), P(B, 14),
+                               P(B, 15), P(C, 14), P(C, 15)};
+  return port_ok(p) && !in_list(p, no, sizeof(no));
+}
+
+static int v1_drive(uint8_t p) {
+  if (p == P(B, 1))
+    return 1650; // a supply monitor
+  if (p == P(C, 9))
+    return 0; // LED data line, held by the LED chain
+  for (int r = 0; r < 5; r++) {
+    if (v1_rows[r] != p)
+      continue;
+    int n = 0, sum = 0;
+    for (int c = 0; c < 15; c++)
+      if (!mcu_level(v1_cols[c])) {
+        n++;
+        sum += 2000 + offset(c, r) + press[c * 5 + r] * 8;
+      }
+    return n ? sum / n : -1;
+  }
+  return -1;
+}
+
+const board_t board_v1 = {"v1", v1_usable, v1_drive, v2_changed, v2_reset,
+                          16, f4_adc, 15 * 5};
+
+//--------------------------------------------------------------------+
+// woot80: 6 x 16:1, shared address, enable per mux, input per mux
+//--------------------------------------------------------------------+
+static const uint8_t w_addr[4] = {P(A, 8), P(A, 9), P(A, 10), P(A, 11)};
+static const uint8_t w_en[6] = {P(B, 14), P(B, 15), P(C, 6),
+                                P(C, 7),  P(C, 8),  P(C, 9)};
+static const uint8_t w_in[6] = {P(A, 0), P(A, 1), P(A, 2),
+                                P(C, 1), P(C, 5), P(C, 4)};
+
+static bool w_usable(uint8_t p) {
+  static const uint8_t no[] = {P(A, 3),  P(A, 5),  P(B, 0),  P(B, 1),
+                               P(B, 5),  P(B, 10), P(B, 11), P(B, 12),
+                               P(B, 13), P(C, 0),  P(C, 2),  P(C, 3),
+                               P(C, 10), P(A, 13), P(A, 14)};
+  return port_ok(p) && !in_list(p, no, sizeof(no));
+}
+
+static int w_drive(uint8_t p) {
+  for (int m = 0; m < 6; m++) {
+    if (w_in[m] != p)
+      continue;
+    if (mcu_level(w_en[m]))
+      return -1; // disabled: output off
+    int a = 0;
+    for (int b = 0; b < 4; b++)
+      a |= mcu_level(w_addr[b]) << b;
+    if (a == 15)
+      return -1; // channel 15 not connected
+    const int k = m * 15 + a;
+    const int sign = (k % 3) ? 1 : -1; // magnets either way round
+    return 2048 + offset(m, a) / 3 + sign * press[k] * 9;
+  }
+  return -1;
+}
+
+const board_t board_woot80 = {"woot80", w_usable, w_drive, v2_changed,
+                              v2_reset, 16, f4_adc, 6 * 15};
+
+//--------------------------------------------------------------------+
+// bank: 4 x 16:1 muxes on one input, enables active low
+//--------------------------------------------------------------------+
+static const uint8_t b_en[4] = {P(B, 0), P(B, 1), P(B, 2), P(B, 3)};
+static const uint8_t b_addr[4] = {P(C, 6), P(C, 7), P(C, 8), P(C, 9)};
+
+static int b_drive(uint8_t p) {
+  if (p != P(A, 0))
+    return -1;
+  int a = 0;
+  for (int b = 0; b < 4; b++)
+    a |= mcu_level(b_addr[b]) << b;
+  int n = 0, sum = 0;
+  for (int m = 0; m < 4; m++)
+    if (!mcu_level(b_en[m])) {
+      n++;
+      sum += 1800 + offset(m, a) + press[m * 16 + a] * 8;
+    }
+  return n ? sum / n : -1;
+}
+
+const board_t board_bank = {"bank", ry_usable, b_drive, v2_changed, v2_reset,
+                            16, f4_adc, 4 * 16};
+
+//--------------------------------------------------------------------+
+// he16: libhmk he16 style. One 8:1 multiplexer selected by PC13 PC14 PC15
+// (the 32 kHz crystal pins used as GPIO: no crystal on this board), two
+// inputs PA2 PA3, 16 keys. USB on PA11 / PA12. Pressed reads lower.
+//--------------------------------------------------------------------+
+static bool he_usable(uint8_t p) {
+  static const uint8_t no[] = {P(A, 11), P(A, 12), P(A, 13), P(A, 14)};
+  return port_ok(p) && !in_list(p, no, sizeof(no));
+}
+
+static int he_drive(uint8_t p) {
+  if (p != P(A, 2) && p != P(A, 3))
+    return -1;
+  const int in = p == P(A, 3);
+  const int sel = mcu_level(P(C, 13)) | mcu_level(P(C, 14)) << 1 |
+                  mcu_level(P(C, 15)) << 2;
+  return 2300 + offset(sel, in) - press[sel * 2 + in] * 8;
+}
+
+const board_t board_he16 = {"he16", he_usable, he_drive, v2_changed,
+                            v2_reset, 16, f4_adc, 16};
+
+//--------------------------------------------------------------------+
+
+void reset_chip(const board_t *b) {
+  now_us = 0;
+  board = b;
+  memset(pin_mode, SW_MODE_FLOAT, sizeof(pin_mode));
+  memset(press, 0, sizeof(press));
+  contention = forbidden = 0;
+  b->reset();
+  b->changed();
+}
+
+//--------------------------------------------------------------------+
+// nuphy: NuPhy Air75 HE style. Two ADS7953-type SPI ADCs (bus 0: SCK PA5,
+// MISO PA6, MOSI PA7; bus 1: SCK PB3, MISO PB4, MOSI PB5), shared chip
+// select PC4 (active low), 8:1 muxes in front of them selected by PA0 PA1
+// PA3 (shared). Keys on channels 0..5 of each ADC, 8 positions: 96 keys.
+//--------------------------------------------------------------------+
+typedef struct {
+  uint8_t sck, mosi, miso;
+  int last_sck;
+  uint16_t in, out;
+  int bits;
+  uint8_t prog;
+  uint16_t result;
+} fads_t;
+
+static fads_t ads[2];
+static int ads_cs_last = 1;
+
+static int np_pos(void) {
+  return mcu_level(P(A, 0)) | mcu_level(P(A, 1)) << 1 | mcu_level(P(A, 3)) << 2;
+}
+
+static uint16_t np_convert(int bus, uint8_t ch) {
+  int v = 0; // unconnected channels sit at ground
+  if (ch < 6) {
+    const int pos = np_pos();
+    v = 1900 + offset(bus * 8 + pos, ch) + press[bus * 48 + pos * 6 + ch] * 8;
+  }
+  return (uint16_t)((ch & 15) << 12 | (v & 0xFFF));
+}
+
+static void np_changed(void) {
+  const int cs = mcu_level(P(C, 4));
+  for (int b = 0; b < 2; b++) {
+    fads_t *a = &ads[b];
+    const int sck = mcu_level(a->sck);
+    if (!cs && ads_cs_last) { // frame starts: present the waiting result
+      a->bits = 0;
+      a->in = 0;
+      a->out = a->result;
+    }
+    if (!cs && sck && !a->last_sck) { // rising: data in
+      a->in = (uint16_t)(a->in << 1 | mcu_level(a->mosi));
+      a->bits++;
+    }
+    if (!cs && !sck && a->last_sck) // falling: next bit out
+      a->out = (uint16_t)(a->out << 1);
+    if (cs && !ads_cs_last && a->bits >= 16) { // frame ends
+      // this frame converted the channel programmed in the last one; the
+      // result goes out in the next frame (two frames after the command)
+      a->result = np_convert(b, a->prog);
+      if ((a->in >> 12) == 1)
+        a->prog = (a->in >> 7) & 15;
+    }
+    a->last_sck = sck;
+  }
+  ads_cs_last = cs;
+}
+
+static int np_drive(uint8_t p) {
+  for (int b = 0; b < 2; b++)
+    if (p == ads[b].miso)
+      return mcu_level(P(C, 4)) ? -1 : ((ads[b].out >> 15) & 1) * 4095;
+  if (p == P(F, 6) || p == P(F, 7))
+    return 4095; // LED I2C, pulled up on the board
+  return -1;
+}
+
+static bool np_usable(uint8_t p) {
+  static const uint8_t no[] = {P(A, 13), P(A, 14), P(B, 14),
+                               P(B, 15), P(C, 14), P(C, 15)};
+  return port_ok(p) && !in_list(p, no, sizeof(no));
+}
+
+static void np_reset(void) {
+  memset(ads, 0, sizeof(ads));
+  ads[0].sck = P(A, 5), ads[0].miso = P(A, 6), ads[0].mosi = P(A, 7);
+  ads[1].sck = P(B, 3), ads[1].miso = P(B, 4), ads[1].mosi = P(B, 5);
+  ads_cs_last = 1;
+}
+
+const board_t board_nuphy = {"nuphy", np_usable, np_drive, np_changed,
+                             np_reset, 16, f4_adc, 96};

@@ -5,7 +5,10 @@
 // own check number, where the program starts in flash (which tells the chip
 // family and bootloader layout apart), and a few tell-tale words inside the
 // image. It cannot read the key wiring by itself; that still needs a build.
+// The chip fingerprint (app/chipid.mjs) adds what kind of chip any maker's
+// file is for; it only adds words to the result, never changes its level.
 import { KEYBOARDS, MADLIONS_VID } from "./devices.mjs";
+import { fingerprint, chipLines, chipPhrase } from "./chipid.mjs";
 
 const be16 = (b, i) => (b[i] << 8) | b[i + 1];
 const be32 = (b, i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
@@ -75,6 +78,29 @@ function words(img) {
 // level: "ready" | "usable" | "later" | "research" | "no"
 export function checkFirmwareFile(bytes, name = "") {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const r = checkLayout(b, name);
+  let fp = null;
+  try { fp = fingerprint(b, { name }); } catch { /* the fingerprint is extra: never let it break the check */ }
+  if (!fp) return r;
+  const start = r.lines.map((l) => /^Program starts at 0x([0-9A-F]{8})/.exec(l)).find(Boolean);
+  const readable = !!start;
+  const sameBase = start && fp.base === parseInt(start[1], 16);
+  r.chip = fp;
+  const what = chipPhrase(fp);
+  // A program at address 0 was taken for Sonix; the addresses its code uses can say otherwise
+  if (r.lines.includes("Chip family: Sonix SN32 (likely)") && fp.family && fp.family !== "sonix" && fp.confidence !== "low") {
+    r.lines = r.lines.map((l) => (l === "Chip family: Sonix SN32 (likely)" ? "Chip family: not a Sonix chip after all (see the chip check below)" : l));
+    r.verdict = `Not usable for Soul yet: a program for ${what}, which Soul has no port for.`;
+  }
+  r.lines = [...r.lines, ...chipLines(fp).filter((l) => !(sameBase && l.startsWith("Linked at")))];
+  if (!readable && fp.arch === "riscv") r.verdict += ` The chip check says it is for ${what}; Soul is built for ARM chips, so it needs a port to that chip first.`;
+  else if (!readable && fp.arch === "8051") r.verdict += ` The chip check says it is for ${what}, which Soul can't run on.`;
+  else if (!readable && fp.arch === "arm") r.verdict += ` The chip check found a program for ${what} in it.`;
+  else if (readable && r.level === "research" && fp.family) r.verdict += ` The chip check says it is for ${what}.`;
+  return r;
+}
+
+function checkLayout(b, name) {
   const lines = [];
   let img = b, header = null, base = null;
 
@@ -113,7 +139,7 @@ export function checkFirmwareFile(bytes, name = "") {
   const v = vectors(img);
   const h = entropy(img.subarray(0, Math.min(img.length, 65536)));
   if (!v) {
-    lines.push(`It does not start like a program (entropy ${h.toFixed(2)} bits/byte${h > 7.8 ? ": encrypted or packed" : ""}).`);
+    lines.push(`It does not start like an ARM program (entropy ${h.toFixed(2)} bits/byte${h > 7.8 ? ": encrypted or packed" : ""}).`);
     const level = h > 7.8 ? "no" : "research";
     return { level, verdict: level === "no" ? "Not usable: the file is encrypted or packed, so the keyboard's wiring can't be read from it." : "Needs a closer look: it isn't a firmware layout this program knows.", lines };
   }
@@ -140,6 +166,8 @@ export function checkFirmwareFile(bytes, name = "") {
     return { level: "research", verdict: "Needs a closer look: a Bytech board (AULA HERO HE and similar) on a Geehy chip like the MadLions V1. Not encrypted, but its update tool's protocol and its wiring have to be worked out first.", lines };
   if (lay?.family === "sonix")
     return { level: "no", verdict: "Not usable for Soul yet: a Sonix chip (AULA MINI 60 HE / F75 HE, AJAZZ AK820 MAX HE). Its stock file can be put back with the maker's tool, but nothing open reads Hall effect keys on this chip.", lines };
+  if (lay?.family === "v2" && known?.casefree)
+    return { level: "casefree", verdict: `Usable: the stock firmware of the ${known.name}, on MadLions' Artery updater. Keep it: it is the way back. Soul AT32 goes on with no case opening from the keyboard's card, which checks this file again first.`, lines, keyboard: known };
   if (lay?.family === "v2")
     return { level: "later", verdict: "Possible later: the newer MadLions V2 chip. Open firmware exists for it; the Soul features still have to be ported.", lines, keyboard: known };
   return { level: "research", verdict: "Needs a closer look: a readable program, but not a layout this program knows yet. Send the file to check.", lines, keyboard: known };

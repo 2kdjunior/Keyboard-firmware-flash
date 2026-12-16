@@ -18,6 +18,10 @@
 
 #include "stm32f4xx_hal.h"
 #include "tusb.h"
+#if defined(SOUL_BYTECH)
+// Bytech "BY" boards: the way back is the BY updater (include/soul_bytech.h)
+#include "soul_bytech.h"
+#endif
 
 // Words at the top of RAM that survive a reset, see `linker/stm32f405xg.ld`
 extern uint32_t _board_rescue[];
@@ -44,12 +48,18 @@ static uint8_t board_reset_flags;
  * @return None
  */
 __attribute__((noreturn)) static void board_rescue(void) {
+#if defined(SOUL_BYTECH)
+  // Start counting from zero again once a firmware has been flashed
+  BOARD_RESCUE_MAGIC_WORD = 0;
+  soul_by_leave();
+#else
   __disable_irq();
   BOARD_BOOTLOADER_FLAG = BOOTLOADER_MAGIC;
   // Start counting from zero again once a firmware has been flashed
   BOARD_RESCUE_MAGIC_WORD = 0;
   __DSB();
   NVIC_SystemReset();
+#endif
 }
 
 /**
@@ -208,6 +218,12 @@ static void board_usb_init(void) {
 
   __HAL_RCC_USB_OTG_HS_CLK_ENABLE();
 
+#if defined(SOUL_BYTECH_HS_PHY)
+  // Geehy's embedded high-speed PHY (8 kHz), switched on as the stock BY
+  // firmware does it (untested with TinyUSB, see docs/BYTECH.md)
+  soul_by_hs_phy_init();
+#endif
+
   // Disable VBUS sensing (this OTG core version has NOVBUSSENS, not VBDEN)
   USB_OTG_HS->GCCFG |= USB_OTG_GCCFG_NOVBUSSENS;
   USB_OTG_HS->GCCFG &= ~(USB_OTG_GCCFG_VBUSBSEN | USB_OTG_GCCFG_VBUSASEN);
@@ -216,11 +232,18 @@ static void board_usb_init(void) {
 void board_init(void) {
   board_quiesce();
 
+#if defined(SOUL_BYTECH)
+  // A damaged or half-written image, or a chip without the settings sector,
+  // never runs: straight back to the BY updater
+  if (!soul_by_start_ok())
+    board_rescue();
+#else
   // The bootloader has already seen this flag if it was meant for it. Never act
   // on it here, or a flag the bootloader leaves behind would bounce every boot
   // back into the bootloader.
   if (BOARD_BOOTLOADER_FLAG == BOOTLOADER_MAGIC)
     BOARD_BOOTLOADER_FLAG = 0;
+#endif
 
   board_rescue_init();
 
@@ -258,7 +281,20 @@ void board_error_handler(void) { board_rescue(); }
 
 void board_reset(void) { NVIC_SystemReset(); }
 
+#if defined(SOUL_BYTECH)
+void board_enter_bootloader(void) {
+  // Let the PC see the keyboard go before it comes back as the BY updater
+  if (tud_inited()) {
+    tud_disconnect();
+    const uint32_t start = DWT->CYCCNT;
+    while (DWT->CYCCNT - start < (F_CPU / 1000) * 30)
+      IWDG->KR = 0xAAAA;
+  }
+  board_rescue();
+}
+#else
 void board_enter_bootloader(void) { board_rescue(); }
+#endif
 
 bool board_read_memory(uint32_t addr, uint32_t len, uint8_t *out) {
   // Only regions that read without a fault. Registers are read as whole words.

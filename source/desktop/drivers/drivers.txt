@@ -1,4 +1,8 @@
-# Soul HE: Windows driver (WinUSB) for the Artery AT32 chip's own recovery
-# mode, so the program can save and write the keyboard's flash over WebUSB.
+# Soul HE: Windows driver (WinUSB) for the chips' own recovery modes (ROM DFU),
+# so the program can save and write the keyboard's flash over WebUSB. Keep in
+# step with RECOVERY in main.js.
 # Format (qmk_driver_installer): driver,desc,vid,pid,guid
 winusb,Artery AT32 recovery mode (Soul HE),2E3C,DF11,8076b707-8700-4d67-a0e6-13f47155c69f
+winusb,STM32 recovery mode (Soul HE),0483,DF11,3f2a6c1e-5b7d-4e8a-9c41-0d6b2f7e8a15
+winusb,GD32 recovery mode (Soul HE),28E9,0189,7c1d9e4b-2a6f-4b38-8e5d-91f0a3c6b2d7
+winusb,APM32 recovery mode (Soul HE),314B,0106,b5e8f2a3-6c4d-4f19-a7b0-2e9d8c1f5a64

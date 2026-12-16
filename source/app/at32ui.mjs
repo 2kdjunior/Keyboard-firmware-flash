@@ -288,7 +288,9 @@ export function createAt32UI(ctx) {
     $("fback").addEventListener("click", () => { if (fs) { fs.back = true; fs.abort?.abort(); } });
     $("ffinish").addEventListener("click", () => { if (fs) { fs.finish = true; fs.abort?.abort(); } });
     $("fstop").addEventListener("click", () => { if (fs) { fs.stop = true; fs.abort?.abort(); } });
-    status("Soul AT32 is on the keyboard. Run the key finder to set it up.", "ok");
+    const why = { 2: "Its saved wiring is damaged.", 3: "A pin of its saved wiring failed the safety check at start (something else drives it).",
+      4: "Its column counter has no reset line and could not line itself up with the keys at start." }[info.state];
+    status(why ? `Soul AT32 is on the keyboard but does not scan: ${why} Run the key finder again.` : "Soul AT32 is on the keyboard. Run the key finder to set it up.", why ? "bad" : "ok");
   }
 
   function finderFail(e) {
@@ -322,7 +324,9 @@ export function createAt32UI(ctx) {
     drawPic();
     $("fask").textContent = "Watching the board. Don't touch the keys.";
     const res = await fs.finder.discover((text, frac) => { $("fbar").style.width = Math.round(frac * 100) + "%"; $("fnote").textContent = text; });
-    $("fnote").textContent = `Found ${res.sensors.length} sensor input${res.sensors.length === 1 ? "" : "s"}${res.plan.addr.length ? `, ${res.plan.addr.length} select pins` : ""}${res.plan.clock !== 255 ? ", a column counter" : ""}.`;
+    $("fnote").textContent = res.engine === "wire"
+      ? `This board is wired in a way the quick finder does not know, so the keyboard worked it out itself. Found ${res.text}.`
+      : `Found ${res.text}.`;
     await keyLoop();
   }
 
@@ -361,7 +365,8 @@ export function createAt32UI(ctx) {
       if (fs.i < total) {
         const k = fs.list[fs.i];
         fs.keys.push({ ...k, site: got.site, delta: got.delta, pos: keyPos(k) });
-        $("fnote").textContent = `${k.label}: found (place ${siteStep(got.site)}.${siteAddr(got.site)}.${siteInput(got.site)}).`;
+        const place = fs.finder.wire ? `${got.site}` : `${siteStep(got.site)}.${siteAddr(got.site)}.${siteInput(got.site)}`;
+        $("fnote").textContent = `${k.label}: found (place ${place}).`;
         fs.i++;
       } else {
         fs.extras++;
@@ -379,7 +384,7 @@ export function createAt32UI(ctx) {
     ctx.setBusy(true);
     $("fask").textContent = "Checking the fastest safe scan speed and saving.";
     const travel = Math.min(...fs.keys.map((k) => Math.abs(k.delta)));
-    const timing = await fs.finder.tuneTiming(fs.keys.map((k) => k.site), travel);
+    const timing = await fs.finder.tuneTiming(fs.keys.map((k) => k.site), travel, fs.keys);
     const block = fs.finder.buildBlock(fs.keys, { name: $("fname").value || "My keyboard", timing });
     await fs.finder.commit(block);
     try { await fs.finder.kb.cmd(1); } catch { /* restarting */ }   // libhmk COMMAND_REBOOT

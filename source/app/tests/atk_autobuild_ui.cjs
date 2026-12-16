@@ -94,7 +94,7 @@ const mock = () => {
     r.fulfill({ body: fs.readFileSync(f), contentType: "application/octet-stream" });
   });
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:8768/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
   await p.waitForSelector(".dev");
   const card = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/ATK68 V2 Pro/.test(card) && /Build Soul for this keyboard/.test(card) && /Get its stock firmware file \(ATK hub\)/.test(card), "an ATK68 V2 Pro offers Build Soul and getting its file from the ATK hub");

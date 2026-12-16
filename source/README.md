@@ -8,6 +8,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `Soul68HE-v2.08.bin` | the firmware file for the MadLions web updater (in the handover folder) |
 | `docs/CHANGES-2.08.md` | what firmware 2.08 / Soul HE 2.13.0 changed (neighbour guard, new learner, faster scanning, new look) |
 | `docs/CHANGES-2.09.md` | what firmware 2.09 / Soul HE 2.13.1 changed (hold guard: a held key no longer lets go on a small wobble) |
+| `docs/CHANGES-2.14.md` | what Soul HE 2.14.0 added: Wooting 80HE, NuPhy Air75 HE, 35 Keychron/Lemokey boards, 33 more MadLions boards, RongYuan update files, universal key finder |
 | `docs/CHANGES-2.07.md` | what firmware 2.07 fixed and added (Tournament mode) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |

@@ -11,12 +11,39 @@ const WEB = path.join(__dirname, "web");
 const ORIGIN = "app://soul";
 // Keyboards this program may see: MadLions/ATK, the Soul firmware (pid.codes
 // 1209:0001), and other brands' Hall effect boards (only to say what each one
-// needs; nothing is sent to them)
-// Keep in step with KNOWN_VIDS in app/devices.mjs (app/tests/brands_check.mjs checks it)
-const VENDORS = new Set([0x373b, 0x1209, 0x31e3, 0x3151, 0x39ab, 0x38ee, 0x374a, 0x379a, 0x2e3c, 0x3434, 0x362d, 0x0c45, 0x38a6, 0x372e, 0x314b, 0x1ca2, 0x1ca5, 0x1a81, 0x352d, 0x19f5]);
+// needs; nothing is sent to them). NuPhy's 19F5 is shared with some DrunkDeer
+// and FuryCube boards: the page acts only on the NuPhy Air75 HE, 19F5:6120 and
+// its update mode 19F5:6F10 (app/nuphy.mjs).
+// Keep in step with KNOWN_VIDS in app/devices.mjs (app/tests/brands_check.mjs checks it).
+// 0x046a (Cherry), 0x0db0 (MSI) and 0x391d (VGN): the page lists only their
+// RongYuan-made keyboards, by exact product ID.
+// 0x31e3 (Wooting) is by vendor, so it covers the 80HE (31E3:1400) and its
+// update mode (31E3:140F) that app/wooting.mjs writes through.
+const VENDORS = new Set([0x373b, 0x1209, 0x31e3, 0x3151, 0x39ab, 0x38ee, 0x374a, 0x379a, 0x2e3c, 0x3434, 0x362d, 0x0c45, 0x38a6, 0x372e, 0x314b, 0x1ca2, 0x1ca5, 0x1a81, 0x352d, 0x19f5,
+  0x0416, 0x1fc9, 0x28e9, 0x1038, 0x1532, 0x1b1c, 0x046d, 0x342d, 0x3794, 0x0b05, 0x03f0,
+  0x30fa, 0x1ca6, 0x36a7, 0x1ca3, 0x1c4f, 0x3837, 0x41e4, 0x046a, 0x0db0, 0x391d]);
 
 // Chip recovery modes (USB DFU in the chip's ROM) the program may use over WebUSB
-const RECOVERY = [{ vendorId: 0x2e3c, productId: 0xdf11 }];   // Artery AT32
+// Keep in step with ROM_DFU in app/dfu.mjs (app/tests/keychron_ui.cjs checks it)
+const RECOVERY = [
+  { vendorId: 0x2e3c, productId: 0xdf11 },   // Artery AT32
+  { vendorId: 0x0483, productId: 0xdf11 },   // ST STM32 (Keychron / Lemokey HE; the page acts on it only after a Keychron card is picked)
+  { vendorId: 0x28e9, productId: 0x0189 },   // GigaDevice GD32
+  { vendorId: 0x314b, productId: 0x0106 },   // Geehy APM32
+];
+
+// Debug probes (CMSIS-DAP) for the "Any keyboard: debug probe" route
+// (app/probeui.mjs): WebUSB for CMSIS-DAP v2, WebHID for v1 probes, which
+// also qualify by "CMSIS-DAP" in their product name.
+// Keep in step with PROBE_USB in app/probe/transport.mjs (app/tests/probe_check.mjs checks it)
+const PROBES = [
+  { vendorId: 0x2e8a, productId: 0x000c },   // Raspberry Pi Debug Probe / Pico debugprobe
+  { vendorId: 0x1a86, productId: 0x8012 },   // WCH-LinkE, ARM (CMSIS-DAP) mode
+  { vendorId: 0x0d28, productId: 0x0204 },   // DAPLink / mbed CMSIS-DAP
+];
+const isProbe = (d) => PROBES.some((p) => p.vendorId === d.vendorId && p.productId === d.productId);
+const isProbeHid = (d) => isProbe(d) || /CMSIS-DAP/i.test(d.name || d.productName || "");
+const isRecovery = (d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.productId === d.productId);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -46,17 +73,19 @@ app.whenReady().then(() => {
   const ses = session.defaultSession;
   // Only our own pages get USB, and only for the keyboards above
   ses.setPermissionCheckHandler((wc, permission, origin) => (permission === "hid" || permission === "usb") && origin === ORIGIN);
-  // WebUSB only for the chip recovery modes this program writes in
-  ses.setDevicePermissionHandler((d) => d.origin === ORIGIN && (d.deviceType === "hid" ? VENDORS.has(d.device.vendorId)
-    : d.deviceType === "usb" && RECOVERY.some((r) => r.vendorId === d.device.vendorId && r.productId === d.device.productId)));
+  // WebUSB only for the chip recovery modes this program writes in, and debug probes
+  ses.setDevicePermissionHandler((d) => d.origin === ORIGIN && (d.deviceType === "hid" ? VENDORS.has(d.device.vendorId) || isProbeHid(d.device)
+    : d.deviceType === "usb" && (isRecovery(d.device) || isProbe(d.device))));
   ses.on("select-usb-device", (event, details, callback) => {
     event.preventDefault();
-    const pick = details.deviceList.find((d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.productId === d.productId));
+    const pick = details.deviceList.find(isRecovery) || details.deviceList.find(isProbe);
     callback(pick ? pick.deviceId : "");
   });
   ses.on("select-hid-device", (event, details, callback) => {
     event.preventDefault();
-    const pick = details.deviceList.find((d) => VENDORS.has(d.vendorId));
+    // a keyboard request lists only keyboards (it filters by their vendor IDs);
+    // a probe request may also list keyboards with a vendor page, so a probe wins
+    const pick = details.deviceList.find(isProbeHid) || details.deviceList.find((d) => VENDORS.has(d.vendorId));
     callback(pick ? pick.deviceId : "");
   });
   createWindow();
@@ -133,12 +162,14 @@ ipcMain.handle("save-info", async (e, name, text) => {
 
 // Save the keyboard's stock firmware from MadLions' own update server, the
 // same files its web updater installs, into Documents\Soul HE\stock-backup.
-// The address is firmware/<vid>/<update-mode pid>/<model mark>; the mark is
-// not published, so "Mad68" / "Mad60" are guesses from the model name, and
-// the other one is tried if the first finds nothing.
-ipcMain.handle("download-stock", async (e, vid, boot, name = "") => {
+// The address is firmware/<vid>/<update-mode pid>/<model mark>. The page
+// passes the marks to try (app/casefree.mjs stockMarks: the name from
+// MadLions' own driver, then the other case); without them "Mad68" /
+// "Mad60" are guessed from the model name, the other one tried next.
+ipcMain.handle("download-stock", async (e, vid, boot, name = "", given = []) => {
   if (vid !== 0x373b || !Number.isInteger(boot) || boot < 0 || boot > 0xffff) throw new Error("not a MadLions keyboard");
-  const marks = /60|63/.test(String(name)) ? ["Mad60", "Mad68"] : ["Mad68", "Mad60"];
+  const ok = Array.isArray(given) && given.length <= 6 && given.every((m) => typeof m === "string" && /^[A-Za-z0-9-]{1,32}$/.test(m));
+  const marks = ok && given.length ? given : /60|63/.test(String(name)) ? ["Mad60", "Mad68"] : ["Mad68", "Mad60"];
   const folder = path.join(app.getPath("documents"), "Soul HE", "stock-backup");
   fs.mkdirSync(folder, { recursive: true });
   const files = [];
@@ -187,7 +218,8 @@ ipcMain.handle("ry-cloud", async (e, devId) => {
 });
 
 // Windows needs a driver (its own WinUSB) on the chip's recovery mode before
-// WebUSB can reach it: QMK's driver installer, for USB 2E3C:DF11 only. It asks
+// WebUSB can reach it: QMK's driver installer, for the RECOVERY IDs only
+// (drivers/drivers.txt). It asks
 // for administrator rights; resolves when it has finished.
 ipcMain.handle("install-recovery-driver", async () => {
   if (process.platform !== "win32") return { ok: true, note: "Only Windows needs a driver." };

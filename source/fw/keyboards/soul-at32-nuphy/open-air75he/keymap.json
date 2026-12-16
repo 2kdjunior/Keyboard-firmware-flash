@@ -1,0 +1,758 @@
+[
+ {
+  "key": "Esc",
+  "hid": 41,
+  "adc": 0,
+  "pos": 1,
+  "ch": 15,
+  "rest": 2895,
+  "pressed_delta": -1363
+ },
+ {
+  "key": "F1",
+  "hid": 58,
+  "adc": 0,
+  "pos": 0,
+  "ch": 14,
+  "rest": 2888,
+  "pressed_delta": -1404
+ },
+ {
+  "key": "F2",
+  "hid": 59,
+  "adc": 0,
+  "pos": 1,
+  "ch": 14,
+  "rest": 2871,
+  "pressed_delta": -1387
+ },
+ {
+  "key": "F3",
+  "hid": 60,
+  "adc": 0,
+  "pos": 2,
+  "ch": 13,
+  "rest": 2887,
+  "pressed_delta": -1404
+ },
+ {
+  "key": "F4",
+  "hid": 61,
+  "adc": 0,
+  "pos": 2,
+  "ch": 12,
+  "rest": 2871,
+  "pressed_delta": -1389
+ },
+ {
+  "key": "F5",
+  "hid": 62,
+  "adc": 0,
+  "pos": 1,
+  "ch": 12,
+  "rest": 2874,
+  "pressed_delta": -1395
+ },
+ {
+  "key": "F6",
+  "hid": 63,
+  "adc": 0,
+  "pos": 1,
+  "ch": 5,
+  "rest": 2918,
+  "pressed_delta": -1432
+ },
+ {
+  "key": "F7",
+  "hid": 64,
+  "adc": 0,
+  "pos": 3,
+  "ch": 6,
+  "rest": 2857,
+  "pressed_delta": -1381
+ },
+ {
+  "key": "F8",
+  "hid": 65,
+  "adc": 1,
+  "pos": 1,
+  "ch": 1,
+  "rest": 2928,
+  "pressed_delta": -1442
+ },
+ {
+  "key": "F9",
+  "hid": 66,
+  "adc": 1,
+  "pos": 3,
+  "ch": 1,
+  "rest": 2912,
+  "pressed_delta": -1421
+ },
+ {
+  "key": "F10",
+  "hid": 67,
+  "adc": 1,
+  "pos": 3,
+  "ch": 2,
+  "rest": 2921,
+  "pressed_delta": -1417
+ },
+ {
+  "key": "F11",
+  "hid": 68,
+  "adc": 1,
+  "pos": 1,
+  "ch": 3,
+  "rest": 2871,
+  "pressed_delta": -1370
+ },
+ {
+  "key": "F12",
+  "hid": 69,
+  "adc": 1,
+  "pos": 3,
+  "ch": 4,
+  "rest": 2924,
+  "pressed_delta": -1410
+ },
+ {
+  "key": "PrintScreen (right of F12)",
+  "hid": 70,
+  "adc": 1,
+  "pos": 0,
+  "ch": 4,
+  "rest": 2959,
+  "pressed_delta": -1439
+ },
+ {
+  "key": "Insert (next)",
+  "hid": 73,
+  "adc": 1,
+  "pos": 1,
+  "ch": 7,
+  "rest": 2919,
+  "pressed_delta": -1422
+ },
+ {
+  "key": "Delete (last in the row)",
+  "hid": 76,
+  "adc": 1,
+  "pos": 3,
+  "ch": 8,
+  "rest": 2876,
+  "pressed_delta": -1380
+ },
+ {
+  "key": "` (grave accent)",
+  "hid": 53,
+  "adc": 0,
+  "pos": 3,
+  "ch": 15,
+  "rest": 2940,
+  "pressed_delta": -1400
+ },
+ {
+  "key": "1",
+  "hid": 30,
+  "adc": 0,
+  "pos": 3,
+  "ch": 14,
+  "rest": 2889,
+  "pressed_delta": -1398
+ },
+ {
+  "key": "2",
+  "hid": 31,
+  "adc": 0,
+  "pos": 2,
+  "ch": 14,
+  "rest": 2859,
+  "pressed_delta": -1376
+ },
+ {
+  "key": "3",
+  "hid": 32,
+  "adc": 0,
+  "pos": 0,
+  "ch": 13,
+  "rest": 2897,
+  "pressed_delta": -1402
+ },
+ {
+  "key": "4",
+  "hid": 33,
+  "adc": 0,
+  "pos": 3,
+  "ch": 12,
+  "rest": 2867,
+  "pressed_delta": -1373
+ },
+ {
+  "key": "5",
+  "hid": 34,
+  "adc": 0,
+  "pos": 0,
+  "ch": 12,
+  "rest": 2889,
+  "pressed_delta": -1394
+ },
+ {
+  "key": "6",
+  "hid": 35,
+  "adc": 0,
+  "pos": 3,
+  "ch": 5,
+  "rest": 2910,
+  "pressed_delta": -1418
+ },
+ {
+  "key": "7",
+  "hid": 36,
+  "adc": 0,
+  "pos": 0,
+  "ch": 6,
+  "rest": 2889,
+  "pressed_delta": -1404
+ },
+ {
+  "key": "8",
+  "hid": 37,
+  "adc": 1,
+  "pos": 2,
+  "ch": 1,
+  "rest": 2902,
+  "pressed_delta": -1414
+ },
+ {
+  "key": "9",
+  "hid": 38,
+  "adc": 1,
+  "pos": 2,
+  "ch": 2,
+  "rest": 2902,
+  "pressed_delta": -1401
+ },
+ {
+  "key": "0",
+  "hid": 39,
+  "adc": 1,
+  "pos": 0,
+  "ch": 2,
+  "rest": 2881,
+  "pressed_delta": -1389
+ },
+ {
+  "key": "- (minus)",
+  "hid": 45,
+  "adc": 1,
+  "pos": 3,
+  "ch": 3,
+  "rest": 2887,
+  "pressed_delta": -1396
+ },
+ {
+  "key": "= (equals)",
+  "hid": 46,
+  "adc": 1,
+  "pos": 1,
+  "ch": 4,
+  "rest": 2903,
+  "pressed_delta": -1408
+ },
+ {
+  "key": "Backspace",
+  "hid": 42,
+  "adc": 1,
+  "pos": 3,
+  "ch": 7,
+  "rest": 2939,
+  "pressed_delta": -1437
+ },
+ {
+  "key": "PageUp (right of Backspace)",
+  "hid": 75,
+  "adc": 1,
+  "pos": 2,
+  "ch": 10,
+  "rest": 2910,
+  "pressed_delta": -1410
+ },
+ {
+  "key": "Tab",
+  "hid": 43,
+  "adc": 0,
+  "pos": 2,
+  "ch": 15,
+  "rest": 2933,
+  "pressed_delta": -1432
+ },
+ {
+  "key": "Q",
+  "hid": 20,
+  "adc": 0,
+  "pos": 0,
+  "ch": 15,
+  "rest": 2930,
+  "pressed_delta": -1429
+ },
+ {
+  "key": "W",
+  "hid": 26,
+  "adc": 0,
+  "pos": 3,
+  "ch": 13,
+  "rest": 2967,
+  "pressed_delta": -1460
+ },
+ {
+  "key": "E",
+  "hid": 8,
+  "adc": 0,
+  "pos": 1,
+  "ch": 13,
+  "rest": 2917,
+  "pressed_delta": -1407
+ },
+ {
+  "key": "R",
+  "hid": 21,
+  "adc": 0,
+  "pos": 2,
+  "ch": 5,
+  "rest": 2949,
+  "pressed_delta": -1455
+ },
+ {
+  "key": "T",
+  "hid": 23,
+  "adc": 0,
+  "pos": 0,
+  "ch": 5,
+  "rest": 2881,
+  "pressed_delta": -1383
+ },
+ {
+  "key": "Y",
+  "hid": 28,
+  "adc": 0,
+  "pos": 2,
+  "ch": 6,
+  "rest": 2919,
+  "pressed_delta": -1421
+ },
+ {
+  "key": "U",
+  "hid": 24,
+  "adc": 0,
+  "pos": 1,
+  "ch": 6,
+  "rest": 2866,
+  "pressed_delta": -1377
+ },
+ {
+  "key": "I",
+  "hid": 12,
+  "adc": 1,
+  "pos": 0,
+  "ch": 1,
+  "rest": 2904,
+  "pressed_delta": -1417
+ },
+ {
+  "key": "O",
+  "hid": 18,
+  "adc": 1,
+  "pos": 1,
+  "ch": 2,
+  "rest": 2878,
+  "pressed_delta": -1397
+ },
+ {
+  "key": "P",
+  "hid": 19,
+  "adc": 1,
+  "pos": 2,
+  "ch": 3,
+  "rest": 2929,
+  "pressed_delta": -1440
+ },
+ {
+  "key": "[",
+  "hid": 47,
+  "adc": 1,
+  "pos": 0,
+  "ch": 3,
+  "rest": 2950,
+  "pressed_delta": -1452
+ },
+ {
+  "key": "]",
+  "hid": 48,
+  "adc": 1,
+  "pos": 2,
+  "ch": 7,
+  "rest": 2921,
+  "pressed_delta": -1424
+ },
+ {
+  "key": "\\ (backslash)",
+  "hid": 49,
+  "adc": 1,
+  "pos": 0,
+  "ch": 7,
+  "rest": 2888,
+  "pressed_delta": -1394
+ },
+ {
+  "key": "PageDown (right of \\)",
+  "hid": 78,
+  "adc": 1,
+  "pos": 1,
+  "ch": 10,
+  "rest": 2857,
+  "pressed_delta": -1375
+ },
+ {
+  "key": "CapsLock",
+  "hid": 57,
+  "adc": 0,
+  "pos": 0,
+  "ch": 11,
+  "rest": 2901,
+  "pressed_delta": -1404
+ },
+ {
+  "key": "A",
+  "hid": 4,
+  "adc": 0,
+  "pos": 2,
+  "ch": 10,
+  "rest": 2908,
+  "pressed_delta": -1408
+ },
+ {
+  "key": "S",
+  "hid": 22,
+  "adc": 0,
+  "pos": 1,
+  "ch": 9,
+  "rest": 2941,
+  "pressed_delta": -1443
+ },
+ {
+  "key": "D",
+  "hid": 7,
+  "adc": 0,
+  "pos": 2,
+  "ch": 9,
+  "rest": 2909,
+  "pressed_delta": -1412
+ },
+ {
+  "key": "F",
+  "hid": 9,
+  "adc": 0,
+  "pos": 1,
+  "ch": 8,
+  "rest": 2910,
+  "pressed_delta": -1417
+ },
+ {
+  "key": "G",
+  "hid": 10,
+  "adc": 0,
+  "pos": 2,
+  "ch": 8,
+  "rest": 2911,
+  "pressed_delta": -1419
+ },
+ {
+  "key": "H",
+  "hid": 11,
+  "adc": 0,
+  "pos": 3,
+  "ch": 7,
+  "rest": 2910,
+  "pressed_delta": -1411
+ },
+ {
+  "key": "J",
+  "hid": 13,
+  "adc": 0,
+  "pos": 0,
+  "ch": 7,
+  "rest": 2884,
+  "pressed_delta": -1390
+ },
+ {
+  "key": "K",
+  "hid": 14,
+  "adc": 1,
+  "pos": 0,
+  "ch": 0,
+  "rest": 2878,
+  "pressed_delta": -1396
+ },
+ {
+  "key": "L",
+  "hid": 15,
+  "adc": 1,
+  "pos": 2,
+  "ch": 0,
+  "rest": 2905,
+  "pressed_delta": -1414
+ },
+ {
+  "key": "; (semicolon)",
+  "hid": 51,
+  "adc": 1,
+  "pos": 2,
+  "ch": 5,
+  "rest": 2914,
+  "pressed_delta": -1421
+ },
+ {
+  "key": "' (quote)",
+  "hid": 52,
+  "adc": 1,
+  "pos": 0,
+  "ch": 5,
+  "rest": 2886,
+  "pressed_delta": -1399
+ },
+ {
+  "key": "Enter",
+  "hid": 40,
+  "adc": 1,
+  "pos": 2,
+  "ch": 6,
+  "rest": 2928,
+  "pressed_delta": -1439
+ },
+ {
+  "key": "Home (right of Enter)",
+  "hid": 74,
+  "adc": 1,
+  "pos": 0,
+  "ch": 8,
+  "rest": 2912,
+  "pressed_delta": -1420
+ },
+ {
+  "key": "Left Shift",
+  "hid": 225,
+  "adc": 0,
+  "pos": 2,
+  "ch": 11,
+  "rest": 2922,
+  "pressed_delta": -1422
+ },
+ {
+  "key": "Z",
+  "hid": 29,
+  "adc": 0,
+  "pos": 0,
+  "ch": 10,
+  "rest": 2936,
+  "pressed_delta": -1419
+ },
+ {
+  "key": "X",
+  "hid": 27,
+  "adc": 0,
+  "pos": 3,
+  "ch": 9,
+  "rest": 2948,
+  "pressed_delta": -1461
+ },
+ {
+  "key": "C",
+  "hid": 6,
+  "adc": 0,
+  "pos": 0,
+  "ch": 9,
+  "rest": 2923,
+  "pressed_delta": -1419
+ },
+ {
+  "key": "V",
+  "hid": 25,
+  "adc": 0,
+  "pos": 0,
+  "ch": 8,
+  "rest": 2850,
+  "pressed_delta": -1358
+ },
+ {
+  "key": "B",
+  "hid": 5,
+  "adc": 0,
+  "pos": 1,
+  "ch": 7,
+  "rest": 2909,
+  "pressed_delta": -1408
+ },
+ {
+  "key": "N",
+  "hid": 17,
+  "adc": 0,
+  "pos": 2,
+  "ch": 7,
+  "rest": 2884,
+  "pressed_delta": -1392
+ },
+ {
+  "key": "M",
+  "hid": 16,
+  "adc": 1,
+  "pos": 3,
+  "ch": 0,
+  "rest": 2885,
+  "pressed_delta": -1397
+ },
+ {
+  "key": ", (comma)",
+  "hid": 54,
+  "adc": 1,
+  "pos": 1,
+  "ch": 0,
+  "rest": 2921,
+  "pressed_delta": -1435
+ },
+ {
+  "key": ". (period)",
+  "hid": 55,
+  "adc": 1,
+  "pos": 3,
+  "ch": 5,
+  "rest": 2950,
+  "pressed_delta": -1459
+ },
+ {
+  "key": "/ (slash)",
+  "hid": 56,
+  "adc": 1,
+  "pos": 0,
+  "ch": 6,
+  "rest": 2939,
+  "pressed_delta": -1444
+ },
+ {
+  "key": "Right Shift",
+  "hid": 229,
+  "adc": 1,
+  "pos": 1,
+  "ch": 6,
+  "rest": 2949,
+  "pressed_delta": -1448
+ },
+ {
+  "key": "Up Arrow",
+  "hid": 82,
+  "adc": 1,
+  "pos": 0,
+  "ch": 9,
+  "rest": 2880,
+  "pressed_delta": -1395
+ },
+ {
+  "key": "End (right of Up Arrow)",
+  "hid": 77,
+  "adc": 1,
+  "pos": 1,
+  "ch": 8,
+  "rest": 2883,
+  "pressed_delta": -1380
+ },
+ {
+  "key": "Left Ctrl",
+  "hid": 224,
+  "adc": 0,
+  "pos": 1,
+  "ch": 11,
+  "rest": 2864,
+  "pressed_delta": -1364
+ },
+ {
+  "key": "Left Win (2nd in the bottom row)",
+  "hid": 227,
+  "adc": 0,
+  "pos": 3,
+  "ch": 11,
+  "rest": 2933,
+  "pressed_delta": -1429
+ },
+ {
+  "key": "Left Alt (3rd in the bottom row)",
+  "hid": 226,
+  "adc": 0,
+  "pos": 3,
+  "ch": 10,
+  "rest": 2921,
+  "pressed_delta": -1400
+ },
+ {
+  "key": "Space",
+  "hid": 44,
+  "adc": 0,
+  "pos": 3,
+  "ch": 8,
+  "rest": 2952,
+  "pressed_delta": -1450
+ },
+ {
+  "key": "Right Alt",
+  "hid": 230,
+  "adc": 1,
+  "pos": 1,
+  "ch": 5,
+  "rest": 2895,
+  "pressed_delta": -1400
+ },
+ {
+  "key": "Fn",
+  "hid": 0,
+  "adc": 1,
+  "pos": 3,
+  "ch": 6,
+  "rest": 2884,
+  "pressed_delta": -1386
+ },
+ {
+  "key": "Right Ctrl",
+  "hid": 228,
+  "adc": 1,
+  "pos": 0,
+  "ch": 10,
+  "rest": 2933,
+  "pressed_delta": -1418
+ },
+ {
+  "key": "Left Arrow",
+  "hid": 80,
+  "adc": 1,
+  "pos": 1,
+  "ch": 9,
+  "rest": 2916,
+  "pressed_delta": -1401
+ },
+ {
+  "key": "Down Arrow",
+  "hid": 81,
+  "adc": 1,
+  "pos": 2,
+  "ch": 9,
+  "rest": 2902,
+  "pressed_delta": -1398
+ },
+ {
+  "key": "Right Arrow",
+  "hid": 79,
+  "adc": 1,
+  "pos": 3,
+  "ch": 9,
+  "rest": 2890,
+  "pressed_delta": -1397
+ }
+]

@@ -10,7 +10,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
-  await page.goto("http://127.0.0.1:8768/index.html");
+  await page.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html");
   const navOff = await page.$$eval(".tabs button", (bs) => bs.filter((b) => b.disabled).map((b) => b.dataset.tab));
   ok(navOff.length === 8 && !navOff.includes("home"), "before a keyboard: every page but Home is greyed out");
   ok(await page.isVisible("#startsteps") && !(await page.isVisible("#kbsec")), "start steps shown, no keyboard picture on Home");

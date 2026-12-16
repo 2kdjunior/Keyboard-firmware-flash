@@ -5,12 +5,13 @@ Then use Chrome or Edge (they can talk to USB devices; Firefox cannot).
 Nothing here is reachable from other computers: it listens on 127.0.0.1 only.
 """
 import functools
+import os
 import http.server
 import pathlib
 import socketserver
 import webbrowser
 
-PORT = 8768
+PORT = int(os.environ.get("PORT", "8768"))
 HERE = pathlib.Path(__file__).resolve().parent
 
 

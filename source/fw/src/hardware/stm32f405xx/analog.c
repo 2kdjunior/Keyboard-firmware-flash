@@ -15,6 +15,10 @@
 
 #include "hardware/hardware.h"
 
+// Soul: a build without a pin map (SOUL_NO_BOARD) has its own driver in
+// bytech.c that never touches a pin
+#if !defined(SOUL_NO_BOARD)
+
 #include "stm32f4xx_hal.h"
 
 // GPIO ports for each ADC channel
@@ -49,6 +53,7 @@ static const uint8_t mux_input_channels[] = ADC_MUX_INPUT_CHANNELS;
 _Static_assert(M_ARRAY_SIZE(mux_input_channels) == ADC_NUM_MUX_INPUTS,
                "Invalid number of ADC multiplexer inputs");
 
+#if !defined(ADC_MUX_SHIFT_REGISTER)
 // GPIO ports for each multiplexer select pin
 static GPIO_TypeDef *mux_select_ports[] = ADC_MUX_SELECT_PORTS;
 
@@ -60,6 +65,7 @@ static const uint16_t mux_select_pins[] = ADC_MUX_SELECT_PINS;
 
 _Static_assert(M_ARRAY_SIZE(mux_select_pins) == ADC_NUM_MUX_SELECT_PINS,
                "Invalid number of multiplexer select pins");
+#endif
 
 // Matrix containing the key index for each multiplexer input channel and each
 // ADC channel. If the value is at least `NUM_KEYS`, the corresponding key is
@@ -69,7 +75,10 @@ static const uint16_t mux_input_matrix[][ADC_NUM_MUX_INPUTS] =
 
 #endif
 
-#if defined(ADC_MUX_ONE_HOT)
+#if defined(ADC_MUX_SHIFT_REGISTER)
+// A shift register (74HC164) drives the columns: one state per column
+#define ADC_MUX_NUM_STATES ADC_MUX_SHIFT_COLUMNS
+#elif defined(ADC_MUX_ONE_HOT)
 // One select line is active at a time (a column scan), one state per line
 #define ADC_MUX_NUM_STATES ADC_NUM_MUX_SELECT_PINS
 #if defined(ADC_MUX_ACTIVE_LOW)
@@ -95,7 +104,7 @@ _Static_assert(M_ARRAY_SIZE(mux_input_matrix) == ADC_MUX_NUM_STATES,
 #define MUX_PIN(i) ((uint16_t)(1u << soul_board.col_pin[i]))
 #define MUX_CH(i) (soul_board.row_channel[i])
 #define MUX_KEY(c, i) ((uint16_t)(soul_board.matrix[c][i] < NUM_KEYS ? soul_board.matrix[c][i] + 1 : 0))
-#if defined(ADC_MUX_ONE_HOT)
+#if defined(ADC_MUX_ONE_HOT) && !defined(ADC_MUX_SHIFT_REGISTER)
 #define MUX_STATES MUX_COLS
 #else
 #error "the Soul board block needs a one-hot column scan"
@@ -116,8 +125,48 @@ _Static_assert(M_ARRAY_SIZE(mux_input_matrix) == ADC_MUX_NUM_STATES,
  *
  * @return None
  */
+#if defined(ADC_MUX_SHIFT_REGISTER)
+#if !defined(ADC_MUX_SHIFT_EDGE_NOPS)
+// Wait after each edge on DS/CP/MR: 16 cycles is 190-220 ns at 72-84 MHz, far
+// over the 74HC164's setup, hold and pulse widths at 3.3 V (tens of ns)
+#define ADC_MUX_SHIFT_EDGE_NOPS 16
+#endif
+
+static inline __attribute__((always_inline)) void
+analog_shift_pin(GPIO_TypeDef *port, uint16_t pin, bool high) {
+  port->BSRR = high ? (uint32_t)pin : (uint32_t)pin << 16;
+  for (uint32_t i = 0; i < ADC_MUX_SHIFT_EDGE_NOPS; i++)
+    __NOP();
+}
+
+/**
+ * @brief Clock one bit into the shift register (data on DS, rising CP)
+ */
+static void analog_shift_bit(bool bit) {
+  analog_shift_pin(ADC_MUX_SHIFT_DS_PORT, ADC_MUX_SHIFT_DS_PIN, bit);
+  analog_shift_pin(ADC_MUX_SHIFT_CP_PORT, ADC_MUX_SHIFT_CP_PIN, true);
+  analog_shift_pin(ADC_MUX_SHIFT_CP_PORT, ADC_MUX_SHIFT_CP_PIN, false);
+}
+#endif
+
 static void analog_mux_select(uint32_t state) {
-#if defined(ADC_MUX_ONE_HOT)
+#if defined(ADC_MUX_SHIFT_REGISTER)
+  // A single "1" walks along the outputs (Keychron's 74HC164 column drive):
+  // column 0 clears the chain (MR low), shifts the 1 in and then
+  // ADC_MUX_SHIFT_START zeros; every later column moves it one output on.
+  // The states always come in order 0, 1, 2, ... from the ADC interrupt.
+  if (state == 0) {
+    analog_shift_pin(ADC_MUX_SHIFT_MR_PORT, ADC_MUX_SHIFT_MR_PIN, false);
+    analog_shift_pin(ADC_MUX_SHIFT_MR_PORT, ADC_MUX_SHIFT_MR_PIN, true);
+    analog_shift_bit(true);
+#if ADC_MUX_SHIFT_START > 0
+    for (uint32_t i = 0; i < ADC_MUX_SHIFT_START; i++)
+      analog_shift_bit(false);
+#endif
+  } else {
+    analog_shift_bit(false);
+  }
+#elif defined(ADC_MUX_ONE_HOT)
   // Release every line before driving the new one, so two never overlap
   for (uint32_t i = 0; i < MUX_COLS; i++)
     HAL_GPIO_WritePin(MUX_PORT(i), MUX_PIN(i),
@@ -145,6 +194,29 @@ static const uint16_t raw_input_vector[] = ADC_RAW_INPUT_VECTOR;
 
 _Static_assert(M_ARRAY_SIZE(raw_input_vector) == ADC_NUM_RAW_INPUTS,
                "Invalid number of ADC raw inputs");
+#endif
+
+#if !defined(ADC_CLOCK_PRESCALER)
+// ADC clock = APB2 / 4 (21 MHz on the F405 at 168 MHz and the F401 at 84)
+#define ADC_CLOCK_PRESCALER ADC_CLOCK_SYNC_PCLK_DIV4
+#endif
+
+#if defined(ANALOG_NUM_DIGITAL_KEYS)
+// Keys on plain GPIOs (a knob's push switch), fed to the matrix as an ADC
+// reading so the rest of the firmware treats them like any other key
+static GPIO_TypeDef *const digital_ports[] = ANALOG_DIGITAL_PORTS;
+static const uint16_t digital_pins[] = ANALOG_DIGITAL_PINS;
+static const uint8_t digital_keys[] = ANALOG_DIGITAL_KEYS;
+static const uint8_t digital_active_low[] = ANALOG_DIGITAL_ACTIVE_LOW;
+
+_Static_assert(M_ARRAY_SIZE(digital_ports) == ANALOG_NUM_DIGITAL_KEYS &&
+                   M_ARRAY_SIZE(digital_pins) == ANALOG_NUM_DIGITAL_KEYS &&
+                   M_ARRAY_SIZE(digital_keys) == ANALOG_NUM_DIGITAL_KEYS &&
+                   M_ARRAY_SIZE(digital_active_low) == ANALOG_NUM_DIGITAL_KEYS,
+               "Invalid digital key tables");
+_Static_assert(ANALOG_DIGITAL_REST <= ADC_MAX_VALUE &&
+                   ANALOG_DIGITAL_PRESSED <= ADC_MAX_VALUE,
+               "Digital key levels out of the ADC range");
 #endif
 
 static ADC_HandleTypeDef adc_handle;
@@ -186,9 +258,29 @@ static volatile uint32_t adc_frame_count = 0;
 static volatile uint32_t adc_frame_cycles = 0;
 #if ADC_NUM_MUX_INPUTS > 0
 // Per column: conversions so far and when the last one went in
-#define ADC_MAX_COLUMNS 16
+#define ADC_MAX_COLUMNS ANALOG_MAX_COLUMNS
 static volatile uint32_t adc_column_seq[ADC_MAX_COLUMNS];
 static volatile uint32_t adc_column_cycles[ADC_MAX_COLUMNS];
+#endif
+
+#if !defined(ADC_SKIP_FIRST_FRAMES)
+// Whole frames thrown away before the readings count (Keychron's firmware
+// drops 5: the first readings after the sensors power up are off)
+#define ADC_SKIP_FIRST_FRAMES 0
+#endif
+
+#if defined(ANALOG_NUM_DIGITAL_KEYS)
+/**
+ * @brief Read the keys on plain GPIOs into `adc_values`
+ */
+static void analog_digital_read(void) {
+  for (uint32_t i = 0; i < ANALOG_NUM_DIGITAL_KEYS; i++) {
+    const bool high = (digital_ports[i]->IDR & digital_pins[i]) != 0;
+    const bool down = digital_active_low[i] ? !high : high;
+    adc_values[digital_keys[i]] =
+        down ? ANALOG_DIGITAL_PRESSED : ANALOG_DIGITAL_REST;
+  }
+}
 #endif
 
 void analog_init(void) {
@@ -207,7 +299,7 @@ void analog_init(void) {
 
   // Initialize the ADC peripheral
   adc_handle.Instance = ADC1;
-  adc_handle.Init.ClockPrescaler = ADC_CLOCK_SYNC_PCLK_DIV4;
+  adc_handle.Init.ClockPrescaler = ADC_CLOCK_PRESCALER;
   adc_handle.Init.Resolution = ADC_RESOLUTION_HAL;
   adc_handle.Init.ScanConvMode = ENABLE;
   adc_handle.Init.ContinuousConvMode = DISABLE;
@@ -240,6 +332,25 @@ void analog_init(void) {
     HAL_GPIO_Init(channel_ports[MUX_CH(i)], &gpio_init);
   }
 
+#if defined(ADC_MUX_SHIFT_REGISTER)
+  // Shift register pins: outputs, low (MR low holds the chain cleared, so no
+  // column is driven until the first select)
+  {
+    GPIO_TypeDef *const ports[] = {ADC_MUX_SHIFT_DS_PORT, ADC_MUX_SHIFT_CP_PORT,
+                                   ADC_MUX_SHIFT_MR_PORT};
+    const uint16_t pins[] = {ADC_MUX_SHIFT_DS_PIN, ADC_MUX_SHIFT_CP_PIN,
+                             ADC_MUX_SHIFT_MR_PIN};
+    for (uint32_t i = 0; i < 3; i++) {
+      GPIO_InitTypeDef gpio_init = {0};
+      gpio_init.Pin = pins[i];
+      gpio_init.Mode = GPIO_MODE_OUTPUT_PP;
+      gpio_init.Pull = GPIO_NOPULL;
+      gpio_init.Speed = GPIO_SPEED_FREQ_HIGH;
+      HAL_GPIO_WritePin(ports[i], pins[i], GPIO_PIN_RESET);
+      HAL_GPIO_Init(ports[i], &gpio_init);
+    }
+  }
+#else
   // Initialize multiplexer select pins
   for (uint32_t i = 0; i < MUX_COLS; i++) {
     GPIO_InitTypeDef gpio_init = {0};
@@ -258,7 +369,25 @@ void analog_init(void) {
 #endif
     HAL_GPIO_Init(MUX_PORT(i), &gpio_init);
   }
+#endif
   analog_mux_select(0);
+#endif
+
+#if defined(ANALOG_NUM_DIGITAL_KEYS)
+  for (uint32_t i = 0; i < ANALOG_NUM_DIGITAL_KEYS; i++) {
+    GPIO_InitTypeDef gpio_init = {0};
+    gpio_init.Pin = digital_pins[i];
+    gpio_init.Mode = GPIO_MODE_INPUT;
+    gpio_init.Pull = digital_active_low[i] ? GPIO_PULLUP : GPIO_PULLDOWN;
+    HAL_GPIO_Init(digital_ports[i], &gpio_init);
+  }
+  analog_digital_read();
+#endif
+
+#if defined(ADC_MUX_SHIFT_REGISTER) && defined(SYSCFG_PMC_ADC1DC2)
+  // ADC accuracy fix from ST AN4073 (option 2), as Keychron's firmware does
+  __HAL_RCC_SYSCFG_CLK_ENABLE();
+  SYSCFG->PMC |= SYSCFG_PMC_ADC1DC2;
 #endif
 
 #if ADC_NUM_RAW_INPUTS > 0
@@ -355,6 +484,12 @@ uint32_t analog_column_keys(uint32_t column, uint8_t *keys) {
     if (key && key <= NUM_KEYS && n < NUM_KEYS)
       keys[n++] = (uint8_t)(key - 1);
   }
+#if defined(ANALOG_NUM_DIGITAL_KEYS)
+  // The keys on plain GPIOs are read with the last column
+  if (column == MUX_STATES - 1)
+    for (uint32_t i = 0; i < ANALOG_NUM_DIGITAL_KEYS && n < NUM_KEYS; i++)
+      keys[n++] = digital_keys[i];
+#endif
 #else
   (void)column;
   (void)keys;
@@ -430,6 +565,13 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
     }
 #endif
 
+#if defined(ANALOG_NUM_DIGITAL_KEYS)
+#if ADC_NUM_MUX_INPUTS > 0
+    if (current_mux_channel == MUX_STATES - 1)
+#endif
+      analog_digital_read();
+#endif
+
 #if ADC_NUM_MUX_INPUTS > 0
     // This column's readings are in: the matrix may work on its keys now
     if (current_mux_channel < ADC_MAX_COLUMNS) {
@@ -439,8 +581,14 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
     }
     current_mux_channel = (uint8_t)((current_mux_channel + 1) % MUX_STATES);
     // We initialize all the ADC values when we have gone through all the
-    // multiplexer input channels.
-    adc_initialized |= (current_mux_channel == 0);
+    // multiplexer input channels (after the frames to throw away).
+#if ADC_SKIP_FIRST_FRAMES > 0
+    static uint8_t frames_skipped = 0;
+    if (current_mux_channel == 0 && frames_skipped < ADC_SKIP_FIRST_FRAMES)
+      frames_skipped++;
+    else
+#endif
+      adc_initialized |= (current_mux_channel == 0);
     // The last column of a frame is in
     if (current_mux_channel == 0)
       analog_frame_done();
@@ -473,3 +621,5 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
   }
 }
 #endif
+
+#endif // !SOUL_NO_BOARD

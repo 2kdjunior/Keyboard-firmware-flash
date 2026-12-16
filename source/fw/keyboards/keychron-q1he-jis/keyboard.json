@@ -1,0 +1,841 @@
+{
+  "name": "Keychron Q1 HE JIS (Soul)",
+  "manufacturer": "Soul",
+  "maintainer": "soul",
+  "usb": {
+    "vid": "0x1209",
+    "pid": "0x0001",
+    "port": "fs"
+  },
+  "keyboard": {
+    "num_profiles": 4,
+    "num_layers": 4,
+    "num_keys": 86,
+    "num_advanced_keys": 32,
+    "num_macro_nodes": 128
+  },
+  "wear_leveling": {
+    "virtual_size": 16384,
+    "write_log_size": 65536
+  },
+  "hardware": {
+    "hse_value": 16000000,
+    "driver": "stm32f401xx",
+    "chip": "stm32f401xc",
+    "sysclk": 72000000
+  },
+  "analog": {
+    "invert_adc": true,
+    "mux": {
+      "input": [
+        "C0",
+        "C1",
+        "C2",
+        "C3",
+        "A0",
+        "A1"
+      ],
+      "matrix": [
+        [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          0
+        ],
+        [
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          31
+        ],
+        [
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          59,
+          45
+        ],
+        [
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          60,
+          30
+        ],
+        [
+          61,
+          0,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71,
+          72,
+          73,
+          74
+        ],
+        [
+          75,
+          76,
+          77,
+          78,
+          0,
+          0,
+          79,
+          0,
+          80,
+          81,
+          82,
+          83,
+          84,
+          85,
+          86
+        ]
+      ],
+      "shift_register": {
+        "ds": "B3",
+        "cp": "B5",
+        "mr": "D2",
+        "columns": 15,
+        "start_index": 0
+      }
+    },
+    "digital": {
+      "keys": [
+        {
+          "pin": "A3",
+          "key": 14,
+          "active_low": true
+        }
+      ],
+      "rest": 3000,
+      "pressed": 1900
+    }
+  },
+  "calibration": {
+    "initial_rest_value": 4095,
+    "initial_bottom_out_threshold": 800
+  },
+  "layout": {
+    "keymap": [
+      [
+        {
+          "key": 0
+        },
+        {
+          "key": 1,
+          "x": 0.25
+        },
+        {
+          "key": 2
+        },
+        {
+          "key": 3
+        },
+        {
+          "key": 4
+        },
+        {
+          "key": 5,
+          "x": 0.25
+        },
+        {
+          "key": 6
+        },
+        {
+          "key": 7
+        },
+        {
+          "key": 8
+        },
+        {
+          "key": 9,
+          "x": 0.25
+        },
+        {
+          "key": 10
+        },
+        {
+          "key": 11
+        },
+        {
+          "key": 12
+        },
+        {
+          "key": 13,
+          "x": 0.25
+        },
+        {
+          "key": 14,
+          "x": 0.25
+        }
+      ],
+      [
+        {
+          "key": 15,
+          "y": 0.25
+        },
+        {
+          "key": 16
+        },
+        {
+          "key": 17
+        },
+        {
+          "key": 18
+        },
+        {
+          "key": 19
+        },
+        {
+          "key": 20
+        },
+        {
+          "key": 21
+        },
+        {
+          "key": 22
+        },
+        {
+          "key": 23
+        },
+        {
+          "key": 24
+        },
+        {
+          "key": 25
+        },
+        {
+          "key": 26
+        },
+        {
+          "key": 27
+        },
+        {
+          "key": 28
+        },
+        {
+          "key": 29
+        },
+        {
+          "key": 30,
+          "x": 0.25
+        }
+      ],
+      [
+        {
+          "key": 31,
+          "w": 1.5
+        },
+        {
+          "key": 32
+        },
+        {
+          "key": 33
+        },
+        {
+          "key": 34
+        },
+        {
+          "key": 35
+        },
+        {
+          "key": 36
+        },
+        {
+          "key": 37
+        },
+        {
+          "key": 38
+        },
+        {
+          "key": 39
+        },
+        {
+          "key": 40
+        },
+        {
+          "key": 41
+        },
+        {
+          "key": 42
+        },
+        {
+          "key": 43
+        },
+        {
+          "key": 44,
+          "x": 1.75
+        }
+      ],
+      [
+        {
+          "key": 45,
+          "w": 1.75
+        },
+        {
+          "key": 46
+        },
+        {
+          "key": 47
+        },
+        {
+          "key": 48
+        },
+        {
+          "key": 49
+        },
+        {
+          "key": 50
+        },
+        {
+          "key": 51
+        },
+        {
+          "key": 52
+        },
+        {
+          "key": 53
+        },
+        {
+          "key": 54
+        },
+        {
+          "key": 55
+        },
+        {
+          "key": 56
+        },
+        {
+          "key": 57
+        },
+        {
+          "key": 58,
+          "x": -0.5,
+          "y": -0.5,
+          "w": 1.25,
+          "h": 2
+        },
+        {
+          "key": 59,
+          "x": 0.75,
+          "y": 0.5
+        }
+      ],
+      [
+        {
+          "key": 60,
+          "w": 2.25
+        },
+        {
+          "key": 61
+        },
+        {
+          "key": 62
+        },
+        {
+          "key": 63
+        },
+        {
+          "key": 64
+        },
+        {
+          "key": 65
+        },
+        {
+          "key": 66
+        },
+        {
+          "key": 67
+        },
+        {
+          "key": 68
+        },
+        {
+          "key": 69
+        },
+        {
+          "key": 70
+        },
+        {
+          "key": 71
+        },
+        {
+          "key": 72
+        },
+        {
+          "key": 73
+        }
+      ],
+      [
+        {
+          "key": 74,
+          "w": 1.25
+        },
+        {
+          "key": 75
+        },
+        {
+          "key": 76,
+          "w": 1.25
+        },
+        {
+          "key": 77
+        },
+        {
+          "key": 78,
+          "w": 4.5
+        },
+        {
+          "key": 79,
+          "w": 1.25
+        },
+        {
+          "key": 80
+        },
+        {
+          "key": 81
+        },
+        {
+          "key": 82
+        },
+        {
+          "key": 83
+        },
+        {
+          "key": 84
+        },
+        {
+          "key": 85
+        }
+      ]
+    ]
+  },
+  "keymap": [
+    [
+      "KC_ESC",
+      "KC_F1",
+      "KC_F2",
+      "KC_F3",
+      "KC_F4",
+      "KC_F5",
+      "KC_F6",
+      "KC_F7",
+      "KC_F8",
+      "KC_F9",
+      "KC_F10",
+      "KC_F11",
+      "KC_F12",
+      "KC_DEL",
+      "KC_MUTE",
+      "KC_GRV",
+      "KC_1",
+      "KC_2",
+      "KC_3",
+      "KC_4",
+      "KC_5",
+      "KC_6",
+      "KC_7",
+      "KC_8",
+      "KC_9",
+      "KC_0",
+      "KC_MINS",
+      "KC_EQL",
+      "KC_INT3",
+      "KC_BSPC",
+      "KC_PGUP",
+      "KC_TAB",
+      "KC_Q",
+      "KC_W",
+      "KC_E",
+      "KC_R",
+      "KC_T",
+      "KC_Y",
+      "KC_U",
+      "KC_I",
+      "KC_O",
+      "KC_P",
+      "KC_LBRC",
+      "KC_RBRC",
+      "KC_PGDN",
+      "KC_CAPS",
+      "KC_A",
+      "KC_S",
+      "KC_D",
+      "KC_F",
+      "KC_G",
+      "KC_H",
+      "KC_J",
+      "KC_K",
+      "KC_L",
+      "KC_SCLN",
+      "KC_QUOT",
+      "KC_BSLS",
+      "KC_ENT",
+      "KC_HOME",
+      "KC_LSFT",
+      "KC_Z",
+      "KC_X",
+      "KC_C",
+      "KC_V",
+      "KC_B",
+      "KC_N",
+      "KC_M",
+      "KC_COMM",
+      "KC_DOT",
+      "KC_SLSH",
+      "KC_INT1",
+      "KC_RSFT",
+      "KC_UP",
+      "KC_LCTL",
+      "KC_LWIN",
+      "KC_LALT",
+      "KC_INT5",
+      "KC_SPC",
+      "KC_INT4",
+      "KC_RALT",
+      "MO(1)",
+      "KC_RCTL",
+      "KC_LEFT",
+      "KC_DOWN",
+      "KC_RGHT"
+    ],
+    [
+      "KC_TRNS",
+      "KC_BRID",
+      "KC_BRIU",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_MPRV",
+      "KC_MPLY",
+      "KC_MNXT",
+      "KC_MUTE",
+      "KC_VOLD",
+      "KC_VOLU",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_END",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS"
+    ],
+    [
+      "KC_ESC",
+      "KC_BRID",
+      "KC_BRIU",
+      "KC_MISSION_CONTROL",
+      "KC_LAUNCHPAD",
+      "KC_NO",
+      "KC_NO",
+      "KC_MPRV",
+      "KC_MPLY",
+      "KC_MNXT",
+      "KC_MUTE",
+      "KC_VOLD",
+      "KC_VOLU",
+      "KC_DEL",
+      "KC_MUTE",
+      "KC_GRV",
+      "KC_1",
+      "KC_2",
+      "KC_3",
+      "KC_4",
+      "KC_5",
+      "KC_6",
+      "KC_7",
+      "KC_8",
+      "KC_9",
+      "KC_0",
+      "KC_MINS",
+      "KC_EQL",
+      "KC_INT3",
+      "KC_BSPC",
+      "KC_PGUP",
+      "KC_TAB",
+      "KC_Q",
+      "KC_W",
+      "KC_E",
+      "KC_R",
+      "KC_T",
+      "KC_Y",
+      "KC_U",
+      "KC_I",
+      "KC_O",
+      "KC_P",
+      "KC_LBRC",
+      "KC_RBRC",
+      "KC_PGDN",
+      "KC_CAPS",
+      "KC_A",
+      "KC_S",
+      "KC_D",
+      "KC_F",
+      "KC_G",
+      "KC_H",
+      "KC_J",
+      "KC_K",
+      "KC_L",
+      "KC_SCLN",
+      "KC_QUOT",
+      "KC_BSLS",
+      "KC_ENT",
+      "KC_HOME",
+      "KC_LSFT",
+      "KC_Z",
+      "KC_X",
+      "KC_C",
+      "KC_V",
+      "KC_B",
+      "KC_N",
+      "KC_M",
+      "KC_COMM",
+      "KC_DOT",
+      "KC_SLSH",
+      "KC_INT1",
+      "KC_RSFT",
+      "KC_UP",
+      "KC_LCTL",
+      "KC_LEFT_ALT",
+      "KC_LEFT_GUI",
+      "KC_LNG2",
+      "KC_SPC",
+      "KC_LNG1",
+      "KC_RIGHT_GUI",
+      "MO(3)",
+      "KC_RCTL",
+      "KC_LEFT",
+      "KC_DOWN",
+      "KC_RGHT"
+    ],
+    [
+      "KC_TRNS",
+      "KC_F1",
+      "KC_F2",
+      "KC_F3",
+      "KC_F4",
+      "KC_F5",
+      "KC_F6",
+      "KC_F7",
+      "KC_F8",
+      "KC_F9",
+      "KC_F10",
+      "KC_F11",
+      "KC_F12",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_END",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS"
+    ]
+  ],
+  "actuation": {
+    "actuation_point": 116
+  },
+  "_soul": {
+    "keychron": {
+      "model": "Keychron Q1 HE",
+      "variant": "jis",
+      "stock_usb": [
+        "0x3434",
+        "0x0B12"
+      ],
+      "source": "https://github.com/Keychron/qmk_firmware/tree/57e682caa0a821e6de1b589e6f983f266151ab02/keyboards/keychron/q1_he/jis_encoder",
+      "layout": "LAYOUT_jis_86",
+      "soul_layers": [
+        "WIN_BASE",
+        "WIN_FN",
+        "MAC_BASE",
+        "MAC_FN"
+      ]
+    },
+    "defines": {
+      "SOUL_SPEED_WINDOW": 4
+    },
+    "pins_verified": false,
+    "pins_source": "Keychron GPL QMK source, commit 57e682caa0a821e6de1b589e6f983f266151ab02; not run on a keyboard"
+  }
+}

@@ -18,17 +18,148 @@ Nothing here has run on a real keyboard yet.
 | Maker | Normal ID | Update mode ID | Way back | Case-free |
 | --- | --- | --- | --- | --- |
 | MadLions V2 (MAD68 HE V2, MAD60 HE V2, ...) | 373B:1120-1125, 11C2 | 373B:210B-2110, 2179 | stock file from MadLions' server, or one the user chooses | yes |
-| RongYuan RY5088 (Attack Shark, MonsGeek, Akko, ...) with a stock image on RongYuan's server (34 of 291 models, `app/ry_models.mjs`) | 3151:5029/502D/502F/5030/5033 | 3151:502A | RongYuan's server (`api2.rongyuan.tech`), sha256 checked against the published list | yes |
-| RongYuan models with no stock image on the server | same | same | none through the updater | no: recovery mode (BOOT pad) |
+| More MadLions boards on the same Artery updater (below) | 33 more IDs, `app/casefree.mjs` `ML2_MODELS` | MadLions' Artery list | the same, and the stock file must pass the AT32F405 check | yes, once a checked stock file is saved |
+| MadLions boards whose stock file can't be found or fails the check | | | none | no (the card says so plainly) |
+| RongYuan RY5088 (Attack Shark, MonsGeek, Akko, ...) with a stock image on RongYuan's server (34 of 291 models in `app/ry_models.mjs`; 25 of them on 3151) | 3151:5025/5027/5028/5029/502D/502E/502F/5030/5033/5054 | 3151:502A | RongYuan's server (`api2.rongyuan.tech`), sha256 checked against the published list | yes |
+| Any other RongYuan model on an Artery chip (by its model number), when the owner has the maker's offline update file (`ry_upgrade` .zip / .exe / x1) | same | same | the stock image read out of that file, matched to the model number | yes, once the file is added |
+| RongYuan models with neither | same | same | none through the updater | no: recovery mode (BOOT pad) |
+| RongYuan boards on YiChip, ry6602 / ry6609 or Panchip chips (by model number, `app/ry_platforms.mjs`) | 3151:4010/4015/4035/5002/502C/504C/5056, and some on the IDs above | - | - | no: nothing is offered or sent |
+| RongYuan boards on newer or brand USB IDs: 39AB:9016/9007/9008 (Attack Shark X68 HE V2, X68 MAX 3796, X83), Cherry Xtrfy MX 8.2 Pro TMR / K5 Pro TMR (046A:012D/0141), MSI STRIKE 700 HE (0DB0:32C0/EBBE), VGN Neon75 (391D:2001), Hator (379A:1803/1809) | as listed | not confirmed to be 502A | - | no, even with a stock copy: recovery mode only, and the card says so |
 
 The RongYuan model number is only read when the user presses **Check which
 model it is** (GET_INFOR, feature report 0x8F). Nothing is sent to a keyboard
 before a button is pressed.
 
+## More MadLions boards (Soul HE, December 2026)
+
+MadLions' own web driver (a May 2026 copy of hub.f.gg in the public repo
+Ahaha0214/mad68-backup, `site/assets/index-bMg6fBH7.js`, sha256 `46ca31a1…`,
+read as text only, never run) holds a list of 40 Artery ("Yateli")
+update-mode IDs (export `Wl`). Its upgrade code sends those boards down the
+page path: app at 0x08010000, 2 KB pages, the same 14-byte file header and
+`96 96 96 98` entry as the V2. All 40 are in `ML2_MODELS` with their normal
+ID and the name MadLions' server files their stock firmware under
+(`firmwareMark` in the driver's registry):
+
+| Keyboards | Normal ID | Update mode | Stock file name |
+| --- | --- | --- | --- |
+| MAD60 / MAD68 HE V2 (7 boards) | 1120-1125, 11C2 | 210B-2110, 2179 | mad60 / mad68 / Mad60 |
+| MAD60 HE RGB (ISO) (was listed as V1) | 1202 | 2195 | Mad60 |
+| MAD68 R (Artery revision) | 10A7 | 204E | mad68r |
+| MAD68 Pro | 10AE, 10BD, 10D6, 10D7, 1108 | 2054, 2064, 2075, 2076, 2091 | mad68pro |
+| MAD60 Pro | 10AD, 1103, 1104, 1105, 110A, 10BC | 2053, 208E-2090, 2101, 2063 | mad60 [guess] |
+| MAD60 Light / MAD68 Light | 10BB / 10B8 | 2060 / 2061 | mad60 / mad68 [guess] |
+| MAD Light 60 HE / 68 HE | 10F6 / 1144 | 2085 / 212D | mad60-light (1144: [guess]) |
+| MAG68 | 1139 | 2124 | mag68 [guess] |
+| Z60 Ultra / Z68 Ultra | 112A-112C / 1136-1138 | 2115-2117 / 2121-2123 | z60 / z68 [guess] |
+| MAD63 HE | 110B | 2102 | mad63 [guess] |
+| FIRE68 / Pro / Ultra / Ultra Limited (Artery revisions) | 10A9, 10AA, 10AB, 1077 | 2050-2052, 2031 | fire68-ultra [guess] |
+| NANO68 / NANO68 Pro (Artery revisions) | 10A3, 10C5 / 10A4, 10A5 | 204A, 206A / 204B, 204C | nano68 (Pro: [guess]) |
+
+[guess]: the registry gives no stock file name (MadLions' own page offers no
+download for that board), so its picture name is tried. Not listed: MAD60
+Light 10BA, MAD68 Light 10B9 and MAD Smart (not on the Artery list: MadLions'
+older updater) stay "needs a closer look".
+
+**Stock file names.** `download-stock` (desktop/main.js) takes the names from
+the page: the exact name, then the other case (`mad60`, then `Mad60`), then
+all lower case. Without names (a keyboard not in the table) it guesses
+`Mad68` / `Mad60` as before. When nothing usable comes back, the card says so
+in one sentence and drops the install button: no stock file, no way back,
+no case-free offer. A file the owner already has can still be chosen.
+
+**The chip check** (`checkMl2StockChip` in `app/casefree.mjs`), on every
+saved, downloaded or chosen stock file, before Install is offered and again
+before it runs:
+- initial stack pointer inside the AT32F405's 96 KB of RAM (a V1 APM32F405
+  program puts it at 0x20020000), reset vector a Thumb address inside the
+  image at 0x08010000;
+- the chip fingerprint of `app/chipid.mjs`, used only to refuse: it must look
+  like an ARM program, and a program that reads the chip ID where ST / Geehy
+  keep it (0x1FFF7A10) or that uses another chip family's addresses is
+  refused;
+- for the boards beyond the V2 also the high-speed USB block (0x40040000):
+  Soul-AT32-ML2 runs USB on the high-speed core, and MadLions does not name
+  which Artery part these boards use (an AT32F403A / F415 has none).
+
+A refusal reads: "That stock firmware is not for the chip Soul AT32 is built
+for, so Soul AT32 can't go on this keyboard without opening the case.
+Nothing was written."
+
+**RISC-V boards** ("Fire" controller, ATK's ARBITER): FIRE68 / Pro / Ultra /
+V2, NANO68 / Pro / Plus / Ultra on their RISC-V revisions, MAD68 R 106E /
+10A8, MAD 68 Pro R, ATK68 V2. Status "later": "A WCH RISC-V chip: Soul is
+built for ARM chips, so it needs a new chip port first." The FIRE68, NANO68
+and MAD68 R names exist on both platforms: the USB ID decides.
+
+**28E9 boards** (MAD 68 V2 Dual 28E9:3265, TITAN68 Turbo 28E9:31FD): research,
+nothing sent.
+## Decided by model number, never by USB ID
+
+RongYuan reuses its product IDs across chips: 3151:502D carries Artery
+boards, a YiChip board (K85 1466) and a ry6602 board (X85 4039); 3151:5029
+carries the ry6602 AK029 V2 (4244). So the card always asks the model
+number first (GET_INFOR 0x8F, `infor_id` LE16) and decides by it
+(`app/ry_platforms.mjs`, from the research tables, plus every model in
+`app/ry_models.mjs`, all RY5088):
+
+- Artery AT32F405 (RY5088): case-free if a stock copy is saved or on the
+  server; otherwise the maker's update file can unlock it; otherwise
+  recovery mode.
+- YiChip yc500 / yc3121 / yc3123, RongYuan ry6602 / ry6609, Panchip
+  pan1086: "not an Artery AT32 chip, so Soul can't go on it". Nothing else
+  is sent.
+- A model number the program does not know: no case-free install; the
+  recovery-mode route stays as before.
+- A board on a USB ID other than 3151 (39AB and the brands' own IDs): its
+  update mode is not confirmed to be 3151:502A, so no case-free install at
+  all, even with the maker's update file. The card says so. The model
+  number still tells Artery (recovery mode) from the other chips.
+
+## The maker's update file
+
+When RongYuan's server has no stock image, the maker's support can send
+its offline updater (`ry_upgrade.exe` with a `resources/` folder, usually
+zipped, e.g. `ID_2949_RY5088_..._V407_20260122`). Its firmware payload `x1`
+is compressed, not encrypted (echtzeit-solutions/monsgeek-akko-linux,
+UPGRADE_DUMMY.md): `stream = x1[:1] + x1[0xCB:]`, raw DEFLATE, decoding to
+bootloader (0x5000) + "AT32F405 8KMKB" header + program from 0x5200 + a
+trailer. The card's **I have the maker's update file…** reads it as bytes
+only (`app/rypackage.mjs`; no program in it is ever run):
+
+1. Finds the payload: ZIP members (`x1`..`x7`, `firmwareFile.bin`, `.bin`,
+   a nested `.zip` or `.exe`; CRC-32 checked, locked members refused), a ZIP
+   glued onto an `.exe`, a compressed stream inside an `.exe`, a bare `x1`,
+   RongYuan's raw DEFLATE, or a plain image (Soul's own saved copy).
+2. Inflates it with a small DEFLATE decoder with limits (256 KB out, 64 MB
+   in), then again with the page's own `DecompressionStream('deflate-raw')`:
+   both must agree byte for byte. RongYuan's own x1 stops before its last
+   block ends (checked on the public 2949 v408 x1): both decoders give what
+   zlib's `decompressobj` gives.
+3. Checks it: the "AT32F405 8KMKB" header (the receiver's "8K-DGKB" is
+   refused), the bootloader's and the program's AT32F405 vector tables
+   (stack in SRAM, handlers inside their area), at most the whole chip, and
+   the part from 0x08005000 fits RongYuan's updater (`rySlice`).
+4. Matches it to the keyboard's model number: the package's name
+   (`ID_<n>_RY5088_...`, `..._ID_<n>_upgrade_tool.zip`, Soul's own
+   `RongYuan-<n>-stock`), the bundle name inside an `.exe`,
+   `tool_config.json` `dev_info.id` (when it is not -1), or the published
+   sha256 for that model. A different model, more than one model, a chip tag
+   other than RY5088, or no model at all: refused, nothing saved.
+5. Keeps the part from 0x08005000 like a server copy (`localStorage` and
+   `Documents\Soul HE\stock-backup\RongYuan-<n>-stock-<v>.bin`), marked as
+   matched. That unlocks **Install Soul AT32 (no case opening)** and is the
+   way back. The package's bootloader is never used or written.
+
+`tools/ry_package.py` is the same reader in Python (`python3 -I`, standard
+library only, no program run). `app/tests/make_ry_packages.py` makes the
+pretend packages the checks use; no vendor firmware is in the repo.
+
 ## The user's steps
 
 1. **Save the stock firmware** (MadLions: downloaded with the update-mode ID;
-   RongYuan: downloaded for the model number, unzipped, checked). It is kept in
+   RongYuan: downloaded for the model number, unzipped, checked, or read out
+   of the maker's update file). It is kept in
    the program and in `Documents\Soul HE\stock-backup`. A file can also be
    chosen by hand; its header IDs must match the keyboard.
 2. **Install Soul AT32 (no case opening)**. Locked until step 1 is done.
@@ -51,6 +182,13 @@ before a button is pressed.
 | Soul-AT32-ML2 | `fw/keyboards/soul-at32-ml2` | 0x08010000 | 176 KB (stock app slot) | high-speed core (PB14/PB15) |
 | Soul-AT32-RY | `fw/keyboards/soul-at32-ry` | 0x08005000 (header) / 0x08005200 (app) | 0x23000 (updater limit, ends by 0x08028000) | full-speed core |
 | Soul-AT32 (recovery mode) | `fw/keyboards/soul-at32` | 0x08000000 | whole chip | picked at run time |
+| Soul-AT32-NUPHY (NuPhy Air75 HE, fixed board, no key finder) | `fw/keyboards/soul-at32-nuphy` | 0x08005000 | 0x1B000 (code ends before NuPhy's identity block at 0x08020000); the file is 0x1B840 bytes with the identity block and flag byte | high-speed core |
+
+The NuPhy build has its own README (`fw/keyboards/soul-at32-nuphy/README.md`):
+NuPhy's bootloader (19F5:6F10) has no key of its own, so that build adds an
+armed boot (its flag sector is erased at every start and written back after
+3 s of USB), and its keys are read from two external SPI ADCs with a wiring
+table from open-air75he (GPL-3).
 
 `build.py` patches the image length and a CRC-32 into a `soul_image` record
 and asserts the vector table address, the RongYuan header and the end
@@ -100,17 +238,38 @@ Those need the recovery-mode route (BOOT pad).
   watchdog reset, ROM request, every fault, LEAVE 0/1/2, flash guard,
   protected mailbox. MadLions V2 42/42, RongYuan 45/45.
 - `app/tests/casefree_check.mjs`: frames, slicing, unzip, verdicts, the V2
-  updater packets: 50 checks.
+  updater packets, the platform gate, and the maker's update file: 17
+  pretend packages read by the page's reader and by its Python twin (same
+  bytes or the same refusal), the small decoder against zlib (whole and
+  cut-short streams), the real public 2949 v408 x1 when the machine has it:
+  185 checks, plus
+  the 40 Artery IDs, stock file names and the AT32F405 check.
 - `app/tests/casefree_ui.cjs`: the whole flow with pretend keyboards
   (MAD68 HE V2; MonsGeek FUN60 Ultra with a zipped stock image; MonsGeek M1
-  V5 TMR with none): 26 checks, including nothing written outside the image
-  area and the stock image back byte for byte.
+  V5 TMR with none; M1 V5 TMR 2949 with the maker's update file, another
+  model's file refused first; a ry6602 board refused after its model number;
+  X68 HE V2 on 39AB: recovery only; the maker's file installed from update mode;
+  MAD68 R 10A7 end to end; MAD60 Pro with no stock file; MAD60 HE RGB (ISO)
+  with an APM32 program): 50 checks, including nothing written
+  outside the image area and the stock image back byte for byte.
 
 ## Not checked (needs a real board)
 
 - Every 2.10.0 item (USB clock, real sensor noise).
 - MadLions V2 update-mode IDs other than the ones in the table.
+- The boards beyond the V2: which Artery part each one uses (no stock image
+  of them was read; the vendor's servers were not reachable from where this
+  was built), whether their updater takes the 0x96969696 flag at 0x20017FFC
+  like the V2's, and whether the key finder reads their sensor wiring.
+- Whether MadLions' server names are case-sensitive, and the [guess] names.
 - Whether RongYuan's mailbox page is write-protected on shipping boards (the
   header-erase fallback covers it).
 - RongYuan's server answers (blocked from where this was built); the format
   is from dot-agi/ry5088-flasher.
+- A real maker's `ry_upgrade` package: only its public x1 was read; the zip
+  layout and names are from the research notes, the exe-embedded case is a
+  guess (an x1 inside an .exe that never ends can only be read up to the
+  end of the file; one followed by other bytes may pick up a few bytes of
+  them after the program).
+- The trailer after the program (written as found, as for server copies).
+- The update mode behind the 39AB and brand USB IDs.

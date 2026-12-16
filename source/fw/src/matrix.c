@@ -773,7 +773,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
 // the whole frame after the last column: every key is looked at about half a
 // frame sooner on average, and no key waits for the columns after its own.
 
-#define MATRIX_MAX_COLUMNS 16
+#define MATRIX_MAX_COLUMNS ANALOG_MAX_COLUMNS
 // Columns, 0 = whole frames only
 static uint8_t col_count;
 // Keys by column: those of column c are col_keys[col_start[c]] up to

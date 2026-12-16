@@ -45,8 +45,12 @@ pretend keyboards (see Checks).
 ## The firmware (`fw/keyboards/soul-at32`)
 
 - Linked at 0x08000000 and uses the first 128 KB only (fits the 128 KB and
-  256 KB AT32F405 parts). Wiring block page at 0x08013800, settings
-  (wear levelling) from 0x08014000.
+  256 KB AT32F405 parts). Wiring block page at 0x08015800, the SOULWIRE
+  page (universal finder) at 0x08016000, settings (wear levelling) from
+  0x08016800 to 0x0801BFFF. MadLions V2 build: 0x0802F800 / 0x08030000 /
+  0x08030800; RongYuan build: 0x08028000 / 0x08028800 / 0x08029000 (past
+  the area RongYuan's updater erases, below its key calibration at
+  0x08032000). The bootloader area and the option bytes are never written.
 - Clock: HICK (internal 48 MHz) PLL to 216 MHz, always, so it starts on any
   board. If a 12 MHz crystal answers it is noted (needed only for the
   high-speed USB PHY).
@@ -60,8 +64,10 @@ pretend keyboards (see Checks).
 
 ### Safety rules the firmware enforces
 
-- USB, SWD (PA13/PA14) and crystal pins (PF0/PF1, PC14/PC15) are never
-  touched.
+- USB (the pair in use), SWD (PA13/PA14) and crystal pins (PF0/PF1) are
+  never touched. PC14/PC15 (32 kHz crystal) are never touched by the first
+  finder; the universal finder uses them only while that crystal is off.
+  The program can add pins a board keeps off limits (SCAN op 5).
 - A pin is driven push-pull only after it proved nothing else drives it: it
   followed both the weak pull-up and the weak pull-down. The finder itself
   only drives with the weak pulls (about 40 kOhm, harmless).
@@ -87,25 +93,57 @@ What the scan can describe:
 - up to 16 ADC inputs (PA0-PA7, PB0, PB1, PC0-PC5)
 - keys that read lower or higher when pressed
 
-What the finder can **not** work out yet (it says so and writes nothing):
-one-hot column drives, shift registers, a counter without a reset pin.
+What the first finder can **not** work out (it says so, and the program
+then asks the universal finder in the keyboard): one-hot column drives,
+shift registers (74HC164), a counter without a reset pin, a select pin on
+PC14/PC15, fewer than 16 places.
+
+## The SOULWIRE block (703 bytes, `fw/include/soul_wiring.h`, own page)
+
+Written by the universal finder. Up to 3 select stages (binary address
+pins, one-hot lines, shift register with clock / data / reset, counter with
+clock and optional reset), held pins and their levels, the sensor source
+(ADC inputs, or a bit-banged ADS795x SPI chip), the value mode, each key's
+place and rest value (to line up a counter without reset), a name, FNV-1a
+check. A wiring block with scan flags 0x80 (`SA_FLAG_WIRE`) says "scan from
+the SOULWIRE page"; both must match (key count, key places). At every start
+each control pin is proved again (weak pulls only until then); a counter
+without reset lines itself up from the keys' rest values (state 4 if it
+cannot).
+
+## The universal finder (`src/soul_finder.c`, in the keyboard)
+
+Runs when the first finder refuses (or the program asks). The program sends
+SCAN op 5 and polls op 6 for plain-words progress (`app/at32wire.mjs`):
+every pin probed, each free pin tried idling low and idling high, an SPI
+sensor chip looked for, the scan checked. The finder only uses the weak
+pulls; its RAM (about 8 KB) is shared with the first finder's buffers. Then
+op 9 makes SCAN ops 1-4 walk its result, so the same press-each-key steps
+follow; timing is tuned with push-pull on proven pins; BOARD op 4 writes the
+SOULWIRE page, then the wiring block. See `PROTOCOL.md`.
+
+Prototype only (from `research/any-keyboard-r2/universal-finder.md`, not
+built here): 595-style latch discovery, retrying a fake bit, a quarantine
+word, hardware SPI (bit-bang only), per-stage settle times (one value for
+all), reading the stock firmware's own scan, chip descriptors. The NuPhy
+build keeps its fixed scan and has no SOULWIRE page.
 
 ## Commands (raw HID, 64 bytes, 0xD8-0xDF)
 
 | Cmd | Name | What it does |
 | --- | --- | --- |
-| D8 | INFO | version, block state (0 none, 1 active, 2 written not yet started, 3 pin proof failed), USB port, crystal, max keys, keys, flash KB, usable pin mask, max sites |
+| D8 | INFO | version, block state (0 none, 1 active, 2 written not yet started, 3 pin proof failed, 4 counter could not line up), USB port, crystal, max keys, keys, flash KB, usable pin mask, max sites, [22] SOULWIRE version, [23] scanning from SOULWIRE |
 | D9 | PROBE | up to 40 pins: weak pull-up read, weak pull-down read |
 | DA | SET | pin modes in pairs, all or nothing (push-pull only on proven pins) |
 | DB | ADC | one channel: average and spread |
 | DC | PULSE | weak pulse on a pin |
 | DD | PLAN | a scan description in chunks |
-| DE | SCAN | check / baseline / top / read values / scan the plan |
-| DF | BOARD | read the block, stage a part, commit (validate, prove pins, write, verify), erase |
+| DE | SCAN | check / baseline / top / read values / scan the plan; 5-9 universal finder: start, status, read / stage the working block, use it as the plan |
+| DF | BOARD | read the block, stage a part, commit (validate, prove pins, write, verify), erase (both pages); 4 commit with the SOULWIRE block, 5 read the SOULWIRE page |
 
-Refusal reasons 0-18: OK, MAGIC, SIZE, VERSION, KEYS, COUNTS, PINS, INPUTS,
+Refusal reasons 0-21: OK, MAGIC, SIZE, VERSION, KEYS, COUNTS, PINS, INPUTS,
 COUNTER, SITES, KEY_SITES, SPECIAL, NAME, CHECK, TIMING, PROOF, FLASH, ACTIVE,
-PARAM.
+PARAM, WIRE, SYNC, BUSY.
 
 Soul's own INFO (0xC0) byte 20 = 2 means "Soul AT32".
 
@@ -128,16 +166,31 @@ Soul's own INFO (0xC0) byte 20 = 2 means "Soul AT32".
 
 - `fw/keyboards/soul-at32/tests/sa_host_test.c`: the firmware code on two
   pretend boards (RongYuan-style counter + mux, MadLions-V2-style 9 inputs +
-  mux): 172 checks, including no driven pin ever driven and no USB / SWD pin
-  touched.
+  mux), plus the universal finder through SCAN 5-9 / BOARD 4-5 on the
+  RongYuan board (busy refusals, weak and push-pull walks, commit refusals,
+  power cycle, damaged SOULWIRE page, forget): 321 checks, including no
+  driven pin ever driven and no USB / SWD pin touched.
+- `fw/keyboards/soul-at32/tests/sa_universal_test.c`: the universal finder
+  through the firmware's commands on nine pretend boards (74HC164, one-hot,
+  counter without reset, mux on the crystal pins, Wooting-style, ...): found,
+  every key, both pages committed, three power cycles: 638 checks.
+- `fw/tests/finder/run.sh`: the finder core on the pretend boards: 925 checks.
 - `app/tests/at32_finder_check.mjs`: the JavaScript finder against the real
-  firmware code (`sa_bridge`): pins found, every key found, block accepted
-  after a power cycle, 48 checks.
+  firmware code (`sa_bridge`, `sa_ubridge`): the first finder as before, and
+  the fallback to the universal finder on five boards (74HC164, one-hot,
+  counter without reset, mux on PC13-PC15, Wooting-style) end to end; a board
+  the first finder handles stays with it: 154 checks.
 - `app/tests/dfu_check.mjs`: the recovery-mode flasher against a pretend
   chip (locked, empty, write, verify, option bytes never written).
 - `app/tests/at32_ui.cjs`: the whole flow in the program: save the chip,
   install, the finder on a 60% board, settings pages, back to recovery mode,
   the saved copy put back byte for byte.
+- `app/tests/at32_wire_ui.cjs`: the program falling back to the universal
+  finder on a pretend 74HC164 board: plain-words progress and wiring, the
+  same press-each-key steps, restart scanning from the SOULWIRE page.
+- `fw/keyboards/soul-at32/tests/check_vendor_emu.py`: the MadLions V2 and
+  RongYuan builds in Unicorn, including where the SOULWIRE page sits and that
+  LEAVE 1 erases it.
 
 ## Not checked (needs a real board)
 

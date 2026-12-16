@@ -237,7 +237,15 @@ static void layout_release_active_normal_keys(void) {
   }
 }
 
-void layout_init(void) { layout_load_advanced_keys(); }
+void layout_init(void) {
+  layout_load_advanced_keys();
+#if defined(BOARD_DEFAULT_LAYER)
+  // A slide switch on the board picks the default layer (Keychron Mac/Win)
+  default_layer = BOARD_DEFAULT_LAYER();
+  if (default_layer >= eeconfig->active_layers)
+    default_layer = 0;
+#endif
+}
 
 /**
  * @brief The advanced key a press starts, or 0 when Tournament mode turns it
