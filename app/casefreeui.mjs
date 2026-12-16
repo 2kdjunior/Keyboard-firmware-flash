@@ -16,7 +16,8 @@
 //
 // ctx: { status(text, kind), desktop, flashShow(on, title, frac, text),
 //        setBusy(on), sleepMs(ms), hidDevices(), waitFor(match, ms),
-//        hasPage(dev, page), connectSoul(), scan(), dropKeyboard() }
+//        hasPage(dev, page), connectSoul(), scan(), dropKeyboard(),
+//        keyboard() -> { id, name } of the Soul keyboard connected, or null }
 import { writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW, V2 } from "./flasher.mjs";
 import {
   VENDOR, ML2_BOOT, ML2_BOOT_PIDS, checkSoulVendorImage, parseStockV2, stockMarks, NOT_AT32,
@@ -31,7 +32,12 @@ const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t 
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const hex4 = (v) => v.toString(16).toUpperCase().padStart(4, "0");
 const KEY = (vendor, id) => `soulhe-cf-stock-${vendor}-${id}`;
-const INSTALLED = "soulhe-cf-installed"; // { vendor, id } of the last Soul AT32 install
+const INSTALLED = "soulhe-cf-installed"; // { vendor, id, oneWay, kb } of the last Soul AT32 install
+// Each Soul AT32 keyboard's own install record, by keyboard id (app/kbid.mjs):
+// the last install belongs to the first Soul AT32 keyboard behind the same
+// maker's updater that connects after it (claimInstall). "Put the stock
+// firmware back" on a keyboard only ever uses that keyboard's own record.
+const INSTALLED_KB = "soulhe-cf-installed-kb";
 const view = (dv) => new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
 
 // Keep a keyboard's stock firmware as its way back: in the program
@@ -70,6 +76,24 @@ export function createCaseFreeUI(ctx) {
   const keep = (vendor, id, bytes, meta) => keepStock(vendor, id, bytes, meta, desktop);
   const installed = () => { try { return JSON.parse(localStorage.getItem(INSTALLED) || "null"); } catch { return null; } };
   const setInstalled = (v) => { try { localStorage.setItem(INSTALLED, JSON.stringify(v)); } catch { /* full */ } };
+  const byKb = () => { try { return JSON.parse(localStorage.getItem(INSTALLED_KB) || "{}") || {}; } catch { return {}; } };
+  // A Soul AT32 keyboard connected (vendor from its INFO: 1 MadLions, 2 RongYuan)
+  function claimInstall(kbId, vendor) {
+    const inst = installed();
+    if (!kbId || !inst || inst.kb || !vendor || inst.vendor !== vendor) return;
+    const map = byKb();
+    map[kbId] = { ...inst, kb: kbId };
+    try { localStorage.setItem(INSTALLED_KB, JSON.stringify(map)); } catch { /* full */ }
+    setInstalled({ ...inst, kb: kbId });
+  }
+  // The install record of this keyboard: its own, or the last install while
+  // that one belongs to no keyboard yet
+  function installedFor(kbId) {
+    const inst = installed();
+    if (!kbId) return inst;
+    return byKb()[kbId] || (inst && !inst.kb ? inst : null);
+  }
+  let leftFrom = null; // the Soul keyboard this program last sent to its maker's update mode
 
   // A file the user chooses: { bytes, name } (any type: the maker's x1 has no extension)
   function pickFile(accept = "") {
@@ -340,11 +364,12 @@ export function createCaseFreeUI(ctx) {
   // Soul AT32 running behind a maker's updater
   //--------------------------------------------------------------------
   async function soulLeave(kb, mode) {
+    leftFrom = ctx.keyboard?.() || null;
     try { await kb.cmd(0xd7, mode); } catch { /* restarting */ }
     ctx.dropKeyboard();
   }
   async function soulBackToStock(kb, vendor) {
-    const inst = installed();
+    const inst = installedFor(ctx.keyboard?.()?.id);
     if (!inst || inst.vendor !== vendor) throw new Error("This program has no record of which stock firmware goes back on this keyboard. Press Restart in update mode, then Install a firmware file there.");
     const stock = saved(vendor, inst.id);
     if (!stock) throw new Error("The saved stock firmware is missing from this program. Press Restart in update mode, then Install a firmware file there.");
@@ -427,7 +452,8 @@ export function createCaseFreeUI(ctx) {
       };
     }
     if (k.vendorId === RY_VID && k.productId === RY_BOOT_PID) {
-      const inst = installed();
+      // the keyboard this program sent here, else the last install
+      const inst = leftFrom ? installedFor(leftFrom.id) : installed();
       const stock = inst && inst.vendor === VENDOR.rongyuan ? saved(VENDOR.rongyuan, inst.id) : null;
       if (stock) A.push([`Put the stock firmware ${stock.version || ""} back`, run(() => ryPutBack(stock))]);
       if (stock) A.push(["Install Soul AT32 (no case opening)", run(() => ryInstall(k, inst.id))]);
@@ -507,7 +533,7 @@ export function createCaseFreeUI(ctx) {
   // Actions for Soul AT32 running behind a maker's updater
   function soulActions(kb, vendor) {
     const maker = vendor === VENDOR.madlions ? "MadLions" : "RongYuan";
-    const inst = installed();
+    const inst = installedFor(ctx.keyboard?.()?.id);
     // Installed with no way back, and no stock copy found since: nothing to put back
     const noStock = inst?.vendor === vendor && inst.oneWay && !saved(vendor, inst.id);
     return [
@@ -520,7 +546,7 @@ export function createCaseFreeUI(ctx) {
     ];
   }
 
-  return { prepare, card, soulActions, saved, installed };
+  return { prepare, card, soulActions, saved, installed, claimInstall };
 }
 
 export { VENDOR, ML2_BOOT_PIDS };

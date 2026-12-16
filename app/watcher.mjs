@@ -2,19 +2,25 @@
 // game's window is in front, the keyboard goes to the profile picked for it
 // (0xB0, 2.08) and Tournament mode the way picked for it (0xD5). The
 // program (desktop/watcher.js) reads only the name of the program in front.
+// The rules are each keyboard's own (app/kbid.mjs): they only ever switch the
+// keyboard they were made on. Rules saved before keyboards had ids belong to
+// none until a keyboard takes them (each keyboard is asked once).
 import { GAMES, gameForExe, TM_FLAGS } from "./games.mjs";
 import { esc, addStyle, needs208 } from "./ui208.mjs";
+import { kbKey } from "./kbid.mjs";
 
-const STORE = "soulhe-watch-v1";
+const STORE = "soulhe-watch-v1";            // before keyboards had ids: nobody's yet
+const DECLINED = "soulhe-watch-v1-not";     // keyboards that said those rules are not theirs
+export const watchKey = (id) => kbKey(id, "watch");
 const TM_CHOICES = [["keep", "Leave as it is"], ["on", "On"], ["socd", "On, keep SOCD (Valorant)"], ["off", "Off"]];
 const tmFlags = (tm) => (tm === "on" ? TM_FLAGS.ON : tm === "socd" ? TM_FLAGS.ON | TM_FLAGS.KEEP_SOCD : tm === "off" ? 0 : null);
 
 export function defaultRules() {
   return GAMES.filter((g) => g.exe.length).map((g) => ({ exe: g.exe[0], profile: 0, tm: "on" }));
 }
-export function loadRules(storage) {
+export function loadRules(storage, key = STORE) {
   try {
-    const o = JSON.parse(storage.getItem(STORE) || "null");
+    const o = JSON.parse(storage.getItem(key) || "null");
     if (o && Array.isArray(o.rules)) return { on: !!o.on, rules: o.rules.filter((r) => typeof r.exe === "string"), other: o.other ?? -1 };
   } catch { /* fresh */ }
   return { on: false, rules: defaultRules(), other: -1 };
@@ -33,6 +39,7 @@ addStyle("f8-watch", `
   #watchbox td, #watchbox th { text-align:left; padding:5px 6px; }
   #watchbox td select { width:auto; }
   #watchbox .f8-now { font-variant-numeric:tabular-nums; }
+  #watchbox .f8-legacy { margin:8px 0; padding:10px 12px; border:1px solid var(--line, #2a2f3a); border-radius:8px; }
   #watchbox input[type=text] { background:#0f1218; color:var(--text, #e8eaf0); border:1px solid var(--line, #2a2f3a); border-radius:6px; padding:6px 8px; font:inherit; width:220px; }
 `);
 
@@ -40,9 +47,24 @@ export function createWatcher(ctx) {
   const { $, desktop } = ctx;
   const box = $("watchbox");
   const store = (() => { try { return window.localStorage; } catch { return null; } })();
-  let cfg = store ? loadRules(store) : { on: false, rules: defaultRules(), other: -1 };
+  const blank = () => ({ on: false, rules: defaultRules(), other: -1 });
+  // owner: the keyboard these rules are for (ctx.kbId when they were loaded)
+  let cfg = blank(), owner = null, running = false;
   let front = null, lastKey = "", note = "", chain = Promise.resolve();
-  const save = () => { try { store?.setItem(STORE, JSON.stringify(cfg)); } catch { /* private mode */ } };
+  const save = () => { if (owner) try { store?.setItem(watchKey(owner), JSON.stringify(cfg)); } catch { /* private mode */ } };
+  // The rules from before keyboards had ids, while they are nobody's and
+  // this keyboard has none of its own and hasn't said they aren't its
+  function legacy() {
+    if (!store || !owner || ctx.pretend || store.getItem(watchKey(owner)) || !store.getItem(STORE)) return null;
+    let not = [];
+    try { not = JSON.parse(store.getItem(DECLINED) || "[]"); } catch { /* none */ }
+    return not.includes(owner) ? null : loadRules(store, STORE);
+  }
+  function legacyBox(old) {
+    const list = old.rules.slice(0, 4).map((r) => `${nameOf(r.exe)} → profile ${r.profile + 1}`).join(", ") + (old.rules.length > 4 ? `, and ${old.rules.length - 4} more` : "");
+    return `<div class="f8-legacy" id="wglegacy"><p class="note" style="margin:0 0 8px">Switch by game rules saved on this PC before the program told keyboards apart${old.on ? " (they were on)" : ""}: ${esc(list || "no games")}. They switch no keyboard until you say whose they are.</p>
+      <div class="row"><button class="small" id="wguse">Use them for ${esc(ctx.kbName || "this keyboard")}</button><button class="small ghost" id="wgnot">Not this keyboard's</button></div></div>`;
+  }
   const nameOf = (exe) => gameForExe(exe)?.name || exe;
   const profOpts = (v, withNone) => (withNone ? `<option value="-1" ${v < 0 ? "selected" : ""}>Leave the keyboard as it is</option>` : "")
     + [...Array(ctx.BOARD.numProfiles).keys()].map((p) => `<option value="${p}" ${p === v ? "selected" : ""}>Profile ${p + 1}</option>`).join("");
@@ -58,7 +80,8 @@ export function createWatcher(ctx) {
     if (!ctx.kb) { box.innerHTML = head; return; }
     if (!ctx.v208) { box.innerHTML = head + needs208("Switch by game"); return; }
     const used = new Set(cfg.rules.map((r) => r.exe));
-    box.innerHTML = head + `<table><thead><tr><th>When this is in front</th><th>Profile</th><th>Tournament mode</th><th></th></tr></thead><tbody>
+    const old = legacy();
+    box.innerHTML = head + (old ? legacyBox(old) : "") + `<table><thead><tr><th>When this is in front</th><th>Profile</th><th>Tournament mode</th><th></th></tr></thead><tbody>
       ${cfg.rules.map((r, i) => `<tr><td>${esc(nameOf(r.exe))}<br><small class="note">${esc(r.exe)}</small></td>
         <td><select data-wgp="${i}" aria-label="Profile for ${esc(nameOf(r.exe))}">${profOpts(r.profile, false)}</select></td>
         <td><select data-wgt="${i}" aria-label="Tournament mode for ${esc(nameOf(r.exe))}">${TM_CHOICES.map(([v, t]) => `<option value="${v}" ${v === r.tm ? "selected" : ""}>${t}</option>`).join("")}</select></td>
@@ -69,6 +92,21 @@ export function createWatcher(ctx) {
       <p class="note f8-now" id="wgnow" style="margin:0">${nowText()}</p>
       <p class="note" style="margin:4px 0 0">Tournament mode "On, keep SOCD" is only for Valorant (Riot's VCT rules allow SOCD unless officials say otherwise).</p>`;
     $("wgon").addEventListener("change", (e) => turn(e.target.checked));
+    $("wguse")?.addEventListener("click", () => {
+      const was = legacy();
+      if (!was) return render();
+      cfg = { ...was, on: false }; save();
+      try { store.removeItem(STORE); store.removeItem(DECLINED); } catch { /* fine */ }
+      render();
+      if (was.on) turn(true); else ctx.status(`The old Switch by game rules are ${ctx.kbName || "this keyboard"}'s now.`, "ok");
+    });
+    $("wgnot")?.addEventListener("click", () => {
+      let not = [];
+      try { not = JSON.parse(store.getItem(DECLINED) || "[]"); } catch { /* none */ }
+      try { store.setItem(DECLINED, JSON.stringify([...new Set([...not, owner])])); } catch { /* full */ }
+      render();
+      ctx.status(`The old rules stay off ${ctx.kbName || "this keyboard"}.`, "ok");
+    });
     box.querySelectorAll("[data-wgp]").forEach((s) => s.addEventListener("change", () => { cfg.rules[+s.dataset.wgp].profile = +s.value; changed(); }));
     box.querySelectorAll("[data-wgt]").forEach((s) => s.addEventListener("change", () => { cfg.rules[+s.dataset.wgt].tm = s.value; changed(); }));
     box.querySelectorAll("[data-wgdel]").forEach((b) => b.addEventListener("click", () => { cfg.rules.splice(+b.dataset.wgdel, 1); changed(); render(); }));
@@ -98,8 +136,8 @@ export function createWatcher(ctx) {
   async function turn(on) {
     try {
       const r = await desktop.watchGames(on);
-      if (on && !r.ok) { cfg.on = false; save(); render(); return ctx.status(r.note || "The game watcher could not start.", "bad"); }
-      cfg.on = on; lastKey = ""; front = on ? r.current ?? front : null; save(); render();
+      if (on && !r.ok) { cfg.on = false; running = false; save(); render(); return ctx.status(r.note || "The game watcher could not start.", "bad"); }
+      cfg.on = on; running = on; lastKey = ""; front = on ? r.current ?? front : null; save(); render();
       ctx.status(on ? "Switch by game is on. The keyboard follows the game in front." : "Switch by game is off. The keyboard stays on the profile it is on.", "ok");
       follow();
     } catch (e) { ctx.status(e.message, "bad"); }
@@ -108,7 +146,8 @@ export function createWatcher(ctx) {
   // Put the keyboard where the program in front wants it (one at a time)
   function follow() {
     chain = chain.then(async () => {
-      if (!cfg.on || !ctx.kb || !ctx.v208 || front === null) return paintNow();
+      // only ever the keyboard these rules belong to
+      if (!cfg.on || !ctx.kb || !ctx.v208 || front === null || !owner || owner !== ctx.kbId) return paintNow();
       const t = pick(cfg, front);
       const key = t ? `${t.profile}:${t.tm}` : "none";
       if (!t || key === lastKey) return paintNow();
@@ -128,11 +167,22 @@ export function createWatcher(ctx) {
   }
 
   return {
+    // A keyboard connected (start() has run): its own rules
     async connect() {
+      if (ctx.kbId !== owner) {
+        owner = ctx.kbId || null;
+        cfg = owner && store ? loadRules(store, watchKey(owner)) : blank();
+        note = "";
+      }
       lastKey = ""; render();
       if (cfg.on && desktop?.watchGames && ctx.v208) {
         const r = await desktop.watchGames(true).catch(() => ({ ok: false }));
-        if (r.ok) { if (r.current != null) front = r.current; follow(); } else { cfg.on = false; render(); }
+        if (r.ok) { running = true; if (r.current != null) front = r.current; follow(); } else { cfg.on = false; running = false; render(); }
+      } else if (running && desktop?.watchGames) {
+        // the last keyboard's rules were on, this one's are off
+        running = false; front = null;
+        await desktop.watchGames(false).catch(() => {});
+        paintNow();
       }
     },
     refresh() { if (!box?.contains(document.activeElement)) render(); else paintNow(); },

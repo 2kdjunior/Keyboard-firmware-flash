@@ -10,6 +10,8 @@ import { parseBlock } from "./boardpatch.mjs";
 // opts.at32: { numKeys, keymap, pairs, extra(out) } -> a pretend keyboard
 // running Soul AT32 (INFO byte 20 = 2; commands it does not know go to extra)
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
+// opts.serial: the chip ID it answers GET_SERIAL with (24 hex digits; null =
+// refuses the command, as firmware without it would)
 export function fakeKeyboard(opts = {}) {
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";
@@ -152,6 +154,10 @@ export function fakeKeyboard(opts = {}) {
     switch (id) {
       case CMD.FIRMWARE_VERSION: r[1] = 0x01; r[2] = 0x02; break;
       case CMD.GET_PROFILE: r[1] = st.profile; break;
+      case CMD.GET_SERIAL:
+        if (opts.serial === null) return refuse();
+        r.set([...(opts.serial || "50524554454E440000000001")].map((c) => c.charCodeAt(0)), 1);
+        break;
       case CMD.BOOTLOADER: case CMD.REBOOT: case CMD.RECALIBRATE: break;
       case CMD.FACTORY_RESET:
         for (let p = 0; p < P; p++) for (let k = 0; k < N; k++) {

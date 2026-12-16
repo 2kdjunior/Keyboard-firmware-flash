@@ -86,6 +86,9 @@
   /* Top bar */
   .ribbon { display:flex; align-items:center; gap:8px; margin:0 0 0; padding:7px 12px; background:var(--warn-soft); color:var(--warn); font-size:12.5px; font-weight:500; border:1px solid var(--warn-line); border-top:0; border-radius:0 0 10px 10px; }
   .ribbon::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; flex:none; }
+  .ribbon.kbswap { background:var(--s2); color:var(--text); border-color:var(--line); }
+  .ribbon.kbswap::before { background:var(--accent); }
+  .ribbon.kbswap span { flex:1; }
   .topbar { position:sticky; top:0; z-index:20; background:var(--bg); display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; padding:28px 0 16px; border-bottom:1px solid var(--line); margin-bottom:16px; }
   .topbar .pagehead { flex:1; min-width:240px; }
   .topbar .pagehead b { font-size:28px; line-height:1.2; font-weight:600; letter-spacing:-.02em; display:block; }
@@ -585,6 +588,7 @@
 </aside>
 <main>
   <div class="ribbon hidden" id="pretendbar">Pretend keyboard: nothing you change here reaches a real keyboard.</div>
+  <div class="ribbon kbswap hidden" id="kbswap" role="status"><span id="kbswaptext"></span><button class="small ghost" id="kbswapok">OK</button></div>
   <div class="topbar">
     <div class="pagehead"><b id="pagetitle">Home</b><span id="pagedesc">Your keyboard, what is on it now, and one-click setups.</span></div>
   </div>
@@ -1025,6 +1029,7 @@ import { createPresets } from "./presets.mjs";
 import { createGuard } from "./guard.mjs";
 import { createShare } from "./share.mjs";
 import { createWatcher } from "./watcher.mjs";
+import { createRegistry, identityOf, modelKey, layoutOf, cleanSerial, shortId } from "./kbid.mjs";
 
 const $ = (id) => document.getElementById(id);
 const U = 52; // pixels per key unit
@@ -1033,6 +1038,8 @@ let N = BOARD.numKeys;
 // to go back to when a Soul 68 HE is connected after a Soul V1 board
 const BASE_BOARD = JSON.parse(JSON.stringify(BOARD));
 let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
+// Which keyboard is connected (app/kbid.mjs): its id, and its name as shown
+let kbId = null, kbName = "";
 let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend = false;
 let kcName = new Map();
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
@@ -1472,7 +1479,7 @@ $("bothall").addEventListener("click", async () => {
 // Quick setups (one click for the whole profile, each with Undo)
 let presetUndo = null;
 async function snapshot(name) {
-  presetUndo = { name, profile, act: act.map((a) => ({ ...a })), soul: soul.map((x) => ({ ...x })), socd: socdAll.map((x) => ({ ...x })),
+  presetUndo = { id: kbId, name, profile, act: act.map((a) => ({ ...a })), soul: soul.map((x) => ({ ...x })), socd: socdAll.map((x) => ({ ...x })),
     lowest: lowestOn() };
 }
 function presetDone(id, name, text) {
@@ -1523,7 +1530,7 @@ $("presettype").addEventListener("click", async () => {
   } catch (e) { status(e.message, "bad"); }
 });
 $("presetundo").addEventListener("click", async () => {
-  const u = presetUndo; if (!u) return;
+  const u = presetUndo; if (!u || u.id !== kbId) return;
   try {
     const p = profile; profile = u.profile;
     await writeAll(u.act, u.soul);
@@ -1692,7 +1699,7 @@ $("autoopt").addEventListener("click", async () => {
       return;
     }
     // what is on the keyboard now, for the undo
-    const before = { profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
+    const before = { id: kbId, profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
       socd: await kb.socdList(profile), pairs: [] };
     let n = 0;
     if (moving.length) n += await kb.kpApply(profile, moving, KP_APPLY_INTENT | KP_APPLY_DEAD_ZONES | KP_APPLY_ULTRA);
@@ -1728,7 +1735,7 @@ $("autoopt").addEventListener("click", async () => {
   } catch (e) { status("Auto optimise stopped: " + e.message, "bad"); }
 });
 $("autoundo").addEventListener("click", async () => {
-  if (!autoUndo) return;
+  if (!autoUndo || autoUndo.id !== kbId) return;
   const u = autoUndo;
   try {
     await kb.setActuations(u.profile, 0, u.act);
@@ -1984,6 +1991,14 @@ async function scan() {
       if (k.status === "family" && loadStockFile(k.pid)) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
       if (k.status === "ready" || k.status === "family") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
     } else state = STATUS_TEXT[k.status] + ".";
+    if (k.kind === "soul" && !cf) {
+      const other = (kb || at32Kb) ? otherSoul(k) : null, first = k.devices.find(isSoulDev);
+      if (other) {
+        state += ` Two Soul keyboards are plugged in: the pages show ${kbName || "one of them"}.`;
+        actions.unshift(["Show the other Soul keyboard", async () => { kb = null; at32Kb = null; await attach(other); await scan(); }]);
+        noPrimary = false;
+      } else if (!kb && !at32Kb && first && !busy) actions.unshift(["Show its settings", async () => { await attach(first); await scan(); }]);
+    }
     if (desktop && !cf && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID && k.boot != null)
       actions.push(["Save its stock firmware", () => backupStock(k)]);
     if (k.kind === "unknown") state = "Not on this program's list yet.";
@@ -2022,8 +2037,8 @@ $("scan").addEventListener("click", async () => {
   scan();
 });
 if ("hid" in navigator) {
-  navigator.hid.addEventListener("connect", () => setTimeout(scan, 300));
-  navigator.hid.addEventListener("disconnect", () => setTimeout(scan, 300));
+  navigator.hid.addEventListener("connect", (e) => setTimeout(() => { scan(); autoAttach(e.device); }, 300));
+  navigator.hid.addEventListener("disconnect", (e) => { if (e.device && e.device === kbDevice) unplugged(); setTimeout(scan, 300); });
 }
 
 function flashShow(on, title = "", frac = 0, text = "") {
@@ -2090,7 +2105,11 @@ async function install(k, bytes) {
       const p = new Uint8Array(64); p[0] = 2;               // libhmk COMMAND_BOOTLOADER
       await d.sendReport(0, p).catch(() => {});
     } else {
-      if (!savedStock(k.productId)) {
+      if (!freshStock.has(k.productId)) {
+        // Settings read on an earlier day may be another keyboard's of this
+        // model: never offered to this one, whatever happens next
+        const old = savedStock(k.productId);
+        if (old && !old.kb) { old.kb = "unknown"; try { localStorage.setItem(STOCK_KEY, JSON.stringify(old)); } catch { /* full */ } }
         flashShow(true, `Installing ${file.version}`, 0, "Reading your MadLions settings so Soul can start with them");
         try { await readStockSettings(k, false, auto && auto.pid === k.productId ? auto.read.slots : BOARD.stockSlot); }
         catch (e) { if (!confirm(`Your MadLions settings could not be read (${e.message}).\n\nInstall anyway? You would set actuation, Rapid Trigger and the rest again in Soul.`)) { busy = false; flashShow(false); return; } }
@@ -2120,7 +2139,7 @@ async function install(k, bytes) {
   status(back ? `Done: firmware ${file.version} is on the ${target.name}.` : `Written. If the keyboard does not start by itself, unplug it and plug it back in.`, "ok");
   await scan();
   if (back && back.vendorId === SOUL_USB.vendorId)
-    start(await webHidTransport(back), false, back).then(() => { status(`Done: firmware ${file.version} is on the ${target.name}. Its settings are in the pages on the left.`, "ok"); calib.offer("install"); return scan(); }).catch((e) => status(e.message, "bad"));
+    attach(back).then(() => { status(`Done: firmware ${file.version} is on the ${target.name}. Its settings are in the pages on the left.`, "ok"); calib.offer("install"); return scan(); }).catch((e) => status(e.message, "bad"));
 }
 
 // Keyboard info file: the USB IDs (normal and update mode) and what the
@@ -2252,6 +2271,22 @@ const STOCK_KEY = "soulhe-madlions-settings";
 const stockTried = new Set(), stockErr = new Map();
 const xchgs = new WeakMap();
 const savedStock = (pid) => { try { const v = JSON.parse(localStorage.getItem(STOCK_KEY) || "null"); return v && (pid === undefined || v.pid === pid) ? v : null; } catch { return null; } };
+const freshStock = new Set();   // MadLions models whose settings were read in this session
+// The MadLions model under the Soul keyboard connected now (its stock
+// firmware's product ID); Soul AT32 boards have none
+const stockPidOf = () => (BOARD.at32 ? null : BOARD.generic ? BOARD.stockPid : 0x105c);
+// The MadLions settings that belong to the keyboard connected now, or null.
+// They are only ever offered to the one keyboard they were read from: same
+// model, and either already this keyboard's or nobody's yet (Soul goes on
+// right after the read, so the first Soul keyboard of that model to connect
+// is the one). Saved before keyboards had ids: the same rule.
+function stockForThis() {
+  const v = savedStock();
+  if (!v || !kb || pretend || !kbId || v.pid !== stockPidOf()) return null;
+  if (v.kb && v.kb !== kbId) return null;
+  if (!v.kb) { v.kb = kbId; v.kbName = kbName; try { localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } catch { /* full */ } }
+  return v;
+}
 const mmTxt = (v) => v.toFixed(2) + " mm";
 const SOCD_NAMES = { 1: "last input wins", 2: "deeper key wins", 3: "first key wins", 4: "second key wins", 5: "neither" };
 
@@ -2265,6 +2300,7 @@ async function readStockSettings(k, again = false, slots = BOARD.stockSlot) {
     if (!looksRight(raw, slots)) throw new Error("the numbers it sent don't look like settings this program understands");
     const v = { pid: k.productId, name: k.name, at: new Date().toISOString(), raw, applied: false };
     localStorage.setItem(STOCK_KEY, JSON.stringify(v));
+    freshStock.add(k.productId);
     stockErr.delete(k.productId);
     if (desktop?.saveSettings) desktop.saveSettings(`madlions-settings-${v.at.slice(0, 10)}.json`, JSON.stringify(v, null, 2)).catch(() => {});
     if (again) status("Read your MadLions settings again.", "ok");
@@ -2299,9 +2335,9 @@ function stockCardText(k) {
 
 let importUndo = null, importHidden = false;
 function showImport() {
-  const v = savedStock();
+  const v = stockForThis();
   $("importagain").disabled = !v || !kb;
-  $("importagainnote").textContent = v ? `Read ${new Date(v.at).toLocaleString()}${v.applied ? ", already brought across once" : ""}.` : "None read yet: the program reads them from a keyboard that still has the MadLions firmware.";
+  $("importagainnote").textContent = v ? `Read ${new Date(v.at).toLocaleString()}${v.applied ? ", already brought across once" : ""}.` : "None for this keyboard. They are read from a keyboard that still has the MadLions firmware, and only ever offered to that same keyboard.";
   if (!v || !kb || pretend || (v.applied && !importUndo) || importHidden) { if (!importUndo) $("importbox").classList.add("hidden"); return; }
   const d = describeStock(v.raw);
   $("importwhen").textContent = `Read from your ${v.name.replace("MADLIONS ", "")} before Soul was installed (${new Date(v.at).toLocaleString()}). Bring them across so you don't have to set them again. Soul's own features (Intent Trigger, Key Print) stay as they are.`;
@@ -2310,12 +2346,12 @@ function showImport() {
   $("importbox").classList.remove("hidden");
 }
 async function applyStock() {
-  const v = savedStock();
+  const v = stockForThis();
   if (!v || !kb) return;
   const keymaps = [];
   for (let l = 0; l < BOARD.numLayers; l++) keymaps.push(await kb.keymap(profile, l));
   const conv = stockToSoul(v.raw, BOARD, travelUm, keymaps);
-  const before = { profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
+  const before = { id: kbId, profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
     socd: await kb.socdList(profile), keymaps, added: [] };
   await kb.setActuations(profile, 0, conv.act);
   const dz = conv.deadZones;
@@ -2339,9 +2375,9 @@ async function applyStock() {
 $("importgo").addEventListener("click", () => applyStock().catch((e) => status("Could not bring the settings across: " + e.message, "bad")));
 $("importlater").addEventListener("click", () => { importHidden = true; $("importbox").classList.add("hidden"); status("You can bring them across later from the Keyboard tab."); });
 $("importagain").addEventListener("click", () => { importHidden = false; importUndo = null; $("importresult").innerHTML = ""; $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
-  const v = savedStock(); if (v) { v.applied = false; localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } showImport(); $("importbox").scrollIntoView({ behavior: "smooth" }); });
+  const v = stockForThis(); if (v) { v.applied = false; localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } showImport(); $("importbox").scrollIntoView({ behavior: "smooth" }); });
 $("importundo").addEventListener("click", async () => {
-  const u = importUndo; if (!u) return;
+  const u = importUndo; if (!u || u.id !== kbId) return;
   try {
     await kb.setActuations(u.profile, 0, u.act);
     await kb.setSoulKeys(u.profile, 0, u.soul);
@@ -2813,12 +2849,13 @@ let at32Kb = null;
 async function connectSoul() {
   const d = await waitFor((x) => x.vendorId === SOUL_USB.vendorId && x.productId === SOUL_USB.productId && hasPage(x, SOUL_USB.usagePage), 15000);
   if (!d) { status("Soul did not show up. Unplug the keyboard and plug it back in.", "bad"); return scan(); }
-  kb = null; at32Kb = null;
-  await start(await webHidTransport(d), false, d);
+  if (!(kb && kbDevice === d)) { kb = null; at32Kb = null; }
+  await attach(d);
   await scan();
 }
 const at32ui = createAt32UI({
   $, status, desktop, flashShow, sleepMs,
+  keyboard: () => (kb && kbId && !pretend ? { id: kbId, name: kbName } : null),
   setBusy: (on) => { busy = on; },
   connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
   onLights: () => at32LightTab(true).catch((e) => status(e.message, "bad")),
@@ -2840,6 +2877,7 @@ async function at32LightTab(reload = false) {
 // Soul AT32 through the makers' own updaters (no case opening)
 const cfui = createCaseFreeUI({
   status, desktop, flashShow, sleepMs, hidDevices, waitFor, hasPage,
+  keyboard: () => (kb && kbId && !pretend ? { id: kbId, name: kbName } : null),
   setBusy: (on) => { busy = on; },
   connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
   scan: () => scan(),
@@ -2854,12 +2892,90 @@ const ctx208 = {
   get ultraPoint() { return ultraPoint; }, get act() { return act; }, get soul() { return soul; }, get sel() { return sel; },
   get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
   get v208() { return v208; }, get tournament() { return tournament; }, get tournamentFlags() { return tournamentFlags; },
+  get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   keyName, label, lowestOn, lpPoint, loadProfile, goPage,
   setTournamentState(flags) { tournamentFlags = flags; tournament = !!(flags & 1); drawTournament(); },
   async showProfile(p) { profile = p; $("profile").value = p; await loadProfile(); },
 };
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), createWatcher(ctx208)];
+
+// Which keyboard is this (app/kbid.mjs)? Every Soul keyboard is 1209:0001 on
+// USB, so the program asks the chip for its own ID. A different keyboard
+// than last time is said plainly, and nothing the page still holds from the
+// other one (undo buttons, Key Print's table, results) can reach it.
+const keyboards = createRegistry((() => { try { return window.localStorage; } catch { return { getItem: () => null, setItem() {}, removeItem() {} }; } })());
+function meetKeyboard(info, serial, name) {
+  const ident = pretend ? { id: "pretend", via: "pretend", serial: "" } : identityOf({ serial, model: modelKey(info), layout: layoutOf(BOARD) });
+  const was = kbId;
+  kbId = ident.id; kbName = name;
+  if (was !== kbId) forgetKeyboardState();
+  $("devname").title = ident.serial ? `Chip ID ${ident.serial}` : pretend ? "" : "This firmware does not tell its chip ID: keyboards of the same model look the same to the program";
+  if (pretend) { $("kbswap").classList.add("hidden"); return; }
+  const r = keyboards.remember(ident, name, modelKey(info));
+  if (r.previous) {
+    const same = r.previous.name === name;
+    $("kbswaptext").textContent = `A different keyboard from last time: ${name}${same && shortId(ident) ? ` (chip …${shortId(ident)})` : ""}. `
+      + `Its own settings are shown. Nothing from ${same ? "the other " + r.previous.name : "your " + r.previous.name} was put on it.`;
+    $("kbswap").classList.remove("hidden");
+  } else $("kbswap").classList.add("hidden");
+  // things kept on this PC that wait for the keyboard they came from
+  if (info.at32) { at32ui.claimCopy(kbId, name); cfui.claimInstall(kbId, at32ui.info?.vendor || 0); }
+}
+$("kbswapok").addEventListener("click", () => $("kbswap").classList.add("hidden"));
+// What the page holds about the keyboard that was connected before
+function forgetKeyboardState() {
+  autoUndo = null; $("autoundo").classList.add("hidden"); $("autoresult").innerHTML = "";
+  presetUndo = null; $("presetundorow").classList.add("hidden"); document.querySelectorAll(".preset").forEach((e) => e.classList.remove("used"));
+  importUndo = null; importHidden = false; $("importresult").innerHTML = "";
+  $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
+  kpRows = []; $("kpkeys").textContent = "0"; $("autoopt").classList.remove("primary");
+  $("kptable").innerHTML = `<p class="note">Record first: each key's numbers show here.</p>`;
+  $("kpapplyrow").classList.add("hidden"); $("dnabox").classList.add("hidden");
+  lp = { bits: 0, keys: [] }; qs = { mask: 0, ms: 40, count: 0 }; multi = []; aks = []; socdNow = []; socdAll = [];
+}
+const isSoulDev = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && hasPage(d, SOUL_USB.usagePage);
+// Connect to this Soul keyboard (once: several ways in may ask at the same time)
+let attaching = null;
+function attach(d) {
+  if (kb && kbDevice === d) return Promise.resolve();
+  if (attaching && attaching.device === d) return attaching.p;
+  const p = (async () => {
+    try { await start(await webHidTransport(d), false, d); } finally { if (attaching?.device === d) attaching = null; }
+  })();
+  attaching = { device: d, p };
+  return p;
+}
+// A Soul keyboard plugged in while none is connected: show it
+function autoAttach(d) {
+  if (kb || busy || attaching || !d || !isSoulDev(d)) return;
+  attach(d).then(scan).catch((e) => status(e.message, "bad"));
+}
+// The connected keyboard went away. A restart (install, key finder) comes
+// back by itself within a moment; otherwise the page says so and waits.
+let unplugTimer = null;
+function unplugged() {
+  const name = kbName || "The keyboard";
+  if (liveOn) toggleLive();
+  kb = null; kbDevice = null; at32Kb = null;
+  clearTimeout(unplugTimer);
+  unplugTimer = setTimeout(() => {
+    if (kb || busy) return;
+    $("settings").classList.add("hidden"); $("importbox").classList.add("hidden"); $("kbswap").classList.add("hidden");
+    document.body.classList.remove("connected");
+    $("devpill").className = "devpill"; $("devname").textContent = "No keyboard"; $("devname").title = ""; $("devfw").textContent = `${name} was unplugged`;
+    document.querySelectorAll("[data-tab]").forEach((b) => { if (b.dataset.tab !== "home") { b.disabled = true; b.title = "Connect a keyboard first"; } });
+    $("profile").disabled = true;
+    goPage("home");
+    if (!desktop) $("connect").classList.remove("hidden");
+    status(`${name} was unplugged. Plug a keyboard in: the program shows that keyboard's own settings.`);
+  }, 2500);
+}
+// Two Soul keyboards plugged in: the page shows one at a time
+function otherSoul(k) {
+  const all = k.devices.filter(isSoulDev);
+  return all.length > 1 ? all.find((d) => d !== kbDevice) || null : null;
+}
 
 // Connecting
 async function loadProfile() {
@@ -2877,12 +2993,14 @@ async function loadProfile() {
 }
 async function start(transport, isPretend, device = null) {
   kbDevice = device;
+  clearTimeout(unplugTimer);
   $("settings").classList.remove("hidden");
   kb = new Keyboard(transport, N);
   pretend = isPretend;
   const fw = await kb.firmwareVersion();
   const info = await kb.soulInfo();
   if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul 68 HE firmware.");
+  const serial = isPretend ? "" : cleanSerial(await kb.serial().catch(() => ""));
   gameKeys = info.gameKeys;
   v207 = !!info.v207; tournament = !!info.tournament; v208 = !!info.v208; tournamentFlags = info.tournamentFlags & (v208 ? 3 : 1);
   if (info.at32) {
@@ -2891,6 +3009,7 @@ async function start(transport, isPretend, device = null) {
     const r = await at32ui.onSoul(kb);
     if (!r.setUp) {
       at32Kb = kb;
+      meetKeyboard(info, serial, "Soul AT32 (not set up)");
       $("settings").classList.add("hidden");
       $("devpill").className = "devpill on";
       $("devname").textContent = "Soul AT32 (not set up)";
@@ -2900,6 +3019,7 @@ async function start(transport, isPretend, device = null) {
     }
     useBoard(null, r.board);
   } else useBoard(info.boardBlock ? await kb.boardBlock() : null);
+  meetKeyboard(info, serial, pretend ? "Pretend keyboard" : BOARD.generic ? BOARD.name : "Soul 68 HE");
   kb.n = N;
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
   profile = await kb.profile();
@@ -2954,12 +3074,20 @@ $("connect").addEventListener("click", async () => {
   try {
     const [dev] = await navigator.hid.requestDevice({ filters: [{ vendorId: USB.vendorId, productId: USB.productId, usagePage: USB.usagePage }] });
     if (!dev) return;
-    await start(await webHidTransport(dev), false, dev);
+    await attach(dev);
   } catch (e) { status(e.message, "bad"); }
 });
+// At start: the Soul keyboard used last, when several are plugged in
+async function lastUsedFirst(list) {
+  const last = keyboards.read().last;
+  if (list.length > 1 && last) for (const d of list) {
+    try { const s = cleanSerial(await new Keyboard(await webHidTransport(d)).serial()); if (s && last.endsWith("-" + s)) return d; } catch { /* next */ }
+  }
+  return list[0];
+}
 if ("hid" in navigator) navigator.hid.getDevices().then(async (ds) => {
-  const d = ds.find((x) => x.vendorId === USB.vendorId && x.productId === USB.productId && x.collections.some((c) => c.usagePage === USB.usagePage));
-  if (d) start(await webHidTransport(d), false, d).then(scan).catch((e) => status(e.message, "bad"));
+  const souls = ds.filter(isSoulDev);
+  if (souls.length) attach(await lastUsedFirst(souls)).then(scan).catch((e) => status(e.message, "bad"));
 });
 supportedList(); scan();
 if (desktop) {

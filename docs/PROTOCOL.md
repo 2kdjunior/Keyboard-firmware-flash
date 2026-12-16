@@ -3,7 +3,10 @@
 The keyboard enumerates as USB 1209:0001 "Soul 68 HE" with a raw HID interface on usage
 page 0xFFAB / usage 0xAB. It uses 64-byte reports with no report ID. Byte 0 is the
 command. The reply echoes it, or sends 0xFF when the command was refused. Every libhmk
-command (0-0xF0) works as upstream, so hmkconf can also configure the board. The Soul
+command (0-0xF0) works as upstream, so hmkconf can also configure the board. The program
+uses libhmk's GET_SERIAL (14, reply: the chip's 96-bit unique ID as 24 hex characters,
+the same text as the USB serial string) to tell keyboards apart, since every Soul
+keyboard has the same USB IDs (app/kbid.mjs). The Soul
 commands are listed below. Travel is 0-255 (0 = up, 255 = bottomed out); time is in ms
 unless noted.
 
