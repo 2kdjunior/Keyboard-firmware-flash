@@ -63,6 +63,10 @@ the MAD60. Both are fixed.
 | Sensor smoothing and rest tracking numbers (2.07) | Tuned on the emulator's made-up sensor noise | Keys could feel a touch slower or noisier than expected; tell me what you see in the Live tab |
 | Bottom-out saving (2.07) | Saved after 30 s with no key moving, at most every 5 minutes | If a key's bottom is learned wrong, **Recalibrate** puts it back |
 | Tournament mode and anti-cheat | It only stops features that send more than the key's own press. Games can change their rules | Check your game's rules; turn off anything it names |
+| Neighbour guard (2.08) | Rules tuned on made-up strokes (3x faster and 3x deeper than the key) | A real roll could still fire a neighbour, or a quick chord could fire at the firm point instead of early; turn it off per profile on the Key Print page |
+| Speed ladder and confirmation times (2.08) | Simulator only. A fast press waits about 1 ms longer than in 2.07 | If keys feel late, use Show what each key learned and Reset; tell me |
+| Column-by-column scanning and reports that never wait (2.08) | Emulator only; ADC timing on the real chip not measured | Keys could read a frame late or noisy; the Live tab shows it |
+| Game watcher (2.13.0) | PowerShell foreground-window query never run on Windows | It simply doesn't switch; it is off until you turn it on |
 | 8 kHz polling | This build is the tested unmad setup: full-speed USB at 1 kHz | Nothing breaks; it just isn't 8 kHz yet |
 
 ## Names
