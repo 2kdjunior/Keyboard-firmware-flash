@@ -61,6 +61,8 @@ const mock = ({ opts, imgB64, desktop }) => {
     p.on("pageerror", (e) => p.errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error" && !/404|Failed to load resource/.test(m.text())) p.errs.push(m.text()); });
     await p.addInitScript(mock, { opts, imgB64: image ? image.toString("base64") : null, desktop });
+    // No image: act as if the program had no Soul build bundled (the real one now is)
+    if (!image) await p.route("**/firmware/wooting/**", (r) => r.fulfill({ status: 404, body: "" }));
     await p.goto(`http://127.0.0.1:${PORT}/`);
     return p;
   };

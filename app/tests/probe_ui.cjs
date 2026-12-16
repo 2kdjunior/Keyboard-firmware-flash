@@ -122,7 +122,7 @@ const mock = () => {
   await p.click("#probeinstall");
   await waitStatus(p, /Soul AT32 is on/);
   const at = await p.evaluate(async () => {
-    const f = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.4.bin")).arrayBuffer());
+    const f = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.5.bin")).arrayBuffer());
     const m = window.__dev.chip.mem, s = window.__stock;
     return f.every((v, i) => m[i] === v) && m.subarray(f.length, 0x20000).every((v) => v === 0xff) && m.subarray(0x20000).every((v, i) => v === s[0x20000 + i]);
   });

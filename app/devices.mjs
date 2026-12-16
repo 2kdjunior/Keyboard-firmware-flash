@@ -271,7 +271,7 @@ export const OTHER_BOARDS = [
   { vid: 0x352d, pids: [0x1101], updater: true, name: "DrunkDeer keyboard in update mode", chip: "not known (RongYuan RY72xx class, encrypted updates)", status: "no", note: DD_ENC_NOTE },
   { vid: 0x352d, pids: [0x2387], name: "DrunkDeer A75 Ultra / A75 Master", chip: "NXP LPC55 (LPC55S2x class)", status: "later", note: "Later: needs a new port. An NXP LPC55 chip. DrunkDeer's updater for it ships NXP's standard tool (blhost) and DrunkDeer's own start-up program (DualBankBoot), and its files are plain (not encrypted), so the stock firmware can always go back the same way. How the keyboard gets to the chip's built-in update mode without opening the case is not confirmed yet." },
   { vid: 0x1fc9, pids: [0x0021], updater: true, name: "NXP chip in its built-in update mode (DrunkDeer A75 Ultra and others)", chip: "NXP LPC55", status: "later", note: "The update mode built into NXP LPC55 chips. Soul has no port for this chip yet, so this program doesn't write in this mode." },
-  { vid: 0x19f5, pids: [0xfb3e, 0xfb5e, 0xfb5c, 0xfb63, 0xfb50, 0xfb42, 0xfb7b], name: "DrunkDeer keyboard (newer USB ID)", chip: "not known", status: "research", note: "A newer DrunkDeer board on the same USB vendor ID as NuPhy; which chip is inside is not known yet." },
+  { vid: 0x19f5, pids: [0xfb3e, 0xfb5e, 0xfb5c, 0xfb63, 0xfb50, 0xfb42, 0xfb7b], name: "DrunkDeer keyboard (on NuPhy's USB vendor ID)", chip: "not known", status: "research", note: "A newer DrunkDeer board on the same USB vendor ID as NuPhy; which chip is inside is not known yet." },
   { vid: 0x352d, pids: null, name: "DrunkDeer keyboard (not a model this program knows)", chip: "not known", status: "research", note: "Press Save keyboard info: the file has what is needed to look into it." },
   // MadLions boards on GigaDevice's USB vendor ID (updater exe holds a plain Cortex-M image)
   { vid: 0x28e9, pids: [0x31fd], name: "MADLIONS Titan68 Turbo", chip: "ARM Cortex-M, maker not known (GigaDevice's USB ID, so maybe a GD32)", status: "research", note: "Its updater holds a plain (not encrypted) program, but which chip it is and how the updater talks to it are not known yet. Its updater file can go in Check a firmware file." },
@@ -371,11 +371,11 @@ export const STATUS_TEXT = {
 
 // Soul AT32: one build for every Artery AT32F405 board, installed through
 // the chip's ROM recovery mode; the key finder writes its wiring block
-export const FIRMWARE_AT32 = { version: "1.4", file: "firmware/soul-at32/Soul-AT32-v1.4.bin", kb: 128 };
+export const FIRMWARE_AT32 = { version: "1.5", file: "firmware/soul-at32/Soul-AT32-v1.5.bin", kb: 128 };
 // Soul AT32 behind the makers' own updaters (app/casefree.mjs), by vendor
 export const FIRMWARE_CASEFREE = {
-  1: { version: "1.4", file: "firmware/soul-at32/Soul-AT32-ML2-v1.4.bin", maker: "MadLions" },
-  2: { version: "1.4", file: "firmware/soul-at32/Soul-AT32-RY-v1.4.bin", maker: "RongYuan" },
+  1: { version: "1.5", file: "firmware/soul-at32/Soul-AT32-ML2-v1.5.bin", maker: "MadLions" },
+  2: { version: "1.5", file: "firmware/soul-at32/Soul-AT32-RY-v1.5.bin", maker: "RongYuan" },
 };
 
 // What a HID device (vendorId, productId) is, as far as this program knows

@@ -71,7 +71,8 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error" && !/404|Failed to load resource/.test(m.text())) p.errs.push(m.text()); });
-    if (soulBytes) await p.route("**/" + SOUL, (r) => r.fulfill({ status: 200, contentType: "application/octet-stream", body: soulBytes }));
+    // No soulBytes: act as if the program had no Soul build bundled (the real one now is)
+    await p.route("**/" + SOUL, (r) => soulBytes ? r.fulfill({ status: 200, contentType: "application/octet-stream", body: soulBytes }) : r.fulfill({ status: 404, body: "" }));
     await p.addInitScript(mock, { desktop: true, ...opts });
     await p.goto(URL);
     await p.evaluate(() => window.__ready);
