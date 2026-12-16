@@ -93,7 +93,10 @@ _Static_assert((F_CPU / 1000000) * ADC_SAMPLE_DELAY < 65536,
 #endif
 #endif
 
-#if !(0 < (ADC_NUM_MUX_INPUTS + ADC_NUM_RAW_INPUTS) &&                         \
+// Soul: SOUL_NO_BOARD builds (soul-bytech) have no pin map and no ADC input;
+// the driver then reads every key as resting (src/hardware/stm32f405xx/bytech.c)
+#if !defined(SOUL_NO_BOARD) &&                                                \
+    !(0 < (ADC_NUM_MUX_INPUTS + ADC_NUM_RAW_INPUTS) &&                         \
       (ADC_NUM_MUX_INPUTS + ADC_NUM_RAW_INPUTS) <= ADC_NUM_CHANNELS)
 #error "Invalid number of ADC inputs"
 #endif

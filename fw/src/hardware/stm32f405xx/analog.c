@@ -15,6 +15,10 @@
 
 #include "hardware/hardware.h"
 
+// Soul: a build without a pin map (SOUL_NO_BOARD) has its own driver in
+// bytech.c that never touches a pin
+#if !defined(SOUL_NO_BOARD)
+
 #include "stm32f4xx_hal.h"
 
 // GPIO ports for each ADC channel
@@ -617,3 +621,5 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
   }
 }
 #endif
+
+#endif // !SOUL_NO_BOARD

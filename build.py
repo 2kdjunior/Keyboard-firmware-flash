@@ -189,7 +189,8 @@ def finish_vendor_image(elf: Path, raw: Path, vendor: dict, kb: str) -> None:
         limit = int(vendor["app_limit"], 16)
         assert origin + len(img) <= limit, f"code runs past {limit:#x}"
         sp, reset = struct.unpack_from("<II", img, app_origin - origin)
-        assert 0x20000000 < sp <= 0x20018000, "stack pointer not in RAM"
+        ram_top = int(vendor.get("ram_top", "0x20018000"), 16)
+        assert 0x20000000 < sp <= ram_top, "stack pointer not in RAM"
         assert reset & 1 and app_origin <= (reset & ~1) < origin + len(img), "reset vector"
     for block in vendor.get("tail", []):
         # The maker's blocks after the code (NuPhy: identity block, flag
@@ -204,6 +205,78 @@ def finish_vendor_image(elf: Path, raw: Path, vendor: dict, kb: str) -> None:
     import hashlib
     print(f"vendor image: {named} ({len(img)} bytes at {origin:#010x}, crc {crc:#010x}, vendor {ven}, "
           f"sha256 {hashlib.sha256(img).hexdigest()})")
+
+
+def move_app(flags: list[str], offset: int) -> list[str]:
+    """Put the app at another offset than the driver's bootloader says
+    (soul-bytech: 0x10000 behind the BY bootloader, the same STM32F405
+    driver as the MadLions V1 builds at 0x20000)."""
+    out = []
+    for f in flags:
+        f = re.sub(r"^(-DAPP_OFFSET=).*", rf"\g<1>{offset}", f)
+        f = re.sub(r"^(-Wl,--defsym,APP_OFFSET=).*", rf"\g<1>{offset}", f)
+        f = re.sub(r"^(-DVECT_TAB_OFFSET=).*", rf"\g<1>{offset}", f)
+        out.append(f)
+    return out
+
+
+def keep_sectors(flags: list[str], n: int, driver_sectors: list[int], kb_json: dict) -> list[str]:
+    """Use only the first n flash sectors of the driver's map (soul-bytech:
+    sectors 0-6, so the wear-leveling store lands in sector 6 at 0x08040000,
+    which a 512 KB part has too, past everything the maker's file covers)."""
+    wl = kb_json.get("wear_leveling") or {}
+    store = wl.get("virtual_size", 8192) + wl.get("write_log_size", 65536)
+    sizes = driver_sectors[:n]
+    size = sum(sizes)
+    total = 0
+    for s in reversed(sizes):
+        total += s
+        if total >= store:
+            break
+    wl_base = size - total
+    out = []
+    for f in flags:
+        f = re.sub(r"^(-DFLASH_SIZE=).*", rf"\g<1>{size}", f)
+        f = re.sub(r"^(-Wl,--defsym,FLASH_SIZE=).*", rf"\g<1>{size}", f)
+        f = re.sub(r"^(-DFLASH_NUM_SECTORS=).*", rf"\g<1>{n}", f)
+        f = re.sub(r"^(-DWL_BASE_ADDRESS=).*", rf"\g<1>{wl_base}", f)
+        f = re.sub(r"^(-Wl,--defsym,WL_BASE_ADDRESS=).*", rf"\g<1>{wl_base}", f)
+        out.append(f)
+    return out
+
+
+def finish_bytech_image(elf: Path, raw: Path, by: dict, kb: str) -> None:
+    """Behind the BY bootloader (include/soul_bytech.h): image CRC as the
+    vendor builds, then the BY rules. The result is the bare app image for
+    0x08010000; tools/bytech_image.py wraps it in the owner's own stock
+    header and trailer."""
+    import hashlib
+    import struct
+    finish_vendor_image(elf, raw, by, kb)
+    img = (raw.parent / f"{kb}.bin").read_bytes()
+    syms = symbols(elf)
+    base = int(by["app_origin"], 16)
+    assert base == 0x08010000, "the BY bootloader starts the app at 0x08010000"
+    end = base + len(img)
+    assert end <= int(by["app_limit"], 16), f"image ends at {end:#x}, past the trailer limit"
+    # Option bytes: their unlock keys must not appear anywhere in the image,
+    # and no option-byte or mass-erase code may be linked in
+    for key in (0x08192A3B, 0x4C5D6E7F):
+        assert struct.pack("<I", key) not in img, f"option byte key {key:#010x} in the image"
+    bad = [n for n in syms if re.match(r"HAL_FLASHEx_OB|HAL_FLASH_OB|FLASH_OB_", n) or "MassErase" in n]
+    assert not bad, f"option-byte / mass-erase code linked in: {bad}"
+    # The BY info block (flags the wrapper reads)
+    at = img.find(b"SOULBY01")
+    assert 0 < at < 0x400, "BY info block missing"
+    flags, window_end = struct.unpack_from("<II", img, at + 8)
+    info = {"file": f"{kb}.bin", "app_base": f"{base:#010x}", "size": len(img),
+            "sha256": hashlib.sha256(img).hexdigest(), "flags": flags,
+            "offer": bool(flags & 1), "board": bool(flags & 2), "hs_phy": bool(flags & 4),
+            "window_end": f"{window_end:#010x}"}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"BY image: {kb}.bin {len(img)} bytes at {base:#010x}..{end:#010x}, flags {flags:#x}")
+    if not flags & 1:
+        print("RESEARCH BUILD: not offered to owners (the BY image wrapper refuses it). See docs/BYTECH.md.")
 
 
 def wooting_crc24(data: bytes) -> int:
@@ -319,6 +392,11 @@ def main() -> None:
     import utils  # fw/scripts, after the helpers (it reads keyboards/ from FW)
     drv = utils.get_driver(kb)
     TOOL_PREFIX = drv.toolchain.prefix
+    soul_cfg = kb_json.get("_soul", {})
+    if soul_cfg.get("app_offset"):
+        flags = move_app(flags, int(soul_cfg["app_offset"], 16))
+    if soul_cfg.get("flash_sectors"):
+        flags = keep_sectors(flags, int(soul_cfg["flash_sectors"]), drv.metadata.flash.sector_sizes.sizes, kb_json)
     flash_kb = kb_json.get("_soul", {}).get("flash_kb")
     if flash_kb:
         flags = limit_flash(flags, int(flash_kb) * 1024, kb_json)
@@ -472,6 +550,8 @@ def main() -> None:
     soul = kb_json.get("_soul", {})
     if vendor:
         finish_vendor_image(elf, raw, vendor, kb)
+    if soul.get("bytech"):
+        finish_bytech_image(elf, raw, soul["bytech"], kb)
     if soul.get("wooting"):
         finish_wooting_image(elf, raw, soul["wooting"], kb)
         if not soul.get("pins_verified"):
