@@ -336,13 +336,25 @@ def finish_wooting_image(elf: Path, raw: Path, w: dict, kb: str) -> None:
           f"crc24 {crc:#08x}, sha256 {info['sha256']})")
 
 
-def patch_dwc2(tusb: Path, out: Path, port_header: str) -> list[Path]:
+def load_dwc2_fixes(path: Path) -> list[tuple[str, str, str, str]]:
+    """The FIXES list of a fixes file (fw/hardware/<driver>/*.py)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return list(mod.FIXES)
+
+
+def patch_dwc2(tusb: Path, out: Path, port_header: str,
+               fixes: list[tuple[str, str, str, str]] = ()) -> list[Path]:
     """Copies of TinyUSB's DWC2 device driver for a core whose ID and
     hardware-configuration registers read zero (GD32F4): the driver includes
     `port_header` (the chip's controller table, PHY set-up and the values
     those registers would hold) instead of TinyUSB's own port header, and
-    reads GSNPSID, GHWCFG2 and GHWCFG4 through its macros. Every replacement
-    is counted, so a TinyUSB update that moves things stops the build."""
+    reads GSNPSID, GHWCFG2 and GHWCFG4 through its macros. Then `fixes`
+    ((commit, file, old, new) each) are applied to the copies. Every
+    replacement is counted, so a TinyUSB update that moves things stops the
+    build."""
     src = tusb / "portable" / "synopsys" / "dwc2"
     out.mkdir()
     reads = {"dwc2->gsnpsid": "DWC2_GSNPSID(dwc2)", "dwc2->ghwcfg2": "DWC2_GHWCFG2(dwc2)",
@@ -359,6 +371,10 @@ def patch_dwc2(tusb: Path, out: Path, port_header: str) -> list[Path]:
             old = '#if defined(TUP_USBIP_DWC2_STM32)\n  #include "dwc2_stm32.h"'
             assert text.count(old) == 1, "TinyUSB dwc2_common.h changed"
             text = text.replace(old, f'#if 1\n  #include "{port_header}"')
+        for commit, fname, old, new in fixes:
+            if fname == name:
+                assert text.count(old) == 1, f"TinyUSB {name} changed (fix {commit})"
+                text = text.replace(old, new)
         (out / name).write_text(text)
     return [out / "dcd_dwc2.c", out / "dwc2_common.c"]
 
@@ -424,7 +440,11 @@ def main() -> None:
         tusb / "device" / "usbd_control.c", tusb / "class" / "hid" / "hid_device.c",
     ]
     if drv.tinyusb.dwc2_port_header:
-        tusb_srcs += patch_dwc2(tusb, obj_dir / "tusb_dwc2", drv.tinyusb.dwc2_port_header)
+        fixes = []
+        if drv.tinyusb.dwc2_fixes:
+            fixes = load_dwc2_fixes(FW / "hardware" / driver / drv.tinyusb.dwc2_fixes)
+            assert all(f in {"dwc2_common.h", "dwc2_common.c", "dcd_dwc2.c"} for _, f, _, _ in fixes)
+        tusb_srcs += patch_dwc2(tusb, obj_dir / "tusb_dwc2", drv.tinyusb.dwc2_port_header, fixes)
     else:
         tusb_srcs += [tusb / p for p in drv.tinyusb.portable]
     inc = [f"-I{tusb}", f"-I{FW.parent / 'core'}"]

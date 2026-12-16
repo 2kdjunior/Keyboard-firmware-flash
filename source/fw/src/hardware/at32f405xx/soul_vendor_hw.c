@@ -405,6 +405,25 @@ __attribute__((naked, noreturn)) void Reset_Handler(void) {
 
 static soul_rescue_t soul_rescue;
 static bool soul_rescue_done;
+static uint32_t soul_usb_taken;
+
+#if defined(SOUL_AT32_UNIVERSAL) && !defined(SOUL_AT32_USB_PORT)
+// The USB port picked at run time (board.c, Soul-AT32-RY)
+uint32_t soul_vendor_usb_taken(void) { return soul_usb_taken; }
+
+// board.c: no bus activity on this USB port, try the other one. Nothing is
+// connected (no PC has talked to us), so no disconnect first. The request
+// goes where the failed-start counter lives, which the maker's bootloader
+// leaves alone on its way back to us.
+void soul_vendor_usb_retry(uint32_t request) {
+  __disable_irq();
+  soul_request(request);
+  __DSB();
+  NVIC_SystemReset();
+  for (;;)
+    ;
+}
+#endif
 
 static void soul_wdt_start(void) {
   // ~6.5 s at the typical 40 kHz LICK. A reset stops it again, so neither
@@ -432,7 +451,8 @@ void soul_vendor_start(void) {
 
   soul_rescue_load(&soul_rescue);
   const soul_rescue_action_t action =
-      soul_rescue_boot(&soul_rescue, power_on, wdt, SOUL_RESCUE_MAX_FAILED);
+      soul_rescue_boot_usb(&soul_rescue, power_on, wdt, SOUL_RESCUE_MAX_FAILED,
+                           &soul_usb_taken);
   soul_rescue_store(&soul_rescue);
 
 #if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY

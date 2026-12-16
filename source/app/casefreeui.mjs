@@ -34,6 +34,20 @@ const KEY = (vendor, id) => `soulhe-cf-stock-${vendor}-${id}`;
 const INSTALLED = "soulhe-cf-installed"; // { vendor, id } of the last Soul AT32 install
 const view = (dv) => new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength);
 
+// Keep a keyboard's stock firmware as its way back: in the program
+// (localStorage) and in Documents\Soul HE\stock-backup. The one way every
+// stock copy is kept (the maker's server, a chosen file, the firmware
+// finder of app/fwextractui.mjs). Returns where the Documents copy went.
+export const stockKey = KEY;
+export async function keepStock(vendor, id, bytes, meta, desktop = null) {
+  const name = `${vendor === VENDOR.madlions ? "MadLions" : "RongYuan"}-${vendor === VENDOR.madlions ? hex4(id) : id}-stock${meta.version ? "-" + String(meta.version).replace(/[^\w.]/g, "") : ""}.bin`;
+  let where = "";
+  if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", name, bytes).catch(() => "");
+  const v = { ...meta, name, size: bytes.length, sha: await sha256hex(bytes), when: new Date().toISOString(), b64: b64(bytes) };
+  try { localStorage.setItem(KEY(vendor, id), JSON.stringify(v)); } catch { /* full: the Documents copy is there */ }
+  return where;
+}
+
 export function createCaseFreeUI(ctx) {
   const { status, desktop } = ctx;
   const devIds = new Map(); // "vid:pid" -> { devId, version } | { error }
@@ -53,14 +67,7 @@ export function createCaseFreeUI(ctx) {
       return { ...v, bytes: unb64(v.b64) };
     } catch { return null; }
   }
-  async function keep(vendor, id, bytes, meta) {
-    const name = `${vendor === VENDOR.madlions ? "MadLions" : "RongYuan"}-${vendor === VENDOR.madlions ? hex4(id) : id}-stock${meta.version ? "-" + String(meta.version).replace(/[^\w.]/g, "") : ""}.bin`;
-    let where = "";
-    if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", name, bytes).catch(() => "");
-    const v = { ...meta, name, size: bytes.length, sha: await sha256hex(bytes), when: new Date().toISOString(), b64: b64(bytes) };
-    try { localStorage.setItem(KEY(vendor, id), JSON.stringify(v)); } catch { /* full: the Documents copy is there */ }
-    return where;
-  }
+  const keep = (vendor, id, bytes, meta) => keepStock(vendor, id, bytes, meta, desktop);
   const installed = () => { try { return JSON.parse(localStorage.getItem(INSTALLED) || "null"); } catch { return null; } };
   const setInstalled = (v) => { try { localStorage.setItem(INSTALLED, JSON.stringify(v)); } catch { /* full */ } };
 
@@ -199,6 +206,11 @@ export function createCaseFreeUI(ctx) {
       if (!r) throw new Error("it did not say which model it is");
     } catch (e) { r = { error: e.message }; }
     devIds.set(key, r);
+    // other cards (app/pcscanui.mjs) use the model number too
+    if (r.devId) {
+      try { sessionStorage.setItem(`soulhe-ry-model-${key}`, JSON.stringify({ devId: r.devId, version: r.version })); } catch { /* fine */ }
+      window.dispatchEvent(new CustomEvent("soulhe-ry-model", { detail: { vid: k.vendorId, pid: k.productId, devId: r.devId, version: r.version } }));
+    }
     return r;
   }
 

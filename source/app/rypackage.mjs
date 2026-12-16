@@ -325,7 +325,7 @@ export function nameHints(name) {
   return h;
 }
 // Inside a program file: only the full bundle name counts ("ID_2949_RY5088")
-function blobHints(b) {
+export function blobHints(b) {
   const h = { ids: [], tags: [], version: null };
   const text = new TextDecoder("latin1").decode(b);
   for (const m of text.matchAll(/ID_(\d{2,5})_(RY5088|RY5008|YC3121|YC3123|YC500|RY6602|RY6609|PAN1086)_[ -~]{0,80}/gi)) {

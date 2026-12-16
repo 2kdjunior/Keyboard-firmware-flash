@@ -2,11 +2,19 @@
 
 usage: python check_vendor_emu.py build/soul-at32-ml2/firmware.elf
        python check_vendor_emu.py build/soul-at32-ry/firmware.elf
+(reads firmware.bin from the same folder)
 
 Checks the start-up and every way back to the maker's updater
 (include/soul_vendor.h), without the maker's bootloader: the image is placed
 where that bootloader puts it and started at its reset vector with a stack
 pointer that is not ours.
+
+The USB port: RongYuan picks it at run time (board.c) and swaps after 2 s
+without bus activity, through the failed-start registers (soul_usb_next):
+FS-wired, HS-wired and dead-on-both-ports boards are played out start by
+start, the main loop's board_task called by hand with the millisecond counter
+set and TinyUSB's "connected" / "mounted" bytes poked. MadLions V2 keeps its
+fixed high-speed port.
 
 The chip is modelled only as far as start-up polls it (AT32F405 CRM ready
 bits, flash erase/program, WDT, battery-domain registers, OTG reset, DWT).
@@ -346,6 +354,158 @@ if RY:
     ok(ORIGIN + len(IMAGE) <= 0x08028000, "fits the area RongYuan's updater erases")
 else:
     ok(ORIGIN == 0x08010000 and ORIGIN + len(IMAGE) <= SA_PAGE, "MadLions V2 app slot")
+
+# 8. The USB port (board.c board_pick_usb / board_usb_watch)
+GPIOA_IDT, GPIOB_IDT = 0x40020010, 0x40020410
+CRM_AHBEN1, CRM_AHBEN2 = CRM + 0x30, CRM + 0x34
+OTGHS_EN, OTGFS_EN = 1 << 29, 1 << 7
+SA_USB_FS, SA_USB_HS = 1, 2
+REQ_USB, USB_FREE = 0x55534200, 0x08
+WAIT_MS = 2000
+WDT_LIMIT_MS = 4096 * 64 * 1000 // 40000          # ~6.5 s at the typical 40 kHz
+# Pins as the start-up probe reads them with its weak pull-ups: a PC's
+# 15 kOhm pull-downs hold the wired pair low, an open pair reads high
+PC_ON_FS = {GPIOA_IDT: 0x0000, GPIOB_IDT: 0xC000}
+PC_ON_HS = {GPIOA_IDT: 0x1800, GPIOB_IDT: 0x0000}
+BOTH_LOW = {GPIOA_IDT: 0x0000, GPIOB_IDT: 0x0000}   # no hint (e.g. PB14/15 held low by the board)
+NO_PC = {GPIOA_IDT: 0x1800, GPIOB_IDT: 0xC000}      # a charger, a PC that is off
+
+
+def start(pins, rescue=None, guard=True):
+    """One start up to the main loop. rescue: the four failed-start registers
+    the last start left (None: a power-on). guard: stop where it would leave
+    for the updater instead of letting it go there."""
+    regs = dict(pins)
+    if rescue is not None:
+        regs[CTRLSTS] = 0
+        regs.update({BPR17 + 4 * i: v for i, v in enumerate(rescue)})
+    n = Chip(regs=regs)
+    n.stop_at(RUNNING, *(["soul_leave_now"] if guard else []))
+    n.boot()
+    return n
+
+
+def poke_usb(n, connected, mounted):
+    a = SYMS["_usbd_dev"]
+    n.uc.mem_write(a, bytes([1 if connected else 0, 1 if mounted else 0]))
+
+
+def loop_at(n, ms):
+    """board_task with the millisecond counter at ms (the main loop's first
+    call starts the 2 s wait at whatever the counter holds)"""
+    n.uc.mem_write(SYMS["counter"], struct.pack("<I", ms))
+    n.log.clear()
+    n.call("board_task")
+    return n.reset
+
+
+def fed(n):
+    return any(e[0] == "reg" and e[1] == WDT_CMD and e[2] & 0xFFFF == 0xAAAA for e in n.log)
+
+
+def port(n):
+    return n.call("sa_hw_usb_port")
+
+
+def otg(n):
+    """The core USB runs on: the FS core's clock is only on when it is used
+    (the HS core's is also on, briefly, to power its PHY down)"""
+    if n.shadow.get(CRM_AHBEN2, 0) & OTGFS_EN:
+        return "FS"
+    return "HS" if n.shadow.get(CRM_AHBEN1, 0) & OTGHS_EN else ""
+
+
+def run_silent(n):
+    """Main loop with no bus activity: returns the ms of the swap (or None)"""
+    loop_at(n, 0)
+    for ms in (500, 1000, 1500, WAIT_MS):
+        if loop_at(n, ms):
+            return ms
+    for ms in (WAIT_MS + 1, WAIT_MS + 100):
+        if loop_at(n, ms):
+            return ms
+    return None
+
+
+if RY:
+    # FS-wired board: the PC's pull-downs on PA11/PA12 -> port 0, mounts, stays
+    n = start(PC_ON_FS)
+    ok(n.stopped_at == RUNNING, f"FS board starts ({n.stopped_at})")
+    ok(port(n) == SA_USB_FS and otg(n) == "FS", f"FS board on the full-speed core ({otg(n)})")
+    loop_at(n, 0)
+    loop_at(n, 300)
+    poke_usb(n, True, True)
+    ok(not loop_at(n, 400) and n.rescue()[1] == 0, f"FS board mounted on port 0: strikes cleared {n.rescue()}")
+    ok(not loop_at(n, 60_000) and fed(n), "FS board: no swap once the PC talked, watchdog fed")
+
+    # HS-wired board, the pins give it away: straight onto port 1
+    n = start(PC_ON_HS)
+    ok(port(n) == SA_USB_HS and otg(n) == "HS", f"HS hint -> high-speed core first ({otg(n)})")
+
+    # HS-wired board, no hint: port 0 is silent for 2 s, swap, port 1 mounts
+    for failed_before in (None, 2):
+        tag = "power-on" if failed_before is None else f"{failed_before} strikes already"
+        n = start(BOTH_LOW, None if failed_before is None else [RESCUE_MAGIC, failed_before, 5, 0])
+        ok(n.stopped_at == RUNNING and port(n) == SA_USB_FS, f"HS board ({tag}): port 0 first")
+        f0 = n.rescue()[1]
+        swap_ms = run_silent(n)
+        ok(swap_ms is not None and WAIT_MS < swap_ms <= WAIT_MS + 1, f"HS board ({tag}): swap just after 2 s ({swap_ms})")
+        ok(swap_ms is not None and swap_ms < WDT_LIMIT_MS // 2, "swap well inside the watchdog")
+        r = n.rescue()
+        ok(r[3] & 0xFFFFFF00 == REQ_USB and r[3] & 1 == 1 and r[3] & USB_FREE, f"swap asks for port 1, free ({r[3]:#x})")
+        ok(not n.updater_requested() and not any(e[0] in ("erase", "program") for e in n.log),
+           "swap writes no flash and no updater request")
+        n2 = start(BOTH_LOW, r)
+        ok(n2.stopped_at == RUNNING, f"HS board ({tag}): the swap start runs ({n2.stopped_at})")
+        ok(port(n2) == SA_USB_HS and otg(n2) == "HS", f"HS board ({tag}): second start on the high-speed core ({otg(n2)})")
+        ok(n2.rescue()[1] == f0 and n2.rescue()[3] == 0, f"swap start burns no strike ({f0} -> {n2.rescue()})")
+        loop_at(n2, 0)
+        loop_at(n2, 800)
+        poke_usb(n2, True, True)
+        ok(not loop_at(n2, 900) and n2.rescue()[1] == 0, f"HS board ({tag}) mounted on port 1: strikes cleared {n2.rescue()}")
+        ok(not loop_at(n2, 60_000), "no swap after the PC talked")
+
+    # Neither port ever talks, a PC there: rounds go on, every 16th counts,
+    # then the maker's updater as for any failed start
+    def play(pins, max_starts):
+        r, starts, ms, swaps, strikes = None, 0, 0, 0, []
+        while starts < max_starts:
+            n = start(pins, r, guard=False)
+            starts += 1
+            if n.reset:
+                return n, starts, ms, strikes
+            assert n.stopped_at == RUNNING, n.stopped_at
+            strikes.append(n.rescue()[1])
+            ms += run_silent(n) or 0
+            assert n.reset
+            r = n.rescue()
+        return None, starts, ms, strikes
+
+    n, starts, ms, strikes = play(BOTH_LOW, 120)
+    ok(n is not None and n.updater_requested(), f"dead USB, PC there: maker's updater after {starts} starts")
+    ok(starts == 2 * 3 * 16 + 1, f"... after 3 x 16 silent rounds ({starts} starts)")
+    ok(strikes[:2] == [1, 1] and max(strikes) == 3 and strikes == sorted(strikes),
+       f"strikes only climb, one per 16 rounds ({strikes[0]}..{strikes[-1]})")
+    ok(n is not None and n.rescue()[1] == 0, "count starts again for what gets installed next")
+    ok(ms / 1000 < 6 * 60, f"about {ms / 1000:.0f} s of 2 s waits (plus start-ups)")
+    print(f"  dead USB with a PC there: updater after {starts} starts, {ms / 1000:.0f} s of waits")
+
+    n, starts, ms, strikes = play(NO_PC, 60)
+    ok(n is None and set(strikes) == {1}, f"no PC there: keeps trying, no strike ({starts} starts, strikes {set(strikes)})")
+
+    # The program's update button from the swapped start still works
+    n = start(BOTH_LOW, [RESCUE_MAGIC, 1, 5, REQ_USB | 1 | 2 | USB_FREE], guard=False)
+    ok(n.stopped_at == RUNNING and port(n) == SA_USB_HS, "a swapped start runs on port 1")
+    n.uc.reg_write(UC_ARM_REG_SP, n.uc.reg_read(UC_ARM_REG_SP) - 64)
+    n.call("board_enter_bootloader")
+    ok(n.reset and n.updater_requested(), "update button from the high-speed start -> updater")
+else:
+    # MadLions V2: fixed high-speed port whatever the pins say, never swaps
+    n = start(PC_ON_FS)
+    ok(port(n) == SA_USB_HS and otg(n) == "HS", f"MadLions V2 stays on the high-speed core ({otg(n)})")
+    loop_at(n, 0)
+    ok(not loop_at(n, 3000) and not loop_at(n, 60_000), "MadLions V2 never swaps ports")
+    ok(n.rescue()[1] == 1, "MadLions V2: strike counting as before")
 
 print(f"{name}: {checks} checks, {fails} failed")
 sys.exit(1 if fails else 0)
