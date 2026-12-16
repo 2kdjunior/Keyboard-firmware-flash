@@ -185,3 +185,18 @@ low through resistors). PB12 pulled down raised every input by ~170.
   separate agent: 5 hardening points applied (no ADC pins as drive
   candidates, op 8 guard, DRIVEN scans never walked weak, flag set after the
   busy check, stricter uniform_shift).
+
+## 2.15.7: Soul AT32 1.8.1, no more updater after Finish
+
+Abel's first full run (2.15.6): the finder found the keys, but after Finish
+the board came up in RongYuan's update mode at every start. Cause (found by
+an agent, shown in the PC model): the "Esc held at plug-in -> updater" check
+(matrix_bootmagic, BOOTMAGIC_REL_MARGIN) compared Esc with the average rest
+of all 110 key slots; unused slots read 0, so with 68 keys the average fell
+to ~60 % of a real rest value and Esc at rest looked held. It only bites once
+a wiring is saved (during the finder there is no block, so no Esc key). Since
+c7b6ba6; the X68 is the first board on a vendor build to reach a commit.
+Fix: average only keys in use (rest != 0), skip with fewer than 2.
+sa_universal checks Esc at rest against that rule after every power cycle
+(836). The saved wiring (0x08028000, outside the updater's erase range)
+survives reinstalling, so the owner just installs 1.8.1 again.

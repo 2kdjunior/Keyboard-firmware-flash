@@ -225,6 +225,20 @@ static void run(const expect_t *e) {
     uint16_t rest[SA_MAX_KEYS];
     for (int k = 0; k < nkeys; k++)
       rest[k] = analog_read((uint8_t)k);
+    // The "Esc held at plug-in -> updater" check (matrix_bootmagic, BOOTMAGIC
+    // _REL_MARGIN 400) must not fire at rest: it compares Esc with the
+    // average of the keys IN USE (unused slots read 0)
+    {
+      uint32_t sum = 0, n = 0;
+      for (int k = 1; k < nkeys; k++)
+        if (rest[k]) {
+          sum += rest[k];
+          n++;
+        }
+      CHECK(n < 2 || rest[0] < sum / n + 400,
+            "cycle %d: Esc at rest (%u) would look held (keys in use avg %u)",
+            cycle, rest[0], n ? (unsigned)(sum / n) : 0);
+    }
     int wrong = 0;
     for (int k = cycle; k < nkeys; k += 5) {
       press[k] = 100;
