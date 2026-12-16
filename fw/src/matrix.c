@@ -86,6 +86,8 @@ static uint16_t raw_prev2[NUM_KEYS];
 // the most a settled reading of the current press went past the bottom-out
 // value, and the same for the last press that went past it
 static bitmap_t deep_press[] = MAKE_BITMAP(NUM_KEYS);
+// ... and the current press settled at the bottom-out value (not past it)
+static bitmap_t deep_at_bottom[] = MAKE_BITMAP(NUM_KEYS);
 static uint16_t deep_now[NUM_KEYS];
 static uint16_t deep_last[NUM_KEYS];
 
@@ -241,6 +243,7 @@ static void matrix_learn_bottom_out(uint32_t key, int32_t err) {
     // A press starts half way down
     if (filtered > rest + span / 2) {
       bitmap_set(deep_press, key, true);
+      bitmap_set(deep_at_bottom, key, false);
       deep_now[key] = 0;
     }
     bottom_settle[key] = 0;
@@ -251,8 +254,13 @@ static void matrix_learn_bottom_out(uint32_t key, int32_t err) {
     bitmap_set(deep_press, key, false);
     bottom_settle[key] = 0;
     const uint16_t now = deep_now[key];
-    if (!now)
+    if (!now) {
+      // A press that bottomed out where expected: an earlier deeper one was
+      // the odd one out
+      if (bitmap_get(deep_at_bottom, key))
+        deep_last[key] = 0;
       return;
+    }
     const uint16_t last = deep_last[key];
     if (!last) {
       // The first press past the bottom-out value: wait for a second one
@@ -269,7 +277,7 @@ static void matrix_learn_bottom_out(uint32_t key, int32_t err) {
     return;
   }
 
-  if (filtered < bottom + MATRIX_CALIBRATION_EPSILON ||
+  if (filtered + MATRIX_CALIBRATION_EPSILON < bottom ||
       err > MATRIX_BOTTOM_OUT_SETTLE_DELTA ||
       err < -MATRIX_BOTTOM_OUT_SETTLE_DELTA) {
     bottom_settle[key] = 0;
@@ -279,8 +287,12 @@ static void matrix_learn_bottom_out(uint32_t key, int32_t err) {
     bottom_settle[key]++;
     return;
   }
-  // Settled past the bottom-out value
-  deep_now[key] = (uint16_t)M_MAX(deep_now[key], filtered - bottom);
+  if (filtered < bottom + MATRIX_CALIBRATION_EPSILON)
+    // Settled at the bottom-out value
+    bitmap_set(deep_at_bottom, key, true);
+  else
+    // Settled past it
+    deep_now[key] = (uint16_t)M_MAX(deep_now[key], filtered - bottom);
 }
 
 /**
@@ -783,6 +795,20 @@ static bool matrix_scan_columns(void) {
 #else
   const bool lowest = false;
 #endif
+  if (analog_column_seq(col_next) - col_seen[col_next] >= 2) {
+    // The main loop fell a frame or more behind (a flash erase, USB): start
+    // after the newest column, so the columns go in the order they were read
+    const uint32_t now = board_cycle_count();
+    uint32_t newest = col_next, newest_age = UINT32_MAX;
+    for (uint32_t c = 0; c < col_count; c++) {
+      const uint32_t age = now - analog_column_cycles(c);
+      if (age < newest_age) {
+        newest_age = age;
+        newest = c;
+      }
+    }
+    col_next = (uint8_t)(newest + 1 == col_count ? 0 : newest + 1);
+  }
   // At most one frame: a column converted twice since is still worked on
   // once, with its newest readings
   for (uint32_t n = 0; n < col_count; n++) {
