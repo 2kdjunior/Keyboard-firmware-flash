@@ -616,6 +616,7 @@
     <h2 id="hometitle">Your keyboard</h2>
     <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
     <div class="devs" id="at32rec"></div>
+    <div class="devs" id="wootingbox"></div>
     <section id="finderbox" class="auto hidden" aria-label="Key finder"></section>
     <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
       <h4 id="autotitle">Build Soul for this keyboard</h4>
@@ -1000,6 +1001,7 @@ import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boar
 import { FIRMWARE_V1 } from "./devices.mjs";
 import { createAt32UI } from "./at32ui.mjs";
 import { createCaseFreeUI } from "./casefreeui.mjs";
+import "./wootingui.mjs";
 // Soul 2.08 features, each in its own module
 import { createTravelGraph } from "./travel.mjs";
 import { createCalib } from "./calib.mjs";

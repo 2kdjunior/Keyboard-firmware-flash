@@ -43,7 +43,9 @@ ok(id(0x3434, 0x0123).kind === "none", "a non-HE Keychron product is not listed"
 ok(id(0x0c45, 0x80a2).status === "no" && id(0x0c45, 0x6366).kind === "none", "AULA MINI 60 HE PRO: no; a Sonix webcam is not listed");
 ok(id(0x372e, 0x103e).status === "research", "AULA HERO HE (Bytech): needs a closer look");
 ok(id(0x1ca2, 0x1901).status === "no", "AULA WIN 68 HE PRO (RISC-V): no");
-ok(id(0x31e3, 0x1312).name === "Wooting", "Wooting still known");
+ok(id(0x31e3, 0x1312).name === "Wooting 60HE (ARM)" && id(0x31e3, 0x1312).status === "research", "Wooting 60HE (ARM): needs a closer look");
+ok(id(0x31e3, 0x1400).status === "beta" && id(0x31e3, 0x140f).updater && id(0x31e3, 0x1320).status === "later", "Wooting 80HE: beta (update mode 140F known), 60HE+: later");
+ok(id(0x31e3, 0x1340).status === "no" && id(0x31e3, 0x1410).status === "no" && id(0x31e3, 0x1300).status === "no" && id(0x31e3, 0x1999).kind === "other", "Wooting 60HE v2 / 80HE+ (signed) and AVR boards: no; unknown Wooting still listed");
 ok(id(0x046d, 0xc08b).kind === "none", "a Logitech mouse is not listed");
 
 // Firmware files
