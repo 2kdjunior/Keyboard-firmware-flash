@@ -2,6 +2,7 @@
  * Pretend AT32F405 keyboards for the Soul AT32 PC tests. See sa_fake_board.h.
  */
 #include "sa_fake_board.h"
+#include "sa_fake_leds.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -177,6 +178,13 @@ void sa_hw_finder_poll(void) {
     finder_poll_hook();
 }
 uint8_t sa_hw_usb_port(void) { return SA_USB_FS; }
+// Full speed: 1000 Hz, whatever is saved; 930 key reads a second
+void sa_hw_usb_rate(uint8_t *out) {
+  out[0] = 1;
+  out[1] = 1;
+  out[2] = 930 & 0xFF;
+  out[3] = 930 >> 8;
+}
 bool sa_hw_hext(void) { return true; }
 uint16_t sa_hw_flash_kb(void) { return 256; }
 uint8_t sa_hw_vendor(void) { return 0; }
@@ -264,6 +272,8 @@ void reset_chip(const model_t *m) {
   r_count = r_clock_last = 0;
   memset(r_press, 0, sizeof(r_press));
   memset(v2_press, 0, sizeof(v2_press));
+  leds_reset();
+  sl_test_reset();
 }
 
 void fake_press(uint16_t site, int pct) {
@@ -274,3 +284,5 @@ void fake_press(uint16_t site, int pct) {
     v2_press[a][in] = pct;
 }
 
+// The pretend LED chain and light page, with the firmware's lighting
+#include "sa_fake_leds.c"

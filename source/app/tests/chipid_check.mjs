@@ -233,9 +233,9 @@ real(stock, (r) => r.arch === "arm" && r.base === 0x08020000 && r.bootloaderKB =
 real(process.argv[3] || "/tmp/atk68v2pro-fake-stock.bin", (r) => r.family === "stf4" && r.base === 0x08020000 && /373B:1048/.test(r.wrapper), "ATK68 V2 Pro (fake stock, same controller)");
 const fwdir = new URL("../firmware/", import.meta.url).pathname;
 real(fwdir + "Soul68HE-v2.09.bin", (r) => r.family === "stf4" && r.base === 0x08020000 && r.vendor !== "Artery" && r.usb.some((d) => d.vid === 0x1209), "bundled Soul 68 HE (APM32F405 build)");
-real(fwdir + "soul-at32/Soul-AT32-v1.9.1.bin", (r) => r.vendor === "Artery" && r.base === 0x08000000, "bundled Soul AT32 (AT32F405, whole flash)");
-real(fwdir + "soul-at32/Soul-AT32-ML2-v1.9.1.bin", (r) => r.vendor === "Artery" && r.base === 0x08010000, "bundled Soul AT32 for MadLions V2 (behind a 64 KB bootloader)");
-real(fwdir + "soul-at32/Soul-AT32-RY-v1.9.1.bin", (r) => r.vendor === "Artery" && r.base === 0x08005200 && /RongYuan/.test(r.wrapper), "bundled Soul AT32 for RongYuan (\"8KMKB\" header)");
+real(fwdir + "soul-at32/Soul-AT32-v1.10.bin", (r) => r.vendor === "Artery" && r.base === 0x08000000, "bundled Soul AT32 (AT32F405, whole flash)");
+real(fwdir + "soul-at32/Soul-AT32-ML2-v1.10.bin", (r) => r.vendor === "Artery" && r.base === 0x08010000, "bundled Soul AT32 for MadLions V2 (behind a 64 KB bootloader)");
+real(fwdir + "soul-at32/Soul-AT32-RY-v1.10.bin", (r) => r.vendor === "Artery" && r.base === 0x08005200 && /RongYuan/.test(r.wrapper), "bundled Soul AT32 for RongYuan (\"8KMKB\" header)");
 // Research downloads (only on the research machine; never shipped)
 const R = "/tmp/research";
 real(`${R}/nd/dl-a60/x/Air60HE_APP_V120_20260127_CSDF80BC9D.bin`, (r) => r.vendor === "Artery" && r.base === 0x08005000, "NuPhy Air60 HE stock: AT32 behind NuPhy's 20 KB bootloader");

@@ -2,16 +2,26 @@
 // Soul AT32, put the saved copy back) and the key finder wizard.
 //
 // ctx: { $, status(text, kind), desktop, flashShow(on, title, frac, text),
-//        setBusy(on), connectSoul(), sleepMs(ms) }
+//        setBusy(on), connectSoul(), sleepMs(ms), onLights(),
+//        keyboard() -> { id, name } of the Soul keyboard connected, or null }
+//
+// The whole-chip copy belongs to one keyboard: the copy saved in this
+// session goes to the Soul AT32 keyboard that comes up after the install
+// (claimCopy). Putting it back on a chip that came from another keyboard is
+// refused; when the program can't tell which keyboard the chip is, it asks.
 import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
 import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError } from "./at32finder.mjs";
 import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
 import { shapeKeys, SHAPE_IDS, shapeName, keyPos } from "./at32layouts.mjs";
 import { FIRMWARE_AT32 } from "./devices.mjs";
+import {
+  At32Lights, LightError, mapLights, buildLights, wiringPins, readWiring, lightsReport, lightingAvailable, decodeLight,
+} from "./at32light.mjs";
+import { BOARD } from "./board.js";
 
 const STOCK_KEY = "soulhe-at32-stock";        // the newest whole-chip copy (base64)
-const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when }
+const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when, kb, kbName }
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -25,8 +35,9 @@ async function sha256(bytes) {
 export function createAt32UI(ctx) {
   const { $, status, desktop } = ctx;
   // The whole-chip copy read in THIS session: Soul only goes on after one
-  let session = null; // { bytes, size, kind, sha, name }
+  let session = null; // { bytes, size, kind, sha, name, kb, kbName }
   let dfuBusy = false;
+  let recoveryFrom = null; // { id, name }: the keyboard this program sent to recovery mode
 
   //--------------------------------------------------------------------
   // Recovery mode
@@ -45,8 +56,18 @@ export function createAt32UI(ctx) {
   function keepCopy(c) {
     try {
       localStorage.setItem(STOCK_KEY, b64(c.bytes));
-      localStorage.setItem(STOCK_META, JSON.stringify({ name: c.name, size: c.size, kind: c.kind, sha: c.sha, when: c.when }));
+      localStorage.setItem(STOCK_META, JSON.stringify({ name: c.name, size: c.size, kind: c.kind, sha: c.sha, when: c.when, kb: c.kb, kbName: c.kbName }));
     } catch { /* full: the Documents copy still exists */ }
+  }
+
+  // A Soul AT32 keyboard connected: the copy saved in this session is its own
+  function claimCopy(id, name) {
+    if (!session || session.kb) return;
+    session.kb = id; session.kbName = name;
+    try {
+      const meta = JSON.parse(localStorage.getItem(STOCK_META) || "null");
+      if (meta && meta.sha === session.sha && !meta.kb) localStorage.setItem(STOCK_META, JSON.stringify({ ...meta, kb: id, kbName: name }));
+    } catch { /* fine */ }
   }
 
   async function render() {
@@ -76,7 +97,7 @@ export function createAt32UI(ctx) {
     div.innerHTML = `<h4>Keyboard in recovery mode (Artery chip)</h4>
       <div class="st">The chip's own recovery mode is waiting. You can let go of the BOOT pad now.</div>
       <small>USB 2E3C:DF11 · built into the chip, so nothing done here can remove it</small>
-      <small id="at32recinfo">${fromSession || (saved ? `Last whole-chip copy: ${esc(saved.name || "")} (${(saved.size || saved.bytes.length) / 1024} KB)` : "No whole-chip copy saved yet.")}</small>
+      <small id="at32recinfo">${fromSession || (saved ? `Last whole-chip copy: ${esc(saved.name || "")} (${(saved.size || saved.bytes.length) / 1024} KB${saved.kbName ? `, from ${esc(saved.kbName)}` : ""})` : "No whole-chip copy saved yet.")}</small>
       <ol class="note" style="margin:8px 0 0 18px;padding:0">
         <li>Save the whole chip: the stock firmware, its settings and key calibration. Soul only goes on after this.</li>
         <li>Install Soul AT32. The keyboard restarts with Soul, and the key finder opens.</li>
@@ -187,6 +208,14 @@ export function createAt32UI(ctx) {
 
   async function putBack(dev, pick = false) {
     let copy = !pick ? session || savedCopy() : null;
+    if (copy) {
+      // the saved copy is one keyboard's: never put on another by itself
+      const from = recoveryFrom;
+      if (copy.kb && from && copy.kb !== from.id)
+        throw new Error(`The saved copy is from ${copy.kbName || "another keyboard"}, not from ${from.name}. Nothing was written. Press Put another copy back… and pick ${from.name}'s own copy (Documents\\Soul HE\\stock-backup).`);
+      if (!(copy.kb && from && copy.kb === from.id) && copy !== session
+        && !confirm(`This copy was saved ${copy.kb ? `from ${copy.kbName || "another keyboard"}` : "before the program told keyboards apart"}${copy.when ? ` (${copy.when})` : ""}.\n\nPut it back only if this chip is that same keyboard. Is it?`)) return;
+    }
     if (!copy) copy = await pickCopy();
     if (!copy) return;
     const bytes = copy.bytes;
@@ -231,8 +260,10 @@ export function createAt32UI(ctx) {
       const blk = decodeBlock(await finder.readBlock());
       if (!blk || !blk.checkOk) throw new Error("The keyboard's wiring block is damaged. Forget the wiring and run the key finder again.");
       hideFinder();
+      await prepareLights(kb, finder, info, blk).catch((e) => { console.debug("[lights]", e); hideLights(); });
       return { setUp: true, board: boardFromAt32(blk), info, finder };
     }
+    hideLights();
     showFinder(finder, info);
     return { setUp: false, info, finder };
   }
@@ -456,9 +487,203 @@ export function createAt32UI(ctx) {
 
   async function toRecovery(kb) {
     if (!confirm("Restart the keyboard in its chip's recovery mode?\n\nThere you can put the saved whole-chip copy back. The keyboard stops typing until something is installed again.")) return;
+    recoveryFrom = ctx.keyboard?.() || null;
     try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
     await ctx.sleepMs(2000);
     render();
+  }
+
+  //--------------------------------------------------------------------
+  // Lights: which pin turns them on, the colour order, the key under each
+  //--------------------------------------------------------------------
+  let lt = null; // { kb, lights, finder, saInfo, info, blk, wire, used, lines, tries, run }
+
+  function hideLights() { $("lightbox")?.classList.add("hidden"); lt = null; }
+
+  async function prepareLights(kb, finder, saInfo, blk) {
+    hideLights();
+    if (!saInfo.light) return;
+    const lines = [];
+    const lights = new At32Lights(kb, { log: (t) => { console.debug("[lights]", t); lines.push(t); } });
+    const info = await lights.info();
+    if (!info.present || !info.max) return;
+    const wire = saInfo.wireScan ? (await readWiring(finder, saInfo)).wire : null;
+    lt = { kb, lights, finder, saInfo, info, blk, wire, used: wiringPins(blk, wire), lines, tries: [] };
+    showLights();
+  }
+
+  const lightsReady = () => !!lt && lightingAvailable(lt.saInfo, lt.info);
+
+  function showLights() {
+    const box = $("lightbox");
+    if (!box || !lt) return;
+    box.classList.remove("hidden");
+    const saved = lt.info.saved;
+    box.innerHTML = `<h4>Lights</h4>
+      <p class="note" style="margin:0" id="lwhat">${saved
+        ? `The lights are set up: ${lt.info.count} light${lt.info.count === 1 ? "" : "s"}. Pick the effect and colour on the Lighting page.`
+        : "This keyboard's lights are off: Soul doesn't know how they are wired yet. Finding them takes a few minutes. Soul turns the lights on and asks what you see, then lights one light at a time and you press the key under it. The keys still type while you do this, so keep this window in front."}</p>
+      <div class="row" style="margin-top:8px">
+        <button id="lstart" class="${saved ? "" : "primary"}">${saved ? "Find the lights again" : "Find the lights"}</button>
+        ${saved ? `<button id="lforget">Forget the lights</button>` : ""}
+      </div>
+      <div id="lstage" class="hidden" style="margin-top:10px">
+        <div class="bar"><i id="lbar"></i></div>
+        <p id="lask" style="font-size:18px;margin:6px 0"></p>
+        <div id="lpic" style="position:relative;margin:8px 0"></div>
+        <div class="row hidden" id="lbtns">
+          <button id="lnokey">No key under this light</button>
+          <button id="lnolight">There's no light on now</button>
+          <button id="lback">Back one light</button>
+          <button id="lstop">Stop</button>
+        </div>
+        <p class="note" id="lnote"></p>
+      </div>
+      <div class="row hidden" id="lrepbox" style="margin-top:8px">
+        <button id="lreport" class="ghost">Save a lights report</button>
+        <span class="note">A file that says what Soul tried. Send it in, so Soul can learn this keyboard's lights.</span>
+      </div>`;
+    $("lstart").addEventListener("click", () => findLights().catch(lightsFail));
+    $("lforget")?.addEventListener("click", () => forgetLights().catch(lightsFail));
+    // (the button lets go of the focus: a Space or Enter pressed for the next
+    // light must not press it again)
+    const act = (id, what) => $(id).addEventListener("click", () => { $(id).blur(); if (lt?.run) { lt.run.action = what; lt.run.abort?.abort(); } });
+    act("lnokey", "none"); act("lnolight", "end"); act("lback", "back"); act("lstop", "stop");
+    $("lreport").addEventListener("click", () => saveLightsReport().catch((e) => status(e.message, "bad")));
+  }
+
+  function lightsFail(e) {
+    ctx.setBusy(false);
+    if (lt) lt.run = null;
+    lt?.lights.off().catch(() => {});
+    if ($("lstart")) $("lstart").disabled = false;
+    $("lbtns")?.classList.add("hidden");
+    if (e instanceof LightError && e.message === "stopped") { status("Stopped. Nothing was saved.", ""); $("lstage")?.classList.add("hidden"); return; }
+    status(e.message, "bad");
+    if ($("lask")) $("lask").textContent = "Something went wrong: " + e.message;
+  }
+
+  // A key's name from what it types: the key finder's own labels first
+  const kcName = new Map();
+  for (const id of SHAPE_IDS) for (const k of shapeKeys(id)) if (!kcName.has(k.code)) kcName.set(k.code, k.label);
+  for (const [n, v] of BOARD.keycodes || []) if (!kcName.has(v) && /^(KC|SP)_/.test(n)) kcName.set(v, n.replace(/^(KC|SP)_/, "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase()));
+  const keyLabel = (k) => { const c = lt?.blk.keymap[0][k]; return c >= 192 && c < 208 ? "Fn" : kcName.get(c) || `key ${k + 1}`; };
+
+  function drawLightPic(ledKey = [], now = -1) {
+    const el = $("lpic"), U = 34;
+    if (!el || !lt) return;
+    const ledOf = new Map();
+    ledKey.forEach((k, i) => { if (k >= 0) ledOf.set(k, i); });
+    let maxX = 0, maxY = 0;
+    el.innerHTML = lt.blk.keyPos.map((p, k) => {
+      const [x, w, y] = [p[0] / 4, p[1] / 4, p[2]];
+      maxX = Math.max(maxX, (x + w) * U); maxY = Math.max(maxY, (y + 1) * U);
+      const led = ledOf.get(k), bg = led === undefined ? "#171a21" : led === now - 1 ? "var(--accent)" : "#2f5a41";
+      return `<div title="${esc(keyLabel(k))}" style="position:absolute;left:${x * U}px;top:${y * U}px;width:${w * U - 3}px;height:${U - 3}px;border:1px solid var(--line);border-radius:5px;background:${bg};font-size:10px;display:flex;align-items:center;justify-content:center;color:var(--text)">${esc(keyLabel(k))}</div>`;
+    }).join("");
+    el.style.height = maxY + "px"; el.style.width = maxX + "px";
+  }
+
+  async function findLights() {
+    if (!lt) return;
+    const { lights } = lt;
+    $("lstart").disabled = true;
+    $("lforget")?.setAttribute("disabled", "");
+    $("lstage").classList.remove("hidden");
+    $("lrepbox").classList.add("hidden");
+    $("lbtns").classList.add("hidden");
+    $("lpic").innerHTML = ""; $("lpic").style.height = "0";
+    $("lnote").textContent = "";
+    $("lbar").style.width = "0";
+    $("lask").textContent = "Turning the lights on. Look at the keyboard and answer what you see.";
+    lt.tries = [];
+    const ask = (t) => confirm(t);
+    const pin = await lights.findPin({
+      ask, askPushPull: ask, used: lt.used, usable: lt.saInfo.usable,
+      progress: (phase, i, of) => { $("lbar").style.width = Math.round(((i + 1) / of) * 30) + "%"; $("lnote").textContent = `Try ${i + 1} of ${of}${phase === "firm" ? " (power switched on firmly)" : ""}.`; },
+    });
+    lt.tries = pin.tries;
+    if (pin.failed) {
+      $("lask").textContent = "Soul couldn't find the lights on this keyboard.";
+      $("lnote").textContent = pin.failed === "held" ? "Another chip on the keyboard holds the lights' wire, so Soul left it alone." : "The lights did not come on in any of the ways Soul tried.";
+      $("lrepbox").classList.remove("hidden");
+      $("lstart").disabled = false;
+      $("lforget")?.removeAttribute("disabled");
+      status("Soul couldn't find the lights on this keyboard. Save a lights report and send it in.", "bad");
+      return;
+    }
+    $("lbar").style.width = "35%";
+    $("lask").textContent = "Found the lights. Now the colours.";
+    const order = await lights.findOrder(pin, ask);
+    // One light at a time: press the key under it
+    $("lbtns").classList.remove("hidden");
+    const numKeys = lt.blk.numKeys;
+    const max = lights.max;
+    const onStep = (i, ledKey, why = {}) => {
+      $("lbar").style.width = Math.round(35 + (Math.min(i, numKeys) / Math.max(1, numKeys)) * 60) + "%";
+      $("lask").innerHTML = `Light ${i + 1} is on. Press the key under it, all the way down, then let go.`;
+      $("lnote").textContent = why.taken !== undefined ? `${keyLabel(why.taken)} already has a light. Press the key under light ${i + 1}, or press No key under this light.`
+        : i > 0 && ledKey[i - 1] !== undefined ? (ledKey[i - 1] >= 0 ? `Light ${i}: under ${keyLabel(ledKey[i - 1])}.` : `Light ${i}: no key.`) : "";
+      drawLightPic(ledKey, i);
+      $("lback").disabled = i === 0;
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    };
+    const next = async () => {
+      const run = lt.run = { action: null, abort: new AbortController() };
+      try {
+        const key = await lights.waitKey({ signal: run.abort.signal, numKeys });
+        return { key };
+      } catch (e) {
+        if (!(e instanceof LightError) || e.message !== "stopped") throw e;
+        return { [run.action || "stop"]: true };
+      } finally { if (lt) lt.run = null; }
+    };
+    const mapped = await mapLights(lights, pin, order, { next, numKeys, onStep });
+    $("lbtns").classList.add("hidden");
+    if (!mapped) throw new LightError("stopped");
+    if (!mapped.count) {
+      $("lask").textContent = "No lights were counted, so nothing was saved.";
+      $("lstart").disabled = false;
+      return;
+    }
+    ctx.setBusy(true);
+    $("lask").textContent = "Saving the lights on the keyboard.";
+    const block = buildLights(lights, { pin, order, mapped, blk: lt.blk });
+    await lights.save(block);
+    lt.info = await lights.info();
+    const back = decodeLight(await lights.readSaved(), lights.max);
+    ctx.setBusy(false);
+    if (!lt.info.saved || !back?.checkOk) throw new LightError("The keyboard did not keep the lights. Try again.");
+    const under = mapped.ledKey.filter((k) => k >= 0).length;
+    $("lbar").style.width = "100%";
+    status(`Lights saved: ${mapped.count} light${mapped.count === 1 ? "" : "s"}, ${under} under keys. Pick the effect and colour on the Lighting page.`, "ok");
+    showLights();
+    await ctx.onLights?.();
+  }
+
+  async function forgetLights() {
+    if (!lt) return;
+    if (!confirm("Forget the lights?\n\nThe lights go off until you find them again.")) return;
+    await lt.lights.forget();
+    lt.info = await lt.lights.info();
+    status("The lights are forgotten. They stay off until you find them again.", "ok");
+    showLights();
+    await ctx.onLights?.();
+  }
+
+  async function saveLightsReport() {
+    if (!lt) return;
+    const text = lightsReport({ saInfo: lt.saInfo, light: lt.info, tries: lt.tries, used: lt.used, lines: lt.lines });
+    const name = `soul-at32-lights-report-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.txt`;
+    if (desktop?.saveInfo) {
+      const file = await desktop.saveInfo(name, text);
+      status(`Saved the lights report in ${file} and opened it. Send that file in.`, "ok");
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name; a.click();
+      status(`Saved the lights report as ${name}. Send that file in.`, "ok");
+    }
+    return text;
   }
 
   if ("usb" in navigator) {
@@ -466,5 +691,8 @@ export function createAt32UI(ctx) {
     navigator.usb.addEventListener("disconnect", () => setTimeout(render, 300));
   }
 
-  return { render, onSoul, forget, toRecovery, boardFromAt32, get session() { return session; }, get info() { return lastInfo; } };
+  return {
+    render, onSoul, forget, toRecovery, boardFromAt32, claimCopy, get session() { return session; }, get info() { return lastInfo; },
+    get lightsReady() { return lightsReady(); }, get lightsShown() { return !!lt; },
+  };
 }

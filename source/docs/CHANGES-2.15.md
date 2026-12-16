@@ -275,3 +275,79 @@ PA4 PA5 as "busy"; PC6..PC13 "did not follow" a drive.
   program tries 50 us .. 1.6 ms a row. Pretend board ryrows (PA8 + PC6..PC9,
   15 ADC columns, rows rise 150 us): 68/68, ~930 scans/s at 200 us a row.
   Finder 1877, sa_universal 1310, at32_wire_ui ryrows 16.
+
+## Unreleased: Soul AT32, phantom holds on the X68 HE
+
+Report: an Attack Shark X68 HE (RY5088, soul-at32-ry) now and then holds D
+or W by itself; its settings came from a MAD68 HE (RT 4 = 0.06 mm,
+actuation learned by Key Print, Auto optimise). New test
+`fw/keyboards/soul-at32/tests/sa_holds_run.sh`: the pretend X68 (ryrows,
+now with ADC carry-over, row rise/fall tails, noise, LED current, short
+travel and sensor spread in `fw/tests/finder/fake.c`, all off by default)
+through Soul's real key pipeline (matrix.c, soul.c, eeconfig.c), 20 s of
+typing + 3 s idle, with the defaults, the owner's settings and owner +
+Lowest point. Before: 32 of 135 checks failed. What made keys press or hold
+on their own:
+- ADC carry-over: part of the previous conversion bleeds into the next
+  channel, so holding S pulled D (next in conversion order) past an
+  actuation of ~9 counts. 20 % carry: 33 phantom presses with the defaults,
+  59 with the owner's settings, most held for seconds.
+- Noise against settings made on a quieter board: rest is the low edge of
+  the filtered reading, so a noisy key sits 4..10 units "pressed" at rest.
+  With RT 4 and Continuous RT it never sees 0 again, and the hold guard
+  needs a 16-unit rise: one wobble became a hold of up to 8..13 s.
+- Rows read before their supply has settled (blocks saved at 50 us a row).
+- LED current moving every sensor's supply further than rest tracking's
+  +10 counts.
+- Plug-in: a key whose sensor simply rests higher than the others was taken
+  for a key held at plug-in and read pressed for its first 3 s.
+Fixes (Soul AT32 only; MAD68 / MAD60 builds are unchanged):
+- soul_wiring.c: every key reading throws away conversions first, 2 on
+  boards with row power switches (else 1); a row-power stage settles at
+  least 100 us (SW_POWER_MIN_SETTLE_US).
+- matrix.c MATRIX_NOISE_FLOOR (2 counts, soul-at32): a filtered reading
+  within twice the noise band the key showed at calibration (or 1.2 x the
+  noise measured since, the 0xD6 numbers), plus 2, is at rest (distance 0),
+  at most 32 counts.
+- matrix.c MATRIX_COMMON_MODE (120, lit builds RY / ML2 only, flash):
+  every reading loses half the median movement of the keys at rest.
+- Keys held at plug-in are told by each key's own rest from the finder
+  (analog_rest_hint, ANALOG_HAS_REST_HINT) after the shift all keys share.
+After: 0 phantom presses in every case, all three settings; sa_holds 135 +
+171 (lit) checks. Scan: ~1.07 ms -> ~1.2 ms at 200 us a row (~930 ->
+~830 scans/s). Sizes: soul-at32 87624 (440 B free), RY 115888, ML2 114140.
+Finder 1877, sa_host 786, sa_universal 1641, vendor emulators RY 109,
+ML2 76.
+
+## 2.15.10: Soul AT32 1.10 - lights, Key Print, no phantom holds, per-keyboard settings, polling
+
+Abel on 2.15.9 (2026-12-16 21:53Z): "IT WORKED THE KEYBOARD WORKS", then:
+lights dark, Key Print records but doesn't read back, random W/D holds,
+settings from the MAD68 seem to carry over, no polling-rate choice. Built
+by parallel agents (lights research/firmware/program, Key Print, holds,
+per-keyboard settings, polling).
+- Lights (RY + ML2 builds): WS2812 over SPI2 + DMA on PA10 (6.75 MHz,
+  0xC0/0xF0, GRB, 303 us latch), optional power pin; SCAN ops 13..19
+  (info, test, off, stage, commit, read, forget), INFO[28]; light block
+  "SLIT" 509 B in its own page after the settings (survives reinstall);
+  rgb.c runtime layout. Program: "Find the lights" (PA10 alone, then power
+  pin candidates; colour order; light one LED, owner presses the key under
+  it), Lighting tab once saved. X68 research: ~70 per-key LEDs, power
+  likely PB13 high, no underglow fitted.
+- Key Print: kp_feed measured strokes from 0; a key resting above 0 (held-
+  at-plug-in rest) swallowed every later press and noise counted as
+  strokes. Rest level per key, noise-aware gate; KP_APPLY reads 72 keys.
+  kp_emu.py (Unicorn, real RY build) + at32_keyprint_ui.
+- Phantom holds: ADC carry-over into the next column at runtime (1-2
+  discarded conversions per key), row settle >= 100 us, noise floor in
+  matrix.c (MATRIX_NOISE_FLOOR), LED common-mode shift removed
+  (MATRIX_COMMON_MODE, lit builds), plug-in held keys judged against the
+  finder's rest. sa_holds_run.sh (old firmware fails 32/135). ~830 scans/s.
+- Per-keyboard settings: keyboards told apart by chip ID (GET_SERIAL 14);
+  MadLions settings, game rules, Undo, chip copies and install records are
+  per keyboard; nothing is applied to another keyboard; unplug noticed.
+- Polling: the X68 already runs high-speed USB at 8000 Hz; new picker
+  8000/4000/2000/1000 (eeconfig poll_slower), descriptors follow the real
+  link speed, INFO[40..43] link speed, rate, key reads/s.
+- Neighbour table loads after the wiring block (soul_init ran first).
+- Command handlers built -Os so the generic build fits (87896 / 88064).

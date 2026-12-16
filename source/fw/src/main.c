@@ -77,6 +77,9 @@ int main(void) {
 
   // Initialize the core modules
   analog_init();
+#if defined(SOUL_AT32_UNIVERSAL) && defined(SOUL_SETTINGS_OFFSET)
+  soul_wiring_loaded();
+#endif
   matrix_init();
 #if defined(BOOTMAGIC_KEY)
   matrix_bootmagic();

@@ -156,12 +156,43 @@ uint16_t sw_hw_drive_adc(uint8_t p, bool level, uint8_t ch) {
 static uint16_t adc_level(uint8_t ch);
 static int adc_last; // the last conversion (the sampling capacitor)
 
+fake_real_t fake_real;
+
+// About normal noise (the sum of 12 uniform draws), standard deviation `sd`
+// counts, on its own generator so the other boards' readings never change
+static uint32_t noise_rng = 7;
+static int fake_noise(int sd) {
+  if (sd <= 0)
+    return 0;
+  int32_t sum = 0;
+  for (int i = 0; i < 12; i++) {
+    noise_rng = noise_rng * 1664525u + 1013904223u;
+    sum += (int32_t)(noise_rng >> 20); // 0..4095
+  }
+  // sum - 6 * 4096 has a standard deviation of 4096
+  const int32_t g = (sum - 6 * 4096) * sd;
+  return (int)(g >= 0 ? (g + 2048) / 4096 : -((-g + 2048) / 4096));
+}
+
+// e^-x for x >= 0, without libm (the test lines link none)
+static double fake_exp_neg(double x) {
+  if (x > 40)
+    return 0;
+  double y = x / 1024, e = 1 - y + y * y / 2 - y * y * y / 6;
+  for (int i = 0; i < 10; i++)
+    e *= e;
+  return e;
+}
+
 uint16_t sw_hw_adc(uint8_t ch) {
   int v = adc_level(ch);
   const uint8_t p = ch < board->nch ? board->adc_pin[ch] : SW_NONE;
   if (((board->ghost >> ch) & 1 || (board->ghost_fn && board->ghost_fn(ch))) &&
       pin_mode[p] != SW_MODE_HIGH && pin_mode[p] != SW_MODE_LOW)
     v += (adc_last - v) * FAKE_GHOST_PCT / 100;
+  else if (fake_real.carry_pct)
+    v += (adc_last - v) * fake_real.carry_pct / 100;
+  v = v < 0 ? 0 : v > 4095 ? 4095 : v;
   adc_last = v;
   return (uint16_t)v;
 }
@@ -586,6 +617,12 @@ static int rr_held_fn(uint8_t p) {
 // How far row r's supply is up, per mille
 static int rr_level(int r) {
   const int dt = (int)(now_us - rr_t[r]);
+  if (fake_real.tail_us) {
+    // Exponential: never quite there (per mille, rounded to nearest)
+    const double k = fake_exp_neg((double)dt / fake_real.tail_us);
+    const double v = rr_on[r] ? 1000 - (1000 - rr_lvl0[r]) * k : rr_lvl0[r] * k;
+    return (int)(v + 0.5);
+  }
   const int v = rr_on[r] ? rr_lvl0[r] + dt * 1000 / RR_ON_US
                          : rr_lvl0[r] - dt * 1000 / RR_OFF_US;
   return v < 0 ? 0 : v > 1000 ? 1000 : v;
@@ -620,6 +657,10 @@ static void rr_reset(void) {
   }
 }
 
+static int rr_offset(int r, int c) {
+  return offset(r, c) * (fake_real.spread ? fake_real.spread : 100) / 100;
+}
+
 // Column c: its sensors' power (per mille, summed) and their reading
 static int rr_column(int c, int *power) {
   const bool shift = pin_mode[P(B, 12)] == SW_MODE_PULL_DOWN ||
@@ -633,18 +674,30 @@ static int rr_column(int c, int *power) {
     if (k < 0)
       continue;
     const int lvl = rr_level(r);
-    const int v = 2400 + offset(r, c) + (shift ? 170 : 0) - press[k] * 8;
+    const int travel = fake_real.travel ? fake_real.travel : 800;
+    const int v = 2400 + rr_offset(r, c) + (shift ? 170 : 0) -
+                  press[k] * travel / 100 - fake_real.led;
     acc += lvl * (v - idle);
     *power += lvl;
   }
   return idle + acc / (*power > 1000 ? *power : 1000);
 }
 
+// A key's raw reading at rest with its row powered (what the finder saves)
+int fake_ryrows_rest(int key) {
+  for (int r = 0; r < 5; r++)
+    for (int c = 0; c < 15; c++)
+      if (rr_key[r][c] == key)
+        return 2400 + rr_offset(r, c);
+  return 0;
+}
+
 static int rr_drive(uint8_t p) {
   for (int c = 0; c < 15; c++)
     if (f4_adc[rr_ch[c]] == p) {
       int power;
-      return rr_column(c, &power);
+      const int v = rr_column(c, &power);
+      return power >= 500 ? v + fake_noise(fake_real.noise_sd) : v;
     }
   return -1;
 }

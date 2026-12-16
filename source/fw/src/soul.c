@@ -209,6 +209,12 @@ static const soul_nb_t *const soul_nb = NULL;
 static void soul_load_neighbours(void) {}
 #endif
 
+#if defined(SOUL_AT32_UNIVERSAL)
+// Soul AT32 loads its wiring block in analog_init, after soul_init: the
+// neighbour table is worked out again once the key positions are there
+void soul_wiring_loaded(void) { soul_load_neighbours(); }
+#endif
+
 // Never between the two keys of a Key Print pair, a SOCD pair (Null Bind on
 // layer 0 of the current profile) or two movement keys: those are pressed
 // together on purpose
@@ -1337,7 +1343,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       return false;
     uint8_t changed = 0;
     bool ok = true;
-    for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    // (The bitmap names keys 0-71: on a board with more keys, in[11] is the
+    // flags, not keys 72-79)
+    for (uint32_t i = 0; i < M_MIN(NUM_KEYS, 72u); i++) {
       if (!(in[2 + i / 8] & (1u << (i % 8))))
         continue;
       kp_suggestion_t s;

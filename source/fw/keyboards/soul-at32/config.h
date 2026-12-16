@@ -36,9 +36,48 @@
 
 #define SOUL_SETTINGS_OFFSET 12288
 
+// Sensors read through the key finder's wiring can be noisier than the
+// settings expect (Attack Shark X68 HE: phantom W / D holds with settings
+// made on a MAD68, docs/CHANGES-2.15.md "phantom holds"). matrix.c: a reading
+// within twice the noise band each key showed at calibration (or 1.2 x the
+// noise measured since), plus this many counts, is at rest
+#define MATRIX_NOISE_FLOOR 2
+// A key held at plug-in is told by its own rest reading from the finder
+// (analog_rest_hint), not by the median of all keys
+#define ANALOG_HAS_REST_HINT 1
+
 // The program can read the chip (flash, option bytes, IDs) to keep a copy
 #define BOARD_HAS_READ_MEMORY
 
 #define DEFAULT_RT_DOWN 11
 #define DEFAULT_RT_UP 11
 #define SOUL_DEFAULT_FLAGS (SOUL_KEY_INTENT | SOUL_KEY_PRINT)
+
+#if defined(SOUL_LIGHT)
+// Lighting (the RongYuan and MadLions V2 updater builds; build.py
+// _soul.light_page): the LED count, places, key LEDs and the brightness
+// ceiling come from the light block the Soul HE program saves on the
+// keyboard (include/soul_light.h). Without one every LED stays dark.
+#include "soul_light.h"
+#define RGB_RUNTIME_LAYOUT 1
+#define RGB_NUM_LEDS SL_MAX_LEDS
+#define RGB_MATRIX_ROWS SL_MATRIX_ROWS
+#define RGB_MATRIX_COLS SL_MATRIX_COLS
+#define RGB_MAX_BRIGHTNESS (sl_rt_max)
+#define RGB_CAPS_LOCK_KEY (sa_key(1))
+#define RGB_DEFAULT_EFFECT RGB_EFFECT_RAINBOW_PINWHEELS
+#define RGB_DEFAULT_HUE 0
+#define RGB_DEFAULT_SAT 255
+#define RGB_DEFAULT_VAL 210
+#define RGB_DEFAULT_SPEED 70
+// The LED current pulls every sensor's supply: every reading loses the
+// median movement of the keys at rest (matrix.c), at most this many counts
+// (keys further off their rest are not counted)
+#define MATRIX_COMMON_MODE 120
+// The lighting settings sit after the rest (eeconfig.h): settings saved by
+// a build without lighting keep their place
+#define EECONFIG_RGB_AT_END 1
+// Soul AT32 settings have only ever had this version (the migrations
+// describe older layouts with the lighting in the middle)
+#define EECONFIG_NO_MIGRATION 1
+#endif

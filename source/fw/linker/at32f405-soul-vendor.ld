@@ -43,6 +43,10 @@ _sa_page = ORIGIN(SA_PAGE);
    fixed boards: then _sw_page is 0, which the flash guard refuses). Both
    pages sit between the program and the settings. */
 _sw_page = SW_PAGE_SIZE ? ORIGIN(SA_PAGE) + 2048 : 0;
+/* The light page (src/soul_light.c), when build.py passes LIGHT_PAGE_SIZE =
+   2048 (_soul.light_page): right after the settings, at FLASH_SIZE, outside
+   the wear-levelling area (which always ends at FLASH_SIZE). 0: none. */
+_sl_page = LIGHT_PAGE_SIZE ? BASE_ADDR + FLASH_SIZE : 0;
 
 /* Define output sections */
 SECTIONS

@@ -226,6 +226,16 @@ void eeconfig_init(void) {
 #endif
     eeconfig_reset();
   eeconfig_repair();
+#if defined(EECONFIG_RGB_AT_END)
+  if (eeconfig->rgb_saved != EECONFIG_RGB_SAVED) {
+    // The lighting settings were never written (the first start after the
+    // update from a build without lighting): the defaults, then the mark
+    const uint8_t idle = 0, saved = EECONFIG_RGB_SAVED;
+    EECONFIG_WRITE(rgb, &default_rgb);
+    EECONFIG_WRITE(rgb_idle_minutes, &idle);
+    EECONFIG_WRITE(rgb_saved, &saved);
+  }
+#endif
 }
 
 // Helper macro for writing rvalue
@@ -263,6 +273,9 @@ bool eeconfig_reset(void) {
   for (uint32_t i = 0; i < NUM_PROFILES; i++)
     status &= eeconfig_write_default_profile(i);
   EECONFIG_WRITE_LOCAL(magic_end, EECONFIG_MAGIC_END);
+#if defined(EECONFIG_RGB_AT_END)
+  EECONFIG_WRITE_LOCAL(rgb_saved, EECONFIG_RGB_SAVED);
+#endif
   if (transaction)
     status &= wear_leveling_commit();
 

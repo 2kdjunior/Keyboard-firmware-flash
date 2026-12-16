@@ -6,6 +6,7 @@
 // Loading one shows what would change and asks first; it can be undone.
 import { AK, DKS, dksBits, encodeSoulKey, decodeSoulKey } from "./protocol.mjs";
 import { esc, addStyle } from "./ui208.mjs";
+import { layoutOf } from "./kbid.mjs";
 
 export const CODE_PREFIX = "SOUL1-";
 const FP_PRESS = dksBits(DKS.PRESS, 0, 0, DKS.RELEASE), FP_ADD = dksBits(0, DKS.PRESS, DKS.RELEASE, DKS.RELEASE);
@@ -61,7 +62,9 @@ export function fromJson(text) {
   let o;
   try { o = JSON.parse(text); } catch { throw new Error("This file is not a Soul HE profile (not JSON)."); }
   if (!o || o.soulhe !== 1) throw new Error("This file is not a Soul HE profile.");
-  return normalise(o);
+  // where it was saved (files only): the keyboard's name and which key is where
+  const from = { board: typeof o.board === "string" ? o.board.slice(0, 60) : "", layout: typeof o.layout === "string" ? o.layout : "" };
+  return { ...normalise(o), from };
 }
 
 // Packed form (version 1): N, layers, flags, then 4 + 6 bytes per key,
@@ -216,7 +219,7 @@ export function createShare(ctx) {
   async function saveFile() {
     try {
       const o = await collect(ctx.kb, ctx.profile, opts());
-      const text = toJson(o, { board: ctx.BOARD.name, profile: ctx.profile + 1, saved: new Date().toISOString() });
+      const text = toJson(o, { board: ctx.kbName || ctx.BOARD.name, layout: layoutOf(ctx.BOARD), profile: ctx.profile + 1, saved: new Date().toISOString() });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
       a.download = `soul-profile-${ctx.profile + 1}-${new Date().toISOString().slice(0, 10)}.json`;
@@ -246,10 +249,15 @@ export function createShare(ctx) {
     try {
       const next = await read();
       if (next.keys !== ctx.N) throw new Error(`This profile is for a keyboard with ${next.keys} keys; this one has ${ctx.N}.`);
+      // Every setting in it is by key number: from a keyboard whose keys are
+      // numbered differently it would land on the wrong keys
+      if (next.from?.layout && next.from.layout !== layoutOf(ctx.BOARD))
+        throw new Error(`This profile was saved on ${next.from.board || "another keyboard"}, whose keys are in a different order. It can't go on ${ctx.kbName || "this keyboard"}: the settings would land on the wrong keys.`);
       const cur = await collect(ctx.kb, ctx.profile, opts());
       const lines = describeChanges(cur, next, words());
       pending = { next, cur, profile: ctx.profile };
-      out.innerHTML = `<div class="auto f8-box"><h4>Load ${esc(from)} onto profile ${ctx.profile + 1}?</h4>
+      const other = next.from?.board && next.from.board !== (ctx.kbName || ctx.BOARD.name) ? `<p class="note" style="margin:0 0 6px">Saved on ${esc(next.from.board)}. Same key order as this keyboard.</p>` : "";
+      out.innerHTML = `<div class="auto f8-box"><h4>Load ${esc(from)} onto profile ${ctx.profile + 1}?</h4>${other}
         ${lines.length ? `<p class="note" style="margin:0">This will change:</p><ul class="f8-list">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`
           : `<p class="note" style="margin:0">Nothing would change: profile ${ctx.profile + 1} already matches.</p>`}
         <div class="row" style="margin-top:10px">${lines.length ? `<button class="primary" id="shgo">Put it on profile ${ctx.profile + 1}</button>` : ""}<button id="shcancel">Cancel</button></div></div>`;

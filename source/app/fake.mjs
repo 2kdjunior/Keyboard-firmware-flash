@@ -4,12 +4,15 @@
 import { CMD, FLAG, SOCD } from "./protocol.mjs";
 import { BOARD } from "./board.js";
 import { parseBlock } from "./boardpatch.mjs";
+import { rateFromOptions } from "./polling.mjs";
 
 // opts.block: a filled-in Soul V1 board block -> a pretend keyboard running
 // the Soul V1 firmware for that board (INFO says so, 0xCE hands the block back)
 // opts.at32: { numKeys, keymap, pairs, extra(out) } -> a pretend keyboard
 // running Soul AT32 (INFO byte 20 = 2; commands it does not know go to extra)
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
+// opts.serial: the chip ID it answers GET_SERIAL with (24 hex digits; null =
+// refuses the command, as firmware without it would)
 export function fakeKeyboard(opts = {}) {
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";
@@ -25,6 +28,7 @@ export function fakeKeyboard(opts = {}) {
     keymap: [...Array(P)].map(() => (blk ? blk.keymap : a32?.keymap || BOARD.defaultKeymap).map((l) => [...l])),
     pairs: a32?.pairs ? [...a32.pairs, [255, 255], [255, 255]].slice(0, 4) : blk ? [okKey(blk.keys.a, blk.keys.d), okKey(blk.keys.w, blk.keys.s), [255, 255], [255, 255]]
       : [[31, 33], [17, 32], [255, 255], [255, 255]],
+    options: opts.options ?? 0x0004, // libhmk default: 8000 Hz on high speed
     rec: false, recStart: 0, recMs: 0,
     rgb: [13, 0, 255, 210, 70, 0],
     nb: [...Array(P)].map(() => []), // SOCD pairs: {a, b, mode}
@@ -152,6 +156,14 @@ export function fakeKeyboard(opts = {}) {
     switch (id) {
       case CMD.FIRMWARE_VERSION: r[1] = 0x01; r[2] = 0x02; break;
       case CMD.GET_PROFILE: r[1] = st.profile; break;
+      case CMD.GET_SERIAL:
+        if (opts.serial === null) return refuse();
+        r.set([...(opts.serial || "50524554454E440000000001")].map((c) => c.charCodeAt(0)), 1);
+        break;
+      // libhmk options (polling rate: app/polling.mjs); opts.onOptions keeps
+      // them across a pretend reconnect
+      case CMD.GET_OPTIONS: r[1] = st.options & 255; r[2] = st.options >> 8; break;
+      case CMD.SET_OPTIONS: st.options = out[1] | (out[2] << 8); opts.onOptions?.(st.options); break;
       case CMD.BOOTLOADER: case CMD.REBOOT: case CMD.RECALIBRATE: break;
       case CMD.FACTORY_RESET:
         for (let p = 0; p < P; p++) for (let k = 0; k < N; k++) {
@@ -401,7 +413,13 @@ export function fakeKeyboard(opts = {}) {
         for (let k = 0; k < N; k++) st.soul[st.profile][k] = [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8];
         break;
       default:
-        if (a32?.extra) return (await a32.extra(out)) || refuse();
+        if (a32?.extra) {
+          const x = await a32.extra(out);
+          // Soul AT32 INFO: the rate in effect follows the saved options on a
+          // high-speed link, as the firmware's does (usb_poll.h)
+          if (x && out[0] === 0xd8 && x[0] === 0xd8 && x[40] === 2) x[41] = rateFromOptions(st.options) / 1000;
+          return x || refuse();
+        }
         return refuse();
     }
     return r;

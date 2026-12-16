@@ -17,6 +17,9 @@
 
 #include "at32f402_405.h"
 #include "tusb.h"
+#if defined(RGB_NUM_LEDS)
+#include "rgb.h"
+#endif
 
 /**
  * @brief Initialize the clock
@@ -24,7 +27,9 @@
  * @return None
  */
 #if defined(SOUL_AT32_UNIVERSAL)
+#include "eeconfig.h"
 #include "soul_at32.h"
+#include "usb_poll.h"
 
 // Soul AT32 does not know the board's crystal (there may be none), so the
 // core always runs from the internal 48 MHz oscillator: HICK 8 MHz x 108 / 4
@@ -198,6 +203,30 @@ uint8_t sa_hw_usb_port(void) {
 }
 
 bool sa_hw_hext(void) { return board_hext_ok; }
+
+// Main loop passes over the last second: each pass reads every key once
+// (analog_task), so this is how often key states can change, whatever the
+// polling rate
+static uint32_t board_loops, board_loops_since;
+static uint16_t board_loops_rate;
+
+static void board_count_loop(void) {
+  board_loops++;
+  if (timer_elapsed(board_loops_since) >= 1000) {
+    board_loops_rate = board_loops > 0xFFFF ? 0xFFFF : (uint16_t)board_loops;
+    board_loops = 0;
+    board_loops_since = timer_read();
+  }
+}
+
+void sa_hw_usb_rate(uint8_t *out) {
+  const bool hs = tud_speed_get() == TUSB_SPEED_HIGH;
+  out[0] = hs ? 2 : 1;
+  out[1] = usb_poll_khz(hs, eeconfig->options.high_polling_rate_enabled,
+                        eeconfig->options.poll_slower);
+  out[2] = (uint8_t)board_loops_rate;
+  out[3] = (uint8_t)(board_loops_rate >> 8);
+}
 
 #if !defined(SOUL_AT32_USB_PORT)
 static uint32_t board_pair_low(gpio_type *gpio, uint16_t a, uint16_t b) {
@@ -448,6 +477,11 @@ void board_error_handler(void) {
 void board_task(void) {
 #if defined(SOUL_AT32_UNIVERSAL)
   board_usb_watch();
+  board_count_loop();
+#endif
+#if defined(RGB_NUM_LEDS)
+  // Lighting (Soul AT32 with a light block, src/soul_light.c)
+  rgb_task();
 #endif
 #if defined(SOUL_AT32_VENDOR)
   soul_vendor_task();

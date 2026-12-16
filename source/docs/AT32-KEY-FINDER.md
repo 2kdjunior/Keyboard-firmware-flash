@@ -48,9 +48,11 @@ pretend keyboards (see Checks).
   256 KB AT32F405 parts). Wiring block page at 0x08015800, the SOULWIRE
   page (universal finder) at 0x08016000, settings (wear levelling) from
   0x08016800 to 0x0801BFFF. MadLions V2 build: 0x0802F800 / 0x08030000 /
-  0x08030800; RongYuan build: 0x08028000 / 0x08028800 / 0x08029000 (past
-  the area RongYuan's updater erases, below its key calibration at
-  0x08032000). The bootloader area and the option bytes are never written.
+  settings 0x08030800 to 0x0803B7FF, light page 0x0803B800 (below the stock
+  settings at 0x0803C000); RongYuan build: 0x08028000 / 0x08028800 /
+  settings 0x08029000 to 0x080317FF, light page 0x08031800 (past the area
+  RongYuan's updater erases, below its key calibration at 0x08032000). The
+  bootloader area and the option bytes are never written.
 - Clock: HICK (internal 48 MHz) PLL to 216 MHz, always, so it starts on any
   board. If a 12 MHz crystal answers it is noted (needed only for the
   high-speed USB PHY).
@@ -62,8 +64,12 @@ pretend keyboards (see Checks).
   keeping the try with its failed-start counter instead (docs/CASE-FREE.md,
   "The USB port on RongYuan boards"); the MadLions V2 build stays on the
   high-speed core.
-- No lighting (the LED wiring is not known) and no wireless: Soul AT32 works by
-  cable. Both come back when the saved copy is put back.
+- Lighting: the RongYuan and MadLions V2 builds drive a WS2812 chain on PA10
+  (SPI2 with DMA) once the program has saved a light block (which pin, the
+  LED count, colour order, brightness ceiling and each key's LED); with none
+  saved the LEDs stay dark. The generic build has no room for it. See
+  PROTOCOL.md, "Soul AT32: lighting". No wireless: Soul AT32 works by cable.
+  Both come back in full when the saved copy is put back.
 
 ### Safety rules the firmware enforces
 
@@ -177,6 +183,33 @@ Soul's own INFO (0xC0) byte 20 = 2 means "Soul AT32".
 5. Before saving, find the fastest push-pull settle time (5-80 us) that reads
    the same as the slow weak-pull reference, then build and commit the block.
 
+## Find the lights (`app/at32light.mjs`, Home: Lights)
+
+Shown once the keyboard is set up and INFO byte 28 = 1 (the light command;
+its id, op bytes and the light block layout sit at the top of
+`app/at32light.mjs`) and light INFO says a driver is there.
+
+1. The light pin: PA10 alone, then PA10 with a power switch pin the key
+   wiring does not use (PC10..PC13, PB13, PB12, PA9 with the weak pull-up,
+   then the first four with the pull-down): at most 12 tries, each lights the
+   first 128 (or max) dim white and asks "Did the keyboard's lights come on?",
+   stopping at the first yes. A pin the keyboard refuses is skipped without a
+   question; "data pin held by another chip" stops at once. Push-pull power
+   (high, then low, at most 6 tries) only after a separate yes. Not found:
+   "Soul couldn't find the lights on this keyboard" and a lights report
+   (what was tried) to send in.
+2. Colour order: light 1 red, "Is it red?" (GRB), else "Is it green?" (RGB).
+3. Each light alone: the owner presses the key under it (read with LIVE,
+   0xCA), or No key under this light (underglow), There's no light on now
+   (the chain ends: count), Back one light, Stop.
+4. Points from the key positions in the wiring block (x 0..224, y 0..64);
+   lights with no key sit between their neighbours in the chain, or along the
+   bottom edge at the chain's start or end. Flags: modifiers (Esc, Tab, Caps,
+   Shift, Ctrl, Win, Alt, Fn, Menu, Enter, Backspace) 1, other keys 4, no key 2.
+5. Stage (op 3, 56 bytes a part), commit (op 4), read back (op 5). The
+   Lighting page is there while light INFO says a block is saved; Forget the
+   lights (op 6) takes it away again.
+
 ## Checks
 
 - `fw/keyboards/soul-at32/tests/sa_host_test.c`: the firmware code on two
@@ -203,6 +236,15 @@ Soul's own INFO (0xC0) byte 20 = 2 means "Soul AT32".
 - `app/tests/at32_wire_ui.cjs`: the program falling back to the universal
   finder on a pretend 74HC164 board: plain-words progress and wiring, the
   same press-each-key steps, restart scanning from the SOULWIRE page.
+- `app/tests/at32_lights_check.mjs`: Find the lights against a pretend
+  keyboard in JS (`at32_lights_mock.mjs`: 70 lights on PA10, serpentine, 2
+  underglow): try order and first yes, a PC10 / PC12 power switch, refusals,
+  push-pull only after a yes, colour order swap, the mapping with a wrong key,
+  Back and a taken key, the block round trip and check, the Lighting page
+  flag, both other command framings: 151 checks.
+- `app/tests/at32_lights_ui.cjs`: the whole flow in the program against the
+  real firmware in `sa_ubridge` (the key finder on the X68, then the lights,
+  the Lighting page, Forget); `MOCK=js` runs it against the JS keyboard.
 - `fw/keyboards/soul-at32/tests/check_vendor_emu.py`: the MadLions V2 and
   RongYuan builds in Unicorn, including where the SOULWIRE page sits and that
   LEAVE 1 erases it.

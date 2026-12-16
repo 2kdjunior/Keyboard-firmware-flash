@@ -18,6 +18,11 @@
 #include "eeconfig.h"
 #include "wear_leveling.h"
 
+// Soul AT32 with lighting keeps its lighting settings after the end mark and
+// has never had another settings version (EECONFIG_NO_MIGRATION): the tables
+// below describe the lighting in the middle, so none of this is built there
+#if !defined(EECONFIG_RGB_AT_END)
+
 // Counts of the builds before settings v1.12. A board that changed them in
 // v1.12 sets the old ones in its config.h; every migration up to v1.11 works
 // on these, v1.12 moves the settings to the current counts.
@@ -891,3 +896,5 @@ bool v1_13_profile_config_func(uint8_t profile, uint8_t *dst,
 
   return true;
 }
+
+#endif

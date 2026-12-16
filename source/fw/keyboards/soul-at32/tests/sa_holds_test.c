@@ -1,0 +1,670 @@
+/*
+ * PC test: phantom key holds on the Attack Shark X68 HE (Soul AT32).
+ *
+ * The pretend X68 (fw/tests/finder/fake.c "ryrows": five row power switches,
+ * 15 shared column inputs, sensors ~2400 at rest and lower pressed) with the
+ * real board's imperfections turned on one by one (fake_real_t): the ADC
+ * keeping part of the last conversion, rows that rise and fall with a tail,
+ * sensor noise, the LED current pulling every sensor down. Soul AT32's own
+ * scan (src/soul_at32.c, src/soul_wiring.c) reads it, and the real key
+ * pipeline works on it: src/matrix.c (filter, calibration, rest tracking,
+ * Rapid Trigger, hold guard), src/soul.c and core/soul_core.c (Intent
+ * Trigger, Lowest point mode, Key Print, neighbour shadow, noise), with the
+ * settings in src/eeconfig.c. Only the layout, HID and the settings flash
+ * are stand-ins (below).
+ *
+ * A "phantom" is a key that goes down while nobody touches it.
+ *
+ *   sh fw/keyboards/soul-at32/tests/sa_holds_run.sh
+ */
+#include "common.h"
+#include "eeconfig.h"
+#include "hardware/hardware.h"
+#include "matrix.h"
+#include "soul.h"
+#include "wear_leveling.h"
+
+#include "sa_universal_board.h"
+#include "soul_wiring.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+
+void sa_test_reload(void);
+
+//--------------------------------------------------------------------+
+// Stand-ins for what the key pipeline calls outside matrix / soul / eeconfig
+//--------------------------------------------------------------------+
+
+uint8_t wl_cache[WL_VIRTUAL_SIZE];
+bool wear_leveling_write(uint32_t addr, const void *buf, uint32_t len) {
+  if (addr + len > WL_VIRTUAL_SIZE)
+    return false;
+  memcpy(&wl_cache[addr], buf, len);
+  return true;
+}
+bool wear_leveling_begin(uint32_t len) {
+  (void)len;
+  return true;
+}
+bool wear_leveling_commit(void) { return true; }
+bool migration_try_migrate(void) { return false; }
+uint32_t timer_read(void) { return now_us / 1000; }
+uint32_t board_cycle_count(void) { return now_us * (F_CPU / 1000000); }
+static int bootloader_calls;
+void board_enter_bootloader(void) { bootloader_calls++; }
+void advanced_key_clear(void) {}
+void hid_keycode_add(uint8_t keycode) { (void)keycode; }
+void hid_keycode_remove(uint8_t keycode) { (void)keycode; }
+void hid_send_reports(void) {}
+void layout_release_all(void) {}
+void layout_load_advanced_keys(void) {}
+uint8_t layout_current_layer(void) { return 0; }
+uint8_t layout_key_output(uint8_t key) {
+  (void)key;
+  return 0;
+}
+uint8_t layout_advanced_key_type(uint8_t layer, uint8_t key) {
+  (void)layer;
+  (void)key;
+  return 0;
+}
+uint8_t layout_active_keycode(uint8_t key) {
+  (void)key;
+  return 0;
+}
+bool layout_keycode_held(uint8_t keycode) {
+  (void)keycode;
+  return false;
+}
+bool layout_select_profile(uint8_t profile) {
+  (void)profile;
+  return true;
+}
+
+//--------------------------------------------------------------------+
+// Checks
+//--------------------------------------------------------------------+
+
+static int failures, checks;
+#define CHECK(cond, ...)                                                       \
+  do {                                                                         \
+    checks++;                                                                  \
+    if (!(cond)) {                                                             \
+      failures++;                                                              \
+      printf("  FAIL %s:%d: ", __FILE__, __LINE__);                            \
+      printf(__VA_ARGS__);                                                     \
+      printf("\n");                                                            \
+    }                                                                          \
+  } while (0)
+
+//--------------------------------------------------------------------+
+// The X68 as the finder saves it
+//--------------------------------------------------------------------+
+
+#define PIN(port, n) ((uint8_t)((port) * 16 + (n)))
+// ryrows' keys: row 0 (PC6) 0..14, row 1 (PC7) 15..29, row 2 (PC8) 30..44,
+// row 3 (PC9) 45..58, the bottom row (PA8) 59..67
+#define NKEYS 68
+#define K_ESC 0
+#define K_Q 16
+#define K_W 17
+#define K_E 18
+#define K_CAPS 30
+#define K_A 31
+#define K_S 32
+#define K_D 33
+#define K_F 34
+#define K_SHIFT 45
+#define K_SPACE 63
+
+static const uint8_t rr_ch_list[15] = {0, 1, 2, 3, 4, 5, 6, 7, 8,
+                                       10, 11, 12, 13, 14, 15};
+
+// The key at each site: row r's sensors on column c (as fake.c numbers
+// them), the stage's states in pin order PA8, PC6, PC7, PC8, PC9
+static int site_of_key[NKEYS];
+static void key_sites(void) {
+  int k = 0;
+  for (int r = 0; r < 5; r++)
+    for (int c = 0; c < 15; c++) {
+      const uint8_t ch = rr_ch_list[c];
+      const bool has = r < 3 || (r == 3 && ch != 13) ||
+                       (r == 4 && (ch == 2 || (ch >= 6 && ch <= 8) ||
+                                   (ch >= 10 && ch <= 12) || ch >= 14));
+      if (!has)
+        continue;
+      const int state = r == 4 ? 0 : r + 1;
+      site_of_key[k++] = state * 15 + c;
+    }
+}
+
+// Write the SOULWIRE and wiring blocks the finder would write; rows settle
+// `settle10` x 10 us
+static void write_blocks(uint8_t settle10) {
+  static sw_wiring_t w;
+  memset(&w, 0, sizeof(w));
+  memset(w.stage, SW_NONE, sizeof(w.stage));
+  memset(w.hold_pin, SW_NONE, sizeof(w.hold_pin));
+  w.nstages = 1;
+  w.value_mode = SW_VALUE_INVERT;
+  w.nkeys = NKEYS;
+  w.travel = 700;
+  sw_stage_t *s = &w.stage[0];
+  memset(s, 0, sizeof(*s));
+  s->kind = SW_STAGE_ONE_HOT;
+  s->flags = SW_SF_POWER;
+  s->states = s->npins = 5;
+  s->settle_us = settle10;
+  s->clock = s->data = s->reset = s->latch = SW_NONE;
+  const uint8_t rows[5] = {PIN(0, 8), PIN(2, 6), PIN(2, 7), PIN(2, 8),
+                           PIN(2, 9)};
+  memcpy(s->pins, rows, 5);
+  memset(&w.src, 0, sizeof(w.src));
+  w.src.kind = SW_SRC_ADC;
+  w.src.ninputs = 15;
+  w.src.ref_ch = SW_NONE;
+  memset(w.src.spi, SW_NONE, sizeof(w.src.spi));
+  w.src.spi_cs = SW_NONE;
+  memcpy(w.src.ch, rr_ch_list, 15);
+  for (int k = 0; k < NKEYS; k++) {
+    w.key_site[k] = (uint16_t)site_of_key[k];
+    w.key_rest[k] = (uint16_t)fake_ryrows_rest(k);
+  }
+  snprintf(w.name, sizeof(w.name), "ryrows");
+  sw_seal(&w);
+  memset(ub_wire_page, 0xFF, sizeof(ub_wire_page));
+  memcpy(ub_wire_page, &w, sizeof(w));
+
+  static sa_block_t b;
+  memset(&b, 0, sizeof(b));
+  memcpy(b.magic, SA_MAGIC, 8);
+  b.size = sizeof(b);
+  b.version = SA_VERSION;
+  b.num_keys = NKEYS;
+  b.usb_port = SA_USB_HS;
+  b.esc_key = K_ESC;
+  b.caps_key = K_CAPS;
+  b.key_a = K_A;
+  b.key_d = K_D;
+  b.key_w = K_W;
+  b.key_s = K_S;
+  b.travel = 700;
+  memset(&b.scan, SA_NONE, sizeof(b.scan));
+  b.scan.flags = SA_FLAG_WIRE;
+  for (int k = 0; k < SA_MAX_KEYS; k++)
+    b.key_site[k] = k < NKEYS ? (uint16_t)site_of_key[k] : SA_SITE_NONE;
+  for (int k = 0; k < NKEYS; k++) {
+    b.keymap[0][k] = 4; // any key code
+    b.key_pos[k][0] = (uint8_t)((k % 15) * 4);
+    b.key_pos[k][1] = 4;
+    b.key_pos[k][2] = (uint8_t)(k / 15);
+  }
+  snprintf(b.name, sizeof(b.name), "Attack Shark X68 HE");
+  b.check = sa_fnv1a(&b, offsetof(sa_block_t, check));
+  memset(ub_page, 0xFF, sizeof(ub_page));
+  memcpy(ub_page, &b, sizeof(b));
+}
+
+//--------------------------------------------------------------------+
+// Settings
+//--------------------------------------------------------------------+
+
+static eeconfig_t *ee(void) { return (eeconfig_t *)wl_cache; }
+static soul_settings_t *ss(void) {
+  return (soul_settings_t *)&wl_cache[SOUL_SETTINGS_OFFSET];
+}
+
+typedef struct {
+  const char *name;
+  uint8_t actuation, rt_down, rt_up;
+  bool continuous;
+  uint8_t flags; // SOUL_KEY_*
+  uint8_t it_speed, it_point, top_dz;
+  bool lowest; // Lowest point mode in the profile
+} settings_t;
+
+// Soul AT32's own defaults (keyboard config.h, eeconfig.c)
+static const settings_t set_default = {"defaults", 116, 11, 11, false,
+                                       SOUL_KEY_INTENT | SOUL_KEY_PRINT,
+                                       6, 8, 0, false};
+// What Auto optimise / Key Print writes for a keen player on the MAD68:
+// actuation just over the (MAD68's) rest wobble, Rapid Trigger 4 units
+// (0.06 mm) both ways, Intent Trigger at 0.1 mm and 3 units/ms
+static const settings_t set_owner = {"owner (RT 0.06 mm)", 12, 4, 4, true,
+                                     SOUL_KEY_INTENT | SOUL_KEY_PRINT,
+                                     3, 6, 0, false};
+// ... and Lowest point mode on in the profile
+static const settings_t set_owner_lp = {"owner + Lowest point", 12, 4, 4,
+                                        true, SOUL_KEY_INTENT | SOUL_KEY_PRINT,
+                                        3, 6, 0, true};
+
+static void apply(const settings_t *s) {
+  for (int p = 0; p < NUM_PROFILES; p++) {
+    for (int k = 0; k < NUM_KEYS; k++) {
+      actuation_t *a = &ee()->profiles[p].actuation_map[k];
+      a->actuation_point = s->actuation;
+      a->rt_down = s->rt_down;
+      a->rt_up = s->rt_up;
+      a->continuous = s->continuous;
+      soul_key_t *sk = &ss()->keys[p][k];
+      sk->flags = s->flags;
+      sk->it_speed = s->it_speed;
+      sk->it_point = s->it_point;
+      sk->top_dz = s->top_dz;
+      sk->bottom_dz = 0;
+      sk->it_lift = s->rt_up ? s->rt_up : 8;
+    }
+    ss()->lowest[p] = s->lowest ? 1 : 0;
+  }
+}
+
+//--------------------------------------------------------------------+
+// The board, the scan and the pipeline
+//--------------------------------------------------------------------+
+
+// The lights: LED current pulls every sensor down by led_counts x level
+// (0..1000 per mille), a rainbow drifts it slowly (period led_period_ms)
+static int led_counts, led_period_ms = 1500;
+static uint32_t led_on_at_ms = 0; // lights come on (from off) at this time
+
+static void led_update(void) {
+  if (!led_counts) {
+    fake_real.led = 0;
+    return;
+  }
+  const uint32_t ms = now_us / 1000;
+  if (ms < led_on_at_ms) {
+    fake_real.led = 0;
+    return;
+  }
+  // A triangle 50 %..100 % (the rainbow's colours mix, the current moves)
+  const uint32_t ph = ms % (uint32_t)led_period_ms;
+  const int half = led_period_ms / 2;
+  const int tri = (int)(ph < (uint32_t)half ? ph : (uint32_t)led_period_ms - ph);
+  fake_real.led = led_counts / 2 + led_counts * tri / (2 * half);
+}
+
+// One main loop pass: the scan, then the keys
+static void tick(void) {
+  led_update();
+  analog_task();
+  matrix_scan();
+}
+
+// Power-up as on the keyboard: settings, the scan, calibration
+static void boot(const settings_t *s, uint8_t settle10) {
+  ub_new(&board_ryrows);
+  key_sites();
+  write_blocks(settle10);
+  memset(wl_cache, 0xFF, sizeof(wl_cache));
+  eeconfig_init();
+  soul_init();
+  // What a commit leaves (sa_hw_after_commit): defaults, the finder's travel
+  eeconfig_reset();
+  const eeconfig_calibration_t cal = {4095, 700};
+  memcpy(&ee()->calibration, &cal, sizeof(cal));
+  soul_reset();
+  soul_init();
+  apply(s);
+  sa_test_reload();
+  CHECK(sa_block_state() == 1, "block running (%u)", sa_block_state());
+  led_update();
+  matrix_init();
+  bootloader_calls = 0;
+}
+
+
+//--------------------------------------------------------------------+
+// Fingers and what the PC would see
+//--------------------------------------------------------------------+
+
+// Each key's target travel (0..100 %) and how fast the finger moves there
+// (% per ms); keys nobody touches stay at 0
+static int target[NKEYS];
+static int speed_pct_ms[NKEYS];
+// A finger was on the key until then (ms): not a phantom
+static uint32_t touched_until_ms[NKEYS];
+
+typedef struct {
+  int phantoms;     // a key went down with no finger on it
+  int holds;        // ... and stayed down 150 ms or more
+  uint32_t longest; // ms
+  int worst_key;
+  int key_phantoms[NKEYS];
+  int meant;        // presses (to full travel) the fingers made
+  int missed;       // ... that never reached the PC
+  int dropped;      // a key let go while its finger held it down
+  int extra;        // presses the PC saw beyond those meant (chatter)
+  uint32_t lat_sum_us; // finger leaves the top -> pressed, summed
+  int lat_n;
+} result_t;
+
+static uint32_t down_since_us[NKEYS];
+static bool phantom_now[NKEYS];
+static bool was_down[NKEYS];
+static uint32_t press_start_us[NKEYS]; // 0 = no press under way
+static bool press_seen[NKEYS];
+
+static void fingers_step(uint32_t dt_us, result_t *r) {
+  const uint32_t ms = now_us / 1000;
+  for (int k = 0; k < NKEYS; k++) {
+    const int step = (int)((uint32_t)speed_pct_ms[k] * dt_us / 1000) + 1;
+    const int before = press[k];
+    if (press[k] < target[k])
+      press[k] = press[k] + step > target[k] ? target[k] : press[k] + step;
+    else if (press[k] > target[k])
+      press[k] = press[k] - step < target[k] ? target[k] : press[k] - step;
+    if (before == 0 && press[k] > 0 && target[k] == 100) {
+      // A press starts
+      if (press_start_us[k] && !press_seen[k])
+        r->missed++;
+      r->meant++;
+      press_start_us[k] = now_us;
+      press_seen[k] = false;
+    }
+    if (press[k] || target[k])
+      touched_until_ms[k] = ms + 100;
+  }
+}
+
+static void watch(result_t *r) {
+  const uint32_t ms = now_us / 1000;
+  for (int k = 0; k < NKEYS; k++) {
+    const bool down = key_matrix[k].is_pressed;
+    const bool untouched = press[k] == 0 && ms > touched_until_ms[k];
+    if (down && !was_down[k]) {
+      if (untouched) {
+        phantom_now[k] = true;
+        r->phantoms++;
+        r->key_phantoms[k]++;
+        if (getenv("HOLDS_DEBUG"))
+          printf("    t=%u ms phantom #%d rest %u filtered %u distance %u\n",
+                 ms, k, key_matrix[k].adc_rest_value,
+                 key_matrix[k].adc_filtered, key_matrix[k].distance);
+      } else if (press_start_us[k] && !press_seen[k]) {
+        press_seen[k] = true;
+        r->lat_sum_us += now_us - press_start_us[k];
+        r->lat_n++;
+      } else {
+        r->extra++;
+      }
+      down_since_us[k] = now_us;
+    }
+    if (!down && was_down[k]) {
+      if (target[k] == 100 && press[k] == 100)
+        r->dropped++;
+      if (phantom_now[k]) {
+        const uint32_t held = (now_us - down_since_us[k]) / 1000;
+        r->holds += held >= 150;
+        if (held > r->longest) {
+          r->longest = held;
+          r->worst_key = k;
+        }
+      }
+      phantom_now[k] = false;
+    }
+    was_down[k] = down;
+  }
+}
+
+static void watch_end(result_t *r) {
+  for (int k = 0; k < NKEYS; k++) {
+    if (phantom_now[k]) {
+      const uint32_t held = (now_us - down_since_us[k]) / 1000;
+      r->holds += held >= 150;
+      if (held > r->longest) {
+        r->longest = held;
+        r->worst_key = k;
+      }
+    }
+    if (press_start_us[k] && !press_seen[k])
+      r->missed++;
+  }
+}
+
+static void watch_start(result_t *r) {
+  memset(r, 0, sizeof(*r));
+  memset(phantom_now, 0, sizeof(phantom_now));
+  memset(press_start_us, 0, sizeof(press_start_us));
+  memset(press_seen, 0, sizeof(press_seen));
+  for (int k = 0; k < NKEYS; k++)
+    was_down[k] = key_matrix[k].is_pressed;
+}
+
+static void step(result_t *r) {
+  const uint32_t t0 = now_us;
+  tick();
+  fingers_step(now_us - t0, r);
+  watch(r);
+}
+
+static uint32_t prng;
+static uint32_t rnd(uint32_t n) {
+  prng = prng * 1103515245u + 12345u;
+  return (prng >> 8) % n;
+}
+
+// Fingers resting on keys (a little travel, never a press) while playing
+static int resting[8], nresting, rest_pct;
+
+// Play for `ms`: W held most of the time, A / D strafing, S now and then,
+// Space taps. Presses go down in ~5-8 ms and come up as fast. Everything
+// else is never touched. Then hands off for 400 ms.
+static void play(uint32_t ms, result_t *r) {
+  watch_start(r);
+  prng = 12345;
+  const uint32_t end = now_us / 1000 + ms;
+  uint32_t next_move = 0;
+  static const int keys[5] = {K_W, K_A, K_S, K_D, K_SPACE};
+  for (int i = 0; i < nresting; i++) {
+    target[resting[i]] = rest_pct;
+    speed_pct_ms[resting[i]] = 1;
+  }
+  while (now_us / 1000 < end) {
+    const uint32_t t = now_us / 1000;
+    if (t >= next_move) {
+      next_move = t + 80 + rnd(600);
+      const int k = keys[rnd(5)];
+      target[k] = target[k] == 100 ? 0 : 100;
+      speed_pct_ms[k] = 12 + (int)rnd(10);
+      if (k == K_SPACE && target[k])
+        next_move = t + 60; // a tap
+      // A and D: one at a time (strafing)
+      if (k == K_A && target[k])
+        target[K_D] = 0;
+      if (k == K_D && target[k])
+        target[K_A] = 0;
+    }
+    step(r);
+  }
+  for (int k = 0; k < NKEYS; k++)
+    target[k] = 0;
+  const uint32_t settle_end = now_us / 1000 + 400;
+  while (now_us / 1000 < settle_end)
+    step(r);
+  watch_end(r);
+}
+
+// Hands off for `ms`
+static void idle(uint32_t ms, result_t *r) {
+  watch_start(r);
+  const uint32_t end = now_us / 1000 + ms;
+  while (now_us / 1000 < end)
+    step(r);
+  watch_end(r);
+}
+
+static void report(const char *what, const result_t *r) {
+  printf("    %-6s %4d phantoms %3d held %5u ms", what, r->phantoms, r->holds,
+         r->longest);
+  if (r->phantoms)
+    printf(" (#%d)", r->worst_key);
+  if (r->meant)
+    printf(", %d presses: %d missed, %d dropped, %d extra, %.2f ms", r->meant,
+           r->missed, r->dropped, r->extra,
+           r->lat_n ? r->lat_sum_us / 1000.0 / r->lat_n : 0.0);
+  printf("\n");
+}
+
+//--------------------------------------------------------------------+
+// Cases
+//--------------------------------------------------------------------+
+
+typedef struct {
+  const char *name;
+  fake_real_t real;
+  int led;          // counts at full LED current (lit builds only)
+  uint32_t led_on;  // the lights come on (ms after power-up)
+  uint8_t settle10; // rows settle x 10 us as saved
+  int nrest;        // fingers resting on A S D F J K L ; at 4 %
+} case_t;
+
+static void run_case(const case_t *c, const settings_t *s, result_t *ri,
+                     result_t *rp) {
+  memset(&fake_real, 0, sizeof(fake_real));
+  memset(target, 0, sizeof(target));
+  memset(touched_until_ms, 0, sizeof(touched_until_ms));
+  fake_real = c->real;
+  led_counts = c->led;
+  led_on_at_ms = c->led_on;
+  static const int home[8] = {K_A, K_S, K_D, K_F, 37, 38, 39, 40};
+  nresting = c->nrest;
+  memcpy(resting, home, sizeof(home));
+  rest_pct = 4;
+  boot(s, c->settle10);
+  idle(3000, ri);
+  play(20000, rp);
+}
+
+#if defined(MATRIX_COMMON_MODE)
+#define LIT 1
+#else
+#define LIT 0
+#endif
+
+static const settings_t *const sets[] = {&set_default, &set_owner,
+                                         &set_owner_lp};
+
+static const case_t cases[] = {
+    {"ideal board", {0}, 0, 0, 20, 0},
+    {"noise sd 6", {.noise_sd = 6}, 0, 0, 20, 0},
+    {"noise sd 12", {.noise_sd = 12}, 0, 0, 20, 0},
+    {"ADC carry 20 %", {.carry_pct = 20}, 0, 0, 20, 0},
+    {"ADC carry 10 %, noise 4", {.carry_pct = 10, .noise_sd = 4}, 0, 0, 20, 0},
+    {"rows: tail 40 us, 200 us a row", {.tail_us = 40}, 0, 0, 20, 0},
+    // Short enough to pass the program's timing check at 50 us a row (rest
+    // readings within 2 %), long enough to carry a held key into the row
+    {"rows: tail 12 us, saved 50 us a row", {.tail_us = 12}, 0, 0, 5, 0},
+    {"sensors rest +-90 apart", {.spread = 150, .noise_sd = 3}, 0, 0, 20, 0},
+    {"travel 400, noise 6", {.travel = 400, .noise_sd = 6}, 0, 0, 20, 0},
+    {"fingers resting on 8 keys, noise 4", {.noise_sd = 4}, 0, 0, 20, 8},
+    {"LEDs 30..60 counts from power-up", {.noise_sd = 3}, 60, 0, 20, 0},
+    {"LEDs off at start, 60 counts at 1.5 s", {.noise_sd = 3}, 60, 1500, 20, 0},
+    {"all: carry 20, tail 40, noise 8, LEDs 40",
+     {.carry_pct = 20, .tail_us = 40, .noise_sd = 8}, 40, 0, 20, 4},
+};
+
+// A key held while the keyboard starts: pressed while held, let go when
+// the finger lets go, no other key down
+static void test_held_at_plug_in(const settings_t *s) {
+  memset(&fake_real, 0, sizeof(fake_real));
+  fake_real.noise_sd = 3;
+  fake_real.spread = 150;
+  led_counts = 0;
+  memset(target, 0, sizeof(target));
+  ub_new(&board_ryrows);
+  press[K_D] = 100;
+  // boot() starts from ub_new: hold D through it
+  key_sites();
+  write_blocks(20);
+  memset(wl_cache, 0xFF, sizeof(wl_cache));
+  eeconfig_init();
+  soul_init();
+  eeconfig_reset();
+  const eeconfig_calibration_t cal = {4095, 700};
+  memcpy(&ee()->calibration, &cal, sizeof(cal));
+  soul_reset();
+  soul_init();
+  apply(s);
+  sa_test_reload();
+  press[K_D] = 100;
+  matrix_init();
+  int others = 0;
+  bool d_down = false;
+  for (int i = 0; i < 500; i++) {
+    tick();
+    d_down |= key_matrix[K_D].is_pressed;
+    for (int k = 0; k < NKEYS; k++)
+      others += k != K_D && key_matrix[k].is_pressed;
+  }
+  CHECK(d_down, "%s: D held at plug-in reads pressed", s->name);
+  press[K_D] = 0;
+  for (int i = 0; i < 300; i++)
+    tick();
+  CHECK(!key_matrix[K_D].is_pressed, "%s: D let go", s->name);
+  for (int i = 0; i < 4000; i++) {
+    tick();
+    for (int k = 0; k < NKEYS; k++)
+      others += key_matrix[k].is_pressed;
+  }
+  CHECK(others == 0, "%s: %d key-scans down that nobody pressed", s->name,
+        others);
+}
+
+// Ten keys held down together for 2 s (a hand on the board): all stay down
+// (the common-mode correction counts only keys at rest)
+static void test_ten_held(const settings_t *s) {
+  memset(&fake_real, 0, sizeof(fake_real));
+  fake_real.noise_sd = 4;
+  led_counts = LIT ? 40 : 0;
+  led_on_at_ms = 0;
+  memset(target, 0, sizeof(target));
+  boot(s, 20);
+  static const int ten[10] = {K_Q, K_W, K_E, K_A, K_S, K_D, K_F, 45, 46, 47};
+  for (int i = 0; i < 10; i++)
+    press[ten[i]] = 100;
+  for (int i = 0; i < 100; i++)
+    tick();
+  int up = 0;
+  for (int i = 0; i < 1800; i++) {
+    tick();
+    for (int j = 0; j < 10; j++)
+      up += !key_matrix[ten[j]].is_pressed;
+  }
+  CHECK(up == 0, "%s: ten keys held: %d key-scans let go", s->name, up);
+}
+
+int main(int argc, char **argv) {
+  const bool verbose = argc > 1 && strcmp(argv[1], "-v") == 0;
+  printf("== Soul AT32 %s build on the pretend X68 HE\n",
+         LIT ? "lit (RongYuan / MadLions V2)" : "generic");
+  for (size_t si = 0; si < sizeof(sets) / sizeof(sets[0]); si++) {
+    const settings_t *s = sets[si];
+    printf("  settings: %s\n", s->name);
+    for (size_t ci = 0; ci < sizeof(cases) / sizeof(cases[0]); ci++) {
+      const case_t *c = &cases[ci];
+      if (c->led && !LIT)
+        continue; // the generic build has no lights: they stay dark
+      result_t ri, rp;
+      run_case(c, s, &ri, &rp);
+      if (verbose || ri.phantoms || rp.phantoms || rp.missed || rp.dropped) {
+        printf("   %s\n", c->name);
+        report("idle", &ri);
+        report("play", &rp);
+      }
+      CHECK(ri.phantoms == 0 && rp.phantoms == 0,
+            "%s, %s: %d + %d phantom presses (%d + %d held, longest %u ms)",
+            s->name, c->name, ri.phantoms, rp.phantoms, ri.holds, rp.holds,
+            ri.longest > rp.longest ? ri.longest : rp.longest);
+      CHECK(rp.missed == 0 && rp.dropped == 0,
+            "%s, %s: of %d presses %d missed, %d let go while held", s->name,
+            c->name, rp.meant, rp.missed, rp.dropped);
+      CHECK(bootloader_calls == 0, "Esc at rest taken as held at plug-in");
+    }
+    test_held_at_plug_in(s);
+    test_ten_held(s);
+  }
+  printf("%d checks, %d failed\n", checks, failures);
+  return failures ? 1 : 0;
+}

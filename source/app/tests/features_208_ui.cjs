@@ -212,7 +212,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await w.fill("#wgexe", "MyGame");
   await w.click("#wgaddbtn");
   ok(/mygame\.exe/.test(await text(w, "#watchbox")), "another program added by name");
-  const saved = await w.evaluate(() => JSON.parse(localStorage.getItem("soulhe-watch-v1")));
+  const saved = await w.evaluate(() => JSON.parse(localStorage.getItem("soulhe-kb-pretend-watch")));
   ok(saved.on && saved.rules[0].profile === 1 && saved.rules.some((r) => r.exe === "mygame.exe"), "choices kept on this PC");
   await w.uncheck("#wgon");
   await w.waitForFunction(() => window.__watch.at(-1) === false);

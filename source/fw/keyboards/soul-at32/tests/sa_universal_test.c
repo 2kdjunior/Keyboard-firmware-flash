@@ -18,6 +18,7 @@
  *      fw/keyboards/soul-at32/tests/sa_universal_test.c -o /tmp/sa_universal
  */
 #include "sa_universal_board.h"
+#include "sa_fake_leds.h"
 #include "soul_wiring.h"
 
 #include <stddef.h>
@@ -92,6 +93,61 @@ typedef struct {
   bool drive; // start the finder allowed to drive drive-tested pins
   uint8_t settle; // the settle the timing check should end on (0: 5)
 } expect_t;
+
+// 5b. Lights on PA10 (SCAN ops 13..19) next to the saved wiring: a test
+// frame, then a light block (keys 0..3 on LEDs 0..3). Refused when another
+// chip drives PA10 (2 / SL_E_DATA_DRIVE) or the wiring uses it (1 /
+// SL_E_WIRING); never contention, never a forbidden pin. Its drive checks
+// are not the finder's, so they are left out of the counts. true = lit.
+static bool light_up(const expect_t *e) {
+  const int dt = drive_tests, bf = brief_fights;
+  const uint8_t pa10 = SA_PIN(0, 10);
+  const bool wired = sa_wiring_has_pin(pa10);
+  req(0xDE, SL_SCAN_OP + 1, pa10, SA_NONE);
+  in[4] = 0, in[5] = 4, in[6] = 0, in[7] = 4, in[8] = 10, in[9] = 20,
+  in[10] = 30, in[11] = SL_ORDER_GRB;
+  CHECK(cmd(), "light test answered");
+  const uint8_t test = out[1];
+  CHECK(wired ? test == 1 : test == 0 || test == 2, "light test (%u)", test);
+  if (test == 0)
+    CHECK(led_n == 4 && led_rgb[3][0] == 10 && led_rgb[3][2] == 30 &&
+              led_faults == 0 && sl_pin_owned(pa10) && !sw_hw_pin_usable(pa10),
+          "test frame on the chain (%d LEDs, %d faults)", led_n, led_faults);
+  req(0xDE, SL_SCAN_OP + 2, 0, 0);
+  CHECK(cmd() && out[1] == 0, "light off");
+  static sl_block_t lb;
+  memset(&lb, 0, sizeof(lb));
+  memcpy(lb.magic, SL_MAGIC, 4);
+  lb.version = SL_VERSION;
+  lb.data_pin = pa10;
+  lb.power_pin = SA_NONE;
+  lb.count = 4;
+  lb.max_brightness = 80;
+  memset(lb.key_led, SA_NONE, sizeof(lb.key_led));
+  for (uint8_t i = 0; i < 4; i++) {
+    lb.key_led[i] = i;
+    lb.point[i][0] = (uint8_t)(i * 60);
+    lb.point[i][1] = 32;
+  }
+  lb.check = sa_fnv1a(&lb, offsetof(sl_block_t, check));
+  for (uint32_t off = 0; off < sizeof(lb); off += 56) {
+    const uint32_t n = sizeof(lb) - off < 56 ? sizeof(lb) - off : 56;
+    req(0xDE, SL_SCAN_OP + 3, (uint8_t)off, (uint8_t)(off >> 8));
+    in[4] = (uint8_t)n;
+    memcpy(&in[5], (const uint8_t *)&lb + off, n);
+    CHECK(cmd(), "light stage at %u", off);
+  }
+  req(0xDE, SL_SCAN_OP + 4, 0, 0);
+  CHECK(cmd(), "light commit answered");
+  const uint8_t r = out[1];
+  CHECK(r == (wired ? SL_E_WIRING : test == 0 ? SL_OK : SL_E_DATA_DRIVE),
+        "light commit (%u, test %u)", r, test);
+  printf("  lights on PA10: test %u, commit %u\n", test, r);
+  drive_tests = dt;
+  brief_fights = bf;
+  (void)e;
+  return r == SL_OK;
+}
 
 static void run(const expect_t *e) {
   const board_t *b = ub_board(e->name);
@@ -243,13 +299,25 @@ static void run(const expect_t *e) {
   CHECK(cmd() && out[1] == 0 && ub_commits == 1, "commit (%u %u)", out[1],
         out[2]);
 
+  const bool lit = light_up(e);
+
   // 6. Power cycles: every key reads (a counter without reset comes up at
   // a random step and locks on)
   for (int cycle = 0; cycle < 3; cycle++) {
     ub_power_cycle();
     sa_test_reload();
+    const int dt = drive_tests, bf = brief_fights, frames = led_frames;
+    sl_init();
+    drive_tests = dt;
+    brief_fights = bf;
     CHECK(sa_block_state() == 1, "cycle %d: running (state %u)", cycle,
           sa_block_state());
+    if (lit) {
+      req(0xDE, SL_SCAN_OP, 0, 0);
+      CHECK(cmd() && out[10] == SL_ST_LIT && led_frames == frames + 1 &&
+                sl_pin_owned(SA_PIN(0, 10)) && !sw_hw_pin_usable(SA_PIN(0, 10)),
+            "cycle %d: lit (state %u reason %u)", cycle, out[10], out[11]);
+    }
     if (sa_block_state() != 1)
       return;
     // Nobody types in the first 30 ms (rysettle's sensors settle in ~20)
@@ -283,6 +351,11 @@ static void run(const expect_t *e) {
     for (int k = cycle; k < nkeys; k += 5) {
       press[k] = 100;
       analog_task();
+      // The lights follow the keys between scans (keys 0..3 on LEDs 0..3)
+      if (lit) {
+        rgb_driver_set((uint8_t)(k & 3), 255, 0, 0);
+        rgb_driver_flush();
+      }
       press[k] = 0;
       if (analog_read((uint8_t)k) < rest[k] + 250)
         wrong++;
@@ -292,6 +365,10 @@ static void run(const expect_t *e) {
     }
     analog_task();
     CHECK(wrong == 0, "cycle %d: %d keys wrong", cycle, wrong);
+    if (lit)
+      CHECK(led_faults == 0 && led_n == 4 && led_rgb[cycle & 3][0] == 80,
+            "cycle %d: chain (%d faults, %d LEDs, red %u: the ceiling 80)",
+            cycle, led_faults, led_n, led_rgb[cycle & 3][0]);
   }
   CHECK(contention == 0, "never drove a driven pin (%d)", contention);
   CHECK(forbidden == 0, "never touched a forbidden pin (%d)", forbidden);
@@ -331,6 +408,25 @@ static void drive1(uint8_t pin, uint8_t level) {
   in[4] = 4, in[5] = 1, in[6] = pin, in[10] = level, in[11] = 1, in[12] = 9;
   memcpy(&in[13], ch, 9);
   CHECK(cmd(), "op 10 answered");
+}
+
+// INFO [40..43] on a board whose USB-C goes to the high-speed pair (the
+// Attack Shark X68 HE's: PA11 / PA12 free): high speed, 8000 Hz
+static void test_polling_info(void) {
+  printf("== polling rate (INFO 40..43)\n");
+  ub_new(ub_board("ryrows"));
+  analog_init();
+  req(0xD8, 0, 0, 0);
+  CHECK(cmd() && out[3] == SA_USB_HS && out[40] == 2 && out[41] == 8 &&
+            (out[42] | out[43] << 8) == 930,
+        "info: high speed, 8000 Hz, 930 key reads a second (%u %u %u %u)",
+        out[3], out[40], out[41], out[42] | out[43] << 8);
+  ub_new(ub_board("ry"));
+  analog_init();
+  req(0xD8, 0, 0, 0);
+  CHECK(cmd() && out[3] == SA_USB_FS && out[40] == 1 && out[41] == 1,
+        "info: a full-speed board says 1000 Hz (%u %u %u)", out[3], out[40],
+        out[41]);
 }
 
 static void test_diag(void) {
@@ -430,6 +526,7 @@ int main(void) {
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     run(&cases[i]);
   test_diag();
+  test_polling_info();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

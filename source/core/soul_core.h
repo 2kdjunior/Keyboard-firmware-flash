@@ -394,6 +394,15 @@ typedef struct {
   int32_t peak_down;
   int32_t peak_up;
   uint32_t stroke_start_us;
+  // Where the reading sits at rest: 0, or above it when the sensor reads a
+  // little pressed at rest (a rest the matrix has not got right yet). The gate
+  // and the wobble are measured from here. It follows the travel down at once,
+  // and up only when a movement that ends no lower settles (KP_REST_STILL_US).
+  uint8_t rest_level;
+  // Lowest travel since the stroke last went deeper, and when the stroke last
+  // went deeper or lower than that (it has settled when that is a while ago)
+  uint8_t trough;
+  uint32_t moved_us;
   soul_speed_t speed;
   // Intent Trigger, learned together: presses that fired at the intent point,
   // and of those the ones whose stroke stayed shallow (likely not meant)
@@ -487,6 +496,24 @@ uint8_t kp_pair_socd(const kp_pair_t *p);
 // after the key has stayed under it this long
 #define KP_WOBBLE_MAX 20
 #define KP_WOBBLE_US 50000u
+// Rest movement (sensor noise, a resting finger): a movement that never
+// fires and stays under KP_REST_MOVE_MAX (about 0.6 mm), and at most
+// 2 x KP_REST_MARGIN past the wobble learned so far, moves the wobble towards
+// it, KP_WOBBLE_STEP at a time: noise, which comes again and again, is
+// soon learned; a one-off brush barely moves it. When it went at most
+// KP_REST_MARGIN past the wobble it had, it is no stroke.
+#define KP_REST_MARGIN 10
+// Nor is one no deeper than this (about 0.25 mm), however small the wobble
+// learned so far: the first ripples of a noisy sensor
+#define KP_REST_FLOOR 16
+#define KP_REST_MOVE_MAX 40
+#define KP_WOBBLE_STEP 2
+// A movement that is not held down and has gone neither deeper nor lower for
+// this long has settled: its lowest point is the new rest level (a sensor
+// whose rest reading sits above the gate would otherwise hold one endless
+// stroke, and every press after it would vanish into it). A press that fired
+// counts as a stroke all the same.
+#define KP_REST_STILL_US 250000u
 
 void kp_init(key_print_t *kp);
 void kp_start(key_print_t *kp, uint32_t now_us);

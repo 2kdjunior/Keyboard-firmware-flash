@@ -219,7 +219,8 @@ void soul_nuphy_leds_off(void) {
 }
 #endif
 
-// Erase Soul's own pages: the wiring block and the settings (wear-leveling).
+// Erase Soul's own pages: the wiring block and the settings (wear-leveling),
+// and the light page after them.
 // Used on the way back to the stock firmware, which keeps its own settings in
 // that area on some boards.
 static void soul_erase_own_pages(void) {
@@ -229,6 +230,12 @@ static void soul_erase_own_pages(void) {
     soul_wdt_feed();
     flash_erase(s);
   }
+#if defined(SOUL_LIGHT)
+  // The light page, right after the settings
+  extern const uint8_t _sl_page[];
+  soul_wdt_feed();
+  flash_erase(((uint32_t)_sl_page - FLASH_BASE) / FLASH_SECTOR_SIZE);
+#endif
 }
 
 static bool soul_bpr_ok;

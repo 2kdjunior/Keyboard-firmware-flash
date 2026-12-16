@@ -20,6 +20,13 @@ The chip is modelled only as far as start-up polls it (AT32F405 CRM ready
 bits, flash erase/program, WDT, battery-domain registers, OTG reset, DWT).
 No interrupts run, so a run stops where the firmware starts reading keys
 (analog_init): clocks, USB, the watchdog and the settings are set up by then.
+
+Lighting (src/soul_light.c, SCAN ops 13..19): PA10's input register follows
+its mode as a pin with nothing on it would (output: its level; pull-up /
+pull-down: that level), and DMA1 channel 1 hands each frame over the moment
+it is started (the bytes as SPI2 would shift them out, the SPI2 / DMA /
+DMAMUX / PA10 settings at that moment), then reports it done. SPI2's timing
+itself is not modelled (only its settings are read).
 """
 import struct
 import subprocess
@@ -68,13 +75,20 @@ ORIGIN = APP - (0x200 if APP == 0x08005200 else 0)
 RY = APP == 0x08005200
 SA_PAGE = SYMS["_sa_page"]
 SW_PAGE = SYMS["_sw_page"]           # the universal finder's SOULWIRE page
+SL_PAGE = SYMS.get("_sl_page", 0)    # the light page (0: none in this build)
+GPIOA, SPI2, DMA1 = 0x40020000, 0x40003800, 0x40026000
+DMA1_CH1, DMAMUX_CH1, DMA1_MUXSEL = DMA1 + 8, DMA1 + 0x104, DMA1 + 0x100
 
 
 class Chip:
-    def __init__(self, image=IMAGE, regs=None, protect_box=False):
+    def __init__(self, image=IMAGE, regs=None, protect_box=False, pa10=False, flash_extra=None):
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         self.flash = bytearray(b"\xff" * FLASH_SIZE)
         self.flash[ORIGIN - FLASH:ORIGIN - FLASH + len(image)] = image
+        for a, data in (flash_extra or {}).items():
+            self.flash[a - FLASH:a - FLASH + len(data)] = data
+        self.pa10 = pa10
+        self.frames = []
         if RY:
             self.flash[RY_BOX - FLASH - 0x800:RY_BOX - FLASH] = b"\x00" * 0x800  # bootloader tail
         self.protect_box = protect_box
@@ -136,6 +150,13 @@ class Chip:
             self.shadow[a & ~3] = (v + 0x1000) & 0xFFFFFFFF  # DWT_CYCCNT
         elif a & ~3 == FL_STS:
             v &= ~1                                          # never busy
+        elif self.pa10 and a & ~3 == GPIOA + 0x10:
+            # PA10 with nothing on it: an output reads its level, an input its
+            # pull (floating reads 0), SPI2's line rests low
+            mode = (self.shadow.get(GPIOA, 0) >> 20) & 3
+            pull = (self.shadow.get(GPIOA + 0xC, 0) >> 20) & 3
+            lv = (self.shadow.get(GPIOA + 0x14, 0) >> 10) & 1 if mode == 1 else int(mode == 0 and pull == 1)
+            v = (v & ~(1 << 10)) | (lv << 10)
         return (v >> (8 * (a & 3))) & ((1 << (8 * sz)) - 1)
 
     def _wr(self, off, sz, v, base):
@@ -156,6 +177,26 @@ class Chip:
                 new &= ~0x40
         if word == FL_STS:
             new = self.shadow.get(word, 0) & ~new            # write 1 to clear
+        if self.pa10 and word in (GPIOA + 0x18, GPIOA + 0x28):
+            odt = self.shadow.get(GPIOA + 0x14, 0)
+            if word == GPIOA + 0x18:                         # scr: set low half, clear high half
+                odt = (odt | (new & 0xFFFF)) & ~(new >> 16)
+            else:                                            # clr
+                odt &= ~(new & 0xFFFF)
+            self.shadow[GPIOA + 0x14] = odt
+            new = 0
+        if word == DMA1 + 4:                                 # DMA1 clr: write 1 to clear sts
+            self.shadow[DMA1] = self.shadow.get(DMA1, 0) & ~new
+        if word == DMA1_CH1 and new & 1 and not self.shadow.get(word, 0) & 1:
+            sh = self.shadow
+            n = sh.get(DMA1_CH1 + 4, 0)
+            self.frames.append({
+                "bytes": bytes(self.uc.mem_read(sh.get(DMA1_CH1 + 0xC, 0), n)) if n else b"",
+                "ctrl": new, "paddr": sh.get(DMA1_CH1 + 8, 0),
+                "reqsel": sh.get(DMAMUX_CH1, 0) & 0x7F, "muxsel": sh.get(DMA1_MUXSEL, 0),
+                "spi1": sh.get(SPI2, 0), "spi2": sh.get(SPI2 + 4, 0),
+                "cfgr": (sh.get(GPIOA, 0) >> 20) & 3, "mux": (sh.get(GPIOA + 0x24, 0) >> 8) & 0xF})
+            sh[DMA1] = sh.get(DMA1, 0) | 3                   # done at once (gf1, fdtf1)
         if word == AIRCR and new >> 16 == 0x05FA and new & 4:
             self.reset = True
             self.uc.emu_stop()
@@ -190,7 +231,7 @@ class Chip:
 
     def call(self, name, *args, count=30_000_000):
         uc = self.uc
-        for r, v in zip((UC_ARM_REG_R0, UC_ARM_REG_R0 + 1, UC_ARM_REG_R0 + 2), args):
+        for r, v in zip((UC_ARM_REG_R0, UC_ARM_REG_R0 + 1, UC_ARM_REG_R0 + 2, UC_ARM_REG_R0 + 3), args):
             uc.reg_write(r, v)
         ret = FLASH + FLASH_SIZE - 0x10                     # erased flash, never run
         uc.reg_write(UC_ARM_REG_LR, ret | 1)
@@ -201,6 +242,9 @@ class Chip:
         except Exception as e:  # noqa: BLE001
             print("  stopped:", e, hex(uc.reg_read(UC_ARM_REG_PC)))
         return uc.reg_read(UC_ARM_REG_R0)
+
+    def rd(self, a, n):
+        return bytes(self.uc.mem_read(a, n))
 
     def r32(self, a):
         if a < FLASH + 0x5000 and a >= FLASH:
@@ -312,6 +356,8 @@ ok(n.reset and n.updater_requested(), "LEAVE 1 -> updater")
 ok(erased and erased[0] == SA_PAGE and all(p >= SA_PAGE for p in erased),
    f"LEAVE 1 erases only Soul's pages ({[hex(p) for p in erased[:2]]}..)")
 ok(SW_PAGE in erased, f"LEAVE 1 erases the SOULWIRE page too ({SW_PAGE:#x})")
+if SL_PAGE:
+    ok(SL_PAGE in erased, f"LEAVE 1 erases the light page too ({SL_PAGE:#x})")
 if RY:
     ok(all(p < 0x08032000 for p in erased), "RongYuan key calibration (0x08032000) untouched")
 else:
@@ -354,6 +400,152 @@ if RY:
     ok(ORIGIN + len(IMAGE) <= 0x08028000, "fits the area RongYuan's updater erases")
 else:
     ok(ORIGIN == 0x08010000 and ORIGIN + len(IMAGE) <= SA_PAGE, "MadLions V2 app slot")
+
+# 7b. Lighting (src/soul_light.c): the light page, the SPI2 / DMA output on
+# PA10, and the light block surviving a restart
+if SL_PAGE:
+    FLASH_END = FLASH + SYMS["FLASH_SIZE"]
+    LIN, LOUT = 0x2001F000, 0x2001F100              # past the chip's 96 KB: free in the model
+    ok(SL_PAGE == FLASH_END and SL_PAGE > SW_PAGE,
+       f"light page {SL_PAGE:#x} right after the settings ({FLASH_END:#x})")
+    if RY:
+        ok(SL_PAGE >= 0x08028000 and SL_PAGE + 0x800 <= 0x08032000,
+           "RongYuan: light page past the updater's erase area, below the key calibration")
+    else:
+        ok(SL_PAGE + 0x800 <= 0x0803C000, "MadLions: light page below the stock settings")
+
+    def fnv(d):
+        h = 2166136261
+        for x in d:
+            h = ((h ^ x) * 16777619) & 0xFFFFFFFF
+        return h
+
+    def lcmd(n, op, payload=b""):
+        n.uc.mem_write(LIN, (bytes([0xDE, 13 + op]) + payload).ljust(64, b"\0"))
+        n.uc.mem_write(LOUT, bytes(64))
+        handled = n.call("sl_command", op, LIN, LOUT)
+        return handled & 0xFF, n.rd(LOUT, 64)
+
+    def leds(f):
+        """A frame as a GRB chain shows it: [(r, g, b)], bad bytes, tail"""
+        b, out, bad, i = f["bytes"], [], 0, 0
+        while i + 24 <= len(b) and b[i] != 0:
+            c = [0, 0, 0]
+            for j in range(24):
+                bad += b[i + j] not in (0xC0, 0xF0)
+                c[j // 8] = c[j // 8] << 1 | (b[i + j] == 0xF0)
+            out.append((c[1], c[0], c[2]))
+            i += 24
+        tail = b[i:]
+        return out, bad + sum(x != 0 for x in tail), len(tail)
+
+    def spi_ok(f):
+        s1, s2 = f["spi1"], f["spi2"]
+        return (s1 & (1 << 2) and (s1 >> 3) & 7 == 3 and s1 & (1 << 6) and s1 & (1 << 15) and s1 & (1 << 14)
+                and not s1 & (1 << 11) and not s1 & (1 << 7) and s2 & 2 and not s2 & (3 << 8))
+
+    def dma_ok(f):
+        c = f["ctrl"]
+        return (f["paddr"] == SPI2 + 0xC and f["reqsel"] == 0x0D and f["muxsel"] & 1 and c & (1 << 4)
+                and c & (1 << 7) and not c & (1 << 6) and not c & (0xF << 8))
+
+    def lit_chip(**kw):
+        n = Chip(pa10=True, **kw)
+        n.stop_at(RUNNING)
+        n.boot()
+        assert n.stopped_at == RUNNING
+        n.log.clear()
+        n.uc.reg_write(UC_ARM_REG_SP, n.uc.reg_read(UC_ARM_REG_SP) - 64)
+        return n
+
+    n = lit_chip()
+    h, o = lcmd(n, 0)
+    ok(h and o[1] == 1 and o[2] == 128 and o[3] == 0 and o[10] == 0 and o[12] | o[13] << 8 == 509,
+       f"light info: page, 128 LEDs, no block ({list(o[:14])})")
+    # A test frame: 3 LEDs asked for 200, 0, 0 -> capped at 64
+    h, o = lcmd(n, 1, bytes([10, 255, 0, 3, 0, 3, 200, 0, 0, 0]))
+    f = n.frames[-1] if n.frames else None
+    got = leds(f) if f else ([], 0, 0)
+    ok(h and o[1] == 0 and len(n.frames) == 1 and got[0] == [(64, 0, 0)] * 3 and got[1] == 0 and got[2] == 256,
+       f"test frame: 3 LEDs red 64 (the cap), 256-byte latch ({o[1]}, {got})")
+    ok(f and spi_ok(f), f"SPI2: master, sending only, /16, 8 bits MSB first, DMA ({f and hex(f['spi1'])} {f and hex(f['spi2'])})")
+    ok(f and dma_ok(f), f"DMA1 ch1: bytes memory -> SPI2 data, DMAMUX SPI2_TX ({f and hex(f['ctrl'])} {f and hex(f['paddr'])})")
+    ok(f and f["cfgr"] == 2 and f["mux"] == 5, "PA10 on SPI2 (mux 5) while it sends")
+    ok(not any(e[0] in ("erase", "program") for e in n.log), "a test frame writes no flash")
+    h, o = lcmd(n, 2)
+    got = leds(n.frames[-1])
+    ok(h and o[1] == 0 and got[0] == [(0, 0, 0)] * 3, "off: the test LEDs go dark")
+    ok((n.shadow.get(GPIOA, 0) >> 20) & 3 == 0 and (n.shadow.get(GPIOA + 0xC, 0) >> 20) & 3 == 2,
+       "then PA10 rests as an input with the weak pull-down")
+    # Commit a light block: 4 LEDs, keys 0..3, ceiling 100
+    blk = b"SLIT" + bytes([1, 10, 255, 0, 0, 4, 100]) + bytes([0, 1, 2, 3] + [255] * 106)
+    blk += b"".join(bytes([i * 60, 32]) for i in range(4)) + bytes(2 * 124) + bytes(128)
+    blk += struct.pack("<I", fnv(blk))
+    ok(len(blk) == 509, "light block 509 bytes")
+    for off in range(0, len(blk), 56):
+        part = blk[off:off + 56]
+        h, o = lcmd(n, 3, struct.pack("<H", off) + bytes([len(part)]) + part)
+        assert h, off
+    n.log.clear()
+    h, o = lcmd(n, 4)
+    erased = {e[1] for e in n.log if e[0] == "erase"}
+    progs = [e[1] for e in n.log if e[0] in ("program", "bad-write")]
+    ok(h and o[1] == 0, f"light commit ({o[1]})")
+    ok(erased == {SL_PAGE} and progs and all(SL_PAGE <= a < SL_PAGE + 0x800 for a in progs)
+       and not any(e[0] == "bad-write" for e in n.log),
+       f"commit erases and writes only the light page ({[hex(p) for p in erased]})")
+    ok(n.rd(SL_PAGE, len(blk)) == blk, "the light page holds the block")
+    h, o = lcmd(n, 0)
+    ok(o[3] == 1 and o[4:10] == bytes([10, 255, 0, 4, 0, 100]) and o[10] == 1, f"info: lit from the block ({list(o[:12])})")
+    nf = len(n.frames)
+    n.call("rgb_driver_set", 1, 255, 0, 0)
+    n.call("rgb_driver_flush")
+    got = leds(n.frames[-1]) if len(n.frames) > nf else ([], 1, 0)
+    ok(len(n.frames) == nf + 1 and got[0] == [(0, 0, 0), (100, 0, 0), (0, 0, 0), (0, 0, 0)] and got[1] == 0,
+       f"the effects' colour, capped at the block's 100, GRB on the wire ({got[0]})")
+    wire = n.frames[-1]["bytes"][24:48]
+    ok(wire[:8] == b"\xc0" * 8 and wire[8:10] == b"\xc0\xf0" and wire[16:] == b"\xc0" * 8,
+       "LED 1 on the wire: green 0, red 100 (0b01100100), blue 0")
+    n.call("rgb_driver_flush")
+    ok(len(n.frames) == nf + 1, "nothing changed: no frame")
+    # The block survives a restart (it sits past what the updater erases):
+    # PA10 free -> lit at the first rgb_task, one dark frame of 4 LEDs
+    n = lit_chip(flash_extra={SL_PAGE: blk})
+    n.call("rgb_driver_init")
+    h, o = lcmd(n, 0)
+    got = leds(n.frames[-1]) if n.frames else ([], 0, 0)
+    ok(o[10] == 1 and len(n.frames) == 1 and got[0] == [(0, 0, 0)] * 4 and n.frames[0]["mux"] == 5,
+       f"restart: lit from the saved block, one dark frame ({o[10]}, {len(n.frames)})")
+    # ... PA10 held low by something stronger: never used, never driven again
+    n = Chip(flash_extra={SL_PAGE: blk})
+    n.stop_at(RUNNING)
+    n.boot()
+    n.uc.reg_write(UC_ARM_REG_SP, n.uc.reg_read(UC_ARM_REG_SP) - 64)
+    n.call("rgb_driver_init")
+    h, o = lcmd(n, 0)
+    ok(o[10] == 3 and o[11] == 9 and not n.frames and (n.shadow.get(GPIOA, 0) >> 20) & 3 == 0,
+       f"restart, PA10 held: block not used, PA10 left an input ({o[10]} {o[11]})")
+    # Forget: the page erased, dark
+    n = lit_chip(flash_extra={SL_PAGE: blk})
+    n.call("rgb_driver_init")
+    n.log.clear()
+    h, o = lcmd(n, 6)
+    erased = {e[1] for e in n.log if e[0] == "erase"}
+    ok(h and o[1] == 0 and erased == {SL_PAGE} and leds(n.frames[-1])[0] == [(0, 0, 0)] * 4,
+       f"forget: dark, only the light page erased ({o[1]})")
+    h, o = lcmd(n, 0)
+    ok(o[3] == 0 and o[10] == 0, "forget: no block")
+    # The flash guard lets the light page through, not the page above it
+    n = again()
+    sl_index = (SL_PAGE - FLASH) // 0x800
+    ok(n.call("flash_erase", sl_index) == 1, "the light page can be erased")
+    ok(n.call("flash_erase", sl_index + 1) == 0,
+       f"the page above it ({SL_PAGE + 0x800:#x}: {'key calibration' if RY else 'stock settings'}) refused")
+    ok({e[1] for e in n.log if e[0] == "erase"} == {SL_PAGE}, "only the light page erased")
+    h, o = lcmd(n, 7)
+    ok(not h, "op 20 refused")
+else:
+    ok(True, "no light page in this build")
 
 # 8. The USB port (board.c board_pick_usb / board_usb_watch)
 GPIOA_IDT, GPIOB_IDT = 0x40020010, 0x40020410
@@ -506,6 +698,98 @@ else:
     loop_at(n, 0)
     ok(not loop_at(n, 3000) and not loop_at(n, 60_000), "MadLions V2 never swaps ports")
     ok(n.rescue()[1] == 1, "MadLions V2: strike counting as before")
+
+# 9. The polling rate (include/usb_poll.h, usb_descriptors.c, commands.c):
+# the HID endpoints' bInterval from the saved options and the link speed, the
+# INFO bytes [40..43], and a new rate going out through a USB reconnect with
+# no reset
+NUM_KEYS = 110
+OTG2_DCTL, SDIS = 0x40040000 + 0x804, 1 << 1
+SPEED_FULL, SPEED_HIGH = 0, 2
+n = start(PC_ON_HS)
+ok(n.stopped_at == RUNNING and port(n) == SA_USB_HS and otg(n) == "HS", f"polling: on the high-speed core ({otg(n)})")
+ee = n.r32(SYMS["eeconfig"])
+ok(struct.unpack("<H", n.rd(ee + 4, 2))[0] == 0x010D, "polling: settings found in RAM")
+OPT = ee + 4 + 2 + 4 + 2 * NUM_KEYS                     # eeconfig_t.options
+
+
+def opts(n):
+    return struct.unpack("<H", n.rd(OPT, 2))[0]
+
+
+ok(opts(n) & 0x3004 == 0x0004, f"polling: default 8000 Hz (fast on, none slower: {opts(n):#06x})")
+
+
+def intervals(n, cb):
+    a = n.call(cb, 0)
+    d = n.rd(a, 9)
+    total = d[2] | d[3] << 8
+    d = n.rd(a, total)
+    out, i = [], 0
+    while i < total and d[i]:
+        if d[i + 1] == 5:                               # endpoint descriptor
+            out.append(d[i + 6])
+        i += d[i]
+    return out
+
+
+def set_speed(n, speed):
+    n.uc.mem_write(SYMS["_usbd_dev"] + 2, bytes([speed]))
+
+
+SCRATCH = SYMS["in_buf"] + 32                           # 4 bytes nobody uses here
+base = opts(n) & ~0x3004
+for fast, slower, hs_iv, khz in ((1, 0, 1, 8), (1, 1, 2, 4), (1, 2, 3, 2), (1, 3, 4, 1), (0, 0, 4, 1), (0, 3, 4, 1)):
+    n.uc.mem_write(OPT, struct.pack("<H", base | fast << 2 | slower << 12))
+    set_speed(n, SPEED_HIGH)
+    iv = intervals(n, "tud_descriptor_configuration_cb")
+    ok(len(iv) >= 4 and set(iv) == {hs_iv}, f"polling: high speed, fast={fast} slower={slower}: bInterval {iv} (want {hs_iv}, {khz * 1000} Hz)")
+    ok(set(intervals(n, "tud_descriptor_other_speed_configuration_cb")) == {1}, "polling: its full-speed twin stays at 1 (1000 Hz)")
+    n.call("sa_hw_usb_rate", SCRATCH)
+    r = n.rd(SCRATCH, 2)
+    ok(r[0] == 2 and r[1] == khz, f"polling: INFO says high speed, {khz} kHz ({list(r)})")
+    set_speed(n, SPEED_FULL)
+    iv = intervals(n, "tud_descriptor_configuration_cb")
+    ok(set(iv) == {1}, f"polling: full speed, fast={fast} slower={slower}: bInterval {iv} (1 ms frames: 1000 Hz)")
+    n.call("sa_hw_usb_rate", SCRATCH)
+    r = n.rd(SCRATCH, 2)
+    ok(r[0] == 1 and r[1] == 1, f"polling: INFO says full speed, 1 kHz ({list(r)})")
+set_speed(n, SPEED_HIGH)
+
+
+def set_options(n, raw):
+    """COMMAND_SET_OPTIONS (10) through the command handler"""
+    n.uc.mem_write(SYMS["in_buf"], bytes([10, raw & 255, raw >> 8]) + bytes(61))
+    n.call("command_process")
+    return n.rd(SYMS["out_buf"], 1)[0] == 10
+
+
+def reconnect_at(n, ms):
+    n.uc.mem_write(SYMS["command_response_pending"], b"\x00")   # the reply went out
+    n.uc.mem_write(SYMS["counter"], struct.pack("<I", ms))
+    n.log.clear()
+    n.call("command_task")
+    return bool(n.shadow.get(OTG2_DCTL, 0) & SDIS)
+
+
+n.uc.mem_write(OPT, struct.pack("<H", base | 1 << 2))
+n.uc.mem_write(SYMS["_usbd_rhport"], b"\x01")             # as tud_init(1) leaves it
+n.shadow[OTG2_DCTL] = 0
+before = opts(n)
+ok(set_options(n, before | 2 << 12) and opts(n) == before | 2 << 12, f"polling: 2000 Hz saved through the command ({opts(n):#06x})")
+ok(n.rd(SYMS["command_reconnect"], 1)[0] == 1, "polling: a reconnect is due once the reply is out")
+ok(not reconnect_at(n, 5000), "polling: still on the bus as the reply goes out")
+ok(not reconnect_at(n, 5010), "polling: ... and 10 ms later (the PC takes the reply)")
+ok(reconnect_at(n, 5035), "polling: off the bus 30 ms after the reply")
+ok(reconnect_at(n, 5100), "polling: ... still off at 100 ms")
+ok(not reconnect_at(n, 5130) and n.rd(SYMS["command_reconnect"], 1)[0] == 0, "polling: back on the bus at 130 ms, done")
+ok(not n.reset and not n.updater_requested(), "polling: no reset and no updater request for the reconnect")
+ok(not reconnect_at(n, 9000), "polling: stays on the bus after that")
+ok(set_options(n, opts(n) | 1 << 3) and n.rd(SYMS["command_reconnect"], 1)[0] == 0, "polling: another option (WASD swap) changes no rate: no reconnect")
+ok(set_options(n, opts(n)) and n.rd(SYMS["command_reconnect"], 1)[0] == 0, "polling: the same rate again: no reconnect")
+ok(set_options(n, opts(n) & ~0x3004) and n.rd(SYMS["command_reconnect"], 1)[0] == 1, "polling: 1000 Hz (fast off): reconnect")
+set_speed(n, SPEED_HIGH)
+ok(set(intervals(n, "tud_descriptor_configuration_cb")) == {4}, "polling: ... and the descriptors ask for 1 ms")
 
 print(f"{name}: {checks} checks, {fails} failed")
 sys.exit(1 if fails else 0)

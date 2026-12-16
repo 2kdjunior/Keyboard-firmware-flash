@@ -17,8 +17,10 @@
  * touching a USB / SWD / crystal pin.
  */
 #include "sa_fake_board.h"
+#include "sa_fake_leds.h"
 #include "soul_vendor.h"
 #include "soul_wiring.h"
+#include "usb_poll.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -32,6 +34,7 @@ void analog_init(void);
 void analog_task(void);
 uint16_t analog_read(uint8_t key);
 void sa_test_reload(void);
+void sa_test_task(void);
 
 int failures, checks;
 #define CHECK(cond, ...)                                                       \
@@ -693,6 +696,16 @@ static int check_file(const char *path, const char *wire) {
   sa_block_t b;
   const size_t n = fread(&b, 1, sizeof(b), f);
   fclose(f);
+  if (n >= 4 && memcmp(&b, SL_MAGIC, 4) == 0) {
+    // A light block (include/soul_light.h)
+    sl_block_t l;
+    memset(&l, 0, sizeof(l));
+    memcpy(&l, &b, n < sizeof(l) ? n : sizeof(l));
+    const uint8_t r = n == sizeof(l) ? sl_block_validate(&l) : 255;
+    printf("{\"light\":true,\"reason\":%u,\"size\":%zu,\"want\":%zu}\n", r, n,
+           sizeof(l));
+    return r == 0 ? 0 : 1;
+  }
   if (n != sizeof(b)) {
     printf("size %zu, want %zu\n", n, sizeof(b));
     return 1;
@@ -1036,6 +1049,530 @@ static void test_raw_adc(void) {
         "op 11 never drives a pin");
 }
 
+//--------------------------------------------------------------------+
+// Lighting: SCAN ops 13..19, the light block, the LED driver
+//--------------------------------------------------------------------+
+
+#define PA10 SA_PIN(0, 10)
+
+static bool light(uint8_t op, const uint8_t *args, uint8_t nargs) {
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = (uint8_t)(SL_SCAN_OP + op);
+  memcpy(&in[2], args, nargs);
+  return cmd();
+}
+
+static uint8_t light_test(uint8_t data, uint8_t power, uint8_t mode,
+                          uint8_t count, uint8_t first, uint8_t n, uint8_t r,
+                          uint8_t g, uint8_t b, uint8_t order) {
+  const uint8_t a[10] = {data, power, mode, count, first, n, r, g, b, order};
+  CHECK(light(1, a, sizeof(a)), "light test answered");
+  return out[1];
+}
+
+static uint8_t light_off(void) {
+  CHECK(light(2, NULL, 0), "light off answered");
+  return out[1];
+}
+
+static void light_info(void) { CHECK(light(0, NULL, 0), "light info answered"); }
+
+static uint8_t light_commit(const sl_block_t *b) {
+  const uint8_t *p = (const uint8_t *)b;
+  for (uint32_t off = 0; off < sizeof(*b); off += 56) {
+    uint8_t a[59];
+    a[0] = (uint8_t)off;
+    a[1] = (uint8_t)(off >> 8);
+    a[2] = (uint8_t)(sizeof(*b) - off < 56 ? sizeof(*b) - off : 56);
+    memcpy(&a[3], p + off, a[2]);
+    CHECK(light(3, a, (uint8_t)(3 + a[2])), "light stage chunk");
+  }
+  CHECK(light(4, NULL, 0), "light commit answered");
+  return out[1];
+}
+
+static uint8_t light_forget(void) {
+  CHECK(light(6, NULL, 0), "light forget answered");
+  return out[1];
+}
+
+static void light_seal(sl_block_t *b) {
+  b->check = sa_fnv1a(b, offsetof(sl_block_t, check));
+}
+
+static sl_block_t light_block(uint8_t count) {
+  sl_block_t b;
+  memset(&b, 0, sizeof(b));
+  memcpy(b.magic, SL_MAGIC, 4);
+  b.version = SL_VERSION;
+  b.data_pin = PA10;
+  b.power_pin = SA_NONE;
+  b.power_mode = 0;
+  b.order = SL_ORDER_GRB;
+  b.count = count;
+  b.max_brightness = 128;
+  memset(b.key_led, SA_NONE, sizeof(b.key_led));
+  for (uint8_t k = 0; k < count && k < SA_MAX_KEYS; k++)
+    b.key_led[k] = (uint8_t)(count - 1 - k);
+  for (uint8_t i = 0; i < count; i++) {
+    b.point[i][0] = (uint8_t)(i % 15 * 16);
+    b.point[i][1] = (uint8_t)(i / 15 * 16 > 64 ? 64 : i / 15 * 16);
+  }
+  b.flags[0] = 1;
+  light_seal(&b);
+  return b;
+}
+
+static bool led_is(int i, uint8_t r, uint8_t g, uint8_t b) {
+  return led_rgb[i][0] == r && led_rgb[i][1] == g && led_rgb[i][2] == b;
+}
+
+static bool leds_dark(int from, int to) {
+  for (int i = from; i < to; i++)
+    if (!led_is(i, 0, 0, 0))
+      return false;
+  return true;
+}
+
+static bool pa10_usable_in_info(void) {
+  memset(in, 0, sizeof(in));
+  in[0] = 0xD8;
+  cmd();
+  return (out[9 + PA10 / 8] >> (PA10 % 8)) & 1;
+}
+
+static void test_light(void) {
+  reset_chip(&board_ry);
+  analog_init();
+  sl_init();
+
+  // INFO says the light command is there; nothing saved yet
+  memset(in, 0, sizeof(in));
+  in[0] = 0xD8;
+  CHECK(cmd() && out[28] == 1, "INFO[28] = 1 with lighting (%u)", out[28]);
+  light_info();
+  CHECK(out[1] == 1 && out[2] == SL_MAX_LEDS && out[3] == 0 &&
+            out[10] == SL_ST_NONE && (out[12] | out[13] << 8) == sizeof(sl_block_t),
+        "light info, nothing saved (%u %u %u %u)", out[1], out[2], out[3], out[10]);
+  CHECK(sizeof(sl_block_t) == 509, "light block is 509 bytes");
+  CHECK(led_frames == 0 && pin_mode[PA10] == SA_MODE_FLOAT,
+        "no light block: nothing sent, PA10 untouched");
+
+  // Test refusals: nothing driven, nothing sent
+  CHECK(light_test(PA10, SA_NONE, 0, 0, 0, 1, 9, 9, 9, 0) == 1, "count 0 refused");
+  CHECK(light_test(PA10, SA_NONE, 0, 129, 0, 1, 9, 9, 9, 0) == 1, "count 129 refused");
+  CHECK(light_test(PA10, SA_NONE, 0, 8, 0, 1, 9, 9, 9, 2) == 1, "order 2 refused");
+  CHECK(light_test(SA_PIN(0, 9), SA_NONE, 0, 8, 0, 1, 9, 9, 9, 0) == 1,
+        "data pin other than PA10 refused");
+  CHECK(light_test(SA_PIN(0, 13), SA_NONE, 0, 8, 0, 1, 9, 9, 9, 0) == 1,
+        "SWD as data pin refused");
+  CHECK(light_test(PA10, PA10, SA_MODE_PULL_UP, 8, 0, 1, 9, 9, 9, 0) == 1,
+        "power pin = data pin refused");
+  CHECK(light_test(PA10, SA_PIN(1, 5), SA_MODE_ANALOG, 8, 0, 1, 9, 9, 9, 0) == 1,
+        "power mode 3 refused");
+  CHECK(light_test(PA10, SA_PIN(1, 5), 0, 8, 0, 1, 9, 9, 9, 0) == 1,
+        "power mode 0 refused");
+  CHECK(light_test(PA10, SA_PIN(0, 11), SA_MODE_PULL_UP, 8, 0, 1, 9, 9, 9, 0) == 1,
+        "USB pin as power pin refused");
+  CHECK(light_test(PA10, SA_PIN(0, 14), SA_MODE_PULL_UP, 8, 0, 1, 9, 9, 9, 0) == 1,
+        "SWD pin as power pin refused");
+  CHECK(led_frames == 0 && drive_tests == 0 && pin_mode[PA10] == SA_MODE_FLOAT,
+        "refused tests drive nothing");
+
+  // A test frame: LEDs 2..4 lit, each channel capped at 64, GRB on the wire
+  CHECK(light_test(PA10, SA_NONE, 0, 10, 2, 3, 200, 10, 0, SL_ORDER_GRB) == 0,
+        "test frame (status %u)", out[1]);
+  CHECK(led_frames == 1 && led_n == 10 && led_faults == 0,
+        "one frame of 10 LEDs (%d frames, %d LEDs, %d faults)", led_frames, led_n,
+        led_faults);
+  CHECK(leds_dark(0, 2) && led_is(2, 64, 10, 0) && led_is(4, 64, 10, 0) &&
+            leds_dark(5, 10),
+        "LEDs 2..4 at (64, 10, 0), the rest dark");
+  CHECK(led_wire[3][0] == 10 && led_wire[3][1] == 64 && led_wire[3][2] == 0,
+        "GRB: green first on the wire");
+  CHECK(pin_mode[PA10] == SA_MODE_LOW && leds_pin() == PA10, "PA10 is the LED output");
+  CHECK(drive_tests >= 2, "PA10 drive-checked both ways before it was driven");
+  light_info();
+  CHECK(out[10] == SL_ST_TEST, "state: test (%u)", out[10]);
+  CHECK(!pa10_usable_in_info() && probe(PA10) == 0x80,
+        "the lights hold PA10: the key finder can't touch it");
+  // RGB order: red first on the wire (a GRB chain then shows it swapped)
+  CHECK(light_test(PA10, SA_NONE, 0, 4, 0, 1, 50, 20, 5, SL_ORDER_RGB) == 0,
+        "RGB test frame");
+  CHECK(led_n == 4 && led_wire[0][0] == 50 && led_wire[0][1] == 20 &&
+            led_wire[0][2] == 5 && leds_dark(1, 4),
+        "RGB: red first on the wire");
+  // Many LEDs at full white: capped at 64 a channel and the whole budget
+  CHECK(light_test(PA10, SA_NONE, 0, 128, 0, 128, 255, 255, 255, 0) == 0,
+        "white test on 128 LEDs");
+  uint32_t sum = 0;
+  bool capped = true;
+  for (int i = 0; i < led_n; i++)
+    for (int j = 0; j < 3; j++) {
+      sum += led_rgb[i][j];
+      capped &= led_rgb[i][j] <= SL_TEST_MAX;
+    }
+  CHECK(led_n == 128 && capped && sum <= SL_TEST_BUDGET && sum > SL_TEST_BUDGET / 2,
+        "test current budget held (%u)", (unsigned)sum);
+  CHECK(light_test(PA10, SA_NONE, 0, 8, 6, 9, 30, 30, 30, 0) == 0 &&
+            leds_dark(0, 6) && led_is(6, 30, 30, 30) && led_is(7, 30, 30, 30),
+        "lit range clipped at the count");
+
+  // Off: dark frame, PA10 let go (weak pull-down), nothing held
+  int frames = led_frames;
+  CHECK(light_off() == 0, "off");
+  CHECK(led_frames == frames + 1 && led_n == 8 && leds_dark(0, 8),
+        "off sends every LED dark");
+  CHECK(pin_mode[PA10] == SA_MODE_PULL_DOWN && leds_pin() == SA_NONE,
+        "PA10 let go, held low by its pull-down");
+  light_info();
+  CHECK(out[10] == SL_ST_NONE && pa10_usable_in_info(), "after off: no lights, PA10 free");
+
+  // Power pin: weak pull-up, then push-pull high (drive-checked)
+  CHECK(light_test(PA10, SA_PIN(1, 5), SA_MODE_PULL_UP, 4, 0, 4, 1, 2, 3, 0) == 0 &&
+            pin_mode[SA_PIN(1, 5)] == SA_MODE_PULL_UP,
+        "power pin on its weak pull-up");
+  int tests = drive_tests;
+  CHECK(light_test(PA10, SA_PIN(1, 5), SA_MODE_HIGH, 4, 0, 4, 1, 2, 3, 0) == 0 &&
+            pin_mode[SA_PIN(1, 5)] == SA_MODE_HIGH && drive_tests >= tests + 4,
+        "push-pull power after its drive check");
+  CHECK(light_off() == 0 && pin_mode[SA_PIN(1, 5)] == SA_MODE_FLOAT,
+        "off lets the power pin float");
+  // A power pin another chip drives: push-pull refused (3), weak fine
+  ext[SA_PIN(1, 6)] = 1;
+  frames = led_frames;
+  CHECK(light_test(PA10, SA_PIN(1, 6), SA_MODE_HIGH, 4, 0, 4, 1, 2, 3, 0) == 3,
+        "held power pin: push-pull refused (%u)", out[1]);
+  CHECK(led_frames == frames && pin_mode[SA_PIN(1, 6)] == SA_MODE_FLOAT &&
+            pin_mode[PA10] != SA_MODE_LOW,
+        "nothing held after the refusal");
+  CHECK(light_test(PA10, SA_PIN(1, 6), SA_MODE_PULL_DOWN, 4, 0, 4, 1, 2, 3, 0) == 0,
+        "held power pin with a weak pull is fine");
+  light_off();
+  ext[SA_PIN(1, 6)] = -1;
+  // The data pin held by another chip: status 2, never driven
+  ext[PA10] = 0;
+  frames = led_frames;
+  const int fights = brief_fights;
+  CHECK(light_test(PA10, SA_NONE, 0, 4, 0, 4, 1, 2, 3, 0) == 2,
+        "data pin another chip holds: status 2 (%u)", out[1]);
+  CHECK(led_frames == frames && brief_fights > fights && pin_mode[PA10] != SA_MODE_LOW,
+        "it only met the microsecond drive check");
+  ext[PA10] = -1;
+  CHECK(contention == 0 && forbidden == 0 && led_faults == 0, "pin safety (light test)");
+
+  // Light block checks (op 17 reasons); the page stays blank
+  const sl_block_t good = light_block(68);
+  sl_block_t bad = good;
+  memcpy(bad.magic, "SLIX", 4);
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_MAGIC, "bad magic (%u)", out[1]);
+  bad = good;
+  bad.version = 2;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_MAGIC, "bad version");
+  bad = good;
+  bad.count = 0;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_FIELDS, "count 0");
+  bad = good;
+  bad.count = 129;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_FIELDS, "count 129");
+  bad = good;
+  bad.order = 2;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_FIELDS, "order 2");
+  bad = good;
+  bad.power_pin = SA_PIN(1, 5);
+  bad.power_mode = SA_MODE_ANALOG;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_FIELDS, "power mode 3");
+  bad = good;
+  bad.key_led[3] = 68;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_KEYS, "key LED past the count");
+  bad = good;
+  bad.point[67][0] = 225;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_POINTS, "x 225");
+  bad = good;
+  bad.point[5][1] = 65;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_POINTS, "y 65");
+  bad = good;
+  bad.point[100][1] = 200; // past the count: not looked at
+  light_seal(&bad);
+  bad.check ^= 1;
+  CHECK(light_commit(&bad) == SL_E_CHECK, "check word");
+  bad = good;
+  bad.data_pin = SA_PIN(0, 9);
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_DATA_PIN, "data pin PA9");
+  bad = good;
+  bad.power_pin = PA10;
+  bad.power_mode = SA_MODE_PULL_UP;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_POWER_PIN, "power pin = data pin");
+  bad = good;
+  bad.power_pin = SA_PIN(0, 13);
+  bad.power_mode = SA_MODE_PULL_UP;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_POWER_PIN, "power pin SWD");
+  ext[PA10] = 1;
+  CHECK(light_commit(&good) == SL_E_DATA_DRIVE, "data pin held: drive check (%u)",
+        out[1]);
+  ext[PA10] = -1;
+  bad = good;
+  bad.power_pin = SA_PIN(1, 6);
+  bad.power_mode = SA_MODE_LOW;
+  light_seal(&bad);
+  ext[SA_PIN(1, 6)] = 1;
+  CHECK(light_commit(&bad) == SL_E_POWER_DRIVE, "push-pull power held (%u)", out[1]);
+  ext[SA_PIN(1, 6)] = -1;
+  bool blank = true;
+  for (uint32_t i = 0; i < sizeof(sl_block_t); i++)
+    blank &= light_page[i] == 0xFF;
+  CHECK(blank && sl_block_written() == NULL, "nothing written by a refused commit");
+  // Short stage writes refused
+  {
+    const uint8_t a[3] = {0xF0, 0x01, 20}; // offset 496 + 20 > 509
+    CHECK(!light(3, a, 3), "stage past the block refused");
+    const uint8_t b2[3] = {0, 0, 57};
+    CHECK(!light(3, b2, 3), "stage longer than 56 refused");
+  }
+
+  // A good block: written, read back, lit
+  frames = led_frames;
+  CHECK(light_commit(&good) == SL_OK, "good light block commits (%u)", out[1]);
+  CHECK(memcmp(light_page, &good, sizeof(good)) == 0, "light page holds the block");
+  CHECK(led_frames > frames && led_n == 68 && leds_dark(0, 68), "lit: 68 LEDs, all dark");
+  light_info();
+  CHECK(out[3] == 1 && out[4] == PA10 && out[5] == SA_NONE && out[7] == 68 &&
+            out[8] == 0 && out[9] == 128 && out[10] == SL_ST_LIT && out[11] == 0,
+        "light info after commit (%u %u %u %u %u %u)", out[3], out[4], out[7], out[9],
+        out[10], out[11]);
+  {
+    uint8_t back[sizeof(sl_block_t)];
+    bool okread = true;
+    for (uint32_t off = 0; off < sizeof(back); off += 56) {
+      const uint8_t a[2] = {(uint8_t)off, (uint8_t)(off >> 8)};
+      okread &= light(5, a, 2) && (out[1] | out[2] << 8) == sizeof(back);
+      memcpy(back + off, &out[4], out[3]);
+    }
+    CHECK(okread && memcmp(back, &good, sizeof(back)) == 0, "op 18 reads the block back");
+  }
+  CHECK(sl_rt_count == 68 && sl_rt_max == 128 && sl_rt_key_led[0] == 67 &&
+            sl_rt_point[16][0] == 16 && sl_rt_point[16][1] == 16 && sl_rt_flag[0] == 1,
+        "runtime layout from the block");
+  CHECK(sl_rt_matrix[0][0] == 0 && sl_rt_matrix[5][0] == 60,
+        "matrix from the LED places (%u %u)", sl_rt_matrix[0][0], sl_rt_matrix[5][0]);
+
+  // The normal lighting: max_brightness caps every channel; only changes go out
+  frames = led_frames;
+  rgb_driver_set(0, 255, 100, 0);
+  rgb_driver_set(67, 10, 20, 30);
+  rgb_driver_set(68, 255, 255, 255); // past the count: never sent
+  rgb_driver_flush();
+  CHECK(led_frames == frames + 1 && led_n == 68 && led_is(0, 128, 100, 0) &&
+            led_is(67, 10, 20, 30) && leds_dark(1, 67),
+        "effect colours on the wire, capped at 128");
+  rgb_driver_set(0, 255, 100, 0);
+  rgb_driver_flush();
+  CHECK(led_frames == frames + 1, "nothing changed: nothing sent");
+
+  // A test pauses the normal lighting; off brings it back as it was
+  CHECK(light_test(PA10, SA_NONE, 0, 68, 10, 1, 0, 0, 40, 0) == 0, "test over the lights");
+  frames = led_frames;
+  rgb_driver_set(1, 50, 50, 50);
+  rgb_driver_flush();
+  CHECK(led_frames == frames && led_is(10, 0, 0, 40) && led_is(0, 0, 0, 0),
+        "effects paused during the test");
+  light_info();
+  CHECK(out[10] == SL_ST_TEST, "state test over a saved block");
+  CHECK(light_off() == 0 && led_n == 68 && led_is(0, 128, 100, 0) &&
+            led_is(1, 50, 50, 50) && led_is(67, 10, 20, 30) && leds_dark(10, 11),
+        "off: the effect's colours come back");
+  light_info();
+  CHECK(out[10] == SL_ST_LIT && pin_mode[PA10] == SA_MODE_LOW, "lit again");
+
+  // Persistence: power cycle, the lights load with the wiring
+  static uint8_t keep[SA_PAGE_SIZE];
+  memcpy(keep, light_page, sizeof(keep));
+  reset_chip(&board_ry);
+  memcpy(light_page, keep, sizeof(keep));
+  sa_test_reload();
+  rgb_driver_init();
+  CHECK(sl_block_written() != NULL && led_frames == 1 && led_n == 68 && leds_dark(0, 68),
+        "after a power cycle: lit, one dark frame");
+  light_info();
+  CHECK(out[10] == SL_ST_LIT && pin_mode[PA10] == SA_MODE_LOW, "lit after the power cycle");
+  rgb_driver_set(5, 1, 2, 3);
+  rgb_driver_flush();
+  CHECK(led_is(5, 1, 2, 3), "effects drive the reloaded chain");
+
+  // At power-up the data pin held by something: not lit, never driven
+  reset_chip(&board_ry);
+  memcpy(light_page, keep, sizeof(keep));
+  ext[PA10] = 1;
+  rgb_driver_init();
+  light_info();
+  CHECK(out[3] == 1 && out[10] == SL_ST_UNUSED && out[11] == SL_E_DATA_DRIVE &&
+            led_frames == 0 && contention == 0,
+        "held data pin at power-up: saved block not used (%u %u)", out[10], out[11]);
+  CHECK(sl_rt_count == 0, "no layout for the effects");
+  ext[PA10] = -1;
+  // A damaged light page
+  reset_chip(&board_ry);
+  memcpy(light_page, keep, sizeof(keep));
+  light_page[40] ^= 0x10;
+  rgb_driver_init();
+  light_info();
+  CHECK(out[3] == 0 && out[10] == SL_ST_DAMAGED && out[11] == SL_E_CHECK &&
+            led_frames == 0 && pin_mode[PA10] == SA_MODE_FLOAT,
+        "damaged light page: dark, PA10 untouched (%u %u)", out[10], out[11]);
+
+  // The saved key wiring's pins are off limits (data and power)
+  reset_chip(&board_ry);
+  analog_init();
+  rgb_driver_init();
+  {
+    sa_scan_t sc = ry_scan(false);
+    sc.clock = PA10; // a wiring whose counter clock is on PA10
+    sa_block_t wb;
+    blank_block(&wb, &sc, 100);
+    int k = 0;
+    for (int c = 0; c < R_COLS && k < 100; c++)
+      for (int r = 0; r < R_ROWS && k < 100; r++)
+        wb.key_site[k++] = SA_SITE(c, r, 0);
+    seal(&wb);
+    CHECK(commit(&wb) == 0, "a wiring using PA10 commits");
+    CHECK(light_test(PA10, SA_NONE, 0, 4, 0, 4, 1, 1, 1, 0) == 1,
+          "test on a wiring pin refused");
+    CHECK(light_commit(&good) == SL_E_WIRING, "light block on a wiring pin (%u)", out[1]);
+    // the real wiring: power pin on its counter reset (PA4) or input (PA2)
+    const sa_scan_t s2 = ry_scan(false);
+    blank_block(&wb, &s2, 100);
+    k = 0;
+    for (int c = 0; c < R_COLS && k < 100; c++)
+      for (int r = 0; r < R_ROWS && k < 100; r++)
+        wb.key_site[k++] = SA_SITE(c, r, 0);
+    seal(&wb);
+    CHECK(commit(&wb) == 0, "the usual wiring commits");
+    sa_test_reload();
+    CHECK(sa_block_state() == 1, "scanning");
+    CHECK(light_test(PA10, SA_PIN(0, 4), SA_MODE_PULL_UP, 4, 0, 4, 1, 1, 1, 0) == 1,
+          "power pin on the counter reset refused");
+    CHECK(light_test(PA10, SA_PIN(0, 2), SA_MODE_PULL_UP, 4, 0, 4, 1, 1, 1, 0) == 1,
+          "power pin on a sensor input refused");
+    bad = good;
+    bad.power_pin = SA_PIN(2, 7);
+    bad.power_mode = SA_MODE_PULL_DOWN;
+    light_seal(&bad);
+    CHECK(light_commit(&bad) == SL_E_WIRING, "power pin on a select pin (%u)", out[1]);
+    // While the keys scan, the lights work on their own pins
+    CHECK(light_commit(&good) == SL_OK, "light block next to a scanning wiring");
+    analog_task();
+    CHECK(sa_block_state() == 1 && pin_mode[PA10] == SA_MODE_LOW, "both at once");
+  }
+
+  // The key finder never touches the lights' pins, and nothing is sent while it runs
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDF;
+  in[1] = 3;
+  CHECK(cmd() && out[1] == 0, "wiring forgotten");
+  // (PB14 / PB15 are the other USB pair: the pretend board forbids them)
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 5;
+  in[3 + SA_PIN(1, 14) / 8] |= (uint8_t)(1u << (SA_PIN(1, 14) % 8));
+  in[3 + SA_PIN(1, 15) / 8] |= (uint8_t)(1u << (SA_PIN(1, 15) % 8));
+  CHECK(cmd() && out[1] == 0, "universal finder started");
+  frames = led_frames;
+  rgb_driver_set(2, 9, 9, 9);
+  rgb_driver_flush();
+  CHECK(led_frames == frames, "nothing sent while the finder is about to run");
+  CHECK(!light(0, NULL, 0) && out[1] == SA_E_BUSY_CODE, "light ops busy while it runs");
+  contention = 0;
+  sa_test_task();
+  CHECK(pin_mode[PA10] == SA_MODE_LOW && contention == 0,
+        "the finder left PA10 to the lights");
+  rgb_driver_flush();
+  CHECK(led_frames == frames + 1 && led_is(2, 9, 9, 9), "sent once the finder is done");
+
+  // Forget: dark, page erased, PA10 let go
+  CHECK(light_forget() == SL_OK, "forget");
+  blank = true;
+  for (uint32_t i = 0; i < SA_PAGE_SIZE; i++)
+    blank &= light_page[i] == 0xFF;
+  CHECK(blank && leds_dark(0, 68) && pin_mode[PA10] == SA_MODE_PULL_DOWN,
+        "forgotten: page blank, LEDs dark, PA10 let go");
+  light_info();
+  CHECK(out[3] == 0 && out[10] == SL_ST_NONE && sl_rt_count == 0, "nothing saved after forget");
+  frames = led_frames;
+  rgb_driver_set(0, 9, 9, 9);
+  rgb_driver_flush();
+  CHECK(led_frames == frames, "no light block: effects send nothing");
+
+  // A build without a light page
+  light_page_present = false;
+  light_info();
+  CHECK(out[1] == 0, "no light page: driver not present");
+  CHECK(light_test(PA10, SA_NONE, 0, 4, 0, 4, 1, 1, 1, 0) == 1, "test refused");
+  CHECK(light_commit(&good) == SL_E_NO_PAGE, "commit refused");
+  CHECK(light_forget() == SL_E_NO_PAGE, "forget refused");
+  light_page_present = true;
+  {
+    const uint8_t a[1] = {0};
+    memset(in, 0, sizeof(in));
+    in[0] = 0xDE;
+    in[1] = SL_SCAN_OP + SL_NUM_OPS;
+    memcpy(&in[2], a, 1);
+    CHECK(!cmd(), "SCAN op 20 refused");
+  }
+  CHECK(contention == 0 && forbidden == 0 && led_faults == 0, "pin safety (lighting) %d %d %d",
+        contention, forbidden, led_faults);
+}
+
+// The polling rate (include/usb_poll.h): bInterval and the INFO bytes
+static void test_polling(void) {
+  // fast (high_polling_rate_enabled), slower (poll_slower) -> bInterval on a
+  // high-speed link (125 us microframes, 2^(n-1) of them), reports a second
+  static const struct {
+    bool fast;
+    uint8_t slower, interval, khz;
+  } t[] = {{true, 0, 1, 8},  {true, 1, 2, 4},  {true, 2, 3, 2},
+           {true, 3, 4, 1},  {false, 0, 4, 1}, {false, 2, 4, 1},
+           {true, 7, 4, 1}}; // only the 2 bits count
+  for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+    const uint8_t iv = usb_poll_interval(true, t[i].fast, t[i].slower);
+    CHECK(iv == t[i].interval && 8000u / (1u << (iv - 1)) == t[i].khz * 1000u,
+          "high speed, fast %d slower %u: bInterval %u", t[i].fast,
+          t[i].slower, iv);
+    CHECK(usb_poll_khz(true, t[i].fast, t[i].slower) == t[i].khz,
+          "high speed: %u kHz", t[i].khz);
+    // Full speed counts 1 ms frames: 1000 Hz, whatever is saved
+    CHECK(usb_poll_interval(false, t[i].fast, t[i].slower) == 1 &&
+              usb_poll_khz(false, t[i].fast, t[i].slower) == 1,
+          "full speed: 1000 Hz whatever is saved");
+  }
+  CHECK(USB_POLL_OPTION_BITS == (1u << 2 | 3u << 12),
+        "the option bits: high_polling_rate_enabled, poll_slower");
+  // INFO [40..43]: this pretend board is on the full-speed port
+  reset_chip(&board_ry);
+  analog_init();
+  memset(in, 0, sizeof(in));
+  in[0] = 0xD8;
+  CHECK(cmd(), "info");
+  CHECK(out[3] == SA_USB_FS && out[40] == 1 && out[41] == 1 &&
+            (out[42] | out[43] << 8) == 930,
+        "info: full speed, 1000 Hz, 930 key reads a second (%u %u %u)",
+        out[40], out[41], out[42] | out[43] << 8);
+  CHECK(out[28] <= 1 && out[29] == 0 && out[39] == 0,
+        "info: the bytes between the finder's and the rate's stay 0");
+}
+
 int main(int argc, char **argv) {
   if (argc > 1)
     return check_file(argv[1], argc > 2 ? argv[2] : NULL);
@@ -1053,6 +1590,8 @@ int main(int argc, char **argv) {
   test_drive_sample();
   test_raw_adc();
   test_universal_rongyuan();
+  test_light();
+  test_polling();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

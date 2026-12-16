@@ -3,7 +3,10 @@
 The keyboard enumerates as USB 1209:0001 "Soul 68 HE" with a raw HID interface on usage
 page 0xFFAB / usage 0xAB. It uses 64-byte reports with no report ID. Byte 0 is the
 command. The reply echoes it, or sends 0xFF when the command was refused. Every libhmk
-command (0-0xF0) works as upstream, so hmkconf can also configure the board. The Soul
+command (0-0xF0) works as upstream, so hmkconf can also configure the board. The program
+uses libhmk's GET_SERIAL (14, reply: the chip's 96-bit unique ID as 24 hex characters,
+the same text as the USB serial string) to tell keyboards apart, since every Soul
+keyboard has the same USB IDs (app/kbid.mjs). The Soul
 commands are listed below. Travel is 0-255 (0 = up, 255 = bottomed out); time is in ms
 unless noted.
 
@@ -257,3 +260,86 @@ speak this.
 - New reasons: 19 the SOULWIRE block is bad or does not match the wiring block (detail
   in the SOULWIRE reason: 0 ok, 1 magic, 2 counts, 3 stage, 4 pins, 5 inputs, 6 sites,
   7 keys, 8 proof, 9 sync, 10 check, 11 timing), 20 could not line up, 21 busy.
+
+## Soul AT32: polling rate (INFO out[40..43], libhmk 09 / 0A)
+
+- INFO (0xD8): out[40] the USB link (1 full speed, 2 high speed; 0 on older builds: no
+  rate choice), out[41] the polling rate in effect in thousands a second (1, 2, 4, 8),
+  out[42..43] key reads a second over the last second (u16 LE: main loop passes, each
+  reads every key once). Kept apart from the finder's bytes (out[29..39] stay 0).
+- The rate is in libhmk's options (09 get / 0A set, 16 bits LE): bit 2
+  `high_polling_rate_enabled`, bits 12..13 `poll_slower`. On a high-speed link the HID
+  endpoints' bInterval is 1 + poll_slower with the bit on (8000 / 4000 / 2000 / 1000 Hz),
+  4 (1000 Hz) with it off; on a full-speed link 1 (1000 Hz) whatever is saved
+  (`include/usb_poll.h`). Older settings read poll_slower 0: 8000 Hz, as before.
+- On a high-speed build (`BOARD_USB_HS`) a 0A that changes those bits answers, then the
+  keyboard leaves USB 30 ms later and comes back 100 ms after that (soft disconnect, no
+  restart, nothing counts as a failed start), so the PC reads the new descriptors. The
+  program waits for it to go and connects again (`app/polling.mjs`).
+
+## Soul AT32: lighting (SCAN 13-19)
+
+The RongYuan (`soul-at32-ry`) and MadLions V2 (`soul-at32-ml2`) builds drive a WS2812 LED
+chain whose layout is not built in: the program saves a **light block** on the keyboard
+(`src/soul_light.c`, `include/soul_light.h`). INFO (0xD8) out[28] = 1 on these builds; 0 on
+the generic `soul-at32` build (no room in its 88 KB: no driver, SCAN 13-19 refused). With no
+light block every LED stays dark and the lighting commands (COMMAND_*_RGB, 0xE0..) only
+store settings. Light op k is SCAN (0xDE) op 13 + k. A refused command answers 0xFF.
+
+| Cmd | Op | In | Out |
+|---|---|---|---|
+| DE | 13 info | - | [1] 1 = this build has a light page [2] most LEDs (128) [3] 1 = a valid block is saved [4] data pin [5] power pin [6] power mode [7] count [8] order [9] max brightness ([4..9] 0 without a valid block) [10] state [11] reason [12..13] block size u16 (509) |
+| DE | 14 test | [2] data pin [3] power pin (255 none) [4] power mode [5] count 1..128 [6] first [7] n [8] r [9] g [10] b [11] order | [1] 0 shown, 1 refused (no light page, bad count / order, finder running, pin not allowed: see reasons 6-8), 2 the data pin did not follow the drive check, 3 a push-pull power pin did not. LEDs first..first+n-1 lit, the rest of the count dark. Each channel at most 64, and the lit LEDs' channels together at most 4000 (scaled down evenly past it). The normal lighting pauses until op 15, 17 or 19 |
+| DE | 15 off | - | [1] 0. The test frame goes dark, its pins are let go, the saved block (if any) lights again |
+| DE | 16 stage | [2..3] offset u16 [4] len <= 56 [5..] bytes | into the staged light block (refused past 509 bytes) |
+| DE | 17 commit | - | [1] reason. The staged block is checked, its pins checked and drive-checked, the light page erased and written, read back, then lit |
+| DE | 18 read | [2..3] offset u16 | [1..2] block size u16 [3] n (<= 56) [4..] the light page's bytes (0xFF on a build without one) |
+| DE | 19 forget | - | [1] 0, 11 flash, 13 no light page. All LEDs dark, pins let go, the light page erased |
+
+u16 values are little endian. Pins are ids: port * 16 + pin (PA0 = 0, PA10 = 10).
+
+**Light block** (509 bytes, packed, little endian; the program writes exactly these bytes):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | magic `SLIT` |
+| 4 | 1 | version 1 |
+| 5 | 1 | data pin (only PA10 = 10 on these builds: SPI2's data out) |
+| 6 | 1 | power pin, 255 = none |
+| 7 | 1 | power mode: 1 weak pull-up, 2 weak pull-down, 5 push-pull high, 4 push-pull low (ignored with no power pin) |
+| 8 | 1 | order: 0 GRB (WS2812), 1 RGB |
+| 9 | 1 | count 1..128 |
+| 10 | 1 | max brightness: every channel of the normal lighting is capped here |
+| 11 | 110 | LED of each key (Soul key index 0..109), 255 = none; must be < count |
+| 121 | 256 | 128 x (x 0..224, y 0..64): each LED's place (checked for LEDs < count) |
+| 377 | 128 | 128 x QMK LED flags (1 = modifier) |
+| 505 | 4 | check: FNV-1a 32 (offset 2166136261, prime 16777619) of bytes 0..504 |
+
+**Reasons** (op 17 [1], op 13 [11]): 0 ok, 1 magic or version, 2 count, order or power mode
+out of range, 3 a key's LED is past the count, 4 an LED's place is outside x 0..224 / y
+0..64, 5 check word, 6 the data pin is not usable or not one this build can send on, 7 the
+power pin is not usable or is the data pin, 8 a pin belongs to the saved key wiring (wiring
+block or SOULWIRE block), 9 the data pin did not follow the drive check, 10 a push-pull power
+pin did not, 11 flash erase / write / read back failed, 12 the key finder is running, 13 no
+light page in this build.
+
+**State** (op 13 [10]): 0 no block (dark), 1 lit from the saved block, 2 a test frame is
+showing, 3 the saved block is fine but its pins failed at start (reason in [11]; nothing
+driven), 4 the light page holds something that is not a valid block (dark).
+
+- Pins: the data pin, and a push-pull power pin, are driven only after they followed a ~1 us
+  push-pull drive both ways (a resistor may hold them, nothing stronger). The power pin is
+  set first and 1 ms passes before the data pin starts; the data pin is low at least 300 us
+  before the first frame. Pins of the saved key wiring, and pins the firmware never touches
+  (USB pair in use, SWD, crystal), are refused. While the lights hold a pin the key finders
+  and the scan treat it as not usable. When let go the data pin rests with the weak
+  pull-down and the power pin floats.
+- At start-up the saved block is loaded at the first lighting update (after the keys are
+  set up) and goes through the same pin checks; if they fail the lights stay dark (state 3).
+- Frames are sent only when an LED changed, and not while the key finder runs. LEDs at or
+  past the count are never sent.
+- The light page survives reinstalling the firmware with the maker's updater (it is past
+  the area the updater erases). LEAVE 1 (back to stock) erases it with Soul's other pages.
+- Settings: on these builds the lighting settings sit after Soul's own settings in the
+  store (same store version), filled with defaults (Rainbow Pinwheels, brightness 210) the
+  first time.
