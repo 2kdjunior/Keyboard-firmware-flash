@@ -276,16 +276,30 @@ export function createCaseFreeUI(ctx) {
     try { await up.close(); } catch { /* it restarts */ }
   }
 
-  async function ryInstall(k, devId) {
+  async function ryInstall(k, devId, { oneWay = false } = {}) {
     const stock = ryStock(devId);
     const v = ryVerdict(devId, { vid: k.vendorId, stock });
-    if (!v.casefree) throw new Error(v.why);
-    if (!stock) throw new Error("Save this keyboard's stock firmware first: it is the way back.");
-    rySlice(stock.bytes);
     const soul = await soulFile(VENDOR.rongyuan);
-    if (!confirm(`Install Soul AT32 ${soul.version} on the ${ryLabel(v)}, without opening the case?\n\n` +
-      `It goes on through RongYuan's own updater, which stays on the keyboard. The stock firmware you saved (${stock.version || stock.name}) goes back the same way, with one button.\n\n` +
-      `Entering update mode resets the keyboard's own settings and keymap (its key calibration stays). With Soul AT32 the keyboard works by cable only and the lights stay off; both come back with the stock firmware.\n\nAfter it restarts, the key finder asks you to press every key once.`)) return;
+    if (oneWay) {
+      // The owner's own choice, for a model with no stock copy anywhere:
+      // Soul goes on through RongYuan's updater (never written), with no way
+      // back to the stock firmware
+      if (v.refuse || !v.importable || stock) throw new Error(v.why || "This keyboard has a saved stock copy: use Install Soul AT32 instead.");
+      if (!confirm(`Install Soul AT32 ${soul.version} on the ${ryLabel(v)} with NO WAY BACK to its stock firmware?\n\n` +
+        `RongYuan's update mode wipes the keyboard's own firmware first, and no copy of it can be read out or downloaded for this model. Once Soul is on:\n` +
+        `- the stock firmware is gone, and with it wireless, the lights and the maker's app;\n` +
+        `- the keyboard works by cable only, with Soul;\n` +
+        `- RongYuan's updater stays on the keyboard (it is never written), so Soul can be put on again, or a stock copy if one ever turns up (the maker's update file, or RongYuan's server).\n\n` +
+        `The keyboard's own settings and keymap are reset (its key calibration stays). If the key finder can't learn this board's wiring, the keys won't work under Soul until a fix.`)) return;
+      if (!confirm(`Last check: there is no undo for this. The ${ryLabel(v)}'s stock firmware will be erased for good.\n\nInstall Soul AT32 anyway?`)) return;
+    } else {
+      if (!v.casefree) throw new Error(v.why);
+      if (!stock) throw new Error("Save this keyboard's stock firmware first: it is the way back.");
+      rySlice(stock.bytes);
+      if (!confirm(`Install Soul AT32 ${soul.version} on the ${ryLabel(v)}, without opening the case?\n\n` +
+        `It goes on through RongYuan's own updater, which stays on the keyboard. The stock firmware you saved (${stock.version || stock.name}) goes back the same way, with one button.\n\n` +
+        `Entering update mode resets the keyboard's own settings and keymap (its key calibration stays). With Soul AT32 the keyboard works by cable only and the lights stay off; both come back with the stock firmware.\n\nAfter it restarts, the key finder asks you to press every key once.`)) return;
+    }
     const title = `Installing Soul AT32 ${soul.version}`;
     if (k.productId !== RY_BOOT_PID) {
       ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
@@ -298,7 +312,7 @@ export function createCaseFreeUI(ctx) {
     }
     const up = await ryOpenUpdater(title);
     await ryWriteTo(up, rySlice(soul.bytes), title);
-    setInstalled({ vendor: VENDOR.rongyuan, id: devId });
+    setInstalled({ vendor: VENDOR.rongyuan, id: devId, ...(oneWay ? { oneWay: true } : {}) });
     ctx.flashShow(true, title, 1, "Waiting for Soul to start");
     await afterSoul();
   }
@@ -315,7 +329,7 @@ export function createCaseFreeUI(ctx) {
     const back = await ctx.waitFor(isSoul, 20000);
     ctx.flashShow(false);
     if (!back) {
-      status("Written. If Soul does not show up, unplug the keyboard and plug it back in. If it still doesn't, it went back to the maker's update mode by itself (its safety net): put the stock firmware back from there.", "bad");
+      status("Written. If Soul does not show up, unplug the keyboard and plug it back in. If it still doesn't, it went back to the maker's update mode by itself (its safety net): put the stock firmware back, or install Soul again, from there.", "bad");
       return ctx.scan();
     }
     status("Soul AT32 is on, with no case opening. Now the key finder: press each key once.", "ok");
@@ -417,6 +431,14 @@ export function createCaseFreeUI(ctx) {
       const stock = inst && inst.vendor === VENDOR.rongyuan ? saved(VENDOR.rongyuan, inst.id) : null;
       if (stock) A.push([`Put the stock firmware ${stock.version || ""} back`, run(() => ryPutBack(stock))]);
       if (stock) A.push(["Install Soul AT32 (no case opening)", run(() => ryInstall(k, inst.id))]);
+      else if (inst?.vendor === VENDOR.rongyuan && inst.oneWay) A.push(["Install Soul AT32 again", run(async () => {
+        const soul = await soulFile(VENDOR.rongyuan);
+        const title = `Installing Soul AT32 ${soul.version}`;
+        const up = await ryOpenUpdater(title);
+        await ryWriteTo(up, rySlice(soul.bytes), title);
+        ctx.flashShow(true, title, 1, "Waiting for Soul to start");
+        await afterSoul();
+      })]);
       A.push(["Install a firmware file…", run(async () => {
         const f = await pickFile();
         if (!f) return;
@@ -461,7 +483,8 @@ export function createCaseFreeUI(ctx) {
       if (!v.casefree && v.importable) {
         if (desktop?.ryCloud) A.push(["Ask RongYuan's server anyway", run(() => ryGetStock(k, info.devId))]);
         A.push(["I have the maker's update file…", run(() => ryImport(k, info.devId))]);
-        return { state: `${who}${v.why} ${desktop?.ryCloud ? "That list may be out of date: Ask RongYuan's server anyway checks now (it only downloads; nothing is sent to the keyboard). " : ""}If the maker sent you its update file (ry_upgrade), add it here: it is the way back, and then Soul AT32 can go on with no case opening. Without it, use the chip's recovery mode: open the case once (BOOT pad), and the whole chip is saved first.`, actions: A };
+        A.push(["Install Soul AT32 with no way back…", run(() => ryInstall(k, info.devId, { oneWay: true }))]);
+        return { state: `${who}${v.why} ${desktop?.ryCloud ? "That list may be out of date: Ask RongYuan's server anyway checks now (it only downloads; nothing is sent to the keyboard). " : ""}If the maker sent you its update file (ry_upgrade), add it here: it is the way back, and then Soul AT32 can go on with no case opening. Without it, use the chip's recovery mode: open the case once (BOOT pad), and the whole chip is saved first. Or, if you accept losing the stock firmware for good (wireless, lights, the maker's app), Install Soul AT32 with no way back: RongYuan's updater stays, so Soul can always be put on again.`, actions: A };
       }
       if (!v.casefree) {
         return { state: `${who}${v.why} So Soul AT32 goes on through the chip's recovery mode instead (open the case once, BOOT pad), where the whole chip is saved first.`, actions: A, recovery: true };
@@ -484,8 +507,11 @@ export function createCaseFreeUI(ctx) {
   // Actions for Soul AT32 running behind a maker's updater
   function soulActions(kb, vendor) {
     const maker = vendor === VENDOR.madlions ? "MadLions" : "RongYuan";
+    const inst = installed();
+    // Installed with no way back, and no stock copy found since: nothing to put back
+    const noStock = inst?.vendor === vendor && inst.oneWay && !saved(vendor, inst.id);
     return [
-      [`Put the stock ${maker} firmware back`, run(() => soulBackToStock(kb, vendor))],
+      ...(noStock ? [] : [[`Put the stock ${maker} firmware back`, run(() => soulBackToStock(kb, vendor))]]),
       [`Restart in ${maker === "MadLions" ? "MadLions'" : maker + "'s"} update mode`, run(async () => {
         if (!confirm(`Restart the keyboard in ${maker === "MadLions" ? "MadLions'" : maker + "'s"} update mode?\n\nIt stops typing until a firmware is installed there.${vendor === VENDOR.rongyuan ? " RongYuan's updater erases the program as it starts, so Soul has to be installed again from there." : ""}`)) return;
         await soulLeave(kb, 0); await ctx.sleepMs(2500); ctx.scan();
