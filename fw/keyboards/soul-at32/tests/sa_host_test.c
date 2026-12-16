@@ -1,12 +1,16 @@
 /*
  * PC test for Soul AT32 (src/soul_at32.c): the scan engine, the key finder
- * commands and the wiring block, run against pretend AT32F405 keyboards.
+ * commands and the wiring block, run against pretend AT32F405 keyboards; and
+ * the universal finder in it (src/soul_finder.c, src/soul_wiring.c: SCAN ops
+ * 5..9, BOARD ops 4..5, the SOULWIRE page).
  *
  *   cc -DSA_HOST_TEST -I fw/include fw/src/soul_at32.c fw/src/soul_rescue.c \
+ *      fw/src/soul_wiring.c fw/src/soul_finder.c \
  *      fw/keyboards/soul-at32/tests/sa_host_test.c \
  *      fw/keyboards/soul-at32/tests/sa_fake_board.c -o /tmp/sa_host_test
  *   /tmp/sa_host_test            # all checks
- *   /tmp/sa_host_test FILE.bin   # check a block written by app/at32block.mjs
+ *   /tmp/sa_host_test FILE.bin [WIRE.bin]  # check blocks written by the app
+ *                                # (app/at32block.mjs, app/at32wire.mjs)
  *
  * Every pretend board watches for the two things that must never happen:
  * the firmware driving a pin that something else drives, and the firmware
@@ -14,11 +18,15 @@
  */
 #include "sa_fake_board.h"
 #include "soul_vendor.h"
+#include "soul_wiring.h"
 
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define SA_E_WIRE_CODE 19
+#define SA_E_BUSY_CODE 21
 
 void analog_init(void);
 void analog_task(void);
@@ -407,7 +415,255 @@ static void test_madlions_v2(void) {
   CHECK(contention == 0 && forbidden == 0, "pin safety (v2)");
 }
 
-static int check_file(const char *path) {
+//--------------------------------------------------------------------+
+// The universal finder through the commands (SCAN 5..9, BOARD 4..5)
+//--------------------------------------------------------------------+
+
+static uint8_t finder_status(void) {
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 6;
+  CHECK(cmd(), "finder status answered");
+  return out[1];
+}
+
+static int busy_info, busy_status, busy_refused, busy_seen;
+static void poll_during_find(void) {
+  // A program asking while the finder runs (the firmware's USB poll)
+  if (busy_seen++ % 50)
+    return;
+  uint8_t save_in[64], save_out[64];
+  memcpy(save_in, in, 64);
+  memcpy(save_out, out, 64);
+  memset(in, 0, sizeof(in));
+  in[0] = 0xD8;
+  busy_info += cmd();
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 6;
+  busy_status += cmd() && out[1] == 2 /* running */ && out[2] != 0;
+  memset(in, 0, sizeof(in));
+  in[0] = 0xD9; // PROBE: refused while it runs
+  in[1] = 1;
+  in[2] = SA_PIN(0, 5);
+  bool handled;
+  memset(out, 0, sizeof(out));
+  busy_refused += !sa_command(in, out, &handled) && out[1] == SA_E_BUSY_CODE;
+  memcpy(in, save_in, 64);
+  memcpy(out, save_out, 64);
+}
+
+static void wire_read(sw_wiring_t *w, uint8_t op_cmd, uint8_t op) {
+  uint8_t *p = (uint8_t *)w;
+  for (uint32_t off = 0; off < sizeof(*w); off += 56) {
+    memset(in, 0, sizeof(in));
+    in[0] = op_cmd;
+    in[1] = op;
+    in[2] = (uint8_t)off;
+    in[3] = (uint8_t)(off >> 8);
+    CHECK(cmd(), "read SOULWIRE part");
+    memcpy(p + off, &out[4], out[3]);
+  }
+}
+
+static void wire_stage(const sw_wiring_t *w) {
+  const uint8_t *p = (const uint8_t *)w;
+  for (uint32_t off = 0; off < sizeof(*w); off += 56) {
+    memset(in, 0, sizeof(in));
+    in[0] = 0xDE;
+    in[1] = 8;
+    in[2] = (uint8_t)off;
+    in[3] = (uint8_t)(off >> 8);
+    in[4] = (uint8_t)(sizeof(*w) - off < 56 ? sizeof(*w) - off : 56);
+    memcpy(&in[5], p + off, in[4]);
+    CHECK(cmd(), "stage SOULWIRE part");
+  }
+}
+
+static uint8_t board_op(uint8_t op) {
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDF;
+  in[1] = op;
+  cmd();
+  return out[1];
+}
+
+static void test_universal_rongyuan(void) {
+  reset_chip(&board_ry);
+  ext[SA_PIN(3, 2)] = 1;
+  analog_init();
+  // Start, with the pins this board must not have touched (the USB HS pair
+  // is wired to nothing here, but the pretend board forbids it)
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 5;
+  in[3 + SA_PIN(1, 14) / 8] |= (uint8_t)(1u << (SA_PIN(1, 14) % 8));
+  in[3 + SA_PIN(1, 15) / 8] |= (uint8_t)(1u << (SA_PIN(1, 15) % 8));
+  CHECK(cmd() && out[1] == 0, "universal finder starts (%u)", out[1]);
+  CHECK(finder_status() == 1, "waiting for the main loop");
+  finder_polls = 0;
+  finder_poll_hook = poll_during_find;
+  analog_task(); // the main loop runs it
+  finder_poll_hook = NULL;
+  CHECK(finder_polls > 100, "the finder kept USB going (%d polls)",
+        finder_polls);
+  CHECK(busy_info > 0 && busy_status > 0,
+        "INFO and status answered while it runs (%d, %d)", busy_info,
+        busy_status);
+  CHECK(busy_refused > 0, "pin commands refused while it runs (%d)",
+        busy_refused);
+  CHECK(finder_status() == 3 && out[6] == SW_OK && out[13] == 1,
+        "finder done: %u reason %u inputs %u (%s)", out[1], out[6], out[13],
+        (char *)&out[15]);
+  CHECK(out[2] == SW_PH_DONE && out[14] > 10, "progress done, %u floating",
+        out[14]);
+
+  static sw_wiring_t w;
+  wire_read(&w, 0xDE, 7);
+  CHECK(w.nstages == 2 && w.stage[0].kind == SW_STAGE_COUNTER &&
+            w.stage[0].clock == SA_PIN(0, 5) &&
+            w.stage[0].reset == SA_PIN(0, 4) && w.stage[0].states == 16,
+        "counter clock PA5 reset PA4, 16 steps");
+  CHECK(w.stage[1].kind == SW_STAGE_BINARY && w.stage[1].npins == 3 &&
+            w.stage[1].pins[0] == SA_PIN(2, 6) &&
+            w.stage[1].pins[2] == SA_PIN(2, 8),
+        "select PC6..PC8");
+  CHECK(w.src.kind == SW_SRC_ADC && w.src.ninputs == 1 && w.src.ch[0] == 2,
+        "one input, ADC channel 2");
+
+  // Walk it with the weak pulls, find a few keys
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 9;
+  in[2] = 1;
+  CHECK(cmd() && out[1] == 0 && (out[2] | out[3] << 8) == 128,
+        "weak plan: 128 sites (%u)", out[1]);
+  CHECK(scan_op(1, 4, 0) == 0, "baseline");
+  int found = 0;
+  for (int c = 0; c < R_COLS; c += 3)
+    for (int r = 0; r < R_ROWS; r += 3) {
+      fake_press(SA_SITE(c, r, 0), 100);
+      scan_op(2, 2, 3);
+      fake_press(SA_SITE(c, r, 0), 0);
+      const uint16_t site = (uint16_t)(out[3] | out[4] << 8);
+      found += out[2] && site == c * 8 + r && (out[5] | out[6] << 8) <
+                                                  (out[7] | out[8] << 8) - 500;
+    }
+  CHECK(found == 15, "keys found at their SOULWIRE sites (%d of 15)", found);
+  // The baseline values at the key sites become key_rest
+  w.nkeys = 100;
+  int k = 0;
+  for (int c = 0; c < R_COLS; c++)
+    for (int r = 0; r < R_ROWS && k < 100; r++, k++)
+      w.key_site[k] = (uint16_t)(c * 8 + r);
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 3;
+  in[4] = 1;
+  CHECK(cmd(), "baseline values");
+  for (k = 0; k < 30 && k < w.nkeys; k++)
+    w.key_rest[k] = (uint16_t)(out[4 + w.key_site[k] * 2] |
+                               out[5 + w.key_site[k] * 2] << 8);
+  w.value_mode = SW_VALUE_INVERT;
+  w.travel = 700;
+  strcpy(w.name, "Universal RY");
+  sw_seal(&w);
+  wire_stage(&w);
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 9;
+  in[2] = 0;
+  CHECK(cmd() && out[1] == 0, "push-pull plan after the pin proof (%u %u)",
+        out[1], out[4]);
+
+  sa_scan_t none;
+  memset(&none, SA_NONE, sizeof(none));
+  none.flags = SA_FLAG_WIRE;
+  sa_block_t blk;
+  blank_block(&blk, &none, 100);
+  for (k = 0; k < 100; k++)
+    blk.key_site[k] = w.key_site[k];
+  blk.key_a = 30;
+  seal(&blk);
+  // The old commit does not take it: it goes in with its SOULWIRE block
+  CHECK(commit(&blk) == 5, "BOARD op 2 refuses a SOULWIRE block (%u)", out[1]);
+  CHECK(commits == 0 && page[0] == 0xFF, "nothing written");
+  // A block whose keys differ from the SOULWIRE block's
+  sa_block_t bad = blk;
+  bad.key_site[3] = 99;
+  bad.key_site[99] = 3;
+  seal(&bad);
+  commit(&bad);
+  CHECK(board_op(4) == SA_E_WIRE_CODE, "keys that do not match refused");
+  // Something else starts driving a select line: the proof stops it
+  commit(&blk);
+  ext[SA_PIN(2, 7)] = 0;
+  CHECK(board_op(4) == 15, "pin proof at commit");
+  ext[SA_PIN(2, 7)] = -1;
+  CHECK(board_op(4) == 0 && commits == 1, "committed with its SOULWIRE block");
+  CHECK(memcmp(wire_page, &w, sizeof(w)) == 0, "SOULWIRE page written");
+  static sw_wiring_t back;
+  wire_read(&back, 0xDF, 5);
+  CHECK(memcmp(&back, &w, sizeof(w)) == 0, "SOULWIRE page reads back");
+
+  // Power cycle: it scans from the SOULWIRE page
+  sa_test_reload();
+  CHECK(sa_block_state() == 1, "running from SOULWIRE (state %u)",
+        sa_block_state());
+  memset(in, 0, sizeof(in));
+  in[0] = 0xD8;
+  cmd();
+  CHECK(out[22] == SW_VERSION && out[23] == 1, "INFO: SOULWIRE scan");
+  analog_task();
+  const uint16_t rest = analog_read(30);
+  fake_press(SA_SITE(3, 6, 0), 100); // key 30 = column 3 row 6
+  analog_task();
+  CHECK(analog_read(30) > rest + 600 && analog_read(31) < rest + 100,
+        "key A reads deeper when pressed (%u -> %u)", rest, analog_read(30));
+  fake_press(SA_SITE(3, 6, 0), 0);
+  CHECK(analog_read(100) == 0, "unused slots read 0");
+  // While it scans, the finder is refused
+  memset(in, 0, sizeof(in));
+  in[0] = 0xDE;
+  in[1] = 5;
+  CHECK(!cmd() && out[1] == 17, "finder refused on a set-up keyboard");
+  // A damaged SOULWIRE page: no scan
+  wire_page[100] ^= 1;
+  sa_test_reload();
+  CHECK(sa_block_state() == 2, "damaged SOULWIRE page: state 2");
+  wire_page[100] ^= 1;
+  sa_test_reload();
+  CHECK(sa_block_state() == 1, "and back");
+  // Forget: both pages
+  CHECK(board_op(3) == 0 && page[0] == 0xFF && wire_page[0] == 0xFF,
+        "forget erases both pages");
+  CHECK(sa_block_state() == 0, "nothing scanned");
+  CHECK(contention == 0, "never drove a driven pin (%d)", contention);
+  CHECK(forbidden == 0, "never touched a forbidden pin (%d)", forbidden);
+}
+
+// A SOULWIRE block written by app/at32wire.mjs, with the wiring block that
+// goes with it
+static int check_wire_file(const sa_block_t *b, const char *path) {
+  FILE *f = fopen(path, "rb");
+  if (!f) {
+    printf("cannot open %s\n", path);
+    return 2;
+  }
+  static sw_wiring_t w;
+  const size_t n = fread(&w, 1, sizeof(w), f);
+  fclose(f);
+  model = &board_ry;
+  const uint8_t r = n == sizeof(w) ? sw_validate(&w) : SW_E_MAGIC;
+  bool match = w.nkeys == b->num_keys;
+  for (uint32_t k = 0; match && k < b->num_keys; k++)
+    match = w.key_site[k] == b->key_site[k];
+  printf("{\"wire_reason\":%u,\"wire_size\":%zu,\"match\":%s}\n", r,
+         sizeof(w), match ? "true" : "false");
+  return r == SW_OK && match ? 0 : 1;
+}
+
+static int check_file(const char *path, const char *wire) {
   FILE *f = fopen(path, "rb");
   if (!f) {
     printf("cannot open %s\n", path);
@@ -424,6 +680,8 @@ static int check_file(const char *path) {
   const uint32_t check = sa_fnv1a(&b, offsetof(sa_block_t, check));
   printf("{\"reason\":%u,\"check_ok\":%s,\"size\":%zu}\n", r,
          check == b.check ? "true" : "false", sizeof(b));
+  if (wire)
+    return check_wire_file(&b, wire) | (r == 0 && check == b.check ? 0 : 1);
   return r == 0 && check == b.check ? 0 : 1;
 }
 
@@ -505,7 +763,7 @@ static void test_leave_cmd(void) {
 
 int main(int argc, char **argv) {
   if (argc > 1)
-    return check_file(argv[1]);
+    return check_file(argv[1], argc > 2 ? argv[2] : NULL);
   static const model_t *first = &board_ry;
   model = first;
   test_info_and_pins();
@@ -516,6 +774,7 @@ int main(int argc, char **argv) {
   test_rescue();
   test_image_crc();
   test_leave_cmd();
+  test_universal_rongyuan();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

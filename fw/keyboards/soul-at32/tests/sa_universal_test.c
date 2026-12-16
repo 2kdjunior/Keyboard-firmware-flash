@@ -1,0 +1,263 @@
+/*
+ * PC test: the universal finder inside Soul AT32, end to end, on every
+ * pretend front end of fw/tests/finder (RongYuan counter + mux, MadLions V2,
+ * Keychron 74HC164 chain, MadLions V1 one-hot columns, Wooting 80HE, bank
+ * select, a counter without reset, NuPhy SPI ADCs, libhmk he16 on the crystal
+ * pins), only through the firmware's raw HID commands, as the program does:
+ *
+ *   start (SCAN 5) -> status (SCAN 6) -> result (SCAN 7) -> walk it with the
+ *   weak pulls (SCAN 9) -> baseline, press every key (SCAN 1, 2) -> keys,
+ *   rest readings, value mode (SCAN 8) -> push-pull after the pin proof, the
+ *   fastest settle time (SCAN 9, 4) -> wiring block + SOULWIRE block commit
+ *   (BOARD 1, 4) -> three power cycles: every key reads, at random counter
+ *   phases too.
+ *
+ *   cc -DSA_HOST_TEST -I fw/include fw/src/soul_at32.c fw/src/soul_rescue.c \
+ *      fw/src/soul_wiring.c fw/src/soul_finder.c \
+ *      fw/keyboards/soul-at32/tests/sa_universal_board.c \
+ *      fw/keyboards/soul-at32/tests/sa_universal_test.c -o /tmp/sa_universal
+ */
+#include "sa_universal_board.h"
+#include "soul_wiring.h"
+
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void analog_init(void);
+void analog_task(void);
+uint16_t analog_read(uint8_t key);
+void sa_test_reload(void);
+
+static int failures, checks;
+#define CHECK(cond, ...)                                                       \
+  do {                                                                         \
+    checks++;                                                                  \
+    if (!(cond)) {                                                             \
+      failures++;                                                              \
+      printf("  FAIL %s:%d: ", __FILE__, __LINE__);                            \
+      printf(__VA_ARGS__);                                                     \
+      printf("\n");                                                            \
+    }                                                                          \
+  } while (0)
+
+static uint8_t in[64], out[64];
+
+static bool cmd(void) {
+  bool handled = false;
+  memset(out, 0, sizeof(out));
+  return sa_command(in, out, &handled) && handled;
+}
+
+static void req(uint8_t c, uint8_t a, uint8_t b, uint8_t d) {
+  memset(in, 0, sizeof(in));
+  in[0] = c;
+  in[1] = a;
+  in[2] = b;
+  in[3] = d;
+}
+
+static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+
+static void parts(uint8_t c, uint8_t op, uint8_t *dst, uint32_t size,
+                  bool write) {
+  for (uint32_t off = 0; off < size; off += 56) {
+    req(c, op, (uint8_t)off, (uint8_t)(off >> 8));
+    if (write) {
+      in[4] = (uint8_t)(size - off < 56 ? size - off : 56);
+      memcpy(&in[5], dst + off, in[4]);
+    }
+    CHECK(cmd(), "part at %u", off);
+    if (!write)
+      memcpy(dst + off, &out[4], out[3]);
+  }
+}
+
+// Values of the last scan (which 0) or the baseline (which 1)
+static void values(uint16_t *v, uint32_t n, uint8_t which) {
+  for (uint32_t first = 0; first < n; first += 30) {
+    req(0xDE, 3, (uint8_t)first, (uint8_t)(first >> 8));
+    in[4] = which;
+    CHECK(cmd(), "values");
+    for (uint32_t i = 0; i < 30 && first + i < n; i++)
+      v[first + i] = u16(&out[4 + i * 2]);
+  }
+}
+
+typedef struct {
+  const char *name;
+  uint8_t kinds[3];
+  uint8_t nholds, ninputs;
+} expect_t;
+
+static void run(const expect_t *e) {
+  const board_t *b = ub_board(e->name);
+  printf("== %s\n", e->name);
+  ub_new(b);
+  analog_init();
+  CHECK(sa_block_state() == 0, "blank");
+
+  // 1. Find, with the board's forbidden pins from the "program"
+  req(0xDE, 5, 0, 0);
+  ub_forbidden_mask(&in[3]);
+  CHECK(cmd() && out[1] == 0, "start");
+  analog_task();
+  req(0xDE, 6, 0, 0);
+  CHECK(cmd() && out[1] == 3, "finder done (%u: %s)", out[1],
+        (char *)&out[15]);
+  if (out[1] != 3)
+    return;
+  static sw_wiring_t w;
+  parts(0xDE, 7, (uint8_t *)&w, sizeof(w), false);
+  for (int i = 0; i < 3; i++)
+    CHECK(i < w.nstages ? w.stage[i].kind == e->kinds[i] : !e->kinds[i],
+          "stage %d kind %u", i, i < w.nstages ? w.stage[i].kind : 0);
+  CHECK(w.nhold == e->nholds && w.src.ninputs == e->ninputs,
+        "%u holds %u inputs", w.nhold, w.src.ninputs);
+  printf("  found: %u stages, %u holds, %u inputs, %u polls\n", w.nstages,
+         w.nhold, w.src.ninputs, ub_polls);
+
+  // 2. Every key, with the weak pulls
+  req(0xDE, 9, 1, 0);
+  CHECK(cmd() && out[1] == 0, "weak plan (%u %u)", out[1], out[4]);
+  const uint32_t n = u16(&out[2]);
+  req(0xDE, 1, 4, 0);
+  CHECK(cmd() && out[1] == 0, "baseline");
+  static uint16_t base[1024];
+  values(base, n, 1);
+  const int nkeys = b->nkeys < SA_MAX_KEYS ? b->nkeys : SA_MAX_KEYS;
+  int got = 0, lower = 0, higher = 0, dup = 0;
+  static int site_of[128];
+  for (int k = 0; k < nkeys; k++) {
+    press[k] = 100;
+    req(0xDE, 2, 2, 3);
+    cmd();
+    press[k] = 0;
+    const int d = (int)u16(&out[5]) - (int)u16(&out[7]);
+    site_of[k] = -1;
+    if (out[2] && (d > 250 || d < -250)) {
+      site_of[k] = u16(&out[3]);
+      got++;
+      lower += d < 0;
+      higher += d > 0;
+      for (int j = 0; j < k; j++)
+        dup += site_of[j] == site_of[k];
+    }
+  }
+  CHECK(got == nkeys && dup == 0, "%d of %d keys, %d twice", got, nkeys, dup);
+  if (got != nkeys)
+    return;
+
+  // 3. The keys into the SOULWIRE block
+  w.nkeys = (uint8_t)nkeys;
+  uint32_t sum = 0;
+  for (int k = 0; k < nkeys; k++) {
+    w.key_site[k] = (uint16_t)site_of[k];
+    w.key_rest[k] = base[site_of[k]];
+    sum += base[site_of[k]];
+  }
+  w.value_mode = !higher ? SW_VALUE_INVERT : !lower ? SW_VALUE_RAW
+                                                    : SW_VALUE_FOLD;
+  w.center = (uint16_t)(sum / (uint32_t)nkeys);
+  w.travel = 700;
+  snprintf(w.name, sizeof(w.name), "%s", e->name);
+  // 4. The fastest settle that reads like the weak pulls
+  uint8_t best = 0;
+  static const uint8_t try_us[] = {5, 10, 20, 40, 80};
+  for (int t = 0; t < 5 && !best; t++) {
+    for (int i = 0; i < w.nstages; i++)
+      w.stage[i].settle_us = try_us[t];
+    sw_seal(&w);
+    parts(0xDE, 8, (uint8_t *)&w, sizeof(w), true);
+    req(0xDE, 9, 0, 0);
+    CHECK(cmd() && out[1] == 0, "push-pull plan at %u us (%u %u)", try_us[t],
+          out[1], out[4]);
+    req(0xDE, 4, 4, 0);
+    CHECK(cmd() && out[1] == 0, "scan");
+    static uint16_t v[1024];
+    values(v, n, 0);
+    int worst = 0;
+    for (int k = 0; k < nkeys; k++) {
+      const int d = abs((int)v[site_of[k]] - (int)base[site_of[k]]);
+      worst = d > worst ? d : worst;
+    }
+    if (worst <= 40)
+      best = try_us[t];
+  }
+  CHECK(best == 5, "fast timing (%u us)", best);
+
+  // 5. Commit both blocks
+  static sa_block_t blk;
+  memset(&blk, 0, sizeof(blk));
+  memcpy(blk.magic, SA_MAGIC, 8);
+  blk.size = sizeof(blk);
+  blk.version = SA_VERSION;
+  blk.num_keys = (uint8_t)nkeys;
+  blk.usb_port = sa_hw_usb_port();
+  blk.esc_key = 0;
+  blk.caps_key = blk.key_a = blk.key_d = blk.key_w = blk.key_s = SA_NONE;
+  blk.travel = 700;
+  memset(&blk.scan, SA_NONE, sizeof(blk.scan));
+  blk.scan.flags = SA_FLAG_WIRE;
+  for (int k = 0; k < SA_MAX_KEYS; k++)
+    blk.key_site[k] = k < nkeys ? (uint16_t)site_of[k] : SA_SITE_NONE;
+  snprintf(blk.name, sizeof(blk.name), "%s", e->name);
+  blk.check = sa_fnv1a(&blk, offsetof(sa_block_t, check));
+  parts(0xDF, 1, (uint8_t *)&blk, sizeof(blk), true);
+  req(0xDF, 4, 0, 0);
+  CHECK(cmd() && out[1] == 0 && ub_commits == 1, "commit (%u %u)", out[1],
+        out[2]);
+
+  // 6. Power cycles: every key reads (a counter without reset comes up at
+  // a random step and locks on)
+  for (int cycle = 0; cycle < 3; cycle++) {
+    ub_power_cycle();
+    sa_test_reload();
+    CHECK(sa_block_state() == 1, "cycle %d: running (state %u)", cycle,
+          sa_block_state());
+    if (sa_block_state() != 1)
+      return;
+    analog_task();
+    uint16_t rest[SA_MAX_KEYS];
+    for (int k = 0; k < nkeys; k++)
+      rest[k] = analog_read((uint8_t)k);
+    int wrong = 0;
+    for (int k = cycle; k < nkeys; k += 5) {
+      press[k] = 100;
+      analog_task();
+      press[k] = 0;
+      if (analog_read((uint8_t)k) < rest[k] + 250)
+        wrong++;
+      const int other = (k + 1) % nkeys;
+      if (analog_read((uint8_t)other) > rest[other] + 60)
+        wrong++;
+    }
+    analog_task();
+    CHECK(wrong == 0, "cycle %d: %d keys wrong", cycle, wrong);
+  }
+  CHECK(contention == 0, "never drove a driven pin (%d)", contention);
+  CHECK(forbidden == 0, "never touched a forbidden pin (%d)", forbidden);
+}
+
+int main(void) {
+  srand(11);
+  static const expect_t cases[] = {
+      {"ry", {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1},
+      {"v2", {SW_STAGE_BINARY, 0, 0}, 0, 9},
+      {"keychron", {SW_STAGE_SHIFT, 0, 0}, 1, 6},
+      {"v1", {SW_STAGE_ONE_HOT, 0, 0}, 0, 5},
+      // Two of its six multiplexer enables sit on PB14 / PB15, the USB HS
+      // pair on an AT32 (its USB is there): never touched, they float
+      // enabled on the pretend board; the other four are holds
+      {"woot80", {SW_STAGE_BINARY, 0, 0}, 4, 6},
+      {"bank", {SW_STAGE_ONE_HOT, SW_STAGE_BINARY, 0}, 0, 1},
+      {"noreset", {SW_STAGE_COUNTER, SW_STAGE_BINARY, 0}, 0, 1},
+      {"nuphy", {SW_STAGE_BINARY, 0, 0}, 0, 12},
+      {"he16", {SW_STAGE_BINARY, 0, 0}, 0, 2},
+  };
+  for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    run(&cases[i]);
+  printf("%d checks, %d failed\n", checks, failures);
+  return failures ? 1 : 0;
+}

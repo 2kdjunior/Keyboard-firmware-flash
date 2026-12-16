@@ -1,0 +1,127 @@
+/*
+ * The universal finder's pretend boards (fw/tests/finder/fake.c: RongYuan,
+ * MadLions V1 / V2, Keychron 74HC164, Wooting 80HE, bank select, a counter
+ * without reset, NuPhy, libhmk he16) as AT32F405 keyboards for Soul AT32
+ * (src/soul_at32.c, include/soul_at32_hw.h). Used by sa_universal_test.c and
+ * sa_ubridge.c.
+ *
+ * fake.c implements the sw_hw_* chip port itself; here its functions are
+ * renamed fk_* and soul_at32.c's own sw_hw_* (which go through sa_hw_*) sit
+ * on top, so everything the firmware does reaches the pretend board through
+ * the same calls as on the chip.
+ *
+ * The board's forbidden pins (fake.c usable()) count every touch, as before.
+ * The firmware only knows its own rule (SWD, the USB pair in use, PC14 / PC15
+ * while the 32 kHz crystal runs); a board's other forbidden pins come from
+ * the program (SCAN op 5), as they would from a board profile.
+ */
+#define sw_hw_pin_mode fk_pin_mode
+#define sw_hw_pin_write fk_pin_write
+#define sw_hw_pin_read fk_pin_read
+#define sw_hw_adc fk_adc
+#define sw_hw_delay_us fk_delay_us
+#define sw_hw_pin_usable fk_pin_usable
+#define sw_hw_adc_pin fk_adc_pin
+#define sw_hw_adc_channels fk_adc_channels
+#define sw_hw_poll fk_poll
+#define sw_hw_find_ram fk_find_ram
+#include "../../../tests/finder/fake.c"
+#undef sw_hw_pin_mode
+#undef sw_hw_pin_write
+#undef sw_hw_pin_read
+#undef sw_hw_adc
+#undef sw_hw_delay_us
+#undef sw_hw_pin_usable
+#undef sw_hw_adc_pin
+#undef sw_hw_adc_channels
+#undef sw_hw_poll
+#undef sw_hw_find_ram
+
+#include "sa_universal_board.h"
+
+uint8_t ub_page[SA_PAGE_SIZE], ub_wire_page[SA_PAGE_SIZE];
+int ub_commits, ub_polls, ub_leaves = -1;
+void (*ub_poll_hook)(void);
+
+void sa_hw_pin_mode(uint8_t pin, uint8_t mode) { fk_pin_mode(pin, mode); }
+void sa_hw_pin_write(uint8_t pin, bool level) { fk_pin_write(pin, level); }
+bool sa_hw_pin_read(uint8_t pin) { return fk_pin_read(pin); }
+uint16_t sa_hw_adc(uint8_t channel) { return fk_adc(channel); }
+void sa_hw_delay_us(uint32_t us) { fk_delay_us(us); }
+
+const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)ub_page; }
+bool sa_hw_page_erase(void) {
+  memset(ub_page, 0xFF, sizeof(ub_page));
+  return true;
+}
+bool sa_hw_page_write(const void *d, uint32_t len) {
+  memset(ub_page, 0xFF, sizeof(ub_page));
+  memcpy(ub_page, d, len);
+  return true;
+}
+const uint8_t *sa_hw_wire_page(void) { return ub_wire_page; }
+bool sa_hw_wire_erase(void) {
+  memset(ub_wire_page, 0xFF, sizeof(ub_wire_page));
+  return true;
+}
+bool sa_hw_wire_write(const void *d, uint32_t len) {
+  memset(ub_wire_page, 0xFF, sizeof(ub_wire_page));
+  memcpy(ub_wire_page, d, len);
+  return true;
+}
+void sa_hw_after_commit(const sa_block_t *b) {
+  (void)b;
+  ub_commits++;
+}
+// The USB pair in use is the one the board keeps off limits (fake.c): a
+// board whose PA11 / PA12 are column lines has USB on the HS pair
+uint8_t sa_hw_usb_port(void) {
+  return board->usable(P(A, 11)) ? SA_USB_HS : SA_USB_FS;
+}
+// The 32 kHz crystal runs unless the board uses its pins
+bool sa_hw_lext(void) { return !board->usable(P(C, 14)); }
+bool sa_hw_hext(void) { return true; }
+uint16_t sa_hw_flash_kb(void) { return 256; }
+uint8_t sa_hw_vendor(void) { return 0; }
+void sa_hw_leave(uint8_t mode) { ub_leaves = mode; }
+void sa_hw_finder_poll(void) {
+  ub_polls++;
+  if (ub_poll_hook)
+    ub_poll_hook();
+}
+
+const board_t *const ub_boards[] = {
+    &board_ry,     &board_v2,   &board_keychron, &board_v1,  &board_woot80,
+    &board_bank,   &board_noreset, &board_nuphy, &board_he16, NULL};
+
+const board_t *ub_board(const char *name) {
+  for (int i = 0; ub_boards[i]; i++)
+    if (strcmp(ub_boards[i]->name, name) == 0)
+      return ub_boards[i];
+  return NULL;
+}
+
+void ub_new(const board_t *b) {
+  reset_chip(b);
+  memset(ub_page, 0xFF, sizeof(ub_page));
+  memset(ub_wire_page, 0xFF, sizeof(ub_wire_page));
+  ub_commits = ub_polls = 0;
+}
+
+// Power cycle: the board's own start-up state (a counter without reset at a
+// random step), every pin floating, the pages kept
+void ub_power_cycle(void) {
+  const int c = contention, f = forbidden;
+  reset_chip(board);
+  contention = c;
+  forbidden = f;
+}
+
+// Pins this board keeps off limits that Soul AT32's own rule allows: what a
+// board profile in the program would send (SCAN op 5)
+void ub_forbidden_mask(uint8_t mask[14]) {
+  memset(mask, 0, 14);
+  for (uint8_t p = 0; p < 64; p++)
+    if (!board->usable(p))
+      mask[p / 8] |= (uint8_t)(1u << (p % 8));
+}

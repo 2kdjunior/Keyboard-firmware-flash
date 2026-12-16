@@ -166,6 +166,12 @@ void sw_hw_delay_us(uint32_t us);
 bool sw_hw_pin_usable(uint8_t pin);    // not USB / SWD / crystal / BOOT
 uint8_t sw_hw_adc_pin(uint8_t channel); // SW_NONE = no such channel
 uint8_t sw_hw_adc_channels(void);
+// Called often while the finder runs (every snapshot): a chip port keeps USB
+// and its watchdog going from here. sw_progress says how far it is.
+void sw_hw_poll(void);
+// The finder's working memory (SW_FIND_RAM_BYTES, word aligned). A chip port
+// can share it with buffers that are idle while the finder runs.
+void *sw_hw_find_ram(void);
 
 //--------------------------------------------------------------------+
 // Wiring and scan
@@ -174,6 +180,9 @@ uint32_t sw_fnv1a(const void *data, uint32_t len);
 void sw_seal(sw_wiring_t *w);
 uint8_t sw_validate_scan(const sw_wiring_t *w, uint32_t *num_sites);
 uint8_t sw_validate(const sw_wiring_t *w);
+// Every pin the scan drives (out: SW_MAX_CONTROL entries)
+#define SW_MAX_CONTROL (SW_MAX_STAGES * (SW_MAX_STAGE_PINS + 4) + SW_MAX_HOLD + 5)
+uint32_t sw_control_pins(const sw_wiring_t *w, uint8_t *out);
 uint32_t sw_stage_states(const sw_wiring_t *w, uint8_t stage);
 uint32_t sw_num_sites(const sw_wiring_t *w);
 uint16_t sw_site(const sw_wiring_t *w, const uint8_t *state, uint8_t input);
@@ -225,3 +234,23 @@ typedef struct {
 // Learn the select stages, holds and inputs. On success *out holds a scan
 // (nkeys = 0) that sw_prepare(weak) can walk; key sites come from presses.
 uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep);
+
+// How far sw_find is (for a progress bar while it runs)
+enum {
+  SW_PH_IDLE = 0,
+  SW_PH_PINS = 1,      // probing every pin
+  SW_PH_PASS_LOW = 2,  // trying each floating pin, idling low
+  SW_PH_PASS_HIGH = 3, // ... idling high
+  SW_PH_SPI = 4,       // looking for an external SPI ADC
+  SW_PH_MEASURE = 5,   // walking a plan to count live sites
+  SW_PH_DONE = 6,
+};
+typedef struct {
+  uint8_t phase; // SW_PH_*
+  uint8_t pin;   // the pin being tried (SW_NONE = none)
+  uint8_t done, total;
+} sw_progress_t;
+extern volatile sw_progress_t sw_progress;
+
+// Bytes of working memory sw_find needs from sw_hw_find_ram()
+#define SW_FIND_RAM_BYTES 8192

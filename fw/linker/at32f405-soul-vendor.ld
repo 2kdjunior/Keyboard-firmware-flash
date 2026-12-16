@@ -5,7 +5,8 @@
 **   VENDOR_HDR_SIZE  bytes of maker header just before it (RongYuan 0x200)
 **   FLASH_SIZE       end of Soul's area (wear-leveling ends here)
 **   WL_BASE_ADDRESS  start of the wear-leveling area; the wiring block page
-**                    sits just below it
+**                    sits just below it, or two pages below it with
+**   SW_PAGE_SIZE     2048: the SOULWIRE page between them (0: none)
 ** 96 KB RAM; the top 32 bytes are kept for the maker's updater flag (top word)
 ** and Soul's start-up counters when the battery-domain registers are missing.
 */
@@ -27,15 +28,20 @@ _Min_Stack_Size = 0x400; /* required amount of stack */
 BASE_ADDR = 0x08000000;
 MEMORY
 {
-FLASH (rx)      : ORIGIN = APP_ORIGIN - VENDOR_HDR_SIZE, LENGTH = BASE_ADDR + WL_BASE_ADDRESS - 2048 - (APP_ORIGIN - VENDOR_HDR_SIZE)
-SA_PAGE (r)     : ORIGIN = BASE_ADDR + WL_BASE_ADDRESS - 2048, LENGTH = 2048
+FLASH (rx)      : ORIGIN = APP_ORIGIN - VENDOR_HDR_SIZE, LENGTH = BASE_ADDR + WL_BASE_ADDRESS - 2048 - SW_PAGE_SIZE - (APP_ORIGIN - VENDOR_HDR_SIZE)
+SA_PAGE (r)     : ORIGIN = BASE_ADDR + WL_BASE_ADDRESS - 2048 - SW_PAGE_SIZE, LENGTH = 2048 + SW_PAGE_SIZE
 FLASH_WL (r)    : ORIGIN = BASE_ADDR + WL_BASE_ADDRESS, LENGTH = FLASH_SIZE - WL_BASE_ADDRESS
 RAM (xrw)       : ORIGIN = 0x20000000, LENGTH = 96K - 32
 }
 
-/* Soul AT32: the wiring block page, just below the wear-leveling area. It is
-   not part of the image: the key finder writes it on the keyboard. */
+/* Soul AT32: the wiring block page, below the wear-leveling area (and below
+   the SOULWIRE page when there is one). It is not part of the image: the key
+   finder writes it on the keyboard. */
 _sa_page = ORIGIN(SA_PAGE);
+/* The universal finder's SOULWIRE page (soul_wiring.h), right after it, when
+   build.py passes SW_PAGE_SIZE = 2048 (Soul AT32 key finder builds; 0 for
+   fixed boards). Both pages sit between the program and the settings. */
+_sw_page = ORIGIN(SA_PAGE) + 2048;
 
 /* Define output sections */
 SECTIONS
