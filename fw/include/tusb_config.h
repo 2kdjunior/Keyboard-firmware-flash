@@ -37,6 +37,12 @@
 // interface with multiple reports)
 #define CFG_TUD_HID_EP_BUFSIZE 64
 
+// A driver can ask for high speed where TinyUSB's default for the MCU is full
+// speed (gd32f4xx: the USBHS core with an external ULPI PHY, built as STM32F4)
+#if defined(BOARD_TUD_MAX_SPEED)
+#define CFG_TUD_MAX_SPEED BOARD_TUD_MAX_SPEED
+#endif
+
 #if defined(BOARD_TUD_RHPORT)
 // Set by the driver's board_def.h, e.g. the OTG_HS core running at full speed
 #elif defined(BOARD_USB_FS)

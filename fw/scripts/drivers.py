@@ -12,7 +12,7 @@
 # this program. If not, see <https://www.gnu.org/licenses/>.
 
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 
@@ -28,10 +28,32 @@ class PlatformIO:
     platform: str
 
 
+# TinyUSB's DWC2 device driver (Synopsys OTG cores: STM32F4, AT32F405, GD32F4)
+DWC2_SOURCES = [
+    "portable/synopsys/dwc2/dcd_dwc2.c",
+    "portable/synopsys/dwc2/dwc2_common.c",
+]
+
+
 @dataclass
 class TinyUSB:
     # TinyUSB MCU identifier
     mcu: str
+    # Device driver sources, relative to TinyUSB's src/ (build.py)
+    portable: list[str] = field(default_factory=lambda: list(DWC2_SOURCES))
+    # Port header that replaces TinyUSB's own for this chip (build.py copies
+    # the DWC2 sources and points them at it), or None for TinyUSB's own
+    dwc2_port_header: str | None = None
+
+
+@dataclass
+class Toolchain:
+    # GCC prefix (build.py)
+    prefix: str = "arm-none-eabi-"
+    # Core flags, used to compile, assemble and link
+    mcu_flags: list[str] = field(
+        default_factory=lambda: ["-mcpu=cortex-m4", "-mthumb", "-mfpu=fpv4-sp-d16", "-mfloat-abi=hard"]
+    )
 
 
 @dataclass
@@ -136,6 +158,7 @@ class Driver:
     platformio: PlatformIO
     tinyusb: TinyUSB
     metadata: Metadata
+    toolchain: Toolchain = field(default_factory=Toolchain)
 
 
 STM32F446XX = Driver(
@@ -313,5 +336,49 @@ STM32F401XC = Driver(
             empty_value=0xFFFFFFFF,
         ),
         adc=STM32F401XX.metadata.adc,
+    ),
+)
+
+# GigaDevice GD32F425 (1 MB) behind the Wooting factory bootloader, as on the
+# Wooting 80HE (openwoot, docs/hardware.md). The bootloader owns 0x08000000-
+# 0x08007FFF and starts the app at 0x08008000; Wooting keeps the board's
+# serial page at 0x080FE000 and the bootloader's completion marker at
+# 0x080FF000, both in sector 11. So this driver's flash ENDS at sector 10:
+# sector 11 does not exist for the firmware and can never be erased, and the
+# wear-leveling store (rounded up from the end) lands in sector 10
+# (0x080C0000-0x080DFFFF), inside the app area the bootloader rewrites anyway.
+# Update mode: RTC backup register 0 = 0x504, then a reset (BOOTLOADER_MAGIC).
+GD32F4XX = Driver(
+    platformio=PlatformIO(
+        board="genericGD32F425",
+        ldscript="gd32f4xx-wooting.ld",
+        framework="spl",
+        platform="none",
+    ),
+    # A DWC2 core like the STM32F4's, but its ID and hardware-configuration
+    # registers read zero, so TinyUSB's DWC2 driver runs with the port header
+    # fw/hardware/gd32f4xx/dwc2_gd32f4.h (build.py)
+    tinyusb=TinyUSB(mcu="stm32f4", dwc2_port_header="dwc2_gd32f4.h"),
+    metadata=Metadata(
+        bootloader=Bootloader(
+            address=0x08000000,
+            magic=0x504,
+            app_offset=0x8000,
+        ),
+        flash=Flash(
+            sector_sizes=NonUniformSectors(
+                sizes=[16 * 1024] * 4 + [64 * 1024] + [128 * 1024] * 6
+            ),
+            empty_value=0xFFFFFFFF,
+        ),
+        adc=ADC(
+            max_resolution=12,
+            # ADC0 IN0..IN15, the same pins as the STM32F4's ADC1
+            input_pins=STM32F446XX.metadata.adc.input_pins,
+            to_gpio_array=lambda pins: (
+                [f"GPIO{pin[0]}" for pin in pins],
+                [f"GPIO_PIN_{pin[1:]}" for pin in pins],
+            ),
+        ),
     ),
 )

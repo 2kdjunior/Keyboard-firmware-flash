@@ -67,6 +67,8 @@ def get_driver(keyboard: str):
             if kb_json.hardware.chip == "stm32f401xc":
                 return STM32F401XC
             return STM32F401XX
+        case "gd32f4xx":
+            return GD32F4XX
         case _:
             raise ValueError(f"Unsupported driver: {driver}")
 

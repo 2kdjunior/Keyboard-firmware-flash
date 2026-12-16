@@ -9,11 +9,19 @@ It runs the firmware's own PlatformIO helper scripts (validate, make, metadata)
 with a stand-in for PlatformIO's `env`, then compiles with arm-none-eabi-gcc.
 Outputs land in build/<keyboard>/: firmware.elf, firmware.bin (raw image for
 the app address) and, when the keyboard allows it, the updater file
-<keyboard>-<version>.bin in the vendor's container format.
+<keyboard>-<version>.bin in the vendor's container format. For a board behind
+the Wooting bootloader (keyboard.json `_soul.wooting`): <keyboard>.bin, the
+image padded to 256-byte blocks for 0x08008000, and <keyboard>.json with its
+size, block count, CRC-24 and sha256.
 
 SDKs it needs in --deps (git clone, no network at build time):
   tinyusb (tag 0.20.0), cmsis-core, cmsis-device-f4, stm32f4xx-hal-driver
-  (STMicroelectronics GitHub), AT32F402_405_Firmware_Library (ArteryTek).
+  (STMicroelectronics GitHub), AT32F402_405_Firmware_Library (ArteryTek),
+  gd32firmware (CommunityGD32Cores/GD32Firmware, folder GD32F4xx: GigaDevice's
+  GD32F4xx firmware library, BSD-3) for the gd32f4xx driver.
+
+The toolchain prefix, the core flags and TinyUSB's USB driver sources come
+from the keyboard's driver in fw/scripts/drivers.py.
 """
 
 from __future__ import annotations
@@ -62,8 +70,12 @@ def unquote(flag: str) -> str:
     return m.group(1) + m.group(2) if m else flag
 
 
+# GCC prefix of the keyboard's driver (drivers.py Toolchain), set in main()
+TOOL_PREFIX = "arm-none-eabi-"
+
+
 def tool(name: str) -> str:
-    return f"arm-none-eabi-{name}"
+    return f"{TOOL_PREFIX}{name}"
 
 
 def make_key_variant(base: str, n: int) -> str:
@@ -177,7 +189,92 @@ def finish_vendor_image(elf: Path, raw: Path, vendor: dict, kb: str) -> None:
     print(f"vendor image: {named} ({len(img)} bytes at {origin:#010x}, crc {crc:#010x}, vendor {ven})")
 
 
+def wooting_crc24(data: bytes) -> int:
+    """CRC-24 the Wooting bootloader reports for the app (GetAppCrc): XMEGA NVM
+    style over 16-bit little-endian words. Test values from openwoot
+    (crates/openwoot-host/src/bootloader/upload.rs, MIT)."""
+    crc = 0
+    for i in range(0, len(data), 2):
+        w = int.from_bytes(data[i:i + 2], "little")
+        fb = 0x80001B if crc & 0x800000 else 0
+        crc = (((crc << 1) & 0xFFFFFE) ^ w ^ fb) & 0xFFFFFF
+    return crc
+
+
+def finish_wooting_image(elf: Path, raw: Path, w: dict, kb: str) -> None:
+    """Check the image against the Wooting bootloader's rules and write the
+    file the Soul HE program uploads: the app padded with 0xFF to whole
+    256-byte blocks, block 0 at app_base (0x08008000)."""
+    import hashlib
+    import struct
+    assert wooting_crc24(bytes([1, 2, 3, 4])) == 0x000001
+    assert wooting_crc24(bytes(range(256))) == 0xEF3F62
+    base = int(w["app_base"], 16)
+    block = int(w["block_size"])
+    syms = symbols(elf)
+    img = bytearray(raw.read_bytes())
+    # Never below the app area: the bootloader lives in 0x08000000-0x08007FFF
+    assert base == 0x08008000, "the Wooting app area starts at 0x08008000"
+    assert syms["g_pfnVectors"][0] == base, "vector table not at the app address"
+    vsize = syms["g_pfnVectors"][1]
+    assert base % (1 << (vsize - 1).bit_length()) == 0, "vector table misaligned for VTOR"
+    sp, reset = struct.unpack_from("<II", img, 0)
+    assert 0x20000000 < sp <= 0x20030000, f"initial stack pointer {sp:#010x} not in RAM"
+    assert reset & 1 and base <= (reset & ~1) < base + len(img), f"reset vector {reset:#010x} outside the image"
+    img += b"\xff" * (-len(img) % block)
+    end = base + len(img)
+    assert syms["_app_end"][0] <= end, "image shorter than the linker says"
+    # Code past 0x08080000 runs from the slow flash area; the settings sector
+    # (sector 10, 0x080C0000) and the serial/marker sector 11 come later still
+    assert end <= 0x08080000, f"image ends at {end:#010x}, past the zero-wait flash"
+    blocks = len(img) // block
+    assert 1 <= blocks <= int(w["max_blocks"]), f"{blocks} blocks"
+    # Option bytes: their unlock keys must not appear anywhere in the image,
+    # and no option-byte or mass-erase code may be linked in
+    for key in (0x08192A3B, 0x4C5D6E7F):
+        assert struct.pack("<I", key) not in img, f"option byte key {key:#010x} in the image"
+    bad = [n for n in syms if re.match(r"(fmc_|ob_)", n) or "mass_erase" in n]
+    assert not bad, f"flash library functions linked in: {bad}"
+    crc = wooting_crc24(bytes(img))
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    info = {"file": named.name, "start_address": f"{base:#010x}", "size": len(img),
+            "block_size": block, "blocks": blocks, "crc24": f"{crc:#08x}",
+            "sha256": hashlib.sha256(img).hexdigest()}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"wooting image: {named} ({len(img)} bytes = {blocks} blocks at {base:#010x}, "
+          f"crc24 {crc:#08x}, sha256 {info['sha256']})")
+
+
+def patch_dwc2(tusb: Path, out: Path, port_header: str) -> list[Path]:
+    """Copies of TinyUSB's DWC2 device driver for a core whose ID and
+    hardware-configuration registers read zero (GD32F4): the driver includes
+    `port_header` (the chip's controller table, PHY set-up and the values
+    those registers would hold) instead of TinyUSB's own port header, and
+    reads GSNPSID, GHWCFG2 and GHWCFG4 through its macros. Every replacement
+    is counted, so a TinyUSB update that moves things stops the build."""
+    src = tusb / "portable" / "synopsys" / "dwc2"
+    out.mkdir()
+    reads = {"dwc2->gsnpsid": "DWC2_GSNPSID(dwc2)", "dwc2->ghwcfg2": "DWC2_GHWCFG2(dwc2)",
+             "dwc2->ghwcfg4": "DWC2_GHWCFG4(dwc2)"}
+    expect = {"dwc2_common.h": {}, "dwc2_common.c": {"dwc2->gsnpsid": 2, "dwc2->ghwcfg2": 2,
+                                                     "dwc2->ghwcfg4": 1},
+              "dcd_dwc2.c": {"dwc2->gsnpsid": 1, "dwc2->ghwcfg2": 3}}
+    for name, counts in expect.items():
+        text = (src / name).read_text()
+        for old, new in reads.items():
+            assert text.count(old) == counts.get(old, 0), f"TinyUSB {name} changed ({old})"
+            text = text.replace(old, new)
+        if name == "dwc2_common.h":
+            old = '#if defined(TUP_USBIP_DWC2_STM32)\n  #include "dwc2_stm32.h"'
+            assert text.count(old) == 1, "TinyUSB dwc2_common.h changed"
+            text = text.replace(old, f'#if 1\n  #include "{port_header}"')
+        (out / name).write_text(text)
+    return [out / "dcd_dwc2.c", out / "dwc2_common.c"]
+
+
 def main() -> None:
+    global TOOL_PREFIX
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("-k", "--keyboard", default="mad68he-limited")
     ap.add_argument("--deps", type=Path, default=ROOT.parent / "deps")
@@ -202,6 +299,9 @@ def main() -> None:
     # not included by core/soul_core.h
     for name, value in kb_json.get("_soul", {}).get("defines", {}).items():
         flags.append(f"-D{name}={value}")
+    import utils  # fw/scripts, after the helpers (it reads keyboards/ from FW)
+    drv = utils.get_driver(kb)
+    TOOL_PREFIX = drv.toolchain.prefix
     flash_kb = kb_json.get("_soul", {}).get("flash_kb")
     if flash_kb:
         flags = limit_flash(flags, int(flash_kb) * 1024, kb_json)
@@ -227,11 +327,15 @@ def main() -> None:
     tusb_srcs = [
         tusb / "tusb.c", tusb / "common" / "tusb_fifo.c", tusb / "device" / "usbd.c",
         tusb / "device" / "usbd_control.c", tusb / "class" / "hid" / "hid_device.c",
-        tusb / "portable" / "synopsys" / "dwc2" / "dcd_dwc2.c",
-        tusb / "portable" / "synopsys" / "dwc2" / "dwc2_common.c",
     ]
+    if drv.tinyusb.dwc2_port_header:
+        tusb_srcs += patch_dwc2(tusb, obj_dir / "tusb_dwc2", drv.tinyusb.dwc2_port_header)
+    else:
+        tusb_srcs += [tusb / p for p in drv.tinyusb.portable]
     inc = [f"-I{tusb}", f"-I{FW.parent / 'core'}"]
-    mcu = ["-mcpu=cortex-m4", "-mthumb", "-mfpu=fpv4-sp-d16", "-mfloat-abi=hard"]
+    if drv.tinyusb.dwc2_port_header:
+        inc += [f"-I{tusb / 'portable' / 'synopsys' / 'dwc2'}"]
+    mcu = list(drv.toolchain.mcu_flags)
     sdk_srcs: list[Path] = []
     asm: list[Path] = []
 
@@ -288,6 +392,21 @@ def main() -> None:
         (conf / "system_at32f402_405.c").write_text(sysfile)
         sdk_srcs += [conf / "system_at32f402_405.c"]
         asm += [lib / "cmsis" / "cm4" / "device_support" / "startup" / "gcc" / "startup_at32f402_405.s"]
+    elif driver == "gd32f4xx":
+        # GigaDevice's library and CMSIS (3.20) as system headers: our own
+        # sources build with -Werror, the SDK's are not ours to fix. The
+        # vector table, start-up and clock set-up are Soul's own
+        # (src/hardware/gd32f4xx/startup.c, board.c), not GigaDevice's
+        # Keil/IAR start-up files or system_gd32f4xx.c.
+        gd = deps / "gd32firmware" / "GD32F4xx"
+        inc += [f"-isystem{gd / 'CMSIS'}", f"-isystem{gd / 'CMSIS' / 'GD' / 'GD32F4xx' / 'Include'}",
+                f"-isystem{gd / 'GD32F4xx_standard_peripheral' / 'Include'}"]
+        defs = ["-DGD32F425", "-DUSE_STDPERIPH_DRIVER", "-DF_CPU=200000000L", "-DHXTAL_VALUE=25000000"]
+        # Only the library parts the driver calls. Not the FMC part: flash.c
+        # has its own sector erase/program code, so no library mass-erase or
+        # option-byte function can end up in the image.
+        sdk_srcs += [gd / "GD32F4xx_standard_peripheral" / "Source" / f"gd32f4xx_{n}.c"
+                     for n in ("adc", "dma", "gpio", "rcu")]
     else:
         sys.exit(f"unknown driver {driver}")
 
@@ -331,6 +450,10 @@ def main() -> None:
     soul = kb_json.get("_soul", {})
     if vendor:
         finish_vendor_image(elf, raw, vendor, kb)
+    if soul.get("wooting"):
+        finish_wooting_image(elf, raw, soul["wooting"], kb)
+        if not soul.get("pins_verified"):
+            print("WARNING: this board's pins come from openwoot and have NOT been tried on a keyboard.")
     if soul.get("container"):
         c = soul["container"]
         image = raw.read_bytes()

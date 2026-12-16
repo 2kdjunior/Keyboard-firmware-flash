@@ -1,0 +1,816 @@
+{
+  "name": "Soul 80HE",
+  "manufacturer": "Soul",
+  "maintainer": "Soul",
+  "usb": {
+    "vid": "0x1209",
+    "pid": "0x0001",
+    "port": "hs"
+  },
+  "keyboard": {
+    "num_profiles": 4,
+    "num_layers": 4,
+    "num_keys": 84,
+    "num_advanced_keys": 32,
+    "num_macro_nodes": 128
+  },
+  "wear_leveling": {
+    "virtual_size": 16384,
+    "write_log_size": 65536
+  },
+  "hardware": {
+    "hse_value": 25000000,
+    "driver": "gd32f4xx"
+  },
+  "analog": {
+    "invert_adc": false,
+    "mux": {
+      "select": [
+        "A8",
+        "A9",
+        "A10",
+        "A11"
+      ],
+      "input": [
+        "A0",
+        "A1",
+        "A2",
+        "C1",
+        "C5",
+        "C4"
+      ],
+      "matrix": [
+        [
+          37,
+          5,
+          21,
+          36,
+          4,
+          20,
+          35,
+          19,
+          3,
+          34,
+          2,
+          18,
+          1,
+          17,
+          0,
+          0
+        ],
+        [
+          63,
+          77,
+          64,
+          65,
+          66,
+          53,
+          52,
+          51,
+          50,
+          33,
+          49,
+          62,
+          75,
+          0,
+          76,
+          0
+        ],
+        [
+          10,
+          9,
+          26,
+          41,
+          25,
+          40,
+          24,
+          39,
+          23,
+          8,
+          7,
+          6,
+          22,
+          38,
+          0,
+          0
+        ],
+        [
+          69,
+          70,
+          71,
+          79,
+          80,
+          58,
+          42,
+          57,
+          56,
+          55,
+          54,
+          67,
+          78,
+          68,
+          0,
+          0
+        ],
+        [
+          30,
+          31,
+          47,
+          48,
+          32,
+          16,
+          15,
+          14,
+          13,
+          12,
+          11,
+          27,
+          28,
+          29,
+          0,
+          0
+        ],
+        [
+          81,
+          73,
+          82,
+          83,
+          84,
+          74,
+          61,
+          46,
+          60,
+          45,
+          44,
+          43,
+          59,
+          72,
+          0,
+          0
+        ]
+      ]
+    }
+  },
+  "calibration": {
+    "initial_rest_value": 4095,
+    "initial_bottom_out_threshold": 400
+  },
+  "layout": {
+    "keymap": [
+      [
+        {
+          "key": 0
+        },
+        {
+          "key": 1,
+          "x": 0.25
+        },
+        {
+          "key": 2
+        },
+        {
+          "key": 3
+        },
+        {
+          "key": 4
+        },
+        {
+          "key": 5,
+          "x": 0.25
+        },
+        {
+          "key": 6
+        },
+        {
+          "key": 7
+        },
+        {
+          "key": 8
+        },
+        {
+          "key": 9,
+          "x": 0.25
+        },
+        {
+          "key": 10
+        },
+        {
+          "key": 11
+        },
+        {
+          "key": 12
+        },
+        {
+          "key": 13,
+          "x": 0.25
+        },
+        {
+          "key": 14,
+          "x": 0.25
+        },
+        {
+          "key": 15
+        }
+      ],
+      [
+        {
+          "key": 16,
+          "y": 0.25
+        },
+        {
+          "key": 17
+        },
+        {
+          "key": 18
+        },
+        {
+          "key": 19
+        },
+        {
+          "key": 20
+        },
+        {
+          "key": 21
+        },
+        {
+          "key": 22
+        },
+        {
+          "key": 23
+        },
+        {
+          "key": 24
+        },
+        {
+          "key": 25
+        },
+        {
+          "key": 26
+        },
+        {
+          "key": 27
+        },
+        {
+          "key": 28
+        },
+        {
+          "key": 29,
+          "w": 2.0
+        },
+        {
+          "key": 30,
+          "x": 0.25
+        },
+        {
+          "key": 31
+        }
+      ],
+      [
+        {
+          "key": 32,
+          "w": 1.5
+        },
+        {
+          "key": 33
+        },
+        {
+          "key": 34
+        },
+        {
+          "key": 35
+        },
+        {
+          "key": 36
+        },
+        {
+          "key": 37
+        },
+        {
+          "key": 38
+        },
+        {
+          "key": 39
+        },
+        {
+          "key": 40
+        },
+        {
+          "key": 41
+        },
+        {
+          "key": 42
+        },
+        {
+          "key": 43
+        },
+        {
+          "key": 44
+        },
+        {
+          "key": 45,
+          "w": 1.5
+        },
+        {
+          "key": 46,
+          "x": 0.25
+        },
+        {
+          "key": 47
+        }
+      ],
+      [
+        {
+          "key": 48,
+          "w": 1.75
+        },
+        {
+          "key": 49
+        },
+        {
+          "key": 50
+        },
+        {
+          "key": 51
+        },
+        {
+          "key": 52
+        },
+        {
+          "key": 53
+        },
+        {
+          "key": 54
+        },
+        {
+          "key": 55
+        },
+        {
+          "key": 56
+        },
+        {
+          "key": 57
+        },
+        {
+          "key": 58
+        },
+        {
+          "key": 59
+        },
+        {
+          "key": 60,
+          "w": 2.25
+        }
+      ],
+      [
+        {
+          "key": 61,
+          "w": 2.25
+        },
+        {
+          "key": 62
+        },
+        {
+          "key": 63
+        },
+        {
+          "key": 64
+        },
+        {
+          "key": 65
+        },
+        {
+          "key": 66
+        },
+        {
+          "key": 67
+        },
+        {
+          "key": 68
+        },
+        {
+          "key": 69
+        },
+        {
+          "key": 70
+        },
+        {
+          "key": 71
+        },
+        {
+          "key": 72,
+          "w": 2.75
+        },
+        {
+          "key": 73,
+          "x": 0.25
+        }
+      ],
+      [
+        {
+          "key": 74,
+          "w": 1.25
+        },
+        {
+          "key": 75,
+          "w": 1.25
+        },
+        {
+          "key": 76,
+          "w": 1.25
+        },
+        {
+          "key": 77,
+          "w": 6.25
+        },
+        {
+          "key": 78,
+          "w": 1.25
+        },
+        {
+          "key": 79,
+          "w": 1.25
+        },
+        {
+          "key": 80,
+          "w": 1.25
+        },
+        {
+          "key": 81,
+          "x": 0.5
+        },
+        {
+          "key": 82
+        },
+        {
+          "key": 83
+        }
+      ]
+    ]
+  },
+  "keymap": [
+    [
+      "KC_ESC",
+      "KC_F1",
+      "KC_F2",
+      "KC_F3",
+      "KC_F4",
+      "KC_F5",
+      "KC_F6",
+      "KC_F7",
+      "KC_F8",
+      "KC_F9",
+      "KC_F10",
+      "KC_F11",
+      "KC_F12",
+      "PF_NEXT",
+      "KC_PSCR",
+      "KC_PAUS",
+      "KC_GRV",
+      "KC_1",
+      "KC_2",
+      "KC_3",
+      "KC_4",
+      "KC_5",
+      "KC_6",
+      "KC_7",
+      "KC_8",
+      "KC_9",
+      "KC_0",
+      "KC_MINS",
+      "KC_EQL",
+      "KC_BSPC",
+      "KC_INS",
+      "KC_PGUP",
+      "KC_TAB",
+      "KC_Q",
+      "KC_W",
+      "KC_E",
+      "KC_R",
+      "KC_T",
+      "KC_Y",
+      "KC_U",
+      "KC_I",
+      "KC_O",
+      "KC_P",
+      "KC_LBRC",
+      "KC_RBRC",
+      "KC_BSLS",
+      "KC_DEL",
+      "KC_PGDN",
+      "KC_CAPS",
+      "KC_A",
+      "KC_S",
+      "KC_D",
+      "KC_F",
+      "KC_G",
+      "KC_H",
+      "KC_J",
+      "KC_K",
+      "KC_L",
+      "KC_SCLN",
+      "KC_QUOT",
+      "KC_ENT",
+      "KC_LSFT",
+      "KC_Z",
+      "KC_X",
+      "KC_C",
+      "KC_V",
+      "KC_B",
+      "KC_N",
+      "KC_M",
+      "KC_COMM",
+      "KC_DOT",
+      "KC_SLSH",
+      "KC_RSFT",
+      "KC_UP",
+      "KC_LCTL",
+      "KC_LGUI",
+      "KC_LALT",
+      "KC_SPC",
+      "KC_RALT",
+      "KC_RGUI",
+      "MO(1)",
+      "KC_LEFT",
+      "KC_DOWN",
+      "KC_RGHT"
+    ],
+    [
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_MUTE",
+      "KC_VOLD",
+      "KC_VOLU",
+      "KC_TRNS",
+      "PF(0)",
+      "PF(1)",
+      "PF(2)",
+      "PF(3)",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_MPRV",
+      "KC_MNXT",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_MSTP",
+      "KC_MPLY",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_MPRV",
+      "KC_MPLY",
+      "KC_MNXT",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_MUTE",
+      "KC_VOLD",
+      "KC_VOLU",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_PGUP",
+      "KC_TRNS",
+      "SP_GUI_LOCK",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_HOME",
+      "KC_PGDN",
+      "KC_END"
+    ],
+    [
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS"
+    ],
+    [
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS"
+    ]
+  ],
+  "advanced_keys": [],
+  "macros": {},
+  "actuation": {
+    "actuation_point": 116,
+    "keys": []
+  },
+  "_soul": {
+    "pins_verified": false,
+    "pins_source": "openwoot 0a2e4d0 boards/wooting-80he (MIT, Copyright (c) 2026 Mewski), ANSI sensor map",
+    "esc_key": 0,
+    "wooting": {
+      "stock_vid": "0x31E3",
+      "stock_pid": "0x1400",
+      "boot_vid": "0x31E3",
+      "boot_pid": "0x140F",
+      "app_base": "0x08008000",
+      "block_size": 256,
+      "max_blocks": 3936
+    }
+  }
+}
