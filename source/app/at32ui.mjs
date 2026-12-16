@@ -4,6 +4,7 @@
 // ctx: { $, status(text, kind), desktop, flashShow(on, title, frac, text),
 //        setBusy(on), connectSoul(), sleepMs(ms) }
 import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
+import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError } from "./at32finder.mjs";
 import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
 import { shapeKeys, SHAPE_IDS, shapeName, keyPos } from "./at32layouts.mjs";
@@ -220,8 +221,11 @@ export function createAt32UI(ctx) {
   let fs = null; // finder state
 
   let lastInfo = null;
+  const finderLines = [];
+  let lastFail = "";
   async function onSoul(kb) {
-    const finder = new At32Finder(kb, { log: (t) => console.debug("[finder]", t) });
+    finderLines.length = 0;
+    const finder = new At32Finder(kb, { log: (t) => { console.debug("[finder]", t); finderLines.push(t); } });
     const info = lastInfo = await finder.info();
     if (info.state === 1) {
       const blk = decodeBlock(await finder.readBlock());
@@ -282,18 +286,42 @@ export function createAt32UI(ctx) {
           <button id="fstop">Stop</button>
         </div>
         <p class="note" id="fnote"></p>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="freport" class="ghost">Save a finder report</button>
+        <span class="note">If the finder can't work this board out: a file that shows how every pin and sensor input behaves (weak pulls only, nothing written). Send it in, so the finder can learn this board.</span>
       </div>`;
     $("fstart").addEventListener("click", () => startFinder().catch(finderFail));
     $("fskip").addEventListener("click", () => { if (fs) { fs.skip = true; fs.abort?.abort(); } });
     $("fback").addEventListener("click", () => { if (fs) { fs.back = true; fs.abort?.abort(); } });
     $("ffinish").addEventListener("click", () => { if (fs) { fs.finish = true; fs.abort?.abort(); } });
     $("fstop").addEventListener("click", () => { if (fs) { fs.stop = true; fs.abort?.abort(); } });
+    $("freport").addEventListener("click", () => saveReport(finder).catch((e) => { ctx.setBusy(false); ctx.flashShow(false); status("The finder report stopped: " + e.message, "bad"); }));
     const why = { 2: "Its saved wiring is damaged.", 3: "A pin of its saved wiring failed the safety check at start (something else drives it).",
       4: "Its column counter has no reset line and could not line itself up with the keys at start." }[info.state];
     status(why ? `Soul AT32 is on the keyboard but does not scan: ${why} Run the key finder again.` : "Soul AT32 is on the keyboard. Run the key finder to set it up.", why ? "bad" : "ok");
   }
 
+  async function saveReport(finder) {
+    if (!confirm("Save a finder report?\n\nFor about a minute Soul moves each free pin with its weak pulls and reads the sensor inputs, the same as the key finder does. Don't touch the keys. Nothing is written to the keyboard.")) return;
+    ctx.setBusy(true);
+    const title = "Finder report";
+    const text = await finderReport(finder, { lines: finderLines, reason: lastFail, progress: (t, f) => ctx.flashShow(true, title, f, t) });
+    ctx.flashShow(false); ctx.setBusy(false);
+    const name = `soul-at32-finder-report-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.txt`;
+    if (desktop?.saveInfo) {
+      const file = await desktop.saveInfo(name, text);
+      status(`Saved the finder report in ${file} and opened it. Send that file in.`, "ok");
+    } else {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name; a.click();
+      status(`Saved the finder report as ${name}. Send that file in.`, "ok");
+    }
+    return text;
+  }
+
   function finderFail(e) {
+    lastFail = e.message;
     ctx.setBusy(false);
     $("fbar") && ($("fbar").style.width = "0");
     if (e instanceof FinderError && e.message === "stopped") { status("Key finder stopped. Nothing was written.", ""); $("fstage")?.classList.add("hidden"); $("fstart").disabled = false; return; }
