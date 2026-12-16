@@ -13,3 +13,6 @@ cp ../app/firmware/Soul68HE-v2.09.bin web/firmware/Soul68HE-v2.09.bin
 mkdir -p web/firmware/soul-at32 && cp ../app/firmware/soul-at32/*.bin web/firmware/soul-at32/
 # Soul for Keychron / Lemokey HE (STM32F401), once built
 if ls ../app/firmware/keychron/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/keychron && cp ../app/firmware/keychron/*.bin web/firmware/keychron/; fi
+# NuPhy Air75 HE, no case opening (beta): its page module and the Soul build once it exists
+cp ../app/nuphy.mjs ../app/nuphyui.mjs web/
+if ls ../app/firmware/nuphy/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/nuphy && cp ../app/firmware/nuphy/*.bin web/firmware/nuphy/; fi

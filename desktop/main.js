@@ -11,7 +11,9 @@ const WEB = path.join(__dirname, "web");
 const ORIGIN = "app://soul";
 // Keyboards this program may see: MadLions/ATK, the Soul firmware (pid.codes
 // 1209:0001), and other brands' Hall effect boards (only to say what each one
-// needs; nothing is sent to them)
+// needs; nothing is sent to them). NuPhy's 19F5 is shared with some DrunkDeer
+// and FuryCube boards: the page acts only on the NuPhy Air75 HE, 19F5:6120 and
+// its update mode 19F5:6F10 (app/nuphy.mjs).
 // Keep in step with KNOWN_VIDS in app/devices.mjs (app/tests/brands_check.mjs checks it).
 // 0x31e3 (Wooting) is by vendor, so it covers the 80HE (31E3:1400) and its
 // update mode (31E3:140F) that app/wooting.mjs writes through.

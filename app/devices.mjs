@@ -150,6 +150,8 @@ const MELGEEK_NOTE = "Not possible: MelGeek's update files are encrypted, and th
 const RAZER_NOTE = "Not possible yet: an NXP LPC55 chip Soul doesn't run on, and the keys are read by a second chip with encrypted firmware. This program never sends Razer keyboards anything (one Razer update command is known to wipe a keyboard's start-up code).";
 const NOT_KNOWN_NOTE = (maker) => `Not known: ${maker} doesn't say which chip it uses and nobody has looked inside its update files, so treat it as locked. Its own software keeps working as before.`;
 const WOOT_80HE_NOTE = "No case opening (beta): Soul goes on through Wooting's own bootloader, which is never written, so Pause + Right arrow held at plug-in always gets back to Wooting's update mode. The stock firmware cannot be copied off a Wooting; the way back is Wootility's own update. The Wooting card has the steps. Open firmware (openwoot) runs this way on real 80HEs; Soul has not yet run on one.";
+const NUPHY_NOTE = "Beta, no case opening: Soul goes on through NuPhy's own update mode (19F5:6F10), the way the open-air75he project installs its firmware. NuPhy's update mode sits in a part of the chip this program never writes, so NuPhy's own updater (nuphy.io) with the stock firmware file always puts the stock firmware back; every stock file is archived at github.com/LOVECHEN/nuphy-firmware. Use the NuPhy Air75 HE box below. The wiring comes from a fixed board profile (two SPI converters), not the key finder. Not yet run on a real Air75 HE.";
+const NUPHY_RISCV_NOTE = "A WCH RISC-V chip (by its stock firmware file): the Soul firmware is built for ARM chips, so it would need a new port from scratch.";
 export const OTHER_BOARDS = [
   // Wooting (research/any-keyboard-2026-12-16/wooting.md): normal PID = base
   // + mode 0-2, update mode = base | 0x0F. The 80HE install is app/wooting.mjs.
@@ -232,8 +234,16 @@ export const OTHER_BOARDS = [
   { vid: 0x03f0, pids: [0x0cc2], name: "HyperX Origins 2 65", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("HyperX") },
   // Others
   { vid: 0x1a81, pids: [0x207e, 0x2083, 0x2075, 0x2082], name: "ATK68 / ATK68 L / ATK75 (first version)", chip: "two chips (ATK GTECH controller)", status: "no", note: ATK_OTHER_NOTE },
-  { vid: 0x19f5, pids: [0x6120], name: "NuPhy Air75 HE", chip: "not known", status: "research", note: "NuPhy's firmware is closed and the chip is not known yet." },
-  { vid: 0x19f5, pids: [0x6f10], updater: true, name: "NuPhy Air75 HE in update mode", chip: "not known", status: "research", note: "NuPhy's firmware is closed and the chip is not known yet." },
+  // NuPhy (USB vendor ID 19F5). The same vendor ID is on some DrunkDeer and
+  // FuryCube boards, so only these products count as NuPhy's, and only the
+  // Air75 HE (6120 / update mode 6F10) is acted on (app/nuphy.mjs, app/nuphyui.mjs).
+  // Research of 2026-12-16 (open-air75he, LOVECHEN/nuphy-firmware stock files).
+  { vid: 0x19f5, pids: [0x6120], name: "NuPhy Air75 HE", chip: "Artery AT32F405", status: "casefree", nuphy: true, beta: true, note: NUPHY_NOTE },
+  { vid: 0x19f5, pids: [0x6f10], updater: true, name: "NuPhy Air75 HE in NuPhy's update mode", chip: "Artery AT32F405", status: "casefree", nuphy: true, beta: true, note: "NuPhy's own update mode (its bootloader), waiting for a firmware. NuPhy's updater (nuphy.io) or the NuPhy Air75 HE box below puts the stock firmware on from here. " + NUPHY_NOTE },
+  { vid: 0x19f5, pids: [0xfee0], name: "NuPhy Air60 HE", chip: "Artery AT32F405 (from its stock firmware file)", status: "later", note: "Same platform as the Air75 HE by its stock firmware file (same NuPhy update mode and flash layout), but how its keys are wired is not known yet, so there is no Soul build for it. One look at its board, or a careful read of its stock file, would give the wiring." },
+  { vid: 0x19f5, pids: [0x6112, 0x6113], name: "NuPhy Halo65 HE", chip: "WCH CH32V30x class (RISC-V)", status: "no", note: NUPHY_RISCV_NOTE },
+  { vid: 0x19f5, pids: [0xfe70, 0xfe71], name: "NuPhy Field75 HE", chip: "WCH CH32V30x class (RISC-V)", status: "no", note: NUPHY_RISCV_NOTE },
+  { vid: 0x19f5, pids: [0x6135, 0x6139, 0x6131], name: "NuPhy BH65 / WH80 / WINMIX (magnetic)", chip: "not known (ARM or RISC-V)", status: "research", note: "NuPhy makes its Hall effect boards on two platforms (ARM like the Air75 HE, RISC-V like the Halo65 HE). Which one this is has not been checked; its stock firmware file would tell." },
 ];
 // Commands this program must never send to a keyboard, whatever button was
 // pressed. Checked on every HID report the page sends (app/sendguard.mjs).
