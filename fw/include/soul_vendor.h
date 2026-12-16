@@ -12,7 +12,9 @@
  *  3. Failed-start counter (battery-domain registers, which survive a reset):
  *     a start counts as failed until the PC has set the keyboard up over USB.
  *     After SOUL_RESCUE_MAX_FAILED failed starts in a row, or one watchdog
- *     reset, the next start goes to the updater. A power-on clears it.
+ *     reset, the next start goes to the updater. A power-on clears it. A
+ *     reset Soul makes to try the other USB port (Soul-AT32-RY) is mostly
+ *     free: see SOUL_REQUEST_USB.
  *  4. Esc held at plug-in and the program's "update mode" button.
  *
  * Makers:
@@ -69,6 +71,19 @@ typedef struct {
 #define SOUL_REQUEST_NONE 0
 #define SOUL_REQUEST_UPDATER 0x55504454u // "UPDT"
 #define SOUL_REQUEST_ROM 0x524F4D21u     // "ROM!": the chip's own recovery mode
+// A start Soul made itself to try the other USB port (builds that pick the
+// port at run time, Soul-AT32-RY): "USB" + flags in the low byte
+#define SOUL_REQUEST_USB 0x55534200u
+#define SOUL_USB_PORT 0x01u   // the port this start tries (0 FS, 1 HS)
+#define SOUL_USB_SECOND 0x02u // the second port of a round
+#define SOUL_USB_HOST 0x04u   // a PC's pull-downs were seen in this round
+#define SOUL_USB_FREE 0x08u   // not a failed start
+#define SOUL_USB_ROUNDS_SHIFT 4 // silent rounds with a PC there (0..15)
+// Both ports silent while a PC was there this many rounds (about 4.4 s a
+// round): one failed start. So with a PC there and USB working on neither
+// port the maker's updater comes after about 3.5 minutes; with no PC there
+// at all (a charger, a PC that is off) the board just keeps trying.
+#define SOUL_USB_ROUNDS 16u
 
 typedef struct {
   uint32_t magic;
@@ -87,8 +102,19 @@ typedef enum {
 // power_on: power-on reset (counters start from zero). wdt: watchdog reset.
 soul_rescue_action_t soul_rescue_boot(soul_rescue_t *r, bool power_on, bool wdt,
                                       uint32_t max_failed);
+// The same, and *usb gets the SOUL_REQUEST_USB word this start took (0 when
+// it took none). A start with SOUL_USB_FREE does not count as failed.
+soul_rescue_action_t soul_rescue_boot_usb(soul_rescue_t *r, bool power_on,
+                                          bool wdt, uint32_t max_failed,
+                                          uint32_t *usb);
 // The PC has set the keyboard up over USB: this start worked
 void soul_rescue_mounted(soul_rescue_t *r);
+// No bus activity on `port` within the wait: the request for the next start
+// (the other port). `taken` is what this start took, `host` whether a PC's
+// pull-downs were seen on either pair at this start. The first port of a
+// round hands over to the second for free; after a silent round only every
+// SOUL_USB_ROUNDS-th one with a PC there counts as a failed start.
+uint32_t soul_usb_next(uint32_t taken, uint32_t port, bool host);
 
 // CRC of an image as soul_image_t describes (pure; word source supplied)
 uint32_t soul_image_crc_sw(const uint32_t *words, uint32_t n_words,
@@ -105,6 +131,10 @@ void soul_vendor_start(void); // first thing in board_init
 void soul_vendor_task(void);  // every board_task
 // board.c: the chip's ROM recovery mode, from a fresh start
 __attribute__((noreturn)) void board_vendor_rom_jump(void);
+// The SOUL_REQUEST_USB word this start took (0: none, pick the port afresh)
+uint32_t soul_vendor_usb_taken(void);
+// Start again with `request` (soul_usb_next): never returns
+__attribute__((noreturn)) void soul_vendor_usb_retry(uint32_t request);
 
 #if !defined(SOUL_AT32_UNIVERSAL)
 // Raw HID commands of a fixed-board vendor build (the key finder builds

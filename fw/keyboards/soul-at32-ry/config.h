@@ -15,5 +15,8 @@
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
-// USB-C goes to the full-speed core (PA11/PA12)
-#define SOUL_AT32_USB_PORT 0
+// No SOUL_AT32_USB_PORT: RongYuan wires USB-C to the full-speed core
+// (PA11/PA12) on some boards and to the high-speed core (PB14/PB15, internal
+// PHY, 12 MHz crystal) on its 8 kHz boards (MonsGeek FUN60 Ultra, M1 V5, ...).
+// board.c picks the port at start-up and tries the other one after 2 s
+// without bus activity; that swap is not a failed start (soul_usb_next).

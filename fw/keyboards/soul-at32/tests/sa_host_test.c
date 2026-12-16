@@ -730,6 +730,91 @@ static void test_rescue(void) {
   CHECK(soul_rescue_boot(&r, true, false, 3) == SOUL_RESCUE_RUN, "power-on drops requests");
 }
 
+// Soul-AT32-RY picks its USB port at run time (board.c): a start on one
+// port, 2 s without bus activity, a reset onto the other (soul_usb_next).
+// Plays a board out start by start; returns the starts until the maker's
+// updater (0: none within `limit`). mount_on: the port that mounts (-1:
+// none). host: a PC's pull-downs seen.
+static int usb_play(int first, int mount_on, bool host, int limit,
+                    uint32_t *failed_max) {
+  soul_rescue_t r;
+  memset(&r, 0, sizeof(r));
+  bool power_on = true;
+  *failed_max = 0;
+  for (int n = 1; n <= limit; n++) {
+    uint32_t taken = 0xDEAD;
+    const soul_rescue_action_t a =
+        soul_rescue_boot_usb(&r, power_on, false, 3, &taken);
+    power_on = false;
+    if (a == SOUL_RESCUE_UPDATER)
+      return n;
+    if (a != SOUL_RESCUE_RUN || r.request != SOUL_REQUEST_NONE)
+      return -1;
+    if (r.failed > *failed_max)
+      *failed_max = r.failed;
+    const int port = taken ? (int)(taken & SOUL_USB_PORT) : first;
+    if (port == mount_on) {
+      soul_rescue_mounted(&r);
+      return 0;
+    }
+    r.request = soul_usb_next(taken, (uint32_t)port, host);
+  }
+  return 0;
+}
+
+static void test_usb_retry(void) {
+  soul_rescue_t r;
+  uint32_t taken, fmax;
+  // Plain starts take no USB request
+  memset(&r, 0, sizeof(r));
+  CHECK(soul_rescue_boot_usb(&r, true, false, 3, &taken) == SOUL_RESCUE_RUN &&
+            taken == 0, "power-on takes no USB request");
+  // First port silent -> the other port, free
+  const uint32_t q = soul_usb_next(0, 0, true);
+  CHECK((q & 0xFFFFFF00u) == SOUL_REQUEST_USB && (q & SOUL_USB_PORT) == 1 &&
+            (q & SOUL_USB_FREE) && (q & SOUL_USB_SECOND),
+        "port 0 silent -> port 1, free (%08x)", (unsigned)q);
+  CHECK((soul_usb_next(0, 1, false) & SOUL_USB_PORT) == 0, "port 1 silent -> port 0");
+  // The free start: no strike, not held against the limit, port handed on
+  r.failed = 3;
+  r.request = q;
+  CHECK(soul_rescue_boot_usb(&r, false, false, 3, &taken) == SOUL_RESCUE_RUN &&
+            taken == q && r.failed == 3 && r.request == 0,
+        "free USB start at the limit runs, no strike (%u)", (unsigned)r.failed);
+  // ... but the watchdog and an updater request still win
+  r.request = q;
+  CHECK(soul_rescue_boot_usb(&r, false, true, 3, &taken) == SOUL_RESCUE_UPDATER,
+        "watchdog during a swap -> updater");
+  // A non-free USB start counts like any start
+  r.failed = 1;
+  r.request = SOUL_REQUEST_USB | 1;
+  CHECK(soul_rescue_boot_usb(&r, false, false, 3, &taken) == SOUL_RESCUE_RUN &&
+            r.failed == 2 && taken == (SOUL_REQUEST_USB | 1),
+        "counted USB start counts");
+  // A USB word after a power cut is forgotten
+  r.request = q;
+  CHECK(soul_rescue_boot_usb(&r, true, false, 3, &taken) == SOUL_RESCUE_RUN &&
+            taken == 0, "power-on drops the USB try");
+
+  // Boards played out
+  CHECK(usb_play(0, 0, true, 200, &fmax) == 0 && fmax == 1, "FS board, FS first: mounts");
+  CHECK(usb_play(0, 1, true, 200, &fmax) == 0 && fmax == 1,
+        "HS board, FS first: swap, mounts, no extra strike (%u)", (unsigned)fmax);
+  CHECK(usb_play(1, 0, true, 200, &fmax) == 0 && fmax == 1, "FS board, HS first: mounts");
+  int n = usb_play(0, -1, true, 1000, &fmax);
+  CHECK(n == 2 * 3 * (int)SOUL_USB_ROUNDS + 1 && fmax == 3,
+        "dead USB, PC there: updater after %d starts (max strikes %u)", n,
+        (unsigned)fmax);
+  n = usb_play(0, -1, false, 1000, &fmax);
+  CHECK(n == 0 && fmax == 1, "no PC there: never the updater, no strikes (%d, %u)",
+        n, (unsigned)fmax);
+  // A PC seen in the first half of a round only still counts the round
+  uint32_t t = soul_usb_next(0, 0, true);
+  t = soul_usb_next(t, 1, false);
+  CHECK(((t & 0xFFu) >> SOUL_USB_ROUNDS_SHIFT) == 1 && (t & SOUL_USB_FREE),
+        "round with a PC seen once counted (%08x)", (unsigned)t);
+}
+
 static void test_image_crc(void) {
   // Same CRC as build.py soul_crc (reference values computed there)
   const uint32_t one = 0x12345678u;
@@ -772,6 +857,7 @@ int main(int argc, char **argv) {
   test_commit_and_scan();
   test_madlions_v2();
   test_rescue();
+  test_usb_retry();
   test_image_crc();
   test_leave_cmd();
   test_universal_rongyuan();

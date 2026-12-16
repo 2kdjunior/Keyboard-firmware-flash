@@ -58,7 +58,10 @@ pretend keyboards (see Checks).
   the high-speed core's built-in PHY (PB14/PB15), guessed from which pair the
   board pulls down. If the PC has not configured it within 2 s it restarts on
   the other core (a `.noinit` word remembers the try). A saved block
-  remembers the port that worked.
+  remembers the port that worked. The RongYuan updater build does the same,
+  keeping the try with its failed-start counter instead (docs/CASE-FREE.md,
+  "The USB port on RongYuan boards"); the MadLions V2 build stays on the
+  high-speed core.
 - No lighting (the LED wiring is not known) and no wireless: Soul AT32 works by
   cable. Both come back when the saved copy is put back.
 

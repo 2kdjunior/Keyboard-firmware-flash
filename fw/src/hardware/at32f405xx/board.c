@@ -174,8 +174,21 @@ static otg_global_type *otg_global = OTG2_GLOBAL;
 // PC's 15 kOhm pull-downs hold the wired pair low against our weak pull-ups),
 // then, if the PC has not talked to us within 2 s, a reset onto the other
 // port. The try survives the reset in .noinit.
+//
+// Behind a maker's updater (Soul-AT32-RY: RongYuan wires some boards to the
+// FS core, its 8 kHz boards to the HS core) the same, except that the try is
+// kept with the failed-start counter (the maker's bootloader runs in between
+// and may use any RAM) and that the swap is not a failed start: see
+// soul_usb_next. A build that sets SOUL_AT32_USB_PORT (Soul-AT32-ML2) never
+// guesses or swaps.
+#if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_USB_PORT)
+#define BOARD_USB_RETRY_VENDOR 1
+static bool board_usb_host; // a PC's pull-downs on either pair at this start
+#endif
 #define BOARD_USB_TRY_MAGIC 0x50524F54u
+#if !defined(BOARD_USB_RETRY_VENDOR) && !defined(SOUL_AT32_USB_PORT)
 __attribute__((section(".noinit"))) static uint32_t board_usb_try[2];
+#endif
 static uint8_t board_rhport;
 
 uint8_t board_usb_rhport(void) { return board_rhport; }
@@ -186,6 +199,7 @@ uint8_t sa_hw_usb_port(void) {
 
 bool sa_hw_hext(void) { return board_hext_ok; }
 
+#if !defined(SOUL_AT32_USB_PORT)
 static uint32_t board_pair_low(gpio_type *gpio, uint16_t a, uint16_t b) {
   gpio_init_type init;
   gpio_default_para_init(&init);
@@ -201,25 +215,44 @@ static uint32_t board_pair_low(gpio_type *gpio, uint16_t a, uint16_t b) {
   gpio_init(gpio, &init);
   return low;
 }
+#endif
 
 static uint8_t board_pick_usb(void) {
 #if defined(SOUL_AT32_USB_PORT)
   // Behind a maker's updater the board is known: no guessing, no swapping
   return SOUL_AT32_USB_PORT;
-#endif
+#else
+#if defined(BOARD_USB_RETRY_VENDOR)
+  crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, TRUE);
+  crm_periph_clock_enable(CRM_GPIOB_PERIPH_CLOCK, TRUE);
+  const uint32_t fs = board_pair_low(GPIOA, GPIO_PINS_11, GPIO_PINS_12);
+  const uint32_t hs = board_pair_low(GPIOB, GPIO_PINS_14, GPIO_PINS_15);
+  board_usb_host = fs + hs > 0;
+  // The HS port needs a 12 MHz crystal
+  if (!board_hext_ok)
+    return 0;
+  const uint32_t taken = soul_vendor_usb_taken();
+  if (taken)
+    return taken & SOUL_USB_PORT;
+#else
   // The HS port needs a 12 MHz crystal
   if (!board_hext_ok)
     return 0;
   if (board_usb_try[0] == BOARD_USB_TRY_MAGIC)
     return board_usb_try[1] & 1;
+#endif
+  // The port the board answered on when the key finder set it up
   const sa_block_t *b = sa_block_written();
   if (b && b->usb_port != SA_USB_UNKNOWN)
     return b->usb_port == SA_USB_HS;
+#if !defined(BOARD_USB_RETRY_VENDOR)
   crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, TRUE);
   crm_periph_clock_enable(CRM_GPIOB_PERIPH_CLOCK, TRUE);
   const uint32_t fs = board_pair_low(GPIOA, GPIO_PINS_11, GPIO_PINS_12);
   const uint32_t hs = board_pair_low(GPIOB, GPIO_PINS_14, GPIO_PINS_15);
+#endif
   return hs > fs;
+#endif
 }
 
 static void board_usb_init(void) {
@@ -254,10 +287,15 @@ static void board_usb_init(void) {
   }
 }
 
+// No bus activity this long after the main loop starts: the other port.
+// Well inside the vendor builds' ~6.5 s watchdog, which the main loop feeds
+// all the while.
+#define BOARD_USB_WAIT_MS 2000
+
 static void board_usb_watch(void) {
 #if defined(SOUL_AT32_USB_PORT)
   return;
-#endif
+#else
   static uint32_t since;
   static uint8_t state; // 0 not started, 1 waiting, 2 done
   if (state == 2 || !board_hext_ok)
@@ -268,13 +306,21 @@ static void board_usb_watch(void) {
     return;
   }
   if (tud_connected()) {
+#if !defined(BOARD_USB_RETRY_VENDOR)
     board_usb_try[0] = 0;
+#endif
     state = 2;
-  } else if (timer_elapsed(since) > 2000) {
+  } else if (timer_elapsed(since) > BOARD_USB_WAIT_MS) {
+#if defined(BOARD_USB_RETRY_VENDOR)
+    soul_vendor_usb_retry(
+        soul_usb_next(soul_vendor_usb_taken(), board_rhport, board_usb_host));
+#else
     board_usb_try[0] = BOARD_USB_TRY_MAGIC;
     board_usb_try[1] = board_rhport ^ 1u;
     NVIC_SystemReset();
+#endif
   }
+#endif
 }
 #else
 static void board_usb_init(void) {
