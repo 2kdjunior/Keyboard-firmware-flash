@@ -32,7 +32,8 @@
 //            the wiring (app/at32finder.mjs). Not yet run on a real board.
 //   "casefree" an Artery AT32F405 board whose maker's own updater can take
 //            Soul AT32 and give the stock firmware back, so the case stays
-//            shut (app/casefree.mjs): MadLions V2, and RongYuan models whose
+//            shut (app/casefree.mjs): MadLions boards on its Artery updater
+//            (V2, MAD68 R, Pro, Light, Z60/Z68, ...), and RongYuan models whose
 //            stock firmware RongYuan's server has. Not yet run on a real board.
 //   "romdfu" a Keychron / Lemokey HE board (STM32F401): Soul goes on through
 //            the chip's own ROM update mode (Esc or the reset button under
@@ -45,6 +46,7 @@
 //   "no"     no safe way known
 
 import { KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID } from "./keychron_models.mjs";
+import { ML2_MODELS, ML2_V2 } from "./casefree.mjs";
 
 export const MADLIONS_VID = 0x373b;
 export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
@@ -73,7 +75,11 @@ const V1 = "Geehy APM32F405 (MadLions V1)";
 const V2 = "Artery AT32F405 (MadLions V2)";
 const V1_NOTE = "Same chip and updater as the MAD68 HE Limited. Soul HE builds the Soul firmware for it from its own stock firmware file, and refuses if anything in that file does not add up. Not yet run on this keyboard.";
 const V2_NOTE = "An Artery AT32F405 board. Soul AT32 goes on through MadLions' own updater, with no case opening: its stock firmware is saved first and goes back the same way, and the key finder learns the wiring while you press each key. If Soul ever fails to start, the keyboard sends itself back to that updater. With Soul AT32 the lights stay off (they come back with the stock firmware). Open firmware has run this way on the MAD60 HE V2 (Leiifa60-HE); Soul AT32 itself has not yet run on this keyboard.";
-const UNKNOWN_NOTE = "MadLions sells it on the same controller software, but which chip is inside has not been checked.";
+const ML2_CHIP = "Artery AT32 (on MadLions' own list of Artery boards)";
+const ML2_NOTE = "MadLions' own updater lists it as an Artery chip, on the same update route as the MAD68 HE V2. Soul AT32 goes on through that updater with no case opening, but only after its stock firmware is saved and checked: it must be for this exact keyboard and for the chip Soul AT32 is built for. That saved file is the way back; if no stock firmware can be found for it, Soul AT32 is not offered. The key finder learns the wiring while you press each key. With Soul AT32 the lights stay off. Not yet run on this keyboard.";
+const OLD_UPDATER_NOTE = "Not on MadLions' list of Artery boards: it uses MadLions' older updater, like the MAD68 HE. Which chip is inside has not been checked; its stock firmware file would tell (Check a firmware file).";
+const RISCV = "WCH RISC-V (MadLions \"Fire\" controller)";
+const RISCV_NOTE = "A WCH RISC-V chip: Soul is built for ARM chips, so it needs a new chip port first.";
 
 export const KEYBOARDS = [
   // ready
@@ -87,7 +93,6 @@ export const KEYBOARDS = [
   ml(0x105d, "MAD60 HE Limited", 0x2028, "family", V1, V1_NOTE + " Open firmware (unmad-firmware) already runs on this exact board."),
   ml(0x1053, "MAD60 HE", 0x201f, "family", V1, V1_NOTE),
   ml(0x1054, "MAD60 HE RGB", 0x2020, "family", V1, V1_NOTE),
-  ml(0x1202, "MAD60 HE RGB (ISO)", 0x2195, "family", V1, V1_NOTE),
   ml(0x1055, "MAD60 HE Ultra", 0x2021, "family", V1, V1_NOTE),
   ml(0x1056, "MAD60 HE Limited", 0x2022, "family", V1, V1_NOTE),
   // V2
@@ -98,30 +103,34 @@ export const KEYBOARDS = [
   { ...ml(0x1123, "MAD68 HE V2", 0x210e, "casefree", V2, V2_NOTE), casefree: true },
   { ...ml(0x1124, "MAD68 HE V2 RGB", 0x210f, "casefree", V2, V2_NOTE), casefree: true },
   { ...ml(0x1125, "MAD68 HE V2 Ultra", 0x2110, "casefree", V2, V2_NOTE), casefree: true },
-  // MadLions, chip not checked
-  // MAD68 R: the FGG hub binds it to the DUCKBREAD controller, like the ATK68 V2 Pro (HallJoy)
-  ml(0x10a7, "MAD68 R", 0x204e, "family", DUCK, "Runs MadLions' DUCKBREAD controller like the ATK68 V2 Pro, so the auto-build may fit it. Soul HE checks its stock firmware file first and only builds Soul for it if the file is the MadLions V1 layout, its wiring reads cleanly, and its way back to update mode is there. Not yet run on this keyboard."),
-  // MAD 68 Pro R: "Fire" controller in the FGG hub; not in MadLions' own registry, update-mode ID not known
-  ml(0x1109, "MAD 68 Pro R", null, "research", "not known (MadLions \"Fire\" controller)", "Runs MadLions' \"Fire\" controller firmware; which chip is inside is not known yet. Its stock firmware file would tell: put it in Check a firmware file."),
-  // NANO68 / NANO68 Pro: ATK's ARBITER controller
-  ...[[0x10a3, "NANO68", 0x204a], [0x10c5, "NANO68", 0x206a], [0x10a4, "NANO68 Pro", 0x204b], [0x10a5, "NANO68 Pro", 0x204c]]
-    .map(([pid, name, boot]) => ml(pid, name, boot, "no", "ATK ARBITER controller (a WCH chip)", "Runs ATK's ARBITER controller, a WCH chip (reported as RISC-V on the ATK68 V2, though this keyboard's own file is ARM code). Soul has not been ported to WCH chips, so it can't go on it yet.")),
-  ...[[0x10d6, "MAD68 Pro", 0x2075], [0x10d7, "MAD68 Pro", 0x2076], [0x10ae, "MAD68 Pro", 0x2054],
-    [0x10bd, "MAD68 Pro", 0x2064], [0x1108, "MAD68 Pro", 0x2091], [0x10b8, "MAD68 Light", 0x2061], [0x10b9, "MAD68 Light", 0x2062],
-    [0x1144, "MAD Light 68 HE", 0x212d], [0x1139, "MAG68", 0x2124], [0x1136, "Z68", 0x2121], [0x1137, "Z68", 0x2122], [0x1138, "Z68", 0x2123],
-    [0x10a9, "FIRE68", 0x2050], [0x10aa, "FIRE68 Pro", 0x2051], [0x10ab, "FIRE68 Ultra", 0x2052], [0x1077, "FIRE68 Ultra Limited", 0x2031],
-    [0x10ad, "MAD60 Pro", 0x2053], [0x1103, "MAD60 Pro", 0x208e], [0x1104, "MAD60 Pro", 0x208f], [0x1105, "MAD60 Pro", 0x2090],
-    [0x110a, "MAD60 Pro", 0x2101], [0x10bc, "MAD60 Pro", 0x2063], [0x10ba, "MAD60 Light", 0x205e], [0x10bb, "MAD60 Light", 0x2060],
-    [0x110b, "MAD63 HE", 0x2102], [0x10f6, "MAD Light 60 HE", 0x2085], [0x112a, "Z60", 0x2115], [0x112b, "Z60", 0x2116],
-    [0x112c, "Z60", 0x2117], [0x107d, "MAD Smart", 0x2035], [0x107e, "MAD Smart", 0x2036]]
-    .map(([pid, name, boot]) => ml(pid, name, boot, "no", "not checked", UNKNOWN_NOTE)),
+  // The other boards on MadLions' Artery updater (app/casefree.mjs ML2_MODELS,
+  // from MadLions' own driver: its Artery list and registry). The MAD60 HE
+  // RGB (ISO) 1202 was listed as V1 here before; MadLions' driver puts its
+  // update mode 2195 on the Artery list.
+  ...ML2_MODELS.filter(([pid]) => !ML2_V2.has(pid))
+    .map(([pid, name, boots]) => ({ ...ml(pid, name, boots[0], "casefree", ML2_CHIP, ML2_NOTE), casefree: true })),
+  // MadLions' older updater, not on its Artery list
+  ...[[0x10ba, "MAD60 Light", 0x205e], [0x10b9, "MAD68 Light", 0x2062], [0x107d, "MAD Smart", 0x2035], [0x107e, "MAD Smart", 0x2036]]
+    .map(([pid, name, boot]) => ml(pid, name, boot, "research", "not checked (MadLions' older updater)", OLD_UPDATER_NOTE)),
+  // MadLions' "Fire" controller (ATK calls it ARBITER): WCH RISC-V. IDs from
+  // MadLions' own driver registry; HallJoy read two of its stock images as
+  // RV32 code for WCH chips (MAD68 Pro R 1109, NANO68 Pro 106D)
+  ...[[0x1038, "FIRE68", 0x200f], [0x1047, "FIRE68", 0x2017], [0x104e, "FIRE68", 0x201a], [0x1052, "FIRE68", 0x201e], [0x1050, "FIRE68 (no lights)", 0x201c],
+    [0x103b, "FIRE68 Pro", 0x2014], [0x1051, "FIRE68 Pro (no lights)", 0x201d], [0x1061, "FIRE68 Ultra", 0x202a], [0x10c1, "FIRE68 Ultra V2", 0x2066],
+    [0x10eb, "FIRE68 Ultra V2", 0x207a], [0x10d5, "FIRE68 Ultra Limited", 0x2074], [0x10f2, "FIRE68 V2", 0x2081], [0x10f3, "FIRE68 V2", 0x2082],
+    [0x10f4, "FIRE68 Pro V2", 0x2083], [0x10f5, "FIRE68 Pro V2", 0x2084], [0x1064, "NANO68", 0x202b], [0x106b, "NANO68 Pro", 0x202c],
+    [0x106d, "NANO68 Pro", 0x202e], [0x10ff, "NANO68 Pro", 0x208b], [0x1100, "NANO68 Pro", 0x208c], [0x110c, "NANO68 Pro", 0x2103],
+    [0x113a, "NANO68 Pro", 0x2125], [0x1143, "NANO68 Pro", 0x212c], [0x1101, "NANO68 Plus", 0x208c], [0x11a1, "NANO68 Ultra", 0x2165],
+    [0x106e, "MAD68 R", 0x202f], [0x10a8, "MAD68 R", 0x204f], [0x10d3, "MAD 68 Pro R", 0x2072], [0x10d4, "MAD 68 Pro R", 0x2073],
+    [0x1102, "MAD 68 Pro R", 0x208d], [0x1109, "MAD 68 Pro R", 0x2100], [0x1131, "MAD 68 Pro R", 0x211c]]
+    .map(([pid, name, boot]) => ml(pid, name, boot, "later", RISCV, RISCV_NOTE)),
   // ATK (VXE / VGN) boards share MadLions' USB vendor ID. ATK's hub sorts them
   // into four controller classes; only DUCKBREAD is the MadLions controller.
   // Their update-mode IDs are not public for sure, so boot is null: the
   // auto-build takes it from the keyboard's own stock file header.
   atk(0x1048, "ATK68 V2 Pro", null, "family", DUCK, ATK_DUCK_NOTE),
   atk(0x1044, "RS7 RGB", null, "later", DUCK, "The MadLions controller (DUCKBREAD) like the ATK68 V2 Pro, but 6 rows of keys: the Soul V1 builds are for 5-row boards, so a 6-row build is needed first. Its stock file can be checked already (Check a firmware file)."),
-  ...[[0x105e, "ATK68 V2"], [0x10c2, "ATK68 V2"]].map(([pid, name]) => atk(pid, name, 0x2029, "no", "ATK ARBITER controller (reported as a WCH RISC-V chip)", ATK_OTHER_NOTE)),
+  ...[[0x105e, "ATK68 V2"], [0x10c2, "ATK68 V2"]].map(([pid, name]) => atk(pid, name, 0x2029, "later", "WCH RISC-V (ATK ARBITER controller)", RISCV_NOTE)),
   atk(0x1005, "ATK68 Air", null, "no", "ATK GTECH controller (two chips)", ATK_OTHER_NOTE),
   ...[[[0x1082, 0x10af, 0x10b0, 0x1114, 0x115f, 0x1160, 0x1161, 0x12eb], "EDGE 60 HE"], [[0x11c5, 0x11c6, 0x11c7, 0x11fc], "60 RX"],
     [[0x113b, 0x113c, 0x113d, 0x1168, 0x1169, 0x116a], "EDGE 63 HE"], [[0x126a, 0x126b], "RS63 Air"],

@@ -22,15 +22,15 @@ there). Each row's reason is the one the program shows on the keyboard's card.
 | Board | USB IDs | Chip / platform | What Soul HE says | Source |
 |---|---|---|---|---|
 | MadLions MAD68 HE Limited | 373B:105C | Geehy APM32F405 (V1) | Supported (bundled Soul 68 HE) | — |
-| Other MadLions V1 boards | 373B:1053-105D, 1202 | APM32F405 (V1) | Auto-build from the board's own stock file | — |
-| **MadLions MAD68 R** | 373B:10A7 (update 204E) | DUCKBREAD controller, like the ATK68 V2 Pro | **Auto-build may fit**: the stock file is checked first (V1 layout, clean wiring, way back to update mode) | [nuphy-drunkdeer-others](research/any-keyboard/nuphy-drunkdeer-others.md) |
-| MadLions MAD 68 Pro R | 373B:1109 | "Fire" controller, chip not known | Needs a closer look (its stock file would tell) | [nuphy-drunkdeer-others](research/any-keyboard/nuphy-drunkdeer-others.md) |
+| Other MadLions V1 boards | 373B:1053-105D | APM32F405 (V1) | Auto-build from the board's own stock file | — |
+| **MadLions on the Artery updater beyond the V2**: MAD60 HE RGB (ISO) 1202, MAD68 R 10A7, MAD60 / MAD68 Pro, MAD60 Light 10BB / MAD68 Light 10B8, MAD Light 60 / 68 HE, MAG68, Z60 / Z68, MAD63 HE, FIRE68 / NANO68 / NANO68 Pro Artery revisions | 40 boards in `app/casefree.mjs` `ML2_MODELS` (update IDs = MadLions' own Artery list) | Artery AT32 (MadLions' driver lists them as Artery) | **No case opening** (Soul AT32 through MadLions' updater), only once a stock file is saved and checked as AT32F405 | `CASE-FREE.md`, research `any-keyboard-r2/madlions.md` |
+| MadLions MAD60 Light 10BA, MAD68 Light 10B9, MAD Smart | 373B:10BA/10B9/107D/107E | not checked (MadLions' older updater) | Needs a closer look | research `any-keyboard-r2/madlions.md` |
+| MadLions FIRE68 / Pro / Ultra / V2, NANO68 / Pro / Plus / Ultra, MAD68 R 106E/10A8, MAD 68 Pro R | 373B:1038-11A1 ("Fire" class, 32 IDs in `app/devices.mjs`) | WCH RISC-V | Possible later: needs a new chip port | research `any-keyboard-r2/madlions.md` |
 | MadLions Titan68 Turbo, MAD68 V2 Dual | 28E9:31FD, 28E9:3265 | Cortex-M on GigaDevice's USB ID (maybe GD32) | Needs a closer look | [nuphy-drunkdeer-others](research/any-keyboard/nuphy-drunkdeer-others.md) |
-| MadLions NANO68 / NANO68 Pro | 373B:10A3/10C5/10A4/10A5 | ATK ARBITER controller (a WCH chip) | Not possible yet: no WCH port | [chip-families](research/any-keyboard/chip-families.md) §4 |
 | ATK68 V2 Pro | 373B:1048 | MadLions controller (DUCKBREAD) | Auto-build | `vxe-atk.md` |
 | ATK RS7 RGB | 373B:1044 | DUCKBREAD, 6 rows x 16 | Possible later: the Soul V1 builds are 5-row | `vxe-atk.md` |
 | ATK EDGE / RS6 / RS7 V2 / 68 RX / Hex80 | 373B:10xx-13xx | ATK BITYUAN: 480 MHz main chip + 12-15 helper chips | Not possible: Soul can't drive a dozen helper chips | [chip-families](research/any-keyboard/chip-families.md) §5 |
-| ATK68 V2 | 373B:105E, 10C2 (update 2029) | ATK ARBITER (reported WCH CH32V305/307) | Not possible yet (a WCH CH32V30x port would cover it) | [chip-families](research/any-keyboard/chip-families.md) §4 |
+| ATK68 V2 | 373B:105E, 10C2 (update 2029) | ATK ARBITER (reported WCH CH32V305/307) | Possible later (a WCH CH32V30x port would cover it) | [chip-families](research/any-keyboard/chip-families.md) §4 |
 | ATK68 / ATK75 first versions, ATK68 Air | 1A81:207E/2083/2075/2082, 373B:1005 | ATK GTECH (two chips) | Not possible | [chip-families](research/any-keyboard/chip-families.md) §6 |
 | RongYuan "RY5088" boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS, Hator, ...) | 3151:5029/502D/502F/5030, update 502A; 39AB; 38EE, 374A, 379A | Artery AT32F405 | Soul AT32: no case opening (34 models) or recovery mode | `CASE-FREE.md`, `AT32-KEY-FINDER.md` |
 | Older RongYuan boards; MonsGeek MG75S HE, M1W HE; Akko MOD007B V3 HE | 3151:4010/4035/502C | YiChip YC3121 | Not possible: no open tools or code for YiChip | [chip-families](research/any-keyboard/chip-families.md) §9 |

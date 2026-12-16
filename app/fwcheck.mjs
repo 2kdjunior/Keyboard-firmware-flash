@@ -166,6 +166,8 @@ function checkLayout(b, name) {
     return { level: "research", verdict: "Needs a closer look: a Bytech board (AULA HERO HE and similar) on a Geehy chip like the MadLions V1. Not encrypted, but its update tool's protocol and its wiring have to be worked out first.", lines };
   if (lay?.family === "sonix")
     return { level: "no", verdict: "Not usable for Soul yet: a Sonix chip (AULA MINI 60 HE / F75 HE, AJAZZ AK820 MAX HE). Its stock file can be put back with the maker's tool, but nothing open reads Hall effect keys on this chip.", lines };
+  if (lay?.family === "v2" && known?.casefree)
+    return { level: "casefree", verdict: `Usable: the stock firmware of the ${known.name}, on MadLions' Artery updater. Keep it: it is the way back. Soul AT32 goes on with no case opening from the keyboard's card, which checks this file again first.`, lines, keyboard: known };
   if (lay?.family === "v2")
     return { level: "later", verdict: "Possible later: the newer MadLions V2 chip. Open firmware exists for it; the Soul features still have to be ported.", lines, keyboard: known };
   return { level: "research", verdict: "Needs a closer look: a readable program, but not a layout this program knows yet. Send the file to check.", lines, keyboard: known };

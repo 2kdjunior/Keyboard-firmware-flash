@@ -105,15 +105,78 @@ function container(image, normal, boot) {
   dv.setUint32(14 + image.length, (0x55555555 - s) >>> 0);
   return b;
 }
+// A stock program the way a compiler lays it out: vector table, handlers,
+// and a literal pool with the peripheral addresses it uses
+// (AT32F405: STM32F4-style map, chip ID at 0x1FFFF7E0, high-speed USB at 0x40040000)
+const AT32F405 = [0x40023800, 0x40023c00, 0x40020000, 0x40020800, 0x40012000, 0x40012300, 0x40040000, 0x40026400, 0x40013c00, 0x1ffff7e0, 0x1ffff7e8];
+function stockImage({ base = 0x08010000, sp = 0x20018000, consts = AT32F405, len = 0x8000 } = {}) {
+  const a = new Uint8Array(len), dv = new DataView(a.buffer);
+  for (let i = 0x200; i < len; i += 2) { a[i] = 0x00; a[i + 1] = 0xbf; }
+  const h = (base + 0x201) >>> 0;
+  dv.setUint32(0, sp, true); dv.setUint32(4, (base + 0x211) >>> 0, true);
+  for (let i = 2; i < 64; i++) if (i < 7 || i > 10) dv.setUint32(i * 4, i === 13 ? 0 : h, true);
+  a.set([0x10, 0xb5], 0x200); a.set([0x10, 0xb5], 0x210);
+  consts.forEach((c, i) => dv.setUint32(0x400 + i * 4, c, true));
+  return a;
+}
 {
-  const img = new Uint8Array(0x8000).fill(0x11);
-  new DataView(img.buffer).setUint32(0, 0x20018000, true); new DataView(img.buffer).setUint32(4, 0x08010201, true);
+  const img = stockImage();
   ok(cf.parseStockV2(container(img, 0x1123, 0x210e), 0x1123).boot[1] === 0x210e, "MAD68 HE V2 stock file accepted");
   ok(throws(() => cf.parseStockV2(container(img, 0x1123, 0x210e), 0x1125)), "MAD68 V2 file refused for MAD68 V2 Ultra (2110)");
   ok(throws(() => cf.parseStockV2(container(img, 0x105c, 0x2027), 0x1123)), "a V1 file refused for a V2 board");
   ok(!throws(() => cf.parseStockV2(container(img, 0x1122, 0x210d), 0x1120)), "MAD60 V2 file with 210D accepted for 1120");
   const v1img = img.slice(); new DataView(v1img.buffer).setUint32(4, 0x08020201, true);
   ok(throws(() => cf.parseStockV2(container(v1img, 0x1123, 0x210e), 0x1123)), "an image that starts at 0x08020000 refused");
+}
+
+// --- More boards on MadLions' Artery updater (MadLions' own driver, export Wl)
+{
+  const WL = [0x2195, 0x2179, 0x2121, 0x2122, 0x2123, 0x2115, 0x2116, 0x2117, 0x2085, 0x212d, 0x204e, 0x204a, 0x204b, 0x204c, 0x206a, 0x2050,
+    0x2051, 0x2052, 0x2031, 0x2102, 0x2053, 0x208e, 0x208f, 0x2090, 0x2101, 0x2063, 0x2054, 0x2064, 0x2075, 0x2076, 0x2091, 0x2060, 0x2061,
+    0x2124, 0x210b, 0x210c, 0x210d, 0x210e, 0x210f, 0x2110];
+  ok(WL.length === 40 && cf.ML2_BOOT_PIDS.length === 40 && WL.every((p) => cf.ML2_BOOT_PIDS.includes(p)), "the 40 Artery update-mode IDs of MadLions' driver, no more, no less");
+  ok(cf.ML2_MODELS.length === 40 && new Set(cf.ML2_MODELS.map((m) => m[0])).size === 40, "40 keyboards on the Artery route, none twice");
+  ok(cf.ML2_BOOT[0x1202]?.[0] === 0x2195 && cf.ML2_BOOT[0x10a7]?.[0] === 0x204e && cf.ML2_BOOT[0x1144]?.[0] === 0x212d, "MAD60 HE RGB (ISO) 2195, MAD68 R 204E, MAD Light 68 HE 212D");
+  ok(!cf.ML2_BOOT[0x10ba] && !cf.ML2_BOOT[0x10b9] && !cf.ML2_BOOT[0x107d] && !cf.ML2_BOOT[0x105c], "Light 10BA / 10B9, MAD Smart and the V1 boards stay off it");
+  ok(!cf.ML2_BOOT[0x1064] && !cf.ML2_BOOT[0x106e] && !cf.ML2_BOOT[0x1109], "the RISC-V NANO68 1064, MAD68 R 106E, MAD 68 Pro R 1109 stay off it");
+  // stock file names on MadLions' server: exact name first, then the other case
+  ok(JSON.stringify(cf.stockMarks(0x1125)) === JSON.stringify(["mad68", "Mad68"]), "MAD68 HE V2 Ultra: mad68, then Mad68");
+  ok(JSON.stringify(cf.stockMarks(0x11c2)) === JSON.stringify(["Mad60", "mad60"]), "MAD60 HE RGB V2: Mad60, then mad60");
+  ok(JSON.stringify(cf.stockMarks(0x10a7)) === JSON.stringify(["mad68r", "Mad68r"]), "MAD68 R 10A7: mad68r (its own name)");
+  ok(cf.stockMarks(0x10d6)[0] === "mad68pro" && cf.stockMarks(0x10f6)[0] === "mad60-light" && cf.stockMarks(0x10a3)[0] === "nano68", "MAD68 Pro, MAD Light 60 HE, NANO68: the driver's names");
+  ok(cf.stockMarks(0x1061).includes("Fire68Ultra") && cf.stockMarks(0x1061).includes("fire68ultra"), "FIRE68 Ultra: Fire68Ultra and lower case");
+  ok(cf.stockMarks(0x1057)[0] === "Mad68" && cf.stockMarks(0x1234).length === 0, "V1 MAD68 HE: Mad68; a keyboard not listed: none");
+  ok(cf.ML2_MODELS.every(([pid]) => cf.stockMarks(pid).length >= 2), "every Artery-route keyboard has names to try");
+  // the desktop download takes the page's names, checked
+  const main = readFileSync(`${root}desktop/main.js`, "utf8"), pre = readFileSync(`${root}desktop/preload.js`, "utf8");
+  ok(/download-stock", async \(e, vid, boot, name = "", given = \[\]\)/.test(main) && /\[A-Za-z0-9-\]\{1,32\}/.test(main), "download-stock takes the names to try, letters / digits / dashes only");
+  ok(/downloadStock: \(vid, boot, name, marks\)/.test(pre), "preload passes the names on");
+
+  // stock files for the new boards: IDs, then the AT32F405 check
+  const img = stockImage();
+  ok(cf.parseStockV2(container(img, 0x10a7, 0x204e), 0x10a7).boot[1] === 0x204e, "MAD68 R 10A7 stock file (AT32F405, high-speed USB) accepted");
+  ok(cf.parseStockV2(container(img, 0x1202, 0x2195), 0x1202).boot[1] === 0x2195, "MAD60 HE RGB (ISO) stock file accepted on the Artery route");
+  ok(throws(() => cf.parseStockV2(container(img, 0x10a7, 0x204e), 0x1202)), "MAD68 R file refused for the MAD60 HE RGB (ISO)");
+  const msg = (f) => { try { f(); return ""; } catch (e) { return e.message; } };
+  // V1 Geehy APM32F405: stack at the top of 128 KB, program at 0x08020000
+  const apm = stockImage({ base: 0x08020000, sp: 0x20020000, consts: [...AT32F405.slice(0, 9), 0x1fff7a10], len: 0x18000 });
+  ok(msg(() => cf.parseStockV2(container(apm, 0x1202, 0x2195), 0x1202)) === cf.NOT_AT32, "a V1 (APM32) program in a 1202 file: refused, plain message");
+  const hiSp = stockImage({ sp: 0x20020000 });
+  ok(msg(() => cf.parseStockV2(container(hiSp, 0x10a7, 0x204e), 0x10a7)) === cf.NOT_AT32, "stack above the AT32F405's 96 KB of RAM: refused");
+  const outReset = stockImage(); new DataView(outReset.buffer).setUint32(4, 0x08030001, true);
+  ok(msg(() => cf.parseStockV2(container(outReset, 0x10a7, 0x204e), 0x10a7)).length > 0, "reset vector outside the image: refused");
+  const evenReset = stockImage(); new DataView(evenReset.buffer).setUint32(4, 0x08010210, true);
+  ok(msg(() => cf.parseStockV2(container(evenReset, 0x10a7, 0x204e), 0x10a7)) === cf.NOT_AT32, "reset vector that is not Thumb code: refused");
+  const stId = stockImage({ consts: [...AT32F405.slice(0, 9), 0x1fff7a10] });
+  ok(msg(() => cf.parseStockV2(container(stId, 0x1123, 0x210e), 0x1123)) === cf.NOT_AT32, "reads the chip ID where ST / Geehy keep it: refused, V2 boards too");
+  const f1 = stockImage({ consts: [0x40021000, 0x40022000, 0x40010800, 0x40010c00, 0x40011400, 0x40012400, 0x40005c00, 0x40006000, 0x1ffff7e0] });
+  ok(msg(() => cf.parseStockV2(container(f1, 0x10a7, 0x204e), 0x10a7)) === cf.NOT_AT32, "an STM32F1-style program (AT32F403A / F415 class, no high-speed USB): refused");
+  const noHs = stockImage({ consts: AT32F405.filter((c) => c !== 0x40040000) });
+  ok(msg(() => cf.parseStockV2(container(noHs, 0x10a7, 0x204e), 0x10a7)) === cf.NOT_AT32, "MAD68 R file that never uses high-speed USB: refused");
+  ok(!throws(() => cf.parseStockV2(container(noHs, 0x1123, 0x210e), 0x1123)), "the same for a MAD68 HE V2 (proven board): accepted as before");
+  const noise = new Uint8Array(0x8000); for (let i = 0, x = 1; i < noise.length; i++) { x = (x * 1103515245 + 12345) >>> 0; noise[i] = x >>> 24; }
+  new DataView(noise.buffer).setUint32(0, 0x20018000, true); new DataView(noise.buffer).setUint32(4, 0x08010201, true);
+  ok(msg(() => cf.parseStockV2(container(noise, 0x1123, 0x210e), 0x1123)) === cf.NOT_AT32, "a file that does not look like an ARM program: refused");
 }
 
 // --- RongYuan slices

@@ -159,12 +159,14 @@ ipcMain.handle("save-info", async (e, name, text) => {
 
 // Save the keyboard's stock firmware from MadLions' own update server, the
 // same files its web updater installs, into Documents\Soul HE\stock-backup.
-// The address is firmware/<vid>/<update-mode pid>/<model mark>; the mark is
-// not published, so "Mad68" / "Mad60" are guesses from the model name, and
-// the other one is tried if the first finds nothing.
-ipcMain.handle("download-stock", async (e, vid, boot, name = "") => {
+// The address is firmware/<vid>/<update-mode pid>/<model mark>. The page
+// passes the marks to try (app/casefree.mjs stockMarks: the name from
+// MadLions' own driver, then the other case); without them "Mad68" /
+// "Mad60" are guessed from the model name, the other one tried next.
+ipcMain.handle("download-stock", async (e, vid, boot, name = "", given = []) => {
   if (vid !== 0x373b || !Number.isInteger(boot) || boot < 0 || boot > 0xffff) throw new Error("not a MadLions keyboard");
-  const marks = /60|63/.test(String(name)) ? ["Mad60", "Mad68"] : ["Mad68", "Mad60"];
+  const ok = Array.isArray(given) && given.length <= 6 && given.every((m) => typeof m === "string" && /^[A-Za-z0-9-]{1,32}$/.test(m));
+  const marks = ok && given.length ? given : /60|63/.test(String(name)) ? ["Mad60", "Mad68"] : ["Mad68", "Mad60"];
   const folder = path.join(app.getPath("documents"), "Soul HE", "stock-backup");
   fs.mkdirSync(folder, { recursive: true });
   const files = [];

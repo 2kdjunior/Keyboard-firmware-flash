@@ -48,7 +48,7 @@ const ryZip = execFileSync("python3", ["-c", `import zipfile,io,sys
 s=sys.stdin.buffer.read();b=io.BytesIO();z=zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED)
 z.writestr('firmwareRFFile.bin',b'r'*64);z.writestr('firmwareFile.bin',s);z.close();sys.stdout.buffer.write(b.getvalue())`], { input: ryStock });
 
-const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
+const mock = ({ scenario, ryZipB64, ryStockB64, ml = {} }) => {
   const L = { connect: [], disconnect: [] };
   const hid = [];
   window.__log = [];
@@ -110,22 +110,31 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
   }
 
   if (scenario === "ml2") {
-    // MAD68 HE V2 stock file: 373B:1123 / boot 373B:210E, app at 0x08010000
-    const img = new Uint8Array(0x9000);
-    for (let i = 8; i < img.length; i++) img[i] = (i * 31 + 7) & 255;
-    new DataView(img.buffer).setUint32(0, 0x20018000, true); new DataView(img.buffer).setUint32(4, 0x08010201, true);
+    // A stock file for MadLions' Artery updater (default MAD68 HE V2:
+    // 373B:1123 / boot 373B:210E), app at 0x08010000. The program: vector
+    // table, handlers, the AT32F405's peripheral addresses in a literal pool
+    // (ml.apm: a V1 Geehy APM32 program instead, stack at 0x20020000)
+    const { pid = 0x1123, boot = 0x210e, name = "MAD68 HE V2", serve = "good" } = ml;
+    const img = new Uint8Array(0x9000), iv = new DataView(img.buffer);
+    for (let i = 0x200; i < img.length; i += 2) { img[i] = 0x00; img[i + 1] = 0xbf; }
+    for (let i = 0x800; i < img.length; i++) img[i] = (i * 31 + 7) & 255;
+    iv.setUint32(0, serve === "apm" ? 0x20020000 : 0x20018000, true); iv.setUint32(4, 0x08010211, true);
+    for (let i = 2; i < 64; i++) if (i < 7 || i > 10) iv.setUint32(i * 4, i === 13 ? 0 : 0x08010201, true);
+    img.set([0x10, 0xb5], 0x200); img.set([0x10, 0xb5], 0x210);
+    [0x40023800, 0x40023c00, 0x40020000, 0x40020800, 0x40012000, 0x40012300, 0x40040000, 0x40026400, 0x40013c00, serve === "apm" ? 0x1fff7a10 : 0x1ffff7e0]
+      .forEach((c, i) => iv.setUint32(0x400 + i * 4, c, true));
     const file = new Uint8Array(14 + img.length + 4), dv = new DataView(file.buffer);
-    dv.setUint16(0, 0x373b); dv.setUint16(2, 0x1123); dv.setUint16(4, 0x373b); dv.setUint16(6, 0x210e); file[8] = 1; file[9] = 3;
+    dv.setUint16(0, 0x373b); dv.setUint16(2, pid); dv.setUint16(4, 0x373b); dv.setUint16(6, boot); file[8] = 1; file[9] = 3;
     dv.setUint32(10, img.length); file.set(img, 14);
     let s = 0; for (const b of img) s = (s + b) >>> 0; dv.setUint32(14 + img.length, (0x55555555 - s) >>> 0);
     window.__ml2Stock = img;
     let soulBytes = null;
-    const stock = () => new Dev(0x373b, 0x1123, "MAD68 HE V2", [[1, 6], [0xff60, 0x61]], { report: async (d, p) => {
+    const stock = () => new Dev(0x373b, pid, name, [[1, 6], [0xff60, 0x61]], { report: async (d, p) => {
       if (p[0] === 0x96 && p[1] === 0x96 && p[2] === 0x96 && p[3] === 0x98) { window.__log.push("to-updater"); later(300, () => { drop(d); add(updater()); }); }
     } });
     const updater = () => {
       let pages = 0;
-      return new Dev(0x373b, 0x210e, "MadLions updater", [[0xff, 1]], { report: async (d, p) => {
+      return new Dev(0x373b, boot, "MadLions updater", [[0xff, 1]], { report: async (d, p) => {
         let acc = 0; for (let i = 0; i < 63; i++) acc |= p[i];
         if (p[0] !== 0xaa || acc !== p[63]) return;
         if (p[1] === 0x02) { pages = (p[2] << 24) | (p[3] << 16) | (p[4] << 8) | p[5]; chip.fill(0xff, 0x10000, 0x10000 + pages * 2048); window.__log.push("erase:" + pages); }
@@ -146,7 +155,10 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
     };
     add(stock());
     window.soulDesktop = {
-      downloadStock: async (vid, boot) => { window.__log.push(`download:${vid.toString(16)}:${boot.toString(16)}`); return { folder: "C:\\x", files: ["C:\\x\\MAD68-V2_list_v1.03.bin"] }; },
+      downloadStock: async (vid, b, n, marks) => {
+        window.__log.push(`download:${vid.toString(16)}:${b.toString(16)}`, "marks:" + JSON.stringify(marks));
+        return { folder: "C:\\x", files: serve === "none" ? [] : ["C:\\x\\stock_list_v1.03.bin"] };
+      },
       readSaved: async () => file,
     };
   } else {
@@ -219,14 +231,14 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
     await (await p.$("#home .dev")).screenshot({ path: `${SHOTS}/${name}` });
     await p.evaluate(() => document.querySelectorAll("[data-ring]").forEach((e) => { e.style.outline = ""; delete e.dataset.ring; }));
   };
-  const page = async (scenario) => {
+  const page = async (scenario, ml) => {
     await br.line("M ry");
     const p = await b.newPage({ viewport: { width: 1180, height: 1000 }, deviceScaleFactor: SHOTS ? 2 : 1 });
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") p.errs.push(m.text()); });
     await p.exposeFunction("__bridge", (l) => br.line(l));
-    await p.addInitScript(mock, { scenario, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64") });
+    await p.addInitScript(mock, { scenario, ml, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64") });
     await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
     return p;
   };
@@ -245,6 +257,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
     await p.click(".dev.casefree >> text=1. Save the stock firmware");
     await waitStatus(p, /Saved the stock firmware 1\.03/);
     ok((await p.evaluate(() => window.__log)).includes("download:373b:210e"), "asked MadLions' server with its update-mode ID 210E");
+    ok((await p.evaluate(() => window.__log)).includes('marks:["mad68","Mad68"]'), "under MadLions' own name for it (mad68), then the other case (Mad68)");
     ok(await p.evaluate(() => !!localStorage.getItem("soulhe-cf-stock-1-4387")), "stock file kept in the program (and Documents)");
     await p.waitForSelector(".dev.casefree button:has-text('Install Soul AT32 (no case opening)'):not([disabled])");
     card = await text(p, ".dev.casefree");
@@ -319,6 +332,57 @@ const mock = ({ scenario, ryZipB64, ryStockB64 }) => {
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-cf-ry-nocloud.png" });
     await shot(p, "33-no-case-not-listed.png", null);
     ok(p.errs.length === 0, "no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+  // D. MAD68 R 10A7 (Artery revision): a board beyond the V2, its own
+  //    stock file name, the whole route, nothing below 0x08010000 written
+  {
+    const p = await page("ml2", { pid: 0x10a7, boot: 0x204e, name: "MAD68 R" });
+    await p.waitForSelector(".dev.casefree");
+    let card = await text(p, ".dev.casefree");
+    ok(/MAD68 R/.test(card) && /First save its stock firmware/.test(card) && !/Tekkusai/.test(card), "MAD68 R: case-free card, stock first");
+    await p.click(".dev.casefree >> text=1. Save the stock firmware");
+    await waitStatus(p, /Saved the stock firmware 1\.03/);
+    const log0 = await p.evaluate(() => window.__log);
+    ok(log0.includes("download:373b:204e") && log0.includes('marks:["mad68r","Mad68r"]'), "asked with update mode 204E under the name mad68r, then Mad68r");
+    await p.click(".dev.casefree >> text=Install Soul AT32 (no case opening)");
+    await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
+    const log = await p.evaluate(() => window.__log);
+    ok(log.includes("to-updater") && log.includes("soul:1") && !log.includes("bad-addr"), "MAD68 R: stock -> MadLions updater 204E -> Soul AT32 started");
+    ok(await p.evaluate(() => { for (let i = 0; i < 0x10000; i++) if (window.__chip[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; return true; }), "MAD68 R: nothing below 0x08010000 written");
+    ok(p.errs.length === 0, "MAD68 R: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // E. No stock file on MadLions' server (MAD60 Pro 10AD): said plainly, no install offered
+  {
+    const p = await page("ml2", { pid: 0x10ad, boot: 0x2053, name: "MAD60 Pro", serve: "none" });
+    await p.waitForSelector(".dev.casefree");
+    await p.click(".dev.casefree >> text=1. Save the stock firmware");
+    await waitStatus(p, /No stock firmware could be found/);
+    await p.waitForFunction(() => /No stock firmware could be found/.test(document.querySelector(".dev.casefree").textContent));
+    const card = await text(p, ".dev.casefree");
+    ok(/no way back/.test(card) && /not offered/.test(card) && !/Install Soul AT32/.test(card), "MAD60 Pro, no stock file: the card says so, no install button");
+    ok(/Choose the stock firmware file/.test(card), "it can still take a stock file the owner has");
+    ok((await p.evaluate(() => window.__log)).includes('marks:["mad60","Mad60"]'), "MAD60 Pro: tried mad60, then Mad60");
+    ok(!(await p.evaluate(() => window.__log)).includes("to-updater"), "nothing was sent to the keyboard");
+    ok(p.errs.length === 0, "no stock file: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // F. A stock file that is not for the AT32F405 (a V1 APM32 program in a
+  //    MAD60 HE RGB (ISO) 1202 file): refused plainly, no install offered
+  {
+    const p = await page("ml2", { pid: 0x1202, boot: 0x2195, name: "MAD60 HE RGB (ISO)", serve: "apm" });
+    await p.waitForSelector(".dev.casefree");
+    await p.click(".dev.casefree >> text=1. Save the stock firmware");
+    await waitStatus(p, /not for the chip Soul AT32 is built for/);
+    await p.waitForFunction(() => /not for the chip Soul AT32 is built for/.test(document.querySelector(".dev.casefree").textContent));
+    const card = await text(p, ".dev.casefree");
+    ok(!/Install Soul AT32/.test(card) && /Nothing was written/.test(card), "1202 with an APM32 program: refused, no install button");
+    ok(await p.evaluate(() => !localStorage.getItem("soulhe-cf-stock-1-4610") && !(window.__saved || []).length), "that file was not kept as the way back");
+    ok(!(await p.evaluate(() => window.__log)).includes("to-updater"), "nothing was sent to the keyboard");
+    ok(p.errs.length === 0, "not AT32F405: no page errors " + JSON.stringify(p.errs));
     await p.close();
   }
   await b.close();

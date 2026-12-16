@@ -1,7 +1,8 @@
 // Soul AT32 without opening the case: through the keyboard maker's own
 // updater, which stays on the chip and is never written.
 //
-//  - MadLions V2 (MAD60 / MAD68 HE V2): the MadLions updater, V2 flavour
+//  - MadLions boards on its Artery updater (MAD60 / MAD68 HE V2, MAD68 R,
+//    MAD60 / MAD68 Pro, Light, Z60 / Z68, ...): the MadLions updater, V2 flavour
 //    (app/flasher.mjs with V2). Soul AT32 file: Soul-AT32-ML2.
 //  - RongYuan RY5088 (Attack Shark, MonsGeek, Akko, ...): RongYuan's updater
 //    3151:502A (below). Soul AT32 file: Soul-AT32-RY. Offered only for models
@@ -12,15 +13,72 @@
 // flasher/src/proto.rs, and our own read of the updater (research notes).
 import { parseFirmware, V2 } from "./flasher.mjs";
 import { ryModel } from "./ry_models.mjs";
+import { fingerprint } from "./chipid.mjs";
 
 export const VENDOR = { madlions: 1, rongyuan: 2 };
 
-// MadLions V2 boards: normal PID -> update-mode PID (OpenMAD devices.py;
-// MAD60 V2 file headers say 210D for all three MAD60 V2 models, the vendor's
-// page says 210B: both are accepted for those)
-export const ML2_BOOT = { 0x1120: [0x210b, 0x210d], 0x1121: [0x210c, 0x210b, 0x210d], 0x1122: [0x210d, 0x210b],
-  0x11c2: [0x2179], 0x1123: [0x210e], 0x1124: [0x210f], 0x1125: [0x2110] };
+// MadLions boards on the Artery (AT32) updater: app at 0x08010000, 2 KB
+// pages, the same file header and `96 96 96 98` entry as the MAD68 HE V2.
+// Source: MadLions' own web driver (hub.f.gg, May 2026 copy in
+// github.com/Ahaha0214/mad68-backup, site/assets/index-bMg6fBH7.js, read as
+// text only): its list of Artery ("Yateli") update-mode IDs (export Wl, 40
+// IDs, all here) and its device registry (normal ID -> update-mode ID ->
+// firmwareMark, the name MadLions' server files the stock firmware under).
+// [normal PID, name, update-mode PIDs, mark, guess]
+//  - guess: the registry gives no firmwareMark (MadLions' own page offers no
+//    download for it), so its picture name is tried; the file that comes back
+//    must still carry this keyboard's IDs, or it is not used.
+//  - MAD60 V2: file headers say 210D for all three models, the registry says
+//    210B: both are accepted for those (OpenMAD devices.py, Leiifa60-HE).
+export const ML2_MODELS = [
+  [0x1120, "MAD60 HE V2", [0x210b, 0x210d], "mad60", true], [0x1121, "MAD60 HE V2 RGB", [0x210c, 0x210b, 0x210d], "mad60", true],
+  [0x1122, "MAD60 HE V2 Ultra", [0x210d, 0x210b], "mad60"], [0x11c2, "MAD60 HE RGB V2", [0x2179], "Mad60"],
+  [0x1123, "MAD68 HE V2", [0x210e], "mad68", true], [0x1124, "MAD68 HE V2 RGB", [0x210f], "mad68", true], [0x1125, "MAD68 HE V2 Ultra", [0x2110], "mad68"],
+  [0x1202, "MAD60 HE RGB (ISO)", [0x2195], "Mad60"],
+  [0x10a7, "MAD68 R", [0x204e], "mad68r"],
+  [0x10ae, "MAD68 Pro", [0x2054], "mad68pro"], [0x10bd, "MAD68 Pro", [0x2064], "mad68pro"], [0x10d6, "MAD68 Pro", [0x2075], "mad68pro"],
+  [0x10d7, "MAD68 Pro", [0x2076], "mad68pro"], [0x1108, "MAD68 Pro", [0x2091], "mad68pro"],
+  [0x10ad, "MAD60 Pro", [0x2053], "mad60", true], [0x1103, "MAD60 Pro", [0x208e], "mad60", true], [0x1104, "MAD60 Pro", [0x208f], "mad60", true],
+  [0x1105, "MAD60 Pro", [0x2090], "mad60", true], [0x110a, "MAD60 Pro", [0x2101], "mad60", true], [0x10bc, "MAD60 Pro", [0x2063], "mad60", true],
+  [0x10bb, "MAD60 Light", [0x2060], "mad60", true], [0x10b8, "MAD68 Light", [0x2061], "mad68", true],
+  [0x10f6, "MAD Light 60 HE", [0x2085], "mad60-light"], [0x1144, "MAD Light 68 HE", [0x212d], "mad60-light", true],
+  [0x1139, "MAG68", [0x2124], "mag68", true],
+  [0x112a, "Z60 Ultra", [0x2115], "z60", true], [0x112b, "Z60 Ultra", [0x2116], "z60", true], [0x112c, "Z60 Ultra", [0x2117], "z60", true],
+  [0x1136, "Z68 Ultra", [0x2121], "z68", true], [0x1137, "Z68 Ultra", [0x2122], "z68", true], [0x1138, "Z68 Ultra", [0x2123], "z68", true],
+  [0x110b, "MAD63 HE", [0x2102], "mad63", true],
+  [0x10a9, "FIRE68", [0x2050], "fire68-ultra", true], [0x10aa, "FIRE68 Pro", [0x2051], "fire68-ultra", true],
+  [0x10ab, "FIRE68 Ultra", [0x2052], "fire68-ultra", true], [0x1077, "FIRE68 Ultra Limited", [0x2031], "fire68-ultra", true],
+  [0x10a3, "NANO68", [0x204a], "nano68"], [0x10c5, "NANO68", [0x206a], "nano68"],
+  [0x10a4, "NANO68 Pro", [0x204b], "nano68", true], [0x10a5, "NANO68 Pro", [0x204c], "nano68", true],
+];
+// The MAD60 / MAD68 HE V2: the boards the route was built on (open firmware
+// has run this way on a real MAD60 HE V2)
+export const ML2_V2 = new Set([0x1120, 0x1121, 0x1122, 0x11c2, 0x1123, 0x1124, 0x1125]);
+export const ML2_BOOT = Object.fromEntries(ML2_MODELS.map(([pid, , boots]) => [pid, boots]));
 export const ML2_BOOT_PIDS = [...new Set(Object.values(ML2_BOOT).flat())];
+
+// The name MadLions' server files a keyboard's stock firmware under
+// (firmware/<vid>/<update-mode pid>/<mark>), by normal PID: the ML2 boards
+// above, the V1 boards and the RISC-V ("Fire") boards, from the same registry
+export const STOCK_MARKS = {
+  ...Object.fromEntries(ML2_MODELS.map(([pid, , , mark]) => [pid, mark])),
+  0x1053: "Mad60", 0x1054: "Mad60", 0x1055: "Mad60", 0x1056: "Mad60", 0x105d: "Mad60",
+  0x1057: "Mad68", 0x1058: "Mad68", 0x1059: "Mad68", 0x105a: "Mad68", 0x105c: "Mad68",
+  0x1038: "Fire68", 0x1047: "Fire68", 0x104e: "Fire68", 0x1050: "Fire68", 0x1052: "fire68", 0x10d5: "fire68",
+  0x103b: "Fire68Pro", 0x1051: "Fire68Pro", 0x1061: "Fire68Ultra", 0x10c1: "Fire68Ultra", 0x10eb: "Fire68Ultra",
+  0x10f2: "fire68-v2", 0x10f3: "fire68-v2", 0x10f4: "fire68-v2", 0x10f5: "fire68-v2",
+  0x1064: "Nano68", 0x106b: "Nano68", 0x106d: "Nano68", 0x10ff: "Nano68", 0x1100: "Nano68", 0x1101: "Nano68", 0x110c: "Nano68",
+  0x113a: "Nano68", 0x1143: "Nano68", 0x11a1: "Nano68", 0x106e: "Mad68R", 0x10a8: "Mad68R",
+  0x10d3: "mad68pro", 0x10d4: "mad68pro", 0x1102: "mad68pro", 0x1109: "mad68pro", 0x1131: "mad68pro",
+};
+// Names to try, in order: the exact one, then the other case (MadLions'
+// server has both "Mad60" and "mad60" in use). [] for a keyboard not listed.
+export function stockMarks(pid) {
+  const m = STOCK_MARKS[pid];
+  if (!m) return [];
+  const flip = (m[0] === m[0].toUpperCase() ? m[0].toLowerCase() : m[0].toUpperCase()) + m.slice(1);
+  return [...new Set([m, flip, m.toLowerCase()])];
+}
 
 //--------------------------------------------------------------------+
 // The Soul AT32 files for these updaters
@@ -71,18 +129,48 @@ export function checkSoulVendorImage(bytes, vendor) {
 }
 
 //--------------------------------------------------------------------+
-// MadLions V2 stock files
+// MadLions stock files (Artery updater)
 //--------------------------------------------------------------------+
 
-// A MadLions V2 stock firmware file for this keyboard (normal PID). The
-// IDs in its header must be this keyboard's: a file for another board (or
-// a V1 file) would never start, and only the case opening would undo it.
+// AT32F405: 96 KB of RAM from 0x20000000 (Leiifa60-HE hardware notes)
+export const AT32F405_RAM_TOP = 0x20018000;
+export const NOT_AT32 = "That stock firmware is not for the chip Soul AT32 is built for, so Soul AT32 can't go on this keyboard without opening the case. Nothing was written.";
+
+// Is this stock program built for an Artery AT32F405 with its program at
+// 0x08010000, the chip and layout Soul-AT32-ML2 is made for? Throws NOT_AT32.
+//  - the initial stack pointer is inside the AT32F405's RAM (a V1 Geehy
+//    APM32F405 program sets it higher), the reset vector inside the image;
+//  - the chip check of app/chipid.mjs, used here only to refuse: a program
+//    that reads the chip ID where ST/Geehy keep it, or that uses another
+//    chip family's addresses, is not for an AT32F405;
+//  - hs: also require the high-speed USB block (0x40040000) the ML2 build
+//    uses. Asked for the boards beyond the MAD60 / MAD68 HE V2, whose exact
+//    Artery part MadLions does not name (an AT32F403A / F415 has no
+//    high-speed USB, so Soul's USB would never start on it).
+export function checkMl2StockChip(image, file, { hs = false } = {}) {
+  const sp = le32(image, 0), reset = le32(image, 4);
+  if (sp <= 0x20000000 || sp > AT32F405_RAM_TOP || (sp & 3) || (reset & 1) !== 1 || reset < V2.base + 0x40 || reset >= V2.base + image.length)
+    throw new Error(NOT_AT32);
+  const fp = fingerprint(file);
+  const stId = (fp.secondSignals || []).some((s) => /where ST keeps it/.test(s));
+  if (fp.arch !== "arm" || (fp.family && fp.family !== "stf4" && fp.confidence !== "low") || (fp.vendor && fp.vendor !== "Artery") || stId)
+    throw new Error(NOT_AT32);
+  if (hs && !(fp.scores?.stf4?.hits || []).includes("USB high speed")) throw new Error(NOT_AT32);
+  return fp;
+}
+
+// A MadLions stock firmware file for this keyboard (normal PID), on the
+// Artery updater. The IDs in its header must be this keyboard's, and its
+// program must be for the AT32F405 at 0x08010000: a file for another board
+// (or a V1 file) would never start, and only the case opening would undo it.
 export function parseStockV2(bytes, pid) {
-  const f = parseFirmware(bytes, V2);
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const f = parseFirmware(b, V2);
   const boots = ML2_BOOT[pid];
-  if (!boots) throw new Error("This is not a MadLions V2 keyboard.");
+  if (!boots) throw new Error("This keyboard is not on MadLions' Artery updater list.");
   if (f.normal[0] !== 0x373b || f.boot[0] !== 0x373b || !boots.includes(f.boot[1]))
     throw new Error(`That file is for update mode 373B:${f.boot[1].toString(16).toUpperCase().padStart(4, "0")}, not this keyboard (${boots.map((p) => "373B:" + p.toString(16).toUpperCase()).join(" or ")}). Nothing was written.`);
+  checkMl2StockChip(f.image, b, { hs: !ML2_V2.has(pid) });
   return f;
 }
 
