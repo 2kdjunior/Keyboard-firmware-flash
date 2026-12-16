@@ -12,7 +12,9 @@ const ORIGIN = "app://soul";
 // Keyboards this program may see: MadLions/ATK, the Soul firmware (pid.codes
 // 1209:0001), and other brands' Hall effect boards (only to say what each one
 // needs; nothing is sent to them)
-// Keep in step with KNOWN_VIDS in app/devices.mjs (app/tests/brands_check.mjs checks it)
+// Keep in step with KNOWN_VIDS in app/devices.mjs (app/tests/brands_check.mjs checks it).
+// 0x31e3 (Wooting) is by vendor, so it covers the 80HE (31E3:1400) and its
+// update mode (31E3:140F) that app/wooting.mjs writes through.
 const VENDORS = new Set([0x373b, 0x1209, 0x31e3, 0x3151, 0x39ab, 0x38ee, 0x374a, 0x379a, 0x2e3c, 0x3434, 0x362d, 0x0c45, 0x38a6, 0x372e, 0x314b, 0x1ca2, 0x1ca5, 0x1a81, 0x352d, 0x19f5,
   0x0416, 0x1fc9, 0x28e9, 0x1038, 0x1532, 0x1b1c, 0x046d, 0x342d, 0x3794, 0x0b05, 0x03f0]);
 

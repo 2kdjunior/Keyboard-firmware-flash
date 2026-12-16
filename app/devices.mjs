@@ -8,7 +8,8 @@
 //   hardware) and our own read of the MAD68 HE Limited 0x105C stock file.
 // - V2 boards (Artery AT32F405, high-speed USB): Leiifa/Leiifa60-HE runs open
 //   firmware on the MAD60 HE V2; libhmk (GPL-3) has the AT32F405 port.
-// - Wooting: Mewski/openwoot runs open firmware on the Wooting 80HE only.
+// - Wooting: Mewski/openwoot runs open firmware on the Wooting 80HE through
+//   Wooting's own bootloader; by product ID per wooting.md (2026-12-16).
 // - Other brands (research of 2026-12-15, public sources only, see
 //   docs/other-brands.md): ATK/VXE IDs and controller classes from the ATK hub
 //   bundle as tabulated by PashOK7/HallJoy; RongYuan "RY5088" boards (Attack
@@ -38,6 +39,9 @@
 //            the spacebar while plugging in, USB 0483:DF11), no case opening,
 //            after the whole chip is saved twice (app/keychronui.mjs). Beta:
 //            not yet run on a real board.
+//   "beta"   Soul goes on through the maker's own bootloader with no case
+//            opening, but has not run on a real one yet (Wooting 80HE,
+//            app/wooting.mjs + app/wootingui.mjs)
 //   "no"     no safe way known
 
 import { KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID } from "./keychron_models.mjs";
@@ -145,8 +149,17 @@ const W669_NOTE = "Probably an Artery AT32 chip: its USB ID is Artery's and its 
 const MELGEEK_NOTE = "Not possible: MelGeek's update files are encrypted, and the chip (most likely Nuvoton) has never been named or seen. Nobody has a way in yet.";
 const RAZER_NOTE = "Not possible yet: an NXP LPC55 chip Soul doesn't run on, and the keys are read by a second chip with encrypted firmware. This program never sends Razer keyboards anything (one Razer update command is known to wipe a keyboard's start-up code).";
 const NOT_KNOWN_NOTE = (maker) => `Not known: ${maker} doesn't say which chip it uses and nobody has looked inside its update files, so treat it as locked. Its own software keeps working as before.`;
+const WOOT_80HE_NOTE = "No case opening (beta): Soul goes on through Wooting's own bootloader, which is never written, so Pause + Right arrow held at plug-in always gets back to Wooting's update mode. The stock firmware cannot be copied off a Wooting; the way back is Wootility's own update. The Wooting card has the steps. Open firmware (openwoot) runs this way on real 80HEs; Soul has not yet run on one.";
 export const OTHER_BOARDS = [
-  { vid: 0x31e3, pids: null, name: "Wooting", chip: "GigaDevice GD32 (varies by model)", status: "no", note: "Wooting keyboards load only Wooting's own firmware through Wootility. Open firmware runs on the Wooting 80HE (openwoot), not on the 60HE v2 or others; the Soul features are not ported to it." },
+  // Wooting (research/any-keyboard-2026-12-16/wooting.md): normal PID = base
+  // + mode 0-2, update mode = base | 0x0F. The 80HE install is app/wooting.mjs.
+  { vid: 0x31e3, pids: [0x1400, 0x1401, 0x1402], name: "Wooting 80HE", chip: "GigaDevice GD32F425", status: "beta", wooting: true, note: WOOT_80HE_NOTE },
+  { vid: 0x31e3, pids: [0x140f], updater: true, name: "Wooting 80HE in update mode", chip: "GigaDevice GD32F425", status: "beta", wooting: true, note: "Wooting's own bootloader, waiting for a firmware (Wootility, or Soul from the Wooting card). Unplugging and plugging back in starts the firmware that is on it, unless an install was cut short. " + WOOT_80HE_NOTE },
+  { vid: 0x31e3, pids: [0x1320, 0x1321, 0x1322, 0x132f], name: "Wooting 60HE+", chip: "GigaDevice GD32F303", status: "later", note: "Later: the route through Wooting's own bootloader is proven on the 60HE+ (a patched stock image was written and stock put back, no case opening), but the Soul build for its chip is not made yet." },
+  ...[[0x1310, "60HE (ARM)"], [0x1230, "Two HE (ARM)"], [0x1500, "UwU"], [0x1510, "UwU RGB"]].map(([b, name]) => ({ vid: 0x31e3, pids: [b, b + 1, b + 2, b | 0x0f], name: `Wooting ${name}`, chip: "ARM, model not published (probably GigaDevice GD32F303 class)", status: "research", note: "Probably the same Wooting bootloader route as the 60HE+, but its chip and update mode are not confirmed yet: one look at its stock firmware file would settle it." })),
+  ...[[0x1340, "60HE v2"], [0x1410, "80HE+"]].map(([b, name]) => ({ vid: 0x31e3, pids: [b, b + 1, b + 2, b | 0x0f], name: `Wooting ${name}`, chip: "not published", status: "no", note: "Not possible for now: its updates are reported to be signed (a secure bootloader with certificate attestation), so only Wooting's own firmware goes on. Nobody should try until its update file has been examined." })),
+  ...[[0x1300, "60HE (AVR, 2022)"], [0x1220, "Two HE (AVR)"], [0x1100, "One"], [0x1200, "Two"], [0x1210, "Two Lekker"]].map(([b, name]) => ({ vid: 0x31e3, pids: [b, b + 1, b + 2], name: `Wooting ${name}`, chip: "Atmel ATxmega128A4U (8-bit)", status: "no", note: "Not possible: an 8-bit AVR chip with 8 KB of RAM. Soul runs on ARM chips only." })),
+  { vid: 0x31e3, pids: null, name: "Wooting keyboard (not a model this program knows)", chip: "GigaDevice GD32 (varies by model)", status: "no", note: "A Wooting model this program has no entry for. Press Save keyboard info: the file has what is needed to look into it." },
   // RongYuan RY5088 (Attack Shark and many more)
   { vid: 0x3151, pids: [0x5029, 0x502d, 0x502f, 0x5030, 0x5033], name: "RongYuan Hall effect keyboard (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, ...)", chip: RY_CHIP, status: "casefree", casefree: true, note: RY_CF_NOTE },
   { vid: 0x3151, pids: [0x502a], updater: true, name: "RongYuan Hall effect keyboard in update mode", chip: RY_CHIP, status: "casefree", casefree: true, note: "Its program was erased when it went into update mode: a firmware has to be installed here (the stock one, Soul AT32, or the maker's own driver finishes the update). " + RY_CF_NOTE },
@@ -245,7 +258,7 @@ export function forbiddenCommand(vendorId, reportId, data) {
 }
 
 // Kept for older callers: the Wooting note
-export const OTHER_VENDORS = { 0x31e3: OTHER_BOARDS[0] };
+export const OTHER_VENDORS = { 0x31e3: OTHER_BOARDS.find((b) => b.vid === 0x31e3 && !b.pids) };
 
 // Every USB vendor ID this program looks at (the Windows program asks for
 // access to these only; nothing is sent to a keyboard until a button is pressed)
@@ -259,6 +272,7 @@ export const STATUS_TEXT = {
   recovery: "Supported through the chip's recovery mode (Soul AT32): open the case once, the key finder learns the wiring",
   casefree: "Supported with no case opening (Soul AT32 through the maker's own updater): the key finder learns the wiring",
   romdfu: "Beta, no case opening: Soul goes on through the chip's own update mode (Keychron / Lemokey box below), after the whole chip is saved",
+  beta: "No case opening (beta): Soul goes on through the maker's own bootloader; not yet run on a real keyboard",
   no: "Not supported",
 };
 

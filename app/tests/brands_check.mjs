@@ -63,7 +63,9 @@ ok(id(0x352d, 0x2383).status === "no" && id(0x352d, 0x2387).status === "later" &
 ok(id(0x352d, 0x9999).kind === "other" && id(0x352d, 0x9999).status === "research", "an unknown DrunkDeer product: listed, research");
 ok(id(0x0c45, 0x80a2).note.includes("too little memory"), "Sonix SN34F280: Soul can't run (too little memory, no USB code)");
 ok(id(0x046d, 0xc077).kind === "none" && id(0x1532, 0x0084).kind === "none", "a Logitech or Razer mouse is still not listed");
-ok(id(0x31e3, 0x1312).name === "Wooting", "Wooting still known");
+ok(id(0x31e3, 0x1312).name === "Wooting 60HE (ARM)" && id(0x31e3, 0x1312).status === "research", "Wooting 60HE (ARM): needs a closer look");
+ok(id(0x31e3, 0x1400).status === "beta" && id(0x31e3, 0x140f).updater && id(0x31e3, 0x1320).status === "later", "Wooting 80HE: beta (update mode 140F known), 60HE+: later");
+ok(id(0x31e3, 0x1340).status === "no" && id(0x31e3, 0x1410).status === "no" && id(0x31e3, 0x1300).status === "no" && id(0x31e3, 0x1999).kind === "other", "Wooting 60HE v2 / 80HE+ (signed) and AVR boards: no; unknown Wooting still listed");
 ok(id(0x046d, 0xc08b).kind === "none", "a Logitech mouse is not listed");
 
 // Firmware files
