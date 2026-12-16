@@ -52,37 +52,54 @@ void (*ub_poll_hook)(void);
 void sa_hw_pin_mode(uint8_t pin, uint8_t mode) { fk_pin_mode(pin, mode); }
 void sa_hw_pin_write(uint8_t pin, bool level) { fk_pin_write(pin, level); }
 bool sa_hw_pin_read(uint8_t pin) { return fk_pin_read(pin); }
-uint16_t sa_hw_adc(uint8_t channel) { return fk_adc(channel); }
+// Channels another chip drives up and down by about 490 counts (the X68's
+// PA0 PA3 PC3 with its sensor power on): bit per channel, 0 = none. On
+// rydrive only while its sensor power is on.
+uint16_t ub_noisy;
+uint16_t sa_hw_adc(uint8_t channel) {
+  const uint16_t v = fk_adc(channel);
+  if (!((ub_noisy >> channel) & 1) || (board == &board_rydrive && !rd_on()))
+    return v;
+  static uint32_t n;
+  n = n * 1103515245u + 12345u;
+  const uint32_t r = v + (n >> 16) % 490;
+  return (uint16_t)(r > 4095 ? 4095 : r);
+}
 void sa_hw_delay_us(uint32_t us) { fk_delay_us(us); }
 bool sa_hw_drive_test(uint8_t pin, bool level) {
   return fk_drive_test(pin, level);
 }
-// Pins driven together for a moment (each a drive test: a pin something
-// else drives is a brief fight); the channels sampled only if all followed
+// Several pins driven at once (soul_at32_hw.h) on the board model: a pin
+// another chip drives is a brief fight, counted as fk_drive_test counts them
+// (not contention); one that does not follow floats them all before the
+// settle. Pins held through a resistor follow (push-pull wins).
 uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
                            uint32_t settle_us, const uint8_t *ch, uint8_t nch,
                            uint8_t samples, uint16_t *avg) {
   if (npins == 0 || npins > 4 || settle_us > 100 || samples == 0)
     return 0;
+  uint8_t ok = 0;
   for (uint8_t i = 0; i < npins; i++) {
-    if (!board->usable(pins[i]))
+    const uint8_t p = pins[i];
+    const int lv = (levels >> i) & 1;
+    if (!board->usable(p))
       forbidden++;
     drive_tests++;
-    brief_fights += board->drive(pins[i]) >= 0;
-    pin_mode[pins[i]] = (levels >> i) & 1 ? SW_MODE_HIGH : SW_MODE_LOW;
+    const int d = board->drive(p);
+    brief_fights += d >= 0;
+    if (d < 0 || (d > 2048) == lv)
+      ok |= (uint8_t)(1u << i);
+    pin_mode[p] = lv ? SW_MODE_HIGH : SW_MODE_LOW;
     board->changed();
   }
-  now_us += 1;
-  uint8_t ok = 0;
-  for (uint8_t i = 0; i < npins; i++)
-    if (mcu_level(pins[i]) == ((levels >> i) & 1))
-      ok |= (uint8_t)(1u << i);
-  if (ok == (1u << npins) - 1) {
-    now_us += settle_us;
+  fk_delay_us(1);
+  if (ok == (uint8_t)((1u << npins) - 1)) {
+    fk_delay_us(settle_us);
+    board->changed();
     for (uint8_t c = 0; c < nch; c++) {
       uint32_t sum = 0;
       for (uint8_t s = 0; s < samples; s++)
-        sum += fk_adc(ch[c]);
+        sum += sa_hw_adc(ch[c]);
       avg[c] = (uint16_t)(sum / samples);
     }
   }

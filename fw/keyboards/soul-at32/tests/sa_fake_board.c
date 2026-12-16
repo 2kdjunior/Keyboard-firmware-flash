@@ -87,38 +87,52 @@ bool sa_hw_drive_test(uint8_t p, bool lv) {
   return follows;
 }
 
-// Pins driven together for a moment, channels sampled if all followed
+// Several pins driven at once (soul_at32_hw.h): each pin another chip
+// drives is a brief fight (counted); one that does not follow floats them all
+// before anything is sampled
+int drive_samples;
 uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
                            uint32_t settle_us, const uint8_t *ch, uint8_t nch,
                            uint8_t samples, uint16_t *avg) {
   if (npins == 0 || npins > 4 || settle_us > 100 || samples == 0)
     return 0;
+  drive_samples++;
   uint8_t ok = 0;
   for (uint8_t i = 0; i < npins; i++) {
-    const bool lv = (levels >> i) & 1;
-    if (forbidden_pin(pins[i]))
+    const uint8_t p = pins[i];
+    const int lv = (levels >> i) & 1;
+    if (forbidden_pin(p))
       forbidden++;
-    drive_tests++;
-    brief_fights += ext[pins[i]] >= 0;
-    if (ext[pins[i]] < 0 || ext[pins[i]] == (int)lv)
+    if (ext[p] >= 0)
+      brief_fights++;
+    if (ext[p] < 0 || ext[p] == lv)
       ok |= (uint8_t)(1u << i);
-    pin_mode[pins[i]] = lv ? SA_MODE_HIGH : SA_MODE_LOW;
+    pin_mode[p] = lv ? SA_MODE_HIGH : SA_MODE_LOW;
   }
   model->changed();
-  if (ok == (1u << npins) - 1)
+  now_us += 1;
+  if (ok == (uint8_t)((1u << npins) - 1)) {
+    now_us += settle_us;
     for (uint8_t c = 0; c < nch; c++) {
       uint32_t sum = 0;
       for (uint8_t s = 0; s < samples; s++)
-        sum += model->adc(ch[c]);
+        sum += sa_hw_adc(ch[c]);
       avg[c] = (uint16_t)(sum / samples);
     }
+  }
   for (uint8_t i = 0; i < npins; i++)
     pin_mode[pins[i]] = SA_MODE_FLOAT;
   model->changed();
   return ok;
 }
 
-uint16_t sa_hw_adc(uint8_t ch) { return model->adc(ch); }
+// A channel whose pin another chip drives with a changing level (-1: none)
+int noisy_ch = -1;
+uint16_t sa_hw_adc(uint8_t ch) {
+  if (ch == noisy_ch)
+    return (uint16_t)(now_us++ & 1 ? 3000 : 100);
+  return model->adc(ch);
+}
 void sa_hw_delay_us(uint32_t us) { now_us += us; }
 const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)page; }
 bool sa_hw_page_erase(void) {
@@ -233,7 +247,8 @@ void reset_chip(const model_t *m) {
       ext[pin[v2_inputs[i]]] = 1;
     }
   contention = forbidden = 0;
-  drive_tests = brief_fights = 0;
+  drive_tests = brief_fights = drive_samples = 0;
+  noisy_ch = -1;
   memset(page, 0xFF, sizeof(page));
   memset(wire_page, 0xFF, sizeof(wire_page));
   commits = 0;

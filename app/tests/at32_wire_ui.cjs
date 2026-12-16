@@ -13,7 +13,11 @@
 // the checked select pins, and the second run finds the whole matrix.
 // BOARD=rydriveadc: the same with the select on ADC pins PA1 PA4 PA5 (quiet
 // near ground) and PA0 PA3 PC3 toggled by another chip (never driven).
-// usage: [BOARD=rypower|rydrive|rydriveadc] node at32_wire_ui.cjs   (app on 127.0.0.1:$PORT by app/run.py)
+// BOARD=rydrive, before that: the finder report with its drive survey (PA0 PA3 PC3 busy as
+// on the real X68): PC6 PC7 PC8 move inputs when driven, and the held-key
+// search brings out Q (key 47: select 5) with PC6 + PC8 driven high.
+// The reports go to /tmp/<board>-report-<PORT>.txt.
+// usage: [BOARD=keychron|rypower|rydrive|rydriveadc] node at32_wire_ui.cjs   (app on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const { spawn, execFileSync } = require("node:child_process");
 const path = require("node:path");
@@ -87,7 +91,19 @@ const mock = () => {
     saveInfo: async (name, text) => { window.__report = { name, text }; return "C:\\x"; }, saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
   };
   window.__confirms = [];
-  window.confirm = (t) => { window.__confirms.push(String(t)); return true; };
+  // "Hold down <key> now": the pretend owner lets go of the last key and
+  // holds this one (window.__holdKeys: key name -> physical key)
+  window.__held = null;
+  window.confirm = (t) => {
+    window.__confirms.push(String(t));
+    const m = /^Hold down (\S+) now/.exec(String(t));
+    if (m && window.__holdKeys) {
+      if (window.__held !== null) window.__bridge(`K ${window.__held} 0`);
+      window.__held = window.__holdKeys[m[1]] ?? null;
+      if (window.__held !== null) window.__bridge(`K ${window.__held} 100`);
+    }
+    return true;
+  };
 };
 
 (async () => {
@@ -106,18 +122,60 @@ const mock = () => {
   await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
   ok((await p.textContent("#devname")) === "Soul AT32 (not set up)", "the keyboard shows as Soul AT32, not set up");
 
+  const reportFile = `/tmp/${board}-report-${process.env.PORT || 8768}.txt`;
+  const section = (rep, name) => (rep.split(`===== ${name} =====`)[1] || "").split("\n=====")[0];
   if (board === "rypower") {
     // The finder report first: it finds the sensor power switch and looks
     // again with it on
     await p.click("#freport");
     await p.waitForFunction(() => window.__report, null, { timeout: 240000 });
     const rep = await p.evaluate(() => window.__report.text);
-    require("fs").writeFileSync(process.env.REPORT_OUT || "/tmp/rypower-report.txt", rep);
+    require("fs").writeFileSync(reportFile, rep);
+    const drv = section(rep, "drive survey");
+    ok(/candidates \(\d+\): .*PD2/.test(drv) && /PD2 low: did not follow/.test(drv) && /PB3 high: did not follow/.test(drv),
+      "report: the drive survey lets go of pins other chips hold (PD2, PB3)");
+    ok(/held-key search: no pins left to try/.test(drv) && !(await p.evaluate(() => window.__confirms)).some((t) => /^Hold down/.test(t)),
+      "report: no pins left, so no key is asked for");
     ok(/sensor power switch: PF7 pull-up wakes .*ch2/.test(rep), "report: finds the sensor power switch");
     ok(/with the sensor power ON \(PF7 pull-up/.test(rep) && /floating: .*PA4/.test(rep.split("power ON")[1]), "report: looks again with the power on (the counter pins float then)");
     ok(/pulse PA5 \(idle low\), channels/.test(rep), "report: the column counter's clock shows when pulsed with the power on");
     ok(/awake inputs over 4 s/.test(rep) && !/STOPPED/.test(rep), "report: watches the inputs with the power on, board stays up");
   }
+  if (board === "rydrive") {
+    // The finder report with the drive survey; PA0 PA3 PC3 move by
+    // themselves with the power on, as on the real X68
+    await br.line("N 0 3 13");
+    await p.evaluate(() => { window.__holdKeys = { Esc: 0, Q: 47, A: 22, Z: 67 }; });
+    await p.click("#freport");
+    await p.waitForFunction(() => window.__report, null, { timeout: 600000 });
+    const rep = await p.evaluate(() => window.__report.text);
+    const held = await p.evaluate(() => window.__held);
+    if (held !== null) await br.line(`K ${held} 0`);
+    await br.line("N");
+    require("fs").writeFileSync(reportFile, rep);
+    const drv = section(rep, "drive survey");
+    const asked = await p.evaluate(() => window.__confirms);
+    ok(asked.filter((t) => /held down/.test(t) && /checks that the pin follows/.test(t) && /Nothing is written/.test(t)).length === 1,
+      "report: asks once to drive the held pins, in plain words");
+    ok(["Esc", "Q", "A", "Z"].every((k) => asked.some((t) => t.startsWith(`Hold down ${k} now`))), "report: asks to hold Esc, Q, A, Z");
+    ok(asked.every((t) => !/0x|undefined/.test(t)), "no codes in the questions");
+    ok(/sensor power switch: PA8/.test(rep) && !/STOPPED/.test(rep), "report: power switch found, no stop");
+    ok(/skipped \(busy\): PA0 .*PA3 .*PC3/.test(drv), "report: PA0 PA3 PC3 skipped as busy: " + (drv.match(/skipped.*/) || [""])[0]);
+    const cands = (drv.match(/candidates \(\d+\): (.*)/) || [])[1] || "";
+    ok(["PC6", "PC7", "PC8", "PA1", "PA4", "PB13"].every((x) => cands.split(" ").includes(x)) && !/PA0|PA3|PC3|PA2|PA8/.test(cands),
+      "report: candidates are the held pins: " + cands);
+    for (const x of ["PC6", "PC7", "PC8"])
+      ok(new RegExp(`^${x} high: ch\\d+ \\d+->\\d+`, "m").test(drv), `report: ${x} high moves inputs`);
+    ok(/^PC9 high: nothing/m.test(drv) && /^PA4 high: nothing/m.test(drv), "report: decoys move nothing");
+    ok(/^PC6 pulsed 4x: nothing/m.test(drv), "report: no counter on PC6");
+    ok(/^Esc shows with nothing driven: ch2 /m.test(drv), "report: Esc (bottom row) shows with nothing driven");
+    ok(/^Q: PC6 high \+ PC8 high: ch7 \d+->\d+/m.test(drv), "report: the held-key search finds Q with PC6 + PC8: " + (drv.match(/^Q:.*/m) || ["none"])[0]);
+    ok(/^A: PC7 high: ch10 /m.test(drv), "report: A with PC7: " + (drv.match(/^A:.*/m) || ["none"])[0]);
+    ok(/^Z: PC6 high \+ PC7 high \+ PC8 high: ch10 /m.test(drv), "report: Z with PC6 + PC7 + PC8: " + (drv.match(/^Z:.*/m) || ["none"])[0]);
+    const s = (await br.line("S")).split(" ");
+    ok(s[1] === "0" && s[2] === "0", `report: never drove a driven pin or an off-limits pin (${s.slice(1).join(" ")})`);
+  }
+  const askedBefore = (await p.evaluate(() => window.__confirms)).length;
   await p.selectOption("#fshape", "60");
   await p.fill("#fname", "Wire board");
   const notes = [];
@@ -131,7 +189,7 @@ const mock = () => {
   if (!/Press/.test(ask)) throw new Error("the finder did not get to the key presses: " + ask + " / " + (await p.textContent("#fnote")) + " / asked: " + JSON.stringify(await p.evaluate(() => window.__confirms)));
   const note = await p.textContent("#fnote");
   ok(/does not know, so the keyboard worked it out itself/.test(note), "falls back to the finder in the keyboard, says so plainly");
-  const asked = (await p.evaluate(() => window.__confirms)).filter((t) => /millionth of a second/.test(t));
+  const asked = (await p.evaluate(() => window.__confirms)).slice(askedBefore).filter((t) => /millionth of a second/.test(t));
   const drives = board === "rydrive" || board === "rydriveadc";
   if (drives) {
     ok(asked.length === 1 && /found only \d+ places? for keys, but this keyboard has 61 keys|could not find where its 61 keys/.test(asked[0]), "asked once, in plain words, to let Soul drive the select pins: " + JSON.stringify(asked[0]));

@@ -63,6 +63,9 @@ export class At32Finder {
       // the universal finder (0: this firmware has none) and whether the
       // keyboard scans from a SOULWIRE block
       universal: r[22] || 0, wireScan: !!r[23],
+      // SCAN op 10, drive and sample (newer Soul AT32 only; the finder report's
+      // drive survey)
+      driveSample: r[26] === 1,
     };
   }
 
@@ -100,6 +103,21 @@ export class At32Finder {
 
   async pulseInverted(pin, count = 1) {
     await this.kb.cmd(CMD.PULSE, pin, MODE.PULL_UP, MODE.PULL_DOWN, 20, count, 20);
+  }
+
+  // SCAN op 10, only with the owner's leave: drive up to 4 pins push-pull at
+  // once (levels: bit i = pins[i] high) after the keyboard checks each one
+  // follows, read the channels while they are driven, let go. repeat > 1:
+  // driven and let go that many times (a counter's clock), read on the last.
+  // -> {status: 0 ok, 1 refused, 2 a pin did not follow, 3 a pin's own ADC
+  // input moves by itself (busy; followed = its index), followed: pins that
+  // followed (bitmask), values: Map channel -> average}
+  async driveSample(pins, levels, chans = [], { settle = 30, samples = 4, repeat = 1 } = {}) {
+    const four = [0, 1, 2, 3].map((i) => pins[i] ?? 0);
+    const r = await this.kb.cmd(CMD.SCAN, 10, 1, settle, samples, pins.length, four, levels, repeat, chans.length, chans);
+    const values = new Map();
+    if (r[1] === 0) chans.forEach((c, j) => values.set(c, u16(r, 3 + j * 2)));
+    return { status: r[1], followed: r[2], values };
   }
 
   async sendPlan(scan) {
