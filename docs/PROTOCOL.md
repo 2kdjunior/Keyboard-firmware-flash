@@ -31,10 +31,14 @@ unless noted.
 | D2 | Quick Stop (2.06) | profile, 0 get / 1 set, bit per Key Print pair slot, tap ms (1-150) | bits, tap ms, stops since power-up u16 |
 | D3 | Unfired strokes (2.06) | offset | up to 15 x (count u16, deepest, average): Key Print strokes that went down and back up without a press |
 | D4 | Multi-tap (2.06) | profile, 0 get / 1 set, 4 x (key 255 = unused, presses 2-8, gap ms 5-50) | the 4 entries |
-| D5 | Tournament mode (2.07) | 0 get / 1 set, 0 off / 1 on | 1 = on. Whole keyboard, saved. With it on SOCD (Null Bind), Full press (Dynamic Keystroke) and macro keys act as plain keys, Quick Stop and Multi-tap stop; switching lets go of every held key first |
+| D5 | Tournament mode (2.07; flags 2.08) | [1] 0 get / 1 set, [2] flags: bit 0 on, bit 1 keep SOCD on while on (Valorant mode); any other bit refused | [1] flags. Whole keyboard, saved. With it on Full press (Dynamic Keystroke) and macro keys act as plain keys, Quick Stop and Multi-tap stop, and SOCD (Null Bind) pairs act as plain keys unless bit 1 is set; any change lets go of every held key first. The 2.07 values still mean the same: 0 off, 1 on with SOCD off. 2 = off, with "keep SOCD" remembered for the next time it goes on |
+| B0 | Set profile (2.08) | [1] profile 0..3 | [1] the current profile. Switches the active profile exactly like the profile keys (every held key let go first). Refused for 4 or more, or a profile not in use. For the app's game watcher |
 
-INFO (C0) byte 5 is the settings version (3 from 2.07); byte 22 = 1 on 2.07 or newer, byte 23 = 1 while Tournament mode is on.
-The Tournament mode key is keycode 0xF8 (SP_TOURNAMENT): each press switches it.
+INFO (C0) byte 5 is the settings version (3 from 2.07); byte 22 = 1 on 2.07 or newer, byte 23 = the Tournament mode flags (2.07: 1 while it is on; 2.08: bit 0 on, bit 1 SOCD kept).
+The Tournament mode key is keycode 0xF8 (SP_TOURNAMENT): each press switches it on or off and keeps bit 1 as it is.
+While Tournament mode is on (2.08) the Tournament mode key, or Esc when the keymap has none, lights orange over the effect (magenta with SOCD kept).
+
+A 2.07 app reading byte 23 or D5's answer as "1 = on" sees 3 (on, SOCD kept) as not 1: test bit 0.
 
 Settings version 2 (2.06) adds, after the version 1 table: Lowest point on per profile,
 Quick Stop bits and tap ms per profile, 4 Multi-tap entries per profile, then 3 learned
@@ -43,7 +47,8 @@ everything off. Learned values are written only after the keys have been still f
 and at most every 2 minutes.
 
 Settings version 3 (2.07) adds one byte after the version 2 table: Tournament mode
-(0 off, 1 on). A version 2 table (2.06) is kept and Tournament mode is added off.
+(0 off, 1 on; from 2.08 the D5 flags, unknown bits cleared at start). A version 2 table
+(2.06) is kept and Tournament mode is added off.
 
 "Full press adds a key" in the program is a libhmk Dynamic Keystroke (advanced key type
 2) written with libhmk's own command 133: the key's own keycode presses at the first
@@ -91,7 +96,8 @@ it cannot is refused (0xFF reply, nothing written).
 | 07 Set calibration | rest value | over 4095 (12 bits) refused |
 | 07 Set calibration | bottom-out threshold (counts from rest to bottom-out) | under 100 or over 4095 refused |
 | 8B Set gamepad options | analog curve | points not in left-to-right order refused |
-| 85 Set advanced keys | advanced key | unknown type refused; a key or layer that does not exist refused (type 0, none, always accepted) |
+| 85 Set advanced keys | advanced key | unknown type refused; a key or layer that does not exist refused (type 0, none, always accepted). 2.08: an advanced key of an unknown type already in the settings is left out when they load |
+| 89 Set gamepad buttons | button | over 25 (past the right trigger, GP_BUTTON_RT) refused (2.08) |
 
 Profile, layer, key and offset indices were already checked on every command (out of
 range = refused), as were the pairs (C7), Quick Stop (D2), Multi-tap (D4), Lowest point
@@ -124,8 +130,9 @@ a second with the keyboard stopped).
   between them leaves an empty header (seen at the next start: the store is
   consolidated without it) instead of a header pointing at 0xFF.
 - With under 4 KB of log left, writes still go in the log and the consolidation waits
-  until the keyboard is idle: no key pressed for 2 s with USB up, or USB suspended. Only
-  a full log consolidates at once. The settings in use are in RAM either way.
+  until the keyboard is idle: no key pressed for 30 s with USB up (2 s before 2.08), or
+  USB suspended. Only a full log consolidates at once. The settings in use are in RAM
+  either way.
 - The watchdog is stretched to its longest (about 30 s) for the sector erase and set
   back afterwards, so a consolidation never resets the board into the updater.
 - The settings migration after an update and a factory reset are written as one
