@@ -1,0 +1,227 @@
+/*
+ * Soul wiring v2 ("SOULWIRE"): one chip-neutral description of how a Hall
+ * effect keyboard's sensors are reached, and the universal key finder that
+ * learns it from the board itself. PROTOTYPE (host-tested only).
+ *
+ * It generalises the Soul AT32 block (include/soul_at32.h, which stays as
+ * it is): instead of "binary address + one counter", the scan is up to three
+ * nested select STAGES, outermost first, each one of:
+ *
+ *   BINARY   1..6 address pins of analog multiplexers (4051 / 4067 / NMUX1308
+ *            / RY2608 / TMUX1208 ...)
+ *   ONE_HOT  1..16 lines of which exactly one is active: column drives
+ *            (MadLions V1), multiplexer enables sharing one ADC input (bank
+ *            select)
+ *   SHIFT    a shift-register chain (74HC164 / 74HC595) walking one active
+ *            bit: data, clock, optional reset (MR) and latch (595 RCLK)
+ *   COUNTER  a CD4017-style counter: clock, optional reset; without a reset
+ *            the phase is found at power-up from the keys' rest readings
+ *
+ * plus HOLD pins kept at a fixed level (sensor power, per-input multiplexer
+ * enables, LED driver shutdown, radio module reset) and a SOURCE: the chip's
+ * own ADC channels, or an external SPI ADC (format only in this prototype).
+ *
+ * A key's site is a mixed-radix number: stage states outer to inner, then the
+ * input. Stepping stages (SHIFT / COUNTER) are only allowed as stage 0.
+ *
+ * Safety rules are the Soul AT32 ones, kept by this code and not by the app:
+ *  - pins the chip port marks unusable (USB, SWD, crystal) are never touched;
+ *  - the finder moves pins with the weak pulls only;
+ *  - a pin is driven push-pull only right after it followed both weak pulls,
+ *    at every power-up again;
+ *  - an input (ADC) pin is never driven at all.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. See <https://www.gnu.org/licenses/>.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define SW_MAGIC "SOULWIRE"
+#define SW_VERSION 1
+#define SW_NONE 0xFF
+#define SW_MAX_PINS 112 // port * 16 + pin, ports A..G
+#define SW_MAX_STAGES 3
+#define SW_MAX_STAGE_PINS 16
+#define SW_MAX_BINARY 6
+#define SW_MAX_HOLD 8
+#define SW_MAX_INPUTS 32
+#define SW_MAX_KEYS 128
+#define SW_MAX_STATES 64
+#define SW_MAX_SITES 2048
+#define SW_ADC_MAX 4095
+
+enum {
+  SW_MODE_FLOAT = 0,
+  SW_MODE_PULL_UP = 1,
+  SW_MODE_PULL_DOWN = 2,
+  SW_MODE_ANALOG = 3,
+  SW_MODE_LOW = 4,
+  SW_MODE_HIGH = 5,
+};
+
+enum {
+  SW_STAGE_NONE = 0,
+  SW_STAGE_BINARY = 1,
+  SW_STAGE_ONE_HOT = 2,
+  SW_STAGE_SHIFT = 3,
+  SW_STAGE_COUNTER = 4,
+};
+
+// stage flags
+#define SW_SF_ACTIVE_LOW 0x01   // one-hot: the selected line is low; shift: data active low
+#define SW_SF_CLOCK_FALLING 0x02 // steps on a falling clock edge
+#define SW_SF_RESET_LOW 0x04    // reset is active low (74HC164 MR)
+#define SW_SF_SYNC 0x08         // counter without reset: phase from rest readings
+
+enum {
+  SW_SRC_ADC = 1,         // the chip's own ADC, ch[] = channel numbers
+  SW_SRC_SPI_ADS795X = 2, // external ADS7953-type 16-ch ADC(s), ch[] = bus << 4 | channel
+};
+
+enum {
+  SW_VALUE_RAW = 0,    // pressed reads higher
+  SW_VALUE_INVERT = 1, // pressed reads lower
+  SW_VALUE_FOLD = 2,   // |reading - center| (bipolar sensors, Wooting)
+};
+
+typedef struct __attribute__((packed)) {
+  uint8_t kind;      // SW_STAGE_*
+  uint8_t flags;     // SW_SF_*
+  uint8_t states;    // states in use (binary: <= 1 << npins; one-hot: npins)
+  uint8_t npins;     // binary / one-hot pins
+  uint8_t settle_us; // wait after this stage changes (1..200)
+  uint8_t skip;      // shift: clocks after the restart before state 0
+  uint8_t flush;     // shift without reset: zeros clocked in to empty it;
+                     // counter: its full period (clocks until it repeats)
+  uint8_t clock, data, reset, latch; // SW_NONE = not used
+  uint8_t pins[SW_MAX_STAGE_PINS];
+} sw_stage_t;
+
+typedef struct __attribute__((packed)) {
+  uint8_t kind; // SW_SRC_*
+  uint8_t ninputs;
+  uint8_t sample;  // chip-specific sample time code / SPI clock divider
+  uint8_t ref_ch;  // a reference channel converted with each sample, SW_NONE
+  uint8_t ch[SW_MAX_INPUTS];
+  uint8_t spi[2][3]; // SPI ADC buses: sck, mosi, miso (SW_NONE = unused)
+  uint8_t spi_cs;    // shared chip select (active low)
+  uint8_t reserved;
+} sw_source_t;
+
+typedef struct __attribute__((packed)) {
+  char magic[8]; // "SOULWIRE"
+  uint16_t size;
+  uint8_t version;
+  uint8_t chip;       // chip family id (app/chips/*.json)
+  uint8_t nstages;
+  uint8_t nhold;
+  uint8_t value_mode; // SW_VALUE_*
+  uint8_t nkeys;
+  uint16_t center;    // SW_VALUE_FOLD
+  uint16_t travel;    // smallest full press seen while finding
+  sw_stage_t stage[SW_MAX_STAGES];
+  uint8_t hold_pin[SW_MAX_HOLD];
+  uint8_t hold_level; // bit i = level of hold_pin[i]
+  uint8_t reserved;
+  sw_source_t src;
+  uint16_t key_site[SW_MAX_KEYS];
+  uint16_t key_rest[SW_MAX_KEYS]; // rest reading of each key (phase sync, hints)
+  char name[32];
+  uint32_t check; // FNV-1a of everything above
+} sw_wiring_t;
+
+_Static_assert(sizeof(sw_stage_t) == 27, "sw_stage_t layout");
+_Static_assert(sizeof(sw_source_t) == 44, "sw_source_t layout");
+_Static_assert(sizeof(sw_wiring_t) <= 2048, "fits one 2 KB page");
+
+// Reasons
+enum {
+  SW_OK = 0,
+  SW_E_MAGIC,
+  SW_E_COUNTS,
+  SW_E_STAGE,
+  SW_E_PINS,
+  SW_E_INPUTS,
+  SW_E_SITES,
+  SW_E_KEYS,
+  SW_E_PROOF,
+  SW_E_SYNC,
+  SW_E_CHECK,
+  SW_E_TIMING,
+};
+
+//--------------------------------------------------------------------+
+// What the chip port provides (one C file per register style)
+//--------------------------------------------------------------------+
+void sw_hw_pin_mode(uint8_t pin, uint8_t mode);
+void sw_hw_pin_write(uint8_t pin, bool level); // push-pull pins only
+bool sw_hw_pin_read(uint8_t pin);
+uint16_t sw_hw_adc(uint8_t channel);
+void sw_hw_delay_us(uint32_t us);
+bool sw_hw_pin_usable(uint8_t pin);    // not USB / SWD / crystal / BOOT
+uint8_t sw_hw_adc_pin(uint8_t channel); // SW_NONE = no such channel
+uint8_t sw_hw_adc_channels(void);
+
+//--------------------------------------------------------------------+
+// Wiring and scan
+//--------------------------------------------------------------------+
+uint32_t sw_fnv1a(const void *data, uint32_t len);
+void sw_seal(sw_wiring_t *w);
+uint8_t sw_validate_scan(const sw_wiring_t *w, uint32_t *num_sites);
+uint8_t sw_validate(const sw_wiring_t *w);
+uint32_t sw_stage_states(const sw_wiring_t *w, uint8_t stage);
+uint32_t sw_num_sites(const sw_wiring_t *w);
+uint16_t sw_site(const sw_wiring_t *w, const uint8_t *state, uint8_t input);
+void sw_site_split(const sw_wiring_t *w, uint16_t site, uint8_t *state,
+                   uint8_t *input);
+
+// Weak pull-up, read, weak pull-down, read, float. bit0 high with pull-up,
+// bit1 high with pull-down, bit2 followed both (nothing else drives it).
+uint8_t sw_probe(uint8_t pin);
+
+typedef struct {
+  const sw_wiring_t *w;
+  bool weak;      // drive with the weak pulls (finder) or push-pull
+  int16_t pos;    // stepping stage position, -1 = unknown
+  uint8_t cur[SW_MAX_STAGES];
+  bool cur_valid;
+} sw_walk_t;
+
+// Prove every control pin (unless weak), then put the pins in their start
+// state. SW_OK or SW_E_PROOF (nothing was driven).
+uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak);
+// Read the given sites (ascending) into out[] (raw readings)
+void sw_read(sw_walk_t *k, const uint16_t *sites, uint32_t n, uint16_t *out);
+// Counter without reset: find the phase from w->key_rest. SW_OK / SW_E_SYNC.
+uint8_t sw_sync(sw_walk_t *k);
+// External SPI ADC (ADS7953 type), bit-banged on the given pins
+void sw_spi_drive(uint8_t pin, bool level, bool weak);
+uint16_t sw_spi_frame(uint8_t sck, uint8_t mosi, uint8_t miso, uint8_t cs,
+                      uint16_t cmd, bool weak);
+uint16_t sw_spi_read(const uint8_t bus_pins[3], uint8_t cs, uint8_t ch,
+                     bool weak);
+// Reading -> value that rises with the press (SW_VALUE_*)
+uint16_t sw_value(const sw_wiring_t *w, uint16_t raw);
+
+//--------------------------------------------------------------------+
+// Universal key finder (discovery part: everything before key presses)
+//--------------------------------------------------------------------+
+typedef struct {
+  uint8_t reason;    // SW_OK or why nothing was found
+  char why[96];      // human-readable
+  uint8_t floating[SW_MAX_PINS / 8]; // pins that followed both pulls
+  uint8_t ninputs_seen;
+  uint16_t noise;    // threshold used
+  uint32_t snapshots; // cost: ADC snapshots taken
+  bool idle_high;    // the pass that won
+  bool spi;          // the sensors sit behind an external SPI ADC
+} sw_find_report_t;
+
+// Learn the select stages, holds and inputs. On success *out holds a scan
+// (nkeys = 0) that sw_prepare(weak) can walk; key sites come from presses.
+uint8_t sw_find(sw_wiring_t *out, sw_find_report_t *rep);
