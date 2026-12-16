@@ -32,13 +32,21 @@ K = 20                                               # a letter key in no pair
 command(LP_SET, 4, 1, expect=False)
 command(LP_SET, 0, 2, expect=False)
 assert command(LP_SET, 0, 1)[1] == 1
-assert lp_get(K) == (1, (6, 38, 0), 0, 0), lp_get(K)
+# 2.08: K is a reach key (not WASD / Shift / Ctrl / Space): it starts two
+# ladder steps stricter (step 4, speed limit 8 units/ms); the saved byte is
+# the ladder step, LP_GET answers the limit
+LP_LIMITS = [4, 5, 6, 7, 8, 8, 10, 10, 12]
+assert lp_get(K) == (1, (8, 38, 0), 0, 0), lp_get(K)
 for _ in range(20):
     step({})
 # (travel 0.7 in 60 ms: the same press Ultra Click fires on at 0.10 mm in
 # check_soul_emu.py; W is a plain key with its actuation point at 116)
 fast = ramp([K, W], 0.7, 60)
-assert 6 <= fast[K] <= 9 and 6 <= fast[W] <= 9, f"lowest point: fast press fired at {fast[K]} / {fast[W]}"
+# (2.08: time-based speed and confirmation: at these 250 us steps this ~9
+# units/ms press fires at 14-17, 2.07 at 6-9; at the real ~650 us scan the
+# same press fires at the same travel in both. K, a reach key, also starts
+# two ladder steps stricter than W)
+assert 6 <= fast[K] <= 20 and 6 <= fast[W] <= 16, f"lowest point: fast press fired at {fast[K]} / {fast[W]}"
 ramp([K, W], 0.0, 30, frm=0.7)
 for _ in range(40):
     step({})
@@ -63,15 +71,19 @@ assert 2 <= sum(brush_fires) <= 10 and not any(brush_fires[-4:]), brush_fires
 assert misclicks == sum(brush_fires) and presses == presses0 + misclicks, (presses, misclicks)
 assert learned[0] > learned0[0], (learned0, learned)
 real = ramp([K], 0.8, 60)
-assert real.get(K, 255) <= 12, f"a real press still fires low: {real}"
+# (2.08: a key that learned brushes sits on a stricter ladder step, which
+# also confirms for longer (up to 1.5 ms), so this slow-ish real press (60 ms
+# to the bottom) fires at about 27 (0.4 mm); 2.07 fired it at 12)
+assert real.get(K, 255) <= 30, f"a real press still fires low: {real} (learned {learned})"
 ramp([K], 0.0, 8, hold_ms=10, frm=0.8)
 # nothing saved while playing; saved after 3 s of stillness
 at = WL + LEARNED_AT + 3 * K
-assert list(b.uc.mem_read(at, 3)) == [6, 38, 0]
+assert list(b.uc.mem_read(at, 3)) == [4, 38, 0]
 b.flash_writes.clear()
 step({}, dt_us=2_000_000)
 step({}, dt_us=2_000_000)
-assert tuple(b.uc.mem_read(at, 3)) == learned, (list(b.uc.mem_read(at, 3)), learned)
+saved = list(b.uc.mem_read(at, 3))
+assert LP_LIMITS[saved[0]] == learned[0] and tuple(saved[1:]) == learned[1:], (saved, learned)
 assert b.flash_writes and all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 # Lowest point off: the key's own settings again (actuation 116, plain)
 assert command(LP_SET, 0, 0)[1] == 0
@@ -83,19 +95,20 @@ ramp([K], 0.0, 30, frm=0.7)
 # Reset forgets what was learned (and saves)
 command(LP_RESET, 99, expect=False)
 command(LP_RESET, 255)
-assert lp_get(K)[1:] == ((6, 38, 0), 0, 0) and list(b.uc.mem_read(at, 3)) == [6, 38, 0]
+assert lp_get(K)[1:] == ((8, 38, 0), 0, 0) and list(b.uc.mem_read(at, 3)) == [4, 38, 0]
 
 # Settings from 2.05 (version 1) are kept: Lowest point mode is added, off
 set_keys(1, 7, [[F_ULTRA, 3, 2, 9, 12, 10]])
 b.uc.mem_write(WL + SOUL_OFFSET + 4, struct.pack("<HH", 1, V1_SIZE))
-b.uc.mem_write(WL + LOWEST_AT, bytes(i & 255 for i in range(V3_SIZE - V1_SIZE)))  # leftovers
+b.uc.mem_write(WL + LOWEST_AT, bytes(i & 255 for i in range(V4_SIZE - V1_SIZE)))  # leftovers
 b.run(S["soul_init"], count=5_000_000)
 magic, version, size = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
-assert version == 3 and size == V3_SIZE, (version, size)
+assert version == 4 and size == V4_SIZE, (version, size)
+assert list(b.uc.mem_read(WL + SHADOW_AT, N_PROFILES)) == [1] * N_PROFILES
 assert b.uc.mem_read(WL + TOURN_AT, 1)[0] == 0, "Tournament mode on after the update"
 assert soul_key(1, 7) == [F_ULTRA, 3, 2, 9, 12, 10], soul_key(1, 7)
 assert list(b.uc.mem_read(WL + LOWEST_AT, N_PROFILES)) == [0] * N_PROFILES
-assert list(b.uc.mem_read(WL + LEARNED_AT, 3 * N_KEYS)) == [6, 38, 0] * N_KEYS
+assert list(b.uc.mem_read(WL + LEARNED_AT, 3 * N_KEYS)) == LEARNED_DEFAULT
 assert list(b.uc.mem_read(WL + QSTOP_AT, 2 * N_PROFILES)) == [0] * N_PROFILES + [40] * N_PROFILES
 assert list(b.uc.mem_read(WL + MULTI_AT, 12 * N_PROFILES)) == [255] * 12 * N_PROFILES
 print(f"12 Lowest point mode: fast presses fired at {fast[K]} / {fast[W]} (0.10 mm = 6, actuation 116), "

@@ -153,7 +153,9 @@ b.uc.mem_write(WL + SOUL_OFFSET + 4, struct.pack("<HH", 2, V2_SIZE))
 b.uc.mem_write(WL + TOURN_AT, b"\x5a")              # whatever was there before
 b.run(S["soul_init"], count=5_000_000)
 magic, version, size = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
-assert magic == 0x4C554F53 and version == 3 and size == V3_SIZE, (version, size)
+# (2.08: version 4, the neighbour shadow switches added on)
+assert magic == 0x4C554F53 and version == 4 and size == V4_SIZE, (version, size)
+assert list(b.uc.mem_read(WL + SHADOW_AT, N_PROFILES)) == [1] * N_PROFILES
 assert tourn_byte() == 0
 assert soul_key(1, 7) == [F_ULTRA, 3, 2, 9, 12, 10], soul_key(1, 7)
 assert list(command(QSTOP, 2, 0)[1:3]) == [0b11, 55]
