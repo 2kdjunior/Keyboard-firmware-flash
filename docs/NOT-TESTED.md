@@ -69,6 +69,8 @@ the MAD60. Both are fixed.
 | Column-by-column scanning and reports that never wait (2.08) | Emulator only; ADC timing on the real chip not measured | Keys could read a frame late or noisy; the Live tab shows it |
 | Game watcher (2.13.0) | PowerShell foreground-window query never run on Windows | It simply doesn't switch; it is off until you turn it on |
 | 8 kHz polling | This build is the tested unmad setup: full-speed USB at 1 kHz | Nothing breaks; it just isn't 8 kHz yet |
+| Soul-AT32-RY's USB port pick (high-speed RongYuan boards: FUN60 Ultra, M1 V5) | Emulator and PC tests only: the pin guess, the 2 s swap, the swap through the failed-start registers across RongYuan's bootloader, 8 kHz on the high-speed core. Never run on a RongYuan board on either port | Worst case the board swaps for good and, with a PC there, goes back to RongYuan's updater after about 3.5 minutes; flash the stock file or Soul again from there |
+| The pin guess's thresholds | The PC's 15 kOhm pull-downs against the chip's weak pull-ups (30-50 kOhm) read as low on paper, not measured | A wrong first guess only costs a 2 s swap; "no PC seen" means a dead-USB board keeps swapping instead of going to the updater |
 
 ## Names
 

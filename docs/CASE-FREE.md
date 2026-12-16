@@ -180,7 +180,7 @@ pretend packages the checks use; no vendor firmware is in the repo.
 | Build | Keyboard folder | Starts at | Size cap | USB port |
 | --- | --- | --- | --- | --- |
 | Soul-AT32-ML2 | `fw/keyboards/soul-at32-ml2` | 0x08010000 | 176 KB (stock app slot) | high-speed core (PB14/PB15) |
-| Soul-AT32-RY | `fw/keyboards/soul-at32-ry` | 0x08005000 (header) / 0x08005200 (app) | 0x23000 (updater limit, ends by 0x08028000) | full-speed core |
+| Soul-AT32-RY | `fw/keyboards/soul-at32-ry` | 0x08005000 (header) / 0x08005200 (app) | 0x23000 (updater limit, ends by 0x08028000) | picked at run time (below) |
 | Soul-AT32 (recovery mode) | `fw/keyboards/soul-at32` | 0x08000000 | whole chip | picked at run time |
 | Soul-AT32-NUPHY (NuPhy Air75 HE, fixed board, no key finder) | `fw/keyboards/soul-at32-nuphy` | 0x08005000 | 0x1B000 (code ends before NuPhy's identity block at 0x08020000); the file is 0x1B840 bytes with the identity block and flag byte | high-speed core |
 
@@ -197,6 +197,51 @@ EasyFlash; RongYuan: updater + mailbox page) is ever written: `flash.c`
 refuses any erase or write below Soul's own first page, and RongYuan's
 calibration area (0x08032000-0x080337FF) is outside the image.
 
+## The USB port on RongYuan boards
+
+RongYuan wires USB-C to the full-speed core (PA11/PA12) on some RY5088
+boards and to the high-speed core (PB14/PB15, the chip's own PHY, 12 MHz
+crystal) on its 8 kHz boards (MonsGeek FUN60 Ultra / FUN60 Ultra TMR, the
+M1 V5 family: research/attackshark.md). Neither the model table
+(`app/ry_models.mjs`, `app/ry_platforms.mjs`) nor anything left on the chip
+says which, so Soul-AT32-RY picks the port at start-up the way the
+recovery-mode build does (`fw/src/hardware/at32f405xx/board.c`):
+
+1. First choice: the port the board answered on when the key finder set it
+   up (`usb_port` in the wiring block), so a set-up board starts on the right
+   port at once. Before that, a guess from the pins: with weak pull-ups on
+   both pairs, the PC's 15 kOhm pull-downs hold the wired pair low.
+2. No bus activity on that port within 2 s of the main loop starting: the
+   keyboard resets itself onto the other port. The try is kept with the
+   failed-start counter (battery-domain registers), not in RAM, because
+   RongYuan's bootloader runs again in between.
+3. The first start counts as a start as always; the swap start is free (it
+   neither counts nor is held against the limit), and a mount on either port
+   clears the count. So an 8 kHz board is up about 2 s later than a
+   full-speed one and never comes near the updater. The 2 s wait is well
+   inside the watchdog (about 6.5 s), which the main loop feeds the whole
+   time.
+4. Neither port talks: the keyboard keeps swapping (about 4.4 s a round). A
+   round only counts towards the updater when a PC's pull-downs were seen on
+   a pair, and then only every 16th round: with a PC there and USB working on
+   neither port, the maker's updater comes after 3 x 16 rounds (97 starts,
+   about 3.5 minutes). With no PC there (a charger, a PC that is off or still
+   in its start-up screen) it keeps trying for as long as it takes and never
+   goes to the updater on its own.
+5. Without a 12 MHz crystal the high-speed core can't run: full speed only,
+   no swapping.
+
+Polling: on the high-speed core the build has the high-speed descriptors
+(`"port": "hs"` in `keyboard.json`): bInterval 1 microframe = 125 us, so
+8000 Hz with the high polling rate option on (the default), 1000 Hz with it
+off. On the full-speed core bInterval is 1 frame = 1000 Hz (the core can't
+go faster). The same code as the recovery-mode build and Soul-AT32-ML2, which
+runs on the high-speed core.
+
+Soul-AT32-ML2 keeps its fixed high-speed port (`SOUL_AT32_USB_PORT 1`): it
+never guesses or swaps (checked in the emulator with the pins pointing at
+full speed).
+
 ## Safety net (so a bad start doesn't need the case opened)
 
 `fw/src/hardware/at32f405xx/soul_vendor_hw.c`, logic in `fw/src/soul_rescue.c`:
@@ -205,7 +250,8 @@ calibration area (0x08032000-0x080337FF) is outside the image.
   damaged image goes straight to the maker's updater.
 - A failed-start counter (battery-backed ERTC registers, RAM fallback): a
   start that never reaches "USB mounted" counts as failed; after 3 the
-  keyboard goes to the maker's updater by itself.
+  keyboard goes to the maker's updater by itself. A power-on clears it.
+  Soul-AT32-RY's USB port swaps don't count (see above).
 - A watchdog (about 6.5 s) is fed only by the main loop: a hang resets, and
   the reset counts as a failed start.
 - Faults (HardFault, MemManage, BusFault, UsageFault, NMI) and the error
@@ -231,12 +277,19 @@ Those need the recovery-mode route (BOOT pad).
 
 ## Checks
 
-- `fw/keyboards/soul-at32/tests/sa_host_test.c`: 199 checks (adds rescue
-  counter, image CRC, LEAVE).
+- `fw/keyboards/soul-at32/tests/sa_host_test.c`: 334 checks (adds rescue
+  counter, image CRC, LEAVE, and the USB port swap played out start by start:
+  FS board, HS board found second, dead USB with and without a PC there).
 - `fw/keyboards/soul-at32/tests/check_vendor_emu.py`: the two real vendor
   images in a Unicorn emulator: power-on, damaged image, 3 failed starts,
   watchdog reset, ROM request, every fault, LEAVE 0/1/2, flash guard,
-  protected mailbox. MadLions V2 42/42, RongYuan 45/45.
+  protected mailbox; and the USB port: RongYuan FS-wired board mounts on
+  port 0, HS-wired board straight onto port 1 when the pins show it, or port
+  0 silent -> swap just after 2 s -> port 1 mounts with no strike burnt (also
+  with 2 strikes already on the counter), dead USB on both ports with a PC
+  there -> the updater after 97 starts, no PC there -> no strikes; MadLions
+  V2 stays on its high-speed port and never swaps. MadLions V2 49/49,
+  RongYuan 82/82.
 - `app/tests/casefree_check.mjs`: frames, slicing, unzip, verdicts, the V2
   updater packets, the platform gate, and the maker's update file: 17
   pretend packages read by the page's reader and by its Python twin (same
