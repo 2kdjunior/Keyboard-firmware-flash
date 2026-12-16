@@ -7,7 +7,7 @@ export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
 
 export const CMD = {
   FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4,
-  GET_PROFILE: 8, RESET_PROFILE: 11,
+  GET_PROFILE: 8, RESET_PROFILE: 11, GET_SERIAL: 14,
   GET_KEYMAP: 128, SET_KEYMAP: 129, GET_ACTUATION_MAP: 130, SET_ACTUATION_MAP: 131,
   GET_ADVANCED_KEYS: 132, SET_ADVANCED_KEYS: 133,
   GET_RGB: 0xE0, SET_RGB: 0xE1,
@@ -69,6 +69,14 @@ export class Keyboard {
   async firmwareVersion() {
     const r = await this.cmd(CMD.FIRMWARE_VERSION);
     return r[1] | (r[2] << 8);
+  }
+
+  // The chip's own unique ID as hex text (libhmk GET_SERIAL; app/kbid.mjs)
+  async serial() {
+    const r = await this.cmd(CMD.GET_SERIAL);
+    let t = "";
+    for (let i = 1; i < 33 && r[i]; i++) t += String.fromCharCode(r[i]);
+    return t;
   }
 
   async soulInfo() {

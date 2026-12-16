@@ -2,7 +2,13 @@
 // Soul AT32, put the saved copy back) and the key finder wizard.
 //
 // ctx: { $, status(text, kind), desktop, flashShow(on, title, frac, text),
-//        setBusy(on), connectSoul(), sleepMs(ms), onLights() }
+//        setBusy(on), connectSoul(), sleepMs(ms), onLights(),
+//        keyboard() -> { id, name } of the Soul keyboard connected, or null }
+//
+// The whole-chip copy belongs to one keyboard: the copy saved in this
+// session goes to the Soul AT32 keyboard that comes up after the install
+// (claimCopy). Putting it back on a chip that came from another keyboard is
+// refused; when the program can't tell which keyboard the chip is, it asks.
 import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
 import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError } from "./at32finder.mjs";
@@ -15,7 +21,7 @@ import {
 import { BOARD } from "./board.js";
 
 const STOCK_KEY = "soulhe-at32-stock";        // the newest whole-chip copy (base64)
-const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when }
+const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when, kb, kbName }
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -29,8 +35,9 @@ async function sha256(bytes) {
 export function createAt32UI(ctx) {
   const { $, status, desktop } = ctx;
   // The whole-chip copy read in THIS session: Soul only goes on after one
-  let session = null; // { bytes, size, kind, sha, name }
+  let session = null; // { bytes, size, kind, sha, name, kb, kbName }
   let dfuBusy = false;
+  let recoveryFrom = null; // { id, name }: the keyboard this program sent to recovery mode
 
   //--------------------------------------------------------------------
   // Recovery mode
@@ -49,8 +56,18 @@ export function createAt32UI(ctx) {
   function keepCopy(c) {
     try {
       localStorage.setItem(STOCK_KEY, b64(c.bytes));
-      localStorage.setItem(STOCK_META, JSON.stringify({ name: c.name, size: c.size, kind: c.kind, sha: c.sha, when: c.when }));
+      localStorage.setItem(STOCK_META, JSON.stringify({ name: c.name, size: c.size, kind: c.kind, sha: c.sha, when: c.when, kb: c.kb, kbName: c.kbName }));
     } catch { /* full: the Documents copy still exists */ }
+  }
+
+  // A Soul AT32 keyboard connected: the copy saved in this session is its own
+  function claimCopy(id, name) {
+    if (!session || session.kb) return;
+    session.kb = id; session.kbName = name;
+    try {
+      const meta = JSON.parse(localStorage.getItem(STOCK_META) || "null");
+      if (meta && meta.sha === session.sha && !meta.kb) localStorage.setItem(STOCK_META, JSON.stringify({ ...meta, kb: id, kbName: name }));
+    } catch { /* fine */ }
   }
 
   async function render() {
@@ -80,7 +97,7 @@ export function createAt32UI(ctx) {
     div.innerHTML = `<h4>Keyboard in recovery mode (Artery chip)</h4>
       <div class="st">The chip's own recovery mode is waiting. You can let go of the BOOT pad now.</div>
       <small>USB 2E3C:DF11 · built into the chip, so nothing done here can remove it</small>
-      <small id="at32recinfo">${fromSession || (saved ? `Last whole-chip copy: ${esc(saved.name || "")} (${(saved.size || saved.bytes.length) / 1024} KB)` : "No whole-chip copy saved yet.")}</small>
+      <small id="at32recinfo">${fromSession || (saved ? `Last whole-chip copy: ${esc(saved.name || "")} (${(saved.size || saved.bytes.length) / 1024} KB${saved.kbName ? `, from ${esc(saved.kbName)}` : ""})` : "No whole-chip copy saved yet.")}</small>
       <ol class="note" style="margin:8px 0 0 18px;padding:0">
         <li>Save the whole chip: the stock firmware, its settings and key calibration. Soul only goes on after this.</li>
         <li>Install Soul AT32. The keyboard restarts with Soul, and the key finder opens.</li>
@@ -191,6 +208,14 @@ export function createAt32UI(ctx) {
 
   async function putBack(dev, pick = false) {
     let copy = !pick ? session || savedCopy() : null;
+    if (copy) {
+      // the saved copy is one keyboard's: never put on another by itself
+      const from = recoveryFrom;
+      if (copy.kb && from && copy.kb !== from.id)
+        throw new Error(`The saved copy is from ${copy.kbName || "another keyboard"}, not from ${from.name}. Nothing was written. Press Put another copy back… and pick ${from.name}'s own copy (Documents\\Soul HE\\stock-backup).`);
+      if (!(copy.kb && from && copy.kb === from.id) && copy !== session
+        && !confirm(`This copy was saved ${copy.kb ? `from ${copy.kbName || "another keyboard"}` : "before the program told keyboards apart"}${copy.when ? ` (${copy.when})` : ""}.\n\nPut it back only if this chip is that same keyboard. Is it?`)) return;
+    }
     if (!copy) copy = await pickCopy();
     if (!copy) return;
     const bytes = copy.bytes;
@@ -462,6 +487,7 @@ export function createAt32UI(ctx) {
 
   async function toRecovery(kb) {
     if (!confirm("Restart the keyboard in its chip's recovery mode?\n\nThere you can put the saved whole-chip copy back. The keyboard stops typing until something is installed again.")) return;
+    recoveryFrom = ctx.keyboard?.() || null;
     try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
     await ctx.sleepMs(2000);
     render();
@@ -666,7 +692,7 @@ export function createAt32UI(ctx) {
   }
 
   return {
-    render, onSoul, forget, toRecovery, boardFromAt32, get session() { return session; }, get info() { return lastInfo; },
+    render, onSoul, forget, toRecovery, boardFromAt32, claimCopy, get session() { return session; }, get info() { return lastInfo; },
     get lightsReady() { return lightsReady(); }, get lightsShown() { return !!lt; },
   };
 }
