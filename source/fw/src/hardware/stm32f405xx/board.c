@@ -22,6 +22,10 @@
 // Bytech "BY" boards: the way back is the BY updater (include/soul_bytech.h)
 #include "soul_bytech.h"
 #endif
+#if defined(BOARD_USB_HS_OPT)
+// 8000 Hz on the high-speed PHY, opt-in (usb_hs.c)
+#include "soul_usb.h"
+#endif
 
 // Words at the top of RAM that survive a reset, see `linker/stm32f405xg.ld`
 extern uint32_t _board_rescue[];
@@ -135,13 +139,23 @@ static void board_rescue_init(void) {
   }
   BOARD_BOOT_COUNT++;
 
+#if defined(BOARD_USB_HS_OPT)
+  // A reset in the middle of a high-speed USB try: this start runs at full
+  // speed, and a watchdog reset then is not a reason for the updater
+  const bool usb_hs_cut = board_usb_hs_boot(counters_valid);
+#else
+  const bool usb_hs_cut = false;
+#endif
 #if BOARD_RESCUE_ON_WATCHDOG
   // RCC_CSR flags are sticky until cleared, and the stock firmware never clears
   // them, so only trust IWDGRSTF when our own previous boot armed the watchdog.
   // Without that check the first boot after flashing went to the bootloader
   // because of a watchdog reset from earlier stock testing.
-  if (counters_valid && (board_reset_flags & (RCC_CSR_IWDGRSTF >> 24)))
+  if (counters_valid && !usb_hs_cut &&
+      (board_reset_flags & (RCC_CSR_IWDGRSTF >> 24)))
     board_rescue();
+#else
+  (void)usb_hs_cut;
 #endif
   if (BOARD_FAILED_BOOTS >= BOARD_RESCUE_MAX_FAILED_BOOTS)
     board_rescue();
@@ -260,6 +274,16 @@ void board_init(void) {
 
 void board_task(void) {
   IWDG->KR = 0xAAAA;
+
+#if defined(BOARD_USB_HS_OPT)
+  if (board_usb_hs_task()) {
+    // A restart the keyboard chose (back to full speed, or a new USB speed
+    // setting): not a failed start
+    if (BOARD_FAILED_BOOTS > 0)
+      BOARD_FAILED_BOOTS--;
+    NVIC_SystemReset();
+  }
+#endif
 
 #if defined(RGB_NUM_LEDS)
   rgb_task();
@@ -426,4 +450,11 @@ void SysTick_Handler(void) { HAL_IncTick(); }
 void OTG_HS_IRQHandler(void) { tud_int_handler(BOARD_TUD_RHPORT); }
 
 // MemManage, BusFault and UsageFault are disabled by default and escalate here
-void HardFault_Handler(void) { board_rescue(); }
+void HardFault_Handler(void) {
+#if defined(BOARD_USB_HS_OPT)
+  // During a high-speed USB try: start again at full speed, not the updater
+  if (board_usb_hs_fault())
+    NVIC_SystemReset();
+#endif
+  board_rescue();
+}

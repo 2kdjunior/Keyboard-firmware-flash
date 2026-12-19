@@ -444,6 +444,19 @@ def main() -> None:
         tusb / "tusb.c", tusb / "common" / "tusb_fifo.c", tusb / "device" / "usbd.c",
         tusb / "device" / "usbd_control.c", tusb / "class" / "hid" / "hid_device.c",
     ]
+    if soul_cfg.get("usb_hs_phy"):
+        # Geehy APM32F405 (MAD68 HE Limited): the on-chip high-speed PHY, used
+        # when the saved setting asks for it (fw/include/soul_usb.h)
+        if driver != "stm32f405xx":
+            sys.exit("usb_hs_phy is for the stm32f405xx driver")
+        drv.tinyusb.dwc2_port_header = "dwc2_apm32f4.h"
+        drv.tinyusb.dwc2_fixes = "tinyusb_apm32.py"
+        flags.append("-DBOARD_USB_HS_OPT=1")
+    if soul_cfg.get("container"):
+        # bcdDevice = the firmware version, so Windows reads each release's
+        # descriptors afresh (its per-device USB data is keyed on it)
+        major, minor = (int(x, 16) for x in soul_cfg["container"]["version"].split("."))
+        flags.append(f"-DSOUL_BCD_DEVICE={major << 8 | minor:#06x}")
     if drv.tinyusb.dwc2_port_header:
         fixes = []
         if drv.tinyusb.dwc2_fixes:

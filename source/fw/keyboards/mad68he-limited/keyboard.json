@@ -664,6 +664,7 @@
   "_soul": {
     "pins_verified": true,
     "pins_source": "stock MAD68 HE Limited 105C v1.01, sha256 ffb37b3db4a22d5d27b96869884d6f80c14dda4ccd486f20467449b040283bd2",
+    "usb_hs_phy": true,
     "container": {
       "app_vid": "0x373B",
       "app_pid": "0x105C",

@@ -17,6 +17,7 @@
 #include "advanced_keys.h"
 #include "hid.h"
 #include "keycodes.h"
+#include "soul_usb.h"
 
 #include <string.h>
 
@@ -1013,6 +1014,9 @@ enum {
 
 // Switch the active profile (2.08; used by the app's game watcher)
 #define SOUL_CMD_SET_PROFILE 0xB0
+// USB speed: full speed (1000 Hz) or the high-speed PHY (8000 Hz) on boards
+// that have one (2.10, include/soul_usb.h)
+#define SOUL_CMD_USB_SPEED 0xB7
 #define NOISE_PER_PACKET 7
 
 #define UNFIRED_PER_PACKET 15
@@ -1675,6 +1679,10 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #endif
     return true;
   }
+#if defined(BOARD_USB_HS_OPT)
+  case SOUL_CMD_USB_SPEED:
+    return board_usb_speed_command(in, out);
+#endif
   default:
 #if defined(SOUL_AT32_UNIVERSAL)
     return sa_command(in, out, handled);

@@ -35,6 +35,9 @@
 #define BOOTMAGIC_MIN_ADC 0
 
 #define SOUL_SETTINGS_OFFSET 12288
+// No room for the 8-byte boot-protocol keyboard report (2.10, src/hid.c):
+// this build is at its flash limit
+#define HID_BOOT_REPORT 0
 
 // Sensors read through the key finder's wiring can be noisier than the
 // settings expect (Attack Shark X68 HE: phantom W / D holds with settings
