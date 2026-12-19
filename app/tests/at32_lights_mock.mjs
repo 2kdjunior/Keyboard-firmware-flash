@@ -3,11 +3,14 @@
 // light command (ops 0..6) and a pretend chain of 70 WS2812 lights on PA10 (68
 // under the keys in serpentine order, then 2 underglow), GRB unless told
 // otherwise; the keyboard's live key readings (LIVE) for the key presses.
+// The lights' supply: always on, or switched by one power pin held one way
+// (power). An unpowered chain clamps PA10 low, so the probe (op 1 flags bit
+// 1, INFO[28] 2) reads PA10 0 before and 1 after the right power pin.
 // Used by app/tests/at32_lights_check.mjs (node) and at32_lights_ui.cjs
 // (MOCK=js, in the page).
 import { encodeBlock, decodeBlock, SA } from "../at32block.mjs";
 import { shapeKeys, keyPos } from "../at32layouts.mjs";
-import { LIGHT_WIRE, LIGHT_OP, ORDER, TEST, DATA_PIN, decodeLight, lightBlockSize, wiringPins } from "../at32light.mjs";
+import { LIGHT_WIRE, LIGHT_OP, TEST, TEST_FLAG, DATA_PIN, decodeLight, lightBlockSize, wiringPins } from "../at32light.mjs";
 
 export const PIN = (s) => ({ A: 0, B: 1, C: 2, D: 3, E: 4, F: 5 })[s[1]] * 16 + Number(s.slice(2));
 
@@ -31,13 +34,21 @@ function serpentine() {
 }
 export const LED_KEY = serpentine();
 
-// opts: { chain, chip: "GRB"|"RGB", power: {pin, mode}, dataHeld, ppRefused:[], refused:[], light: true, wire: LIGHT_WIRE }
+// opts: { chain, chip: "GRB"|"RGB", power: {pin, mode} (the pin that switches
+//   the lights' supply; null: always on), dataHeld, ppRefused:[], refused:[],
+//   light: true, wire: LIGHT_WIRE,
+//   lightOps: 2 (INFO[28]; 1 the older firmware: no probe, flags ignored,
+//     junk light info with nothing saved),
+//   sender: "any" | "spi" | "bitbang" (which sender the chain answers to),
+//   maxLit: the most lights the supply can light at once (more: none),
+//   pa10: undefined (follows the supply) | 0 | 1 (PA10 always reads this) }
 export function pretendKeyboard(opts = {}) {
-  const o = { chain: 70, chip: "GRB", power: null, dataHeld: false, ppRefused: [], refused: [], light: true, max: 128, wire: LIGHT_WIRE, ...opts };
+  const o = { chain: 70, chip: "GRB", power: null, dataHeld: false, ppRefused: [], refused: [], light: true, max: 128, wire: LIGHT_WIRE,
+    lightOps: 2, sender: "any", maxLit: Infinity, pa10: undefined, ...opts };
   const used = wiringPins(decodeBlock(WIRING));
   const st = {
     lit: new Array(o.chain).fill(null), // what each physical light shows {r,g,b} or null
-    saved: null, stage: new Uint8Array(1024), sent: [], live: new Array(110).fill(0), pressQueue: [], tests: 0,
+    saved: null, stage: new Uint8Array(1024), sent: [], probes: [], live: new Array(110).fill(0), pressQueue: [], tests: 0,
   };
   const opOf = (out) => {
     if (out[0] !== o.wire.id) return null;
@@ -47,25 +58,46 @@ export function pretendKeyboard(opts = {}) {
     return null;
   };
   const visible = (w) => (o.chip === "GRB" ? { r: w[1], g: w[0], b: w[2] } : { r: w[0], g: w[1], b: w[2] });
+  const newOps = () => o.lightOps >= 2;
+  // PA10 read with its weak pull-up: the chain clamps it low with no supply
+  const pa10 = (supply) => o.pa10 ?? (supply ? 1 : 0);
   function light(op, d, r) {
     switch (op) {
       case LIGHT_OP.INFO: {
         const s = st.saved;
-        r.set([1, o.max, s ? 1 : 0, s ? s.dataPin : DATA_PIN, s ? s.powerPin : 255, s ? s.powerMode : 0, s ? s.count : 0, s ? s.order : 0, 128], 1);
+        if (s) r.set([1, o.max, 1, s.dataPin, s.powerPin, s.powerMode, s.count, st.savedBytes[8], s.maxBrightness], 1);
+        // nothing saved: the new firmware says so, the older one leaves junk
+        else r.set(newOps() ? [1, o.max, 0, 255, 255, 0, 0, 0, 0] : [1, o.max, 0, 77, 200, 9, 33, 5, 128], 1);
         return r;
       }
       case LIGHT_OP.TEST: {
         const [data, power, mode, count, first, nn, R, G, B, order] = d;
+        // the older firmware reads nothing past order
+        const flags = newOps() ? d[10] : 0, settle = newOps() ? d[11] : 0;
         st.tests++;
-        st.sent.push({ data, power, mode, count, first, n: nn, rgb: [R, G, B], order });
         st.lit.fill(null);
-        if (o.dataHeld && data === DATA_PIN) { r[1] = TEST.DATA_HELD; return r; }
-        if (power !== 255 && (used.has(power) || o.refused.includes(power) || ![1, 2, 4, 5].includes(mode))) { r[1] = TEST.REFUSED; return r; }
-        if (power !== 255 && (mode === 4 || mode === 5) && o.ppRefused.includes(power)) { r[1] = TEST.PUSH_PULL_REFUSED; return r; }
-        r[1] = TEST.OK;
-        const on = data === DATA_PIN && (!o.power || (power === o.power.pin && mode === o.power.mode));
+        const probe = !!(flags & TEST_FLAG.PROBE), bitbang = !!(flags & TEST_FLAG.BITBANG);
+        if (!probe) st.sent.push({ data, power, mode, count, first, n: nn, rgb: [R, G, B], order, flags, settle, bitbang });
+        const rec = probe ? { power, mode, settle } : null;
+        if (rec) st.probes.push(rec);
+        const out = (status) => { r[1] = status; if (rec) rec.status = status; return r; };
+        if (count === 0 || count > o.max || order > 1) return out(TEST.REFUSED);
+        if (o.dataHeld && data === DATA_PIN) return out(TEST.DATA_HELD);
+        if (power !== 255 && (used.has(power) || o.refused.includes(power) || ![1, 2, 4, 5].includes(mode))) return out(TEST.REFUSED);
+        if (power !== 255 && (mode === 4 || mode === 5) && o.ppRefused.includes(power)) return out(TEST.PUSH_PULL_REFUSED);
+        out(TEST.OK);
+        const supply = !o.power || (power === o.power.pin && mode === o.power.mode);
+        if (probe) {
+          r[3] = pa10(!o.power); r[2] = pa10(supply);
+          Object.assign(rec, { before: r[3], after: r[2] });
+          return r;
+        }
+        if (newOps()) { r[2] = 255; r[3] = 255; }
+        const senderOk = o.sender === "any" || (o.sender === "bitbang") === bitbang;
+        const lit = Math.max(0, Math.min(first + nn, count, o.chain) - first);
+        const on = data === DATA_PIN && supply && senderOk && lit <= o.maxLit;
         if (!on) return r;
-        const w = order === ORDER.GRB ? [G, R, B] : [R, G, B];
+        const w = order === 0 ? [G, R, B] : [R, G, B];
         for (let i = first; i < Math.min(first + nn, count, o.chain); i++) st.lit[i] = visible(w);
         return r;
       }
@@ -78,7 +110,8 @@ export function pretendKeyboard(opts = {}) {
       }
       case LIGHT_OP.COMMIT: {
         const blk = decodeLight(st.stage.slice(0, lightBlockSize(o.max)), o.max);
-        if (!blk || !blk.checkOk || blk.count > o.max) { r[1] = 1; return r; }
+        // order byte: bit 0 RGB / GRB, bit 1 bit-bang (the older firmware: 0 / 1 only)
+        if (!blk || !blk.checkOk || blk.count > o.max || st.stage[8] > (newOps() ? 3 : 1)) { r[1] = 1; return r; }
         st.saved = blk;
         st.savedBytes = st.stage.slice(0, lightBlockSize(o.max));
         r[1] = 0;
@@ -110,7 +143,7 @@ export function pretendKeyboard(opts = {}) {
       case 0xd8: // SA INFO, set up
         r.set([9, 1, 1, 1, SA.MAX_KEYS, SHAPE.length], 1);
         for (let p = 0; p < 80; p++) if (![11, 12, 13, 14, 30, 31, 46, 47].includes(p) && (p < 48 || p === 50)) r[9 + (p >> 3)] |= 1 << (p & 7);
-        r[24] = 0xf0; r[22] = 1; r[26] = 1; r[27] = 1; r[28] = o.light ? 1 : 0;
+        r[24] = 0xf0; r[22] = 1; r[26] = 1; r[27] = 1; r[28] = o.light ? o.lightOps : 0;
         return r;
       case 0xdf: { // BOARD op 0: the wiring block in parts
         if (out[1] !== 0) break;

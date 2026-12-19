@@ -351,3 +351,36 @@ per-keyboard settings, polling).
   link speed, INFO[40..43] link speed, rate, key reads/s.
 - Neighbour table loads after the wiring block (soul_init ran first).
 - Command handlers built -Os so the generic build fits (87896 / 88064).
+
+## Unreleased: program, find the lights' power switch by itself
+
+Report: the X68 HE's lights never came on. "Find the lights" only tried
+the data pin alone, a weak pull-up on the first 7 free pins and a pull-down
+on the first 4, then (after asking) push-pull on 4 + 2 pins: on the real
+board that was PC10..PC13 push-pull and PB13 only pulled up. The research
+says PB13 push-pull high most likely switches the lights' supply.
+Program side of the new light ops (INFO[28] 2; firmware in parallel):
+- The probe first, no questions: op 14 with flags bit 1 (no frame) reads
+  PA10 with its weak pull-up before and after the power pin; an unpowered
+  chain clamps PA10 low, so a pin that turns it from 0 to 1 switches the
+  lights' supply. PA10 alone first (already 1: the supply is always on).
+  Then every pin Soul may use that the wiring doesn't (never PA10, USB,
+  SWD, the crystals, BOOT0, PB11), PB13, PB8, PB9, PF7, PC13 first: weak
+  pull-up and pull-down; then, after one plain question, push-pull high
+  and low (the firmware refuses a pin that fails its drive check). Power
+  off (op 15) after every probe. Progress: "Checking pin 3 of 58".
+- Each switch found (or the always-on supply) is shown and asked about:
+  SPI, then the bit-bang sender (flags bit 0), then one light each way. A
+  bit-bang win is saved as order bit 1 and used for the colours and the
+  mapping too.
+- Nothing found: PA10 alone both ways, then the old visual tries, now
+  PB13, PB8, PB9, PF7, PC13 first (push-pull: PB13 high first, 5 high +
+  2 low). Older firmware (INFO[28] 1) gets only these, as before.
+- Lights report: INFO[28], every probe (pin, mode, before, after, status,
+  "power switch"), every try (sender, how many lights, answer), which way
+  lit them, the result. Light info with nothing saved says "no block
+  saved" (older firmware's junk fields are ignored).
+- Tests: at32_lights_check 341 (mock: supply pin and mode, PA10 clamp,
+  SPI / bit-bang, one-light supply, older firmware), at32_lights_ui
+  MOCK=js 26 (PB13 high) and bridge 22 (this tree's older firmware path),
+  at32_finder_check 154, at32_report_check 59, at32_ui 27.
