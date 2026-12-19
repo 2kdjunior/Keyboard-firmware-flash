@@ -558,8 +558,12 @@ static bool matrix_mean_window(uint32_t key) {
   if (!step && gap)
     step = gap > 0 ? 1 : -1;
   m += step;
-  const int32_t up =
-      ((int32_t)boot_rest[key] + MATRIX_REST_TRACK_UP_LIMIT) * 16;
+  // (the limit only stops a rise: a rest already above it, taken some other
+  // way, is not pulled down to it)
+  int32_t up = ((int32_t)boot_rest[key] + MATRIX_REST_TRACK_UP_LIMIT) * 16;
+  const int32_t was = (int32_t)key_matrix[key].adc_rest_value * 16;
+  if (up < was)
+    up = was;
   m = m > up ? up : m < 0 ? 0 : m;
   mean16[key] = (uint16_t)m;
 

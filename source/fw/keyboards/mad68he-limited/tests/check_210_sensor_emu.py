@@ -27,6 +27,9 @@ average the ADC delivers) and a finger tremor.
   key's bottom is its deepest settled press, lower than before too; a press
   short of 60 % changes nothing; saved after 30 s idle; outside the check the
   travel still only grows
+6 a key whose rest was taken some other way (well over its boot value plus
+  the 10-count tracking limit) keeps it: the mean never pulls it down to the
+  limit (the limit only stops a rise)
 """
 import math
 import re
@@ -386,4 +389,15 @@ if NEW:
         (short_span, span1, d1, span2)
     assert thr == span1 and span3 == span1, (thr, span3)
     assert b.flash_writes and all(a >= 0x080E0000 for a in b.flash_writes)
+
+# 6. a rest above the boot value + 10, taken some other way, is kept
+X = 30
+start(others=0.3)
+rest0 = ks(X)[1]
+b.uc.mem_write(S["boot_rest"] + 2 * X, struct.pack("<H", rest0 - 100))
+fired = frames(200, 10_000, watch=[X])
+rest1 = ks(X)[1]
+print(f"6 boot value 100 under the rest: after 2 s at rest the rest is {rest1 - rest0:+d} from where it was, "
+      f"{'pressed' if fired else 'nothing pressed'}")
+assert abs(rest1 - rest0) <= 1 and not fired, (rest0, rest1, fired)
 print("all ok")
