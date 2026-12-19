@@ -2,7 +2,7 @@
 // keyboard gives to GET_INFOR (0x8F). The USB product ID is NOT enough:
 // RongYuan reuses the same IDs (3151:502D, 5029, 5030, ...) across its
 // Artery AT32F405 board ("RY5088", Soul AT32 runs on it), YiChip boards,
-// its own ry6602 / ry6609 chips and a Panchip board. Only "ry5088" can take
+// WCH chips sold as "ry6602" (CH584M) / "ry6609" and a Panchip board. Only "ry5088" can take
 // Soul AT32.
 //
 // Sources (public, read 2026-12-16; research/any-keyboard-r2/
@@ -20,10 +20,10 @@ export const RY_PLATFORMS = {
   yc3121: { at32: false, chip: "YiChip YC3121" },
   yc3123: { at32: false, chip: "YiChip YC3123" },
   yichip: { at32: false, chip: "YiChip (YC3121 or YC3123)" },
-  ry6602: { at32: false, chip: "RongYuan's own ry6602 chip" },
-  ry6609: { at32: false, chip: "RongYuan's own ry6609 chip" },
-  ry66xx: { at32: false, chip: "RongYuan's own ry6602 / ry6609 chip" },
-  notat32: { at32: false, chip: "YiChip or RongYuan's own ry6602 chip" },
+  ry6602: { at32: false, chip: "WCH CH584M (marked RY6602)" },
+  ry6609: { at32: false, chip: "ry6609 (most likely a WCH CH585)" },
+  ry66xx: { at32: false, chip: "WCH CH584M (marked RY6602) or ry6609 (most likely a WCH CH585)" },
+  notat32: { at32: false, chip: "YiChip, or a WCH CH584M (marked RY6602)" },
   pan1086: { at32: false, chip: "Panchip PAN1086" },
 };
 

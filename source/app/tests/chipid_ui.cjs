@@ -1,6 +1,6 @@
 // Other brands from the 2026-12-16 research on the home page, and the chip
 // fingerprint in Check a firmware file. A Razer Huntsman V3 Pro, a SteelSeries
-// Apex Pro TKL, an AULA WIN 68 HE (W669, probably Artery) and a MelGeek MADE68
+// Apex Pro TKL, an AULA WIN 68 HE (W669, Artery AT32F405) and a MelGeek MADE68
 // Pro are plugged in: each gets a card with its plain reason, and nothing is
 // opened or sent to any of them (Razer above all). Then a RISC-V update file
 // goes into Check a firmware file and the verdict names the chip.
@@ -43,8 +43,8 @@ function riscvFile() {
   ok(cards.length === 4, `4 cards: ${cards.length}`);
   ok(cards.some((c) => /Razer Huntsman V3 Pro/.test(c) && /Not possible yet/.test(c) && /never sends Razer keyboards anything/.test(c)), "Razer Huntsman V3 Pro: not possible yet, nothing is ever sent to it");
   ok(cards.some((c) => /SteelSeries Apex Pro TKL \(2023\)/.test(c) && /SteelSeries GG's own updater/.test(c) && /closer look/.test(c)), "SteelSeries Apex Pro TKL 2023: maybe through SteelSeries GG's updater");
-  ok(cards.some((c) => /AULA WIN 60 \/ 68 HE \(standard\)/.test(c) && /probably Artery/.test(c) && /BOOT pad/.test(c)), "AULA WIN 68 HE (W669): probably Artery, recovery mode with the BOOT pad");
-  ok(cards.some((c) => /MelGeek MADE68 Pro/.test(c) && /HPMicro RISC-V/.test(c) && /possible later/.test(c) && /large new port/.test(c)), "MelGeek MADE68 Pro: HPMicro RISC-V, possible later (a large new port)");
+  ok(cards.some((c) => /AULA WIN 60 \/ 68 HE \(standard\)/.test(c) && /Artery AT32F405/.test(c) && /BOOT pad/.test(c)), "AULA WIN 68 HE (W669): Artery AT32F405, recovery mode with the BOOT pad");
+  ok(cards.some((c) => /MelGeek MADE68 Pro/.test(c) && /HPMicro RISC-V/.test(c) && /closer look/.test(c) && /Soul HPM/.test(c) && /Not offered yet/.test(c)), "MelGeek MADE68 Pro: HPMicro RISC-V, research (Soul HPM, not offered)");
   ok(!cards.some((c) => /Install|Build Soul/.test(c)), "no install or build button on any of them");
   await p.click(".dev:has-text('Razer') >> text=Save keyboard info");
   await p.waitForFunction(() => window.__info);
