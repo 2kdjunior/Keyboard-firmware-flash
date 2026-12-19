@@ -1041,13 +1041,29 @@ static void lp_rest_toward(lp_learned_t *l, uint32_t to) {
 
 static uint16_t lp_inc16(uint16_t v) { return (uint16_t)(v < 0xFFFF ? v + 1 : v); }
 
+// Bit pairs in field order (speed, firm, rest): up, then down (LP_CHG_*)
+uint8_t lp_changes(const lp_learned_t *before, const lp_learned_t *after) {
+  const uint8_t *b = (const uint8_t *)before, *a = (const uint8_t *)after;
+  uint8_t c = 0;
+  for (uint32_t i = 0; i < sizeof(lp_learned_t); i++)
+    c |= (uint8_t)((a[i] > b[i] ? 1u : a[i] < b[i] ? 2u : 0u) << (2 * i));
+  return c;
+}
+
 // `still`: the stroke ended because the key sat still at `raw`
 static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
                           uint8_t raw, bool still) {
   const lp_learned_t before = *l;
+  // Why it ended (the event log reads it): a stroke that never fired is a
+  // brush unless a branch below says more
+  k->outcome = k->fired ? LP_OUT_CLEAN
+               : still  ? LP_OUT_REST
+               : k->blocked ? LP_OUT_HELD_BACK
+                            : LP_OUT_BRUSH;
   if (!k->fired) {
     if (!still && k->deep_held && !k->blocked &&
         k->max_speed >= (int32_t)lp_speed_limit(l) * 16) {
+      k->outcome = LP_OUT_DROPPED;
       // A dropped press: fast, deep enough and held, yet it never fired.
       // LP_MISS_STEPS speed steps looser (a lost input is worse than a
       // misclick), and the misclicks counted so far forgotten
@@ -1093,6 +1109,8 @@ static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
     k->holding = false;
     k->miss_speed = (k->miss_speed << 1) & LP_WINDOW_MASK;
     k->miss_firm = (k->miss_firm << 1) & LP_WINDOW_MASK;
+    if (shallow)
+      k->outcome = held ? LP_OUT_MEANT : LP_OUT_MISCLICK;
     if (shallow && !held) {
       k->misclicks = lp_inc16(k->misclicks);
       // Tighten one step only on the second misclick of a kind within the
@@ -1160,7 +1178,8 @@ static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
     }
   }
   k->in_stroke = false;
-  return memcmp(&before, l, sizeof(before)) != 0;
+  k->changed = lp_changes(&before, l);
+  return k->changed != 0;
 }
 
 bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l) {
@@ -1195,6 +1214,8 @@ bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
     k->still_ref = raw;
     k->still_us = now_us;
     k->deep = k->deep_held = k->blocked = false;
+    k->start_us = now_us;
+    k->outcome = LP_OUT_NONE;
   }
   if (raw > k->peak)
     k->peak = raw;
