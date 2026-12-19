@@ -63,7 +63,7 @@ ok(id(0x0c45, 0x80a2).status === "beta" && id(0x0c45, 0x80a2).sonix && /V1\.53/.
 ok(id(0x372e, 0x103e).status === "research", "AULA HERO HE (Bytech): needs a closer look");
 ok(id(0x1ca2, 0x1901).status === "research" && /CH32V/.test(id(0x1ca2, 0x1901).chip) && /not confirmed/.test(id(0x1ca2, 0x1901).chip), "AULA WIN 68 HE PRO (RISC-V): research, maybe a WCH CH32V30x (not confirmed)");
 // Research of 2026-12-16 (docs/research/any-keyboard/)
-ok(id(0x2e3c, 0xc365).status === "recovery" && /Artery/.test(id(0x2e3c, 0xc365).chip) && /Redragon/.test(id(0x2e3c, 0xc365).name), "AULA W669 / Redragon K673: probably Artery AT32, recovery mode");
+ok(id(0x2e3c, 0xc365).status === "casefree" && id(0x2e3c, 0xc365).w669 && id(0x2e3c, 0xc365).beta && /Artery/.test(id(0x2e3c, 0xc365).chip) && /Redragon/.test(id(0x2e3c, 0xc365).name), "AULA W669 / Redragon K673: Artery AT32, Witmod's update mode (beta, W669 box)");
 ok(["103e", "10a3", "10bf", "10c0", "105c"].every((p) => id(0x372e, parseInt(p, 16)).status === "research"), "Bytech/Geehy boards (AULA HERO HE, FURYCUBE, RK68 HE): research");
 ok(id(0x373b, 0x10a7).status === "casefree" && id(0x373b, 0x10a7).casefree && /Artery/.test(id(0x373b, 0x10a7).chip), "MAD68 R 10A7: on MadLions' Artery updater, case-free route");
 ok(id(0x373b, 0x1109).status === "research" && id(0x373b, 0x1109).name === "MADLIONS MAD 68 Pro R" && id(0x373b, 0x1109).boot === 0x2100, "MAD 68 Pro R 373B:1109 (RISC-V): research (Soul CH32V), update mode 2100");
@@ -106,8 +106,8 @@ const r2 = (v, p) => id(v, p);
 ok(["103e", "10a3", "10bf", "10c0", "105c", "106c", "10e0", "10f8", "10f9", "1058", "1042", "1043"].every((p) => { const k = r2(0x372e, parseInt(p, 16)); return k.status === "research" && /APM32F405/.test(k.chip) && /7F AA 55 on report 09/.test(k.note) && /one recording of the maker's updater/.test(k.note); }), "Bytech boards (AULA HERO, FURYCUBE, IPI, RK): APM32F405 class, research, missing one recording of the updater");
 ok(r2(0x372e, 0x10a3).name.includes("M35HE") && r2(0x314b, 0x03ec).updater, "FURYCUBE M35HE named; Bytech update mode 314B:03EC still known");
 ok(r2(0x372e, 0x1000).kind === "none" && r2(0x372e, 0x9999).kind === "none", "a Bytech 2.4G dongle or unknown 372E product is not listed");
-ok(r2(0x2e3c, 0xc365).status === "recovery" && /Witmod/.test(r2(0x2e3c, 0xc365).note) && /AT32F405/.test(r2(0x2e3c, 0xc365).chip), "W669: recovery, Witmod board, Artery AT32F405");
-ok(r2(0x2e3c, 0x2f00).updater && r2(0x2e3c, 0x2f00).status === "research", "W669 update mode 2E3C:2F00 known, not written");
+ok(r2(0x2e3c, 0xc365).status === "casefree" && /Witmod/.test(r2(0x2e3c, 0xc365).note) && /stock firmware comes first/.test(r2(0x2e3c, 0xc365).note) && /AT32F405/.test(r2(0x2e3c, 0xc365).chip), "W669: case-free beta, stock file first, Artery AT32F405");
+ok(r2(0x2e3c, 0x2f00).updater && r2(0x2e3c, 0x2f00).status === "casefree" && r2(0x2e3c, 0x2f00).w669, "W669 update mode 2E3C:2F00: written by the W669 box");
 ok(r2(0x0416, 0x7372).status === "research" && /E-YOOSO HZ-94/.test(r2(0x0416, 0x7372).name) && /AK820 MAX HE \(wired 8K\)/.test(r2(0x0416, 0x7372).name) && /M484/.test(r2(0x0416, 0x7372).chip), "Witmod M484 (IROK ND75, E-YOOSO HZ-94, AJAZZ AK820 MAX HE wired 8K): research (Soul M480)");
 ok(r2(0x0416, 0x3f00).updater && r2(0x0416, 0xa316).status === "research" && /not offered/.test(r2(0x0416, 0x3f00).note), "Nuvoton ISP loader 0416:3F00 / A316: research, not offered");
 ok(r2(0x0c45, 0x80b1).status === "research" && /Sonix/.test(r2(0x0c45, 0x80b1).chip), "AJAZZ AK820 MAX HE on Sonix 0C45:80B1 still Sonix");
