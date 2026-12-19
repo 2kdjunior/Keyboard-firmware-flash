@@ -627,6 +627,7 @@
     <div class="devs" id="wootingbox"></div>
     <div id="nuphybox"></div>
     <div id="sonixbox"></div>
+    <div id="sparklinkbox"></div>
     <section id="finderbox" class="auto hidden" aria-label="Key finder"></section>
     <section id="lightbox" class="auto hidden" aria-label="Lights"></section>
     <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
@@ -1025,6 +1026,7 @@ import "./keychronui.mjs";
 import "./wootingui.mjs";
 import "./nuphyui.mjs";
 import "./sonixui.mjs";
+import { createSparkLinkUI } from "./sparklinkui.mjs";   // SparkLink XS117: Soul HPM through SparkLink's loader (beta)
 import "./probeui.mjs";
 import "./fwextractui.mjs";   // Find the firmware in the maker's updater (reads files only)
 import "./getstockui.mjs";   // updater watcher + USB recording (two more ways to a stock file)
@@ -2016,6 +2018,7 @@ async function scan() {
     }
     if (desktop && !cf && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID && k.boot != null)
       actions.push(["Save its stock firmware", () => backupStock(k)]);
+    if (k.kind === "other" && k.sparklink && k.status === "beta") state = "No case opening (beta): Soul HPM goes on through SparkLink's own loader, in the SparkLink box on this page, after its stock file is kept; not yet run on a real keyboard.";
     if (k.kind === "other" && k.sonix && k.status === "beta") state = "No case opening (beta): Soul features go on through the keyboard's own update channel, in the Sonix box on this page, after its stock file is kept; not yet run on a real keyboard.";
     if (k.kind === "unknown") state = "Not on this program's list yet.";
     if (k.kind === "other" && k.updater) state = "It is in update mode. " + state;
@@ -2917,6 +2920,10 @@ const cfui = createCaseFreeUI({
   scan: () => scan(),
   dropKeyboard: () => { kb = null; kbDevice = null; at32Kb = null; },
 });
+
+// SparkLink XS117 boards (app/sparklinkui.mjs): Soul's read-memory and update
+// mode for the way back
+const slui = createSparkLinkUI({ kb: () => (pretend ? null : kb), vendor: () => at32ui.info?.vendor || 0, status, desktop });
 
 // Soul 2.08 features (travel.mjs, calib.mjs, presets.mjs, guard.mjs,
 // share.mjs, watcher.mjs): what they may read and call on this page

@@ -613,7 +613,7 @@ export function pickDevice(cap) {
 function knownDeviceRiscv(vid, pid) {
   if ((vid === 0x4348 || vid === 0x1a86) && pid === 0x55e0) return { proto: "wchisp", name: `WCH chip loader (${idText(vid, pid)})` };
   if (vid === 0x1c4f && pid === 0xee88) return { proto: "guess", name: "SparkLink / XSYD bootloader (1C4F:EE88)" };
-  return null;
+  return sparklinkDevice(vid, pid);
 }
 
 // WCH ISP over bulk: the data in PROGRAM (A5) packets is XORed with a key made
@@ -686,3 +686,39 @@ export function xsydFrames(cap, vid, pid, max = 2000) {
   }
   return out;
 }
+
+//--------------------------------------------------------------------+
+// SparkLink XS117 updater (app/sparklink.mjs): 64-byte output reports
+// 08 02 offset(LE32) length(LE16) data. What is rebuilt is the whole
+// SparkLink file (head + program), checked by its own CRC-32, so a recording
+// of the maker's update gives the maker's stock file back byte for byte.
+//--------------------------------------------------------------------+
+import { parseContainer as slParse, sparklinkModel as slModel } from "./sparklink.mjs";
+function rebuildSparkLink(reps) {
+  const pk = reps.filter((r) => r.kind === "output" && r.data.length === 64).map((r) => r.data);
+  let session = null, done = null;
+  for (const p of pk) {
+    if (p[0] !== 0x08) continue;
+    if (p[1] === 0x01) session = null;
+    else if (p[1] === 0x02) {
+      const off = le32(p, 2), len = p[6] | (p[7] << 8);
+      if (!len || len > 56) continue;
+      if (off === 0) session = [];
+      session?.push({ addr: off, data: p.subarray(8, 8 + len) });
+    } else if (p[1] === 0x03 && session?.length) { done = session; session = null; }
+  }
+  const writes = done || session;
+  if (!writes || writes.length < 4) return null;
+  const a = assemble(writes);
+  if (!a || a.base !== 0) return null;
+  const c = slParse(a.bytes);
+  if (c.errors.some((e) => /not a SparkLink/.test(e))) return null;
+  const problems = [...c.errors], notes = [];
+  if (a.holes) problems.push(`${a.holes} gap(s) in the data: some packets are missing from the recording.`);
+  if (!done) problems.push("The check step (08 03) is not in the recording: the update may not have finished.");
+  notes.push(`SparkLink XS117 file for board 0x${(c.board >>> 0).toString(16).toUpperCase().padStart(8, "0")}: ${c.payloadLength} program bytes, CRC-32 ${c.ok ? "matches" : "does NOT match"}.`);
+  return { protocol: "sparklink", label: "SparkLink XS117 updater (08 02)", guess: false, base: 0, bytes: a.bytes, notes, problems };
+}
+BUILDERS.sparklink = rebuildSparkLink;
+ORDER.push("sparklink");
+export const sparklinkDevice = (vid, pid) => (slModel(vid, pid) ? { proto: "sparklink", name: `${slModel(vid, pid).name} (SparkLink XS117)` } : null);

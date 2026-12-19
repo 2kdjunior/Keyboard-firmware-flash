@@ -40,6 +40,7 @@ export const ROUTES = {
   "bytech": { existing: true, statuses: ["research"], text: "Bytech / Geehy APM32F4 research build (soul-bytech), needs one update capture" },
   "ch32v": { existing: false, statuses: ["later", "research", "no"], text: "new WCH CH32V30x port (round 3)" },
   "hpm": { existing: false, statuses: ["later", "research", "no"], text: "new HPMicro HPM5300 port (round 3)" },
+  "sparklink-xs117": { existing: true, statuses: ["beta", "research", "later"], text: "Soul HPM (soul-hpm-sparklink) through SparkLink's own XS117 loader, case shut (round 4 beta: app/sparklink.mjs)" },
   "m480": { existing: false, statuses: ["later", "research", "no"], text: "new Nuvoton M480 port (round 3)" },
   "sonix": { existing: false, statuses: ["later", "research", "no"], text: "new Sonix SN34F280 port / overlay (round 3)" },
   "gd32f303": { existing: false, statuses: ["later", "research", "no"], text: "new GigaDevice GD32F303 port (round 3, Wooting 60HE+)" },
@@ -58,6 +59,7 @@ const XS117_EVID = "SparkLink XS117 = HPMicro HPM5300 family: the AE64 Pro stock
   + "the bootloader read-back (tuk3kCS/everglide-ae64-pro-webdriver) has the HPM NOR config tag 0xFCF90002 at 0x80000400 and an HPM boot header at 0x80001000.";
 const XS117_OWED = "the HPM port linked at 0x80021000 inside a SparkLink app file (magic 0xBEAF5AA5, board ID, CRC-32), payload at most 252 KiB, bootloader (0x80000000-0x8001FFFF) and settings (0x800A0000+) left alone; "
   + "a SparkLink update writer in Soul HE (HID cmd 08 01 enter, 08 02 chunks of 56, 08 03 check, 08 04 reset); the stock file for this board ID saved first.";
+const XS117_BUILT = "round 4 built it (soul-hpm-sparklink, app/sparklink.mjs, beta): one run on a real board; on boards other than the AE64 Pro the layout is checked from the stock file at install time.";
 const XS117_WAY = "stock app files are on SparkLink's server per board ID (getKeyboardFirmware); the bootloader keeps a backup copy at 0x80060000 and restores it by itself if the new app fails its check";
 const XS125_NOTE = "\"Gemini\" (shuangzixin) board: an ARM Cortex-M main chip (program after a 4 KiB header, run at 0x08009000) plus helper chips; Soul runs on one chip";
 const NATIONS_EVID = "Same layout as the Luminkey Magger60 HE (Nations N32H48x, confirmed by oliverwang1107/open-magger60): ARM app at 0x08008000, settings pages 0x0802A000/0x0802C000 written in 8 KiB steps, "
@@ -88,9 +90,9 @@ export const ROUTES_IDENTIFIED = [
 
   // --- SparkLink / XSYD XS117: HPMicro HPM5300 ---------------------------------------------
   { brand: "Everglide", model: "AE64 Pro", vid: 0x1ca6, pid: 0x300a, bootVidPid: "1CA6:300A (same ID, run mode 255)", chip: "HPMicro HPM5300 family (RISC-V, \"XS117\")", chipSure: "confirmed",
-    evidence: XS117_EVID + " Six stock files (v0.0.5.0-v0.1.3.0) checked here, all board 0x0030000A.", route: "hpm", caseFree: true, wayBack: XS117_WAY, owed: XS117_OWED },
+    evidence: XS117_EVID + " Six stock files (v0.0.5.0-v0.1.3.0) checked here, all board 0x0030000A.", route: "sparklink-xs117", caseFree: true, wayBack: XS117_WAY, owed: XS117_BUILT },
   { brand: "Everglide", model: "SU75 Pro (V1 PCB \"SU75 Pro_XS117\")", vid: 0x1ca6, pid: 0x3002, bootVidPid: null, chip: "HPMicro HPM5300 family (RISC-V, \"XS117\")", chipSure: "likely",
-    evidence: "SparkLink's server lists chip XS117 and six XS117_C048P002 files for board 0x00300002 (HallJoy EVERGLIDE_SU75_REVISIONS). " + XS117_EVID, route: "hpm", caseFree: true, wayBack: XS117_WAY, owed: XS117_OWED,
+    evidence: "SparkLink's server lists chip XS117 and six XS117_C048P002 files for board 0x00300002 (HallJoy EVERGLIDE_SU75_REVISIONS). " + XS117_EVID, route: "sparklink-xs117", caseFree: true, wayBack: XS117_WAY, owed: XS117_BUILT,
     supersedes: "devices.mjs lists 1CA6:3001-300F as one SparkLink row with the chip not known; 3002 is XS117 (HPM)" },
   { brand: "WLMOUSE", model: "Ying75", vid: 0x36a7, pid: 0xf887, bootVidPid: null, chip: "HPMicro HPM5300 family (RISC-V, \"XS117\")", chipSure: "likely",
     evidence: "Stock file XS117_YING75_App_v1.0.2 (older SparkLink header): RISC-V, code at 0x8002xxxx, stack at 0xA0000 (the top of HPM5300 data RAM), CherryUSB names (matijuguera/wlmouse-ying75-auto-profiler, HallJoy WLMOUSE_YING75).",

@@ -1,50 +1,56 @@
-// XSYD / SparkLink ("KB2") vendor bootloader over WebHID: RESEARCH ONLY.
+// SparkLink V1 ("KB2", 0x5C frames) bootloader over WebHID: NOT OFFERED YET.
 //
-// STATUS: NOT OFFERED. The user interface must not show this route.
-// XSYD_OFFERED below is false and flashXsyd() refuses unless a test passes
-// { research: true }. Three things are missing before it can be offered:
-//   1. The bootloader's command bytes. Public sources name the steps (BL_SIGN,
-//      BL_ERASE, BL_WRITE in 244-byte pieces, BL_RCRC, BL_TOAPP) but no public
-//      source gives their opcodes or field layout. XSYD_WIRE holds null for
-//      every one of them, and nothing is sent while any is null. One USB
-//      capture (USBPcap) of the maker's updater, or a read of the vendor's web
-//      driver, fills them in. app/usbcap.mjs lists the 0x5C frames of such a
-//      capture (xsydFrames) for exactly that.
-//   2. Which chip the board has. The AULA WIN 60/68 HE PRO/MAX image ("XS105 /
-//      SI2828C") is RV32IMC with a WCH CH32V30x-like layout [guess]. No
-//      SparkLink board's chip is confirmed, so XSYD_MODELS has none with
+// STATUS: the wire is now known from SparkLink's own code; the route is still
+// not offered. XSYD_OFFERED is false and flashXsyd() refuses unless a test
+// passes { research: true }. What is still missing:
+//   1. Which chip the boards have. The AULA WIN 60/68 HE PRO/MAX image ("XS105
+//      / SI2828C") is RV32IMC with a WCH CH32V30x-like layout [guess]. No V1
+//      SparkLink board's chip is confirmed: XSYD_MODELS has none with
 //      chipConfirmed: true.
-//   3. A Soul build for that chip linked at 0x4000, behind XSYD's 16 KB
-//      bootloader (the ch32v port; not in this file).
+//   2. A Soul build for that chip and the loader's program address (0x4000 is
+//      read from the stock image's vectors, not from the loader).
+//   3. Where the loader puts relative address 0, and what toBoot's "erase 0"
+//      does in the app (the vendor sends it; its effect is not known).
 //
-// What is known, and from where:
-//  - Bootloader USB 1C4F:EE88 (1C4F = SiGma Micro's vendor ID); SparkLink
-//    keyboards on VIDs 1CA6, 1CA5, 38A6 (and AULA WIN HE on 1CA2).
-//    any-keyboard-2026-12-16/chip-families.md s.3; any-keyboard-r2/other-brands.md s.F.
-//  - Steps: BL_SIGN is a TEA handshake whose keys are in the vendor's public
-//    code; BL_ERASE; BL_WRITE in 244-byte pieces; BL_RCRC, a CRC-16 with the
-//    reflected polynomial 0x8408; BL_TOAPP. Entering the bootloader erases the
-//    application, and the maker's updater in offline mode takes any local .bin.
-//    (Same research files, from shizunavn/OpenAula as read on 2026-12-16.)
-//  - The XSYD "0x5C" frame of the application protocol: 5C LEN OP CK payload,
-//    CK = (0x5C + LEN + OP + 0x35 + payload[LEN-1]) & 0xFF, 65-byte HID reports
-//    with report ID 0. shizunavn/OpenAula docs/xsyd_knownstate.md s.2 (Apache-2.0).
-//    That the bootloader uses the same frame is a GUESS.
-//  - Two 128-bit TEA keys found in the maker's updater XSYD_UPDATE_LZ.exe,
-//    OpenAula docs/xsyd_knownstate.md s.9. Which key BL_SIGN uses, and the
-//    word order, are NOT known.
-//  - Image: RV32IMC, linked 0x4000 past the start of flash, settings pages
-//    0x08020000-0x08038000 in a 256 KB part, so a program may use at most
-//    0x1C000 bytes (0x08004000-0x0801FFFF).
+// The wire, and where each part comes from (SparkLink's own npm packages,
+// MIT licence, read as text, not run: @sparklinkplayjoy/protocol-keyboard
+// 1.0.8 src/constants/byte.ts, src/constants/param.ts, src/utils/pack.ts,
+// src/utils/index.ts, src/utils/recdata.ts, src/utils/secret-key.ts,
+// src/controller/system.ts; @sparklinkplayjoy/sdk-keyboard 1.0.25
+// dist/esm/index.js, class with toBoot / updateDrive / updateStart / toApp):
+//  - Frame: 5C LEN OP CK payload, CK = (0x35 + 0x5C + LEN + OP + last payload
+//    byte if 1 <= LEN <= 252) & 0xFF, split into 64-byte reports (report 0).
+//    The answer has OP | 0x80; 0xFF = refused (payload [status, op]); payload
+//    [0] = 0 is success. Usage page 0xFFA0 (OpenAula, Apache-2.0).
+//  - Ops: SYNC 0x01, BL_SIGN 0x08, BL_ERASE 0x09, BL_REBOOT 0x0A, BL_TOAPP
+//    0x0B, BL_WRITE 0x0C, BL_READ 0x0D (never sent here), BL_RCRC 0x0E.
+//  - SYNC payload 01 02 03 04 FF FF. Answer: [0] status, [1..4] board ID
+//    (LE), [5..6] space / 256 when >= 1000, [7] run mode (0 app, 255 loader),
+//    [9..24] the 16-character serial (SN).
+//  - BL_SIGN payload: unlock, 0x10, 16 signature bytes, 0x10, 16 data bytes,
+//    FF FF FF FF. Unlock codes: SIGN 2, ERASE 3, REBOOT 4, TOBOOT 5 (used
+//    before TOAPP), WRITE 6. The answer's payload [3..18] is a new 16-byte
+//    value. Each step: sign(2, SN) -> v; sign(code, v).
+//  - The signature of 16 bytes: four LE words through a 16-round TEA chain
+//    with key 67452301 EFCDAB89 98BADCFE 10325476 (= OpenAula's KEY1), the
+//    key mixed with 65237401 73104256 EFAB89CD BA98DCFE (= OpenAula's KEY2)
+//    and the unlock code, then the chain again (signature() below).
+//  - BL_ERASE: 00 00 00 00, size LE32, FF. BL_WRITE: address LE32 (from 0),
+//    size LE16, 244 data bytes (FF padded): 4 reports. The answer gives the
+//    address and size back; address + size must be the next address.
+//    BL_RCRC: 00 00 00 00, size LE32, FF FF; answer payload [9..10] = CRC-16
+//    KERMIT (reflected 0x8408, start 0) of the image padded with FF to 512.
+//    BL_TOAPP: 00 00 00 00, size LE32, CRC LE16. BL_REBOOT: FF FF.
+//  - App to loader (toBoot): sign(2,SN)->a, sign(3,a), erase(0), sign(2,SN)->b,
+//    sign(4,b), REBOOT. Update: sign/sign(3), erase(size), 100 ms,
+//    sign/sign(6), writes every 30 ms, RCRC, sign/sign(5), TOAPP(size, crc).
 //
-// What this file never does: send anything while a wire field is unknown;
-// send a command that is not one of the five steps; write below 0x4000 (the
-// XSYD bootloader) or at/after 0x1C000 past it (the settings); start without
-// the maker's stock file for the model in hand (entering the bootloader
-// erases the program, so that file is the only way back).
+// What this file never does: send a frame that is not one of the steps above
+// (the guard checks every one), BL_READ, a write out of order or past the
+// image, anything before the maker's stock file for the model is in hand.
 //
-// Built and checked in host tests with an invented test wire only
-// (fake_xsyd.mjs). Untested on hardware; not usable on hardware as shipped.
+// Built and checked in host tests against app/fake_xsyd.mjs (which follows
+// the same reading). Untested on hardware; not offered.
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
@@ -54,31 +60,37 @@ import { usbDescriptorsIn } from "./dfu.mjs";
 
 export const XSYD_OFFERED = false;
 export const XSYD_BOOT = { vendorId: 0x1c4f, productId: 0xee88 };
+export const XSYD_USAGE_PAGE = 0xffa0;
 export const SPARKLINK_VIDS = [0x1ca6, 0x1ca5, 0x38a6, 0x1ca2];
 export const isXsydBoot = (d) => !!d && d.vendorId === XSYD_BOOT.vendorId && d.productId === XSYD_BOOT.productId;
 
 export const MAGIC = 0x5c;
 export const REPORT = 64;
 export const CHUNK = 244;
-export const APP_BASE = 0x4000;            // offset in flash (0x08004000)
+export const PAD = 512;
+export const APP_BASE = 0x4000;            // link address read from the stock image [guess for the loader]
 export const APP_MAX = 0x20000 - 0x4000;  // up to the settings pages at 0x08020000
-export const TIMEOUT = { normal: 1500, erase: 8000 };
+export const TIMEOUT = { normal: 1000, erase: 8000, write: 5000 };
 
-// TEA keys as printed in OpenAula docs/xsyd_knownstate.md s.9
+// The 128-bit values in the maker's updater (OpenAula docs/xsyd_knownstate.md
+// s.9) are the signature's key and mixing words (secret-key.ts above).
 export const TEA_KEYS = {
   KEY1: "0123456789ABCDEFFEDCBA9876543210",
   KEY2: "0174236556421073CD89ABEFFEDC98BA",
 };
+export const SIGN_KEY = Object.freeze([0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476]);
+export const SIGN_MIX = Object.freeze([0x65237401, 0x73104256, 0xefab89cd, 0xba98dcfe]);
 
-// The bootloader's wire format. null = not known: nothing is sent.
+// The loader's wire (sources above). Frozen; nothing outside it is sent.
 export const XSYD_WIRE = Object.freeze({
-  source: "not known: needs one USB capture of the maker's updater",
-  enterBoot: null,      // app-mode frame that restarts into the bootloader (erases the program)
-  ops: Object.freeze({ sign: null, erase: null, write: null, rcrc: null, toapp: null }),
-  signKey: null,        // "KEY1" | "KEY2"
-  keyOrder: null,       // "be" | "le": how the 16 key bytes become four 32-bit words
-  crc: null,            // "kermit" | "x25" | "mcrf4xx" (all CRC-16, reflected poly 0x8408)
-  bigFrameAddend: null, // checksum addend for frames longer than one report
+  source: "@sparklinkplayjoy/protocol-keyboard 1.0.8 + sdk-keyboard 1.0.25 (MIT), read as text",
+  ops: Object.freeze({ sync: 0x01, sign: 0x08, erase: 0x09, reboot: 0x0a, toapp: 0x0b, write: 0x0c, rcrc: 0x0e }),
+  never: Object.freeze({ 0x0d: "BL_READ (not used by the maker's updater)" }),
+  unlock: Object.freeze({ sign: 2, erase: 3, reboot: 4, toboot: 5, write: 6 }),
+  signRounds: 16,
+  crc: "kermit",
+  pad: PAD,
+  writeDelay: 30,
 });
 
 // Boards that would use this route. None has its chip confirmed.
@@ -90,22 +102,24 @@ export const xsydModel = (vid, pid) => XSYD_MODELS.find((m) => m.app.some(([v, p
 const hex = (v, n = 2) => (v >>> 0).toString(16).toUpperCase().padStart(n, "0");
 const le32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;
 const u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+const u16 = (v) => [v & 255, (v >>> 8) & 255];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 //--------------------------------------------------------------------+
 // 0x5C frames
 //--------------------------------------------------------------------+
 
-export function checksum(len, op, payload, bigAddend = 0) {
-  const last = len === 0 ? 0 : len > 60 ? bigAddend : payload[len - 1];
-  return (MAGIC + len + op + 0x35 + last) & 255;
+export function checksum(len, op, payload) {
+  const last = len >= 1 && len <= 252 ? payload[len - 1] : 0;
+  return (0x35 + MAGIC + len + op + last) & 255;
 }
 
 // A frame split into 64-byte reports (zero padded)
-export function frame(op, payload = [], bigAddend = 0) {
+export function frame(op, payload = []) {
   const p = Uint8Array.from(payload);
   if (p.length > 255) throw new Error("frame too long");
   const all = new Uint8Array(Math.ceil((4 + p.length) / REPORT) * REPORT);
-  all.set([MAGIC, p.length, op, checksum(p.length, op, p, bigAddend)]);
+  all.set([MAGIC, p.length, op, checksum(p.length, op, p)]);
   all.set(p, 4);
   const out = [];
   for (let o = 0; o < all.length; o += REPORT) out.push(all.slice(o, o + REPORT));
@@ -123,51 +137,54 @@ export function assembler() {
       } else buf.push(...r);
       if (buf.length < need) return null;
       const f = Uint8Array.from(buf.slice(0, need)); buf = null;
-      return { op: f[2], ck: f[3], payload: f.subarray(4) };
+      const payload = f.subarray(4);
+      return { op: f[2], len: f[1], ck: f[3], payload, ckOk: f[3] === checksum(f[1], f[2], payload) };
     },
     reset() { buf = null; },
   };
 }
 
 //--------------------------------------------------------------------+
-// TEA and CRC
+// The signature and the CRC
 //--------------------------------------------------------------------+
 
-export function teaKey(hexText, order = "be") {
-  const b = hexText.match(/../g).map((x) => parseInt(x, 16));
-  const k = new Uint32Array(4);
-  for (let i = 0; i < 4; i++) {
-    const w = b.slice(i * 4, i * 4 + 4);
-    k[i] = order === "le" ? (w[0] | (w[1] << 8) | (w[2] << 16) | (w[3] << 24)) >>> 0 : ((w[0] << 24) | (w[1] << 16) | (w[2] << 8) | w[3]) >>> 0;
-  }
-  return k;
-}
-// Standard TEA, 32 cycles, on two 32-bit words
-export function teaEncrypt(v, k) {
-  let v0 = v[0] >>> 0, v1 = v[1] >>> 0, s = 0;
-  for (let i = 0; i < 32; i++) {
+// 16-round TEA on two words (the vendor's own variant; values may run past
+// 32 bits before the >>> 0, which is the same modulo 2^32)
+export function tea16(v, k) {
+  let r = v[0] >>> 0, n = v[1] >>> 0, s = 0;
+  for (let i = 0; i < 16; i++) {
     s = (s + 0x9e3779b9) >>> 0;
-    v0 = (v0 + ((((v1 << 4) >>> 0) + k[0]) ^ (v1 + s) ^ ((v1 >>> 5) + k[1]))) >>> 0;
-    v1 = (v1 + ((((v0 << 4) >>> 0) + k[2]) ^ (v0 + s) ^ ((v0 >>> 5) + k[3]))) >>> 0;
+    r = (r + ((((n << 4) + k[0]) ^ (n + s) ^ ((n >>> 5) + k[1])))) >>> 0;
+    n = (n + ((((r << 4) + k[2]) ^ (r + s) ^ ((r >>> 5) + k[3])))) >>> 0;
   }
-  return [v0, v1];
+  return [r, n];
 }
-export function teaDecrypt(v, k) {
-  let v0 = v[0] >>> 0, v1 = v[1] >>> 0, s = 0xc6ef3720;
-  for (let i = 0; i < 32; i++) {
-    v1 = (v1 - ((((v0 << 4) >>> 0) + k[2]) ^ (v0 + s) ^ ((v0 >>> 5) + k[3]))) >>> 0;
-    v0 = (v0 - ((((v1 << 4) >>> 0) + k[0]) ^ (v1 + s) ^ ((v1 >>> 5) + k[1]))) >>> 0;
-    s = (s - 0x9e3779b9) >>> 0;
-  }
-  return [v0, v1];
+
+// The 16-byte signature of `data` for unlock code `unlock`
+export function signature(data, unlock) {
+  const d = Uint8Array.from(data);
+  if (d.length !== 16) throw new Error("the signature takes 16 bytes");
+  const s = [le32(d, 0), le32(d, 4), le32(d, 8), le32(d, 12), 0];
+  const k = SIGN_KEY.slice();
+  const chain = () => {
+    let o = tea16([s[0], s[1]], k); s[0] = o[0]; s[1] = o[1];
+    o = tea16([s[1], s[2]], k); s[1] = o[0]; s[2] = o[1];
+    o = tea16([s[2], s[3]], k); s[2] = o[0]; s[3] = o[1];
+    s[4] = s[0];
+    o = tea16([s[3], s[4]], k); s[3] = o[0]; s[4] = o[1];
+    s[0] = s[4];
+  };
+  chain();
+  k[0] = (((k[0] & s[0]) | (~k[0] & SIGN_MIX[0])) >>> 0) + unlock;
+  k[1] = (((k[1] & SIGN_MIX[1]) | (~SIGN_MIX[1] & s[1])) >>> 0) + unlock;
+  k[2] = ((k[2] ^ s[2] ^ SIGN_MIX[2]) >>> 0) + unlock;
+  k[3] = ((s[3] ^ (0x45672301 | k[3])) >>> 0) + unlock;
+  chain();
+  return Uint8Array.from([...u32(s[0]), ...u32(s[1]), ...u32(s[2]), ...u32(s[3])]);
 }
-// 8 bytes <-> two little-endian words
-const words = (b) => [le32(b, 0), le32(b, 4)];
-const bytes8 = (w) => Uint8Array.from([...u32(w[0]), ...u32(w[1])]);
-export const teaBlock = (b8, k) => bytes8(teaEncrypt(words(b8), k));
 
 export const CRC_VARIANTS = { kermit: { init: 0x0000, xorout: 0x0000 }, x25: { init: 0xffff, xorout: 0xffff }, mcrf4xx: { init: 0xffff, xorout: 0x0000 } };
-export function crc16(data, variant = "x25") {
+export function crc16(data, variant = "kermit") {
   const v = CRC_VARIANTS[variant];
   if (!v) throw new Error(`unknown CRC variant ${variant}`);
   let c = v.init;
@@ -178,23 +195,51 @@ export function crc16(data, variant = "x25") {
   return (c ^ v.xorout) & 0xffff;
 }
 
+export function padImage(b, to = PAD) {
+  const n = Math.ceil(b.length / to) * to;
+  if (n === b.length) return b;
+  const out = new Uint8Array(n).fill(0xff);
+  out.set(b);
+  return out;
+}
+
 //--------------------------------------------------------------------+
-// Wire and images
+// Payloads
 //--------------------------------------------------------------------+
+export const syncPayload = () => [1, 2, 3, 4, 0xff, 0xff];
+export const signPayload = (unlock, data) => [unlock, 0x10, ...signature(data, unlock), 0x10, ...data, 0xff, 0xff, 0xff, 0xff];
+export const erasePayload = (size) => [0, 0, 0, 0, ...u32(size), 0xff];
+export const rebootPayload = () => [0xff, 0xff];
+export const toappPayload = (size, crc) => [0, 0, 0, 0, ...u32(size), ...u16(crc)];
+export const rcrcPayload = (size) => [0, 0, 0, 0, ...u32(size), 0xff, 0xff];
+export function writePayload(addr, data) {
+  if (!data.length || data.length > CHUNK) throw new Error("bad write size");
+  const d = new Array(CHUNK).fill(0xff);
+  data.forEach((x, i) => { d[i] = x; });
+  return [...u32(addr), ...u16(data.length), ...d];
+}
+
+// SYNC answer
+export function parseSync(payload) {
+  const p = payload;
+  if (p.length < 36 || p[0] !== 0) throw new Error("The keyboard's SYNC answer is not complete.");
+  const sn = [...p.subarray(9, 25)];
+  if (sn.some((c) => c < 0x20 || c > 0x7e)) throw new Error("The keyboard's serial number is not 16 plain characters.");
+  const space = p[5] | (p[6] << 8);
+  return { board: le32(p, 1), runMode: p[7], inLoader: p[7] === 255, sn, snText: String.fromCharCode(...sn), space: space >= 1000 ? space * 256 : null };
+}
 
 // Fields of a wire spec that are still unknown ([] = complete)
 export function wireMissing(w) {
-  const miss = [];
   if (!w) return ["everything"];
-  for (const k of ["sign", "erase", "write", "rcrc", "toapp"]) if (!Number.isInteger(w.ops?.[k])) miss.push(`BL_${k.toUpperCase()} opcode`);
-  if (!TEA_KEYS[w.signKey]) miss.push("which TEA key BL_SIGN uses");
-  if (w.keyOrder !== "be" && w.keyOrder !== "le") miss.push("the TEA key word order");
-  if (!CRC_VARIANTS[w.crc]) miss.push("the CRC-16 start value");
-  if (!Number.isInteger(w.bigFrameAddend)) miss.push("the checksum of long frames");
+  const miss = [];
+  for (const k of ["sync", "sign", "erase", "reboot", "toapp", "write", "rcrc"]) if (!Number.isInteger(w.ops?.[k])) miss.push(`${k} opcode`);
+  for (const k of ["sign", "erase", "reboot", "toboot", "write"]) if (!Number.isInteger(w.unlock?.[k])) miss.push(`${k} unlock code`);
+  if (!CRC_VARIANTS[w.crc]) miss.push("the CRC-16 variant");
   return miss;
 }
 
-// Program image for 0x4000. kind "soul" | "stock". { ok, errors, bytes, size }
+// Program image for APP_BASE. kind "soul" | "stock". { ok, errors, bytes, size }
 export function checkImage(input, model, { kind = "soul" } = {}) {
   const b = input instanceof Uint8Array ? input : new Uint8Array(input);
   const errors = [];
@@ -205,7 +250,6 @@ export function checkImage(input, model, { kind = "soul" } = {}) {
     const w = le32(b, 0), h = b[0] | (b[1] << 8);
     if ((w & 0xfff) !== 0x06f && (h & 0xe003) !== 0xa001) errors.push("It does not start like a SparkLink XS105 program (a RISC-V jump at its first byte).");
   }
-  // Linked at 0x4000: the vector table points at or past it
   let low = Infinity;
   for (let o = 8; o + 4 <= Math.min(b.length, 0x200); o += 4) {
     let v = le32(b, o);
@@ -219,86 +263,141 @@ export function checkImage(input, model, { kind = "soul" } = {}) {
   return { ok: !errors.length, errors, bytes: b, size: b.length };
 }
 
-// Every frame of a write, in order (after the handshake). Layouts of the
-// payloads (offset u32 LE, then data) are the same GUESS as the opcodes:
-// the capture decides.
-export function plan(bytes, wire, { model = XSYD_MODELS[0] } = {}) {
-  const miss = wireMissing(wire);
-  if (miss.length) throw Object.assign(new Error(`The SparkLink bootloader's commands are not known yet (${miss.join(", ")}). Nothing is sent.`), { wireUnknown: miss });
-  const out = [{ step: "erase", op: wire.ops.erase, payload: [...u32(model.appBase), ...u32(bytes.length)] }];
-  for (let o = 0; o < bytes.length; o += CHUNK) out.push({ step: "write", op: wire.ops.write, at: o, payload: [...u32(model.appBase + o), ...bytes.subarray(o, Math.min(o + CHUNK, bytes.length))] });
-  out.push({ step: "rcrc", op: wire.ops.rcrc, payload: [...u32(model.appBase), ...u32(bytes.length)] });
-  out.push({ step: "toapp", op: wire.ops.toapp, payload: [0] });
-  for (const f of out) guardFrame(f, wire, model);
-  return out;
-}
-
-// Throws unless f is one of the five steps and stays inside the program area
-export function guardFrame(f, wire, model = XSYD_MODELS[0]) {
+//--------------------------------------------------------------------+
+// The guard: every frame passes here before it is sent
+//--------------------------------------------------------------------+
+export function guard(wire = XSYD_WIRE) {
+  let next = null, end = 0, erased = false;
   const no = (why) => { throw new Error(`Refused before sending: ${why}. Nothing more is sent.`); };
-  if (wireMissing(wire).length) no("the bootloader's commands are not known");
-  const step = Object.entries(wire.ops).find(([, v]) => v === f.op)?.[0];
-  if (!step) no(`opcode 0x${hex(f.op)}, which is not one of the bootloader's five steps`);
-  if (step === "write" || step === "erase" || step === "rcrc") {
-    const a = le32(Uint8Array.from(f.payload), 0), n = step === "write" ? f.payload.length - 4 : le32(Uint8Array.from(f.payload), 4);
-    if (step === "write" && (n < 1 || n > CHUNK)) no(`a ${n}-byte write (1 to ${CHUNK})`);
-    if (a < model.appBase || a + n > model.appBase + model.appMax) no(`an address range 0x${hex(a, 5)}+${n} outside the program area 0x${hex(model.appBase, 5)}-0x${hex(model.appBase + model.appMax - 1, 5)}`);
-  }
+  return {
+    check(op, payload) {
+      const p = Uint8Array.from(payload);
+      const same = (a) => p.length === a.length && a.every((x, i) => p[i] === x);
+      if (wire.never?.[op]) no(`${wire.never[op]}`);
+      switch (op) {
+        case wire.ops.sync: if (!same(syncPayload())) no("a SYNC with other bytes"); return "sync";
+        case wire.ops.sign:
+          if (p.length !== 39 || p[1] !== 0x10 || p[18] !== 0x10 || !Object.values(wire.unlock).includes(p[0]) || !p.subarray(35).every((x) => x === 0xff)) no("a SIGN frame of another shape");
+          return "sign";
+        case wire.ops.erase: {
+          if (p.length !== 9 || le32(p, 0) !== 0 || p[8] !== 0xff) no("an ERASE frame of another shape");
+          const n = le32(p, 4);
+          if (n !== 0 && (n !== end || next !== 0 || erased)) no(`an erase of ${n} bytes (the image is ${end})`);
+          if (n) erased = true;
+          return "erase";
+        }
+        case wire.ops.write: {
+          if (p.length !== 6 + CHUNK) no("a WRITE frame of another shape");
+          const a = le32(p, 0), n = p[4] | (p[5] << 8);
+          if (!erased || a !== next || !n || n > CHUNK || a + n > end) no(`a write at ${a} (+${n}); the next one must be at ${next} and inside ${end} bytes`);
+          next = a + n;
+          return "write";
+        }
+        case wire.ops.rcrc: if (p.length !== 10 || le32(p, 0) !== 0 || le32(p, 4) !== end || next !== end) no("a CRC request before the whole image was written"); return "rcrc";
+        case wire.ops.toapp: if (p.length !== 10 || le32(p, 0) !== 0 || le32(p, 4) !== end || next !== end) no("TOAPP before the whole image was written"); return "toapp";
+        case wire.ops.reboot: if (!same(rebootPayload())) no("a REBOOT with other bytes"); return "reboot";
+        default: no(`opcode 0x${hex(op)}, which is not one of the loader's steps`);
+      }
+    },
+    begin(size) { next = 0; end = size; erased = false; },
+  };
 }
 
 //--------------------------------------------------------------------+
-// The write
+// The update
 //--------------------------------------------------------------------+
 
-// io: { request(reports[], timeoutMs) -> reply frame { op, payload } }
-// opts: { soul, stock: { name, bytes }, model, wire, research, progress, random8 }
-export async function flashXsyd(io, { soul, stock, model, wire = XSYD_WIRE, research = false, progress = () => {}, random8 = () => crypto.getRandomValues(new Uint8Array(8)) } = {}) {
-  if (!XSYD_OFFERED && !research) throw Object.assign(new Error("The SparkLink route is research only and not offered: its bootloader commands and the boards' chip are not confirmed. Nothing was sent."), { notOffered: true });
+// io: { request(reports[], timeoutMs) -> frame | null, send(reports[]) }
+async function exchange(io, g, op, payload, ms = TIMEOUT.normal) {
+  g.check(op, payload);
+  let r;
+  try { r = await io.request(frame(op, payload), ms); }
+  catch (e) { throw Object.assign(new Error(`The keyboard went away or stopped answering (${e.message}).`), { unplugged: true }); }
+  if (!r || !r.ckOk) throw new Error("The keyboard's answer did not pass its checksum.");
+  if (r.op === 0xff) throw Object.assign(new Error(`The keyboard refused command 0x${hex(op)} (status 0x${hex(r.payload[0])}).`), { refused: true });
+  if (r.op !== (op | 0x80)) throw new Error(`The keyboard answered command 0x${hex(op)} with 0x${hex(r.op)}.`);
+  return r;
+}
+async function signStep(io, g, sn, unlock, wire) {
+  const a = await exchange(io, g, wire.ops.sign, signPayload(wire.unlock.sign, sn));
+  if (a.payload[0] !== 0 || a.payload.length < 19) throw new Error("The keyboard did not give its unlock value.");
+  const v = [...a.payload.subarray(3, 19)];
+  const b = await exchange(io, g, wire.ops.sign, signPayload(unlock, v));
+  if (b.payload[0] !== 0) throw new Error(`The keyboard did not accept unlock ${unlock}.`);
+}
+export async function sync(io, g, wire = XSYD_WIRE) {
+  return parseSync((await exchange(io, g, wire.ops.sync, syncPayload())).payload);
+}
+
+// opts: { soul, stock: { name, bytes }, model, research, reconnect, progress }
+export async function flashXsyd(io, { soul, stock, model, wire = XSYD_WIRE, research = false, reconnect = null, progress = () => {}, delay = sleep } = {}) {
+  if (!XSYD_OFFERED && !research) throw Object.assign(new Error("The SparkLink V1 route is not offered: the boards' chip and a Soul build for it are not confirmed. Nothing was sent."), { notOffered: true });
   const miss = wireMissing(wire);
-  if (miss.length) throw Object.assign(new Error(`The SparkLink bootloader's commands are not known yet (${miss.join(", ")}). One USB capture of the maker's updater is needed. Nothing was sent.`), { wireUnknown: miss });
+  if (miss.length) throw Object.assign(new Error(`The SparkLink loader's commands are not complete (${miss.join(", ")}). Nothing was sent.`), { wireUnknown: miss });
   if (!model) throw new Error("This keyboard is not a SparkLink model this program knows. Nothing was sent.");
   if (!model.chipConfirmed && !research) throw Object.assign(new Error(`The chip of the ${model.name} is not confirmed. Nothing was sent.`), { chipUnconfirmed: true });
-  if (!stock || !stock.bytes) throw Object.assign(new Error("Load the maker's stock firmware file for this keyboard first. Entering the SparkLink bootloader erases the keyboard's program, and that file is the only way back. Nothing was sent."), { needStock: true });
+  if (!stock || !stock.bytes) throw Object.assign(new Error("Load the maker's stock firmware file for this keyboard first. The loader cannot send the program back, so that file is the only way back. Nothing was sent."), { needStock: true });
   const sc = checkImage(stock.bytes, model, { kind: "stock" });
   if (!sc.ok) throw Object.assign(new Error(`The stock file can't be the way back: ${sc.errors[0]} Nothing was sent.`), { needStock: true });
   const so = checkImage(soul, model, { kind: "soul" });
   if (!so.ok) throw new Error(`The Soul file did not pass its checks: ${so.errors[0]} Nothing was sent.`);
-  const steps = plan(so.bytes, wire, { model });
-  const send = async (op, payload, ms = TIMEOUT.normal) => {
-    try { return await io.request(frame(op, payload, wire.bigFrameAddend), ms); }
-    catch (e) { throw Object.assign(new Error(`The keyboard went away or stopped answering (${e.message}). Its program is erased, so it stays in the SparkLink bootloader: write again, or put the stock file back with the maker's updater (offline mode).`), { unplugged: true }); }
-  };
-  const good = (r, op) => r && r.op === (op | 0x80) && r.payload[0] === 0;
-  // BL_SIGN [assumed]: send a random 8-byte challenge, the loader answers it TEA-encrypted
-  progress(0, "Handshake");
-  const key = teaKey(TEA_KEYS[wire.signKey], wire.keyOrder);
-  const ch = random8();
-  const s = await send(wire.ops.sign, [...ch]);
-  const want = teaBlock(ch, key);
-  if (!s || s.op !== (wire.ops.sign | 0x80) || !want.every((x, i) => s.payload[1 + i] === x)) throw new Error("The SparkLink bootloader's handshake did not match. Nothing was erased.");
-  for (let i = 0; i < steps.length; i++) {
-    const f = steps[i];
-    if (f.step === "rcrc") {
-      const r = await send(f.op, f.payload);
-      const got = r && r.op === (f.op | 0x80) ? r.payload[1] | (r.payload[2] << 8) : -1;
-      const mine = crc16(so.bytes, wire.crc);
-      if (got !== mine) throw Object.assign(new Error(`The keyboard's check number (${got < 0 ? "none" : "0x" + hex(got, 4)}) does not match the file's (0x${hex(mine, 4)}). It stays in the SparkLink bootloader: write again, or put the stock file back.`), { crcFailed: true });
-      continue;
-    }
-    if (f.step === "toapp") { progress(1, "Restarting the keyboard"); try { await io.send?.(frame(f.op, f.payload, wire.bigFrameAddend)); } catch { /* it restarts */ } continue; }
-    const r = await send(f.op, f.payload, f.step === "erase" ? TIMEOUT.erase : TIMEOUT.normal);
-    if (!good(r, f.op)) throw new Error(`${f.step === "erase" ? "Erase" : `Write at 0x${hex(APP_BASE + f.at, 5)}`} failed. The keyboard stays in the SparkLink bootloader: write again, or put the stock file back.`);
-    if (f.step === "write" && i % 32 === 0) progress(i / steps.length, `Writing ${Math.round((i / steps.length) * 100)}%`);
+  const img = padImage(so.bytes);
+  let g = guard(wire);
+  progress(0, "Reading the keyboard");
+  let info = await sync(io, g, wire);
+  if (info.space && img.length > info.space) throw new Error(`The image (${img.length} bytes) is larger than the keyboard's program space (${info.space}). Nothing was sent.`);
+  if (!info.inLoader) {
+    if (info.runMode !== 0) throw new Error(`The keyboard reports run mode ${info.runMode}. Nothing was sent.`);
+    if (typeof reconnect !== "function") throw new Error("Internal: no reconnect handler.");
+    progress(0, "Restarting into the SparkLink loader");
+    await signStep(io, g, info.sn, wire.unlock.erase, wire);
+    await exchange(io, g, wire.ops.erase, erasePayload(0));
+    await signStep(io, g, info.sn, wire.unlock.reboot, wire);
+    g.check(wire.ops.reboot, rebootPayload());
+    await io.send?.(frame(wire.ops.reboot, rebootPayload()));
+    io = await reconnect();
+    g = guard(wire);
+    const again = await sync(io, g, wire);
+    if (!again.inLoader) throw new Error("The keyboard did not come back in its loader. Nothing was written.");
+    if (again.board !== info.board) throw new Error("A different board came back. Nothing was written.");
+    info = again;
   }
-  return { model, size: so.size, crc: crc16(so.bytes, wire.crc) };
+  g.begin(img.length);
+  try {
+    progress(0, "Erasing");
+    await signStep(io, g, info.sn, wire.unlock.erase, wire);
+    const e = await exchange(io, g, wire.ops.erase, erasePayload(img.length), TIMEOUT.erase);
+    if (e.payload[0] !== 0) throw new Error("The loader did not erase.");
+    await delay(100);
+    await signStep(io, g, info.sn, wire.unlock.write, wire);
+    for (let a = 0; a < img.length; a += CHUNK) {
+      const part = img.subarray(a, Math.min(a + CHUNK, img.length));
+      await delay(wire.writeDelay);
+      const r = await exchange(io, g, wire.ops.write, writePayload(a, [...part]), TIMEOUT.write);
+      if (r.payload[0] !== 0 || r.payload.length < 7 || le32(r.payload, 1) + (r.payload[5] | (r.payload[6] << 8)) !== a + part.length) throw new Error(`The write at ${a} was not confirmed.`);
+      if ((a / CHUNK) % 32 === 0) progress(a / img.length, `Writing ${Math.round((a / img.length) * 100)}%`);
+    }
+    const c = await exchange(io, g, wire.ops.rcrc, rcrcPayload(img.length));
+    const got = c.payload.length >= 11 ? c.payload[9] | (c.payload[10] << 8) : -1;
+    const mine = crc16(img, wire.crc);
+    if (got !== mine) throw Object.assign(new Error(`The keyboard's check number (${got < 0 ? "none" : "0x" + hex(got, 4)}) does not match the file's (0x${hex(mine, 4)}). It stays in the SparkLink loader: write again, or put the stock file back.`), { crcFailed: true });
+    progress(1, "Starting the keyboard");
+    await signStep(io, g, info.sn, wire.unlock.toboot, wire);
+    g.check(wire.ops.toapp, toappPayload(img.length, mine));
+    await io.send?.(frame(wire.ops.toapp, toappPayload(img.length, mine)));
+    return { model, size: img.length, crc: mine, board: info.board };
+  } catch (e) {
+    e.needsStock = true;
+    throw e;
+  }
 }
 
 // WebHID: request = send every report of the frame, then wait for one whole
-// reply frame (report ID 0, 64 bytes each)
+// answer frame (report ID 0, 64 bytes each)
 export function hidIo(device) {
   let chain = Promise.resolve();
   const asm = assembler();
-  const request = (reports, ms) => (chain = chain.then(() => new Promise((resolve, reject) => {
+  const request = (reports, ms) => (chain = chain.catch(() => {}).then(() => new Promise((resolve, reject) => {
     asm.reset();
     const on = (ev) => {
       const f = asm.push(new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength).slice());
@@ -308,6 +407,6 @@ export function hidIo(device) {
     device.addEventListener("inputreport", on);
     (async () => { for (const r of reports) await device.sendReport(0, r); })().catch((e) => { clearTimeout(t); device.removeEventListener("inputreport", on); reject(e); });
   })));
-  const send = (reports) => (chain = chain.then(async () => { for (const r of reports) await device.sendReport(0, r).catch(() => {}); }));
+  const send = (reports) => (chain = chain.catch(() => {}).then(async () => { for (const r of reports) await device.sendReport(0, r).catch(() => {}); }));
   return { request, send };
 }

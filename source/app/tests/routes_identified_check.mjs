@@ -81,7 +81,7 @@ for (const r of ROUTES_IDENTIFIED) for (const p of pidList(r)) {
   ok(one.length === 1 && one[0].model === "WIN 68 HE (standard)" && one[0].chipSure === "confirmed", "the W669 firmware string picks the WIN 68 HE row");
   const kz = identifiedFor(0x2e3c, 0xc365, "W669,01,KB,SI,SI2828KZHEARGB,V3.17.07");
   ok(kz.length === 1 && /KZ/.test(kz[0].model), "SI2828KZHEARGB picks the KZ row, not the plain one");
-  ok(identifiedFor(0x1ca6, 0x300a)[0]?.route === "hpm", "Everglide AE64 Pro (XS117) goes to the HPM port");
+  ok(identifiedFor(0x1ca6, 0x300a)[0]?.route === "sparklink-xs117", "Everglide AE64 Pro (XS117) goes to Soul HPM through SparkLink's loader (round 4)");
   ok(identifiedFor(0x1ca6, 0x3007)[0]?.route === "none", "SU75 Ultra (XS125, several chips) has no route");
   ok(identifiedFor(0x19f5, 0xfb49)[0]?.nextPort === "n32h48x", "Luminkey Magger60 HE names the N32H48x port");
   ok(identifiedFor(0x1234, 0x5678).length === 0, "an unknown USB ID finds nothing");

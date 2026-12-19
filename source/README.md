@@ -20,7 +20,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/CH32V.md` | Soul on WCH CH32V30x (RISC-V) keyboards: builds, install route, image layout (untested on hardware) |
 | `docs/HPM.md` | research: HPMicro HPM5300 keyboards (MelGeek), Soul HPM build and the chip's ROM recovery route; untested on hardware |
 | `docs/WCH-ISP.md` | the WCH chip loader (CH32V30x and friends): open the case once, the maker's whole-chip file first; research |
-| `docs/SPARKLINK.md` | research: SparkLink / XSYD boards and their bootloader (switched off: its commands are not public) |
+| `docs/SPARKLINK.md` | SparkLink boards: Soul HPM through SparkLink's own loader on the Everglide AE64 Pro / SU75 Pro V1 (beta, case shut); the V1 loader's wire (not offered) |
 | `docs/NUVOTON.md` | Nuvoton M484 keyboards (Witmod boards: IROK ND75 HE and others): Soul M480 build, ISP loader; research |
 | `docs/SONIX.md` | Sonix SN34F280 keyboards (AULA MINI 60 HE and others): Soul features on the stock firmware, case shut (beta for the MINI 60 HE PRO V1.53) |
 | `docs/BYTECH.md` | research: Bytech "BY" boards (AULA HERO HE, FURYCUBE, RK68 HE), learning the update from one USB recording |
