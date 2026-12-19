@@ -14,9 +14,17 @@
 // light i is over key i (i < 68), lights 68 and 69 have no key, light 70 is
 // where the chain ends.
 // MOCK=js: the JS pretend keyboard of at32_lights_check.mjs instead
-// (app/tests/at32_lights_mock.mjs: 70 lights, PC10 pull-up powers them), no
-// bridge: runs before the merge. It also runs a board whose lights are not
-// found (the light wire held by another chip) and saves the lights report.
+// (app/tests/at32_lights_mock.mjs: 70 lights, INFO[28] 2, PB13 push-pull high
+// switches their supply, as the X68 research has it), no bridge: runs before
+// the merge. The probe finds PB13 after the one push-pull question (the
+// pretend owner says yes), then one light question. It also runs a board
+// whose lights are not found (the light wire held by another chip) and saves
+// the lights report.
+// The bridge (fw sa_ubridge): INFO[28] 1 or 2. With 2, op 14 with flags bit 1
+// (probe only) must send no frame (the L line unchanged) and answer [1]
+// status, [2] PA10 after, [3] before; the owner says yes to the push-pull
+// question; a visual test must show its frame on the L line within ~300 ms
+// (SPI sender; bit-bang tried only after a no).
 //
 // usage: [MOCK=js] [BOARD=ryrows] node at32_lights_ui.cjs   (app on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
@@ -111,7 +119,7 @@ const mock = ({ mode, variant }) => {
     let sa = bridgeTx;
     if (mode === "js") {
       const m = await import("/tests/at32_lights_mock.mjs");
-      const pk = window.__pk ||= m.pretendKeyboard(variant === "held" ? { dataHeld: true } : { power: { pin: m.PIN("PC10"), mode: 1 } });
+      const pk = window.__pk ||= m.pretendKeyboard(variant === "held" ? { dataHeld: true } : { power: { pin: m.PIN("PB13"), mode: 5 } });
       window.__LED_KEY = m.LED_KEY;
       sa = pk.tx;
     }
@@ -158,7 +166,7 @@ const mock = ({ mode, variant }) => {
     const c = s.colours[0] || [0, 0, 0];
     if (/Is it red/.test(t)) return mode === "js" ? c[0] > c[1] && c[0] > c[2] : c.filter((v) => v > 0).length === 1;
     if (/Is it green/.test(t)) return c[1] > c[0] && c[1] > c[2];
-    if (/firmly/.test(t)) return false;
+    if (/firmly/.test(t)) return true;
     return true;
   };
 };
@@ -234,13 +242,27 @@ const mock = ({ mode, variant }) => {
   ok(await tab.isDisabled() && /Find the lights/.test(await tab.getAttribute("title")), "Lighting page not there before the lights are found");
   ok(!/P[A-F]\d+|0x/.test(await p.textContent("#lightbox")), "no pin names or codes on the card");
 
-  // Find them
+  // Find them: the probe first (no questions, "Checking pin i of n"), then
+  // the lights shown with what it found
+  await p.evaluate(() => {
+    window.__notes = new Set();
+    const keep = () => { const n = document.querySelector("#lnote"); if (n) window.__notes.add(n.textContent); };
+    new MutationObserver(keep).observe(document.querySelector("#lightbox"), { subtree: true, childList: true, characterData: true });
+  });
   await p.click("#lstart");
-  await p.waitForFunction(() => /Light \d+ is on|couldn't find/.test(document.querySelector("#lask")?.textContent || ""), null, { timeout: 60000 });
+  await p.waitForFunction(() => /Light \d+ is on|couldn't find/.test(document.querySelector("#lask")?.textContent || ""), null, { timeout: 240000 });
   const asked = await p.evaluate(() => window.__confirms);
   const lightQs = asked.filter((t) => /lights come on/.test(t)).length;
-  if (MODE === "js") ok(lightQs === 2, `asked twice: alone, then with the power switch (PC10 pull-up) (${lightQs})`);
-  else ok(lightQs >= 1, `asked if the lights came on (${lightQs} times)`);
+  const notes = await p.evaluate(() => [...window.__notes]);
+  if (MODE === "js") {
+    ok(lightQs === 1, `the probe found the power switch: asked once if the lights came on (${lightQs})`);
+    ok(asked.filter((t) => /firmly/.test(t)).length === 1 && /firmly/.test(asked[0]), "asked once, first, before switching the power on firmly");
+    ok(notes.some((t) => /^Checking pin \d+ of \d+\.$/.test(t)) && notes.some((t) => /^Checking pin \d+ of \d+ \(power switched on firmly\)\.$/.test(t)),
+      `progress while probing: Checking pin i of n (${notes.filter((t) => /Checking/.test(t)).slice(-1)})`);
+  } else {
+    ok(lightQs >= 1, `asked if the lights came on (${lightQs} times)`);
+    console.log(`note: probe progress seen: ${notes.some((t) => /Checking pin/.test(t)) ? "yes" : "no (INFO[28] 1)"}`);
+  }
   ok(asked.some((t) => /Is it red/.test(t)), "asked if the light is red");
   ok(asked.every((t) => !/P[A-F]\d+|0x|undefined/.test(t)), "no pin names or codes in the questions");
 
@@ -295,7 +317,7 @@ const mock = ({ mode, variant }) => {
   if (MODE === "js") {
     const LED_KEY = await p.evaluate(() => window.__LED_KEY);
     ok(LED_KEY.every((k, led) => info.keyLed[k] === led), "every key has the light under it");
-    ok(info.powerPin === 42 && info.powerMode === 1 && info.order === 0, "kept: power switch PC10 pull-up, GRB");
+    ok(info.powerPin === 29 && info.powerMode === 5 && info.order === 0 && !info.bitbang, "kept: power switch PB13 push-pull high, GRB, SPI");
   } else {
     ok(info.keyLed.every((led, k) => led === k), "every key has its light (light i over key i)");
     ok(info.dataPin === 10 && info.order === 0, `kept: PA10, GRB (power ${info.powerPin}/${info.powerMode})`);
@@ -343,7 +365,8 @@ const mock = ({ mode, variant }) => {
     ok(await q.p.isVisible("#lreport"), "offers the lights report");
     await q.p.click("#lreport");
     const rep = await q.p.evaluate(() => window.__report?.text || "");
-    ok(/data pin held by another chip/.test(rep) && /tries:/.test(rep), "lights report saved, says what was tried");
+    ok(/data pin held by another chip/.test(rep) && /tries \(/.test(rep) && /^  power none: before .* after .*: data pin held/m.test(rep), "lights report saved, says what was tried (the probe line)");
+    ok(/no block saved/.test(rep) && /result: lights not found/.test(rep), "lights report: no block saved, the result");
     ok((await q.p.evaluate(() => window.__confirms)).length === 0, "nothing asked: the keyboard refused the light wire at once");
     ok(q.errs.length === 0, "no page errors " + JSON.stringify(q.errs));
   }

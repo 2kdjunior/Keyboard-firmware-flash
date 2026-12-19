@@ -16,7 +16,7 @@ import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
 import { shapeKeys, SHAPE_IDS, shapeName, keyPos } from "./at32layouts.mjs";
 import { FIRMWARE_AT32 } from "./devices.mjs";
 import {
-  At32Lights, LightError, mapLights, buildLights, wiringPins, readWiring, lightsReport, lightingAvailable, decodeLight,
+  At32Lights, LightError, mapLights, buildLights, wiringPins, readWiring, lightsReport, lightingAvailable, decodeLight, LIGHT_OPS,
 } from "./at32light.mjs";
 import { BOARD } from "./board.js";
 
@@ -496,7 +496,7 @@ export function createAt32UI(ctx) {
   //--------------------------------------------------------------------
   // Lights: which pin turns them on, the colour order, the key under each
   //--------------------------------------------------------------------
-  let lt = null; // { kb, lights, finder, saInfo, info, blk, wire, used, lines, tries, run }
+  let lt = null; // { kb, lights, finder, saInfo, info, blk, wire, used, lines, tries, pin (findPin's answer: probes, sender), run }
 
   function hideLights() { $("lightbox")?.classList.add("hidden"); lt = null; }
 
@@ -561,6 +561,7 @@ export function createAt32UI(ctx) {
     if (e instanceof LightError && e.message === "stopped") { status("Stopped. Nothing was saved.", ""); $("lstage")?.classList.add("hidden"); return; }
     status(e.message, "bad");
     if ($("lask")) $("lask").textContent = "Something went wrong: " + e.message;
+    $("lrepbox")?.classList.remove("hidden");
   }
 
   // A key's name from what it types: the key finder's own labels first
@@ -595,14 +596,29 @@ export function createAt32UI(ctx) {
     $("lpic").innerHTML = ""; $("lpic").style.height = "0";
     $("lnote").textContent = "";
     $("lbar").style.width = "0";
-    $("lask").textContent = "Turning the lights on. Look at the keyboard and answer what you see.";
-    lt.tries = [];
+    const probing = (lt.saInfo.lightOps || 0) >= LIGHT_OPS.PROBE;
+    $("lask").textContent = probing ? "Soul is looking for what switches the lights on. Nothing to do yet: this takes a few seconds."
+      : "Turning the lights on. Look at the keyboard and answer what you see.";
+    lt.tries = []; lt.pin = null;
     const ask = (t) => confirm(t);
+    const firm = (phase) => (/firm/.test(phase) ? " (power switched on firmly)" : "");
     const pin = await lights.findPin({
-      ask, askPushPull: ask, used: lt.used, usable: lt.saInfo.usable,
-      progress: (phase, i, of) => { $("lbar").style.width = Math.round(((i + 1) / of) * 30) + "%"; $("lnote").textContent = `Try ${i + 1} of ${of}${phase === "firm" ? " (power switched on firmly)" : ""}.`; },
+      ask, askPushPull: ask, used: lt.used, usable: lt.saInfo.usable, lightOps: lt.saInfo.lightOps || LIGHT_OPS.FIRST,
+      progress: (phase, i, of) => {
+        if (phase.startsWith("check")) {
+          // the probe: no questions, just the count
+          $("lask").textContent = "Soul is looking for what switches the lights on. Nothing to do yet: this takes a few seconds.";
+          $("lnote").textContent = `Checking pin ${i + 1} of ${of}${firm(phase)}.`;
+          $("lbar").style.width = Math.round((phase === "check" ? 0 : 10) + ((i + 1) / of) * 10) + "%";
+          return;
+        }
+        $("lask").textContent = "Turning the lights on. Look at the keyboard and answer what you see.";
+        if (phase === "look") { $("lnote").textContent = ""; $("lbar").style.width = "22%"; return; }
+        $("lbar").style.width = Math.round(22 + ((i + 1) / of) * 10) + "%";
+        $("lnote").textContent = `Try ${i + 1} of ${of}${firm(phase)}.`;
+      },
     });
-    lt.tries = pin.tries;
+    lt.tries = pin.tries; lt.pin = pin;
     if (pin.failed) {
       $("lask").textContent = "Soul couldn't find the lights on this keyboard.";
       $("lnote").textContent = pin.failed === "held" ? "Another chip on the keyboard holds the lights' wire, so Soul left it alone." : "The lights did not come on in any of the ways Soul tried.";
@@ -673,7 +689,9 @@ export function createAt32UI(ctx) {
 
   async function saveLightsReport() {
     if (!lt) return;
-    const text = lightsReport({ saInfo: lt.saInfo, light: lt.info, tries: lt.tries, used: lt.used, lines: lt.lines });
+    // (a search that stopped half way: what it did so far)
+    const done = lt.pin || lt.lights.search || null;
+    const text = lightsReport({ saInfo: lt.saInfo, light: lt.info, pin: lt.pin, tries: done?.tries || [], probes: done?.probes || [], used: lt.used, lines: lt.lines });
     const name = `soul-at32-lights-report-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.txt`;
     if (desktop?.saveInfo) {
       const file = await desktop.saveInfo(name, text);

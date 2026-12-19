@@ -96,8 +96,9 @@ export class At32Finder {
       // SCAN ops 11 (raw ADC readings) and 12 (the universal finder's notes)
       rawAdc: r[27] === 1,
       // the light command (app/at32light.mjs): the keyboard's lights can be
-      // found and saved
-      light: r[28] === 1,
+      // found and saved. lightOps: 1 the first light command, 2 also the
+      // power switch probe and the bit-bang sender (LIGHT_OPS)
+      light: r[28] >= 1 && r[28] < 16, lightOps: r[28] < 16 ? r[28] : 0,
       // the polling rate (app/polling.mjs): USB link 1 full speed, 2 high
       // speed (0: older Soul AT32, no rate choice); the rate in effect; key
       // reads a second over the last second
