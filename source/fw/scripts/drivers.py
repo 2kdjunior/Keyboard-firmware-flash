@@ -582,3 +582,46 @@ M480 = Driver(
         ),
     ),
 )
+
+
+# Nations N32G43x (N32G432 / N32G435: Cortex-M4F at up to 108 MHz, 128 KB
+# flash in 2 KB pages, 32 KB SRAM, a full-speed USB device), as on the MCHOSE
+# Ace 60 (backaround/ace60-re, MIT; docs/MCHOSE.md). Soul N32G runs at
+# 96 MHz behind the maker's bootloader (0x08000000-0x08003FFF), from
+# 0x08004000. Register-level code (src/hardware/n32g43x) on Nations' N32G43x
+# SDK device header (BSD-style licence, deps/n32g43x-sdk). USB: TinyUSB's
+# FSDEV driver (the STM32F103 core: 8 endpoints, 512 bytes of packet memory),
+# built as STM32F1 with the port header fw/hardware/n32g43x/fsdev_n32g43x.h.
+# ADC: the AT32 / STM32F1 input pins, at channel number + 1 on this chip
+# (soul_n32g_hw.c converts).
+N32G43X = Driver(
+    platformio=PlatformIO(
+        board="none",
+        ldscript="n32g43x-mchose.ld",
+        framework="none",
+        platform="none",
+    ),
+    tinyusb=TinyUSB(mcu="stm32f1", portable=[], fsdev_port_header="fsdev_n32g43x.h"),
+    metadata=Metadata(
+        bootloader=Bootloader(
+            # Not jumped to: board.c erases this program's first page so the
+            # maker's bootloader stays in its update mode
+            address=0x08000000,
+            magic=0x4E333247,  # "N32G"
+            app_offset=0x4000,
+        ),
+        flash=Flash(
+            sector_sizes=UniformSectors(size=2048, num_sectors=64),
+            empty_value=0xFFFFFFFF,
+        ),
+        adc=ADC(
+            max_resolution=12,
+            # The AT32 finder's channel order (PA0..PA7, PB0..PB1, PC0..PC5)
+            input_pins=STM32F446XX.metadata.adc.input_pins,
+            to_gpio_array=lambda pins: (
+                [f"GPIO{pin[0]}" for pin in pins],
+                [f"(1u << {pin[1:]})" for pin in pins],
+            ),
+        ),
+    ),
+)

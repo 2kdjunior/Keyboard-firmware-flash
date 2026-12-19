@@ -59,7 +59,18 @@ extern bool soul_lp_dirty; // learned values differ from the saved ones
 
 // Neighbour shadow and per-key noise (2.08)
 extern soul_shadow_t soul_shadow;
-extern soul_noise_t soul_noise[NUM_KEYS];
+// Keys whose rest noise is measured: all of them, unless a chip with little
+// RAM (Soul N32G, 32 KB) lowers it; the others keep the fixed noise floor
+// and report 0
+#if !defined(SOUL_NOISE_KEYS)
+#define SOUL_NOISE_KEYS NUM_KEYS
+#endif
+extern soul_noise_t soul_noise[SOUL_NOISE_KEYS];
+#if SOUL_NOISE_KEYS < NUM_KEYS
+#define SOUL_NOISE_MEASURED(key) ((key) < SOUL_NOISE_KEYS)
+#else
+#define SOUL_NOISE_MEASURED(key) true // every key: the same code as before
+#endif
 // The neighbour shadow holds this key's early fire back this scan
 static inline bool soul_shadow_on(uint32_t key) {
   return soul_shadowed(&soul_shadow, key);

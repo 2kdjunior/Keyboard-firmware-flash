@@ -662,6 +662,16 @@ def main() -> None:
                 f"-I{FW / 'hardware' / driver}"]
         defs = ["-DF_CPU=192000000L"]
         sdk_srcs += [FW / "hardware" / driver / "dcd_m480_hsusbd.c"]
+    elif driver == "n32g43x":
+        # Nations N32G43x (docs/MCHOSE.md): Nations' N32G43x SDK device header
+        # (BSD-style licence, deps/n32g43x-sdk, register definitions only) as a
+        # system header. Start-up, clocks, flash, ADC are Soul's own
+        # (src/hardware/n32g43x). STM32F103xE makes TinyUSB pick its FSDEV
+        # driver (tusb_mcu.h); no ST header is used.
+        n32 = deps / "n32g43x-sdk" / "firmware"
+        inc += [f"-isystem{n32 / 'CMSIS' / 'device'}", f"-isystem{n32 / 'CMSIS' / 'core'}",
+                f"-isystem{n32 / 'n32g43x_std_periph_driver' / 'inc'}"]
+        defs = ["-DN32G43X", "-DF_CPU=96000000L", "-DSTM32F103xE"]
     else:
         sys.exit(f"unknown driver {driver}")
 
@@ -728,6 +738,8 @@ def main() -> None:
             print("WARNING: this board's pins come from openwoot and have NOT been tried on a keyboard.")
     if driver == "hpm5300":
         finish_hpm_image(elf, raw, kb)
+    if driver == "n32g43x":
+        finish_n32g_image(elf, raw, kb)
     if soul.get("container"):
         c = soul["container"]
         image = raw.read_bytes()
@@ -867,6 +879,38 @@ def finish_w669_image(elf: Path, raw: Path, kb: str) -> None:
               "sa_page": f"{syms['_sa_page'][0]:#x}", "sha256": hashlib.sha256(img).hexdigest()}
     (raw.parent / f"{kb}.json").write_text(json.dumps(info_d, indent=2) + "\n")
     print(f"w669 image: {kb}.bin ends at {end:#010x} (limit 0x08021800), header 0x08010000, info {info:#x}")
+
+
+# --- Nations N32G43x (Soul N32G, docs/MCHOSE.md) ------------------------
+
+def finish_n32g_image(elf: Path, raw: Path, kb: str) -> None:
+    """Check the image against the Ace 60 layout (app at 0x08004000, below
+    Soul's own pages) and write <kb>.bin and <kb>.json for app/mchose.mjs."""
+    import hashlib
+    import struct
+    syms = symbols(elf)
+    img = bytearray(raw.read_bytes())
+    img += b"\xff" * (-len(img) % 32)  # the bootloader writes 32-byte blocks
+    base = 0x08004000
+    assert syms["g_pfnVectors"][0] == base, "vector table not at 0x08004000"
+    sp, reset = struct.unpack_from("<II", img, 0)
+    assert 0x20000000 < sp <= 0x20008000, f"stack {sp:#x} not in the 32 KB RAM"
+    assert reset & 1 and base <= (reset & ~1) < base + len(img), "reset address not in the image"
+    end_max = syms["_n32g_app_end_max"][0]
+    assert base + len(img) <= end_max, f"image ends at {base + len(img):#x}, past Soul's first page {end_max:#x}"
+    # No option-byte key (FLASH->OPTKEY) in the image, no option-byte code
+    bad = [n for n in syms if re.search(r"(?i)(option_?byte|optkey|mass_?erase|erase_?all|readout|rdp)", n)]
+    assert not bad, f"option-byte / mass-erase code linked in: {bad}"
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    info = {"file": named.name, "chip": "n32g43x", "board": "mchose-ace60",
+            "flash_address": f"{base:#010x}", "size": len(img), "max_size": end_max - base,
+            "soul_pages": f"{end_max:#x}..0x8020000", "boot_vid": "0x41e4", "boot_pid": "0x2102",
+            "sha256": hashlib.sha256(img).hexdigest(), "offer": False, "route": "mchose-bootloader"}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"n32g image: {named} ({len(img)} bytes at {base:#010x}, limit {end_max - base} bytes)")
+    print("RESEARCH BUILD: not offered to owners (the Ace 60 bootloader's checks are not known well enough). "
+          "See docs/MCHOSE.md.")
 
 
 if __name__ == "__main__":

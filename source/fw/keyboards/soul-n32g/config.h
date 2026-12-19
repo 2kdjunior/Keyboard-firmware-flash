@@ -1,0 +1,45 @@
+/*
+ * Soul N32G HE: one build for a Nations N32G43x Hall effect keyboard behind
+ * the MCHOSE Ace 60's bootloader (USB 41E4:2101 under its stock firmware,
+ * update mode 41E4:2102 with Fn + Esc at plug-in). See docs/MCHOSE.md.
+ *
+ * The same universal key finder and wiring blocks as Soul AT32
+ * (src/soul_at32.c, built unchanged, include/soul_at32.h): nothing about the
+ * board is compiled in. The N32G43x chip layer (src/hardware/n32g43x)
+ * answers the finder in Soul AT32's pin numbers (soul_n32g_hw.c).
+ *
+ * Sized for 32 KB of RAM: up to 61 keys, one profile, two layers, no key
+ * print recording (SOUL_KP_KEYS 1, core/soul_core.h). Runs from 0x08004000.
+ * The program's "update mode" button (or two watchdog resets in a row, or a
+ * crash) erases this program's first page, so the maker's bootloader stays
+ * in update mode. No Esc-at-plug-in shortcut here: MCHOSE's own Fn + Esc
+ * does that job.
+ *
+ * NOT tried on a keyboard: built and checked in the emulator only.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. See <https://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+#define SOUL_AT32_UNIVERSAL 1
+#define SOUL_N32G 1
+#include "soul_at32.h"
+
+#define BOARD_TUD_MAX_SPEED OPT_MODE_FULL_SPEED
+
+#define DEFAULT_ACTIVE_PROFILES 1
+#define DEFAULT_ACTIVE_LAYERS 2
+
+#define SOUL_SETTINGS_OFFSET 1024
+
+// The same noise handling as Soul AT32 (keyboards/soul-at32/config.h)
+#define MATRIX_NOISE_FLOOR 2
+#define ANALOG_HAS_REST_HINT 1
+
+#define DEFAULT_RT_DOWN 11
+#define DEFAULT_RT_UP 11
+#define SOUL_DEFAULT_FLAGS (SOUL_KEY_INTENT)
