@@ -7,6 +7,13 @@ USB capture on Windows, docs/BYTECH.md), save it as .pcapng (or .pcap), then:
   by_capture.py update.pcapng                    # the BY bootloader, 314B:03EC
   by_capture.py update.pcapng -d 372E:103E       # the board in normal mode too
   by_capture.py update.pcapng --devices          # every device the capture saw
+  by_capture.py update.pcapng --stock firmware.bin   # mark where the file's bytes are
+
+With --stock (the firmware.bin the maker's tool wrote in that recording), each
+frame that carries part of the file is marked "file 0x....+n @b" (the file
+offset, how many bytes, and where in the frame they start), and a summary says
+how the data frames are laid out. node tools/by_learn.mjs goes further: it
+works out every other byte and checks the result against the whole recording.
 
 Devices are told apart by bus + address; which VID:PID an address belongs to
 comes from the device descriptor replies in the capture (USBPcap also writes
@@ -165,6 +172,45 @@ def reports(data: bytes, wanted: set[tuple[int, int]]):
     return out, devices
 
 
+def file_runs(stock: bytes):
+    """A finder for runs of the stock file inside frames: f(frame) -> (byte, offset, length) or None."""
+    k = 8
+    idx: dict[bytes, list[int]] = {}
+    for f in range(len(stock) - k + 1):
+        lst = idx.setdefault(stock[f:f + k], [])
+        if len(lst) < 6:
+            lst.append(f)
+
+    def find(d: bytes):
+        best = None
+        for p in range(len(d) - k + 1):
+            lst = idx.get(d[p:p + k])
+            if not lst or len(lst) > 4:
+                continue
+            for f in lst:
+                n = 0
+                while p + n < len(d) and f + n < len(stock) and d[p + n] == stock[f + n]:
+                    n += 1
+                if best is None or n > best[2]:
+                    best = (p, f, n)
+        return best if best and best[2] >= 16 else None
+    return find
+
+
+def summary(lines, find, stock_len: int) -> str:
+    hits = [(r, find(r["data"])) for r in lines if r["dir"] == "OUT"]
+    data = [(r, h) for r, h in hits if h]
+    if not data:
+        return "no frame carries the stock file's bytes (another file, or packed / encrypted data)"
+    starts = sorted({h[0] for _, h in data}, key=lambda b: -sum(1 for _, x in data if x[0] == b))
+    offs = sorted(h[1] for _, h in data)
+    steps = [b - a for a, b in zip(offs, offs[1:]) if b > a]
+    step = max(set(steps), key=steps.count) if steps else 0
+    return (f"{len(data)} of {len(hits)} frames sent carry the file (found by its unique bytes); "
+            f"they start at byte {starts[0]} of the frame, about {step} bytes per frame; "
+            f"file offsets seen {offs[0]:#x}..{offs[-1]:#x} of {stock_len:#x}")
+
+
 def parse_id(s: str) -> tuple[int, int]:
     try:
         v, p = s.split(":")
@@ -180,6 +226,7 @@ def main(argv=None) -> int:
                     help="VID:PID to show (repeatable; default 314B:03EC, the BY bootloader)")
     ap.add_argument("--devices", action="store_true", help="list the devices the capture saw")
     ap.add_argument("--json", action="store_true", help="one JSON object per report")
+    ap.add_argument("--stock", type=Path, help="the firmware.bin the recording wrote: mark where its bytes are")
     a = ap.parse_args(argv)
     wanted = set(a.device or [BY_BOOTLOADER])
     try:
@@ -195,14 +242,29 @@ def main(argv=None) -> int:
         names = ", ".join(f"{v:04X}:{p:04X}" for v, p in sorted(wanted))
         print(f"no {names} in this capture (no device descriptor seen for it); try --devices", file=sys.stderr)
         return 2
+    find = None
+    if a.stock:
+        try:
+            stock = a.stock.read_bytes()
+        except OSError as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 1
+        find = file_runs(stock)
     for r in lines:
         vid, pid = devices[r["dev"]]
+        hit = find(r["data"]) if find and r["dir"] == "OUT" else None
+        mark = f"  file {hit[1]:#07x}+{hit[2]} @{hit[0]}" if hit else ""
         if a.json:
-            print(json.dumps({"t": round(r["t"], 6), "device": f"{vid:04X}:{pid:04X}", "dir": r["dir"],
-                              "what": r["what"], "data": r["data"].hex()}))
+            o = {"t": round(r["t"], 6), "device": f"{vid:04X}:{pid:04X}", "dir": r["dir"],
+                 "what": r["what"], "data": r["data"].hex()}
+            if hit:
+                o["file"] = {"offset": hit[1], "length": hit[2], "at": hit[0]}
+            print(json.dumps(o))
         else:
-            print(f"{r['t']:12.6f} {vid:04X}:{pid:04X} {r['dir']:<3} {r['what']:<16} {r['data'].hex(' ')}")
+            print(f"{r['t']:12.6f} {vid:04X}:{pid:04X} {r['dir']:<3} {r['what']:<16} {r['data'].hex(' ')}{mark}")
     print(f"{len(lines)} reports", file=sys.stderr)
+    if find:
+        print(summary(lines, find, len(stock)), file=sys.stderr)
     return 0
 
 

@@ -147,5 +147,35 @@ class Capture(unittest.TestCase):
                 self.assertEqual(bc.main([str(f)]), 1)
 
 
+    def test_stock_marks(self):
+        # a made-up file sent 40 bytes per frame from byte 8, little-endian offset at byte 2
+        stock = bytes((i * 131 + (i * i >> 7)) & 255 for i in range(4000))
+        pkts = [usb(1, True, 1, 5, 0x80, 2, devdesc(0x314B, 0x03EC), 3)]
+        for n, off in enumerate(range(0, len(stock), 40)):
+            fr = bytearray(64)
+            fr[0:2] = b"\x24\x00"
+            fr[2:6] = struct.pack("<I", 0x08008000 + off)
+            fr[6:8] = b"\xee\xee"
+            chunk = stock[off:off + 40]
+            fr[8:8 + len(chunk)] = chunk
+            pkts += [usb(100 + n, False, 1, 5, 0x01, 1, bytes(fr)), usb(100 + n, True, 1, 5, 0x01, 1)]
+        with tempfile.TemporaryDirectory() as d:
+            f, s = Path(d) / "c.pcapng", Path(d) / "firmware.bin"
+            f.write_bytes(pcapng(pkts))
+            s.write_bytes(stock)
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                self.assertEqual(bc.main([str(f), "--stock", str(s)]), 0)
+            lines = out.getvalue().splitlines()
+            self.assertIn("file 0x00028+40 @8", lines[1])
+            self.assertIn("start at byte 8 of the frame, about 40 bytes per frame", err.getvalue())
+            self.assertIn("100 of 100 frames", err.getvalue())
+            s.write_bytes(bytes(4000))
+            err = io.StringIO()
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                bc.main([str(f), "--stock", str(s)])
+            self.assertIn("no frame carries the stock file", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
