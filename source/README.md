@@ -12,6 +12,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/CHANGES-2.07.md` | what firmware 2.07 fixed and added (Tournament mode) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
+| `docs/WOOTING.md` | Wooting 80HE and 60HE+ through Wooting's own bootloader (beta), which models are not offered and why, the way back (Wootility) |
 | `docs/NOT-TESTED.md` | what was checked and what was not |
 | `docs/PROTOCOL.md` | the raw HID commands the app uses |
 | `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |

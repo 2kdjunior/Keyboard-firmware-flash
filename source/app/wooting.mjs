@@ -1,8 +1,17 @@
-// Wooting 80HE: Soul goes on through Wooting's own factory bootloader, which
-// sits in the first 32 KB of the chip and is never written by an update. So
-// the case stays shut, and a held key combination at plug-in (Pause + Right
-// arrow) always brings the keyboard back to update mode, whatever the
-// program on it does. The way back to stock is Wootility's own update.
+// Wooting 80HE and 60HE+: Soul goes on through Wooting's own factory
+// bootloader, which sits at the start of the chip (80HE: 32 KB, 60HE+: 28 KB)
+// and is never written by an update. So the case stays shut, and a held key
+// combination at plug-in (80HE: Pause + Right arrow, 60HE+: Fn + Backspace)
+// always brings the keyboard back to update mode, whatever the program on it
+// does. The way back to stock is Wootility's own update.
+//
+// 60HE+ (bootloader 2.0): replies come as four 64-byte reports, blocks go as
+// four 64-byte output reports, and LastBlock (cmd 8) answers 0x66
+// "unsupported", so the check is the CRC-24 alone. Source:
+// iris8721/wooting-spoof (commit 977f9c4, no licence: read as documentation
+// only, no code taken), README sections 3-11 and
+// docs/wooting-60he-plus-firmware-interface.md, which flashed a changed stock
+// image onto a real 60HE+ this way and put stock back.
 //
 // Sources:
 //  - research/any-keyboard-2026-12-16/wooting.md, section 2 (the protocol as
@@ -48,17 +57,49 @@ export const MODELS = {
     zeroWaitEnd: 0x08080000,      // code past it runs ~20x slower
     ram: [0x20000000, 0x20030000],
     combo: "Pause (the top-right key) + Right arrow",
+    soulName: "Soul 80HE",        // the USB product name in Soul's build for it
     installable: true,
     firmware: { version: "2.09.1", file: "firmware/wooting/Soul-Wooting-80HE-v2.09.1.bin" },
   },
   0x1320: {
     name: "Wooting 60HE+", boot: 0x132f, chip: "GigaDevice GD32F303",
-    appBase: 0x08007000, serialPage: 0x080ff000, maxBlocks: 0, zeroWaitEnd: 0x08040000,
-    ram: [0x20000000, 0x20018000],
+    appBase: 0x08007000,          // the bootloader is 0x08000000-0x08006FFF
+    serialPage: 0x080fd000,       // Wooting's pages: 0x080FD000 (openwoot) or 0x080FF000 (wooting-spoof); never written
+    maxBlocks: 912,               // Soul's own limit: (0x08040000 - 0x08007000) / 256, all code in zero-wait flash
+    zeroWaitEnd: 0x08040000,
+    ram: [0x20000000, 0x20010000], // 64 KB: the chip marking (VE) says 64 KB, openwoot says 96 KB; Soul uses 64
     combo: "Fn + Backspace",
-    installable: false,
-    why: "The update route is proven on the 60HE+ (a patched stock image was written and stock put back), but no Soul build for its chip exists yet.",
-    firmware: null,
+    reportLen: 64,                // bootloader 2.0: 256-byte replies as four 64-byte reports
+    lastBlock: "unsupported-ok",  // LastBlock answers 0x66 on bootloader 2.0: the CRC-24 is the check
+    soulName: "Soul 60HE+",
+    installable: true,
+    firmware: { version: "2.09.1", file: "firmware/wooting/Soul-Wooting-60HEplus-v2.09.1.bin" },
+  },
+  // Listed so the card can say why; never installable. offered: false keeps
+  // Install off whatever else changes.
+  0x1310: {
+    name: "Wooting 60HE (ARM)", boot: 0x131f, chip: "not published (guessed GigaDevice GD32F303, like the 60HE+)",
+    appBase: 0x08007000, serialPage: 0x08007000, maxBlocks: 0, zeroWaitEnd: 0x08007000, ram: [0x20000000, 0x20000000],
+    combo: "Fn + Backspace", installable: false, offered: false, firmware: null,
+    why: "Not offered. Its chip is only guessed (probably the 60HE+'s GD32F303) and its update mode has not been seen. One look at its stock firmware file would settle it.",
+  },
+  0x1230: {
+    name: "Wooting Two HE (ARM)", boot: 0x123f, chip: "not published (guessed GigaDevice GD32F303 class)",
+    appBase: 0x08007000, serialPage: 0x08007000, maxBlocks: 0, zeroWaitEnd: 0x08007000, ram: [0x20000000, 0x20000000],
+    combo: "not documented", installable: false, offered: false, firmware: null,
+    why: "Not offered. Its chip is only guessed and its update mode has not been seen. One look at its stock firmware file would settle it.",
+  },
+  0x1340: {
+    name: "Wooting 60HE v2", boot: 0x134f, chip: "not published",
+    appBase: 0x08000000, serialPage: 0x08000000, maxBlocks: 0, zeroWaitEnd: 0x08000000, ram: [0x20000000, 0x20000000],
+    combo: "not documented", installable: false, offered: false, firmware: null,
+    why: "Not offered. Its updates are reported to be signed (a secure bootloader with certificate attestation), so only Wooting's own firmware goes on. Nothing is sent to it.",
+  },
+  0x1410: {
+    name: "Wooting 80HE+", boot: 0x141f, chip: "not published",
+    appBase: 0x08000000, serialPage: 0x08000000, maxBlocks: 0, zeroWaitEnd: 0x08000000, ram: [0x20000000, 0x20000000],
+    combo: "not documented", installable: false, offered: false, firmware: null,
+    why: "Not offered. Its updates are reported to be signed (a secure bootloader with certificate attestation), so only Wooting's own firmware goes on. Nothing is sent to it.",
   },
 };
 export const modelOf = (pid) => MODELS[baseOf(pid)] || null;
@@ -73,7 +114,7 @@ export const GAPS = [
 export const blockingGaps = (pid) => {
   const m = modelOf(pid);
   const g = GAPS.filter((x) => x.blocking);
-  if (m && !m.installable) g.push({ id: "no-build", blocking: true, text: m.why });
+  if (m && (!m.installable || m.offered === false)) g.push({ id: m.offered === false ? "not-offered" : "no-build", blocking: true, text: m.why });
   return g;
 };
 
@@ -130,6 +171,16 @@ export function parseIntelHex(text) {
   return { base, bytes };
 }
 
+// Does `b` hold the ASCII text `s`?
+function hasText(b, s) {
+  const n = [...s].map((c) => c.charCodeAt(0));
+  outer: for (let i = b.indexOf(n[0]); i >= 0 && i + n.length <= b.length; i = b.indexOf(n[0], i + 1)) {
+    for (let j = 1; j < n.length; j++) if (b[i + j] !== n[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+
 // Check an image for the factory bootloader of `pid`'s model and pad it to
 // whole blocks. `bytes` is a .bin that starts at the model's app base, or
 // { base, bytes } (from a HEX file). Throws with the reason on anything that
@@ -137,7 +188,7 @@ export function parseIntelHex(text) {
 // not start. Returns { blocks: Uint8Array[], count, crc, size, sp, reset }.
 export function checkImage(input, pid) {
   const m = modelOf(pid);
-  if (!m) throw new Error("This is not a Wooting model this program installs on.");
+  if (!m || !m.installable || m.offered === false) throw new Error("This is not a Wooting model this program installs on.");
   let base = m.appBase, b = input;
   if (input && input.bytes) { base = input.base; b = input.bytes; }
   b = b instanceof Uint8Array ? b : new Uint8Array(b);
@@ -146,6 +197,10 @@ export function checkImage(input, pid) {
   if (base !== m.appBase)
     throw new Error(`This image starts at ${hex8(base)}; the bootloader writes the first block to ${hex8(m.appBase)}. Nothing was written.`);
   if (b.length < 0x200) throw new Error("This image is cut short. Nothing was written.");
+  // A Soul build for another Wooting model (its USB name is in it) would
+  // start at the wrong address here: refuse it
+  const other = Object.values(MODELS).find((o) => o !== m && o.soulName && hasText(b, o.soulName) && !hasText(b, m.soulName));
+  if (other) throw new Error(`This is Soul's build for the ${other.name}, not for the ${m.name}. Nothing was written.`);
   const sp = le32(b, 0), reset = le32(b, 4);
   // A program linked for 0x08000000 (a whole-chip image, or one for another
   // bootloader) would have its vectors below the app base: refuse it
@@ -304,6 +359,8 @@ export class WootingBootloader {
     if (!img || !img.count || img.count > m.maxBlocks || img.blocks.length !== img.count || img.blocks.some((b) => b.length !== 256))
       throw new Error("The image was not checked for this keyboard. Nothing was written.");
     if (!this.reportLen) await this.ping();
+    if (m.reportLen && this.reportLen !== m.reportLen)
+      throw new Error(`This update mode answers in ${this.reportLen}-byte reports; Wooting's ${m.name} bootloader answers in ${m.reportLen}-byte ones. It may be another model. Nothing was written.`);
     await this.exchange(BL.unlock, UNLOCK_KEY);
     await this.exchange(BL.startUpload, img.count);
     for (let i = 0; i < img.count; i++) {
@@ -312,9 +369,15 @@ export class WootingBootloader {
       await this.exchange(BL.writeBlock, i);
       if (i % 16 === 0 || i === img.count - 1) progress((i + 1) / img.count, `Writing block ${i + 1} of ${img.count}`);
     }
-    // The check: the last block it wrote and its CRC-24 over what it wrote
-    const last = await this.exchange(BL.lastBlock, 0);
-    if (last.length < 4 || u32le(last) !== img.count - 1)
+    // The check: the last block it wrote and its CRC-24 over what it wrote.
+    // The 60HE+'s bootloader 2.0 has no LastBlock (0x66, "unsupported"):
+    // there every block was acknowledged in order and the CRC-24 decides.
+    let last;
+    try { last = await this.exchange(BL.lastBlock, 0); } catch (e) {
+      if (!(m.lastBlock === "unsupported-ok" && e instanceof Refused && e.status === 0x66)) throw e;
+      last = null;
+    }
+    if (last && (last.length < 4 || u32le(last) !== img.count - 1))
       throw new Error(`Wooting's bootloader says the last block written was ${last.length >= 4 ? u32le(last) : "?"}, not ${img.count - 1}. The new firmware was not allowed to start; the keyboard stays in update mode. Try again.`);
     const crc = await this.crc();
     if (crc !== img.crc)

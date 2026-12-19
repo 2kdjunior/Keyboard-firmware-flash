@@ -1,4 +1,4 @@
-// Soul on a Wooting 80HE with no case opening (app/wooting.mjs): its card
+// Soul on a Wooting 80HE or 60HE+ with no case opening (app/wooting.mjs): its card
 // on the home page, in <div id="wootingbox">. Self-contained: importing this
 // module mounts it, and it draws itself again when a keyboard is plugged in
 // or out, or when Check again is pressed.
@@ -241,7 +241,10 @@ export function mountWooting(box, env = {}) {
     const gaps = blockingGaps(base);
     const actions = [];
     let state;
-    if (!m.installable) {
+    if (m.offered === false) {
+      state = `${m.why} The way back to stock, if ever needed, is Wootility.`;
+      actions.push([`Install Soul (not offered for this model)`, null]);
+    } else if (!m.installable) {
       state = `${m.why} Install stays off until a Soul build for it is in the program.`;
       actions.push([`Install Soul (not built yet)`, null]);
     } else {

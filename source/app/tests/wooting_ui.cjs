@@ -12,6 +12,9 @@
 //     yet", Install refused, nothing sent.
 //  E. an image built for 0x08000000 (it would sit in Wooting's bootloader):
 //     refused, nothing written; plus the image checks on their own.
+//  F. 60HE+ (31E3:1320, bootloader 2.0, 64-byte reports, no LastBlock) with
+//     the real Soul 60HE+ build: installed, Fn + Backspace and Wootility as
+//     the way back (more in app/tests/wooting60_check.mjs).
 // usage: node wooting_ui.cjs   (app served on 127.0.0.1:$PORT, default 8768)
 const { chromium } = require("playwright");
 const path = require("node:path");
@@ -187,6 +190,41 @@ const mock = ({ opts, imgB64, desktop }) => {
     ok(p.errs.length === 0, "E: no page errors " + JSON.stringify(p.errs));
     await p.close();
   }
+  // F. 60HE+ (bootloader 2.0, 64-byte reports, LastBlock unsupported) with
+  // the real Soul 60HE+ build from app/firmware/wooting
+  {
+    const fs = require("node:fs");
+    const real = fs.readFileSync(path.join(__dirname, "..", W.MODELS[0x1320].firmware.file));
+    const p = await page({ soulIsImage: true, model: "60he+", bootVersion: "2.0", stockVersion: [2, 14, 2] }, { image: real });
+    await p.waitForSelector(card);
+    let c = await text(p, card);
+    ok(/Wooting 60HE\+/.test(c) && /no case opening \(beta\)/.test(c) && /31E3:1320/.test(c) && /Fn \+ Backspace/.test(c), "F: Wooting 60HE+ card, no case opening (beta), Fn + Backspace");
+    await p.click(`${card} >> text=1. Save its details and the way back`);
+    await waitStatus(p, /Saved what the Wooting 60HE\+ reports \(stock firmware 2\.14\.2\)/);
+    await p.waitForSelector(`${card} button:has-text('Install Soul 2.09.1 (no case opening, beta)'):not([disabled])`);
+    await p.click(`${card} >> text=Install Soul 2.09.1 (no case opening, beta)`);
+    await waitStatus(p, /Soul 2\.09\.1 is on the Wooting 60HE\+/);
+    const n = Math.ceil(real.length / 256);
+    const seq = (await fakeLog(p)).filter((l) => /^(to-update|bl:|boot:)/.test(l));
+    const want = ["to-update:0", "bl:0", "bl:1", "bl:9", "bl:6:ffaaffbb", `bl:2:${n.toString(16)}`, "bl:8", "bl:4", "bl:5:1", "boot:soul"];
+    ok(JSON.stringify(seq) === JSON.stringify(want), "F: update mode, unlock, start, blocks, LastBlock (0x66, skipped), CRC-24, then reboot(1): " + seq.join(","));
+    const chk = await p.evaluate(({ n }) => {
+      const f = window.__fake, c = f.chip, o = f.original;
+      for (let i = 0; i < 0x7000; i++) if (c[i] !== o[i]) return "bootloader changed at " + i;
+      for (let i = 0xfd000; i < c.length; i++) if (c[i] !== o[i]) return "Wooting pages changed at " + i;
+      const w = globalThis.__wootWrites;
+      if (Math.min(...w) !== 0x08007000 || w.length !== n || Math.max(...w) + 256 > 0x08040000) return "writes " + w.length + " from " + Math.min(...w).toString(16);
+      return f.log.some((l) => /bad-report-size|refused|overflow|below/.test(l)) ? "bad command" : "ok";
+    }, { n });
+    ok(chk === "ok", "F: blocks only from 0x08007000 to below 0x08040000, four 64-byte reports each, bootloader and Wooting pages untouched: " + chk);
+    await p.waitForFunction(() => /Soul on your Wooting 60HE\+/.test(document.querySelector("#wootingbox").textContent));
+    const back = await p.$eval(`${card} .wootback`, (e) => e.textContent.replace(/\s+/g, " "));
+    ok(/Open Wootility/.test(back) && /Fn \+ Backspace/.test(back), "F: back to stock is Wootility, with Fn + Backspace");
+    await (await p.$("#home")).screenshot({ path: "/tmp/ui-wooting60-done.png" });
+    ok(p.errs.length === 0, "F: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
   // The checks on their own
   {
     const t = (f) => { try { f(); return "passed"; } catch (e) { return e.message; } };
@@ -204,7 +242,8 @@ const mock = ({ opts, imgB64, desktop }) => {
     ok(W.checkImage(W.parseIntelHex(hexOf(0x08008000, soulImage(0x08008000, 0x800))), 0x1400).count === 8, "an Intel HEX file at 0x08008000 is taken (8 blocks)");
     ok(/outside/.test(t(() => W.blockAddress(0x1400, -1, 10))) && /outside/.test(t(() => W.blockAddress(0x1400, 3936, 3937))) && W.blockAddress(0x1400, 0, 1) === 0x08008000, "a block can only land between 0x08008000 and the serial page 0x080FE000");
     ok(/more than the 3936 blocks/.test(t(() => W.checkImage(soulImage(0x08008000, 3937 * 256), 0x1400))), "an image past the serial page is refused");
-    ok(W.blockingGaps(0x1320).some((g) => /no Soul build/.test(g.text)), "the 60HE+ install refuses: no Soul build for its chip yet");
+    ok(W.blockingGaps(0x1320).length === 0 && [0x1310, 0x1230, 0x1340, 0x1410].every((p) => W.blockingGaps(p).some((g) => g.id === "not-offered")),
+      "60HE+: no blocking gap (app/tests/wooting60_check.mjs); 60HE (ARM), Two HE (ARM), 60HE v2, 80HE+: not offered");
     ok(W.blockingGaps(0x1400).length === 0, "no blocking gap left for the 80HE (read-back and stock copy are not possible, and say so)");
     ok(JSON.stringify([...W.stockToUpdate()]) === JSON.stringify([0xd1, 0xda, 2, 0, 0, 0, 0]), "enter update mode is D1 DA 02 with option bits 0 (the key combination stays on)");
   }
