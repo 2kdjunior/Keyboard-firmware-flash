@@ -131,10 +131,9 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await statusIs(page, /Neighbour guard is off in profile 1/);
   await page.check("#nguard");
   await statusIs(page, /Neighbour guard is on in profile 1/);
-  ok(/Not on your keymap yet/.test(await text(page, "#guardbox")), "misclick key not on the keymap yet");
-  await page.click("#mcput");
+  // 2.10: the default Fn layer has the misclick key on Fn + Backspace
   await page.waitForFunction(() => /It is on Bksp \(Fn layer\)/.test(document.querySelector("#mcwhere")?.innerText || ""));
-  ok(true, "misclick key put on Fn + Backspace");
+  ok(!(await page.$("#mcput")), "misclick key on Fn + Backspace out of the box (2.10 Fn layer)");
   await tab(page, "keymap");
   ok(await page.$('[data-kcv="249"]') !== null && await page.$('[data-kcv="248"]') !== null, "keymap picker offers MISCLICK and TOURNAMENT");
   await page.click("#guardbox #mckeymap").catch(() => {});
@@ -157,7 +156,9 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await page.click("#shcheck");
   await page.waitForSelector("#shgo");
   const prev = await text(page, "#shpreview");
-  ok(/Load the share code onto profile 2\?/.test(prev) && /Keymap: 1 key, for example Bksp \(Fn\) → Misclick/.test(prev), "preview says what will change and asks first");
+  // 2.10: every profile has the misclick key on Fn + Backspace out of the
+  // box, so the keymap no longer differs here
+  ok(/Load the share code onto profile 2\?/.test(prev) && !/Keymap:/.test(prev), "preview says what will change and asks first " + JSON.stringify(prev));
   await page.click("#shgo");
   await statusIs(page, /Loaded onto profile 2/);
   await page.fill("#shpaste", code);

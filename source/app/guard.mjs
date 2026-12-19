@@ -42,7 +42,7 @@ export function createGuard(ctx) {
     box.innerHTML = `<div><h4><label class="switch"><input type="checkbox" id="nguard" ${on ? "checked" : ""}> Neighbour guard</label> <span class="chip ${on ? "ok" : ""}">${on ? "on" : "off"} in profile ${ctx.profile + 1}</span></h4>
         <p class="note">While a key is going down hard, the keys right next to it can't fire early. A finger rolling off E no longer fires R at 0.10 mm. A real press on the neighbour still fires: it only has to go a little deeper or faster. On out of the box.</p></div>
       <div><h4>Misclick key</h4>
-        <p class="note">Put <b>MISCLICK</b> on a spare key. When a key fires by mistake in a game, press it: the keyboard makes the key that just fired early a little stricter, at once. It sends nothing to the game, so it works in Tournament mode too.</p>
+        <p class="note">Put <b>MISCLICK</b> on a spare key. When a key fires by mistake in a game, press it: the keyboard makes the key that just fired early a little stricter, at once. It sends nothing to the game. In Tournament mode it does nothing (2.10), so nothing changes in a match.</p>
         <p class="note" id="mcwhere">${where ? `It is on <b>${ctx.keyName(where.k)}</b>${where.l ? ` (${where.l === 1 ? "Fn" : "layer " + where.l} layer)` : ""} in profile ${ctx.profile + 1}.` : "Not on your keymap yet."}</p>
         <div class="row">${where ? "" : bksp >= 0 ? `<button class="small" id="mcput">Put it on Fn + Backspace</button>` : ""}<button class="small" id="mckeymap">Choose a key in Keymap</button></div></div>`;
     $("nguard").addEventListener("change", async (e) => {

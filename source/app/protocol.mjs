@@ -1,6 +1,6 @@
 // Soul 68 HE control app: the keyboard's raw HID protocol (64-byte reports
 // on usage page 0xFFAB). libhmk commands 0-0xF0 plus the Soul commands
-// 0xC0-0xD6 and 0xB0-0xB2 (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
+// 0xC0-0xD6, 0xB0-0xB2 and 0xB5 (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
 // in Node against the pretend keyboard.
 
 export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
@@ -18,6 +18,8 @@ export const CMD = {
   MULTI: 0xD4, TOURNAMENT: 0xD5,
   // 2.08
   KEY_STATS: 0xD6, SET_PROFILE: 0xB0, MISCLICK: 0xB1, NEIGHBOUR: 0xB2,
+  // 2.10
+  LEARN: 0xB5,
 };
 // Tournament mode flags (2.08; 2.07 knows only TM.ON)
 export const TM = { ON: 1, KEEP_SOCD: 2 };
@@ -38,6 +40,13 @@ export const USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
 export const toMm = (units, travelUm) => (units * travelUm) / 255 / 1000;
 export const toUnits = (mm, travelUm) =>
   Math.max(0, Math.min(255, Math.round((mm * 1000 * 255) / travelUm)));
+
+// 0xB5 read / set reply (2.10)
+function learnReply(r) {
+  const n = Math.min(r[6], 8), trim = [];
+  for (let p = 0; p < n; p++) trim.push((r[8 + p] << 24) >> 24);
+  return { on: r[1], locked: r[2], current: r[3], frozen: !!r[4], menu: !!r[5], profiles: n, trim };
+}
 
 export class Keyboard {
   // transport: async (Uint8Array(64)) => Uint8Array(64)
@@ -171,6 +180,19 @@ export class Keyboard {
     return k === 255 ? null : k;
   }
 
+  // 2.10: live learning from the keyboard (lock and trim per profile). Older
+  // firmware refuses 0xB5. on / locked: bit per profile; trim: -4 (looser)
+  // .. +4 (stricter) per profile; frozen: nothing is learned now (locked or
+  // Tournament mode); menu: this build has the keyboard-only controls
+  async learn() { return learnReply(await this.cmd(CMD.LEARN, 0)); }
+  async setLearn(profile, locked, trim) { return learnReply(await this.cmd(CMD.LEARN, 1, profile, locked ? 1 : 0, trim & 255)); }
+  // As the Missed-it key: the last key that should have fired goes one step
+  // looser. Returns { key, step }, or null for none.
+  async missed() {
+    const r = await this.cmd(CMD.LEARN, 2);
+    return r[1] === 255 ? null : { key: r[1], step: r[2] };
+  }
+
   // 2.08: neighbour guard (a key can't fire early while a neighbour is going
   // down hard), per profile. Returns the bit per profile where it is on.
   async neighbourGuard() { return (await this.cmd(CMD.NEIGHBOUR, 0, 0, 0))[1]; }
@@ -291,6 +313,13 @@ export class Keyboard {
 
   async setKey(profile, layer, key, keycode) {
     await this.cmd(CMD.SET_KEYMAP, profile, layer, key, 1, keycode);
+  }
+  // A run of keys from key `offset` on (59 a command)
+  async setKeys(profile, layer, offset, codes) {
+    for (let i = 0; i < codes.length; i += 59) {
+      const part = codes.slice(i, i + 59);
+      await this.cmd(CMD.SET_KEYMAP, profile, layer, offset + i, part.length, part);
+    }
   }
 
   async keyPrint(start) { return !!(await this.cmd(CMD.KEY_PRINT, start ? 1 : 0))[1]; }

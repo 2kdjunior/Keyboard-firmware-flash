@@ -131,5 +131,14 @@ else {
   await kb.resetKeyStats();
   const ks = await kb.keyStats();
   ok(ks.length === 68 && ks.every((k) => k.rest <= 4095 && k.bottom <= 4095 && k.deepest <= 255), "key stats: 68 keys (0xD6)");
+  // 2.10: live learning (0xB5)
+  const ln = await kb.learn();
+  ok(ln.locked === 0 && ln.profiles === 4 && ln.menu && !ln.frozen && ln.trim.every((t) => t === 0), "learn: nothing locked, no trim, keyboard-only controls (0xB5) " + JSON.stringify(ln));
+  const l2 = await kb.setLearn(1, true, -3);
+  ok(l2.locked === 2 && l2.trim[1] === -3 && l2.trim[0] === 0, "learn: profile 2 locked, 3 steps looser");
+  let badTrim = false; try { await kb.setLearn(1, false, 5); } catch { badTrim = true; }
+  ok(badTrim && (await kb.learn()).trim[1] === -3, "learn: trim 5 refused, nothing changed");
+  ok((await kb.setLearn(1, false, 0)).locked === 0, "learn: back to unlocked, no trim");
+  ok((await kb.missed()) === null, "missed it: no key to loosen yet");
 }
 py.stdin.end();

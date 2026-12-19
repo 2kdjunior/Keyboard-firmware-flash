@@ -16,6 +16,7 @@ import { rateFromOptions } from "./polling.mjs";
 export function fakeKeyboard(opts = {}) {
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";
+  const v210 = v209 && opts.fw !== "2.09"; // 2.10: 0xB5 live learning
   const blk = opts.block ? parseBlock(opts.block) : null;
   const a32 = opts.at32 || null;
   const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
@@ -36,6 +37,8 @@ export function fakeKeyboard(opts = {}) {
     lowest: 0, // bit per profile
     tournament: 0, // 2.08: flags (1 on, 2 keep SOCD)
     nguard: 0b1111, // neighbour guard, bit per profile (on out of the box)
+    learn: [...Array(P)].fill(0), // 2.10: per profile, bit 0 locked, bits 4-7 trim (signed)
+    lastNear: 19, // the last key that should have fired (made up: R)
     lastEarly: 18, // the last key that fired early (made up: E)
     statsT0: -1e9, // when the idle measurement started (0xD6 reset)
     learned: [...Array(N)].map((_, k) => ({ speed: 6 + (k % 5 === 0 ? 3 : 0), firm: 38 + (k % 9 === 0 ? 8 : 0), rest: k % 4 })),
@@ -361,6 +364,27 @@ export function fakeKeyboard(opts = {}) {
         st.misclicks[k]++;
         if (out[1] === 255) st.lastEarly = 255;
         r[1] = k;
+        break;
+      }
+      case CMD.LEARN: {
+        if (!v210 || out[1] > 2) return refuse();
+        if (out[1] === 2) {
+          const k = st.lastNear;
+          if (k === 255 || !(st.lowest >> st.profile & 1) || st.learn[st.profile] & 1 || st.tournament & 1) { r[1] = 255; break; }
+          st.lastNear = 255; // marked once
+          const l = st.learned[k];
+          st.learned[k] = { ...l, speed: Math.max(4, l.speed - 1) };
+          r[1] = k; r[2] = st.learned[k].speed;
+          break;
+        }
+        const trim = (out[4] << 24) >> 24;
+        if (out[1] === 1) {
+          if (out[2] >= P || out[3] & ~1 || trim < -4 || trim > 4) return refuse();
+          st.learn[out[2]] = ((trim & 15) << 4) | out[3];
+        }
+        let locked = 0;
+        st.learn.forEach((v, p) => { if (v & 1) locked |= 1 << p; r[8 + p] = ((v << 24) >> 28) & 255; });
+        r.set([st.lowest, locked, st.profile, (locked >> st.profile & 1) | (st.tournament & 1), 1, P, 0], 1);
         break;
       }
       case CMD.NEIGHBOUR:
