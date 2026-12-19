@@ -51,7 +51,7 @@ addStyle("f10-live", `
   #livebox kbd { border:1px solid var(--line, #2a2f3a); border-bottom-width:2px; border-radius:4px; padding:0 5px; font:inherit; font-size:12px; color:var(--text, #e8eaf0); }
   #livebox .lv-cheat { list-style:none; margin:6px 0 8px; padding:0; display:grid; gap:6px; font-size:13px; color:var(--dim, #9aa3b2); }
   #livebox .lv-cheat b { color:var(--text, #e8eaf0); font-weight:600; }
-  #livebox .lv-cheat .where { display:inline-block; min-width:92px; }
+  #livebox .lv-cheat li { display:grid; grid-template-columns:116px 1fr; gap:8px; align-items:baseline; }
 `);
 
 export function createLive(ctx) {
@@ -93,7 +93,7 @@ export function createLive(ctx) {
     const layers = await readLayers().catch(() => []);
     const rows = CONTROLS.map(([code, name, what]) => {
       const w = layers.length ? where(layers, code) : null;
-      return `<li><span class="where">${w || "not on your keymap"}</span> <b>${name}</b>: ${what}</li>`;
+      return `<li><span>${w || "not on your keymap"}</span> <span><b>${name}</b>: ${what}</span></li>`;
     }).join("");
     const plan = layers.length ? planFnControls(ctx.BOARD.defaultKeymap[1] || [], layers) : null;
     const showUndo = undo && undo.kb === ctx.kb && undo.profile === p;
