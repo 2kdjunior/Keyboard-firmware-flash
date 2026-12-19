@@ -67,9 +67,17 @@ int32_t soul_speed_feed(soul_speed_t *s, uint8_t distance, uint32_t now_us) {
   if (dt == 0)
     return 0;
   const int32_t dd = (int32_t)s->d[newest] - (int32_t)s->d[from];
-  // units per ms x16
-  s->last = (int32_t)((int64_t)dd * 16000 / (int64_t)dt);
+  s->last = soul_speed_scale(dd, dt);
   return s->last;
+}
+
+int32_t soul_speed_scale(int32_t dd, uint32_t dt) {
+  // units per ms x16. |dd| <= 255, so dd * 16000 fits in 32 bits, and any
+  // dt above it gives 0 (as the 64-bit division did): one hardware divide
+  // instead of a 64-bit library call for every key in every frame (2.10)
+  if (dt > (uint32_t)INT32_MAX)
+    return 0;
+  return dd * 16000 / (int32_t)dt;
 }
 
 //--------------------------------------------------------------------+
@@ -425,6 +433,11 @@ static void soul_noise_merge(soul_noise_t *z) {
 
 void soul_noise_feed(soul_noise_t *z, uint16_t adc, uint8_t raw, bool pressed,
                      uint32_t now_us) {
+  soul_noise_feed_ex(z, adc, raw, pressed, now_us, true);
+}
+
+void soul_noise_feed_ex(soul_noise_t *z, uint16_t adc, uint8_t raw,
+                        bool pressed, uint32_t now_us, bool sample) {
   const uint16_t ms = (uint16_t)(now_us >> 10);
   const uint16_t settle = (uint16_t)(SOUL_NOISE_SETTLE_US >> 10);
   // The deepest movement that went back to rest without pressing the key
@@ -448,6 +461,8 @@ void soul_noise_feed(soul_noise_t *z, uint16_t adc, uint8_t raw, bool pressed,
     z->p_hi = 0;
     return;
   }
+  if (!sample)
+    return;
   // Settled after the last stroke (about 50 ms, in 1.024 ms ticks)
   if ((uint16_t)(ms - z->busy_ms) < settle || z->n == 0xFFFF)
     return;

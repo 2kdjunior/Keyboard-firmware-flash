@@ -2256,6 +2256,122 @@ static void test_hold_guard(void) {
   CHECK(soul_letgo(255, 240, 4, -200, 0, true), "letgo: held at the bottom, out of the bottom zone");
 }
 
+//--------------------------------------------------------------------+
+// 2.10 speed: less work per key and frame, same results
+//--------------------------------------------------------------------+
+
+// The speed as 2.09 worked it out (64-bit division)
+static int32_t speed_scale_209(int32_t dd, uint32_t dt) {
+  return (int32_t)((int64_t)dd * 16000 / (int64_t)dt);
+}
+
+static void test_210_speed_scale(void) {
+  // Every travel difference a uint8 distance can give, against every dt up
+  // to 65,536 us, then a dense geometric sweep to the top of uint32 and the
+  // edges (the 32-bit product's limit, INT32_MAX and past it)
+  uint64_t n = 0, bad = 0;
+  int32_t bad_dd = 0;
+  uint32_t bad_dt = 0;
+  for (int32_t dd = -255; dd <= 255; dd++) {
+    for (uint32_t dt = 1; dt <= 65536u; dt++) {
+      n++;
+      if (soul_speed_scale(dd, dt) != speed_scale_209(dd, dt)) {
+        bad++;
+        bad_dd = dd;
+        bad_dt = dt;
+      }
+    }
+    for (double x = 65536.0; x < 4294967296.0; x *= 1.0007) {
+      const uint32_t dt = (uint32_t)x;
+      n++;
+      if (soul_speed_scale(dd, dt) != speed_scale_209(dd, dt)) {
+        bad++;
+        bad_dd = dd;
+        bad_dt = dt;
+      }
+    }
+    const uint32_t edges[] = {4079999u, 4080000u, 4080001u, 0x7FFFFFFEu,
+                              0x7FFFFFFFu, 0x80000000u, 0x80000001u,
+                              0xFFFFFFFEu, 0xFFFFFFFFu};
+    for (uint32_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
+      n++;
+      if (soul_speed_scale(dd, edges[i]) != speed_scale_209(dd, edges[i])) {
+        bad++;
+        bad_dd = dd;
+        bad_dt = edges[i];
+      }
+    }
+  }
+  CHECK(bad == 0, "speed: 32-bit differs from 64-bit in %llu of %llu (dd %d dt %u)",
+        (unsigned long long)bad, (unsigned long long)n, (int)bad_dd, bad_dt);
+  CHECK(n > 511u * 65536u, "speed: sweep too small %llu", (unsigned long long)n);
+}
+
+// Noise measured on about one scan in 4, at random scans: the same deepest
+// movement, the same peak-to-peak, the same spread within rounding
+static uint32_t t210_rng = 12345;
+static uint32_t t210_next(void) {
+  t210_rng ^= t210_rng << 13;
+  t210_rng ^= t210_rng >> 17;
+  t210_rng ^= t210_rng << 5;
+  return t210_rng;
+}
+
+static void test_210_noise_sampled(void) {
+  soul_noise_t full, sub, none;
+  soul_noise_reset(&full);
+  soul_noise_reset(&sub);
+  soul_noise_reset(&none);
+  uint32_t t = 1000;
+  for (int i = 0; i < 160000; i++) {
+    t += 650;
+    uint16_t adc;
+    uint8_t raw;
+    bool pressed = false;
+    const int phase = i % 20000;
+    if (phase >= 10000 && phase < 10040) {
+      // a brush (past the idle limit at once) to 21 + i / 20000 and back,
+      // no press
+      const int top = 21 + i / 20000;
+      const int d = phase < 10020 ? 21 + (phase - 10000) * (top - 21) / 19
+                                  : 21 + (10039 - phase) * (top - 21) / 19;
+      raw = (uint8_t)d;
+      adc = (uint16_t)(2000 + d * 8);
+    } else if (phase >= 15000 && phase < 15100) {
+      // a press
+      const int d =
+          24 + (phase < 15050 ? (phase - 15000) * 4 : (15099 - phase) * 4);
+      raw = (uint8_t)d;
+      adc = (uint16_t)(2000 + d * 3);
+      pressed = d >= 40;
+    } else {
+      // idle: 2000 + uniform noise -3..+3, now and then -4 or +4
+      const uint32_t r = t210_next();
+      int e = (int)(r % 7) - 3;
+      if ((r >> 8) % 1000 == 0)
+        e = (r >> 20) & 1 ? 4 : -4;
+      adc = (uint16_t)(2000 + e);
+      raw = (uint8_t)(e > 0 ? e / 2 : 0);
+    }
+    const bool sample = ((t210_next() >> 7) & 3) == 0;
+    soul_noise_feed(&full, adc, raw, pressed, t);
+    soul_noise_feed_ex(&sub, adc, raw, pressed, t, sample);
+    soul_noise_feed_ex(&none, adc, raw, pressed, t, false);
+  }
+  CHECK(sub.deep == full.deep && none.deep == full.deep && full.deep == 28,
+        "noise sampled: deepest %u %u %u", sub.deep, none.deep, full.deep);
+  CHECK(soul_noise_p2p(&sub) == soul_noise_p2p(&full) && soul_noise_p2p(&full) == 8,
+        "noise sampled: peak-to-peak %u against %u", soul_noise_p2p(&sub),
+        soul_noise_p2p(&full));
+  const int sd_full = soul_noise_sd10(&full), sd_sub = soul_noise_sd10(&sub);
+  CHECK(sd_sub >= sd_full - 1 && sd_sub <= sd_full + 1 && sd_full >= 19 && sd_full <= 21,
+        "noise sampled: sd x10 %d against %d", sd_sub, sd_full);
+  CHECK(full.n == 0xFFFF && sub.n > 30000 && sub.n < 40000,
+        "noise sampled: readings %u and %u", full.n, sub.n);
+  CHECK(none.n == 0 && soul_noise_p2p(&none) == 0 && soul_noise_sd10(&none) == 0,
+        "noise sampled: never sampled, nothing measured (%u)", none.n);
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -2311,6 +2427,8 @@ int main(void) {
   test_208_shadow_rules();
   test_208_shadow_bump();
   test_208_noise();
+  test_210_speed_scale();
+  test_210_noise_sampled();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }
