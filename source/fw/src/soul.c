@@ -55,6 +55,108 @@ uint32_t soul_now_us(void) {
   return us;
 }
 
+__attribute__((weak)) bool soul_usb_high_speed(void) { return false; }
+
+//--------------------------------------------------------------------+
+// STATS (0xB3, 2.10): how fast the main loop goes and how long key reports
+// wait, counted over 1 s windows. A few adds per pass; the times come from
+// the microsecond clock. The host wait is taken when the main loop sees the
+// host took the report (TinyUSB's callback), so it reads up to one pass long.
+//--------------------------------------------------------------------+
+
+#if SOUL_STATS
+// The window being counted
+static struct {
+  uint32_t start_ms;
+  uint32_t passes, frames, columns;
+  uint32_t wait_sum, wait_n, wait_max, missed;
+  uint32_t s2r_sum, s2r_n;
+} st_now;
+// The last whole window, as STATS reports it
+static struct {
+  uint32_t passes, frames;
+  uint16_t columns10, wait_avg, wait_max, missed, s2r_avg;
+} st_out;
+// A key changed in this pass (when its column was read); the change the
+// waiting report carries; when the report went into the endpoint
+static bool st_seen, st_pend, st_loaded;
+static uint32_t st_seen_us, st_pend_us, st_load_us;
+
+static uint16_t st_avg(uint32_t sum, uint32_t n) {
+  if (!n)
+    return 0;
+  const uint32_t v = sum / n;
+  return (uint16_t)(v > 0xFFFF ? 0xFFFF : v);
+}
+
+void soul_stats_pass(void) {
+  st_seen = false;
+  st_now.passes++;
+  const uint32_t now = timer_read();
+  if (now - st_now.start_ms < 1000)
+    return;
+  st_out.passes = st_now.passes;
+  st_out.frames = st_now.frames;
+  const uint32_t c10 = st_now.columns * 10 / st_now.passes;
+  st_out.columns10 = (uint16_t)(c10 > 0xFFFF ? 0xFFFF : c10);
+  st_out.wait_avg = st_avg(st_now.wait_sum, st_now.wait_n);
+  st_out.wait_max =
+      (uint16_t)(st_now.wait_max > 0xFFFF ? 0xFFFF : st_now.wait_max);
+  st_out.missed = (uint16_t)(st_now.missed > 0xFFFF ? 0xFFFF : st_now.missed);
+  st_out.s2r_avg = st_avg(st_now.s2r_sum, st_now.s2r_n);
+  memset(&st_now, 0, sizeof(st_now));
+  st_now.start_ms = now;
+}
+
+void soul_stats_columns(uint32_t n) { st_now.columns += n; }
+
+void soul_stats_frame(void) { st_now.frames++; }
+
+void soul_stats_change(uint32_t us) {
+  if (!st_seen) {
+    st_seen = true;
+    st_seen_us = us;
+  }
+}
+
+void soul_stats_kb_waiting(void) {
+  // The oldest change not yet in a report
+  if (st_seen && !st_pend) {
+    st_pend = true;
+    st_pend_us = st_seen_us;
+  }
+}
+
+// Samples over 65 ms (a suspend, a stalled bus) are counted as 65 ms
+static uint32_t st_cap(uint32_t us) { return us > 0xFFFF ? 0xFFFF : us; }
+
+void soul_stats_kb_loaded(void) {
+  const uint32_t now = soul_now_us();
+  if (st_pend) {
+    st_pend = false;
+    st_now.s2r_sum += st_cap(now - st_pend_us);
+    st_now.s2r_n++;
+  }
+  st_loaded = true;
+  st_load_us = now;
+}
+
+void soul_stats_kb_taken(void) {
+  if (!st_loaded)
+    return;
+  st_loaded = false;
+  const uint32_t wait = st_cap(soul_now_us() - st_load_us);
+  st_now.wait_sum += wait;
+  st_now.wait_n++;
+  if (wait > st_now.wait_max)
+    st_now.wait_max = wait;
+  // Waited past 1.5 poll intervals: the host skipped a poll
+  const uint32_t poll_us = soul_usb_high_speed() ? 125 : 1000;
+  if (wait > poll_us * 3 / 2)
+    st_now.missed++;
+}
+#endif
+
 //--------------------------------------------------------------------+
 // Settings
 //--------------------------------------------------------------------+
@@ -240,9 +342,28 @@ static bool soul_shadow_profile_on(void) {
   return soul_settings->shadow[eeconfig->current_profile] == 1;
 }
 
+// Per-key idle noise is sampled on about one scan in SOUL_NOISE_EVERY (a
+// power of 2), a quarter of the keys each frame, which quarter picked at
+// random so a wobble in step with the scan is still seen (2.10: it was 84
+// instructions per key in every frame). Strokes and the deepest movement
+// are followed in every scan.
+#if !defined(SOUL_NOISE_EVERY)
+#define SOUL_NOISE_EVERY 4
+#endif
+_Static_assert((SOUL_NOISE_EVERY & (SOUL_NOISE_EVERY - 1)) == 0,
+               "SOUL_NOISE_EVERY: a power of 2");
+static uint32_t soul_noise_rng = 0x9E3779B9u;
+static uint32_t soul_noise_phase;
+
 void soul_scan_begin(uint32_t now_us) {
   soul_shadow_begin(&soul_shadow, soul_shadow_profile_on() ? soul_nb : NULL,
                     NUM_KEYS, soul_shadow_exempt, now_us);
+  uint32_t x = soul_noise_rng;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  soul_noise_rng = x;
+  soul_noise_phase = x >> 28;
 }
 
 // The last two early fires (Intent Trigger, Ultra Click, Lowest point), for
@@ -262,7 +383,8 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   const intent_state_t *st = &intent_state[key];
   soul_shadow_note(&soul_shadow, key, raw,
                    intent ? st->speed.last : SOUL_SPEED_UNKNOWN);
-  soul_noise_feed(&soul_noise[key], adc, raw, pressed, now_us);
+  soul_noise_feed_ex(&soul_noise[key], adc, raw, pressed, now_us,
+                     ((key + soul_noise_phase) & (SOUL_NOISE_EVERY - 1)) == 0);
   if (!intent)
     return;
   if (pressed && !was_pressed && st->by_intent) {
@@ -1009,6 +1131,7 @@ enum {
   SOUL_CMD_NOISE,      // 0xD6 (2.08)
   SOUL_CMD_MISCLICK = 0xB1, // (2.08)
   SOUL_CMD_SHADOW = 0xB2,   // (2.08)
+  SOUL_CMD_STATS = 0xB3,    // (2.10)
 };
 
 // Switch the active profile (2.08; used by the app's game watcher)
@@ -1239,6 +1362,28 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #endif
     return true;
   }
+#if SOUL_STATS
+  case SOUL_CMD_STATS: {
+    // Read only; the last whole 1 s window (all 0 until the first one ends;
+    // refused on a build without the counters).
+    // out [1..4] main-loop passes per second [5..8] full matrix scans per
+    // second [9..10] columns worked on per pass, average x10 [11..12] host
+    // wait, average us (key report in the endpoint until the host took it)
+    // [13..14] host wait, most us [15..16] reports that waited more than 1.5
+    // poll intervals [17..18] scan to report, average us (the column read
+    // that saw a change until its report went in the endpoint) [19] 1 =
+    // high-speed USB. Little-endian.
+    memcpy(&out[1], &st_out.passes, 4);
+    memcpy(&out[5], &st_out.frames, 4);
+    put16(&out[9], st_out.columns10);
+    put16(&out[11], st_out.wait_avg);
+    put16(&out[13], st_out.wait_max);
+    put16(&out[15], st_out.missed);
+    put16(&out[17], st_out.s2r_avg);
+    out[19] = soul_usb_high_speed() ? 1 : 0;
+    return true;
+  }
+#endif
   case SOUL_CMD_MISCLICK: {
     // in [1] key, or 255 = the last key that fired early in the last 2 s;
     // out [1] key changed (255 = none) [2] what: 0 nothing, 1 Lowest point

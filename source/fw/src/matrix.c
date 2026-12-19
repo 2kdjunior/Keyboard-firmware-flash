@@ -635,6 +635,9 @@ static void matrix_frame_begin(void) {
  * the threshold save
  */
 static void matrix_frame_end(void) {
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
+  soul_stats_frame();
+#endif
 #if defined(MATRIX_COMMON_MODE)
   // Half way to the median each frame, with half of the keys in use or
   // more at rest (a hand on the board is not the supply)
@@ -871,6 +874,10 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
   // filter = filtered + err)
   soul_scan_key(i, (uint16_t)((int32_t)key_matrix[i].adc_filtered + err),
                 raw_distance, was_pressed, intent, now_us);
+#if SOUL_STATS
+  if (key_matrix[i].is_pressed != was_pressed)
+    soul_stats_change(now_us);
+#endif
 #endif
 }
 
@@ -979,6 +986,9 @@ static bool matrix_scan_columns(void) {
 #endif
     for (uint32_t j = col_start[c]; j < col_start[c + 1]; j++)
       matrix_scan_key(col_keys[j], now_us, lowest);
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
+    soul_stats_columns(1);
+#endif
     if (c == col_count - 1u)
       matrix_frame_end();
     col_next = (uint8_t)(c + 1 == col_count ? 0 : c + 1);
@@ -988,6 +998,9 @@ static bool matrix_scan_columns(void) {
 #endif
 
 bool matrix_scan(void) {
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
+  soul_stats_pass();
+#endif
 #if defined(ANALOG_HAS_COLUMN_SEQ)
   if (col_count) {
     if (matrix_scan_columns()) {
@@ -1017,6 +1030,15 @@ bool matrix_scan(void) {
 #endif
   for (uint32_t i = 0; i < NUM_KEYS; i++)
     matrix_scan_key(i, now_us, lowest);
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
+  // A whole frame at once: every column in it (1 for a driver without
+  // columns)
+#if defined(ANALOG_HAS_COLUMN_SEQ)
+  soul_stats_columns(analog_num_columns() ? analog_num_columns() : 1);
+#else
+  soul_stats_columns(1);
+#endif
+#endif
   matrix_frame_end();
   return true;
 }

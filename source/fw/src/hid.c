@@ -20,8 +20,17 @@
 #include "hardware/hardware.h"
 #include "keycodes.h"
 #include "matrix.h"
+#if defined(SOUL_SETTINGS_OFFSET)
+#include "soul.h"
+#endif
 #include "tusb.h"
 #include "usb_descriptors.h"
+
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
+#define HID_STATS(f) f
+#else
+#define HID_STATS(f)
+#endif
 
 // Track how many keys are currently in the 6KRO part of the report
 static uint8_t num_6kro_keys;
@@ -217,6 +226,7 @@ static void hid_send_keyboard_report(void) {
   if (!tud_hid_n_report(USB_ITF_KEYBOARD, 0, &next, sizeof(next)))
     return;
   kb_sent = next;
+  HID_STATS(soul_stats_kb_loaded());
 
   // What still differs from now goes in the next report
   uint8_t now[HID_KB_BITS_BYTES];
@@ -473,6 +483,7 @@ void hid_send_reports(void) {
   }
 
   hid_kb_observe();
+  HID_STATS(if (kb_pending) soul_stats_kb_waiting());
   hid_send_keyboard_report();
 
   hid_pending = true;
@@ -522,10 +533,11 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
 void tud_hid_report_complete_cb(uint8_t instance, const uint8_t *report,
                                 uint16_t len) {
 #if !defined(HID_DISABLED)
-  if (instance == USB_ITF_KEYBOARD)
+  if (instance == USB_ITF_KEYBOARD) {
+    HID_STATS(soul_stats_kb_taken());
     // The host has the last report: the next one goes at once
     hid_send_keyboard_report();
-  else if (instance == USB_ITF_HID) {
+  } else if (instance == USB_ITF_HID) {
     // Start from the next report ID, or from the first when one changed
     // while the endpoint was busy
     if (hid_pending) {
