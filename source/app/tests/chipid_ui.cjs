@@ -39,7 +39,8 @@ function riscvFile() {
   await p.addInitScript(mock);
   await p.goto(`http://127.0.0.1:${PORT}/`);
   await p.waitForFunction(() => document.querySelectorAll(".dev").length >= 4);
-  const cards = await p.$$eval(".dev", (ds) => ds.map((d) => d.textContent.replace(/\s+/g, " ")));
+  const cards = await p.$$eval(".dev:not(#w669card)", (ds) => ds.map((d) => d.textContent.replace(/\s+/g, " ")));
+  ok(/Witmod W669/.test((await p.textContent("#w669card")) || ""), "the W669 case-free box is offered beside the cards (w669_ui.cjs tests it)");
   ok(cards.length === 4, `4 cards: ${cards.length}`);
   ok(cards.some((c) => /Razer Huntsman V3 Pro/.test(c) && /Not possible yet/.test(c) && /never sends Razer keyboards anything/.test(c)), "Razer Huntsman V3 Pro: not possible yet, nothing is ever sent to it");
   ok(cards.some((c) => /SteelSeries Apex Pro TKL \(2023\)/.test(c) && /SteelSeries GG's own updater/.test(c) && /closer look/.test(c)), "SteelSeries Apex Pro TKL 2023: maybe through SteelSeries GG's updater");

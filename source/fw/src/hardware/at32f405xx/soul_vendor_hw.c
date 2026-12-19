@@ -1,6 +1,6 @@
 /*
  * Soul AT32 behind a keyboard maker's own updater (MadLions V2, RongYuan,
- * NuPhy): start-up, safety net and the way back. See include/soul_vendor.h.
+ * NuPhy, Witmod W669): start-up, safety net and the way back. See include/soul_vendor.h.
  *
  * Order at every start:
  *  1. Reset_Handler (ours, replaces the startup file's): interrupts off, the
@@ -61,6 +61,33 @@ __attribute__((section(".vendor_header"), used)) const char soul_ry_header[17] =
     "AT32F405 8KMKB  ";
 #endif
 
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_W669
+// Witmod's bootloader starts the app only with this header (include/
+// soul_vendor.h). The info block here is the WIN 68 HE's (SI2828HEARGB,
+// stock V3.14.30, as levifrsn63/win68he-re reads it): the Soul HE program
+// replaces it with the one from the owner's own stock file before writing,
+// so the boot keys are that keyboard's own.
+__attribute__((section(".w669_header"), used))
+const soul_w669_header_t soul_w669_header = {
+    .magic = SOUL_W669_HEADER_MAGIC,
+    .info = (const soul_w669_info_t *)(SOUL_W669_HEADER_ADDR +
+                                       SOUL_W669_INFO_OFFSET),
+    .pad = {0},
+    .info_block =
+        {
+            .id = "SOUL,W669,01,KB,SI,SI2828HEARGB",
+            .magic = SOUL_W669_INFO_MAGIC,
+            .flags = 0x4A080006u,
+            .threshold = 225u,
+            .reserved = 0,
+            .unpopulated = {0xC1, 0xD1, 0xC1, 0xE1, 0xE1, 0xC1, 0xE1, 0xE1,
+                            0xC1, 0xC1, 0xC1, 0xC1, 0xD9, 0xC1, 0xC1, 0xFF},
+            .boot_keys = {0x00, 0x00, 0x08, 0x00, 0x10, 0x08, 0x00, 0x00,
+                          0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+        },
+};
+#endif
+
 //--------------------------------------------------------------------+
 // Leaving
 //--------------------------------------------------------------------+
@@ -108,6 +135,24 @@ static bool soul_ry_set_mailbox(void) {
     flash_word_program(SOUL_RY_MAILBOX_ADDR, SOUL_RY_MAILBOX);
   flash_lock();
   return *box == SOUL_RY_MAILBOX;
+}
+#endif
+
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_W669
+// Erase the header sector (0x08010000, nothing else lives in it): Witmod's
+// bootloader then stays in update mode (2E3C:2F00) at the next start. The
+// sector holds no code, so this runs from flash. If the erase fails, the
+// keys of the boot mask held at plug-in still get there.
+static void soul_w669_invalidate(void) {
+  const volatile uint32_t *h = (const volatile uint32_t *)SOUL_W669_HEADER_ADDR;
+  if (h[0] == 0xFFFFFFFFu && h[1] == 0xFFFFFFFFu)
+    return;
+  WDT->cmd = WDT_CMD_RELOAD;
+  flash_unlock();
+  flash_flag_clear(FLASH_PRGMERR_FLAG | FLASH_EPPERR_FLAG | FLASH_ODF_FLAG);
+  flash_sector_erase(SOUL_W669_HEADER_ADDR);
+  flash_lock();
+  WDT->cmd = WDT_CMD_RELOAD;
 }
 #endif
 
@@ -287,6 +332,9 @@ __attribute__((noreturn)) static void soul_leave_now(uint32_t request,
   // The chip's own recovery mode talks on the full-speed pins, which the
   // Air75 HE does not wire to its USB-C socket: NuPhy's updater instead
   request = SOUL_REQUEST_UPDATER;
+#elif SOUL_AT32_VENDOR == SOUL_VENDOR_W669
+  // The same on the W669 (USB-C on PB14 / PB15): Witmod's updater instead
+  request = SOUL_REQUEST_UPDATER;
 #endif
   if (request == SOUL_REQUEST_ROM) {
     // The next start (before the watchdog) jumps to the chip's own updater
@@ -299,6 +347,8 @@ __attribute__((noreturn)) static void soul_leave_now(uint32_t request,
       soul_ry_erase_header_and_reset();
 #elif SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
     soul_nuphy_arm();
+#elif SOUL_AT32_VENDOR == SOUL_VENDOR_W669
+    soul_w669_invalidate();
 #endif
   }
   __DSB();
@@ -462,7 +512,7 @@ void soul_vendor_start(void) {
                            &soul_usb_taken);
   soul_rescue_store(&soul_rescue);
 
-#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY || SOUL_AT32_VENDOR == SOUL_VENDOR_W669
   // Never asked for here (soul_leave_now), and not wired on this board
   if (action == SOUL_RESCUE_ROM)
     soul_leave_now(SOUL_REQUEST_UPDATER, true);
@@ -531,7 +581,7 @@ bool soul_vendor_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // in [1] 0 = the maker's updater, keep Soul's settings; 1 = the same
     // after erasing them (going back to the stock firmware). No reply: the
     // keyboard leaves USB and comes back as the updater.
-#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY || SOUL_AT32_VENDOR == SOUL_VENDOR_W669
     if (in[1] > 1)
       return false; // 2 (the chip's recovery mode) is not wired on this board
 #else
