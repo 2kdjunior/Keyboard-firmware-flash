@@ -848,6 +848,9 @@
     "at32_universal": true,
     "ldscript": "at32f405-soul.ld",
     "flash_kb": 128,
+    "defines": {
+      "SOUL_REBOUND": "0"
+    },
     "note": "Any AT32F405 Hall effect keyboard. Nothing about the board is compiled in: the wiring block (include/soul_at32.h) is written on the keyboard by the Soul HE key finder. Installed through the chip's own ROM recovery mode (2E3C:DF11) at 0x08000000, uses only the first 128 KB so it fits 128 KB and 256 KB parts. The placeholder analog input, layout and keymap here never reach a keyboard."
   }
 }

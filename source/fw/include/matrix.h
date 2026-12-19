@@ -248,6 +248,17 @@ bool matrix_scan(void);
  */
 void matrix_disable_rapid_trigger(uint8_t key, bool disable);
 
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+/**
+ * @brief "Check my keys" (2.10): for MATRIX_BOTTOM_CAPTURE_MS from now each
+ * key's bottom-out value is its deepest settled reading, lower than before or
+ * higher (within 60-200 % of its travel now), saved like a learned one
+ *
+ * @return None
+ */
+void matrix_bottom_capture_start(void);
+#endif
+
 #if defined(BOOTMAGIC_KEY)
 /**
  * @brief Bootmagic Lite: enter the bootloader if `BOOTMAGIC_KEY` is held

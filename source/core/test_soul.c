@@ -2256,6 +2256,232 @@ static void test_hold_guard(void) {
   CHECK(soul_letgo(255, 240, 4, -200, 0, true), "letgo: held at the bottom, out of the bottom zone");
 }
 
+// 2.10 release-rebound guard: a fast let-go bounces off the top of the
+// housing (a half-sine of 0.11-0.30 mm for 1.5-3 ms, then a smaller second
+// bounce; research/swarm-2026-12-19/features-new-sim/rebound4.c). With the
+// point at 0.1 mm that bounce was a second press. Now: no ghost press, a
+// real re-tap 10 ms later fires at 0.1 mm, a first press is not delayed
+static double rb_trace(double t_ms, double amp, double per_ms, double v) {
+  if (t_ms < 10)
+    return 255 * t_ms / 10; // press 10 ms
+  if (t_ms < 40)
+    return 255; // hold 30 ms (a tap)
+  const double rel = 255.0 / v;
+  if (t_ms < 40 + rel)
+    return 255 - v * (t_ms - 40);
+  const double tb = t_ms - 40 - rel; // after the top-out
+  if (tb < per_ms)
+    return amp * __builtin_sin(3.14159265 * tb / per_ms);
+  if (tb < 2 * per_ms)
+    return 0;
+  if (tb < 3 * per_ms)
+    return 0.4 * amp * __builtin_sin(3.14159265 * (tb - 2 * per_ms) / per_ms);
+  return 0;
+}
+
+static int rb_run(uint8_t flags, uint8_t ap, uint8_t rt, bool cont, double amp,
+                  double per_ms, double v, double retap_ms, int *retap_at,
+                  int *peak) {
+  intent_state_t st;
+  memset(&st, 0, sizeof st);
+  soul_key_t k = SOUL_KEY_DEFAULT;
+  k.flags = flags;
+  int presses = 0;
+  bool was = false;
+  const double top_ms = 40 + 255.0 / v;
+  *retap_at = -1;
+  *peak = 0;
+  for (uint32_t t = 0; t < 120000; t += 645) {
+    const double ms = t / 1000.0;
+    double x = rb_trace(ms, amp, per_ms, v);
+    if (retap_ms > 0 && ms >= top_ms + retap_ms)
+      x = (ms - top_ms - retap_ms) * 6.4; // a re-tap, 0.1 mm/ms
+    if (x > 255)
+      x = 255;
+    const uint8_t d = (uint8_t)(x < 0 ? 0 : x + 0.5);
+    if (ms > top_ms && (retap_ms <= 0 || ms < top_ms + retap_ms) && d > *peak)
+      *peak = d;
+    const bool p = intent_step_cfm(&st, &k, ap, rt, rt, cont, d, d, t + 1000,
+                                   false, INTENT_CONFIRM_US);
+    if (p && !was) {
+      presses++;
+      if (presses == 2)
+        *retap_at = d;
+    }
+    was = p;
+  }
+  return presses;
+}
+
+static void test_210_rebound(void) {
+  CHECK(SOUL_REBOUND_POINT == 20, "rebound: past 0.3 mm = 20 units (%d)", SOUL_REBOUND_POINT);
+  // soul_rebound_need itself: the time counts from the lowest point
+  soul_rebound_t r = {0};
+  CHECK(soul_rebound_need(&r, 30, 0) == 0, "rebound: not armed, no limit");
+  soul_rebound_arm(&r, 5, 1000);
+  CHECK(soul_rebound_need(&r, 3, 2000) == SOUL_REBOUND_POINT, "rebound: armed");
+  CHECK(soul_rebound_need(&r, 10, 9500) == SOUL_REBOUND_POINT, "rebound: 7.5 ms after the low point");
+  CHECK(soul_rebound_need(&r, 10, 10000) == 0 && !r.armed, "rebound: 8 ms after the low point, over");
+  CHECK(soul_rebound_need(&r, 0, 10100) == 0, "rebound: stays off");
+
+  const uint8_t AP = 6; // 0.1 mm
+  const struct { uint8_t flags, rt; bool cont; const char *name; } modes[] = {
+      {SOUL_KEY_INTENT, 6, true, "Intent + RT 0.1 Continuous"},
+      {SOUL_KEY_INTENT, 6, false, "Intent + RT 0.1"},
+      {SOUL_KEY_INTENT | SOUL_KEY_ULTRA, 6, true, "Ultra Click + RT Continuous"},
+      {SOUL_KEY_INTENT, 0, true, "Intent, no RT"},
+  };
+  const double amps[] = {7, 9, 12, 16, 19}; // 0.11 0.14 0.19 0.25 0.30 mm
+  const double pers[] = {1.5, 3.0};
+  const double vs[] = {0.25 * 64, 0.6 * 64};
+  int ghosts = 0, crossed = 0, runs = 0;
+  for (unsigned m = 0; m < sizeof modes / sizeof modes[0]; m++)
+    for (unsigned a = 0; a < 5; a++)
+      for (unsigned p = 0; p < 2; p++)
+        for (unsigned v = 0; v < 2; v++) {
+          int at, peak;
+          const int n = rb_run(modes[m].flags, AP, modes[m].rt, modes[m].cont,
+                               amps[a], pers[p], vs[v], 0, &at, &peak);
+          runs++;
+          crossed += peak >= AP;
+          if (n != 1) {
+            ghosts++;
+            printf("  rebound ghost: %s, %.2f mm for %.1f ms, release %.2f mm/ms: %d presses\n",
+                   modes[m].name, amps[a] / 64, pers[p], vs[v] / 64, n);
+          }
+        }
+  CHECK(ghosts == 0, "rebound: %d of %d bounces after a fast release pressed again", ghosts, runs);
+  CHECK(crossed == runs, "rebound: every bounce went past the 0.1 mm point (%d of %d)", crossed, runs);
+  // A real re-tap 10 ms after the top-out (after the same bounce) fires at
+  // the point as before; one 4 ms after waits for 0.3 mm
+  for (unsigned m = 0; m < sizeof modes / sizeof modes[0]; m++) {
+    int at, peak;
+    int n = rb_run(modes[m].flags, AP, modes[m].rt, modes[m].cont, 16, 1.5, 0.6 * 64, 10, &at, &peak);
+    CHECK(n == 2 && at >= AP && at < AP + 5, "rebound: %s re-tap 10 ms later fired at %d (%d presses)",
+          modes[m].name, at, n);
+    n = rb_run(modes[m].flags, AP, modes[m].rt, modes[m].cont, 0, 1.5, 0.6 * 64, 4, &at, &peak);
+    CHECK(n == 2 && at >= SOUL_REBOUND_POINT, "rebound: %s re-tap 4 ms later waits for 0.3 mm (at %d)",
+          modes[m].name, at);
+  }
+  // A first press is never delayed: 0.1 mm fires at 0.1 mm
+  sim_t s;
+  sim_init(&s, AP);
+  s.rt_down = s.rt_up = 6;
+  sim_move(&s, 100, 20);
+  CHECK(s.fired_at >= AP && s.fired_at <= AP + 2, "rebound: first press at %d", s.fired_at);
+  // A Rapid Trigger re-press from mid-travel is not delayed: let go at 0.6
+  // mm, pressed again 2 ms later
+  sim_init(&s, AP);
+  s.rt_down = s.rt_up = 6;
+  sim_move(&s, 100, 10);
+  sim_move(&s, 40, 2);
+  CHECK(!s.st.pressed, "rebound: RT let go mid-travel");
+  s.fired_at = -1;
+  sim_move(&s, 60, 2);
+  CHECK(s.st.pressed, "rebound: RT re-press from mid-travel not held back");
+}
+
+// 2.10 Rapid Trigger noise guard: a key let go by Rapid Trigger and then
+// held mid-travel (0.3 mm) with the sensor's noise and a small finger
+// tremor. Each noise wobble of more than RT 4 re-pressed it and the next let
+// it go (a fresh press each time, so the hold guard never starts). With a
+// guard of 5 ADC counts: no flips (sensors-sim/rt.c: 23/min, 573/min with
+// a 0.01 mm tremor; 0 with 5-6 counts)
+static uint64_t rtg_s = 88172645463325252ULL;
+static double rtg_gauss(void) {
+  double u, v;
+  rtg_s ^= rtg_s << 13; rtg_s ^= rtg_s >> 7; rtg_s ^= rtg_s << 17;
+  u = (double)(rtg_s >> 11) * (1.0 / 9007199254740992.0);
+  rtg_s ^= rtg_s << 13; rtg_s ^= rtg_s >> 7; rtg_s ^= rtg_s << 17;
+  v = (double)(rtg_s >> 11) * (1.0 / 9007199254740992.0);
+  if (u < 1e-300)
+    u = 1e-300;
+  return __builtin_sqrt(-2 * __builtin_log(u)) * __builtin_cos(6.283185307 * v);
+}
+
+static int rtg_run(uint8_t guard, double tremor_counts, double secs, double sigma) {
+  intent_state_t st;
+  memset(&st, 0, sizeof st);
+  soul_key_t k = SOUL_KEY_DEFAULT;
+  rtg_s = 88172645463325252ULL; // the same noise with and without the guard
+  // About 1.3 units per count near the top (span 740), rest at 2000; held
+  // at 0.3 mm (15 counts)
+  const double rest = 2000, hold = 15;
+  double acc = rest;
+  int flips = 0;
+  bool was = false;
+  uint32_t t = 1000;
+  const int n = (int)(secs * 1550);
+  for (int i = 0; i < n + 200; i++) {
+    t += 645;
+    double pos;
+    if (i < 20)
+      pos = 25.0 * i / 20; // press to 25
+    else if (i < 100)
+      pos = 25;
+    else if (i < 110)
+      pos = 25 - (25 - hold) * (i - 100) / 10.0; // let go by Rapid Trigger
+    else
+      pos = hold + tremor_counts * __builtin_sin(6.283185307 * 9.0 * i / 1550);
+    double raw = 0;
+    for (int j = 0; j < 3; j++)
+      raw += (double)(long)(rest + pos + sigma * rtg_gauss() + 0.5);
+    raw = (double)(long)(raw / 3 + 0.5);
+    acc += (raw - acc) / 2;
+    const uint16_t f = (uint16_t)(acc + 0.5);
+    const uint8_t d = (uint8_t)(f > rest ? (f - rest) * 13 / 10 : 0);
+    st.adc = f;
+    st.rt_guard = guard;
+    const bool p = intent_step_cfm(&st, &k, 6, 4, 4, false, d, d, t, false, INTENT_CONFIRM_US);
+    if (i >= 200 && p != was)
+      flips++;
+    was = p;
+  }
+  return flips;
+}
+
+static void test_210_rt_guard(void) {
+  // A quiet key (1.2 counts per sample, as the MAD60 measured) and a noisy
+  // one (2.0), with and without a 0.01 mm finger tremor (0.5 counts, 9 Hz).
+  // The guard the firmware uses: 5 counts, or twice the key's gate (5.5
+  // sigma of the filtered reading) when that is more: 8 on the noisy key
+  const int q0 = rtg_run(0, 0, 60, 1.2), q5 = rtg_run(5, 0, 60, 1.2);
+  const int qt0 = rtg_run(0, 0.5, 60, 1.2), qt5 = rtg_run(5, 0.5, 60, 1.2);
+  const int n0 = rtg_run(0, 0, 60, 2.0), n8 = rtg_run(8, 0, 60, 2.0);
+  const int nt0 = rtg_run(0, 0.5, 60, 2.0), nt8 = rtg_run(8, 0.5, 60, 2.0);
+  const int big0 = rtg_run(0, 1.0, 60, 1.2), big5 = rtg_run(5, 1.0, 60, 1.2);
+  printf("2.10 RT guard: let go to 0.3 mm and held there, RT 4 (0.06 mm), flips per minute without -> with "
+         "the guard: quiet key %d -> %d, + 0.01 mm tremor %d -> %d; noisy key %d -> %d, + tremor %d -> %d; "
+         "quiet key + 0.02 mm tremor %d -> %d\n", q0, q5, qt0, qt5, n0, n8, nt0, nt8, big0, big5);
+  CHECK(n0 + nt0 > 20, "RT guard: without it noise and tremor flip the noisy key (%d %d)", n0, nt0);
+  CHECK(q5 + qt5 + n8 + nt8 == 0, "RT guard: no flips with it (%d %d %d %d)", q5, qt5, n8, nt8);
+  CHECK(big5 * 5 <= big0, "RT guard: a 0.02 mm tremor mostly stopped (%d -> %d)", big0, big5);
+  // A real lift and re-press still work with the guard: RT 4 near the top
+  // is 4 counts, so the guard (5) decides; deeper a count is less than a
+  // unit and Rapid Trigger decides as before
+  intent_state_t st;
+  memset(&st, 0, sizeof st);
+  soul_key_t k = SOUL_KEY_DEFAULT;
+  uint32_t t = 1000;
+  int letgo = -1, repress = -1;
+  bool was = false;
+  for (int i = 0; i <= 80; i++) { // down to 40, up to 20, down to 40
+    const int d = i <= 40 ? i : i <= 60 ? 80 - i : i - 40;
+    t += 645;
+    st.adc = (uint16_t)(2000 + d);
+    st.rt_guard = 5;
+    const bool p = intent_step_cfm(&st, &k, 6, 4, 4, false, (uint8_t)d, (uint8_t)d, t, false,
+                                   INTENT_CONFIRM_US);
+    if (was && !p && letgo < 0)
+      letgo = d;
+    if (!was && p && i > 40 && repress < 0)
+      repress = d;
+    was = p;
+  }
+  CHECK(letgo == 35 && repress == 25, "RT guard: let-go at %d (40 - 5), re-press at %d (20 + 5)",
+        letgo, repress);
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -2311,6 +2537,8 @@ int main(void) {
   test_208_shadow_rules();
   test_208_shadow_bump();
   test_208_noise();
+  test_210_rebound();
+  test_210_rt_guard();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }
