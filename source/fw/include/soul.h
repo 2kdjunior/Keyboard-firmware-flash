@@ -110,6 +110,10 @@ uint8_t soul_tournament_flags(void);
 // Refused (false) for unknown bits
 bool soul_tournament_set_flags(uint8_t flags);
 bool soul_tournament_set(bool on);
+// Profiles that turn Tournament mode on while they are active (2.10, bit per
+// profile); set refuses bits past the last profile
+uint8_t soul_tournament_profiles(void);
+bool soul_tournament_set_profiles(uint8_t bits);
 // Once per scan, after every key: saves what Lowest point mode learned once
 // the keyboard has been still for a while (`active` = a key is moving)
 void soul_lp_task(uint32_t now_us, bool active);
