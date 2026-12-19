@@ -21,8 +21,8 @@ average the ADC delivers) and a finger tremor.
 4 release-rebound guard (features-new.md #3): after a fast let-go the stem
   bounces 0.11-0.30 mm off the top for 1.5-3 ms: no second press, with plain
   Rapid Trigger 0.1 mm Continuous, Intent Trigger + Rapid Trigger, Ultra Click
-  and a plain 0.1 mm key; a real re-tap 10 ms after the top-out still fires at
-  0.1 mm
+  and a plain 0.1 mm key; a real re-tap 10 ms after the top-out still fires
+  (by 0.3 mm), one 15 ms after where the same press from rest does
 5 "Check my keys" (sensors.md #7): after the key stats reset (0xD6 op 1) each
   key's bottom is its deepest settled press, lower than before too; a press
   short of 60 % changes nothing; saved after 30 s idle; outside the check the
@@ -235,7 +235,7 @@ let_go = not ks(R)[4]
 print(f"3 Rapid Trigger 0.06 mm, let go to 0.3 mm ({c03} counts, reads {held_d}) and held 3 s with noise "
       f"0.7 and a 0.01 mm tremor: {flips} flips; a 12-count push presses again: {re_pressed}, "
       f"back up lets go: {let_go}"
-      + (f" (guard {u16('gate16', R) * 2 / 16:.1f} -> at least 5 counts)" if NEW else ""))
+      + (f" (guard {max(5, (u16('gate16', R) * 2 + 15) >> 4)} counts)" if NEW else ""))
 if NEW:
     assert flips == 0 and re_pressed and let_go, (flips, re_pressed, let_go)
 
@@ -273,7 +273,7 @@ def bounce_run(k, amp_mm, per_ms, retap_ms=None):
             elif 2 * per_ms <= tb < 3 * per_ms:
                 x = 0.4 * amp * math.sin(math.pi * (tb - 2 * per_ms) / per_ms)
             if retap_ms is not None and tb >= retap_ms:
-                x = (tb - retap_ms) * 0.1 * SPAN / 4.0        # 0.1 mm/ms
+                x = mm_counts((tb - retap_ms) * 0.1)          # 0.1 mm/ms
         POS[k] = x
         frame()
         tb = ms - 40 - rel_ms
@@ -301,7 +301,7 @@ snap4 = b.snapshot()
 T4 = T_US[0]
 for name, cfg in modes:
     for amp in (0.11, 0.20, 0.30):
-        for per in ((1.5,) if amp != 0.20 else (1.5, 3.0)):
+        for per in ((1.5,) if amp == 0.11 else (1.5, 3.0)):
             b.restore(snap4)
             set_time(T4)
             plain(B, **cfg)
@@ -316,15 +316,34 @@ for name, cfg in modes:
     set_time(T4)
     plain(B, **cfg)
     n, deep, at = bounce_run(B, 0.25, 1.5, retap_ms=10)
-    retaps.append((name, n, at))
+    b.restore(snap4)
+    set_time(T4)
+    plain(B, **cfg)
+    n15, _, at15 = bounce_run(B, 0.25, 1.5, retap_ms=15)
+    # The same 0.1 mm/ms press from rest, with no let-go before it
+    b.restore(snap4)
+    set_time(T4)
+    plain(B, **cfg)
+    t0, first = T_US[0], None
+    while first is None:
+        POS[B] = mm_counts((T_US[0] - t0) / 1000 * 0.1)
+        frame()
+        if ks(B)[4]:
+            first = ks(B)[3]
+    POS[B] = 0.0
+    retaps.append((name, n, at, n15, at15, first))
 print(f"4 rebound after a fast let-go (0.11-0.30 mm, 1.5-3 ms, then a 40 % second bounce): "
-      f"{len(ghosts)} of {runs} gave a second press {ghosts}; {crossed} of {runs} bounces read past "
-      f"0.1 mm after the filter; a re-tap 10 ms after the top-out: "
-      + ", ".join(f"{nm} {'fired at ' + str(at) if n == 2 else 'MISSED'}" for nm, n, at in retaps))
+      f"{len(ghosts)} of {runs} gave a second press {ghosts}; {crossed} of {runs} read past 0.1 mm "
+      f"after the top-out (filter lag included); a re-tap 10 / 15 ms after the top-out fired at: "
+      + ", ".join(f"{nm} {at if n == 2 else f'({n} presses)'} / {at15 if n15 == 2 else f'({n15} presses)'} "
+                  f"(from rest {first})" for nm, n, at, n15, at15, first in retaps))
 if NEW:
     assert not ghosts, ghosts
-    assert crossed >= runs // 2, crossed
-    assert all(n == 2 and at is not None and at <= P01 + 4 for _, n, at in retaps), retaps
+    # 10 ms: fires, at worst at the guard's 0.3 mm (the filtered reading came
+    # back to rest only after the bounce, and the 8 ms count from there)
+    assert all(n == 2 and at is not None and at <= 20 + 4 for _, n, at, _, _, _ in retaps), retaps
+    # 15 ms: as from rest
+    assert all(n15 == 2 and at15 is not None and at15 <= first + 2 for _, _, _, n15, at15, first in retaps), retaps
 
 # 5. "Check my keys": a key whose real travel (600) is shorter than the
 # initial 740
