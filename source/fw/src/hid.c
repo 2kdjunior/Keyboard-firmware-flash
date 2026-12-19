@@ -130,7 +130,23 @@ bool hid_shift_held(void) { return kb_report.modifiers & HID_MOD_SHIFT; }
  * @return Keycode to use
  */
 static uint8_t hid_mac_swap(uint8_t keycode) {
-  if (!eeconfig->options.mac_mode_enabled)
+#if defined(SOUL_LEAN)
+  const bool mac = eeconfig->options.mac_mode_enabled;
+#else
+  static bool mac;
+  if (eeconfig->options.mac_mode_enabled != mac) {
+    // Mac mode changed, perhaps with Alt or GUI held: what is held becomes
+    // what it is now, so its release takes out the right bit (2.10: the
+    // release took out the other one and Alt or GUI stayed down)
+    mac = eeconfig->options.mac_mode_enabled;
+    const uint8_t m = kb_report.modifiers;
+    kb_report.modifiers =
+        (uint8_t)((m & 0x33) | (m & 0x44) << 1 | (m & 0x88) >> 1);
+    if (eeconfig->options.gui_lock_enabled)
+      kb_report.modifiers &= (uint8_t)~HID_MOD_GUI;
+  }
+#endif
+  if (!mac)
     return keycode;
   switch (keycode) {
   case KC_LEFT_ALT:
@@ -518,6 +534,24 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
     // The keyboard report has no report ID: one byte of LED bits
     led_state = buffer[0];
 }
+
+#if !defined(HID_DISABLED)
+/**
+ * @brief The host has configured the keyboard: after a plug-in, an unplug, a
+ * bus reset or a hub glitch (TinyUSB reports no unmount for a bus reset, but
+ * the host always configures the keyboard again). Either way it has forgotten
+ * every key: what it was sent no longer counts, so keys still held go out
+ * again in the first report (2.10: a key held through a bus reset was never
+ * sent again until it was pressed again)
+ */
+void tud_mount_cb(void) {
+  memset(&kb_sent, 0, sizeof(kb_sent));
+  memset(kb_seen, 0, sizeof(kb_seen));
+  memset(kb_flips, 0, sizeof(kb_flips));
+  // Every key held now differs from nothing: the next report has them all
+  hid_kb_observe();
+}
+#endif
 
 void tud_hid_report_complete_cb(uint8_t instance, const uint8_t *report,
                                 uint16_t len) {

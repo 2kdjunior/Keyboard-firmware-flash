@@ -33,6 +33,29 @@
 // No key pressed for this long counts as idle for a settings clean-up (the
 // erase stops the keyboard for 1-2 s: never in a pause between two fights)
 #define MAIN_SETTINGS_IDLE_MS 30000
+// A full settings log is never cleaned up while a key is pressed or this
+// soon after one was (2.10): the writes wait in the cache
+#define MAIN_SETTINGS_BUSY_MS 3000
+
+// When a key was last seen pressed
+static uint32_t last_pressed_ms;
+
+static bool main_key_pressed(void) {
+  bool pressed = false;
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    pressed |= key_matrix[i].is_pressed;
+  if (pressed)
+    last_pressed_ms = timer_read();
+  return pressed;
+}
+
+#if !defined(SOUL_LEAN)
+bool wear_leveling_busy(void) {
+  return !tud_suspended() &&
+         (main_key_pressed() ||
+          timer_elapsed(last_pressed_ms) < MAIN_SETTINGS_BUSY_MS);
+}
+#endif
 
 /**
  * @brief Let the wear leveling clean up (consolidate) its flash when nobody
@@ -42,12 +65,7 @@
  * @return None
  */
 __attribute__((noinline)) void main_settings_task(void) {
-  static uint32_t last_pressed_ms;
-  bool pressed = false;
-  for (uint32_t i = 0; i < NUM_KEYS; i++)
-    pressed |= key_matrix[i].is_pressed;
-  if (pressed)
-    last_pressed_ms = timer_read();
+  const bool pressed = main_key_pressed();
   wear_leveling_task(tud_suspended() ||
                      (tud_mounted() && !pressed &&
                       timer_elapsed(last_pressed_ms) >= MAIN_SETTINGS_IDLE_MS));

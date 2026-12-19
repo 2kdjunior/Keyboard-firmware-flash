@@ -123,6 +123,13 @@
 #define MATRIX_REST_TRACK_MARGIN 2
 #endif
 
+#if !defined(MATRIX_REST_ACTIVE_HOLD_WINDOWS)
+// Rest tracking does not move a key's rest up while the key is in a Rapid
+// Trigger / Intent Trigger press state, for at most this many tracking
+// windows after its last press (250 x 100 ms = 25 s)
+#define MATRIX_REST_ACTIVE_HOLD_WINDOWS 250
+#endif
+
 #if !defined(MATRIX_REST_TRACK_UP_LIMIT)
 // How far (ADC counts) the rest value may move up from its boot value; a
 // finger resting on a key must not become its rest

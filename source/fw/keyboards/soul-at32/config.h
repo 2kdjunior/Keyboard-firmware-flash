@@ -20,6 +20,11 @@
 #pragma once
 
 #define SOUL_AT32_UNIVERSAL 1
+// Short of flash (86 KB): the 2.10 extras that cost the most are left out
+// (writes waiting in RAM while playing, the Lowest point save spread over
+// scans, rest tracking paused under a hovering finger, the Mac mode release
+// fix). The chatter, shallow-hold and USB re-send fixes stay in.
+#define SOUL_LEAN 1
 #include "soul_at32.h"
 
 // The USB port is chosen at power-up (board.c): the build has the high-speed

@@ -75,6 +75,15 @@ static uint16_t window_max[NUM_KEYS];
 static bitmap_t window_pressed[] = MAKE_BITMAP(NUM_KEYS);
 // Rest tracking windows in a row a key has been still
 static uint8_t still_windows[NUM_KEYS];
+// Keys in a Rapid Trigger / Intent Trigger press state (down, or let go and
+// not back at the top yet) at some point of the current window, and the
+// windows since each key was last pressed (up to 255)
+// (SOUL_LEAN, a build short of flash: left out)
+#if !defined(SOUL_LEAN)
+#define MATRIX_REST_PAUSE 1
+static bitmap_t window_active[] = MAKE_BITMAP(NUM_KEYS);
+static uint8_t windows_since_press[NUM_KEYS];
+#endif
 // Frames in a row a key has read settled past its bottom-out value
 static uint8_t bottom_settle[NUM_KEYS];
 // Keys whose bottom-out value has grown since the boot calibration
@@ -392,6 +401,12 @@ static void matrix_track_rest(uint32_t key) {
   if (lo > hi)
     // No frame in this window
     return;
+#if defined(MATRIX_REST_PAUSE)
+  if (bitmap_get(window_pressed, key))
+    windows_since_press[key] = 0;
+  else if (windows_since_press[key] < 255)
+    windows_since_press[key]++;
+#endif
   const uint16_t rest = key_matrix[key].adc_rest_value;
   const bool held = bitmap_get(boot_held, key);
   // A key held at plug-in counts as still while it does not move, pressed or
@@ -427,6 +442,18 @@ static void matrix_track_rest(uint32_t key) {
     return;
 
   if (lo > rest + MATRIX_REST_TRACK_MARGIN) {
+    // Not while the key is in a press: a finger hovering on it after a Rapid
+    // Trigger let-go is not where it rests, and taking it as rest made the
+    // key less sensitive the longer you played (2.10, Leiifa's "pause drift
+    // during active RT"). Only for so long after the last press, so a key
+    // whose rest really moved cannot keep itself from ever following it.
+#if defined(MATRIX_REST_PAUSE)
+    if (bitmap_get(window_active, key) &&
+        windows_since_press[key] < MATRIX_REST_ACTIVE_HOLD_WINDOWS) {
+      still_windows[key] = 0;
+      return;
+    }
+#endif
     // Up, 1 count at a time and only a little above the boot value
     if (rest < boot_rest[key] + MATRIX_REST_TRACK_UP_LIMIT)
       matrix_move_rest(key, rest + 1);
@@ -492,6 +519,14 @@ static void matrix_track(uint32_t now) {
       bitmap_set(window_pressed, i, true);
       any_pressed = true;
     }
+#if defined(MATRIX_REST_PAUSE)
+    if (key_matrix[i].key_dir != KEY_DIR_INACTIVE
+#if defined(SOUL_SETTINGS_OFFSET)
+        || intent_state[i].phase != INTENT_IDLE
+#endif
+    )
+      bitmap_set(window_active, i, true);
+#endif
   }
   if (any_pressed)
     last_active = now;
@@ -513,6 +548,9 @@ static void matrix_track(uint32_t now) {
       window_min[i] = UINT16_MAX;
       window_max[i] = 0;
       bitmap_set(window_pressed, i, false);
+#if defined(MATRIX_REST_PAUSE)
+      bitmap_set(window_active, i, false);
+#endif
     }
   }
   matrix_autosave(now);
@@ -544,6 +582,10 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
     still_windows[i] = 0;
     bottom_settle[i] = 0;
     bitmap_set(window_pressed, i, false);
+#if defined(MATRIX_REST_PAUSE)
+    bitmap_set(window_active, i, false);
+    windows_since_press[i] = 0;
+#endif
     bitmap_set(bottom_learned, i, false);
     bitmap_set(boot_held, i, false);
     bitmap_set(deep_press, i, false);
@@ -791,9 +833,13 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     // down rt_down, and the reset below the actuation point (Continuous: at
     // the very top)
     const uint8_t d = key_matrix[i].distance;
-    const bool at_reset = actuation->continuous
-                              ? d == 0
-                              : d < actuation->actuation_point;
+    const uint8_t ap = actuation->actuation_point;
+    const bool at_reset = actuation->continuous ? d == 0 : d < ap;
+    // While pressed, the reset point has the plain key's hysteresis (up to 6
+    // units, at most half the point): a finger sitting on the actuation
+    // point no longer chatters between press and reset (2.10)
+    const bool at_reset_down =
+        at_reset && (actuation->continuous || d + M_MIN(6, ap / 2) <= ap);
     const uint8_t rt_up =
         actuation->rt_up == 0 ? actuation->rt_down : actuation->rt_up;
 
@@ -815,7 +861,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
       break;
 
     case KEY_DIR_DOWN:
-      if (at_reset) {
+      if (at_reset_down) {
         // Released past reset point
         key_matrix[i].extremum = key_matrix[i].distance;
         key_matrix[i].key_dir = KEY_DIR_INACTIVE;
@@ -955,6 +1001,11 @@ static bool matrix_scan_columns(void) {
       }
     }
     col_next = (uint8_t)(newest + 1 == col_count ? 0 : newest + 1);
+    if (col_next != 0)
+      // The frame starts here: without a start, the bump guard counted
+      // the fast keys of two part frames as one (and could trip for 40 ms)
+      // and the neighbour shadow was a frame old (2.10)
+      matrix_frame_begin();
   }
   // At most one frame: a column converted twice since is still worked on
   // once, with its newest readings
@@ -987,7 +1038,39 @@ static bool matrix_scan_columns(void) {
 }
 #endif
 
+#if defined(ANALOG_HAS_HEALTH)
+/**
+ * @brief The ADC has stopped delivering: let go of every key
+ *
+ * Every reading is stale, so a key held when the frames stopped would stay
+ * held for as long as they stay away. Once frames come back, a key still
+ * down presses again like any new press.
+ */
+static void matrix_release_stale(void) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    key_matrix[i].is_pressed = false;
+    key_matrix[i].key_dir = KEY_DIR_INACTIVE;
+    key_matrix[i].extremum = key_matrix[i].distance;
+#if defined(SOUL_SETTINGS_OFFSET)
+    const soul_speed_t speed = intent_state[i].speed;
+    intent_state[i] = (intent_state_t){0};
+    intent_state[i].speed = speed;
+#endif
+  }
+}
+#endif
+
 bool matrix_scan(void) {
+#if defined(ANALOG_HAS_HEALTH)
+  static bool released;
+  if (analog_stalled()) {
+    if (!released)
+      matrix_release_stale();
+    released = true;
+    return false;
+  }
+  released = false;
+#endif
 #if defined(ANALOG_HAS_COLUMN_SEQ)
   if (col_count) {
     if (matrix_scan_columns()) {

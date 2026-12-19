@@ -741,13 +741,46 @@ bool soul_tournament_set(bool on) {
 #define LP_SAVE_IDLE_US 3000000u
 #define LP_SAVE_EVERY_US 120000000u
 
+// The automatic save writes at most this many keys per scan (2.10: all 68 at
+// once held the scan up for 2-3 ms)
+#define LP_SAVE_KEYS_PER_FRAME 4
+_Static_assert(NUM_KEYS < 255, "the save counts keys in a byte");
+
+/**
+ * @brief Save what Lowest point mode learned for keys `*next` onwards
+ *
+ * @param next The next key to look at; moved on past what was written
+ * @param most Keys to write at most
+ *
+ * @return Whether every write went well
+ */
+#if !defined(SOUL_LEAN)
+static bool soul_lp_save_from(uint8_t *next, uint32_t most) {
+  bool ok = true;
+  for (uint32_t n = 0; *next < NUM_KEYS && n < most; (*next)++) {
+    const uint32_t i = *next;
+    if (memcmp(&soul_lp_learned[i], &soul_settings->learned[i],
+               sizeof(lp_learned_t)) != 0) {
+      ok &= SOUL_WRITE(learned[i], &soul_lp_learned[i], sizeof(lp_learned_t));
+      n++;
+    }
+  }
+  return ok;
+}
+#endif
+
 static bool soul_lp_save(void) {
+#if defined(SOUL_LEAN)
   bool ok = true;
   for (uint32_t i = 0; i < NUM_KEYS; i++)
     if (memcmp(&soul_lp_learned[i], &soul_settings->learned[i],
                sizeof(lp_learned_t)) != 0)
       ok &= SOUL_WRITE(learned[i], &soul_lp_learned[i], sizeof(lp_learned_t));
   return ok;
+#else
+  uint8_t next = 0;
+  return soul_lp_save_from(&next, NUM_KEYS);
+#endif
 }
 
 void soul_lp_task(uint32_t now_us, bool active) {
@@ -755,6 +788,10 @@ void soul_lp_task(uint32_t now_us, bool active) {
   // Latched once each wait is over, so a long wait cannot look short again
   // when the 32-bit microsecond clock wraps (every 71.6 min)
   static bool idle, may_save = true;
+#if !defined(SOUL_LEAN)
+  // The automatic save under way: the next key to save (NUM_KEYS = none)
+  static uint8_t save_next = NUM_KEYS;
+#endif
   // Called every scan: also keeps Key Print's recording time
   kp_tick(&soul_kp, now_us);
   if (!may_save && now_us - last_save_us >= LP_SAVE_EVERY_US)
@@ -767,12 +804,25 @@ void soul_lp_task(uint32_t now_us, bool active) {
   }
   if (!idle && now_us - last_active_us >= LP_SAVE_IDLE_US)
     idle = true;
+#if !defined(SOUL_LEAN)
+  if (save_next < NUM_KEYS) {
+    // A few keys per scan (and none while playing: it waits)
+    soul_lp_save_from(&save_next, LP_SAVE_KEYS_PER_FRAME);
+    return;
+  }
+#endif
   if (!soul_lp_dirty || !idle || !may_save)
     return;
   may_save = false;
   last_save_us = now_us;
   soul_lp_dirty = false;
+#if defined(SOUL_LEAN)
+  // (a build short of flash: every key at once)
   soul_lp_save();
+#else
+  save_next = 0;
+  soul_lp_save_from(&save_next, LP_SAVE_KEYS_PER_FRAME);
+#endif
 }
 //--------------------------------------------------------------------+
 // Quick Stop: let go of one key of a pair (A of A/D) after holding it, with

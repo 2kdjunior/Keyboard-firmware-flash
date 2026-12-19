@@ -30,6 +30,12 @@
 // ... and finished multiplexer columns (`analog_column_seq`), so the matrix
 // can work on each column as soon as it is converted
 #define ANALOG_HAS_COLUMN_SEQ 1
+#if !defined(SOUL_NO_BOARD)
+// ... and watches its own conversion chain: a chain that stops is started
+// again, and while it stays stopped the matrix lets go of every key
+// (`analog_stalled`, `analog_fault_count`)
+#define ANALOG_HAS_HEALTH 1
+#endif
 
 #if !defined(ADC_OVERSAMPLE)
 // Conversions per multiplexer input per select state, averaged (stock takes 3

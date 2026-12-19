@@ -134,6 +134,11 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
   // point the press fired at (libhmk resets at the actuation point)
   const uint8_t fired_at = st->by_intent || !actuation ? point : actuation;
   const bool reset = rt_down && !continuous && distance < fired_at;
+  // While pressed, the reset point has the plain key's hysteresis (up to 6
+  // units, at most half the point): a finger resting right on the point the
+  // press fired at must not chatter between press and reset (2.10)
+  const bool reset_down =
+      reset && distance + (fired_at / 2 < 6 ? fired_at / 2 : 6) <= fired_at;
 
   if (st->speed.stored != st->seen) {
     st->seen = st->speed.stored;
@@ -179,10 +184,11 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
   case INTENT_DOWN:
     if (distance > st->extremum)
       st->extremum = distance;
-    if (distance <= floor_ || reset) {
+    if (distance <= floor_ || reset_down) {
       st->phase = INTENT_IDLE;
       st->pressed = false;
-    } else if (soul_letgo(st->extremum, distance,
+    } else if ((rt_down && distance < point) ||
+               soul_letgo(st->extremum, distance,
                           rt_down ? (uint32_t)rt_up + 1 : lift, speed,
                           rt_down ? 0 : commit,
                           now_us - st->down_us >= SOUL_HOLD_US)) {
@@ -190,6 +196,11 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       // (as libhmk does). Without it, a quick lift: let go now. A slow,
       // steady rise does not get here, so a held key stays held. Once the
       // press is a hold, the hold guard (soul_letgo) wants a real let-go.
+      // With Rapid Trigger, back under the intent (lowest) point is a let-go
+      // too, held or not: a shallow hold in Lowest point mode cannot rise
+      // the hold guard's 0.25 mm, and the finger resting lightly on the key
+      // must not keep it down (W kept walking, 2.10). LIFTED re-presses only
+      // after rt_down more, so noise there does not chatter.
       st->phase = INTENT_LIFTED;
       st->extremum = distance;
       st->pressed = false;

@@ -2256,6 +2256,105 @@ static void test_hold_guard(void) {
   CHECK(soul_letgo(255, 240, 4, -200, 0, true), "letgo: held at the bottom, out of the bottom zone");
 }
 
+// 2.10: Rapid Trigger (not Continuous) with the finger sitting right on the
+// point a slow press fired at, the reading flickering by one unit: one press,
+// no chatter (the reset point has the plain key's hysteresis while pressed)
+static void test_210_reset_chatter(void) {
+  for (int intent = 0; intent < 2; intent++) {
+    soul_key_t key = SOUL_KEY_DEFAULT;
+    key.flags = intent ? SOUL_KEY_INTENT : 0;
+    const uint8_t act = 40;
+    intent_state_t st;
+    memset(&st, 0, sizeof st);
+    uint32_t t = 1000000;
+    bool p = false;
+    // Slow: 1 unit per 645 us (1.55 units/ms), under every speed limit
+    for (uint8_t d = 0; d <= act && !p; d++) {
+      t += 645;
+      p = intent_step_cfm(&st, &key, act, 11, 11, false, d, d, t, false,
+                          INTENT_CONFIRM_US);
+    }
+    CHECK(p && !st.by_intent, "2.10 chatter: slow press fires at the firm point");
+    int presses = 0;
+    bool was = p;
+    for (int i = 0; i < 1000; i++) {
+      t += 645;
+      const uint8_t x = (uint8_t)(act - (i & 1));
+      p = intent_step_cfm(&st, &key, act, 11, 11, false, x, x, t, false,
+                          INTENT_CONFIRM_US);
+      presses += p && !was;
+      was = p;
+    }
+    CHECK(presses == 0 && p,
+          "2.10 chatter: 1-unit flicker on the firm point for 0.65 s (intent %d): "
+          "%d extra presses", intent, presses);
+    // A real let-go still lets go, at most 6 units under the point
+    int out = -1;
+    for (int d = act; d >= 0 && out < 0; d--) {
+      t += 645;
+      if (!intent_step_cfm(&st, &key, act, 11, 11, false, (uint8_t)d,
+                           (uint8_t)d, t, false, INTENT_CONFIRM_US))
+        out = d;
+    }
+    CHECK(out >= act - 6, "2.10 chatter: slow let-go at %d (point %u)", out, act);
+  }
+  printf("2.10 reset chatter: 1-unit flicker on the firm point (Rapid Trigger 11/11, "
+         "not Continuous, with and without Intent): 0 extra presses\n");
+}
+
+// 2.10: Lowest point mode, a shallow press held and then relaxed slowly so
+// the finger rests lightly at the top: the key lets go once it is back under
+// the lowest point (it stayed held, "W keeps walking")
+static int shallow_hold(uint8_t depth, uint8_t rest_at, uint32_t hold_ms) {
+  soul_key_t user = SOUL_KEY_DEFAULT;
+  user.flags = SOUL_KEY_INTENT;
+  lp_learned_t l = LP_LEARNED_DEFAULT;
+  soul_key_t k;
+  uint8_t firm = 116;
+  lp_effective(&user, &l, 116, &k, &firm);
+  intent_state_t st;
+  memset(&st, 0, sizeof st);
+  uint32_t t = 5000000;
+  bool p = false;
+#define SH_STEP(raw)                                                           \
+  do {                                                                         \
+    t += 645;                                                                  \
+    const uint8_t r_ = (raw);                                                  \
+    p = intent_step_cfm(&st, &k, firm, 11, 11, true, soul_dead_zone(&k, r_),   \
+                        r_, t, false, lp_confirm_us(&l));                      \
+  } while (0)
+  for (int i = 0; i < 20; i++)
+    SH_STEP(0);
+  for (int i = 1; i <= 2; i++)
+    SH_STEP((uint8_t)(depth * i / 2)); // a fast press, 1.3 ms
+  for (uint32_t i = 0; i < hold_ms * 1000 / 645; i++)
+    SH_STEP(depth);
+  if (!p)
+    return -1;
+  for (int i = 1; i <= 30; i++) // a slow relax over ~20 ms
+    SH_STEP((uint8_t)(depth - (depth - rest_at) * i / 30));
+  for (int i = 0; i < 1550; i++) // the finger rests there 1 s, +-1
+    SH_STEP((uint8_t)(rest_at + (i % 3) - 1));
+#undef SH_STEP
+  return p;
+}
+
+static void test_210_shallow_hold_lets_go(void) {
+  const uint8_t point = lp_point(&(lp_learned_t)LP_LEARNED_DEFAULT);
+  int n = 0;
+  for (uint32_t hold = 60; hold <= 300; hold += 240)
+    for (uint8_t depth = 13; depth <= 26; depth = (uint8_t)(depth + 6))
+      for (uint8_t at = 3; at < point; at++) {
+        const int r = shallow_hold(depth, at, hold);
+        CHECK(r == 0, "2.10 shallow hold: %u held %u ms, finger resting at %u "
+                      "(lowest point %u): %s", depth, hold, at, point,
+              r < 0 ? "never fired" : "stuck");
+        n++;
+      }
+  printf("2.10 shallow hold (Lowest point mode): %d cases of a 0.2-0.4 mm press held "
+         "and a finger resting under the lowest point %u: every one lets go\n", n, point);
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -2311,6 +2410,8 @@ int main(void) {
   test_208_shadow_rules();
   test_208_shadow_bump();
   test_208_noise();
+  test_210_reset_chatter();
+  test_210_shallow_hold_lets_go();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }
