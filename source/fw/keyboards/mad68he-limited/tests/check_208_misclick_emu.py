@@ -42,11 +42,11 @@ LP_CONFIRM = [480] * 5 + [980] * 2 + [1480] * 2     # ladder step -> confirmatio
 
 # 28. INFO and the settings layout
 out = command(INFO)
-assert out[5] == 4 and out[24] >= 1, list(out[:25])
+assert out[5] == 5 and out[24] >= 1, list(out[:25])
 magic, version, size = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
-assert version == 4 and size == V4_SIZE, (version, size)
+assert version == 5 and size == V5_SIZE, (version, size)
 assert list(b.uc.mem_read(WL + SHADOW_AT, N_PROFILES)) == [1] * N_PROFILES
-print(f"28 INFO byte 24 = 1, settings version 4 ({V4_SIZE} bytes, shadow switches at "
+print(f"28 INFO byte 24 = 1, settings version 5 ({V5_SIZE} bytes, shadow switches at "
       f"+{SHADOW_AT - SOUL_OFFSET}, on in every profile)")
 
 
@@ -246,20 +246,22 @@ def old_settings(version, size, tourn):
     b.uc.mem_write(WL + SOUL_OFFSET + 4, struct.pack("<HH", version, size))
     b.run(S["soul_init"], count=5_000_000)
     magic, v, sz = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
-    assert magic == 0x4C554F53 and v == 4 and sz == V4_SIZE, (version, size, v, sz)
+    assert magic == 0x4C554F53 and v == 5 and sz == V5_SIZE, (version, size, v, sz)
+    assert bytes(b.uc.mem_read(WL + LEARN_AT, N_PROFILES + 26)) == bytes(N_PROFILES + 26)
     for k, want in LEARNED_V4.items():
         got = list(b.uc.mem_read(WL + LEARNED_AT + 3 * k, 3))
         assert got == want, (version, size, k, got, want)
     assert list(b.uc.mem_read(WL + SHADOW_AT, N_PROFILES)) == [1] * N_PROFILES
     assert soul_key(1, 7) == [F_ULTRA, 3, 2, 9, 12, 10], soul_key(1, 7)
     assert list(command(QSTOP, 2, 0)[1:3]) == [0b11, 55]
-    assert command(INFO)[5] == 4
+    assert command(INFO)[5] == 5
     return b.uc.mem_read(WL + TOURN_AT, 1)[0]
 
 
 assert old_settings(3, V3_SIZE, 1) == 1
 assert old_settings(2, V2_SIZE, 1) == 0
 assert old_settings(2, V3_SIZE, 1) == 0
+assert old_settings(4, V4_SIZE, 1) == 1   # 2.08/2.09 (v4) -> v5 (2.10)
 assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 print("33 2.07 (v3) settings -> v4: speed limits 9/12/4/6/10 -> ladder steps 5/8/0/2/6, an erased "
       "key gets its default, Tournament kept, shadow on, keys / Quick Stop kept; 2.06 (v2) and a "
@@ -286,7 +288,7 @@ b0.wl_write(SOUL_OFFSET + 4, struct.pack("<HH", 3, V3_SIZE))
 old_image = b0.sector()
 ref = boot(old_image)
 c4 = ref.cache()
-assert struct.unpack_from("<HH", c4, SOUL_OFFSET + 4) == (4, V4_SIZE)
+assert struct.unpack_from("<HH", c4, SOUL_OFFSET + 4) == (5, V5_SIZE)
 assert list(c4[LEARNED_AT:LEARNED_AT + 6]) == LEARNED_V4[0] + LEARNED_V4[1] and c4[TOURN_AT] == 1
 probe = store(old_image, cut_after=10 ** 9)
 assert probe.boot() and probe.armed
@@ -300,7 +302,7 @@ for n in (full // 2, full - 1):
     half = cut.sector()
     again = boot(half)
     got = again.cache()
-    assert got[SOUL_OFFSET:SOUL_OFFSET + V4_SIZE] == c4[SOUL_OFFSET:SOUL_OFFSET + V4_SIZE], \
+    assert got[SOUL_OFFSET:SOUL_OFFSET + V5_SIZE] == c4[SOUL_OFFSET:SOUL_OFFSET + V5_SIZE], \
         f"update cut after {n} of {full} words not redone"
     cuts.append(n)
 print(f"34 v3 -> v4 update cut after {cuts} of {full} flash words: the next start finds the old "

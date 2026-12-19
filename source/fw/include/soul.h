@@ -14,7 +14,9 @@
 // 3: Tournament mode (one switch for the whole keyboard)
 // 4: neighbour shadow switch per profile; the learned speed byte is a step on
 //    the speed ladder (2.07 stored the speed limit itself)
-#define SOUL_SETTINGS_VERSION 4
+// 5: live learning per profile (lock, trim), Tournament mode per profile,
+//    USB speed, room for later (2.10)
+#define SOUL_SETTINGS_VERSION 5
 
 #define SOUL_NUM_MULTI 4
 typedef struct __attribute__((packed)) {
@@ -43,6 +45,19 @@ typedef struct __attribute__((packed)) {
   // Version 4: 1 = neighbour shadow on in that profile (a key cannot fire
   // early while a neighbouring key is much faster and deeper)
   uint8_t shadow[NUM_PROFILES];
+  // Version 5 (2.10)
+  // Live learning per profile (Lowest point mode): bit 0 = locked (what it
+  // learned is used, nothing more is learned); bits 4-7 = trim, a signed
+  // number of steps (-4..+4, two's complement in 4 bits) added to every key's
+  // learned speed step (+ stricter, - looser). 0 = learning, no trim.
+  uint8_t learn[NUM_PROFILES];
+  // Bit per profile: Tournament mode is on while that profile is active
+  uint8_t tourn_profiles;
+  // USB speed: 0 = full speed (1000 Hz), 1 = high speed (8000 Hz) on boards
+  // that can; falls back to full speed by itself if the PC never sets it up
+  uint8_t usb_speed;
+  // Kept 0 for later versions
+  uint8_t reserved5[24];
 } soul_settings_t;
 
 _Static_assert(SOUL_NUM_KEYS == NUM_KEYS, "soul_core.h SOUL_NUM_KEYS");

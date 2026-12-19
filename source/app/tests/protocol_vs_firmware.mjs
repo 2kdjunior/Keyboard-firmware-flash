@@ -84,7 +84,7 @@ const rgb2 = await kb.rgb();
 ok(rgb2.effect === 2 && rgb2.val === 100, "lighting write");
 ok((await kb.profile()) === 0 && (await kb.firmwareVersion()) > 0, "profile and firmware version");
 // 2.06
-ok([3, 4].includes(info.version) && info.gameKeys && info.v207 && !info.tournament, "2.07+: settings v3/v4, game keys, Tournament mode off");
+ok([3, 4, 5].includes(info.version) && info.gameKeys && info.v207 && !info.tournament, "2.07+: settings v3/v4, game keys, Tournament mode off");
 let lp = await kb.lowest();
 ok(lp.bits === 0 && lp.keys.length === 68 && lp.keys.every((k) => k.speed === (k.reach ? 8 : 6) && k.firm === 38 && k.rest === 0 && !k.presses), "lowest: off, defaults for 68 keys");
 ok((await kb.setLowest(2, true)) === 4 && (await kb.lowest()).bits === 4, "lowest on in profile 3");

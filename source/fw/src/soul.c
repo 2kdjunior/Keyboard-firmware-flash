@@ -378,6 +378,20 @@ static bool soul_shadow_defaults(void) {
 // Room in the settings log for a whole reset or update in one transaction
 #define SOUL_TX_BYTES (sizeof(soul_settings_t) + 256)
 
+// Version 5 fields: learning on and untrimmed, no Tournament profile, full
+// speed USB
+static bool soul_v5_defaults(void) {
+  bool ok = true;
+  const uint8_t zero[NUM_PROFILES] = {0};
+  ok &= SOUL_WRITE(learn, zero, sizeof(zero));
+  const uint8_t off = 0;
+  ok &= SOUL_WRITE(tourn_profiles, &off, 1);
+  ok &= SOUL_WRITE(usb_speed, &off, 1);
+  const uint8_t none[sizeof(soul_settings->reserved5)] = {0};
+  ok &= SOUL_WRITE(reserved5, none, sizeof(none));
+  return ok;
+}
+
 bool soul_reset(void) {
   static const soul_key_t def = SOUL_KEY_DEFAULT;
   bool ok = true;
@@ -393,6 +407,7 @@ bool soul_reset(void) {
   const uint8_t off = 0;
   ok &= SOUL_WRITE(tournament, &off, 1);
   ok &= soul_shadow_defaults();
+  ok &= soul_v5_defaults();
   const uint16_t size = sizeof(soul_settings_t);
   const uint16_t version = SOUL_SETTINGS_VERSION;
   const uint32_t magic = SOUL_MAGIC;
@@ -428,6 +443,7 @@ bool soul_profile_copy(uint8_t from, uint8_t to) {
   ok &= SOUL_WRITE(multi[to], soul_settings->multi[from],
                    sizeof(soul_settings->multi[from]));
   ok &= SOUL_WRITE(shadow[to], &soul_settings->shadow[from], 1);
+  ok &= SOUL_WRITE(learn[to], &soul_settings->learn[from], 1);
   return ok;
 }
 
@@ -448,6 +464,7 @@ bool soul_profile_reset(uint8_t profile) {
   ok &= SOUL_WRITE(multi[profile], none, sizeof(none));
   const uint8_t on = 1;
   ok &= SOUL_WRITE(shadow[profile], &on, 1);
+  ok &= SOUL_WRITE(learn[profile], &off, 1);
   return ok;
 }
 
@@ -523,6 +540,25 @@ static void soul_repair(void) {
       SOUL_WRITE(shadow[p], &on, 1);
     }
 
+  for (uint32_t p = 0; p < NUM_PROFILES; p++) {
+    // Unknown bits (2, 3) or a trim outside -4..+4: learning on, no trim
+    const uint8_t v = soul_settings->learn[p];
+    const int8_t trim = (int8_t)(v & 0xF0) >> 4;
+    if ((v & 0x0E) || trim < -4 || trim > 4) {
+      const uint8_t off = 0;
+      SOUL_WRITE(learn[p], &off, 1);
+    }
+  }
+  if (soul_settings->tourn_profiles & (uint8_t)~((1u << NUM_PROFILES) - 1)) {
+    const uint8_t v =
+        soul_settings->tourn_profiles & (uint8_t)((1u << NUM_PROFILES) - 1);
+    SOUL_WRITE(tourn_profiles, &v, 1);
+  }
+  if (soul_settings->usb_speed > 1) {
+    const uint8_t off = 0;
+    SOUL_WRITE(usb_speed, &off, 1);
+  }
+
   uint8_t pairs[SOUL_NUM_PAIRS][2];
   memcpy(pairs, soul_settings->pairs, sizeof(pairs));
   for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++)
@@ -573,6 +609,7 @@ static void soul_repair(void) {
 #define SOUL_V1_SIZE offsetof(soul_settings_t, lowest)
 #define SOUL_V2_SIZE offsetof(soul_settings_t, tournament)
 #define SOUL_V3_SIZE offsetof(soul_settings_t, shadow)
+#define SOUL_V4_SIZE offsetof(soul_settings_t, learn)
 
 /**
  * @brief Update settings from an older firmware, keeping everything
@@ -602,6 +639,8 @@ static bool soul_migrate(void) {
     from = 2;
   else if (version == 3 && size == SOUL_V3_SIZE)
     from = 3;
+  else if (version == 4 && size == SOUL_V4_SIZE)
+    from = 4;
   if (!from)
     return false;
   const bool tx = wear_leveling_begin(SOUL_TX_BYTES);
@@ -620,7 +659,9 @@ static bool soul_migrate(void) {
     const uint8_t off = 0;
     SOUL_WRITE(tournament, &off, 1);
   }
-  soul_shadow_defaults();
+  if (from <= 3)
+    soul_shadow_defaults();
+  soul_v5_defaults();
   const uint16_t new_size = sizeof(soul_settings_t);
   const uint16_t new_version = SOUL_SETTINGS_VERSION;
   // (Without a transaction: version last, so a cut-short update is redone)

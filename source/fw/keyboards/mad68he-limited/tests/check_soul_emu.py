@@ -78,7 +78,9 @@ TOURN_AT = SOUL_OFFSET + V2_SIZE              # 2.07: Tournament mode, 1 byte
 V3_SIZE = V2_SIZE + 1
 SHADOW_AT = SOUL_OFFSET + V3_SIZE             # 2.08: neighbour shadow per profile
 V4_SIZE = V3_SIZE + N_PROFILES
-assert magic == 0x4C554F53 and version == 4 and size == V4_SIZE, (hex(magic), version, size)
+V5_SIZE = V4_SIZE + N_PROFILES + 1 + 1 + 24     # 2.10: learn, tourn_profiles, usb_speed, reserved
+LEARN_AT = SOUL_OFFSET + V4_SIZE
+assert magic == 0x4C554F53 and version == 5 and size == V5_SIZE, (hex(magic), version, size)
 assert b.uc.mem_read(WL + TOURN_AT, 1)[0] == 0
 assert list(b.uc.mem_read(WL + SHADOW_AT, N_PROFILES)) == [1] * N_PROFILES
 assert list(b.uc.mem_read(WL + QSTOP_AT, 2 * N_PROFILES)) == [0] * N_PROFILES + [40] * N_PROFILES
@@ -95,7 +97,7 @@ pairs = list(b.uc.mem_read(WL + SOUL_OFFSET + 8 + 6 * N_KEYS * N_PROFILES, 8))
 assert pairs == [A, D, W, S_KEY, 255, 255, 255, 255], pairs
 assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 out = command(INFO)
-assert out[1:5] == b"SOUL" and list(out[5:9]) == [4, N_KEYS, N_PROFILES, 4] and out[17] == 6 and out[21] == 1 \
+assert out[1:5] == b"SOUL" and list(out[5:9]) == [5, N_KEYS, N_PROFILES, 4] and out[17] == 6 and out[21] == 1 \
     and out[22] == 1 and out[23] == 0, list(out[:24])
 
 
