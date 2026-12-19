@@ -336,6 +336,66 @@ def finish_wooting_image(elf: Path, raw: Path, w: dict, kb: str) -> None:
           f"crc24 {crc:#08x}, sha256 {info['sha256']})")
 
 
+def finish_hpm_image(elf: Path, raw: Path, kb: str) -> None:
+    """The whole flash image for an HPM5300 from 0x80000000 (what the ROM ISP
+    writes, app/hpmisp.mjs), checked against what the chip's ROM reads: the
+    XPI NOR option block at 0x400, the boot header at 0x1000 (unsigned,
+    unencrypted, one image run in place at 0x80003000), and nothing past
+    Soul's own pages. Writes <kb>.bin and <kb>.json."""
+    import hashlib
+    import struct
+    base = 0x80000000
+    syms = symbols(elf)
+    tmp = raw.parent / "hpm_from_400.bin"
+    subprocess.run([tool("objcopy"), "-O", "binary", "--gap-fill", "0xff", str(elf), str(tmp)], check=True)
+    img = bytearray(b"\xff" * 0x400) + bytearray(tmp.read_bytes())
+    tmp.unlink()
+    img += b"\xff" * (-len(img) % 256)
+    hdr, opt0, opt1 = struct.unpack_from("<3I", img, 0x400)
+    assert hdr >> 12 == 0xFCF90 and (hdr & 0xF) >= 2, f"XPI NOR option block {hdr:#x}"
+    tag, ver, length, flags, sw_ver, fuse_ver, count, dc, sig = struct.unpack_from("<BBHIHBBHH", img, 0x1000)
+    assert tag == 0xBF and ver == 0x10 and count == 1, "boot header"
+    assert flags == 0 and sig == 0 and dc == 0, "boot header asks for signing / device config"
+    off, size, fflags, _r0, load, _r1, entry = struct.unpack_from("<7I", img, 0x1010)
+    assert length == 16 + 0x80, f"boot header length {length}"
+    assert fflags == 0, "firmware info flags (hash / type) must be 0"
+    assert off == 0x2000 and load == base + 0x3000 and entry == base + 0x3000, "app at 0x80003000"
+    assert syms["_start"][0] == entry, "entry is not _start"
+    assert 0x3000 + size <= len(img), "firmware info size runs past the image"
+    sa_page = syms["_sa_page"][0]
+    assert base + len(img) <= sa_page, f"image ends at {base + len(img):#x}, past Soul's pages at {sa_page:#x}"
+    # Never anything that writes fuses or sets up encryption
+    bad = [n for n in syms if re.search(r"otp|exip|sdp_|keystore", n, re.I)]
+    assert not bad, f"fuse / encryption code linked in: {bad}"
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    info = {"file": named.name, "base": f"{base:#010x}", "size": len(img), "app": f"{entry:#010x}",
+            "fw_size": size, "wiring_page": f"{sa_page:#010x}", "nor_option": [f"{hdr:#010x}", f"{opt0:#010x}", f"{opt1:#010x}"],
+            "sha256": hashlib.sha256(img).hexdigest()}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"HPM image: {named} ({len(img)} bytes at {base:#010x}, app {entry:#010x}, sha256 {info['sha256']})")
+    print("RESEARCH BUILD: untested on a keyboard. See docs/HPM.md.")
+
+
+def patch_dcd_hpm(src: Path, out: Path) -> Path:
+    """A copy of HPMicro's TinyUSB device driver (hpm_sdk) for TinyUSB 0.20.0:
+    HPMicro's own TinyUSB copy has a DCD_EVENT_PLUGGED event carrying the
+    link speed; 0.20.0 takes the speed from the bus reset event instead (which
+    this driver also sends), so the extra event is left out. The replacement
+    is counted, so an hpm_sdk update that moves it stops the build."""
+    text = src.read_text()
+    old = """            dcd_event_t event = {.rhport = rhport, .event_id = DCD_EVENT_PLUGGED};
+            if (usb_device_get_port_reset_status(handle) == 0) {
+                event.plugged.speed = usb_device_get_port_speed(handle);
+                dcd_event_handler(&event, true);
+            }
+"""
+    assert text.count(old) == 1, "hpm_sdk dcd_hpm.c changed (PLUGGED event)"
+    text = text.replace(old, "            /* plugged: the bus reset that follows carries the speed */\n")
+    out.write_text(text)
+    return out
+
+
 def load_dwc2_fixes(path: Path) -> list[tuple[str, str, str, str]]:
     """The FIXES list of a fixes file (fw/hardware/<driver>/*.py)."""
     import importlib.util
@@ -527,6 +587,27 @@ def main() -> None:
         # option-byte function can end up in the image.
         sdk_srcs += [gd / "GD32F4xx_standard_peripheral" / "Source" / f"gd32f4xx_{n}.c"
                      for n in ("adc", "dma", "gpio", "rcu")]
+    elif driver == "hpm5300":
+        # HPMicro's hpm_sdk (BSD-3, github.com/hpmicro/hpm_sdk) as system
+        # headers: our sources build with -Werror, the SDK's are not ours to
+        # fix. Start-up, boot header and trap handler are Soul's own
+        # (src/hardware/hpm5300/startup.c); only the SDK drivers Soul calls
+        # are built. No OTP or EXIP driver: Soul never writes fuses.
+        hpm = deps / "hpm_sdk"
+        soc = hpm / "soc" / "HPM5300"
+        inc += [f"-isystem{d}" for d in (
+            soc / "HPM5361", soc / "HPM5361" / "boot", soc / "ip", hpm / "arch", hpm / "arch" / "riscv",
+            hpm / "arch" / "riscv" / "intc", hpm / "arch" / "riscv" / "l1c", hpm / "drivers" / "inc",
+            hpm / "components" / "usb" / "device")]
+        defs = ["-DHPM5361", "-DF_CPU=480000000L", "-DFLASH_XIP=1"]
+        sdk_srcs += [hpm / "drivers" / "src" / f"hpm_{n}_drv.c" for n in ("adc16", "pllctlv2", "pcfg", "usb")]
+        sdk_srcs += [soc / "HPM5361" / f"hpm_{n}_drv.c" for n in ("clock", "sysctl")]
+        sdk_srcs += [hpm / "arch" / "riscv" / "l1c" / "hpm_l1c_drv.c",
+                     hpm / "components" / "usb" / "device" / "hpm_usb_device.c",
+                     # TinyUSB device driver for the HPM USB controller (MIT + BSD-3),
+                     # fitted to TinyUSB 0.20.0
+                     patch_dcd_hpm(hpm / "middleware" / "tinyusb" / "src" / "portable" / "hpm" / "dcd_hpm.c",
+                                   obj_dir / "dcd_hpm.c")]
     else:
         sys.exit(f"unknown driver {driver}")
 
@@ -581,6 +662,8 @@ def main() -> None:
         finish_wooting_image(elf, raw, soul["wooting"], kb)
         if not soul.get("pins_verified"):
             print("WARNING: this board's pins come from openwoot and have NOT been tried on a keyboard.")
+    if driver == "hpm5300":
+        finish_hpm_image(elf, raw, kb)
     if soul.get("container"):
         c = soul["container"]
         image = raw.read_bytes()
