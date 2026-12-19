@@ -301,22 +301,37 @@ void sa_hw_leave(uint8_t mode) {
 // rests low between frames; the 256 zero bytes after the LEDs (303 us) are
 // the latch. DMA1 channel 1, DMAMUX request SPI2_TX (0x0D), one shot per
 // frame, no interrupt: sl_hw_busy looks at the channel's done flag.
+//
+// The bit-bang sender (the light block's order bit 1, a test's flag) needs
+// neither: PA10 a plain push-pull output (its mux off), each bit timed from
+// the cycle counter at F_CPU (216 MHz, board.c) with interrupts off for the
+// frame's bits, then SL_BB_LATCH_US low with interrupts on.
 //--------------------------------------------------------------------+
 
 #define SL_PIN_PA10 SA_PIN(0, 10)
-static bool sl_inflight;
+static bool sl_inflight, sl_bitbang;
 
 bool sl_hw_pin_supported(uint8_t pin) { return pin == SL_PIN_PA10; }
 
-void sl_hw_start(uint8_t pin) {
+uint32_t sl_hw_ms(void) { return timer_read(); }
+
+void sl_hw_start(uint8_t pin, bool bitbang) {
   if (pin != SL_PIN_PA10)
     return;
   crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, TRUE);
-  crm_periph_clock_enable(CRM_SPI2_PERIPH_CLOCK, TRUE);
-  crm_periph_clock_enable(CRM_DMA1_PERIPH_CLOCK, TRUE);
 
   // The pin low first (push-pull output), so it never glitches high
   sa_hw_pin_mode(pin, SA_MODE_LOW);
+  sl_inflight = false;
+  sl_bitbang = bitbang;
+  if (bitbang) {
+    // A plain output: mux 0, strong drive (sa_hw_pin_mode set the rest)
+    GPIOA->muxh &= ~(0xFu << 8);
+    GPIOA->odrvr = (GPIOA->odrvr & ~(3u << 20)) | (1u << 20);
+    return;
+  }
+  crm_periph_clock_enable(CRM_SPI2_PERIPH_CLOCK, TRUE);
+  crm_periph_clock_enable(CRM_DMA1_PERIPH_CLOCK, TRUE);
 
   spi_init_type spi;
   spi_i2s_reset(SPI2);
@@ -350,7 +365,6 @@ void sl_hw_start(uint8_t pin) {
   dma_init(DMA1_CHANNEL1, &dma);
   dmamux_enable(DMA1, TRUE);
   dmamux_init(DMA1MUX_CHANNEL1, DMAMUX_DMAREQ_ID_SPI2_TX);
-  sl_inflight = false;
 
   // Then SPI2 takes the pin: mux 5 (PA10 is in the high mux register),
   // strong drive, multiplexed push-pull
@@ -360,7 +374,7 @@ void sl_hw_start(uint8_t pin) {
 }
 
 bool sl_hw_busy(void) {
-  if (!sl_inflight)
+  if (!sl_inflight || sl_bitbang)
     return false;
   if (DMA1->sts & DMA1_FDT1_FLAG) {
     sl_inflight = false;
@@ -369,9 +383,39 @@ bool sl_hw_busy(void) {
   return true;
 }
 
+// Each byte up to the first 0x00 is one bit (0xF0 = 1): high T1H or T0H
+// from the bit's start, low until SL_BB_BIT_NS after it, the next bit's start
+// counted from this one's (no drift)
+static void sl_bb_send(const uint8_t *bytes, uint32_t n) {
+  const uint32_t t0 = SL_BB_CYC(SL_BB_T0H_NS, F_CPU);
+  const uint32_t t1 = SL_BB_CYC(SL_BB_T1H_NS, F_CPU);
+  const uint32_t tb = SL_BB_CYC(SL_BB_BIT_NS, F_CPU);
+  const uint32_t bit = 1u << 10;
+  const uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  uint32_t t = DWT->CYCCNT;
+  for (uint32_t i = 0; i < n && bytes[i]; i++) {
+    const uint32_t high = bytes[i] == 0xF0 ? t1 : t0;
+    GPIOA->scr = bit;
+    while (DWT->CYCCNT - t < high)
+      ;
+    GPIOA->clr = bit;
+    while (DWT->CYCCNT - t < tb)
+      ;
+    t += tb;
+  }
+  GPIOA->clr = bit;
+  __set_PRIMASK(primask);
+  sa_hw_delay_us(SL_BB_LATCH_US);
+}
+
 void sl_hw_send(const uint8_t *bytes, uint32_t n) {
   if (n == 0 || n > 0xFFFF)
     return;
+  if (sl_bitbang) {
+    sl_bb_send(bytes, n);
+    return;
+  }
   DMA1_CHANNEL1->ctrl_bit.chen = FALSE;
   DMA1->clr = DMA1_GL1_FLAG | DMA1_FDT1_FLAG | DMA1_HDT1_FLAG | DMA1_DTERR1_FLAG;
   DMA1_CHANNEL1->maddr = (uint32_t)bytes;
@@ -381,6 +425,11 @@ void sl_hw_send(const uint8_t *bytes, uint32_t n) {
 }
 
 void sl_hw_stop(uint8_t pin) {
+  if (sl_bitbang) {
+    sl_bitbang = false;
+    sa_hw_pin_mode(pin, SA_MODE_PULL_DOWN);
+    return;
+  }
   // The last bytes leave the shift register (a few us), then all stops
   for (uint32_t i = 0; i < 2000 && sl_hw_busy(); i++)
     sa_hw_delay_us(10);

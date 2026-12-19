@@ -6,9 +6,16 @@
  * WS2812 bits go out as one byte each (0xC0 = 0, 0xF0 = 1, most significant
  * bit first) on the chip's SPI (src/hardware/at32f405xx/soul_at32_hw.c);
  * 256 zero bytes after the LEDs keep the line low long enough (>= 280 us)
- * for the LEDs to take the frame before the next one can start. A frame goes
- * out only when an LED changed, as on the MAD60 HE: a busy data line couples
- * into the sensor lines.
+ * for the LEDs to take the frame before the next one can start. The same
+ * bytes feed the bit-bang sender (the block's order bit 1, or a test's flag),
+ * which times each bit on the pin from the core's cycle counter.
+ *
+ * A frame goes out when an LED changed, as on the MAD60 HE (a busy data line
+ * couples into the sensor lines), and again every SL_RESEND_MS while a test
+ * shows and for SL_BOOT_RESEND_MS after the saved block lights: LEDs whose
+ * supply came up after the first frame (or glitched) get it anyway. The first
+ * frame after the supply switches on waits SL_SETTLE_MS, from the main loop
+ * (rgb_driver_flush), so USB start-up never waits for it.
  *
  * Built for Soul AT32 builds with lighting (SOUL_LIGHT) and for the PC tests
  * (SA_HOST_TEST), where the pretend boards include this file.
@@ -53,8 +60,14 @@ static uint8_t sl_buf[SL_MAX_LEDS * 24 + SL_TAIL];
 static uint8_t sl_out_count;
 static bool sl_dirty;
 
-// Pins the lights hold now (SA_NONE: none)
-static uint8_t sl_data = SA_NONE, sl_power = SA_NONE;
+// Pins the lights hold now (SA_NONE: none); a probe holds its data pin as an
+// input with the weak pull-up (sl_probe), never as the output
+static uint8_t sl_data = SA_NONE, sl_power = SA_NONE, sl_probe = SA_NONE;
+// The output in use is the bit-bang sender
+static bool sl_bb;
+// No frame before sl_after (ms); frames again every SL_RESEND_MS until
+// sl_until (and for as long as a test shows); the last one went at sl_last
+static uint32_t sl_after, sl_until, sl_last;
 
 uint8_t sl_rt_count, sl_rt_max;
 const uint8_t (*sl_rt_point)[2] = sl_stage.point;
@@ -76,8 +89,11 @@ static uint16_t get16(const uint8_t *p) {
 static uint8_t sl_min(uint8_t a, uint8_t b) { return a < b ? a : b; }
 
 bool sl_pin_owned(uint8_t pin) {
-  return pin != SA_NONE && (pin == sl_data || pin == sl_power);
+  return pin != SA_NONE && (pin == sl_data || pin == sl_power || pin == sl_probe);
 }
+
+// Time t has come by now (counts wrap)
+static bool sl_due(uint32_t now, uint32_t t) { return (int32_t)(now - t) >= 0; }
 
 //--------------------------------------------------------------------+
 // Block
@@ -91,7 +107,7 @@ static bool sl_mode_ok(uint8_t mode) {
 uint8_t sl_block_validate(const sl_block_t *b) {
   if (memcmp(b->magic, SL_MAGIC, 4) != 0 || b->version != SL_VERSION)
     return SL_E_MAGIC;
-  if (b->count == 0 || b->count > SL_MAX_LEDS || b->order > SL_ORDER_RGB ||
+  if (b->count == 0 || b->count > SL_MAX_LEDS || b->order > SL_ORDER_MAX ||
       (b->power_pin != SA_NONE && !sl_mode_ok(b->power_mode)))
     return SL_E_FIELDS;
   for (uint32_t k = 0; k < SA_MAX_KEYS; k++)
@@ -142,10 +158,11 @@ static void sl_wait(void) {
     sa_hw_delay_us(10);
 }
 
-// One LED's 24 bytes, in the chain's colour order
+// One LED's 24 bytes, in the chain's colour order (order bit 0)
 static void sl_encode(uint8_t led, const uint8_t rgb[3], uint8_t order) {
-  const uint8_t c[3] = {order == SL_ORDER_RGB ? rgb[0] : rgb[1],
-                        order == SL_ORDER_RGB ? rgb[1] : rgb[0], rgb[2]};
+  const bool rgb_order = order & SL_ORDER_RGB;
+  const uint8_t c[3] = {rgb_order ? rgb[0] : rgb[1], rgb_order ? rgb[1] : rgb[0],
+                        rgb[2]};
   uint8_t *p = &sl_buf[led * 24];
   for (uint32_t j = 0; j < 3; j++)
     for (uint32_t bit = 0; bit < 8; bit++)
@@ -164,31 +181,62 @@ static void sl_frame(uint8_t count, uint8_t order, const uint8_t (*cols)[3]) {
 
 static void sl_send(void) {
   sl_dirty = false;
+  sl_last = sl_hw_ms();
   sl_hw_send(sl_buf, (uint32_t)sl_out_count * 24 + SL_TAIL);
 }
 
-// Take the pins: the LED supply first (the LEDs' input is not driven while
-// they have no supply), then the data pin, each push-pull only after the
-// drive check. On failure nothing is held.
-static uint8_t sl_claim(uint8_t data, uint8_t power, uint8_t mode) {
-  if (power != SA_NONE) {
-    if ((mode == SA_MODE_LOW || mode == SA_MODE_HIGH) && !sw_drive_ok(power))
-      return SL_E_POWER_DRIVE;
-    sa_hw_pin_mode(power, mode);
-    sl_power = power;
-    sa_hw_delay_us(1000);
-  }
+// The data pin's level with its weak pull-up after `us`: an LED input whose
+// supply is off clamps it low through its protection diode, a powered one
+// lets it rise
+static uint8_t sl_level(uint8_t pin, uint32_t us) {
+  sa_hw_pin_mode(pin, SA_MODE_PULL_UP);
+  sa_hw_delay_us(us);
+  return sa_hw_pin_read(pin);
+}
+
+// The LED supply on: a push-pull level only after the drive check
+static uint8_t sl_power_on(uint8_t power, uint8_t mode) {
+  if (power == SA_NONE)
+    return SL_OK;
+  if ((mode == SA_MODE_LOW || mode == SA_MODE_HIGH) && !sw_drive_ok(power))
+    return SL_E_POWER_DRIVE;
+  sa_hw_pin_mode(power, mode);
+  sl_power = power;
+  return SL_OK;
+}
+
+// The data pin becomes the output (after the drive check). On failure
+// nothing is held: the power pin floats again.
+static uint8_t sl_take_data(uint8_t data, bool bb) {
   if (!sw_drive_ok(data)) {
     if (sl_power != SA_NONE)
       sa_hw_pin_mode(sl_power, SA_MODE_FLOAT);
     sl_power = SA_NONE;
     return SL_E_DATA_DRIVE;
   }
-  sl_hw_start(data);
+  sl_hw_start(data, bb);
   sl_data = data;
+  sl_bb = bb;
   // The drive check's microsecond high is forgotten after a low this long
   sa_hw_delay_us(300);
   return SL_OK;
+}
+
+// Take the pins: the LED supply first (the LEDs' input is not driven while
+// they have no supply), then the data pin, each push-pull only after the
+// drive check. On failure nothing is held. The first frame waits
+// SL_SETTLE_MS (rgb_driver_flush), then frames repeat for SL_BOOT_RESEND_MS.
+static uint8_t sl_claim(uint8_t data, uint8_t power, uint8_t mode, bool bb) {
+  uint8_t r = sl_power_on(power, mode);
+  if (r != SL_OK)
+    return r;
+  if (power != SA_NONE)
+    sa_hw_delay_us(1000);
+  r = sl_take_data(data, bb);
+  const uint32_t now = sl_hw_ms();
+  sl_after = now + SL_SETTLE_MS;
+  sl_until = now + SL_SETTLE_MS + SL_BOOT_RESEND_MS;
+  return r;
 }
 
 // Every LED on the wire off (waits for it), then the pins let go: the data
@@ -203,11 +251,14 @@ static void sl_let_go(void) {
     }
     sl_hw_stop(sl_data);
   }
+  if (sl_probe != SA_NONE)
+    sa_hw_pin_mode(sl_probe, SA_MODE_PULL_DOWN);
   if (sl_power != SA_NONE)
     sa_hw_pin_mode(sl_power, SA_MODE_FLOAT);
-  sl_data = sl_power = SA_NONE;
+  sl_data = sl_power = sl_probe = SA_NONE;
   sl_dirty = false;
   sl_lit = false;
+  sl_until = sl_after = sl_hw_ms();
 }
 
 //--------------------------------------------------------------------+
@@ -241,8 +292,9 @@ static void sl_set_layout(const sl_block_t *b) {
 static void sl_relight(void) {
   if (!sl_live)
     return;
-  const uint8_t r = sl_claim(sl_live->data_pin, sl_live->power_pin,
-                             sl_live->power_mode);
+  const uint8_t r =
+      sl_claim(sl_live->data_pin, sl_live->power_pin, sl_live->power_mode,
+               sl_live->order & SL_ORDER_BITBANG);
   if (r != SL_OK) {
     sl_state = SL_ST_UNUSED;
     sl_reason = r;
@@ -252,8 +304,8 @@ static void sl_relight(void) {
   sl_lit = true;
   sl_state = SL_ST_LIT;
   sl_reason = SL_OK;
+  // Goes out from the main loop once the supply settled (sl_after)
   sl_frame(sl_live->count, sl_live->order, (const uint8_t (*)[3])sl_col);
-  rgb_driver_flush();
 }
 
 // Read the light page and light it (whatever was lit or tested goes dark)
@@ -291,8 +343,9 @@ void sl_init(void) {
 #if defined(SA_HOST_TEST)
 // A new pretend chip: nothing held, nothing loaded, the hardware untouched
 void sl_test_reset(void) {
-  sl_data = sl_power = SA_NONE;
-  sl_test_on = sl_lit = sl_dirty = false;
+  sl_data = sl_power = sl_probe = SA_NONE;
+  sl_test_on = sl_lit = sl_dirty = sl_bb = false;
+  sl_after = sl_until = sl_last = sl_hw_ms();
   sl_state = sl_reason = 0;
   sl_out_count = 0;
   memset(sl_no_keys, SA_NONE, sizeof(sl_no_keys));
@@ -322,8 +375,16 @@ void rgb_driver_set(uint8_t led, uint8_t r, uint8_t g, uint8_t b) {
 }
 
 void rgb_driver_flush(void) {
-  // Nothing goes out while the key finder watches the board
-  if (!sl_dirty || sl_data == SA_NONE || sa_finder_busy() || sl_hw_busy())
+  // Nothing goes out while the key finder watches the board, nor before the
+  // LED supply settled; then what changed, and the same frame again every
+  // SL_RESEND_MS while a test shows or the lights just came on
+  if (sl_data == SA_NONE || !sl_out_count || sa_finder_busy() || sl_hw_busy())
+    return;
+  const uint32_t now = sl_hw_ms();
+  if (!sl_due(now, sl_after))
+    return;
+  if (!sl_dirty && !((sl_test_on || !sl_due(now, sl_until)) &&
+                     sl_due(now, sl_last + SL_RESEND_MS)))
     return;
   sl_send();
 }
@@ -346,12 +407,14 @@ bool sl_command(uint8_t op, const uint8_t *in, uint8_t *out) {
   case 0: {
     // Info -> [1] 1 = driver present [2] max LEDs [3] saved block valid [4]
     // data pin [5] power pin [6] power mode [7] count [8] order [9] max
-    // brightness (4..9: 0 with no valid block) [10] state (SL_ST_*) [11]
+    // brightness (no valid block: 255 255 0 0 0 0) [10] state (SL_ST_*) [11]
     // reason (SL_E_*) [12..13] block size
     const sl_block_t *b = sl_block_written();
     out[1] = sl_hw_page() != NULL;
     out[2] = SL_MAX_LEDS;
     out[3] = b != NULL;
+    out[4] = out[5] = SA_NONE;
+    memset(&out[6], 0, 4);
     if (b) {
       out[4] = b->data_pin;
       out[5] = b->power_pin;
@@ -367,22 +430,47 @@ bool sl_command(uint8_t op, const uint8_t *in, uint8_t *out) {
   }
   case 1: {
     // Test: in [2] data pin [3] power pin (255 none) [4] power mode [5]
-    // count [6] first [7] n [8] r [9] g [10] b [11] order -> [1] 0 ok, 1
+    // count [6] first [7] n [8] r [9] g [10] b [11] order (0 GRB, 1 RGB)
+    // [12] flags (SL_TF_*: bit 0 bit-bang sender, bit 1 probe only) [13]
+    // settle ms (0 = SL_SETTLE_MS, at most SL_SETTLE_MAX) -> [1] 0 ok, 1
     // refused, 2 the data pin did not follow the drive check, 3 a push-pull
-    // power pin did not. LEDs first..first+n-1 lit (each channel at most
-    // SL_TEST_MAX), the rest of the count off; normal lighting paused
-    // until op 2 (or a commit / forget)
+    // power pin did not; [2] the data pin with its weak pull-up after the
+    // power pin and the settle, [3] before the power pin (0 / 1, 255 not
+    // read). Then (not a probe) LEDs first..first+n-1 lit (each channel at
+    // most SL_TEST_MAX), the rest of the count off, sent again every
+    // SL_RESEND_MS; a probe sends nothing and keeps the power pin as it is.
+    // Normal lighting paused until op 2 (or a commit / forget, or the next
+    // test).
     const uint8_t data = in[2], power = in[3], mode = in[4], count = in[5];
-    const uint8_t first = in[6], n = in[7], order = in[11];
+    const uint8_t first = in[6], n = in[7], order = in[11], flags = in[12];
+    const bool probe = flags & SL_TF_PROBE;
+    const uint32_t settle =
+        in[13] == 0 ? SL_SETTLE_MS : sl_min(in[13], SL_SETTLE_MAX);
     out[1] = 1;
-    if (!sl_hw_page() || count == 0 || count > SL_MAX_LEDS ||
+    out[2] = out[3] = SA_NONE;
+    if (!sl_hw_page() || (!probe && (count == 0 || count > SL_MAX_LEDS)) ||
         order > SL_ORDER_RGB || sa_finder_busy() ||
         sl_pins_ok(data, power, mode) != SL_OK)
       return true;
     sl_test_on = false;
     sl_let_go();
-    const uint8_t r = sl_claim(data, power, mode);
+    // The data pin's level before and after the supply (the probe)
+    out[3] = sl_level(data, 1000);
+    uint8_t r = sl_power_on(power, mode);
+    if (r == SL_OK) {
+      sa_hw_delay_us(settle * 1000);
+      out[2] = sa_hw_pin_read(data);
+      if (probe) {
+        sl_probe = data;
+        sl_test_on = true;
+        out[1] = 0;
+        return true;
+      }
+      r = sl_take_data(data, flags & SL_TF_BITBANG);
+    }
     if (r != SL_OK) {
+      // The data pin as the drive check leaves a pin: floating
+      sa_hw_pin_mode(data, SA_MODE_FLOAT);
       out[1] = r == SL_E_POWER_DRIVE ? 3 : 2;
       sl_relight();
       return true;
@@ -403,6 +491,7 @@ bool sl_command(uint8_t op, const uint8_t *in, uint8_t *out) {
       sl_encode((uint8_t)i, i >= first && i - first < n ? lit : off, order);
     memset(&sl_buf[count * 24], 0, SL_TAIL);
     sl_out_count = count;
+    sl_after = sl_hw_ms();
     sl_send();
     out[1] = 0;
     return true;
@@ -432,7 +521,8 @@ bool sl_command(uint8_t op, const uint8_t *in, uint8_t *out) {
     if (r == SL_OK) {
       sl_test_on = false;
       sl_let_go();
-      r = sl_claim(sl_stage.data_pin, sl_stage.power_pin, sl_stage.power_mode);
+      r = sl_claim(sl_stage.data_pin, sl_stage.power_pin, sl_stage.power_mode,
+                   sl_stage.order & SL_ORDER_BITBANG);
       sl_out_count = 0;
       sl_let_go();
       if (r == SL_OK && (!sl_hw_page_write(&sl_stage, size) ||

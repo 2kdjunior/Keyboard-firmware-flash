@@ -28,28 +28,55 @@ export const INFO_LIGHT_BYTE = 28;
 
 // op 1 power pin modes (the firmware's own pin modes)
 export const POWER = { NONE: 255, PULL_UP: 1, PULL_DOWN: 2, LOW: 4, HIGH: 5 };
+// The colour order (the light block's order byte bit 0, op 1's order byte)
 export const ORDER = { GRB: 0, RGB: 1 };
+// The light block's order byte bit 1: send with the bit-bang sender, not SPI
+export const ORDER_BITBANG = 2;
 // op 1 status
 export const TEST = { OK: 0, REFUSED: 1, DATA_HELD: 2, PUSH_PULL_REFUSED: 3 };
+// op 1 flags (the byte after order; INFO[28] 2 and up): bit 0 the bit-bang
+// sender instead of SPI, bit 1 probe only (no frame: the data pin is read
+// with its weak pull-up before and after the power pin is applied)
+export const TEST_FLAG = { BITBANG: 1, PROBE: 2 };
+// INFO[28]: 0 no light command, 1 the light command, 2 also the probe and the
+// bit-bang sender (op 1 flags and settle, reply [2] level after, [3] before)
+export const LIGHT_OPS = { NONE: 0, FIRST: 1, PROBE: 2 };
+// op 1 reply [2] / [3]: the data pin's level, 255 not read
+export const LEVEL_UNREAD = 255;
 // QMK LED flags
 export const LED_FLAG = { MODIFIER: 1, UNDERGLOW: 2, KEYLIGHT: 4 };
 
 export const DATA_PIN = 10; // PA10
-// Power switch pins to try (pin id = port * 16 + pin), in order: pins a
-// RongYuan / Attack Shark board leaves free of its key wiring
+const P = (port, n) => "ABCDEF".indexOf(port) * 16 + n;
+export const pinName = (p) => (p === POWER.NONE || p === undefined || p === null ? "none" : `P${"ABCDEF"[p >> 4] ?? "?"}${p & 15}`);
+// The lights' power switch, most likely first: PB13 (the X68's, from the
+// board research), then PB8, PB9, PF7, PC13
+export const LIKELY_POWER = [P("B", 13), P("B", 8), P("B", 9), P("F", 7), P("C", 13)];
+// Pins never tried as the lights' power switch: the data pin, USB (PA11,
+// PA12, PB14, PB15), SWD (PA13, PA14), the crystals (PC14, PC15, PF0, PF1),
+// BOOT0 (PF11) and PB11 (not bonded out on the LQFP64 AT32F405)
+export const NEVER_POWER = new Set([DATA_PIN, P("A", 11), P("A", 12), P("A", 13), P("A", 14), P("B", 11), P("B", 14), P("B", 15),
+  P("C", 14), P("C", 15), P("F", 0), P("F", 1), P("F", 11)]);
+// Pins Soul AT32 may use when INFO lists none: PA0..PC15, PD2, PF4..PF7
+const ALL_PINS = [...Array(48).keys(), P("D", 2), P("F", 4), P("F", 5), P("F", 6), P("F", 7)];
+// Power switch pins the visual tries use (old firmware, and the last
+// resort when the probe finds nothing), in order: the likely ones, then pins
+// a RongYuan / Attack Shark board leaves free of its key wiring
 export const POWER_PINS = [
-  2 * 16 + 10, 2 * 16 + 11, 2 * 16 + 12, 2 * 16 + 13, // PC10..PC13
-  16 + 13, 16 + 12, // PB13, PB12
-  9, // PA9
-  5 * 16 + 4, 5 * 16 + 5, 5 * 16 + 6, 5 * 16 + 7, // PF4..PF7
+  ...LIKELY_POWER,
+  P("C", 10), P("C", 11), P("C", 12), P("B", 12), P("A", 9), P("F", 4), P("F", 5), P("F", 6),
 ];
-// How many tries (questions) the light pin search makes: the data pin alone,
-// then this many power pins with the weak pull-up, then the weak pull-down
-// (at most 12 questions); push-pull only after a separate yes
-export const TRIES = { PULL_UP: 7, PULL_DOWN: 4, PUSH_PULL: 6 };
+// How many visual tries (questions) the old light pin search makes: the data
+// pin alone, then this many power pins with the weak pull-up, then the weak
+// pull-down; push-pull (high, then low) only after a separate yes
+export const TRIES = { PULL_UP: 7, PULL_DOWN: 4, HIGH: 5, LOW: 2 };
 export const DIM_WHITE = [40, 40, 40];
 export const MAP_COLOUR = [0, 160, 255];
 export const RED = [200, 0, 0];
+// The questions (plain words: the owner is not technical)
+export const Q_LIGHTS = "Did the keyboard's lights come on?";
+export const Q_ONE_LIGHT = "Look closely at the keyboard: did any of its lights come on, even just one?";
+export const Q_FIRM = "Soul hasn't found what turns the lights on yet.\n\nSome keyboards need Soul to switch the lights' power on firmly. Before it does, Soul checks each pin and leaves alone any pin another chip holds.\n\nTry that?";
 
 const u16 = (r, i) => r[i] | (r[i + 1] << 8);
 
@@ -57,7 +84,7 @@ const u16 = (r, i) => r[i] | (r[i + 1] << 8);
 // The light block (little endian, packed)
 //--------------------------------------------------------------------
 //   magic "SLIT" (4), version u8, data_pin u8, power_pin u8, power_mode u8,
-//   order u8, count u8, max_brightness u8, key_led[SA_MAX_KEYS] u8 (LED per
+//   order u8 (bit 0 ORDER, bit 1 ORDER_BITBANG), count u8, max_brightness u8, key_led[SA_MAX_KEYS] u8 (LED per
 //   Soul key, 255 none), point[max][2] u8 (x 0..224, y 0..64), flags[max]
 //   u8 (LED_FLAG), check u32 = FNV-1a over everything before it.
 //   max = the light INFO's max LEDs.
@@ -72,7 +99,7 @@ const lightOffsets = (max) => {
 };
 export const lightBlockSize = (max) => lightOffsets(max).size;
 
-// b: { dataPin, powerPin, powerMode, order, count, maxBrightness, keyLed[],
+// b: { dataPin, powerPin, powerMode, order, bitbang, count, maxBrightness, keyLed[],
 //      points[[x, y]] (one per LED), flags[] } ; max: the firmware's max LEDs
 export function encodeLight(b, max) {
   const o = lightOffsets(max);
@@ -82,7 +109,7 @@ export function encodeLight(b, max) {
   out[L.dataPin] = b.dataPin;
   out[L.powerPin] = b.powerPin ?? POWER.NONE;
   out[L.powerMode] = b.powerPin === POWER.NONE || b.powerPin === undefined ? 0 : b.powerMode;
-  out[L.order] = b.order ?? ORDER.GRB;
+  out[L.order] = ((b.order ?? ORDER.GRB) & 1) | (b.bitbang ? ORDER_BITBANG : 0);
   if (b.count > max) throw new Error(`More lights (${b.count}) than the keyboard takes (${max}).`);
   out[L.count] = b.count;
   out[L.maxBrightness] = b.maxBrightness ?? 255;
@@ -106,7 +133,8 @@ export function decodeLight(bytes, max) {
   if (max < 0 || b.length < o.size || new TextDecoder().decode(b.slice(0, 4)) !== LIGHT_MAGIC) return null;
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   return {
-    version: b[L.version], dataPin: b[L.dataPin], powerPin: b[L.powerPin], powerMode: b[L.powerMode], order: b[L.order],
+    version: b[L.version], dataPin: b[L.dataPin], powerPin: b[L.powerPin], powerMode: b[L.powerMode],
+    order: b[L.order] & 1, bitbang: !!(b[L.order] & ORDER_BITBANG),
     count: b[L.count], maxBrightness: b[L.maxBrightness], max,
     keyLed: [...b.slice(L.keyLed, L.keyLed + SA.MAX_KEYS)],
     points: [...Array(max).keys()].map((i) => [b[o.point + i * 2], b[o.point + i * 2 + 1]]),
@@ -182,19 +210,31 @@ export function wiringPins(blk, wire) {
   return used;
 }
 
-// The tries, in order: [{ powerPin, powerMode }]; usable: the pins INFO says
-// Soul may use (empty: all of POWER_PINS)
+// Pins the probe tries as the lights' power switch, in order: every pin
+// Soul may use (usable: INFO's list; empty: all Soul AT32 pins) that the key
+// wiring doesn't use (used), never NEVER_POWER; LIKELY_POWER first
+export function powerCandidates(used = new Set(), usable = []) {
+  const pins = (usable.length ? usable : ALL_PINS).filter((p) => !used.has(p) && !NEVER_POWER.has(p));
+  return [...LIKELY_POWER.filter((p) => pins.includes(p)), ...pins.filter((p) => !LIKELY_POWER.includes(p))];
+}
+
+// The visual tries, in order: [{ powerPin, powerMode }]; usable: the pins
+// INFO says Soul may use (empty: all of POWER_PINS); pushPull: the firm list
+// (push-pull high, then low; PB13 high first)
 export function lightTries(used = new Set(), usable = [], pushPull = false) {
-  const pins = POWER_PINS.filter((p) => !used.has(p) && p !== DATA_PIN && (!usable.length || usable.includes(p)));
+  const pins = POWER_PINS.filter((p) => !used.has(p) && !NEVER_POWER.has(p) && (!usable.length || usable.includes(p)));
   if (pushPull)
-    return [...pins.slice(0, 4).map((p) => ({ powerPin: p, powerMode: POWER.HIGH })), ...pins.slice(0, 2).map((p) => ({ powerPin: p, powerMode: POWER.LOW }))]
-      .slice(0, TRIES.PUSH_PULL);
+    return [...pins.slice(0, TRIES.HIGH).map((p) => ({ powerPin: p, powerMode: POWER.HIGH })), ...pins.slice(0, TRIES.LOW).map((p) => ({ powerPin: p, powerMode: POWER.LOW }))];
   return [
     { powerPin: POWER.NONE, powerMode: 0 },
     ...pins.slice(0, TRIES.PULL_UP).map((p) => ({ powerPin: p, powerMode: POWER.PULL_UP })),
     ...pins.slice(0, TRIES.PULL_DOWN).map((p) => ({ powerPin: p, powerMode: POWER.PULL_DOWN })),
   ];
 }
+
+// A probe whose power pin turned the data pin from low to high: an unpowered
+// LED chain clamps PA10 low, so that pin switches the lights' power
+export const isRailSwitch = (pr) => pr.status === TEST.OK && pr.powerPin !== POWER.NONE && pr.before === 0 && pr.after === 1;
 
 // The Lighting page is there for a Soul AT32 keyboard once its lights are
 // saved (saInfo: At32Finder.info(); light: At32Lights.info())
@@ -205,10 +245,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export class At32Lights {
   // kb: anything with cmd(id, ...bytes) -> 64-byte reply (protocol.mjs Keyboard)
-  // showMs: how long the lights are on before the question
-  constructor(kb, { log = () => {}, pollMs = 40, showMs = 300, wire = LIGHT_WIRE } = {}) {
+  // showMs: how long the lights are on before the question; restMs: the wait
+  // after a probe's power goes off, so the lights' supply drains before the
+  // next probe reads the data pin
+  constructor(kb, { log = () => {}, pollMs = 40, showMs = 300, restMs = 20, wire = LIGHT_WIRE } = {}) {
     this.kb = kb;
     this.showMs = showMs;
+    this.restMs = restMs;
     this.log = log;
     this.pollMs = pollMs;
     this.wire = wire;
@@ -222,19 +265,47 @@ export class At32Lights {
     return s ? Uint8Array.from([r[0], ...r.slice(1 + s)]) : r;
   }
 
+  // With no saved block the fields after saved say nothing (older firmware
+  // may leave anything there): null
   async info() {
     const f = await this.op(LIGHT_OP.INFO);
-    const i = { present: f[1] === 1, max: f[2], saved: f[3] === 1, dataPin: f[4], powerPin: f[5], powerMode: f[6], count: f[7], order: f[8], maxBrightness: f[9] };
+    const saved = f[3] === 1;
+    const i = { present: f[1] === 1, max: f[2], saved };
+    Object.assign(i, saved
+      ? { dataPin: f[4], powerPin: f[5], powerMode: f[6], count: f[7], order: f[8] & 1, bitbang: !!(f[8] & ORDER_BITBANG), maxBrightness: f[9] }
+      : { dataPin: null, powerPin: null, powerMode: null, count: 0, order: null, bitbang: false, maxBrightness: null });
     this.max = i.max;
     this.maxBrightness = i.maxBrightness;
     return i;
   }
 
+  // The op 1 bytes after the op: data, power, mode, count, first, n, r, g, b,
+  // order, flags, settle ms (0: the firmware's 50)
+  testBytes({ dataPin = DATA_PIN, powerPin = POWER.NONE, powerMode = 0, count, first = 0, n, rgb = DIM_WHITE, order = ORDER.GRB, bitbang = false, probe = false, settle = 0 }) {
+    const flags = (bitbang ? TEST_FLAG.BITBANG : 0) | (probe ? TEST_FLAG.PROBE : 0);
+    return [dataPin, powerPin, powerPin === POWER.NONE ? 0 : powerMode, count, first, n, rgb[0], rgb[1], rgb[2], order & 1, flags, settle];
+  }
+
   // Lights LEDs first..first+n-1 of count in one colour, the rest off
-  async test({ dataPin = DATA_PIN, powerPin = POWER.NONE, powerMode = 0, count, first = 0, n, rgb = DIM_WHITE, order = ORDER.GRB }) {
-    const f = await this.op(LIGHT_OP.TEST, dataPin, powerPin, powerPin === POWER.NONE ? 0 : powerMode, count, first, n, rgb[0], rgb[1], rgb[2], order);
-    this.log(`light test data ${dataPin} power ${powerPin}/${powerMode} count ${count} first ${first} n ${n} rgb ${rgb.join(",")} order ${order}: ${f[1]}`);
+  // (bitbang: the bit-bang sender; older firmware ignores the flags)
+  async test(t) {
+    const f = await this.op(LIGHT_OP.TEST, ...this.testBytes(t));
+    const { dataPin = DATA_PIN, powerPin = POWER.NONE, powerMode = 0, count, first = 0, n, rgb = DIM_WHITE, order = ORDER.GRB } = t;
+    this.log(`light test data ${dataPin} power ${powerPin}/${powerMode} count ${count} first ${first} n ${n} rgb ${rgb.join(",")} order ${order} ${t.bitbang ? "bit-bang" : "spi"}: ${f[1]}`);
     return f[1];
+  }
+
+  // Probe only (INFO[28] 2): no frame; the data pin read with its weak
+  // pull-up before the power pin is applied and after it settled; then the
+  // power off again. -> { powerPin, powerMode, status, before, after }
+  async probe(powerPin, powerMode = 0, { settle = 0 } = {}) {
+    const count = this.max || 1;
+    const f = await this.op(LIGHT_OP.TEST, ...this.testBytes({ powerPin, powerMode, count, first: 0, n: Math.min(128, count), rgb: [0, 0, 0], probe: true, settle }));
+    const pr = { powerPin, powerMode: powerPin === POWER.NONE ? 0 : powerMode, status: f[1], before: f[3], after: f[2] };
+    this.log(`light probe power ${pinName(powerPin)}/${pr.powerMode}: status ${pr.status} before ${pr.before} after ${pr.after}`);
+    await this.off();
+    if (this.restMs) await sleep(this.restMs);
+    return pr;
   }
 
   async off() { await this.op(LIGHT_OP.OFF); }
@@ -263,36 +334,123 @@ export class At32Lights {
 
   async forget() { await this.op(LIGHT_OP.FORGET); }
 
-  // Step 1: which pin turns the lights on. ask(text) -> true / false (the
-  // owner's answer); askPushPull(text) -> true / false. Lights the first 128
-  // (or max) in dim white for each try and asks.
-  // -> { dataPin, powerPin, powerMode, tries } or { failed: why, tries }
-  async findPin({ ask, askPushPull = () => false, used = new Set(), usable = [], progress = () => {} }) {
+  // Step 1: which pin turns the lights on, and which sender lights them.
+  // ask(text) -> true / false (the owner's answer); askPushPull(text) -> true
+  // / false, asked at most once. lightOps: INFO[28].
+  //   lightOps 2: the probe first, no questions: the data pin alone (is the
+  //   lights' supply always on?), then every candidate pin with the weak
+  //   pull-up and pull-down; a pin that lifts the data pin is the power
+  //   switch. Each one found is shown (SPI, then bit-bang, then one light)
+  //   and asked about. Then, after one yes, the same with push-pull high and
+  //   low. Nothing found: the data pin alone shown, then the visual tries.
+  //   lightOps 1 (older firmware): the visual tries only (SPI).
+  // progress(phase, i, of): phase "check" / "check-firm" (probing), "look"
+  // (a found switch shown), "weak" / "firm" (the visual tries).
+  // -> { dataPin, powerPin, powerMode, bitbang, n, tries, probes, alwaysOn }
+  //    or { failed: "held" | "none", tries, probes, alwaysOn }
+  async findPin({ ask, askPushPull = () => false, used = new Set(), usable = [], progress = () => {}, lightOps = LIGHT_OPS.FIRST }) {
     if (!this.max) await this.info();
-    const count = this.max, n = Math.min(128, count);
-    const tries = [];
-    const run = async (list, phase) => {
+    const count = this.max, all = Math.min(128, count);
+    const tries = [], probes = [];
+    // what this search did so far (this.search: for the lights report when
+    // the search stops half way)
+    const search = this.search = { tries, probes, alwaysOn: null };
+    let firmYes = null;
+    const firm = async () => (firmYes ??= !!(await askPushPull(Q_FIRM)));
+    const shown = new Set();
+    const key = (t) => `${t.powerPin}/${t.powerPin === POWER.NONE ? 0 : t.powerMode}/${t.bitbang ? 1 : 0}/${t.n ?? all}`;
+    // One visual try -> "yes" | "no" | "held"
+    const show = async (t) => {
+      shown.add(key(t));
+      const n = t.n ?? all;
+      const st = await this.test({ dataPin: DATA_PIN, ...t, count, first: 0, n, rgb: DIM_WHITE });
+      const rec = { powerPin: t.powerPin, powerMode: t.powerPin === POWER.NONE ? 0 : t.powerMode, bitbang: !!t.bitbang, n, status: st };
+      tries.push(rec);
+      if (st === TEST.DATA_HELD) return "held";
+      if (st !== TEST.OK) return "no";
+      await sleep(this.showMs);
+      let yes;
+      try { yes = await ask(n === 1 ? Q_ONE_LIGHT : Q_LIGHTS); } finally { await this.off(); }
+      rec.yes = !!yes;
+      return yes ? "yes" : "no";
+    };
+    const done = (t, extra = {}) => ({
+      dataPin: DATA_PIN, powerPin: t.powerPin, powerMode: t.powerPin === POWER.NONE ? 0 : t.powerMode, bitbang: !!t.bitbang, n: t.n ?? all,
+      tries, probes, alwaysOn: search.alwaysOn, ...extra,
+    });
+    const failed = (why) => ({ failed: why, tries, probes, alwaysOn: search.alwaysOn });
+    // A list of visual tries -> the first yes, "held" or null
+    const showAll = async (list, phase) => {
       for (let i = 0; i < list.length; i++) {
-        const t = list[i];
+        if (shown.has(key(list[i]))) continue;
         progress(phase, i, list.length);
-        const st = await this.test({ dataPin: DATA_PIN, ...t, count, first: 0, n, rgb: DIM_WHITE });
-        const rec = { ...t, status: st };
-        tries.push(rec);
-        if (st === TEST.DATA_HELD) return { stop: "held" };
-        if (st !== TEST.OK) continue;
-        await sleep(this.showMs);
-        let yes;
-        try { yes = await ask("Did the keyboard's lights come on?"); } finally { await this.off(); }
-        rec.yes = !!yes;
-        if (yes) return { found: { dataPin: DATA_PIN, powerPin: t.powerPin, powerMode: t.powerPin === POWER.NONE ? 0 : t.powerMode } };
+        const r = await show(list[i]);
+        if (r === "held") return "held";
+        if (r === "yes") return list[i];
       }
       return null;
     };
-    let r = await run(lightTries(used, usable), "weak");
-    if (!r && await askPushPull("The lights did not come on yet.\n\nSome keyboards need Soul to switch the lights' power on firmly. Before it does, Soul checks each pin and leaves alone any pin another chip holds.\n\nTry that?"))
-      r = await run(lightTries(used, usable, true), "firm");
-    if (r?.found) return { ...r.found, tries };
-    return { failed: r?.stop === "held" ? "held" : "none", tries };
+    // A supply that is on (a switch found, or always on): SPI, bit-bang, then
+    // one light each way (a supply too weak for many lights at once)
+    const ways = (t, oneLight) => [{ ...t }, { ...t, bitbang: true }, ...(oneLight ? [{ ...t, n: 1 }, { ...t, n: 1, bitbang: true }] : [])];
+
+    if (lightOps >= LIGHT_OPS.PROBE) {
+      const none = { powerPin: POWER.NONE, powerMode: 0 };
+      const base = await this.probe(POWER.NONE, 0);
+      probes.push(base);
+      if (base.status === TEST.DATA_HELD) return failed("held");
+      const alwaysOn = search.alwaysOn = base.status === TEST.OK && base.before === 1;
+      // Probe every candidate in these modes; then show each switch found
+      const cands = powerCandidates(used, usable);
+      const sweep = async (modes, phase) => {
+        const list = modes.flatMap((m) => cands.map((p) => [p, m]));
+        const found = [];
+        for (let i = 0; i < list.length; i++) {
+          progress(phase, i, list.length);
+          const pr = await this.probe(...list[i]);
+          probes.push(pr);
+          if (pr.status === TEST.DATA_HELD) return "held";
+          if (isRailSwitch(pr)) found.push(pr);
+        }
+        for (const sw of found) {
+          progress("look", 0, 1);
+          const r = await showAll(ways({ powerPin: sw.powerPin, powerMode: sw.powerMode }, true), "look");
+          if (r === "held") return "held";
+          if (r) return { found: r };
+        }
+        return null;
+      };
+      if (alwaysOn) {
+        progress("look", 0, 1);
+        const r = await showAll(ways(none, true), "look");
+        if (r === "held") return failed("held");
+        if (r) return done(r);
+      } else {
+        let r = await sweep([POWER.PULL_UP, POWER.PULL_DOWN], "check");
+        if (r === "held") return failed("held");
+        if (r?.found) return done(r.found);
+        if (await firm()) {
+          r = await sweep([POWER.HIGH, POWER.LOW], "check-firm");
+          if (r === "held") return failed("held");
+          if (r?.found) return done(r.found);
+        }
+        // Nothing found: the data pin alone, both senders
+        progress("look", 0, 1);
+        r = await showAll(ways(none, false), "look");
+        if (r === "held") return failed("held");
+        if (r) return done(r);
+      }
+    }
+    // The visual tries (older firmware; the last resort after the probe)
+    let r = await showAll(lightTries(used, usable), "weak");
+    if (r === "held") return failed("held");
+    if (r) return done(r);
+    if (await firm()) {
+      r = await showAll(lightTries(used, usable, true), "firm");
+      if (r === "held") return failed("held");
+      if (r) return done(r);
+    }
+    return failed("none");
   }
 
   // The colour order: LED 0 red, asked. -> ORDER
@@ -362,11 +520,12 @@ export async function mapLights(lights, pin, order, { next, numKeys, onStep = ()
   return { keyLed, count, ledKey: ledKey.slice(0, count) };
 }
 
-// The block from what was found. blk: the wiring block (decodeBlock)
+// The block from what was found (pin.bitbang: the bit-bang sender lit them,
+// order bit 1). blk: the wiring block (decodeBlock)
 export function buildLights(lights, { pin, order, mapped, blk, maxBrightness }) {
   const { points, flags } = ledLayout(blk.keyPos, mapped.keyLed, mapped.count, blk.keymap[0]);
   return encodeLight({
-    dataPin: pin.dataPin, powerPin: pin.powerPin, powerMode: pin.powerMode, order, count: mapped.count,
+    dataPin: pin.dataPin, powerPin: pin.powerPin, powerMode: pin.powerMode, order, bitbang: !!pin.bitbang, count: mapped.count,
     maxBrightness: maxBrightness ?? (lights.maxBrightness || 255), keyLed: mapped.keyLed, points, flags,
   }, lights.max);
 }
@@ -378,19 +537,35 @@ export async function readWiring(finder, info) {
   return { blk, wire };
 }
 
-// What the light search tried, in words (the lights report)
-export function lightsReport({ saInfo, light, tries = [], used = new Set(), lines = [] }) {
-  const name = (p) => (p === POWER.NONE ? "none" : `P${"ABCDEF"[p >> 4]}${p & 15}`);
-  const mode = { 0: "", 1: " pull-up", 2: " pull-down", 4: " push-pull low", 5: " push-pull high" };
-  const st = ["ok", "refused", "data pin held by another chip", "push-pull refused"];
+// What the light search tried, in words (the lights report). pin: what
+// findPin returned (its tries and probes, which sender lit the lights)
+const MODE_NAME = { 0: "", 1: " pull-up", 2: " pull-down", 4: " push-pull low", 5: " push-pull high" };
+const STATUS_NAME = ["ok", "refused", "data pin held by another chip (failed the drive check)", "push-pull refused (the power pin failed the drive check)"];
+const level = (v) => (v === LEVEL_UNREAD || v === undefined ? "not read" : String(v));
+export function lightsReport({ saInfo, light, pin = null, tries = pin?.tries || [], probes = pin?.probes || [], used = new Set(), lines = [] }) {
+  const name = pinName, mode = MODE_NAME, st = STATUS_NAME;
+  const sender = (b) => (b ? "bit-bang" : "spi");
+  const ops = saInfo?.lightOps ?? (saInfo?.light ? 1 : 0);
+  const infoLine = !light ? "light info: none"
+    : !light.saved ? `light info: driver ${light.present ? "yes" : "no"} max ${light.max}: no block saved`
+    : `light info: driver ${light.present ? "yes" : "no"} max ${light.max} saved yes data ${name(light.dataPin)} power ${name(light.powerPin)}${mode[light.powerMode] || ""} count ${light.count} order ${light.order ? "RGB" : "GRB"} sender ${sender(light.bitbang)} max brightness ${light.maxBrightness}`;
+  let outcome = "result: not run";
+  if (pin?.failed) outcome = `result: lights not found (${pin.failed === "held" ? "the data pin is held by another chip" : "no way tried lit them"})`;
+  else if (pin) outcome = `result: lights came on with power ${name(pin.powerPin)}${mode[pin.powerMode] || ""}, ${sender(pin.bitbang)} sender, ${pin.n === 1 ? "one light" : `${pin.n} lights`}`;
+  const switches = probes.filter(isRailSwitch);
   return [
     "Soul AT32 lights report",
     `date ${new Date().toISOString()}`,
-    `soul at32 version ${saInfo?.version} light command ${saInfo?.light ? "yes" : "no"}`,
-    light ? `light info: driver ${light.present ? "yes" : "no"} max ${light.max} saved ${light.saved ? "yes" : "no"} data ${name(light.dataPin)} power ${name(light.powerPin)}${mode[light.powerMode] || ""} count ${light.count} order ${light.order} max brightness ${light.maxBrightness}` : "light info: none",
+    `soul at32 version ${saInfo?.version} light command ${saInfo?.light ? "yes" : "no"} (INFO[28] ${ops}: ${ops >= LIGHT_OPS.PROBE ? "probe and bit-bang sender" : ops ? "older light command, no probe" : "none"})`,
+    infoLine,
     `pins the key wiring uses: ${[...used].sort((a, b) => a - b).map(name).join(" ") || "none"}`,
-    "tries:",
-    ...tries.map((t) => `  data PA10 power ${name(t.powerPin)}${mode[t.powerMode] || ""}: ${st[t.status] ?? t.status}${t.yes === undefined ? "" : t.yes ? ", lights came on" : ", no lights"}`),
+    outcome,
+    pin && pin.alwaysOn !== null && pin.alwaysOn !== undefined ? `lights' supply always on (data pin high with no power pin): ${pin.alwaysOn ? "yes" : "no"}` : "lights' supply always on: not probed",
+    `power switches found by the probe: ${switches.map((p) => name(p.powerPin) + (mode[p.powerMode] || "")).join(", ") || "none"}`,
+    `probes (data PA10 read with its weak pull-up before / after the power pin; ${probes.length}):`,
+    ...probes.map((p) => `  power ${name(p.powerPin)}${mode[p.powerMode] || ""}: before ${level(p.before)} after ${level(p.after)}: ${st[p.status] ?? p.status}${isRailSwitch(p) ? ", power switch" : ""}`),
+    `tries (lights shown and asked; ${tries.length}):`,
+    ...tries.map((t) => `  data PA10 power ${name(t.powerPin)}${mode[t.powerMode] || ""} ${sender(t.bitbang)}${t.n === undefined ? "" : t.n === 1 ? " one light" : ` ${t.n} lights`}: ${st[t.status] ?? t.status}${t.yes === undefined ? "" : t.yes ? ", lights came on" : ", no lights"}`),
     "log:",
     ...lines.map((l) => "  " + l),
     "",

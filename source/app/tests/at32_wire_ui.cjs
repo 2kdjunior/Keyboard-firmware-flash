@@ -29,6 +29,10 @@ const path = require("node:path");
 const root = path.resolve(__dirname, "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
 const bin = process.env.BRIDGE_BIN || "/tmp/sa_ubridge_ui";
+// The RongYuan pretend boards model an LED supply that is off until PB13 is
+// switched on firmly; off, it holds PA10 low, so the finder would count PA10
+// as a held pin. These checks are about the key wiring: keep the LEDs powered.
+process.env.SA_FAKE_LIGHT_POWER ??= "none";
 execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`,
   ...["soul_at32.c", "soul_rescue.c", "soul_wiring.c", "soul_finder.c"].map((f) => `${root}/fw/src/${f}`),
   `${T}/sa_ubridge.c`, `${T}/sa_universal_board.c`, "-o", bin]);

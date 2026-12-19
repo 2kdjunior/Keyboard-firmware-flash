@@ -31,10 +31,23 @@
  *                     since M; n LEDs in the last one, each as it shows; "L 0
  *                     0" before any frame). The lighting is the firmware's own
  *                     (src/soul_light.c, SCAN ops 13..19 via C)
+ *                     Frames count only while the LED supply is on (see
+ *                     LR); the supply going off clears the LEDs ("L <frames>
+ *                     0")
  *   LP                -> LP <pin the LED output drives, 255 none> <faults:
  *                     frames sent with the pin not an output, bytes that are no
- *                     WS2812 bit, a latch gap under 280 us> <PA10 mode>
- *                     <light state, SCAN op 13 out[10]>
+ *                     WS2812 bit, a latch gap under 280 us, a bit-bang bit
+ *                     outside the WS2812B times> <PA10 mode> <light state,
+ *                     SCAN op 13 out[10]> <LED supply on 0/1> <frames sent
+ *                     at all, supply on or not> <1 = the bit-bang sender
+ *                     drives the pin>
+ *   LR <switch>       the LED supply's switch: <pin>:<mode> (pin id as in
+ *                     SCAN, mode SA_MODE_*: the supply is on while that pin is
+ *                     in that mode), "none" (always on) or "off" (never).
+ *                     Default PB13 push-pull high (29:5), or the environment's
+ *                     SA_FAKE_LIGHT_POWER at M -> OK
+ *   T <ms>            let ms pass with the main loop running (the LED driver
+ *                     sends what is due: the settle wait, resends) -> OK
  *   E <rrggbb>        what the lighting effects would do (src/rgb.c, solid
  *                     colour): every LED of the saved block set to this colour
  *                     through the LED driver (the block's brightness ceiling
@@ -45,8 +58,13 @@
  *
  * Between commands (C) 500 us pass on the board, as between USB commands.
  * After each command the main loop runs once: a finder the command started,
- * and the LED driver sends a frame if an LED changed. M and B start the
- * lighting from the light page as the firmware does at power-up.
+ * and the LED driver sends a frame if an LED changed or one is due again.
+ * When the lights wait for their supply to settle (SL_SETTLE_MS after a
+ * commit or op 15), the pretend time runs on to that point first (on a real
+ * keyboard the program's next command comes later than that). M and B start
+ * the lighting from the light page as the firmware does at power-up, then let
+ * the settle time pass too, so a saved block's first frame has gone out;
+ * resends after it need T.
  */
 #include "sa_universal_board.h"
 #include "sa_fake_leds.h"
@@ -99,6 +117,14 @@ static bool next_line(char *line, size_t cap, bool wait) {
 static void handle(char *line);
 static int in_poll;
 
+// ms milliseconds of main loop: the LED driver every millisecond
+static void run_ms(uint32_t ms) {
+  for (uint32_t i = 0; i < ms; i++) {
+    now_us += 1000;
+    rgb_driver_flush();
+  }
+}
+
 // The finder's USB poll: answer what came in meanwhile
 static void serve_while_finding(void) {
   static int calls;
@@ -146,6 +172,8 @@ static void handle(char *line) {
       ub_noisy = 0;
       analog_init();
       sl_init();
+      run_ms(leds_settle_left_ms());
+      rgb_driver_flush();
       printf("OK %s %d %u\n", b->name, b->nkeys, sa_hw_usb_port());
       break;
     }
@@ -165,6 +193,9 @@ static void handle(char *line) {
       fflush(stdout);
       if (!in_poll) {
         sa_test_task();
+        // The lights wait for their supply (a commit, op 15): a real
+        // keyboard's next command comes later than that
+        run_ms(leds_settle_left_ms());
         rgb_driver_flush();
       }
       break;
@@ -181,13 +212,34 @@ static void handle(char *line) {
       ub_power_cycle();
       sa_test_reload();
       sl_init();
+      run_ms(leds_settle_left_ms());
+      rgb_driver_flush();
       printf("OK %u\n", sa_block_state());
       break;
     case 'L':
       if (line[1] == 'P') {
         uint8_t o[64] = {0}, i2[64] = {0xDE, SL_SCAN_OP};
         sl_command(0, i2, o);
-        printf("LP %u %d %u %u\n", leds_pin(), led_faults, pin_mode[SA_PIN(0, 10)], o[10]);
+        printf("LP %u %d %u %u %d %d %d\n", leds_pin(), led_faults,
+               pin_mode[SA_PIN(0, 10)], o[10], leds_rail_on(), led_sent,
+               leds_bitbang());
+        break;
+      }
+      if (line[1] == 'R') {
+        char sw[32] = {0};
+        unsigned p = 0, m = 0;
+        sscanf(line + 2, "%31s", sw);
+        if (strcmp(sw, "none") == 0)
+          leds_rail(LED_RAIL_ALWAYS, 0);
+        else if (strcmp(sw, "off") == 0)
+          leds_rail(LED_RAIL_NEVER, 0);
+        else if (sscanf(sw, "%u:%u", &p, &m) == 2 && p < SW_MAX_PINS)
+          leds_rail((uint8_t)p, (uint8_t)m);
+        else {
+          printf("ERR\n");
+          break;
+        }
+        printf("OK\n");
         break;
       }
       printf("L %d %d", led_frames, led_n);
@@ -201,6 +253,14 @@ static void handle(char *line) {
       for (int i = 0; i < SL_MAX_LEDS; i++)
         rgb_driver_set((uint8_t)i, (uint8_t)(c >> 16), (uint8_t)(c >> 8), (uint8_t)c);
       rgb_driver_flush();
+      printf("OK\n");
+      break;
+    }
+    case 'T': {
+      int ms = 0;
+      sscanf(line + 2, "%d", &ms);
+      if (ms > 0 && ms <= 600000)
+        run_ms((uint32_t)ms);
       printf("OK\n");
       break;
     }

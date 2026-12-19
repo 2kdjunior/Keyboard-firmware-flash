@@ -1135,6 +1135,20 @@ static bool leds_dark(int from, int to) {
   return true;
 }
 
+// ms milliseconds of the main loop: the LED driver every millisecond
+static void loop_ms(uint32_t ms) {
+  for (uint32_t i = 0; i < ms; i++) {
+    now_us += 1000;
+    rgb_driver_flush();
+  }
+}
+
+// A new pretend chip whose LED supply has no switch (always on)
+static void reset_lit(const model_t *m) {
+  reset_chip(m);
+  leds_rail(LED_RAIL_ALWAYS, 0);
+}
+
 static bool pa10_usable_in_info(void) {
   memset(in, 0, sizeof(in));
   in[0] = 0xD8;
@@ -1143,14 +1157,15 @@ static bool pa10_usable_in_info(void) {
 }
 
 static void test_light(void) {
-  reset_chip(&board_ry);
+  reset_lit(&board_ry);
   analog_init();
   sl_init();
 
-  // INFO says the light command is there; nothing saved yet
+  // INFO says the light command is there (with probe, settle, bit-bang);
+  // nothing saved yet
   memset(in, 0, sizeof(in));
   in[0] = 0xD8;
-  CHECK(cmd() && out[28] == 1, "INFO[28] = 1 with lighting (%u)", out[28]);
+  CHECK(cmd() && out[28] == 2, "INFO[28] = 2 with lighting (%u)", out[28]);
   light_info();
   CHECK(out[1] == 1 && out[2] == SL_MAX_LEDS && out[3] == 0 &&
             out[10] == SL_ST_NONE && (out[12] | out[13] << 8) == sizeof(sl_block_t),
@@ -1281,9 +1296,9 @@ static void test_light(void) {
   light_seal(&bad);
   CHECK(light_commit(&bad) == SL_E_FIELDS, "count 129");
   bad = good;
-  bad.order = 2;
+  bad.order = 4;
   light_seal(&bad);
-  CHECK(light_commit(&bad) == SL_E_FIELDS, "order 2");
+  CHECK(light_commit(&bad) == SL_E_FIELDS, "order 4");
   bad = good;
   bad.power_pin = SA_PIN(1, 5);
   bad.power_mode = SA_MODE_ANALOG;
@@ -1347,7 +1362,9 @@ static void test_light(void) {
   frames = led_frames;
   CHECK(light_commit(&good) == SL_OK, "good light block commits (%u)", out[1]);
   CHECK(memcmp(light_page, &good, sizeof(good)) == 0, "light page holds the block");
-  CHECK(led_frames > frames && led_n == 68 && leds_dark(0, 68), "lit: 68 LEDs, all dark");
+  CHECK(led_frames == frames, "no frame before the supply settled");
+  loop_ms(SL_SETTLE_MS);
+  CHECK(led_frames == frames + 1 && led_n == 68 && leds_dark(0, 68), "lit: 68 LEDs, all dark");
   light_info();
   CHECK(out[3] == 1 && out[4] == PA10 && out[5] == SA_NONE && out[7] == 68 &&
             out[8] == 0 && out[9] == 128 && out[10] == SL_ST_LIT && out[11] == 0,
@@ -1391,8 +1408,10 @@ static void test_light(void) {
         "effects paused during the test");
   light_info();
   CHECK(out[10] == SL_ST_TEST, "state test over a saved block");
-  CHECK(light_off() == 0 && led_n == 68 && led_is(0, 128, 100, 0) &&
-            led_is(1, 50, 50, 50) && led_is(67, 10, 20, 30) && leds_dark(10, 11),
+  CHECK(light_off() == 0 && led_n == 68 && leds_dark(0, 68), "off: dark first");
+  loop_ms(SL_SETTLE_MS);
+  CHECK(led_n == 68 && led_is(0, 128, 100, 0) && led_is(1, 50, 50, 50) &&
+            led_is(67, 10, 20, 30) && leds_dark(10, 11),
         "off: the effect's colours come back");
   light_info();
   CHECK(out[10] == SL_ST_LIT && pin_mode[PA10] == SA_MODE_LOW, "lit again");
@@ -1400,20 +1419,21 @@ static void test_light(void) {
   // Persistence: power cycle, the lights load with the wiring
   static uint8_t keep[SA_PAGE_SIZE];
   memcpy(keep, light_page, sizeof(keep));
-  reset_chip(&board_ry);
+  reset_lit(&board_ry);
   memcpy(light_page, keep, sizeof(keep));
   sa_test_reload();
   rgb_driver_init();
+  loop_ms(SL_SETTLE_MS);
   CHECK(sl_block_written() != NULL && led_frames == 1 && led_n == 68 && leds_dark(0, 68),
         "after a power cycle: lit, one dark frame");
   light_info();
   CHECK(out[10] == SL_ST_LIT && pin_mode[PA10] == SA_MODE_LOW, "lit after the power cycle");
   rgb_driver_set(5, 1, 2, 3);
-  rgb_driver_flush();
+  loop_ms(1);
   CHECK(led_is(5, 1, 2, 3), "effects drive the reloaded chain");
 
   // At power-up the data pin held by something: not lit, never driven
-  reset_chip(&board_ry);
+  reset_lit(&board_ry);
   memcpy(light_page, keep, sizeof(keep));
   ext[PA10] = 1;
   rgb_driver_init();
@@ -1424,7 +1444,7 @@ static void test_light(void) {
   CHECK(sl_rt_count == 0, "no layout for the effects");
   ext[PA10] = -1;
   // A damaged light page
-  reset_chip(&board_ry);
+  reset_lit(&board_ry);
   memcpy(light_page, keep, sizeof(keep));
   light_page[40] ^= 0x10;
   rgb_driver_init();
@@ -1434,7 +1454,7 @@ static void test_light(void) {
         "damaged light page: dark, PA10 untouched (%u %u)", out[10], out[11]);
 
   // The saved key wiring's pins are off limits (data and power)
-  reset_chip(&board_ry);
+  reset_lit(&board_ry);
   analog_init();
   rgb_driver_init();
   {
@@ -1535,6 +1555,260 @@ static void test_light(void) {
         contention, forbidden, led_faults);
 }
 
+// The test's probe, settle, resend and bit-bang sender (SCAN op 14 in[12..13],
+// out[2..3]) and the saved block's bit-bang bit, on a pretend LED supply that
+// is on only while PB13 is push-pull high (sa_fake_leds.c, the default)
+#define PB13 SA_PIN(1, 13)
+#define PC10 SA_PIN(2, 10)
+
+static uint8_t light_test2(uint8_t data, uint8_t power, uint8_t mode,
+                           uint8_t count, uint8_t first, uint8_t n, uint8_t r,
+                           uint8_t g, uint8_t b, uint8_t order, uint8_t flags,
+                           uint8_t settle) {
+  const uint8_t a[12] = {data, power, mode, count, first, n, r, g, b, order, flags, settle};
+  CHECK(light(1, a, sizeof(a)), "light test answered");
+  return out[1];
+}
+
+static uint8_t light_probe(uint8_t power, uint8_t mode, uint8_t settle) {
+  return light_test2(PA10, power, mode, 0, 0, 0, 0, 0, 0, 0, SL_TF_PROBE, settle);
+}
+
+// Frames from..to-1 sent lo..hi us after the one before (the driver counts
+// whole milliseconds)
+static bool sent_gaps(int from, int to, uint32_t lo, uint32_t hi) {
+  for (int k = from + 1; k < to; k++) {
+    const uint32_t d = led_sent_us[k % LED_SENT_LOG] - led_sent_us[(k - 1) % LED_SENT_LOG];
+    if (d < lo || d > hi) {
+      printf("  frame %d came %u us after the one before\n", k, d);
+      return false;
+    }
+  }
+  return true;
+}
+
+static void test_light_rail(void) {
+  // SA_FAKE_LIGHT_POWER moves the pretend supply's switch
+  setenv("SA_FAKE_LIGHT_POWER", "42:1", 1);
+  reset_chip(&board_ry);
+  CHECK(led_rail_pin == PC10 && led_rail_mode == SA_MODE_PULL_UP, "SA_FAKE_LIGHT_POWER=42:1");
+  setenv("SA_FAKE_LIGHT_POWER", "none", 1);
+  reset_chip(&board_ry);
+  CHECK(leds_rail_on(), "SA_FAKE_LIGHT_POWER=none: always on");
+  setenv("SA_FAKE_LIGHT_POWER", "off", 1);
+  reset_chip(&board_ry);
+  pin_mode[PB13] = SA_MODE_HIGH;
+  CHECK(!leds_rail_on(), "SA_FAKE_LIGHT_POWER=off: never on");
+  unsetenv("SA_FAKE_LIGHT_POWER");
+  reset_chip(&board_ry);
+  analog_init();
+  sl_init();
+  CHECK(led_rail_pin == PB13 && led_rail_mode == SA_MODE_HIGH && !leds_rail_on(),
+        "pretend LED supply: PB13 push-pull high, off");
+
+  // Info with nothing saved: no stale bytes (the chip's reply buffer is not
+  // cleared for us)
+  {
+    uint8_t i2[64] = {0xDE, SL_SCAN_OP}, o[64];
+    memset(o, 0xA5, sizeof(o));
+    sl_command(0, i2, o);
+    CHECK(o[3] == 0 && o[4] == SA_NONE && o[5] == SA_NONE && o[6] == 0 && o[7] == 0 &&
+              o[8] == 0 && o[9] == 0,
+          "info, no block: data 255 power 255 mode 0 count 0 order 0 max 0 (%u %u %u %u %u %u)",
+          o[4], o[5], o[6], o[7], o[8], o[9]);
+  }
+
+  // The bit-bang times at the chip's 216 MHz (soul_at32_hw.c)
+  CHECK(SL_BB_CYC(SL_BB_T0H_NS, 216000000) == 76 && SL_BB_CYC(SL_BB_T1H_NS, 216000000) == 173 &&
+            SL_BB_CYC(SL_BB_BIT_NS, 216000000) == 270,
+        "bit-bang: T0H 76, T1H 173, bit 270 cycles at 216 MHz");
+
+  // Probe: no frame, PA10's pull-up before and after the power pin
+  int sent = led_sent;
+  uint32_t t0 = now_us;
+  CHECK(light_probe(SA_NONE, 0, 0) == 0 && out[3] == 0 && out[2] == 0,
+        "probe, no power pin: low before and after (%u %u)", out[3], out[2]);
+  CHECK(led_sent == sent && leds_pin() == SA_NONE && pin_mode[PA10] == SA_MODE_PULL_UP,
+        "probe sends nothing; PA10 held with its pull-up");
+  CHECK(now_us - t0 >= 1000 + SL_SETTLE_MS * 1000 && now_us - t0 < 1000 + SL_SETTLE_MS * 1000 + 2000,
+        "probe: 1 ms, then the default settle (%u us)", now_us - t0);
+  light_info();
+  CHECK(out[10] == SL_ST_TEST, "probe: state test");
+  CHECK(!pa10_usable_in_info(), "the probe holds PA10: the key finder can't touch it");
+  t0 = now_us;
+  CHECK(light_probe(PC10, SA_MODE_HIGH, 10) == 0 && out[3] == 0 && out[2] == 0 &&
+            pin_mode[PC10] == SA_MODE_HIGH,
+        "probe, wrong pin PC10 high: low, low; PC10 kept high (%u %u)", out[3], out[2]);
+  CHECK(now_us - t0 >= 1000 + 10000 && now_us - t0 < 1000 + 10000 + 2000,
+        "probe: settle 10 ms (%u us)", now_us - t0);
+  CHECK(light_probe(PB13, SA_MODE_PULL_UP, 1) == 0 && out[3] == 0 && out[2] == 0 &&
+            pin_mode[PC10] == SA_MODE_FLOAT,
+        "probe, PB13 pull-up: low, low (the last probe's pin let go)");
+  t0 = now_us;
+  CHECK(light_probe(PB13, SA_MODE_HIGH, 255) == 0 && out[3] == 0 && out[2] == 1,
+        "probe, PB13 high: low before, HIGH after (%u %u)", out[3], out[2]);
+  CHECK(now_us - t0 >= 1000 + SL_SETTLE_MAX * 1000 && now_us - t0 < 1000 + SL_SETTLE_MAX * 1000 + 2000,
+        "probe: settle capped at 250 ms (%u us)", now_us - t0);
+  CHECK(pin_mode[PB13] == SA_MODE_HIGH && leds_rail_on() && led_sent == sent,
+        "the probe keeps the supply on, still no frame");
+  CHECK(light_test2(PA10, PB13, SA_MODE_HIGH, 0, 0, 0, 0, 0, 0, 0, SL_TF_PROBE | SL_TF_BITBANG, 1) == 0 &&
+            out[3] == 0 && out[2] == 1 && led_sent == sent,
+        "probe with the bit-bang flag: still no frame, the next test starts from off (%u)", out[3]);
+  CHECK(light_off() == 0 && pin_mode[PB13] == SA_MODE_FLOAT &&
+            pin_mode[PA10] == SA_MODE_PULL_DOWN && !leds_rail_on() && led_sent == sent,
+        "off after a probe: PB13 floats, PA10 pull-down, nothing sent");
+  light_info();
+  CHECK(out[10] == SL_ST_NONE && pa10_usable_in_info(), "after the probe: no lights, PA10 free");
+
+  // A normal test on the wrong power pin: sent, but the LEDs have no supply
+  int frames = led_frames;
+  CHECK(light_test2(PA10, PC10, SA_MODE_HIGH, 8, 0, 8, 20, 0, 0, 0, 0, 0) == 0 &&
+            out[3] == 0 && out[2] == 0,
+        "test, PC10 high: ok, PA10 low before and after (%u %u)", out[3], out[2]);
+  CHECK(led_sent == sent + 1 && led_frames == frames && led_n == 0,
+        "the frame went out, nothing lit (no supply)");
+  // The right one: settle, then the frame
+  t0 = now_us;
+  sent = led_sent;
+  CHECK(light_test2(PA10, PB13, SA_MODE_HIGH, 8, 2, 2, 30, 0, 9, 0, 0, 20) == 0 &&
+            out[3] == 0 && out[2] == 1,
+        "test, PB13 high: low before, high after (%u %u)", out[3], out[2]);
+  CHECK(led_frames == frames + 1 && led_n == 8 && led_is(2, 30, 0, 9) && led_is(3, 30, 0, 9) &&
+            leds_dark(4, 8) && leds_dark(0, 2),
+        "test lit with the supply on");
+  CHECK(led_sent == sent + 2 && led_sent_us[(led_sent - 1) % LED_SENT_LOG] - t0 >= 21000,
+        "the last test's dark frame, then this one after the 20 ms settle (%u us)",
+        led_sent_us[(led_sent - 1) % LED_SENT_LOG] - t0);
+  // Sent again every 20 ms while it shows, by the main loop
+  sent = led_sent;
+  loop_ms(205);
+  CHECK(led_sent == sent + 10 && sent_gaps(sent - 1, led_sent, 20000, 21000) &&
+            led_is(2, 30, 0, 9) && led_faults == 0,
+        "resent every 20 ms while the test shows (%d in 205 ms)", led_sent - sent);
+  // The supply glitches: the next resend lights the LEDs again
+  pin_mode[PB13] = SA_MODE_FLOAT;
+  leds_pins_changed();
+  CHECK(led_n == 0 && leds_dark(0, 8), "supply off: the LEDs forget");
+  pin_mode[PB13] = SA_MODE_HIGH;
+  leds_pins_changed();
+  loop_ms(21);
+  CHECK(led_n == 8 && led_is(2, 30, 0, 9), "back on: the resend lights them again");
+  // Off: one dark frame, then nothing
+  CHECK(light_off() == 0 && leds_dark(0, 8) && !leds_rail_on(), "off: dark, supply off");
+  sent = led_sent;
+  loop_ms(100);
+  CHECK(led_sent == sent, "no resends after off");
+
+  // Bit-bang: the same bytes, the CPU times them; PA10 changes hands both ways
+  int bb = led_bb_frames, starts = led_starts;
+  CHECK(light_test2(PA10, PB13, SA_MODE_HIGH, 6, 0, 6, 1, 2, 3, SL_ORDER_RGB, SL_TF_BITBANG, 0) == 0 &&
+            out[2] == 1 && leds_bitbang() && led_bb_frames == bb + 1 && led_n == 6,
+        "bit-bang test: sent by the CPU (%d)", led_bb_frames - bb);
+  CHECK(led_wire[0][0] == 1 && led_wire[0][1] == 2 && led_wire[0][2] == 3 && led_wire[5][2] == 3,
+        "bit-bang: RGB order on the wire");
+  loop_ms(41);
+  CHECK(led_bb_frames == bb + 3, "bit-bang resent every 20 ms too (%d)", led_bb_frames - bb);
+  CHECK(light_test2(PA10, PB13, SA_MODE_HIGH, 6, 0, 1, 7, 7, 7, 0, 0, 0) == 0 &&
+            !leds_bitbang() && led_bb_frames == bb + 4 && led_starts == starts + 2 &&
+            led_is(0, 7, 7, 7) && leds_dark(1, 6),
+        "back to SPI: the bit-bang test went dark, SPI took PA10 (%d %d)", led_bb_frames - bb,
+        led_starts - starts);
+  CHECK(light_test2(PA10, PB13, SA_MODE_HIGH, 6, 0, 1, 7, 0, 0, 0, SL_TF_BITBANG, 0) == 0 &&
+            leds_bitbang() && led_is(0, 7, 0, 0),
+        "and SPI to bit-bang");
+  CHECK(light_test2(PA10, PB13, SA_MODE_HIGH, 128, 0, 128, 255, 255, 255, 0, SL_TF_BITBANG, 0) == 0,
+        "bit-bang, all 128 at full");
+  {
+    int sum = 0;
+    bool capped = true;
+    for (int i = 0; i < led_n; i++)
+      for (int j = 0; j < 3; j++) {
+        sum += led_rgb[i][j];
+        capped &= led_rgb[i][j] <= SL_TEST_MAX;
+      }
+    CHECK(led_n == 128 && capped && sum <= SL_TEST_BUDGET, "bit-bang: the same caps (%d)", sum);
+  }
+  light_off();
+
+  // Refusals and failures fill the levels they got to
+  ext[PB13] = 0;
+  CHECK(light_test2(PA10, PB13, SA_MODE_HIGH, 4, 0, 4, 1, 1, 1, 0, 0, 0) == 3 &&
+            out[3] == 0 && out[2] == SA_NONE && pin_mode[PB13] == SA_MODE_FLOAT,
+        "push-pull PB13 held: status 3, before read, after not (%u %u)", out[3], out[2]);
+  CHECK(light_probe(PB13, SA_MODE_HIGH, 0) == 3, "a probe's push-pull power pin gets the drive check too");
+  ext[PB13] = -1;
+  ext[PA10] = 1;
+  CHECK(light_test2(PA10, SA_NONE, 0, 4, 0, 4, 1, 1, 1, 0, 0, 0) == 2 && out[3] == 1 &&
+            out[2] == 1 && pin_mode[PA10] == SA_MODE_FLOAT,
+        "data pin held high: status 2, both levels read (%u %u)", out[3], out[2]);
+  ext[PA10] = -1;
+  CHECK(light_test2(PA10, SA_NONE, 0, 4, 0, 4, 1, 1, 1, 2, 0, 0) == 1 && out[2] == SA_NONE &&
+            out[3] == SA_NONE,
+        "test order 2 refused, nothing read");
+  CHECK(light_test2(SA_PIN(0, 9), SA_NONE, 0, 0, 0, 0, 0, 0, 0, 0, SL_TF_PROBE, 0) == 1,
+        "probe on PA9 refused (not the data pin this build sends on)");
+  CHECK(light_test2(PA10, SA_NONE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) == 1,
+        "a test (not a probe) needs a count");
+  CHECK(contention == 0 && forbidden == 0 && led_faults == 0, "pin safety (probe, bit-bang) %d %d %d",
+        contention, forbidden, led_faults);
+
+  // A saved block with the bit-bang bit and PB13 high: lit at power-up after
+  // the settle, sent again every 20 ms for 2 s, then on change only
+  sl_block_t blk = light_block(70);
+  blk.power_pin = PB13;
+  blk.power_mode = SA_MODE_HIGH;
+  blk.order = SL_ORDER_BITBANG | SL_ORDER_RGB;
+  light_seal(&blk);
+  CHECK(light_commit(&blk) == SL_OK, "a bit-bang block (order 3) commits (%u)", out[1]);
+  light_info();
+  CHECK(out[8] == 3 && out[5] == PB13 && out[6] == SA_MODE_HIGH && out[10] == SL_ST_LIT,
+        "info: order 3, PB13 high, lit (%u)", out[8]);
+  static uint8_t keep[SA_PAGE_SIZE];
+  memcpy(keep, light_page, sizeof(keep));
+  reset_chip(&board_ry);
+  memcpy(light_page, keep, sizeof(keep));
+  sa_test_reload();
+  const uint32_t boot = now_us;
+  rgb_driver_init();
+  CHECK(pin_mode[PB13] == SA_MODE_HIGH && leds_bitbang() && led_sent == 0 &&
+            now_us - boot < 5000,
+        "power-up: supply on, bit-bang output, nothing sent yet, no long wait (%u us)",
+        now_us - boot);
+  rgb_driver_set(0, 0, 0, 40);
+  loop_ms(SL_SETTLE_MS - 3);
+  CHECK(led_sent == 0, "nothing before the 50 ms settle");
+  loop_ms(4);
+  CHECK(led_sent == 1 && led_frames == 1 && led_bb_frames == 1 && led_n == 70 &&
+            led_is(0, 0, 0, 40) && led_wire[0][2] == 40,
+        "first frame after the settle, by the bit-bang sender (%d)", led_sent);
+  loop_ms(SL_BOOT_RESEND_MS + 100);
+  CHECK(led_sent >= 100 && led_sent <= 102 && sent_gaps(0, led_sent, 19000, 21500),
+        "resent every 20 ms for 2 s after power-up (%d frames)", led_sent);
+  sent = led_sent;
+  loop_ms(500);
+  CHECK(led_sent == sent, "then only on change");
+  rgb_driver_set(1, 5, 5, 5);
+  loop_ms(1);
+  CHECK(led_sent == sent + 1 && led_is(1, 5, 5, 5), "a change goes out");
+  CHECK(led_faults == 0 && contention == 0 && forbidden == 0, "pin safety (saved bit-bang)");
+
+  // The same block on the wrong supply pin: frames go, nothing lights
+  reset_chip(&board_ry);
+  leds_rail(SA_PIN(2, 11), SA_MODE_HIGH);
+  memcpy(light_page, keep, sizeof(keep));
+  rgb_driver_init();
+  loop_ms(SL_SETTLE_MS + 100);
+  CHECK(led_sent > 0 && led_frames == 0 && led_n == 0, "supply elsewhere: sent, dark (%d)", led_sent);
+  // order bit 1 clear: SPI again
+  blk.order = SL_ORDER_GRB;
+  light_seal(&blk);
+  leds_rail(PB13, SA_MODE_HIGH);
+  CHECK(light_commit(&blk) == SL_OK && !leds_bitbang(), "an SPI block (order 0) commits");
+  loop_ms(SL_SETTLE_MS);
+  CHECK(led_frames > 0 && !leds_bitbang() && led_n == 70, "lit over SPI");
+  CHECK(led_faults == 0 && contention == 0 && forbidden == 0, "pin safety (rail)");
+}
+
 // The polling rate (include/usb_poll.h): bInterval and the INFO bytes
 static void test_polling(void) {
   // fast (high_polling_rate_enabled), slower (poll_slower) -> bInterval on a
@@ -1569,7 +1843,7 @@ static void test_polling(void) {
             (out[42] | out[43] << 8) == 930,
         "info: full speed, 1000 Hz, 930 key reads a second (%u %u %u)",
         out[40], out[41], out[42] | out[43] << 8);
-  CHECK(out[28] <= 1 && out[29] == 0 && out[39] == 0,
+  CHECK(out[28] <= 2 && out[29] == 0 && out[39] == 0,
         "info: the bytes between the finder's and the rate's stay 0");
 }
 
@@ -1591,6 +1865,7 @@ int main(int argc, char **argv) {
   test_raw_adc();
   test_universal_rongyuan();
   test_light();
+  test_light_rail();
   test_polling();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
