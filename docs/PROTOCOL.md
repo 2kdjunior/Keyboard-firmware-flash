@@ -281,16 +281,19 @@ speak this.
 
 The RongYuan (`soul-at32-ry`) and MadLions V2 (`soul-at32-ml2`) builds drive a WS2812 LED
 chain whose layout is not built in: the program saves a **light block** on the keyboard
-(`src/soul_light.c`, `include/soul_light.h`). INFO (0xD8) out[28] = 1 on these builds; 0 on
-the generic `soul-at32` build (no room in its 88 KB: no driver, SCAN 13-19 refused). With no
+(`src/soul_light.c`, `include/soul_light.h`). INFO (0xD8) out[28] = 2 on these builds from
+Soul AT32 1.10.1 (op 14's flags, settle and out[2..3], the bit-bang sender, order bit 1, the
+settle wait and resends below), 1 on Soul AT32 1.10 (none of those: in[12..13] ignored,
+out[2..3] not set, order > 1 refused); 0 on the generic `soul-at32` build (no room in its 88 KB:
+no driver, SCAN 13-19 refused). With no
 light block every LED stays dark and the lighting commands (COMMAND_*_RGB, 0xE0..) only
 store settings. Light op k is SCAN (0xDE) op 13 + k. A refused command answers 0xFF.
 
 | Cmd | Op | In | Out |
 |---|---|---|---|
-| DE | 13 info | - | [1] 1 = this build has a light page [2] most LEDs (128) [3] 1 = a valid block is saved [4] data pin [5] power pin [6] power mode [7] count [8] order [9] max brightness ([4..9] 0 without a valid block) [10] state [11] reason [12..13] block size u16 (509) |
-| DE | 14 test | [2] data pin [3] power pin (255 none) [4] power mode [5] count 1..128 [6] first [7] n [8] r [9] g [10] b [11] order | [1] 0 shown, 1 refused (no light page, bad count / order, finder running, pin not allowed: see reasons 6-8), 2 the data pin did not follow the drive check, 3 a push-pull power pin did not. LEDs first..first+n-1 lit, the rest of the count dark. Each channel at most 64, and the lit LEDs' channels together at most 4000 (scaled down evenly past it). The normal lighting pauses until op 15, 17 or 19 |
-| DE | 15 off | - | [1] 0. The test frame goes dark, its pins are let go, the saved block (if any) lights again |
+| DE | 13 info | - | [1] 1 = this build has a light page [2] most LEDs (128) [3] 1 = a valid block is saved [4] data pin [5] power pin [6] power mode [7] count [8] order (bit 1 = bit-bang) [9] max brightness. Without a valid block [4..9] = 255 255 0 0 0 0 (1.10 left [4..9] as they were: junk). [10] state [11] reason [12..13] block size u16 (509) |
+| DE | 14 test | [2] data pin [3] power pin (255 none) [4] power mode [5] count 1..128 (any with the probe flag) [6] first [7] n [8] r [9] g [10] b [11] order 0 GRB / 1 RGB [12] flags: bit 0 the bit-bang sender, bit 1 probe only (other bits ignored) [13] settle ms (0 = 50, at most 250) | [1] 0 ok, 1 refused (no light page, bad count / order, finder running, pin not allowed: see reasons 6-8), 2 the data pin did not follow the drive check, 3 a push-pull power pin did not. [2] the data pin's level with its weak pull-up AFTER the power pin and the settle (0 / 1; 255 not read: refused, or status 3) [3] its level BEFORE the power pin (0 / 1; 255 refused). See "Test and probe" below |
+| DE | 15 off | - | [1] 0. The test frame goes dark (a probe sends nothing), its pins are let go, the saved block (if any) lights again |
 | DE | 16 stage | [2..3] offset u16 [4] len <= 56 [5..] bytes | into the staged light block (refused past 509 bytes) |
 | DE | 17 commit | - | [1] reason. The staged block is checked, its pins checked and drive-checked, the light page erased and written, read back, then lit |
 | DE | 18 read | [2..3] offset u16 | [1..2] block size u16 [3] n (<= 56) [4..] the light page's bytes (0xFF on a build without one) |
@@ -307,7 +310,7 @@ u16 values are little endian. Pins are ids: port * 16 + pin (PA0 = 0, PA10 = 10)
 | 5 | 1 | data pin (only PA10 = 10 on these builds: SPI2's data out) |
 | 6 | 1 | power pin, 255 = none |
 | 7 | 1 | power mode: 1 weak pull-up, 2 weak pull-down, 5 push-pull high, 4 push-pull low (ignored with no power pin) |
-| 8 | 1 | order: 0 GRB (WS2812), 1 RGB |
+| 8 | 1 | order: bit 0 the colour order (0 GRB as WS2812, 1 RGB), bit 1 the sender (0 SPI2 + DMA, 1 bit-bang: the CPU times each bit on the pin); 0..3 (1.10: 0..1) |
 | 9 | 1 | count 1..128 |
 | 10 | 1 | max brightness: every channel of the normal lighting is capped here |
 | 11 | 110 | LED of each key (Soul key index 0..109), 255 = none; must be < count |
@@ -315,8 +318,8 @@ u16 values are little endian. Pins are ids: port * 16 + pin (PA0 = 0, PA10 = 10)
 | 377 | 128 | 128 x QMK LED flags (1 = modifier) |
 | 505 | 4 | check: FNV-1a 32 (offset 2166136261, prime 16777619) of bytes 0..504 |
 
-**Reasons** (op 17 [1], op 13 [11]): 0 ok, 1 magic or version, 2 count, order or power mode
-out of range, 3 a key's LED is past the count, 4 an LED's place is outside x 0..224 / y
+**Reasons** (op 17 [1], op 13 [11]): 0 ok, 1 magic or version, 2 count, order (> 3) or
+power mode out of range, 3 a key's LED is past the count, 4 an LED's place is outside x 0..224 / y
 0..64, 5 check word, 6 the data pin is not usable or not one this build can send on, 7 the
 power pin is not usable or is the data pin, 8 a pin belongs to the saved key wiring (wiring
 block or SOULWIRE block), 9 the data pin did not follow the drive check, 10 a push-pull power
@@ -336,8 +339,39 @@ driven), 4 the light page holds something that is not a valid block (dark).
   pull-down and the power pin floats.
 - At start-up the saved block is loaded at the first lighting update (after the keys are
   set up) and goes through the same pin checks; if they fail the lights stay dark (state 3).
-- Frames are sent only when an LED changed, and not while the key finder runs. LEDs at or
-  past the count are never sent.
+  The power pin is set, then the first frame waits 50 ms for the LED supply (the main loop
+  goes on meanwhile: USB start-up never waits for it), then the frame goes out again every
+  20 ms for 2 s (LEDs whose supply came up late, or glitched, get it anyway). The same
+  happens whenever the saved block lights again (after a commit, op 15).
+- After that, frames are sent only when an LED changed, and never while the key finder
+  runs. LEDs at or past the count are never sent.
+- The bit-bang sender (order bit 1, or test flag bit 0): the data pin is a plain push-pull
+  output (its alternate function off), each WS2812 bit timed from the core's cycle counter
+  at 216 MHz (high 0.35 us for a 0, 0.8 us for a 1, 1.25 us a bit) with interrupts off for
+  the frame's bits (about 2.1 ms for 70 LEDs), then at least 300 us low. It takes the same
+  bytes and the same brightness caps as SPI2. Switching sender re-muxes the pin: SPI2 puts
+  PA10 on mux 5, the bit-bang sender back on mux 0.
+
+**Test and probe** (op 14). Whatever was lit or tested is let go first. Then:
+
+1. BEFORE: the data pin gets its weak pull-up, 1 ms, read -> out[3].
+2. The power pin (if any) is set to its mode; push-pull only after the drive check
+   (fails: status 3, out[2] = 255).
+3. The settle time passes (in[13] ms, 0 = 50, at most 250; also with no power pin), then
+   AFTER: the data pin read again, still with its pull-up -> out[2].
+4. Probe (flags bit 1): nothing is sent; the power pin stays as set and the data pin keeps
+   its pull-up (both held: the key finders can't use them) until op 15 or the next test.
+   Otherwise the data pin is drive-checked (fails: status 2, the pin floats, the power pin
+   is let go), becomes the output (SPI2, or bit-bang with flags bit 0), the frame goes out
+   at once and again every 20 ms from the main loop until op 15 / 17 / 19 or the next test.
+   Each channel at most 64, the lit LEDs' channels together at most 4000 (scaled down
+   evenly past it), with either sender. The normal lighting pauses meanwhile.
+
+Why the levels: a WS2812's data input has a protection diode to its own supply. With the LED
+supply off it clamps the line low, so the data pin's weak pull-up reads 0; with the supply on
+it reads 1. Probing each candidate power pin and mode and looking for AFTER = 1 (with BEFORE
+= 0) finds the LED power switch without anyone watching the keyboard. A data pin something
+else holds high reads 1 both times.
 - The light page survives reinstalling the firmware with the maker's updater (it is past
   the area the updater erases). LEAVE 1 (back to stock) erases it with Soul's other pages.
 - Settings: on these builds the lighting settings sit after Soul's own settings in the

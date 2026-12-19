@@ -48,6 +48,7 @@ void sa_hw_pin_mode(uint8_t p, uint8_t mode) {
     contention++;
   pin_mode[p] = mode;
   model->changed();
+  leds_pins_changed();
 }
 
 void sa_hw_pin_write(uint8_t p, bool lv) {
@@ -61,12 +62,15 @@ void sa_hw_pin_write(uint8_t p, bool lv) {
     contention++;
   pin_mode[p] = lv ? SA_MODE_HIGH : SA_MODE_LOW;
   model->changed();
+  leds_pins_changed();
 }
 
 bool sa_hw_pin_read(uint8_t p) {
   if (forbidden_pin(p))
     forbidden++;
-  return level(p);
+  // PA10 with its pull-up: the LED input says (its supply on or off)
+  const int led = ext[p] < 0 ? leds_pin_level(p) : -1;
+  return led >= 0 ? led : level(p);
 }
 
 // A microsecond push-pull pulse, read back, float: does the pin follow?
@@ -85,6 +89,7 @@ bool sa_hw_drive_test(uint8_t p, bool lv) {
   model->changed();
   pin_mode[p] = SA_MODE_FLOAT;
   model->changed();
+  leds_pins_changed();
   return follows;
 }
 

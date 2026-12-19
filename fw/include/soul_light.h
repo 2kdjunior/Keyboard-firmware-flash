@@ -49,7 +49,33 @@
 #define SL_MATRIX_ROWS 6
 #define SL_MATRIX_COLS 24
 
-enum { SL_ORDER_GRB = 0, SL_ORDER_RGB = 1 };
+// The block's order byte: bit 0 the colour order (SL_ORDER_*), bit 1 the
+// sender (SL_ORDER_BITBANG: the CPU times the bits on the pin instead of SPI2)
+enum { SL_ORDER_GRB = 0, SL_ORDER_RGB = 1, SL_ORDER_BITBANG = 2 };
+#define SL_ORDER_MAX 3
+
+// The test (SCAN op 14) in[12] flags: bit 0 the bit-bang sender, bit 1 probe
+// only (no frame: the data pin's level with its weak pull-up before and after
+// the power pin)
+#define SL_TF_BITBANG 1
+#define SL_TF_PROBE 2
+// in[13] settle: ms between the power pin and the first frame (0 = default)
+#define SL_SETTLE_MS 50
+#define SL_SETTLE_MAX 250
+// A lit chain gets its frame again this often while a test shows and for
+// SL_BOOT_RESEND_MS after the saved block lights (power-up, commit, test off),
+// whose first frame waits SL_SETTLE_MS for the LED supply (without stalling)
+#define SL_RESEND_MS 20
+#define SL_BOOT_RESEND_MS 2000
+
+// Bit-bang sender: WS2812 times (ns; WS2812B: T0H 0.4 / T1H 0.8 +-0.15 us,
+// 1.25 us a bit) in core clock cycles, and the latch (low >= 280 us)
+#define SL_BB_T0H_NS 350
+#define SL_BB_T1H_NS 800
+#define SL_BB_BIT_NS 1250
+#define SL_BB_LATCH_US 300
+#define SL_BB_CYC(ns, hz) \
+  ((uint32_t)(((uint64_t)(hz) * (ns) + 500000000u) / 1000000000u))
 
 typedef struct __attribute__((packed)) {
   char magic[4];          // "SLIT"
@@ -59,7 +85,8 @@ typedef struct __attribute__((packed)) {
   uint8_t power_mode;     // SA_MODE_PULL_UP 1, SA_MODE_PULL_DOWN 2,
                           // SA_MODE_LOW 4, SA_MODE_HIGH 5 (ignored with no
                           // power pin)
-  uint8_t order;          // SL_ORDER_*
+  uint8_t order;          // bit 0 SL_ORDER_RGB (else GRB), bit 1
+                          // SL_ORDER_BITBANG (else SPI2)
   uint8_t count;          // LEDs on the chain, 1..SL_MAX_LEDS
   uint8_t max_brightness; // ceiling for every channel (0..255)
   uint8_t key_led[SA_MAX_KEYS];     // LED of each key (Soul key index), SA_NONE
@@ -77,7 +104,7 @@ _Static_assert(sizeof(sl_block_t) <= SA_PAGE_SIZE, "light block fits one page");
 enum {
   SL_OK = 0,
   SL_E_MAGIC = 1,        // magic or version
-  SL_E_FIELDS = 2,       // count, order or power mode out of range
+  SL_E_FIELDS = 2,       // count, order (> 3) or power mode out of range
   SL_E_KEYS = 3,         // a key's LED is past the count
   SL_E_POINTS = 4,       // an LED's place is outside x 0..224, y 0..64
   SL_E_CHECK = 5,        // check word
@@ -139,14 +166,19 @@ void rgb_driver_flush(void);
 
 // The LED output can run on this pin (AT32F405: PA10 only, SPI2 MOSI)
 bool sl_hw_pin_supported(uint8_t pin);
-// The pin becomes the LED output, idle low
-void sl_hw_start(uint8_t pin);
+// The pin becomes the LED output, idle low: SPI2 + DMA (mux 5), or with
+// bitbang a plain push-pull output the CPU times (mux off)
+void sl_hw_start(uint8_t pin, bool bitbang);
 // Stop the output; the pin gets its weak pull-down (idle low)
 void sl_hw_stop(uint8_t pin);
 // A frame is still going out
 bool sl_hw_busy(void);
-// Send n bytes, each one WS2812 bit (0xC0 = 0, 0xF0 = 1, 0x00 = low)
+// Send n bytes, each one WS2812 bit (0xC0 = 0, 0xF0 = 1, 0x00 = low). The
+// bit-bang sender sends the bits up to the first 0x00 with interrupts off,
+// then holds the line low SL_BB_LATCH_US (returns when done).
 void sl_hw_send(const uint8_t *bytes, uint32_t n);
+// Milliseconds since power-up
+uint32_t sl_hw_ms(void);
 // The light page (NULL: none in this build)
 const uint8_t *sl_hw_page(void);
 bool sl_hw_page_erase(void);

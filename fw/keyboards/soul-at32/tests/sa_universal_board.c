@@ -52,8 +52,14 @@ uint8_t ub_page[SA_PAGE_SIZE], ub_wire_page[SA_PAGE_SIZE];
 int ub_commits, ub_polls, ub_leaves = -1;
 void (*ub_poll_hook)(void);
 
-void sa_hw_pin_mode(uint8_t pin, uint8_t mode) { fk_pin_mode(pin, mode); }
-void sa_hw_pin_write(uint8_t pin, bool level) { fk_pin_write(pin, level); }
+void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
+  fk_pin_mode(pin, mode);
+  leds_pins_changed();
+}
+void sa_hw_pin_write(uint8_t pin, bool level) {
+  fk_pin_write(pin, level);
+  leds_pins_changed();
+}
 // Pins another chip holds at 0 / 1 (ub_hold; -1 = not held): read as that
 // level while the chip only listens, and a drive check against it fails
 int8_t ub_held[SW_MAX_PINS];
@@ -65,6 +71,11 @@ bool sa_hw_pin_read(uint8_t pin) {
   if (pin < SW_MAX_PINS && ub_held[pin] >= 0 &&
       pin_mode[pin] != SW_MODE_HIGH && pin_mode[pin] != SW_MODE_LOW)
     return ub_held[pin];
+  // PA10 with its pull-up, nothing on the board driving it: the LED input
+  // says (its supply on or off)
+  const int led = pin < SW_MAX_PINS && board->drive(pin) < 0 ? leds_pin_level(pin) : -1;
+  if (led >= 0)
+    return led;
   return fk_pin_read(pin);
 }
 // Channels another chip drives up and down by about 490 counts (the X68's
@@ -83,6 +94,7 @@ uint16_t sa_hw_adc(uint8_t channel) {
 void sa_hw_delay_us(uint32_t us) { fk_delay_us(us); }
 bool sa_hw_drive_test(uint8_t pin, bool level) {
   const bool ok = fk_drive_test(pin, level);
+  leds_pins_changed();
   if (pin < SW_MAX_PINS && ub_held[pin] >= 0 && ub_held[pin] != level)
     return false;
   return ok;
@@ -198,6 +210,9 @@ void ub_new(const board_t *b) {
   ub_commits = ub_polls = 0;
   memset(ub_held, -1, sizeof(ub_held));
   leds_reset();
+  // Only the RongYuan boards have their LED chain (and its supply) on PA10;
+  // on the others PA10 may be a key wiring pin
+  leds_board(strncmp(b->name, "ry", 2) == 0);
   sl_test_reset();
 }
 

@@ -26,7 +26,9 @@ its mode as a pin with nothing on it would (output: its level; pull-up /
 pull-down: that level), and DMA1 channel 1 hands each frame over the moment
 it is started (the bytes as SPI2 would shift them out, the SPI2 / DMA /
 DMAMUX / PA10 settings at that moment), then reports it done. SPI2's timing
-itself is not modelled (only its settings are read).
+itself is not modelled (only its settings are read). The bit-bang sender's
+edges on PA10 are logged with the cycle counter (which then steps by 8 a
+read instead of 0x1000, so its high times can be measured) and PRIMASK.
 """
 import struct
 import subprocess
@@ -34,7 +36,8 @@ import sys
 from pathlib import Path
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_MCLASS, UC_MODE_THUMB, Uc
-from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_SP)
+from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK, UC_ARM_REG_R0,
+                                UC_ARM_REG_SP)
 
 ELF = Path(sys.argv[1]).resolve()
 RAW = ELF.with_name("firmware.bin")
@@ -89,6 +92,8 @@ class Chip:
             self.flash[a - FLASH:a - FLASH + len(data)] = data
         self.pa10 = pa10
         self.frames = []
+        self.cyc_step = 0x1000      # DWT_CYCCNT advance per read
+        self.edges = []             # PA10 set / clear: (cycle counter, level, PRIMASK, cfgr, mux)
         if RY:
             self.flash[RY_BOX - FLASH - 0x800:RY_BOX - FLASH] = b"\x00" * 0x800  # bootloader tail
         self.protect_box = protect_box
@@ -147,7 +152,7 @@ class Chip:
         elif a & ~3 in (0x40040010, 0x50000010):
             v = (v & ~0x31) | 0x80000000                    # OTG GRSTCTL idle
         elif a & ~3 == 0xE0001004:
-            self.shadow[a & ~3] = (v + 0x1000) & 0xFFFFFFFF  # DWT_CYCCNT
+            self.shadow[a & ~3] = (v + self.cyc_step) & 0xFFFFFFFF  # DWT_CYCCNT
         elif a & ~3 == FL_STS:
             v &= ~1                                          # never busy
         elif self.pa10 and a & ~3 == GPIOA + 0x10:
@@ -177,6 +182,11 @@ class Chip:
                 new &= ~0x40
         if word == FL_STS:
             new = self.shadow.get(word, 0) & ~new            # write 1 to clear
+        if self.pa10 and word in (GPIOA + 0x18, GPIOA + 0x28) and new & (1 << 10):
+            self.edges.append((self.shadow.get(0xE0001004, 0), int(word == GPIOA + 0x18),
+                               self.uc.reg_read(UC_ARM_REG_PRIMASK),
+                               (self.shadow.get(GPIOA, 0) >> 20) & 3,
+                               (self.shadow.get(GPIOA + 0x24, 0) >> 8) & 0xF))
         if self.pa10 and word in (GPIOA + 0x18, GPIOA + 0x28):
             odt = self.shadow.get(GPIOA + 0x14, 0)
             if word == GPIOA + 0x18:                         # scr: set low half, clear high half
@@ -449,6 +459,10 @@ if SL_PAGE:
         return (f["paddr"] == SPI2 + 0xC and f["reqsel"] == 0x0D and f["muxsel"] & 1 and c & (1 << 4)
                 and c & (1 << 7) and not c & (1 << 6) and not c & (0xF << 8))
 
+    def at_ms(n, ms):
+        """the millisecond counter (timer.c, SysTick: no interrupts here)"""
+        n.uc.mem_write(SYMS["counter"], struct.pack("<I", ms))
+
     def lit_chip(**kw):
         n = Chip(pa10=True, **kw)
         n.stop_at(RUNNING)
@@ -462,8 +476,10 @@ if SL_PAGE:
     h, o = lcmd(n, 0)
     ok(h and o[1] == 1 and o[2] == 128 and o[3] == 0 and o[10] == 0 and o[12] | o[13] << 8 == 509,
        f"light info: page, 128 LEDs, no block ({list(o[:14])})")
+    ok(o[4:10] == bytes([255, 255, 0, 0, 0, 0]), f"light info, no block: data/power 255, the rest 0 ({list(o[4:10])})")
     # A test frame: 3 LEDs asked for 200, 0, 0 -> capped at 64
     h, o = lcmd(n, 1, bytes([10, 255, 0, 3, 0, 3, 200, 0, 0, 0]))
+    ok(o[2] == 1 and o[3] == 1, f"test: PA10's pull-up read before and after (nothing on it: 1 1) ({o[3]} {o[2]})")
     f = n.frames[-1] if n.frames else None
     got = leds(f) if f else ([], 0, 0)
     ok(h and o[1] == 0 and len(n.frames) == 1 and got[0] == [(64, 0, 0)] * 3 and got[1] == 0 and got[2] == 256,
@@ -477,6 +493,36 @@ if SL_PAGE:
     ok(h and o[1] == 0 and got[0] == [(0, 0, 0)] * 3, "off: the test LEDs go dark")
     ok((n.shadow.get(GPIOA, 0) >> 20) & 3 == 0 and (n.shadow.get(GPIOA + 0xC, 0) >> 20) & 3 == 2,
        "then PA10 rests as an input with the weak pull-down")
+    # The bit-bang sender: PA10 a plain output, each bit's high time from the
+    # cycle counter (216 MHz: 0 = 76 cycles, 1 = 173, 270 a bit), interrupts
+    # off while the bits go; no DMA. LED 0 RGB (64, 1, 0), LED 1 (64, 1, 0).
+    nf = len(n.frames)
+    n.cyc_step = 8
+    n.edges.clear()
+    h, o = lcmd(n, 1, bytes([10, 255, 0, 2, 0, 2, 200, 1, 0, 0, 1, 1]))
+    n.cyc_step = 0x1000
+    e = n.edges
+    # (the drive check's pulses before it are a microsecond, >= 216 cycles)
+    rise = [i for i in range(len(e) - 1) if e[i][1] == 1 and e[i + 1][1] == 0 and e[i + 1][0] - e[i][0] < 200]
+    pulses = [(e[i + 1][0] - e[i][0], e[i][0]) for i in rise]
+    bits = [int(w > 125) for w, _ in pulses]
+    want = [int(c) for c in "".join(f"{x:08b}" for x in (1, 64, 0) * 2)]
+    gaps = [pulses[i + 1][1] - pulses[i][1] for i in range(len(pulses) - 1)]
+    highs0 = {w for w, _ in pulses if w <= 125}
+    highs1 = {w for w, _ in pulses if w > 125}
+    ok(h and o[1] == 0 and len(n.frames) == nf, f"bit-bang test: ok, no DMA frame ({o[1]})")
+    ok(bits == want, f"bit-bang: 48 bits, GRB (green 1, red 64) ({len(bits)} bits)")
+    # (the model's counter steps by 8: each time within a step of the asked one)
+    ok(highs0 and highs1 and all(68 <= w <= 84 for w in highs0) and all(165 <= w <= 181 for w in highs1)
+       and gaps and all(262 <= g <= 278 for g in gaps) and abs(sum(gaps) / len(gaps) - 270) < 1,
+       f"bit-bang times: 0 high {highs0}, 1 high {highs1}, bit {set(gaps)} cycles (76 / 173 / 270 asked)")
+    ok(all(e[i][2] == 1 for i in rise) and all(e[i][3] == 1 and e[i][4] == 0 for i in rise),
+       "bit-bang: interrupts off for the bits, PA10 a plain output (mux 0)")
+    h, o = lcmd(n, 1, bytes([10, 255, 0, 3, 0, 3, 200, 0, 0, 0]))
+    f = n.frames[-1] if len(n.frames) > nf else None
+    ok(f and f["cfgr"] == 2 and f["mux"] == 5 and spi_ok(f) and dma_ok(f) and leds(f)[0] == [(64, 0, 0)] * 3,
+       "back to SPI2: PA10 on mux 5 again, SPI2 and DMA set up again")
+    h, o = lcmd(n, 2)
     # Commit a light block: 4 LEDs, keys 0..3, ceiling 100
     blk = b"SLIT" + bytes([1, 10, 255, 0, 0, 4, 100]) + bytes([0, 1, 2, 3] + [255] * 106)
     blk += b"".join(bytes([i * 60, 32]) for i in range(4)) + bytes(2 * 124) + bytes(128)
@@ -497,6 +543,16 @@ if SL_PAGE:
     ok(n.rd(SL_PAGE, len(blk)) == blk, "the light page holds the block")
     h, o = lcmd(n, 0)
     ok(o[3] == 1 and o[4:10] == bytes([10, 255, 0, 4, 0, 100]) and o[10] == 1, f"info: lit from the block ({list(o[:12])})")
+    # The first frame once the LED supply settled (50 ms, the main loop)
+    nf = len(n.frames)
+    n.call("rgb_driver_flush")
+    t = n.r32(SYMS["counter"])
+    at_ms(n, t + 49)
+    n.call("rgb_driver_flush")
+    ok(len(n.frames) == nf, "commit: no frame before the 50 ms settle")
+    at_ms(n, t + 50)
+    n.call("rgb_driver_flush")
+    ok(len(n.frames) == nf + 1 and leds(n.frames[-1])[0] == [(0, 0, 0)] * 4, "then the dark frame")
     nf = len(n.frames)
     n.call("rgb_driver_set", 1, 255, 0, 0)
     n.call("rgb_driver_flush")
@@ -511,11 +567,20 @@ if SL_PAGE:
     # The block survives a restart (it sits past what the updater erases):
     # PA10 free -> lit at the first rgb_task, one dark frame of 4 LEDs
     n = lit_chip(flash_extra={SL_PAGE: blk})
+    at_ms(n, 1000)
     n.call("rgb_driver_init")
+    n.call("rgb_driver_flush")
+    ok(not n.frames, "restart: nothing sent at once (the supply settles from the main loop)")
+    at_ms(n, 1050)
+    n.call("rgb_driver_flush")
     h, o = lcmd(n, 0)
     got = leds(n.frames[-1]) if n.frames else ([], 0, 0)
     ok(o[10] == 1 and len(n.frames) == 1 and got[0] == [(0, 0, 0)] * 4 and n.frames[0]["mux"] == 5,
-       f"restart: lit from the saved block, one dark frame ({o[10]}, {len(n.frames)})")
+       f"restart: lit from the saved block, one dark frame after 50 ms ({o[10]}, {len(n.frames)})")
+    for ms in range(1051, 3100):
+        at_ms(n, ms)
+        n.call("rgb_driver_flush")
+    ok(len(n.frames) in (100, 101, 102), f"restart: the frame again every 20 ms for 2 s ({len(n.frames)} frames)")
     # ... PA10 held low by something stronger: never used, never driven again
     n = Chip(flash_extra={SL_PAGE: blk})
     n.stop_at(RUNNING)

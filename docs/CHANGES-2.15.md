@@ -351,3 +351,56 @@ per-keyboard settings, polling).
   link speed, INFO[40..43] link speed, rate, key reads/s.
 - Neighbour table loads after the wiring block (soul_init ran first).
 - Command handlers built -Os so the generic build fits (87896 / 88064).
+
+## Unreleased: Soul AT32 1.10.1, lights: find the power switch, settle, resend, bit-bang
+
+Abel's X68 HE on 1.10: every light test answered 0 (ok) and nothing lit,
+with PA10 alone, weak pull-ups on PC10-13 / PB12 / PB13 / PA9, pull-downs
+on PC10-13, push-pull high on PC10-12 and push-pull low on PC10-11. PB13
+was never driven push-pull high, which is the likeliest LED power switch
+(the stock firmware drives it high once USB is up). Op 13 with no saved
+block answered junk (data PA0, power PA0, order 77, max 121).
+- Op 14 (test) in[12] flags: bit 0 the bit-bang sender, bit 1 probe only
+  (no frame). in[13] settle ms (0 = 50, at most 250). out[2] = PA10's
+  level with its weak pull-up after the power pin and the settle, out[3]
+  before it (255 = not read). An LED supply that is off clamps the data
+  line low through the LEDs' input diode (reads 0); on, it reads 1: the
+  program can find the power switch by probing, no one has to watch the
+  keyboard. A probe keeps the power pin set until op 15 / the next test.
+- A normal test waits the settle time after the power pin, sends, then
+  sends the frame again every 20 ms (main loop) until op 15 or the next
+  test. A saved block lights with its power pin set, the first frame 50 ms
+  later from the main loop (USB start-up does not wait), then the frame
+  again every 20 ms for 2 s, then only on change. Same after a commit and
+  after op 15.
+- Bit-bang WS2812 sender on PA10 (fallback if SPI2 on mux 5 is wrong on
+  this chip): plain push-pull output, bits timed from DWT->CYCCNT at 216 MHz
+  (T0H 0.35 us = 76 cycles, T1H 0.8 us = 173, 1.25 us = 270 a bit),
+  interrupts off for the frame's bits (~2.1 ms for 70 LEDs), 300 us latch.
+  Chosen by the test's flag bit 0 or the light block's order bit 1 (order
+  0..3 now: bit 0 RGB / GRB as before). Same bytes and brightness caps as
+  the SPI path; switching re-muxes PA10 (mux 5 for SPI2, mux 0 for
+  bit-bang).
+- Op 13 with no valid block: [4] 255 [5] 255 [6..9] 0.
+- INFO[28] = 2 on lit builds (1.10 answered 1).
+- SPI path checked against the Artery library (at32lib V2.1.7 headers):
+  SPI2 clock APB1EN bit 14 (108 MHz bus: /16 = 6.75 MHz), DMAMUX request
+  SPI2_TX = 0x0D, half-duplex transmit master, 8-bit MSB first, CPOL 0.
+  PA10 = SPI2 MOSI on mux 5 is NOT in the library (it has no pin table) nor
+  in any Artery document in the repo; it comes from the ry5088-flasher
+  project's reading of RongYuan's stock firmware. Hence the bit-bang
+  fallback.
+- PC tests: the pretend boards have an LED supply (sa_fake_leds.c),
+  powered only while PB13 is push-pull high (SA_FAKE_LIGHT_POWER=<pin>:
+  <mode> | none | off moves it); unpowered, PA10's pull-up reads 0 and
+  frames light nothing. sa_ubridge: LR <switch>, T <ms>, LP gains supply
+  on / frames sent / bit-bang; M and B let the 50 ms settle pass.
+- Program tests that light LEDs with no power pin on the bridge need
+  SA_FAKE_LIGHT_POWER=none (or LR none) until they probe for PB13.
+- The program's "Find the lights" still reads INFO[28] === 1
+  (app/at32finder.mjs): it must take >= 1, or it hides the lights on 1.10.1.
+- Checks: sa_host 915 (811 before), sa_universal 1643, sa_holds 135 + 171,
+  finder 1877, core 20336, vendor emulators RY 166 (bit-bang edges timed,
+  re-mux, 50 ms settle, 2 s resend) and ML2 133, kp_emu RY 35/35,
+  at32_finder_check 154, at32_report_check 59. Sizes: soul-at32 87928
+  (unchanged, lights not built in), RY 116840 (+720), ML2 115108 (+728).

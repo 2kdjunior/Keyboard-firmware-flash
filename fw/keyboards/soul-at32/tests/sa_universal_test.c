@@ -153,6 +153,9 @@ static void run(const expect_t *e) {
   const board_t *b = ub_board(e->name);
   printf("== %s\n", e->name);
   ub_new(b);
+  // These boards' LEDs have no supply switch (sa_fake_leds.c): lit whenever
+  // a frame comes
+  leds_rail(LED_RAIL_ALWAYS, 0);
   fake_row_pushed = 0;
   analog_init();
   CHECK(sa_block_state() == 0, "blank");
@@ -310,6 +313,9 @@ static void run(const expect_t *e) {
     sl_init();
     drive_tests = dt;
     brief_fights = bf;
+    // The first frame waits for the LED supply to settle (the main loop)
+    sa_hw_delay_us(SL_SETTLE_MS * 1000);
+    rgb_driver_flush();
     CHECK(sa_block_state() == 1, "cycle %d: running (state %u)", cycle,
           sa_block_state());
     if (lit) {
