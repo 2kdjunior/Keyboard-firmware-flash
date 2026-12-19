@@ -662,6 +662,16 @@ def main() -> None:
                 f"-I{FW / 'hardware' / driver}"]
         defs = ["-DF_CPU=192000000L"]
         sdk_srcs += [FW / "hardware" / driver / "dcd_m480_hsusbd.c"]
+    elif driver == "n32h48x":
+        # Nations N32H48x (docs/NATIONS.md): no Nations file at all (their
+        # licence forbids copying); Soul's own register header
+        # (fw/hardware/n32h48x/n32h48x.h) on CMSIS core, Soul's own start-up,
+        # flash and board code (src/hardware/n32h48x), TinyUSB's DWC2 driver
+        # through the port header dwc2_n32h48x.h. Clocks: the maker's
+        # bootloader leaves the core at 240 MHz.
+        inc += [f"-isystem{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}",
+                f"-I{FW / 'hardware' / driver}"]
+        defs = ["-DF_CPU=240000000L"]
     else:
         sys.exit(f"unknown driver {driver}")
 

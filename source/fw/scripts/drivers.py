@@ -582,3 +582,47 @@ M480 = Driver(
         ),
     ),
 )
+
+# Nations N32H48x (Cortex-M4F, 240 MHz, 512 KB flash in 8 KB sectors, 160 KB
+# RAM, a high-speed DWC2 USB core with its own PHY) behind the maker's own
+# bootloader, as on the Luminkey Magger60 HE and MCHOSE's N32H boards
+# (docs/NATIONS.md). The bootloader owns 0x08000000-0x08007FFF and starts
+# the app at 0x08008000 (keyboard.json _soul.vendor; linker script
+# n32h48x-soul.ld). Only the universal key finder build exists: its 16 ADC
+# channels are the AT32's names, which src/hardware/n32h48x/soul_n32h_hw.c
+# turns into (ADC, input) pairs of the N32H48x's four ADCs. Update mode:
+# bit 0 of byte 0 of the sector at 0x0802C000, then a reset (board.c).
+N32H48X = Driver(
+    platformio=PlatformIO(
+        board="none",
+        ldscript="n32h48x-soul.ld",
+        framework="none",
+        platform="none",
+    ),
+    # TinyUSB's DWC2 driver with Soul's port header (fw/hardware/n32h48x/
+    # dwc2_n32h48x.h) and core-reset fix (tinyusb_n32h.py)
+    tinyusb=TinyUSB(mcu="stm32f4", dwc2_port_header="dwc2_n32h48x.h",
+                    dwc2_fixes="tinyusb_n32h.py"),
+    metadata=Metadata(
+        bootloader=Bootloader(
+            address=0x08000000,
+            magic=0x0802C000,  # the update flag sector (board.c)
+        ),
+        flash=Flash(
+            sector_sizes=UniformSectors(
+                size=8192,
+                num_sectors=64,
+            ),
+            empty_value=0xFFFFFFFF,
+        ),
+        adc=ADC(
+            max_resolution=12,
+            # The universal finder's 16 channels, by the AT32 pin names
+            input_pins=[f"A{i}" for i in range(8)] + ["B0", "B1"] + [f"C{i}" for i in range(6)],
+            to_gpio_array=lambda pins: (
+                [f"GPIO{pin[0]}" for pin in pins],
+                [f"{pin[1:]}" for pin in pins],
+            ),
+        ),
+    ),
+)
