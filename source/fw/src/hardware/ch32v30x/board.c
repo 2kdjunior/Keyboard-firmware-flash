@@ -368,6 +368,10 @@ void board_init(void) {
   ch32_core_setup();
   board_clock_init();
   board_usb_init();
+  // Interrupts on: start-up turned them off and nothing else turns them back
+  // on (ch32_irq_restore only puts back the state it found), so without this
+  // the tick and USB interrupts would never run on a real chip
+  __enable_irq();
 }
 
 void board_error_handler(void) {
