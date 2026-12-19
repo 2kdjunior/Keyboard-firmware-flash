@@ -537,3 +537,48 @@ HPM5300 = Driver(
                    "-nostartfiles"],
     ),
 )
+
+
+# Nuvoton M480 (M484 on the Witmod "M484" boards: IROK ND75 HE, E-YOOSO HZ-94,
+# AJAZZ AK820 MAX HE wired 8K, ARDOR Viper; USB 0416:7372). Cortex-M4F at
+# 192 MHz, 512 KB APROM in 4 KB pages, the high-speed USB device (HSUSBD)
+# with its own PHY. Soul runs from APROM 0 and uses only the first 256 KB
+# (bank 0), so it stays clear of a data flash the maker may have set up at
+# the top. The chip's way in and out is its LDROM (4 KB at 0x00100000): a
+# reset with FMC ISPCTL.BS set boots it (no CONFIG word is ever written).
+# Register-level code only (src/hardware/m480), on OpenNuvoton M480BSP's
+# device headers (Apache-2.0). TinyUSB has no HSUSBD port: build.py adds
+# fw/hardware/m480/dcd_m480_hsusbd.c (TinyUSB's NUC505 driver, MIT, moved to
+# the M480's register names); "nuc505" here only picks TinyUSB's 12-endpoint
+# high-speed settings.
+M480 = Driver(
+    platformio=PlatformIO(
+        board="none",
+        ldscript="m480-soul.ld",
+        framework="none",
+        platform="none",
+    ),
+    tinyusb=TinyUSB(mcu="nuc505", portable=[]),
+    metadata=Metadata(
+        bootloader=Bootloader(
+            address=0x00100000,
+            magic=0x4C44524D,  # "LDRM": board.c boots the LDROM through ISPCTL.BS
+        ),
+        flash=Flash(
+            sector_sizes=UniformSectors(
+                size=4096,
+                num_sectors=64,
+            ),
+            empty_value=0xFFFFFFFF,
+        ),
+        adc=ADC(
+            max_resolution=12,
+            # EADC0 channels 0..15 are PB0..PB15
+            input_pins=[f"B{i}" for i in range(16)],
+            to_gpio_array=lambda pins: (
+                [f"PB" for pin in pins],
+                [f"BIT{pin[1:]}" for pin in pins],
+            ),
+        ),
+    ),
+)

@@ -649,6 +649,19 @@ def main() -> None:
                      # fitted to TinyUSB 0.20.0
                      patch_dcd_hpm(hpm / "middleware" / "tinyusb" / "src" / "portable" / "hpm" / "dcd_hpm.c",
                                    obj_dir / "dcd_hpm.c")]
+    elif driver == "m480":
+        # Nuvoton M480 (docs/NUVOTON.md): OpenNuvoton M480BSP's device
+        # headers (Apache-2.0, deps/m480bsp, register definitions only) as
+        # system headers. Start-up, clocks, flash and USB are Soul's own
+        # (src/hardware/m480); the USB device driver is TinyUSB's NUC505 one
+        # moved to the M480's HSUSBD (fw/hardware/m480/dcd_m480_hsusbd.c).
+        bsp = deps / "m480bsp" / "Library"
+        inc += [f"-isystem{bsp / 'Device' / 'Nuvoton' / 'M480' / 'Include'}",
+                f"-isystem{bsp / 'StdDriver' / 'inc'}",
+                f"-isystem{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}",
+                f"-I{FW / 'hardware' / driver}"]
+        defs = ["-DF_CPU=192000000L"]
+        sdk_srcs += [FW / "hardware" / driver / "dcd_m480_hsusbd.c"]
     else:
         sys.exit(f"unknown driver {driver}")
 
