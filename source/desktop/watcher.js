@@ -1,8 +1,12 @@
 // Game watcher (opt-in, off by default): which program's window is in
-// front, about once a second, on Windows. It reads only the process name
-// (for example "cs2"), nothing else. No native modules: one long-running
-// PowerShell child asks user32 (GetForegroundWindow and
-// GetWindowThreadProcessId) and prints "FG <name>" when the name changes.
+// front, on Windows. It reads only the process name (for example "cs2"),
+// nothing else. No native modules: one long-running PowerShell child asks
+// user32 (GetForegroundWindow, every 100 ms, and GetWindowThreadProcessId
+// with Get-Process only when the window in front changes) and prints
+// "FG <name>" when the name changes. A name is passed on to the page only
+// once it has stayed in front for settleMs (1.5 s), and "no window in front"
+// never is: a focus blip (a notification, a launcher popping up, the moment
+// between two windows) does not switch the keyboard's profile mid-match.
 // Elsewhere (Linux, macOS) it does nothing and says so.
 const PS_SCRIPT = `
 $ErrorActionPreference = 'SilentlyContinue'
@@ -15,16 +19,21 @@ public static class SoulFg {
 }
 "@
 $last = $null
+$lh = [IntPtr]::Zero
+$n = ''
 while ($true) {
-  $n = ''
   $h = [SoulFg]::GetForegroundWindow()
-  if ($h -ne [IntPtr]::Zero) {
-    $p = [uint32]0
-    [void][SoulFg]::GetWindowThreadProcessId($h, [ref]$p)
-    if ($p -ne 0) { $q = Get-Process -Id $p; if ($q) { $n = $q.ProcessName } }
+  if ($h -ne $lh) {
+    $lh = $h
+    $n = ''
+    if ($h -ne [IntPtr]::Zero) {
+      $p = [uint32]0
+      [void][SoulFg]::GetWindowThreadProcessId($h, [ref]$p)
+      if ($p -ne 0) { $q = Get-Process -Id $p; if ($q) { $n = $q.ProcessName } }
+    }
   }
   if ($n -ne $last) { [Console]::Out.WriteLine('FG ' + $n); [Console]::Out.Flush(); $last = $n }
-  Start-Sleep -Milliseconds 1000
+  Start-Sleep -Milliseconds 100
 }
 `;
 
@@ -38,18 +47,38 @@ function parseLine(line) {
   return n.toLowerCase().endsWith(".exe") ? n.toLowerCase() : n.toLowerCase() + ".exe";
 }
 
-// opts: { platform, spawn (child_process.spawn or a stand-in), restartMs }
+// opts: { platform, spawn (child_process.spawn or a stand-in), restartMs,
+// settleMs (how long a name must stay in front before it counts) }
 class GameWatcher {
   constructor(opts = {}) {
     this.platform = opts.platform || process.platform;
     this.spawn = opts.spawn || require("node:child_process").spawn;
     this.restartMs = opts.restartMs ?? 5000;
+    this.settleMs = opts.settleMs ?? 1500;
     this.child = null;
     this.on = false;
     this.current = null;
+    this.seen = null;      // the last name PowerShell said ("" = nothing in front)
     this.listener = null;
     this.restarts = 0;
     this.timer = null;
+    this.settle = null;
+  }
+
+  // A name from PowerShell: passed on once it stayed in front settleMs
+  saw(name) {
+    this.seen = name;
+    clearTimeout(this.settle);
+    this.settle = null;
+    if (name === "" || name === this.current) return;
+    const go = () => {
+      this.settle = null;
+      if (!this.on || this.seen !== name || name === this.current) return;
+      this.current = name;
+      try { this.listener?.(name); } catch { /* the page went away */ }
+    };
+    if (this.settleMs <= 0) go();
+    else this.settle = setTimeout(go, this.settleMs);
   }
   get supported() { return this.platform === "win32"; }
 
@@ -78,9 +107,7 @@ class GameWatcher {
       while ((i = buf.indexOf("\n")) >= 0) {
         const name = parseLine(buf.slice(0, i));
         buf = buf.slice(i + 1);
-        if (name === null || name === this.current) continue;
-        this.current = name;
-        try { this.listener?.(name); } catch { /* the page went away */ }
+        if (name !== null) this.saw(name);
       }
     });
     child.on("error", () => { if (this.child === child) { this.child = null; this.retry(); } });
@@ -98,9 +125,12 @@ class GameWatcher {
   stop() {
     this.on = false;
     clearTimeout(this.timer);
+    clearTimeout(this.settle);
+    this.settle = null;
     const c = this.child;
     this.child = null;
     this.current = null;
+    this.seen = null;
     if (c) try { c.kill(); } catch { /* already gone */ }
     return { ok: true };
   }
@@ -108,7 +138,8 @@ class GameWatcher {
 
 // The page asks for it over IPC: "watch-games" (true/false) answers
 // { ok, note?, current? }; each change of the program in front is sent to the
-// window as "foreground" with the name ("" = no window in front)
+// window as "foreground" with the name, once it has stayed in front 1.5 s
+// (never "": nothing in front leaves the keyboard as it is)
 function registerWatcherIpc(ipcMain, getWin, opts = {}) {
   const w = new GameWatcher(opts);
   ipcMain.handle("watch-games", (e, on) => {
