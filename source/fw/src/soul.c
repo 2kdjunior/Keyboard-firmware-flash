@@ -6,6 +6,7 @@
  * test`); this file stores the settings and answers the control app.
  */
 #include "soul.h"
+#include "soul_live.h"
 
 #if defined(SOUL_SETTINGS_OFFSET)
 
@@ -263,6 +264,12 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   soul_shadow_note(&soul_shadow, key, raw,
                    intent ? st->speed.last : SOUL_SPEED_UNKNOWN);
   soul_noise_feed(&soul_noise[key], adc, raw, pressed, now_us);
+  if (soul_lp_keys[key].near) {
+    // Lowest point mode: a stroke ended without firing though it may have
+    // been meant (the missed-it key's pick)
+    soul_lp_keys[key].near = false;
+    soul_live_near((uint8_t)key, now_us);
+  }
   if (!intent)
     return;
   if (pressed && !was_pressed && st->by_intent) {
@@ -309,9 +316,12 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
   const soul_key_t *k = SOUL_KEY(key);
   if (lowest || !soul_intent_on(k)) {
     // Lowest point mode: one step up the speed ladder (saved with what it
-    // learns)
+    // learns). Not while learning is locked or in Tournament mode (2.10).
+    if (soul_lp_frozen())
+      return 255;
     if (lp_mark_misclick(&soul_lp_keys[key], &soul_lp_learned[key]))
       soul_lp_dirty = true;
+    soul_live_changed(key, 1); // the marked key flashes red
     *kind = 1;
     *value = soul_lp_learned[key].speed;
   } else {
@@ -321,6 +331,7 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
       nk.it_speed++;
     if (memcmp(&nk, k, sizeof(nk)) != 0)
       SOUL_WRITE(keys[eeconfig->current_profile][key], &nk, sizeof(nk));
+    soul_live_changed(key, 1);
     *kind = 2;
     *value = SOUL_KEY(key)->it_speed;
   }
@@ -688,6 +699,7 @@ void soul_init(void) {
   memset(&soul_shadow, 0, sizeof(soul_shadow));
   for (uint32_t i = 0; i < NUM_KEYS; i++)
     soul_noise_reset(&soul_noise[i]);
+  soul_live_init();
 }
 
 //--------------------------------------------------------------------+
@@ -741,13 +753,20 @@ bool soul_tournament_set(bool on) {
 #define LP_SAVE_IDLE_US 3000000u
 #define LP_SAVE_EVERY_US 120000000u
 
-static bool soul_lp_save(void) {
+bool soul_lp_save(void) {
   bool ok = true;
   for (uint32_t i = 0; i < NUM_KEYS; i++)
     if (memcmp(&soul_lp_learned[i], &soul_settings->learned[i],
                sizeof(lp_learned_t)) != 0)
       ok &= SOUL_WRITE(learned[i], &soul_lp_learned[i], sizeof(lp_learned_t));
   return ok;
+}
+
+void soul_lp_reset(uint8_t key) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    if (key == 255 || key == i)
+      lp_reset_key_as(&soul_lp_keys[i], &soul_lp_learned[i], !soul_is_home(i));
+  soul_lp_dirty = true;
 }
 
 void soul_lp_task(uint32_t now_us, bool active) {
@@ -1009,6 +1028,7 @@ enum {
   SOUL_CMD_NOISE,      // 0xD6 (2.08)
   SOUL_CMD_MISCLICK = 0xB1, // (2.08)
   SOUL_CMD_SHADOW = 0xB2,   // (2.08)
+  SOUL_CMD_LEARN = 0xB5,    // (2.10, src/soul_live.c)
 };
 
 // Switch the active profile (2.08; used by the app's game watcher)
@@ -1248,6 +1268,8 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[1] = soul_misclick(in[1], 255, &out[2], &out[3]);
     return true;
   }
+  case SOUL_CMD_LEARN:
+    return soul_live_command(in, out);
   case SOUL_CMD_SHADOW: {
     // in [1] profile [2] 0 get / 1 set [3] 0 off / 1 on; out [1] bit per
     // profile where it is on [2..3] early fires held back since power-up
@@ -1595,9 +1617,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     const uint8_t key = in[1];
     if (key != 255 && key >= NUM_KEYS)
       return false;
-    for (uint32_t i = 0; i < NUM_KEYS; i++)
-      if (key == 255 || key == i)
-        lp_reset_key_as(&soul_lp_keys[i], &soul_lp_learned[i], !soul_is_home(i));
+    soul_lp_reset(key);
     soul_lp_dirty = false;
     return soul_lp_save();
   }

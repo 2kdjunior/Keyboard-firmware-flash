@@ -15,6 +15,7 @@
 
 #include "layout.h"
 #include "soul.h"
+#include "soul_live.h"
 
 #include "advanced_keys.h"
 #include "deferred_actions.h"
@@ -415,6 +416,14 @@ static bool layout_process_key(uint32_t i, uint8_t current_layer,
     }
     if (replay)
       bitmap_set(deferred_presses, i, false);
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE_MENU
+    if (soul_live_capture((uint8_t)i)) {
+      // Picked to forget what it learned (or Esc to cancel): the press goes
+      // to the menu only
+      bitmap_set(key_press_states, i, is_pressed);
+      return false;
+    }
+#endif
 
     const uint8_t keycode =
         layout_wasd_swap(layout_get_keycode(current_layer, i));
@@ -492,6 +501,10 @@ static bool layout_process_key(uint32_t i, uint8_t current_layer,
 
 void layout_task(void) {
   static uint32_t last_ak_tick = 0;
+#if defined(SOUL_SETTINGS_OFFSET)
+  // Plain layer / menu keys, the menu keys' hold timers (2.10)
+  soul_live_task();
+#endif
 
   bool has_non_tap_hold_press = false;
   bool tap_dance_busy = advanced_key_tap_dance_busy();
@@ -711,12 +724,23 @@ void layout_register(uint8_t key, uint8_t keycode) {
     soul_tournament_set(!soul_tournament_on());
     break;
 
+#if SOUL_LIVE_MENU
+  case SP_MISCLICK:
+  case SP_MISSED:
+  case SP_LEARN ... SP_NOISE_CHECK:
+    // The keyboard-only controls (src/soul_live.c): they send nothing, and
+    // do nothing in Tournament mode
+    soul_live_press(key, keycode);
+    break;
+#else
   case SP_MISCLICK: {
     // The last key that fired early (not this one) one step stricter
     uint8_t kind, value;
-    soul_misclick(255, key, &kind, &value);
+    if (!soul_tournament_on())
+      soul_misclick(255, key, &kind, &value);
     break;
   }
+#endif
 #endif
 
   case SP_GRAVE_ESCAPE:
@@ -768,6 +792,12 @@ void layout_unregister(uint8_t key, uint8_t keycode) {
   case MOMENTARY_LAYER_RANGE:
     layout_layer_off(MO_GET_LAYER(keycode));
     break;
+
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE_MENU
+  case SP_LEARN ... SP_NOISE_CHECK:
+    soul_live_release(key, keycode);
+    break;
+#endif
 
   case ONE_SHOT_LAYER_RANGE:
     if (oneshot_held)

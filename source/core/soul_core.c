@@ -940,13 +940,14 @@ uint8_t lp_point(const lp_learned_t *l) {
   return (uint8_t)(rest + 2 > SOUL_ULTRA_POINT ? rest + 2 : SOUL_ULTRA_POINT);
 }
 
-// The firm point a key plays with: the learned one, never past the key's own
-// actuation point, always a little past the lowest point
+// The firm point a key plays with: the learned one, always a little past the
+// lowest point. (Up to 2.09 it never went past the key's own actuation point;
+// with a low actuation, as Auto optimise can write, the firm point could then
+// never tighten and resting-finger sinks kept firing.)
 static uint32_t lp_firm(const lp_learned_t *l, uint8_t actuation,
                         uint32_t point) {
+  (void)actuation;
   uint32_t f = CLAMP(l->firm, LP_FIRM_MIN, LP_FIRM_MAX);
-  if (actuation && f > actuation)
-    f = actuation;
   if (f < point + 2)
     f = point + 2;
   return f > 255 ? 255 : f;
@@ -970,6 +971,17 @@ void lp_effective(const soul_key_t *user, const lp_learned_t *l,
   if (!out->it_lift)
     out->it_lift = 8;
   *firm = (uint8_t)lp_firm(l, actuation, point);
+  // Firm only: the intent point sits on the firm point, which is checked
+  // first, so no press fires before it (the speed limit and the let-go stay
+  // those of the strictest step)
+  if (lp_firm_only(l))
+    out->it_point = *firm;
+}
+
+uint8_t lp_trim_step(uint8_t speed, int32_t trim) {
+  const int32_t learned = speed > LP_FIRM_ONLY ? LP_SPEED_MAX : speed;
+  const int32_t top = learned > LP_SPEED_MAX ? learned : LP_SPEED_MAX;
+  return (uint8_t)CLAMP(learned + trim, LP_SPEED_MIN, top);
 }
 
 void lp_reset_key_as(lp_key_t *k, lp_learned_t *l, bool reach) {
@@ -984,7 +996,9 @@ void lp_reset_key(lp_key_t *k, lp_learned_t *l) { lp_reset_key_as(k, l, false); 
 
 bool lp_clamp(lp_learned_t *l) {
   const lp_learned_t before = *l;
-  l->speed = (uint8_t)CLAMP(l->speed, LP_SPEED_MIN, LP_SPEED_MAX);
+  // (firm only is kept; anything past it is an old or broken value)
+  if (l->speed > LP_FIRM_ONLY)
+    l->speed = LP_SPEED_MAX;
   l->firm = (uint8_t)CLAMP(l->firm, LP_FIRM_MIN, LP_FIRM_MAX);
   if (l->rest > LP_REST_MAX)
     l->rest = LP_REST_MAX;
@@ -1000,14 +1014,11 @@ static uint32_t lp_bits(uint32_t v) {
   return n;
 }
 
-static uint8_t lp_firm_up(uint8_t firm, uint8_t actuation) {
-  // Not past the key's own actuation point: the firm point stops there, so
-  // going deeper would change nothing
+static uint8_t lp_firm_up(uint8_t firm) {
+  // (2.10: no longer stopped at the key's own actuation point, see lp_firm)
   uint32_t f = (uint32_t)firm + LP_FIRM_STEP;
   if (f > LP_FIRM_MAX)
     f = LP_FIRM_MAX;
-  if (actuation && f > actuation)
-    f = actuation > firm ? actuation : firm;
   return (uint8_t)f;
 }
 
@@ -1045,6 +1056,9 @@ static uint16_t lp_inc16(uint16_t v) { return (uint16_t)(v < 0xFFFF ? v + 1 : v)
 static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
                           uint8_t raw, bool still) {
   const lp_learned_t before = *l;
+  // A stroke that did not fire but may have been meant: held back, or deeper
+  // than any rest movement (the "missed it" key loosens such a key)
+  k->near = !k->fired && !still && (k->blocked || k->peak > LP_REST_MAX);
   if (!k->fired) {
     if (!still && k->deep_held && !k->blocked &&
         k->max_speed >= (int32_t)lp_speed_limit(l) * 16) {
@@ -1103,7 +1117,8 @@ static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
         k->miss_speed |= 1u;
         if (lp_bits(k->miss_speed) >= LP_WINDOW_MISCLICKS) {
           k->miss_speed = 0;
-          if (l->speed < LP_SPEED_MAX)
+          // (past the strictest step: firm only)
+          if (l->speed < LP_FIRM_ONLY)
             l->speed++;
         }
       } else {
@@ -1112,7 +1127,7 @@ static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t actuation,
         k->miss_firm |= 1u;
         if (lp_bits(k->miss_firm) >= LP_WINDOW_MISCLICKS) {
           k->miss_firm = 0;
-          l->firm = lp_firm_up(l->firm, actuation);
+          l->firm = lp_firm_up(l->firm);
         }
       }
     } else if (!shallow) {
@@ -1169,8 +1184,23 @@ bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l) {
   k->misclicks = lp_inc16(k->misclicks);
   k->clean_speed = 0;
   k->quiet_speed = 0;
-  if (l->speed < LP_SPEED_MAX)
+  if (l->speed < LP_FIRM_ONLY)
     l->speed++;
+  return memcmp(&before, l, sizeof(before)) != 0;
+}
+
+bool lp_mark_missed(lp_key_t *k, lp_learned_t *l) {
+  const lp_learned_t before = *l;
+  lp_clamp(l);
+  // As a dropped press: the misclicks counted so far are forgotten
+  k->missed = lp_inc16(k->missed);
+  k->miss_speed = 0;
+  k->quiet_speed = 0;
+  k->near = false;
+  if (l->speed > LP_SPEED_MIN)
+    l->speed--;
+  else
+    l->firm = lp_firm_down(l->firm, LP_FIRM_MIN);
   return memcmp(&before, l, sizeof(before)) != 0;
 }
 

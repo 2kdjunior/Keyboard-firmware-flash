@@ -605,6 +605,15 @@ _Static_assert(sizeof(lp_learned_t) == 3, "lp_learned_t is 3 bytes on the wire")
 #define LP_SPEED_DEFAULT 2
 #define LP_SPEED_MIN 0
 #define LP_SPEED_MAX (LP_SPEED_STEPS - 1)
+// One step past the ladder (2.10): "firm only". A key that still misclicks
+// at the strictest step no longer fires early at all: only its firm point
+// fires it. It steps back to LP_SPEED_MAX like any tighter step (LP_QUIET
+// presses with no speed misclick, or a dropped press). Firmware older than
+// 2.10 reads it as LP_SPEED_MAX.
+#define LP_FIRM_ONLY (LP_SPEED_MAX + 1)
+// Live learning trim (2.10, per profile): this many steps at most added to
+// (+, stricter) or taken from (-, looser) every key's learned step
+#define LP_TRIM_MAX 4
 // Reach keys start this many steps stricter (limit 8)
 #define LP_REACH_STEPS 2
 // About 0.6 mm (default), 0.4 mm (least) and 0.8 mm (most) on a 4 mm switch
@@ -675,6 +684,10 @@ typedef struct {
   uint8_t clean_firm;  // clean firm point presses in a row
   uint8_t decay_run;
   uint8_t still_ref;   // travel the stroke has stayed around since still_us
+  // 2.10: the last stroke ended without firing although it looked meant
+  // (held back, or deeper than rest movement): the "missed it" key's pick.
+  // Set by lp_feed, cleared by whoever reads it.
+  bool near;
   uint32_t still_us;
   bool holding;        // still down at least as deep as where it fired
   uint8_t fire_raw;    // travel where it fired
@@ -701,8 +714,11 @@ typedef struct {
 uint8_t lp_point(const lp_learned_t *l);
 // The key settings Lowest point mode plays with. `user` gives the let-go
 // distance, the dead zones (the top one is the larger of the user's and the
-// learned rest) and the Key Print flag; `actuation` is the key's own
-// actuation point (the firm point never goes past it). Writes the firm point.
+// learned rest) and the Key Print flag. `actuation` is the key's own
+// actuation point: since 2.10 it no longer caps the firm point (a low
+// actuation, as Auto optimise can write, kept the firm point from ever
+// tightening). Writes the firm point. A "firm only" key (LP_FIRM_ONLY) gets
+// its intent point at the firm point, so nothing fires before it.
 // (The confirmation time comes from lp_confirm_us.)
 void lp_effective(const soul_key_t *user, const lp_learned_t *l,
                   uint8_t actuation, soul_key_t *out, uint8_t *firm);
@@ -720,5 +736,18 @@ bool lp_clamp(lp_learned_t *l);
 bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
              const intent_state_t *st, uint32_t now_us);
 // The player says the key's last early fire was a misclick: one speed step
-// stricter now (counted as a misclick). Returns true when it changed.
+// stricter now (counted as a misclick; past the ladder: firm only). Returns
+// true when it changed.
 bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l);
+// 2.10, the opposite: the key's last stroke should have fired and did not.
+// One speed step looser now (at the loosest step: the firm point a step
+// shallower), counted as a dropped press. Returns true when it changed.
+bool lp_mark_missed(lp_key_t *k, lp_learned_t *l);
+// 2.10: the step a key plays with under a profile's trim (-LP_TRIM_MAX..+):
+// the learned step plus the trim, inside the ladder. A trim never makes a
+// key firm only; a key that learned firm only stays so unless trimmed looser.
+uint8_t lp_trim_step(uint8_t speed, int32_t trim);
+// 2.10: a key that fires only at its firm point
+static inline bool lp_firm_only(const lp_learned_t *l) {
+  return l->speed >= LP_FIRM_ONLY;
+}

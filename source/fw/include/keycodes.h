@@ -231,6 +231,9 @@ typedef enum {
   SP_RGB_SPEED_UP = 0xDE,
   SP_RGB_SPEED_DOWN = 0xDF,
   SP_CAPS_WORD = 0xE0,
+  // Soul 2.10: the last key that should have fired and did not (held back
+  // or dropped) goes one step looser: the opposite of SP_MISCLICK
+  SP_MISSED = 0xE1,
 
   // This fork (MAD60 HE): stock switches, each toggles an option bit
   SP_WASD_SWAP = 0xF0,
@@ -251,6 +254,18 @@ typedef enum {
   SP_TOURNAMENT = 0xF8,
   // Soul 2.08: the last key that fired early was a misclick
   SP_MISCLICK = 0xF9,
+  // Soul 2.10, live learning from the keyboard alone (src/soul_live.c):
+  // Learn: tap = live learning (Lowest point mode) on / off in this profile,
+  // hold 1 s = lock / unlock what it learned, held = each key's strictness
+  // on the lights. Reset key: tap, then press the key that forgets what it
+  // learned (Esc cancels); hold 3 s = every key. Stricter / Looser: every key
+  // of this profile one step. Noise check: held = each key's noise at rest
+  // on the lights. 0xFF stays unused (erased flash).
+  SP_LEARN = 0xFA,
+  SP_LEARN_RESET = 0xFB,
+  SP_STRICTER = 0xFC,
+  SP_LOOSER = 0xFD,
+  SP_NOISE_CHECK = 0xFE,
 
   XXXXXXX = KC_NO,
   _______ = KC_TRANSPARENT,

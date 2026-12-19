@@ -20,6 +20,7 @@
 #include "hardware/hardware.h"
 #include "lib/bitmap.h"
 #include "soul.h"
+#include "soul_live.h"
 
 __attribute__((always_inline)) static inline uint16_t
 matrix_analog_read(uint8_t key) {
@@ -615,6 +616,10 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
 // A key of the frame being worked on was pressed or moving down fast (Lowest
 // point mode holds its save back while playing)
 static bool frame_lp_active;
+// Live learning (2.10), for the frame: the profile's trim, and nothing is
+// learned (locked, or Tournament mode)
+static int8_t frame_lp_trim;
+static bool frame_lp_frozen;
 #endif
 
 /**
@@ -627,6 +632,8 @@ static void matrix_frame_begin(void) {
   // Neighbour shadow from the last frame (2.08)
   soul_scan_begin(now_us);
   frame_lp_active = false;
+  frame_lp_trim = soul_learn_trim(eeconfig->current_profile);
+  frame_lp_frozen = soul_lp_frozen();
 #endif
 }
 
@@ -676,6 +683,8 @@ static void matrix_frame_end(void) {
 static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
   (void)now_us;
   (void)lowest;
+  // Layer and menu keys: a plain press, never early (Soul builds)
+  bool plain = false;
 #if defined(MATRIX_COMMON_MODE)
   // Off the common movement; keys at rest measure it for the next frame
   const int32_t rest_now = key_matrix[i].adc_rest_value;
@@ -710,10 +719,15 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
   // must leave Lowest point and Intent Trigger alone (only the Rapid Trigger
   // part goes), or the key flips between the two and chatters
   const bool rt_off = bitmap_get(rapid_trigger_disabled, i);
-  const bool lp = lowest;
+  // Layer, profile and menu keys never fire early (2.10): a resting finger
+  // must not open the Fn layer
+  plain = soul_plain_key(i);
+  const bool lp = lowest && !plain;
+  // What the key learned, with the profile's stricter / looser trim (2.10)
+  lp_learned_t lp_l = soul_lp_learned[i];
   if (lp) {
-    lp_effective(soul, &soul_lp_learned[i], actuation->actuation_point,
-                 &lp_key, &firm);
+    lp_l.speed = lp_trim_step(lp_l.speed, frame_lp_trim);
+    lp_effective(soul, &lp_l, actuation->actuation_point, &lp_key, &firm);
     soul = &lp_key;
   }
   // Key Print reads the travel before the dead zones (it learns the rest
@@ -727,7 +741,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     key_matrix[i].distance = 0;
 #endif
 
-  const bool intent = soul_intent_on(soul);
+  const bool intent = soul_intent_on(soul) && !plain;
   if (!intent) {
     if (intent_state[i].phase != INTENT_IDLE || intent_state[i].run ||
         intent_state[i].pressed) {
@@ -761,24 +775,42 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
         // it while held gently is no let-go)
         lp || actuation->continuous, key_matrix[i].distance,
         raw_distance, now_us, soul_bump.active || shadowed,
-        lp ? lp_confirm_us(&soul_lp_learned[i]) : INTENT_CONFIRM_US);
+        lp ? lp_confirm_us(&lp_l) : INTENT_CONFIRM_US);
     if (!shadowed)
       soul_bump_note(&soul_bump, &intent_state[i]);
     if (lp) {
-      if (lp_feed(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
-                  actuation->actuation_point, &intent_state[i], now_us))
-        soul_lp_dirty = true;
+      lp_learned_t *l = &soul_lp_learned[i];
+      const lp_learned_t before = *l;
+      if (lp_feed(&soul_lp_keys[i], l, raw_distance,
+                  actuation->actuation_point, &intent_state[i], now_us)) {
+        if (frame_lp_frozen) {
+          // Locked or Tournament mode: the counts go on, nothing changes
+          *l = before;
+        } else {
+          soul_lp_dirty = true;
+          // Its light flashes red when it gets stricter, green when looser
+          if (l->speed > before.speed || l->firm > before.firm)
+            soul_live_changed((uint8_t)i, 1);
+          else if (l->speed < before.speed || l->firm < before.firm)
+            soul_live_changed((uint8_t)i, -1);
+        }
+      }
       // Playing: a key down or moving down fast (a key at rest with a
       // stroke left open does not hold back the save)
       frame_lp_active |= intent_state[i].pressed || intent_state[i].run > 0;
     }
   } else
 #endif
-      if (bitmap_get(rapid_trigger_disabled, i) | (actuation->rt_down == 0)) {
+      if (bitmap_get(rapid_trigger_disabled, i) | (actuation->rt_down == 0) |
+          plain) {
     // Plain key: presses at the actuation point, lets go a little above
     // it (up to 6 units, at most half the point), so travel sitting on the
-    // point cannot chatter
-    const uint8_t ap = actuation->actuation_point;
+    // point cannot chatter. Layer and menu keys: not before 1.0 mm.
+    uint8_t ap = actuation->actuation_point;
+#if defined(SOUL_SETTINGS_OFFSET)
+    if (plain && ap < SOUL_PLAIN_POINT)
+      ap = SOUL_PLAIN_POINT;
+#endif
     const uint8_t hysteresis = (uint8_t)M_MIN(6, ap / 2);
     key_matrix[i].key_dir = KEY_DIR_INACTIVE;
     key_matrix[i].is_pressed = key_matrix[i].is_pressed && hysteresis
