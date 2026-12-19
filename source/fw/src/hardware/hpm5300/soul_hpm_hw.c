@@ -37,6 +37,9 @@
 #include "soul_at32_hw.h"
 #include "soul_wiring.h"
 #include "tusb.h"
+#if defined(SOUL_SPARKLINK)
+#include "sparklink.h"
+#endif
 
 #include "hpm_adc16_drv.h"
 #include "hpm_clock_drv.h"
@@ -330,6 +333,21 @@ void sa_hw_after_commit(const sa_block_t *b) {
 #endif
 }
 
+#if defined(SOUL_SPARKLINK)
+// Behind SparkLink's XS117 bootloader (sparklink.c)
+uint8_t sa_hw_vendor(void) { return SOUL_VENDOR_SPARKLINK; }
+
+void sa_hw_leave(uint8_t mode) {
+  // 0 SparkLink's updater, 1 the same with Soul's wiring page wiped (back
+  // to stock: the program then writes the stock file, or just restarts and
+  // the bootloader puts its backup copy back), 2 the chip's ROM ISP
+  if (mode == 2)
+    hpm_enter_rom_isp();
+  if (mode == 1)
+    sa_hw_page_erase();
+  spark_enter_updater();
+}
+#else
 // Installed through the chip's ROM ISP, not behind a maker's updater
 uint8_t sa_hw_vendor(void) { return 0; }
 
@@ -340,6 +358,7 @@ void sa_hw_leave(uint8_t mode) {
     sa_hw_page_erase();
   board_enter_bootloader();
 }
+#endif
 
 uint16_t sa_hw_flash_kb(void) { return FLASH_SIZE / 1024u; }
 

@@ -32,6 +32,9 @@
 #include "hpm_soc.h"
 #include "hpm_sysctl_drv.h"
 #include "hpm_usb_drv.h"
+#if defined(SOUL_SPARKLINK)
+#include "sparklink.h"
+#endif
 
 //--------------------------------------------------------------------+
 // Clocks
@@ -142,6 +145,16 @@ void sa_hw_usb_rate(uint8_t *out) {
 
 void board_init(void) {
   disable_global_irq(CSR_MSTATUS_MIE_MASK);
+#if defined(SOUL_SPARKLINK)
+  // SparkLink's bootloader ran first: its data cache (if it left it on) is
+  // written back and turned off, as this program expects; then the start
+  // is armed before anything else can go wrong (sparklink.c)
+  if (l1c_dc_is_enabled()) {
+    l1c_dc_flush_all();
+    l1c_dc_disable();
+  }
+  spark_start();
+#endif
   // Instruction cache on (the program runs from flash); the data cache stays
   // off: data lives in DLM, which is not cached, and flash read back after
   // a write must show the new bytes
@@ -164,7 +177,12 @@ void board_error_handler(void) {
     ;
 }
 
-void board_task(void) { board_count_loop(); }
+void board_task(void) {
+  board_count_loop();
+#if defined(SOUL_SPARKLINK)
+  spark_task();
+#endif
+}
 
 void board_reset(void) {
   disable_global_irq(CSR_MSTATUS_MIE_MASK);
@@ -177,7 +195,15 @@ void board_reset(void) {
 // The chip's ROM ISP over USB HID (34B7:0005 unless the maker changed it in
 // OTP): the way Soul goes on and comes off. It sits in mask ROM, so nothing
 // a firmware writes can break it. Asked through the ROM's own API.
+// Behind SparkLink's bootloader, update mode is SparkLink's updater
+// (sparklink.c) and the ROM ISP is only LEAVE 2.
+#if defined(SOUL_SPARKLINK)
+void board_enter_bootloader(void) { spark_enter_updater(); }
+
+void hpm_enter_rom_isp(void) {
+#else
 void board_enter_bootloader(void) {
+#endif
   tud_disconnect();
   const uint32_t t = timer_read();
   while (timer_elapsed(t) < 20)
