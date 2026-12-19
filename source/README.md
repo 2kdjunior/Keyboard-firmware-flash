@@ -169,6 +169,8 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
     node app/tests/atk_autobuild_ui.cjs /tmp/fake1057.bin <105C stock>   # ATK68 V2 Pro, update mode from its file
     node app/tests/brands_check.mjs <105C stock>   # other brands: list, identify, firmware-file check
     node app/tests/brands_ui.cjs                   # other brands' cards on the home page
+    node app/tests/routes_identified_check.mjs     # round 3: chip and route for the "not known" boards
+    node tools/chipid_cli.mjs <file> [...]         # chip fingerprint of any stock file, from the command line
 
 ## Licence
 
