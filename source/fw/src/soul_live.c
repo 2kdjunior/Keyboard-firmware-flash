@@ -10,7 +10,7 @@
  */
 #include "soul_live.h"
 
-#if defined(SOUL_SETTINGS_OFFSET)
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE
 
 #include "eeconfig.h"
 #include "hardware/hardware.h"

@@ -618,7 +618,9 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
 static bool frame_lp_active;
 // Live learning (2.10), for the frame: the profile's trim, and nothing is
 // learned (locked, or Tournament mode)
+#if SOUL_LIVE
 static int8_t frame_lp_trim;
+#endif
 static bool frame_lp_frozen;
 #endif
 
@@ -632,7 +634,9 @@ static void matrix_frame_begin(void) {
   // Neighbour shadow from the last frame (2.08)
   soul_scan_begin(now_us);
   frame_lp_active = false;
+#if SOUL_LIVE
   frame_lp_trim = soul_learn_trim(eeconfig->current_profile);
+#endif
   frame_lp_frozen = soul_lp_frozen();
 #endif
 }
@@ -726,7 +730,9 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
   // What the key learned, with the profile's stricter / looser trim (2.10)
   lp_learned_t lp_l = soul_lp_learned[i];
   if (lp) {
+#if SOUL_LIVE
     lp_l.speed = lp_trim_step(lp_l.speed, frame_lp_trim);
+#endif
     lp_effective(soul, &lp_l, actuation->actuation_point, &lp_key, &firm);
     soul = &lp_key;
   }

@@ -14,15 +14,30 @@
 
 #if defined(SOUL_SETTINGS_OFFSET)
 
-// The keyboard-only controls (menu keys and their lights). A board short of
-// flash sets SOUL_LIVE_MENU 0 in its config.h: lock, trim and command 0xB5
-// stay, the menu keys then do nothing.
-#if !defined(SOUL_LIVE_MENU)
-#define SOUL_LIVE_MENU 1
+// A board short of flash sets, in its config.h, SOUL_LIVE_MENU 0: no
+// keyboard-only controls (menu keys and their lights); lock, trim, plain
+// layer keys and command 0xB5 stay. SOUL_LIVE 0: none of this file (0xB5
+// refused, no lock or trim, layer keys as any key); Tournament mode still
+// freezes learning.
+#if !defined(SOUL_LIVE)
+#define SOUL_LIVE 1
+#endif
+#if !defined(SOUL_LIVE_MENU) || !SOUL_LIVE
+#undef SOUL_LIVE_MENU
+#define SOUL_LIVE_MENU SOUL_LIVE
 #endif
 
 // settings learn[p]: bit 0 locked, bits 4-7 trim (signed, -4..+4)
 #define SOUL_LEARN_LOCKED 0x01
+// The shallowest point of a plain layer / menu key (1.0 mm, see below)
+#define SOUL_PLAIN_POINT ((255 * 1000 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+
+// What Lowest point mode learned (src/soul.c): saved now (only the keys that
+// changed), and forgotten for one key (255 = every key; saved later)
+bool soul_lp_save(void);
+void soul_lp_reset(uint8_t key);
+
+#if SOUL_LIVE
 
 bool soul_learn_locked(uint8_t profile);
 int8_t soul_learn_trim(uint8_t profile);
@@ -37,16 +52,10 @@ bool soul_lp_frozen(void);
 // layer on now) keep a plain press at their own actuation point, never
 // earlier than SOUL_PLAIN_POINT: no Lowest point, Intent Trigger, Ultra Click
 // or Rapid Trigger, so a resting finger can never open the Fn layer
-#define SOUL_PLAIN_POINT ((255 * 1000 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
 extern uint8_t soul_plain_bits[(NUM_KEYS + 7) / 8];
 static inline bool soul_plain_key(uint32_t key) {
   return soul_plain_bits[key / 8] >> (key % 8) & 1;
 }
-
-// What Lowest point mode learned (src/soul.c): saved now (only the keys that
-// changed), and forgotten for one key (255 = every key; saved later)
-bool soul_lp_save(void);
-void soul_lp_reset(uint8_t key);
 
 // Start-up, after soul_init's settings are there
 void soul_live_init(void);
@@ -64,6 +73,39 @@ void soul_live_near(uint8_t key, uint32_t now_us);
 uint8_t soul_missed(uint8_t except, uint8_t *value);
 // Command 0xB5 LEARN (docs/PROTOCOL.md)
 bool soul_live_command(const uint8_t *in, uint8_t *out);
+
+#else
+
+static inline bool soul_learn_locked(uint8_t profile) {
+  (void)profile;
+  return false;
+}
+static inline int8_t soul_learn_trim(uint8_t profile) {
+  (void)profile;
+  return 0;
+}
+static inline bool soul_lp_frozen(void) { return soul_tournament_on(); }
+static inline bool soul_plain_key(uint32_t key) {
+  (void)key;
+  return false;
+}
+static inline void soul_live_init(void) {}
+static inline void soul_live_task(void) {}
+static inline void soul_live_changed(uint8_t key, int8_t dir) {
+  (void)key;
+  (void)dir;
+}
+static inline void soul_live_near(uint8_t key, uint32_t now_us) {
+  (void)key;
+  (void)now_us;
+}
+static inline bool soul_live_command(const uint8_t *in, uint8_t *out) {
+  (void)in;
+  (void)out;
+  return false;
+}
+
+#endif
 
 #if SOUL_LIVE_MENU
 // A menu key (SP_LEARN .. SP_NOISE_CHECK, SP_MISCLICK, SP_MISSED) went down
