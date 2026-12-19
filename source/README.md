@@ -23,6 +23,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/SPARKLINK.md` | research: SparkLink / XSYD boards and their bootloader (switched off: its commands are not public) |
 | `docs/NUVOTON.md` | Nuvoton M484 keyboards (Witmod boards: IROK ND75 HE and others): Soul M480 build, ISP loader; research |
 | `docs/SONIX.md` | Sonix SN34F280 keyboards (AULA MINI 60 HE and others): Soul features on the stock firmware, case shut (beta for the MINI 60 HE PRO V1.53) |
+| `docs/STOCK-SETTINGS.md` | settings for your keyboard with no flashing: actuation, Rapid Trigger, Snap Tap, polling on RongYuan and AULA MINI 60 HE PRO stock firmware (beta, untested on hardware) |
 | `docs/BYTECH.md` | research: Bytech "BY" boards (AULA HERO HE, FURYCUBE, RK68 HE), learning the update from one USB recording |
 | `docs/ODD-CHIPS.md` | the keyboards Soul HE can't take yet (YiChip, RongYuan RY6602 = WCH CH584M, SteelSeries, UF2 boards) and why |
 | `docs/OTHER-BRANDS.md` | every other brand: chip, route and what the program says about it |

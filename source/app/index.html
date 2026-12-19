@@ -1025,6 +1025,7 @@ import "./keychronui.mjs";
 import "./wootingui.mjs";
 import "./nuphyui.mjs";
 import "./sonixui.mjs";
+import "./stockcfgui.mjs";   // Settings for your keyboard (no flashing): stock firmware settings, app/stockcfg/
 import "./probeui.mjs";
 import "./fwextractui.mjs";   // Find the firmware in the maker's updater (reads files only)
 import "./getstockui.mjs";   // updater watcher + USB recording (two more ways to a stock file)
@@ -2017,6 +2018,7 @@ async function scan() {
     if (desktop && !cf && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID && k.boot != null)
       actions.push(["Save its stock firmware", () => backupStock(k)]);
     if (k.kind === "other" && k.sonix && k.status === "beta") state = "No case opening (beta): Soul features go on through the keyboard's own update channel, in the Sonix box on this page, after its stock file is kept; not yet run on a real keyboard.";
+    if (k.stockcfgText && !k.updater) state += " " + k.stockcfgText;
     if (k.kind === "unknown") state = "Not on this program's list yet.";
     if (k.kind === "other" && k.updater) state = "It is in update mode. " + state;
     actions.push(["Save keyboard info", () => saveInfo(k)]);

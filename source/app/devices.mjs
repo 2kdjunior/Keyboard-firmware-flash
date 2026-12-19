@@ -64,6 +64,7 @@ import { KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID } from 
 import { ML2_MODELS, ML2_V2 } from "./casefree.mjs";
 import { SONIX_ROWS } from "./routes_sonix.mjs";
 import { NUVOTON_ROWS } from "./routes_nuvoton.mjs";
+import { stockcfgFor, STOCKCFG_TEXT } from "./routes_stockcfg.mjs";
 
 export const MADLIONS_VID = 0x373b;
 export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
@@ -368,6 +369,9 @@ export const OTHER_BOARDS = [
   { vid: 0x19f5, pids: [0xff8b], updater: true, name: "FuryCube M30HE in update mode", chip: "WCH RISC-V (CH32V30x class)", status: "research", note: WCH_V30X_NOTE },
   { vid: 0x19f5, pids: [0x6135, 0x6139, 0x6131], name: "NuPhy BH65 / WH80 / WINMIX (magnetic)", chip: "not known (ARM or RISC-V)", status: "research", note: "NuPhy makes its Hall effect boards on two platforms (ARM like the Air75 HE, RISC-V like the Halo65 HE). Which one this is has not been checked; its stock firmware file would tell." },
 ];
+// Round 4 (stockcfg): rows whose stock firmware settings Soul HE can change
+// without flashing (app/stockcfg/, app/routes_stockcfg.mjs). Install status unchanged.
+for (const b of OTHER_BOARDS) { const s = stockcfgFor(b); if (s) Object.assign(b, { stockcfg: s, stockcfgText: STOCKCFG_TEXT[s] }); }
 // Commands this program must never send to a keyboard, whatever button was
 // pressed. Checked on every HID report the page sends (app/sendguard.mjs).
 // - Razer: the bootloader read command 0x10/0x83, sent outside an update,
