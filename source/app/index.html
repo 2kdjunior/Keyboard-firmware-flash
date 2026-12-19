@@ -627,6 +627,7 @@
     <div class="devs" id="wootingbox"></div>
     <div id="nuphybox"></div>
     <div id="sonixbox"></div>
+    <div id="nationsbox"></div>
     <section id="finderbox" class="auto hidden" aria-label="Key finder"></section>
     <section id="lightbox" class="auto hidden" aria-label="Lights"></section>
     <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
@@ -1025,6 +1026,7 @@ import "./keychronui.mjs";
 import "./wootingui.mjs";
 import "./nuphyui.mjs";
 import "./sonixui.mjs";
+import { nationsSoulActions } from "./nationsui.mjs";   // Luminkey Magger60 HE (Nations N32H48x)
 import "./probeui.mjs";
 import "./fwextractui.mjs";   // Find the firmware in the maker's updater (reads files only)
 import "./getstockui.mjs";   // updater watcher + USB recording (two more ways to a stock file)
@@ -1972,11 +1974,13 @@ async function scan() {
       const link = kb || at32Kb;
       const vendor = at32ui.info?.vendor || 0;
       title = vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : "Soul AT32 (Artery chip, set up by the key finder)";
+      if (vendor === 0x20) title = "Soul N32H (Luminkey updater, set up by the key finder)";
       noPrimary = true;
       state = BOARD.at32 ? `Soul AT32 is on it, set up for "${BOARD.name}" by the key finder. Its settings are in the pages on the left.`
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
-      if (vendor) actions.push(...cfui.soulActions(link, vendor));
+      if (vendor === 0x20) actions.push(...nationsSoulActions(link, { scan }));
+      else if (vendor) actions.push(...cfui.soulActions(link, vendor));
       else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {
       const stockFile = loadStockFile(BOARD.stockPid);
@@ -2016,6 +2020,7 @@ async function scan() {
     }
     if (desktop && !cf && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID && k.boot != null)
       actions.push(["Save its stock firmware", () => backupStock(k)]);
+    if (k.kind === "other" && k.nations && k.status === "beta") state = "No case opening (beta): Soul N32H HE goes on through Luminkey's own update mode, in the Luminkey box on this page, after the whole chip is saved; not yet run on a real keyboard.";
     if (k.kind === "other" && k.sonix && k.status === "beta") state = "No case opening (beta): Soul features go on through the keyboard's own update channel, in the Sonix box on this page, after its stock file is kept; not yet run on a real keyboard.";
     if (k.kind === "unknown") state = "Not on this program's list yet.";
     if (k.kind === "other" && k.updater) state = "It is in update mode. " + state;

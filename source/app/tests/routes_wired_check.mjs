@@ -69,7 +69,7 @@ ok(/Cortex-M0/.test(identify(0x3151, 0x4035).note) && /no public documents/.test
 
 // 6. Only Wooting and Sonix boards are beta, and the notes have no stale "ARM only" text
 const beta = OTHER_BOARDS.filter((b) => b.status === "beta");
-ok(beta.every((b) => b.wooting || b.sonix), `beta rows are Wooting or Sonix only (${beta.map((b) => b.name).join(" | ")})`);
+ok(beta.every((b) => b.wooting || b.sonix || b.nations), `beta rows are Wooting, Sonix or Nations (Magger60) only (${beta.map((b) => b.name).join(" | ")})`);
 ok(beta.some((b) => b.name === "Wooting 60HE+") && beta.some((b) => /MINI 60 HE PRO/.test(b.name)), "Wooting 60HE+ and AULA MINI 60 HE PRO are offered (beta)");
 const stale = [...KEYBOARDS, ...OTHER_BOARDS].filter((b) => /ARM chips only|built for ARM chips|Soul runs on ARM|runs on Artery, ST and Geehy|too little memory|Ruilian/.test(b.note + b.chip));
 ok(stale.length === 0, `no stale "ARM only" / Ruilian notes (${stale.map((b) => b.name).join(" | ")})`);

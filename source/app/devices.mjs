@@ -64,6 +64,7 @@ import { KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID } from 
 import { ML2_MODELS, ML2_V2 } from "./casefree.mjs";
 import { SONIX_ROWS } from "./routes_sonix.mjs";
 import { NUVOTON_ROWS } from "./routes_nuvoton.mjs";
+import { NATIONS_ROWS, MCHOSE_N32H_NOTE } from "./routes_nations.mjs";
 
 export const MADLIONS_VID = 0x373b;
 export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
@@ -294,7 +295,7 @@ export const OTHER_BOARDS = [
   // the Mix 87 III is 3837:300D. WCH RISC-V boards (app at 0x5000): Soul CH32V, research.
   ...[[0x3837, 0x300d, "Mix 87 III"], [0x3837, 0x3003, "Ace 68 III"], [0x41e4, 0x2132, "Ace 68 Air III"], [0x3837, 0x300a, "Ace 68 Air 2"],
     [0x3837, 0x3024, "Ace 68 V2 III"], [0x3837, 0x3028, "Ace 68 Turbo 8K"], [0x3837, 0x303c, "Ace 75 8K"]]
-    .map(([vid, pid, name]) => ({ vid, pids: [pid], name: `MCHOSE ${name}`, chip: "most likely Nations N32H48x (ARM Cortex-M4F)", status: "research", note: MCHOSE_ARM_NOTE })),
+    .map(([vid, pid, name]) => ({ vid, pids: [pid], name: `MCHOSE ${name}`, chip: "most likely Nations N32H48x (ARM Cortex-M4F)", status: "research", note: MCHOSE_N32H_NOTE })),
   { vid: 0x41e4, pids: [0x2101], name: "MCHOSE Ace 60", chip: "most likely Nations N32G43x (ARM Cortex-M4F)", status: "research", note: MCHOSE_ARM_NOTE },
   { vid: 0x41e4, pids: [0x2102], updater: true, name: "MCHOSE Ace 60 in update mode", chip: "most likely Nations N32G43x (ARM Cortex-M4F)", status: "research", note: "MCHOSE's own update mode (Fn + Esc at plug-in). This program doesn't write in this mode; M HUB finishes the update from here." },
   { vid: 0x41e4, pids: [0x2103, 0x2112, 0x2114, 0x2116, 0x2118, 0x211a, 0x211c, 0x2120, 0x2122, 0x2126], name: "MCHOSE Jet 75 / Zero75X / Ace 68 / Ace 68 Pro / Ace 60 Pro / Ace 60X / Mix 87 (first versions)", chip: "WCH RISC-V (CH32V30x class)", status: "research", note: MCHOSE_RISCV_NOTE },
@@ -302,7 +303,8 @@ export const OTHER_BOARDS = [
   { vid: 0x3837, pids: [0x3007, 0x3026], name: "MCHOSE Ace 68 GT / Ace 68 Turbo 16K", chip: "newer WCH RISC-V chip (two programs)", status: "no", note: "Not possible for now: a newer WCH RISC-V chip that runs two programs. Soul CH32V was not made for it, and nobody has checked whether it could be." },
   { vid: 0x3837, pids: [0x3040, 0x301d, 0x3020, 0x3008, 0x302d], name: "MCHOSE Ace 60 Pro ISO / Ace 75 16K / GOD 60 / Jet 75 III / GT75", chip: "not known", status: "research", note: "Needs a closer look: MCHOSE makes boards on ARM and on RISC-V chips, and no update file for this one has been checked yet." },
   // Luminkey Magger60 HE (on NuPhy's USB vendor ID): Nations N32H48x, confirmed by open-magger60
-  { vid: 0x19f5, pids: [0xfb49], name: "Luminkey Magger60 HE", chip: "Nations N32H48x (ARM Cortex-M4F, high-speed USB)", status: "research", note: "Needs a port: a Nations N32H48x chip. Open firmware (open-magger60) already runs on it through Luminkey's own update mode, which checks no signature, and the stock firmware can read the whole chip out first. Soul has no port for Nations chips yet." },
+  // Round 4: Soul N32H HE through Luminkey's own update mode (beta, the Luminkey box: app/nationsui.mjs)
+  ...NATIONS_ROWS.map((r) => ({ ...r, nations: true })),
   // DrunkDeer (deerios/DrunkDeerFirmware updaters, read statically)
   { vid: 0x352d, pids: [0x2382, 0x2383, 0x2384, 0x2386, 0x2391], name: "DrunkDeer A75 / A75 Pro / G60 / G65 / G75", chip: "not known (RongYuan RY72xx class, encrypted updates)", status: "no", note: DD_ENC_NOTE },
   { vid: 0x352d, pids: [0x1101], updater: true, name: "DrunkDeer keyboard in update mode", chip: "not known (RongYuan RY72xx class, encrypted updates)", status: "no", note: DD_ENC_NOTE },
