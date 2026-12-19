@@ -429,7 +429,10 @@ static void soul_noise_merge(soul_noise_t *z) {
   z->p_sum_sq = 0;
   z->p_lo = 0xFFFF;
   z->p_hi = 0;
+  z->p_open = false;
 }
+
+static void soul_noise_add(soul_noise_t *z, uint16_t adc);
 
 void soul_noise_feed(soul_noise_t *z, uint16_t adc, uint8_t raw, bool pressed,
                      uint32_t now_us) {
@@ -459,17 +462,29 @@ void soul_noise_feed_ex(soul_noise_t *z, uint16_t adc, uint8_t raw,
     z->p_sum_sq = 0;
     z->p_lo = 0xFFFF;
     z->p_hi = 0;
+    z->p_open = false;
     return;
   }
-  if (!sample)
-    return;
   // Settled after the last stroke (about 50 ms, in 1.024 ms ticks)
   if ((uint16_t)(ms - z->busy_ms) < settle || z->n == 0xFFFF)
     return;
+  // The pending readings start and go in on every call, sampled or not, so
+  // they go in at the same times as with every reading sampled
+  if (!z->p_open) {
+    z->p_open = true;
+    z->p_ms = ms;
+  }
+  if (sample)
+    soul_noise_add(z, adc);
+  // No stroke for a whole settle time after these: they were idle
+  if ((uint16_t)(ms - z->p_ms) >= settle || z->p_n == 0xFFFF)
+    soul_noise_merge(z);
+}
+
+// One idle reading into the pending ones
+static void soul_noise_add(soul_noise_t *z, uint16_t adc) {
   if (!z->n && !z->p_n)
     z->ref = adc;
-  if (!z->p_n)
-    z->p_ms = ms;
   int32_t d = (int32_t)adc - (int32_t)z->ref;
   // A reading 255 counts from the first is no longer noise: capped so the
   // sums cannot overflow
@@ -484,9 +499,6 @@ void soul_noise_feed_ex(soul_noise_t *z, uint16_t adc, uint8_t raw,
   z->p_n++;
   z->p_sum += d;
   z->p_sum_sq += (uint32_t)(d * d);
-  // No stroke for a whole settle time after these: they were idle
-  if ((uint16_t)(ms - z->p_ms) >= settle || z->p_n == 0xFFFF)
-    soul_noise_merge(z);
 }
 
 uint8_t soul_noise_p2p(const soul_noise_t *z) {

@@ -113,7 +113,7 @@ assert div64 == 0, f"{div64} instructions of 64-bit division while keys moved"
 moving_noise = mean(noise_ins)
 f = by_fn(lambda: scan_and_layout({}))
 still_noise = sum(n for fn, n in f.items() if fn in noise_fns)
-assert still_noise < 2600, f"noise statistics {still_noise} instructions per frame (2.09: 3,932)"
+assert still_noise < 3300, f"noise statistics {still_noise} instructions per frame (2.09: 3,932)"
 print(f"2 per key: {div64} instructions of 64-bit division while 8 keys moved for 30 ms "
       f"(2.09: 459,684, 56 per key and frame); noise statistics {still_noise} instructions "
       f"per frame at rest (2.09: 3,932), {moving_noise:.0f} with 8 keys moving")

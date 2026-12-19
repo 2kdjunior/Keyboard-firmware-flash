@@ -364,15 +364,17 @@ typedef struct {
   uint8_t deep;     // deepest unpressed movement
   uint8_t cur;      // deepest travel of the movement going on now
   bool pressed_now; // the movement going on now pressed the key
+  bool p_open;      // the pending readings have started (p_ms is set)
 } soul_noise_t;
 
 void soul_noise_reset(soul_noise_t *z);
 void soul_noise_feed(soul_noise_t *z, uint16_t adc, uint8_t raw, bool pressed,
                      uint32_t now_us);
-// The same, with the idle measurement only when `sample` is set (2.10: the
-// firmware samples it on about one scan in SOUL_NOISE_EVERY, at random
-// scans). Strokes and the deepest unpressed movement are followed on every
-// call, so only the number of idle readings changes, not what they measure.
+// The same, with the idle readings taken only when `sample` is set (2.10:
+// the firmware samples on about one scan in SOUL_NOISE_EVERY, at random
+// scans). Strokes, the deepest unpressed movement and the times the pending
+// readings start and go in are followed on every call, exactly as with every
+// reading sampled: only the number of idle readings changes.
 void soul_noise_feed_ex(soul_noise_t *z, uint16_t adc, uint8_t raw,
                         bool pressed, uint32_t now_us, bool sample);
 // Idle peak-to-peak (ADC counts, capped at 255) and standard deviation x10

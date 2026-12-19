@@ -2370,6 +2370,39 @@ static void test_210_noise_sampled(void) {
         "noise sampled: readings %u and %u", full.n, sub.n);
   CHECK(none.n == 0 && soul_noise_p2p(&none) == 0 && soul_noise_sd10(&none) == 0,
         "noise sampled: never sampled, nothing measured (%u)", none.n);
+
+  // Slow movements (0.6 mm over 30 ms, like check_208_misclick test 32) at
+  // every phase of the 50 ms pending window: the start of a movement (still
+  // under the idle limit, readings over 2002) goes in as idle only when it
+  // does with every reading sampled, never more often
+  soul_noise_reset(&full);
+  soul_noise_reset(&sub);
+  int full_took = 0, sub_only = 0;
+  for (int trial = 0; trial < 300; trial++) {
+    const int still = 80 + (int)(t210_next() % 100); // 52-117 ms
+    for (int i = 0; i < still + 46 + 46 + 120; i++) {
+      t += 650;
+      int d = 0;
+      if (i >= still && i < still + 46)
+        d = (i - still) * 40 / 45;
+      else if (i >= still + 46 && i < still + 92)
+        d = (still + 91 - i) * 40 / 45;
+      const int e = d ? 0 : (int)(t210_next() % 5) - 2;
+      const uint16_t adc = (uint16_t)(2000 + d * 3 + e);
+      const bool sample = ((t210_next() >> 7) & 3) == 0;
+      soul_noise_feed(&full, adc, (uint8_t)d, false, t);
+      soul_noise_feed_ex(&sub, adc, (uint8_t)d, false, t, sample);
+    }
+    const bool f = full.n && full.hi > 2002, g = sub.n && sub.hi > 2002;
+    full_took += f;
+    sub_only += g && !f;
+    if (f || g) {
+      soul_noise_reset(&full);
+      soul_noise_reset(&sub);
+    }
+  }
+  CHECK(sub_only == 0, "noise sampled: a movement's start counted as idle %d times when it "
+        "was not with every reading (every reading: %d of 300)", sub_only, full_took);
 }
 
 int main(void) {
