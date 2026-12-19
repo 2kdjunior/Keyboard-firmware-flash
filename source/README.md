@@ -16,6 +16,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/NOT-TESTED.md` | what was checked and what was not |
 | `docs/PROTOCOL.md` | the raw HID commands the app uses |
 | `docs/CH32V.md` | Soul on WCH CH32V30x (RISC-V) keyboards: builds, install route, image layout (untested on hardware) |
+| `docs/HPM.md` | research: HPMicro HPM5300 keyboards (MelGeek), Soul HPM build and the chip's ROM recovery route; untested on hardware |
 | `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |
 | `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3) plus board `mad68he-limited` and the Soul hooks |
 | `tools/` | `gen_board.py` (board tables from the stock file), `fwfile.py` (updater file), `fwtool68.py` (PC flasher), `gen_app_data.py` |

@@ -73,6 +73,8 @@ def get_driver(keyboard: str):
             return GD32F30X
         case "ch32v30x":
             return CH32V30X
+        case "hpm5300":
+            return HPM5300
         case _:
             raise ValueError(f"Unsupported driver: {driver}")
 

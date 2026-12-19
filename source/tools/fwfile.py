@@ -71,7 +71,8 @@ def default_ldscript(driver: str, chip: str | None = None) -> str:
         return "stm32f401xc.ld"
     return {"stm32f405xx": "stm32f405xg.ld", "stm32f446xx": "stm32f446retx.ld", "stm32f401xx": "stm32f401xe.ld",
             "at32f405xx": "at32f405xc.ld", "gd32f4xx": "gd32f4xx-wooting.ld",
-            "gd32f30x": "gd32f30x-wooting.ld"}[driver]
+            "gd32f30x": "gd32f30x-wooting.ld",
+            "hpm5300": "hpm5300-soul.ld"}[driver]
 
 
 def board_container(board: str) -> dict:

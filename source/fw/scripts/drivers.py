@@ -477,3 +477,63 @@ CH32V30X = Driver(
         mcu_flags=["-march=rv32imc_zicsr_zifencei", "-mabi=ilp32", "-msmall-data-limit=8"],
     ),
 )
+
+
+# HPMicro HPM5300 family (HPM5361 / HPM5321 / HPM5331 / HPM5301: one Andes D25
+# RISC-V core at up to 480 MHz, 1 MB flash in the package on the XPI0 bus,
+# 128 KB ILM + 128 KB DLM, one high-speed USB with its own PHY, two 16-bit
+# ADCs). MelGeek's Hall effect boards (MADE68 Pro / Air ...) run one. Driver
+# name "hpm5300"; RISC-V, so its own GCC and core flags. The SDK is HPMicro's
+# hpm_sdk (BSD-3), see build.py. The firmware starts at 0x80003000 behind the
+# XPI NOR option block (0x80000400) and the boot header (0x80001000) that the
+# chip's ROM reads; flash is written through the ROM's own XPI NOR driver.
+# There is no vendor bootloader: the way in and out is the chip's ROM ISP
+# (USB HID 34B7:0005), which no firmware can overwrite. The ADC channels are
+# the 16 PB pads: PB08..PB15 = channel 0..7, PB00..PB07 = channel 8..15
+# (hpm_sdk hpm5300evk pin comments: PB05 = ADC0.IN13, PB12..14 = IN4..6).
+HPM5300 = Driver(
+    platformio=PlatformIO(
+        board="hpm5361",
+        ldscript="hpm5300-soul.ld",
+        framework="hpm_sdk",
+        platform="none",
+    ),
+    # TinyUSB 0.20.0 core with HPMicro's own device driver for its ChipIdea
+    # style controller (hpm_sdk middleware/tinyusb/src/portable/hpm/dcd_hpm.c,
+    # MIT + BSD-3); build.py adds it, so nothing from TinyUSB's portable/
+    tinyusb=TinyUSB(mcu="hpm", portable=[]),
+    metadata=Metadata(
+        bootloader=Bootloader(
+            # Not jumped to: board_enter_bootloader asks the ROM API to run
+            # its USB HID ISP (api_boot_arg_t src ISP, peripheral USB-HID)
+            address=0x80000000,
+            magic=0x48504D49,
+        ),
+        flash=Flash(
+            sector_sizes=UniformSectors(
+                size=4096,
+                num_sectors=256,
+            ),
+            empty_value=0xFFFFFFFF,
+        ),
+        adc=ADC(
+            max_resolution=12,
+            input_pins=[
+                "B08", "B09", "B10", "B11", "B12", "B13", "B14", "B15",
+                "B00", "B01", "B02", "B03", "B04", "B05", "B06", "B07",
+            ],
+            to_gpio_array=lambda pins: (
+                [f"GPIO_DI_GPIO{pin[0]}" for pin in pins],
+                [str(int(pin[1:])) for pin in pins],
+            ),
+        ),
+    ),
+    toolchain=Toolchain(
+        prefix="riscv-none-elf-",
+        # Soft float, no FPU state to save in interrupts: the D25's FPU is
+        # not needed by anything Soul does
+        mcu_flags=["-march=rv32imac_zicsr_zifencei", "-mabi=ilp32", "-mcmodel=medlow",
+                   # Soul's own start-up (startup.c), not newlib's crt0
+                   "-nostartfiles"],
+    ),
+)
