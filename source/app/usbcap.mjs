@@ -201,6 +201,7 @@ export function knownDevice(vid, pid) {
   if (vid === 0x31e3 && (pid & 0x0f) === 0x0f) return { proto: "wooting", name: "Wooting update mode" };
   if (vid === 0x31e3) return { proto: null, name: "Wooting keyboard" };
   if (vid === 0x314b && pid === 0x03ec) return { proto: "guess", name: "Bytech BY bootloader (314B:03EC)" };
+  const more = knownDeviceRiscv(vid, pid); if (more) return more;
   return { proto: null, name: "" };
 }
 
@@ -602,4 +603,86 @@ export function pickDevice(cap) {
   const scored = cap.devices.filter((d) => d.out > 0).map((d) => ({ d, s: (d.proto && d.proto !== "guess" ? 4 : d.proto === "guess" ? 2 : 0) * 1e9 + d.bytesOut }));
   scored.sort((a, b) => b.s - a.s);
   return scored[0]?.d || null;
+}
+
+//--------------------------------------------------------------------+
+// WCH ROM loader (app/wchisp.mjs) and the SparkLink / XSYD bootloader
+// (app/xsyd.mjs). Added for the RISC-V routes; nothing above depends on it
+// except the one knownDevice line.
+//--------------------------------------------------------------------+
+function knownDeviceRiscv(vid, pid) {
+  if ((vid === 0x4348 || vid === 0x1a86) && pid === 0x55e0) return { proto: "wchisp", name: `WCH chip loader (${idText(vid, pid)})` };
+  if (vid === 0x1c4f && pid === 0xee88) return { proto: "guess", name: "SparkLink / XSYD bootloader (1C4F:EE88)" };
+  return null;
+}
+
+// WCH ISP over bulk: the data in PROGRAM (A5) packets is XORed with a key made
+// from the chip's UID and id, which the loader sends back in its IDENTIFY (A1)
+// and READ CONFIG (A7) replies; with those in the recording the image comes
+// back in the clear. Offsets are from the start of flash (0x08000000 / 0).
+function rebuildWchIsp(reps, cap, vid, pid) {
+  const outs = reps.filter((r) => r.kind === "output").map((r) => r.data);
+  const ins = inReports(cap, vid, pid).map((t) => t.data);
+  const id = ins.find((d) => d[0] === 0xa1 && d[1] === 0 && d.length >= 6);
+  const cfg = ins.find((d) => d[0] === 0xa7 && d[1] === 0 && (d[2] | (d[3] << 8)) >= 26);
+  const prog = [], ver = [];
+  let erase = 0, end = false;
+  for (const p of outs) {
+    if (p.length < 3) continue;
+    const len = p[1] | (p[2] << 8);
+    if (len !== p.length - 3) continue;
+    if (p[0] === 0xa4 && len === 4) { erase++; prog.length = 0; ver.length = 0; }
+    else if ((p[0] === 0xa5 || p[0] === 0xa6) && len >= 5) {
+      const d = p.subarray(8);
+      if (d.length) (p[0] === 0xa5 ? prog : ver).push({ addr: le32(p, 3), data: d });
+    } else if (p[0] === 0xa2) end = true;
+  }
+  if (prog.length < 4) return null;
+  if (!id || !cfg) return null;   // no UID / chip id in the recording: the data can't be unscrambled
+  const problems = [], notes = [];
+  const chipId = id[4], type = id[5];
+  const uid = cfg.subarray(4 + 18, 4 + 26);
+  const s = uid.reduce((a, x) => (a + x) & 255, 0);
+  const key = new Uint8Array(8).fill(s); key[7] = (key[7] + chipId) & 255;
+  const clear = (w) => ({ addr: w.addr, data: w.data.map((x, i) => x ^ key[i % 8]) });
+  const a = assemble(prog.map(clear));
+  if (!a) return null;
+  notes.push(`WCH chip loader: chip id 0x${chipId.toString(16)}, type 0x${type.toString(16)}, ${prog.length} PROGRAM packets; data unscrambled with the key from its UID.`);
+  if (cfg[4 + 2] !== 0xa5) notes.push("The chip reported read protection on (RDPR not A5).");
+  if (a.base !== 0) problems.push(`The first write is at offset ${hex8(a.base)}, not at the start of flash.`);
+  if (a.holes) problems.push(`${a.holes} gap(s) in the data: some packets are missing from the recording.`);
+  if (ver.length) {
+    const v = assemble(ver.map(clear));
+    if (v && v.base === a.base && v.bytes.length === a.bytes.length && v.bytes.every((x, i) => x === a.bytes[i])) notes.push("The VERIFY packets carry the same data.");
+    else problems.push("The VERIFY packets do not carry the same data as the PROGRAM packets.");
+  }
+  if (!erase) problems.push("The erase packet is not in the recording (it may have started late).");
+  if (!end) problems.push("The loader's restart (ISP END) is not in the recording.");
+  return { protocol: "wchisp", label: "WCH chip loader (ROM ISP)", guess: false, base: a.base, bytes: a.bytes, notes, problems };
+}
+BUILDERS.wchisp = rebuildWchIsp;
+
+// The XSYD "0x5C" frames sent to and from a device, in order, for working out
+// the SparkLink bootloader's commands from a recording (app/xsyd.mjs needs
+// them): [{ i, dir, op, len, ck, data (first 16 payload bytes as hex) }]
+export function xsydFrames(cap, vid, pid, max = 2000) {
+  const out = [];
+  const bufs = { out: null, in: null };
+  for (const t of cap.transfers) {
+    if (t.vid !== vid || t.pid !== pid || !t.data.length || out.length >= max) continue;
+    if (t.type === "control" && !(t.setup.rt === 0x21 && t.setup.req === 0x09) && t.dir === "out") continue;
+    let d = t.data.length === 65 && t.data[0] === 0 ? t.data.subarray(1) : t.data;
+    let b = bufs[t.dir];
+    if (!b) {
+      if (d[0] !== 0x5c || d.length < 4) continue;
+      b = bufs[t.dir] = { i: t.i, need: 4 + d[1], bytes: [] };
+    }
+    b.bytes.push(...d);
+    if (b.bytes.length >= b.need) {
+      const f = b.bytes.slice(0, b.need);
+      out.push({ i: b.i, dir: t.dir, op: f[2], len: f[1], ck: f[3], data: hexBytes(Uint8Array.from(f.slice(4)), 16) });
+      bufs[t.dir] = null;
+    }
+  }
+  return out;
 }
