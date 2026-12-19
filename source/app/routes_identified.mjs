@@ -29,7 +29,7 @@
 //   supersedes         (only when the VID:PID is already in devices.mjs with a
 //                      status this route doesn't match) what changes and why
 
-// Routes. "existing" ones ship in Soul HE 2.15.11 (or are its research build);
+// Routes. "existing" ones shipped in Soul HE 2.15.11 (or are its research build);
 // the others are the new ports being built in round 3.
 export const ROUTES = {
   "at32-romdfu": { existing: true, statuses: ["recovery", "casefree"], text: "Soul AT32 + key finder through the Artery chip's own ROM recovery mode (2E3C:DF11, BOOT pad held at plug-in: open the case once)" },
