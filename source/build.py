@@ -383,6 +383,41 @@ def finish_hpm_image(elf: Path, raw: Path, kb: str) -> None:
     print("RESEARCH BUILD: untested on a keyboard. See docs/HPM.md.")
 
 
+def finish_sparklink_image(elf: Path, raw: Path, kb: str) -> None:
+    """Soul HPM behind the SparkLink XS117 bootloader (docs/SPARKLINK.md):
+    the program alone, linked at 0x80021000, checked against what the
+    bootloader and the PC side expect (info block at +0x40, end before the
+    backup bank, nothing that writes fuses). The PC wraps it in a SparkLink
+    app file with the keyboard's board ID (app/sparklink.mjs,
+    tools/sparklink_pack.py). Writes <kb>.bin (the program) and <kb>.json."""
+    import hashlib
+    import struct
+    import zlib
+    app, backup = 0x80021000, 0x80060000
+    syms = symbols(elf)
+    img = bytearray(raw.read_bytes())
+    img += b"\x00" * (-len(img) % 4)
+    assert syms["_start"][0] == app, f"_start at {syms['_start'][0]:#x}, not {app:#x}"
+    tag0, tag1, link, vendor = struct.unpack_from("<4I", img, 0x40)
+    assert (tag0, tag1, link) == (0x4C554F53, 0x4B525053, app), "info block at +0x40"
+    assert app + len(img) <= backup, f"program ends at {app + len(img):#x}, in the backup bank"
+    assert syms["_sa_page"][0] >= 0x800C0000, "Soul's pages below the stock settings"
+    for n in ("nor_cfg_option", "boot_header", "fw_info_table"):
+        assert f"hpm_{n}" not in syms and n not in syms, f"{n} linked in"
+    bad = [n for n in syms if re.search(r"otp|exip|sdp_|keystore", n, re.I)]
+    assert not bad, f"fuse / encryption code linked in: {bad}"
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    crc = zlib.crc32(bytes(img)) & 0xFFFFFFFF
+    info = {"file": named.name, "kind": "sparklink-program", "app": f"{app:#010x}", "size": len(img),
+            "max_size": backup - app, "crc32": f"{crc:#010x}", "vendor": vendor,
+            "wiring_page": f"{syms['_sa_page'][0]:#010x}", "sha256": hashlib.sha256(img).hexdigest()}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"SparkLink program: {named} ({len(img)} bytes at {app:#010x}, crc32 {crc:#010x}); "
+          f"the PC adds the 4 KB header with the keyboard's board ID")
+    print("Built and checked in the emulator only: untested on a keyboard. See docs/SPARKLINK.md.")
+
+
 def patch_dcd_hpm(src: Path, out: Path) -> Path:
     """A copy of HPMicro's TinyUSB device driver (hpm_sdk) for TinyUSB 0.20.0:
     HPMicro's own TinyUSB copy has a DCD_EVENT_PLUGGED event carrying the
@@ -754,10 +789,12 @@ def main() -> None:
         finish_wooting_image(elf, raw, soul["wooting"], kb)
         if not soul.get("pins_verified"):
             print("WARNING: this board's pins come from openwoot and have NOT been tried on a keyboard.")
-    if driver == "hpm5300":
+    if driver == "hpm5300" and not soul.get("sparklink"):
         finish_hpm_image(elf, raw, kb)
     if driver == "n32g43x":
         finish_n32g_image(elf, raw, kb)
+    if soul.get("sparklink"):
+        finish_sparklink_image(elf, raw, kb)
     if soul.get("container"):
         c = soul["container"]
         image = raw.read_bytes()

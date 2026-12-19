@@ -2,7 +2,8 @@
 // Every proposed row with a USB ID is on the list, its status fits its route,
 // and no research-only route (Soul CH32V, Soul HPM, Soul M480, SparkLink,
 // Nations, YiChip, WCH CH58x) is offered as an install. Only the Wooting
-// 60HE+ / 80HE and the Sonix MINI 60 HE PRO (V1.53) are beta installs.
+// 60HE+ / 80HE, the Sonix MINI 60 HE PRO (V1.53) and (round 4) the SparkLink
+// XS117 AE64 Pro / SU75 Pro V1 are beta installs.
 // Run: node app/tests/routes_wired_check.mjs
 import { OTHER_BOARDS, KEYBOARDS, KNOWN_VIDS, STATUS_TEXT, identify } from "../devices.mjs";
 import { ROUTES, ROUTES_IDENTIFIED, pidList } from "../routes_identified.mjs";
@@ -76,7 +77,8 @@ ok(/Cortex-M0/.test(identify(0x3151, 0x4035).note) && /no public documents/.test
 
 // 6. Only Wooting and Sonix boards are beta, and the notes have no stale "ARM only" text
 const beta = OTHER_BOARDS.filter((b) => b.status === "beta");
-ok(beta.every((b) => b.wooting || b.sonix || b.nations), `beta rows are Wooting, Sonix or Nations (Magger60) only (${beta.map((b) => b.name).join(" | ")})`);
+ok(beta.every((b) => b.wooting || b.sonix || b.nations || b.sparklink), `beta rows are Wooting, Sonix or Nations (Magger60) or SparkLink XS117 only (${beta.map((b) => b.name).join(" | ")})`);
+ok(beta.filter((b) => b.sparklink).flatMap((b) => b.pids.map((p) => hex(b.vid) + ":" + hex(p))).join() === "1CA6:300A,1CA6:3002", "SparkLink beta only on 1CA6:300A (AE64 Pro) and 1CA6:3002 (SU75 Pro V1)");
 ok(beta.some((b) => b.name === "Wooting 60HE+") && beta.some((b) => /MINI 60 HE PRO/.test(b.name)), "Wooting 60HE+ and AULA MINI 60 HE PRO are offered (beta)");
 const stale = [...KEYBOARDS, ...OTHER_BOARDS].filter((b) => /ARM chips only|built for ARM chips|Soul runs on ARM|runs on Artery, ST and Geehy|too little memory|Ruilian/.test(b.note + b.chip));
 ok(stale.length === 0, `no stale "ARM only" / Ruilian notes (${stale.map((b) => b.name).join(" | ")})`);

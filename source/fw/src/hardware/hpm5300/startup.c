@@ -28,6 +28,7 @@
 // What the ROM reads
 //--------------------------------------------------------------------+
 
+#if !defined(SOUL_SPARKLINK)
 // XPI NOR option block at 0x80000400 (hpm_sdk hpm5300evk board.c): tag
 // 0xFCF9, two option words: SFDP SDR read at 100 MHz; pin group 2 (the
 // flash in the HPM53x1 package), chip select CA_CS0, 3.3 V. The Soul HE
@@ -62,6 +63,12 @@ const boot_header_t hpm_boot_header = {
     .dc_block_offset = 0,
     .sig_block_offset = 0,
 };
+#else
+// Behind SparkLink's bootloader (fw/hardware/hpm5300/sparklink.h): the
+// bootloader has its own option block and boot header and jumps straight
+// to _start at 0x80021000; none of the above is in this image.
+#include "sparklink.h"
+#endif
 
 //--------------------------------------------------------------------+
 // Entry
@@ -143,6 +150,10 @@ void hpm_trap(void) {
   hpm_fault[0] = cause;
   hpm_fault[1] = read_csr(CSR_MEPC);
   hpm_fault[2] = read_csr(CSR_MTVAL);
+#if defined(SOUL_SPARKLINK)
+  // Into SparkLink's updater (its update marker), not round again
+  spark_fault();
+#endif
   HPM_PPOR->RESET_ENABLE |= 1u << 31;
   HPM_PPOR->SOFTWARE_RESET = 1000;
   while (1)
