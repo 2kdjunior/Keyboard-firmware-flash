@@ -15,6 +15,10 @@ Two things are still missing before any owner can get a file:
 2. **The way back is an inference.** Soul's "leave" (below) has never been seen working on a
    board.
 
+3. **The update protocol is not known.** No public source has the frames that the maker's
+   updater sends to 314B:03EC (see "What public sources say" below). Soul HE can now *learn* them
+   from one recording of the maker's tool, but nothing has been recorded yet.
+
 The app's device rows for these boards stay "research".
 
 ## What is known (stock excerpt + public reports)
@@ -114,6 +118,72 @@ hubx for the board's UUID). It is never committed or shipped.
 3. **One recorded stock update** (below), to confirm the bootloader commands and that it does not
    check more than the UUID and trailer.
 
+## What public sources say about the update protocol (checked 2026-12)
+
+- **The bootloader is built from Geehy's own USB example.** VID 0x314B is Geehy's USB vendor ID,
+  and "Geehy" / "APM32 HID" are word for word the strings of the HID examples in Geehy's public
+  APM32F4xx SDK (product ID 0x0107 there). The BY bootloader uses product ID 0x03EC, so the
+  commands on top are BY's own. Geehy's public IAP examples only cover serial YMODEM and USB
+  disk updates, not HID.
+- **The maker's tool log** (posted by owners) shows: `_fw_version: "<uuid>"`, then
+  `upgrade_send_verify_password done` (or `failed`), the bytes of each answer one per line after
+  `res.receive_data:`, and `upgrade done`. Its `config.json` has `packet_time`, `retry_cnt`,
+  the HID usage page (FF00/0001, or FF60/61) and a 2.4 GHz dongle ID 0603:1020.
+- **No public source has the frames themselves.** Checked: HallJoy, OpenAula (its update page
+  is a placeholder; it downloads the maker's EXE), the FURYCUBE notes, ten HERO 68 community
+  projects, npm, and web and code search. The maker's updater could not be downloaded from here
+  (the hosts were blocked), so it was not read either. A public dump of the bootloader itself
+  was not found.
+
+So the protocol needs **one recording**. The tools below are ready for it.
+
+## Learning the protocol from one recording (research only)
+
+`app/bytech_iap.mjs` reads a USBPcap recording of the maker's tool writing the owner's own
+`firmware.bin`, and works out how each frame is built: where the file bytes go, which bytes
+count up (address, offset, block or frame number, length), which bytes are a checksum (sums,
+XOR, CRC-16 and CRC-32 kinds), which frames get an answer and what the answer must say, and
+the fixed frames before and after the data (password, erase, finish). It keeps the result
+(a "template") **only if it rebuilds every frame of the recording byte for byte**. Otherwise it
+says which byte it could not explain and keeps nothing.
+
+```
+node tools/by_learn.mjs update.pcapng firmware.bin -o by-template.json
+python3 tools/by_capture.py update.pcapng --stock firmware.bin     # marks which file bytes each frame carries
+```
+
+With a template, the same code can build the frames for another file (Soul wrapped by
+`wrapImage`, or the stock file again) and check every answer. If an answer before the first
+write is wrong, it stops and nothing was written. **This writing path is locked:** it needs
+`{ research: true }`, and the app never offers it. It has only been checked against three
+made-up bootloaders in `app/fake_bytech.mjs`. Untested on hardware.
+
+**What the one recording must show** before writing could ever be offered:
+
+1. The frames to the normal-mode board that put it into update mode (expected: `7F AA 55`
+   or report `0x11`), and that the board then shows up as 314B:03EC.
+2. The password frame: that it carries the UUID from the file, and what the answer is when
+   it matches.
+3. Whether erase is one frame or happens per block, and that the tool never writes below
+   0x08008000.
+4. How each data frame says where its bytes go (address, offset or nothing), and which
+   checksum it uses. The learner must rebuild the whole recording with no exceptions.
+5. The finish frame, and whether it carries a size, a CRC or a sum of the file.
+6. That the board starts the stock firmware afterwards (it shows up as 372E:103E again).
+
+A second recording of the same tool writing a **different** stock version would show whether
+the checksum and size fields were read right. Until then, frames whose value depends on a
+whole-file checksum are only sent when the data frames have no checksum, or when the learner
+found the checksum kind.
+
+## Getting back to stock from Soul
+
+Soul shows up as 1209:0001, so the maker's tool cannot find it in normal mode. The way back is:
+Soul HE's **leave** button (or the raw `09 7F AA 55` frame), or the safety net. Each of these
+zeroes the trailer and resets, so the board stays in update mode (314B:03EC), where the maker's
+tool, or Soul HE with a template, writes the stock `firmware.bin` back. This has been checked in
+the emulator only.
+
 ## Recording one update with the maker's tool (Windows)
 
 1. Install Wireshark with the **USBPcap** option ticked, then reboot.
@@ -149,3 +219,22 @@ The capture contains the board's UUID and the stock image bytes, so keep it priv
   logic.
 - `python3 tools/tests/test_bytech_image.py`, `python3 tools/tests/test_by_capture.py`,
   `node app/tests/bytech_check.mjs`: made-up stock files and captures.
+- `node app/tests/bytech_iap_check.mjs`: the learner against three made-up bootloaders
+  (absolute address + 8-bit sum; Artery-like with no address in data frames and an answer only
+  every 1 KB; report ID 9 by SET_REPORT with a CRC-16 and skipped blank blocks). It checks:
+  - it learns each one exactly;
+  - it writes Soul, then the stock file back;
+  - another board's file is stopped at the password with nothing erased;
+  - resent frames are handled;
+  - a cut or wrong recording is refused;
+  - nothing is sent without `research: true`.
+
+## AULA W669 boards (2E3C:C365) for comparison
+
+AULA WIN 60/68 HE Standard and Redragon K673/K686/K552-M use the Witmod W669 updater
+(chip most likely Artery AT32F405). Soul HE already supports them **with the case open once**
+(the chip's own ROM update mode). A case-free route still needs the AULA updater (its download
+host is blocked from here; Soul HE can fetch it on the owner's PC) or one recording. Artery
+publishes a USB HID update example (2E3C:AF01, commands 5AA0–5AA7, BSD licence), and the W669
+updater may be built on it, but nothing confirms that. The details are in the research file
+`any-keyboard-r3/bytech.md`.
