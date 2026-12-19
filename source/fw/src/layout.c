@@ -490,11 +490,46 @@ static bool layout_process_key(uint32_t i, uint8_t current_layer,
   return tap_hold_pressed;
 }
 
+/**
+ * @brief The keys `layout_process_key` has something to do for this pass
+ *
+ * A press or release (the matrix state differs from the last one seen), a
+ * press left for later (Tap Dance), a held advanced key (DKS, Null Bind,
+ * Tap-Hold, Toggle, Macro and Tap Dance get hold events), or every key while
+ * the XInput gamepad is on. For any other key the call would change nothing:
+ * no branch runs and its state is written back as it was (2.10: the loop
+ * over every key each pass was most of a main-loop pass).
+ *
+ * @param need Bit per key (filled)
+ *
+ * @return Whether any key needs a call
+ */
+static bool layout_keys_to_process(bitmap_t *need) {
+  const bool all = eeconfig->options.xinput_enabled && xinput_is_active();
+  const key_state_t *k = key_matrix;
+  const uint8_t *ak = active_advanced_keys;
+  bitmap_t any = 0;
+  for (uint32_t w = 0; w < M_DIV_CEIL(NUM_KEYS, 32); w++) {
+    const uint32_t n = M_MIN(32u, NUM_KEYS - w * 32);
+    uint32_t pressed = 0, held_ak = 0, bit = 1;
+    for (uint32_t j = 0; j < n; j++, bit <<= 1, k++, ak++)
+      if (k->is_pressed) {
+        pressed |= bit;
+        if (*ak)
+          held_ak |= bit;
+      }
+    need[w] = all ? (n == 32 ? 0xFFFFFFFFu : (1u << n) - 1)
+                  : (pressed ^ key_press_states[w]) | deferred_presses[w] |
+                        held_ak;
+    any |= need[w];
+  }
+  return any != 0;
+}
+
 void layout_task(void) {
   static uint32_t last_ak_tick = 0;
 
   bool has_non_tap_hold_press = false;
-  bool tap_dance_busy = advanced_key_tap_dance_busy();
   // Presses left for the second pass
   bitmap_t later[M_DIV_CEIL(NUM_KEYS, 32)] = {0};
   bool any_later = false;
@@ -503,24 +538,35 @@ void layout_task(void) {
   // Tap-Hold is deciding. A press while a Tap-Hold with "hold on other key
   // press" decides waits for the second pass, so that LT(1) + J pressed
   // quickly gives J of layer 1 (the layer went on only after the lookup).
-  const uint8_t first_layer = layout_get_current_layer();
-  bool waiting = advanced_key_tap_hold_waiting();
-  for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    if (layout_process_key(i, first_layer, &tap_dance_busy,
-                           &has_non_tap_hold_press, waiting, later))
-      waiting = advanced_key_tap_hold_waiting();
-    any_later |= bitmap_get(later, i);
-  }
+  // Only the keys that have something to do are looked at, in key order as
+  // before.
+  bitmap_t need[M_DIV_CEIL(NUM_KEYS, 32)];
+  if (layout_keys_to_process(need)) {
+    bool tap_dance_busy = advanced_key_tap_dance_busy();
+    const uint8_t first_layer = layout_get_current_layer();
+    bool waiting = advanced_key_tap_hold_waiting();
+    for (uint32_t w = 0; w < M_DIV_CEIL(NUM_KEYS, 32); w++) {
+      uint32_t bits = need[w];
+      while (bits) {
+        const uint32_t i = w * 32 + (uint32_t)__builtin_ctz(bits);
+        bits &= bits - 1;
+        if (layout_process_key(i, first_layer, &tap_dance_busy,
+                               &has_non_tap_hold_press, waiting, later))
+          waiting = advanced_key_tap_hold_waiting();
+        any_later |= bitmap_get(later, i);
+      }
+    }
 
-  if (any_later) {
-    // The other key's press makes the deciding Tap-Holds holds, then the
-    // presses are looked up on the layer as it is now
-    advanced_key_tap_hold_interrupt();
-    const uint8_t layer = layout_get_current_layer();
-    for (uint32_t i = 0; i < NUM_KEYS; i++)
-      if (bitmap_get(later, i))
-        (void)layout_process_key(i, layer, &tap_dance_busy,
-                                 &has_non_tap_hold_press, false, later);
+    if (any_later) {
+      // The other key's press makes the deciding Tap-Holds holds, then the
+      // presses are looked up on the layer as it is now
+      advanced_key_tap_hold_interrupt();
+      const uint8_t layer = layout_get_current_layer();
+      for (uint32_t i = 0; i < NUM_KEYS; i++)
+        if (bitmap_get(later, i))
+          (void)layout_process_key(i, layer, &tap_dance_busy,
+                                   &has_non_tap_hold_press, false, later);
+    }
   }
 
   if (has_non_tap_hold_press || timer_elapsed(last_ak_tick) > 0) {
