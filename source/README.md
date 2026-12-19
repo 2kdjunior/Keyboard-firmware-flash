@@ -26,6 +26,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/STOCK-SETTINGS.md` | settings for your keyboard with no flashing: actuation, Rapid Trigger, Snap Tap, polling on RongYuan and AULA MINI 60 HE PRO stock firmware (beta, untested on hardware) |
 | `docs/W669.md` | Witmod W669 keyboards (AULA WIN 60/68 HE standard, KP-TE153, Redragon K673 HE and others): Soul AT32 through Witmod's own update mode, case shut, the maker's stock file first (beta, untested on hardware) |
 | `docs/MCHOSE.md` | research: MCHOSE Ace 60 (Nations N32G43x), Soul N32G HE build and MCHOSE's update mode; stock file first, not offered yet |
+| `docs/NATIONS.md` | Nations N32H48x keyboards (Luminkey Magger60 HE; MCHOSE N32H boards, research): Soul N32H HE through the maker's update mode, case shut (beta) |
 | `docs/BYTECH.md` | research: Bytech "BY" boards (AULA HERO HE, FURYCUBE, RK68 HE), learning the update from one USB recording |
 | `docs/ODD-CHIPS.md` | the keyboards Soul HE can't take yet (YiChip, RongYuan RY6602 = WCH CH584M, SteelSeries, UF2 boards) and why |
 | `docs/OTHER-BRANDS.md` | every other brand: chip, route and what the program says about it |
@@ -189,6 +190,7 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
     node app/tests/hpmisp_check.mjs                # HPMicro ROM recovery (research)
     node app/tests/nuvoton_check.mjs               # Nuvoton ISP loader (research)
     node app/tests/sonix_check.mjs                 # Sonix update channel, stock file first, overlay
+    node app/tests/nations_check.mjs               # Nations N32H48x (Luminkey Magger60 HE): whole chip read twice, install, way back
     node app/tests/wooting60_check.mjs             # Wooting 60HE+ bootloader with a pretend 60HE+
     node app/tests/bytech_iap_check.mjs            # Bytech update learned from a recording (research)
     node app/tests/oddchips_check.mjs              # YiChip / WCH CH58x / SteelSeries file readers
@@ -202,6 +204,7 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
     python3 fw/keyboards/soul-ch32v/tests/check_ch32v_image.py build/soul-ch32v/soul-ch32v.bin
     python3 fw/keyboards/soul-hpm/tests/check_hpm_emu.py build/soul-hpm/firmware.elf
     python3 fw/keyboards/soul-m480/tests/check_m480_emu.py build/soul-m480/firmware.elf
+    python3 fw/keyboards/soul-n32h/tests/check_n32h_emu.py   # Soul N32H (Nations N32H48x) in the emulator
     python3 fw/keyboards/wooting-60he-plus/tests/check_60heplus_emu.py build/wooting-60he-plus
     python3 fw/keyboards/wooting-80he/tests/check_80he_emu.py build/wooting-80he
     node tools/chipid_cli.mjs <file> [...]         # chip fingerprint of any stock file, from the command line

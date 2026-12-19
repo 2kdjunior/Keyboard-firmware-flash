@@ -672,6 +672,16 @@ def main() -> None:
         inc += [f"-isystem{n32 / 'CMSIS' / 'device'}", f"-isystem{n32 / 'CMSIS' / 'core'}",
                 f"-isystem{n32 / 'n32g43x_std_periph_driver' / 'inc'}"]
         defs = ["-DN32G43X", "-DF_CPU=96000000L", "-DSTM32F103xE"]
+    elif driver == "n32h48x":
+        # Nations N32H48x (docs/NATIONS.md): no Nations file at all (their
+        # licence forbids copying); Soul's own register header
+        # (fw/hardware/n32h48x/n32h48x.h) on CMSIS core, Soul's own start-up,
+        # flash and board code (src/hardware/n32h48x), TinyUSB's DWC2 driver
+        # through the port header dwc2_n32h48x.h. Clocks: the maker's
+        # bootloader leaves the core at 240 MHz.
+        inc += [f"-isystem{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}",
+                f"-I{FW / 'hardware' / driver}"]
+        defs = ["-DF_CPU=240000000L"]
     else:
         sys.exit(f"unknown driver {driver}")
 

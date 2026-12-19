@@ -79,6 +79,8 @@ def get_driver(keyboard: str):
             return M480
         case "n32g43x":
             return N32G43X
+        case "n32h48x":
+            return N32H48X
         case _:
             raise ValueError(f"Unsupported driver: {driver}")
 

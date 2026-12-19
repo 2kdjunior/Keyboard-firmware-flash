@@ -21,3 +21,5 @@ if ls ../app/firmware/nuphy/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/nu
 if ls ../app/firmware/wooting/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/wooting && cp ../app/firmware/wooting/*.bin web/firmware/wooting/; fi
 # Sonix SN34F280 (AULA MINI 60 HE PRO V1.53, beta): the Soul features overlay
 if ls ../app/firmware/sonix/*.json >/dev/null 2>&1; then mkdir -p web/firmware/sonix && cp ../app/firmware/sonix/*.json web/firmware/sonix/; fi
+# Nations N32H48x (Luminkey Magger60 HE, beta): Soul N32H HE
+if ls ../app/firmware/nations/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/nations && cp ../app/firmware/nations/*.bin web/firmware/nations/; fi

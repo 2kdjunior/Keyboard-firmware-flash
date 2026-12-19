@@ -83,7 +83,7 @@ for (const r of ROUTES_IDENTIFIED) for (const p of pidList(r)) {
   ok(kz.length === 1 && /KZ/.test(kz[0].model), "SI2828KZHEARGB picks the KZ row, not the plain one");
   ok(identifiedFor(0x1ca6, 0x300a)[0]?.route === "hpm", "Everglide AE64 Pro (XS117) goes to the HPM port");
   ok(identifiedFor(0x1ca6, 0x3007)[0]?.route === "none", "SU75 Ultra (XS125, several chips) has no route");
-  ok(identifiedFor(0x19f5, 0xfb49)[0]?.nextPort === "n32h48x", "Luminkey Magger60 HE names the N32H48x port");
+  ok(identifiedFor(0x19f5, 0xfb49)[0]?.route === "nations-casefree", "Luminkey Magger60 HE goes to the N32H48x route (round 4)");
   ok(identifiedFor(0x1234, 0x5678).length === 0, "an unknown USB ID finds nothing");
 }
 

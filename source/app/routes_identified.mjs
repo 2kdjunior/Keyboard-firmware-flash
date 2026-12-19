@@ -44,6 +44,7 @@ export const ROUTES = {
   "sonix": { existing: false, statuses: ["later", "research", "no"], text: "new Sonix SN34F280 port / overlay (round 3)" },
   "gd32f303": { existing: false, statuses: ["later", "research", "no"], text: "new GigaDevice GD32F303 port (round 3, Wooting 60HE+)" },
   "none": { existing: false, statuses: ["no", "research"], text: "no Soul route yet" },
+  "nations-casefree": { existing: true, statuses: ["beta", "research"], text: "Soul N32H HE through the maker's own bootloader, case shut (round 4: Luminkey Magger60 HE beta; MCHOSE N32H research), app/nations.mjs" },
 };
 
 // Short-hands for the shared facts
@@ -71,7 +72,8 @@ const UNKNOWN_OWED = "one stock firmware file or one clear photo of the main chi
 const w669 = (brand, model, productString, chipSure, way) => ({ brand, model, vid: 0x2e3c, pid: 0xc365, productString, bootVidPid: "2E3C:2F00",
   chip: "Artery AT32F405 (RCT7 on the WIN 68 HE)", chipSure, evidence: W669_EVID, route: "at32-romdfu", caseFree: true, wayBack: way, owed: W669_OWED });
 const mchoseArm = (model, vid, pid) => ({ brand: "MCHOSE", model, vid, pid, bootVidPid: null, chip: "Nations N32H48x class (ARM Cortex-M4F, high-speed USB)", chipSure: "likely",
-  evidence: NATIONS_EVID, route: "none", nextPort: "n32h48x", caseFree: true, wayBack: NATIONS_WAY, owed: NATIONS_OWED + " Update-mode USB ID not public yet (Ace 60 uses 41E4:2102)." });
+  evidence: NATIONS_EVID, route: "nations-casefree", caseFree: true, wayBack: NATIONS_WAY + "; until E0 is proven on MCHOSE, the maker's stock file is required first (app/nations.mjs)",
+  owed: "round 4 built Soul N32H HE and the writer (app/nations.mjs); owed: MCHOSE's update-mode USB ID, one M HUB update capture showing the same 81/80/82/83/84 bootloader, and whether its stock app answers E0. Update-mode USB ID not public yet (Ace 60 uses 41E4:2102)." });
 const unknown = (brand, model, extra = "", vid = null, pid = null) => ({ brand, model, vid, pid, bootVidPid: null, chip: "not known", chipSure: "unknown",
   evidence: "No stock file or chip photo in public sources (TechPowerUp, reviews, HallJoy brand sheets)." + (extra ? " " + extra : ""), route: "none", caseFree: false, wayBack: "not known", owed: UNKNOWN_OWED });
 
@@ -152,8 +154,8 @@ export const ROUTES_IDENTIFIED = [
   // --- Luminkey (the confirmed Nations board) -----------------------------------------------
   { brand: "Luminkey", model: "Magger60 HE", vid: 0x19f5, pid: 0xfb49, bootVidPid: "19F5:AF1F (Esc + Left Ctrl at plug-in)", chip: "Nations N32H48x (Cortex-M4F 240 MHz, 512 KB flash, high-speed USB)", chipSure: "confirmed",
     evidence: "oliverwang1107/open-magger60 (Apache-2.0): registers checked against Nations' SVD, its own firmware runs on the keyboard, full bootloader study.",
-    route: "none", nextPort: "n32h48x", caseFree: true, wayBack: "the running stock app reads out bootloader + settings (E0); the vendor bootloader (81/80/82/83/84, no signature) puts the stock file back and can't overwrite itself",
-    owed: "a Nations N32H48x port of Soul (open-magger60 shows USB HS on DWC2, 8 KiB sectors, the app-ID block at 0x08028000 and the update flag at 0x0802C000)" },
+    route: "nations-casefree", caseFree: true, wayBack: "the running stock app reads out bootloader + settings (E0); the vendor bootloader (81/80/82/83/84, no signature) puts the stock file back and can't overwrite itself",
+    owed: "round 4: Soul N32H HE (fw/keyboards/soul-n32h) and app/nations.mjs are built and checked in an emulator and against a pretend keyboard; owed: one run on a real Magger60 (USB HS bring-up, the ADC pairing, the reset flags)" },
   unknown("Luminkey", "Magger68 HE / Luminkey65 HE Ultra / Luminkey75 V2 HE / Titan75 HE", "Same maker as the Magger60 HE (Nations N32H48x) [guess]; TechPowerUp's Magger68 Pro HE teardown could not name its chip."),
 
   // --- Bytech board from this list -------------------------------------------------------------
