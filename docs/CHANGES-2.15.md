@@ -352,7 +352,12 @@ per-keyboard settings, polling).
 - Neighbour table loads after the wiring block (soul_init ran first).
 - Command handlers built -Os so the generic build fits (87896 / 88064).
 
-## Unreleased: Soul AT32 1.10.1, lights: find the power switch, settle, resend, bit-bang
+## 2.15.11: Soul AT32 1.10.1, lights: find the power switch, settle, resend, bit-bang
+
+The X68 HE's lights stayed dark in 2.15.10: every try ran, none lit, and the
+most likely LED power switch (PB13 switched on firmly) was never tried.
+
+### Firmware
 
 Abel's X68 HE on 1.10: every light test answered 0 (ok) and nothing lit,
 with PA10 alone, weak pull-ups on PC10-13 / PB12 / PB13 / PA9, pull-downs
@@ -405,7 +410,7 @@ block answered junk (data PA0, power PA0, order 77, max 121).
   at32_finder_check 154, at32_report_check 59. Sizes: soul-at32 87928
   (unchanged, lights not built in), RY 116840 (+720), ML2 115108 (+728).
 
-## Unreleased: program, find the lights' power switch by itself
+### Program: find the lights' power switch by itself
 
 Report: the X68 HE's lights never came on. "Find the lights" only tried
 the data pin alone, a weak pull-up on the first 7 free pins and a pull-down
