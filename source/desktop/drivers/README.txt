@@ -7,3 +7,6 @@ for administrator rights) to put Windows' own WinUSB driver on the chips' ROM re
 drivers.txt only (2E3C:DF11 Artery, 0483:DF11 ST, 28E9:0189 GigaDevice, 314B:0106 Geehy).
 On 0483:DF11 it replaces ST's own "STTub30"/GuiSTDFUDev driver if that was installed
 (Keychron notes that driver breaks QMK-style flashing).
+Since the RISC-V routes it also lists WCH's chip loader (ROM ISP) 4348:55E0 and 1A86:55E0 for
+app/wchisp.mjs. On a PC where WCH's own WCHISPTool put its CH375 driver on that ID, WinUSB
+replaces it (WCHISPTool then needs its driver put back; wchisp and Soul HE use WinUSB).

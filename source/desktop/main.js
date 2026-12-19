@@ -45,7 +45,14 @@ const PROBES = [
 ];
 const isProbe = (d) => PROBES.some((p) => p.vendorId === d.vendorId && p.productId === d.productId);
 const isProbeHid = (d) => isProbe(d) || /CMSIS-DAP/i.test(d.name || d.productName || "");
-const isRecovery = (d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.productId === d.productId);
+// WCH's own chip loader (ROM ISP, bulk transfers, not DFU) for CH32V/F boards:
+// app/wchisp.mjs WCH_ISP_USB. Not DFU, so kept out of RECOVERY.
+const WCH_ISP = [
+  { vendorId: 0x4348, productId: 0x55e0 },
+  { vendorId: 0x1a86, productId: 0x55e0 },
+];
+const isRecovery = (d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.productId === d.productId)
+  || WCH_ISP.some((r) => r.vendorId === d.vendorId && r.productId === d.productId);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
