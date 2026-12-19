@@ -670,3 +670,52 @@ N32H48X = Driver(
         ),
     ),
 )
+
+
+# WCH CH584 / CH585 (RISC-V QingKe V3C, 448 KB code flash memory-mapped at
+# 0, 96 KB / 128 KB RAM, full-speed USB on PB10/PB11), sold by RongYuan as
+# "RY6602" / "RY6609" (docs/CH58X.md). Driver name "ch58x". No vendor SDK:
+# registers in fw/hardware/ch58x/ch58x.h, USB from Soul's own TinyUSB device
+# driver (src/hardware/ch58x/dcd_ch58x.c), so no portable sources. The image
+# starts at 0x5000 behind RongYuan's boot and Soul's pages end at 0x60000,
+# where the boot's rewrite area ends (linker/ch58x-soul.ld): 96 x 4 KB.
+# ADC channels AIN0..13 are PA4 PA5 PA12 PA13 PA14 PA15 PA3 PA2 PA1 PA0
+# PA6 PA7 PA8 PA9 (WCH CH585 datasheet pin table).
+CH58X = Driver(
+    platformio=PlatformIO(
+        board="none",
+        ldscript="ch58x-soul.ld",
+        framework="none",
+        platform="none",
+    ),
+    # TinyUSB core with the "ch32v307" options (full speed, 8 endpoints);
+    # the device driver is Soul's own
+    tinyusb=TinyUSB(mcu="ch32v307", portable=[]),
+    metadata=Metadata(
+        bootloader=Bootloader(
+            # Not jumped to: board_enter_bootloader writes RongYuan's flag
+            # (0x55AA55AA at 0x4000) and restarts into RongYuan's boot
+            address=0x00000000,
+            magic=0x55AA55AA,
+        ),
+        flash=Flash(
+            sector_sizes=UniformSectors(
+                size=4096,
+                num_sectors=96,
+            ),
+            empty_value=0xFFFFFFFF,
+        ),
+        adc=ADC(
+            max_resolution=12,
+            input_pins=["A4", "A5", "A12", "A13", "A14", "A15", "A3", "A2", "A1", "A0", "A6", "A7", "A8", "A9"],
+            to_gpio_array=lambda pins: (
+                ["GPIOA" for pin in pins],
+                [f"(1u << {pin[1:]})" for pin in pins],
+            ),
+        ),
+    ),
+    toolchain=Toolchain(
+        prefix="riscv-none-elf-",
+        mcu_flags=["-march=rv32imac_zicsr_zifencei", "-mabi=ilp32", "-msmall-data-limit=8"],
+    ),
+)
