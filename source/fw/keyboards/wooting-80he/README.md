@@ -107,8 +107,10 @@ Done (built, and checked in the emulator only):
 - USB high speed through the ULPI PHY (TinyUSB DWC2, XCVRDLY, VBUS sensing
   off, PHY line PC10), with Wooting's own GD32F4 TinyUSB fixes (no wrong
   STALL, in-order EP0, reset seen at its start, resume on the first SOF,
-  Wooting's FIFO layout): fw/hardware/gd32f4xx/tinyusb_wooting.py, listed in
-  docs/research/any-keyboard/wooting.md.
+  mode-mismatch interrupt cleared at once, Wooting's FIFO layout):
+  fw/hardware/gd32f4xx/tinyusb_wooting.py, listed in docs/WOOTING.md. The
+  IN/OUT livelock fix and the HID OUT re-arm are already in TinyUSB 0.20.0;
+  the emulator test checks both.
 - Scan: 6 x 16:1 multiplexers on PA8-PA11, all enabled together. ADC0 inputs
   PA0, PA1, PA2, PC1, PC5, PC4, 2x oversampled. Readings are folded around
   2048 because a sensor moves either way from 2048 depending on the magnet. 4

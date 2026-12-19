@@ -26,7 +26,10 @@ Checks:
      IN FIFOs 16 words each below it); an EP0 OUT completion and a SETUP in
      one interrupt are reported in that order (7c2565e42); a wake-up
      interrupt leaves the stack suspended and turns on SOF, and the first SOF
-     ends the suspend and turns SOF off again (db2002e4b, a7c8b8c91).
+     ends the suspend and turns SOF off again (db2002e4b, a7c8b8c91); a mode
+     mismatch is cleared at once (9e908e651); endpoint flags the driver does
+     not act on are still cleared (173b3f87d, already in TinyUSB 0.20.0); a
+     failed HID OUT transfer re-arms the endpoint (106d433ac, in 0.20.0).
 """
 import json
 import struct
@@ -227,6 +230,42 @@ def usb_checks(b):
     check(ev == [EV_SOF] and not b.r8(dev) & 0x04 and not msk & (1 << 3),
           f"first SOF ends the suspend, SOF interrupt off again (events {ev}, GINTMSK {msk:#x})")
     b.shadow[GINTSTS] = 0
+
+    # Mode mismatch (9e908e651): cleared at once, even though it is masked
+    b.log.clear()
+    ev = irq(1 << 1)  # MMIS only
+    check((GINTSTS, 1 << 1) in b.log and not ev, "mode mismatch (MMIS) cleared at once, nothing reported (Wooting 9e908e651)")
+
+    # IN/OUT livelock (173b3f87d): every pending endpoint flag is written
+    # back (cleared), also the error flags the driver does not act on
+    b.log.clear()
+    out_flags = (1 << 13) | (1 << 12) | (1 << 8) | (1 << 4)   # NAK, BERR, OUTPKTERR, OTEPDIS
+    in_flags = (1 << 13) | (1 << 11) | (1 << 8) | (1 << 3)     # NAK, PKTDRPSTS, TXFIFOUDRN, TOC
+    irq(1 << 19, x40040818=1 << 17, x40040B28=out_flags)       # OEPINT, EP1 OUT
+    irq(1 << 18, x40040818=1 << 1, x40040928=in_flags)         # IEPINT, EP1 IN
+    check((USBHS + 0xB28, out_flags) in b.log and (USBHS + 0x928, in_flags) in b.log,
+          "unhandled endpoint error flags written back, no endless interrupt (Wooting 173b3f87d, in 0.20.0)")
+    b.shadow[GINTSTS] = 0
+    b.shadow[DAINT] = 0
+
+    # HID OUT re-arm (106d433ac): a failed OUT transfer on the raw HID
+    # endpoint arms it again
+    if "_hidd_itf" in s and "hidd_xfer_cb" in s:
+        itf = s["_hidd_itf"]
+        armed = []
+
+        def on_xfer(u, a, sz, d):
+            armed.append(u.reg_read(UC_ARM_REG_R1))
+            u.reg_write(UC_ARM_REG_R0, 1)
+            u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
+        h = b.uc.hook_add(UC_HOOK_CODE, on_xfer, begin=s["usbd_edpt_xfer"], end=s["usbd_edpt_xfer"])
+        for i in range(3):
+            b.uc.mem_write(itf + 12 * i, bytes([i, 0x81 + i, 0x01 if i == 2 else 0, 0]))
+        b.run(start=s["hidd_xfer_cb"], args=(0, 0x01, 1), count=200000)  # XFER_RESULT_FAILED
+        b.uc.hook_del(h)
+        check(armed == [0x01], f"raw HID OUT endpoint armed again after a failed transfer (Wooting 106d433ac, in 0.20.0; {armed})")
+    else:
+        check(False, "hidd_xfer_cb / _hidd_itf not found for the HID OUT re-arm check")
 
 
 def main():
