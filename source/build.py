@@ -703,6 +703,10 @@ def main() -> None:
         # page right after the wiring block page; fixed boards have none
         sw_page = 2048 if kb_json.get("_soul", {}).get("at32_universal") else 0
         link += [f"-Wl,--defsym,SW_PAGE_SIZE={sw_page}", f"-Wl,--defsym,LIGHT_PAGE_SIZE={light_page}"]
+    if ld.name == "at32f405-soul-w669.ld":
+        # Witmod W669: the code goes on both sides of the bootloader's header
+        # sector at 0x08010000 (fw/linker/at32f405-soul-w669.ld)
+        link += ["-Wl,--enable-non-contiguous-regions"]
     link += [str(o) for o in objs] + ["-o", str(elf), "-lm"]
     subprocess.run(link, check=True)
     raw = out / "firmware.bin"
@@ -712,6 +716,8 @@ def main() -> None:
     soul = kb_json.get("_soul", {})
     if vendor:
         finish_vendor_image(elf, raw, vendor, kb)
+        if vendor["name"] == "w669":
+            finish_w669_image(elf, raw, kb)
     if soul.get("bytech"):
         finish_bytech_image(elf, raw, soul["bytech"], kb)
     if soul.get("ch32v"):
@@ -822,6 +828,45 @@ def finish_ch32v_image(elf: Path, raw: Path, cfg: dict, kb: str) -> None:
           f"RAM {ram_kb} KB, crc32 {crc:#010x})")
     if not cfg["offer"]:
         print("RESEARCH BUILD: not offered to owners (the maker's bootloader is not known well enough). See docs/CH32V.md.")
+
+
+
+# --- Witmod W669 (Soul AT32 behind 2E3C:2F00, docs/W669.md) -------------------
+
+def finish_w669_image(elf: Path, raw: Path, kb: str) -> None:
+    """Check what Witmod's bootloader needs (include/soul_vendor.h) and
+    write <kb>.json beside the image. The image is for 0x08004000; the Soul HE
+    program puts the owner's stock info block into it before writing
+    (app/w669.mjs), and works out the CRC again."""
+    import hashlib
+    import struct
+    img = (raw.parent / f"{kb}.bin").read_bytes()
+    base = 0x08004000
+    syms = symbols(elf)
+    assert syms["g_pfnVectors"][0] == base, "vector table not at 0x08004000"
+    sp, reset = struct.unpack_from("<II", img, 0)
+    assert 0x20000000 < sp <= 0x20018000, "stack pointer not in RAM"
+    assert reset & 1 and base <= (reset & ~1) < 0x08010000, "reset handler must sit before the header sector"
+    hdr = 0x08010000 - base
+    magic, info = struct.unpack_from("<II", img, hdr)
+    assert magic == 0x5AA57733 and info == 0x08010040, "W669 header missing"
+    assert struct.unpack_from("<I", img, info - base + 0x50)[0] == 0x5AA5FFFF, "W669 info block magic"
+    # The header sector holds nothing else
+    assert all(b == 0 for b in img[hdr + 0xC0:hdr + 0x800]), "something else in the header sector"
+    for name in ("soul_reset_c", "soul_image_crc_sw", "HardFault_Handler"):
+        if name in syms:
+            assert syms[name][0] < 0x08010000, f"{name} must come before the header sector"
+    end = base + len(img)
+    assert end <= 0x08021800, "image runs into Witmod's identity record (0x08021800)"
+    assert syms["_sa_page"][0] >= 0x08022000, "Soul's pages below 0x08022000"
+    at, _ = syms["soul_image"]
+    length, crc = struct.unpack_from("<II", img, at - base + 4)
+    info_d = {"file": f"{kb}.bin", "chip": "at32f405", "vendor": "w669", "app_origin": f"{base:#x}",
+              "size": len(img), "end": f"{end:#x}", "header": "0x08010000", "info": f"{info:#x}",
+              "soul_image": f"{at:#x}", "length": length, "crc": f"{crc:#010x}",
+              "sa_page": f"{syms['_sa_page'][0]:#x}", "sha256": hashlib.sha256(img).hexdigest()}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info_d, indent=2) + "\n")
+    print(f"w669 image: {kb}.bin ends at {end:#010x} (limit 0x08021800), header 0x08010000, info {info:#x}")
 
 
 if __name__ == "__main__":
