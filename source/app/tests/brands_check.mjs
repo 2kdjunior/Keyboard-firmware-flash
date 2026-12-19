@@ -94,7 +94,8 @@ ok([0x0110, 0x0112, 0x0114].every((p) => id(0x0416, p).status === "research" && 
 ok(id(0x34b7, 0x0005).updater && id(0x34b7, 0x0005).status === "research", "HPMicro ROM recovery mode 34B7:0005 known, research only");
 ok(id(0x352d, 0x2383).status === "no" && id(0x352d, 0x2387).status === "later" && /LPC55/.test(id(0x352d, 0x2387).chip), "DrunkDeer A75: encrypted; A75 Ultra: later (NXP LPC55)");
 ok(id(0x352d, 0x9999).kind === "other" && id(0x352d, 0x9999).status === "research", "an unknown DrunkDeer product: listed, research");
-ok(id(0x0c45, 0x80a1).status === "research" && /send one stock file/.test(id(0x0c45, 0x80a1).note) && id(0x0c45, 0x7210).updater, "other Sonix SN34F280 boards: research (one stock file for a recipe); Sonix update mode known");
+ok(id(0x0c45, 0x8032).status === "research" && /send one stock file/.test(id(0x0c45, 0x8032).note) && id(0x0c45, 0x7210).updater, "other Sonix SN34F280 boards: research (one stock file for a recipe); Sonix update mode known");
+ok(id(0x0c45, 0x80a1).status === "beta" && /V1\.52/.test(id(0x0c45, 0x80a1).note), "AULA MINI 60 HE MAX (0C45:80A1): beta with the V1.52 recipe");
 ok(id(0x046d, 0xc077).kind === "none" && id(0x1532, 0x0084).kind === "none", "a Logitech or Razer mouse is still not listed");
 ok(id(0x31e3, 0x1312).name === "Wooting 60HE (ARM)" && id(0x31e3, 0x1312).status === "research", "Wooting 60HE (ARM): needs a closer look");
 ok(id(0x31e3, 0x1400).status === "beta" && id(0x31e3, 0x140f).updater && id(0x31e3, 0x1320).status === "beta" && id(0x31e3, 0x132f).updater, "Wooting 80HE and 60HE+: beta (update modes 140F and 132F known)");

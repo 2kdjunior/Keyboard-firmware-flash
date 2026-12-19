@@ -51,7 +51,8 @@ export const NEVER = { 0x03: "sets code security (read-out protection)", 0x06: "
 // `recipe`: an overlay recipe exists for one exact stock version.
 export const SONIX_MODELS = [
   { vid: 0x0c45, pids: [0x80a2, 0x80b2], name: "AULA MINI 60 HE PRO", recipe: "aula-mini60hepro-v1.53" },
-  { vid: 0x0c45, pids: [0x8032, 0x80a1], name: "AULA MINI 60 HE / MAX" },
+  { vid: 0x0c45, pids: [0x80a1], name: "AULA MINI 60 HE MAX", recipe: "aula-mini60hemax-v1.52" },
+  { vid: 0x0c45, pids: [0x8032], name: "AULA MINI 60 HE" },
   { vid: 0x38a6, pids: [0x2729, 0x2742], name: "AULA F75 HE" },
   { vid: 0x0c45, pids: [0x80b1, 0x8043], name: "AJAZZ AK820 / AK980 MAX HE (Sonix version)" },
   { vid: 0x0c45, pids: [0x8092], name: "Epomaker HE80" },
@@ -397,9 +398,20 @@ export function decodeBL(from, b) {
   return from + 4 + imm * 2;
 }
 
+const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 export function decodeOverlay(json) {
-  const bytes = Uint8Array.from(atob(json.blob), (c) => c.charCodeAt(0));
-  return { ...json, bytes };
+  const bytes = b64(json.blob);
+  // each recipe carries its own build (its own cave and stock addresses)
+  const recipes = (json.recipes || []).map((r) => (r.overlay && r.overlay.blob ? { ...r, overlay: { ...r.overlay, bytes: b64(r.overlay.blob) } } : r));
+  return { ...json, bytes, recipes };
+}
+
+// The overlay build that belongs to recipe r. A recipe without its own build
+// (older files, test stand-ins) uses the top-level one (MINI 60 HE PRO V1.53).
+export function overlayFor(overlay, r) {
+  const b = r && r.overlay;
+  if (!b) return overlay;
+  return { ...overlay, base: b.base, entry: b.entry, size: b.size, sha256: b.sha256, bytes: b.bytes || b64(b.blob) };
 }
 
 function keyTable(img, r) {
@@ -455,6 +467,7 @@ export async function applyOverlay(stockBytes, overlay, settings = {}, recipes =
   const r = recipes.find((x) => x.sha256 === h);
   if (!r) refuse(`Soul does not know the addresses in this stock version yet (SHA-256 ${h.slice(0, 16)}...). Each firmware version needs its own recipe; the plain update and the way back still work.`);
   if (rd32(stock, 0) !== r.sp || rd32(stock, 4) !== r.reset) refuse("The stock file's start differs from the recipe.");
+  overlay = overlayFor(overlay, r);
   const [cave, caveLen] = r.cave;
   if (overlay.base !== cave || overlay.size > caveLen) refuse("The overlay was built for another place in flash.");
   if (stock.subarray(cave, cave + caveLen).some((x) => x)) refuse("The empty flash the overlay needs is not empty in this file.");
@@ -474,6 +487,7 @@ export async function applyOverlay(stockBytes, overlay, settings = {}, recipes =
 // Prove: only the hook and the cave changed, vectors and end mark intact,
 // the hook points at the overlay, the code is the built overlay byte for byte.
 export function checkPatched(stock, img, overlay, r) {
+  overlay = overlayFor(overlay, r);
   const p = checkImage(img, "patched image");
   if (!p.ok) refuse(p.errors[0]);
   const cave = r.cave[0], at = r.hook.at;

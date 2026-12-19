@@ -3,7 +3,7 @@
 // stock-file-first rule, the Soul overlay (same bytes as tools/sonix_overlay.py),
 // whole installs over WebHID and WebUSB, and every way an install can fail.
 // Run: node app/tests/sonix_check.mjs
-import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url";
 import {
   checkImage, extractFromUpdater, stockFromFile, guarded, frame, magicFrame, eraseFrame, programFrame, userModeFrame,
   installImage, putStockBack, hidTransport, usbTransport, pickIspHid, applyOverlay, checkPatched, decodeOverlay,
-  sha256hex, checksum16, encodeBL, decodeBL, IMAGE_SIZE, CHUNKS, ERASE_PAGES, SonixRefused, sonixModel,
+  sha256hex, checksum16, encodeBL, decodeBL, IMAGE_SIZE, CHUNKS, ERASE_PAGES, SonixRefused, sonixModel, overlayFor,
+  SONIX_MODELS, LOADER,
 } from "../sonix.mjs";
 import { FakeSonix, makeStandin } from "../fake_sonix.mjs";
 
@@ -114,6 +115,45 @@ img,_=so.patch(s,ov,{'qstop':[('a','d'),('w','s')],'qstop_ms':40,'multi':[('f',3
   } catch (e) { ok(false, "python cross-check: " + e.message.split("\n")[0]); }
 }
 
+
+// ---- a second recipe: AULA MINI 60 HE MAX V1.52 (own cave, own addresses) ----
+{
+  const R = overlay.recipes.find((r) => r.id === "aula-mini60hemax-v1.52");
+  ok(R && R.overlay && R.overlay.base === 0x19000 && R.hook.at === 0x153fc && R.hook.stockTarget === 0x6bcc, "the MAX V1.52 recipe is in the overlay file with its own build at 0x19000");
+  ok(sonixModel(0x0c45, 0x80a1)?.recipe === "aula-mini60hemax-v1.52" && !sonixModel(0x0c45, 0x8032)?.recipe, "model table: MAX (80A1) has a recipe, MINI 60 HE (8032) not yet");
+  const ovm = overlayFor(overlay, R);
+  ok(ovm.entry === R.overlay.entry && ovm.bytes.length === R.overlay.size && ovm !== overlay, "the MAX recipe uses its own overlay build");
+  const st = makeStandin({ pid: 0x80a1, recipe: R });
+  const rec = { ...R, id: "test-standin-max", sha256: await sha256hex(st) };
+  const { image, report: rp } = await applyOverlay(st, overlay, settings, [rec]);
+  let outside = 0;
+  for (let i = 0; i < IMAGE_SIZE; i++) if (image[i] !== st[i] && !(i >= 0x153fc && i < 0x15400) && !(i >= 0x19000 && i < 0x19000 + R.overlay.size)) outside++;
+  ok(outside === 0 && rp.changedBytes > 0, `MAX stand-in: only the hook at 0x153FC and the cave at 0x19000 changed (${rp.changedBytes} bytes)`);
+  ok(decodeBL(0x153fc, image.subarray(0x153fc, 0x15400)) === R.overlay.entry, "MAX stand-in: the main-loop call goes to the MAX overlay entry");
+  ok(image.subarray(0x17200, 0x18200).every((x) => x === 0), "MAX stand-in: nothing written at the PRO cave");
+  const c3 = image.slice(); c3[0x19000 + 300] ^= 1;
+  ok(refusesSync(() => checkPatched(st, c3, overlay, rec), /differs from the built overlay/), "MAX stand-in: a changed overlay byte is caught");
+  ok(await rejects(applyOverlay(st, overlay, settings, [{ ...rec, overlay: undefined }]), /another place in flash/), "a recipe whose build is missing falls back to the PRO build and is refused (wrong cave)");
+  try {
+    const d = mkdtempSync(join(tmpdir(), "sonix-"));
+    writeFileSync(join(d, "stock.bin"), st);
+    const py = `import sys,json,hashlib;sys.path.insert(0,${JSON.stringify(join(here, "../../tools"))});import sonix_overlay as so
+s=open(${JSON.stringify(join(d, "stock.bin"))},'rb').read();ov=so.load_overlay();r=dict([x for x in ov['recipes'] if x['id']=='aula-mini60hemax-v1.52'][0]);r['sha256']=hashlib.sha256(s).hexdigest()
+img,_=so.patch(s,ov,{'qstop':[('a','d'),('w','s')],'qstop_ms':40,'multi':[('f',3,20)],'bypass':'esc'},recipes=[r]);print(hashlib.sha256(img).hexdigest())`;
+    const h = execFileSync("python3", ["-I", "-c", py], { encoding: "utf8" }).trim();
+    ok(h === rp.sha256, "MAX: tools/sonix_overlay.py and app/sonix.mjs make the identical image");
+  } catch (e) { ok(false, "python cross-check (MAX): " + e.message.split("\n")[0]); }
+  // the real V1.52 image, only if the owner's copy is on this PC (never shipped)
+  const real = process.env.SONIX_STOCK_MAX152;
+  if (real && existsSync(real)) {
+    const bytes = new Uint8Array(readFileSync(real));
+    const r2 = await applyOverlay(bytes, overlay, settings);
+    ok(r2.recipe.id === "aula-mini60hemax-v1.52" && r2.report.changedBytes <= R.overlay.size + 4, `real MAX V1.52 file: recipe found, ${r2.report.changedBytes} bytes changed`);
+    const ids = checkImage(bytes).ids;
+    ok(ids.length === 0, "real MAX V1.52 file keeps its USB descriptor packed (so the recipe, not the descriptor, names the keyboard)");
+  } else console.log("skip real MAX V1.52 file (set SONIX_STOCK_MAX152)");
+}
+
 // ---- installs ----
 const opts = (extra = {}) => ({ stock, vid: 0x0c45, pid: 0x80a2, ...extra });
 const cmds = (f) => f.log.map((x) => x.cmd);
@@ -179,6 +219,19 @@ const cmds = (f) => f.log.map((x) => x.cmd);
   const usb = f.asUsb(); const t = usbTransport(usb, 0); await t.open();
   await putStockBack(t, stock, opts());
   ok(eq(f.running, stock) && f.mode === "app" && f.loaderIntact, "stock goes back from the loader (interface 0); keyboard works again");
+}
+
+
+// ---- the desktop program lets WebUSB reach exactly these devices ----
+{
+  const main = readFileSync(join(here, "../../desktop/main.js"), "utf8");
+  const m = /const SONIX_USB = \[([\s\S]*?)\];/.exec(main);
+  const listed = m ? [...m[1].matchAll(/vendorId: (0x[0-9a-f]+), productId: (0x[0-9a-f]+)/gi)].map((x) => `${parseInt(x[1], 16)}:${parseInt(x[2], 16)}`) : [];
+  const want = [`${LOADER.vendorId}:${LOADER.productId}`, ...SONIX_MODELS.flatMap((x) => x.pids.map((p) => `${x.vid}:${p}`))];
+  ok(listed.length === want.length && want.every((k) => listed.includes(k)), `desktop/main.js: WebUSB allowed for the Sonix loader 0C45:7210 and every Sonix model ID (${listed.length})`);
+  ok(/\|\| SONIX_USB\.some\(/.test(main), "desktop/main.js: the Sonix IDs are part of the WebUSB permission check");
+  const drv = readFileSync(join(here, "../../desktop/drivers/drivers.txt"), "utf8");
+  ok(!/0c45|38a6|30fa/i.test(drv), "the Windows driver installer list has no Sonix keyboard (a WinUSB driver there would take the keyboard away)");
 }
 
 console.log(fails ? `\n${fails} FAILED` : "\nall sonix checks passed");

@@ -44,13 +44,35 @@
  */
 #include <stdint.h>
 
-/* ---- stock firmware (MINI 60 HE PRO v1.53) ------------------------------- */
-#define TIMER_MS    (*(volatile uint32_t *)0x20000480u)
-#define HELD_BITMAP ((volatile uint8_t *)0x20003512u)
+/* ---- stock firmware addresses ---------------------------------------------
+ * One set per stock image ("recipe" in tools/sonix_overlay.py), passed in as
+ * -D flags by the builder. The defaults are MINI 60 HE PRO v1.53. Other
+ * recipes (e.g. MINI 60 HE MAX v1.52) give their own values; how each was
+ * found is written next to the recipe. */
+#ifndef SX_TIMER_ADDR
+#define SX_TIMER_ADDR 0x20000480u
+#endif
+#ifndef SX_HELD_ADDR
+#define SX_HELD_ADDR 0x20003512u
+#endif
+#ifndef SX_EVKEY_ADDR
+#define SX_EVKEY_ADDR 0x20000080u
+#endif
+#ifndef SX_EVDOWN_ADDR
+#define SX_EVDOWN_ADDR 0x20000084u
+#endif
+#ifndef SX_EMIT_ADDR
+#define SX_EMIT_ADDR 0x00011CECu
+#endif
+#ifndef SX_STATE_ADDR
+#define SX_STATE_ADDR 0x20007580u
+#endif
+#define TIMER_MS    (*(volatile uint32_t *)SX_TIMER_ADDR)
+#define HELD_BITMAP ((volatile uint8_t *)SX_HELD_ADDR)
 #define HELD_BYTES  16u
-#define EVENT_KEY   (*(volatile uint8_t *)0x20000080u)
-#define EVENT_DOWN  (*(volatile uint8_t *)0x20000084u)
-#define EMIT_EVENT  ((void (*)(void))0x00011CEDu)
+#define EVENT_KEY   (*(volatile uint8_t *)SX_EVKEY_ADDR)
+#define EVENT_DOWN  (*(volatile uint8_t *)SX_EVDOWN_ADDR)
+#define EMIT_EVENT  ((void (*)(void))(SX_EMIT_ADDR | 1u))
 #define NUM_IDX     128u
 
 /* ---- settings block, filled in by tools/sonix_overlay.py / app/sonix.mjs -- */
@@ -101,7 +123,6 @@ const volatile sx_cfg_t sx_cfg = {
 };
 
 /* ---- our RAM (above the stock stack top, as OpenAula's overlay) ------------ */
-#define SX_STATE_ADDR 0x20007580u
 #define SX_STATE_MAGIC 0x31585353u /* "SSX1" */
 #define QSTOP_HELD_MS 80u
 #define QSTOP_MAX_MS 150u
@@ -137,7 +158,7 @@ typedef struct {
   uint32_t emitted; /* count of synthetic events, for debugging */
 } sx_state_t;
 
-_Static_assert(sizeof(sx_state_t) <= 0x200, "state fits 0x20007580..0x20007780");
+_Static_assert(sizeof(sx_state_t) <= 0x200, "state fits SX_STATE_ADDR..+0x200");
 #define S ((volatile sx_state_t *)SX_STATE_ADDR)
 
 static int held(uint8_t idx) {

@@ -226,10 +226,12 @@ Everything on a real chip. In particular:
 ## Still owed
 
 1. One chip photo or stock image per board, to confirm chip and RAM split.
-2. The key finder does not know the build holds only 88 keys. It should warn when a board has
-   more (the info command reports 110).
-3. The Soul HE program's "update mode" button expects the AT32 recovery mode to show up. On a
-   CH32V nothing shows up: the program should tell the user to use BOOT0.
+2. Done in round 4: the key finder now reads the build's real key count (libhmk's own info says 88
+   on the 64 KB build, where the finder's info said 110). It says so on the finder screen, stops
+   taking keys at 88, and refuses to save more (`app/at32finder.mjs` keyLimit, `app/tests/keylimit_check.mjs`).
+3. Done in round 4: "Restart in recovery mode" on a Soul CH32V keyboard no longer restarts and waits
+   for an Artery chip. It shows the BOOT0 steps instead. Soul HPM and Soul M480 get their own
+   steps too (`app/soulchip.mjs`, `app/tests/soulchip_ui.cjs`).
 4. For the maker bootloaders: their image checks and a way back in, before any case-free offer.
 
 ## Sources

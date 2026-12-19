@@ -7,6 +7,9 @@
 //  C. Install Soul features: the pretend chip ends with stock + overlay, the
 //     loader untouched, only known frames sent; then stock goes back.
 //  D. A stock version without a recipe: no Soul features, the way back stays.
+//  E. MINI 60 HE MAX (0C45:80A1): a stock file with a packed descriptor that
+//     Soul knows by its recipe is kept without asking; the install uses the
+//     MAX build (hook 0x153FC -> cave 0x19000).
 // usage: PORT=8726 node app/tests/sonix_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const crypto = require("crypto");
@@ -16,7 +19,9 @@ const PORT = process.env.PORT || 8768;
 const URL = `http://127.0.0.1:${PORT}/`;
 const OVERLAY = "firmware/sonix/soul-sonix-overlay.json";
 
-const mock = () => {
+const mock = (arg) => {
+  const A = arg || {};
+  const pid = A.pid || 0x80a2, pname = A.name || "MINI 60 HE PRO";
   const L = { connect: [], disconnect: [] };
   const hid = [];
   Object.defineProperty(navigator, "hid", { value: {
@@ -24,7 +29,7 @@ const mock = () => {
     requestDevice: async () => hid,
     addEventListener: (t, f) => L[t] && L[t].push(f),
   } });
-  window.confirm = () => true;
+  window.confirm = () => { window.__asked = (window.__asked || 0) + 1; return !A.noConfirm; };
   window.__saved = [];
   window.soulDesktop = {
     readBundled: async (rel) => { const r = await fetch("/" + rel); if (!r.ok) throw new Error("ENOENT " + rel); return new Uint8Array(await r.arrayBuffer()); },
@@ -33,11 +38,12 @@ const mock = () => {
   };
   window.__ready = (async () => {
     const F = await import("/fake_sonix.mjs");
-    const stock = F.makeStandin();
+    const stock = A.max ? F.makeStandin({ pid, descriptor: false, recipe: A.max }) : F.makeStandin();
     const kb = new F.FakeSonix({ stock });
-    const kbd = { vendorId: 0x0c45, productId: 0x80a2, productName: "MINI 60 HE PRO", opened: true, collections: [{ usagePage: 1, usage: 6, featureReports: [] }], async open() {} };
-    const cfg = { vendorId: 0x0c45, productId: 0x80a2, productName: "MINI 60 HE PRO", opened: true, collections: [{ usagePage: 0xff68, usage: 0x61, featureReports: [] }], async open() {} };
-    const isp = Object.assign(kb.asHid(), { productName: "MINI 60 HE PRO", opened: false, async open() { this.opened = true; } });
+    if (A.max) kb.pid = pid;
+    const kbd = { vendorId: 0x0c45, productId: pid, productName: pname, opened: true, collections: [{ usagePage: 1, usage: 6, featureReports: [] }], async open() {} };
+    const cfg = { vendorId: 0x0c45, productId: pid, productName: pname, opened: true, collections: [{ usagePage: 0xff68, usage: 0x61, featureReports: [] }], async open() {} };
+    const isp = Object.assign(kb.asHid(), { productName: pname, opened: false, async open() { this.opened = true; } });
     hid.push(kbd, cfg, isp);
     L.connect.forEach((f) => f({ device: kbd }));
     Object.assign(window, { __F: F, __kb: kb, __stock: stock });
@@ -56,12 +62,15 @@ const mock = () => {
   withRecipe.recipes.push({ ...ovJson.recipes[0], id: "test-standin", name: "the made-up test image", sha256: crypto.createHash("sha256").update(stock).digest("hex") });
 
   const b = await chromium.launch();
-  const page = async () => {
+  const maxR = ovJson.recipes.find((r) => r.id === "aula-mini60hemax-v1.52");
+  const maxStock = Buffer.from(F.makeStandin({ pid: 0x80a1, descriptor: false, recipe: maxR }));
+  withRecipe.recipes.push({ ...maxR, id: "test-standin-max", name: "the made-up MAX test image", sha256: crypto.createHash("sha256").update(maxStock).digest("hex") });
+  const page = async (arg) => {
     const p = await b.newPage({ viewport: { width: 1180, height: 1100 } });
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
     await p.route("**/" + OVERLAY, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(withRecipe) }));
-    await p.addInitScript(mock);
+    await p.addInitScript(mock, arg || null);
     await p.goto(URL);
     await p.evaluate(() => window.__ready);
     await p.evaluate(() => import("/sonixui.mjs").then((m) => m.renderSonix()));
@@ -110,5 +119,27 @@ const mock = () => {
   await q.waitForSelector("#sxstock");
   ok(!(await q.$("#sxinstall")) && /no recipe/.test(await q.textContent("#sonixcard")), "D: an unknown stock version gets no Soul features, but the way back is offered");
   await q.close();
+  // E
+  const m = await page({ pid: 0x80a1, name: "MINI60HE MAX", max: maxR, noConfirm: true });
+  ok(/MINI 60 HE MAX/.test(await m.textContent("#sonixcard")), "E: the box names the MINI 60 HE MAX");
+  await choose(m, maxStock, "MINI 60 HE MAX_V1.52.bin");
+  await m.waitForSelector("#sxinstall");
+  ok((await m.evaluate(() => window.__asked || 0)) === 0 && /made-up MAX test image/.test(await m.textContent("#sonixcard")), "E: a known stock file with a packed descriptor is kept without asking; Soul features offered");
+  await m.click("#sxinstall");
+  await m.waitForFunction(() => /Soul features are on|bad/.test(document.querySelector("#sonixmsg")?.textContent + document.querySelector("#sonixmsg")?.className), null, { timeout: 60000 });
+  const am = await m.evaluate(async () => {
+    const kb = window.__kb, S = await import("/sonix.mjs");
+    const run = kb.running;
+    let out = 0; for (let i = 0; i < run.length; i++) if (run[i] !== window.__stock[i] && !(i >= 0x153fc && i < 0x15400) && !(i >= 0x19000 && i < 0x1a000)) out++;
+    return { msg: document.querySelector("#sonixmsg").textContent, out, hook: S.decodeBL(0x153fc, run.subarray(0x153fc, 0x15400)), cmds: kb.log.map((x) => x.cmd).join() };
+  });
+  ok(/Soul features are on/.test(am.msg) && am.out === 0 && am.hook === maxR.overlay.entry && am.cmds === "magic,1,2,4,5,7", `E: MAX install: hook 0x153FC -> 0x${am.hook.toString(16)}, nothing outside hook + cave changed`);
+  // the same MAX file on a MINI 60 HE PRO is refused
+  const w = await page();
+  await choose(w, maxStock, "MINI 60 HE MAX_V1.52.bin");
+  await w.waitForFunction(() => /not this keyboard/.test(document.querySelector("#sonixmsg")?.textContent || ""));
+  ok(!(await w.$("#sxinstall")), "E: the MAX stock file is refused on a MINI 60 HE PRO");
+  ok(m.errs.length === 0 && w.errs.length === 0, "E: no page errors " + m.errs.concat(w.errs).join(" | "));
+  await m.close(); await w.close();
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

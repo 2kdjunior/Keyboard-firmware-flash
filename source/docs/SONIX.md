@@ -4,7 +4,8 @@ Keyboards on this chip: AULA MINI 60 HE / PRO / MAX, AULA F75 HE, AJAZZ AK820 MA
 (the 0C45 versions), Epomaker HE80, Fantech ATOM HE68, Langtu BOOM68, Red Square Alumix Yotei.
 
 **Status: beta, built and checked in the emulator and with a pretend keyboard. Never run on a real
-keyboard.** Owners of an AULA MINI 60 HE PRO with stock firmware V1.53 can get Soul features. Every
+keyboard.** Owners of an AULA MINI 60 HE PRO with stock firmware V1.53, or an AULA MINI 60 HE MAX with
+stock firmware V1.52 (new in round 4), can get Soul features. Every
 other Sonix keyboard can be updated and put back to stock from Soul HE, but gets no Soul features
 until someone sends one stock file of it.
 
@@ -79,9 +80,39 @@ Its state lives in RAM above the stock stack (0x20007580-0x2000777F).
 The overlay is built with Cortex-M0 instructions only, so it runs whichever core the chip has (OpenAula
 first wrote M0, then found M3 instructions in the stock image; M0 code runs on both).
 
-Each stock firmware version needs its own **recipe** (the addresses above). Only V1.53 of the MINI 60
-HE PRO has one, from OpenAula's public work on that exact file. For another keyboard: one stock file
+Each stock firmware version needs its own **recipe** (the addresses above). Two have one: V1.53 of the
+MINI 60 HE PRO, from OpenAula's public work on that exact file, and V1.52 of the MINI 60 HE MAX (below). For another keyboard: one stock file
 is enough to write one, no keyboard needed for that part.
+
+## Second recipe: AULA MINI 60 HE MAX, V1.52 (round 4)
+
+AULA's updater `MINI 60 HE MAX_V1.52.exe` is public (a copy sits in the GitHub project
+megablue/mini60he-max-reverse-engineering). Soul took the firmware out of it (read only, never run)
+and found every address the overlay needs in the image itself. Each one is the same kind of code
+as in V1.53, just at another place:
+
+| What | V1.53 (PRO) | V1.52 (MAX) |
+|---|---|---|
+| Main loop call that is changed | 0x13FEC `bl 0x6090` | 0x153FC `bl 0x6BCC` |
+| Millisecond counter | 0x20000480 | 0x200004A8 |
+| Held-keys table | 0x20003512 | 0x2000360E |
+| Key event: keycode / down / routine | 0x20000080 / 0x20000084 / 0x11CEC | 0x2000008C / 0x20000090 / 0x127E0 |
+| Default key table | 0x14AAC | 0x16B3E |
+| Empty flash for Soul's code | 0x17200 | 0x19000 |
+| Soul's RAM | 0x20007580 | 0x20007700 |
+
+The MAX image is 61 keys, wired only (USB 0C45:80A1). Its key numbers follow the same plan as the
+PRO (Left Shift 4, A 11, Space 53, Right Shift 108). Its USB descriptor is packed, so the image
+does not name the keyboard by itself; Soul HE knows the file by its SHA-256 and checks it against
+the keyboard's ID instead.
+
+How it was checked (no keyboard): the overlay is built once per recipe. The emulator runs it on AULA's
+real V1.52 bytes with AULA's own key event routine really running: a Quick Stop tap of D shows up in
+AULA's key report and leaves it again, and a Multi-tap of Left Shift sets and clears AULA's modifier
+bit. That test runs only on a PC that has the file (`SONIX_STOCK_MAX152=<file>`), because AULA's file
+is never part of Soul. The same behaviour checks as V1.53 also run on a stand-in image laid out like
+V1.52. Nobody has run it on a real MAX yet: the V1.53 recipe was used on a real board by OpenAula, this
+one was not.
 
 ## Checked here
 

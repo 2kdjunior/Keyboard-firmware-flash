@@ -46,7 +46,72 @@
      536901504
     ]
    },
-   "source": "cvanelteren/OpenAula docs/QMK_SHIM.md, docs/HE_ALGORITHM.md (overlay on this image run on hardware 2026-06-20)"
+   "stock": {
+    "timer": 536872064,
+    "held": 536884498,
+    "eventKey": 536871040,
+    "eventDown": 536871044,
+    "emit": 72940
+   },
+   "source": "cvanelteren/OpenAula docs/QMK_SHIM.md, docs/HE_ALGORITHM.md (overlay on this image run on hardware 2026-06-20)",
+   "overlay": {
+    "base": 94720,
+    "entry": 94784,
+    "size": 1320,
+    "sha256": "ee47335408ca3b274b45395716f480164e6b884d8fb0e5bdb5926b27b986b57d",
+    "blob": "U1hPVgEAKP///wAA//8AAP//AAD//wAA/wAAAP8AAAD/AAAA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH+1APBd+AJMD7ygR3C9AACRYAAAAwBCsgAggkII2wVJ2ghSGBB4ByITQBhBASMYQHBHwEYSNQAgELXv8xCEcrYHSxhwSx6ZQQZLybIZcAZLmEeE8xCIBUrTbwEz02cQvYAAACCEAAAg7RwBAIR1ACAQtQQAgHjAsv/3zP8BHgPRYHjAsv/32P8AIyNwEL1wtQQACHgNAMCy//e8/2N4AR4J0AArBNEBIWh4wLL/98T/ACMjcHC9ACv60Gh4wLL15/C1rEusTBtoibAieACTY3gbAhNDongSBBpD43gbBhNDpkqTQgDQmuAjeQErANCW4KNNpE8qaDsAukID0WpoAJmKQlXZKmiaQijRACYUI3NDnUqaGBJ4ACoG0JxKACGbGBh4wLL/94j/ATYELu7RACaXSvMAmhgSeAAqDNCVSpsYG3gAKwfQsx2bAOMYWHgAIcCy//dx/wE2BC7p0QAiFCATAAEAUUOITgEyjhkzcIpOjhkzcIlOiRkLcAQq8dGESodJE3ABIgpwhkkLcIZJCnCGSQtwhkkKcIZJC3CGSQpwAJqqYIVKK3PTZwCba2AvYACba2Are96yACsw0WN5Wwcv1QCaq2jTGvoi0gCTQijS4HnAsv/3Hv8AKCLQFCc4AHBDaUvAGAN4ACsB0P/3QP8BNgQu89EAJhg0MwAMM9sA61wAKwXQYkvwACEAwBj/9z7/ATYENAQu79EBIytzCbDwvQEjYnkaQAOSo3nasgE7AZKVKwHZKCMBkwAnFCR8Q1FL5BgjeAArENBjaACa0xoG1CN4ACsJ0CAA//cJ/wXg4HjAsv/31v4AKPLRQkm7HJsAWlxSsgAqANqh4LoAihhQekCyACgA2prgXVxQeoVCANGV4MgYhXgDLQDYkOCAeOcoANmM4NB6AygA2Ijg0nrnKgDZhOBYXMCy//er/sOyBJPCsgerGnAAKADQ8OAqS7oAmxhYesCy//ec/sOyBZPCsgerWnAAKATQY3oAKwHRAJsjYQAmA5sAKzLQI3gAKy/RoxkbegArK9AHq/JcACon0QEyckCbXAArItGzHJsA4xhbaACZyxpPKxrZEk27AOsYnRioegEhwLICk//3fP4BIyNwq3oBmtuyY3Aretuyo3ACm50ZK3rbsuNwAJubGGNgcxwBJgIrxdEEmyNyBZtjcijggAQAIAByAQBTWE9WgHUAIFNTWDGQdQAgkXUAIOB1ACDhdQAgmXUAIJh1ACDjdQAg6HUAIOt1ACDwdQAg83UAIPh1ACD7dQAghHUAIAAjY3IjcgE3BC8A0DbnAiIAJUNLWXkYMxFAApEBkwAmQEvsAOQYApuzQhjQPEmrHZsAWlxSsrJCEdvKGFB4AygN2VB45ygK2JB4ASgH2ZJ4CCoE2FhcwLL/9/z9BgAjeAArIdBjaACa0xod1KN4ACtJ0GN4Kk9aQlNB27JjcKsdmwD/GHh4YXjAssmy//f0/aN4ATvbsqNw+njTsjIqLtkyIwCamxhjYAAuGNDjeAArFdEjeAArEtEBIRlKqx2bANIY03ghcGFwkngBOopA0rKicDIrH9kyIwCamxhjYAGb9rIEMwE15nABkwQtl9G25iN6ACsA0ArnAJvjYAfnBSvP0gUjzecjeAArzdAgAAGZ//fd/cjnBSve0gUj3OfARgByAQDgdQAg"
+   }
+  },
+  {
+   "id": "aula-mini60hemax-v1.52",
+   "name": "AULA MINI 60 HE MAX, firmware V1.52",
+   "vid": 3141,
+   "pids": [
+    32929
+   ],
+   "sha256": "06a1a47432a6ca7ec060103378e2d984a46f9afa98f19fccd99219eaea4a88e0",
+   "size": 516096,
+   "sp": 536901368,
+   "reset": 517,
+   "cave": [
+    102400,
+    4096
+   ],
+   "hook": {
+    "at": 87036,
+    "stockTarget": 27596
+   },
+   "defaultMap": {
+    "at": 92990,
+    "len": 126,
+    "sanity": {
+     "4": 225,
+     "11": 4,
+     "53": 44,
+     "108": 229
+    }
+   },
+   "ram": {
+    "state": [
+     536901376,
+     536901888
+    ]
+   },
+   "stock": {
+    "timer": 536872104,
+    "held": 536884750,
+    "eventKey": 536871052,
+    "eventDown": 536871056,
+    "emit": 75744
+   },
+   "source": "Soul static analysis of the V1.52 image (r4); layout cross-checked with megablue/mini60he-max-reverse-engineering (MIT) README tables. Not run on hardware.",
+   "overlay": {
+    "base": 102400,
+    "entry": 102464,
+    "size": 1320,
+    "sha256": "898b3ee38667d59b2b9de76d6023f152867916b3ef71f44c529a7241ce0bc388",
+    "blob": "U1hPVgEAKP///wAA//8AAP//AAD//wAA/wAAAP8AAAD/AAAA/wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAH+1APBd+AJMD7ygR3C9AADNawAAAwBCsgAggkII2wVJ2ghSGBB4ByITQBhBASMYQHBHwEYONgAgELXv8xCEcrYHSxhwSx6ZQQZLybIZcAZLmEeE8xCIBUrTbwEz02cQvYwAACCQAAAg4ScBAAR3ACAQtQQAgHjAsv/3zP8BHgPRYHjAsv/32P8AIyNwEL1wtQQACHgNAMCy//e8/2N4AR4J0AArBNEBIWh4wLL/98T/ACMjcHC9ACv60Gh4wLL15/C1rEusTBtoibAieACTY3gbAhNDongSBBpD43gbBhNDpkqTQgDQmuAjeQErANCW4KNNpE8qaDsAukID0WpoAJmKQlXZKmiaQijRACYUI3NDnUqaGBJ4ACoG0JxKACGbGBh4wLL/94j/ATYELu7RACaXSvMAmhgSeAAqDNCVSpsYG3gAKwfQsx2bAOMYWHgAIcCy//dx/wE2BC7p0QAiFCATAAEAUUOITgEyjhkzcIpOjhkzcIlOiRkLcAQq8dGESodJE3ABIgpwhkkLcIZJCnCGSQtwhkkKcIZJC3CGSQpwAJqqYIVKK3PTZwCba2AvYACba2Are96yACsw0WN5Wwcv1QCaq2jTGvoi0gCTQijS4HnAsv/3Hv8AKCLQFCc4AHBDaUvAGAN4ACsB0P/3QP8BNgQu89EAJhg0MwAMM9sA61wAKwXQYkvwACEAwBj/9z7/ATYENAQu79EBIytzCbDwvQEjYnkaQAOSo3nasgE7AZKVKwHZKCMBkwAnFCR8Q1FL5BgjeAArENBjaACa0xoG1CN4ACsJ0CAA//cJ/wXg4HjAsv/31v4AKPLRQkm7HJsAWlxSsgAqANqh4LoAihhQekCyACgA2prgXVxQeoVCANGV4MgYhXgDLQDYkOCAeOcoANmM4NB6AygA2Ijg0nrnKgDZhOBYXMCy//er/sOyBJPCsgerGnAAKADQ8OAqS7oAmxhYesCy//ec/sOyBZPCsgerWnAAKATQY3oAKwHRAJsjYQAmA5sAKzLQI3gAKy/RoxkbegArK9AHq/JcACon0QEyckCbXAArItGzHJsA4xhbaACZyxpPKxrZEk27AOsYnRioegEhwLICk//3fP4BIyNwq3oBmtuyY3Aretuyo3ACm50ZK3rbsuNwAJubGGNgcxwBJgIrxdEEmyNyBZtjcijgqAQAIACQAQBTWE9WAHcAIFNTWDEQdwAgEXcAIGB3ACBhdwAgGXcAIBh3ACBjdwAgaHcAIGt3ACBwdwAgc3cAIHh3ACB7dwAgBHcAIAAjY3IjcgE3BC8A0DbnAiIAJUNLWXkYMxFAApEBkwAmQEvsAOQYApuzQhjQPEmrHZsAWlxSsrJCEdvKGFB4AygN2VB45ygK2JB4ASgH2ZJ4CCoE2FhcwLL/9/z9BgAjeAArIdBjaACa0xod1KN4ACtJ0GN4Kk9aQlNB27JjcKsdmwD/GHh4YXjAssmy//f0/aN4ATvbsqNw+njTsjIqLtkyIwCamxhjYAAuGNDjeAArFdEjeAArEtEBIRlKqx2bANIY03ghcGFwkngBOopA0rKicDIrH9kyIwCamxhjYAGb9rIEMwE15nABkwQtl9G25iN6ACsA0ArnAJvjYAfnBSvP0gUjzecjeAArzdAgAAGZ//fd/cjnBSve0gUj3OfARgCQAQBgdwAg"
+   }
   }
  ]
 }

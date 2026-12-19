@@ -52,8 +52,26 @@ const WCH_ISP = [
   { vendorId: 0x4348, productId: 0x55e0 },
   { vendorId: 0x1a86, productId: 0x55e0 },
 ];
+// Sonix SN34F280 keyboards (app/sonixui.mjs): the update channel is HID
+// interface 3 of the running keyboard; where the system gives that interface
+// no HID driver (Linux), the page falls back to WebUSB on the same device.
+// After a cut-off update the chip's own loader shows up as 0C45:7210.
+// Keep in step with SONIX_MODELS and LOADER in app/sonix.mjs
+// (app/tests/sonix_check.mjs checks it). Not DFU, so kept out of RECOVERY.
+const SONIX_USB = [
+  { vendorId: 0x0c45, productId: 0x7210 },   // the chip's loader (one interface)
+  { vendorId: 0x0c45, productId: 0x80a2 }, { vendorId: 0x0c45, productId: 0x80b2 },   // AULA MINI 60 HE PRO
+  { vendorId: 0x0c45, productId: 0x80a1 }, { vendorId: 0x0c45, productId: 0x8032 },   // AULA MINI 60 HE MAX / HE
+  { vendorId: 0x38a6, productId: 0x2729 }, { vendorId: 0x38a6, productId: 0x2742 },   // AULA F75 HE
+  { vendorId: 0x0c45, productId: 0x80b1 }, { vendorId: 0x0c45, productId: 0x8043 },   // AJAZZ AK820 / AK980 MAX HE (Sonix)
+  { vendorId: 0x0c45, productId: 0x8092 },   // Epomaker HE80
+  { vendorId: 0x0c45, productId: 0x80b5 },   // Langtu BOOM68
+  { vendorId: 0x0c45, productId: 0x80ac },   // Red Square Alumix 104 Yotei
+  { vendorId: 0x30fa, productId: 0x1440 },   // Fantech ATOM HE68
+];
 const isRecovery = (d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.productId === d.productId)
-  || WCH_ISP.some((r) => r.vendorId === d.vendorId && r.productId === d.productId);
+  || WCH_ISP.some((r) => r.vendorId === d.vendorId && r.productId === d.productId)
+  || SONIX_USB.some((r) => r.vendorId === d.vendorId && r.productId === d.productId);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },

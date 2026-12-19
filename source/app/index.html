@@ -1018,6 +1018,7 @@ import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
 import { FIRMWARE_V1 } from "./devices.mjs";
 import { createAt32UI } from "./at32ui.mjs";
+import { SOUL_CHIPS, soulChipOf } from "./soulchip.mjs";
 import { createPolling } from "./polling.mjs";
 import { createCaseFreeUI } from "./casefreeui.mjs";
 import { stockMarks } from "./casefree.mjs";
@@ -1971,13 +1972,14 @@ async function scan() {
     } else if (k.kind === "soul" && (BOARD.at32 || at32Kb) && (kb || at32Kb)) {
       const link = kb || at32Kb;
       const vendor = at32ui.info?.vendor || 0;
-      title = vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : "Soul AT32 (Artery chip, set up by the key finder)";
+      const sc = SOUL_CHIPS[soulChipOf(k.devices?.[0]?.productName)];   // Soul CH32V / HPM / M480 share the AT32 screens
+      title = vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : `${sc.name} (${sc.chip.split(" ")[0]} chip, set up by the key finder)`;
       noPrimary = true;
       state = BOARD.at32 ? `Soul AT32 is on it, set up for "${BOARD.name}" by the key finder. Its settings are in the pages on the left.`
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
       if (vendor) actions.push(...cfui.soulActions(link, vendor));
-      else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link)]);
+      else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link, k.devices?.[0]?.productName)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {
       const stockFile = loadStockFile(BOARD.stockPid);
       const maker = KEYBOARDS.find((x) => x.pid === BOARD.stockPid)?.brand || "MadLions";

@@ -62,7 +62,50 @@ RECIPES = [
         "defaultMap": {"at": 0x14AAC, "len": 126,
                        "sanity": {"4": 0xE1, "11": 0x04, "53": 0x2C, "108": 0xE5}},
         "ram": {"state": [0x20007580, 0x20007780]},
+        # stock RAM / code the overlay uses (fw/overlay/sonix/sonix_overlay.c)
+        "stock": {"timer": 0x20000480, "held": 0x20003512, "eventKey": 0x20000080,
+                  "eventDown": 0x20000084, "emit": 0x00011CEC},
         "source": "cvanelteren/OpenAula docs/QMK_SHIM.md, docs/HE_ALGORITHM.md (overlay on this image run on hardware 2026-06-20)",
+    },
+    {
+        # AULA's updater "MINI 60 HE MAX_V1.52.exe" (2,386,384 bytes, SHA-256
+        # 958a3995...12d6, public copy in megablue/mini60he-max-reverse-engineering
+        # bin/, MIT for the analysis, the vendor file itself not covered): RCDATA
+        # 4000 is this image. Addresses found by Soul from the image itself (r4,
+        # 2026-12-19), each one the same code shape as v1.53:
+        #  - main loop 0x153FC: bl 0x6BCC; bl 0x192C; b 0x153FC (v1.53: 0x13FEC)
+        #  - SysTick 0x10BA8 -> 0x3FE8 adds the tick step (byte 0x200004A4) to the
+        #    u32 at 0x200004A8; 0x3F08 is timer_read() = [0x200004A8]; reload
+        #    = clock / (1000 / step), so it counts milliseconds
+        #  - key route 0x5D28 (v1.53 0x5218): key index [0x200000F4+9],
+        #    idx2slot 0x16A96, default map 0x16B3E (= idx2slot + 0xA8 as in v1.53),
+        #    type-0 path 0x5E80: on press writes the keycode to 0x2000008C, 1 to
+        #    0x20000090 and sets bit idx&7 of byte idx>>3 at 0x2000360E; on
+        #    release clears them (v1.53: 0x539C/0x53BE, 0x20003512)
+        #  - event builder 0x127E0 (v1.53 0x11CEC): base 0x20000088, keycode
+        #    [base+4] = 0x2000008C, down [base+8] = 0x20000090, modifiers
+        #    0xE0-0xE7 to [base+0x56], keys to the 6-key list and NKRO bitmap
+        #  - startup: RW 0x20000000+0x1330, zero-init 0x20001330+0x63C8 ends at
+        #    the initial SP 0x200076F8 (the stack is the top of it), so RAM from
+        #    0x20007700 is unused by the stock firmware
+        #  - the image ends at 0x185E8 (scatter table 0x17F94); no code loads an
+        #    address in 0x18600-0x7DFFF, so 0x19000-0x19FFF is free flash
+        # The default key table has the same index plan as v1.53 (LShift 4, A 11,
+        # Space 53, RShift 108). 61 keys, wired only (0C45:80A1 in its descriptor).
+        "id": "aula-mini60hemax-v1.52",
+        "name": "AULA MINI 60 HE MAX, firmware V1.52",
+        "vid": 0x0C45, "pids": [0x80A1],
+        "sha256": "06a1a47432a6ca7ec060103378e2d984a46f9afa98f19fccd99219eaea4a88e0",
+        "size": IMAGE_SIZE,
+        "sp": 0x200076F8, "reset": 0x00000205,
+        "cave": [0x19000, 0x1000],
+        "hook": {"at": 0x153FC, "stockTarget": 0x6BCC},
+        "defaultMap": {"at": 0x16B3E, "len": 126,
+                       "sanity": {"4": 0xE1, "11": 0x04, "53": 0x2C, "108": 0xE5}},
+        "ram": {"state": [0x20007700, 0x20007900]},
+        "stock": {"timer": 0x200004A8, "held": 0x2000360E, "eventKey": 0x2000008C,
+                  "eventDown": 0x20000090, "emit": 0x000127E0},
+        "source": "Soul static analysis of the V1.52 image (r4); layout cross-checked with megablue/mini60he-max-reverse-engineering (MIT) README tables. Not run on hardware.",
     },
 ]
 
@@ -200,14 +243,28 @@ def tool(name: str) -> str:
     return p
 
 
-def build(out_json: Path = OUT_JSON, recipe: dict = RECIPES[0]) -> dict:
+def build_one(recipe: dict) -> dict:
+    """Compile the overlay for one recipe: its cave, its stock call, its stock
+    RAM addresses. Returns {base, entry, size, sha256, blob(bytes)}."""
     gcc, objcopy, nm, size = (tool(f"arm-none-eabi-{t}") for t in ("gcc", "objcopy", "nm", "size"))
+    cave, cave_len = recipe["cave"]
+    st = recipe["stock"]
+    ld_text = (SRC / "sonix_overlay.ld").read_text()
+    stock_ld = "ORIGIN = 0x00017200, LENGTH = 0x00001000"
+    if ld_text.count(stock_ld) != 1:
+        raise SystemExit("sonix_overlay.ld: the CAVE line is not where the builder expects it")
+    ld_text = ld_text.replace(stock_ld, f"ORIGIN = 0x{cave:08X}, LENGTH = 0x{cave_len:08X}")
+    defs = [f"-DSX_TIMER_ADDR=0x{st['timer']:08X}u", f"-DSX_HELD_ADDR=0x{st['held']:08X}u",
+            f"-DSX_EVKEY_ADDR=0x{st['eventKey']:08X}u", f"-DSX_EVDOWN_ADDR=0x{st['eventDown']:08X}u",
+            f"-DSX_EMIT_ADDR=0x{st['emit']:08X}u", f"-DSX_STATE_ADDR=0x{recipe['ram']['state'][0]:08X}u",
+            f"-DSX_STOCK_CALL=0x{recipe['hook']['stockTarget']:08X}"]
     with tempfile.TemporaryDirectory() as td:
-        elf, blob = Path(td) / "o.elf", Path(td) / "o.bin"
+        elf, blob, lds = Path(td) / "o.elf", Path(td) / "o.bin", Path(td) / "o.ld"
+        lds.write_text(ld_text)
         subprocess.run([gcc, "-mcpu=cortex-m0", "-mthumb", "-Os", "-Wall", "-Wextra", "-Werror",
                         "-ffreestanding", "-fno-builtin", "-nostdlib", "-ffunction-sections",
                         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
-                        "-Wl,--gc-sections", "-T", SRC / "sonix_overlay.ld",
+                        "-Wl,--gc-sections", *defs, "-T", lds,
                         SRC / "sonix_hook.S", SRC / "sonix_overlay.c", "-o", elf], check=True)
         sec = subprocess.run([size, "-A", elf], check=True, capture_output=True, text=True).stdout
         for line in sec.splitlines():
@@ -221,18 +278,39 @@ def build(out_json: Path = OUT_JSON, recipe: dict = RECIPES[0]) -> dict:
                 syms[p[2]] = int(p[0], 16)
         subprocess.run([objcopy, "-O", "binary", "-j", ".text", elf, blob], check=True)
         data = blob.read_bytes()
-    cave, cave_len = recipe["cave"]
     if syms["sx_cfg"] != cave:
         raise SystemExit("settings block is not at the start of the cave")
     if len(data) > cave_len:
         raise SystemExit(f"overlay too large: {len(data)} > {cave_len}")
+    # the stock call and the event builder this blob reaches must be the recipe's
+    for what, addr in (("stock main-loop call", recipe["hook"]["stockTarget"]), ("event builder", st["emit"])):
+        if struct.pack("<I", addr | 1) not in data:
+            raise SystemExit(f"{recipe['id']}: the {what} 0x{addr:X} is not in the built overlay")
+    lo, hi = recipe["ram"]["state"]
+    if not (RAM_START <= lo < hi <= RAM_END and hi - lo >= 0x200):
+        raise SystemExit(f"{recipe['id']}: overlay RAM {lo:#x}-{hi:#x} is not 0x200 bytes inside RAM")
+    return {"base": cave, "entry": syms["sx_tick_entry"] & ~1, "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(), "bytes": data}
+
+
+def build(out_json: Path = OUT_JSON, recipes=None) -> dict:
+    """One overlay build per recipe. The top-level blob is the first recipe's
+    (MINI 60 HE PRO v1.53), kept where older readers look for it; each recipe
+    in the file carries its own build under "overlay"."""
+    recipes = recipes or RECIPES
+    built = [build_one(r) for r in recipes]
+    first = built[0]
+    out_recipes = []
+    for r, b in zip(recipes, built):
+        out_recipes.append({**r, "overlay": {"base": b["base"], "entry": b["entry"], "size": b["size"],
+                                             "sha256": b["sha256"], "blob": base64.b64encode(b["bytes"]).decode()}})
     out = {
         "format": "soul-sonix-overlay", "version": OVERLAY_VERSION,
         "licence": "GPL-3.0-or-later",
-        "base": cave, "entry": syms["sx_tick_entry"] & ~1, "cfgOffset": 0, "cfgSize": CFG_SIZE,
-        "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-        "blob": base64.b64encode(data).decode(),
-        "recipes": RECIPES,
+        "base": first["base"], "entry": first["entry"], "cfgOffset": 0, "cfgSize": CFG_SIZE,
+        "size": first["size"], "sha256": first["sha256"],
+        "blob": base64.b64encode(first["bytes"]).decode(),
+        "recipes": out_recipes,
     }
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(out, indent=1) + "\n")
@@ -244,7 +322,22 @@ def load_overlay(path: Path = OUT_JSON) -> dict:
     o["bytes"] = base64.b64decode(o["blob"])
     if hashlib.sha256(o["bytes"]).hexdigest() != o["sha256"]:
         raise Refused("overlay file is damaged")
+    for r in o.get("recipes", []):
+        if "overlay" in r:
+            r["overlay"]["bytes"] = base64.b64decode(r["overlay"]["blob"])
+            if hashlib.sha256(r["overlay"]["bytes"]).hexdigest() != r["overlay"]["sha256"]:
+                raise Refused(f"overlay file is damaged ({r['id']})")
     return o
+
+
+def overlay_for(ov: dict, r: dict) -> dict:
+    """The build that belongs to recipe r (its own cave and addresses). A recipe
+    without its own build (older files, test stand-ins) uses the top-level one."""
+    b = r.get("overlay")
+    if not b:
+        return ov
+    return {**ov, "base": b["base"], "entry": b["entry"], "size": b["size"], "sha256": b["sha256"],
+            "bytes": b.get("bytes") or base64.b64decode(b["blob"])}
 
 
 # ---- patch / check ------------------------------------------------------------------
@@ -256,6 +349,7 @@ def patch(stock: bytes, ov: dict, cfg_args: dict, recipes=None) -> tuple[bytes, 
                       f"(SHA-256 {info['sha256'][:16]}...). Each firmware version needs its own recipe.")
     if (info["sp"], info["reset"]) != (r["sp"], r["reset"]):
         raise Refused("vector table differs from the recipe")
+    ov = overlay_for(ov, r)
     cave, cave_len = r["cave"]
     if ov["base"] != cave or ov["size"] > cave_len:
         raise Refused("overlay was built for another place in flash")
@@ -278,6 +372,7 @@ def patch(stock: bytes, ov: dict, cfg_args: dict, recipes=None) -> tuple[bytes, 
 
 def check_patched(stock: bytes, img: bytes, ov: dict, r: dict) -> dict:
     """Prove the patched image is the stock image plus the overlay, nothing else."""
+    ov = overlay_for(ov, r)
     s = check_image(stock, "stock file")
     p = check_image(img, "patched image")
     cave = r["cave"][0]

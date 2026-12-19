@@ -56,7 +56,14 @@ for (const r of SONIX_ROWS) for (const p of r.pids) {
   const d = identify(r.vid, p);
   ok(d && d.status === r.status && d.sonix && d.note === r.note, `Sonix ${hex(r.vid)}:${hex(p)}: ${r.status}`);
 }
-ok(SONIX_ROWS.filter((r) => r.status === "beta").flatMap((r) => r.pids).join() === [0x80a2, 0x80b2].join(), "Sonix beta only on 0C45:80A2 / 80B2");
+{
+  // beta only where a verified recipe (with its own overlay build) names the ID
+  const ov = JSON.parse(fs.readFileSync(new URL("../firmware/sonix/soul-sonix-overlay.json", import.meta.url), "utf8"));
+  const withRecipe = new Set(ov.recipes.filter((r) => r.overlay && r.overlay.blob).flatMap((r) => r.pids.map((p) => `${r.vid}:${p}`)));
+  const beta = SONIX_ROWS.filter((r) => r.status === "beta").flatMap((r) => r.pids.map((p) => `${r.vid}:${p}`));
+  ok(beta.length && beta.every((k) => withRecipe.has(k)), `Sonix beta only on IDs with a recipe (${beta.length} IDs: 80A2, 80B2, 80A1)`);
+  ok(beta.sort().join() === [0x80a2, 0x80b2, 0x80a1].map((p) => `${0x0c45}:${p}`).sort().join(), "Sonix beta IDs are exactly 0C45:80A2 / 80B2 / 80A1");
+}
 
 // 5. routes_oddchips: rows with a USB ID are listed and never an install
 for (const r of ROUTES_ODDCHIPS) {

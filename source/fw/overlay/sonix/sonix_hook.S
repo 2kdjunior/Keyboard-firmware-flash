@@ -17,7 +17,10 @@
 .syntax unified
 .thumb
 
-.equ STOCK_MAIN_LOOP_CALL, 0x00006090   /* patched in by the builder check */
+#ifndef SX_STOCK_CALL
+#define SX_STOCK_CALL 0x00006090   /* v1.53; the builder passes each recipe's own */
+#endif
+.equ STOCK_MAIN_LOOP_CALL, SX_STOCK_CALL
 
 .section .text.sx_tick_entry, "ax", %progbits
 .global sx_tick_entry

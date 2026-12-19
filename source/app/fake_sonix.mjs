@@ -149,19 +149,23 @@ export class FakeSonix {
 // A made-up image laid out like the real MINI 60 HE PRO v1.53 at the places
 // the recipe uses (vector table, end mark, key table, main-loop call, empty
 // cave), with an optional USB device descriptor naming vid:pid.
-export function makeStandin({ vid = 0x0c45, pid = 0x80a2, descriptor = true, seed = 7 } = {}) {
+// `recipe` (a recipe from soul-sonix-overlay.json) lays it out at that
+// recipe's places instead (e.g. MINI 60 HE MAX V1.52).
+export function makeStandin({ vid = 0x0c45, pid = 0x80a2, descriptor = true, seed = 7, recipe = null } = {}) {
   const b = new Uint8Array(IMAGE_SIZE);
   const w32 = (o, v) => { b[o] = v & 0xff; b[o + 1] = (v >> 8) & 0xff; b[o + 2] = (v >> 16) & 0xff; b[o + 3] = (v >>> 24) & 0xff; };
-  w32(0, 0x20007570); w32(4, 0x00000205);
+  const sp = recipe ? recipe.sp : 0x20007570, mapAt = recipe ? recipe.defaultMap.at : 0x14aac;
+  const hookAt = recipe ? recipe.hook.at : 0x13fec, hookTo = recipe ? recipe.hook.stockTarget : 0x6090;
+  w32(0, sp); w32(4, 0x00000205);
   let x = seed;
   for (let o = 0x300; o < 0x13000; o += 7) { x = (x * 1103515245 + 12345) >>> 0; b[o] = x >>> 24; }
   b.set(FOOTER, FOOTER_AT);
   // key table (made-up places)
   const IDX = { a: 11, d: 27, w: 20, s: 19, esc: 2, f: 35, lshift: 4, space: 53, rshift: 108 };
   const KC = { a: 0x04, d: 0x07, w: 0x1a, s: 0x16, esc: 0x29, f: 0x09, lshift: 0xe1, space: 0x2c, rshift: 0xe5 };
-  for (const k in IDX) b[0x14aac + IDX[k]] = KC[k];
-  // main loop `bl 0x6090` at 0x13FEC
-  b.set(encodeBL(0x13fec, 0x6090), 0x13fec);
+  for (const k in IDX) b[mapAt + IDX[k]] = KC[k];
+  // main loop `bl 0x6090` at 0x13FEC (or the recipe's own)
+  b.set(encodeBL(hookAt, hookTo), hookAt);
   if (descriptor) b.set([0x12, 0x01, 0x00, 0x02, 0, 0, 0, 0x40, vid & 0xff, vid >> 8, pid & 0xff, pid >> 8, 0x00, 0x01, 1, 2, 0, 1], 0x15000);
   return b;
 }

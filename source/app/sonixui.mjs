@@ -83,12 +83,18 @@ async function keepStock(dev) {
   if (!f) return;
   const c = stockFromFile(f.bytes);
   if (!c.ok) throw new Error(c.errors[0]);
-  const fit = imageFits(c, dev.vid, dev.pid);
+  let fit = imageFits(c, dev.vid, dev.pid);
   if (fit === "no") throw new Error(`This stock file is for ${c.ids.map((x) => `${hex4(x.vid)}:${hex4(x.pid)}`).join(", ")}, not this keyboard (${hex4(dev.vid)}:${hex4(dev.pid)}). Nothing was kept.`);
-  if (fit === "unknown" && !window.confirm("This file does not say which keyboard it is for. Is it the maker's file for exactly this keyboard and this version?")) return;
   const ov = await getOverlay();
   const r = ov ? await findRecipe(c.bytes, ov) : { sha256: "", recipe: null };
-  const rec = { model: dev.model?.name || "", vid: dev.vid, pid: dev.pid, sha256: r.sha256, confirmed: fit === "unknown", b64: b64(c.bytes) };
+  // A file Soul knows byte for byte (a recipe) says which keyboard it is for,
+  // even when its USB descriptor is packed (MINI 60 HE MAX V1.52).
+  if (fit === "unknown" && r.recipe) {
+    if (r.recipe.vid !== dev.vid || !r.recipe.pids.includes(dev.pid)) throw new Error(`This stock file is ${r.recipe.name}, not this keyboard (${hex4(dev.vid)}:${hex4(dev.pid)}). Nothing was kept.`);
+    fit = "recipe";
+  }
+  if (fit === "unknown" && !window.confirm("This file does not say which keyboard it is for. Is it the maker's file for exactly this keyboard and this version?")) return;
+  const rec = { model: dev.model?.name || "", vid: dev.vid, pid: dev.pid, sha256: r.sha256, confirmed: fit === "unknown" || fit === "recipe", b64: b64(c.bytes) };
   try { localStorage.setItem(KEY, JSON.stringify(rec)); } catch { throw new Error("This PC's browser storage is full; the stock file was not kept."); }
   let where = "";
   const dk = desktop();
