@@ -96,6 +96,9 @@ label and the device id. `ryBootPlan()` works out what the maker's tool would se
 file, as a dry run. It was checked against the public tool on the public CK75SE image:
 3694 pieces, sum 0x017090CB, the same result. Soul HE never sends it.
 
+**Round 4:** a Soul CH58x build (point 1) and point 3 now exist, checked in an emulator
+only and not offered. See `docs/CH58X.md`.
+
 ## 3. SteelSeries Apex Pro TKL 2023 / Gen 3 / 2024 / Mini
 
 What is known (steelseriesgg-rs, fwupd):

@@ -24,6 +24,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/NUVOTON.md` | Nuvoton M484 keyboards (Witmod boards: IROK ND75 HE and others): Soul M480 build, ISP loader; research |
 | `docs/SONIX.md` | Sonix SN34F280 keyboards (AULA MINI 60 HE and others): Soul features on the stock firmware, case shut (beta for the MINI 60 HE PRO V1.53) |
 | `docs/BYTECH.md` | research: Bytech "BY" boards (AULA HERO HE, FURYCUBE, RK68 HE), learning the update from one USB recording |
+| `docs/CH58X.md` | research: RongYuan RY6602 (WCH CH584) boards, Soul CH58x through RongYuan's own boot; checked in an emulator, untested on hardware |
 | `docs/ODD-CHIPS.md` | the keyboards Soul HE can't take yet (YiChip, RongYuan RY6602 = WCH CH584M, SteelSeries, UF2 boards) and why |
 | `docs/OTHER-BRANDS.md` | every other brand: chip, route and what the program says about it |
 | `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |

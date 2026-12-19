@@ -662,6 +662,10 @@ def main() -> None:
                 f"-I{FW / 'hardware' / driver}"]
         defs = ["-DF_CPU=192000000L"]
         sdk_srcs += [FW / "hardware" / driver / "dcd_m480_hsusbd.c"]
+    elif driver == "ch58x":
+        # WCH CH584 / CH585 behind RongYuan's boot (docs/CH58X.md): no
+        # vendor SDK, see ch58x_setup
+        defs = ch58x_setup(kb_json)
     else:
         sys.exit(f"unknown driver {driver}")
 
@@ -698,6 +702,8 @@ def main() -> None:
     link += [f for f in flags if f.startswith("-Wl,")]
     if driver == "ch32v30x":
         link += ch32v_link(kb_json)
+    if driver == "ch58x":
+        link += ch58x_link(kb_json)
     if ld.name.startswith("at32f405-soul"):
         # Soul AT32 key finder builds keep the universal finder's SOULWIRE
         # page right after the wiring block page; fixed boards have none
@@ -716,6 +722,8 @@ def main() -> None:
         finish_bytech_image(elf, raw, soul["bytech"], kb)
     if soul.get("ch32v"):
         finish_ch32v_image(elf, raw, soul["ch32v"], kb)
+    if driver == "ch58x":
+        finish_ch58x_image(elf, raw, ch58x_cfg(kb_json), kb)
     if soul.get("wooting"):
         finish_wooting_image(elf, raw, soul["wooting"], kb)
         if not soul.get("pins_verified"):
@@ -822,6 +830,93 @@ def finish_ch32v_image(elf: Path, raw: Path, cfg: dict, kb: str) -> None:
           f"RAM {ram_kb} KB, crc32 {crc:#010x})")
     if not cfg["offer"]:
         print("RESEARCH BUILD: not offered to owners (the maker's bootloader is not known well enough). See docs/CH32V.md.")
+
+
+# --- WCH CH584 / CH585 behind RongYuan's boot (docs/CH58X.md) -------------
+
+CH58X_APP = 0x5000
+CH58X_APP_END = 0x60000
+
+
+def ch58x_cfg(kb_json: dict) -> dict:
+    """keyboard.json _soul.ch58x: ram_kb (96 for CH584, 128 for CH585),
+    label (the 16-byte chip label RongYuan's boot checks at 0x5300),
+    offer (false while the route is research)."""
+    c = dict(kb_json.get("_soul", {}).get("ch58x") or {})
+    c.setdefault("ram_kb", 96)
+    c.setdefault("label", "CH584M 1KKB 1M  ")
+    c.setdefault("offer", False)
+    assert len(c["label"]) == 16 and c["label"].isascii(), "ch58x label must be 16 ASCII characters"
+    return c
+
+
+def ch58x_setup(kb_json: dict) -> list[str]:
+    c = ch58x_cfg(kb_json)
+    flags = 0x02 | (0x04 if c["offer"] else 0)
+    label = c["label"].replace("\\", "\\\\").replace('"', '\\"')
+    return ["-DF_CPU=62400000L", "-DCFG_TUD_WCH_USBIP_USBFS=1", f"-DCH58X_IMAGE_FLAGS={flags:#x}",
+            f'-DCH58X_LABEL="{label}"']
+
+
+def ch58x_link(kb_json: dict) -> list[str]:
+    c = ch58x_cfg(kb_json)
+    return [f"-Wl,--defsym,RAM_SIZE={int(c['ram_kb']) * 1024}", "-nostartfiles"]
+
+
+def finish_ch58x_image(elf: Path, raw: Path, cfg: dict, kb: str) -> None:
+    """Check the image against the RongYuan boot's layout (docs/CH58X.md,
+    "Image layout") and fill in its info block (size, CRC); write <kb>.bin
+    and <kb>.json for the PC side (app/ry6602.mjs)."""
+    import hashlib
+    import struct
+    import zlib
+    syms = symbols(elf)
+    img = bytearray(raw.read_bytes())
+    img += b"\xff" * (-len(img) % 4)
+    assert syms["_ch58x_vectors"][0] == CH58X_APP, "vector table not at 0x5000"
+    ins = struct.unpack_from("<I", img, 0)[0]
+    assert ins & 0xFFF == 0x06F, f"image does not start with a jump ({ins:#010x})"
+    imm = (((ins >> 31) & 1) << 20) | (((ins >> 12) & 0xFF) << 12) | (((ins >> 20) & 1) << 11) | (((ins >> 21) & 0x3FF) << 1)
+    if imm & (1 << 20):
+        imm -= 1 << 21
+    assert CH58X_APP + imm == syms["_ch58x_reset"][0], "entry 0 does not jump to the reset code"
+    assert syms["_ch58x_vector_base"][0] == CH58X_APP + 4, "vector table not at 0x5004"
+    assert struct.unpack_from("<I", img, 0x14)[0] == 0xF3F9BDA9, "WCH's word not at image offset 0x14"
+    info_at, label_at = 0x1A0, 0x300
+    assert syms["ch58x_image"][0] == CH58X_APP + info_at, "image info block not at offset 0x1A0"
+    assert img[info_at:info_at + 8] == b"SOULCH58", "image info block missing"
+    assert syms["ch58x_label"][0] == CH58X_APP + label_at, "chip label not at 0x5300"
+    assert img[label_at:label_at + 16] == cfg["label"].encode(), "chip label differs from keyboard.json"
+    own = syms["_ch58x_own_flash"][0]
+    end = CH58X_APP + len(img)
+    assert end <= own, f"image ends at {end:#x}, past the first Soul page {own:#x}"
+    assert syms["_ch58x_app_end"][0] <= end, "image shorter than the linker says"
+    # Nothing that could touch the boot, the flash lock bits or the chip's
+    # configuration: no ROM ISP entry, no status-register write, no
+    # option / mass erase code
+    bad = [n for n in syms if re.search(r"(?i)(option_?byte|mass_?erase|erase_?all|readout|rdp|write_?status|"
+                                         r"reboot_?to_?bootloader|lock_?flash|cfg_?info_?write)", n)]
+    assert not bad, f"chip-configuration code linked in: {bad}"
+    ram_kb = syms["_ch58x_ram_kb"][0]
+    struct.pack_into("<BBHIIII", img, info_at + 8, 1, struct.unpack_from("<B", img, info_at + 9)[0],
+                     ram_kb, CH58X_APP, len(img), 0, own)
+    crc = zlib.crc32(bytes(img)) & 0xFFFFFFFF
+    struct.pack_into("<I", img, info_at + 20, crc)
+    raw.write_bytes(bytes(img))
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    settings_end = struct.unpack_from("<I", img, info_at + 28)[0]
+    assert settings_end == CH58X_APP_END, "settings must end where the boot's area ends"
+    info = {"file": named.name, "chip": "ch58x", "app_origin": f"{CH58X_APP:#x}",
+            "flash_address": f"{CH58X_APP:#x}", "size": len(img), "max_size": own - CH58X_APP,
+            "ram_kb": ram_kb, "label": cfg["label"], "soul_pages": f"{own:#x}..{settings_end:#x}",
+            "crc32": f"{crc:#010x}", "sha256": hashlib.sha256(img).hexdigest(),
+            "offer": bool(cfg["offer"]), "route": "rongyuan-boot"}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"ch58x image: {named} ({len(img)} bytes at {CH58X_APP:#x}, limit {own - CH58X_APP} bytes, "
+          f"RAM {ram_kb} KB, crc32 {crc:#010x})")
+    if not cfg["offer"]:
+        print("RESEARCH BUILD: not offered to owners (untested on a keyboard). See docs/CH58X.md.")
 
 
 if __name__ == "__main__":

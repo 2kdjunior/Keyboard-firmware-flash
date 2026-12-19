@@ -195,7 +195,7 @@ const MCHOSE_RISCV_NOTE = "A WCH RISC-V chip (by MCHOSE's own update file), with
 const NORDIC_NOTE = "Not possible: a Nordic radio chip runs this keyboard, and Soul doesn't run on Nordic chips. Its updates are most likely locked by the maker too.";
 const WCH_V30X_NOTE = "A WCH RISC-V chip, most likely a CH32V30x (by its stock firmware file). " + CH32V_ROUTE;
 const NUPHY_RISCV_NOTE = WCH_V30X_NOTE + " NuPhy's own files start after its bootloader, so they can't be that whole-chip copy.";
-const RY_CH58X_NOTE = "Not yet: a WCH CH58x chip with RongYuan's name printed on it. RongYuan's updater takes any program with the right chip label, so a way with the case shut is possible later, but Soul needs a port to this chip first. The stock file has to be kept first: the chip can't be read back.";
+const RY_CH58X_NOTE = "Not yet: a WCH CH58x chip with RongYuan's name printed on it. RongYuan's updater takes any program with the right chip label, so a way with the case shut is possible later. The port to this chip (Soul CH58x, for the CH584 \"RY6602\" boards) is built but has only been checked in an emulator, never on a keyboard, so it is not offered yet. The stock file has to be kept first: the chip can't be read back. The \"ry6609\" boards (8000 Hz) most likely need the CH585's high-speed USB, which Soul CH58x doesn't have yet.";
 export const OTHER_BOARDS = [
   // Wooting (research/any-keyboard-2026-12-16/wooting.md): normal PID = base
   // + mode 0-2, update mode = base | 0x0F. The 80HE install is app/wooting.mjs.
@@ -216,6 +216,8 @@ export const OTHER_BOARDS = [
   // "RY6602" is a WCH CH584M with RongYuan's name on it; "ry6609" most likely a CH585 [guess]
   // (round 3 oddchips, docs/ODD-CHIPS.md, app/routes_oddchips.mjs)
   { vid: 0x3151, pids: [0x504c, 0x5056], name: "RongYuan Hall effect keyboard on a WCH chip (Attack Shark K86 HE, R86 / R96 Ultra, X87 Ultra, M86, X83 Pro, ...)", chip: "WCH CH584M (marked RY6602), or ry6609 (most likely WCH CH585)", status: "later", note: RY_CH58X_NOTE },
+  // RongYuan's boot on those boards (tapir/epomaker-th80-v2-patches re/FINDINGS.md; app/ry6602.mjs, research only)
+  { vid: 0x3151, pids: [0x5057], updater: true, name: "RongYuan WCH-chip keyboard in update mode (\"USB Keyboard Boot\")", chip: "WCH CH584M (marked RY6602), or ry6609 (most likely WCH CH585)", status: "research", note: "RongYuan's own boot on its WCH-chip boards. Its program was erased when it went into update mode: the maker's driver (with the stock firmware) finishes it. Soul CH58x through this boot is research only (checked in an emulator, never on a keyboard), so this program sends nothing to it. " + RY_CH58X_NOTE },
   { vid: 0x3151, pids: null, name: "RongYuan keyboard (not a model this program knows)", status: "no", note: "Many brands use RongYuan boards. Press Save keyboard info: the file has what is needed to look into it." },
   { vid: 0x39ab, pids: [0x9016], name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X68 HE V2, X68 MAX, X83 HE, Womier M68 HE Pro)", chip: RY_CHIP, status: "recovery", ryCheck: true, note: RY_NEWID_NOTE },
   { vid: 0x39ab, pids: [0x9007, 0x9008], name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X83 Pro / Air / Ultra, ...)", chip: "Artery AT32F405, or a WCH CH584M (marked RY6602) / ry6609 (the model number tells)", status: "recovery", ryCheck: true, note: RY_NEWID_NOTE },
