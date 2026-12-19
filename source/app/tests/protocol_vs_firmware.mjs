@@ -132,4 +132,22 @@ else {
   const ks = await kb.keyStats();
   ok(ks.length === 68 && ks.every((k) => k.rest <= 4095 && k.bottom <= 4095 && k.deepest <= 255), "key stats: 68 keys (0xD6)");
 }
+// 2.10 tools (proto210.mjs): event log, traces, Tournament mode per profile,
+// the profile switch answer (skipped on firmware without the event log)
+const P10 = await import("../proto210.mjs");
+if (!(await P10.hasEvents(kb))) console.log("skip 2.10 tool checks: no event log in this firmware");
+else {
+  const head0 = (await P10.readEvents(kb, 0xffff)).head;
+  const all = await P10.readNewEvents(kb, (head0 + 1) & 0xffff);
+  ok(all.events.some((e) => e.why === P10.WHY.MARK && e.key === 5), "event log: the misclick mark on key 6 is there (0xB4)");
+  ok((await P10.readTraces(kb)).length === 0, "traces: none, no key was pressed (0xB6)");
+  ok(JSON.stringify(await P10.setTournamentProfiles(kb, 2)) === '{"bits":2,"on":false,"flags":0}', "Tournament mode in profile 2 (0xD5 sub-op 3)");
+  const sw = await P10.setProfileWait(kb, 1);
+  ok(sw.profile === 1 && !sw.pending && (await P10.tournamentProfiles(kb)).on, "to profile 2 with no key down: at once, Tournament mode on there");
+  ok((await P10.setProfileWait(kb, 0)).profile === 0 && !(await P10.tournamentProfiles(kb)).on, "back to profile 1: off");
+  await P10.setTournamentProfiles(kb, 0);
+  await P10.clearEvents(kb);
+  const after = await P10.readEvents(kb, head0);
+  ok(after.events.length === 0 && after.size === 256, "event log cleared; it keeps 256");
+}
 py.stdin.end();

@@ -5,6 +5,7 @@ import { CMD, FLAG, SOCD } from "./protocol.mjs";
 import { BOARD } from "./board.js";
 import { parseBlock } from "./boardpatch.mjs";
 import { rateFromOptions } from "./polling.mjs";
+import { fake210 } from "./fake210.mjs";
 
 // opts.block: a filled-in Soul V1 board block -> a pretend keyboard running
 // the Soul V1 firmware for that board (INFO says so, 0xCE hands the block back)
@@ -46,6 +47,9 @@ export function fakeKeyboard(opts = {}) {
     t0: Date.now(),
   };
   const now = () => Date.now() - st.t0;
+  // 2.10 tools (fake210.mjs): event log, traces, Tournament per profile, USB
+  // link; opts.fw "2.09" -> without them
+  const fx = v209 && opts.fw !== "2.09" ? fake210({ N, P, now, st }) : null;
   // Same rules as the firmware: a key is in one pair at most; 32 slots
   const setSocd = (p, a, b, mode, replace) => {
     if (p >= P || a >= N || b >= N || a === b || mode > 5) return [4, [255, 255]];
@@ -344,6 +348,7 @@ export function fakeKeyboard(opts = {}) {
         break;
       }
       case CMD.TOURNAMENT:
+        if (fx) { if (!fx.tournament(out, r)) return refuse(); break; }
         if (out[1] > 1 || (out[1] === 1 && out[2] > (v208 ? 3 : 1))) return refuse();
         if (out[1] === 1) st.tournament = out[2];
         r[1] = st.tournament;
@@ -360,6 +365,7 @@ export function fakeKeyboard(opts = {}) {
         st.learned[k] = { ...l, speed: Math.min(12, l.speed + 1), firm: Math.min(80, l.firm + 4) };
         st.misclicks[k]++;
         if (out[1] === 255) st.lastEarly = 255;
+        fx?.mark(k, st.learned[k].speed);
         r[1] = k;
         break;
       }
@@ -413,6 +419,11 @@ export function fakeKeyboard(opts = {}) {
         for (let k = 0; k < N; k++) st.soul[st.profile][k] = [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8];
         break;
       default:
+        if (fx) {
+          const h = fx.handle(out, r);
+          if (h === true) return r;
+          if (h === false) return refuse();
+        }
         if (a32?.extra) {
           const x = await a32.extra(out);
           // Soul AT32 INFO: the rate in effect follows the saved options on a
