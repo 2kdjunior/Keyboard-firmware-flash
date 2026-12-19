@@ -38,7 +38,7 @@ extern uint32_t _board_rescue[];
 #define BOARD_BOOT_COUNT _board_rescue[2]
 #define BOARD_RESCUE_MAGIC 0x4E333247u // "N32G"
 
-bool n32g_flash_erase_entry_page(void);
+__attribute__((noreturn, long_call)) void n32g_erase_app_and_reset(bool all);
 
 uint32_t SystemCoreClock = HSI_VALUE;
 static bool board_hse_ok;
@@ -53,20 +53,23 @@ static void board_wdt_feed(void) { IWDG->KEY = 0xAAAA; }
  * the first page of this program (its vector table): MCHOSE's sister
  * bootloader (Luminkey Magger60, the same update protocol byte for byte)
  * stays in update mode when the app's stack pointer or reset address is not
- * valid [likely for the Ace 60, docs/MCHOSE.md]. Only that one page of ours
- * is erased, never the bootloader. Soul is then installed again through the
- * maker's update mode, or the maker's own firmware goes back the same way.
+ * valid [likely for the Ace 60, docs/MCHOSE.md]. Never the bootloader. With
+ * `all` (going back to the maker's firmware) the whole program and Soul's
+ * pages go too, so the maker's firmware later finds its settings pages
+ * blank, not Soul's code. Soul or the maker's firmware is then installed
+ * again through the maker's update mode.
  */
-__attribute__((noreturn)) static void board_rescue(void) {
+__attribute__((noreturn)) static void board_rescue_ex(bool all) {
   __disable_irq();
   BOARD_RESCUE_MAGIC_WORD = 0;
   board_wdt_feed();
-  (void)n32g_flash_erase_entry_page();
-  board_wdt_feed();
-  NVIC_SystemReset();
-  while (1)
-    ;
+  n32g_erase_app_and_reset(all); // resets the chip
 }
+
+__attribute__((noreturn)) static void board_rescue(void) { board_rescue_ex(false); }
+
+// sa_hw_leave(1): back to the maker's firmware (soul_n32g_hw.c)
+void n32g_leave_to_stock(void) { board_rescue_ex(true); }
 
 /**
  * @brief Bring the chip back to its reset state

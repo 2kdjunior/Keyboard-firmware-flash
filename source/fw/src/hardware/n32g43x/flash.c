@@ -21,8 +21,8 @@
 // Soul only ever erases and writes its own pages: the wiring block page, the
 // SOULWIRE page and the settings above them, at the top of the flash. Never
 // the maker's bootloader (0x08000000-0x08003FFF), never the program. The one
-// exception is n32g_flash_erase_entry_page (the way back to the maker's
-// update mode, board.c), which erases only the first page of this program.
+// exception is n32g_erase_app_and_reset (the way back to the maker's update
+// mode, board.c), which erases this program from its first page up.
 // The option-byte key register (FLASH->OPTKEY) is never written: nothing
 // here can touch option bytes or read protection.
 
@@ -115,25 +115,45 @@ bool flash_write(uint32_t addr, const void *buf, uint32_t len) {
   return ok;
 }
 
-// The first page of this program (its vector table): erased only on the way
-// back to the maker's update mode, so that the maker's bootloader finds no
-// program to start and stays in update mode. Runs from RAM: the page it
-// erases holds code of ours too. Interrupts must be off.
-__attribute__((section(".ramfunc"), noinline, long_call)) bool n32g_flash_erase_entry_page(void) {
+// The way back to the maker's update mode. Erases the first page of this
+// program (its vector table) FIRST, so that the maker's bootloader finds no
+// program to start and stays in update mode even if power goes half way.
+// With `all`, then every later page up to the end of the flash too (the rest
+// of Soul's program, which covers the maker's settings pages, and Soul's own
+// pages): the flash above the bootloader is then blank, as before the
+// maker's file was first written. Never below the program start (the
+// maker's bootloader). Runs from RAM and resets the chip from RAM: the
+// pages it erases hold this code's callers, so it never returns. Interrupts
+// must be off.
+__attribute__((section(".ramfunc"), noinline, long_call, noreturn)) void
+n32g_erase_app_and_reset(bool all) {
   extern const uint32_t g_pfnVectors[];
-  if ((uint32_t)g_pfnVectors != N32G_FLASH_BASE + N32G_APP_OFFSET)
-    return false;
+  const uint32_t start = N32G_FLASH_BASE + N32G_APP_OFFSET;
+  // Only when this build really sits at the maker's program address
+  const uint32_t end = (uint32_t)g_pfnVectors != start ? start
+                       : all                           ? N32G_FLASH_BASE + FLASH_SIZE
+                                                       : start + N32G_PAGE_SIZE;
   if (FLASH->CTRL & N32G_CTRL_LOCK) {
     FLASH->KEYR = N32G_KEY1;
     FLASH->KEYR = N32G_KEY2;
   }
-  FLASH->STS = N32G_STS_CLEAR;
-  FLASH->CTRL = (FLASH->CTRL & ~N32G_CTRL_PG) | N32G_CTRL_PER;
-  FLASH->ADD = N32G_FLASH_BASE + N32G_APP_OFFSET;
-  FLASH->CTRL |= N32G_CTRL_START;
-  for (uint32_t i = 0; (FLASH->STS & N32G_STS_BUSY) && i < 0x00FFFFFFu; i++)
+  for (uint32_t page = start; page < end; page += N32G_PAGE_SIZE) {
+    FLASH->STS = N32G_STS_CLEAR;
+    FLASH->CTRL = (FLASH->CTRL & ~N32G_CTRL_PG) | N32G_CTRL_PER;
+    FLASH->ADD = page;
+    FLASH->CTRL |= N32G_CTRL_START;
+    for (uint32_t i = 0; (FLASH->STS & N32G_STS_BUSY) && i < 0x00FFFFFFu; i++)
+      IWDG->KEY = 0xAAAA;
+    FLASH->CTRL &= ~N32G_CTRL_PER;
     IWDG->KEY = 0xAAAA;
+  }
   FLASH->CTRL &= ~(N32G_CTRL_PG | N32G_CTRL_PER);
   FLASH->CTRL |= N32G_CTRL_LOCK;
-  return *(volatile const uint32_t *)(N32G_FLASH_BASE + N32G_APP_OFFSET) == 0xFFFFFFFFu;
+  // System reset, from RAM (NVIC_SystemReset is inline)
+  __DSB();
+  SCB->AIRCR = (0x5FAu << SCB_AIRCR_VECTKEY_Pos) | (SCB->AIRCR & SCB_AIRCR_PRIGROUP_Msk) |
+               SCB_AIRCR_SYSRESETREQ_Msk;
+  __DSB();
+  while (1)
+    ;
 }

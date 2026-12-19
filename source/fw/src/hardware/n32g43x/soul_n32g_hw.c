@@ -44,8 +44,13 @@
 // N32G_PIN_MAP begin
 static uint8_t n32g_pin(uint8_t pin) {
   const uint8_t port = pin / 16, n = pin % 16;
+  // Never PA11 / PA12 (USB), PA13 / PA14 (SWD), PC14 / PC15 (32 kHz
+  // crystal pins). AT32 PB14 / PB15 have no pin here: the N32G43x's PB14 /
+  // PB15 stand in for AT32 PF4 / PF5 below
+  if (port == 0)
+    return (n >= 11 && n <= 14) ? N32G_NONE : pin;
   if (port <= 2)
-    return pin; // PA, PB, PC: the same pin
+    return n >= 14 ? N32G_NONE : pin; // PB0..PB13, PC0..PC13: the same pin
   if (port == 3 && n == 2)
     return pin; // PD2
   if (port == 5) {
@@ -319,20 +324,15 @@ void sa_hw_after_commit(const sa_block_t *b) {
 // Behind the maker's bootloader (installed through its update mode)
 uint8_t sa_hw_vendor(void) { return 0; }
 
-// Erase all of Soul's own pages (wiring, SOULWIRE, settings), so the
-// maker's firmware finds them blank, as from the factory
-static void n32g_erase_own_pages(void) {
-  const uint32_t first = sa_page_sector(_sa_page);
-  for (uint32_t s = first; s < FLASH_NUM_SECTORS; s++)
-    flash_erase(s);
-}
+void n32g_leave_to_stock(void);
 
 void sa_hw_leave(uint8_t mode) {
-  // 1 = going back to stock: Soul's pages go first. 2 (the chip's ROM
-  // recovery mode) has no software way in on this chip: the maker's update
-  // mode instead.
+  // 1 = going back to stock: the whole program and all of Soul's pages are
+  // erased (from RAM, the vector table first), so the maker's firmware finds
+  // its settings pages blank. 2 (the chip's ROM recovery mode) has no
+  // software way in on this chip: the maker's update mode instead.
   if (mode == 1)
-    n32g_erase_own_pages();
+    n32g_leave_to_stock();
   board_enter_bootloader();
 }
 
