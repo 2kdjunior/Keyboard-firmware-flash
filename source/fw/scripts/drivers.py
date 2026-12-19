@@ -387,3 +387,47 @@ GD32F4XX = Driver(
         ),
     ),
 )
+
+# WCH CH32V30x (CH32V303 / CH32V305 / CH32V307, QingKe V4F RISC-V), Soul
+# CH32V (docs/CH32V.md). Built with xPack riscv-none-elf-gcc as RV32IMC (no
+# atomics, no FPU: also runs on a plain RV32IMC core). 4 KB flash pages;
+# erased flash reads 0xE339 a half-word on these chips. Soul's layout uses
+# the first 192 KB (every SRAM / code split but CODE-128KB keeps that in the
+# fast area). The bootloader address is WCH's ISP loader in ROM, which only
+# BOOT0 reaches (board.c). USB: TinyUSB's CH32V307 USBHS and USBFS drivers,
+# both built in (src/hardware/ch32v30x/usb_dual.c), so no portable sources
+# here. ADC1: the STM32F1 channel map.
+CH32V30X = Driver(
+    platformio=PlatformIO(
+        board="genericCH32V307VCT6",
+        ldscript="ch32v30x-soul.ld",
+        framework="none",
+        platform="none",
+    ),
+    tinyusb=TinyUSB(mcu="ch32v307", portable=[]),
+    metadata=Metadata(
+        bootloader=Bootloader(
+            address=0x1FFF8000,
+            magic=0x534F554C,
+        ),
+        flash=Flash(
+            sector_sizes=UniformSectors(
+                size=4096,
+                num_sectors=48,
+            ),
+            empty_value=0xE339E339,
+        ),
+        adc=ADC(
+            max_resolution=12,
+            input_pins=STM32F446XX.metadata.adc.input_pins,
+            to_gpio_array=lambda pins: (
+                [f"GPIO{pin[0]}" for pin in pins],
+                [f"(1u << {pin[1:]})" for pin in pins],
+            ),
+        ),
+    ),
+    toolchain=Toolchain(
+        prefix="riscv-none-elf-",
+        mcu_flags=["-march=rv32imc_zicsr_zifencei", "-mabi=ilp32", "-msmall-data-limit=8"],
+    ),
+)
