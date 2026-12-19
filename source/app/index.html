@@ -2922,6 +2922,9 @@ const ctx208 = {
 };
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), createWatcher(ctx208)];
+// 2.10: 8000 Hz on the MAD68 HE Limited (usbspeed.mjs, command 0xB7)
+import { createUsbSpeed } from "./usbspeed.mjs";
+f208.push(createUsbSpeed(ctx208, { sleepMs, hidDevices, device: () => kbDevice, reconnect: () => connectSoul(), setBusy: (on) => { busy = on; } }));
 
 // Which keyboard is this (app/kbid.mjs)? Every Soul keyboard is 1209:0001 on
 // USB, so the program asks the chip for its own ID. A different keyboard

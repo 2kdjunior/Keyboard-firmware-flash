@@ -16,6 +16,7 @@ import { rateFromOptions } from "./polling.mjs";
 export function fakeKeyboard(opts = {}) {
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";
+  const v210 = v209 && opts.fw !== "2.09";
   const blk = opts.block ? parseBlock(opts.block) : null;
   const a32 = opts.at32 || null;
   const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
@@ -44,6 +45,9 @@ export function fakeKeyboard(opts = {}) {
     multi: [...Array(P)].map(() => []),
     ak: [...Array(P)].map(() => [...Array(32)].map(() => new Uint8Array(12))),
     t0: Date.now(),
+    // 2.10 USB speed (usbspeed.mjs): setting, link high speed now, the last
+    // try fell back, this start on the high-speed port. opts.usb overrides.
+    usb: { setting: 0, high: 0, fell: 0, hsPort: 0, ...(opts.usb || {}) },
   };
   const now = () => Date.now() - st.t0;
   // Same rules as the firmware: a key is in one pair at most; 32 slots
@@ -407,6 +411,24 @@ export function fakeKeyboard(opts = {}) {
         const p = out[1], off = out[2] | (out[3] << 8), len = out[4];
         if (p >= P || off % 12 || len !== 12 || off >= 32 * 12) return refuse();
         st.ak[p][off / 12] = out.slice(5, 17);
+        break;
+      }
+      // 2.10 USB speed (a MAD68 only: Soul AT32 has its own rates). A set
+      // that needs a restart takes effect at once here; opts.usb.noHs: the
+      // pretend PC only does full speed, so 8000 Hz falls back
+      case 0xb7: {
+        if (!v210 || a32 || blk || out[1] > 1 || (out[1] === 1 && out[2] > 1)) return refuse();
+        const u = st.usb;
+        if (out[1] === 1) {
+          u.setting = out[2];
+          const restart = (u.setting === 1) !== !!u.hsPort;
+          if (restart) {
+            const hs = u.setting === 1 && !opts.usb?.noHs;
+            Object.assign(u, { hsPort: hs ? 1 : 0, high: hs ? 1 : 0, fell: u.setting === 1 && !hs ? 1 : 0 });
+          }
+          r[6] = restart ? 1 : 0;
+        }
+        r.set([u.setting, u.high, 1, u.fell, u.hsPort], 1);
         break;
       }
       case CMD.SOUL_RESET:
