@@ -102,6 +102,58 @@ Two words used below:
   Nuvoton ISP (`app/nuvoton.mjs`), Bytech learned from a recording
   (`app/bytech_iap.mjs`).
 
+## Round 4 additions (same release, 2026-12-20)
+
+### Offered now (beta, case stays shut)
+
+- **AULA MINI 60 HE MAX, stock V1.52** (Sonix): the same Soul-on-top-of-stock
+  overlay as the PRO, with its own recipe read from AULA's public updater. See
+  `SONIX.md`.
+- **AULA WIN 68 HE standard** (Witmod W669, Artery AT32F405): Soul AT32 goes on
+  through Witmod's own update mode (S + G + C while plugging in), after the stock
+  file is taken from AULA's updater (read only, never run). WIN 60 HE, KZ and
+  KP-TE153 use the boot keys named in their own stock file (not yet confirmed by
+  an owner). Redragon K673 / K686 / K617 / K552-M only if the updater the owner
+  gives passes the checks. See `W669.md`.
+- **Luminkey Magger60 HE** (Nations N32H48x): new Soul N32H build. The whole chip
+  is read twice first and kept; Luminkey's own bootloader puts it back. See
+  `NATIONS.md`.
+- **Everglide AE64 Pro and SU75 Pro V1** (SparkLink XS117, HPMicro): new Soul HPM
+  SparkLink build through SparkLink's own loader. The stock file is kept first,
+  and the loader also keeps its own backup copy. See `SPARKLINK.md`.
+
+### Settings with no flashing (beta)
+
+- **Settings for your keyboard (no flashing)** box on Home: for about 700
+  RongYuan models (Attack Shark, MonsGeek, Akko, Epomaker, VGN, Hator and more)
+  and the AULA MINI 60 HE PRO, Soul HE reads and changes the keyboard's own
+  settings (per-key actuation, Rapid Trigger, Snap Tap, polling rate, dead zones,
+  profile). Nothing is flashed; every save is read back and Undo puts the old
+  values back. Update, boot and erase commands are blocked. See
+  `STOCK-SETTINGS.md`.
+
+### New research builds (not offered)
+
+- **Soul N32G** for the MCHOSE Ace 60 (Nations N32G43x), `MCHOSE.md`.
+- **Soul CH58x** for RongYuan's RY6602 boards (WCH CH584M), through RongYuan's
+  own boot, `CH58X.md`.
+- MCHOSE N32H boards (Mix 87 III, Ace 68 III, Ace 75 8K ...) share the Luminkey
+  route but their update mode is not confirmed yet.
+
+### Fixes
+
+- Soul CH32V never switched interrupts on (found while building CH58x): fixed.
+- The key finder now knows a build's real key limit (88 on 64 KB CH32V chips)
+  and stops there.
+- "Restart in recovery mode" shows the right steps for CH32V, HPM and M480.
+- Wooting 80HE and 60HE+ files rebuilt.
+
+### Still owed
+
+One real-keyboard test for each beta above; MCHOSE update-mode recordings;
+Ying75 / Slice75 recordings; Sonix stock files for the other models; RY6602 board
+wiring; Redragon updaters.
+
 ## What is still owed
 
 - Every new route: one real keyboard, with its stock firmware saved first.
