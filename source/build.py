@@ -565,6 +565,9 @@ def main() -> None:
         # Not the FMC part: flash.c has its own page erase / word program code
         sdk_srcs += [gd / "GD32F30x_standard_peripheral" / "Source" / f"gd32f30x_{n}.c"
                      for n in ("adc", "dma", "gpio", "rcu")]
+    elif driver == "ch32v30x":
+        # WCH CH32V30x (docs/CH32V.md): no vendor SDK, see ch32v_setup
+        defs = ch32v_setup(kb_json)
     else:
         sys.exit(f"unknown driver {driver}")
 
@@ -594,11 +597,13 @@ def main() -> None:
         if p.wait():
             sys.exit("compile failed")
 
-    ld = FW / "linker" / kb_json.get("_soul", {}).get("ldscript", fwfile.default_ldscript(driver, hw.get("chip")))
+    ld = FW / "linker" / (kb_json.get("_soul", {}).get("ldscript") or fwfile.default_ldscript(driver, hw.get("chip")))
     elf = out / "firmware.elf"
     link = [tool("gcc")] + mcu + ["-Wl,--gc-sections", "-specs=nano.specs", "-specs=nosys.specs",
                                   f"-T{ld}", f"-Wl,-Map={out / 'firmware.map'}", "-Wl,--print-memory-usage"]
     link += [f for f in flags if f.startswith("-Wl,")]
+    if driver == "ch32v30x":
+        link += ch32v_link(kb_json)
     if ld.name.startswith("at32f405-soul"):
         # Soul AT32 key finder builds keep the universal finder's SOULWIRE
         # page right after the wiring block page; fixed boards have none
@@ -615,6 +620,8 @@ def main() -> None:
         finish_vendor_image(elf, raw, vendor, kb)
     if soul.get("bytech"):
         finish_bytech_image(elf, raw, soul["bytech"], kb)
+    if soul.get("ch32v"):
+        finish_ch32v_image(elf, raw, soul["ch32v"], kb)
     if soul.get("wooting"):
         finish_wooting_image(elf, raw, soul["wooting"], kb)
         if not soul.get("pins_verified"):
@@ -632,6 +639,93 @@ def main() -> None:
         if not soul.get("pins_verified"):
             print("WARNING: this board's pin map is NOT verified against the stock firmware. Do not flash.")
     print(f"built {elf}")
+
+
+
+# --- WCH CH32V30x (Soul CH32V, docs/CH32V.md) ---------------------------
+
+def ch32v_cfg(kb_json: dict) -> dict:
+    """keyboard.json _soul.ch32v: app_origin (flash offset, "0x0" at the
+    bottom of flash), ram_kb (RAM the build links for), offer (false for
+    research builds behind a maker's bootloader)."""
+    c = dict(kb_json.get("_soul", {}).get("ch32v") or {})
+    c.setdefault("app_origin", "0x0")
+    c.setdefault("ram_kb", 64)
+    c.setdefault("offer", True)
+    return c
+
+
+def ch32v_setup(kb_json: dict) -> list[str]:
+    """Defines for a CH32V30x build. No WCH SDK file is compiled: the
+    registers come from fw/hardware/ch32v30x/ch32v30x.h, the start-up from
+    fw/src/hardware/ch32v30x/startup.c, USB from TinyUSB's own WCH drivers
+    (both, fw/src/hardware/ch32v30x/usb_dual.c)."""
+    c = ch32v_cfg(kb_json)
+    origin = int(c["app_origin"], 16)
+    flags = 0x01 if origin == 0 else 0x02
+    if c["offer"]:
+        flags |= 0x04
+    return ["-DF_CPU=96000000L", f"-DCH32V_IMAGE_FLAGS={flags:#x}", "-DCH32V_APP_ORIGIN=" + hex(origin)]
+
+
+def ch32v_link(kb_json: dict) -> list[str]:
+    c = ch32v_cfg(kb_json)
+    return [f"-Wl,--defsym,APP_ORIGIN={int(c['app_origin'], 16):#x}",
+            f"-Wl,--defsym,RAM_SIZE={int(c['ram_kb']) * 1024}", "-nostartfiles"]
+
+
+def finish_ch32v_image(elf: Path, raw: Path, cfg: dict, kb: str) -> None:
+    """Check the image against the CH32V layout (docs/CH32V.md, "Image
+    layout") and fill in its info block (size, CRC); write <kb>.bin and
+    <kb>.json for the PC-side flashers."""
+    import hashlib
+    import struct
+    import zlib
+    syms = symbols(elf)
+    origin = int(cfg["app_origin"], 16)
+    img = bytearray(raw.read_bytes())
+    img += b"\xff" * (-len(img) % 4)
+    vec = syms["_ch32_vectors"][0]
+    assert vec == origin, f"vector table at {vec:#x}, not at the app address {origin:#x}"
+    # Entry 0: a 32-bit `jal x0, _ch32_reset` (what a reset or a bootloader runs)
+    ins = struct.unpack_from("<I", img, 0)[0]
+    assert ins & 0xFFF == 0x06F, f"image does not start with a jump ({ins:#010x})"
+    imm = (((ins >> 31) & 1) << 20) | (((ins >> 12) & 0xFF) << 12) | (((ins >> 20) & 1) << 11) | (((ins >> 21) & 0x3FF) << 1)
+    if imm & (1 << 20):
+        imm -= 1 << 21
+    assert origin + imm == syms["_ch32_reset"][0], "entry 0 does not jump to the reset code"
+    info_at = 0x1A0
+    assert syms["ch32v_image"][0] == origin + info_at, "image info block not at offset 0x1A0"
+    assert img[info_at:info_at + 8] == b"SOULCH32", "image info block missing"
+    own = syms["_ch32_own_flash"][0] - 0x08000000
+    end = origin + len(img)
+    assert end <= own, f"image ends at {end:#x}, past the first Soul page {own:#x}"
+    assert syms["_ch32_app_end"][0] <= end, "image shorter than the linker says"
+    # Option bytes / flash protection: no unlock key for them may be in the
+    # image, and nothing but flash.c's page erase and half-word program
+    for key in (0x08192A3B, 0x4C5D6E7F):
+        assert struct.pack("<I", key) not in img, f"option byte key {key:#010x} in the image"
+    bad = [n for n in syms if re.search(r"(?i)(option_?byte|obkey|mass_?erase|erase_?all|readout|rdp)", n)]
+    assert not bad, f"option-byte / mass-erase code linked in: {bad}"
+    ram_kb = syms["_ch32_ram_kb"][0]
+    struct.pack_into("<BBHIIII", img, info_at + 8, 1, struct.unpack_from("<B", img, info_at + 9)[0],
+                     ram_kb, origin, len(img), 0, own)
+    crc = zlib.crc32(bytes(img)) & 0xFFFFFFFF
+    struct.pack_into("<I", img, info_at + 20, crc)
+    raw.write_bytes(bytes(img))
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    settings_end = struct.unpack_from("<I", img, info_at + 28)[0]
+    info = {"file": named.name, "chip": "ch32v30x", "app_origin": f"{origin:#x}",
+            "flash_address": f"{0x08000000 + origin:#010x}", "size": len(img),
+            "max_size": own - origin, "ram_kb": ram_kb, "soul_pages": f"{own:#x}..{settings_end:#x}",
+            "crc32": f"{crc:#010x}", "sha256": hashlib.sha256(img).hexdigest(),
+            "offer": bool(cfg["offer"]), "route": "wch-isp" if origin == 0 else "vendor-bootloader"}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"ch32v image: {named} ({len(img)} bytes at {0x08000000 + origin:#010x}, limit {own - origin} bytes, "
+          f"RAM {ram_kb} KB, crc32 {crc:#010x})")
+    if not cfg["offer"]:
+        print("RESEARCH BUILD: not offered to owners (the maker's bootloader is not known well enough). See docs/CH32V.md.")
 
 
 if __name__ == "__main__":
