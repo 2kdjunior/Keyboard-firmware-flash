@@ -47,6 +47,9 @@ class TinyUSB:
     # Fixes build.py applies to that copy of the DWC2 driver: a Python file in
     # fw/hardware/<driver>/ with a FIXES list, or None
     dwc2_fixes: str | None = None
+    # Port header that replaces TinyUSB's own for an FSDEV core (build.py
+    # copies dcd_stm32_fsdev.c and points it at it), or None
+    fsdev_port_header: str | None = None
 
 
 @dataclass
@@ -379,6 +382,49 @@ GD32F4XX = Driver(
         adc=ADC(
             max_resolution=12,
             # ADC0 IN0..IN15, the same pins as the STM32F4's ADC1
+            input_pins=STM32F446XX.metadata.adc.input_pins,
+            to_gpio_array=lambda pins: (
+                [f"GPIO{pin[0]}" for pin in pins],
+                [f"GPIO_PIN_{pin[1:]}" for pin in pins],
+            ),
+        ),
+    ),
+)
+
+
+# GigaDevice GD32F303 behind the Wooting factory bootloader, as on the Wooting
+# 60HE+ (openwoot boards/wooting-60he-plus; wooting-spoof README §5). The
+# bootloader owns 0x08000000-0x08006FFF and starts the app at 0x08007000;
+# Wooting's serial and factory pages sit at the end of bank 1 (0x080FD000-
+# 0x080FFFFF). So this driver's flash map is bank 0 only (512 KB, 2 KB
+# pages): bank 1 does not exist for the firmware and can never be erased,
+# and the wear-leveling store (rounded up from the end) lands at 0x0806C000-
+# 0x0807FFFF, inside the app area the bootloader rewrites anyway.
+# Update mode: backup data register 0 = 0x504, then a reset.
+GD32F30X = Driver(
+    platformio=PlatformIO(
+        board="genericGD32F303VG",
+        ldscript="gd32f30x-wooting.ld",
+        framework="spl",
+        platform="none",
+    ),
+    # The USBD is the FSDEV core of the STM32F103 (8 endpoints, 512-byte
+    # packet memory): TinyUSB's FSDEV driver, built as STM32F1 (STM32F103xE)
+    # with the port header fw/hardware/gd32f30x/fsdev_gd32f30x.h (build.py)
+    tinyusb=TinyUSB(mcu="stm32f1", portable=[], fsdev_port_header="fsdev_gd32f30x.h"),
+    metadata=Metadata(
+        bootloader=Bootloader(
+            address=0x08000000,
+            magic=0x504,
+            app_offset=0x7000,
+        ),
+        flash=Flash(
+            sector_sizes=UniformSectors(size=2048, num_sectors=256),
+            empty_value=0xFFFFFFFF,
+        ),
+        adc=ADC(
+            max_resolution=12,
+            # ADC0 IN0..IN15, the same pins as the STM32F1/F4
             input_pins=STM32F446XX.metadata.adc.input_pins,
             to_gpio_array=lambda pins: (
                 [f"GPIO{pin[0]}" for pin in pins],

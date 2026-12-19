@@ -18,7 +18,8 @@ SDKs it needs in --deps (git clone, no network at build time):
   tinyusb (tag 0.20.0), cmsis-core, cmsis-device-f4, stm32f4xx-hal-driver
   (STMicroelectronics GitHub), AT32F402_405_Firmware_Library (ArteryTek),
   gd32firmware (CommunityGD32Cores/GD32Firmware, folder GD32F4xx: GigaDevice's
-  GD32F4xx firmware library, BSD-3) for the gd32f4xx driver.
+  GD32F4xx firmware library, BSD-3) for the gd32f4xx driver, folder GD32F30x
+  for the gd32f30x driver.
 
 The toolchain prefix, the core flags and TinyUSB's USB driver sources come
 from the keyboard's driver in fw/scripts/drivers.py.
@@ -303,20 +304,25 @@ def finish_wooting_image(elf: Path, raw: Path, w: dict, kb: str) -> None:
     block = int(w["block_size"])
     syms = symbols(elf)
     img = bytearray(raw.read_bytes())
-    # Never below the app area: the bootloader lives in 0x08000000-0x08007FFF
-    assert base == 0x08008000, "the Wooting app area starts at 0x08008000"
+    # Never below the app area: the bootloader lives below it (80HE:
+    # 0x08000000-0x08007FFF, 60HE+: 0x08000000-0x08006FFF)
+    known = {0x1400: 0x08008000, 0x1320: 0x08007000}
+    assert known.get(int(w["stock_pid"], 16)) == base, "app_base is not the Wooting app area of this model"
+    zero_wait_end = int(w.get("zero_wait_end", "0x08080000"), 16)
+    ram_end = int(w.get("ram_end", "0x20030000"), 16)
     assert syms["g_pfnVectors"][0] == base, "vector table not at the app address"
     vsize = syms["g_pfnVectors"][1]
     assert base % (1 << (vsize - 1).bit_length()) == 0, "vector table misaligned for VTOR"
     sp, reset = struct.unpack_from("<II", img, 0)
-    assert 0x20000000 < sp <= 0x20030000, f"initial stack pointer {sp:#010x} not in RAM"
+    assert 0x20000000 < sp <= ram_end, f"initial stack pointer {sp:#010x} not in RAM"
     assert reset & 1 and base <= (reset & ~1) < base + len(img), f"reset vector {reset:#010x} outside the image"
     img += b"\xff" * (-len(img) % block)
     end = base + len(img)
     assert syms["_app_end"][0] <= end, "image shorter than the linker says"
-    # Code past 0x08080000 runs from the slow flash area; the settings sector
-    # (sector 10, 0x080C0000) and the serial/marker sector 11 come later still
-    assert end <= 0x08080000, f"image ends at {end:#010x}, past the zero-wait flash"
+    # Code past the zero-wait limit (80HE 0x08080000, 60HE+ 0x08040000) runs
+    # from the slow flash area; the settings and Wooting's serial pages come
+    # later still
+    assert end <= zero_wait_end, f"image ends at {end:#010x}, past the zero-wait flash"
     blocks = len(img) // block
     assert 1 <= blocks <= int(w["max_blocks"]), f"{blocks} blocks"
     # Option bytes: their unlock keys must not appear anywhere in the image,
@@ -377,6 +383,22 @@ def patch_dwc2(tusb: Path, out: Path, port_header: str,
                 text = text.replace(old, new)
         (out / name).write_text(text)
     return [out / "dcd_dwc2.c", out / "dwc2_common.c"]
+
+
+def patch_fsdev(tusb: Path, out: Path, port_header: str) -> list[Path]:
+    """A copy of TinyUSB's FSDEV device driver for a chip TinyUSB 0.20.0 has
+    no port header for (GD32F30x): the driver includes `port_header` (the
+    chip's register addresses, interrupts and D+ pull-up) instead of
+    TinyUSB's STM32 one. The replaced text is counted, so a TinyUSB update
+    that moves it stops the build."""
+    src = tusb / "portable" / "st" / "stm32_fsdev" / "dcd_stm32_fsdev.c"
+    out.mkdir()
+    text = src.read_text()
+    old = '#if defined(TUP_USBIP_FSDEV_STM32)\n  #include "fsdev_stm32.h"'
+    assert text.count(old) == 1, "TinyUSB dcd_stm32_fsdev.c changed"
+    text = text.replace(old, f'#if 1\n  #include "{port_header}"')
+    (out / "dcd_stm32_fsdev.c").write_text(text)
+    return [out / "dcd_stm32_fsdev.c"]
 
 
 def main() -> None:
@@ -450,11 +472,15 @@ def main() -> None:
             fixes = load_dwc2_fixes(FW / "hardware" / driver / drv.tinyusb.dwc2_fixes)
             assert all(f in {"dwc2_common.h", "dwc2_common.c", "dcd_dwc2.c"} for _, f, _, _ in fixes)
         tusb_srcs += patch_dwc2(tusb, obj_dir / "tusb_dwc2", drv.tinyusb.dwc2_port_header, fixes)
+    elif getattr(drv.tinyusb, "fsdev_port_header", None):
+        tusb_srcs += patch_fsdev(tusb, obj_dir / "tusb_fsdev", drv.tinyusb.fsdev_port_header)
     else:
         tusb_srcs += [tusb / p for p in drv.tinyusb.portable]
     inc = [f"-I{tusb}", f"-I{FW.parent / 'core'}"]
     if drv.tinyusb.dwc2_port_header:
         inc += [f"-I{tusb / 'portable' / 'synopsys' / 'dwc2'}"]
+    if getattr(drv.tinyusb, "fsdev_port_header", None):
+        inc += [f"-I{tusb / 'portable' / 'st' / 'stm32_fsdev'}", f"-I{FW / 'hardware' / driver}"]
     mcu = list(drv.toolchain.mcu_flags)
     sdk_srcs: list[Path] = []
     asm: list[Path] = []
@@ -526,6 +552,18 @@ def main() -> None:
         # has its own sector erase/program code, so no library mass-erase or
         # option-byte function can end up in the image.
         sdk_srcs += [gd / "GD32F4xx_standard_peripheral" / "Source" / f"gd32f4xx_{n}.c"
+                     for n in ("adc", "dma", "gpio", "rcu")]
+    elif driver == "gd32f30x":
+        # GigaDevice's GD32F30x library and CMSIS as system headers, as for
+        # gd32f4xx. XD = the 1 MB parts (the 60HE+'s Wooting pages sit at
+        # 0x080FD000-0x080FFFFF); only bank 0 is used. STM32F103xE makes
+        # TinyUSB pick its FSDEV driver (tusb_mcu.h); no ST header is used.
+        gd = deps / "gd32firmware" / "GD32F30x"
+        inc += [f"-isystem{gd / 'CMSIS'}", f"-isystem{gd / 'CMSIS' / 'GD' / 'GD32F30x' / 'Include'}",
+                f"-isystem{gd / 'GD32F30x_standard_peripheral' / 'Include'}"]
+        defs = ["-DGD32F30X_XD", "-DUSE_STDPERIPH_DRIVER", "-DF_CPU=120000000L", "-DSTM32F103xE"]
+        # Not the FMC part: flash.c has its own page erase / word program code
+        sdk_srcs += [gd / "GD32F30x_standard_peripheral" / "Source" / f"gd32f30x_{n}.c"
                      for n in ("adc", "dma", "gpio", "rcu")]
     else:
         sys.exit(f"unknown driver {driver}")
