@@ -32,7 +32,7 @@ the top survive a reset) and the settings flash over to the next start.
 9 a fault during a try: restart at full speed; otherwise the updater
 10 the updater (0x96969696 at 0x2001FFFC) on the high-speed PHY too; set 0 on
   high speed restarts, set 1 on high speed does not
-11 boot protocol: the keyboard report is 8 bytes; report protocol: 28
+11 boot protocol (set by the host): the keyboard report is 8 bytes; otherwise 28
 12 bcdDevice is the firmware version (keyboard.json's container version)
 """
 import json
@@ -398,17 +398,23 @@ s.b.calls[S["tud_hid_n_report"]] = fake_report
 s.b.skip.discard(S["hid_send_reports"])
 s.usb(connected=True, cfg=1)
 lengths = {}
-for mode, name in ((1, "report"), (0, "boot")):
+# "unopened": TinyUSB's protocol byte is 0 (boot) before the interface opens,
+# but the host never asked for boot -> the full report (the other checks run
+# the firmware like that). "report" / "boot": what SET_PROTOCOL leaves.
+for mode, name, asked in ((0, "unopened", False), (1, "report", True), (0, "boot", True)):
     s.b.uc.mem_write(S["_hidd_itf"] + 6, bytes([mode]))
     assert s.call("tud_hid_n_get_protocol", 0)[0] == mode
+    if asked:
+        s.call("tud_hid_set_protocol_cb", 0, mode)
     sent.clear()
     kb = S["kb_report"]
     s.b.uc.mem_write(kb, bytes([s.b.uc.mem_read(kb, 1)[0] ^ 0x02]))   # Left Shift
     s.call("hid_send_reports")
     assert sent, f"{name}: no keyboard report"
     lengths[name] = sent[0]
-assert lengths == {"report": 28, "boot": 8}, lengths
-print("11 keyboard report: 8 bytes in boot protocol, 28 in report protocol")
+assert lengths == {"unopened": 28, "report": 28, "boot": 8}, lengths
+print("11 keyboard report: 8 bytes once the host sets boot protocol, 28 in report protocol "
+      "and before any SET_PROTOCOL")
 
 # 12. bcdDevice
 ver = json.loads((BOARD_DIR / "keyboard.json").read_text())["_soul"]["container"]["version"]

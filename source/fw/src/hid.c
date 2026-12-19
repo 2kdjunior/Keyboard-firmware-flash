@@ -167,6 +167,18 @@ static uint8_t hid_mac_swap(uint8_t keycode) {
 _Static_assert(offsetof(hid_nkro_kb_report_t, bitmap) == HID_KB_BOOT_REPORT_LEN,
                "the boot report is the start of the NKRO report");
 
+#if HID_BOOT_REPORT
+// Set only by the host's SET_PROTOCOL(boot) to the keyboard interface.
+// TinyUSB's own protocol byte reads 0 (boot) before the interface is opened,
+// so the short report needs both.
+static bool kb_boot_protocol;
+
+void tud_hid_set_protocol_cb(uint8_t instance, uint8_t protocol) {
+  if (instance == USB_ITF_KEYBOARD)
+    kb_boot_protocol = protocol == HID_PROTOCOL_BOOT;
+}
+#endif
+
 // The report the host was last handed
 static hid_nkro_kb_report_t kb_sent;
 // Modifiers + bitmap at the last look, and the bits that changed at least
@@ -227,11 +239,15 @@ static void hid_send_keyboard_report(void) {
   // the 8-byte boot report: modifiers, reserved and the 6-key list, which
   // are the first 8 bytes of ours. Some boot-time USB stacks drop a longer
   // packet as an error, and the keyboard would not type there.
+#if HID_BOOT_REPORT
   const uint16_t len =
-      HID_BOOT_REPORT &&
+      kb_boot_protocol &&
               tud_hid_n_get_protocol(USB_ITF_KEYBOARD) == HID_PROTOCOL_BOOT
           ? HID_KB_BOOT_REPORT_LEN
           : sizeof(next);
+#else
+  const uint16_t len = sizeof(next);
+#endif
   if (!tud_hid_n_report(USB_ITF_KEYBOARD, 0, &next, len))
     return;
   kb_sent = next;
