@@ -64,6 +64,7 @@ import { KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID } from 
 import { ML2_MODELS, ML2_V2 } from "./casefree.mjs";
 import { SONIX_ROWS } from "./routes_sonix.mjs";
 import { NUVOTON_ROWS } from "./routes_nuvoton.mjs";
+import { MCHOSE_ROWS } from "./routes_mchose.mjs";
 
 export const MADLIONS_VID = 0x373b;
 export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
@@ -295,8 +296,8 @@ export const OTHER_BOARDS = [
   ...[[0x3837, 0x300d, "Mix 87 III"], [0x3837, 0x3003, "Ace 68 III"], [0x41e4, 0x2132, "Ace 68 Air III"], [0x3837, 0x300a, "Ace 68 Air 2"],
     [0x3837, 0x3024, "Ace 68 V2 III"], [0x3837, 0x3028, "Ace 68 Turbo 8K"], [0x3837, 0x303c, "Ace 75 8K"]]
     .map(([vid, pid, name]) => ({ vid, pids: [pid], name: `MCHOSE ${name}`, chip: "most likely Nations N32H48x (ARM Cortex-M4F)", status: "research", note: MCHOSE_ARM_NOTE })),
-  { vid: 0x41e4, pids: [0x2101], name: "MCHOSE Ace 60", chip: "most likely Nations N32G43x (ARM Cortex-M4F)", status: "research", note: MCHOSE_ARM_NOTE },
-  { vid: 0x41e4, pids: [0x2102], updater: true, name: "MCHOSE Ace 60 in update mode", chip: "most likely Nations N32G43x (ARM Cortex-M4F)", status: "research", note: "MCHOSE's own update mode (Fn + Esc at plug-in). This program doesn't write in this mode; M HUB finishes the update from here." },
+  // MCHOSE Ace 60 (round 4, docs/MCHOSE.md, app/routes_mchose.mjs): Soul N32G is research only
+  ...MCHOSE_ROWS,
   { vid: 0x41e4, pids: [0x2103, 0x2112, 0x2114, 0x2116, 0x2118, 0x211a, 0x211c, 0x2120, 0x2122, 0x2126], name: "MCHOSE Jet 75 / Zero75X / Ace 68 / Ace 68 Pro / Ace 60 Pro / Ace 60X / Mix 87 (first versions)", chip: "WCH RISC-V (CH32V30x class)", status: "research", note: MCHOSE_RISCV_NOTE },
   { vid: 0x3837, pids: [0x3002], name: "MCHOSE keyboard (WCH RISC-V)", chip: "WCH RISC-V (CH32V30x class)", status: "research", note: MCHOSE_RISCV_NOTE },
   { vid: 0x3837, pids: [0x3007, 0x3026], name: "MCHOSE Ace 68 GT / Ace 68 Turbo 16K", chip: "newer WCH RISC-V chip (two programs)", status: "no", note: "Not possible for now: a newer WCH RISC-V chip that runs two programs. Soul CH32V was not made for it, and nobody has checked whether it could be." },

@@ -66,6 +66,11 @@ extern soul_shadow_t soul_shadow;
 #define SOUL_NOISE_KEYS NUM_KEYS
 #endif
 extern soul_noise_t soul_noise[SOUL_NOISE_KEYS];
+#if SOUL_NOISE_KEYS < NUM_KEYS
+#define SOUL_NOISE_MEASURED(key) ((key) < SOUL_NOISE_KEYS)
+#else
+#define SOUL_NOISE_MEASURED(key) true // every key: the same code as before
+#endif
 // The neighbour shadow holds this key's early fire back this scan
 static inline bool soul_shadow_on(uint32_t key) {
   return soul_shadowed(&soul_shadow, key);

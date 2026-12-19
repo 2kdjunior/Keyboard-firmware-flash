@@ -138,8 +138,8 @@ export const ROUTES_IDENTIFIED = [
   // --- MCHOSE ARM: Nations ------------------------------------------------------------------
   { brand: "MCHOSE", model: "Ace 60", vid: 0x41e4, pid: 0x2101, bootVidPid: "41E4:2102 (Fn+Esc at plug-in)", chip: "Nations N32G43x (ARM Cortex-M4F, full-speed USB)", chipSure: "likely",
     evidence: "backaround/ace60-re (MIT) names the MCU and documents the bootloader; HallJoy MCHOSE_ACE60: app at 0x08004000, 2 KiB flash pages.",
-    route: "none", nextPort: "n32g43x", caseFree: true, wayBack: "public 1.20 image (M HUB CDN); bootloader verify command; app flash reads (E0) [likely]",
-    owed: "a Nations N32G43x port (STM32F1-style full-speed USB device: closest to the gd32f303 fsdev work); one image through chipid",
+    route: "none", nextPort: "n32g43x", caseFree: true, wayBack: "public 1.20 image (M HUB CDN) written back through the same update mode (stock file first); bootloader verify command. NOT app flash reads: Ace 60 1.20 does not handle E0 (HallJoy MCHOSE_ACE60 LOG53)",
+    owed: "Soul N32G research build exists (round 4, docs/MCHOSE.md); still owed: whether Fn+Esc is read by the bootloader or by MCHOSE's program, what the bootloader checks before starting a program, how far its erase goes (one look at the stock image settles most of it)",
     supersedes: "devices.mjs groups 41E4:2101 with the MCHOSE ARM boards (chip not known); it is a Nations N32G43x" },
   mchoseArm("Mix 87 III", 0x3837, 0x300d),
   { ...mchoseArm("Ace 68 III", 0x3837, 0x3003), supersedes: "devices.mjs: ARM, chip not known; now Nations N32H48x class [likely], no Soul route yet" },

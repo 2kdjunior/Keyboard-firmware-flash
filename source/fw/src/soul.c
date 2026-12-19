@@ -262,7 +262,7 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   const intent_state_t *st = &intent_state[key];
   soul_shadow_note(&soul_shadow, key, raw,
                    intent ? st->speed.last : SOUL_SPEED_UNKNOWN);
-  if (key < SOUL_NOISE_KEYS)
+  if (SOUL_NOISE_MEASURED(key))
     soul_noise_feed(&soul_noise[key], adc, raw, pressed, now_us);
   if (!intent)
     return;
@@ -1246,7 +1246,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       uint8_t *o = &out[2 + i * 8];
       put16(&o[0], key_matrix[k].adc_rest_value);
       put16(&o[2], key_matrix[k].adc_bottom_out_value);
-      const bool measured = k < SOUL_NOISE_KEYS;
+      const bool measured = SOUL_NOISE_MEASURED(k);
       o[4] = measured ? soul_noise_p2p(&soul_noise[k]) : 0;
       o[5] = measured ? soul_noise_sd10(&soul_noise[k]) : 0;
       o[6] = measured ? soul_noise[k].deep : 0;
