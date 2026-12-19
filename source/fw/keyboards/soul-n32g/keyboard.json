@@ -1,0 +1,381 @@
+{
+  "name": "Soul N32G HE",
+  "manufacturer": "Soul",
+  "maintainer": "Soul",
+  "usb": {
+    "vid": "0x1209",
+    "pid": "0x0001",
+    "port": "fs"
+  },
+  "keyboard": {
+    "num_profiles": 1,
+    "num_layers": 2,
+    "num_keys": 61,
+    "num_advanced_keys": 8,
+    "num_macro_nodes": 16
+  },
+  "wear_leveling": {
+    "virtual_size": 2048,
+    "write_log_size": 8192
+  },
+  "hardware": {
+    "hse_value": 8000000,
+    "driver": "n32g43x"
+  },
+  "analog": {
+    "invert_adc": false,
+    "raw": {
+      "input": [
+        "A0"
+      ],
+      "vector": [
+        1
+      ]
+    }
+  },
+  "calibration": {
+    "initial_rest_value": 4095,
+    "initial_bottom_out_threshold": 400
+  },
+  "layout": {
+    "keymap": [
+      [
+        {
+          "key": 0
+        },
+        {
+          "key": 1
+        },
+        {
+          "key": 2
+        },
+        {
+          "key": 3
+        },
+        {
+          "key": 4
+        },
+        {
+          "key": 5
+        },
+        {
+          "key": 6
+        },
+        {
+          "key": 7
+        },
+        {
+          "key": 8
+        },
+        {
+          "key": 9
+        },
+        {
+          "key": 10
+        },
+        {
+          "key": 11
+        },
+        {
+          "key": 12
+        },
+        {
+          "key": 13
+        },
+        {
+          "key": 14
+        }
+      ],
+      [
+        {
+          "key": 15
+        },
+        {
+          "key": 16
+        },
+        {
+          "key": 17
+        },
+        {
+          "key": 18
+        },
+        {
+          "key": 19
+        },
+        {
+          "key": 20
+        },
+        {
+          "key": 21
+        },
+        {
+          "key": 22
+        },
+        {
+          "key": 23
+        },
+        {
+          "key": 24
+        },
+        {
+          "key": 25
+        },
+        {
+          "key": 26
+        },
+        {
+          "key": 27
+        },
+        {
+          "key": 28
+        },
+        {
+          "key": 29
+        }
+      ],
+      [
+        {
+          "key": 30
+        },
+        {
+          "key": 31
+        },
+        {
+          "key": 32
+        },
+        {
+          "key": 33
+        },
+        {
+          "key": 34
+        },
+        {
+          "key": 35
+        },
+        {
+          "key": 36
+        },
+        {
+          "key": 37
+        },
+        {
+          "key": 38
+        },
+        {
+          "key": 39
+        },
+        {
+          "key": 40
+        },
+        {
+          "key": 41
+        },
+        {
+          "key": 42
+        },
+        {
+          "key": 43
+        },
+        {
+          "key": 44
+        }
+      ],
+      [
+        {
+          "key": 45
+        },
+        {
+          "key": 46
+        },
+        {
+          "key": 47
+        },
+        {
+          "key": 48
+        },
+        {
+          "key": 49
+        },
+        {
+          "key": 50
+        },
+        {
+          "key": 51
+        },
+        {
+          "key": 52
+        },
+        {
+          "key": 53
+        },
+        {
+          "key": 54
+        },
+        {
+          "key": 55
+        },
+        {
+          "key": 56
+        },
+        {
+          "key": 57
+        },
+        {
+          "key": 58
+        },
+        {
+          "key": 59
+        }
+      ],
+      [
+        {
+          "key": 60
+        }
+      ]
+    ]
+  },
+  "keymap": [
+    [
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO"
+    ],
+    [
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO",
+      "KC_NO"
+    ]
+  ],
+  "advanced_keys": [],
+  "macros": {},
+  "actuation": {
+    "actuation_point": 116,
+    "keys": []
+  },
+  "_soul": {
+    "pins_verified": false,
+    "at32_universal": true,
+    "ldscript": "n32g43x-mchose.ld",
+    "defines": {
+      "SOUL_KP_KEYS": 1,
+      "SOUL_NOISE_KEYS": 1
+    },
+    "note": "RESEARCH BUILD, not offered: any Nations N32G43x Hall effect keyboard behind the MCHOSE Ace 60 bootloader (41E4:2102, app at 0x08004000). The same universal key finder as Soul AT32 (src/soul_at32.c, unchanged) through an N32G43x chip layer (src/hardware/n32g43x). Up to 61 keys, one profile, two layers (32 KB of RAM). NOT tried on a keyboard. docs/MCHOSE.md."
+  }
+}

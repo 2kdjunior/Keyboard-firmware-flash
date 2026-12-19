@@ -32,7 +32,7 @@ lp_learned_t soul_lp_learned[NUM_KEYS];
 lp_key_t soul_lp_keys[NUM_KEYS];
 bool soul_lp_dirty;
 soul_shadow_t soul_shadow;
-soul_noise_t soul_noise[NUM_KEYS];
+soul_noise_t soul_noise[SOUL_NOISE_KEYS];
 
 #define SOUL_WRITE(field, value, len)                                          \
   wear_leveling_write(SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, field), \
@@ -262,7 +262,8 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   const intent_state_t *st = &intent_state[key];
   soul_shadow_note(&soul_shadow, key, raw,
                    intent ? st->speed.last : SOUL_SPEED_UNKNOWN);
-  soul_noise_feed(&soul_noise[key], adc, raw, pressed, now_us);
+  if (key < SOUL_NOISE_KEYS)
+    soul_noise_feed(&soul_noise[key], adc, raw, pressed, now_us);
   if (!intent)
     return;
   if (pressed && !was_pressed && st->by_intent) {
@@ -645,7 +646,7 @@ void soul_init(void) {
   soul_lp_load();
   soul_load_neighbours();
   memset(&soul_shadow, 0, sizeof(soul_shadow));
-  for (uint32_t i = 0; i < NUM_KEYS; i++)
+  for (uint32_t i = 0; i < SOUL_NOISE_KEYS; i++)
     soul_noise_reset(&soul_noise[i]);
 }
 
@@ -1231,7 +1232,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // (u16), idle peak-to-peak (ADC counts), idle standard deviation x10,
     // deepest travel of a movement that did not press the key, 0
     if (in[1] == 1) {
-      for (uint32_t i = 0; i < NUM_KEYS; i++)
+      for (uint32_t i = 0; i < SOUL_NOISE_KEYS; i++)
         soul_noise_reset(&soul_noise[i]);
       out[1] = 0;
       return true;
@@ -1245,9 +1246,10 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       uint8_t *o = &out[2 + i * 8];
       put16(&o[0], key_matrix[k].adc_rest_value);
       put16(&o[2], key_matrix[k].adc_bottom_out_value);
-      o[4] = soul_noise_p2p(&soul_noise[k]);
-      o[5] = soul_noise_sd10(&soul_noise[k]);
-      o[6] = soul_noise[k].deep;
+      const bool measured = k < SOUL_NOISE_KEYS;
+      o[4] = measured ? soul_noise_p2p(&soul_noise[k]) : 0;
+      o[5] = measured ? soul_noise_sd10(&soul_noise[k]) : 0;
+      o[6] = measured ? soul_noise[k].deep : 0;
       o[7] = 0;
     }
     return true;
