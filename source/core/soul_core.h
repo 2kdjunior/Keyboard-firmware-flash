@@ -776,7 +776,35 @@ typedef struct {
   uint8_t depth_n;
   uint16_t presses;    // presses since power-up
   uint16_t misclicks;  // of those, caught as misclicks (or marked)
+  // (2.10, for the event log) when the stroke started; why the last stroke
+  // ended (LP_OUT_*, 0 = none since the reader took it) and what that
+  // changed in the learned values (LP_CHG_* bits)
+  uint32_t start_us;
+  uint8_t outcome;
+  uint8_t changed;
 } lp_key_t;
+
+// Why a stroke ended (lp_key_t.outcome, 2.10)
+enum {
+  LP_OUT_NONE = 0,
+  LP_OUT_CLEAN,     // fired, a clean press
+  LP_OUT_MEANT,     // fired shallow but held a while: meant
+  LP_OUT_MISCLICK,  // fired shallow and let go at once: caught as a misclick
+  LP_OUT_DROPPED,   // never fired, though fast, deep and held: a dropped press
+  LP_OUT_BRUSH,     // never fired, went back up
+  LP_OUT_REST,      // never fired, sat still: a resting finger or drift
+  LP_OUT_HELD_BACK, // never fired: a fast press was held back (bump guard or
+                    // neighbour shadow)
+};
+// What a stroke changed (lp_key_t.changed)
+#define LP_CHG_STRICTER 0x01 // speed step up
+#define LP_CHG_LOOSER 0x02   // speed step down
+#define LP_CHG_FIRM_DEEPER 0x04
+#define LP_CHG_FIRM_SHALLOWER 0x08
+#define LP_CHG_REST_UP 0x10
+#define LP_CHG_REST_DOWN 0x20
+// The LP_CHG_* bits between two learned values
+uint8_t lp_changes(const lp_learned_t *before, const lp_learned_t *after);
 
 // Where a fast press fires: 0.10 mm, or just past the key's rest movement
 uint8_t lp_point(const lp_learned_t *l);

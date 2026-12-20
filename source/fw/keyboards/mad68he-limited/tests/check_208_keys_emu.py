@@ -19,8 +19,9 @@ first) and reads the keyboard report the PC would get after every scan:
    press, Quick Stop and Multi-tap stay off; INFO byte 23 = flags; other bits
    refused; the Tournament key keeps the SOCD choice; the old value 1 is on
    with SOCD off
-37 0xB0 SET_PROFILE switches the profile like the profile key (held keys let
-   go), answers the profile, refuses one past the last or not in use
+37 0xB0 SET_PROFILE switches the profile like the profile key; with keys held it
+   waits until they are up, at most 2 s (2.10), then lets them go; answers the profile,
+   refuses one past the last or not in use
 38 reports: the scan never waits for USB; a key pressed and let go while the
    endpoint is busy still reaches the PC (press, then release); A, D and
    Space 0.3 / 0.2 ms apart all reach the PC within 2 polls; remote wakeup
@@ -215,7 +216,12 @@ scan({}, 40)
 held = {A: 0.8, W: 1.0, E: 0.8}
 scan(held, 80)
 assert {KC_A, KC_W, KC_LSHIFT, KC_E} <= report()
-assert command(SET_PROFILE, 1)[1] == 1 and profile() == 1
+o = command(SET_PROFILE, 1)                          # 2.10: waits while a key is down
+assert o[1] == 0 and o[2] == 1 and profile() == 0, list(o[:3])
+scan(held, 7600)                                     # 1.9 s: still waiting, keys still in
+assert profile() == 0 and {KC_A, KC_E} <= report()
+scan(held, 800)                                      # past 2 s: switched anyway
+assert profile() == 1
 timeline.clear()
 scan(held, 200)
 assert all(r == set() for r in timeline), [sorted(r) for r in timeline if r][:3]
@@ -228,8 +234,9 @@ assert command(SET_PROFILE, 0)[1] == 0 and profile() == 0
 command(SET_IN_USE, 2, 4)
 command(SET_PROFILE, 3, expect=False)                # not in use
 assert profile() == 0
-print("37 0xB0 SET_PROFILE: switches to profile 1 with A, W and E held, all let go and nothing "
-      "fires; answers the profile; 4, 255 and a profile not in use refused")
+print("37 0xB0 SET_PROFILE: with A, W and E held it waits (2.10), after 2 s switches to profile 1 "
+      "anyway, all let go and nothing fires; answers the profile; 4, 255 and a profile not in use "
+      "refused")
 
 # 38. reports never wait for USB
 b.restore(snap)

@@ -40,7 +40,7 @@ T_US[0] = 10_000_000
 assert tournament() == 0 and command(INFO)[23] == 0
 assert tournament(True) == 1 and tournament() == 1 and command(INFO)[23] == 1 and tourn_byte() == 1
 assert tournament(True) == 1
-command(TOURNAMENT, 2, expect=False)
+command(TOURNAMENT, 4, expect=False)               # 2.10: 2 and 3 are the profile bits
 command(TOURNAMENT, 1, 4, expect=False)              # 2.08: 2 is the keep-SOCD flag
 assert tournament() == 1
 assert tournament(False) == 0 and tourn_byte() == 0 and command(INFO)[23] == 0

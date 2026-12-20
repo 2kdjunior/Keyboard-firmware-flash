@@ -1815,6 +1815,83 @@ static void test_208_mark_misclick(void) {
         "2.08 misclick key: not past the top");
 }
 
+// 2.10 event log: every stroke says why it ended, and what it changed
+static void test_210_outcomes(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  lps_tap(&s, 160, 14, 40, 14);
+  CHECK(s.k.outcome == LP_OUT_CLEAN && s.k.changed == 0 && s.k.fire_raw > 0,
+        "2.10: a full press is clean (%u)", s.k.outcome);
+  CHECK(s.k.start_us > 1000 && s.k.fire_us > s.k.start_us,
+        "2.10: the stroke's start is kept");
+  for (int i = 0; i < 7; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  // A brush that fires: caught as a misclick; the second one tightens
+  lps_ease(&s, 20, 5);
+  lps_ease(&s, 0, 5);
+  lps_move(&s, 0, 30);
+  CHECK(s.k.outcome == LP_OUT_MISCLICK && s.k.changed == 0,
+        "2.10: a brush that fired is a misclick (%u/%u)", s.k.outcome, s.k.changed);
+  lps_ease(&s, 20, 5);
+  lps_ease(&s, 0, 5);
+  lps_move(&s, 0, 30);
+  CHECK(s.k.outcome == LP_OUT_MISCLICK && s.k.changed == LP_CHG_STRICTER,
+        "2.10: the second one made the key stricter (%u/%u)", s.k.outcome, s.k.changed);
+  // The same shallow press held: meant
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  lps_ease(&s, 20, 5);
+  lps_move(&s, 20, 60);
+  lps_ease(&s, 0, 5);
+  lps_move(&s, 0, 30);
+  CHECK(s.k.outcome == LP_OUT_MEANT, "2.10: a shallow press held is meant (%u)",
+        s.k.outcome);
+  // A dropped press loosens the key
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  s.l.speed = LP_SPEED_MAX;
+  lps_tap(&s, 30, 4, 50, 4);
+  CHECK(s.k.outcome == LP_OUT_DROPPED && s.k.changed == LP_CHG_LOOSER,
+        "2.10: a dropped press (%u/%u)", s.k.outcome, s.k.changed);
+  // A slow small brush that never fires: a brush; its rest grows
+  lps_init(&s, 128);
+  lps_move(&s, 12, 30);
+  lps_move(&s, 0, 30);
+  lps_move(&s, 0, 30);
+  CHECK(s.k.outcome == LP_OUT_BRUSH && s.k.changed == LP_CHG_REST_UP,
+        "2.10: a small slow movement is a brush (%u/%u)", s.k.outcome, s.k.changed);
+  // A resting finger that sits still: rest
+  lps_init(&s, 128);
+  lps_move(&s, 8, 20);
+  bool rest = false;
+  for (int i = 0; i < 1100 && !rest; i++) {
+    lps_move(&s, 8, 1);
+    rest = s.k.outcome == LP_OUT_REST;
+  }
+  CHECK(rest && s.k.changed == LP_CHG_REST_UP,
+        "2.10: a finger sitting still ends as rest (%u)", s.k.outcome);
+  // A fast press held back (bump guard / neighbour shadow) that never
+  // reaches the firm point
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  for (int i = 1; i <= 2 * 10; i++) {
+    soul_key_t eff;
+    uint8_t firm;
+    lp_effective(&s.user, &s.l, s.ap, &eff, &firm);
+    s.t += DT;
+    s.d = (uint8_t)(i <= 10 ? i * 30 / 10 : (20 - i) * 30 / 10);
+    intent_step_cfm(&s.st, &eff, firm, 0, 0, true, soul_dead_zone(&eff, s.d),
+                    s.d, s.t, true, lp_confirm_us(&s.l));
+    lp_feed(&s.k, &s.l, s.d, s.ap, &s.st, s.t);
+  }
+  lps_move(&s, 0, 30);
+  CHECK(s.k.outcome == LP_OUT_HELD_BACK && s.fires == 8,
+        "2.10: a fast press held back (%u)", s.k.outcome);
+}
+
 //--------------------------------------------------------------------+
 // 2.10: live learning (firm only, trim, missed it)
 //--------------------------------------------------------------------+
@@ -2996,6 +3073,7 @@ int main(void) {
   test_210_trim();
   test_210_missed();
   test_210_soak();
+  test_210_outcomes();
   test_208_neighbour_table();
   test_208_shadow_sympathetic();
   test_208_shadow_chords();

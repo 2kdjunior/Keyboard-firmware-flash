@@ -18,6 +18,7 @@
 #include "advanced_keys.h"
 #include "hid.h"
 #include "keycodes.h"
+#include "soul_events.h"
 
 #include <string.h>
 
@@ -365,6 +366,7 @@ void soul_scan_begin(uint32_t now_us) {
   x ^= x << 5;
   soul_noise_rng = x;
   soul_noise_phase = x >> 28;
+  soul_ev_scan_begin(now_us);
 }
 
 // The last two early fires (Intent Trigger, Ultra Click, Lowest point), for
@@ -392,6 +394,8 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
     soul_lp_keys[key].near = false;
     soul_live_near((uint8_t)key, now_us);
   }
+  // The event log (2.10): why each stroke ended
+  soul_ev_key(key, raw, pressed, was_pressed, intent, now_us);
   if (!intent)
     return;
   if (pressed && !was_pressed && st->by_intent) {
@@ -457,6 +461,7 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
     *kind = 2;
     *value = SOUL_KEY(key)->it_speed;
   }
+  soul_ev_mark(key, *kind, *value);
   return key;
 }
 
@@ -577,6 +582,12 @@ bool soul_profile_copy(uint8_t from, uint8_t to) {
                    sizeof(soul_settings->multi[from]));
   ok &= SOUL_WRITE(shadow[to], &soul_settings->shadow[from], 1);
   ok &= SOUL_WRITE(learn[to], &soul_settings->learn[from], 1);
+#if SOUL_TOURN_PROFILES
+  // Tournament mode in that profile (2.10)
+  const uint8_t tp = (uint8_t)((soul_settings->tourn_profiles & ~(1u << to)) |
+                               ((soul_settings->tourn_profiles >> from & 1u) << to));
+  ok &= SOUL_WRITE(tourn_profiles, &tp, 1);
+#endif
   return ok;
 }
 
@@ -598,6 +609,10 @@ bool soul_profile_reset(uint8_t profile) {
   const uint8_t on = 1;
   ok &= SOUL_WRITE(shadow[profile], &on, 1);
   ok &= SOUL_WRITE(learn[profile], &off, 1);
+#if SOUL_TOURN_PROFILES
+  const uint8_t tp = (uint8_t)(soul_settings->tourn_profiles & ~(1u << profile));
+  ok &= SOUL_WRITE(tourn_profiles, &tp, 1);
+#endif
   return ok;
 }
 
@@ -839,14 +854,48 @@ bool soul_lowest_on(void) {
 // mode stay: each still turns one key's own movement into its own press.
 //--------------------------------------------------------------------+
 
+// On by the switch, or because the current profile is marked for it (2.10:
+// a profile key or the game watcher switching to that profile turns it on,
+// leaving it gives the switch back its say)
 bool soul_tournament_on(void) {
+#if SOUL_TOURN_PROFILES
+  return (soul_settings->tournament & SOUL_TOURNAMENT_ON) ||
+         (soul_settings->tourn_profiles >> eeconfig->current_profile & 1u);
+#else
   return soul_settings->tournament & SOUL_TOURNAMENT_ON;
+#endif
 }
 
 bool soul_tournament_keeps_socd(void) {
+#if SOUL_TOURN_PROFILES
+  return (soul_settings->tournament & SOUL_TOURNAMENT_KEEP_SOCD) &&
+         soul_tournament_on();
+#else
   return (soul_settings->tournament & SOUL_TOURNAMENT_FLAGS) ==
          SOUL_TOURNAMENT_FLAGS;
+#endif
 }
+
+#if SOUL_TOURN_PROFILES
+uint8_t soul_tournament_profiles(void) {
+  return soul_settings->tourn_profiles & (uint8_t)((1u << NUM_PROFILES) - 1);
+}
+
+bool soul_tournament_set_profiles(uint8_t bits) {
+  if (bits & (uint8_t)~((1u << NUM_PROFILES) - 1))
+    return false;
+  if (soul_settings->tourn_profiles == bits)
+    return true;
+  const bool was = soul_tournament_on();
+  if (!SOUL_WRITE(tourn_profiles, &bits, 1))
+    return false;
+  // On or off now in the current profile: let go of everything, as the
+  // switch does
+  if (soul_tournament_on() != was)
+    layout_release_all();
+  return true;
+}
+#endif
 
 uint8_t soul_tournament_flags(void) {
   return soul_settings->tournament & SOUL_TOURNAMENT_FLAGS;
@@ -1162,12 +1211,42 @@ bool soul_layout_reset(void) {
   return changed;
 }
 
+// A profile switch from the program (0xB0) that came while a key was down:
+// done once every key is up, or after SOUL_PENDING_MS (255 = none). A game
+// watcher switching on alt-tab then never drops the W you hold (2.10).
+#if SOUL_TOURN_PROFILES
+#define SOUL_PENDING_MS 2000u
+static uint8_t soul_pending_profile = 255;
+static uint32_t soul_pending_since;
+
+static bool soul_any_key_down(void) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    if (key_matrix[i].is_pressed)
+      return true;
+  return false;
+}
+
+static bool soul_pending_task(void) {
+  if (soul_pending_profile == 255 ||
+      (soul_any_key_down() &&
+       timer_elapsed(soul_pending_since) < SOUL_PENDING_MS))
+    return false;
+  const uint8_t p = soul_pending_profile;
+  soul_pending_profile = 255;
+  layout_select_profile(p);
+  return true;
+}
+#else
+#define soul_pending_task() false
+#endif
+
 bool soul_layout_task(void) {
+  const bool switched = soul_pending_task();
   if (soul_tournament_on())
-    return soul_layout_reset();
+    return soul_layout_reset() || switched;
   bool changed = soul_qstop_task();
   changed |= soul_multi_task();
-  return changed;
+  return changed || switched;
 }
 
 //--------------------------------------------------------------------+
@@ -1202,6 +1281,8 @@ enum {
   SOUL_CMD_SHADOW = 0xB2,   // (2.08)
   SOUL_CMD_STATS = 0xB3,    // (2.10)
   SOUL_CMD_LEARN = 0xB5,    // (2.10, src/soul_live.c)
+  SOUL_CMD_EVENTS = 0xB4,   // (2.10)
+  SOUL_CMD_SNAPSHOT = 0xB6, // (2.10)
 };
 
 // Switch the active profile (2.08; used by the app's game watcher)
@@ -1465,6 +1546,12 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   }
   case SOUL_CMD_LEARN:
     return soul_live_command(in, out);
+#if SOUL_EVENTS
+  case SOUL_CMD_EVENTS:
+  case SOUL_CMD_SNAPSHOT:
+    // The event log and the traces of early fires (2.10, soul_events.c)
+    return soul_ev_command(in, out);
+#endif
   case SOUL_CMD_SHADOW: {
     // in [1] profile [2] 0 get / 1 set [3] 0 off / 1 on; out [1] bit per
     // profile where it is on [2..3] early fires held back since power-up
@@ -1518,19 +1605,51 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   case SOUL_CMD_TOURNAMENT: {
     // in [1] 0 = read, 1 = set to [2]: flags, bit 0 on, bit 1 SOCD stays on
     // while on (2.08; other bits refused); out [1] the flags
+    // (2.10) in [1] 2 = read, 3 = set to [2]: the profiles that turn it on
+    // (bit per profile); out [1] those bits
+    // (2.10, every operation) out [2] 1 = on now (the switch or the
+    // profile) [3] the other value (0/1: the profile bits; 2/3: the flags)
+#if SOUL_TOURN_PROFILES
+    if (in[1] > 3)
+      return false;
+    if (in[1] == 1 && !soul_tournament_set_flags(in[2]))
+      return false;
+    if (in[1] == 3 && !soul_tournament_set_profiles(in[2]))
+      return false;
+    out[1] = in[1] < 2 ? soul_tournament_flags() : soul_tournament_profiles();
+    out[2] = soul_tournament_on();
+    out[3] = in[1] < 2 ? soul_tournament_profiles() : soul_tournament_flags();
+#else
     if (in[1] > 1)
       return false;
     if (in[1] == 1 && !soul_tournament_set_flags(in[2]))
       return false;
     out[1] = soul_tournament_flags();
+#endif
     return true;
   }
   case SOUL_CMD_SET_PROFILE: {
     // in [1] profile: switches to it like the profile keys do (everything
     // held is let go first); out [1] the current profile. A profile that does
     // not exist or is not in use is refused.
+    // (2.10) While a key is down the switch waits until every key is up (at
+    // most 2 s): out [1] is then still the old profile and out [2] = 1. A
+    // newer switch replaces a waiting one.
+#if SOUL_TOURN_PROFILES
+    if (in[1] >= NUM_PROFILES || in[1] >= eeconfig->active_profiles)
+      return false;
+    soul_pending_profile = 255;
+    out[2] = 0;
+    if (in[1] != eeconfig->current_profile && soul_any_key_down()) {
+      soul_pending_profile = in[1];
+      soul_pending_since = timer_read();
+      out[2] = 1;
+    } else if (!layout_select_profile(in[1]))
+      return false;
+#else
     if (in[1] >= NUM_PROFILES || !layout_select_profile(in[1]))
       return false;
+#endif
     out[1] = eeconfig->current_profile;
     return true;
   }

@@ -30,6 +30,8 @@ function fakeSpawn() {
   ok(parseLine("FG ") === "" && parseLine("FG") === "", "parse: nothing in front");
   ok(parseLine("hello") === null && parseLine("FG a;rm -rf /") === null, "parse: other lines and odd names ignored");
   ok(/GetForegroundWindow/.test(PS_SCRIPT) && /GetWindowThreadProcessId/.test(PS_SCRIPT) && !/MainWindowTitle/.test(PS_SCRIPT), "script asks user32 for the window and reads only the process name");
+  ok(/Start-Sleep -Milliseconds 100\b/.test(PS_SCRIPT) && /if \(\$h -ne \$lh\)/.test(PS_SCRIPT) && PS_SCRIPT.indexOf("Get-Process") > PS_SCRIPT.indexOf("$h -ne $lh"),
+    "script looks every 100 ms and runs Get-Process only when the window in front changes");
 
   // Not on Windows: nothing starts
   {
@@ -44,7 +46,7 @@ function fakeSpawn() {
   {
     const { spawn, made } = fakeSpawn();
     const seen = [];
-    const w = new GameWatcher({ platform: "win32", spawn, restartMs: 20 });
+    const w = new GameWatcher({ platform: "win32", spawn, restartMs: 20, settleMs: 0 });
     ok(w.start((n) => seen.push(n)).ok && made.length === 1, "Windows: one PowerShell child");
     const c = made[0];
     ok(c.cmd === "powershell.exe" && c.args.includes("-EncodedCommand") && c.opts.windowsHide, "hidden PowerShell with the encoded script");
@@ -52,7 +54,7 @@ function fakeSpawn() {
     c.stdout.emit("data", "FG explorer\r\nFG cs");
     c.stdout.emit("data", "2\r\nFG cs2\r\n");
     c.stdout.emit("data", "noise\nFG \nFG Overwatch\n");
-    ok(JSON.stringify(seen) === JSON.stringify(["explorer.exe", "cs2.exe", "", "overwatch.exe"]), "names in order, split lines joined, repeats dropped: " + JSON.stringify(seen));
+    ok(JSON.stringify(seen) === JSON.stringify(["explorer.exe", "cs2.exe", "overwatch.exe"]), "names in order, split lines joined, repeats and 'nothing in front' dropped: " + JSON.stringify(seen));
     ok(w.start(() => {}).current === "overwatch.exe" && made.length === 1, "start again: same child, says what is in front");
     c.emit("exit", 1);
     await sleep(60);
@@ -61,6 +63,33 @@ function fakeSpawn() {
     ok(made[1].killed && !w.on, "stop kills the child");
     await sleep(60);
     ok(made.length === 2, "no restart after stop");
+  }
+
+  // Focus blips (2.10): a name counts once it stayed in front settleMs; a
+  // blip to another window or to nothing does not switch
+  {
+    const { spawn, made } = fakeSpawn();
+    const seen = [];
+    const w = new GameWatcher({ platform: "win32", spawn, settleMs: 80 });
+    w.start((n) => seen.push(n));
+    const c = made[0];
+    const say = (n) => c.stdout.emit("data", `FG ${n}\n`);
+    say("cs2");
+    await sleep(30);
+    ok(seen.length === 0, "a new name waits for the settle time");
+    await sleep(80);
+    ok(JSON.stringify(seen) === '["cs2.exe"]', "cs2 in front 80 ms: passed on");
+    say("discord"); await sleep(30); say("cs2"); await sleep(150);
+    ok(JSON.stringify(seen) === '["cs2.exe"]', "Discord for 30 ms (a notification) then back to cs2: nothing switches");
+    say(""); await sleep(150); say("cs2"); await sleep(150);
+    ok(JSON.stringify(seen) === '["cs2.exe"]', "nothing in front for 150 ms: nothing switches");
+    say("discord"); await sleep(30); say(""); await sleep(150);
+    ok(JSON.stringify(seen) === '["cs2.exe"]', "Discord, then nothing in front: Discord never counted");
+    say("explorer"); await sleep(150);
+    ok(JSON.stringify(seen) === '["cs2.exe","explorer.exe"]', "a real alt-tab (explorer for 150 ms) switches");
+    say("cs2"); w.stop(); await sleep(150);
+    ok(seen.length === 2, "stopped while waiting: nothing passed on");
+    ok(new GameWatcher({ platform: "win32", spawn }).settleMs === 1500, "settle time is 1.5 s by default");
   }
 
   // Gives up after a few failed starts
@@ -80,7 +109,7 @@ function fakeSpawn() {
     const handlers = new Map(), sent = [];
     const ipcMain = { handle: (ch, f) => handlers.set(ch, f) };
     const win = { isDestroyed: () => false, webContents: { send: (ch, v) => sent.push([ch, v]) } };
-    const w = registerWatcherIpc(ipcMain, () => win, { platform: "win32", spawn });
+    const w = registerWatcherIpc(ipcMain, () => win, { platform: "win32", spawn, settleMs: 0 });
     ok(handlers.has("watch-games"), "IPC handler watch-games registered");
     const r = await handlers.get("watch-games")({}, true);
     ok(r.ok && made.length === 1, "watch-games true starts the watcher");
