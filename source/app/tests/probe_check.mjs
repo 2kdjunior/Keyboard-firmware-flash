@@ -18,7 +18,7 @@ import { parseCopyName } from "../probe/backup.mjs";
 
 const app = new URL("../", import.meta.url);
 const V1 = new Uint8Array(fs.readFileSync(new URL("firmware/Soul68HE-v2.09.bin", app)));
-const AT = new Uint8Array(fs.readFileSync(new URL("firmware/soul-at32/Soul-AT32-v1.10.1.bin", app)));
+const AT = new Uint8Array(fs.readFileSync(new URL("firmware/soul-at32/Soul-AT32-v1.10.2.bin", app)));
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log("FAIL", m); } else console.log("ok  ", m); };
 const rejects = async (p, re, m) => {

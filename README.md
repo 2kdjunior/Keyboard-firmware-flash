@@ -46,13 +46,14 @@ Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
   its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
   the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
-  yourself; if you ever do, `copy /b Soul-HE-2.15.11.exe.part1 + Soul-HE-2.15.11.exe.part2 Soul-HE-2.15.11.exe`
+  yourself; if you ever do, `copy /b Soul-HE-2.15.12.exe.part1 + Soul-HE-2.15.12.exe.part2 Soul-HE-2.15.12.exe`
   on Windows joins them.
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
+| 2.15.12 | `d7797f285bfb3c7df1f1f7c0e68d810f0472add0213247c9635fef18cf914442` |
 | 2.15.11 | `87af30efabd8646ecb8f838dbf864fe52e56756e1daa9a74339c2fec8f85a3da` |
 | 2.15.10 | `955ef701d08ae3b739ab7fe4300665c50b7ddfa458a7facd18c0ee17275e8b4f` |
 | 2.15.9 | `014941e5ba2074ccc419a89d392ebedf44398f2aa8236c40fef03b4b802ac3ba` |
