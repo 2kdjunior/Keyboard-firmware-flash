@@ -186,6 +186,14 @@ static otg_global_type *otg_global = OTG2_GLOBAL;
 // and may use any RAM) and that the swap is not a failed start: see
 // soul_usb_next. A build that sets SOUL_AT32_USB_PORT (Soul-AT32-ML2) never
 // guesses or swaps.
+//
+// Once the key finder has set the board up, its wiring block names the port
+// the board answered on: that port is the one wired to the USB-C socket, so
+// it is taken and kept, with no 2 s swap. A PC can stay silent for much
+// longer than 2 s at power-on (memory training, POST), and a swap then is a
+// reset: the keyboard was off (or on the unwired port) right when the BIOS
+// and its boot menu looked for a keyboard, and only came back once Windows
+// asked again.
 #if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_USB_PORT)
 #define BOARD_USB_RETRY_VENDOR 1
 static bool board_usb_host; // a PC's pull-downs on either pair at this start
@@ -195,6 +203,10 @@ static bool board_usb_host; // a PC's pull-downs on either pair at this start
 __attribute__((section(".noinit"))) static uint32_t board_usb_try[2];
 #endif
 static uint8_t board_rhport;
+#if !defined(SOUL_AT32_USB_PORT)
+// The port came from the wiring block: never swapped (see above)
+static bool board_usb_pinned;
+#endif
 
 uint8_t board_usb_rhport(void) { return board_rhport; }
 
@@ -260,20 +272,27 @@ static uint8_t board_pick_usb(void) {
   // The HS port needs a 12 MHz crystal
   if (!board_hext_ok)
     return 0;
-  const uint32_t taken = soul_vendor_usb_taken();
-  if (taken)
-    return taken & SOUL_USB_PORT;
 #else
   // The HS port needs a 12 MHz crystal
   if (!board_hext_ok)
     return 0;
+#endif
+  // The port the board answered on when the key finder set it up: known
+  // good, kept however long the PC takes to talk (before any swap request a
+  // start may still carry from an older Soul)
+  const sa_block_t *b = sa_block_written();
+  if (b && b->usb_port != SA_USB_UNKNOWN) {
+    board_usb_pinned = true;
+    return b->usb_port == SA_USB_HS;
+  }
+#if defined(BOARD_USB_RETRY_VENDOR)
+  const uint32_t taken = soul_vendor_usb_taken();
+  if (taken)
+    return taken & SOUL_USB_PORT;
+#else
   if (board_usb_try[0] == BOARD_USB_TRY_MAGIC)
     return board_usb_try[1] & 1;
 #endif
-  // The port the board answered on when the key finder set it up
-  const sa_block_t *b = sa_block_written();
-  if (b && b->usb_port != SA_USB_UNKNOWN)
-    return b->usb_port == SA_USB_HS;
 #if !defined(BOARD_USB_RETRY_VENDOR)
   crm_periph_clock_enable(CRM_GPIOA_PERIPH_CLOCK, TRUE);
   crm_periph_clock_enable(CRM_GPIOB_PERIPH_CLOCK, TRUE);
@@ -327,7 +346,7 @@ static void board_usb_watch(void) {
 #else
   static uint32_t since;
   static uint8_t state; // 0 not started, 1 waiting, 2 done
-  if (state == 2 || !board_hext_ok)
+  if (state == 2 || !board_hext_ok || board_usb_pinned)
     return;
   if (state == 0) {
     since = timer_read();

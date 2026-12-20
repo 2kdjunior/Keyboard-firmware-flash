@@ -83,7 +83,7 @@ const mock = (flaky) => {
   await msg(p, "Soul N32H HE is on|problem|missing|Nothing");
   const c = await p.evaluate(async () => {
     const kb = window.__kb, N = await import("/nations.mjs");
-    const soul = new Uint8Array(await (await fetch("/firmware/nations/Soul-N32H-v1.10.1.bin")).arrayBuffer());
+    const soul = new Uint8Array(await (await fetch("/firmware/nations/Soul-N32H-v1.10.2.bin")).arrayBuffer());
     const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
     return { msg: document.querySelector("#nxmsg").textContent, mode: kb.mode, soul: eq(kb.flash.subarray(N.L.app, N.L.app + soul.length), soul),
       settings: eq(kb.flash.subarray(N.L.settings, N.L.settingsEnd), window.__chip.subarray(N.L.settings, N.L.settingsEnd)), forbidden: kb.forbidden.length, violations: kb.violations,

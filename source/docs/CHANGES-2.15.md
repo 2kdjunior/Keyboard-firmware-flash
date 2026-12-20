@@ -442,3 +442,48 @@ Program side of the new light ops (INFO[28] 2; firmware in parallel):
   SPI / bit-bang, one-light supply, older firmware), at32_lights_ui
   MOCK=js 26 (PB13 high) and bridge 22 (this tree's older firmware path),
   at32_finder_check 154, at32_report_check 59, at32_ui 27.
+
+## 2.15.12: Soul AT32 1.10.2, the keyboard works before Windows starts
+
+Report: with Soul on the Attack Shark X68 HE (RY5088, soul-at32-ry), the
+keyboard is dead at power-on in the BIOS and the boot menu (choosing which
+Windows to start) and only comes on once Windows has loaded.
+
+### Firmware
+
+- **Cause: the 2 s USB port swap.** Soul-AT32-RY (and the BOOT-pad build)
+  pick the USB port at start-up and, when the PC has not talked within 2 s,
+  restart on the other port. At power-on the PC stays silent far longer than
+  that (memory training, POST), so the keyboard kept restarting between its
+  wired port and the unwired one right while the BIOS looked for a keyboard;
+  Windows asks again later and caught it. A set-up board's wiring block
+  already names the port it answered on while the key finder ran: that port
+  is now taken and kept, however long the PC takes, with no swap and no
+  failed-start count (board.c `board_usb_pinned`). A board with no wiring
+  block yet (key finder not run) swaps as before. MadLions V2 (fixed port)
+  is unchanged.
+- **The BIOS gets the boot keyboard report exactly.** After SET_PROTOCOL boot
+  (BIOS, boot menus, UEFI programs) the keyboard report is the 8-byte boot
+  report (modifiers, reserved, six keys) instead of the 28-byte NKRO report
+  with the boot layout in front: some UEFI keyboard drivers drop a longer
+  report. Report protocol (Windows) is unchanged. Shared code (hid.c), so it
+  also reaches every other Soul firmware with its next build.
+- Still in place: the watchdog, the image check, Esc held at plug-in and the
+  program's update mode button. Only the "both ports silent for minutes"
+  route to the maker's updater no longer applies to a set-up board (it never
+  restarts on its own any more).
+
+### Checks
+
+- `check_vendor_emu.py` (RongYuan 198 checks, MadLions V2 133): a set-up
+  HS board and a set-up FS board (wiring block), with no hint, no PC yet, and
+  pins pointing at the other port: the block's port every time, no swap
+  through 10 minutes of silence, watchdog fed, no strike, mounts when the PC
+  talks; an old swap request still in the registers loses to the block. The
+  2.15.11 firmware fails 19 of these (it swaps at 2001 ms).
+- `check_208_keys_emu.py` 40 (MAD68 build, real hid.c): boot protocol sends
+  8-byte reports with A and D in the key list and an all-up report after;
+  report protocol sends 28 bytes with the bitmap.
+- Sizes: soul-at32 87968 (96 B free), RY 116896, ML2 115140.
+
+Not tried on a real keyboard or a real BIOS yet.

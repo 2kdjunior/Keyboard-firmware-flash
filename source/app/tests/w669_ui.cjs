@@ -12,7 +12,7 @@
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
 const URL = `http://127.0.0.1:${PORT}/`;
-const SOUL = "firmware/soul-at32/Soul-AT32-W669-v1.10.1.bin";
+const SOUL = "firmware/soul-at32/Soul-AT32-W669-v1.10.2.bin";
 
 const mock = () => {
   const L = { connect: [], disconnect: [] };
@@ -111,7 +111,7 @@ const mock = () => {
     await msg(p, /Kept:/);
     ok(await p.isDisabled('#w669card button:has-text("2. Install")'), "still locked until the way back is ticked");
     await p.check("#w669ack");
-    await p.waitForSelector('#w669card button:has-text("2. Install Soul AT32 (W669) 1.10.1 (beta)"):not([disabled])');
+    await p.waitForSelector('#w669card button:has-text("2. Install Soul AT32 (W669) 1.10.2 (beta)"):not([disabled])');
     await p.click('#w669card button:has-text("2. Install")');
     await p.waitForFunction(() => /hold S \+ G \+ C/.test(document.querySelector("#w669prog span")?.textContent || ""));
     ok(true, "install asks the owner to replug holding S + G + C");

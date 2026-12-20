@@ -13,8 +13,10 @@ The USB port: RongYuan picks it at run time (board.c) and swaps after 2 s
 without bus activity, through the failed-start registers (soul_usb_next):
 FS-wired, HS-wired and dead-on-both-ports boards are played out start by
 start, the main loop's board_task called by hand with the millisecond counter
-set and TinyUSB's "connected" / "mounted" bytes poked. MadLions V2 keeps its
-fixed high-speed port.
+set and TinyUSB's "connected" / "mounted" bytes poked. A board the key finder
+has set up (its wiring block names the port it answered on) takes that port
+and never swaps, however long the PC stays silent (BIOS / boot menu at
+power-on). MadLions V2 keeps its fixed high-speed port.
 
 The chip is modelled only as far as start-up polls it (AT32F405 CRM ready
 bits, flash erase/program, WDT, battery-domain registers, OTG reset, DWT).
@@ -628,15 +630,39 @@ BOTH_LOW = {GPIOA_IDT: 0x0000, GPIOB_IDT: 0x0000}   # no hint (e.g. PB14/15 held
 NO_PC = {GPIOA_IDT: 0x1800, GPIOB_IDT: 0xC000}      # a charger, a PC that is off
 
 
-def start(pins, rescue=None, guard=True):
+def wiring_block(usb_port, num_keys=4):
+    """A committed wiring block (sa_block_t, include/soul_at32.h) for a board
+    the key finder set up on usb_port (SA_USB_*): SOULWIRE scan, keys 0..n"""
+    MAX_KEYS, LAYERS = 110, 2
+    b = bytearray()
+    b += b"SOULAT32"
+    b += struct.pack("<HBBB", 880, 1, num_keys, usb_port)   # size, version, keys, port
+    b += bytes([0xFF] * 6) + b"\x00"                        # special keys, reserved0
+    b += struct.pack("<HHH", 300, 0x3151, 0x502A)            # travel, stock VID/PID
+    scan = bytearray(b"\xff" * 48)
+    scan[4] = 0x80                                           # SA_FLAG_WIRE
+    b += scan
+    b += b"".join(struct.pack("<H", k if k < num_keys else 0xFFFF) for k in range(MAX_KEYS))
+    b += bytes(LAYERS * MAX_KEYS) + bytes(3 * MAX_KEYS)
+    b += b"X68 test".ljust(32, b"\x00")
+    h = 2166136261
+    for x in b:
+        h = ((h ^ x) * 16777619) & 0xFFFFFFFF
+    b += struct.pack("<I", h)
+    assert len(b) == 880, len(b)
+    return bytes(b)
+
+
+def start(pins, rescue=None, guard=True, block=None):
     """One start up to the main loop. rescue: the four failed-start registers
     the last start left (None: a power-on). guard: stop where it would leave
-    for the updater instead of letting it go there."""
+    for the updater instead of letting it go there. block: a wiring block in
+    the wiring page (a board the key finder set up)."""
     regs = dict(pins)
     if rescue is not None:
         regs[CTRLSTS] = 0
         regs.update({BPR17 + 4 * i: v for i, v in enumerate(rescue)})
-    n = Chip(regs=regs)
+    n = Chip(regs=regs, flash_extra={SA_PAGE: block} if block else None)
     n.stop_at(RUNNING, *(["soul_leave_now"] if guard else []))
     n.boot()
     return n
@@ -749,6 +775,36 @@ if RY:
 
     n, starts, ms, strikes = play(NO_PC, 60)
     ok(n is None and set(strikes) == {1}, f"no PC there: keeps trying, no strike ({starts} starts, strikes {set(strikes)})")
+
+    # A set-up board: the wiring block names the port it answered on. That
+    # port is wired to the socket: taken whatever the pins say, and kept for
+    # as long as the PC stays silent (a PC can take far longer than 2 s to
+    # talk at power-on; a swap then was a reset right when the BIOS and its
+    # boot menu looked for a keyboard)
+    ok(start(BOTH_LOW).call("sa_block_written") == 0, "the plain starts above had no wiring block")
+    for blk_port, want, core in ((SA_USB_HS, SA_USB_HS, "HS"), (SA_USB_FS, SA_USB_FS, "FS")):
+        for pins, pins_tag in ((BOTH_LOW, "no hint"), (NO_PC, "no PC yet"),
+                               (PC_ON_FS if blk_port == SA_USB_HS else PC_ON_HS, "pins say the other port")):
+            tag = f"set-up {core} board, {pins_tag}"
+            n = start(pins, block=wiring_block(blk_port))
+            ok(n.stopped_at == RUNNING and n.call("sa_block_written") == SA_PAGE,
+               f"{tag}: runs with its wiring block ({n.stopped_at})")
+            ok(port(n) == want and otg(n) == core, f"{tag}: the block's port ({otg(n)})")
+            f0 = n.rescue()[1]
+            loop_at(n, 0)
+            silent = [ms for ms in (1000, WAIT_MS, WAIT_MS + 1, 10_000, 45_000, 120_000, 600_000)
+                      if loop_at(n, ms)]
+            ok(not silent and fed(n), f"{tag}: no swap through 10 min of silence, watchdog fed ({silent})")
+            ok(n.rescue()[1] == f0 and n.rescue()[3] == 0 and not n.updater_requested(),
+               f"{tag}: no strike, no request ({n.rescue()})")
+            poke_usb(n, True, True)
+            ok(not loop_at(n, 600_100) and n.rescue()[1] == 0, f"{tag}: the PC talks at last, mounted {n.rescue()}")
+
+    # A set-up board still running a swap request an older Soul left: the
+    # block's port wins (a request is used once, free)
+    n = start(BOTH_LOW, [RESCUE_MAGIC, 1, 5, REQ_USB | 0 | 2 | USB_FREE], block=wiring_block(SA_USB_HS))
+    ok(n.stopped_at == RUNNING and port(n) == SA_USB_HS and n.rescue()[3] == 0,
+       f"old swap request to port 0, set-up HS board: stays on HS ({n.rescue()})")
 
     # The program's update button from the swapped start still works
     n = start(BOTH_LOW, [RESCUE_MAGIC, 1, 5, REQ_USB | 1 | 2 | USB_FREE], guard=False)

@@ -157,6 +157,8 @@ static uint8_t hid_mac_swap(uint8_t keycode) {
 // one more report follows. Bytes compared: the modifiers and the key bitmap
 // (the 6-key list is for the BIOS only and always goes as it is now).
 #define HID_KB_BITS_BYTES (1 + NUM_NKRO_BYTES)
+_Static_assert(offsetof(hid_nkro_kb_report_t, bitmap) == 8,
+               "the boot keyboard report is the first 8 bytes");
 
 // The report the host was last handed
 static hid_nkro_kb_report_t kb_sent;
@@ -214,7 +216,15 @@ static void hid_send_keyboard_report(void) {
   hid_nkro_kb_report_t next = kb_report;
   next.modifiers = bits[0];
   memcpy(next.bitmap, &bits[1], NUM_NKRO_BYTES);
-  if (!tud_hid_n_report(USB_ITF_KEYBOARD, 0, &next, sizeof(next)))
+  // The BIOS, its boot menu and UEFI programs (SET_PROTOCOL boot) get the
+  // boot keyboard report exactly: its 8 bytes (modifiers, reserved, the six
+  // keys). Some of them drop a longer report, and then no key works before
+  // Windows starts.
+  const uint16_t len =
+      tud_hid_n_get_protocol(USB_ITF_KEYBOARD) == HID_PROTOCOL_BOOT
+          ? (uint16_t)offsetof(hid_nkro_kb_report_t, bitmap)
+          : (uint16_t)sizeof(next);
+  if (!tud_hid_n_report(USB_ITF_KEYBOARD, 0, &next, len))
     return;
   kb_sent = next;
 
