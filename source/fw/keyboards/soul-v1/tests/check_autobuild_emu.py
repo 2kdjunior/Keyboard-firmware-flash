@@ -60,7 +60,9 @@ for case in ("auto-105c", "auto-1057"):
     seq = [(sqr3 >> (5 * i)) & 31 for i in range(5)]
     assert seq == [ch for _, _, ch in c["rows"]], f"{case}: ADC order {seq}"
     # each column: the ADC values land on the block's keys
-    adc_buf, adc_vals, mux = S["adc_buffer"], S["adc_values"], S["current_mux_channel.0"]
+    # the column being converted: a function static before 2.10, a file static since
+    mux = S["current_mux_channel"] if "current_mux_channel" in S else S["current_mux_channel.0"]
+    adc_buf, adc_vals = S["adc_buffer"], S["adc_values"]
     want = {}
     for col in range(len(c["cols"])):
         b.uc.mem_write(adc_vals, bytes(2 * c["numKeys"]))

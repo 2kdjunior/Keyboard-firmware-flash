@@ -78,7 +78,7 @@ const mock = () => {
   await p.click("#probeinstall");
   await waitStatus(p, /Soul is on/);
   const v1 = await p.evaluate(async () => {
-    const f = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.09.bin")).arrayBuffer());
+    const f = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.10.bin")).arrayBuffer());
     const img = f.subarray(14, f.length - 4), m = window.__dev.chip.mem, s = window.__stock;
     let boot = true, app = true, rest = true;
     for (let i = 0; i < 0x20000; i++) if (m[i] !== s[i]) boot = false;

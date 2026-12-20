@@ -60,14 +60,14 @@ export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab
 
 // Firmware files bundled with the program, by the keyboard's normal PID
 export const FIRMWARE = {
-  0x105c: { file: "firmware/Soul68HE-v2.09.bin", version: "2.09", name: "Soul 68 HE" },
+  0x105c: { file: "firmware/Soul68HE-v2.10.bin", version: "2.10", name: "Soul 68 HE" },
 };
 
 // Soul V1: one prebuilt file per key count for the other MadLions V1 boards.
 // The program fills in the board's wiring from its own stock firmware
 // (app/boardread.mjs + app/boardpatch.mjs) before installing it.
 export const FIRMWARE_V1 = {
-  version: "2.09",
+  version: "2.10",
   keys: Array.from({ length: 20 }, (_, i) => 56 + i),
   file: (n) => `firmware/soul-v1/soul-v1-k${n}.bin`,
 };
