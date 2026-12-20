@@ -761,6 +761,16 @@ static void matrix_track_rest(uint32_t key) {
   if (still_windows[key] < MATRIX_REST_STILL_WINDOWS)
     return;
 #if defined(MATRIX_MEAN_REST)
+#if defined(MATRIX_REST_PAUSE)
+  // A finger hovering on the key after a Rapid Trigger let-go is not its
+  // rest either (see below): no window above the rest goes into the mean
+  // while the key is in a press
+  if (lo > rest + MATRIX_REST_TRACK_MARGIN && bitmap_get(window_active, key) &&
+      windows_since_press[key] < MATRIX_REST_ACTIVE_HOLD_WINDOWS) {
+    still_windows[key] = 0;
+    return;
+  }
+#endif
   if (matrix_mean_window(key))
     // The rest is the idle mean (2.10), not the low edge below
     return;
