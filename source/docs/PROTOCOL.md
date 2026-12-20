@@ -40,6 +40,7 @@ unless noted.
 | B1 | Misclick (2.08) | key, or 255 = the last key that fired early (Intent Trigger, Ultra Click, Lowest point) in the last 2 s | key changed (255 = none), what (0 nothing, 1 Lowest point ladder step, 2 the key's own Intent speed), its new value |
 | B2 | Neighbour shadow (2.08) | profile, 0 get / 1 set, 0 off / 1 on | bit per profile where it is on, early fires held back since power-up (u16 LE), 1 = this build knows its key positions (0 = the shadow never acts) |
 | B3 | Stats (2.10), read only | - | the last whole 1 s window (all 0 until the first ends), little-endian: [1..4] main-loop passes per second (u32), [5..8] full matrix scans per second (u32), [9..10] columns worked on per pass, average x10 (u16; a whole frame counts all its columns, 1 on a driver without columns), [11..12] host wait, average us (keyboard report in the endpoint until the host took it, read up to one main-loop pass late; u16), [13..14] host wait, most us (u16), [15..16] reports that waited more than 1.5 poll intervals (u16), [17..18] scan to report, average us (the column read that saw a key change until its report went into the endpoint; u16), [19] 1 = high-speed USB (8000 Hz) |
+| B5 | Live learning (2.10) | [1] 0 read, 1 set: [2] profile [3] flags (bit 0 locked; other bits refused) [4] trim, signed -4 (looser) .. +4 (stricter), 2 missed it (as SP_MISSED) | read and set: [1] bit per profile where Lowest point mode is on [2] bit per profile where it is locked [3] current profile [4] 1 = nothing is learned now (locked or Tournament mode) [5] 1 = this build has the keyboard-only keys (SOUL_LIVE_MENU) [6] profiles [7] 0 [8..] trim per profile (signed). Missed it: [1] the key made looser (255 = none) [2] its new ladder step. Lock and trim are the settings v5 byte learn[p] (bit 0, bits 4-7); saved at once. Locked: the keys keep what they learned (Lowest point mode stays on); the misclick key, missed it and B1 change nothing. Trim moves every key's ladder step (0-8, past 8 = firm only) by that much on top of what it learned, clamped |
 
 INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = the Tournament mode flags (2.07: 1 while it is on; 2.08: bit 0 on, bit 1 SOCD kept); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 or newer (the hold guard; no new commands).
 The Tournament mode key is keycode 0xF8 (SP_TOURNAMENT): each press switches it on or off and keeps bit 1 as it is.
@@ -48,6 +49,20 @@ While Tournament mode is on (2.08) the Tournament mode key, or Esc when the keym
 A 2.07 app reading byte 23 or D5's answer as "1 = on" sees 3 (on, SOCD kept) as not 1: test bit 0.
 The misclick key is keycode 0xF9 (SP_MISCLICK, 2.08): it marks the last key that fired early
 in the last 2 s (never itself) one step stricter, like B1 with 255, and sends nothing.
+
+Live learning keys (2.10; none of them sends anything, and in Tournament mode each of them,
+the misclick key too, only shows a short red light and changes nothing):
+0xFA SP_LEARN (tap: Lowest point mode on / off in this profile; hold 1 s: lock / unlock; while
+held, every key shows its ladder step: green loose to red strict, purple firm only),
+0xFB SP_LEARN_RESET (tap, then the key to forget, which is not sent; Esc or 5 s cancels; hold 3 s:
+every key, saved at once), 0xFC SP_STRICTER / 0xFD SP_LOOSER (the profile's trim one step; the
+number keys show it, 5 = none), 0xFE SP_NOISE_CHECK (while held: each key's sensor noise, green
+to red), 0xE1 SP_MISSED (the last stroke in the last 2 s that went past the rest zone, or was held
+back, without firing goes one step looser; Lowest point mode only). Keys whose base-layer or current
+keycode is a layer, profile, Tournament or one of these keys never fire early: they use plain
+actuation at 1.0 mm or deeper. The MAD68 default Fn layer has them on Fn+L, Fn+K, Fn+], Fn+[,
+Fn+J, Fn+Enter (Fn+M stays Mac mode), with the misclick key on Fn+Backspace and Tournament mode
+on Fn+T.
 
 Settings version 2 (2.06) adds, after the version 1 table: Lowest point on per profile,
 Quick Stop bits and tap ms per profile, 4 Multi-tap entries per profile, then 3 learned

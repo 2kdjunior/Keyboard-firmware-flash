@@ -76,7 +76,12 @@ set_keys(1, E, [[F_PRINT, 0, 0, 6, 8, 8]])
 command(SET_KEYMAP, 0, 0, E, 1, PF0 + 1)             # E = profile 1 in profile 0
 command(SET_KEYMAP, 1, 0, E, 1, KC_E)
 scan({}, 40)
+# 2.10: a profile key never fires early (Intent Trigger, Lowest point): it
+# needs a plain press past its actuation point (and 1.0 mm)
 ramp([E], 0.12, 1, hold_ms=20)
+assert profile() == 0
+scan({}, 400)
+ramp([E], 0.5, 2, hold_ms=20)
 assert profile() == 1
 scan({}, 400)
 assert not pressed(E)

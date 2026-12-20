@@ -27,6 +27,7 @@
 #include "matrix.h"
 #if defined(SOUL_SETTINGS_OFFSET)
 #include "soul.h"
+#include "soul_live.h"
 #endif
 #include "tusb.h"
 
@@ -1276,6 +1277,19 @@ void rgb_task(void) {
                   M_MIN(M_MAX(cfg->caps_val, 64), RGB_MAX_BRIGHTNESS)});
     }
   }
+#endif
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE_MENU
+  // Live learning (2.10): a map while a menu key is held, what an action
+  // did, keys that just got stricter (red) or looser (green). Static colours
+  // only, and nothing at all most of the time.
+  if (soul_live_lit())
+    for (uint8_t k = 0; k < NUM_KEYS; k++) {
+      uint8_t c[3];
+      if (key_leds[k] < RGB_LEDS && soul_live_paint(k, c)) {
+        bitmap_set(lit, key_leds[k], true);
+        shown[key_leds[k]] = (rgb_t){c[0], c[1], c[2]};
+      }
+    }
 #endif
   const bool rest_covered = layer_on && mode == LAYER_INDICATOR_OFF;
   for (uint8_t i = 0; i < RGB_LEDS; i++)

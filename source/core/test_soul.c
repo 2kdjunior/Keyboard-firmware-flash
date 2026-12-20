@@ -587,10 +587,15 @@ static void test_lowest_effective(void) {
   CHECK(e.it_speed == 6 && lp_confirm_us(&l) == INTENT_CONFIRM_US && e.top_dz == 0 && e.bottom_dz == 3 &&
             e.it_lift == 9, "lp keeps the user's let-go and bottom zone");
   CHECK(firm == LP_FIRM_DEFAULT, "lp firm 0.6 mm (%d)", firm);
+  // 2.10: a low actuation point no longer caps the firm point
   lp_effective(&u, &l, 20, &e, &firm);
-  CHECK(firm == 20, "lp firm never past the key's actuation (%d)", firm);
+  CHECK(firm == LP_FIRM_DEFAULT, "lp firm not capped by a low actuation (%d)", firm);
   lp_effective(&u, &l, 3, &e, &firm);
-  CHECK(firm == SOUL_ULTRA_POINT + 2, "lp firm stays past the point (%d)", firm);
+  CHECK(firm == LP_FIRM_DEFAULT, "lp firm not capped by a low actuation (%d)", firm);
+  l.firm = 0;
+  lp_effective(&u, &l, 128, &e, &firm);
+  CHECK(firm == LP_FIRM_MIN, "lp firm at least its least (%d)", firm);
+  l.firm = LP_FIRM_DEFAULT;
   l.rest = 9;
   lp_effective(&u, &l, 128, &e, &firm);
   CHECK(e.it_point == 11 && e.top_dz == 9, "lp point just past the rest (%d/%d)",
@@ -817,15 +822,23 @@ static void test_lowest_slow_sinks(void) {
   }
   CHECK(s.k.misclicks == 0 && s.l.firm <= LP_FIRM_DEFAULT,
         "lp: shallow holds are not misclicks (%d, firm %d)", s.k.misclicks, s.l.firm);
-  // The firm point stops at the key's own actuation point: no use going on
+  // 2.10: a low actuation point (0.63 mm, as Auto optimise can write) no
+  // longer stops the firm point: the sinks stop firing (2.09 stayed at 40
+  // and fired on every sink)
   lps_init(&s, 40);
   for (int i = 0; i < 8; i++)
     lps_press(&s, 160, 12, 40);
+  int late = 0;
   for (int i = 0; i < 20; i++) {
+    const int before = s.fires;
     lps_move(&s, 44, 300);
     lps_move(&s, 0, 300);
+    if (i >= 15)
+      late += s.fires - before;
   }
-  CHECK(s.l.firm <= 41, "lp: firm point not raised past the actuation cap (%d)", s.l.firm);
+  CHECK(s.l.firm > 44 && late == 0,
+        "2.10 lp: firm point tightens past a low actuation (%d, late sinks fired %d)",
+        s.l.firm, late);
 }
 
 // Lots of misclicks: the learned values stay inside their bounds, and drift
@@ -842,7 +855,7 @@ static void test_lowest_bounds_and_recovery(void) {
     lps_move(&s, 44, 300); // and slow sinks
     lps_move(&s, 0, 300);
   }
-  CHECK(s.l.speed <= LP_SPEED_MAX && s.l.firm <= LP_FIRM_MAX,
+  CHECK(s.l.speed <= LP_FIRM_ONLY && s.l.firm <= LP_FIRM_MAX,
         "lp: bounded (%d/%d)", s.l.speed, s.l.firm);
   CHECK(s.l.firm > LP_FIRM_DEFAULT, "lp: firm point raised (%d)", s.l.firm);
   // Clean play brings it back, one step per LP_QUIET presses (no forced
@@ -858,7 +871,7 @@ static void test_lowest_bounds_and_recovery(void) {
   }
   CHECK(tight > LP_SPEED_DEFAULT && first_step == LP_QUIET,
         "lp: tightened to %d, first step back after %d clean presses", tight, first_step);
-  CHECK(n <= (LP_SPEED_MAX - LP_SPEED_DEFAULT) * LP_QUIET && s.k.misclicks > 0,
+  CHECK(n <= (LP_FIRM_ONLY - LP_SPEED_DEFAULT) * LP_QUIET && s.k.misclicks > 0,
         "lp: back to the defaults after %d clean presses", n);
   // Values saved by older firmware are brought into the bounds (and the
   // change is reported so they get saved)
@@ -1794,9 +1807,209 @@ static void test_208_mark_misclick(void) {
   lps_tap(&s, 160, 14, 40, 14);
   CHECK(s.l.speed == LP_SPEED_DEFAULT, "2.08 misclick key: then one step back (%u)",
         s.l.speed);
+  // 2.10: from the strictest step to firm only, and not past that
   s.l.speed = LP_SPEED_MAX;
-  CHECK(!lp_mark_misclick(&s.k, &s.l) && s.l.speed == LP_SPEED_MAX,
+  CHECK(lp_mark_misclick(&s.k, &s.l) && s.l.speed == LP_FIRM_ONLY,
+        "2.10 misclick key: strictest step -> firm only");
+  CHECK(!lp_mark_misclick(&s.k, &s.l) && s.l.speed == LP_FIRM_ONLY,
         "2.08 misclick key: not past the top");
+}
+
+//--------------------------------------------------------------------+
+// 2.10: live learning (firm only, trim, missed it)
+//--------------------------------------------------------------------+
+
+// A straight stroke down to `depth` in `ms`, 3 ms there, straight back up
+static void lps_fast(lps_t *s, int depth, double ms) {
+  lps_move(s, depth, ms);
+  lps_move(s, depth, 3);
+  lps_move(s, 0, ms);
+  lps_move(s, 0, 30);
+}
+
+// Past the strictest step: "firm only". Nothing fires before the firm point,
+// a press past it fires there, and the key steps back like any tighter step
+static void test_210_firm_only(void) {
+  lp_learned_t l = LP_LEARNED_DEFAULT;
+  soul_key_t u = SOUL_KEY_DEFAULT, e;
+  uint8_t firm;
+  l.speed = LP_FIRM_ONLY;
+  lp_effective(&u, &l, 128, &e, &firm);
+  CHECK(lp_firm_only(&l) && e.it_point == firm && firm == LP_FIRM_DEFAULT &&
+            e.it_speed == 12 && lp_confirm_us(&l) == 1480,
+        "2.10 firm only: intent point on the firm point (%u/%u, limit %u)", e.it_point,
+        firm, e.it_speed);
+  CHECK(!lp_clamp(&l) && l.speed == LP_FIRM_ONLY, "2.10 firm only kept by lp_clamp");
+  l.speed = LP_FIRM_ONLY + 1;
+  CHECK(lp_clamp(&l) && l.speed == LP_SPEED_MAX, "2.10 a value past firm only -> top step");
+
+  lps_t s;
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  // A fast stroke to 0.56 mm (15 units/ms), let go at once: fires at step 8
+  // (over the limit long enough), not at firm only
+  s.l.speed = LP_SPEED_MAX;
+  int f = s.fires;
+  lps_fast(&s, 36, 2.4);
+  const int at_top = s.fires - f;
+  s.l.speed = LP_FIRM_ONLY;
+  f = s.fires;
+  lps_fast(&s, 36, 2.4);
+  CHECK(at_top == 1 && s.fires == f,
+        "2.10 firm only: a fast 0.5 mm stroke fires at step 8 (%d), not at firm only (%d)",
+        at_top, s.fires - f);
+  // A real press goes past the firm point and fires there
+  s.fired_at = -1;
+  lps_tap(&s, 160, 12, 40, 12);
+  CHECK(s.fired_at >= LP_FIRM_DEFAULT && s.fired_at <= LP_FIRM_DEFAULT + 6,
+        "2.10 firm only: a real press fires at the firm point (%d)", s.fired_at);
+  // Steps back to the strictest step after LP_QUIET clean presses
+  int n = 0;
+  while (s.l.speed == LP_FIRM_ONLY && n < 2 * LP_QUIET) {
+    lps_tap(&s, 160, 14, 40, 14);
+    n++;
+  }
+  CHECK(s.l.speed == LP_SPEED_MAX && n <= LP_QUIET,
+        "2.10 firm only: back to step 8 after %d clean presses", n);
+  // A dropped press (fast, held 0.47 mm, under the firm point) loosens it
+  s.l.speed = LP_FIRM_ONLY;
+  f = s.fires;
+  lps_tap(&s, 30, 4, 50, 4);
+  CHECK(s.fires == f && s.l.speed == LP_FIRM_ONLY - LP_MISS_STEPS,
+        "2.10 firm only: a dropped press loosens it (%u)", s.l.speed);
+  // A reach key at the strictest step that still misclicks (two strokes
+  // only just over the limit, shallow, not held, within the window): firm
+  // only. (Rare: at 2 kHz only a narrow band of strokes does it. A home key's
+  // misclicks must be under 12 units/ms: at step 8 it only gets there with
+  // the misclick key.)
+  lps_init_reach(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  s.l.speed = LP_SPEED_MAX;
+  for (int i = 0; i < 2; i++)
+    lps_fast(&s, 36, 3.0);
+  CHECK(s.l.speed == LP_FIRM_ONLY,
+        "2.10: still misclicking at the strictest step -> firm only (%u, misclicks %u)",
+        s.l.speed, s.k.misclicks);
+}
+
+// The trim of a profile moves every key's step, inside the ladder
+static void test_210_trim(void) {
+  static const struct {
+    uint8_t speed;
+    int8_t trim;
+    uint8_t want;
+  } t[] = {{2, 0, 2}, {2, 4, 6}, {2, -4, 0}, {6, 4, 8}, {8, 1, 8},
+           {LP_FIRM_ONLY, 0, LP_FIRM_ONLY}, {LP_FIRM_ONLY, 3, LP_FIRM_ONLY},
+           {LP_FIRM_ONLY, -1, LP_SPEED_MAX}, {LP_FIRM_ONLY, -4, 5}, {0, -1, 0},
+           {200, 0, LP_SPEED_MAX}};
+  for (unsigned i = 0; i < sizeof(t) / sizeof(t[0]); i++)
+    CHECK(lp_trim_step(t[i].speed, t[i].trim) == t[i].want,
+          "2.10 trim: step %u %+d -> %u (want %u)", t[i].speed, t[i].trim,
+          lp_trim_step(t[i].speed, t[i].trim), t[i].want);
+}
+
+// "Missed it": the last stroke that did not fire but may have been meant
+static void test_210_missed(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  CHECK(!s.k.near, "2.10 missed: no candidate after presses that fired");
+  // Small movement at rest (0.2 mm, slow): not a candidate
+  lps_move(&s, 12, 40);
+  lps_move(&s, 0, 40);
+  lps_move(&s, 0, 30);
+  CHECK(!s.k.near, "2.10 missed: rest movement is no candidate");
+  // A slow shallow press to 0.5 mm (under the firm point): it did not fire
+  s.l.speed = LP_SPEED_MAX;
+  const int f = s.fires;
+  lps_move(&s, 32, 60);
+  lps_move(&s, 32, 30);
+  lps_move(&s, 0, 60);
+  lps_move(&s, 0, 30);
+  CHECK(s.fires == f && s.k.near, "2.10 missed: a 0.5 mm press that did not fire is one");
+  const uint16_t missed = s.k.missed;
+  CHECK(lp_mark_missed(&s.k, &s.l) && s.l.speed == LP_SPEED_MAX - 1 && !s.k.near &&
+            s.k.missed == missed + 1 && s.k.miss_speed == 0,
+        "2.10 missed: one step looser (%u)", s.l.speed);
+  // A press that fires clears it; firm only goes to the strictest step
+  s.k.near = true;
+  lps_tap(&s, 160, 14, 40, 14);
+  CHECK(!s.k.near, "2.10 missed: a press that fired is no candidate");
+  s.l.speed = LP_FIRM_ONLY;
+  CHECK(lp_mark_missed(&s.k, &s.l) && s.l.speed == LP_SPEED_MAX, "2.10 missed: firm only -> 8");
+  // At the loosest step: the firm point a step shallower, down to its least
+  s.l.speed = LP_SPEED_MIN;
+  s.l.firm = LP_FIRM_DEFAULT;
+  CHECK(lp_mark_missed(&s.k, &s.l) && s.l.firm == LP_FIRM_DEFAULT - LP_FIRM_STEP,
+        "2.10 missed: loosest step -> firm point shallower (%u)", s.l.firm);
+  s.l.firm = LP_FIRM_MIN;
+  CHECK(!lp_mark_missed(&s.k, &s.l) && s.l.firm == LP_FIRM_MIN, "2.10 missed: not past the least");
+}
+
+// What is learned changes only at the end of a stroke, never while the key
+// is down; and a long session stays inside the bounds and settles (steps per
+// 1,000 presses), with 0, 5 and 20 % brushes
+static void test_210_soak(void) {
+  static const int brush_pct[] = {0, 5, 20};
+  for (unsigned b = 0; b < 3; b++) {
+    lps_t s;
+    lps_init(&s, 116);
+    s.rt_down = s.rt_up = 11;
+    t208_seed = 1000 + b;
+    int changed_pressed = 0, changes = 0, worst_block = 0, block = 0;
+    uint8_t lo = 255, hi = 0;
+    lp_learned_t prev = s.l;
+    for (int i = 0; i < 12000; i++) {
+      const bool brush = t208_rand() * 100 < brush_pct[b];
+      const double depth = brush ? 10 + t208_rand() * 20 : 60 + t208_rand() * 180;
+      const double down = brush ? 2 + t208_rand() * 8 : 8 + t208_rand() * 14;
+      const double hold = brush ? 0 : 20 + t208_rand() * 120;
+      const int steps = (int)((down + hold + down) * 1000 / DT) + 60;
+      for (int j = 0; j < steps; j++) {
+        const double ms = j * (double)DT / 1000.0;
+        double p = ms < down ? depth * ms / down
+                   : ms < down + hold ? depth
+                   : ms < 2 * down + hold ? depth * (1 - (ms - down - hold) / down)
+                                          : 0;
+        soul_key_t eff;
+        uint8_t firm;
+        lp_effective(&s.user, &s.l, s.ap, &eff, &firm);
+        s.t += DT;
+        s.d = (uint8_t)(p + 0.5);
+        intent_step_cfm(&s.st, &eff, firm, s.rt_down, s.rt_up, true,
+                        soul_dead_zone(&eff, s.d), s.d, s.t, false, lp_confirm_us(&s.l));
+        const bool down_now = s.st.pressed;
+        lp_feed(&s.k, &s.l, s.d, s.ap, &s.st, s.t);
+        if (memcmp(&prev, &s.l, sizeof(prev)) != 0) {
+          changed_pressed += down_now;
+          if (s.l.speed != prev.speed || s.l.firm != prev.firm)
+            block++, changes++;
+          prev = s.l;
+        }
+      }
+      if (s.l.speed < lo)
+        lo = s.l.speed;
+      if (s.l.speed > hi)
+        hi = s.l.speed;
+      if (i % 1000 == 999) {
+        if (block > worst_block)
+          worst_block = block;
+        block = 0;
+      }
+    }
+    printf("2.10 soak, %d%% brushes: step %u..%u, firm %u, %d changes in 12,000 strokes, "
+           "most in 1,000: %d\n", brush_pct[b], lo, hi, s.l.firm, changes, worst_block);
+    CHECK(changed_pressed == 0, "2.10 soak %d%%: learned values changed while pressed %d times",
+          brush_pct[b], changed_pressed);
+    CHECK(hi <= LP_FIRM_ONLY && s.l.firm >= LP_FIRM_MIN && s.l.firm <= LP_FIRM_MAX &&
+              s.l.rest <= LP_REST_MAX,
+          "2.10 soak %d%%: inside the bounds", brush_pct[b]);
+    CHECK(worst_block <= 40, "2.10 soak %d%%: at most 40 step changes per 1,000 strokes (%d)",
+          brush_pct[b], worst_block);
+  }
 }
 
 //--------------------------------------------------------------------+
@@ -2779,6 +2992,10 @@ int main(void) {
   test_208_taps_never_dropped();
   test_208_dropped_press_loosens();
   test_208_mark_misclick();
+  test_210_firm_only();
+  test_210_trim();
+  test_210_missed();
+  test_210_soak();
   test_208_neighbour_table();
   test_208_shadow_sympathetic();
   test_208_shadow_chords();
