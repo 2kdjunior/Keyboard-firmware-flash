@@ -73,6 +73,10 @@ uint8_t layout_active_keycode(uint8_t key) {
   (void)key;
   return 0;
 }
+uint8_t layout_current_keycode(uint8_t key) {
+  (void)key;
+  return 0;
+}
 bool layout_keycode_held(uint8_t keycode) {
   (void)keycode;
   return false;

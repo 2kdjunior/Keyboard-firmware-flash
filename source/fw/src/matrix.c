@@ -1095,9 +1095,13 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
   // low-edge rest sits under the noise, so the shift taken off moved every
   // reading down into it, rest tracking followed, and the next shift went
   // further (the MAD68 checks: every rest 96 counts down in 2 minutes)
+  // A key with no mean yet (the first second or so, a key held at plug-in)
+  // measures from its low-edge rest as before: with none counted, lights
+  // that came on (or changed) before the means were ready moved every key
+  // uncorrected (the X68 HE checks, sa_holds_test.c: phantom holds)
   const int32_t x16 = raw_cm * 16 - (int32_t)mean16[i];
   const int32_t dev = gate16[i] ? (x16 >= 0 ? x16 + 8 : x16 - 8) / 16
-                                : MATRIX_COMMON_MODE;
+                                : raw_cm - rest_now;
 #else
   const int32_t dev = raw_cm - rest_now;
 #endif

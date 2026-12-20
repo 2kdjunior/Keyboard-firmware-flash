@@ -38,7 +38,11 @@
 
 // The lit builds (soul-at32-ry, soul-at32-ml2: SOUL_LIGHT) also take the
 // common movement of every sensor off (keyboards/soul-at32/config.h, which
-// this test reads without its lighting part)
+// this test reads without its lighting part), and are updater builds
+// (SOUL_AT32_VENDOR, 1.11.0): config.h then gives them all of 2.10 (not
+// SOUL_LEAN; live learning, mean rest, Rapid Trigger guard, bottom capture,
+// the event log), as on the keyboard
 #if defined(HOLDS_LIT)
 #define MATRIX_COMMON_MODE 120
+#define SOUL_AT32_VENDOR 2 // SOUL_VENDOR_RONGYUAN
 #endif

@@ -10,7 +10,7 @@ import path from "node:path";
 import { Keyboard } from "../protocol.mjs";
 import { At32Finder, FinderError } from "../at32finder.mjs";
 import { decodeBlock, site, pinName, FLAG } from "../at32block.mjs";
-import { shapeKeys, keyPos, KEYCODE } from "../at32layouts.mjs";
+import { shapeKeys, keyPos, KEYCODE, SHAPE_IDS, withLiveFn } from "../at32layouts.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
@@ -232,6 +232,31 @@ await runWire("he16", { kinds: [STAGE.BINARY], inputs: 2, holds: 0, value: VALUE
 await runWire("woot80", { kinds: [STAGE.BINARY], inputs: 6, holds: 4, value: VALUE.FOLD });
 // A board the first finder handles stays with it
 await runWire("v2", { engine: "first" });
+
+// Live learning on the Fn layer (1.11.0): every shape puts SP_LEARN on the
+// L key's Fn layer (and the other menu keys on theirs); withLiveFn fills
+// only transparent Fn keys and leaves the rest alone
+{
+  const K = KEYCODE;
+  const LIVE = [["KC_L", "SP_LEARN"], ["KC_LEFT_BRACKET", "SP_LOOSER"], ["KC_RIGHT_BRACKET", "SP_STRICTER"],
+    ["KC_K", "SP_LEARN_RESET"], ["KC_J", "SP_NOISE_CHECK"], ["KC_ENTER", "SP_MISSED"],
+    ["KC_BACKSPACE", "SP_MISCLICK"], ["KC_T", "SP_TOURNAMENT"]];
+  for (const id of SHAPE_IDS) {
+    const keys = shapeKeys(id);
+    const l = keys.find((k) => k.code === K.KC_L);
+    ok(l && l.fn === K.SP_LEARN, `shape ${id}: Fn + L is SP_LEARN (${l && l.fn})`);
+    const wrong = LIVE.filter(([a, b]) => keys.find((k) => k.code === K[a])?.fn !== K[b]).map(([a]) => a);
+    ok(!wrong.length, `shape ${id}: every live learning key on its Fn key (wrong: ${wrong})`);
+    ok(keys.find((k) => k.code === K.KC_1)?.fn === K.KC_F1, `shape ${id}: Fn + 1 still F1`);
+  }
+  const base = [K.KC_L, K.KC_K, K.KC_T, K.KC_ENTER, K.KC_A, K.KC_J];
+  const fn = [K.KC_TRANSPARENT, K.KC_HOME, K.KC_TRANSPARENT, K.KC_NO, K.KC_TRANSPARENT, K.KC_F5];
+  const got = withLiveFn(base, fn);
+  ok(JSON.stringify(got) === JSON.stringify([K.SP_LEARN, K.KC_HOME, K.SP_TOURNAMENT, K.KC_NO, K.KC_TRANSPARENT, K.KC_F5]),
+    `withLiveFn fills only transparent Fn keys over a live key (${got})`);
+  ok(JSON.stringify(fn) === JSON.stringify([K.KC_TRANSPARENT, K.KC_HOME, K.KC_TRANSPARENT, K.KC_NO, K.KC_TRANSPARENT, K.KC_F5]),
+    "withLiveFn leaves its input alone");
+}
 
 console.log(`${n} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);

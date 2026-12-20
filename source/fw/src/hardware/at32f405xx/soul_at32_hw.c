@@ -21,6 +21,7 @@
 #include "soul_at32_hw.h"
 #include "soul_wiring.h"
 #include "tusb.h"
+#include "wear_leveling.h"
 #if defined(SOUL_LIGHT)
 #include "soul_light.h"
 #endif
@@ -265,6 +266,12 @@ void sa_hw_after_commit(const sa_block_t *b) {
 #if defined(SOUL_SETTINGS_OFFSET)
   soul_reset();
 #endif
+  // Into the flash now: a full log right after the finder's key presses
+  // (or in the first seconds after power-up) leaves these writes in the
+  // cache until an idle clean-up (2.10, wear_leveling_busy), and the restart
+  // the program asks for next would lose them, keeping the old settings
+  // with the new key order. A commit is never mid-game.
+  wear_leveling_task(true);
 }
 
 uint8_t sa_hw_vendor(void) {

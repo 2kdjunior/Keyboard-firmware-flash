@@ -1,7 +1,8 @@
 #!/bin/sh
 # Build and run the phantom-hold PC test (sa_holds_test.c): Soul AT32's scan
 # on the pretend Attack Shark X68 HE (built like sa_universal_test), and the
-# real key pipeline (matrix.c, soul.c, core/soul_core.c, eeconfig.c) built
+# real key pipeline (matrix.c, soul.c, core/soul_core.c, eeconfig.c; live
+# learning and the event log in the lit / updater build) built
 # with the Soul AT32 settings layout (sa_holds_config.h). Extra arguments go
 # to the test ("explore" prints every case).
 set -e
@@ -18,6 +19,7 @@ for lit in 0 1; do
   D=""
   [ $lit = 1 ] && D="-DHOLDS_LIT"
   for f in fw/src/matrix.c fw/src/soul.c core/soul_core.c fw/src/eeconfig.c \
+           fw/src/soul_live.c fw/src/soul_events.c \
            $T/sa_holds_test.c; do
     cc ${CFLAGS:-} -O1 -g -std=gnu17 $D -include $T/sa_holds_config.h \
       -I fw/hardware/at32f405xx -I fw/keyboards/soul-at32 -I fw/include \
