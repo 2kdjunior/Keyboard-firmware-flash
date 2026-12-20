@@ -1469,6 +1469,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     if (in[1] == 1) {
       for (uint32_t i = 0; i < NUM_KEYS; i++)
         soul_noise_reset(&soul_noise[i]);
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+      // "Check my keys" starts with this: its press step then sets every
+      // key's bottom, also lower than before (2.10)
+      matrix_bottom_capture_start();
+#endif
       out[1] = 0;
       return true;
     }

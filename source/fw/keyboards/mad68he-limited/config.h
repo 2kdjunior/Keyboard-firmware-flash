@@ -64,6 +64,28 @@
 // MAD60 HE V1, which uses the same column drive)
 #define ADC_SAMPLE_DELAY 10
 
+// Sensor noise (2.10, research/swarm-2026-12-19/sensors.md #1), as on the
+// Soul AT32 builds: a reading inside the noise band each key showed at
+// calibration (doubled, plus this many counts; or 1.2 x the noise measured
+// since) is at rest, so no actuation point, Intent point or Lowest point can
+// sit in the noise. 1 count, not the AT32's 2: this board is quieter.
+#define MATRIX_NOISE_FLOOR 1
+// Every sensor moving the same way at once (the supply sagging with the LED
+// current, USB load, temperature) is not a key: every reading loses the
+// median movement of the keys at rest, at most this many counts
+#define MATRIX_COMMON_MODE 120
+// Rest at each key's idle mean once measured still for a second, and at rest
+// up to 5.5 standard deviations of its own noise above it (2.10, sensors.md
+// #2): "0.1 mm" is the same real depth on every key
+#define MATRIX_MEAN_REST 1
+// A Rapid Trigger let-go or re-press also needs the reading to move this
+// many ADC counts (more on a noisier key): a key held mid-travel cannot flip
+// on noise or finger tremor (2.10, sensors.md #3)
+#define MATRIX_RT_GUARD 5
+// "Check my keys" sets each key's bottom from its deepest settled press in
+// this time after it starts, also lower than before (2.10, sensors.md #7)
+#define MATRIX_BOTTOM_CAPTURE_MS 180000
+
 // Soul settings live at this offset in the wear-leveled settings space
 #define SOUL_SETTINGS_OFFSET 12288
 

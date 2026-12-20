@@ -98,6 +98,47 @@ bool soul_letgo(uint8_t extremum, uint8_t distance, uint32_t need,
   return !min_speed && extremum - distance >= SOUL_HOLD_LIFT;
 }
 
+#if SOUL_REBOUND
+void soul_rebound_arm(soul_rebound_t *r, uint8_t distance, uint32_t now_us) {
+  r->armed = true;
+  r->low = distance;
+  r->top_us = now_us;
+}
+
+uint8_t soul_rebound_need(soul_rebound_t *r, uint8_t distance,
+                          uint32_t now_us) {
+  if (!r->armed)
+    return 0;
+  if (distance < r->low) {
+    // Still coming up: the turnaround is later
+    r->low = distance;
+    r->top_us = now_us;
+  }
+  if (now_us - r->top_us >= SOUL_REBOUND_US) {
+    r->armed = false;
+    return 0;
+  }
+  return SOUL_REBOUND_POINT;
+}
+#endif
+
+// Rapid Trigger noise guard: the reading at a new extremum (left out with
+// the rebound guard)
+#define RT_EXT_SET(st)                                                         \
+  do {                                                                         \
+    if (SOUL_REBOUND)                                                          \
+      (st)->ext_adc = (st)->adc;                                               \
+  } while (0)
+
+// Rapid Trigger noise guard: has the reading moved far enough from the
+// extremum (up = towards the top)?
+static bool rt_moved(const intent_state_t *st, bool up) {
+  if (!SOUL_REBOUND || !st->rt_guard)
+    return true;
+  return up ? (uint32_t)st->ext_adc >= (uint32_t)st->adc + st->rt_guard
+            : (uint32_t)st->adc >= (uint32_t)st->ext_adc + st->rt_guard;
+}
+
 bool soul_intent_on(const soul_key_t *k) {
   return (k->flags & (SOUL_KEY_INTENT | SOUL_KEY_ULTRA)) != 0;
 }
@@ -165,22 +206,26 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
   st->held_back = false;
 
   switch (st->phase) {
-  case INTENT_IDLE:
+  case INTENT_IDLE: {
     st->still = false;
-    if (actuation && distance >= actuation) {
+    // Just back at the top after a let-go: a bounce is not a press
+    const uint8_t need = soul_rebound_need(&st->rebound, distance, now_us);
+    if (actuation && distance >= actuation && distance >= need) {
       // The firm point: any press, however slow
       st->phase = INTENT_DOWN;
       st->extremum = distance;
+      RT_EXT_SET(st);
       st->pressed = true;
       st->by_intent = false;
       st->down_us = now_us;
     } else if (distance > floor_ && st->run > 0) {
       st->fast = true;
       st->held_back = block;
-      if (!block && distance >= point && confirmed) {
+      if (!block && distance >= point && distance >= need && confirmed) {
         // A deliberate, fast press: fire at the intent point
         st->phase = INTENT_DOWN;
         st->extremum = distance;
+        RT_EXT_SET(st);
         st->pressed = true;
         st->by_intent = true;
         st->fast = false;
@@ -188,18 +233,23 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       }
     }
     break;
+  }
 
   case INTENT_DOWN:
     if (distance > st->extremum)
       st->extremum = distance;
+    if (SOUL_REBOUND && st->adc > st->ext_adc)
+      RT_EXT_SET(st);
     if (distance <= floor_ || reset_down) {
       st->phase = INTENT_IDLE;
       st->pressed = false;
-    } else if ((rt_down && distance < point) ||
-               soul_letgo(st->extremum, distance,
+      soul_rebound_arm(&st->rebound, distance, now_us);
+    } else if (((rt_down && distance < point) ||
+                soul_letgo(st->extremum, distance,
                           rt_down ? (uint32_t)rt_up + 1 : lift, speed,
                           rt_down ? 0 : commit,
-                          now_us - st->down_us >= SOUL_HOLD_US)) {
+                          now_us - st->down_us >= SOUL_HOLD_US)) &&
+               (!rt_down || rt_moved(st, true))) {
       // Rapid Trigger: let go as soon as the key has risen more than rt_up
       // (as libhmk does). Without it, a quick lift: let go now. A slow,
       // steady rise does not get here, so a held key stays held. Once the
@@ -211,21 +261,30 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       // after rt_down more, so noise there does not chatter.
       st->phase = INTENT_LIFTED;
       st->extremum = distance;
+      RT_EXT_SET(st);
       st->pressed = false;
       st->still = false;
+      soul_rebound_arm(&st->rebound, distance, now_us);
     }
     break;
 
   case INTENT_LIFTED:
     if (distance < st->extremum)
       st->extremum = distance;
+    if (SOUL_REBOUND && st->adc < st->ext_adc)
+      RT_EXT_SET(st);
+    // (tracks the turnaround of a key that was let go)
+    const uint8_t need = soul_rebound_need(&st->rebound, distance, now_us);
     if (distance <= floor_ || reset) {
       st->phase = INTENT_IDLE;
-    } else if (rt_down ? distance > st->extremum + rt_down
-                       : distance >= st->extremum + lift) {
+    } else if ((rt_down
+                    ? distance > st->extremum + rt_down && rt_moved(st, false)
+                    : distance >= st->extremum + lift) &&
+               distance >= need) {
       // Pushed back down after a lift: press again, Rapid Trigger style
       st->phase = INTENT_DOWN;
       st->extremum = distance;
+      RT_EXT_SET(st);
       st->pressed = true;
       st->down_us = now_us;
     } else if (distance < point && speed < INTENT_STILL_SPEED &&

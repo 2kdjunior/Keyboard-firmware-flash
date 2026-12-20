@@ -4,7 +4,7 @@ test: test_soul
 	./test_soul
 
 test_soul: soul_core.c soul_core.h test_soul.c
-	$(CC) $(CFLAGS) -o $@ soul_core.c test_soul.c
+	$(CC) $(CFLAGS) -o $@ soul_core.c test_soul.c -lm
 
 clean:
 	rm -f test_soul

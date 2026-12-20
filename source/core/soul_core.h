@@ -156,6 +156,52 @@ typedef enum {
 // sooner). 20 us under 0.5 ms so clock jitter at 2 kHz cannot add a sample.
 #define INTENT_CONFIRM_US 480u
 
+//--------------------------------------------------------------------+
+// Release-rebound guard (2.10, features-new.md #3; the idea of Wooting's
+// "Debounce Filter", openwoot rebound.rs, MIT): a key let go fast hits the
+// top of its housing and bounces back down a little (0.1-0.3 mm for 1-3 ms).
+// With a very shallow point that bounce is a second press. For
+// SOUL_REBOUND_US after a key let go came back up to its lowest point (the
+// turnaround) a press needs more than 0.3 mm (SOUL_REBOUND_POINT). A first
+// press (the key was not just let go), a Rapid Trigger re-press from deeper
+// than 0.3 mm and any point already that deep are never held back.
+//--------------------------------------------------------------------+
+
+// 0 leaves it out, and the Rapid Trigger noise guard below (the generic
+// Soul AT32 build, whose flash is full: its keyboard.json _soul.defines)
+#if !defined(SOUL_REBOUND)
+#define SOUL_REBOUND 1
+#endif
+#define SOUL_REBOUND_US 8000u
+// Past 0.3 mm (20 units on a 4 mm switch)
+#define SOUL_REBOUND_POINT                                                     \
+  ((255 * 300 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM + 1)
+
+typedef struct {
+  uint32_t top_us; // when the key reached `low`
+  uint8_t low;     // the lowest travel since it came back up
+  bool armed;
+} soul_rebound_t;
+
+#if SOUL_REBOUND
+// A key was let go (any way)
+void soul_rebound_arm(soul_rebound_t *r, uint8_t distance, uint32_t now_us);
+// Every step of a key that is not pressed: the least travel a press needs
+// now (0 = no limit). The time counts from the lowest point (the turnaround).
+uint8_t soul_rebound_need(soul_rebound_t *r, uint8_t distance,
+                          uint32_t now_us);
+#else
+static inline void soul_rebound_arm(soul_rebound_t *r, uint8_t distance,
+                                    uint32_t now_us) {
+  (void)r, (void)distance, (void)now_us;
+}
+static inline uint8_t soul_rebound_need(soul_rebound_t *r, uint8_t distance,
+                                        uint32_t now_us) {
+  (void)r, (void)distance, (void)now_us;
+  return 0;
+}
+#endif
+
 typedef struct {
   soul_speed_t speed;
   uint8_t phase;
@@ -176,6 +222,16 @@ typedef struct {
   // When the current press started (a press from INTENT_DOWN; the hold
   // guard counts from it)
   uint32_t down_us;
+  // Rapid Trigger noise guard (2.10): the caller sets `adc` (the key's
+  // filtered reading, ADC counts, larger = deeper) and `rt_guard` before each
+  // step; a Rapid Trigger let-go or re-press then also needs the reading to
+  // have moved at least rt_guard counts from `ext_adc` (the deepest reading of
+  // the press, the highest since the let-go). 0 = no guard.
+  uint16_t adc;
+  uint16_t ext_adc;
+  uint8_t rt_guard;
+  // Release-rebound guard (2.10)
+  soul_rebound_t rebound;
 } intent_state_t;
 
 // After a let-go the key is ready for a fresh press (idle) once it is back

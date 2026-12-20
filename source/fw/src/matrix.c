@@ -127,6 +127,70 @@ static int32_t cm16;
 static int16_t cm_dev[NUM_KEYS];
 static uint8_t cm_n;
 #endif
+#if defined(MATRIX_MEAN_REST) && !defined(MATRIX_NOISE_FLOOR)
+#error "MATRIX_MEAN_REST needs MATRIX_NOISE_FLOOR"
+#endif
+#if defined(MATRIX_MEAN_REST)
+// Rest at the idle mean (2.10, research/swarm-2026-12-19/sensors.md #2).
+// libhmk's rest is the low edge of the key's noise: the noise itself then
+// already reads 1-3 sigma "pressed", and a safe point has to clear all of it,
+// a different amount on every key ("0.10 mm" fired at a different real depth
+// on each key). Once a key has been measured still for a second its rest is
+// the mean of its idle reading and it reads 0 up to the mean plus
+// MATRIX_MEAN_SIGMAS x10 / 10 standard deviations of its own filtered
+// reading (never under MATRIX_MEAN_GATE_MIN counts), so a point means the
+// same real depth on every key. Until then (the first second after boot, a
+// key held at plug-in) the low-edge rest and the noise floor above.
+#if !defined(MATRIX_MEAN_SIGMAS)
+#define MATRIX_MEAN_SIGMAS 55
+#endif
+#if !defined(MATRIX_MEAN_GATE_MIN)
+#define MATRIX_MEAN_GATE_MIN (MATRIX_NOISE_FLOOR + 1)
+#endif
+// Still windows (MATRIX_REST_TRACK_INTERVAL each) before the mean is used
+#if !defined(MATRIX_MEAN_READY_WINDOWS)
+#define MATRIX_MEAN_READY_WINDOWS 10
+#endif
+// The mean and the spread: the average of the first this many still windows,
+// then each window moves them 1/this of the way (rest tracking)
+#define MATRIX_MEAN_AVG_WINDOWS 16
+// Window sums: filtered x16 minus the window's first reading x16 (clamped to
+// +-64 counts; a still window moves 6 at most), and its square
+static uint16_t win_ref[NUM_KEYS];
+static int32_t win_sum[NUM_KEYS];
+static uint32_t win_sq[NUM_KEYS];
+static uint16_t win_n;
+// The idle mean, x16 (the rest value is it, rounded, once the key is ready)
+static uint16_t mean16[NUM_KEYS];
+// Mean square of the filtered reading around mean16, x256
+static uint32_t mean_sq[NUM_KEYS];
+// Still windows measured since boot / since the key was held
+static uint8_t mean_n[NUM_KEYS];
+// Reads 0 up to mean16 + this (x16); 0 = not ready (low-edge rest)
+static uint16_t gate16[NUM_KEYS];
+#endif
+#if defined(MATRIX_RT_GUARD)
+// Rapid Trigger noise guard (2.10, sensors.md #3): the filtered reading at
+// the deepest point of a Rapid Trigger press / the highest since its let-go
+static uint16_t rt_ext_adc[NUM_KEYS];
+#endif
+#if defined(SOUL_SETTINGS_OFFSET)
+// Release-rebound guard (2.10) of the keys without Intent Trigger
+static soul_rebound_t rebound[NUM_KEYS];
+#endif
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+// "Check my keys" (2.10, sensors.md #7): for MATRIX_BOTTOM_CAPTURE_MS after
+// the key stats are reset, each key's bottom-out value is its deepest settled
+// reading of that time, lower than before or higher
+static bool capture_on;
+static uint32_t capture_start;
+// The least and most a captured travel may be (60 % / 200 % of the travel
+// at the start), the deepest settled one so far, frames settled
+static uint16_t capture_lo[NUM_KEYS];
+static uint16_t capture_hi[NUM_KEYS];
+static uint16_t capture_deep[NUM_KEYS];
+static uint8_t capture_settle[NUM_KEYS];
+#endif
 // Start of the current rest tracking window (ms)
 static uint32_t window_start;
 // Last time a key was pressed (ms)
@@ -393,6 +457,259 @@ static void matrix_find_held_keys(void) {
   }
 }
 
+#if defined(MATRIX_MEAN_REST)
+static uint32_t matrix_isqrt(uint32_t v) {
+  uint32_t r = 0, bit = 1u << 30;
+  while (bit > v)
+    bit >>= 2;
+  while (bit) {
+    if (v >= r + bit) {
+      v -= r + bit;
+      r = (r >> 1) + bit;
+    } else {
+      r >>= 1;
+    }
+    bit >>= 2;
+  }
+  return r;
+}
+
+/**
+ * @brief Rest at the idle mean: add every key's reading to its window sums
+ * (once per frame)
+ */
+static void matrix_mean_frame(void) {
+  const uint32_t n = win_n;
+  // (a window has about 155 frames; the sums hold 4,000)
+  if (n >= 4000)
+    return;
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    if (n == 0)
+      win_ref[i] = key_matrix[i].adc_filtered;
+    int32_t d = (int32_t)key_matrix[i].adc_filtered * 16 + ema_frac[i] -
+                (int32_t)win_ref[i] * 16;
+    d = d > 1024 ? 1024 : d < -1024 ? -1024 : d;
+    win_sum[i] += d;
+    win_sq[i] += (uint32_t)(d * d);
+  }
+  win_n = (uint16_t)(n + 1);
+}
+
+/**
+ * @brief Rest at the idle mean: the spread of a key's last window around the
+ * mean (x256, counts squared): within the window plus how far its own mean
+ * is off
+ */
+static uint32_t matrix_mean_spread(uint32_t key, int32_t *wmean, int32_t m) {
+  const uint32_t n = win_n;
+  const int32_t md = win_sum[key] / (int32_t)n;
+  const int32_t wm = (int32_t)win_ref[key] * 16 + md;
+  const uint32_t e2 = win_sq[key] / n, mm = (uint32_t)(md * md);
+  int32_t off = wm - m;
+  off = off > 4096 ? 4096 : off < -4096 ? -4096 : off;
+  if (wmean)
+    *wmean = wm;
+  return (e2 > mm ? e2 - mm : 0) + (uint32_t)(off * off);
+}
+
+/**
+ * @brief Rest at the idle mean: the gate from the spread
+ *
+ * MATRIX_MEAN_SIGMAS of the spread, or of the sensor noise the key showed
+ * while idle (soul_noise, 0.6 of it after the filter) if that is more, never
+ * under MATRIX_MEAN_GATE_MIN counts
+ */
+static void matrix_mean_gate(uint32_t key) {
+  uint32_t g = (matrix_isqrt(mean_sq[key]) * MATRIX_MEAN_SIGMAS + 9) / 10;
+#if defined(SOUL_SETTINGS_OFFSET)
+  // sd x10 of the raw reading x 0.6 x16 / 10
+  const uint32_t g_raw = ((uint32_t)soul_noise_sd10(&soul_noise[key]) * 96u *
+                              MATRIX_MEAN_SIGMAS +
+                          999u) /
+                         1000u;
+  if (g_raw > g)
+    g = g_raw;
+#endif
+  if (g < MATRIX_MEAN_GATE_MIN * 16u)
+    g = MATRIX_MEAN_GATE_MIN * 16u;
+  if (g > MATRIX_NOISE_FLOOR_MAX * 16u)
+    g = MATRIX_NOISE_FLOOR_MAX * 16u;
+  gate16[key] = (uint16_t)g;
+}
+
+/**
+ * @brief Rest at the idle mean: one still window of a key
+ *
+ * The mean and the spread: the average of the first still windows, then 1/16
+ * of the way each window (rest tracking; a quarter once a whole window sits
+ * under the rest; never more than MATRIX_REST_TRACK_UP_LIMIT above the boot
+ * rest, as the low-edge tracking).
+ *
+ * @return Whether the key is ready (its rest is the mean now)
+ */
+static bool matrix_mean_window(uint32_t key) {
+  if (bitmap_get(boot_held, key) || win_n == 0) {
+    // Held at plug-in: starts again once let go
+    mean_n[key] = 0;
+    gate16[key] = 0;
+    return false;
+  }
+  const uint32_t c = mean_n[key];
+  int32_t wm;
+  matrix_mean_spread(key, &wm, 0);
+  int32_t m = c ? (int32_t)mean16[key] : wm;
+  int32_t div = c < MATRIX_MEAN_AVG_WINDOWS ? (int32_t)c + 1
+                                            : MATRIX_MEAN_AVG_WINDOWS;
+  if (c >= MATRIX_MEAN_READY_WINDOWS && (int32_t)window_max[key] * 16 < m)
+    div = 4;
+  const int32_t gap = wm - m;
+  int32_t step = gap / div;
+  if (!step && gap)
+    step = gap > 0 ? 1 : -1;
+  m += step;
+  // (the limit only stops a rise: a rest already above it, taken some other
+  // way, is not pulled down to it)
+  int32_t up = ((int32_t)boot_rest[key] + MATRIX_REST_TRACK_UP_LIMIT) * 16;
+  const int32_t was = (int32_t)key_matrix[key].adc_rest_value * 16;
+  if (up < was)
+    up = was;
+  m = m > up ? up : m < 0 ? 0 : m;
+  mean16[key] = (uint16_t)m;
+
+  const uint32_t v = matrix_mean_spread(key, NULL, m);
+  const uint32_t sq = mean_sq[key];
+  const uint32_t d = c < MATRIX_MEAN_AVG_WINDOWS ? c + 1 : MATRIX_MEAN_AVG_WINDOWS;
+  mean_sq[key] = v >= sq ? sq + (v - sq) / d : sq - (sq - v) / d;
+  if (c < 255)
+    mean_n[key] = (uint8_t)(c + 1);
+  if (c + 1 < MATRIX_MEAN_READY_WINDOWS)
+    return false;
+  matrix_mean_gate(key);
+  matrix_move_rest(key, (uint16_t)((m + 8) >> 4));
+  return true;
+}
+
+/**
+ * @brief Rest at the idle mean: a window of a ready key that was not still
+ * (more than MATRIX_REST_STILL_RANGE) but stayed near the mean and was not
+ * pressed: noise that grew (a moving lighting effect switched on, USB). The
+ * spread only rises from such a window, a quarter of the way: a key whose
+ * noise grows past the still range is never left with the gate it had
+ */
+static void matrix_mean_noisy_window(uint32_t key) {
+  const uint16_t lo = window_min[key], hi = window_max[key];
+  if (!gate16[key] || win_n == 0 || lo > hi ||
+      hi - lo <= MATRIX_REST_STILL_RANGE || bitmap_get(window_pressed, key))
+    return;
+  const int32_t m = mean16[key], band = 2 * (int32_t)gate16[key] + 16;
+  if ((int32_t)hi * 16 > m + band || (int32_t)lo * 16 + band < m)
+    // A touch or a press, not noise
+    return;
+  const uint32_t v = matrix_mean_spread(key, NULL, m);
+  if (v > mean_sq[key]) {
+    mean_sq[key] += (v - mean_sq[key] + 3) / 4;
+    matrix_mean_gate(key);
+  }
+}
+#endif
+
+#if defined(MATRIX_NOISE_FLOOR)
+/**
+ * @brief Whether a key's filtered reading is inside its noise (at rest)
+ */
+static bool matrix_in_noise(uint32_t key) {
+#if defined(MATRIX_MEAN_REST)
+  if (gate16[key])
+    return (int32_t)key_matrix[key].adc_filtered * 16 + ema_frac[key] <=
+           (int32_t)mean16[key] + gate16[key];
+#endif
+  return key_matrix[key].adc_filtered <=
+         key_matrix[key].adc_rest_value + noise_floor[key];
+}
+#endif
+
+#if defined(MATRIX_RT_GUARD)
+/**
+ * @brief Least change of a key's filtered reading (ADC counts) that a Rapid
+ * Trigger let-go or re-press needs: MATRIX_RT_GUARD, or the noise's
+ * peak-to-peak (twice the gate) on a noisier key
+ *
+ * Near the top a count is more than a travel unit, so Rapid Trigger 0.06 mm
+ * there was inside the noise: a key let go and held at 0.3 mm flipped on
+ * noise and finger tremor. Deeper a count is a fraction of a unit and Rapid
+ * Trigger decides as before.
+ */
+static uint8_t matrix_rt_guard(uint32_t key) {
+  uint32_t g = MATRIX_RT_GUARD;
+#if defined(MATRIX_MEAN_REST)
+  if (gate16[key]) {
+    const uint32_t pp = ((uint32_t)gate16[key] * 2u + 15u) >> 4;
+    return (uint8_t)M_MIN(M_MAX(g, pp), 255u);
+  }
+#endif
+#if defined(MATRIX_NOISE_FLOOR)
+  g = M_MAX(g, noise_floor[key]);
+#endif
+  return (uint8_t)M_MIN(g, 255u);
+}
+#endif
+
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+void matrix_bottom_capture_start(void) {
+  capture_on = true;
+  capture_start = timer_read();
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    const uint16_t rest = key_matrix[i].adc_rest_value;
+    const uint16_t bottom = key_matrix[i].adc_bottom_out_value;
+    const uint32_t span = bottom > rest ? (uint32_t)(bottom - rest)
+                                        : matrix_bottom_out_threshold(i);
+    capture_lo[i] = (uint16_t)M_MAX(span * 6u / 10u,
+                                    (uint32_t)MATRIX_MIN_SAVED_THRESHOLD);
+    capture_hi[i] = (uint16_t)M_MIN(span * 2u, (uint32_t)ADC_MAX_VALUE);
+    capture_deep[i] = 0;
+    capture_settle[i] = 0;
+  }
+}
+
+/**
+ * @brief "Check my keys": a key's deepest settled reading becomes its
+ * bottom-out value, lower than before or higher
+ *
+ * Settled: the raw reading within MATRIX_BOTTOM_OUT_SETTLE_DELTA of the
+ * filtered one for MATRIX_BOTTOM_OUT_SETTLE_FRAMES frames (a slam's short
+ * overshoot never is), and between 60 % and 200 % of the travel the key had
+ * when the check started. The deepest of the check counts, so a press that
+ * stops short after a full one changes nothing. Saved like a learned one
+ * (once no key has been pressed for 30 s).
+ */
+static void matrix_capture_bottom(uint32_t key, int32_t err) {
+  const uint16_t rest = key_matrix[key].adc_rest_value;
+  const uint16_t f = key_matrix[key].adc_filtered;
+  const uint32_t d = f > rest ? (uint32_t)(f - rest) : 0;
+  if (bitmap_get(boot_held, key) || d < capture_lo[key] ||
+      d > capture_hi[key] || err > MATRIX_BOTTOM_OUT_SETTLE_DELTA ||
+      err < -MATRIX_BOTTOM_OUT_SETTLE_DELTA) {
+    capture_settle[key] = 0;
+    return;
+  }
+  if (capture_settle[key] < MATRIX_BOTTOM_OUT_SETTLE_FRAMES) {
+    capture_settle[key]++;
+    return;
+  }
+  if (d <= capture_deep[key])
+    return;
+  capture_deep[key] = (uint16_t)d;
+  if ((uint32_t)rest + d > ADC_MAX_VALUE ||
+      key_matrix[key].adc_bottom_out_value == rest + d)
+    return;
+  key_matrix[key].adc_bottom_out_value = (uint16_t)(rest + d);
+  // The learner starts again from the new value
+  deep_last[key] = 0;
+  bitmap_set(bottom_learned, key, true);
+  save_pending = true;
+}
+#endif
+
 /**
  * @brief Rest tracking for one key at the end of a window
  */
@@ -440,6 +757,11 @@ static void matrix_track_rest(uint32_t key) {
   }
   if (still_windows[key] < MATRIX_REST_STILL_WINDOWS)
     return;
+#if defined(MATRIX_MEAN_REST)
+  if (matrix_mean_window(key))
+    // The rest is the idle mean (2.10), not the low edge below
+    return;
+#endif
 
   if (lo > rest + MATRIX_REST_TRACK_MARGIN) {
     // Not while the key is in a press: a finger hovering on it after a Rapid
@@ -530,6 +852,13 @@ static void matrix_track(uint32_t now) {
   }
   if (any_pressed)
     last_active = now;
+#if defined(MATRIX_MEAN_REST)
+  matrix_mean_frame();
+#endif
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+  if (capture_on && now - capture_start >= MATRIX_BOTTOM_CAPTURE_MS)
+    capture_on = false;
+#endif
 
   if (now - window_start >= MATRIX_REST_TRACK_INTERVAL) {
     window_start = now;
@@ -544,6 +873,9 @@ static void matrix_track(uint32_t now) {
       if (f > noise_floor[i])
         noise_floor[i] = (uint8_t)M_MIN(f, MATRIX_NOISE_FLOOR_MAX);
 #endif
+#if defined(MATRIX_MEAN_REST)
+      matrix_mean_noisy_window(i);
+#endif
       matrix_track_rest(i);
       window_min[i] = UINT16_MAX;
       window_max[i] = 0;
@@ -551,7 +883,14 @@ static void matrix_track(uint32_t now) {
 #if defined(MATRIX_REST_PAUSE)
       bitmap_set(window_active, i, false);
 #endif
+#if defined(MATRIX_MEAN_REST)
+      win_sum[i] = 0;
+      win_sq[i] = 0;
+#endif
     }
+#if defined(MATRIX_MEAN_REST)
+    win_n = 0;
+#endif
   }
   matrix_autosave(now);
 }
@@ -590,7 +929,17 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
     bitmap_set(boot_held, i, false);
     bitmap_set(deep_press, i, false);
     deep_now[i] = deep_last[i] = 0;
+#if defined(MATRIX_MEAN_REST)
+    // The low-edge rest of the calibration until measured again
+    mean_n[i] = 0;
+    gate16[i] = 0;
+    win_sum[i] = 0;
+    win_sq[i] = 0;
+#endif
   }
+#if defined(MATRIX_MEAN_REST)
+  win_n = 0;
+#endif
 
 #if defined(MATRIX_COMMON_MODE)
   cm16 = 0;
@@ -726,7 +1075,17 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
   const int32_t rest_now = key_matrix[i].adc_rest_value;
   int32_t raw_cm = (int32_t)matrix_analog_read(i) - ((cm16 + 8) >> 4);
   raw_cm = raw_cm < 0 ? 0 : raw_cm > ADC_MAX_VALUE ? ADC_MAX_VALUE : raw_cm;
+#if defined(MATRIX_MEAN_REST)
+  // Measured from the idle mean, by the keys that have one (2.10): the
+  // low-edge rest sits under the noise, so the shift taken off moved every
+  // reading down into it, rest tracking followed, and the next shift went
+  // further (the MAD68 checks: every rest 96 counts down in 2 minutes)
+  const int32_t x16 = raw_cm * 16 - (int32_t)mean16[i];
+  const int32_t dev = gate16[i] ? (x16 >= 0 ? x16 + 8 : x16 - 8) / 16
+                                : MATRIX_COMMON_MODE;
+#else
   const int32_t dev = raw_cm - rest_now;
+#endif
   if (!key_matrix[i].is_pressed && rest_now >= 64 &&
       dev < MATRIX_COMMON_MODE && dev > -MATRIX_COMMON_MODE)
     cm_dev[cm_n++] = (int16_t)dev;
@@ -738,6 +1097,10 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
   const actuation_t *actuation = &CURRENT_PROFILE.actuation_map[i];
 
   matrix_learn_bottom_out(i, err);
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+  if (capture_on)
+    matrix_capture_bottom(i, err);
+#endif
 
   key_matrix[i].distance = adc_to_distance(key_matrix[i].adc_filtered,
                                            key_matrix[i].adc_rest_value,
@@ -767,8 +1130,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     kp_feed(&soul_kp, (uint8_t)i, raw_distance, now_us);
   key_matrix[i].distance = soul_dead_zone(soul, key_matrix[i].distance);
 #if defined(MATRIX_NOISE_FLOOR)
-  if (key_matrix[i].adc_filtered <=
-      key_matrix[i].adc_rest_value + noise_floor[i])
+  if (matrix_in_noise(i))
     key_matrix[i].distance = 0;
 #endif
 
@@ -797,6 +1159,10 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     // neighbour much faster and deeper shadows this key (2.08); Lowest
     // point mode's strict steps confirm a fast press for longer
     const bool shadowed = soul_shadow_on(i);
+#if defined(MATRIX_RT_GUARD)
+    intent_state[i].adc = key_matrix[i].adc_filtered;
+    intent_state[i].rt_guard = matrix_rt_guard(i);
+#endif
     key_matrix[i].is_pressed = intent_step_cfm(
         &intent_state[i], soul, firm, rt_off ? 0 : actuation->rt_down,
         actuation->rt_up,
@@ -829,6 +1195,17 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     key_matrix[i].is_pressed = key_matrix[i].is_pressed && hysteresis
                                    ? key_matrix[i].distance > ap - hysteresis
                                    : key_matrix[i].distance >= ap;
+#if defined(SOUL_SETTINGS_OFFSET)
+    // Release-rebound guard (2.10): just let go and back at the top, a
+    // bounce is not a press
+    if (!was_pressed) {
+      if (key_matrix[i].distance <
+          soul_rebound_need(&rebound[i], key_matrix[i].distance, now_us))
+        key_matrix[i].is_pressed = false;
+    } else if (!key_matrix[i].is_pressed) {
+      soul_rebound_arm(&rebound[i], key_matrix[i].distance, now_us);
+    }
+#endif
   } else {
     // Rapid Trigger. Every point is reached at exactly its distance (the
     // same >= as a plain key's actuation point): the first press at the
@@ -845,14 +1222,39 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
         at_reset && (actuation->continuous || d + M_MIN(6, ap / 2) <= ap);
     const uint8_t rt_up =
         actuation->rt_up == 0 ? actuation->rt_down : actuation->rt_up;
+#if defined(SOUL_SETTINGS_OFFSET)
+    // Release-rebound guard (2.10): just let go and back at the top, a
+    // bounce is not a press (a re-press from deeper is never held back)
+    const uint8_t need = key_matrix[i].key_dir == KEY_DIR_DOWN
+                             ? 0
+                             : soul_rebound_need(&rebound[i], d, now_us);
+#else
+    const uint8_t need = 0;
+#endif
+#if defined(MATRIX_RT_GUARD)
+    // Rapid Trigger noise guard (2.10): a let-go or re-press also needs the
+    // reading itself to have moved this much
+    const uint16_t adc = key_matrix[i].adc_filtered;
+    const uint8_t guard = matrix_rt_guard(i);
+    if (key_matrix[i].key_dir == KEY_DIR_DOWN ? adc > rt_ext_adc[i]
+                                              : adc < rt_ext_adc[i])
+      rt_ext_adc[i] = adc;
+    const bool moved_up = (uint32_t)rt_ext_adc[i] >= (uint32_t)adc + guard;
+    const bool moved_down = (uint32_t)adc >= (uint32_t)rt_ext_adc[i] + guard;
+#else
+    const bool moved_up = true, moved_down = true;
+#endif
 
     switch (key_matrix[i].key_dir) {
     case KEY_DIR_INACTIVE:
-      if (d >= actuation->actuation_point && d > 0) {
+      if (d >= actuation->actuation_point && d > 0 && d >= need) {
         // Pressed down past actuation point
         key_matrix[i].extremum = key_matrix[i].distance;
         key_matrix[i].key_dir = KEY_DIR_DOWN;
         key_matrix[i].is_pressed = true;
+#if defined(MATRIX_RT_GUARD)
+        rt_ext_adc[i] = adc;
+#endif
 #if defined(SOUL_SETTINGS_OFFSET)
         rt_down_us[i] = now_us;
 #endif
@@ -869,6 +1271,9 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
         key_matrix[i].extremum = key_matrix[i].distance;
         key_matrix[i].key_dir = KEY_DIR_INACTIVE;
         key_matrix[i].is_pressed = false;
+#if defined(SOUL_SETTINGS_OFFSET)
+        soul_rebound_arm(&rebound[i], d, now_us);
+#endif
       } else if (
 #if defined(SOUL_SETTINGS_OFFSET)
           // The hold guard: a key held down lets go on a real lift only
@@ -878,11 +1283,17 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
 #else
           key_matrix[i].distance + rt_up <= key_matrix[i].extremum
 #endif
-      ) {
+          && moved_up) {
         // Released by Rapid Trigger
         key_matrix[i].extremum = key_matrix[i].distance;
         key_matrix[i].key_dir = KEY_DIR_UP;
         key_matrix[i].is_pressed = false;
+#if defined(MATRIX_RT_GUARD)
+        rt_ext_adc[i] = adc;
+#endif
+#if defined(SOUL_SETTINGS_OFFSET)
+        soul_rebound_arm(&rebound[i], d, now_us);
+#endif
       } else if (key_matrix[i].distance > key_matrix[i].extremum)
         // Pressed down further
         key_matrix[i].extremum = key_matrix[i].distance;
@@ -895,11 +1306,15 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
         key_matrix[i].key_dir = KEY_DIR_INACTIVE;
         key_matrix[i].is_pressed = false;
       } else if (key_matrix[i].extremum + actuation->rt_down <=
-                 key_matrix[i].distance) {
+                     key_matrix[i].distance &&
+                 d >= need && moved_down) {
         // Pressed by Rapid Trigger
         key_matrix[i].extremum = key_matrix[i].distance;
         key_matrix[i].key_dir = KEY_DIR_DOWN;
         key_matrix[i].is_pressed = true;
+#if defined(MATRIX_RT_GUARD)
+        rt_ext_adc[i] = adc;
+#endif
 #if defined(SOUL_SETTINGS_OFFSET)
         rt_down_us[i] = now_us;
 #endif
