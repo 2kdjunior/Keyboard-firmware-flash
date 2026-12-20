@@ -670,7 +670,7 @@
       "app_pid": "0x0000",
       "boot_vid": "0x373B",
       "boot_pid": "0x0000",
-      "version": "2.09",
+      "version": "2.10",
       "app_base": "0x08020000",
       "max_image": "0x60000"
     }

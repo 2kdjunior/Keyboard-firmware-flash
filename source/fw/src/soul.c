@@ -520,15 +520,14 @@ static bool soul_shadow_defaults(void) {
 // Version 5 fields: learning on and untrimmed, no Tournament profile, full
 // speed USB
 static bool soul_v5_defaults(void) {
-  bool ok = true;
-  const uint8_t zero[NUM_PROFILES] = {0};
-  ok &= SOUL_WRITE(learn, zero, sizeof(zero));
-  const uint8_t off = 0;
-  ok &= SOUL_WRITE(tourn_profiles, &off, 1);
-  ok &= SOUL_WRITE(usb_speed, &off, 1);
-  const uint8_t none[sizeof(soul_settings->reserved5)] = {0};
-  ok &= SOUL_WRITE(reserved5, none, sizeof(none));
-  return ok;
+  // learn, tourn_profiles, usb_speed and reserved5 sit together: all 0
+  static const uint8_t zero[sizeof(soul_settings_t) -
+                            offsetof(soul_settings_t, learn)];
+  _Static_assert(offsetof(soul_settings_t, reserved5) +
+                         sizeof(((soul_settings_t *)0)->reserved5) ==
+                     sizeof(soul_settings_t),
+                 "reserved5 is the last field");
+  return SOUL_WRITE(learn, zero, sizeof(zero));
 }
 
 bool soul_reset(void) {
@@ -689,6 +688,7 @@ static void soul_repair(void) {
       SOUL_WRITE(shadow[p], &on, 1);
     }
 
+#if !defined(SOUL_LEAN)
   for (uint32_t p = 0; p < NUM_PROFILES; p++) {
     // Unknown bits (2, 3) or a trim outside -4..+4: learning on, no trim
     const uint8_t v = soul_settings->learn[p];
@@ -707,6 +707,8 @@ static void soul_repair(void) {
     const uint8_t off = 0;
     SOUL_WRITE(usb_speed, &off, 1);
   }
+
+#endif
 
   uint8_t pairs[SOUL_NUM_PAIRS][2];
   memcpy(pairs, soul_settings->pairs, sizeof(pairs));
@@ -1502,8 +1504,10 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[23] = soul_tournament_flags();
     // [24] 1 = firmware 2.08 or newer: neighbour shadow (0xB2), misclick key
     // and 0xB1, per-key noise (0xD6), the speed ladder in 0xCF; 2 = 2.09 or
-    // newer (the hold guard)
-    out[24] = 2;
+    // newer (the hold guard); 3 = 2.10 or newer (live learning 0xB5, STATS
+    // 0xB3, events 0xB4/0xB6, Tournament per profile, USB speed 0xB7: each
+    // still refused on a build without it)
+    out[24] = 3;
 #if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_UNIVERSAL)
     // [25] a fixed board behind a maker's updater: which one
     // (include/soul_vendor.h: 3 = NuPhy); LEAVE 0xD7 takes it back there.
@@ -1536,6 +1540,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     put16(&out[15], st_out.missed);
     put16(&out[17], st_out.s2r_avg);
     out[19] = soul_usb_high_speed() ? 1 : 0;
+    // [20..21] times the key scan stopped and was started again since
+    // power-up (2.10; 0 on boards without the check)
+#if defined(ANALOG_HAS_HEALTH)
+    put16(&out[20], (uint16_t)M_MIN(analog_fault_count(), 0xFFFFu));
+#endif
     return true;
   }
 #endif

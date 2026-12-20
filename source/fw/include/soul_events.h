@@ -12,9 +12,10 @@
 #include "soul.h"
 
 // Events kept (a power of two, 0 = no event log). About 12 B each, plus about
-// 2 KB for the per-key state and the traces. Small boards leave it out.
+// 2 KB for the per-key state and the traces. Small boards leave it out: the
+// generic Soul AT32 build (flash) and the Keychron HE builds (64 KB RAM).
 #if !defined(SOUL_EVENTS)
-#if defined(SOUL_AT32_UNIVERSAL)
+#if defined(SOUL_AT32_UNIVERSAL) || defined(KEYCHRON_HE)
 #define SOUL_EVENTS 0
 #else
 #define SOUL_EVENTS 256

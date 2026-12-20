@@ -176,8 +176,10 @@ static uint16_t gate16[NUM_KEYS];
 static uint16_t rt_ext_adc[NUM_KEYS];
 #endif
 #if defined(SOUL_SETTINGS_OFFSET)
-// Release-rebound guard (2.10) of the keys without Intent Trigger
-static soul_rebound_t rebound[NUM_KEYS];
+// Release-rebound guard (2.10) of the keys without Intent Trigger (one
+// unused slot when the guard is left out, to save RAM)
+static soul_rebound_t rebound[SOUL_REBOUND ? NUM_KEYS : 1];
+#define REBOUND(i) (&rebound[SOUL_REBOUND ? (i) : 0])
 #endif
 #if defined(MATRIX_BOTTOM_CAPTURE_MS)
 // "Check my keys" (2.10, sensors.md #7): for MATRIX_BOTTOM_CAPTURE_MS after
@@ -1238,10 +1240,10 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     // bounce is not a press
     if (!was_pressed) {
       if (key_matrix[i].distance <
-          soul_rebound_need(&rebound[i], key_matrix[i].distance, now_us))
+          soul_rebound_need(REBOUND(i), key_matrix[i].distance, now_us))
         key_matrix[i].is_pressed = false;
     } else if (!key_matrix[i].is_pressed) {
-      soul_rebound_arm(&rebound[i], key_matrix[i].distance, now_us);
+      soul_rebound_arm(REBOUND(i), key_matrix[i].distance, now_us);
     }
 #endif
   } else {
@@ -1265,7 +1267,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     // bounce is not a press (a re-press from deeper is never held back)
     const uint8_t need = key_matrix[i].key_dir == KEY_DIR_DOWN
                              ? 0
-                             : soul_rebound_need(&rebound[i], d, now_us);
+                             : soul_rebound_need(REBOUND(i), d, now_us);
 #else
     const uint8_t need = 0;
 #endif
@@ -1310,7 +1312,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
         key_matrix[i].key_dir = KEY_DIR_INACTIVE;
         key_matrix[i].is_pressed = false;
 #if defined(SOUL_SETTINGS_OFFSET)
-        soul_rebound_arm(&rebound[i], d, now_us);
+        soul_rebound_arm(REBOUND(i), d, now_us);
 #endif
       } else if (
 #if defined(SOUL_SETTINGS_OFFSET)
@@ -1330,7 +1332,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
         rt_ext_adc[i] = adc;
 #endif
 #if defined(SOUL_SETTINGS_OFFSET)
-        soul_rebound_arm(&rebound[i], d, now_us);
+        soul_rebound_arm(REBOUND(i), d, now_us);
 #endif
       } else if (key_matrix[i].distance > key_matrix[i].extremum)
         // Pressed down further

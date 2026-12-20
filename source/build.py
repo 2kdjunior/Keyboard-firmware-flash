@@ -27,6 +27,7 @@ from the keyboard's driver in fw/scripts/drivers.py.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import glob
 import json
 import os
@@ -548,11 +549,21 @@ def main() -> None:
     warn_src = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
                 "-Wdouble-promotion", "-Wstrict-prototypes", "-Wswitch-default"]
 
+    # Cold code a board at its flash limit builds for size (keyboard.json
+    # _soul.size_opt: file-name patterns, e.g. the key finder and the chip
+    # library's set-up code; never the scan or USB path)
+    size_opt = kb_json.get("_soul", {}).get("size_opt", [])
+
+    def opt(src: Path, flags: list[str]) -> list[str]:
+        if any(fnmatch.fnmatch(src.stem, pat) for pat in size_opt):
+            return [("-Os" if f == "-O2" else f) for f in flags]
+        return flags
+
     jobs = []
     for s in srcs:
-        jobs.append((Path(s), common + warn_src))
+        jobs.append((Path(s), opt(Path(s), common + warn_src)))
     for s in tusb_srcs + sdk_srcs:
-        jobs.append((Path(s), common + ["-w"]))
+        jobs.append((Path(s), opt(Path(s), common + ["-w"])))
     for s in asm:
         jobs.append((Path(s), mcu + ["-x", "assembler-with-cpp"]))
 

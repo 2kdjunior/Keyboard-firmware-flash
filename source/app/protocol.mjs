@@ -112,6 +112,7 @@ export class Keyboard {
       // 2.08: set profile, misclick key, neighbour guard, key stats
       v208: r[24] >= 1,
       v209: r[24] >= 2,
+      v210: r[24] >= 3,
     };
   }
 

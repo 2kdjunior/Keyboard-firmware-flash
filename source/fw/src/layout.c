@@ -514,6 +514,14 @@ static bool layout_process_key(uint32_t i, uint8_t current_layer,
  * @return Whether any key needs a call
  */
 static bool layout_keys_to_process(bitmap_t *need) {
+#if defined(SOUL_LEAN)
+  // No room on this build: every key, every pass, as before 2.10
+  for (uint32_t w = 0; w < M_DIV_CEIL(NUM_KEYS, 32); w++)
+    need[w] = M_MIN(32u, NUM_KEYS - w * 32) == 32
+                  ? 0xFFFFFFFFu
+                  : (1u << (NUM_KEYS - w * 32)) - 1;
+  return true;
+#else
   const bool all = eeconfig->options.xinput_enabled && xinput_is_active();
   const key_state_t *k = key_matrix;
   const uint8_t *ak = active_advanced_keys;
@@ -533,6 +541,7 @@ static bool layout_keys_to_process(bitmap_t *need) {
     any |= need[w];
   }
   return any != 0;
+#endif
 }
 
 void layout_task(void) {
