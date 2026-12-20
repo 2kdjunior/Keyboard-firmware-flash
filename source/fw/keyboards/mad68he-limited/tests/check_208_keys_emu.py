@@ -27,6 +27,9 @@ first) and reads the keyboard report the PC would get after every scan:
    only for a deliberate press, at most every 500 ms
 39 gamepad buttons past RT refused; an advanced key of an unknown type in
    the settings is left out
+40 boot protocol (the BIOS, its boot menu, UEFI programs): the keyboard
+   report is the 8-byte boot report, A and D in the six-key list; back in
+   report protocol the full 28-byte NKRO report
 """
 import struct
 from pathlib import Path
@@ -257,6 +260,7 @@ for name, fn in (("tud_hid_n_ready", lambda bd: bd.uc.reg_write(R0, int(usb["rea
                  ("tud_mounted", lambda bd: bd.uc.reg_write(R0, usb["mounted"])),
                  ("tud_suspended", lambda bd: bd.uc.reg_write(R0, usb["suspended"])),
                  ("tud_remote_wakeup", lambda bd: (wakes.append(T_US[0]), bd.uc.reg_write(R0, 1))),
+                 ("tud_hid_n_get_protocol", lambda bd: bd.uc.reg_write(R0, 1)),   # report protocol
                  ("tud_hid_n_report", on_report)):
     b.calls[S[name]] = fn
     b.skip.add(S[name])
@@ -334,7 +338,8 @@ run_ms({}, 500)
 run_ms({E: 0.5}, 5)
 assert len(wakes) == 2, wakes
 usb["suspended"] = 0
-for name in ("tud_hid_n_ready", "tud_mounted", "tud_suspended", "tud_remote_wakeup", "tud_hid_n_report"):
+for name in ("tud_hid_n_ready", "tud_mounted", "tud_suspended", "tud_remote_wakeup", "tud_hid_n_get_protocol",
+             "tud_hid_n_report"):
     del b.calls[S[name]]
     b.skip.discard(S[name])
 b.skip.add(S["hid_send_reports"])
@@ -358,4 +363,52 @@ indices = S["advanced_key_indices"]
 assert b.uc.mem_read(indices + E, 1)[0] == 0
 print("39 gamepad button 99 refused (1, 2 taken); an advanced key of type 99 in the settings is "
       "left out at load")
+
+# 40. boot protocol: the 8-byte boot report
+b.restore(snap)
+T_US[0] = 10_000_000
+usb = {"ready": True, "mounted": 1, "suspended": 0}
+proto = {"v": 0}                                     # HID_PROTOCOL_BOOT
+raws = []
+
+
+def on_report_raw(bd):
+    if bd.reg(R0) == 0:
+        if not usb["ready"]:
+            bd.uc.reg_write(R0, 0)
+            return
+        raws.append((proto["v"], bytes(bd.uc.mem_read(bd.reg(UC_ARM_REG_R2), bd.reg(UC_ARM_REG_R3)))))
+        usb["ready"] = False
+    bd.uc.reg_write(R0, 1)
+
+
+stubs40 = (("tud_hid_n_ready", lambda bd: bd.uc.reg_write(R0, int(usb["ready"] or bd.reg(R0) != 0))),
+           ("tud_mounted", lambda bd: bd.uc.reg_write(R0, usb["mounted"])),
+           ("tud_suspended", lambda bd: bd.uc.reg_write(R0, usb["suspended"])),
+           ("tud_remote_wakeup", lambda bd: bd.uc.reg_write(R0, 1)),
+           ("tud_hid_n_get_protocol", lambda bd: bd.uc.reg_write(R0, proto["v"])),
+           ("tud_hid_n_report", on_report_raw))
+b.skip.discard(S["hid_send_reports"])
+for name, fn in stubs40:
+    b.calls[S[name]] = fn
+    b.skip.add(S[name])
+run_ms({}, 5)
+raws.clear()
+run_ms({A: 0.8, D: 0.8}, 5)
+boot = [r for v, r in raws if v == 0]
+assert boot and all(len(r) == 8 for r in boot), [len(r) for r in boot]
+assert {0x04, 0x07} <= set(boot[-1][2:8]) and boot[-1][1] == 0, boot[-1].hex()
+run_ms({}, 5)
+assert raws[-1][1] == bytes(8), raws[-1][1].hex()     # all keys up
+proto["v"] = 1                                       # HID_PROTOCOL_REPORT
+raws.clear()
+run_ms({A: 0.8}, 5)
+assert raws and all(len(r) == 28 for _, r in raws), [len(r) for _, r in raws]
+assert raws[-1][1][8 + 0x04 // 8] >> (0x04 & 7) & 1, raws[-1][1].hex()
+for name, _ in stubs40:
+    del b.calls[S[name]]
+    b.skip.discard(S[name])
+b.skip.add(S["hid_send_reports"])
+print(f"40 boot protocol: {len(boot)} boot reports of 8 bytes, A and D in the key list "
+      f"({boot[-1].hex()}); report protocol: 28 bytes with the NKRO bitmap")
 print("all ok")
