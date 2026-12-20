@@ -382,6 +382,10 @@ T_US[0] = 10_000_000
 usb = {"ready": True, "mounted": 1, "suspended": 0}
 proto = {"v": 0}                                     # HID_PROTOCOL_BOOT
 raws = []
+# 2.10 sends the short report only after the host's own SET_PROTOCOL(boot)
+# (tud_hid_set_protocol_cb; TinyUSB's protocol byte alone reads boot before
+# the interface is opened): what that call sets
+b.uc.mem_write(S["kb_boot_protocol"], b"\x01")
 
 
 def on_report_raw(bd):
@@ -413,6 +417,7 @@ assert {0x04, 0x07} <= set(boot[-1][2:8]) and boot[-1][1] == 0, boot[-1].hex()
 run_ms({}, 5)
 assert raws[-1][1] == bytes(8), raws[-1][1].hex()     # all keys up
 proto["v"] = 1                                       # HID_PROTOCOL_REPORT
+b.uc.mem_write(S["kb_boot_protocol"], b"\x00")
 raws.clear()
 run_ms({A: 0.8}, 5)
 assert raws and all(len(r) == 28 for _, r in raws), [len(r) for _, r in raws]
