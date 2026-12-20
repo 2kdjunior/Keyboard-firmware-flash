@@ -5,9 +5,10 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 
 | | |
 |---|---|
-| `Soul68HE-v2.08.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `Soul68HE-v2.10.bin` | the firmware file for the MadLions web updater (in the handover folder) |
 | `docs/CHANGES-2.08.md` | what firmware 2.08 / Soul HE 2.13.0 changed (neighbour guard, new learner, faster scanning, new look) |
 | `docs/CHANGES-2.09.md` | what firmware 2.09 / Soul HE 2.13.1 changed (hold guard: a held key no longer lets go on a small wobble) |
+| `docs/CHANGES-2.10.md` | what firmware 2.10 / Soul AT32 1.11.0 / Soul HE 2.17.0 changed (live learning from Fn keys, 8000 Hz opt-in, per-key noise gate, event log, fixes) |
 | `docs/CHANGES-2.14.md` | what Soul HE 2.14.0 added: Wooting 80HE, NuPhy Air75 HE, 35 Keychron/Lemokey boards, 33 more MadLions boards, RongYuan update files, universal key finder |
 | `docs/CHANGES-2.07.md` | what firmware 2.07 fixed and added (Tournament mode) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
@@ -118,6 +119,11 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
 - **Hold guard** (2.09): a key held for 0.15 s or more lets go only on a quick rise or a
   0.25 mm rise, so W held while walking no longer drops out on a small finger float or
   when you ease off at the bottom; taps are unchanged.
+- **Live learning from the keyboard** (2.10): Fn+L learning on / off (hold: lock),
+  Fn+[ / ] looser / stricter, Fn+K forget a key, Fn+J noise check, Fn+Enter missed it,
+  Fn+Backspace misclick, Fn+T Tournament mode, with Soul HE closed; the keys light up to
+  show what changed. Each key also measures its own noise and ignores it (rest at its
+  idle mean), and Rapid Trigger can't flip on noise. Details: `docs/CHANGES-2.10.md`.
 - **Tournament mode** (2.07, Game keys tab, or a TOURNAMENT key on the keymap): one
   switch for the whole keyboard. SOCD, Full press and macro keys act as plain keys and
   Quick Stop / Multi-tap stop, so every key sends only its own press; Rapid Trigger,
@@ -130,9 +136,10 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
 - **Keymap picker**: Main / Fn / layer buttons, a searchable key list, Clear key and Reset
   layer. Precision (Standard / High / Ultra) sets how fine the distance sliders move
   (Ultra = one sensor step, about 0.016 mm on a 4 mm switch).
-- **Polling rate: 1000 Hz, the board's limit.** USB-C is wired to the chip's built-in
-  full-speed USB, which tops out at 1000 Hz; 8000 Hz would need a high-speed USB chip the
-  board doesn't have (its pins are used for keys). It works on top of Intent Trigger: flick D while holding A,
+- **Polling rate: 1000 Hz, or 8000 Hz opt-in** (2.10, Keyboard page): the chip's own
+  high-speed USB PHY, switched on as the stock firmware does it. If the PC doesn't set
+  the keyboard up within 3 s it falls back to 1000 Hz by itself. Not yet tried on a real
+  board. It works on top of Intent Trigger: flick D while holding A,
   and D fires at its intent point while A lets go at the same moment.
 - Keymap with 4 layers and 4 profiles, 52 lighting effects, Caps Lock and layer lights,
   tap dance, macros and the rest of libhmk (configurable with hmkconf too).
