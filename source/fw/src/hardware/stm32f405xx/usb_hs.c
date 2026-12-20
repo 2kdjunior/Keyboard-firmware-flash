@@ -26,6 +26,7 @@
  *
  * Copyright (C) 2026 Soul (Abel). GPL-3.0-or-later, see <https://www.gnu.org/licenses/>.
  */
+#include "matrix.h"
 #include "soul_usb.h"
 
 #if defined(BOARD_USB_HS_OPT)
@@ -168,6 +169,14 @@ bool board_usb_hs_on(void) {
 
 bool soul_usb_high_speed(void) { return tud_speed_get() == TUSB_SPEED_HIGH; }
 
+// The resting points are measured again this long after a PC first sets the
+// keyboard up with the high-speed PHY on (2.10.1)
+#if !defined(BOARD_USB_HS_REST_MS)
+#define BOARD_USB_HS_REST_MS 1000u
+#endif
+static bool usb_hs_rest_done;
+static uint32_t usb_hs_mounted_at;
+
 bool board_usb_hs_task(void) {
   if (usb_hs_restart) {
     if (HAL_GetTick() - usb_hs_restart_at < BOARD_USB_HS_RESTART_MS)
@@ -175,6 +184,21 @@ bool board_usb_hs_task(void) {
     // A new choice: the next start goes by the setting alone
     usb_hs_set_flags(0);
     return true;
+  }
+  // The high-speed PHY shifts every sensor reading the same way once it is
+  // on (owner's MAD68 at 8000 Hz, 2.10: every key read about 1.7 mm deep with
+  // nothing touching it). The resting points were measured at power-up,
+  // before the PHY came on, and rest tracking only follows a key a little
+  // way down, so they are measured again once the link is up and settled.
+  if (usb_hs_state == 1 && !usb_hs_rest_done) {
+    if (!tud_mounted()) {
+      usb_hs_mounted_at = 0;
+    } else if (!usb_hs_mounted_at) {
+      usb_hs_mounted_at = HAL_GetTick() | 1u;
+    } else if (HAL_GetTick() - usb_hs_mounted_at >= BOARD_USB_HS_REST_MS) {
+      usb_hs_rest_done = true;
+      matrix_recalibrate(false);
+    }
   }
   if (usb_hs_state != 1)
     return false;

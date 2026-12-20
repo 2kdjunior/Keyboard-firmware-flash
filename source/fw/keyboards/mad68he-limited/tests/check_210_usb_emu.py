@@ -235,6 +235,13 @@ out = s0.command(USB_SPEED, 0)
 assert list(out[1:6]) == [0, 0, 1, 0, 0], list(out[:8])
 trdt0 = (s0.b.shadow[GUSBCFG] >> 10) & 0xF
 assert enum_done(s0, 3) == trdt0 == 6, "full-speed PHY: TRDT left as TinyUSB set it"
+recal0 = []
+s0.b.calls[s0.S["matrix_recalibrate"]] = lambda bd: recal0.append(1)
+s0.b.skip.add(s0.S["matrix_recalibrate"])
+s0.usb(connected=True, cfg=1, speed=0)
+for ms in (1000, 2500, 9000):
+    s0.task(ms)
+assert recal0 == [], "full speed: the resting points are not measured again"
 print("0 setting off: USB start writes the same registers as 2.09 (full-speed PHY), no Geehy PHY "
       "register, no device qualifier, bInterval 1; 0xB7 get: setting 0, full speed, can do high speed")
 
@@ -287,14 +294,22 @@ print(f"2 setting on: high-speed PHY on as stock (clock, reset, PHY 0x200/0x204/
       f"(GUSBCFG {g:#x}, DCFG {d:#x}); qualifier and other-speed descriptors; bInterval 1 = 8000 Hz")
 
 # 3. a PC sets it up at high speed
+recal = []
+s1.b.calls[s1.S["matrix_recalibrate"]] = lambda bd: recal.append(bd.reg(UC_ARM_REG_R0))
+s1.b.skip.add(s1.S["matrix_recalibrate"])
 s1.usb(connected=True, cfg=1, speed=2)
 assert not s1.task(1000) and s1.flags() == 0 and s1.r32(FAILS) == 0
+# 2.10.1: the resting points are measured again 1 s after the PC set it up
+# with the PHY on (the PHY shifts every reading), once
+assert not s1.task(1500) and recal == [], recal
+assert not s1.task(2100) and recal == [0], recal
+assert not s1.task(9000) and recal == [0], recal
 out = s1.command(USB_SPEED, 0)
 assert list(out[1:6]) == [1, 1, 1, 0, 1], list(out[:8])
 assert enum_done(s1, 0) == 9 and enum_done(s1, 3) == 5 and enum_done(s1, 0) == 9, "TRDT by link speed"
 assert not s1.task(60_000), "restarted after a good high-speed start"
 print("3 set up at high speed: the try counts as working, 0xB7 says high speed; TRDT 9 at high speed, "
-      "5 at full speed (stock)")
+      "5 at full speed (stock); the resting points measured again once, 1 s after set-up (2.10.1)")
 
 # 4. no PC within 3 s
 s1.b.restore(snap_try)
