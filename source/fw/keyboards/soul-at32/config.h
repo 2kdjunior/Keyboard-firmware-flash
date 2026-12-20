@@ -61,14 +61,13 @@
 // noise measured since), plus this many counts, is at rest
 #define MATRIX_NOISE_FLOOR 2
 #if defined(SOUL_AT32_VENDOR)
-// The 2.10 sensor work (research/swarm-2026-12-19/sensors.md), as on the
-// MAD68 HE, in the updater builds that have the room: rest at each key's
-// idle mean and up to 5.5 standard deviations of its own noise above it
-// (#2), a Rapid Trigger let-go / re-press must move at least this many ADC
+// The 2.10 sensor work (research/swarm-2026-12-19/sensors.md) in the
+// updater builds that have the room: a Rapid Trigger let-go / re-press must move at least this many ADC
 // counts, more on a noisier key (#3: a key held mid-travel cannot flip on
 // noise, the X68 HE's phantom holds), and "Check my keys" takes each key's
 // bottom from its deepest settled press in the first 3 minutes (#7)
-#define MATRIX_MEAN_REST 1
+// (No rest at the idle mean, sensors.md #2: with common-shift removal it
+// left a MAD68 HE reading every key about 1.7 mm deep at rest, 2.10.2)
 #define MATRIX_RT_GUARD 5
 #define MATRIX_BOTTOM_CAPTURE_MS 180000
 // The event log (0xB4 / 0xB6) with 64 events, not 256: RAM (96 KB here)

@@ -70,14 +70,12 @@
 // since) is at rest, so no actuation point, Intent point or Lowest point can
 // sit in the noise. 1 count, not the AT32's 2: this board is quieter.
 #define MATRIX_NOISE_FLOOR 1
-// Every sensor moving the same way at once (the supply sagging with the LED
-// current, USB load, temperature) is not a key: every reading loses the
-// median movement of the keys at rest, at most this many counts
-#define MATRIX_COMMON_MODE 120
-// Rest at each key's idle mean once measured still for a second, and at rest
-// up to 5.5 standard deviations of its own noise above it (2.10, sensors.md
-// #2): "0.1 mm" is the same real depth on every key
-#define MATRIX_MEAN_REST 1
+// No common-shift removal (MATRIX_COMMON_MODE) and no rest at the idle
+// mean (MATRIX_MEAN_REST) on this board (2.10.2): on the owner's MAD68 the
+// two together left every key reading about 1.7 mm deep at rest, stuck
+// (2026-12-20; at 1000 Hz the bottom two rows, at 8000 Hz every key;
+// Recalibrate did not help). The rest is the low edge of the noise as in
+// 2.09, which ran well on this board.
 // A Rapid Trigger let-go or re-press also needs the reading to move this
 // many ADC counts (more on a noisier key): a key held mid-travel cannot flip
 // on noise or finger tremor (2.10, sensors.md #3)
