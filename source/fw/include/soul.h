@@ -134,7 +134,32 @@ bool soul_reset(void);
 // Microseconds since boot (DWT cycle counter, extended past its 25 s wrap)
 uint32_t soul_now_us(void);
 
-// Raw HID commands 0xC0..0xD6, 0xB1, 0xB2 (see docs/PROTOCOL.md). Returns false when the
+// High-speed USB (8000 Hz polling) is up. Weak, false here: the USB speed
+// code of a board that can do it gives the real answer (2.10)
+bool soul_usb_high_speed(void);
+
+// Main-loop speed counters for STATS (0xB3, 2.10), over 1 s windows. A board
+// short of flash can leave them out with SOUL_STATS 0.
+#if !defined(SOUL_STATS)
+#define SOUL_STATS 1
+#endif
+#if SOUL_STATS
+// Start of a main-loop pass (matrix_scan)
+void soul_stats_pass(void);
+// Columns worked on in this pass (a whole frame at once counts all of them)
+void soul_stats_columns(uint32_t n);
+// A full scan of the matrix is done
+void soul_stats_frame(void);
+// A key changed state in this pass; `us` when its column was read
+void soul_stats_change(uint32_t us);
+// The keyboard report waiting for the endpoint carries a change
+void soul_stats_kb_waiting(void);
+// The keyboard report went into the endpoint / the host took it
+void soul_stats_kb_loaded(void);
+void soul_stats_kb_taken(void);
+#endif
+
+// Raw HID commands 0xC0..0xD6, 0xB1..0xB3 (see docs/PROTOCOL.md). Returns false when the
 // command is not a Soul command or its parameters are wrong.
 bool soul_command(const uint8_t *in, uint8_t *out, bool *handled);
 

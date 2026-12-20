@@ -217,6 +217,20 @@ static uint8_t random8(void) {
   return (uint8_t)((uint8_t)(rand16seed & 0xFF) + (uint8_t)(rand16seed >> 8));
 }
 
+// Digital rain's drops (QMK uses rand(): newlib's pulled in stdio, printf and
+// malloc, about 6.9 KB of flash). A 32-bit xorshift gives the same chance per
+// column, 1 in RGB_DIGITAL_RAIN_DROPS (2.10)
+static uint32_t rain_seed = 2463534242u;
+
+static uint32_t random32(void) {
+  uint32_t x = rain_seed;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  rain_seed = x;
+  return x;
+}
+
 static uint8_t random8_max(uint8_t lim) { return (random8() * lim) >> 8; }
 
 static uint8_t random8_min_max(uint8_t min, uint8_t lim) {
@@ -438,7 +452,7 @@ static void effect_digital_rain(bool init) {
   for (uint8_t col = 0; col < RGB_MATRIX_COLS; col++) {
     for (uint8_t row = 0; row < RGB_MATRIX_ROWS; row++) {
       uint8_t *cell = &frame_buffer[row][col];
-      if (row == 0 && drop == 0 && rand() < RAND_MAX / RGB_DIGITAL_RAIN_DROPS) {
+      if (row == 0 && drop == 0 && random32() < UINT32_MAX / RGB_DIGITAL_RAIN_DROPS) {
         // Top row, pixels have just fallen: a new drop in this column
         *cell = max_intensity;
       } else if (*cell > 0 && *cell < max_intensity) {

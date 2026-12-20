@@ -133,6 +133,10 @@ typedef struct {
 // Add a sample, return the speed over the window in travel units per ms x16
 // (positive = going down)
 int32_t soul_speed_feed(soul_speed_t *s, uint8_t distance, uint32_t now_us);
+// The speed itself: dd travel units over dt us, in units per ms x16
+// (truncated towards 0). For |dd| <= 255 exactly what the 64-bit
+// dd * 16000 / dt gives (2.10: a 32-bit divide)
+int32_t soul_speed_scale(int32_t dd, uint32_t dt);
 
 //--------------------------------------------------------------------+
 // Intent Trigger
@@ -360,11 +364,19 @@ typedef struct {
   uint8_t deep;     // deepest unpressed movement
   uint8_t cur;      // deepest travel of the movement going on now
   bool pressed_now; // the movement going on now pressed the key
+  bool p_open;      // the pending readings have started (p_ms is set)
 } soul_noise_t;
 
 void soul_noise_reset(soul_noise_t *z);
 void soul_noise_feed(soul_noise_t *z, uint16_t adc, uint8_t raw, bool pressed,
                      uint32_t now_us);
+// The same, with the idle readings taken only when `sample` is set (2.10:
+// the firmware samples on about one scan in SOUL_NOISE_EVERY, at random
+// scans). Strokes, the deepest unpressed movement and the times the pending
+// readings start and go in are followed on every call, exactly as with every
+// reading sampled: only the number of idle readings changes.
+void soul_noise_feed_ex(soul_noise_t *z, uint16_t adc, uint8_t raw,
+                        bool pressed, uint32_t now_us, bool sample);
 // Idle peak-to-peak (ADC counts, capped at 255) and standard deviation x10
 // (capped at 255); both 0 before any idle reading
 uint8_t soul_noise_p2p(const soul_noise_t *z);

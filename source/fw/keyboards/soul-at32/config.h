@@ -40,6 +40,9 @@
 #define BOOTMAGIC_MIN_ADC 0
 
 #define SOUL_SETTINGS_OFFSET 12288
+// No room for the main-loop speed counters (STATS 0xB3 is refused): this
+// build has almost no flash left (2.10)
+#define SOUL_STATS 0
 
 // Sensors read through the key finder's wiring can be noisier than the
 // settings expect (Attack Shark X68 HE: phantom W / D holds with settings

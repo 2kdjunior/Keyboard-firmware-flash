@@ -616,6 +616,20 @@ static inline void analog_frame_done(void) {
   adc_frame_count = adc_frame_count + 1;
 }
 
+/**
+ * @brief Start one regular sequence into `adc_buffer`
+ *
+ * The HAL turns on the DMA half-transfer interrupt every time, though
+ * nothing uses it: it is turned off again, one interrupt less per column
+ * (2.10). It is off long before the sequence is half way.
+ *
+ * @return None
+ */
+static void analog_start_dma(void) {
+  HAL_ADC_Start_DMA(&adc_handle, (uint32_t *)adc_buffer, ADC_NUM_CONVERSIONS);
+  __HAL_DMA_DISABLE_IT(&dma_handle, DMA_IT_HT);
+}
+
 //--------------------------------------------------------------------+
 // Interrupt Handlers
 //--------------------------------------------------------------------+
@@ -631,8 +645,20 @@ void TIM1_UP_TIM10_IRQHandler(void) { HAL_TIM_IRQHandler(&tim_handle); }
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
   if (hadc == &adc_handle) {
 #if ADC_NUM_MUX_INPUTS > 0
+    // The column just converted. Its readings stay in `adc_buffer` until the
+    // next conversion, which starts only after the settle delay, so the next
+    // column is selected and its settle delay started first, and the
+    // averaging below runs during it (2.10: the column used to wait for the
+    // averaging, about 1 us every column). The settle time itself is the same.
+    const uint8_t column = current_mux_channel;
+    current_mux_channel = (uint8_t)((current_mux_channel + 1) % MUX_STATES);
+    // Set the multiplexer select pins
+    analog_mux_select(current_mux_channel);
+    // Delay to allow the multiplexer outputs to settle
+    HAL_TIM_Base_Start_IT(&tim_handle);
+
     for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++) {
-      const uint16_t key = MUX_KEY(current_mux_channel, i);
+      const uint16_t key = MUX_KEY(column, i);
       if (key) {
         uint32_t sum = 0;
         for (uint32_t s = ADC_FIRST_OVERSAMPLE; s < ADC_OVERSAMPLE; s++)
@@ -654,19 +680,17 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
 
 #if defined(ANALOG_NUM_DIGITAL_KEYS)
 #if ADC_NUM_MUX_INPUTS > 0
-    if (current_mux_channel == MUX_STATES - 1)
+    if (column == MUX_STATES - 1)
 #endif
       analog_digital_read();
 #endif
 
 #if ADC_NUM_MUX_INPUTS > 0
     // This column's readings are in: the matrix may work on its keys now
-    if (current_mux_channel < ADC_MAX_COLUMNS) {
-      adc_column_cycles[current_mux_channel] = board_cycle_count();
-      adc_column_seq[current_mux_channel] =
-          adc_column_seq[current_mux_channel] + 1;
+    if (column < ADC_MAX_COLUMNS) {
+      adc_column_cycles[column] = board_cycle_count();
+      adc_column_seq[column] = adc_column_seq[column] + 1;
     }
-    current_mux_channel = (uint8_t)((current_mux_channel + 1) % MUX_STATES);
     // We initialize all the ADC values when we have gone through all the
     // multiplexer input channels (after the frames to throw away).
 #if ADC_SKIP_FIRST_FRAMES > 0
@@ -679,19 +703,12 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
     // The last column of a frame is in
     if (current_mux_channel == 0)
       analog_frame_done();
-
-    // Set the multiplexer select pins
-    analog_mux_select(current_mux_channel);
-
-    // Delay to allow the multiplexer outputs to settle
-    HAL_TIM_Base_Start_IT(&tim_handle);
 #else
     // We initialize all the ADC values when we have read all the raw input.
     adc_initialized = true;
     analog_frame_done();
     // Immediately start the next conversion
-    HAL_ADC_Start_DMA(&adc_handle, (uint32_t *)adc_buffer,
-                      ADC_NUM_CONVERSIONS);
+    analog_start_dma();
 #endif
   }
 }
@@ -710,8 +727,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
     // ADC is still converting
     HAL_TIM_Base_Stop_IT(&tim_handle);
     // Start the next conversion
-    HAL_ADC_Start_DMA(&adc_handle, (uint32_t *)adc_buffer,
-                      ADC_NUM_CONVERSIONS);
+    analog_start_dma();
   }
 }
 #endif
