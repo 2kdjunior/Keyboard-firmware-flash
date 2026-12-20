@@ -130,6 +130,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
 
   // A 2.09 keyboard: says what it needs, nothing breaks
   const old = await open(context, "?pretend=2.09");
+  ok(/Soul firmware 2\.09/.test(await old.textContent("#devfw")), "2.09: the sidebar says firmware 2.09");
   await tab(old, "live");
   await old.waitForSelector("#evbox .f8-old");
   ok(/needs Soul firmware 2\.10/.test(await text(old, "#evbox")), "2.09: 'What fired and why' says it needs 2.10");
