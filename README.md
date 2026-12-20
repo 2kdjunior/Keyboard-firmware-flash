@@ -53,6 +53,7 @@ Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md
 
 | Version | sha256 of the .exe |
 |---|---|
+| 2.16.0 | `8e6d7ee4f21bd019b849f1c1200903dcdc520224def4f7eb0a94b7238865c506` |
 | 2.15.12 | `d7797f285bfb3c7df1f1f7c0e68d810f0472add0213247c9635fef18cf914442` |
 | 2.15.11 | `87af30efabd8646ecb8f838dbf864fe52e56756e1daa9a74339c2fec8f85a3da` |
 | 2.15.10 | `955ef701d08ae3b739ab7fe4300665c50b7ddfa458a7facd18c0ee17275e8b4f` |
