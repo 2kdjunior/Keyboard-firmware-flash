@@ -21,6 +21,16 @@
 #include "tusb.h"
 #include "usb_poll.h"
 #include "xinput.h"
+#if defined(BOARD_USB_HS_OPT)
+#include "soul_usb.h"
+#endif
+
+// The firmware version in BCD (build.py, from keyboard.json's container
+// version, e.g. 0x0210 for 2.10): Windows keys what it keeps about a USB
+// device on vendor, product and this number, so each release is read afresh
+#if !defined(SOUL_BCD_DEVICE)
+#define SOUL_BCD_DEVICE 0x0100
+#endif
 
 // Device descriptor
 static const tusb_desc_device_t desc_device = {
@@ -36,7 +46,7 @@ static const tusb_desc_device_t desc_device = {
 
     .idVendor = USB_VENDOR_ID,
     .idProduct = USB_PRODUCT_ID,
-    .bcdDevice = 0x0100,
+    .bcdDevice = SOUL_BCD_DEVICE,
 
     .iManufacturer = 0x01,
     .iProduct = 0x02,
@@ -112,7 +122,7 @@ static const uint8_t desc_raw_hid_report[] = {
 // Configuration descriptor
 static uint8_t desc_configuration[CONFIG_TOTAL_LEN];
 
-#if defined(BOARD_USB_HS)
+#if defined(BOARD_USB_HS) || defined(BOARD_USB_HS_OPT)
 // Device qualifier descriptor for USB HS
 static const tusb_desc_device_qualifier_t desc_device_qualifier = {
     .bLength = sizeof(tusb_desc_device_qualifier_t),
@@ -258,6 +268,8 @@ static void generate_desc_configuration(uint8_t *dst, bool high_speed) {
       usb_poll_interval(high_speed, eeconfig->options.high_polling_rate_enabled,
                         eeconfig->options.poll_slower);
 #else
+  // 1 at either speed: 1000 Hz on full speed, and on the MAD68's high-speed
+  // PHY (BOARD_USB_HS_OPT) 8000 Hz, every endpoint, as its stock firmware
   (void)high_speed;
   const uint8_t polling_interval = 1;
 #endif
@@ -318,12 +330,22 @@ const uint8_t *tud_descriptor_configuration_cb(uint8_t index) {
   return desc_configuration;
 }
 
-#if defined(BOARD_USB_HS)
+#if defined(BOARD_USB_HS) || defined(BOARD_USB_HS_OPT)
 const uint8_t *tud_descriptor_device_qualifier_cb(void) {
+#if defined(BOARD_USB_HS_OPT)
+  // Only a start on the high-speed PHY is a high-speed device; on the
+  // full-speed PHY the keyboard is the full-speed-only device it always was
+  if (!board_usb_hs_on())
+    return NULL;
+#endif
   return (const uint8_t *)&desc_device_qualifier;
 }
 
 const uint8_t *tud_descriptor_other_speed_configuration_cb(uint8_t index) {
+#if defined(BOARD_USB_HS_OPT)
+  if (!board_usb_hs_on())
+    return NULL;
+#endif
   // The configuration the other speed would have
   generate_desc_configuration(desc_other_speed_config,
                               tud_speed_get() != TUSB_SPEED_HIGH);

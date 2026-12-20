@@ -182,6 +182,27 @@ static uint8_t hid_mac_swap(uint8_t keycode) {
 // one more report follows. Bytes compared: the modifiers and the key bitmap
 // (the 6-key list is for the BIOS only and always goes as it is now).
 #define HID_KB_BITS_BYTES (1 + NUM_NKRO_BYTES)
+// The boot protocol's keyboard report. A board short of flash can leave the
+// 8-byte boot report out (HID_BOOT_REPORT 0, 32 bytes): the full report then
+// goes in boot protocol too, as before 2.10.
+#if !defined(HID_BOOT_REPORT)
+#define HID_BOOT_REPORT 1
+#endif
+#define HID_KB_BOOT_REPORT_LEN 8
+_Static_assert(offsetof(hid_nkro_kb_report_t, bitmap) == HID_KB_BOOT_REPORT_LEN,
+               "the boot report is the start of the NKRO report");
+
+#if HID_BOOT_REPORT
+// Set only by the host's SET_PROTOCOL(boot) to the keyboard interface.
+// TinyUSB's own protocol byte reads 0 (boot) before the interface is opened,
+// so the short report needs both.
+static bool kb_boot_protocol;
+
+void tud_hid_set_protocol_cb(uint8_t instance, uint8_t protocol) {
+  if (instance == USB_ITF_KEYBOARD)
+    kb_boot_protocol = protocol == HID_PROTOCOL_BOOT;
+}
+#endif
 
 // The report the host was last handed
 static hid_nkro_kb_report_t kb_sent;
@@ -239,7 +260,20 @@ static void hid_send_keyboard_report(void) {
   hid_nkro_kb_report_t next = kb_report;
   next.modifiers = bits[0];
   memcpy(next.bitmap, &bits[1], NUM_NKRO_BYTES);
-  if (!tud_hid_n_report(USB_ITF_KEYBOARD, 0, &next, sizeof(next)))
+  // A host in boot protocol (BIOS set-up, a BitLocker PIN, some KVMs) takes
+  // the 8-byte boot report: modifiers, reserved and the 6-key list, which
+  // are the first 8 bytes of ours. Some boot-time USB stacks drop a longer
+  // packet as an error, and the keyboard would not type there.
+#if HID_BOOT_REPORT
+  const uint16_t len =
+      kb_boot_protocol &&
+              tud_hid_n_get_protocol(USB_ITF_KEYBOARD) == HID_PROTOCOL_BOOT
+          ? HID_KB_BOOT_REPORT_LEN
+          : sizeof(next);
+#else
+  const uint16_t len = sizeof(next);
+#endif
+  if (!tud_hid_n_report(USB_ITF_KEYBOARD, 0, &next, len))
     return;
   kb_sent = next;
   HID_STATS(soul_stats_kb_loaded());

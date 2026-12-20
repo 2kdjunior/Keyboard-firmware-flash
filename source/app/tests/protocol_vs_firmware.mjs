@@ -159,4 +159,20 @@ else {
   const after = await P10.readEvents(kb, head0);
   ok(after.events.length === 0 && after.size === 256, "event log cleared; it keeps 256");
 }
+// 2.10 USB speed (0xB7, usbspeed.mjs; MAD68 HE Limited builds only)
+{
+  const { readUsbSpeed, setUsbSpeed } = await import("../usbspeed.mjs");
+  let us = null;
+  try { us = await readUsbSpeed(kb); } catch { /* no 0xB7 */ }
+  if (!us) console.log("skip 2.10 USB speed: this firmware has no 0xB7");
+  else {
+    ok(us.canHs && us.setting === 0 && !us.highNow && !us.fellBack && !us.hsPort, "USB speed: can do 8000 Hz, runs 1000 Hz (0xB7)");
+    const s1 = await setUsbSpeed(kb, 8000);
+    ok(s1.setting === 1 && s1.restart, "8000 Hz saved; the keyboard says it restarts to use it");
+    const s0 = await setUsbSpeed(kb, 1000);
+    ok(s0.setting === 0 && !s0.restart, "back to 1000 Hz before the restart: nothing to restart");
+    let bad = false; try { await kb.cmd(0xb7, 1, 2); } catch { bad = true; }
+    ok(bad, "USB speed 2 refused");
+  }
+}
 py.stdin.end();

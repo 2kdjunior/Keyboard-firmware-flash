@@ -66,6 +66,13 @@
 // with USB on OTG_FS (PA11/PA12) shows up.
 #define BOARD_TUD_RHPORT 1
 
+#if defined(BOARD_USB_HS_OPT)
+// The MAD68 HE Limited: TinyUSB built for high speed, used only when a start
+// switches the high-speed PHY on (dwc2_apm32f4.h, usb_hs.c); otherwise the
+// core runs on the full-speed PHY as above
+#define BOARD_TUD_MAX_SPEED OPT_MODE_HIGH_SPEED
+#endif
+
 //--------------------------------------------------------------------+
 // Rescue Configuration
 //--------------------------------------------------------------------+

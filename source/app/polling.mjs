@@ -28,6 +28,10 @@ export function optionsWithRate(raw, rate) {
 
 // What the Keyboard page can offer, from INFO:
 // { show, rates, locked, why }
+// info.hsCapable: the board has a high-speed port it can switch to (the
+// MAD68 HE Limited, 0xB7: usbspeed.mjs), so 1000 Hz is never "the wiring".
+// The wiring line is only true of Soul AT32 boards wired to the chip's
+// full-speed port.
 export function pollChoices(info) {
   if (!info || !info.usbSpeed) return { show: false, rates: [], locked: true, why: "" };
   if (info.usbSpeed === 2) return { show: true, rates: RATES, locked: false, why: "" };
@@ -35,7 +39,9 @@ export function pollChoices(info) {
     show: true, rates: [1000], locked: true,
     why: info.usbPort === 2
       ? "The keyboard is connected at full speed right now (a USB 1.1 port or hub), which tops out at 1000 Hz. Plug it straight into a USB port on the PC to get up to 8000 Hz."
-      : "This keyboard's USB connection runs at full speed, which tops out at 1000 Hz. That is a limit of how the board is wired, not a setting.",
+      : info.hsCapable
+        ? "The keyboard runs at full speed (1000 Hz) right now. Pick 8000 Hz under Polling rate to use its faster port."
+        : "This keyboard's USB connection runs at full speed, which tops out at 1000 Hz. That is a limit of how the board is wired, not a setting.",
   };
 }
 
