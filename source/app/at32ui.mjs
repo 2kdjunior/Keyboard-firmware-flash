@@ -13,7 +13,7 @@ import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
 import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError } from "./at32finder.mjs";
 import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
-import { shapeKeys, SHAPE_IDS, shapeName, keyPos } from "./at32layouts.mjs";
+import { shapeKeys, SHAPE_IDS, shapeName, keyPos, withLiveFn } from "./at32layouts.mjs";
 import { FIRMWARE_AT32 } from "./devices.mjs";
 import {
   At32Lights, LightError, mapLights, buildLights, wiringPins, readWiring, lightsReport, lightingAvailable, decodeLight, LIGHT_OPS,
@@ -287,7 +287,7 @@ export function createAt32UI(ctx) {
     const trns = new Array(blk.numKeys).fill(1);
     return {
       name: blk.name || "Soul AT32", numKeys: blk.numKeys, layout, pairs, generic: true, at32: true,
-      defaultKeymap: [blk.keymap[0], blk.keymap[1], trns, trns], stockSlot: null, stockPid: blk.stockPid,
+      defaultKeymap: [blk.keymap[0], withLiveFn(blk.keymap[0], blk.keymap[1]), trns, trns], stockSlot: null, stockPid: blk.stockPid,
     };
   }
 

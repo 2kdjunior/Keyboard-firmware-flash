@@ -13,9 +13,10 @@
 
 // Events kept (a power of two, 0 = no event log). About 12 B each, plus about
 // 2 KB for the per-key state and the traces. Small boards leave it out: the
-// generic Soul AT32 build (flash) and the Keychron HE builds (64 KB RAM).
+// generic Soul AT32 build (flash; the updater builds have it) and the Keychron HE builds (64 KB RAM).
 #if !defined(SOUL_EVENTS)
-#if defined(SOUL_AT32_UNIVERSAL) || defined(KEYCHRON_HE)
+#if (defined(SOUL_AT32_UNIVERSAL) && !defined(SOUL_AT32_VENDOR)) || \
+    defined(KEYCHRON_HE)
 #define SOUL_EVENTS 0
 #else
 #define SOUL_EVENTS 256
@@ -24,10 +25,11 @@
 
 // Tournament mode per profile (0xD5 sub-ops 2 / 3) and a profile switch from
 // the program waiting until every key is up (0xB0): 2.10, about 0.6 KB of
-// flash. The generic AT32 build has no room and leaves them out (0xD5 2 / 3
+// flash. The generic AT32 build has no room and leaves them out (the updater
+// builds have them) (0xD5 2 / 3
 // refused there, 0xB0 switches at once as before).
 #if !defined(SOUL_TOURN_PROFILES)
-#if defined(SOUL_AT32_UNIVERSAL)
+#if defined(SOUL_AT32_UNIVERSAL) && !defined(SOUL_AT32_VENDOR)
 #define SOUL_TOURN_PROFILES 0
 #else
 #define SOUL_TOURN_PROFILES 1

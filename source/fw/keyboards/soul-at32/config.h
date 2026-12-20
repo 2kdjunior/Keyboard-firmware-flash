@@ -20,11 +20,15 @@
 #pragma once
 
 #define SOUL_AT32_UNIVERSAL 1
-// Short of flash (86 KB): the 2.10 extras that cost the most are left out
-// (writes waiting in RAM while playing, the Lowest point save spread over
-// scans, rest tracking paused under a hovering finger, the Mac mode release
-// fix). The chatter, shallow-hold and USB re-send fixes stay in.
+// The generic build (recovery mode, 86 KB) is short of flash: the 2.10 extras
+// that cost the most are left out (writes waiting in RAM while playing, the
+// Lowest point save spread over scans, rest tracking paused under a hovering
+// finger, the Mac mode release fix). The chatter, shallow-hold and USB
+// re-send fixes stay in. The updater builds (RongYuan: Attack Shark X68 HE,
+// ...; MadLions V2; SOUL_AT32_VENDOR) have the room and get all of 2.10.
+#if !defined(SOUL_AT32_VENDOR)
 #define SOUL_LEAN 1
+#endif
 #include "soul_at32.h"
 
 // The USB port is chosen at power-up (board.c): the build has the high-speed
@@ -40,15 +44,15 @@
 #define BOOTMAGIC_MIN_ADC 0
 
 #define SOUL_SETTINGS_OFFSET 12288
-// No room for the main-loop speed counters (STATS 0xB3 is refused): this
-// build has almost no flash left (2.10)
+#if !defined(SOUL_AT32_VENDOR)
+// The generic build has almost no flash left (2.10): no main-loop speed
+// counters (STATS 0xB3 is refused), no live learning (include/soul_live.h:
+// no lock, trim, menu keys or command 0xB5) and no 8-byte boot-protocol
+// keyboard report (src/hid.c). The updater builds have them all.
 #define SOUL_STATS 0
-// No room for live learning (2.10, include/soul_live.h): no lock, trim,
-// menu keys or command 0xB5 on this build
 #define SOUL_LIVE 0
-// No room for the 8-byte boot-protocol keyboard report (2.10, src/hid.c):
-// this build is at its flash limit
 #define HID_BOOT_REPORT 0
+#endif
 
 // Sensors read through the key finder's wiring can be noisier than the
 // settings expect (Attack Shark X68 HE: phantom W / D holds with settings
@@ -56,6 +60,20 @@
 // within twice the noise band each key showed at calibration (or 1.2 x the
 // noise measured since), plus this many counts, is at rest
 #define MATRIX_NOISE_FLOOR 2
+#if defined(SOUL_AT32_VENDOR)
+// The 2.10 sensor work (research/swarm-2026-12-19/sensors.md), as on the
+// MAD68 HE, in the updater builds that have the room: rest at each key's
+// idle mean and up to 5.5 standard deviations of its own noise above it
+// (#2), a Rapid Trigger let-go / re-press must move at least this many ADC
+// counts, more on a noisier key (#3: a key held mid-travel cannot flip on
+// noise, the X68 HE's phantom holds), and "Check my keys" takes each key's
+// bottom from its deepest settled press in the first 3 minutes (#7)
+#define MATRIX_MEAN_REST 1
+#define MATRIX_RT_GUARD 5
+#define MATRIX_BOTTOM_CAPTURE_MS 180000
+// The event log (0xB4 / 0xB6) with 64 events, not 256: RAM (96 KB here)
+#define SOUL_EVENTS 64
+#endif
 // A key held at plug-in is told by its own rest reading from the finder
 // (analog_rest_hint), not by the median of all keys
 #define ANALOG_HAS_REST_HINT 1
