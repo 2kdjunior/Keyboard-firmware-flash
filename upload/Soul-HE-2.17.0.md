@@ -43,7 +43,7 @@ Boards installed through recovery mode (case opened) get the fixes but not live 
 Everything is tested with pretend keyboards and the firmware in an emulator. 8000 Hz especially needs a real try: if the keyboard ever gets stuck, unplug it and plug it back in. Picking 1000 Hz turns it off for good. Details: `source/docs/CHANGES-2.10.md`. Research: https://claude.ai/artifact/XjJ2VXJnB9SB3Dsb1JBBef
 
 ## Files
-- `Soul-HE-2.17.0.exe` sha256: `SHA256_EXE_TODO`
-- `firmware/Soul68HE-v2.10.bin` (MadLions web updater) sha256: `SHA256_MAD68_TODO`
+- `Soul-HE-2.17.0.exe` sha256: `5dc13c604662afbbaac315036ac45959e82c7486f00e2c18040ef253c7995652`
+- `firmware/Soul68HE-v2.10.bin` (MadLions web updater) sha256: `ee18185d0b0809f579ea1ddfbc11b7e13100812f0e6675d0f107b6c9c45b1c63`
 
 Not code-signed yet: Windows SmartScreen shows "Windows protected your PC", choose **More info -> Run anyway**.
