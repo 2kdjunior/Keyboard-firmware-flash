@@ -3020,7 +3020,46 @@ static void test_210_rt_guard(void) {
         letgo, repress);
 }
 
+// Motion Confidence A/B traces: identical timing, distinct last movement.
+static int motion_trace(const uint8_t *samples, size_t n, uint8_t firm) {
+  intent_state_t st = {0};
+  soul_key_t k = SOUL_KEY_DEFAULT;
+  k.flags |= SOUL_KEY_INTENT;
+  k.it_point = 8;
+  k.it_speed = 6;
+  uint32_t t = UINT32_MAX - 2000u; // cross the timer wrap during the stroke
+  for (size_t i = 0; i < n; i++) {
+    t += 500u;
+    if (intent_step(&st, &k, firm, samples[i], t, false))
+      return (int)i;
+  }
+  return -1;
+}
+
+static void test_motion_confidence(void) {
+  const uint8_t clean[] = {0, 0, 0, 0, 6, 12, 18};
+  const uint8_t retreat[] = {0, 0, 0, 0, 6, 12, 9, 0, 0, 0};
+  const uint8_t quant[] = {0, 0, 0, 0, 6, 12, 11};
+  const uint8_t slow[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+  CHECK(motion_trace(clean, sizeof clean, 40) == 6,
+        "motion confidence: clean press has unchanged timing");
+  CHECK(motion_trace(quant, sizeof quant, 40) == 6,
+        "motion confidence: tolerate one-unit quantisation");
+  CHECK(motion_trace(slow, sizeof slow, 10) == 10,
+        "motion confidence: preserve slow firm press");
+#if defined(SOUL_MOTION_CONFIDENCE) && SOUL_MOTION_CONFIDENCE
+  CHECK(motion_trace(retreat, sizeof retreat, 40) == -1,
+        "motion confidence: reject retreat despite positive mean velocity");
+#else
+  CHECK(motion_trace(retreat, sizeof retreat, 40) == 6,
+        "baseline: positive mean velocity accepts retreat");
+#endif
+  CHECK(motion_trace(retreat, sizeof retreat, 12) == 5,
+        "motion confidence: firm point is never gated");
+}
+
 int main(void) {
+  test_motion_confidence();
   test_dead_zone();
   test_speed();
   test_speed_fast_loop();
