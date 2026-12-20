@@ -46,12 +46,12 @@
 #define SOUL_SETTINGS_OFFSET 12288
 #if !defined(SOUL_AT32_VENDOR)
 // The generic build has almost no flash left (2.10): no main-loop speed
-// counters (STATS 0xB3 is refused), no live learning (include/soul_live.h:
-// no lock, trim, menu keys or command 0xB5) and no 8-byte boot-protocol
-// keyboard report (src/hid.c). The updater builds have them all.
+// counters (STATS 0xB3 is refused) and no live learning
+// (include/soul_live.h: no lock, trim, menu keys or command 0xB5). The
+// updater builds have them all. The 8-byte boot-protocol report (BIOS and
+// boot menus, src/hid.c, Soul AT32 1.10.2) stays in every build.
 #define SOUL_STATS 0
 #define SOUL_LIVE 0
-#define HID_BOOT_REPORT 0
 #endif
 
 // Sensors read through the key finder's wiring can be noisier than the
