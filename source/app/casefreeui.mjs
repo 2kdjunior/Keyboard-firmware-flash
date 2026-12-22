@@ -21,12 +21,12 @@
 import { writeImage, hidExchange, updaterReply, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW, V2 } from "./flasher.mjs";
 import {
   VENDOR, ML2_BOOT, ML2_BOOT_PIDS, checkSoulVendorImage, parseStockV2, stockMarks, NOT_AT32,
-  RY_VID, RY_BOOT_PID, RY_NORMAL_USAGE, RY_BOOT_USAGE, ryGetInfor, ryIspPrepare, ryEnterUpdater,
+  ml2StartVerdict, RY_VID, RY_BOOT_PID, RY_NORMAL_USAGE, RY_BOOT_USAGE, ryGetInfor, ryIspPrepare, ryEnterUpdater,
   ryParseInfor, rySlice, ryUnpack, ryWrite, ryVerdict, sha256hex,
 } from "./casefree.mjs";
 import { readRyPackage, matchRyPackage, MAX_FILE } from "./rypackage.mjs";
 import { ryModel } from "./ry_models.mjs";
-import { FIRMWARE_CASEFREE, SOUL_USB } from "./devices.mjs";
+import { FIRMWARE_CASEFREE, FIRMWARE_ML2_TEST, SOUL_USB } from "./devices.mjs";
 
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
@@ -110,8 +110,7 @@ export function createCaseFreeUI(ctx) {
     });
   }
   const pick = async () => (await pickFile(".bin,.zip,application/octet-stream"))?.bytes || null;
-  const soulFile = async (vendor) => {
-    const f = FIRMWARE_CASEFREE[vendor];
+  const soulFile = async (vendor, f = FIRMWARE_CASEFREE[vendor]) => {
     const bytes = desktop ? await desktop.readBundled(f.file) : new Uint8Array(await (await fetch(f.file)).arrayBuffer());
     checkSoulVendorImage(bytes, vendor);
     return { ...f, bytes };
@@ -177,7 +176,7 @@ export function createCaseFreeUI(ctx) {
     if (!desktop?.saveInfo) { console.log(text); return ""; }
     try { return await desktop.saveInfo(`updater-log-${Date.now()}.txt`, text); } catch { return ""; }
   }
-  async function ml2Write(pid, image, title) {
+  async function ml2Write(pid, image, title, { watchMs = 15000, saveLog = true } = {}) {
     const boots = ML2_BOOT[pid];
     const log = [`keyboard 373B:${hex4(pid)}, image ${image.length} bytes, first words ${[0, 4].map((o) => (image[o] | (image[o + 1] << 8) | (image[o + 2] << 16) | (image[o + 3] << 24)) >>> 0).map((v) => v.toString(16).padStart(8, "0")).join(" ")}`];
     ctx.flashShow(true, title, 0, "Waiting for the MadLions updater");
@@ -197,24 +196,43 @@ export function createCaseFreeUI(ctx) {
       throw new Error(e.message + (where ? ` A log of what the keyboard answered is saved in ${where}: send it to Soul.` : ""));
     }
     try { await up.close(); } catch { /* it restarts */ }
-    // What came back: the firmware (any 373B device that is not update mode,
-    // or Soul), or the updater again
+    // What came back, and when: the firmware (Soul, or any 373B device that
+    // is not update mode) or the updater again. Every change is timed from
+    // the AA 96 answer (the start-up test reads the time it was away).
     ctx.flashShow(true, title, 1, "Waiting for the keyboard to start");
-    // First the updater has to go away (it restarts after AA 96)
-    let gone = false;
-    for (let i = 0; i < 20 && !gone; i++) {
-      await ctx.sleepMs(250);
-      try { gone = !(await ctx.hidDevices()).some((d) => d.vendorId === 0x373b && boots.includes(d.productId)); } catch { gone = true; }
+    const isBoot = (d) => d.vendorId === 0x373b && boots.includes(d.productId);
+    const isApp = (d) => d.vendorId === 0x373b && !ML2_BOOT_PIDS.includes(d.productId);
+    const names = { updater: "in update mode", none: "nothing on USB", soul: "Soul", app: "a MadLions firmware" };
+    const t0 = Date.now(), at = () => Date.now() - t0;
+    let state = "updater", since = 0, goneAt = null, backAt = null, soulSeen = false, back = null;
+    for (;;) {
+      await ctx.sleepMs(100);
+      let devs; try { devs = await ctx.hidDevices(); } catch { devs = []; }
+      const now = devs.some(isSoul) ? "soul" : devs.some(isApp) ? "app" : devs.some(isBoot) ? "updater" : "none";
+      const t = at();
+      if (now !== state) {
+        log.push(`${String(t).padStart(7)} ms after AA 96: ${names[now]}`);
+        state = now; since = t;
+        if (now === "none" && goneAt === null) goneAt = t;
+        if (now === "updater" && goneAt !== null) backAt = t;
+        if (now === "soul") soulSeen = true;
+      }
+      back = devs.find(now === "soul" ? isSoul : now === "app" ? isApp : now === "updater" ? isBoot : () => false) || null;
+      if ((now === "soul" || now === "app") && t - since >= 500) break;     // the firmware is up
+      if (now === "updater" && goneAt !== null && t - since >= 3000) break; // back in update mode, and staying
+      if (goneAt === null && t >= 5000) { log.push("the updater did not restart after AA 96 (it was still connected 5 s later)"); break; }
+      if (t >= watchMs) break;
     }
-    if (!gone) log.push("the updater did not restart after AA 96 (it was still connected 5 s later)");
-    const back = await ctx.waitFor((d) => isSoul(d) || (d.vendorId === 0x373b && !ML2_BOOT_PIDS.includes(d.productId)) || (d.vendorId === 0x373b && boots.includes(d.productId)), 12000);
+    const awayMs = goneAt !== null && backAt !== null ? backAt - goneAt : null;
     const desc = back ? `${back.vendorId.toString(16)}:${back.productId.toString(16)} "${back.productName || ""}"` : "nothing";
-    log.push(`AA 96 answered: ${res?.started ? "yes" : "no"}; after the write the keyboard came back as ${desc}`);
-    if (!back || (back.vendorId === 0x373b && boots.includes(back.productId))) {
+    log.push(`AA 96 answered: ${res?.started ? "yes" : "no"}; after the write the keyboard came back as ${desc}` +
+      (awayMs !== null ? ` (away from update mode for ${(awayMs / 1000).toFixed(1)} s)` : ""));
+    const timing = { awayMs, soulSeen, back: !back ? "none" : isSoul(back) ? "soul" : isApp(back) ? "app" : "updater" };
+    if (saveLog && (!back || isBoot(back))) {
       const where = await saveUpdaterLog(log, "The write finished but the keyboard came back in update mode (or not at all).");
       log.where = where;
     }
-    return { back, log };
+    return { back, log, timing };
   }
 
   async function ml2Install(k) {
@@ -236,6 +254,38 @@ export function createCaseFreeUI(ctx) {
     setInstalled({ vendor: VENDOR.madlions, id: pid });
     ctx.flashShow(true, title, 1, "Waiting for Soul to start");
     await afterSoul();
+  }
+
+  // The start-up test: Soul AT32's test build (FIRMWARE_ML2_TEST) goes on
+  // the same way, and the time the keyboard is away from update mode says
+  // why it went back (ml2StartVerdict). The log is always saved. If Soul
+  // starts, it stays: the test build is a whole Soul AT32.
+  async function ml2Test(k) {
+    const pid = ml2Pid(k);
+    const stock = saved(VENDOR.madlions, pid);
+    if (!stock) throw new Error("Save this keyboard's stock firmware first: it is the way back.");
+    parseStockV2(stock.bytes, pid);
+    const soul = await soulFile(VENDOR.madlions, FIRMWARE_ML2_TEST);
+    if (!confirm(`Run the start-up test on the ${k.name}?\n\n` +
+      `It installs a test copy of Soul AT32 ${soul.version} through MadLions' own updater, like the normal install, then times what the keyboard does for up to a minute and a half. Leave it plugged in until it says it is done.\n\n` +
+      `If Soul starts, it stays on (the test copy is a whole Soul AT32) and the key finder comes next. If the keyboard goes back to update mode, the time it took says why: put the stock firmware back with the button, and send Soul the log it saves.`)) return;
+    const title = "Start-up test";
+    ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
+    if (k.kind !== "updater") await ml2ToUpdater(k);
+    ctx.dropKeyboard();
+    const { log, timing } = await ml2Write(pid, soul.bytes, title, { watchMs: 90000, saveLog: false });
+    const v = ml2StartVerdict(timing);
+    log.push(`start-up test: ${v.code}: ${v.text}`);
+    const where = await saveUpdaterLog(log, `Start-up test (Soul-AT32-ML2-test ${soul.version}): ${v.text}`);
+    const saved_ = where ? ` The log is saved in ${where}: send it to Soul.` : "";
+    if (v.code === "ok") {
+      setInstalled({ vendor: VENDOR.madlions, id: pid });
+      status(`Start-up test: ${v.text}${saved_}`, "ok");
+      ctx.flashShow(true, title, 1, "Waiting for Soul to start");
+      await afterSoul();
+      return;
+    }
+    status(`Start-up test: ${v.text}${saved_} Put the stock firmware back with the button.`, "bad");
   }
 
   async function ml2PutBack(k, pid, image, version) {
@@ -471,6 +521,7 @@ export function createCaseFreeUI(ctx) {
       if (k.kind === "updater") {
         if (stock) A.push(["Install Soul AT32 (no case opening)", run(() => ml2Install(k))]);
         if (stock) A.push([`Put the stock firmware ${stock.version || ""} back`, run(() => ml2PutBack(k, pid, parseStockV2(stock.bytes, pid).image, stock.version))]);
+        if (stock) A.push(["Start-up test (why Soul goes back to update mode)", run(() => ml2Test(k))]);
         A.push(["Install a stock firmware file…", run(async () => { const b = await pick(); if (b) { const s = parseStockV2(b, pid); await keep(VENDOR.madlions, pid, b, { version: s.version, from: "chosen file" }); await ml2PutBack(k, pid, s.image, s.version); } })]);
         return { state: "It is in MadLions' update mode, waiting for a firmware file.", actions: A };
       }
@@ -483,6 +534,7 @@ export function createCaseFreeUI(ctx) {
         A.push([desktop?.downloadStock ? "Choose the stock firmware file…" : "1. Choose the stock firmware file…", run(() => ml2ChooseStock(k))]);
       }
       A.push([`${stock ? "" : "2. "}Install Soul AT32 (no case opening)`, stock ? run(() => ml2Install(k)) : null]);
+      if (stock) A.push(["Start-up test (why Soul goes back to update mode)", run(() => ml2Test(k))]);
       return {
         state: stock ? `Its stock firmware ${stock.version || ""} is saved: Soul AT32 can go on through MadLions' own updater, and back off the same way. No case opening.`
           : "Soul AT32 goes on through MadLions' own updater, no case opening. First save its stock firmware: that is the way back.",

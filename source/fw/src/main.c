@@ -23,6 +23,7 @@
 #include "layout.h"
 #include "matrix.h"
 #include "soul.h"
+#include "soul_vendor.h"
 #if defined(SOUL_BOARD_BLOCK)
 #include "soul_board.h"
 #endif
@@ -86,6 +87,7 @@ int main(void) {
     board_enter_bootloader();
 #endif
 
+  SOUL_STAGE(SOUL_STAGE_SETTINGS);
   // Initialize the persistent configuration
   wear_leveling_init();
   eeconfig_init();
@@ -93,6 +95,7 @@ int main(void) {
   soul_init();
 #endif
 
+  SOUL_STAGE(SOUL_STAGE_SENSORS);
   // Initialize the core modules
   analog_init();
 #if defined(SOUL_AT32_UNIVERSAL) && defined(SOUL_SETTINGS_OFFSET)
@@ -109,7 +112,9 @@ int main(void) {
   layout_init();
   command_init();
 
+  SOUL_STAGE(SOUL_STAGE_USB);
   tud_init(BOARD_TUD_RHPORT);
+  SOUL_STAGE(SOUL_STAGE_LOOP);
 
   while (1) {
     board_task();

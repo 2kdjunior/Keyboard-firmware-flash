@@ -61,6 +61,17 @@ ok(!cf.ryVerdict(1).casefree && cf.ryVerdict(1).model === null, "unknown model: 
 ok(cf.checkSoulVendorImage(ML2, cf.VENDOR.madlions).length === ML2.length, "Soul ML2 file passes (CRC as the build)");
 ok(cf.checkSoulVendorImage(RY, cf.VENDOR.rongyuan).length === RY.length - 0x200, "Soul RY file passes (CRC as the build)");
 ok(throws(() => cf.checkSoulVendorImage(ML2, cf.VENDOR.rongyuan)), "ML2 file refused for RongYuan");
+// The start-up test build and what its timing says
+{
+  const T = new Uint8Array(readFileSync(`${root}app/firmware/soul-at32/Soul-AT32-ML2-test-v1.11.1.bin`));
+  ok(cf.checkSoulVendorImage(T, cf.VENDOR.madlions).length === T.length, "start-up test file passes the same checks");
+  const w = (o) => (T[o] | (T[o + 1] << 8) | (T[o + 2] << 16) | (T[o + 3] << 24)) >>> 0;
+  ok(w(0) === 0x20000400 && w(4) < 0x08010800, "start-up test file: stack word and Reset_Handler where the stock firmware has them");
+  const code = (awayMs, x = {}) => cf.ml2StartVerdict({ awayMs, ...x }).code;
+  for (const [ms, want] of [[900, "refused"], [2400, "refused"], [4500, "image"], [6300, "image"], [8600, "fault"], [10400, "fault"], [12700, "stop"], [16800, "failed"], [21500, "unclear"], [24500, "crystal"], [29000, "hang-0"], [34000, "hang-1"], [39000, "hang-2"], [54000, "hang-5"], [59000, "hang-6"], [66500, "no-bus"], [74500, "no-setup"], [85000, "unclear"]])
+    ok(code(ms) === want, `away ${ms} ms -> ${want}`);
+  ok(code(null) === "stayed" && code(null, { back: "none" }) === "none" && code(5000, { back: "soul" }) === "ok" && code(1000, { back: "app" }) === "app", "never restarted / nothing back / Soul up / a stock firmware up");
+}
 ok(throws(() => cf.checkSoulVendorImage(RY, cf.VENDOR.madlions)), "RY file refused for MadLions");
 for (const at of [0x300, ML2.length >> 1, ML2.length - 4]) {
   const b = ML2.slice(); b[at] ^= 0x10;

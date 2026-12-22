@@ -73,6 +73,9 @@ SECTIONS
   {
     . = ALIGN(4);
     KEEP(*(.soul_image))
+    /* The start-up test build's Reset_Handler, inside the first page like
+       the stock firmware's (empty otherwise) */
+    KEEP(*(.soul_entry))
   } >FLASH
 
   /* The program code and other data goes into FLASH */

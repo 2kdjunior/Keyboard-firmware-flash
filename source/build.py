@@ -172,6 +172,11 @@ def finish_vendor_image(elf: Path, raw: Path, vendor: dict, kb: str) -> None:
     off = at - origin
     magic, _len, _crc, ven = struct.unpack_from("<4I", img, off)
     assert magic == 0x4C554F53, "soul_image magic missing"
+    if "entry_sp" in vendor:
+        # The stack word the maker's bootloader reads (Soul's own
+        # Reset_Handler sets the real one before it uses any stack): the
+        # start-up test build gives it the stock firmware's value
+        struct.pack_into("<I", img, app_origin - origin, int(vendor["entry_sp"], 16))
     length = len(img) - hdr
     struct.pack_into("<I", img, off + 4, length)
     words = list(struct.unpack_from(f"<{length // 4}I", img, hdr))

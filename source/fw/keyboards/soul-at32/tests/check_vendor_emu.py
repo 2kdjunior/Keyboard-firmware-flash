@@ -86,7 +86,8 @@ DMA1_CH1, DMAMUX_CH1, DMA1_MUXSEL = DMA1 + 8, DMA1 + 0x104, DMA1 + 0x100
 
 
 class Chip:
-    def __init__(self, image=IMAGE, regs=None, protect_box=False, pa10=False, flash_extra=None):
+    def __init__(self, image=IMAGE, regs=None, protect_box=False, pa10=False, flash_extra=None, hext_after=0):
+        self.hext_after = hext_after  # the crystal is ready after this many looks at it
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         self.flash = bytearray(b"\xff" * FLASH_SIZE)
         self.flash[ORIGIN - FLASH:ORIGIN - FLASH + len(image)] = image
@@ -148,7 +149,11 @@ class Chip:
         a = base + off
         v = self.shadow.get(a & ~3, 0)
         if a & ~3 == CRM:
-            v |= ((v & 0x01010001) << 1) | (1 << 26)       # stable = enabled
+            on = v & 0x01010001
+            if on & 0x10000 and self.hext_after:
+                self.hext_after -= 1
+                on &= ~0x10000                              # still starting
+            v |= (on << 1) | (1 << 26)                      # stable = enabled
         elif a & ~3 == CRM + 8:
             v = (v & ~0xC) | ((v & 3) << 2)                 # sclksts = sclksel
         elif a & ~3 in (0x40040010, 0x50000010):
@@ -299,6 +304,22 @@ ok(not any(e[0] in ("erase", "program", "bad-write") and e[1] < SA_PAGE for e in
 ok(not any(e[0] == "bad-write" for e in c.log), "no write to locked flash")
 ok(c.shadow.get(CTRLSTS, 0) >> 24 == 0, "reset flags cleared")
 
+# 1b. A slow crystal (MAD Light 60 HE): 50,000 looks is just past where the
+# old limit (4 x 0x3000 looks, ~2 ms) gave up. The USB core's reset needs its
+# 12 MHz, so on a board with only the high-speed port it must be waited for;
+# if it never comes, back to the updater instead of hanging in TinyUSB.
+c = Chip(hext_after=4_000 if RY else 50_000)   # (RongYuan can fall back to full speed: 100 ms)
+c.stop_at(RUNNING, "soul_leave_now")
+c.boot()
+ok(c.stopped_at == RUNNING and c.shadow.get(CRM, 0) & 0x10000, "slow crystal: waited for, left running")
+if not RY:
+    ok(c.shadow.get(CRM + 0x30, 0) & (1 << 29), "slow crystal: the high-speed USB core is on")
+    c = Chip(hext_after=1 << 40)
+    c.stop_at(RUNNING)
+    c.boot(count=200_000_000)
+    ok(c.reset and c.updater_requested() and c.stopped_at is None and not c.shadow.get(CRM + 0x30, 0) & (1 << 29),
+       "no crystal on a high-speed-only board -> updater, USB never started")
+
 # 2. One bit wrong anywhere in the image: never runs, back to the updater
 bad = bytearray(IMAGE)
 bad[len(bad) // 2] ^= 0x01
@@ -358,6 +379,48 @@ for fn, args in (("HardFault_Handler", ()), ("BusFault_Handler", ()), ("UsageFau
     ok(n.reset and n.updater_requested(), f"{fn}{args} -> updater")
     ok(n.r32(SA_PAGE) == c.r32(SA_PAGE) and not any(e[0] == "erase" for e in n.log),
        f"{fn} keeps the wiring and settings")
+
+# The start-up test build (soul-at32-ml2-test): each exit Soul takes by itself
+# first waits the time the PC app reads (casefree.mjs ML2_TEST_REASONS), at
+# the 8 MHz crm_reset leaves, feeding the watchdog; asked-for exits do not
+if "soul_diag_wait" in SYMS:
+    def waited(n, since=0):
+        feeds = sum(1 for e in n.log if e[0] == "reg" and e[1] == WDT_CMD and e[2] & 0xFFFF == 0xAAAA)
+        return ((n.shadow.get(0xE0001004, 0) - since) & 0xFFFFFFFF) / 8e6, feeds
+
+    for what, want, kw in (("damaged image", 4, dict(image=bytes(bad))),
+                           ("3 failed starts", 16, dict(regs={CTRLSTS: 0, **bpr(failed=3)})),
+                           ("watchdog reset", 20, dict(regs={CTRLSTS: 1 << 29, **bpr(failed=0)}))):
+        n = Chip(**kw)
+        n.stop_at(RUNNING)
+        n.boot(count=200_000_000)
+        secs, feeds = waited(n)
+        ok(n.reset and n.updater_requested() and want <= secs < want * 1.05 and feeds > want * 10,
+           f"test build: {what} waits {want} s first ({secs:.2f} s, watchdog fed {feeds} times)")
+    # A hang: where the last start stopped, from the marker it left
+    n = Chip()
+    n.stop_at(RUNNING)
+    n.boot()
+    ok(n.shadow.get(BPR17 - 4) == 0x53544704, f"test build: marker says sensors at {RUNNING} ({n.shadow.get(BPR17 - 4, 0):#x})")
+    for stage in range(7):
+        n = Chip(regs={CTRLSTS: 1 << 29, **bpr(failed=0), BPR17 - 4: 0x53544700 | stage})
+        n.stop_at(RUNNING)
+        n.boot(count=400_000_000)
+        secs, _ = waited(n)
+        want = 20 + 5 * stage
+        ok(n.reset and n.updater_requested() and want <= secs < want * 1.05, f"test build: hang at stage {stage} waits {want} s ({secs:.2f} s)")
+    n = Chip(hext_after=1 << 40)
+    n.boot(count=400_000_000)
+    secs, _ = waited(n)
+    secs -= 216e6 / 8e6                                 # the 1 s it looked for the crystal, at 216 MHz
+    ok(n.reset and 22 <= secs < 23.2, f"test build: no crystal waits 22 s ({secs:.2f} s)")
+    for fn, want in (("HardFault_Handler", 8), ("board_error_handler", 12), ("board_enter_bootloader", 0)):
+        n = again()
+        since = n.shadow.get(0xE0001004, 0)
+        n.call(fn, count=200_000_000)
+        secs, _ = waited(n, since)
+        ok(n.reset and n.updater_requested() and want <= secs < want * 1.05 + 1,
+           f"test build: {fn} waits {want} s first ({secs:.2f} s)")
 
 # LEAVE 1: back to stock: Soul's own pages wiped, nothing else
 n = again()
@@ -817,8 +880,26 @@ else:
     n = start(PC_ON_FS)
     ok(port(n) == SA_USB_HS and otg(n) == "HS", f"MadLions V2 stays on the high-speed core ({otg(n)})")
     loop_at(n, 0)
-    ok(not loop_at(n, 3000) and not loop_at(n, 60_000), "MadLions V2 never swaps ports")
+    ok(not loop_at(n, 3000) and not loop_at(n, 19_900), "MadLions V2 never swaps ports")
     ok(n.rescue()[1] == 1, "MadLions V2: strike counting as before")
+    # Not set up yet and no PC for 20 s: back to the updater (a running Soul
+    # with a dead USB port can't be reached any other way)
+    for connected, secs_diag in ((False, 45), (True, 53)):
+        n = start(PC_ON_FS, guard=False)
+        poke_usb(n, connected, False)
+        loop_at(n, 0)
+        c0 = n.shadow.get(0xE0001004, 0)
+        ok(loop_at(n, 20_000) and n.updater_requested(), f"not set up, USB silent 20 s (bus {connected}) -> updater")
+        if "soul_diag_wait" in SYMS:
+            secs, _ = waited(n, c0)
+            ok(secs_diag <= secs < secs_diag * 1.05, f"test build: bus {connected} waits {secs_diag} s ({secs:.2f} s)")
+    n = start(PC_ON_FS)
+    poke_usb(n, True, True)
+    ok(not loop_at(n, 400), "MadLions V2 mounts")
+    poke_usb(n, False, False)
+    ok(not loop_at(n, 60_000) and fed(n), "mounted once: no limit after that")
+    n = start(PC_ON_FS, block=wiring_block(SA_USB_HS))
+    ok(not loop_at(n, 60_000) and fed(n), "set-up board: no limit, however long the PC takes")
 
 # 9. The polling rate (include/usb_poll.h, usb_descriptors.c, commands.c):
 # the HID endpoints' bInterval from the saved options and the link speed, the

@@ -13,6 +13,7 @@ import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
 import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError } from "./at32finder.mjs";
 import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
+import { readyMapFor } from "./at32maps.mjs";
 import { shapeKeys, SHAPE_IDS, shapeName, keyPos, withLiveFn } from "./at32layouts.mjs";
 import { FIRMWARE_AT32 } from "./devices.mjs";
 import {
@@ -297,14 +298,21 @@ export function createAt32UI(ctx) {
     const box = $("finderbox");
     fs = { finder, info, keys: [], shape: null, list: [], i: 0, extras: 0, abort: null };
     box.classList.remove("hidden");
-    box.innerHTML = `<h4>Set up this keyboard: the key finder</h4>
+    const map = readyMapFor(info);
+    fs.map = map;
+    box.innerHTML = `<h4>Set up this keyboard${map ? "" : ": the key finder"}</h4>
+      ${map ? `<div id="fready" style="margin:0 0 14px">
+        <p style="margin:0 0 6px"><b>Is this a ${esc(map.models)}?</b> Soul already knows where its keys are, so you don't need the key finder. You press ${map.check.length} keys to check, and it's done.</p>
+        <div class="row"><button id="fmap" class="primary">Use the ready-made key map</button></div>
+      </div>
+      <p class="note" style="margin:0 0 4px"><b>Any other keyboard:</b> use the key finder.</p>` : ""}
       <p class="note" style="margin:0">Soul AT32 is running, but it does not know this keyboard's wiring yet, so no key works. The finder learns it: first it watches the board for a minute (don't touch it), then you press each key once, all the way down.</p>
       <div class="row" style="margin-top:8px">
         <label for="fshape" style="width:auto">Keyboard shape</label>
         <select id="fshape" style="width:auto;min-width:190px">${SHAPE_IDS.map((id) => `<option value="${id}">${esc(shapeName(id))}</option>`).join("")}</select>
         <label for="fname" style="width:auto">Name</label>
         <input id="fname" value="My keyboard" maxlength="31" style="width:180px">
-        <button id="fstart" class="primary">Start</button>
+        <button id="fstart" class="${map ? "" : "primary"}">Start</button>
       </div>
       <div id="fstage" class="hidden" style="margin-top:10px">
         <div class="bar"><i id="fbar"></i></div>
@@ -323,6 +331,7 @@ export function createAt32UI(ctx) {
         <span class="note">If the finder can't work this board out: a file that shows how every pin and sensor input behaves (weak pulls only, nothing written). Send it in, so the finder can learn this board.</span>
       </div>`;
     $("fstart").addEventListener("click", () => startFinder().catch(finderFail));
+    $("fmap")?.addEventListener("click", () => useReadyMap(map).catch(finderFail));
     $("fskip").addEventListener("click", () => { if (fs) { fs.skip = true; fs.abort?.abort(); } });
     $("fback").addEventListener("click", () => { if (fs) { fs.back = true; fs.abort?.abort(); } });
     $("ffinish").addEventListener("click", () => { if (fs) { fs.finish = true; fs.abort?.abort(); } });
@@ -330,7 +339,7 @@ export function createAt32UI(ctx) {
     $("freport").addEventListener("click", () => saveReport(finder).catch((e) => { ctx.setBusy(false); ctx.flashShow(false); status("The finder report stopped: " + e.message, "bad"); }));
     const why = { 2: "Its saved wiring is damaged.", 3: "A pin of its saved wiring failed the safety check at start (something else drives it).",
       4: "Its column counter has no reset line and could not line itself up with the keys at start." }[info.state];
-    status(why ? `Soul AT32 is on the keyboard but does not scan: ${why} Run the key finder again.` : "Soul AT32 is on the keyboard. Run the key finder to set it up.", why ? "bad" : "ok");
+    status(why ? `Soul AT32 is on the keyboard but does not scan: ${why} Run the key finder again.` : map ? "Soul AT32 is on the keyboard. Set up its keys below." : "Soul AT32 is on the keyboard. Run the key finder to set it up.", why ? "bad" : "ok");
   }
 
   async function saveReport(finder) {
@@ -355,10 +364,14 @@ export function createAt32UI(ctx) {
     lastFail = e.message;
     ctx.setBusy(false);
     $("fbar") && ($("fbar").style.width = "0");
-    if (e instanceof FinderError && e.message === "stopped") { status("Key finder stopped. Nothing was written.", ""); $("fstage")?.classList.add("hidden"); $("fstart").disabled = false; return; }
+    if (e instanceof FinderError && e.message === "stopped") { status("Key finder stopped. Nothing was written.", ""); $("fstage")?.classList.add("hidden"); startButtons(true); return; }
     status(`${e.message}`, "bad");
     if ($("fask")) $("fask").textContent = e instanceof FinderError ? "The finder stopped: " + e.message : "Something went wrong: " + e.message;
-    $("fstart").disabled = false;
+    startButtons(true);
+  }
+
+  function startButtons(on) {
+    for (const id of ["fstart", "fmap"]) if ($(id)) $(id).disabled = !on;
   }
 
   function drawPic() {
@@ -374,9 +387,55 @@ export function createAt32UI(ctx) {
     el.style.height = maxY + "px"; el.style.width = maxX + "px";
   }
 
-  async function startFinder() {
-    $("fstart").disabled = true;
+  // A board Soul already knows (app/at32maps.mjs): look at it, have a few
+  // keys pressed (are they where the map says, and how far do they move?),
+  // then save the whole map. Nothing is written before those keys match.
+  async function useReadyMap(map) {
+    startButtons(false);
     $("fstage").classList.remove("hidden");
+    for (const id of ["fskip", "fback", "ffinish"]) $(id).classList.add("hidden");
+    fs.shape = map.shape;
+    fs.keys = []; fs.skipped = new Set(); fs.list = shapeKeys(map.shape);
+    $("fbar").style.width = "10%";
+    $("fask").textContent = "Checking the keyboard. Don't touch the keys.";
+    $("fnote").textContent = "";
+    const all = await fs.finder.useMap(map);
+    const only = new Set(all.map((k) => k.site));
+    const wanted = map.check.map((l) => all.find((k) => k.label === l));
+    const deltas = [];
+    let wrong = 0;
+    for (let i = 0; i < wanted.length;) {
+      const k = wanted[i];
+      fs.i = k.index;
+      drawPic();
+      $("fbar").style.width = Math.round(20 + (70 * i) / wanted.length) + "%";
+      $("fask").innerHTML = `Press <b>${esc(k.label)}</b> all the way down, then let go.`;
+      fs.abort = new AbortController();
+      fs.stop = false;
+      const got = await fs.finder.waitForKey({ signal: fs.abort.signal, only });
+      if (got.site === k.site) {
+        fs.keys.push(k);
+        deltas.push(got.delta);
+        $("fnote").textContent = `${k.label}: right where the map has it.`;
+        i++;
+        continue;
+      }
+      const seen = all.find((x) => x.site === got.site);
+      if (++wrong >= 4) throw new FinderError(`The keys are not where the ${map.name} has them. Nothing was written. Use the key finder below instead.`);
+      $("fnote").textContent = `Soul saw ${seen.label}, not ${k.label}. Press ${k.label} again. If it keeps saying this, your keyboard is wired differently: press Stop and use the key finder.`;
+    }
+    const lower = deltas.filter((d) => d < 0).length;
+    if (lower && lower !== deltas.length) throw new FinderError("Some keys read higher when pressed and some lower. Nothing was written.");
+    const travel = Math.min(...deltas.map(Math.abs)) * (lower ? -1 : 1);
+    fs.keys = all.map((k) => ({ ...k, delta: travel, pos: keyPos(k) }));
+    if ($("fname").value === "My keyboard") $("fname").value = map.name;
+    await finish();
+  }
+
+  async function startFinder() {
+    startButtons(false);
+    $("fstage").classList.remove("hidden");
+    $("fskip").classList.remove("hidden"); $("fback").classList.remove("hidden");
     fs.shape = $("fshape").value;
     fs.list = shapeKeys(fs.shape);
     fs.keys = []; fs.skipped = new Set(); fs.i = 0;
@@ -479,7 +538,7 @@ export function createAt32UI(ctx) {
 
   // Soul AT32 card actions (Home page, keyboard connected and set up)
   async function forget(kb) {
-    if (!confirm("Forget this keyboard's wiring and run the key finder again?\n\nNo key works until the finder is done. Your Soul settings are reset.")) return;
+    if (!confirm("Forget this keyboard's wiring and set up its keys again?\n\nNo key works until that is done. Your Soul settings are reset.")) return;
     const f = new At32Finder(kb);
     await f.forget();
     showFinder(f, await f.info());

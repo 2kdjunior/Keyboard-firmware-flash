@@ -1,0 +1,18 @@
+/*
+ * Soul AT32 HE installed through MadLions' own updater (MAD68 HE V2, MAD60 HE
+ * V2, ...): no case opening. See include/soul_vendor.h for the safety net.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. See <https://www.gnu.org/licenses/>.
+ */
+#pragma once
+
+// Before soul_vendor.h, which declares the vendor-only calls
+#define SOUL_AT32_VENDOR SOUL_VENDOR_MADLIONS_V2
+#include "../soul-at32/config.h"
+#include "soul_vendor.h"
+
+// USB-C goes to the high-speed core's own PHY (PB14/PB15, 12 MHz crystal)
+#define SOUL_AT32_USB_PORT 1
