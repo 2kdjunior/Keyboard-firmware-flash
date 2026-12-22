@@ -45,6 +45,7 @@ const mock = () => {
   p.on("pageerror", (e) => p.errs.push(String(e.stack || e)));
   await p.addInitScript(mock);
   await p.goto(URL);
+  await p.evaluate(() => { const d = document.getElementById("moreways"); if (d) d.open = true; });   // 2.22 layout: the box sits in the closed fold
   await p.waitForSelector("#ochpm h4");
   await p.evaluate(async () => { const m = await import("/opencaseui.mjs"); window.__ui = m.createOpenCaseUI({ connectSoul: async () => { window.__handover++; } }); });
   const msg = () => p.textContent("#ochpm .ocmsg");

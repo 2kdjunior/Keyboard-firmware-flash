@@ -642,7 +642,6 @@
     <div id="sonixbox"></div>
     <div id="nationsbox"></div>
     <div id="sparklinkbox"></div>
-    <div id="opencasebox"></div><!-- round 5: open the case once (WCH CH32V, HPMicro HPM5300, Nuvoton M480), app/opencaseui.mjs -->
     <section id="finderbox" class="auto hidden" aria-label="Key finder"></section>
     <section id="lightbox" class="auto hidden" aria-label="Lights"></section>
     <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
@@ -688,6 +687,7 @@
       </details>
       <div id="keychronbox"></div>
       <div id="probebox"></div>
+      <div id="opencasebox"></div><!-- round 5: open the case once (WCH CH32V, HPMicro HPM5300, Nuvoton M480), app/opencaseui.mjs -->
     </div>
     </details>
   </section>
@@ -2029,6 +2029,13 @@ async function scan() {
     const cf = cfui.card(k);
     if (cf) {
       state = cf.state; actions = cf.actions;
+    } else if (k.kind === "soul" && soulOther(k)) {
+      // A Soul build on a keyboard that is not a MadLions one (2.24): never
+      // offer the MAD68 HE's file or the MadLions way back for it
+      const o = soulOther(k);
+      title = `${o.name} running the Soul firmware`;
+      noPrimary = true;
+      state = (kb ? "The Soul firmware is on it. Its settings are in the pages on the left. " : "Soul firmware found. ") + o.back;
     } else if (k.kind === "soul" && (BOARD.at32 || at32Kb) && (kb || at32Kb)) {
       const link = kb || at32Kb;
       const vendor = at32ui.info?.vendor || 0;
@@ -2255,6 +2262,14 @@ function rememberSeen(list) {
   }
   try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* full */ }
 }
+// Soul builds for keyboards that are not MadLions boards, by their USB name
+// (fw/keyboards/*/keyboard.json "name"): what to call them and their way back
+function soulOther(k) {
+  const n = k?.devices?.[0]?.productName || "";
+  const w = /^Soul (80HE|60HE\+)$/.exec(n);
+  if (w) return { name: `Wooting ${w[1]}`, back: "Updates and the way back to Wooting's own firmware are in the Wooting card: Wootility puts the stock firmware back (unplug, hold the recovery keys, plug in, let go)." };
+  return null;
+}
 async function infoText(k) {
   const seen = seenIds();
   const cat = KEYBOARDS.find((x) => x.vid === k.vendorId && (x.pid === k.productId || x.boot === k.productId));
@@ -2263,7 +2278,7 @@ async function infoText(k) {
   const seenTxt = (pid) => (pid != null && seen[idTxt(k.vendorId, pid)] ? `seen by this program ${new Date(seen[idTxt(k.vendorId, pid)].last).toLocaleString()}` : "not seen by this program yet");
   const L = [];
   L.push("Soul HE keyboard info", `Saved ${new Date().toLocaleString()}`, "");
-  L.push(`Keyboard: ${k.kind === "soul" ? "MADLIONS MAD68 HE Limited running the Soul firmware" : k.name}`);
+  L.push(`Keyboard: ${k.kind === "soul" ? (soulOther(k) ? `${soulOther(k).name} running the Soul firmware` : k.devices?.[0]?.productName && k.devices[0].productName !== "Soul 68 HE" ? `${k.devices[0].productName} (the Soul firmware)` : "MADLIONS MAD68 HE Limited running the Soul firmware") : k.name}`);
   L.push(`Status: ${k.kind === "soul" ? "Soul firmware on it" : k.kind === "updater" ? "in update mode right now" : (STATUS_TEXT[k.status] || k.status)}`);
   if (cat?.chip || k.chip) L.push(`Chip: ${cat?.chip || k.chip}`);
   L.push("", "USB IDs (the same as Device Manager > the keyboard > Details > Hardware Ids)");
