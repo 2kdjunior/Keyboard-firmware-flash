@@ -64,6 +64,20 @@
 // MAD60 HE V1, which uses the same column drive)
 #define ADC_SAMPLE_DELAY 10
 
+// Three ADCs at once (r7 W6): about 290 us a scan instead of 611, with the
+// same sample time, settle time and 3 readings averaged per key. Never run on
+// a real board yet, so OFF: set it to 1 for a test build. The keyboard checks
+// it against the one-ADC scan at every start and goes back to that one by
+// itself (tests/check_r7_parallel_emu.py).
+#if !defined(ADC_PARALLEL)
+#define ADC_PARALLEL 0
+#endif
+#if ADC_PARALLEL
+// Counted in scans, which are twice as short now: a bottomed-out key has to
+// be settled for the same 5 ms as before (a slam's overshoot is not its bottom)
+#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 17
+#endif
+
 // Sensor noise (2.10, research/swarm-2026-12-19/sensors.md #1), as on the
 // Soul AT32 builds: a reading inside the noise band each key showed at
 // calibration (doubled, plus this many counts; or 1.2 x the noise measured
