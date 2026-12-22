@@ -161,3 +161,77 @@ them (0xB8 out[12] = 0) it never acts.
 - That Abel's misclicks are neighbour-finger echoes (the event log can tell).
 - The 64-unit echo depth and the 30 ms lag on real fingers.
 - RAM on the AT32 updater builds (see "Which builds have it" in the PR).
+
+# Round 3 (Soul HE 2.19.0, Soul AT32 1.13.0)
+
+A third research round (20 agents, two senior reviews; reports in the project files under
+`madlions-68he/research/flagship-round3-2026-12-22/`) checked every claimed bug against
+the code. Eight were confirmed; these are fixed here.
+
+## Fixes
+
+- **AT32 keys reacted late (all Soul AT32 builds).** The AT32 scan has no frame counter,
+  so it filtered each reading at 1/16 per scan: a slow press reached the key's point
+  5 to 11 scans after the sensor did, and Intent Trigger fired late. Now 1/8, and a
+  reading 64 counts or more away from the filtered value moves 3/4 of the way at once
+  (`MATRIX_EMA_ALPHA_EXPONENT 3`, `MATRIX_LOOP_FAST_DELTA 64` in
+  `fw/keyboards/soul-at32/config.h`; `matrix.c`). Host test (pretend X68, about 1 ms a
+  scan), scans late after the raw reading reaches the point: plain 116 at 2 %/ms
+  +10/+11 to +1, 8 %/ms +6 to 0, 20 %/ms +5 to +1; RT 11/11 the same. Intent at 2 %/ms
+  fires at 10 % of travel (was 16 %). All 306 phantom-hold checks still pass.
+  MATRIX_COMMON_MODE and rest tracking are unchanged.
+- **Intent key without Rapid Trigger could stay pressed** after a slow let-go that stopped
+  just above rest (5 to 7 units). It now lets go once it has sat still under the point
+  for 100 ms (`core/soul_core.c`, test_2178_slow_letgo_releases).
+- **Key Print counted Rapid Trigger re-presses as Intent fires**, which skewed its
+  advice. New `repress` bit in `intent_state_t` (in padding, still 88 bytes) and
+  `soul_early_fire()`; Key Print, the misclick key's list, the live view, the event
+  log and the Proof Recorder trial all use it (test_2178_repress_not_intent_fire).
+- **A full settings log was cleaned up after only a 3 s pause** (a flash erase that
+  stalls the scan). Now 30 s without key or settings activity; waiting writes are
+  saved before a restart or the jump to the updater.
+- **The v4 to v5 settings change loosened learned speeds** on keyboards coming from
+  2.08/2.09; it now converts only from v3 or older.
+- **The PC misclick button changed an Intent key's speed while learning was locked or
+  Tournament mode was on.** It now respects both.
+
+## New
+
+- **Clean Read (AT32).** The ADC samples each sensor for 28.5 cycles instead of 7.5
+  (0.74 to 1.52 us), and the playing scan waits at least 20 us after the select lines
+  change, whatever the saved key map says, so a pressed key's reading can't leak into
+  the next key read. Cost, worked out not measured: a frame goes from about 0.11-0.15 ms
+  to about 0.28 ms on the MAD Light 60 HE (still over 3,000 scans a second).
+- **Ghost check** (Test keys page, `app/ghostcheck.mjs`). Guided steps: hands off, then
+  hold A, Q, Z and S in turn. It reads every key's raw value (command 5) and reports any
+  key that moves with the held key, plus about how low each key can safely go. Reads
+  only. Run it before and after installing Clean Read.
+- **Counter-strafe practice** (Key Print page, `app/strafe.mjs`). The keyboard already
+  timed A/D and W/S switches for Key Print; PAIRS (0xC7) now also sends the last switch
+  per pair ([45..52] s16 ms, above 0 gap, below 0 both held; [53..56] key it went to;
+  [57] 1, [58] 0xC7). The card shows each switch's gap or overlap against a target band.
+  It reads only and adds no input, so it is allowed everywhere. 0 RAM, about 96 B flash.
+
+## Checks
+
+- Core: `make -C core test` (20,533 checks, 0 failed).
+- AT32 host tests: `sa_host_test` (settle floor), `sa_holds_run.sh` (ramp lag, v3/v4
+  migration, locked/Tournament misclick).
+- App: `ghostcheck_check.mjs`, `ghostcheck_ui.cjs`, `strafe_ui.cjs`,
+  `protocol_vs_firmware.mjs` (new PAIRS fields, replayed in the emulator).
+
+## Needs a test on a real keyboard
+
+- The 1/8 filter and 64-count fast path: noise check (Fn+J) and a 10 minute idle soak at
+  1000 and 8000 Hz, with no phantom presses in the event log. 64 assumes key spans near
+  700 counts; the MAD Light's real spans are not measured.
+- Clean Read: run the ghost check before and after; the target is under 0.5 % ghost
+  with noise no worse.
+
+## Wrong claims from the research (not built)
+
+Turning common-mode off on the MAD Light, "held RT ignores rt_up" (that is the hold
+guard, by design), the crystal handling as a regression, an interrupted install leaving
+the keyboard stuck, and LED coupling on this board. Nothing found replaces the
+actuation rule itself: rounds 1 to 3 agree that on these sensors the gains left are
+in clean readings and fewer bugs, not a new trigger.
