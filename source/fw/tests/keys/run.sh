@@ -4,12 +4,19 @@
 # hardware). Needs TinyUSB's headers: DEPS (default ../deps, as build.py) or
 # TINYUSB pointing at its src folder.
 set -e
-cd "$(dirname "$0")/../../.."
+SELF=$(cd "$(dirname "$0")" && pwd)/run.sh
+cd "$(dirname "$SELF")/../../.."
 T=fw/tests/keys
 TINYUSB=${TINYUSB:-${DEPS:-../deps}/tinyusb/src}
 [ -f "$TINYUSB/class/hid/hid.h" ] || { echo "no TinyUSB in $TINYUSB (set DEPS or TINYUSB)"; exit 1; }
 OUT=${OUT:-/tmp/keys_test}
 mkdir -p "$OUT"
+# Two builds: the main loop alone (every keyboard), and reports from the
+# middle of a scan (r7, MATRIX_CHANGE_HOOK: the MAD Light 60 HE)
+if [ -z "$HOOK" ]; then
+  HOOK=0 sh "$SELF"
+  HOOK=1 OUT="$OUT/hook" CFLAGS="$CFLAGS -DMATRIX_CHANGE_HOOK=1" exec sh "$SELF"
+fi
 for f in soul soul_live soul_events eeconfig layout advanced_keys \
          deferred_actions keycodes hid commands wear_leveling crc32; do
   cc ${CFLAGS:-} -O1 -g -std=gnu17 -w -include $T/config.h -I $T -I fw/include \

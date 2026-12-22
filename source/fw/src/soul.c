@@ -88,12 +88,12 @@ static struct {
   uint32_t start_ms;
   uint32_t passes, frames, columns;
   uint32_t wait_sum, wait_n, wait_max, missed;
-  uint32_t s2r_sum, s2r_n;
+  uint32_t s2r_sum, s2r_n, s2r_max;
 } st_now;
 // The last whole window, as STATS reports it
 static struct {
   uint32_t passes, frames;
-  uint16_t columns10, wait_avg, wait_max, missed, s2r_avg;
+  uint16_t columns10, wait_avg, wait_max, missed, s2r_avg, s2r_max, s2r_n;
 } st_out;
 // A key changed in this pass (when its column was read); the change the
 // waiting report carries; when the report went into the endpoint
@@ -127,6 +127,8 @@ void soul_stats_pass(void) {
       (uint16_t)(st_now.wait_max > 0xFFFF ? 0xFFFF : st_now.wait_max);
   st_out.missed = (uint16_t)(st_now.missed > 0xFFFF ? 0xFFFF : st_now.missed);
   st_out.s2r_avg = st_avg(st_now.s2r_sum, st_now.s2r_n);
+  st_out.s2r_max = (uint16_t)st_now.s2r_max;
+  st_out.s2r_n = (uint16_t)st_now.s2r_n; // (at most 8000 reports a second)
   memset(&st_now, 0, sizeof(st_now));
   st_now.start_ms = now;
 }
@@ -143,11 +145,13 @@ void soul_stats_change(uint32_t us) {
 }
 
 void soul_stats_kb_waiting(void) {
-  // The oldest change not yet in a report
+  // The oldest change not yet in a report. The next change counts for itself:
+  // reports go out in the middle of a scan now (r7, layout_column_task)
   if (st_seen && !st_pend) {
     st_pend = true;
     st_pend_us = st_seen_us;
   }
+  st_seen = false;
 }
 
 // Samples over 65 ms (a suspend, a stalled bus) are counted as 65 ms
@@ -182,8 +186,11 @@ void soul_stats_kb_taken_irq(void) {
 void soul_stats_kb_loaded(void) {
   if (st_pend) {
     st_pend = false;
-    st_now.s2r_sum += st_cap(soul_now_us() - st_pend_us);
+    const uint32_t s2r = st_cap(soul_now_us() - st_pend_us);
+    st_now.s2r_sum += s2r;
     st_now.s2r_n++;
+    if (s2r > st_now.s2r_max)
+      st_now.s2r_max = s2r;
   }
   st_loaded = true;
 }
@@ -1780,6 +1787,11 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // interrupt (r6; older Soul AT32 timed it a whole scan late)
     out[22] = soul_usb_poll_khz();
     out[23] = SOUL_STATS_KB_IRQ ? 1 : 0;
+    // [24..25] scan to report, most us [26..27] key changes that average is
+    // from (r7; bit 1 of [23] says they are there)
+    out[23] |= 2;
+    put16(&out[24], st_out.s2r_max);
+    put16(&out[26], st_out.s2r_n);
     return true;
   }
 #endif

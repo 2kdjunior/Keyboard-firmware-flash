@@ -113,6 +113,13 @@ bool hid_shift_held(void);
 void hid_send_reports(void);
 
 /**
+ * @brief Whether a keyboard report waits for a free endpoint
+ *
+ * @return true if one does
+ */
+bool hid_report_waiting(void);
+
+/**
  * @brief Send what is still waiting for a free endpoint (main loop)
  *
  * @return None

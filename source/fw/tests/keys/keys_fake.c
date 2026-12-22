@@ -107,6 +107,7 @@ void fake_host_take(void) {
     soul_stats_kb_taken_irq();
 }
 
+void tud_task(void) { fake_usb_task(); }
 void fake_usb_task(void) {
   if (!kb_done)
     return;
