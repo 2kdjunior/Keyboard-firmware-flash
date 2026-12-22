@@ -15,6 +15,9 @@
 // while the next address settles, instead of the CPU only waiting (the
 // settle and ADC sample times are unchanged; hardware/at32f405xx/board_def.h)
 #define SA_SETTLE_WORK 1
+// (r7) The matrix tells the layout when a key changed and runs it after each
+// column: a change goes to USB in the middle of the scan (src/layout.c)
+#define MATRIX_CHANGE_HOOK 1
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
