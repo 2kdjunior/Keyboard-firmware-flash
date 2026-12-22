@@ -133,6 +133,28 @@ const mock = () => {
   ok(good === 61, `all 61 keys work (${good})`);
   const s = (await br.line("S")).split(" ");
   ok(s[1] === "0" && s[2] === "0", `never drove a driven pin or a USB/SWD pin (${s.slice(1).join(" ")})`);
+  // The lights came on by themselves after the map: the firmware's own light
+  // code, on a pretend light chip
+  await p.waitForFunction(() => /The lights are on: 65 lights, 61 keys lit/.test(document.querySelector("#status").textContent), null, { timeout: 15000 });
+  const chip = async () => { const [, resets, frames, faults, hex] = (await br.line("L")).split(" "); return { resets: +resets, frames: +frames, faults: +faults, on: hex.match(/../g).map((h) => parseInt(h, 16)) }; };
+  let c = await chip();
+  ok(c.frames > 0 && c.faults === 0, `the lights are set up after the map: ${c.frames} frames, ${c.faults} faults`);
+  let right = 0;
+  for (let i = 0; i < 65; i++) {
+    await br.line(`X ${i} 200 100 50`);
+    const now = (await chip()).on, [r, g, bl] = map.lights.reg[i];
+    if (now.filter(Boolean).length === 3 && now[r] > now[g] && now[g] > now[bl] && now[bl] > 0) right++;
+    await br.line(`X ${i} 0 0 0`);
+  }
+  ok(right === 65, `each of the 65 lights alone, red over green over blue on its own lines (${right})`);
+  await br.line("B");
+  await br.line("X 0 9 9 9"); await br.line("X 0 200 200 200");
+  c = await chip();
+  ok(c.on.filter(Boolean).length === 3 && c.faults === 0, "after a power cycle the lights come back");
+  await br.line("X 0 0 0 0");
+  await br.line("A");
+  const lit0 = (await br.line("A")).split(" ").slice(1).map(Number);
+  ok(rest.slice(0, 61).every((v, i) => Math.abs(v - lit0[i]) < 60), "the keys read the same with the lights on");
   if (SHOTS) await p.screenshot({ path: `${SHOTS}/map-done.png` });
 
   // Forget it: the same offer again, and the key finder runs too

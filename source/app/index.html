@@ -2875,7 +2875,7 @@ async function at32LightTab(reload = false) {
   if (!BOARD.at32 || !kb) return;
   const on = at32ui.lightsReady, tab = document.querySelector('[data-tab="light"]');
   tab.disabled = !on;
-  tab.title = on ? tab.textContent.trim() : "Find the lights on the Home page first";
+  tab.title = on ? tab.textContent.trim() : `${at32ui.lightsKnown ? "Turn on" : "Find"} the lights on the Home page first`;
   $("rgbsave").disabled = !on;
   if (!on && !document.querySelector('[data-panel="light"]').classList.contains("hidden")) goPage("home");
   if (on && reload) {

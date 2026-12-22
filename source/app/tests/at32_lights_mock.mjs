@@ -6,11 +6,16 @@
 // The lights' supply: always on, or switched by one power pin held one way
 // (power). An unpowered chain clamps PA10 low, so the probe (op 1 flags bit
 // 1, INFO[28] 2) reads PA10 0 before and 1 after the right power pin.
+// board "ml60": a pretend MAD Light 60 HE instead, its 61 keys set up with the
+// ready-made key map and an LED driver chip in place of the chain (INFO[28] 3:
+// the block and the chip part, 909 bytes; op 0's chip answered byte). Its
+// lights show a dim colour each from the registers the saved map gives.
 // Used by app/tests/at32_lights_check.mjs (node) and at32_lights_ui.cjs
 // (MOCK=js, in the page).
 import { encodeBlock, decodeBlock, SA } from "../at32block.mjs";
 import { shapeKeys, keyPos } from "../at32layouts.mjs";
-import { LIGHT_WIRE, LIGHT_OP, TEST, TEST_FLAG, DATA_PIN, decodeLight, lightBlockSize, wiringPins } from "../at32light.mjs";
+import { READY_MAPS, mapKeys, mapPlan } from "../at32maps.mjs";
+import { LIGHT_WIRE, LIGHT_OP, TEST, TEST_FLAG, DATA_PIN, ORDER_CHIP, STATE, ANSWERED, decodeLight, lightBlockSize, chipPartSize, wiringPins } from "../at32light.mjs";
 
 export const PIN = (s) => ({ A: 0, B: 1, C: 2, D: 3, E: 4, F: 5 })[s[1]] * 16 + Number(s.slice(2));
 
@@ -22,6 +27,15 @@ export const WIRING = encodeBlock({
     clock: SA.NONE, reset: SA.NONE, data: SA.NONE, latch: SA.NONE, inputs: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] },
   keys: { esc: 0, caps: 30, a: 31, d: 33, w: 17, s: 32 },
   keySite: SHAPE.map((_, i) => i * 3), keymap: [SHAPE.map((k) => k.code), SHAPE.map((k) => k.fn)], keyPos: SHAPE.map(keyPos),
+});
+
+// The MAD Light 60 HE's wiring block as the ready-made key map saves it
+export const ML60 = READY_MAPS[0];
+export const ML60_KEYS = mapKeys(ML60);
+export const ml60Wiring = (over = {}) => encodeBlock({
+  name: "MAD Light 60 HE", numKeys: ML60_KEYS.length, travel: 1000, scan: mapPlan(ML60),
+  keys: { esc: 0, caps: 28, a: 29, d: 31, w: 16, s: 30 },
+  keySite: ML60_KEYS.map((k) => k.site), keymap: [ML60_KEYS.map((k) => k.code), ML60_KEYS.map((k) => k.fn)], keyPos: ML60_KEYS.map(keyPos), ...over,
 });
 
 // LED -> key: serpentine rows (odd rows right to left), then 2 underglow
@@ -41,11 +55,19 @@ export const LED_KEY = serpentine();
 //     junk light info with nothing saved),
 //   sender: "any" | "spi" | "bitbang" (which sender the chain answers to),
 //   maxLit: the most lights the supply can light at once (more: none),
-//   pa10: undefined (follows the supply) | 0 | 1 (PA10 always reads this) }
+//   pa10: undefined (follows the supply) | 0 | 1 (PA10 always reads this),
+//   board: "x65" | "ml60", wiring: the wiring block's bytes (default: the board's),
+//   answered: what the ml60's light chip says (op 0 [14]),
+//   commitReason: op 4 refuses with this }
 export function pretendKeyboard(opts = {}) {
   const o = { chain: 70, chip: "GRB", power: null, dataHeld: false, ppRefused: [], refused: [], light: true, max: 128, wire: LIGHT_WIRE,
-    lightOps: 2, sender: "any", maxLit: Infinity, pa10: undefined, ...opts };
-  const used = wiringPins(decodeBlock(WIRING));
+    lightOps: 2, sender: "any", maxLit: Infinity, pa10: undefined, board: "x65", answered: ANSWERED.YES, commitReason: 0,
+    ...(opts.board === "ml60" ? { lightOps: 3 } : {}), ...opts };
+  const wiring = o.wiring || (o.board === "ml60" ? ml60Wiring() : WIRING), wblk = decodeBlock(wiring);
+  const used = wiringPins(wblk);
+  // Bytes the light page holds: the block, and the chip part when it can
+  const chipOps = () => o.lightOps >= 3;
+  const pageSize = lightBlockSize(o.max) + (chipOps() ? chipPartSize(o.max) : 0);
   const st = {
     lit: new Array(o.chain).fill(null), // what each physical light shows {r,g,b} or null
     saved: null, stage: new Uint8Array(1024), sent: [], probes: [], live: new Array(110).fill(0), pressQueue: [], tests: 0,
@@ -65,9 +87,10 @@ export function pretendKeyboard(opts = {}) {
     switch (op) {
       case LIGHT_OP.INFO: {
         const s = st.saved;
-        if (s) r.set([1, o.max, 1, s.dataPin, s.powerPin, s.powerMode, s.count, st.savedBytes[8], s.maxBrightness], 1);
+        if (s) r.set([1, o.max, 1, s.dataPin, s.powerPin, s.powerMode, s.count, st.savedBytes[8], s.maxBrightness, STATE.LIT], 1);
         // nothing saved: the new firmware says so, the older one leaves junk
         else r.set(newOps() ? [1, o.max, 0, 255, 255, 0, 0, 0, 0] : [1, o.max, 0, 77, 200, 9, 33, 5, 128], 1);
+        if (chipOps()) { r[12] = pageSize & 255; r[13] = pageSize >> 8; r[14] = s?.isChip ? o.answered : ANSWERED.UNKNOWN; }
         return r;
       }
       case LIGHT_OP.TEST: {
@@ -109,11 +132,12 @@ export function pretendKeyboard(opts = {}) {
         return r;
       }
       case LIGHT_OP.COMMIT: {
-        const blk = decodeLight(st.stage.slice(0, lightBlockSize(o.max)), o.max);
-        // order byte: bit 0 RGB / GRB, bit 1 bit-bang (the older firmware: 0 / 1 only)
-        if (!blk || !blk.checkOk || blk.count > o.max || st.stage[8] > (newOps() ? 3 : 1)) { r[1] = 1; return r; }
+        const blk = decodeLight(st.stage.slice(0, pageSize), o.max);
+        // order byte: bit 0 RGB / GRB, bit 1 bit-bang (the older firmware: 0 / 1 only), 4 alone a light chip
+        if (o.commitReason) { r[1] = o.commitReason; return r; }
+        if (!blk || !blk.checkOk || blk.count > o.max || st.stage[8] > (chipOps() ? ORDER_CHIP : newOps() ? 3 : 1)) { r[1] = 1; return r; }
         st.saved = blk;
-        st.savedBytes = st.stage.slice(0, lightBlockSize(o.max));
+        st.savedBytes = st.stage.slice(0, pageSize);
         r[1] = 0;
         return r;
       }
@@ -141,14 +165,15 @@ export function pretendKeyboard(opts = {}) {
     }
     switch (out[0]) {
       case 0xd8: // SA INFO, set up
-        r.set([9, 1, 1, 1, SA.MAX_KEYS, SHAPE.length], 1);
+        r.set([9, 1, 1, 1, SA.MAX_KEYS, wblk.numKeys], 1);
         for (let p = 0; p < 80; p++) if (![11, 12, 13, 14, 30, 31, 46, 47].includes(p) && (p < 48 || p === 50)) r[9 + (p >> 3)] |= 1 << (p & 7);
         r[24] = 0xf0; r[22] = 1; r[26] = 1; r[27] = 1; r[28] = o.light ? o.lightOps : 0;
+        if (o.board === "ml60") r[21] = 1; // behind MadLions' updater
         return r;
       case 0xdf: { // BOARD op 0: the wiring block in parts
         if (out[1] !== 0) break;
-        const off = out[2] | (out[3] << 8), nn = Math.max(0, Math.min(56, WIRING.length - off));
-        r[1] = WIRING.length & 255; r[2] = WIRING.length >> 8; r[3] = nn; r.set(WIRING.slice(off, off + nn), 4);
+        const off = out[2] | (out[3] << 8), nn = Math.max(0, Math.min(56, wiring.length - off));
+        r[1] = wiring.length & 255; r[2] = wiring.length >> 8; r[3] = nn; r.set(wiring.slice(off, off + nn), 4);
         return r;
       }
       case 0xca: { // LIVE
@@ -156,7 +181,7 @@ export function pretendKeyboard(opts = {}) {
         if (out[1] === 0) for (const p of st.pressQueue) p.polls--;
         for (const p of st.pressQueue.filter((x) => x.polls <= 0)) st.live[p.key] = 0;
         st.pressQueue = st.pressQueue.filter((x) => x.polls > 0);
-        for (let i = 0; i < Math.min(31, SHAPE.length - out[1]); i++) {
+        for (let i = 0; i < Math.min(31, wblk.numKeys - out[1]); i++) {
           const t = st.live[out[1] + i];
           r[1 + i * 2] = t; r[2 + i * 2] = t > 120 ? 1 : 0;
         }

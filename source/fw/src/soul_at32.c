@@ -34,6 +34,7 @@
 #define SA_LIGHT 1
 #else
 #define SA_LIGHT 0
+#define SL_CHIP 0
 #define sl_pin_owned(pin) false
 #endif
 
@@ -1198,7 +1199,7 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // the test's probe, settle and bit-bang sender and the order byte's
     // bit-bang bit (1 = the first lighting, Soul AT32 1.10); 0 = this build
     // has no LED driver
-    out[28] = SA_LIGHT * 2;
+    out[28] = SA_LIGHT ? 2 + SL_CHIP : 0;
     // [40..43] the polling rate: USB link, rate in effect, key reads a
     // second (sa_hw_usb_rate). Kept apart from the finder's bytes above.
     sa_hw_usb_rate(&out[40]);
