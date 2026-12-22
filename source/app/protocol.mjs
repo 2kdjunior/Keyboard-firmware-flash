@@ -127,6 +127,7 @@ export class Keyboard {
       // 2.11: Echo Guard (0xB8), when byte 27 says this build has it
       v211: r[24] >= 4,
       echoGuard: r[24] >= 4 && r[27] === 1,
+      rawTrace: r[30] === 82 && r[31] === 68,
     };
   }
 

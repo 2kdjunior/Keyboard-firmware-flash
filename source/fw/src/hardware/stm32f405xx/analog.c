@@ -14,6 +14,7 @@
  */
 
 #include "hardware/hardware.h"
+#include "soul_raw.h"
 
 // Soul: a build without a pin map (SOUL_NO_BOARD) has its own driver in
 // bytech.c that never touches a pin
@@ -261,6 +262,51 @@ static volatile uint32_t adc_frame_cycles = 0;
 #define ADC_MAX_COLUMNS ANALOG_MAX_COLUMNS
 static volatile uint32_t adc_column_seq[ADC_MAX_COLUMNS];
 static volatile uint32_t adc_column_cycles[ADC_MAX_COLUMNS];
+#if defined(SOUL_RAW_TRACE)
+#if !defined(MATRIX_INVERT_ADC_VALUES)
+#error "MAD68 raw trace requires an inverted ADC"
+#endif
+_Static_assert(ADC_OVERSAMPLE == 3 && ADC_FIRST_OVERSAMPLE == 0,
+               "raw trace requires three averaged conversions");
+static volatile uint8_t watch_column = 255, watch_row;
+static volatile uint16_t triple[3];
+static volatile bool triple_ready;
+
+bool soul_raw_watch(uint8_t key) {
+  if (key == 255) {
+    watch_column = 255;
+    triple_ready = false;
+    triple[0] = triple[1] = triple[2] = 0;
+    return true;
+  }
+  for (uint32_t c = 0; c < MUX_STATES; c++)
+    for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++)
+      if (MUX_KEY(c, i) == key + 1u) {
+        watch_column = 255;
+        watch_row = (uint8_t)i;
+        triple_ready = false;
+        watch_column = (uint8_t)c;
+        return true;
+      }
+  return false;
+}
+
+// Never mask interrupts or retry the matrix read. If an ADC callback
+// intervenes, preserve the actual input and explicitly flag the triple.
+void soul_raw_sample(uint8_t key, soul_raw_row_t *row) {
+  const uint8_t col = watch_column;
+  row->column = col;
+  row->seq = adc_column_seq[col];
+  const uint16_t raw = adc_values[key];
+  row->input = ADC_MAX_VALUE - raw;
+  row->adc[0] = triple[0];
+  row->adc[1] = triple[1];
+  row->adc[2] = triple[2];
+  const uint32_t sum = row->adc[0] + row->adc[1] + row->adc[2];
+  row->flags = triple_ready && row->seq == adc_column_seq[col] &&
+                       (sum + 1u) / 3u == raw ? 0 : 128;
+}
+#endif
 #endif
 
 #if !defined(ADC_SKIP_FIRST_FRAMES)
@@ -660,6 +706,21 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
     for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++) {
       const uint16_t key = MUX_KEY(column, i);
       if (key) {
+#if defined(SOUL_RAW_TRACE)
+        if (column == watch_column && i == watch_row) {
+          // Read each DMA slot once, before the next conversion. The
+          // matrix and the recorder use exactly the same three values.
+          const uint16_t a = adc_buffer[i];
+          const uint16_t b = adc_buffer[ADC_NUM_MUX_INPUTS + i];
+          const uint16_t c = adc_buffer[2 * ADC_NUM_MUX_INPUTS + i];
+          triple[0] = a;
+          triple[1] = b;
+          triple[2] = c;
+          triple_ready = true;
+          adc_values[key - 1] = (uint16_t)((a + b + c + 1u) / 3u);
+          continue;
+        }
+#endif
         uint32_t sum = 0;
         for (uint32_t s = ADC_FIRST_OVERSAMPLE; s < ADC_OVERSAMPLE; s++)
           sum += adc_buffer[s * ADC_NUM_MUX_INPUTS + i];

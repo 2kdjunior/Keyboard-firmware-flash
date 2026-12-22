@@ -943,6 +943,17 @@
       <div class="fact"><b id="bumptrips">0</b><span>Knocks caught since plugged in</span></div>
     </div>
     <div id="travelbox" class="f8-box"></div><!-- travel graph (travel.mjs) -->
+    <section id="rawtrace-panel" class="f8-box" hidden aria-labelledby="rawtrace-title" style="margin-top:14px">
+      <h4 id="rawtrace-title">Sensor trace</h4>
+      <p class="note">Arm one key and wait for an unexpected press or release. The keyboard freezes the trace automatically after the edge. Read and export before rearming or unplugging. No settings change.</p>
+      <div class="row"><label for="rawtrace-key">Key</label><select id="rawtrace-key"></select><label for="rawtrace-edge">Trigger</label><select id="rawtrace-edge"><option value="1">Next press</option><option value="2">Next release</option><option value="0">Manual freeze</option></select></div>
+      <div class="row"><button id="rawtrace-arm">Arm trace</button><button id="rawtrace-freeze">Freeze now</button><button id="rawtrace-read">Read capture</button><button id="rawtrace-export">Export CSV</button><button id="rawtrace-clear" class="danger">Clear / off</button></div>
+      <p id="rawtrace-status" role="status" aria-live="polite">Off.</p><p id="rawtrace-count" class="note">0 samples</p>
+      <p id="rawtrace-summary" class="note">No capture yet.</p>
+      <div id="rawtrace-graph" aria-label="Captured travel graph"></div><div id="rawtrace-table"></div>
+      <p class="note">Input is the inverted ADC mean before the spike gate. Travel includes dead zones and noise suppression. The CSV also includes travel before those checks. An unverified triple means the three readings could not be matched to the sample.</p>
+      <p class="note">The capture stays in keyboard RAM until you rearm, clear it or reset the keyboard. Unplugging loses the trace.</p>
+    </section>
   </section>
 
   <!-- Keymap -->
@@ -1018,6 +1029,8 @@ import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boar
 import { FIRMWARE_V1 } from "./devices.mjs";
 import { createAt32UI } from "./at32ui.mjs";
 import { createPolling } from "./polling.mjs";
+import { createRawPanel } from "./rawpanel.mjs";
+const rawPanel = createRawPanel({ keyName: i => keyName(i) });
 import { createCaseFreeUI } from "./casefreeui.mjs";
 import { stockMarks } from "./casefree.mjs";
 import "./keychronui.mjs";
@@ -2986,6 +2999,7 @@ function autoAttach(d) {
 // back by itself within a moment; otherwise the page says so and waits.
 let unplugTimer = null;
 function unplugged() {
+  rawPanel.connect(null);
   const name = kbName || "The keyboard";
   if (liveOn) toggleLive();
   kb = null; kbDevice = null; at32Kb = null;
@@ -3018,6 +3032,7 @@ async function loadProfile() {
   if (gameKeys) {
     lp = await kb.lowest(); qs = await kb.quickStop(profile); multi = await kb.multiTap(profile); aks = await kb.advancedKeys(profile);
   }
+  rawPanel.labels();
   paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
   document.querySelectorAll(".profnum").forEach((e) => { e.textContent = profile + 1; });
   for (const f of f208) f.refresh();
@@ -3030,6 +3045,7 @@ async function start(transport, isPretend, device = null) {
   pretend = isPretend;
   const fw = await kb.firmwareVersion();
   const info = await kb.soulInfo();
+  rawPanel.connect(info.magic === "SOUL" && info.rawTrace && info.numKeys === 68 ? kb : null);
   if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul 68 HE firmware.");
   const serial = isPretend ? "" : cleanSerial(await kb.serial().catch(() => ""));
   gameKeys = info.gameKeys;

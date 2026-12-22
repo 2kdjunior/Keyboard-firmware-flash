@@ -10,6 +10,8 @@ keyboard has the same USB IDs (app/kbid.mjs). The Soul
 commands are listed below. Travel is 0-255 (0 = up, 255 = bottomed out); time is in ms
 unless noted.
 
+See [MAD68 sensor trace](MAD68-RAW-TRACE.md) for optional command 0xBA and its INFO capability at bytes 30–31.
+
 | ID | Name | In | Out |
 |---|---|---|---|
 | C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16) |

@@ -7,6 +7,7 @@
  */
 #include "soul.h"
 #include "soul_live.h"
+#include "soul_raw.h"
 
 #if defined(SOUL_SETTINGS_OFFSET)
 
@@ -1590,6 +1591,10 @@ static bool soul_apply_socd(uint8_t profile, uint8_t slot, uint8_t mode,
 bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   *handled = true;
   switch (in[0]) {
+#if defined(SOUL_RAW_TRACE)
+  case 0xBA:
+    return soul_raw_command(in, out);
+#endif
   case SOUL_CMD_INFO: {
     // [1..4] "SOUL" [5] settings version [6] keys [7] profiles [8] pairs
     // [9] Key Print running [10..13] Key Print seconds [14..15] bump guard
@@ -1643,6 +1648,10 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #endif
     // [27] 1 = Echo Guard in this build (2.11)
     out[27] = SOUL_ECHO_ON;
+#if defined(SOUL_RAW_TRACE)
+    out[30] = 'R'; // 0xBA sensor trace available
+    out[31] = 'D';
+#endif
     return true;
   }
 #if SOUL_ECHO_ON

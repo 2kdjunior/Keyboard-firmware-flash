@@ -80,6 +80,8 @@
 // many ADC counts (more on a noisier key): a key held mid-travel cannot flip
 // on noise or finger tremor (2.10, sensors.md #3)
 #define MATRIX_RT_GUARD 5
+// Optional single-key ADC recorder (0xBA), off at boot.
+#define SOUL_RAW_TRACE 1
 // "Check my keys" sets each key's bottom from its deepest settled press in
 // this time after it starts, also lower than before (2.10, sensors.md #7)
 #define MATRIX_BOTTOM_CAPTURE_MS 180000

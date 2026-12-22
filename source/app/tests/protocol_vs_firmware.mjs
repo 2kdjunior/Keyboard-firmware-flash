@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { Keyboard, SOCD, AK, DKS, dksBits } from "../protocol.mjs";
+import { traceStatus, traceArm, traceFreeze, traceRead, traceClear } from "../rawtrace.mjs";
 
 const py = spawn("python3", [new URL("./emu_bridge.py", import.meta.url).pathname, process.argv[2]]);
 const rl = createInterface({ input: py.stdout });
@@ -19,7 +20,13 @@ const ok = (c, m) => { if (!c) { console.log("FAIL", m); process.exitCode = 1; }
 
 if ((await next()) !== "ready") throw new Error("emulator did not start");
 const kb = new Keyboard(tx, 68);
+ok((await traceStatus(kb)).state === 0, "sensor trace off at boot");
+ok((await traceArm(kb, 17, 1)).key === 17, "sensor trace armed on W");
+ok((await traceFreeze(kb)).state === 3, "sensor trace frozen");
+ok((await traceRead(kb)).count === 0, "no scans in protocol-only bridge");
+ok((await traceClear(kb)).state === 0, "sensor trace cleared");
 const info = await kb.soulInfo();
+ok(info.rawTrace, "sensor trace capability advertised");
 ok(info.magic === "SOUL" && info.numKeys === 68 && info.numProfiles === 4 && info.ultraPoint === 6 && info.travelUm === 4000, "soulInfo " + JSON.stringify(info));
 // libhmk options (the polling rate's bits on high-speed boards, app/polling.mjs)
 const o0 = await kb.options();

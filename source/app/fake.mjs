@@ -54,6 +54,7 @@ export function fakeKeyboard(opts = {}) {
     // try fell back, this start on the high-speed port. opts.usb overrides.
     usb: { setting: 0, high: 0, fell: 0, hsPort: 0, ...(opts.usb || {}) },
   };
+  let trace = {state:0, key:255, edge:0, id:0, start:0, count:0, trigger:255};
   const now = () => Date.now() - st.t0;
   // 2.10 tools (fake210.mjs): event log, traces, Tournament per profile, USB
   // link; opts.fw "2.09" -> without them
@@ -166,6 +167,43 @@ export function fakeKeyboard(opts = {}) {
     r[0] = id;
     const refuse = () => { r[0] = 0xff; return r; };
     switch (id) {
+      case 0xba: {
+        if (opts.fw || blk || a32) return refuse();
+        const op = out[1];
+        const elapsed = now() - trace.start;
+        if (trace.state === 1 || trace.state === 2) {
+          trace.count = Math.min(128, Math.max(1, Math.floor(elapsed / 2)));
+          if (trace.edge && elapsed >= 256) {
+            const postSamples = Math.min(31, Math.floor((elapsed - 256) / 2));
+            trace.trigger = trace.count - 1 - postSamples;
+            trace.state = postSamples === 31 ? 3 : 2;
+          }
+        }
+        if (op === 1) {
+          if (out[2] >= N || out[3] > 2) return refuse();
+          trace = {state:1, key:out[2], edge:out[3], id:(trace.id+1)&65535, start:now(), count:0, trigger:255};
+        } else if (op === 2) {
+          if (!trace.state) return refuse();
+          trace.state = 3;
+        } else if (op === 3) {
+          Object.assign(trace, {state:0, key:255, edge:0, count:0, trigger:255});
+        } else if (op === 4) {
+          const index = out[2];
+          if (trace.state !== 3 || index >= trace.count || (out[3] | out[4]<<8) !== trace.id) return refuse();
+          r[11] = index;
+          const view = new DataView(r.buffer);
+          view.setUint32(12, 100000 + index*500, true);
+          view.setUint32(16, 5000 + index, true);
+          const afterEdge = trace.trigger !== 255 && index >= trace.trigger;
+          const down = trace.edge === 2 ? !afterEdge : afterEdge;
+          const adc = down ? 1950 : 2095;
+          [adc-1,adc,adc+1,4095-adc,4095-adc,2000,2740].forEach((v,i) => view.setUint16(20+i*2,v,true));
+          const travel = down ? 50 : 0;
+          r.set([travel,travel,20 + Number(down) + (index === trace.trigger ? 2 : 0),8,6,trace.key%16],34);
+        } else if (op !== 0) return refuse();
+        r.set([82,68,1,trace.state,trace.key,trace.edge,trace.count,trace.trigger,trace.id&255,trace.id>>8],1);
+        break;
+      }
       case CMD.FIRMWARE_VERSION: r[1] = 0x01; r[2] = 0x02; break;
       case CMD.GET_PROFILE: r[1] = st.profile; break;
       case CMD.GET_SERIAL:
@@ -215,6 +253,7 @@ export function fakeKeyboard(opts = {}) {
         const s = Math.floor(recSeconds());
         r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) r[27] = 1;
+        if (!opts.fw && !blk && !a32) r.set([82, 68], 30);
         break;
       }
       case 0xce: { // board block

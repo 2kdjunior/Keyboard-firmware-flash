@@ -21,6 +21,7 @@
 #include "lib/bitmap.h"
 #include "soul.h"
 #include "soul_live.h"
+#include "soul_raw.h"
 
 __attribute__((always_inline)) static inline uint16_t
 matrix_analog_read(uint8_t key) {
@@ -1119,6 +1120,11 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
       dev < MATRIX_COMMON_MODE && dev > -MATRIX_COMMON_MODE)
     cm_dev[cm_n++] = (int16_t)dev;
   const int32_t err = matrix_filter(i, matrix_spike_gate(i, (uint16_t)raw_cm));
+#elif defined(SOUL_RAW_TRACE)
+  soul_raw_row_t *trace = i == soul_raw_key ? soul_raw_begin(now_us) : NULL;
+  const uint16_t input = trace ? trace->input : matrix_analog_read(i);
+  const uint16_t gated = matrix_spike_gate(i, input);
+  const int32_t err = matrix_filter(i, gated);
 #else
   const int32_t err =
       matrix_filter(i, matrix_spike_gate(i, matrix_analog_read(i)));
@@ -1386,6 +1392,24 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     }
   }
 #if defined(SOUL_SETTINGS_OFFSET)
+#if defined(SOUL_RAW_TRACE)
+  if (trace) {
+    trace->filtered = key_matrix[i].adc_filtered;
+    trace->rest = key_matrix[i].adc_rest_value;
+    trace->bottom = key_matrix[i].adc_bottom_out_value;
+    trace->raw_travel = raw_distance;
+    trace->travel = key_matrix[i].distance;
+    trace->guard = matrix_rt_guard(i);
+    trace->floor = noise_floor[i];
+    trace->flags |= (key_matrix[i].is_pressed ? 1 : 0) |
+                    (key_matrix[i].is_pressed != was_pressed ? 2 : 0) |
+                    (intent ? 4 : 0) | (lp ? 8 : 0) |
+                    (!plain && !rt_off && actuation->rt_down ? 16 : 0) |
+                    (intent && intent_state[i].by_intent && key_matrix[i].is_pressed ? 32 : 0) |
+                    (input != gated ? 64 : 0);
+    soul_raw_commit(trace);
+  }
+#endif
   if (soul_kp.running && key_matrix[i].is_pressed != was_pressed)
     kp_logical(&soul_kp, (uint8_t)i, key_matrix[i].is_pressed,
                intent && intent_state[i].by_intent, now_us);
