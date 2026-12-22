@@ -19,7 +19,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const stock = makeStockFlash();
 const soul = makeSoulImage();
 
-ok(HPM_ROUTE.research === true && HPM_ROUTE.uiExposed === false, "route is marked research and not shown on screen");
+ok(HPM_ROUTE.beta === true && HPM_ROUTE.uiExposed === true && HPM_ROUTE.research === false, "route is marked beta and shown in the open-the-case box (round 5)");
 {
   const html = readFileSync(join(root, "app", "index.html"), "utf8");
   ok(!/hpmisp/.test(html), "index.html does not load the HPMicro flasher");
@@ -80,7 +80,7 @@ ok(HPM_ROUTE.research === true && HPM_ROUTE.uiExposed === false, "route is marke
   ok(backup.ok && backup.flash.every((x, i) => x === stock[i]) && prog === 1, "whole 1 MB read twice, identical, matches the chip");
   ok(/^[0-9a-f]{64}$/.test(backup.sha256), "backup has a SHA-256");
   ok(writes(dev).length === 0, "backing up wrote nothing to the flash");
-  ok(await throwsKind(() => installSoul(isp, soul, backup), Refused, /research/), "install refuses without the research flag");
+  ok(await throwsKind(() => installSoul(isp, soul, backup), Refused, /open-the-case box/), "install refuses without the beta (box) or research flag");
   ok(writes(dev).length === 0, "...and wrote nothing");
   const r = await installSoul(isp, soul, backup, { research: true });
   ok(dev.mem.every((x, i) => x === r.image[i]), "chip flash now holds the install image");

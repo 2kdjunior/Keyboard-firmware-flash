@@ -631,6 +631,7 @@
     <div id="sonixbox"></div>
     <div id="nationsbox"></div>
     <div id="sparklinkbox"></div>
+    <div id="opencasebox"></div><!-- round 5: open the case once (WCH CH32V, HPMicro HPM5300, Nuvoton M480), app/opencaseui.mjs -->
     <section id="finderbox" class="auto hidden" aria-label="Key finder"></section>
     <section id="lightbox" class="auto hidden" aria-label="Lights"></section>
     <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
@@ -1041,6 +1042,7 @@ import "./sonixui.mjs";
 import "./stockcfgui.mjs";   // Settings for your keyboard (no flashing): stock firmware settings, app/stockcfg/
 import { nationsSoulActions } from "./nationsui.mjs";   // Luminkey Magger60 HE (Nations N32H48x)
 import { createSparkLinkUI } from "./sparklinkui.mjs";   // SparkLink XS117: Soul HPM through SparkLink's loader (beta)
+import { createOpenCaseUI } from "./opencaseui.mjs";   // open the case once (beta): WCH CH32V, HPMicro HPM5300, Nuvoton M480
 import "./probeui.mjs";
 import "./fwextractui.mjs";   // Find the firmware in the maker's updater (reads files only)
 import "./getstockui.mjs";   // updater watcher + USB recording (two more ways to a stock file)
@@ -1929,14 +1931,16 @@ function supportedList() {
     ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
     ["No case opening (Soul AT32 through the maker's own updater, the key finder learns the wiring)", [...uniq(groups.casefree), "the 25 RongYuan models on RongYuan's own USB ID whose stock firmware RongYuan's server has: MonsGeek FUN60 (all), Attack Shark X65HE / X68 MAX, VKMS MAG75 Max, Akko MOD007S V3 HE / TAC75 HE, TITAN68HE / TITAN60 and more (the card checks the model)", "any other RongYuan Artery model when the maker sent you its update file (ry_upgrade)"]],
     ["No case opening, beta (a Soul build made for the board, not yet run on a real one)", ["Wooting 80HE and 60HE+ (through Wooting's own bootloader)", "NuPhy Air75 HE (through NuPhy's own update mode)", "Keychron Q0-Q6, Q12 and K2-K10 HE, Lemokey L1 and P1-P3 HE (through the chip's own update mode)",
-      "AULA MINI 60 HE PRO with stock firmware V1.53 (Soul features added to AULA's own firmware, through the Sonix box; the stock file is kept first)"]],
+      "AULA MINI 60 HE PRO with stock firmware V1.53 (Soul features added to AULA's own firmware, through the Sonix box; the stock file is kept first)",
+      "Everglide AE64 Pro and SU75 Pro (V1 board) (Soul HPM through SparkLink's own loader, in the SparkLink box)"]],
     ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every other RongYuan Hall effect board on an Artery chip: most Attack Shark HE, MonsGeek M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and more", "RongYuan boards under their brand's own USB ID: Attack Shark X68 HE V2 / X83 HE (39AB), Cherry Xtrfy MX 8.2 Pro TMR / K5 Pro TMR, MSI STRIKE 700 HE, VGN Neon75, Hator Skyfall MAG", "AULA WIN 60 / 68 HE (standard) and Redragon K673 / K686 / K617 HE / K552-M (Witmod W669 board, an Artery AT32F405)"]],
+    ["Open the case once, beta (the open-the-case box: the whole chip is saved first, a locked chip is refused; not yet run on a real keyboard)", [
+      "MelGeek MADE68 Pro / Air, Real67, WLMOUSE Ying75 and Chilkey Slice75 HE (an HPMicro chip: Soul HPM through the chip's recovery mode)",
+      "IROK ND75 HE / MU68 / NA87, E-YOOSO HZ-94 and the wired 8K AJAZZ AK820 MAX HE (a Nuvoton M484 on Witmod's board: Soul M480 through a debug probe)"]],
     ["New chip ports, research only (built and checked on the PC, not offered yet, never run on a keyboard)", [
       "MadLions boards on a WCH RISC-V chip: " + riscv.join(", ") + " (Soul CH32V: open the case once, after the maker's whole-chip file is loaded)",
       "ATK68 V2, MCHOSE Jet 75 / Ace 68 / Ace 60 Pro / Mix 87 (first versions), NuPhy Halo65 / Field75 HE, FuryCube M30HE and AULA WIN 60 / 68 HE PRO / MAX (a WCH RISC-V chip: Soul CH32V, once the chip is confirmed)",
-      "MelGeek MADE68 Pro / Air, Real67 (an HPMicro RISC-V chip: Soul HPM, the case opened once, only if the chip is not locked)",
-      "SparkLink XS117 boards: Everglide AE64 Pro / SU75 Pro, WLMOUSE Ying75, Chilkey Slice75 HE (an HPMicro chip: Soul HPM, a way with the case shut possible later)",
-      "IROK ND75 HE / MU68 / NA87, E-YOOSO HZ-94 and the wired 8K AJAZZ AK820 MAX HE (a Nuvoton M484 on Witmod's board: Soul M480, the case opened once)"]],
+      "WLMOUSE Ying75 and Chilkey Slice75 HE with the case shut (SparkLink's loader with an older file head: not checked yet)"]],
     ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "NuPhy Air60 HE (same chip as the Air75 HE, wiring not known yet)", "DrunkDeer A75 Ultra / A75 Master (an NXP LPC55 chip)",
       "RongYuan boards on a WCH CH584M (marked RY6602) or ry6609 chip: newer Attack Shark K86 HE, X85, M86, R86 / R96 Ultra, X87 Ultra, ... (RongYuan's updater takes any program, so no case opening once a port exists)"]],
     ["Needs a closer look first", ["AULA HERO HE, FURYCUBE M68HE v2 / M35HE, IPI, Royal Kludge RK68 HE / RK-C60 / R75 Pro, Dareu COOL 68, Redragon K709PLB and Akko TAC75 HE (BY) (Bytech board, a Geehy APM32F405-class chip: very likely no case opening, needs one recording of the maker's updater)", "newer DrunkDeer boards",
@@ -2968,6 +2972,7 @@ const cfui = createCaseFreeUI({
 // SparkLink XS117 boards (app/sparklinkui.mjs): Soul's read-memory and update
 // mode for the way back
 const slui = createSparkLinkUI({ kb: () => (pretend ? null : kb), vendor: () => at32ui.info?.vendor || 0, status, desktop });
+createOpenCaseUI({ connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")), status, desktop });
 
 // Soul 2.08 features (travel.mjs, calib.mjs, presets.mjs, guard.mjs,
 // share.mjs, watcher.mjs): what they may read and call on this page

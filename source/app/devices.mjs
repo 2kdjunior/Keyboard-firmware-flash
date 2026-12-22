@@ -51,19 +51,26 @@
 //            opening, but has not run on a real one yet (Wooting 80HE and
 //            60HE+, app/wooting.mjs + app/wootingui.mjs; AULA MINI 60 HE PRO
 //            V1.53, Soul features on the stock firmware, app/sonixui.mjs)
+//   "opencase" (round 5) beta, case opened once: Soul HPM through the HPMicro
+//            ROM recovery mode, Soul M480 through a debug probe or Nuvoton's
+//            ISP loader (app/opencaseui.mjs, notes in app/routes_opencase.mjs).
+//            Only rows whose route the host tests prove (backup + way back).
 //
 // Round 3 (2026-12-19, docs/CHANGES-2.16.md): rows from app/routes_identified.mjs
 // (armids), app/routes_wch.mjs, app/routes_nuvoton.mjs, app/routes_sonix.mjs and
 // app/routes_oddchips.mjs are merged below. New chip ports that are research
 // only (Soul CH32V, Soul HPM, Soul M480) never change a row to an install:
 // their rows stay "research" / "later" / "no" until the chip is confirmed and
-// the route is offered on screen.
+// the route is offered on screen. Round 5: Soul HPM (ROM recovery) and Soul
+// M480 (probe / ISP loader) are offered in the open-the-case box, so their
+// rows are "opencase"; Soul CH32V rows stay research (no whole-chip stock).
 //   "no"     no safe way known
 
 import { KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID } from "./keychron_models.mjs";
 import { ML2_MODELS, ML2_V2 } from "./casefree.mjs";
 import { SONIX_ROWS } from "./routes_sonix.mjs";
 import { NUVOTON_ROWS } from "./routes_nuvoton.mjs";
+import { HPM_OPENCASE_NOTE, HPM_RECOVERY_NOTE, SPARKLINK_XS117_OPENCASE_NOTE, M480_OPENCASE_NOTE, M480_LOADER_NOTE } from "./routes_opencase.mjs";
 import { stockcfgFor, STOCKCFG_TEXT } from "./routes_stockcfg.mjs";
 import { MCHOSE_ROWS } from "./routes_mchose.mjs";
 import { NATIONS_ROWS, MCHOSE_N32H_NOTE } from "./routes_nations.mjs";
@@ -185,7 +192,7 @@ const YICHIP_NOTE = "Not possible for now: a YiChip chip (an ARM Cortex-M0). Its
 const BYTECH_CHIP = "Geehy APM32F405 class with Geehy's high-speed USB (Bytech board)";
 const BYTECH_NOTE = "Needs a closer look: a Geehy APM32F405-class chip with Geehy's own high-speed USB, close to the chip in the MadLions V1 boards Soul already runs on. Its update files are not signed: the maker's updater only checks the keyboard's own ID number, and the stock firmware goes to update mode when it gets 7F AA 55 on report 09. Very likely no case opening. The missing piece is one recording of the maker's updater doing an update.";
 const W669_NOTE = "Made on Witmod's W669 board, an Artery AT32F405 chip (confirmed on the WIN 68 HE). Beta, no case opening: Soul AT32 goes on through Witmod's own update mode (unplug, hold the boot keys, plug in: S + G + C on the WIN 68 HE), the way the open Mirage 68 firmware does on a real WIN 68 HE. That update mode can't read the keyboard back, so the stock firmware comes first from the maker's own updater (.exe), which Soul HE only reads: no stock file, no install. AULA's updaters hold it; for Redragon boards no updater has been checked yet. The key finder then learns the wiring. Use the Witmod W669 box below. The other way, opening the case once for the chip's recovery mode (BOOT pad), may not reach the PC on this board (its USB-C goes to the chip's second USB port): not confirmed. Not yet run on this keyboard.";
-const MELGEEK_NOTE = "Research, untested: an HPMicro RISC-V chip (HPM5300 family), not a Nuvoton one. Soul HPM is built for it. MelGeek's updater only takes MelGeek's own files, so the case has to be opened once to start the chip's built-in recovery mode. That only works if MelGeek did not lock the chip: Soul HE reads the whole chip twice first and refuses a locked one. Not offered yet.";
+const MELGEEK_NOTE = "An HPMicro RISC-V chip (HPM5300 family), not a Nuvoton one. MelGeek's updater only takes MelGeek's own files, so the case is opened once. " + HPM_OPENCASE_NOTE + " If the chip in recovery mode is not an HPM5300, nothing is sent.";
 const MELGEEK_GUESS = " Only the MADE68 Pro's file has been checked; this model is most likely the same chip.";
 const RAZER_NOTE = "Not possible yet: an NXP LPC55 chip Soul doesn't run on, and the keys are read by a second chip with encrypted firmware. This program never sends Razer keyboards anything (one Razer update command is known to wipe a keyboard's start-up code).";
 const NOT_KNOWN_NOTE = (maker) => `Not known: ${maker} doesn't say which chip it uses and nobody has looked inside its update files, so treat it as locked. Its own software keeps working as before.`;
@@ -195,7 +202,6 @@ const NUPHY_NOTE = "Beta, no case opening: Soul goes on through NuPhy's own upda
 const DD_ENC_NOTE = "Not possible: DrunkDeer's updates for these models are encrypted (AES) and go on with RongYuan's update tool, so neither the chip nor a way in is known.";
 const SPARKLINK_NOTE = "Needs a closer look: a SparkLink (XSYD) board. SparkLink makes boards on ARM chips, on RISC-V chips (its XS117 is an HPMicro chip) and on several chips at once. Which one this is is not known yet: one look at its stock firmware file would tell.";
 const SPARKLINK_XS117_BETA_NOTE = "No case opening (beta): Soul HPM goes on through SparkLink's own loader, which is never written, in the SparkLink box on this page. The maker's stock file for this board is kept first (the loader can't send the firmware back); the stock firmware's own update step also leaves a backup copy in the loader, which brings stock back by itself if Soul does not start. Built and checked in the emulator and host tests; not yet run on a real keyboard.";
-const SPARKLINK_XS117_OLDHEAD_NOTE = "Research: a SparkLink XS117 board, which is an HPMicro HPM5300 chip (RISC-V). Soul's SparkLink route is built for the AE64 Pro / SU75 Pro file format; this board's stock files use an older SparkLink head, so its loader must be checked first (one USB recording of the maker's update is enough). Not offered yet.";
 const SPARKLINK_ARM_NOTE = "Needs a closer look: an ARM chip (model not known yet) on a SparkLink board. One look at its stock firmware file would name the chip.";
 const MCHOSE_ARM_NOTE = "Needs a closer look: most likely a Nations N32 chip (ARM), like the Luminkey Magger60 HE. Soul has no port for Nations chips yet. MCHOSE's updater checks no signature and its stock files are public, so a way with the case shut may come once a port exists.";
 const MCHOSE_RISCV_NOTE = "A WCH RISC-V chip (by MCHOSE's own update file), with MCHOSE's bootloader at the start of the chip. " + CH32V_ROUTE;
@@ -273,8 +279,9 @@ export const OTHER_BOARDS = [
   // Round 4 (w669): Witmod's update mode 2E3C:2F00 is written by app/w669.mjs (box: app/w669ui.mjs), stock file first
   { vid: 0x2e3c, pids: [0xc365], name: "AULA WIN 60 / 68 HE (standard) or KP-TE153, Redragon K673 HE / K686 HE / K617 HE / K552-M", chip: "Artery AT32F405 (Witmod W669 board)", status: "casefree", w669: true, beta: true, note: W669_NOTE },
   { vid: 0x2e3c, pids: [0x2f00], updater: true, name: "Witmod W669 keyboard in update mode (AULA WIN 60 / 68 HE, Redragon K673 HE, ...)", chip: "Artery AT32F405 (Witmod W669 board)", status: "casefree", w669: true, beta: true, note: "Witmod's own update mode, waiting for a firmware. The Witmod W669 box below puts Soul AT32 (beta) or the kept stock firmware on from here; the maker's updater works here too. " + W669_NOTE },
-  // Nuvoton M480 (round 3, docs/NUVOTON.md, app/routes_nuvoton.mjs): Soul M480 is research only
-  ...NUVOTON_ROWS.map((r) => (r.updater ? { ...r, note: "Nuvoton's own update mode, built into the chip. Soul M480 has a writer for it, for research only (not offered yet): it needs the maker's stock file first, because this mode can't read the chip back, and it refuses a locked chip. Untested on a keyboard." } : r)),
+  // Nuvoton M480 (round 3, docs/NUVOTON.md, app/routes_nuvoton.mjs): round 5: open-the-case box (beta)
+  // Round 5: open the case once (beta), app/routes_opencase.mjs
+  ...NUVOTON_ROWS.map((r) => ({ ...r, status: "opencase", note: r.updater ? M480_LOADER_NOTE : M480_OPENCASE_NOTE })),
   // SparkLink / XSYD boards: exact product IDs only. Round 3 (armids, app/routes_identified.mjs):
   // XS117 = HPMicro HPM5300 (Soul HPM, research), XS125 "Gemini" = several chips (no),
   // the 1CA5 / XS135 / IROK lines are ARM with the part not known.
@@ -295,11 +302,11 @@ export const OTHER_BOARDS = [
   { vid: 0x1ca6, pids: [0x5a01], name: "Weikav EG75 HE (SparkLink board)", chip: "not known (SparkLink board)", status: "research", note: SPARKLINK_NOTE },
   { vid: 0x1ca6, pids: [0x5e01], name: "EWEADN magnetic keyboard (SparkLink board)", chip: "not known (SparkLink board)", status: "research", note: SPARKLINK_NOTE },
   { vid: 0x1ca6, pids: [0x1a08, 0x1a0f, 0x1a10, 0x1a11], name: "IPI Flash75 Pro (\"Gemini\" three-chip board)", chip: "several chips (SparkLink XS125 board)", status: "no", note: "Not possible for now: this board splits the work over several chips, and Soul runs on one chip." },
-  { vid: 0x36a7, pids: [0xf887], name: "WLMOUSE Ying75 (SparkLink XS117 board)", chip: "HPMicro HPM5300 family (RISC-V, SparkLink \"XS117\")", status: "research", note: SPARKLINK_XS117_OLDHEAD_NOTE },
-  { vid: 0x1ca3, pids: [0x0701], name: "Chilkey Slice75 HE (SparkLink XS117 board)", chip: "HPMicro HPM5300 family (RISC-V, SparkLink \"XS117\")", status: "research", note: SPARKLINK_XS117_OLDHEAD_NOTE },
+  { vid: 0x36a7, pids: [0xf887], name: "WLMOUSE Ying75 (SparkLink XS117 board)", chip: "HPMicro HPM5300 family (RISC-V, SparkLink \"XS117\")", status: "opencase", note: SPARKLINK_XS117_OPENCASE_NOTE },
+  { vid: 0x1ca3, pids: [0x0701], name: "Chilkey Slice75 HE (SparkLink XS117 board)", chip: "HPMicro HPM5300 family (RISC-V, SparkLink \"XS117\")", status: "opencase", note: SPARKLINK_XS117_OPENCASE_NOTE },
   { vid: 0x1c4f, pids: [0xee88], updater: true, name: "SparkLink keyboard in update mode (AULA WIN HE PRO, IROK, ...)", chip: "not known (SparkLink board)", status: "research", note: "The update mode of SparkLink (XSYD) boards. This program doesn't write in this mode; the maker's own updater finishes the update from here." },
-  // HPMicro chip in its own ROM recovery mode (app/hpmisp.mjs, research only, not offered)
-  { vid: 0x34b7, pids: [0x0005], updater: true, name: "HPMicro chip in its built-in recovery mode (MelGeek and others)", chip: "HPMicro HPM5300 family", status: "research", note: "The recovery mode built into HPMicro chips, started with a pin held at plug-in. Soul HPM has a writer for it, for research only: it is not offered on screen yet, and it would read the whole chip twice and refuse a locked chip before writing anything." },
+  // HPMicro chip in its own ROM recovery mode (app/hpmisp.mjs; round 5: open-the-case box, beta)
+  { vid: 0x34b7, pids: [0x0005], updater: true, name: "HPMicro chip in its built-in recovery mode (MelGeek and others)", chip: "HPMicro HPM5300 family", status: "opencase", note: HPM_RECOVERY_NOTE },
   // MCHOSE (M HUB, round 2 other-brands.md G; round 3 armids + ch32v). ARM boards: Nations N32
   // [likely], no Soul port. 41E4:2132 is the Ace 68 Air III (not the Ace 75 8K, which is 3837:303C);
   // the Mix 87 III is 3837:300D. WCH RISC-V boards (app at 0x5000): Soul CH32V, research.
@@ -327,10 +334,11 @@ export const OTHER_BOARDS = [
   { vid: 0x28e9, pids: [0x3265], name: "MADLIONS MAD68 V2 Dual", chip: "not known (GigaDevice's USB ID, so maybe a GD32)", status: "research", note: "Which chip is inside and how it updates are not known yet." },
   // MelGeek (round 2, docs/research/any-keyboard-r2/melgeek-hpm.md): the MADE68 Pro .mg holds a
   // plain RISC-V program with HPMicro addresses; 0416 is a reused Nuvoton/Winbond vendor ID.
-  // Round 3: Soul HPM (docs/HPM.md), research only, through the chip's ROM recovery mode.
-  { vid: 0x0416, pids: [0x0110], name: "MelGeek MADE68 Pro", chip: "HPMicro RISC-V (HPM5300 family best fit)", status: "research", note: MELGEEK_NOTE },
+  // Round 3: Soul HPM (docs/HPM.md), through the chip's ROM recovery mode (round 5: open-the-case box, beta).
+  // Round 5: open the case once (beta) through the ROM recovery mode, app/routes_opencase.mjs
+  { vid: 0x0416, pids: [0x0110], name: "MelGeek MADE68 Pro", chip: "HPMicro RISC-V (HPM5300 family best fit)", status: "opencase", note: MELGEEK_NOTE },
   ...[[0x0112, "Real67"], [0x0114, "MADE68 Air"]]
-    .map(([pid, name]) => ({ vid: 0x0416, pids: [pid], name: `MelGeek ${name}`, chip: "most likely HPMicro RISC-V (like the MADE68 Pro)", status: "research", note: MELGEEK_NOTE + MELGEEK_GUESS })),
+    .map(([pid, name]) => ({ vid: 0x0416, pids: [pid], name: `MelGeek ${name}`, chip: "most likely HPMicro RISC-V (like the MADE68 Pro)", status: "opencase", note: MELGEEK_NOTE + MELGEEK_GUESS })),
   // Dareu (round 3 armids): ARM program in its updater files, part not known
   { vid: 0x260d, pids: [0x0117, 0x0119, 0x0123, 0x0127, 0x0198, 0x0199, 0x0214, 0x0229], name: "Dareu EK60 HE / COOL 60 (TK599)", chip: "ARM Cortex-M, model not known", status: "research", note: "Needs a closer look: its updater files hold an ARM program, but which chip it is has not been worked out. One look at its stock firmware file in Check a firmware file may tell." },
   // Big brands (research of 2026-12-16, docs/research/any-keyboard/big-brands.md)
@@ -421,6 +429,7 @@ export const STATUS_TEXT = {
   casefree: "Supported with no case opening (Soul AT32 through the maker's own updater): the key finder learns the wiring",
   romdfu: "Beta, no case opening: Soul goes on through the chip's own update mode (Keychron / Lemokey box below), after the whole chip is saved",
   beta: "No case opening (beta): Soul goes on through the maker's own bootloader; not yet run on a real keyboard",
+  opencase: "Beta, open the case once: Soul goes on through the chip's own loader (open-the-case box on the Home page), after the whole chip is saved or the maker's stock file is loaded; not yet run on a real keyboard",
   no: "Not supported",
 };
 

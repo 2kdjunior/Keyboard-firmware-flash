@@ -1,7 +1,39 @@
 # Nuvoton M480 keyboards (Witmod "M484" boards)
 
 **Status: built and checked in an emulator and in host tests. Not tried on a
-real keyboard.**
+real keyboard. Round 5: on screen as a beta in the open-the-case box on the
+Home page (`app/opencaseui.mjs`, probe side `app/probe/m480.mjs`).**
+
+## How to install (beta, open the case once)
+
+You need a CMSIS-DAP debug probe (for example a Raspberry Pi Pico with the
+debugprobe firmware) and four thin wires.
+
+1. Unplug the keyboard and open the case.
+2. Find the chip (Nuvoton M484 / M48x) and its debug pads. They are often in
+   a row marked ICE_DAT, ICE_CLK, GND, 3V3 (or SWDIO, SWCLK). Connect probe
+   SWDIO to ICE_DAT, SWCLK to ICE_CLK, and GND to GND. Plug the keyboard in
+   by its own cable; don't power it from the probe.
+3. In Soul HE, Home page, "Nuvoton M480 keyboards" box: press **Connect the
+   debug probe**. Soul HE reads the chip's ID, lock and settings (read only).
+   A locked chip is refused: nothing more is sent.
+4. Press **Save the whole chip**. It reads the program area twice (and the
+   4 KB LDROM); both reads must match. Keep the file.
+5. Press **Install Soul M480**. It writes only the program area (first
+   256 KB), checks every word, and restarts. The key finder opens.
+
+The way back: the probe again, then **Put the saved copy back** (the kept
+copy or the saved file). It is slow over the probe: a few minutes.
+
+Soul HE never writes the chip's settings words (CONFIG), the LDROM, or the
+lock, and never sends "erase all".
+
+If you can't find the pads: send a sharp photo of the whole board (both
+sides, chip markings readable) first. Don't guess with a wire.
+
+Some boards may have Nuvoton's own loader instead (USB 0416:3F00). It is in
+the same box, folded under "Nuvoton's own loader instead": it needs the
+maker's stock file first, because that loader can't read the chip back.
 
 ## Which keyboards
 
@@ -52,8 +84,11 @@ same as SWD). Any CMSIS-DAP debug probe can use them.
      does that.
 4. Write Soul M480 HE.
 
-Soul HE's built-in probe tool does not have an M480 driver yet (it has
-Artery and STM32-style chips). That is still to do.
+Round 5: Soul HE's probe tool now has an M480 driver (`app/probe/m480.mjs`).
+Every write it makes goes through a guard that only allows the flash
+controller's read, page-erase and program commands, inside the program area,
+on the chip it identified, after a full copy was made. It refuses a locked
+chip, a chip with execute-only memory, and a chip with a key-protect lock.
 
 ## Nuvoton's own update mode (only on some boards)
 
@@ -118,6 +153,11 @@ chip's register names.
   rules, and full writes to a pretend chip, including the way back to
   stock, a locked chip, a missing stock file, a wrong byte and a loader
   that stops answering.
+- Round 5: `app/tests/opencase_m480_check.mjs` (53 checks) and the page test
+  `app/tests/opencase_m480_ui.cjs`: the probe route on a pretend M484 (save
+  twice, install, way back, a locked / execute-only / key-locked chip, a
+  256 KB part, a noisy read, writes outside the program area refused), and
+  the Nuvoton loader route with the stock file first.
 
 ## Still unknown
 
