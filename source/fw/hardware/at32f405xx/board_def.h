@@ -34,6 +34,14 @@
 // the matrix works only on those (r6: 61 of the 110 key slots on the MAD
 // Light 60 HE, about 40 % of every frame)
 #define ANALOG_HAS_KEY_COUNT 1
+#if defined(SA_SETTLE_WORK)
+// r6 (MAD Light 60 HE build): the walk hands the matrix one column per
+// select address and lets it work while the next address settles
+// (src/soul_at32.c sa_walk, src/matrix.c matrix_column_hook). Not in the
+// generic build (no flash left there).
+#define ANALOG_HAS_COLUMN_SEQ 1
+#define ANALOG_HAS_COLUMN_HOOK 1
+#endif
 #endif
 
 // ADC resolution in bits, set by `scripts/make.py`

@@ -3,6 +3,8 @@
     python speed_emu.py build/soul-at32-ml2/firmware.elf [--json out.json]
     python speed_emu.py ELF --lines matrix_scan,soul_scan_key   # by source line
     python speed_emu.py ELF --trace out.json    # behaviour trace (see below)
+    python speed_emu.py ELF --trace-live out.json   # the same, clock running
+    python speed_emu.py ELF cpi=1.4             # the cycle counter at CPI 1.4
 
 Boots the real image as kp_emu.py does, with the MAD Light 60 HE's
 ready-made key map (app/at32maps.mjs "ml-60": select PB3 PB4 PB5, nine ADC
@@ -24,6 +26,11 @@ clocks at 216 / 8 = 27 MHz = 1.52 us) instead of the poll loop.
 Time per pass = waits + instructions x CPI / 216 MHz. CPI is not modelled:
 the report gives 1.0 (best case) and 1.4 (flash wait states, branches, loads)
 and uses 1.25 as the estimate.
+
+With the settle work (r6 C2, SA_SETTLE_WORK) the walk waits only what is
+left of each settle after the matrix's work, timed with the cycle counter,
+so the waits depend on the CPI: cpi= sets the CPI the counter runs at, and
+"at CPI x" is that run's own time.
 
 Two loads: every key at rest, and W A S D moving (30 ms down, 30 ms up,
 overlapping), each over 400 passes after 200 to settle.
@@ -71,7 +78,12 @@ ML60 = [
     [[4, 1], [3, 3], [3, 5], [3, 7], [2, 7], [3, 10], [2, 11], _, [0, 13]],
 ]
 INPUTS = [9, 15, 0, 1, 2, 3, 5, 6, 7]
-SETTLE = int(dict(a.split("=") for a in _argv[2:] if a.startswith("settle=")).get("settle", 20))
+_opts = dict(a.split("=") for a in _argv[2:] if "=" in a and not a.startswith("-"))
+SETTLE = int(_opts.get("settle", 20))
+# cpi=1.0 / 1.25 / 1.4: the CPI the modelled cycle counter runs at. With the
+# settle work (r6 C2) the waits depend on it: the walk waits only what is
+# left of the settle after the matrix's work, so time each CPI in its own run
+RUN_CPI = float(_opts.get("cpi", 1.25))
 
 places = sorted((rc[0], rc[1], a, i) for a, line in enumerate(ML60) for i, rc in enumerate(line) if rc)
 KEYS = [(r, c, a * 16 + i) for r, c, a, i in places]           # key index -> row, col, site
@@ -177,9 +189,9 @@ class Prof(Keyboard):
     def _count(self, uc, a, s, d):
         if self.counting:
             self.hot[a] = self.hot.get(a, 0) + 1
-            # The cycle counter follows the CPU (CPI 1.25), so a wait timed
-            # across the main loop sees the time the loop took
-            self.cyc_f += 1.25
+            # The cycle counter follows the CPU (CPI 1.25, or cpi=), so a
+            # wait timed across the main loop sees the time the loop took
+            self.cyc_f += RUN_CPI
             if self.cyc_f >= 1:
                 n = int(self.cyc_f)
                 self.cyc = (self.cyc + n) & 0xFFFFFFFF
@@ -318,10 +330,13 @@ def profile(kb, moving, passes=400, warm=200, dt_us=280):
 
 def show(tag, r):
     t = {c: r["wait_us"] + r["instr"] * c / 216 for c in CPI}
-    print(f"\n== {tag}: {r['instr']:.0f} instructions, waits {r['wait_us']:.1f} us "
+    t[RUN_CPI] = r["wait_us"] + r["instr"] * RUN_CPI / 216
+    print(f"\n== {tag}: {r['instr']:.0f} instructions, waits {r['wait_us']:.1f} us at CPI {RUN_CPI} "
           f"({r['convs']:.0f} conversions), reports {r['reports']:.2f} a pass")
     print(f"   pass time {t[1.0]:.1f} / {t[1.25]:.1f} / {t[1.4]:.1f} us at CPI 1.0 / 1.25 / 1.4 "
-          f"= {1e6 / t[1.25]:.0f} scans a second (CPI 1.25)")
+          f"(waits as at CPI {RUN_CPI})")
+    print(f"   at CPI {RUN_CPI}: {t[RUN_CPI]:.1f} us = {1e6 / t[RUN_CPI]:.0f} scans a second = "
+          f"{NK * 1e6 / t[RUN_CPI]:,.0f} key readings a second ({NK} keys)")
     for p, n in r["phases"].items():
         print(f"   {p:20s} {n:8.0f}")
     print("   top functions (self instructions per pass):")
@@ -370,12 +385,17 @@ def ram_state(kb):
     return out
 
 
-def trace(kb, passes=6000, dt_us=300):
+def trace(kb, passes=6000, dt_us=300, live=False):
     """A fixed play: W A S D strafes, neighbours rolled, noise; time set per
-    pass (never from the code's own speed), every report and the RAM noted"""
+    pass (never from the code's own speed), every report and the RAM noted.
+    live (--trace-live): inside a pass the clock runs with the code (CPI
+    1.25, the waits and conversions), as on the board, so each address is
+    read at its own time; every pass still starts at a fixed time (600 us
+    apart, longer than any build's pass)"""
     import random
     rng = random.Random(7)
-    kb.freeze = True
+    kb.freeze = not live
+    kb.counting = live
     kb.trace = []
     seq = []
     t = 0.0
@@ -425,11 +445,12 @@ def main():
     kb0 = Prof()
     kb0.commit(ml60_block())
     flash, bpr = kb0.flash(), kb0.bpr()
-    if "--trace" in _argv:
+    if "--trace" in _argv or "--trace-live" in _argv:
+        live = "--trace-live" in _argv
         kb = Prof(flash, bpr, freeze=True)
         kb.install()
-        r = trace(kb)
-        Path(_argv[_argv.index("--trace") + 1]).write_text(json.dumps(r))
+        r = trace(kb, dt_us=600 if live else 300, live=live)
+        Path(_argv[_argv.index("--trace-live" if live else "--trace") + 1]).write_text(json.dumps(r))
         print(f"trace: {len(r['reports'])} reports, {len(r['states'])} RAM snapshots")
         return
     res = {}

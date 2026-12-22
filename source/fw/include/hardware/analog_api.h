@@ -246,3 +246,17 @@ uint32_t analog_column_seq(uint32_t column);
  */
 uint32_t analog_column_cycles(uint32_t column);
 #endif
+
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+/**
+ * @brief Work on the columns read so far (src/matrix.c)
+ *
+ * A driver that reads the columns itself in `analog_task` (Soul AT32 on the
+ * MAD Light 60 HE) calls it while the next column settles, so the CPU works
+ * instead of waiting. The driver still waits out what is left of the settle
+ * time afterwards. Does nothing while the matrix calibrates.
+ *
+ * @return None
+ */
+void matrix_column_hook(void);
+#endif
