@@ -2033,6 +2033,10 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // in: [1] 0 get, 1 set; [2..9] 4 x (a, b) when setting
     // out: 4 x [a, b, changes(2), overlaps(2), avg overlap ms(2), avg gap ms(2),
     //           SOCD advice (KP_SOCD_*)]
+    // (counter-strafe practice) [45..52] 4 x the last change of
+    // direction in ms (s16: > 0 gap, < 0 both held, 0 = none or same reading)
+    // [53..56] 4 x the key it went to (255 = none yet) [57] 1 = these are
+    // here [58] 0xC7: older builds leave [45..63] as the last reply had them
     if (in[1] == 1) {
       uint8_t pairs[SOUL_NUM_PAIRS][2];
       memcpy(pairs, &in[2], sizeof(pairs));
@@ -2060,7 +2064,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       const uint32_t gaps = pr->changes - pr->overlaps;
       put16(&o[8], gaps ? pr->sum_gap_ms / gaps : 0);
       o[10] = kp_pair_socd(pr);
+      put16(&out[45 + p * 2], (uint16_t)pr->last_ms);
+      out[53 + p] = pr->last_to;
     }
+    out[57] = 1;
+    out[58] = SOUL_CMD_PAIRS;
     return true;
   }
   case SOUL_CMD_RESET:

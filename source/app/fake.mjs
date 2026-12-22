@@ -19,6 +19,9 @@ export function fakeKeyboard(opts = {}) {
   const v209 = v208 && opts.fw !== "2.08";
   const v210 = v209 && opts.fw !== "2.09"; // 2.10: 0xB5 live learning, 0xB7 USB speed
   const v211 = v210 && opts.fw !== "2.10"; // 2.11: 0xB8 Echo Guard
+  // Counter-strafe practice: PAIRS also tells the last switch per pair
+  // (opts.fw "2.11" = a 2.11 build from before it)
+  const strafe = v211 && opts.fw !== "2.11";
   const blk = opts.block ? parseBlock(opts.block) : null;
   const a32 = opts.at32 || null;
   const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
@@ -124,6 +127,14 @@ export function fakeKeyboard(opts = {}) {
     let socd = SOCD.UNKNOWN;
     if (changes >= 8) socd = overlaps * 4 < changes ? SOCD.NONE : ov >= 40 ? SOCD.DEEPER : SOCD.LAST;
     return [a, b, changes & 255, changes >> 8, overlaps & 255, overlaps >> 8, ov, 0, 60, 0, socd];
+  };
+  // The last switch of a pair (made up): direction alternates, the time
+  // goes round a list of gaps (> 0) and both-held times (< 0) in ms
+  const SWITCH_MS = [12, -8, 31, 4, -26, 16, -3, 47, 9, -14, 22, 0];
+  const lastSwitch = (p) => {
+    const i = pairInfo(p), n = i[2] | (i[3] << 8);
+    if (i[0] === 255 || !n) return [0, 255];
+    return [SWITCH_MS[(n + p * 5) % SWITCH_MS.length], n % 2 ? i[1] : i[0]];
   };
   // Live: a key or two moving now and then
   // Q, W, E and A are brushed now and then (a slow, shallow dip that never
@@ -276,6 +287,13 @@ export function fakeKeyboard(opts = {}) {
       case CMD.PAIRS:
         if (out[1] === 1) for (let p = 0; p < 4; p++) st.pairs[p] = [out[2 + p * 2], out[3 + p * 2]];
         for (let p = 0; p < 4; p++) r.set(pairInfo(p), 1 + p * 11);
+        if (strafe) {
+          for (let p = 0; p < 4; p++) {
+            const [ms, to] = lastSwitch(p);
+            r[45 + p * 2] = ms & 255; r[46 + p * 2] = (ms >> 8) & 255; r[53 + p] = to;
+          }
+          r[57] = 1; r[58] = CMD.PAIRS;
+        } else r[57] = 1; // what an older build's leftover bytes can look like
         break;
       case CMD.APPLY_SOCD: {
         let mode = out[3];
