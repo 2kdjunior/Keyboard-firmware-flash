@@ -38,10 +38,10 @@ export const ODD_PLATFORMS = {
     memory: "64 KB RAM, 512 KB or 1 MB flash (read through a cache at 0x01000000)",
     usb: "full speed (12 Mbit/s), so 1000 Hz",
     adc: "10-bit, 8 inputs, 0 to 1.2 V on the -L part",
-    boot: "RongYuan vendor boot: 7F 55 AA 55 AA, then BA C0 / 64-byte chunks / BA C2 (byte sum). Boot USB ID differs by board (3151:4016 seen on a K86 HE)",
+    boot: "RongYuan vendor boot: 7F 55 AA 55 AA, then BA C0 / 64-byte chunks / BA C2 (byte sum). Boot USB ID differs by board (3151:4016 seen on a K86 and in the M1W boot). The boot starts the app when 4 bytes at flash 0x01000120 are blank; the app's 7F command writes them (app/yichip.mjs)",
     readBack: "no: the vendor boot has no read command, and the chip's debug port was never seen open",
-    signature: "none in the vendor boot's write path (byte sum + read-back compare); whether it checks anything before starting the app is not known",
-    soul: "not yet: no public USB documentation for this chip (the datasheet is marked confidential), no USB stack has a port, and its 10-bit ADC is coarse for Hall sensors",
+    signature: "none: the vendor boot's write path has only a byte sum + read-back compare, and it starts the app with no check at all (read from the public VGN A75 v1.12 file); the update files are plain, not encrypted",
+    soul: "not yet: RT-Thread's YC3121 header names the USB registers but not their bits, there is no public USB or ADC driver (the full datasheet is marked confidential), no USB stack has a port, and its 10-bit ADC is coarse for Hall sensors",
     verdict: "no",
   },
   yc500: {
@@ -147,7 +147,7 @@ export function ryYiChipImage(bytes) {
   if (!at.length) return null;
   const starts = at.map((o) => o - 0x21c).filter((o) => o >= 0);
   return { chip: "YiChip YC3121 / YC3123", stubTables: at, programStarts: starts, flashBase: 0x01000000,
-    note: "Flash addresses assume offset 0 of the file is flash 0x01000000 (as in the maker's OTA files) [guess]" };
+    note: "Flash addresses assume offset 0 of the file is flash 0x01000000, as in files linked with RT-Thread's startup. RongYuan's update files start at flash 0x01000200 instead (round 5, app/yichip.mjs)" };
 }
 
 // --- SteelSeries GG files ------------------------------------------------------------

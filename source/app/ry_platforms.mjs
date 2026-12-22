@@ -13,6 +13,7 @@
 // too (that list is RY5088 only). [guess] marks a row the report marks as
 // a guess.
 import { ryModel } from "./ry_models.mjs";
+import { RY_MORE_PLATFORMS, RY_MORE_ROWS } from "./ry_platforms_more.mjs";
 
 export const RY_PLATFORMS = {
   ry5088: { at32: true, chip: "Artery AT32F405 (RongYuan RY5088 board)" },
@@ -46,8 +47,8 @@ const ROWS = [
   ["ry5088", "Attack Shark", "X85 Ultra / X87 Ultra", 2769, 2852],
   ["yichip", "Attack Shark", "X85 Pro / X85 Max", 1724, 2864, 2952, 3451, 3504],
   ["ry6602", "Attack Shark", "X85", 4039],
-  ["yc3121", "Attack Shark", "K86 HE", 1168],
-  ["yc3123", "Attack Shark", "K86 HE", 2730],
+  ["yc3121", "Attack Shark", "K86 (mechanical)", 1168],
+  ["yc3123", "Attack Shark", "K86 (mechanical)", 2730],
   ["ry6602", "Attack Shark", "K86 HE", 4094],
   ["ry5088", "Attack Shark", "R75 Pro HE", 2756],
   ["ry5088", "Attack Shark", "R68 HE", 3650],
@@ -103,6 +104,13 @@ const ROWS = [
 
 const MAP = new Map();
 for (const [platform, brand, name, ...ids] of ROWS) for (const id of ids) if (!MAP.has(id)) MAP.set(id, { platform, brand, name });
+// Round 5 (YiChip): every other non-AT32 RongYuan board in sharkfin's
+// catalogue (app/ry_platforms_more.mjs, about 700 dev_ids). The rows above and
+// app/ry_models.mjs win. YiChip platforms get a plain note on why not.
+export const YICHIP_WHY = "YiChip chips have no public USB documents yet, so there is no Soul for them. Keep the maker's update file for this keyboard: it would be the way back later.";
+Object.assign(RY_PLATFORMS, RY_MORE_PLATFORMS);
+for (const k of Object.keys(RY_PLATFORMS)) if (/^yc/.test(k) || k === "yichip") RY_PLATFORMS[k] = { yichip: true, note: YICHIP_WHY, ...RY_PLATFORMS[k] };
+for (const [platform, brand, name, , ...ids] of RY_MORE_ROWS) for (const id of ids) if (!MAP.has(id) && !ryModel(id)) MAP.set(id, { platform, brand, name });
 
 // { devId, platform, at32, chip, brand, name, listed } or null when this
 // program does not know the dev_id. `listed`: in app/ry_models.mjs.
