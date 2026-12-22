@@ -27,6 +27,11 @@
 
 #define SOUL_AT32_UNIVERSAL 1
 #define SOUL_N32G 1
+// 32 KB of RAM: the lean build, as the generic Soul AT32 one (no Echo
+// Guard and no 2.10 extras)
+#define SOUL_LEAN 1
+// Scan plan: 816 places at most (8 KB, shared with the key finder): 32 KB of RAM
+#define SA_MAX_SITES 816
 #include "soul_at32.h"
 
 #define BOARD_TUD_MAX_SPEED OPT_MODE_FULL_SPEED

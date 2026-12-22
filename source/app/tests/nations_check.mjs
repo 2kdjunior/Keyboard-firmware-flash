@@ -21,7 +21,7 @@ const eq = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const put32 = (b, o, v) => { b[o] = v & 255; b[o + 1] = (v >>> 8) & 255; b[o + 2] = (v >>> 16) & 255; b[o + 3] = (v >>> 24) & 255; };
 const M60 = BOARDS[0];
 
-const SOUL_FILE = join(ROOT, "app/firmware/nations/Soul-N32H-v1.10.2.bin");
+const SOUL_FILE = join(ROOT, "app/firmware/nations/Soul-N32H-v1.14.0.bin");
 const BUILT = join(ROOT, "build/soul-n32h/soul-n32h.bin");
 const soul = new Uint8Array(readFileSync(existsSync(BUILT) ? BUILT : SOUL_FILE));
 const bundled = new Uint8Array(readFileSync(SOUL_FILE));

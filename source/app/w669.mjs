@@ -63,7 +63,7 @@ const SECTOR = 0x800;
 const SOUL_MAGIC = 0x4c554f53;                        // "SOUL"
 
 // The Soul build (made by fw/, keyboard w669-at32; bundled by the lead)
-export const FIRMWARE_W669 = { version: "1.10.2", file: "firmware/soul-at32/Soul-AT32-W669-v1.10.2.bin", name: "Soul AT32 (W669)" };
+export const FIRMWARE_W669 = { version: "1.14.0", file: "firmware/soul-at32/Soul-AT32-W669-v1.14.0.bin", name: "Soul AT32 (W669)" };
 
 // Stock files a public project checked on a real keyboard: "MODEL VERSION" -> length, sha256
 // (levifrsn63/win68he-re webui/src/flash.ts: its stock restore of the WIN 68 HE)

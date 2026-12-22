@@ -714,10 +714,25 @@ def main() -> None:
     check(chip.snap(RY_APP, len(image)) == image, "Soul's code untouched")
     check(chip.snap(RY_END, CODE_FLASH - RY_END) == b"\xa5" * (CODE_FLASH - RY_END),
           "the stock firmware's area (0x60000-0x6FFFF) untouched")
+    # Second boot: the settings are found. Since 2.10 the store tidies its
+    # write log once it is past half full (wear_leveling.c): a busy first
+    # boot is folded into one fresh copy at the second boot's first idle
+    # moment. It must hold what the first boot left, and a third boot then
+    # writes nothing.
+    wl, size = syms["wl_cache"], 8192
+    cache1 = bytes(r.uc.mem_read(wl, size))
     r2 = Run(chip, syms, sites)
     stop2 = r2.go(RY_APP)
-    check(stop2 == "loop" and not r2.programs and not r2.erases,
-          f"second boot finds the settings ({len(r2.programs)} programs, {len(r2.erases)} erases)")
+    cache2 = bytes(r2.uc.mem_read(wl, size))
+    # (the third boot would count as one more failed start, which the safety
+    # net checks below must not see)
+    keep = chip.keep
+    rb3 = Run(chip, syms, sites)
+    stop3 = rb3.go(RY_APP)
+    chip.keep = keep
+    check(stop2 == "loop" and stop3 == "loop" and cache2 == cache1 and not rb3.programs and not rb3.erases,
+          f"second boot finds the settings ({len(r2.programs)} programs, {len(r2.erases)} erases; "
+          f"third boot {len(rb3.programs)} / {len(rb3.erases)})")
 
     # 4. serial number, read-memory
     buf = RAM_BASE + 96 * 1024 - 0x400

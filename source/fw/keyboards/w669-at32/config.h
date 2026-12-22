@@ -21,3 +21,8 @@
 // USB-C goes to the high-speed core's own PHY (PB14/PB15, 12 MHz crystal:
 // levifrsn63/win68he-re, WIN 68 HE)
 #define SOUL_AT32_USB_PORT 1
+
+// Flash: the image must end before the stock IAP's last page (0x08021800),
+// so no event log
+#undef SOUL_EVENTS
+#define SOUL_EVENTS 0

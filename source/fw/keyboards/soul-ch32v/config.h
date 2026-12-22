@@ -24,6 +24,14 @@
 #pragma once
 
 #define SOUL_AT32_UNIVERSAL 1
+// As the generic Soul AT32 build (keyboards/soul-at32/config.h): the lean
+// build. With main's Echo Guard (2.11) the full one needs ~0.2 KB more RAM
+// than the 64 KB chips have. -xsyd and -mchose take this too
+#define SOUL_LEAN 1
+// Scan plan: 816 places at most (8 KB of buffers, the same RAM as the key
+// finder's; 16 select states x 51 inputs). The full 1024 needs 2 KB more
+// than a 64 KB chip has left with the 2.12 core
+#define SA_MAX_SITES 816
 #include "soul_at32.h"
 
 // The USB port (USBHS or USBFS) is chosen at power-up (board.c)

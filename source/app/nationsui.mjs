@@ -16,7 +16,7 @@ import {
   ENTER_UPDATE, LUMINKEY_VID, MAGGER60_BOOT_PID,
 } from "./nations.mjs";
 
-export const SOUL_N32H_FILE = "firmware/nations/Soul-N32H-v1.10.2.bin";
+export const SOUL_N32H_FILE = "firmware/nations/Soul-N32H-v1.14.0.bin";
 const KEY = "soulhe-nations-chip";   // { sha256, b64, version, build, saved }
 const box = document.getElementById("nationsbox");
 const M60 = BOARDS[0];

@@ -419,11 +419,24 @@ def check_build(folder: Path) -> None:
               "  first boot: settings written past the wiring pages")
         check(chip.flash_bytes(0, origin) == b"\x5a" * origin and
               chip.flash_bytes(origin, len(image)) == image, "  code and the maker's area untouched")
-        # 5. second boot: the settings are found
+        # 5. second boot: the settings are found. Since 2.10 the store tidies
+        # its write log once it is past half full (wear_leveling.c,
+        # WL_CONSOLIDATE_SOON_BYTES): a first boot that wrote a lot is folded
+        # into one fresh copy at the second boot's first idle moment. That
+        # copy must hold what the first boot left (not the defaults again),
+        # and a third boot then writes nothing.
+        wl = syms["wl_cache"]
+        size = 8192  # eeconfig and the start of Soul's settings
+        cache1 = bytes(r.uc.mem_read(wl, size))
         r2 = Run(chip, syms, junk_entry=vendor)
         stop2 = r2.go()
-        check(stop2 == "loop" and not r2.flash_writes and not r2.erases,
-              f"  second boot finds the settings ({len(r2.flash_writes)} half-words, {len(r2.erases)} erases)")
+        cache2 = bytes(r2.uc.mem_read(wl, size))
+        r3 = Run(chip, syms, junk_entry=vendor)
+        stop3 = r3.go()
+        check(stop2 == "loop" and stop3 == "loop" and cache2 == cache1 and
+              not r3.flash_writes and not r3.erases,
+              f"  second boot finds the settings ({len(r2.flash_writes)} half-words, {len(r2.erases)} erases; "
+              f"third boot {len(r3.flash_writes)} / {len(r3.erases)})")
         if first is None and hs:
             first = chip
 
