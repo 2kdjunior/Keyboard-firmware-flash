@@ -84,6 +84,9 @@ const V1_NOTE = "Same chip and updater as the MAD68 HE Limited. Soul HE builds t
 const V2_NOTE = "An Artery AT32F405 board. Soul AT32 goes on through MadLions' own updater, with no case opening: its stock firmware is saved first and goes back the same way, and the key finder learns the wiring while you press each key. If Soul ever fails to start, the keyboard sends itself back to that updater. With Soul AT32 the lights stay off (they come back with the stock firmware). Open firmware has run this way on the MAD60 HE V2 (Leiifa60-HE); Soul AT32 itself has not yet run on this keyboard.";
 const ML2_CHIP = "Artery AT32 (on MadLions' own list of Artery boards)";
 const ML2_NOTE = "MadLions' own updater lists it as an Artery chip, on the same update route as the MAD68 HE V2. Soul AT32 goes on through that updater with no case opening, but only after its stock firmware is saved and checked: it must be for this exact keyboard and for the chip Soul AT32 is built for. That saved file is the way back; if no stock firmware can be found for it, Soul AT32 is not offered. The key finder learns the wiring while you press each key. With Soul AT32 the lights stay off. Not yet run on this keyboard.";
+// 10F6: the one board of that list Soul AT32 has run on, with a ready-made
+// key map (app/at32maps.mjs)
+const ML60_LIGHT_NOTE = "Soul AT32 goes on through MadLions' own updater with no case opening, after its stock firmware is saved and checked: that saved file is the way back. Soul AT32 has been installed on a real one and starts. Soul already knows where its 61 keys are (Use the ready-made key map), so no key finder is needed. With Soul AT32 the lights stay off.";
 const OLD_UPDATER_NOTE = "Not on MadLions' list of Artery boards: it uses MadLions' older updater, like the MAD68 HE. Which chip is inside has not been checked; its stock firmware file would tell (Check a firmware file).";
 const RISCV = "WCH RISC-V (MadLions \"Fire\" controller)";
 const RISCV_NOTE = "A WCH RISC-V chip: Soul is built for ARM chips, so it needs a new chip port first.";
@@ -115,7 +118,7 @@ export const KEYBOARDS = [
   // RGB (ISO) 1202 was listed as V1 here before; MadLions' driver puts its
   // update mode 2195 on the Artery list.
   ...ML2_MODELS.filter(([pid]) => !ML2_V2.has(pid))
-    .map(([pid, name, boots]) => ({ ...ml(pid, name, boots[0], "casefree", ML2_CHIP, ML2_NOTE), casefree: true })),
+    .map(([pid, name, boots]) => ({ ...ml(pid, name, boots[0], "casefree", ML2_CHIP, pid === 0x10f6 ? ML60_LIGHT_NOTE : ML2_NOTE), casefree: true })),
   // MadLions' older updater, not on its Artery list
   ...[[0x10ba, "MAD60 Light", 0x205e], [0x10b9, "MAD68 Light", 0x2062], [0x107d, "MAD Smart", 0x2035], [0x107e, "MAD Smart", 0x2036]]
     .map(([pid, name, boot]) => ml(pid, name, boot, "research", "not checked (MadLions' older updater)", OLD_UPDATER_NOTE)),

@@ -42,6 +42,15 @@ const SHAPES = {
       parse(ROW.bottom + " Alt:KC_RIGHT_ALT:1.25 Fn:FN:1.25 Menu:KC_APPLICATION:1.25 Ctrl:KC_RIGHT_CTRL:1.25", 4),
     ],
   },
+  // MadLions' 61-key boards: Fn in the corner, as their stock firmware has it
+  "60fn": {
+    name: "60% (61 keys, Fn in the corner)",
+    rows: () => [
+      parse(ROW.num60, 0), parse(ROW.tab, 1), parse(ROW.caps, 2),
+      parse(ROW.shift + " Shift:KC_RIGHT_SHIFT:2.75", 3),
+      parse(ROW.bottom + " Alt:KC_RIGHT_ALT:1.25 Menu:KC_APPLICATION:1.25 Ctrl:KC_RIGHT_CTRL:1.25 Fn:FN:1.25", 4),
+    ],
+  },
   "65": {
     name: "65% (68 keys)",
     rows: () => [
@@ -108,7 +117,8 @@ export function withLiveFn(base, fn) {
   return fn.map((c, i) => (c === KC.KC_TRANSPARENT && FN_LIVE_CODE[base[i]] != null ? FN_LIVE_CODE[base[i]] : c));
 }
 
-export const SHAPE_IDS = Object.keys(SHAPES);
+// (by hand: a JS object lists its number-like keys first)
+export const SHAPE_IDS = ["60", "60fn", "65", "75", "tkl", "full"];
 export const shapeName = (id) => SHAPES[id]?.name || id;
 
 // The keys of a shape, in the order the finder asks for them

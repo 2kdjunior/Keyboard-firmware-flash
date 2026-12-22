@@ -26,10 +26,12 @@ extern int finder_polls;
 extern void (*finder_poll_hook)(void);
 extern uint32_t now_us;
 extern const model_t *model;
-extern const model_t board_ry, board_v2;
+extern const model_t board_ry, board_v2, board_ml60;
 extern int r_press[R_COLS][R_ROWS];
 extern int v2_press[8][9];
 extern const uint8_t v2_inputs[9];
+extern int ml60_press[8][9];
+extern const uint8_t ml60_inputs[9];
 
 void reset_chip(const model_t *m);
 // Press the key at a site (step, address, input) to pct % of its travel

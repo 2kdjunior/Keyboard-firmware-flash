@@ -183,6 +183,37 @@ Soul's own INFO (0xC0) byte 20 = 2 means "Soul AT32".
 5. Before saving, find the fastest push-pull settle time (5-80 us) that reads
    the same as the slow weak-pull reference, then build and commit the block.
 
+## Ready-made key maps (`app/at32maps.mjs`, Soul HE 2.17.7)
+
+A board whose wiring is already known skips the finder. On a MadLions Artery
+board the setup box offers **Use the ready-made key map**; the owner says which
+keyboard it is. `At32Finder.useMap` checks that the select pins are free and
+that every key's sensor rests where a sensor can, then the owner presses four
+keys (A, O, Space, Backspace: every select pin low and high). Only if all four
+are where the map says are the timing check and the commit run. The map goes
+on the keyboard as an ordinary wiring block; the firmware is not changed.
+
+`ml-60` (61 keys: MAD Light 60 HE 10F6, MAD60 HE V2 1120 / 1121 / 1122 / 11C2):
+select PB3 PB4 PB5 (1, 2, 4), inputs PB1 PC5 PA0 PA1 PA2 PA3 PA5 PA6 PA7, a
+pressed key reads lower. From the tables in the 10F6 1.03 stock firmware (pins
+0x0802AB50, keys 0x0802AB74), key for key the same as Leiifa60-HE's MAD60 HE
+V2. A finder report from a real MAD Light 60 HE (2026-12-22) shows the same
+nine steady inputs and that only PB3 PB4 PB5 move them. Fn is the corner key,
+as in the stock keymap.
+
+That report also showed why the finder failed there, fixed in 2.17.7:
+
+- All its sensors rest within about 100 counts, so a select pin moves an input
+  by only 20 to 100. One noise figure for all inputs (PC4, no sensor, jumps by
+  1100) hid that. Each input now has its own, and jumpy ones are not watched.
+- A pin is a select pin if some input moves the same way each of three times it
+  is held and comes back; drift on the others no longer makes it a "counter".
+- Inputs that jump by themselves at most of their places are left out of the
+  scan: they looked like key presses.
+- A multiplexer place with no sensor keeps the reading of the place before it,
+  so a key could be saved at the empty place next to it. The first of the two
+  is taken.
+
 ## Find the lights (`app/at32light.mjs`, Home: Lights)
 
 Shown once the keyboard is set up and INFO byte 28 = 1 (the light command;
@@ -228,6 +259,12 @@ its id, op bytes and the light block layout sit at the top of
   the fallback to the universal finder on five boards (74HC164, one-hot,
   counter without reset, mux on PC13-PC15, Wooting-style) end to end; a board
   the first finder handles stays with it: 154 checks.
+- The same script: the finder and the ready-made map on a pretend MAD Light 60
+  HE (`board_ml60`, readings from the real report): all 61 keys each way. The
+  finder before 2.17.7 gets at most 3 of them right there.
+- `app/tests/at32_map_ui.cjs`: the ready-made map in the program: Stop, a wrong
+  key, the four check keys, restart, all 61 keys, then the finder on the same
+  board.
 - `app/tests/dfu_check.mjs`: the recovery-mode flasher against a pretend
   chip (locked, empty, write, verify, option bytes never written).
 - `app/tests/at32_ui.cjs`: the whole flow in the program: save the chip,
