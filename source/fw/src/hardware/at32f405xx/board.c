@@ -486,7 +486,7 @@ void board_init(void) {
 
 void board_error_handler(void) {
 #if defined(SOUL_AT32_VENDOR)
-  soul_vendor_leave(SOUL_REQUEST_UPDATER, true);
+  soul_vendor_error();
 #endif
   __disable_irq();
   while (1)

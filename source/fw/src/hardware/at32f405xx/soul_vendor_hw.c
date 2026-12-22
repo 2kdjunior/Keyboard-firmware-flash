@@ -278,6 +278,38 @@ static void soul_request(uint32_t request) {
   soul_rescue_store(&r);
 }
 
+static void soul_quiesce(void);
+
+#if defined(SOUL_VENDOR_DIAG)
+// Start-up test build (Soul HE's "Start-up test"): before it goes back to the
+// maker's updater on its own, Soul stays off USB for a time that says why.
+// The PC app times the gap between the updater going and coming back.
+// Seconds per reason, spaced so that even with the watchdog's own 6.5 s in
+// front they never overlap.
+#define SOUL_DIAG_IMAGE 4u   // the image check failed (bad or partly written)
+#define SOUL_DIAG_FAULT 8u   // a fault (hard fault, bus fault, ...)
+#define SOUL_DIAG_STOP 12u   // Soul stopped itself (main returned, board error)
+#define SOUL_DIAG_FAILED 16u // 3 starts in a row never reached the PC
+#define SOUL_DIAG_WDT 20u    // the watchdog reset the last start (a hang)
+
+static void soul_diag_wait(uint32_t seconds) {
+  // A clock this code knows: the chip's own 8 MHz HICK, whatever ran
+  // before. Every peripheral reset first, so USB lets go of the PC.
+  soul_quiesce();
+  crm_reset();
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+  for (uint32_t s = 0; s < seconds * 10u; s++) {
+    const uint32_t start = DWT->CYCCNT;
+    while (DWT->CYCCNT - start < 800000u) // 0.1 s at 8 MHz
+      WDT->cmd = WDT_CMD_RELOAD;
+  }
+}
+#define SOUL_DIAG(seconds) soul_diag_wait(seconds)
+#else
+#define SOUL_DIAG(seconds) ((void)0)
+#endif
+
 __attribute__((noreturn)) static void soul_leave_now(uint32_t request,
                                                      bool keep_settings) {
   __disable_irq();
@@ -318,6 +350,15 @@ void soul_vendor_leave(uint32_t request, bool keep_settings) {
       soul_wdt_feed();
   }
   soul_leave_now(request, keep_settings);
+}
+
+void soul_vendor_error(void) {
+#if defined(SOUL_VENDOR_DIAG)
+  SOUL_DIAG(SOUL_DIAG_STOP);
+  soul_leave_now(SOUL_REQUEST_UPDATER, true);
+#else
+  soul_vendor_leave(SOUL_REQUEST_UPDATER, true);
+#endif
 }
 
 //--------------------------------------------------------------------+
@@ -384,8 +425,10 @@ __attribute__((noreturn, used)) void soul_reset_c(void) {
   soul_nuphy_arm();
 #endif
 
-  if (!soul_image_ok())
+  if (!soul_image_ok()) {
+    SOUL_DIAG(SOUL_DIAG_IMAGE);
     soul_leave_now(SOUL_REQUEST_UPDATER, true);
+  }
 
   uint32_t *src = _sidata, *dst = _sdata;
   while (dst < _edata)
@@ -400,10 +443,16 @@ __attribute__((noreturn, used)) void soul_reset_c(void) {
   __ISB();
   __libc_init_array();
   main();
+  SOUL_DIAG(SOUL_DIAG_STOP);
   soul_leave_now(SOUL_REQUEST_UPDATER, true);
 }
 
-// The maker's bootloader may not have set the stack pointer from our table
+// The maker's bootloader may not have set the stack pointer from our table.
+// The start-up test build puts it in the first page, right after the image
+// header, where the stock firmware's is.
+#if defined(SOUL_VENDOR_DIAG)
+__attribute__((section(".soul_entry")))
+#endif
 __attribute__((naked, noreturn)) void Reset_Handler(void) {
   __asm volatile("ldr r0, =_estack\n"
                  "mov sp, r0\n"
@@ -470,8 +519,11 @@ void soul_vendor_start(void) {
   if (action == SOUL_RESCUE_ROM)
     board_vendor_rom_jump();
 #endif
-  if (action == SOUL_RESCUE_UPDATER)
+  if (action == SOUL_RESCUE_UPDATER) {
+    // (A plain request for the updater, from Soul itself, is no failure)
+    SOUL_DIAG(wdt ? SOUL_DIAG_WDT : SOUL_DIAG_FAILED);
     soul_leave_now(SOUL_REQUEST_UPDATER, true);
+  }
 
   soul_wdt_start();
 }
@@ -557,10 +609,14 @@ bool soul_vendor_command(const uint8_t *in, uint8_t *out, bool *handled) {
 // Faults: back to the maker's updater
 //--------------------------------------------------------------------+
 
-void NMI_Handler(void) { soul_leave_now(SOUL_REQUEST_UPDATER, true); }
-void HardFault_Handler(void) { soul_leave_now(SOUL_REQUEST_UPDATER, true); }
-void MemManage_Handler(void) { soul_leave_now(SOUL_REQUEST_UPDATER, true); }
-void BusFault_Handler(void) { soul_leave_now(SOUL_REQUEST_UPDATER, true); }
-void UsageFault_Handler(void) { soul_leave_now(SOUL_REQUEST_UPDATER, true); }
+static void soul_fault(void) {
+  SOUL_DIAG(SOUL_DIAG_FAULT);
+  soul_leave_now(SOUL_REQUEST_UPDATER, true);
+}
+void NMI_Handler(void) { soul_fault(); }
+void HardFault_Handler(void) { soul_fault(); }
+void MemManage_Handler(void) { soul_fault(); }
+void BusFault_Handler(void) { soul_fault(); }
+void UsageFault_Handler(void) { soul_fault(); }
 
 #endif
