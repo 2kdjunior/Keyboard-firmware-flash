@@ -6,6 +6,7 @@
  * test`); this file stores the settings and answers the control app.
  */
 #include "soul.h"
+#include "soul_live.h"
 
 #if defined(SOUL_SETTINGS_OFFSET)
 
@@ -17,6 +18,8 @@
 #include "advanced_keys.h"
 #include "hid.h"
 #include "keycodes.h"
+#include "soul_events.h"
+#include "soul_usb.h"
 
 #include <string.h>
 
@@ -33,6 +36,9 @@ lp_key_t soul_lp_keys[NUM_KEYS];
 bool soul_lp_dirty;
 soul_shadow_t soul_shadow;
 soul_noise_t soul_noise[SOUL_NOISE_KEYS];
+#if SOUL_ECHO_ON
+soul_echo_t soul_echo;
+#endif
 
 #define SOUL_WRITE(field, value, len)                                          \
   wear_leveling_write(SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, field), \
@@ -54,6 +60,108 @@ uint32_t soul_now_us(void) {
   rem %= per_us;
   return us;
 }
+
+__attribute__((weak)) bool soul_usb_high_speed(void) { return false; }
+
+//--------------------------------------------------------------------+
+// STATS (0xB3, 2.10): how fast the main loop goes and how long key reports
+// wait, counted over 1 s windows. A few adds per pass; the times come from
+// the microsecond clock. The host wait is taken when the main loop sees the
+// host took the report (TinyUSB's callback), so it reads up to one pass long.
+//--------------------------------------------------------------------+
+
+#if SOUL_STATS
+// The window being counted
+static struct {
+  uint32_t start_ms;
+  uint32_t passes, frames, columns;
+  uint32_t wait_sum, wait_n, wait_max, missed;
+  uint32_t s2r_sum, s2r_n;
+} st_now;
+// The last whole window, as STATS reports it
+static struct {
+  uint32_t passes, frames;
+  uint16_t columns10, wait_avg, wait_max, missed, s2r_avg;
+} st_out;
+// A key changed in this pass (when its column was read); the change the
+// waiting report carries; when the report went into the endpoint
+static bool st_seen, st_pend, st_loaded;
+static uint32_t st_seen_us, st_pend_us, st_load_us;
+
+static uint16_t st_avg(uint32_t sum, uint32_t n) {
+  if (!n)
+    return 0;
+  const uint32_t v = sum / n;
+  return (uint16_t)(v > 0xFFFF ? 0xFFFF : v);
+}
+
+void soul_stats_pass(void) {
+  st_seen = false;
+  st_now.passes++;
+  const uint32_t now = timer_read();
+  if (now - st_now.start_ms < 1000)
+    return;
+  st_out.passes = st_now.passes;
+  st_out.frames = st_now.frames;
+  const uint32_t c10 = st_now.columns * 10 / st_now.passes;
+  st_out.columns10 = (uint16_t)(c10 > 0xFFFF ? 0xFFFF : c10);
+  st_out.wait_avg = st_avg(st_now.wait_sum, st_now.wait_n);
+  st_out.wait_max =
+      (uint16_t)(st_now.wait_max > 0xFFFF ? 0xFFFF : st_now.wait_max);
+  st_out.missed = (uint16_t)(st_now.missed > 0xFFFF ? 0xFFFF : st_now.missed);
+  st_out.s2r_avg = st_avg(st_now.s2r_sum, st_now.s2r_n);
+  memset(&st_now, 0, sizeof(st_now));
+  st_now.start_ms = now;
+}
+
+void soul_stats_columns(uint32_t n) { st_now.columns += n; }
+
+void soul_stats_frame(void) { st_now.frames++; }
+
+void soul_stats_change(uint32_t us) {
+  if (!st_seen) {
+    st_seen = true;
+    st_seen_us = us;
+  }
+}
+
+void soul_stats_kb_waiting(void) {
+  // The oldest change not yet in a report
+  if (st_seen && !st_pend) {
+    st_pend = true;
+    st_pend_us = st_seen_us;
+  }
+}
+
+// Samples over 65 ms (a suspend, a stalled bus) are counted as 65 ms
+static uint32_t st_cap(uint32_t us) { return us > 0xFFFF ? 0xFFFF : us; }
+
+void soul_stats_kb_loaded(void) {
+  const uint32_t now = soul_now_us();
+  if (st_pend) {
+    st_pend = false;
+    st_now.s2r_sum += st_cap(now - st_pend_us);
+    st_now.s2r_n++;
+  }
+  st_loaded = true;
+  st_load_us = now;
+}
+
+void soul_stats_kb_taken(void) {
+  if (!st_loaded)
+    return;
+  st_loaded = false;
+  const uint32_t wait = st_cap(soul_now_us() - st_load_us);
+  st_now.wait_sum += wait;
+  st_now.wait_n++;
+  if (wait > st_now.wait_max)
+    st_now.wait_max = wait;
+  // Waited past 1.5 poll intervals: the host skipped a poll
+  const uint32_t poll_us = soul_usb_high_speed() ? 125 : 1000;
+  if (wait > poll_us * 3 / 2)
+    st_now.missed++;
+}
+#endif
 
 //--------------------------------------------------------------------+
 // Settings
@@ -166,12 +274,34 @@ static bool soul_is_home(uint32_t key) {
 _Static_assert(SOUL_NEIGHBOURS_KEYS == NUM_KEYS, "soul_neighbours.h is for another board");
 static const soul_nb_t soul_nb_table[NUM_KEYS] = SOUL_NEIGHBOURS;
 static const soul_nb_t *soul_nb = soul_nb_table;
+#if SOUL_ECHO_ON
+// Echo Guard's wider table, worked out at start from the same positions
+static soul_nb_t soul_echo_nb_table[NUM_KEYS];
+static const soul_nb_t *soul_echo_nb;
+static void soul_load_neighbours(void) {
+  static const uint8_t pos[NUM_KEYS][3] = SOUL_KEY_POS_QUARTERS;
+  memset(soul_echo_nb_table, SOUL_NB_NONE, sizeof(soul_echo_nb_table));
+  soul_echo_nb = soul_nb_build_reach(soul_echo_nb_table, NUM_KEYS, &pos[0][0],
+                                     &pos[0][1], &pos[0][2], 3,
+                                     SOUL_ECHO_REACH)
+                     ? soul_echo_nb_table
+                     : NULL;
+}
+#else
 static void soul_load_neighbours(void) {}
+#endif
 #elif defined(SOUL_BOARD_BLOCK) || defined(SOUL_AT32_UNIVERSAL)
 static soul_nb_t soul_nb_table[NUM_KEYS];
 static const soul_nb_t *soul_nb;
+#if SOUL_ECHO_ON
+static soul_nb_t soul_echo_nb_table[NUM_KEYS];
+static const soul_nb_t *soul_echo_nb;
+#endif
 static void soul_load_neighbours(void) {
   soul_nb = NULL;
+#if SOUL_ECHO_ON
+  soul_echo_nb = NULL;
+#endif
 #if defined(SOUL_AT32_UNIVERSAL)
   const sa_block_t *b = sa_block();
   if (!b)
@@ -203,9 +333,18 @@ static void soul_load_neighbours(void) {
   memset(soul_nb_table, SOUL_NB_NONE, sizeof(soul_nb_table));
   if (soul_nb_build(soul_nb_table, n, x4, w4, row, 3))
     soul_nb = soul_nb_table;
+#if SOUL_ECHO_ON
+  memset(soul_echo_nb_table, SOUL_NB_NONE, sizeof(soul_echo_nb_table));
+  if (soul_nb_build_reach(soul_echo_nb_table, n, x4, w4, row, 3,
+                          SOUL_ECHO_REACH))
+    soul_echo_nb = soul_echo_nb_table;
+#endif
 }
 #else
 static const soul_nb_t *const soul_nb = NULL;
+#if SOUL_ECHO_ON
+static const soul_nb_t *const soul_echo_nb = NULL;
+#endif
 static void soul_load_neighbours(void) {}
 #endif
 
@@ -215,12 +354,9 @@ static void soul_load_neighbours(void) {}
 void soul_wiring_loaded(void) { soul_load_neighbours(); }
 #endif
 
-// Never between the two keys of a Key Print pair, a SOCD pair (Null Bind on
-// layer 0 of the current profile) or two movement keys: those are pressed
-// together on purpose
-static bool soul_shadow_exempt(uint8_t a, uint8_t b) {
-  if (soul_is_move(a) && soul_is_move(b))
-    return true;
+// The two keys of a Key Print pair or a SOCD pair (Null Bind on layer 0 of
+// the current profile): pressed against each other on purpose
+static bool soul_pair_exempt(uint8_t a, uint8_t b) {
   for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++) {
     const uint8_t *pr = soul_settings->pairs[p];
     if ((pr[0] == a && pr[1] == b) || (pr[0] == b && pr[1] == a))
@@ -236,13 +372,63 @@ static bool soul_shadow_exempt(uint8_t a, uint8_t b) {
   return false;
 }
 
+// The neighbour shadow: never between a pair or two movement keys (those are
+// pressed together on purpose)
+static bool soul_shadow_exempt(uint8_t a, uint8_t b) {
+  return (soul_is_move(a) && soul_is_move(b)) || soul_pair_exempt(a, b);
+}
+
 static bool soul_shadow_profile_on(void) {
   return soul_settings->shadow[eeconfig->current_profile] == 1;
 }
 
+#if SOUL_ECHO_ON
+// Echo Guard on in the current profile (and this build knows where its keys
+// are)
+static bool soul_echo_profile_on(void) {
+  return soul_echo_nb &&
+         !((soul_settings->echo_off >> eeconfig->current_profile) & 1u);
+}
+
+uint8_t soul_echo_min(uint32_t key, uint8_t firm, bool pressed,
+                      uint32_t now_us) {
+  if (!soul_echo_profile_on())
+    return 0;
+  return soul_echo_need(&soul_echo, &soul_shadow, soul_echo_nb, NUM_KEYS,
+                        soul_pair_exempt, key, firm, pressed, now_us);
+}
+
+// The last key that fired while Echo Guard was watching it, for the
+// misclick key
+static struct {
+  uint8_t key; // 255 = none
+  uint32_t us;
+} soul_echo_last = {255, 0};
+#endif
+
+// Per-key idle noise is sampled on about one scan in SOUL_NOISE_EVERY (a
+// power of 2), a quarter of the keys each frame, which quarter picked at
+// random so a wobble in step with the scan is still seen (2.10: it was 84
+// instructions per key in every frame). Strokes and the deepest movement
+// are followed in every scan.
+#if !defined(SOUL_NOISE_EVERY)
+#define SOUL_NOISE_EVERY 4
+#endif
+_Static_assert((SOUL_NOISE_EVERY & (SOUL_NOISE_EVERY - 1)) == 0,
+               "SOUL_NOISE_EVERY: a power of 2");
+static uint32_t soul_noise_rng = 0x9E3779B9u;
+static uint32_t soul_noise_phase;
+
 void soul_scan_begin(uint32_t now_us) {
   soul_shadow_begin(&soul_shadow, soul_shadow_profile_on() ? soul_nb : NULL,
                     NUM_KEYS, soul_shadow_exempt, now_us);
+  uint32_t x = soul_noise_rng;
+  x ^= x << 13;
+  x ^= x >> 17;
+  x ^= x << 5;
+  soul_noise_rng = x;
+  soul_noise_phase = x >> 28;
+  soul_ev_scan_begin(now_us);
 }
 
 // The last two early fires (Intent Trigger, Ultra Click, Lowest point), for
@@ -253,6 +439,14 @@ static struct {
   bool lowest;   // fired in Lowest point mode
   uint32_t us;
 } soul_early[2] = {{255, false, 0}, {255, false, 0}};
+#if SOUL_EVENTS
+// The last first press of any key (2.11, Proof Recorder): a misclick on a
+// firm-point fire is marked in the event log (nothing learns from it)
+static struct {
+  uint8_t key; // 255 = none
+  uint32_t us;
+} soul_fire_last = {255, 0};
+#endif
 // Keys the shadow is holding back now (to count strokes, not scans)
 static uint8_t soul_held_bits[(NUM_KEYS + 7) / 8];
 
@@ -263,10 +457,41 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   soul_shadow_note(&soul_shadow, key, raw,
                    intent ? st->speed.last : SOUL_SPEED_UNKNOWN);
   if (SOUL_NOISE_MEASURED(key))
-    soul_noise_feed(&soul_noise[key], adc, raw, pressed, now_us);
+    soul_noise_feed_ex(&soul_noise[key], adc, raw, pressed, now_us,
+                       ((key + soul_noise_phase) & (SOUL_NOISE_EVERY - 1)) == 0);
+  if (soul_lp_keys[key].near) {
+    // Lowest point mode: a stroke ended without firing though it may have
+    // been meant (the missed-it key's pick)
+    soul_lp_keys[key].near = false;
+    soul_live_near((uint8_t)key, now_us);
+  }
+  // The event log (2.10): why each stroke ended
+  soul_ev_key(key, raw, pressed, was_pressed, intent, now_us);
+#if SOUL_ECHO_ON
+  // Echo Guard (2.11): this key's strikes, for its neighbours' next scan,
+  // and what it did to this key (the speed the shadow just kept: Intent
+  // Trigger's own, or the change since the last scan)
+  soul_echo_note(&soul_echo, key, raw, soul_shadow.v[key], now_us);
+  {
+    const bool fired = pressed && !was_pressed;
+    const bool active = intent && st->echo_min > 0;
+    soul_echo_after(&soul_echo, key, fired, active, intent && st->echo_held,
+                    raw, now_us);
+    if (fired && active) {
+      soul_echo_last.key = (uint8_t)key;
+      soul_echo_last.us = now_us;
+    }
+  }
+#endif
+#if SOUL_EVENTS
+  if (pressed && !was_pressed) {
+    soul_fire_last.key = (uint8_t)key;
+    soul_fire_last.us = now_us;
+  }
+#endif
   if (!intent)
     return;
-  if (pressed && !was_pressed && st->by_intent) {
+  if (pressed && !was_pressed && soul_early_fire(st)) {
     soul_early[1] = soul_early[0];
     soul_early[0].key = (uint8_t)key;
     soul_early[0].lowest = soul_lowest_on();
@@ -290,14 +515,66 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
   *kind = 0;
   *value = 0;
   bool lowest = soul_lowest_on();
+#if SOUL_ECHO_ON
+  if (key == 255) {
+    // Echo Guard (2.11): the last key fired while a neighbour's strike was
+    // fresh, if no key fired early after it: its echo depth a step deeper
+    const uint32_t now = soul_now_us();
+    const uint8_t ek = soul_echo_last.key;
+    const bool newer = (soul_early[0].key >= NUM_KEYS ||
+                        now - soul_early[0].us > SOUL_MISCLICK_US ||
+                        now - soul_echo_last.us <= now - soul_early[0].us)
+#if SOUL_EVENTS
+                       // and no other key fired after it
+                       && (soul_fire_last.key >= NUM_KEYS ||
+                           now - soul_echo_last.us <= now - soul_fire_last.us)
+#endif
+        ;
+    if (ek < NUM_KEYS && ek != except &&
+        now - soul_echo_last.us <= SOUL_MISCLICK_US && newer) {
+      soul_echo_last.key = 255; // marked once
+#if SOUL_EVENTS
+      if (soul_fire_last.key == ek)
+        soul_fire_last.key = 255;
+#endif
+      if (soul_lp_frozen())
+        return 255;
+      if (soul_echo_misclick(&soul_echo, ek)) {
+        soul_live_changed(ek, 1);
+        *kind = 3;
+        *value = soul_echo_depth(&soul_echo, ek);
+        soul_ev_mark(ek, *kind, *value);
+        return ek;
+      }
+    }
+  }
+#endif
   if (key == 255) {
     const uint32_t now = soul_now_us();
+    uint32_t early_age = UINT32_MAX;
     for (uint32_t i = 0; i < 2 && key == 255; i++)
       if (soul_early[i].key < NUM_KEYS && soul_early[i].key != except &&
           now - soul_early[i].us <= SOUL_MISCLICK_US) {
         key = soul_early[i].key;
         lowest = soul_early[i].lowest;
+        early_age = now - soul_early[i].us;
       }
+#if SOUL_EVENTS
+    // Proof Recorder (2.11): a key fired after that (at its firm point, or
+    // a key without Intent Trigger): only marked in the event log, so the
+    // trial rule can be judged on it; nothing learns from it (speed did not
+    // make a firm-point press)
+    const uint8_t fk = soul_fire_last.key;
+    if (fk < NUM_KEYS && fk != except &&
+        now - soul_fire_last.us <= SOUL_MISCLICK_US &&
+        now - soul_fire_last.us < early_age) {
+      soul_fire_last.key = 255; // marked once
+      *kind = 4;
+      soul_ev_mark(fk, *kind, 0);
+      return fk;
+    }
+#endif
+    (void)early_age; // (builds without the event log)
     if (key == 255)
       return 255;
   }
@@ -307,12 +584,21 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
   for (uint32_t i = 0; i < 2; i++)
     if (soul_early[i].key == key)
       soul_early[i].key = 255;
+#if SOUL_EVENTS
+  if (soul_fire_last.key == key)
+    soul_fire_last.key = 255;
+#endif
+  // Not while learning is locked or in Tournament mode (2.10; the key's own
+  // Intent speed too since round 3, SYNTHESIS-FIXES #8)
+  if (soul_lp_frozen())
+    return 255;
   const soul_key_t *k = SOUL_KEY(key);
   if (lowest || !soul_intent_on(k)) {
     // Lowest point mode: one step up the speed ladder (saved with what it
     // learns)
     if (lp_mark_misclick(&soul_lp_keys[key], &soul_lp_learned[key]))
       soul_lp_dirty = true;
+    soul_live_changed(key, 1); // the marked key flashes red
     *kind = 1;
     *value = soul_lp_learned[key].speed;
   } else {
@@ -322,9 +608,11 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
       nk.it_speed++;
     if (memcmp(&nk, k, sizeof(nk)) != 0)
       SOUL_WRITE(keys[eeconfig->current_profile][key], &nk, sizeof(nk));
+    soul_live_changed(key, 1);
     *kind = 2;
     *value = SOUL_KEY(key)->it_speed;
   }
+  soul_ev_mark(key, *kind, *value);
   return key;
 }
 
@@ -379,6 +667,19 @@ static bool soul_shadow_defaults(void) {
 // Room in the settings log for a whole reset or update in one transaction
 #define SOUL_TX_BYTES (sizeof(soul_settings_t) + 256)
 
+// Version 5 fields: learning on and untrimmed, no Tournament profile, full
+// speed USB
+static bool soul_v5_defaults(void) {
+  // learn, tourn_profiles, usb_speed and reserved5 sit together: all 0
+  static const uint8_t zero[sizeof(soul_settings_t) -
+                            offsetof(soul_settings_t, learn)];
+  _Static_assert(offsetof(soul_settings_t, reserved5) +
+                         sizeof(((soul_settings_t *)0)->reserved5) ==
+                     sizeof(soul_settings_t),
+                 "reserved5 is the last field");
+  return SOUL_WRITE(learn, zero, sizeof(zero));
+}
+
 bool soul_reset(void) {
   static const soul_key_t def = SOUL_KEY_DEFAULT;
   bool ok = true;
@@ -394,6 +695,7 @@ bool soul_reset(void) {
   const uint8_t off = 0;
   ok &= SOUL_WRITE(tournament, &off, 1);
   ok &= soul_shadow_defaults();
+  ok &= soul_v5_defaults();
   const uint16_t size = sizeof(soul_settings_t);
   const uint16_t version = SOUL_SETTINGS_VERSION;
   const uint32_t magic = SOUL_MAGIC;
@@ -429,6 +731,13 @@ bool soul_profile_copy(uint8_t from, uint8_t to) {
   ok &= SOUL_WRITE(multi[to], soul_settings->multi[from],
                    sizeof(soul_settings->multi[from]));
   ok &= SOUL_WRITE(shadow[to], &soul_settings->shadow[from], 1);
+  ok &= SOUL_WRITE(learn[to], &soul_settings->learn[from], 1);
+#if SOUL_TOURN_PROFILES
+  // Tournament mode in that profile (2.10)
+  const uint8_t tp = (uint8_t)((soul_settings->tourn_profiles & ~(1u << to)) |
+                               ((soul_settings->tourn_profiles >> from & 1u) << to));
+  ok &= SOUL_WRITE(tourn_profiles, &tp, 1);
+#endif
   return ok;
 }
 
@@ -449,6 +758,11 @@ bool soul_profile_reset(uint8_t profile) {
   ok &= SOUL_WRITE(multi[profile], none, sizeof(none));
   const uint8_t on = 1;
   ok &= SOUL_WRITE(shadow[profile], &on, 1);
+  ok &= SOUL_WRITE(learn[profile], &off, 1);
+#if SOUL_TOURN_PROFILES
+  const uint8_t tp = (uint8_t)(soul_settings->tourn_profiles & ~(1u << profile));
+  ok &= SOUL_WRITE(tourn_profiles, &tp, 1);
+#endif
   return ok;
 }
 
@@ -517,12 +831,55 @@ static void soul_repair(void) {
                           : soul_settings->tournament & SOUL_TOURNAMENT_FLAGS;
     SOUL_WRITE(tournament, &v, 1);
   }
+  if (soul_settings->echo_off & (uint8_t)~((1u << NUM_PROFILES) - 1)) {
+    // Echo Guard: bits for profiles this board does not have cleared (an
+    // erased byte, 0xFF, was never written: on everywhere, the default)
+    const uint8_t v = soul_settings->echo_off == 0xFF
+                          ? 0
+                          : soul_settings->echo_off &
+                                (uint8_t)((1u << NUM_PROFILES) - 1);
+    SOUL_WRITE(echo_off, &v, 1);
+  }
+  if (soul_settings->floor_on & (uint8_t)~((1u << NUM_PROFILES) - 1)) {
+    // Depth floor: off where never written (0xFF), only real profiles
+    const uint8_t v = soul_settings->floor_on == 0xFF
+                          ? 0
+                          : soul_settings->floor_on &
+                                (uint8_t)((1u << NUM_PROFILES) - 1);
+    SOUL_WRITE(floor_on, &v, 1);
+  }
+  if (soul_settings->floor_units > 128) {
+    const uint8_t v = 0;
+    SOUL_WRITE(floor_units, &v, 1);
+  }
   for (uint32_t p = 0; p < NUM_PROFILES; p++)
     if (soul_settings->shadow[p] > 1) {
       // Not a value this firmware writes: back to the default (on)
       const uint8_t on = 1;
       SOUL_WRITE(shadow[p], &on, 1);
     }
+
+#if !defined(SOUL_LEAN)
+  for (uint32_t p = 0; p < NUM_PROFILES; p++) {
+    // Unknown bits (2, 3) or a trim outside -4..+4: learning on, no trim
+    const uint8_t v = soul_settings->learn[p];
+    const int8_t trim = (int8_t)(v & 0xF0) >> 4;
+    if ((v & 0x0E) || trim < -4 || trim > 4) {
+      const uint8_t off = 0;
+      SOUL_WRITE(learn[p], &off, 1);
+    }
+  }
+  if (soul_settings->tourn_profiles & (uint8_t)~((1u << NUM_PROFILES) - 1)) {
+    const uint8_t v =
+        soul_settings->tourn_profiles & (uint8_t)((1u << NUM_PROFILES) - 1);
+    SOUL_WRITE(tourn_profiles, &v, 1);
+  }
+  if (soul_settings->usb_speed > 1) {
+    const uint8_t off = 0;
+    SOUL_WRITE(usb_speed, &off, 1);
+  }
+
+#endif
 
   uint8_t pairs[SOUL_NUM_PAIRS][2];
   memcpy(pairs, soul_settings->pairs, sizeof(pairs));
@@ -574,14 +931,16 @@ static void soul_repair(void) {
 #define SOUL_V1_SIZE offsetof(soul_settings_t, lowest)
 #define SOUL_V2_SIZE offsetof(soul_settings_t, tournament)
 #define SOUL_V3_SIZE offsetof(soul_settings_t, shadow)
+#define SOUL_V4_SIZE offsetof(soul_settings_t, learn)
 
 /**
  * @brief Update settings from an older firmware, keeping everything
  *
  * Version 1 (2.05 and older): Lowest point mode, Quick Stop, Multi-tap and
  * the learned values added (off / defaults). Version 2 (2.06): Tournament
- * mode added (off). Version 2 or 3 (2.07): the learned speed limits become
- * steps on the speed ladder (the step with the same limit). Every version:
+ * mode added (off). Version 2 or 3 (2.06, 2.07): the learned speed limits
+ * become steps on the speed ladder (the step with the same limit); version 4
+ * has the steps already. Every version:
  * neighbour shadow added, on in every profile.
  *
  * All in one transaction: a power loss part way leaves the old settings as
@@ -603,12 +962,17 @@ static bool soul_migrate(void) {
     from = 2;
   else if (version == 3 && size == SOUL_V3_SIZE)
     from = 3;
+  else if (version == 4 && size == SOUL_V4_SIZE)
+    from = 4;
   if (!from)
     return false;
   const bool tx = wear_leveling_begin(SOUL_TX_BYTES);
   if (from == 1) {
     soul_lp_defaults();
-  } else {
+  } else if (from <= 3) {
+    // Versions 2 and 3 saved speed limits; version 4 (2.08, 2.09) saves the
+    // steps already (round 3, SYNTHESIS-FIXES #6: converting them again
+    // loosened every learned key)
     for (uint32_t i = 0; i < NUM_KEYS; i++) {
       lp_learned_t l = soul_settings->learned[i];
       if (l.speed == 0xFF && l.firm == 0xFF)
@@ -621,7 +985,9 @@ static bool soul_migrate(void) {
     const uint8_t off = 0;
     SOUL_WRITE(tournament, &off, 1);
   }
-  soul_shadow_defaults();
+  if (from <= 3)
+    soul_shadow_defaults();
+  soul_v5_defaults();
   const uint16_t new_size = sizeof(soul_settings_t);
   const uint16_t new_version = SOUL_SETTINGS_VERSION;
   // (Without a transaction: version last, so a cut-short update is redone)
@@ -646,8 +1012,12 @@ void soul_init(void) {
   soul_lp_load();
   soul_load_neighbours();
   memset(&soul_shadow, 0, sizeof(soul_shadow));
+#if SOUL_ECHO_ON
+  soul_echo_reset(&soul_echo);
+#endif
   for (uint32_t i = 0; i < SOUL_NOISE_KEYS; i++)
     soul_noise_reset(&soul_noise[i]);
+  soul_live_init();
 }
 
 //--------------------------------------------------------------------+
@@ -665,14 +1035,48 @@ bool soul_lowest_on(void) {
 // mode stay: each still turns one key's own movement into its own press.
 //--------------------------------------------------------------------+
 
+// On by the switch, or because the current profile is marked for it (2.10:
+// a profile key or the game watcher switching to that profile turns it on,
+// leaving it gives the switch back its say)
 bool soul_tournament_on(void) {
+#if SOUL_TOURN_PROFILES
+  return (soul_settings->tournament & SOUL_TOURNAMENT_ON) ||
+         (soul_settings->tourn_profiles >> eeconfig->current_profile & 1u);
+#else
   return soul_settings->tournament & SOUL_TOURNAMENT_ON;
+#endif
 }
 
 bool soul_tournament_keeps_socd(void) {
+#if SOUL_TOURN_PROFILES
+  return (soul_settings->tournament & SOUL_TOURNAMENT_KEEP_SOCD) &&
+         soul_tournament_on();
+#else
   return (soul_settings->tournament & SOUL_TOURNAMENT_FLAGS) ==
          SOUL_TOURNAMENT_FLAGS;
+#endif
 }
+
+#if SOUL_TOURN_PROFILES
+uint8_t soul_tournament_profiles(void) {
+  return soul_settings->tourn_profiles & (uint8_t)((1u << NUM_PROFILES) - 1);
+}
+
+bool soul_tournament_set_profiles(uint8_t bits) {
+  if (bits & (uint8_t)~((1u << NUM_PROFILES) - 1))
+    return false;
+  if (soul_settings->tourn_profiles == bits)
+    return true;
+  const bool was = soul_tournament_on();
+  if (!SOUL_WRITE(tourn_profiles, &bits, 1))
+    return false;
+  // On or off now in the current profile: let go of everything, as the
+  // switch does
+  if (soul_tournament_on() != was)
+    layout_release_all();
+  return true;
+}
+#endif
 
 uint8_t soul_tournament_flags(void) {
   return soul_settings->tournament & SOUL_TOURNAMENT_FLAGS;
@@ -701,13 +1105,53 @@ bool soul_tournament_set(bool on) {
 #define LP_SAVE_IDLE_US 3000000u
 #define LP_SAVE_EVERY_US 120000000u
 
-static bool soul_lp_save(void) {
+// The automatic save writes at most this many keys per scan (2.10: all 68 at
+// once held the scan up for 2-3 ms)
+#define LP_SAVE_KEYS_PER_FRAME 4
+_Static_assert(NUM_KEYS < 255, "the save counts keys in a byte");
+
+/**
+ * @brief Save what Lowest point mode learned for keys `*next` onwards
+ *
+ * @param next The next key to look at; moved on past what was written
+ * @param most Keys to write at most
+ *
+ * @return Whether every write went well
+ */
+#if !defined(SOUL_LEAN)
+static bool soul_lp_save_from(uint8_t *next, uint32_t most) {
+  bool ok = true;
+  for (uint32_t n = 0; *next < NUM_KEYS && n < most; (*next)++) {
+    const uint32_t i = *next;
+    if (memcmp(&soul_lp_learned[i], &soul_settings->learned[i],
+               sizeof(lp_learned_t)) != 0) {
+      ok &= SOUL_WRITE(learned[i], &soul_lp_learned[i], sizeof(lp_learned_t));
+      n++;
+    }
+  }
+  return ok;
+}
+#endif
+
+bool soul_lp_save(void) {
+#if defined(SOUL_LEAN)
   bool ok = true;
   for (uint32_t i = 0; i < NUM_KEYS; i++)
     if (memcmp(&soul_lp_learned[i], &soul_settings->learned[i],
                sizeof(lp_learned_t)) != 0)
       ok &= SOUL_WRITE(learned[i], &soul_lp_learned[i], sizeof(lp_learned_t));
   return ok;
+#else
+  uint8_t next = 0;
+  return soul_lp_save_from(&next, NUM_KEYS);
+#endif
+}
+
+void soul_lp_reset(uint8_t key) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    if (key == 255 || key == i)
+      lp_reset_key_as(&soul_lp_keys[i], &soul_lp_learned[i], !soul_is_home(i));
+  soul_lp_dirty = true;
 }
 
 void soul_lp_task(uint32_t now_us, bool active) {
@@ -715,6 +1159,10 @@ void soul_lp_task(uint32_t now_us, bool active) {
   // Latched once each wait is over, so a long wait cannot look short again
   // when the 32-bit microsecond clock wraps (every 71.6 min)
   static bool idle, may_save = true;
+#if !defined(SOUL_LEAN)
+  // The automatic save under way: the next key to save (NUM_KEYS = none)
+  static uint8_t save_next = NUM_KEYS;
+#endif
   // Called every scan: also keeps Key Print's recording time
   kp_tick(&soul_kp, now_us);
   if (!may_save && now_us - last_save_us >= LP_SAVE_EVERY_US)
@@ -727,12 +1175,25 @@ void soul_lp_task(uint32_t now_us, bool active) {
   }
   if (!idle && now_us - last_active_us >= LP_SAVE_IDLE_US)
     idle = true;
+#if !defined(SOUL_LEAN)
+  if (save_next < NUM_KEYS) {
+    // A few keys per scan (and none while playing: it waits)
+    soul_lp_save_from(&save_next, LP_SAVE_KEYS_PER_FRAME);
+    return;
+  }
+#endif
   if (!soul_lp_dirty || !idle || !may_save)
     return;
   may_save = false;
   last_save_us = now_us;
   soul_lp_dirty = false;
+#if defined(SOUL_LEAN)
+  // (a build short of flash: every key at once)
   soul_lp_save();
+#else
+  save_next = 0;
+  soul_lp_save_from(&save_next, LP_SAVE_KEYS_PER_FRAME);
+#endif
 }
 //--------------------------------------------------------------------+
 // Quick Stop: let go of one key of a pair (A of A/D) after holding it, with
@@ -931,12 +1392,42 @@ bool soul_layout_reset(void) {
   return changed;
 }
 
+// A profile switch from the program (0xB0) that came while a key was down:
+// done once every key is up, or after SOUL_PENDING_MS (255 = none). A game
+// watcher switching on alt-tab then never drops the W you hold (2.10).
+#if SOUL_TOURN_PROFILES
+#define SOUL_PENDING_MS 2000u
+static uint8_t soul_pending_profile = 255;
+static uint32_t soul_pending_since;
+
+static bool soul_any_key_down(void) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    if (key_matrix[i].is_pressed)
+      return true;
+  return false;
+}
+
+static bool soul_pending_task(void) {
+  if (soul_pending_profile == 255 ||
+      (soul_any_key_down() &&
+       timer_elapsed(soul_pending_since) < SOUL_PENDING_MS))
+    return false;
+  const uint8_t p = soul_pending_profile;
+  soul_pending_profile = 255;
+  layout_select_profile(p);
+  return true;
+}
+#else
+#define soul_pending_task() false
+#endif
+
 bool soul_layout_task(void) {
+  const bool switched = soul_pending_task();
   if (soul_tournament_on())
-    return soul_layout_reset();
+    return soul_layout_reset() || switched;
   bool changed = soul_qstop_task();
   changed |= soul_multi_task();
-  return changed;
+  return changed || switched;
 }
 
 //--------------------------------------------------------------------+
@@ -969,10 +1460,19 @@ enum {
   SOUL_CMD_NOISE,      // 0xD6 (2.08)
   SOUL_CMD_MISCLICK = 0xB1, // (2.08)
   SOUL_CMD_SHADOW = 0xB2,   // (2.08)
+  SOUL_CMD_STATS = 0xB3,    // (2.10)
+  SOUL_CMD_LEARN = 0xB5,    // (2.10, src/soul_live.c)
+  SOUL_CMD_EVENTS = 0xB4,   // (2.10)
+  SOUL_CMD_SNAPSHOT = 0xB6, // (2.10)
+  SOUL_CMD_ECHO = 0xB8,     // (2.11)
+  SOUL_CMD_PROOF = 0xB9,    // (2.11, src/soul_events.c)
 };
 
 // Switch the active profile (2.08; used by the app's game watcher)
 #define SOUL_CMD_SET_PROFILE 0xB0
+// USB speed: full speed (1000 Hz) or the high-speed PHY (8000 Hz) on boards
+// that have one (2.10, include/soul_usb.h)
+#define SOUL_CMD_USB_SPEED 0xB7
 #define NOISE_PER_PACKET 7
 
 #define UNFIRED_PER_PACKET 15
@@ -991,6 +1491,13 @@ static void put16(uint8_t *p, uint32_t v) {
   p[0] = (uint8_t)v;
   p[1] = (uint8_t)(v >> 8);
 }
+
+#if SOUL_ECHO_ON
+static void put32(uint8_t *p, uint32_t v) {
+  put16(p, v & 0xFFFFu);
+  put16(p + 2, v >> 16);
+}
+#endif
 
 //--------------------------------------------------------------------+
 // SOCD = libhmk Null Bind on the base layer
@@ -1184,8 +1691,13 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[23] = soul_tournament_flags();
     // [24] 1 = firmware 2.08 or newer: neighbour shadow (0xB2), misclick key
     // and 0xB1, per-key noise (0xD6), the speed ladder in 0xCF; 2 = 2.09 or
-    // newer (the hold guard)
-    out[24] = 2;
+    // newer (the hold guard); 3 = 2.10 or newer (live learning 0xB5, STATS
+    // 0xB3, events 0xB4/0xB6, Tournament per profile, USB speed 0xB7: each
+    // still refused on a build without it); 4 = 2.11 or newer (Echo Guard
+    // 0xB8, refused on a build without it: see [27]); 5 = 2.12 or newer
+    // (counter-strafe fields in PAIRS, Auto optimise that keeps the Intent
+    // speed at the default or stricter)
+    out[24] = 5;
 #if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_UNIVERSAL)
     // [25] a fixed board behind a maker's updater: which one
     // (include/soul_vendor.h: 3 = NuPhy); LEAVE 0xD7 takes it back there.
@@ -1197,17 +1709,114 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[26] = soul_nuphy_armed() ? 1 : 0;
 #endif
 #endif
+    // [27] 1 = Echo Guard in this build (2.11)
+    out[27] = SOUL_ECHO_ON;
+    // [28] 1 = the Proof Recorder (0xB9, the trial bit in 0xB4 events) and
+    // the depth floor in this build (2.11; builds with the event log)
+    out[28] = SOUL_EVENTS ? 1 : 0;
     return true;
   }
+#if SOUL_ECHO_ON
+  case SOUL_CMD_ECHO: {
+    // in [1] profile [2] 0 get / 1 set / 2 forget what the misclick and
+    // missed-it keys taught it [3] (set) 0 off / 1 on; out [1] bit per
+    // profile where it is on [2..5] strokes held back since power-up [6..9]
+    // of those, pressed on through the echo depth [10..11] held back and
+    // pressed again soon [12] 1 = this build knows its key positions (0 = it
+    // never acts) [13] default echo depth (travel units) [14] keys whose
+    // depth was changed [15] window (ms) [16] the lag (ms)
+    const uint8_t profile = in[1];
+    if (profile >= NUM_PROFILES || in[2] > 2 || (in[2] == 1 && in[3] > 1))
+      return false;
+    if (in[2] == 1) {
+      const uint8_t bit = (uint8_t)(1u << profile);
+      const uint8_t v = in[3] ? (uint8_t)(soul_settings->echo_off & ~bit)
+                              : (uint8_t)(soul_settings->echo_off | bit);
+      if (v != soul_settings->echo_off && !SOUL_WRITE(echo_off, &v, 1))
+        return false;
+    } else if (in[2] == 2) {
+      memset(soul_echo.depth, 0, sizeof(soul_echo.depth));
+    }
+    out[1] = (uint8_t)(~soul_settings->echo_off & ((1u << NUM_PROFILES) - 1));
+    put32(&out[2], soul_echo.caught);
+    put32(&out[6], soul_echo.passed);
+    put16(&out[10], soul_echo.retries);
+    out[12] = soul_echo_nb != NULL;
+    out[13] = (uint8_t)SOUL_ECHO_DEPTH;
+    uint8_t changed = 0;
+    for (uint32_t i = 0; i < NUM_KEYS; i++)
+      changed += soul_echo.depth[i] != 0 && soul_echo.depth[i] != SOUL_ECHO_DEPTH;
+    out[14] = changed;
+    out[15] = (uint8_t)(SOUL_ECHO_US / 1000u);
+    out[16] = (uint8_t)(SOUL_ECHO_LAG_US / 1000u);
+    return true;
+  }
+#endif
+#if SOUL_STATS
+  case SOUL_CMD_STATS: {
+    // Read only; the last whole 1 s window (all 0 until the first one ends;
+    // refused on a build without the counters).
+    // out [1..4] main-loop passes per second [5..8] full matrix scans per
+    // second [9..10] columns worked on per pass, average x10 [11..12] host
+    // wait, average us (key report in the endpoint until the host took it)
+    // [13..14] host wait, most us [15..16] reports that waited more than 1.5
+    // poll intervals [17..18] scan to report, average us (the column read
+    // that saw a change until its report went in the endpoint) [19] 1 =
+    // high-speed USB. Little-endian.
+    memcpy(&out[1], &st_out.passes, 4);
+    memcpy(&out[5], &st_out.frames, 4);
+    put16(&out[9], st_out.columns10);
+    put16(&out[11], st_out.wait_avg);
+    put16(&out[13], st_out.wait_max);
+    put16(&out[15], st_out.missed);
+    put16(&out[17], st_out.s2r_avg);
+    out[19] = soul_usb_high_speed() ? 1 : 0;
+    // [20..21] times the key scan stopped and was started again since
+    // power-up (2.10; 0 on boards without the check)
+#if defined(ANALOG_HAS_HEALTH)
+    put16(&out[20], (uint16_t)M_MIN(analog_fault_count(), 0xFFFFu));
+#endif
+    return true;
+  }
+#endif
   case SOUL_CMD_MISCLICK: {
     // in [1] key, or 255 = the last key that fired early in the last 2 s;
     // out [1] key changed (255 = none) [2] what: 0 nothing, 1 Lowest point
-    // step, 2 the key's own Intent speed limit [3] its new value
+    // step, 2 the key's own Intent speed limit, 3 Echo Guard depth (2.11),
+    // 4 marked in the event log only (a firm-point fire, 2.11) [3] its new
+    // value
     if (in[1] != 255 && in[1] >= NUM_KEYS)
       return false;
     out[1] = soul_misclick(in[1], 255, &out[2], &out[3]);
     return true;
   }
+  case SOUL_CMD_LEARN:
+    return soul_live_command(in, out);
+#if SOUL_EVENTS
+  case SOUL_CMD_EVENTS:
+  case SOUL_CMD_SNAPSHOT:
+    // The event log and the traces of early fires (2.10, soul_events.c)
+    return soul_ev_command(in, out);
+  case SOUL_CMD_PROOF: {
+    // The Proof Recorder's counts and trial floor (2.11, soul_events.c).
+    // Op 3 here: the depth floor switch, in [2] profile [3] 0 off / 1 on [4]
+    // units (0 = SOUL_TRIAL_FLOOR, at most 128); saved; replies as op 0
+    if (in[1] != 3)
+      return soul_proof_command(in, out);
+    if (in[2] >= NUM_PROFILES || in[3] > 1 || in[4] > 128)
+      return false;
+    const uint8_t bit = (uint8_t)(1u << in[2]);
+    const uint8_t on = in[3] ? (uint8_t)(soul_settings->floor_on | bit)
+                             : (uint8_t)(soul_settings->floor_on & ~bit);
+    if (on != soul_settings->floor_on && !SOUL_WRITE(floor_on, &on, 1))
+      return false;
+    if (in[3] && in[4] != soul_settings->floor_units &&
+        !SOUL_WRITE(floor_units, &in[4], 1))
+      return false;
+    static const uint8_t get[2] = {SOUL_CMD_PROOF, 0};
+    return soul_proof_command(get, out);
+  }
+#endif
   case SOUL_CMD_SHADOW: {
     // in [1] profile [2] 0 get / 1 set [3] 0 off / 1 on; out [1] bit per
     // profile where it is on [2..3] early fires held back since power-up
@@ -1234,6 +1843,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     if (in[1] == 1) {
       for (uint32_t i = 0; i < SOUL_NOISE_KEYS; i++)
         soul_noise_reset(&soul_noise[i]);
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+      // "Check my keys" starts with this: its press step then sets every
+      // key's bottom, also lower than before (2.10)
+      matrix_bottom_capture_start();
+#endif
       out[1] = 0;
       return true;
     }
@@ -1257,19 +1871,51 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   case SOUL_CMD_TOURNAMENT: {
     // in [1] 0 = read, 1 = set to [2]: flags, bit 0 on, bit 1 SOCD stays on
     // while on (2.08; other bits refused); out [1] the flags
+    // (2.10) in [1] 2 = read, 3 = set to [2]: the profiles that turn it on
+    // (bit per profile); out [1] those bits
+    // (2.10, every operation) out [2] 1 = on now (the switch or the
+    // profile) [3] the other value (0/1: the profile bits; 2/3: the flags)
+#if SOUL_TOURN_PROFILES
+    if (in[1] > 3)
+      return false;
+    if (in[1] == 1 && !soul_tournament_set_flags(in[2]))
+      return false;
+    if (in[1] == 3 && !soul_tournament_set_profiles(in[2]))
+      return false;
+    out[1] = in[1] < 2 ? soul_tournament_flags() : soul_tournament_profiles();
+    out[2] = soul_tournament_on();
+    out[3] = in[1] < 2 ? soul_tournament_profiles() : soul_tournament_flags();
+#else
     if (in[1] > 1)
       return false;
     if (in[1] == 1 && !soul_tournament_set_flags(in[2]))
       return false;
     out[1] = soul_tournament_flags();
+#endif
     return true;
   }
   case SOUL_CMD_SET_PROFILE: {
     // in [1] profile: switches to it like the profile keys do (everything
     // held is let go first); out [1] the current profile. A profile that does
     // not exist or is not in use is refused.
+    // (2.10) While a key is down the switch waits until every key is up (at
+    // most 2 s): out [1] is then still the old profile and out [2] = 1. A
+    // newer switch replaces a waiting one.
+#if SOUL_TOURN_PROFILES
+    if (in[1] >= NUM_PROFILES || in[1] >= eeconfig->active_profiles)
+      return false;
+    soul_pending_profile = 255;
+    out[2] = 0;
+    if (in[1] != eeconfig->current_profile && soul_any_key_down()) {
+      soul_pending_profile = in[1];
+      soul_pending_since = timer_read();
+      out[2] = 1;
+    } else if (!layout_select_profile(in[1]))
+      return false;
+#else
     if (in[1] >= NUM_PROFILES || !layout_select_profile(in[1]))
       return false;
+#endif
     out[1] = eeconfig->current_profile;
     return true;
   }
@@ -1391,6 +2037,10 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // in: [1] 0 get, 1 set; [2..9] 4 x (a, b) when setting
     // out: 4 x [a, b, changes(2), overlaps(2), avg overlap ms(2), avg gap ms(2),
     //           SOCD advice (KP_SOCD_*)]
+    // (counter-strafe practice) [45..52] 4 x the last change of
+    // direction in ms (s16: > 0 gap, < 0 both held, 0 = none or same reading)
+    // [53..56] 4 x the key it went to (255 = none yet) [57] 1 = these are
+    // here [58] 0xC7: older builds leave [45..63] as the last reply had them
     if (in[1] == 1) {
       uint8_t pairs[SOUL_NUM_PAIRS][2];
       memcpy(pairs, &in[2], sizeof(pairs));
@@ -1418,7 +2068,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       const uint32_t gaps = pr->changes - pr->overlaps;
       put16(&o[8], gaps ? pr->sum_gap_ms / gaps : 0);
       o[10] = kp_pair_socd(pr);
+      put16(&out[45 + p * 2], (uint16_t)pr->last_ms);
+      out[53 + p] = pr->last_to;
     }
+    out[57] = 1;
+    out[58] = SOUL_CMD_PAIRS;
     return true;
   }
   case SOUL_CMD_RESET:
@@ -1493,7 +2147,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       const uint32_t k = offset + i;
       out[1 + i * 2] = key_matrix[k].distance;
       out[2 + i * 2] = (uint8_t)(key_matrix[k].is_pressed |
-                                 (intent_state[k].pressed && intent_state[k].by_intent) << 1 |
+                                 (intent_state[k].pressed && soul_early_fire(&intent_state[k])) << 1 |
                                  intent_state[k].fast << 2 | soul_bump.active << 3);
     }
     return true;
@@ -1556,9 +2210,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     const uint8_t key = in[1];
     if (key != 255 && key >= NUM_KEYS)
       return false;
-    for (uint32_t i = 0; i < NUM_KEYS; i++)
-      if (key == 255 || key == i)
-        lp_reset_key_as(&soul_lp_keys[i], &soul_lp_learned[i], !soul_is_home(i));
+    soul_lp_reset(key);
     soul_lp_dirty = false;
     return soul_lp_save();
   }
@@ -1636,6 +2288,10 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #endif
     return true;
   }
+#if defined(BOARD_USB_HS_OPT)
+  case SOUL_CMD_USB_SPEED:
+    return board_usb_speed_command(in, out);
+#endif
   default:
 #if defined(SOUL_AT32_UNIVERSAL)
     return sa_command(in, out, handled);

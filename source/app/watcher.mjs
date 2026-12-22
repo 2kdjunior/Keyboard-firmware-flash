@@ -69,7 +69,9 @@ export function createWatcher(ctx) {
   const profOpts = (v, withNone) => (withNone ? `<option value="-1" ${v < 0 ? "selected" : ""}>Leave the keyboard as it is</option>` : "")
     + [...Array(ctx.BOARD.numProfiles).keys()].map((p) => `<option value="${p}" ${p === v ? "selected" : ""}>Profile ${p + 1}</option>`).join("");
 
-  if (desktop?.onForeground) desktop.onForeground((name) => { front = name; follow(); });
+  // (2.10: the program never sends "" (nothing in front); ignored anyway, a
+  // blip must not switch the profile)
+  if (desktop?.onForeground) desktop.onForeground((name) => { if (!name) return; front = name; follow(); });
 
   function render() {
     if (!box) return;
@@ -155,7 +157,14 @@ export function createWatcher(ctx) {
       try {
         const kb = ctx.kb;
         const now = await kb.profile();
-        if (now !== t.profile) { await kb.setProfile(t.profile); await ctx.showProfile(t.profile); }
+        if (now !== t.profile) {
+          // 2.10 keeps the switch until every key is up (at most 2 s), so a
+          // held W is not dropped on alt-tab: wait for it before Tournament
+          // mode is set (which lets go of held keys too)
+          let got = await kb.setProfile(t.profile);
+          for (let i = 0; got !== t.profile && i < 26; i++) { await new Promise((r) => setTimeout(r, 100)); got = await kb.profile(); }
+          await ctx.showProfile(t.profile);
+        }
         const want = tmFlags(t.tm);
         if (want !== null && want !== ctx.tournamentFlags) ctx.setTournamentState(await kb.setTournamentFlags(want));
         note = "";

@@ -40,11 +40,13 @@ ENTRY(Reset_Handler)
 /* Highest address of the user mode stack */
 _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 /* Top of RAM, above the stack and never cleared by startup (board.c):
+   0x2001FFE0 USB high-speed try (2 words, usb_hs.c; 2 spare),
    0x2001FFF0 rescue magic, 0x2001FFF4 failed boots, 0x2001FFF8 boot count,
    0x2001FFFC bootloader flag, read by the vendor bootloader after a reset.
    The stack starts at _estack and grows down, so it never writes these. */
-_board_rescue = _estack;
-_board_bootloader_flag = _estack + 12;
+_board_usb = _estack;
+_board_rescue = _estack + 16;
+_board_bootloader_flag = _estack + 28;
 
 _Min_Heap_Size = 0x200; /* required amount of heap */
 _Min_Stack_Size = 0x400; /* required amount of stack */
@@ -56,7 +58,7 @@ MEMORY
   /* APP_OFFSET skips the vendor bootloader (sector 0) and the stock settings (sectors 1-3) */
   FLASH    (rx)   : ORIGIN = BASE_ADDR + APP_OFFSET, LENGTH = WL_BASE_ADDRESS - APP_OFFSET
   FLASH_WL (r)    : ORIGIN = BASE_ADDR + WL_BASE_ADDRESS, LENGTH = FLASH_SIZE - WL_BASE_ADDRESS
-  RAM    (xrw)    : ORIGIN = 0x20000000, LENGTH = 128K - 16 /* Reserve 16 bytes (keeps _estack 8-aligned), see above */
+  RAM    (xrw)    : ORIGIN = 0x20000000, LENGTH = 128K - 32 /* Reserve 32 bytes (keeps _estack 8-aligned), see above */
 }
 
 /* Sections */

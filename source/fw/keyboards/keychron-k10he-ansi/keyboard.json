@@ -995,7 +995,8 @@
       ]
     },
     "defines": {
-      "SOUL_SPEED_WINDOW": 4
+      "SOUL_SPEED_WINDOW": 4,
+      "SOUL_ECHO": "0"
     },
     "pins_verified": false,
     "pins_source": "Keychron GPL QMK source, commit 57e682caa0a821e6de1b589e6f983f266151ab02; not run on a keyboard"

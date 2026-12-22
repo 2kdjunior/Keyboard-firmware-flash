@@ -23,6 +23,12 @@
  *
  * The layout is FIXED (packed); the program writes the same bytes.
  *
+ * The MadLions build (SOUL_LIGHT_CHIP) also drives an Awinic AW20216S matrix
+ * LED driver on SPI3 (MAD Light 60 HE, MAD60 HE V2). Such a block has order
+ * SL_ORDER_CHIP and a chip part (sl_chip_t) right behind it: the chip's other
+ * pins, its current settings and the three registers of each LED. The same
+ * safety rules hold for its select and clock pins.
+ *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
  * Foundation, either version 3 of the License, or (at your option) any later
@@ -53,6 +59,14 @@
 // sender (SL_ORDER_BITBANG: the CPU times the bits on the pin instead of SPI2)
 enum { SL_ORDER_GRB = 0, SL_ORDER_RGB = 1, SL_ORDER_BITBANG = 2 };
 #define SL_ORDER_MAX 3
+// Or, alone, bit 2: no WS2812 chain but an LED driver chip, whose chip part
+// (sl_chip_t) follows the block (SL_CHIP builds)
+#define SL_ORDER_CHIP 4
+#if defined(SOUL_LIGHT_CHIP) || defined(SA_HOST_TEST)
+#define SL_CHIP 1
+#else
+#define SL_CHIP 0
+#endif
 
 // The test (SCAN op 14) in[12] flags: bit 0 the bit-bang sender, bit 1 probe
 // only (no frame: the data pin's level with its weak pull-up before and after
@@ -100,6 +114,36 @@ _Static_assert(sizeof(sl_block_t) ==
                "sl_block_t layout changed: update the program and PROTOCOL.md");
 _Static_assert(sizeof(sl_block_t) <= SA_PAGE_SIZE, "light block fits one page");
 
+// The chip part, at offset sizeof(sl_block_t) of the light page. The block's
+// data_pin is the chip's data in (MOSI), its power_pin the chip's enable.
+#define SL_CHIP_MAGIC "SLCH"
+#define SL_CHIP_AW20216S 1
+// AW20216S: 12 switch lines x 18 current sinks, one register each
+#define SL_CHIP_REGS 216
+typedef struct __attribute__((packed)) {
+  char magic[4];                 // "SLCH"
+  uint8_t kind;                  // SL_CHIP_AW20216S
+  uint8_t cs_pin;                // chip select (active low)
+  uint8_t sck_pin;               // SPI clock
+  uint8_t miso_pin;              // the chip's data out, SA_NONE = not wired
+  uint8_t global_current;        // register GCCR: all LEDs' current
+  uint8_t scaling;               // the current scaling of every LED register
+  uint8_t spare[2];              // 0
+  uint8_t reg[SL_MAX_LEDS][3];   // r, g, b register of each LED (< count)
+  uint32_t check;                // FNV-1a (sa_fnv1a) of the part above
+} sl_chip_t;
+_Static_assert(sizeof(sl_chip_t) == 16 + SL_MAX_LEDS * 3,
+               "sl_chip_t layout changed: update the program and PROTOCOL.md");
+
+// What the light page holds
+typedef struct __attribute__((packed)) {
+  sl_block_t b;
+#if SL_CHIP
+  sl_chip_t c; // only read when b.order is SL_ORDER_CHIP
+#endif
+} sl_page_t;
+_Static_assert(sizeof(sl_page_t) <= SA_PAGE_SIZE, "light page fits one page");
+
 // Reasons (SCAN op 17 commit, op 13 info [11])
 enum {
   SL_OK = 0,
@@ -117,6 +161,9 @@ enum {
   SL_E_FLASH = 11,       // erase, write or read back failed
   SL_E_BUSY = 12,        // the key finder is running
   SL_E_NO_PAGE = 13,     // this build has no light page
+  SL_E_CHIP = 14,        // the chip part: magic, kind, a register or its check
+  SL_E_CHIP_DRIVE = 15,  // the chip's select or clock pin did not follow the
+                         // drive check
 };
 
 // Light state (SCAN op 13 info [10])
@@ -144,6 +191,8 @@ void sl_test_reset(void);
 // The block in the light page if it is complete and undamaged
 const sl_block_t *sl_block_written(void);
 uint8_t sl_block_validate(const sl_block_t *b);
+// The whole light page: the block, and its chip part when it asks for one
+uint8_t sl_page_validate(const sl_page_t *p);
 
 // Runtime layout for src/rgb.c (RGB_RUNTIME_LAYOUT): LEDs the effects draw
 // (0 = none), the brightness ceiling, LED places / flags / key LEDs, the
@@ -177,6 +226,16 @@ bool sl_hw_busy(void);
 // bit-bang sender sends the bits up to the first 0x00 with interrupts off,
 // then holds the line low SL_BB_LATCH_US (returns when done).
 void sl_hw_send(const uint8_t *bytes, uint32_t n);
+#if SL_CHIP
+// The LED driver chip's SPI can run on these pins (AT32F405: SPI3 on PC10
+// clock, PC12 out, PC11 in or none; any select pin)
+bool sl_hw_chip_supported(uint8_t mosi, uint8_t sck, uint8_t miso);
+// SPI3 + DMA take the pins, the select pin high. sl_hw_send then sends one
+// message (select low for its whole length); sl_hw_stop lets all go.
+void sl_hw_chip_start(uint8_t mosi, uint8_t sck, uint8_t miso, uint8_t cs);
+// Send n bytes and read one back, waiting for it (0xFF without a data out)
+uint8_t sl_hw_chip_read(const uint8_t *bytes, uint32_t n);
+#endif
 // Milliseconds since power-up
 uint32_t sl_hw_ms(void);
 // The light page (NULL: none in this build)

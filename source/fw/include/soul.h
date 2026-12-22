@@ -14,7 +14,9 @@
 // 3: Tournament mode (one switch for the whole keyboard)
 // 4: neighbour shadow switch per profile; the learned speed byte is a step on
 //    the speed ladder (2.07 stored the speed limit itself)
-#define SOUL_SETTINGS_VERSION 4
+// 5: live learning per profile (lock, trim), Tournament mode per profile,
+//    USB speed, room for later (2.10)
+#define SOUL_SETTINGS_VERSION 5
 
 #define SOUL_NUM_MULTI 4
 typedef struct __attribute__((packed)) {
@@ -43,6 +45,27 @@ typedef struct __attribute__((packed)) {
   // Version 4: 1 = neighbour shadow on in that profile (a key cannot fire
   // early while a neighbouring key is much faster and deeper)
   uint8_t shadow[NUM_PROFILES];
+  // Version 5 (2.10)
+  // Live learning per profile (Lowest point mode): bit 0 = locked (what it
+  // learned is used, nothing more is learned); bits 4-7 = trim, a signed
+  // number of steps (-4..+4, two's complement in 4 bits) added to every key's
+  // learned speed step (+ stricter, - looser). 0 = learning, no trim.
+  uint8_t learn[NUM_PROFILES];
+  // Bit per profile: Tournament mode is on while that profile is active
+  uint8_t tourn_profiles;
+  // USB speed: 0 = full speed (1000 Hz), 1 = high speed (8000 Hz) on boards
+  // that can; falls back to full speed by itself if the PC never sets it up
+  uint8_t usb_speed;
+  // Echo Guard (2.11): bit per profile where it is OFF (0, the default from
+  // the zeros below, = on in every profile)
+  uint8_t echo_off;
+  // Depth floor (2.11, Proof Recorder): bit per profile where Lowest point
+  // mode's early fires are kept at or below floor_units deep (0, the
+  // default, = off everywhere); floor_units 0 = SOUL_TRIAL_FLOOR
+  uint8_t floor_on;
+  uint8_t floor_units;
+  // Kept 0 for later versions
+  uint8_t reserved5[21];
 } soul_settings_t;
 
 _Static_assert(SOUL_NUM_KEYS == NUM_KEYS, "soul_core.h SOUL_NUM_KEYS");
@@ -86,9 +109,28 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
 // (Intent Trigger, Ultra Click, Lowest point) was a misclick, so that key
 // goes one step stricter. `key` 255 = the last key that fired early in the
 // last 2 s other than `except`. Returns the key changed (255 = none); *kind:
-// 1 Lowest point step, 2 the key's own Intent speed limit; *value the new one
+// 1 Lowest point step, 2 the key's own Intent speed limit, 3 its Echo Guard
+// depth (2.11: the last key that fired while a neighbour's strike was fresh,
+// if that was later than the last early fire); *value the new one
 uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
                       uint8_t *value);
+
+// Echo Guard (2.11, core/soul_core.h): not in the lean builds (they have no
+// room) nor where the core leaves it out
+#if !defined(SOUL_LEAN) && SOUL_ECHO
+#define SOUL_ECHO_ON 1
+extern soul_echo_t soul_echo;
+// Before key's step: the least travel its first press needs now (0 = none)
+uint8_t soul_echo_min(uint32_t key, uint8_t firm, bool pressed,
+                      uint32_t now_us);
+#else
+#define SOUL_ECHO_ON 0
+static inline uint8_t soul_echo_min(uint32_t key, uint8_t firm, bool pressed,
+                                    uint32_t now_us) {
+  (void)key, (void)firm, (void)pressed, (void)now_us;
+  return 0;
+}
+#endif
 
 // Lowest point mode on in the current profile
 bool soul_lowest_on(void);
@@ -106,6 +148,10 @@ uint8_t soul_tournament_flags(void);
 // Refused (false) for unknown bits
 bool soul_tournament_set_flags(uint8_t flags);
 bool soul_tournament_set(bool on);
+// Profiles that turn Tournament mode on while they are active (2.10, bit per
+// profile); set refuses bits past the last profile
+uint8_t soul_tournament_profiles(void);
+bool soul_tournament_set_profiles(uint8_t bits);
 // Once per scan, after every key: saves what Lowest point mode learned once
 // the keyboard has been still for a while (`active` = a key is moving)
 void soul_lp_task(uint32_t now_us, bool active);
@@ -130,7 +176,32 @@ bool soul_reset(void);
 // Microseconds since boot (DWT cycle counter, extended past its 25 s wrap)
 uint32_t soul_now_us(void);
 
-// Raw HID commands 0xC0..0xD6, 0xB1, 0xB2 (see docs/PROTOCOL.md). Returns false when the
+// High-speed USB (8000 Hz polling) is up. Weak, false here: the USB speed
+// code of a board that can do it gives the real answer (2.10)
+bool soul_usb_high_speed(void);
+
+// Main-loop speed counters for STATS (0xB3, 2.10), over 1 s windows. A board
+// short of flash can leave them out with SOUL_STATS 0.
+#if !defined(SOUL_STATS)
+#define SOUL_STATS 1
+#endif
+#if SOUL_STATS
+// Start of a main-loop pass (matrix_scan)
+void soul_stats_pass(void);
+// Columns worked on in this pass (a whole frame at once counts all of them)
+void soul_stats_columns(uint32_t n);
+// A full scan of the matrix is done
+void soul_stats_frame(void);
+// A key changed state in this pass; `us` when its column was read
+void soul_stats_change(uint32_t us);
+// The keyboard report waiting for the endpoint carries a change
+void soul_stats_kb_waiting(void);
+// The keyboard report went into the endpoint / the host took it
+void soul_stats_kb_loaded(void);
+void soul_stats_kb_taken(void);
+#endif
+
+// Raw HID commands 0xC0..0xD6, 0xB1..0xB3 (see docs/PROTOCOL.md). Returns false when the
 // command is not a Soul command or its parameters are wrong.
 bool soul_command(const uint8_t *in, uint8_t *out, bool *handled);
 

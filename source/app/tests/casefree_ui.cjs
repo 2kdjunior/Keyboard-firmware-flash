@@ -146,7 +146,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     dv.setUint32(10, img.length); file.set(img, 14);
     let s = 0; for (const b of img) s = (s + b) >>> 0; dv.setUint32(14 + img.length, (0x55555555 - s) >>> 0);
     window.__ml2Stock = img;
-    let soulBytes = null;
+    let soulBytes = null, testBytes = null;
     const stock = () => new Dev(0x373b, pid, name, [[1, 6], [0xff60, 0x61]], { report: async (d, p) => {
       if (p[0] === 0x96 && p[1] === 0x96 && p[2] === 0x96 && p[3] === 0x98) { window.__log.push("to-updater"); later(300, () => { drop(d); add(updater()); }); }
     } });
@@ -161,12 +161,19 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
           if (a < 0x10000 || a + p[7] > 0x10000 + pages * 2048) { window.__log.push("bad-addr"); return; }
           chip.set(p.subarray(9, 9 + p[7]), a);
         }
-        const r = new Uint8Array(64); r[0] = 0xaa; r[1] = p[1]; r[63] = p[63]; d.reply(r);
+        const r = new Uint8Array(64); r[0] = 0xaa; r[1] = p[1]; r[63] = p[63];
+        // the erase is answered once it is done: 33.5 ms a page on the real MAD Light 60 HE
+        if (p[1] === 0x02) setTimeout(() => d.reply(r), 33.5 * pages); else d.reply(r);
         if (p[1] === 0x96) later(200, async () => {
           drop(d);
-          soulBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-v1.10.2.bin")).arrayBuffer());
+          soulBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-v1.14.0.bin")).arrayBuffer());
           if (same(chip.subarray(0x10000), soulBytes)) soulBoots(1, () => add(updater()));
           else if (same(chip.subarray(0x10000), img)) { window.__log.push("stock-back"); add(stock()); }
+          else if (same(chip.subarray(0x10000), testBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-test-v1.14.0.bin")).arrayBuffer()))) {
+            // The start-up test build: Soul comes up, or the updater again after ml.away ms
+            window.__log.push("test-build");
+            if (ml.away) later(ml.away, () => add(updater())); else soulBoots(1, () => add(updater()));
+          }
           else window.__log.push("garbage");
         });
       } });
@@ -210,7 +217,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
             ack = [0xab, 0xc2, 0, 0, good ? 0x55 : 0xaa];
             if (good) later(300, async () => {
               drop(d);
-              soulSlice ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-RY-v1.10.2.bin")).arrayBuffer());
+              soulSlice ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-RY-v1.14.0.bin")).arrayBuffer());
               const at = chip.subarray(0x5000);
               if (same(at, soulSlice)) soulBoots(2, () => { chip.fill(0xff, 0x5000, 0x28000); add(updater()); });
               else if (same(at, stockSlice)) { window.__log.push("stock-back"); add(normal()); }
@@ -237,7 +244,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
   Object.assign(window.soulDesktop, {
     readBundled: async (rel) => new Uint8Array(await (await fetch("/" + rel)).arrayBuffer()),
     saveFirmware: async (kind, name, bytes) => { (window.__saved ||= []).push({ kind, name, size: bytes.length }); return "C:\\Users\\you\\Documents\\Soul HE\\stock-backup"; },
-    saveInfo: async () => "C:\\x", saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
+    saveInfo: async (name, text) => { (window.__info ||= []).push(text); return "C:\\x"; }, saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
   });
   Object.defineProperty(navigator, "hid", { value: { getDevices: async () => [...hid], requestDevice: async () => [], addEventListener: (t, f) => L[t] && L[t].push(f) } });
   window.confirm = () => true;
@@ -293,7 +300,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
     const log = await p.evaluate(() => window.__log);
     ok(log.includes("to-updater") && log.includes("soul:1") && !log.includes("bad-addr"), "stock -> MadLions updater -> Soul AT32 started: " + log.join(","));
-    ok(log.some((l) => l === `erase:${Math.ceil(require("fs").statSync(require("path").join(__dirname, "../firmware/soul-at32/Soul-AT32-ML2-v1.10.2.bin")).size / 2048)}`), "updater told to erase the image's pages (2 KB each)");
+    ok(log.some((l) => l === `erase:${Math.ceil(require("fs").statSync(require("path").join(__dirname, "../firmware/soul-at32/Soul-AT32-ML2-v1.14.0.bin")).size / 2048)}`), "updater told to erase the image's pages (2 KB each)");
     ok((await p.textContent("#devname")) === "Soul AT32 (not set up)", "Soul AT32 is up, the key finder is next");
     ok(await p.evaluate(() => { for (let i = 0; i < 0x10000; i++) if (window.__chip[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; return true; }), "nothing below 0x08010000 (bootloader, EasyFlash) was written");
     card = await text(p, "#devs .dev");
@@ -426,6 +433,29 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     ok(log.includes("to-updater") && log.includes("soul:1") && !log.includes("bad-addr"), "MAD68 R: stock -> MadLions updater 204E -> Soul AT32 started");
     ok(await p.evaluate(() => { for (let i = 0; i < 0x10000; i++) if (window.__chip[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; return true; }), "MAD68 R: nothing below 0x08010000 written");
     ok(p.errs.length === 0, "MAD68 R: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // D2. The start-up test on the MAD Light 60 HE: goes back to update mode
+  //     after 4.6 s (image check), then stock back, then a run where Soul starts
+  for (const away of [4600, 0]) {
+    const p = await page("ml2", { pid: 0x10f6, boot: 0x2085, name: "MAD Light 60 HE", away });
+    await p.waitForSelector(".dev.casefree");
+    await p.click(".dev.casefree >> text=1. Save the stock firmware");
+    await waitStatus(p, /Saved the stock firmware 1\.03/);
+    await p.click(".dev.casefree >> text=Start-up test");
+    if (away) {
+      await waitStatus(p, /Start-up test: Soul started, but its image check failed/);
+      const info = await p.evaluate(() => (window.__info || []).join("\n"));
+      ok(/start-up test: image/.test(info) && /away from update mode for 4\.[5-9] s/.test(info), "start-up test: 4.6 s away read as a failed image check, log saved");
+      await p.click(".dev.casefree >> text=Put the stock firmware 1.03 back");
+      await waitStatus(p, /stock MadLions firmware is back/);
+      ok((await p.evaluate(() => window.__log)).includes("stock-back"), "start-up test: stock goes back from update mode");
+    } else {
+      await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
+      ok((await p.evaluate(() => window.__log)).includes("soul:1"), "start-up test: Soul started, the key finder is next");
+    }
+    ok(p.errs.length === 0, "start-up test: no page errors " + JSON.stringify(p.errs));
     await p.close();
   }
 

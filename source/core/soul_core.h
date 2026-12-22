@@ -138,6 +138,10 @@ typedef struct {
 // Add a sample, return the speed over the window in travel units per ms x16
 // (positive = going down)
 int32_t soul_speed_feed(soul_speed_t *s, uint8_t distance, uint32_t now_us);
+// The speed itself: dd travel units over dt us, in units per ms x16
+// (truncated towards 0). For |dd| <= 255 exactly what the 64-bit
+// dd * 16000 / dt gives (2.10: a 32-bit divide)
+int32_t soul_speed_scale(int32_t dd, uint32_t dt);
 
 //--------------------------------------------------------------------+
 // Intent Trigger
@@ -157,6 +161,52 @@ typedef enum {
 // sooner). 20 us under 0.5 ms so clock jitter at 2 kHz cannot add a sample.
 #define INTENT_CONFIRM_US 480u
 
+//--------------------------------------------------------------------+
+// Release-rebound guard (2.10, features-new.md #3; the idea of Wooting's
+// "Debounce Filter", openwoot rebound.rs, MIT): a key let go fast hits the
+// top of its housing and bounces back down a little (0.1-0.3 mm for 1-3 ms).
+// With a very shallow point that bounce is a second press. For
+// SOUL_REBOUND_US after a key let go came back up to its lowest point (the
+// turnaround) a press needs more than 0.3 mm (SOUL_REBOUND_POINT). A first
+// press (the key was not just let go), a Rapid Trigger re-press from deeper
+// than 0.3 mm and any point already that deep are never held back.
+//--------------------------------------------------------------------+
+
+// 0 leaves it out, and the Rapid Trigger noise guard below (the generic
+// Soul AT32 build, whose flash is full: its keyboard.json _soul.defines)
+#if !defined(SOUL_REBOUND)
+#define SOUL_REBOUND 1
+#endif
+#define SOUL_REBOUND_US 8000u
+// Past 0.3 mm (20 units on a 4 mm switch)
+#define SOUL_REBOUND_POINT                                                     \
+  ((255 * 300 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM + 1)
+
+typedef struct {
+  uint32_t top_us; // when the key reached `low`
+  uint8_t low;     // the lowest travel since it came back up
+  bool armed;
+} soul_rebound_t;
+
+#if SOUL_REBOUND
+// A key was let go (any way)
+void soul_rebound_arm(soul_rebound_t *r, uint8_t distance, uint32_t now_us);
+// Every step of a key that is not pressed: the least travel a press needs
+// now (0 = no limit). The time counts from the lowest point (the turnaround).
+uint8_t soul_rebound_need(soul_rebound_t *r, uint8_t distance,
+                          uint32_t now_us);
+#else
+static inline void soul_rebound_arm(soul_rebound_t *r, uint8_t distance,
+                                    uint32_t now_us) {
+  (void)r, (void)distance, (void)now_us;
+}
+static inline uint8_t soul_rebound_need(soul_rebound_t *r, uint8_t distance,
+                                        uint32_t now_us) {
+  (void)r, (void)distance, (void)now_us;
+  return 0;
+}
+#endif
+
 typedef struct {
   soul_speed_t speed;
   uint8_t phase;
@@ -173,10 +223,34 @@ typedef struct {
   // After a let-go: the key has sat still under the intent point since
   // still_us (it goes back to idle after INTENT_REARM_US)
   bool still;
+  // The current press is a re-press after a lift (Rapid Trigger, or Intent
+  // Trigger's own quick lift), not a first press. `by_intent` stays as the
+  // stroke's first press set it (it picks the Rapid Trigger reset point), so
+  // whether this press fired early is soul_early_fire(). In the padding after
+  // `still`: the struct does not grow (88 bytes, RAM on the 64 KB Keychron
+  // builds).
+  bool repress;
   uint32_t still_us;
   // When the current press started (a press from INTENT_DOWN; the hold
   // guard counts from it)
   uint32_t down_us;
+  // Rapid Trigger noise guard (2.10): the caller sets `adc` (the key's
+  // filtered reading, ADC counts, larger = deeper) and `rt_guard` before each
+  // step; a Rapid Trigger let-go or re-press then also needs the reading to
+  // have moved at least rt_guard counts from `ext_adc` (the deepest reading of
+  // the press, the highest since the let-go). 0 = no guard.
+  uint16_t adc;
+  uint16_t ext_adc;
+  uint8_t rt_guard;
+  // Echo Guard (2.11), in the padding after rt_guard so the struct
+  // does not grow (RAM on the 64 KB Keychron builds): the caller sets the least travel a first press needs
+  // this step (0 = none, soul_echo_need). Only the first press of a stroke
+  // waits for it; let-go and Rapid Trigger re-presses never do.
+  uint8_t echo_min;
+  // This step the key would have pressed but Echo Guard held it back
+  bool echo_held;
+  // Release-rebound guard (2.10)
+  soul_rebound_t rebound;
 } intent_state_t;
 
 // After a let-go the key is ready for a fresh press (idle) once it is back
@@ -245,6 +319,14 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                      uint8_t distance, uint8_t raw, uint32_t now_us,
                      bool block, uint32_t confirm_us);
 
+// Whether the current press fired early, at the intent point: a first press
+// that Intent Trigger fired fast. A re-press after a lift (Rapid Trigger) is
+// never an early fire, whatever the stroke's first press was.
+// Key Print, the Proof Recorder and the misclick key count only these.
+static inline bool soul_early_fire(const intent_state_t *st) {
+  return st->by_intent && !st->repress;
+}
+
 //--------------------------------------------------------------------+
 // Bump guard: many keys moving fast at once = the board was knocked
 //--------------------------------------------------------------------+
@@ -297,6 +379,10 @@ void soul_bump_end(soul_bump_t *b, uint32_t now_us);
 #define SOUL_SHADOW_MARGIN 4
 
 typedef uint8_t soul_nb_t[SOUL_NB_MAX];
+// Echo Guard's wider table: keys in the row above or below whose centres
+// are at most this far apart sideways (quarter keys: 1.25 keys), so W's
+// finger neighbours A and D are both in it (D only touches W's corner)
+#define SOUL_ECHO_REACH 5
 
 // Build the table from key positions in quarter keys: x (left edge), width
 // and row of each key. A key with width 0 has no position (no neighbours).
@@ -304,6 +390,10 @@ typedef uint8_t soul_nb_t[SOUL_NB_MAX];
 uint32_t soul_nb_build(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
                        const uint8_t *w4, const uint8_t *row,
                        uint32_t stride);
+// The same with `reach` for the rows above and below (0 = the rule above)
+uint32_t soul_nb_build_reach(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
+                             const uint8_t *w4, const uint8_t *row,
+                             uint32_t stride, uint32_t reach);
 
 // The rule on its own: does a neighbour at travel dn / speed vn shadow a key
 // at travel dk / speed vk (raw travel, speed in units/ms x16)?
@@ -336,6 +426,164 @@ void soul_shadow_note(soul_shadow_t *sh, uint32_t key, uint8_t raw,
                       int32_t speed);
 
 //--------------------------------------------------------------------+
+// Echo Guard (2.11): a finger pulled along by the one next to it.
+//
+// Fingers are not independent: when one finger strikes a key, the fingers
+// next to it move with it ("finger enslaving", Zatsiorsky, Li and Latash
+// 2000; Häger-Ross and Schieber 2000), a little later and much weaker. On a
+// keyboard where every key fires a fraction of a millimetre down, that echo
+// is enough to press the key under the neighbouring finger: W pressed hard
+// by the middle finger drags the ring finger on A down with it. The
+// neighbour shadow (2.08) only stops that while the neighbour is still much
+// faster, only for early fires and never between the movement keys, which
+// is where it happens most in a game.
+//
+// Echo Guard is the part electronic drums call crosstalk cancel, done with
+// a finger's timing: for SOUL_ECHO_US after a key next to it started a
+// strike, a key that is shallower than that neighbour and at most half as
+// fast as the neighbour's strike was needs a deeper press before it fires
+// (its echo depth, about 1.0 mm). A real press on it is fast (fires early,
+// untouched) or goes on down (fires at the echo depth); an echo stops short.
+// The neighbour's own press is never touched, nor any let-go or Rapid
+// Trigger re-press, nor a key that was already down. It never sends
+// anything: it can only make one of the player's own keys wait.
+//
+// Never between the two keys of a SOCD / Key Print pair (A and D, W and S):
+// a counter-strafe is pressed on purpose. Between W and A or W and D it does
+// act, because that is the pair of fingers it is for; a diagonal pressed on
+// purpose is fast or deep and passes.
+//
+// It learns on the keyboard only when told, never by itself: the misclick
+// key makes a key's echo depth a step higher when that key misfired with a
+// neighbour's strike still fresh, the missed-it key a step lower when Echo
+// Guard held that key back. (Learning from "held back, then pressed again
+// soon" made every movement key looser in the benchmark: a real press of A
+// often follows an echo on A.) RAM only: back to the default at power-up.
+//--------------------------------------------------------------------+
+
+#if !defined(SOUL_ECHO)
+#define SOUL_ECHO 1
+#endif
+// How long after a neighbour's strike starts its echo is watched for
+#if !defined(SOUL_ECHO_US)
+#define SOUL_ECHO_US 80000u
+#endif
+// A strike: at least this fast (units/ms x16, 3 units/ms) and this deep
+#define SOUL_ECHO_STRIKE_SPEED (3 * 16)
+#define SOUL_ECHO_STRIKE_D 8
+// The echo depth: the default and its bounds (1.0, 0.6 and 1.5 mm)
+#if !defined(SOUL_ECHO_DEPTH)
+#define SOUL_ECHO_DEPTH ((255 * 1000 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+#endif
+#define SOUL_ECHO_DEPTH_MIN ((255 * 600 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+#define SOUL_ECHO_DEPTH_MAX ((255 * 1500 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+// One step of learning (0.125 mm)
+#define SOUL_ECHO_STEP 8
+// A stroke held back and pressed again within this long (counted only)
+#define SOUL_ECHO_RETRY_US 250000u
+// The missed-it key looks back this far for a stroke Echo Guard held back
+#define SOUL_ECHO_MISSED_US 2000000u
+// A neighbour that stopped moving down this long ago no longer drags
+// anything: a finger's echo lags it by up to about 25 ms, so what still goes
+// down 30 ms after the neighbour stopped is a press of its own (0 = only the
+// window counts). The benchmark's best trade (core/bench/README.md).
+#if !defined(SOUL_ECHO_LAG_US)
+#define SOUL_ECHO_LAG_US 30000u
+#endif
+// The key must be at most 1/SOUL_ECHO_WEAK as fast as the neighbour's strike
+#define SOUL_ECHO_WEAK 2
+// Once held back, the whole stroke waits for the echo depth (1) or only
+// while the neighbour's strike is fresh (0)
+#if !defined(SOUL_ECHO_STICKY)
+#define SOUL_ECHO_STICKY 0
+#endif
+// The early fire (Intent Trigger) waits for it too (1), or only the firm
+// point does (0)
+#if !defined(SOUL_ECHO_EARLY)
+#define SOUL_ECHO_EARLY 1
+#endif
+
+// Times are kept in 1.024 ms ticks (now_us >> 10) in 16 bits: 4 bytes a key
+// less than microseconds. They wrap after 67 s, so every one is only
+// believed while its bit (fresh, retry) says it is recent, and the bits are
+// cleared every scan once too old.
+typedef struct {
+  uint16_t strike_ms[SOUL_NUM_KEYS]; // when the key's last strike started
+  uint16_t held_ms[SOUL_NUM_KEYS];   // when a stroke held back last ended
+  uint16_t fast_ms[SOUL_NUM_KEYS];   // when it last moved down fast
+  int16_t peak[SOUL_NUM_KEYS];       // fastest speed of that strike, x16
+  uint8_t depth[SOUL_NUM_KEYS];      // echo depth (0 = SOUL_ECHO_DEPTH)
+  uint8_t striking[(SOUL_NUM_KEYS + 7) / 8]; // strike started, still down
+  uint8_t fresh[(SOUL_NUM_KEYS + 7) / 8];    // strike younger than ECHO_US
+  uint8_t held[(SOUL_NUM_KEYS + 7) / 8];     // this stroke was held back
+  uint8_t retry[(SOUL_NUM_KEYS + 7) / 8];    // held_us is set
+  uint8_t echoed[(SOUL_NUM_KEYS + 7) / 8];   // it fired with an echo fresh
+  uint32_t caught; // strokes held back since power-up
+  uint32_t passed; // presses that went on past the echo depth
+  uint16_t retries; // held back, then pressed again at once (looser)
+} soul_echo_t;
+
+#define SOUL_ECHO_BIT(a, k) (((uint32_t)(a)[(k) / 8] >> ((k) % 8)) & 1u)
+
+// The key's echo depth now
+static inline uint8_t soul_echo_depth(const soul_echo_t *e, uint32_t key) {
+  return key < SOUL_NUM_KEYS && e->depth[key] ? e->depth[key]
+                                              : (uint8_t)SOUL_ECHO_DEPTH;
+}
+void soul_echo_reset(soul_echo_t *e);
+// After a key's step (with soul_shadow_note): its raw travel and speed
+// (units/ms x16, as the shadow keeps it)
+void soul_echo_note(soul_echo_t *e, uint32_t key, uint8_t raw, int32_t speed,
+                    uint32_t now_us);
+// Before key's step: the least travel its first press needs now (0 = none).
+// Uses the shadow's travel and speed of the last scan. `firm`: the key's own
+// firm point (the echo depth is never under it). `pressed`: the key is down
+// already (then 0).
+uint8_t soul_echo_need(soul_echo_t *e, const soul_shadow_t *sh,
+                       const soul_nb_t *nb, uint32_t n,
+                       soul_shadow_exempt_t exempt, uint32_t key, uint8_t firm,
+                       bool pressed, uint32_t now_us);
+// After key's step: whether it fired (a first press this step), whether Echo
+// Guard was watching it (`active`: soul_echo_need gave more than 0), whether
+// it held it back (intent_state_t.echo_held), and its raw travel. Counts, and
+// what the misclick / missed-it keys need.
+void soul_echo_after(soul_echo_t *e, uint32_t key, bool fired, bool active,
+                     bool held, uint8_t raw, uint32_t now_us);
+// The misclick key on a key that just fired (stricter if it fired with an
+// echo fresh) / the missed-it key on a key that did not fire (looser if Echo
+// Guard held it back). Returns whether the depth changed.
+bool soul_echo_misclick(soul_echo_t *e, uint32_t key);
+bool soul_echo_missed(soul_echo_t *e, uint32_t key);
+
+//--------------------------------------------------------------------+
+// Proof Recorder (2.11): a stricter trial rule judged beside the live one on
+// every press. It never changes what the keyboard sends; the event log marks
+// each fire the trial would have refused, and the misclick key labels the
+// bad ones, so a change can be proven on the player's own hands first.
+// The trial is "no early fire shallower than `floor_`" (a depth floor):
+// it accepts a press once the key, still pressed, is at the floor or deeper
+// while still moving fast (Intent's run), or reached the firm point, or fired
+// at the firm point anyway. A merely later fire is not a refusal.
+#define SOUL_TRIAL_FLOOR 26 // units, about 0.41 mm
+static inline bool soul_trial_ok(const intent_state_t *st, uint8_t distance,
+                                 uint8_t firm, uint8_t floor_) {
+  if (!st->pressed)
+    return false;
+  if (!soul_early_fire(st) || !floor_)
+    return true; // fired at the firm point, a re-press (or no trial)
+  if (firm && distance >= firm)
+    return true;
+  return distance >= floor_ && st->run >= INTENT_RUN;
+}
+// The trial's own floor point for a key (Lowest point mode's early point
+// raised to the floor, never past the firm point; 0 = leave it)
+static inline uint8_t soul_floor_point(uint8_t point, uint8_t firm,
+                                       uint8_t floor_) {
+  if (!floor_ || point >= floor_)
+    return point;
+  return firm && firm < floor_ ? firm : floor_;
+}
+
 // Per-key sensor noise (2.08). Idle = not pressed, under
 // SOUL_NOISE_IDLE_MAX and no stroke (deeper than that, or pressed) for
 // SOUL_NOISE_SETTLE_US before and after: the spread of the key's raw sensor
@@ -365,11 +613,19 @@ typedef struct {
   uint8_t deep;     // deepest unpressed movement
   uint8_t cur;      // deepest travel of the movement going on now
   bool pressed_now; // the movement going on now pressed the key
+  bool p_open;      // the pending readings have started (p_ms is set)
 } soul_noise_t;
 
 void soul_noise_reset(soul_noise_t *z);
 void soul_noise_feed(soul_noise_t *z, uint16_t adc, uint8_t raw, bool pressed,
                      uint32_t now_us);
+// The same, with the idle readings taken only when `sample` is set (2.10:
+// the firmware samples on about one scan in SOUL_NOISE_EVERY, at random
+// scans). Strokes, the deepest unpressed movement and the times the pending
+// readings start and go in are followed on every call, exactly as with every
+// reading sampled: only the number of idle readings changes.
+void soul_noise_feed_ex(soul_noise_t *z, uint16_t adc, uint8_t raw,
+                        bool pressed, uint32_t now_us, bool sample);
 // Idle peak-to-peak (ADC counts, capped at 255) and standard deviation x10
 // (capped at 255); both 0 before any idle reading
 uint8_t soul_noise_p2p(const soul_noise_t *z);
@@ -426,10 +682,17 @@ typedef struct {
   uint8_t a, b;      // key indexes, 255 = unused
   uint16_t changes;  // direction changes seen (one released, the other pressed)
   uint16_t overlaps; // of those, both were down at the same time
+  // The last change of direction alone (counter-strafe practice): ms
+  // from letting go of the old key to pressing the new one, negative when
+  // both were held that long. Sits in what was padding: no RAM added.
+  int16_t last_ms;
   uint32_t sum_overlap_ms;
   uint32_t sum_gap_ms;
   uint8_t pending; // key pressed while its partner was still down, 255 = none
+  uint8_t last_to; // the key that change went to, 255 = none yet
 } kp_pair_t;
+
+_Static_assert(sizeof(kp_pair_t) == 20, "kp_pair_t keeps its size (no RAM)");
 
 typedef struct {
   bool running;
@@ -496,6 +759,17 @@ uint8_t kp_pair_socd(const kp_pair_t *p);
 
 // Least strokes before a key gets its own suggestion
 #define KP_MIN_STROKES 8
+// kp_suggest never asks for a stricter Intent Trigger speed or a longer
+// Rapid Trigger let-go than a key has out of the box (SOUL_KEY_DEFAULT's 6
+// units/ms, keyboard.json's 11 = 0.17 mm): both only made counter-strafes
+// slower (round 5 "Fingers or settings?" bench). Only a key that misfired
+// (KP_SUGGEST_INTENT_STRICTER) asks for a faster press than that. The speed
+// stays at KP_IT_SPEED_MIN or more for a slow presser (before round 5: 2).
+#define KP_IT_SPEED_MAX 6
+#define KP_IT_SPEED_MIN 4
+#define KP_RT_UP_MAX 11
+// The top dead zone stays at least this far under the intent point
+#define KP_TOP_GAP 4
 
 // Rest wobble is learned only under this travel (about 0.3 mm) and only
 // after the key has stayed under it this long
@@ -610,6 +884,15 @@ _Static_assert(sizeof(lp_learned_t) == 3, "lp_learned_t is 3 bytes on the wire")
 #define LP_SPEED_DEFAULT 2
 #define LP_SPEED_MIN 0
 #define LP_SPEED_MAX (LP_SPEED_STEPS - 1)
+// One step past the ladder (2.10): "firm only". A key that still misclicks
+// at the strictest step no longer fires early at all: only its firm point
+// fires it. It steps back to LP_SPEED_MAX like any tighter step (LP_QUIET
+// presses with no speed misclick, or a dropped press). Firmware older than
+// 2.10 reads it as LP_SPEED_MAX.
+#define LP_FIRM_ONLY (LP_SPEED_MAX + 1)
+// Live learning trim (2.10, per profile): this many steps at most added to
+// (+, stricter) or taken from (-, looser) every key's learned step
+#define LP_TRIM_MAX 4
 // Reach keys start this many steps stricter (limit 8)
 #define LP_REACH_STEPS 2
 // About 0.6 mm (default), 0.4 mm (least) and 0.8 mm (most) on a 4 mm switch
@@ -680,6 +963,10 @@ typedef struct {
   uint8_t clean_firm;  // clean firm point presses in a row
   uint8_t decay_run;
   uint8_t still_ref;   // travel the stroke has stayed around since still_us
+  // 2.10: the last stroke ended without firing although it looked meant
+  // (held back, or deeper than rest movement): the "missed it" key's pick.
+  // Set by lp_feed, cleared by whoever reads it.
+  bool near;
   uint32_t still_us;
   bool holding;        // still down at least as deep as where it fired
   uint8_t fire_raw;    // travel where it fired
@@ -700,14 +987,45 @@ typedef struct {
   uint8_t depth_n;
   uint16_t presses;    // presses since power-up
   uint16_t misclicks;  // of those, caught as misclicks (or marked)
+  // (2.10, for the event log) when the stroke started; why the last stroke
+  // ended (LP_OUT_*, 0 = none since the reader took it) and what that
+  // changed in the learned values (LP_CHG_* bits)
+  uint32_t start_us;
+  uint8_t outcome;
+  uint8_t changed;
 } lp_key_t;
+
+// Why a stroke ended (lp_key_t.outcome, 2.10)
+enum {
+  LP_OUT_NONE = 0,
+  LP_OUT_CLEAN,     // fired, a clean press
+  LP_OUT_MEANT,     // fired shallow but held a while: meant
+  LP_OUT_MISCLICK,  // fired shallow and let go at once: caught as a misclick
+  LP_OUT_DROPPED,   // never fired, though fast, deep and held: a dropped press
+  LP_OUT_BRUSH,     // never fired, went back up
+  LP_OUT_REST,      // never fired, sat still: a resting finger or drift
+  LP_OUT_HELD_BACK, // never fired: a fast press was held back (bump guard or
+                    // neighbour shadow)
+};
+// What a stroke changed (lp_key_t.changed)
+#define LP_CHG_STRICTER 0x01 // speed step up
+#define LP_CHG_LOOSER 0x02   // speed step down
+#define LP_CHG_FIRM_DEEPER 0x04
+#define LP_CHG_FIRM_SHALLOWER 0x08
+#define LP_CHG_REST_UP 0x10
+#define LP_CHG_REST_DOWN 0x20
+// The LP_CHG_* bits between two learned values
+uint8_t lp_changes(const lp_learned_t *before, const lp_learned_t *after);
 
 // Where a fast press fires: 0.10 mm, or just past the key's rest movement
 uint8_t lp_point(const lp_learned_t *l);
 // The key settings Lowest point mode plays with. `user` gives the let-go
 // distance, the dead zones (the top one is the larger of the user's and the
-// learned rest) and the Key Print flag; `actuation` is the key's own
-// actuation point (the firm point never goes past it). Writes the firm point.
+// learned rest) and the Key Print flag. `actuation` is the key's own
+// actuation point: since 2.10 it no longer caps the firm point (a low
+// actuation, as Auto optimise can write, kept the firm point from ever
+// tightening). Writes the firm point. A "firm only" key (LP_FIRM_ONLY) gets
+// its intent point at the firm point, so nothing fires before it.
 // (The confirmation time comes from lp_confirm_us.)
 void lp_effective(const soul_key_t *user, const lp_learned_t *l,
                   uint8_t actuation, soul_key_t *out, uint8_t *firm);
@@ -725,5 +1043,18 @@ bool lp_clamp(lp_learned_t *l);
 bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
              const intent_state_t *st, uint32_t now_us);
 // The player says the key's last early fire was a misclick: one speed step
-// stricter now (counted as a misclick). Returns true when it changed.
+// stricter now (counted as a misclick; past the ladder: firm only). Returns
+// true when it changed.
 bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l);
+// 2.10, the opposite: the key's last stroke should have fired and did not.
+// One speed step looser now (at the loosest step: the firm point a step
+// shallower), counted as a dropped press. Returns true when it changed.
+bool lp_mark_missed(lp_key_t *k, lp_learned_t *l);
+// 2.10: the step a key plays with under a profile's trim (-LP_TRIM_MAX..+):
+// the learned step plus the trim, inside the ladder. A trim never makes a
+// key firm only; a key that learned firm only stays so unless trimmed looser.
+uint8_t lp_trim_step(uint8_t speed, int32_t trim);
+// 2.10: a key that fires only at its firm point
+static inline bool lp_firm_only(const lp_learned_t *l) {
+  return l->speed >= LP_FIRM_ONLY;
+}

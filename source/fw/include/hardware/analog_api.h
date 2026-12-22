@@ -170,6 +170,25 @@ uint32_t analog_frame_count(void);
 uint32_t analog_frame_cycles(void);
 #endif
 
+#if defined(ANALOG_HAS_HEALTH)
+/**
+ * @brief Whether the ADC has delivered no frame for a while, even after the
+ * driver started its chain again: every reading is stale, so no key should
+ * stay pressed on it
+ *
+ * @return true while stalled
+ */
+bool analog_stalled(void);
+
+/**
+ * @brief How many times the conversion chain had to be started again (an
+ * overrun, a DMA error, or no frame for `ANALOG_STALL_MS`) since power-up
+ *
+ * @return Count (stops at 65535)
+ */
+uint32_t analog_fault_count(void);
+#endif
+
 #if defined(ANALOG_HAS_COLUMN_SEQ)
 /**
  * @brief Number of multiplexer columns the matrix can work on one at a time

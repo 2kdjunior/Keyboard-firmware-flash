@@ -19,7 +19,7 @@ unless noted.
 | C4 | Stats | offset | up to 6 x 10 bytes: strokes u16, depth, depth sd, down speed, up speed, rest wobble, hold/4, intent fires, shallow fires |
 | C5 | Suggestions | offset | up to 6 x (ok, actuation, rt down, rt up, intent speed, intent point, intent lift, flags: 1 Ultra ok, 2 stricter, top dead zone, bottom dead zone) (2.04; 2.03 and before sent 7 x 8 bytes without the dead zones) |
 | C6 | Apply | profile, 9-byte key bitmap, flags: bit0 also turn Intent on, bit1 also the dead zones (2.04), bit2 Ultra Click on where it suits the key and off where not (2.04) | keys changed |
-| C7 | Pairs | 0 get / 1 set + 4 x (a, b) | 4 x 11 bytes: a, b, changes u16, overlaps u16, avg overlap ms u16, avg gap ms u16, SOCD advice |
+| C7 | Pairs | 0 get / 1 set + 4 x (a, b) | [1..44] 4 x 11 bytes: a, b, changes u16, overlaps u16, avg overlap ms u16, avg gap ms u16, SOCD advice. Counter-strafe practice (bytes older readers never looked at): [45..52] 4 x the last change of direction in ms (s16 LE: > 0 the gap from letting go of the old key to pressing the new one, < 0 how long both were held, clamped to -32767; 0 = none yet or same reading), [53..56] 4 x the key that change went to (255 = none yet), [57] 1 = these fields are here, [58] 0xC7. Builds without them leave [45..63] as the previous reply had them (the reply buffer is not cleared), so a reader needs both [57] = 1 and [58] = 0xC7. One rise of `changes` is one change; it wraps at 65536. A rise of more than 1 between two reads means changes were missed |
 | C8 | Reset Soul settings | - | - |
 | C9 | Apply SOCD | profile, pair slot, mode (0 off, 1 last input, 2 deeper key, 3-5 as CC, 255 = advice) | mode written (refused on a clash) |
 | CA | Live | offset | up to 31 x (travel, bits: 0 pressed, 1 by intent, 2 moving fast, 3 bump guard) |
@@ -39,14 +39,32 @@ unless noted.
 | D6 | Per-key noise (2.08) | 0 read + key offset, or 1 = start a new measurement | read: keys in packet (up to 7), then per key 8 bytes: rest ADC (u16 LE), bottom-out ADC (u16 LE), idle peak-to-peak in ADC counts (cap 255), idle standard deviation x10 (cap 255), deepest travel of a movement that went back up without pressing, 0. Start: out[1] = 0 |
 | B1 | Misclick (2.08) | key, or 255 = the last key that fired early (Intent Trigger, Ultra Click, Lowest point) in the last 2 s | key changed (255 = none), what (0 nothing, 1 Lowest point ladder step, 2 the key's own Intent speed), its new value |
 | B2 | Neighbour shadow (2.08) | profile, 0 get / 1 set, 0 off / 1 on | bit per profile where it is on, early fires held back since power-up (u16 LE), 1 = this build knows its key positions (0 = the shadow never acts) |
+| B3 | Stats (2.10), read only | - | the last whole 1 s window (all 0 until the first ends), little-endian: [1..4] main-loop passes per second (u32), [5..8] full matrix scans per second (u32), [9..10] columns worked on per pass, average x10 (u16; a whole frame counts all its columns, 1 on a driver without columns), [11..12] host wait, average us (keyboard report in the endpoint until the host took it, read up to one main-loop pass late; u16), [13..14] host wait, most us (u16), [15..16] reports that waited more than 1.5 poll intervals (u16), [17..18] scan to report, average us (the column read that saw a key change until its report went into the endpoint; u16), [19] 1 = high-speed USB (8000 Hz) |
+| B5 | Live learning (2.10) | [1] 0 read, 1 set: [2] profile [3] flags (bit 0 locked; other bits refused) [4] trim, signed -4 (looser) .. +4 (stricter), 2 missed it (as SP_MISSED) | read and set: [1] bit per profile where Lowest point mode is on [2] bit per profile where it is locked [3] current profile [4] 1 = nothing is learned now (locked or Tournament mode) [5] 1 = this build has the keyboard-only keys (SOUL_LIVE_MENU) [6] profiles [7] 0 [8..] trim per profile (signed). Missed it: [1] the key made looser (255 = none) [2] its new ladder step. Lock and trim are the settings v5 byte learn[p] (bit 0, bits 4-7); saved at once. Locked: the keys keep what they learned (Lowest point mode stays on); the misclick key, missed it and B1 change nothing. Trim moves every key's ladder step (0-8, past 8 = firm only) by that much on top of what it learned, clamped |
+| B8 | Echo Guard (2.11) | [1] profile 0..3, [2] 0 get / 1 set / 2 forget learned depths, [3] (set) 0 off / 1 on | [1] bit per profile where it is on (settings v5 byte `echo_off` holds the off bits, 0 = on everywhere), [2..5] echoes held back since power-up (u32 LE), [6..9] of those, strokes that pressed on and fired (u32 LE), [10..11] held strokes that went back up and were pressed again within 250 ms (u16 LE), [12] 1 = this build knows its key positions (0 = Echo Guard never acts), [13] the starting echo depth (64 = 1.0 mm), [14] keys whose depth the misclick or missed-it keys changed, [15] window ms, [16] lag ms. Refused for profile 4 or more, sub-op 3 or more, or on/off above 1. Learned depths are in RAM only |
+| B9 | Proof Recorder (2.11) | [1] 0 get, 1 set the trial floor [2] (units, 0 = no trial, at most 128; also starts the counts again), 2 start the counts again, 3 the depth floor switch: [2] profile [3] 0 off / 1 on [4] units (0 = the default, at most 128; saved) | [1] trial floor [2..5] fires [6..9] of those, refused by the trial [10..13] fires marked with the misclick key [14..17] of those, refused by the trial (u32 LE, since power-up or the last start again) [18] depth floor units in the settings (0 = default) [19] bit per profile where the depth floor is on [20] the default floor (26 = 0.41 mm). The trial never changes what the keyboard sends: a press is refused when it fired early and never got to the floor while still moving fast (and never reached the firm point). The depth floor raises Lowest point mode's early point to the floor (never past the firm point) in the profiles where it is on. Builds with the event log only (INFO byte 28) |
 
-INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = the Tournament mode flags (2.07: 1 while it is on; 2.08: bit 0 on, bit 1 SOCD kept); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 or newer (the hold guard; no new commands).
+INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = the Tournament mode flags (2.07: 1 while it is on; 2.08: bit 0 on, bit 1 SOCD kept); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 (the hold guard; no new commands), 3 on 2.10 (B3, B4, B5, B6, B7), 4 on 2.11 or newer (B8), 5 on 2.12 or newer (PAIRS bytes 45-58, Auto optimise keeps the Intent speed at the default or stricter). Byte 27 = 1 when the build has Echo Guard (2.11; 0 on lean builds). Byte 28 = 1 when it has the Proof Recorder and the depth floor (B9; builds with the event log). 0xB4 events, 2.11: byte [2] bit 7 = the Proof Recorder's trial would have refused this fire. B1 reply kind 3 = an Echo Guard depth changed, 4 = a firm-point fire marked in the event log only (nothing learned).
 The Tournament mode key is keycode 0xF8 (SP_TOURNAMENT): each press switches it on or off and keeps bit 1 as it is.
 While Tournament mode is on (2.08) the Tournament mode key, or Esc when the keymap has none, lights orange over the effect (magenta with SOCD kept).
 
 A 2.07 app reading byte 23 or D5's answer as "1 = on" sees 3 (on, SOCD kept) as not 1: test bit 0.
 The misclick key is keycode 0xF9 (SP_MISCLICK, 2.08): it marks the last key that fired early
 in the last 2 s (never itself) one step stricter, like B1 with 255, and sends nothing.
+
+Live learning keys (2.10; none of them sends anything, and in Tournament mode each of them,
+the misclick key too, only shows a short red light and changes nothing):
+0xFA SP_LEARN (tap: Lowest point mode on / off in this profile; hold 1 s: lock / unlock; while
+held, every key shows its ladder step: green loose to red strict, purple firm only),
+0xFB SP_LEARN_RESET (tap, then the key to forget, which is not sent; Esc or 5 s cancels; hold 3 s:
+every key, saved at once), 0xFC SP_STRICTER / 0xFD SP_LOOSER (the profile's trim one step; the
+number keys show it, 5 = none), 0xFE SP_NOISE_CHECK (while held: each key's sensor noise, green
+to red), 0xE1 SP_MISSED (the last stroke in the last 2 s that went past the rest zone, or was held
+back, without firing goes one step looser; Lowest point mode only). Keys whose base-layer or current
+keycode is a layer, profile, Tournament or one of these keys never fire early: they use plain
+actuation at 1.0 mm or deeper. The MAD68 default Fn layer has them on Fn+L, Fn+K, Fn+], Fn+[,
+Fn+J, Fn+Enter (Fn+M stays Mac mode), with the misclick key on Fn+Backspace and Tournament mode
+on Fn+T.
 
 Settings version 2 (2.06) adds, after the version 1 table: Lowest point on per profile,
 Quick Stop bits and tap ms per profile, 4 Multi-tap entries per profile, then 3 learned
@@ -281,7 +299,9 @@ speak this.
 
 The RongYuan (`soul-at32-ry`) and MadLions V2 (`soul-at32-ml2`) builds drive a WS2812 LED
 chain whose layout is not built in: the program saves a **light block** on the keyboard
-(`src/soul_light.c`, `include/soul_light.h`). INFO (0xD8) out[28] = 2 on these builds from
+(`src/soul_light.c`, `include/soul_light.h`). From Soul AT32 1.12.0 the MadLions build can
+instead drive an LED driver chip (INFO out[28] = 3, see "An LED driver chip" below).
+INFO (0xD8) out[28] = 2 on these builds from
 Soul AT32 1.10.1 (op 14's flags, settle and out[2..3], the bit-bang sender, order bit 1, the
 settle wait and resends below), 1 on Soul AT32 1.10 (none of those: in[12..13] ignored,
 out[2..3] not set, order > 1 refused); 0 on the generic `soul-at32` build (no room in its 88 KB:
@@ -291,10 +311,10 @@ store settings. Light op k is SCAN (0xDE) op 13 + k. A refused command answers 0
 
 | Cmd | Op | In | Out |
 |---|---|---|---|
-| DE | 13 info | - | [1] 1 = this build has a light page [2] most LEDs (128) [3] 1 = a valid block is saved [4] data pin [5] power pin [6] power mode [7] count [8] order (bit 1 = bit-bang) [9] max brightness. Without a valid block [4..9] = 255 255 0 0 0 0 (1.10 left [4..9] as they were: junk). [10] state [11] reason [12..13] block size u16 (509) |
+| DE | 13 info | - | [1] 1 = this build has a light page [2] most LEDs (128) [3] 1 = a valid block is saved [4] data pin [5] power pin [6] power mode [7] count [8] order (bit 1 = bit-bang) [9] max brightness. Without a valid block [4..9] = 255 255 0 0 0 0 (1.10 left [4..9] as they were: junk). [10] state [11] reason [12..13] bytes op 16 takes and op 18 gives u16 (509; 909 when out[28] = 3) [14] (1.12.0) the LED driver chip answered: 1 yes, 0 no, 255 no chip lit or not asked yet |
 | DE | 14 test | [2] data pin [3] power pin (255 none) [4] power mode [5] count 1..128 (any with the probe flag) [6] first [7] n [8] r [9] g [10] b [11] order 0 GRB / 1 RGB [12] flags: bit 0 the bit-bang sender, bit 1 probe only (other bits ignored) [13] settle ms (0 = 50, at most 250) | [1] 0 ok, 1 refused (no light page, bad count / order, finder running, pin not allowed: see reasons 6-8), 2 the data pin did not follow the drive check, 3 a push-pull power pin did not. [2] the data pin's level with its weak pull-up AFTER the power pin and the settle (0 / 1; 255 not read: refused, or status 3) [3] its level BEFORE the power pin (0 / 1; 255 refused). See "Test and probe" below |
 | DE | 15 off | - | [1] 0. The test frame goes dark (a probe sends nothing), its pins are let go, the saved block (if any) lights again |
-| DE | 16 stage | [2..3] offset u16 [4] len <= 56 [5..] bytes | into the staged light block (refused past 509 bytes) |
+| DE | 16 stage | [2..3] offset u16 [4] len <= 56 [5..] bytes | into the staged light block (refused past op 13's [12..13] bytes) |
 | DE | 17 commit | - | [1] reason. The staged block is checked, its pins checked and drive-checked, the light page erased and written, read back, then lit |
 | DE | 18 read | [2..3] offset u16 | [1..2] block size u16 [3] n (<= 56) [4..] the light page's bytes (0xFF on a build without one) |
 | DE | 19 forget | - | [1] 0, 11 flash, 13 no light page. All LEDs dark, pins let go, the light page erased |
@@ -310,7 +330,7 @@ u16 values are little endian. Pins are ids: port * 16 + pin (PA0 = 0, PA10 = 10)
 | 5 | 1 | data pin (only PA10 = 10 on these builds: SPI2's data out) |
 | 6 | 1 | power pin, 255 = none |
 | 7 | 1 | power mode: 1 weak pull-up, 2 weak pull-down, 5 push-pull high, 4 push-pull low (ignored with no power pin) |
-| 8 | 1 | order: bit 0 the colour order (0 GRB as WS2812, 1 RGB), bit 1 the sender (0 SPI2 + DMA, 1 bit-bang: the CPU times each bit on the pin); 0..3 (1.10: 0..1) |
+| 8 | 1 | order: bit 0 the colour order (0 GRB as WS2812, 1 RGB), bit 1 the sender (0 SPI2 + DMA, 1 bit-bang: the CPU times each bit on the pin); 0..3 (1.10: 0..1). 4, alone (out[28] = 3): an LED driver chip, its part follows the block |
 | 9 | 1 | count 1..128 |
 | 10 | 1 | max brightness: every channel of the normal lighting is capped here |
 | 11 | 110 | LED of each key (Soul key index 0..109), 255 = none; must be < count |
@@ -324,7 +344,8 @@ power mode out of range, 3 a key's LED is past the count, 4 an LED's place is ou
 power pin is not usable or is the data pin, 8 a pin belongs to the saved key wiring (wiring
 block or SOULWIRE block), 9 the data pin did not follow the drive check, 10 a push-pull power
 pin did not, 11 flash erase / write / read back failed, 12 the key finder is running, 13 no
-light page in this build.
+light page in this build, 14 the chip part is bad (magic, kind, a register, its check word),
+15 the chip's select or clock pin did not follow the drive check.
 
 **State** (op 13 [10]): 0 no block (dark), 1 lit from the saved block, 2 a test frame is
 showing, 3 the saved block is fine but its pins failed at start (reason in [11]; nothing
@@ -351,6 +372,36 @@ driven), 4 the light page holds something that is not a valid block (dark).
   the frame's bits (about 2.1 ms for 70 LEDs), then at least 300 us low. It takes the same
   bytes and the same brightness caps as SPI2. Switching sender re-muxes the pin: SPI2 puts
   PA10 on mux 5, the bit-bang sender back on mux 0.
+
+**An LED driver chip** (out[28] = 3: `soul-at32-ml2` from 1.12.0; order 4). An Awinic
+AW20216S on SPI3, as on the MAD Light 60 HE: the block's data pin is the chip's data in (PC12
+= 44, the only one), its power pin the chip's enable (PC9 = 41, push-pull high there). The
+chip part follows the block at offset 509 (400 bytes, 909 together):
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | magic `SLCH` |
+| 4 | 1 | kind: 1 = AW20216S |
+| 5 | 1 | select pin (PC8 = 40 on the MAD Light 60 HE) |
+| 6 | 1 | clock pin (only PC10 = 42) |
+| 7 | 1 | the chip's data out (PC11 = 43), 255 = none |
+| 8 | 1 | global current (register GCCR), all LEDs |
+| 9 | 1 | current scaling, written to all 216 scaling registers |
+| 10 | 2 | 0 |
+| 12 | 384 | 128 x (red, green, blue PWM register 0..215) of each LED (checked for LEDs < count) |
+| 396 | 4 | check: FNV-1a 32 of the part's bytes 0..395 |
+
+- Enable, select, clock and data are each driven only after the drive check; none may belong
+  to the key wiring. The chip is reset when its pins are taken. After the 50 ms settle it gets
+  its global current, scalings, configuration 0xB1 (12 switch lines, on), 0x46 = 2 (low power
+  while dark), then frames: `A2 00` and all 216 PWM registers (0.26 ms at 6.75 MHz, DMA), sent
+  when an LED changed and every 20 ms for the first 2 s.
+- The chip answered ([14]): its global current read back equals what was written.
+- Op 14 (test and probe) is for WS2812 chains only.
+- MadLions' stock firmware for this board writes scaling 200 and global current 200. On the
+  MAD60 HE V2 its brightness stops at 200 of 255 on QMK's curve (about 54% on time), and
+  MadLions' page warns of missed key presses at high brightness. The program's map asks for
+  global current 80 with no curve, so Soul's full brightness stays below that.
 
 **Test and probe** (op 14). Whatever was lit or tested is let go first. Then:
 

@@ -31,7 +31,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true });
   const page = await open(context);
-  ok(/2\.09/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.09");
+  ok(/2\.12/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.12");
 
   // Travel graph
   await tab(page, "live");
@@ -131,10 +131,35 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await statusIs(page, /Neighbour guard is off in profile 1/);
   await page.check("#nguard");
   await statusIs(page, /Neighbour guard is on in profile 1/);
-  ok(/Not on your keymap yet/.test(await text(page, "#guardbox")), "misclick key not on the keymap yet");
-  await page.click("#mcput");
+  // 2.11: Echo Guard, on out of the box, per profile, with what it caught
+  ok(await page.isChecked("#eguard"), "Echo Guard on out of the box");
+  ok(/12<\/b> finger dips stopped, 3 of them pressed on through/.test(await page.$eval("#echostats", (e) => e.innerHTML)), "Echo Guard shows what it caught");
+  ok(/1\.0 mm deep/.test(await text(page, "#echobox")), "Echo Guard names its depth in mm");
+  await page.uncheck("#eguard");
+  await statusIs(page, /Echo Guard is off in profile 1/);
+  await page.waitForFunction(() => document.querySelector("#eguard") && !document.querySelector("#eguard").checked);
+  await page.check("#eguard");
+  await statusIs(page, /Echo Guard is on in profile 1/);
+  await page.click("#eforget");
+  await statusIs(page, /back to its starting depth/);
+  await page.waitForFunction(() => !document.querySelector("#eforget"));
+  ok(true, "Echo Guard: off, on and Undo what the misclick keys taught it");
+  // 2.11: the Proof Recorder and the depth floor it earns
+  ok(/You marked 34 misclicks; a 0\.41 mm floor would have stopped 15 of them \(44%\)\. Of your other 1806 presses it would have blocked 3 \(0\.17%\)/.test(await text(page, "#proofstats")), "Proof Recorder: what the floor would have done " + (await text(page, "#proofstats")));
+  ok(/Proven on your hands/.test(await text(page, "#proofbox")), "Proof Recorder: proven (44% caught, 0.17% blocked)");
+  await page.click("#flooron");
+  await statusIs(page, /The depth floor is on in profile 1/);
+  await page.waitForSelector("#flooroff");
+  ok(/0\.41 mm floor is on in profile 1/.test(await text(page, "#proofbox")), "depth floor on in profile 1");
+  await page.click("#flooroff");
+  await statusIs(page, /The depth floor is off in profile 1/);
+  await page.click("#proofreset");
+  await statusIs(page, /starts counting again/);
+  await page.waitForFunction(() => /No misclicks marked yet/.test(document.querySelector("#proofstats")?.innerText || ""));
+  ok(/After 30 marks/.test(await text(page, "#proofbox")) && !(await page.$("#flooron")), "after Start counting again: collecting, no floor button");
+  // 2.10: the default Fn layer has the misclick key on Fn + Backspace
   await page.waitForFunction(() => /It is on Bksp \(Fn layer\)/.test(document.querySelector("#mcwhere")?.innerText || ""));
-  ok(true, "misclick key put on Fn + Backspace");
+  ok(!(await page.$("#mcput")), "misclick key on Fn + Backspace out of the box (2.10 Fn layer)");
   await tab(page, "keymap");
   ok(await page.$('[data-kcv="249"]') !== null && await page.$('[data-kcv="248"]') !== null, "keymap picker offers MISCLICK and TOURNAMENT");
   await page.click("#guardbox #mckeymap").catch(() => {});
@@ -157,7 +182,9 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await page.click("#shcheck");
   await page.waitForSelector("#shgo");
   const prev = await text(page, "#shpreview");
-  ok(/Load the share code onto profile 2\?/.test(prev) && /Keymap: 1 key, for example Bksp \(Fn\) → Misclick/.test(prev), "preview says what will change and asks first");
+  // 2.10: every profile has the misclick key on Fn + Backspace out of the
+  // box, so the keymap no longer differs here
+  ok(/Load the share code onto profile 2\?/.test(prev) && !/Keymap:/.test(prev), "preview says what will change and asks first " + JSON.stringify(prev));
   await page.click("#shgo");
   await statusIs(page, /Loaded onto profile 2/);
   await page.fill("#shpaste", code);
@@ -218,6 +245,15 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await w.waitForFunction(() => window.__watch.at(-1) === false);
   ok(true, "turning it off stops the watcher");
   ok(!w.errors.length, "no page errors (switch by game) " + w.errors.join(" | "));
+
+  // A 2.10 keyboard: no Echo Guard panel, the rest as before
+  const t10 = await open(desk, "?pretend=2.10");
+  ok(/2\.10/.test(await t10.textContent("#devfw")), "pretend 2.10 keyboard");
+  await tab(t10, "print");
+  await t10.waitForSelector("#nguard");
+  ok(!(await t10.$("#eguard")) && !(await t10.$("#proofbox")), "2.10: no Echo Guard switch, no Proof Recorder");
+  ok(!t10.errors.length, "no page errors (2.10) " + t10.errors.join(" | "));
+  await t10.close();
 
   // A 2.07 keyboard: the 2.08 parts say what they need
   const o = await open(desk, "?pretend=2.07");

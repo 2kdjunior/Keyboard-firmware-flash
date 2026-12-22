@@ -21,6 +21,7 @@
 #include "soul_at32_hw.h"
 #include "soul_wiring.h"
 #include "tusb.h"
+#include "wear_leveling.h"
 #if defined(SOUL_LIGHT)
 #include "soul_light.h"
 #endif
@@ -265,6 +266,12 @@ void sa_hw_after_commit(const sa_block_t *b) {
 #if defined(SOUL_SETTINGS_OFFSET)
   soul_reset();
 #endif
+  // Into the flash now: a full log right after the finder's key presses
+  // (or in the first seconds after power-up) leaves these writes in the
+  // cache until an idle clean-up (2.10, wear_leveling_busy), and the restart
+  // the program asks for next would lose them, keeping the old settings
+  // with the new key order. A commit is never mid-game.
+  wear_leveling_task(true);
 }
 
 uint8_t sa_hw_vendor(void) {
@@ -306,10 +313,44 @@ void sa_hw_leave(uint8_t mode) {
 // neither: PA10 a plain push-pull output (its mux off), each bit timed from
 // the cycle counter at F_CPU (216 MHz, board.c) with interrupts off for the
 // frame's bits, then SL_BB_LATCH_US low with interrupts on.
+//
+// An LED driver chip (SL_CHIP, the MadLions build) hangs on SPI3 instead:
+// PC10 clock, PC11 the chip's data out, PC12 its data in, all mux 6, as
+// MadLions' stock firmware sets them. Same 6.75 MHz (the AW20216S takes up to
+// 10), clock idle low, data taken on the first edge, the same DMA channel
+// (only one of the two runs at a time). The select pin is a plain output, low
+// for one whole message: sl_hw_busy lets it go high after the last bit.
 //--------------------------------------------------------------------+
 
 #define SL_PIN_PA10 SA_PIN(0, 10)
 static bool sl_inflight, sl_bitbang;
+#if SL_CHIP
+#define SL_CHIP_MUX 6u
+// The chip's select pin while SPI3 runs for it, SA_NONE: a WS2812 chain
+static uint8_t sl_chip_cs = SA_NONE;
+static uint8_t sl_chip_sck = SA_NONE, sl_chip_miso = SA_NONE;
+#endif
+
+// DMA1 channel 1 feeds an SPI's data register, one shot per frame
+static void sl_dma_init(spi_type *spi, dmamux_requst_id_sel_type request) {
+  dma_init_type dma;
+  crm_periph_clock_enable(CRM_DMA1_PERIPH_CLOCK, TRUE);
+  dma_reset(DMA1_CHANNEL1);
+  dma_default_para_init(&dma);
+  dma.buffer_size = 0;
+  dma.direction = DMA_DIR_MEMORY_TO_PERIPHERAL;
+  dma.memory_base_addr = 0;
+  dma.memory_data_width = DMA_MEMORY_DATA_WIDTH_BYTE;
+  dma.memory_inc_enable = TRUE;
+  dma.peripheral_base_addr = (uint32_t)&spi->dt;
+  dma.peripheral_data_width = DMA_PERIPHERAL_DATA_WIDTH_BYTE;
+  dma.peripheral_inc_enable = FALSE;
+  dma.priority = DMA_PRIORITY_LOW;
+  dma.loop_mode_enable = FALSE;
+  dma_init(DMA1_CHANNEL1, &dma);
+  dmamux_enable(DMA1, TRUE);
+  dmamux_init(DMA1MUX_CHANNEL1, request);
+}
 
 bool sl_hw_pin_supported(uint8_t pin) { return pin == SL_PIN_PA10; }
 
@@ -331,7 +372,6 @@ void sl_hw_start(uint8_t pin, bool bitbang) {
     return;
   }
   crm_periph_clock_enable(CRM_SPI2_PERIPH_CLOCK, TRUE);
-  crm_periph_clock_enable(CRM_DMA1_PERIPH_CLOCK, TRUE);
 
   spi_init_type spi;
   spi_i2s_reset(SPI2);
@@ -349,22 +389,7 @@ void sl_hw_start(uint8_t pin, bool bitbang) {
   spi_i2s_dma_transmitter_enable(SPI2, TRUE);
   spi_enable(SPI2, TRUE);
 
-  dma_init_type dma;
-  dma_reset(DMA1_CHANNEL1);
-  dma_default_para_init(&dma);
-  dma.buffer_size = 0;
-  dma.direction = DMA_DIR_MEMORY_TO_PERIPHERAL;
-  dma.memory_base_addr = 0;
-  dma.memory_data_width = DMA_MEMORY_DATA_WIDTH_BYTE;
-  dma.memory_inc_enable = TRUE;
-  dma.peripheral_base_addr = (uint32_t)&SPI2->dt;
-  dma.peripheral_data_width = DMA_PERIPHERAL_DATA_WIDTH_BYTE;
-  dma.peripheral_inc_enable = FALSE;
-  dma.priority = DMA_PRIORITY_LOW;
-  dma.loop_mode_enable = FALSE;
-  dma_init(DMA1_CHANNEL1, &dma);
-  dmamux_enable(DMA1, TRUE);
-  dmamux_init(DMA1MUX_CHANNEL1, DMAMUX_DMAREQ_ID_SPI2_TX);
+  sl_dma_init(SPI2, DMAMUX_DMAREQ_ID_SPI2_TX);
 
   // Then SPI2 takes the pin: mux 5 (PA10 is in the high mux register),
   // strong drive, multiplexed push-pull
@@ -373,10 +398,105 @@ void sl_hw_start(uint8_t pin, bool bitbang) {
   GPIOA->cfgr = (GPIOA->cfgr & ~(3u << 20)) | (2u << 20);
 }
 
+#if SL_CHIP
+bool sl_hw_chip_supported(uint8_t mosi, uint8_t sck, uint8_t miso) {
+  return mosi == SA_PIN(2, 12) && sck == SA_PIN(2, 10) &&
+         (miso == SA_PIN(2, 11) || miso == SA_NONE);
+}
+
+// A pin of port C handed to SPI3: mux 6, strong drive, multiplexed push-pull
+static void sl_chip_mux(uint8_t pin) {
+  const uint32_t n = pin % 16u;
+  GPIOC->muxh = (GPIOC->muxh & ~(0xFu << ((n - 8) * 4))) |
+                (SL_CHIP_MUX << ((n - 8) * 4));
+  GPIOC->odrvr = (GPIOC->odrvr & ~(3u << (n * 2))) | (1u << (n * 2));
+  GPIOC->cfgr = (GPIOC->cfgr & ~(3u << (n * 2))) | (2u << (n * 2));
+}
+
+// Everything left the shift register: the select pin may go high
+static void sl_chip_drain(void) {
+  for (uint32_t i = 0; i < 100 && (!spi_i2s_flag_get(SPI3, SPI_I2S_TDBE_FLAG) ||
+                                   spi_i2s_flag_get(SPI3, SPI_I2S_BF_FLAG));
+       i++)
+    sa_hw_delay_us(1);
+}
+
+void sl_hw_chip_start(uint8_t mosi, uint8_t sck, uint8_t miso, uint8_t cs) {
+  if (!sl_hw_chip_supported(mosi, sck, miso))
+    return;
+  crm_periph_clock_enable(CRM_GPIOC_PERIPH_CLOCK, TRUE);
+  // Not selected before the clock moves; clock and data low as they rest
+  sa_hw_pin_mode(cs, SA_MODE_HIGH);
+  sa_hw_pin_mode(sck, SA_MODE_LOW);
+  sa_hw_pin_mode(mosi, SA_MODE_LOW);
+  sl_inflight = sl_bitbang = false;
+  sl_chip_cs = cs;
+  sl_chip_sck = sck;
+  sl_chip_miso = miso;
+
+  crm_periph_clock_enable(CRM_SPI3_PERIPH_CLOCK, TRUE);
+  spi_init_type spi;
+  spi_i2s_reset(SPI3);
+  spi_default_para_init(&spi);
+  spi.transmission_mode = SPI_TRANSMIT_FULL_DUPLEX;
+  spi.master_slave_mode = SPI_MODE_MASTER;
+  spi.mclk_freq_division = SPI_MCLK_DIV_16;
+  spi.first_bit_transmission = SPI_FIRST_BIT_MSB;
+  spi.frame_bit_num = SPI_FRAME_8BIT;
+  spi.clock_polarity = SPI_CLOCK_POLARITY_LOW;
+  spi.clock_phase = SPI_CLOCK_PHASE_1EDGE;
+  spi.cs_mode_selection = SPI_CS_SOFTWARE_MODE;
+  spi_init(SPI3, &spi);
+  spi_i2s_dma_transmitter_enable(SPI3, TRUE);
+  spi_enable(SPI3, TRUE);
+  sl_dma_init(SPI3, DMAMUX_DMAREQ_ID_SPI3_TX);
+
+  sl_chip_mux(sck);
+  sl_chip_mux(mosi);
+  if (miso != SA_NONE) {
+    // The chip lets its data out float while not selected
+    sa_hw_pin_mode(miso, SA_MODE_PULL_DOWN);
+    sl_chip_mux(miso);
+  }
+}
+
+uint8_t sl_hw_chip_read(const uint8_t *bytes, uint32_t n) {
+  if (sl_chip_cs == SA_NONE || sl_chip_miso == SA_NONE)
+    return 0xFF;
+  uint8_t v = 0xFF;
+  sl_chip_drain();
+  // What the frames before left in the receiver (they are never read), and
+  // its overrun flag: a read of the data, then of the status
+  (void)SPI3->dt;
+  (void)SPI3->sts;
+  spi_i2s_dma_transmitter_enable(SPI3, FALSE);
+  sa_hw_pin_mode(sl_chip_cs, SA_MODE_LOW);
+  sa_hw_delay_us(1);
+  for (uint32_t i = 0; i <= n; i++) {
+    SPI3->dt = i < n ? bytes[i] : 0;
+    // A byte is 1.2 us
+    for (uint32_t t = 0; t < 20 && !spi_i2s_flag_get(SPI3, SPI_I2S_RDBF_FLAG); t++)
+      sa_hw_delay_us(1);
+    v = (uint8_t)SPI3->dt;
+  }
+  sl_chip_drain();
+  sa_hw_pin_mode(sl_chip_cs, SA_MODE_HIGH);
+  spi_i2s_dma_transmitter_enable(SPI3, TRUE);
+  return v;
+}
+#endif
+
 bool sl_hw_busy(void) {
   if (!sl_inflight || sl_bitbang)
     return false;
   if (DMA1->sts & DMA1_FDT1_FLAG) {
+#if SL_CHIP
+    if (sl_chip_cs != SA_NONE) {
+      // The last two bytes (2.4 us) are still on their way
+      sl_chip_drain();
+      sa_hw_pin_mode(sl_chip_cs, SA_MODE_HIGH);
+    }
+#endif
     sl_inflight = false;
     return false;
   }
@@ -418,6 +538,15 @@ void sl_hw_send(const uint8_t *bytes, uint32_t n) {
   }
   DMA1_CHANNEL1->ctrl_bit.chen = FALSE;
   DMA1->clr = DMA1_GL1_FLAG | DMA1_FDT1_FLAG | DMA1_HDT1_FLAG | DMA1_DTERR1_FLAG;
+#if SL_CHIP
+  if (sl_chip_cs != SA_NONE) {
+    // High at least a moment between messages, low before the first clock
+    sa_hw_pin_mode(sl_chip_cs, SA_MODE_HIGH);
+    sa_hw_delay_us(1);
+    sa_hw_pin_mode(sl_chip_cs, SA_MODE_LOW);
+    sa_hw_delay_us(1);
+  }
+#endif
   DMA1_CHANNEL1->maddr = (uint32_t)bytes;
   DMA1_CHANNEL1->dtcnt = n;
   sl_inflight = true;
@@ -433,6 +562,22 @@ void sl_hw_stop(uint8_t pin) {
   // The last bytes leave the shift register (a few us), then all stops
   for (uint32_t i = 0; i < 2000 && sl_hw_busy(); i++)
     sa_hw_delay_us(10);
+#if SL_CHIP
+  if (sl_chip_cs != SA_NONE) {
+    DMA1_CHANNEL1->ctrl_bit.chen = FALSE;
+    sl_inflight = false;
+    sl_chip_drain();
+    // Not selected by its weak pull-up; clock and data rest low
+    sa_hw_pin_mode(sl_chip_cs, SA_MODE_PULL_UP);
+    sa_hw_pin_mode(sl_chip_sck, SA_MODE_PULL_DOWN);
+    sa_hw_pin_mode(pin, SA_MODE_PULL_DOWN);
+    if (sl_chip_miso != SA_NONE)
+      sa_hw_pin_mode(sl_chip_miso, SA_MODE_FLOAT);
+    spi_enable(SPI3, FALSE);
+    sl_chip_cs = sl_chip_sck = sl_chip_miso = SA_NONE;
+    return;
+  }
+#endif
   for (uint32_t i = 0; i < 100 && spi_i2s_flag_get(SPI2, SPI_I2S_BF_FLAG); i++)
     sa_hw_delay_us(1);
   DMA1_CHANNEL1->ctrl_bit.chen = FALSE;

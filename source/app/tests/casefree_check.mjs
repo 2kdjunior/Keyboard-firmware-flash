@@ -7,7 +7,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import * as cf from "../casefree.mjs";
-import { flashPackets, writeImage, frame, V2 } from "../flasher.mjs";
+import { flashPackets, writeImage, hidExchange, updaterReply, eraseWaitMs, frame, V2 } from "../flasher.mjs";
 import { ryModel, RY_MODELS } from "../ry_models.mjs";
 
 let n = 0, fails = 0;
@@ -61,6 +61,17 @@ ok(!cf.ryVerdict(1).casefree && cf.ryVerdict(1).model === null, "unknown model: 
 ok(cf.checkSoulVendorImage(ML2, cf.VENDOR.madlions).length === ML2.length, "Soul ML2 file passes (CRC as the build)");
 ok(cf.checkSoulVendorImage(RY, cf.VENDOR.rongyuan).length === RY.length - 0x200, "Soul RY file passes (CRC as the build)");
 ok(throws(() => cf.checkSoulVendorImage(ML2, cf.VENDOR.rongyuan)), "ML2 file refused for RongYuan");
+// The start-up test build and what its timing says
+{
+  const T = new Uint8Array(readFileSync(`${root}app/firmware/soul-at32/Soul-AT32-ML2-test-v1.14.0.bin`));
+  ok(cf.checkSoulVendorImage(T, cf.VENDOR.madlions).length === T.length, "start-up test file passes the same checks");
+  const w = (o) => (T[o] | (T[o + 1] << 8) | (T[o + 2] << 16) | (T[o + 3] << 24)) >>> 0;
+  ok(w(0) === 0x20000400 && w(4) < 0x08010800, "start-up test file: stack word and Reset_Handler where the stock firmware has them");
+  const code = (awayMs, x = {}) => cf.ml2StartVerdict({ awayMs, ...x }).code;
+  for (const [ms, want] of [[900, "refused"], [2400, "refused"], [4500, "image"], [6300, "image"], [8600, "fault"], [10400, "fault"], [12700, "stop"], [16800, "failed"], [21500, "unclear"], [24500, "crystal"], [29000, "hang-0"], [34000, "hang-1"], [39000, "hang-2"], [54000, "hang-5"], [59000, "hang-6"], [66500, "no-bus"], [74500, "no-setup"], [85000, "unclear"]])
+    ok(code(ms) === want, `away ${ms} ms -> ${want}`);
+  ok(code(null) === "stayed" && code(null, { back: "none" }) === "none" && code(5000, { back: "soul" }) === "ok" && code(1000, { back: "app" }) === "app", "never restarted / nothing back / Soul up / a stock firmware up");
+}
 ok(throws(() => cf.checkSoulVendorImage(RY, cf.VENDOR.madlions)), "RY file refused for MadLions");
 for (const at of [0x300, ML2.length >> 1, ML2.length - 4]) {
   const b = ML2.slice(); b[at] ^= 0x10;
@@ -110,10 +121,42 @@ function pretendV2({ failAt = -1, noCmdEcho = false } = {}) {
   await writeImage(u.fn, ML2, () => {}, async (ms) => { waited += ms; }, V2);
   ok(u.started && u.flash.subarray(0, ML2.length).every((x, i) => x === ML2[i]), "V2 updater holds the Soul ML2 image, started");
   ok(waited >= 20 * u.pages, `waited ${waited} ms for ${u.pages} pages`);
-  const bad = pretendV2({ noCmdEcho: true });
-  ok(await throwsA(() => writeImage(bad.fn, ML2, () => {}, async () => {}, V2)) && !bad.started, "V2: a reply that does not echo the command stops it");
+  // An updater that does not echo the command (older Artery updaters, e.g.
+  // MAD Light 60 HE 373B:2085): MadLions' own web updater only checks the
+  // last byte, so this must write too
+  const old = pretendV2({ noCmdEcho: true });
+  await writeImage(old.fn, ML2, () => {}, async () => {}, V2);
+  ok(old.started && old.flash.subarray(0, ML2.length).every((x, i) => x === ML2[i]), "V2: an updater that does not echo the command still takes the image (like MadLions' own updater)");
+  // One that echoes in its first answer must keep echoing
+  const flaky = pretendV2(); const f0 = flaky.fn; let n = 0;
+  const flakyFn = async (p) => { const r = await f0(p); if (r && p[1] === 0x03 && n++ === 10) r[1] = 0; return r; };
+  ok(await throwsA(() => writeImage(flakyFn, ML2, () => {}, async () => {}, V2)) && !flaky.started, "V2: an echoing updater that stops echoing stops the write");
+  // A reply with the wrong last byte stops it, whatever the updater
+  const wrong = pretendV2({ noCmdEcho: true }); const w0 = wrong.fn; let m = 0;
+  const wrongFn = async (p) => { const r = await w0(p); if (r && p[1] === 0x03 && m++ === 5) r[63] ^= 1; return r; };
+  ok(await throwsA(() => writeImage(wrongFn, ML2, () => {}, async () => {}, V2)) && !wrong.started, "V2: a wrong check byte stops the write");
   const cut = pretendV2({ failAt: 50 });
   ok(await throwsA(() => writeImage(cut.fn, ML2, () => {}, async () => {}, V2)) && !cut.started, "V2: a failed write never starts a half image");
+}
+
+// The erase answered only once it is done, at the MAD Light 60 HE's real speed
+// (33.5 ms a page), through the real report exchange and its real 2 s wait:
+// Soul AT32 1.12.0 has 60 pages, 2.01 s (Soul HE 2.18.0 gave up at 2.00 s)
+{
+  const u = pretendV2(); let on = null;
+  const dev = {
+    addEventListener: (_t, f) => { on = f; },
+    sendReport: async (_id, p) => {
+      const r = await u.fn(p), late = p[1] === 0x02 ? 33.5 * u.pages : 0;
+      const send = () => on({ data: new DataView(r.buffer) });
+      if (late) setTimeout(send, late); else queueMicrotask(send);
+    },
+  };
+  let err = null;
+  // the longest erase an image can ask for here: up to the key wiring page
+  await writeImage(hidExchange(dev, 64, 2000, { accept: updaterReply }), ML2, () => {}, async () => {}, V2).catch((e) => { err = e; });
+  ok(!err && u.started && u.pages >= 60, `V2: an erase of ${u.pages} pages at 33.5 ms a page is waited for (${err?.message ?? "written"})`);
+  ok(eraseWaitMs(1) >= 5000 && eraseWaitMs(63) > 4 * 33.5 * 63, "the erase wait has room for a chip four times slower");
 }
 
 // --- MadLions V2 stock files: IDs must be this keyboard's

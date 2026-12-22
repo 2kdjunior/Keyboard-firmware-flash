@@ -31,6 +31,9 @@ DMAMUX / PA10 settings at that moment), then reports it done. SPI2's timing
 itself is not modelled (only its settings are read). The bit-bang sender's
 edges on PA10 are logged with the cycle counter (which then steps by 8 a
 read instead of 0x1000, so its high times can be measured) and PRIMASK.
+The MadLions build's LED driver chip (AW20216S on SPI3, PC8..PC12): those
+pins read back like PA10, each DMA frame notes SPI3's settings and the select
+pin's level, and a read without DMA is answered from the registers written.
 """
 import struct
 import subprocess
@@ -82,11 +85,13 @@ SA_PAGE = SYMS["_sa_page"]
 SW_PAGE = SYMS["_sw_page"]           # the universal finder's SOULWIRE page
 SL_PAGE = SYMS.get("_sl_page", 0)    # the light page (0: none in this build)
 GPIOA, SPI2, DMA1 = 0x40020000, 0x40003800, 0x40026000
+GPIOC, SPI3 = 0x40020800, 0x40003C00
 DMA1_CH1, DMAMUX_CH1, DMA1_MUXSEL = DMA1 + 8, DMA1 + 0x104, DMA1 + 0x100
 
 
 class Chip:
-    def __init__(self, image=IMAGE, regs=None, protect_box=False, pa10=False, flash_extra=None):
+    def __init__(self, image=IMAGE, regs=None, protect_box=False, pa10=False, flash_extra=None, hext_after=0):
+        self.hext_after = hext_after  # the crystal is ready after this many looks at it
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         self.flash = bytearray(b"\xff" * FLASH_SIZE)
         self.flash[ORIGIN - FLASH:ORIGIN - FLASH + len(image)] = image
@@ -94,6 +99,8 @@ class Chip:
             self.flash[a - FLASH:a - FLASH + len(data)] = data
         self.pa10 = pa10
         self.frames = []
+        self.aw = {}                # the LED driver chip: (page, register) -> value
+        self.aw_ask = []            # bytes sent to it without DMA since its select went low
         self.cyc_step = 0x1000      # DWT_CYCCNT advance per read
         self.edges = []             # PA10 set / clear: (cycle counter, level, PRIMASK, cfgr, mux)
         if RY:
@@ -148,7 +155,11 @@ class Chip:
         a = base + off
         v = self.shadow.get(a & ~3, 0)
         if a & ~3 == CRM:
-            v |= ((v & 0x01010001) << 1) | (1 << 26)       # stable = enabled
+            on = v & 0x01010001
+            if on & 0x10000 and self.hext_after:
+                self.hext_after -= 1
+                on &= ~0x10000                              # still starting
+            v |= (on << 1) | (1 << 26)                      # stable = enabled
         elif a & ~3 == CRM + 8:
             v = (v & ~0xC) | ((v & 3) << 2)                 # sclksts = sclksel
         elif a & ~3 in (0x40040010, 0x50000010):
@@ -164,6 +175,17 @@ class Chip:
             pull = (self.shadow.get(GPIOA + 0xC, 0) >> 20) & 3
             lv = (self.shadow.get(GPIOA + 0x14, 0) >> 10) & 1 if mode == 1 else int(mode == 0 and pull == 1)
             v = (v & ~(1 << 10)) | (lv << 10)
+        elif self.pa10 and a & ~3 == GPIOC + 0x10:
+            for p in range(8, 13):                           # the same for PC8..PC12
+                mode = (self.shadow.get(GPIOC, 0) >> (2 * p)) & 3
+                pull = (self.shadow.get(GPIOC + 0xC, 0) >> (2 * p)) & 3
+                lv = (self.shadow.get(GPIOC + 0x14, 0) >> p) & 1 if mode == 1 else int(mode == 0 and pull == 1)
+                v = (v & ~(1 << p)) | (lv << p)
+        elif a & ~3 == SPI3 + 8:
+            v = 3                                            # both buffers ready, not busy
+        elif a & ~3 == SPI3 + 0xC:
+            q = self.aw_ask
+            v = self.aw.get((q[0] >> 1 & 7, q[1]), 0) if len(q) == 3 and q[0] & 0xF1 == 0xA1 else 0
         return (v >> (8 * (a & 3))) & ((1 << (8 * sz)) - 1)
 
     def _wr(self, off, sz, v, base):
@@ -197,6 +219,16 @@ class Chip:
                 odt &= ~(new & 0xFFFF)
             self.shadow[GPIOA + 0x14] = odt
             new = 0
+        if self.pa10 and word in (GPIOC + 0x18, GPIOC + 0x28):
+            odt = self.shadow.get(GPIOC + 0x14, 0)
+            was = odt >> 8 & 1
+            odt = (odt | (new & 0xFFFF)) & ~(new >> 16) if word == GPIOC + 0x18 else odt & ~(new & 0xFFFF)
+            self.shadow[GPIOC + 0x14] = odt
+            if was and not odt >> 8 & 1:
+                self.aw_ask = []
+            new = 0
+        if word == SPI3 + 0xC:
+            self.aw_ask.append(new & 0xFF)
         if word == DMA1 + 4:                                 # DMA1 clr: write 1 to clear sts
             self.shadow[DMA1] = self.shadow.get(DMA1, 0) & ~new
         if word == DMA1_CH1 and new & 1 and not self.shadow.get(word, 0) & 1:
@@ -207,7 +239,15 @@ class Chip:
                 "ctrl": new, "paddr": sh.get(DMA1_CH1 + 8, 0),
                 "reqsel": sh.get(DMAMUX_CH1, 0) & 0x7F, "muxsel": sh.get(DMA1_MUXSEL, 0),
                 "spi1": sh.get(SPI2, 0), "spi2": sh.get(SPI2 + 4, 0),
-                "cfgr": (sh.get(GPIOA, 0) >> 20) & 3, "mux": (sh.get(GPIOA + 0x24, 0) >> 8) & 0xF})
+                "cfgr": (sh.get(GPIOA, 0) >> 20) & 3, "mux": (sh.get(GPIOA + 0x24, 0) >> 8) & 0xF,
+                "spi3": (sh.get(SPI3, 0), sh.get(SPI3 + 4, 0)), "pc_cfgr": sh.get(GPIOC, 0),
+                "pc_mux": sh.get(GPIOC + 0x24, 0), "cs": sh.get(GPIOC + 0x14, 0) >> 8 & 1,
+                "en": sh.get(GPIOC + 0x14, 0) >> 9 & 1})
+            m = self.frames[-1]["bytes"]
+            if self.frames[-1]["reqsel"] == 0x0F and len(m) > 2 and m[0] & 0xF1 == 0xA0:
+                if m[0] == 0xA0 and m[1] == 0x2F and m[2] == 0xAE:
+                    self.aw = {}
+                self.aw.update({(m[0] >> 1 & 7, m[1] + i): x for i, x in enumerate(m[2:])})
             sh[DMA1] = sh.get(DMA1, 0) | 3                   # done at once (gf1, fdtf1)
         if word == AIRCR and new >> 16 == 0x05FA and new & 4:
             self.reset = True
@@ -299,6 +339,22 @@ ok(not any(e[0] in ("erase", "program", "bad-write") and e[1] < SA_PAGE for e in
 ok(not any(e[0] == "bad-write" for e in c.log), "no write to locked flash")
 ok(c.shadow.get(CTRLSTS, 0) >> 24 == 0, "reset flags cleared")
 
+# 1b. A slow crystal (MAD Light 60 HE): 50,000 looks is just past where the
+# old limit (4 x 0x3000 looks, ~2 ms) gave up. The USB core's reset needs its
+# 12 MHz, so on a board with only the high-speed port it must be waited for;
+# if it never comes, back to the updater instead of hanging in TinyUSB.
+c = Chip(hext_after=4_000 if RY else 50_000)   # (RongYuan can fall back to full speed: 100 ms)
+c.stop_at(RUNNING, "soul_leave_now")
+c.boot()
+ok(c.stopped_at == RUNNING and c.shadow.get(CRM, 0) & 0x10000, "slow crystal: waited for, left running")
+if not RY:
+    ok(c.shadow.get(CRM + 0x30, 0) & (1 << 29), "slow crystal: the high-speed USB core is on")
+    c = Chip(hext_after=1 << 40)
+    c.stop_at(RUNNING)
+    c.boot(count=200_000_000)
+    ok(c.reset and c.updater_requested() and c.stopped_at is None and not c.shadow.get(CRM + 0x30, 0) & (1 << 29),
+       "no crystal on a high-speed-only board -> updater, USB never started")
+
 # 2. One bit wrong anywhere in the image: never runs, back to the updater
 bad = bytearray(IMAGE)
 bad[len(bad) // 2] ^= 0x01
@@ -358,6 +414,48 @@ for fn, args in (("HardFault_Handler", ()), ("BusFault_Handler", ()), ("UsageFau
     ok(n.reset and n.updater_requested(), f"{fn}{args} -> updater")
     ok(n.r32(SA_PAGE) == c.r32(SA_PAGE) and not any(e[0] == "erase" for e in n.log),
        f"{fn} keeps the wiring and settings")
+
+# The start-up test build (soul-at32-ml2-test): each exit Soul takes by itself
+# first waits the time the PC app reads (casefree.mjs ML2_TEST_REASONS), at
+# the 8 MHz crm_reset leaves, feeding the watchdog; asked-for exits do not
+if "soul_diag_wait" in SYMS:
+    def waited(n, since=0):
+        feeds = sum(1 for e in n.log if e[0] == "reg" and e[1] == WDT_CMD and e[2] & 0xFFFF == 0xAAAA)
+        return ((n.shadow.get(0xE0001004, 0) - since) & 0xFFFFFFFF) / 8e6, feeds
+
+    for what, want, kw in (("damaged image", 4, dict(image=bytes(bad))),
+                           ("3 failed starts", 16, dict(regs={CTRLSTS: 0, **bpr(failed=3)})),
+                           ("watchdog reset", 20, dict(regs={CTRLSTS: 1 << 29, **bpr(failed=0)}))):
+        n = Chip(**kw)
+        n.stop_at(RUNNING)
+        n.boot(count=200_000_000)
+        secs, feeds = waited(n)
+        ok(n.reset and n.updater_requested() and want <= secs < want * 1.05 and feeds > want * 10,
+           f"test build: {what} waits {want} s first ({secs:.2f} s, watchdog fed {feeds} times)")
+    # A hang: where the last start stopped, from the marker it left
+    n = Chip()
+    n.stop_at(RUNNING)
+    n.boot()
+    ok(n.shadow.get(BPR17 - 4) == 0x53544704, f"test build: marker says sensors at {RUNNING} ({n.shadow.get(BPR17 - 4, 0):#x})")
+    for stage in range(7):
+        n = Chip(regs={CTRLSTS: 1 << 29, **bpr(failed=0), BPR17 - 4: 0x53544700 | stage})
+        n.stop_at(RUNNING)
+        n.boot(count=400_000_000)
+        secs, _ = waited(n)
+        want = 20 + 5 * stage
+        ok(n.reset and n.updater_requested() and want <= secs < want * 1.05, f"test build: hang at stage {stage} waits {want} s ({secs:.2f} s)")
+    n = Chip(hext_after=1 << 40)
+    n.boot(count=400_000_000)
+    secs, _ = waited(n)
+    secs -= 216e6 / 8e6                                 # the 1 s it looked for the crystal, at 216 MHz
+    ok(n.reset and 22 <= secs < 23.2, f"test build: no crystal waits 22 s ({secs:.2f} s)")
+    for fn, want in (("HardFault_Handler", 8), ("board_error_handler", 12), ("board_enter_bootloader", 0)):
+        n = again()
+        since = n.shadow.get(0xE0001004, 0)
+        n.call(fn, count=200_000_000)
+        secs, _ = waited(n, since)
+        ok(n.reset and n.updater_requested() and want <= secs < want * 1.05 + 1,
+           f"test build: {fn} waits {want} s first ({secs:.2f} s)")
 
 # LEAVE 1: back to stock: Soul's own pages wiped, nothing else
 n = again()
@@ -476,7 +574,7 @@ if SL_PAGE:
 
     n = lit_chip()
     h, o = lcmd(n, 0)
-    ok(h and o[1] == 1 and o[2] == 128 and o[3] == 0 and o[10] == 0 and o[12] | o[13] << 8 == 509,
+    ok(h and o[1] == 1 and o[2] == 128 and o[3] == 0 and o[10] == 0 and o[12] | o[13] << 8 == (509 if RY else 909),
        f"light info: page, 128 LEDs, no block ({list(o[:14])})")
     ok(o[4:10] == bytes([255, 255, 0, 0, 0, 0]), f"light info, no block: data/power 255, the rest 0 ({list(o[4:10])})")
     # A test frame: 3 LEDs asked for 200, 0, 0 -> capped at 64
@@ -592,6 +690,61 @@ if SL_PAGE:
     h, o = lcmd(n, 0)
     ok(o[10] == 3 and o[11] == 9 and not n.frames and (n.shadow.get(GPIOA, 0) >> 20) & 3 == 0,
        f"restart, PA10 held: block not used, PA10 left an input ({o[10]} {o[11]})")
+    # An LED driver chip (the MadLions build): AW20216S on SPI3
+    chip = bytearray(b"SLIT" + bytes([1, 44, 41, 5, 4, 65, 255]) + bytes(range(65)) + bytes([255] * 45)
+                     + b"".join(bytes([i % 15 * 16, i // 15 * 16 if i < 60 else 64]) for i in range(65)) + bytes(2 * 63) + bytes(128))
+    chip += struct.pack("<I", fnv(chip))
+    part = b"SLCH" + bytes([1, 40, 42, 43, 80, 200, 0, 0])
+    part += b"".join(bytes([215 - 3 * i, 214 - 3 * i, 213 - 3 * i]) for i in range(65)) + bytes(3 * 63)
+    part += struct.pack("<I", fnv(part))
+    chip = bytes(chip + part)
+    n = lit_chip()
+    refused = False
+    for off in range(0, len(chip), 56):
+        p = chip[off:off + 56]
+        h, o = lcmd(n, 3, struct.pack("<H", off) + bytes([len(p)]) + p)
+        refused |= not h
+    if RY:
+        ok(refused, "RongYuan: no chip lights in this build, its part refused")
+    else:
+        ok(len(chip) == 909 and not refused, "chip block 909 bytes, staged")
+        n.log.clear()
+        h, o = lcmd(n, 4)
+        ok(h and o[1] == 0 and n.rd(SL_PAGE, len(chip)) == chip and {e[1] for e in n.log if e[0] == "erase"} == {SL_PAGE},
+           f"chip block commits, only the light page written ({o[1]})")
+        n = lit_chip(flash_extra={SL_PAGE: chip})
+        at_ms(n, 1000)
+        n.call("rgb_driver_init")
+        ok([f["bytes"] for f in n.frames] == [b"\xa0\x2f\xae"], f"restart: only the chip's reset ({[f['bytes'][:4].hex() for f in n.frames]})")
+        at_ms(n, 1050)
+        n.call("rgb_driver_flush")
+        msgs = [f["bytes"] for f in n.frames[1:]]
+        ok(msgs == [b"\xa0\x01\x50", b"\xa4\x00" + b"\xc8" * 216, b"\xa0\x00\xb1", b"\xa0\x46\x02", b"\xa2\x00" + bytes(216)],
+           f"after 50 ms: current, scalings, on, low power, a dark frame ({[m[:3].hex() for m in msgs]})")
+        def spi3_ok(f):
+            s1, s2 = f["spi3"]
+            return (s1 & (1 << 2) and (s1 >> 3) & 7 == 3 and s1 & (1 << 6) and s1 & (1 << 9)
+                    and not s1 & (1 << 15) and not s1 & (1 << 11) and not s1 & (1 << 7) and not s1 & 3 and s2 & 2)
+        ok(all(spi3_ok(f) for f in n.frames), f"SPI3: master, /16, 8 bits MSB first, mode 0, DMA ({[hex(x) for x in n.frames[-1]['spi3']]})")
+        ok(all(f["paddr"] == SPI3 + 0xC and f["reqsel"] == 0x0F and f["cs"] == 0 and f["en"] == 1 for f in n.frames),
+           "each message: DMAMUX SPI3_TX, the select low, the enable high")
+        f = n.frames[-1]
+        ok(all(f["pc_cfgr"] >> (2 * p) & 3 == 2 and f["pc_mux"] >> (4 * (p - 8)) & 0xF == 6 for p in (10, 11, 12))
+           and all(f["pc_cfgr"] >> (2 * p) & 3 == 1 for p in (8, 9)), "PC10 PC11 PC12 on SPI3 (mux 6), PC8 PC9 outputs")
+        h, o = lcmd(n, 0)
+        ok(o[10] == 1 and o[14] == 1 and o[8] == 4, f"info: lit, the chip read back its current ({list(o[8:15])})")
+        nf = len(n.frames)
+        n.call("rgb_driver_set", 2, 255, 7, 9)
+        n.call("rgb_driver_flush")
+        want = bytearray(216)
+        want[209], want[208], want[207] = 255, 7, 9
+        ok(len(n.frames) == nf + 1 and n.frames[-1]["bytes"] == b"\xa2\x00" + bytes(want), "LED 2 on its own three registers")
+        n.call("rgb_driver_flush")
+        ok(n.shadow.get(GPIOC + 0x14, 0) >> 8 & 1 == 1, "the select goes high once the frame is out")
+        n.log.clear()
+        h, o = lcmd(n, 6)
+        ok(o[1] == 0 and n.frames[-1]["bytes"] == b"\xa2\x00" + bytes(216) and all(n.shadow.get(GPIOC, 0) >> (2 * p) & 3 == 0 for p in (8, 9, 10, 12)),
+           "forget: a dark frame, then the pins let go")
     # Forget: the page erased, dark
     n = lit_chip(flash_extra={SL_PAGE: blk})
     n.call("rgb_driver_init")
@@ -817,8 +970,26 @@ else:
     n = start(PC_ON_FS)
     ok(port(n) == SA_USB_HS and otg(n) == "HS", f"MadLions V2 stays on the high-speed core ({otg(n)})")
     loop_at(n, 0)
-    ok(not loop_at(n, 3000) and not loop_at(n, 60_000), "MadLions V2 never swaps ports")
+    ok(not loop_at(n, 3000) and not loop_at(n, 19_900), "MadLions V2 never swaps ports")
     ok(n.rescue()[1] == 1, "MadLions V2: strike counting as before")
+    # Not set up yet and no PC for 20 s: back to the updater (a running Soul
+    # with a dead USB port can't be reached any other way)
+    for connected, secs_diag in ((False, 45), (True, 53)):
+        n = start(PC_ON_FS, guard=False)
+        poke_usb(n, connected, False)
+        loop_at(n, 0)
+        c0 = n.shadow.get(0xE0001004, 0)
+        ok(loop_at(n, 20_000) and n.updater_requested(), f"not set up, USB silent 20 s (bus {connected}) -> updater")
+        if "soul_diag_wait" in SYMS:
+            secs, _ = waited(n, c0)
+            ok(secs_diag <= secs < secs_diag * 1.05, f"test build: bus {connected} waits {secs_diag} s ({secs:.2f} s)")
+    n = start(PC_ON_FS)
+    poke_usb(n, True, True)
+    ok(not loop_at(n, 400), "MadLions V2 mounts")
+    poke_usb(n, False, False)
+    ok(not loop_at(n, 60_000) and fed(n), "mounted once: no limit after that")
+    n = start(PC_ON_FS, block=wiring_block(SA_USB_HS))
+    ok(not loop_at(n, 60_000) and fed(n), "set-up board: no limit, however long the PC takes")
 
 # 9. The polling rate (include/usb_poll.h, usb_descriptors.c, commands.c):
 # the HID endpoints' bInterval from the saved options and the link speed, the

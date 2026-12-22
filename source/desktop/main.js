@@ -124,6 +124,9 @@ app.on("window-all-closed", () => app.quit());
 // front, so the page can switch profile and Tournament mode per game
 const gameWatcher = registerWatcherIpc(ipcMain, () => mainWin);
 app.on("will-quit", () => gameWatcher.stop());
+// Windows check (2.10): reads Windows settings that cost taps or time; a fix
+// runs only when the page's Fix button is pressed, and has an Undo
+require("./wincheck").registerWinCheckIpc(ipcMain);
 
 // The bundled firmware file (path inside web/, checked to stay inside it)
 ipcMain.handle("read-bundled", (e, rel) => {

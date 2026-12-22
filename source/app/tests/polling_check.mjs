@@ -1,6 +1,9 @@
 // app/polling.mjs: the polling rate's option bits, what the page offers, and
 // the plain-words line about key reads. usage: node polling_check.mjs
 import { RATES, POLL_BITS, rateFromOptions, optionsWithRate, pollChoices, readsLine } from "../polling.mjs";
+import { CMD_USB_SPEED, HELP, parseUsbSpeed, usbSpeedView, readUsbSpeed, setUsbSpeed } from "../usbspeed.mjs";
+import { fakeKeyboard } from "../fake.mjs";
+import { Keyboard } from "../protocol.mjs";
 
 let checks = 0, fails = 0;
 const ok = (c, m) => { checks++; if (!c) { fails++; console.log("FAIL", m); } };
@@ -29,6 +32,51 @@ const fs = pollChoices({ usbSpeed: 1, usbPort: 1 });
 ok(fs.show && fs.locked && fs.rates.join() === "1000" && /wired/.test(fs.why), "full-speed port: locked at 1000 Hz, says it's the wiring");
 const fsOnHs = pollChoices({ usbSpeed: 1, usbPort: 2 });
 ok(fsOnHs.locked && /USB 1\.1 port or hub/.test(fsOnHs.why), "high-speed port on a full-speed link: says to plug it straight in");
+
+// A board that can switch to its high-speed port (MAD68 HE Limited, 0xB7):
+// 1000 Hz is never called the wiring
+const fsHsCapable = pollChoices({ usbSpeed: 1, usbPort: 1, hsCapable: true });
+ok(fsHsCapable.locked && !/wired/.test(fsHsCapable.why) && /8000 Hz/.test(fsHsCapable.why), "HS-capable board on full speed: not 'the wiring'");
+
+// 0xB7 USB_SPEED (usbspeed.mjs)
+ok(CMD_USB_SPEED === 0xb7, "command 0xB7");
+ok(/8000 Hz: faster\. If your PC or USB port can't keep up, the keyboard goes back to 1000 Hz by itself\./.test(HELP), "the plain-words help line");
+const reply = (b) => { const r = new Uint8Array(64); r[0] = 0xb7; r.set(b, 1); return r; };
+const p0 = parseUsbSpeed(reply([0, 0, 1, 0, 0]));
+ok(p0.setting === 0 && !p0.highNow && p0.canHs && !p0.fellBack && !p0.hsPort && !p0.restart, "parse: off");
+ok(parseUsbSpeed(reply([1, 0, 1, 0, 0, 1])).restart, "parse: restart flag [6]");
+ok(!usbSpeedView(null).show && !usbSpeedView(parseUsbSpeed(reply([0, 0, 0, 0, 0]))).show, "refused or not HS-capable: hidden");
+const vOff = usbSpeedView(p0);
+ok(vOff.show && vOff.rate === 1000 && vOff.now === 1000 && /1000 Hz now/.test(vOff.note), "off: 1000 Hz");
+const vOn = usbSpeedView(parseUsbSpeed(reply([1, 1, 1, 0, 1])));
+ok(vOn.rate === 8000 && vOn.now === 8000 && /8000 Hz now/.test(vOn.note), "on and running at 8000 Hz");
+const vFell = usbSpeedView(parseUsbSpeed(reply([1, 0, 1, 1, 0])));
+ok(vFell.rate === 8000 && vFell.now === 1000 && /went back to 1000 Hz/.test(vFell.note), "fell back: says so, plainly");
+const vHub = usbSpeedView(parseUsbSpeed(reply([1, 0, 1, 0, 1])));
+ok(vHub.now === 1000 && /USB hub or front-panel port in between/.test(vHub.note), "high-speed port behind a full-speed hub");
+const vReplug = usbSpeedView(parseUsbSpeed(reply([1, 0, 1, 0, 0])));
+ok(/plug it back in/.test(vReplug.note), "picked but not in use yet: replug");
+// Against the pretend MAD68 (fake.mjs answers 0xB7 as the firmware does)
+{
+  const kb = new Keyboard(fakeKeyboard());
+  let s = await readUsbSpeed(kb);
+  ok(s.canHs && s.setting === 0 && !s.highNow, "pretend MAD68: can do high speed, set to full");
+  s = await setUsbSpeed(kb, 8000);
+  ok(s.setting === 1 && s.restart && s.highNow, "pretend MAD68: 8000 Hz restarts and runs at 8000 Hz");
+  s = await setUsbSpeed(kb, 8000);
+  ok(!s.restart, "the same rate again: no restart");
+  s = await setUsbSpeed(kb, 1000);
+  ok(s.setting === 0 && s.restart && !s.highNow, "back to 1000 Hz restarts");
+  const slow = new Keyboard(fakeKeyboard({ usb: { noHs: true } }));
+  s = await setUsbSpeed(slow, 8000);
+  ok(s.fellBack && !s.highNow && /went back/.test(usbSpeedView(s).note), "a PC that can't keep up: back to 1000 Hz, said plainly");
+  let refused = false;
+  try { await kb.cmd(0xb7, 1, 2); } catch { refused = true; }
+  ok(refused, "a speed of 2 is refused");
+  refused = false;
+  try { await readUsbSpeed(new Keyboard(fakeKeyboard({ fw: "2.09" }))); } catch { refused = true; }
+  ok(refused, "2.09 firmware: no 0xB7, the row stays hidden");
+}
 
 // Key reads, in plain words
 ok(/still counting/.test(readsLine(0, 8000)), "no count yet: says so");

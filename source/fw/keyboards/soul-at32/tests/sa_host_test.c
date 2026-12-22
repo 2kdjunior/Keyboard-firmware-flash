@@ -415,6 +415,14 @@ static void test_madlions_v2(void) {
   analog_task();
   CHECK(abs((int)analog_read(6 * 9 + 4) - (int)(rest + 700)) <= 3,
         "v2 reads higher when pressed");
+  // Clean Read: the block says 10 us after a select change; playing waits
+  // at least 20 (SA_MIN_SETTLE_US), once per address (8 of them here)
+  memset(delay_count, 0, sizeof(delay_count));
+  analog_task();
+  CHECK(delay_count[20] == 8 && delay_count[10] == 0,
+        "saved 10 us settle waits 20 while playing (%d x 20, %d x 10)",
+        delay_count[20], delay_count[10]);
+  CHECK(sa_block_written()->scan.settle_us == 10, "the saved block is unchanged");
   CHECK(contention == 0 && forbidden == 0, "pin safety (v2)");
 }
 
@@ -697,13 +705,17 @@ static int check_file(const char *path, const char *wire) {
   const size_t n = fread(&b, 1, sizeof(b), f);
   fclose(f);
   if (n >= 4 && memcmp(&b, SL_MAGIC, 4) == 0) {
-    // A light block (include/soul_light.h)
-    sl_block_t l;
-    memset(&l, 0, sizeof(l));
-    memcpy(&l, &b, n < sizeof(l) ? n : sizeof(l));
-    const uint8_t r = n == sizeof(l) ? sl_block_validate(&l) : 255;
-    printf("{\"light\":true,\"reason\":%u,\"size\":%zu,\"want\":%zu}\n", r, n,
-           sizeof(l));
+    // A light block (include/soul_light.h), with a chip part or without
+    static sl_page_t l;
+    f = fopen(path, "rb");
+    const size_t got = f ? fread(&l, 1, sizeof(l), f) : 0;
+    const bool more = f && fgetc(f) != EOF;
+    if (f)
+      fclose(f);
+    const size_t want = l.b.order == SL_ORDER_CHIP ? sizeof(l) : sizeof(l.b);
+    const uint8_t r = got == want && !more ? sl_page_validate(&l) : 255;
+    printf("{\"light\":true,\"reason\":%u,\"size\":%zu,\"want\":%zu}\n", r, got,
+           want);
     return r == 0 ? 0 : 1;
   }
   if (n != sizeof(b)) {
@@ -1165,12 +1177,13 @@ static void test_light(void) {
   // nothing saved yet
   memset(in, 0, sizeof(in));
   in[0] = 0xD8;
-  CHECK(cmd() && out[28] == 2, "INFO[28] = 2 with lighting (%u)", out[28]);
+  CHECK(cmd() && out[28] == 3, "INFO[28] = 3 with lighting and a chip (%u)", out[28]);
   light_info();
   CHECK(out[1] == 1 && out[2] == SL_MAX_LEDS && out[3] == 0 &&
-            out[10] == SL_ST_NONE && (out[12] | out[13] << 8) == sizeof(sl_block_t),
+            out[10] == SL_ST_NONE && (out[12] | out[13] << 8) == sizeof(sl_page_t) && out[14] == 255,
         "light info, nothing saved (%u %u %u %u)", out[1], out[2], out[3], out[10]);
-  CHECK(sizeof(sl_block_t) == 509, "light block is 509 bytes");
+  CHECK(sizeof(sl_block_t) == 509 && sizeof(sl_page_t) == 909,
+        "light block is 509 bytes, 909 with a chip part");
   CHECK(led_frames == 0 && pin_mode[PA10] == SA_MODE_FLOAT,
         "no light block: nothing sent, PA10 untouched");
 
@@ -1296,9 +1309,12 @@ static void test_light(void) {
   light_seal(&bad);
   CHECK(light_commit(&bad) == SL_E_FIELDS, "count 129");
   bad = good;
-  bad.order = 4;
+  bad.order = 5;
   light_seal(&bad);
-  CHECK(light_commit(&bad) == SL_E_FIELDS, "order 4");
+  CHECK(light_commit(&bad) == SL_E_FIELDS, "order 5");
+  bad.order = SL_ORDER_CHIP;
+  light_seal(&bad);
+  CHECK(light_commit(&bad) == SL_E_CHIP, "order 4 with no chip part");
   bad = good;
   bad.power_pin = SA_PIN(1, 5);
   bad.power_mode = SA_MODE_ANALOG;
@@ -1352,7 +1368,7 @@ static void test_light(void) {
   CHECK(blank && sl_block_written() == NULL, "nothing written by a refused commit");
   // Short stage writes refused
   {
-    const uint8_t a[3] = {0xF0, 0x01, 20}; // offset 496 + 20 > 509
+    const uint8_t a[3] = {0x80, 0x03, 14}; // offset 896 + 14 > 909
     CHECK(!light(3, a, 3), "stage past the block refused");
     const uint8_t b2[3] = {0, 0, 57};
     CHECK(!light(3, b2, 3), "stage longer than 56 refused");
@@ -1371,14 +1387,16 @@ static void test_light(void) {
         "light info after commit (%u %u %u %u %u %u)", out[3], out[4], out[7], out[9],
         out[10], out[11]);
   {
-    uint8_t back[sizeof(sl_block_t)];
+    uint8_t back[sizeof(sl_page_t)];
     bool okread = true;
     for (uint32_t off = 0; off < sizeof(back); off += 56) {
       const uint8_t a[2] = {(uint8_t)off, (uint8_t)(off >> 8)};
       okread &= light(5, a, 2) && (out[1] | out[2] << 8) == sizeof(back);
       memcpy(back + off, &out[4], out[3]);
     }
-    CHECK(okread && memcmp(back, &good, sizeof(back)) == 0, "op 18 reads the block back");
+    CHECK(okread && memcmp(back, &good, sizeof(good)) == 0 &&
+              back[sizeof(good)] == 0xFF && back[sizeof(back) - 1] == 0xFF,
+          "op 18 reads the block back");
   }
   CHECK(sl_rt_count == 68 && sl_rt_max == 128 && sl_rt_key_led[0] == 67 &&
             sl_rt_point[16][0] == 16 && sl_rt_point[16][1] == 16 && sl_rt_flag[0] == 1,
@@ -1553,6 +1571,206 @@ static void test_light(void) {
   }
   CHECK(contention == 0 && forbidden == 0 && led_faults == 0, "pin safety (lighting) %d %d %d",
         contention, forbidden, led_faults);
+}
+
+//--------------------------------------------------------------------+
+// An LED driver chip (AW20216S on SPI3), as the MAD Light 60 HE has it
+//--------------------------------------------------------------------+
+
+static uint8_t chip_commit(const sl_page_t *p) {
+  const uint8_t *b = (const uint8_t *)p;
+  for (uint32_t off = 0; off < sizeof(*p); off += 56) {
+    uint8_t a[59];
+    a[0] = (uint8_t)off;
+    a[1] = (uint8_t)(off >> 8);
+    a[2] = (uint8_t)(sizeof(*p) - off < 56 ? sizeof(*p) - off : 56);
+    memcpy(&a[3], b + off, a[2]);
+    CHECK(light(3, a, (uint8_t)(3 + a[2])), "chip stage chunk");
+  }
+  CHECK(light(4, NULL, 0), "chip commit answered");
+  return out[1];
+}
+
+static void chip_seal(sl_page_t *p) {
+  light_seal(&p->b);
+  p->c.check = sa_fnv1a(&p->c, offsetof(sl_chip_t, check));
+}
+
+static sl_page_t chip_page(void) {
+  sl_page_t p;
+  memset(&p, 0, sizeof(p));
+  p.b = light_block(65);
+  p.b.order = SL_ORDER_CHIP;
+  p.b.data_pin = AW_MOSI;
+  p.b.power_pin = AW_EN;
+  p.b.power_mode = SA_MODE_HIGH;
+  p.b.max_brightness = 255;
+  memcpy(p.c.magic, SL_CHIP_MAGIC, 4);
+  p.c.kind = SL_CHIP_AW20216S;
+  p.c.cs_pin = AW_CS;
+  p.c.sck_pin = AW_SCK;
+  p.c.miso_pin = AW_MISO;
+  p.c.global_current = 80;
+  p.c.scaling = 200;
+  // Each LED three registers of its own, in an order that shows a mix-up
+  for (uint32_t i = 0; i < 65; i++)
+    for (uint32_t j = 0; j < 3; j++)
+      p.c.reg[i][j] = (uint8_t)(215 - i * 3 - j);
+  chip_seal(&p);
+  return p;
+}
+
+static bool chip_led_is(const sl_page_t *p, int i, uint8_t r, uint8_t g, uint8_t b) {
+  const uint8_t *x = p->c.reg[i];
+  return aw_reg[1][x[0]] == r && aw_reg[1][x[1]] == g && aw_reg[1][x[2]] == b;
+}
+
+static bool chip_dark(void) {
+  for (int i = 0; i < 216; i++)
+    if (aw_level((uint8_t)i))
+      return false;
+  return true;
+}
+
+static void test_light_chip(void) {
+  reset_chip(&board_ml60);
+  analog_init();
+  rgb_driver_init();
+  const sl_page_t good = chip_page();
+  sl_page_t bad;
+
+  // Refused: nothing written, no pin moved
+#define REFUSED(reason, what)                                         \
+  CHECK(chip_commit(&bad) == (reason) && light_page[0] == 0xFF &&     \
+            aw_resets == 0 && pin_mode[AW_EN] == SA_MODE_FLOAT,       \
+        "refused: %s (%u)", what, out[1])
+  bad = good, bad.c.magic[0] = 'X', chip_seal(&bad);
+  REFUSED(SL_E_CHIP, "chip magic");
+  bad = good, bad.c.kind = 2, chip_seal(&bad);
+  REFUSED(SL_E_CHIP, "chip kind");
+  bad = good, bad.c.reg[64][2] = 216, chip_seal(&bad);
+  REFUSED(SL_E_CHIP, "a register past 215");
+  bad = good, bad.c.scaling ^= 1;
+  REFUSED(SL_E_CHIP, "chip check word");
+  bad = good, bad.b.data_pin = PA10, chip_seal(&bad);
+  REFUSED(SL_E_DATA_PIN, "data on PA10");
+  bad = good, bad.c.sck_pin = SA_PIN(2, 9), chip_seal(&bad);
+  REFUSED(SL_E_DATA_PIN, "clock on PC9");
+  bad = good, bad.c.cs_pin = AW_SCK, chip_seal(&bad);
+  REFUSED(SL_E_DATA_PIN, "select on the clock");
+  bad = good, bad.c.cs_pin = SA_PIN(0, 13), chip_seal(&bad);
+  REFUSED(SL_E_DATA_PIN, "select on SWD");
+  bad = good, bad.b.power_pin = AW_CS, chip_seal(&bad);
+  REFUSED(SL_E_POWER_PIN, "enable on the select");
+  bad = good;
+  ext[AW_CS] = 0;
+  REFUSED(SL_E_CHIP_DRIVE, "select held");
+  ext[AW_CS] = -1;
+  ext[AW_SCK] = 1;
+  REFUSED(SL_E_CHIP_DRIVE, "clock held");
+  ext[AW_SCK] = -1;
+  ext[AW_MOSI] = 1;
+  REFUSED(SL_E_DATA_DRIVE, "data held");
+  ext[AW_MOSI] = -1;
+  ext[AW_EN] = 0;
+  REFUSED(SL_E_POWER_DRIVE, "enable held");
+  ext[AW_EN] = -1;
+#undef REFUSED
+
+  // Good: written, read back, the chip set up as the stock firmware does
+  CHECK(chip_commit(&good) == SL_OK, "chip block commits (%u)", out[1]);
+  CHECK(memcmp(light_page, &good, sizeof(good)) == 0, "light page holds both parts");
+  CHECK(aw_frames == 0 && chip_dark(), "dark before the settle");
+  light_info();
+  CHECK(out[10] == SL_ST_LIT && out[14] == 255, "not asked yet (%u)", out[14]);
+  loop_ms(SL_SETTLE_MS);
+  CHECK(aw_reg[0][0] == 0xB1 && aw_reg[0][1] == 80 && aw_reg[0][0x46] == 2,
+        "chip on, its current and low power set");
+  {
+    bool all = true;
+    for (int i = 0; i < 216; i++)
+      all &= aw_reg[2][i] == 200;
+    CHECK(all, "all 216 scalings");
+  }
+  CHECK(aw_frames == 1 && chip_dark(), "first frame dark (%d)", aw_frames);
+  light_info();
+  CHECK(out[3] == 1 && out[4] == AW_MOSI && out[5] == AW_EN && out[7] == 65 &&
+            out[8] == SL_ORDER_CHIP && out[10] == SL_ST_LIT && out[14] == 1,
+        "info: lit, the chip answered (%u %u %u)", out[8], out[10], out[14]);
+
+  // Effect colours on each LED's own registers
+  loop_ms(SL_BOOT_RESEND_MS + 100);
+  int frames = aw_frames;
+  loop_ms(50);
+  CHECK(aw_frames == frames, "nothing changed: nothing sent after the first 2 s");
+  for (int i = 0; i < 65; i++)
+    rgb_driver_set((uint8_t)i, (uint8_t)(i + 1), (uint8_t)(100 + i), (uint8_t)(200 - i));
+  rgb_driver_set(65, 255, 255, 255);
+  rgb_driver_flush();
+  bool all = aw_frames == frames + 1;
+  for (int i = 0; i < 65; i++)
+    all &= chip_led_is(&good, i, (uint8_t)(i + 1), (uint8_t)(100 + i), (uint8_t)(200 - i));
+  CHECK(all, "65 LEDs, each on its own registers");
+  for (int i = 0; i <= 20; i++)
+    all &= aw_reg[1][i] == 0;
+  CHECK(all, "registers of no LED stay 0");
+
+  // The keys' pins and the lights' pins keep apart
+  for (int i = 0; i < 5; i++) {
+    static const uint8_t mine[5] = {AW_CS, AW_EN, AW_SCK, AW_MISO, AW_MOSI};
+    CHECK(sl_pin_owned(mine[i]) && !sw_hw_pin_usable(mine[i]), "light pin %u held", mine[i]);
+  }
+
+  // A WS2812 test over it: the chip goes dark and lets go, then comes back
+  CHECK(light_test(PA10, SA_NONE, 0, 4, 0, 4, 1, 2, 3, 0) == 0, "WS2812 test");
+  CHECK(pin_mode[AW_EN] == SA_MODE_FLOAT && chip_dark() && !sl_pin_owned(AW_SCK),
+        "chip let go for the test");
+  CHECK(light_off() == 0, "off");
+  loop_ms(SL_SETTLE_MS);
+  CHECK(chip_led_is(&good, 64, 65, 164, 136) && aw_level(good.c.reg[64][1]) > 0,
+        "the effect's colours come back");
+
+  // Power cycle; then with no chip answering
+  static uint8_t keep[SA_PAGE_SIZE];
+  memcpy(keep, light_page, sizeof(keep));
+  CHECK(aw_faults == 0 && led_faults == 0 && contention == 0 && forbidden == 0,
+        "chip messages and pins clean (%d %d %d %d)", aw_faults, led_faults, contention,
+        forbidden);
+  for (int there = 1; there >= 0; there--) {
+    reset_chip(&board_ml60);
+    memcpy(light_page, keep, sizeof(keep));
+    aw_there = there;
+    sa_test_reload();
+    rgb_driver_init();
+    loop_ms(SL_SETTLE_MS + 1);
+    light_info();
+    CHECK(out[10] == SL_ST_LIT && out[14] == there, "after power-up: answered %u, want %d",
+          out[14], there);
+    CHECK(aw_faults == 0 && contention == 0, "clean start");
+  }
+  aw_there = true;
+
+  // Its page damaged in the chip part: dark, no pin moved
+  reset_chip(&board_ml60);
+  memcpy(light_page, keep, sizeof(keep));
+  light_page[600] ^= 1;
+  rgb_driver_init();
+  light_info();
+  CHECK(out[3] == 0 && out[10] == SL_ST_DAMAGED && out[11] == SL_E_CHIP &&
+            pin_mode[AW_EN] == SA_MODE_FLOAT,
+        "damaged chip part: dark (%u %u)", out[10], out[11]);
+
+  // Forget; then a WS2812 block takes its place
+  CHECK(chip_commit(&good) == SL_OK, "commits over a damaged page");
+  loop_ms(SL_SETTLE_MS);
+  CHECK(light_forget() == SL_OK && chip_dark() && light_page[600] == 0xFF &&
+            pin_mode[AW_EN] == SA_MODE_FLOAT && pin_mode[AW_CS] == SA_MODE_PULL_UP,
+        "forgotten: dark, pins let go");
+  const sl_block_t chain = light_block(10);
+  CHECK(light_commit(&chain) == SL_OK && light_page[600] == 0xFF, "a WS2812 block after it");
+  loop_ms(SL_SETTLE_MS);
+  CHECK(leds_pin() == PA10 && aw_faults == 0 && contention == 0 && forbidden == 0,
+        "WS2812 again (%d %d %d)", aw_faults, contention, forbidden);
 }
 
 // The test's probe, settle, resend and bit-bang sender (SCAN op 14 in[12..13],
@@ -1843,7 +2061,7 @@ static void test_polling(void) {
             (out[42] | out[43] << 8) == 930,
         "info: full speed, 1000 Hz, 930 key reads a second (%u %u %u)",
         out[40], out[41], out[42] | out[43] << 8);
-  CHECK(out[28] <= 2 && out[29] == 0 && out[39] == 0,
+  CHECK(out[28] == 3 && out[29] == 0 && out[39] == 0,
         "info: the bytes between the finder's and the rate's stay 0");
 }
 
@@ -1865,6 +2083,7 @@ int main(int argc, char **argv) {
   test_raw_adc();
   test_universal_rongyuan();
   test_light();
+  test_light_chip();
   test_light_rail();
   test_polling();
   printf("%d checks, %d failed\n", checks, failures);

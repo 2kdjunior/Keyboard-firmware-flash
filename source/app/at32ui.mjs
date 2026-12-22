@@ -3,7 +3,8 @@
 //
 // ctx: { $, status(text, kind), desktop, flashShow(on, title, frac, text),
 //        setBusy(on), connectSoul(), sleepMs(ms), onLights(),
-//        keyboard() -> { id, name } of the Soul keyboard connected, or null }
+//        keyboard() -> { id, name } of the Soul keyboard connected, or null,
+//        link() -> the connection to that keyboard, or null }
 //
 // The whole-chip copy belongs to one keyboard: the copy saved in this
 // session goes to the Soul AT32 keyboard that comes up after the install
@@ -14,15 +15,23 @@ import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError, keyLimitOf, keyLimitText } from "./at32finder.mjs";
 import { recoveryPlan } from "./soulchip.mjs";
 import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
-import { shapeKeys, SHAPE_IDS, shapeName, keyPos } from "./at32layouts.mjs";
+import { readyMapFor, readyLights } from "./at32maps.mjs";
+import { shapeKeys, SHAPE_IDS, shapeName, keyPos, withLiveFn } from "./at32layouts.mjs";
 import { FIRMWARE_AT32 } from "./devices.mjs";
+import { readFlash } from "./at32version.mjs";
 import {
   At32Lights, LightError, mapLights, buildLights, wiringPins, readWiring, lightsReport, lightingAvailable, decodeLight, LIGHT_OPS,
+  buildChipLights, lightReason, STATE, ANSWERED, CHIP_VERSION, Q_LIGHTS,
 } from "./at32light.mjs";
 import { BOARD } from "./board.js";
 
+// Soul AT32 (recovery-mode build): its program ends here, and the key setup,
+// settings and lights follow (up to 128 KB). The same place since 1.5; before
+// that the key setup sat a little lower, inside what the program takes now.
+const PROGRAM_KB = 86, SETUP_AT = 0x08000000 + PROGRAM_KB * 1024;
 const STOCK_KEY = "soulhe-at32-stock";        // the newest whole-chip copy (base64)
 const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when, kb, kbName }
+const UPDATING_KEY = "soulhe-at32-updating";  // { id, name, setUp } while an update is not finished
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -38,6 +47,14 @@ export function createAt32UI(ctx) {
   // The whole-chip copy read in THIS session: Soul only goes on after one
   let session = null; // { bytes, size, kind, sha, name, kb, kbName }
   let dfuBusy = false;
+  // { id, name, setUp }: sent to recovery mode for a newer Soul AT32, not
+  // finished yet. Kept, so it can be finished after the program was closed
+  let updating = null;
+  try { updating = JSON.parse(localStorage.getItem(UPDATING_KEY) || "null"); } catch { /* unreadable */ }
+  function setUpdating(v) {
+    updating = v;
+    try { if (v) localStorage.setItem(UPDATING_KEY, JSON.stringify(v)); else localStorage.removeItem(UPDATING_KEY); } catch { /* full */ }
+  }
   let recoveryFrom = null; // { id, name }: the keyboard this program sent to recovery mode
 
   //--------------------------------------------------------------------
@@ -63,6 +80,7 @@ export function createAt32UI(ctx) {
 
   // A Soul AT32 keyboard connected: the copy saved in this session is its own
   function claimCopy(id, name) {
+    if (updating && (!updating.id || updating.id === id)) setUpdating(null);   // it runs Soul: nothing half done
     if (!session || session.kb) return;
     session.kb = id; session.kbName = name;
     try {
@@ -111,8 +129,21 @@ export function createAt32UI(ctx) {
       b.addEventListener("click", () => fn(dev).catch((e) => { dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false); status(e.message, "bad"); render(); }));
       row.appendChild(b);
     };
-    add("1. Save the whole chip", saveChip, !session);
-    add(`2. Install Soul AT32 ${FIRMWARE_AT32.version}`, installSoul, !!session, !!session);
+    if (updating) {
+      // Half written: its chip must not become the saved copy, and a full
+      // install would wipe its key setup
+      const name = updating.name || "the keyboard Soul was being updated on";
+      const st = div.querySelector(".st");
+      st.textContent = `The update of ${name} is not finished. Finish it here: its keys and settings are still on it.`;
+      div.querySelector("ol").remove();
+      add(`Finish the update to Soul AT32 ${FIRMWARE_AT32.version}`, async (d) => {
+        if (confirm(`Finish the update to Soul AT32 ${FIRMWARE_AT32.version}?\n\nOnly if this is ${name}. On another keyboard it would replace the firmware without a copy of it.`)) await finishUpdate(d);
+      }, true);
+      add("This is another keyboard", async () => { setUpdating(null); render(); });
+    } else {
+      add("1. Save the whole chip", saveChip, !session);
+      add(`2. Install Soul AT32 ${FIRMWARE_AT32.version}`, installSoul, !!session, !!session);
+    }
     add(saved || session ? "Put the saved copy back" : "Put a saved copy back…", putBack);
     if (saved || session) add("Put another copy back…", (d) => putBack(d, true));
     if (desktop?.installRecoveryDriver) add("Install the recovery driver", installDriver);
@@ -207,6 +238,52 @@ export function createAt32UI(ctx) {
     render();
   }
 
+  const bundled = async () => (desktop ? desktop.readBundled(FIRMWARE_AT32.file) : new Uint8Array(await (await fetch(FIRMWARE_AT32.file)).arrayBuffer()));
+
+  // A newer Soul AT32 on a keyboard that already runs it: Soul restarts in the
+  // chip's recovery mode by itself (no BOOT pad), and only the program part is
+  // written, so the key setup and settings after it stay.
+  async function update(kb) {
+    if ((await recoveryDevices()).length) throw new Error("Another keyboard is plugged in and in recovery mode. Unplug it first, so the update goes to the right keyboard. Nothing was changed.");
+    const fw = await bundled();
+    if (fw.length > PROGRAM_KB * 1024) throw new Error("This Soul AT32 file is too big to go on by itself. Nothing was changed.");
+    const setUp = lastInfo?.state === 1;
+    if (setUp && new TextDecoder().decode(await readFlash(kb, SETUP_AT, 8)) !== "SOULAT32"
+      && !confirm(`This keyboard's Soul AT32 is very old and keeps its key setup in another place, so the keys have to be set up again after the update.\n\nUpdate to ${FIRMWARE_AT32.version} anyway?`)) return;
+    setUpdating({ ...(ctx.keyboard?.() || {}), setUp });
+    recoveryFrom = ctx.keyboard?.() || null;
+    ctx.flashShow(true, `Updating to Soul AT32 ${FIRMWARE_AT32.version}`, 0, "Restarting the keyboard in recovery mode");
+    try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
+    let dev = null;
+    for (let t = 0; t < 15000 && !dev; t += 250) { await ctx.sleepMs(250); [dev] = await recoveryDevices(); }
+    if (!dev) setUpdating(null);
+    if (!dev) throw new Error("The keyboard did not show up in recovery mode, so nothing was written. Unplug it and plug it back in: Soul starts again as before.");
+    try { await finishUpdate(dev); } finally { dfuBusy = false; }
+  }
+  async function finishUpdate(dev) {
+    const title = `Updating to Soul AT32 ${FIRMWARE_AT32.version}`, { setUp } = updating;
+    dfuBusy = true; ctx.setBusy(true);
+    const fw = await bundled();
+    const dfu = await openDfu(dev);
+    const image = new Uint8Array(PROGRAM_KB * 1024).fill(0xff);
+    image.set(fw);
+    await dfu.write(0x08000000, image, (f) => ctx.flashShow(true, title, f * 0.8, `Writing ${Math.round(f * 100)}%`));
+    const back = await dfu.read(0x08000000, image.length, (f) => ctx.flashShow(true, title, 0.8 + f * 0.2, `Checking ${Math.round(f * 100)}%`));
+    if (!same(back, image)) throw new Error("The chip does not hold what was written. Leave the keyboard plugged in and press Finish the update to try again.");
+    ctx.flashShow(true, title, 1, "Starting Soul");
+    await dfu.leave();
+    setUpdating(null);
+    await ctx.sleepMs(1500);
+    ctx.flashShow(false);   // before it connects: that sets which buttons work
+    await ctx.connectSoul();
+    dfuBusy = false; ctx.setBusy(false);
+    const now = ctx.link?.(), kept = setUp && now && lastInfo?.state === 1;
+    if (!now) status(`Soul AT32 ${FIRMWARE_AT32.version} is written and checked. If the keyboard does not show up, unplug it and plug it back in.`, "ok");
+    else if (setUp && !kept) status(`Soul AT32 ${FIRMWARE_AT32.version} is on, but it could not use the old key setup: set the keys up again below.`, "bad");
+    else status(`Done: Soul AT32 ${FIRMWARE_AT32.version} is on the keyboard.${kept ? " Your keys and settings stayed on it." : ""}`, "ok");
+    render();
+  }
+
   async function putBack(dev, pick = false) {
     let copy = !pick ? session || savedCopy() : null;
     if (copy) {
@@ -227,6 +304,7 @@ export function createAt32UI(ctx) {
     if (!confirm(`Put this copy back on the chip?\n\n${copy.name || "chosen file"}\n${what.text}\n\nEverything on the chip now is replaced.`)) return;
     dfuBusy = true; ctx.setBusy(true);
     await writeVerify(dfu, bytes, "Putting the saved copy back");
+    setUpdating(null);
     await dfu.leave();
     dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
     status("Done: the saved copy is back on the chip. Unplug the keyboard and plug it back in (without the BOOT pad).", "ok");
@@ -290,7 +368,7 @@ export function createAt32UI(ctx) {
     const trns = new Array(blk.numKeys).fill(1);
     return {
       name: blk.name || "Soul AT32", numKeys: blk.numKeys, layout, pairs, generic: true, at32: true,
-      defaultKeymap: [blk.keymap[0], blk.keymap[1], trns, trns], stockSlot: null, stockPid: blk.stockPid,
+      defaultKeymap: [blk.keymap[0], withLiveFn(blk.keymap[0], blk.keymap[1]), trns, trns], stockSlot: null, stockPid: blk.stockPid,
     };
   }
 
@@ -300,14 +378,21 @@ export function createAt32UI(ctx) {
     const box = $("finderbox");
     fs = { finder, info, keys: [], shape: null, list: [], i: 0, extras: 0, abort: null };
     box.classList.remove("hidden");
-    box.innerHTML = `<h4>Set up this keyboard: the key finder</h4>
+    const map = readyMapFor(info);
+    fs.map = map;
+    box.innerHTML = `<h4>Set up this keyboard${map ? "" : ": the key finder"}</h4>
+      ${map ? `<div id="fready" style="margin:0 0 14px">
+        <p style="margin:0 0 6px"><b>Is this a ${esc(map.models)}?</b> Soul already knows where its keys are, so you don't need the key finder. You press ${map.check.length} keys to check, and it's done.</p>
+        <div class="row"><button id="fmap" class="primary">Use the ready-made key map</button></div>
+      </div>
+      <p class="note" style="margin:0 0 4px"><b>Any other keyboard:</b> use the key finder.</p>` : ""}
       <p class="note" style="margin:0">Soul AT32 is running, but it does not know this keyboard's wiring yet, so no key works. The finder learns it: first it watches the board for a minute (don't touch it), then you press each key once, all the way down.</p>
       <div class="row" style="margin-top:8px">
         <label for="fshape" style="width:auto">Keyboard shape</label>
         <select id="fshape" style="width:auto;min-width:190px">${SHAPE_IDS.map((id) => `<option value="${id}">${esc(shapeName(id))}</option>`).join("")}</select>
         <label for="fname" style="width:auto">Name</label>
         <input id="fname" value="My keyboard" maxlength="31" style="width:180px">
-        <button id="fstart" class="primary">Start</button>
+        <button id="fstart" class="${map ? "" : "primary"}">Start</button>
       </div>
       <div id="fstage" class="hidden" style="margin-top:10px">
         <div class="bar"><i id="fbar"></i></div>
@@ -327,6 +412,7 @@ export function createAt32UI(ctx) {
         <span class="note">If the finder can't work this board out: a file that shows how every pin and sensor input behaves (weak pulls only, nothing written). Send it in, so the finder can learn this board.</span>
       </div>`;
     $("fstart").addEventListener("click", () => startFinder().catch(finderFail));
+    $("fmap")?.addEventListener("click", () => useReadyMap(map).catch(finderFail));
     $("fskip").addEventListener("click", () => { if (fs) { fs.skip = true; fs.abort?.abort(); } });
     $("fback").addEventListener("click", () => { if (fs) { fs.back = true; fs.abort?.abort(); } });
     $("ffinish").addEventListener("click", () => { if (fs) { fs.finish = true; fs.abort?.abort(); } });
@@ -334,7 +420,7 @@ export function createAt32UI(ctx) {
     $("freport").addEventListener("click", () => saveReport(finder).catch((e) => { ctx.setBusy(false); ctx.flashShow(false); status("The finder report stopped: " + e.message, "bad"); }));
     const why = { 2: "Its saved wiring is damaged.", 3: "A pin of its saved wiring failed the safety check at start (something else drives it).",
       4: "Its column counter has no reset line and could not line itself up with the keys at start." }[info.state];
-    status(why ? `Soul AT32 is on the keyboard but does not scan: ${why} Run the key finder again.` : "Soul AT32 is on the keyboard. Run the key finder to set it up.", why ? "bad" : "ok");
+    status(why ? `Soul AT32 is on the keyboard but does not scan: ${why} Run the key finder again.` : map ? "Soul AT32 is on the keyboard. Set up its keys below." : "Soul AT32 is on the keyboard. Run the key finder to set it up.", why ? "bad" : "ok");
   }
 
   async function saveReport(finder) {
@@ -359,10 +445,14 @@ export function createAt32UI(ctx) {
     lastFail = e.message;
     ctx.setBusy(false);
     $("fbar") && ($("fbar").style.width = "0");
-    if (e instanceof FinderError && e.message === "stopped") { status("Key finder stopped. Nothing was written.", ""); $("fstage")?.classList.add("hidden"); $("fstart").disabled = false; return; }
+    if (e instanceof FinderError && e.message === "stopped") { status("Key finder stopped. Nothing was written.", ""); $("fstage")?.classList.add("hidden"); startButtons(true); return; }
     status(`${e.message}`, "bad");
     if ($("fask")) $("fask").textContent = e instanceof FinderError ? "The finder stopped: " + e.message : "Something went wrong: " + e.message;
-    $("fstart").disabled = false;
+    startButtons(true);
+  }
+
+  function startButtons(on) {
+    for (const id of ["fstart", "fmap"]) if ($(id)) $(id).disabled = !on;
   }
 
   function drawPic() {
@@ -378,9 +468,57 @@ export function createAt32UI(ctx) {
     el.style.height = maxY + "px"; el.style.width = maxX + "px";
   }
 
-  async function startFinder() {
-    $("fstart").disabled = true;
+  // A board Soul already knows (app/at32maps.mjs): look at it, have a few
+  // keys pressed (are they where the map says, and how far do they move?),
+  // then save the whole map. Nothing is written before those keys match.
+  async function useReadyMap(map) {
+    startButtons(false);
     $("fstage").classList.remove("hidden");
+    for (const id of ["fskip", "fback", "ffinish"]) $(id).classList.add("hidden");
+    fs.shape = map.shape;
+    fs.keys = []; fs.skipped = new Set(); fs.list = shapeKeys(map.shape);
+    $("fbar").style.width = "10%";
+    $("fask").textContent = "Checking the keyboard. Don't touch the keys.";
+    $("fnote").textContent = "";
+    const all = await fs.finder.useMap(map);
+    const only = new Set(all.map((k) => k.site));
+    const wanted = map.check.map((l) => all.find((k) => k.label === l));
+    const deltas = [];
+    let wrong = 0;
+    for (let i = 0; i < wanted.length;) {
+      const k = wanted[i];
+      fs.i = k.index;
+      drawPic();
+      $("fbar").style.width = Math.round(20 + (70 * i) / wanted.length) + "%";
+      $("fask").innerHTML = `Press <b>${esc(k.label)}</b> all the way down, then let go.`;
+      fs.abort = new AbortController();
+      fs.stop = false;
+      const got = await fs.finder.waitForKey({ signal: fs.abort.signal, only });
+      if (got.site === k.site) {
+        fs.keys.push(k);
+        deltas.push(got.delta);
+        $("fnote").textContent = `${k.label}: right where the map has it.`;
+        i++;
+        continue;
+      }
+      const seen = all.find((x) => x.site === got.site);
+      if (++wrong >= 4) throw new FinderError(`The keys are not where the ${map.name} has them. Nothing was written. Use the key finder below instead.`);
+      $("fnote").textContent = `Soul saw ${seen.label}, not ${k.label}. Press ${k.label} again. If it keeps saying this, your keyboard is wired differently: press Stop and use the key finder.`;
+    }
+    const lower = deltas.filter((d) => d < 0).length;
+    if (lower && lower !== deltas.length) throw new FinderError("Some keys read higher when pressed and some lower. Nothing was written.");
+    const travel = Math.min(...deltas.map(Math.abs)) * (lower ? -1 : 1);
+    fs.keys = all.map((k) => ({ ...k, delta: travel, pos: keyPos(k) }));
+    if ($("fname").value === "My keyboard") $("fname").value = map.name;
+    await finish();
+    // Connected again with its keys: the lights straight after
+    if (lt?.map && canChip() && !lt.info.saved) await turnOnLights().catch(lightsFail);
+  }
+
+  async function startFinder() {
+    startButtons(false);
+    $("fstage").classList.remove("hidden");
+    $("fskip").classList.remove("hidden"); $("fback").classList.remove("hidden");
     fs.shape = $("fshape").value;
     fs.list = shapeKeys(fs.shape);
     fs.keys = []; fs.skipped = new Set(); fs.i = 0;
@@ -489,7 +627,7 @@ export function createAt32UI(ctx) {
 
   // Soul AT32 card actions (Home page, keyboard connected and set up)
   async function forget(kb) {
-    if (!confirm("Forget this keyboard's wiring and run the key finder again?\n\nNo key works until the finder is done. Your Soul settings are reset.")) return;
+    if (!confirm("Forget this keyboard's wiring and set up its keys again?\n\nNo key works until that is done. Your Soul settings are reset.")) return;
     const f = new At32Finder(kb);
     await f.forget();
     showFinder(f, await f.info());
@@ -503,6 +641,7 @@ export function createAt32UI(ctx) {
     if (plan.chip !== "at32") return otherRecovery(kb, plan);
     if (!confirm(plan.confirm)) return;
     recoveryFrom = ctx.keyboard?.() || null;
+    setUpdating(null);
     try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
     await ctx.sleepMs(2000);
     render();
@@ -528,7 +667,9 @@ export function createAt32UI(ctx) {
   //--------------------------------------------------------------------
   // Lights: which pin turns them on, the colour order, the key under each
   //--------------------------------------------------------------------
-  let lt = null; // { kb, lights, finder, saInfo, info, blk, wire, used, lines, tries, pin (findPin's answer: probes, sender), run }
+  // map: the ready map whose light chip this board has (nothing to find then);
+  // seen: the owner's answer to whether its lights came on
+  let lt = null; // { kb, lights, finder, saInfo, info, blk, wire, used, lines, tries, pin (findPin's answer: probes, sender), run, map, seen }
 
   function hideLights() { $("lightbox")?.classList.add("hidden"); lt = null; }
 
@@ -540,7 +681,8 @@ export function createAt32UI(ctx) {
     const info = await lights.info();
     if (!info.present || !info.max) return;
     const wire = saInfo.wireScan ? (await readWiring(finder, saInfo)).wire : null;
-    lt = { kb, lights, finder, saInfo, info, blk, wire, used: wiringPins(blk, wire), lines, tries: [] };
+    const map = readyMapFor(saInfo);
+    lt = { kb, lights, finder, saInfo, info, blk, wire, used: wiringPins(blk, wire), lines, tries: [], map: readyLights(map, blk, wire) ? map : null, seen: null };
     showLights();
   }
 
@@ -550,6 +692,7 @@ export function createAt32UI(ctx) {
     const box = $("lightbox");
     if (!box || !lt) return;
     box.classList.remove("hidden");
+    if (lt.map) return showChipLights(box);
     const saved = lt.info.saved;
     box.innerHTML = `<h4>Lights</h4>
       <p class="note" style="margin:0" id="lwhat">${saved
@@ -584,11 +727,75 @@ export function createAt32UI(ctx) {
     $("lreport").addEventListener("click", () => saveLightsReport().catch((e) => status(e.message, "bad")));
   }
 
+  // A board whose light chip and light places Soul already knows
+  const canChip = () => (lt.saInfo.lightOps || 0) >= LIGHT_OPS.CHIP;
+
+  function showChipLights(box) {
+    const saved = lt.info.saved && lt.info.chip, able = canChip();
+    const what = !able ? `Soul can light this keyboard, but it needs a newer Soul AT32 on it (${CHIP_VERSION} or later). To put it on: press Update on this page. Its keys stay set up.`
+      : !saved ? "This keyboard's lights are off. Soul already knows where they all are, so there is nothing to find."
+      : lt.info.state === STATE.UNUSED ? `The lights are saved on the keyboard, but they are not on: ${lightReason(lt.info.reason)}.`
+      : `The lights are set up: ${lt.info.count} lights. Pick the effect and colour on the Lighting page.`;
+    box.innerHTML = `<h4>Lights</h4>
+      <p class="note" style="margin:0" id="lwhat">${esc(what)}</p>
+      ${able ? `<div class="row" style="margin-top:8px">
+        <button id="lstart" class="${saved ? "" : "primary"}">${saved ? "Set the lights up again" : "Turn on the lights"}</button>
+        ${saved ? `<button id="lforget">Turn the lights off for good</button>` : ""}
+      </div>
+      <div id="lstage" class="hidden" style="margin-top:10px">
+        <p id="lask" style="font-size:18px;margin:6px 0"></p>
+        <p class="note" id="lnote"></p>
+      </div>
+      <div class="row${saved ? "" : " hidden"}" id="lrepbox" style="margin-top:8px">
+        <button id="lreport" class="ghost">Save a lights report</button>
+        <span class="note">If the lights don't work: a file that says what the keyboard answered. Send it in.</span>
+      </div>` : ""}`;
+    $("lstart")?.addEventListener("click", () => turnOnLights().catch(lightsFail));
+    $("lforget")?.addEventListener("click", () => forgetLights().catch(lightsFail));
+    $("lreport")?.addEventListener("click", () => saveLightsReport().catch((e) => status(e.message, "bad")));
+  }
+
+  async function turnOnLights() {
+    const { lights } = lt;
+    $("lstart").disabled = true;
+    $("lforget")?.setAttribute("disabled", "");
+    $("lstage").classList.remove("hidden");
+    $("lask").textContent = "Turning the lights on.";
+    $("lnote").textContent = "";
+    lt.seen = null;
+    ctx.setBusy(true);
+    const { bytes, matched, count } = buildChipLights(lt.map, { blk: lt.blk, wire: lt.wire, max: lights.max });
+    await lights.save(bytes);
+    const back = await lights.readSaved();
+    // The chip is set up a moment after the save; then it has answered or not
+    for (let i = 0; i < 10; i++) {
+      await ctx.sleepMs(100);
+      lt.info = await lights.info();
+      if (lt.info.answered !== ANSWERED.UNKNOWN) break;
+    }
+    ctx.setBusy(false);
+    if (!lt.info.saved || !lt.info.chip || !same(back, bytes)) throw new LightError("The keyboard did not keep the lights. Try again.");
+    if (lt.info.state === STATE.UNUSED) throw new LightError(`The lights are saved but not on: ${lightReason(lt.info.reason)}.`);
+    await ctx.sleepMs(500);
+    const seen = lt.seen = !!confirm(Q_LIGHTS);
+    showLights();
+    await ctx.onLights?.();
+    if (seen) {
+      status(`The lights are on: ${count} lights, ${matched} keys lit. Pick the effect and colour on the Lighting page.`, "ok");
+      return;
+    }
+    $("lstage").classList.remove("hidden");
+    $("lask").textContent = "The lights are saved, but you don't see them.";
+    $("lnote").textContent = `${lt.info.answered === ANSWERED.YES ? "The keyboard's light chip answers Soul, so Soul is talking to it. " : lt.info.answered === ANSWERED.NO ? "The keyboard's light chip did not answer Soul. " : ""}Look at the Lighting page first: an effect has to be picked and the brightness turned up. Still dark? Press Save a lights report and send it in.`;
+    status("The lights are saved but did not come on. Save a lights report and send it in.", "bad");
+  }
+
   function lightsFail(e) {
     ctx.setBusy(false);
     if (lt) lt.run = null;
     lt?.lights.off().catch(() => {});
     if ($("lstart")) $("lstart").disabled = false;
+    $("lforget")?.removeAttribute("disabled");
     $("lbtns")?.classList.add("hidden");
     if (e instanceof LightError && e.message === "stopped") { status("Stopped. Nothing was saved.", ""); $("lstage")?.classList.add("hidden"); return; }
     status(e.message, "bad");
@@ -711,19 +918,22 @@ export function createAt32UI(ctx) {
 
   async function forgetLights() {
     if (!lt) return;
-    if (!confirm("Forget the lights?\n\nThe lights go off until you find them again.")) return;
+    const ready = !!lt.map;
+    if (!confirm(ready ? "Turn the lights off for good?\n\nThey stay off until you press Turn on the lights." : "Forget the lights?\n\nThe lights go off until you find them again.")) return;
     await lt.lights.forget();
     lt.info = await lt.lights.info();
-    status("The lights are forgotten. They stay off until you find them again.", "ok");
+    lt.seen = null;
+    status(ready ? "The lights are off. Press Turn on the lights to have them back." : "The lights are forgotten. They stay off until you find them again.", "ok");
     showLights();
     await ctx.onLights?.();
   }
 
   async function saveLightsReport() {
     if (!lt) return;
+    if (lt.map) lt.info = await lt.lights.info();
     // (a search that stopped half way: what it did so far)
     const done = lt.pin || lt.lights.search || null;
-    const text = lightsReport({ saInfo: lt.saInfo, light: lt.info, pin: lt.pin, tries: done?.tries || [], probes: done?.probes || [], used: lt.used, lines: lt.lines });
+    const text = lightsReport({ saInfo: lt.saInfo, light: lt.info, chip: lt.map?.lights.chip, seen: lt.seen, pin: lt.pin, tries: done?.tries || [], probes: done?.probes || [], used: lt.used, lines: lt.lines });
     const name = `soul-at32-lights-report-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.txt`;
     if (desktop?.saveInfo) {
       const file = await desktop.saveInfo(name, text);
@@ -742,7 +952,7 @@ export function createAt32UI(ctx) {
   }
 
   return {
-    render, onSoul, forget, toRecovery, boardFromAt32, claimCopy, get session() { return session; }, get info() { return lastInfo; },
-    get lightsReady() { return lightsReady(); }, get lightsShown() { return !!lt; },
+    render, onSoul, forget, toRecovery, update, boardFromAt32, claimCopy, get session() { return session; }, get info() { return lastInfo; },
+    get lightsReady() { return lightsReady(); }, get lightsShown() { return !!lt; }, get lightsKnown() { return !!lt?.map; },
   };
 }

@@ -23,6 +23,7 @@
 #include "layout.h"
 #include "matrix.h"
 #include "soul.h"
+#include "soul_vendor.h"
 #if defined(SOUL_BOARD_BLOCK)
 #include "soul_board.h"
 #endif
@@ -31,8 +32,31 @@
 #include "xinput.h"
 
 // No key pressed for this long counts as idle for a settings clean-up (the
-// erase stops the keyboard for 1-2 s: never in a pause between two fights)
+// erase stops the keyboard for 1-2 s: never in a pause between two fights).
+// A full settings log waits for it too (wear_leveling_busy): until then the
+// writes stay in the cache (round 3, SYNTHESIS-FIXES #3: 2.10 waited only
+// 3 s after the last key, so a full log could still erase mid-round)
 #define MAIN_SETTINGS_IDLE_MS 30000
+
+// When a key was last seen pressed
+static uint32_t last_pressed_ms;
+
+static bool main_key_pressed(void) {
+  bool pressed = false;
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    pressed |= key_matrix[i].is_pressed;
+  if (pressed)
+    last_pressed_ms = timer_read();
+  return pressed;
+}
+
+#if !defined(SOUL_LEAN)
+bool wear_leveling_busy(void) {
+  return !tud_suspended() &&
+         (main_key_pressed() ||
+          timer_elapsed(last_pressed_ms) < MAIN_SETTINGS_IDLE_MS);
+}
+#endif
 
 /**
  * @brief Let the wear leveling clean up (consolidate) its flash when nobody
@@ -42,12 +66,7 @@
  * @return None
  */
 __attribute__((noinline)) void main_settings_task(void) {
-  static uint32_t last_pressed_ms;
-  bool pressed = false;
-  for (uint32_t i = 0; i < NUM_KEYS; i++)
-    pressed |= key_matrix[i].is_pressed;
-  if (pressed)
-    last_pressed_ms = timer_read();
+  const bool pressed = main_key_pressed();
   wear_leveling_task(tud_suspended() ||
                      (tud_mounted() && !pressed &&
                       timer_elapsed(last_pressed_ms) >= MAIN_SETTINGS_IDLE_MS));
@@ -68,6 +87,7 @@ int main(void) {
     board_enter_bootloader();
 #endif
 
+  SOUL_STAGE(SOUL_STAGE_SETTINGS);
   // Initialize the persistent configuration
   wear_leveling_init();
   eeconfig_init();
@@ -75,6 +95,7 @@ int main(void) {
   soul_init();
 #endif
 
+  SOUL_STAGE(SOUL_STAGE_SENSORS);
   // Initialize the core modules
   analog_init();
 #if defined(SOUL_AT32_UNIVERSAL) && defined(SOUL_SETTINGS_OFFSET)
@@ -91,7 +112,9 @@ int main(void) {
   layout_init();
   command_init();
 
+  SOUL_STAGE(SOUL_STAGE_USB);
   tud_init(BOARD_TUD_RHPORT);
+  SOUL_STAGE(SOUL_STAGE_LOOP);
 
   while (1) {
     board_task();

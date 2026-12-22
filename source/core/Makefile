@@ -4,7 +4,7 @@ test: test_soul
 	./test_soul
 
 test_soul: soul_core.c soul_core.h test_soul.c
-	$(CC) $(CFLAGS) -o $@ soul_core.c test_soul.c
+	$(CC) $(CFLAGS) -o $@ soul_core.c test_soul.c -lm
 
 clean:
 	rm -f test_soul
@@ -21,3 +21,24 @@ test-window: soul_core.c soul_core.h test_speed_window.c
 	cmp $(WINDOW_TMP)8.out $(WINDOW_TMP)4.out
 	@echo "speed window 4 = 8 over $$(wc -l < $(WINDOW_TMP)8.out) speeds"
 .PHONY: test-window
+
+# Echo Guard benchmark (2.11): the same stroke model with and without it.
+# Results in docs/CHANGES-2.11.md. ECHO_TMP is where the program goes.
+ECHO_TMP ?= /tmp/soul_echo_bench
+bench: soul_core.c soul_core.h bench/echo_bench.c
+	$(CC) -std=gnu11 -O2 -o $(ECHO_TMP) bench/echo_bench.c soul_core.c -lm
+	ECHO=0 SEEDS=4 ACTIONS=3000 $(ECHO_TMP)
+	ECHO=1 SEEDS=4 ACTIONS=3000 $(ECHO_TMP)
+.PHONY: bench
+
+# "Fingers or settings?" (round 5 P1): how much of each counter-strafe the
+# settings add, per profile and player model, and what the advice saves.
+# The distance table is cut out of fw/include/distance.h. Results in the
+# research notes (flagship-round5 P1-settings-cost.md). STRAFE_TMP is where the program goes.
+STRAFE_TMP ?= /tmp/soul_strafe_bench
+bench-strafe: soul_core.c soul_core.h bench/strafe_cost_bench.c ../fw/include/distance.h
+	mkdir -p $(STRAFE_TMP).d
+	sed -n '/^static const uint8_t distance_lut\[\] = {/,/^};/p' ../fw/include/distance.h > $(STRAFE_TMP).d/strafe_lut.h
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I$(STRAFE_TMP).d -o $(STRAFE_TMP) bench/strafe_cost_bench.c soul_core.c -lm
+	$(STRAFE_TMP)
+.PHONY: bench-strafe

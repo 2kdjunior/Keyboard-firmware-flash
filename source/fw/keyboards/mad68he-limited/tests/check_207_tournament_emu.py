@@ -40,7 +40,7 @@ T_US[0] = 10_000_000
 assert tournament() == 0 and command(INFO)[23] == 0
 assert tournament(True) == 1 and tournament() == 1 and command(INFO)[23] == 1 and tourn_byte() == 1
 assert tournament(True) == 1
-command(TOURNAMENT, 2, expect=False)
+command(TOURNAMENT, 4, expect=False)               # 2.10: 2 and 3 are the profile bits
 command(TOURNAMENT, 1, 4, expect=False)              # 2.08: 2 is the keep-SOCD flag
 assert tournament() == 1
 assert tournament(False) == 0 and tourn_byte() == 0 and command(INFO)[23] == 0
@@ -154,7 +154,7 @@ b.uc.mem_write(WL + TOURN_AT, b"\x5a")              # whatever was there before
 b.run(S["soul_init"], count=5_000_000)
 magic, version, size = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
 # (2.08: version 4, the neighbour shadow switches added on)
-assert magic == 0x4C554F53 and version == 4 and size == V4_SIZE, (version, size)
+assert magic == 0x4C554F53 and version == 5 and size == V5_SIZE, (version, size)
 assert list(b.uc.mem_read(WL + SHADOW_AT, N_PROFILES)) == [1] * N_PROFILES
 assert tourn_byte() == 0
 assert soul_key(1, 7) == [F_ULTRA, 3, 2, 9, 12, 10], soul_key(1, 7)

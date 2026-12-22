@@ -45,8 +45,24 @@ await kb.setKey(0, 2, 5, 0x10);
 ok((await kb.keymap(0, 2))[5] === 0x10, "keymap write");
 const pairs = await kb.pairs();
 ok(pairs[0].a === 31 && pairs[0].b === 33 && pairs[1].a === 17 && pairs[1].b === 32 && pairs[0].socd === SOCD.UNKNOWN, "pairs A/D, W/S, no advice yet");
+// Counter-strafe practice: the last switch per pair, after the 44 bytes
+// older readers know
+ok(pairs.lastChange && pairs.every((p) => p.lastTo === 255 && p.lastMs === 0), "pairs: last switch fields there, none yet");
 ok((await kb.keyPrint(true)) === true && (await kb.soulInfo()).recording, "Key Print starts");
+const kp = async (key, down, us) => { py.stdin.write(`kp ${key} ${down ? 1 : 0} ${us}\n`); if ((await next()) !== "ok") throw new Error("kp_logical"); };
+await kp(31, 1, 1_000_000); await kp(31, 0, 1_100_000); await kp(33, 1, 1_112_000); // A -> D, gap 12 ms
+await kp(17, 1, 2_000_000); await kp(32, 1, 2_050_000); await kp(17, 0, 2_070_000); // W -> S, both held 20 ms
+const s1 = await kb.pairs();
+ok(s1.lastChange && s1[0].changes === 1 && s1[0].gapMs === 12 && s1[0].lastMs === 12 && s1[0].lastTo === 33, "A to D: gap 12 ms " + JSON.stringify(s1[0]));
+ok(s1[1].changes === 1 && s1[1].overlaps === 1 && s1[1].overlapMs === 20 && s1[1].lastMs === -20 && s1[1].lastTo === 32, "W to S: both held 20 ms " + JSON.stringify(s1[1]));
+ok(s1[2].a === 255 && s1[2].lastTo === 255 && s1[3].lastTo === 255, "unused pairs: no switch");
+await kp(31, 1, 3_000_000); await kp(33, 0, 3_031_000); // D -> A, both held 31 ms
+const s2 = await kb.pairs();
+ok(s2[0].changes === 2 && s2[0].overlaps === 1 && s2[0].lastMs === -31 && s2[0].lastTo === 31 && s2[0].gapMs === 12 && s2[0].overlapMs === 31, "D to A: both held 31 ms, averages as before " + JSON.stringify(s2[0]));
 ok((await kb.keyPrint(false)) === false, "Key Print stops");
+ok((await kb.pairs())[0].lastMs === -31, "last switch kept after stopping");
+ok((await kb.keyPrint(true)) === true && (await kb.pairs()).every((p) => p.changes === 0 && p.lastTo === 255), "a new recording clears it");
+ok((await kb.keyPrint(false)) === false, "Key Print stops again");
 const st = await kb.kpStats();
 ok(st.length === 68 && st.every((s) => s.strokes === 0), "stats: 68 keys, nothing recorded");
 const sg = await kb.kpSuggestions();
@@ -84,7 +100,7 @@ const rgb2 = await kb.rgb();
 ok(rgb2.effect === 2 && rgb2.val === 100, "lighting write");
 ok((await kb.profile()) === 0 && (await kb.firmwareVersion()) > 0, "profile and firmware version");
 // 2.06
-ok([3, 4].includes(info.version) && info.gameKeys && info.v207 && !info.tournament, "2.07+: settings v3/v4, game keys, Tournament mode off");
+ok([3, 4, 5].includes(info.version) && info.gameKeys && info.v207 && !info.tournament, "2.07+: settings v3/v4, game keys, Tournament mode off");
 let lp = await kb.lowest();
 ok(lp.bits === 0 && lp.keys.length === 68 && lp.keys.every((k) => k.speed === (k.reach ? 8 : 6) && k.firm === 38 && k.rest === 0 && !k.presses), "lowest: off, defaults for 68 keys");
 ok((await kb.setLowest(2, true)) === 4 && (await kb.lowest()).bits === 4, "lowest on in profile 3");
@@ -131,5 +147,72 @@ else {
   await kb.resetKeyStats();
   const ks = await kb.keyStats();
   ok(ks.length === 68 && ks.every((k) => k.rest <= 4095 && k.bottom <= 4095 && k.deepest <= 255), "key stats: 68 keys (0xD6)");
+  // 2.10: live learning (0xB5)
+  const ln = await kb.learn();
+  ok(ln.locked === 0 && ln.profiles === 4 && ln.menu && !ln.frozen && ln.trim.every((t) => t === 0), "learn: nothing locked, no trim, keyboard-only controls (0xB5) " + JSON.stringify(ln));
+  const l2 = await kb.setLearn(1, true, -3);
+  ok(l2.locked === 2 && l2.trim[1] === -3 && l2.trim[0] === 0, "learn: profile 2 locked, 3 steps looser");
+  let badTrim = false; try { await kb.setLearn(1, false, 5); } catch { badTrim = true; }
+  ok(badTrim && (await kb.learn()).trim[1] === -3, "learn: trim 5 refused, nothing changed");
+  ok((await kb.setLearn(1, false, 0)).locked === 0, "learn: back to unlocked, no trim");
+  ok((await kb.missed()) === null, "missed it: no key to loosen yet");
+}
+// 2.10 tools (proto210.mjs): event log, traces, Tournament mode per profile,
+// the profile switch answer (skipped on firmware without the event log)
+const P10 = await import("../proto210.mjs");
+if (!(await P10.hasEvents(kb))) console.log("skip 2.10 tool checks: no event log in this firmware");
+else {
+  const head0 = (await P10.readEvents(kb, 0xffff)).head;
+  const all = await P10.readNewEvents(kb, (head0 + 1) & 0xffff);
+  ok(all.events.some((e) => e.why === P10.WHY.MARK && e.key === 5), "event log: the misclick mark on key 6 is there (0xB4)");
+  ok((await P10.readTraces(kb)).length === 0, "traces: none, no key was pressed (0xB6)");
+  ok(JSON.stringify(await P10.setTournamentProfiles(kb, 2)) === '{"bits":2,"on":false,"flags":0}', "Tournament mode in profile 2 (0xD5 sub-op 3)");
+  const sw = await P10.setProfileWait(kb, 1);
+  ok(sw.profile === 1 && !sw.pending && (await P10.tournamentProfiles(kb)).on, "to profile 2 with no key down: at once, Tournament mode on there");
+  ok((await P10.setProfileWait(kb, 0)).profile === 0 && !(await P10.tournamentProfiles(kb)).on, "back to profile 1: off");
+  await P10.setTournamentProfiles(kb, 0);
+  await P10.clearEvents(kb);
+  const after = await P10.readEvents(kb, head0);
+  ok(after.events.length === 0 && after.size === 256, "event log cleared; it keeps 256");
+}
+// 2.10 USB speed (0xB7, usbspeed.mjs; MAD68 HE Limited builds only)
+{
+  const { readUsbSpeed, setUsbSpeed } = await import("../usbspeed.mjs");
+  let us = null;
+  try { us = await readUsbSpeed(kb); } catch { /* no 0xB7 */ }
+  if (!us) console.log("skip 2.10 USB speed: this firmware has no 0xB7");
+  else {
+    ok(us.canHs && us.setting === 0 && !us.highNow && !us.fellBack && !us.hsPort, "USB speed: can do 8000 Hz, runs 1000 Hz (0xB7)");
+    const s1 = await setUsbSpeed(kb, 8000);
+    ok(s1.setting === 1 && s1.restart, "8000 Hz saved; the keyboard says it restarts to use it");
+    const s0 = await setUsbSpeed(kb, 1000);
+    ok(s0.setting === 0 && !s0.restart, "back to 1000 Hz before the restart: nothing to restart");
+    let bad = false; try { await kb.cmd(0xb7, 1, 2); } catch { bad = true; }
+    ok(bad, "USB speed 2 refused");
+  }
+}
+// 2.11 Echo Guard (0xB8)
+{
+  const i11 = await kb.soulInfo();
+  if (!i11.v211) console.log("skip 2.11 Echo Guard: this firmware is older");
+  else {
+    ok(i11.echoGuard, "INFO: this build has Echo Guard (byte 27)");
+    const e0 = await kb.echoGuard();
+    ok(e0.bits === 15 && e0.caught === 0 && e0.passed === 0 && e0.positions && e0.depth === 64 && e0.changed === 0 && e0.windowMs === 80 && e0.lagMs === 30,
+      "Echo Guard on in every profile, nothing caught, 1.0 mm, 80/30 ms " + JSON.stringify(e0));
+    ok((await kb.setEchoGuard(2, false)).bits === 11 && (await kb.setEchoGuard(2, true)).bits === 15, "Echo Guard per profile");
+    let bad = false; try { await kb.setEchoGuard(4, true); } catch { bad = true; }
+    ok(bad, "Echo Guard profile 5 refused");
+    ok((await kb.forgetEcho()).changed === 0, "Echo Guard: forget learned depths");
+    ok(i11.proof, "INFO: this build has the Proof Recorder (byte 28)");
+    const p0 = await kb.proof();
+    ok(p0.trialFloor === 26 && p0.defaultFloor === 26 && p0.floorBits === 0 && p0.floorUnits === 26, "Proof Recorder: trial floor 26, depth floor off " + JSON.stringify(p0));
+    ok((await kb.setTrialFloor(40)).trialFloor === 40 && (await kb.setTrialFloor(26)).trialFloor === 26, "trial floor set and back");
+    const f1 = await kb.setDepthFloor(1, true);
+    ok(f1.floorBits === 2 && (await kb.setDepthFloor(1, false)).floorBits === 0, "depth floor on and off in profile 2 (saved)");
+    let badF = false; try { await kb.setDepthFloor(4, true); } catch { badF = true; }
+    ok(badF, "depth floor profile 5 refused");
+    ok((await kb.resetProof()).fires === 0, "Proof Recorder: start counting again");
+  }
 }
 py.stdin.end();

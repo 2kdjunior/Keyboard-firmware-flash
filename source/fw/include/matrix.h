@@ -37,6 +37,10 @@
 #define MATRIX_EMA_ALPHA_EXPONENT 4
 #endif
 
+// MATRIX_LOOP_FAST_DELTA (off unless a keyboard sets it): without a frame
+// counter, a new reading this many ADC counts or more away from the filtered
+// value takes alpha 3/4 for that scan (the Soul AT32 builds, config.h)
+
 #if !defined(MATRIX_FRAME_EMA_EXPONENT)
 // With an analog driver that counts its frames (`ANALOG_HAS_FRAME_COUNT`) the
 // filter runs once per new ADC frame (every key read once more), with alpha =
@@ -121,6 +125,13 @@
 // many counts above it, and down only when it stays below it (the boot
 // calibration also puts the rest at the low edge of the noise)
 #define MATRIX_REST_TRACK_MARGIN 2
+#endif
+
+#if !defined(MATRIX_REST_ACTIVE_HOLD_WINDOWS)
+// Rest tracking does not move a key's rest up while the key is in a Rapid
+// Trigger / Intent Trigger press state, for at most this many tracking
+// windows after its last press (250 x 100 ms = 25 s)
+#define MATRIX_REST_ACTIVE_HOLD_WINDOWS 250
 #endif
 
 #if !defined(MATRIX_REST_TRACK_UP_LIMIT)
@@ -247,6 +258,17 @@ bool matrix_scan(void);
  * @return None
  */
 void matrix_disable_rapid_trigger(uint8_t key, bool disable);
+
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+/**
+ * @brief "Check my keys" (2.10): for MATRIX_BOTTOM_CAPTURE_MS from now each
+ * key's bottom-out value is its deepest settled reading, lower than before or
+ * higher (within 60-200 % of its travel now), saved like a learned one
+ *
+ * @return None
+ */
+void matrix_bottom_capture_start(void);
+#endif
 
 #if defined(BOOTMAGIC_KEY)
 /**

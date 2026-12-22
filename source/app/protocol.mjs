@@ -1,12 +1,12 @@
 // Soul 68 HE control app: the keyboard's raw HID protocol (64-byte reports
 // on usage page 0xFFAB). libhmk commands 0-0xF0 plus the Soul commands
-// 0xC0-0xD6 and 0xB0-0xB2 (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
+// 0xC0-0xD6, 0xB0-0xB2 and 0xB5 (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
 // in Node against the pretend keyboard.
 
 export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
 
 export const CMD = {
-  FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4,
+  FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4, ANALOG_INFO: 5,
   GET_PROFILE: 8, GET_OPTIONS: 9, SET_OPTIONS: 10, RESET_PROFILE: 11, GET_SERIAL: 14,
   GET_KEYMAP: 128, SET_KEYMAP: 129, GET_ACTUATION_MAP: 130, SET_ACTUATION_MAP: 131,
   GET_ADVANCED_KEYS: 132, SET_ADVANCED_KEYS: 133,
@@ -18,6 +18,11 @@ export const CMD = {
   MULTI: 0xD4, TOURNAMENT: 0xD5,
   // 2.08
   KEY_STATS: 0xD6, SET_PROFILE: 0xB0, MISCLICK: 0xB1, NEIGHBOUR: 0xB2,
+  // 2.10
+  LEARN: 0xB5,
+  // 2.11
+  ECHO: 0xB8,
+  PROOF: 0xB9,
 };
 // Tournament mode flags (2.08; 2.07 knows only TM.ON)
 export const TM = { ON: 1, KEEP_SOCD: 2 };
@@ -38,6 +43,31 @@ export const USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
 export const toMm = (units, travelUm) => (units * travelUm) / 255 / 1000;
 export const toUnits = (mm, travelUm) =>
   Math.max(0, Math.min(255, Math.round((mm * 1000 * 255) / travelUm)));
+
+// 0xB5 read / set reply (2.10)
+function learnReply(r) {
+  const n = Math.min(r[6], 8), trim = [];
+  for (let p = 0; p < n; p++) trim.push((r[8 + p] << 24) >> 24);
+  return { on: r[1], locked: r[2], current: r[3], frozen: !!r[4], menu: !!r[5], profiles: n, trim };
+}
+
+// 0xB8 reply (2.11)
+function echoReply(r) {
+  const u32 = (o) => (r[o] | (r[o + 1] << 8) | (r[o + 2] << 16) | (r[o + 3] << 24)) >>> 0;
+  return {
+    bits: r[1], caught: u32(2), passed: u32(6), retries: r[10] | (r[11] << 8),
+    positions: r[12] === 1, depth: r[13], changed: r[14], windowMs: r[15], lagMs: r[16],
+  };
+}
+
+// 0xB9 reply (2.11)
+function proofReply(r) {
+  const u32 = (o) => (r[o] | (r[o + 1] << 8) | (r[o + 2] << 16) | (r[o + 3] << 24)) >>> 0;
+  return {
+    trialFloor: r[1], fires: u32(2), refused: u32(6), marked: u32(10), markedRefused: u32(14),
+    floorUnits: r[18] || r[20], floorBits: r[19], defaultFloor: r[20],
+  };
+}
 
 export class Keyboard {
   // transport: async (Uint8Array(64)) => Uint8Array(64)
@@ -103,6 +133,13 @@ export class Keyboard {
       // 2.08: set profile, misclick key, neighbour guard, key stats
       v208: r[24] >= 1,
       v209: r[24] >= 2,
+      v210: r[24] >= 3,
+      // 2.11: Echo Guard (0xB8), when byte 27 says this build has it
+      v211: r[24] >= 4,
+      v212: r[24] >= 5,
+      echoGuard: r[24] >= 4 && r[27] === 1,
+      // 2.11: the Proof Recorder (0xB9) and the depth floor, byte 28
+      proof: r[24] >= 4 && r[28] === 1,
     };
   }
 
@@ -171,10 +208,40 @@ export class Keyboard {
     return k === 255 ? null : k;
   }
 
+  // 2.10: live learning from the keyboard (lock and trim per profile). Older
+  // firmware refuses 0xB5. on / locked: bit per profile; trim: -4 (looser)
+  // .. +4 (stricter) per profile; frozen: nothing is learned now (locked or
+  // Tournament mode); menu: this build has the keyboard-only controls
+  async learn() { return learnReply(await this.cmd(CMD.LEARN, 0)); }
+  async setLearn(profile, locked, trim) { return learnReply(await this.cmd(CMD.LEARN, 1, profile, locked ? 1 : 0, trim & 255)); }
+  // As the Missed-it key: the last key that should have fired goes one step
+  // looser. Returns { key, step }, or null for none.
+  async missed() {
+    const r = await this.cmd(CMD.LEARN, 2);
+    return r[1] === 255 ? null : { key: r[1], step: r[2] };
+  }
+
   // 2.08: neighbour guard (a key can't fire early while a neighbour is going
   // down hard), per profile. Returns the bit per profile where it is on.
   async neighbourGuard() { return (await this.cmd(CMD.NEIGHBOUR, 0, 0, 0))[1]; }
   async setNeighbourGuard(profile, on) { return (await this.cmd(CMD.NEIGHBOUR, profile, 1, on ? 1 : 0))[1]; }
+
+  // 2.11: Echo Guard (a key a neighbouring finger only dragged along must go
+  // deeper before it fires), per profile, and what it has done since the
+  // keyboard was plugged in.
+  async echoGuard() { return echoReply(await this.cmd(CMD.ECHO, 0, 0, 0)); }
+  async setEchoGuard(profile, on) { return echoReply(await this.cmd(CMD.ECHO, profile, 1, on ? 1 : 0)); }
+  // Forget what the misclick and missed-it keys taught it (every key back to
+  // the default depth)
+  // 2.11: the Proof Recorder. The keyboard judges every press by a stricter
+  // trial rule (no early fire shallower than the trial floor) without
+  // changing anything, and counts what the misclick key marked.
+  async proof() { return proofReply(await this.cmd(CMD.PROOF, 0)); }
+  async setTrialFloor(units) { return proofReply(await this.cmd(CMD.PROOF, 1, units)); }
+  async resetProof() { return proofReply(await this.cmd(CMD.PROOF, 2)); }
+  // The depth floor itself, per profile (saved); units 0 = the default
+  async setDepthFloor(profile, on, units = 0) { return proofReply(await this.cmd(CMD.PROOF, 3, profile, on ? 1 : 0, units)); }
+  async forgetEcho() { return echoReply(await this.cmd(CMD.ECHO, 0, 2, 0)); }
 
   // 2.08: per-key sensor numbers. rest and bottom are ADC counts; pp, sd
   // and deepest are from the idle measurement since the last resetKeyStats()
@@ -195,6 +262,20 @@ export class Keyboard {
     return all;
   }
   async resetKeyStats() { await this.cmd(CMD.KEY_STATS, 1); }
+
+  // libhmk ANALOG_INFO (command 5, every Soul build): each key's filtered
+  // ADC reading now and its travel 0-255, 21 keys a reply. Reads only.
+  async analogInfo() {
+    const all = [];
+    for (let off = 0; off < this.n; off += 21) {
+      const r = await this.cmd(CMD.ANALOG_INFO, off);
+      for (let i = 0; i < Math.min(21, this.n - off); i++) {
+        const b = 1 + i * 3;
+        all.push({ adc: r[b] | (r[b + 1] << 8), distance: r[b + 2] });
+      }
+    }
+    return all;
+  }
 
   // Multi-tap: up to 4 x {key, count, gapMs}
   async multiTap(profile) {
@@ -292,6 +373,13 @@ export class Keyboard {
   async setKey(profile, layer, key, keycode) {
     await this.cmd(CMD.SET_KEYMAP, profile, layer, key, 1, keycode);
   }
+  // A run of keys from key `offset` on (59 a command)
+  async setKeys(profile, layer, offset, codes) {
+    for (let i = 0; i < codes.length; i += 59) {
+      const part = codes.slice(i, i + 59);
+      await this.cmd(CMD.SET_KEYMAP, profile, layer, offset + i, part.length, part);
+    }
+  }
 
   async keyPrint(start) { return !!(await this.cmd(CMD.KEY_PRINT, start ? 1 : 0))[1]; }
 
@@ -342,14 +430,25 @@ export class Keyboard {
     const r = setTo
       ? await this.cmd(CMD.PAIRS, 1, setTo.flatMap((p) => (p ? [p[0], p[1]] : [255, 255])))
       : await this.cmd(CMD.PAIRS, 0);
+    // Counter-strafe practice: the last change of direction per pair, in
+    // bytes older firmware never wrote (it leaves them as its last reply had
+    // them, so both marks [57] = 1 and [58] = 0xC7 must be there)
+    const last = r[57] === 1 && r[58] === CMD.PAIRS;
     const out = [];
     for (let p = 0; p < 4; p++) {
       const o = r.subarray(1 + p * 11);
-      out.push({
+      const pair = {
         a: o[0], b: o[1], changes: o[2] | (o[3] << 8), overlaps: o[4] | (o[5] << 8),
         overlapMs: o[6] | (o[7] << 8), gapMs: o[8] | (o[9] << 8), socd: o[10],
-      });
+      };
+      if (last) {
+        // ms: > 0 gap between the keys, < 0 both held; lastTo: 255 = none yet
+        pair.lastMs = ((r[45 + p * 2] | (r[46 + p * 2] << 8)) << 16) >> 16;
+        pair.lastTo = r[53 + p];
+      }
+      out.push(pair);
     }
+    out.lastChange = last;
     return out;
   }
 

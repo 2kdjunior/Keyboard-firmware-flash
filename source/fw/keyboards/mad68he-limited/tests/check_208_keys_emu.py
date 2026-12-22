@@ -19,8 +19,9 @@ first) and reads the keyboard report the PC would get after every scan:
    press, Quick Stop and Multi-tap stay off; INFO byte 23 = flags; other bits
    refused; the Tournament key keeps the SOCD choice; the old value 1 is on
    with SOCD off
-37 0xB0 SET_PROFILE switches the profile like the profile key (held keys let
-   go), answers the profile, refuses one past the last or not in use
+37 0xB0 SET_PROFILE switches the profile like the profile key; with keys held it
+   waits until they are up, at most 2 s (2.10), then lets them go; answers the profile,
+   refuses one past the last or not in use
 38 reports: the scan never waits for USB; a key pressed and let go while the
    endpoint is busy still reaches the PC (press, then release); A, D and
    Space 0.3 / 0.2 ms apart all reach the PC within 2 polls; remote wakeup
@@ -79,7 +80,12 @@ set_keys(1, E, [[F_PRINT, 0, 0, 6, 8, 8]])
 command(SET_KEYMAP, 0, 0, E, 1, PF0 + 1)             # E = profile 1 in profile 0
 command(SET_KEYMAP, 1, 0, E, 1, KC_E)
 scan({}, 40)
+# 2.10: a profile key never fires early (Intent Trigger, Lowest point): it
+# needs a plain press past its actuation point (and 1.0 mm)
 ramp([E], 0.12, 1, hold_ms=20)
+assert profile() == 0
+scan({}, 400)
+ramp([E], 0.5, 2, hold_ms=20)
 assert profile() == 1
 scan({}, 400)
 assert not pressed(E)
@@ -213,7 +219,12 @@ scan({}, 40)
 held = {A: 0.8, W: 1.0, E: 0.8}
 scan(held, 80)
 assert {KC_A, KC_W, KC_LSHIFT, KC_E} <= report()
-assert command(SET_PROFILE, 1)[1] == 1 and profile() == 1
+o = command(SET_PROFILE, 1)                          # 2.10: waits while a key is down
+assert o[1] == 0 and o[2] == 1 and profile() == 0, list(o[:3])
+scan(held, 7600)                                     # 1.9 s: still waiting, keys still in
+assert profile() == 0 and {KC_A, KC_E} <= report()
+scan(held, 800)                                      # past 2 s: switched anyway
+assert profile() == 1
 timeline.clear()
 scan(held, 200)
 assert all(r == set() for r in timeline), [sorted(r) for r in timeline if r][:3]
@@ -226,8 +237,9 @@ assert command(SET_PROFILE, 0)[1] == 0 and profile() == 0
 command(SET_IN_USE, 2, 4)
 command(SET_PROFILE, 3, expect=False)                # not in use
 assert profile() == 0
-print("37 0xB0 SET_PROFILE: switches to profile 1 with A, W and E held, all let go and nothing "
-      "fires; answers the profile; 4, 255 and a profile not in use refused")
+print("37 0xB0 SET_PROFILE: with A, W and E held it waits (2.10), after 2 s switches to profile 1 "
+      "anyway, all let go and nothing fires; answers the profile; 4, 255 and a profile not in use "
+      "refused")
 
 # 38. reports never wait for USB
 b.restore(snap)
@@ -370,6 +382,10 @@ T_US[0] = 10_000_000
 usb = {"ready": True, "mounted": 1, "suspended": 0}
 proto = {"v": 0}                                     # HID_PROTOCOL_BOOT
 raws = []
+# 2.10 sends the short report only after the host's own SET_PROTOCOL(boot)
+# (tud_hid_set_protocol_cb; TinyUSB's protocol byte alone reads boot before
+# the interface is opened): what that call sets
+b.uc.mem_write(S["kb_boot_protocol"], b"\x01")
 
 
 def on_report_raw(bd):
@@ -401,6 +417,7 @@ assert {0x04, 0x07} <= set(boot[-1][2:8]) and boot[-1][1] == 0, boot[-1].hex()
 run_ms({}, 5)
 assert raws[-1][1] == bytes(8), raws[-1][1].hex()     # all keys up
 proto["v"] = 1                                       # HID_PROTOCOL_REPORT
+b.uc.mem_write(S["kb_boot_protocol"], b"\x00")
 raws.clear()
 run_ms({A: 0.8}, 5)
 assert raws and all(len(r) == 28 for _, r in raws), [len(r) for _, r in raws]

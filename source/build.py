@@ -28,6 +28,7 @@ from the keyboard's driver in fw/scripts/drivers.py.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import glob
 import json
 import os
@@ -172,6 +173,11 @@ def finish_vendor_image(elf: Path, raw: Path, vendor: dict, kb: str) -> None:
     off = at - origin
     magic, _len, _crc, ven = struct.unpack_from("<4I", img, off)
     assert magic == 0x4C554F53, "soul_image magic missing"
+    if "entry_sp" in vendor:
+        # The stack word the maker's bootloader reads (Soul's own
+        # Reset_Handler sets the real one before it uses any stack): the
+        # start-up test build gives it the stock firmware's value
+        struct.pack_into("<I", img, app_origin - origin, int(vendor["entry_sp"], 16))
     length = len(img) - hdr
     struct.pack_into("<I", img, off + 4, length)
     words = list(struct.unpack_from(f"<{length // 4}I", img, hdr))
@@ -538,6 +544,9 @@ def main() -> None:
     light_page = 2048 if soul_cfg.get("light_page") else 0
     if light_page:
         flags.append("-DSOUL_LIGHT=1")
+    # ... and the AW20216S LED driver chip on SPI3 (MadLions' 60% boards)
+    if soul_cfg.get("light_chip"):
+        flags.append("-DSOUL_LIGHT_CHIP=1")
     vendor = kb_json.get("_soul", {}).get("vendor")
     if vendor:
         # Behind a maker's own updater (include/soul_vendor.h)
@@ -561,6 +570,19 @@ def main() -> None:
         tusb / "tusb.c", tusb / "common" / "tusb_fifo.c", tusb / "device" / "usbd.c",
         tusb / "device" / "usbd_control.c", tusb / "class" / "hid" / "hid_device.c",
     ]
+    if soul_cfg.get("usb_hs_phy"):
+        # Geehy APM32F405 (MAD68 HE Limited): the on-chip high-speed PHY, used
+        # when the saved setting asks for it (fw/include/soul_usb.h)
+        if driver != "stm32f405xx":
+            sys.exit("usb_hs_phy is for the stm32f405xx driver")
+        drv.tinyusb.dwc2_port_header = "dwc2_apm32f4.h"
+        drv.tinyusb.dwc2_fixes = "tinyusb_apm32.py"
+        flags.append("-DBOARD_USB_HS_OPT=1")
+    if soul_cfg.get("container"):
+        # bcdDevice = the firmware version, so Windows reads each release's
+        # descriptors afresh (its per-device USB data is keyed on it)
+        major, minor = (int(x, 16) for x in soul_cfg["container"]["version"].split("."))
+        flags.append(f"-DSOUL_BCD_DEVICE={major << 8 | minor:#06x}")
     if drv.tinyusb.dwc2_port_header:
         fixes = []
         if drv.tinyusb.dwc2_fixes:
@@ -729,11 +751,21 @@ def main() -> None:
     warn_src = ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
                 "-Wdouble-promotion", "-Wstrict-prototypes", "-Wswitch-default"]
 
+    # Cold code a board at its flash limit builds for size (keyboard.json
+    # _soul.size_opt: file-name patterns, e.g. the key finder and the chip
+    # library's set-up code; never the scan or USB path)
+    size_opt = kb_json.get("_soul", {}).get("size_opt", [])
+
+    def opt(src: Path, flags: list[str]) -> list[str]:
+        if any(fnmatch.fnmatch(src.stem, pat) for pat in size_opt):
+            return [("-Os" if f == "-O2" else f) for f in flags]
+        return flags
+
     jobs = []
     for s in srcs:
-        jobs.append((Path(s), common + warn_src))
+        jobs.append((Path(s), opt(Path(s), common + warn_src)))
     for s in tusb_srcs + sdk_srcs:
-        jobs.append((Path(s), common + ["-w"]))
+        jobs.append((Path(s), opt(Path(s), common + ["-w"])))
     for s in asm:
         jobs.append((Path(s), mcu + ["-x", "assembler-with-cpp"]))
 

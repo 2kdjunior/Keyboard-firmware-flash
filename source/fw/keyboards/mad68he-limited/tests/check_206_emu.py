@@ -103,7 +103,7 @@ b.uc.mem_write(WL + SOUL_OFFSET + 4, struct.pack("<HH", 1, V1_SIZE))
 b.uc.mem_write(WL + LOWEST_AT, bytes(i & 255 for i in range(V4_SIZE - V1_SIZE)))  # leftovers
 b.run(S["soul_init"], count=5_000_000)
 magic, version, size = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
-assert version == 4 and size == V4_SIZE, (version, size)
+assert version == 5 and size == V5_SIZE, (version, size)
 assert list(b.uc.mem_read(WL + SHADOW_AT, N_PROFILES)) == [1] * N_PROFILES
 assert b.uc.mem_read(WL + TOURN_AT, 1)[0] == 0, "Tournament mode on after the update"
 assert soul_key(1, 7) == [F_ULTRA, 3, 2, 9, 12, 10], soul_key(1, 7)

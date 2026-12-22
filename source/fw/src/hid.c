@@ -20,8 +20,17 @@
 #include "hardware/hardware.h"
 #include "keycodes.h"
 #include "matrix.h"
+#if defined(SOUL_SETTINGS_OFFSET)
+#include "soul.h"
+#endif
 #include "tusb.h"
 #include "usb_descriptors.h"
+
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
+#define HID_STATS(f) f
+#else
+#define HID_STATS(f)
+#endif
 
 // Track how many keys are currently in the 6KRO part of the report
 static uint8_t num_6kro_keys;
@@ -130,7 +139,23 @@ bool hid_shift_held(void) { return kb_report.modifiers & HID_MOD_SHIFT; }
  * @return Keycode to use
  */
 static uint8_t hid_mac_swap(uint8_t keycode) {
-  if (!eeconfig->options.mac_mode_enabled)
+#if defined(SOUL_LEAN)
+  const bool mac = eeconfig->options.mac_mode_enabled;
+#else
+  static bool mac;
+  if (eeconfig->options.mac_mode_enabled != mac) {
+    // Mac mode changed, perhaps with Alt or GUI held: what is held becomes
+    // what it is now, so its release takes out the right bit (2.10: the
+    // release took out the other one and Alt or GUI stayed down)
+    mac = eeconfig->options.mac_mode_enabled;
+    const uint8_t m = kb_report.modifiers;
+    kb_report.modifiers =
+        (uint8_t)((m & 0x33) | (m & 0x44) << 1 | (m & 0x88) >> 1);
+    if (eeconfig->options.gui_lock_enabled)
+      kb_report.modifiers &= (uint8_t)~HID_MOD_GUI;
+  }
+#endif
+  if (!mac)
     return keycode;
   switch (keycode) {
   case KC_LEFT_ALT:
@@ -157,8 +182,27 @@ static uint8_t hid_mac_swap(uint8_t keycode) {
 // one more report follows. Bytes compared: the modifiers and the key bitmap
 // (the 6-key list is for the BIOS only and always goes as it is now).
 #define HID_KB_BITS_BYTES (1 + NUM_NKRO_BYTES)
-_Static_assert(offsetof(hid_nkro_kb_report_t, bitmap) == 8,
-               "the boot keyboard report is the first 8 bytes");
+// The boot protocol's keyboard report. A board short of flash can leave the
+// 8-byte boot report out (HID_BOOT_REPORT 0, 32 bytes): the full report then
+// goes in boot protocol too, as before 2.10.
+#if !defined(HID_BOOT_REPORT)
+#define HID_BOOT_REPORT 1
+#endif
+#define HID_KB_BOOT_REPORT_LEN 8
+_Static_assert(offsetof(hid_nkro_kb_report_t, bitmap) == HID_KB_BOOT_REPORT_LEN,
+               "the boot report is the start of the NKRO report");
+
+#if HID_BOOT_REPORT
+// Set only by the host's SET_PROTOCOL(boot) to the keyboard interface.
+// TinyUSB's own protocol byte reads 0 (boot) before the interface is opened,
+// so the short report needs both.
+static bool kb_boot_protocol;
+
+void tud_hid_set_protocol_cb(uint8_t instance, uint8_t protocol) {
+  if (instance == USB_ITF_KEYBOARD)
+    kb_boot_protocol = protocol == HID_PROTOCOL_BOOT;
+}
+#endif
 
 // The report the host was last handed
 static hid_nkro_kb_report_t kb_sent;
@@ -216,17 +260,23 @@ static void hid_send_keyboard_report(void) {
   hid_nkro_kb_report_t next = kb_report;
   next.modifiers = bits[0];
   memcpy(next.bitmap, &bits[1], NUM_NKRO_BYTES);
-  // The BIOS, its boot menu and UEFI programs (SET_PROTOCOL boot) get the
-  // boot keyboard report exactly: its 8 bytes (modifiers, reserved, the six
-  // keys). Some of them drop a longer report, and then no key works before
-  // Windows starts.
+  // A host in boot protocol (BIOS set-up, a BitLocker PIN, some KVMs) takes
+  // the 8-byte boot report: modifiers, reserved and the 6-key list, which
+  // are the first 8 bytes of ours. Some boot-time USB stacks drop a longer
+  // packet as an error, and the keyboard would not type there.
+#if HID_BOOT_REPORT
   const uint16_t len =
-      tud_hid_n_get_protocol(USB_ITF_KEYBOARD) == HID_PROTOCOL_BOOT
-          ? (uint16_t)offsetof(hid_nkro_kb_report_t, bitmap)
-          : (uint16_t)sizeof(next);
+      kb_boot_protocol &&
+              tud_hid_n_get_protocol(USB_ITF_KEYBOARD) == HID_PROTOCOL_BOOT
+          ? HID_KB_BOOT_REPORT_LEN
+          : sizeof(next);
+#else
+  const uint16_t len = sizeof(next);
+#endif
   if (!tud_hid_n_report(USB_ITF_KEYBOARD, 0, &next, len))
     return;
   kb_sent = next;
+  HID_STATS(soul_stats_kb_loaded());
 
   // What still differs from now goes in the next report
   uint8_t now[HID_KB_BITS_BYTES];
@@ -483,6 +533,7 @@ void hid_send_reports(void) {
   }
 
   hid_kb_observe();
+  HID_STATS(if (kb_pending) soul_stats_kb_waiting());
   hid_send_keyboard_report();
 
   hid_pending = true;
@@ -529,13 +580,32 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
     led_state = buffer[0];
 }
 
+#if !defined(HID_DISABLED)
+/**
+ * @brief The host has configured the keyboard: after a plug-in, an unplug, a
+ * bus reset or a hub glitch (TinyUSB reports no unmount for a bus reset, but
+ * the host always configures the keyboard again). Either way it has forgotten
+ * every key: what it was sent no longer counts, so keys still held go out
+ * again in the first report (2.10: a key held through a bus reset was never
+ * sent again until it was pressed again)
+ */
+void tud_mount_cb(void) {
+  memset(&kb_sent, 0, sizeof(kb_sent));
+  memset(kb_seen, 0, sizeof(kb_seen));
+  memset(kb_flips, 0, sizeof(kb_flips));
+  // Every key held now differs from nothing: the next report has them all
+  hid_kb_observe();
+}
+#endif
+
 void tud_hid_report_complete_cb(uint8_t instance, const uint8_t *report,
                                 uint16_t len) {
 #if !defined(HID_DISABLED)
-  if (instance == USB_ITF_KEYBOARD)
+  if (instance == USB_ITF_KEYBOARD) {
+    HID_STATS(soul_stats_kb_taken());
     // The host has the last report: the next one goes at once
     hid_send_keyboard_report();
-  else if (instance == USB_ITF_HID) {
+  } else if (instance == USB_ITF_HID) {
     // Start from the next report ID, or from the first when one changed
     // while the endpoint was busy
     if (hid_pending) {

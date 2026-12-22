@@ -49,7 +49,7 @@ ID and the name MadLions' server files their stock firmware under
 | MAD68 Pro | 10AE, 10BD, 10D6, 10D7, 1108 | 2054, 2064, 2075, 2076, 2091 | mad68pro |
 | MAD60 Pro | 10AD, 1103, 1104, 1105, 110A, 10BC | 2053, 208E-2090, 2101, 2063 | mad60 [guess] |
 | MAD60 Light / MAD68 Light | 10BB / 10B8 | 2060 / 2061 | mad60 / mad68 [guess] |
-| MAD Light 60 HE / 68 HE | 10F6 / 1144 | 2085 / 212D | mad60-light (1144: [guess]) |
+| MAD Light 60 HE / 68 HE | 10F6 / 1144 | 2085 / 212D | mad60-light (1144: [guess]). 10F6 stock 1.03 read 2026-12-22: AT32F405, OTGHS, 12 MHz crystal, app 0x08010000, same 0x96969696 flag at 0x20017FFC; its updater need not echo the command (2.17.3). On a real board (2026-12-22) Soul-AT32-ML2 1.11.0 is written in full and AA 96 answered, but it comes back in update mode; stock starts from the same updater. The Start-up test (2.17.5, Soul-AT32-ML2-test) times the gap to say why: SOUL_DIAG_* in soul_vendor_hw.c, ML2_TEST_REASONS in casefree.mjs. Result (2026-12-22): the updater starts Soul, which hangs until the watchdog (8.2 s away with the normal build, 29.0 s with the test build). Likely cause, unproven: the crystal wait was ~2 ms, after which TinyUSB's core reset waits forever for the PHY clock (stock waits for the crystal with no limit). Fixed in Soul-AT32-ML2 1.11.1 (Soul HE 2.17.6), built from commit 39d7b3b plus the vendor changes, i.e. 1.11.0 without Echo Guard. Confirmed on the real board the same day: it installs and starts. The key finder then got only some keys; 2.17.7 has a ready-made key map (docs/AT32-KEY-FINDER.md) |
 | MAG68 | 1139 | 2124 | mag68 [guess] |
 | Z60 Ultra / Z68 Ultra | 112A-112C / 1136-1138 | 2115-2117 / 2121-2123 | z60 / z68 [guess] |
 | MAD63 HE | 110B | 2102 | mad63 [guess] |
@@ -174,6 +174,32 @@ pretend packages the checks use; no vendor firmware is in the repo.
 4. Back to stock from the Soul card: **Put the stock firmware back** (Soul
    wipes its own pages, then goes to the maker's updater, which takes the
    saved stock file).
+
+## A newer Soul AT32 on a keyboard that already runs it (Soul HE 2.20.0)
+
+One press, no stock firmware: **Update now** on the bar, or **Update to Soul AT32 x** on
+the Soul card (`soulUpdate` in `casefreeui.mjs`; `update` in `at32ui.mjs` for the
+recovery-mode build).
+
+1. The program reads which build is on the keyboard (`at32version.mjs`): the CRC in the
+   "SOUL" image header at the vector table + 0x1E0, or two pieces of the program for the
+   recovery-mode build. `at32builds.mjs` turns it into a version. **After bundling new
+   AT32 files run `python3 tools/gen_at32_builds.py`** (`tests/at32version_check.mjs`
+   fails until then). A build that isn't in the table gets no bar, only an Install button
+   that asks first.
+2. LEAVE `D7 00` (keeps Soul's pages) -> the maker's updater -> the new image -> Soul.
+   The updaters only write the program, so the key setup, settings and lights stay. The
+   settings moved in 1.5 (they start fresh when coming from before that) and their area
+   got 2 KB shorter in 1.10. The recovery-mode build writes 86 KB only, never the pages
+   after it.
+3. Stopped half way: the update mode's product ID is remembered (`soulhe-cf-soul-modes`),
+   so the update-mode card offers **Install Soul AT32 x** without a stock copy. All
+   RongYuan boards share 502A, so that one asks which keyboard it is and forgets the ID
+   once Soul runs again. The recovery card offers **Finish the update**.
+
+The MAD68 HE Limited and the auto-build boards (their board block is read from the
+keyboard and put in the new file) have the same bar. Keychron, NuPhy and Wooting builds
+don't: their own boxes install them. Checks: `app/tests/soul_update_ui.cjs`.
 
 ## The firmware builds
 

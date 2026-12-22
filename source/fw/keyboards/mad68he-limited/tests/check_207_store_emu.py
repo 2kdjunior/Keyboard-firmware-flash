@@ -18,10 +18,16 @@ sector image can be cut (a power loss) and booted again.
 4. interrupted migration (v1.12 settings, power cut half way through the
    migration's writes): the next start finds the old settings and migrates
    again; the result is the same as an uninterrupted migration
-5. clean-up timing: with the write log nearly full, writes still go in the
-   log; no consolidation while a key is held, nor in the first 2 s after;
-   one once idle (or USB suspended); a full log consolidates at once; the
-   settings booted from the consolidated sector match
+5. clean-up timing: with the write log half full (2.10, was 4 KB left),
+   writes still go in the log; no consolidation while a key is held, nor in
+   the first 30 s after; one once idle (or USB suspended); the settings
+   booted from the consolidated sector match. 2.10: a full log with a key
+   down (or one let go under 30 s ago; 3 s before round 3) does not
+   consolidate: the writes wait
+   in the cache, a transaction too, and a power cut loses them all together;
+   the idle clean-up writes them; a full log on an idle keyboard
+   consolidates at once; a clean-up still waiting at power-off runs at the
+   next start
 6. commands: Intent speed 1 -> 3, intent point 1 -> 4 (2 past the top dead
    zone), actuation 0 -> 4 and 255 -> 250, Continuous 5 -> 1, absurd
    calibration, a backwards analog curve and an advanced key of unknown type
@@ -245,12 +251,13 @@ print(f"4 migration v1.12 -> v1.13 cut after {full // 2} of {full} flash words: 
 b5 = boot()
 b5.command(SET_KEYS, 1, 9, 1, 2, 4, 0, 7, 9, 8)
 S = b5.syms
-b5.w32(S["write_address"], END - 4096 - 100)
+SOON = LOG // 2                                             # 2.10: half the log (was 4096)
+b5.w32(S["write_address"], END - SOON - 100)
 n_erase = len(b5.erases)
 for i in range(20):                                         # small writes still logged
     b5.wl_write(12000, [i, i + 1, i + 2, i + 3, i + 4])
 assert len(b5.erases) == n_erase and b5.var("consolidate_pending", 1) == 1, "not deferred"
-assert b5.var("write_address") > END - 4096
+assert b5.var("write_address") > END - SOON
 b5.mounted = 1
 K = 20
 kaddr = S["key_matrix"] + K * 10 + 9                         # key_state_t.is_pressed
@@ -289,14 +296,66 @@ b5.suspended = 1
 tick(100)
 assert len(b5.erases) == n_erase + 2, "no clean-up while suspended"
 b5.suspended = 0
-# a full log consolidates at once, key down or not
-b5.w32(S["write_address"], END - 12)
+# 2.10: a full log with a key down does not consolidate: the writes wait in
+# the cache (a power cut loses them all together), and go in at the idle
+# clean-up
+assert b5.var("consolidate_pending", 1) == 0 and len(b5.erases) == n_erase + 2
+b5.uc.mem_write(kaddr, b"\1")
+tick(100)
+old_cache = b5.cache()
+b5.w32(S["write_address"], END - 4)
 b5.wl_write(12000, [1, 2, 3, 4, 5])
-assert len(b5.erases) == n_erase + 3 and b5.var("write_address") == LOG_START, "full log not consolidated"
+assert len(b5.erases) == n_erase + 2, "full log consolidated with a key down"
+assert b5.var("consolidate_pending", 1) == 1 and b5.var("wl_deferred", 1) == 1
+assert b5.var("write_address") == END - 4
+held_sector = b5.sector()
+b5.wl_write(12010, [6, 7, 8, 9, 10])                        # later writes: cache only
+tx_len = 6
+b5.run(S["wear_leveling_begin"], count=20_000_000, args=(tx_len,))
+assert b5.reg(UC_ARM_REG_R0) & 0xFF == 1, "transaction refused"
+b5.wl_write(12020, [1, 1, 1])
+b5.wl_write(12024, [2, 2, 2])
+b5.run(S["wear_leveling_commit"], count=20_000_000)
+assert b5.reg(UC_ARM_REG_R0) & 0xFF == 1, "commit failed"
+assert len(b5.erases) == n_erase + 2 and b5.sector() == held_sector, "flash written while deferred"
+new_cache = b5.cache()
+assert list(new_cache[12000:12005]) == [1, 2, 3, 4, 5] and list(new_cache[12020:12023]) == [1, 1, 1] \
+    and list(new_cache[12024:12027]) == [2, 2, 2], list(new_cache[12000:12030])
+cut = boot(held_sector)                                     # the power goes now
+assert cut.cache() == old_cache, "a power cut kept part of the deferred writes"
+b5.uc.mem_write(kaddr, b"\0")
+tick(2000)
+b5.wl_write(12030, [3, 3, 3])                               # 2 s after the key: still busy
+assert len(b5.erases) == n_erase + 2, "consolidated within 3 s of the last key"
+tick(3000)
+b5.wl_write(12033, [4, 4, 4])                               # 5 s after: busy (round 3: was idle)
+assert len(b5.erases) == n_erase + 2, "full log consolidated 5 s after the last key"
+assert b5.var("wl_deferred", 1) == 1
+tick(26000)
+assert len(b5.erases) == n_erase + 3, "deferred writes never cleaned up"
+assert b5.var("wl_deferred", 1) == 0 and b5.var("write_address") == LOG_START
+assert boot(b5.sector()).cache() == b5.cache(), "deferred writes lost by the clean-up"
+# an idle keyboard (no key for 30 s): a full log consolidates at once, as before
+b5.w32(S["write_address"], END - 4)
+b5.wl_write(12000, [5, 4, 3, 2, 1])
+assert len(b5.erases) == n_erase + 4 and b5.var("write_address") == LOG_START, "full log not consolidated"
 assert boot(b5.sector()).cache() == b5.cache()
-print("5 clean-up: under 4 KB of log left the writes still go in the log; none while a key is held "
-      "or within 2 s of it, one once idle (and with USB suspended); a full log at once; "
-      "settings intact after each")
+# a clean-up still waiting when the keyboard went off: done at the next start
+img = bytearray(b5.sector())
+wa = b5.var("write_address")
+head7, pay7 = entry(12000, [7, 7, 7, 7, 7])
+while wa <= END - SOON + 8:
+    img[wa:wa + 8] = head7 + pay7
+    wa += 8
+b7 = boot(bytes(img))
+assert b7.erases, "a clean-up waiting at power-off not done at the start"
+assert b7.var("write_address") == LOG_START and b7.var("consolidate_pending", 1) == 0
+assert list(b7.cache()[12000:12005]) == [7] * 5
+print("5 clean-up: from half the log the writes still go in the log; none while a key is held "
+      "or within 30 s of it, one once idle (and with USB suspended); a full log with a key down "
+      "(or under 30 s after) waits in the cache, a transaction too, a power cut loses them all "
+      "together, the idle clean-up keeps them; a full idle log at once; a clean-up waiting at "
+      "power-off done at the next start; settings intact after each")
 
 # 6. command checks
 b6 = boot()

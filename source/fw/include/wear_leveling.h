@@ -132,6 +132,21 @@ bool wear_leveling_write(uint32_t addr, const void *buf, uint32_t len);
 void wear_leveling_task(bool idle);
 
 /**
+ * @brief Whether a consolidation would land in the middle of play (a key
+ * pressed, or one pressed in the last 30 s: src/main.c)
+ *
+ * The firmware's main loop provides it (the default says never). While it
+ * says so, a write that finds the log full does not consolidate: it goes in
+ * the cache only, and every later write too, until the consolidation that
+ * `wear_leveling_task` runs once the keyboard is idle writes them all at once.
+ * A power loss before then loses those writes all together (the store is
+ * what it was before the first of them).
+ *
+ * @return true to put the consolidation off
+ */
+bool wear_leveling_busy(void);
+
+/**
  * @brief Start a transaction: writes up to `wear_leveling_commit()` are kept
  * all together or not at all
  *

@@ -42,6 +42,15 @@ const SHAPES = {
       parse(ROW.bottom + " Alt:KC_RIGHT_ALT:1.25 Fn:FN:1.25 Menu:KC_APPLICATION:1.25 Ctrl:KC_RIGHT_CTRL:1.25", 4),
     ],
   },
+  // MadLions' 61-key boards: Fn in the corner, as their stock firmware has it
+  "60fn": {
+    name: "60% (61 keys, Fn in the corner)",
+    rows: () => [
+      parse(ROW.num60, 0), parse(ROW.tab, 1), parse(ROW.caps, 2),
+      parse(ROW.shift + " Shift:KC_RIGHT_SHIFT:2.75", 3),
+      parse(ROW.bottom + " Alt:KC_RIGHT_ALT:1.25 Menu:KC_APPLICATION:1.25 Ctrl:KC_RIGHT_CTRL:1.25 Fn:FN:1.25", 4),
+    ],
+  },
   "65": {
     name: "65% (68 keys)",
     rows: () => [
@@ -94,15 +103,29 @@ function tklRows() {
 const FN = { KC_1: "KC_F1", KC_2: "KC_F2", KC_3: "KC_F3", KC_4: "KC_F4", KC_5: "KC_F5", KC_6: "KC_F6",
   KC_7: "KC_F7", KC_8: "KC_F8", KC_9: "KC_F9", KC_0: "KC_F10", KC_MINUS: "KC_F11", KC_EQUAL: "KC_F12" };
 const FN_CODE = Object.fromEntries(Object.entries(FN).map(([a, b]) => [KC[a], KC[b]]));
+// The keyboard-only live learning keys (2.10, app/live.mjs), on the same
+// Fn keys as the MAD68 HE: Fn + L learn, Fn + [ / ] looser / stricter,
+// Fn + K reset a key, Fn + J noise check, Fn + Enter missed it,
+// Fn + Backspace misclick, Fn + T Tournament mode
+const FN_LIVE = { KC_L: "SP_LEARN", KC_LEFT_BRACKET: "SP_LOOSER", KC_RIGHT_BRACKET: "SP_STRICTER",
+  KC_K: "SP_LEARN_RESET", KC_J: "SP_NOISE_CHECK", KC_ENTER: "SP_MISSED", KC_BACKSPACE: "SP_MISCLICK",
+  KC_T: "SP_TOURNAMENT" };
+const FN_LIVE_CODE = Object.fromEntries(Object.entries(FN_LIVE).filter(([a, b]) => KC[a] != null && KC[b] != null).map(([a, b]) => [KC[a], KC[b]]));
+// A Fn layer with the live learning keys on its empty (transparent) Fn keys,
+// found by what each key types on layer 0. Nothing else changes.
+export function withLiveFn(base, fn) {
+  return fn.map((c, i) => (c === KC.KC_TRANSPARENT && FN_LIVE_CODE[base[i]] != null ? FN_LIVE_CODE[base[i]] : c));
+}
 
-export const SHAPE_IDS = Object.keys(SHAPES);
+// (by hand: a JS object lists its number-like keys first)
+export const SHAPE_IDS = ["60", "60fn", "65", "75", "tkl", "full"];
 export const shapeName = (id) => SHAPES[id]?.name || id;
 
 // The keys of a shape, in the order the finder asks for them
 export function shapeKeys(id) {
   const s = SHAPES[id];
   if (!s) throw new Error(`unknown keyboard shape ${id}`);
-  return s.rows().flat().map((k, i) => ({ ...k, index: i, fn: FN_CODE[k.code] ?? KC.KC_TRANSPARENT }));
+  return s.rows().flat().map((k, i) => ({ ...k, index: i, fn: FN_CODE[k.code] ?? FN_LIVE_CODE[k.code] ?? KC.KC_TRANSPARENT }));
 }
 
 // Key picture position [x, width, row] in quarter keys, as the block stores it

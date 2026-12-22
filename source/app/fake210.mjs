@@ -1,0 +1,157 @@
+// The pretend keyboard's answers to the 2.10 tool commands (fake.mjs calls
+// it): the event log (0xB4) and traces (0xB6) with made-up play, Tournament
+// mode per profile (0xD5 sub-ops 2/3) and the USB link numbers (0xB3). Set
+// globalThis.__soulFakeUsb = "slow" to pretend a slow USB port (tests).
+// While Key Print records, the movement keys get made-up strokes in the log
+// too (Settings cost, settingscost.mjs).
+import { WHY, EV_SIZE } from "./proto210.mjs";
+import { pressModel, intentOn, intentPoint } from "./settingscost.mjs";
+
+// Made-up play, one stroke every 300 ms: [key, why, fast, peak, fire, ...]
+const PLAY = [
+  [17, WHY.CLEAN, true, 180, 14], [31, WHY.CLEAN, true, 160, 12], [33, WHY.MISCLICK, true, 28, 11],
+  [32, WHY.BRUSH, false, 22, 0], [17, WHY.MEANT, true, 30, 13], [31, WHY.SHADOWED, false, 16, 0],
+  [33, WHY.CLEAN, true, 200, 15], [33, WHY.DROPPED, false, 26, 0], [44, WHY.CLEAN, false, 255, 116],
+  [17, WHY.CLEAN, true, 190, 12], [18, WHY.HELD_BACK, false, 18, 0], [31, WHY.CLEAN, true, 170, 13],
+];
+
+export function fake210({ N, P, now, st }) {
+  const SIZE = 256;
+  const ring = [];        // events, oldest first (at most SIZE)
+  let head = 0, tail = 0, made = 0, t0 = null;
+  const traces = [];      // up to 8: { key, flags, id, pre, d, step, ms }
+  let traceId = 0;
+  st.tourProfiles = 0;
+  const push = (ev) => {
+    ring.push(ev);
+    head = (head + 1) & 0xffff;
+    if (ring.length > SIZE) { ring.shift(); tail = (head - SIZE) & 0xffff; }
+  };
+  // Strokes up to now
+  const play = () => {
+    const t = now();
+    if (t0 === null) t0 = t;
+    while (t0 + (made + 1) * 300 <= t) {
+      const [key, why, fast, peak, fire] = PLAY[made % PLAY.length];
+      const ms = (t0 + (made + 1) * 300) & 0xffff;
+      const step = 2 + (made % 3);
+      let tid = 0, chg = 0;
+      if (why === WHY.MISCLICK && made % 24 === 2 + 12) chg = 1;
+      if (why === WHY.DROPPED) chg = 2;
+      if (fast && fire) {
+        tid = (++traceId) & 255 || 1;
+        const pre = [0, 0, 1, 3, 6, 9, fire - 2, fire];
+        const after = [...Array(24)].map((_, i) => Math.max(0, Math.round(peak * Math.sin(Math.min(Math.PI, ((i + 1) / 24) * Math.PI * (peak > 60 ? 0.6 : 1.2))))));
+        const slot = traces.findIndex((x) => !x.marked && x.id === Math.min(...traces.filter((y) => !y.marked).map((y) => y.id)));
+        const tr = { key, id: tid, pre: 8, d: [...pre, ...after].map((v) => Math.min(255, Math.max(0, v))), step, ms, marked: false, lp: true };
+        if (traces.length < 8) traces.push(tr); else if (slot >= 0) traces[slot] = tr;
+      }
+      push({ key, b1: why | 0x10 | (fast ? 0x20 : 0), b2: chg | (tid ? 0x40 : 0), peak, fire, speed: fast ? 20 + (made % 9) : 4,
+        ttf: fire ? (fast ? 6 + (made % 5) : 140) : 0, hold: fire ? (why === WHY.MISCLICK ? 2 : 12 + (made % 7)) : 0, step, tid, ms });
+      made++;
+    }
+  };
+  // Settings cost (settingscost.mjs): while Key Print records, the keys of
+  // the A/D and W/S pairs get a made-up stroke every 60 ms in turn. Most are
+  // presses (1.6 to 4.0 mm deep, peak speed 10 to 40 units/ms), about one in
+  // six a brush that stops short (0.2 to 0.5 mm, slow). Whether, where and
+  // how fast each one fires comes from the key's settings at that moment,
+  // through the card's own stroke model, so a change on the keyboard shows.
+  let moveT = null, moveN = 0;
+  const rnd = (i, j) => { const x = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return x - Math.floor(x); };
+  const moveStrokes = () => {
+    if (!st.rec) { moveT = null; return; }
+    const t = now();
+    if (moveT === null) moveT = t;
+    const keys = st.pairs.filter(([a, b]) => a < N && b < N).flat();
+    if (!keys.length) return;
+    while (moveT + 60 <= t) {
+      moveT += 60;
+      const key = keys[moveN % keys.length], i = moveN++;
+      const a = st.act[st.profile][key], s = st.soul[st.profile][key];
+      const p = { ap: a[0], rtDown: a[1], rtUp: a[2], continuous: !!a[3], flags: s[0], topDz: s[1], bottomDz: s[2], itSpeed: s[3], itPoint: s[4], itLift: s[5],
+        lowest: !!((st.lowest >> st.profile) & 1) };
+      const brush = rnd(i, 1) < 0.17;
+      const depth = Math.round(brush ? 13 + 19 * rnd(i, 2) : 102 + 153 * rnd(i, 2));
+      const speed = brush ? 1.5 + 3 * rnd(i, 3) : 10 + 30 * rnd(i, 3);
+      const ttf = pressModel(p, depth, speed);
+      const fired = ttf !== Infinity;
+      const early = fired && intentOn(p) && speed >= p.itSpeed * 1.05 && ttf < pressModel({ ...p, flags: 0 }, depth, speed);
+      const ms = moveT & 0xffff;
+      push({ key, b1: (fired ? WHY.CLEAN : WHY.BRUSH) | (p.lowest ? 0x10 : 0) | (early ? 0x20 : 0), b2: 0, peak: depth,
+        fire: fired ? Math.min(depth, early ? intentPoint(p) : p.ap) : 0, speed: intentOn(p) ? Math.floor(speed) : 0,
+        ttf: fired ? Math.min(255, Math.round(ttf * 10) + 3) : 0, hold: fired ? 20 + Math.floor(rnd(i, 4) * 30) : 0, step: 255, tid: 0, ms });
+    }
+  };
+  const evBytes = (e) => [e.key, e.b1, e.b2, e.peak, e.fire, e.speed, e.ttf, e.hold, e.step, e.tid, e.ms & 255, e.ms >> 8];
+
+  return {
+    // true: handled (r filled), false: refused, null: not one of these
+    handle(out, r) {
+      switch (out[0]) {
+        case 0xb3: {
+          const slow = globalThis.__soulFakeUsb === "slow";
+          const put = (o, v, n) => { for (let i = 0; i < n; i++) r[o + i] = (v >>> (8 * i)) & 255; };
+          put(1, slow ? 41000 : 52000, 4); put(5, 1540, 4); put(9, 34, 2);
+          put(11, slow ? 2900 : 480, 2); put(13, slow ? 7900 : 990, 2); put(15, slow ? 37 : 0, 2);
+          put(17, slow ? 3600 : 820, 2); r[19] = 0;
+          return true;
+        }
+        case 0xb4: {
+          play();
+          moveStrokes();
+          if (out[1] === 1) { tail = head; ring.length = 0; }
+          else if (out[1] !== 0) return false;
+          let cur = out[1] === 1 ? head : out[2] | (out[3] << 8);
+          const kept = (head - tail) & 0xffff;
+          r[4] = 0;
+          if (((head - cur) & 0xffff) > kept) { r[4] = 1; cur = tail; }
+          const n = Math.min(4, (head - cur) & 0xffff);
+          for (let i = 0; i < n; i++) r.set(evBytes(ring[ring.length - ((head - cur) & 0xffff) + i]), 5 + i * EV_SIZE);
+          cur = (cur + n) & 0xffff;
+          r[1] = cur & 255; r[2] = cur >> 8; r[3] = n;
+          r[53] = head & 255; r[54] = head >> 8;
+          const ms = now() & 0xffff;
+          r[55] = ms & 255; r[56] = ms >> 8; r[57] = SIZE & 255; r[58] = SIZE >> 8;
+          return true;
+        }
+        case 0xb6: {
+          play();
+          if (out[1] === 1) { traces.length = 0; r[1] = 8; return true; }
+          if (out[1] !== 0 || out[2] >= 8) return false;
+          r[1] = 8;
+          const t = traces[out[2]];
+          if (t) {
+            r.set([t.key, 1 | (t.lp ? 2 : 0) | (t.marked ? 4 : 0), t.id, t.pre, t.d.length, t.step, 255, 0, 250 & 255, 0, t.ms & 255, t.ms >> 8], 2);
+            r[10] = 0x8a; r[11] = 0x02; // 650 us between samples
+            r.set(t.d, 14);
+          }
+          return true;
+        }
+        default:
+          return null;
+      }
+    },
+    // 0xD5: sub-ops 0-3 (2.10 answers: [2] on now, [3] the other value)
+    tournament(out, r) {
+      if (out[1] > 3 || (out[1] === 1 && out[2] > 3) || (out[1] === 3 && out[2] >> P)) return false;
+      if (out[1] === 1) st.tournament = out[2];
+      if (out[1] === 3) st.tourProfiles = out[2];
+      const bits = st.tourProfiles;
+      r[1] = out[1] < 2 ? st.tournament : bits;
+      r[2] = st.tournament & 1 || (bits >> st.profile) & 1 ? 1 : 0;
+      r[3] = out[1] < 2 ? bits : st.tournament;
+      return true;
+    },
+    // The misclick key / 0xB1 marked `key`: a mark event, the key's last
+    // fired event and its trace marked
+    mark(key, value) {
+      play();
+      for (let i = ring.length - 1; i >= Math.max(0, ring.length - 64); i--)
+        if (ring[i].key === key && ring[i].fire && (ring[i].b1 & 15) !== WHY.MARK) { ring[i].b1 |= 0x80; break; }
+      const tr = traces.filter((t) => t.key === key).sort((a, b) => b.id - a.id)[0];
+      if (tr) tr.marked = true;
+      push({ key, b1: WHY.MARK, b2: 1, peak: 0, fire: 0, speed: 0, ttf: 0, hold: 0, step: value, tid: 0, ms: now() & 0xffff });
+    },
+  };
+}

@@ -38,6 +38,22 @@ uint32_t leds_settle_left_ms(void);
 #define LED_RAIL_NEVER 253  // "off": never powered
 extern uint8_t led_rail_pin, led_rail_mode;
 void leds_rail(uint8_t pin, uint8_t mode);
+// A pretend AW20216S on SPI3 (PC10 clock, PC11 out, PC12 in, select PC8,
+// enable PC9 high), as the MAD Light 60 HE has it: its registers (page 0
+// function, 1 PWM, 2 scaling), whole PWM messages, resets, and faults (a
+// message with the pins or the select wrong, before the 2 ms its reset takes,
+// past the registers, or to a page it has not). aw_there false: no chip.
+#define AW_CS SA_PIN(2, 8)
+#define AW_EN SA_PIN(2, 9)
+#define AW_SCK SA_PIN(2, 10)
+#define AW_MISO SA_PIN(2, 11)
+#define AW_MOSI SA_PIN(2, 12)
+extern uint8_t aw_reg[3][256];
+extern int aw_frames, aw_resets, aw_faults;
+extern bool aw_there;
+// What a register's LED line gets: PWM x scaling x global current (0..255),
+// 0 while the chip is off
+uint8_t aw_level(uint8_t reg);
 // The board has the LED chain on PA10 (default; false: no rail, no clamp)
 void leds_board(bool chain);
 bool leds_rail_on(void);

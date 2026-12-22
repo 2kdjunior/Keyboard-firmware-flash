@@ -34,11 +34,16 @@
 #define SA_LIGHT 1
 #else
 #define SA_LIGHT 0
+#define SL_CHIP 0
 #define sl_pin_owned(pin) false
 #endif
 
 #define SA_MAX_SITES 1024
 #define SA_ADC_MAX 4095
+// Shortest wait after the select lines change while playing (analog_task)
+#if !defined(SA_MIN_SETTLE_US)
+#define SA_MIN_SETTLE_US 20
+#endif
 
 // Reason codes (also the app's messages, app/at32block.mjs)
 enum {
@@ -653,7 +658,19 @@ void analog_task(void) {
       sa_values[sa_order_key[i]] = sw_value(sa_wire, sa_order_val[i]);
     return;
   }
-  sa_walk(&b->scan, sa_order_site, sa_order_n, sa_order_val);
+  // Clean Read (2.18): never less than SA_MIN_SETTLE_US after the select
+  // lines change, whatever the saved block says (the key finder picked
+  // 5..80 us with a loose tolerance; a short wait lets the last reading of
+  // the old address leak into the next one). Only the playing scan: the
+  // finder's own walks keep the plan's timing.
+  const sa_scan_t *scan = &b->scan;
+  sa_scan_t clean;
+  if (scan->num_addr && scan->settle_us < SA_MIN_SETTLE_US) {
+    clean = *scan;
+    clean.settle_us = SA_MIN_SETTLE_US;
+    scan = &clean;
+  }
+  sa_walk(scan, sa_order_site, sa_order_n, sa_order_val);
   const bool invert = b->scan.flags & SA_FLAG_INVERT;
   for (uint32_t i = 0; i < sa_order_n; i++)
     sa_values[sa_order_key[i]] =
@@ -1182,7 +1199,7 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // the test's probe, settle and bit-bang sender and the order byte's
     // bit-bang bit (1 = the first lighting, Soul AT32 1.10); 0 = this build
     // has no LED driver
-    out[28] = SA_LIGHT * 2;
+    out[28] = SA_LIGHT ? 2 + SL_CHIP : 0;
     // [40..43] the polling rate: USB link, rate in effect, key reads a
     // second (sa_hw_usb_rate). Kept apart from the finder's bytes above.
     sa_hw_usb_rate(&out[40]);

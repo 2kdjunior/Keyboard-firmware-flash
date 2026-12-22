@@ -18,15 +18,15 @@ the first time: **More info -> Run anyway**.
 
 | Keyboard | USB ID | Status |
 |---|---|---|
-| MADLIONS MAD68 HE Limited | 373B:105C | Soul 68 HE firmware included (2.09 from 2.13.1: hold guard; 2.08: neighbour guard, new learner, Tournament mode) |
-| Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | 373B:1053-105D, 1202 | Auto-build (2.6.0): Soul is set up from the keyboard's own stock firmware |
+| MADLIONS MAD68 HE Limited | 373B:105C | Soul 68 HE firmware included (2.10 from 2.17.0: live learning from Fn keys, 8000 Hz opt-in, per-key noise gate; 2.09: hold guard; 2.08: neighbour guard, new learner, Tournament mode) |
+| Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | 373B:1053-105D, 1202 | Auto-build (2.6.0): Soul is set up from the keyboard's own stock firmware (Soul V1 2.10 from 2.17.0) |
 | ATK68 V2 Pro (ATK / VXE, MadLions controller) | 373B:1048 | Auto-build (2.9.0); update-mode ID read from its own stock file |
 | MadLions V2 and 33 more Artery MadLions boards (MAD68 R, MAD60/68 Pro, Light, MAG68, Z60/Z68, MAD63 HE, MAD60 HE RGB ISO, ...) | 373B:1120-1125, 11C2, 10A7, ... | Soul AT32 with **no case opening** (2.11.0, more boards in 2.14.0): through MadLions' own updater after the stock firmware is saved and checked; the key finder learns the wiring. Not yet tried on a real keyboard |
-| RongYuan boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, ...) | 3151:* | **No case opening** for the models whose stock firmware RongYuan's server has, or (2.14.0) any Artery model when you have the maker's update file (2.15.0: the program can also ask RongYuan's server for models not on its list (2.15.1), search your PC, the maker's updater or a USB recording for it; RongYuan boards pick their own USB port, 8000 Hz on the high-speed one; 2.15.2: with no stock copy anywhere, a one-way install if you accept losing the stock firmware); the rest through the chip's own recovery mode (open the case once). Boards on other chips are refused by model number. Not yet tried on a real keyboard |
+| RongYuan boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, ...) | 3151:* | **No case opening** for the models whose stock firmware RongYuan's server has, or (2.14.0) any Artery model when you have the maker's update file (2.15.0: the program can also ask RongYuan's server for models not on its list (2.15.1), search your PC, the maker's updater or a USB recording for it; RongYuan boards pick their own USB port, 8000 Hz on the high-speed one; 2.15.2: with no stock copy anywhere, a one-way install if you accept losing the stock firmware; 2.17.0: Soul AT32 1.11.0 with all of firmware 2.10, live learning from Fn keys included); the rest through the chip's own recovery mode (open the case once). Boards on other chips are refused by model number. Not yet tried on a real keyboard |
 | Wooting 80HE | 31E3:1400 | **No case opening, beta** (2.14.0): through Wooting's own bootloader; way back = Wootility. Not yet tried on a real keyboard |
 | NuPhy Air75 HE | 19F5:6120 | **No case opening, beta** (2.14.0): through NuPhy's own update mode; way back = NuPhy's updater. Not yet tried on a real keyboard |
 | Keychron Q0-Q6, Q12, K2-K10 HE; Lemokey L1, P1-P3 HE | 3434:*, 362D:* | **No case opening, beta** (2.14.0): through the chip's own update mode, whole chip saved first. Not yet tried on a real keyboard |
-| Other Artery AT32F405 boards | 39AB:*, ... | Soul AT32 through the chip's own recovery mode (open the case once); the key finder (2.14.0: also shift-register and one-hot boards). Not yet tried on a real keyboard |
+| Other Artery AT32F405 boards | 39AB:*, ... | Soul AT32 through the chip's own recovery mode (open the case once); the key finder (2.14.0: also shift-register and one-hot boards; 2.17.0: Soul AT32 1.11.0 with the 2.10 fixes, no live learning on this build). Not yet tried on a real keyboard |
 | ATK RS7 RGB, MelGeek, Bytech (AULA HERO, RK68 HE), SteelSeries, ... | various | Recognised: the program says what each one needs or why it can't (about 160 entries) |
 
 Getting a keyboard's stock firmware when the maker doesn't post it (2.15.0): [`source/docs/GET-STOCK-FIRMWARE.md`](source/docs/GET-STOCK-FIRMWARE.md).
@@ -41,19 +41,30 @@ Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md
   explains how to build and check each part. MadLions' own stock firmware files are not in
   here; the program saves those on your PC (`Documents\Soul HE`).
 
-- `firmware/Soul68HE-v2.09.bin`: the Soul 68 HE firmware file on its own, for the MadLions
+- `firmware/Soul68HE-v2.11.bin`: the Soul 68 HE firmware file on its own, for the MadLions
   web updater (`.sha256` next to it). Older versions are kept next to it.
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
   its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
   the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
-  yourself; if you ever do, `copy /b Soul-HE-2.16.0.exe.part1 + Soul-HE-2.16.0.exe.part2 Soul-HE-2.16.0.exe`
+  yourself; if you ever do, `copy /b Soul-HE-2.20.0.exe.part1 + Soul-HE-2.20.0.exe.part2 Soul-HE-2.20.0.exe`
   on Windows joins them.
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
-| 2.16.0 | `8e6d7ee4f21bd019b849f1c1200903dcdc520224def4f7eb0a94b7238865c506` |
+| 2.20.0 | `c7a8fbf21673b107ffe8ae40ec79bff9ff0c716cd68b790fb66edf2898c0a313` |
+| 2.19.0 | `48a5d25d1c47178645886b24c910f8801692590a2ca18700dc8a17e64c3dcc59` |
+| 2.18.1 | `f8126f85f012d4845fec693bbba0b4b13f16ff0bac2ba0ee080d801e1c6feaa7` |
+| 2.18.0 | `98194ae9a8c76b993413c5c81b4b62f1d61535521464492de17b542c19f026d6` |
+| 2.17.7 | `063d3092575ca3d67036381a460e946c4bfee62ad928e8f3d2c210a6de41eec7` |
+| 2.17.6 | `8ebb8aa6b0b8d032bdbd15f2b845db8b6cccd15268879303a8aab3e880f3709c` |
+| 2.17.5 | `7dd84ce86c41cf9205c5d6957a91944b2c0c0f27aea1e9f6a803745c9d5d481e` |
+| 2.17.4 | `c01be4fc3756bf26ea6e361686ef66917359049e0e2f90ab3fb83eebe632438d` |
+| 2.17.3 | `45ed1288f957f57bdbeeb624aaeba016c67e4c997ff670dfcd92bee6b26b3e14` |
+| 2.17.2 | `42a9b5d1f3668a87c5d445155e2d99efae142326a64bcb02472c24ef96591774` |
+| 2.17.1 | `43b9bb98e3e3121c576a126652462c663402f9e0f6bb2a152bcfa03093d3295c` |
+| 2.17.0 | `5dc13c604662afbbaac315036ac45959e82c7486f00e2c18040ef253c7995652` |
 | 2.15.12 | `d7797f285bfb3c7df1f1f7c0e68d810f0472add0213247c9635fef18cf914442` |
 | 2.15.11 | `87af30efabd8646ecb8f838dbf864fe52e56756e1daa9a74339c2fec8f85a3da` |
 | 2.15.10 | `955ef701d08ae3b739ab7fe4300665c50b7ddfa458a7facd18c0ee17275e8b4f` |

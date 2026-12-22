@@ -51,7 +51,7 @@ The program keeps everything it saves in **Documents\Soul HE**:
 
 **Step 2. Press "Save the stock firmware first".** This downloads your keyboard's own MadLions firmware and keeps it in `Documents\Soul HE\stock-backup`. This file is your way back, so always do this first.
 
-**Step 3. Press "Install Soul 68 HE 2.08".** Already on an older Soul? Its card says **Reinstall Soul firmware 2.08** instead. Press that. Your settings stay.
+**Step 3. Press "Install Soul 68 HE 2.08".** Already on an older Soul? You don't need to go back to the stock firmware. A bar at the top says **A newer Soul is ready for this keyboard**: press **Update now**. Your keys and settings stay.
 
 ![Stock firmware saved, now install](images/02-stock-saved-install.png)
 

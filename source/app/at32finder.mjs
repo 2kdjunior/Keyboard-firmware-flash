@@ -16,6 +16,8 @@
 //   4. timing:   the fastest scan that still reads the same as the slow one
 //   5. commit:   the firmware checks the block and every pin once more
 //
+// A board whose wiring is already known skips 1 to 3 (useMap, app/at32maps.mjs).
+//
 // When this finder cannot work a board out (column lines, shift registers, a
 // counter without a reset line, more than 6 select lines, sensors that only
 // show once something is switched on), the firmware's universal finder
@@ -25,10 +27,17 @@
 // the usual wiring block.
 import {
   CMD, FLAG, MODE, SA, REASON, USB_PORT, ADC_PIN, adcChannelOf, addrStates, encodeBlock, encodeScan,
-  planSites, siteCount, siteStep, pinName, WIRE_SCAN,
+  planSites, siteAddr, siteCount, siteInput, siteStep, pinName, WIRE_SCAN,
 } from "./at32block.mjs";
 import { decodeWire, describeWire, hasRows, numSites, valueModeOf, withKeys, PHASE, SW, SW_REASON } from "./at32wire.mjs";
 import { keyPos, KEYCODE } from "./at32layouts.mjs";
+import { describeMap, mapKeys, mapPlan } from "./at32maps.mjs";
+
+// Readings of one input spread this far within 32 samples: no Hall sensor at
+// rest does that
+const WILD_SPREAD = 300;
+// A place that moves this much between scans with no key touched
+const JUMPY = 200;
 
 export class FinderError extends Error {}
 
@@ -344,10 +353,20 @@ export class At32Finder {
 
     progress("Checking the scan", 0.9);
     await this.sendPlan(plan);
-    const vals = await this.scanValues(4);
+    const scans = [];
+    for (let i = 0; i < 5; i++) scans.push(await this.scanValues(4));
+    const vals = scans[0];
     const sites = planSites(plan);
-    // Drop inputs that only ever read the rails (not a sensor after all)
-    const live = plan.inputs.filter((_, i) => vals.some((v, j) => sites[j] % 16 === i && v > 120 && v < 3975));
+    const range = sites.map((_, j) => Math.max(...scans.map((v) => v[j])) - Math.min(...scans.map((v) => v[j])));
+    // Drop inputs that only ever read the rails (not a sensor after all), and
+    // inputs that jump about at most of their places with no key touched:
+    // those would look like key presses
+    const live = plan.inputs.filter((c, i) => {
+      const at = sites.map((s, j) => (s % 16 === i ? j : -1)).filter((j) => j >= 0);
+      const mid = at.map((j) => range[j]).sort((a, b) => a - b)[at.length >> 1];
+      if (mid > JUMPY) { this.log(`input ch${c} dropped: jumps by ${mid} with no key pressed`); return false; }
+      return at.some((j) => vals[j] > 120 && vals[j] < 3975);
+    });
     if (!live.length) throw new FinderError("The sensors never read a sensible value. The finder could not work out this board.");
     // Fewer places than any keyboard has keys: part of the wiring is out of
     // this finder's reach (select lines on pins it never moves, say)
@@ -366,6 +385,41 @@ export class At32Finder {
     if (plan.addr.length) parts.push(`${plan.addr.length} select pins`);
     if (plan.clock !== SA.NONE) parts.push("a column counter");
     return { plan, sensors: plan.inputs, controls: controls.length, info, text: parts.join(", ") };
+  }
+
+  //--------------------------------------------------------------------
+  // 1 + 2, ready-made: a board whose wiring is already known
+  // (app/at32maps.mjs). Looks before it believes it: the select pins must be
+  // free, and every key's sensor must rest where a sensor can. Nothing is
+  // driven or written here. -> the keys, each with its place
+  //--------------------------------------------------------------------
+  async useMap(map) {
+    this.wire = null;
+    const info = await this.info();
+    this.infoCache = info;
+    if (info.state === 1) throw new FinderError("This keyboard is already set up. Forget its wiring first.");
+    const no = (why) => new FinderError(`This doesn't read like a ${map.name} (${why}). Nothing was written. Use the key finder below instead.`);
+    const plan = mapPlan(map);
+    const p1 = await this.probe(plan.addr), p2 = await this.probe(plan.addr);
+    const held = plan.addr.filter((p) => !(p1.get(p) & p2.get(p) & 4));
+    if (held.length) throw no(`select pin ${held.map(pinName).join(", ")} is held by something else`);
+    // Pins an earlier finder run left pulled go back to floating
+    const mine = new Set([...plan.addr, ...plan.inputs.map((c) => ADC_PIN[c])]);
+    await this.setModes(info.usable.filter((p) => !mine.has(p)).map((p) => [p, MODE.FLOAT]));
+    await this.sendPlan(plan);
+    await this.baseline(8);
+    this.plan = plan;
+    this.sites = planSites(plan);
+    this.reference = await this.values(1);
+    const again = await this.scanValues(4);
+    const keys = mapKeys(map);
+    const bad = keys.filter((k) => {
+      const i = this.sites.indexOf(k.site), v = this.reference[i];
+      return v < map.min || v > map.max || Math.abs(again[i] - v) > JUMPY;
+    });
+    this.log(`ready map ${map.id}: ${describeMap(map)}; ${keys.length - bad.length} of ${keys.length} keys rest in range`);
+    if (bad.length) throw no(`${bad.length} of its ${keys.length} keys read out of range: ${bad.slice(0, 8).map((k) => k.label).join(" ")}`);
+    return keys;
   }
 
   //--------------------------------------------------------------------
@@ -459,30 +513,61 @@ export class At32Finder {
     const act = idleHigh ? MODE.PULL_DOWN : MODE.PULL_UP;
     await this.setModes(controls.map((p) => [p, idle]));
     // Sensors at rest differ from each other by a few tens of counts; an
-    // average of 32 readings shows that. The noise floor is measured: two
-    // snapshots with nothing changed.
+    // average of 32 readings shows that. Each input's own noise is measured
+    // with nothing changed, so a jumpy one (an ADC pin that is no sensor)
+    // does not hide what the quiet ones show; one that jumps by hundreds is
+    // not watched at all (MAD Light 60 HE: PC4 jumps by 1100 while its
+    // sensors sit still within 5).
     const snap = async () => this.adc(sensorCh, 32);
-    const r1 = await snap(), r2 = await snap();
-    const floor = Math.max(...sensorCh.map((c) => Math.abs(r1.get(c).avg - r2.get(c).avg)));
-    const noise = Math.max(8, 3 * floor);
-    this.log(`noise floor ${floor}, threshold ${noise}`);
-    const differ = (a, b) => sensorCh.some((c) => Math.abs(a.get(c).avg - b.get(c).avg) > noise);
+    const rest = [];
+    for (let i = 0; i < 4; i++) rest.push(await snap());
+    const wild = sensorCh.filter((c) => rest.filter((r) => r.get(c).spread > WILD_SPREAD).length >= 2);
+    const watch = wild.length < sensorCh.length ? sensorCh.filter((c) => !wild.includes(c)) : sensorCh;
+    const thr = new Map(watch.map((c) => {
+      const v = rest.map((r) => r.get(c).avg);
+      return [c, Math.max(8, 3 * (Math.max(...v) - Math.min(...v)))];
+    }));
+    this.log(`noise thresholds ${watch.map((c) => `ch${c} ${thr.get(c)}`).join(", ")}${wild.length ? `; not watched (jumpy): ${wild.map((c) => `ch${c}`).join(" ")}` : ""}`);
+    const differ = (a, b) => watch.some((c) => Math.abs(a.get(c).avg - b.get(c).avg) > thr.get(c));
     const pulse = (p, n = 1) => (idleHigh ? this.pulseInverted(p, n) : this.pulse(p, n));
+    // A select pin moves an input the same way every time it is held, and
+    // back when let go. Asking for one such input is enough: others may
+    // drift meanwhile (a multiplexer place with no sensor on it). A counter
+    // never passes: its readings do not come back.
+    const isLevel = (idles, acts) => watch.some((c) => {
+      const lo = idles.map((s) => s.get(c).avg);
+      const moves = acts.map((s, i) => s.get(c).avg - (lo[i] + lo[i + 1]) / 2);
+      const least = Math.min(...moves.map(Math.abs));
+      return least > thr.get(c) && moves.every((m) => Math.sign(m) === Math.sign(moves[0])) &&
+        Math.max(...lo) - Math.min(...lo) < least / 2;
+    });
 
     const level = [], persistent = [], clocks = [], quiet = [];
     for (let i = 0; i < controls.length; i++) {
       const p = controls[i];
       progress(`Testing pin ${pinName(p)}`, 0.1 + (0.6 * i) / controls.length);
-      const s0 = await snap();
-      await this.setModes([[p, act]]);
-      const s1 = await snap();
-      await this.setModes([[p, idle]]);
-      const s2 = await snap();
-      if (differ(s0, s1) && !differ(s0, s2)) { level.push(p); continue; }
-      if (!differ(s0, s2)) { quiet.push(p); continue; }
+      const idles = [await snap()], acts = [];
+      const hold = async () => {
+        await this.setModes([[p, act]]);
+        acts.push(await snap());
+        await this.setModes([[p, idle]]);
+        idles.push(await snap());
+      };
+      await hold();
+      const stayed = differ(idles[0], idles[1]);
+      if (!stayed && !differ(idles[0], acts[0])) { quiet.push(p); continue; }
+      await hold();
+      await hold();
+      if (isLevel(idles, acts)) { level.push(p); continue; }
+      if (!stayed) { quiet.push(p); continue; }
+      // A clock moves things on every pulse (twice, so one jump of a noisy
+      // input does not make a clock)
+      const s2 = idles[idles.length - 1];
       await pulse(p);
       const s4 = await snap();
-      if (differ(s2, s4)) clocks.push(p); else persistent.push(p);
+      await pulse(p);
+      const s6 = await snap();
+      if (differ(s2, s4) && differ(s4, s6)) clocks.push(p); else persistent.push(p);
     }
     const found = { level, clock: undefined, reset: undefined };
     if (clocks.length) {
@@ -506,23 +591,38 @@ export class At32Finder {
     return found;
   }
 
+  // A multiplexer place with no sensor on it keeps the reading of the place
+  // before it, so a pressed key can show twice on one input: at its own
+  // address and at the next one (the last address is followed by the first).
+  // The real one is the one with nothing before it.
+  firstOfEcho(near) {
+    const p = this.plan;
+    if (!p || this.wire || p.clock !== SA.NONE || near.length < 2) return null;
+    const states = addrStates(p), input = siteInput(near[0].site);
+    if (near.length >= states || near.some((t) => siteInput(t.site) !== input)) return null;
+    const at = new Set(near.map((t) => siteAddr(t.site)));
+    return near.find((t) => !at.has((siteAddr(t.site) + states - 1) % states)) || null;
+  }
+
   //--------------------------------------------------------------------
   // 3: one key press
   //--------------------------------------------------------------------
   // Resolves when a key has gone down and come back up:
   // { site, delta } (delta signed: negative = pressed reads lower)
-  async waitForKey({ minDelta = 250, signal, poll = 40 } = {}) {
+  // only: a Set of sites that count (a known board's keys)
+  async waitForKey({ minDelta = 250, signal, poll = 40, only = null } = {}) {
     let cand = null, down = 0, peak = 0;
     for (;;) {
       if (signal?.aborted) throw new FinderError("stopped");
       const top = await this.top(2, 6);
       if (!cand) {
-        const big = top.filter((t) => Math.abs(t.delta) >= minDelta);
+        const big = top.filter((t) => Math.abs(t.delta) >= minDelta && (!only || only.has(t.site)));
         if (big.length) {
           const max = Math.max(...big.map((t) => Math.abs(t.delta)));
           // The same key can show at several counter steps (the counter
           // wraps round): take the first
-          cand = big.filter((t) => Math.abs(t.delta) >= 0.85 * max).sort((x, y) => x.site - y.site)[0];
+          const near = big.filter((t) => Math.abs(t.delta) >= 0.85 * max).sort((x, y) => x.site - y.site);
+          cand = this.firstOfEcho(near) || near[0];
           down = 1;
           peak = cand.delta;
         }
@@ -554,7 +654,9 @@ export class At32Finder {
     if (bad.length) throw new FinderError(`Pin ${bad.map(pinName).join(", ")} failed the safety check. Nothing was written.`);
     const idx = sitesUsed.map((s) => this.sites.indexOf(s));
     const allow = Math.max(40, Math.round(travel * 0.08));
-    for (const us of [5, 10, 20, 40, 80]) {
+    // Clean Read (2.18): never under 20 us (the firmware waits at least that
+    // long while playing anyway; shorter let one key's reading leak into the next)
+    for (const us of [20, 40, 80]) {
       plan.settleUs = us;
       plan.stepUs = us;
       await this.sendPlan(plan);

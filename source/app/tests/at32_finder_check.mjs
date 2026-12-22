@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { Keyboard } from "../protocol.mjs";
 import { At32Finder, FinderError } from "../at32finder.mjs";
-import { decodeBlock, site, pinName, FLAG } from "../at32block.mjs";
-import { shapeKeys, keyPos, KEYCODE } from "../at32layouts.mjs";
+import { decodeBlock, site, siteAddr, siteInput, pinName, ADC_PIN, FLAG } from "../at32block.mjs";
+import { READY_MAPS, mapKeys, readyMapFor } from "../at32maps.mjs";
+import { shapeKeys, keyPos, KEYCODE, SHAPE_IDS, withLiveFn } from "../at32layouts.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
@@ -91,7 +92,7 @@ async function run(model, shape, siteOf, expect, planSiteOf = siteOf) {
   ok(travel > 500, `${model}: travel ${travel}`);
   ok(found.every((k) => Math.sign(k.delta) === expect.sign), `${model}: pressed direction`);
   const timing = await f.tuneTiming(found.map((k) => k.site), travel);
-  ok(timing.settleUs <= 10, `${model}: fast timing ${timing.settleUs} us`);
+  ok(timing.settleUs === 20, `${model}: timing ${timing.settleUs} us (Clean Read: never under 20)`);
   const block = f.buildBlock(found, { name: `Pretend ${model}`, timing });
   writeFileSync(`/tmp/sa_${model}${tag}.bin`, block);
   const c = JSON.parse(execFileSync(checkBin, [`/tmp/sa_${model}${tag}.bin`]).toString());
@@ -135,6 +136,83 @@ const V2 = [3, 4, 5, 6, 7, 14, 15, 8, 9], V2_SORTED = [...V2].sort((x, y) => x -
 await run("v2", "65", (i) => site(0, i % 8, Math.floor(i / 8)),
   { addr: [P(2, 1), P(2, 2), P(2, 3)], clock: 255, reset: 255, inputs: V2_SORTED, sign: 1 },
   (i) => site(0, i % 8, V2_SORTED.indexOf(V2[Math.floor(i / 8)])));
+
+// The MAD Light 60 HE (sensors that all rest alike, three ADC pins that are
+// no sensors, one of them jumping by 1100): the finder gets every key, at its
+// own place and not at the empty place after it
+const MAP = READY_MAPS[0], MKEYS = mapKeys(MAP);
+const ML_FOUND = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15]; // PC4 (ch14) dropped
+await run("ml60", MAP.shape, (i) => MKEYS[i].site,
+  { addr: [P(1, 3), P(1, 4), P(1, 5)], clock: 255, reset: 255, inputs: ML_FOUND, sign: -1 },
+  (i) => site(0, siteAddr(MKEYS[i].site), ML_FOUND.indexOf(MAP.inputs[siteInput(MKEYS[i].site)])));
+
+// The ready-made map: no finder, all 61 keys
+{
+  ok(MKEYS.length === 61 && new Set(MKEYS.map((k) => k.site)).size === 61, "map: 61 keys in 61 places");
+  const at = (label, n = 0) => { const k = MKEYS.filter((x) => x.label === label)[n]; return [siteAddr(k.site), pinName(ADC_PIN[MAP.inputs[siteInput(k.site)]])].join(" "); };
+  // spot checks against the stock firmware's key table
+  for (const [l, want, n] of [["Esc", "1 PB1"], ["W", "4 PC5"], ["A", "0 PC5"], ["S", "5 PC5"], ["D", "0 PA0"], ["Space", "3 PA2"],
+    ["Backspace", "7 PA7"], ["Enter", "5 PA7"], ["Shift", "4 PB1", 0], ["Shift", "3 PA7", 1], ["Fn", "1 PA7"], ["Ctrl", "0 PA7", 1]])
+    ok(at(l, n) === want, `map: ${l} at select ${at(l, n)} (want ${want})`);
+  const checks = MAP.check.map((l) => siteAddr(MKEYS.find((k) => k.label === l).site));
+  ok([1, 2, 4].every((bit) => checks.some((a) => a & bit) && checks.some((a) => !(a & bit))), `map: the check keys use every select pin both ways (${checks})`);
+
+  const b = bridge();
+  await b.line("M ml60");
+  const logs = [];
+  const f = new At32Finder(new Keyboard(b.tx, 110), { log: (s) => logs.push(s) });
+  const info = await f.info();
+  ok(readyMapFor(info) === MAP && !readyMapFor({ vendor: 0 }) && !readyMapFor({ vendor: 2 }), `map: offered on a MadLions Artery board only (vendor ${info.vendor})`);
+  const keys = await f.useMap(MAP);
+  const only = new Set(keys.map((k) => k.site));
+  let hits = 0, delta = 0;
+  for (const k of keys) {
+    const wait = f.waitForKey({ poll: 1, only });
+    await b.line(`P ${k.site} 100`);
+    await new Promise((r) => setTimeout(r, 15));
+    await b.line(`P ${k.site} 0`);
+    const got = await wait;
+    if (got.site === k.site) hits++;
+    delta = got.delta;
+  }
+  ok(hits === 61, `map: every key is where the map says (${hits})`);
+  const all = keys.map((k) => ({ ...k, delta, pos: keyPos(k) }));
+  const timing = await f.tuneTiming(all.map((k) => k.site), Math.abs(delta), all);
+  const block = f.buildBlock(all, { name: MAP.name, timing });
+  await f.commit(block);
+  ok((await b.line("B")) === "OK 1", "map: the keyboard runs it after a power cycle");
+  const read = async () => (await b.line("A")).split(" ").slice(1).map(Number);
+  await read();
+  const v0 = await read();
+  let alone = 0;
+  for (let i = 0; i < 61; i++) {
+    await b.line(`P ${keys[i].site} 100`);
+    await read();
+    const v = await read();
+    await b.line(`P ${keys[i].site} 0`);
+    if (v[i] > v0[i] + 700 && v.every((x, j) => j === i || Math.abs(x - v0[j]) < 40)) alone++;
+  }
+  ok(alone === 61, `map: each of the 61 keys reads its own press and moves no other key (${alone})`);
+  const s = (await b.line("S")).split(" ");
+  ok(s[1] === "0" && s[2] === "0", `map: never drove a driven pin or touched a USB / SWD pin (${s.slice(1)})`);
+  let again = "";
+  try { await f.useMap(MAP); } catch (e) { again = e.message; }
+  ok(/already set up/.test(again), "map: refused on a set-up keyboard");
+  b.close();
+  // Other wiring: refused, nothing written
+  for (const [model, prep] of [["ry", null], ["v2", null], ["ml60", `E ${P(1, 4)} 1`]]) {
+    const o = bridge();
+    await o.line(`M ${model}`);
+    if (prep) await o.line(prep);
+    let why = "";
+    try { await new At32Finder(new Keyboard(o.tx, 110)).useMap(MAP); } catch (e) { why = e instanceof FinderError ? e.message : "crash " + e.message; }
+    const st = (await o.line("S")).split(" ");
+    console.log(`  ${model}${prep ? " (PB4 held)" : ""}: ${why || "accepted (the four check keys decide)"}`);
+    if (prep) ok(/PB4 is held/.test(why), "map: a held select pin refuses it");
+    ok(!/^crash/.test(why) && st[1] === "0" && st[3] === "0", `map on ${model}: nothing driven or written`);
+    o.close();
+  }
+}
 
 //--------------------------------------------------------------------
 // The universal finder: boards the first finder refuses, learnt end to end
@@ -232,6 +310,31 @@ await runWire("he16", { kinds: [STAGE.BINARY], inputs: 2, holds: 0, value: VALUE
 await runWire("woot80", { kinds: [STAGE.BINARY], inputs: 6, holds: 4, value: VALUE.FOLD });
 // A board the first finder handles stays with it
 await runWire("v2", { engine: "first" });
+
+// Live learning on the Fn layer (1.11.0): every shape puts SP_LEARN on the
+// L key's Fn layer (and the other menu keys on theirs); withLiveFn fills
+// only transparent Fn keys and leaves the rest alone
+{
+  const K = KEYCODE;
+  const LIVE = [["KC_L", "SP_LEARN"], ["KC_LEFT_BRACKET", "SP_LOOSER"], ["KC_RIGHT_BRACKET", "SP_STRICTER"],
+    ["KC_K", "SP_LEARN_RESET"], ["KC_J", "SP_NOISE_CHECK"], ["KC_ENTER", "SP_MISSED"],
+    ["KC_BACKSPACE", "SP_MISCLICK"], ["KC_T", "SP_TOURNAMENT"]];
+  for (const id of SHAPE_IDS) {
+    const keys = shapeKeys(id);
+    const l = keys.find((k) => k.code === K.KC_L);
+    ok(l && l.fn === K.SP_LEARN, `shape ${id}: Fn + L is SP_LEARN (${l && l.fn})`);
+    const wrong = LIVE.filter(([a, b]) => keys.find((k) => k.code === K[a])?.fn !== K[b]).map(([a]) => a);
+    ok(!wrong.length, `shape ${id}: every live learning key on its Fn key (wrong: ${wrong})`);
+    ok(keys.find((k) => k.code === K.KC_1)?.fn === K.KC_F1, `shape ${id}: Fn + 1 still F1`);
+  }
+  const base = [K.KC_L, K.KC_K, K.KC_T, K.KC_ENTER, K.KC_A, K.KC_J];
+  const fn = [K.KC_TRANSPARENT, K.KC_HOME, K.KC_TRANSPARENT, K.KC_NO, K.KC_TRANSPARENT, K.KC_F5];
+  const got = withLiveFn(base, fn);
+  ok(JSON.stringify(got) === JSON.stringify([K.SP_LEARN, K.KC_HOME, K.SP_TOURNAMENT, K.KC_NO, K.KC_TRANSPARENT, K.KC_F5]),
+    `withLiveFn fills only transparent Fn keys over a live key (${got})`);
+  ok(JSON.stringify(fn) === JSON.stringify([K.KC_TRANSPARENT, K.KC_HOME, K.KC_TRANSPARENT, K.KC_NO, K.KC_TRANSPARENT, K.KC_F5]),
+    "withLiveFn leaves its input alone");
+}
 
 console.log(`${n} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);

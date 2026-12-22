@@ -33,9 +33,11 @@ typedef enum {
 
 // Below this much free write log, the store is consolidated (the sector
 // erased and rewritten, about a second with the keyboard stopped) the next
-// time the keyboard is idle instead of in the middle of a game
+// time the keyboard is idle instead of in the middle of a game. 2.10: from
+// half full (was 4 KB left), so a full log in the middle of play needs half
+// the log written with no idle moment at all.
 #if !defined(WL_CONSOLIDATE_SOON_BYTES)
-#define WL_CONSOLIDATE_SOON_BYTES 4096
+#define WL_CONSOLIDATE_SOON_BYTES (WL_WRITE_LOG_SIZE / 2)
 #endif
 _Static_assert(WL_CONSOLIDATE_SOON_BYTES < WL_WRITE_LOG_SIZE,
                "WL_CONSOLIDATE_SOON_BYTES must be below the write log size");
@@ -53,6 +55,17 @@ static uint32_t base_address;
 static uint32_t write_address;
 // The log is nearly full: clean up (consolidate) once the keyboard is idle
 static bool consolidate_pending;
+#if !defined(SOUL_LEAN)
+// The log filled up while the keyboard was busy (wear_leveling_busy): the
+// cache holds writes the flash does not, and every write goes to the cache
+// only until the next consolidation
+static bool wl_deferred;
+
+__attribute__((weak)) bool wear_leveling_busy(void) { return false; }
+#else
+// SOUL_LEAN (a build short of flash): a full log consolidates at once
+#define wl_deferred false
+#endif
 
 /**
  * @brief Erase the flash memory used by the wear leveling module
@@ -148,6 +161,9 @@ static wear_leveling_status_t wear_leveling_write_consolidated(void) {
 static wear_leveling_status_t wear_leveling_consolidate_force(void) {
   // The cache holds everything, so a clean-up that was waiting is done too
   consolidate_pending = false;
+#if !defined(SOUL_LEAN)
+  wl_deferred = false;
+#endif
   if (!wear_leveling_flash_erase())
     return WL_STATUS_FAILED;
 
@@ -157,10 +173,28 @@ static wear_leveling_status_t wear_leveling_consolidate_force(void) {
   return status;
 }
 
+/**
+ * @brief The log is full: consolidate now, or while the keyboard is busy put
+ * it off (the cache keeps the writes until the idle clean-up)
+ *
+ * @return WL_STATUS_CONSOLIDATED either way (the cache has the bytes: stop
+ * writing them to the log), or WL_STATUS_FAILED
+ */
+static wear_leveling_status_t wear_leveling_consolidate_full(void) {
+#if !defined(SOUL_LEAN)
+  if (wear_leveling_busy()) {
+    wl_deferred = true;
+    consolidate_pending = true;
+    return WL_STATUS_CONSOLIDATED;
+  }
+#endif
+  return wear_leveling_consolidate_force();
+}
+
 static wear_leveling_status_t wear_leveling_consolidate_if_needed(void) {
   if (write_address + WL_LOG_ENTRY_SIZE > WL_BACKING_STORE_SIZE)
     // Consolidate the cache if the write log cannot take one more entry
-    return wear_leveling_consolidate_force();
+    return wear_leveling_consolidate_full();
 
   if (write_address + WL_CONSOLIDATE_SOON_BYTES > WL_BACKING_STORE_SIZE)
     // Little room left: clean up the next time the keyboard is idle
@@ -288,9 +322,9 @@ static wear_leveling_status_t wear_leveling_replay_log(void) {
  */
 static wear_leveling_status_t wear_leveling_append(const wl_log_entry_t *entry,
                                                    uint32_t words) {
-  if (write_address + words * 4 > WL_BACKING_STORE_SIZE)
+  if (wl_deferred || write_address + words * 4 > WL_BACKING_STORE_SIZE)
     // The log is full: the cache already holds the new bytes
-    return wear_leveling_consolidate_force();
+    return wear_leveling_consolidate_full();
 
   if (words == 2 &&
       !wear_leveling_flash_write(write_address + 4, &entry->raw[1], 1))
@@ -404,6 +438,10 @@ void wear_leveling_init(void) {
   else
     // If the consolidated data is corrupted, we clear the virtual storage
     status = wear_leveling_erase();
+  if (status != WL_STATUS_FAILED && consolidate_pending)
+    // A clean-up was waiting when the keyboard went off: do it now, while it
+    // starts up, where a second is not noticed (2.10)
+    status = wear_leveling_consolidate_force();
 
   if (status == WL_STATUS_FAILED)
     board_error_handler();
@@ -468,8 +506,11 @@ bool wear_leveling_begin(uint32_t len) {
   if (words * 4 > WL_WRITE_LOG_SIZE - 4 - WL_LOG_ENTRY_SIZE)
     return false;
   if (write_address + words * 4 + WL_LOG_ENTRY_SIZE > WL_BACKING_STORE_SIZE &&
-      wear_leveling_consolidate_force() == WL_STATUS_FAILED)
+      wear_leveling_consolidate_full() == WL_STATUS_FAILED)
     return false;
+  if (wl_deferred)
+    // Cache only: the whole transaction goes in with the next consolidation
+    return true;
 
   const uint32_t mark = WL_MARK_BEGIN;
   if (!wear_leveling_flash_write(write_address, &mark, 1))
@@ -480,9 +521,12 @@ bool wear_leveling_begin(uint32_t len) {
 
 bool wear_leveling_commit(void) {
   const uint32_t mark = WL_MARK_COMMIT;
+  if (wl_deferred)
+    // Cache only (a full log while busy): written with the next consolidation
+    return true;
   if (write_address + 4 > WL_BACKING_STORE_SIZE)
-    // Consolidated: everything is in the store already
-    return wear_leveling_consolidate_force() != WL_STATUS_FAILED;
+    // Consolidated (or put off): everything is in the cache already
+    return wear_leveling_consolidate_full() != WL_STATUS_FAILED;
   if (!wear_leveling_flash_write(write_address, &mark, 1))
     return false;
   write_address += 4;

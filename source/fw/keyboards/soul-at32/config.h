@@ -20,6 +20,22 @@
 #pragma once
 
 #define SOUL_AT32_UNIVERSAL 1
+// Clean Read (2.18): sample each key for 28.5 ADC cycles, not 7.5 (board_def.h),
+// so the ADC's sampling capacitor lets go of the previous key's reading
+// (carry-over: a key read right after a pressed one showed a ghost of it,
+// the X68 HE phantom D). One conversion: 20 -> 41 cycles at 27 MHz, about
+// 0.74 -> 1.52 us. src/soul_at32.c also waits at least SA_MIN_SETTLE_US
+// after the select lines change while playing.
+#define ADC_NUM_SAMPLE_CYCLES ADC_SAMPLETIME_28_5
+// The generic build (recovery mode, 86 KB) is short of flash: the 2.10 extras
+// that cost the most are left out (writes waiting in RAM while playing, the
+// Lowest point save spread over scans, rest tracking paused under a hovering
+// finger, the Mac mode release fix). The chatter, shallow-hold and USB
+// re-send fixes stay in. The updater builds (RongYuan: Attack Shark X68 HE,
+// ...; MadLions V2; SOUL_AT32_VENDOR) have the room and get all of 2.10.
+#if !defined(SOUL_AT32_VENDOR)
+#define SOUL_LEAN 1
+#endif
 #include "soul_at32.h"
 
 // The USB port is chosen at power-up (board.c): the build has the high-speed
@@ -35,6 +51,15 @@
 #define BOOTMAGIC_MIN_ADC 0
 
 #define SOUL_SETTINGS_OFFSET 12288
+#if !defined(SOUL_AT32_VENDOR)
+// The generic build has almost no flash left (2.10): no main-loop speed
+// counters (STATS 0xB3 is refused) and no live learning
+// (include/soul_live.h: no lock, trim, menu keys or command 0xB5). The
+// updater builds have them all. The 8-byte boot-protocol report (BIOS and
+// boot menus, src/hid.c, Soul AT32 1.10.2) stays in every build.
+#define SOUL_STATS 0
+#define SOUL_LIVE 0
+#endif
 
 // Sensors read through the key finder's wiring can be noisier than the
 // settings expect (Attack Shark X68 HE: phantom W / D holds with settings
@@ -42,6 +67,27 @@
 // within twice the noise band each key showed at calibration (or 1.2 x the
 // noise measured since), plus this many counts, is at rest
 #define MATRIX_NOISE_FLOOR 2
+// The Soul AT32 scan has no frame counter (board_def.h), so the key filter
+// runs once a scan. 1/16 a scan left a deep press 5 to 11 scans behind the
+// sensor and slowed the speed Intent Trigger reads (round 3,
+// SYNTHESIS-FIXES #1): 1/8, and alpha 3/4 for a reading 64 counts or more
+// off (a key moving fast; spans near 700 counts). The phantom-hold PC test
+// (tests/sa_holds_run.sh) passes with both, and checks the lag.
+#define MATRIX_EMA_ALPHA_EXPONENT 3
+#define MATRIX_LOOP_FAST_DELTA 64
+#if defined(SOUL_AT32_VENDOR)
+// The 2.10 sensor work (research/swarm-2026-12-19/sensors.md) in the
+// updater builds that have the room: a Rapid Trigger let-go / re-press must move at least this many ADC
+// counts, more on a noisier key (#3: a key held mid-travel cannot flip on
+// noise, the X68 HE's phantom holds), and "Check my keys" takes each key's
+// bottom from its deepest settled press in the first 3 minutes (#7)
+// (No rest at the idle mean, sensors.md #2: with common-shift removal it
+// left a MAD68 HE reading every key about 1.7 mm deep at rest, 2.10.2)
+#define MATRIX_RT_GUARD 5
+#define MATRIX_BOTTOM_CAPTURE_MS 180000
+// The event log (0xB4 / 0xB6) with 64 events, not 256: RAM (96 KB here)
+#define SOUL_EVENTS 64
+#endif
 // A key held at plug-in is told by its own rest reading from the finder
 // (analog_rest_hint), not by the median of all keys
 #define ANALOG_HAS_REST_HINT 1

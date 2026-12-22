@@ -24,4 +24,8 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   ryCloud: (devId) => ipcRenderer.invoke("ry-cloud", devId),
   watchGames: (on) => ipcRenderer.invoke("watch-games", !!on),
   onForeground: (cb) => ipcRenderer.on("foreground", (e, name) => cb(String(name))),
+  // Windows check (2.10): read-only checks; a fix / undo only on the user's button press
+  winCheck: () => ipcRenderer.invoke("wincheck-run"),
+  winFix: (id) => ipcRenderer.invoke("wincheck-fix", String(id)),
+  winUndo: (id) => ipcRenderer.invoke("wincheck-undo", String(id)),
 });
