@@ -1,43 +1,116 @@
-// Share or back up a whole profile: a .json file, or a short share code
-// ("SOUL1-" + base64url of the packed profile, deflated). Covers actuation
-// and Rapid Trigger, the Soul key settings (Intent Trigger, Ultra Click,
-// dead zones, Key Print), SOCD pairs, the game keys (Quick Stop, Multi-tap,
-// full press), Lowest point mode, neighbour guard (2.08) and the keymap.
-// Loading one shows what would change and asks first; it can be undone.
-import { AK, DKS, dksBits, encodeSoulKey, decodeSoulKey } from "./protocol.mjs";
+// Back up, share and copy: a .json file, or a short share code ("SOUL1-" +
+// base64url of the packed profile, deflated).
+//
+// File format 2 (2.23, "soulhe": 2) holds everything the keyboard keeps for a
+// profile that the program can read back: actuation and Rapid Trigger, the
+// Soul key settings (Intent Trigger, Ultra Click, dead zones, Key Print), the
+// keymap, every advanced key as the keyboard stores it (SOCD pairs, full
+// press, tap-hold, toggle, macro keys, tap dance), the macro steps, Quick
+// Stop, Multi-tap, Lowest point mode, neighbour guard, Echo Guard, the depth
+// floor, live-learning lock and trim, Tournament mode for the profile, the
+// gamepad buttons and options and the tick rate. A whole-keyboard backup
+// ("kind": "keyboard") has every profile plus what is shared by all of them:
+// lighting, the Tournament mode switch and the keyboard options (the polling
+// rate is kept as it is on the keyboard). Calibration is never in a backup:
+// it belongs to the switches of one keyboard.
+//
+// Format 1 files (2.08 to 2.22: no advanced keys beyond full press, no
+// macros) still load. The share code stays format 1 content: it is meant to
+// be short.
+//
+// Loading shows what would change and asks first; Undo puts it back.
+import { AK, DKS, dksBits, encodeSoulKey, decodeSoulKey, decodeAk, AK_SIZE, NUM_AK, NUM_MACRO_NODES, MACRO_NODE_SIZE, GAMEPAD_OPTIONS_SIZE } from "./protocol.mjs";
+import { tournamentProfiles, setTournamentProfiles } from "./proto210.mjs";
+import { POLL_BITS } from "./polling.mjs";
 import { esc, addStyle } from "./ui208.mjs";
 import { layoutOf } from "./kbid.mjs";
 
 export const CODE_PREFIX = "SOUL1-";
+export const FORMAT = 2;
 const FP_PRESS = dksBits(DKS.PRESS, 0, 0, DKS.RELEASE), FP_ADD = dksBits(0, DKS.PRESS, DKS.RELEASE, DKS.RELEASE);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
+const isFullPress = (b) => b[0] === 0 && b[2] === AK.DKS && b[7] === FP_PRESS && b[8] === FP_ADD;
+const EMPTY_AK = () => new Array(AK_SIZE).fill(0);
+const EMPTY_NODE = [0, 0, 0, 255];
+const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+// Reads that some firmware refuses (older Soul, a build without lights): null
+const opt = async (f) => { try { return await f(); } catch { return null; } };
 
-// Read profile p off the keyboard
-export async function collect(kb, p, { N, layers, gameKeys, v208 }) {
+export const toHex = (a) => [...a].map((v) => (v & 255).toString(16).padStart(2, "0")).join("");
+export function fromHex(s, what) {
+  if (typeof s !== "string" || s.length % 2 || /[^0-9a-f]/i.test(s)) throw new Error(`This backup is damaged (${what}).`);
+  const out = [];
+  for (let i = 0; i < s.length; i += 2) out.push(parseInt(s.slice(i, i + 2), 16));
+  return out;
+}
+
+// Read profile p off the keyboard. caps: { N, layers, gameKeys, v208,
+// echoGuard, proof } (what this firmware has)
+export async function collect(kb, p, { N, layers, gameKeys, v208, echoGuard, proof }) {
   const out = {
     keys: N, layers,
     act: await kb.actuations(p), soul: await kb.soulKeys(p), socd: await kb.socdList(p),
     keymap: [], qs: null, multi: [], full: [], lowest: null, guard: null,
   };
   for (let l = 0; l < layers; l++) out.keymap.push(await kb.keymap(p, l));
+  const aks = await opt(() => kb.advancedKeys(p));
+  out.ak = aks ? aks.map((b) => [...b]) : null;
   if (gameKeys) {
     out.qs = await kb.quickStop(p);
     delete out.qs.count;
     out.multi = await kb.multiTap(p);
-    out.full = (await kb.advancedKeys(p)).filter((b) => b[0] === 0 && b[2] === AK.DKS && b[7] === FP_PRESS && b[8] === FP_ADD)
-      .map((b) => ({ key: b[1], adds: b[4], depth: b[11] }));
+    out.full = (aks || []).filter(isFullPress).map((b) => ({ key: b[1], adds: b[4], depth: b[11] }));
     out.lowest = !!((await kb.lowest()).bits & (1 << p));
   }
-  if (v208) out.guard = !!((await kb.neighbourGuard()) & (1 << p));
+  out.guard = v208 ? !!((await kb.neighbourGuard()) & (1 << p)) : null;
+  out.macros = await opt(async () => [...(await kb.macros(p))]);
+  out.tick = await opt(() => kb.tickRate(p));
+  const gb = await opt(() => kb.gamepadButtons(p)), go = gb ? await opt(() => kb.gamepadOptions(p)) : null;
+  out.gamepad = gb && go ? { buttons: gb, options: go } : null;
+  out.echo = echoGuard ? await opt(async () => !!((await kb.echoGuard()).bits & (1 << p))) : null;
+  out.floor = proof ? await opt(async () => !!((await kb.proof()).floorBits & (1 << p))) : null;
+  // 2.10: live-learning lock and trim, and Tournament mode per profile (older firmware refuses both)
+  out.learn = await opt(async () => { const l = await kb.learn(); return p < l.profiles ? { locked: !!((l.locked >> p) & 1), trim: l.trim[p] || 0 } : null; });
+  out.tour = await opt(async () => !!(((await tournamentProfiles(kb)).bits >> p) & 1));
   return out;
 }
+
+// Everything: every profile, then what all profiles share
+export async function collectKeyboard(kb, caps) {
+  const profiles = [];
+  for (let p = 0; p < caps.numProfiles; p++) profiles.push(await collect(kb, p, caps));
+  return { kind: "keyboard", keys: caps.N, layers: caps.layers, profiles, ...(await collectShared(kb, caps)) };
+}
+async function collectShared(kb, { layers, v207, v208 }) {
+  const rgb = await opt(() => kb.rgb());
+  let light = null;
+  if (rgb && rgb.count) {
+    light = { rgb: { effect: rgb.effect, hue: rgb.hue, sat: rgb.sat, val: rgb.val, speed: rgb.speed, range: rgb.range } };
+    light.keyColors = await opt(() => kb.keyColors());
+    light.caps = await opt(() => kb.rgbCaps());
+    const lay = [];
+    for (let l = 1; l < layers; l++) { const c = await opt(() => kb.rgbLayer(l)); if (!c) break; lay.push(c); }
+    light.layerColors = lay.length ? lay : null;
+    light.idle = await opt(() => kb.rgbIdle());
+  }
+  const tm = v207 ? await opt(() => (v208 ? kb.tournamentFlags() : kb.tournament().then((on) => (on ? 1 : 0)))) : null;
+  return { light, tm, options: await opt(() => kb.options()) };
+}
+
+const bool = (v) => (typeof v === "boolean" ? v : null);
+const hexOr = (v, n, what) => {
+  if (v == null) return null;
+  const a = Array.isArray(v) ? v.map((x) => clamp(x, 0, 255)) : fromHex(v, what);
+  if (n && a.length !== n) throw new Error(`This backup is damaged (${what}).`);
+  return a;
+};
 
 // Make anything read from a file or a code safe to send: right sizes, values in range
 export function normalise(o) {
   if (!o || typeof o !== "object") throw new Error("This is not a Soul HE profile.");
   const N = clamp(o.keys, 1, 128), L = clamp(o.layers ?? o.keymap?.length ?? 1, 1, 8);
   if (!Array.isArray(o.act) || o.act.length !== N || !Array.isArray(o.soul) || o.soul.length !== N) throw new Error("This profile is incomplete.");
-  return {
+  const n = {
     keys: N, layers: L,
     act: o.act.map((a) => ({ point: clamp(a.point, 4, 250), rtDown: clamp(a.rtDown, 0, 255), rtUp: clamp(a.rtUp, 0, 255), continuous: !!a.continuous })),
     soul: o.soul.map((s) => {
@@ -52,19 +125,99 @@ export function normalise(o) {
     qs: o.qs ? { mask: clamp(o.qs.mask, 0, 15), ms: clamp(o.qs.ms || 40, 1, 150) } : null,
     multi: (o.multi || []).filter((m) => m.key < N).slice(0, 4).map((m) => ({ key: clamp(m.key, 0, N - 1), count: clamp(m.count, 2, 8), gapMs: clamp(m.gapMs, 5, 50) })),
     full: (o.full || []).filter((f) => f.key < N).slice(0, 32).map((f) => ({ key: clamp(f.key, 0, N - 1), adds: clamp(f.adds, 0, 255), depth: clamp(f.depth, 1, 255) })),
-    lowest: typeof o.lowest === "boolean" ? o.lowest : null,
-    guard: typeof o.guard === "boolean" ? o.guard : null,
+    lowest: bool(o.lowest),
+    guard: bool(o.guard),
+    // format 2 (null: not in the file, left as it is on the keyboard)
+    ak: null, macros: null, tick: null, gamepad: null, echo: bool(o.echo), floor: bool(o.floor), tour: bool(o.tour), learn: null,
   };
+  if (o.ak != null) {
+    if (!Array.isArray(o.ak) || o.ak.length > 64) throw new Error("This backup is damaged (advanced keys).");
+    n.ak = o.ak.map((b) => hexOr(b, AK_SIZE, "advanced keys"));
+    if (n.ak.some((b) => b[2] > AK.TAP_DANCE)) throw new Error("This backup has a kind of advanced key this program doesn't know. Update the program.");
+    // the advanced keys are the truth: SOCD pairs and full press come from them
+    n.socd = n.ak.filter((b) => b[2] === AK.NULL_BIND && b[0] === 0 && b[1] < N && b[3] < N)
+      .map((b) => ({ a: b[1], b: b[3], mode: [1, 3, 4, 5, 2][b[4]] ?? 6 }));
+    n.full = n.ak.filter(isFullPress).map((b) => ({ key: b[1], adds: b[4], depth: b[11] }));
+  }
+  if (o.macros != null) {
+    n.macros = hexOr(o.macros, 0, "macros");
+    if (n.macros.length % MACRO_NODE_SIZE || n.macros.length > 255 * MACRO_NODE_SIZE) throw new Error("This backup is damaged (macros).");
+  }
+  if (o.tick != null) n.tick = clamp(o.tick, 0, 255);
+  if (o.gamepad != null) {
+    const buttons = hexOr(o.gamepad.buttons, N, "gamepad"), options = hexOr(o.gamepad.options, GAMEPAD_OPTIONS_SIZE, "gamepad");
+    const c = options;
+    if (buttons.some((b) => b > 25) || !(c[0] <= c[2] && c[2] <= c[4] && c[4] <= c[6])) throw new Error("This backup is damaged (gamepad).");
+    n.gamepad = { buttons, options };
+  }
+  if (o.learn && typeof o.learn === "object") n.learn = { locked: !!o.learn.locked, trim: clamp(o.learn.trim, -4, 4) };
+  return n;
 }
 
-export const toJson = (o, meta = {}) => JSON.stringify({ soulhe: 1, ...meta, ...o }, null, 1);
+function normaliseShared(o) {
+  const hsv = (v) => (Array.isArray(v) && v.length === 3 ? v.map((x) => clamp(x, 0, 255)) : null);
+  let light = null;
+  if (o.light && typeof o.light === "object" && o.light.rgb) {
+    const r = o.light.rgb;
+    light = {
+      rgb: { effect: clamp(r.effect, 0, 255), hue: clamp(r.hue, 0, 255), sat: clamp(r.sat, 0, 255), val: clamp(r.val, 0, 255), speed: clamp(r.speed, 0, 255), range: clamp(r.range, 0, 255) },
+      keyColors: o.light.keyColors == null ? null : (() => { const a = hexOr(o.light.keyColors, 0, "key colours"); if (a.length % 3) throw new Error("This backup is damaged (key colours)."); return [...Array(a.length / 3).keys()].map((i) => a.slice(i * 3, i * 3 + 3)); })(),
+      caps: hsv(o.light.caps),
+      layerColors: Array.isArray(o.light.layerColors) ? o.light.layerColors.slice(0, 7).map(hsv).filter(Boolean) : null,
+      idle: o.light.idle == null ? null : clamp(o.light.idle, 0, 255),
+    };
+  }
+  return { light, tm: o.tm == null ? null : clamp(o.tm, 0, 3), options: o.options == null ? null : clamp(o.options, 0, 0xffff) };
+}
+
+// File form. meta: board, layout, profile, saved
+export function toJson(o, meta = {}) {
+  const prof = ({ keys, layers, kind, from, ...p }) => ({
+    ...p,
+    ak: p.ak && p.ak.map(toHex), macros: p.macros && toHex(p.macros),
+    gamepad: p.gamepad && { buttons: toHex(p.gamepad.buttons), options: toHex(p.gamepad.options) },
+  });
+  if (o.kind === "keyboard") {
+    const light = o.light && { ...o.light, keyColors: o.light.keyColors && toHex(o.light.keyColors.flat()) };
+    return JSON.stringify({ soulhe: FORMAT, kind: "keyboard", ...meta, keys: o.keys, layers: o.layers, profiles: o.profiles.map(prof), light, tm: o.tm, options: o.options }, null, 1);
+  }
+  return JSON.stringify({ soulhe: FORMAT, kind: "profile", ...meta, keys: o.keys, layers: o.layers, ...prof(o) }, null, 1);
+}
 export function fromJson(text) {
   let o;
   try { o = JSON.parse(text); } catch { throw new Error("This file is not a Soul HE profile (not JSON)."); }
-  if (!o || o.soulhe !== 1) throw new Error("This file is not a Soul HE profile.");
+  if (!o || typeof o !== "object" || !Number.isInteger(o.soulhe) || o.soulhe < 1) throw new Error("This file is not a Soul HE profile.");
+  if (o.soulhe > FORMAT) throw new Error("This file is from a newer Soul HE. Update the program.");
   // where it was saved (files only): the keyboard's name and which key is where
-  const from = { board: typeof o.board === "string" ? o.board.slice(0, 60) : "", layout: typeof o.layout === "string" ? o.layout : "" };
-  return { ...normalise(o), from };
+  const from = { board: typeof o.board === "string" ? o.board.slice(0, 60) : "", layout: typeof o.layout === "string" ? o.layout : "", format: o.soulhe };
+  if (o.kind === "keyboard") {
+    if (!Array.isArray(o.profiles) || !o.profiles.length || o.profiles.length > 16) throw new Error("This backup is incomplete.");
+    const profiles = o.profiles.map((p) => normalise({ ...p, keys: o.keys, layers: o.layers }));
+    return { kind: "keyboard", keys: profiles[0].keys, layers: profiles[0].layers, profiles, ...normaliseShared(o), from };
+  }
+  return { kind: "profile", ...normalise(o), from };
+}
+
+// Can the connected keyboard hold it? kb: { N, layers, numProfiles, layout,
+// name }. Returns a plain sentence, or "" when it fits.
+export function fitProblem(next, kb) {
+  if (next.keys !== kb.N) return `This ${next.kind === "keyboard" ? "backup" : "profile"} is for a keyboard with ${next.keys} keys; this one has ${kb.N}.`;
+  // Every setting in it is by key number: from a keyboard whose keys are
+  // numbered differently it would land on the wrong keys
+  if (next.from?.layout && kb.layout && next.from.layout !== kb.layout)
+    return `This ${next.kind === "keyboard" ? "backup" : "profile"} was saved on ${next.from.board || "another keyboard"}, whose keys are in a different order. It can't go on ${kb.name || "this keyboard"}: the settings would land on the wrong keys.`;
+  if (next.kind === "keyboard" && next.profiles.length > kb.numProfiles)
+    return `This backup has ${next.profiles.length} profiles; ${kb.name || "this keyboard"} holds ${kb.numProfiles}. Load one profile from it instead: save that profile on the keyboard it came from.`;
+  for (const p of next.kind === "keyboard" ? next.profiles : [next]) {
+    // layers this keyboard doesn't have: fine only while they are empty
+    const extra = p.keymap.slice(kb.layers).some((l) => l.some((c) => c > 1)) || (p.ak || []).some((b) => b[2] !== AK.NONE && b[0] >= kb.layers);
+    if (extra) return `This uses ${p.layers} layers; ${kb.name || "this keyboard"} has ${kb.layers}. Nothing was changed.`;
+    if (p.ak && p.ak.some((b, i) => i >= NUM_AK && b[2] !== AK.NONE)) return `This uses more than ${NUM_AK} advanced keys (tap-hold, SOCD, full press...), more than ${kb.name || "this keyboard"} holds.`;
+    if (p.ak && p.ak.some((b) => b[2] !== AK.NONE && b[1] >= kb.N)) return "This has an advanced key on a key this keyboard doesn't have.";
+    if (p.macros && p.macros.length > NUM_MACRO_NODES * MACRO_NODE_SIZE && p.macros.slice(NUM_MACRO_NODES * MACRO_NODE_SIZE).some((v, i) => v !== EMPTY_NODE[i % 4]))
+      return `This has more macro steps than ${kb.name || "this keyboard"} holds (${NUM_MACRO_NODES}).`;
+  }
+  return "";
 }
 
 // Packed form (version 1): N, layers, flags, then 4 + 6 bytes per key,
@@ -96,7 +249,7 @@ export function unpack(u) {
   for (let n = take(); n > 0; n--) o.multi.push({ key: take(), count: take(), gapMs: take() });
   for (let n = take(); n > 0; n--) o.full.push({ key: take(), adds: take(), depth: take() });
   for (let l = 0; l < L; l++) { need(N); o.keymap.push([...u.subarray(i, i + N)]); i += N; }
-  return normalise(o);
+  return { kind: "profile", ...normalise(o) };
 }
 
 const b64url = (u) => { let t = ""; for (const x of u) t += String.fromCharCode(x); return btoa(t).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
@@ -115,8 +268,24 @@ export async function fromCode(text) {
   return unpack(u);
 }
 
+// Advanced keys other than SOCD and full press (they have their own lines),
+// in words: "Caps: tap Esc, hold Ctrl"
+function akWords(b, { keyName, label }) {
+  const a = decodeAk(b), where = `${keyName(a.key)}${a.layer ? ` (${a.layer === 1 ? "Fn" : "layer " + a.layer})` : ""}`;
+  const kc = (c) => label(c) || `code ${c}`;
+  if (a.type === AK.TAP_HOLD) return `${where}: tap ${kc(a.tap)}, hold ${kc(a.hold)}`;
+  if (a.type === AK.TOGGLE) return `${where}: tap to keep ${kc(a.keycode)} down`;
+  if (a.type === AK.MACRO) return `${where}: a macro`;
+  if (a.type === AK.TAP_DANCE) return `${where}: tap dance`;
+  if (a.type === AK.DKS) return `${where}: Dynamic Keystroke`;
+  if (a.type === AK.NULL_BIND) return `${where} + ${keyName(a.other)}: Null Bind (layer ${a.layer})`;
+  return "";
+}
+const otherAks = (list, w) => (list || []).filter((b) => b[2] !== AK.NONE && !(b[2] === AK.NULL_BIND && b[0] === 0) && !isFullPress(b)).map((b) => akWords(b, w)).sort();
+
 // What loading `next` over `cur` would change, in plain words
-export function describeChanges(cur, next, { keyName, label, mm }) {
+export function describeChanges(cur, next, words) {
+  const { keyName, label, mm } = words;
   const out = [];
   const list = (ks) => ks.slice(0, 6).map(keyName).join(", ") + (ks.length > 6 ? ` and ${ks.length - 6} more` : "");
   const keys = [...Array(next.keys).keys()];
@@ -130,53 +299,137 @@ export function describeChanges(cur, next, { keyName, label, mm }) {
   const sk = keys.filter((k) => !md.includes(k) && JSON.stringify(cur.soul[k]) !== JSON.stringify(next.soul[k]));
   if (sk.length) out.push(`Intent Trigger numbers, dead zones or Key Print on ${sk.length} key${sk.length === 1 ? "" : "s"} (${list(sk)})`);
   const pairText = (x) => `${keyName(x.a)} + ${keyName(x.b)}`;
-  const same = (x, y) => (x.a === y.a && x.b === y.b) || (x.a === y.b && x.b === y.a);
-  const gone = cur.socd.filter((x) => !next.socd.some((y) => same(x, y)));
-  const added = next.socd.filter((y) => !cur.socd.some((x) => same(x, y) && x.mode === y.mode));
+  const samePair = (x, y) => (x.a === y.a && x.b === y.b) || (x.a === y.b && x.b === y.a);
+  const gone = cur.socd.filter((x) => !next.socd.some((y) => samePair(x, y)));
+  const added = next.socd.filter((y) => !cur.socd.some((x) => samePair(x, y) && x.mode === y.mode));
   if (gone.length) out.push(`SOCD removed from ${gone.map(pairText).join(", ")}`);
   if (added.length) out.push(`SOCD set on ${added.map(pairText).join(", ")}`);
   let km = 0, ex = "";
   next.keymap.forEach((l, li) => l.forEach((c, k) => { if (cur.keymap[li] && cur.keymap[li][k] !== c) { km++; if (!ex) ex = `${keyName(k)}${li ? ` (${li === 1 ? "Fn" : "layer " + li})` : ""} → ${label(c) || "nothing"}`; } }));
   if (km) out.push(`Keymap: ${km} key${km === 1 ? "" : "s"}, for example ${ex}`);
   const onOff = (v) => (v ? "on" : "off");
-  if (next.lowest !== null && cur.lowest !== null && next.lowest !== cur.lowest) out.push(`Lowest point mode ${onOff(cur.lowest)} → ${onOff(next.lowest)}`);
-  if (next.guard !== null && cur.guard !== null && next.guard !== cur.guard) out.push(`Neighbour guard ${onOff(cur.guard)} → ${onOff(next.guard)}`);
+  const flip = (name, a, b) => { if (a !== null && a !== undefined && b !== null && b !== undefined && a !== b) out.push(`${name} ${onOff(a)} → ${onOff(b)}`); };
+  flip("Lowest point mode", cur.lowest, next.lowest);
+  flip("Neighbour guard", cur.guard, next.guard);
   if (next.qs && cur.qs && (next.qs.mask !== cur.qs.mask || (next.qs.mask && next.qs.ms !== cur.qs.ms))) out.push(`Quick Stop ${next.qs.mask ? `on (${next.qs.ms} ms)` : "off"}`);
   if (cur.qs && JSON.stringify(cur.multi) !== JSON.stringify(next.multi)) out.push(`Multi-tap: ${next.multi.length ? next.multi.map((m) => `${keyName(m.key)} ×${m.count}`).join(", ") : "none"}`);
   if (cur.qs && JSON.stringify(cur.full) !== JSON.stringify(next.full)) out.push(`Full press: ${next.full.length ? next.full.map((f) => `${keyName(f.key)} adds ${label(f.adds)}`).join(", ") : "none"}`);
+  // format 2
+  if (next.ak && cur.ak) {
+    const a = otherAks(cur.ak, words), b = otherAks(next.ak, words);
+    const add = b.filter((x) => !a.includes(x)), rem = a.filter((x) => !b.includes(x));
+    if (add.length || rem.length) out.push(`Two jobs on one key and other advanced keys: ${[...add.map((x) => "set " + x), ...rem.map((x) => "removed " + x)].join("; ")}`);
+  }
+  if (next.macros && cur.macros && !same(next.macros.slice(0, cur.macros.length), cur.macros.slice(0, next.macros.length))) out.push("Macro steps");
+  if (next.tick !== null && cur.tick !== null && cur.tick !== undefined && next.tick !== cur.tick) out.push(`Tick rate ${cur.tick} → ${next.tick}`);
+  if (next.gamepad && cur.gamepad && !same(next.gamepad, cur.gamepad)) out.push("Gamepad buttons and options");
+  flip("Echo Guard", cur.echo, next.echo);
+  flip("Depth floor", cur.floor, next.floor);
+  flip("Tournament mode for this profile", cur.tour, next.tour);
+  if (next.learn && cur.learn && !same(next.learn, cur.learn)) out.push(`Live learning: ${next.learn.locked ? "locked" : "learning"}, trim ${next.learn.trim > 0 ? "+" : ""}${next.learn.trim}`);
   return out;
 }
 
-// Write `o` onto profile p (cur = what is on it now, from collect())
+// What a whole-keyboard restore would change: [{ title, lines }]
+export function describeKeyboard(cur, next, words) {
+  const groups = next.profiles.map((p, i) => ({ title: `Profile ${i + 1}`, lines: describeChanges(cur.profiles[i], p, words) }));
+  const lines = [];
+  const L = next.light, C = cur.light;
+  if (L && C) {
+    if (!same(L.rgb, C.rgb)) lines.push("Lighting effect, colour, brightness or speed");
+    if (L.keyColors && C.keyColors) { const n = L.keyColors.filter((c, k) => k < C.keyColors.length && !same(c, C.keyColors[k])).length; if (n) lines.push(`Colours of ${n} key${n === 1 ? "" : "s"}`); }
+    if (L.caps && C.caps && !same(L.caps, C.caps)) lines.push("Caps Lock light colour");
+    if (L.layerColors && C.layerColors && !same(L.layerColors.slice(0, C.layerColors.length), C.layerColors.slice(0, L.layerColors.length))) lines.push("Layer light colours");
+    if (L.idle !== null && C.idle !== null && L.idle !== C.idle) lines.push(`Lights off after ${L.idle ? L.idle + " min" : "never"}`);
+  }
+  if (next.options !== null && cur.options !== null && ((next.options ^ cur.options) & ~POLL_BITS & 0xffff)) lines.push("Keyboard options (Windows key lock, Mac mode, indicators). The polling rate stays as it is");
+  if (next.tm !== null && cur.tm !== null && (next.tm & 1) !== (cur.tm & 1)) lines.push(`Tournament mode ${cur.tm & 1 ? "on" : "off"} → ${next.tm & 1 ? "on" : "off"}`);
+  else if (next.tm !== null && cur.tm !== null && next.tm !== cur.tm) lines.push("Tournament mode: keep SOCD on");
+  groups.push({ title: "Whole keyboard", lines });
+  return groups.filter((g) => g.lines.length);
+}
+
+// Write `o` onto profile p (cur = what is on it now, from collect()).
+// Returns what could not go on (format 1 SOCD pairs and full-press keys).
 export async function applyProfile(kb, p, o, cur, { gameKeys, v208 }) {
   await kb.setActuations(p, 0, o.act);
   await kb.setSoulKeys(p, 0, o.soul);
   for (let l = 0; l < Math.min(o.layers, cur.keymap.length); l++)
     for (let k = 0; k < o.keys; k++) if (cur.keymap[l][k] !== o.keymap[l][k]) await kb.setKey(p, l, k, o.keymap[l][k]);
-  let aks = gameKeys ? await kb.advancedKeys(p) : [];
-  // full-press keys made here come off first (a key with one can't be in a SOCD pair)
-  for (let i = 0; i < aks.length; i++) {
-    const b = aks[i];
-    if (b[0] === 0 && b[2] === AK.DKS && b[7] === FP_PRESS && b[8] === FP_ADD) { await kb.setAdvancedKey(p, i, new Uint8Array(12)); aks[i] = new Uint8Array(12); }
-  }
-  const same = (x, y) => (x.a === y.a && x.b === y.b) || (x.a === y.b && x.b === y.a);
-  for (const x of cur.socd) if (!o.socd.some((y) => same(x, y))) await kb.socdSet(p, x.a, x.b, 0);
   const skipped = [];
-  for (const y of o.socd) { const r = await kb.socdSet(p, y.a, y.b, y.mode, true); if (r.result !== 0) skipped.push(y); }
-  if (gameKeys) {
-    aks = await kb.advancedKeys(p);
-    for (const f of o.full) {
-      const i = aks.findIndex((b) => b[2] === AK.NONE);
-      if (i < 0 || aks.some((b) => b[0] === 0 && b[1] === f.key && b[2] !== AK.NONE)) { skipped.push(f); continue; }
-      const own = o.keymap[0][f.key], b = new Uint8Array(12);
-      b.set([0, f.key, AK.DKS, own, f.adds, 0, 0, FP_PRESS, FP_ADD, 0, 0, f.depth]);
-      await kb.setAdvancedKey(p, i, b); aks[i] = b;
+  if (o.ak && cur.ak) {
+    // Format 2: every advanced key slot as it was saved. Slots that change
+    // are cleared first, then the macro steps go on, then the new keys (a
+    // macro key never points at steps that are not there yet)
+    const want = cur.ak.map((_, i) => o.ak[i] || EMPTY_AK());
+    const diff = want.map((b, i) => i).filter((i) => !same(want[i], cur.ak[i]));
+    for (const i of diff) if (cur.ak[i][2] !== AK.NONE) await kb.setAdvancedKey(p, i, new Uint8Array(AK_SIZE));
+    if (o.macros && cur.macros) {
+      const want = cur.macros.map((_, i) => (i < o.macros.length ? o.macros[i] : EMPTY_NODE[i % 4]));
+      let a = -1, z = -1;
+      for (let n = 0; n < want.length / 4; n++) if (!same(want.slice(n * 4, n * 4 + 4), cur.macros.slice(n * 4, n * 4 + 4))) { if (a < 0) a = n; z = n; }
+      if (a >= 0) await kb.setMacros(p, Uint8Array.from(want.slice(a * 4, (z + 1) * 4)), a);
     }
+    for (const i of diff) if (want[i][2] !== AK.NONE) await kb.setAdvancedKey(p, i, Uint8Array.from(want[i]));
+  } else {
+    // Format 1 (and share codes): SOCD pairs and full press only; other
+    // advanced keys on the keyboard stay
+    let aks = gameKeys ? await kb.advancedKeys(p) : [];
+    // full-press keys made here come off first (a key with one can't be in a SOCD pair)
+    for (let i = 0; i < aks.length; i++) if (isFullPress(aks[i])) { await kb.setAdvancedKey(p, i, new Uint8Array(12)); aks[i] = new Uint8Array(12); }
+    const samePair = (x, y) => (x.a === y.a && x.b === y.b) || (x.a === y.b && x.b === y.a);
+    for (const x of cur.socd) if (!o.socd.some((y) => samePair(x, y))) await kb.socdSet(p, x.a, x.b, 0);
+    for (const y of o.socd) { const r = await kb.socdSet(p, y.a, y.b, y.mode, true); if (r.result !== 0) skipped.push(y); }
+    if (gameKeys) {
+      aks = await kb.advancedKeys(p);
+      for (const f of o.full) {
+        const i = aks.findIndex((b) => b[2] === AK.NONE);
+        if (i < 0 || aks.some((b) => b[0] === 0 && b[1] === f.key && b[2] !== AK.NONE)) { skipped.push(f); continue; }
+        const own = o.keymap[0][f.key], b = new Uint8Array(12);
+        b.set([0, f.key, AK.DKS, own, f.adds, 0, 0, FP_PRESS, FP_ADD, 0, 0, f.depth]);
+        await kb.setAdvancedKey(p, i, b); aks[i] = b;
+      }
+    }
+  }
+  if (gameKeys) {
     if (o.qs) await kb.setQuickStop(p, o.qs.mask, o.qs.ms);
     await kb.setMultiTap(p, o.multi);
     if (o.lowest !== null) await kb.setLowest(p, o.lowest);
   }
   if (v208 && o.guard !== null) await kb.setNeighbourGuard(p, o.guard);
+  const has = (f) => o[f] !== null && o[f] !== undefined && cur[f] !== null && cur[f] !== undefined && !same(o[f], cur[f]);
+  if (has("tick")) await kb.setTickRate(p, o.tick);
+  if (has("gamepad")) {
+    if (!same(o.gamepad.buttons, cur.gamepad.buttons)) await kb.setGamepadButtons(p, o.gamepad.buttons);
+    if (!same(o.gamepad.options, cur.gamepad.options)) await kb.setGamepadOptions(p, o.gamepad.options);
+  }
+  if (has("echo")) await kb.setEchoGuard(p, o.echo);
+  if (has("floor")) await kb.setDepthFloor(p, o.floor, o.floor ? (await kb.proof()).floorUnits : 0);
+  if (has("learn")) await kb.setLearn(p, o.learn.locked, o.learn.trim);
+  if (has("tour")) { const t = await tournamentProfiles(kb); await setTournamentProfiles(kb, o.tour ? t.bits | (1 << p) : t.bits & ~(1 << p)); }
+  return skipped;
+}
+
+// Write a whole-keyboard backup (cur = collectKeyboard() of now)
+export async function applyKeyboard(kb, o, cur, caps) {
+  const skipped = [];
+  for (let p = 0; p < o.profiles.length && p < cur.profiles.length; p++) skipped.push(...(await applyProfile(kb, p, o.profiles[p], cur.profiles[p], caps)));
+  const L = o.light, C = cur.light;
+  if (L && C) {
+    if (!same(L.rgb, C.rgb)) await kb.setRgb(L.rgb);
+    if (L.keyColors && C.keyColors && !same(L.keyColors.slice(0, C.keyColors.length), C.keyColors)) await kb.setKeyColors(L.keyColors.slice(0, C.keyColors.length));
+    if (L.caps && C.caps && !same(L.caps, C.caps)) await kb.setRgbCaps(L.caps);
+    if (L.layerColors && C.layerColors) for (let l = 0; l < Math.min(L.layerColors.length, C.layerColors.length); l++) if (!same(L.layerColors[l], C.layerColors[l])) await kb.setRgbLayer(l + 1, L.layerColors[l]);
+    if (L.idle !== null && C.idle !== null && L.idle !== C.idle) await kb.setRgbIdle(L.idle);
+  }
+  // the polling rate stays as it is: a change would take the keyboard off USB for a moment
+  if (o.options !== null && cur.options !== null) {
+    const want = (o.options & ~POLL_BITS & 0xffff) | (cur.options & POLL_BITS);
+    if (want !== cur.options) await kb.setOptions(want);
+  }
+  if (o.tm !== null && cur.tm !== null && o.tm !== cur.tm) {
+    if (caps.v208) await kb.setTournamentFlags(o.tm); else await kb.setTournament(!!(o.tm & 1));
+  }
   return skipped;
 }
 
@@ -184,27 +437,45 @@ addStyle("f8-share", `
   #sharebox textarea { width:100%; min-height:64px; background:#0f1218; color:var(--text, #e8eaf0); border:1px solid var(--line, #2a2f3a); border-radius:6px; padding:8px; font:12px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace; word-break:break-all; resize:vertical; }
   #sharebox input[type=text] { flex:1; min-width:200px; width:auto; background:#0f1218; color:var(--text, #e8eaf0); border:1px solid var(--line, #2a2f3a); border-radius:6px; padding:7px 9px; font:inherit; }
   #shpreview .f8-list li { margin:2px 0; }
+  #shpreview h5 { margin:10px 0 0; font-size:13px; }
+  #sharebox .shcopy select { width:auto; }
 `);
 
 export function createShare(ctx) {
   const { $ } = ctx;
   const box = $("sharebox");
+  // pending: what the preview would put on; undo: how to go back
   let pending = null, undo = null;
-  const opts = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, gameKeys: ctx.gameKeys, v208: ctx.v208 });
+  const caps = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, gameKeys: ctx.gameKeys, v207: ctx.v207, v208: ctx.v208, echoGuard: ctx.echoGuard, proof: ctx.proof, numProfiles: ctx.numProfiles || 1 });
+  const here = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, numProfiles: ctx.numProfiles || 1, layout: layoutOf(ctx.BOARD), name: ctx.kbName });
   const words = () => ({ keyName: ctx.keyName, label: (c) => ctx.label(c) || (c === 42 ? "Space" : ""), mm: (u) => ctx.toMm(u, ctx.travelUm).toFixed(2) + " mm" });
+  const meta = (extra = {}) => ({ board: ctx.kbName || ctx.BOARD.name, layout: layoutOf(ctx.BOARD), ...extra, saved: new Date().toISOString() });
+  const profOpts = () => [...Array(ctx.numProfiles || 1).keys()].map((p) => `<option value="${p}">${p + 1}</option>`).join("");
 
   function render() {
     if (!box) return;
     if (!ctx.kb) { box.innerHTML = ""; return; }
-    box.innerHTML = `<h4>Share or back up profile <span class="profnum">${ctx.profile + 1}</span></h4>
-      <p class="note" style="margin:0 0 8px">Keep it as a file, or send a friend a short code.</p>
-      <div class="row"><button id="shsave">Save as a file</button><button id="shmake">Make a share code</button>
+    const P = ctx.numProfiles || 1;
+    const open = new Set([...box.querySelectorAll("details[data-fold][open]")].map((d) => d.dataset.fold));
+    box.innerHTML = `<h4>Back up and share</h4>
+      <p class="note" style="margin:0 0 8px">Keep every setting in a file. Load it back any time, with a preview first.</p>
+      <div class="row"><button id="shall" class="primary">Back up the whole keyboard</button><button id="shsave">Save profile <span class="profnum">${ctx.profile + 1}</span></button>
         <input type="file" id="shfile" accept=".json,application/json" class="hidden"><button id="shload">Load a file…</button></div>
-      <div id="shcodebox" class="hidden"><textarea id="shcode" readonly aria-label="Share code"></textarea><div class="row" style="margin-top:6px"><button class="small" id="shcopy">Copy</button><span class="note" style="margin:0" id="shcodenote"></span></div></div>
-      <div class="row" style="margin-top:8px"><input type="text" id="shpaste" placeholder="Paste a share code (${CODE_PREFIX}…)" aria-label="Share code to load"><button id="shcheck">Check it</button></div>
+      ${P > 1 ? `<div class="row shcopy" style="margin-top:8px"><label for="shfrom" style="width:auto">Copy profile</label><select id="shfrom" aria-label="Copy from profile">${profOpts()}</select>
+        <label for="shto" style="width:auto">onto profile</label><select id="shto" aria-label="Copy onto profile">${profOpts()}</select><button id="shcopyp">Copy…</button></div>` : ""}
       <div id="shpreview"></div>
-      <details class="tuck" id="shwhat"><summary>What is included</summary><p class="note">Everything on this profile: actuation and Rapid Trigger, how each key fires, dead zones, SOCD pairs, game keys, Lowest point mode${ctx.v208 ? ", neighbour guard" : ""} and the keymap.</p></details>
-      <div class="f8-undo ${undo ? "" : "hidden"}" id="shundorow"><button id="shundo">Undo the import</button><span class="note">Puts profile ${(undo?.profile ?? ctx.profile) + 1} back to how it was.</span></div>`;
+      <details class="tuck" id="shcodefold" data-fold="shcode"><summary>Send a friend a short code</summary>
+        <p class="note">The code carries profile <span class="profnum">${ctx.profile + 1}</span>'s key settings, SOCD, game keys and keymap. Tap-hold, toggle, macros, gamepad and lighting need a file.</p>
+        <div class="row"><button id="shmake">Make a share code</button></div>
+        <div id="shcodebox" class="hidden"><textarea id="shcode" readonly aria-label="Share code"></textarea><div class="row" style="margin-top:6px"><button class="small" id="shcopy">Copy</button><span class="note" style="margin:0" id="shcodenote"></span></div></div>
+        <div class="row" style="margin-top:8px"><input type="text" id="shpaste" placeholder="Paste a share code (${CODE_PREFIX}…)" aria-label="Share code to load"><button id="shcheck">Check it</button></div>
+      </details>
+      <details class="tuck" id="shwhat" data-fold="shwhat"><summary>What is in a backup</summary><p class="note">Every profile: actuation and Rapid Trigger, how each key fires, dead zones, the keymap, SOCD pairs, game keys, tap-hold and toggle keys,
+        macros and other advanced keys, Lowest point mode${ctx.v208 ? ", neighbour guard" : ""}${ctx.echoGuard ? ", Echo Guard" : ""}, gamepad buttons and the tick rate. The whole-keyboard backup also keeps the lighting, Tournament mode and the keyboard options.
+        Not kept: calibration (it belongs to this keyboard's switches) and the polling rate. A file only loads onto a keyboard with the same keys in the same order. Files from older versions of this program still load.</p></details>
+      <div class="f8-undo ${undo ? "" : "hidden"}" id="shundorow"><button id="shundo">Undo</button><span class="note">${esc(undo?.what || "")}</span></div>`;
+    box.querySelectorAll("details[data-fold]").forEach((d) => { d.open = open.has(d.dataset.fold); });
+    $("shall").addEventListener("click", saveAll);
     $("shsave").addEventListener("click", saveFile);
     $("shmake").addEventListener("click", makeCode);
     $("shcopy").addEventListener("click", copyCode);
@@ -215,23 +486,37 @@ export function createShare(ctx) {
     });
     $("shcheck").addEventListener("click", () => preview(() => fromCode($("shpaste").value), "the share code"));
     $("shundo")?.addEventListener("click", doUndo);
+    if ($("shfrom")) { $("shfrom").value = ctx.profile; $("shto").value = (ctx.profile + 1) % P; }
+    $("shcopyp")?.addEventListener("click", copyPreview);
   }
 
+  function download(text, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
   async function saveFile() {
     try {
-      const o = await collect(ctx.kb, ctx.profile, opts());
-      const text = toJson(o, { board: ctx.kbName || ctx.BOARD.name, layout: layoutOf(ctx.BOARD), profile: ctx.profile + 1, saved: new Date().toISOString() });
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-      a.download = `soul-profile-${ctx.profile + 1}-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      ctx.status(`Profile ${ctx.profile + 1} saved as ${a.download}.`, "ok");
+      const o = await collect(ctx.kb, ctx.profile, caps());
+      const name = `soul-profile-${ctx.profile + 1}-${new Date().toISOString().slice(0, 10)}.json`;
+      download(toJson(o, meta({ profile: ctx.profile + 1 })), name);
+      ctx.status(`Profile ${ctx.profile + 1} saved as ${name}.`, "ok");
+    } catch (e) { ctx.status(e.message, "bad"); }
+  }
+  async function saveAll() {
+    try {
+      ctx.status("Reading every profile…");
+      const o = await collectKeyboard(ctx.kb, caps());
+      const name = `soul-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      download(toJson(o, meta()), name);
+      ctx.status(`Whole keyboard (${o.profiles.length} profiles${o.light ? ", lighting" : ""}) saved as ${name}.`, "ok");
     } catch (e) { ctx.status(e.message, "bad"); }
   }
   async function makeCode() {
     try {
-      const code = await toCode(await collect(ctx.kb, ctx.profile, opts()));
+      const code = await toCode(await collect(ctx.kb, ctx.profile, caps()));
       $("shcodebox").classList.remove("hidden");
       $("shcode").value = code;
       $("shcodenote").textContent = `${code.length} characters, profile ${ctx.profile + 1}.`;
@@ -245,50 +530,84 @@ export function createShare(ctx) {
     $("shcodenote").textContent = "Copied.";
   }
 
+  // The preview box: a list of changes (or groups of them) and one button
+  function showPreview(title, groups, go, extra = "") {
+    const n = groups.reduce((t, g) => t + g.lines.length, 0);
+    const ul = (lines) => `<ul class="f8-list">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`;
+    $("shpreview").innerHTML = `<div class="auto f8-box"><h4>${esc(title)}</h4>${extra}
+      ${n ? `<p class="note" style="margin:0">This will change:</p>${groups.map((g) => (g.title ? `<h5>${esc(g.title)}</h5>` : "") + ul(g.lines)).join("")}`
+        : `<p class="note" style="margin:0">Nothing would change: it already matches.</p>`}
+      <div class="row" style="margin-top:10px">${n ? `<button class="primary" id="shgo">${esc(go)}</button>` : ""}<button id="shcancel">Cancel</button></div></div>`;
+    $("shgo")?.addEventListener("click", doImport);
+    $("shcancel").addEventListener("click", () => { pending = null; $("shpreview").innerHTML = ""; });
+  }
+
   async function preview(read, from) {
-    const out = $("shpreview");
     try {
       const next = await read();
-      if (next.keys !== ctx.N) throw new Error(`This profile is for a keyboard with ${next.keys} keys; this one has ${ctx.N}.`);
-      // Every setting in it is by key number: from a keyboard whose keys are
-      // numbered differently it would land on the wrong keys
-      if (next.from?.layout && next.from.layout !== layoutOf(ctx.BOARD))
-        throw new Error(`This profile was saved on ${next.from.board || "another keyboard"}, whose keys are in a different order. It can't go on ${ctx.kbName || "this keyboard"}: the settings would land on the wrong keys.`);
-      const cur = await collect(ctx.kb, ctx.profile, opts());
-      const lines = describeChanges(cur, next, words());
-      pending = { next, cur, profile: ctx.profile };
+      const problem = fitProblem(next, here());
+      if (problem) throw new Error(problem);
       const other = next.from?.board && next.from.board !== (ctx.kbName || ctx.BOARD.name) ? `<p class="note" style="margin:0 0 6px">Saved on ${esc(next.from.board)}. Same key order as this keyboard.</p>` : "";
-      out.innerHTML = `<div class="auto f8-box"><h4>Load ${esc(from)} onto profile ${ctx.profile + 1}?</h4>${other}
-        ${lines.length ? `<p class="note" style="margin:0">This will change:</p><ul class="f8-list">${lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`
-          : `<p class="note" style="margin:0">Nothing would change: profile ${ctx.profile + 1} already matches.</p>`}
-        <div class="row" style="margin-top:10px">${lines.length ? `<button class="primary" id="shgo">Put it on profile ${ctx.profile + 1}</button>` : ""}<button id="shcancel">Cancel</button></div></div>`;
-      $("shgo")?.addEventListener("click", doImport);
-      $("shcancel").addEventListener("click", () => { pending = null; out.innerHTML = ""; });
-    } catch (e) { pending = null; out.innerHTML = `<p class="note f8-old">${esc(e.message)}</p>`; }
+      const old = next.from?.format === 1 ? `<p class="note" style="margin:0 0 6px">An older file: tap-hold, toggle, macros and lighting on the keyboard stay as they are.</p>` : "";
+      if (next.kind === "keyboard") {
+        ctx.status("Reading every profile…");
+        const cur = await collectKeyboard(ctx.kb, caps());
+        pending = { kind: "keyboard", next, cur };
+        const lessP = next.profiles.length < cur.profiles.length ? `<p class="note" style="margin:0 0 6px">It has ${next.profiles.length} profiles; the others stay as they are.</p>` : "";
+        showPreview(`Restore ${from} onto the whole keyboard?`, describeKeyboard(cur, next, words()), "Restore everything", other + lessP);
+        ctx.status("");
+      } else {
+        const cur = await collect(ctx.kb, ctx.profile, caps());
+        pending = { kind: "profile", next, cur, profile: ctx.profile };
+        showPreview(`Load ${from} onto profile ${ctx.profile + 1}?`, [{ lines: describeChanges(cur, next, words()) }], `Put it on profile ${ctx.profile + 1}`, other + old);
+      }
+    } catch (e) { pending = null; $("shpreview").innerHTML = `<p class="note f8-old">${esc(e.message)}</p>`; }
+  }
+
+  async function copyPreview() {
+    const from = +$("shfrom").value, to = +$("shto").value;
+    if (from === to) { $("shpreview").innerHTML = `<p class="note f8-old">Pick two different profiles.</p>`; return; }
+    try {
+      const next = await collect(ctx.kb, from, caps()), cur = await collect(ctx.kb, to, caps());
+      pending = { kind: "profile", next, cur, profile: to, copy: from };
+      showPreview(`Copy profile ${from + 1} onto profile ${to + 1}?`, [{ lines: describeChanges(cur, next, words()) }], `Copy onto profile ${to + 1}`,
+        `<p class="note" style="margin:0 0 6px">Profile ${to + 1} becomes the same as profile ${from + 1}. Profile ${from + 1} doesn't change.</p>`);
+    } catch (e) { pending = null; $("shpreview").innerHTML = `<p class="note f8-old">${esc(e.message)}</p>`; }
   }
 
   async function doImport() {
     const p = pending;
-    if (!p || p.profile !== ctx.profile) return;
+    if (!p) return;
     try {
-      const skipped = await applyProfile(ctx.kb, p.profile, p.next, p.cur, opts());
-      undo = { profile: p.profile, data: p.cur };
+      let skipped;
+      if (p.kind === "keyboard") {
+        ctx.status("Restoring every profile…");
+        skipped = await applyKeyboard(ctx.kb, p.next, p.cur, caps());
+        undo = { kind: "keyboard", data: p.cur, what: "Puts the whole keyboard back to how it was before the restore." };
+        await ctx.afterRestore?.();
+      } else {
+        skipped = await applyProfile(ctx.kb, p.profile, p.next, p.cur, caps());
+        undo = { kind: "profile", profile: p.profile, data: p.cur, what: `Puts profile ${p.profile + 1} back to how it was.` };
+      }
       pending = null;
       await ctx.loadProfile();
       render();
-      ctx.status(`Loaded onto profile ${p.profile + 1}.${skipped.length ? ` ${skipped.length} SOCD pair or full-press key could not go on (a key already has another advanced key).` : ""} Press Undo to go back.`, "ok");
+      const what = p.kind === "keyboard" ? "Backup restored onto the whole keyboard." : p.copy !== undefined ? `Profile ${p.copy + 1} copied onto profile ${p.profile + 1}.` : `Loaded onto profile ${p.profile + 1}.`;
+      ctx.status(`${what}${skipped.length ? ` ${skipped.length} SOCD pair or full-press key could not go on (a key already has another advanced key).` : ""} Press Undo to go back.`, "ok");
     } catch (e) { ctx.status("Loading stopped: " + e.message, "bad"); }
   }
   async function doUndo() {
     const u = undo;
     if (!u) return;
     try {
-      const cur = await collect(ctx.kb, u.profile, opts());
-      await applyProfile(ctx.kb, u.profile, u.data, cur, opts());
+      if (u.kind === "keyboard") {
+        await applyKeyboard(ctx.kb, u.data, await collectKeyboard(ctx.kb, caps()), caps());
+        await ctx.afterRestore?.();
+      } else await applyProfile(ctx.kb, u.profile, u.data, await collect(ctx.kb, u.profile, caps()), caps());
       undo = null;
       await ctx.loadProfile();
       render();
-      ctx.status(`Import undone. Profile ${u.profile + 1} is back to how it was.`, "ok");
+      ctx.status(u.kind === "keyboard" ? "Restore undone. The keyboard is back to how it was." : `Undone. Profile ${u.profile + 1} is back to how it was.`, "ok");
     } catch (e) { ctx.status("Undo failed: " + e.message, "bad"); }
   }
 
@@ -298,7 +617,7 @@ export function createShare(ctx) {
       if (!box) return;
       if (!box.firstChild) return render();
       box.querySelectorAll(".profnum").forEach((e) => { e.textContent = ctx.profile + 1; });
-      if (pending && pending.profile !== ctx.profile) { pending = null; $("shpreview").innerHTML = ""; }
+      if (pending && pending.kind === "profile" && pending.copy === undefined && pending.profile !== ctx.profile) { pending = null; $("shpreview").innerHTML = ""; }
     },
   };
 }
