@@ -249,9 +249,9 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
   parts.F = async () => {
     let p = await open({ kind: "v1", fw: "2.10" });
     await shown(p);
-    ok(/2\.12 \(it has 2\.10\)/.test(await text(p, "#updtext")), "MAD68 HE Limited bar: " + await text(p, "#updtext"));
+    ok(/2\.13 \(it has 2\.10\)/.test(await text(p, "#updtext")), "MAD68 HE Limited bar: " + await text(p, "#updtext"));
     await p.click("#updgo");
-    await said(p, /Done: Soul firmware 2\.12 is on the MADLIONS MAD68 HE Limited/);
+    await said(p, /Done: Soul firmware 2\.13 is on the MADLIONS MAD68 HE Limited/);
     ok((await log(p)) === "bootloader,updater,soul" && (await asks(p)) === 0, "one press: " + await log(p));
     ok(await p.isHidden("#updbar"), "MAD68: the bar is gone");
     await clean(p, "MAD68 HE Limited");

@@ -1,5 +1,19 @@
 # Soul HE 2.25 (2026-12-22)
 
+## 2.25.1: the program finds keyboards again
+
+2.24.0 and 2.25.0 were packed without `app/stockcfg/` (`desktop/build-web.sh` copied only the
+modules in `app/` and `app/probe/`), so the page's module script never started: "Looking for
+keyboards…" for good, on every keyboard. The page tests run from `app/`, so they passed.
+
+- `build-web.sh` copies every module folder, then runs `desktop/tests/web_files_check.mjs`,
+  which follows the imports from `index.html` and stops the build if a file is missing.
+- `desktop/tests/tray_electron_check.js` also checks that the page started and looked for
+  keyboards, and runs on the packed program with `APP=dist/win-unpacked/resources/app.asar`.
+  Run it that way before every release. It fails on 2.25.0 and passes on 2.25.1.
+
+The firmware files are the same as in 2.25.0.
+
 Program 2.25.0 (2.23.0 was skipped: 2.24.0 came out first), firmware 2.13 for the MAD68 HE Limited (INFO byte 24 = 6), Soul AT32 1.15.0
 for the other AT32 boards. Research and audits: research/round6-2026-12-22.
 
