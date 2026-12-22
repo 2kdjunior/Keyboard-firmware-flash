@@ -587,12 +587,14 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
   if (soul_fire_last.key == key)
     soul_fire_last.key = 255;
 #endif
+  // Not while learning is locked or in Tournament mode (2.10; the key's own
+  // Intent speed too since round 3, SYNTHESIS-FIXES #8)
+  if (soul_lp_frozen())
+    return 255;
   const soul_key_t *k = SOUL_KEY(key);
   if (lowest || !soul_intent_on(k)) {
     // Lowest point mode: one step up the speed ladder (saved with what it
-    // learns). Not while learning is locked or in Tournament mode (2.10).
-    if (soul_lp_frozen())
-      return 255;
+    // learns)
     if (lp_mark_misclick(&soul_lp_keys[key], &soul_lp_learned[key]))
       soul_lp_dirty = true;
     soul_live_changed(key, 1); // the marked key flashes red
@@ -935,8 +937,9 @@ static void soul_repair(void) {
  *
  * Version 1 (2.05 and older): Lowest point mode, Quick Stop, Multi-tap and
  * the learned values added (off / defaults). Version 2 (2.06): Tournament
- * mode added (off). Version 2 or 3 (2.07): the learned speed limits become
- * steps on the speed ladder (the step with the same limit). Every version:
+ * mode added (off). Version 2 or 3 (2.06, 2.07): the learned speed limits
+ * become steps on the speed ladder (the step with the same limit); version 4
+ * has the steps already. Every version:
  * neighbour shadow added, on in every profile.
  *
  * All in one transaction: a power loss part way leaves the old settings as
@@ -965,7 +968,10 @@ static bool soul_migrate(void) {
   const bool tx = wear_leveling_begin(SOUL_TX_BYTES);
   if (from == 1) {
     soul_lp_defaults();
-  } else {
+  } else if (from <= 3) {
+    // Versions 2 and 3 saved speed limits; version 4 (2.08, 2.09) saves the
+    // steps already (round 3, SYNTHESIS-FIXES #6: converting them again
+    // loosened every learned key)
     for (uint32_t i = 0; i < NUM_KEYS; i++) {
       lp_learned_t l = soul_settings->learned[i];
       if (l.speed == 0xFF && l.firm == 0xFF)

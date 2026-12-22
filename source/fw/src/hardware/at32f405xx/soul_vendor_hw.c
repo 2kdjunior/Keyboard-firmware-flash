@@ -29,6 +29,7 @@
 #endif
 #include "soul_vendor.h"
 #include "tusb.h"
+#include "wear_leveling.h"
 
 #if !defined(SOUL_RESCUE_MAX_FAILED)
 #define SOUL_RESCUE_MAX_FAILED 3
@@ -353,6 +354,10 @@ void soul_vendor_leave(uint32_t request, bool keep_settings) {
   // (Not before tud_init: Esc held at plug-in comes here first, and
   // tud_disconnect would then index the USB cores with an invalid port)
   if (soul_ram_ready && __get_IPSR() == 0 && tud_inited()) {
+    // Settings writes waiting in the cache for an idle clean-up (a full log
+    // while playing: up to 30 s after the last key) go to the flash first
+    if (keep_settings)
+      wear_leveling_task(true);
     // Let the PC see the keyboard go before it comes back as the updater
     tud_disconnect();
     const uint32_t start = DWT->CYCCNT;

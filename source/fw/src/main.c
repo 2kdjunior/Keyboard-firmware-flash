@@ -32,11 +32,11 @@
 #include "xinput.h"
 
 // No key pressed for this long counts as idle for a settings clean-up (the
-// erase stops the keyboard for 1-2 s: never in a pause between two fights)
+// erase stops the keyboard for 1-2 s: never in a pause between two fights).
+// A full settings log waits for it too (wear_leveling_busy): until then the
+// writes stay in the cache (round 3, SYNTHESIS-FIXES #3: 2.10 waited only
+// 3 s after the last key, so a full log could still erase mid-round)
 #define MAIN_SETTINGS_IDLE_MS 30000
-// A full settings log is never cleaned up while a key is pressed or this
-// soon after one was (2.10): the writes wait in the cache
-#define MAIN_SETTINGS_BUSY_MS 3000
 
 // When a key was last seen pressed
 static uint32_t last_pressed_ms;
@@ -54,7 +54,7 @@ static bool main_key_pressed(void) {
 bool wear_leveling_busy(void) {
   return !tud_suspended() &&
          (main_key_pressed() ||
-          timer_elapsed(last_pressed_ms) < MAIN_SETTINGS_BUSY_MS);
+          timer_elapsed(last_pressed_ms) < MAIN_SETTINGS_IDLE_MS);
 }
 #endif
 

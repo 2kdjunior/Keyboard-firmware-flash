@@ -293,8 +293,14 @@ static int32_t matrix_filter(uint32_t key, uint16_t raw) {
     step = (mag + (1u << MATRIX_FRAME_EMA_EXPONENT) - 1) >>
            MATRIX_FRAME_EMA_EXPONENT;
 #else
-  step = (mag + (1u << MATRIX_EMA_ALPHA_EXPONENT) - 1) >>
-         MATRIX_EMA_ALPHA_EXPONENT;
+#if defined(MATRIX_LOOP_FAST_DELTA)
+  if (mag >= (uint32_t)MATRIX_LOOP_FAST_DELTA << 4)
+    // Moving fast (Soul AT32, round 3): alpha 3/4 for this scan
+    step = mag - (mag >> 2);
+  else
+#endif
+    step = (mag + (1u << MATRIX_EMA_ALPHA_EXPONENT) - 1) >>
+           MATRIX_EMA_ALPHA_EXPONENT;
 #endif
   acc += err < 0 ? -(int32_t)step : (int32_t)step;
   if (acc < 0)

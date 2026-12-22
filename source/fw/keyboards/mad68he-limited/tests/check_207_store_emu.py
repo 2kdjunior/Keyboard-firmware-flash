@@ -22,7 +22,8 @@ sector image can be cut (a power loss) and booted again.
    writes still go in the log; no consolidation while a key is held, nor in
    the first 30 s after; one once idle (or USB suspended); the settings
    booted from the consolidated sector match. 2.10: a full log with a key
-   down (or one let go under 3 s ago) does not consolidate: the writes wait
+   down (or one let go under 30 s ago; 3 s before round 3) does not
+   consolidate: the writes wait
    in the cache, a transaction too, and a power cut loses them all together;
    the idle clean-up writes them; a full log on an idle keyboard
    consolidates at once; a clean-up still waiting at power-off runs at the
@@ -326,11 +327,15 @@ b5.uc.mem_write(kaddr, b"\0")
 tick(2000)
 b5.wl_write(12030, [3, 3, 3])                               # 2 s after the key: still busy
 assert len(b5.erases) == n_erase + 2, "consolidated within 3 s of the last key"
-tick(29000)
+tick(3000)
+b5.wl_write(12033, [4, 4, 4])                               # 5 s after: busy (round 3: was idle)
+assert len(b5.erases) == n_erase + 2, "full log consolidated 5 s after the last key"
+assert b5.var("wl_deferred", 1) == 1
+tick(26000)
 assert len(b5.erases) == n_erase + 3, "deferred writes never cleaned up"
 assert b5.var("wl_deferred", 1) == 0 and b5.var("write_address") == LOG_START
 assert boot(b5.sector()).cache() == b5.cache(), "deferred writes lost by the clean-up"
-# an idle keyboard (no key for 3 s): a full log consolidates at once, as before
+# an idle keyboard (no key for 30 s): a full log consolidates at once, as before
 b5.w32(S["write_address"], END - 4)
 b5.wl_write(12000, [5, 4, 3, 2, 1])
 assert len(b5.erases) == n_erase + 4 and b5.var("write_address") == LOG_START, "full log not consolidated"
@@ -348,7 +353,7 @@ assert b7.var("write_address") == LOG_START and b7.var("consolidate_pending", 1)
 assert list(b7.cache()[12000:12005]) == [7] * 5
 print("5 clean-up: from half the log the writes still go in the log; none while a key is held "
       "or within 30 s of it, one once idle (and with USB suspended); a full log with a key down "
-      "(or under 3 s after) waits in the cache, a transaction too, a power cut loses them all "
+      "(or under 30 s after) waits in the cache, a transaction too, a power cut loses them all "
       "together, the idle clean-up keeps them; a full idle log at once; a clean-up waiting at "
       "power-off done at the next start; settings intact after each")
 
