@@ -149,6 +149,46 @@ static void analog_shift_bit(bool bit) {
 }
 #endif
 
+#if defined(ADC_MUX_ONE_HOT) && !defined(ADC_MUX_SHIFT_REGISTER)
+// The select lines' ports, each with the BSRR word that releases all of its
+// lines (r6): the ADC interrupt releases every line with one write per port
+// instead of a HAL call per line (about 200 instructions on the MAD68 HE,
+// in the interrupt before the settle timer starts, every column)
+#define MUX_MAX_PORTS 9
+static GPIO_TypeDef *mux_ports[MUX_MAX_PORTS];
+static uint32_t mux_release[MUX_MAX_PORTS];
+static uint32_t mux_num_ports;
+// A select line on a port past the table (a damaged board block): line by
+// line as before
+static bool mux_by_line;
+
+static uint32_t mux_bsrr(uint16_t pin, GPIO_PinState level) {
+  // As HAL_GPIO_WritePin: set in the low half, reset in the high half
+  return level != GPIO_PIN_RESET ? (uint32_t)pin : (uint32_t)pin << 16;
+}
+
+static void analog_mux_ports_init(void) {
+  mux_num_ports = 0;
+  mux_by_line = false;
+  for (uint32_t i = 0; i < MUX_COLS; i++) {
+    GPIO_TypeDef *const port = MUX_PORT(i);
+    uint32_t p = 0;
+    while (p < mux_num_ports && mux_ports[p] != port)
+      p++;
+    if (p == mux_num_ports) {
+      if (p == MUX_MAX_PORTS) {
+        mux_by_line = true;
+        return;
+      }
+      mux_ports[p] = port;
+      mux_release[p] = 0;
+      mux_num_ports++;
+    }
+    mux_release[p] |= mux_bsrr(MUX_PIN(i), ADC_MUX_LINE_INACTIVE);
+  }
+}
+#endif
+
 static void analog_mux_select(uint32_t state) {
 #if defined(ADC_MUX_SHIFT_REGISTER)
   // A single "1" walks along the outputs (Keychron's 74HC164 column drive):
@@ -168,11 +208,15 @@ static void analog_mux_select(uint32_t state) {
   }
 #elif defined(ADC_MUX_ONE_HOT)
   // Release every line before driving the new one, so two never overlap
-  for (uint32_t i = 0; i < MUX_COLS; i++)
-    HAL_GPIO_WritePin(MUX_PORT(i), MUX_PIN(i),
-                      ADC_MUX_LINE_INACTIVE);
-  HAL_GPIO_WritePin(MUX_PORT(state), MUX_PIN(state),
-                    ADC_MUX_LINE_ACTIVE);
+  if (!mux_by_line) {
+    for (uint32_t p = 0; p < mux_num_ports; p++)
+      mux_ports[p]->BSRR = mux_release[p];
+  } else {
+    for (uint32_t i = 0; i < MUX_COLS; i++)
+      HAL_GPIO_WritePin(MUX_PORT(i), MUX_PIN(i),
+                        ADC_MUX_LINE_INACTIVE);
+  }
+  MUX_PORT(state)->BSRR = mux_bsrr(MUX_PIN(state), ADC_MUX_LINE_ACTIVE);
 #else
   for (uint32_t i = 0; i < MUX_COLS; i++)
     HAL_GPIO_WritePin(MUX_PORT(i), MUX_PIN(i),
@@ -352,6 +396,9 @@ void analog_init(void) {
   }
 #else
   // Initialize multiplexer select pins
+#if defined(ADC_MUX_ONE_HOT)
+  analog_mux_ports_init();
+#endif
   for (uint32_t i = 0; i < MUX_COLS; i++) {
     GPIO_InitTypeDef gpio_init = {0};
 

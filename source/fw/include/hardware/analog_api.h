@@ -148,6 +148,20 @@ uint16_t analog_read(uint8_t key);
 uint16_t analog_rest_hint(uint8_t key);
 #endif
 
+#if defined(ANALOG_HAS_KEY_COUNT)
+/**
+ * @brief Keys the board really has, from key 0 on
+ *
+ * A driver whose key count is only known at run time (Soul AT32: the wiring
+ * block) defines `ANALOG_HAS_KEY_COUNT`. Keys from this one up to `NUM_KEYS`
+ * are not wired: `analog_read` gives them a flat 0 for good, so they never
+ * press and the matrix leaves them out of every frame.
+ *
+ * @return Keys in use (at most `NUM_KEYS`)
+ */
+uint32_t analog_num_keys(void);
+#endif
+
 #if defined(ANALOG_HAS_FRAME_COUNT)
 /**
  * @brief Number of ADC frames finished so far

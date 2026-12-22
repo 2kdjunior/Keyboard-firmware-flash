@@ -29,6 +29,11 @@
 // AT32 scan (src/soul_at32.c) reads every key in `analog_task` instead, so
 // there every `matrix_scan` call is a new frame.
 #define ANALOG_HAS_FRAME_COUNT 1
+#else
+// The wiring block says how many keys the board has (`analog_num_keys`):
+// the matrix works only on those (r6: 61 of the 110 key slots on the MAD
+// Light 60 HE, about 40 % of every frame)
+#define ANALOG_HAS_KEY_COUNT 1
 #endif
 
 // ADC resolution in bits, set by `scripts/make.py`

@@ -35,7 +35,14 @@ static gpio_type *const sa_ports[8] = {GPIOA, GPIOB, GPIOC, GPIOD, GPIOD, GPIOF,
 
 static gpio_type *sa_port(uint8_t pin) { return sa_ports[(pin / 16) & 7]; }
 
+static uint32_t sa_pin_epoch;
+
+uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
+
+uint32_t sa_hw_cycles(void) { return DWT->CYCCNT; }
+
 void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
+  sa_pin_epoch++;
   gpio_type *gpio = sa_port(pin);
   // Every port is clocked on first use. Soul AT32 has no analog_init of
   // the stock kind, so nothing else turns port C on: without its clock PC6..
@@ -84,6 +91,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
 }
 
 void sa_hw_pin_write(uint8_t pin, bool level) {
+  sa_pin_epoch++;
   gpio_type *gpio = sa_port(pin);
   const uint16_t bit = (uint16_t)(1u << (pin % 16));
   if (level)
@@ -188,13 +196,25 @@ static void sa_adc_init(void) {
 uint16_t sa_hw_adc(uint8_t channel) {
   if (!sa_adc_ready)
     sa_adc_init();
-  adc_ordinary_channel_set(ADC1, (adc_channel_select_type)channel, 1,
-                           ADC_NUM_SAMPLE_CYCLES);
-  adc_ordinary_software_trigger_enable(ADC1, TRUE);
+  // The same register writes as adc_ordinary_channel_set(ADC1, channel, 1,
+  // ADC_NUM_SAMPLE_CYCLES), adc_ordinary_software_trigger_enable and
+  // adc_flag_get / adc_ordinary_conversion_data_get, without the library's
+  // calls and switches (r6: about 35 instructions less a key read)
+  if (channel < 10) {
+    const uint32_t sh = 3u * channel;
+    ADC1->spt2 = (ADC1->spt2 & ~(7u << sh)) |
+                 ((uint32_t)ADC_NUM_SAMPLE_CYCLES << sh);
+  } else if (channel < 18) {
+    const uint32_t sh = 3u * (channel - 10u);
+    ADC1->spt1 = (ADC1->spt1 & ~(7u << sh)) |
+                 ((uint32_t)ADC_NUM_SAMPLE_CYCLES << sh);
+  }
+  ADC1->osq3_bit.osn1 = channel;
+  ADC1->ctrl2_bit.ocswtrg = TRUE;
   uint32_t guard = 100000;
-  while (adc_flag_get(ADC1, ADC_CCE_FLAG) == RESET && --guard)
+  while (!(ADC1->sts & ADC_CCE_FLAG) && --guard)
     ;
-  return adc_ordinary_conversion_data_get(ADC1);
+  return (uint16_t)ADC1->odt_bit.odt;
 }
 
 extern const uint8_t _sa_page[];

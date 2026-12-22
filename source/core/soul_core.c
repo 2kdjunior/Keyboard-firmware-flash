@@ -55,11 +55,14 @@ int32_t soul_speed_feed(soul_speed_t *s, uint8_t distance, uint32_t now_us) {
   // The newest sample at least SOUL_SPEED_SPAN_US old, else the oldest kept
   uint8_t from =
       s->count < SOUL_SPEED_WINDOW ? 0 : s->head; // head now points at oldest
-  for (uint8_t j = 1; j < s->count; j++) {
-    const uint8_t i =
-        (uint8_t)((newest + SOUL_SPEED_WINDOW - j) % SOUL_SPEED_WINDOW);
+  // Back from the newest: (newest - j) round the window, one step at a time
+  // (r6: the same samples as the modulo per step, in half the instructions;
+  // this runs for every key in every frame)
+  uint32_t i = newest;
+  for (uint32_t j = 1; j < s->count; j++) {
+    i = i ? i - 1u : SOUL_SPEED_WINDOW - 1u;
     if (now_us - s->t[i] >= SOUL_SPEED_SPAN_US) {
-      from = i;
+      from = (uint8_t)i;
       break;
     }
   }

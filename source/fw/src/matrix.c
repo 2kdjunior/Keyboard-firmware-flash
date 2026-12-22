@@ -721,6 +721,20 @@ static void matrix_capture_bottom(uint32_t key, int32_t err) {
 #endif
 
 /**
+ * @brief Keys worked on every frame: the ones the board has
+ *
+ * The others read a flat 0 for good and never press (r6: the MAD Light 60
+ * HE has 61 of its build's 110 key slots; they were about 40 % of a frame)
+ */
+static inline uint32_t matrix_keys(void) {
+#if defined(ANALOG_HAS_KEY_COUNT)
+  return M_MIN((uint32_t)NUM_KEYS, analog_num_keys());
+#else
+  return NUM_KEYS;
+#endif
+}
+
+/**
  * @brief Rest tracking for one key at the end of a window
  */
 static void matrix_track_rest(uint32_t key) {
@@ -851,7 +865,8 @@ static void matrix_autosave(uint32_t now) {
  */
 static void matrix_track(uint32_t now) {
   bool any_pressed = false;
-  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+  const uint32_t keys = matrix_keys();
+  for (uint32_t i = 0; i < keys; i++) {
     const uint16_t filtered = key_matrix[i].adc_filtered;
     if (filtered < window_min[i])
       window_min[i] = filtered;
@@ -882,7 +897,7 @@ static void matrix_track(uint32_t now) {
 
   if (now - window_start >= MATRIX_REST_TRACK_INTERVAL) {
     window_start = now;
-    for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    for (uint32_t i = 0; i < keys; i++) {
 #if defined(MATRIX_NOISE_FLOOR) && defined(SOUL_SETTINGS_OFFSET)
       // The noise measured at rest since (raw readings, standard deviation
       // x10): the filtered reading wanders about 1.2 of it above its rest
@@ -1072,8 +1087,10 @@ static void matrix_frame_end(void) {
 #if defined(MATRIX_COMMON_MODE)
   // Half way to the median each frame, with half of the keys in use or
   // more at rest (a hand on the board is not the supply)
+  // (Keys past the board's own read 0 and rest at 0: never counted)
   uint32_t used = 0;
-  for (uint32_t i = 0; i < NUM_KEYS; i++)
+  const uint32_t keys = matrix_keys();
+  for (uint32_t i = 0; i < keys; i++)
     used += key_matrix[i].adc_rest_value >= 64;
   if (cm_n >= 8 && cm_n * 2 >= used) {
     // Insertion sort
@@ -1609,7 +1626,8 @@ bool matrix_scan(void) {
   const uint32_t now_us = 0;
   const bool lowest = false;
 #endif
-  for (uint32_t i = 0; i < NUM_KEYS; i++)
+  const uint32_t keys = matrix_keys();
+  for (uint32_t i = 0; i < keys; i++)
     matrix_scan_key(i, now_us, lowest);
 #if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
   // A whole frame at once: every column in it (1 for a driver without

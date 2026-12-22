@@ -435,10 +435,47 @@ static void sa_scan_prepare(const sa_scan_t *s) {
 #undef SA_START
 }
 
-// Read the given sites (sorted by step, then address) into out[]
+// Head start (r6): the playing scan selects the next frame's first address
+// as soon as it has read the last key of this one, so that address settles
+// while the main loop works (the matrix, the report, the lights) instead of
+// at the start of the next walk. The next walk waits only what is left of
+// the settle time. Never on a counter board, and only if no pin at all has
+// been touched in between (sa_hw_pin_epoch: the key finder, a probe, the
+// lights' own pins); otherwise the walk selects and waits as always.
+static struct {
+  bool on;
+  uint8_t addr;
+  uint32_t at;    // sa_hw_cycles() right after the address went out
+  uint32_t epoch; // sa_hw_pin_epoch() then
+} sa_ahead;
+
+// (The first address's keys are then read after a longer settle than the
+// others, never a shorter one. SA_HEAD_START 0 builds the old walk.)
+#if !defined(SA_HEAD_START)
+#define SA_HEAD_START 1
+#endif
+
+static bool sa_ahead_ok(const sa_scan_t *s, const uint16_t *sites, uint32_t n) {
+  (void)sites;
+  return SA_HEAD_START && n && s->num_steps == 1 && s->num_addr;
+}
+
+// Read the given sites (sorted by step, then address) into out[]. play: the
+// playing scan (head start), not one of the key finder's walks.
 static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t n,
-                    uint16_t *out) {
+                    uint16_t *out, bool play) {
   int32_t cur_step = -1, cur_addr = -1;
+  if (play && sa_ahead.on && sa_ahead_ok(s, sites, n) &&
+      sa_ahead.epoch == sa_hw_pin_epoch() &&
+      SA_SITE_ADDR(sites[0]) == sa_ahead.addr) {
+    const uint32_t need = s->settle_us * SA_HW_CYCLES_PER_US;
+    const uint32_t gone = sa_hw_cycles() - sa_ahead.at;
+    if (gone < need)
+      sa_hw_delay_us((need - gone + SA_HW_CYCLES_PER_US - 1) /
+                     SA_HW_CYCLES_PER_US);
+    cur_addr = sa_ahead.addr;
+  }
+  sa_ahead.on = false;
   for (uint32_t i = 0; i < n; i++) {
     const uint16_t site = sites[i];
     const int32_t step = SA_SITE_STEP(site), addr = SA_SITE_ADDR(site);
@@ -461,6 +498,17 @@ static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t n,
       cur_addr = addr;
     }
     out[i] = sa_hw_adc(s->input_ch[SA_SITE_INPUT(site)]);
+  }
+  if (play && sa_ahead_ok(s, sites, n)) {
+    const uint8_t first = SA_SITE_ADDR(sites[0]);
+    // (one address for every key: nothing changes, its time starts again,
+    // the old full wait)
+    if (first != cur_addr)
+      sa_set_addr(s, first);
+    sa_ahead.on = true;
+    sa_ahead.addr = first;
+    sa_ahead.at = sa_hw_cycles();
+    sa_ahead.epoch = sa_hw_pin_epoch();
   }
 }
 
@@ -670,7 +718,7 @@ void analog_task(void) {
     clean.settle_us = SA_MIN_SETTLE_US;
     scan = &clean;
   }
-  sa_walk(scan, sa_order_site, sa_order_n, sa_order_val);
+  sa_walk(scan, sa_order_site, sa_order_n, sa_order_val, true);
   const bool invert = b->scan.flags & SA_FLAG_INVERT;
   for (uint32_t i = 0; i < sa_order_n; i++)
     sa_values[sa_order_key[i]] =
@@ -684,6 +732,11 @@ uint16_t analog_rest_hint(uint8_t key) {
   return sa_wire && key < sa_wire->nkeys && sa_wire->key_rest[key]
              ? sw_value(sa_wire, sa_wire->key_rest[key])
              : 0;
+}
+
+uint32_t analog_num_keys(void) {
+  // Without a block every key reads 0: all of them, as before
+  return sa_state == 1 ? sa_active->num_keys : SA_MAX_KEYS;
 }
 
 uint16_t analog_read(uint8_t key) {
@@ -835,7 +888,7 @@ static void sa_plan_scan(uint16_t *dst, uint32_t samples) {
     if (sa_use_wire)
       sw_read(&sw_work_walk, sa_plan_sites, sa_plan_n, dst);
     else
-      sa_walk(&sa_plan, sa_plan_sites, sa_plan_n, dst);
+      sa_walk(&sa_plan, sa_plan_sites, sa_plan_n, dst, false);
     for (uint32_t i = 0; i < sa_plan_n; i++)
       acc[i] += dst[i];
   }
