@@ -359,6 +359,31 @@ for fn, args in (("HardFault_Handler", ()), ("BusFault_Handler", ()), ("UsageFau
     ok(n.r32(SA_PAGE) == c.r32(SA_PAGE) and not any(e[0] == "erase" for e in n.log),
        f"{fn} keeps the wiring and settings")
 
+# The start-up test build (soul-at32-ml2-test): each exit Soul takes by itself
+# first waits the time the PC app reads (casefree.mjs ML2_TEST_REASONS), at
+# the 8 MHz crm_reset leaves, feeding the watchdog; asked-for exits do not
+if "soul_diag_wait" in SYMS:
+    def waited(n, since=0):
+        feeds = sum(1 for e in n.log if e[0] == "reg" and e[1] == WDT_CMD and e[2] & 0xFFFF == 0xAAAA)
+        return ((n.shadow.get(0xE0001004, 0) - since) & 0xFFFFFFFF) / 8e6, feeds
+
+    for what, want, kw in (("damaged image", 4, dict(image=bytes(bad))),
+                           ("3 failed starts", 16, dict(regs={CTRLSTS: 0, **bpr(failed=3)})),
+                           ("watchdog reset", 20, dict(regs={CTRLSTS: 1 << 29, **bpr(failed=0)}))):
+        n = Chip(**kw)
+        n.stop_at(RUNNING)
+        n.boot(count=200_000_000)
+        secs, feeds = waited(n)
+        ok(n.reset and n.updater_requested() and want <= secs < want * 1.05 and feeds > want * 10,
+           f"test build: {what} waits {want} s first ({secs:.2f} s, watchdog fed {feeds} times)")
+    for fn, want in (("HardFault_Handler", 8), ("board_error_handler", 12), ("board_enter_bootloader", 0)):
+        n = again()
+        since = n.shadow.get(0xE0001004, 0)
+        n.call(fn, count=200_000_000)
+        secs, _ = waited(n, since)
+        ok(n.reset and n.updater_requested() and want <= secs < want * 1.05 + 1,
+           f"test build: {fn} waits {want} s first ({secs:.2f} s)")
+
 # LEAVE 1: back to stock: Soul's own pages wiped, nothing else
 n = again()
 n.call("sa_hw_leave", 1)

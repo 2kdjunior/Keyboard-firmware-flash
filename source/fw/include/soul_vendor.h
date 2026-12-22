@@ -126,6 +126,8 @@ uint32_t soul_image_crc_sw(const uint32_t *words, uint32_t n_words,
 // chip's ROM recovery mode. Never returns.
 __attribute__((noreturn)) void soul_vendor_leave(uint32_t request,
                                                  bool keep_settings);
+// Soul cannot go on (board_error_handler): back to the maker's updater
+void soul_vendor_error(void);
 // board.c calls these (src/hardware/at32f405xx/soul_vendor_hw.c)
 void soul_vendor_start(void); // first thing in board_init
 void soul_vendor_task(void);  // every board_task

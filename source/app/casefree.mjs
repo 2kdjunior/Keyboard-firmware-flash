@@ -129,6 +129,30 @@ export function checkSoulVendorImage(bytes, vendor) {
   throw new Error("This is not a Soul AT32 file for this maker's updater.");
 }
 
+// The start-up test (Soul-AT32-ML2-test): what the time the keyboard spent
+// away from update mode says. Soul's test build, before it goes back to the
+// updater by itself, stays off USB for (fw soul_vendor_hw.c SOUL_DIAG_*):
+// 4 s image check failed, 8 s fault, 12 s stopped itself, 16 s 3 failed
+// starts, 20 s after a watchdog reset (plus the 6.5 s hang before it). The
+// updater's own restart adds about 0.5-2 s. awayMs: from the updater going
+// to it coming back; soulSeen: Soul reached the PC in between.
+export const ML2_TEST_REASONS = [
+  [0, 3000, "refused", "MadLions' updater did not start Soul at all: it came straight back to update mode."],
+  [3000, 7000, "image", "Soul started, but its image check failed (the firmware on the chip is not what was sent), so it went back to update mode."],
+  [7000, 11000, "fault", "Soul started and crashed (a fault), so it went back to update mode."],
+  [11000, 15000, "stop", "Soul started and stopped itself (start-up error), so it went back to update mode."],
+  [15000, 19500, "failed", "Soul started several times without reaching the PC, so it went back to update mode."],
+  [19500, 24000, "unclear", "It came back to update mode after a time that matches none of the test's reasons."],
+  [24000, 34000, "hang", "Soul started but hung (the watchdog reset it after 6.5 s), so it went back to update mode."],
+];
+export function ml2StartVerdict({ awayMs, soulSeen = false, back = "updater" }) {
+  if (back === "soul") return { code: "ok", text: "Soul started and reached the PC." };
+  if (back === "app") return { code: "app", text: "A MadLions firmware started instead of Soul." };
+  if (awayMs == null) return { code: back === "none" ? "none" : "stayed", text: back === "none" ? "Nothing came back on USB within the test's time." : "The updater never restarted after the write." };
+  const r = ML2_TEST_REASONS.find(([lo, hi]) => awayMs >= lo && awayMs < hi) || [0, 0, "unclear", "It came back to update mode after a time that matches none of the test's reasons."];
+  return { code: r[2], text: r[3] + (soulSeen ? " (Soul did reach the PC for a moment first.)" : "") };
+}
+
 //--------------------------------------------------------------------+
 // MadLions stock files (Artery updater)
 //--------------------------------------------------------------------+
