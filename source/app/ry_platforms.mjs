@@ -100,6 +100,63 @@ const ROWS = [
   ["ry5088", "Skyloong", "GK75", 2450],
   ["yc3121", "FL Esports", "GP75HE UK", 2869],
   ["yc3121", "AntGamer", "AGK75", 2516],
+  // Round 5 (smallbrands): Akko / MonsGeek / Ajazz / Epomaker / Yunzii models
+  // missing above. Platform = RongYuan's own tag at the start of the board
+  // name (ry5088_*, yc3121_*, yc3123_*, yc500_*; yc300 = "yichip"), from
+  // dot-agi/ry5088-flasher flasher/data/ry5088_devices.json ("ry5088-flasher")
+  // and PashOK7/HallJoy docs/research/protocol-catalogs/rongyuan-oem-records.json
+  // (Womier driver 3.2.15, "HallJoy Womier catalogue"). Some names exist on two
+  // chips (Akko MOD007B V3 HE: 1637 YiChip, 2871/2872 Artery; 5087B V2 HE:
+  // 2829 Artery, 3095 YiChip): only the dev_id tells them apart.
+  ["ry5088", "Ajazz", "ALUX60", 3218], // HallJoy Womier catalogue
+  ["ry5088", "Akko", "MOD007B V3-HE(UK)", 2872], // HallJoy Womier catalogue
+  ["ry5088", "Akko", "MOD007B V3-HE(US)", 2871], // HallJoy Womier catalogue
+  ["yc3123", "Akko", "5075B Plus", 2753], // ry5088-flasher
+  ["yichip", "Akko", "5075B Plus-S", 1528], // ry5088-flasher
+  ["yc3123", "Akko", "5075S", 3127], // ry5088-flasher
+  ["yc3123", "Akko", "5087B V2 HE", 3095], // ry5088-flasher
+  ["yc3121", "Akko", "5098B", 1923], // ry5088-flasher
+  ["yc500", "Akko", "5108B Plus", 1023], // ry5088-flasher
+  ["yc3121", "Akko", "MOD007B V3 HE", 1637], // ry5088-flasher
+  ["yc3121", "Akko", "MOD007PC-CX", 1304], // ry5088-flasher
+  ["yc3121", "Akko", "MU01", 1588], // ry5088-flasher
+  ["yc3121", "Akko", "MU02", 1991], // ry5088-flasher
+  ["yichip", "Akko", "PC75B Plus-S", 1374], // ry5088-flasher
+  ["yc3123", "Akko", "TAC87", 2786], // ry5088-flasher
+  ["ry5088", "Epomaker", "EPOMAKER HE75 V2", 3518], // HallJoy Womier catalogue
+  ["ry5088", "Epomaker", "EpomakerHE108", 3365], // HallJoy Womier catalogue
+  ["ry5088", "Epomaker", "Epomaker_HE60", 3746], // HallJoy Womier catalogue
+  ["ry5088", "Epomaker", "G84 HE JIS", 3703], // HallJoy Womier catalogue
+  ["ry5088", "Epomaker", "H60", 3662], // HallJoy Womier catalogue
+  ["ry5088", "Epomaker", "HE60 Wired", 3691], // HallJoy Womier catalogue
+  ["ry5088", "Epomaker", "HE60 Wireless", 3692], // HallJoy Womier catalogue
+  ["ry5088", "Epomaker", "HE65 Mag", 2376], // HallJoy Womier catalogue
+  ["ry5088", "Epomaker", "HE65 V2", 3417], // HallJoy Womier catalogue
+  ["ry5088", "Epomaker", "HE68 Llte", 3664], // HallJoy Womier catalogue
+  ["ry5088", "Epomaker", "HE68 Mag", 2465], // HallJoy Womier catalogue
+  ["yc3121", "Epomaker", "Dynatab75X-UK", 1723], // ry5088-flasher
+  ["yc3121", "Epomaker", "HE60 Lite", 3727], // HallJoy Womier catalogue
+  ["yc3123", "Epomaker", "HE60 Lite", 3759], // HallJoy Womier catalogue
+  ["yc3123", "Epomaker", "RT75", 3059], // ry5088-flasher
+  ["yc3123", "Epomaker", "RT85", 2895], // ry5088-flasher
+  ["yc3123", "MonsGeek", "FUN68", 3147], // ry5088-flasher
+  ["yc500", "MonsGeek", "ICE75", 1419], // ry5088-flasher
+  ["yc3121", "MonsGeek", "M1 V5", 1933], // ry5088-flasher
+  ["yc500", "MonsGeek", "M1W", 983], // ry5088-flasher
+  ["yc3121", "MonsGeek", "M1W HE", 1604], // ry5088-flasher
+  ["yc3121", "MonsGeek", "M3W", 1200], // ry5088-flasher
+  ["yc3121", "MonsGeek", "M5W", 1308], // ry5088-flasher
+  ["yc500", "MonsGeek", "M7W", 1215], // ry5088-flasher
+  ["yc500", "MonsGeek", "MG108B", 969], // ry5088-flasher
+  ["yc3123", "MonsGeek", "MG108B", 2739, 3245], // ry5088-flasher
+  ["yc3121", "MonsGeek", "MG75S HE", 1674], // ry5088-flasher
+  ["yc3123", "Yunzii", "AL75 PRO", 2923], // ry5088-flasher
+  ["yc3121", "Yunzii", "AL75PRO", 1876], // HallJoy Womier catalogue
+  ["yc3123", "Yunzii", "YUNZII E87", 3104], // ry5088-flasher
+  ["yc3121", "Yunzii", "YUNZII L75", 1981], // HallJoy Womier catalogue
+  ["yc3123", "Yunzii", "YUNZII QL108", 2644], // ry5088-flasher
+  ["yc3123", "Yunzii", "YZ75 MAX", 2931], // ry5088-flasher
+  ["yc500", "Yunzii", "YZ75 Pro", 1181], // HallJoy Womier catalogue
 ];
 
 const MAP = new Map();
