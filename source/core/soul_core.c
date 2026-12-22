@@ -966,7 +966,17 @@ static void kp_pair_event(key_print_t *kp, kp_pair_t *p, uint8_t key,
     } else if (p->gap_from == other &&
                now_us - kp->release_us[other] < KP_PAIR_WINDOW_US) {
       p->changes++;
-      p->sum_gap_ms += (now_us - kp->release_us[other]) / 1000u;
+      const uint32_t ms = (now_us - kp->release_us[other]) / 1000u;
+      p->sum_gap_ms += ms;
+#if SOUL_GAP_STATS
+      if (kp->gap_stats) {
+        const unsigned to = key == p->a ? 0u : 1u;
+        if (p->gap_n[to] < UINT8_MAX)
+          p->gap_n[to]++;
+        if (ms > p->gap_max_ms[to])
+          p->gap_max_ms[to] = (uint8_t)ms; // window < 250 ms
+      }
+#endif
     }
     // A neutral interval belongs to this pair alone. Other pairs may
     // still need the same release timestamp.

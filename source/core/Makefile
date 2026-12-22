@@ -30,3 +30,9 @@ bench: soul_core.c soul_core.h bench/echo_bench.c
 	ECHO=0 SEEDS=4 ACTIONS=3000 $(ECHO_TMP)
 	ECHO=1 SEEDS=4 ACTIONS=3000 $(ECHO_TMP)
 .PHONY: bench
+
+GAPS_TMP ?= /tmp/soul_test_gaps
+test-gaps: soul_core.c soul_core.h test_soul.c
+	$(CC) $(CFLAGS) -DSOUL_GAP_STATS=1 -o $(GAPS_TMP) soul_core.c test_soul.c -lm
+	$(GAPS_TMP)
+.PHONY: test-gaps

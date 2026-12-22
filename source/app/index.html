@@ -851,6 +851,8 @@
       <button id="kpstop" disabled>Stop</button>
       <button id="kpread" class="ghost" disabled>Read the results</button>
     </div>
+    <label id="gapoption" class="hidden"><input type="checkbox" id="gapopt"> Record longest gaps by direction in the next Key Print session</label>
+    <div class="note hidden" id="gapresults"></div>
     <div class="banner" id="kpbanner">Not recording. Your keys work exactly as set; Key Print is not watching.</div>
     <div class="auto hidden" id="dnabox">
       <h4>Your print: <span id="dnatype"></span></h4>
@@ -1651,12 +1653,23 @@ async function kpInfo() {
 setInterval(() => { if (kb && !liveOn && kpState.recording) kpInfo().catch(() => {}); }, 2000);
 $("kpstart").addEventListener("click", async () => {
   if (!confirm("Start a new recording? The last one's numbers are cleared.")) return;
-  await kb.keyPrint(true); await kpInfo(); status("Key Print is recording. Play or type normally.", "ok");
+  const gaps = pairData[0]?.gaps !== undefined && $("gapopt").checked;
+  try {
+    await kb.keyPrint(true, gaps);
+    $("gapopt").checked = false;
+    $("gapresults").classList.add("hidden");
+    await kpInfo();
+    status("Key Print is recording. Play or type normally.", "ok");
+  } catch (err) { status("Check the recording status. " + err.message, "bad"); }
 });
 $("kpstop").addEventListener("click", async () => { await kb.keyPrint(false); await kpInfo(); await kpRead(); status("Recording stopped. What it learned is below.", "ok"); });
 $("kpread").addEventListener("click", kpRead);
 async function kpRead() {
   await kpInfo();
+  if (pairData[0]?.gaps !== undefined) {
+    pairData = await kb.pairs();
+    drawGapResults(pairData);
+  }
   const [stats, sug] = [await kb.kpStats(), await kb.kpSuggestions()];
   kpRows = stats.map((s, k) => ({ k, s, g: sug[k] })).filter((r) => r.s.strokes > 0).sort((a, b) => b.s.strokes - a.s.strokes);
   $("kpkeys").textContent = kpRows.filter((r) => r.g.ok).length;
@@ -1766,7 +1779,27 @@ let pairData = BOARD.pairs.concat([[255, 255], [255, 255]]).map(([a, b]) => ({ a
 function keyOptions(v) {
   return `<option value="255">(none)</option>` + [...Array(N).keys()].map((k) => `<option value="${k}" ${k === v ? "selected" : ""}>${keyName(k)}</option>`).join("");
 }
+function drawGapResults(pairs) {
+  const supported = pairs[0]?.gaps !== undefined;
+  $("gapoption").classList.toggle("hidden", !supported);
+  if (!supported) $("gapopt").checked = false;
+  const box = $("gapresults");
+  box.classList.toggle("hidden", !pairs[0]?.gaps);
+  box.textContent = "";
+  if (!pairs[0]?.gaps) return;
+  box.textContent = "Longest neutral gaps under 250 ms. These measure time between your keys, not keyboard latency. Overlaps are excluded.";
+  for (const {a, b, gaps} of pairs) {
+    if (a >= N || b >= N) continue;
+    const line = document.createElement("div");
+    line.textContent = gaps.map(({count, maxMs}, i) => {
+      const direction = keyName(i ? a : b) + " → " + keyName(i ? b : a);
+      return direction + (count ? ": " + maxMs + " ms (" + count + (count === 255 ? "+" : "") + " samples)" : ": no gaps");
+    }).join(" · ");
+    box.appendChild(line);
+  }
+}
 function drawPairs() {
+  drawGapResults(pairData);
   $("pairs").innerHTML = pairData.map((p, i) => `<div class="pair"><div class="row">
     <select data-pa="${i}">${keyOptions(p.a)}</select> and <select data-pb="${i}">${keyOptions(p.b)}</select>
     <span style="color:var(--dim)">${p.changes ? `${p.changes} direction changes, ${p.overlaps} with both down${p.overlaps ? ` (about ${p.overlapMs} ms)` : ""}` : ""}</span></div>

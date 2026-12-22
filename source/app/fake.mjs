@@ -21,6 +21,7 @@ export function fakeKeyboard(opts = {}) {
   const v211 = v210 && opts.fw !== "2.10"; // 2.11: 0xB8 Echo Guard
   const blk = opts.block ? parseBlock(opts.block) : null;
   const a32 = opts.at32 || null;
+  const supportsGaps = v211 && !blk && !a32 && !opts.fw;
   const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
   const P = BOARD.numProfiles;
   const okKey = (a, b) => (a < N && b < N ? [a, b] : [255, 255]);
@@ -243,7 +244,7 @@ export function fakeKeyboard(opts = {}) {
         break;
       }
       case CMD.KEY_PRINT:
-        if (out[1] === 1) { st.rec = true; st.recStart = now(); }
+        if (out[1] === 1 || (supportsGaps && out[1] === 2)) { st.gaps = out[1] === 2; st.rec = true; st.recStart = now(); }
         else if (out[1] === 0) { if (st.rec) st.recMs = now() - st.recStart; st.rec = false; }
         else return refuse();
         r[1] = st.rec ? 1 : 0;
@@ -274,6 +275,11 @@ export function fakeKeyboard(opts = {}) {
       case CMD.PAIRS:
         if (out[1] === 1) for (let p = 0; p < 4; p++) st.pairs[p] = [out[2 + p * 2], out[3 + p * 2]];
         for (let p = 0; p < 4; p++) r.set(pairInfo(p), 1 + p * 11);
+        if (supportsGaps) {
+          r.set([71, st.gaps ? 49 : 48], 45);
+          r[63] = 0xa5 ^ out[10];
+          if (st.gaps && recSeconds() >= 2) r.set([1, 1, 5, 40], 47);
+        }
         break;
       case CMD.APPLY_SOCD: {
         let mode = out[3];

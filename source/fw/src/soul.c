@@ -1857,6 +1857,12 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       kp_stop(&soul_kp);
     else if (in[1] == 1)
       kp_start(&soul_kp, soul_now_us());
+#if SOUL_GAP_STATS
+    else if (in[1] == 2) {
+      kp_start(&soul_kp, soul_now_us());
+      soul_kp.gap_stats = true;
+    }
+#endif
     else
       return false;
     out[1] = soul_kp.running;
@@ -1971,7 +1977,16 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       const uint32_t gaps = pr->changes - pr->overlaps;
       put16(&o[8], gaps ? pr->sum_gap_ms / gaps : 0);
       o[10] = kp_pair_socd(pr);
+#if SOUL_GAP_STATS
+      memcpy(&out[47 + p * 4], pr->gap_n, 2);
+      memcpy(&out[49 + p * 4], pr->gap_max_ms, 2);
+#endif
     }
+#if SOUL_GAP_STATS
+    out[63] = (uint8_t)(0xA5 ^ in[10]); // confirm the tail is fresh
+    out[45] = 'G';
+    out[46] = soul_kp.gap_stats ? '1' : '0';
+#endif
     return true;
   }
   case SOUL_CMD_RESET:

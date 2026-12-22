@@ -410,3 +410,43 @@ Host regression from source/core, with no keyboard attached
 For 1,000 groups of A followed by four D taps, a7b5148 counted 4,000
 changes and 280,000 total gap ms. The corrected result is 1,000 and 10,000.
 This validates the counters, with no claim of reduced input latency.
+
+### Optional directional gap statistics on MAD68 HE Limited
+
+In Key Print, check **Record longest gaps by direction** before starting.
+Leave the box clear for a normal recording. Stop freezes results. Starting
+again clears them and defaults to off. The keyboard counts while the app is
+closed and keeps results in RAM until restart, a new recording or pair reset.
+Select Read the results when reconnecting. Interpret the maximum as one
+possibly unusual transition, never as input lag. No thresholds or SOCD
+settings change. The measurement uses logical matrix edges before SOCD.
+
+The MAD68 manifest sets SOUL_GAP_STATS for all translation units.
+C3 subcommand 2 starts with counters enabled. Legacy 0 stops and 1 starts
+without them. C7 keeps bytes 1–44 unchanged. Bytes 45–46 are ASCII G0
+(off) or G1 (collected). At 47 + 4 × slot, four bytes give counts ending
+on A and B, then maximum whole milliseconds ending on A and B. A and B
+mean the first and second configured keys. Counts saturate at 255, maxima
+continue updating. No sample differs from a sub-ms gap by the count.
+Only neutral transitions under 250 ms count. As with the underlying
+microsecond timestamps, a long inactivity interval near a full 32-bit
+clock period may alias a short one. Use short sessions for analysis.
+
+C7 byte 63 returns 0xA5 XOR request byte 10. The app confirms support with
+a second read using byte 10 = 1 because legacy tails may be stale.
+
+Run from source
+
+    make -C core test-gaps
+    node app/tests/gap_stats_check.mjs
+    node app/tests/protocol_vs_firmware.mjs build/mad68he-limited/firmware.elf
+    # With app/ served locally on port 8768 and Playwright installed
+    node app/tests/gap_stats_ui.cjs
+    for flag in 0 1; do
+      cc -Os -Icore -DSOUL_GAP_STATS=$flag core/bench/gap_direction.c core/soul_core.c -o /tmp/gap_direction
+      /tmp/gap_direction
+    done
+
+Both synthetic sessions have 200 gaps totalling 4,500 ms. Only the extension
+reports which direction has the 40 ms maximum and which has 5 ms. This
+measures additional information, not a change in gaming performance.

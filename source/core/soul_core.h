@@ -34,6 +34,9 @@
 #define SOUL_NUM_KEYS 68
 #endif
 #endif
+#ifndef SOUL_GAP_STATS
+#define SOUL_GAP_STATS 0
+#endif
 #if !defined(SOUL_NUM_PAIRS)
 #define SOUL_NUM_PAIRS 4
 #endif
@@ -638,10 +641,16 @@ typedef struct {
   uint32_t sum_gap_ms;
   uint8_t pending; // key pressed while its partner was still down, 255 = none
   uint8_t gap_from; // last release into neutral, consumed by the next press
+#if SOUL_GAP_STATS
+  uint8_t gap_n[2], gap_max_ms[2]; // indexed by destination (a, b)
+#endif
 } kp_pair_t;
 
 typedef struct {
   bool running;
+#if SOUL_GAP_STATS
+  bool gap_stats;
+#endif
   uint32_t started_us;
   // Time recorded, kept by kp_tick so it does not wrap with the 32-bit
   // microsecond clock (71.6 min)

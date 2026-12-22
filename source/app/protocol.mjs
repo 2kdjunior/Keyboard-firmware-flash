@@ -346,7 +346,9 @@ export class Keyboard {
     }
   }
 
-  async keyPrint(start) { return !!(await this.cmd(CMD.KEY_PRINT, start ? 1 : 0))[1]; }
+  async keyPrint(start, gaps = false) {
+    return !!(await this.cmd(CMD.KEY_PRINT, start ? (gaps ? 2 : 1) : 0))[1];
+  }
 
   async kpStats() {
     const all = [];
@@ -402,6 +404,18 @@ export class Keyboard {
         a: o[0], b: o[1], changes: o[2] | (o[3] << 8), overlaps: o[4] | (o[5] << 8),
         overlapMs: o[6] | (o[7] << 8), gapMs: o[8] | (o[9] << 8), socd: o[10],
       });
+    }
+    // Older boards can retain stale bytes past offset 44. Confirm that the
+    // current board answers a second, read-only request with a fresh tag.
+    if (r[63] === 0xa5 && r[45] === 71 && (r[46] === 48 || r[46] === 49)) {
+      const probe = await this.cmd(CMD.PAIRS, 0, new Uint8Array(8), 1);
+      if (probe[63] !== 0xa4 || probe[45] !== 71) return out;
+      for (let p = 0; p < 4; p++) {
+        const i = 47 + 4 * p;
+        out[p].gaps = r[46] === 49 ? [0, 1].map(j => ({
+          count: r[i + j], maxMs: r[i + 2 + j],
+        })) : null;
+      }
     }
     return out;
   }

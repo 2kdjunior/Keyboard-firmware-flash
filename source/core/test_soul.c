@@ -268,6 +268,43 @@ static void test_wobble_learned(void) {
   CHECK(s.strokes == 0, "no strokes from resting (%u)", s.strokes);
 }
 
+#if SOUL_GAP_STATS
+static void test_direction_gaps(void) {
+  kp_init(&kp);
+  kp_set_pair(&kp, 0, 1, 2);
+  kp_start(&kp, 0);
+  kp.gap_stats = true;
+  const kp_pair_t *p = &kp.pairs[0];
+  uint32_t t = 1000;
+  for (unsigned i = 0; i < 300; i++) {
+    kp_logical(&kp, 1, true, false, t);
+    kp_logical(&kp, 1, false, false, t + 1000);
+    kp_logical(&kp, 2, true, false, t + (i == 299 ? 250999u : 11000u));
+    kp_logical(&kp, 2, false, false, t + 260000);
+    t += 290000;
+  }
+  kp_stop(&kp);
+  CHECK(p->changes == 599 && !p->overlaps, "direction recording preserves changes");
+  CHECK(p->gap_n[0] == 255 && p->gap_n[1] == 255, "counts saturate");
+  CHECK(p->gap_max_ms[0] == 30 && p->gap_max_ms[1] == 249,
+        "maxima update after saturation and survive stop");
+  kp_start(&kp, t);
+  kp_logical(&kp, 1, true, false, t);
+  kp_logical(&kp, 1, false, false, t + 100);
+  kp_logical(&kp, 2, true, false, t + 2000);
+  CHECK(p->changes == 1 && !kp.gap_stats && !p->gap_n[1] && !p->gap_max_ms[1],
+        "ordinary recording resets and disables direction counters");
+  kp.gap_stats = true;
+  kp_logical(&kp, 1, true, false, t + 3000);
+  kp_logical(&kp, 2, false, false, t + 4000);
+  CHECK(p->overlaps == 1 && !p->gap_n[0], "overlap is not a neutral gap");
+  kp_logical(&kp, 1, false, false, t + 5000);
+  kp_logical(&kp, 2, true, false, t + 5500);
+  CHECK(p->gap_n[1] == 1 && !p->gap_max_ms[1], "sub-ms sample is present");
+  kp_set_pair(&kp, 0, 3, 4);
+  CHECK(!p->gap_n[1], "new pair clears old counts");
+}
+#endif
 static void test_pair_retaps(void) {
   kp_init(&kp);
   kp_set_pair(&kp, 0, 0, 1);
@@ -3277,6 +3314,9 @@ int main(void) {
   test_wobble_learned();
   test_pairs();
   test_pair_retaps();
+#if SOUL_GAP_STATS
+  test_direction_gaps();
+#endif
   test_stopped_records_nothing();
   test_ultra_click();
   test_single_spike_does_not_fire();

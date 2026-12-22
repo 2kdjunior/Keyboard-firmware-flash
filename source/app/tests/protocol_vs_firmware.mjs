@@ -44,6 +44,16 @@ ok(km.length === 68 && km[31] === 0x02 && km[33] === 0x05, "keymap layer 0: A an
 await kb.setKey(0, 2, 5, 0x10);
 ok((await kb.keymap(0, 2))[5] === 0x10, "keymap write");
 const pairs = await kb.pairs();
+if (pairs[0].gaps !== undefined) {
+  ok(pairs[0].gaps === null, "direction recording defaults off");
+  await kb.keyPrint(true, true);
+  ok((await kb.pairs())[0].gaps?.length === 2, "direction counters available");
+  await kb.keyPrint(false);
+  ok((await kb.pairs())[0].gaps?.length === 2, "stop retains results");
+  await kb.keyPrint(true);
+  ok((await kb.pairs())[0].gaps === null, "ordinary start disables counters");
+  await kb.keyPrint(false);
+}
 ok(pairs[0].a === 31 && pairs[0].b === 33 && pairs[1].a === 17 && pairs[1].b === 32 && pairs[0].socd === SOCD.UNKNOWN, "pairs A/D, W/S, no advice yet");
 ok((await kb.keyPrint(true)) === true && (await kb.soulInfo()).recording, "Key Print starts");
 ok((await kb.keyPrint(false)) === false, "Key Print stops");
