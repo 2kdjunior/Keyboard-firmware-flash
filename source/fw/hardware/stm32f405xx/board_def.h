@@ -43,6 +43,13 @@
 #define ADC_OVERSAMPLE 3
 #endif
 
+#if !defined(ADC_PARALLEL)
+// 1: ADC1, ADC2 and ADC3 convert a column together (analog.c, r7 W6): the same
+// conversions with the same sample time and settle time in a third of the
+// time. Off until it has run on a real keyboard.
+#define ADC_PARALLEL 0
+#endif
+
 // ADC resolution in bits, set by `scripts/make.py`
 #if ADC_RESOLUTION == 12
 #define ADC_RESOLUTION_HAL ADC_RESOLUTION_12B
