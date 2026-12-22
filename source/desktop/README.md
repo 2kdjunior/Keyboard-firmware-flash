@@ -46,6 +46,20 @@ first time: **More info -> Run anyway**.
   keyboard: refuses before a recording, then sets dead zones, Ultra Click and SOCD on the
   movement keys, lists what it changed, and Undo puts it all back.
 - The packaged program starts (Electron 45, from its archive) and reads its bundled file.
+- `tests/tray_check.js` (plain Node, stand-ins for Electron): with Switch by game on,
+  closing the window hides it to the tray (Open Soul HE / Switch by game / Quit); Quit
+  and Windows shutting down really quit; "Start with Windows (in the tray)" is a sign-in
+  entry for the portable .exe with `--hidden`. `tests/tray_electron_check.js` runs the
+  real Electron 45 on Linux under `xvfb-run`: `--hidden` shows no window and the page's
+  timers keep running, a second copy only brings the first forward.
+
+## Running in the tray (2.23)
+
+While Switch by game is on, or Start with Windows is ticked, closing the window leaves the
+program in the tray, so the keyboard keeps following the game in front. The window is
+hidden, not closed: the keyboard link (WebHID) lives in the page, which already
+reconnects after a replug or sleep. Quit it from the tray icon's menu. Only one copy runs;
+opening it again shows the one in the tray.
 
 ## Not checked
 
