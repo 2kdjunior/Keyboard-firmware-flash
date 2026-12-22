@@ -26,4 +26,6 @@
 // so no event log and no actuation / Rapid Trigger keys (2.25)
 #undef SOUL_EVENTS
 #define SOUL_EVENTS 0
+// Quiet keys (r7) are only tried together with the event log
+#undef MATRIX_QUIET_KEYS
 #define SOUL_ONBOARD 0
