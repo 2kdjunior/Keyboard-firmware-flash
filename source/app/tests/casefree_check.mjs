@@ -63,7 +63,7 @@ ok(cf.checkSoulVendorImage(RY, cf.VENDOR.rongyuan).length === RY.length - 0x200,
 ok(throws(() => cf.checkSoulVendorImage(ML2, cf.VENDOR.rongyuan)), "ML2 file refused for RongYuan");
 // The start-up test build and what its timing says
 {
-  const T = new Uint8Array(readFileSync(`${root}app/firmware/soul-at32/Soul-AT32-ML2-test-v1.15.0.bin`));
+  const T = new Uint8Array(readFileSync(`${root}app/firmware/soul-at32/Soul-AT32-ML2-test-v1.16.0.bin`));
   ok(cf.checkSoulVendorImage(T, cf.VENDOR.madlions).length === T.length, "start-up test file passes the same checks");
   const w = (o) => (T[o] | (T[o + 1] << 8) | (T[o + 2] << 16) | (T[o + 3] << 24)) >>> 0;
   ok(w(0) === 0x20000400 && w(4) < 0x08010800, "start-up test file: stack word and Reset_Handler where the stock firmware has them");

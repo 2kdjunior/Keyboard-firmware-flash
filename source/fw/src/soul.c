@@ -1702,8 +1702,9 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // build without it); 4 = 2.11 or newer (Echo Guard 0xB8, refused on a
     // build without it: see [27]); 5 = 2.12 or newer (counter-strafe fields in PAIRS, Auto optimise that keeps the Intent
     // speed at the default or stricter); 6 = 2.13 or newer (the actuation and
-    // Rapid Trigger keys, 0xB5 answer byte [7]; STATS bytes [22] and [23])
-    out[24] = 6;
+    // Rapid Trigger keys, 0xB5 answer byte [7]; STATS bytes [22] and [23]);
+    // 7 = 2.14 or newer (no Tournament mode)
+    out[24] = 7;
 #if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_UNIVERSAL)
     // [25] a fixed board behind a maker's updater: which one
     // (include/soul_vendor.h: 3 = NuPhy); LEAVE 0xD7 takes it back there.

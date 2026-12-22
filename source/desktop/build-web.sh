@@ -14,7 +14,7 @@ done
 # Geist fonts (SIL Open Font License) so the pages look the same offline
 mkdir -p web/fonts && cp ../app/fonts/*.woff2 ../app/fonts/OFL-Geist.txt web/fonts/
 mkdir -p web/firmware/soul-v1 && cp ../app/firmware/soul-v1/*.bin web/firmware/soul-v1/
-cp ../app/firmware/Soul68HE-v2.13.bin web/firmware/Soul68HE-v2.13.bin
+cp ../app/firmware/Soul68HE-v2.14.bin web/firmware/Soul68HE-v2.14.bin
 mkdir -p web/firmware/soul-at32 && cp ../app/firmware/soul-at32/*.bin web/firmware/soul-at32/
 # Soul for Keychron / Lemokey HE (STM32F401), once built
 if ls ../app/firmware/keychron/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/keychron && cp ../app/firmware/keychron/*.bin web/firmware/keychron/; fi

@@ -12,6 +12,9 @@
 
 // Before soul_vendor.h, which declares the vendor-only calls
 #define SOUL_AT32_VENDOR SOUL_VENDOR_RONGYUAN
+// Key filter 2 (r7, matrix_filter2.h): the constants for this many us a scan
+// (these boards' counter and row-switch wirings take about a millisecond)
+#define MATRIX_FILTER2 1200
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
