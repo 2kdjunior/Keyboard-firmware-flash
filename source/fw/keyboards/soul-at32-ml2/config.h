@@ -30,6 +30,9 @@
 // MATRIX_LOOP_FAST_DELTA)
 #define MATRIX_FRAME_EMA_EXPONENT 3
 #define MATRIX_FRAME_EMA_FAST_DELTA 64
+// (r7) The matrix tells the layout when a key changed and runs it after each
+// column: a change goes to USB in the middle of the scan (src/layout.c)
+#define MATRIX_CHANGE_HOOK 1
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
