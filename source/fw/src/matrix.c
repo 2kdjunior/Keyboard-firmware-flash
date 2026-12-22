@@ -931,10 +931,18 @@ static void matrix_track(uint32_t now) {
 }
 
 static void matrix_columns_init(void);
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+static uint8_t col_count; // (below, with the column work)
+#endif
 
 void matrix_init(void) { matrix_recalibrate(false); }
 
 void matrix_recalibrate(bool reset_bottom_out_threshold) {
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+  // The calibration calls analog_task: no column work from its walks
+  // (matrix_columns_init below starts it again)
+  col_count = 0;
+#endif
   if (reset_bottom_out_threshold) {
     uint16_t bottom_out_threshold[NUM_KEYS] = {0};
     EECONFIG_WRITE(bottom_out_threshold, bottom_out_threshold);
@@ -1442,6 +1450,22 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
 #endif
 }
 
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+/**
+ * @brief Work on some keys: keys[0..n-1], or keys 0..n-1 without a list
+ *
+ * The one place matrix_scan_key is called from, so it is built into this
+ * loop once (called per key, its entry and exit cost about 22 instructions
+ * a key, r6 C2)
+ */
+__attribute__((noinline)) static void
+matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
+                 bool lowest) {
+  for (uint32_t j = 0; j < n; j++)
+    matrix_scan_key(keys ? keys[j] : j, now_us, lowest);
+}
+#endif
+
 #if defined(ANALOG_HAS_COLUMN_SEQ)
 // Work on each column as soon as the ADC has converted it, instead of on
 // the whole frame after the last column: every key is looked at about half a
@@ -1489,7 +1513,8 @@ static void matrix_columns_init(void) {
     }
     col_seen[c] = analog_column_seq(c);
   }
-  if (total != NUM_KEYS)
+  // (Every key the board has: matrix_keys())
+  if (total != matrix_keys())
     return;
   col_start[n] = (uint8_t)total;
   col_count = (uint8_t)n;
@@ -1550,8 +1575,14 @@ static bool matrix_scan_columns(void) {
     if (age_us < MATRIX_COLUMN_MAX_AGE_US)
       now_us -= age_us;
 #endif
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+    matrix_scan_keys(&col_keys[col_start[c]],
+                     (uint32_t)(col_start[c + 1] - col_start[c]), now_us,
+                     lowest);
+#else
     for (uint32_t j = col_start[c]; j < col_start[c + 1]; j++)
       matrix_scan_key(col_keys[j], now_us, lowest);
+#endif
 #if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
     soul_stats_columns(1);
 #endif
@@ -1560,6 +1591,26 @@ static bool matrix_scan_columns(void) {
     col_next = (uint8_t)(c + 1 == col_count ? 0 : c + 1);
   }
   return any;
+}
+#endif
+
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+// The STATS pass was counted in this main-loop pass already (by the first
+// matrix_column_hook in analog_task, before any key of the pass)
+static bool pass_counted;
+
+void matrix_column_hook(void) {
+  // (0 while calibrating: matrix_recalibrate)
+  if (!col_count)
+    return;
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
+  if (!pass_counted) {
+    soul_stats_pass();
+    pass_counted = true;
+  }
+#endif
+  if (matrix_scan_columns())
+    col_live = true;
 }
 #endif
 
@@ -1587,7 +1638,21 @@ static void matrix_release_stale(void) {
 
 bool matrix_scan(void) {
 #if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+  if (!pass_counted)
+    soul_stats_pass();
+  pass_counted = false;
+#else
   soul_stats_pass();
+#endif
+#endif
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+  // The driver has stopped reading by column (its wiring was forgotten):
+  // whole frames from now on, so every key sees its new reading
+  if (col_count && analog_num_columns() != col_count) {
+    col_count = 0;
+    col_live = false;
+  }
 #endif
 #if defined(ANALOG_HAS_HEALTH)
   static bool released;
@@ -1627,8 +1692,12 @@ bool matrix_scan(void) {
   const bool lowest = false;
 #endif
   const uint32_t keys = matrix_keys();
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+  matrix_scan_keys(NULL, keys, now_us, lowest);
+#else
   for (uint32_t i = 0; i < keys; i++)
     matrix_scan_key(i, now_us, lowest);
+#endif
 #if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
   // A whole frame at once: every column in it (1 for a driver without
   // columns)

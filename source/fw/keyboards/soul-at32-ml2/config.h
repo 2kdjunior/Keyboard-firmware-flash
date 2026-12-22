@@ -11,6 +11,10 @@
 
 // Before soul_vendor.h, which declares the vendor-only calls
 #define SOUL_AT32_VENDOR SOUL_VENDOR_MADLIONS_V2
+// Work while it settles (r6): the matrix works on each select address's keys
+// while the next address settles, instead of the CPU only waiting (the
+// settle and ADC sample times are unchanged; hardware/at32f405xx/board_def.h)
+#define SA_SETTLE_WORK 1
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
