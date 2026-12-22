@@ -662,10 +662,17 @@ typedef struct {
   uint8_t a, b;      // key indexes, 255 = unused
   uint16_t changes;  // direction changes seen (one released, the other pressed)
   uint16_t overlaps; // of those, both were down at the same time
+  // The last change of direction alone (counter-strafe practice): ms
+  // from letting go of the old key to pressing the new one, negative when
+  // both were held that long. Sits in what was padding: no RAM added.
+  int16_t last_ms;
   uint32_t sum_overlap_ms;
   uint32_t sum_gap_ms;
   uint8_t pending; // key pressed while its partner was still down, 255 = none
+  uint8_t last_to; // the key that change went to, 255 = none yet
 } kp_pair_t;
+
+_Static_assert(sizeof(kp_pair_t) == 20, "kp_pair_t keeps its size (no RAM)");
 
 typedef struct {
   bool running;

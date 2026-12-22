@@ -876,6 +876,7 @@
       </div>
       <div id="autoresult"></div>
     </div>
+    <div class="auto hidden" id="strafebox"></div><!-- counter-strafe practice (strafe.mjs) -->
     <details class="tuck" id="kpdetails" style="margin:0 0 16px"><summary>Show every key's numbers</summary>
       <div id="kptable" class="tablewrap"><p class="note">Record first: each key's numbers show here.</p></div>
       <div class="row hidden" id="kpapplyrow" style="margin-top:12px">
@@ -2925,6 +2926,9 @@ const ctx208 = {
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), createWatcher(ctx208)];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
+// Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
+import { createStrafe } from "./strafe.mjs";
+f208.push(createStrafe(Object.assign(Object.create(ctx208), { kpInfo: () => kpInfo() })));
 // Soul 2.10 tools: what fired and why, Tournament mode per profile, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
 f208.push(...createTools210(ctx208));

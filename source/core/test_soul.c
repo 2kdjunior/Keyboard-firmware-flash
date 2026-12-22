@@ -297,6 +297,87 @@ static void test_pairs(void) {
   CHECK(p->overlaps == 1, "overlaps %u", p->overlaps);
   CHECK(p->sum_overlap_ms == 30, "overlap ms %u", (unsigned)p->sum_overlap_ms);
   CHECK(p->sum_gap_ms == 40, "gap ms %u", (unsigned)p->sum_gap_ms);
+  // The last change alone (counter-strafe practice): the D->A gap of 40 ms;
+  // the pause and the lone D tap after it left it alone
+  CHECK(p->last_ms == 40 && p->last_to == 1, "last change gap 40 ms to A (%d, %u)",
+        p->last_ms, p->last_to);
+}
+
+static void test_pair_last_change(void) {
+  CHECK(sizeof(kp_pair_t) == 20, "kp_pair_t still 20 bytes (%u)", (unsigned)sizeof(kp_pair_t));
+  kp_init(&kp);
+  CHECK(kp.pairs[0].last_to == 255 && kp.pairs[0].last_ms == 0, "no change yet after init");
+  kp_set_pair(&kp, 0, 1, 2); // A=1, D=2
+  kp_set_pair(&kp, 1, 3, 4); // W=3, S=4
+  CHECK(kp.pairs[0].last_to == 255, "no change yet after set pair");
+  uint32_t t = 5000;
+  kp_start(&kp, t);
+  const kp_pair_t *p = &kp.pairs[0];
+  // A -> D with a 12 ms gap
+  kp_logical(&kp, 1, true, false, t);
+  t += 90000;
+  kp_logical(&kp, 1, false, false, t);
+  t += 12000;
+  kp_logical(&kp, 2, true, false, t);
+  CHECK(p->changes == 1 && p->last_ms == 12 && p->last_to == 2, "gap A->D 12 ms (%u, %d, %u)",
+        p->changes, p->last_ms, p->last_to);
+  // D -> A, both held 25 ms: negative, to A (the key that was pressed in)
+  t += 80000;
+  kp_logical(&kp, 1, true, false, t);
+  CHECK(p->changes == 1 && p->last_to == 2, "overlap not counted before the old key lets go");
+  t += 25000;
+  kp_logical(&kp, 2, false, false, t);
+  CHECK(p->changes == 2 && p->overlaps == 1 && p->last_ms == -25 && p->last_to == 1,
+        "overlap D->A 25 ms (%u, %d, %u)", p->changes, p->last_ms, p->last_to);
+  // The new key let go first: not a change, last value kept
+  t += 60000;
+  kp_logical(&kp, 2, true, false, t);
+  t += 5000;
+  kp_logical(&kp, 2, false, false, t);
+  CHECK(p->changes == 2 && p->last_ms == -25 && p->last_to == 1, "aborted change keeps last");
+  // 0 ms gap (same reading) counts and is 0
+  t += 30000;
+  kp_logical(&kp, 1, false, false, t);
+  kp_logical(&kp, 2, true, false, t);
+  CHECK(p->changes == 3 && p->last_ms == 0 && p->last_to == 2, "0 ms gap (%d)", p->last_ms);
+  // Very long overlap: clamped to -32767 ms
+  t += 1000;
+  kp_logical(&kp, 1, true, false, t);
+  t += 40000000u; // 40 s both held
+  kp_logical(&kp, 2, false, false, t);
+  CHECK(p->last_ms == -32767 && p->last_to == 1, "long overlap clamped (%d)", p->last_ms);
+  // The other pair was left alone
+  CHECK(kp.pairs[1].changes == 0 && kp.pairs[1].last_to == 255, "W/S untouched");
+  // W/S pair works on its own
+  t += 100000;
+  kp_logical(&kp, 1, false, false, t);
+  kp_logical(&kp, 3, true, false, t);
+  t += 50000;
+  kp_logical(&kp, 3, false, false, t);
+  t += 7000;
+  kp_logical(&kp, 4, true, false, t);
+  CHECK(kp.pairs[1].changes == 1 && kp.pairs[1].last_ms == 7 && kp.pairs[1].last_to == 4,
+        "W->S gap 7 ms (%d)", kp.pairs[1].last_ms);
+  // Counter wrap: the count rolls over, the last change is still this one
+  kp.pairs[1].changes = 0xFFFF;
+  t += 50000;
+  kp_logical(&kp, 4, false, false, t);
+  t += 3000;
+  kp_logical(&kp, 3, true, false, t);
+  CHECK(kp.pairs[1].changes == 0 && kp.pairs[1].last_ms == 3 && kp.pairs[1].last_to == 3,
+        "count wraps, last S->W 3 ms (%u, %d)", kp.pairs[1].changes, kp.pairs[1].last_ms);
+  // Start again: cleared
+  kp_start(&kp, t);
+  CHECK(kp.pairs[0].last_to == 255 && kp.pairs[0].last_ms == 0 && kp.pairs[0].a == 1,
+        "start clears the last change");
+  // Stopped: nothing recorded
+  kp.running = false;
+  kp_logical(&kp, 1, true, false, t);
+  t += 10000;
+  kp_logical(&kp, 1, false, false, t);
+  t += 10000;
+  kp_logical(&kp, 2, true, false, t);
+  CHECK(kp.pairs[0].last_to == 255, "stopped: no last change");
 }
 
 static void test_stopped_records_nothing(void) {
@@ -3269,6 +3350,7 @@ int main(void) {
   test_key_print_learns();
   test_wobble_learned();
   test_pairs();
+  test_pair_last_change();
   test_stopped_records_nothing();
   test_ultra_click();
   test_single_spike_does_not_fire();

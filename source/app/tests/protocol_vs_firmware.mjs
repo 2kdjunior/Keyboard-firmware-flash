@@ -45,8 +45,24 @@ await kb.setKey(0, 2, 5, 0x10);
 ok((await kb.keymap(0, 2))[5] === 0x10, "keymap write");
 const pairs = await kb.pairs();
 ok(pairs[0].a === 31 && pairs[0].b === 33 && pairs[1].a === 17 && pairs[1].b === 32 && pairs[0].socd === SOCD.UNKNOWN, "pairs A/D, W/S, no advice yet");
+// Counter-strafe practice: the last switch per pair, after the 44 bytes
+// older readers know
+ok(pairs.lastChange && pairs.every((p) => p.lastTo === 255 && p.lastMs === 0), "pairs: last switch fields there, none yet");
 ok((await kb.keyPrint(true)) === true && (await kb.soulInfo()).recording, "Key Print starts");
+const kp = async (key, down, us) => { py.stdin.write(`kp ${key} ${down ? 1 : 0} ${us}\n`); if ((await next()) !== "ok") throw new Error("kp_logical"); };
+await kp(31, 1, 1_000_000); await kp(31, 0, 1_100_000); await kp(33, 1, 1_112_000); // A -> D, gap 12 ms
+await kp(17, 1, 2_000_000); await kp(32, 1, 2_050_000); await kp(17, 0, 2_070_000); // W -> S, both held 20 ms
+const s1 = await kb.pairs();
+ok(s1.lastChange && s1[0].changes === 1 && s1[0].gapMs === 12 && s1[0].lastMs === 12 && s1[0].lastTo === 33, "A to D: gap 12 ms " + JSON.stringify(s1[0]));
+ok(s1[1].changes === 1 && s1[1].overlaps === 1 && s1[1].overlapMs === 20 && s1[1].lastMs === -20 && s1[1].lastTo === 32, "W to S: both held 20 ms " + JSON.stringify(s1[1]));
+ok(s1[2].a === 255 && s1[2].lastTo === 255 && s1[3].lastTo === 255, "unused pairs: no switch");
+await kp(31, 1, 3_000_000); await kp(33, 0, 3_031_000); // D -> A, both held 31 ms
+const s2 = await kb.pairs();
+ok(s2[0].changes === 2 && s2[0].overlaps === 1 && s2[0].lastMs === -31 && s2[0].lastTo === 31 && s2[0].gapMs === 12 && s2[0].overlapMs === 31, "D to A: both held 31 ms, averages as before " + JSON.stringify(s2[0]));
 ok((await kb.keyPrint(false)) === false, "Key Print stops");
+ok((await kb.pairs())[0].lastMs === -31, "last switch kept after stopping");
+ok((await kb.keyPrint(true)) === true && (await kb.pairs()).every((p) => p.changes === 0 && p.lastTo === 255), "a new recording clears it");
+ok((await kb.keyPrint(false)) === false, "Key Print stops again");
 const st = await kb.kpStats();
 ok(st.length === 68 && st.every((s) => s.strokes === 0), "stats: 68 keys, nothing recorded");
 const sg = await kb.kpSuggestions();

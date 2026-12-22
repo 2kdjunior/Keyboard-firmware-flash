@@ -776,6 +776,7 @@ void kp_init(key_print_t *kp) {
   for (uint8_t i = 0; i < SOUL_NUM_PAIRS; i++) {
     kp->pairs[i].a = kp->pairs[i].b = 255;
     kp->pairs[i].pending = 255;
+    kp->pairs[i].last_to = 255;
   }
 }
 
@@ -875,6 +876,7 @@ void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b) {
   kp->pairs[slot].a = a;
   kp->pairs[slot].b = b;
   kp->pairs[slot].pending = 255;
+  kp->pairs[slot].last_to = 255;
 }
 
 void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us) {
@@ -965,15 +967,21 @@ static void kp_pair_event(key_print_t *kp, kp_pair_t *p, uint8_t key,
       p->pending = key;
     } else if (kp->release_us[other] &&
                now_us - kp->release_us[other] < KP_PAIR_WINDOW_US) {
+      const uint32_t gap_ms = (now_us - kp->release_us[other]) / 1000u;
       p->changes++;
-      p->sum_gap_ms += (now_us - kp->release_us[other]) / 1000u;
+      p->sum_gap_ms += gap_ms;
+      p->last_ms = (int16_t)gap_ms; // under the 250 ms window
+      p->last_to = key;
     }
   } else {
     if (p->pending == other) {
       // The old direction was let go while the new one was already down
+      const uint32_t both_ms = (now_us - kp->press_us[other]) / 1000u;
       p->changes++;
       p->overlaps++;
-      p->sum_overlap_ms += (now_us - kp->press_us[other]) / 1000u;
+      p->sum_overlap_ms += both_ms;
+      p->last_ms = (int16_t)-(int32_t)(both_ms > 32767u ? 32767u : both_ms);
+      p->last_to = other;
       p->pending = 255;
     } else if (p->pending == key) {
       // The new key went up first: not a change of direction

@@ -415,14 +415,25 @@ export class Keyboard {
     const r = setTo
       ? await this.cmd(CMD.PAIRS, 1, setTo.flatMap((p) => (p ? [p[0], p[1]] : [255, 255])))
       : await this.cmd(CMD.PAIRS, 0);
+    // Counter-strafe practice: the last change of direction per pair, in
+    // bytes older firmware never wrote (it leaves them as its last reply had
+    // them, so both marks [57] = 1 and [58] = 0xC7 must be there)
+    const last = r[57] === 1 && r[58] === CMD.PAIRS;
     const out = [];
     for (let p = 0; p < 4; p++) {
       const o = r.subarray(1 + p * 11);
-      out.push({
+      const pair = {
         a: o[0], b: o[1], changes: o[2] | (o[3] << 8), overlaps: o[4] | (o[5] << 8),
         overlapMs: o[6] | (o[7] << 8), gapMs: o[8] | (o[9] << 8), socd: o[10],
-      });
+      };
+      if (last) {
+        // ms: > 0 gap between the keys, < 0 both held; lastTo: 255 = none yet
+        pair.lastMs = ((r[45 + p * 2] | (r[46 + p * 2] << 8)) << 16) >> 16;
+        pair.lastTo = r[53 + p];
+      }
+      out.push(pair);
     }
+    out.lastChange = last;
     return out;
   }
 
