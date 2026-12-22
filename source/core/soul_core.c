@@ -80,6 +80,39 @@ int32_t soul_speed_scale(int32_t dd, uint32_t dt) {
   return dd * 16000 / (int32_t)dt;
 }
 
+// Experimental Motion Confidence: reuse the speed ring; do not collect
+// extra samples or change the settings/wire layout. Off in release builds.
+#if defined(SOUL_MOTION_CONFIDENCE) && SOUL_MOTION_CONFIDENCE
+static bool motion_confident(const soul_speed_t *s, uint8_t raw) {
+  if (s->count < 2)
+    return true;
+  const uint32_t newest =
+      (s->head + SOUL_SPEED_WINDOW - 1u) % SOUL_SPEED_WINDOW;
+  // A retreat can be visible in the current scan before it is stored.
+  if ((int32_t)s->d[newest] - (int32_t)raw >= 2)
+    return false;
+  uint32_t forward = 0, reverse = 0;
+  for (uint32_t j = 1; j < s->count; j++) {
+    const uint32_t prev =
+        (newest + SOUL_SPEED_WINDOW - j) % SOUL_SPEED_WINDOW;
+    const uint32_t next = (prev + 1u) % SOUL_SPEED_WINDOW;
+    const int32_t delta = (int32_t)s->d[next] - (int32_t)s->d[prev];
+    // Reject a fresh, meaningful retreat even if average speed is positive.
+    if (j == 1u && delta <= -2)
+      return false;
+    if (delta > 0)
+      forward += (uint32_t)delta;
+    else
+      reverse += (uint32_t)(-delta);
+    if (s->t[newest] - s->t[prev] >= SOUL_SPEED_SPAN_US)
+      break;
+  }
+  // Ignore a single travel unit of quantisation wobble. Reject paths
+  // whose backward travel exceeds one third of their forward travel.
+  return reverse < 2u || reverse * 3u <= forward;
+}
+#endif
+
 //--------------------------------------------------------------------+
 // Intent Trigger
 //--------------------------------------------------------------------+
@@ -221,7 +254,11 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
     } else if (distance > floor_ && st->run > 0) {
       st->fast = true;
       st->held_back = block;
-      if (!block && distance >= point && distance >= need && confirmed) {
+      if (!block && distance >= point && distance >= need && confirmed
+#if defined(SOUL_MOTION_CONFIDENCE) && SOUL_MOTION_CONFIDENCE
+          && motion_confident(&st->speed, raw)
+#endif
+      ) {
         // A deliberate, fast press: fire at the intent point
         st->phase = INTENT_DOWN;
         st->extremum = distance;
