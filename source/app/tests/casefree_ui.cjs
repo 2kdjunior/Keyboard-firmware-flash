@@ -161,7 +161,9 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
           if (a < 0x10000 || a + p[7] > 0x10000 + pages * 2048) { window.__log.push("bad-addr"); return; }
           chip.set(p.subarray(9, 9 + p[7]), a);
         }
-        const r = new Uint8Array(64); r[0] = 0xaa; r[1] = p[1]; r[63] = p[63]; d.reply(r);
+        const r = new Uint8Array(64); r[0] = 0xaa; r[1] = p[1]; r[63] = p[63];
+        // the erase is answered once it is done: 33.5 ms a page on the real MAD Light 60 HE
+        if (p[1] === 0x02) setTimeout(() => d.reply(r), 33.5 * pages); else d.reply(r);
         if (p[1] === 0x96) later(200, async () => {
           drop(d);
           soulBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-v1.12.0.bin")).arrayBuffer());
