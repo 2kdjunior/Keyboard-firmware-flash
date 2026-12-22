@@ -36,6 +36,10 @@
 #define ANALOG_HAS_KEY_COUNT 1
 #endif
 
+// STATS (0xB3): the host wait is timed in the USB interrupt (board.c), not
+// a whole blocking scan later in the main loop (r6)
+#define SOUL_STATS_KB_IRQ 1
+
 // ADC resolution in bits, set by `scripts/make.py`
 #if ADC_RESOLUTION != 12
 #error "Unsupported ADC resolution"

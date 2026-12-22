@@ -2065,6 +2065,103 @@ static void test_polling(void) {
         "info: the bytes between the finder's and the rate's stay 0");
 }
 
+// r6 (B3 #1): a counter stage with a flush (period) over the phase sync's
+// table (SW_MAX_STATES * 2) wrote up to 500 bytes past it on the stack, at
+// every start once such a block was committed. Refused now: the working
+// block (SCAN op 9) and the saved pages (the start runs without it). Also
+// sw_sync on more keys than the wiring holds.
+static void r6_counter_wiring(sw_wiring_t *w, uint8_t flush) {
+  memset(w, 0, sizeof(*w));
+  w->nstages = 1;
+  w->nkeys = 1;
+  w->src.kind = SW_SRC_ADC;
+  w->src.ninputs = 1;
+  w->src.ch[0] = v2_inputs[0];
+  w->src.ref_ch = SW_NONE;
+  sw_stage_t *s = &w->stage[0];
+  s->kind = SW_STAGE_COUNTER;
+  s->flags = SW_SF_SYNC;
+  s->states = 8;
+  s->settle_us = 1;
+  s->flush = flush;
+  s->clock = SA_PIN(1, 3);
+  s->data = s->reset = s->latch = SW_NONE;
+  memset(s->pins, SW_NONE, sizeof(s->pins));
+  w->key_site[0] = 0;
+}
+
+static void test_r6_counter_flush(void) {
+  sw_wiring_t w;
+  for (int big = 0; big <= 1; big++) {
+    const uint8_t flush = big ? 255 : SW_MAX_STATES * 2;
+    reset_chip(&board_v2);
+    memset(page, 0xFF, sizeof(page));
+    memset(wire_page, 0xFF, sizeof(wire_page));
+    sa_test_reload();
+    r6_counter_wiring(&w, flush);
+    // SCAN op 8: the working block, 56 bytes at a time; op 9: scan it
+    bool sent = true;
+    for (unsigned off = 0; off < sizeof(w); off += 56) {
+      const unsigned n = sizeof(w) - off < 56 ? sizeof(w) - off : 56;
+      memset(in, 0, sizeof(in));
+      in[0] = 0xDE, in[1] = 8, in[2] = off & 255, in[3] = (uint8_t)(off >> 8);
+      in[4] = (uint8_t)n;
+      memcpy(&in[5], (const uint8_t *)&w + off, n);
+      sent &= cmd();
+    }
+    CHECK(sent, "r6 counter flush %u: SCAN op 8 takes the block", flush);
+    memset(in, 0, sizeof(in));
+    in[0] = 0xDE, in[1] = 9, in[2] = 0;
+    cmd();
+    if (big)
+      CHECK(out[1] == SA_E_WIRE_CODE && out[4] == SW_E_STAGE,
+            "r6 counter flush 255: SCAN op 9 refuses it (reason %u, detail %u)",
+            out[1], out[4]);
+    else
+      CHECK(out[4] != SW_E_STAGE,
+            "r6 counter flush %u (the most): not refused for it (detail %u)",
+            flush, out[4]);
+    sw_seal(&w);
+    CHECK(big ? sw_validate(&w) == SW_E_STAGE : sw_validate(&w) == SW_OK,
+          "r6 counter flush %u: sw_validate %u", flush, sw_validate(&w));
+  }
+  // Committed before (an older build, or written by hand): the start runs
+  // without it (state 2) and the stack is left alone
+  r6_counter_wiring(&w, 255);
+  sw_seal(&w);
+  sa_block_t b;
+  memset(&b, 0xFF, sizeof(b));
+  memcpy(b.magic, SA_MAGIC, 8);
+  b.size = sizeof(b);
+  b.version = SA_VERSION;
+  b.num_keys = 1;
+  b.usb_port = 0;
+  b.scan.flags = SA_FLAG_WIRE;
+  b.key_site[0] = 0;
+  b.esc_key = b.caps_key = b.key_a = b.key_d = b.key_w = b.key_s = SA_NONE;
+  memset(b.name, 0, sizeof(b.name));
+  b.check = sa_fnv1a(&b, offsetof(sa_block_t, check));
+  reset_chip(&board_v2);
+  memset(page, 0xFF, sizeof(page));
+  memset(wire_page, 0xFF, sizeof(wire_page));
+  memcpy(page, &b, sizeof(b));
+  memcpy(wire_page, &w, sizeof(w));
+  sa_test_reload();
+  CHECK(sa_block_state() == 2, "r6 counter flush 255 in the pages: start without it (state %u)",
+        sa_block_state());
+  // sw_sync on a wiring with more keys than it holds: refused, nothing read
+  r6_counter_wiring(&w, 16);
+  w.nkeys = 200;
+  sw_walk_t walk;
+  memset(&walk, 0, sizeof(walk));
+  walk.w = &w;
+  CHECK(sw_sync(&walk) == SW_E_KEYS, "r6: sw_sync with 200 keys refused");
+  reset_chip(&board_ry);
+  memset(page, 0xFF, sizeof(page));
+  memset(wire_page, 0xFF, sizeof(wire_page));
+  sa_test_reload();
+}
+
 int main(int argc, char **argv) {
   if (argc > 1)
     return check_file(argv[1], argc > 2 ? argv[2] : NULL);
@@ -2086,6 +2183,7 @@ int main(int argc, char **argv) {
   test_light_chip();
   test_light_rail();
   test_polling();
+  test_r6_counter_flush();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

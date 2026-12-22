@@ -36,6 +36,14 @@
 #endif
 #endif
 
+// A profile key on the keyboard was pressed: a 0xB0 switch still waiting
+// for the keys to come up is dropped (it is older than the player's choice)
+#if SOUL_TOURN_PROFILES
+void soul_profile_cancel_pending(void);
+#else
+static inline void soul_profile_cancel_pending(void) {}
+#endif
+
 #if SOUL_EVENTS
 
 // One event (12 bytes, as 0xB4 sends it)
@@ -144,4 +152,6 @@ static inline void soul_trial_note(uint32_t key, uint8_t distance,
 }
 #endif
 
+#else
+static inline void soul_profile_cancel_pending(void) {}
 #endif

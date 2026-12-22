@@ -23,6 +23,7 @@
 #include "hardware/hardware.h"
 #include "matrix.h"
 #include "soul.h"
+#include "soul_events.h"
 #include "soul_live.h"
 #include "wear_leveling.h"
 
@@ -779,6 +780,276 @@ static void test_misclick_frozen(void) {
   ss()->tournament &= (uint8_t)~SOUL_TOURNAMENT_ON;
 }
 
+//--------------------------------------------------------------------+
+// Round 6 audits (B1): what a player would notice, on the real pipeline
+//--------------------------------------------------------------------+
+
+static void r6_ms(int ms) {
+  const uint32_t end = now_us + (uint32_t)ms * 1000u;
+  while (now_us < end)
+    tick();
+}
+// Move key k to pct (% of travel) over dur ms
+static void r6_mv(int k, int pct, int dur) {
+  const int from = press[k];
+  const uint32_t t0 = now_us;
+  while (now_us - t0 < (uint32_t)dur * 1000u) {
+    press[k] = from + (int)((long long)(pct - from) * (now_us - t0) / (dur * 1000));
+    tick();
+  }
+  press[k] = pct;
+}
+static void r6_fresh(const settings_t *s) {
+  memset(&fake_real, 0, sizeof(fake_real));
+  led_counts = 0;
+  memset(press, 0, sizeof(int) * NKEYS);
+  boot(s, 20);
+  r6_ms(2000);
+}
+
+// B1 #1: a firm point (actuation) shallower than the intent point. One slow
+// press typed 9 times with Rapid Trigger; without it a resting finger typed
+// the key every scan
+static void test_r6_machine_gun(void) {
+  settings_t s = set_default;
+  s.actuation = 20, s.it_point = 60, s.rt_down = s.rt_up = 0;
+  r6_fresh(&s);
+  int n = 0;
+  bool was = false;
+  // A finger resting between the firm point and half the intent point
+  int pct = 1;
+  for (; pct < 30; pct++) {
+    r6_mv(K_D, pct, 20);
+    r6_ms(30);
+    if (key_matrix[K_D].distance >= 23)
+      break;
+  }
+  const uint32_t t0 = now_us;
+  while (now_us - t0 < 1000000) {
+    tick();
+    n += key_matrix[K_D].is_pressed && !was;
+    was = key_matrix[K_D].is_pressed;
+  }
+  CHECK(n <= 1 && was, "r6 actuation 20, intent point 60, no RT, finger still at %d %%: "
+        "%d presses in 1 s (travel %u)", pct, n, key_matrix[K_D].distance);
+  s.rt_down = s.rt_up = 11;
+  for (int cont = 0; cont <= 1; cont++) {
+    s.continuous = cont;
+    r6_fresh(&s);
+    n = 0;
+    was = false;
+    const uint32_t a = now_us;
+    while (now_us - a < 700000) {
+      press[K_D] = (now_us - a) / 4000 > 100 ? 100 : (int)((now_us - a) / 4000);
+      tick();
+      n += key_matrix[K_D].is_pressed && !was;
+      was = key_matrix[K_D].is_pressed;
+    }
+    CHECK(n == 1 && was, "r6 slow full press, actuation 20 < intent point 60, RT 11 "
+          "(Continuous %d): %d presses", cont, n);
+  }
+}
+
+#if SOUL_EVENTS
+static bool r6_cmd(uint8_t c, uint8_t a, uint8_t b, uint8_t d, uint8_t e,
+                   uint8_t *out) {
+  uint8_t in[64] = {c, a, b, d, e};
+  bool h;
+  memset(out, 0, 64);
+  return soul_command(in, out, &h);
+}
+// The event log entries of key k
+static int r6_events(int k, uint8_t ev[][12], int max) {
+  int n = 0;
+  uint16_t cur = 0;
+  for (;;) {
+    uint8_t in[64] = {0xB4, 0, (uint8_t)cur, (uint8_t)(cur >> 8)}, out[64] = {0};
+    if (!soul_ev_command(in, out) || !out[3])
+      break;
+    for (int i = 0; i < out[3]; i++)
+      if (out[5 + i * 12] == k && n < max)
+        memcpy(ev[n++], &out[5 + i * 12], 12);
+    cur = (uint16_t)(out[1] | out[2] << 8);
+  }
+  return n;
+}
+static void r6_clear_events(void) {
+  uint8_t in[64] = {0xB4, 1}, out[64];
+  soul_ev_command(in, out);
+}
+
+// B1 #6 (B2 #2): Duplicate profile and Reset profile and the per-profile
+// Echo Guard off / depth floor bits
+static void test_r6_profile_bits(void) {
+  uint8_t out[64];
+  r6_fresh(&set_default);
+  r6_cmd(0xB8, 0, 1, 0, 0, out); // Echo Guard off in profile 0
+  r6_cmd(0xB9, 3, 0, 1, 40, out); // the depth floor on in profile 0
+  CHECK(ss()->echo_off == 1 && ss()->floor_on == 1, "r6 profile bits: set up (%u %u)",
+        ss()->echo_off, ss()->floor_on);
+  soul_profile_copy(0, 1);
+  CHECK((ss()->echo_off & 2) && (ss()->floor_on & 2),
+        "r6 duplicate profile 0 to 1: Echo Guard off %u, depth floor %u (bit 1 wanted)",
+        ss()->echo_off, ss()->floor_on);
+  soul_profile_reset(0);
+  CHECK(!(ss()->echo_off & 1) && !(ss()->floor_on & 1) && (ss()->echo_off & 2),
+        "r6 reset profile 0: Echo Guard off %u, depth floor %u (bit 0 clear wanted)",
+        ss()->echo_off, ss()->floor_on);
+}
+
+#if SOUL_ECHO_ON && SOUL_LIVE
+// B1 #3: "Missed it" undoes Echo Guard outside Lowest point mode too
+static void test_r6_missed_intent(void) {
+  settings_t s = set_default;
+  s.actuation = 30;
+  uint8_t kind, val;
+  r6_fresh(&s);
+  // W strikes, A follows a little past the echo depth: fires, echo fresh
+  {
+    const uint32_t t0 = now_us;
+    while (now_us - t0 < 60000) {
+      const uint32_t ms = (now_us - t0) / 1000;
+      press[K_W] = ms < 12 ? (int)ms * 8 : 96;
+      press[K_A] = ms < 3 ? 0 : (int)(ms - 3) / 2 > 16 ? 16 : (int)(ms - 3) / 2;
+      tick();
+    }
+  }
+  r6_mv(K_A, 0, 20);
+  r6_mv(K_W, 0, 20);
+  r6_ms(100);
+  const uint8_t k = soul_misclick(255, 255, &kind, &val);
+  CHECK(k == K_A && kind == 3, "r6 missed it: set up, a misclick on an echo fire (%u %u)", k,
+        kind);
+  const uint8_t deeper = soul_echo_depth(&soul_echo, K_A);
+  r6_ms(2500);
+  // The same again, shallower: Echo Guard holds A back
+  {
+    const uint32_t t0 = now_us;
+    while (now_us - t0 < 26000) {
+      const uint32_t ms = (now_us - t0) / 1000;
+      press[K_W] = ms < 12 ? (int)ms * 8 : 96;
+      press[K_A] = ms < 3 ? 0 : (int)(ms - 3) / 2 > 9 ? 9 : (int)(ms - 3) / 2;
+      tick();
+    }
+  }
+  int fired = key_matrix[K_A].is_pressed;
+  press[K_A] = 0;
+  const uint32_t t1 = now_us;
+  while (now_us - t1 < 100000) {
+    tick();
+    fired |= key_matrix[K_A].is_pressed;
+  }
+  CHECK(!fired, "r6 missed it: set up, A held back");
+  r6_mv(K_W, 0, 20);
+  r6_ms(100);
+  const uint8_t r = soul_missed(255, &val);
+  CHECK(r == K_A && soul_echo_depth(&soul_echo, K_A) < deeper,
+        "r6 missed it outside Lowest point mode: key %u, echo depth %u -> %u", r, deeper,
+        soul_echo_depth(&soul_echo, K_A));
+  // Once only, and never for a stroke over 2 s old
+  CHECK(soul_missed(255, &val) == 255, "r6 missed it: once per held-back stroke");
+}
+#endif
+
+// B1 #4: the misclick key marks the press that misfired, not the one before
+// it, when the finger still rests on the key
+static void test_r6_mark(void) {
+  settings_t s = set_default;
+  s.actuation = 30;
+  uint8_t ev[8][12], kind, val;
+  r6_fresh(&s);
+  r6_clear_events();
+  r6_mv(K_D, 60, 10); // a good press
+  r6_ms(60);
+  r6_mv(K_D, 0, 10);
+  r6_ms(3300);
+  r6_mv(K_D, 30, 6); // a misfire; the finger keeps resting at 2 %
+  r6_ms(5);
+  r6_mv(K_D, 2, 6);
+  r6_ms(150);
+  CHECK(!key_matrix[K_D].is_pressed, "r6 mark: set up, D let go");
+  soul_misclick(255, 255, &kind, &val);
+  r6_mv(K_D, 0, 5);
+  r6_ms(300);
+  const int n = r6_events(K_D, ev, 8);
+  int old_marked = -1, new_marked = -1, fires = 0;
+  for (int i = 0; i < n; i++)
+    if ((ev[i][1] & 0x0F) != SOUL_EV_MARK && ev[i][4]) {
+      if (fires == 0)
+        old_marked = !!(ev[i][1] & 0x80);
+      else
+        new_marked = !!(ev[i][1] & 0x80);
+      fires++;
+    }
+  CHECK(fires == 2 && old_marked == 0 && new_marked == 1,
+        "r6 mark: %d fired events, the good one 3 s before marked %d, the misfire marked %d",
+        fires, old_marked, new_marked);
+}
+
+// B1 #5: a Rapid Trigger re-press does not clear the Proof Recorder's
+// refusal of a shallow early fire; a re-press as deep as the trial wants does
+static void test_r6_proof_repress(void) {
+  uint8_t out[64], ev[8][12];
+  for (int re = 0; re < 3; re++) {
+    r6_fresh(&set_default);
+    r6_clear_events();
+    r6_cmd(0xB9, 1, 100, 0, 0, out); // trial floor 100 units
+    r6_mv(K_D, 10, 5);
+    r6_ms(20);
+    if (re) {
+      r6_mv(K_D, 3, 8);
+      r6_ms(20);
+      r6_mv(K_D, re == 1 ? 10 : 100, 30);
+      r6_ms(20);
+      CHECK(key_matrix[K_D].is_pressed, "r6 proof: re-pressed");
+    }
+    r6_mv(K_D, 0, 6);
+    r6_ms(300);
+    r6_cmd(0xB9, 0, 0, 0, 0, out);
+    r6_events(K_D, ev, 8);
+    const char *what = re == 0 ? "a shallow press" : re == 1 ? "a shallow press and a shallow "
+                       "Rapid Trigger re-press" : "a shallow press and a full re-press";
+    CHECK(out[2] == 1 && out[6] == (re < 2),
+          "r6 proof, %s: fires %u, refused %u (want %d)", what, out[2], out[6], re < 2);
+  }
+}
+
+// B1 #7: the event log's hold time saturates instead of wrapping at 4.2 s
+static void test_r6_long_hold(void) {
+  uint8_t ev[8][12];
+  r6_fresh(&set_default);
+  r6_clear_events();
+  r6_mv(K_W, 80, 10);
+  r6_ms(4500);
+  r6_mv(K_W, 0, 10);
+  r6_ms(300);
+  int n = r6_events(K_W, ev, 8);
+  CHECK(n == 1 && ev[0][7] == 255, "r6 W held 4.5 s: %d events, held %u ms (255 = 1 s or more)",
+        n, ev[0][7] * 4u);
+  r6_clear_events();
+  r6_mv(K_W, 80, 10);
+  r6_ms(400);
+  r6_mv(K_W, 0, 10);
+  r6_ms(300);
+  n = r6_events(K_W, ev, 8);
+  CHECK(n == 1 && ev[0][7] >= 95 && ev[0][7] <= 110, "r6 W held 0.4 s: held %u ms",
+        ev[0][7] * 4u);
+}
+#endif
+
+static void test_r6(void) {
+  test_r6_machine_gun();
+#if SOUL_EVENTS
+  test_r6_profile_bits();
+#if SOUL_ECHO_ON && SOUL_LIVE
+  test_r6_missed_intent();
+#endif
+  test_r6_mark();
+  test_r6_proof_repress();
+  test_r6_long_hold();
+#endif
+}
+
 int main(int argc, char **argv) {
   const bool verbose = argc > 1 && strcmp(argv[1], "-v") == 0;
   printf("== Soul AT32 %s build on the pretend X68 HE\n",
@@ -812,6 +1083,8 @@ int main(int argc, char **argv) {
     test_held_at_plug_in(s);
     test_ten_held(s);
   }
+  // (last: the cases above keep the times they had)
+  test_r6();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

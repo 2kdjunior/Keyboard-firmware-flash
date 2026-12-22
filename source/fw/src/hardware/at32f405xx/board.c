@@ -18,6 +18,10 @@
 #include "at32f402_405.h"
 #include "soul_vendor.h"
 #include "tusb.h"
+#include "usb_descriptors.h"
+#if defined(SOUL_SETTINGS_OFFSET)
+#include "soul.h"
+#endif
 #if defined(RGB_NUM_LEDS)
 #include "rgb.h"
 #endif
@@ -593,9 +597,34 @@ bool board_read_memory(uint32_t addr, uint32_t len, uint8_t *out) {
 // complete. This caused TinyUSB internal state to get stuck in a suspend state.
 // The issue was fixed in https://github.com/hathach/tinyusb/pull/3319.
 
-void OTGFS1_IRQHandler(void) { tud_int_handler(0); }
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
+// STATS (0xB3): the link speed (r6: only the MAD68 had this, so byte 19 was
+// 0 on every Soul AT32 at 8000 Hz)
+bool soul_usb_high_speed(void) { return tud_speed_get() == TUSB_SPEED_HIGH; }
 
-void OTGHS_IRQHandler(void) { tud_int_handler(1); }
+// The keyboard endpoint's transfer is complete (the host took the report):
+// timed here, before TinyUSB queues it for the main loop, which runs it only
+// after the next whole scan (r6: the host wait read as the scan time). The
+// core's own registers, read only; TinyUSB clears them next.
+static void board_usb_kb_irq(otg_global_type *g) {
+  const uint32_t ep = EP_IN_ADDR_KEYBOARD & 0x7Fu;
+  if ((OTG_DEVICE(g)->daint & (1u << ep)) && (USB_INEPT(g, ep)->diepint & 1u))
+    soul_stats_kb_taken_irq();
+}
+#define BOARD_USB_KB_IRQ(g) board_usb_kb_irq(g)
+#else
+#define BOARD_USB_KB_IRQ(g)
+#endif
+
+void OTGFS1_IRQHandler(void) {
+  BOARD_USB_KB_IRQ(OTG1_GLOBAL);
+  tud_int_handler(0);
+}
+
+void OTGHS_IRQHandler(void) {
+  BOARD_USB_KB_IRQ(OTG2_GLOBAL);
+  tud_int_handler(1);
+}
 
 //--------------------------------------------------------------------+
 // TinyUSB Callbacks

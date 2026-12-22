@@ -3,6 +3,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { Keyboard, SOCD, AK, DKS, dksBits } from "../protocol.mjs";
+import { decodeStats, pollHz } from "../proto210.mjs";
 
 const py = spawn("python3", [new URL("./emu_bridge.py", import.meta.url).pathname, process.argv[2]]);
 const rl = createInterface({ input: py.stdout });
@@ -214,5 +215,12 @@ else {
     ok(badF, "depth floor profile 5 refused");
     ok((await kb.resetProof()).fires === 0, "Proof Recorder: start counting again");
   }
+}
+// STATS (0xB3): r6 adds the rate in effect ([22]) and the flag for a host
+// wait timed in the USB interrupt ([23] bit 0, Soul AT32 only)
+{
+  const st = decodeStats(await kb.cmd(0xb3));
+  ok(st.pollKhz === (st.highSpeed ? 8 : 1) && pollHz(st) === st.pollKhz * 1000 && !st.waitInIrq,
+    `STATS: ${st.pollKhz} kHz in effect (high speed ${st.highSpeed}), wait timed in the main loop on the MAD68`);
 }
 py.stdin.end();

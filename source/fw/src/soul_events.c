@@ -89,6 +89,16 @@ void soul_trial_note(uint32_t key, uint8_t distance, uint8_t firm) {
   const intent_state_t *st = &intent_state[key];
   if (!st->pressed)
     return;
+  if (st->repress) {
+    // A Rapid Trigger re-press is never an early fire, but it is no proof
+    // either: the trial would not have fired the first press, so the stroke
+    // is accepted only if the re-press goes where the trial would fire (r6:
+    // any re-press cleared the refusal of a shallow early fire)
+    if (!trial_floor || (firm && distance >= firm) ||
+        (distance >= trial_floor && st->run >= INTENT_RUN))
+      BIT_SET(trial_seen, key);
+    return;
+  }
   BIT_SET(trial_judged, key);
   if (soul_trial_ok(st, distance, firm, trial_floor))
     BIT_SET(trial_seen, key);
@@ -295,9 +305,14 @@ static void ev_key_on(uint32_t key, uint8_t raw, uint32_t bits,
     if (intent && soul_early_fire(st))
       e->flags |= K_FAST;
   }
-  if (e->fire && !pressed && !(e->flags & K_UP)) {
-    e->flags |= K_UP;
-    e->hold = ev_u8((uint16_t)((uint16_t)(now_us >> 6) - e->fire_t) / 62u);
+  if (e->fire && !(e->flags & K_UP)) {
+    // Held 1 s or more: 255 now, before the 16-bit time wraps at 4.2 s (r6:
+    // a key held 4.5 s was logged as held 0.3 s)
+    const uint16_t held = (uint16_t)((uint16_t)(now_us >> 6) - e->fire_t);
+    if (!pressed || held >= 255u * 62u) {
+      e->flags |= K_UP;
+      e->hold = ev_u8(held / 62u);
+    }
   }
   if (raw >= SOUL_EV_END || pressed)
     return;
@@ -316,8 +331,13 @@ static void ev_key_on(uint32_t key, uint8_t raw, uint32_t bits,
 void soul_ev_mark(uint8_t key, uint8_t kind, uint8_t value) {
   if (key >= NUM_KEYS)
     return;
-  if (key_matrix[key].is_pressed)
-    // Still down: its stroke is not in the log yet; marked when it ends
+  if (key_matrix[key].is_pressed ||
+      (ev_lowest ? soul_lp_keys[key].in_stroke && soul_lp_keys[key].fired
+                 : (ev_keys[key].flags & K_IN) && ev_keys[key].fire))
+    // Still down, or let go with its stroke not over yet (a finger still
+    // resting on the key that misfired: the usual case): its stroke is not
+    // in the log yet; marked when it ends. (r6: the mark went to the key's
+    // press before.)
     BIT_SET(mark_pending, key);
   else
     // The key's newest fired event and trace: marked (the trace is kept)

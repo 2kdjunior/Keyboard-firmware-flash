@@ -273,6 +273,9 @@ static void hid_send_keyboard_report(void) {
 #else
   const uint16_t len = sizeof(next);
 #endif
+  // (the host wait starts now: the endpoint's interrupt can come before
+  // tud_hid_n_report returns)
+  HID_STATS(soul_stats_kb_arm());
   if (!tud_hid_n_report(USB_ITF_KEYBOARD, 0, &next, len))
     return;
   kb_sent = next;
@@ -456,6 +459,10 @@ void hid_keycode_remove(uint8_t keycode) {
 }
 
 void hid_grave_escape_press(void) {
+  // A second Grave Escape key: let go of what the first one sent, or its
+  // keycode is forgotten and stays down (r6)
+  if (grave_escape_keycode != KC_NO)
+    hid_keycode_remove(grave_escape_keycode);
   const uint8_t mods = kb_report.modifiers;
   grave_escape_keycode =
       (mods & (HID_MOD_SHIFT | HID_MOD_GUI)) && !(mods & HID_MOD_CTRL)
@@ -470,6 +477,8 @@ void hid_grave_escape_release(void) {
 }
 
 void hid_repeat_press(void) {
+  // A second Repeat key: end the first one's press, or it stays down (r6)
+  hid_repeat_release();
   if (last_keycode == KC_NO)
     return;
   // Add the modifiers that were held with the key and are not held now. They

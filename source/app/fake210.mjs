@@ -1,7 +1,9 @@
 // The pretend keyboard's answers to the 2.10 tool commands (fake.mjs calls
 // it): the event log (0xB4) and traces (0xB6) with made-up play, Tournament
 // mode per profile (0xD5 sub-ops 2/3) and the USB link numbers (0xB3). Set
-// globalThis.__soulFakeUsb = "slow" to pretend a slow USB port (tests).
+// globalThis.__soulFakeUsb = "slow" to pretend a slow USB port (tests);
+// "at32old" / "at32": the numbers of Soul AT32 before / from r6 (STATS and
+// the INFO bytes the USB link card reads).
 // While Key Print records, the movement keys get made-up strokes in the log
 // too (Settings cost, settingscost.mjs).
 import { WHY, EV_SIZE } from "./proto210.mjs";
@@ -90,11 +92,30 @@ export function fake210({ N, P, now, st }) {
     handle(out, r) {
       switch (out[0]) {
         case 0xb3: {
-          const slow = globalThis.__soulFakeUsb === "slow";
+          const mode = globalThis.__soulFakeUsb, slow = mode === "slow";
           const put = (o, v, n) => { for (let i = 0; i < n; i++) r[o + i] = (v >>> (8 * i)) & 255; };
           put(1, slow ? 41000 : 52000, 4); put(5, 1540, 4); put(9, 34, 2);
           put(11, slow ? 2900 : 480, 2); put(13, slow ? 7900 : 990, 2); put(15, slow ? 37 : 0, 2);
           put(17, slow ? 3600 : 820, 2); r[19] = 0;
+          r[22] = 1; // r6: 1000 Hz in effect; [23] 0: timed in the main loop (a MAD68)
+          if (mode === "at32old") {
+            // Soul AT32 before r6: [19] always 0, no [22] / [23], and every
+            // wait a whole key scan (about 0.75 ms) long
+            put(1, 1330, 4); put(5, 1330, 4); put(11, 760, 2); put(13, 1500, 2); put(15, 1300, 2);
+            r[22] = 0;
+          } else if (mode === "at32") {
+            // Soul AT32 from r6 at 4000 Hz: the wait timed in the USB interrupt
+            put(1, 1860, 4); put(5, 1860, 4); put(11, 140, 2); put(13, 250, 2); put(15, 0, 2);
+            r[19] = 1; r[22] = 4; r[23] = 1;
+          }
+          return true;
+        }
+        case 0xd8: {
+          // Soul AT32 INFO in the USB link tests: only what the card reads
+          // ([40] high speed, [41] the rate). Otherwise not this file's (a
+          // pretend Soul AT32 answers it itself, a MAD68 refuses it)
+          if (!/^at32/.test(globalThis.__soulFakeUsb || "")) return null;
+          r[40] = 2; r[41] = globalThis.__soulFakeUsb === "at32" ? 4 : 8;
           return true;
         }
         case 0xb4: {

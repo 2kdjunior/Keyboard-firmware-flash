@@ -185,9 +185,23 @@ void soul_stats_frame(void);
 void soul_stats_change(uint32_t us);
 // The keyboard report waiting for the endpoint carries a change
 void soul_stats_kb_waiting(void);
-// The keyboard report went into the endpoint / the host took it
+// The keyboard report is about to go into the endpoint (just before
+// tud_hid_n_report) / went in / the host took it (TinyUSB's callback, in the
+// main loop)
+void soul_stats_kb_arm(void);
 void soul_stats_kb_loaded(void);
 void soul_stats_kb_taken(void);
+// In the USB interrupt: the keyboard endpoint's transfer is complete (the
+// host took the report). A board whose main loop can wait a long time (Soul
+// AT32: a pass is one whole scan) calls it there and defines
+// SOUL_STATS_KB_IRQ 1: the host wait is then timed to the interrupt, not to
+// the main loop's next pass (r6). Reads only the cycle counter.
+void soul_stats_kb_taken_irq(void);
+#if !defined(SOUL_STATS_KB_IRQ)
+#define SOUL_STATS_KB_IRQ 0
+#endif
+// The polling rate in effect, reports a second in thousands (1, 2, 4, 8)
+uint8_t soul_usb_poll_khz(void);
 #endif
 
 // Raw HID commands 0xC0..0xD6, 0xB1..0xB3 (see docs/PROTOCOL.md). Returns false when the

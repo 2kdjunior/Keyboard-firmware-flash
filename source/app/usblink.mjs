@@ -2,7 +2,7 @@
 // the PC pick up every key report on time? The keyboard itself measures how
 // long each report waits for the PC, and polls the PC missed.
 import { esc, addStyle } from "./ui208.mjs";
-import { usbStats, usbVerdict } from "./proto210.mjs";
+import { usbStats, usbVerdict, pollHz } from "./proto210.mjs";
 
 addStyle("f10-usb", `
   #usbbox .usb-v { font-size:15px; margin:8px 0 4px; }
@@ -13,6 +13,8 @@ addStyle("f10-usb", `
 
 const ms = (us) => (us / 1000).toFixed(2) + " ms";
 const num = (n) => n.toLocaleString("en-GB");
+// "0.125 ms (8000 Hz)"
+const every = (hz) => `${1000 / hz} ms (${hz} Hz)`;
 
 export function createUsbLink(ctx) {
   const { $ } = ctx;
@@ -30,15 +32,23 @@ export function createUsbLink(ctx) {
     if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it from the Home page; your settings stay.</p>`; return; }
     let body = "";
     if (stats) {
-      const v = usbVerdict(stats);
-      const every = stats.highSpeed ? "0.125 ms (8000 Hz)" : "1 ms (1000 Hz)";
-      body = `<p class="usb-v ${v.ok ? "ok" : "bad"}"><b>${esc(v.text)}</b></p>
+      const v = usbVerdict(stats), hz = pollHz(stats);
+      const common = `<div class="fact"><b>${ms(stats.scanToReportUs)}</b><span>From a key's reading to its report</span></div>
+          <div class="fact"><b>${num(stats.scansPerS)}</b><span>Key readings a second</span></div>`;
+      body = v
+        ? `<p class="usb-v ${v.ok ? "ok" : "bad"}"><b>${esc(v.text)}</b></p>
         <details class="tuck" id="usbnums" ${numsOpen ? "open" : ""}><summary>The numbers (${ms(stats.hostWaitUs)} average wait)</summary><div class="facts">
-          <div class="fact"><b>${ms(stats.hostWaitUs)}</b><span>A report waits for the PC, on average (the PC asks every ${every})</span></div>
+          <div class="fact"><b>${ms(stats.hostWaitUs)}</b><span>A report waits for the PC, on average (the PC asks every ${every(hz)})</span></div>
           <div class="fact"><b>${ms(stats.hostWaitMaxUs)}</b><span>The longest wait</span></div>
           <div class="fact"><b>${num(stats.missedPerS)}</b><span>Times a second the PC didn't ask</span></div>
-          <div class="fact"><b>${ms(stats.scanToReportUs)}</b><span>From a key's reading to its report</span></div>
-          <div class="fact"><b>${num(stats.scansPerS)}</b><span>Key readings a second</span></div>
+          ${common}
+        </div></details>`
+        // Older Soul AT32: the wait was timed a whole key scan late, so it
+        // and the missed polls are left out (they looked bad on every port)
+        : `<p class="usb-v old">The PC asks every ${every(hz)}. Update Soul on the Home page to check the wait.</p>
+        <details class="tuck" id="usbnums" ${numsOpen ? "open" : ""}><summary>Why there is no verdict</summary><div class="facts">
+          <p class="note">This keyboard's Soul timed each report's wait one key scan late, so every port looked slow. The update times it when the PC takes the report.</p>
+          ${common}
         </div></details>`;
     }
     box.innerHTML = head + body;

@@ -3513,6 +3513,211 @@ static void test_2178_repress_not_intent_fire(void) {
         sizeof(intent_state_t));
 }
 
+// r6 (B1 #1): a firm point (the actuation point) shallower than the intent
+// point. The two are separate settings. The firm point pressed the key, but
+// Rapid Trigger let it go under the intent point and the clean release was
+// half the intent point: one slow press typed 4 to 9 times, a finger held
+// still after a let-go pressed again every 100 ms, and without Rapid Trigger
+// a resting finger typed the key 120 times a second. Every combination of
+// Rapid Trigger off / on, Continuous on / off, Intent Trigger / Ultra Click.
+typedef struct {
+  intent_state_t st;
+  soul_key_t k;
+  uint8_t ap, rt_down, rt_up;
+  bool cont;
+  uint32_t t, dt;
+  int d, presses;
+  bool down;
+} r6_key_t;
+
+static void r6_step(r6_key_t *r, int d) {
+  r->t += r->dt;
+  r->d = d < 0 ? 0 : d > 255 ? 255 : d;
+  const bool p = intent_step_rt(&r->st, &r->k, r->ap, r->rt_down, r->rt_up,
+                                r->cont, (uint8_t)r->d, (uint8_t)r->d, r->t,
+                                false);
+  r->presses += p && !r->down;
+  r->down = p;
+}
+// Move to `to` at `us_per_unit`, then stay there `hold_ms`
+static void r6_move(r6_key_t *r, int to, uint32_t us_per_unit,
+                    uint32_t hold_ms) {
+  uint32_t acc = 0;
+  while (r->d != to) {
+    acc += r->dt;
+    int d = r->d;
+    while (acc >= us_per_unit && d != to) {
+      d += to > d ? 1 : -1;
+      acc -= us_per_unit;
+    }
+    r6_step(r, d);
+  }
+  for (uint32_t i = 0; i < hold_ms * 1000 / r->dt; i++)
+    r6_step(r, to);
+}
+static void r6_init(r6_key_t *r, uint8_t ap, uint8_t point, bool ultra,
+                    uint8_t rt_down, uint8_t rt_up, bool cont, uint32_t dt) {
+  memset(r, 0, sizeof(*r));
+  soul_key_t k = SOUL_KEY_DEFAULT;
+  r->k = k;
+  r->k.flags = ultra ? SOUL_KEY_ULTRA : SOUL_KEY_INTENT;
+  r->k.it_point = point;
+  r->ap = ap;
+  r->rt_down = rt_down;
+  r->rt_up = rt_up;
+  r->cont = cont;
+  r->t = 1000000;
+  r->dt = dt;
+}
+
+static void test_r6_firm_under_intent_point(void) {
+  // The audit's cases first (actuation 15 = 0.23 mm, intent point 36)
+  r6_key_t r;
+  r6_init(&r, 15, 36, false, 11, 11, true, 250);
+  r6_move(&r, 120, 2000, 300);
+  CHECK(r.presses == 1 && r.down, "r6: one slow press, firm 15 < intent 36, RT 11: %d presses",
+        r.presses);
+  r6_init(&r, 4, 8, true, 11, 11, true, 250);
+  r6_move(&r, 120, 2000, 300);
+  CHECK(r.presses == 1 && r.down, "r6: Ultra Click, firm 4, RT 11: %d presses", r.presses);
+  r6_init(&r, 15, 36, false, 11, 11, true, 250);
+  r6_move(&r, 120, 100, 200);
+  r6_move(&r, 25, 100, 0); // Rapid Trigger lets go, the finger stays at 25
+  CHECK(!r.down, "r6: let go by Rapid Trigger");
+  r.presses = 0;
+  r6_move(&r, 25, 100, 500);
+  CHECK(r.presses == 0 && !r.down, "r6: finger still after a let-go: %d presses", r.presses);
+  r6_init(&r, 10, 36, false, 0, 0, true, 250);
+  r6_move(&r, 15, 2000, 0);
+  r.presses = 0;
+  r6_move(&r, 15, 2000, 1000);
+  CHECK(r.presses == 0, "r6: no RT, firm 10, finger still at 15: %d presses a second",
+        r.presses);
+  r6_init(&r, 4, 8, false, 0, 0, true, 250); // the default intent point
+  r6_move(&r, 4, 2000, 0);
+  r.presses = 0;
+  r6_move(&r, 4, 2000, 1000);
+  CHECK(r.presses == 0, "r6: no RT, firm 4 (minimum), intent point 8 (default), resting at 4: "
+        "%d presses a second", r.presses);
+
+  // Every combination
+  static const uint8_t firms[] = {4, 6, 10, 15, 20, 30, 50};
+  static const uint8_t points[] = {8, 20, 36, 60, 80, 0 /* Ultra Click */};
+  static const uint8_t rts[][2] = {{0, 0}, {4, 4}, {11, 11}, {5, 20}, {20, 5}};
+  static const uint32_t dts[] = {125, 500, 1000};
+  int combos = 0, bad = 0;
+  for (unsigned fi = 0; fi < sizeof(firms); fi++)
+    for (unsigned pi = 0; pi < sizeof(points); pi++)
+      for (unsigned ri = 0; ri < sizeof(rts) / sizeof(rts[0]); ri++)
+        for (int cont = 0; cont <= 1; cont++)
+          for (unsigned ti = 0; ti < sizeof(dts) / sizeof(dts[0]); ti++) {
+            const bool ultra = !points[pi];
+            r6_init(&r, firms[fi], points[pi], ultra, rts[ri][0], rts[ri][1],
+                    cont, dts[ti]);
+            const uint8_t a = firms[fi], p = soul_intent_point(&r.k);
+            if (a > p)
+              continue;
+            combos++;
+            char what[96];
+            snprintf(what, sizeof(what), "firm %u point %u%s RT %u/%u cont %d scan %u us",
+                     a, p, ultra ? " (Ultra)" : "", rts[ri][0], rts[ri][1], cont,
+                     (unsigned)dts[ti]);
+            const int fails_before = failed;
+            // 1. One slow press, held: one press
+            r6_move(&r, 120, 2000, 300);
+            CHECK(r.presses == 1 && r.down, "r6 %s: slow press typed %d times", what, r.presses);
+            // 2. Let go slowly to a hover at several depths, the finger still
+            // for a second: no new press
+            static const int hovers[] = {-3, -1, 0, 1, 3, 9, 30};
+            for (unsigned hi = 0; hi < sizeof(hovers) / sizeof(hovers[0]); hi++) {
+              const int at = (hovers[hi] == 30 ? (a + p) / 2 : a + hovers[hi]);
+              if (at < 0 || at > 100)
+                continue;
+              r6_move(&r, 120, 2000, 100);
+              const int before = r.presses;
+              r6_move(&r, at, 2000, 1000);
+              CHECK(r.presses == before,
+                    "r6 %s: finger let go slowly to %d and still: %d new presses", what, at,
+                    r.presses - before);
+            }
+            // 3. A finger resting on the firm point with a 1-unit flicker
+            r6_move(&r, 0, 1000, 300);
+            r.presses = 0;
+            r6_move(&r, a, 2000, 0);
+            for (int i = 0; i < 4000; i++)
+              r6_step(&r, a - ((r.t / 1000) & 1));
+            CHECK(r.presses <= 1, "r6 %s: resting on the firm point (1-unit flicker): %d presses",
+                  what, r.presses);
+            // 4. Still a key: a full let-go and a new press type once each
+            r6_move(&r, 0, 1000, 300);
+            CHECK(!r.down, "r6 %s: let go at the top", what);
+            r.presses = 0;
+            r6_move(&r, 120, 500, 100);
+            CHECK(r.presses == 1 && r.down, "r6 %s: next press %d", what, r.presses);
+            // 5. Rapid Trigger still re-presses after a real lift
+            if (rts[ri][0]) {
+              // (a lift past the hold guard's 0.25 mm: the key was held)
+              r6_move(&r, 120 - (rts[ri][1] + 3 > 25 ? rts[ri][1] + 3 : 25), 100, 20);
+              CHECK(!r.down, "r6 %s: Rapid Trigger let go", what);
+              r6_move(&r, 120, 100, 20);
+              CHECK(r.presses == 2 && r.down, "r6 %s: Rapid Trigger re-press (%d)", what,
+                    r.presses);
+            }
+            bad += failed != fails_before;
+          }
+  printf("r6 firm point at or under the intent point: %d combinations (RT off / on, Continuous, "
+         "Ultra Click, scan 125-1000 us), one press each, no press from a still or resting "
+         "finger: %d wrong\n", combos, bad);
+}
+
+// r6 (B1 #2): after a Rapid Trigger let-go, a finger kept part way down for
+// over 250 ms became the key's rest level, and its movement there was learned
+// as sensor wobble (a key with no noise at all: wobble 18, Auto optimise then
+// asked for actuation 51 and intent point 24)
+static key_print_t kp_hover;
+static void test_r6_kp_hover(void) {
+  kp_init(&kp_hover);
+  uint32_t t = 1000000;
+  kp_start(&kp_hover, t);
+  bool w = false;
+#define HOVER_FEED(d_, down_)                                                  \
+  do {                                                                         \
+    t += 500;                                                                  \
+    kp_feed(&kp_hover, 0, (uint8_t)(d_), t);                                   \
+    if ((down_) != w) {                                                        \
+      kp_logical(&kp_hover, 0, (down_), false, t);                             \
+      w = (down_);                                                             \
+    }                                                                          \
+  } while (0)
+  for (int n = 0; n < 12; n++) {
+    for (int i = 0; i < 1000; i++)
+      HOVER_FEED(0, false);
+    for (int d = 0; d <= 250; d += 10)
+      HOVER_FEED(d, d >= 73);
+    for (int i = 0; i < 100; i++)
+      HOVER_FEED(250, true);
+    for (int d = 250; d >= 130; d -= 10)
+      HOVER_FEED(d, d > 230); // Rapid Trigger lets go
+    for (int i = 0; i < 1200; i++)
+      HOVER_FEED(130 + ((i / 150) % 2) * 18, false); // hovers 0.6 s
+    for (int d = 130; d >= 0; d -= 5)
+      HOVER_FEED(d, false);
+  }
+  for (int i = 0; i < 1000; i++)
+    HOVER_FEED(0, false);
+#undef HOVER_FEED
+  kp_summary_t s;
+  kp_suggestion_t g;
+  kp_summary(&kp_hover, 0, &s);
+  kp_suggest(&kp_hover, 0, &g);
+  CHECK(s.strokes == 12, "r6 kp hover: %u strokes (12)", s.strokes);
+  CHECK(s.rest_wobble <= 2,
+        "r6 kp hover: rest wobble %u learned from a finger hovering half way down "
+        "(the sensor rests at exactly 0)", s.rest_wobble);
+  printf("r6 Key Print: a finger hovering after a Rapid Trigger let-go: rest wobble %u, "
+         "suggested actuation %u, intent point %u\n", s.rest_wobble, g.actuation, g.it_point);
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -3585,6 +3790,8 @@ int main(void) {
   test_211_trial();
   test_2178_slow_letgo_releases();
   test_2178_repress_not_intent_fire();
+  test_r6_firm_under_intent_point();
+  test_r6_kp_hover();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }
