@@ -30,3 +30,15 @@ bench: soul_core.c soul_core.h bench/echo_bench.c
 	ECHO=0 SEEDS=4 ACTIONS=3000 $(ECHO_TMP)
 	ECHO=1 SEEDS=4 ACTIONS=3000 $(ECHO_TMP)
 .PHONY: bench
+
+# "Fingers or settings?" (round 5 P1): how much of each counter-strafe the
+# settings add, per profile and player model, and what the advice saves.
+# The distance table is cut out of fw/include/distance.h. Results in the
+# research notes (flagship-round5 P1-settings-cost.md). STRAFE_TMP is where the program goes.
+STRAFE_TMP ?= /tmp/soul_strafe_bench
+bench-strafe: soul_core.c soul_core.h bench/strafe_cost_bench.c ../fw/include/distance.h
+	mkdir -p $(STRAFE_TMP).d
+	sed -n '/^static const uint8_t distance_lut\[\] = {/,/^};/p' ../fw/include/distance.h > $(STRAFE_TMP).d/strafe_lut.h
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I$(STRAFE_TMP).d -o $(STRAFE_TMP) bench/strafe_cost_bench.c soul_core.c -lm
+	$(STRAFE_TMP)
+.PHONY: bench-strafe
