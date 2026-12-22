@@ -241,7 +241,7 @@ static void ev_key_on(uint32_t key, uint8_t raw, uint32_t bits,
     ev_trace_add(key, e, raw, now_us);
   const intent_state_t *st = &intent_state[key];
   if (intent) {
-    if (pressed && !was_pressed && st->by_intent && !(e->flags & K_TRACE))
+    if (pressed && !was_pressed && soul_early_fire(st) && !(e->flags & K_TRACE))
       ev_trace_start(key, e, now_us);
     if (shadowed)
       e->flags |= K_SHADOW;
@@ -292,7 +292,7 @@ static void ev_key_on(uint32_t key, uint8_t raw, uint32_t bits,
     e->fire = M_MAX(raw, 1);
     e->fire_t = (uint16_t)(now_us >> 6);
     e->ttf = ev_u8((now_us - e->start_us) / 100);
-    if (intent && st->by_intent)
+    if (intent && soul_early_fire(st))
       e->flags |= K_FAST;
   }
   if (e->fire && !pressed && !(e->flags & K_UP)) {

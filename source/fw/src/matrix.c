@@ -1407,7 +1407,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
 #if defined(SOUL_SETTINGS_OFFSET)
   if (soul_kp.running && key_matrix[i].is_pressed != was_pressed)
     kp_logical(&soul_kp, (uint8_t)i, key_matrix[i].is_pressed,
-               intent && intent_state[i].by_intent, now_us);
+               intent && soul_early_fire(&intent_state[i]), now_us);
   // Neighbour shadow, per-key noise, the misclick key (reading before the
   // filter = filtered + err)
   soul_scan_key(i, (uint16_t)((int32_t)key_matrix[i].adc_filtered + err),

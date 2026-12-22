@@ -218,6 +218,13 @@ typedef struct {
   // After a let-go: the key has sat still under the intent point since
   // still_us (it goes back to idle after INTENT_REARM_US)
   bool still;
+  // The current press is a re-press after a lift (Rapid Trigger, or Intent
+  // Trigger's own quick lift), not a first press. `by_intent` stays as the
+  // stroke's first press set it (it picks the Rapid Trigger reset point), so
+  // whether this press fired early is soul_early_fire(). In the padding after
+  // `still`: the struct does not grow (88 bytes, RAM on the 64 KB Keychron
+  // builds).
+  bool repress;
   uint32_t still_us;
   // When the current press started (a press from INTENT_DOWN; the hold
   // guard counts from it)
@@ -306,6 +313,14 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                      uint8_t rt_down, uint8_t rt_up, bool continuous,
                      uint8_t distance, uint8_t raw, uint32_t now_us,
                      bool block, uint32_t confirm_us);
+
+// Whether the current press fired early, at the intent point: a first press
+// that Intent Trigger fired fast. A re-press after a lift (Rapid Trigger) is
+// never an early fire, whatever the stroke's first press was.
+// Key Print, the Proof Recorder and the misclick key count only these.
+static inline bool soul_early_fire(const intent_state_t *st) {
+  return st->by_intent && !st->repress;
+}
 
 //--------------------------------------------------------------------+
 // Bump guard: many keys moving fast at once = the board was knocked
@@ -549,8 +564,8 @@ static inline bool soul_trial_ok(const intent_state_t *st, uint8_t distance,
                                  uint8_t firm, uint8_t floor_) {
   if (!st->pressed)
     return false;
-  if (!st->by_intent || !floor_)
-    return true; // fired at the firm point (or no trial)
+  if (!soul_early_fire(st) || !floor_)
+    return true; // fired at the firm point, a re-press (or no trial)
   if (firm && distance >= firm)
     return true;
   return distance >= floor_ && st->run >= INTENT_RUN;

@@ -3258,6 +3258,136 @@ static void test_211_echo(void) {
   CHECK(!SOUL_ECHO_BIT(r.echo.fresh, EW), "W's strike is stale after 130 ms");
 }
 
+// 2.17.8 (round 3 #2): an Intent Trigger key without Rapid Trigger, held
+// (past SOUL_HOLD_US), then let go slowly to a rest just over half the intent
+// point stayed pressed for ever: the hold guard wants a quick let-go, and the
+// clean release is only at point / 2. Sitting still under the intent point
+// is a let-go.
+static void test_2178_slow_letgo_releases(void) {
+  for (int rest = 3; rest <= 7; rest++) {
+    sim_t s;
+    sim_init(&s, 73);
+    s.k.it_point = 8; // floor 4
+    s.k.top_dz = 0;
+    sim_move(&s, 80, 10); // fast press: fires at the intent point
+    CHECK(s.st.pressed && s.st.by_intent, "2.17.8 rest %d: fast press fired", rest);
+    sim_move(&s, 80, 200); // a hold
+    CHECK(s.st.pressed, "2.17.8 rest %d: held", rest);
+    sim_move(&s, rest, 80 - rest); // let go slowly, 1 unit/ms
+    sim_move(&s, rest, 300);       // and the key rests there
+    CHECK(!s.st.pressed, "2.17.8 rest %d: slow let-go to rest released", rest);
+    sim_move(&s, rest, 300);
+    CHECK(s.st.phase == INTENT_IDLE, "2.17.8 rest %d: back to idle (%d)", rest,
+          s.st.phase);
+    s.fired_at = -1;
+    sim_move(&s, 80, 10); // the next fast press fires again, early
+    CHECK(s.st.pressed && s.fired_at >= 0 && s.fired_at < 30,
+          "2.17.8 rest %d: next fast press fired at %d", rest, s.fired_at);
+  }
+  // A real hold, however long and however slowly the finger floats up, is
+  // not a rest while it is over the intent point
+  sim_t s;
+  sim_init(&s, 73);
+  s.k.it_point = 8;
+  sim_move(&s, 80, 10);
+  sim_move(&s, 80, 1000);
+  sim_move(&s, 20, 600); // floats up slowly to 20
+  sim_move(&s, 20, 1000);
+  CHECK(s.st.pressed, "2.17.8: a hold over the intent point stays down");
+  // A slow press at the firm point, held, let go slowly to rest: released
+  sim_init(&s, 73);
+  s.k.it_point = 8;
+  sim_move(&s, 90, 800);
+  CHECK(s.st.pressed && !s.st.by_intent, "2.17.8: slow press at the firm point");
+  sim_move(&s, 90, 200);
+  sim_move(&s, 6, 84);
+  sim_move(&s, 6, 300);
+  CHECK(!s.st.pressed, "2.17.8: firm press, slow let-go to rest released");
+  // A firm point under the intent point: a still key over the firm point is
+  // a hold (no release and press again)
+  sim_init(&s, 5);
+  s.k.it_point = 8;
+  sim_move(&s, 7, 400);
+  CHECK(s.st.pressed && !s.st.by_intent, "2.17.8: firm 5 pressed slowly");
+  int changes = 0;
+  for (int i = 0; i < 1000; i++) {
+    const bool was = s.st.pressed;
+    sim_move(&s, 7, 1);
+    changes += was != s.st.pressed;
+  }
+  CHECK(s.st.pressed && changes == 0, "2.17.8: still over a shallow firm point holds (%d changes)",
+        changes);
+  // With Rapid Trigger the rule is Rapid Trigger's own (unchanged)
+  sim_init(&s, 73);
+  s.k.it_point = 8;
+  s.rt_down = s.rt_up = 10;
+  s.cont = false;
+  sim_move(&s, 80, 10);
+  sim_move(&s, 80, 200);
+  sim_move(&s, 5, 75);
+  CHECK(!s.st.pressed && s.st.phase == INTENT_IDLE, "2.17.8: Rapid Trigger let-go unchanged (%d)",
+        s.st.phase);
+}
+
+// 2.17.8 (round 3 #4): a Rapid Trigger re-press after an Intent fire is not
+// an Intent fire: Key Print must not count it (it pushed the suggestion
+// towards stricter Intent settings) and the Proof Recorder must not judge
+// it. The press still keeps `by_intent` (the reset point): without
+// Continuous, a re-pressed key held at 45 must stay down.
+static key_print_t kp_rp;
+static void test_2178_repress_not_intent_fire(void) {
+  for (int cont = 0; cont <= 1; cont++) {
+    kp_init(&kp_rp);
+    kp_start(&kp_rp, 0);
+    sim_t s;
+    sim_init(&s, 73);
+    s.k.it_point = 8;
+    s.rt_down = s.rt_up = 10;
+    s.cont = cont;
+    int presses = 0;
+    bool judged_refused = false;
+    // fast press to 60, lift to 40, push back to 55, hold at 45, lift, push
+    static const int path[][2] = {{60, 10}, {40, 10}, {55, 10}, {45, 10},
+                                  {45, 300}, {30, 10}, {50, 10}, {50, 200}};
+    for (unsigned p = 0; p < sizeof(path) / sizeof(path[0]); p++) {
+      const int from = s.d, to = path[p][0];
+      const int steps = path[p][1] * 1000 / (int)DT;
+      for (int i = 1; i <= steps; i++) {
+        const bool was = s.st.pressed;
+        s.t += DT;
+        s.d = (uint8_t)(from + (to - from) * i / steps);
+        const bool now = intent_step_rt(&s.st, &s.k, s.ap, s.rt_down, s.rt_up,
+                                        s.cont, s.d, s.d, s.t, false);
+        if (now != was) {
+          // As matrix.c feeds Key Print
+          kp_logical(&kp_rp, 0, now, soul_early_fire(&s.st), s.t);
+          presses += now;
+        }
+        if (now && was != now && presses > 1 &&
+            !soul_trial_ok(&s.st, s.d, 116, SOUL_TRIAL_FLOOR))
+          judged_refused = true;
+      }
+    }
+    kp_summary_t sum;
+    kp_summary(&kp_rp, 0, &sum);
+    CHECK(presses == 3, "2.17.8 cont %d: an Intent fire and two re-presses (%d)", cont,
+          presses);
+    CHECK(s.st.pressed && s.st.by_intent && !soul_early_fire(&s.st),
+          "2.17.8 cont %d: re-pressed and held, by_intent kept, not an early fire", cont);
+    CHECK(sum.intent_fires == 1, "2.17.8 cont %d: Key Print counted %u Intent fires", cont,
+          sum.intent_fires);
+    CHECK(!judged_refused, "2.17.8 cont %d: the trial refused a re-press", cont);
+    // The next stroke's first press is an early fire again
+    sim_move(&s, 0, 20);
+    CHECK(s.st.phase == INTENT_IDLE, "2.17.8 cont %d: idle", cont);
+    sim_move(&s, 60, 10);
+    CHECK(s.st.pressed && soul_early_fire(&s.st), "2.17.8 cont %d: next stroke fires early",
+          cont);
+  }
+  CHECK(sizeof(intent_state_t) == 88, "intent_state_t is %zu bytes (88)",
+        sizeof(intent_state_t));
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -3326,6 +3456,8 @@ int main(void) {
   test_210_rt_guard();
   test_211_echo();
   test_211_trial();
+  test_2178_slow_letgo_releases();
+  test_2178_repress_not_intent_fire();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }

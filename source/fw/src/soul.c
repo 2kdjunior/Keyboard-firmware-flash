@@ -490,7 +490,7 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
 #endif
   if (!intent)
     return;
-  if (pressed && !was_pressed && st->by_intent) {
+  if (pressed && !was_pressed && soul_early_fire(st)) {
     soul_early[1] = soul_early[0];
     soul_early[0].key = (uint8_t)key;
     soul_early[0].lowest = soul_lowest_on();
@@ -2129,7 +2129,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       const uint32_t k = offset + i;
       out[1 + i * 2] = key_matrix[k].distance;
       out[2 + i * 2] = (uint8_t)(key_matrix[k].is_pressed |
-                                 (intent_state[k].pressed && intent_state[k].by_intent) << 1 |
+                                 (intent_state[k].pressed && soul_early_fire(&intent_state[k])) << 1 |
                                  intent_state[k].fast << 2 | soul_bump.active << 3);
     }
     return true;

@@ -179,6 +179,10 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
   // Back near the top: always a clean release. Half the intent point, so
   // the key cannot chatter between the two.
   const uint8_t floor_ = (uint8_t)(point / 2);
+  // Without Rapid Trigger, a pressed key still under this is at rest: the
+  // intent point, or a firm point under it (a key still over the firm point
+  // would only press again)
+  const uint8_t rest_under = actuation && actuation < point ? actuation : point;
   // Rapid Trigger without Continuous stops once the key rises back over the
   // point the press fired at (libhmk resets at the actuation point)
   const uint8_t fired_at = st->by_intent || !actuation ? point : actuation;
@@ -222,6 +226,8 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       RT_EXT_SET(st);
       st->pressed = true;
       st->by_intent = false;
+      st->repress = false;
+      st->still = false;
       st->down_us = now_us;
     } else {
       // Held back by Echo Guard alone (Lowest point mode must not read the
@@ -240,6 +246,8 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
           RT_EXT_SET(st);
           st->pressed = true;
           st->by_intent = true;
+          st->repress = false;
+          st->still = false;
           st->fast = false;
           st->down_us = now_us;
           st->held_back = st->echo_held = false;
@@ -281,6 +289,26 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       st->pressed = false;
       st->still = false;
       soul_rebound_arm(&st->rebound, distance, now_us);
+    } else if (!rt_down && distance < rest_under &&
+               speed < INTENT_STILL_SPEED && speed > -INTENT_STILL_SPEED) {
+      // Without Rapid Trigger: back under the intent point and still for
+      // INTENT_REARM_US is a let-go, held or not. A held key let go slowly
+      // to a rest over the floor (point / 2) never got the quick lift the
+      // hold guard wants, and stayed pressed for ever (2.17.8). A key still
+      // at or over the intent point is a shallow hold and stays down.
+      if (!st->still) {
+        st->still = true;
+        st->still_us = now_us;
+      } else if (now_us - st->still_us >= INTENT_REARM_US) {
+        st->phase = INTENT_LIFTED;
+        st->extremum = distance;
+        RT_EXT_SET(st);
+        st->pressed = false;
+        st->still = false;
+        soul_rebound_arm(&st->rebound, distance, now_us);
+      }
+    } else {
+      st->still = false;
     }
     break;
 
@@ -297,11 +325,16 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                     ? distance > st->extremum + rt_down && rt_moved(st, false)
                     : distance >= st->extremum + lift) &&
                distance >= need) {
-      // Pushed back down after a lift: press again, Rapid Trigger style
+      // Pushed back down after a lift: press again, Rapid Trigger style.
+      // Not an early fire (soul_early_fire), but `by_intent` stays: it
+      // picks the reset point, and clearing it would let a re-pressed key
+      // without Continuous reset under the firm point while still held.
       st->phase = INTENT_DOWN;
       st->extremum = distance;
       RT_EXT_SET(st);
       st->pressed = true;
+      st->repress = true;
+      st->still = false;
       st->down_us = now_us;
     } else if (distance < point && speed < INTENT_STILL_SPEED &&
                speed > -INTENT_STILL_SPEED) {
