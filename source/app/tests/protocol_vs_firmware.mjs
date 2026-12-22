@@ -104,7 +104,7 @@ const rgb2 = await kb.rgb();
 ok(rgb2.effect === 2 && rgb2.val === 100, "lighting write");
 ok((await kb.profile()) === 0 && (await kb.firmwareVersion()) > 0, "profile and firmware version");
 // 2.06
-ok([3, 4, 5].includes(info.version) && info.gameKeys && info.v207 && !info.tournament, "2.07+: settings v3/v4, game keys, Tournament mode off");
+ok([3, 4, 5].includes(info.version) && info.gameKeys && info.v207 && info.tournamentFlags === 0, "2.07+: settings v3/v4, game keys, Tournament mode off");
 let lp = await kb.lowest();
 ok(lp.bits === 0 && lp.keys.length === 68 && lp.keys.every((k) => k.speed === (k.reach ? 8 : 6) && k.firm === 38 && k.rest === 0 && !k.presses), "lowest: off, defaults for 68 keys");
 ok((await kb.setLowest(2, true)) === 4 && (await kb.lowest()).bits === 4, "lowest on in profile 3");
@@ -127,16 +127,21 @@ const aks2 = await kb.advancedKeys(0);
 ok(aks2[3].join() === dks.join() && aks2[2].every((x) => x === 0), "full press (DKS) written in slot 4 and read back");
 await kb.setAdvancedKey(0, 3, new Uint8Array(12));
 // 2.07
-ok((await kb.setTournament(true)) === true && (await kb.tournament()) === true && (await kb.soulInfo()).tournament, "tournament mode on, INFO shows it");
-ok((await kb.setTournament(false)) === false && !(await kb.soulInfo()).tournament, "tournament mode off");
+{
+  // Tournament mode: an older program may have left it on; firmware from
+  // 2.14 has none and answers off to everything
+  const { retireTournament, RETIRED_KEY } = await import("../tournoff.mjs");
+  await kb.cmd(0xd5, 1, 3);
+  if (info.v210) await kb.cmd(0xd5, 3, 2);
+  await kb.setKey(1, 1, 20, RETIRED_KEY);
+  const r = await retireTournament(kb, await kb.soulInfo(), 4);
+  ok(!r.stuck && r.keys >= 1 && (await kb.soulInfo()).tournamentFlags === 0 && (await kb.cmd(0xd5, 0))[2] === 0, "Tournament mode and its key taken off the keyboard " + JSON.stringify(r));
+  ok((await kb.keymap(1, 1))[20] === 1, "its key is empty again");
+}
 // 2.08 (skipped on older firmware: INFO byte 24 is not 1)
 const i8 = await kb.soulInfo();
 if (!i8.v208) console.log("skip 2.08 checks: this firmware is older (INFO byte 24 is 0)");
 else {
-  ok((await kb.setTournamentFlags(3)) === 3 && (await kb.tournamentFlags()) === 3, "tournament flags: on + keep SOCD");
-  const t8 = await kb.soulInfo();
-  ok(t8.tournament && t8.tournamentFlags === 3, "INFO byte 23 has the flags");
-  ok((await kb.setTournamentFlags(0)) === 0 && !(await kb.soulInfo()).tournament, "tournament flags off");
   ok((await kb.setProfile(1)) === 1 && (await kb.profile()) === 1, "set active profile 2 (0xB0)");
   ok((await kb.setProfile(0)) === 0 && (await kb.profile()) === 0, "back to profile 1");
   let badProfile = false; try { await kb.setProfile(9); } catch { badProfile = true; }
@@ -163,8 +168,7 @@ else {
   ok((await kb.setLearn(1, false, 0)).locked === 0, "learn: back to unlocked, no trim");
   ok((await kb.missed()) === null, "missed it: no key to loosen yet");
 }
-// 2.10 tools (proto210.mjs): event log, traces, Tournament mode per profile,
-// the profile switch answer (skipped on firmware without the event log)
+// 2.10 tools (proto210.mjs): event log, traces, the profile switch answer (skipped on firmware without the event log)
 const P10 = await import("../proto210.mjs");
 if (!(await P10.hasEvents(kb))) console.log("skip 2.10 tool checks: no event log in this firmware");
 else {
@@ -172,11 +176,9 @@ else {
   const all = await P10.readNewEvents(kb, (head0 + 1) & 0xffff);
   ok(all.events.some((e) => e.why === P10.WHY.MARK && e.key === 5), "event log: the misclick mark on key 6 is there (0xB4)");
   ok((await P10.readTraces(kb)).length === 0, "traces: none, no key was pressed (0xB6)");
-  ok(JSON.stringify(await P10.setTournamentProfiles(kb, 2)) === '{"bits":2,"on":false,"flags":0}', "Tournament mode in profile 2 (0xD5 sub-op 3)");
   const sw = await P10.setProfileWait(kb, 1);
-  ok(sw.profile === 1 && !sw.pending && (await P10.tournamentProfiles(kb)).on, "to profile 2 with no key down: at once, Tournament mode on there");
-  ok((await P10.setProfileWait(kb, 0)).profile === 0 && !(await P10.tournamentProfiles(kb)).on, "back to profile 1: off");
-  await P10.setTournamentProfiles(kb, 0);
+  ok(sw.profile === 1 && !sw.pending, "to profile 2 with no key down: at once");
+  ok((await P10.setProfileWait(kb, 0)).profile === 0, "back to profile 1");
   await P10.clearEvents(kb);
   const after = await P10.readEvents(kb, head0);
   ok(after.events.length === 0 && after.size === 256, "event log cleared; it keeps 256");

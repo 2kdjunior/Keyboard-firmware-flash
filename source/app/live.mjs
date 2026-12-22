@@ -6,7 +6,7 @@
 import { addStyle, esc } from "./ui208.mjs";
 import { openFolds } from "./guard.mjs";
 
-export const SP = { MISSED: 0xe1, TOURNAMENT: 0xf8, MISCLICK: 0xf9, LEARN: 0xfa, LEARN_RESET: 0xfb, STRICTER: 0xfc, LOOSER: 0xfd, NOISE_CHECK: 0xfe,
+export const SP = { MISSED: 0xe1, MISCLICK: 0xf9, LEARN: 0xfa, LEARN_RESET: 0xfb, STRICTER: 0xfc, LOOSER: 0xfd, NOISE_CHECK: 0xfe,
   // 2.25: actuation and Rapid Trigger from the keyboard (fw/src/soul_live.c)
   DEEPER: 0xe2, HIGHER: 0xe3, RT_LESS: 0xe4, RT_MORE: 0xe5 };
 const KC_TRNS = 1;
@@ -25,7 +25,6 @@ export const CONTROLS = [
   [SP.DEEPER, "Fire later", "Every key in this profile fires about 0.1 mm deeper. While you press, the number row shows W's point: white the millimetres, blue the tenths (1.8 mm: 1 white, 8 blue)."],
   [SP.RT_MORE, "Rapid Trigger more", "Keys with Rapid Trigger on react to about 0.05 mm less movement. The number row shows W's distance: white the tenths, blue the hundredths."],
   [SP.RT_LESS, "Rapid Trigger less", "Keys with Rapid Trigger on need about 0.05 mm more movement to press again or let go."],
-  [SP.TOURNAMENT, "Tournament mode", "Nothing is learned and the keys above are refused until you turn it off, so nothing changes in a match."],
 ];
 // The actuation and Rapid Trigger keys: only on firmware that has them
 export const ONBOARD = new Set([SP.HIGHER, SP.DEEPER, SP.RT_MORE, SP.RT_LESS]);
@@ -108,10 +107,9 @@ export function createLive(ctx) {
     const plan = layers.length ? planFnControls(ctx.BOARD.defaultKeymap[1] || [], layers, st.onboard) : null;
     const showUndo = undo && undo.kb === ctx.kb && undo.profile === p;
     const addable = st.menu && plan && plan.added.length;
-    const said = ctx.tournament ? "Tournament mode is on: nothing is learned until you turn it off."
-      : locked ? "Locked: every key keeps what it learned. Looser and Stricter still work." : "Looser fires earlier. Stricter means fewer misclicks.";
+    const said = locked ? "Locked: every key keeps what it learned. Looser and Stricter still work." : "Looser fires earlier. Stricter means fewer misclicks.";
     const open = openFolds(box);
-    box.innerHTML = `<div class="auto"><h4>Tune how it learns <span class="chip ${st.frozen ? "warn" : on ? "ok" : ""}">${st.frozen ? (ctx.tournament ? "paused: Tournament mode" : "locked") : on ? "learning" : "off"} in profile ${p + 1}</span></h4>
+    box.innerHTML = `<div class="auto"><h4>Tune how it learns <span class="chip ${st.frozen ? "warn" : on ? "ok" : ""}">${st.frozen ? "locked" : on ? "learning" : "off"} in profile ${p + 1}</span></h4>
       <p class="note">${said}</p>
       <div class="lv-row">
         <span class="lv-trim"><button class="small" id="lvlooser" ${trim <= -TRIM_MAX ? "disabled" : ""}>Looser</button><b id="lvtrim">${trimWords(trim)}</b><button class="small" id="lvstricter" ${trim >= TRIM_MAX ? "disabled" : ""}>Stricter</button></span>
@@ -125,7 +123,7 @@ export function createLive(ctx) {
       <details class="tuck" data-fold="how"><summary>How it works</summary>
         <p class="note">Lowest point mode learns each key while you play. Change how it learns here, or from the keyboard with this program closed. The key lights show what changed.</p>
         <p class="note">Looser and Stricter move every key in this profile together, on top of what each key learned, and the keyboard keeps learning under it. While it is locked, every key keeps what it learned and nothing changes while you play.</p>
-        ${st.onboard ? `<p class="note">Fire sooner, Fire later and the Rapid Trigger keys change the actuation point and Rapid Trigger of every key in this profile, as the Performance page does. The keyboard saves them 2 seconds after your last press, once no key is down; this program shows them the next time you open Performance. In Lowest point mode or with Intent Trigger, the actuation point is where a slow press fires. They are refused (the key flashes red) in Tournament mode and while learning is locked.</p>` : ""}</details></div>`;
+        ${st.onboard ? `<p class="note">Fire sooner, Fire later and the Rapid Trigger keys change the actuation point and Rapid Trigger of every key in this profile, as the Performance page does. The keyboard saves them 2 seconds after your last press, once no key is down; this program shows them the next time you open Performance. In Lowest point mode or with Intent Trigger, the actuation point is where a slow press fires. They are refused (the key flashes red) while learning is locked.</p>` : ""}</details></div>`;
     box.querySelectorAll("details[data-fold]").forEach((d) => { d.open = open.has(d.dataset.fold); });
 
     $("lvlock").addEventListener("change", async (e) => {

@@ -74,11 +74,11 @@ QSTOP_AT = LOWEST_AT + N_PROFILES
 MULTI_AT = QSTOP_AT + 2 * N_PROFILES
 LEARNED_AT = MULTI_AT + 12 * N_PROFILES
 V2_SIZE = V1_SIZE + 3 * N_PROFILES + 12 * N_PROFILES + 3 * N_KEYS
-TOURN_AT = SOUL_OFFSET + V2_SIZE              # 2.07: Tournament mode, 1 byte
+TOURN_AT = SOUL_OFFSET + V2_SIZE              # 2.07: Tournament mode, 1 byte (removed: always 0)
 V3_SIZE = V2_SIZE + 1
 SHADOW_AT = SOUL_OFFSET + V3_SIZE             # 2.08: neighbour shadow per profile
 V4_SIZE = V3_SIZE + N_PROFILES
-V5_SIZE = V4_SIZE + N_PROFILES + 1 + 1 + 24     # 2.10: learn, tourn_profiles, usb_speed, reserved
+V5_SIZE = V4_SIZE + N_PROFILES + 1 + 1 + 24     # 2.10: learn, 1 unused byte, usb_speed, reserved
 LEARN_AT = SOUL_OFFSET + V4_SIZE
 assert magic == 0x4C554F53 and version == 5 and size == V5_SIZE, (hex(magic), version, size)
 assert b.uc.mem_read(WL + TOURN_AT, 1)[0] == 0

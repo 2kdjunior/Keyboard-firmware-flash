@@ -191,7 +191,7 @@
   input[type=radio]:checked { border-color:var(--accent); background:radial-gradient(circle, var(--accent) 0 3.5px, transparent 4px); }
   input[type=checkbox]:disabled, input[type=radio]:disabled { opacity:.4; cursor:not-allowed; }
   @media (hover:hover) and (pointer:fine) { input[type=checkbox]:hover:not(:disabled):not(:checked), input[type=radio]:hover:not(:disabled):not(:checked) { border-color:var(--dim); } }
-  /* Switches (#lpon, #tmon, #rton) */
+  /* Switches (#lpon, #rton) */
   .switch { display:inline-flex; align-items:center; gap:10px; cursor:pointer; font-weight:600; }
   .switch input, input.sw { appearance:none; width:40px; height:22px; border-radius:999px; background:var(--s3); border:1px solid var(--line-2); position:relative; cursor:pointer; display:inline-block; flex:none; vertical-align:middle; transition:background-color .15s, border-color .15s; }
   .switch input::after, input.sw::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--dim); border:0; transform:none; box-shadow:0 1px 2px #0006; transition:transform .18s var(--ease), background-color .15s; }
@@ -462,11 +462,6 @@
   .savebar #savenote b { font-weight:600; } .savebar #savenote span { color:var(--warn); }
 
   /* Games */
-  #tmbox h4 { display:flex; align-items:center; gap:10px; margin:0; font-size:16px; }
-  #tmbox h4 .switch { margin-left:auto; }
-  #tmbox > p.note { margin:4px 0 0; }
-  #tmbox.on { border-color:var(--ok-line); background:linear-gradient(var(--ok-soft), var(--ok-soft)), var(--s2); }
-  #gamecards.paused .card { opacity:.5; }
   .cards { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; margin-top:16px; align-items:stretch; }
   @media (max-width:1000px) { .cards { grid-template-columns:minmax(0, 1fr); } }
   .card { background:var(--s2); border:1px solid var(--line); border-radius:var(--r); padding:18px 20px; transition:opacity .2s, border-color .2s; display:flex; flex-direction:column; }
@@ -587,7 +582,7 @@
   <nav class="tabs" role="tablist" aria-label="Pages">
     <button role="tab" data-tab="home" aria-selected="true" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Home</span></button>
     <button role="tab" data-tab="keys" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Performance</span></button>
-    <button role="tab" data-tab="game" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/></svg><span>Games</span></button>
+    <button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/></svg><span>Games</span></button>
     <button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-8 8v2M20 11a8 8 0 0 0-4-6.9M8 21a12 12 0 0 1-1-5v-5a5 5 0 0 1 10 0v2M12 11v5a10 10 0 0 0 2 6M17 17v1"/></svg><span>Key Print</span></button>
     <button role="tab" data-tab="keymap" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span>Keymap &amp; lights</span></button>
     <button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Test</span></button>
@@ -600,10 +595,11 @@
 <main>
   <div class="ribbon hidden" id="pretendbar">Pretend keyboard: nothing you change here reaches a real keyboard.</div>
   <div class="ribbon kbswap hidden" id="kbswap" role="status"><span id="kbswaptext"></span><button class="small ghost" id="kbswapok">OK</button></div>
+  <div class="ribbon kbswap hidden" id="tmgone" role="status"><span id="tmgonetext"></span><button class="small ghost" id="tmgoneok">OK</button></div>
   <div class="ribbon kbswap hidden" id="updbar" role="status"><span id="updtext"></span><button class="small primary" id="updgo">Update now</button><button class="small ghost" id="updlater">Later</button></div>
   <div class="topbar">
     <div class="pagehead"><b id="pagetitle">Home</b><span id="pagedesc">Pick a setup and play. Everything else is optional.</span></div>
-    <div class="subtabs hidden" data-group="game" role="tablist" aria-label="Games"><button role="tab" data-tab="game" aria-selected="false" title="Connect a keyboard first" disabled>Tournament mode</button><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Extra keys</button></div>
+    <div class="subtabs hidden" data-group="socd" role="tablist" aria-label="Games"><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Extra keys</button><button role="tab" data-tab="bygame" aria-selected="false" title="Connect a keyboard first" disabled>Switch by game</button></div>
     <div class="subtabs hidden" data-group="print" role="tablist" aria-label="Key Print"><button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled>Record and tune</button><button role="tab" data-tab="lowest" aria-selected="false" title="Connect a keyboard first" disabled>Lowest point mode</button><button role="tab" data-tab="practice" aria-selected="false" title="Connect a keyboard first" disabled>Practice</button></div>
     <div class="subtabs hidden" data-group="keymap" role="tablist" aria-label="Keymap and lights"><button role="tab" data-tab="keymap" aria-selected="false" title="Connect a keyboard first" disabled>Keymap</button><button role="tab" data-tab="light" aria-selected="false" title="Connect a keyboard first" disabled>Lighting</button></div>
     <div class="subtabs hidden" data-group="live" role="tablist" aria-label="Test"><button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled>Watch keys</button><button role="tab" data-tab="check" aria-selected="false" title="Connect a keyboard first" disabled>Check keys</button><button role="tab" data-tab="fired" aria-selected="false" title="Connect a keyboard first" disabled>What fired</button></div>
@@ -818,23 +814,6 @@
     <div class="savebar" id="savebar"><span id="savenote"></span><span class="spacer"></span><button id="discard" class="ghost hidden">Discard changes</button><button id="savekeys" class="primary" disabled>Save to the keyboard <kbd>Ctrl S</kbd></button></div>
   </section>
 
-  <!-- Games -->
-  <section data-panel="game" class="hidden">
-    <h3 class="sr">Tournament mode</h3>
-    <div class="auto" id="tmbox">
-      <h4><span>Tournament mode</span> <span class="chip ok hidden" id="tmchip">on</span><label class="switch"><span class="sr">Tournament mode</span><input type="checkbox" id="tmon" disabled></label></h4>
-      <p class="note">For official servers: every key sends only its own press. Your settings come back when you turn it off.</p>
-      <details class="tuck"><summary>What stops</summary>
-      <p class="note">SOCD (Key Priority), Quick Stop, Multi-tap, Full press and macros stop, and their keys act as plain keys. Rapid Trigger, Intent Trigger, Ultra Click and
-        Lowest point mode stay on, because each still only decides when that one key presses (no rule we found names them, but check your game's own rules).
-        Your settings are kept and come back when you turn it off. You can also put a <b>TOURNAMENT</b> key on your keymap (Keymap &amp; lights) to switch it without the app.</p></details>
-      <p class="note hidden" id="tmold" style="color:var(--warn);margin:8px 0 0">This keyboard runs older Soul firmware. Install 2.07 to get Tournament mode.</p>
-      <div id="tmextra"></div><!-- 2.08: keep SOCD on (presets.mjs) -->
-    </div>
-    <div class="auto f8-box" id="winlockbox"></div><!-- 2.25: Windows key lock (winlock.mjs) -->
-    <div class="auto f8-box" id="watchbox"></div><!-- switch by game (watcher.mjs) -->
-  </section>
-
   <!-- SOCD -->
   <section data-panel="socd" class="hidden">
     <h3 class="sr">SOCD (two keys pressed at once)</h3>
@@ -878,6 +857,13 @@
         <div class="row cardfoot"><button class="small primary" id="fpadd" disabled>Add for the picked key</button></div><div id="fplist"></div>
         <details class="tuck"><summary>How it works</summary><p class="note">This uses the keyboard's own Dynamic Keystroke. While a key has it, that key's Rapid Trigger rests (Intent Trigger and Lowest point mode still decide when it fires), and it can't be in a SOCD pair.</p></details></div>
     </div>
+  </section>
+
+  <!-- Games: switch by game -->
+  <section data-panel="bygame" class="hidden">
+    <h3 class="sr">Switch by game</h3>
+    <div class="auto f8-box" id="watchbox"></div><!-- switch by game (watcher.mjs) -->
+    <div class="auto f8-box" id="winlockbox"></div><!-- 2.25: Windows key lock (winlock.mjs) -->
   </section>
 
   <!-- Key Print -->
@@ -1042,6 +1028,7 @@
 <script type="module">
 import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, AK, DKS, dksBits } from "./protocol.mjs";
 import { fakeKeyboard } from "./fake.mjs";
+import { retireTournament, GONE_TEXT, STUCK_TEXT } from "./tournoff.mjs";
 import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS, OTHER_BOARDS, KNOWN_VIDS } from "./devices.mjs";
 import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
 import { BOARD } from "./board.js";
@@ -1096,7 +1083,7 @@ const paintHooks = [];
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
 let echoGuardOn = false; // 2.11: this build has Echo Guard (0xB8)
 let proofOn = false; // 2.11: this build has the Proof Recorder (0xB9)
-let gameKeys = false, v207 = false, v208 = false, tournament = false, tournamentFlags = 0, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
+let gameKeys = false, v207 = false, v208 = false, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
 const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
 const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
 // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
@@ -1242,7 +1229,6 @@ function paintOnNow() {
         multi.length ? `Multi-tap on ${multi.map((x) => keyName(x.key)).join(" ")}` : "",
         fullPressList().length ? `full press on ${fullPressList().map((x) => keyName(x.key)).join(" ")}` : ""].filter(Boolean).join("; ") || "none on",
         qs.mask || multi.length || fullPressList().length ? "part" : "no"]] : []),
-    ...(v207 ? [[`Tournament mode`, tournament ? "on: every key sends only its own press (SOCD, Quick Stop, Multi-tap, Full press and macros paused)" : "off", tournament ? "yes" : "no"]] : []),
     [`Key Print`, kpState.recording ? `recording now (${mins(kpState.recordSeconds)}), ${kp === n ? "every key" : kp + " keys"}`
       : `not recording (watches ${kp === n ? "every key" : kp + " keys"} when you start)`, kpState.recording ? "yes" : "no"],
   ].map(([t, v, c]) => `<div class="onbox ${c}${t === "Rapid + Intent together" ? " dup" : ""}"><b>${t}</b><span>${v}</span></div>`).join("");
@@ -1292,8 +1278,7 @@ function paintGlance() {
   const rt = all.filter((k) => rtOf(k)).length;
   const pairs = socdAll.map((x) => `${keyName(x.a)}/${keyName(x.b)} ${x.mode === SOCD.LAST ? "last key wins" : socdText(x)}`);
   const qsOn = gameKeys && qs.mask ? pairData.filter((p, i) => qs.mask & (1 << i) && p.a < N && p.b < N).map((p) => `${keyName(p.a)}/${keyName(p.b)}`) : [];
-  const extras = [multi.length ? `Multi-tap on ${multi.map((x) => keyName(x.key)).join(" ")}` : "", fullPressList().length ? `Full press on ${fullPressList().map((x) => keyName(x.key)).join(" ")}` : "",
-    tournament ? "Tournament mode on" : ""].filter(Boolean);
+  const extras = [multi.length ? `Multi-tap on ${multi.map((x) => keyName(x.key)).join(" ")}` : "", fullPressList().length ? `Full press on ${fullPressList().map((x) => keyName(x.key)).join(" ")}` : ""].filter(Boolean);
   const line = (t, v, s = "") => `<div><dt>${t}</dt><dd>${v}${s ? `<small>${s}</small>` : ""}</dd></div>`;
   $("gllines").innerHTML = [
     line("Presses", lowestOn() ? "0.10 mm on purpose, learns misclicks" : `${top} mm${fast ? " on a fast press" : ""}`, lowestOn() ? "" : howMany(topN)),
@@ -1372,9 +1357,9 @@ let liveOn = false, page = "home";
 const PAGES = {
   home: ["Home", "Pick a setup and play. Everything else is optional."],
   keys: ["Performance", "Pick keys, then choose how they fire and let go."],
-  game: ["Games", "Be ready for official servers, and switch by game."],
   socd: ["Games", "Which key wins when both of a pair are down."],
   extras: ["Games", "Quick Stop, Multi-tap and full-press keys."],
+  bygame: ["Games", "The right profile for each game, by itself."],
   print: ["Key Print", "Record how you press, then tune every key to it."],
   lowest: ["Key Print", "The lowest actuation, learning your misclicks as you play."],
   practice: ["Key Print", "Practise stopping and switching. It never presses a key for you."],
@@ -1386,7 +1371,7 @@ const PAGES = {
   board: ["Settings", "Polling rate, backup, firmware and factory reset."],
 };
 // Pages with small tabs at the top: the sidebar button opens the first one
-const GROUPS = { game: ["game", "socd", "extras"], print: ["print", "lowest", "practice"], keymap: ["keymap", "light"], live: ["live", "check", "fired"] };
+const GROUPS = { socd: ["socd", "extras", "bygame"], print: ["print", "lowest", "practice"], keymap: ["keymap", "light"], live: ["live", "check", "fired"] };
 const groupOf = (name) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(name)) || name;
 // The keyboard picture shows only where you pick or watch keys on it
 const KB_PAGES = new Set(["keys", "extras", "socd", "keymap", "live"]);
@@ -2741,25 +2726,6 @@ $("lpreset").addEventListener("click", async () => {
   await kb.resetLowest(); lp = await kb.lowest(); drawLowest(); paintKeys(); status("Lowest point mode starts learning again on every key.", "ok");
 });
 
-// Tournament mode (2.07, whole keyboard)
-function drawTournament() {
-  $("tmon").checked = tournament;
-  $("tmchip").classList.toggle("hidden", !tournament);
-  $("tmbox").classList.toggle("on", tournament);
-  $("gamecards").classList.toggle("paused", tournament);
-  document.body.classList.toggle("tournament", tournament);
-  paintOnNow();
-}
-$("tmon").addEventListener("change", async () => {
-  try {
-    if (v208) { tournamentFlags = await kb.setTournamentFlags(($("tmon").checked ? 1 : 0) | (tournamentFlags & 2)); tournament = !!(tournamentFlags & 1); }
-    else { tournament = await kb.setTournament($("tmon").checked); tournamentFlags = tournament ? 1 : 0; }
-    drawTournament();
-    status(tournament ? "Tournament mode is on: every key sends only its own press. SOCD, Quick Stop, Multi-tap, Full press and macros are paused (your settings are kept)."
-      : "Tournament mode is off: SOCD, Quick Stop, Multi-tap, Full press and macros work again.", "ok");
-  } catch (e) { $("tmon").checked = tournament; status(e.message, "bad"); }
-});
-
 // Game keys
 function fullPressList() {
   return aks.map((b, i) => ({ i, b })).filter(({ b }) => b[0] === 0 && b[2] === AK.DKS && b[1] < N)
@@ -2775,8 +2741,6 @@ function drawGame() {
   $("qsms").value = qs.ms || 40; $("qsmsv").textContent = `${qs.ms || 40} ms`;
   $("qscount").textContent = gameKeys ? `${qs.count} stops since the keyboard was plugged in` : "";
   $("cardqs").classList.toggle("on", !!qs.mask);
-  $("gamecards").classList.toggle("paused", tournament);
-  if (tournament) $("qscount").textContent = "Paused: Tournament mode is on";
   $("mtlist").innerHTML = multi.map((m, i) => `<div class="pair" style="padding:6px 10px;display:flex;gap:8px;align-items:center"><b>${keyName(m.key)}</b><span>${m.count} presses, ${m.gapMs} ms apart${socdAll.some((x) => x.a === m.key || x.b === m.key) ? ` <span style="color:var(--warn)">(won't repeat: ${keyName(m.key)} is in a SOCD pair, which wins)</span>` : ""}</span>
     <span class="spacer"></span><button class="small danger" data-mtdel="${i}">Remove</button></div>`).join("");
   $("cardmt").classList.toggle("on", multi.length > 0);
@@ -2924,7 +2888,7 @@ document.querySelectorAll("[data-layer]").forEach((b) => b.addEventListener("cli
 }));
 const KC_COMMON = ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Z", "X", "C", "V", "B", "N", "M",
   "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "ESCAPE", "TAB", "CAPS_LOCK", "LEFT_SHIFT", "LEFT_CTRL", "LEFT_ALT", "RIGHT_ALT", "LEFT_GUI", "SPACE", "ENTER", "BACKSPACE",
-  "UP", "LEFT", "DOWN", "RIGHT", "INSERT", "DELETE", "HOME", "END", "PAGE_UP", "PAGE_DOWN", "TOURNAMENT", "MISCLICK"];
+  "UP", "LEFT", "DOWN", "RIGHT", "INSERT", "DELETE", "HOME", "END", "PAGE_UP", "PAGE_DOWN", "MISCLICK"];
 function drawPalette() {
   const q = $("kcsearch").value.trim().toLowerCase().replace(/\s+/g, "_");
   const all = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => [v, n.replace(/^KC_|^SP_/, "")]);
@@ -3038,17 +3002,15 @@ const ctx208 = {
   get kb() { return kb; }, get N() { return N; }, get profile() { return profile; }, get travelUm() { return travelUm; },
   get ultraPoint() { return ultraPoint; }, get act() { return act; }, get soul() { return soul; }, get sel() { return sel; },
   get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
-  get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get tournament() { return tournament; }, get tournamentFlags() { return tournamentFlags; },
+  get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get socdAll() { return socdAll; }, get multi() { return multi; }, get aks() { return aks; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   keyName, label, lowestOn, lpPoint, loadProfile, goPage,
   get numProfiles() { return $("profile").options.length || 1; },
-  // after a whole-keyboard restore: lighting and Tournament mode as the keyboard has them now
+  // after a whole-keyboard restore: lighting as the keyboard has it now
   async afterRestore() {
     const rgb = await kb.rgb().catch(() => null);
     if (rgb && rgb.count) { $("eff").value = rgb.effect; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range; paintLight(); }
-    if (v207) { tournamentFlags = v208 ? await kb.tournamentFlags() : (await kb.tournament()) ? 1 : 0; tournament = !!(tournamentFlags & 1); drawTournament(); paintOnNow(); }
   },
-  setTournamentState(flags) { tournamentFlags = flags; tournament = !!(flags & 1); drawTournament(); },
   async showProfile(p) { profile = p; $("profile").value = p; await loadProfile(); },
 };
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
@@ -3090,7 +3052,7 @@ import { createSettingsCost } from "./settingscost.mjs";
 f208.push(createSettingsCost(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } })));
 // Lowest point and ghost check, reads only (ghostcheck.mjs, Test page)
 import { createGhostCheck } from "./ghostcheck.mjs"; f208.push(createGhostCheck(ctx208));
-// Soul 2.10 tools: what fired and why, Tournament mode per profile, USB link, Windows check
+// Soul 2.10 tools: what fired and why, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
 f208.push(...createTools210(ctx208));
 // 2.10: 8000 Hz on the MAD68 HE Limited (usbspeed.mjs, command 0xB7)
@@ -3120,6 +3082,7 @@ function meetKeyboard(info, serial, name) {
   if (info.at32) { at32ui.claimCopy(kbId, name); cfui.claimInstall(kbId, at32ui.info?.vendor || 0); }
 }
 $("kbswapok").addEventListener("click", () => $("kbswap").classList.add("hidden"));
+$("tmgoneok").addEventListener("click", () => $("tmgone").classList.add("hidden"));
 // What the page holds about the keyboard that was connected before
 function forgetKeyboardState() {
   autoUndo = null; $("autoundo").classList.add("hidden"); $("autoresult").innerHTML = ""; $("autosocd").checked = false;
@@ -3287,7 +3250,7 @@ async function start(transport, isPretend, device = null) {
   if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul 68 HE firmware.");
   const serial = isPretend ? "" : cleanSerial(await kb.serial().catch(() => ""));
   gameKeys = info.gameKeys;
-  v207 = !!info.v207; tournament = !!info.tournament; v208 = !!info.v208; tournamentFlags = info.tournamentFlags & (v208 ? 3 : 1);
+  v207 = !!info.v207; v208 = !!info.v208;
   echoGuardOn = !!info.echoGuard;
   proofOn = !!info.proof;
   if (info.at32) {
@@ -3310,6 +3273,10 @@ async function start(transport, isPretend, device = null) {
   meetKeyboard(info, serial, pretend ? "Pretend keyboard" : BOARD.generic ? BOARD.name : "Soul 68 HE");
   kb.n = N;
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
+  // Tournament mode is gone: off on a keyboard an older program left it on
+  const tm = await retireTournament(kb, info, BOARD.numLayers);
+  if (tm.was || tm.stuck) $("tmgonetext").textContent = tm.stuck ? STUCK_TEXT : GONE_TEXT;
+  $("tmgone").classList.toggle("hidden", !(tm.was || tm.stuck));
   profile = await kb.profile();
   $("profile").innerHTML = [...Array(info.numProfiles).keys()].map((p) => `<option value="${p}">${p + 1}</option>`).join("");
   $("profile").value = profile; $("profile").disabled = false;
@@ -3331,8 +3298,6 @@ async function start(transport, isPretend, device = null) {
   for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset", "keytestopen", "kcclear", "kcreset"]) $(id).disabled = false;
   for (const id of ["lpon", "lpshow", "lpreset", "qssave"]) $(id).disabled = !gameKeys;
   if (!gameKeys) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.07 to get Lowest point mode, Quick Stop and Multi-tap.</p>`);
-  $("tmon").disabled = !v207; $("tmold").classList.toggle("hidden", v207);
-  drawTournament();
   showImport();
   document.querySelectorAll("[data-tab]").forEach((b) => { b.disabled = false; b.title = b.textContent.trim(); });
   await at32LightTab();
@@ -3362,7 +3327,7 @@ $("profile").addEventListener("change", async () => { profile = +$("profile").va
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
 $("pretend").addEventListener("click", () => { const q = new URLSearchParams(location.search);
   // ?options=0x1044: the pretend keyboard's saved options (tests read them back with window.pretendOptions())
-  pretendKb = fakeKeyboard({ fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined });
+  pretendKb = fakeKeyboard({ fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined });
   window.pretendKeyboard = pretendKb; // page tests press its keyboard-only keys (fnKey)
   window.pretendOptions = () => pretendKb.options();
   start(pretendKb, true).catch((e) => status(e.message, "bad")); });

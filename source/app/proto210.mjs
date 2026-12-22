@@ -1,11 +1,11 @@
 // Soul firmware 2.10 commands used by the tools of 2.10 (eventlog.mjs,
-// usblink.mjs, tournprofile.mjs): the event log (0xB4), the traces of early
-// fires (0xB6), Tournament mode per profile (0xD5 sub-ops 2/3), the profile
+// usblink.mjs): the event log (0xB4), the traces of early
+// fires (0xB6), the profile
 // switch that waits for the keys (0xB0 out[2]) and the USB link numbers
 // (0xB3, firmware side by W2). No browser APIs here, so the tests can run it in
 // Node. Each takes a protocol.mjs Keyboard (kb.cmd throws when refused).
 
-export const CMD210 = { STATS: 0xb3, EVENTS: 0xb4, SNAPSHOT: 0xb6, TOURNAMENT: 0xd5, SET_PROFILE: 0xb0, MISCLICK: 0xb1 };
+export const CMD210 = { STATS: 0xb3, EVENTS: 0xb4, SNAPSHOT: 0xb6, SET_PROFILE: 0xb0, MISCLICK: 0xb1 };
 
 // Why a stroke ended (event byte 1, bits 0-3)
 export const WHY = {
@@ -77,16 +77,6 @@ export async function clearTraces(kb) { await kb.cmd(CMD210.SNAPSHOT, 1); }
 // Does this keyboard keep an event log (2.10)?
 export async function hasEvents(kb) {
   try { await kb.cmd(CMD210.EVENTS, 0, 255, 255); return true; } catch { return false; }
-}
-
-// Tournament mode per profile: { bits (per profile), on (now), flags (the switch) }
-export async function tournamentProfiles(kb) {
-  const r = await kb.cmd(CMD210.TOURNAMENT, 2);
-  return { bits: r[1], on: r[2] === 1, flags: r[3] };
-}
-export async function setTournamentProfiles(kb, bits) {
-  const r = await kb.cmd(CMD210.TOURNAMENT, 3, bits);
-  return { bits: r[1], on: r[2] === 1, flags: r[3] };
 }
 
 // 0xB0 with the 2.10 answer: { profile (now), pending (it switches once

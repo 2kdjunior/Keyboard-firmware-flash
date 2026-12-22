@@ -149,7 +149,7 @@ const mock = () => {
   await p.waitForFunction(() => /Undone/.test(document.querySelector("#autoresult").textContent), null, { timeout: 30000 });
   ok(true, "Undo puts the keys back");
   // The SOCD page reads Key Print's advice for the finder's pairs
-  await p.click('.tabs [data-tab="game"]');
+  await p.click('.tabs [data-tab="socd"]');
   await p.click('.subtabs [data-tab="socd"]');
   await p.click("details.tuck:has(#pairs) > summary");
   await p.click("#pairsread");

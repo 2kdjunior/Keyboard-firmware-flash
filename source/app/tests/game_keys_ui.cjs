@@ -45,7 +45,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   ok(true, "switch off again");
 
   // Quick Stop, Multi-tap, full press
-  await tab("game", "extras");
+  await tab("socd", "extras");
   await page.check('[data-qs="0"]');
   await page.click("#qssave");
   await page.waitForFunction(() => /Quick Stop on A\/D/.test(document.querySelector("#onnow").textContent));
@@ -85,25 +85,21 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   ok(/Applied: Protect/.test(await page.$eval("#status", (e) => e.textContent)), "Apply writes it");
   if (process.env.SHOT) { await page.locator("#dnabox").scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT + "-print.png", fullPage: true }); }
 
-  // Tournament mode (2.07)
+  // Tournament mode is gone (2.26)
   ok(/Soul firmware 2\.(0[789]|[1-9]\d)/.test(await page.$eval("#devfw", (e) => e.textContent)), "device pill says firmware 2.07 or newer");
-  ok(/Tournament mode\s*off/.test(await onnow()), "On the keyboard now: Tournament mode off");
-  await tab("game", "game");
-  ok(await page.isVisible("#tmbox") && !(await page.isDisabled("#tmon")) && !(await page.isVisible("#tmold")), "Tournament mode switch on the Games page");
-  await page.check("#tmon");
-  await page.waitForFunction(() => /Tournament mode\s*on/.test(document.querySelector("#onnow").textContent));
-  ok(await page.$eval("#gamecards", (e) => e.classList.contains("paused")) && /Tournament mode is on/.test(await page.$eval("#status", (e) => e.textContent)), "on: game cards paused, status says so");
-  if (process.env.SHOT) { await page.locator("#tmbox").scrollIntoViewIfNeeded(); await page.screenshot({ path: process.env.SHOT + "-tournament.png" }); }
-  await page.uncheck("#tmon");
-  await page.waitForFunction(() => /Tournament mode\s*off/.test(document.querySelector("#onnow").textContent));
-  ok(!(await page.$eval("#gamecards", (e) => e.classList.contains("paused"))), "off again: cards back");
+  ok(!/tournament/i.test(await onnow()), "On the keyboard now: no Tournament mode");
+  await tab("socd");
+  ok((await page.$$eval('.subtabs[data-group="socd"] [data-tab]', (b) => b.map((x) => x.textContent).join())) === "SOCD,Extra keys,Switch by game" && await page.isVisible('[data-panel="socd"]'), "Games opens on SOCD: SOCD, Extra keys, Switch by game");
+  ok(!(await page.evaluate(() => /tournament mode/i.test(document.querySelector("main").textContent))) && await page.isHidden("#tmgone"), "no Tournament mode anywhere on the page, no note about it");
   await tab("keys");
   ok((await page.$eval("#its", (e) => e.min)) === "3" && (await page.$eval("#itp", (e) => e.min)) === "4", "Intent sliders start at 3 (speed) and 4 (point)");
 
   // Keymap
   await tab("keymap");
-  await page.fill("#kcsearch", "tournament");
-  ok(await page.locator('[data-kcv="248"]').count() === 1, "keymap picker has the TOURNAMENT key");
+  for (const q of ["tournament", "reserved"]) {
+    await page.fill("#kcsearch", q);
+    ok(await page.locator('[data-kcv="248"]').count() === 0, `keymap picker: no Tournament key under "${q}"`);
+  }
   await page.fill("#kcsearch", "home");
   ok(await page.locator('[data-kcv]').count() >= 1, "search finds Home");
   await page.click('[data-layer="1"]');

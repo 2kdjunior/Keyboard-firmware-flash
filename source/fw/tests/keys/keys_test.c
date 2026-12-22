@@ -140,21 +140,18 @@ static void test_r6_profiles_in_use(void) {
   boot();
   CMD(0xC0 + 18, 3, 1, 3, 40);                // Quick Stop in profile 3
   CMD(0xD0, 3, 1);                            // Lowest point mode in profile 3
-  CMD(0xD5, 3, 1 << 3);                       // Tournament mode in profile 3
   CMD(0xC2, 3, 0, 1, 50, 50, 1, 20, 100, 10); // key 0 of profile 3
   CHECK(soul_settings->qstop[3] && soul_settings->lowest[3] &&
-            (soul_settings->tourn_profiles & 8) && soul_settings->keys[3][0].top_dz,
-        "r6 profiles in use: set up (%u %u 0x%x %u)", soul_settings->qstop[3],
-        soul_settings->lowest[3], soul_settings->tourn_profiles,
-        soul_settings->keys[3][0].top_dz);
+            soul_settings->keys[3][0].top_dz,
+        "r6 profiles in use: set up (%u %u %u)", soul_settings->qstop[3],
+        soul_settings->lowest[3], soul_settings->keys[3][0].top_dz);
   CMD(COMMAND_SET_IN_USE, 2, 4);
   CMD(COMMAND_SET_IN_USE, 4, 4);
   CHECK(!soul_settings->qstop[3] && !soul_settings->lowest[3] &&
-            !(soul_settings->tourn_profiles & 8) && !soul_settings->keys[3][0].top_dz,
+            !soul_settings->keys[3][0].top_dz,
         "r6 profile 3 taken out and added back: Quick Stop %u, Lowest point %u, "
-        "Tournament 0x%x, top dead zone %u (all 0)", soul_settings->qstop[3],
-        soul_settings->lowest[3], soul_settings->tourn_profiles,
-        soul_settings->keys[3][0].top_dz);
+        "top dead zone %u (all 0)", soul_settings->qstop[3],
+        soul_settings->lowest[3], soul_settings->keys[3][0].top_dz);
 
   boot();
   CMD(0xB0, 2);

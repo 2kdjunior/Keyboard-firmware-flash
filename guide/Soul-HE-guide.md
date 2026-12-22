@@ -4,7 +4,7 @@ Soul HE is a Windows program for MadLions, ATK and Artery-chip (Attack Shark, Mo
 
 Your keyboard's own firmware is saved first, and one button puts it back, so nothing is permanent.
 
-This guide is for **Soul HE 2.22.0** with **firmware 2.12**. The program has a simpler layout since 2.22.0: fewer pages in the menu, one job per page, and explanations tucked away behind small arrows. Click an arrow (for example **How it works**) to open it.
+This guide is for **Soul HE 2.26.0** with **firmware 2.13**. The program has a simpler layout since 2.22.0: fewer pages in the menu, one job per page, and explanations tucked away behind small arrows. Click an arrow (for example **How it works**) to open it.
 
 **Which keyboards work**
 
@@ -27,7 +27,7 @@ This guide is for **Soul HE 2.22.0** with **firmware 2.12**. The program has a s
 
 ## Part 1: Download and open
 
-1. Download **Soul-HE-2.22.0.exe** from https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest (the newest version is always there).
+1. Download **Soul-HE-2.26.0.exe** from https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest (the newest version is always there).
 2. Double-click it. Nothing gets installed on your PC: the program is the one file.
 3. Windows may say **"Windows protected your PC"**, because the program isn't code-signed yet. Click **More info**, then **Run anyway**.
 
@@ -51,7 +51,7 @@ The program keeps everything it saves in **Documents\Soul HE**:
 
 **Step 2. Press "Save the stock firmware first".** This downloads your keyboard's own MadLions firmware and keeps it in `Documents\Soul HE\stock-backup`. This file is your way back, so always do this first.
 
-**Step 3. Press "Install Soul 68 HE 2.12".** Already on an older Soul? You don't need to go back to the stock firmware. A bar at the top says **A newer Soul is ready for this keyboard**: press **Update now**. Your keys and settings stay.
+**Step 3. Press "Install Soul 68 HE 2.13".** Already on an older Soul? You don't need to go back to the stock firmware. A bar at the top says **A newer Soul is ready for this keyboard**: press **Update now**. Your keys and settings stay.
 
 ![Stock firmware saved, now install](images/02-stock-saved-install.png)
 
@@ -81,7 +81,7 @@ The menu on the left now opens every page:
 |---|---|
 | **Home** | See what is on, and pick a setup in one click. |
 | **Performance** | Change how single keys fire and let go. |
-| **Games** | **Tournament mode**, **SOCD** and **Extra keys** (Quick Stop, Multi-tap, Full press). |
+| **Games** | **SOCD**, **Extra keys** (Quick Stop, Multi-tap, Full press) and **Switch by game**. |
 | **Key Print** | **Record and tune**, **Lowest point mode** and **Practice**. |
 | **Keymap & lights** | What each key does, and the lights. |
 | **Test** | **Watch keys**, **Check keys** and **What fired**. |
@@ -112,10 +112,9 @@ Under the setups, **Or set it up for a game** has one button per game: **CS2**, 
 
 1. Press your game. Its panel opens under the buttons.
 2. Read the short rules note.
-3. Valorant only: tick **Keep SOCD on (VCT allows it)** if you want SOCD to stay on in Tournament mode.
-4. Press **Use it**. The panel says **Applied**.
+3. Press **Use it**. The panel says **Applied**.
 
-Each setup sets how keys fire, Rapid Trigger and Tournament mode for the whole profile. Quick Stop always stays off. **Undo** (for example **Undo Valorant**) puts back every key and switch it changed.
+Each setup sets how keys fire and Rapid Trigger for the whole profile. Quick Stop always goes off. SOCD, Multi-tap, Full press and macros stay as you set them: if the game's rules don't allow one that the profile has, the panel says so. **Undo** (for example **Undo Valorant**) puts back every key and switch it changed.
 
 > **Rules change; check your event's rulebook.** The notes in the program were last checked on 16 Dec 2026.
 
@@ -176,7 +175,7 @@ There's nothing to record or apply: it learns while you play and keeps what it l
 
 **Echo Guard** (firmware 2.11, on out of the box). When one finger hits a key hard, the finger next to it dips a little too. Echo Guard stops that dip from pressing a key.
 
-**Misclick key** (firmware 2.08). When a key fires by mistake in a game, press the misclick key: the key that just fired early gets one step stricter at once. It sends nothing to the game, so it also works in Tournament mode.
+**Misclick key** (firmware 2.08). When a key fires by mistake in a game, press the misclick key: the key that just fired early gets one step stricter at once. It sends nothing to the game.
 
 1. Press **Put it on Fn + Backspace**, or **Choose a key** to pick your own on the Keymap page (it is called **MISCLICK** there).
 2. The row then says where it is, for example "It is on Fn + Bksp". **Move it** changes the key.
@@ -225,26 +224,13 @@ Open **Games**, then **Extra keys**. Each one is off until you turn it on. (SOCD
 
 ![Extra keys](images/14-game-keys.png)
 
-### Tournament mode
-
-For official servers and tournaments. Open **Games** and turn on the **Tournament mode** switch (or put the **TOURNAMENT** key on your keymap and press it).
-
-- Every key sends only its own press: SOCD, Quick Stop, Multi-tap, Full press and macros pause, and their keys act as normal keys.
-- Rapid Trigger, Intent Trigger, Ultra Click and Lowest point mode stay on, because each one only decides when that one key presses. No game rule we found names them, but rules change; check your event's rulebook.
-- **Keep SOCD on** (firmware 2.08): turn it on only for Valorant. Riot's VCT rules allow SOCD unless officials say otherwise. Counter-Strike 2 does not allow it, so leave it off for every other game.
-- **Tournament mode in this profile** turns it on by itself whenever that profile is active.
-- The TOURNAMENT key lights orange while Tournament mode is on (magenta when SOCD is kept).
-- Your settings are kept. Turn it off and everything comes back.
-- Switching lets go of any key you're holding, so nothing gets stuck.
-
-![Tournament mode](images/34-tournament-mode.png)
-
 ### Switch by game (Windows program only)
 
-Soul HE can switch the profile and Tournament mode for you when a game is in front. It needs firmware 2.08 and the Windows program (it does not work in a browser). It is **off until you turn it on**.
+Soul HE can switch the profile for you when a game is in front. It needs firmware 2.08 and the Windows program (it does not work in a browser). It is **off until you turn it on**.
 
-1. Open **Games**. **Switch by game** is under Tournament mode.
-2. Open **Pick a profile for each game**. For each game, pick a **Profile** and a **Tournament mode** choice: **Leave as it is**, **On**, **On, keep SOCD (Valorant)** or **Off**.
+1. Open **Games**, **Switch by game**.
+2. Open **Pick a profile for each game**. For each game, pick a **Profile**, and tick **Lock** to turn the Windows key off while that game is in front.
+   Counter-Strike 2 kicks players for SOCD and Quick Stop, so give it a profile without them.
 3. Pick what happens for **Anything else** (for example **Leave the keyboard as it is**, or Profile 1).
 4. Another game? Choose **Another program...**, type its name (for example `mygame.exe`) and press **Add**.
 5. Turn on the **Switch by game** switch.

@@ -23,22 +23,20 @@
 #endif
 #endif
 
-// Tournament mode per profile (0xD5 sub-ops 2 / 3) and a profile switch from
-// the program waiting until every key is up (0xB0): 2.10, about 0.6 KB of
-// flash. The generic AT32 build has no room and leaves them out (the updater
-// builds have them) (0xD5 2 / 3
-// refused there, 0xB0 switches at once as before).
-#if !defined(SOUL_TOURN_PROFILES)
+// A profile switch from the program waits until every key is up (0xB0, 2.10).
+// The generic AT32 build has no room and switches at once as before (the
+// updater builds have it).
+#if !defined(SOUL_PROFILE_WAIT)
 #if defined(SOUL_AT32_UNIVERSAL) && !defined(SOUL_AT32_VENDOR)
-#define SOUL_TOURN_PROFILES 0
+#define SOUL_PROFILE_WAIT 0
 #else
-#define SOUL_TOURN_PROFILES 1
+#define SOUL_PROFILE_WAIT 1
 #endif
 #endif
 
 // A profile key on the keyboard was pressed: a 0xB0 switch still waiting
 // for the keys to come up is dropped (it is older than the player's choice)
-#if SOUL_TOURN_PROFILES
+#if SOUL_PROFILE_WAIT
 void soul_profile_cancel_pending(void);
 #else
 static inline void soul_profile_cancel_pending(void) {}

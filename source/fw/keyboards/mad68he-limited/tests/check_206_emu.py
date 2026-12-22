@@ -105,7 +105,7 @@ b.run(S["soul_init"], count=5_000_000)
 magic, version, size = struct.unpack("<IHH", bytes(b.uc.mem_read(WL + SOUL_OFFSET, 8)))
 assert version == 5 and size == V5_SIZE, (version, size)
 assert list(b.uc.mem_read(WL + SHADOW_AT, N_PROFILES)) == [1] * N_PROFILES
-assert b.uc.mem_read(WL + TOURN_AT, 1)[0] == 0, "Tournament mode on after the update"
+assert b.uc.mem_read(WL + TOURN_AT, 1)[0] == 0, "the unused version 3 byte is not cleared"
 assert soul_key(1, 7) == [F_ULTRA, 3, 2, 9, 12, 10], soul_key(1, 7)
 assert list(b.uc.mem_read(WL + LOWEST_AT, N_PROFILES)) == [0] * N_PROFILES
 assert list(b.uc.mem_read(WL + LEARNED_AT, 3 * N_KEYS)) == LEARNED_DEFAULT

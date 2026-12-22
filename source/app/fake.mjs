@@ -51,7 +51,8 @@ export function fakeKeyboard(opts = {}) {
     rgb: [13, 0, 255, 210, 70, 0],
     bumpTrips: 0,
     lowest: 0, // bit per profile
-    tournament: 0, // 2.08: flags (1 on, 2 keep SOCD)
+    tournament: opts.tournament || 0, // left on by an older program (tournoff.mjs): flags (1 on, 2 keep SOCD)
+    tourProfiles: opts.tourProfiles || 0, // the same per profile (2.10)
     nguard: 0b1111, // neighbour guard, bit per profile (on out of the box)
     echoOff: 0, echoCaught: 12, echoPassed: 3, echoChanged: 1,
     // Proof Recorder (2.11): fires, refused, marked, marked and refused

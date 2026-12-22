@@ -102,7 +102,7 @@ const only = async (page, k) => { await page.click('[data-sel="none"]'); await p
   ok(after === before + 18 && rtAfter === rtBefore - 3, `opened again: W fires 3 steps deeper (${before} -> ${after}), RT 1 step finer (${rtBefore} -> ${rtAfter})`);
   ok(page.errors.length === 0, "no page errors " + page.errors.join(" | "));
 
-  // 5. Locked learning or Tournament mode: refused on the keyboard
+  // 5. Locked learning: refused on the keyboard
   const refused = await page.evaluate(async () => {
     const k = window.pretendKeyboard;
     const call = async (...b) => k(Uint8Array.from([...b, ...new Array(64 - b.length).fill(0)]));

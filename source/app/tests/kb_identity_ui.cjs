@@ -107,7 +107,7 @@ const mock = () => {
   ok((await p.evaluate(() => JSON.parse(localStorage.getItem("soulhe-madlions-settings")).kb)) === `soul68-${SA}`, "...and are A's from now on");
   await p.click("#importlater");
 
-  await tab("game");
+  await tab("socd"); await p.click('.subtabs button[data-tab="bygame"]');
   await p.waitForSelector("#wglegacy");
   ok(/before the program told keyboards apart \(they were on\)/.test(await text("#wglegacy")) && /Counter-Strike 2 → profile 2/.test(await text("#wglegacy")),
     "the old game rules are shown and asked about, not used");
@@ -159,7 +159,7 @@ const mock = () => {
   ok(/Record first/.test(await p.textContent("#kptable")) && (await p.textContent("#kpkeys")) === "0" && await p.isHidden("#kpapplyrow"), "A's Key Print results are not shown for B");
   // even a press on A's hidden Undo buttons does nothing to B
   await p.evaluate(() => { document.querySelector("#autoundo").click(); document.querySelector("#presetundo").click(); document.querySelector("#importundo").click(); });
-  await tab("game");
+  await tab("socd"); await p.click('.subtabs button[data-tab="bygame"]');
   ok(!(await p.isChecked("#wgon")) && !(await p.$("#wglegacy")), "B: Switch by game is off (A's rules are A's), no old rules to ask about");
   ok((await p.evaluate(() => window.__watch.at(-1))) === false, "the game watcher stopped: B has no rules on");
   await p.evaluate(() => window.__fg && window.__fg("cs2.exe"));

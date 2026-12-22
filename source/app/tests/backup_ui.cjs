@@ -73,7 +73,7 @@ const PORT = process.env.PORT || 8768;
   await page.click("#jobcancel");
   // a key with a full press is refused, and the full press card refuses a tap-hold key in plain words
   await none();
-  await tab("game", "extras");
+  await tab("socd", "extras");
   await key(D).click();
   await page.click("#fpadd");
   await statusIs(/D: full press/);
@@ -82,7 +82,7 @@ const PORT = process.env.PORT || 8768;
   await statusIs(/D has a full press key\. A key can't have both: remove it on Games, Extra keys first/);
   ok(!(await page.$("#jobtap")), "a key with a full press: refused, no form");
   await none();
-  await tab("game", "extras");
+  await tab("socd", "extras");
   await key(CAPS).click();
   await page.click("#fpadd");
   await statusIs(/Caps already has two jobs \(Keymap, Two jobs on one key\)/);
@@ -94,15 +94,6 @@ const PORT = process.env.PORT || 8768;
   await page.waitForSelector("#jobtap");
   ok((await page.$eval("#jobtap", (e) => e.value)) === "39" && (await page.$eval("#jobterm", (e) => e.value)) === "250" && await page.isChecked("#jobother"), "Change: the form shows what is saved");
   await page.click("#jobcancel");
-  // Tournament mode: they stay
-  await tab("game");
-  await page.check("#tmon");
-  await statusIs(/Tournament mode is on/);
-  await tab("keymap");
-  ok((await page.$$("#joblist [data-jobdel]")).length === 2, "Tournament mode on: tap-hold and toggle stay");
-  await tab("game");
-  await page.uncheck("#tmon");
-  await statusIs(/Tournament mode is off/);
 
   // ---- Back up the whole keyboard
   await tab("board");

@@ -752,8 +752,7 @@ static void test_migrate_learned(void) {
 }
 
 // The misclick command (0xB1) on an Intent Trigger key raises its speed one
-// step, but not while learning is locked or Tournament mode is on (round 3,
-// SYNTHESIS-FIXES #8)
+// step, but not while learning is locked (round 3, SYNTHESIS-FIXES #8)
 static void test_misclick_frozen(void) {
   memset(&fake_real, 0, sizeof(fake_real));
   led_counts = 0;
@@ -772,12 +771,6 @@ static void test_misclick_frozen(void) {
         ss()->keys[0][K_W].it_speed);
   CHECK(soul_learn_set(0, false, 0), "unlock learning");
 #endif
-  ss()->tournament |= SOUL_TOURNAMENT_ON;
-  CHECK(soul_misclick(K_W, 255, &kind, &value) == 255 &&
-            ss()->keys[0][K_W].it_speed == now,
-        "misclick in Tournament mode: Intent speed %u -> %u", now,
-        ss()->keys[0][K_W].it_speed);
-  ss()->tournament &= (uint8_t)~SOUL_TOURNAMENT_ON;
 }
 
 //--------------------------------------------------------------------+

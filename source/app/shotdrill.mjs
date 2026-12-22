@@ -210,7 +210,7 @@ export function createShotDrill(ctx) {
   // An SOCD pair on A and D: CS2 bans it
   function socdLine() {
     const pair = (ctx.socdAll || []).find((x) => [ctx.keyName(x.a), ctx.keyName(x.b)].sort().join() === "A,D");
-    return pair ? `<p class="note warn" id="shsocd">SOCD is set on A and D. CS2 bans it (it kicks for it). Tournament mode turns it off for you (leave "Keep SOCD on" unticked).</p>` : "";
+    return pair ? `<p class="note warn" id="shsocd">SOCD is set on A and D. CS2 bans it (it kicks for it). Take it off on Games, SOCD, or play CS2 on a profile without it.</p>` : "";
   }
 
   function curve(r) {

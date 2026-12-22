@@ -1,10 +1,11 @@
 // Per-game setups on Home (CS2, Valorant, Fortnite, Apex, Overwatch 2,
 // Typing): a row of small buttons, and the picked one's panel. Each sets the whole profile's actuation, Rapid Trigger, Intent
-// Trigger, Lowest point mode, neighbour guard and Tournament mode in one
-// click, with an Undo. Quick Stop is never turned on by a preset (it presses
-// a key you did not press; game-rules.md). Also the "keep SOCD on" switch
-// next to Tournament mode (2.08, for Valorant).
-import { GAMES, RULES_NOTE, TM_FLAGS, gameById } from "./games.mjs";
+// Trigger, Lowest point mode and neighbour guard in one click, with an Undo.
+// Quick Stop is never turned on by a preset (it presses a key you did not
+// press; game-rules.md). SOCD pairs, Multi-tap, Full press and macros are left
+// as they are, with a warning when the game's rules forbid one the profile has.
+import { AK } from "./protocol.mjs";
+import { GAMES, RULES_NOTE, gameById } from "./games.mjs";
 import { esc, addStyle } from "./ui208.mjs";
 
 addStyle("f8-presets", `
@@ -20,14 +21,33 @@ addStyle("f8-presets", `
 
 export function createPresets(ctx) {
   const { $ } = ctx;
-  const box = $("gamepresets"), tmx = $("tmextra");
-  let undo = null, used = "", keepSocd = false, open = ""; // open: the game whose panel shows
+  const box = $("gamepresets");
+  let undo = null, used = "", open = ""; // open: the game whose panel shows
+
+  // What this profile still has that the game's rules forbid, in words
+  function forbidden(g) {
+    const pair = (x) => `${ctx.keyName(x.a)}/${ctx.keyName(x.b)}`, out = [];
+    if (g.avoid.includes("socd") && ctx.socdAll.length) out.push(`SOCD on ${ctx.socdAll.map(pair).join(", ")}`);
+    if (g.avoid.includes("adds")) {
+      if (ctx.multi.length) out.push(`Multi-tap on ${ctx.multi.map((m) => ctx.keyName(m.key)).join(", ")}`);
+      const own = (type) => [...new Set(ctx.aks.filter((b) => b[2] === type && b[1] < ctx.N).map((b) => ctx.keyName(b[1])))];
+      const full = own(AK.DKS), macros = own(AK.MACRO);
+      if (full.length) out.push(`Full press on ${full.join(", ")}`);
+      if (macros.length) out.push(`a macro on ${macros.join(", ")}`);
+    }
+    return out;
+  }
+  const warning = (g) => {
+    const has = ctx.kb ? forbidden(g) : [];
+    return has.length ? `Profile ${ctx.profile + 1} still has ${has.join(" and ")}. ${g.short}'s rules don't allow that: take it off, or play on a profile without it.` : "";
+  };
 
   function panel(g, on) {
+    const warn = warning(g);
     return `<div class="f8-gpanel" id="gppanel" data-game="${g.id}"><b>${esc(g.name)}</b>${used === g.id ? ` <span class="chip ok">Applied</span>` : ""}
       <p class="note">${esc(g.what)}</p>
       ${g.rules ? `<p class="note f8-rules">${esc(g.rules)} ${esc(RULES_NOTE)}</p>` : ""}
-      ${g.socdOptIn ? `<label class="optline"><input type="checkbox" id="gpkeepsocd" ${keepSocd && ctx.v208 ? "checked" : ""} ${on && ctx.v208 ? "" : "disabled"}><span>Keep SOCD on (VCT allows it)${on && !ctx.v208 ? " (needs firmware 2.08)" : ""}</span></label>` : ""}
+      ${warn ? `<p class="note" id="gpwarn" style="color:var(--warn)">${esc(warn)}</p>` : ""}
       <div class="row"><button class="primary" data-gp="${g.id}" ${on ? "" : "disabled"}>Use it</button><span class="note" style="margin:0">Sets every key in profile ${ctx.profile + 1}${ctx.gameKeys && g.id !== "typing" ? " and turns Quick Stop off" : ""}. You can undo it.</span></div></div>`;
   }
 
@@ -43,25 +63,7 @@ export function createPresets(ctx) {
     box.querySelectorAll("[data-gpick]").forEach((b) => b.addEventListener("click", () => { open = open === b.dataset.gpick ? "" : b.dataset.gpick; b.focus(); render(); }));
     box.querySelectorAll("[data-gp]").forEach((b) => b.addEventListener("click", () => apply(gameById(b.dataset.gp))));
     $("gpundo")?.addEventListener("click", doUndo);
-    $("gpkeepsocd")?.addEventListener("change", (e) => { keepSocd = e.target.checked; });
     if (focus) box.querySelector(`[data-gpick="${focus}"]`)?.focus();
-    renderTm();
-  }
-
-  // Keep SOCD on while Tournament mode is on (2.08)
-  function renderTm() {
-    if (!tmx) return;
-    if (!ctx.kb || !ctx.v207) { tmx.innerHTML = ""; return; }
-    const keep = !!(ctx.tournamentFlags & TM_FLAGS.KEEP_SOCD);
-    tmx.innerHTML = `<div class="lrow"><div><b>Keep SOCD on</b><small>${ctx.v208 ? "Only for Valorant: Riot's VCT rules allow SOCD unless officials say otherwise. Leave it off for every other game." : "Needs Soul firmware 2.08."}</small></div>
-      <label class="switch"><span class="sr">Keep SOCD on in Tournament mode</span><input type="checkbox" id="tmkeepsocd" ${keep ? "checked" : ""} ${ctx.v208 ? "" : "disabled"}></label></div>`;
-    $("tmkeepsocd").addEventListener("change", async (e) => {
-      try {
-        const flags = await ctx.kb.setTournamentFlags((ctx.tournament ? TM_FLAGS.ON : 0) | (e.target.checked ? TM_FLAGS.KEEP_SOCD : 0));
-        ctx.setTournamentState(flags);
-        ctx.status(flags & TM_FLAGS.KEEP_SOCD ? "SOCD stays on while Tournament mode is on (Valorant). Everything else Tournament mode pauses stays paused." : "Tournament mode pauses SOCD again.", "ok");
-      } catch (err) { e.target.checked = !e.target.checked; ctx.status(err.message, "bad"); }
-    });
   }
 
   async function apply(g) {
@@ -70,7 +72,7 @@ export function createPresets(ctx) {
     try {
       undo = {
         name: g.name, profile: p, act: ctx.act.map((a) => ({ ...a })), soul: ctx.soul.map((x) => ({ ...x })), lowest: ctx.lowestOn(),
-        tm: ctx.v207 ? ctx.tournamentFlags : null, guard: ctx.v208 ? await kb.neighbourGuard() : null,
+        guard: ctx.v208 ? await kb.neighbourGuard() : null,
         qs: ctx.gameKeys ? await kb.quickStop(p) : null,
       };
       const point = ctx.toUnits(s.firm, ctx.travelUm), rt = s.rt ? Math.max(1, ctx.toUnits(s.rt, ctx.travelUm)) : 0;
@@ -83,17 +85,10 @@ export function createPresets(ctx) {
         if (g.id !== "typing" && undo.qs?.mask) { await kb.setQuickStop(p, 0, undo.qs.ms || 40); done.push("Quick Stop off"); }
       }
       if (ctx.v208 && s.guard !== null) { await kb.setNeighbourGuard(p, s.guard); done.push(`neighbour guard ${s.guard ? "on" : "off"}`); }
-      if (ctx.v207) {
-        const keep = g.socdOptIn && ctx.v208 && keepSocd;
-        const want = s.tm | (keep ? TM_FLAGS.KEEP_SOCD : 0);
-        const flags = ctx.v208 ? await kb.setTournamentFlags(want) : ((await kb.setTournament(!!(want & TM_FLAGS.ON))) ? TM_FLAGS.ON : 0);
-        ctx.setTournamentState(flags);
-        done.push(flags & TM_FLAGS.ON ? `Tournament mode on${flags & TM_FLAGS.KEEP_SOCD ? " (SOCD kept)" : ""}` : "Tournament mode off");
-      }
       used = g.id;
       await ctx.loadProfile();
       render();
-      ctx.status(`${g.name} setup on profile ${p + 1}: ${done.join(", ")}.${ctx.v207 ? "" : " Tournament mode needs firmware 2.07."}`, "ok");
+      ctx.status(`${g.name} setup on profile ${p + 1}: ${done.join(", ")}.${warning(g) ? " " + warning(g) : ""}`, "ok");
     } catch (e) { ctx.status(`${g.name} setup stopped: ${e.message}`, "bad"); }
   }
 
@@ -106,7 +101,6 @@ export function createPresets(ctx) {
       if (ctx.gameKeys) await kb.setLowest(u.profile, u.lowest);
       if (u.qs) await kb.setQuickStop(u.profile, u.qs.mask, u.qs.ms || 40);
       if (u.guard !== null) await kb.setNeighbourGuard(u.profile, !!(u.guard & (1 << u.profile)));
-      if (u.tm !== null) ctx.setTournamentState(ctx.v208 ? await kb.setTournamentFlags(u.tm) : ((await kb.setTournament(!!(u.tm & 1))) ? 1 : 0));
       undo = null; used = "";
       await ctx.loadProfile();
       render();
@@ -117,6 +111,6 @@ export function createPresets(ctx) {
   return {
     connect() { undo = null; used = open = ""; render(); },
     refresh() { render(); },
-    renderTm, apply,
+    apply,
   };
 }

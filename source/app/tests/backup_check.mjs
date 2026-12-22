@@ -8,7 +8,6 @@ import { fakeKeyboard } from "../fake.mjs";
 import { BOARD } from "../board.js";
 import { layoutOf } from "../kbid.mjs";
 import { collect, collectKeyboard, toJson, fromJson, applyProfile, applyKeyboard, describeChanges, describeKeyboard, fitProblem, toCode, fromCode, FORMAT } from "../share.mjs";
-import { tournamentProfiles, setTournamentProfiles } from "../proto210.mjs";
 
 let checks = 0, fails = 0;
 const ok = (c, m) => { checks++; if (!c) { fails++; console.log("FAIL", m); } else console.log("ok  ", m); };
@@ -44,11 +43,10 @@ await kb.setDepthFloor(0, true, 20);
 await kb.setLearn(0, true, 2);
 await kb.setQuickStop(0, 1, 30);
 await kb.setMultiTap(0, [{ key: 44, count: 3, gapMs: 10 }]);
-await setTournamentProfiles(kb, 1);
 
 const p0 = await collect(kb, 0, caps);
 ok(p0.ak.length === 32 && p0.ak[3][2] === AK.TAP_HOLD && p0.macros.length === 512 && p0.tick === 12 && p0.gamepad.buttons[A] === 18, "collect reads advanced keys, macros, tick rate and gamepad");
-ok(p0.echo === false && p0.floor === true && same(p0.learn, { locked: true, trim: 2 }) && p0.tour === true, "collect reads Echo Guard, depth floor, learning and Tournament per profile");
+ok(p0.echo === false && p0.floor === true && same(p0.learn, { locked: true, trim: 2 }) && !("tour" in p0), "collect reads Echo Guard, depth floor and learning");
 const text = toJson(p0, { board: "Soul 68 HE", layout: layoutOf(BOARD), profile: 1 });
 const file = JSON.parse(text);
 ok(file.soulhe === FORMAT && FORMAT === 2 && file.kind === "profile" && file.keys === N && typeof file.ak[0] === "string" && file.ak[3].length === 24, "file: format 2, advanced keys as hex");
@@ -63,11 +61,11 @@ const cur1 = await collect(kb, 1, caps);
 const lines = describeChanges(cur1, back, words);
 ok(lines.some((l) => /Two jobs on one key.*set #30: tap ESCAPE, hold LEFT_CTRL/.test(l)) && lines.some((l) => /#16 \(Fn\): tap to keep LEFT_SHIFT down/.test(l)), "preview names the tap-hold and the toggle " + JSON.stringify(lines));
 ok(lines.includes("Macro steps") && lines.some((l) => /Tick rate 30 → 12/.test(l)) && lines.includes("Gamepad buttons and options"), "preview names macros, tick rate, gamepad");
-ok(lines.some((l) => /Echo Guard on → off/.test(l)) && lines.some((l) => /Depth floor off → on/.test(l)) && lines.some((l) => /Tournament mode for this profile off → on/.test(l)), "preview names the per-profile switches");
+ok(lines.some((l) => /Echo Guard on → off/.test(l)) && lines.some((l) => /Depth floor off → on/.test(l)), "preview names the per-profile switches");
 ok((await applyProfile(kb, 1, back, cur1, caps)).length === 0, "applied onto profile 1, nothing skipped");
 const p1 = await collect(kb, 1, caps);
 const strip = (o) => ({ ...o, qs: o.qs && { mask: o.qs.mask, ms: o.qs.ms } });
-for (const f of ["act", "soul", "keymap", "ak", "macros", "gamepad", "tick", "socd", "full", "multi", "lowest", "guard", "echo", "floor", "learn", "tour"])
+for (const f of ["act", "soul", "keymap", "ak", "macros", "gamepad", "tick", "socd", "full", "multi", "lowest", "guard", "echo", "floor", "learn"])
   ok(same(strip(p1)[f], strip(p0)[f]), `round trip: ${f}`);
 ok(same(p1.qs, p0.qs), "round trip: Quick Stop");
 ok(describeChanges(p1, back, words).length === 0, "after loading, nothing would change");
@@ -79,18 +77,17 @@ ok(same(await collect(kb, 1, caps), cur1), "Undo puts profile 1 back exactly");
 // Copy profile 0 onto profile 2 (what the Copy button does)
 await applyProfile(kb, 2, await collect(kb, 0, caps), await collect(kb, 2, caps), caps);
 const p2 = await collect(kb, 2, caps);
-ok(same({ ...p2, tour: 0 }, { ...p0, tour: 0 }) && p2.tour === true, "copy profile 1 onto 3: the same settings");
+ok(same(p2, p0), "copy profile 1 onto 3: the same settings");
 ok(same(await collect(kb, 0, caps), p0), "copy: the source profile is unchanged");
 
 // Whole keyboard, with lighting and the keyboard-wide switches
 await kb.setRgb({ effect: 2, hue: 100, sat: 200, val: 150, speed: 40, range: 30 });
 const colors = await kb.keyColors(); colors[A] = [1, 2, 3]; await kb.setKeyColors(colors);
 await kb.setRgbCaps([10, 20, 30]); await kb.setRgbLayer(2, [50, 60, 70]); await kb.setRgbIdle(15);
-await kb.setTournamentFlags(2);
 const opts0 = await kb.options();
 await kb.setOptions((opts0 & ~0x3004) | 0x10 | 0x0004);   // Windows key lock on, 8000 Hz
 const all = await collectKeyboard(kb, caps);
-ok(all.profiles.length === 4 && all.light && all.light.keyColors.length === N && same(all.light.caps, [10, 20, 30]) && all.light.layerColors.length === 3 && all.light.idle === 15 && all.tm === 2, "whole keyboard: 4 profiles, lighting, Tournament switch");
+ok(all.profiles.length === 4 && all.light && all.light.keyColors.length === N && same(all.light.caps, [10, 20, 30]) && all.light.layerColors.length === 3 && all.light.idle === 15 && !("tm" in all), "whole keyboard: 4 profiles, lighting");
 const ktext = toJson(all, { board: "Soul 68 HE", layout: layoutOf(BOARD) });
 const kback = fromJson(ktext);
 ok(kback.kind === "keyboard" && kback.profiles.length === 4 && same(kback.light, all.light) && kback.options === all.options, "whole-keyboard file reads back the same");
@@ -99,17 +96,16 @@ await kb.setAdvancedKey(0, 3, new Uint8Array(12));
 await kb.setAdvancedKey(3, 0, encodeToggle({ key: 5, keycode: 6 }));
 await kb.setRgb({ effect: 0, hue: 0, sat: 0, val: 0, speed: 0, range: 0 });
 colors[A] = [9, 9, 9]; await kb.setKeyColors(colors);
-await kb.setTournamentFlags(1);
 await kb.setOptions((opts0 & ~0x3004) | 0x2004);   // lock off, 2000 Hz
 const before = await collectKeyboard(kb, caps);
 const groups = describeKeyboard(before, kback, words);
 ok(groups.some((g) => g.title === "Profile 1" && g.lines.some((l) => /set #30: tap/.test(l))) && groups.some((g) => g.title === "Profile 4"), "restore preview: grouped by profile " + JSON.stringify(groups.map((g) => g.title)));
 const whole = groups.find((g) => g.title === "Whole keyboard")?.lines || [];
-ok(whole.some((l) => /Lighting effect/.test(l)) && whole.some((l) => /Colours of 1 key/.test(l)) && whole.some((l) => /Tournament mode on → off/.test(l)) && whole.some((l) => /Keyboard options/.test(l)), "restore preview: lighting, Tournament, options " + JSON.stringify(whole));
+ok(whole.some((l) => /Lighting effect/.test(l)) && whole.some((l) => /Colours of 1 key/.test(l)) && whole.some((l) => /Keyboard options/.test(l)), "restore preview: lighting, options " + JSON.stringify(whole));
 await applyKeyboard(kb, kback, before, caps);
 const after = await collectKeyboard(kb, caps);
 ok(same(after.profiles, all.profiles), "restore: every profile back as backed up");
-ok(same(after.light, all.light) && after.tm === 2, "restore: lighting and Tournament switch back");
+ok(same(after.light, all.light), "restore: lighting back");
 ok((after.options & ~0x3004) === (all.options & ~0x3004) && (after.options & 0x3004) === 0x2004, "restore: options back, the polling rate left as it is");
 // Undo of the restore
 await applyKeyboard(kb, before, await collectKeyboard(kb, caps), caps);
@@ -156,7 +152,17 @@ const k2 = new Keyboard(fakeKeyboard(), N);
 await k2.setAdvancedKey(0, 0, encodeTapHold({ key: A, tap: 2, hold: 3 }));
 ok((await k2.socdSet(0, A, D, SOCD.LAST)).result === 2, "pretend keyboard: SOCD on a tap-hold key is refused (IN_OTHER_AK)");
 ok(decodeAk((await k2.advancedKeys(0))[0]).termMs === 200, "tap-hold default hold time 200 ms");
-ok((await tournamentProfiles(k2)).bits === 0, "Tournament per profile off on a new keyboard");
+
+// A backup from before 2.26 with Tournament mode and its key: loads without them
+{
+  const o = JSON.parse(ktext);
+  o.tm = 1; o.profiles.forEach((p) => { p.tour = true; p.keymap[1][20] = 0xf8; p.keymap[0][60] = 0xf8; });
+  const b = fromJson(JSON.stringify(o));
+  ok(!("tm" in b) && b.profiles.every((p) => !("tour" in p) && p.keymap[1][20] === 1 && p.keymap[0][60] === 0), "an older backup with Tournament mode loads without it or its key");
+  const k = new Keyboard(fakeKeyboard(), N), cur = await collectKeyboard(k, caps);
+  await applyKeyboard(k, b, cur, caps);
+  ok((await k.soulInfo()).tournamentFlags === 0 && (await k.cmd(0xd5, 2))[1] === 0, "...and restoring it does not turn Tournament mode on");
+}
 
 console.log(fails ? `${fails} of ${checks} FAILED` : `all ${checks} ok`);
 process.exitCode = fails ? 1 : 0;

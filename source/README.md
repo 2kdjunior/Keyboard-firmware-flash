@@ -12,7 +12,8 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/CHANGES-2.14.md` | what Soul HE 2.14.0 added: Wooting 80HE, NuPhy Air75 HE, 35 Keychron/Lemokey boards, 33 more MadLions boards, RongYuan update files, universal key finder |
 | `docs/CHANGES-2.15.md` | what Soul HE 2.15 added: get any keyboard's firmware file, Soul AT32 1.6-1.10.1, Wooting 80HE USB fixes |
 | `docs/CHANGES-2.16.md` | what Soul HE 2.16.0 added: Wooting 60HE+ and AULA MINI 60 HE PRO (beta), new research ports (WCH CH32V, HPMicro, Nuvoton), every brand's card brought up to date |
-| `docs/CHANGES-2.07.md` | what firmware 2.07 fixed and added (Tournament mode) |
+| `docs/CHANGES-2.26.md` | what Soul HE 2.26.0 removed: Tournament mode (program and firmware source), and what happens to keyboards that had it on |
+| `docs/CHANGES-2.07.md` | what firmware 2.07 fixed and added |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
 | `docs/WOOTING.md` | Wooting 80HE and 60HE+ through Wooting's own bootloader (beta), which models are not offered and why, the way back (Wootility) |
@@ -64,7 +65,7 @@ auto-build, with its update-mode ID taken from its own stock file. The firmware-
 also recognises RongYuan, Bytech and Sonix images. See `docs/OTHER-BRANDS.md`.
 
 **Layout (Soul HE 2.22.0 and newer):** a sidebar of seven pages, some with tabs at the top: Home,
-Performance, Games (Tournament mode, SOCD, Extra keys), Key Print (Record and tune, Lowest
+Performance, Games (SOCD, Extra keys, Switch by game), Key Print (Record and tune, Lowest
 point mode, Practice), Keymap & lights, Test (Watch keys, Check keys, What fired) and
 Settings. Greyed out until a keyboard is connected, with the keyboard and profile at the
 bottom. Home shows what is on, then **Pick a setup** (Competitive, Movement keys, Lowest
@@ -142,14 +143,9 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
   when you ease off at the bottom; taps are unchanged.
 - **Live learning from the keyboard** (2.10): Fn+L learning on / off (hold: lock),
   Fn+[ / ] looser / stricter, Fn+K forget a key, Fn+J noise check, Fn+Enter missed it,
-  Fn+Backspace misclick, Fn+T Tournament mode, with Soul HE closed; the keys light up to
+  Fn+Backspace misclick, with Soul HE closed; the keys light up to
   show what changed. Each key also measures its own noise and ignores it (rest at its
   idle mean), and Rapid Trigger can't flip on noise. Details: `docs/CHANGES-2.10.md`.
-- **Tournament mode** (2.07, Games page, or a TOURNAMENT key on the keymap): one
-  switch for the whole keyboard. SOCD, Full press and macro keys act as plain keys and
-  Quick Stop / Multi-tap stop, so every key sends only its own press; Rapid Trigger,
-  Intent Trigger, Ultra Click and Lowest point mode stay on. Settings come back when it's
-  turned off.
 - **Your print** (2.06, Key Print tab): after a recording, a curve of how you press (rest,
   press speed, hold, release speed), a hand type, and one-click suggestions: protect keys
   your fingers brush from misclicks, lower the actuation of keys whose taps stop short,
@@ -179,7 +175,7 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
     python3 fw/keyboards/mad68he-limited/tests/check_mad68_emu.py build/mad68he-limited/firmware.elf
     python3 fw/keyboards/mad68he-limited/tests/check_soul_emu.py build/mad68he-limited/firmware.elf
     python3 fw/keyboards/mad68he-limited/tests/check_206_emu.py build/mad68he-limited/firmware.elf
-    for t in 207_keys 207_matrix 207_store 207_tournament 208_keys 208_matrix 208_misclick; do python3 fw/keyboards/mad68he-limited/tests/check_${t}_emu.py build/mad68he-limited/firmware.elf; done
+    for t in 207_keys 207_matrix 207_store 208_keys 208_matrix 208_misclick; do python3 fw/keyboards/mad68he-limited/tests/check_${t}_emu.py build/mad68he-limited/firmware.elf; done
     node app/tests/protocol_vs_firmware.mjs build/mad68he-limited/firmware.elf
     # auto-build (Soul V1): every key count, then the checks
     tools/build_v1_variants.sh

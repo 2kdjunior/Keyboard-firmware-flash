@@ -27,10 +27,10 @@ async function open(context, query = "") {
   return page;
 }
 // Pages sit in groups: the sidebar opens the group, the inner tab the page
-const GROUP = { socd: "game", extras: "game", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const GROUP = { extras: "socd", bygame: "socd", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
 const tab = async (page, t) => {
   await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
-  if (["game", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
+  if (["socd", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
 };
 const fold = (page, sel) => page.$eval(sel + " details", (e) => e.textContent);
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
@@ -158,7 +158,7 @@ async function strafeAndSwitch(page) {
   await page.waitForFunction(() => /A \+ D/.test(document.querySelector("#socdlist").textContent));
   await tab(page, "practice");
   await page.waitForSelector("#shsocd");
-  ok(/CS2 bans it/.test(await text(page, "#shsocd")) && /Tournament mode turns it off/.test(await text(page, "#shsocd")), "SOCD on A/D: " + (await text(page, "#shsocd")));
+  ok(/CS2 bans it/.test(await text(page, "#shsocd")) && /Take it off on Games, SOCD/.test(await text(page, "#shsocd")), "SOCD on A/D: " + (await text(page, "#shsocd")));
 
   // A recording before: starting warns that it is cleared, and stopping by hand
   await tab(page, "print");

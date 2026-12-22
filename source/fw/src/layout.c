@@ -250,40 +250,6 @@ void layout_init(void) {
 #endif
 }
 
-/**
- * @brief The advanced key a press starts, or 0 when Tournament mode turns it
- * into a plain key: SOCD (Null Bind), Full press (Dynamic Keystroke) and
- * macros send more than the key's own press, which games and tournaments
- * forbid. Tap-Hold, Toggle and Tap Dance stay; SOCD too with the "keep SOCD"
- * flag (Valorant).
- *
- * @param ak_index Index + 1 of the key's advanced key, 0 for none
- *
- * @return ak_index, or 0
- */
-static uint8_t layout_ak_allowed(uint8_t ak_index) {
-#if defined(SOUL_SETTINGS_OFFSET)
-  if (ak_index && soul_tournament_on()) {
-    const uint8_t type = CURRENT_PROFILE.advanced_keys[ak_index - 1].type;
-    // SOCD may stay on (Valorant: VCT allows it)
-    if ((type == AK_TYPE_NULL_BIND && !soul_tournament_keeps_socd()) ||
-        type == AK_TYPE_DYNAMIC_KEYSTROKE || type == AK_TYPE_MACRO)
-      return 0;
-  }
-#endif
-  return ak_index;
-}
-
-void layout_release_all(void) {
-  advanced_key_clear();
-  layout_release_active_normal_keys();
-#if defined(SOUL_SETTINGS_OFFSET)
-  soul_layout_reset();
-#endif
-  layout_load_advanced_keys();
-  should_send_reports = true;
-}
-
 void layout_load_advanced_keys(void) {
   advanced_key_init();
 
@@ -405,8 +371,7 @@ static bool layout_process_key(uint32_t i, uint8_t current_layer,
 
   if (is_pressed & !last_key_press) {
     // Key press event
-    const uint8_t ak_index =
-        layout_ak_allowed(advanced_key_indices[current_layer][i]);
+    const uint8_t ak_index = advanced_key_indices[current_layer][i];
     const uint8_t ak_type =
         ak_index ? CURRENT_PROFILE.advanced_keys[ak_index - 1].type
                  : AK_TYPE_NONE;
@@ -664,8 +629,8 @@ bool layout_set_in_use(uint8_t profiles, uint8_t layers) {
     status &= eeconfig_reset_profile(p);
 #if defined(SOUL_SETTINGS_OFFSET)
     // and their Soul settings (r6: a profile taken out and added back had
-    // a default keymap but its old Tournament mode, Quick Stop, Lowest point
-    // mode and dead zones), as "Reset profile" does
+    // a default keymap but its old Quick Stop, Lowest point mode and dead
+    // zones), as "Reset profile" does
     status &= soul_profile_reset(p);
 #endif
   }
@@ -797,10 +762,6 @@ void layout_register(uint8_t key, uint8_t keycode) {
     break;
 
 #if defined(SOUL_SETTINGS_OFFSET)
-  case SP_TOURNAMENT:
-    soul_tournament_set(!soul_tournament_on());
-    break;
-
 #if SOUL_LIVE_MENU
   case SP_MISCLICK:
   case SP_MISSED:
@@ -808,16 +769,14 @@ void layout_register(uint8_t key, uint8_t keycode) {
 #if SOUL_ONBOARD
   case SP_ACTUATION_DEEPER ... SP_RAPID_TRIGGER_MORE:
 #endif
-    // The keyboard-only controls (src/soul_live.c): they send nothing, and
-    // do nothing in Tournament mode
+    // The keyboard-only controls (src/soul_live.c): they send nothing
     soul_live_press(key, keycode);
     break;
 #else
   case SP_MISCLICK: {
     // The last key that fired early (not this one) one step stricter
     uint8_t kind, value;
-    if (!soul_tournament_on())
-      soul_misclick(255, key, &kind, &value);
+    soul_misclick(255, key, &kind, &value);
     break;
   }
 #endif

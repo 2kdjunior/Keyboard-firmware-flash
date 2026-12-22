@@ -30,7 +30,7 @@ _src = (_here / "check_207_keys_emu.py").read_text()
 exec(compile(_src[: _src.index("# 17.")], str(_here / "check_207_keys_emu.py"), "exec"))
 
 ECHO, MISCLICK, LEARN, LP_SET = 0xB8, 0xB1, 0xB5, 0xD0
-ECHO_AT = SOUL_OFFSET + V4_SIZE + N_PROFILES + 1 + 1   # after learn, tourn_profiles, usb_speed
+ECHO_AT = SOUL_OFFSET + V4_SIZE + N_PROFILES + 1 + 1   # after learn, reserved5a, usb_speed
 
 # 40. INFO and the settings byte
 out = command(INFO)

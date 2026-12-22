@@ -52,7 +52,7 @@ bool soul_learn_set(uint8_t profile, bool locked, int32_t trim) {
 }
 
 bool soul_lp_frozen(void) {
-  return soul_learn_locked(eeconfig->current_profile) || soul_tournament_on();
+  return soul_learn_locked(eeconfig->current_profile);
 }
 
 //--------------------------------------------------------------------+
@@ -148,8 +148,8 @@ bool soul_live_command(const uint8_t *in, uint8_t *out) {
   // as the SP_MISSED key; out [1] the key, 255 = none, [2] its new step).
   // Read and set answer: [1] bit per profile: live learning (Lowest point
   // mode) on [2] bit per profile: locked [3] current profile [4] 1 = nothing
-  // is learned now (locked or Tournament mode) [5] 1 = this build has the
-  // keyboard-only controls [6] profiles [7] bit 0: this build has the
+  // is learned now (locked) [5] 1 = this build has the keyboard-only
+  // controls [6] profiles [7] bit 0: this build has the
   // actuation and Rapid Trigger keys (2.25), [8..] trim per profile (signed)
   if (in[1] == 2) {
     out[1] = soul_missed(255, &out[2]);
@@ -325,7 +325,7 @@ static void ob_step(uint8_t key, uint8_t keycode) {
   const uint8_t p = eeconfig->current_profile;
   const bool rt = keycode >= SP_RAPID_TRIGGER_LESS;
   // Refused while live learning is locked, and Rapid Trigger with no key
-  // that has it on (Tournament mode: soul_live_press)
+  // that has it on
   if (soul_learn_locked(p) || (rt && ob_ref(true) >= NUM_KEYS)) {
     ui.code = 0;
     live_note(NOTE_NO, key);
@@ -375,11 +375,6 @@ static uint8_t ob_digit(uint8_t key) {
 void soul_live_press(uint8_t key, uint8_t keycode) {
   const uint8_t p = eeconfig->current_profile;
   ui.code = 0;
-  if (soul_tournament_on()) {
-    // Tournament mode: nothing is learned and the menu does nothing
-    live_note(NOTE_NO, key);
-    return;
-  }
   switch (keycode) {
   case SP_MISCLICK: {
     // The last key that fired early (not this one) one step stricter
@@ -467,7 +462,7 @@ void soul_live_task(void) {
     ui.profile_ms = now;
     ui.pick = false;
   }
-  if (ui.pick && (now - ui.pick_ms > LIVE_PICK_MS || soul_tournament_on()))
+  if (ui.pick && now - ui.pick_ms > LIVE_PICK_MS)
     ui.pick = false;
   if (!ui.code || ui.hold_done)
     return;
@@ -628,7 +623,7 @@ bool soul_live_paint(uint8_t key, uint8_t rgb[3]) {
         return live_rgb(rgb, 0, 160, 0);
       case NOTE_CANCEL:
         return live_rgb(rgb, 60, 60, 60);
-      default: // refused (Tournament mode)
+      default: // refused (locked)
         return live_rgb(rgb, 200, 0, 0);
       }
     }

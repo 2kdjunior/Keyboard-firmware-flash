@@ -17,8 +17,7 @@
 // A board short of flash sets, in its config.h, SOUL_LIVE_MENU 0: no
 // keyboard-only controls (menu keys and their lights); lock, trim, plain
 // layer keys and command 0xB5 stay. SOUL_LIVE 0: none of this file (0xB5
-// refused, no lock or trim, layer keys as any key); Tournament mode still
-// freezes learning.
+// refused, no lock or trim, layer keys as any key).
 #if !defined(SOUL_LIVE)
 #define SOUL_LIVE 1
 #endif
@@ -57,8 +56,8 @@ int8_t soul_learn_trim(uint8_t profile);
 // Refused (false) for a profile that does not exist or a trim past
 // LP_TRIM_MAX
 bool soul_learn_set(uint8_t profile, bool locked, int32_t trim);
-// Nothing is learned now: the current profile is locked, or Tournament mode
-// is on (what was learned is still used)
+// Nothing is learned now: the current profile is locked (what was learned is
+// still used)
 bool soul_lp_frozen(void);
 
 // Layer, profile and menu keys (keycode 0xA0 and up on layer 0 or on the
@@ -97,7 +96,7 @@ static inline int8_t soul_learn_trim(uint8_t profile) {
   (void)profile;
   return 0;
 }
-static inline bool soul_lp_frozen(void) { return soul_tournament_on(); }
+static inline bool soul_lp_frozen(void) { return false; }
 static inline bool soul_plain_key(uint32_t key) {
   (void)key;
   return false;
@@ -123,8 +122,7 @@ static inline bool soul_live_command(const uint8_t *in, uint8_t *out) {
 #if SOUL_LIVE_MENU
 // A menu key (SP_LEARN .. SP_NOISE_CHECK, SP_MISCLICK, SP_MISSED, and with
 // SOUL_ONBOARD SP_ACTUATION_DEEPER .. SP_RAPID_TRIGGER_MORE) went down / up.
-// They send nothing to the computer. In Tournament mode they do nothing (the
-// key flashes red).
+// They send nothing to the computer.
 void soul_live_press(uint8_t key, uint8_t keycode);
 void soul_live_release(uint8_t key, uint8_t keycode);
 // A new key press the menu takes ("reset this key"): true = it is not sent

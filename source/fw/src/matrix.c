@@ -1051,7 +1051,7 @@ void matrix_recalibrate(bool reset_bottom_out_threshold) {
 // point mode holds its save back while playing)
 static bool frame_lp_active;
 // Live learning (2.10), for the frame: the profile's trim, and nothing is
-// learned (locked, or Tournament mode)
+// learned (locked)
 #if SOUL_LIVE
 static int8_t frame_lp_trim;
 #endif
@@ -1272,7 +1272,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
       if (lp_feed(&soul_lp_keys[i], l, raw_distance,
                   actuation->actuation_point, &intent_state[i], now_us)) {
         if (frame_lp_frozen) {
-          // Locked or Tournament mode: the counts go on, nothing changes
+          // Locked: the counts go on, nothing changes
           *l = before;
         } else {
           soul_lp_dirty = true;

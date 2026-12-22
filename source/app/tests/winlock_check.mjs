@@ -50,8 +50,8 @@ ok(withOption(0xffff, OPT.GUI_LOCK, false) === 0xffef && withOption(0, OPT.GUI_L
   ok(rules.length > 3 && rules.every((r) => r.win === true), "new game rules lock the Windows key");
   const mem = new Map([["k", JSON.stringify({ on: true, rules: [{ exe: "cs2.exe", profile: 1, tm: "on" }], other: 0 })]]);
   const old = loadRules({ getItem: (k) => mem.get(k) ?? null }, "k");
-  ok(old.rules[0].win === false, "rules saved before 2.25 leave the Windows key alone");
-  const cfg = { on: true, rules: [{ exe: "cs2.exe", profile: 1, tm: "on", win: true }, { exe: "mygame.exe", profile: 2, tm: "keep", win: false }], other: 0 };
+  ok(old.rules[0].win === false && !("tm" in old.rules[0]), "rules saved before 2.25 leave the Windows key alone, and lose their Tournament mode choice");
+  const cfg = { on: true, rules: [{ exe: "cs2.exe", profile: 1, win: true }, { exe: "mygame.exe", profile: 2, win: false }], other: 0 };
   ok(pick(cfg, "CS2.exe").win === true && pick(cfg, "mygame.exe").win === false && pick(cfg, "explorer.exe").win === false, "pick: the rule's lock; anything else unlocks");
   ok(pick({ ...cfg, other: -1 }, "explorer.exe") === null, "pick: not on the list and no 'anything else': null (follow() still takes back its own lock)");
 }

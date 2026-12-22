@@ -18,8 +18,7 @@ scan) and checks:
    (rt_up 0 stays 0), the number row shows W's distance in hundredths
 54 Fn+. held: a step every 0.1 s after 0.4 s, up to 250 and no further; Fn+'
    held: Rapid Trigger up to 60; the values survive a power cycle
-55 refused while learning is locked and in Tournament mode (the key red,
-   nothing changes); steps waiting for profile 1 are saved at once when a
+55 refused while learning is locked (the key red, nothing changes); steps waiting for profile 1 are saved at once when a
    press comes in profile 2
 """
 import struct
@@ -168,13 +167,6 @@ assert paint(COMMA) == (1, RED), paint(COMMA)
 coarse_idle(2200)
 assert acts() == before, "changed while learning is locked"
 command(LEARN_CMD, 1, 0, 0, 0)
-command(TOURNAMENT_CMD, 1, 1)
-fn_press(COMMA)
-assert paint(COMMA) == (1, RED), paint(COMMA)
-coarse_idle(2200)
-assert acts() == before, "changed in Tournament mode"
-command(TOURNAMENT_CMD, 1, 0)
-assert not command(TOURNAMENT_CMD, 0)[2]
 p1 = acts(1)
 fn_press(COMMA)                                     # profile 1, waiting
 command(SET_PROFILE_CMD, 1)
@@ -184,7 +176,7 @@ assert acts(0)[W][0] == 110 and acts(1) == p1, (acts(0)[W], acts(1)[0])
 coarse_idle(2200)
 assert acts(1)[0][0] == p1[0][0] + 6 and acts(0)[W][0] == 110, (acts(1)[0], acts(0)[W])
 command(SET_PROFILE_CMD, 0)
-print("55 refused (key red, nothing changes) while learning is locked and in Tournament mode; a press "
+print("55 refused (key red, nothing changes) while learning is locked; a press "
       "in profile 2 saves the steps waiting for profile 1 at once")
 print("ONBOARD ok: actuation and Rapid Trigger from the keyboard (steps, limits, one write after "
       "2 s idle, refusals, lights, power cycle)")

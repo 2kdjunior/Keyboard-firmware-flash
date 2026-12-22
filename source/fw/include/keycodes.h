@@ -241,8 +241,8 @@ typedef enum {
   // and let-go distances about 0.05 mm wider (less sensitive) / finer (more
   // sensitive), only on keys with Rapid Trigger on. Held: again every
   // 0.1 s. The number row shows the W key's value; saved 2 s after the last
-  // press once no key is down. Refused in Tournament mode and while live
-  // learning is locked. Not in a SOUL_LEAN build.
+  // press once no key is down. Refused while live learning is locked. Not in
+  // a SOUL_LEAN build.
   SP_ACTUATION_DEEPER = 0xE2,
   SP_ACTUATION_HIGHER = 0xE3,
   SP_RAPID_TRIGGER_LESS = 0xE4,
@@ -262,9 +262,9 @@ typedef enum {
   // turn on layer 3
   SP_TRI_LAYER_LOWER = 0xF6,
   SP_TRI_LAYER_UPPER = 0xF7,
-  // Soul 2.07: Tournament mode on/off (SOCD, Quick Stop, Multi-tap, Full
-  // press and macros off, so every key sends only its own press)
-  SP_TOURNAMENT = 0xF8,
+  // Was the Tournament mode key (2.07, removed): may still be on a saved
+  // keymap, sends and does nothing. Never give it another job.
+  SP_RESERVED_F8 = 0xF8,
   // Soul 2.08: the last key that fired early was a misclick
   SP_MISCLICK = 0xF9,
   // Soul 2.10, live learning from the keyboard alone (src/soul_live.c):

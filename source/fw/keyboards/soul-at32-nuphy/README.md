@@ -102,8 +102,7 @@ erased (needs SWD, as for open-air75he), and a hang after USB has been up for
 
 Works (same core code as every Soul board): Rapid Trigger, Intent Trigger,
 Key Print, Soul Press, SOCD pairs (A/D, W/S by default), Quick Stop,
-Multi-tap, Tournament mode, Lowest point mode, neighbour shadow, misclick key,
-per-key noise, the hold guard, dead zones, 4 profiles x 4 layers, advanced
+Multi-tap, Lowest point mode, neighbour shadow, misclick key, per-key noise, the hold guard, dead zones, 4 profiles x 4 layers, advanced
 keys, macros, gamepad / XInput, NKRO, Mac mode, GUI lock. USB high speed, so
 the 8 kHz polling option is there.
 

@@ -623,8 +623,8 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
   if (soul_fire_last.key == key)
     soul_fire_last.key = 255;
 #endif
-  // Not while learning is locked or in Tournament mode (2.10; the key's own
-  // Intent speed too since round 3, SYNTHESIS-FIXES #8)
+  // Not while learning is locked (2.10; the key's own Intent speed too since
+  // round 3, SYNTHESIS-FIXES #8)
   if (soul_lp_frozen())
     return 255;
   const soul_key_t *k = SOUL_KEY(key);
@@ -702,10 +702,9 @@ static bool soul_shadow_defaults(void) {
 // Room in the settings log for a whole reset or update in one transaction
 #define SOUL_TX_BYTES (sizeof(soul_settings_t) + 256)
 
-// Version 5 fields: learning on and untrimmed, no Tournament profile, full
-// speed USB
+// Version 5 fields: learning on and untrimmed, full speed USB
 static bool soul_v5_defaults(void) {
-  // learn, tourn_profiles, usb_speed and reserved5 sit together: all 0
+  // learn, reserved5a, usb_speed and reserved5 sit together: all 0
   static const uint8_t zero[sizeof(soul_settings_t) -
                             offsetof(soul_settings_t, learn)];
   _Static_assert(offsetof(soul_settings_t, reserved5) +
@@ -728,7 +727,7 @@ bool soul_reset(void) {
   ok &= SOUL_WRITE(pairs, default_pairs, sizeof(default_pairs));
   ok &= soul_lp_defaults();
   const uint8_t off = 0;
-  ok &= SOUL_WRITE(tournament, &off, 1);
+  ok &= SOUL_WRITE(reserved3, &off, 1);
   ok &= soul_shadow_defaults();
   ok &= soul_v5_defaults();
   const uint16_t size = sizeof(soul_settings_t);
@@ -786,12 +785,6 @@ bool soul_profile_copy(uint8_t from, uint8_t to) {
                                      soul_settings->floor_on >> from & 1u);
   ok &= SOUL_WRITE(floor_on, &floor, 1);
 #endif
-#if SOUL_TOURN_PROFILES
-  // Tournament mode in that profile (2.10)
-  const uint8_t tp = (uint8_t)((soul_settings->tourn_profiles & ~(1u << to)) |
-                               ((soul_settings->tourn_profiles >> from & 1u) << to));
-  ok &= SOUL_WRITE(tourn_profiles, &tp, 1);
-#endif
   return ok;
 }
 
@@ -821,10 +814,6 @@ bool soul_profile_reset(uint8_t profile) {
 #if SOUL_EVENTS
   const uint8_t floor = soul_bit_set(soul_settings->floor_on, profile, 0);
   ok &= SOUL_WRITE(floor_on, &floor, 1);
-#endif
-#if SOUL_TOURN_PROFILES
-  const uint8_t tp = (uint8_t)(soul_settings->tourn_profiles & ~(1u << profile));
-  ok &= SOUL_WRITE(tourn_profiles, &tp, 1);
 #endif
   return ok;
 }
@@ -886,14 +875,12 @@ static void soul_repair(void) {
         SOUL_WRITE(keys[p][i], &k, sizeof(k));
     }
 
-  if (soul_settings->tournament & ~SOUL_TOURNAMENT_FLAGS) {
-    // Unknown bits cleared (an erased byte, 0xFF, keeps on + SOCD kept: it
-    // was never written, so it is off instead)
-    const uint8_t v = soul_settings->tournament == 0xFF
-                          ? 0
-                          : soul_settings->tournament & SOUL_TOURNAMENT_FLAGS;
-    SOUL_WRITE(tournament, &v, 1);
-  }
+  // The bytes Tournament mode used (removed): 0, so a later use starts clean
+  const uint8_t zero = 0;
+  if (soul_settings->reserved3)
+    SOUL_WRITE(reserved3, &zero, 1);
+  if (soul_settings->reserved5a)
+    SOUL_WRITE(reserved5a, &zero, 1);
   if (soul_settings->echo_off & (uint8_t)~((1u << NUM_PROFILES) - 1)) {
     // Echo Guard: bits for profiles this board does not have cleared (an
     // erased byte, 0xFF, was never written: on everywhere, the default)
@@ -931,11 +918,6 @@ static void soul_repair(void) {
       const uint8_t off = 0;
       SOUL_WRITE(learn[p], &off, 1);
     }
-  }
-  if (soul_settings->tourn_profiles & (uint8_t)~((1u << NUM_PROFILES) - 1)) {
-    const uint8_t v =
-        soul_settings->tourn_profiles & (uint8_t)((1u << NUM_PROFILES) - 1);
-    SOUL_WRITE(tourn_profiles, &v, 1);
   }
   if (soul_settings->usb_speed > 1) {
     const uint8_t off = 0;
@@ -992,7 +974,7 @@ static void soul_repair(void) {
 
 // Settings sizes of older versions (each added fields after the last)
 #define SOUL_V1_SIZE offsetof(soul_settings_t, lowest)
-#define SOUL_V2_SIZE offsetof(soul_settings_t, tournament)
+#define SOUL_V2_SIZE offsetof(soul_settings_t, reserved3)
 #define SOUL_V3_SIZE offsetof(soul_settings_t, shadow)
 #define SOUL_V4_SIZE offsetof(soul_settings_t, learn)
 
@@ -1000,11 +982,10 @@ static void soul_repair(void) {
  * @brief Update settings from an older firmware, keeping everything
  *
  * Version 1 (2.05 and older): Lowest point mode, Quick Stop, Multi-tap and
- * the learned values added (off / defaults). Version 2 (2.06): Tournament
- * mode added (off). Version 2 or 3 (2.06, 2.07): the learned speed limits
- * become steps on the speed ladder (the step with the same limit); version 4
- * has the steps already. Every version:
- * neighbour shadow added, on in every profile.
+ * the learned values added (off / defaults). Version 2 or 3 (2.06, 2.07): the
+ * learned speed limits become steps on the speed ladder (the step with the
+ * same limit); version 4 has the steps already. Every version: neighbour
+ * shadow added, on in every profile.
  *
  * All in one transaction: a power loss part way leaves the old settings as
  * they were, and the update runs again at the next start (2.07 wrote the size
@@ -1043,10 +1024,6 @@ static bool soul_migrate(void) {
       l.speed = lp_step_from_limit(l.speed);
       SOUL_WRITE(learned[i], &l, sizeof(l));
     }
-  }
-  if (from <= 2) {
-    const uint8_t off = 0;
-    SOUL_WRITE(tournament, &off, 1);
   }
   if (from <= 3)
     soul_shadow_defaults();
@@ -1089,77 +1066,6 @@ void soul_init(void) {
 
 bool soul_lowest_on(void) {
   return soul_settings->lowest[eeconfig->current_profile] == 1;
-}
-
-//--------------------------------------------------------------------+
-// Tournament mode: every key sends only its own press and release. SOCD
-// (Null Bind), Full press (DKS) and macros act as plain keys, Quick Stop and
-// Multi-tap stop. Rapid Trigger, Intent Trigger, Ultra Click and Lowest point
-// mode stay: each still turns one key's own movement into its own press.
-//--------------------------------------------------------------------+
-
-// On by the switch, or because the current profile is marked for it (2.10:
-// a profile key or the game watcher switching to that profile turns it on,
-// leaving it gives the switch back its say)
-bool soul_tournament_on(void) {
-#if SOUL_TOURN_PROFILES
-  return (soul_settings->tournament & SOUL_TOURNAMENT_ON) ||
-         (soul_settings->tourn_profiles >> eeconfig->current_profile & 1u);
-#else
-  return soul_settings->tournament & SOUL_TOURNAMENT_ON;
-#endif
-}
-
-bool soul_tournament_keeps_socd(void) {
-#if SOUL_TOURN_PROFILES
-  return (soul_settings->tournament & SOUL_TOURNAMENT_KEEP_SOCD) &&
-         soul_tournament_on();
-#else
-  return (soul_settings->tournament & SOUL_TOURNAMENT_FLAGS) ==
-         SOUL_TOURNAMENT_FLAGS;
-#endif
-}
-
-#if SOUL_TOURN_PROFILES
-uint8_t soul_tournament_profiles(void) {
-  return soul_settings->tourn_profiles & (uint8_t)((1u << NUM_PROFILES) - 1);
-}
-
-bool soul_tournament_set_profiles(uint8_t bits) {
-  if (bits & (uint8_t)~((1u << NUM_PROFILES) - 1))
-    return false;
-  if (soul_settings->tourn_profiles == bits)
-    return true;
-  const bool was = soul_tournament_on();
-  if (!SOUL_WRITE(tourn_profiles, &bits, 1))
-    return false;
-  // On or off now in the current profile: let go of everything, as the
-  // switch does
-  if (soul_tournament_on() != was)
-    layout_release_all();
-  return true;
-}
-#endif
-
-uint8_t soul_tournament_flags(void) {
-  return soul_settings->tournament & SOUL_TOURNAMENT_FLAGS;
-}
-
-bool soul_tournament_set_flags(uint8_t flags) {
-  if (flags & ~SOUL_TOURNAMENT_FLAGS)
-    return false;
-  if (soul_settings->tournament == flags)
-    return true;
-  // Let go of everything first: a held SOCD or Full press key would
-  // otherwise keep what it sent under the old rules
-  layout_release_all();
-  return SOUL_WRITE(tournament, &flags, 1);
-}
-
-bool soul_tournament_set(bool on) {
-  // The Tournament mode key: on / off, the SOCD choice stays
-  const uint8_t keep = soul_tournament_flags() & SOUL_TOURNAMENT_KEEP_SOCD;
-  return soul_tournament_set_flags(keep | (on ? SOUL_TOURNAMENT_ON : 0));
 }
 
 // Learned values are saved once the keys have been still this long, and at
@@ -1458,7 +1364,7 @@ bool soul_layout_reset(void) {
 // A profile switch from the program (0xB0) that came while a key was down:
 // done once every key is up, or after SOUL_PENDING_MS (255 = none). A game
 // watcher switching on alt-tab then never drops the W you hold (2.10).
-#if SOUL_TOURN_PROFILES
+#if SOUL_PROFILE_WAIT
 #define SOUL_PENDING_MS 2000u
 static uint8_t soul_pending_profile = 255;
 static uint32_t soul_pending_since;
@@ -1491,8 +1397,6 @@ static bool soul_pending_task(void) {
 
 bool soul_layout_task(void) {
   const bool switched = soul_pending_task();
-  if (soul_tournament_on())
-    return soul_layout_reset() || switched;
   bool changed = soul_qstop_task();
   changed |= soul_multi_task();
   return changed || switched;
@@ -1524,7 +1428,7 @@ enum {
   SOUL_CMD_QSTOP,    // 0xD2
   SOUL_CMD_UNFIRED,  // 0xD3
   SOUL_CMD_MULTI,    // 0xD4
-  SOUL_CMD_TOURNAMENT, // 0xD5
+  SOUL_CMD_WAS_TOURNAMENT, // 0xD5 (removed: always answers off)
   SOUL_CMD_NOISE,      // 0xD6 (2.08)
   SOUL_CMD_MISCLICK = 0xB1, // (2.08)
   SOUL_CMD_SHADOW = 0xB2,   // (2.08)
@@ -1753,17 +1657,16 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #endif
     // [21] 1 = Lowest point mode (0xCF..0xD1)
     out[21] = 1;
-    // [22] 1 = firmware 2.07 or newer (Tournament mode, 0xD5) [23]
-    // Tournament mode flags (bit 0 on, bit 1 SOCD kept on; 2.08)
+    // [22] 1 = firmware 2.07 or newer [23] 0 (was the Tournament mode
+    // flags, removed)
     out[22] = 1;
-    out[23] = soul_tournament_flags();
+    out[23] = 0;
     // [24] 1 = firmware 2.08 or newer: neighbour shadow (0xB2), misclick key
     // and 0xB1, per-key noise (0xD6), the speed ladder in 0xCF; 2 = 2.09 or
     // newer (the hold guard); 3 = 2.10 or newer (live learning 0xB5, STATS
-    // 0xB3, events 0xB4/0xB6, Tournament per profile, USB speed 0xB7: each
-    // still refused on a build without it); 4 = 2.11 or newer (Echo Guard
-    // 0xB8, refused on a build without it: see [27]); 5 = 2.12 or newer
-    // (counter-strafe fields in PAIRS, Auto optimise that keeps the Intent
+    // 0xB3, events 0xB4/0xB6, USB speed 0xB7: each still refused on a
+    // build without it); 4 = 2.11 or newer (Echo Guard 0xB8, refused on a
+    // build without it: see [27]); 5 = 2.12 or newer (counter-strafe fields in PAIRS, Auto optimise that keeps the Intent
     // speed at the default or stricter); 6 = 2.13 or newer (the actuation and
     // Rapid Trigger keys, 0xB5 answer byte [7]; STATS bytes [22] and [23])
     out[24] = 6;
@@ -1942,32 +1845,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     }
     return true;
   }
-  case SOUL_CMD_TOURNAMENT: {
-    // in [1] 0 = read, 1 = set to [2]: flags, bit 0 on, bit 1 SOCD stays on
-    // while on (2.08; other bits refused); out [1] the flags
-    // (2.10) in [1] 2 = read, 3 = set to [2]: the profiles that turn it on
-    // (bit per profile); out [1] those bits
-    // (2.10, every operation) out [2] 1 = on now (the switch or the
-    // profile) [3] the other value (0/1: the profile bits; 2/3: the flags)
-#if SOUL_TOURN_PROFILES
-    if (in[1] > 3)
-      return false;
-    if (in[1] == 1 && !soul_tournament_set_flags(in[2]))
-      return false;
-    if (in[1] == 3 && !soul_tournament_set_profiles(in[2]))
-      return false;
-    out[1] = in[1] < 2 ? soul_tournament_flags() : soul_tournament_profiles();
-    out[2] = soul_tournament_on();
-    out[3] = in[1] < 2 ? soul_tournament_profiles() : soul_tournament_flags();
-#else
-    if (in[1] > 1)
-      return false;
-    if (in[1] == 1 && !soul_tournament_set_flags(in[2]))
-      return false;
-    out[1] = soul_tournament_flags();
-#endif
-    return true;
-  }
+  case SOUL_CMD_WAS_TOURNAMENT:
+    // Was Tournament mode (removed): older programs still ask, and always
+    // hear that it is off. in [1] 0-3 as before.
+    out[1] = out[2] = out[3] = 0; // (the answer buffer keeps old bytes)
+    return in[1] <= 3;
   case SOUL_CMD_SET_PROFILE: {
     // in [1] profile: switches to it like the profile keys do (everything
     // held is let go first); out [1] the current profile. A profile that does
@@ -1975,7 +1857,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // (2.10) While a key is down the switch waits until every key is up (at
     // most 2 s): out [1] is then still the old profile and out [2] = 1. A
     // newer switch replaces a waiting one.
-#if SOUL_TOURN_PROFILES
+#if SOUL_PROFILE_WAIT
     if (in[1] >= NUM_PROFILES || in[1] >= eeconfig->active_profiles)
       return false;
     soul_pending_profile = 255;

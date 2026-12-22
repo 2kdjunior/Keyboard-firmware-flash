@@ -100,7 +100,7 @@ export function createGuard(ctx) {
       <div class="gd-row"><div><b class="gd-name">Misclick key</b>
         <p class="gd-line">Press it when a key fires by mistake: that key gets stricter. <span id="mcwhere">${where ? `It is on <b>${where.l ? (where.l === 1 ? "Fn + " : `layer ${where.l}, `) : ""}${ctx.keyName(where.k)}</b>.` : "Not on your keymap yet."}</span></p></div>
         <span class="gd-btns">${where ? "" : bksp >= 0 ? `<button class="small" id="mcput">Put it on Fn + Backspace</button> ` : ""}<button class="small" id="mckeymap">${where ? "Move it" : "Choose a key"}</button></span>
-        ${fold("misclick", `<p class="note">Put <b>MISCLICK</b> on a spare key. When a key fires by mistake in a game, press it: the keyboard makes the key that just fired early a little stricter, at once (a key that fired at its normal point is only marked for the Proof Recorder). It sends nothing to the game. In Tournament mode it does nothing (2.10), so nothing changes in a match.</p>`)}</div>
+        ${fold("misclick", `<p class="note">Put <b>MISCLICK</b> on a spare key. When a key fires by mistake in a game, press it: the keyboard makes the key that just fired early a little stricter, at once (a key that fired at its normal point is only marked for the Proof Recorder). It sends nothing to the game.</p>`)}</div>
       ${proofHtml}</div>`;
     box.querySelectorAll("details[data-fold]").forEach((d) => { d.open = open.has(d.dataset.fold); });
     const setFloor = async (on) => {

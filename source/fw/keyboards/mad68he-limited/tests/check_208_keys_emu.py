@@ -15,13 +15,10 @@ first) and reads the keyboard report the PC would get after every scan:
    ms (the same at any loop speed)
 35 Tap-Hold LT(1) (hold on other key press) and J pressed within one scan:
    J of layer 1 (2.07: J of layer 0)
-36 Tournament mode flags (0xD5): bit 1 keeps SOCD on (Valorant) while Full
-   press, Quick Stop and Multi-tap stay off; INFO byte 23 = flags; other bits
-   refused; the Tournament key keeps the SOCD choice; the old value 1 is on
-   with SOCD off
 37 0xB0 SET_PROFILE switches the profile like the profile key; with keys held it
-   waits until they are up, at most 2 s (2.10), then lets them go; answers the profile,
-   refuses one past the last or not in use
+   waits until they are up, at most 2 s (2.10), then lets them go; a newer
+   switch replaces the waiting one; answers the profile, refuses one past the
+   last or not in use
 38 reports: the scan never waits for USB; a key pressed and let go while the
    endpoint is busy still reaches the PC (press, then release); A, D and
    Space 0.3 / 0.2 ms apart all reach the PC within 2 polls; remote wakeup
@@ -44,21 +41,12 @@ _here = Path(__file__).resolve().parent
 _src = (_here / "check_207_keys_emu.py").read_text()
 exec(compile(_src[: _src.index("# 17. SOCD")], str(_here / "check_207_keys_emu.py"), "exec"))
 
-TOURNAMENT, SET_PROFILE, SP_TOURNAMENT = 0xD5, 0xB0, 0xF8
+SET_PROFILE = 0xB0
 SET_GP_BUTTONS, SET_IN_USE = 137, 0xEE
 KC_J, KC_1 = 0x0B, 0x1C
 J_KEY = 37
 MO1 = 0xC1
 AK_TAP_HOLD = 3
-
-
-def tourn_byte():
-    return b.uc.mem_read(WL + TOURN_AT, 1)[0]
-
-
-def tournament(flags=None):
-    out = command(TOURNAMENT, 0) if flags is None else command(TOURNAMENT, 1, flags)
-    return out[1]
 
 
 # 32. Intent Trigger turned off under a key it pressed (review 207 #2)
@@ -173,46 +161,6 @@ assert presses(KC_A) == 1 and report() == set()
 print("35 Tap-Hold LT(1) (hold on other key press) + J within one scan: J of layer 1 (1), not J; a "
       "tap still sends A")
 
-# 36. Tournament mode flags
-b.restore(snap)
-T_US[0] = 10_000_000
-socd_set(A, D, S_LAST)
-set_ak(1, DKS_W)
-command(QSTOP, 0, 1, 0b01, 40)
-scan({}, 40)
-assert tournament(3) == 3 and command(INFO)[23] == 3 and tourn_byte() == 3
-command(TOURNAMENT, 1, 4, expect=False)
-command(TOURNAMENT, 1, 0x81, expect=False)
-assert tournament() == 3
-timeline.clear()
-scan({A: 0.8}, 40)
-scan({A: 0.8, D: 0.8}, 200)
-assert report() == {KC_D}, sorted(report())          # SOCD kept
-scan({}, 400)
-assert presses(KC_D) == 1, "Quick Stop tapped D with SOCD kept"
-timeline.clear()
-scan({W: 1.0}, 200)
-assert all(KC_LSHIFT not in r for r in timeline) and report() == {KC_W}
-scan({}, 80)
-command(SET_KEYMAP, 0, 0, PF_KEY, 1, SP_TOURNAMENT)
-scan({}, 40)
-scan({PF_KEY: 0.8}, 40)
-scan({}, 40)
-assert tournament() == 2                             # off, SOCD choice kept
-scan({PF_KEY: 0.8}, 40)
-scan({}, 40)
-assert tournament() == 3
-assert tournament(1) == 1                            # the 2.07 value: on, SOCD off
-timeline.clear()
-scan({A: 0.8}, 40)
-scan({A: 0.8, D: 0.8}, 200)
-assert report() == {KC_A, KC_D}, sorted(report())
-scan({}, 40)
-assert tournament(0) == 0 and command(INFO)[23] == 0
-print("36 Tournament flags: 3 (on + keep SOCD, Valorant) keeps the A/D SOCD (D only) with Full "
-      "press and Quick Stop off; INFO byte 23 = 3; 4 and 0x81 refused; the key goes 3 -> 2 -> 3; "
-      "1 = on with SOCD off (A and D)")
-
 # 37. SET_PROFILE (0xB0)
 b.restore(snap)
 T_US[0] = 10_000_000
@@ -237,11 +185,26 @@ assert command(SET_PROFILE, 1)[1] == 1               # already there
 command(SET_PROFILE, 4, expect=False)
 command(SET_PROFILE, 255, expect=False)
 assert command(SET_PROFILE, 0)[1] == 0 and profile() == 0
+scan({W: 1.0}, 40)
+assert command(SET_PROFILE, 1)[1:3] == bytes([0, 1])
+timeline.clear()
+scan({W: 1.0}, 400)
+assert profile() == 0 and all(KC_W in r for r in timeline), "W dropped while the switch waited"
+scan({}, 1)
+assert profile() == 1, "the switch did not happen once the keys were up"
+scan({}, 40)
+scan({W: 1.0}, 40)
+assert command(SET_PROFILE, 2)[2] == 1
+assert command(SET_PROFILE, 1)[1:3] == bytes([1, 0])  # a newer one: the waiting one is dropped
+scan({}, 40)
+assert profile() == 1
+assert command(SET_PROFILE, 0)[1:3] == bytes([0, 0])  # nothing held: at once
 command(SET_IN_USE, 2, 4)
 command(SET_PROFILE, 3, expect=False)                # not in use
 assert profile() == 0
 print("37 0xB0 SET_PROFILE: with A, W and E held it waits (2.10), after 2 s switches to profile 1 "
-      "anyway, all let go and nothing fires; answers the profile; 4, 255 and a profile not in use "
+      "anyway, all let go and nothing fires; W let go first: at once; a newer switch replaces the "
+      "waiting one; answers the profile; 4, 255 and a profile not in use "
       "refused")
 
 # 38. reports never wait for USB
