@@ -15,6 +15,21 @@
 // while the next address settles, instead of the CPU only waiting (the
 // settle and ADC sample times are unchanged; hardware/at32f405xx/board_def.h)
 #define SA_SETTLE_WORK 1
+// The scan runs by itself (r7): timer -> ADC sequence -> DMA -> interrupt
+// (src/soul_at32.c "The chain"). Select-only wirings; anything else, and a
+// chain that does not deliver, is read by the old blocking walk.
+#define SA_CHAIN 1
+// Playing timing: the wait after the select lines change, and the ADC's
+// sample time. A settle the keyboard has proved for itself (SCAN op 21)
+// goes before SA_PLAY_SETTLE_US. SA_PLAY_SAMPLE: 0 = 28.5 ADC cycles, 1 =
+// 13.5, 2 = 7.5 (at 27 MHz, plus 12.5 cycles for the conversion)
+#define SA_PLAY_SETTLE_US 20
+#define SA_PLAY_SAMPLE 0
+// The chain counts its frames (ANALOG_HAS_FRAME_COUNT); the key filter stays
+// what the other Soul AT32 builds use (config.h MATRIX_EMA_ALPHA_EXPONENT,
+// MATRIX_LOOP_FAST_DELTA)
+#define MATRIX_FRAME_EMA_EXPONENT 3
+#define MATRIX_FRAME_EMA_FAST_DELTA 64
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
