@@ -59,7 +59,7 @@ export const MODELS = {
     combo: "Pause (the top-right key) + Right arrow",
     soulName: "Soul 80HE",        // the USB product name in Soul's build for it
     installable: true,
-    firmware: { version: "2.09.1", file: "firmware/wooting/Soul-Wooting-80HE-v2.09.1.bin" },
+    firmware: { version: "2.12", file: "firmware/wooting/Soul-Wooting-80HE-v2.12.bin" },
   },
   0x1320: {
     name: "Wooting 60HE+", boot: 0x132f, chip: "GigaDevice GD32F303",
@@ -73,7 +73,7 @@ export const MODELS = {
     lastBlock: "unsupported-ok",  // LastBlock answers 0x66 on bootloader 2.0: the CRC-24 is the check
     soulName: "Soul 60HE+",
     installable: true,
-    firmware: { version: "2.09.1", file: "firmware/wooting/Soul-Wooting-60HEplus-v2.09.1.bin" },
+    firmware: { version: "2.12", file: "firmware/wooting/Soul-Wooting-60HEplus-v2.12.bin" },
   },
   // Listed so the card can say why; never installable. offered: false keeps
   // Install off whatever else changes.

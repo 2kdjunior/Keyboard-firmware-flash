@@ -32,6 +32,21 @@
 #                                    changes tud_hid_set_report_cb's return
 #                                    type for every target, and Soul handles
 #                                    each OUT report at once.
+#
+# Checked again 2026-12-22 against the rest of feature/gd32f4-improved; none
+# needs a port:
+#   SOF flag clear        c66f00e3c  already in 0.20.0 (it clears GINTSTS)
+#   HID instance bounds   e90a40975  Soul only passes valid instances
+#   TX FIFO flushes       0bd4978c2, c2ca503ed, 4e5b66f67  already in 0.20.0:
+#                                    every TX FIFO is flushed at bus reset and
+#                                    in dcd_edpt_close_all before re-opening
+#   ULPI turnaround       83bc77074  already in 0.20.0 (TRDT 9 for an 8-bit
+#                                    PHY). Checked in the emulator.
+#   configuration reset   bff9440d9, 05a34347e, 60560925f  (usbd.c) covered
+#                                    by 0.20.0 closing all endpoints before a
+#                                    new configuration
+# GCCFG: the fork touches only PWRON for the ULPI PHY and leaves VBUSIG
+# (bit 21) clear; dwc2_gd32f4.h now does the same (Soul 2.12).
 # The branch's LICENSE is TinyUSB's MIT licence, identical to 0.20.0's:
 #
 #   The MIT License (MIT)

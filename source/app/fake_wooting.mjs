@@ -29,9 +29,11 @@ import { crc24 } from "./wooting.mjs";
 
 const SPECS = {
   "80he": { name: "Wooting 80HE", pid: 0x1400, boot: 0x140f, app: 0x8000, page: 0x1000, serial: 0xfe000, maxBlocks: 3936,
-    sp: 0x20030000, bootName: (v) => (v === "2.0" ? "Wooting Restore" : "Wooting Restore (80HE)"), lastBlock: true, serialCmd: true },
+    sp: 0x20030000, bootName: (v) => (v === "2.0" ? "Wooting Restore" : "Wooting Restore (80HE)"), lastBlock: true, serialCmd: true,
+    soulName: "Soul 80HE" },
   "60he+": { name: "Wooting 60HE+", pid: 0x1320, boot: 0x132f, app: 0x7000, page: 0x800, serial: 0xfd000, maxBlocks: 4064,
-    sp: 0x20018000, bootName: () => "Wooting Restore", lastBlock: false, serialCmd: false },
+    sp: 0x20018000, bootName: () => "Wooting Restore", lastBlock: false, serialCmd: false,
+    soulName: "Soul 60HE+" },
 };
 
 export function fakeWooting60HEPlus(opts = {}) {
@@ -168,8 +170,16 @@ export function fakeWooting80HE({ bootVersion = "2.3", stockVersion = [2, 14, 1]
     return d;
   }
 
+  // Soul (its USB product name per model). Raw HID report 0 with byte 0 = 2
+  // (libhmk COMMAND_BOOTLOADER): Soul writes 0x504 for one start and resets
+  // into the bootloader, without a reply
   function soul() {
-    return new Dev(soulUsb.productId, `Soul (${S.name})`, [[soulUsb.usagePage, 1]], {});
+    return new Dev(soulUsb.productId, S.soulName, [[soulUsb.usagePage, 1]], {
+      report: async (d, id, r) => {
+        log.push(`soul:${id}:${r[0]}`);
+        if (id === 0 && r[0] === 2 && r.length === 64) later(30, () => { unplug(); later(250, () => add(bootloader(2))); });
+      },
+    });
   }
   // Power-up: the bootloader runs first, then the program if it is complete
   function start(combo = false) {

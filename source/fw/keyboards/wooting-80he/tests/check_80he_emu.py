@@ -29,7 +29,18 @@ Checks:
      ends the suspend and turns SOF off again (db2002e4b, a7c8b8c91); a mode
      mismatch is cleared at once (9e908e651); endpoint flags the driver does
      not act on are still cleared (173b3f87d, already in TinyUSB 0.20.0); a
-     failed HID OUT transfer re-arms the endpoint (106d433ac, in 0.20.0).
+     failed HID OUT transfer re-arms the endpoint (106d433ac, in 0.20.0);
+     a bus reset flushes every TX FIFO (0bd4978c2/c2ca503ed/4e5b66f67, in
+     0.20.0); GUSBCFG selects the ULPI PHY with turnaround 9 (83bc77074).
+  6. Soul 2.12 fixes: GCCFG leaves VBUSIG (bit 21) clear as stock and
+     openwoot do; the program is told the link speed (soul_usb_high_speed);
+     Reset_Handler undoes what the bootloader may leave (BASEPRI, FAULTMASK,
+     the process stack in CONTROL, a moved MSP) and board_quiesce resets
+     interrupt priorities, fault enables and the CCR traps; the start
+     counters live in RTC_BKP19 and survive a clobbered top of RAM: a
+     watchdog reset or a third failed start goes to update mode, a power-on
+     start does not, a configured USB link clears the failed count, and going
+     to update mode clears BKP19.
 """
 import json
 import struct
@@ -38,7 +49,9 @@ import sys
 from pathlib import Path
 
 from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS, UC_MODE_THUMB, Uc
-from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_SP
+from unicorn.arm_const import (UC_ARM_REG_BASEPRI, UC_ARM_REG_CONTROL, UC_ARM_REG_FAULTMASK, UC_ARM_REG_LR,
+                               UC_ARM_REG_MSP, UC_ARM_REG_PC, UC_ARM_REG_PSP, UC_ARM_REG_R0, UC_ARM_REG_R1,
+                               UC_ARM_REG_R2, UC_ARM_REG_SP)
 
 ROOT = Path(__file__).resolve().parents[4]
 BASE = 0x08008000
@@ -50,13 +63,18 @@ RCU_CTL, RCU_CFG0, RCU_PLL = 0x40023800, 0x40023808, 0x40023804
 PMU_CTL, PMU_CS = 0x40007000, 0x40007004
 FWDGT_CTL, FWDGT_RLD = 0x40003000, 0x40003008
 FMC = 0x40023C00
-RTC_BKP0, RTC_BKP2 = 0x40002850, 0x40002858
+RTC_BKP0, RTC_BKP2, RTC_BKP19 = 0x40002850, 0x40002858, 0x4000289C
+RCU_RSTSCK = 0x40023874
+PORRSTF, SWRSTF, FWDGTRSTF = 1 << 27, 1 << 28, 1 << 29
+RESCUE_MAGIC = 0x50E1
+CCR, SHCSR, NVIC_IP = 0xE000ED14, 0xE000ED24, 0xE000E400
 ADC0_CTL1 = 0x40012008
 DMA1_INTF0 = 0x40026400
 TIMER9_CTL0 = 0x40014400
 GPIOA, GPIOB, GPIOC = 0x40020000, 0x40020400, 0x40020800
 AIRCR, VTOR = 0xE000ED0C, 0xE000ED08
 USBHS = 0x40040000
+GUSBCFG, GRSTCTL = USBHS + 0x0C, USBHS + 0x10
 GINTSTS, GINTMSK, GRXFSIZ, DIEPTXF0 = USBHS + 0x14, USBHS + 0x18, USBHS + 0x24, USBHS + 0x28
 DCFG, DAINT, DOEPINT0 = USBHS + 0x800, USBHS + 0x818, USBHS + 0xB08
 EV_BUS_RESET, EV_SOF, EV_RESUME, EV_SETUP, EV_XFER = 1, 3, 5, 6, 7  # TinyUSB dcd_eventid_t
@@ -87,6 +105,7 @@ class Board:
         self.log: list[tuple[int, int]] = []
         self.flash_writes: list[int] = []
         self.stop = {RET}
+        self.resets = 0
         for b, n in ((0x40000000, 0x80000), (0xE0000000, 0x100000)):
             uc.mmio_map(b, n, lambda u, o, s, d, b=b: self._rd(b + o, s), None,
                         lambda u, o, s, v, d, b=b: self._wr(b + o, s, v), None)
@@ -125,6 +144,9 @@ class Board:
                 o &= ~(v & 0xFFFF)
             self.shadow[odr] = o
             return
+        if a == AIRCR and v & 0xFFFF0004 == 0x05FA0004:
+            self.resets += 1
+            self.uc.emu_stop()   # the chip resets here
         if w == FMC + 0x04 and v == 0xCDEF89AB:
             self.shadow[FMC + 0x10] = self.shadow.get(FMC + 0x10, 0) & ~0x80000000
         self.shadow[w] = (self.shadow.get(w, 0) & ~mask) | ((v << sh) & mask)
@@ -202,7 +224,14 @@ def usb_checks(b):
     dcfg = b.shadow.get(DCFG, 0)
     check(not dcfg & (1 << 2), f"DCFG {dcfg:#x}: NZLSOHSK clear (Wooting 058624043, no wrong STALL)")
 
+    gusbcfg = b.shadow.get(GUSBCFG, 0)
+    check(gusbcfg & (1 << 4) and not gusbcfg & (1 << 6) and not gusbcfg & (1 << 3)
+          and (gusbcfg >> 10) & 0xF == 9 and gusbcfg & 7 == 7,
+          f"GUSBCFG {gusbcfg:#x}: ULPI, 8-bit, turnaround 9 (Wooting 83bc77074, in 0.20.0), TOCAL 7")
+    b.log.clear()
     ev = irq(1 << 12)  # USBRST
+    check((GRSTCTL, 0x10 << 6 | 1 << 5) in b.log,
+          "bus reset flushes every TX FIFO (Wooting 0bd4978c2, c2ca503ed, 4e5b66f67, in 0.20.0)")
     check(ev == [EV_BUS_RESET], f"bus reset reported at its start, USBRST (events {ev})")
     check(b.shadow.get(GRXFSIZ) == 284, f"GRXFSIZ {b.shadow.get(GRXFSIZ)} words (Wooting: room for 512-byte packets)")
     check(b.shadow.get(DIEPTXF0) == 16 << 16 | 1008, f"DIEPTXF0 {b.shadow.get(DIEPTXF0, 0):#010x}: 16 words at 1008")
@@ -268,14 +297,15 @@ def usb_checks(b):
         check(False, "hidd_xfer_cb / _hidd_itf not found for the HID OUT re-arm check")
 
 
-def main():
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "wooting-80he"
-    kb = json.loads((ROOT / "fw" / "keyboards" / "wooting-80he" / "keyboard.json").read_text())
+def startable(out, rstsck=0, bkp19=None):
+    """A board ready to start from its reset vector. No interrupts run here,
+    so the scan never finishes on its own: adc_initialized is set when
+    analog_init starts waiting for it."""
     b = Board(out)
     s = b.syms
-
-    # 1. Start-up. No interrupts run here, so the scan never finishes on its
-    # own: adc_initialized is set when analog_init starts waiting for it.
+    b.shadow[RCU_RSTSCK] = rstsck
+    if bkp19 is not None:
+        b.shadow[RTC_BKP19] = bkp19
     b.stop.add(s["hid_task"])
     b.uc.hook_add(UC_HOOK_CODE, lambda u, a, sz, d: b.w8(s["adc_initialized"], 1),
                   begin=s["analog_init"], end=s["analog_init"] + 0x400)
@@ -284,6 +314,102 @@ def main():
     b.uc.hook_add(UC_HOOK_CODE, lambda u, a, sz, d: u.mem_write(
         tm, struct.pack("<I", (struct.unpack("<I", bytes(u.mem_read(tm, 4)))[0] + 1) & 0xFFFFFFFF)),
                   begin=s["timer_read"], end=s["timer_read"])
+    return b
+
+
+def rescue_word(fails, boots):
+    return RESCUE_MAGIC << 16 | (boots & 0xFF) << 8 | fails & 0xFF
+
+
+def soul_212_checks(out):
+    """6. What Soul 2.12 changed for the 80HE."""
+    # The bootloader jumps to Soul without a reset. Start with what it may
+    # leave behind: BASEPRI and FAULTMASK set, running on the process stack,
+    # MSP somewhere else, priorities and fault traps set.
+    b = startable(out)
+    s = b.syms
+    uc = b.uc
+    uc.reg_write(UC_ARM_REG_MSP, RAM + 0x1000)
+    uc.reg_write(UC_ARM_REG_CONTROL, 2)           # privileged, process stack
+    uc.reg_write(UC_ARM_REG_PSP, RAM + 0x2000)
+    uc.reg_write(UC_ARM_REG_BASEPRI, 0x10)
+    uc.reg_write(UC_ARM_REG_FAULTMASK, 1)
+    b.shadow[CCR] = 0x200 | 1 << 4 | 1 << 3       # STKALIGN, DIV_0_TRP, UNALIGN_TRP
+    b.shadow[SHCSR] = 7 << 16                     # MemManage, BusFault, UsageFault on
+    for i in range(0, 240, 4):
+        b.shadow[NVIC_IP + i] = 0x40404040
+    for a in (0xE000ED18, 0xE000ED1C, 0xE000ED20):
+        b.shadow[a] = 0x80808080
+    sp0 = struct.unpack_from("<I", b.img, 0)[0]
+    reset = struct.unpack_from("<I", b.img, 4)[0]
+    try:
+        uc.emu_start(reset | 1, 0xFFFFFFFF, count=5_000_000)
+    except Exception as e:  # noqa: BLE001
+        print("  stopped:", e)
+    pc = uc.reg_read(UC_ARM_REG_PC)
+    ctl, msp = uc.reg_read(UC_ARM_REG_CONTROL), uc.reg_read(UC_ARM_REG_MSP)
+    check(pc & ~1 == s["hid_task"], f"main loop reached when started with the bootloader's leftovers (pc {pc:#x})")
+    check(uc.reg_read(UC_ARM_REG_BASEPRI) == 0 and uc.reg_read(UC_ARM_REG_FAULTMASK) == 0,
+          "Reset_Handler clears BASEPRI and FAULTMASK")
+    check(ctl & 3 == 0 and sp0 - 0x2000 < msp <= sp0,
+          f"main stack in use from _estack, privileged (CONTROL {ctl:#x}, MSP {msp:#x})")
+    ccr = b.shadow.get(CCR, 0)
+    check(not ccr & (3 << 3), f"CCR {ccr:#x}: no unaligned or divide-by-zero trap")
+    check(not b.shadow.get(SHCSR, 0) & (7 << 16), "SHCSR: separate fault handlers off (all go to HardFault)")
+    nvic = [b.shadow.get(NVIC_IP + i, 0) for i in range(0, 240, 4)]
+    shp = [b.shadow.get(0xE000ED18, 0), b.shadow.get(0xE000ED1C, 0), b.shadow.get(0xE000ED20, 0) & 0xFFFFFF]
+    check(not any(nvic) and not any(shp), "every interrupt priority back to 0 (SysTick's own aside)")
+
+    # Start counters: first start after power-up
+    w = b.shadow.get(RTC_BKP19, 0)
+    check(w == rescue_word(1, 1), f"RTC_BKP19 {w:#010x}: magic, 1st start, 1 unconfirmed")
+    check(not b.shadow.get(PMU_CTL, 0) & (1 << 8),
+          "backup-domain write access closed again")
+    # board_task: nothing until USB is configured, then the failed count goes
+    dev = s["_usbd_dev"]
+    b.run(start=s["board_task"], count=20000)
+    check(b.shadow.get(RTC_BKP19, 0) == rescue_word(1, 1), "board_task: still counted as failed while not configured")
+    b.w8(dev + 1, 1)  # cfg_num
+    b.run(start=s["board_task"], count=20000)
+    check(b.shadow.get(RTC_BKP19, 0) == rescue_word(0, 1), "board_task: configured USB link clears the failed count")
+    # soul_usb_high_speed reports the link speed (8 kHz needs high speed)
+    b.w8(dev + 2, 2)
+    hs = b.run(start=s["soul_usb_high_speed"], count=2000)
+    b.w8(dev + 2, 0)
+    fs = b.run(start=s["soul_usb_high_speed"], count=2000)
+    check(hs == 1 and fs == 0, f"soul_usb_high_speed: high {hs}, full {fs}")
+
+    def restart(rstsck, bkp19, label, want_rescue, want_word=None):
+        c = startable(out, rstsck, bkp19)
+        # the bootloader's stack ran over the top of RAM
+        c.uc.mem_write(RAM + RAM_SIZE - 0x400, b"\xa5" * 0x400)
+        c.run()
+        pc = c.uc.reg_read(UC_ARM_REG_PC)
+        rescued = c.resets == 1 and c.writes(RTC_BKP0) == [0x504] and c.writes(RTC_BKP2) == [0]
+        word = c.shadow.get(RTC_BKP19, 0)
+        if want_rescue:
+            check(rescued and word == 0, f"{label}: update mode (BKP0 0x504, BKP2 0, BKP19 cleared {word:#x})")
+        else:
+            check(not rescued and pc & ~1 == c.syms["hid_task"] and word == want_word,
+                  f"{label}: normal start, BKP19 {word:#010x}")
+
+    restart(FWDGTRSTF, rescue_word(0, 5), "watchdog reset after a good start", True)
+    restart(FWDGTRSTF, rescue_word(1, 1), "watchdog reset before USB came up", True)
+    restart(FWDGTRSTF | PORRSTF, rescue_word(0, 5), "power-on with a stale watchdog flag", False, rescue_word(1, 1))
+    restart(FWDGTRSTF, 0, "watchdog flag with no Soul counters (not Soul's watchdog)", False, rescue_word(1, 1))
+    restart(SWRSTF, rescue_word(1, 3), "software reset after one failed start", False, rescue_word(2, 4))
+    restart(SWRSTF, rescue_word(2, 4), "software reset after two failed starts", True)
+    restart(SWRSTF, rescue_word(0, 9), "software reset after a good start", False, rescue_word(1, 10))
+    restart(PORRSTF, rescue_word(2, 4), "power-on after failed starts", False, rescue_word(1, 1))
+
+
+def main():
+    out = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "wooting-80he"
+    kb = json.loads((ROOT / "fw" / "keyboards" / "wooting-80he" / "keyboard.json").read_text())
+    b = startable(out)
+    s = b.syms
+
+    # 1. Start-up
     b.run()
     pc = b.uc.reg_read(UC_ARM_REG_PC)
     check(pc & ~1 == s["hid_task"], f"reached the main loop (pc {pc:#x})")
@@ -306,7 +432,8 @@ def main():
     check(not ob, "option-byte registers never touched")
     dcfg, gccfg = b.shadow.get(0x40040800, 0), b.shadow.get(0x40040038, 0)
     check(dcfg & 3 == 0 and dcfg & (1 << 14), f"USBHS DCFG {dcfg:#x}: high speed, XCVRDLY (ULPI)")
-    check(gccfg & (1 << 21) and not gccfg & (1 << 16), f"USBHS GCCFG {gccfg:#x}: VBUS ignored, internal PHY off")
+    check(not gccfg & (1 << 21) and not gccfg & (3 << 18) and not gccfg & (1 << 16),
+          f"USBHS GCCFG {gccfg:#x}: VBUSIG clear as stock and openwoot, VBUS comparers and internal PHY off")
     enables = [(GPIOB, 14), (GPIOB, 15), (GPIOC, 6), (GPIOC, 7), (GPIOC, 8), (GPIOC, 9)]
     check(all(gpio_mode(b, p, n) == 1 and not (b.shadow.get(p + 0x14, 0) >> n) & 1 for p, n in enables),
           "all six multiplexer enables on (low)")
@@ -357,6 +484,9 @@ def main():
     check(b.writes(RTC_BKP0) == [0x504], "RTC_BKP0 = 0x504")
     check(b.writes(RTC_BKP2) == [0], "RTC_BKP2 = 0 (recovery key combination stays on)")
     check(any(v & 0xFFFF0004 == 0x05FA0004 for v in b.writes(AIRCR)), "system reset requested")
+    check(b.writes(RTC_BKP19) == [0], "RTC_BKP19 cleared on the way to update mode")
+
+    soul_212_checks(out)
 
     print(f"{failures} failed")
     sys.exit(1 if failures else 0)

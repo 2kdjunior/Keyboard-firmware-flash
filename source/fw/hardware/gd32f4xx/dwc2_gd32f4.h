@@ -64,13 +64,19 @@ TU_ATTR_ALWAYS_INLINE static inline void dwc2_remote_wakeup_delay(void) {
 #define GD32_GCCFG_VBUSIG (1u << 21)   // VBUS ignored
 
 // Before the core reset: the external ULPI PHY does the line work, so the
-// core's own full-speed PHY stays off, and VBUS is not sensed (the keyboard
-// is bus powered; openwoot runs it the same way)
+// core's own full-speed PHY stays off, and its VBUS comparers too. VBUSIG
+// stays CLEAR, as Wooting's own firmware has it (its TinyUSB fork,
+// branch feature/gd32f4-improved, touches only PWRON in GCCFG for the ULPI
+// PHY) and as openwoot sets it on purpose ("VBUS sensing off" by clearing
+// that bit, crates/openwoot-gd32f4/src/usb/bus.rs), both running on real
+// 80HEs; GigaDevice's own library leaves it clear for ULPI too. The
+// B-session valid override that both use is set by TinyUSB's dcd_init
+// (GOTGCTL BVALOEN | BVALOVAL). The earlier bundled build (2.09.1) set
+// VBUSIG here, which is not what runs on this board.
 static inline void dwc2_phy_init(dwc2_regs_t *dwc2, uint8_t hs_phy_type) {
   (void)hs_phy_type;
-  dwc2->stm32_gccfg = (dwc2->stm32_gccfg & ~(GD32_GCCFG_PWRON | GD32_GCCFG_VBUSACEN |
-                                             GD32_GCCFG_VBUSBCEN)) |
-                      GD32_GCCFG_VBUSIG;
+  dwc2->stm32_gccfg &= ~(GD32_GCCFG_PWRON | GD32_GCCFG_VBUSACEN | GD32_GCCFG_VBUSBCEN |
+                         GD32_GCCFG_VBUSIG);
 }
 
 // After the core reset: the turnaround time (9 for an 8-bit ULPI PHY) is set

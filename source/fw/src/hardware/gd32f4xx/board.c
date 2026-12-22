@@ -27,6 +27,7 @@
 #include "hardware/hardware.h"
 
 #include "gd32f4xx.h"
+#include "soul_usb.h"
 #include "tusb.h"
 
 _Static_assert(F_CPU == 200000000, "board_clock_init sets 200 MHz");
@@ -40,14 +41,22 @@ _Static_assert(BOARD_HSE_VALUE == 25000000,
 // CMSIS name, used by TinyUSB's DWC2 port header (remote wake-up delay)
 uint32_t SystemCoreClock = 16000000;
 
-// Words at the top of RAM that survive a reset, see `linker/gd32f4xx-wooting.ld`
-extern uint32_t _board_rescue[];
-#define BOARD_RESCUE_MAGIC_WORD _board_rescue[0]
-#define BOARD_FAILED_BOOTS _board_rescue[1]
-#define BOARD_BOOT_COUNT _board_rescue[2]
-
-// Marks the counters as valid. RAM holds random values after power-up.
-#define BOARD_RESCUE_MAGIC 0x52534355
+// The rescue counters live in RTC backup register 19, not in RAM. Wooting's
+// bootloader runs between every reset and this firmware, and its stack (the
+// top of RAM, where other Soul boards keep these words) would overwrite
+// them, so a watchdog reset or a crash loop would never be noticed. The
+// backup registers keep their value over a reset and are cleared at
+// power-up (the keyboard has no backup battery). The bootloader is only known
+// to use registers 0-2 (openwoot docs/hardware.md "Bootloader mailbox"), so
+// 19, the last one, is the furthest from them.
+//   bits 31-16 BOARD_RESCUE_MAGIC (the rest is valid)
+//   bits 15-8  starts since power-up (wraps)
+//   bits 7-0   starts in a row that never reached a configured USB link
+#define BOARD_RESCUE_REG RTC_BKP19
+#define BOARD_RESCUE_MAGIC 0x50E1U
+#define BOARD_RESCUE_WORD(fails, boots)                                        \
+  (((uint32_t)BOARD_RESCUE_MAGIC << 16) | ((uint32_t)((boots) & 0xFF) << 8) | \
+   ((fails) & 0xFF))
 
 // Wooting bootloader mailbox (openwoot docs/hardware.md "Bootloader mailbox"):
 // RTC backup register 0 = 0x504 keeps the bootloader in update mode for one
@@ -58,6 +67,21 @@ _Static_assert(BOOTLOADER_MAGIC == 0x504, "Wooting update mode value");
 
 // Reset flags of this start (top byte of RCU_RSTSCK)
 static uint8_t board_reset_flags;
+// Failed starts in a row, including this one until USB is configured (a copy
+// of the count in BOARD_RESCUE_REG, which takes a backup-domain write)
+static uint8_t board_failed_boots;
+
+/**
+ * @brief Write the rescue word (backup domain write access around it)
+ */
+static void board_rescue_write(uint32_t v) {
+  RCU_APB1EN |= RCU_APB1EN_PMUEN;
+  __DSB();
+  PMU_CTL |= PMU_CTL_BKPWEN;
+  BOARD_RESCUE_REG = v;
+  PMU_CTL &= ~PMU_CTL_BKPWEN;
+  __DSB();
+}
 
 /**
  * @brief Reset into the Wooting bootloader's update mode
@@ -70,14 +94,16 @@ static uint8_t board_reset_flags;
  */
 __attribute__((noreturn)) static void board_rescue(void) {
   __disable_irq();
-  // Start counting from zero again once a firmware has been flashed
-  BOARD_RESCUE_MAGIC_WORD = 0;
   RCU_APB1EN |= RCU_APB1EN_PMUEN;
   __DSB();
   PMU_CTL |= PMU_CTL_BKPWEN;
   RTC_BKP0 = WOOTING_STAY_IN_UPDATE_MODE;
   // Option byte: 0 = default speed, recovery key combination ON, lighting on
   RTC_BKP2 = 0;
+  // Start counting from zero again once a firmware has been flashed, and
+  // leave nothing of Soul's in the backup registers for the bootloader or
+  // the stock firmware
+  BOARD_RESCUE_REG = 0;
   PMU_CTL &= ~PMU_CTL_BKPWEN;
   __DSB();
   NVIC_SystemReset();
@@ -102,6 +128,22 @@ static void board_quiesce(void) {
     NVIC->ICER[i] = 0xFFFFFFFF;
     NVIC->ICPR[i] = 0xFFFFFFFF;
   }
+  // What else the bootloader may have changed in the core (no reset runs
+  // between it and this firmware): every interrupt priority back to 0 (this
+  // firmware sets none), the separate fault handlers off (MemManage, BusFault
+  // and UsageFault escalate to HardFault, which goes to update mode), and no
+  // trap on unaligned accesses or division by zero (the compiler emits
+  // unaligned accesses for packed settings structs, which the Cortex-M4
+  // allows by default). BASEPRI, FAULTMASK and CONTROL: Reset_Handler.
+  for (uint32_t i = 0; i < M_ARRAY_SIZE(NVIC->IP); i++)
+    NVIC->IP[i] = 0;
+  for (uint32_t i = 0; i < M_ARRAY_SIZE(SCB->SHP); i++)
+    SCB->SHP[i] = 0;
+  SCB->SHCSR &= ~(SCB_SHCSR_USGFAULTENA_Msk | SCB_SHCSR_BUSFAULTENA_Msk |
+                  SCB_SHCSR_MEMFAULTENA_Msk);
+  SCB->CCR &= ~(SCB_CCR_UNALIGN_TRP_Msk | SCB_CCR_DIV_0_TRP_Msk);
+  __DSB();
+  __ISB();
 
   // IRC16M as the system clock, PLL off, all bus prescalers 1
   RCU_CTL |= RCU_CTL_IRC16MEN;
@@ -134,9 +176,12 @@ static void board_quiesce(void) {
  *
  * A start counts as failed until USB is configured. After
  * `BOARD_RESCUE_MAX_FAILED_BOOTS` failed starts in a row the keyboard goes to
- * update mode. Whether RAM survives the Wooting bootloader is not known; if
- * it does not, the counters start from zero every time and only the
- * recovery key combination is left.
+ * update mode, and so does a start after a watchdog reset. The counters are
+ * kept in an RTC backup register (BOARD_RESCUE_REG) because the Wooting
+ * bootloader runs between the reset and this firmware. Not checked on a
+ * keyboard: whether the bootloader leaves register 19 and the reset flags
+ * alone. If it does not, the counters start from zero every time and only
+ * the recovery key combination is left (as before 2.12).
  *
  * @return None
  */
@@ -146,23 +191,21 @@ static void board_rescue_init(void) {
 
   const bool power_on =
       board_reset_flags & ((RCU_RSTSCK_PORRSTF | RCU_RSTSCK_BORRSTF) >> 24);
-  const bool counters_valid =
-      !power_on && BOARD_RESCUE_MAGIC_WORD == BOARD_RESCUE_MAGIC;
-  if (!counters_valid) {
-    BOARD_RESCUE_MAGIC_WORD = BOARD_RESCUE_MAGIC;
-    BOARD_FAILED_BOOTS = 0;
-    BOARD_BOOT_COUNT = 0;
-  }
-  BOARD_BOOT_COUNT++;
+  const uint32_t word = BOARD_RESCUE_REG;
+  const bool counters_valid = !power_on && (word >> 16) == BOARD_RESCUE_MAGIC;
+  uint32_t fails = counters_valid ? (word & 0xFF) : 0;
+  const uint32_t boots = (counters_valid ? (word >> 8) & 0xFF : 0) + 1;
 
 #if BOARD_RESCUE_ON_WATCHDOG
   // Only trust the sticky watchdog flag when our own previous start armed it
   if (counters_valid && (board_reset_flags & (RCU_RSTSCK_FWDGTRSTF >> 24)))
     board_rescue();
 #endif
-  if (BOARD_FAILED_BOOTS >= BOARD_RESCUE_MAX_FAILED_BOOTS)
+  if (fails >= BOARD_RESCUE_MAX_FAILED_BOOTS)
     board_rescue();
-  BOARD_FAILED_BOOTS++;
+  fails++;
+  board_failed_boots = (uint8_t)fails;
+  board_rescue_write(BOARD_RESCUE_WORD(fails, boots));
 
   // FWDGT on IRC32K (about 32 kHz) / 32, about 1 ms per count. Registers and
   // keys as the STM32's IWDG.
@@ -193,9 +236,12 @@ static void board_rescue_init(void) {
  */
 static void board_clock_init(void) {
   RCU_CTL |= RCU_CTL_HXTALEN;
+  // A crystal starts in a few milliseconds. Give up well inside the
+  // watchdog's 2 s (this loop runs at 16 MHz, a few cycles a turn), so a dead
+  // crystal goes straight to update mode instead of a watchdog reset.
   uint32_t timeout = 0;
   while (!(RCU_CTL & RCU_CTL_HXTALSTB))
-    if (++timeout > 0x00FFFFFF)
+    if (++timeout > 0x000FFFFF)
       board_error_handler();
 
   RCU_APB1EN |= RCU_APB1EN_PMUEN;
@@ -323,12 +369,18 @@ void board_init(void) {
 void board_task(void) {
   FWDGT_CTL = FWDGT_KEY_RELOAD;
 
-  if (BOARD_FAILED_BOOTS == 0)
+  if (board_failed_boots == 0)
     return;
-  if (tud_mounted())
+  if (tud_mounted()) {
     // This start worked
-    BOARD_FAILED_BOOTS = 0;
+    board_failed_boots = 0;
+    board_rescue_write(BOARD_RESCUE_REG & ~0xFFU);
+  }
 }
+
+// The link speed the PC chose (the program shows it, and the report timing
+// counts in 125 us microframes at high speed): 8000 Hz needs high speed
+bool soul_usb_high_speed(void) { return tud_speed_get() == TUSB_SPEED_HIGH; }
 
 void board_error_handler(void) { board_rescue(); }
 

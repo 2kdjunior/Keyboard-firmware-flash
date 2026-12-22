@@ -61,6 +61,68 @@ answers in 256-byte reports.
 Soul writes only its own settings area (80HE: sector 10 at 0x080C0000;
 60HE+: 0x0806C000-0x0807FFFF).
 
+## First try on a real 80HE
+
+Soul 2.12 for the 80HE is built and checked in the emulator and in the app's
+tests only. Nobody has run it on a keyboard yet. This is what to do the first
+time.
+
+**Before you start**
+
+1. Install Wootility (wootility.io or the Wootility app) and open it with the
+   80HE plugged in. Check that it sees the keyboard.
+2. Write down the firmware version Wootility shows. The Soul HE program also
+   saves it in step 1 of the install.
+3. Have a second keyboard or a mouse at hand, in case the 80HE stops typing.
+
+**Install**
+
+1. Close Wootility. Open the Soul HE program with the 80HE plugged in.
+2. On the "Wooting 80HE" card, press **1. Save its details and the way back**
+   and read the box that pops up.
+3. Press **Install Soul 2.12 (no case opening, beta)**. The keyboard drops off
+   USB, comes back in Wooting's update mode, gets written and checked, then
+   restarts. If it does not switch by itself, the program asks you to unplug
+   it, hold **Pause + Right arrow**, and plug it back in.
+4. Wait for "Soul 2.12 is on the Wooting 80HE". The card changes to "Soul on
+   your Wooting 80HE".
+
+**What to look for**
+
+- **Keys:** every key types, including the top row and the arrow keys. Press
+  each key slowly and fast. Check that none repeats or sticks.
+- **Lights:** none. The LEDs stay off in this build. That is expected.
+- **8 kHz:** on the Settings page, press **Check the USB link** and open
+  "The numbers". It should say the PC asks every 0.125 ms (8000 Hz). If it
+  says 1 ms (1000 Hz), the keyboard is on a full-speed port or hub: try a USB
+  port on the back of the PC. The program shows no 1000/8000 Hz choice for the
+  80HE: Soul asks for 8000 Hz whenever the port runs at high speed.
+- **Restarts:** unplug it and plug it back in a few times. Soul should start
+  each time.
+
+**The way back (works whatever Soul does)**
+
+1. Unplug the keyboard.
+2. Hold **Pause** (the top-right key) and **Right arrow**.
+3. Plug it in while holding them. Then let go.
+4. Close the Soul HE program and open Wootility. It offers to restore the
+   keyboard. Let it finish.
+
+While Soul works, **Put it in Wooting's update mode** on the "Soul on your
+Wooting 80HE" card does steps 1-3 for you. Soul also goes to update mode by
+itself after a watchdog reset, a crash, or two starts in a row that never
+reach USB.
+
+**If something is wrong, send back**
+
+- The program's report: **Save keyboard info** on the keyboard's card on the
+  Home page (USB IDs and HID interfaces). It may call the keyboard a MAD68 HE:
+  the main card does not know the 80HE yet; the USB IDs are what matter.
+- The file saved in step 2 of the install (Documents\Soul HE\keyboard-info).
+- The **USB link** numbers from the Settings page, if Soul starts.
+- What you saw: which keys failed, whether it showed up at all, and what
+  Wootility said afterwards.
+
 ## Going back to stock
 
 1. Close the Soul HE program.
@@ -92,8 +154,26 @@ never changed.
 | 106d433ac | HID OUT not re-armed after a failed transfer | already in TinyUSB 0.20.0 |
 | 6a2de82ae | manual HID OUT re-arm API | not ported (changes a shared callback; not needed for Soul's HID use) |
 | (FIFO layout) | Wooting's RX/TX FIFO sizes | patched |
+| c66f00e3c | SOF flag cleared in the right register | already in TinyUSB 0.20.0 |
+| e90a40975 | HID instance bounds | not needed (Soul passes valid instances) |
+| 0bd4978c2, c2ca503ed, 4e5b66f67 | TX FIFO flushes | already in TinyUSB 0.20.0 (all flushed at bus reset and before endpoints reopen) |
+| 83bc77074 | ULPI turnaround time 9 | already in TinyUSB 0.20.0 |
+| bff9440d9, 05a34347e, 60560925f | USB state on a configuration reset | covered by TinyUSB 0.20.0 (all endpoints closed before a new configuration) |
 
 The 80HE emulator test checks each of these on the built firmware.
+
+Soul 2.12 also changed these for the 80HE (all checked in the emulator):
+
+- The VBUS-ignore bit (GCCFG bit 21) is now left clear, as Wooting's fork
+  and openwoot both have it. The earlier bundled build (2.09.1) set it.
+- The safety-net counters moved from the top of RAM to RTC backup register
+  19. The bootloader runs before Soul with its own stack, so the RAM copy
+  probably never survived a reset.
+- At start Soul undoes what the bootloader may leave behind (it jumps to Soul
+  without a reset): interrupt mask and priorities, the process stack, fault
+  traps.
+- The program is told the link runs at high speed, so its statistics and
+  skipped-poll counter count 125 µs frames.
 
 The 60HE+ uses a different USB block (the STM32F1-style "FSDEV"). Soul uses
 TinyUSB 0.20.0's FSDEV driver with its own GD32F30x port header. Wooting's
