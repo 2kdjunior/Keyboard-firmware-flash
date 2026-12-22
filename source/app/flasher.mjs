@@ -121,24 +121,41 @@ export async function writeImage(updater, image, progress = () => {}, wait = sle
     if (i % 16 === 0 || i === data.length - 1) progress((i + 1) / data.length, "Writing");
   }
   await wait(200);
-  await updater(frame([0xaa, 0x96]));
+  // MadLions' updater answers AA 96 before it starts the firmware (its own
+  // web page waits for that answer); no answer is noted, not an error
+  const r96 = await updater(frame([0xaa, 0x96]), 5000);
   progress(1, "Starting the new firmware");
+  return { started: !!r96 };
 }
 
-// WebHID: a request/reply function for an opened HIDDevice
-export function hidExchange(device, size = 64, timeoutMs = 2000) {
+// WebHID: a request/reply function for an opened HIDDevice.
+//  - accept(reply): which input reports count as the answer. MadLions' own
+//    web updater only takes a report whose first byte is 0xAA and skips
+//    all-zero ones (2.17.4: before, any report was taken, so one stray report
+//    shifted every later answer by one).
+//  - log: an array; every packet sent and every report seen goes in it
+//    (time, direction, bytes), for the updater log the program saves.
+export const updaterReply = (r) => r.length > 0 && r[0] === 0xaa;
+export function hidExchange(device, size = 64, timeoutMs = 2000, { accept = null, log = null } = {}) {
   let waiting = null;
+  const t0 = Date.now();
+  const note = (dir, b) => { if (log) log.push(`${String(Date.now() - t0).padStart(7)} ms ${dir} ${hexAll(b)}`); };
   device.addEventListener("inputreport", (e) => {
-    if (!waiting) return;
+    const r = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength).slice(0, size);
+    const ok = !accept || accept(r);
+    note(ok ? "<-" : "<- (skipped)", r);
+    if (!waiting || !ok) return;
     const w = waiting; waiting = null;
-    w(new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength).slice(0, size));
+    w(r);
   });
-  return async (pkt) => {
+  return async (pkt, ms = timeoutMs) => {
     const reply = new Promise((resolve) => {
       waiting = resolve;
-      setTimeout(() => { if (waiting === resolve) { waiting = null; resolve(null); } }, timeoutMs);
+      setTimeout(() => { if (waiting === resolve) { waiting = null; note("-- no answer", new Uint8Array(0)); resolve(null); } }, ms);
     });
+    note("->", pkt);
     await device.sendReport(0, pkt);
     return reply;
   };
 }
+export const hexAll = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join(" ");

@@ -18,7 +18,7 @@
 //        setBusy(on), sleepMs(ms), hidDevices(), waitFor(match, ms),
 //        hasPage(dev, page), connectSoul(), scan(), dropKeyboard(),
 //        keyboard() -> { id, name } of the Soul keyboard connected, or null }
-import { writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW, V2 } from "./flasher.mjs";
+import { writeImage, hidExchange, updaterReply, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW, V2 } from "./flasher.mjs";
 import {
   VENDOR, ML2_BOOT, ML2_BOOT_PIDS, checkSoulVendorImage, parseStockV2, stockMarks, NOT_AT32,
   RY_VID, RY_BOOT_PID, RY_NORMAL_USAGE, RY_BOOT_USAGE, ryGetInfor, ryIspPrepare, ryEnterUpdater,
@@ -168,18 +168,53 @@ export function createCaseFreeUI(ctx) {
     if (!d.opened) await d.open();
     await d.sendReport(0, stockToUpdaterPacket()).catch(() => {});
   }
+  // Every MadLions write keeps a log of what was sent and every answer, and
+  // what the keyboard came back as. It is saved to Documents\Soul HE\
+  // keyboard-info (updater-log-*.txt) when the write fails or the keyboard
+  // comes back in update mode, so the cause can be read off it.
+  async function saveUpdaterLog(log, why) {
+    const text = [`Soul HE MadLions updater log, ${new Date().toISOString()}`, why, "", ...log].join("\n");
+    if (!desktop?.saveInfo) { console.log(text); return ""; }
+    try { return await desktop.saveInfo(`updater-log-${Date.now()}.txt`, text); } catch { return ""; }
+  }
   async function ml2Write(pid, image, title) {
     const boots = ML2_BOOT[pid];
+    const log = [`keyboard 373B:${hex4(pid)}, image ${image.length} bytes, first words ${[0, 4].map((o) => (image[o] | (image[o + 1] << 8) | (image[o + 2] << 16) | (image[o + 3] << 24)) >>> 0).map((v) => v.toString(16).padStart(8, "0")).join(" ")}`];
     ctx.flashShow(true, title, 0, "Waiting for the MadLions updater");
     let up = await ctx.waitFor((d) => d.vendorId === 0x373b && boots.includes(d.productId) && ctx.hasPage(d, UPDATER_USAGE.usagePage), 20000);
     if (!up && !desktop) {
       try { [up] = await navigator.hid.requestDevice({ filters: boots.map((p) => ({ vendorId: 0x373b, productId: p })) }); } catch { up = null; }
     }
     if (!up) throw new Error("The keyboard did not switch to update mode. Nothing was written. Unplug it, plug it back in, and try again.");
+    log.push(`updater 373B:${hex4(up.productId)} "${up.productName || ""}", collections ${up.collections.map((c) => `${c.usagePage.toString(16)}/${c.usage.toString(16)} in ${(c.inputReports || []).map((r) => r.reportId).join(",")} out ${(c.outputReports || []).map((r) => r.reportId).join(",")}`).join("; ")}`);
     if (!up.opened) await up.open();
-    await ctx.sleepMs(1200);   // the updater needs a moment after it opens
-    await writeImage(hidExchange(up), image, (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs, V2);
+    await ctx.sleepMs(2000);   // MadLions' own page waits 2 s after it opens the updater
+    let res;
+    try {
+      res = await writeImage(hidExchange(up, 64, 2000, { accept: updaterReply, log }), image, (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs, V2);
+    } catch (e) {
+      const where = await saveUpdaterLog(log, `FAILED: ${e.message}`);
+      throw new Error(e.message + (where ? ` A log of what the keyboard answered is saved in ${where}: send it to Soul.` : ""));
+    }
     try { await up.close(); } catch { /* it restarts */ }
+    // What came back: the firmware (any 373B device that is not update mode,
+    // or Soul), or the updater again
+    ctx.flashShow(true, title, 1, "Waiting for the keyboard to start");
+    // First the updater has to go away (it restarts after AA 96)
+    let gone = false;
+    for (let i = 0; i < 20 && !gone; i++) {
+      await ctx.sleepMs(250);
+      try { gone = !(await ctx.hidDevices()).some((d) => d.vendorId === 0x373b && boots.includes(d.productId)); } catch { gone = true; }
+    }
+    if (!gone) log.push("the updater did not restart after AA 96 (it was still connected 5 s later)");
+    const back = await ctx.waitFor((d) => isSoul(d) || (d.vendorId === 0x373b && !ML2_BOOT_PIDS.includes(d.productId)) || (d.vendorId === 0x373b && boots.includes(d.productId)), 12000);
+    const desc = back ? `${back.vendorId.toString(16)}:${back.productId.toString(16)} "${back.productName || ""}"` : "nothing";
+    log.push(`AA 96 answered: ${res?.started ? "yes" : "no"}; after the write the keyboard came back as ${desc}`);
+    if (!back || (back.vendorId === 0x373b && boots.includes(back.productId))) {
+      const where = await saveUpdaterLog(log, "The write finished but the keyboard came back in update mode (or not at all).");
+      log.where = where;
+    }
+    return { back, log };
   }
 
   async function ml2Install(k) {
@@ -195,7 +230,9 @@ export function createCaseFreeUI(ctx) {
     ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
     if (k.kind !== "updater") await ml2ToUpdater(k);
     ctx.dropKeyboard();
-    await ml2Write(pid, soul.bytes, title);
+    const { back, log } = await ml2Write(pid, soul.bytes, title);
+    if (back && back.vendorId === 0x373b && ML2_BOOT_PIDS.includes(back.productId))
+      throw new Error(`Soul AT32 was written, but the keyboard came back in MadLions' update mode, so its updater did not start it. Put the stock firmware back from here.${log.where ? ` A log is saved in ${log.where}: send it to Soul.` : ""}`);
     setInstalled({ vendor: VENDOR.madlions, id: pid });
     ctx.flashShow(true, title, 1, "Waiting for Soul to start");
     await afterSoul();
@@ -205,9 +242,10 @@ export function createCaseFreeUI(ctx) {
     if (!confirm(`Put the stock MadLions firmware ${version || ""} back on the keyboard?`)) return;
     const title = "Putting the stock firmware back";
     ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
-    await ml2Write(pid, image, title);
-    const back = await ctx.waitFor((d) => d.vendorId === 0x373b && d.productId === pid, 15000);
-    status(back ? "The stock MadLions firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
+    const { back, log } = await ml2Write(pid, image, title);
+    if (back && back.vendorId === 0x373b && !ML2_BOOT_PIDS.includes(back.productId))
+      return status("The stock MadLions firmware is back on the keyboard.", "ok");
+    status(`Written, but the keyboard came back in update mode instead of starting the firmware. Unplug it for 10 seconds and plug it back in.${log.where ? ` A log is saved in ${log.where}: send it to Soul.` : ""}`, "bad");
   }
 
   //--------------------------------------------------------------------
