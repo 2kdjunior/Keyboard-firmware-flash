@@ -43,15 +43,53 @@ and a RAM snapshot every 500 passes (every variable; per-key arrays for the
 keys the board has). r6 compared the speed build against main with it:
 the same 316 reports, the same RAM except pointers and the Key Print slots
 of the 49 key slots the MAD Light 60 HE does not have.
+
+r7 (quiet keys, MATRIX_QUIET_KEYS): loads= picks the loads to time (idle,
+idle3, idle8, wasd, wasd3, rest8, all61; the number is the sensor noise in
+counts, either way), and scen= picks what --trace plays:
+  play   the r6 play above, its last report count the same as before
+  rest   eight keys resting under a trembling hand while W A S D play
+  slow   presses of 0.05 to 0.4 mm/ms on every key, some only half way
+  edge   keys hovering round 0.1, 0.2, 0.4 mm and their actuation point, some
+         then pressed fast from there
+  noise3, noise8  the r6 play with 3 / 8 counts of noise on every key
+  light  the r6 play while the lights pull every sensor up to 60 counts
+lp=1 turns Lowest point mode on first, dt= the time from pass to pass (us).
+
+    python speed_emu.py --compare a.json b.json   # two traces side by side
 """
 import bisect
 import json
+import math
+import random
 import struct
 import sys
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0
+
+if "--compare" in sys.argv:
+    # Reports and per-key states of two --trace files
+    _a, _b = (json.loads(Path(p).read_text()) for p in sys.argv[sys.argv.index("--compare") + 1:][:2])
+    _ra, _rb = _a["reports"], _b["reports"]
+    _n = sum(x == y for x, y in zip(_ra, _rb))
+    print(f"reports {len(_ra)} / {len(_rb)}, the same in the same pass: {_n}")
+    if _ra != _rb:
+        # The same reports in the same order, at another time?
+        print("same bytes in the same order:", [r[1:] for r in _ra] == [r[1:] for r in _rb])
+        _late = [(x[0], y[0] - x[0]) for x, y in zip(_ra, _rb) if x[1:] == y[1:] and x[0] != y[0]]
+        print("moved (pass, by):", _late[:40])
+        _sa, _sb = {tuple(r) for r in _ra}, {tuple(r) for r in _rb}
+        for r in sorted(_sa ^ _sb)[:20]:
+            print("  only in", "a" if r in _sa else "b", r)
+    for _name in _b["states"][0]:
+        _d = [i for i, (x, y) in enumerate(zip(_a["states"], _b["states"])) if x.get(_name) != y.get(_name)]
+        if _d and "-v" in sys.argv and _name in _a["states"][0]:
+            _x, _y = (bytes.fromhex(q["states"][_d[-1]][_name]) for q in (_a, _b))
+            print(f"  {_name}: differs in {len(_d)} of {len(_b['states'])} snapshots, last by "
+                  f"{sum(p != q for p, q in zip(_x, _y))} of {len(_y)} bytes")
+    sys.exit(0 if _ra == _rb else 1)
 
 _here = Path(__file__).resolve().parent
 _src = (_here / "kp_emu.py").read_text()
@@ -161,6 +199,9 @@ class Prof(Keyboard):
         self.convs = 0
         self.press = {}               # key -> 0..1
         self.reports = 0
+        self.noise = 0                # counts, either way
+        self.shift = 0                # counts, every sensor
+        self.rng = random.Random(11)
         super().__init__(*a, **kw)
 
     def _boot(self):
@@ -278,7 +319,8 @@ class Prof(Keyboard):
             site = addr * 16 + INPUTS.index(ch)
             k = SITE_KEY.get(site)
             if k is not None:
-                return 2700 + (k * 37) % 97 - int(700 * self.press.get(k, 0.0))
+                v = 2700 + (k * 37) % 97 - int(700 * self.press.get(k, 0.0)) + self.shift
+                return v + self.rng.randint(-self.noise, self.noise) if self.noise else v
             return 2820
         return 3000
 
@@ -295,12 +337,25 @@ class Prof(Keyboard):
         return out
 
 
-def profile(kb, moving, passes=400, warm=200, dt_us=280):
+LOADS = {"idle": ("", 0), "idle3": ("", 3), "idle8": ("", 8), "wasd": ("wasd", 0), "wasd3": ("wasd", 3),
+         "rest8": ("rest", 3), "all61": ("all", 3)}
+# Under a resting left and right hand: A S D F J K L and Space
+REST8 = [KEY_AT[k] for k in ((2, 1), (2, 2), (2, 3), (2, 4), (2, 7), (2, 8), (2, 9), (4, 6))]
+
+
+def tremble(j, ms):
+    """A resting finger: 0.15 to 0.5 mm deep, a slow drift and a 9 Hz tremor"""
+    return (0.04 + 0.012 * j + 0.004 * math.sin(ms / 700 + j) + 0.0025 * math.sin(ms * 0.0565 + 2 * j))
+
+
+def profile(kb, load, passes=400, warm=200, dt_us=280):
+    kind, kb.noise = LOADS[load]
+
     def travel(i):
-        if not moving:
-            return {}
         t = {}
-        for j, k in enumerate((W, A, S_, D)):
+        if kind == "rest":
+            return {k: tremble(j, i * dt_us / 1000) for j, k in enumerate(REST8)}
+        for j, k in enumerate({"wasd": (W, A, S_, D), "all": range(NK), "": ()}[kind]):
             ph = (i * dt_us / 1000 + 15 * j) % 60          # 30 ms down, 30 ms up
             t[k] = ph / 30 if ph < 30 else (60 - ph) / 30
         return t
@@ -385,29 +440,47 @@ def ram_state(kb):
     return out
 
 
-def trace(kb, passes=6000, dt_us=300, live=False):
+def trace(kb, passes=6000, dt_us=300, live=False, scen="play"):
     """A fixed play: W A S D strafes, neighbours rolled, noise; time set per
     pass (never from the code's own speed), every report and the RAM noted.
     live (--trace-live): inside a pass the clock runs with the code (CPI
     1.25, the waits and conversions), as on the board, so each address is
     read at its own time; every pass still starts at a fixed time (600 us
     apart, longer than any build's pass)"""
-    import random
     rng = random.Random(7)
     kb.freeze = not live
     kb.counting = live
     kb.trace = []
-    seq = []
-    t = 0.0
     keys = list(range(NK))
     cur = {}
     plan = []
-    for i in range(passes):
-        if i % 37 == 0:
-            k = rng.choice([W, A, S_, D, W, A, D] + keys)
-            plan.append((i, k, rng.uniform(0.3, 1.0), rng.randint(20, 160)))
+    kb.noise = {"noise3": 3, "noise8": 8, "rest": 2, "slow": 2, "edge": 1, "light": 2}.get(scen, 0)
+    if scen in ("play", "rest", "noise3", "noise8", "light"):
+        for i in range(passes):
+            if i % 37 == 0:
+                k = rng.choice([W, A, S_, D, W, A, D] + ([] if scen == "rest" else keys))
+                plan.append((i, k, rng.uniform(0.3, 1.0), rng.randint(20, 160)))
+    # slow / edge: (start, key, [(passes, depth to reach)...])
+    paths = []
+    if scen == "slow":
+        # 0.05 to 0.4 mm/ms on a 4 mm switch: depth per pass
+        for i in range(0, passes - 200, 45):
+            v = rng.uniform(0.05, 0.4) / 4 * dt_us / 1000
+            top = rng.choice([0.08, 0.15, 0.3, 0.6, 1.0])
+            paths.append((i, rng.choice(keys), [(max(1, int(top / v)), top), (rng.randint(5, 80), top),
+                                                (max(1, int(top / v / 2)), 0.0)]))
+    if scen == "edge":
+        for i in range(0, passes - 500, 60):
+            at = rng.choice([0.012, 0.025, 0.05, 0.1, 0.155]) + rng.uniform(-0.006, 0.006)
+            tap = rng.random() < 0.6
+            paths.append((i, rng.choice(keys), [(30, at), (rng.randint(100, 300), at)] +
+                          ([(rng.randint(8, 40), 0.7), (20, at), (60, at)] if tap else []) + [(20, 0.0)]))
+    busy = {}
     states = []
     base_cyc = 0x40000000
+    if kb.lp:
+        kb.uc.mem_write(S["in_buf"], bytes([0xD0, 0, 1]).ljust(64, b"\0"))
+        kb.call("command_process")
     for i in range(passes):
         kb.npass = i
         for (s0, k, depth, length) in plan:
@@ -416,7 +489,27 @@ def trace(kb, passes=6000, dt_us=300, live=False):
                 cur[k] = depth * min(1.0, 3 * ph, 3 * (1 - ph))
             elif i == s0 + length:
                 cur[k] = 0.0
-        kb.press = {k: v + rng.uniform(-0.004, 0.004) for k, v in cur.items() if v > 0}
+        if paths and i % (45 if scen == "slow" else 60) == 0:
+            for (s0, k, steps) in paths:
+                if s0 == i and k not in busy:
+                    busy[k] = [i, 0.0, list(steps)]
+        for k, (t0, d0, steps) in list(busy.items()):
+            n, d1 = steps[0]
+            wob = 0.0015 * math.sin(i * dt_us / 1000 * 0.06 + k) if d1 else 0.0
+            cur[k] = max(0.0, d0 + (d1 - d0) * (i - t0) / n + wob)
+            if i - t0 >= n:
+                busy[k] = [i, d1, steps[1:]]
+                if not steps[1:]:
+                    del busy[k]
+                    cur[k] = 0.0
+        kb.press = {k: v + (rng.uniform(-0.004, 0.004) if plan else 0.0) for k, v in cur.items() if v > 0}
+        if scen == "rest":
+            for j, k in enumerate(REST8):
+                if k not in (W, A, S_, D) or cur.get(k, 0) <= 0:
+                    kb.press[k] = tremble(j, i * dt_us / 1000)
+        if scen == "light":
+            # The LED current: a slow sweep, and steps every 60 ms
+            kb.shift = -int(25 + 20 * math.sin(i * dt_us / 1000 / 160) + 15 * (i * dt_us // 60000 % 2))
         kb.cyc = (base_cyc + int(i * dt_us * 216)) & 0xFFFFFFFF
         if i == passes // 2:
             kb.uc.mem_write(S["in_buf"], bytes([0xC3, 1]).ljust(64, b"\0"))
@@ -449,18 +542,20 @@ def main():
         live = "--trace-live" in _argv
         kb = Prof(flash, bpr, freeze=True)
         kb.install()
-        r = trace(kb, dt_us=600 if live else 300, live=live)
+        kb.lp = "lp" in _opts
+        r = trace(kb, dt_us=int(_opts.get("dt", 600 if live else 300)), live=live,
+                  scen=_opts.get("scen", "play"), passes=int(_opts.get("n", 6000)))
         Path(_argv[_argv.index("--trace-live" if live else "--trace") + 1]).write_text(json.dumps(r))
         print(f"trace: {len(r['reports'])} reports, {len(r['states'])} RAM snapshots")
         return
     res = {}
-    for tag, moving in (("idle", False), ("wasd", True)):
+    for tag in _opts.get("loads", "idle,wasd").split(","):
         kb = Prof(flash, bpr)
         assert kb.state() == 1, f"wiring block state {kb.state()}"
         n = kb.u8(S["sa_order_n"])
         assert n == NK, n
         kb.install()
-        r = profile(kb, moving)
+        r = profile(kb, tag)
         r["time_us"] = show(tag, r)
         res[tag] = r
         if "--lines" in _argv and tag == "idle":

@@ -488,6 +488,22 @@ static bool layout_keys_to_process(bitmap_t *need) {
                   ? 0xFFFFFFFFu
                   : (1u << (NUM_KEYS - w * 32)) - 1;
   return true;
+#elif defined(MATRIX_QUIET_KEYS)
+  // The same from the bit per pressed key (r7)
+  const bool all = eeconfig->options.xinput_enabled && xinput_is_active();
+  bitmap_t any = 0;
+  for (uint32_t w = 0; w < M_DIV_CEIL(NUM_KEYS, 32); w++) {
+    const uint32_t n = M_MIN(32u, NUM_KEYS - w * 32), pressed = matrix_pressed[w];
+    uint32_t held_ak = 0;
+    for (uint32_t bits = pressed; bits; bits &= bits - 1)
+      if (active_advanced_keys[w * 32 + (uint32_t)__builtin_ctz(bits)])
+        held_ak |= bits & -bits;
+    need[w] = all ? (n == 32 ? 0xFFFFFFFFu : (1u << n) - 1)
+                  : (pressed ^ key_press_states[w]) | deferred_presses[w] |
+                        held_ak;
+    any |= need[w];
+  }
+  return any != 0;
 #else
   const bool all = eeconfig->options.xinput_enabled && xinput_is_active();
   const key_state_t *k = key_matrix;

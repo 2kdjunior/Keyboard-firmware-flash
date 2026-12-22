@@ -41,6 +41,14 @@ soul_noise_t soul_noise[SOUL_NOISE_KEYS];
 soul_echo_t soul_echo;
 #endif
 
+#if defined(MATRIX_QUIET_KEYS) && defined(__arm__)
+// Runs once a command or once a power-up: small, not fast (the room pays for
+// the quiet keys in matrix.c)
+#define SOUL_COLD __attribute__((optimize("Os")))
+#else
+#define SOUL_COLD
+#endif
+
 #define SOUL_WRITE(field, value, len)                                          \
   wear_leveling_write(SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, field), \
                       value, len)
@@ -332,7 +340,7 @@ static const soul_nb_t *soul_nb;
 static soul_nb_t soul_echo_nb_table[NUM_KEYS];
 static const soul_nb_t *soul_echo_nb;
 #endif
-static void soul_load_neighbours(void) {
+SOUL_COLD static void soul_load_neighbours(void) {
   soul_nb = NULL;
 #if SOUL_ECHO_ON
   soul_echo_nb = NULL;
@@ -452,11 +460,26 @@ static struct {
 _Static_assert((SOUL_NOISE_EVERY & (SOUL_NOISE_EVERY - 1)) == 0,
                "SOUL_NOISE_EVERY: a power of 2");
 static uint32_t soul_noise_rng = 0x9E3779B9u;
+#if defined(MATRIX_QUIET_KEYS)
+uint32_t soul_noise_phase; // (matrix.c samples the quiet keys)
+// A key was fast enough in this scan to shadow a neighbour in the next one
+static bool soul_scan_fast;
+#else
 static uint32_t soul_noise_phase;
+#endif
 
 void soul_scan_begin(uint32_t now_us) {
+#if defined(MATRIX_QUIET_KEYS)
+  // (r7: with no fast key there is no shadow, so no look at every key)
+  soul_shadow_begin(&soul_shadow,
+                    soul_scan_fast && soul_shadow_profile_on() ? soul_nb : NULL,
+                    M_MIN((uint32_t)NUM_KEYS, analog_num_keys()),
+                    soul_shadow_exempt, now_us);
+  soul_scan_fast = false;
+#else
   soul_shadow_begin(&soul_shadow, soul_shadow_profile_on() ? soul_nb : NULL,
                     NUM_KEYS, soul_shadow_exempt, now_us);
+#endif
   uint32_t x = soul_noise_rng;
   x ^= x << 13;
   x ^= x >> 17;
@@ -491,6 +514,10 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   const intent_state_t *st = &intent_state[key];
   soul_shadow_note(&soul_shadow, key, raw,
                    intent ? st->speed.last : SOUL_SPEED_UNKNOWN);
+#if defined(MATRIX_QUIET_KEYS)
+  soul_scan_fast |=
+      soul_shadow.v[key] >= SOUL_SHADOW_RATIO * SOUL_SHADOW_FLOOR;
+#endif
   if (SOUL_NOISE_MEASURED(key))
     soul_noise_feed_ex(&soul_noise[key], adc, raw, pressed, now_us,
                        ((key + soul_noise_phase) & (SOUL_NOISE_EVERY - 1)) == 0);
@@ -545,7 +572,7 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
 // Intent speed limit the misclick key can raise a key's own setting to
 #define SOUL_MISCLICK_SPEED_MAX 60
 
-uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
+SOUL_COLD uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
                       uint8_t *value) {
   *kind = 0;
   *value = 0;
@@ -757,7 +784,7 @@ static uint8_t soul_bit_set(uint8_t v, uint8_t to, uint8_t bit) {
 }
 #endif
 
-bool soul_profile_copy(uint8_t from, uint8_t to) {
+SOUL_COLD bool soul_profile_copy(uint8_t from, uint8_t to) {
   if (from >= NUM_PROFILES || to >= NUM_PROFILES)
     return false;
   if (from == to)
@@ -861,7 +888,7 @@ static bool soul_key_fix(soul_key_t *k) {
  *
  * @return None
  */
-static void soul_repair(void) {
+SOUL_COLD static void soul_repair(void) {
   static const soul_key_t def = SOUL_KEY_DEFAULT;
   static const uint8_t erased[sizeof(soul_key_t)] = {0xFF, 0xFF, 0xFF,
                                                      0xFF, 0xFF, 0xFF};
@@ -1038,7 +1065,7 @@ static bool soul_migrate(void) {
   return true;
 }
 
-void soul_init(void) {
+SOUL_COLD void soul_init(void) {
   soul_settings = (const soul_settings_t *)&wl_cache[SOUL_SETTINGS_OFFSET];
   kp_init(&soul_kp);
   soul_load_move();
@@ -1536,7 +1563,7 @@ static bool ak_is_pair(const advanced_key_t *ak, uint8_t a, uint8_t b) {
 // key per layer: with `replace` other SOCD pairs using a or b are removed,
 // else they are reported in `clash` and nothing changes. Other advanced keys
 // (tap-hold, macros...) on a or b are never touched.
-static uint8_t soul_write_socd(uint8_t profile, uint8_t a, uint8_t b,
+SOUL_COLD static uint8_t soul_write_socd(uint8_t profile, uint8_t a, uint8_t b,
                                uint8_t mode, bool replace, uint8_t clash[2]) {
   if (profile >= NUM_PROFILES || a >= NUM_KEYS || b >= NUM_KEYS || a == b ||
       mode > SOCD_NEUTRAL)
@@ -1625,7 +1652,7 @@ static bool soul_apply_socd(uint8_t profile, uint8_t slot, uint8_t mode,
   return true;
 }
 
-bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
+SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   *handled = true;
   switch (in[0]) {
   case SOUL_CMD_INFO: {

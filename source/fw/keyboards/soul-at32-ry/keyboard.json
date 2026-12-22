@@ -844,6 +844,9 @@
     "keys": []
   },
   "_soul": {
+    "defines": {
+      "SOUL_SPEED_MIN_DT_US": "200u"
+    },
     "pins_verified": false,
     "at32_universal": true,
     "ldscript": "at32f405-soul-vendor.ld",

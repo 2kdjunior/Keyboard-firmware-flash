@@ -43,6 +43,10 @@ static uint32_t last_pressed_ms;
 
 static bool main_key_pressed(void) {
   bool pressed = false;
+#if defined(MATRIX_QUIET_KEYS)
+  for (uint32_t w = 0; w < M_DIV_CEIL(NUM_KEYS, 32); w++)
+    pressed |= matrix_pressed[w] != 0;
+#else
 #if defined(ANALOG_HAS_KEY_COUNT)
   // Keys past the board's own never press (r6: every main-loop pass)
   const uint32_t keys = M_MIN((uint32_t)NUM_KEYS, analog_num_keys());
@@ -51,6 +55,7 @@ static bool main_key_pressed(void) {
 #endif
   for (uint32_t i = 0; i < keys; i++)
     pressed |= key_matrix[i].is_pressed;
+#endif
   if (pressed)
     last_pressed_ms = timer_read();
   return pressed;

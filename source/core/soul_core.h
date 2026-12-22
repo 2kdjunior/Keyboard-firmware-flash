@@ -124,7 +124,12 @@ _Static_assert(SOUL_SPEED_WINDOW >= 2 && SOUL_SPEED_WINDOW <= 255,
 // Samples closer together than this are not stored (the last speed is
 // returned), so a main loop that runs much faster than the ADC refresh does
 // not fill the window with copies of one reading
+// (r7: a board whose frames are shorter than 250 us sets it lower in its
+// keyboard.json _soul.defines: every second sample would be left out, and
+// Intent Trigger's two samples in a row would take four frames)
+#if !defined(SOUL_SPEED_MIN_DT_US)
 #define SOUL_SPEED_MIN_DT_US 250u
+#endif
 
 typedef struct {
   uint32_t t[SOUL_SPEED_WINDOW];
@@ -142,6 +147,17 @@ int32_t soul_speed_feed(soul_speed_t *s, uint8_t distance, uint32_t now_us);
 // (truncated towards 0). For |dd| <= 255 exactly what the 64-bit
 // dd * 16000 / dt gives (2.10: a 32-bit divide)
 int32_t soul_speed_scale(int32_t dd, uint32_t dt);
+// A sample into a full window without working out the speed (the matrix's
+// quiet keys, r7): the caller keeps SOUL_SPEED_MIN_DT_US
+static inline void soul_speed_store(soul_speed_t *s, uint8_t distance,
+                                    uint32_t now_us) {
+  const uint32_t h = s->head;
+  s->t[h] = now_us;
+  s->d[h] = distance;
+  s->head = (uint8_t)((h + 1) % SOUL_SPEED_WINDOW);
+}
+// ... and the speed at the last one stored (also in s->last)
+int32_t soul_speed_again(soul_speed_t *s);
 
 //--------------------------------------------------------------------+
 // Intent Trigger
