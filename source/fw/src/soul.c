@@ -36,6 +36,9 @@ lp_key_t soul_lp_keys[NUM_KEYS];
 bool soul_lp_dirty;
 soul_shadow_t soul_shadow;
 soul_noise_t soul_noise[NUM_KEYS];
+#if SOUL_ECHO_ON
+soul_echo_t soul_echo;
+#endif
 
 #define SOUL_WRITE(field, value, len)                                          \
   wear_leveling_write(SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, field), \
@@ -271,12 +274,34 @@ static bool soul_is_home(uint32_t key) {
 _Static_assert(SOUL_NEIGHBOURS_KEYS == NUM_KEYS, "soul_neighbours.h is for another board");
 static const soul_nb_t soul_nb_table[NUM_KEYS] = SOUL_NEIGHBOURS;
 static const soul_nb_t *soul_nb = soul_nb_table;
+#if SOUL_ECHO_ON
+// Echo Guard's wider table, worked out at start from the same positions
+static soul_nb_t soul_echo_nb_table[NUM_KEYS];
+static const soul_nb_t *soul_echo_nb;
+static void soul_load_neighbours(void) {
+  static const uint8_t pos[NUM_KEYS][3] = SOUL_KEY_POS_QUARTERS;
+  memset(soul_echo_nb_table, SOUL_NB_NONE, sizeof(soul_echo_nb_table));
+  soul_echo_nb = soul_nb_build_reach(soul_echo_nb_table, NUM_KEYS, &pos[0][0],
+                                     &pos[0][1], &pos[0][2], 3,
+                                     SOUL_ECHO_REACH)
+                     ? soul_echo_nb_table
+                     : NULL;
+}
+#else
 static void soul_load_neighbours(void) {}
+#endif
 #elif defined(SOUL_BOARD_BLOCK) || defined(SOUL_AT32_UNIVERSAL)
 static soul_nb_t soul_nb_table[NUM_KEYS];
 static const soul_nb_t *soul_nb;
+#if SOUL_ECHO_ON
+static soul_nb_t soul_echo_nb_table[NUM_KEYS];
+static const soul_nb_t *soul_echo_nb;
+#endif
 static void soul_load_neighbours(void) {
   soul_nb = NULL;
+#if SOUL_ECHO_ON
+  soul_echo_nb = NULL;
+#endif
 #if defined(SOUL_AT32_UNIVERSAL)
   const sa_block_t *b = sa_block();
   if (!b)
@@ -308,9 +333,18 @@ static void soul_load_neighbours(void) {
   memset(soul_nb_table, SOUL_NB_NONE, sizeof(soul_nb_table));
   if (soul_nb_build(soul_nb_table, n, x4, w4, row, 3))
     soul_nb = soul_nb_table;
+#if SOUL_ECHO_ON
+  memset(soul_echo_nb_table, SOUL_NB_NONE, sizeof(soul_echo_nb_table));
+  if (soul_nb_build_reach(soul_echo_nb_table, n, x4, w4, row, 3,
+                          SOUL_ECHO_REACH))
+    soul_echo_nb = soul_echo_nb_table;
+#endif
 }
 #else
 static const soul_nb_t *const soul_nb = NULL;
+#if SOUL_ECHO_ON
+static const soul_nb_t *const soul_echo_nb = NULL;
+#endif
 static void soul_load_neighbours(void) {}
 #endif
 
@@ -320,12 +354,9 @@ static void soul_load_neighbours(void) {}
 void soul_wiring_loaded(void) { soul_load_neighbours(); }
 #endif
 
-// Never between the two keys of a Key Print pair, a SOCD pair (Null Bind on
-// layer 0 of the current profile) or two movement keys: those are pressed
-// together on purpose
-static bool soul_shadow_exempt(uint8_t a, uint8_t b) {
-  if (soul_is_move(a) && soul_is_move(b))
-    return true;
+// The two keys of a Key Print pair or a SOCD pair (Null Bind on layer 0 of
+// the current profile): pressed against each other on purpose
+static bool soul_pair_exempt(uint8_t a, uint8_t b) {
   for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++) {
     const uint8_t *pr = soul_settings->pairs[p];
     if ((pr[0] == a && pr[1] == b) || (pr[0] == b && pr[1] == a))
@@ -341,9 +372,39 @@ static bool soul_shadow_exempt(uint8_t a, uint8_t b) {
   return false;
 }
 
+// The neighbour shadow: never between a pair or two movement keys (those are
+// pressed together on purpose)
+static bool soul_shadow_exempt(uint8_t a, uint8_t b) {
+  return (soul_is_move(a) && soul_is_move(b)) || soul_pair_exempt(a, b);
+}
+
 static bool soul_shadow_profile_on(void) {
   return soul_settings->shadow[eeconfig->current_profile] == 1;
 }
+
+#if SOUL_ECHO_ON
+// Echo Guard on in the current profile (and this build knows where its keys
+// are)
+static bool soul_echo_profile_on(void) {
+  return soul_echo_nb &&
+         !((soul_settings->echo_off >> eeconfig->current_profile) & 1u);
+}
+
+uint8_t soul_echo_min(uint32_t key, uint8_t firm, bool pressed,
+                      uint32_t now_us) {
+  if (!soul_echo_profile_on())
+    return 0;
+  return soul_echo_need(&soul_echo, &soul_shadow, soul_echo_nb, NUM_KEYS,
+                        soul_pair_exempt, key, firm, pressed, now_us);
+}
+
+// The last key that fired while Echo Guard was watching it, for the
+// misclick key
+static struct {
+  uint8_t key; // 255 = none
+  uint32_t us;
+} soul_echo_last = {255, 0};
+#endif
 
 // Per-key idle noise is sampled on about one scan in SOUL_NOISE_EVERY (a
 // power of 2), a quarter of the keys each frame, which quarter picked at
@@ -397,6 +458,22 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   }
   // The event log (2.10): why each stroke ended
   soul_ev_key(key, raw, pressed, was_pressed, intent, now_us);
+#if SOUL_ECHO_ON
+  // Echo Guard (2.11): this key's strikes, for its neighbours' next scan,
+  // and what it did to this key (the speed the shadow just kept: Intent
+  // Trigger's own, or the change since the last scan)
+  soul_echo_note(&soul_echo, key, raw, soul_shadow.v[key], now_us);
+  {
+    const bool fired = pressed && !was_pressed;
+    const bool active = intent && st->echo_min > 0;
+    soul_echo_after(&soul_echo, key, fired, active, intent && st->echo_held,
+                    raw, now_us);
+    if (fired && active) {
+      soul_echo_last.key = (uint8_t)key;
+      soul_echo_last.us = now_us;
+    }
+  }
+#endif
   if (!intent)
     return;
   if (pressed && !was_pressed && st->by_intent) {
@@ -423,6 +500,30 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
   *kind = 0;
   *value = 0;
   bool lowest = soul_lowest_on();
+#if SOUL_ECHO_ON
+  if (key == 255) {
+    // Echo Guard (2.11): the last key fired while a neighbour's strike was
+    // fresh, if no key fired early after it: its echo depth a step deeper
+    const uint32_t now = soul_now_us();
+    const uint8_t ek = soul_echo_last.key;
+    const bool newer = soul_early[0].key >= NUM_KEYS ||
+                       now - soul_early[0].us > SOUL_MISCLICK_US ||
+                       now - soul_echo_last.us <= now - soul_early[0].us;
+    if (ek < NUM_KEYS && ek != except &&
+        now - soul_echo_last.us <= SOUL_MISCLICK_US && newer) {
+      soul_echo_last.key = 255; // marked once
+      if (soul_lp_frozen())
+        return 255;
+      if (soul_echo_misclick(&soul_echo, ek)) {
+        soul_live_changed(ek, 1);
+        *kind = 3;
+        *value = soul_echo_depth(&soul_echo, ek);
+        soul_ev_mark(ek, *kind, *value);
+        return ek;
+      }
+    }
+  }
+#endif
   if (key == 255) {
     const uint32_t now = soul_now_us();
     for (uint32_t i = 0; i < 2 && key == 255; i++)
@@ -681,6 +782,15 @@ static void soul_repair(void) {
                           : soul_settings->tournament & SOUL_TOURNAMENT_FLAGS;
     SOUL_WRITE(tournament, &v, 1);
   }
+  if (soul_settings->echo_off & (uint8_t)~((1u << NUM_PROFILES) - 1)) {
+    // Echo Guard: bits for profiles this board does not have cleared (an
+    // erased byte, 0xFF, was never written: on everywhere, the default)
+    const uint8_t v = soul_settings->echo_off == 0xFF
+                          ? 0
+                          : soul_settings->echo_off &
+                                (uint8_t)((1u << NUM_PROFILES) - 1);
+    SOUL_WRITE(echo_off, &v, 1);
+  }
   for (uint32_t p = 0; p < NUM_PROFILES; p++)
     if (soul_settings->shadow[p] > 1) {
       // Not a value this firmware writes: back to the default (on)
@@ -837,6 +947,9 @@ void soul_init(void) {
   soul_lp_load();
   soul_load_neighbours();
   memset(&soul_shadow, 0, sizeof(soul_shadow));
+#if SOUL_ECHO_ON
+  soul_echo_reset(&soul_echo);
+#endif
   for (uint32_t i = 0; i < NUM_KEYS; i++)
     soul_noise_reset(&soul_noise[i]);
   soul_live_init();
@@ -1286,6 +1399,7 @@ enum {
   SOUL_CMD_LEARN = 0xB5,    // (2.10, src/soul_live.c)
   SOUL_CMD_EVENTS = 0xB4,   // (2.10)
   SOUL_CMD_SNAPSHOT = 0xB6, // (2.10)
+  SOUL_CMD_ECHO = 0xB8,     // (2.11)
 };
 
 // Switch the active profile (2.08; used by the app's game watcher)
@@ -1311,6 +1425,13 @@ static void put16(uint8_t *p, uint32_t v) {
   p[0] = (uint8_t)v;
   p[1] = (uint8_t)(v >> 8);
 }
+
+#if SOUL_ECHO_ON
+static void put32(uint8_t *p, uint32_t v) {
+  put16(p, v & 0xFFFFu);
+  put16(p + 2, v >> 16);
+}
+#endif
 
 //--------------------------------------------------------------------+
 // SOCD = libhmk Null Bind on the base layer
@@ -1506,8 +1627,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // and 0xB1, per-key noise (0xD6), the speed ladder in 0xCF; 2 = 2.09 or
     // newer (the hold guard); 3 = 2.10 or newer (live learning 0xB5, STATS
     // 0xB3, events 0xB4/0xB6, Tournament per profile, USB speed 0xB7: each
-    // still refused on a build without it)
-    out[24] = 3;
+    // still refused on a build without it); 4 = 2.11 or newer (Echo Guard
+    // 0xB8, refused on a build without it: see [27])
+    out[24] = 4;
 #if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_UNIVERSAL)
     // [25] a fixed board behind a maker's updater: which one
     // (include/soul_vendor.h: 3 = NuPhy); LEAVE 0xD7 takes it back there.
@@ -1519,8 +1641,46 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[26] = soul_nuphy_armed() ? 1 : 0;
 #endif
 #endif
+    // [27] 1 = Echo Guard in this build (2.11)
+    out[27] = SOUL_ECHO_ON;
     return true;
   }
+#if SOUL_ECHO_ON
+  case SOUL_CMD_ECHO: {
+    // in [1] profile [2] 0 get / 1 set / 2 forget what the misclick and
+    // missed-it keys taught it [3] (set) 0 off / 1 on; out [1] bit per
+    // profile where it is on [2..5] strokes held back since power-up [6..9]
+    // of those, pressed on through the echo depth [10..11] held back and
+    // pressed again soon [12] 1 = this build knows its key positions (0 = it
+    // never acts) [13] default echo depth (travel units) [14] keys whose
+    // depth was changed [15] window (ms) [16] the lag (ms)
+    const uint8_t profile = in[1];
+    if (profile >= NUM_PROFILES || in[2] > 2 || (in[2] == 1 && in[3] > 1))
+      return false;
+    if (in[2] == 1) {
+      const uint8_t bit = (uint8_t)(1u << profile);
+      const uint8_t v = in[3] ? (uint8_t)(soul_settings->echo_off & ~bit)
+                              : (uint8_t)(soul_settings->echo_off | bit);
+      if (v != soul_settings->echo_off && !SOUL_WRITE(echo_off, &v, 1))
+        return false;
+    } else if (in[2] == 2) {
+      memset(soul_echo.depth, 0, sizeof(soul_echo.depth));
+    }
+    out[1] = (uint8_t)(~soul_settings->echo_off & ((1u << NUM_PROFILES) - 1));
+    put32(&out[2], soul_echo.caught);
+    put32(&out[6], soul_echo.passed);
+    put16(&out[10], soul_echo.retries);
+    out[12] = soul_echo_nb != NULL;
+    out[13] = (uint8_t)SOUL_ECHO_DEPTH;
+    uint8_t changed = 0;
+    for (uint32_t i = 0; i < NUM_KEYS; i++)
+      changed += soul_echo.depth[i] != 0 && soul_echo.depth[i] != SOUL_ECHO_DEPTH;
+    out[14] = changed;
+    out[15] = (uint8_t)(SOUL_ECHO_US / 1000u);
+    out[16] = (uint8_t)(SOUL_ECHO_LAG_US / 1000u);
+    return true;
+  }
+#endif
 #if SOUL_STATS
   case SOUL_CMD_STATS: {
     // Read only; the last whole 1 s window (all 0 until the first one ends;

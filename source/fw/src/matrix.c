@@ -1199,6 +1199,10 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     intent_state[i].adc = key_matrix[i].adc_filtered;
     intent_state[i].rt_guard = matrix_rt_guard(i);
 #endif
+    // Echo Guard (2.11): a neighbour just struck and this key is only
+    // following it: its first press waits for the echo depth
+    intent_state[i].echo_min =
+        soul_echo_min(i, firm, intent_state[i].pressed, now_us);
     key_matrix[i].is_pressed = intent_step_cfm(
         &intent_state[i], soul, firm, rt_off ? 0 : actuation->rt_down,
         actuation->rt_up,

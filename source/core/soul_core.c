@@ -204,13 +204,18 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       st->run >= INTENT_RUN && now_us - st->run_us >= confirm_us;
   st->fast = false;
   st->held_back = false;
+  st->echo_held = false;
 
   switch (st->phase) {
   case INTENT_IDLE: {
     st->still = false;
     // Just back at the top after a let-go: a bounce is not a press
     const uint8_t need = soul_rebound_need(&st->rebound, distance, now_us);
-    if (actuation && distance >= actuation && distance >= need) {
+    const bool firm_ok = actuation && distance >= actuation && distance >= need;
+    // Echo Guard (2.11): a neighbour's strike is fresh and this key is only
+    // following it: the first press waits for the echo depth
+    const bool echo_ok = distance >= st->echo_min;
+    if (firm_ok && echo_ok) {
       // The firm point: any press, however slow
       st->phase = INTENT_DOWN;
       st->extremum = distance;
@@ -218,18 +223,29 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       st->pressed = true;
       st->by_intent = false;
       st->down_us = now_us;
-    } else if (distance > floor_ && st->run > 0) {
-      st->fast = true;
-      st->held_back = block;
-      if (!block && distance >= point && distance >= need && confirmed) {
-        // A deliberate, fast press: fire at the intent point
-        st->phase = INTENT_DOWN;
-        st->extremum = distance;
-        RT_EXT_SET(st);
-        st->pressed = true;
-        st->by_intent = true;
-        st->fast = false;
-        st->down_us = now_us;
+    } else {
+      // Held back by Echo Guard alone (Lowest point mode must not read the
+      // stroke as a press it dropped, so it counts as held back)
+      st->echo_held = firm_ok;
+      st->held_back = firm_ok;
+      if (distance > floor_ && st->run > 0) {
+        st->fast = true;
+        st->held_back |= block;
+        const bool early_ok = !block && distance >= point &&
+                              distance >= need && confirmed;
+        if (early_ok && (echo_ok || !SOUL_ECHO_EARLY)) {
+          // A deliberate, fast press: fire at the intent point
+          st->phase = INTENT_DOWN;
+          st->extremum = distance;
+          RT_EXT_SET(st);
+          st->pressed = true;
+          st->by_intent = true;
+          st->fast = false;
+          st->down_us = now_us;
+          st->held_back = st->echo_held = false;
+        } else if (early_ok) {
+          st->held_back = st->echo_held = true;
+        }
       }
     }
     break;
@@ -346,8 +362,11 @@ void soul_bump_end(soul_bump_t *b, uint32_t now_us) {
 // same row (a gap of at most a quarter key, for split blocks), or
 // overlapping in the row above or below. *dist2 = squared distance between
 // the centres, in quarter keys, for "nearest first".
+// With `reach` (quarter keys, Echo Guard's table) a key in the row above or
+// below counts when the centres are at most that far apart sideways instead.
 static bool soul_nb_pair(uint32_t xa, uint32_t wa, uint32_t ra, uint32_t xb,
-                         uint32_t wb, uint32_t rb, uint32_t *dist2) {
+                         uint32_t wb, uint32_t rb, uint32_t reach,
+                         uint32_t *dist2) {
   if (!wa || !wb)
     return false;
   const uint32_t dr = ra > rb ? ra - rb : rb - ra;
@@ -356,10 +375,11 @@ static bool soul_nb_pair(uint32_t xa, uint32_t wa, uint32_t ra, uint32_t xb,
   const int32_t lo = (int32_t)(xa > xb ? xa : xb);
   const int32_t hi = (int32_t)(xa + wa < xb + wb ? xa + wa : xb + wb);
   const int32_t gap = lo - hi; // > 0: gap, < 0: overlap
-  if (dr == 0 ? gap > 1 : gap >= 0)
-    return false;
   // Centres x2, so half quarters stay whole
   const int32_t dx = (int32_t)(2 * xa + wa) - (int32_t)(2 * xb + wb);
+  if (dr == 0 ? gap > 1
+              : reach ? (dx < 0 ? -dx : dx) > 2 * (int32_t)reach : gap >= 0)
+    return false;
   const int32_t dy = 8 * (int32_t)dr;
   *dist2 = (uint32_t)(dx * dx + dy * dy);
   return true;
@@ -368,6 +388,12 @@ static bool soul_nb_pair(uint32_t xa, uint32_t wa, uint32_t ra, uint32_t xb,
 uint32_t soul_nb_build(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
                        const uint8_t *w4, const uint8_t *row,
                        uint32_t stride) {
+  return soul_nb_build_reach(nb, n, x4, w4, row, stride, 0);
+}
+
+uint32_t soul_nb_build_reach(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
+                             const uint8_t *w4, const uint8_t *row,
+                             uint32_t stride, uint32_t reach) {
   if (n > SOUL_NB_NONE)
     n = SOUL_NB_NONE;
   memset(nb, SOUL_NB_NONE, n * sizeof(soul_nb_t));
@@ -379,7 +405,8 @@ uint32_t soul_nb_build(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
       uint32_t d;
       if (b == a ||
           !soul_nb_pair(x4[a * stride], w4[a * stride], row[a * stride],
-                        x4[b * stride], w4[b * stride], row[b * stride], &d))
+                        x4[b * stride], w4[b * stride], row[b * stride],
+                        reach, &d))
         continue;
       uint32_t at = used;
       while (at > 0 && dist[at - 1] > d)
@@ -470,6 +497,145 @@ void soul_shadow_note(soul_shadow_t *sh, uint32_t key, uint8_t raw,
   sh->d[key] = raw;
   sh->v[key] = (int16_t)(speed > INT16_MAX ? INT16_MAX
                                            : speed < INT16_MIN ? INT16_MIN : speed);
+}
+
+//--------------------------------------------------------------------+
+// Echo Guard
+//--------------------------------------------------------------------+
+
+#define ECHO_SET(a, k) ((a)[(k) / 8] |= (uint8_t)(1u << ((k) % 8)))
+#define ECHO_CLR(a, k) ((a)[(k) / 8] &= (uint8_t) ~(1u << ((k) % 8)))
+
+void soul_echo_reset(soul_echo_t *e) { memset(e, 0, sizeof(*e)); }
+
+// Microseconds since a time kept in 1.024 ms ticks
+static inline uint32_t echo_age(uint16_t t, uint32_t now_us) {
+  return (uint32_t)(uint16_t)((uint16_t)(now_us >> 10) - t) << 10;
+}
+#define ECHO_NOW(now_us) ((uint16_t)((now_us) >> 10))
+
+void soul_echo_note(soul_echo_t *e, uint32_t key, uint8_t raw, int32_t speed,
+                    uint32_t now_us) {
+  if (key >= SOUL_NUM_KEYS)
+    return;
+  if (SOUL_ECHO_BIT(e->fresh, key) &&
+      echo_age(e->strike_ms[key], now_us) >= SOUL_ECHO_US)
+    ECHO_CLR(e->fresh, key);
+  if (speed >= SOUL_ECHO_STRIKE_SPEED)
+    e->fast_ms[key] = ECHO_NOW(now_us);
+  if (raw < SOUL_ECHO_STRIKE_D || speed <= -SOUL_ECHO_STRIKE_SPEED) {
+    // Back at the top, or on its way up: the next strike is a new one
+    ECHO_CLR(e->striking, key);
+  } else if (!SOUL_ECHO_BIT(e->striking, key)) {
+    if (speed >= SOUL_ECHO_STRIKE_SPEED) {
+      ECHO_SET(e->striking, key);
+      ECHO_SET(e->fresh, key);
+      e->strike_ms[key] = ECHO_NOW(now_us);
+      e->peak[key] = (int16_t)(speed > INT16_MAX ? INT16_MAX : speed);
+    }
+  } else if (SOUL_ECHO_BIT(e->fresh, key) && speed > e->peak[key]) {
+    e->peak[key] = (int16_t)(speed > INT16_MAX ? INT16_MAX : speed);
+  }
+}
+
+uint8_t soul_echo_need(soul_echo_t *e, const soul_shadow_t *sh,
+                       const soul_nb_t *nb, uint32_t n,
+                       soul_shadow_exempt_t exempt, uint32_t key, uint8_t firm,
+                       bool pressed, uint32_t now_us) {
+  if (!nb || pressed || key >= n || key >= SOUL_NUM_KEYS)
+    return 0;
+  const uint8_t depth = soul_echo_depth(e, key);
+  if (depth <= firm)
+    return 0;
+#if SOUL_ECHO_STICKY
+  // Held back once in this stroke: it stays held until it is pressed through
+  // or back at the top
+  if (SOUL_ECHO_BIT(e->held, key))
+    return depth;
+#endif
+  const uint8_t dk = sh->d[key];
+  const int32_t vk = sh->v[key] > 0 ? sh->v[key] : 0;
+  for (uint32_t j = 0; j < SOUL_NB_MAX; j++) {
+    const uint32_t m = nb[key][j];
+    if (m >= n)
+      break;
+    if (!SOUL_ECHO_BIT(e->fresh, m) ||
+        echo_age(e->strike_ms[m], now_us) >= SOUL_ECHO_US)
+      continue;
+#if SOUL_ECHO_LAG_US
+    // The neighbour has stopped (bottomed out or held) for longer than a
+    // finger's echo lags behind it: what moves now moves by itself
+    if (echo_age(e->fast_ms[m], now_us) > SOUL_ECHO_LAG_US)
+      continue;
+#endif
+    // The neighbour is the deeper one, and this key is only following it
+    if (sh->d[m] <= dk || vk * SOUL_ECHO_WEAK > e->peak[m])
+      continue;
+    if (exempt && exempt((uint8_t)key, (uint8_t)m))
+      continue;
+    return depth;
+  }
+  return 0;
+}
+
+void soul_echo_after(soul_echo_t *e, uint32_t key, bool fired, bool active,
+                     bool held, uint8_t raw, uint32_t now_us) {
+  if (key >= SOUL_NUM_KEYS)
+    return;
+  if (held && !SOUL_ECHO_BIT(e->held, key)) {
+    ECHO_SET(e->held, key);
+    e->caught++;
+  }
+  if (fired) {
+    if (SOUL_ECHO_BIT(e->held, key)) {
+      // Held back, then pressed on through the echo depth
+      ECHO_CLR(e->held, key);
+      e->passed++;
+    } else if (!active && SOUL_ECHO_BIT(e->retry, key) &&
+               echo_age(e->held_ms[key], now_us) <= SOUL_ECHO_RETRY_US) {
+      // Held back, let go, and pressed again soon with no neighbour
+      // striking: perhaps it was meant. Only counted (shown in the app):
+      // learning from it made every movement key looser in the benchmark,
+      // because a real press of A often follows an echo on A
+      e->retries++;
+    }
+    ECHO_CLR(e->retry, key);
+    if (active)
+      ECHO_SET(e->echoed, key);
+    else
+      ECHO_CLR(e->echoed, key);
+  } else if (raw < SOUL_ECHO_STRIKE_D && SOUL_ECHO_BIT(e->held, key)) {
+    // A stroke it held back is over, never pressed
+    ECHO_CLR(e->held, key);
+    ECHO_SET(e->retry, key);
+    e->held_ms[key] = ECHO_NOW(now_us);
+  }
+  // Too old for the missed-it key (also keeps the clock wrapping from
+  // making an old one look new)
+  if (SOUL_ECHO_BIT(e->retry, key) &&
+      echo_age(e->held_ms[key], now_us) > SOUL_ECHO_MISSED_US)
+    ECHO_CLR(e->retry, key);
+}
+
+bool soul_echo_misclick(soul_echo_t *e, uint32_t key) {
+  if (key >= SOUL_NUM_KEYS || !SOUL_ECHO_BIT(e->echoed, key))
+    return false;
+  ECHO_CLR(e->echoed, key);
+  const uint32_t d = (uint32_t)soul_echo_depth(e, key) + SOUL_ECHO_STEP;
+  e->depth[key] =
+      (uint8_t)(d < SOUL_ECHO_DEPTH_MAX ? d : SOUL_ECHO_DEPTH_MAX);
+  return true;
+}
+
+bool soul_echo_missed(soul_echo_t *e, uint32_t key) {
+  if (key >= SOUL_NUM_KEYS || !SOUL_ECHO_BIT(e->retry, key))
+    return false;
+  ECHO_CLR(e->retry, key);
+  const uint8_t d = soul_echo_depth(e, key);
+  e->depth[key] = (uint8_t)(d - SOUL_ECHO_STEP > SOUL_ECHO_DEPTH_MIN
+                                ? d - SOUL_ECHO_STEP
+                                : SOUL_ECHO_DEPTH_MIN);
+  return true;
 }
 
 //--------------------------------------------------------------------+
