@@ -66,7 +66,7 @@
 // rows are "opencase"; Soul CH32V rows stay research (no whole-chip stock).
 //   "no"     no safe way known
 
-import { KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID } from "./keychron_models.mjs";
+import { KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_8K_CHIP, KEYCHRON_VID } from "./keychron_models.mjs";
 import { ML2_MODELS, ML2_V2 } from "./casefree.mjs";
 import { SONIX_ROWS } from "./routes_sonix.mjs";
 import { NUVOTON_ROWS } from "./routes_nuvoton.mjs";
@@ -172,7 +172,9 @@ export const KEYBOARDS = [
     [[0x1112, 0x116b, 0x11e6, 0x120f, 0x1210, 0x12fe], "RS6 / 68 V3"], [[0x1259, 0x12f0], "RS6 Cube (68 V4)"], [[0x119a, 0x11c0, 0x11c1], "68 RX"],
     [[0x11d0, 0x1209, 0x125b, 0x125c, 0x1294, 0x12cf], "RS6 Air"], [[0x108e, 0x1090, 0x1206], "EDGE 75 HE"],
     [[0x1174, 0x1197, 0x1198, 0x11a8, 0x11ad, 0x11ae, 0x11af, 0x11b0, 0x11ba, 0x11da, 0x11df, 0x1220, 0x1221, 0x122b, 0x1257, 0x1258, 0x1295, 0x1318, 0x1335, 0x1336, 0x1339, 0x12c1], "RS7 V2 / Air"],
-    [[0x11e0, 0x11e1], "RS7 Turbo"], [[0x1176, 0x1177, 0x1250], "Hex80"]]
+    [[0x11e0, 0x11e1], "RS7 Turbo"], [[0x1176, 0x1177, 0x1250], "Hex80"],
+    // Round 5 (newer): ATK hub 3.2.35 (HallJoy hub-rs6-v2-facts.json): RS6 V2 4912, BITYUAN
+    [[0x1330], "RS6 V2"]]
     .flatMap(([pids, name]) => pids.map((pid) => atk(pid, name, null, "no", "ATK BITYUAN controller (480 MHz class chip, model not public)", ATK_BITYUAN_NOTE))),
 ];
 
@@ -188,7 +190,7 @@ const RY_NEWID_NOTE = "A RongYuan Hall effect board on a newer USB ID. The updat
 const RY_OWN_NOTE = (brand) => `${brand} has it made on RongYuan's Hall effect board (Artery AT32F405), under ${brand}'s own USB ID. The update mode behind that ID is not confirmed, so there is no install without opening the case, even with the maker's update file. Soul AT32 goes on through the chip's recovery mode: open the case once and hold its BOOT pad while plugging in. The whole chip is saved first and one button puts it back; the key finder learns the wiring. Not yet run on this keyboard.`;
 const KC_NOTE = "Keychron's and Lemokey's Hall effect boards use an STM32F401 whose update mode is built into the chip (Cable mode, hold Esc or the reset button under the spacebar while plugging in), so no case opening, and a bad install can always be undone. Use the Keychron / Lemokey box on the Home page: it saves the whole chip twice first, installs the Soul build for your model, and puts the saved copy back on request. Wired only with Soul (the wireless module keeps its own firmware). Beta: not yet run on a real board.";
 const KC_NEW_NOTE = "A newer Keychron HE revision or model that is not in Keychron's public source: its sensors and wiring are not known (some use TMR sensors). Press \"Ask the keyboard which chip it has\" in the Keychron / Lemokey box: if it answers STM32F401 a build with the key finder may follow.";
-const KC_8K_NOTE = "Keychron's 8000 Hz HE boards: wired only, chip not public. Every Keychron 8K board in the public source is an Artery AT32F405, so these probably are too [guess]; if so the reset button would show the Artery recovery mode (2E3C:DF11) and Soul AT32 with the key finder could cover them. Not checked.";
+const KC_8K_NOTE = "Keychron's 8000 Hz HE boards (Q HE 8K, wired only). Not the STM32F401 of the other Keychron HE boards: Keychron's own specs name an HPMicro HPM5321 (RISC-V) on the Q19 HE 8K and 1 MB of flash on the Q1 HE 8K, and Keychron's updater lists a different kind of update mode for them (\"XJ\"). Soul HPM is built for that chip family, but only for research, and these boards are not in Keychron's public source, so how their sensors are wired is not known. Not offered: one look at a stock file (Keychron's updater has them) and at what the reset button starts would come first.";
 // Sonix SN34F280 boards: rows in app/routes_sonix.mjs (SONIX_ROWS and its notes)
 const YICHIP_NOTE = "Not possible for now: a YiChip chip (an ARM Cortex-M0). Its USB part has no public documents, so no open firmware can run on it yet.";
 const BYTECH_CHIP = "Geehy APM32F405 class with Geehy's high-speed USB (Bytech board)";
@@ -253,8 +255,9 @@ export const OTHER_BOARDS = [
   // Keychron / Lemokey (app/keychron_models.mjs: 35 variants from Keychron's GPL source)
   ...KEYCHRON_VARIANTS.map((v) => ({ vid: v.vid, pids: [v.pid], name: v.name, chip: "ST STM32F401", status: "romdfu", keychron: v.id, note: KC_NOTE })),
   ...KEYCHRON_RESEARCH.map((r) => ({ vid: KEYCHRON_VID, pids: r.pids, name: r.name, chip: "not known (probably ST STM32F401)", status: "research", note: KC_NEW_NOTE })),
-  // No public USB IDs: listed for the record, never matched
-  ...KEYCHRON_8K.map((k) => ({ vid: KEYCHRON_VID, pids: [], name: k.name, chip: "not known (maybe Artery AT32F405)", status: "research", note: KC_8K_NOTE })),
+  // 8K boards: USB IDs from Keychron Launcher's product list (round 5, keychron_models.mjs);
+  // the ones with pids [] have no public ID: listed for the record, never matched
+  ...KEYCHRON_8K.map((k) => ({ vid: k.vid, pids: k.pids, name: k.name, chip: KEYCHRON_8K_CHIP, status: "research", note: KC_8K_NOTE })),
   // AULA and the brands on the same boards: Sonix SN34F280 (round 3, docs/SONIX.md).
   // The AULA MINI 60 HE PRO (V1.53) gets Soul features on its stock firmware
   // (beta, the Sonix box: app/sonixui.mjs); the others can be updated and put
@@ -343,7 +346,10 @@ export const OTHER_BOARDS = [
   ...SMALLBRANDS_ROWS,
   { vid: 0x352d, pids: null, name: "DrunkDeer keyboard (not a model this program knows)", chip: "not known", status: "research", note: "Press Save keyboard info: the file has what is needed to look into it." },
   // MadLions boards on GigaDevice's USB vendor ID (updater exe holds a plain Cortex-M image)
-  { vid: 0x28e9, pids: [0x31fd], name: "MADLIONS Titan68 Turbo", chip: "ARM Cortex-M, maker not known (GigaDevice's USB ID, so maybe a GD32)", status: "research", note: "Its updater holds a plain (not encrypted) program, but which chip it is and how the updater talks to it are not known yet. Its updater file can go in Check a firmware file." },
+  // Round 5 (newer): MadLions says "in-house dual 288 MHz processor"; the program starts at 0x08008000 with
+  // its stack at 0x20017068 (HallJoy STATIC_AUDIT); the updater is Panchip's "PAN108xDfu" tool. 288 MHz
+  // fits an Artery AT32F435/437 [guess], which Soul has no port for; GD32F4 parts stop at 240 MHz.
+  { vid: 0x28e9, pids: [0x31fd], name: "MADLIONS Titan68 Turbo", chip: "ARM Cortex-M at 288 MHz, model not known (maybe an Artery AT32F435 class chip)", status: "research", note: "Its updater holds a plain (not encrypted) program, but which chip it is and how the updater talks to it are not known yet. MadLions only says \"dual 288 MHz processor\": no chip Soul runs on goes that fast, so it most likely needs a new port. Its updater file can go in Check a firmware file." },
   { vid: 0x28e9, pids: [0x3265], name: "MADLIONS MAD68 V2 Dual", chip: "not known (GigaDevice's USB ID, so maybe a GD32)", status: "research", note: "Which chip is inside and how it updates are not known yet." },
   // MelGeek (round 2, docs/research/any-keyboard-r2/melgeek-hpm.md): the MADE68 Pro .mg holds a
   // plain RISC-V program with HPMicro addresses; 0416 is a reused Nuvoton/Winbond vendor ID.
@@ -384,13 +390,17 @@ export const OTHER_BOARDS = [
   // Research of 2026-12-16 (open-air75he, LOVECHEN/nuphy-firmware stock files).
   { vid: 0x19f5, pids: [0x6120], name: "NuPhy Air75 HE", chip: "Artery AT32F405", status: "casefree", nuphy: true, beta: true, note: NUPHY_NOTE },
   { vid: 0x19f5, pids: [0x6f10], updater: true, name: "NuPhy Air75 HE in NuPhy's update mode", chip: "Artery AT32F405", status: "casefree", nuphy: true, beta: true, note: "NuPhy's own update mode (its bootloader), waiting for a firmware. NuPhy's updater (nuphy.io) or the NuPhy Air75 HE box below puts the stock firmware on from here. " + NUPHY_NOTE },
-  { vid: 0x19f5, pids: [0xfee0], name: "NuPhy Air60 HE", chip: "Artery AT32F405 (from its stock firmware file)", status: "later", note: "Same platform as the Air75 HE by its stock firmware file (same NuPhy update mode and flash layout), but how its keys are wired is not known yet, so there is no Soul build for it. One look at its board, or a careful read of its stock file, would give the wiring." },
+  { vid: 0x19f5, pids: [0xfee0], name: "NuPhy Air60 HE", chip: "Artery AT32F405 (from its stock firmware file)", status: "later", note: "Same platform as the Air75 HE by its stock firmware file (same NuPhy update mode and flash layout; a second, independent read of its v1.20 file found the same program start 0x08005000 and the same 216 MHz timer set-up as the Air75 HE), but how its keys are wired is not known yet, so there is no Soul build for it. One look at its board, or a careful read of its stock file, would give the wiring." },
   { vid: 0x19f5, pids: [0x6112, 0x6113], name: "NuPhy Halo65 HE", chip: "WCH CH32V30x class (RISC-V)", status: "research", note: NUPHY_RISCV_NOTE },
   { vid: 0x19f5, pids: [0xfe70, 0xfe71], name: "NuPhy Field75 HE", chip: "WCH CH32V30x class (RISC-V)", status: "research", note: NUPHY_RISCV_NOTE },
+  // Round 5 (newer): Field75 HE V2, 19F5:6132 (PantoYT/nuphy-tools nuphyhid.py, one wired unit; HallJoy
+  // OPEN_KEYBOARD_PROTOCOLS). Its stock files are archived (LOVECHEN official-field75-he-v2) but were not
+  // reachable from here, so its chip is not checked; the V1 is RISC-V.
+  { vid: 0x19f5, pids: [0x6132], name: "NuPhy Field75 HE V2", chip: "not checked (the first Field75 HE is a WCH RISC-V chip)", status: "research", note: "Needs a closer look: NuPhy makes its Hall effect boards on two platforms (ARM like the Air75 HE, RISC-V like the first Field75 HE). Which one the V2 is has not been checked; its stock firmware file (NuPhy's updater has it) would tell. Nothing is offered for it." },
   // The same ODM's WCH RISC-V boards on 19F5 (round 2 other-brands.md H)
   { vid: 0x19f5, pids: [0xfb28], name: "FuryCube M30HE", chip: "WCH RISC-V (CH32V30x class)", status: "research", note: WCH_V30X_NOTE },
   { vid: 0x19f5, pids: [0xff8b], updater: true, name: "FuryCube M30HE in update mode", chip: "WCH RISC-V (CH32V30x class)", status: "research", note: WCH_V30X_NOTE },
-  { vid: 0x19f5, pids: [0x6135, 0x6139, 0x6131], name: "NuPhy BH65 / WH80 / WINMIX (magnetic)", chip: "not known (ARM or RISC-V)", status: "research", note: "NuPhy makes its Hall effect boards on two platforms (ARM like the Air75 HE, RISC-V like the Halo65 HE). Which one this is has not been checked; its stock firmware file would tell." },
+  { vid: 0x19f5, pids: [0x6135, 0x6139, 0x6131], name: "NuPhy BH65 / WH80 / WINMIX (magnetic)", chip: "not known (ARM or RISC-V)", status: "research", note: "NuPhy makes its Hall effect boards on two platforms (ARM like the Air75 HE, RISC-V like the Halo65 HE). Which one this is has not been checked; its stock firmware file would tell. (The BH65 is wired only at 8000 Hz, which both platforms can do, so that does not settle it.)" },
 ];
 // Round 4 (stockcfg): rows whose stock firmware settings Soul HE can change
 // without flashing (app/stockcfg/, app/routes_stockcfg.mjs). Install status unchanged.

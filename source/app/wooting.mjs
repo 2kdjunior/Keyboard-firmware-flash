@@ -78,10 +78,16 @@ export const MODELS = {
   // Listed so the card can say why; never installable. offered: false keeps
   // Install off whatever else changes.
   0x1310: {
+    // Round 5 (newer): Wooting's batch post "The 60HE has become the 60HE+"
+    // says the only physical change is the PCBA (screw-in stabilisers), and
+    // two 60HE+ reviews name its GD32F303 (modding.fr 2024-05-26: GD32F303VET6).
+    // So the 60HE (ARM) most likely has that chip too, but its bootloader
+    // (version, report size) and its key wiring have never been seen, and
+    // Wootility's files (wootility.io) were not reachable: still not offered.
     name: "Wooting 60HE (ARM)", boot: 0x131f, chip: "not published (guessed GigaDevice GD32F303, like the 60HE+)",
     appBase: 0x08007000, serialPage: 0x08007000, maxBlocks: 0, zeroWaitEnd: 0x08007000, ram: [0x20000000, 0x20000000],
     combo: "Fn + Backspace", installable: false, offered: false, firmware: null,
-    why: "Not offered. Its chip is only guessed (probably the 60HE+'s GD32F303) and its update mode has not been seen. One look at its stock firmware file would settle it.",
+    why: "Not offered. Its chip is only guessed (probably the 60HE+'s GD32F303: Wooting says the 60HE+ changed only the circuit board for screw-in stabilisers) and its update mode and key wiring have not been seen. One look at its stock firmware file would settle it.",
   },
   0x1230: {
     name: "Wooting Two HE (ARM)", boot: 0x123f, chip: "not published (guessed GigaDevice GD32F303 class)",
