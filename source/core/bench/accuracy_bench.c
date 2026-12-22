@@ -7,8 +7,8 @@
  *
  * EVERYTHING HERE IS A MODEL. What is taken from the real MAD Light 60 HE:
  * the spread of its sensor inputs (finder report 2026-12-22: 2..7 counts
- * between the lowest and highest of 64 readings, so a standard deviation of
- * about 0.4 to 1.5 counts). Its travel span (700 counts) is an estimate.
+ * between the lowest and highest of 32 readings, so a standard deviation of
+ * about 0.5 to 1.7 counts). Its travel span (700 counts) is an estimate.
  *
  *  finger  minimum-jerk strokes (Flash and Hogan 1985), top speeds 5-20
  *          (slow), 40-200 (normal), 400-800 mm/s (slam, past the bottom:

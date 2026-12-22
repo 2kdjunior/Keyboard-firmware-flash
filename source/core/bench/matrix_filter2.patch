@@ -205,12 +205,16 @@
        matrix_filter(i, matrix_spike_gate(i, matrix_analog_read(i)));
 --- a/source/fw/keyboards/soul-at32-ml2/config.h
 +++ b/source/fw/keyboards/soul-at32-ml2/config.h
-@@ -15,6 +15,8 @@
+@@ -15,6 +15,12 @@
  // while the next address settles, instead of the CPU only waiting (the
  // settle and ADC sample times are unchanged; hardware/at32f405xx/board_def.h)
  #define SA_SETTLE_WORK 1
 +// Key filter 2 (matrix_filter2.h): the constants for this many us a scan
 +#define MATRIX_FILTER2 238
++// A bottom-out reading counts as settled after 6 ms, as at 1,300 scans/s where
++// 8 scans were chosen (matrix.h). Needed with this filter: it stays so close
++// to a moving key that "raw near filtered" alone no longer means "still"
++#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 25
  #include "../soul-at32/config.h"
  #include "soul_vendor.h"
  
