@@ -32,6 +32,10 @@ left of each settle after the matrix's work, timed with the cycle counter,
 so the waits depend on the CPI: cpi= sets the CPI the counter runs at, and
 "at CPI x" is that run's own time.
 
+No interrupts run here. A build with the scan that runs by itself (r7,
+SA_CHAIN: soul-at32-ml2) therefore falls back to this blocking walk, and that
+walk is what is timed and traced; chain_emu.py has the chain itself.
+
 Two loads: every key at rest, and W A S D moving (30 ms down, 30 ms up,
 overlapping), each over 400 passes after 200 to settle.
 

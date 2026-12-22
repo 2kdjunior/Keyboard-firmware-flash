@@ -41,6 +41,13 @@ uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
 
 uint32_t sa_hw_cycles(void) { return DWT->CYCCNT; }
 
+#if defined(SA_CHAIN)
+// (Set-up and self-test: small, never in the scan's way)
+#define SA_SMALL __attribute__((optimize("Os"), noinline))
+#else
+#define SA_SMALL
+#endif
+
 void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   sa_pin_epoch++;
   gpio_type *gpio = sa_port(pin);
@@ -125,7 +132,7 @@ bool sa_hw_drive_test(uint8_t pin, bool level) {
 // readings of each channel in ch[] (the caller put them in analog mode) into
 // avg[], read the pins back again and float them. Returns a bitmask of the
 // pins that read back their level both times (all bits = every pin followed).
-uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
+SA_SMALL uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
                            uint32_t settle_us, const uint8_t *ch, uint8_t nch,
                            uint8_t samples, uint16_t *avg) {
   if (npins == 0 || npins > 4 || settle_us > 100 || samples == 0)
@@ -171,7 +178,10 @@ void sa_hw_delay_us(uint32_t us) {
 
 static bool sa_adc_ready;
 
-static void sa_adc_init(void) {
+SA_SMALL static void sa_adc_init(void) {
+#if defined(SA_CHAIN)
+  sa_hw_chain_stop();
+#endif
   adc_base_config_type base;
   crm_periph_clock_enable(CRM_ADC1_PERIPH_CLOCK, TRUE);
   adc_clock_div_set(ADC_DIV_8);
@@ -216,6 +226,147 @@ uint16_t sa_hw_adc(uint8_t channel) {
     ;
   return (uint16_t)ADC1->odt_bit.odt;
 }
+
+#if defined(SA_CHAIN)
+//--------------------------------------------------------------------+
+// The chain (r7): TMR2 runs once from the select change to its overflow,
+// the overflow (TRGOUT) starts an ADC ordinary sequence over that address's
+// keys, DMA1 channel 2 takes the readings, and its "all in" interrupt puts
+// the next address out and starts the timer again. MadLions' own firmware
+// drives this board's ADC with the same parts (TMR2 TRGOUT, trigger 2,
+// sequence mode, DMAMUX request 5). Only the interrupt starts the timer: a
+// late interrupt (flash write, interrupts off) makes a settle longer, never
+// shorter, and nothing can overrun. DMA1 channel 1 is the lights'.
+//--------------------------------------------------------------------+
+
+#define SA_DMA DMA1_CHANNEL2
+// All-in interrupt, memory counts up, 16 bit to 16 bit, high priority
+#define SA_DMA_CTRL ((1u << 1) | (1u << 7) | (1u << 8) | (1u << 10) | (2u << 12))
+#define SA_DMA_FLAGS (0xFu << 4)
+
+static sa_chain_t *sa_ch;
+static volatile bool sa_ch_on;
+
+volatile uint32_t *sa_hw_chain_port(uint8_t pin) { return &sa_port(pin)->scr; }
+
+bool sa_hw_chain_on(void) { return sa_ch_on; }
+
+// Address c out, its sequence and DMA set up, the timer started
+__attribute__((noinline)) static void
+sa_chain_kick(sa_chain_t *h, uint32_t c, uint32_t settle) {
+  const sa_chain_col_t *const col = &h->col[c];
+  *h->port = col->select;
+  const uint32_t at = DWT->CYCCNT;
+  h->at = at;
+  h->cur = (uint8_t)c;
+  SA_DMA->ctrl = SA_DMA_CTRL;
+  SA_DMA->dtcnt = col->n;
+  SA_DMA->maddr = (uint32_t)col->to;
+  ADC1->osq3 = col->osq3;
+  ADC1->osq2 = col->osq2;
+  ADC1->osq1 = (col->n - 1u) << 20;
+  SA_DMA->ctrl = SA_DMA_CTRL | 1u;
+  // The timer starts at what has gone by already (TMR2's clock = the CPU's)
+  TMR2->ctrl1 = 0;
+  TMR2->pr = settle - 1u;
+  const uint32_t gone = DWT->CYCCNT - at;
+  TMR2->cval = gone < settle - 2u ? gone : settle - 2u;
+  TMR2->ctrl1 = (1u << 3) | 1u; // one cycle, on
+}
+
+static inline void sa_chain_sample(uint8_t code) {
+  static const uint8_t spt[3] = {ADC_SAMPLETIME_28_5, ADC_SAMPLETIME_13_5,
+                                 ADC_SAMPLETIME_7_5};
+  ADC1->spt2 = spt[code] * 0x09249249u; // channels 0..9
+  ADC1->spt1 = spt[code] * 0x00249249u; // 10..17
+}
+
+void DMA1_Channel2_IRQHandler(void) {
+  sa_chain_t *const h = sa_ch;
+  const uint32_t now = DWT->CYCCNT;
+  const uint32_t sts = DMA1->sts;
+  DMA1->clr = SA_DMA_FLAGS;
+  if (!(sts & DMA1_FDT2_FLAG))
+    return;
+  if (now - h->at < h->settle) {
+    // Sooner than the timer allows: a flag that will not clear. It must not
+    // eat the CPU; the watchdog in analog_task sees the rest.
+    sa_hw_chain_stop();
+    return;
+  }
+  const uint32_t c = h->cur;
+  sa_chain_kick(h, c + 1u < h->cols ? c + 1u : 0, h->settle);
+  h->cyc[c] = now;
+  h->seq[c]++;
+}
+
+void sa_hw_chain_stop(void) {
+  NVIC_DisableIRQ(DMA1_Channel2_IRQn);
+  if (!sa_ch_on)
+    return;
+  sa_ch_on = false;
+  TMR2->ctrl1 = 0;
+  SA_DMA->ctrl = 0;
+  // The ADC is set up afresh before a blocking conversion
+  sa_adc_ready = false;
+}
+
+SA_SMALL static void sa_chain_send(uint32_t c, uint32_t settle, uint8_t code) {
+  sa_chain_sample(code);
+  sa_chain_kick(sa_ch, c, settle);
+}
+
+SA_SMALL void sa_hw_chain_resume(void) {
+  DMA1->clr = SA_DMA_FLAGS;
+  NVIC_ClearPendingIRQ(DMA1_Channel2_IRQn);
+  sa_chain_send(0, sa_ch->settle, sa_ch->sample);
+  NVIC_EnableIRQ(DMA1_Channel2_IRQn);
+}
+
+SA_SMALL void sa_hw_chain_start(sa_chain_t *h) {
+  sa_adc_init(); // (stops a running chain; the ADC on a software trigger)
+  sa_adc_ready = false;
+  sa_ch = h;
+  crm_periph_clock_enable(CRM_DMA1_PERIPH_CLOCK, TRUE);
+  crm_periph_clock_enable(CRM_TMR2_PERIPH_CLOCK, TRUE);
+  ADC1->ctrl1_bit.sqen = TRUE;
+  adc_dma_mode_enable(ADC1, TRUE);
+  adc_ordinary_conversion_trigger_set(ADC1, ADC12_ORDINARY_TRIG_TMR2TRGOUT,
+                                      TRUE);
+  dmamux_enable(DMA1, TRUE);
+  DMA1MUX_CHANNEL2->muxctrl = DMAMUX_DMAREQ_ID_ADC1;
+  SA_DMA->paddr = (uint32_t)&ADC1->odt;
+  TMR2->div = 0;
+  TMR2->ctrl2 = 2u << 4; // TRGOUT = overflow
+  // Before USB, whose interrupt runs for several microseconds
+  NVIC_SetPriority(OTGHS_IRQn, 1);
+  NVIC_SetPriority(DMA1_Channel2_IRQn, 0);
+  // The select pins move without sa_hw_pin_write from here on
+  sa_pin_epoch++;
+  sa_ch_on = true;
+  sa_hw_chain_resume();
+}
+
+// The address being read is in (up to 200 us + the longest settle)
+SA_SMALL static bool sa_chain_wait(void) {
+  const uint32_t from = DWT->CYCCNT;
+  while (!(DMA1->sts & DMA1_FDT2_FLAG))
+    if (DWT->CYCCNT - from > 300u * SA_HW_CYCLES_PER_US)
+      return false;
+  DMA1->clr = SA_DMA_FLAGS;
+  return true;
+}
+
+SA_SMALL void sa_hw_chain_pause(void) {
+  NVIC_DisableIRQ(DMA1_Channel2_IRQn);
+  sa_chain_wait();
+}
+
+SA_SMALL bool sa_hw_chain_shot(uint32_t c, uint32_t settle_us, uint8_t sample) {
+  sa_chain_send(c, settle_us * SA_HW_CYCLES_PER_US, sample);
+  return sa_chain_wait();
+}
+#endif
 
 extern const uint8_t _sa_page[];
 // The SOULWIRE page, right after the wiring block page (linker script)

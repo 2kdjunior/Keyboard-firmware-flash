@@ -304,7 +304,8 @@ speak this.
 - INFO (0xD8): out[40] the USB link (1 full speed, 2 high speed; 0 on older builds: no
   rate choice), out[41] the polling rate in effect in thousands a second (1, 2, 4, 8),
   out[42..43] key reads a second over the last second (u16 LE: main loop passes, each
-  reads every key once). Kept apart from the finder's bytes (out[29..39] stay 0).
+  reads every key once; while the scan runs by itself, "Settle self-test" below, the
+  true scan rate). Kept apart from the finder's bytes (out[30..39] stay 0).
 - The rate is in libhmk's options (09 get / 0A set, 16 bits LE): bit 2
   `high_polling_rate_enabled`, bits 12..13 `poll_slower`. On a high-speed link the HID
   endpoints' bInterval is 1 + poll_slower with the bit on (8000 / 4000 / 2000 / 1000 Hz),
@@ -314,6 +315,39 @@ speak this.
   keyboard leaves USB 30 ms later and comes back 100 ms after that (soft disconnect, no
   restart, nothing counts as a failed start), so the PC reads the new descriptors. The
   program waits for it to go and connects again (`app/polling.mjs`).
+
+## Soul AT32: settle self-test and playing settle (SCAN 20-21, `soul-at32-ml2` only)
+
+INFO (0xD8) out[29] = 1: the build scans by itself ("The chain", `src/soul_at32.c`: timer,
+ADC sequence, DMA, interrupt) and has these two ops. Elsewhere they are refused (0xFF).
+
+| ID | op | in | out |
+| --- | --- | --- | --- |
+| DE | 20 self-test | [2] 0 start afresh, 1 test one select address (about 2.5 ms, no key is read meanwhile), 2 only the result; [4] with 0: sample time of the readings under test (0 = 28.5 ADC cycles, 1 = 13.5, 2 = 7.5) | [1] reason, then the result as below |
+| DE | 21 playing settle | [2] 0 read, 1 set: [3] us (6..60; 0 = the default again), [4] sample time code | [1] reason, then the result |
+
+- Reasons, op 20: 0 ok, 1 the scan does not run by itself now (no wiring, or the old
+  walk), 2 the ADC did not answer. Op 21: 0 ok, 1 as before, 2 out of range, 3 shorter
+  than proved, 4 not saved. The default can be set at any time.
+- Result: [2] the shortest time proved, us (0 = none) [3] ADC inputs with enough readings
+  [4] inputs in use [5] sample time code tested [6..7] largest step seen between two
+  addresses (counts, u16) [8] settle in use, us [9] sample time code in use [10] the
+  saved byte (bits 0..5 us, bits 6..7 sample time; 0 = default) [11] failed starts of the
+  chain (3 = it stays on the old walk until the next power-up) [16..47] for 4, 6, 8, 10,
+  12, 16, 20 and 60 us after the select change: worst input's error, mean of all inputs'
+  (u16 each, 1/16 count). 60 us is only the noise. With reason 1 only [10] and [11] count.
+- The test reads each key of an address long (60 us), at the time under test, and long
+  again, each time coming from the address before it (read long as well). A reading counts
+  only if the two long ones agree within 12 counts and the same input stood at least 200
+  counts away on the address before: **somebody must hold keys down**, at least one on
+  each ADC input, still, for about a second. The error is what is left of the address
+  before (its mean; noise averages out).
+- Proved = from this time on no input is more than 3 counts off, each with 48 readings or
+  more. A settle under 20 us, or a shorter sample time, is taken only when it is at least
+  the proved time + a quarter + 1 us (8 proved: 11), tested with that sample time.
+- The setting is one byte of the settings (`scan_settle`, version 5, taken from the
+  reserved bytes): it stays over a power cycle, and goes back to 0 with a settings reset
+  or a new wiring.
 
 ## Soul AT32: lighting (SCAN 13-19)
 

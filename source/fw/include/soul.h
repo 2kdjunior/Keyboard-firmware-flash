@@ -64,8 +64,11 @@ typedef struct __attribute__((packed)) {
   // default, = off everywhere); floor_units 0 = SOUL_TRIAL_FLOOR
   uint8_t floor_on;
   uint8_t floor_units;
+  // Select settle the keyboard proved for itself (Soul AT32 for MadLions V2,
+  // SCAN op 21): bits 0-5 microseconds, bits 6-7 ADC sample time; 0 = default
+  uint8_t scan_settle;
   // Kept 0 for later versions
-  uint8_t reserved5[21];
+  uint8_t reserved5[20];
 } soul_settings_t;
 
 _Static_assert(SOUL_NUM_KEYS == NUM_KEYS, "soul_core.h SOUL_NUM_KEYS");
