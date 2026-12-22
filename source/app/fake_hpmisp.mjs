@@ -111,7 +111,7 @@ export function fakeHpmIsp({ productId = 5, flash = null, group = 2, readRefused
 
   const dev = {
     vendorId: 0x34b7, productId, productName: "HPMicro ISP", opened: false, log, mem, ilm,
-    collections: [{ usagePage: 0xff00, outputReports: [{ reportId: 1, items: [{ reportSize: 8, reportCount: 515 }] }], inputReports: [{ reportId: 2, items: [{ reportSize: 8, reportCount: 515 }] }] }],
+    collections: [{ usagePage: 0xff00, usage: 1, outputReports: [{ reportId: 1, items: [{ reportSize: 8, reportCount: 515 }] }], inputReports: [{ reportId: 2, items: [{ reportSize: 8, reportCount: 515 }] }] }],
     async open() { this.opened = true; },
     async close() { this.opened = false; },
     addEventListener(t, f) { if (t === "inputreport") listeners.push(f); },

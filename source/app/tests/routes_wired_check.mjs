@@ -3,7 +3,8 @@
 // and no research-only route (Soul CH32V, Soul HPM, Soul M480, SparkLink,
 // Nations, YiChip, WCH CH58x) is offered as an install. Only the Wooting
 // 60HE+ / 80HE, the Sonix MINI 60 HE PRO (V1.53) and (round 4) the SparkLink
-// XS117 AE64 Pro / SU75 Pro V1 are beta installs.
+// XS117 AE64 Pro / SU75 Pro V1 are beta installs. Round 5: the HPMicro and
+// Nuvoton M480 rows proven by the open-the-case tests are "opencase" (beta).
 // Run: node app/tests/routes_wired_check.mjs
 import { OTHER_BOARDS, KEYBOARDS, KNOWN_VIDS, STATUS_TEXT, identify } from "../devices.mjs";
 import { ROUTES, ROUTES_IDENTIFIED, pidList } from "../routes_identified.mjs";
@@ -12,12 +13,13 @@ import { NUVOTON_ROWS } from "../routes_nuvoton.mjs";
 import { SONIX_ROWS } from "../routes_sonix.mjs";
 import { ROUTES_ODDCHIPS } from "../routes_oddchips.mjs";
 import { RY_PLATFORMS } from "../ry_platforms.mjs";
+import { OPENCASE_IDS } from "../routes_opencase.mjs";
 import fs from "node:fs";
 
 let fails = 0, n = 0;
 const ok = (c, m) => { n++; if (!c) { console.log(`FAIL ${m}`); fails++; } };
 const hex = (v) => v.toString(16).toUpperCase().padStart(4, "0");
-const INSTALL = new Set(["ready", "family", "casefree", "recovery", "romdfu", "beta"]);
+const INSTALL = new Set(["ready", "family", "casefree", "recovery", "romdfu", "beta", "opencase"]);
 
 // 1. routes_identified (armids): every row with a USB ID is listed, with a status its route allows
 let wired = 0;
@@ -46,10 +48,27 @@ for (const r of WCH_ROUTES) for (const p of r.pids) {
   if (r.route === "wch-isp") ok(/Soul CH32V/.test(d.note) && /stock file/.test(d.note), `WCH ${r.name}: note names Soul CH32V and the stock file first`);
 }
 
-// 3. routes_nuvoton: wired as given (research)
+// 3. routes_nuvoton: wired, and (round 5) moved to the open-the-case box
 for (const r of NUVOTON_ROWS) for (const p of r.pids) {
   const d = identify(r.vid, p);
-  ok(d && d.status === r.status && d.status === "research" && !!d.updater === !!r.updater, `Nuvoton ${hex(r.vid)}:${hex(p)}: ${r.status}`);
+  ok(d && r.status === "research" && d.status === "opencase" && !!d.updater === !!r.updater, `Nuvoton ${hex(r.vid)}:${hex(p)}: opencase (route file still says research)`);
+}
+
+// 3b. Round 5: "opencase" only on the rows the open-the-case tests prove, each
+// note says beta and untested, and no WCH CH32V row is moved (no whole-chip stock)
+{
+  const want = [...OPENCASE_IDS.hpm, ...OPENCASE_IDS.m480].sort();
+  const have = [];
+  for (const b of [...KEYBOARDS, ...OTHER_BOARDS]) if (b.status === "opencase") for (const p of b.pids || [b.pid]) have.push(`${hex(b.vid)}:${hex(p)}`);
+  ok(have.sort().join() === want.join(), `opencase rows are exactly ${want.join(", ")} (${have.join(", ")})`);
+  ok(OPENCASE_IDS.ch32v.length === 0 && WCH_ROUTES.every((r) => r.pids.every((p) => identify(r.vid, p).status !== "opencase")), "no WCH CH32V row is opencase");
+  for (const k of want) {
+    const [v, p] = k.split(":").map((x) => parseInt(x, 16));
+    const d = identify(v, p);
+    ok(/open-the-case box/.test(d.note) && /not yet run on a real keyboard/.test(d.note) && /lock/.test(d.note), `${k} ${d.name}: note names the box, says untested, refuses a locked chip`);
+    ok(OPENCASE_IDS.hpm.includes(k) ? /HPM|HPMicro/.test(d.chip) : /Nuvoton|M48/.test(d.chip), `${k}: chip fits its route`);
+  }
+  ok(/open the case once/i.test(STATUS_TEXT.opencase) && /not yet run/.test(STATUS_TEXT.opencase), "the opencase status text says open the case once, not yet run");
 }
 
 // 4. routes_sonix: wired as given; only the MINI 60 HE PRO is beta

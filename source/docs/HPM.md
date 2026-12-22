@@ -1,7 +1,31 @@
 # Soul HPM: HPMicro HPM5300 keyboards (MelGeek and others)
 
-**Status: research. Built and checked in the emulator and in host tests.
-Untested on hardware. The app does not offer it on screen.**
+**Status: beta (round 5). Built and checked in the emulator and in host tests.
+Not yet run on a real keyboard. It is on screen in the open-the-case box on
+the Home page (`app/opencaseui.mjs`).**
+
+## How to install (beta, open the case once)
+
+1. Unplug the keyboard and open the case.
+2. Find the HPMicro chip and its two BOOT pins (on the HPM5300: PA02 and
+   PA03). Boards often bring them out to pads marked BOOT, B0 / B1 or BT.
+3. Pull PA03 (BOOT1) to 3.3 V through a resistor of about 1 to 10 kΩ, keep
+   PA02 low, and plug in. The chip shows up as HPMicro recovery mode
+   (USB 34B7:0005).
+4. In Soul HE, Home page, "HPMicro HPM5300 keyboards" box: press **Find the
+   chip in recovery mode**.
+5. Press **Save the whole chip**. It reads all 1 MB twice; both must match.
+   It stops if the chip is locked, signed, encrypted, or reads blank. Keep
+   the file it saves.
+6. Press **Install Soul HPM**. It first checks, in one blank part of the
+   flash, that the chip erases before it writes. Then it writes Soul, reads
+   everything back, and restarts. The key finder opens.
+
+The way back: the same recovery mode, then **Put the saved copy back**
+(from this session, the kept copy, or the saved file).
+
+If you can't find the pins: send a sharp photo of the whole board (both
+sides, chip markings readable) first. Don't guess with a wire.
 
 ## Which keyboards
 
@@ -12,9 +36,10 @@ closely. The others most likely use the same chip:
 
 | Keyboard | USB ID | No case opening? | Open the case once? |
 |---|---|---|---|
-| MelGeek MADE68 Pro | 0416:0110 | No | Maybe (research) |
-| MelGeek MADE68 Air | 0416:0114 | No | Maybe (research) |
-| MelGeek Real67 | 0416:0112 | No | Maybe (research) |
+| MelGeek MADE68 Pro | 0416:0110 | No | Yes, beta (if not locked) |
+| MelGeek MADE68 Air | 0416:0114 | No | Yes, beta (if not locked) |
+| MelGeek Real67 | 0416:0112 | No | Yes, beta (if not locked) |
+| WLMOUSE Ying75, Chilkey Slice75 HE (SparkLink XS117) | 36A7:F887, 1CA3:0701 | Later (older SparkLink loader) | Yes, beta (if not locked) |
 | MelGeek Mojo, CYBER, Pixel HE and others | various 0416:xxxx | No | Maybe, if the chip is the same |
 | ATK BITYUAN | - | No | Out of scope: it has several chips |
 
@@ -75,8 +100,12 @@ Why "signed stock = stop" is safe: if the stock program is not signed and
 the keyboard starts, the chip is not enforcing secure boot. If it is signed,
 we cannot know, so we stop.
 
-The install refuses unless it is called with `research: true`. Nothing on
-screen calls it.
+The install refuses unless it is called with `beta: true` (or `research:
+true`). Only the open-the-case box calls it, after its own checks
+(`app/opencase.mjs`): whole chip read twice, stock checked, and a one-sector
+erase-before-write test in a blank part of the flash (at or above 256 KB).
+If that test fails, nothing else is written; the test sector may be left
+holding a pattern, which is a blank area the stock firmware does not use.
 
 ## The firmware (fw/keyboards/soul-hpm)
 
@@ -108,6 +137,10 @@ screen calls it.
   - that the OTP is never touched.
 - `node app/tests/hpmisp_check.mjs` passes 58 of 58 checks, against a pretend
   ROM. It covers back-up, install, verify and restore, plus every refusal.
+- Round 5: `node app/tests/opencase_hpm_check.mjs` (31 checks) and the
+  page test `app/tests/opencase_hpm_ui.cjs` (11 checks): save twice, install,
+  hand-over to the key finder, way back from the session copy, the kept copy
+  and a file, a locked / signed / blank chip, a ROM that does not erase.
 - The Soul AT32 builds are unchanged, and their host tests still pass.
 
 ## Not known yet (needed before anyone tries it)
@@ -117,7 +150,8 @@ screen calls it.
 - Whether MelGeek turned on secure boot or blocked flash reads. Steps 2 and 3
   above find this out safely.
 - Whether the ROM erases flash before writing. We think it does, because
-  hpm_isp has no erase command. The read-back catches it if not.
+  hpm_isp has no erase command. The box now tests it on one blank sector
+  before writing Soul, and the read-back catches it too.
 - The pin map is a guess: which ADC channel is on which pad, and the pull
   resistor setting.
 - MelGeek may have changed the recovery-mode USB ID in OTP. The program then

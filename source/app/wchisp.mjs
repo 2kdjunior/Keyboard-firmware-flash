@@ -254,7 +254,11 @@ export function checkImage(input, chip, { kind = "soul" } = {}) {
   if (!errors.length) {
     const s = startsLike(raw, chip);
     if (!s.ok) errors.push(s.text + ` The ${chip.name} needs ${chip.arch === "arm" ? "an Arm" : "a RISC-V"} program.`);
-    linkOffset = guessLinkOffset(raw, chip);
+    // A Soul CH32V build says where it is linked in its own info block (0x1A0,
+    // "SOULCH32", app_origin): its vector table holds jump instructions, not
+    // addresses, so the heuristic below would misread it (round 5)
+    const soulInfo = raw.length >= 0x1c0 && new TextDecoder("latin1").decode(raw.subarray(0x1a0, 0x1a8)) === "SOULCH32" ? le32(raw, 0x1a0 + 12) : null;
+    linkOffset = soulInfo != null ? soulInfo : guessLinkOffset(raw, chip);
     if (linkOffset != null && linkOffset >= 0x800)
       errors.push(`It looks like a program that sits behind the maker's own bootloader (its code starts near 0x${hex(linkOffset, 4)}), not a copy of the whole chip. WCH's loader writes from address 0, so it would leave the keyboard without its bootloader.${kind === "stock" ? " The way back needs the whole-chip file for this keyboard." : ""}`);
     if (linkOffset == null) warnings.push("Could not tell where the program is linked; make sure this is a whole-chip file (from address 0).");
@@ -267,10 +271,12 @@ export function checkImage(input, chip, { kind = "soul" } = {}) {
   return { ok: errors.length === 0, errors, warnings, bytes, size: raw.length, linkOffset, soul };
 }
 
-// Every packet of a write, in order, each passing guardPacket
-export function plan(bytes, key, chip, { pad = () => 0 } = {}) {
+// Every packet of a write, in order, each passing guardPacket. eraseBytes:
+// erase at least this much from address 0 (round 5: Soul CH32V clears its own
+// settings pages up to 0x30000 too, so no stale data is left there)
+export function plan(bytes, key, chip, { pad = () => 0, eraseBytes = 0 } = {}) {
   const flash = chip.kb * 1024;
-  const sectors = Math.min(Math.max(Math.floor(bytes.length / SECTOR) + 1, MIN_SECTORS), flash / SECTOR);
+  const sectors = Math.min(Math.max(Math.floor(bytes.length / SECTOR) + 1, Math.ceil(eraseBytes / SECTOR), MIN_SECTORS), flash / SECTOR);
   const erase = packets.erase(sectors);
   const prog = [], ver = [];
   for (let a = 0; a < bytes.length; a += CHUNK) {
@@ -329,9 +335,9 @@ export class WchIsp {
   }
 
   // Erase, write, check, restart. bytes: a checked image (padded).
-  async write(bytes, { progress = () => {}, label = "" } = {}) {
+  async write(bytes, { progress = () => {}, label = "", eraseBytes = 0 } = {}) {
     const key = await this.unlock();
-    const pk = plan(bytes, key, this.chip, { pad: () => (Math.random() * 256) | 0 });
+    const pk = plan(bytes, key, this.chip, { pad: () => (Math.random() * 256) | 0, eraseBytes });
     progress(0, `Erasing ${pk.sectors} KB`);
     const e = await this.req(pk.erase, TIMEOUT.erase);
     if (!e.ok) throw new Error("WCH's loader would not erase the flash. Nothing was written; the keyboard is still in the loader.");

@@ -2,6 +2,9 @@
 
 **Status: built and checked in the emulator and with PC tests. Never run on a real keyboard.**
 Nothing here has been tried on hardware. Read "What is not tested" before anyone uses it.
+Round 5: the install is on screen as a beta, in the open-the-case box on the Home page
+(`app/opencaseui.mjs`). It only goes ahead with a whole-chip stock file, so no keyboard in the
+table below is marked as offered yet (their makers' files are app-only).
 
 Soul CH32V is Soul HE for keyboards built on WCH's CH32V303, CH32V305 and CH32V307 chips.
 These are RISC-V chips. Inside, they are laid out like an STM32F105/107: same kind of pins,
@@ -55,6 +58,33 @@ The key finder does not warn about this yet (see "Still owed").
 **Soul never changes the option bytes.** If the chip is set to less RAM than the build needs,
 the firmware stops at power-up, before it touches anything. The keyboard then shows nothing on
 USB. The ROM ISP (BOOT0) still works, so the stock file can go back on.
+
+## How to install (beta, open the case once)
+
+You need: the keyboard, a small wire or tweezers, and the **maker's whole-chip stock file** for
+this exact keyboard. Soul HE erases nothing without it, because this loader can't read the chip back.
+
+1. Unplug the keyboard and open the case.
+2. Find the chip (WCH, marked CH32V303 / 305 / 307). Find its **BOOT0** pin. Boards often bring it
+   out to a pad or a two-pad spot marked BOOT, B0 or BT. Next to it you need a 3.3 V point
+   (a pad marked 3V3 or VCC, or the chip's own 3.3 V pin).
+3. Hold BOOT0 to 3.3 V while you plug the keyboard in. Let go after a second.
+4. In Soul HE, Home page, "WCH CH32V keyboards" box: press **Find the chip in its loader**.
+   The box reads the chip's ID and settings (read only), and stops if the chip is locked.
+5. Press **Load the stock file** and pick the whole-chip file. The file must match the chip (size, and not a Soul file).
+   Soul HE keeps it and saves a copy to your disk.
+6. Press **Install Soul CH32V**. Soul HE picks the build that fits the chip's RAM (96 KB or more: 110 keys;
+   64 KB: 88 keys; 32 KB: refused), writes it, checks every byte, and restarts the keyboard.
+7. The key finder opens and learns the wiring.
+
+The way back: BOOT0 again, then **Put the stock firmware back** in the same box.
+
+If you can't find the pad: send a sharp photo of the whole board (both sides, chip markings
+readable) before you try anything. Don't guess with a wire on a pad you are not sure of.
+
+Round 5 fix: `app/wchisp.mjs` used to guess where an image is linked from its vector table. Soul
+CH32V's vector table holds jump instructions, so the guess said "linked at 0x12800" and refused
+real Soul builds. It now reads the place from Soul's own info block at 0x1A0.
 
 ## The way in: the chip's own ROM ISP (open the case)
 

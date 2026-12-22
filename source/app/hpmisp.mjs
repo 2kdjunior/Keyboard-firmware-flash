@@ -3,9 +3,11 @@
 // low) the chip's ROM starts as a USB HID device, VID 0x34B7, PID = chip
 // family (HPM5300 = 5), and lets a PC read and write its memories.
 //
-// RESEARCH ONLY. Nothing here has run on a real keyboard. The Soul HE app
-// does not offer it on screen (HPM_ROUTE.uiExposed is false) and
-// installSoul() refuses unless it is called with { research: true }.
+// BETA (round 5). Nothing here has run on a real keyboard. The Soul HE app
+// offers it in the "open the case once" box (app/opencaseui.mjs), which
+// first saves the whole chip twice and checks that the ROM erases before it
+// writes (app/opencase.mjs). installSoul() refuses unless it is called with
+// { beta: true } (that box) or { research: true } (tests).
 //
 // Protocol: from the hpm_isp crate 0.5.0 (MIT, tfx2001, crates.io), which
 // talks to the same ROM. Only three of its commands are ever sent here:
@@ -31,7 +33,7 @@ export const HPM_VID = 0x34b7;
 export const HPM_FAMILY = { 1: "HPM6700/6400", 2: "HPM6300", 3: "HPM6200", 4: "HPM6800", 5: "HPM5300", 6: "HPM6E00" };
 export const HPM5300_PID = 5;
 export const HPM_FILTERS = [{ vendorId: HPM_VID, productId: HPM5300_PID }];
-export const HPM_ROUTE = { research: true, uiExposed: false, chip: "HPM5300", flashSize: 1 << 20 };
+export const HPM_ROUTE = { research: false, beta: true, uiExposed: true, chip: "HPM5300", flashSize: 1 << 20 };
 
 export const MEM = Object.freeze({ ILM: 0x0, XPI0: 0x10000 });
 const MEM_BASE = { [MEM.ILM]: 0x0, [MEM.XPI0]: 0x80000000 };
@@ -335,8 +337,8 @@ async function verify(isp, want, what) {
 
 // Put Soul HE on. Needs the backup made by backupStock() from this same
 // chip in this session; checks it again; writes; reads all back.
-export async function installSoul(isp, soulBin, backup, { research = false, onProgress, log = () => {} } = {}) {
-  if (!research) throw new Refused("The HPMicro route is research only and is not offered yet.");
+export async function installSoul(isp, soulBin, backup, { research = false, beta = false, onProgress, log = () => {} } = {}) {
+  if (!research && !beta) throw new Refused("The HPMicro route only runs from the open-the-case box (beta), after its checks.");
   if (!backup?.flash || backup.flash.length !== FLASH_SIZE) throw new Refused("No copy of the stock firmware: make one first.");
   if (!backup.ok) throw new Refused(backup.refuse.join(" "));
   const again = await isp.readMemory(MEM.XPI0, 0, 64 * 1024);
