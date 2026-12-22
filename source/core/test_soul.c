@@ -268,6 +268,35 @@ static void test_wobble_learned(void) {
   CHECK(s.strokes == 0, "no strokes from resting (%u)", s.strokes);
 }
 
+static void test_pair_retaps(void) {
+  kp_init(&kp);
+  kp_set_pair(&kp, 0, 0, 1);
+  kp_set_pair(&kp, 1, 0, 2);
+  kp_start(&kp, UINT32_MAX - 10000u);
+  kp_logical(&kp, 0, true, false, UINT32_MAX - 5000u);
+  kp_logical(&kp, 0, false, false, 0); // valid release at wrap
+  kp_logical(&kp, 1, true, false, 10000);
+  kp_logical(&kp, 1, false, false, 20000);
+  kp_logical(&kp, 1, true, false, 30000);
+  kp_logical(&kp, 2, true, false, 40000);
+  CHECK(kp.pairs[0].changes == 1 && kp.pairs[0].sum_gap_ms == 10,
+        "same-side retap must not reuse a gap");
+  CHECK(kp.pairs[1].changes == 1 && kp.pairs[1].sum_gap_ms == 40,
+        "shared key release belongs to both pairs");
+  kp_logical(&kp, 0, true, false, 50000);
+  kp_logical(&kp, 1, false, false, 60000);
+  kp_logical(&kp, 0, false, false, 70000);
+  kp_logical(&kp, 0, true, false, 80000);
+  CHECK(kp.pairs[0].changes == 2 && kp.pairs[0].overlaps == 1,
+        "a retap after an overlap is not a third change");
+  kp_logical(&kp, 0, false, false, 90000);
+  kp_logical(&kp, 1, true, false, 340000);
+  CHECK(kp.pairs[0].changes == 2, "250 ms gap excluded");
+  kp_start(&kp, 350000);
+  kp_logical(&kp, 1, true, false, 351000);
+  CHECK(kp.pairs[0].changes == 0, "key zero is not a pending release");
+}
+
 static void test_pairs(void) {
   kp_init(&kp);
   kp_set_pair(&kp, 0, 1, 2); // A=1, D=2
@@ -3793,6 +3822,7 @@ int main(void) {
   test_wobble_learned();
   test_pairs();
   test_pair_last_change();
+  test_pair_retaps();
   test_stopped_records_nothing();
   test_ultra_click();
   test_single_spike_does_not_fire();

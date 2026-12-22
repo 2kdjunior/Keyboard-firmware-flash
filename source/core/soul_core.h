@@ -685,6 +685,7 @@ typedef struct {
   uint32_t sum_gap_ms;
   uint8_t pending; // key pressed while its partner was still down, 255 = none
   uint8_t last_to; // the key that change went to, 255 = none yet
+  uint8_t gap_from; // last release into neutral, consumed by the next press
 } kp_pair_t;
 
 _Static_assert(sizeof(kp_pair_t) == 20, "kp_pair_t keeps its size (no RAM)");

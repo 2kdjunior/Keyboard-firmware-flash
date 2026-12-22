@@ -3271,7 +3271,7 @@ async function start(transport, isPretend, device = null) {
   pairData = await kb.pairs(); drawPairs();
   await kpInfo();
   // Soul's own version, the same one the sidebar shows (the firmware reports libhmk's)
-  const soulVer = info.v212 ? "2.12" : info.v211 ? "2.11" : info.v210 ? "2.10" : info.v209 ? "2.09" : v208 ? "2.08" : v207 ? "2.07" : gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older";
+  const soulVer = info.v213 ? "2.13" : info.v212 ? "2.12" : info.v211 ? "2.11" : info.v210 ? "2.10" : info.v209 ? "2.09" : v208 ? "2.08" : v207 ? "2.07" : gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older";
   await readSoulUpdate(info, soulVer); showUpdate();
   // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
   $("facts").innerHTML = [[soulVer, "Soul firmware"], [`${(travelUm / 1000).toFixed(1)} mm`, "Key travel"], ["0.10 mm", "Ultra Click point"],

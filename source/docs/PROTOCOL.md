@@ -448,3 +448,19 @@ else holds high reads 1 both times.
 - Settings: on these builds the lighting settings sit after Soul's own settings in the
   store (same store version), filled with defaults (Rainbow Pinwheels, brightness 210) the
   first time.
+
+### Key Print direction changes (C7)
+
+A release into neutral opens one gap for that pair. The next press on either
+side consumes it. Only the opposite side within 250 ms counts as a change.
+Tapping that side again no longer reuses the original release. Pair slots
+track this independently even when they share a key. The report layout and
+saved settings are unchanged. Existing recordings cannot be corrected.
+
+Host regression from source/core, with no keyboard attached
+
+    cc -Os -I. bench/pair_replay.c soul_core.c -o /tmp/pairs && /tmp/pairs
+
+For 1,000 groups of A followed by four D taps, a7b5148 counted 4,000
+changes and 280,000 total gap ms. The corrected result is 1,000 and 10,000.
+This validates the counters, with no claim of reduced input latency.

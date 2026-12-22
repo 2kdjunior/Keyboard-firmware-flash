@@ -837,8 +837,8 @@ void kp_init(key_print_t *kp) {
   memset(kp, 0, sizeof(*kp));
   for (uint8_t i = 0; i < SOUL_NUM_PAIRS; i++) {
     kp->pairs[i].a = kp->pairs[i].b = 255;
-    kp->pairs[i].pending = 255;
     kp->pairs[i].last_to = 255;
+    kp->pairs[i].pending = kp->pairs[i].gap_from = 255;
   }
 }
 
@@ -937,8 +937,8 @@ void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b) {
   memset(&kp->pairs[slot], 0, sizeof(kp->pairs[slot]));
   kp->pairs[slot].a = a;
   kp->pairs[slot].b = b;
-  kp->pairs[slot].pending = 255;
   kp->pairs[slot].last_to = 255;
+  kp->pairs[slot].pending = kp->pairs[slot].gap_from = 255;
 }
 
 void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us) {
@@ -1028,7 +1028,7 @@ static void kp_pair_event(key_print_t *kp, kp_pair_t *p, uint8_t key,
     if (kp->down[other]) {
       // Pressed the new direction before letting go of the old one
       p->pending = key;
-    } else if (kp->release_us[other] &&
+    } else if (p->gap_from == other &&
                now_us - kp->release_us[other] < KP_PAIR_WINDOW_US) {
       const uint32_t gap_ms = (now_us - kp->release_us[other]) / 1000u;
       p->changes++;
@@ -1036,7 +1036,12 @@ static void kp_pair_event(key_print_t *kp, kp_pair_t *p, uint8_t key,
       p->last_ms = (int16_t)gap_ms; // under the 250 ms window
       p->last_to = key;
     }
+    // A neutral interval belongs to this pair alone. Other pairs may
+    // still need the same release timestamp.
+    p->gap_from = 255;
   } else {
+    if (!kp->down[other])
+      p->gap_from = key;
     if (p->pending == other) {
       // The old direction was let go while the new one was already down
       const uint32_t both_ms = (now_us - kp->press_us[other]) / 1000u;
