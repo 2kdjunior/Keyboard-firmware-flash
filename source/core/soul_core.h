@@ -230,14 +230,15 @@ typedef struct {
   uint16_t adc;
   uint16_t ext_adc;
   uint8_t rt_guard;
-  // Release-rebound guard (2.10)
-  soul_rebound_t rebound;
-  // Echo Guard (2.11): the caller sets the least travel a first press needs
+  // Echo Guard (2.11), in the padding after rt_guard so the struct
+  // does not grow (RAM on the 64 KB Keychron builds): the caller sets the least travel a first press needs
   // this step (0 = none, soul_echo_need). Only the first press of a stroke
   // waits for it; let-go and Rapid Trigger re-presses never do.
   uint8_t echo_min;
   // This step the key would have pressed but Echo Guard held it back
   bool echo_held;
+  // Release-rebound guard (2.10)
+  soul_rebound_t rebound;
 } intent_state_t;
 
 // After a let-go the key is ready for a fresh press (idle) once it is back
