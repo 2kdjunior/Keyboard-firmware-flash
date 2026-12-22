@@ -6,7 +6,7 @@
 export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
 
 export const CMD = {
-  FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4,
+  FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4, ANALOG_INFO: 5,
   GET_PROFILE: 8, GET_OPTIONS: 9, SET_OPTIONS: 10, RESET_PROFILE: 11, GET_SERIAL: 14,
   GET_KEYMAP: 128, SET_KEYMAP: 129, GET_ACTUATION_MAP: 130, SET_ACTUATION_MAP: 131,
   GET_ADVANCED_KEYS: 132, SET_ADVANCED_KEYS: 133,
@@ -261,6 +261,20 @@ export class Keyboard {
     return all;
   }
   async resetKeyStats() { await this.cmd(CMD.KEY_STATS, 1); }
+
+  // libhmk ANALOG_INFO (command 5, every Soul build): each key's filtered
+  // ADC reading now and its travel 0-255, 21 keys a reply. Reads only.
+  async analogInfo() {
+    const all = [];
+    for (let off = 0; off < this.n; off += 21) {
+      const r = await this.cmd(CMD.ANALOG_INFO, off);
+      for (let i = 0; i < Math.min(21, this.n - off); i++) {
+        const b = 1 + i * 3;
+        all.push({ adc: r[b] | (r[b + 1] << 8), distance: r[b + 2] });
+      }
+    }
+    return all;
+  }
 
   // Multi-tap: up to 4 x {key, count, gapMs}
   async multiTap(profile) {
