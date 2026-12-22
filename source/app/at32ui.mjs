@@ -3,7 +3,8 @@
 //
 // ctx: { $, status(text, kind), desktop, flashShow(on, title, frac, text),
 //        setBusy(on), connectSoul(), sleepMs(ms), onLights(),
-//        keyboard() -> { id, name } of the Soul keyboard connected, or null }
+//        keyboard() -> { id, name } of the Soul keyboard connected, or null,
+//        link() -> the connection to that keyboard, or null }
 //
 // The whole-chip copy belongs to one keyboard: the copy saved in this
 // session goes to the Soul AT32 keyboard that comes up after the install
@@ -16,14 +17,20 @@ import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
 import { readyMapFor, readyLights } from "./at32maps.mjs";
 import { shapeKeys, SHAPE_IDS, shapeName, keyPos, withLiveFn } from "./at32layouts.mjs";
 import { FIRMWARE_AT32 } from "./devices.mjs";
+import { readFlash } from "./at32version.mjs";
 import {
   At32Lights, LightError, mapLights, buildLights, wiringPins, readWiring, lightsReport, lightingAvailable, decodeLight, LIGHT_OPS,
   buildChipLights, lightReason, STATE, ANSWERED, CHIP_VERSION, Q_LIGHTS,
 } from "./at32light.mjs";
 import { BOARD } from "./board.js";
 
+// Soul AT32 (recovery-mode build): its program ends here, and the key setup,
+// settings and lights follow (up to 128 KB). The same place since 1.5; before
+// that the key setup sat a little lower, inside what the program takes now.
+const PROGRAM_KB = 86, SETUP_AT = 0x08000000 + PROGRAM_KB * 1024;
 const STOCK_KEY = "soulhe-at32-stock";        // the newest whole-chip copy (base64)
 const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when, kb, kbName }
+const UPDATING_KEY = "soulhe-at32-updating";  // { id, name, setUp } while an update is not finished
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -39,6 +46,14 @@ export function createAt32UI(ctx) {
   // The whole-chip copy read in THIS session: Soul only goes on after one
   let session = null; // { bytes, size, kind, sha, name, kb, kbName }
   let dfuBusy = false;
+  // { id, name, setUp }: sent to recovery mode for a newer Soul AT32, not
+  // finished yet. Kept, so it can be finished after the program was closed
+  let updating = null;
+  try { updating = JSON.parse(localStorage.getItem(UPDATING_KEY) || "null"); } catch { /* unreadable */ }
+  function setUpdating(v) {
+    updating = v;
+    try { if (v) localStorage.setItem(UPDATING_KEY, JSON.stringify(v)); else localStorage.removeItem(UPDATING_KEY); } catch { /* full */ }
+  }
   let recoveryFrom = null; // { id, name }: the keyboard this program sent to recovery mode
 
   //--------------------------------------------------------------------
@@ -64,6 +79,7 @@ export function createAt32UI(ctx) {
 
   // A Soul AT32 keyboard connected: the copy saved in this session is its own
   function claimCopy(id, name) {
+    if (updating && (!updating.id || updating.id === id)) setUpdating(null);   // it runs Soul: nothing half done
     if (!session || session.kb) return;
     session.kb = id; session.kbName = name;
     try {
@@ -112,8 +128,21 @@ export function createAt32UI(ctx) {
       b.addEventListener("click", () => fn(dev).catch((e) => { dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false); status(e.message, "bad"); render(); }));
       row.appendChild(b);
     };
-    add("1. Save the whole chip", saveChip, !session);
-    add(`2. Install Soul AT32 ${FIRMWARE_AT32.version}`, installSoul, !!session, !!session);
+    if (updating) {
+      // Half written: its chip must not become the saved copy, and a full
+      // install would wipe its key setup
+      const name = updating.name || "the keyboard Soul was being updated on";
+      const st = div.querySelector(".st");
+      st.textContent = `The update of ${name} is not finished. Finish it here: its keys and settings are still on it.`;
+      div.querySelector("ol").remove();
+      add(`Finish the update to Soul AT32 ${FIRMWARE_AT32.version}`, async (d) => {
+        if (confirm(`Finish the update to Soul AT32 ${FIRMWARE_AT32.version}?\n\nOnly if this is ${name}. On another keyboard it would replace the firmware without a copy of it.`)) await finishUpdate(d);
+      }, true);
+      add("This is another keyboard", async () => { setUpdating(null); render(); });
+    } else {
+      add("1. Save the whole chip", saveChip, !session);
+      add(`2. Install Soul AT32 ${FIRMWARE_AT32.version}`, installSoul, !!session, !!session);
+    }
     add(saved || session ? "Put the saved copy back" : "Put a saved copy back…", putBack);
     if (saved || session) add("Put another copy back…", (d) => putBack(d, true));
     if (desktop?.installRecoveryDriver) add("Install the recovery driver", installDriver);
@@ -208,6 +237,52 @@ export function createAt32UI(ctx) {
     render();
   }
 
+  const bundled = async () => (desktop ? desktop.readBundled(FIRMWARE_AT32.file) : new Uint8Array(await (await fetch(FIRMWARE_AT32.file)).arrayBuffer()));
+
+  // A newer Soul AT32 on a keyboard that already runs it: Soul restarts in the
+  // chip's recovery mode by itself (no BOOT pad), and only the program part is
+  // written, so the key setup and settings after it stay.
+  async function update(kb) {
+    if ((await recoveryDevices()).length) throw new Error("Another keyboard is plugged in and in recovery mode. Unplug it first, so the update goes to the right keyboard. Nothing was changed.");
+    const fw = await bundled();
+    if (fw.length > PROGRAM_KB * 1024) throw new Error("This Soul AT32 file is too big to go on by itself. Nothing was changed.");
+    const setUp = lastInfo?.state === 1;
+    if (setUp && new TextDecoder().decode(await readFlash(kb, SETUP_AT, 8)) !== "SOULAT32"
+      && !confirm(`This keyboard's Soul AT32 is very old and keeps its key setup in another place, so the keys have to be set up again after the update.\n\nUpdate to ${FIRMWARE_AT32.version} anyway?`)) return;
+    setUpdating({ ...(ctx.keyboard?.() || {}), setUp });
+    recoveryFrom = ctx.keyboard?.() || null;
+    ctx.flashShow(true, `Updating to Soul AT32 ${FIRMWARE_AT32.version}`, 0, "Restarting the keyboard in recovery mode");
+    try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
+    let dev = null;
+    for (let t = 0; t < 15000 && !dev; t += 250) { await ctx.sleepMs(250); [dev] = await recoveryDevices(); }
+    if (!dev) setUpdating(null);
+    if (!dev) throw new Error("The keyboard did not show up in recovery mode, so nothing was written. Unplug it and plug it back in: Soul starts again as before.");
+    try { await finishUpdate(dev); } finally { dfuBusy = false; }
+  }
+  async function finishUpdate(dev) {
+    const title = `Updating to Soul AT32 ${FIRMWARE_AT32.version}`, { setUp } = updating;
+    dfuBusy = true; ctx.setBusy(true);
+    const fw = await bundled();
+    const dfu = await openDfu(dev);
+    const image = new Uint8Array(PROGRAM_KB * 1024).fill(0xff);
+    image.set(fw);
+    await dfu.write(0x08000000, image, (f) => ctx.flashShow(true, title, f * 0.8, `Writing ${Math.round(f * 100)}%`));
+    const back = await dfu.read(0x08000000, image.length, (f) => ctx.flashShow(true, title, 0.8 + f * 0.2, `Checking ${Math.round(f * 100)}%`));
+    if (!same(back, image)) throw new Error("The chip does not hold what was written. Leave the keyboard plugged in and press Finish the update to try again.");
+    ctx.flashShow(true, title, 1, "Starting Soul");
+    await dfu.leave();
+    setUpdating(null);
+    await ctx.sleepMs(1500);
+    ctx.flashShow(false);   // before it connects: that sets which buttons work
+    await ctx.connectSoul();
+    dfuBusy = false; ctx.setBusy(false);
+    const now = ctx.link?.(), kept = setUp && now && lastInfo?.state === 1;
+    if (!now) status(`Soul AT32 ${FIRMWARE_AT32.version} is written and checked. If the keyboard does not show up, unplug it and plug it back in.`, "ok");
+    else if (setUp && !kept) status(`Soul AT32 ${FIRMWARE_AT32.version} is on, but it could not use the old key setup: set the keys up again below.`, "bad");
+    else status(`Done: Soul AT32 ${FIRMWARE_AT32.version} is on the keyboard.${kept ? " Your keys and settings stayed on it." : ""}`, "ok");
+    render();
+  }
+
   async function putBack(dev, pick = false) {
     let copy = !pick ? session || savedCopy() : null;
     if (copy) {
@@ -228,6 +303,7 @@ export function createAt32UI(ctx) {
     if (!confirm(`Put this copy back on the chip?\n\n${copy.name || "chosen file"}\n${what.text}\n\nEverything on the chip now is replaced.`)) return;
     dfuBusy = true; ctx.setBusy(true);
     await writeVerify(dfu, bytes, "Putting the saved copy back");
+    setUpdating(null);
     await dfu.leave();
     dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
     status("Done: the saved copy is back on the chip. Unplug the keyboard and plug it back in (without the BOOT pad).", "ok");
@@ -550,6 +626,7 @@ export function createAt32UI(ctx) {
   async function toRecovery(kb) {
     if (!confirm("Restart the keyboard in its chip's recovery mode?\n\nThere you can put the saved whole-chip copy back. The keyboard stops typing until something is installed again.")) return;
     recoveryFrom = ctx.keyboard?.() || null;
+    setUpdating(null);
     try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
     await ctx.sleepMs(2000);
     render();
@@ -623,7 +700,7 @@ export function createAt32UI(ctx) {
 
   function showChipLights(box) {
     const saved = lt.info.saved && lt.info.chip, able = canChip();
-    const what = !able ? `Soul can light this keyboard, but it needs a newer Soul AT32 on it (${CHIP_VERSION} or later). To put it on: press Restart in MadLions' update mode on this page, then Install Soul AT32 on the card that comes up. Its keys stay set up.`
+    const what = !able ? `Soul can light this keyboard, but it needs a newer Soul AT32 on it (${CHIP_VERSION} or later). To put it on: press Update on this page. Its keys stay set up.`
       : !saved ? "This keyboard's lights are off. Soul already knows where they all are, so there is nothing to find."
       : lt.info.state === STATE.UNUSED ? `The lights are saved on the keyboard, but they are not on: ${lightReason(lt.info.reason)}.`
       : `The lights are set up: ${lt.info.count} lights. Pick the effect and colour on the Lighting page.`;
@@ -843,7 +920,7 @@ export function createAt32UI(ctx) {
   }
 
   return {
-    render, onSoul, forget, toRecovery, boardFromAt32, claimCopy, get session() { return session; }, get info() { return lastInfo; },
+    render, onSoul, forget, toRecovery, update, boardFromAt32, claimCopy, get session() { return session; }, get info() { return lastInfo; },
     get lightsReady() { return lightsReady(); }, get lightsShown() { return !!lt; }, get lightsKnown() { return !!lt?.map; },
   };
 }

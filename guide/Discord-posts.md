@@ -56,7 +56,7 @@ Attach: images/01-keyboard-found.png, images/02-stock-saved-install.png, images/
 **Step 2.** Press **Save the stock firmware first**. Your keyboard's own firmware is saved in `Documents\Soul HE\stock-backup`. This file is your way back, so always do this first.
 
 **Step 3.** Press **Install Soul 68 HE 2.08**. The keyboard switches to update mode and the bar fills up in under a minute. **Don't unplug it.**
-Already on an older Soul? The button says **Reinstall Soul firmware 2.08**. Your settings stay.
+Already on an older Soul? Just press **Update now** on the bar at the top. Your settings stay.
 ```
 
 ---
