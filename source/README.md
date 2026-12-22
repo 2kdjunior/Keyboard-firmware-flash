@@ -31,6 +31,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/BYTECH.md` | research: Bytech "BY" boards (AULA HERO HE, FURYCUBE, RK68 HE), learning the update from one USB recording |
 | `docs/CH58X.md` | research: RongYuan RY6602 (WCH CH584) boards, Soul CH58x through RongYuan's own boot; checked in an emulator, untested on hardware |
 | `docs/ODD-CHIPS.md` | the keyboards Soul HE can't take yet (YiChip, RongYuan RY6602 = WCH CH584M, SteelSeries, UF2 boards) and why |
+| `docs/YICHIP.md` | research: RongYuan YiChip boards (about 60 Hall effect models): why Soul can't go on them yet, how their updater works, what is owed |
 | `docs/OTHER-BRANDS.md` | every other brand: chip, route and what the program says about it |
 | `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |
 | `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3) plus board `mad68he-limited` and the Soul hooks |

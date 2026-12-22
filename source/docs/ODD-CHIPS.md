@@ -56,6 +56,10 @@ The problems:
 **Verdict: no, for now.** If someone publishes USB documentation, or studies the stock
 USB driver clean-room, this becomes "later". The updater itself is not the blocker.
 
+**Round 5:** see `YICHIP.md`. The boot starts the app with no check at all (read from a
+public VGN A75 file), about 60 Hall effect models were found, and Soul HE now names and
+refuses every YiChip model number it knows.
+
 **What Soul HE can do now:** the firmware-file check names these files. It sees "ARM
 Cortex-M0, YiChip layout, flash 0x01000000" and says "keep this file safe". Before this
 round, such files came out as "not a layout this check knows".

@@ -352,7 +352,7 @@ export function ryVerdict(devId, { vid = RY_VID, stock = null } = {}) {
   if (!p) return { model: null, platform: null, casefree: false, importable: false, refuse: false, why: "This RongYuan model is not on the list this program has." };
   const model = m || { devId, brand: p.brand, name: p.name, cloud: false, sha256: null, bytes: 0 };
   const label = `${model.brand} ${model.name}`;
-  if (!p.at32) return { model, platform: p, casefree: false, importable: false, refuse: true, why: `The ${label} is built on ${p.chip}, not an Artery AT32 chip, so Soul can't go on it. Nothing will be sent to it.` };
+  if (!p.at32) return { model, platform: p, casefree: false, importable: false, refuse: true, why: `The ${label} is built on ${p.chip}, not an Artery AT32 chip, so Soul can't go on it. Nothing will be sent to it.${p.note ? ` ${p.note}` : ""}` };
   if (vid !== RY_VID) return { model, platform: p, casefree: false, importable: false, refuse: false, why: "Its USB ID is a newer RongYuan one, and the update mode behind it is not confirmed, so there is no install without opening the case, even with the maker's update file." };
   if (m?.cloud || stock) return { model, platform: p, casefree: true, importable: true, refuse: false, why: "" };
   return { model, platform: p, casefree: false, importable: true, refuse: false, why: `RongYuan's server has no stock firmware for the ${label}, so once Soul is on, there would be no way back without opening the case.` };
