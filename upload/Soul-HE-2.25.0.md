@@ -22,4 +22,4 @@ Checked with the firmware in an emulator and with pretend keyboards. Not tested 
 
 ## Files
 
-- `Soul-HE-2.25.0.exe` sha256: `@SHA@`
+- `Soul-HE-2.25.0.exe` sha256: `dfb89b6961e815652d81868ca9e6e427ee22f54fe11d56a45f8e0590fe9257c7`
