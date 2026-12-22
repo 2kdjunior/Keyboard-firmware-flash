@@ -1,4 +1,4 @@
-// Settings Cost: "fingers or settings?" (Key Print page, next to the
+// Settings Cost: "fingers or settings?" (Key Print > Practice, next to the
 // counter-strafe and Stop-and-Shoot cards). Round 5, P1.
 //
 // While you play, the card reads the keyboard's event log (0xB4: per stroke
@@ -420,19 +420,24 @@ export function createSettingsCost(ctx) {
     const keys = [...results.keys()];
     const anySocd = [...results.values()].some((r) => r.socd);
     const counts = [...data.values()].reduce((n, d) => n + d.presses.length, 0);
-    box.innerHTML = `<h4>Fingers or settings? <span class="chip ${running ? "ok" : ""}" id="cschip">${running ? "measuring" : "stopped"}</span> <span class="chip">numbers are about</span></h4>
-      <p class="note">Play or strafe for a few minutes. For each movement key the card works out how many ms each of its settings adds to a switch, on your own presses, and the one change that would save the most without firing on a brush you made. It reads the keyboard's own log of your strokes and Key Print, so Key Print records while it measures.</p>
+    // Before the first start: the title, one line and the button
+    const started = running || keys.length > 0;
+    const open = box.querySelector("details")?.open;
+    box.innerHTML = `<h4>Fingers or settings?${started ? ` <span class="chip ${running ? "ok" : ""}" id="cschip">${running ? "measuring" : "stopped"}</span>` : ""}</h4>
+      <p class="note">Play for a few minutes and see how many ms your settings cost on each movement key.</p>
       <div class="row"><button class="small ${running ? "" : "primary"}" id="csgo">${running ? "Stop measuring" : "Start measuring"}</button>
-        <button class="small" id="csclear" ${counts ? "" : "disabled"}>Start again</button>
+        ${started ? `<button class="small" id="csclear" ${counts ? "" : "disabled"}>Start again</button>` : ""}
         ${undo && undo.id === ctx.kbId ? `<button class="small" id="csundo">Undo the last change</button>` : ""}</div>
       ${done ? `<p class="note csgood" id="csdone">${done}</p>` : ""}
       ${lost ? `<p class="note" id="cslost">Some strokes came faster than the card could read them; the rest still count.</p>` : ""}
-      <div id="cskeys">${keys.length ? keys.map((k) => keyBlock(k)).join("") : `<p class="note">${running ? "Waiting for your first presses." : "Press Start measuring, then play."}</p>`}</div>
+      <div id="cskeys">${keys.length ? keys.map((k) => keyBlock(k)).join("") : running ? `<p class="note">Waiting for your first presses…</p>` : ""}</div>
       ${anySocd ? `<p class="note" id="cssocd">SOCD (null bind) is on for a movement pair. It is banned in CS2 and on FACEIT and only fine in Valorant; this card never suggests it.</p>` : ""}
       <details class="tuck"><summary>How it works</summary>
+        <p class="note">For each movement key the card works out how many ms each of its settings adds to a switch, on your own presses, and the one change that would save the most without firing on a brush you made. The numbers are about right, not exact. It reads the keyboard's own log of your strokes and Key Print, so Key Print records while it measures.</p>
         <p class="note">For the settings a press was made with, the time the keyboard logged (from 0.1 mm to the fire) is the truth. For another setting the card adds the difference a model of that press gives (its own depth and speed), so model errors mostly cancel. A change is only offered if none of your strokes that never fired would have fired with it, it stays clear of how much the key wobbles under a resting finger, and no press that fires now would be lost. "Costs you" is what a safe change of that one setting would win back on your presses; a perfect keyboard would win a little more, but only by firing on your brushes. The numbers come from a model: treat them as about, to within a millisecond or so. Most players on good settings have under 1 ms to win; it matters most when a setting is far off. It never suggests or turns on SOCD (null bind): CS2 and FACEIT ban it.</p></details>`;
+    if (open) box.querySelector("details").open = true;
     $("csgo").addEventListener("click", () => (running ? stop(true) : start()));
-    $("csclear").addEventListener("click", () => { data = new Map(); results = new Map(); done = ""; lost = false; draw(); });
+    $("csclear")?.addEventListener("click", () => { data = new Map(); results = new Map(); done = ""; lost = false; draw(); });
     $("csundo")?.addEventListener("click", doUndo);
     box.querySelectorAll("[data-csuse]").forEach((b) => b.addEventListener("click", () => useThis(+b.dataset.csuse)));
   }

@@ -1,4 +1,4 @@
-// Counter-strafe practice (Key Print page). The keyboard times every change
+// Counter-strafe practice (Key Print > Practice). The keyboard times every change
 // of direction between the keys of a Key Print pair (A/D, W/S): the last one
 // comes in the PAIRS reply (protocol.mjs pairs(): lastMs, lastTo). This card
 // reads it about every 50 ms while it is on screen and shows each switch:
@@ -152,27 +152,32 @@ export function createStrafe(ctx) {
       : s.trend.change > 0
         ? `Getting better: ${pct(s.trend.first)} on target in the first half, ${pct(s.trend.second)} in the second.`
         : `Slipping a little: ${pct(s.trend.first)} on target in the first half, ${pct(s.trend.second)} in the second. A short break can help.`;
-    box.innerHTML = `<h4>Counter-strafe practice <span class="chip ${running ? "ok" : ""}" id="sfchip">${running ? "watching" : "stopped"}</span> <span class="chip">only watches, presses nothing</span></h4>
-      <p class="note">Strafe left and right the way you do in a game: hold A, then switch to D, then back to A. Do the same with W and S. Every switch shows here: how long <b>neither</b> key was down (a gap), or how long <b>both</b> were down. The aim is a quick, clean switch: within ${band} ms either way.</p>
+    // Before the first start: the title, one line and the button
+    const started = running || reps.length > 0;
+    const open = box.querySelector("details")?.open;
+    box.innerHTML = `<h4>Counter-strafe practice${started ? ` <span class="chip ${running ? "ok" : ""}" id="sfchip">${running ? "watching" : "stopped"}</span>` : ""}</h4>
+      <p class="note">Switch between A and D like in a game and see how clean each switch is.</p>
       <div class="row"><button class="small ${running ? "" : "primary"}" id="sfgo">${running ? "Stop practice" : "Start practice"}</button>
-        <button class="small" id="sfclear" ${reps.length ? "" : "disabled"}>Start counting again</button>
-        <label style="width:auto;display:inline-flex;gap:8px;align-items:center;font-size:13.5px">Target: within <select id="sfband">${BANDS.map((b) => `<option value="${b}" ${b === band ? "selected" : ""}>${b} ms</option>`).join("")}</select> either way</label></div>
+        ${started ? `<button class="small" id="sfclear" ${reps.length ? "" : "disabled"}>Start counting again</button>
+        <label style="width:auto;display:inline-flex;gap:8px;align-items:center;font-size:13.5px">Target: within <select id="sfband">${BANDS.map((b) => `<option value="${b}" ${b === band ? "selected" : ""}>${b} ms</option>`).join("")}</select></label>` : ""}</div>
       ${last ? `<div class="sfnow ${onTarget(last.ms, band) ? "hit" : "miss"}" id="sflast">${describeMs(last.ms)}</div>
       <div class="sfwho">${name(last.from)} to ${name(last.to)}: ${onTarget(last.ms, band) ? "on target" : last.ms > 0 ? "press the new key sooner" : "let go of the old key sooner"}</div>`
-        : `<p class="note" id="sflast">${running ? "Waiting for your first switch. A switch counts when the other key goes down within a quarter of a second." : "Press Start practice, then switch between A and D."}</p>`}
-      <div class="sfscale" aria-hidden="true"><div class="sfband" style="left:${x(-band)}%;width:${x(band) - x(-band)}%"></div><div class="sfzero" style="left:50%"></div>
+        : running ? `<p class="note" id="sflast">Waiting for your first switch…</p>` : ""}
+      ${started ? `<div class="sfscale" aria-hidden="true"><div class="sfband" style="left:${x(-band)}%;width:${x(band) - x(-band)}%"></div><div class="sfzero" style="left:50%"></div>
         ${recent.map((r, i) => `<i class="sfdot ${onTarget(r.ms, band) ? "hit" : ""} ${i === recent.length - 1 ? "last" : ""}" style="left:${x(r.ms)}%"></i>`).join("")}</div>
-      <div class="sfends"><span>both held 100 ms</span><span>target</span><span>gap 100 ms</span></div>
+      <div class="sfends"><span>both held 100 ms</span><span>target: within ${band} ms either way</span><span>gap 100 ms</span></div>` : ""}
       ${s.count ? `<p class="note" id="sfsum"><b>${s.count}</b> switch${s.count === 1 ? "" : "es"}, <b>${s.hits}</b> on target (${pct(s.hits / s.count)}). Typical: ${describeMs(s.median)}.${tracker.missed ? ` ${tracker.missed} came too close together to show one by one.` : ""}</p>
       ${trend ? `<p class="note" id="sftrend">${trend}</p>` : ""}${tip(s) ? `<p class="note" id="sftip">${tip(s)}</p>` : ""}
       <table id="sftable"><thead><tr><th>Switch</th><th>Times</th><th>Last one</th><th>Typical</th><th>Usually between</th><th>On target</th></tr></thead><tbody>
       ${s.rows.map((r) => `<tr><td>${name(r.from)} to ${name(r.to)}</td><td>${r.count}</td><td>${describeMs(r.last)}</td><td>${describeMs(r.median)}</td><td>${r.spread[0] === r.spread[1] ? describeMs(r.spread[0]) : `${describeMs(r.spread[0])} and ${describeMs(r.spread[1])}`}</td><td>${pct(r.share)}</td></tr>`).join("")}
       </tbody></table>` : ""}
       <details class="tuck"><summary>What this measures</summary>
-        <p class="note">The keyboard itself times each switch, to the millisecond, while Key Print records. It times your fingers, not how fast you stop in the game: the game only looks at your keys about 64 times a second. If SOCD is on for these keys, the game never sees both keys held, because the keyboard lets one go for you. The ${band} ms target is a sensible aim, not a number taken from the game. This card reads only: it never presses a key or changes a setting.</p></details>`;
+        <p class="note">It only watches: it presses nothing and changes no setting. Hold A, then switch to D, then back to A; W and S work the same way. Every switch shows how long <b>neither</b> key was down (a gap), or how long <b>both</b> were down. The aim is a quick, clean switch: within ${band} ms either way. A switch counts when the other key goes down within a quarter of a second.</p>
+        <p class="note">The keyboard itself times each switch, to the millisecond, while Key Print records. It times your fingers, not how fast you stop in the game: the game only looks at your keys about 64 times a second. If SOCD is on for these keys, the game never sees both keys held, because the keyboard lets one go for you. The ${band} ms target is a sensible aim, not a number taken from the game.</p></details>`;
+    if (open) box.querySelector("details").open = true;
     $("sfgo").addEventListener("click", () => (running ? stop(true) : start()));
-    $("sfclear").addEventListener("click", () => { reps = []; tracker.missed = 0; draw(); });
-    $("sfband").addEventListener("change", (e) => { band = +e.target.value; draw(); });
+    $("sfclear")?.addEventListener("click", () => { reps = []; tracker.missed = 0; draw(); });
+    $("sfband")?.addEventListener("change", (e) => { band = +e.target.value; draw(); });
   }
 
   async function start() {

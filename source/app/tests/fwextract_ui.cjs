@@ -47,6 +47,7 @@ const mock = ({ desktop, plugged }) => {
     p.on("pageerror", (e) => p.errs.push(String(e)));
     await p.addInitScript(mock, opts);
     await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+    await p.click("#moreways > summary");
     await p.click("#otherways > summary");
     await p.click("#getfw > summary");
     await p.waitForSelector("#fxcard");

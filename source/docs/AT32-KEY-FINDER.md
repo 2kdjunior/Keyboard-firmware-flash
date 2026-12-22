@@ -247,7 +247,7 @@ its id, op bytes and the light block layout sit at the top of
    bottom edge at the chain's start or end. Flags: modifiers (Esc, Tab, Caps,
    Shift, Ctrl, Win, Alt, Fn, Menu, Enter, Backspace) 1, other keys 4, no key 2.
 5. Stage (op 3, 56 bytes a part), commit (op 4), read back (op 5). The
-   Lighting page is there while light INFO says a block is saved; Forget the
+   Lighting tab is there while light INFO says a block is saved; Forget the
    lights (op 6) takes it away again.
 
 ## Checks

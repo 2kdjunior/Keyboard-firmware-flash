@@ -328,6 +328,7 @@ const mock = ({ mode, variant }) => {
 
   // The Lighting page is there now and its controls save
   ok(!(await tab.isDisabled()), "Lighting page there once the lights are saved");
+  await p.click('.tabs [data-tab="keymap"]');
   await tab.click();
   await p.selectOption("#eff", "2");
   await p.fill("#hue", "170");

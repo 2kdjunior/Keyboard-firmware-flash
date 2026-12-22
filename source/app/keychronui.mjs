@@ -172,7 +172,11 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     const devs = await df11Devices();
     const fw = v ? await firmwareFor(v) : null;
     if (seq !== renderSeq) return;
-    if (devs.length) $("kcdet").open = true;
+    if (devs.length) {
+      $("kcdet").open = true;
+      const more = root.closest("details#moreways"); // Home's "Other keyboards" fold
+      if (more) more.open = true;
+    }
     // How to get into the update mode
     const steps = $("kcsteps");
     if (v) {

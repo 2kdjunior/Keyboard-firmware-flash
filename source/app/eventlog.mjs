@@ -1,4 +1,4 @@
-// "What fired and why" on the Test keys page (firmware 2.10): the keyboard
+// "What fired and why" on Test > What fired (firmware 2.10): the keyboard
 // notes why every press fired or didn't, even with no program open, and keeps
 // the last 256 (command 0xB4). This view follows them in plain words, keeps a
 // scorecard for the session (per key: presses, misclicks caught, held back,
@@ -100,7 +100,7 @@ export function createEventLog(ctx) {
     const after = $("travelbox");
     if (after) { box = document.createElement("div"); box.id = "evbox"; box.className = "auto f8-box"; after.after(box); }
   }
-  let supported = false, on = false, timer = 0, cursor = null, lost = false;
+  let supported = false, on = false, started = false, timer = 0, cursor = null, lost = false;
   let events = [];                 // this session, oldest first, each with .id
   let nextId = 1;
   const yours = new Map();         // key -> "that was meant" clicks
@@ -114,10 +114,14 @@ export function createEventLog(ctx) {
   function render() {
     if (!box) return;
     if (!ctx.kb) { box.innerHTML = ""; return; }
-    const head = `<h4>What fired and why <span class="chip ${on ? "ok" : ""}">${on ? "following" : "off"}</span></h4>
-      <p class="note" style="margin:4px 0 0">The keyboard notes why every press fired or didn't, even with no program open, and keeps the last 256. Here you can follow them, see a scorecard for this session, and say when it got one wrong.</p>`;
-    if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it from the Home page; your settings stay.</p>`; return; }
-    const rows = events.slice(-SHOW).reverse().map((e) => {
+    const open = box.querySelector("details")?.open;
+    const head = `<h4>What fired and why${started ? ` <span class="chip ${on ? "ok" : ""}">${on ? "following" : "off"}</span>` : ""}</h4>
+      <p class="note" style="margin:4px 0 0">See why each press fired or didn't, and say when the keyboard got one wrong.</p>`;
+    const how = `<details class="tuck"><summary>How it works</summary><p class="note">The keyboard notes why every press fired or didn't, even with no program open, and keeps the last 256. Follow them here, with a scorecard for this session.</p></details>`;
+    if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it from the Home page; your settings stay.</p>` + how; return; }
+    // Before following: the title, one line and the button
+    const evs = started ? events : [];
+    const rows = evs.slice(-SHOW).reverse().map((e) => {
       const d = describe(e, esc(name(e.key)), mm);
       const fired = e.fire && e.why !== WHY.MARK;
       const you = said.get(e.id);
@@ -130,17 +134,18 @@ export function createEventLog(ctx) {
       const pic = e.hasTrace && openTrace.has(e.id) ? (traces.get(e.trace) ? traceSvg(traces.get(e.trace)) : `<small>The keyboard no longer has this trace.</small>`) : "";
       return `<div class="ev-row"><i class="dot ${d.cls}"></i><b class="ev-k">${esc(name(e.key))}</b><div class="ev-t">${d.text}${d.sub ? `<small>${esc(d.sub)}</small>` : ""}${pic}</div><div class="ev-b">${tr}${btns}</div></div>`;
     }).join("");
-    const sc = scorecard(events, yours).slice(0, 12);
+    const sc = scorecard(evs, yours).slice(0, 12);
     const score = sc.length ? `<table class="ev-score"><thead><tr><th>Key</th><th>Presses</th><th>Early</th><th>Fires at</th><th>Start to fire</th><th>Misclicks caught</th><th>Marked by you</th><th>Meant</th><th>Held back</th><th>Dropped</th><th>Brushes</th></tr></thead><tbody>
       ${sc.map((s) => `<tr><td>${esc(name(s.key))}</td><td>${s.presses}</td><td>${s.early}</td><td>${s.depth === null ? "–" : mm(s.depth)}</td><td>${s.ttf === null ? "–" : s.ttf.toFixed(1) + " ms"}</td><td>${s.caught}</td><td>${s.marked}</td><td>${s.meant}</td><td>${s.held}</td><td>${s.dropped}</td><td>${s.brushes}</td></tr>`).join("")}</tbody></table>` : "";
     box.innerHTML = head + `<div class="row" style="margin-top:8px"><button class="small ${on ? "" : "primary"}" id="evgo">${on ? "Stop following" : "Follow what fires"}</button>
-        <button class="small ghost" id="evclear">Start a new session</button><span class="note" id="evcount">${events.length ? `${events.length} in this session` : on ? "Press some keys…" : ""}</span></div>
-      ${lost ? `<p class="note f8-old" style="margin:6px 0 0">Some presses came and went before the program read them (the keyboard keeps the last 256).</p>` : ""}
+        ${started ? `<button class="small ghost" id="evclear">Start a new session</button><span class="note" id="evcount">${evs.length ? `${evs.length} in this session` : on ? "Press some keys…" : ""}</span>` : ""}</div>
+      ${started && lost ? `<p class="note f8-old" style="margin:6px 0 0">Some presses came and went before the program read them (the keyboard keeps the last 256).</p>` : ""}
       ${score ? `<h5 style="margin:12px 0 0">This session</h5>${score}` : ""}
-      ${rows ? `<div class="ev-list" id="evlist">${rows}</div>` : ""}`;
+      ${rows ? `<div class="ev-list" id="evlist">${rows}</div>` : ""}${how}`;
+    if (open) box.querySelector("details").open = true;
     $("evgo").addEventListener("click", () => (on ? stop() : start()));
-    $("evclear").addEventListener("click", async () => {
-      events = []; yours.clear(); said.clear(); openTrace.clear(); lost = false;
+    $("evclear")?.addEventListener("click", async () => {
+      events = []; yours.clear(); said.clear(); openTrace.clear(); lost = false; started = on;
       try { await clearEvents(ctx.kb); cursor = (await readEvents(ctx.kb, 0xffff)).head; } catch (e) { ctx.status(e.message, "bad"); }
       render();
     });
@@ -199,7 +204,7 @@ export function createEventLog(ctx) {
     return true;
   }
   function start() {
-    on = true; render();
+    on = started = true; render();
     const tick = async () => {
       if (!on) return;
       try {
@@ -215,7 +220,7 @@ export function createEventLog(ctx) {
   return {
     async connect() {
       stop();
-      events = []; cursor = null; lost = false; yours.clear(); said.clear(); openTrace.clear();
+      started = false; events = []; cursor = null; lost = false; yours.clear(); said.clear(); openTrace.clear();
       supported = !!ctx.kb && (await hasEvents(ctx.kb));
       if (supported) await poll().catch(() => {});
       render();
