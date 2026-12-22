@@ -212,6 +212,82 @@ _Static_assert(sizeof(CH58X_GPIO_TypeDef) == 0x20, "GPIO layout");
 #define UEP_T_RES_STALL 0x03u
 
 //--------------------------------------------------------------------+
+// High-speed USB device controller "USBHS" / "USB2" (CH585 only; the CH584
+// has none): 0x40009000, PB12 U2D- / PB13 U2D+, interrupt 37. From the
+// CH585/CH584 datasheet V1.6 chapter 18 (names as there and in ch32fun's
+// ch5xxhw.h). Endpoint 0 has one DMA buffer for both directions; endpoints
+// 1..7 have their own receive and transmit buffers (4-byte aligned, 17-bit
+// RAM offsets) and per-direction control bytes. The transfer flag in
+// R8_USB2_INT_FG is read-only: it drops when the endpoint's DONE bit (RW0,
+// written 0) is cleared.
+//--------------------------------------------------------------------+
+#define CH58X_USBHS_BASE 0x40009000u
+#define R8_USB2_CTRL CH58X_REG8(0x40009000)
+#define USBHS_UD_LPM_EN 0x80u
+#define USBHS_UD_DEV_EN 0x20u // device on (the D+ pull-up with it)
+#define USBHS_UD_DMA_EN 0x10u
+#define USBHS_UD_PHY_SUSPENDM 0x08u // 1: PHY working
+#define USBHS_UD_CLR_ALL 0x04u
+#define USBHS_UD_RST_SIE 0x02u
+#define USBHS_UD_RST_LINK 0x01u
+#define R8_USB2_BASE_MODE CH58X_REG8(0x40009001)
+#define USBHS_UD_SPEED_FULL 0x00u
+#define USBHS_UD_SPEED_HIGH 0x01u
+#define R8_USB2_INT_EN CH58X_REG8(0x40009002)
+#define R8_USB2_DEV_AD CH58X_REG8(0x40009003)
+#define R8_USB2_WAKE_CTRL CH58X_REG8(0x40009004)
+#define USBHS_UD_REMOTE_WKUP 0x01u
+#define R8_USB2_INT_FG CH58X_REG8(0x40009008)
+// R8_USB2_INT_EN / R8_USB2_INT_FG bits
+#define USBHS_UDIF_LINK_RDY 0x40u
+#define USBHS_UDIF_RX_SOF 0x20u
+#define USBHS_UDIF_TRANSFER 0x10u // flag: read-only (the DONE bits)
+#define USBHS_UDIF_LPM_ACT 0x08u
+#define USBHS_UDIF_BUS_SLEEP 0x04u
+#define USBHS_UDIF_SUSPEND 0x02u
+#define USBHS_UDIF_BUS_RST 0x01u
+#define R8_USB2_INT_ST CH58X_REG8(0x40009009)
+#define USBHS_UDIS_EP_DIR 0x10u // 1: IN
+#define USBHS_UDIS_EP_ID_MASK 0x07u
+#define R8_USB2_MIS_ST CH58X_REG8(0x4000900A)
+#define USBHS_UDMS_HS_MOD 0x80u // the link runs at high speed
+#define USBHS_UDMS_SUSPEND 0x02u
+#define R16_U2EP_TX_EN CH58X_REG16(0x40009010)
+#define R16_U2EP_RX_EN CH58X_REG16(0x40009012)
+#define R16_U2EP_T_TOG_AUTO CH58X_REG16(0x40009014)
+#define R16_U2EP_R_TOG_AUTO CH58X_REG16(0x40009016)
+#define R8_U2EP_T_BURST CH58X_REG8(0x40009018)
+#define R8_U2EP_T_BURST_MODE CH58X_REG8(0x40009019)
+#define R8_U2EP_R_BURST CH58X_REG8(0x4000901A)
+#define R8_U2EP_R_RES_MODE CH58X_REG8(0x4000901B)
+#define R32_U2EP_AF_MODE CH58X_REG32(0x4000901C)
+#define R32_U2EP0_DMA CH58X_REG32(0x40009020)
+#define CH58X_U2EP_RX_DMA(n) CH58X_REG32(0x40009020u + 4u * (n)) // n = 1..7
+#define CH58X_U2EP_TX_DMA(n) CH58X_REG32(0x4000903Cu + 4u * (n)) // n = 1..7
+#define CH58X_U2EP_MAX_LEN(n) CH58X_REG32(0x4000905Cu + 4u * (n))
+#define R16_U2EP0_RX_LEN CH58X_REG16(0x4000907C)
+#define CH58X_U2EP_RX_LEN(n) CH58X_REG16(0x4000907Cu + 4u * (n)) // n = 1..7
+#define CH58X_U2EP_T_LEN(n) CH58X_REG16(0x4000909Cu + 4u * (n))
+#define CH58X_U2EP_TX_CTRL(n) CH58X_REG8(0x4000909Eu + 4u * (n))
+#define CH58X_U2EP_RX_CTRL(n) CH58X_REG8(0x4000909Fu + 4u * (n))
+#define R16_U2EP_T_ISO CH58X_REG16(0x400090BC)
+#define R16_U2EP_R_ISO CH58X_REG16(0x400090BE)
+// TX_CTRL / RX_CTRL: DONE and NAK_ACT are RW0 (a 1 written keeps them)
+#define USBHS_UEP_DONE 0x80u
+#define USBHS_UEP_NAK_ACT 0x40u
+#define USBHS_UEP_R_TOG_MATCH 0x10u // read-only
+#define USBHS_UEP_R_SETUP_IS 0x08u  // read-only, endpoint 0
+#define USBHS_UEP_TOG_MASK 0x0Cu    // endpoint 0: bit 2 only
+#define USBHS_UEP_TOG_DATA1 0x04u
+#define USBHS_UEP_RES_MASK 0x03u
+#define USBHS_UEP_RES_NAK 0x00u
+#define USBHS_UEP_RES_STALL 0x01u
+#define USBHS_UEP_RES_ACK 0x02u
+#define R8_USBHS_PLL_CTRL CH58X_REG8(0x40009200)
+#define USBHS_PLL_EN 0x04u // the 480 MHz PLL from the 32 MHz crystal / 2
+#define RB_SLP_CLK_USB2 0x20u // R8_SLP_CLK_OFF1: high-speed USB clock off
+
+//--------------------------------------------------------------------+
 // Core: PFIC and SysTick
 //--------------------------------------------------------------------+
 typedef struct {

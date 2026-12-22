@@ -1007,21 +1007,26 @@ CH58X_APP_END = 0x60000
 def ch58x_cfg(kb_json: dict) -> dict:
     """keyboard.json _soul.ch58x: ram_kb (96 for CH584, 128 for CH585),
     label (the 16-byte chip label RongYuan's boot checks at 0x5300),
-    offer (false while the route is research)."""
+    offer (false while the route is research), usb ("fs": the full-speed
+    controller only; "dual": Soul CH58x HS, the CH585's high-speed one too,
+    chosen at start-up, src/hardware/ch58x/usb_dual.c)."""
     c = dict(kb_json.get("_soul", {}).get("ch58x") or {})
     c.setdefault("ram_kb", 96)
     c.setdefault("label", "CH584M 1KKB 1M  ")
     c.setdefault("offer", False)
+    c.setdefault("usb", "fs")
+    assert c["usb"] in ("fs", "dual"), "ch58x usb must be fs or dual"
     assert len(c["label"]) == 16 and c["label"].isascii(), "ch58x label must be 16 ASCII characters"
     return c
 
 
 def ch58x_setup(kb_json: dict) -> list[str]:
     c = ch58x_cfg(kb_json)
-    flags = 0x02 | (0x04 if c["offer"] else 0)
+    flags = 0x02 | (0x04 if c["offer"] else 0) | (0x08 if c["usb"] == "dual" else 0)
     label = c["label"].replace("\\", "\\\\").replace('"', '\\"')
-    return ["-DF_CPU=62400000L", "-DCFG_TUD_WCH_USBIP_USBFS=1", f"-DCH58X_IMAGE_FLAGS={flags:#x}",
-            f'-DCH58X_LABEL="{label}"']
+    usb = (["-DCFG_TUD_WCH_USBIP_USBFS=0", "-DCFG_TUD_WCH_USBIP_USBHS=1", "-DCH58X_USBHS=1"]
+           if c["usb"] == "dual" else ["-DCFG_TUD_WCH_USBIP_USBFS=1"])
+    return ["-DF_CPU=62400000L"] + usb + [f"-DCH58X_IMAGE_FLAGS={flags:#x}", f'-DCH58X_LABEL="{label}"']
 
 
 def ch58x_link(kb_json: dict) -> list[str]:

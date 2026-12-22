@@ -137,6 +137,7 @@ static void board_clock_init(void) {
 // USB (full-speed controller on PB10 / PB11)
 //--------------------------------------------------------------------+
 
+#if !defined(CH58X_USBHS)
 static void board_usb_init(void) {
   // USB clock on, the pins to the USB block (the pull-up stays under the
   // controller's control: dcd_connect)
@@ -144,8 +145,89 @@ static void board_usb_init(void) {
   R16_PIN_CONFIG = (uint16_t)((R16_PIN_CONFIG & ~RB_UDP_PU_EN) | RB_PIN_USB_EN);
 }
 
+static void board_usb_watch(void) {}
+#else
+//--------------------------------------------------------------------+
+// Soul CH58x HS: two USB controllers (usb_dual.c). On a CH585 the
+// high-speed one (PB12 / PB13, 8000 Hz) or the full-speed one (PB10 /
+// PB11); on a CH584 (no high-speed block) the full-speed one only. Which
+// pair the board's USB-C socket reaches is not known beforehand:
+//  1. the port the board answered on when the key finder set it up;
+//  2. else the pair the PC's 15 kOhm pull-downs hold low against the
+//     chip's weak pull-ups (a PC is on that pair); high speed if neither
+//     or both read low;
+//  3. then, while no PC has reset the bus, the other port every 2 s, with
+//     no reset (ch58x_usb_switch): a charger alone just sees Soul swap
+//     ports, and the safety net counts nothing.
+//--------------------------------------------------------------------+
+
+static bool board_hs; // the high-speed controller is in use
+
+bool ch58x_usb_hs(void) { return board_hs; }
+
+void ch58x_usb_set_hs(bool hs) { board_hs = hs && ch58x_chip() == 0x85; }
+
+// PB pins `mask` with pull-ups: do all of them read low (a PC's pull-downs)?
+static bool board_pb_pair_low(uint32_t mask) {
+  CH58X_GPIOB->DIR &= ~mask;
+  CH58X_GPIOB->PD_DRV &= ~mask;
+  CH58X_GPIOB->PU |= mask;
+  const uint32_t t0 = ch58x_cycles();
+  while (ch58x_cycles() - t0 < F_CPU / 5000u) // 200 us
+    ;
+  const uint32_t v = CH58X_GPIOB->PIN & mask;
+  CH58X_GPIOB->PU &= ~mask;
+  return v == 0;
+}
+
+static bool board_pick_hs(void) {
+  if (ch58x_chip() != 0x85)
+    return false;
 #if defined(SOUL_AT32_UNIVERSAL)
+  const sa_block_t *b = sa_block_written();
+  if (b && b->usb_port != SA_USB_UNKNOWN)
+    return b->usb_port == SA_USB_HS;
+#endif
+  const bool fs_low = board_pb_pair_low((1u << 10) | (1u << 11));
+  const bool hs_low = board_pb_pair_low((1u << 12) | (1u << 13));
+  return !(fs_low && !hs_low);
+}
+
+static void board_usb_init(void) {
+  // The pins and clocks are set by the controller's start (usb_dual.c)
+  ch58x_usb_set_hs(board_pick_hs());
+}
+
+// No bus reset this long on one port: the other one
+#define BOARD_USB_WAIT_MS 2000u
+
+static void board_usb_watch(void) {
+  static uint32_t since;
+  static uint8_t state; // 0 not started, 1 waiting, 2 a PC was heard
+  if (state == 2 || ch58x_chip() != 0x85)
+    return;
+  if (state == 0) {
+    since = timer_read();
+    state = 1;
+    return;
+  }
+  if (ch58x_usb_bus_resets) {
+    state = 2;
+  } else if (timer_elapsed(since) > BOARD_USB_WAIT_MS) {
+    ch58x_usb_switch();
+    since = timer_read();
+  }
+}
+
+__attribute__((interrupt)) void USB2_DEVICE_IRQHandler(void) { tud_int_handler(0); }
+#endif
+
+#if defined(SOUL_AT32_UNIVERSAL)
+#if defined(CH58X_USBHS)
+uint8_t sa_hw_usb_port(void) { return board_hs ? SA_USB_HS : SA_USB_FS; }
+#else
 uint8_t sa_hw_usb_port(void) { return SA_USB_FS; }
+#endif
 
 bool sa_hw_hext(void) { return ch58x_hse_ok(); }
 
@@ -162,8 +244,13 @@ static void board_count_loop(void) {
 }
 
 void sa_hw_usb_rate(uint8_t *out) {
-  out[0] = 1; // full speed
-  out[1] = usb_poll_khz(false, eeconfig->options.high_polling_rate_enabled,
+#if defined(CH58X_USBHS)
+  const bool hs = tud_speed_get() == TUSB_SPEED_HIGH;
+#else
+  const bool hs = false; // full speed only
+#endif
+  out[0] = hs ? 2 : 1;
+  out[1] = usb_poll_khz(hs, eeconfig->options.high_polling_rate_enabled,
                         eeconfig->options.poll_slower);
   out[2] = (uint8_t)board_loops_rate;
   out[3] = (uint8_t)(board_loops_rate >> 8);
@@ -230,6 +317,7 @@ void board_error_handler(void) { ch58x_to_boot(); }
 void board_task(void) {
   ch58x_watchdog_feed();
   ch58x_rescue_task();
+  board_usb_watch();
 #if defined(SOUL_AT32_UNIVERSAL)
   board_count_loop();
 #endif

@@ -25,6 +25,8 @@ works, and what is still missing.
 | PC side: the write through RongYuan's boot, research only | `app/ry6602.mjs` |
 | Pretend keyboard and its test (69 checks) | `app/fake_ry6602.mjs`, `app/tests/ry6602_check.mjs` |
 | Catalogue rows (all "research") | `app/routes_ry6602.mjs`; `app/devices.mjs` lists the boot 3151:5057 |
+| 8000 Hz build for the CH585 (high-speed USB driver, port choice) | `fw/keyboards/soul-ch58x-hs`, `fw/src/hardware/ch58x/dcd_ch58x_hs.c`, `usb_dual.c` |
+| Emulator check of the high-speed build (63 checks) | `fw/keyboards/soul-ch58x-hs/tests/check_ch58x_hs_emu.py` |
 
 Build it:
 
@@ -161,14 +163,154 @@ a CH584.
 2. One Hall-effect RY6602 board's wiring found with the key finder.
 3. Then the catalogue rows can move to "beta" and `RY6602_OFFERED` to true.
 
+## 8000 Hz: the high-speed build (CH585 only)
+
+**Status: research. Built and checked in the emulator, untested on
+hardware. Not offered.**
+
+Only the CH585 has high-speed USB (480 Mbit/s). WCH's datasheet says so:
+
+> "The CH584 is simplified based on the CH585 by removing a set of USBHS and
+> SPI1 modules with 96KB of RAM."
+> — *CH585/CH584 datasheet V1.6*
+
+So an RY6602 board (CH584M) stays at full speed: 1000 Hz at most. 8000 Hz
+needs a 125 us report interval, and only high speed has that.
+
+### How the CH585 high-speed block works
+
+- Its own pins: PB12 = D-, PB13 = D+ (the full-speed block uses PB10/PB11).
+  `R16_PIN_CONFIG` bit 0x20 (`RB_PIN_USB2_EN`) gives the pins to it.
+- Its own clock: a PHY PLL at 0x40009200. Bit 0x04 turns it on; it runs from
+  the 32 MHz crystal.
+- Device registers at 0x40009000. `CTRL` turns on the device, the DMA and
+  the PHY, and holds the link in reset until set-up is done. `BASE_MODE`
+  picks full (0) or high (1) speed. The chirp is done by the hardware;
+  `MIS_ST` bit 0x80 says high speed was reached.
+- Interrupt 37. One flag (`TRANSFER`) for all endpoints; `INT_ST` says which
+  endpoint and which direction. That flag drops when the endpoint's DONE bit
+  is cleared.
+- Endpoints 0..7, each with its own DMA address in RAM (4-byte aligned),
+  a receive limit, a send length, and a control byte per direction: DONE,
+  the DATA0/1 toggle, and the answer (ACK, NAK, STALL). Endpoint 0's receive
+  byte also says "this was a SETUP".
+- The toggle is kept by hand here (auto toggle off), as WCH's own example and
+  ch32fun do. A packet with the wrong toggle is a repeat and is dropped.
+
+### What Soul does with it
+
+| Part | Where |
+|---|---|
+| Register names (from the datasheet, chapter 18) | `fw/hardware/ch58x/ch58x.h` |
+| High-speed device driver for TinyUSB | `fw/src/hardware/ch58x/dcd_ch58x_hs.c` |
+| Picks one of the two drivers at start-up; switches between them | `fw/src/hardware/ch58x/usb_dual.c` |
+| The full-speed driver, renamed in this build only | `fw/hardware/ch58x/ch58x_dcd_names.h` |
+| Port choice and the watch | `fw/src/hardware/ch58x/board.c` (`CH58X_USBHS` part) |
+| The keyboard build | `fw/keyboards/soul-ch58x-hs` (`"usb": "dual"`, `usb.port "hs"`) |
+
+It follows the CH32V307 dual-port build (`usb_hs_dcd.c`): one image with
+both drivers, one chosen at start.
+
+1. The chip id says CH584: full speed only. The high-speed registers are
+   never touched.
+2. CH585: if the key finder's wiring block names a port, that port.
+3. Otherwise Soul turns on the pull-ups on both pin pairs and reads them.
+   A PC holds the pair it is plugged into low. Only PB10/PB11 low: full
+   speed. Anything else: high speed.
+4. If no bus reset comes, Soul swaps to the other port every 2 s, with no
+   chip reset, until one does.
+
+At high speed every report endpoint asks for an interval of 1, which is
+125 us, so 8000 Hz. The device qualifier and other-speed descriptors are
+sent, so a full-speed PC sees 1 ms. The app's rate report says "high speed,
+8 kHz". Packets are at most 64 bytes, so a full-speed PC reads the same
+descriptors.
+
+The image carries flag 0x08 (high-speed driver) in its info block. It uses
+96 KB of RAM at most (92848 bytes now), so it also runs on a CH584.
+
+Build and check it:
+
+```
+PATH=/path/to/xpack-riscv-none-elf-gcc/bin:$PATH python3 build.py -k soul-ch58x-hs --deps ../deps
+python3 -I fw/keyboards/soul-ch58x-hs/tests/check_ch58x_hs_emu.py build/soul-ch58x-hs
+python3 -I fw/keyboards/soul-ch58x/tests/check_ch58x_emu.py build/soul-ch58x-hs
+```
+
+The first check (63 checks, under a minute) runs the image on a model
+CH585 with a PC on the high-speed pins. It covers: the set-up order, the
+device descriptor, the address set only after its status stage, the
+qualifier, the configuration with interval 1 on every endpoint, the
+other-speed configuration, "mounted" at speed HIGH, two keyboard reports
+with DATA0 then DATA1, an OUT repeat dropped, a second bus reset. It also
+runs a PC on the full-speed pins, no PC (the 2 s swaps), a CH584 (no
+high-speed access at all) and update mode. The second command is the
+full-speed check from round 4 run on this image as a CH584 (76 checks).
+
+Not covered: a real CH585. Also open:
+
+- The speed is read at the first SETUP, not at the bus reset (the chirp
+  ends after the reset flag). The emulator models that order, nothing else
+  confirms it.
+- LPM (link power management) is off. A PC that wants it gets plain suspend.
+- RongYuan's boot on a CH585 is not known: its label, its layout, whether it
+  leaves the high-speed block in some state. This build uses the CH584
+  label and layout as a placeholder.
+
 ## The "ry6609" boards (R86 Ultra, R96 Pro / Ultra, X87 Ultra)
 
 Most likely a WCH CH585 [guess]: the 8000 Hz boards need high-speed USB,
-which the CH585 has and the CH584 lacks. That USB block ("USB2") is a
-different design with no TinyUSB driver, and the label its boot wants is not
-known. Soul CH58x is full speed only. Needed: the chip confirmed (a board
-photo or one stock file), a high-speed USB driver, the label. Until then
-`ry6602Verdict()` refuses these boards.
+which the CH585 has and the CH584 lacks. The high-speed driver now exists
+(above). Still needed: the chip confirmed (a board photo or one stock file),
+the label and layout RongYuan's boot uses on it, one stock file for the way
+back, and a run on a real board. Until then `ry6602Verdict()` refuses these
+boards.
+
+Sharkfin's board list (see below) names many "ry6609" boards with "8k_8k"
+in their build names: Attack Shark X87 / R86 / R96 / X83 Ultra, Akko
+5075 / 5087 / 5098 / 5108 V5 8K, VGN S87, Keydous NJ80 / NJ81 / AJ68 / AJ100,
+Feiling NX87 Pro / NX98 Pro / TX87 Pro. None of them is marked Hall effect
+there. Some "ry6602" names also say 8k (Akko 5098 V5, Keydous AJ100,
+YUNZII WOOD98, GK7030GW). So the name is a firmware family, not always the
+chip [unsure].
+
+## RY6602 board wiring (what is public)
+
+No public teardown gives the Hall sensor wiring (the analog switches and
+which ADC input reads them) of any RY6602 Hall-effect board. Web searches
+found nothing. The key finder has to learn it on the board.
+
+The only full pin map is for a mechanical board, the Epomaker TH80 V2
+(CH584M), from tapir/epomaker-th80-v2-patches (facts only):
+
+| Use | Pins |
+|---|---|
+| Matrix rows (6) | PA5 PA6 PA0 PA1 PA2 PA3 |
+| Matrix columns (15) | PA13 PA12 PA11 PA10 PA7 PA8 PA9 PB9 PB8 PB17 PB16 PB15 PB14 PB7 PB6 |
+| Knob | PB3 / PB2, push on PB4 |
+| Mode switch (USB / 2.4 G / BT) | PB20 / PB21 |
+| Win / Mac switch | PB1 |
+| RGB (WS2812, SPI0 MOSI) | PA14; PA15 turns the LED power on |
+| Battery sense | PA4 (AIN0) |
+| USB power seen | PB0 |
+| USB | PB10 / PB11 |
+| Boot pin (J2) | PB22 |
+
+The COOLKILLER CK75SE has a 3-position switch on PB1 / PB2.
+
+The CH584's analog inputs, for the finder: AIN0..AIN13 = PA4 PA5 PA12 PA13
+PA14 PA15 PA3 PA2 PA1 PA0 PA6 PA7 PA8 PA9. A Hall board needs at least one
+of these for its sensors. On the TH80 V2 most of them are matrix pins, so a
+Hall board must be wired quite differently.
+
+Boards in the "ry6602" family that Sharkfin marks as Hall effect, with the
+USB product id where it lists one (vendor id is RongYuan's): Hator HE180
+(0xa011), JINGSU SK75 (0x506c), SK750 (0x9013), Hator HE165, SK80,
+XINMENGV5 AL75, rongyuan K81 V3, HE180-ND / FR, Z75HE (0x0024), GS75B,
+GK8773GW, AJAZZ AK029 V2 (0x5029), Beat75, AL75 PRO, GDriver DG75, T75,
+GK8775GW, GK7030GW (0x9018, build name "3m_8k_8k"), GK6952GW, OUSAID HE67,
+A75HE. Sharkfin's own note says most of these come from the vendor's web
+tool tables. Which of them are really a CH584 is not confirmed.
 
 ## Sources and licences
 
@@ -183,4 +325,12 @@ photo or one stock file), a high-speed USB driver, the label. Until then
   or bytes taken): the RY6602 = CH584M marking, the boot's protocol and start
   rule, the stock app's commands, the CK75SE image used as a reference.
 - openwch/ch585 EVT (files restricted to WCH chips): read for facts only
-  (the vector table layout with 0xF3F9BDA9 at offset 0x14); nothing copied.
+  (the vector table layout with 0xF3F9BDA9 at offset 0x14; the high-speed
+  set-up order and the SETUP and toggle handling in
+  `ch585_usbhs_device.c`); nothing copied.
+- ch32fun `extralibs/hsusb.c` / `hsusb.h` (MIT): the CH585 high-speed
+  set-up order and register names. Followed, not copied.
+- TinyUSB (MIT): `dcd_ch58x_hs.c` follows the shape of its WCH USBHS driver
+  and Soul's own CH32V307 `usb_hs_dcd.c`.
+- Sharkfin (github.com/dniminenn/sharkfin, GPL-3): board names, firmware
+  families and product ids only, as facts; no code taken.

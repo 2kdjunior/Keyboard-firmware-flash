@@ -76,7 +76,7 @@ from pathlib import Path
 from unicorn import (UC_ARCH_RISCV, UC_HOOK_BLOCK, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_RISCV32,
                      UC_PROT_ALL, Uc, UcError)
 from unicorn.riscv_const import UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A2, UC_RISCV_REG_MSTATUS, \
-    UC_RISCV_REG_PC, UC_RISCV_REG_RA, UC_RISCV_REG_SP
+    UC_RISCV_REG_PC, UC_RISCV_REG_RA, UC_RISCV_REG_SP, UC_RISCV_REG_A3
 
 ROOT = Path(__file__).resolve().parents[4]
 TOOLS = Path("/home/claude/toolchains/xpack-riscv-none-elf-gcc-14.2.0-3/bin")
@@ -431,13 +431,17 @@ class Run:
         return self.stop or "ran out of instructions"
 
     def call(self, fn: str, *args: int, max_insns: int = 200_000_000) -> tuple[str, int]:
+        # The stack pointer is put back afterwards: without that each call
+        # took 256 bytes for good and long runs ran into .bss
         sp = self.uc.reg_read(UC_RISCV_REG_SP)
         self.uc.reg_write(UC_RISCV_REG_SP, (sp - 256) & ~15)
-        for r, v in zip((UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A2), args):
+        for r, v in zip((UC_RISCV_REG_A0, UC_RISCV_REG_A1, UC_RISCV_REG_A2, UC_RISCV_REG_A3), args):
             self.uc.reg_write(r, v)
         self.uc.reg_write(UC_RISCV_REG_RA, RET)
         stop = self.go(self.syms[fn], max_insns)
-        return stop, self.uc.reg_read(UC_RISCV_REG_A0)
+        out = self.uc.reg_read(UC_RISCV_REG_A0)
+        self.uc.reg_write(UC_RISCV_REG_SP, sp)
+        return stop, out
 
 
 class Host:
