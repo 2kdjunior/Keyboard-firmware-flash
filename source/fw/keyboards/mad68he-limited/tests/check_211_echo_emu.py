@@ -34,7 +34,7 @@ ECHO_AT = SOUL_OFFSET + V4_SIZE + N_PROFILES + 1 + 1   # after learn, tourn_prof
 
 # 40. INFO and the settings byte
 out = command(INFO)
-assert out[24] == 4 and out[27] == 1, (out[24], out[27])
+assert out[24] >= 4 and out[27] == 1, (out[24], out[27])
 assert b.uc.mem_read(WL + ECHO_AT, 1)[0] == 0
 print(f"40 INFO byte 24 = 4, byte 27 = 1 (Echo Guard); switch byte at +{ECHO_AT - SOUL_OFFSET} = 0 "
       "(on in every profile)")

@@ -352,3 +352,13 @@ measured on a real keyboard or a real player yet.
   predicted press times with the log. The slow tail of real presses is what the model can
   only guess, and the safety rules (b) and (c) were tuned on the model.
 - Auto optimise's new speed cap on a real recording: no extra misfires in the event log.
+
+## Release (Soul HE 2.21.0)
+
+The kp_suggest fix changes the firmware, so the MAD68 HE Limited file is firmware 2.12
+(INFO byte 24 = 5) and the AT32 files are Soul AT32 1.14.0 (MadLions ML2 and ML2-test,
+RongYuan, universal). Rechecked at the MAD Light's scan (`DT=270 make -C core bench-strafe`):
+the new Auto optimise is faster than 2.19's on every modelled player (settings share p50
+FAST 1.9 to 1.1 ms, AVG 3.0 to 1.6, SLOPPY 3.2 to 2.7) with the same accidental presses
+(0, 0, 0.7 a minute). Soul defaults stay a little faster but fire 1 to 16 times a minute from
+resting fingers in this model; the Settings cost card does not show those yet.

@@ -2,6 +2,8 @@
 // "<updater>:<check number>" as app/at32version.mjs reads it from a keyboard.
 // (updater: 0 the chip's recovery mode, 1 MadLions, 2 RongYuan)
 export const AT32_BUILDS = {
+  "0:159af4eb": "1.0",
+  "0:0ac86d9e": "1.1",
   "0:a01a4be0": "1.2",
   "0:a7f66072": "1.3",
   "0:a8add9bb": "1.4",
@@ -17,6 +19,8 @@ export const AT32_BUILDS = {
   "0:e2a58747": "1.11.0",
   "0:f3fccc1e": "1.11.0",
   "0:8ae4888e": "1.13.0",
+  "0:263336a8": "1.14.0",
+  "1:29ab0e3c": "1.1",
   "1:2d2cdd4c": "1.2",
   "1:39e7dc83": "1.3",
   "1:e6838faa": "1.4",
@@ -42,6 +46,9 @@ export const AT32_BUILDS = {
   "1:960fcc96": "1.12.0",
   "1:74530c11": "1.13.0",
   "1:98b1d5f0": "1.13.0",
+  "1:fc649f1a": "1.14.0",
+  "1:fdad80d8": "1.14.0",
+  "2:156d8749": "1.1",
   "2:955c860e": "1.2",
   "2:0c9dbb8c": "1.3",
   "2:29a3535b": "1.4",
@@ -61,4 +68,5 @@ export const AT32_BUILDS = {
   "2:7cd4d4f7": "1.11.0",
   "2:c9b717b6": "1.11.0",
   "2:ad6fb1fe": "1.13.0",
+  "2:ef2453f7": "1.14.0",
 };

@@ -113,7 +113,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
       if (p[1] === 3) chip.set(p.subarray(9, 9 + p[7]), ((p[2] << 24) | (p[3] << 16) | (p[4] << 8) | p[5]) - base);
       const r = new Uint8Array(64); r[0] = 0xaa; r[1] = p[1]; r[63] = p[63];
       d.reply(r);
-      if (p[1] === 0x96) later(200, () => { drop(d); if (bad === "start") later(500, () => add(updater())); else { window.__v1fw = "2.11x"; if (v1 && blockB64) window.__v1fw = "2.10"; soul(); } });
+      if (p[1] === 0x96) later(200, () => { drop(d); if (bad === "start") later(500, () => add(updater())); else { window.__v1fw = "2.12x"; if (v1 && blockB64) window.__v1fw = "2.10"; soul(); } });
     } });
   };
   const ready = (async () => {
@@ -151,32 +151,32 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
   const parts = {};
   const b64 = (x) => x.toString("base64");
   const ml112 = b64(old("698a382", "Soul-AT32-ML2-v1.12.0.bin"));
-  const ML2 = "soul-at32/Soul-AT32-ML2-v1.13.0.bin";
+  const ML2 = "soul-at32/Soul-AT32-ML2-v1.14.0.bin";
 
   parts.A = async () => {
     const p = await open({ kind: "ml2", oldB64: ml112 });
     await shown(p);
     const bar = await text(p, "#updtext");
-    ok(/1\.13\.0 \(it has 1\.12\.0\)/.test(bar), "bar: " + bar);
+    ok(/1\.14\.0 \(it has 1\.12\.0\)/.test(bar), "bar: " + bar);
     const first = await p.$eval("#devs .dev button", (x) => [x.textContent, x.className]);
-    ok(first[0] === "Update to Soul AT32 1.13.0" && first[1] === "primary", "the card's first button: " + first);
+    ok(first[0] === "Update to Soul AT32 1.14.0" && first[1] === "primary", "the card's first button: " + first);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/update-bar.png` });
     await p.click('[data-tab="keys"]');
     ok(await p.isVisible("#updbar"), "the bar is there on the other pages too");
     await p.click("#updgo");
     await p.waitForSelector("#flashbox:not(.hidden)");
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/updating.png` });
-    await said(p, /Done: Soul AT32 1\.13\.0 is on the keyboard\. Your keys and settings stayed on it\./);
+    await said(p, /Done: Soul AT32 1\.14\.0 is on the keyboard\. Your keys and settings stayed on it\./);
     ok((await log(p)) === "leave:0,updater,soul", "Soul -> updater -> Soul, settings kept (LEAVE 0): " + await log(p));
     ok(await p.evaluate((f) => window.__holds(f), ML2) && await p.evaluate(() => window.__outside()), "the new program is on, byte for byte; nothing outside it was touched");
     ok((await asks(p)) === 0, "one press, no questions");
     ok(await p.isHidden("#updbar"), "the bar is gone");
-    await p.waitForFunction(() => /Reinstall Soul AT32 1\.13\.0/.test(document.querySelector("#devs").textContent));
+    await p.waitForFunction(() => /Reinstall Soul AT32 1\.14\.0/.test(document.querySelector("#devs").textContent));
     ok(/newest one this program has/.test(await text(p, "#devs .dev .st")), "card: it has the newest one");
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/updated.png` });
-    await p.click("#devs >> text=Reinstall Soul AT32 1.13.0");
+    await p.click("#devs >> text=Reinstall Soul AT32 1.14.0");
     await p.waitForFunction(() => window.__log.filter((x) => x === "soul").length === 2, null, { timeout: 60000 });
-    await said(p, /Done: Soul AT32 1\.13\.0/);
+    await said(p, /Done: Soul AT32 1\.14\.0/);
     ok((await asks(p)) === 1, "Reinstall works too, and asks once");
     await clean(p, "MadLions");
   };
@@ -185,18 +185,18 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     await shown(p);
     await p.click("#updgo");
     await said(p, /Stopped|stopped|answer|update mode/);
-    await p.waitForSelector("#devs .dev >> text=Install Soul AT32 1.13.0", { timeout: 20000 });
+    await p.waitForSelector("#devs .dev >> text=Install Soul AT32 1.14.0", { timeout: 20000 });
     ok(true, "stopped half way: " + await text(p, "#status"));
     ok(!(await p.evaluate(() => Object.keys(localStorage).some((k) => /cf-stock/.test(k)))), "no stock firmware saved on this PC");
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/stopped.png` });
     // the program closed and opened again, the keyboard still in update mode
     await p.evaluate(() => sessionStorage.setItem("inUpdater", "1"));
     await p.reload();
-    await p.waitForSelector("#devs .dev >> text=Install Soul AT32 1.13.0", { timeout: 20000 });
+    await p.waitForSelector("#devs .dev >> text=Install Soul AT32 1.14.0", { timeout: 20000 });
     ok(/no stock firmware needed/.test(await text(p, "#devs .dev .st")), "after a restart: " + await text(p, "#devs .dev .st"));
-    await p.click("#devs .dev >> text=Install Soul AT32 1.13.0");
-    await said(p, /Done: Soul AT32 1\.13\.0 is on the keyboard/);
-    ok(await p.evaluate((f) => window.__holds(f), ML2), "Soul 1.13.0 is on");
+    await p.click("#devs .dev >> text=Install Soul AT32 1.14.0");
+    await said(p, /Done: Soul AT32 1\.14\.0 is on the keyboard/);
+    ok(await p.evaluate((f) => window.__holds(f), ML2), "Soul 1.14.0 is on");
     ok(await p.evaluate(() => ["kpstart", "recal", "lpshow", "qssave"].every((i) => !document.getElementById(i).disabled)), "the settings buttons work straight away");
     await clean(p, "stopped half way");
   };
@@ -204,19 +204,19 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     const p = await open({ kind: "ml2", oldB64: ml112, fail: "start" });
     await shown(p);
     await p.click("#updgo");
-    await said(p, /came back in MadLions' update mode.*Install Soul AT32 1\.13\.0/);
-    await p.click("#devs .dev >> text=Install Soul AT32 1.13.0");
-    await said(p, /Done: Soul AT32 1\.13\.0 is on the keyboard/);
+    await said(p, /came back in MadLions' update mode.*Install Soul AT32 1\.14\.0/);
+    await p.click("#devs .dev >> text=Install Soul AT32 1.14.0");
+    await said(p, /Done: Soul AT32 1\.14\.0 is on the keyboard/);
     ok(true, "Soul did not start at first: said so, and the card put it on again");
     await clean(p, "did not start");
   };
   parts.D = async () => {
     const p = await open({ kind: "ry", oldB64: b64(old("f679f7c", "Soul-AT32-RY-v1.11.0.bin")) });
     await shown(p);
-    ok(/1\.13\.0 \(it has 1\.11\.0\)/.test(await text(p, "#updtext")), "RongYuan bar: " + await text(p, "#updtext"));
+    ok(/1\.14\.0 \(it has 1\.11\.0\)/.test(await text(p, "#updtext")), "RongYuan bar: " + await text(p, "#updtext"));
     await p.click("#updgo");
-    await said(p, /Done: Soul AT32 1\.13\.0 is on the keyboard\. Your keys/);
-    ok(await p.evaluate((f) => window.__holds(f), "soul-at32/Soul-AT32-RY-v1.13.0.bin") && await p.evaluate(() => window.__outside()), "RongYuan: new program on, nothing outside it touched");
+    await said(p, /Done: Soul AT32 1\.14\.0 is on the keyboard\. Your keys/);
+    ok(await p.evaluate((f) => window.__holds(f), "soul-at32/Soul-AT32-RY-v1.14.0.bin") && await p.evaluate(() => window.__outside()), "RongYuan: new program on, nothing outside it touched");
     ok((await asks(p)) === 0, "RongYuan: no questions");
     ok((await p.evaluate(() => localStorage.getItem("soulhe-cf-soul-modes"))) === "[]", "RongYuan: the shared update mode is not remembered after it worked");
     await clean(p, "RongYuan");
@@ -224,34 +224,34 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
   parts.E = async () => {
     let p = await open({ kind: "rec", oldB64: b64(old("f679f7c", "Soul-AT32-v1.11.0.bin")) });
     await shown(p);
-    ok(/1\.13\.0 \(it has 1\.11\.0\)/.test(await text(p, "#updtext")), "recovery-mode build bar: " + await text(p, "#updtext"));
+    ok(/1\.14\.0 \(it has 1\.11\.0\)/.test(await text(p, "#updtext")), "recovery-mode build bar: " + await text(p, "#updtext"));
     await p.click("#updgo");
-    await said(p, /Done: Soul AT32 1\.13\.0 is on the keyboard\. Your keys/);
+    await said(p, /Done: Soul AT32 1\.14\.0 is on the keyboard\. Your keys/);
     ok((await log(p)) === "bootloader,soul", "Soul -> recovery mode by itself -> Soul");
-    ok(await p.evaluate((f) => window.__holds(f), "soul-at32/Soul-AT32-v1.13.0.bin") && await p.evaluate(() => window.__outside()), "recovery-mode build: program part only, the key setup and settings after it untouched");
+    ok(await p.evaluate((f) => window.__holds(f), "soul-at32/Soul-AT32-v1.14.0.bin") && await p.evaluate(() => window.__outside()), "recovery-mode build: program part only, the key setup and settings after it untouched");
     ok((await asks(p)) === 0, "no whole-chip copy asked for, no questions");
     await clean(p, "recovery mode");
     // unplugged half way, the program opened again, another choice of keyboard
     p = await open({ kind: "rec", oldB64: b64(old("f679f7c", "Soul-AT32-v1.11.0.bin")), fail: "write" });
     await shown(p);
     await p.click("#updgo");
-    await p.waitForSelector("#at32rec >> text=Finish the update to Soul AT32 1.13.0", { timeout: 60000 });
+    await p.waitForSelector("#at32rec >> text=Finish the update to Soul AT32 1.14.0", { timeout: 60000 });
     ok(!(await p.$("#at32rec >> text=1. Save the whole chip")), "stopped half way: Finish the update, and no copy of the half-written chip");
     await p.evaluate(() => sessionStorage.setItem("inUpdater", "1"));
     await p.reload();
-    await p.waitForSelector("#at32rec >> text=Finish the update to Soul AT32 1.13.0", { timeout: 20000 });
-    await p.click("#at32rec >> text=Finish the update to Soul AT32 1.13.0");
-    await said(p, /Done: Soul AT32 1\.13\.0 is on the keyboard\. Your keys/);
-    ok(await p.evaluate((f) => window.__holds(f), "soul-at32/Soul-AT32-v1.13.0.bin") && await p.evaluate(() => window.__outside()), "finished after a restart: keys and settings untouched");
+    await p.waitForSelector("#at32rec >> text=Finish the update to Soul AT32 1.14.0", { timeout: 20000 });
+    await p.click("#at32rec >> text=Finish the update to Soul AT32 1.14.0");
+    await said(p, /Done: Soul AT32 1\.14\.0 is on the keyboard\. Your keys/);
+    ok(await p.evaluate((f) => window.__holds(f), "soul-at32/Soul-AT32-v1.14.0.bin") && await p.evaluate(() => window.__outside()), "finished after a restart: keys and settings untouched");
     ok((await p.evaluate(() => localStorage.getItem("soulhe-at32-updating"))) === null, "nothing left over");
     await clean(p, "recovery mode, stopped half way");
   };
   parts.F = async () => {
     let p = await open({ kind: "v1", fw: "2.10" });
     await shown(p);
-    ok(/2\.11 \(it has 2\.10\)/.test(await text(p, "#updtext")), "MAD68 HE Limited bar: " + await text(p, "#updtext"));
+    ok(/2\.12 \(it has 2\.10\)/.test(await text(p, "#updtext")), "MAD68 HE Limited bar: " + await text(p, "#updtext"));
     await p.click("#updgo");
-    await said(p, /Done: Soul firmware 2\.11 is on the MADLIONS MAD68 HE Limited/);
+    await said(p, /Done: Soul firmware 2\.12 is on the MADLIONS MAD68 HE Limited/);
     ok((await log(p)) === "bootloader,updater,soul" && (await asks(p)) === 0, "one press: " + await log(p));
     ok(await p.isHidden("#updbar"), "MAD68: the bar is gone");
     await clean(p, "MAD68 HE Limited");
@@ -283,11 +283,11 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
   };
   parts.G = async () => {
     let p = await open({ kind: "ml2", oldB64: b64(fs.readFileSync(path.join(FW, ML2))) });
-    await p.waitForSelector("#devs .dev >> text=Reinstall Soul AT32 1.13.0", { timeout: 20000 });
+    await p.waitForSelector("#devs .dev >> text=Reinstall Soul AT32 1.14.0", { timeout: 20000 });
     ok(await p.isHidden("#updbar"), "newest already on: no bar");
     await clean(p, "newest");
     p = await open({ kind: "ml2", oldB64: b64(fs.readFileSync(path.join(FW, ML2))), unknown: true });
-    await p.waitForSelector("#devs .dev >> text=Install Soul AT32 1.13.0", { timeout: 20000 });
+    await p.waitForSelector("#devs .dev >> text=Install Soul AT32 1.14.0", { timeout: 20000 });
     ok(await p.isHidden("#updbar") && /can't tell which/.test(await text(p, "#devs .dev .st")), "a build the program doesn't know (maybe newer): no bar, the card says so");
     await clean(p, "unknown build");
     for (const usbName of ["Soul 80HE", "Keychron Q1 HE ANSI (Soul)"]) {
@@ -300,7 +300,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     p = await open({ kind: "ml2", oldB64: b64(old("21cb97d", "Soul-AT32-ML2-v1.4.bin")) });
     await shown(p);
     await p.click("#updgo");
-    await said(p, /Done: Soul AT32 1\.13\.0 is on the keyboard\. Your keys stayed set up; the settings start fresh/);
+    await said(p, /Done: Soul AT32 1\.14\.0 is on the keyboard\. Your keys stayed set up; the settings start fresh/);
     ok((await asks(p)) === 1, "a 1.4 build: says the settings start fresh, and asks first");
     await clean(p, "1.4");
     p = await open({ kind: "ml2", oldB64: ml112, two: true });
