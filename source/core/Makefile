@@ -42,3 +42,21 @@ bench-strafe: soul_core.c soul_core.h bench/strafe_cost_bench.c ../fw/include/di
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I$(STRAFE_TMP).d -o $(STRAFE_TMP) bench/strafe_cost_bench.c soul_core.c -lm
 	$(STRAFE_TMP)
 .PHONY: bench-strafe
+
+# "Where the key actually is" (round 7 W4): the key filter against a finger
+# model, old and new (fw/include/matrix_filter2.h). A few minutes; TRIALS=200
+# HOURS=0.05 for a quick look. ACC_TMP is where the program goes.
+ACC_TMP ?= /tmp/soul_accuracy
+$(ACC_TMP).d/accuracy_lut.h: ../fw/include/distance.h
+	mkdir -p $(ACC_TMP).d
+	sed -n '/^static const uint8_t distance_lut\[\] = {/,/^};/p' ../fw/include/distance.h > $@
+bench-accuracy: bench/accuracy_bench.c ../fw/include/matrix_filter2.h $(ACC_TMP).d/accuracy_lut.h
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -I$(ACC_TMP).d -o $(ACC_TMP) bench/accuracy_bench.c -lm
+	$(ACC_TMP)
+.PHONY: bench-accuracy
+
+# The new key filter's own checks, against the filter it replaces
+test-filter2: test_matrix_filter2.c ../fw/include/matrix_filter2.h
+	$(CC) $(CFLAGS) -o $(ACC_TMP)_test test_matrix_filter2.c -lm
+	$(ACC_TMP)_test
+.PHONY: test-filter2
