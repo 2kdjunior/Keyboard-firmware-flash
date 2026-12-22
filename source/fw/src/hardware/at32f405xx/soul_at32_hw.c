@@ -184,8 +184,11 @@ SA_SMALL static void sa_adc_init(void) {
 #endif
   adc_base_config_type base;
   crm_periph_clock_enable(CRM_ADC1_PERIPH_CLOCK, TRUE);
-  adc_clock_div_set(ADC_DIV_8);
   adc_reset(ADC1);
+  // After the reset, as in all of Artery's examples (r7): the reset clears
+  // every ADC register, this one too, and the ADC then ran at 216 / 2 = 108
+  // MHz (its limit is 28), with a quarter of the sample time meant to be used
+  adc_clock_div_set(ADC_DIV_8);
   adc_base_default_para_init(&base);
   base.sequence_mode = FALSE;
   base.repeat_mode = FALSE;

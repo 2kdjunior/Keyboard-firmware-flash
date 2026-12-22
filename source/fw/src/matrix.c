@@ -24,6 +24,9 @@
 #include "hardware/hardware.h"
 #include "layout.h"
 #include "lib/bitmap.h"
+#if defined(MATRIX_FILTER2)
+#include "matrix_filter2.h"
+#endif
 #include "soul.h"
 #include "soul_live.h"
 #include "soul_events.h"
@@ -72,7 +75,18 @@ static bitmap_t rapid_trigger_disabled[] = MAKE_BITMAP(NUM_KEYS);
 // Fractional part of the filter, 1/16 counts: the filter's state is
 // `adc_filtered * 16 + ema_frac` (-8..7), so `adc_filtered` stays the rounded
 // 12-bit value and the filter still settles exactly on its input
+#if defined(MATRIX_FILTER2)
+// Key filter 2 (matrix_filter2.h): the constants for this many us a scan
+static mf2_key_t mf2_key[NUM_KEYS];
+#define MF2_NOW MF2_CFG(MATRIX_FILTER2)
+#define EMA_FRAC(i) (mf2_key[i].frac)
+// Added to every key's level this frame: half of how far the common shift
+// moved in the last one (a lighting step is not a finger)
+static int32_t mf2_shift;
+#else
 static int8_t ema_frac[NUM_KEYS];
+#define EMA_FRAC(i) (ema_frac[i])
+#endif
 // Rest value after the boot calibration: rest tracking stays near it
 static uint16_t boot_rest[NUM_KEYS];
 // Lowest / highest filtered value in the current rest tracking window
@@ -103,8 +117,10 @@ static bitmap_t bottom_learned[] = MAKE_BITMAP(NUM_KEYS);
 // Keys taken as held at plug-in (rest set to the median of all keys)
 static bitmap_t boot_held[] = MAKE_BITMAP(NUM_KEYS);
 // Spike gate: the raw readings of the last two frames
+#if !defined(MATRIX_FILTER2)
 static uint16_t raw_prev[NUM_KEYS];
 static uint16_t raw_prev2[NUM_KEYS];
+#endif
 // Bottom-out learning: keys more than half way down (a press in progress),
 // the most a settled reading of the current press went past the bottom-out
 // value, and the same for the last press that went past it
@@ -236,7 +252,7 @@ static uint8_t capture_settle[NUM_KEYS];
 //--------------------------------------------------------------------+
 #if !defined(MATRIX_NOISE_FLOOR) || defined(MATRIX_MEAN_REST) ||               \
     !defined(SOUL_SETTINGS_OFFSET) || !SOUL_EVENTS ||                          \
-    !defined(MATRIX_RT_GUARD) || defined(ANALOG_HAS_FRAME_COUNT)
+    !defined(MATRIX_RT_GUARD) || !defined(ANALOG_HAS_KEY_COUNT)
 #error "MATRIX_QUIET_KEYS: only tried with the Soul AT32 updater builds"
 #endif
 typedef struct {
@@ -328,11 +344,29 @@ static bool matrix_take_frame(void) {
  * @brief Start a key's filter at a reading
  */
 static void matrix_filter_seed(uint32_t key, uint16_t raw) {
+#if defined(MATRIX_FILTER2)
+  mf2_seed(&mf2_key[key], &key_matrix[key].adc_filtered, raw);
+  // Slow gain only, and the largest trend from 0, until the calibration ends
+  mf2_key[key].calm = MF2_CALM_OFF;
+  mf2_key[key].spare = 0;
+#else
   key_matrix[key].adc_filtered = raw;
   ema_frac[key] = 0;
   raw_prev[key] = raw_prev2[key] = raw;
+#endif
 }
 
+#if defined(MATRIX_FILTER2)
+/**
+ * @brief One new reading of one key (1/16 counts) through key filter 2
+ *
+ * Its own function: built into the big key loop it costs more (registers)
+ */
+__attribute__((noinline)) static int32_t
+matrix_filter2(mf2_key_t *k, uint16_t *filtered, uint32_t raw16) {
+  return mf2_step(k, filtered, raw16, k->calm + mf2_shift, MF2_NOW);
+}
+#else
 /**
  * @brief Throw out a single wild reading before it reaches the filter
  *
@@ -409,6 +443,7 @@ MATRIX_FILTER_INLINE static int32_t matrix_filter(uint32_t key, uint16_t raw) {
   ema_frac[key] = (int8_t)(acc - (int32_t)filtered * 16);
   return (int32_t)raw - filtered;
 }
+#endif
 
 /**
  * @brief Move a key's rest value, its bottom-out value with it (same travel)
@@ -592,7 +627,7 @@ static void matrix_mean_frame(void) {
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     if (n == 0)
       win_ref[i] = key_matrix[i].adc_filtered;
-    int32_t d = (int32_t)key_matrix[i].adc_filtered * 16 + ema_frac[i] -
+    int32_t d = (int32_t)key_matrix[i].adc_filtered * 16 + EMA_FRAC(i) -
                 (int32_t)win_ref[i] * 16;
     d = d > 1024 ? 1024 : d < -1024 ? -1024 : d;
     win_sum[i] += d;
@@ -726,7 +761,7 @@ static void matrix_mean_noisy_window(uint32_t key) {
 static bool matrix_in_noise(uint32_t key) {
 #if defined(MATRIX_MEAN_REST)
   if (gate16[key])
-    return (int32_t)key_matrix[key].adc_filtered * 16 + ema_frac[key] <=
+    return (int32_t)key_matrix[key].adc_filtered * 16 + EMA_FRAC(key) <=
            (int32_t)mean16[key] + gate16[key];
 #endif
   return key_matrix[key].adc_filtered <=
@@ -978,10 +1013,14 @@ static void matrix_track(uint32_t now) {
   for (uint32_t n = 0; n < TRACK_KEYS_PER_FRAME && track_next < keys; n++) {
     const uint32_t i = track_next++;
     // The key's noise (see matrix_track below)
-    const uint32_t f =
-        (SOUL_NOISE_MEASURED(i) ? soul_noise_sd10(&soul_noise[i]) * 12u / 100u
-                                : 0u) +
-        MATRIX_NOISE_FLOOR;
+    const uint32_t sd10 =
+        SOUL_NOISE_MEASURED(i) ? soul_noise_sd10(&soul_noise[i]) : 0u;
+    const uint32_t f = sd10 * 12u / 100u + MATRIX_NOISE_FLOOR;
+#if defined(MATRIX_FILTER2)
+    // (and with it how far a trend counts as a finger, matrix_filter2.h)
+    if (sd10 && soul_noise[i].n >= 200)
+      mf2_key[i].calm = mf2_calm_noise(sd10, MF2_NOW);
+#endif
     if (f > noise_floor[i])
       noise_floor[i] = (uint8_t)M_MIN(f, MATRIX_NOISE_FLOOR_MAX);
 #if defined(MATRIX_REST_PAUSE)
@@ -1049,9 +1088,13 @@ static void matrix_track(uint32_t now) {
       // x10): the filtered reading wanders about 1.2 of it above its rest
       // over hours (the filter takes ~1/5 of white noise; rest is its low
       // edge). The floor only grows.
-      const uint32_t f =
-          (SOUL_NOISE_MEASURED(i) ? soul_noise_sd10(&soul_noise[i]) * 12u / 100u : 0u) +
-          MATRIX_NOISE_FLOOR;
+      const uint32_t sd10 =
+          SOUL_NOISE_MEASURED(i) ? soul_noise_sd10(&soul_noise[i]) : 0u;
+      const uint32_t f = sd10 * 12u / 100u + MATRIX_NOISE_FLOOR;
+#if defined(MATRIX_FILTER2)
+      if (sd10 && soul_noise[i].n >= 200)
+        mf2_key[i].calm = mf2_calm_noise(sd10, MF2_NOW);
+#endif
       if (f > noise_floor[i])
         noise_floor[i] = (uint8_t)M_MIN(f, MATRIX_NOISE_FLOOR_MAX);
 #endif
@@ -1100,7 +1143,7 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
   // so a sensor resting higher than a fixed guess can never look pressed
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     key_matrix[i].adc_filtered = ADC_MAX_VALUE;
-    ema_frac[i] = 0;
+    EMA_FRAC(i) = 0;
     key_matrix[i].adc_rest_value = ADC_MAX_VALUE;
     key_matrix[i].adc_bottom_out_value = ADC_MAX_VALUE;
     key_matrix[i].distance = 0;
@@ -1165,7 +1208,18 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
         // The filter starts at the first reading instead of far away
         matrix_filter_seed(i, raw);
       else
+#if defined(MATRIX_FILTER2)
+      {
+        mf2_key_t *const k = &mf2_key[i];
+        mf2_step(k, &key_matrix[i].adc_filtered, (uint32_t)raw << 4, k->calm,
+                 MF2_NOW);
+        const uint8_t t = (uint8_t)(k->trend < 0 ? -k->trend : k->trend);
+        if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES && t > k->spare)
+          k->spare = t;
+      }
+#else
         matrix_filter(i, matrix_spike_gate(i, raw));
+#endif
 
       if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES &&
           key_matrix[i].adc_filtered < key_matrix[i].adc_rest_value)
@@ -1188,6 +1242,9 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
     noise_floor[i] =
         (uint8_t)M_MIN(band * 2 + MATRIX_NOISE_FLOOR, MATRIX_NOISE_FLOOR_MAX);
     WINDOW_MAX(i) = 0;
+#endif
+#if defined(MATRIX_FILTER2)
+    mf2_key[i].calm = mf2_calm_boot(mf2_key[i].spare, MF2_NOW);
 #endif
     boot_rest[i] = key_matrix[i].adc_rest_value;
     key_matrix[i].adc_bottom_out_value =
@@ -1258,6 +1315,9 @@ static void matrix_frame_begin(void) {
  * the threshold save
  */
 static void matrix_frame_end(void) {
+#if defined(MATRIX_FILTER2) && defined(MATRIX_COMMON_MODE)
+  const int32_t cm_was = cm16;
+#endif
 #if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
   soul_stats_frame();
 #endif
@@ -1308,6 +1368,9 @@ static void matrix_frame_end(void) {
 #if defined(MATRIX_QUIET_KEYS)
   cm_under = 0;
   memset(cm_count, 0, sizeof(cm_count));
+#endif
+#if defined(MATRIX_FILTER2)
+  mf2_shift = (cm16 > cm_was ? cm16 - cm_was : cm_was - cm16) >> 1;
 #endif
 #endif
 #if defined(SOUL_SETTINGS_OFFSET)
@@ -1484,8 +1547,15 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
 #elif defined(MATRIX_COMMON_MODE)
   // Off the common movement; keys at rest measure it for the next frame
   const int32_t rest_now = key_matrix[i].adc_rest_value;
+#if defined(MATRIX_FILTER2)
+  // (to 1/16 count; rounded to a whole one before)
+  int32_t raw16 = (int32_t)matrix_analog_read(i) * 16 - cm16;
+  raw16 = raw16 < 0 ? 0 : raw16 > ADC_MAX_VALUE * 16 ? ADC_MAX_VALUE * 16 : raw16;
+  const int32_t raw_cm = (raw16 + 8) >> 4;
+#else
   int32_t raw_cm = (int32_t)matrix_analog_read(i) - ((cm16 + 8) >> 4);
   raw_cm = raw_cm < 0 ? 0 : raw_cm > ADC_MAX_VALUE ? ADC_MAX_VALUE : raw_cm;
+#endif
 #if defined(MATRIX_MEAN_REST)
   // Measured from the idle mean, by the keys that have one (2.10): the
   // low-edge rest sits under the noise, so the shift taken off moved every
@@ -1504,7 +1574,15 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   if (!key_matrix[i].is_pressed && rest_now >= 64 &&
       dev < MATRIX_COMMON_MODE && dev > -MATRIX_COMMON_MODE)
     cm_dev[cm_n++] = (int16_t)dev;
+#if defined(MATRIX_FILTER2)
+  const int32_t err = matrix_filter2(&mf2_key[i], &key_matrix[i].adc_filtered,
+                                     (uint32_t)raw16);
+#else
   const int32_t err = matrix_filter(i, matrix_spike_gate(i, (uint16_t)raw_cm));
+#endif
+#elif defined(MATRIX_FILTER2)
+  const int32_t err = matrix_filter2(&mf2_key[i], &key_matrix[i].adc_filtered,
+                                     (uint32_t)matrix_analog_read(i) << 4);
 #else
   const int32_t err =
       matrix_filter(i, matrix_spike_gate(i, matrix_analog_read(i)));
@@ -1843,6 +1921,13 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
     int32_t raw = matrix_analog_read((uint8_t)i);
 #if defined(MATRIX_COMMON_MODE)
     // Off the common movement; keys at rest measure it for the next frame
+#if defined(MATRIX_FILTER2)
+    // (to 1/16 count; rounded to a whole one for the count of the keys)
+    int32_t raw16 = raw * 16 - cm16;
+    raw16 = raw16 < 0                    ? 0
+            : raw16 > ADC_MAX_VALUE * 16 ? ADC_MAX_VALUE * 16
+                                         : raw16;
+#endif
     raw -= shift;
     raw = raw < 0 ? 0 : raw > ADC_MAX_VALUE ? ADC_MAX_VALUE : raw;
     const int32_t rest = km->adc_rest_value;
@@ -1852,7 +1937,15 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
       counted += at < MATRIX_COMMON_MODE ? 0x10001u : 1u;
     }
 #endif
+#if defined(MATRIX_FILTER2)
+#if !defined(MATRIX_COMMON_MODE)
+    const int32_t raw16 = raw * 16;
+#endif
+    const int32_t err = matrix_filter2(&mf2_key[i], &key_matrix[i].adc_filtered,
+                                       (uint32_t)raw16);
+#else
     const int32_t err = matrix_filter(i, matrix_spike_gate(i, (uint16_t)raw));
+#endif
     const uint32_t f = km->adc_filtered;
     quiet_t *const q = &quiet[i];
     if (f < q->min)

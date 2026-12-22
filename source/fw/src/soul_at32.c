@@ -987,6 +987,21 @@ static uint8_t sa_chain_stored(void) {
   return (v & 63u) >= 6 && (v & 63u) <= 60 && v < 192 ? v : 0;
 }
 
+// The settle to play with when the keyboard has not proved its own. The MAD
+// Light 60 HE / MAD60 HE V2 (selects PB3-PB5, 9 inputs) is known: MadLions'
+// own firmware leaves its sensors 9 to 15 us (read from its v1.03 file,
+// research/round7), so 16 is safe there. Any other board: at least
+// SA_PLAY_SETTLE_US. A longer one the key finder had to use (40, 80) stays.
+SA_COLD static uint32_t sa_play_settle(const sa_scan_t *s) {
+  uint32_t pins = 0;
+  for (uint32_t i = 0; i < s->num_addr; i++)
+    pins |= 1u << (s->addr[i] & 31u);
+  if (s->num_addr == 3 && pins == 7u << 19 && s->num_inputs == 9 &&
+      s->settle_us <= 30)
+    return SA_MADLIGHT_SETTLE_US;
+  return s->settle_us > SA_PLAY_SETTLE_US ? s->settle_us : SA_PLAY_SETTLE_US;
+}
+
 SA_COLD static bool sa_chain_load(const sa_scan_t *s) {
   sa_chain_t *const h = &sa_ram.chain.hw;
   if (s->num_steps != 1 || sa_col_n > SA_CHAIN_COLS ||
@@ -1020,7 +1035,7 @@ SA_COLD static bool sa_chain_load(const sa_scan_t *s) {
   uint32_t us = own & 63u;
   h->sample = own ? own >> 6 : SA_PLAY_SAMPLE;
   if (!own)
-    us = s->settle_us > SA_PLAY_SETTLE_US ? s->settle_us : SA_PLAY_SETTLE_US;
+    us = sa_play_settle(s);
   h->settle = us * SA_HW_CYCLES_PER_US;
   return true;
 }
@@ -1224,7 +1239,7 @@ SA_COLD static bool sa_settle_command(const uint8_t *in, uint8_t *out) {
     // in [3] microseconds (0 = the default again) [4] sample time code
     if (v && (v < 6 || v > 60))
       r0 = 2;
-    else if (v && (v < SA_PLAY_SETTLE_US || code) &&
+    else if (v && (v < sa_play_settle(&sa_active->scan) || code) &&
              (!out[2] || code != r->test.sample ||
               v < out[2] + out[2] / 4u + 1u))
       r0 = 3;

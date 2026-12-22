@@ -24,6 +24,8 @@
 // goes before SA_PLAY_SETTLE_US. SA_PLAY_SAMPLE: 0 = 28.5 ADC cycles, 1 =
 // 13.5, 2 = 7.5 (at 27 MHz, plus 12.5 cycles for the conversion)
 #define SA_PLAY_SETTLE_US 20
+// (the MAD Light 60 HE itself, src/soul_at32.c sa_play_settle)
+#define SA_MADLIGHT_SETTLE_US 16
 #define SA_PLAY_SAMPLE 0
 // The chain counts its frames (ANALOG_HAS_FRAME_COUNT); the key filter stays
 // what the other Soul AT32 builds use (config.h MATRIX_EMA_ALPHA_EXPONENT,
@@ -33,6 +35,12 @@
 // (r7) The matrix tells the layout when a key changed and runs it after each
 // column: a change goes to USB in the middle of the scan (src/layout.c)
 #define MATRIX_CHANGE_HOOK 1
+// Key filter 2 (matrix_filter2.h): the constants for this many us a scan
+#define MATRIX_FILTER2 223
+// A bottom-out reading counts as settled after 6 ms, as at 1,300 scans/s where
+// 8 scans were chosen (matrix.h). Needed with this filter: it stays so close
+// to a moving key that "raw near filtered" alone no longer means "still"
+#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 25
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
