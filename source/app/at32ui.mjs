@@ -603,7 +603,7 @@ export function createAt32UI(ctx) {
         const k = { label: `Extra ${fs.extras}`, code: 0, fn: 1, x: fs.extras - 1, w: 1, y: maxY, index: total + fs.extras };
         fs.list.push(k);
         fs.keys.push({ ...k, site: got.site, delta: got.delta, pos: keyPos(k) });
-        $("fnote").textContent = `Extra key ${fs.extras} added. Set what it types on the Keymap page afterwards.`;
+        $("fnote").textContent = `Extra key ${fs.extras} added. Set what it types under Keymap & lights afterwards.`;
       }
     }
   }
@@ -696,7 +696,7 @@ export function createAt32UI(ctx) {
     const saved = lt.info.saved;
     box.innerHTML = `<h4>Lights</h4>
       <p class="note" style="margin:0" id="lwhat">${saved
-        ? `The lights are set up: ${lt.info.count} light${lt.info.count === 1 ? "" : "s"}. Pick the effect and colour on the Lighting page.`
+        ? `The lights are set up: ${lt.info.count} light${lt.info.count === 1 ? "" : "s"}. Pick the effect and colour under Keymap & lights.`
         : "This keyboard's lights are off: Soul doesn't know how they are wired yet. Finding them takes a few minutes. Soul turns the lights on and asks what you see, then lights one light at a time and you press the key under it. The keys still type while you do this, so keep this window in front."}</p>
       <div class="row" style="margin-top:8px">
         <button id="lstart" class="${saved ? "" : "primary"}">${saved ? "Find the lights again" : "Find the lights"}</button>
@@ -735,7 +735,7 @@ export function createAt32UI(ctx) {
     const what = !able ? `Soul can light this keyboard, but it needs a newer Soul AT32 on it (${CHIP_VERSION} or later). To put it on: press Update on this page. Its keys stay set up.`
       : !saved ? "This keyboard's lights are off. Soul already knows where they all are, so there is nothing to find."
       : lt.info.state === STATE.UNUSED ? `The lights are saved on the keyboard, but they are not on: ${lightReason(lt.info.reason)}.`
-      : `The lights are set up: ${lt.info.count} lights. Pick the effect and colour on the Lighting page.`;
+      : `The lights are set up: ${lt.info.count} lights. Pick the effect and colour under Keymap & lights.`;
     box.innerHTML = `<h4>Lights</h4>
       <p class="note" style="margin:0" id="lwhat">${esc(what)}</p>
       ${able ? `<div class="row" style="margin-top:8px">
@@ -781,12 +781,12 @@ export function createAt32UI(ctx) {
     showLights();
     await ctx.onLights?.();
     if (seen) {
-      status(`The lights are on: ${count} lights, ${matched} keys lit. Pick the effect and colour on the Lighting page.`, "ok");
+      status(`The lights are on: ${count} lights, ${matched} keys lit. Pick the effect and colour under Keymap & lights.`, "ok");
       return;
     }
     $("lstage").classList.remove("hidden");
     $("lask").textContent = "The lights are saved, but you don't see them.";
-    $("lnote").textContent = `${lt.info.answered === ANSWERED.YES ? "The keyboard's light chip answers Soul, so Soul is talking to it. " : lt.info.answered === ANSWERED.NO ? "The keyboard's light chip did not answer Soul. " : ""}Look at the Lighting page first: an effect has to be picked and the brightness turned up. Still dark? Press Save a lights report and send it in.`;
+    $("lnote").textContent = `${lt.info.answered === ANSWERED.YES ? "The keyboard's light chip answers Soul, so Soul is talking to it. " : lt.info.answered === ANSWERED.NO ? "The keyboard's light chip did not answer Soul. " : ""}Look at Lighting (under Keymap & lights) first: an effect has to be picked and the brightness turned up. Still dark? Press Save a lights report and send it in.`;
     status("The lights are saved but did not come on. Save a lights report and send it in.", "bad");
   }
 
@@ -911,7 +911,7 @@ export function createAt32UI(ctx) {
     if (!lt.info.saved || !back?.checkOk) throw new LightError("The keyboard did not keep the lights. Try again.");
     const under = mapped.ledKey.filter((k) => k >= 0).length;
     $("lbar").style.width = "100%";
-    status(`Lights saved: ${mapped.count} light${mapped.count === 1 ? "" : "s"}, ${under} under keys. Pick the effect and colour on the Lighting page.`, "ok");
+    status(`Lights saved: ${mapped.count} light${mapped.count === 1 ? "" : "s"}, ${under} under keys. Pick the effect and colour under Keymap & lights.`, "ok");
     showLights();
     await ctx.onLights?.();
   }

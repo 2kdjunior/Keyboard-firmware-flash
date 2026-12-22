@@ -197,12 +197,13 @@ export function createShare(ctx) {
     if (!box) return;
     if (!ctx.kb) { box.innerHTML = ""; return; }
     box.innerHTML = `<h4>Share or back up profile <span class="profnum">${ctx.profile + 1}</span></h4>
-      <p class="note" style="margin:0 0 8px">Everything on this profile: actuation and Rapid Trigger, how each key fires, dead zones, SOCD pairs, game keys, Lowest point mode${ctx.v208 ? ", neighbour guard" : ""} and the keymap. Save it as a file, or make a short code to paste to a friend.</p>
+      <p class="note" style="margin:0 0 8px">Keep it as a file, or send a friend a short code.</p>
       <div class="row"><button id="shsave">Save as a file</button><button id="shmake">Make a share code</button>
         <input type="file" id="shfile" accept=".json,application/json" class="hidden"><button id="shload">Load a file…</button></div>
       <div id="shcodebox" class="hidden"><textarea id="shcode" readonly aria-label="Share code"></textarea><div class="row" style="margin-top:6px"><button class="small" id="shcopy">Copy</button><span class="note" style="margin:0" id="shcodenote"></span></div></div>
       <div class="row" style="margin-top:8px"><input type="text" id="shpaste" placeholder="Paste a share code (${CODE_PREFIX}…)" aria-label="Share code to load"><button id="shcheck">Check it</button></div>
       <div id="shpreview"></div>
+      <details class="tuck" id="shwhat"><summary>What is included</summary><p class="note">Everything on this profile: actuation and Rapid Trigger, how each key fires, dead zones, SOCD pairs, game keys, Lowest point mode${ctx.v208 ? ", neighbour guard" : ""} and the keymap.</p></details>
       <div class="f8-undo ${undo ? "" : "hidden"}" id="shundorow"><button id="shundo">Undo the import</button><span class="note">Puts profile ${(undo?.profile ?? ctx.profile) + 1} back to how it was.</span></div>`;
     $("shsave").addEventListener("click", saveFile);
     $("shmake").addEventListener("click", makeCode);

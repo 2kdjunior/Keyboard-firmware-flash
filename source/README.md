@@ -61,11 +61,13 @@ by USB ID and says what each one needs; the ATK68 V2 Pro (MadLions controller) j
 auto-build, with its update-mode ID taken from its own stock file. The firmware-file check
 also recognises RongYuan, Bytech and Sonix images. See `docs/OTHER-BRANDS.md`.
 
-**Layout (Soul HE 2.8.0):** a sidebar of pages like Wootility and Keychron Launcher
-(Home, Performance, Game keys, Key Print, SOCD, Keymap, Lighting, Test keys, Keyboard),
-greyed out until a keyboard is connected, with the keyboard and profile at the bottom.
-Home has three start steps, then **Quick setups** (Competitive, Movement keys, Lowest point,
-Typing; one click for the whole profile, each with Undo). Key pages show the keyboard picture,
+**Layout (Soul HE 2.22.0):** a sidebar of seven pages, some with tabs at the top: Home,
+Performance, Games (Tournament mode, SOCD, Extra keys), Key Print (Record and tune, Lowest
+point mode, Practice), Keymap & lights, Test (Watch keys, Check keys, What fired) and
+Settings. Greyed out until a keyboard is connected, with the keyboard and profile at the
+bottom. Home shows what is on, then **Pick a setup** (Competitive, Movement keys, Lowest
+point, Typing, or a game; one click for the whole profile, each with Undo). Every card is a
+title, one short line and its button; the longer explanation sits in a fold under it. Key pages show the keyboard picture,
 which shrinks to fit; **Pick by pressing** picks keys by pressing them on the real keyboard
 (key presses don't reach the window meanwhile). Performance has a save bar that lights up
 with unsaved changes (Discard, Ctrl+S). The icon is `art/icon.svg`; `desktop/set-icon.js`
@@ -141,7 +143,7 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
   Fn+Backspace misclick, Fn+T Tournament mode, with Soul HE closed; the keys light up to
   show what changed. Each key also measures its own noise and ignores it (rest at its
   idle mean), and Rapid Trigger can't flip on noise. Details: `docs/CHANGES-2.10.md`.
-- **Tournament mode** (2.07, Game keys tab, or a TOURNAMENT key on the keymap): one
+- **Tournament mode** (2.07, Games page, or a TOURNAMENT key on the keymap): one
   switch for the whole keyboard. SOCD, Full press and macro keys act as plain keys and
   Quick Stop / Multi-tap stop, so every key sends only its own press; Rapid Trigger,
   Intent Trigger, Ultra Click and Lowest point mode stay on. Settings come back when it's
@@ -153,7 +155,7 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
 - **Keymap picker**: Main / Fn / layer buttons, a searchable key list, Clear key and Reset
   layer. Precision (Standard / High / Ultra) sets how fine the distance sliders move
   (Ultra = one sensor step, about 0.016 mm on a 4 mm switch).
-- **Polling rate: 1000 Hz, or 8000 Hz opt-in** (2.10, Keyboard page): the chip's own
+- **Polling rate: 1000 Hz, or 8000 Hz opt-in** (2.10, Settings page): the chip's own
   high-speed USB PHY, switched on as the stock firmware does it. If the PC doesn't set
   the keyboard up within 3 s it falls back to 1000 Hz by itself. Not yet tried on a real
   board. It works on top of Intent Trigger: flick D while holding A,

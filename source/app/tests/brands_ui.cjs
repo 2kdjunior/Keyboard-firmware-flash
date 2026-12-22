@@ -40,6 +40,7 @@ const mock = () => {
   const info = await p.evaluate(() => window.__info);
   ok(/VID_3151&PID_5030/.test(info) && /What this program knows/.test(info) && /photo of the chip/.test(info), "keyboard info file names the IDs, what is known and what to send");
   ok((await p.evaluate(() => window.__sent)).length === 0, "nothing was opened or sent to any of these keyboards");
+  await p.evaluate(() => { document.getElementById("moreways").open = true; });
   await p.click("text=Which keyboards work?");
   const sup = (await p.textContent("#supported")).replace(/\s+/g, " ");
   ok(/ATK68 V2 Pro/.test(sup) && /Attack Shark/.test(sup) && /Keychron Q0-Q6/.test(sup) && /AULA HERO/.test(sup) && /Sonix/.test(sup), "Which keyboards work lists ATK, Attack Shark, Keychron and AULA");

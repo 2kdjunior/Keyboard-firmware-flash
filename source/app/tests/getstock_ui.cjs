@@ -56,7 +56,7 @@ const mock = ({ desktop }) => {
     await p.addInitScript(mock, { desktop });
     await p.goto(URL);
     await p.waitForSelector("#gswatch", { state: "attached" });
-    await p.evaluate(() => { document.getElementById("otherways").open = true; document.getElementById("getfw").open = true; });
+    await p.evaluate(() => { document.getElementById("moreways").open = true; document.getElementById("otherways").open = true; document.getElementById("getfw").open = true; });
     return p;
   };
   const text = (p, sel) => p.$eval(sel, (e) => e.textContent);

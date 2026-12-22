@@ -1,18 +1,26 @@
-// Next to Lowest point mode (Key Print page), 2.08: the neighbour guard
-// switch (per profile) and the misclick key, in plain words. 2.11: Echo Guard
-// (per profile) with what it has caught since the keyboard was plugged in.
+// "Misclick protection" card under Lowest point mode (Key Print page): one
+// row each for the neighbour guard and the misclick key (2.08), Echo Guard and
+// the Proof Recorder (2.11), with the long explanation folded under each row.
 import { addStyle, needs208 } from "./ui208.mjs";
 
 export const SP_MISCLICK = 0xf9;
 const KC_BACKSPACE = 40;
 
 addStyle("f8-guard", `
-  #guardbox { border-top:1px solid var(--line, #2a2f3a); margin-top:12px; padding-top:12px; display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); }
-  #guardbox > div { min-width:0; }
-  #guardbox h4 { margin:0 0 4px; font-size:15px; }
-  #guardbox p { margin:4px 0 8px; }
-  #guardbox kbd { border:1px solid var(--line, #2a2f3a); border-bottom-width:2px; border-radius:4px; padding:0 5px; font:inherit; font-size:12px; color:var(--text, #e8eaf0); }
+  #guardbox h4 { display:flex; align-items:center; gap:10px; margin:0 0 4px; font-size:16px; }
+  #guardbox .gd-row { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:4px 20px; align-items:center; padding:14px 0; border-top:1px solid var(--line, #2a2f3a); }
+  #guardbox h4 + .gd-row { border-top:0; }
+  #guardbox .gd-row:last-child { padding-bottom:0; }
+  #guardbox .gd-row b.gd-name { display:block; font-size:14px; }
+  #guardbox .gd-row .gd-line { margin:0; color:var(--dim, #9aa3b2); font-size:13px; }
+  #guardbox .gd-row > details { grid-column:1 / -1; margin:0; }
+  #guardbox .gd-row > details > summary { font-size:12.5px; color:var(--faint, #7f889b); }
+  #guardbox .gd-row > details p { margin:6px 0 0; }
+  #guardbox .gd-row > details .row { margin:10px 0 0; }
 `);
+
+// The folds that are open (by name), so a redraw leaves them open
+export const openFolds = (box) => new Set([...box.querySelectorAll("details[data-fold][open]")].map((d) => d.dataset.fold));
 
 // 2.11 Proof Recorder: is the depth floor proven on this player's hands?
 // Worth it when it would have stopped at least 30% of the misclicks they
@@ -46,7 +54,7 @@ export function createGuard(ctx) {
     if (!box) return;
     if (!ctx.kb) { box.innerHTML = ""; return; }
     if (!ctx.v208) {
-      box.innerHTML = `<div><h4>Neighbour guard and the misclick key</h4><p class="note">A key can't fire early while the key next to it is going down hard, and one key on your keymap marks a misclick.</p>${needs208("This")}</div>`;
+      box.innerHTML = `<div class="auto"><h4>Misclick protection</h4><p class="note">A key can't fire early while the key next to it is going down hard, and one key on your keymap marks a misclick.</p>${needs208("This")}</div>`;
       return;
     }
     try { bits = await ctx.kb.neighbourGuard(); } catch { bits = 0; }
@@ -56,11 +64,13 @@ export function createGuard(ctx) {
     let echo = null;
     if (ctx.echoGuard) { try { echo = await ctx.kb.echoGuard(); } catch { echo = null; } }
     const eon = !!echo && !!(echo.bits & (1 << ctx.profile));
-    const echoHtml = !echo ? "" : `<div id="echobox"><h4><label class="switch"><input type="checkbox" id="eguard" ${eon ? "checked" : ""}> Echo Guard</label> <span class="chip ${eon ? "ok" : ""}">${eon ? "on" : "off"} in profile ${ctx.profile + 1}</span></h4>
-        <p class="note">Your fingers are linked: when one finger hits a key hard, the fingers next to it dip a little too. Echo Guard spots that dip and doesn't let it press the key. Hit W and the finger resting on A or D no longer fires it. A real press still goes through: a fast one at once, a slow one once it's ${ctx.toMm(echo.depth, ctx.travelUm).toFixed(1)} mm deep. It also works between W, A, S and D, but never between A and D or W and S, so counter-strafing is never touched. On out of the box.</p>
-        <p class="note" id="echostats">Since you plugged it in: <b>${echo.caught}</b> finger dips stopped${echo.passed ? `, ${echo.passed} of them pressed on through` : ""}.${echo.changed ? ` Your misclick and missed-it keys have adjusted ${echo.changed} key${echo.changed === 1 ? "" : "s"}.` : ""}</p>
-        ${echo.changed ? `<div class="row"><button class="small" id="eforget">Undo what the misclick keys taught it</button></div>` : ""}
-        ${echo.positions ? "" : `<p class="note">This build doesn't know where its keys sit, so Echo Guard can't act on it.</p>`}</div>`;
+    const fold = (name, html) => `<details class="tuck" data-fold="${name}"><summary>How it works</summary>${html}</details>`;
+    const echoHtml = !echo ? "" : `<div class="gd-row" id="echobox"><div><b class="gd-name">Echo Guard</b>
+        <p class="gd-line" id="echostats">Stops a finger dragged along by its neighbour. <b>${echo.caught}</b> finger dips stopped${echo.passed ? `, ${echo.passed} of them pressed on through` : ""} since you plugged it in.</p>
+        ${echo.positions ? "" : `<p class="gd-line">This build doesn't know where its keys sit, so Echo Guard can't act on it.</p>`}</div>
+        <label class="switch"><span class="sr">Echo Guard</span><input type="checkbox" id="eguard" ${eon ? "checked" : ""}></label>
+        ${fold("echo", `<p class="note">Your fingers are linked: when one finger hits a key hard, the fingers next to it dip a little too. Echo Guard spots that dip and doesn't let it press the key. Hit W and the finger resting on A or D no longer fires it. A real press still goes through: a fast one at once, a slow one once it's ${ctx.toMm(echo.depth, ctx.travelUm).toFixed(1)} mm deep. It also works between W, A, S and D, but never between A and D or W and S, so counter-strafing is never touched. On out of the box.</p>
+        ${echo.changed ? `<div class="row"><button class="small" id="eforget">Undo what the misclick keys taught it</button><span class="note">Your misclick and missed-it keys have adjusted ${echo.changed} key${echo.changed === 1 ? "" : "s"}.</span></div>` : ""}`)}</div>`;
     let proof = null;
     if (ctx.proof) { try { proof = await ctx.kb.proof(); } catch { proof = null; } }
     const proofHtml = !proof ? "" : (() => {
@@ -71,21 +81,28 @@ export function createGuard(ctx) {
       const said = proof.marked
         ? `You marked <b>${proof.marked}</b> misclick${proof.marked === 1 ? "" : "s"}; a ${mm} mm floor would have stopped <b>${proof.markedRefused}</b> of them (${pct(v.caught)}). Of your other ${v.others} presses it would have blocked <b>${v.blocked}</b> (${pct(v.cost)}).`
         : `No misclicks marked yet. ${proof.fires} presses judged so far.`;
-      const verdict = fon ? `<p class="note"><b>The ${mm} mm floor is on in profile ${ctx.profile + 1}.</b> Lowest point mode won't fire a key early before it's ${mm} mm deep.</p>`
-        : v.state === "collecting" ? `<p class="note">Keep playing and press your misclick key whenever a key fires that you didn't mean. After ${PROOF_MIN_MARKS} marks Soul HE tells you whether the floor is worth it for your hands (${PROOF_MIN_MARKS - proof.marked} to go).</p>`
-        : v.state === "earned" ? `<p class="note"><b>Proven on your hands:</b> the floor would have stopped ${pct(v.caught)} of your misclicks and blocked only ${pct(v.cost)} of your real presses.</p>`
-        : `<p class="note"><b>Not worth it for you yet:</b> it would stop too few of your misclicks, or block too many real presses. Keep the lowest point as it is.</p>`;
-      return `<div id="proofbox"><h4>Proof Recorder <span class="chip ok">always on, changes nothing</span></h4>
-        <p class="note">Every time a key fires, the keyboard also checks quietly whether a stricter rule (no early fire before ${mm} mm) would have stopped it. Your misclick key now marks any key that just fired, not only early fires. Nothing changes in game until you switch it on, so you only change something that's been proven on your own presses.</p>
-        <p class="note" id="proofstats">Since you plugged it in: ${said}</p>${verdict}
-        <div class="row">${fon ? `<button class="small" id="flooroff">Turn the floor off in profile ${ctx.profile + 1}</button>` : v.state === "earned" ? `<button class="small" id="flooron">Turn on the ${mm} mm floor in profile ${ctx.profile + 1}</button>` : ""}<button class="small" id="proofreset">Start counting again</button></div></div>`;
+      const verdict = fon ? `<b>The ${mm} mm floor is on in profile ${ctx.profile + 1}.</b> Lowest point mode won't fire a key early before it's ${mm} mm deep.`
+        : v.state === "collecting" ? `After ${PROOF_MIN_MARKS} marks with your misclick key, it tells you whether a stricter rule is worth it (${PROOF_MIN_MARKS - proof.marked} to go).`
+        : v.state === "earned" ? `<b>Proven on your hands:</b> a ${mm} mm floor would have stopped ${pct(v.caught)} of your misclicks and blocked only ${pct(v.cost)} of your real presses.`
+        : `<b>Not worth it for you yet:</b> a stricter rule would stop too few of your misclicks, or block too many real presses. Keep the lowest point as it is.`;
+      return `<div class="gd-row" id="proofbox"><div><b class="gd-name">Proof Recorder</b><p class="gd-line">${verdict}</p></div>
+        ${fon ? `<button class="small" id="flooroff">Turn the floor off</button>` : v.state === "earned" ? `<button class="small" id="flooron">Turn on the ${mm} mm floor</button>` : "<span></span>"}
+        ${fold("proof", `<p class="note">Always on, and changes nothing by itself. Every time a key fires, the keyboard also checks quietly whether a stricter rule (no early fire before ${mm} mm) would have stopped it. Press your misclick key whenever a key fires that you didn't mean: it marks any key that just fired, not only early fires. Nothing changes in game until you switch the floor on, so you only change something that's been proven on your own presses.</p>
+        <p class="note" id="proofstats">Since you plugged it in: ${said}</p>
+        <div class="row"><button class="small" id="proofreset">Start counting again</button></div>`)}</div>`;
     })();
-    box.innerHTML = `<div><h4><label class="switch"><input type="checkbox" id="nguard" ${on ? "checked" : ""}> Neighbour guard</label> <span class="chip ${on ? "ok" : ""}">${on ? "on" : "off"} in profile ${ctx.profile + 1}</span></h4>
-        <p class="note">While a key is going down hard, the keys right next to it can't fire early. A finger rolling off E no longer fires R at 0.10 mm. A real press on the neighbour still fires: it only has to go a little deeper or faster. On out of the box.</p></div>
-      <div><h4>Misclick key</h4>
-        <p class="note">Put <b>MISCLICK</b> on a spare key. When a key fires by mistake in a game, press it: the keyboard makes the key that just fired early a little stricter, at once (a key that fired at its normal point is only marked for the Proof Recorder). It sends nothing to the game. In Tournament mode it does nothing (2.10), so nothing changes in a match.</p>
-        <p class="note" id="mcwhere">${where ? `It is on <b>${ctx.keyName(where.k)}</b>${where.l ? ` (${where.l === 1 ? "Fn" : "layer " + where.l} layer)` : ""} in profile ${ctx.profile + 1}.` : "Not on your keymap yet."}</p>
-        <div class="row">${where ? "" : bksp >= 0 ? `<button class="small" id="mcput">Put it on Fn + Backspace</button>` : ""}<button class="small" id="mckeymap">Choose a key in Keymap</button></div></div>${echoHtml}${proofHtml}`;
+    const open = openFolds(box);
+    box.innerHTML = `<div class="auto"><h4>Misclick protection <span class="chip">profile ${ctx.profile + 1}</span></h4>
+      <div class="gd-row"><div><b class="gd-name">Neighbour guard</b><p class="gd-line">A finger rolling off one key can't fire the key next to it.</p></div>
+        <label class="switch"><span class="sr">Neighbour guard</span><input type="checkbox" id="nguard" ${on ? "checked" : ""}></label>
+        ${fold("neighbour", `<p class="note">While a key is going down hard, the keys right next to it can't fire early. A finger rolling off E no longer fires R at 0.10 mm. A real press on the neighbour still fires: it only has to go a little deeper or faster. On out of the box.</p>`)}</div>
+      ${echoHtml}
+      <div class="gd-row"><div><b class="gd-name">Misclick key</b>
+        <p class="gd-line">Press it when a key fires by mistake: that key gets stricter. <span id="mcwhere">${where ? `It is on <b>${where.l ? (where.l === 1 ? "Fn + " : `layer ${where.l}, `) : ""}${ctx.keyName(where.k)}</b>.` : "Not on your keymap yet."}</span></p></div>
+        <span class="gd-btns">${where ? "" : bksp >= 0 ? `<button class="small" id="mcput">Put it on Fn + Backspace</button> ` : ""}<button class="small" id="mckeymap">${where ? "Move it" : "Choose a key"}</button></span>
+        ${fold("misclick", `<p class="note">Put <b>MISCLICK</b> on a spare key. When a key fires by mistake in a game, press it: the keyboard makes the key that just fired early a little stricter, at once (a key that fired at its normal point is only marked for the Proof Recorder). It sends nothing to the game. In Tournament mode it does nothing (2.10), so nothing changes in a match.</p>`)}</div>
+      ${proofHtml}</div>`;
+    box.querySelectorAll("details[data-fold]").forEach((d) => { d.open = open.has(d.dataset.fold); });
     const setFloor = async (on) => {
       try {
         await ctx.kb.setDepthFloor(ctx.profile, on, proof.trialFloor === proof.defaultFloor ? 0 : proof.trialFloor);
@@ -133,7 +150,7 @@ export function createGuard(ctx) {
 
   // Reading the keymap layers takes a moment: only while the page shows
   let stale = false;
-  document.querySelector('[data-tab="print"]')?.addEventListener("click", () => { if (stale) { stale = false; render(); } });
+  document.querySelector('[data-tab="lowest"]')?.addEventListener("click", () => { if (stale) { stale = false; render(); } });
   return {
     connect: render,
     refresh() { if (box && box.offsetParent) render(); else stale = true; },

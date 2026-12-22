@@ -54,11 +54,12 @@ function riscvFile() {
   const guard = await p.evaluate(() => (typeof HIDDevice === "undefined" ? "none" : String(!!HIDDevice.prototype.__soulGuard)));
   ok(guard === "none" || guard === "true", `send guard installed on HIDDevice (${guard})`);
   // Which keyboards work
+  await p.click("#moreways > summary");
   await p.click("text=Which keyboards work?");
   const sup = (await p.textContent("#supported")).replace(/\s+/g, " ");
   ok(/MelGeek/.test(sup) && /Razer/.test(sup) && /SteelSeries Apex Pro TKL/.test(sup) && /Redragon K673/.test(sup) && /DrunkDeer A75 Ultra/.test(sup) && /Pulsar/.test(sup), "Which keyboards work lists the new brands");
   // Check a firmware file: a RISC-V update file
-  await p.evaluate(() => { document.getElementById("otherways").open = true; document.getElementById("getfw").open = true; });
+  await p.evaluate(() => { document.getElementById("moreways").open = true; document.getElementById("otherways").open = true; document.getElementById("getfw").open = true; });
   await p.setInputFiles("#checkfile", { name: "Halo65HE_V119.bin", mimeType: "application/octet-stream", buffer: riscvFile() });
   await p.waitForFunction(() => document.querySelector("#caught .dev"));
   const got = (await p.textContent("#caught .dev")).replace(/\s+/g, " ");

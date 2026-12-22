@@ -90,7 +90,7 @@ const mock = ({ opts, seen }) => {
     const t = await open({ answered }, false);
     await t.p.click("#lstart");
     await t.statusIs(/did not come on/);
-    ok(re.test(await t.p.textContent("#lnote")) && /Lighting page first/.test(await t.p.textContent("#lnote")), `dark (chip answered ${answered}): ${await t.p.textContent("#lnote")}`);
+    ok(re.test(await t.p.textContent("#lnote")) && /under Keymap & lights\) first/.test(await t.p.textContent("#lnote")), `dark (chip answered ${answered}): ${await t.p.textContent("#lnote")}`);
     ok(await t.p.evaluate(() => !!window.__pk.st.saved), "the lights stay saved");
     if (!answered) await t.shot("chip-dark");
     await t.p.click("#lreport");

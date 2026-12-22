@@ -1,4 +1,4 @@
-// Polling rate for Soul AT32 boards on high-speed USB (Keyboard page).
+// Polling rate for Soul AT32 boards on high-speed USB (Settings page).
 //
 // The rate lives in libhmk's saved options (GET_OPTIONS 9 / SET_OPTIONS 10):
 // bit 2 high_polling_rate_enabled, bits 12..13 poll_slower (fw/include/
@@ -26,7 +26,7 @@ export function optionsWithRate(raw, rate) {
   return (raw & ~POLL_BITS & 0xffff) | 4 | (i << 12);
 }
 
-// What the Keyboard page can offer, from INFO:
+// What the Settings page can offer, from INFO:
 // { show, rates, locked, why }
 // info.hsCapable: the board has a high-speed port it can switch to (the
 // MAD68 HE Limited, 0xB7: usbspeed.mjs), so 1000 Hz is never "the wiring".

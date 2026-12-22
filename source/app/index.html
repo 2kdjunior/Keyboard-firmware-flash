@@ -64,7 +64,6 @@
   h1 { font-size:15px; font-weight:600; margin:0; line-height:1.25; letter-spacing:-.005em; }
   .brand small { display:block; color:var(--faint); font-size:12px; font-weight:400; }
   .tabs { display:flex; flex-direction:column; gap:2px; margin:0; }
-  .tabs .navgroup { font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); padding:18px 10px 6px; }
   .tabs button { display:flex; align-items:center; justify-content:flex-start; gap:11px; height:36px; border:0; border-radius:8px; background:transparent; color:var(--dim); padding:0 10px; text-align:left; position:relative; font-weight:500; font-size:14px; }
   .tabs button svg { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
   .tabs button[aria-selected=true] { background:var(--accent-soft); color:var(--text); }
@@ -99,6 +98,16 @@
   #status.ok { color:var(--text); } #status.ok::before { background:var(--ok); box-shadow:0 0 0 3px #5fd08a26; }
   #status.bad { color:#ffb0b0; } #status.bad::before { background:var(--bad); box-shadow:0 0 0 3px #ff7b7b26; }
 
+  /* Small tabs inside a page */
+  .topbar:has(.subtabs:not(.hidden)) { padding-bottom:0; }
+  .subtabs { flex-basis:100%; display:flex; gap:4px; margin:2px 0 -1px; overflow-x:auto; scrollbar-width:none; }
+  .subtabs button { background:transparent; border:0; border-bottom:2px solid transparent; border-radius:0; padding:9px 12px 10px; color:var(--dim); font-size:14px; white-space:nowrap; }
+  .subtabs button:first-child { margin-left:-12px; }
+  .subtabs button[aria-selected=true] { color:var(--text); border-bottom-color:var(--accent); }
+  .subtabs button:disabled { background:transparent; border-color:transparent; color:var(--faint); }
+  .subtabs button:focus-visible { outline-offset:-3px; border-radius:6px; }
+  @media (hover:hover) and (pointer:fine) { .subtabs button:hover:not(:disabled) { background:transparent; color:var(--text); border-color:transparent; } .subtabs button[aria-selected=true]:hover:not(:disabled) { border-bottom-color:var(--accent); } }
+
   /* Type */
   h2 { font-size:16px; line-height:1.3; margin:0 0 4px; color:var(--text); font-weight:600; letter-spacing:-.005em; }
   h3 { font-size:16px; line-height:1.3; margin:0 0 12px; font-weight:600; }
@@ -111,7 +120,9 @@
   .fact b, .onbox span, .gllines dd { font-variant-numeric:tabular-nums; }
 
   /* Surfaces: one border level */
-  section { background:var(--s1); border:1px solid var(--line); border-radius:var(--r); padding:20px 24px; margin:0 0 24px; }
+  section {  background:var(--s1); border:1px solid var(--line); border-radius:var(--r); padding:20px 24px; margin:0 0 24px; }
+  /* Tabs made of cards: the cards sit straight on the page */
+  [data-panel=game], [data-panel=lowest], [data-panel=practice], [data-panel=fired] { background:none; border:0; padding:0; }
   .row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
   .row > label:first-child { width:180px; color:var(--text); font-weight:500; font-size:13.5px; line-height:1.35; }
   .row > label:first-child small { display:block; color:var(--faint); font-weight:400; font-size:12px; margin-top:1px; }
@@ -219,7 +230,7 @@
   details[open] > summary::before { transform:translateY(-2px) rotate(45deg); }
   @media (hover:hover) and (pointer:fine) { details > summary:hover { color:var(--text); } }
   details.how { margin-top:12px; } details.how > div, details.how > p { margin-top:10px; }
-  details.tuck { margin-top:8px; } details.tuck > p, details.tuck > div, details.tuck > ul { margin-top:8px; }
+  details.tuck { margin-top:8px; } details.tuck + .row, details.tuck + .lrow, #lpfacts + .row { margin-top:12px; } details.tuck > p, details.tuck > div, details.tuck > ul { margin-top:8px; }
 
   /* Chips, facts, banners */
   .chip { display:inline-flex; align-items:center; gap:5px; border:1px solid var(--line-2); border-radius:999px; padding:1px 9px; font-size:12px; font-weight:500; color:var(--dim); margin-left:4px; vertical-align:2px; }
@@ -231,6 +242,7 @@
   .banner { border-radius:10px; padding:10px 14px; margin-bottom:16px; background:var(--s2); border:1px solid var(--line); color:var(--dim); font-size:13.5px; }
   .banner.rec { border-color:var(--ok-line); background:var(--ok-soft); color:var(--ok); }
   .banner b { color:var(--text); }
+  .banner:empty { display:none; }
   .notice { display:block; border:1px solid var(--warn-line); background:var(--warn-soft); color:#f6d58e; border-radius:10px; padding:10px 14px; margin-bottom:16px; font-size:13.5px; }
   .notice summary { color:#c9ad6e; font-size:12.5px; margin-top:4px; }
   .notice p { margin:6px 0 0; color:#d9c08a; font-size:12.5px; }
@@ -294,8 +306,9 @@
   .listening i::after { content:""; position:absolute; inset:-4px; border-radius:50%; border:1.5px solid var(--accent); opacity:0; animation:ping 2s var(--ease-out) infinite; }
   @keyframes ping { 0% { transform:scale(.6); opacity:.8; } 70%, 100% { transform:scale(1.6); opacity:0; } }
   .heroalt { display:flex; gap:4px 14px; justify-content:center; align-items:center; flex-wrap:wrap; margin-top:14px; color:var(--faint); font-size:13px; }
-  .homemore { display:flex; flex-direction:column; gap:12px; margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
-  #home.empty .homemore { margin-top:28px; }
+  .homemore { display:flex; flex-direction:column; gap:12px; margin-top:14px; padding:2px 0 0 18px; }
+  #moreways { margin-top:16px; }
+  .homemore > div:empty { display:none; }
   .homemore > details > :not(summary) { margin-top:12px; }
   #otherways .row { margin-bottom:12px; }
   #getfw { padding:14px 16px; background:var(--s2); border:1px solid var(--line); border-radius:10px; }
@@ -335,7 +348,7 @@
   .preset { position:relative; background:var(--s2); border:1px solid var(--line); border-radius:var(--r); padding:16px; display:flex; flex-direction:column; gap:6px; transition:border-color .15s; }
   .preset .pic { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); margin-bottom:6px; }
   .preset .pic svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  .preset b { font-size:15px; } .preset small { color:var(--dim); flex:1; font-size:13px; line-height:1.5; }
+  .preset > b { font-size:15px; } .preset small { color:var(--dim); flex:1; font-size:13px; line-height:1.5; }
   .preset button { align-self:flex-start; margin-top:8px; }
   .preset.used { border-color:var(--ok-line); }
   .preset.used::after { content:"Applied"; position:absolute; top:14px; right:14px; font-size:11.5px; font-weight:500; color:var(--ok); background:var(--ok-soft); border-radius:999px; padding:2px 9px; }
@@ -395,7 +408,7 @@
   .legend { display:flex; gap:6px 18px; flex-wrap:wrap; align-items:center; color:var(--dim); font-size:12.5px; }
   .legend i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; vertical-align:0; }
   .legend i.sq { border-radius:2px; width:10px; height:10px; vertical-align:-1px; }
-  .legend details { flex-basis:100%; margin-top:2px; }
+  .legend .legnote { color:var(--faint); margin-left:auto; }
   #livelegend { display:none; }
   /* The picture's lens on each page */
   body[data-page=live] #setlegend { display:none; }
@@ -409,7 +422,6 @@
   body[data-page=keymap] #kb .k.layered .lab { font-size:10px; color:var(--faint); font-weight:500; }
   body[data-page=keymap] #kb .k.layered .sub { display:block; font-family:var(--font); font-size:12.5px; font-weight:600; color:var(--text); }
   body[data-page=keymap] #kb .k.layered.same .sub { color:var(--faint); font-weight:400; }
-  body[data-page=game] #kbsec, body[data-page=print] #kbsec { order:2; }
   body:not([data-page=live]) #pages > #keytest { display:none; }
 
   /* Performance */
@@ -423,8 +435,6 @@
   .ghead { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
   .ghead h2 { margin:0; }
   .ghead .gsub { color:var(--faint); font-size:13px; }
-  .finesteps { display:inline-flex; align-items:center; gap:10px; margin-left:auto; font-size:12.5px; color:var(--faint); }
-  .finesteps small { min-width:96px; }
   .modes { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:18px; }
   .mode { display:grid; grid-template-columns:auto minmax(0, 1fr); column-gap:10px; align-items:start; align-content:start; background:var(--s2); border:1px solid var(--line); border-radius:10px; padding:12px 14px; cursor:pointer; transition:border-color .15s, background-color .15s; }
   .mode input { margin:2px 0 0; grid-row:1 / span 2; }
@@ -438,6 +448,9 @@
   .grp { margin-top:4px; }
   .grp .row:first-child { margin-top:0; }
   .grp p.note { margin:4px 0 0; }
+  .optline { display:flex; gap:9px; align-items:flex-start; margin:8px 0; color:var(--text); font-size:13.5px; line-height:1.5; cursor:pointer; }
+  .optline input { margin-top:2px; }
+  [data-panel=practice]:has(.auto:not(.hidden)) #practiceold { display:none; }
   #controw small, .row > small { color:var(--faint); font-size:12.5px; }
   details.more > summary { color:var(--text); font-size:14px; }
   details.more[open] > summary { margin-bottom:14px; }
@@ -448,7 +461,7 @@
   .savebar #savenote { color:var(--text); font-size:13.5px; }
   .savebar #savenote b { font-weight:600; } .savebar #savenote span { color:var(--warn); }
 
-  /* Game keys */
+  /* Games */
   #tmbox h4 { display:flex; align-items:center; gap:10px; margin:0; font-size:16px; }
   #tmbox h4 .switch { margin-left:auto; }
   #tmbox > p.note { margin:4px 0 0; }
@@ -517,11 +530,11 @@
   .lightprev small { display:block; text-align:center; color:var(--faint); font-size:12px; margin-top:10px; }
   @media (max-width:1150px) { .lightgrid { grid-template-columns:minmax(0, 1fr); } .lightprev { justify-self:start; } }
 
-  /* Keyboard page */
+  /* Settings page */
   .lgroup { margin-top:24px; }
-  .lgroup > .eyebrow { display:block; margin-bottom:4px; }
+  .lgroup:first-of-type { margin-top:0; }
   .lrow { display:flex; align-items:center; gap:16px; padding:14px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
-  .lgroup > .eyebrow + .lrow { border-top:0; }
+  .lgroup > .lrow:first-child, .lgroup > h2 + .lrow, [data-panel=check] > h3 + .lrow, .lgroup > .lrow.hidden + .lrow { border-top:0; }
   .lrow > div { flex:1; min-width:240px; }
   .lrow > div b { display:block; font-size:14px; }
   .lrow > div small { display:block; color:var(--dim); font-size:13px; }
@@ -529,13 +542,14 @@
   #pollreads { margin-top:4px; }
   #pollrate { min-width:216px; }
   .lrow > button { min-width:200px; }
+  .lgroup:has(> .danger-zone) + details.tech { margin-top:22px; }
   .danger-zone { border:1px solid var(--bad-line); background:var(--bad-soft); border-radius:var(--r); padding:4px 18px; }
   .danger-zone .lrow { border-top-color:#ff7b7b26; }
   .danger-zone .lrow:first-child { border-top:0; }
-  .lgroup .eyebrow.bad { color:var(--bad); }
-  details.tech { margin:-4px 0 0; }
-  details.tech > div { margin-top:10px; display:grid; grid-template-columns:auto 1fr; gap:4px 20px; font-size:13px; color:var(--dim); max-width:520px; }
-  details.tech > div b { font-family:var(--mono); color:var(--text); font-weight:500; }
+  details.tech { margin:18px 0 0; }
+  details.tech > .facts { margin:12px 0; }
+  details.tech > #techfacts { margin-top:10px; display:grid; grid-template-columns:auto 1fr; gap:4px 20px; font-size:13px; color:var(--dim); max-width:520px; }
+  details.tech > #techfacts b { font-family:var(--mono); color:var(--text); font-weight:500; }
 
   /* Tables */
   table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; font-size:12.5px; }
@@ -553,7 +567,6 @@
     :root { --sidew:64px; }
     aside.side { padding:14px 8px; }
     .brand { padding:0 4px 10px; justify-content:center; } .brand div, .tabs button span, .devpill small, .devpill b, .devpill label { display:none; }
-    .tabs .navgroup { font-size:0; padding:0; height:1px; background:var(--line); margin:10px 8px; }
     .tabs button { justify-content:center; padding:0; }
     .tabs button[aria-selected=true]::before { left:-8px; }
     .devpill { padding:8px 4px; text-align:center; } .devpill select { padding:4px 2px; font-size:12px; background-image:none; text-align:center; }
@@ -573,17 +586,12 @@
   <div class="brand"><img src="icon.svg" alt=""><div><h1>Soul 68 HE</h1><small>Hall effect keyboard setup</small></div></div>
   <nav class="tabs" role="tablist" aria-label="Pages">
     <button role="tab" data-tab="home" aria-selected="true" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Home</span></button>
-    <div class="navgroup" role="presentation">Tune</div>
     <button role="tab" data-tab="keys" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Performance</span></button>
-    <button role="tab" data-tab="game" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/></svg><span>Game keys</span></button>
+    <button role="tab" data-tab="game" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/></svg><span>Games</span></button>
     <button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-8 8v2M20 11a8 8 0 0 0-4-6.9M8 21a12 12 0 0 1-1-5v-5a5 5 0 0 1 10 0v2M12 11v5a10 10 0 0 0 2 6M17 17v1"/></svg><span>Key Print</span></button>
-    <button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M8 7H3l3-3M3 7l3 3M16 17h5l-3-3M21 17l-3 3"/><rect x="9" y="4" width="12" height="6" rx="2"/><rect x="3" y="14" width="12" height="6" rx="2"/></svg><span>SOCD</span></button>
-    <div class="navgroup" role="presentation">Customise</div>
-    <button role="tab" data-tab="keymap" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span>Keymap</span></button>
-    <button role="tab" data-tab="light" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Lighting</span></button>
-    <div class="navgroup" role="presentation">Check</div>
-    <button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Test keys</span></button>
-    <button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Keyboard</span></button>
+    <button role="tab" data-tab="keymap" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span>Keymap &amp; lights</span></button>
+    <button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Test</span></button>
+    <button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
   </nav>
   <div class="devpill" id="devpill"><span class="dot"></span><b id="devname">No keyboard</b><small id="devfw">Plug it in to start</small><small id="devprof"></small>
     <label for="profile">Profile</label>
@@ -594,7 +602,11 @@
   <div class="ribbon kbswap hidden" id="kbswap" role="status"><span id="kbswaptext"></span><button class="small ghost" id="kbswapok">OK</button></div>
   <div class="ribbon kbswap hidden" id="updbar" role="status"><span id="updtext"></span><button class="small primary" id="updgo">Update now</button><button class="small ghost" id="updlater">Later</button></div>
   <div class="topbar">
-    <div class="pagehead"><b id="pagetitle">Home</b><span id="pagedesc">Your keyboard, what is on it now, and one-click setups.</span></div>
+    <div class="pagehead"><b id="pagetitle">Home</b><span id="pagedesc">Pick a setup and play. Everything else is optional.</span></div>
+    <div class="subtabs hidden" data-group="game" role="tablist" aria-label="Games"><button role="tab" data-tab="game" aria-selected="false" title="Connect a keyboard first" disabled>Tournament mode</button><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Extra keys</button></div>
+    <div class="subtabs hidden" data-group="print" role="tablist" aria-label="Key Print"><button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled>Record and tune</button><button role="tab" data-tab="lowest" aria-selected="false" title="Connect a keyboard first" disabled>Lowest point mode</button><button role="tab" data-tab="practice" aria-selected="false" title="Connect a keyboard first" disabled>Practice</button></div>
+    <div class="subtabs hidden" data-group="keymap" role="tablist" aria-label="Keymap and lights"><button role="tab" data-tab="keymap" aria-selected="false" title="Connect a keyboard first" disabled>Keymap</button><button role="tab" data-tab="light" aria-selected="false" title="Connect a keyboard first" disabled>Lighting</button></div>
+    <div class="subtabs hidden" data-group="live" role="tablist" aria-label="Test"><button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled>Watch keys</button><button role="tab" data-tab="check" aria-selected="false" title="Connect a keyboard first" disabled>Check keys</button><button role="tab" data-tab="fired" aria-selected="false" title="Connect a keyboard first" disabled>What fired</button></div>
   </div>
   <p id="status" role="status" aria-live="polite">Not connected. Use Chrome or Edge. Your keyboard needs the Soul 68 HE firmware on it.</p>
 
@@ -602,7 +614,7 @@
   <div class="steps" id="startsteps" aria-label="Getting started">
     <div class="step now" id="step1"><b><i>1</i>Plug in your keyboard</b><small>The program finds it by itself and checks what it can do.</small></div>
     <div class="step" id="step2"><b><i>2</i>Install Soul on it</b><small>One button. Your stock firmware is saved first, and one button puts it back.</small></div>
-    <div class="step" id="step3"><b><i>3</i>Pick a quick setup</b><small>Then fine-tune keys in Performance, or let Key Print learn how you press.</small></div>
+    <div class="step" id="step3"><b><i>3</i>Pick a quick setup</b><small>One click, and you can undo it.</small></div>
   </div>
   <section id="home" class="empty" aria-labelledby="hometitle">
     <div class="hero" id="hero">
@@ -624,7 +636,6 @@
     <h2 id="hometitle">Your keyboard</h2>
     <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
     <div class="devs" id="at32rec"></div>
-    <div id="keychronbox"></div>
     <div class="devs" id="wootingbox"></div>
     <div id="nuphybox"></div>
     <div id="w669box"></div>
@@ -643,6 +654,7 @@
         <button id="autocancel" class="ghost">Close</button>
       </div>
     </section>
+    <details id="moreways"><summary>Other keyboards and other ways in</summary>
     <div class="homemore">
       <details id="whichkb"><summary>Which keyboards work?</summary><div id="supported"></div></details>
       <details id="otherways"><summary>Other ways in</summary>
@@ -673,8 +685,10 @@
           <div id="fxbox"></div>
         </details>
       </details>
+      <div id="keychronbox"></div>
       <div id="probebox"></div>
     </div>
+    </details>
   </section>
 
   <div id="settings" class="hidden">
@@ -709,30 +723,27 @@
       </div>
       <dl class="gllines" id="gllines"></dl>
     </div>
-  </section>
-  <section aria-labelledby="presettitle">
-    <h2 id="presettitle">How do you play?</h2>
-    <p class="note">One click sets up the whole profile (profile <span class="profnum">1</span>). Each one can be undone, and you can fine-tune any key afterwards in Performance.</p>
-    <div class="presets">
-      <div class="preset" id="pr-comp"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg></span><b>Competitive</b><small>Rapid Trigger and Intent Trigger on every key. Fast presses fire shallow, resting fingers don't.</small><button id="bothall" class="primary" disabled>Use it</button></div>
-      <div class="preset" id="pr-move"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="6" rx="1.5"/><rect x="2" y="11" width="6" height="6" rx="1.5"/><rect x="9" y="11" width="6" height="6" rx="1.5"/><rect x="16" y="11" width="6" height="6" rx="1.5"/></svg></span><b>Movement keys</b><small>Ultra Click and Rapid Trigger on W A S D, and A + D, W + S set to "last key pressed wins". <b>Valorant only:</b> CS2 and FACEIT ban SOCD.</small><button id="presetmove" disabled>Use it</button></div>
-      <div class="preset" id="pr-low"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg></span><b>Lowest point</b><small>Every key fires at 0.10 mm on purpose and learns your misclicks as you play. No per-key setup.</small><button id="presetlow" disabled>Use it</button></div>
-      <div class="preset" id="pr-type"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></span><b>Typing</b><small>Every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off. Calm and predictable.</small><button id="presettype" disabled>Use it</button></div>
-    </div>
-    <div class="row hidden" id="presetundorow" style="margin-top:14px"><button id="presetundo">Undo</button><span class="note" id="presetundonote" style="margin:0"></span></div>
-    <div id="gamepresets"></div><!-- per-game setups (presets.mjs) -->
-  </section>
-  <section aria-labelledby="onnowtitle">
-    <h2 id="onnowtitle">On the keyboard now</h2>
-    <p class="note" style="margin:0">Read back from the keyboard after every save, so this is what the keyboard is really doing.</p>
+    <details class="tuck" id="onnowbox"><summary id="onnowtitle">Everything that is on</summary>
     <div class="onnow" id="onnow"><p class="note">Connect the keyboard (or the pretend one) to see what is on.</p></div>
-    <details class="how"><summary>How the settings fit together</summary>
     <div class="flow" aria-label="How the settings work together">
       <div><b>How a press fires</b>Each key uses one: actuation point, Intent Trigger or Ultra Click.</div>
       <div><b>Rapid Trigger</b>Then decides when the key lets go and presses again. Works with all three.</div>
       <div><b>SOCD</b>Only when both keys of a pair are down: decides which one the game gets.</div>
       <div><b>Key Print</b>Only watches while it records. It never changes a key until you press <i>Auto optimise</i> or <i>Use the suggestions</i>.</div>
-    </div></details>
+    </div>
+    </details>
+  </section>
+  <section aria-labelledby="presettitle">
+    <h2 id="presettitle">Pick a setup</h2>
+    <p class="note">One click sets every key in profile <span class="profnum">1</span>. You can undo it.</p>
+    <div class="presets">
+      <div class="preset" id="pr-comp"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg></span><b>Competitive</b><small>Fast on every key. Resting fingers don't fire.</small><button id="bothall" class="primary" disabled>Use it</button></div>
+      <div class="preset" id="pr-move"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="6" rx="1.5"/><rect x="2" y="11" width="6" height="6" rx="1.5"/><rect x="9" y="11" width="6" height="6" rx="1.5"/><rect x="16" y="11" width="6" height="6" rx="1.5"/></svg></span><b>Movement keys</b><small>Fastest on W A S D, with SOCD. <b>Valorant only:</b> CS2 and FACEIT ban SOCD.</small><button id="presetmove" disabled>Use it</button></div>
+      <div class="preset" id="pr-low"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg></span><b>Lowest point</b><small>Fires at 0.10 mm and learns your misclicks as you play.</small><button id="presetlow" disabled>Use it</button></div>
+      <div class="preset" id="pr-type"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></span><b>Typing</b><small>Every key fires at 1.50 mm. Calm and predictable.</small><button id="presettype" disabled>Use it</button></div>
+    </div>
+    <div class="row hidden" id="presetundorow" style="margin-top:14px"><button id="presetundo">Undo</button><span class="note" id="presetundonote" style="margin:0"></span></div>
+    <div id="gamepresets"></div><!-- per-game setups (presets.mjs) -->
   </section>
   </div>
   </div>
@@ -749,12 +760,12 @@
     </div>
     <div class="deck"><div class="kbscroll"><div id="kb" class="kb"></div></div></div>
     <div class="legend" id="setlegend">
-      <span><i style="background:var(--d-rt)"></i>Rapid Trigger</span>
-      <span><i style="background:var(--d-intent)"></i>Intent Trigger</span>
-      <span><i style="background:var(--d-ultra)"></i>Ultra Click</span>
-      <span><i style="background:var(--d-lp)"></i>Lowest point mode</span>
-      <span><i style="background:var(--d-socd)"></i>SOCD pair</span>
-      <details><summary>What the numbers on the keys mean</summary><p class="note" style="margin:6px 0 0">The top number is where a press fires (for Intent Trigger, a fast one), the blue one is Rapid Trigger, both in mm. Several dots: all of those are on. No dot: it presses at the actuation point. Hover a key to see all its settings.</p></details>
+      <span data-leg="m-rt"><i style="background:var(--d-rt)"></i>Rapid Trigger</span>
+      <span data-leg="m-intent"><i style="background:var(--d-intent)"></i>Intent Trigger</span>
+      <span data-leg="m-ultra"><i style="background:var(--d-ultra)"></i>Ultra Click</span>
+      <span data-leg="m-lp"><i style="background:var(--d-lp)"></i>Lowest point mode</span>
+      <span data-leg="m-socd"><i style="background:var(--d-socd)"></i>SOCD pair</span>
+      <span class="legnote">Top number: where it fires. Blue number: Rapid Trigger. Both in mm.</span>
     </div>
     <div class="legend" id="livelegend">
       <span><i class="sq" style="background:#3a4560"></i>Travelling</span>
@@ -769,75 +780,97 @@
     <div class="ptitle"><h3 id="keystitle">Pick one or more keys above</h3><button class="small pickwasd" id="pickwasd" type="button">Pick W A S D</button></div>
     <div class="banner hidden" id="lpkeynote"><b>Lowest point mode is on in this profile.</b> How a press fires is learned per key (see Key Print). Rapid Trigger, Continuous and the bottom dead zone below still apply.</div>
     <div class="pgroup" id="pressgrp">
-      <div class="ghead"><h2>Press</h2><span class="gsub">pick one way a press fires</span>
-        <span class="finesteps"><span>Fine steps</span><span class="seg" id="precision" role="group" aria-label="Fine steps">
-          <button data-prec="6" aria-pressed="true">Standard</button><button data-prec="3" aria-pressed="false">High</button><button data-prec="1" aria-pressed="false">Ultra</button></span>
-          <small id="precnote">0.1 mm steps</small></span></div>
+      <div class="ghead"><h2>Press</h2></div>
       <div class="modes" id="modes">
         <label class="mode"><input type="radio" name="mode" value="normal"><b>Actuation point</b><small>Every press fires at one depth.</small></label>
-        <label class="mode"><input type="radio" name="mode" value="intent"><b>Intent Trigger</b><small>A fast, deliberate press fires at a shallow point. A finger resting or sinking slowly has to reach the actuation point.</small></label>
-        <label class="mode"><input type="radio" name="mode" value="ultra"><b>Ultra Click</b><small>Intent Trigger with the shallow point locked at 0.10 mm.</small></label>
+        <label class="mode"><input type="radio" name="mode" value="intent"><b>Intent Trigger</b><small>A fast press fires early. A slow or resting finger has to go deeper.</small></label>
+        <label class="mode"><input type="radio" name="mode" value="ultra"><b>Ultra Click</b><small>Same, with the early point fixed at 0.10 mm.</small></label>
       </div>
       <div class="row"><label for="ap">Actuation point<small id="aplabel">where any press fires</small></label><input type="range" id="ap" min="1" max="250"><span class="val" id="apv"></span></div>
       <div class="grp" id="itgrp">
         <div class="row" id="itpointrow"><label for="itp">Intent point<small>where a fast press fires</small></label><input type="range" id="itp" min="4" max="80"><span class="val" id="itpv"></span></div>
         <div class="row"><label for="its">Flick speed<small>how fast counts as a flick</small></label><span class="rng"><input type="range" id="its" min="3" max="60"><span class="ends" aria-hidden="true"><span>Slow</span><span>Fast</span></span></span><span class="val" id="itsv"></span></div>
         <div class="row" id="itlrow"><label for="itl">Quick lift<small>to let go</small></label><input type="range" id="itl" min="1" max="60"><span class="val" id="itlv"></span></div>
-        <details class="tuck"><summary>Why a twitch doesn't fire</summary><p class="note">A press has to be fast on two readings in a row (about half a millisecond), so one noisy reading never fires a key. If five or more keys move fast at the same moment (the desk was knocked), only the actuation point counts for 40 ms.</p></details>
       </div>
     </div>
     <div class="pgroup" id="letgrp">
-      <div class="ghead"><h2>Letting go</h2><span class="gsub">works with any of the three</span></div>
+      <div class="ghead"><h2>Letting go</h2></div>
       <div class="modes">
-        <label class="mode swrow" id="rtmode"><b>Rapid Trigger</b><small>Lets go the moment the key starts rising, presses again the moment it goes down. With Intent Trigger or Ultra Click, they decide the first press and Rapid Trigger does the rest.</small><input type="checkbox" id="rton" class="sw"></label>
+        <label class="mode swrow" id="rtmode"><b>Rapid Trigger</b><small>Lets go the moment the key rises, presses again the moment it goes down.</small><input type="checkbox" id="rton" class="sw"></label>
       </div>
       <div class="grp" id="rtgrp">
         <div class="row"><label for="rtd">Press again<small>after going down</small></label><input type="range" id="rtd" min="1" max="60"><span class="val" id="rtdv"></span></div>
         <div class="row"><label for="rtu">Let go<small>after rising</small></label><input type="range" id="rtu" min="1" max="60"><span class="val" id="rtuv"></span></div>
         <div class="row" id="controw"><label for="cont">Continuous</label><input type="checkbox" id="cont"><small>Stays in Rapid Trigger until the key is all the way up.</small></div>
-        <p class="note hidden" id="contnote">With Intent Trigger, Rapid Trigger always stays on until the key is back near the top, so Continuous isn't needed.</p>
       </div>
     </div>
     <div class="pgroup" id="moregrp">
-      <details class="more"><summary>Dead zones and Key Print</summary>
+      <details class="more"><summary>More: dead zones, fine steps, Key Print</summary>
         <div class="row"><label for="tdz">Top dead zone<small>ignored near the top</small></label><input type="range" id="tdz" min="0" max="80"><span class="val" id="tdzv"></span></div>
         <div class="row"><label for="bdz">Bottom dead zone<small>ignored near the floor</small></label><input type="range" id="bdz" min="0" max="80"><span class="val" id="bdzv"></span></div>
         <div class="row"><label for="kp">Key Print<small>watches this key</small></label><input type="checkbox" id="kp"></div>
+        <div class="row"><label>Slider steps<small id="precnote">0.1 mm steps</small></label><span class="seg" id="precision" role="group" aria-label="Slider steps">
+          <button data-prec="6" aria-pressed="true">Standard</button><button data-prec="3" aria-pressed="false">High</button><button data-prec="1" aria-pressed="false">Ultra</button></span></div>
+        <details class="tuck"><summary>Why a twitch doesn't fire</summary><p class="note">A press has to be fast on two readings in a row (about half a millisecond), so one noisy reading never fires a key. If five or more keys move fast at the same moment (the desk was knocked), only the actuation point counts for 40 ms.</p></details>
       </details>
     </div>
     <div class="savebar" id="savebar"><span id="savenote"></span><span class="spacer"></span><button id="discard" class="ghost hidden">Discard changes</button><button id="savekeys" class="primary" disabled>Save to the keyboard <kbd>Ctrl S</kbd></button></div>
   </section>
 
-  <!-- Game keys -->
+  <!-- Games -->
   <section data-panel="game" class="hidden">
-    <h3 class="sr">Game keys</h3>
-    <p class="note">Each one is off until you turn it on, and each works per profile (profile <span id="gameprof">1</span>).</p>
-    <details class="notice"><summary style="color:inherit;font-size:13.5px">Counter-Strike 2 kicks players for Quick Stop on official servers. Check your game's rules.</summary>
-      <p>Some games count one press that sends other keys as automation: <b>Counter-Strike 2 kicks players for Quick Stop and SOCD-style tricks on official servers</b> (Valve, August 2024). Check your game's rules before using Quick Stop or Multi-tap.</p></details>
+    <h3 class="sr">Tournament mode</h3>
     <div class="auto" id="tmbox">
       <h4><span>Tournament mode</span> <span class="chip ok hidden" id="tmchip">on</span><label class="switch"><span class="sr">Tournament mode</span><input type="checkbox" id="tmon" disabled></label></h4>
-      <p class="note">One switch for official servers: every key sends only its own press. Your settings come back when you turn it off.</p>
+      <p class="note">For official servers: every key sends only its own press. Your settings come back when you turn it off.</p>
       <details class="tuck"><summary>What stops</summary>
-      <p class="note">One switch for the whole keyboard, for official servers and tournaments. While it is on, every key sends only its own press:
-        SOCD (Key Priority), Quick Stop, Multi-tap, Full press and macros stop, and their keys act as plain keys. Rapid Trigger, Intent Trigger, Ultra Click and
+      <p class="note">SOCD (Key Priority), Quick Stop, Multi-tap, Full press and macros stop, and their keys act as plain keys. Rapid Trigger, Intent Trigger, Ultra Click and
         Lowest point mode stay on, because each still only decides when that one key presses (no rule we found names them, but check your game's own rules).
-        Your settings are kept and come back when you turn it off. You can also put a <b>TOURNAMENT</b> key on your keymap (Keymap tab) to switch it without the app.</p></details>
+        Your settings are kept and come back when you turn it off. You can also put a <b>TOURNAMENT</b> key on your keymap (Keymap &amp; lights) to switch it without the app.</p></details>
       <p class="note hidden" id="tmold" style="color:var(--warn);margin:8px 0 0">This keyboard runs older Soul firmware. Install 2.07 to get Tournament mode.</p>
       <div id="tmextra"></div><!-- 2.08: keep SOCD on (presets.mjs) -->
     </div>
     <div class="auto f8-box" id="watchbox"></div><!-- switch by game (watcher.mjs) -->
+  </section>
+
+  <!-- SOCD -->
+  <section data-panel="socd" class="hidden">
+    <h3 class="sr">SOCD (two keys pressed at once)</h3>
+    <p class="note">When both keys of a pair are down, SOCD decides which one the game gets. <b>CS2 and FACEIT ban it;</b> Valorant allows it.</p>
+    <div class="pickhint" id="socdpick">Click two keys on the keyboard above (for example A and D).</div>
+    <div id="socdprio" class="hidden">
+      <h2>Who wins when both are down?</h2>
+      <div class="prio">
+        <label class="mode"><input type="radio" name="prio" value="1" checked><b>Last key pressed</b><small>The key you pressed most recently wins. The usual choice for A/D.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="2"><b>Deeper key</b><small>Whichever key is pressed further down wins.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="3"><b id="prioa">First key</b><small>This key always wins while it is down.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="4"><b id="priob">Second key</b><small>This key always wins while it is down.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="5"><b>Neither</b><small>Both pressed = neither counts (you stop).</small></label>
+      </div>
+      <div class="row"><button id="socdsave" class="primary" disabled>Save this pair</button><button id="socdoff" class="ghost" disabled>Remove SOCD from this pair</button></div>
+    </div>
+    <h2 style="margin-top:24px;margin-bottom:12px">Your SOCD pairs (profile <span id="socdprof">1</span>)</h2>
+    <div class="socdlist" id="socdlist"><p class="note">None yet.</p></div>
+    <details class="tuck" style="margin-top:16px"><summary>Key Print's advice for A/D, W/S and two pairs you choose</summary>
+      <div id="pairs" style="margin-top:12px"></div>
+      <div class="row"><button id="pairsread" disabled>Read Key Print's advice</button><button id="pairssave" disabled>Save the pairs</button></div>
+    </details>
+  </section>
+
+  <!-- Games: extra keys -->
+  <section data-panel="extras" class="hidden">
+    <h3 class="sr">Extra keys</h3>
+    <p class="note">All off until you turn them on, in profile <span id="gameprof">1</span>. Some games count these as automation, so check your game's rules.</p>
     <div class="cards" id="gamecards">
-      <div class="card" id="cardprio"><h4>SOCD</h4><p>Key priority: which key wins when both of a pair are down (A and D, W and S).</p>
-        <div id="prionow" class="note"></div><div class="row cardfoot"><button class="small" id="gotosocd">Set it up</button></div></div>
-      <div class="card" id="cardqs"><h4>Quick Stop</h4><p>Let go of A after moving and the keyboard taps D for a moment, so you stop dead instead of sliding (and the other way round). Same for W and S.</p>
+      <div class="card" id="cardqs"><h4>Quick Stop</h4><p>Let go of A and the keyboard taps D for a moment, so you stop dead. <b>CS2 kicks players for this on official servers.</b></p>
         <div id="qspairs"></div>
         <div class="row"><label for="qsms">Tap length</label><input type="range" id="qsms" min="10" max="150" value="40"><span class="val" id="qsmsv">40 ms</span></div>
         <div class="row cardfoot"><button class="small primary" id="qssave" disabled>Save</button><span class="note" id="qscount"></span></div></div>
-      <div class="card" id="cardmt"><h4>Multi-tap</h4><p>One press sends the key several times, for picking up loot or spamming a use key. Pick one key on the picture (for example E).</p>
+      <div class="card" id="cardmt"><h4>Multi-tap</h4><p>One press sends the key several times, for loot or a use key.</p>
         <div class="row"><label for="mtcount">Presses</label><input type="range" id="mtcount" min="2" max="8" value="4"><span class="val" id="mtcountv">4</span></div>
         <div class="row"><label for="mtgap">Time between</label><input type="range" id="mtgap" min="5" max="50" value="15"><span class="val" id="mtgapv">15 ms</span></div>
         <div class="row cardfoot"><button class="small primary" id="mtadd" disabled>Add for the picked key</button></div><div id="mtlist"></div></div>
-      <div class="card" id="cardfp"><h4>Full press adds a key</h4><p>Press normally and the key does its own job; push it all the way down and a second key joins in: Sprint (Shift) on W, or Crouch (Ctrl) for a quiet walk.</p>
+      <div class="card" id="cardfp"><h4>Full press adds a key</h4><p>Push a key all the way down and a second key joins in, for example Shift on W to sprint.</p>
         <div class="row"><label for="fpkc">Adds</label><select id="fpkc"><option value="124">Shift (sprint)</option><option value="123">Ctrl (crouch)</option><option value="126">Alt</option><option value="44">Space (jump)</option></select></div>
         <div class="row"><label for="fpdepth">From</label><input type="range" id="fpdepth" min="64" max="250" value="191"><span class="val" id="fpdepthv"></span></div>
         <div class="row cardfoot"><button class="small primary" id="fpadd" disabled>Add for the picked key</button></div><div id="fplist"></div>
@@ -864,9 +897,16 @@
         <div><div style="display:flex;justify-content:space-between;color:var(--faint);font-size:12px"><span>Suggestions</span><span>from this recording</span></div><div id="dnasugg"></div></div></div>
     </div>
     <div class="auto">
-      <h4>Auto optimise for movement</h4>
-      <p class="note" style="margin:0">After a recording, one press tunes every key Key Print learned for how you strafe and move. You can undo it.</p>
-      <details class="tuck"><summary>What it changes</summary>
+      <h4>Auto optimise</h4>
+      <p class="note" style="margin:0">After a recording, one press tunes your keys to how you play. You can undo it.</p>
+      <div class="row" style="margin-top:14px">
+        <button id="autoopt">Auto optimise</button>
+        <button id="autoundo" class="hidden">Undo auto optimise</button>
+      </div>
+      <details class="tuck"><summary>Options and what it changes</summary>
+      <label class="optline"><input type="checkbox" id="autoall" checked><span>Also tune the other keys it watched</span></label>
+      <label class="optline"><input type="checkbox" id="autosocd">
+        <span>Also set SOCD (null bind) on A + D and W + S. <b>SOCD is banned in CS2 (Valve servers kick you) and on FACEIT</b>; it is only OK in Valorant. Leave this off unless you only play Valorant.</span></label>
       <ul>
         <li><b>Actuation and Rapid Trigger</b> to how deep and how fast you press and let go</li>
         <li><b>Intent Trigger</b> on, with its point and speed from your presses (stricter if it fired on presses you didn't mean)</li>
@@ -874,18 +914,8 @@
         <li><b>Ultra Click</b> on movement keys whose presses are steady enough for it, off where they aren't</li>
         <li><b>SOCD</b> for A + D and W + S from how you change direction, only if you tick the box for it (off out of the box: CS2 and FACEIT ban SOCD, it is only fine in Valorant)</li>
       </ul></details>
-      <div class="row" style="margin-top:14px">
-        <button id="autoopt">Auto optimise</button>
-        <label style="width:auto;color:var(--text);display:inline-flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="autoall" checked> also the other keys it watched</label>
-        <button id="autoundo" class="hidden">Undo auto optimise</button>
-      </div>
-      <label class="note" style="display:flex;gap:8px;align-items:flex-start;margin:10px 0 0;color:var(--text)"><input type="checkbox" id="autosocd" style="width:auto;margin-top:3px">
-        <span>Also set SOCD (null bind) on A + D and W + S. <b>SOCD is banned in CS2 (Valve servers kick you) and on FACEIT</b>; it is only OK in Valorant. Leave this off unless you only play Valorant.</span></label>
       <div id="autoresult"></div>
     </div>
-    <div class="auto hidden" id="strafebox"></div><!-- counter-strafe practice (strafe.mjs) -->
-    <div class="auto hidden" id="shotbox"></div><!-- Stop-and-Shoot practice (shotdrill.mjs) -->
-    <div class="auto hidden" id="costbox"></div><!-- Settings cost: fingers or settings? (settingscost.mjs) -->
     <details class="tuck" id="kpdetails" style="margin:0 0 16px"><summary>Show every key's numbers</summary>
       <div id="kptable" class="tablewrap"><p class="note">Record first: each key's numbers show here.</p></div>
       <div class="row hidden" id="kpapplyrow" style="margin-top:12px">
@@ -894,66 +924,63 @@
         <label style="width:auto;color:var(--text);display:inline-flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="kpdz"> and set their dead zones</label>
       </div>
     </details>
-    <details class="tuck" style="margin:0 0 20px"><summary>How a recording works, and what it measures</summary>
-      <div class="flow" style="margin-top:12px">
-        <div><b>Start a recording</b>Your settings stay exactly as they are while it records.</div>
-        <div><b>Play normally</b>5 to 10 minutes. It counts how you press every key it watches.</div>
-        <div><b>Stop and read</b>It shows what it saw and what it would change.</div>
-        <div><b>Auto optimise</b>One press sets everything it learned for movement. Or tick keys and use the suggestions. Either can be undone.</div>
-      </div>
+    <details class="tuck" style="margin:0 0 20px"><summary>What a recording measures</summary>
+      <p class="note" style="margin-top:8px">Your keys work exactly as set while it records. Nothing changes until you press <i>Auto optimise</i> or <i>Use the suggestions</i>.</p>
       <p class="note">Play or type normally for 5 to 10 minutes, then stop and read the results. A key needs at least 8 presses to get its own suggestion.</p>
       <p class="note">The keyboard watches how you press each key: how deep, how fast down and up, how much the key moves while you rest on it, how long you hold, how often Intent Trigger fired and whether those presses went deep, and how A and D (and W and S) overlap when you change direction. From that it works out settings for each key, on the keyboard itself. It keeps no record of what you type, only these numbers, and they are gone when you unplug it.</p>
     </details>
-    <div class="auto" id="lpbox" style="margin-bottom:0">
-      <h4><span>Or let the keyboard learn by itself: Lowest point mode</span> <span class="chip ok hidden" id="lpchip">on in profile 1</span><label class="switch"><span class="sr">Lowest point mode</span><input type="checkbox" id="lpon" disabled></label></h4>
-      <p class="note" style="margin:0">Every key fires at 0.10 mm when you press it on purpose, and learns your misclicks while you play. Nothing to record.</p>
+  </section>
+
+  <!-- Key Print: Lowest point mode -->
+  <section data-panel="lowest" class="hidden">
+    <h3 class="sr">Lowest point mode</h3>
+    <div class="auto" id="lpbox">
+      <h4><span>Lowest point mode</span> <span class="chip ok hidden" id="lpchip">on in profile 1</span><label class="switch"><span class="sr">Lowest point mode</span><input type="checkbox" id="lpon" disabled></label></h4>
+      <p class="note" style="margin:0">Every key fires at 0.10 mm and learns your misclicks while you play. Nothing to record.</p>
       <details class="tuck"><summary>How it learns</summary><p class="note">Play on the lowest actuation point without setting keys one by one. Every key fires at 0.10 mm when you press it on purpose, and the keyboard learns each key while you play:
         a press that only brushes a key and goes back up makes that key a little stricter, a run of clean presses loosens it again, and a finger resting on a key
         sets its top dead zone. Nothing to record or apply. A twitch that moves exactly like a real press can't be told apart from one.</p></details>
       <div class="facts" id="lpfacts"></div>
       <div class="row"><button class="small" id="lpshow" disabled>Show what each key learned</button><button class="small danger" id="lpreset" disabled>Forget what it learned</button></div>
       <div id="lptable" class="tablewrap"></div>
-      <div id="guardbox"></div><!-- 2.08: neighbour guard, misclick key (guard.mjs) -->
     </div>
+    <div id="livebox"></div><!-- 2.10: live learning from the keyboard (live.mjs) -->
+    <div id="guardbox"></div><!-- 2.08: neighbour guard, misclick key, Echo Guard, Proof Recorder (guard.mjs) -->
   </section>
 
-  <!-- SOCD -->
-  <section data-panel="socd" class="hidden">
-    <h3 class="sr">SOCD (two keys pressed at once)</h3>
-    <p class="note">When both keys of a pair are down, SOCD decides which one the game gets. It works on top of every key setting: with Intent Trigger, a fast flick onto D while A is held fires D at once and lets A go at that same moment.</p>
-    <div class="pickhint" id="socdpick">Click two keys on the keyboard above (for example A and D).</div>
-    <div id="socdprio" class="hidden">
-      <h2>Who wins when both are down?</h2>
-      <div class="prio">
-        <label class="mode"><input type="radio" name="prio" value="1" checked><b>Last key pressed</b><small>The key you pressed most recently wins. The usual choice for A/D.</small></label>
-        <label class="mode"><input type="radio" name="prio" value="2"><b>Deeper key</b><small>Whichever key is pressed further down wins.</small></label>
-        <label class="mode"><input type="radio" name="prio" value="3"><b id="prioa">First key</b><small>This key always wins while it is down.</small></label>
-        <label class="mode"><input type="radio" name="prio" value="4"><b id="priob">Second key</b><small>This key always wins while it is down.</small></label>
-        <label class="mode"><input type="radio" name="prio" value="5"><b>Neither</b><small>Both pressed = neither counts (you stop).</small></label>
-      </div>
-      <div class="row"><button id="socdsave" class="primary" disabled>Save this pair</button><button id="socdoff" class="ghost" disabled>Remove SOCD from this pair</button></div>
-    </div>
-    <h2 style="margin-top:24px;margin-bottom:12px">Your SOCD pairs (profile <span id="socdprof">1</span>)</h2>
-    <div class="socdlist" id="socdlist"><p class="note">None yet.</p></div>
-    <details class="tuck" style="margin-top:16px"><summary>Key Print's advice for A/D, W/S and two pairs you choose</summary>
-      <div id="pairs" style="margin-top:12px"></div>
-      <div class="row"><button id="pairsread" disabled>Read Key Print's advice</button><button id="pairssave" disabled>Save the pairs</button></div>
-    </details>
+  <!-- Key Print: practice -->
+  <section data-panel="practice" class="hidden">
+    <h3 class="sr">Practice</h3>
+    <div class="auto hidden" id="strafebox"></div><!-- counter-strafe practice (strafe.mjs) -->
+    <div class="auto hidden" id="shotbox"></div><!-- Stop-and-Shoot practice (shotdrill.mjs) -->
+    <div class="auto hidden" id="costbox"></div><!-- Settings cost: fingers or settings? (settingscost.mjs) -->
+    <p class="note" id="practiceold">Practice needs newer Soul firmware on the keyboard.</p>
   </section>
 
   <!-- Live -->
   <section data-panel="live" class="hidden">
     <h3 class="sr">Test keys</h3>
     <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap;gap:24px">
-      <p class="note" style="margin:0">Press keys and watch them fill on the picture: grey while travelling, blue when pressed, purple when Intent Trigger fired the press. A key that never fills, or fills in the wrong place, needs <i>Recalibrate</i> on the Keyboard page.</p>
-      <button id="livebtn" disabled>Start live view</button>
-    </div>
-    <div class="facts" style="margin:16px 0 0">
-      <div class="fact"><b id="bumpnow">No</b><span>Desk-knock guard on now</span></div>
-      <div class="fact"><b id="bumptrips">0</b><span>Knocks caught since plugged in</span></div>
+      <p class="note" style="margin:0">Press keys and watch them fill on the picture: blue when pressed, purple when Intent Trigger fired it.</p>
+      <button id="livebtn" style="white-space:nowrap" disabled>Start live view</button>
     </div>
     <div id="travelbox" class="f8-box"></div><!-- travel graph (travel.mjs) -->
-    <div id="ghostbox" class="auto f8-box" style="margin-top:16px"></div><!-- 2.18: lowest point and ghost check (ghostcheck.mjs) -->
+    <p class="note" id="bumpline">Desk-knock guard on now: <b id="bumpnow">No</b>. Knocks caught since plugged in: <b id="bumptrips">0</b>.</p>
+  </section>
+
+  <!-- Test: check keys -->
+  <section data-panel="check" class="hidden">
+    <h3 class="sr">Check keys</h3>
+      <div class="lrow"><div><b>Test every key</b><small>Press each key once and watch it turn green.</small></div><button id="keytestopen" disabled>Test every key</button></div>
+      <div class="lrow"><div><b>Recalibrate</b><small>Take your hands off the keyboard first. Keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
+      <div class="auto f8-box" id="calibbox"></div><!-- 2.08: Check my keys (calib.mjs) -->
+    <div id="ghostbox" class="auto f8-box"></div><!-- 2.18: lowest point and ghost check (ghostcheck.mjs) -->
+  </section>
+
+  <!-- Test: what fired and why -->
+  <section data-panel="fired" class="hidden">
+    <h3 class="sr">What fired</h3>
+    <div id="evbox" class="auto f8-box"></div><!-- 2.10: what fired and why (eventlog.mjs) -->
   </section>
 
   <!-- Keymap -->
@@ -964,8 +991,7 @@
     <div class="row"><label for="kcsearch">Find a key</label><input id="kcsearch" type="search" placeholder="Search keys (e.g. home, f5, shift)"></div>
     <div class="palette" id="kcpal"></div>
     <div class="row"><label for="kc">Or pick</label><select id="kc" class="wide"></select><button id="kcset" disabled>Set for the picked key</button></div>
-    <p class="note" style="margin:16px 0 0">Main is the normal layer. Fn opens the Fn layer. For tap/hold keys and macros, use the libhmk configurator.</p>
-    <details class="tuck"><summary>About the libhmk configurator</summary><p class="note">Layer 0 is the normal layer. Fn opens layer 1. For tap/hold keys, macros and other advanced keys use the libhmk configurator (hmkconf), which this firmware also speaks.</p></details>
+    <p class="note" style="margin:16px 0 0">Fn opens the Fn layer. For macros and tap/hold keys, use the libhmk configurator (hmkconf), which this firmware also speaks.</p>
   </section>
 
   <!-- Lighting -->
@@ -986,30 +1012,25 @@
 
   <!-- Keyboard -->
   <section data-panel="board" class="hidden">
-    <h3 class="sr">Keyboard</h3>
-    <div class="facts" id="facts"></div>
-    <details class="tech"><summary>Technical details</summary><div id="techfacts"></div></details>
-    <div class="lgroup"><span class="eyebrow">Check</span>
-      <div class="lrow"><div><b>Test every key</b><small>Press each key once and watch it turn green.</small></div><button id="keytestopen" disabled>Test every key</button></div>
-      <div class="lrow"><div><b>Recalibrate</b><small>Take your hands off the keyboard first. Keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
-      <div class="auto f8-box" id="calibbox"></div><!-- 2.08: Check my keys (calib.mjs) -->
-    </div>
-    <div class="lgroup"><span class="eyebrow">Settings</span>
+    <h3 class="sr">Settings</h3>
+    <div class="lgroup">
       <div class="lrow hidden" id="pollrow"><div><b>Polling rate</b><small id="pollwhy"></small><small id="pollreads"></small></div><div class="pollctl"><select id="pollrate" aria-label="Polling rate" disabled></select><button id="pollsave" disabled>Use this rate</button></div></div>
-      <div class="lrow"><div><b>Your MadLions settings</b><small id="importagainnote">Read from the keyboard before Soul was installed.</small></div><button id="importagain" disabled>Bring my MadLions settings across</button></div>
+      <div class="lrow" id="importrow"><div><b>Your MadLions settings</b><small id="importagainnote">Read from the keyboard before Soul was installed.</small></div><button id="importagain" disabled>Bring my MadLions settings across</button></div>
       <div class="auto f8-box" id="sharebox"></div><!-- profile file and share code (share.mjs) -->
+      <div class="auto f8-box" id="usbbox"></div><!-- 2.10: USB link (usblink.mjs) -->
     </div>
-    <div class="lgroup"><span class="eyebrow">Firmware</span>
+    <div class="lgroup"><h2>Firmware</h2>
       <div class="lrow"><div><b>MadLions updater</b><small>The keyboard stops typing and waits for a firmware file in the MadLions web updater.</small></div><button id="updater" disabled>Open the MadLions updater</button></div>
       <details class="tuck" style="margin-top:4px"><summary>Going back to the stock MadLions firmware</summary>
         <p class="note">On the home page, <b>Put the stock MadLions firmware back</b> does it in one go. By hand: press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file (<span id="stockname">MAD68HE-Limited-105C-stock-v1.01.bin</span>) in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
       </details>
     </div>
-    <div class="lgroup"><span class="eyebrow bad">Danger zone</span>
+    <div class="lgroup">
       <div class="danger-zone">
         <div class="lrow"><div><b>Factory reset</b><small>Every profile, key setting and the keymap back to default.</small></div><button id="freset" class="danger" disabled>Factory reset</button></div>
       </div>
     </div>
+    <details class="tech"><summary>About this keyboard</summary><div class="facts" id="facts"></div><div id="techfacts"></div></details>
   </section>
   </div>
 </main>
@@ -1216,7 +1237,7 @@ function paintOnNow() {
     [`Key Print`, kpState.recording ? `recording now (${mins(kpState.recordSeconds)}), ${kp === n ? "every key" : kp + " keys"}`
       : `not recording (watches ${kp === n ? "every key" : kp + " keys"} when you start)`, kpState.recording ? "yes" : "no"],
   ].map(([t, v, c]) => `<div class="onbox ${c}${t === "Rapid + Intent together" ? " dup" : ""}"><b>${t}</b><span>${v}</span></div>`).join("");
-  $("onnowtitle").textContent = `On the keyboard now (profile ${profile + 1})`;
+  $("onnowtitle").textContent = `Everything that is on in profile ${profile + 1}`;
   $("bothall").disabled = both === n;
   $("bothall").textContent = both === n ? "On now" : "Use it";
   $("pr-comp").classList.toggle("on", both === n);
@@ -1312,6 +1333,8 @@ function paintKeys() {
     d.classList.toggle("same", !!kmL && kmL[k] === 1);
     d.querySelector(".sub2").textContent = rtOf(k) ? toMm(act[k].rtDown, travelUm).toFixed(2) : "";
   }
+  // The legend names only what is on the picture
+  document.querySelectorAll("[data-leg]").forEach((e) => e.classList.toggle("hidden", !document.querySelector("#kb ." + e.dataset.leg)));
   paintOnNow();
   const names = [...sel].sort((a, b) => a - b).map(keyName);
   $("selinfo").innerHTML = sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
@@ -1337,17 +1360,26 @@ document.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click
 // picture above them; Home shows it only during the key test.
 let liveOn = false, page = "home";
 const PAGES = {
-  home: ["Home", "Your keyboard, what is on it now, and one-click setups."],
-  keys: ["Performance", "Pick keys on the picture (or press them on the keyboard), then choose how they fire and let go."],
-  game: ["Game keys", "Quick Stop, Multi-tap and full-press keys for games. Each is off until you turn it on."],
-  print: ["Key Print", "Lowest point mode, and recordings that learn how you press and suggest settings."],
-  socd: ["SOCD", "Key priority: what the game gets when both keys of a pair are down."],
-  keymap: ["Keymap", "Change what each key does, on the normal layer and the Fn layers."],
-  light: ["Lighting", "Effect, brightness, speed and colour."],
-  live: ["Test keys", "Watch each key move as you press it."],
-  board: ["Keyboard", "Recalibrate, test every key, polling rate, firmware and factory reset."],
+  home: ["Home", "Pick a setup and play. Everything else is optional."],
+  keys: ["Performance", "Pick keys, then choose how they fire and let go."],
+  game: ["Games", "Be ready for official servers, and switch by game."],
+  socd: ["Games", "Which key wins when both of a pair are down."],
+  extras: ["Games", "Quick Stop, Multi-tap and full-press keys."],
+  print: ["Key Print", "Record how you press, then tune every key to it."],
+  lowest: ["Key Print", "The lowest actuation, learning your misclicks as you play."],
+  practice: ["Key Print", "Practise stopping and switching. It never presses a key for you."],
+  keymap: ["Keymap & lights", "Change what each key does."],
+  light: ["Keymap & lights", "Effect, brightness, speed and colour."],
+  live: ["Test", "Watch each key move as you press it."],
+  check: ["Test", "Make sure every key reads right."],
+  fired: ["Test", "See why each press fired or didn't."],
+  board: ["Settings", "Polling rate, backup, firmware and factory reset."],
 };
-const KB_PAGES = new Set(["keys", "game", "print", "socd", "keymap", "live"]);
+// Pages with small tabs at the top: the sidebar button opens the first one
+const GROUPS = { game: ["game", "socd", "extras"], print: ["print", "lowest", "practice"], keymap: ["keymap", "light"], live: ["live", "check", "fired"] };
+const groupOf = (name) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(name)) || name;
+// The keyboard picture shows only where you pick or watch keys on it
+const KB_PAGES = new Set(["keys", "extras", "socd", "keymap", "live"]);
 // The key test card and its green outlines show only on Test keys
 function showKb() { $("kbsec").classList.toggle("hidden", !KB_PAGES.has(page)); }
 // Called with the new page's name on every page change (cards that stop when you leave)
@@ -1356,11 +1388,13 @@ function goPage(name) {
   const was = page;
   page = name;
   document.body.dataset.page = name;
-  document.querySelectorAll("[data-tab]").forEach((x) => x.setAttribute("aria-selected", x.dataset.tab === name));
+  document.querySelectorAll(".tabs [data-tab]").forEach((x) => x.setAttribute("aria-selected", x.dataset.tab === groupOf(name)));
+  document.querySelectorAll(".subtabs").forEach((x) => x.classList.toggle("hidden", x.dataset.group !== groupOf(name)));
+  document.querySelectorAll(".subtabs [data-tab]").forEach((x) => x.setAttribute("aria-selected", x.dataset.tab === name));
   document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== name));
   $("pagetitle").textContent = PAGES[name][0]; $("pagedesc").textContent = PAGES[name][1];
   if (name !== "live" && liveOn) toggleLive();
-  if (!["keys", "game", "socd", "keymap"].includes(name) && pressPick) togglePressPick();
+  if (!["keys", "extras", "socd", "keymap"].includes(name) && pressPick) togglePressPick();
   showKb();
   // Each page reads the picture its own way (Keymap: what keys do; Test keys: depth)
   if (was === "keymap" || name === "keymap") paintKeys();
@@ -1437,7 +1471,6 @@ function showMode() {
   document.querySelectorAll(".mode").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked));
   $("rtgrp").classList.toggle("hidden", !rt);
   $("controw").classList.toggle("hidden", m !== "normal");
-  $("contnote").classList.toggle("hidden", m === "normal");
   $("itlrow").classList.toggle("hidden", rt);
   $("itgrp").classList.toggle("hidden", m !== "intent" && m !== "ultra");
   $("itpointrow").classList.toggle("hidden", m === "ultra");
@@ -1665,7 +1698,7 @@ async function kpInfo() {
   $("recbar").classList.toggle("rec", !!i.recording);
   $("kpbanner").innerHTML = i.recording
     ? `<b>Recording now</b> (${$("kptime").textContent}), watching ${watched} keys. Your keys keep working exactly as set: Rapid Trigger, Intent Trigger, Ultra Click, SOCD and dead zones all stay on while it records.`
-    : `<b>Not recording.</b> Your keys work exactly as set. Key Print only watches while a recording runs, and changes nothing until you press <i>Auto optimise</i> or <i>Use the suggestions</i>.`;
+    : "";   // the bar above says Stopped
   paintOnNow();
   return i;
 }
@@ -1723,7 +1756,7 @@ $("autoopt").addEventListener("click", async () => {
     const moving = ready.filter((r) => moveKeys.has(r.k)).map((r) => r.k);
     const others = $("autoall").checked ? ready.filter((r) => !moveKeys.has(r.k)).map((r) => r.k) : [];
     if (!moving.length && !others.length) {
-      box.innerHTML = `<p class="note" style="color:var(--warn)">Your movement keys (${[...moveKeys].map(keyName).join(" ")}) don't have 8 presses yet. Record a bit longer, or tick "also the other keys it watched".</p>`;
+      box.innerHTML = `<p class="note" style="color:var(--warn)">Your movement keys (${[...moveKeys].map(keyName).join(" ")}) don't have 8 presses yet. Record a bit longer, or tick "Also tune the other keys it watched" under Options.</p>`;
       return;
     }
     // what is on the keyboard now, for the undo
@@ -1736,7 +1769,7 @@ $("autoopt").addEventListener("click", async () => {
     // (CS2 and FACEIT ban it; off out of the box)
     const socdLines = [];
     const wantSocd = $("autosocd").checked;
-    if (!wantSocd && pairs.length) socdLines.push(`<b>SOCD</b>: not touched (CS2 and FACEIT ban it). Tick "Also set SOCD" only if you play Valorant.`);
+    if (!wantSocd && pairs.length) socdLines.push(`<b>SOCD</b>: not touched (CS2 and FACEIT ban it). Tick "Also set SOCD" under Options only if you play Valorant.`);
     for (const p of wantSocd ? pairs : []) {
       const name = `${keyName(p.a)} + ${keyName(p.b)}`;
       if (p.socd === SOCD.LAST || p.socd === SOCD.DEEPER) {
@@ -1744,7 +1777,7 @@ $("autoopt").addEventListener("click", async () => {
         if (r.result === 0) {
           before.pairs.push({ a: p.a, b: p.b });
           socdLines.push(`<b>${name}</b>: SOCD ${p.socd === SOCD.LAST ? "last input wins" : "deeper key wins"}`);
-        } else if (r.result === 1) socdLines.push(`<b>${name}</b>: kept your own SOCD on ${keyName(r.clash[0])} + ${keyName(r.clash[1])} (change it in the SOCD tab)`);
+        } else if (r.result === 1) socdLines.push(`<b>${name}</b>: kept your own SOCD on ${keyName(r.clash[0])} + ${keyName(r.clash[1])} (change it on Games, SOCD)`);
         else socdLines.push(`<b>${name}</b>: no SOCD written (${r.result === 3 ? "no free slot" : "one of the keys has another advanced key"})`);
       } else if (p.socd === SOCD.NONE) socdLines.push(`<b>${name}</b>: you rarely hold both, so SOCD was left as it is`);
       else socdLines.push(`<b>${name}</b>: not enough direction changes recorded to judge SOCD, left as it is`);
@@ -2022,7 +2055,7 @@ async function scan() {
     } else if (k.kind === "stock" && k.status === "family") {
       state = "Soul can be built for it from its own stock firmware: the program reads the keyboard's wiring out of that file, checks it, and only then installs.";
       actions.push(["Build Soul for this keyboard", () => autoStart(k)]);
-      if (k.boot == null && desktop?.openCatcher) actions.push(["Get its stock firmware file (ATK hub)", async () => { $("getfw").open = true; await desktop.openCatcher("https://hub.atk.pro/"); }]);
+      if (k.boot == null && desktop?.openCatcher) actions.push(["Get its stock firmware file (ATK hub)", async () => { $("moreways").open = true; $("getfw").open = true; await desktop.openCatcher("https://hub.atk.pro/"); }]);
     } else if (k.kind === "stock") {
       state = STATUS_TEXT[k.status] + ".";
       if (k.status === "ready" && fw) {
@@ -2292,7 +2325,7 @@ function showCheck(name, bytes, extra = "") {
   div.querySelector(".st").textContent = r.verdict;
   div.querySelectorAll("li").forEach((li, i) => { li.textContent = r.lines[i]; });
   $("caught").prepend(div);
-  $("otherways").open = true; $("getfw").open = true;
+  $("moreways").open = true; $("otherways").open = true; $("getfw").open = true;
   return r;
 }
 if (desktop?.openCatcher) {
@@ -2397,7 +2430,7 @@ function stockCardText(k) {
 let importUndo = null, importHidden = false;
 function showImport() {
   const v = stockForThis();
-  $("importagain").disabled = !v || !kb;
+  $("importagain").disabled = !v || !kb; $("importrow").classList.toggle("hidden", !v);
   $("importagainnote").textContent = v ? `Read ${new Date(v.at).toLocaleString()}${v.applied ? ", already brought across once" : ""}.` : "None for this keyboard. They are read from a keyboard that still has the MadLions firmware, and only ever offered to that same keyboard.";
   if (!v || !kb || pretend || (v.applied && !importUndo) || importHidden) { if (!importUndo) $("importbox").classList.add("hidden"); return; }
   const d = describeStock(v.raw);
@@ -2434,7 +2467,7 @@ async function applyStock() {
   status(`Your MadLions settings are on profile ${profile + 1}.`, "ok");
 }
 $("importgo").addEventListener("click", () => applyStock().catch((e) => status("Could not bring the settings across: " + e.message, "bad")));
-$("importlater").addEventListener("click", () => { importHidden = true; $("importbox").classList.add("hidden"); status("You can bring them across later from the Keyboard tab."); });
+$("importlater").addEventListener("click", () => { importHidden = true; $("importbox").classList.add("hidden"); status("You can bring them across later from the Settings page."); });
 $("importagain").addEventListener("click", () => { importHidden = false; importUndo = null; $("importresult").innerHTML = ""; $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
   const v = stockForThis(); if (v) { v.applied = false; localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } showImport(); $("importbox").scrollIntoView({ behavior: "smooth" }); });
 $("importundo").addEventListener("click", async () => {
@@ -2588,7 +2621,7 @@ let keyTestOn = false;
 function keyTest(on) {
   keyTestOn = on;
   document.body.classList.toggle("keytesting", on);
-  // The test box sits right above the keyboard picture, on the Test keys page
+  // The test box sits right above the keyboard picture, so it opens Watch keys
   if (on) { $("pages").prepend($("keytest")); goPage("live"); }
   $("keytest").classList.toggle("hidden", !on);
   showKb();
@@ -2646,8 +2679,9 @@ function drawLowest() {
   const ks = lp.keys.slice(0, N);
   const learning = ks.filter((x) => x.presses > 0).length, caught = ks.reduce((t, x) => t + x.misclicks, 0);
   const stricter = ks.filter((x) => x.speed > (x.reach ? 8 : 6) || x.confirmMs > 0.5 || x.firm > 38).length;
-  $("lpfacts").innerHTML = [[on ? "On" : "Off", `Profile ${profile + 1}`], [learning, "Keys pressed since plug-in"], [caught, "Misclicks caught since plug-in"],
+  $("lpfacts").innerHTML = [[learning, "Keys pressed since plug-in"], [caught, "Misclicks caught since plug-in"],
     [stricter, "Keys made stricter (saved)"]].map(([b, t]) => `<div class="fact"><b>${b}</b><span>${t}</span></div>`).join("");
+  $("lpfacts").classList.toggle("hidden", !on);   // counts mean something only while it is on
   if ($("lptable").dataset.open === "1") drawLowestTable();
 }
 function drawLowestTable() {
@@ -2705,16 +2739,14 @@ const fullPressOf = (k) => fullPressList().find((x) => x.key === k);
 function drawGame() {
   $("gameprof").textContent = profile + 1;
   const pairs = pairData.map((p, i) => ({ ...p, i })).filter((p) => p.a < N && p.b < N);
-  $("prionow").innerHTML = socdAll.length ? socdAll.map((x) => `<b>${keyName(x.a)} + ${keyName(x.b)}</b>: ${socdText(x)}`).join("<br>") : "No pairs yet.";
   $("qspairs").innerHTML = pairs.length ? pairs.map((p) => `<label class="row" style="margin:4px 0"><input type="checkbox" data-qs="${p.i}" ${qs.mask & (1 << p.i) ? "checked" : ""} ${gameKeys ? "" : "disabled"}>
       <span>Let go of <b>${keyName(p.a)}</b> taps <b>${keyName(p.b)}</b>, and the other way round</span></label>`).join("")
-    : `<p class="note">No key pairs set. Set them in the SOCD tab (Key Print pairs).</p>`;
+    : `<p class="note">No key pairs set. Set them on Games, SOCD (Key Print's advice).</p>`;
   $("qsms").value = qs.ms || 40; $("qsmsv").textContent = `${qs.ms || 40} ms`;
   $("qscount").textContent = gameKeys ? `${qs.count} stops since the keyboard was plugged in` : "";
   $("cardqs").classList.toggle("on", !!qs.mask);
   $("gamecards").classList.toggle("paused", tournament);
   if (tournament) $("qscount").textContent = "Paused: Tournament mode is on";
-  $("cardprio").classList.toggle("on", socdAll.length > 0);
   $("mtlist").innerHTML = multi.map((m, i) => `<div class="pair" style="padding:6px 10px;display:flex;gap:8px;align-items:center"><b>${keyName(m.key)}</b><span>${m.count} presses, ${m.gapMs} ms apart${socdAll.some((x) => x.a === m.key || x.b === m.key) ? ` <span style="color:var(--warn)">(won't repeat: ${keyName(m.key)} is in a SOCD pair, which wins)</span>` : ""}</span>
     <span class="spacer"></span><button class="small danger" data-mtdel="${i}">Remove</button></div>`).join("");
   $("cardmt").classList.toggle("on", multi.length > 0);
@@ -2744,7 +2776,6 @@ function drawGame() {
 }
 for (const [id, vid, f] of [["qsms", "qsmsv", (v) => `${v} ms`], ["mtcount", "mtcountv", (v) => `${v}`], ["mtgap", "mtgapv", (v) => `${v} ms`], ["fpdepth", "fpdepthv", (v) => mm(v)]])
   $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); if (id === "qsms") $("qssave").disabled = !gameKeys; });
-$("gotosocd").addEventListener("click", () => document.querySelector('[data-tab="socd"]').click());
 $("qssave").addEventListener("click", async () => {
   const mask = [...document.querySelectorAll("[data-qs]:checked")].reduce((m, c) => m | (1 << +c.dataset.qs), 0);
   try {
@@ -2761,7 +2792,7 @@ $("mtadd").addEventListener("click", async () => {
 });
 $("fpadd").addEventListener("click", async () => {
   const k = [...sel][0], adds = +$("fpkc").value, depth = +$("fpdepth").value;
-  if (socdAll.some((x) => x.a === k || x.b === k)) return status(`${keyName(k)} is in a SOCD pair. A key can't have both: remove the pair in the SOCD tab first.`, "bad");
+  if (socdAll.some((x) => x.a === k || x.b === k)) return status(`${keyName(k)} is in a SOCD pair. A key can't have both: remove the pair on Games, SOCD first.`, "bad");
   const own = (keymap[0] || BOARD.defaultKeymap[0])[k];
   let i = aks.findIndex((b) => b[0] === 0 && b[1] === k && b[2] !== AK.NONE);
   if (i >= 0 && aks[i][2] !== AK.DKS) return status(`${keyName(k)} already has another advanced key (set in hmkconf). Remove it there first.`, "bad");
@@ -2936,7 +2967,7 @@ async function at32LightTab(reload = false) {
     if (rgb) { $("eff").value = rgb.effect; $("val").max = rgb.max; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range; paintLight(); }
   }
 }
-// Soul AT32 on high-speed USB: the polling rate (Keyboard page). A new rate
+// Soul AT32 on high-speed USB: the polling rate (Settings page). A new rate
 // makes the keyboard leave USB for a moment and come back (no restart).
 const polling = createPolling({
   $, status, sleepMs,
@@ -2992,11 +3023,11 @@ f208.push(createStrafe(Object.assign(Object.create(ctx208), { kpInfo: () => kpIn
 import { createShotDrill } from "./shotdrill.mjs";
 const shotDrill = createShotDrill(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } }));
 f208.push(shotDrill);
-pageWatchers.push((name) => { if (name === "print") shotDrill.refresh(); else if (shotDrill.running) shotDrill.stop(false); });
+pageWatchers.push((name) => { if (name === "practice") shotDrill.refresh(); else if (shotDrill.running) shotDrill.stop(false); });
 // Settings cost: what each movement-key setting costs in ms on your own presses, one safe change with Undo (settingscost.mjs)
 import { createSettingsCost } from "./settingscost.mjs";
 f208.push(createSettingsCost(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } })));
-// Lowest point and ghost check, reads only (ghostcheck.mjs, Test keys page)
+// Lowest point and ghost check, reads only (ghostcheck.mjs, Test page)
 import { createGhostCheck } from "./ghostcheck.mjs"; f208.push(createGhostCheck(ctx208));
 // Soul 2.10 tools: what fired and why, Tournament mode per profile, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
@@ -3238,7 +3269,7 @@ async function start(transport, isPretend, device = null) {
     .map(([t, v]) => `<span>${t}</span><b>${v}</b>`).join("");
   for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset", "keytestopen", "kcclear", "kcreset"]) $(id).disabled = false;
   for (const id of ["lpon", "lpshow", "lpreset", "qssave"]) $(id).disabled = !gameKeys;
-  if (!gameKeys) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.07 to get Lowest point mode and the Game keys.</p>`);
+  if (!gameKeys) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.07 to get Lowest point mode, Quick Stop and Multi-tap.</p>`);
   $("tmon").disabled = !v207; $("tmold").classList.toggle("hidden", v207);
   drawTournament();
   showImport();
