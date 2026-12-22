@@ -141,6 +141,20 @@ is no Soul build for it.
 - `node app/tests/xsyd_check.mjs` checks all of it on a pretend keyboard
   (`app/fake_xsyd.mjs`).
 
+**Royal Kludge HE boards use this same loader (round 5).** RK's own web driver
+(drive2.rkgaming.com; a public offline copy is Flalal/RKGaming-offline) lists
+the RK HE boards as 1CA2:1601-161A on usage page FFA0, and its update page
+talks to 1C4F:EE88 with exactly the steps above (sign 2, sign 3, erase, sign
+2, sign 6, 244-byte writes, RCRC, sign 5, TOAPP), with the same TEA keys. It
+gets the stock file from `update.json` (matched by VID:PID) and `/fw/<name>`.
+The loader has an op for reading (BL_READ 0D) but no unlock code for it, so
+the stock file must be kept before anything is erased. Some of these IDs are
+also used by Epomaker MagForce 68 / 75 / 33, Gateron GT60 / GT60 Pro and
+Zynoo75 boards: RK's driver tells them apart by the USB product name. Still
+missing before RK boards can be offered: the chip confirmed from one RK stock
+file (the AULA WIN 68 HE MAX on this loader reads as a WCH QingKe V4 RISC-V
+chip in OpenAula's notes), and each board's key wiring.
+
 ## Sources
 
 - SparkLink's own web updater (xsyd.top v2 app, the device bundle's

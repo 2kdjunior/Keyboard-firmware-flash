@@ -130,14 +130,14 @@ export const ROUTES_IDENTIFIED = [
 
   // --- Royal Kludge HE C-series: SparkLink 1CA2 ------------------------------------------------
   { brand: "Royal Kludge", model: "M75 HE", vid: 0x1ca2, pid: 0x160a, bootVidPid: null, chip: "SparkLink 1CA2 board; RISC-V XS105 class (WCH CH32V30x) [guess]", chipSure: "guess",
-    evidence: "RK's web driver lists its HE boards as 1CA2:1601-161B on the SparkLink protocol 1.0.7 (darsaliq00/open-he-config, GPL-3). The other 1CA2 boards with a known chip are RISC-V (AULA WIN 68 HE PRO XS105, GravaStar V75 Lite).",
-    route: "ch32v", caseFree: false, wayBack: "SparkLink server images by board ID [likely]", owed: "one RK HE stock file to confirm the chip before any route is offered" },
+    evidence: "RK's web driver lists its HE boards as 1CA2:1601-161B on the SparkLink protocol 1.0.7 (darsaliq00/open-he-config, GPL-3); its update page goes through SparkLink's V1 loader 1C4F:EE88 (usage page FFA0; SIGN / ERASE / WRITE / RCRC / TOAPP, the app/xsyd.mjs wire) (Flalal/RKGaming-offline, round 5). The other 1CA2 boards with a known chip are RISC-V (AULA WIN 68 HE PRO XS105, GravaStar V75 Lite).",
+    route: "ch32v", caseFree: false, wayBack: "RK's own stock file, kept first: RK's web driver downloads it from drive2.rkgaming.com/fw/<fwName> (update.json by VID:PID); the SparkLink V1 loader (1C4F:EE88) it updates through has no read-back (round 5 bytechrk)", owed: "one RK HE stock file to confirm the chip before any route is offered; the key wiring" },
   { brand: "Royal Kludge", model: "C87 HE", vid: 0x1ca2, pid: 0x1607, bootVidPid: null, chip: "SparkLink 1CA2 board; RISC-V XS105 class [guess]", chipSure: "guess",
-    evidence: "As RK M75 HE (open-he-config, tested by two owners).", route: "ch32v", caseFree: false, wayBack: "SparkLink server images [likely]", owed: "one RK HE stock file" },
+    evidence: "As RK M75 HE (open-he-config, tested by two owners).", route: "ch32v", caseFree: false, wayBack: "RK's own stock file kept first (drive2.rkgaming.com/fw, by VID:PID); no read-back", owed: "one RK HE stock file" },
   { brand: "Royal Kludge", model: "C68 / C84 / C96 / C98 HE (8 kHz) and other RK HE boards", vid: 0x1ca2,
     pid: Array.from({ length: 0x161b - 0x1601 + 1 }, (_, i) => 0x1601 + i).filter((p) => p !== 0x160a && p !== 0x1607), bootVidPid: null,
     chip: "SparkLink 1CA2 board; RISC-V XS105 class [guess]", chipSure: "guess", evidence: "RK web driver range 1CA2:1601-161B; which PID is which model is not public.",
-    route: "ch32v", caseFree: false, wayBack: "SparkLink server images [likely]", owed: "one RK HE stock file; the PID of each model" },
+    route: "ch32v", caseFree: false, wayBack: "RK's own stock file kept first (drive2.rkgaming.com/fw, by VID:PID); no read-back", owed: "one RK HE stock file; the PID of each model (some IDs are shared with Epomaker MagForce / Gateron GT60 / Zynoo75)" },
 
   // --- MCHOSE ARM: Nations ------------------------------------------------------------------
   { brand: "MCHOSE", model: "Ace 60", vid: 0x41e4, pid: 0x2101, bootVidPid: "41E4:2102 (Fn+Esc at plug-in)", chip: "Nations N32G43x (ARM Cortex-M4F, full-speed USB)", chipSure: "likely",

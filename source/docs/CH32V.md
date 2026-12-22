@@ -22,6 +22,7 @@ the same key finder screens.
 | MadLions "Fire" class: FIRE68 family, NANO68 / Pro / Plus / Ultra, MAD68 R (Fire), MAD 68 Pro R | see the research note `any-keyboard-r2/madlions.md` | WCH RISC-V, confirmed for MAD 68 Pro R and NANO68 Pro (HallJoy); CH32V30x class [likely] | ROM ISP, open the case; maker's bootloader at 0 (see "The way back") | `soul-ch32v` |
 | MCHOSE group A (11 boards: Jet 75 I/II, Zero75X, Ace 68 I/Pro/Air II, Ace 60 Pro, Ace 60X I/II, Mix 87 I) | 41E4:2103 ... 2126, 3837:3002 | WCH RISC-V, app at 0x5000 | ROM ISP, open the case; maker's bootloader at 0 (see "The way back") | `soul-ch32v` |
 | AULA WIN 60/68 HE PRO/MAX (XSYD) | 1CA2:1901/1902 (boot 1C4F:EE88) | "XS105 / SI2828C", CH32V30x layout [guess] | ROM ISP only if it really is a CH32V | `soul-ch32v` |
+| Royal Kludge HE (C61 / C68 / C84 / C87 / C96 / C98 HE, X87, M75 HE) | 1CA2:1601-161B (boot 1C4F:EE88, the XSYD loader, from RK's own web driver) | same loader as the AULA WIN HE PRO/MAX; chip [guess] | as XSYD; RK's stock file kept first (no read-back) | `soul-ch32v-xsyd` [if the chip is confirmed] |
 | WCH's own magnetic keyboard reference | - | CH32V305 + CH448 mux, high-speed USB | ROM ISP | `soul-ch32v` |
 
 The chip on most of these boards is not confirmed by a photo. One clear photo of the chip, or one
