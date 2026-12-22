@@ -54,3 +54,11 @@ void ch58x_rescue_tick(void);
 void ch58x_to_boot(void) __attribute__((noreturn));
 // dcd_ch58x.c: bus resets seen (a PC is there)
 extern volatile uint32_t ch58x_usb_bus_resets;
+
+// Soul CH58x HS (CH58X_USBHS, board.c / usb_dual.c): the controller in use
+// (true: high speed, CH585 only), the switch to the other one while Soul
+// runs, both off
+bool ch58x_usb_hs(void);
+void ch58x_usb_set_hs(bool hs);
+void ch58x_usb_switch(void);
+void ch58x_usb_stop_all(void);

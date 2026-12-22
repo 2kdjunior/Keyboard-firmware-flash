@@ -38,6 +38,10 @@
 
 #include "ch58x.h"
 #include "ch58x_board.h"
+#if defined(CH58X_USBHS)
+// Soul CH58x HS: this driver as ch58x_fs_dcd_* (usb_dual.c picks the port)
+#include "ch58x_dcd_names.h"
+#endif
 #include "device/dcd.h"
 
 #define EP_MAX 8u
