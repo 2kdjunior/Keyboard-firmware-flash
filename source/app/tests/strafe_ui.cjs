@@ -1,5 +1,5 @@
 // Counter-strafe practice (strafe.mjs) with the pretend keyboard: the card on
-// the Key Print page starts Key Print when it is not recording (and warns
+// Key Print > Practice starts Key Print when it is not recording (and warns
 // that this clears the last recording), shows each A/D switch as a gap or
 // both-held time with a target, a running summary, stops Key Print again,
 // and is hidden on a build whose PAIRS reply lacks the last switch. Also the
@@ -18,12 +18,18 @@ async function open(context, query = "") {
   page.on("dialog", (d) => { page.dialogs.push(d.message()); d.accept(); });
   await page.goto(URL + query);
   await page.click("#pretend");
-  await page.waitForSelector("#onnow .onbox");
+  await page.waitForSelector("#onnow .onbox", { state: "attached" });
   await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
   page.errors = errors;
   return page;
 }
-const tab = (page, t) => page.click(`.tabs button[data-tab="${t}"]`);
+// Pages sit in groups: the sidebar opens the group, the inner tab the page
+const GROUP = { socd: "game", extras: "game", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const tab = async (page, t) => {
+  await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
+  if (["game", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
+};
+const fold = (page, sel) => page.$eval(sel + " details", (e) => e.textContent);
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
 
 (async () => {
@@ -63,23 +69,27 @@ const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
     "summary per direction: count, typical, usual range, share on target " + JSON.stringify(rules.sum));
   ok(rules.trend && rules.trend[0] === 0 && rules.trend[1] === 100, "trend: first half against second half");
 
-  // The card on the Key Print page
-  await tab(page, "print");
+  // The card on Key Print > Practice
+  await tab(page, "practice");
   await page.waitForSelector("#strafebox:not(.hidden) #sfgo");
-  ok(/Counter-strafe practice/.test(await text(page, "#strafebox")) && /presses nothing/.test(await text(page, "#strafebox")), "card shown, says it only watches");
-  ok(/within 20 ms either way/.test(await text(page, "#strafebox")), "target: within 20 ms either way");
+  ok(/Counter-strafe practice/.test(await text(page, "#strafebox")) && /only watches: it presses nothing/.test(await fold(page, "#strafebox")), "card shown, says it only watches");
+  ok(/within 20 ms either way/.test(await fold(page, "#strafebox")), "target: within 20 ms either way");
+  ok(!(await page.$("#sfclear, #sfband, #sfchip, #strafebox .sfscale")), "before the first start: only the title, a line and the button");
   ok((await page.$eval("#kpstate", (e) => e.textContent)) === "Stopped", "Key Print not recording before practice");
   // A recording was made before: starting practice warns it is cleared
+  await tab(page, "print");
   await page.click("#kpstart"); // records a little first
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Recording");
   await page.waitForTimeout(1200);
   await page.click("#kpstop");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Stopped");
   page.dialogs.length = 0;
+  await tab(page, "practice");
   await page.click("#sfgo");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Recording");
   ok(page.dialogs.length === 1 && /clears the numbers of your last recording/.test(page.dialogs[0]), "starting practice warns that the last recording is cleared");
   ok(/watching/.test(await text(page, "#sfchip")), "practice on: watching");
+  ok(/within 20 ms either way/.test(await text(page, "#strafebox .sfends")), "the strip shows the target");
   await page.waitForFunction(() => /^\d+ switch/.test(document.querySelector("#sfsum")?.innerText || "") && +document.querySelector("#sfsum b").textContent >= 3, null, { timeout: 15000 });
   const card = await text(page, "#strafebox");
   ok(/^(gap \d+ ms|both held \d+ ms|clean switch)$/.test(await text(page, "#sflast")), "last switch in plain words: " + (await text(page, "#sflast")));
@@ -93,12 +103,12 @@ const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
   ok(shown.every((x) => allowed.some((a) => Math.abs(a - x) < 0.01)), "every switch is one the keyboard reported");
   // Target band change redraws
   await page.selectOption("#sfband", "40");
-  ok(/within 40 ms either way/.test(await text(page, "#strafebox")), "target band changes to 40 ms");
+  ok(/within 40 ms either way/.test(await text(page, "#strafebox .sfends")), "target band changes to 40 ms");
   // Polling only while the card is on screen
   await tab(page, "socd");
   const before = await page.evaluate(() => document.querySelectorAll("#strafebox .sfdot").length);
   await page.waitForTimeout(1500);
-  await tab(page, "print");
+  await tab(page, "practice");
   ok(/watching/.test(await text(page, "#sfchip")), "still on after coming back");
   ok((await page.evaluate(() => document.querySelectorAll("#strafebox .sfdot").length)) === before, "nothing read while the page was away");
   // Stop: Key Print goes back to not recording (practice started it)
@@ -108,27 +118,33 @@ const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
   await page.click("#sfclear");
   ok(!(await page.$("#sfsum")), "Start counting again clears the tally");
   // Key Print already recording: practice leaves it alone, no warning
+  await tab(page, "print");
   await page.click("#kpstart");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Recording");
+  await tab(page, "practice");
   page.dialogs.length = 0;
   await page.click("#sfgo");
-  await page.waitForFunction(() => /watching/.test(document.querySelector("#sfchip").textContent));
+  await page.waitForFunction(() => /watching/.test(document.querySelector("#sfchip")?.textContent || ""));
   ok(page.dialogs.length === 0, "no warning when Key Print is already recording");
   await page.click("#sfgo");
   await page.waitForTimeout(300);
   ok((await page.$eval("#kpstate", (e) => e.textContent)) === "Recording", "stopping practice leaves a recording it didn't start running");
   // Stop on the Key Print bar while practising
   await page.click("#sfgo");
-  await page.waitForFunction(() => /watching/.test(document.querySelector("#sfchip").textContent));
+  await page.waitForFunction(() => /watching/.test(document.querySelector("#sfchip")?.textContent || ""));
+  // (practice counts only while its page is open, so come back to it)
+  await tab(page, "print");
   await page.click("#kpstop");
-  await page.waitForFunction(() => /stopped/.test(document.querySelector("#sfchip").textContent), null, { timeout: 5000 });
+  await tab(page, "practice");
+  await page.waitForFunction(() => document.querySelector("#sfgo").textContent === "Start practice", null, { timeout: 5000 });
+  ok(/Key Print stopped recording, so practice stopped too/.test(await text(page, "#status")), "and says why");
   ok(true, "Key Print stopped on its bar: practice stops too");
   ok(!page.errors.length, "no page errors " + page.errors.join("; "));
   await page.close();
 
   // A 2.11 build from before: the card is hidden (leftover bytes in the reply don't fool it)
   const old = await open(context, "?pretend=2.11");
-  await tab(old, "print");
+  await tab(old, "practice");
   await old.waitForTimeout(500);
   ok(await old.$eval("#strafebox", (e) => e.classList.contains("hidden") && !e.innerHTML), "older firmware: no practice card");
   ok(!old.errors.length, "no page errors on older firmware " + old.errors.join("; "));

@@ -1,5 +1,5 @@
 // Settings cost ("Fingers or settings?", settingscost.mjs) with the pretend
-// keyboard: the card on the Key Print page starts Key Print, reads the event
+// keyboard: the card on Key Print > Practice starts Key Print, reads the event
 // log while you play (the pretend keyboard makes up strokes for A, D, W and S
 // from each key's settings), and for each movement key says in plain words
 // what each setting costs in ms ("about"), with one change and "Use this".
@@ -22,12 +22,17 @@ async function open(context, query = "") {
   page.on("dialog", (d) => { page.dialogs.push(d.message()); d.accept(); });
   await page.goto(URL + query);
   await page.click("#pretend");
-  await page.waitForSelector("#onnow .onbox");
+  await page.waitForSelector("#onnow .onbox", { state: "attached" });
   await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
   page.errors = errors;
   return page;
 }
-const tab = (page, t) => page.click(`.tabs button[data-tab="${t}"]`);
+// Pages sit in groups: the sidebar opens the group, the inner tab the page
+const GROUP = { socd: "game", extras: "game", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const tab = async (page, t) => {
+  await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
+  if (["game", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
+};
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
 const D = 33, A = 31; // the pretend keyboard's A and D
 const nowOf = (page, k) => page.$eval(`[data-csnow="${k}"]`, (e) => e.textContent);
@@ -43,10 +48,11 @@ const onnow = (page) => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g
   await page.click("#presettype");
   await page.waitForFunction(() => /Typing setup/.test(document.querySelector("#status").textContent));
   const socdBefore = /SOCD\s*off/.test(await onnow(page));
-  await tab(page, "print");
+  await tab(page, "practice");
   await page.waitForSelector("#costbox:not(.hidden) #csgo");
   const intro = await text(page, "#costbox");
-  ok(/Fingers or settings\?/.test(intro) && /numbers are about/.test(intro), "card shown, its numbers marked as about");
+  ok(/Fingers or settings\?/.test(intro) && /numbers are about/.test(await page.$eval("#costbox details", (e) => e.textContent)), "card shown, its numbers marked as about");
+  ok(!(await page.$("#csclear, #cschip")), "before the first start: only the title, a line and the button");
   ok(/never suggests or turns on SOCD/.test(await page.$eval("#costbox details", (e) => e.textContent)), "says it never suggests SOCD (CS2, FACEIT)");
   ok((await page.$eval("#kpstate", (e) => e.textContent)) === "Stopped", "Key Print not recording before");
   await page.click("#csgo");
@@ -88,7 +94,7 @@ const onnow = (page) => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g
   await tab(page, "home");
   await page.click("#presetundo");
   await page.waitForFunction(() => /Typing undone/.test(document.querySelector("#status").textContent));
-  await tab(page, "print");
+  await tab(page, "practice");
   await page.click("#csclear");
   await page.waitForSelector(`[data-csgood="${D}"]`, { timeout: 30000 });
   ok(/^Your D settings cost under 1 ms; the rest is your fingers\.$/.test(await text(page, `[data-csgood="${D}"]`)), "Soul defaults: " + (await text(page, `[data-csgood="${D}"]`)));
@@ -96,7 +102,7 @@ const onnow = (page) => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g
   // Away from the page: it pauses, and comes back
   await tab(page, "socd");
   await page.waitForTimeout(800);
-  await tab(page, "print");
+  await tab(page, "practice");
   ok(/measuring/.test(await text(page, "#cschip")), "still measuring after coming back");
   // Stop: Key Print stops again (the card started it)
   await page.click("#csgo");
@@ -109,7 +115,7 @@ const onnow = (page) => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g
 
   // Firmware without the event log (2.09): no card
   const old = await open(context, "?pretend=2.09");
-  await tab(old, "print");
+  await tab(old, "practice");
   await old.waitForTimeout(500);
   ok(await old.$eval("#costbox", (e) => e.classList.contains("hidden") && !e.innerHTML), "firmware without the event log: no card");
   ok(!old.errors.length, "no page errors on older firmware " + old.errors.join("; "));

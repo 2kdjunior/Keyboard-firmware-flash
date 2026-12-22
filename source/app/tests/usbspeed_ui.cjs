@@ -15,7 +15,7 @@ async function open(context, query = "") {
   page.on("dialog", (d) => d.accept());
   await page.goto(URL + query);
   await page.click("#pretend");
-  await page.waitForSelector("#onnow .onbox");
+  await page.waitForSelector("#onnow .onbox", { state: "attached" });
   await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
   page.errors = errors;
   return page;

@@ -260,7 +260,7 @@ recovery-mode build does (`fw/src/hardware/at32f405xx/board.c`):
 Polling: on the high-speed core the build has the high-speed descriptors
 (`"port": "hs"` in `keyboard.json`): bInterval 1 microframe = 125 us, so
 8000 Hz with the high polling rate option on (the default), 1000 Hz with it
-off; the program's Keyboard page picks 8000 / 4000 / 2000 / 1000 Hz
+off; the program's Settings page picks 8000 / 4000 / 2000 / 1000 Hz
 (`poll_slower`, docs/PROTOCOL.md "Soul AT32: polling rate") and the keyboard
 reconnects to USB with it, no restart. On the full-speed core bInterval is 1
 frame = 1000 Hz (the core can't go faster): the page shows it locked. The

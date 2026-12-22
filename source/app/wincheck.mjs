@@ -1,4 +1,4 @@
-// "Windows check" card on the Keyboard page, in the Windows program only
+// "Windows check" card on the Settings page, in the Windows program only
 // (desktop/wincheck.js does the work): Filter Keys switched on, extra
 // keyboard filter drivers, the keyboard behind a hub. It only reads until you
 // press a Fix button, and every fix has an Undo.
@@ -29,7 +29,7 @@ export function createWinCheck(ctx) {
         ${c.fix && !c.undo ? `<small>${esc(c.fixText || "")}</small>` : ""}</div>
         ${c.undo ? `<button class="small ghost" data-wcundo="${esc(c.id)}">Undo</button>` : c.fix ? `<button class="small primary" data-wcfix="${esc(c.id)}">Fix</button>` : ""}</div>`).join("") || "";
     box.innerHTML = `<h4>Windows check</h4>
-      <p class="note" style="margin:4px 0 0">Looks for Windows settings that swallow quick re-presses or slow the keyboard down. It only reads until you press Fix, and every fix has an Undo.</p>
+      <p class="note" style="margin:4px 0 0">Finds Windows settings that slow the keyboard down. Nothing changes until you press Fix, and every fix has an Undo.</p>
       ${res && !res.ok ? `<p class="note f8-old">${esc(res.note || "The check could not run.")}</p>` : ""}${rows}
       <div class="row" style="margin-top:8px"><button class="small" id="wcgo" ${busy ? "disabled" : ""}>${res ? "Check again" : "Check Windows"}</button></div>`;
     $("wcgo").addEventListener("click", run);

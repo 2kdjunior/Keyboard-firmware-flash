@@ -103,7 +103,7 @@ const mock = () => {
     if (pre) await p.addInitScript(pre);
     await p.addInitScript(mock);
     await p.goto(URL0);
-    await p.waitForSelector("#kcdet");
+    await p.waitForSelector("#kcdet", { state: "attached" });
     return p;
   };
   const st = (p) => p.textContent("#kcstatus");
@@ -125,6 +125,7 @@ const mock = () => {
     ok(!(await p.$(`${card} button:has-text("Save the whole chip")`)), "no Save / Install / Back to stock buttons before a model is picked");
     ok(await p.evaluate(() => !window.__dev.opened && window.__dev.log.length === 0), "the chip was not even opened");
     ok(await p.evaluate(() => document.querySelector("#kcdet").open), "the Keychron box opens by itself when a chip is in update mode");
+    ok(await p.isVisible(card), "and its card shows (the fold around it opens too)");
     await (await p.$("#keychronbox")).screenshot({ path: "/tmp/ui-keychron-nopick.png" });
     await p.close();
   }
@@ -221,7 +222,7 @@ const mock = () => {
     await gone(p);
     await p.evaluate(() => { const c = window.__chip.subarray(0, 0x18000); let t = ""; for (let i = 0; i < c.length; i += 0x4000) t += String.fromCharCode(...c.subarray(i, i + 0x4000)); sessionStorage.setItem("chip", btoa(t)); });
     await p.reload();
-    await p.waitForSelector("#kcdet");
+    await p.waitForSelector("#kcdet", { state: "attached" });
     await p.evaluate(() => {
       const head = Uint8Array.from(atob(sessionStorage.getItem("chip")), (c) => c.charCodeAt(0));
       const m = new Uint8Array(256 * 1024).fill(0xff); m.set(head); window.__chip = m;
@@ -234,7 +235,7 @@ const mock = () => {
     ok(await p.evaluate(() => { const s = window.__stockChip(); return window.__chip.every((v, i) => v === s[i]); }), "after a reload, Back to stock (kept copy) puts the stock firmware back over Soul");
     // A chip holding something else, no save this session: Back to stock refuses
     await p.reload();
-    await p.waitForSelector("#kcdet");
+    await p.waitForSelector("#kcdet", { state: "attached" });
     await p.evaluate(() => {
       const m = new Uint8Array(256 * 1024).fill(0xff);
       for (let i = 8; i < 0x10000; i++) m[i] = (i * 3) & 0x7f;
@@ -265,7 +266,7 @@ const mock = () => {
   // 8. Normal mode: ask the board which chip it has (read-only)
   {
     const p = await page("window.__hidKeychron = true;");
-    await p.evaluate(() => { document.querySelector("#kcdet").open = true; });
+    await p.evaluate(() => { document.querySelector("#moreways").open = true; document.querySelector("#kcdet").open = true; });
     await p.click("#kcident");
     await waitStatus(p, /answers/);
     const s = await st(p);

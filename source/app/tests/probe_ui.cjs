@@ -41,7 +41,8 @@ const mock = () => {
     p.on("pageerror", (e) => errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
     await p.goto(`http://127.0.0.1:${PORT}/?${q}`);
-    await p.waitForSelector("#probeui");
+    await p.waitForSelector("#probeui", { state: "attached" });
+    await p.click("#moreways > summary");
     await p.click("#probeui > summary");
     return p;
   };

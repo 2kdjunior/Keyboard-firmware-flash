@@ -19,12 +19,18 @@ async function open(context, query = "", init = null) {
   if (init) await page.addInitScript(init);
   await page.goto(URL + query);
   await page.click("#pretend");
-  await page.waitForSelector("#onnow .onbox");
+  await page.waitForSelector("#onnow .onbox", { state: "attached" });
   await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
   page.errors = errors;
   return page;
 }
-const tab = (page, t) => page.click(`.tabs button[data-tab="${t}"]`);
+// Pages sit in groups: the sidebar opens the group, the inner tab the page
+const GROUP = { socd: "game", extras: "game", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const tab = async (page, t) => {
+  await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
+  if (["game", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
+};
+const fold = (page, sel) => page.$eval(sel + " details", (e) => e.textContent);
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
 const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector("#status").innerText), re.source, { timeout: 15000 });
 
@@ -46,9 +52,10 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   });
 
   // What fired and why
-  await tab(page, "live");
+  await tab(page, "fired");
   await page.waitForSelector("#evbox #evgo");
-  ok(/What fired and why/.test(await text(page, "#evbox")) && /keeps the last 256/.test(await text(page, "#evbox")), "Test keys: 'What fired and why' card");
+  ok(/What fired and why/.test(await text(page, "#evbox")) && /keeps the last 256/.test(await fold(page, "#evbox")), "Test > What fired: 'What fired and why' card");
+  ok(!(await page.$("#evclear, #evlist, #evbox .ev-score")), "before following: only the title, a line and the button");
   await page.click("#evgo");
   await page.waitForFunction(() => document.querySelectorAll("#evbox .ev-row").length >= 8, null, { timeout: 15000 });
   const words = await text(page, "#evlist");
@@ -86,7 +93,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(/off/.test(await text(page, "#evbox h4")), "stop following");
   await page.click("#evclear");
   await page.waitForFunction(() => !document.querySelector("#evbox .ev-row"));
-  ok(true, "a new session starts empty");
+  ok(!(await page.$("#evbox .ev-score")), "a new session starts empty");
 
   // Tournament mode in this profile
   await tab(page, "game");
@@ -131,7 +138,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   // A 2.09 keyboard: says what it needs, nothing breaks
   const old = await open(context, "?pretend=2.09");
   ok(/Soul firmware 2\.09/.test(await old.textContent("#devfw")), "2.09: the sidebar says firmware 2.09");
-  await tab(old, "live");
+  await tab(old, "fired");
   await old.waitForSelector("#evbox .f8-old");
   ok(/needs Soul firmware 2\.10/.test(await text(old, "#evbox")), "2.09: 'What fired and why' says it needs 2.10");
   await tab(old, "game");

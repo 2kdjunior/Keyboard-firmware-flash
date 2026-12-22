@@ -85,7 +85,7 @@ function program(seed) {
     await p.addInitScript(mock, opts);
     await p.goto(`http://127.0.0.1:${PORT}/`);
     await p.waitForSelector("#pcstitle", { state: "attached" });
-    await p.evaluate(() => { document.getElementById("otherways").open = true; document.getElementById("getfw").open = true; });
+    await p.evaluate(() => { document.getElementById("moreways").open = true; document.getElementById("otherways").open = true; document.getElementById("getfw").open = true; });
     await p.waitForTimeout(400);
     return p;
   };

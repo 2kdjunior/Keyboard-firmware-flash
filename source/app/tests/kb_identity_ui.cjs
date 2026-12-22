@@ -76,6 +76,8 @@ const mock = () => {
   await p.addInitScript(mock);
   await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html");
   const text = (sel) => p.$eval(sel, (e) => e.innerText.replace(/\s+/g, " "));
+  // "Everything that is on" is a closed fold on Home: read it open or closed
+  const onNow = () => p.$eval("#onnow", (e) => e.textContent.replace(/\s+/g, " "));
   const tab = (t) => p.click(`.tabs button[data-tab="${t}"]`);
   const statusIs = (re) => p.waitForFunction((s) => new RegExp(s).test(document.querySelector("#status").textContent), re.source, { timeout: 20000 });
   const writes = (n) => p.evaluate((x) => window.__writes[x].slice(), n);
@@ -135,7 +137,7 @@ const mock = () => {
   await tab("home");
   await p.click("#presetmove");
   await statusIs(/Movement keys set/);
-  const aNow = await text("#onnow");
+  const aNow = await onNow();
   ok(/Ultra Click\s*\d+ of 68/.test(aNow) && !/Ultra Click\s*0 of 68/.test(aNow), "A now has Ultra Click on its movement keys");
 
   // ---- A unplugged
@@ -149,7 +151,7 @@ const mock = () => {
   const swap = await text("#kbswap");
   ok(/A different keyboard from last time: Soul 68 HE \(chip …3999\)/.test(swap) && /Nothing from the other Soul 68 HE was put on it/.test(swap), "B plugged in: said plainly: " + swap);
   await p.waitForTimeout(800);
-  const bNow = await text("#onnow");
+  const bNow = await onNow();
   ok(/Ultra Click\s*0 of 68/.test(bNow) && /Dead zones\s*none set/.test(bNow), "B shows its own settings (no Ultra Click, no dead zones)");
   ok(await p.isHidden("#importbox"), "A's MadLions settings are not offered to B");
   ok(await p.isHidden("#autoundo") && await p.isHidden("#presetundorow"), "A's Undo buttons are gone");
@@ -182,7 +184,7 @@ const mock = () => {
   await p.evaluate(() => window.__fg("explorer.exe"));
   await statusIs(/explorer\.exe is in front: profile 1/);
   await p.waitForTimeout(500);
-  ok(/Ultra Click\s*\d+ of 68/.test(await text("#onnow")) && !/Ultra Click\s*0 of 68/.test(await text("#onnow")), "A's own settings are back (profile 1)");
+  ok(/Ultra Click\s*\d+ of 68/.test(await onNow()) && !/Ultra Click\s*0 of 68/.test(await onNow()), "A's own settings are back (profile 1)");
   ok((await writes(A)).slice(aWrites).every((c) => c === 0xb0 || c === 0xd5), "back on A: only A's own game rule wrote to it");
 
   // ---- both plugged in
