@@ -1,6 +1,6 @@
 # Soul HE 2.25 (2026-12-22)
 
-Program 2.25.0, firmware 2.13 for the MAD68 HE Limited (INFO byte 24 = 6), Soul AT32 1.15.0
+Program 2.25.0 (2.23.0 was skipped: 2.24.0 came out first), firmware 2.13 for the MAD68 HE Limited (INFO byte 24 = 6), Soul AT32 1.15.0
 for the other AT32 boards. Research and audits: research/round6-2026-12-22.
 
 ## Firmware bugs fixed
@@ -22,6 +22,12 @@ for the other AT32 boards. Research and audits: research/round6-2026-12-22.
 - Grave Escape and Repeat let go of the key they pressed.
 - Soul AT32: two unchecked lengths in the key finder's wiring code (counter boards) could
   overrun the stack.
+
+Which files have these fixes: MAD68 HE Limited and the four main Soul AT32 files. The other
+bundled files (Keychron, NuPhy, Soul V1, Wooting, W669, Luminkey, CH32V, HPM, M480) are as in
+2.24.0. Their sources build with this release's code again: the head start is AT32F405 only
+(`SA_HW_TIMED`), and W669 leaves out the new Fn keys (no room). Not built here for want of their
+SDKs or compilers: M480 and N32G (the shared code compiles), CH32V, CH58x and HPM.
 
 ## The USB link card on AT32 keyboards
 

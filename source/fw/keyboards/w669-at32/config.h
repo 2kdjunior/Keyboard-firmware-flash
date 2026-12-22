@@ -23,6 +23,7 @@
 #define SOUL_AT32_USB_PORT 1
 
 // Flash: the image must end before the stock IAP's last page (0x08021800),
-// so no event log
+// so no event log and no actuation / Rapid Trigger keys (2.25)
 #undef SOUL_EVENTS
 #define SOUL_EVENTS 0
+#define SOUL_ONBOARD 0

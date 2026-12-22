@@ -846,6 +846,7 @@
   "_soul": {
     "pins_verified": false,
     "at32_universal": true,
+    "size_opt": ["soul_finder", "soul_wiring", "at32f402_405_crm", "at32f402_405_flash", "at32f402_405_ertc", "at32f402_405_tmr", "at32f402_405_can", "at32f402_405_i2c", "at32f402_405_usart", "system_at32f402_405"],
     "ldscript": "at32f405-soul-w669.ld",
     "flash_kb": 254,
     "light_page": true,

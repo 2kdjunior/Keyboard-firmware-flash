@@ -34,16 +34,24 @@ uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
 uint16_t sa_hw_adc(uint8_t channel);
 void sa_hw_delay_us(uint32_t us);
 // The cycle counter (r6: the playing scan times the select lines' settle
-// across the main loop with it), and how far it counts in a microsecond
+// across the main loop with it), how far it counts in a microsecond, and a
+// count of every sa_hw_pin_mode / sa_hw_pin_write (any pin, any caller): the
+// same count later = no pin has been touched since. Only the AT32F405 port
+// has them; without them the scan keeps its plain wait (SA_HEAD_START 0).
+#if defined(AT32F405RCT7) || defined(SA_HOST_TEST)
+#define SA_HW_TIMED 1
 uint32_t sa_hw_cycles(void);
+uint32_t sa_hw_pin_epoch(void);
+#else
+#define SA_HW_TIMED 0
+static inline uint32_t sa_hw_cycles(void) { return 0; }
+static inline uint32_t sa_hw_pin_epoch(void) { return 0; }
+#endif
 #if defined(SA_HOST_TEST)
 #define SA_HW_CYCLES_PER_US 1u
 #else
 #define SA_HW_CYCLES_PER_US ((uint32_t)(F_CPU / 1000000u))
 #endif
-// Counts every sa_hw_pin_mode / sa_hw_pin_write (any pin, any caller): the
-// same count later = no pin has been touched since
-uint32_t sa_hw_pin_epoch(void);
 
 // The block page in flash
 const sa_block_t *sa_hw_page(void);

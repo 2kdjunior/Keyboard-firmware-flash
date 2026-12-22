@@ -456,7 +456,7 @@ static struct {
 // (The first address's keys are then read after a longer settle than the
 // others, never a shorter one. SA_HEAD_START 0 builds the old walk.)
 #if !defined(SA_HEAD_START)
-#define SA_HEAD_START 1
+#define SA_HEAD_START SA_HW_TIMED
 #endif
 
 static bool sa_ahead_ok(const sa_scan_t *s, const uint16_t *sites, uint32_t n) {
