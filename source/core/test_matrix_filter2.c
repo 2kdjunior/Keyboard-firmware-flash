@@ -36,7 +36,7 @@ static int32_t old_step(old_t *o, int32_t raw) {
 typedef struct { mf2_key_t k; uint16_t f; } new_t;
 static void new_seed(new_t *n, int32_t raw, uint8_t calm) { mf2_seed(&n->k, &n->f, (uint32_t)raw); n->k.calm = calm; }
 static int32_t new_step(new_t *n, int32_t raw16, mf2_cfg_t c) {
-  (void)mf2_step(&n->k, &n->f, (uint32_t)raw16, n->k.calm, c);
+  (void)mf2_step(&n->k, &n->f, (uint32_t)raw16, n->k.calm, 0, c);
   return n->f * 16 + n->k.frac;
 }
 
@@ -71,7 +71,7 @@ int main(void) {
       else { raw += (int32_t)((urand() - 0.5) * 600); raw = raw < 0 ? 0 : raw > 65520 ? 65520 : raw; }
       const int32_t before = n.f * 16 + n.k.frac;
       const uint32_t last = n.k.last;
-      const int32_t ret = mf2_step(&n.k, &n.f, (uint32_t)raw, (int32_t)(urand() * 300), c);
+      const int32_t ret = mf2_step(&n.k, &n.f, (uint32_t)raw, (int32_t)(urand() * 300), urand() < 0.5, c);
       const int32_t a = n.f * 16 + n.k.frac, p1 = (int32_t)(last & 0xFFFF), p2 = (int32_t)(last >> 16);
       int32_t lo = raw < p1 ? raw : p1, hi = raw > p1 ? raw : p1;
       lo = p2 < lo ? p2 : lo; hi = p2 > hi ? p2 : hi; lo = before < lo ? before : lo; hi = before > hi ? before : hi;

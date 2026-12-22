@@ -1047,6 +1047,24 @@ int main(int argc, char **argv) {
   const bool verbose = argc > 1 && strcmp(argv[1], "-v") == 0;
   printf("== Soul AT32 %s build on the pretend X68 HE\n",
          LIT ? "lit (RongYuan / MadLions V2)" : "generic");
+  if (LIT && argc > 1 && strcmp(argv[1], "lights") == 0) {
+    // The lights come on (from off) at 40 moments, 5 strengths: presses that
+    // nobody made, all settings (r7)
+    static const int level[] = {30, 45, 60, 80, 110};
+    for (size_t si = 0; si < sizeof(sets) / sizeof(sets[0]); si++)
+      for (size_t l = 0; l < sizeof(level) / sizeof(level[0]); l++) {
+        int bad = 0;
+        for (uint32_t n = 0; n < 40; n++) {
+          case_t c = {"lights", {.noise_sd = 3}, level[l], 1200 + n * 37, 20, 0};
+          result_t ri, rp;
+          run_case(&c, sets[si], &ri, &rp);
+          bad += ri.phantoms;
+        }
+        printf("  %s, lights %d counts: %d phantom presses in 40 starts\n",
+               sets[si]->name, level[l], bad);
+      }
+    return 0;
+  }
   test_ramp_lag();
   test_migrate_learned();
   test_misclick_frozen();

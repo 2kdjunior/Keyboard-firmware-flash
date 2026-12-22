@@ -363,8 +363,12 @@ static void matrix_filter_seed(uint32_t key, uint16_t raw) {
  * Its own function: built into the big key loop it costs more (registers)
  */
 __attribute__((noinline)) static int32_t
-matrix_filter2(mf2_key_t *k, uint16_t *filtered, uint32_t raw16) {
-  return mf2_step(k, filtered, raw16, k->calm + mf2_shift, MF2_NOW);
+matrix_filter2(uint32_t i, uint32_t raw16) {
+  mf2_key_t *const k = &mf2_key[i];
+  key_state_t *const km = &key_matrix[i];
+  return mf2_step(k, &km->adc_filtered, raw16, k->calm + mf2_shift,
+                  km->adc_filtered <= km->adc_rest_value + noise_floor[i],
+                  MF2_NOW);
 }
 #else
 /**
@@ -1211,7 +1215,7 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
 #if defined(MATRIX_FILTER2)
       {
         mf2_key_t *const k = &mf2_key[i];
-        mf2_step(k, &key_matrix[i].adc_filtered, (uint32_t)raw << 4, k->calm,
+        mf2_step(k, &key_matrix[i].adc_filtered, (uint32_t)raw << 4, k->calm, 0,
                  MF2_NOW);
         const uint8_t t = (uint8_t)(k->trend < 0 ? -k->trend : k->trend);
         if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES && t > k->spare)
@@ -1575,14 +1579,12 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
       dev < MATRIX_COMMON_MODE && dev > -MATRIX_COMMON_MODE)
     cm_dev[cm_n++] = (int16_t)dev;
 #if defined(MATRIX_FILTER2)
-  const int32_t err = matrix_filter2(&mf2_key[i], &key_matrix[i].adc_filtered,
-                                     (uint32_t)raw16);
+  const int32_t err = matrix_filter2(i, (uint32_t)raw16);
 #else
   const int32_t err = matrix_filter(i, matrix_spike_gate(i, (uint16_t)raw_cm));
 #endif
 #elif defined(MATRIX_FILTER2)
-  const int32_t err = matrix_filter2(&mf2_key[i], &key_matrix[i].adc_filtered,
-                                     (uint32_t)matrix_analog_read(i) << 4);
+  const int32_t err = matrix_filter2(i, (uint32_t)matrix_analog_read(i) << 4);
 #else
   const int32_t err =
       matrix_filter(i, matrix_spike_gate(i, matrix_analog_read(i)));
@@ -1908,8 +1910,10 @@ __attribute__((noinline)) static void
 matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
                  bool lowest) {
 #if defined(MATRIX_COMMON_MODE)
+#if !defined(MATRIX_FILTER2)
   // (cm16 changes at the end of a frame only)
   const int32_t shift = (cm16 + 8) >> 4;
+#endif
   // Keys counted, and of those the ones under 0 (<< 16)
   uint32_t counted = 0;
 #endif
@@ -1927,9 +1931,11 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
     raw16 = raw16 < 0                    ? 0
             : raw16 > ADC_MAX_VALUE * 16 ? ADC_MAX_VALUE * 16
                                          : raw16;
-#endif
+    raw = (raw16 + 8) >> 4;
+#else
     raw -= shift;
     raw = raw < 0 ? 0 : raw > ADC_MAX_VALUE ? ADC_MAX_VALUE : raw;
+#endif
     const int32_t rest = km->adc_rest_value;
     const uint32_t at = (uint32_t)(raw - rest + MATRIX_COMMON_MODE);
     if (at - 1u < 2 * MATRIX_COMMON_MODE - 1 && rest >= 64 && !km->is_pressed) {
@@ -1941,8 +1947,7 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
 #if !defined(MATRIX_COMMON_MODE)
     const int32_t raw16 = raw * 16;
 #endif
-    const int32_t err = matrix_filter2(&mf2_key[i], &key_matrix[i].adc_filtered,
-                                       (uint32_t)raw16);
+    const int32_t err = matrix_filter2(i, (uint32_t)raw16);
 #else
     const int32_t err = matrix_filter(i, matrix_spike_gate(i, (uint16_t)raw));
 #endif

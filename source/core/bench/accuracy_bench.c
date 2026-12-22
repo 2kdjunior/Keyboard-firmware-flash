@@ -193,7 +193,7 @@ static mf2_cfg_t cfg2;
 static uint32_t calm;
 static double calm_mean;
 static int32_t f_new(fs_t *s, int32_t r) {
-  (void)mf2_step(&s->k, &s->f, (uint32_t)r * 16u, (int32_t)(calm + cm_moved / 2), cfg2);
+  (void)mf2_step(&s->k, &s->f, (uint32_t)r * 16u, (int32_t)(calm + cm_moved / 2), s->f <= REST + 12, cfg2);
   return (int32_t)s->f * 16 + s->k.frac;
 }
 typedef struct { const char *name; int32_t (*f)(fs_t *, int32_t); int fine; } filt_t;

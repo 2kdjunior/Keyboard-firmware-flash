@@ -103,12 +103,16 @@ static inline void mf2_seed(mf2_key_t *k, uint16_t *filtered, uint32_t raw) {
  * @param calm k->calm; more while something moves every key at once (see
  * W4-accuracy.md: + half of how far the common shift moved since the last
  * scan, so a lighting step is not taken for a finger)
+ * @param still The key has not left its rest (filtered within its noise floor).
+ * Then the trend must have been past the level in the last scan too: lights
+ * that come on move every key in one scan, and the common shift shows it one
+ * scan later (sa_holds_test.c: a 3 ms press on 2 of 80 keys without this)
  *
  * @return The reading let through minus the filtered value, whole counts
  */
 __attribute__((always_inline)) static inline int32_t
 mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
-         const mf2_cfg_t c) {
+         uint32_t still, const mf2_cfg_t c) {
   const uint32_t last = k->last;
   const int32_t p1 = (int32_t)(last & 0xFFFF), p2 = (int32_t)(last >> 16);
   int32_t r = (int32_t)raw16;
@@ -126,7 +130,8 @@ mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
   const int32_t err = r - acc;
   // The trend, kept within a signed byte (8 counts, one SSAT): a stroke that
   // ended is forgotten soon and a turn is seen sooner
-  int32_t t = k->trend + ((err - k->trend) >> c.shift);
+  const int32_t was = k->trend;
+  int32_t t = was + ((err - was) >> c.shift);
   t = t > 127 ? 127 : t;
   t = t < -128 ? -128 : t;
   k->trend = (int8_t)t;
@@ -136,7 +141,8 @@ mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
   // (so a key that stops is not pushed past its stop)
   const int32_t down = err >> 31; // 0 or -1
   const int32_t along = (t ^ down) - down;
-  if (__builtin_expect(along > calm, 0)) {
+  if (__builtin_expect(along > calm, 0) &&
+      (!still || (was ^ down) - down > calm)) {
     gain += along - calm; // 1/64 more for every 1/16 count past the level
     if (gain > c.fast)
       gain = c.fast;

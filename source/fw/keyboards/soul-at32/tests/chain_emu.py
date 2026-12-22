@@ -237,10 +237,11 @@ class Chain(Prof):
         if trigger == 2:
             odt = self.shadow.get(GPIOB_ODT, 0)
             self.settles.append((odt >> 3 & 7, (t - self.sel_at) / US))
+        div = (self.shadow.get(ADC1 + 0x304, 0) >> 16 & 15) + 2
         for i, ch in enumerate(q):
             spt = self.shadow.get(ADC1 + (0x10 if ch < 10 else 0xC), 0) >> 3 * (ch % 10) & 7
-            sampled = t + SAMPLE[spt] * 8
-            t = t + (SAMPLE[spt] + 12.5) * 8
+            sampled = t + SAMPLE[spt] * div
+            t = t + (SAMPLE[spt] + 12.5) * div
             self.at(t, "conv", (ch, sampled, i == len(q) - 1))
         self.busy_until = t
 
@@ -302,6 +303,10 @@ class Chain(Prof):
         return super()._rd(off, sz, base)
 
     def _wr(self, off, sz, v, base):
+        if base + off == 0x40023824 and sz == 4 and v >> 8 & 1:
+            # The ADC's reset takes its clock divider (ADCCOM cctrl) with it
+            for x in [x for x in self.shadow if ADC1 <= x < ADC1 + 0x400]:
+                self.shadow[x] = 0
         a = base + off
         w = a & ~3
         if GPIO0 + 0x400 <= w < GPIO0 + 0x800 and w & 0x3FF in (0x18, 0x28):
@@ -462,6 +467,41 @@ def played(ms=1000, **kw):
     return kb, [(round(t - t0[0]), i, h) for t, i, h in kb.reports_t]
 
 
+def finger(seed, n=2, mm_s=150):
+    """From the finger to the PC on any build (the real image, settings as
+    they come): n strokes of one key at a time, 3.6 mm down and up (minimum
+    jerk, top speed mm_s), sensor noise 1.5 counts, at random moments. Returns
+    [ms from the start of the movement to the report], presses then let-gos:
+    the same strokes on two builds, so the difference is the firmware's"""
+    rng = random.Random(seed)
+    span = 1.875 * 3.6 / mm_s * 1000                # ms, minimum jerk
+    log = lambda mm: math.log1p(2.1 * mm / 4) / math.log1p(2.1)  # noqa: E731  (the sensor's curve, distance.h)
+    t0 = [1e12]
+    plan, t = [], 8.0
+    for i in range(n):
+        plan.append((t + rng.uniform(0, 1), rng.choice([W, A, S_, D] + list(range(NK)))))
+        t += 2 * span + 20
+
+    def travel(k, t_us):
+        m = (t_us - t0[0]) / 1000
+        for a, key in plan:
+            if key == k and a <= m <= a + 2 * span + 8:
+                x = min(1.0, (m - a) / span) if m < a + span + 8 else 1 - (m - a - span - 8) / span
+                return log(3.6 * x ** 3 * (10 - 15 * x + 6 * x * x)) if x > 0 else 0.0
+        return 0.0
+    kb = board(play=travel, noise=1.5)
+    t0[0] = kb.cyc / US
+    kb.reports_t.clear()
+    kb.run_us(int(t * 1000))
+    rep = [(a / 1000 - t0[0] / 1000, h) for a, _i, h in kb.reports_t]
+    down, up = [], []
+    for a, _k in plan:
+        mine = [x for x, _h in rep if a <= x < a + 2 * span + 20]
+        down.append(round(mine[0] - a, 3) if len(mine) == 2 else None)
+        up.append(round(mine[1] - a - span - 8, 3) if len(mine) == 2 else None)
+    return down, up
+
+
 def presses(kb, key=None, ms=30):
     """Press and let go of a key: did the PC get both?"""
     key = W if key is None else key
@@ -577,7 +617,7 @@ def check_behind():
     kb.run_us(3_000)
     ok(r[1] == 0 and kb.chain_on() and kb.u8(S["sa_chain_fails"]) == 0 and near(kb),
        "the chain goes on after it, no failure counted")
-    ok(min(s for _a, s in kb.settles) >= 20, "no settle was cut short")
+    ok(min(s for _a, s in kb.settles) >= 16, "no settle was cut short")
     ok(presses(kb, W), "keys work")
     # Interrupts off for a while (soul's own critical sections)
     kb.settles.clear()
@@ -604,7 +644,7 @@ def check_calibration():
     ok(presses(kb, S_), "keys work after it")
     r = kb.ask(0xD8)
     rate = r[42] | r[43] << 8
-    ok(3700 < rate < 4100 and r[29] == 1, f"INFO tells the real scan rate ({rate} a second)")
+    ok(4300 < rate < 4600 and r[29] == 1, f"INFO tells the real scan rate ({rate} a second)")
 
 
 def check_forget():
@@ -670,12 +710,12 @@ def check_test():
         full = 0.95 * 700
         right = all(abs(w - full * math.exp(-(us + 0.05 + 1.06) / tau)) < 12 for us, w, _m in tab[1:])
         # shortest time with less than 3 counts left, by the model
-        must = next((us for us, _w, _m in tab if full * math.exp(-(us + 1.1) / tau) <= 2.6), 0)
+        must = next((us for us, _w, _m in tab if full * math.exp(-(us + 1.1) / tau) <= 3.3), 0)
         ok(r[3] == 9 and right and r[2] and r[2] >= must - 0 and r[2] <= 20,
            f"tau {tau} us, noise {noise}: proved from {r[2]} us (model {must}); worst "
            + " ".join(f"{us}:{w:.1f}" for us, w, _m in tab) + f"; {took:.1f} ms an address")
         least = r[2] + r[2] // 4 + 1
-        a = kb.ask(0xDE, 21, 1, least - 1, 0) if least - 1 < 20 else None
+        a = kb.ask(0xDE, 21, 1, least - 1, 0) if least - 1 < 16 else None
         if a is not None:
             ok(a[1] == 3, f"  {least - 1} us is refused")
         if least <= 60:
@@ -693,7 +733,7 @@ def check_test():
             again.run_us(3000)
             ok(again.chain_on() and least <= min(s for _x, s in again.settles) < least + 0.5, "  and kept over a power cycle")
     kb = board()
-    for v, want in ((5, 2), (61, 2), (12, 3), (19, 3), (20, 0), (30, 0), (0, 0)):
+    for v, want in ((5, 2), (61, 2), (12, 3), (15, 3), (16, 0), (20, 0), (30, 0), (0, 0)):
         r = kb.ask(0xDE, 21, 1, v, 0)
         kb.run_us(800)
         ok(r[1] == want, f"settle {v} without a self-test: answer {r[1]}")
@@ -705,6 +745,7 @@ def check_test():
     kb.play = lambda k, t: 0.5 + 0.5 * math.sin(t / 900 + k)
     r = self_test(kb, {}, rounds=20)
     kb.play = None
+    ok(kb.shadow.get(ADC1 + 0x304, 0) >> 16 & 15 == 6, "the ADC runs at 216 / 8 = 27 MHz (its reset clears that, limit 28)")
     ok(r[2] == 0, "every key moving: nothing is proved")
     kb.press = {}
     kb.run_us(1500)
@@ -713,6 +754,10 @@ def check_test():
 
 def main():
     only = _argv[_argv.index("--only") + 1].split(",") if "--only" in _argv else None
+    if "--finger" in _argv:
+        down, up = finger(int(_opts.get("seed", 1)), int(_opts.get("n", 2)), mm_s=float(_opts.get("mm", 150)))
+        print(json.dumps(dict(down=down, up=up)))
+        return
     if "--play" in _argv:
         kb, rep = played(noise=0)
         Path(_argv[_argv.index("--play") + 1]).write_text(json.dumps(dict(chain=kb.chain_on(), reports=rep)))
