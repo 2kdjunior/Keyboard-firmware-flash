@@ -523,6 +523,50 @@ static void test_key_print_intent(void) {
   kp_intent_press = false;
 }
 
+// Round 5 ("Fingers or settings?" bench, core/bench/strafe_cost_bench.c):
+// Auto optimise took the Intent Trigger speed from half the AVERAGE press, so
+// the slower half of counter-strafe presses missed Intent Trigger and waited
+// for the firm point, and it lengthened the Rapid Trigger let-go: switches got
+// slower than on Soul defaults. kp_suggest now never asks for a faster press
+// or a longer let-go than a key has out of the box, unless the key misfired.
+static void test_kp_suggest_not_slower(void) {
+  static key_print_t kpr;
+  kp_init(&kpr);
+  uint32_t t = 1000;
+  kp_start(&kpr, t);
+  // Key 9: a quick counter-strafer, deep presses, half very fast (4 ms down)
+  // and half slower (14 ms); quick lifts
+  for (int i = 0; i < 24; i++)
+    kp_stroke(&kpr, 9, &t, 250, i & 1 ? 14 : 4, 80, 5, 116);
+  kp_summary_t s;
+  kp_summary(&kpr, 9, &s);
+  const int slow_peak = 250 / 14; // linear 14 ms stroke: about 17 units/ms
+  CHECK(s.down_speed / 2 > slow_peak, "the old rule (half the average, %u) would miss the slow presses (%d)",
+        s.down_speed / 2, slow_peak);
+  kp_suggestion_t g;
+  const soul_key_t def = SOUL_KEY_DEFAULT;
+  CHECK(kp_suggest(&kpr, 9, &g), "suggest");
+  CHECK(g.it_speed <= def.it_speed && g.it_speed <= slow_peak, "Intent speed %u: no stricter than the default %u, every press reaches it",
+        g.it_speed, def.it_speed);
+  CHECK(g.it_speed >= KP_IT_SPEED_MIN, "Intent speed %u stays at %d or more", g.it_speed, KP_IT_SPEED_MIN);
+  CHECK(g.rt_up <= KP_RT_UP_MAX && g.it_lift == g.rt_up, "let-go %u (lift %u): no longer than the default 0.17 mm",
+        g.rt_up, g.it_lift);
+  CHECK(g.rt_down > KP_RT_UP_MAX, "the press side still follows the stroke (RT down %u)", g.rt_down);
+  CHECK(g.top_dz + KP_TOP_GAP <= g.it_point, "top dead zone %u well under the intent point %u", g.top_dz, g.it_point);
+  // A very slow presser: never below KP_IT_SPEED_MIN (a resting finger)
+  for (int i = 0; i < 12; i++)
+    kp_stroke(&kpr, 10, &t, 200, 60, 80, 30, 116);
+  CHECK(kp_suggest(&kpr, 10, &g) && g.it_speed == KP_IT_SPEED_MIN, "slow presser: speed %u", g.it_speed);
+  // A key that misfired keeps the stricter speed from its own presses
+  kp_intent_press = true;
+  for (int i = 0; i < 8; i++)
+    kp_stroke(&kpr, 9, &t, 30, 3, 5, 3, 8);
+  kp_intent_press = false;
+  CHECK(kp_suggest(&kpr, 9, &g) && (g.flags & KP_SUGGEST_INTENT_STRICTER) && g.it_speed > def.it_speed,
+        "misfiring key: stricter than the default (%u)", g.it_speed);
+  CHECK(g.top_dz + KP_TOP_GAP <= g.it_point, "stricter point %u keeps the top dead zone %u under it", g.it_point, g.top_dz);
+}
+
 static void test_pair_socd(void) {
   kp_pair_t p = {.a = 1, .b = 2, .pending = 255};
   CHECK(kp_pair_socd(&p) == KP_SOCD_UNKNOWN, "too few changes");
@@ -3487,6 +3531,7 @@ int main(void) {
   test_block_only_firm_point();
   test_bump_guard();
   test_key_print_intent();
+  test_kp_suggest_not_slower();
   test_pair_socd();
   test_intent_with_rapid_trigger();
   test_lowest_effective();

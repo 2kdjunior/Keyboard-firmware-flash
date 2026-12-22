@@ -51,7 +51,7 @@ async function strafeAndSwitch(page) {
   const page = await open(context);
 
   await tab(page, "print");
-  await page.waitForSelector("#shotbox:not(.hidden) #shgo");
+  await page.waitForSelector("#shotbox:not(.hidden) #sdgo");
   const card = await text(page, "#shotbox");
   ok(/Stop-and-Shoot practice/.test(card) && /practice only, presses nothing/.test(card), "card shown on the Key Print page, says it presses nothing");
   ok(/A model of flat-ground CS2 movement, good to about 10 ms\. Practice only: it presses nothing\./.test(card), "says it is a model, good to about 10 ms");
@@ -61,7 +61,7 @@ async function strafeAndSwitch(page) {
   ok(/about 75 ms/.test(await page.$eval("#shotbox details", (e) => e.textContent)) && /about 207 ms/.test(await page.$eval("#shotbox details", (e) => e.textContent)), "explains 75 ms (tap the other key) and 207 ms (let go)");
 
   // Start: Key Print starts (no recording before, so no warning)
-  await page.click("#shgo");
+  await page.click("#sdgo");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Recording");
   ok(page.dialogs.length === 0, "no warning: there was no recording to clear");
   ok(/on/.test(await text(page, "#shchip")), "practice on");
@@ -159,10 +159,10 @@ async function strafeAndSwitch(page) {
   await page.click("#kpstop");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Stopped");
   page.dialogs.length = 0;
-  await page.click("#shgo");
+  await page.click("#sdgo");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Recording");
   ok(page.dialogs.length === 1 && /switch timing needs Key Print/.test(page.dialogs[0]) && /clears the numbers of your last recording/.test(page.dialogs[0]), "warns before clearing the last recording: " + page.dialogs.join(" | "));
-  await page.click("#shgo");
+  await page.click("#sdgo");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Stopped");
   ok(/Stop-and-Shoot practice stopped/.test(await text(page, "#status")), "Stop stops Key Print again");
   ok(!page.errors.length, "no page errors " + page.errors.join("; "));
@@ -171,8 +171,8 @@ async function strafeAndSwitch(page) {
   // A build without the keyboard's switch timing: the card still works, without that line
   const old = await open(context, "?pretend=2.11");
   await tab(old, "print");
-  await old.waitForSelector("#shotbox:not(.hidden) #shgo");
-  await old.click("#shgo");
+  await old.waitForSelector("#shotbox:not(.hidden) #sdgo");
+  await old.click("#sdgo");
   ok((await old.$eval("#kpstate", (e) => e.textContent)) === "Stopped" && old.dialogs.length === 0, "older firmware: card works, Key Print left alone");
   await aim(old);
   await strafeAndSwitch(old);

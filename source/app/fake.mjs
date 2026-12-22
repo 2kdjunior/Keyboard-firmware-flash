@@ -109,18 +109,21 @@ export function fakeKeyboard(opts = {}) {
     const depth = s[2], wob = s[6], down = s[4], up = s[5];
     const ap = Math.max(8, Math.min(200, Math.max(wob + 11, Math.round((wob + 11 + depth / 3) / 2))));
     const rt = Math.max(4, Math.min(36, Math.max(Math.floor(depth / 8), wob + 2)));
-    const rtUp = up > down ? Math.max(4, Math.floor((rt * 3) / 4)) : rt;
-    let itSpeed = Math.max(2, Math.min(60, Math.floor(down / 2)));
+    // as kp_suggest (round 5): the let-go and the Intent speed no stricter
+    // than the Soul defaults (0.17 mm, 6 units/ms) unless the key misfired
+    const rtUp = Math.min(11, up > down ? Math.max(4, Math.floor((rt * 3) / 4)) : rt);
+    const half = Math.max(4, Math.min(60, Math.floor(down / 2)));
+    let itSpeed = Math.min(half, 6);
     let itPoint = Math.max(6, Math.min(40, wob + 6));
     let flags = 0;
     if (s[8] >= 5 && s[9] * 5 > s[8]) {
-      itSpeed = Math.min(60, Math.floor((itSpeed * 3) / 2) + 1);
+      itSpeed = Math.min(60, Math.floor((half * 3) / 2) + 1);
       itPoint = Math.min(40, itPoint + 4);
       flags |= 2;
     } else if (wob + 2 <= 6) flags |= 1;
     let top = wob + 1;
     if (flags & 1 && top > 5) top = 5;
-    if (top >= itPoint) top = itPoint - 1;
+    if (top > itPoint - 4) top = itPoint - 4;
     top = Math.max(0, Math.min(30, top));
     const bottom = depth >= 235 ? Math.max(2, Math.min(6, 256 - depth)) : 0;
     return [1, ap, rt, rtUp, itSpeed, itPoint, rtUp, flags, top, bottom];
@@ -271,7 +274,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }
         break;
       }

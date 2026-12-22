@@ -754,6 +754,17 @@ uint8_t kp_pair_socd(const kp_pair_t *p);
 
 // Least strokes before a key gets its own suggestion
 #define KP_MIN_STROKES 8
+// kp_suggest never asks for a stricter Intent Trigger speed or a longer
+// Rapid Trigger let-go than a key has out of the box (SOUL_KEY_DEFAULT's 6
+// units/ms, keyboard.json's 11 = 0.17 mm): both only made counter-strafes
+// slower (round 5 "Fingers or settings?" bench). Only a key that misfired
+// (KP_SUGGEST_INTENT_STRICTER) asks for a faster press than that. The speed
+// stays at KP_IT_SPEED_MIN or more for a slow presser (before round 5: 2).
+#define KP_IT_SPEED_MAX 6
+#define KP_IT_SPEED_MIN 4
+#define KP_RT_UP_MAX 11
+// The top dead zone stays at least this far under the intent point
+#define KP_TOP_GAP 4
 
 // Rest wobble is learned only under this travel (about 0.3 mm) and only
 // after the key has stayed under it this long

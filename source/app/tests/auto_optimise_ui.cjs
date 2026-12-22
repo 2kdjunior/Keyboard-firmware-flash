@@ -1,6 +1,7 @@
 // Key Print's Auto optimise button with the pretend keyboard: refuses with no
-// recording, tunes the movement keys (dead zones, Ultra Click, SOCD) after one,
-// and Undo puts everything back.
+// recording, tunes the movement keys (dead zones, Ultra Click) after one and
+// leaves SOCD alone (CS2 and FACEIT ban it), unless the player ticks the box
+// that says so; Undo puts everything back.
 // usage: node auto_optimise_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py)
 const { chromium } = require("playwright");
 let fails = 0;
@@ -33,13 +34,28 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   console.log(res.split("\n").map((l) => "     | " + l).join("\n"));
   ok(/^Done: \d+ keys optimised in profile 1/.test(res), "result says how many keys");
   ok(["W", "A", "S", "D"].every((k) => new RegExp(`^${k}: (Ultra Click|Intent Trigger)`, "m").test(res)), "W A S D each listed with their new numbers");
-  ok(/A \+ D: SOCD (last input wins|deeper key wins)/.test(res), "A + D got SOCD from the recording");
-  ok(/W \+ S: /.test(res), "W + S reported");
+  ok(!(await page.$eval("#autosocd", (e) => e.checked)), "the SOCD box is off out of the box");
+  ok(/banned in CS2 \(Valve servers kick you\) and on FACEIT.*only OK in Valorant/s.test(await page.$eval("#autosocd", (e) => e.parentElement.innerText)), "the box says SOCD is banned in CS2 and FACEIT, only OK in Valorant");
+  ok(/SOCD: not touched \(CS2 and FACEIT ban it\)/.test(res) && !/A \+ D: SOCD/.test(res), "SOCD left alone without the box");
   const after = await onnow();
   ok(/Ultra Click\s*\d+ of 68/.test(after) && !/Ultra Click\s*0 of 68/.test(after), "Ultra Click now on some movement keys");
   ok(!/Dead zones\s*none set/.test(after), "dead zones now set");
-  ok(/SOCD\s*A\/D/.test(after), "SOCD A/D shows on the keyboard summary");
+  ok(/SOCD\s*off/.test(after), "no SOCD on the keyboard summary");
+  // Intent Trigger speed: never stricter than the Soul default (6) for a key
+  // that did not misfire (round 5: half the average press slowed counter-strafes)
+  const speeds = await page.$$eval("#kptable tbody tr", (rs) => rs.filter((r) => !/stricter/.test(r.cells[12].textContent)).map((r) => r.cells[10].textContent));
+  ok(speeds.length && speeds.every((t) => !t || parseFloat(t.split("/")[1]) <= 0.095), "suggested Intent speeds at most the default 0.09 mm/ms: " + speeds.slice(0, 6).join(", "));
   ok(await page.isVisible("#autoundo"), "Undo offered");
+  await page.click("#autoundo");
+  await page.waitForFunction(() => /Undone/.test(document.querySelector("#autoresult").innerText));
+  // With the box ticked: SOCD from the recording, as before
+  await page.check("#autosocd");
+  await page.click("#autoopt");
+  await page.waitForFunction(() => /Done:/.test(document.querySelector("#autoresult").innerText));
+  const res2 = await page.$eval("#autoresult", (e) => e.innerText);
+  ok(/A \+ D: SOCD (last input wins|deeper key wins)/.test(res2), "box ticked: A + D got SOCD from the recording");
+  ok(/W \+ S: /.test(res2), "W + S reported");
+  ok(/SOCD\s*A\/D/.test(await onnow()), "SOCD A/D shows on the keyboard summary");
   if (process.env.SHOT) await (await page.$(".auto")).screenshot({ path: process.env.SHOT });
   await page.click("#autoundo");
   await page.waitForFunction(() => /Undone/.test(document.querySelector("#autoresult").innerText));

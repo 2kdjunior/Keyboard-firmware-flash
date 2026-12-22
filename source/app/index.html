@@ -711,7 +711,7 @@
     <p class="note">One click sets up the whole profile (profile <span class="profnum">1</span>). Each one can be undone, and you can fine-tune any key afterwards in Performance.</p>
     <div class="presets">
       <div class="preset" id="pr-comp"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg></span><b>Competitive</b><small>Rapid Trigger and Intent Trigger on every key. Fast presses fire shallow, resting fingers don't.</small><button id="bothall" class="primary" disabled>Use it</button></div>
-      <div class="preset" id="pr-move"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="6" rx="1.5"/><rect x="2" y="11" width="6" height="6" rx="1.5"/><rect x="9" y="11" width="6" height="6" rx="1.5"/><rect x="16" y="11" width="6" height="6" rx="1.5"/></svg></span><b>Movement keys</b><small>Ultra Click and Rapid Trigger on W A S D, and A + D, W + S set to "last key pressed wins".</small><button id="presetmove" disabled>Use it</button></div>
+      <div class="preset" id="pr-move"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="6" rx="1.5"/><rect x="2" y="11" width="6" height="6" rx="1.5"/><rect x="9" y="11" width="6" height="6" rx="1.5"/><rect x="16" y="11" width="6" height="6" rx="1.5"/></svg></span><b>Movement keys</b><small>Ultra Click and Rapid Trigger on W A S D, and A + D, W + S set to "last key pressed wins". <b>Valorant only:</b> CS2 and FACEIT ban SOCD.</small><button id="presetmove" disabled>Use it</button></div>
       <div class="preset" id="pr-low"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg></span><b>Lowest point</b><small>Every key fires at 0.10 mm on purpose and learns your misclicks as you play. No per-key setup.</small><button id="presetlow" disabled>Use it</button></div>
       <div class="preset" id="pr-type"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></span><b>Typing</b><small>Every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off. Calm and predictable.</small><button id="presettype" disabled>Use it</button></div>
     </div>
@@ -868,17 +868,20 @@
         <li><b>Intent Trigger</b> on, with its point and speed from your presses (stricter if it fired on presses you didn't mean)</li>
         <li><b>Dead zones</b>: a top zone just past how much the key wobbles under a resting finger, and a small bottom zone only on keys you press to the floor</li>
         <li><b>Ultra Click</b> on movement keys whose presses are steady enough for it, off where they aren't</li>
-        <li><b>SOCD</b> for A + D and W + S from how you change direction</li>
+        <li><b>SOCD</b> for A + D and W + S from how you change direction, only if you tick the box for it (off out of the box: CS2 and FACEIT ban SOCD, it is only fine in Valorant)</li>
       </ul></details>
       <div class="row" style="margin-top:14px">
         <button id="autoopt">Auto optimise</button>
         <label style="width:auto;color:var(--text);display:inline-flex;gap:8px;align-items:center;font-size:13.5px"><input type="checkbox" id="autoall" checked> also the other keys it watched</label>
         <button id="autoundo" class="hidden">Undo auto optimise</button>
       </div>
+      <label class="note" style="display:flex;gap:8px;align-items:flex-start;margin:10px 0 0;color:var(--text)"><input type="checkbox" id="autosocd" style="width:auto;margin-top:3px">
+        <span>Also set SOCD (null bind) on A + D and W + S. <b>SOCD is banned in CS2 (Valve servers kick you) and on FACEIT</b>; it is only OK in Valorant. Leave this off unless you only play Valorant.</span></label>
       <div id="autoresult"></div>
     </div>
     <div class="auto hidden" id="strafebox"></div><!-- counter-strafe practice (strafe.mjs) -->
     <div class="auto hidden" id="shotbox"></div><!-- Stop-and-Shoot practice (shotdrill.mjs) -->
+    <div class="auto hidden" id="costbox"></div><!-- Settings cost: fingers or settings? (settingscost.mjs) -->
     <details class="tuck" id="kpdetails" style="margin:0 0 16px"><summary>Show every key's numbers</summary>
       <div id="kptable" class="tablewrap"><p class="note">Record first: each key's numbers show here.</p></div>
       <div class="row hidden" id="kpapplyrow" style="margin-top:12px">
@@ -1719,9 +1722,12 @@ $("autoopt").addEventListener("click", async () => {
     let n = 0;
     if (moving.length) n += await kb.kpApply(profile, moving, KP_APPLY_INTENT | KP_APPLY_DEAD_ZONES | KP_APPLY_ULTRA);
     if (others.length) n += await kb.kpApply(profile, others, KP_APPLY_INTENT | KP_APPLY_DEAD_ZONES);
-    // SOCD from how the pairs overlap
+    // SOCD from how the pairs overlap: only when the player ticked the box
+    // (CS2 and FACEIT ban it; off out of the box)
     const socdLines = [];
-    for (const p of pairs) {
+    const wantSocd = $("autosocd").checked;
+    if (!wantSocd && pairs.length) socdLines.push(`<b>SOCD</b>: not touched (CS2 and FACEIT ban it). Tick "Also set SOCD" only if you play Valorant.`);
+    for (const p of wantSocd ? pairs : []) {
       const name = `${keyName(p.a)} + ${keyName(p.b)}`;
       if (p.socd === SOCD.LAST || p.socd === SOCD.DEEPER) {
         const r = await kb.socdSet(profile, p.a, p.b, p.socd, false);
@@ -2958,6 +2964,9 @@ import { createShotDrill } from "./shotdrill.mjs";
 const shotDrill = createShotDrill(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } }));
 f208.push(shotDrill);
 pageWatchers.push((name) => { if (name === "print") shotDrill.refresh(); else if (shotDrill.running) shotDrill.stop(false); });
+// Settings cost: what each movement-key setting costs in ms on your own presses, one safe change with Undo (settingscost.mjs)
+import { createSettingsCost } from "./settingscost.mjs";
+f208.push(createSettingsCost(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } })));
 // Lowest point and ghost check, reads only (ghostcheck.mjs, Test keys page)
 import { createGhostCheck } from "./ghostcheck.mjs"; f208.push(createGhostCheck(ctx208));
 // Soul 2.10 tools: what fired and why, Tournament mode per profile, USB link, Windows check
@@ -2992,7 +3001,7 @@ function meetKeyboard(info, serial, name) {
 $("kbswapok").addEventListener("click", () => $("kbswap").classList.add("hidden"));
 // What the page holds about the keyboard that was connected before
 function forgetKeyboardState() {
-  autoUndo = null; $("autoundo").classList.add("hidden"); $("autoresult").innerHTML = "";
+  autoUndo = null; $("autoundo").classList.add("hidden"); $("autoresult").innerHTML = ""; $("autosocd").checked = false;
   presetUndo = null; $("presetundorow").classList.add("hidden"); document.querySelectorAll(".preset").forEach((e) => e.classList.remove("used"));
   importUndo = null; importHidden = false; $("importresult").innerHTML = "";
   $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
@@ -3190,7 +3199,7 @@ async function start(transport, isPretend, device = null) {
   pairData = await kb.pairs(); drawPairs();
   await kpInfo();
   // Soul's own version, the same one the sidebar shows (the firmware reports libhmk's)
-  const soulVer = info.v211 ? "2.11" : info.v210 ? "2.10" : info.v209 ? "2.09" : v208 ? "2.08" : v207 ? "2.07" : gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older";
+  const soulVer = info.v212 ? "2.12" : info.v211 ? "2.11" : info.v210 ? "2.10" : info.v209 ? "2.09" : v208 ? "2.08" : v207 ? "2.07" : gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older";
   await readSoulUpdate(info, soulVer); showUpdate();
   // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
   $("facts").innerHTML = [[soulVer, "Soul firmware"], [`${(travelUm / 1000).toFixed(1)} mm`, "Key travel"], ["0.10 mm", "Ultra Click point"],

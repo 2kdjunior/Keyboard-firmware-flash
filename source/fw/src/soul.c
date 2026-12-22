@@ -1693,8 +1693,10 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // newer (the hold guard); 3 = 2.10 or newer (live learning 0xB5, STATS
     // 0xB3, events 0xB4/0xB6, Tournament per profile, USB speed 0xB7: each
     // still refused on a build without it); 4 = 2.11 or newer (Echo Guard
-    // 0xB8, refused on a build without it: see [27])
-    out[24] = 4;
+    // 0xB8, refused on a build without it: see [27]); 5 = 2.12 or newer
+    // (counter-strafe fields in PAIRS, Auto optimise that keeps the Intent
+    // speed at the default or stricter)
+    out[24] = 5;
 #if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_UNIVERSAL)
     // [25] a fixed board behind a maker's updater: which one
     // (include/soul_vendor.h: 3 = NuPhy); LEAVE 0xD7 takes it back there.

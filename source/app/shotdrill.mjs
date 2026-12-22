@@ -256,7 +256,7 @@ export function createShotDrill(ctx) {
       <p class="note">Strafe with A and D, stop, and click the pad below to shoot. ${val() ? "Valorant: it shows how long after your stop you clicked. For how accurate that was, use Valorant's own shooting error graph in the Range." : `It says about how fast you were still moving when you clicked: <b>too early</b> (still sliding), <b>good</b>, <b>over-tapped</b> (moving the other way), or <b>accurate, but you waited</b>.`}</p>
       <p class="note" id="shmodel">${val() ? "Times only: Valorant's movement numbers are not reliable enough here for a speed verdict. Practice only: it presses nothing." : "A model of flat-ground CS2 movement, good to about 10 ms. Practice only: it presses nothing."}</p>
       ${socdLine()}
-      <div class="row"><button class="small ${running ? "" : "primary"}" id="shgo">${running ? "Stop" : "Start"}</button>
+      <div class="row"><button class="small ${running ? "" : "primary"}" id="sdgo">${running ? "Stop" : "Start"}</button>
         <button class="small" id="shclear" ${shots.length ? "" : "disabled"}>Start counting again</button>
         <label style="width:auto;display:inline-flex;gap:8px;align-items:center;font-size:13.5px">Game: <select id="shgun">${GUNS.map((g) => `<option value="${g.id}" ${g === gun ? "selected" : ""}>${g.name}${g.max ? ` (top speed ${g.max})` : ""}</option>`).join("")}</select></label></div>
       <div class="shpad ${running ? "on" : "off"}" id="shpad">${running ? "Shoot here (left click)" : "Press Start first"}</div>
@@ -270,7 +270,7 @@ export function createShotDrill(ctx) {
       <details class="tuck"><summary>What this measures</summary>
         <p class="note">This window gets A, D and your click on one clock, the same keys a game would get after the keyboard's actuation, Rapid Trigger and SOCD. From them it works out your speed in flat-ground CS2, a millisecond at a time. The speed is a model, so take it as "about". From full speed, pressing the other key at once makes you accurate in about ${fast} ms; only letting go takes about ${slow} ms. "Good" means you clicked within ${WAIT_OK} ms of becoming accurate: that is our aim, not a number from the game. ${kbOk ? "While Key Print records, the keyboard also times each A/D switch itself (gap or both held), shown under the shot." : ""}</p>
         <p class="note">Free web trainers do the same thing; it is here so it sits next to the keyboard's own switch timing. It reads only: it sends nothing to a game, changes no setting and listens to nothing outside this window.</p></details>`;
-    $("shgo").addEventListener("click", () => (running ? stop(true) : start()));
+    $("sdgo").addEventListener("click", () => (running ? stop(true) : start()));
     $("shclear").addEventListener("click", () => { shots = []; note = ""; draw(); });
     $("shgun").addEventListener("change", (e) => {
       gun = GUNS.find((g) => g.id === e.target.value) || GUNS[0];

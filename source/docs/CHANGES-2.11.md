@@ -247,3 +247,118 @@ guard, by design), the crystal handling as a regression, an interrupted install 
 the keyboard stuck, and LED coupling on this board. Nothing found replaces the
 actuation rule itself: rounds 1 to 3 agree that on these sensors the gains left are
 in clean readings and fewer bugs, not a new trigger.
+
+# Round 5: "Fingers or settings?" (Settings cost card) and two Auto optimise fixes
+
+From the round 5 P1 research (`research/flagship-round5-2026-12-22/P1-settings-cost.md`) and
+its bench, `core/bench/strafe_cost_bench.c` (`make -C core bench-strafe`). Every number
+below comes from that bench: the keyboard side is the real core code, the fingers are a
+model (minimum-jerk strokes, three made-up players FAST, AVG and SLOPPY). None of it is
+measured on a real keyboard or a real player yet.
+
+## New: Settings cost (Key Print page, `app/settingscost.mjs`)
+
+- A card under counter-strafe and Stop-and-Shoot practice. Press **Start measuring** and
+  play: it starts Key Print, reads the keyboard's event log (0xB4: per stroke the deepest
+  travel, the fastest speed and the time from 0.1 mm to the fire; strokes that never
+  fired), Key Print's summary per key and the A/D, W/S overlaps.
+- For each movement key it says in plain words what each setting costs on your own
+  presses, for example "Your D actuation point costs you about 3 ms each time you switch
+  to D" or "Your D Rapid Trigger let-go costs you about 2 ms each time you switch away from
+  D", and one change with a **Use this** button. Use this writes only that one setting
+  (actuation, Rapid Trigger, or Intent Trigger) of that one key, through the same writes
+  as the Keys page, with **Undo the last change**. On good settings it says "Your D
+  settings cost under 1 ms; the rest is your fingers."
+- It never suggests or turns on SOCD (null bind): CS2 (Valve servers) and FACEIT ban it.
+  When SOCD is already on for a movement pair, the card says so and counts only the press.
+- The advisor is a port of the bench's `advise2`. For the settings a stroke was logged
+  with, the logged time is the truth; for another setting it adds the difference a model
+  of that stroke gives, so model errors mostly cancel. A change is offered only if no
+  logged stroke that never fired would fire with it, it stays clear of the key's rest
+  wobble, and no press that fires now is lost. Added for the app: each stroke keeps the
+  settings it was logged with; keys without Intent Trigger log no speed, so a press gets
+  Key Print's average speed scaled by its own time and a stroke that never fired counts as
+  fast (the safe side); the one change shown is the single setting that saves the most and
+  passes the safety rules on its own; under 1 ms of total saving is "good".
+- **Honest limits.** The numbers are model-based and marked "about". In the bench the
+  advice predicted its own effect to within about 1 ms at the median; on good settings
+  (Soul defaults, AVG or FAST player) there is 0 to 1.3 ms to win and the card says so.
+  The value is mostly when settings are off: on 2.0 mm with no Rapid Trigger the AVG
+  player's settings share went 5.2 to 1.9 ms at the median after the advice (SLOPPY 9.7
+  to 3.9 ms, dropped presses 239 to 0, false fires while resting 0 to 0.1 a minute). It
+  does not yet flag chatter from settings that are too sharp (0.1 mm Continuous for a
+  sloppy player). As far as a light web search found (about 10 searches, research note
+  section 6) no other product shows a per-setting "this costs you N ms" from the player's
+  own strokes; that is "not found", not proof.
+- App only: 0 RAM, 0 flash. Needs the event log (2.10 builds with `SOUL_EVENTS`; the
+  card is hidden elsewhere). The pretend keyboard makes up movement-key strokes from each
+  key's settings while Key Print records.
+
+## Fixes: Auto optimise
+
+- **Counter-strafes got slower with Auto optimise** (core `kp_suggest`). It set the
+  Intent Trigger speed to half the *average* press, so the slower half of counter-strafe
+  presses missed Intent Trigger and waited for the firm point; it also lengthened the
+  Rapid Trigger let-go to an eighth of the stroke. Now the speed is never stricter than
+  the Soul default (6 units/ms, at least 4) and the let-go never longer than the default
+  0.17 mm, unless the key misfired (then the stricter speed from its own presses stays).
+  The top dead zone stays at least 4 units under the intent point. Settings share of a
+  switch, p50 / p90 ms, `EPIS=1000 REST=60 make -C core bench-strafe`:
+
+  | Player | Soul defaults | Auto optimise 2.19 (with the SOCD it wrote) | 2.19 without SOCD | Auto optimise now |
+  |---|---|---|---|---|
+  | FAST | 1.3 / 1.9 | 1.9 / 1.9 | 1.3 / 1.9 | 1.3 / 1.9 |
+  | AVG | 1.9 / 3.9 | 3.9 / 5.8 | 2.6 / 5.2 | 1.9 / 3.9 |
+  | SLOPPY | 3.2 / 10.3 | 6.4 / 9.0 | 4.5 / 8.4 | 3.2 / 8.4 |
+
+  Absolute "new direction only" p50: FAST 6.9 / 7.0 / 6.8 ms (defaults / 2.19 / now),
+  AVG 9.9 / 11.2 / 9.9, SLOPPY 17.8 / 17.1 / 16.1. AVG p90 is 28.1 against 28.0 ms on
+  defaults (under one scan). False fires while resting: 0 for every player, before and
+  after; SLOPPY's 43 dropped presses on defaults are 0 with Auto optimise. Test:
+  `test_kp_suggest_not_slower` in `core/test_soul.c` (fails on the old code).
+- **Auto optimise no longer writes SOCD by itself.** It wrote "last input wins" (or
+  "deeper key wins") on A + D and W + S whenever the pair overlapped, which in the bench
+  meant every player. SOCD is now written only when the player ticks "Also set SOCD",
+  which says SOCD is banned in CS2 (Valve servers kick you) and on FACEIT and only OK in
+  Valorant. Off out of the box and after a keyboard change. (The "Movement keys" quick
+  setup still sets SOCD "last" as its card says; unchanged here.)
+- The bench now shows Auto optimise three ways: "Auto optimise 2.19" (the old
+  `kp_suggest`, copied into the bench, with the SOCD the 2.19 app wrote), "2.19 no SOCD",
+  and "Auto optimise" (the core's `kp_suggest` now, no SOCD). `FIXTURE=path` writes every
+  advice as a JSON line for the app's check.
+- Also fixed: the Stop-and-Shoot card's Start button had the same id (`shgo`) as the share
+  card's import button; it is `sdgo` now (features_208_ui failed on it).
+
+## Checks
+
+- Core: `make -C core test` (20,543 checks, 0 failed); `make -C core bench` (Echo Guard
+  numbers unchanged).
+- App: `settingscost_check.mjs` (the JS advisor against 21 of the bench's own advices,
+  `tests/fixtures/settingscost_bench.jsonl`: the same settings, predictions and costs per
+  setting to 1e-6; plus single-setting, safety, "about" and no-SOCD rules, and the
+  no-speed case), `settingscost_ui.cjs`, `auto_optimise_ui.cjs` (SOCD only with the box),
+  `strafe_ui.cjs`, `shotdrill_ui.cjs`, `tools_210_ui.cjs`, `kb_identity_ui.cjs`,
+  `protocol_vs_firmware.mjs` (MAD68 build in the emulator, 90 ok).
+  `features_208_ui.cjs`: its travel-graph wait (line 42) timed out on every run here, on
+  the unchanged branch too; with that one wait skipped the rest passes (it failed at the
+  share import before the `sdgo` fix).
+- Builds: MAD68 HE Limited 105,384 B flash / 62,800 B RAM, ML2 123,596 B / 96,144 B,
+  generic Soul AT32 87,768 B (of 88,064) / 80,992 B. The `kp_suggest` fix is +24 B of
+  flash on each and 0 RAM.
+
+## Needs a test on a real keyboard
+
+- Record about 10 minutes of real play (event log + Key Print) and compare the card's
+  predicted press times with the log. The slow tail of real presses is what the model can
+  only guess, and the safety rules (b) and (c) were tuned on the model.
+- Auto optimise's new speed cap on a real recording: no extra misfires in the event log.
+
+## Release (Soul HE 2.21.0)
+
+The kp_suggest fix changes the firmware, so the MAD68 HE Limited file is firmware 2.12
+(INFO byte 24 = 5) and the AT32 files are Soul AT32 1.14.0 (MadLions ML2 and ML2-test,
+RongYuan, universal). Rechecked at the MAD Light's scan (`DT=270 make -C core bench-strafe`):
+the new Auto optimise is faster than 2.19's on every modelled player (settings share p50
+FAST 1.9 to 1.1 ms, AVG 3.0 to 1.6, SLOPPY 3.2 to 2.7) with the same accidental presses
+(0, 0, 0.7 a minute). Soul defaults stay a little faster but fire 1 to 16 times a minute from
+resting fingers in this model; the Settings cost card does not show those yet.
