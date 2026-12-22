@@ -43,7 +43,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true });
   const page = await open(context);
-  ok(/2\.12/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.12");
+  ok(/2\.13/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.13");
 
   // Travel graph
   await tab(page, "live");
@@ -197,6 +197,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
 
   // Profile file and share code
   await tab(page, "board");
+  await page.click("#shcodefold summary");   // the share code is in a fold (2.25)
   await page.click("#shmake");
   await page.waitForFunction(() => document.querySelector("#shcode").value.length > 0);
   const code = await page.$eval("#shcode", (e) => e.value);
@@ -206,9 +207,9 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const file = path.join(os.tmpdir(), "a208-profile.json");
   await (await dl).saveAs(file);
   const json = JSON.parse(fs.readFileSync(file, "utf8"));
-  ok(json.soulhe === 1 && json.act.length === 68 && json.keymap.length === 4 && json.guard === true && json.keymap[1][13] === 249, "file: whole profile, keymap with the misclick key, neighbour guard");
+  ok(json.soulhe === 2 && json.kind === "profile" && json.act.length === 68 && json.keymap.length === 4 && json.guard === true && json.keymap[1][13] === 249, "file: whole profile, keymap with the misclick key, neighbour guard");
   await page.selectOption("#profile", { value: "1" });
-  await page.waitForFunction(() => /profile\s*2/.test(document.querySelector("#sharebox h4").innerText));
+  await page.waitForFunction(() => /profile\s*2/.test(document.querySelector("#shsave").innerText));
   await page.fill("#shpaste", code);
   await page.click("#shcheck");
   await page.waitForSelector("#shgo");
@@ -224,7 +225,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(true, "loaded: profile 2 now matches the code");
   await page.click("#shcancel");
   await page.click("#shundo");
-  await statusIs(page, /Import undone/);
+  await statusIs(page, /Undone\. Profile 2 is back/);
   await page.fill("#shpaste", code);
   await page.click("#shcheck");
   await page.waitForSelector("#shgo");
@@ -311,6 +312,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await statusIs(o, /Counter-Strike 2 setup on profile 1: .*Tournament mode on/);
   ok(/Tournament mode\s*on/.test(await onNow(o)), "CS2 setup on 2.07: Tournament mode on");
   await tab(o, "board");
+  await o.click("#shcodefold summary");
   await o.click("#shmake");
   await o.waitForFunction(() => document.querySelector("#shcode").value.length > 0);
   ok(/^SOUL1-/.test(await o.$eval("#shcode", (e) => e.value)) && !/neighbour guard/.test(await o.textContent("#sharebox")), "share code works on 2.07 (no neighbour guard)");

@@ -109,6 +109,9 @@ def trips():
 
 b.restore(snap)
 assert command(LP_SET, 0, 1)[1] == 1                 # Lowest point mode: every key early
+# Echo Guard (2.11) holds the same dragged keys back by its own rule: off
+# here, so that the shadow alone is judged (check_211_echo_emu.py has it on)
+command(0xB8, 0, 1, 0)
 idle(10)
 shadow(0, False)
 off_fired, off_g = knock([T_KEY, H])

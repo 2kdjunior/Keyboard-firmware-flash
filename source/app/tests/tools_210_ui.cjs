@@ -1,7 +1,8 @@
 // Soul 2.10 tools with the pretend keyboard: "What fired and why" (events in
 // words, the session scorecard, a trace, "That was a misclick" sending 0xB1
 // with the key, "That was meant" kept in the program), "Tournament mode in
-// this profile", the USB link card (healthy and a slow port), the Windows
+// this profile", the USB link card (healthy, a slow port, Soul AT32 before
+// and from r6), the Windows
 // check card (with a stand-in for the Windows program), and the same pages on
 // a 2.09 keyboard.
 // usage: node tools_210_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py,
@@ -134,6 +135,28 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(await slow.$eval("#wincheckbox", (e) => e.classList.contains("hidden")), "browser: no Windows check card");
   ok(!slow.errors.length, "no page errors: " + slow.errors.join(" | "));
   await slow.close();
+
+  // Soul AT32 before r6: the wait was timed a whole key scan late, so the
+  // card shows the rate from INFO (8000 Hz) and no verdict or wait
+  const a32old = await open(context, "", () => { window.__soulFakeUsb = "at32old"; });
+  await tab(a32old, "board");
+  await a32old.waitForSelector("#usbbox .usb-v");
+  const oldText = await text(a32old, "#usbbox");
+  ok(/The PC asks every 0\.125 ms \(8000 Hz\)\. Update Soul/.test(oldText), "older Soul AT32: the rate from INFO, an update for the wait");
+  ok(!/answering every poll|slowing it down|average wait|didn't ask/.test(oldText) && !/0\.76 ms/.test(oldText), "older Soul AT32: no verdict, no wait, no missed polls");
+  ok(await a32old.$eval("#usbnums", (e) => !e.open), "older Soul AT32: the why is folded away");
+  ok(!a32old.errors.length, "no page errors: " + a32old.errors.join(" | "));
+  await a32old.close();
+  // Soul AT32 from r6 at 4000 Hz: the wait timed in the USB interrupt
+  const a32 = await open(context, "", () => { window.__soulFakeUsb = "at32"; });
+  await tab(a32, "board");
+  await a32.waitForSelector("#usbbox .usb-v");
+  const newText = await text(a32, "#usbbox");
+  ok(/Your keyboard is answering every poll\./.test(newText) && /0\.14 ms/.test(newText), "Soul AT32 (r6): verdict and wait");
+  await a32.click("#usbnums summary");
+  ok(/asks every 0\.25 ms \(4000 Hz\)/.test(await text(a32, "#usbbox")), "Soul AT32 (r6): the rate in effect (4000 Hz), not 8000");
+  ok(!a32.errors.length, "no page errors: " + a32.errors.join(" | "));
+  await a32.close();
 
   // A 2.09 keyboard: says what it needs, nothing breaks
   const old = await open(context, "?pretend=2.09");

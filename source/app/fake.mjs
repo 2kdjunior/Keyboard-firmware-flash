@@ -1,7 +1,7 @@
 // A pretend Soul 68 HE, so the app can be tried (and tested) without the
 // keyboard. It answers the same 64-byte commands as the firmware. Its numbers
 // are made up: they only show what the pages look like.
-import { CMD, FLAG, SOCD } from "./protocol.mjs";
+import { CMD, FLAG, SOCD, AK } from "./protocol.mjs";
 import { BOARD } from "./board.js";
 import { parseBlock } from "./boardpatch.mjs";
 import { rateFromOptions } from "./polling.mjs";
@@ -12,6 +12,8 @@ import { fake210 } from "./fake210.mjs";
 // opts.at32: { numKeys, keymap, pairs, extra(out) } -> a pretend keyboard
 // running Soul AT32 (INFO byte 20 = 2; commands it does not know go to extra)
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
+// opts.options: its saved libhmk options (16 bits; .options() reads them back,
+// the Windows key lock is bit 4)
 // opts.serial: the chip ID it answers GET_SERIAL with (24 hex digits; null =
 // refuses the command, as firmware without it would)
 // opts.ghost: ADC carry-over, 0..1 (Ghost Check, ghostcheck.mjs): this share
@@ -29,6 +31,9 @@ export function fakeKeyboard(opts = {}) {
   // Counter-strafe practice: PAIRS also tells the last switch per pair
   // (opts.fw "2.11" = a 2.11 build from before it)
   const strafe = v211 && opts.fw !== "2.11";
+  // 2.25: the actuation and Rapid Trigger keys (0xB5 byte 7 bit 0; opts.fw
+  // "2.12" = a build from before them)
+  const onboard = strafe && opts.fw !== "2.12";
   const blk = opts.block ? parseBlock(opts.block) : null;
   const a32 = opts.at32 || null;
   const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
@@ -44,7 +49,6 @@ export function fakeKeyboard(opts = {}) {
     options: opts.options ?? 0x0004, // libhmk default: 8000 Hz on high speed
     rec: false, recStart: 0, recMs: 0,
     rgb: [13, 0, 255, 210, 70, 0],
-    nb: [...Array(P)].map(() => []), // SOCD pairs: {a, b, mode}
     bumpTrips: 0,
     lowest: 0, // bit per profile
     tournament: 0, // 2.08: flags (1 on, 2 keep SOCD)
@@ -60,7 +64,16 @@ export function fakeKeyboard(opts = {}) {
     presses: [...Array(N)].map((_, k) => (k * 13) % 120), misclicks: [...Array(N)].map((_, k) => (k % 9 === 0 ? 3 : 0)),
     qstop: [...Array(P)].map(() => ({ mask: 0, ms: 40 })), qcount: 0,
     multi: [...Array(P)].map(() => []),
+    // advanced keys, 32 x 12 bytes per profile; SOCD pairs are Null Binds
+    // in them, as on the real keyboard (fw/src/soul.c soul_write_socd)
     ak: [...Array(P)].map(() => [...Array(32)].map(() => new Uint8Array(12))),
+    // macro nodes, 128 x 4 bytes per profile (keycode, action+delay, next = none)
+    macros: [...Array(P)].map(() => Uint8Array.from({ length: 128 * 4 }, (_, i) => (i % 4 === 3 ? 255 : 0))),
+    tick: [...Array(P)].fill(30),
+    gpButtons: [...Array(P)].map(() => new Array(N).fill(0)),
+    gpOptions: [...Array(P)].map(() => [4, 20, 85, 95, 165, 170, 255, 255, 0x09]),
+    keyColors: [...Array(N)].map((_, k) => [255, (k * 7) & 255, 0]),
+    capsHsv: [0, 0, 200], layerHsv: [...Array(BOARD.numLayers - 1)].map((_, l) => [40 * (l + 1), 255, 200]), rgbIdle: 0,
     t0: Date.now(),
     // 2.10 USB speed (usbspeed.mjs): setting, link high speed now, the last
     // try fell back, this start on the high-speed port. opts.usb overrides.
@@ -70,20 +83,35 @@ export function fakeKeyboard(opts = {}) {
   // 2.10 tools (fake210.mjs): event log, traces, Tournament per profile, USB
   // link; opts.fw "2.09" -> without them
   const fx = v209 && opts.fw !== "2.09" ? fake210({ N, P, now, st }) : null;
-  // Same rules as the firmware: a key is in one pair at most; 32 slots
+  // SOCD pairs are Null Binds on the base layer (behaviour <-> SOCD mode as
+  // soul.c socd_to_behavior / socd_from_behavior)
+  const NB_OF = { 1: 0, 2: 4, 3: 1, 4: 2, 5: 3 }, MODE_OF = [SOCD.LAST, SOCD.FIRST, SOCD.SECOND, SOCD.NEUTRAL, SOCD.DEEPER];
+  const nbList = (p) => st.ak[p].filter((x) => x[2] === AK.NULL_BIND && x[0] === 0).map((x) => ({ a: x[1], b: x[3], mode: MODE_OF[x[4]] ?? SOCD.OTHER }));
+  // Same rules as the firmware (soul_write_socd): a key is in one advanced
+  // key per layer; a key with another kind (tap-hold, full press...) refuses
   const setSocd = (p, a, b, mode, replace) => {
     if (p >= P || a >= N || b >= N || a === b || mode > 5) return [4, [255, 255]];
-    const list = st.nb[p];
-    const same = (x) => (x.a === a && x.b === b) || (x.a === b && x.b === a);
-    if (mode === 0) { st.nb[p] = list.filter((x) => !same(x)); return [0, [255, 255]]; }
-    const clash = list.find((x) => !same(x) && [x.a, x.b].some((k) => k === a || k === b));
-    if (clash && !replace) return [1, [clash.a, clash.b]];
-    const rest = list.filter((x) => !same(x) && ![x.a, x.b].some((k) => k === a || k === b));
-    if (rest.length >= 32) return [3, [255, 255]];
-    const i = list.findIndex(same);
-    const keep = list.filter((x) => rest.includes(x) || same(x));
-    if (i >= 0) keep[keep.findIndex(same)] = { a, b, mode }; else keep.push({ a, b, mode });
-    st.nb[p] = keep;
+    const aks = st.ak[p];
+    const uses = (x, k) => x[1] === k || (x[2] === AK.NULL_BIND && x[3] === k);
+    const isPair = (x) => x[2] === AK.NULL_BIND && x[0] === 0 && ((x[1] === a && x[3] === b) || (x[1] === b && x[3] === a));
+    let idx = -1, free = -1;
+    const remove = [];
+    for (let i = 0; i < aks.length; i++) {
+      const x = aks[i];
+      if (x[2] === AK.NONE) { if (free < 0) free = i; continue; }
+      if (isPair(x)) { idx = i; continue; }
+      if (mode === 0 || x[0] !== 0 || !(uses(x, a) || uses(x, b))) continue;
+      if (x[2] !== AK.NULL_BIND) return [2, [x[1], 255]];
+      if (!replace) return [1, [x[1], x[3]]];
+      remove.push(i);
+    }
+    if (mode !== 0 && idx < 0) {
+      idx = free;
+      if (idx < 0 && remove.length) idx = remove.pop();
+      if (idx < 0) return [3, [255, 255]];
+    }
+    for (const i of remove) aks[i] = new Uint8Array(12);
+    if (idx >= 0) { const x = new Uint8Array(12); if (mode !== 0) x.set([0, a, AK.NULL_BIND, b, NB_OF[mode], 0]); aks[idx] = x; }
     return [0, [255, 255]];
   };
   const recSeconds = () => (st.rec ? (now() - st.recStart) / 1000 : st.recMs / 1000);
@@ -242,7 +270,7 @@ export function fakeKeyboard(opts = {}) {
         for (let p = 0; p < P; p++) for (let k = 0; k < N; k++) {
           st.act[p][k] = [116, 11, 11, 0];
           st.soul[p][k] = [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8];
-          st.nb[p] = [];
+          st.ak[p] = st.ak[p].map(() => new Uint8Array(12));
         }
         break;
       case CMD.GET_ACTUATION_MAP: {
@@ -274,7 +302,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? 6 : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }
         break;
       }
@@ -355,7 +383,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SOCD_STATE:
         if (out[1] >= P) return refuse();
         st.pairs.forEach(([a, b], p) => {
-          const e = st.nb[out[1]].find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
+          const e = nbList(out[1]).find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
           let m = e ? e.mode : 0;
           if (e && e.a === b && (m === 3 || m === 4)) m = 7 - m;
           r.set([a, b, m], 1 + p * 3);
@@ -368,8 +396,8 @@ export function fakeKeyboard(opts = {}) {
       }
       case CMD.SOCD_LIST: {
         if (out[1] >= P) return refuse();
-        const list = st.nb[out[1]].slice(out[2], out[2] + 20);
-        r[1] = st.nb[out[1]].length; r[2] = list.length;
+        const all = nbList(out[1]), list = all.slice(out[2], out[2] + 20);
+        r[1] = all.length; r[2] = list.length;
         list.forEach((x, i) => r.set([x.a, x.b, x.mode], 3 + i * 3));
         break;
       }
@@ -468,7 +496,7 @@ export function fakeKeyboard(opts = {}) {
         }
         let locked = 0;
         st.learn.forEach((v, p) => { if (v & 1) locked |= 1 << p; r[8 + p] = ((v << 24) >> 28) & 255; });
-        r.set([st.lowest, locked, st.profile, (locked >> st.profile & 1) | (st.tournament & 1), 1, P, 0], 1);
+        r.set([st.lowest, locked, st.profile, (locked >> st.profile & 1) | (st.tournament & 1), 1, P, onboard ? 1 : 0], 1);
         break;
       }
       case CMD.NEIGHBOUR:
@@ -530,11 +558,84 @@ export function fakeKeyboard(opts = {}) {
         break;
       }
       case CMD.SET_ADVANCED_KEYS: {
+        // whole keys only here (the firmware also takes parts of one)
         const p = out[1], off = out[2] | (out[3] << 8), len = out[4];
-        if (p >= P || off % 12 || len !== 12 || off >= 32 * 12) return refuse();
-        st.ak[p][off / 12] = out.slice(5, 17);
+        if (p >= P || off % 12 || !len || len % 12 || len > 59 || off + len > 32 * 12) return refuse();
+        for (let o = 0; o < len; o += 12) {
+          const b = out.slice(5 + o, 17 + o);
+          // as command_write_staged_advanced_key: an unknown type, or a key or layer that does not exist
+          if (b[2] > AK.TAP_DANCE || (b[2] !== AK.NONE && (b[0] >= BOARD.numLayers || b[1] >= N))) return refuse();
+          st.ak[p][(off + o) / 12] = b;
+        }
         break;
       }
+      case CMD.GET_MACROS: {
+        const p = out[1], off = out[2] | (out[3] << 8);
+        if (p >= P || off >= st.macros[p].length) return refuse();
+        const part = st.macros[p].subarray(off, Math.min(off + 62, st.macros[p].length));
+        r[1] = part.length; r.set(part, 2);
+        break;
+      }
+      case CMD.SET_MACROS: {
+        // whole nodes only here
+        const p = out[1], off = out[2] | (out[3] << 8), len = out[4];
+        if (p >= P || off % 4 || !len || len % 4 || len > 59 || off + len > st.macros[p].length) return refuse();
+        st.macros[p].set(out.slice(5, 5 + len), off);
+        break;
+      }
+      case CMD.GET_TICK_RATE: if (out[1] >= P) return refuse(); r[1] = st.tick[out[1]]; break;
+      case CMD.SET_TICK_RATE: if (out[1] >= P) return refuse(); st.tick[out[1]] = out[2]; break;
+      case CMD.GET_GAMEPAD_BUTTONS: {
+        const [p, off] = [out[1], out[2]];
+        if (p >= P || off >= N) return refuse();
+        r.set(st.gpButtons[p].slice(off, off + 63), 1);
+        break;
+      }
+      case CMD.SET_GAMEPAD_BUTTONS: {
+        const [p, off, len] = [out[1], out[2], out[3]];
+        if (p >= P || off >= N || len > 60 || len > N - off) return refuse();
+        const b = [...out.slice(4, 4 + len)];
+        if (b.some((x) => x > 25)) return refuse();
+        b.forEach((x, i) => { st.gpButtons[p][off + i] = x; });
+        break;
+      }
+      case CMD.GET_GAMEPAD_OPTIONS: if (out[1] >= P) return refuse(); r.set(st.gpOptions[out[1]], 1); break;
+      case CMD.SET_GAMEPAD_OPTIONS: {
+        const c = out.slice(2, 10);
+        if (out[1] >= P || !(c[0] <= c[2] && c[2] <= c[4] && c[4] <= c[6])) return refuse();
+        st.gpOptions[out[1]] = [...out.slice(2, 11)];
+        break;
+      }
+      case CMD.DUPLICATE_PROFILE: {
+        const [d, s] = [out[1], out[2]];
+        if (d >= P || s >= P) return refuse();
+        st.act[d] = st.act[s].map((a) => [...a]); st.soul[d] = st.soul[s].map((a) => [...a]); st.keymap[d] = st.keymap[s].map((l) => [...l]);
+        st.ak[d] = st.ak[s].map((a) => a.slice()); st.macros[d] = st.macros[s].slice(); st.tick[d] = st.tick[s];
+        st.gpButtons[d] = [...st.gpButtons[s]]; st.gpOptions[d] = [...st.gpOptions[s]];
+        st.qstop[d] = { ...st.qstop[s] }; st.multi[d] = st.multi[s].map((m) => ({ ...m }));
+        st.lowest = (st.lowest & ~(1 << d)) | (((st.lowest >> s) & 1) << d);
+        break;
+      }
+      // Lighting extras (fw/src/rgb.c)
+      case CMD.GET_RGB_KEY_COLORS: {
+        if (out[1] >= N) return refuse();
+        const n = Math.min(20, N - out[1]);
+        r[1] = n;
+        for (let i = 0; i < n; i++) r.set(st.keyColors[out[1] + i], 2 + i * 3);
+        break;
+      }
+      case CMD.SET_RGB_KEY_COLORS: {
+        const [off, len] = [out[1], out[2]];
+        if (off >= N || len > 20 || len > N - off) return refuse();
+        for (let i = 0; i < len; i++) st.keyColors[off + i] = [...out.slice(3 + i * 3, 6 + i * 3)];
+        break;
+      }
+      case CMD.GET_RGB_CAPS: r.set(st.capsHsv, 1); break;
+      case CMD.SET_RGB_CAPS: st.capsHsv = [...out.slice(1, 4)]; break;
+      case CMD.GET_RGB_LAYER: { const l = Math.max(out[1], 1); if (l >= BOARD.numLayers) return refuse(); r.set(st.layerHsv[l - 1], 1); break; }
+      case CMD.SET_RGB_LAYER: { const l = Math.max(out[4], 1); if (l >= BOARD.numLayers) return refuse(); st.layerHsv[l - 1] = [...out.slice(1, 4)]; break; }
+      case CMD.GET_RGB_IDLE: r[1] = st.rgbIdle; break;
+      case CMD.SET_RGB_IDLE: st.rgbIdle = out[1]; break;
       // 2.10 USB speed (a MAD68 only: Soul AT32 has its own rates). A set
       // that needs a restart takes effect at once here; opts.usb.noHs: the
       // pretend PC only does full speed, so 8000 Hz falls back
@@ -574,6 +675,18 @@ export function fakeKeyboard(opts = {}) {
     return r;
   };
   transport.typed = typed;
+  // 2.25: a keyboard-only actuation / Rapid Trigger key pressed on the
+  // pretend keyboard (as fw/src/soul_live.c, saved at once): 0xE2 deeper,
+  // 0xE3 higher, 0xE4 RT less sensitive, 0xE5 more. false = refused.
+  transport.fnKey = (kc) => {
+    if (!onboard || st.tournament & 1 || st.learn[st.profile] & 1 || kc < 0xe2 || kc > 0xe5) return false;
+    const ap = kc === 0xe2 ? 6 : kc === 0xe3 ? -6 : 0, rt = kc === 0xe4 ? 3 : kc === 0xe5 ? -3 : 0;
+    const sh = (v, d, lo, hi) => { const n = v + d; return d > 0 && n > hi ? Math.max(v, hi) : d < 0 && n < lo ? Math.min(v, lo) : n; };
+    st.act[st.profile] = st.act[st.profile].map(([p, d, u, c]) => [sh(p, ap, 4, 250), d ? sh(d, rt, 1, 60) : 0, d && u ? sh(u, rt, 1, 60) : u, c]);
+    return true;
+  };
+  // its saved options as they are now (the Windows key lock is bit 4, OPT.GUI_LOCK)
+  transport.options = () => st.options;
   transport.hand = { hold: (k) => { hand.add(k); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
   return transport;
 }

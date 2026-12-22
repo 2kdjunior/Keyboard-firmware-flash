@@ -439,13 +439,99 @@ static void sa_scan_prepare(const sa_scan_t *s) {
 #undef SA_START
 }
 
-// Read the given sites (sorted by step, then address) into out[]
+// Head start (r6): the playing scan selects the next frame's first address
+// as soon as it has read the last key of this one, so that address settles
+// while the main loop works (the matrix, the report, the lights) instead of
+// at the start of the next walk. The next walk waits only what is left of
+// the settle time. Never on a counter board, and only if no pin at all has
+// been touched in between (sa_hw_pin_epoch: the key finder, a probe, the
+// lights' own pins); otherwise the walk selects and waits as always.
+static struct {
+  bool on;
+  uint8_t addr;
+  uint32_t at;    // sa_hw_cycles() right after the address went out
+  uint32_t epoch; // sa_hw_pin_epoch() then
+} sa_ahead;
+
+// (The first address's keys are then read after a longer settle than the
+// others, never a shorter one. SA_HEAD_START 0 builds the old walk.)
+#if !defined(SA_HEAD_START)
+#define SA_HEAD_START SA_HW_TIMED
+#endif
+
+static bool sa_ahead_ok(const sa_scan_t *s, const uint16_t *sites, uint32_t n) {
+  (void)sites;
+  return SA_HEAD_START && n && s->num_steps == 1 && s->num_addr;
+}
+
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+// Work while it settles (r6, MAD Light 60 HE build): the playing walk hands
+// each select address's readings to the matrix as one column
+// (ANALOG_HAS_COLUMN_SEQ) as soon as they are in, and while the next
+// address settles the matrix works on them (matrix_column_hook) instead of
+// the CPU only waiting. The settle is still timed from the select change and
+// is never shorter: what is left of it after the work is waited out (with
+// the work taking longer than the settle, the address only settles longer).
+// The keys are worked on by address, each with the time its address was
+// read (the MAD68 HE's column path in src/matrix.c).
+static uint8_t sa_col_n; // columns of the playing walk, 0 = whole frames
+static uint8_t sa_col_start[ANALOG_MAX_COLUMNS + 1]; // into sa_order_*
+static uint32_t sa_col_seq[ANALOG_MAX_COLUMNS];
+static uint32_t sa_col_cyc[ANALOG_MAX_COLUMNS];
+static void sa_column_in(uint32_t c);
+#if defined(SA_HOST_TEST)
+uint32_t board_cycle_count(void);
+void matrix_column_hook(void);
+#endif
+
+// The settle: what is left of it since `at` (sa_hw_cycles()), rounded up
+static void sa_settle_from(const sa_scan_t *s, uint32_t at) {
+  const uint32_t need = s->settle_us * SA_HW_CYCLES_PER_US;
+  const uint32_t gone = sa_hw_cycles() - at;
+  if (gone < need)
+    sa_hw_delay_us((need - gone + SA_HW_CYCLES_PER_US - 1) /
+                   SA_HW_CYCLES_PER_US);
+}
+#endif
+
+// Read the given sites (sorted by step, then address) into out[]. play: the
+// playing scan (head start), not one of the key finder's walks.
 static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t n,
-                    uint16_t *out) {
+                    uint16_t *out, bool play) {
   int32_t cur_step = -1, cur_addr = -1;
+  if (play && sa_ahead.on && sa_ahead_ok(s, sites, n) &&
+      sa_ahead.epoch == sa_hw_pin_epoch() &&
+      SA_SITE_ADDR(sites[0]) == sa_ahead.addr) {
+    const uint32_t need = s->settle_us * SA_HW_CYCLES_PER_US;
+    const uint32_t gone = sa_hw_cycles() - sa_ahead.at;
+    if (gone < need)
+      sa_hw_delay_us((need - gone + SA_HW_CYCLES_PER_US - 1) /
+                     SA_HW_CYCLES_PER_US);
+    cur_addr = sa_ahead.addr;
+  }
+  sa_ahead.on = false;
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+  // (Only the playing walk of a select-only board: sites are sa_order_site,
+  // one run of sites per address, see sa_columns_load)
+  const bool cols = play && sa_col_n && s->num_steps == 1;
+  uint32_t col = 0;
+#endif
   for (uint32_t i = 0; i < n; i++) {
     const uint16_t site = sites[i];
     const int32_t step = SA_SITE_STEP(site), addr = SA_SITE_ADDR(site);
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+    if (cols && addr != cur_addr) {
+      // The address just read goes to the matrix, the next one goes out,
+      // and its settle time is spent working on what is in
+      if (i && col < sa_col_n)
+        sa_column_in(col++);
+      sa_set_addr(s, (uint32_t)addr);
+      const uint32_t at = sa_hw_cycles();
+      matrix_column_hook();
+      sa_settle_from(s, at);
+      cur_addr = addr;
+    }
+#endif
     if (s->num_steps > 1 && step != cur_step) {
       if (cur_step < 0 || step < cur_step) {
         sa_counter_restart(s);
@@ -465,6 +551,23 @@ static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t n,
       cur_addr = addr;
     }
     out[i] = sa_hw_adc(s->input_ch[SA_SITE_INPUT(site)]);
+  }
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+  // The last address: the main loop's matrix_scan works on it (while the
+  // head start below lets the first address settle)
+  if (cols && n && col < sa_col_n)
+    sa_column_in(col);
+#endif
+  if (play && sa_ahead_ok(s, sites, n)) {
+    const uint8_t first = SA_SITE_ADDR(sites[0]);
+    // (one address for every key: nothing changes, its time starts again,
+    // the old full wait)
+    if (first != cur_addr)
+      sa_set_addr(s, first);
+    sa_ahead.on = true;
+    sa_ahead.addr = first;
+    sa_ahead.at = sa_hw_cycles();
+    sa_ahead.epoch = sa_hw_pin_epoch();
   }
 }
 
@@ -581,9 +684,67 @@ static uint16_t sa_order_val[SA_MAX_KEYS];
 static uint16_t sa_values[SA_MAX_KEYS];
 static uint8_t sa_order_n;
 
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+
+// One column per select address, in the order the walk reads them (the
+// sites are sorted by address). Select-only boards with 2 to
+// ANALOG_MAX_COLUMNS addresses; anything else is worked on in whole frames.
+static void sa_columns_load(void) {
+  sa_col_n = 0;
+  const sa_scan_t *s = &sa_active->scan;
+  if (sa_wire || s->num_steps != 1 || !s->num_addr || !sa_order_n)
+    return;
+  uint32_t n = 0;
+  for (uint32_t j = 0; j < sa_order_n; j++)
+    if (!j || SA_SITE_ADDR(sa_order_site[j]) !=
+                  SA_SITE_ADDR(sa_order_site[j - 1])) {
+      if (n == ANALOG_MAX_COLUMNS)
+        return;
+      sa_col_start[n++] = (uint8_t)j;
+    }
+  if (n < 2)
+    return;
+  sa_col_start[n] = sa_order_n;
+  sa_col_n = (uint8_t)n;
+}
+
+// An address is read: its keys' readings go where analog_read finds them
+static void sa_column_in(uint32_t c) {
+  const bool invert = sa_active->scan.flags & SA_FLAG_INVERT;
+  for (uint32_t j = sa_col_start[c]; j < sa_col_start[c + 1]; j++)
+    sa_values[sa_order_key[j]] = invert
+                                     ? (uint16_t)(SA_ADC_MAX - sa_order_val[j])
+                                     : sa_order_val[j];
+  sa_col_cyc[c] = board_cycle_count();
+  sa_col_seq[c]++;
+}
+
+uint32_t analog_num_columns(void) { return sa_state == 1 ? sa_col_n : 0; }
+
+uint32_t analog_column_keys(uint32_t column, uint8_t *keys) {
+  if (column >= analog_num_columns())
+    return 0;
+  uint32_t n = 0;
+  for (uint32_t j = sa_col_start[column]; j < sa_col_start[column + 1]; j++)
+    keys[n++] = sa_order_key[j];
+  return n;
+}
+
+uint32_t analog_column_seq(uint32_t column) {
+  return column < ANALOG_MAX_COLUMNS ? sa_col_seq[column] : 0;
+}
+
+uint32_t analog_column_cycles(uint32_t column) {
+  return column < ANALOG_MAX_COLUMNS ? sa_col_cyc[column] : 0;
+}
+#endif
+
 static void sa_load(void) {
   sa_active = sa_hw_page();
   sa_order_n = 0;
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+  sa_col_n = 0;
+#endif
   sa_wire = NULL;
   if (sa_block_blank(sa_active)) {
     sa_state = 0;
@@ -638,6 +799,9 @@ static void sa_load(void) {
   sa_state = 1;
   if (!sa_wire)
     sa_scan_prepare(&sa_active->scan);
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+  sa_columns_load();
+#endif
 }
 
 #if defined(SA_HOST_TEST)
@@ -674,7 +838,12 @@ void analog_task(void) {
     clean.settle_us = SA_MIN_SETTLE_US;
     scan = &clean;
   }
-  sa_walk(scan, sa_order_site, sa_order_n, sa_order_val);
+  sa_walk(scan, sa_order_site, sa_order_n, sa_order_val, true);
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+  // (The walk has put every column's readings in already)
+  if (sa_col_n)
+    return;
+#endif
   const bool invert = b->scan.flags & SA_FLAG_INVERT;
   for (uint32_t i = 0; i < sa_order_n; i++)
     sa_values[sa_order_key[i]] =
@@ -688,6 +857,11 @@ uint16_t analog_rest_hint(uint8_t key) {
   return sa_wire && key < sa_wire->nkeys && sa_wire->key_rest[key]
              ? sw_value(sa_wire, sa_wire->key_rest[key])
              : 0;
+}
+
+uint32_t analog_num_keys(void) {
+  // Without a block every key reads 0: all of them, as before
+  return sa_state == 1 ? sa_active->num_keys : SA_MAX_KEYS;
 }
 
 uint16_t analog_read(uint8_t key) {
@@ -839,7 +1013,7 @@ static void sa_plan_scan(uint16_t *dst, uint32_t samples) {
     if (sa_use_wire)
       sw_read(&sw_work_walk, sa_plan_sites, sa_plan_n, dst);
     else
-      sa_walk(&sa_plan, sa_plan_sites, sa_plan_n, dst);
+      sa_walk(&sa_plan, sa_plan_sites, sa_plan_n, dst, false);
     for (uint32_t i = 0; i < sa_plan_n; i++)
       acc[i] += dst[i];
   }
@@ -1435,6 +1609,10 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
       sa_wire = NULL;
       sa_state = 0;
       sa_order_n = 0;
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+      // (The matrix goes back to whole frames: analog_num_columns() is 0)
+      sa_col_n = 0;
+#endif
       memset(sa_values, 0, sizeof(sa_values));
       out[1] = ok ? SA_OK : SA_E_FLASH;
       return true;

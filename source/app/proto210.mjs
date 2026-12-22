@@ -96,20 +96,43 @@ export async function setProfileWait(kb, p) {
   return { profile: r[1], pending: r[2] === 1 };
 }
 
-// 0xB3 STATS (firmware side by W2): main loop and USB numbers
+// 0xB3 STATS (firmware side by W2): main loop and USB numbers. r6: [22] the
+// polling rate in effect in thousands (0 on older firmware), [23] bit 0 the
+// host wait is timed in the USB interrupt (older Soul AT32 timed it a whole
+// key scan late: every report looked late)
 const u16 = (r, o) => r[o] | (r[o + 1] << 8);
 const u32 = (r, o) => (r[o] | (r[o + 1] << 8) | (r[o + 2] << 16) | (r[o + 3] << 24)) >>> 0;
 export function decodeStats(r) {
   return {
     loopsPerS: u32(r, 1), scansPerS: u32(r, 5), colsPerPass: u16(r, 9) / 10, hostWaitUs: u16(r, 11),
     hostWaitMaxUs: u16(r, 13), missedPerS: u16(r, 15), scanToReportUs: u16(r, 17), highSpeed: r[19] === 1,
+    pollKhz: r[22] || 0, waitInIrq: (r[23] & 1) === 1,
   };
 }
-export async function usbStats(kb) { return decodeStats(await kb.cmd(CMD210.STATS)); }
+// STATS, and on older Soul AT32 firmware (no r6 flag; it answers INFO 0xD8)
+// the link and rate from INFO [40] / [41]: { ...stats, oldAt32 }. oldAt32:
+// its wait and missed polls are a key scan late, so they are not judged.
+export async function usbStats(kb) {
+  const s = decodeStats(await kb.cmd(CMD210.STATS));
+  s.oldAt32 = false;
+  if (!s.waitInIrq) {
+    const r = await kb.cmd(0xd8).catch(() => null);
+    if (r && r[40]) {
+      s.oldAt32 = true;
+      s.highSpeed = r[40] === 2;
+      s.pollKhz = r[41] || s.pollKhz;
+    }
+  }
+  return s;
+}
+// Reports a second the PC asks for: the rate in effect, or what the link
+// gives on older firmware (8000 Hz on high speed, 1000 Hz on full speed)
+export const pollHz = (s) => (s.pollKhz || (s.highSpeed ? 8 : 1)) * 1000;
 
-// The plain-words verdict on the USB link
+// The plain-words verdict on the USB link (null: the firmware cannot tell)
 export function usbVerdict(s) {
-  const frame = s.highSpeed ? 125 : 1000;
+  if (s.oldAt32) return null;
+  const frame = 1e6 / pollHz(s);
   if (s.missedPerS >= 2 || s.hostWaitUs > frame * 1.5 || s.hostWaitMaxUs > frame * 4)
     return { ok: false, text: "Something on this USB port is slowing it down: try a port on the back of the PC, not a hub." };
   return { ok: true, text: "Your keyboard is answering every poll." };

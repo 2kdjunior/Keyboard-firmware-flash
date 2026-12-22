@@ -690,6 +690,7 @@ typedef struct {
   uint32_t sum_gap_ms;
   uint8_t pending; // key pressed while its partner was still down, 255 = none
   uint8_t last_to; // the key that change went to, 255 = none yet
+  uint8_t gap_from; // last release into neutral, consumed by the next press
 } kp_pair_t;
 
 _Static_assert(sizeof(kp_pair_t) == 20, "kp_pair_t keeps its size (no RAM)");
@@ -1058,3 +1059,38 @@ uint8_t lp_trim_step(uint8_t speed, int32_t trim);
 static inline bool lp_firm_only(const lp_learned_t *l) {
   return l->speed >= LP_FIRM_ONLY;
 }
+
+//--------------------------------------------------------------------+
+// 2.25: actuation and Rapid Trigger from the keyboard alone (the Fn keys
+// SP_ACTUATION_DEEPER .. SP_RAPID_TRIGGER_MORE, fw/src/soul_live.c)
+//--------------------------------------------------------------------+
+
+// One press moves every key of the profile one step: the actuation point
+// about 0.1 mm, the Rapid Trigger distances about 0.05 mm
+#define OB_AP_STEP ((255 * 100 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+#define OB_RT_STEP                                                             \
+  ((255 * 50 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM > 0                        \
+       ? (255 * 50 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM                      \
+       : 1)
+// The program's ranges (the firmware's own actuation clamp is 4-250; the
+// Rapid Trigger sliders go to 60)
+#define OB_AP_MIN 4
+#define OB_AP_MAX 250
+#define OB_RT_MIN 1
+#define OB_RT_MAX 60
+// Presses waiting to be saved, added up, at most this many steps either way
+#define OB_STEPS_MAX 42
+
+// One key moved: its actuation point `ap` travel units deeper (negative:
+// higher, fires sooner), its Rapid Trigger press and let-go distances `rt`
+// units wider (negative: finer, more sensitive). Each stays inside the
+// ranges above, and a value already past a range is never pulled the other
+// way. Rapid Trigger off (rt_down 0) stays off; rt_up 0 (the same as
+// rt_down) stays 0. Returns true when anything changed.
+bool ob_move(uint8_t *point, uint8_t *rt_down, uint8_t *rt_up, int32_t ap,
+             int32_t rt);
+// Steps waiting plus one press (+1 / -1), at most OB_STEPS_MAX either way
+int8_t ob_add(int8_t steps, int32_t d);
+// What the number row shows: travel `units` in steps of `um` micrometres
+// (100: tenths of a mm, 10: hundredths), rounded, at most 99
+uint8_t ob_readout(uint8_t units, uint32_t um);

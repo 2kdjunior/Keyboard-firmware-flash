@@ -2,7 +2,8 @@
 // usage: node protocol_vs_firmware.mjs firmware.elf
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { Keyboard, SOCD, AK, DKS, dksBits } from "../protocol.mjs";
+import { Keyboard, SOCD, AK, DKS, dksBits, encodeTapHold, encodeToggle, decodeAk } from "../protocol.mjs";
+import { decodeStats, pollHz } from "../proto210.mjs";
 
 const py = spawn("python3", [new URL("./emu_bridge.py", import.meta.url).pathname, process.argv[2]]);
 const rl = createInterface({ input: py.stdout });
@@ -27,6 +28,9 @@ ok((o0 & 0x3004) === 0x0004, `options: 8000 Hz bits by default (${o0.toString(16
 await kb.setOptions(o0 | 0x2000);
 ok((await kb.options()) === (o0 | 0x2000), "options: poll_slower saved and read back");
 await kb.setOptions(o0);
+// 2.25: Windows key lock is bit 4 (gui_lock_enabled; app/winlock.mjs): only that bit changes
+ok((await kb.setWinLock(true)) === true && (await kb.options()) === (o0 | 0x10), "options: Windows key lock saved as bit 4, every other bit kept");
+ok((await kb.setWinLock(false)) === false && (await kb.options()) === o0, "options: Windows key lock off again");
 const act = await kb.actuations(0);
 ok(act.length === 68 && act.every((a) => a.point === 116 && a.rtDown === 11 && a.rtUp === 11), "actuations: 68 keys at 116, Rapid Trigger on (11/11)");
 const soul = await kb.soulKeys(0);
@@ -150,6 +154,8 @@ else {
   // 2.10: live learning (0xB5)
   const ln = await kb.learn();
   ok(ln.locked === 0 && ln.profiles === 4 && ln.menu && !ln.frozen && ln.trim.every((t) => t === 0), "learn: nothing locked, no trim, keyboard-only controls (0xB5) " + JSON.stringify(ln));
+  // 2.25: byte 7 bit 0, the actuation and Rapid Trigger keys (the MAD68 build has them)
+  ok(ln.onboard === true, "learn: this build has the actuation and Rapid Trigger keys (0xB5 byte 7)");
   const l2 = await kb.setLearn(1, true, -3);
   ok(l2.locked === 2 && l2.trim[1] === -3 && l2.trim[0] === 0, "learn: profile 2 locked, 3 steps looser");
   let badTrim = false; try { await kb.setLearn(1, false, 5); } catch { badTrim = true; }
@@ -214,5 +220,49 @@ else {
     ok(badF, "depth floor profile 5 refused");
     ok((await kb.resetProof()).fires === 0, "Proof Recorder: start counting again");
   }
+}
+// STATS (0xB3): r6 adds the rate in effect ([22]) and the flag for a host
+// wait timed in the USB interrupt ([23] bit 0, Soul AT32 only)
+{
+  const st = decodeStats(await kb.cmd(0xb3));
+  ok(st.pollKhz === (st.highSpeed ? 8 : 1) && pollHz(st) === st.pollKhz * 1000 && !st.waitInIrq,
+    `STATS: ${st.pollKhz} kHz in effect (high speed ${st.highSpeed}), wait timed in the main loop on the MAD68`);
+}
+// 2.25: tap-hold and toggle as the app builds them (keyjobs.mjs), macros,
+// tick rate, gamepad and profile copy (share.mjs backups) against the build
+{
+  const th = encodeTapHold({ layer: 0, key: 30, tap: 0x27, hold: 0x7b, termMs: 250, holdOnOther: true });
+  ok([...th].join() === [0, 30, AK.TAP_HOLD, 0x27, 0x7b, 250, 0, 1, 0, 0, 0, 0].join(), "tap-hold bytes: layer, key, type 3, tap, hold, term u16 LE, flag");
+  await kb.setAdvancedKey(2, 5, th);
+  await kb.setAdvancedKey(2, 6, encodeToggle({ layer: 1, key: 44, keycode: 0x7b, termMs: 300 }));
+  const ak = await kb.advancedKeys(2);
+  const a5 = decodeAk(ak[5]), a6 = decodeAk(ak[6]);
+  ok(a5.type === AK.TAP_HOLD && a5.tap === 0x27 && a5.hold === 0x7b && a5.termMs === 250 && a5.holdOnOther, "tap-hold written and read back " + JSON.stringify(a5));
+  ok(a6.type === AK.TOGGLE && a6.layer === 1 && a6.key === 44 && a6.keycode === 0x7b && a6.termMs === 300, "toggle written and read back " + JSON.stringify(a6));
+  ok((await kb.socdSet(2, 30, 32, SOCD.LAST)).result === 2, "SOCD on a tap-hold key: refused (another advanced key)");
+  let badT = false; try { await kb.setAdvancedKey(2, 7, encodeToggle({ layer: 9, key: 1, keycode: 4 })); } catch { badT = true; }
+  ok(badT, "a toggle on a layer that doesn't exist: refused");
+  const m = await kb.macros(2);
+  ok(m.length === 512 && m[3] === 255 && m[0] === 0, "macros: 128 nodes, empty (next = none)");
+  m.set([4, 2, 0, 1, 5, 2, 0, 255], 4 * 10);
+  await kb.setMacros(2, m.slice(40, 48), 10);
+  ok([...(await kb.macros(2)).slice(40, 48)].join() === "4,2,0,1,5,2,0,255", "macro nodes 10-11 written and read back");
+  ok((await kb.tickRate(2)) === 30, "tick rate 30 by default");
+  await kb.setTickRate(2, 12);
+  ok((await kb.tickRate(2)) === 12, "tick rate written");
+  const gb = await kb.gamepadButtons(2);
+  ok(gb.length === 68 && gb.every((x) => x === 0), "gamepad buttons: 68, none");
+  gb[31] = 18; gb[67] = 25;
+  await kb.setGamepadButtons(2, gb);
+  const gb2 = await kb.gamepadButtons(2);
+  ok(gb2[31] === 18 && gb2[67] === 25, "gamepad buttons written across packets");
+  const go = await kb.gamepadOptions(2);
+  ok(go.join() === "4,20,85,95,165,170,255,255,9", "gamepad options default: curve and keyboard on + snappy " + go.join());
+  await kb.setGamepadOptions(2, [0, 0, 80, 90, 160, 170, 255, 255, 5]);
+  ok((await kb.gamepadOptions(2)).join() === "0,0,80,90,160,170,255,255,5", "gamepad options written");
+  await kb.duplicateProfile(3, 2);
+  ok(decodeAk((await kb.advancedKeys(3))[5]).type === AK.TAP_HOLD && (await kb.tickRate(3)) === 12 && (await kb.macros(3))[40] === 4, "duplicate profile 3 -> 4: advanced keys, tick rate, macros");
+  await kb.cmd(11, 2); await kb.cmd(11, 3);   // RESET_PROFILE: back to defaults
+  ok((await kb.advancedKeys(2)).every((b) => b[2] === AK.NONE) && (await kb.tickRate(3)) === 30, "profiles 3 and 4 reset");
 }
 py.stdin.end();

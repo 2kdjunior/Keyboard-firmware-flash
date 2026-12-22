@@ -55,11 +55,14 @@ int32_t soul_speed_feed(soul_speed_t *s, uint8_t distance, uint32_t now_us) {
   // The newest sample at least SOUL_SPEED_SPAN_US old, else the oldest kept
   uint8_t from =
       s->count < SOUL_SPEED_WINDOW ? 0 : s->head; // head now points at oldest
-  for (uint8_t j = 1; j < s->count; j++) {
-    const uint8_t i =
-        (uint8_t)((newest + SOUL_SPEED_WINDOW - j) % SOUL_SPEED_WINDOW);
+  // Back from the newest: (newest - j) round the window, one step at a time
+  // (r6: the same samples as the modulo per step, in half the instructions;
+  // this runs for every key in every frame)
+  uint32_t i = newest;
+  for (uint32_t j = 1; j < s->count; j++) {
+    i = i ? i - 1u : SOUL_SPEED_WINDOW - 1u;
     if (now_us - s->t[i] >= SOUL_SPEED_SPAN_US) {
-      from = i;
+      from = (uint8_t)i;
       break;
     }
   }
@@ -176,13 +179,17 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
   const int32_t commit = (int32_t)(k->it_speed ? k->it_speed : 1) * 16;
   const uint8_t lift = k->it_lift ? k->it_lift : 1;
   const uint8_t point = soul_intent_point(k);
-  // Back near the top: always a clean release. Half the intent point, so
-  // the key cannot chatter between the two.
-  const uint8_t floor_ = (uint8_t)(point / 2);
   // Without Rapid Trigger, a pressed key still under this is at rest: the
   // intent point, or a firm point under it (a key still over the firm point
   // would only press again)
   const uint8_t rest_under = actuation && actuation < point ? actuation : point;
+  // Back near the top: always a clean release. Half the intent point, so
+  // the key cannot chatter between the two; half the firm point when that is
+  // under the intent point (the two are separate settings): a key pressed at
+  // the firm point and let go at half the intent point pressed again at once,
+  // a resting finger typed a key 120 times a second (r6). A key not yet
+  // pressed still counts as moving fast from half the intent point.
+  const uint8_t floor_ = (uint8_t)(rest_under / 2);
   // Rapid Trigger without Continuous stops once the key rises back over the
   // point the press fired at (libhmk resets at the actuation point)
   const uint8_t fired_at = st->by_intent || !actuation ? point : actuation;
@@ -190,8 +197,21 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
   // While pressed, the reset point has the plain key's hysteresis (up to 6
   // units, at most half the point): a finger resting right on the point the
   // press fired at must not chatter between press and reset (2.10)
-  const bool reset_down =
-      reset && distance + (fired_at / 2 < 6 ? fired_at / 2 : 6) <= fired_at;
+  const uint8_t hyst = fired_at / 2 < 6 ? fired_at / 2 : 6;
+  const bool reset_down = reset && distance + hyst <= fired_at;
+  // With Rapid Trigger, back under the intent point is a let-go, held or not
+  // (see INTENT_DOWN). A firm point under the intent point (the two are
+  // separate settings): back under the point the press fired at less that
+  // hysteresis instead. Under the intent point alone let a key pressed at a
+  // lower firm point go at once, and it pressed again every rt_down of the
+  // way down: one slow press typed 4 to 9 times (r6). The same for a firm
+  // point on the intent point without Continuous, which reset there with no
+  // hysteresis and chattered on a resting finger (r6). (Lowest point mode is
+  // always Continuous, and its firm point is deeper.)
+  const uint32_t rt_under =
+      actuation && (actuation < point || (actuation == point && !continuous))
+          ? (uint32_t)fired_at + 1u - hyst
+          : point;
 
   if (st->speed.stored != st->seen) {
     st->seen = st->speed.stored;
@@ -234,7 +254,7 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       // stroke as a press it dropped, so it counts as held back)
       st->echo_held = firm_ok;
       st->held_back = firm_ok;
-      if (distance > floor_ && st->run > 0) {
+      if (distance > point / 2 && st->run > 0) {
         st->fast = true;
         st->held_back |= block;
         const bool early_ok = !block && distance >= point &&
@@ -268,7 +288,7 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       st->phase = INTENT_IDLE;
       st->pressed = false;
       soul_rebound_arm(&st->rebound, distance, now_us);
-    } else if (((rt_down && distance < point) ||
+    } else if (((rt_down && distance < rt_under) ||
                 soul_letgo(st->extremum, distance,
                           rt_down ? (uint32_t)rt_up + 1 : lift, speed,
                           rt_down ? 0 : commit,
@@ -336,10 +356,13 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       st->repress = true;
       st->still = false;
       st->down_us = now_us;
-    } else if (distance < point && speed < INTENT_STILL_SPEED &&
+    } else if (distance < rest_under && speed < INTENT_STILL_SPEED &&
                speed > -INTENT_STILL_SPEED) {
-      // Back under the intent point and still: the key is at rest, even if
-      // it rests a little lower than before. Ready for a fresh press.
+      // Back under the intent point (or a firm point under it) and still: the
+      // key is at rest, even if it rests a little lower than before. Ready
+      // for a fresh press. (Under the intent point but over a firm point
+      // under it, that fresh press came at once: a finger held still after
+      // a let-go pressed the key again every 100 ms, r6.)
       if (!st->still) {
         st->still = true;
         st->still_us = now_us;
@@ -803,13 +826,19 @@ uint8_t soul_noise_sd10(const soul_noise_t *z) {
 #define KP_PAIR_WINDOW_US 250000u
 // About 0.6 mm on a 4 mm switch
 #define KP_SHALLOW_DEFAULT 40
+// A sensor does not rest deeper than this (about 1.2 mm): a key still deeper
+// is a finger hovering after a Rapid Trigger let-go, not the rest level (r6:
+// the hover became the rest level and the finger's movement there was
+// learned as sensor wobble, so Auto optimise made the key much less
+// sensitive). A sensor resting at 50 is still learned.
+#define KP_REST_LEVEL_MAX 80
 
 void kp_init(key_print_t *kp) {
   memset(kp, 0, sizeof(*kp));
   for (uint8_t i = 0; i < SOUL_NUM_PAIRS; i++) {
     kp->pairs[i].a = kp->pairs[i].b = 255;
-    kp->pairs[i].pending = 255;
     kp->pairs[i].last_to = 255;
+    kp->pairs[i].pending = kp->pairs[i].gap_from = 255;
   }
 }
 
@@ -908,8 +937,8 @@ void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b) {
   memset(&kp->pairs[slot], 0, sizeof(kp->pairs[slot]));
   kp->pairs[slot].a = a;
   kp->pairs[slot].b = b;
-  kp->pairs[slot].pending = 255;
   kp->pairs[slot].last_to = 255;
+  kp->pairs[slot].pending = kp->pairs[slot].gap_from = 255;
 }
 
 void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us) {
@@ -980,7 +1009,8 @@ void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us) {
     // Stroke over (a key still pressed under the gate, as a shallow Intent
     // Trigger or Ultra Click press can be, ends when it lets go)
     kp_stroke_end(k, now_us);
-  } else if (now_us - k->moved_us >= KP_REST_STILL_US) {
+  } else if (now_us - k->moved_us >= KP_REST_STILL_US &&
+             k->trough <= KP_REST_LEVEL_MAX) {
     // Settled above the gate: that is where the key rests now. A press that
     // fired is a stroke all the same; a movement that never fired is not one.
     if (k->stroke_fired)
@@ -998,7 +1028,7 @@ static void kp_pair_event(key_print_t *kp, kp_pair_t *p, uint8_t key,
     if (kp->down[other]) {
       // Pressed the new direction before letting go of the old one
       p->pending = key;
-    } else if (kp->release_us[other] &&
+    } else if (p->gap_from == other &&
                now_us - kp->release_us[other] < KP_PAIR_WINDOW_US) {
       const uint32_t gap_ms = (now_us - kp->release_us[other]) / 1000u;
       p->changes++;
@@ -1006,7 +1036,12 @@ static void kp_pair_event(key_print_t *kp, kp_pair_t *p, uint8_t key,
       p->last_ms = (int16_t)gap_ms; // under the 250 ms window
       p->last_to = key;
     }
+    // A neutral interval belongs to this pair alone. Other pairs may
+    // still need the same release timestamp.
+    p->gap_from = 255;
   } else {
+    if (!kp->down[other])
+      p->gap_from = key;
     if (p->pending == other) {
       // The old direction was let go while the new one was already down
       const uint32_t both_ms = (now_us - kp->press_us[other]) / 1000u;
@@ -1609,4 +1644,39 @@ bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
     return lp_stroke_end(k, l, actuation, raw, true) || changed;
   }
   return changed;
+}
+
+//--------------------------------------------------------------------+
+// 2.25: actuation and Rapid Trigger from the keyboard alone
+//--------------------------------------------------------------------+
+
+static uint8_t ob_shift(uint8_t v, int32_t d, uint8_t lo, uint8_t hi) {
+  const int32_t n = (int32_t)v + d;
+  if (d > 0 && n > hi)
+    return v > hi ? v : hi;
+  if (d < 0 && n < lo)
+    return v < lo ? v : lo;
+  return (uint8_t)n;
+}
+
+bool ob_move(uint8_t *point, uint8_t *rt_down, uint8_t *rt_up, int32_t ap,
+             int32_t rt) {
+  const uint8_t p = *point, d = *rt_down, u = *rt_up;
+  *point = ob_shift(p, ap, OB_AP_MIN, OB_AP_MAX);
+  if (d) {
+    *rt_down = ob_shift(d, rt, OB_RT_MIN, OB_RT_MAX);
+    if (u)
+      *rt_up = ob_shift(u, rt, OB_RT_MIN, OB_RT_MAX);
+  }
+  return *point != p || *rt_down != d || *rt_up != u;
+}
+
+int8_t ob_add(int8_t steps, int32_t d) {
+  return (int8_t)CLAMP((int32_t)steps + d, -OB_STEPS_MAX, OB_STEPS_MAX);
+}
+
+uint8_t ob_readout(uint8_t units, uint32_t um) {
+  const uint32_t v =
+      ((uint32_t)units * SOUL_TRAVEL_UM + 255 * um / 2) / (255 * um);
+  return (uint8_t)(v > 99 ? 99 : v);
 }

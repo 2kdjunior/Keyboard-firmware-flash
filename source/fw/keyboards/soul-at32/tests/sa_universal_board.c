@@ -52,11 +52,16 @@ uint8_t ub_page[SA_PAGE_SIZE], ub_wire_page[SA_PAGE_SIZE];
 int ub_commits, ub_polls, ub_leaves = -1;
 void (*ub_poll_hook)(void);
 
+static uint32_t ub_pin_epoch;
+uint32_t sa_hw_pin_epoch(void) { return ub_pin_epoch; }
+uint32_t sa_hw_cycles(void) { return now_us; }
 void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
+  ub_pin_epoch++;
   fk_pin_mode(pin, mode);
   leds_pins_changed();
 }
 void sa_hw_pin_write(uint8_t pin, bool level) {
+  ub_pin_epoch++;
   fk_pin_write(pin, level);
   leds_pins_changed();
 }

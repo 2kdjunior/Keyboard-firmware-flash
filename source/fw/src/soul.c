@@ -20,6 +20,7 @@
 #include "keycodes.h"
 #include "soul_events.h"
 #include "soul_usb.h"
+#include "usb_poll.h"
 
 #include <string.h>
 
@@ -66,8 +67,11 @@ __attribute__((weak)) bool soul_usb_high_speed(void) { return false; }
 //--------------------------------------------------------------------+
 // STATS (0xB3, 2.10): how fast the main loop goes and how long key reports
 // wait, counted over 1 s windows. A few adds per pass; the times come from
-// the microsecond clock. The host wait is taken when the main loop sees the
-// host took the report (TinyUSB's callback), so it reads up to one pass long.
+// the microsecond clock. The host wait runs from just before the report goes
+// into the endpoint to the USB interrupt that says the host took it
+// (SOUL_STATS_KB_IRQ boards, r6), else to when the main loop sees it
+// (TinyUSB's callback), up to one pass late: on Soul AT32 a pass is a whole
+// scan, so every wait read as the scan time and every report as missed.
 //--------------------------------------------------------------------+
 
 #if SOUL_STATS
@@ -86,7 +90,12 @@ static struct {
 // A key changed in this pass (when its column was read); the change the
 // waiting report carries; when the report went into the endpoint
 static bool st_seen, st_pend, st_loaded;
-static uint32_t st_seen_us, st_pend_us, st_load_us;
+static uint32_t st_seen_us, st_pend_us;
+// Cycle counter when the report went in / when the USB interrupt saw the
+// host take it (valid while st_irq_taken)
+static uint32_t st_load_cyc;
+static volatile uint32_t st_irq_cyc;
+static volatile bool st_irq_taken;
 
 static uint16_t st_avg(uint32_t sum, uint32_t n) {
   if (!n)
@@ -136,28 +145,54 @@ void soul_stats_kb_waiting(void) {
 // Samples over 65 ms (a suspend, a stalled bus) are counted as 65 ms
 static uint32_t st_cap(uint32_t us) { return us > 0xFFFF ? 0xFFFF : us; }
 
+uint8_t soul_usb_poll_khz(void) {
+  const bool hs = soul_usb_high_speed();
+#if defined(BOARD_USB_HS)
+  // The saved rate on a high-speed link (usb_descriptors.c)
+  return usb_poll_khz(hs, eeconfig->options.high_polling_rate_enabled,
+                      eeconfig->options.poll_slower);
+#else
+  // bInterval 1 at either speed (the MAD68's high-speed PHY: 8000 Hz)
+  return hs ? 8 : 1;
+#endif
+}
+
+void soul_stats_kb_arm(void) {
+  // Before the endpoint has it: its interrupt can come before
+  // soul_stats_kb_loaded runs
+  st_irq_taken = false;
+  st_load_cyc = board_cycle_count();
+}
+
+void soul_stats_kb_taken_irq(void) {
+  if (!st_irq_taken) {
+    st_irq_cyc = board_cycle_count();
+    st_irq_taken = true;
+  }
+}
+
 void soul_stats_kb_loaded(void) {
-  const uint32_t now = soul_now_us();
   if (st_pend) {
     st_pend = false;
-    st_now.s2r_sum += st_cap(now - st_pend_us);
+    st_now.s2r_sum += st_cap(soul_now_us() - st_pend_us);
     st_now.s2r_n++;
   }
   st_loaded = true;
-  st_load_us = now;
 }
 
 void soul_stats_kb_taken(void) {
   if (!st_loaded)
     return;
   st_loaded = false;
-  const uint32_t wait = st_cap(soul_now_us() - st_load_us);
+  const uint32_t taken = st_irq_taken ? st_irq_cyc : board_cycle_count();
+  const uint32_t wait = st_cap((taken - st_load_cyc) / (F_CPU / 1000000));
   st_now.wait_sum += wait;
   st_now.wait_n++;
   if (wait > st_now.wait_max)
     st_now.wait_max = wait;
-  // Waited past 1.5 poll intervals: the host skipped a poll
-  const uint32_t poll_us = soul_usb_high_speed() ? 125 : 1000;
+  // Waited past 1.5 poll intervals: the host skipped a poll (the rate in
+  // effect: r6, a high-speed link was taken for 8000 Hz at any rate)
+  const uint32_t poll_us = 1000u / soul_usb_poll_khz();
   if (wait > poll_us * 3 / 2)
     st_now.missed++;
 }
@@ -716,6 +751,13 @@ static void soul_profile_changing(uint8_t profile) {
     hid_send_reports();
 }
 
+#if SOUL_ECHO_ON || SOUL_EVENTS
+// One bit per profile: give `to` the value in `bit`
+static uint8_t soul_bit_set(uint8_t v, uint8_t to, uint8_t bit) {
+  return (uint8_t)((v & ~(1u << to)) | (uint32_t)bit << to);
+}
+#endif
+
 bool soul_profile_copy(uint8_t from, uint8_t to) {
   if (from >= NUM_PROFILES || to >= NUM_PROFILES)
     return false;
@@ -732,6 +774,18 @@ bool soul_profile_copy(uint8_t from, uint8_t to) {
                    sizeof(soul_settings->multi[from]));
   ok &= SOUL_WRITE(shadow[to], &soul_settings->shadow[from], 1);
   ok &= SOUL_WRITE(learn[to], &soul_settings->learn[from], 1);
+  // Echo Guard off and the depth floor: a bit per profile each (2.11; r6:
+  // copied too)
+#if SOUL_ECHO_ON
+  const uint8_t echo = soul_bit_set(soul_settings->echo_off, to,
+                                    soul_settings->echo_off >> from & 1u);
+  ok &= SOUL_WRITE(echo_off, &echo, 1);
+#endif
+#if SOUL_EVENTS
+  const uint8_t floor = soul_bit_set(soul_settings->floor_on, to,
+                                     soul_settings->floor_on >> from & 1u);
+  ok &= SOUL_WRITE(floor_on, &floor, 1);
+#endif
 #if SOUL_TOURN_PROFILES
   // Tournament mode in that profile (2.10)
   const uint8_t tp = (uint8_t)((soul_settings->tourn_profiles & ~(1u << to)) |
@@ -759,6 +813,15 @@ bool soul_profile_reset(uint8_t profile) {
   const uint8_t on = 1;
   ok &= SOUL_WRITE(shadow[profile], &on, 1);
   ok &= SOUL_WRITE(learn[profile], &off, 1);
+  // Echo Guard on, the depth floor off (r6: kept as they were)
+#if SOUL_ECHO_ON
+  const uint8_t echo = soul_bit_set(soul_settings->echo_off, profile, 0);
+  ok &= SOUL_WRITE(echo_off, &echo, 1);
+#endif
+#if SOUL_EVENTS
+  const uint8_t floor = soul_bit_set(soul_settings->floor_on, profile, 0);
+  ok &= SOUL_WRITE(floor_on, &floor, 1);
+#endif
 #if SOUL_TOURN_PROFILES
   const uint8_t tp = (uint8_t)(soul_settings->tourn_profiles & ~(1u << profile));
   ok &= SOUL_WRITE(tourn_profiles, &tp, 1);
@@ -1407,6 +1470,11 @@ static bool soul_any_key_down(void) {
   return false;
 }
 
+// The user picked a profile on the keyboard: that is newer than any switch
+// the program left waiting (r6: the waiting switch came after it and undid
+// it)
+void soul_profile_cancel_pending(void) { soul_pending_profile = 255; }
+
 static bool soul_pending_task(void) {
   if (soul_pending_profile == 255 ||
       (soul_any_key_down() &&
@@ -1696,8 +1764,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // still refused on a build without it); 4 = 2.11 or newer (Echo Guard
     // 0xB8, refused on a build without it: see [27]); 5 = 2.12 or newer
     // (counter-strafe fields in PAIRS, Auto optimise that keeps the Intent
-    // speed at the default or stricter)
-    out[24] = 5;
+    // speed at the default or stricter); 6 = 2.13 or newer (the actuation and
+    // Rapid Trigger keys, 0xB5 answer byte [7]; STATS bytes [22] and [23])
+    out[24] = 6;
 #if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_UNIVERSAL)
     // [25] a fixed board behind a maker's updater: which one
     // (include/soul_vendor.h: 3 = NuPhy); LEAVE 0xD7 takes it back there.
@@ -1776,6 +1845,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #if defined(ANALOG_HAS_HEALTH)
     put16(&out[20], (uint16_t)M_MIN(analog_fault_count(), 0xFFFFu));
 #endif
+    // [22] the polling rate in effect, in thousands of reports a second
+    // (r6; 0 before) [23] bit 0: the host wait is timed in the USB
+    // interrupt (r6; older Soul AT32 timed it a whole scan late)
+    out[22] = soul_usb_poll_khz();
+    out[23] = SOUL_STATS_KB_IRQ ? 1 : 0;
     return true;
   }
 #endif

@@ -234,6 +234,19 @@ typedef enum {
   // Soul 2.10: the last key that should have fired and did not (held back
   // or dropped) goes one step looser: the opposite of SP_MISCLICK
   SP_MISSED = 0xE1,
+  // Soul 2.25, actuation and Rapid Trigger from the keyboard alone
+  // (src/soul_live.c): each press moves every key of this profile one step,
+  // each key keeping its own difference. Deeper / Higher: the actuation
+  // point about 0.1 mm later / sooner. Less / More: the Rapid Trigger press
+  // and let-go distances about 0.05 mm wider (less sensitive) / finer (more
+  // sensitive), only on keys with Rapid Trigger on. Held: again every
+  // 0.1 s. The number row shows the W key's value; saved 2 s after the last
+  // press once no key is down. Refused in Tournament mode and while live
+  // learning is locked. Not in a SOUL_LEAN build.
+  SP_ACTUATION_DEEPER = 0xE2,
+  SP_ACTUATION_HIGHER = 0xE3,
+  SP_RAPID_TRIGGER_LESS = 0xE4,
+  SP_RAPID_TRIGGER_MORE = 0xE5,
 
   // This fork (MAD60 HE): stock switches, each toggles an option bit
   SP_WASD_SWAP = 0xF0,

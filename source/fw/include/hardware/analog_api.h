@@ -148,6 +148,20 @@ uint16_t analog_read(uint8_t key);
 uint16_t analog_rest_hint(uint8_t key);
 #endif
 
+#if defined(ANALOG_HAS_KEY_COUNT)
+/**
+ * @brief Keys the board really has, from key 0 on
+ *
+ * A driver whose key count is only known at run time (Soul AT32: the wiring
+ * block) defines `ANALOG_HAS_KEY_COUNT`. Keys from this one up to `NUM_KEYS`
+ * are not wired: `analog_read` gives them a flat 0 for good, so they never
+ * press and the matrix leaves them out of every frame.
+ *
+ * @return Keys in use (at most `NUM_KEYS`)
+ */
+uint32_t analog_num_keys(void);
+#endif
+
 #if defined(ANALOG_HAS_FRAME_COUNT)
 /**
  * @brief Number of ADC frames finished so far
@@ -231,4 +245,18 @@ uint32_t analog_column_seq(uint32_t column);
  * @return `board_cycle_count()` when its readings went in
  */
 uint32_t analog_column_cycles(uint32_t column);
+#endif
+
+#if defined(ANALOG_HAS_COLUMN_HOOK)
+/**
+ * @brief Work on the columns read so far (src/matrix.c)
+ *
+ * A driver that reads the columns itself in `analog_task` (Soul AT32 on the
+ * MAD Light 60 HE) calls it while the next column settles, so the CPU works
+ * instead of waiting. The driver still waits out what is left of the settle
+ * time afterwards. Does nothing while the matrix calibrates.
+ *
+ * @return None
+ */
+void matrix_column_hook(void);
 #endif

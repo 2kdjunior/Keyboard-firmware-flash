@@ -17,8 +17,8 @@ import { romVendor } from "../probe/identify.mjs";
 import { parseCopyName } from "../probe/backup.mjs";
 
 const app = new URL("../", import.meta.url);
-const V1 = new Uint8Array(fs.readFileSync(new URL("firmware/Soul68HE-v2.12.bin", app)));
-const AT = new Uint8Array(fs.readFileSync(new URL("firmware/soul-at32/Soul-AT32-v1.14.0.bin", app)));
+const V1 = new Uint8Array(fs.readFileSync(new URL("firmware/Soul68HE-v2.13.bin", app)));
+const AT = new Uint8Array(fs.readFileSync(new URL("firmware/soul-at32/Soul-AT32-v1.15.0.bin", app)));
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log("FAIL", m); } else console.log("ok  ", m); };
 const rejects = async (p, re, m) => {
@@ -110,7 +110,7 @@ for (const [name, [verdict, part, soul]] of Object.entries(expect)) {
   ok(chip.mem.subarray(0, 0x20000).every((v, i) => v === stock[i]), "the MadLions bootloader and stock settings (0x08000000-0x0801FFFF) were not touched");
   ok(chip.mem.subarray(0x40000).every((v, i) => v === stock[0x40000 + i]), "nothing past Soul's sector was touched");
   const img = V1.subarray(14, V1.length - 4);
-  ok(chip.mem.subarray(0x20000, 0x20000 + img.length).every((v, i) => v === img[i]), "Soul 68 HE 2.12 image is at 0x08020000");
+  ok(chip.mem.subarray(0x20000, 0x20000 + img.length).every((v, i) => v === img[i]), "Soul 68 HE 2.13 image is at 0x08020000");
   ok(chip.log.filter((l) => l[0] === "erase").map((l) => l[1]).join() === "5", "only flash sector 5 was erased");
   ok(bad(chip.log).length === 0, "no option-byte write, no mass erase");
   ok(chip.log.some((l) => l[0] === "reset") && !chip.halted, "the chip was reset and runs");

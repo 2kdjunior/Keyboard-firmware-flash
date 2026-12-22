@@ -167,6 +167,9 @@ static uint8_t sw_validate_stage(const sw_stage_t *s, uint8_t index) {
   case SW_STAGE_COUNTER:
     if (index != 0 || s->npins != 0 || s->clock == SW_NONE ||
         s->data != SW_NONE || s->flush < s->states ||
+        // (sw_sync keeps a cost for each of `flush` phases: r6, a larger
+        // one wrote past it on the stack at every start)
+        s->flush > SW_MAX_STATES * 2 ||
         (s->reset == SW_NONE && !(s->flags & SW_SF_SYNC)))
       return SW_E_STAGE;
     return SW_OK;
@@ -636,6 +639,9 @@ uint8_t sw_sync(sw_walk_t *k) {
   if (w->nstages == 0 || w->stage[0].kind != SW_STAGE_COUNTER ||
       !(w->stage[0].flags & SW_SF_SYNC))
     return SW_OK;
+  // (a scan checked alone, as SCAN op 9 does, has not checked the keys)
+  if (w->nkeys > SW_MAX_KEYS)
+    return SW_E_KEYS;
   const sw_stage_t *s0 = &w->stage[0];
   const uint32_t period = s0->flush;
   uint32_t cost[SW_MAX_STATES * 2];

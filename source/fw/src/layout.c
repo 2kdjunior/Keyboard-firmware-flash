@@ -15,6 +15,7 @@
 
 #include "layout.h"
 #include "soul.h"
+#include "soul_events.h"
 #include "soul_live.h"
 
 #include "advanced_keys.h"
@@ -26,6 +27,7 @@
 #include "lib/bitmap.h"
 #include "matrix.h"
 #include "rgb.h"
+#include "wear_leveling.h"
 #include "xinput.h"
 
 // Layer mask. Each bit represents whether a layer is active or not.
@@ -658,8 +660,15 @@ bool layout_set_in_use(uint8_t profiles, uint8_t layers) {
   // starts fresh: profiles to their defaults, layers to transparent (in every
   // profile) without their advanced keys
   bool status = true;
-  for (uint8_t p = profiles; p < eeconfig->active_profiles; p++)
+  for (uint8_t p = profiles; p < eeconfig->active_profiles; p++) {
     status &= eeconfig_reset_profile(p);
+#if defined(SOUL_SETTINGS_OFFSET)
+    // and their Soul settings (r6: a profile taken out and added back had
+    // a default keymap but its old Tournament mode, Quick Stop, Lowest point
+    // mode and dead zones), as "Reset profile" does
+    status &= soul_profile_reset(p);
+#endif
+  }
   if (layers < eeconfig->active_layers) {
     static const advanced_key_t no_key = {0};
     uint8_t transparent[NUM_KEYS];
@@ -682,6 +691,11 @@ bool layout_set_in_use(uint8_t profiles, uint8_t layers) {
 
   const uint8_t in_use[2] = {profiles, layers};
   status &= EECONFIG_WRITE_N(active_profiles, in_use, sizeof(in_use));
+  if (eeconfig->last_non_default_profile >= profiles) {
+    // The Profile Swap key goes to a profile still in use (r6)
+    const uint8_t last = M_MIN(1, profiles - 1);
+    status &= EECONFIG_WRITE(last_non_default_profile, &last);
+  }
   if (eeconfig->current_profile >= profiles)
     status &= layout_set_profile(0);
   return status;
@@ -702,6 +716,7 @@ void layout_register(uint8_t key, uint8_t keycode) {
     break;
 
   case PROFILE_RANGE:
+    soul_profile_cancel_pending();
     layout_set_profile(PF_GET_PROFILE(keycode));
     break;
 
@@ -754,16 +769,23 @@ void layout_register(uint8_t key, uint8_t keycode) {
     break;
 
   case SP_PROFILE_SWAP:
+    soul_profile_cancel_pending();
     layout_set_profile(
         eeconfig->current_profile ? 0 : eeconfig->last_non_default_profile);
     break;
 
   case SP_PROFILE_NEXT:
+    soul_profile_cancel_pending();
     layout_set_profile((eeconfig->current_profile + 1) %
                        eeconfig->active_profiles);
     break;
 
   case SP_BOOT:
+#if !defined(SOUL_LEAN)
+    // Settings waiting in RAM for an idle clean-up go to the flash first (r6:
+    // the key dropped them; the program's update button already flushed)
+    wear_leveling_task(true);
+#endif
     board_enter_bootloader();
     break;
 
@@ -783,6 +805,9 @@ void layout_register(uint8_t key, uint8_t keycode) {
   case SP_MISCLICK:
   case SP_MISSED:
   case SP_LEARN ... SP_NOISE_CHECK:
+#if SOUL_ONBOARD
+  case SP_ACTUATION_DEEPER ... SP_RAPID_TRIGGER_MORE:
+#endif
     // The keyboard-only controls (src/soul_live.c): they send nothing, and
     // do nothing in Tournament mode
     soul_live_press(key, keycode);
@@ -850,6 +875,9 @@ void layout_unregister(uint8_t key, uint8_t keycode) {
 
 #if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE_MENU
   case SP_LEARN ... SP_NOISE_CHECK:
+#if SOUL_ONBOARD
+  case SP_ACTUATION_DEEPER ... SP_RAPID_TRIGGER_MORE:
+#endif
     soul_live_release(key, keycode);
     break;
 #endif

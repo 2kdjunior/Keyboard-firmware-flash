@@ -41,7 +41,12 @@ static int level(uint8_t p) {
 
 const model_t *model;
 
+static uint32_t pin_epoch;
+uint32_t sa_hw_pin_epoch(void) { return pin_epoch; }
+uint32_t sa_hw_cycles(void) { return now_us; }
+
 void sa_hw_pin_mode(uint8_t p, uint8_t mode) {
+  pin_epoch++;
   if (forbidden_pin(p))
     forbidden++;
   if ((mode == SA_MODE_LOW || mode == SA_MODE_HIGH) && ext[p] >= 0)
@@ -52,6 +57,7 @@ void sa_hw_pin_mode(uint8_t p, uint8_t mode) {
 }
 
 void sa_hw_pin_write(uint8_t p, bool lv) {
+  pin_epoch++;
   if (forbidden_pin(p))
     forbidden++;
   if (pin_mode[p] != SA_MODE_LOW && pin_mode[p] != SA_MODE_HIGH) {

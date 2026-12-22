@@ -18,6 +18,7 @@
 
 #include "stm32f4xx_hal.h"
 #include "tusb.h"
+#include "wear_leveling.h"
 #if defined(SOUL_BYTECH)
 // Bytech "BY" boards: the way back is the BY updater (include/soul_bytech.h)
 #include "soul_bytech.h"
@@ -281,6 +282,10 @@ void board_task(void) {
     // setting): not a failed start
     if (BOARD_FAILED_BOOTS > 0)
       BOARD_FAILED_BOOTS--;
+    // Settings waiting in RAM for an idle clean-up go to the flash first
+    // (r6: a full log while playing kept them there, and the restart lost
+    // them)
+    wear_leveling_task(true);
     NVIC_SystemReset();
   }
 #endif

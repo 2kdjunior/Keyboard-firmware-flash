@@ -139,15 +139,18 @@ class GameWatcher {
 // The page asks for it over IPC: "watch-games" (true/false) answers
 // { ok, note?, current? }; each change of the program in front is sent to the
 // window as "foreground" with the name, once it has stayed in front 1.5 s
-// (never "": nothing in front leaves the keyboard as it is)
+// (never "": nothing in front leaves the keyboard as it is). The window may
+// be hidden in the tray (tray.js): it still gets the names and switches.
+// opts.onChange(on): after each turn on or off (the tray follows it)
 function registerWatcherIpc(ipcMain, getWin, opts = {}) {
   const w = new GameWatcher(opts);
   ipcMain.handle("watch-games", (e, on) => {
-    if (!on) return w.stop();
-    return w.start((name) => {
+    const r = on ? w.start((name) => {
       const win = getWin();
       if (win && !win.isDestroyed()) win.webContents.send("foreground", name);
-    });
+    }) : w.stop();
+    try { opts.onChange?.(w.on); } catch { /* the tray is optional */ }
+    return r;
   });
   return w;
 }

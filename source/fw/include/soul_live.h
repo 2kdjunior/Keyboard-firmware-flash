@@ -26,6 +26,19 @@
 #undef SOUL_LIVE_MENU
 #define SOUL_LIVE_MENU SOUL_LIVE
 #endif
+// 2.25: the actuation and Rapid Trigger keys (SP_ACTUATION_DEEPER ..
+// SP_RAPID_TRIGGER_MORE) go with the menu keys, but not in a SOUL_LEAN build
+// (no room). A board's config.h can set SOUL_ONBOARD 0 to leave them out.
+#if !defined(SOUL_ONBOARD)
+#if SOUL_LIVE_MENU && !defined(SOUL_LEAN)
+#define SOUL_ONBOARD 1
+#else
+#define SOUL_ONBOARD 0
+#endif
+#elif !SOUL_LIVE_MENU
+#undef SOUL_ONBOARD
+#define SOUL_ONBOARD 0
+#endif
 
 // settings learn[p]: bit 0 locked, bits 4-7 trim (signed, -4..+4)
 #define SOUL_LEARN_LOCKED 0x01
@@ -108,9 +121,10 @@ static inline bool soul_live_command(const uint8_t *in, uint8_t *out) {
 #endif
 
 #if SOUL_LIVE_MENU
-// A menu key (SP_LEARN .. SP_NOISE_CHECK, SP_MISCLICK, SP_MISSED) went down
-// / up. They send nothing to the computer. In Tournament mode they do
-// nothing (the key flashes red).
+// A menu key (SP_LEARN .. SP_NOISE_CHECK, SP_MISCLICK, SP_MISSED, and with
+// SOUL_ONBOARD SP_ACTUATION_DEEPER .. SP_RAPID_TRIGGER_MORE) went down / up.
+// They send nothing to the computer. In Tournament mode they do nothing (the
+// key flashes red).
 void soul_live_press(uint8_t key, uint8_t keycode);
 void soul_live_release(uint8_t key, uint8_t keycode);
 // A new key press the menu takes ("reset this key"): true = it is not sent
