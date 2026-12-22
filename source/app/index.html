@@ -1096,7 +1096,9 @@ function label(kc) {
     "left ctrl": "Ctrl", "right ctrl": "Ctrl", "left alt": "Alt", "right alt": "Alt", "left gui": "Win", "right gui": "Win",
     "caps lock": "Caps", "tab": "Tab", "minus": "-", "equal": "=", "left bracket": "[", "right bracket": "]", "backslash": "\\",
     "semicolon": ";", "quote": "'", "comma": ",", "dot": ".", "slash": "/", "grave": "`", "page up": "PgUp", "page down": "PgDn",
-    "delete": "Del", "insert": "Ins", "up": "↑", "down": "↓", "left": "←", "right": "→", "transparent": "▽", "no": "" };
+    "delete": "Del", "insert": "Ins", "up": "↑", "down": "↓", "left": "←", "right": "→", "transparent": "▽", "no": "",
+    // 2.23: the keyboard-only actuation and Rapid Trigger keys
+    "actuation deeper": "Fire later", "actuation higher": "Fire sooner", "rapid trigger less": "RT less", "rapid trigger more": "RT more" };
   if (n in short) return short[n];
   return n.length <= 2 ? n.toUpperCase() : n[0].toUpperCase() + n.slice(1);
 }
@@ -1874,7 +1876,10 @@ $("livebtn").addEventListener("click", () => { livePaused = liveOn; toggleLive()
 
 // Keymap
 for (let l = 0; l < BOARD.numLayers; l++) $("layer").insertAdjacentHTML("beforeend", `<option value="${l}">${l === 0 ? "0 (normal)" : l === 1 ? "1 (Fn)" : l}</option>`);
-const KC_PLAIN = { 0: "None (does nothing)", 1: "Transparent (uses the layer below)" };
+const KC_PLAIN = { 0: "None (does nothing)", 1: "Transparent (uses the layer below)",
+  // 2.23 (fw/src/soul_live.c): every key of the profile one step, from the keyboard
+  0xe2: "Fire later (actuation 0.1 mm deeper)", 0xe3: "Fire sooner (actuation 0.1 mm higher)",
+  0xe4: "Rapid Trigger less sensitive (0.05 mm)", 0xe5: "Rapid Trigger more sensitive (0.05 mm)" };
 $("kc").innerHTML = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => `<option value="${v}">${KC_PLAIN[v] || n.replace(/^KC_|^SP_/, "")}</option>`).join("")
   + [1, 2, 3].map((l) => `<option value="${BOARD.moMin + l}">Hold for layer ${l} (MO(${l}))</option>`).join("");
 $("layer").addEventListener("change", async () => { if (kb) { keymap[+$("layer").value] = await kb.keymap(profile, +$("layer").value); } paintKeys(); });
@@ -2995,6 +3000,18 @@ import { createShotDrill } from "./shotdrill.mjs";
 const shotDrill = createShotDrill(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } }));
 f208.push(shotDrill);
 pageWatchers.push((name) => { if (name === "practice") shotDrill.refresh(); else if (shotDrill.running) shotDrill.stop(false); });
+// 2.23: Fn + , . ; ' change actuation and Rapid Trigger on the keyboard
+// itself: read them again when Performance is shown (unsaved edits stay)
+pageWatchers.push(async (name) => {
+  if (name !== "keys" || !kb) return;
+  try {
+    const now = await kb.actuations(profile);
+    if (JSON.stringify(now) === JSON.stringify(act)) return;
+    act = now;
+    paintKeys();
+    if (!$("savebar").classList.contains("dirty")) fillKeyPanel();
+  } catch { /* unplugged: the next connect reads it */ }
+});
 // Settings cost: what each movement-key setting costs in ms on your own presses, one safe change with Undo (settingscost.mjs)
 import { createSettingsCost } from "./settingscost.mjs";
 f208.push(createSettingsCost(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } })));
@@ -3272,6 +3289,7 @@ $("profile").addEventListener("change", async () => { profile = +$("profile").va
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
 $("pretend").addEventListener("click", () => { const q = new URLSearchParams(location.search);
   pretendKb = fakeKeyboard({ fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100 });
+  window.pretendKeyboard = pretendKb; // page tests press its keyboard-only keys (fnKey)
   start(pretendKb, true).catch((e) => status(e.message, "bad")); });
 // The pretend keyboard hears the letter keys typed in this window, so its
 // A/D and W/S switch timing (PAIRS) follows your own presses (fake.mjs typed)

@@ -7,6 +7,9 @@
  * the noise check, and the misclick / missed-it marks, all shown on the key
  * lights (static colours only, and only on a change: a busy LED line adds
  * sensor noise on some boards). See include/soul_live.h.
+ *
+ * 2.23 (SOUL_ONBOARD): the actuation point and Rapid Trigger of every key
+ * a step at a time from the Fn layer, saved once after a pause.
  */
 #include "soul_live.h"
 
@@ -16,6 +19,7 @@
 #include "hardware/hardware.h"
 #include "keycodes.h"
 #include "layout.h"
+#include "matrix.h"
 #include "wear_leveling.h"
 
 #include <string.h>
@@ -124,8 +128,8 @@ bool soul_live_command(const uint8_t *in, uint8_t *out) {
   // Read and set answer: [1] bit per profile: live learning (Lowest point
   // mode) on [2] bit per profile: locked [3] current profile [4] 1 = nothing
   // is learned now (locked or Tournament mode) [5] 1 = this build has the
-  // keyboard-only controls [6] profiles [7] 0, [8..] trim per profile
-  // (signed)
+  // keyboard-only controls [6] profiles [7] bit 0: this build has the
+  // actuation and Rapid Trigger keys (2.23), [8..] trim per profile (signed)
   if (in[1] == 2) {
     out[1] = soul_missed(255, &out[2]);
     return true;
@@ -150,7 +154,7 @@ bool soul_live_command(const uint8_t *in, uint8_t *out) {
   out[4] = soul_lp_frozen();
   out[5] = SOUL_LIVE_MENU ? 1 : 0;
   out[6] = NUM_PROFILES;
-  out[7] = 0;
+  out[7] = SOUL_ONBOARD ? 1 : 0;
   return true;
 }
 
@@ -189,6 +193,8 @@ enum {
   NOTE_CANCEL,
   NOTE_NO,
   NOTE_TRIM,
+  NOTE_AP, // the number row shows the actuation point (2.23)
+  NOTE_RT, // ... the Rapid Trigger distance
 };
 
 static struct {
@@ -204,6 +210,9 @@ static struct {
   int8_t fl_dir[LIVE_FLASHES];
   uint32_t fl_ms[LIVE_FLASHES];
   uint8_t fl_next;
+#if SOUL_ONBOARD
+  uint32_t rep_ms; // an actuation key held: its last step
+#endif
 } ui;
 
 void soul_live_init(void) {
@@ -233,6 +242,114 @@ static void live_reset_all(void) {
   soul_lp_dirty = false;
   soul_lp_save();
 }
+
+#if SOUL_ONBOARD
+//--------------------------------------------------------------------+
+// 2.23: actuation and Rapid Trigger from the keyboard alone
+//--------------------------------------------------------------------+
+
+#define OB_SAVE_MS 2000   // saved this long after the last press...
+#define OB_REPEAT_MS 400  // ... held this long: a step
+#define OB_EVERY_MS 100   // every this often
+
+// Steps waiting to be saved (core ob_*), for profile `profile`. They are
+// written once, OB_SAVE_MS after the last press with no key down, so a run
+// of presses is one write (2.23)
+static struct {
+  int8_t ap, rt;
+  uint8_t profile;
+  uint32_t ms;
+} ob;
+
+static inline bool ob_key(uint8_t keycode) {
+  return keycode >= SP_ACTUATION_DEEPER && keycode <= SP_RAPID_TRIGGER_MORE;
+}
+
+// The key the number row shows: W (layer 0) if it can, else the first key
+// that can (`rt`: with Rapid Trigger on). NUM_KEYS = none.
+static uint8_t ob_ref(bool rt) {
+  uint8_t ref = NUM_KEYS;
+  for (uint32_t k = 0; k < NUM_KEYS; k++) {
+    if (rt && !CURRENT_PROFILE.actuation_map[k].rt_down)
+      continue;
+    if (CURRENT_PROFILE.keymap[0][k] == KC_W)
+      return (uint8_t)k;
+    if (ref == NUM_KEYS)
+      ref = (uint8_t)k;
+  }
+  return ref;
+}
+
+// A key's actuation with the steps waiting
+static bool ob_apply(actuation_t *a) {
+  return ob_move(&a->actuation_point, &a->rt_down, &a->rt_up,
+                 ob.ap * OB_AP_STEP, ob.rt * OB_RT_STEP);
+}
+
+static void ob_save(void) {
+  const uint8_t p = ob.profile;
+  // Every key or none (a power loss halfway leaves the old map)
+  const bool tx = wear_leveling_begin(2 * NUM_KEYS * sizeof(actuation_t));
+  for (uint32_t k = 0; k < NUM_KEYS; k++) {
+    actuation_t a = eeconfig->profiles[p].actuation_map[k];
+    if (ob_apply(&a))
+      EECONFIG_WRITE(profiles[p].actuation_map[k], &a);
+  }
+  if (tx)
+    wear_leveling_commit();
+  ob.ap = ob.rt = 0;
+}
+
+static void ob_step(uint8_t key, uint8_t keycode) {
+  const uint8_t p = eeconfig->current_profile;
+  const bool rt = keycode >= SP_RAPID_TRIGGER_LESS;
+  // Refused while live learning is locked, and Rapid Trigger with no key
+  // that has it on (Tournament mode: soul_live_press)
+  if (soul_learn_locked(p) || (rt && ob_ref(true) >= NUM_KEYS)) {
+    ui.code = 0;
+    live_note(NOTE_NO, key);
+    return;
+  }
+  if ((ob.ap || ob.rt) && ob.profile != p)
+    ob_save();
+  ob.profile = p;
+  const int32_t d =
+      keycode == SP_ACTUATION_DEEPER || keycode == SP_RAPID_TRIGGER_LESS ? 1
+                                                                         : -1;
+  if (rt)
+    ob.rt = ob_add(ob.rt, d);
+  else
+    ob.ap = ob_add(ob.ap, d);
+  ob.ms = timer_read();
+  live_note(rt ? NOTE_RT : NOTE_AP, key);
+}
+
+static void ob_task(uint32_t now) {
+  if (ui.code && ob_key(ui.code)) {
+    // Held: the readout stays, and after a moment a step every 0.1 s
+    ui.note_ms = now;
+    if (now - ui.down_ms >= OB_REPEAT_MS && now - ui.rep_ms >= OB_EVERY_MS) {
+      ui.rep_ms = now;
+      ob_step(ui.key, ui.code);
+    }
+    return;
+  }
+  if (!(ob.ap || ob.rt) || now - ob.ms < OB_SAVE_MS)
+    return;
+  for (uint32_t k = 0; k < NUM_KEYS; k++)
+    if (key_matrix[k].is_pressed)
+      return;
+  ob_save();
+}
+
+// The digit 0..9 that `key` types on layer 0 (10 = none)
+static uint8_t ob_digit(uint8_t key) {
+  const uint8_t kc = CURRENT_PROFILE.keymap[0][key];
+  return kc >= KC_1 && kc <= KC_9 ? (uint8_t)(kc - KC_1 + 1)
+         : kc == KC_0             ? 0
+                                  : 10;
+}
+#endif
 
 void soul_live_press(uint8_t key, uint8_t keycode) {
   const uint8_t p = eeconfig->current_profile;
@@ -264,6 +381,15 @@ void soul_live_press(uint8_t key, uint8_t keycode) {
     live_note(NOTE_TRIM, key);
     break;
   }
+#if SOUL_ONBOARD
+  case SP_ACTUATION_DEEPER ... SP_RAPID_TRIGGER_MORE:
+    ui.key = key;
+    ui.code = keycode;
+    ui.down_ms = ui.rep_ms = timer_read();
+    ui.hold_done = false;
+    ob_step(key, keycode);
+    break;
+#endif
   case SP_LEARN_RESET:
     if (ui.pick) {
       // Pressed again while waiting for a key: cancel
@@ -312,6 +438,9 @@ void soul_live_release(uint8_t key, uint8_t keycode) {
 void soul_live_task(void) {
   live_plain_refresh();
   const uint32_t now = timer_read();
+#if SOUL_ONBOARD
+  ob_task(now);
+#endif
   if (eeconfig->current_profile != ui.profile) {
     ui.profile = eeconfig->current_profile;
     ui.profile_ms = now;
@@ -435,6 +564,27 @@ bool soul_live_paint(uint8_t key, uint8_t rgb[3]) {
   if (ui.note && now - ui.note_ms < LIVE_NOTE_MS) {
     if (ui.note == NOTE_RESET_ALL)
       return live_rgb(rgb, 0, 160, 0); // every key forgot: whole board green
+#if SOUL_ONBOARD
+    if (ui.note == NOTE_AP || ui.note == NOTE_RT) {
+      // The W key's value as it is now (steps waiting included) on the
+      // number row, two digits: actuation 1.8 mm = 1 white, 8 blue; Rapid
+      // Trigger 0.15 mm = 1 white, 5 blue; one key both = purple
+      const uint8_t dg = ob_digit(key);
+      if (dg < 10) {
+        const bool rt = ui.note == NOTE_RT;
+        actuation_t a = CURRENT_PROFILE.actuation_map[ob_ref(rt) % NUM_KEYS];
+        ob_apply(&a);
+        const uint8_t v = rt ? ob_readout(a.rt_down, 10)
+                             : ob_readout(a.actuation_point, 100);
+        const bool hi = dg == v / 10, lo = dg == v % 10;
+        return hi && lo ? live_rgb(rgb, 120, 0, 200)
+               : hi     ? live_rgb(rgb, 140, 140, 140)
+               : lo     ? live_rgb(rgb, 0, 60, 220)
+                        : live_rgb(rgb, 0, 0, 0);
+      }
+      return false; // the rest (this key too) as they are
+    }
+#endif
     if (ui.note == NOTE_TRIM) {
       // Digits 1..9 show the trim: 5 white, stricter red to the right,
       // looser green to the left

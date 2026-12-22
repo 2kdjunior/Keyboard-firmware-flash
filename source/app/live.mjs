@@ -6,7 +6,9 @@
 import { addStyle, esc } from "./ui208.mjs";
 import { openFolds } from "./guard.mjs";
 
-export const SP = { MISSED: 0xe1, TOURNAMENT: 0xf8, MISCLICK: 0xf9, LEARN: 0xfa, LEARN_RESET: 0xfb, STRICTER: 0xfc, LOOSER: 0xfd, NOISE_CHECK: 0xfe };
+export const SP = { MISSED: 0xe1, TOURNAMENT: 0xf8, MISCLICK: 0xf9, LEARN: 0xfa, LEARN_RESET: 0xfb, STRICTER: 0xfc, LOOSER: 0xfd, NOISE_CHECK: 0xfe,
+  // 2.23: actuation and Rapid Trigger from the keyboard (fw/src/soul_live.c)
+  DEEPER: 0xe2, HIGHER: 0xe3, RT_LESS: 0xe4, RT_MORE: 0xe5 };
 const KC_TRNS = 1;
 export const TRIM_MAX = 4;
 
@@ -19,8 +21,14 @@ export const CONTROLS = [
   [SP.MISSED, "Missed it", "A press you meant didn't fire: that key gets looser at once and flashes green."],
   [SP.LEARN_RESET, "Reset a key", "Tap, then press the key that should start learning again (that press is not sent; Esc cancels). Hold for 3 seconds: every key starts again."],
   [SP.NOISE_CHECK, "Noise check", "While you hold it, every key shows how still its sensor is: green still, yellow and orange some noise, red noisy."],
+  [SP.HIGHER, "Fire sooner", "Every key in this profile fires about 0.1 mm higher. Hold it to keep going. Each key keeps its own difference."],
+  [SP.DEEPER, "Fire later", "Every key in this profile fires about 0.1 mm deeper. While you press, the number row shows W's point: white the millimetres, blue the tenths (1.8 mm: 1 white, 8 blue)."],
+  [SP.RT_MORE, "Rapid Trigger more", "Keys with Rapid Trigger on react to about 0.05 mm less movement. The number row shows W's distance: white the tenths, blue the hundredths."],
+  [SP.RT_LESS, "Rapid Trigger less", "Keys with Rapid Trigger on need about 0.05 mm more movement to press again or let go."],
   [SP.TOURNAMENT, "Tournament mode", "Nothing is learned and the keys above are refused until you turn it off, so nothing changes in a match."],
 ];
+// The actuation and Rapid Trigger keys: only on firmware that has them
+export const ONBOARD = new Set([SP.HIGHER, SP.DEEPER, SP.RT_MORE, SP.RT_LESS]);
 const IS_CONTROL = new Set(CONTROLS.map(([c]) => c));
 
 export const trimWords = (t) => t === 0 ? "Normal" : `${Math.abs(t)} step${Math.abs(t) > 1 ? "s" : ""} ${t > 0 ? "stricter" : "looser"}`;
@@ -28,11 +36,12 @@ export const trimWords = (t) => t === 0 ? "Normal" : `${Math.abs(t)} step${Math.
 // Which default Fn keys to add: the board's own Fn layer (keyboard.json),
 // only where that key is still empty (transparent) and the control is not on
 // the keymap yet. Returns { offset, codes, old, added: [key], taken: [key] }.
-export function planFnControls(defaultFn, layers) {
+// onboard false: firmware without the actuation keys (they are left out).
+export function planFnControls(defaultFn, layers, onboard = true) {
   const fn = layers[1] || [];
   const added = [], taken = [];
   defaultFn.forEach((code, k) => {
-    if (!IS_CONTROL.has(code) || layers.some((l) => l && l.includes(code))) return;
+    if (!IS_CONTROL.has(code) || (!onboard && ONBOARD.has(code)) || layers.some((l) => l && l.includes(code))) return;
     if (fn[k] === KC_TRNS) added.push(k); else taken.push(k);
   });
   if (!added.length) return { offset: 0, codes: [], old: [], added, taken };
@@ -92,11 +101,11 @@ export function createLive(ctx) {
     }
     const p = ctx.profile, on = !!(st.on >> p & 1), locked = !!(st.locked >> p & 1), trim = st.trim[p] ?? 0;
     const layers = await readLayers().catch(() => []);
-    const rows = CONTROLS.map(([code, name, what]) => {
+    const rows = CONTROLS.filter(([code]) => st.onboard || !ONBOARD.has(code)).map(([code, name, what]) => {
       const w = layers.length ? where(layers, code) : null;
       return `<li><span>${w || "not on your keymap"}</span> <span><b>${name}</b>: ${what}</span></li>`;
     }).join("");
-    const plan = layers.length ? planFnControls(ctx.BOARD.defaultKeymap[1] || [], layers) : null;
+    const plan = layers.length ? planFnControls(ctx.BOARD.defaultKeymap[1] || [], layers, st.onboard) : null;
     const showUndo = undo && undo.kb === ctx.kb && undo.profile === p;
     const addable = st.menu && plan && plan.added.length;
     const said = ctx.tournament ? "Tournament mode is on: nothing is learned until you turn it off."
@@ -115,7 +124,8 @@ export function createLive(ctx) {
         ${st.menu ? `<ul class="lv-cheat">${rows}</ul>` : `<p class="note">This keyboard's firmware has no room for the keyboard-only keys. Use the switches above.</p>`}</details>
       <details class="tuck" data-fold="how"><summary>How it works</summary>
         <p class="note">Lowest point mode learns each key while you play. Change how it learns here, or from the keyboard with this program closed. The key lights show what changed.</p>
-        <p class="note">Looser and Stricter move every key in this profile together, on top of what each key learned, and the keyboard keeps learning under it. While it is locked, every key keeps what it learned and nothing changes while you play.</p></details></div>`;
+        <p class="note">Looser and Stricter move every key in this profile together, on top of what each key learned, and the keyboard keeps learning under it. While it is locked, every key keeps what it learned and nothing changes while you play.</p>
+        ${st.onboard ? `<p class="note">Fire sooner, Fire later and the Rapid Trigger keys change the actuation point and Rapid Trigger of every key in this profile, as the Performance page does. The keyboard saves them 2 seconds after your last press, once no key is down; this program shows them the next time you open Performance. In Lowest point mode or with Intent Trigger, the actuation point is where a slow press fires. They are refused (the key flashes red) in Tournament mode and while learning is locked.</p>` : ""}</details></div>`;
     box.querySelectorAll("details[data-fold]").forEach((d) => { d.open = open.has(d.dataset.fold); });
 
     $("lvlock").addEventListener("change", async (e) => {

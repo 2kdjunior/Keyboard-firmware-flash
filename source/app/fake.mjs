@@ -29,6 +29,9 @@ export function fakeKeyboard(opts = {}) {
   // Counter-strafe practice: PAIRS also tells the last switch per pair
   // (opts.fw "2.11" = a 2.11 build from before it)
   const strafe = v211 && opts.fw !== "2.11";
+  // 2.23: the actuation and Rapid Trigger keys (0xB5 byte 7 bit 0; opts.fw
+  // "2.12" = a build from before them)
+  const onboard = strafe && opts.fw !== "2.12";
   const blk = opts.block ? parseBlock(opts.block) : null;
   const a32 = opts.at32 || null;
   const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
@@ -468,7 +471,7 @@ export function fakeKeyboard(opts = {}) {
         }
         let locked = 0;
         st.learn.forEach((v, p) => { if (v & 1) locked |= 1 << p; r[8 + p] = ((v << 24) >> 28) & 255; });
-        r.set([st.lowest, locked, st.profile, (locked >> st.profile & 1) | (st.tournament & 1), 1, P, 0], 1);
+        r.set([st.lowest, locked, st.profile, (locked >> st.profile & 1) | (st.tournament & 1), 1, P, onboard ? 1 : 0], 1);
         break;
       }
       case CMD.NEIGHBOUR:
@@ -574,6 +577,16 @@ export function fakeKeyboard(opts = {}) {
     return r;
   };
   transport.typed = typed;
+  // 2.23: a keyboard-only actuation / Rapid Trigger key pressed on the
+  // pretend keyboard (as fw/src/soul_live.c, saved at once): 0xE2 deeper,
+  // 0xE3 higher, 0xE4 RT less sensitive, 0xE5 more. false = refused.
+  transport.fnKey = (kc) => {
+    if (!onboard || st.tournament & 1 || st.learn[st.profile] & 1 || kc < 0xe2 || kc > 0xe5) return false;
+    const ap = kc === 0xe2 ? 6 : kc === 0xe3 ? -6 : 0, rt = kc === 0xe4 ? 3 : kc === 0xe5 ? -3 : 0;
+    const sh = (v, d, lo, hi) => { const n = v + d; return d > 0 && n > hi ? Math.max(v, hi) : d < 0 && n < lo ? Math.min(v, lo) : n; };
+    st.act[st.profile] = st.act[st.profile].map(([p, d, u, c]) => [sh(p, ap, 4, 250), d ? sh(d, rt, 1, 60) : 0, d && u ? sh(u, rt, 1, 60) : u, c]);
+    return true;
+  };
   transport.hand = { hold: (k) => { hand.add(k); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
   return transport;
 }

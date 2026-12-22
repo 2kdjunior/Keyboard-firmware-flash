@@ -48,7 +48,8 @@ export const toUnits = (mm, travelUm) =>
 function learnReply(r) {
   const n = Math.min(r[6], 8), trim = [];
   for (let p = 0; p < n; p++) trim.push((r[8 + p] << 24) >> 24);
-  return { on: r[1], locked: r[2], current: r[3], frozen: !!r[4], menu: !!r[5], profiles: n, trim };
+  // onboard (2.23): this build has the actuation and Rapid Trigger keys
+  return { on: r[1], locked: r[2], current: r[3], frozen: !!r[4], menu: !!r[5], profiles: n, trim, onboard: !!(r[7] & 1) };
 }
 
 // 0xB8 reply (2.11)

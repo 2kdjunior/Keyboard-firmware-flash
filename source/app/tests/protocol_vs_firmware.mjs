@@ -150,6 +150,8 @@ else {
   // 2.10: live learning (0xB5)
   const ln = await kb.learn();
   ok(ln.locked === 0 && ln.profiles === 4 && ln.menu && !ln.frozen && ln.trim.every((t) => t === 0), "learn: nothing locked, no trim, keyboard-only controls (0xB5) " + JSON.stringify(ln));
+  // 2.23: byte 7 bit 0, the actuation and Rapid Trigger keys (the MAD68 build has them)
+  ok(ln.onboard === true, "learn: this build has the actuation and Rapid Trigger keys (0xB5 byte 7)");
   const l2 = await kb.setLearn(1, true, -3);
   ok(l2.locked === 2 && l2.trim[1] === -3 && l2.trim[0] === 0, "learn: profile 2 locked, 3 steps looser");
   let badTrim = false; try { await kb.setLearn(1, false, 5); } catch { badTrim = true; }

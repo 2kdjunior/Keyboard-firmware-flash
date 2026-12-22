@@ -1613,3 +1613,38 @@ bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
   }
   return changed;
 }
+
+//--------------------------------------------------------------------+
+// 2.23: actuation and Rapid Trigger from the keyboard alone
+//--------------------------------------------------------------------+
+
+static uint8_t ob_shift(uint8_t v, int32_t d, uint8_t lo, uint8_t hi) {
+  const int32_t n = (int32_t)v + d;
+  if (d > 0 && n > hi)
+    return v > hi ? v : hi;
+  if (d < 0 && n < lo)
+    return v < lo ? v : lo;
+  return (uint8_t)n;
+}
+
+bool ob_move(uint8_t *point, uint8_t *rt_down, uint8_t *rt_up, int32_t ap,
+             int32_t rt) {
+  const uint8_t p = *point, d = *rt_down, u = *rt_up;
+  *point = ob_shift(p, ap, OB_AP_MIN, OB_AP_MAX);
+  if (d) {
+    *rt_down = ob_shift(d, rt, OB_RT_MIN, OB_RT_MAX);
+    if (u)
+      *rt_up = ob_shift(u, rt, OB_RT_MIN, OB_RT_MAX);
+  }
+  return *point != p || *rt_down != d || *rt_up != u;
+}
+
+int8_t ob_add(int8_t steps, int32_t d) {
+  return (int8_t)CLAMP((int32_t)steps + d, -OB_STEPS_MAX, OB_STEPS_MAX);
+}
+
+uint8_t ob_readout(uint8_t units, uint32_t um) {
+  const uint32_t v =
+      ((uint32_t)units * SOUL_TRAVEL_UM + 255 * um / 2) / (255 * um);
+  return (uint8_t)(v > 99 ? 99 : v);
+}

@@ -3513,6 +3513,69 @@ static void test_2178_repress_not_intent_fire(void) {
         sizeof(intent_state_t));
 }
 
+// 2.23: the keyboard-only actuation and Rapid Trigger keys (ob_*)
+static void test_223_onboard(void) {
+  // Steps: about 0.1 mm and 0.05 mm on the 4 mm default travel
+  CHECK(OB_AP_STEP == 6 && OB_RT_STEP == 3, "steps %d %d", OB_AP_STEP,
+        OB_RT_STEP);
+  // Every value moves by the same amount, so the keys keep their differences
+  uint8_t p = 116, d = 11, u = 20;
+  CHECK(ob_move(&p, &d, &u, 3 * OB_AP_STEP, 0) && p == 134 && d == 11 &&
+            u == 20,
+        "3 steps deeper: %u %u %u", p, d, u);
+  CHECK(ob_move(&p, &d, &u, 0, -2 * OB_RT_STEP) && p == 134 && d == 5 &&
+            u == 14,
+        "RT 2 steps finer, both distances: %u %u %u", p, d, u);
+  // Limits: never past the program's ranges
+  p = 245, d = 58, u = 0;
+  CHECK(ob_move(&p, &d, &u, OB_AP_STEP, OB_RT_STEP) && p == OB_AP_MAX &&
+            d == OB_RT_MAX && u == 0,
+        "deeper at the end stops at 250 / 60, rt_up 0 stays 0: %u %u %u", p,
+        d, u);
+  CHECK(!ob_move(&p, &d, &u, OB_AP_STEP, OB_RT_STEP), "at the end: no change");
+  p = 7, d = 2, u = 1;
+  CHECK(ob_move(&p, &d, &u, -OB_AP_STEP, -OB_RT_STEP) && p == OB_AP_MIN &&
+            d == OB_RT_MIN && u == OB_RT_MIN,
+        "higher at the top stops at 4 / 1: %u %u %u", p, d, u);
+  CHECK(!ob_move(&p, &d, &u, -40 * OB_AP_STEP, -40 * OB_RT_STEP),
+        "at the top: no change");
+  // Rapid Trigger off stays off, whatever the RT steps
+  p = 100, d = 0, u = 0;
+  CHECK(!ob_move(&p, &d, &u, 0, 5 * OB_RT_STEP) && d == 0 && u == 0,
+        "RT off untouched");
+  CHECK(ob_move(&p, &d, &u, -OB_AP_STEP, 5 * OB_RT_STEP) && p == 94 && d == 0,
+        "RT off: only the actuation point moves");
+  // A value already past a range (another program) is not pulled back the
+  // other way, and moves toward the range when asked
+  p = 252, d = 80, u = 70;
+  CHECK(!ob_move(&p, &d, &u, OB_AP_STEP, OB_RT_STEP) && p == 252 && d == 80,
+        "past the range: deeper leaves it");
+  CHECK(ob_move(&p, &d, &u, -OB_AP_STEP, -OB_RT_STEP) && p == 246 && d == 77 &&
+            u == 67,
+        "past the range: higher / finer moves it in: %u %u %u", p, d, u);
+  // Steps waiting add up, at most OB_STEPS_MAX either way
+  int8_t s = 0;
+  for (int i = 0; i < 100; i++)
+    s = ob_add(s, 1);
+  CHECK(s == OB_STEPS_MAX, "steps up to %d", s);
+  s = ob_add(s, -1);
+  CHECK(s == OB_STEPS_MAX - 1, "one back");
+  for (int i = 0; i < 100; i++)
+    s = ob_add(s, -1);
+  CHECK(s == -OB_STEPS_MAX, "steps down to %d", s);
+  // OB_STEPS_MAX steps cover the whole range either way
+  CHECK(OB_STEPS_MAX * OB_AP_STEP >= OB_AP_MAX - OB_AP_MIN &&
+            OB_STEPS_MAX * OB_RT_STEP >= OB_RT_MAX - OB_RT_MIN,
+        "the step count covers the ranges");
+  // Readout: 116 units = 1.82 mm -> 18 tenths; RT 11 = 0.17 mm -> 17
+  // hundredths; never past 99
+  CHECK(ob_readout(116, 100) == 18 && ob_readout(11, 10) == 17 &&
+            ob_readout(0, 10) == 0 && ob_readout(250, 100) == 39 &&
+            ob_readout(255, 10) == 99,
+        "readout %u %u %u", ob_readout(116, 100), ob_readout(11, 10),
+        ob_readout(250, 100));
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -3585,6 +3648,7 @@ int main(void) {
   test_211_trial();
   test_2178_slow_letgo_releases();
   test_2178_repress_not_intent_fire();
+  test_223_onboard();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }
