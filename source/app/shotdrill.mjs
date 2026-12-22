@@ -1,4 +1,4 @@
-// Stop-and-Shoot practice (Key Print page, next to counter-strafe practice).
+// Stop-and-Shoot practice (Key Print > Practice, next to counter-strafe practice).
 // Strafe with A and D, click the pad to shoot: the card works out about how
 // fast you were still moving at the click (a model of flat-ground CS2
 // movement) and says "too early", "good", "over-tapped" or "accurate, but you
@@ -162,7 +162,7 @@ export function createShotDrill(ctx) {
   const { $ } = ctx;
   const box = $("shotbox");
   const tracker = strafeTracker();
-  let running = false, gun = GUNS[0], model = shotModel(gun.max), shots = [], note = "";
+  let running = false, gun = GUNS[0], model = shotModel(gun.max), shots = [], began = false, note = "";
   let kbOk = false, kbOn = false, startedKp = false, timer = 0, ticks = 0, lastKb = null;
   const pct = (x) => Math.round(x * 100) + "%";
   const val = () => gun.max === 0;
@@ -245,21 +245,23 @@ export function createShotDrill(ctx) {
     const last = shots[shots.length - 1];
     const s = sessionOf(shots);
     const fast = msToAccurate(gun.max || 215, true), slow = msToAccurate(gun.max || 215, false);
-    const lastHtml = !last ? `<p class="note" id="shlast">${running ? "Hold A or D, stop, then click the pad." : "Press Start, then strafe with A and D and click the pad to shoot."}</p>`
+    const lastHtml = !last ? running ? `<p class="note" id="shlast">Hold A or D, stop, then click the pad.</p>` : ""
       : val() ? `<div class="shnow" id="shlast">${last.stopToShot} ms</div><div class="shwho" id="shwho">from letting go of ${keyOf(last.dir)} (or pressing ${keyOf(-last.dir)}) to your click</div>`
         : `<div class="shnow ${last.accurate ? "hit" : "miss"}" id="shlast">${WORDS[last.verdict]}</div>
           <div class="shwho" id="shwho">About ${pct(last.speed)} of full speed at the click${last.accurate ? `; accurate is ${pct(CS2.accurate)} or less. You waited ${last.wait} ms after becoming accurate.`
             : last.verdict === "early" ? `, still sliding ${last.dir < 0 ? "left" : "right"}. Accurate is ${pct(CS2.accurate)} or less.` : `, now moving ${last.dir < 0 ? "right" : "left"}: you held ${keyOf(-last.dir)} too long.`}
           Shot ${last.stopToShot} ms after the stop.</div>`;
     const kbHtml = last?.kb ? `<div class="shwho" id="shkb">The keyboard timed that switch: ${esc(last.kb.from)} to ${esc(last.kb.to)}, ${describeMs(last.kb.ms)}.</div>` : "";
-    box.innerHTML = `<h4>Stop-and-Shoot practice <span class="chip ${running ? "ok" : ""}" id="shchip">${running ? "on" : "stopped"}</span> <span class="chip">practice only, presses nothing</span></h4>
-      <p class="note">Strafe with A and D, stop, and click the pad below to shoot. ${val() ? "Valorant: it shows how long after your stop you clicked. For how accurate that was, use Valorant's own shooting error graph in the Range." : `It says about how fast you were still moving when you clicked: <b>too early</b> (still sliding), <b>good</b>, <b>over-tapped</b> (moving the other way), or <b>accurate, but you waited</b>.`}</p>
-      <p class="note" id="shmodel">${val() ? "Times only: Valorant's movement numbers are not reliable enough here for a speed verdict. Practice only: it presses nothing." : "A model of flat-ground CS2 movement, good to about 10 ms. Practice only: it presses nothing."}</p>
+    // Before the first start: the title, one line and the button
+    const started = running || began;
+    const open = box.querySelector("details")?.open;
+    box.innerHTML = `<h4>Stop-and-Shoot practice${started ? ` <span class="chip ${running ? "ok" : ""}" id="shchip">${running ? "on" : "stopped"}</span>` : ""}</h4>
+      <p class="note">${val() ? "Strafe, stop and click the pad: it shows how long after your stop you clicked." : "Strafe, stop and click the pad: it says if you were still moving too fast to hit."}</p>
       ${socdLine()}
       <div class="row"><button class="small ${running ? "" : "primary"}" id="sdgo">${running ? "Stop" : "Start"}</button>
-        <button class="small" id="shclear" ${shots.length ? "" : "disabled"}>Start counting again</button>
-        <label style="width:auto;display:inline-flex;gap:8px;align-items:center;font-size:13.5px">Game: <select id="shgun">${GUNS.map((g) => `<option value="${g.id}" ${g === gun ? "selected" : ""}>${g.name}${g.max ? ` (top speed ${g.max})` : ""}</option>`).join("")}</select></label></div>
-      <div class="shpad ${running ? "on" : "off"}" id="shpad">${running ? "Shoot here (left click)" : "Press Start first"}</div>
+        ${started ? `<button class="small" id="shclear" ${shots.length ? "" : "disabled"}>Start counting again</button>
+        <label style="width:auto;display:inline-flex;gap:8px;align-items:center;font-size:13.5px">Game: <select id="shgun">${GUNS.map((g) => `<option value="${g.id}" ${g === gun ? "selected" : ""}>${g.name}${g.max ? ` (top speed ${g.max})` : ""}</option>`).join("")}</select></label>` : ""}</div>
+      ${running ? `<div class="shpad on" id="shpad">Shoot here (left click)</div>` : ""}
       ${note ? `<p class="note" id="shnote">${note}</p>` : ""}
       ${lastHtml}${kbHtml}
       ${last && !val() ? curve(last) : ""}
@@ -268,15 +270,18 @@ export function createShotDrill(ctx) {
       ${tip(s) ? `<p class="note" id="shtip">${tip(s)}</p>` : ""}
       ${running && !kbOn && kbOk ? `<p class="note">The keyboard's own switch timing is off: Key Print is not recording.</p>` : ""}
       <details class="tuck"><summary>What this measures</summary>
+        <p class="note" id="shmodel">${val() ? "Practice only: it presses nothing. Times only: Valorant's movement numbers are not reliable enough here for a speed verdict. For how accurate a shot was, use Valorant's own shooting error graph in the Range."
+          : "Practice only: it presses nothing. A model of flat-ground CS2 movement, good to about 10 ms. It says about how fast you were still moving when you clicked: <b>too early</b> (still sliding), <b>good</b>, <b>over-tapped</b> (moving the other way), or <b>accurate, but you waited</b>."}</p>
         <p class="note">This window gets A, D and your click on one clock, the same keys a game would get after the keyboard's actuation, Rapid Trigger and SOCD. From them it works out your speed in flat-ground CS2, a millisecond at a time. The speed is a model, so take it as "about". From full speed, pressing the other key at once makes you accurate in about ${fast} ms; only letting go takes about ${slow} ms. "Good" means you clicked within ${WAIT_OK} ms of becoming accurate: that is our aim, not a number from the game. ${kbOk ? "While Key Print records, the keyboard also times each A/D switch itself (gap or both held), shown under the shot." : ""}</p>
         <p class="note">Free web trainers do the same thing; it is here so it sits next to the keyboard's own switch timing. It reads only: it sends nothing to a game, changes no setting and listens to nothing outside this window.</p></details>`;
+    if (open) box.querySelector("details").open = true;
     $("sdgo").addEventListener("click", () => (running ? stop(true) : start()));
-    $("shclear").addEventListener("click", () => { shots = []; note = ""; draw(); });
-    $("shgun").addEventListener("change", (e) => {
+    $("shclear")?.addEventListener("click", () => { shots = []; note = ""; began = running; draw(); });
+    $("shgun")?.addEventListener("change", (e) => {
       gun = GUNS.find((g) => g.id === e.target.value) || GUNS[0];
       model = shotModel(gun.max || 215); shots = []; note = ""; draw();
     });
-    $("shpad").addEventListener("pointerdown", onShoot);
+    $("shpad")?.addEventListener("pointerdown", onShoot);
   }
 
   function listen(on) {
@@ -294,7 +299,7 @@ export function createShotDrill(ctx) {
       } catch (err) { ctx.status(err.message, "bad"); }
     }
     model = shotModel(gun.max || 215); note = ""; lastKb = null; ticks = 0;
-    running = true;
+    running = began = true;
     listen(true);
     tracker.rebase();
     ctx.status("Stop-and-Shoot practice is on. Strafe with A and D, stop, and click the pad.", "ok");
@@ -329,7 +334,7 @@ export function createShotDrill(ctx) {
 
   async function connect() {
     await stop(false);
-    shots = []; note = ""; lastKb = null;
+    shots = []; note = ""; lastKb = null; began = false;
     kbOk = false;
     if (ctx.kb) { try { kbOk = !!(await ctx.kb.pairs()).lastChange; } catch { kbOk = false; } }
     draw();

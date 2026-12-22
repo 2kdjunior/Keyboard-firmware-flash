@@ -1,9 +1,10 @@
-// Next to Lowest point mode (Key Print page), 2.10: live learning from the
-// keyboard alone. Lowest point mode learns each key while you play; this card
-// turns it on or off, locks what it learned, makes every key in the profile
-// stricter or looser, and lists the Fn keys that do the same with the program
-// closed (fw/src/soul_live.c, command 0xB5).
+// "Tune how it learns" card under Lowest point mode (Key Print page), 2.10.
+// Lowest point mode learns each key while you play (its own switch turns that
+// on); this card makes every key in the profile stricter or looser, locks what
+// was learned, and lists the Fn keys that do the same with the program closed
+// (fw/src/soul_live.c, command 0xB5).
 import { addStyle, esc } from "./ui208.mjs";
+import { openFolds } from "./guard.mjs";
 
 export const SP = { MISSED: 0xe1, TOURNAMENT: 0xf8, MISCLICK: 0xf9, LEARN: 0xfa, LEARN_RESET: 0xfb, STRICTER: 0xfc, LOOSER: 0xfd, NOISE_CHECK: 0xfe };
 const KC_TRNS = 1;
@@ -42,10 +43,10 @@ export function planFnControls(defaultFn, layers) {
 }
 
 addStyle("f10-live", `
-  #livebox { border-top:1px solid var(--line, #2a2f3a); margin-top:12px; padding-top:12px; }
-  #livebox h4 { margin:0 0 4px; font-size:15px; }
+  #livebox h4 { display:flex; align-items:center; gap:10px; margin:0 0 4px; font-size:16px; }
   #livebox p { margin:4px 0 8px; }
-  #livebox .lv-row { display:flex; flex-wrap:wrap; gap:10px 22px; align-items:center; margin:8px 0; }
+  #livebox .lv-row { display:flex; flex-wrap:wrap; gap:12px 28px; align-items:center; margin:12px 0 4px; }
+  #livebox .lv-row > .switch { margin-left:auto; }
   #livebox .lv-trim { display:inline-flex; align-items:center; gap:8px; }
   #livebox .lv-trim b { min-width:118px; text-align:center; font-variant-numeric:tabular-nums; }
   #livebox kbd { border:1px solid var(--line, #2a2f3a); border-bottom-width:2px; border-radius:4px; padding:0 5px; font:inherit; font-size:12px; color:var(--text, #e8eaf0); }
@@ -85,8 +86,8 @@ export function createLive(ctx) {
     if (!ctx.kb || !ctx.v208) { box.innerHTML = ""; return; }
     let st;
     try { st = await ctx.kb.learn(); } catch {
-      box.innerHTML = `<h4>Live learning from the keyboard</h4><p class="note">Lock what Lowest point mode learned, make every key stricter or looser, and do it all from the keyboard with this program closed.</p>
-        <p class="note f8-old">This needs Soul firmware 2.10. Install it from the Home page; your settings stay.</p>`;
+      box.innerHTML = `<div class="auto"><h4>Tune how it learns</h4><p class="note">Lock what Lowest point mode learned, make every key stricter or looser, and do it all from the keyboard with this program closed.</p>
+        <p class="note f8-old">This needs Soul firmware 2.10. Install it from the Home page; your settings stay.</p></div>`;
       return;
     }
     const p = ctx.profile, on = !!(st.on >> p & 1), locked = !!(st.locked >> p & 1), trim = st.trim[p] ?? 0;
@@ -97,28 +98,26 @@ export function createLive(ctx) {
     }).join("");
     const plan = layers.length ? planFnControls(ctx.BOARD.defaultKeymap[1] || [], layers) : null;
     const showUndo = undo && undo.kb === ctx.kb && undo.profile === p;
-    box.innerHTML = `<h4>Live learning from the keyboard <span class="chip ${st.frozen ? "warn" : on ? "ok" : ""}">${st.frozen ? (ctx.tournament ? "paused: Tournament mode" : "locked") : on ? "learning" : "off"} in profile ${p + 1}</span></h4>
-      <p class="note">Lowest point mode learns each key while you play. Change how it learns here, or from the keyboard with this program closed (the keys below). The key lights show what changed.</p>
+    const addable = st.menu && plan && plan.added.length;
+    const said = ctx.tournament ? "Tournament mode is on: nothing is learned until you turn it off."
+      : locked ? "Locked: every key keeps what it learned. Looser and Stricter still work." : "Looser fires earlier. Stricter means fewer misclicks.";
+    const open = openFolds(box);
+    box.innerHTML = `<div class="auto"><h4>Tune how it learns <span class="chip ${st.frozen ? "warn" : on ? "ok" : ""}">${st.frozen ? (ctx.tournament ? "paused: Tournament mode" : "locked") : on ? "learning" : "off"} in profile ${p + 1}</span></h4>
+      <p class="note">${said}</p>
       <div class="lv-row">
-        <label class="switch"><input type="checkbox" id="lvon" ${on ? "checked" : ""}> Learning</label>
-        <label class="switch"><input type="checkbox" id="lvlock" ${locked ? "checked" : ""}> Lock what it learned</label>
         <span class="lv-trim"><button class="small" id="lvlooser" ${trim <= -TRIM_MAX ? "disabled" : ""}>Looser</button><b id="lvtrim">${trimWords(trim)}</b><button class="small" id="lvstricter" ${trim >= TRIM_MAX ? "disabled" : ""}>Stricter</button></span>
-        <button class="small danger" id="lvreset">Forget what it learned</button>
+        <label class="switch">Lock what it learned<input type="checkbox" id="lvlock" ${locked ? "checked" : ""}></label>
       </div>
-      <p class="note">${locked ? "Locked: every key keeps what it learned and nothing changes while you play. Looser and Stricter still work." : "Looser and Stricter move every key in this profile together, on top of what each key learned. The keyboard keeps learning under it."}${ctx.tournament ? " Tournament mode is on: nothing is learned until you turn it off." : ""}</p>
-      <h4>Works with Soul HE closed</h4>
-      ${st.menu ? `<ul class="lv-cheat">${rows}</ul>` : `<p class="note">This keyboard's firmware has no room for the keyboard-only keys. Use the switches above.</p>`}
-      ${st.menu && plan && plan.added.length ? `<div class="row"><button class="small" id="lvadd">Add the keyboard-only controls to my Fn layer</button></div>
+      ${addable ? `<div class="row" style="margin:12px 0 4px"><button class="small" id="lvadd">Add the keyboard-only controls to my Fn layer</button></div>
         <p class="note">Puts the ${plan.added.length === 1 ? "missing key" : `${plan.added.length} missing keys`} on empty Fn keys in profile ${p + 1}${plan.taken.length ? `. ${plan.taken.map((k) => `Fn + ${esc(ctx.keyName(k))}`).join(", ")} ${plan.taken.length > 1 ? "are" : "is"} already used and stay${plan.taken.length > 1 ? "" : "s"} as ${plan.taken.length > 1 ? "they are" : "it is"}` : ""}. Nothing else changes; W, A, S and D stay as they are.</p>` : ""}
-      ${showUndo ? `<div class="f8-undo"><p class="note">${esc(undo.text)}</p><button class="small" id="lvundo">Undo</button></div>` : ""}`;
+      ${showUndo ? `<div class="f8-undo"><p class="note">${esc(undo.text)}</p><button class="small" id="lvundo">Undo</button></div>` : ""}
+      <details class="tuck" data-fold="keys"><summary>Keys that work with Soul HE closed</summary>
+        ${st.menu ? `<ul class="lv-cheat">${rows}</ul>` : `<p class="note">This keyboard's firmware has no room for the keyboard-only keys. Use the switches above.</p>`}</details>
+      <details class="tuck" data-fold="how"><summary>How it works</summary>
+        <p class="note">Lowest point mode learns each key while you play. Change how it learns here, or from the keyboard with this program closed. The key lights show what changed.</p>
+        <p class="note">Looser and Stricter move every key in this profile together, on top of what each key learned, and the keyboard keeps learning under it. While it is locked, every key keeps what it learned and nothing changes while you play.</p></details></div>`;
+    box.querySelectorAll("details[data-fold]").forEach((d) => { d.open = open.has(d.dataset.fold); });
 
-    $("lvon").addEventListener("change", (e) => {
-      // The page's own Lowest point switch does the work (and reloads the profile)
-      const sw = $("lpon");
-      if (!sw || sw.disabled) { e.target.checked = !e.target.checked; return; }
-      sw.checked = e.target.checked;
-      sw.dispatchEvent(new Event("change"));
-    });
     $("lvlock").addEventListener("change", async (e) => {
       try {
         const r = await ctx.kb.setLearn(p, e.target.checked, trim);
@@ -138,7 +137,6 @@ export function createLive(ctx) {
     };
     $("lvlooser").addEventListener("click", () => setTrim(-1));
     $("lvstricter").addEventListener("click", () => setTrim(1));
-    $("lvreset").addEventListener("click", () => $("lpreset")?.click());
     $("lvadd")?.addEventListener("click", async () => {
       try {
         await ctx.kb.setKeys(p, 1, plan.offset, plan.codes);
@@ -161,7 +159,7 @@ export function createLive(ctx) {
 
   // Fn + L and the other keys change this on the keyboard itself: read it
   // again whenever the page is shown
-  document.querySelector('[data-tab="print"]')?.addEventListener("click", () => render());
+  document.querySelector('[data-tab="lowest"]')?.addEventListener("click", () => render());
   return {
     connect() { undo = null; return render(); },
     refresh() { if (box && box.offsetParent) render(); },

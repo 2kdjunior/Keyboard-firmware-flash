@@ -1,4 +1,4 @@
-// Lowest Point and Ghost Check (Soul HE 2.18, Test keys page). Reads only:
+// Lowest Point and Ghost Check (Soul HE 2.18, Test > Check keys). Reads only:
 // it changes nothing on the keyboard, so it works on today's firmware and is
 // the "before" picture for Clean Read (research/flagship-round3-2026-12-22,
 // SYNTHESIS-FEATURES.md, Build 2).
@@ -126,10 +126,11 @@ export function createGhostCheck(ctx) {
   function render() {
     if (!box) return;
     if (!ctx.kb) { box.innerHTML = ""; return; }
-    const head = `<h4>Lowest point and ghost check <span class="chip">reads only, changes nothing</span></h4>`;
+    const head = `<h4>Lowest point and ghost check${state === "idle" ? "" : ` <span class="chip ok">checking</span>`}</h4>`;
     if (state === "idle") {
-      box.innerHTML = head + `<p class="note" style="margin:0 0 8px">Takes about a minute: 10 seconds hands off, then you hold four keys down one at a time. You find out how low each key can safely go, and whether holding one key makes a key next to it look a little pressed (a "ghost"). A ghost can fire a key on its own when keys are set very low.${ctx.pretend ? " On the pretend keyboard a pretend finger presses the keys for you." : ""}</p>
-        <div class="row"><button class="primary" id="gcgo">Start the check</button>${result ? `<button id="gcshow">Show the last result</button>` : ""}</div>`;
+      box.innerHTML = head + `<p class="note" style="margin:0 0 8px">Find how low each key can safely go, and whether one key sets off its neighbour.</p>
+        <div class="row"><button class="primary" id="gcgo">Start the check</button>${result ? `<button id="gcshow">Show the last result</button>` : ""}</div>
+        <details class="tuck"><summary>How it works</summary><p class="note">It reads only and changes nothing. It takes about a minute: 10 seconds hands off, then you hold four keys down one at a time. Holding one key can make a key next to it look a little pressed (a "ghost"), and a ghost can fire a key on its own when keys are set very low.${ctx.pretend ? " On the pretend keyboard a pretend finger presses the keys for you." : ""}</p></details>`;
       $("gcgo").addEventListener("click", start);
       $("gcshow")?.addEventListener("click", () => { state = "result"; render(); });
       return;
@@ -262,7 +263,7 @@ export function createGhostCheck(ctx) {
   function renderResult() {
     const r = result, ks = r.keys;
     const low = median(ks.map((x) => x.mm)), worst = ks.reduce((a, b) => (b.mm > a.mm ? b : a), ks[0]);
-    box.innerHTML = `<h4>Lowest point and ghost check: result <span class="chip">reads only, changes nothing</span></h4>
+    box.innerHTML = `<h4>Lowest point and ghost check: result</h4>
       ${verdictHtml()}
       <div class="f8-facts"><div><b>${mm(low)} mm</b><span>most keys can safely go to about this</span></div>
         <div><b>${worst ? mm(worst.mm) : "-"} mm</b><span>the noisiest key${worst ? ` (${name(worst.k)})` : ""} needs this</span></div>

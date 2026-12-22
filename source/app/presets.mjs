@@ -1,5 +1,5 @@
 // Per-game setups on Home (CS2, Valorant, Fortnite, Apex, Overwatch 2,
-// Typing): each sets the whole profile's actuation, Rapid Trigger, Intent
+// Typing): a row of small buttons, and the picked one's panel. Each sets the whole profile's actuation, Rapid Trigger, Intent
 // Trigger, Lowest point mode, neighbour guard and Tournament mode in one
 // click, with an Undo. Quick Stop is never turned on by a preset (it presses
 // a key you did not press; game-rules.md). Also the "keep SOCD on" switch
@@ -8,32 +8,43 @@ import { GAMES, RULES_NOTE, TM_FLAGS, gameById } from "./games.mjs";
 import { esc, addStyle } from "./ui208.mjs";
 
 addStyle("f8-presets", `
-  #gamepresets { margin-top:16px; }
-  #gamepresets .presets small.f8-rules { flex:none; font-size:12px; border-top:1px solid var(--line, #2a2f3a); padding-top:6px; }
-  #gamepresets .f8-socd { display:flex; gap:6px; align-items:center; font-size:13px; color:var(--text, #e8eaf0); }
-  #tmextra { margin-top:8px; }
-  #tmextra label { display:flex; gap:8px; align-items:center; font-weight:600; cursor:pointer; }
+  #gamepresets { margin-top:18px; }
+  #gamepresets .f8-game { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; }
+  #gamepresets .f8-game > b { font-size:14px; }
+  #gamepresets .f8-picks { display:flex; gap:6px; flex-wrap:wrap; }
+  #gamepresets .f8-picks button[aria-pressed=true] { background:var(--accent-soft); border-color:var(--accent); color:var(--text); }
+  #gamepresets .f8-gpanel { margin-top:12px; background:var(--s2); border:1px solid var(--line); border-radius:var(--r); padding:14px 16px; }
+  #gamepresets .f8-gpanel p { margin:4px 0 0; }
+  #gamepresets .f8-gpanel .row { margin-top:12px; }
 `);
 
 export function createPresets(ctx) {
   const { $ } = ctx;
   const box = $("gamepresets"), tmx = $("tmextra");
-  let undo = null, used = "", keepSocd = false;
+  let undo = null, used = "", keepSocd = false, open = ""; // open: the game whose panel shows
 
+  function panel(g, on) {
+    return `<div class="f8-gpanel" id="gppanel" data-game="${g.id}"><b>${esc(g.name)}</b>${used === g.id ? ` <span class="chip ok">Applied</span>` : ""}
+      <p class="note">${esc(g.what)}</p>
+      ${g.rules ? `<p class="note f8-rules">${esc(g.rules)} ${esc(RULES_NOTE)}</p>` : ""}
+      ${g.socdOptIn ? `<label class="optline"><input type="checkbox" id="gpkeepsocd" ${keepSocd && ctx.v208 ? "checked" : ""} ${on && ctx.v208 ? "" : "disabled"}><span>Keep SOCD on (VCT allows it)${on && !ctx.v208 ? " (needs firmware 2.08)" : ""}</span></label>` : ""}
+      <div class="row"><button class="primary" data-gp="${g.id}" ${on ? "" : "disabled"}>Use it</button><span class="note" style="margin:0">Sets every key in profile ${ctx.profile + 1}${ctx.gameKeys && g.id !== "typing" ? " and turns Quick Stop off" : ""}. You can undo it.</span></div></div>`;
+  }
+
+  // One row of small buttons; the picked game's panel opens under it
   function render() {
     if (!box) return;
-    const on = !!ctx.kb;
-    box.innerHTML = `<h2>For your game</h2>
-      <p class="note">Sets the whole profile (profile ${ctx.profile + 1}) for one game: how keys fire, Rapid Trigger and Tournament mode. Quick Stop stays off: most games treat it as automation. Each can be undone.</p>
-      <div class="presets">${GAMES.map((g) => `<div class="preset ${used === g.id ? "used" : ""}" data-game="${g.id}"><b>${esc(g.name)}</b><small>${esc(g.what)}</small>
-        ${g.rules ? `<small class="f8-rules">${esc(g.rules)}</small>` : ""}
-        ${g.socdOptIn ? `<label class="f8-socd"><input type="checkbox" id="gpkeepsocd" ${keepSocd && ctx.v208 ? "checked" : ""} ${on && ctx.v208 ? "" : "disabled"}> Keep SOCD on (VCT allows it)${on && !ctx.v208 ? " (needs firmware 2.08)" : ""}</label>` : ""}
-        <button data-gp="${g.id}" ${on ? "" : "disabled"}>Use it</button></div>`).join("")}</div>
-      <p class="note" style="margin:8px 0 0">${esc(RULES_NOTE)} These setups only change when and how each key fires.</p>
+    const on = !!ctx.kb, g = gameById(open);
+    const focus = box.contains(document.activeElement) ? document.activeElement.dataset.gpick : null;
+    box.innerHTML = `<div class="f8-game"><b id="gptitle">Or set it up for a game</b><div class="f8-picks" role="group" aria-labelledby="gptitle">${GAMES.map((x) =>
+        `<button class="small" data-gpick="${x.id}" aria-pressed="${x.id === open}" ${on ? "" : "disabled"}>${esc(x.short)}</button>`).join("")}</div></div>
+      ${g ? panel(g, on) : ""}
       <div class="f8-undo ${undo ? "" : "hidden"}" id="gpundorow"><button id="gpundo">Undo ${esc(undo?.name || "")}</button><span class="note">Puts back every key and switch it changed.</span></div>`;
+    box.querySelectorAll("[data-gpick]").forEach((b) => b.addEventListener("click", () => { open = open === b.dataset.gpick ? "" : b.dataset.gpick; b.focus(); render(); }));
     box.querySelectorAll("[data-gp]").forEach((b) => b.addEventListener("click", () => apply(gameById(b.dataset.gp))));
     $("gpundo")?.addEventListener("click", doUndo);
     $("gpkeepsocd")?.addEventListener("change", (e) => { keepSocd = e.target.checked; });
+    if (focus) box.querySelector(`[data-gpick="${focus}"]`)?.focus();
     renderTm();
   }
 
@@ -42,8 +53,8 @@ export function createPresets(ctx) {
     if (!tmx) return;
     if (!ctx.kb || !ctx.v207) { tmx.innerHTML = ""; return; }
     const keep = !!(ctx.tournamentFlags & TM_FLAGS.KEEP_SOCD);
-    tmx.innerHTML = `<label><input type="checkbox" id="tmkeepsocd" ${keep ? "checked" : ""} ${ctx.v208 ? "" : "disabled"}> Keep SOCD on in Tournament mode</label>
-      <p class="note" style="margin:2px 0 0">${ctx.v208 ? "Only for Valorant: Riot's VCT rules allow SOCD unless officials say otherwise. For every other game leave this off." : "Keeping SOCD on needs Soul firmware 2.08."}</p>`;
+    tmx.innerHTML = `<div class="lrow"><div><b>Keep SOCD on</b><small>${ctx.v208 ? "Only for Valorant: Riot's VCT rules allow SOCD unless officials say otherwise. Leave it off for every other game." : "Needs Soul firmware 2.08."}</small></div>
+      <label class="switch"><span class="sr">Keep SOCD on in Tournament mode</span><input type="checkbox" id="tmkeepsocd" ${keep ? "checked" : ""} ${ctx.v208 ? "" : "disabled"}></label></div>`;
     $("tmkeepsocd").addEventListener("change", async (e) => {
       try {
         const flags = await ctx.kb.setTournamentFlags((ctx.tournament ? TM_FLAGS.ON : 0) | (e.target.checked ? TM_FLAGS.KEEP_SOCD : 0));
@@ -104,7 +115,7 @@ export function createPresets(ctx) {
   }
 
   return {
-    connect() { undo = null; used = ""; render(); },
+    connect() { undo = null; used = open = ""; render(); },
     refresh() { render(); },
     renderTm, apply,
   };

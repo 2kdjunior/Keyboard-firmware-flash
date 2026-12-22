@@ -102,7 +102,7 @@ const mock = () => {
   await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
   await p.waitForFunction(() => document.querySelector("#devname").textContent === "Attack Shark X68", null, { timeout: 60000 });
   ok(true, "connected: the program shows the X68 from its wiring block");
-  await p.click('[data-tab="print"]');
+  await p.click('.tabs [data-tab="print"]');
   await p.click("#kpstart");
   await p.waitForFunction(() => /Recording/.test(document.querySelector("#kpstate").textContent), null, { timeout: 10000 });
   ok(true, "Key Print is recording");
@@ -137,6 +137,9 @@ const mock = () => {
   ok(await p.isVisible("#dnabox"), "Your print is drawn: " + (await p.textContent("#dnatype")));
 
   // Auto optimise: the suggestions go on the keys; Undo takes them off
+  // (SOCD only with its box ticked: CS2 and FACEIT ban it)
+  await p.click("details.tuck:has(#autosocd) > summary");
+  await p.check("#autosocd");
   await p.click("#autoopt");
   await p.waitForFunction(() => /Done: \d+ keys? optimised|Nothing|stopped/.test(document.querySelector("#autoresult").textContent), null, { timeout: 30000 });
   const res = await p.textContent("#autoresult");
@@ -146,7 +149,8 @@ const mock = () => {
   await p.waitForFunction(() => /Undone/.test(document.querySelector("#autoresult").textContent), null, { timeout: 30000 });
   ok(true, "Undo puts the keys back");
   // The SOCD page reads Key Print's advice for the finder's pairs
-  await p.click('[data-tab="socd"]');
+  await p.click('.tabs [data-tab="game"]');
+  await p.click('.subtabs [data-tab="socd"]');
   await p.click("details.tuck:has(#pairs) > summary");
   await p.click("#pairsread");
   await p.waitForFunction(() => document.querySelector("#pairs .pair"), null, { timeout: 10000 });

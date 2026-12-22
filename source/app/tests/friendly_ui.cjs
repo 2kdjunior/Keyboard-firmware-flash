@@ -12,12 +12,12 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   page.on("dialog", (d) => d.accept());
   await page.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html");
   const navOff = await page.$$eval(".tabs button", (bs) => bs.filter((b) => b.disabled).map((b) => b.dataset.tab));
-  ok(navOff.length === 8 && !navOff.includes("home"), "before a keyboard: every page but Home is greyed out");
+  ok(navOff.length === 6 && !navOff.includes("home"), "before a keyboard: every page but Home is greyed out");
   ok(await page.isVisible("#startsteps") && !(await page.isVisible("#kbsec")), "start steps shown, no keyboard picture on Home");
   await page.click("#pretend");
-  await page.waitForSelector("#onnow .onbox");
+  await page.waitForSelector("#onnow .onbox", { state: "attached" });
   ok(!(await page.$$eval(".tabs button", (bs) => bs.some((b) => b.disabled))), "connected: every page opens");
-  ok(/Pretend keyboard/.test(await page.textContent("#devpill")) && /2\.(0[789]|10)/.test(await page.textContent("#devfw")), "sidebar shows the keyboard and its Soul firmware");
+  ok(/Pretend keyboard/.test(await page.textContent("#devpill")) && /Soul firmware 2\.\d\d/.test(await page.textContent("#devfw")), "sidebar shows the keyboard and its Soul firmware");
   ok(!(await page.isVisible("#startsteps")) && !(await page.isVisible("#pretend")), "start steps and connect buttons go away");
   const onnow = () => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g, " "));
   const before = await onnow();
@@ -74,7 +74,8 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   const n1 = await page.$$eval("#kb .k.sel", (e) => e.length);
   await page.keyboard.press("Space");
   ok((await page.$$eval("#kb .k.sel", (e) => e.length)) < 68 || n1 === 68, "while picking, Space on the keyboard doesn't press the focused button");
-  await page.click('.tabs button[data-tab="light"]');
+  await page.click('.tabs button[data-tab="keymap"]');
+  await page.click('.subtabs button[data-tab="light"]');
   ok((await page.getAttribute("#presspick", "aria-pressed")) === "false" && !(await page.isVisible("#kbsec")), "leaving the key pages stops picking and hides the picture");
 
   // A narrow window: the picture shrinks instead of scrolling

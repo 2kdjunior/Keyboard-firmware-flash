@@ -14,7 +14,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   page.on("dialog", (d) => d.accept());
   await page.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html");
   await page.click("#pretend");
-  await page.waitForSelector("#onnow .onbox");
+  await page.waitForSelector("#onnow .onbox", { state: "attached" }); // folded on Home
   const onnow = async () => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g, " "));
   const before = await onnow();
   ok(/Dead zones\s*none set/.test(before) && /Ultra Click\s*0 of 68/.test(before), "out of the box: no dead zones, no Ultra Click");
@@ -35,7 +35,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   ok(/^Done: \d+ keys optimised in profile 1/.test(res), "result says how many keys");
   ok(["W", "A", "S", "D"].every((k) => new RegExp(`^${k}: (Ultra Click|Intent Trigger)`, "m").test(res)), "W A S D each listed with their new numbers");
   ok(!(await page.$eval("#autosocd", (e) => e.checked)), "the SOCD box is off out of the box");
-  ok(/banned in CS2 \(Valve servers kick you\) and on FACEIT.*only OK in Valorant/s.test(await page.$eval("#autosocd", (e) => e.parentElement.innerText)), "the box says SOCD is banned in CS2 and FACEIT, only OK in Valorant");
+  ok(/banned in CS2 \(Valve servers kick you\) and on FACEIT.*only OK in Valorant/s.test(await page.$eval("#autosocd", (e) => e.parentElement.textContent)), "the box says SOCD is banned in CS2 and FACEIT, only OK in Valorant");
   ok(/SOCD: not touched \(CS2 and FACEIT ban it\)/.test(res) && !/A \+ D: SOCD/.test(res), "SOCD left alone without the box");
   const after = await onnow();
   ok(/Ultra Click\s*\d+ of 68/.test(after) && !/Ultra Click\s*0 of 68/.test(after), "Ultra Click now on some movement keys");
@@ -49,6 +49,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await page.click("#autoundo");
   await page.waitForFunction(() => /Undone/.test(document.querySelector("#autoresult").innerText));
   // With the box ticked: SOCD from the recording, as before
+  await page.click("details.tuck:has(#autosocd) > summary");
   await page.check("#autosocd");
   await page.click("#autoopt");
   await page.waitForFunction(() => /Done:/.test(document.querySelector("#autoresult").innerText));

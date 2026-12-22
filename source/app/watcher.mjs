@@ -35,8 +35,10 @@ export function pick(cfg, exe) {
 }
 
 addStyle("f8-watch", `
+  #watchbox h4 .switch { margin-left:auto; }
   #watchbox table { margin:8px 0; }
   #watchbox td, #watchbox th { text-align:left; padding:5px 6px; }
+  #watchbox td { font:inherit; font-size:13.5px; }
   #watchbox td select { width:auto; }
   #watchbox .f8-now { font-variant-numeric:tabular-nums; }
   #watchbox .f8-legacy { margin:8px 0; padding:10px 12px; border:1px solid var(--line, #2a2f3a); border-radius:8px; }
@@ -50,7 +52,8 @@ export function createWatcher(ctx) {
   const blank = () => ({ on: false, rules: defaultRules(), other: -1 });
   // owner: the keyboard these rules are for (ctx.kbId when they were loaded)
   let cfg = blank(), owner = null, running = false;
-  let front = null, lastKey = "", note = "", chain = Promise.resolve();
+  let front = null, lastKey = "", note = "", chain = Promise.resolve(), privOpen = false;
+  let listOpen = null; // the games fold: open while it is on, until you open or close it yourself
   const save = () => { if (owner) try { store?.setItem(watchKey(owner), JSON.stringify(cfg)); } catch { /* private mode */ } };
   // The rules from before keyboards had ids, while they are nobody's and
   // this keyboard has none of its own and hasn't said they aren't its
@@ -75,24 +78,31 @@ export function createWatcher(ctx) {
 
   function render() {
     if (!box) return;
-    const head = `<h4><label class="switch"><input type="checkbox" id="wgon" ${cfg.on && desktop?.watchGames && ctx.v208 && ctx.kb ? "checked" : ""} ${desktop?.watchGames && ctx.v208 && ctx.kb ? "" : "disabled"}> Switch by game</label>
-      <span class="chip ${cfg.on && ctx.v208 ? "ok" : ""}">${cfg.on && desktop?.watchGames && ctx.v208 ? "on" : "off"}</span></h4>
-      <p class="note" style="margin:4px 0 0">When a game is in front, the keyboard switches to the profile and Tournament mode you pick for it. It reads only the name of the program in front (for example cs2.exe): nothing else, and nothing leaves this PC. Off until you turn it on.</p>`;
-    if (!desktop?.watchGames) { box.innerHTML = head + `<p class="note f8-old" style="margin-top:6px">Windows program only. Use the Soul HE program for Windows to switch by game.</p>`; return; }
+    const can = !!(desktop?.watchGames && ctx.v208 && ctx.kb);
+    const head = `<h4><span>Switch by game</span><label class="switch"><span class="sr">Switch by game</span><input type="checkbox" id="wgon" ${cfg.on && can ? "checked" : ""} ${can ? "" : "disabled"}></label></h4>
+      <p class="note" style="margin:4px 0 0">${desktop?.watchGames ? "Goes to the profile you pick when a game is in front. Off until you turn it on."
+        : `<span class="f8-old">Windows program only.</span> There the keyboard can go to the profile you pick when a game is in front.`}</p>
+      <details class="tuck" id="wgpriv" ${privOpen ? "open" : ""}><summary>What it reads</summary><p class="note">It reads only the name of the program in front (for example cs2.exe): nothing else, and nothing leaves this PC.</p></details>`;
+    draw(head);
+    $("wgpriv")?.addEventListener("toggle", (e) => { privOpen = e.target.open; });
+  }
+  function draw(head) {
+    if (!desktop?.watchGames) { box.innerHTML = head; return; }
     if (!ctx.kb) { box.innerHTML = head; return; }
     if (!ctx.v208) { box.innerHTML = head + needs208("Switch by game"); return; }
     const used = new Set(cfg.rules.map((r) => r.exe));
     const old = legacy();
-    box.innerHTML = head + (old ? legacyBox(old) : "") + `<table><thead><tr><th>When this is in front</th><th>Profile</th><th>Tournament mode</th><th></th></tr></thead><tbody>
+    box.innerHTML = head + (old ? legacyBox(old) : "") + `<p class="note f8-now" id="wgnow" style="margin:8px 0 0">${nowText()}</p>
+      <details class="tuck" id="wglist" ${listOpen ?? cfg.on ? "open" : ""}><summary>Pick a profile for each game</summary><div><table><thead><tr><th>When this is in front</th><th>Profile</th><th>Tournament mode</th><th></th></tr></thead><tbody>
       ${cfg.rules.map((r, i) => `<tr><td>${esc(nameOf(r.exe))}<br><small class="note">${esc(r.exe)}</small></td>
         <td><select data-wgp="${i}" aria-label="Profile for ${esc(nameOf(r.exe))}">${profOpts(r.profile, false)}</select></td>
         <td><select data-wgt="${i}" aria-label="Tournament mode for ${esc(nameOf(r.exe))}">${TM_CHOICES.map(([v, t]) => `<option value="${v}" ${v === r.tm ? "selected" : ""}>${t}</option>`).join("")}</select></td>
-        <td><button class="small danger" data-wgdel="${i}">Remove</button></td></tr>`).join("")}
+        <td><button class="small ghost" data-wgdel="${i}">Remove</button></td></tr>`).join("")}
       <tr><td>Anything else</td><td colspan="3"><select id="wgother" aria-label="Profile for anything else">${profOpts(cfg.other, true)}</select></td></tr></tbody></table>
       <div class="row"><select id="wgadd" style="width:auto">${GAMES.filter((g) => g.exe.length && !used.has(g.exe[0])).map((g) => `<option value="${esc(g.exe[0])}">${esc(g.name)}</option>`).join("")}<option value="">Another program…</option></select>
         <input type="text" id="wgexe" class="hidden" placeholder="program.exe" aria-label="Program name"><button class="small" id="wgaddbtn">Add</button></div>
-      <p class="note f8-now" id="wgnow" style="margin:0">${nowText()}</p>
-      <p class="note" style="margin:4px 0 0">Tournament mode "On, keep SOCD" is only for Valorant (Riot's VCT rules allow SOCD unless officials say otherwise).</p>`;
+      <p class="note" style="margin:4px 0 0">"On, keep SOCD" is only for Valorant (Riot's VCT rules allow SOCD unless officials say otherwise).</p></div></details>`;
+    $("wglist").querySelector("summary").addEventListener("click", () => { listOpen = !$("wglist").open; });
     $("wgon").addEventListener("change", (e) => turn(e.target.checked));
     $("wguse")?.addEventListener("click", () => {
       const was = legacy();
@@ -127,7 +137,7 @@ export function createWatcher(ctx) {
   }
 
   function nowText() {
-    if (!cfg.on) return "Turn it on to follow the program in front.";
+    if (!cfg.on) return "";
     if (front === null) return "Waiting for the first program name…";
     const t = pick(cfg, front);
     return `In front now: <b>${esc(front || "nothing")}</b>${t ? ` → profile ${t.profile + 1}${t.tm !== "keep" ? `, Tournament mode ${TM_CHOICES.find(([v]) => v === t.tm)[1].toLowerCase()}` : ""}` : " (not on the list: the keyboard stays as it is)"}${note ? ` · ${esc(note)}` : ""}`;

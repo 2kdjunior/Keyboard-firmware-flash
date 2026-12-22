@@ -1,4 +1,4 @@
-// Lowest point and ghost check (ghostcheck.mjs, Test keys page) with the
+// Lowest point and ghost check (ghostcheck.mjs, Test > Check keys) with the
 // pretend keyboard: a pretend finger holds A, Q, Z and S in turn. With 5%
 // carry-over (?ghost=5) the result says ghosting, names the key, marks it on
 // the picture and saves a report; with none it says "No ghosting"; Cancel
@@ -17,12 +17,18 @@ async function open(context, query = "") {
   page.on("dialog", (d) => d.accept());
   await page.goto(URL + query);
   await page.click("#pretend");
-  await page.waitForSelector("#onnow .onbox");
+  await page.waitForSelector("#onnow .onbox", { state: "attached" });
   await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
   page.errors = errors;
   return page;
 }
-const tab = (page, t) => page.click(`.tabs button[data-tab="${t}"]`);
+// Pages sit in groups: the sidebar opens the group, the inner tab the page
+const GROUP = { socd: "game", extras: "game", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const tab = async (page, t) => {
+  await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
+  if (["game", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
+};
+const fold = (page, sel) => page.$eval(sel + " details", (e) => e.textContent);
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
 const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector("#status").innerText), re.source, { timeout: 15000 });
 
@@ -32,10 +38,10 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
 
   // 5% carry-over: a ghost on the key read after A
   const page = await open(context, "?ghost=5");
-  await tab(page, "live");
+  await tab(page, "check");
   await page.waitForSelector("#gcgo");
-  ok(/reads only, changes nothing/.test(await text(page, "#ghostbox")), "card says it reads only");
-  ok(/pretend finger/.test(await text(page, "#ghostbox")), "pretend keyboard: a pretend finger presses the keys");
+  ok(/reads only and changes nothing/.test(await fold(page, "#ghostbox")), "card says it reads only");
+  ok(/pretend finger/.test(await fold(page, "#ghostbox")), "pretend keyboard: a pretend finger presses the keys");
   await page.click("#gcgo");
   ok(/Take your hands off the keyboard/.test(await text(page, "#ghostbox")), "step 1: hands off");
   await page.waitForFunction(() => /Press and hold A all the way down/.test(document.querySelector("#ghostbox").innerText), null, { timeout: 15000 });
@@ -70,7 +76,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
 
   // No carry-over: no ghosting
   const p2 = await open(context);
-  await tab(p2, "live");
+  await tab(p2, "check");
   await p2.click("#gcgo");
   await p2.waitForSelector("#gcsave", { timeout: 60000 });
   const r2 = await text(p2, "#ghostbox");

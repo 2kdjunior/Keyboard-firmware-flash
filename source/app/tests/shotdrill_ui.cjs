@@ -1,5 +1,5 @@
 // Stop-and-Shoot practice (shotdrill.mjs) with the pretend keyboard, on the
-// Key Print page next to counter-strafe practice: hold A 500 ms, switch to
+// Key Print > Practice page next to counter-strafe practice: hold A 500 ms, switch to
 // D and click at once = "too early"; again and click about 100 ms later =
 // "good"; again and hold D 400 ms then click = "over-tapped". Also: a click
 // without a strafe is not counted, key repeat changes nothing, the keyboard's
@@ -21,12 +21,18 @@ async function open(context, query = "") {
   page.on("dialog", (d) => { page.dialogs.push(d.message()); d.accept(); });
   await page.goto(URL + query);
   await page.click("#pretend");
-  await page.waitForSelector("#onnow .onbox");
+  await page.waitForSelector("#onnow .onbox", { state: "attached" });
   await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
   page.errors = errors;
   return page;
 }
-const tab = (page, t) => page.click(`.tabs button[data-tab="${t}"]`);
+// Pages sit in groups: the sidebar opens the group, the inner tab the page
+const GROUP = { socd: "game", extras: "game", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const tab = async (page, t) => {
+  await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
+  if (["game", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
+};
+const fold = (page, sel) => page.$eval(sel + " details", (e) => e.textContent);
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
 const count = (page) => page.evaluate(() => +(document.querySelector("#shsum b")?.textContent || 0));
 
@@ -50,11 +56,12 @@ async function strafeAndSwitch(page) {
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 } });
   const page = await open(context);
 
-  await tab(page, "print");
+  await tab(page, "practice");
   await page.waitForSelector("#shotbox:not(.hidden) #sdgo");
   const card = await text(page, "#shotbox");
-  ok(/Stop-and-Shoot practice/.test(card) && /practice only, presses nothing/.test(card), "card shown on the Key Print page, says it presses nothing");
-  ok(/A model of flat-ground CS2 movement, good to about 10 ms\. Practice only: it presses nothing\./.test(card), "says it is a model, good to about 10 ms");
+  ok(/Stop-and-Shoot practice/.test(card) && /Practice only: it presses nothing\./.test(await fold(page, "#shotbox")), "card shown on Key Print > Practice, says it presses nothing");
+  ok(/A model of flat-ground CS2 movement, good to about 10 ms\./.test(await fold(page, "#shotbox")), "says it is a model, good to about 10 ms");
+  ok(!(await page.$("#shpad, #shclear, #shgun, #shchip")), "before the first start: only the title, a line and the button");
   ok(await page.evaluate(() => document.querySelector("#strafebox").nextElementSibling?.id === "shotbox"), "sits right after counter-strafe practice");
   ok(!(await page.$("#shsocd")), "no SOCD line: no pair on A/D");
   ok((await page.$eval("#kpstate", (e) => e.textContent)) === "Stopped", "Key Print not recording before");
@@ -122,7 +129,8 @@ async function strafeAndSwitch(page) {
   // Valorant: times only
   await page.selectOption("#shgun", "val");
   const vcard = await text(page, "#shotbox");
-  ok(/Valorant's own shooting error graph/.test(vcard) && /Times only/.test(vcard) && !/flat-ground CS2/.test(vcard), "Valorant: times only, points to its own error graph");
+  const vmodel = await page.$eval("#shmodel", (e) => e.textContent);
+  ok(/how long after your stop you clicked/.test(vcard) && /Valorant's own shooting error graph/.test(vmodel) && /Times only/.test(vmodel) && !/flat-ground CS2/.test(vcard + vmodel), "Valorant: times only, points to its own error graph");
   await aim(page);
   await strafeAndSwitch(page);
   await page.waitForTimeout(150);
@@ -137,8 +145,8 @@ async function strafeAndSwitch(page) {
   // Leaving the page stops it, and Key Print (which it started) stops too
   await tab(page, "socd");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Stopped");
-  await tab(page, "print");
-  ok(/stopped/.test(await text(page, "#shchip")) && /Press Start first/.test(await text(page, "#shpad")), "card stops when you leave the page; Key Print stopped again");
+  await tab(page, "practice");
+  ok(/stopped/.test(await text(page, "#shchip")) && !(await page.$("#shpad")) && (await text(page, "#sdgo")) === "Start", "card stops when you leave the page; Key Print stopped again");
   // Keys after stopping change nothing
   await page.keyboard.down("a"); await page.waitForTimeout(300); await page.keyboard.up("a");
   ok((await count(page)) === 1, "keys after stopping are not watched");
@@ -148,17 +156,19 @@ async function strafeAndSwitch(page) {
   for (const name of ["A", "D"]) await page.evaluate((n) => [...document.querySelectorAll("#kb .k")].find((d) => d.querySelector(".lab").textContent === n).click(), name);
   await page.click("#socdsave");
   await page.waitForFunction(() => /A \+ D/.test(document.querySelector("#socdlist").textContent));
-  await tab(page, "print");
+  await tab(page, "practice");
   await page.waitForSelector("#shsocd");
   ok(/CS2 bans it/.test(await text(page, "#shsocd")) && /Tournament mode turns it off/.test(await text(page, "#shsocd")), "SOCD on A/D: " + (await text(page, "#shsocd")));
 
   // A recording before: starting warns that it is cleared, and stopping by hand
+  await tab(page, "print");
   await page.click("#kpstart");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Recording");
   await page.waitForTimeout(1200);
   await page.click("#kpstop");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Stopped");
   page.dialogs.length = 0;
+  await tab(page, "practice");
   await page.click("#sdgo");
   await page.waitForFunction(() => document.querySelector("#kpstate").textContent === "Recording");
   ok(page.dialogs.length === 1 && /switch timing needs Key Print/.test(page.dialogs[0]) && /clears the numbers of your last recording/.test(page.dialogs[0]), "warns before clearing the last recording: " + page.dialogs.join(" | "));
@@ -170,7 +180,7 @@ async function strafeAndSwitch(page) {
 
   // A build without the keyboard's switch timing: the card still works, without that line
   const old = await open(context, "?pretend=2.11");
-  await tab(old, "print");
+  await tab(old, "practice");
   await old.waitForSelector("#shotbox:not(.hidden) #sdgo");
   await old.click("#sdgo");
   ok((await old.$eval("#kpstate", (e) => e.textContent)) === "Stopped" && old.dialogs.length === 0, "older firmware: card works, Key Print left alone");

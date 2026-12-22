@@ -16,14 +16,14 @@ export const GAMES = [
   {
     id: "cs2", name: "Counter-Strike 2", short: "CS2", exe: ["cs2.exe"],
     setup: { rt: 0.15, firm: 1.2, intent: true, lowest: true, guard: true, tm: ON },
-    what: "Lowest point mode, tight Rapid Trigger (0.15 mm) for counter-strafing, Tournament mode on.",
+    what: "Lowest point mode, Rapid Trigger 0.15 mm for counter-strafing, Tournament mode on.",
     rules: "Valve kicks players for snap-tap-style input on official servers. ESL, BLAST and FACEIT ban it too. Rapid Trigger is not named in any rule.",
   },
   {
     id: "valorant", name: "Valorant", short: "Valorant", exe: ["valorant-win64-shipping.exe"],
     setup: { rt: 0.15, firm: 1.2, intent: true, lowest: true, guard: true, tm: ON },
     socdOptIn: true,
-    what: "Lowest point mode, tight Rapid Trigger (0.15 mm), Tournament mode on. You can keep SOCD on.",
+    what: "Lowest point mode, Rapid Trigger 0.15 mm, Tournament mode on. You can keep SOCD on.",
     rules: "Riot's VCT rules allow SOCD unless officials say otherwise. Macros and anything that adds or repeats keypresses are not allowed.",
   },
   {
@@ -41,13 +41,13 @@ export const GAMES = [
   {
     id: "ow2", name: "Overwatch 2", short: "Overwatch 2", exe: ["overwatch.exe"],
     setup: { rt: 0.3, firm: 1.5, intent: true, lowest: true, guard: true, tm: ON },
-    what: "Lowest point mode with neighbour guard (no stray ability or ultimate), Rapid Trigger 0.30 mm, Tournament mode on.",
+    what: "Lowest point mode, Rapid Trigger 0.30 mm, neighbour guard against a stray ultimate, Tournament mode on.",
     rules: "Blizzard treats automating any part of the game as cheating. No rule mentions SOCD, so it stays off.",
   },
   {
     id: "typing", name: "Typing", short: "Typing", exe: [],
     setup: { rt: 0, firm: 1.5, intent: false, lowest: false, guard: null, tm: 0 },
-    what: "Every key presses at 1.50 mm. Rapid Trigger, Intent Trigger, Lowest point mode and Tournament mode off.",
+    what: "Every key fires at 1.50 mm. Rapid Trigger, Intent Trigger, Lowest point mode and Tournament mode off.",
     rules: "",
   },
 ];

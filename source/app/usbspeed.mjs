@@ -1,4 +1,4 @@
-// Polling rate on the MAD68 HE Limited (Soul 2.10, Keyboard page).
+// Polling rate on the MAD68 HE Limited (Soul 2.10, Settings page).
 //
 // The board's chip has a high-speed USB port (its stock MadLions firmware
 // runs at 8000 Hz). Soul runs it at full speed, 1000 Hz, unless the saved
@@ -27,8 +27,8 @@ export function usbSpeedView(s) {
   let note;
   if (!s.setting) note = "Running at 1000 Hz now.";
   else if (s.highNow) note = "Running at 8000 Hz now.";
-  else if (s.fellBack) note = "The last try at 8000 Hz didn't work with this PC or USB port, so the keyboard went back to 1000 Hz. Plug it into a USB port on the back of the PC, then pick 8000 Hz again.";
-  else if (s.hsPort) note = "Running at 1000 Hz right now: the PC, or a USB hub or front-panel port in between, took the keyboard at 1000 Hz. Plug it straight into a USB port on the back of the PC for 8000 Hz.";
+  else if (s.fellBack) note = "8000 Hz didn't work on this USB port, so the keyboard went back to 1000 Hz. Plug it into a port on the back of the PC, then pick 8000 Hz again.";
+  else if (s.hsPort) note = "Running at 1000 Hz now: the PC, or a USB hub or front-panel port in between, can't do more. Plug it straight into a port on the back of the PC for 8000 Hz.";
   else note = "8000 Hz is picked. Unplug the keyboard and plug it back in to use it.";
   return { show: true, rate: s.setting ? 8000 : 1000, now, note };
 }
@@ -43,7 +43,7 @@ export async function setUsbSpeed(kb, rate) {
 
 const label = (r) => `${r.toLocaleString("en-US")} Hz (every ${1000 / r} ms)`;
 
-addStyle("f10-usbspeed", `#usbspeedrow small { display:block; }`);
+addStyle("f10-usbspeed", `#usbspeedrow small { display:block; } #pollrow.hidden + #usbspeedrow { border-top:0; padding-top:0; }`);
 
 // ctx: the page's ctx208 (kb, $, status, pretend); more: { sleepMs,
 // hidDevices, device(), reconnect(), setBusy(on) }
