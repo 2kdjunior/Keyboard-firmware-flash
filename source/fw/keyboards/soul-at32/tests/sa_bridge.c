@@ -9,10 +9,15 @@
  *   P <site> <pct>    press the key at a site to pct % (0 = let go)
  *   E <pin> <level>   something else drives a pin (-1 = nothing)
  *   B                 power cycle -> OK <block state>
+ *   L                 the light chip (sa_fake_leds.h) -> L <resets> <PWM
+ *                     frames> <faults> <432 hex: what each of its 216 LED
+ *                     lines gets>
+ *   X <led> <r> <g> <b>  what a lighting effect does -> OK
  *   A                 one scan -> V <value of key 0> ... <key 109>
  *   S                 -> S <times a driven pin was driven> <times a USB/SWD pin was touched> <commits>
  */
 #include "sa_fake_board.h"
+#include "sa_fake_leds.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,6 +54,11 @@ int main(void) {
       bool handled = false;
       const bool ok = sa_command(in, out, &handled);
       out[0] = ok && handled ? in[0] : 0xFF;
+      // The main loop goes on between commands: the light chip's frames
+      if (sl_pin_owned(AW_MOSI)) {
+        now_us += 60000;
+        rgb_driver_flush();
+      }
       printf("R ");
       for (int i = 0; i < 64; i++)
         printf("%02x", out[i]);
@@ -71,7 +81,9 @@ int main(void) {
       break;
     }
     case 'B':
+      leds_power_cycle();
       sa_test_reload();
+      rgb_driver_init();
       printf("OK %u\n", sa_block_state());
       break;
     case 'A':
@@ -79,6 +91,21 @@ int main(void) {
       printf("V");
       for (int k = 0; k < SA_MAX_KEYS; k++)
         printf(" %u", analog_read((uint8_t)k));
+      printf("\n");
+      break;
+    case 'X': {
+      unsigned led = 0, r = 0, g = 0, b = 0;
+      sscanf(line + 2, "%u %u %u %u", &led, &r, &g, &b);
+      rgb_driver_set((uint8_t)led, (uint8_t)r, (uint8_t)g, (uint8_t)b);
+      now_us += 60000;
+      rgb_driver_flush();
+      printf("OK\n");
+      break;
+    }
+    case 'L':
+      printf("L %d %d %d ", aw_resets, aw_frames, aw_faults);
+      for (int i = 0; i < 216; i++)
+        printf("%02x", aw_level((uint8_t)i));
       printf("\n");
       break;
     case 'S':

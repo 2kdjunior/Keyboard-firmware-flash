@@ -12,11 +12,14 @@ import { Keyboard } from "../protocol.mjs";
 import { At32Finder } from "../at32finder.mjs";
 import { decodeBlock, ADC_PIN } from "../at32block.mjs";
 import { fnv1a } from "../boardpatch.mjs";
-import { pretendKeyboard, PIN, SHAPE, WIRING, LED_KEY } from "./at32_lights_mock.mjs";
+import { mapKeys, mapPlaces, readyLights } from "../at32maps.mjs";
+import { site } from "../at32block.mjs";
+import { pretendKeyboard, PIN, SHAPE, WIRING, LED_KEY, ML60, ML60_KEYS, ml60Wiring } from "./at32_lights_mock.mjs";
 import {
   At32Lights, LIGHT_WIRE, LIGHT_OPS, POWER, ORDER, ORDER_BITBANG, TEST, TEST_FLAG, LED_FLAG, DATA_PIN, POWER_PINS, MAP_COLOUR,
   LIKELY_POWER, NEVER_POWER, encodeLight, decodeLight, ledLayout, lightBlockSize, wiringPins, lightTries, powerCandidates, isRailSwitch,
   lightingAvailable, mapLights, buildLights, lightsReport, isModifier, pinName,
+  ORDER_CHIP, ANSWERED, STATE, chipPartSize, encodeChip, decodeChip, buildChipLights, lightReason, LightError,
 } from "../at32light.mjs";
 
 let fails = 0, n = 0;
@@ -494,6 +497,94 @@ for (const wire of [{ id: 0xde, op: (n) => [13 + n], outShift: 0 }, { id: 0xde, 
   await r.lights.save(buildLights(r.lights, { pin, order: ORDER.GRB, mapped, blk: r.blk }));
   const back = decodeLight(await r.lights.readSaved(), 128);
   ok((await r.lights.info()).saved && back?.checkOk && back.count === 70, `${label}: save and read back`);
+}
+
+// ---------------------------------------------------------------------------
+// 9. A light chip with a ready light map (the MAD Light 60 HE)
+// ---------------------------------------------------------------------------
+{
+  const m = ML60.lights, L = ML60_KEYS;
+  const regs = m.reg.flat();
+  ok(m.reg.length === 65 && new Set(regs).size === 195 && regs.every((v) => v >= 0 && v < 216), "light map: 65 lights, each colour its own register");
+  const placed = m.led.flat().filter((x) => x !== null), wide = m.wide[0].leds;
+  ok(placed.length === 61 && new Set([...placed, ...wide]).size === 65, "light map: 61 key lights and 4 more under Space");
+  ok(mapKeys(ML60).length === 61 && ML60.table.flat().filter(Boolean).every(([y, x]) => m.led[y][x] !== null), "light map: a light under every key of the key map");
+
+  const { kbd, saInfo, blk, lights } = await setUp({ board: "ml60" });
+  ok(saInfo.lightOps === LIGHT_OPS.CHIP && saInfo.vendor === 1 && blk.numKeys === 61, "pretend MAD Light 60 HE: INFO[28] 3, 61 keys");
+  const before = await lights.info();
+  ok(before.present && !before.saved && !before.chip && before.answered === ANSWERED.UNKNOWN, "nothing saved yet");
+  const b = buildChipLights(ML60, { blk, max: lights.max });
+  const led = (label) => decodeLight(b.bytes, 128).keyLed[L.find((k) => k.label === label).index];
+  ok(b.bytes.length === 909 && b.matched === 61 && b.count === 65, `909 bytes, 61 keys, 65 lights (${b.bytes.length})`);
+  ok(led("Esc") === 0 && led("A") === 29 && led("Enter") === 40 && led("Space") === 58 && led("Fn") === 64 && led("Backspace") === 13, "Esc 0, A 29, Enter 40, Space 58, Fn 64, Backspace 13");
+  // The contract's bytes
+  const u = b.bytes, dv = new DataView(u.buffer);
+  ok([...u.slice(5, 11)].join() === "44,41,5,4,65,255", "block: data in PC12, enable PC9 push-pull high, order 4, 65 lights, no ceiling");
+  ok(new TextDecoder().decode(u.slice(509, 513)) === "SLCH" && [...u.slice(513, 521)].join() === "1,40,42,43,80,200,0,0", "chip part: AW20216S, PC8 PC10 PC11, current 80, scaling 200");
+  ok([...u.slice(521, 524)].join() === "119,118,117" && [...u.slice(521 + 64 * 3, 521 + 65 * 3)].join() === "71,70,69" && u.slice(521 + 65 * 3, 905).every((v) => v === 0), "chip part: the registers, light 0 to 64, then 0");
+  ok(dv.getUint32(505, true) === fnv1a(u, 505) && dv.getUint32(905, true) === fnv1a(u.slice(509), 396) && chipPartSize(128) === 400, "both check words");
+
+  await lights.save(b.bytes);
+  const after = await lights.info(), back = await lights.readSaved(), d = decodeLight(back, 128);
+  ok(back.length === 909 && back.every((v, i) => v === b.bytes[i]), "saved and read back, all 909 bytes");
+  ok(after.saved && after.chip && after.answered === ANSWERED.YES && after.count === 65 && after.state === STATE.LIT, "info: a light chip, it answered, lit");
+  ok(d.isChip && d.checkOk && d.chip.reg[58].join() === "107,106,105" && d.chip.csPin === PIN("PC8"), "decoded again");
+  const space = wide.map((i) => d.points[i]);
+  ok(space.every((p, i) => p[1] === 64 && (!i || p[0] > space[i - 1][0])) && wide.every((i) => d.flags[i] === LED_FLAG.KEYLIGHT), `the five lights under Space sit left to right along it (${space.map((p) => p[0])})`);
+  ok(d.points[0][0] === 0 && d.points[13][0] > 210 && d.flags.slice(0, 65).every((f) => f === LED_FLAG.KEYLIGHT || f === LED_FLAG.MODIFIER), "Esc top left, every light is a key light");
+  const badKey = b.bytes.slice(); badKey[600] ^= 1;
+  ok(!decodeLight(badKey, 128).checkOk, "a flipped bit in the chip part: check fails");
+  ok(kbd.outs.every((o) => o[0] !== LIGHT_WIRE.id || o[1] !== LIGHT_WIRE.op(1)[0]), "no light test was sent");
+
+  // The finder's own wiring: pins and inputs in another order, keys pressed in
+  // another order, two keys missing
+  const addr = [ML60.addr[2], ML60.addr[0], ML60.addr[1]], inputs = [...ML60.inputs].reverse();
+  const order = L.slice().reverse().filter((k) => k.label !== "Q" && k.label !== "/");
+  const move = (s) => {
+    const a = Math.floor(s / 16) % 64, i = s % 16;
+    return site(0, ((a >> 2) & 1) | ((a & 1) << 1) | (((a >> 1) & 1) << 2), 8 - i);
+  };
+  const other = decodeBlock(ml60Wiring({
+    numKeys: order.length, scan: { numSteps: 1, flags: 0, settleUs: 30, stepUs: 30, holdLevel: 0, addr, hold: [], clock: 255, reset: 255, data: 255, latch: 255, inputs },
+    keySite: order.map((k) => move(k.site)), keymap: [order.map((k) => k.code), order.map((k) => k.fn)], keyPos: order.map((k) => [k.x * 4, k.w * 4, k.y]),
+  }));
+  const r2 = readyLights(ML60, other);
+  ok(r2?.matched === order.length && order.every((k, i) => r2.keyLed[i] === d.keyLed[k.index]), `same lights whatever order the wiring was saved in (${r2?.matched} keys)`);
+  const b2 = decodeLight(buildChipLights(ML60, { blk: other, max: 128 }).bytes, 128);
+  ok(b2.checkOk && b2.count === 65, "two keys not found: the lights still go on");
+
+  // The scan saved by the universal finder (one binary select stage)
+  const wire = { stages: [{ kind: 1, flags: 0, states: 8, pins: [...ML60.addr] }], src: { kind: 1, ninputs: 9, ch: [...ML60.inputs] },
+    keySite: L.map((k) => (Math.floor(k.site / 16) % 64) * 9 + (k.site % 16)) };
+  ok(readyLights(ML60, { ...blk, scan: { wire: true } }, wire)?.keyLed.every((v, i) => v === d.keyLed[i]), "the universal finder's wiring: the same lights");
+  ok(readyLights(ML60, { ...blk, scan: { wire: true } }, null) === null && readyLights(ML60, { ...blk, scan: { wire: true } }, { ...wire, stages: [wire.stages[0], wire.stages[0]] }) === null, "no such wiring, or another kind: no lights");
+
+  // Another board
+  const x = decodeBlock(WIRING);
+  ok(mapPlaces(ML60, x).every((p) => p === null) && readyLights(ML60, x) === null && readyLights(null, blk) === null, "another board's wiring: not this light map");
+  let why = "";
+  try { buildChipLights(ML60, { blk: x, max: 128 }); } catch (e) { why = e instanceof LightError ? e.message : "crash " + e; }
+  ok(/Nothing was saved/.test(why), "and nothing is built for it: " + why);
+  const few = { ...blk, keySite: blk.keySite.map((s, i) => (i < 49 ? s : site(1, 0, 0))) };
+  ok(readyLights(ML60, few) === null, "49 keys in place: not enough");
+
+  let bad = "";
+  try { encodeChip({ ...m.chip, reg: [[216, 0, 0]] }, 128); } catch (e) { bad = e.message; }
+  ok(/out of range/.test(bad) && decodeChip(new Uint8Array(400), 128) === null, "a register past 215 is refused; no magic: no chip part");
+
+  // Refused, with the reason in words
+  const no = await setUp({ board: "ml60", commitReason: 15 });
+  await no.lights.info();
+  let msg = "";
+  try { await no.lights.save(b.bytes); } catch (e) { msg = e.message; }
+  ok(/select or clock pin \(15\)/.test(msg) && lightReason(14) === "the light chip's part is bad" && lightReason(99) === "reason 99", "refused: " + msg);
+
+  const rep = lightsReport({ saInfo, light: after, chip: m.chip, seen: false, used: wiringPins(blk), lines: ["x"] });
+  ok(/AW20216S, data in PC12 clock PC10 select PC8 enable PC9 data out PC11/.test(rep) && /lights saved: yes, 65 lights$/m.test(rep) && /state: on \(1\)/.test(rep)
+    && /reason: ok \(0\)/.test(rep) && /the chip answered: yes/.test(rep) && /lights come on: no/.test(rep) && !/undefined|NaN/.test(rep), "report: pins, state, reason, the chip's answer, the owner's");
+  const none = lightsReport({ saInfo: { ...saInfo, lightOps: 2 }, light: before, chip: m.chip });
+  ok(/can't drive a light chip: needs 1\.12\.0/.test(none) && /lights saved: no/.test(none) && /answered: not known/.test(none) && /not asked/.test(none), "report on the older firmware");
 }
 
 console.log(fails ? `${fails} of ${n} checks FAILED` : `all ${n} checks passed`);

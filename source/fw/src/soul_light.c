@@ -17,6 +17,13 @@
  * frame after the supply switches on waits SL_SETTLE_MS, from the main loop
  * (rgb_driver_flush), so USB start-up never waits for it.
  *
+ * An LED driver chip (order SL_ORDER_CHIP, src SL_CHIP builds) gets the same
+ * colours as one message instead: AW20216S page 1, register 0, then its 216
+ * PWM registers. The chip is reset when its pins are taken and set up (global
+ * current, scaling, on) just before its first frame, all registers dark, as
+ * MadLions' stock firmware and QMK's aw20216s.c do. Reading the global
+ * current back says whether the chip answers.
+ *
  * Built for Soul AT32 builds with lighting (SOUL_LIGHT) and for the PC tests
  * (SA_HOST_TEST), where the pretend boards include this file.
  *
@@ -50,14 +57,17 @@ static bool sl_lit;
 static uint8_t sl_state, sl_reason;
 static bool sl_test_on;
 
-// The block the program is writing (op 16)
-static sl_block_t sl_stage;
+// The page the program is writing (op 16)
+static sl_page_t sl_staged;
+#define sl_stage sl_staged.b
 
 // Normal lighting colours (r, g, b) as src/rgb.c last set them
 static uint8_t sl_col[SL_MAX_LEDS][3];
 // The bytes on the wire: count * 24 LED bytes, then SL_TAIL zeros
 static uint8_t sl_buf[SL_MAX_LEDS * 24 + SL_TAIL];
 static uint8_t sl_out_count;
+// Bytes of the frame in sl_buf
+static uint16_t sl_out_len;
 static bool sl_dirty;
 
 // Pins the lights hold now (SA_NONE: none); a probe holds its data pin as an
@@ -65,6 +75,18 @@ static bool sl_dirty;
 static uint8_t sl_data = SA_NONE, sl_power = SA_NONE, sl_probe = SA_NONE;
 // The output in use is the bit-bang sender
 static bool sl_bb;
+#if SL_CHIP
+// The LED driver chip in use (NULL: a WS2812 chain) and its pins; set up
+// since its reset; it answered (SA_NONE: not asked yet)
+static const sl_chip_t *sl_chip;
+static uint8_t sl_cs = SA_NONE, sl_sck = SA_NONE, sl_miso = SA_NONE;
+static bool sl_chip_ready;
+static uint8_t sl_chip_answer = SA_NONE;
+#define SL_AW_WRITE(page) (uint8_t)(0xA0 | (page) << 1)
+#define SL_AW_READ(page) (uint8_t)(0xA1 | (page) << 1)
+enum { SL_AW_FUNCTION = 0, SL_AW_PWM = 1, SL_AW_SCALING = 2 };
+enum { SL_AW_GCR = 0x00, SL_AW_GCCR = 0x01, SL_AW_RESET = 0x2F, SL_AW_MIX = 0x46 };
+#endif
 // No frame before sl_after (ms); frames again every SL_RESEND_MS until
 // sl_until (and for as long as a test shows); the last one went at sl_last
 static uint32_t sl_after, sl_until, sl_last;
@@ -89,6 +111,10 @@ static uint16_t get16(const uint8_t *p) {
 static uint8_t sl_min(uint8_t a, uint8_t b) { return a < b ? a : b; }
 
 bool sl_pin_owned(uint8_t pin) {
+#if SL_CHIP
+  if (pin != SA_NONE && (pin == sl_cs || pin == sl_sck || pin == sl_miso))
+    return true;
+#endif
   return pin != SA_NONE && (pin == sl_data || pin == sl_power || pin == sl_probe);
 }
 
@@ -104,10 +130,15 @@ static bool sl_mode_ok(uint8_t mode) {
          mode == SA_MODE_LOW || mode == SA_MODE_HIGH;
 }
 
+static bool sl_is_chip(const sl_block_t *b) {
+  return SL_CHIP && b->order == SL_ORDER_CHIP;
+}
+
 uint8_t sl_block_validate(const sl_block_t *b) {
   if (memcmp(b->magic, SL_MAGIC, 4) != 0 || b->version != SL_VERSION)
     return SL_E_MAGIC;
-  if (b->count == 0 || b->count > SL_MAX_LEDS || b->order > SL_ORDER_MAX ||
+  if (b->count == 0 || b->count > SL_MAX_LEDS ||
+      (b->order > SL_ORDER_MAX && !sl_is_chip(b)) ||
       (b->power_pin != SA_NONE && !sl_mode_ok(b->power_mode)))
     return SL_E_FIELDS;
   for (uint32_t k = 0; k < SA_MAX_KEYS; k++)
@@ -121,6 +152,24 @@ uint8_t sl_block_validate(const sl_block_t *b) {
   return SL_OK;
 }
 
+// A whole light page: the block, and the chip part when the block asks for it
+uint8_t sl_page_validate(const sl_page_t *p) {
+  const uint8_t r = sl_block_validate(&p->b);
+#if SL_CHIP
+  if (r == SL_OK && sl_is_chip(&p->b)) {
+    const sl_chip_t *c = &p->c;
+    if (memcmp(c->magic, SL_CHIP_MAGIC, 4) != 0 || c->kind != SL_CHIP_AW20216S ||
+        sa_fnv1a(c, offsetof(sl_chip_t, check)) != c->check)
+      return SL_E_CHIP;
+    for (uint32_t i = 0; i < p->b.count; i++)
+      for (uint32_t j = 0; j < 3; j++)
+        if (c->reg[i][j] >= SL_CHIP_REGS)
+          return SL_E_CHIP;
+  }
+#endif
+  return r;
+}
+
 static bool sl_page_blank(void) {
   const uint8_t *p = sl_hw_page();
   for (uint32_t i = 0; i < sizeof(sl_block_t); i++)
@@ -130,8 +179,8 @@ static bool sl_page_blank(void) {
 }
 
 const sl_block_t *sl_block_written(void) {
-  const sl_block_t *b = (const sl_block_t *)sl_hw_page();
-  return b && sl_block_validate(b) == SL_OK ? b : NULL;
+  const sl_page_t *p = (const sl_page_t *)sl_hw_page();
+  return p && sl_page_validate(p) == SL_OK ? &p->b : NULL;
 }
 
 // Pins a light block (or a test) may use: the data pin one this build can
@@ -148,6 +197,34 @@ static uint8_t sl_pins_ok(uint8_t data, uint8_t power, uint8_t mode) {
   return SL_OK;
 }
 
+// A page's pins: a WS2812 chain's as above, a chip's all four or five
+static uint8_t sl_page_pins_ok(const sl_page_t *p) {
+  const sl_block_t *b = &p->b;
+#if SL_CHIP
+  if (sl_is_chip(b)) {
+    const sl_chip_t *c = &p->c;
+    const uint8_t pin[5] = {b->data_pin, c->cs_pin, c->sck_pin, b->power_pin,
+                            c->miso_pin};
+    if (!sl_hw_chip_supported(b->data_pin, c->sck_pin, c->miso_pin))
+      return SL_E_DATA_PIN;
+    for (uint32_t i = 0; i < 5; i++) {
+      // Only the enable and the data out may be missing
+      if (pin[i] == SA_NONE && i >= 3)
+        continue;
+      if (!sa_pin_free(pin[i]))
+        return i == 3 ? SL_E_POWER_PIN : SL_E_DATA_PIN;
+      for (uint32_t j = 0; j < i; j++)
+        if (pin[j] == pin[i])
+          return i == 3 ? SL_E_POWER_PIN : SL_E_DATA_PIN;
+      if (sa_wiring_has_pin(pin[i]))
+        return SL_E_WIRING;
+    }
+    return SL_OK;
+  }
+#endif
+  return sl_pins_ok(b->data_pin, b->power_pin, b->power_mode);
+}
+
 //--------------------------------------------------------------------+
 // The wire
 //--------------------------------------------------------------------+
@@ -158,8 +235,16 @@ static void sl_wait(void) {
     sa_hw_delay_us(10);
 }
 
-// One LED's 24 bytes, in the chain's colour order (order bit 0)
+// One LED's 24 bytes, in the chain's colour order (order bit 0); on a chip
+// its three PWM registers, behind the message's two address bytes
 static void sl_encode(uint8_t led, const uint8_t rgb[3], uint8_t order) {
+#if SL_CHIP
+  if (sl_chip) {
+    for (uint32_t j = 0; j < 3; j++)
+      sl_buf[2 + sl_chip->reg[led][j]] = rgb[j];
+    return;
+  }
+#endif
   const bool rgb_order = order & SL_ORDER_RGB;
   const uint8_t c[3] = {rgb_order ? rgb[0] : rgb[1], rgb_order ? rgb[1] : rgb[0],
                         rgb[2]};
@@ -172,17 +257,65 @@ static void sl_encode(uint8_t led, const uint8_t rgb[3], uint8_t order) {
 // count LEDs from cols (NULL: all off), then the zero tail
 static void sl_frame(uint8_t count, uint8_t order, const uint8_t (*cols)[3]) {
   static const uint8_t off[3] = {0, 0, 0};
+  sl_out_len = (uint16_t)(count * 24 + SL_TAIL);
+#if SL_CHIP
+  if (sl_chip) {
+    memset(sl_buf, 0, 2 + SL_CHIP_REGS);
+    sl_buf[0] = SL_AW_WRITE(SL_AW_PWM);
+    sl_out_len = 2 + SL_CHIP_REGS;
+  } else
+#endif
+    memset(&sl_buf[count * 24], 0, SL_TAIL);
   for (uint8_t i = 0; i < count; i++)
     sl_encode(i, cols ? cols[i] : off, order);
-  memset(&sl_buf[count * 24], 0, SL_TAIL);
   sl_out_count = count;
   sl_dirty = true;
 }
 
+#if SL_CHIP
+// One chip register written; waits for it
+static void sl_chip_write(uint8_t page, uint8_t reg, uint8_t v) {
+  // Static: the DMA reads it after sl_hw_send returns
+  static uint8_t m[3];
+  sl_wait();
+  m[0] = SL_AW_WRITE(page);
+  m[1] = reg;
+  m[2] = v;
+  sl_hw_send(m, sizeof(m));
+  sl_wait();
+}
+
+// The chip as its reset leaves it (all dark), then its currents, then on:
+// the order and values of MadLions' stock firmware (the global current is the
+// program's). About 0.6 ms, once, from the main loop.
+static void sl_chip_setup(void) {
+  // The frame waiting to go sits before it in the same buffer
+  uint8_t *scaling = &sl_buf[2 + SL_CHIP_REGS];
+  sl_chip_ready = true;
+  sl_chip_write(SL_AW_FUNCTION, SL_AW_GCCR, sl_chip->global_current);
+  scaling[0] = SL_AW_WRITE(SL_AW_SCALING);
+  scaling[1] = 0;
+  memset(&scaling[2], sl_chip->scaling, SL_CHIP_REGS);
+  sl_hw_send(scaling, 2 + SL_CHIP_REGS);
+  sl_wait();
+  // 12 switch lines, chip on; low power while all LEDs are dark
+  sl_chip_write(SL_AW_FUNCTION, SL_AW_GCR, 0xB1);
+  sl_chip_write(SL_AW_FUNCTION, SL_AW_MIX, 0x02);
+  if (sl_miso != SA_NONE) {
+    const uint8_t ask[2] = {SL_AW_READ(SL_AW_FUNCTION), SL_AW_GCCR};
+    sl_chip_answer = sl_hw_chip_read(ask, 2) == sl_chip->global_current;
+  }
+}
+#endif
+
 static void sl_send(void) {
+#if SL_CHIP
+  if (sl_chip && !sl_chip_ready)
+    sl_chip_setup();
+#endif
   sl_dirty = false;
   sl_last = sl_hw_ms();
-  sl_hw_send(sl_buf, (uint32_t)sl_out_count * 24 + SL_TAIL);
+  sl_hw_send(sl_buf, sl_out_len);
 }
 
 // The data pin's level with its weak pull-up after `us`: an LED input whose
@@ -239,11 +372,60 @@ static uint8_t sl_claim(uint8_t data, uint8_t power, uint8_t mode, bool bb) {
   return r;
 }
 
+#if SL_CHIP
+// Take a chip's pins, each push-pull only after the drive check: its enable
+// first, then select, clock and data; then reset it. On failure nothing is
+// held. The first frame waits SL_SETTLE_MS, with the chip's setup before it.
+static uint8_t sl_claim_chip(const sl_page_t *p) {
+  const sl_chip_t *c = &p->c;
+  const uint8_t pin[3] = {c->cs_pin, c->sck_pin, p->b.data_pin};
+  uint8_t r = sl_power_on(p->b.power_pin, p->b.power_mode);
+  if (r != SL_OK)
+    return r;
+  for (uint32_t i = 0; i < 3; i++)
+    if (!sw_drive_ok(pin[i])) {
+      if (sl_power != SA_NONE)
+        sa_hw_pin_mode(sl_power, SA_MODE_FLOAT);
+      sl_power = SA_NONE;
+      return i < 2 ? SL_E_CHIP_DRIVE : SL_E_DATA_DRIVE;
+    }
+  sa_hw_delay_us(1000);
+  sl_data = p->b.data_pin;
+  sl_cs = c->cs_pin;
+  sl_sck = c->sck_pin;
+  sl_miso = c->miso_pin;
+  sl_bb = false;
+  sl_chip = c;
+  sl_chip_ready = false;
+  sl_chip_answer = SA_NONE;
+  sl_hw_chip_start(sl_data, sl_sck, sl_miso, sl_cs);
+  sl_chip_write(SL_AW_FUNCTION, SL_AW_RESET, 0xAE);
+  const uint32_t now = sl_hw_ms();
+  sl_after = now + SL_SETTLE_MS;
+  sl_until = now + SL_SETTLE_MS + SL_BOOT_RESEND_MS;
+  return SL_OK;
+}
+#endif
+
+static uint8_t sl_claim_page(const sl_page_t *p) {
+#if SL_CHIP
+  if (sl_is_chip(&p->b))
+    return sl_claim_chip(p);
+#endif
+  return sl_claim(p->b.data_pin, p->b.power_pin, p->b.power_mode,
+                  p->b.order & SL_ORDER_BITBANG);
+}
+
 // Every LED on the wire off (waits for it), then the pins let go: the data
 // pin weak pull-down (idle low), the power pin floating
 static void sl_let_go(void) {
   if (sl_data != SA_NONE) {
     sl_wait();
+#if SL_CHIP
+    // A chip not set up yet is dark from its reset
+    if (sl_chip && !sl_chip_ready)
+      sl_out_count = 0;
+#endif
     if (sl_out_count) {
       sl_frame(sl_out_count, SL_ORDER_GRB, NULL);
       sl_send();
@@ -251,6 +433,12 @@ static void sl_let_go(void) {
     }
     sl_hw_stop(sl_data);
   }
+#if SL_CHIP
+  sl_chip = NULL;
+  sl_cs = sl_sck = sl_miso = SA_NONE;
+  sl_chip_ready = false;
+  sl_chip_answer = SA_NONE;
+#endif
   if (sl_probe != SA_NONE)
     sa_hw_pin_mode(sl_probe, SA_MODE_PULL_DOWN);
   if (sl_power != SA_NONE)
@@ -292,9 +480,7 @@ static void sl_set_layout(const sl_block_t *b) {
 static void sl_relight(void) {
   if (!sl_live)
     return;
-  const uint8_t r =
-      sl_claim(sl_live->data_pin, sl_live->power_pin, sl_live->power_mode,
-               sl_live->order & SL_ORDER_BITBANG);
+  const uint8_t r = sl_claim_page((const sl_page_t *)sl_live);
   if (r != SL_OK) {
     sl_state = SL_ST_UNUSED;
     sl_reason = r;
@@ -319,13 +505,14 @@ static void sl_load(void) {
     sl_state = SL_ST_NONE;
     return;
   }
-  uint8_t r = sl_block_validate(b);
+  const sl_page_t *p = (const sl_page_t *)b;
+  uint8_t r = sl_page_validate(p);
   if (r != SL_OK) {
     sl_state = SL_ST_DAMAGED;
     sl_reason = r;
     return;
   }
-  r = sl_pins_ok(b->data_pin, b->power_pin, b->power_mode);
+  r = sl_page_pins_ok(p);
   if (r != SL_OK) {
     sl_state = SL_ST_UNUSED;
     sl_reason = r;
@@ -348,6 +535,10 @@ void sl_test_reset(void) {
   sl_after = sl_until = sl_last = sl_hw_ms();
   sl_state = sl_reason = 0;
   sl_out_count = 0;
+  sl_chip = NULL;
+  sl_cs = sl_sck = sl_miso = SA_NONE;
+  sl_chip_ready = false;
+  sl_chip_answer = SA_NONE;
   memset(sl_no_keys, SA_NONE, sizeof(sl_no_keys));
   sl_set_layout(NULL);
 }
@@ -402,13 +593,14 @@ static void sl_test_end(void) {
 }
 
 bool sl_command(uint8_t op, const uint8_t *in, uint8_t *out) {
-  const uint32_t size = sizeof(sl_block_t);
+  const uint32_t size = sizeof(sl_page_t);
   switch (op) {
   case 0: {
     // Info -> [1] 1 = driver present [2] max LEDs [3] saved block valid [4]
     // data pin [5] power pin [6] power mode [7] count [8] order [9] max
     // brightness (no valid block: 255 255 0 0 0 0) [10] state (SL_ST_*) [11]
-    // reason (SL_E_*) [12..13] block size
+    // reason (SL_E_*) [12..13] bytes op 16 takes and op 18 gives [14] the LED
+    // driver chip answered: 1 yes, 0 no, 255 no chip or not asked yet
     const sl_block_t *b = sl_block_written();
     out[1] = sl_hw_page() != NULL;
     out[2] = SL_MAX_LEDS;
@@ -426,6 +618,11 @@ bool sl_command(uint8_t op, const uint8_t *in, uint8_t *out) {
     out[10] = sl_test_on ? SL_ST_TEST : sl_state;
     out[11] = sl_reason;
     put16(&out[12], (uint16_t)size);
+#if SL_CHIP
+    out[14] = sl_chip_answer;
+#else
+    out[14] = SA_NONE;
+#endif
     return true;
   }
   case 1: {
@@ -487,10 +684,9 @@ bool sl_command(uint8_t op, const uint8_t *in, uint8_t *out) {
       for (uint32_t j = 0; j < 3; j++)
         lit[j] = (uint8_t)(lit[j] * SL_TEST_BUDGET / sum);
     static const uint8_t off[3] = {0, 0, 0};
+    sl_frame(count, order, NULL);
     for (uint32_t i = 0; i < count; i++)
       sl_encode((uint8_t)i, i >= first && i - first < n ? lit : off, order);
-    memset(&sl_buf[count * 24], 0, SL_TAIL);
-    sl_out_count = count;
     sl_after = sl_hw_ms();
     sl_send();
     out[1] = 0;
@@ -506,27 +702,27 @@ bool sl_command(uint8_t op, const uint8_t *in, uint8_t *out) {
     const uint32_t off = get16(&in[2]), len = in[4];
     if (len > 56 || off + len > size)
       return false;
-    memcpy((uint8_t *)&sl_stage + off, &in[5], len);
+    memcpy((uint8_t *)&sl_staged + off, &in[5], len);
     return true;
   }
   case 4: {
     // Commit the staged block: checked, pins checked and drive-checked,
     // written, read back, lit -> [1] reason (SL_E_*)
-    uint8_t r = sl_hw_page() ? sl_block_validate(&sl_stage) : SL_E_NO_PAGE;
+    uint8_t r = sl_hw_page() ? sl_page_validate(&sl_staged) : SL_E_NO_PAGE;
+    // A WS2812 block alone; a chip's with its part
+    const uint32_t len = sl_is_chip(&sl_stage) ? size : sizeof(sl_block_t);
     if (r == SL_OK && sa_finder_busy())
       r = SL_E_BUSY;
     if (r == SL_OK)
-      r = sl_pins_ok(sl_stage.data_pin, sl_stage.power_pin,
-                     sl_stage.power_mode);
+      r = sl_page_pins_ok(&sl_staged);
     if (r == SL_OK) {
       sl_test_on = false;
       sl_let_go();
-      r = sl_claim(sl_stage.data_pin, sl_stage.power_pin, sl_stage.power_mode,
-                   sl_stage.order & SL_ORDER_BITBANG);
+      r = sl_claim_page(&sl_staged);
       sl_out_count = 0;
       sl_let_go();
-      if (r == SL_OK && (!sl_hw_page_write(&sl_stage, size) ||
-                         memcmp(sl_hw_page(), &sl_stage, size) != 0))
+      if (r == SL_OK && (!sl_hw_page_write(&sl_staged, len) ||
+                         memcmp(sl_hw_page(), &sl_staged, len) != 0))
         r = SL_E_FLASH;
       // The page as it is now: the new block, or what was there
       sl_load();

@@ -201,6 +201,15 @@ V2. A finder report from a real MAD Light 60 HE (2026-12-22) shows the same
 nine steady inputs and that only PB3 PB4 PB5 move them. Fn is the corner key,
 as in the stock keymap.
 
+**Its lights** (Soul HE 2.18.0, Soul AT32 1.12.0). The map also carries the board's 65
+lights: an AW20216S LED driver chip on SPI3 (PC10 clock, PC11 out, PC12 in, PC8 select, PC9
+enable), from the same stock firmware (start-up at 0x080218DC, registers of each light at
+0x0802B388, light of each key at 0x0802C25C). The open MAD60 HE V2 firmware has the same
+registers for all 61 keys. Nothing is asked: the program matches each saved key to its place
+by select pins and input, so a wiring saved by the key finder works too, writes the light
+block (docs/PROTOCOL.md) and reads back whether the chip answers. The lights come on by
+themselves after the map, or with **Turn on the lights** on the Home page.
+
 That report also showed why the finder failed there, fixed in 2.17.7:
 
 - All its sensors rest within about 100 counts, so a select pin moves an input

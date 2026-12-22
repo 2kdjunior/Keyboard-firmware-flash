@@ -25,6 +25,10 @@
  * false: the universal finder's non-RongYuan boards, where PA10 may be a key
  * wiring pin) has no rail: frames always count, PA10 reads as the board
  * makes it.
+ *
+ * The AW20216S beside it (sa_fake_leds.h) takes messages as the real chip
+ * does: 0xA0 | page << 1 | read, the register, then data with the register
+ * counting up. It answers only with its enable pin high.
  */
 #include "../../../src/soul_light.c"
 
@@ -41,6 +45,74 @@ uint8_t led_rgb[SL_MAX_LEDS][3], led_wire[SL_MAX_LEDS][3];
 uint8_t led_rail_pin = SA_PIN(1, 13), led_rail_mode = SA_MODE_HIGH;
 static uint8_t led_pin = SA_NONE;
 static bool led_bitbang, led_rail_was, led_chain = true;
+
+uint8_t aw_reg[3][256];
+int aw_frames, aw_resets, aw_faults;
+bool aw_there = true;
+static bool aw_on; // SPI3 runs for it
+static uint32_t aw_reset_us;
+
+static void aw_clear(void) { memset(aw_reg, 0, sizeof(aw_reg)); }
+
+static bool aw_wired(void) {
+  return pin_mode[AW_CS] == SA_MODE_HIGH && pin_mode[AW_SCK] == SA_MODE_LOW &&
+         pin_mode[AW_MOSI] == SA_MODE_LOW;
+}
+
+uint8_t aw_level(uint8_t reg) {
+  if (!aw_there || pin_mode[AW_EN] != SA_MODE_HIGH || !(aw_reg[0][0] & 1))
+    return 0;
+  return (uint8_t)((uint32_t)aw_reg[1][reg] * aw_reg[2][reg] / 255 *
+                   aw_reg[0][1] / 255);
+}
+
+bool sl_hw_chip_supported(uint8_t mosi, uint8_t sck, uint8_t miso) {
+  return mosi == AW_MOSI && sck == AW_SCK && (miso == AW_MISO || miso == SA_NONE);
+}
+
+static void aw_send(const uint8_t *b, uint32_t n) {
+  now_us += 2 + n * 32 / 27; // 6.75 MHz
+  if (!aw_wired() || n < 3 || (b[0] & 0xF1) != 0xA0 || (b[0] >> 1 & 7) > 2) {
+    aw_faults++;
+    return;
+  }
+  if (!aw_there || pin_mode[AW_EN] != SA_MODE_HIGH)
+    return;
+  const uint8_t page = b[0] >> 1 & 7;
+  if (page == 0 && b[1] == 0x2F && n == 3 && b[2] == 0xAE) {
+    aw_clear();
+    aw_resets++;
+    aw_reset_us = now_us;
+    return;
+  }
+  if (now_us - aw_reset_us < 2000 || b[1] + n - 2 > (page ? 216u : 256u)) {
+    aw_faults++;
+    return;
+  }
+  memcpy(&aw_reg[page][b[1]], &b[2], n - 2);
+  if (page == 1 && b[1] == 0 && n == 218)
+    aw_frames++;
+}
+
+void sl_hw_chip_start(uint8_t mosi, uint8_t sck, uint8_t miso, uint8_t cs) {
+  if (!sl_hw_chip_supported(mosi, sck, miso) || cs != AW_CS || aw_on ||
+      led_pin != SA_NONE)
+    aw_faults++;
+  sa_hw_pin_mode(cs, SA_MODE_HIGH);
+  sa_hw_pin_mode(sck, SA_MODE_LOW);
+  sa_hw_pin_mode(mosi, SA_MODE_LOW);
+  led_pin = mosi;
+  aw_on = true;
+}
+
+uint8_t sl_hw_chip_read(const uint8_t *b, uint32_t n) {
+  now_us += 5;
+  if (!aw_on || !aw_wired() || n != 2 || (b[0] & 0xF1) != 0xA1 || (b[0] >> 1 & 7) > 2) {
+    aw_faults++;
+    return 0xFF;
+  }
+  return aw_there && pin_mode[AW_EN] == SA_MODE_HIGH ? aw_reg[b[0] >> 1 & 7][b[1]] : 0;
+}
 
 uint32_t sl_hw_ms(void) { return now_us / 1000; }
 
@@ -83,8 +155,11 @@ bool leds_rail_on(void) {
   return pin_mode[led_rail_pin] == led_rail_mode;
 }
 
-// A pin's mode changed: the rail going off loses what the LEDs showed
+// A pin's mode changed: the rail going off loses what the LEDs showed, the
+// chip's enable going off its registers
 void leds_pins_changed(void) {
+  if (pin_mode[AW_EN] != SA_MODE_HIGH)
+    aw_clear();
   const bool on = leds_rail_on();
   if (led_rail_was && !on) {
     led_n = 0;
@@ -110,6 +185,10 @@ void leds_reset(void) {
   led_pin = SA_NONE;
   led_bitbang = false;
   led_chain = true;
+  aw_clear();
+  aw_on = false;
+  aw_there = true;
+  aw_frames = aw_resets = aw_faults = 0;
   leds_rail_env();
   led_rail_was = leds_rail_on();
 }
@@ -119,6 +198,8 @@ void leds_reset(void) {
 void leds_power_cycle(void) {
   led_pin = SA_NONE;
   led_bitbang = false;
+  aw_on = false;
+  aw_clear();
   sl_test_reset();
 }
 
@@ -147,6 +228,11 @@ void sl_hw_start(uint8_t pin, bool bitbang) {
 void sl_hw_stop(uint8_t pin) {
   if (pin != led_pin)
     led_faults++;
+  if (aw_on) {
+    sa_hw_pin_mode(AW_CS, SA_MODE_PULL_UP);
+    sa_hw_pin_mode(AW_SCK, SA_MODE_PULL_DOWN);
+    aw_on = false;
+  }
   sa_hw_pin_mode(pin, SA_MODE_PULL_DOWN);
   led_pin = SA_NONE;
   led_bitbang = false;
@@ -165,6 +251,10 @@ static bool leds_bb_bit_ok(bool one) {
 }
 
 void sl_hw_send(const uint8_t *b, uint32_t n) {
+  if (aw_on) {
+    aw_send(b, n);
+    return;
+  }
   if (led_pin == SA_NONE ||
       (pin_mode[led_pin] != SA_MODE_LOW && pin_mode[led_pin] != SA_MODE_HIGH))
     led_faults++;

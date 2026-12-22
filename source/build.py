@@ -427,6 +427,9 @@ def main() -> None:
     light_page = 2048 if soul_cfg.get("light_page") else 0
     if light_page:
         flags.append("-DSOUL_LIGHT=1")
+    # ... and the AW20216S LED driver chip on SPI3 (MadLions' 60% boards)
+    if soul_cfg.get("light_chip"):
+        flags.append("-DSOUL_LIGHT_CHIP=1")
     vendor = kb_json.get("_soul", {}).get("vendor")
     if vendor:
         # Behind a maker's own updater (include/soul_vendor.h)
