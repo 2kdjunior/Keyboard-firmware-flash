@@ -37,7 +37,7 @@ untested on hardware.
 ## Where we stand
 
 <!-- coverage:counts -->
-**572 models from 148 brands.** A (case shut): **83**. B (open case once): **211**. C (built, research): **105**. D (no route): **173**.
+**572 models from 148 brands.** A (case shut): **83**. B (open case once): **220**. C (built, research): **96**. D (no route): **173**.
 <!-- /coverage:counts -->
 
 In plain words:
@@ -128,10 +128,11 @@ Other big levers, by how many models they move:
 |---|---|---|
 | B | stock file | 187 |
 | B | usb capture | 24 |
+| B | hardware test | 9 |
 | C | chip photo | 40 |
-| C | usb capture | 27 |
+| C | usb capture | 25 |
 | C | stock file | 23 |
-| C | hardware check | 13 |
+| C | hardware check | 6 |
 | C | port | 2 |
 | D | stock file | 54 |
 | D | chip photo | 47 |
@@ -190,7 +191,7 @@ Soul HE offers these today through the maker's own updater or the chip's own upd
 | Wooting | 60HE+ | GigaDevice GD32F303 | hardware test | first run on a real one |
 | Wooting | 80HE | GigaDevice GD32F425 | hardware test | first run on a real one (openwoot runs this way) |
 
-### B. Works after opening the case once (211)
+### B. Works after opening the case once (220)
 
 Soul AT32 goes on through the Artery chip's own recovery mode: open the case once, hold the BOOT pad while plugging in. The whole chip is saved first. Most of these become A when Soul HE has a stock copy (the maker's update file) or knows the maker's update-mode ID.
 
@@ -200,6 +201,7 @@ Soul AT32 goes on through the Artery chip's own recovery mode: open the case onc
 | Acrox | KM9 | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | AIM1 | MATATAKI (US) | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | AJAZZ | AK680 MAX, AK680 MC, ALUX60, ALUX68 AIR, ALUX68 PRO, NS67, NS67 PRO, NS87 | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
+| AJAZZ | AK820 MAX HE (wired 8K, Witmod) | Nuvoton M484 (Cortex-M4F, HS USB) | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | Akko | 5075 V5 HE, 5075 V5 TMR, 5087 V5 TMR, MOD68 HE | Artery AT32F405 (RY5088) | stock file | the maker's update file makes it case-free |
 | Akko | 5075B V2 HE, 5075S HE, 5087B V2 HE, 5087S V2 HE, MOD007 V5 HE, MOD007S V3 HE, RAY68 | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | Ardor Gaming | Radiant | Artery AT32F405 (RY5088) | stock file | the maker's update file makes it case-free |
@@ -213,11 +215,13 @@ Soul AT32 goes on through the Artery chip's own recovery mode: open the case onc
 | BOYI | H60Pro | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | Cherry Xtrfy | K5 Pro TMR | Artery AT32F405 (RY5088) | usb capture | RongYuan update-mode ID on Cherry's VID + stock file |
 | Cherry Xtrfy | MX 8.2 Pro TMR | Artery AT32F405 (RY5088) | usb capture | RongYuan update-mode ID on Cherry's VID (stock is on RongYuan's server) |
+| Chilkey | Slice75 HE | HPMicro HPM5300 (XS117) | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | Colorful | QY98 Ultra | Artery AT32F405 (RY5088) | stock file | maker's update file |
 | Darkforce | Fib(68) | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | Delux | RTS1 V2 | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | DNS | GP87HE | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | DSPIXEL | DS KEY / Magic 80 | Artery AT32F405 (RY5088) | stock file | the maker's update file makes it case-free |
+| E-YOOSO | HZ-94 | Nuvoton M484 (Cortex-M4F, HS USB) | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | Edra | EK368RT | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | Epomaker | 65 (Epomaker 65), G84 HE, HE68 Lite, HE75 Mag, M65 | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | Epomaker | HE108 | Artery AT32F405 (RY5088) | stock file | the maker's update file makes it case-free |
@@ -241,6 +245,7 @@ Soul AT32 goes on through the Artery chip's own recovery mode: open the case onc
 | IDJ | H60HE | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | ikbc | MK25069 / CZ-206 | Artery AT32F405 (RY5088) | stock file | maker's update file |
 | IROK | ND63 (RY5088 version) | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
+| IROK | MU68 / NA87 (Witmod), ND75 HE | Nuvoton M484 (Cortex-M4F, HS USB) | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | Jingsu | KA67 | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | Kaiku (凯酷) | KC68 | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | Keydous | NJ68 Pro-CP, NJ80-CP V3 | Artery AT32F405 (RY5088) | stock file | the maker's update file makes it case-free |
@@ -254,6 +259,7 @@ Soul AT32 goes on through the Artery chip's own recovery mode: open the case onc
 | MageGee | CAPTAIN87, MK25020, MK25022 | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | Mambasnake | M82HE, X60HE | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | Meetion | Magic A68 / A75 | Artery AT32F405 (RY5088) | stock file | the maker's update file makes it case-free |
+| MelGeek | MADE68 Air, MADE68 Pro, Real67 | HPMicro HPM5300 family | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | Micropack | K-68M | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | Mixingren (咪星人) | H60 | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 | MonsGeek | FUN68, FUN75, M1 V5 HE, M1 V5 TMR, M2 V5 HE, M3 V5 HE, Verve68T | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
@@ -287,6 +293,7 @@ Soul AT32 goes on through the Artery chip's own recovery mode: open the case onc
 | VKMS | NB68, NB68 Max, VK MAG68, VK99 Gaming | Artery AT32F405 (RY5088) | usb capture | update-mode ID on this VID + the maker's update file |
 | VKMS | VK MAG75, VK MAG75 Lite, VK MAG75 Pro | Artery AT32F405 (RY5088) | usb capture | RongYuan update-mode ID on this maker's own VID (stock image is on RongYuan's server) |
 | Winstar | RK-X44-67 | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
+| WLMOUSE | Ying75 | HPMicro HPM5300 (XS117) | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | Womier | KF305, SK61 HE, SK75 TMR | Artery AT32F405 (RY5088) | stock file | the maker's update file makes it case-free |
 | Womier | M68 HE Pro | Artery AT32F405 (RY5088) | usb capture | update-mode ID on this VID + the maker's update file |
 | XinMeng | Beat65, Beat68, Beat75, K980, K982D | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
@@ -294,13 +301,12 @@ Soul AT32 goes on through the Artery chip's own recovery mode: open the case onc
 | Yunzii | B75 Pro | Artery AT32F405 (RY5088) | stock file | the maker's update file makes it case-free |
 | Yunzii | RT75 Pro | Artery AT32F405 (RY5088) | stock file | the maker's update file (ry_upgrade) makes it case-free |
 
-### C. Soul is built for the chip, but the route is still research (105)
+### C. Soul is built for the chip, but the route is still research (96)
 
 A Soul build exists for the chip (CH32V, HPM, M480, N32G, N32H, CH58x, Bytech, Sonix overlay, Soul AT32), but Soul HE does not offer it on screen yet. The last column says what is missing.
 
 | Brand | Models | Chip | What's owed | Next step |
 |---|---|---|---|---|
-| AJAZZ | AK820 MAX HE (wired 8K, Witmod) | Nuvoton M484 (Cortex-M4F, HS USB) | hardware check | confirm the Nuvoton ISP route and the stock copy, then offer Soul M480 |
 | AJAZZ | AK820 MAX HE (Sonix version), AK980 MAX HE | Sonix SN34F280 | stock file | its stock file, to make its overlay recipe (the flasher is done) |
 | AJAZZ | AK029 V2 (RY6602 version) | WCH CH584M (RY6602) | hardware check | first run of Soul CH58x |
 | Akko | TAC75 HE (Bytech version) | Geehy APM32F405 class, Geehy HS USB | usb capture | one USB recording of the maker's updater (BY_UpgradeTool) |
@@ -311,17 +317,14 @@ A Soul build exists for the chip (CH32V, HPM, M480, N32G, N32H, CH58x, Bytech, S
 | AULA | HERO 68 HE, HERO 75 HE, HERO 84 HE, HERO 87 HE, HERO 99 / 108 HE, HERO HE Air / XS / MINI, WIN68 HE Ultra | Geehy APM32F405 class, Geehy HS USB | usb capture | one USB recording of the maker's updater (BY_UpgradeTool) |
 | AULA | F75 HE, MINI 60 HE | Sonix SN34F280 | stock file | its stock file, to make its overlay recipe (the flasher is done) |
 | AULA | WIN 60 HE PRO / MAX, WIN 68 HE PRO / MAX | XS105 RISC-V, CH32V30x-like [guess] | chip photo | confirm the part, then Soul CH32V through the XSYD loader |
-| Chilkey | Slice75 HE | HPMicro HPM5300 (XS117) | usb capture | one USB recording of its update |
 | Chilkey | ND65 CS HE / SF60 HE / Slice68 HE | XS117 [likely] | stock file | one stock file to confirm XS117 |
 | Dareu | COOL 68 | Geehy APM32F405 class, Geehy HS USB | usb capture | one USB recording of the maker's updater (BY_UpgradeTool) |
-| E-YOOSO | HZ-94 | Nuvoton M484 (Cortex-M4F, HS USB) | hardware check | confirm the Nuvoton ISP route and the stock copy, then offer Soul M480 |
 | Epomaker | HE80 | Sonix SN34F280 | stock file | its stock file, to make its overlay recipe (the flasher is done) |
 | Fantech | ATOM HE68 / HE68 Pro | Sonix SN34F280 | stock file | its stock file, to make its overlay recipe (the flasher is done) |
 | FuryCube | M35HE, M68HE v2 | Geehy APM32F405 class, Geehy HS USB | usb capture | one USB recording of the maker's updater (BY_UpgradeTool) |
 | FuryCube | M30HE (keypad) | WCH CH32V30x class (RISC-V) | chip photo | confirm the WCH part |
 | GravaStar | K98 Pro | Geehy APM32F405 class, Geehy HS USB | usb capture | one USB recording of the maker's updater (BY_UpgradeTool) |
 | IPI | AURORA65+ / AURORA 75 PRO+ / QBZ65+ / flash68+, Flash75 (Deep Ocean / Thunder V2), QBZ65 / AURORA65 / RAIN65, QBZ75 / Aurora 75 / G75 | Geehy APM32F405 class, Geehy HS USB | usb capture | one USB recording of the maker's updater (BY_UpgradeTool) |
-| IROK | MU68 / NA87 (Witmod), ND75 HE | Nuvoton M484 (Cortex-M4F, HS USB) | hardware check | confirm the Nuvoton ISP route and the stock copy, then offer Soul M480 |
 | Keychron | Carbon 60 HE 8K, F4 HE 8K keypad, J2 HE 8K, J8 HE 8K, Q1 HE 8K, Q16 HE 8K, Q19 HE 8K, Q2 HE 8K, Q3 HE 8K, Q5 HE 8K, Q6 HE 8K, V6 Ultra 8K (magnetic + mechanical) | not public (Artery AT32F405 [guess], some TMR) | chip photo | reset-button update-mode ID (2E3C:DF11 would mean Artery) or a stock file |
 | Keychron | K2 HE / K4 HE / K10 HE / Q1 / Q3 / Q5 / Q6 HE (newer revisions) | probably ST STM32F401 | stock file | press Ask the keyboard which chip it has; wiring by key finder |
 | Keychron | Q11 HE (split) | probably ST STM32F401 | stock file | chip answer + split wiring |
@@ -332,13 +335,11 @@ A Soul build exists for the chip (CH32V, HPM, M480, N32G, N32H, CH58x, Bytech, S
 | MCHOSE | Ace 60 | Nations N32G43x | hardware check | first run of the research build (emulator only so far) |
 | MCHOSE | Ace 68 Air 2, Ace 68 Air III, Ace 68 III, Ace 68 Turbo 8K, Ace 68 V2 III, Ace 75 8K, Mix 87 III | Nations N32H48x [likely] | usb capture | update-mode ID + one M HUB update capture (Soul N32H and writer are built) |
 | MCHOSE | Ace 60 Pro, Ace 60 Pro Nordic, Ace 60X, Ace 68, Ace 68 Air II, Ace 68 Pro, Jet 75, Mix 87 (first version), Zero75X | WCH RISC-V (CH32V30x class) | chip photo | confirm the WCH part, then Soul CH32V |
-| MelGeek | MADE68 Air, MADE68 Pro, Real67 | HPMicro HPM5300 family | hardware check | check the chip is not locked; then Soul HPM (case open once) |
 | NuPhy | Air60 HE | Artery AT32F405 (from its stock file) | port | board profile (wiring) + NuPhy route for this PID |
 | NuPhy | Field75 HE (V1 / V2), Halo65 HE | WCH CH32V30x class (RISC-V) | chip photo | confirm the WCH part, then Soul CH32V |
 | Red Square | Alumix 104 Yotei, Alumix 68 Yotei | Sonix SN34F280 | stock file | its stock file, to make its overlay recipe (the flasher is done) |
 | Royal Kludge | RK-C60 / R75 Pro (magnetic) / RK_858, RK68 HE | Geehy APM32F405 class, Geehy HS USB | usb capture | one USB recording of the maker's updater (BY_UpgradeTool) |
 | Royal Kludge | C68 HE, C84 HE, C87 HE, C96 HE, C98 HE (8 kHz), M75 HE | SparkLink 1CA2, RISC-V XS105 class [guess] | stock file | one stock file to confirm the RISC-V part, then Soul CH32V |
-| WLMOUSE | Ying75 | HPMicro HPM5300 (XS117) | usb capture | one USB recording of its update (older SparkLink head) |
 | Wooting | 60HE (ARM), Two HE (ARM), UwU, UwU RGB | ARM, probably GD32F303 class | stock file | one stock file to confirm chip and layout, then the 60HE+ build |
 
 ### D. No route yet (173)

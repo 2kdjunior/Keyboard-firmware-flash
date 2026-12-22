@@ -30,6 +30,8 @@ let owner = 0;
 
 // ctx: { kb: () => Soul Keyboard | null, vendor: () => Soul's updater vendor
 // (16 = SparkLink) | 0, status(text, kind), desktop }
+export const SOUL_BUILT_IN = { file: "firmware/hpm/Soul-HPM-SparkLink-v1.14.0.bin", name: "Soul HPM (SparkLink) 1.14.0" };
+
 export function createSparkLinkUI(ctx = {}) {
   const box = document.getElementById("sparklinkbox");
   const me = ++owner;
@@ -125,10 +127,19 @@ export function createSparkLinkUI(ctx = {}) {
     say(lines.join(" "), "");
   }
 
+  // 2.24: the program carries the Soul build, so no file has to be found
+  async function builtInSoul(st) {
+    const dk = ctx.desktop || window.soulDesktop;
+    const bytes = dk?.readBundled ? await dk.readBundled(SOUL_BUILT_IN.file) : new Uint8Array(await (await fetch(SOUL_BUILT_IN.file)).arrayBuffer());
+    const s = checkSoul(bytes, st?.board ?? null);
+    if (!s.ok) throw new Error(s.errors[0]);
+    return { name: SOUL_BUILT_IN.name, bytes };
+  }
+
   async function install(k) {
     const st = read(KEY);
     if (!st) throw new Error("Keep the stock file first.");
-    if (!soulFile) throw new Error("Choose the Soul file (soul-hpm-sparklink.bin) first.");
+    if (!soulFile) soulFile = await builtInSoul(st);
     cur = k;
     progress(true, 0, "Installing Soul");
     const r = await installSoul(await open(k.dev), {
@@ -195,7 +206,7 @@ export function createSparkLinkUI(ctx = {}) {
       <p class="note">SparkLink's loader can't send the firmware back, so the maker's stock file for this board is kept first. The loader itself is never written; if Soul does not start, unplugging and plugging back in brings the stock firmware back from the loader's backup copy.</p>
       ${k && !k.dev ? '<p><button id="slallow">Allow its update channel</button></p>' : ""}
       ${k && mode === RUN.APP ? `<p><b>1.</b> ${st && st.vid === k.vid && st.pid === k.pid ? `Stock file kept (board ${hex(st.board, 8)}${st.knownVersion ? `, v${esc(st.knownVersion)}` : ""}).` : "Keep the maker's stock file (SparkLink .bin for this keyboard)."} <button id="slkeep">${st ? "Keep another" : "Choose the stock file"}</button></p>
-        ${st ? `<p><b>2.</b> ${soulFile ? `Soul file: ${esc(soulFile.name)}.` : "Choose the Soul file (soul-hpm-sparklink.bin)."} <button id="slsoul">${soulFile ? "Choose another" : "Choose the Soul file"}</button> ${soulFile ? '<button class="primary" id="slinstall">Install Soul</button>' : ""}</p>` : ""}` : ""}
+        ${st ? `<p><b>2.</b> ${soulFile ? `Soul file: ${esc(soulFile.name)}.` : `${esc(SOUL_BUILT_IN.name)} (built in).`} <button class="primary" id="slinstall">Install Soul</button> <button id="slsoul">${soulFile ? "Choose another" : "Use another Soul file"}</button></p>` : ""}` : ""}
       ${k && mode === RUN.LOADER ? `<p>${st ? '<button id="slstock">Put the stock firmware back</button>' : "No stock file is kept on this PC: unplug and plug the keyboard back in (the loader restores its backup copy), or keep the stock file on the PC that has it."} ${bk?.ok && bk.isStock ? '<button id="slbackup">Use the backup copy (no file)</button>' : ""}</p>` : ""}
       ${soulHere ? `<p>Soul is running. <button id="slcheck">Check the backup copy</button> <button id="slupdate">Update mode (SparkLink loader)</button></p>` : ""}
       <div id="slprog" class="hidden"><div class="bar"><i></i></div><span></span></div>
