@@ -191,7 +191,7 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     } else if (r) {
       const is8k = KEYCHRON_8K.some((k) => k.id === r);
       steps.innerHTML = `<p class="note" style="margin:10px 0 0">${is8k
-        ? "The 8000 Hz boards' chip is not public. Every Keychron 8K board in Keychron's source is an Artery AT32F405, so this one probably is too [guess]: if holding its reset button while plugging in shows \"Keyboard in recovery mode (Artery chip)\" on the Home page, that route (Soul AT32 with the key finder) applies. Soul HE does nothing with it from here."
+        ? "The Q HE 8K boards are not the STM32F401 this box is for. By Keychron's own specs they most likely have an HPMicro HPM5321 (RISC-V) chip, and Keychron's updater treats their update mode as a different kind (\"XJ\"). Their wiring is not in Keychron's public source. Soul HE does nothing with them from here."
         : "A newer revision whose sensors and wiring are not in Keychron's public source. Press \"Ask the keyboard which chip it has\" with it plugged in normally. Soul HE does not install anything on it yet."}</p>`;
     } else {
       steps.innerHTML = `<p class="note" style="margin:10px 0 0">Pick your model first. Every STM32 chip uses the same update-mode ID, so Soul HE does nothing with a chip in update mode until you have.</p>`;
