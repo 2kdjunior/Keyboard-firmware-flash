@@ -71,6 +71,35 @@ typedef struct {
 static ev_trace_t ev_traces[SOUL_EV_TRACES];
 static uint8_t ev_trace_next, ev_trace_id;
 
+// Proof Recorder (2.11): per key, whether this stroke's press was judged by
+// the trial rule and whether the trial accepted it; a misclick mark waiting
+// for the key's stroke to end; and the counts since power-up (or 0xB9 reset)
+static uint8_t trial_judged[(NUM_KEYS + 7) / 8];
+static uint8_t trial_seen[(NUM_KEYS + 7) / 8];
+static uint8_t mark_pending[(NUM_KEYS + 7) / 8];
+static uint8_t trial_floor = SOUL_TRIAL_FLOOR;
+static struct {
+  uint32_t fires, refused, marked, marked_refused;
+} proof;
+#define BIT_ON(b, k) (((b)[(k) / 8] >> ((k) % 8)) & 1u)
+#define BIT_SET(b, k) ((b)[(k) / 8] |= (uint8_t)(1u << ((k) % 8)))
+#define BIT_CLR(b, k) ((b)[(k) / 8] &= (uint8_t) ~(1u << ((k) % 8)))
+
+void soul_trial_note(uint32_t key, uint8_t distance, uint8_t firm) {
+  const intent_state_t *st = &intent_state[key];
+  if (!st->pressed)
+    return;
+  BIT_SET(trial_judged, key);
+  if (soul_trial_ok(st, distance, firm, trial_floor))
+    BIT_SET(trial_seen, key);
+}
+
+static void proof_count_mark(const uint8_t *ev) {
+  proof.marked++;
+  if (ev[2] & SOUL_EV_REFUSED)
+    proof.marked_refused++;
+}
+
 static uint8_t ev_u8(uint32_t v) { return (uint8_t)(v > 255 ? 255 : v); }
 
 static uint8_t ev_speed(int32_t x16) {
@@ -159,6 +188,24 @@ static void ev_push(uint32_t key, ev_key_t *e, uint8_t why, uint8_t chg,
   ev[1] = (uint8_t)(why | (ev_lowest ? SOUL_EV_LP : 0) |
                     (fast ? SOUL_EV_FAST : 0) | (rebound ? SOUL_EV_REBOUND : 0));
   ev[2] = (uint8_t)((chg & 0x3F) | (e->flags & K_HAS_TRACE ? SOUL_EV_TRACE : 0));
+  if (why != SOUL_EV_MARK) {
+    // Proof Recorder: judged and never accepted = the trial refused it
+    if (fire) {
+      proof.fires++;
+      if (BIT_ON(trial_judged, key) && !BIT_ON(trial_seen, key)) {
+        ev[2] |= SOUL_EV_REFUSED;
+        proof.refused++;
+      }
+      if (BIT_ON(mark_pending, key)) {
+        // Marked while the key was still down
+        ev[1] |= SOUL_EV_MARKED;
+        proof_count_mark(ev);
+      }
+    }
+    BIT_CLR(trial_judged, key);
+    BIT_CLR(trial_seen, key);
+    BIT_CLR(mark_pending, key);
+  }
   ev[3] = peak;
   ev[4] = fire;
   ev[5] = speed;
@@ -194,7 +241,7 @@ static void ev_key_on(uint32_t key, uint8_t raw, uint32_t bits,
     ev_trace_add(key, e, raw, now_us);
   const intent_state_t *st = &intent_state[key];
   if (intent) {
-    if (pressed && !was_pressed && st->by_intent && !(e->flags & K_TRACE))
+    if (pressed && !was_pressed && soul_early_fire(st) && !(e->flags & K_TRACE))
       ev_trace_start(key, e, now_us);
     if (shadowed)
       e->flags |= K_SHADOW;
@@ -245,7 +292,7 @@ static void ev_key_on(uint32_t key, uint8_t raw, uint32_t bits,
     e->fire = M_MAX(raw, 1);
     e->fire_t = (uint16_t)(now_us >> 6);
     e->ttf = ev_u8((now_us - e->start_us) / 100);
-    if (intent && st->by_intent)
+    if (intent && soul_early_fire(st))
       e->flags |= K_FAST;
   }
   if (e->fire && !pressed && !(e->flags & K_UP)) {
@@ -269,14 +316,21 @@ static void ev_key_on(uint32_t key, uint8_t raw, uint32_t bits,
 void soul_ev_mark(uint8_t key, uint8_t kind, uint8_t value) {
   if (key >= NUM_KEYS)
     return;
-  // The key's newest fired event and trace: marked (the trace is kept)
-  for (uint32_t i = 1; i <= 64 && i <= (uint16_t)(ev_head - ev_tail); i++) {
-    uint8_t *ev = ev_ring[(uint16_t)(ev_head - i) & (SOUL_EVENTS - 1)];
-    if (ev[0] == key && (ev[1] & 0x0F) != SOUL_EV_MARK && ev[4]) {
-      ev[1] |= SOUL_EV_MARKED;
-      break;
+  if (key_matrix[key].is_pressed)
+    // Still down: its stroke is not in the log yet; marked when it ends
+    BIT_SET(mark_pending, key);
+  else
+    // The key's newest fired event and trace: marked (the trace is kept)
+    for (uint32_t i = 1; i <= 64 && i <= (uint16_t)(ev_head - ev_tail); i++) {
+      uint8_t *ev = ev_ring[(uint16_t)(ev_head - i) & (SOUL_EVENTS - 1)];
+      if (ev[0] == key && (ev[1] & 0x0F) != SOUL_EV_MARK && ev[4]) {
+        if (!(ev[1] & SOUL_EV_MARKED)) {
+          ev[1] |= SOUL_EV_MARKED;
+          proof_count_mark(ev);
+        }
+        break;
+      }
     }
-  }
   uint32_t best = SOUL_EV_TRACES;
   for (uint32_t i = 0; i < SOUL_EV_TRACES; i++)
     if (ev_traces[i].n && ev_traces[i].key == key &&
@@ -292,6 +346,34 @@ void soul_ev_mark(uint8_t key, uint8_t kind, uint8_t value) {
   ev_push(key, e, SOUL_EV_MARK, kind, 0, 0, 0, 0, 0, value, false, e->start_us);
   // (a mark is no stroke: the key's own stroke goes on)
   *e = keep;
+}
+
+bool soul_proof_command(const uint8_t *in, uint8_t *out) {
+  // PROOF (0xB9): in [1] 0 get / 1 set the trial floor [2] (units, 0 = no
+  // trial, at most 128) / 2 start the counts again (3, the depth floor
+  // switch: soul.c); out [1] the trial floor
+  // [2..5] fires [6..9] of those, refused by the trial [10..13] fires you
+  // marked as misclicks [14..17] of those, refused by the trial (all u32 LE,
+  // since power-up or the last start again) [18] the depth floor's units in
+  // the settings (0 = SOUL_TRIAL_FLOOR) [19] bit per profile where the depth
+  // floor is on [20] SOUL_TRIAL_FLOOR
+  if (in[1] > 2 || (in[1] == 1 && in[2] > 128))
+    return false;
+  if (in[1] == 1) {
+    trial_floor = in[2];
+    memset(&proof, 0, sizeof(proof));
+  } else if (in[1] == 2)
+    memset(&proof, 0, sizeof(proof));
+  out[1] = trial_floor;
+  const uint32_t v[4] = {proof.fires, proof.refused, proof.marked,
+                         proof.marked_refused};
+  for (uint32_t i = 0; i < 4; i++)
+    for (uint32_t b = 0; b < 4; b++)
+      out[2 + i * 4 + b] = (uint8_t)(v[i] >> (8 * b));
+  out[18] = soul_settings->floor_units;
+  out[19] = soul_settings->floor_on;
+  out[20] = SOUL_TRIAL_FLOOR;
+  return true;
 }
 
 bool soul_ev_command(const uint8_t *in, uint8_t *out) {

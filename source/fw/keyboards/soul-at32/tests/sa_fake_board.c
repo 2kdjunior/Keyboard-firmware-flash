@@ -148,7 +148,13 @@ uint16_t sa_hw_adc(uint8_t ch) {
   }
   return model->adc(ch);
 }
-void sa_hw_delay_us(uint32_t us) { now_us += us; }
+// How many waits of each length (0..255 us) the firmware asked for
+int delay_count[256];
+void sa_hw_delay_us(uint32_t us) {
+  if (us < 256)
+    delay_count[us]++;
+  now_us += us;
+}
 const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)page; }
 bool sa_hw_page_erase(void) {
   memset(page, 0xFF, sizeof(page));

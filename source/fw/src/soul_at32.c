@@ -40,6 +40,10 @@
 
 #define SA_MAX_SITES 1024
 #define SA_ADC_MAX 4095
+// Shortest wait after the select lines change while playing (analog_task)
+#if !defined(SA_MIN_SETTLE_US)
+#define SA_MIN_SETTLE_US 20
+#endif
 
 // Reason codes (also the app's messages, app/at32block.mjs)
 enum {
@@ -654,7 +658,19 @@ void analog_task(void) {
       sa_values[sa_order_key[i]] = sw_value(sa_wire, sa_order_val[i]);
     return;
   }
-  sa_walk(&b->scan, sa_order_site, sa_order_n, sa_order_val);
+  // Clean Read (2.18): never less than SA_MIN_SETTLE_US after the select
+  // lines change, whatever the saved block says (the key finder picked
+  // 5..80 us with a loose tolerance; a short wait lets the last reading of
+  // the old address leak into the next one). Only the playing scan: the
+  // finder's own walks keep the plan's timing.
+  const sa_scan_t *scan = &b->scan;
+  sa_scan_t clean;
+  if (scan->num_addr && scan->settle_us < SA_MIN_SETTLE_US) {
+    clean = *scan;
+    clean.settle_us = SA_MIN_SETTLE_US;
+    scan = &clean;
+  }
+  sa_walk(scan, sa_order_site, sa_order_n, sa_order_val);
   const bool invert = b->scan.flags & SA_FLAG_INVERT;
   for (uint32_t i = 0; i < sa_order_n; i++)
     sa_values[sa_order_key[i]] =

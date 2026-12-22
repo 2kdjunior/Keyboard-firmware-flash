@@ -166,10 +166,10 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
         if (p[1] === 0x02) setTimeout(() => d.reply(r), 33.5 * pages); else d.reply(r);
         if (p[1] === 0x96) later(200, async () => {
           drop(d);
-          soulBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-v1.12.0.bin")).arrayBuffer());
+          soulBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-v1.13.0.bin")).arrayBuffer());
           if (same(chip.subarray(0x10000), soulBytes)) soulBoots(1, () => add(updater()));
           else if (same(chip.subarray(0x10000), img)) { window.__log.push("stock-back"); add(stock()); }
-          else if (same(chip.subarray(0x10000), testBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-test-v1.12.0.bin")).arrayBuffer()))) {
+          else if (same(chip.subarray(0x10000), testBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-test-v1.13.0.bin")).arrayBuffer()))) {
             // The start-up test build: Soul comes up, or the updater again after ml.away ms
             window.__log.push("test-build");
             if (ml.away) later(ml.away, () => add(updater())); else soulBoots(1, () => add(updater()));
@@ -217,7 +217,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
             ack = [0xab, 0xc2, 0, 0, good ? 0x55 : 0xaa];
             if (good) later(300, async () => {
               drop(d);
-              soulSlice ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-RY-v1.11.0.bin")).arrayBuffer());
+              soulSlice ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-RY-v1.13.0.bin")).arrayBuffer());
               const at = chip.subarray(0x5000);
               if (same(at, soulSlice)) soulBoots(2, () => { chip.fill(0xff, 0x5000, 0x28000); add(updater()); });
               else if (same(at, stockSlice)) { window.__log.push("stock-back"); add(normal()); }
@@ -300,7 +300,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
     const log = await p.evaluate(() => window.__log);
     ok(log.includes("to-updater") && log.includes("soul:1") && !log.includes("bad-addr"), "stock -> MadLions updater -> Soul AT32 started: " + log.join(","));
-    ok(log.some((l) => l === `erase:${Math.ceil(require("fs").statSync(require("path").join(__dirname, "../firmware/soul-at32/Soul-AT32-ML2-v1.12.0.bin")).size / 2048)}`), "updater told to erase the image's pages (2 KB each)");
+    ok(log.some((l) => l === `erase:${Math.ceil(require("fs").statSync(require("path").join(__dirname, "../firmware/soul-at32/Soul-AT32-ML2-v1.13.0.bin")).size / 2048)}`), "updater told to erase the image's pages (2 KB each)");
     ok((await p.textContent("#devname")) === "Soul AT32 (not set up)", "Soul AT32 is up, the key finder is next");
     ok(await p.evaluate(() => { for (let i = 0; i < 0x10000; i++) if (window.__chip[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; return true; }), "nothing below 0x08010000 (bootloader, EasyFlash) was written");
     card = await text(p, "#devs .dev");

@@ -133,7 +133,7 @@ void wear_leveling_task(bool idle);
 
 /**
  * @brief Whether a consolidation would land in the middle of play (a key
- * pressed, or one changed a moment ago)
+ * pressed, or one pressed in the last 30 s: src/main.c)
  *
  * The firmware's main loop provides it (the default says never). While it
  * says so, a write that finds the log full does not consolidate: it goes in

@@ -20,6 +20,13 @@
 #pragma once
 
 #define SOUL_AT32_UNIVERSAL 1
+// Clean Read (2.18): sample each key for 28.5 ADC cycles, not 7.5 (board_def.h),
+// so the ADC's sampling capacitor lets go of the previous key's reading
+// (carry-over: a key read right after a pressed one showed a ghost of it,
+// the X68 HE phantom D). One conversion: 20 -> 41 cycles at 27 MHz, about
+// 0.74 -> 1.52 us. src/soul_at32.c also waits at least SA_MIN_SETTLE_US
+// after the select lines change while playing.
+#define ADC_NUM_SAMPLE_CYCLES ADC_SAMPLETIME_28_5
 // The generic build (recovery mode, 86 KB) is short of flash: the 2.10 extras
 // that cost the most are left out (writes waiting in RAM while playing, the
 // Lowest point save spread over scans, rest tracking paused under a hovering
@@ -60,6 +67,14 @@
 // within twice the noise band each key showed at calibration (or 1.2 x the
 // noise measured since), plus this many counts, is at rest
 #define MATRIX_NOISE_FLOOR 2
+// The Soul AT32 scan has no frame counter (board_def.h), so the key filter
+// runs once a scan. 1/16 a scan left a deep press 5 to 11 scans behind the
+// sensor and slowed the speed Intent Trigger reads (round 3,
+// SYNTHESIS-FIXES #1): 1/8, and alpha 3/4 for a reading 64 counts or more
+// off (a key moving fast; spans near 700 counts). The phantom-hold PC test
+// (tests/sa_holds_run.sh) passes with both, and checks the lag.
+#define MATRIX_EMA_ALPHA_EXPONENT 3
+#define MATRIX_LOOP_FAST_DELTA 64
 #if defined(SOUL_AT32_VENDOR)
 // The 2.10 sensor work (research/swarm-2026-12-19/sensors.md) in the
 // updater builds that have the room: a Rapid Trigger let-go / re-press must move at least this many ADC

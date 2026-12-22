@@ -179,6 +179,10 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
   // Back near the top: always a clean release. Half the intent point, so
   // the key cannot chatter between the two.
   const uint8_t floor_ = (uint8_t)(point / 2);
+  // Without Rapid Trigger, a pressed key still under this is at rest: the
+  // intent point, or a firm point under it (a key still over the firm point
+  // would only press again)
+  const uint8_t rest_under = actuation && actuation < point ? actuation : point;
   // Rapid Trigger without Continuous stops once the key rises back over the
   // point the press fired at (libhmk resets at the actuation point)
   const uint8_t fired_at = st->by_intent || !actuation ? point : actuation;
@@ -222,6 +226,8 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       RT_EXT_SET(st);
       st->pressed = true;
       st->by_intent = false;
+      st->repress = false;
+      st->still = false;
       st->down_us = now_us;
     } else {
       // Held back by Echo Guard alone (Lowest point mode must not read the
@@ -240,6 +246,8 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
           RT_EXT_SET(st);
           st->pressed = true;
           st->by_intent = true;
+          st->repress = false;
+          st->still = false;
           st->fast = false;
           st->down_us = now_us;
           st->held_back = st->echo_held = false;
@@ -281,6 +289,26 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       st->pressed = false;
       st->still = false;
       soul_rebound_arm(&st->rebound, distance, now_us);
+    } else if (!rt_down && distance < rest_under &&
+               speed < INTENT_STILL_SPEED && speed > -INTENT_STILL_SPEED) {
+      // Without Rapid Trigger: back under the intent point and still for
+      // INTENT_REARM_US is a let-go, held or not. A held key let go slowly
+      // to a rest over the floor (point / 2) never got the quick lift the
+      // hold guard wants, and stayed pressed for ever (2.17.8). A key still
+      // at or over the intent point is a shallow hold and stays down.
+      if (!st->still) {
+        st->still = true;
+        st->still_us = now_us;
+      } else if (now_us - st->still_us >= INTENT_REARM_US) {
+        st->phase = INTENT_LIFTED;
+        st->extremum = distance;
+        RT_EXT_SET(st);
+        st->pressed = false;
+        st->still = false;
+        soul_rebound_arm(&st->rebound, distance, now_us);
+      }
+    } else {
+      st->still = false;
     }
     break;
 
@@ -297,11 +325,16 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                     ? distance > st->extremum + rt_down && rt_moved(st, false)
                     : distance >= st->extremum + lift) &&
                distance >= need) {
-      // Pushed back down after a lift: press again, Rapid Trigger style
+      // Pushed back down after a lift: press again, Rapid Trigger style.
+      // Not an early fire (soul_early_fire), but `by_intent` stays: it
+      // picks the reset point, and clearing it would let a re-pressed key
+      // without Continuous reset under the firm point while still held.
       st->phase = INTENT_DOWN;
       st->extremum = distance;
       RT_EXT_SET(st);
       st->pressed = true;
+      st->repress = true;
+      st->still = false;
       st->down_us = now_us;
     } else if (distance < point && speed < INTENT_STILL_SPEED &&
                speed > -INTENT_STILL_SPEED) {
@@ -776,6 +809,7 @@ void kp_init(key_print_t *kp) {
   for (uint8_t i = 0; i < SOUL_NUM_PAIRS; i++) {
     kp->pairs[i].a = kp->pairs[i].b = 255;
     kp->pairs[i].pending = 255;
+    kp->pairs[i].last_to = 255;
   }
 }
 
@@ -875,6 +909,7 @@ void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b) {
   kp->pairs[slot].a = a;
   kp->pairs[slot].b = b;
   kp->pairs[slot].pending = 255;
+  kp->pairs[slot].last_to = 255;
 }
 
 void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us) {
@@ -965,15 +1000,21 @@ static void kp_pair_event(key_print_t *kp, kp_pair_t *p, uint8_t key,
       p->pending = key;
     } else if (kp->release_us[other] &&
                now_us - kp->release_us[other] < KP_PAIR_WINDOW_US) {
+      const uint32_t gap_ms = (now_us - kp->release_us[other]) / 1000u;
       p->changes++;
-      p->sum_gap_ms += (now_us - kp->release_us[other]) / 1000u;
+      p->sum_gap_ms += gap_ms;
+      p->last_ms = (int16_t)gap_ms; // under the 250 ms window
+      p->last_to = key;
     }
   } else {
     if (p->pending == other) {
       // The old direction was let go while the new one was already down
+      const uint32_t both_ms = (now_us - kp->press_us[other]) / 1000u;
       p->changes++;
       p->overlaps++;
-      p->sum_overlap_ms += (now_us - kp->press_us[other]) / 1000u;
+      p->sum_overlap_ms += both_ms;
+      p->last_ms = (int16_t)-(int32_t)(both_ms > 32767u ? 32767u : both_ms);
+      p->last_to = other;
       p->pending = 255;
     } else if (p->pending == key) {
       // The new key went up first: not a change of direction

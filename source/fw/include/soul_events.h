@@ -44,7 +44,9 @@
 //       bit 5 a fast (early) press, bit 6 rebound (started within
 //       SOUL_EV_REBOUND_MS of the key's last fired stroke), bit 7 you marked
 //       it a misclick afterwards
-//   [2] bits 0-5 what it changed (LP_CHG_*), bit 6 a trace was kept ([9])
+//   [2] bits 0-5 what it changed (LP_CHG_*), bit 6 a trace was kept ([9]),
+//       bit 7 the Proof Recorder's trial rule would have refused this fire
+//       (2.11)
 //       (a mark: [2] = what the mark changed, 1 Lowest point step, 2 the
 //       key's own Intent speed limit)
 //   [3] deepest travel [4] travel where it fired (0 = never)
@@ -116,6 +118,13 @@ static inline void soul_ev_key(uint32_t key, uint32_t raw, bool pressed,
 }
 // The misclick key / 0xB1 marked `key`
 void soul_ev_mark(uint8_t key, uint8_t kind, uint8_t value);
+// Proof Recorder (2.11): once per Intent / Lowest point key per scan, after
+// intent_step_cfm: judge the press by the trial rule (soul_trial_ok). Event
+// byte [2] bit 7 (SOUL_EV_REFUSED) = the trial would have refused that fire.
+#define SOUL_EV_REFUSED 0x80
+void soul_trial_note(uint32_t key, uint8_t distance, uint8_t firm);
+// 0xB9 PROOF
+bool soul_proof_command(const uint8_t *in, uint8_t *out);
 // 0xB4 EVENTS and 0xB6 SNAPSHOT; false = refused (or no event log here)
 bool soul_ev_command(const uint8_t *in, uint8_t *out);
 #else
@@ -128,6 +137,10 @@ static inline void soul_ev_key(uint32_t key, uint32_t raw, bool pressed,
 }
 static inline void soul_ev_mark(uint8_t key, uint8_t kind, uint8_t value) {
   (void)key, (void)kind, (void)value;
+}
+static inline void soul_trial_note(uint32_t key, uint8_t distance,
+                                   uint8_t firm) {
+  (void)key, (void)distance, (void)firm;
 }
 #endif
 

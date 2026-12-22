@@ -415,6 +415,14 @@ static void test_madlions_v2(void) {
   analog_task();
   CHECK(abs((int)analog_read(6 * 9 + 4) - (int)(rest + 700)) <= 3,
         "v2 reads higher when pressed");
+  // Clean Read: the block says 10 us after a select change; playing waits
+  // at least 20 (SA_MIN_SETTLE_US), once per address (8 of them here)
+  memset(delay_count, 0, sizeof(delay_count));
+  analog_task();
+  CHECK(delay_count[20] == 8 && delay_count[10] == 0,
+        "saved 10 us settle waits 20 while playing (%d x 20, %d x 10)",
+        delay_count[20], delay_count[10]);
+  CHECK(sa_block_written()->scan.settle_us == 10, "the saved block is unchanged");
   CHECK(contention == 0 && forbidden == 0, "pin safety (v2)");
 }
 

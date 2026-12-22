@@ -6,7 +6,7 @@
 export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
 
 export const CMD = {
-  FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4,
+  FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4, ANALOG_INFO: 5,
   GET_PROFILE: 8, GET_OPTIONS: 9, SET_OPTIONS: 10, RESET_PROFILE: 11, GET_SERIAL: 14,
   GET_KEYMAP: 128, SET_KEYMAP: 129, GET_ACTUATION_MAP: 130, SET_ACTUATION_MAP: 131,
   GET_ADVANCED_KEYS: 132, SET_ADVANCED_KEYS: 133,
@@ -22,6 +22,7 @@ export const CMD = {
   LEARN: 0xB5,
   // 2.11
   ECHO: 0xB8,
+  PROOF: 0xB9,
 };
 // Tournament mode flags (2.08; 2.07 knows only TM.ON)
 export const TM = { ON: 1, KEEP_SOCD: 2 };
@@ -56,6 +57,15 @@ function echoReply(r) {
   return {
     bits: r[1], caught: u32(2), passed: u32(6), retries: r[10] | (r[11] << 8),
     positions: r[12] === 1, depth: r[13], changed: r[14], windowMs: r[15], lagMs: r[16],
+  };
+}
+
+// 0xB9 reply (2.11)
+function proofReply(r) {
+  const u32 = (o) => (r[o] | (r[o + 1] << 8) | (r[o + 2] << 16) | (r[o + 3] << 24)) >>> 0;
+  return {
+    trialFloor: r[1], fires: u32(2), refused: u32(6), marked: u32(10), markedRefused: u32(14),
+    floorUnits: r[18] || r[20], floorBits: r[19], defaultFloor: r[20],
   };
 }
 
@@ -127,6 +137,8 @@ export class Keyboard {
       // 2.11: Echo Guard (0xB8), when byte 27 says this build has it
       v211: r[24] >= 4,
       echoGuard: r[24] >= 4 && r[27] === 1,
+      // 2.11: the Proof Recorder (0xB9) and the depth floor, byte 28
+      proof: r[24] >= 4 && r[28] === 1,
     };
   }
 
@@ -220,6 +232,14 @@ export class Keyboard {
   async setEchoGuard(profile, on) { return echoReply(await this.cmd(CMD.ECHO, profile, 1, on ? 1 : 0)); }
   // Forget what the misclick and missed-it keys taught it (every key back to
   // the default depth)
+  // 2.11: the Proof Recorder. The keyboard judges every press by a stricter
+  // trial rule (no early fire shallower than the trial floor) without
+  // changing anything, and counts what the misclick key marked.
+  async proof() { return proofReply(await this.cmd(CMD.PROOF, 0)); }
+  async setTrialFloor(units) { return proofReply(await this.cmd(CMD.PROOF, 1, units)); }
+  async resetProof() { return proofReply(await this.cmd(CMD.PROOF, 2)); }
+  // The depth floor itself, per profile (saved); units 0 = the default
+  async setDepthFloor(profile, on, units = 0) { return proofReply(await this.cmd(CMD.PROOF, 3, profile, on ? 1 : 0, units)); }
   async forgetEcho() { return echoReply(await this.cmd(CMD.ECHO, 0, 2, 0)); }
 
   // 2.08: per-key sensor numbers. rest and bottom are ADC counts; pp, sd
@@ -241,6 +261,20 @@ export class Keyboard {
     return all;
   }
   async resetKeyStats() { await this.cmd(CMD.KEY_STATS, 1); }
+
+  // libhmk ANALOG_INFO (command 5, every Soul build): each key's filtered
+  // ADC reading now and its travel 0-255, 21 keys a reply. Reads only.
+  async analogInfo() {
+    const all = [];
+    for (let off = 0; off < this.n; off += 21) {
+      const r = await this.cmd(CMD.ANALOG_INFO, off);
+      for (let i = 0; i < Math.min(21, this.n - off); i++) {
+        const b = 1 + i * 3;
+        all.push({ adc: r[b] | (r[b + 1] << 8), distance: r[b + 2] });
+      }
+    }
+    return all;
+  }
 
   // Multi-tap: up to 4 x {key, count, gapMs}
   async multiTap(profile) {
@@ -395,14 +429,25 @@ export class Keyboard {
     const r = setTo
       ? await this.cmd(CMD.PAIRS, 1, setTo.flatMap((p) => (p ? [p[0], p[1]] : [255, 255])))
       : await this.cmd(CMD.PAIRS, 0);
+    // Counter-strafe practice: the last change of direction per pair, in
+    // bytes older firmware never wrote (it leaves them as its last reply had
+    // them, so both marks [57] = 1 and [58] = 0xC7 must be there)
+    const last = r[57] === 1 && r[58] === CMD.PAIRS;
     const out = [];
     for (let p = 0; p < 4; p++) {
       const o = r.subarray(1 + p * 11);
-      out.push({
+      const pair = {
         a: o[0], b: o[1], changes: o[2] | (o[3] << 8), overlaps: o[4] | (o[5] << 8),
         overlapMs: o[6] | (o[7] << 8), gapMs: o[8] | (o[9] << 8), socd: o[10],
-      });
+      };
+      if (last) {
+        // ms: > 0 gap between the keys, < 0 both held; lastTo: 255 = none yet
+        pair.lastMs = ((r[45 + p * 2] | (r[46 + p * 2] << 8)) << 16) >> 16;
+        pair.lastTo = r[53 + p];
+      }
+      out.push(pair);
     }
+    out.lastChange = last;
     return out;
   }
 

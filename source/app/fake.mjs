@@ -14,11 +14,21 @@ import { fake210 } from "./fake210.mjs";
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
 // opts.serial: the chip ID it answers GET_SERIAL with (24 hex digits; null =
 // refuses the command, as firmware without it would)
+// opts.ghost: ADC carry-over, 0..1 (Ghost Check, ghostcheck.mjs): this share
+// of a key's change also shows on the next key in key order (the order the
+// pretend scan reads them), as on a scan whose sample time is too short.
+// The returned function has .hand { hold(k), release(k) }: a pretend finger
+// for the sensor readings (ANALOG_INFO); without it every key sits still.
+// .typed(k, down): a key typed in the page's window (pretend mode), so A/D
+// and W/S switch timing (PAIRS) follows the real presses while recording.
 export function fakeKeyboard(opts = {}) {
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";
   const v210 = v209 && opts.fw !== "2.09"; // 2.10: 0xB5 live learning, 0xB7 USB speed
   const v211 = v210 && opts.fw !== "2.10"; // 2.11: 0xB8 Echo Guard
+  // Counter-strafe practice: PAIRS also tells the last switch per pair
+  // (opts.fw "2.11" = a 2.11 build from before it)
+  const strafe = v211 && opts.fw !== "2.11";
   const blk = opts.block ? parseBlock(opts.block) : null;
   const a32 = opts.at32 || null;
   const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
@@ -39,7 +49,9 @@ export function fakeKeyboard(opts = {}) {
     lowest: 0, // bit per profile
     tournament: 0, // 2.08: flags (1 on, 2 keep SOCD)
     nguard: 0b1111, // neighbour guard, bit per profile (on out of the box)
-    echoOff: 0, echoCaught: 12, echoPassed: 3, echoChanged: 1, // Echo Guard (2.11)
+    echoOff: 0, echoCaught: 12, echoPassed: 3, echoChanged: 1,
+    // Proof Recorder (2.11): fires, refused, marked, marked and refused
+    trialFloor: 26, proof: [1840, 18, 34, 15], floorOn: 0, floorUnits: 0, // Echo Guard (2.11)
     learn: [...Array(P)].fill(0), // 2.10: per profile, bit 0 locked, bits 4-7 trim (signed)
     lastNear: 19, // the last key that should have fired (made up: R)
     lastEarly: 18, // the last key that fired early (made up: E)
@@ -113,15 +125,45 @@ export function fakeKeyboard(opts = {}) {
     const bottom = depth >= 235 ? Math.max(2, Math.min(6, 256 - depth)) : 0;
     return [1, ap, rt, rtUp, itSpeed, itPoint, rtUp, flags, top, bottom];
   };
+  const madeUpChanges = (p) => Math.floor(recSeconds() * (p === 0 ? 1.6 : 0.6));
+  // Typed keys (the page passes on the letter keys typed in its window): once
+  // a pair's key is typed while Key Print records, that pair's switches are
+  // the typed ones (a gap: the other key went up at most 250 ms before; both
+  // held: the old key goes up while the new one is down)
+  const typedPair = [], typedDown = new Map(), typedUp = new Map();
+  const typed = (k, down) => {
+    const t = now();
+    if (down) { if (typedDown.has(k)) return; typedDown.set(k, t); }
+    else { if (!typedDown.has(k)) return; typedDown.delete(k); typedUp.set(k, t); }
+    if (!st.rec) return;
+    const p = st.pairs.findIndex(([a, b]) => a !== 255 && (a === k || b === k));
+    if (p < 0) return;
+    const [a, b] = st.pairs[p], o = k === a ? b : a;
+    const s = (typedPair[p] ||= { n: 0, base: madeUpChanges(p), last: [0, 255], both: null });
+    const hit = (ms, to) => { s.n++; s.last = [Math.round(ms), to]; };
+    if (down) {
+      if (typedDown.has(o)) s.both = { to: k, t };
+      else if (typedUp.has(o) && t - typedUp.get(o) <= 250) hit(t - typedUp.get(o), k);
+    } else if (s.both && s.both.to === o && typedDown.has(o)) { hit(-(t - s.both.t), o); s.both = null; }
+  };
   const pairInfo = (p) => {
     const [a, b] = st.pairs[p];
     if (a === 255) return [255, 255, 0, 0, 0, 0, 0, 0, 0, 0, SOCD.UNKNOWN];
-    const changes = Math.floor(recSeconds() * (p === 0 ? 1.6 : 0.6));
+    const changes = typedPair[p] ? typedPair[p].base + typedPair[p].n : madeUpChanges(p);
     const overlaps = Math.floor(changes * (p === 0 ? 0.45 : 0.1));
     const ov = p === 0 ? 14 : 55;
     let socd = SOCD.UNKNOWN;
     if (changes >= 8) socd = overlaps * 4 < changes ? SOCD.NONE : ov >= 40 ? SOCD.DEEPER : SOCD.LAST;
     return [a, b, changes & 255, changes >> 8, overlaps & 255, overlaps >> 8, ov, 0, 60, 0, socd];
+  };
+  // The last switch of a pair (made up): direction alternates, the time
+  // goes round a list of gaps (> 0) and both-held times (< 0) in ms
+  const SWITCH_MS = [12, -8, 31, 4, -26, 16, -3, 47, 9, -14, 22, 0];
+  const lastSwitch = (p) => {
+    const i = pairInfo(p), n = i[2] | (i[3] << 8);
+    if (i[0] === 255 || !n) return [0, 255];
+    if (typedPair[p]) return typedPair[p].last;
+    return [SWITCH_MS[(n + p * 5) % SWITCH_MS.length], n % 2 ? i[1] : i[0]];
   };
   // Live: a key or two moving now and then
   // Q, W, E and A are brushed now and then (a slow, shallow dip that never
@@ -159,7 +201,23 @@ export function fakeKeyboard(opts = {}) {
     return [rest & 255, rest >> 8, (rest - span) & 255, (rest - span) >> 8, pp, sd, Math.round(pp * 1.1), 0];
   };
 
-  return async (out) => {
+  // Sensor readings (ANALOG_INFO, command 5): rest and span from keyStat,
+  // a little noise (its peak-to-peak), keys the pretend hand holds at the
+  // bottom, and the carry-over of opts.ghost onto the next key
+  const ghost = Math.max(0, Math.min(1, +opts.ghost || 0));
+  const hand = new Set();
+  let seed = 0x50f1;
+  const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32;
+  const restSpan = (k) => { const s = keyStat(k), rest = s[0] | (s[1] << 8); return [rest, rest - (s[2] | (s[3] << 8)), s[4]]; };
+  const analog = (k) => {
+    const [rest, span, pp] = restSpan(k);
+    const carry = k > 0 && hand.has(k - 1) ? ghost * restSpan(k - 1)[1] : 0;
+    const adc = Math.round(rest - (hand.has(k) ? span : 0) - carry + (rnd() - 0.5) * pp);
+    const f = (rest - adc) / span;
+    return [adc & 255, adc >> 8, f < 0.02 ? 0 : Math.min(255, Math.round(f * 255))];
+  };
+
+  const transport = async (out) => {
     await new Promise((r) => setTimeout(r, 2));
     const r = new Uint8Array(64);
     const id = out[0];
@@ -214,7 +272,7 @@ export function fakeKeyboard(opts = {}) {
         r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
         r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
-        if (v211) r[27] = 1;
+        if (v211) { r[27] = 1; r[28] = 1; }
         break;
       }
       case 0xce: { // board block
@@ -243,7 +301,7 @@ export function fakeKeyboard(opts = {}) {
         break;
       }
       case CMD.KEY_PRINT:
-        if (out[1] === 1) { st.rec = true; st.recStart = now(); }
+        if (out[1] === 1) { st.rec = true; st.recStart = now(); typedPair.length = 0; }
         else if (out[1] === 0) { if (st.rec) st.recMs = now() - st.recStart; st.rec = false; }
         else return refuse();
         r[1] = st.rec ? 1 : 0;
@@ -274,6 +332,13 @@ export function fakeKeyboard(opts = {}) {
       case CMD.PAIRS:
         if (out[1] === 1) for (let p = 0; p < 4; p++) st.pairs[p] = [out[2 + p * 2], out[3 + p * 2]];
         for (let p = 0; p < 4; p++) r.set(pairInfo(p), 1 + p * 11);
+        if (strafe) {
+          for (let p = 0; p < 4; p++) {
+            const [ms, to] = lastSwitch(p);
+            r[45 + p * 2] = ms & 255; r[46 + p * 2] = (ms >> 8) & 255; r[53 + p] = to;
+          }
+          r[57] = 1; r[58] = CMD.PAIRS;
+        } else r[57] = 1; // what an older build's leftover bytes can look like
         break;
       case CMD.APPLY_SOCD: {
         let mode = out[3];
@@ -307,6 +372,10 @@ export function fakeKeyboard(opts = {}) {
       }
       case CMD.LIVE:
         for (let i = 0; i < Math.min(31, N - out[1]); i++) r.set(live(out[1] + i), 1 + i * 2);
+        break;
+      case CMD.ANALOG_INFO:
+        if (out[1] >= N) return refuse();
+        for (let i = 0; i < Math.min(21, N - out[1]); i++) r.set(analog(out[1] + i), 1 + i * 3);
         break;
       case CMD.LP_GET: {
         const off = out[1];
@@ -404,6 +473,16 @@ export function fakeKeyboard(opts = {}) {
         if (out[2] === 1) st.nguard = out[3] ? st.nguard | (1 << out[1]) : st.nguard & ~(1 << out[1]);
         r[1] = st.nguard;
         break;
+      case 0xb9: { // Proof Recorder (2.11)
+        if (!v211 || out[1] > 3 || (out[1] === 1 && out[2] > 128) || (out[1] === 3 && (out[2] >= P || out[3] > 1 || out[4] > 128))) return refuse();
+        if (out[1] === 1) { st.trialFloor = out[2]; st.proof = [0, 0, 0, 0]; }
+        if (out[1] === 2) st.proof = [0, 0, 0, 0];
+        if (out[1] === 3) { st.floorOn = out[3] ? st.floorOn | (1 << out[2]) : st.floorOn & ~(1 << out[2]); if (out[3]) st.floorUnits = out[4]; }
+        r[1] = st.trialFloor;
+        st.proof.forEach((v, i) => r.set([v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24], 2 + 4 * i));
+        r[18] = st.floorUnits; r[19] = st.floorOn; r[20] = 26;
+        break;
+      }
       case 0xb8: { // Echo Guard (2.11)
         if (!v211 || out[1] >= P || out[2] > 2 || (out[2] === 1 && out[3] > 1)) return refuse();
         if (out[2] === 1) st.echoOff = out[3] ? st.echoOff & ~(1 << out[1]) : st.echoOff | (1 << out[1]);
@@ -491,4 +570,7 @@ export function fakeKeyboard(opts = {}) {
     }
     return r;
   };
+  transport.typed = typed;
+  transport.hand = { hold: (k) => { hand.add(k); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
+  return transport;
 }

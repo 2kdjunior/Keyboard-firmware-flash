@@ -218,6 +218,13 @@ typedef struct {
   // After a let-go: the key has sat still under the intent point since
   // still_us (it goes back to idle after INTENT_REARM_US)
   bool still;
+  // The current press is a re-press after a lift (Rapid Trigger, or Intent
+  // Trigger's own quick lift), not a first press. `by_intent` stays as the
+  // stroke's first press set it (it picks the Rapid Trigger reset point), so
+  // whether this press fired early is soul_early_fire(). In the padding after
+  // `still`: the struct does not grow (88 bytes, RAM on the 64 KB Keychron
+  // builds).
+  bool repress;
   uint32_t still_us;
   // When the current press started (a press from INTENT_DOWN; the hold
   // guard counts from it)
@@ -306,6 +313,14 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
                      uint8_t rt_down, uint8_t rt_up, bool continuous,
                      uint8_t distance, uint8_t raw, uint32_t now_us,
                      bool block, uint32_t confirm_us);
+
+// Whether the current press fired early, at the intent point: a first press
+// that Intent Trigger fired fast. A re-press after a lift (Rapid Trigger) is
+// never an early fire, whatever the stroke's first press was.
+// Key Print, the Proof Recorder and the misclick key count only these.
+static inline bool soul_early_fire(const intent_state_t *st) {
+  return st->by_intent && !st->repress;
+}
 
 //--------------------------------------------------------------------+
 // Bump guard: many keys moving fast at once = the board was knocked
@@ -536,6 +551,34 @@ bool soul_echo_misclick(soul_echo_t *e, uint32_t key);
 bool soul_echo_missed(soul_echo_t *e, uint32_t key);
 
 //--------------------------------------------------------------------+
+// Proof Recorder (2.11): a stricter trial rule judged beside the live one on
+// every press. It never changes what the keyboard sends; the event log marks
+// each fire the trial would have refused, and the misclick key labels the
+// bad ones, so a change can be proven on the player's own hands first.
+// The trial is "no early fire shallower than `floor_`" (a depth floor):
+// it accepts a press once the key, still pressed, is at the floor or deeper
+// while still moving fast (Intent's run), or reached the firm point, or fired
+// at the firm point anyway. A merely later fire is not a refusal.
+#define SOUL_TRIAL_FLOOR 26 // units, about 0.41 mm
+static inline bool soul_trial_ok(const intent_state_t *st, uint8_t distance,
+                                 uint8_t firm, uint8_t floor_) {
+  if (!st->pressed)
+    return false;
+  if (!soul_early_fire(st) || !floor_)
+    return true; // fired at the firm point, a re-press (or no trial)
+  if (firm && distance >= firm)
+    return true;
+  return distance >= floor_ && st->run >= INTENT_RUN;
+}
+// The trial's own floor point for a key (Lowest point mode's early point
+// raised to the floor, never past the firm point; 0 = leave it)
+static inline uint8_t soul_floor_point(uint8_t point, uint8_t firm,
+                                       uint8_t floor_) {
+  if (!floor_ || point >= floor_)
+    return point;
+  return firm && firm < floor_ ? firm : floor_;
+}
+
 // Per-key sensor noise (2.08). Idle = not pressed, under
 // SOUL_NOISE_IDLE_MAX and no stroke (deeper than that, or pressed) for
 // SOUL_NOISE_SETTLE_US before and after: the spread of the key's raw sensor
@@ -634,10 +677,17 @@ typedef struct {
   uint8_t a, b;      // key indexes, 255 = unused
   uint16_t changes;  // direction changes seen (one released, the other pressed)
   uint16_t overlaps; // of those, both were down at the same time
+  // The last change of direction alone (counter-strafe practice): ms
+  // from letting go of the old key to pressing the new one, negative when
+  // both were held that long. Sits in what was padding: no RAM added.
+  int16_t last_ms;
   uint32_t sum_overlap_ms;
   uint32_t sum_gap_ms;
   uint8_t pending; // key pressed while its partner was still down, 255 = none
+  uint8_t last_to; // the key that change went to, 255 = none yet
 } kp_pair_t;
+
+_Static_assert(sizeof(kp_pair_t) == 20, "kp_pair_t keeps its size (no RAM)");
 
 typedef struct {
   bool running;

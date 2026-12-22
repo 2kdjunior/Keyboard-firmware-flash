@@ -876,6 +876,8 @@
       </div>
       <div id="autoresult"></div>
     </div>
+    <div class="auto hidden" id="strafebox"></div><!-- counter-strafe practice (strafe.mjs) -->
+    <div class="auto hidden" id="shotbox"></div><!-- Stop-and-Shoot practice (shotdrill.mjs) -->
     <details class="tuck" id="kpdetails" style="margin:0 0 16px"><summary>Show every key's numbers</summary>
       <div id="kptable" class="tablewrap"><p class="note">Record first: each key's numbers show here.</p></div>
       <div class="row hidden" id="kpapplyrow" style="margin-top:12px">
@@ -943,6 +945,7 @@
       <div class="fact"><b id="bumptrips">0</b><span>Knocks caught since plugged in</span></div>
     </div>
     <div id="travelbox" class="f8-box"></div><!-- travel graph (travel.mjs) -->
+    <div id="ghostbox" class="auto f8-box" style="margin-top:16px"></div><!-- 2.18: lowest point and ghost check (ghostcheck.mjs) -->
   </section>
 
   <!-- Keymap -->
@@ -1049,6 +1052,7 @@ let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend
 let kcName = new Map();
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
 let echoGuardOn = false; // 2.11: this build has Echo Guard (0xB8)
+let proofOn = false; // 2.11: this build has the Proof Recorder (0xB9)
 let gameKeys = false, v207 = false, v208 = false, tournament = false, tournamentFlags = 0, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
 const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
 const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
@@ -1331,6 +1335,8 @@ const PAGES = {
 const KB_PAGES = new Set(["keys", "game", "print", "socd", "keymap", "live"]);
 // The key test card and its green outlines show only on Test keys
 function showKb() { $("kbsec").classList.toggle("hidden", !KB_PAGES.has(page)); }
+// Called with the new page's name on every page change (cards that stop when you leave)
+const pageWatchers = [];
 function goPage(name) {
   const was = page;
   page = name;
@@ -1346,6 +1352,7 @@ function goPage(name) {
   // Test keys starts watching by itself (not during the key test, which has its own)
   if (name === "live" && kb && !liveOn && !keyTestOn && !livePaused) toggleLive();
   if (name !== was) window.scrollTo({ top: 0 });
+  for (const w of pageWatchers) w(name);
 }
 document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => goPage(b.dataset.tab)));
 
@@ -2915,7 +2922,7 @@ const ctx208 = {
   get kb() { return kb; }, get N() { return N; }, get profile() { return profile; }, get travelUm() { return travelUm; },
   get ultraPoint() { return ultraPoint; }, get act() { return act; }, get soul() { return soul; }, get sel() { return sel; },
   get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
-  get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get tournament() { return tournament; }, get tournamentFlags() { return tournamentFlags; },
+  get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get tournament() { return tournament; }, get tournamentFlags() { return tournamentFlags; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   keyName, label, lowestOn, lpPoint, loadProfile, goPage,
   setTournamentState(flags) { tournamentFlags = flags; tournament = !!(flags & 1); drawTournament(); },
@@ -2924,6 +2931,16 @@ const ctx208 = {
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), createWatcher(ctx208)];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
+// Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
+import { createStrafe } from "./strafe.mjs";
+f208.push(createStrafe(Object.assign(Object.create(ctx208), { kpInfo: () => kpInfo() })));
+// Stop-and-Shoot practice: speed at the click from this window's A, D and click (shotdrill.mjs)
+import { createShotDrill } from "./shotdrill.mjs";
+const shotDrill = createShotDrill(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } }));
+f208.push(shotDrill);
+pageWatchers.push((name) => { if (name === "print") shotDrill.refresh(); else if (shotDrill.running) shotDrill.stop(false); });
+// Lowest point and ghost check, reads only (ghostcheck.mjs, Test keys page)
+import { createGhostCheck } from "./ghostcheck.mjs"; f208.push(createGhostCheck(ctx208));
 // Soul 2.10 tools: what fired and why, Tournament mode per profile, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
 f208.push(...createTools210(ctx208));
@@ -3035,6 +3052,7 @@ async function start(transport, isPretend, device = null) {
   gameKeys = info.gameKeys;
   v207 = !!info.v207; tournament = !!info.tournament; v208 = !!info.v208; tournamentFlags = info.tournamentFlags & (v208 ? 3 : 1);
   echoGuardOn = !!info.echoGuard;
+  proofOn = !!info.proof;
   if (info.at32) {
     // Soul AT32: the wiring comes from the key finder; until it has run,
     // only the finder is shown
@@ -3101,7 +3119,19 @@ async function start(transport, isPretend, device = null) {
 }
 $("profile").addEventListener("change", async () => { profile = +$("profile").value; await loadProfile(); status(`Showing profile ${profile + 1}. Switch the active profile on the keyboard with your profile key.`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
-$("pretend").addEventListener("click", () => start(fakeKeyboard({ fw: new URLSearchParams(location.search).get("pretend") || "" }), true).catch((e) => status(e.message, "bad")));
+// ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
+// keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
+$("pretend").addEventListener("click", () => { const q = new URLSearchParams(location.search);
+  pretendKb = fakeKeyboard({ fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100 });
+  start(pretendKb, true).catch((e) => status(e.message, "bad")); });
+// The pretend keyboard hears the letter keys typed in this window, so its
+// A/D and W/S switch timing (PAIRS) follows your own presses (fake.mjs typed)
+let pretendKb = null;
+for (const type of ["keydown", "keyup"]) window.addEventListener(type, (e) => {
+  const m = pretend && pretendKb?.typed && !e.repeat && /^Key([A-Z])$/.exec(e.code);
+  if (!m) return;
+  for (let k = 0; k < N; k++) if (keyName(k) === m[1]) { pretendKb.typed(k, type === "keydown"); break; }
+}, true);
 $("connect").addEventListener("click", async () => {
   if (!("hid" in navigator)) { status("This browser cannot talk to USB keyboards. Use Chrome or Edge, and open the page with run.bat.", "bad"); return; }
   try {

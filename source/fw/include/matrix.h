@@ -37,6 +37,10 @@
 #define MATRIX_EMA_ALPHA_EXPONENT 4
 #endif
 
+// MATRIX_LOOP_FAST_DELTA (off unless a keyboard sets it): without a frame
+// counter, a new reading this many ADC counts or more away from the filtered
+// value takes alpha 3/4 for that scan (the Soul AT32 builds, config.h)
+
 #if !defined(MATRIX_FRAME_EMA_EXPONENT)
 // With an analog driver that counts its frames (`ANALOG_HAS_FRAME_COUNT`) the
 // filter runs once per new ADC frame (every key read once more), with alpha =

@@ -144,6 +144,19 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await statusIs(page, /back to its starting depth/);
   await page.waitForFunction(() => !document.querySelector("#eforget"));
   ok(true, "Echo Guard: off, on and Undo what the misclick keys taught it");
+  // 2.11: the Proof Recorder and the depth floor it earns
+  ok(/You marked 34 misclicks; a 0\.41 mm floor would have stopped 15 of them \(44%\)\. Of your other 1806 presses it would have blocked 3 \(0\.17%\)/.test(await text(page, "#proofstats")), "Proof Recorder: what the floor would have done " + (await text(page, "#proofstats")));
+  ok(/Proven on your hands/.test(await text(page, "#proofbox")), "Proof Recorder: proven (44% caught, 0.17% blocked)");
+  await page.click("#flooron");
+  await statusIs(page, /The depth floor is on in profile 1/);
+  await page.waitForSelector("#flooroff");
+  ok(/0\.41 mm floor is on in profile 1/.test(await text(page, "#proofbox")), "depth floor on in profile 1");
+  await page.click("#flooroff");
+  await statusIs(page, /The depth floor is off in profile 1/);
+  await page.click("#proofreset");
+  await statusIs(page, /starts counting again/);
+  await page.waitForFunction(() => /No misclicks marked yet/.test(document.querySelector("#proofstats")?.innerText || ""));
+  ok(/After 30 marks/.test(await text(page, "#proofbox")) && !(await page.$("#flooron")), "after Start counting again: collecting, no floor button");
   // 2.10: the default Fn layer has the misclick key on Fn + Backspace
   await page.waitForFunction(() => /It is on Bksp \(Fn layer\)/.test(document.querySelector("#mcwhere")?.innerText || ""));
   ok(!(await page.$("#mcput")), "misclick key on Fn + Backspace out of the box (2.10 Fn layer)");
@@ -238,7 +251,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(/2\.10/.test(await t10.textContent("#devfw")), "pretend 2.10 keyboard");
   await tab(t10, "print");
   await t10.waitForSelector("#nguard");
-  ok(!(await t10.$("#eguard")), "2.10: no Echo Guard switch");
+  ok(!(await t10.$("#eguard")) && !(await t10.$("#proofbox")), "2.10: no Echo Guard switch, no Proof Recorder");
   ok(!t10.errors.length, "no page errors (2.10) " + t10.errors.join(" | "));
   await t10.close();
 
