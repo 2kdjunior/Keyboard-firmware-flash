@@ -101,6 +101,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // is checked only when the updater showed with its AA 01 reply that it
 // echoes. (2.17.3: before, a V2 write demanded the echo from every updater
 // and stopped after the erase on boards whose updater does not send it.)
+//
+// The updater answers AA 02 only once the erase is done. The MAD Light 60 HE
+// takes 33.5 ms a 2 KB page (its owner's logs: 58 pages 1942 ms), so 60 pages
+// or more outlast the exchange's usual 2 s (Soul HE 2.18.0 gave up there with
+// 60). The wait is for a chip far slower than that; nothing is sent meanwhile.
+export const eraseWaitMs = (pages) => 10000 + 150 * pages;
 const hex = (r) => (r ? [...r.subarray(0, 8)].map((x) => x.toString(16).padStart(2, "0")).join(" ") + (r.length > 8 ? ` … ${r[r.length - 1].toString(16).padStart(2, "0")}` : "") : "none");
 export async function writeImage(updater, image, progress = () => {}, wait = sleep, opts = {}) {
   const { setup, data, sectors, pages } = flashPackets(image, opts);
@@ -109,10 +115,10 @@ export async function writeImage(updater, image, progress = () => {}, wait = sle
   if (!r1)
     throw new Error("The updater did not answer. Nothing was written: unplug the keyboard and plug it back in.");
   const echoes = r1[1] === 0x01;
-  const r2 = await updater(setup[1]);
+  progress(0, "Erasing the old firmware");
+  const r2 = await updater(setup[1], eraseWaitMs(pages));
   if (!r2)
     throw new Error(`The updater did not answer the erase step (its first answer was ${hex(r1)}). The old firmware may already be erased, so the keyboard stays in update mode: leave it plugged in and install a file again (Soul or stock).`);
-  progress(0, "Erasing the old firmware");
   await wait(opts.v2 ? 20 * pages : 300 * sectors);
   for (let i = 0; i < data.length; i++) {
     const r = await updater(data[i]);
