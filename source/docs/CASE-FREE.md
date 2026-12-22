@@ -49,7 +49,7 @@ ID and the name MadLions' server files their stock firmware under
 | MAD68 Pro | 10AE, 10BD, 10D6, 10D7, 1108 | 2054, 2064, 2075, 2076, 2091 | mad68pro |
 | MAD60 Pro | 10AD, 1103, 1104, 1105, 110A, 10BC | 2053, 208E-2090, 2101, 2063 | mad60 [guess] |
 | MAD60 Light / MAD68 Light | 10BB / 10B8 | 2060 / 2061 | mad60 / mad68 [guess] |
-| MAD Light 60 HE / 68 HE | 10F6 / 1144 | 2085 / 212D | mad60-light (1144: [guess]) |
+| MAD Light 60 HE / 68 HE | 10F6 / 1144 | 2085 / 212D | mad60-light (1144: [guess]). 10F6 stock 1.03 read 2026-12-22: AT32F405, OTGHS, 12 MHz crystal, app 0x08010000, same 0x96969696 flag at 0x20017FFC; its updater need not echo the command (2.17.3) |
 | MAG68 | 1139 | 2124 | mag68 [guess] |
 | Z60 Ultra / Z68 Ultra | 112A-112C / 1136-1138 | 2115-2117 / 2121-2123 | z60 / z68 [guess] |
 | MAD63 HE | 110B | 2102 | mad63 [guess] |

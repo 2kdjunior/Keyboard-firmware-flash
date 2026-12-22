@@ -110,8 +110,20 @@ function pretendV2({ failAt = -1, noCmdEcho = false } = {}) {
   await writeImage(u.fn, ML2, () => {}, async (ms) => { waited += ms; }, V2);
   ok(u.started && u.flash.subarray(0, ML2.length).every((x, i) => x === ML2[i]), "V2 updater holds the Soul ML2 image, started");
   ok(waited >= 20 * u.pages, `waited ${waited} ms for ${u.pages} pages`);
-  const bad = pretendV2({ noCmdEcho: true });
-  ok(await throwsA(() => writeImage(bad.fn, ML2, () => {}, async () => {}, V2)) && !bad.started, "V2: a reply that does not echo the command stops it");
+  // An updater that does not echo the command (older Artery updaters, e.g.
+  // MAD Light 60 HE 373B:2085): MadLions' own web updater only checks the
+  // last byte, so this must write too
+  const old = pretendV2({ noCmdEcho: true });
+  await writeImage(old.fn, ML2, () => {}, async () => {}, V2);
+  ok(old.started && old.flash.subarray(0, ML2.length).every((x, i) => x === ML2[i]), "V2: an updater that does not echo the command still takes the image (like MadLions' own updater)");
+  // One that echoes in its first answer must keep echoing
+  const flaky = pretendV2(); const f0 = flaky.fn; let n = 0;
+  const flakyFn = async (p) => { const r = await f0(p); if (r && p[1] === 0x03 && n++ === 10) r[1] = 0; return r; };
+  ok(await throwsA(() => writeImage(flakyFn, ML2, () => {}, async () => {}, V2)) && !flaky.started, "V2: an echoing updater that stops echoing stops the write");
+  // A reply with the wrong last byte stops it, whatever the updater
+  const wrong = pretendV2({ noCmdEcho: true }); const w0 = wrong.fn; let m = 0;
+  const wrongFn = async (p) => { const r = await w0(p); if (r && p[1] === 0x03 && m++ === 5) r[63] ^= 1; return r; };
+  ok(await throwsA(() => writeImage(wrongFn, ML2, () => {}, async () => {}, V2)) && !wrong.started, "V2: a wrong check byte stops the write");
   const cut = pretendV2({ failAt: 50 });
   ok(await throwsA(() => writeImage(cut.fn, ML2, () => {}, async () => {}, V2)) && !cut.started, "V2: a failed write never starts a half image");
 }

@@ -16,8 +16,7 @@
 //
 // MadLions V2 (Artery AT32F405) has the same file and packets, but the app
 // starts at 0x08010000 and both erase packets count 2 KB pages (erase then
-// waits 20 ms a page), and the reply must also echo the command in byte 1
-// (as Leiifa/Leiifa60-HE does on real MAD60 HE V2 boards). Pass V2 as opts.
+// waits 20 ms a page). Pass V2 as opts. Replies: see writeImage.
 
 export const BASE = 0x08020000;
 const PAGE = 0x800, SECTOR = 0x20000, CHUNK = 54;
@@ -93,20 +92,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Write the image. `updater` is a function (64-byte packet) -> reply bytes or
 // null on timeout. `progress(fraction, text)` is called as it goes.
+//
+// What counts as an answer is what MadLions' own web updater accepts (hub.f.gg
+// `startUpgradeByPage` / `startUpgradeBySector`): any reply to AA 01 and
+// AA 02, and for every AA 03 a reply whose last byte is the packet's. The
+// MAD60 / MAD68 HE V2 updaters also echo the command in byte 1 (Leiifa60-HE);
+// older Artery updaters (MAD Light 60 HE, 373B:2085, ...) need not. So byte 1
+// is checked only when the updater showed with its AA 01 reply that it
+// echoes. (2.17.3: before, a V2 write demanded the echo from every updater
+// and stopped after the erase on boards whose updater does not send it.)
+const hex = (r) => (r ? [...r.subarray(0, 8)].map((x) => x.toString(16).padStart(2, "0")).join(" ") + (r.length > 8 ? ` … ${r[r.length - 1].toString(16).padStart(2, "0")}` : "") : "none");
 export async function writeImage(updater, image, progress = () => {}, wait = sleep, opts = {}) {
   const { setup, data, sectors, pages } = flashPackets(image, opts);
   progress(0, "Preparing the keyboard");
-  for (const p of setup) {
-    const r = await updater(p);
-    if (!r || r[0] !== 0xaa)
-      throw new Error("The updater did not answer. Nothing was written: unplug the keyboard and plug it back in.");
-  }
+  const r1 = await updater(setup[0]);
+  if (!r1)
+    throw new Error("The updater did not answer. Nothing was written: unplug the keyboard and plug it back in.");
+  const echoes = r1[1] === 0x01;
+  const r2 = await updater(setup[1]);
+  if (!r2)
+    throw new Error(`The updater did not answer the erase step (its first answer was ${hex(r1)}). The old firmware may already be erased, so the keyboard stays in update mode: leave it plugged in and install a file again (Soul or stock).`);
   progress(0, "Erasing the old firmware");
   await wait(opts.v2 ? 20 * pages : 300 * sectors);
   for (let i = 0; i < data.length; i++) {
     const r = await updater(data[i]);
-    if (!r || r[63] !== data[i][63] || (opts.v2 && r[1] !== 0x03))
-      throw new Error(`Writing stopped at ${i + 1} of ${data.length}. The keyboard stays in update mode: leave it plugged in and install a file again (Soul or stock).`);
+    if (!r || r[r.length - 1] !== data[i][63] || (echoes && r[1] !== 0x03))
+      throw new Error(`Writing stopped at ${i + 1} of ${data.length} (the updater answered ${hex(r)}). The keyboard stays in update mode: leave it plugged in and install a file again (Soul or stock).`);
     if (i % 16 === 0 || i === data.length - 1) progress((i + 1) / data.length, "Writing");
   }
   await wait(200);
