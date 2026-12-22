@@ -4,7 +4,7 @@
  * finder (app/at32finder.mjs) can be tested against the firmware itself
  * (app/tests/at32_finder_check.mjs, app/tests/at32_ui.cjs).
  *
- *   M ry|v2           new pretend keyboard (blank wiring page)
+ *   M ry|v2|ml60      new pretend keyboard (blank wiring page)
  *   C <128 hex>       one 64-byte command -> R <128 hex> (byte 0 = 0xFF if refused)
  *   P <site> <pct>    press the key at a site to pct % (0 = let go)
  *   E <pin> <level>   something else drives a pin (-1 = nothing)
@@ -36,7 +36,9 @@ int main(void) {
   while (fgets(line, sizeof(line), stdin)) {
     switch (line[0]) {
     case 'M':
-      reset_chip(strncmp(line + 2, "v2", 2) == 0 ? &board_v2 : &board_ry);
+      reset_chip(strncmp(line + 2, "v2", 2) == 0     ? &board_v2
+                 : strncmp(line + 2, "ml60", 4) == 0 ? &board_ml60
+                                                     : &board_ry);
       analog_init();
       printf("OK %s\n", model->name);
       break;

@@ -192,7 +192,7 @@ void sa_hw_usb_rate(uint8_t *out) {
 }
 bool sa_hw_hext(void) { return true; }
 uint16_t sa_hw_flash_kb(void) { return 256; }
-uint8_t sa_hw_vendor(void) { return 0; }
+uint8_t sa_hw_vendor(void) { return model == &board_ml60 ? 1 : 0; }
 int leaves = -1;
 void sa_hw_leave(uint8_t mode) { leaves = mode; }
 
@@ -252,6 +252,53 @@ static uint16_t v2_adc(uint8_t ch) {
 
 const model_t board_v2 = {"madlions-v2", v2_changed, v2_adc};
 
+//--------------------------------------------------------------------+
+// Board 3: MAD Light 60 HE, from its stock firmware's tables and a finder
+// report off a real one. 9 ADC inputs, 3 select pins (PB3..PB5) on 4051s. Its
+// 61 sensors all rest within ~150 counts of each other, so a select pin only
+// moves an input by 20..100. A multiplexer place with no sensor keeps what
+// the input read before it and drifts. PA4, PB0 and PC4 are ADC pins that are
+// no sensors: PC4 jumps by 1100. A pressed key reads LOWER.
+//--------------------------------------------------------------------+
+
+const uint8_t ml60_inputs[9] = {9, 15, 0, 1, 2, 3, 5, 6, 7};
+int ml60_press[8][9];
+// One bit per input (bit 0 = ml60_inputs[0]) and select address: a sensor
+static const uint16_t ml60_wired[8] = {0x1EE, 0x17F, 0x07F, 0x1FF,
+                                       0x0EF, 0x17E, 0x1EF, 0x17F};
+static int32_t ml60_held[9]; // what each input's wire carries, x 16
+static uint32_t ml60_seed;
+
+static int ml60_rand(int n) {
+  ml60_seed = ml60_seed * 1103515245u + 12345u;
+  return (int)((ml60_seed >> 16) % (uint32_t)n);
+}
+
+static uint16_t ml60_adc(uint8_t ch) {
+  now_us += 4; // a conversion takes time
+  const int sel = level(SA_PIN(1, 3)) | level(SA_PIN(1, 4)) << 1 |
+                  level(SA_PIN(1, 5)) << 2;
+  for (int i = 0; i < 9; i++) {
+    if (ml60_inputs[i] != ch)
+      continue;
+    if ((ml60_wired[sel] >> i) & 1)
+      ml60_held[i] = 16 * (2660 + ((sel * 37 + i * 53) % 97) + (sel & 3) * 20 -
+                           ml60_press[sel][i] * 10);
+    else
+      ml60_held[i] += (16 * 2820 - ml60_held[i]) / 4096 + 1;
+    return (uint16_t)(ml60_held[i] / 16 + ml60_rand(6));
+  }
+  if (ch == 14)
+    return (uint16_t)(ml60_rand(12) ? 250 + ml60_rand(60) : 1350);
+  if (ch == 8)
+    return (uint16_t)(2230 + ml60_rand(150));
+  if (ch == 4)
+    return (uint16_t)(2950 + ml60_rand(78));
+  return (uint16_t)(3000 + ml60_rand(900)); // floating
+}
+
+const model_t board_ml60 = {"mad-light-60", v2_changed, ml60_adc};
+
 void reset_chip(const model_t *m) {
   model = m;
   memset(pin_mode, SA_MODE_FLOAT, sizeof(pin_mode));
@@ -268,6 +315,20 @@ void reset_chip(const model_t *m) {
       static const uint8_t pin[16] = {0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 32, 33, 34, 35, 36, 37};
       ext[pin[v2_inputs[i]]] = 1;
     }
+  if (m == &board_ml60) {
+    static const uint8_t held[] = {SA_PIN(0, 0), SA_PIN(0, 1), SA_PIN(0, 2),
+                                   SA_PIN(0, 3), SA_PIN(0, 4), SA_PIN(0, 5),
+                                   SA_PIN(0, 6), SA_PIN(0, 7), SA_PIN(1, 0),
+                                   SA_PIN(1, 1), SA_PIN(2, 5)};
+    for (uint32_t i = 0; i < sizeof(held); i++)
+      ext[held[i]] = 1;
+    ext[SA_PIN(2, 4)] = 0;
+    ext[SA_PIN(1, 11)] = 0; // not on this chip's package
+    for (int i = 0; i < 9; i++)
+      ml60_held[i] = 16 * 2700;
+    ml60_seed = 1;
+    memset(ml60_press, 0, sizeof(ml60_press));
+  }
   contention = forbidden = 0;
   drive_tests = brief_fights = drive_samples = 0;
   noisy_ch = -1;
@@ -287,6 +348,8 @@ void fake_press(uint16_t site, int pct) {
     r_press[st][a] = pct;
   else if (model == &board_v2 && st == 0 && a < 8 && in < 9)
     v2_press[a][in] = pct;
+  else if (model == &board_ml60 && st == 0 && a < 8 && in < 9)
+    ml60_press[a][in] = pct;
 }
 
 // The pretend LED chain and light page, with the firmware's lighting
