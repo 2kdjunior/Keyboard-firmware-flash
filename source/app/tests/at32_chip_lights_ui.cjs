@@ -109,7 +109,7 @@ const mock = ({ opts, seen }) => {
   {
     const t = await open({ lightOps: 2 });
     const text = await t.box();
-    ok(/needs a newer Soul AT32 on it \(1\.12\.0 or later\)/.test(text) && /Restart in MadLions' update mode/.test(text) && !(await t.p.$("#lstart")), "older Soul AT32: says how to get the lights, no button that can't work");
+    ok(/needs a newer Soul AT32 on it \(1\.12\.0 or later\)/.test(text) && /press Update on this page/.test(text) && !(await t.p.$("#lstart")), "older Soul AT32: says how to get the lights, no button that can't work");
     await t.shot("chip-old");
     ok(/Restart in MadLions' update mode/.test(await t.p.textContent("#home")), "and that button is on the page");
     if (SHOTS) await t.p.screenshot({ path: `${SHOTS}/chip-old-page.png` });

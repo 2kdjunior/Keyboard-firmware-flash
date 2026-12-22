@@ -592,6 +592,7 @@
 <main>
   <div class="ribbon hidden" id="pretendbar">Pretend keyboard: nothing you change here reaches a real keyboard.</div>
   <div class="ribbon kbswap hidden" id="kbswap" role="status"><span id="kbswaptext"></span><button class="small ghost" id="kbswapok">OK</button></div>
+  <div class="ribbon kbswap hidden" id="updbar" role="status"><span id="updtext"></span><button class="small primary" id="updgo">Update now</button><button class="small ghost" id="updlater">Later</button></div>
   <div class="topbar">
     <div class="pagehead"><b id="pagetitle">Home</b><span id="pagedesc">Your keyboard, what is on it now, and one-click setups.</span></div>
   </div>
@@ -1018,7 +1019,8 @@ import { checkFirmwareFile } from "./fwcheck.mjs";
 import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
 import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
-import { FIRMWARE_V1 } from "./devices.mjs";
+import { FIRMWARE_V1, FIRMWARE_AT32, FIRMWARE_CASEFREE } from "./devices.mjs";
+import { buildOnKeyboard, buildVersion, compareVersions, settingsKept } from "./at32version.mjs";
 import { createAt32UI } from "./at32ui.mjs";
 import { createPolling } from "./polling.mjs";
 import { createCaseFreeUI } from "./casefreeui.mjs";
@@ -1973,19 +1975,22 @@ async function scan() {
       noPrimary = true;
       state = BOARD.at32 ? `Soul AT32 is on it, set up for "${BOARD.name}" by the key finder. Its settings are in the pages on the left.`
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
+      if (soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = soulUpd.state !== "older"; }
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
       if (vendor) actions.push(...cfui.soulActions(link, vendor));
       else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {
       const stockFile = loadStockFile(BOARD.stockPid);
       const maker = KEYBOARDS.find((x) => x.pid === BOARD.stockPid)?.brand || "MadLions";
-      state = `The Soul firmware is on it, set up for the ${BOARD.name} from its own stock firmware. Its settings are in the pages on the left.`;
+      state = `The Soul firmware is on it, set up for the ${BOARD.name} from its own stock firmware. Its settings are in the pages on the left.` + updateLine();
+      if (soulUpd) actions.push(updateAction());
       if (stockFile) actions.push([`Put the stock ${maker} firmware back`, () => putStockBack(k)]);
       else actions.push([`Put the stock ${maker} firmware back…`, () => pickFile(k)]);
-      if (stockFile) actions.push([`Rebuild and reinstall Soul ${FIRMWARE_V1.version}`, () => autoStart(k, stockFile, true)]);
+      if (stockFile) actions.push([`Rebuild Soul ${FIRMWARE_V1.version} from the stock firmware`, () => autoStart(k, stockFile, true)]);
     } else if (k.kind === "soul") {
       state = kb ? "The Soul firmware is on it. Its settings are in the pages on the left." : "Soul firmware found.";
-      if (fw) actions.push([`Reinstall Soul firmware ${fw.version}`, () => install(k, null)]);
+      if (kb && soulUpd) { state += updateLine(); actions.push(updateAction()); }
+      else if (fw && !kb) actions.push([`Reinstall Soul firmware ${fw.version}`, () => install(k, null)]);
       actions.push(["Put the stock MadLions firmware back…", () => pickFile(k)]);
     } else if (k.kind === "stock" && k.status === "family") {
       state = "Soul can be built for it from its own stock firmware: the program reads the keyboard's wiring out of that file, checks it, and only then installs.";
@@ -2001,6 +2006,8 @@ async function scan() {
     } else if (k.kind === "updater") {
       state = "It is in update mode (the MadLions updater is waiting for a file). " + (k.status === "ready" ? "" : STATUS_TEXT[k.status] + ".");
       if (k.status === "ready" && fw) actions.push([`Install ${fw.name} ${fw.version}`, () => install(k, null)]);
+      const built = k.status === "family" ? loadBuilt(k.productId) : null;
+      if (built) actions.push([`Install Soul ${FIRMWARE_V1.version}`, async () => { if (await install(k, built)) keepBuilt(k.productId, null); }]);
       if (k.status === "family" && loadStockFile(k.pid)) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
       if (k.status === "ready" || k.status === "family") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
     } else state = STATUS_TEXT[k.status] + ".";
@@ -2094,7 +2101,9 @@ function targetFor(k) {
   if (k.kind === "soul") return KEYBOARDS.find((x) => x.pid === (BOARD.generic ? BOARD.stockPid : 0x105c));
   return KEYBOARDS.find((x) => x.pid === k.pid && (x.status === "ready" || (x.status === "family")));
 }
-async function install(k, bytes) {
+// update: a newer Soul on a keyboard that runs Soul, asked for by its own button.
+// Returns true once Soul runs on it.
+async function install(k, bytes, update = false) {
   const target = targetFor(k);
   if (!target) throw new Error("This keyboard is not supported yet.");
   if (!bytes && target.status !== "ready") throw new Error("This keyboard needs Soul built for it first: press Build Soul for this keyboard.");
@@ -2105,7 +2114,7 @@ async function install(k, bytes) {
   const file = parseFirmware(bytes);
   if (file.normal[0] !== target.vid || file.normal[1] !== target.pid || file.boot[1] !== target.boot)
     throw new Error(`That file is for a different keyboard (USB ${hex4(file.normal[0])}:${hex4(file.normal[1])}), not the ${target.name}. Nothing was changed.`);
-  if (!confirm(`Install firmware ${file.version} on the ${target.name}?\n\n` +
+  if (!update && !confirm(`Install firmware ${file.version} on the ${target.name}?\n\n` +
     `Keep the keyboard plugged in until it says it is done (under a minute). ` +
     `If anything goes wrong, the keyboard stays in update mode and you can install again, or put the stock firmware back.`)) return;
   busy = true;
@@ -2146,13 +2155,21 @@ async function install(k, bytes) {
   await writeImage(hidExchange(up), file.image, (f, t) => flashShow(true, `Installing ${file.version}`, f, `${t} ${Math.round(f * 100)}%`));
   try { await up.close(); } catch { /* it restarts */ }
   flashShow(true, `Installing ${file.version}`, 1, "Waiting for the keyboard to start");
-  const back = await waitFor((d) => (d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId) || (d.vendorId === target.vid && d.productId === target.pid), 15000);
+  const back = await waitFor((d) => isSoulDev(d) || (d.vendorId === target.vid && d.productId === target.pid), 15000);
+  if (update && back && isSoulDev(back)) {
+    kb = null; kbDevice = null;
+    flashShow(false);   // before it connects: that sets which buttons work
+    await attach(back);
+    status(`Done: Soul firmware ${file.version} is on the ${target.name}. Your keys and settings stayed on it.`, "ok");
+    return true;
+  }
   busy = false;
   flashShow(false);
   status(back ? `Done: firmware ${file.version} is on the ${target.name}.` : `Written. If the keyboard does not start by itself, unplug it and plug it back in.`, "ok");
   await scan();
   if (back && back.vendorId === SOUL_USB.vendorId)
     attach(back).then(() => { status(`Done: firmware ${file.version} is on the ${target.name}. Its settings are in the pages on the left.`, "ok"); calib.offer("install"); return scan(); }).catch((e) => status(e.message, "bad"));
+  return !!back && isSoulDev(back);
 }
 
 // Keyboard info file: the USB IDs (normal and update mode) and what the
@@ -2869,6 +2886,7 @@ async function connectSoul() {
 const at32ui = createAt32UI({
   $, status, desktop, flashShow, sleepMs,
   keyboard: () => (kb && kbId && !pretend ? { id: kbId, name: kbName } : null),
+  link: () => kb || at32Kb,
   setBusy: (on) => { busy = on; },
   connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
   onLights: () => at32LightTab(true).catch((e) => status(e.message, "bad")),
@@ -2909,6 +2927,7 @@ document.querySelector('[data-tab="board"]').addEventListener("click", () => pol
 const cfui = createCaseFreeUI({
   status, desktop, flashShow, sleepMs, hidDevices, waitFor, hasPage,
   keyboard: () => (kb && kbId && !pretend ? { id: kbId, name: kbName } : null),
+  link: () => kb || at32Kb,
   setBusy: (on) => { busy = on; },
   connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
   scan: () => scan(),
@@ -2982,6 +3001,92 @@ function forgetKeyboardState() {
   $("kpapplyrow").classList.add("hidden"); $("dnabox").classList.add("hidden");
   lp = { bits: 0, keys: [] }; qs = { mask: 0, ms: 40, count: 0 }; multi = []; aks = []; socdNow = []; socdAll = [];
 }
+
+// A newer Soul on a keyboard that already runs Soul: one press, straight on,
+// never through the stock firmware. soulUpd: what is on it and what this
+// program has, read when the keyboard connects.
+//   { name, from (version, or null when it can't be told), to, state: "older"
+//     | "same" | "newer" | "unknown", go() }
+// null: a pretend keyboard, or a board whose own box installs its Soul
+// (Keychron / Lemokey, NuPhy, Wooting).
+let soulUpd = null, updHidden = "";
+async function readSoulUpdate(info, soulVer) {
+  soulUpd = null;
+  const link = kb || at32Kb;
+  if (pretend || !link) return;
+  const vendor = info.at32 ? at32ui.info?.vendor || 0 : 0;
+  if (info.at32) {
+    const fw = vendor ? FIRMWARE_CASEFREE[vendor] : FIRMWARE_AT32;
+    if (!fw) return;
+    const from = buildVersion(await buildOnKeyboard(link, vendor));
+    const d = from ? compareVersions(from, fw.version) : 0;
+    soulUpd = { name: "Soul AT32", from, to: fw.version, keeps: settingsKept(vendor, from), state: !from ? "unknown" : d < 0 ? "older" : d > 0 ? "newer" : "same",
+      go: () => (vendor ? cfui.soulUpdate(kb || at32Kb, vendor) : at32ui.update(kb || at32Kb)) };
+  } else {
+    // Without a board block only the MAD68 HE Limited's own build, by its USB
+    // name: Keychron, NuPhy and Wooting builds have none either
+    const usbName = kbDevice?.productName || "";
+    if (!BOARD.generic && (info.numKeys !== 68 || (usbName && usbName !== "Soul 68 HE"))) return;
+    const fw = BOARD.generic ? FIRMWARE_V1 : FIRMWARE[0x105c];
+    if (!BOARD.generic && !usbName) {   // most likely it, but never offered by itself
+      soulUpd = { name: "Soul firmware", from: null, to: fw.version, state: "unknown", go: async () => install(await soulCard(), null, true) };
+      return;
+    }
+    const from = /^[\d.]+$/.test(soulVer) ? soulVer : null;   // "2.04 or older" is older than anything here
+    const d = from ? compareVersions(from, fw.version) : -1;
+    soulUpd = { name: "Soul firmware", from: from || soulVer, to: fw.version, state: d < 0 ? "older" : d > 0 ? "newer" : "same",
+      go: BOARD.generic ? updateV1 : async () => install(await soulCard(), null, true) };
+  }
+}
+const soulCard = async () => (await findKeyboards()).find((k) => k.kind === "soul") || (() => { throw new Error("The keyboard is not there any more. Plug it in and try again."); })();
+// Auto-build boards: the board block on the keyboard goes into the new file,
+// so the stock firmware file is not needed again
+async function updateV1() {
+  const k = await soulCard();
+  const block = await kb.boardBlock(), blk = block && parseBlock(block);
+  if (!blk?.ok) throw new Error("The keyboard's Soul board settings could not be read, so nothing was changed. Use Rebuild Soul from the stock firmware on the Home page.");
+  const entry = targetFor(k);   // its update mode, when this PC has not learnt it yet
+  if (entry && entry.boot == null) learnBoot(entry, blk.stockBoot);
+  const file = FIRMWARE_V1.file(blk.numKeys);
+  const generic = desktop ? await desktop.readBundled(file) : new Uint8Array(await (await fetch(file)).arrayBuffer());
+  const built = patchFirmware(generic, block);
+  // Kept until Soul runs again: stopped half way, the update-mode card can
+  // put the same file on without the stock firmware
+  keepBuilt(blk.stockBoot, built);
+  if (await install(k, built, true)) keepBuilt(blk.stockBoot, null);
+}
+const BUILT_KEY = (boot) => `soulhe-built-${boot}`;
+function keepBuilt(boot, bytes) { try { if (bytes) localStorage.setItem(BUILT_KEY(boot), b64(bytes)); else localStorage.removeItem(BUILT_KEY(boot)); } catch { /* full */ } }
+function loadBuilt(boot) { try { const t = localStorage.getItem(BUILT_KEY(boot)); return t ? unb64(t) : null; } catch { return null; } }
+async function runSoulUpdate() {
+  const u = soulUpd;
+  if (!u || busy || !(kb || at32Kb)) return;
+  busy = true;
+  const souls = await hidDevices().then((l) => l.filter(isSoulDev).length, () => 1);
+  if (souls > 1 || soulUpd !== u) busy = false;
+  if (soulUpd !== u) return;   // unplugged or swapped meanwhile
+  if (souls > 1) return status("Two Soul keyboards are plugged in. Unplug the other one first, so it is clear which one gets the update.", "bad");
+  $("updbar").classList.add("hidden");
+  goPage("home");
+  try { await u.go(); } catch (e) { status(e.message, "bad"); }
+  busy = false; flashShow(false);
+  await scan();
+  showUpdate();
+}
+function showUpdate() {
+  const on = soulUpd?.state === "older" && !!(kb || at32Kb) && updHidden !== `${kbId} ${soulUpd.to}`;
+  $("updbar").classList.toggle("hidden", !on);
+  if (on) $("updtext").textContent = `A newer Soul is ready for this keyboard: ${soulUpd.to} (it has ${soulUpd.from}). It goes straight on, and your ${soulUpd.keeps === false ? "keys stay set up" : "keys and settings stay"}. Keep it plugged in while it does.`;
+}
+$("updgo").addEventListener("click", runSoulUpdate);
+$("updlater").addEventListener("click", () => { updHidden = `${kbId} ${soulUpd?.to}`; showUpdate(); });
+// The card's line and button
+const updateLine = () => (!soulUpd ? "" : soulUpd.state === "older" ? ` It has ${soulUpd.name} ${soulUpd.from}; ${soulUpd.to} is ready to go on.`
+  : soulUpd.state === "same" ? ` It has the newest one this program has (${soulUpd.to}).`
+  : soulUpd.state === "newer" ? ` It has ${soulUpd.name} ${soulUpd.from}, newer than this program's ${soulUpd.to}: get the newest Soul HE.`
+  : ` This program can't tell which ${soulUpd.name} it has; it comes with ${soulUpd.to}.`);
+const updateAction = () => [soulUpd.state === "older" ? `Update to ${soulUpd.name} ${soulUpd.to}` : `${soulUpd.state === "same" ? "Reinstall" : "Install"} ${soulUpd.name} ${soulUpd.to}`,
+  async () => { if (!soulUpd) return; if (soulUpd.state === "older" || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${soulUpd.keeps === false ? "keys stay set up" : "keys and settings stay on it"}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
 const isSoulDev = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && hasPage(d, SOUL_USB.usagePage);
 // Connect to this Soul keyboard (once: several ways in may ask at the same time)
 let attaching = null;
@@ -3006,6 +3111,7 @@ function unplugged() {
   const name = kbName || "The keyboard";
   if (liveOn) toggleLive();
   kb = null; kbDevice = null; at32Kb = null;
+  soulUpd = null; showUpdate();
   clearTimeout(unplugTimer);
   unplugTimer = setTimeout(() => {
     if (kb || busy) return;
@@ -3041,6 +3147,7 @@ async function loadProfile() {
 }
 async function start(transport, isPretend, device = null) {
   kbDevice = device;
+  soulUpd = null; showUpdate();   // read again for this keyboard below
   clearTimeout(unplugTimer);
   $("settings").classList.remove("hidden");
   kb = new Keyboard(transport, N);
@@ -3065,6 +3172,7 @@ async function start(transport, isPretend, device = null) {
       $("devname").textContent = "Soul AT32 (not set up)";
       $("devfw").textContent = "Run the key finder";
       $("connect").classList.add("hidden"); $("pretend").classList.add("hidden");
+      await readSoulUpdate(info, ""); showUpdate();
       return;
     }
     useBoard(null, r.board);
@@ -3083,6 +3191,7 @@ async function start(transport, isPretend, device = null) {
   await kpInfo();
   // Soul's own version, the same one the sidebar shows (the firmware reports libhmk's)
   const soulVer = info.v211 ? "2.11" : info.v210 ? "2.10" : info.v209 ? "2.09" : v208 ? "2.08" : v207 ? "2.07" : gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older";
+  await readSoulUpdate(info, soulVer); showUpdate();
   // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
   $("facts").innerHTML = [[soulVer, "Soul firmware"], [`${(travelUm / 1000).toFixed(1)} mm`, "Key travel"], ["0.10 mm", "Ultra Click point"],
     [pretend ? "Pretend" : "USB cable", "Connection"]].map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join("");

@@ -175,6 +175,32 @@ pretend packages the checks use; no vendor firmware is in the repo.
    wipes its own pages, then goes to the maker's updater, which takes the
    saved stock file).
 
+## A newer Soul AT32 on a keyboard that already runs it (Soul HE 2.20.0)
+
+One press, no stock firmware: **Update now** on the bar, or **Update to Soul AT32 x** on
+the Soul card (`soulUpdate` in `casefreeui.mjs`; `update` in `at32ui.mjs` for the
+recovery-mode build).
+
+1. The program reads which build is on the keyboard (`at32version.mjs`): the CRC in the
+   "SOUL" image header at the vector table + 0x1E0, or two pieces of the program for the
+   recovery-mode build. `at32builds.mjs` turns it into a version. **After bundling new
+   AT32 files run `python3 tools/gen_at32_builds.py`** (`tests/at32version_check.mjs`
+   fails until then). A build that isn't in the table gets no bar, only an Install button
+   that asks first.
+2. LEAVE `D7 00` (keeps Soul's pages) -> the maker's updater -> the new image -> Soul.
+   The updaters only write the program, so the key setup, settings and lights stay. The
+   settings moved in 1.5 (they start fresh when coming from before that) and their area
+   got 2 KB shorter in 1.10. The recovery-mode build writes 86 KB only, never the pages
+   after it.
+3. Stopped half way: the update mode's product ID is remembered (`soulhe-cf-soul-modes`),
+   so the update-mode card offers **Install Soul AT32 x** without a stock copy. All
+   RongYuan boards share 502A, so that one asks which keyboard it is and forgets the ID
+   once Soul runs again. The recovery card offers **Finish the update**.
+
+The MAD68 HE Limited and the auto-build boards (their board block is read from the
+keyboard and put in the new file) have the same bar. Keychron, NuPhy and Wooting builds
+don't: their own boxes install them. Checks: `app/tests/soul_update_ui.cjs`.
+
 ## The firmware builds
 
 | Build | Keyboard folder | Starts at | Size cap | USB port |
