@@ -987,7 +987,8 @@
     <div class="row"><label for="kcsearch">Find a key</label><input id="kcsearch" type="search" placeholder="Search keys (e.g. home, f5, shift)"></div>
     <div class="palette" id="kcpal"></div>
     <div class="row"><label for="kc">Or pick</label><select id="kc" class="wide"></select><button id="kcset" disabled>Set for the picked key</button></div>
-    <p class="note" style="margin:16px 0 0">Fn opens the Fn layer. For macros and tap/hold keys, use the libhmk configurator (hmkconf), which this firmware also speaks.</p>
+    <p class="note" style="margin:16px 0 0">Fn opens the Fn layer.</p>
+    <div class="auto f8-box" id="jobbox"></div><!-- two jobs on one key: tap-hold and toggle (keyjobs.mjs) -->
   </section>
 
   <!-- Lighting -->
@@ -1076,6 +1077,8 @@ let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
 let kbId = null, kbName = "";
 let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend = false;
 let kcName = new Map();
+// called after the key picture is painted (selection or layer changed)
+const paintHooks = [];
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
 let echoGuardOn = false; // 2.11: this build has Echo Guard (0xB8)
 let proofOn = false; // 2.11: this build has the Proof Recorder (0xB9)
@@ -1327,6 +1330,7 @@ function paintKeys() {
   document.querySelectorAll("[data-leg]").forEach((e) => e.classList.toggle("hidden", !document.querySelector("#kb ." + e.dataset.leg)));
   paintOnNow();
   const names = [...sel].sort((a, b) => a - b).map(keyName);
+  for (const h of paintHooks) h();
   $("selinfo").innerHTML = sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
     : "Click keys to pick them. Shift-click picks a run of keys.";
 }
@@ -1661,7 +1665,7 @@ $("socdsave").addEventListener("click", async () => {
     if (!confirm(`${keyName(a === x || a === y ? a : b)} is already in the SOCD pair ${keyName(x)} + ${keyName(y)}. A key can only be in one pair, so any pair using ${keyName(a)} or ${keyName(b)} will be removed. Go ahead?`)) return;
     r = await kb.socdSet(profile, a, b, mode, true);
   }
-  if (r.result === SOCD_RESULT.IN_OTHER_AK) return status(`${keyName(r.clash[0])} already has another advanced key (set in hmkconf). Remove it there first.`, "bad");
+  if (r.result === SOCD_RESULT.IN_OTHER_AK) return status(`${keyName(r.clash[0])} already has a full press or two jobs (tap-hold, toggle) or a macro. A key can have one of them: remove it first (Games, Extra keys or Keymap).`, "bad");
   if (r.result === SOCD_RESULT.NO_SLOT) return status("Every advanced key slot is in use (32). Remove a pair first.", "bad");
   if (r.result !== SOCD_RESULT.OK) return status("The keyboard refused that pair.", "bad");
   await loadProfile();
@@ -2770,7 +2774,7 @@ $("fpadd").addEventListener("click", async () => {
   if (socdAll.some((x) => x.a === k || x.b === k)) return status(`${keyName(k)} is in a SOCD pair. A key can't have both: remove the pair on Games, SOCD first.`, "bad");
   const own = (keymap[0] || BOARD.defaultKeymap[0])[k];
   let i = aks.findIndex((b) => b[0] === 0 && b[1] === k && b[2] !== AK.NONE);
-  if (i >= 0 && aks[i][2] !== AK.DKS) return status(`${keyName(k)} already has another advanced key (set in hmkconf). Remove it there first.`, "bad");
+  if (i >= 0 && aks[i][2] !== AK.DKS) return status(`${keyName(k)} already has ${aks[i][2] === AK.TAP_HOLD || aks[i][2] === AK.TOGGLE ? "two jobs (Keymap, Two jobs on one key)" : "a macro or another advanced key"}. A key can have one of them: remove it first.`, "bad");
   if (i < 0) i = aks.findIndex((b) => b[2] === AK.NONE);
   if (i < 0) return status("Every advanced key slot is in use (32). Remove one first.", "bad");
   const b = new Uint8Array(12);
@@ -2981,12 +2985,28 @@ const ctx208 = {
   get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get tournament() { return tournament; }, get tournamentFlags() { return tournamentFlags; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   keyName, label, lowestOn, lpPoint, loadProfile, goPage,
+  get numProfiles() { return $("profile").options.length || 1; },
+  // after a whole-keyboard restore: lighting and Tournament mode as the keyboard has them now
+  async afterRestore() {
+    const rgb = await kb.rgb().catch(() => null);
+    if (rgb && rgb.count) { $("eff").value = rgb.effect; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range; paintLight(); }
+    if (v207) { tournamentFlags = v208 ? await kb.tournamentFlags() : (await kb.tournament()) ? 1 : 0; tournament = !!(tournamentFlags & 1); drawTournament(); paintOnNow(); }
+  },
   setTournamentState(flags) { tournamentFlags = flags; tournament = !!(flags & 1); drawTournament(); },
   async showProfile(p) { profile = p; $("profile").value = p; await loadProfile(); },
 };
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), createWatcher(ctx208)];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
+// Two jobs on one key: tap-hold and toggle on the Keymap page (keyjobs.mjs)
+import { createKeyJobs } from "./keyjobs.mjs";
+const keyJobs = createKeyJobs(Object.create(ctx208, {
+  layer: { value: () => +$("layer").value || 0 },
+  kcList: { value: () => [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8)
+    .map(([v, n]) => [v, KC_PLAIN[v] || ((t) => t[0].toUpperCase() + t.slice(1))(n.replace(/^KC_|^SP_/, "").replace(/_/g, " ").toLowerCase())])
+    .concat([1, 2, 3].map((l) => [BOARD.moMin + l, `Hold for layer ${l} (MO(${l}))`])) },
+}));
+f208.push(keyJobs); paintHooks.push(() => keyJobs.picked());
 // Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
 import { createStrafe } from "./strafe.mjs";
 f208.push(createStrafe(Object.assign(Object.create(ctx208), { kpInfo: () => kpInfo() })));

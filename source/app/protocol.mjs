@@ -7,10 +7,15 @@ export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
 
 export const CMD = {
   FIRMWARE_VERSION: 0, REBOOT: 1, BOOTLOADER: 2, FACTORY_RESET: 3, RECALIBRATE: 4, ANALOG_INFO: 5,
-  GET_PROFILE: 8, GET_OPTIONS: 9, SET_OPTIONS: 10, RESET_PROFILE: 11, GET_SERIAL: 14,
+  GET_PROFILE: 8, GET_OPTIONS: 9, SET_OPTIONS: 10, RESET_PROFILE: 11, DUPLICATE_PROFILE: 12, GET_SERIAL: 14,
   GET_KEYMAP: 128, SET_KEYMAP: 129, GET_ACTUATION_MAP: 130, SET_ACTUATION_MAP: 131,
-  GET_ADVANCED_KEYS: 132, SET_ADVANCED_KEYS: 133,
-  GET_RGB: 0xE0, SET_RGB: 0xE1,
+  GET_ADVANCED_KEYS: 132, SET_ADVANCED_KEYS: 133, GET_TICK_RATE: 134, SET_TICK_RATE: 135,
+  GET_GAMEPAD_BUTTONS: 136, SET_GAMEPAD_BUTTONS: 137, GET_GAMEPAD_OPTIONS: 138, SET_GAMEPAD_OPTIONS: 139,
+  GET_MACROS: 140, SET_MACROS: 141,
+  // lighting (fw/src/rgb.c; refused by builds without lights)
+  GET_RGB: 0xE0, SET_RGB: 0xE1, GET_RGB_KEY_COLORS: 0xE2, SET_RGB_KEY_COLORS: 0xE3,
+  GET_RGB_CAPS: 0xE7, SET_RGB_CAPS: 0xE8, GET_RGB_LAYER: 0xEB, SET_RGB_LAYER: 0xEC,
+  GET_RGB_IDLE: 0xEF, SET_RGB_IDLE: 0xF0,
   SOUL_INFO: 0xC0, SOUL_GET_KEYS: 0xC1, SOUL_SET_KEYS: 0xC2, KEY_PRINT: 0xC3,
   KP_STATS: 0xC4, KP_SUGGEST: 0xC5, KP_APPLY: 0xC6, PAIRS: 0xC7, SOUL_RESET: 0xC8,
   APPLY_SOCD: 0xC9, LIVE: 0xCA, SOCD_STATE: 0xCB, SOCD_SET: 0xCC, SOCD_LIST: 0xCD,
@@ -29,6 +34,32 @@ export const TM = { ON: 1, KEEP_SOCD: 2 };
 // libhmk advanced keys (12 bytes each: layer, key, type, then the type's data)
 export const AK = { NONE: 0, NULL_BIND: 1, DKS: 2, TAP_HOLD: 3, TOGGLE: 4, MACRO: 5, TAP_DANCE: 6 };
 export const AK_SIZE = 12;
+// libhmk macro nodes (4 bytes each: keycode, action 3 bits + delay 13 bits, next)
+export const MACRO_NODE_SIZE = 4, NUM_MACRO_NODES = 128, NUM_AK = 32;
+// Gamepad options: 4 curve points (8 bytes) and the option bits
+export const GAMEPAD_OPTIONS_SIZE = 9;
+// Tap-hold and toggle (libhmk tap_hold_t / toggle_t, fw/include/common.h):
+// [layer, key, type, tap, hold, term lo, term hi, hold on other key press]
+// and [layer, key, type, keycode, term lo, term hi]
+export function encodeTapHold({ layer = 0, key, tap, hold, termMs = 200, holdOnOther = false }) {
+  const b = new Uint8Array(AK_SIZE), t = Math.max(0, Math.min(65535, Math.round(termMs)));
+  b.set([layer, key, AK.TAP_HOLD, tap, hold, t & 255, t >> 8, holdOnOther ? 1 : 0]);
+  return b;
+}
+export function encodeToggle({ layer = 0, key, keycode, termMs = 200 }) {
+  const b = new Uint8Array(AK_SIZE), t = Math.max(0, Math.min(65535, Math.round(termMs)));
+  b.set([layer, key, AK.TOGGLE, keycode, t & 255, t >> 8]);
+  return b;
+}
+// One advanced key as words the app uses (type-specific fields)
+export function decodeAk(b) {
+  const o = { layer: b[0], key: b[1], type: b[2] };
+  if (b[2] === AK.TAP_HOLD) Object.assign(o, { tap: b[3], hold: b[4], termMs: b[5] | (b[6] << 8), holdOnOther: !!b[7] });
+  else if (b[2] === AK.TOGGLE) Object.assign(o, { keycode: b[3], termMs: b[4] | (b[5] << 8) });
+  else if (b[2] === AK.NULL_BIND) Object.assign(o, { other: b[3], behavior: b[4], bottom: b[5] });
+  else if (b[2] === AK.DKS) Object.assign(o, { keycodes: [...b.slice(3, 7)], bits: [...b.slice(7, 11)], bottom: b[11] });
+  return o;
+}
 // Dynamic Keystroke actions (2 bits each, for press / bottom-out / release
 // from bottom-out / release)
 export const DKS = { NONE: 0, PRESS: 1, RELEASE: 2, TAP: 3 };
@@ -323,6 +354,49 @@ export class Keyboard {
 
   async profile() { return (await this.cmd(CMD.GET_PROFILE))[1]; }
 
+  // libhmk macro nodes of a profile, raw (4 bytes each)
+  async macros(profile, count = NUM_MACRO_NODES) {
+    const size = count * MACRO_NODE_SIZE, out = new Uint8Array(size);
+    for (let off = 0; off < size;) {
+      const r = await this.cmd(CMD.GET_MACROS, profile, off & 255, off >> 8);
+      const n = Math.min(r[1], size - off);
+      if (!n) break;
+      out.set(r.slice(2, 2 + n), off);
+      off += n;
+    }
+    return out;
+  }
+  // Write the macro nodes from node `first` on, whole nodes per packet (14 = 56 bytes)
+  async setMacros(profile, bytes, first = 0) {
+    const step = 14 * MACRO_NODE_SIZE;
+    for (let i = 0; i < bytes.length; i += step) {
+      const part = bytes.slice(i, i + step), off = first * MACRO_NODE_SIZE + i;
+      await this.cmd(CMD.SET_MACROS, profile, off & 255, off >> 8, part.length, part);
+    }
+  }
+  // Tick rate (libhmk: how often tap-hold and the like are timed), per profile
+  async tickRate(profile) { return (await this.cmd(CMD.GET_TICK_RATE, profile))[1]; }
+  async setTickRate(profile, v) { await this.cmd(CMD.SET_TICK_RATE, profile, v); }
+  // XInput gamepad: a button per key (0 = none, up to 25) and the options
+  async gamepadButtons(profile) {
+    const all = [];
+    for (let off = 0; off < this.n; off += 63) {
+      const r = await this.cmd(CMD.GET_GAMEPAD_BUTTONS, profile, off);
+      all.push(...r.slice(1, 1 + Math.min(63, this.n - off)));
+    }
+    return all;
+  }
+  async setGamepadButtons(profile, list) {
+    for (let i = 0; i < list.length; i += 60) {
+      const part = list.slice(i, i + 60);
+      await this.cmd(CMD.SET_GAMEPAD_BUTTONS, profile, i, part.length, part);
+    }
+  }
+  async gamepadOptions(profile) { return [...(await this.cmd(CMD.GET_GAMEPAD_OPTIONS, profile)).slice(1, 1 + GAMEPAD_OPTIONS_SIZE)]; }
+  async setGamepadOptions(profile, bytes) { await this.cmd(CMD.SET_GAMEPAD_OPTIONS, profile, bytes.slice(0, GAMEPAD_OPTIONS_SIZE)); }
+  // libhmk: profile `dst` becomes a copy of `src` (Soul builds copy their own tables too)
+  async duplicateProfile(dst, src) { await this.cmd(CMD.DUPLICATE_PROFILE, dst, src); }
+
   // libhmk actuation map: 4 bytes per key (point, rt down, rt up, continuous)
   async actuations(profile) {
     const all = [];
@@ -499,6 +573,31 @@ export class Keyboard {
   }
 
   async setRgb(c) { await this.cmd(CMD.SET_RGB, c.effect, c.hue, c.sat, c.val, c.speed, c.range); }
+  // Per-key colours (R, G, B; 20 keys a packet)
+  async keyColors() {
+    const all = [];
+    for (let off = 0; off < this.n;) {
+      const r = await this.cmd(CMD.GET_RGB_KEY_COLORS, off);
+      const n = Math.min(r[1], this.n - off);
+      if (!n) break;
+      for (let i = 0; i < n; i++) all.push([r[2 + i * 3], r[3 + i * 3], r[4 + i * 3]]);
+      off += n;
+    }
+    return all;
+  }
+  async setKeyColors(list, offset = 0) {
+    for (let i = 0; i < list.length; i += 20) {
+      const part = list.slice(i, i + 20);
+      await this.cmd(CMD.SET_RGB_KEY_COLORS, offset + i, part.length, part.flat());
+    }
+  }
+  // Caps Lock indicator and layer indicator colours (hue, sat, val), lights-off minutes
+  async rgbCaps() { return [...(await this.cmd(CMD.GET_RGB_CAPS)).slice(1, 4)]; }
+  async setRgbCaps(hsv) { await this.cmd(CMD.SET_RGB_CAPS, hsv); }
+  async rgbLayer(layer) { return [...(await this.cmd(CMD.GET_RGB_LAYER, layer)).slice(1, 4)]; }
+  async setRgbLayer(layer, hsv) { await this.cmd(CMD.SET_RGB_LAYER, hsv, layer); }
+  async rgbIdle() { return (await this.cmd(CMD.GET_RGB_IDLE))[1]; }
+  async setRgbIdle(min) { await this.cmd(CMD.SET_RGB_IDLE, min); }
 }
 
 export function decodeSoulKey(b) {
