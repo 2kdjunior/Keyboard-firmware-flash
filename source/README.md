@@ -44,7 +44,7 @@ by USB ID and says what each one needs; the ATK68 V2 Pro (MadLions controller) j
 auto-build, with its update-mode ID taken from its own stock file. The firmware-file check
 also recognises RongYuan, Bytech and Sonix images. See `docs/OTHER-BRANDS.md`.
 
-**Layout (Soul HE 2.22.0):** a sidebar of seven pages, some with tabs at the top: Home,
+**Layout (Soul HE 2.22.0 and newer):** a sidebar of seven pages, some with tabs at the top: Home,
 Performance, Games (Tournament mode, SOCD, Extra keys), Key Print (Record and tune, Lowest
 point mode, Practice), Keymap & lights, Test (Watch keys, Check keys, What fired) and
 Settings. Greyed out until a keyboard is connected, with the keyboard and profile at the

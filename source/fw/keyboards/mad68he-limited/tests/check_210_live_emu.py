@@ -389,8 +389,10 @@ assert not learn_byte() & 1
 set_learned(Y_KEY, [2, 38, 0])
 fired = sum(tap(Y_KEY, hold_ms=3, depth=tr(25), down_ms=2.5) for _ in range(8))
 assert tap(T_KEY)
-assert fired and learned(Y_KEY) == [2, 38, 0] and command(MISCLICK_CMD, 255)[1] == 255, \
-    (fired, learned(Y_KEY))
+# a mark teaches nothing: no key, or (2.11, kind 4) a note in the event log only
+mark = command(MISCLICK_CMD, 255)
+assert fired and learned(Y_KEY) == [2, 38, 0] and (mark[1] == 255 or mark[2] == 4), \
+    (fired, learned(Y_KEY), list(mark[:4]))
 command(SET_KEYMAP, 0, 0, MENU, 1, SP_TOURNAMENT)
 menu_press(60)
 assert command(TOURNAMENT_CMD, 0)[1] == 0, "the Tournament key no longer works"

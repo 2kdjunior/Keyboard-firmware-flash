@@ -1,5 +1,54 @@
 # Soul HE 2.23 (2026-12-22)
 
+Program 2.23.0, firmware 2.13 for the MAD68 HE Limited (INFO byte 24 = 6), Soul AT32 1.15.0
+for the other AT32 boards. Research and audits: research/round6-2026-12-22.
+
+## Firmware bugs fixed
+
+- **One press typed several times, or a resting key kept typing.** With Intent Trigger or
+  Ultra Click on and the actuation point set shallower than (nearer the top than) the intent point, letting go was judged
+  from the intent point, so the key pressed again at once. With Rapid Trigger one slow press
+  sent 4 to 9 presses in the tests; without it, actuation at the minimum (4) sent a press every
+  8 ms while the finger rested. Normal settings behave exactly as before (random movements give
+  byte-identical results).
+- **Key Print learned a hovering finger as the key's rest level**, and counted one change of
+  direction again for every re-tap on the same side (draft PR #10, included here).
+- Proof Recorder: a re-press counts only after a real re-press; long holds stop at 1 s; a mark
+  waits for a key still in its stroke.
+- "Missed it" works outside Lowest point mode; copying or resetting a profile carries the Echo
+  Guard and depth floor switches; a profile taken out of use is reset; a profile change that is
+  waiting is dropped when you press another profile key.
+- Settings still waiting to be written are written before a restart.
+- Grave Escape and Repeat let go of the key they pressed.
+- Soul AT32: two unchecked lengths in the key finder's wiring code (counter boards) could
+  overrun the stack.
+
+## The USB link card on AT32 keyboards
+
+It showed 1000 Hz and a wait that wasn't there. The firmware now reports the USB speed it
+really has and times the wait inside the USB interrupt (STATS bytes [22] and [23],
+docs/PROTOCOL.md). With older AT32 firmware the program hides the verdict.
+
+## Faster scanning
+
+Measured by running the real firmware images in an emulator, at an estimated 1.25 clock cycles
+per instruction. Settle time (at least 20 us) and sample time are unchanged.
+
+| MAD Light 60 HE | 2.21 / 2.22 (1.14.0) | 2.23 (1.15.0) | Range (1.4 to 1.0 cycles) |
+|---|---|---|---|
+| One pass over all keys | 768 us | 419 us | 458 to 356 us |
+| Passes a second | 1,301 | 2,389 | 2,185 to 2,810 |
+| Key readings a second (61 keys) | 79,400 | 145,700 | 133,300 to 171,400 |
+
+- Only the keys the board has are worked on, the ADC is read with direct register writes, and
+  the firmware works on the keys just read while the next group settles (`SA_SETTLE_WORK`,
+  this build only).
+- MAD68 HE Limited: 624 to 611 us a pass.
+- "128K scan rate" on MadLions' page is read here as key readings a second; that is a guess, no
+  published test says how they count it.
+- Same key reports as before in a 6,000-pass comparison. Lights running at the same time were
+  not part of the measurement.
+
 ## Actuation and Rapid Trigger from the keyboard
 
 Round 6 gap #4 (research/round6-2026-12-22/SYNTHESIS-A.md section 3): change when your keys
@@ -35,7 +84,7 @@ the MAD68 HE's default Fn layer:
   any that are missing. Performance reads the keys again each time it is opened, so it shows
   what you changed on the keyboard (edits you have not saved stay).
 - Builds: on with the live learning keys, except SOUL_LEAN builds. The generic Soul AT32
-  build (208 B of flash free) has none of it (nor live learning: it refuses 0xB5), and a
+  build (24 B of flash free) has none of it (nor live learning: it refuses 0xB5), and a
   build without them answers 0xB5 with byte 7 = 0, so the program neither lists nor adds the
   keys there. The Soul AT32 key finder puts them on the same Fn keys.
 

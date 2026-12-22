@@ -41,7 +41,7 @@ Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md
   explains how to build and check each part. MadLions' own stock firmware files are not in
   here; the program saves those on your PC (`Documents\Soul HE`).
 
-- `firmware/Soul68HE-v2.11.bin`: the Soul 68 HE firmware file on its own, for the MadLions
+- `firmware/Soul68HE-v2.13.bin`: the Soul 68 HE firmware file on its own, for the MadLions
   web updater (`.sha256` next to it). Older versions are kept next to it.
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
   its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
@@ -53,6 +53,7 @@ Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md
 
 | Version | sha256 of the .exe |
 |---|---|
+| 2.23.0 | `c5dacf9bba6ddb70324accdb59d3e76eb1cf8c106dc0d9fe2444b665e919af2b` |
 | 2.22.0 | `eeaf6cb71213fb18e1a16cfa4fa161808c226e202853f2dbb2eade3f1947fa24` |
 | 2.21.0 | `e5955f125521ef6686a89d277b7f36b1afb61f8775318ced4363b9c981ff47a3` |
 | 2.20.0 | `c7a8fbf21673b107ffe8ae40ec79bff9ff0c716cd68b790fb66edf2898c0a313` |
