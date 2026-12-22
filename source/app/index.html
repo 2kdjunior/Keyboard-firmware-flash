@@ -1049,6 +1049,7 @@ let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend
 let kcName = new Map();
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
 let echoGuardOn = false; // 2.11: this build has Echo Guard (0xB8)
+let proofOn = false; // 2.11: this build has the Proof Recorder (0xB9)
 let gameKeys = false, v207 = false, v208 = false, tournament = false, tournamentFlags = 0, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
 const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
 const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
@@ -2915,7 +2916,7 @@ const ctx208 = {
   get kb() { return kb; }, get N() { return N; }, get profile() { return profile; }, get travelUm() { return travelUm; },
   get ultraPoint() { return ultraPoint; }, get act() { return act; }, get soul() { return soul; }, get sel() { return sel; },
   get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
-  get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get tournament() { return tournament; }, get tournamentFlags() { return tournamentFlags; },
+  get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get tournament() { return tournament; }, get tournamentFlags() { return tournamentFlags; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   keyName, label, lowestOn, lpPoint, loadProfile, goPage,
   setTournamentState(flags) { tournamentFlags = flags; tournament = !!(flags & 1); drawTournament(); },
@@ -3035,6 +3036,7 @@ async function start(transport, isPretend, device = null) {
   gameKeys = info.gameKeys;
   v207 = !!info.v207; tournament = !!info.tournament; v208 = !!info.v208; tournamentFlags = info.tournamentFlags & (v208 ? 3 : 1);
   echoGuardOn = !!info.echoGuard;
+  proofOn = !!info.proof;
   if (info.at32) {
     // Soul AT32: the wiring comes from the key finder; until it has run,
     // only the finder is shown

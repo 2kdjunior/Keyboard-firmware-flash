@@ -39,7 +39,9 @@ export function fakeKeyboard(opts = {}) {
     lowest: 0, // bit per profile
     tournament: 0, // 2.08: flags (1 on, 2 keep SOCD)
     nguard: 0b1111, // neighbour guard, bit per profile (on out of the box)
-    echoOff: 0, echoCaught: 12, echoPassed: 3, echoChanged: 1, // Echo Guard (2.11)
+    echoOff: 0, echoCaught: 12, echoPassed: 3, echoChanged: 1,
+    // Proof Recorder (2.11): fires, refused, marked, marked and refused
+    trialFloor: 26, proof: [1840, 18, 34, 15], floorOn: 0, floorUnits: 0, // Echo Guard (2.11)
     learn: [...Array(P)].fill(0), // 2.10: per profile, bit 0 locked, bits 4-7 trim (signed)
     lastNear: 19, // the last key that should have fired (made up: R)
     lastEarly: 18, // the last key that fired early (made up: E)
@@ -214,7 +216,7 @@ export function fakeKeyboard(opts = {}) {
         r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
         r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
-        if (v211) r[27] = 1;
+        if (v211) { r[27] = 1; r[28] = 1; }
         break;
       }
       case 0xce: { // board block
@@ -404,6 +406,16 @@ export function fakeKeyboard(opts = {}) {
         if (out[2] === 1) st.nguard = out[3] ? st.nguard | (1 << out[1]) : st.nguard & ~(1 << out[1]);
         r[1] = st.nguard;
         break;
+      case 0xb9: { // Proof Recorder (2.11)
+        if (!v211 || out[1] > 3 || (out[1] === 1 && out[2] > 128) || (out[1] === 3 && (out[2] >= P || out[3] > 1 || out[4] > 128))) return refuse();
+        if (out[1] === 1) { st.trialFloor = out[2]; st.proof = [0, 0, 0, 0]; }
+        if (out[1] === 2) st.proof = [0, 0, 0, 0];
+        if (out[1] === 3) { st.floorOn = out[3] ? st.floorOn | (1 << out[2]) : st.floorOn & ~(1 << out[2]); if (out[3]) st.floorUnits = out[4]; }
+        r[1] = st.trialFloor;
+        st.proof.forEach((v, i) => r.set([v & 255, (v >> 8) & 255, (v >> 16) & 255, v >>> 24], 2 + 4 * i));
+        r[18] = st.floorUnits; r[19] = st.floorOn; r[20] = 26;
+        break;
+      }
       case 0xb8: { // Echo Guard (2.11)
         if (!v211 || out[1] >= P || out[2] > 2 || (out[2] === 1 && out[3] > 1)) return refuse();
         if (out[2] === 1) st.echoOff = out[3] ? st.echoOff & ~(1 << out[1]) : st.echoOff | (1 << out[1]);

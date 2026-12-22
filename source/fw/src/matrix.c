@@ -21,6 +21,7 @@
 #include "lib/bitmap.h"
 #include "soul.h"
 #include "soul_live.h"
+#include "soul_events.h"
 
 __attribute__((always_inline)) static inline uint16_t
 matrix_analog_read(uint8_t key) {
@@ -1025,6 +1026,10 @@ static bool frame_lp_active;
 static int8_t frame_lp_trim;
 #endif
 static bool frame_lp_frozen;
+#if SOUL_EVENTS
+// Depth floor (2.11) for the frame's profile, units (0 = off)
+static uint8_t frame_floor;
+#endif
 #endif
 
 /**
@@ -1041,6 +1046,12 @@ static void matrix_frame_begin(void) {
   frame_lp_trim = soul_learn_trim(eeconfig->current_profile);
 #endif
   frame_lp_frozen = soul_lp_frozen();
+#if SOUL_EVENTS
+  frame_floor = (soul_settings->floor_on >> eeconfig->current_profile) & 1u
+                    ? (soul_settings->floor_units ? soul_settings->floor_units
+                                                  : SOUL_TRIAL_FLOOR)
+                    : 0;
+#endif
 #endif
 }
 
@@ -1158,6 +1169,12 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
     lp_l.speed = lp_trim_step(lp_l.speed, frame_lp_trim);
 #endif
     lp_effective(soul, &lp_l, actuation->actuation_point, &lp_key, &firm);
+#if SOUL_EVENTS
+    // Depth floor (2.11): no early fire shallower than the floor, in the
+    // profiles where it is on (the Proof Recorder showed it pays)
+    if (frame_floor)
+      lp_key.it_point = soul_floor_point(lp_key.it_point, firm, frame_floor);
+#endif
     soul = &lp_key;
   }
   // Key Print reads the travel before the dead zones (it learns the rest
@@ -1213,6 +1230,8 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest) {
         lp || actuation->continuous, key_matrix[i].distance,
         raw_distance, now_us, soul_bump.active || shadowed,
         lp ? lp_confirm_us(&lp_l) : INTENT_CONFIRM_US);
+    // Proof Recorder (2.11): would the trial rule have fired this press?
+    soul_trial_note(i, key_matrix[i].distance, firm);
     if (!shadowed)
       soul_bump_note(&soul_bump, &intent_state[i]);
     if (lp) {

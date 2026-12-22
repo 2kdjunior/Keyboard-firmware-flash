@@ -59,8 +59,13 @@ typedef struct __attribute__((packed)) {
   // Echo Guard (2.11): bit per profile where it is OFF (0, the default from
   // the zeros below, = on in every profile)
   uint8_t echo_off;
+  // Depth floor (2.11, Proof Recorder): bit per profile where Lowest point
+  // mode's early fires are kept at or below floor_units deep (0, the
+  // default, = off everywhere); floor_units 0 = SOUL_TRIAL_FLOOR
+  uint8_t floor_on;
+  uint8_t floor_units;
   // Kept 0 for later versions
-  uint8_t reserved5[23];
+  uint8_t reserved5[21];
 } soul_settings_t;
 
 _Static_assert(SOUL_NUM_KEYS == NUM_KEYS, "soul_core.h SOUL_NUM_KEYS");

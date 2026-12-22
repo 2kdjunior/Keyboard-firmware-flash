@@ -439,6 +439,14 @@ static struct {
   bool lowest;   // fired in Lowest point mode
   uint32_t us;
 } soul_early[2] = {{255, false, 0}, {255, false, 0}};
+#if SOUL_EVENTS
+// The last first press of any key (2.11, Proof Recorder): a misclick on a
+// firm-point fire is marked in the event log (nothing learns from it)
+static struct {
+  uint8_t key; // 255 = none
+  uint32_t us;
+} soul_fire_last = {255, 0};
+#endif
 // Keys the shadow is holding back now (to count strokes, not scans)
 static uint8_t soul_held_bits[(NUM_KEYS + 7) / 8];
 
@@ -474,6 +482,12 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
     }
   }
 #endif
+#if SOUL_EVENTS
+  if (pressed && !was_pressed) {
+    soul_fire_last.key = (uint8_t)key;
+    soul_fire_last.us = now_us;
+  }
+#endif
   if (!intent)
     return;
   if (pressed && !was_pressed && st->by_intent) {
@@ -506,12 +520,22 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
     // fresh, if no key fired early after it: its echo depth a step deeper
     const uint32_t now = soul_now_us();
     const uint8_t ek = soul_echo_last.key;
-    const bool newer = soul_early[0].key >= NUM_KEYS ||
-                       now - soul_early[0].us > SOUL_MISCLICK_US ||
-                       now - soul_echo_last.us <= now - soul_early[0].us;
+    const bool newer = (soul_early[0].key >= NUM_KEYS ||
+                        now - soul_early[0].us > SOUL_MISCLICK_US ||
+                        now - soul_echo_last.us <= now - soul_early[0].us)
+#if SOUL_EVENTS
+                       // and no other key fired after it
+                       && (soul_fire_last.key >= NUM_KEYS ||
+                           now - soul_echo_last.us <= now - soul_fire_last.us)
+#endif
+        ;
     if (ek < NUM_KEYS && ek != except &&
         now - soul_echo_last.us <= SOUL_MISCLICK_US && newer) {
       soul_echo_last.key = 255; // marked once
+#if SOUL_EVENTS
+      if (soul_fire_last.key == ek)
+        soul_fire_last.key = 255;
+#endif
       if (soul_lp_frozen())
         return 255;
       if (soul_echo_misclick(&soul_echo, ek)) {
@@ -526,12 +550,30 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
 #endif
   if (key == 255) {
     const uint32_t now = soul_now_us();
+    uint32_t early_age = UINT32_MAX;
     for (uint32_t i = 0; i < 2 && key == 255; i++)
       if (soul_early[i].key < NUM_KEYS && soul_early[i].key != except &&
           now - soul_early[i].us <= SOUL_MISCLICK_US) {
         key = soul_early[i].key;
         lowest = soul_early[i].lowest;
+        early_age = now - soul_early[i].us;
       }
+#if SOUL_EVENTS
+    // Proof Recorder (2.11): a key fired after that (at its firm point, or
+    // a key without Intent Trigger): only marked in the event log, so the
+    // trial rule can be judged on it; nothing learns from it (speed did not
+    // make a firm-point press)
+    const uint8_t fk = soul_fire_last.key;
+    if (fk < NUM_KEYS && fk != except &&
+        now - soul_fire_last.us <= SOUL_MISCLICK_US &&
+        now - soul_fire_last.us < early_age) {
+      soul_fire_last.key = 255; // marked once
+      *kind = 4;
+      soul_ev_mark(fk, *kind, 0);
+      return fk;
+    }
+#endif
+    (void)early_age; // (builds without the event log)
     if (key == 255)
       return 255;
   }
@@ -541,6 +583,10 @@ uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
   for (uint32_t i = 0; i < 2; i++)
     if (soul_early[i].key == key)
       soul_early[i].key = 255;
+#if SOUL_EVENTS
+  if (soul_fire_last.key == key)
+    soul_fire_last.key = 255;
+#endif
   const soul_key_t *k = SOUL_KEY(key);
   if (lowest || !soul_intent_on(k)) {
     // Lowest point mode: one step up the speed ladder (saved with what it
@@ -790,6 +836,18 @@ static void soul_repair(void) {
                           : soul_settings->echo_off &
                                 (uint8_t)((1u << NUM_PROFILES) - 1);
     SOUL_WRITE(echo_off, &v, 1);
+  }
+  if (soul_settings->floor_on & (uint8_t)~((1u << NUM_PROFILES) - 1)) {
+    // Depth floor: off where never written (0xFF), only real profiles
+    const uint8_t v = soul_settings->floor_on == 0xFF
+                          ? 0
+                          : soul_settings->floor_on &
+                                (uint8_t)((1u << NUM_PROFILES) - 1);
+    SOUL_WRITE(floor_on, &v, 1);
+  }
+  if (soul_settings->floor_units > 128) {
+    const uint8_t v = 0;
+    SOUL_WRITE(floor_units, &v, 1);
   }
   for (uint32_t p = 0; p < NUM_PROFILES; p++)
     if (soul_settings->shadow[p] > 1) {
@@ -1400,6 +1458,7 @@ enum {
   SOUL_CMD_EVENTS = 0xB4,   // (2.10)
   SOUL_CMD_SNAPSHOT = 0xB6, // (2.10)
   SOUL_CMD_ECHO = 0xB8,     // (2.11)
+  SOUL_CMD_PROOF = 0xB9,    // (2.11, src/soul_events.c)
 };
 
 // Switch the active profile (2.08; used by the app's game watcher)
@@ -1643,6 +1702,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #endif
     // [27] 1 = Echo Guard in this build (2.11)
     out[27] = SOUL_ECHO_ON;
+    // [28] 1 = the Proof Recorder (0xB9, the trial bit in 0xB4 events) and
+    // the depth floor in this build (2.11; builds with the event log)
+    out[28] = SOUL_EVENTS ? 1 : 0;
     return true;
   }
 #if SOUL_ECHO_ON
@@ -1711,7 +1773,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   case SOUL_CMD_MISCLICK: {
     // in [1] key, or 255 = the last key that fired early in the last 2 s;
     // out [1] key changed (255 = none) [2] what: 0 nothing, 1 Lowest point
-    // step, 2 the key's own Intent speed limit [3] its new value
+    // step, 2 the key's own Intent speed limit, 3 Echo Guard depth (2.11),
+    // 4 marked in the event log only (a firm-point fire, 2.11) [3] its new
+    // value
     if (in[1] != 255 && in[1] >= NUM_KEYS)
       return false;
     out[1] = soul_misclick(in[1], 255, &out[2], &out[3]);
@@ -1724,6 +1788,25 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   case SOUL_CMD_SNAPSHOT:
     // The event log and the traces of early fires (2.10, soul_events.c)
     return soul_ev_command(in, out);
+  case SOUL_CMD_PROOF: {
+    // The Proof Recorder's counts and trial floor (2.11, soul_events.c).
+    // Op 3 here: the depth floor switch, in [2] profile [3] 0 off / 1 on [4]
+    // units (0 = SOUL_TRIAL_FLOOR, at most 128); saved; replies as op 0
+    if (in[1] != 3)
+      return soul_proof_command(in, out);
+    if (in[2] >= NUM_PROFILES || in[3] > 1 || in[4] > 128)
+      return false;
+    const uint8_t bit = (uint8_t)(1u << in[2]);
+    const uint8_t on = in[3] ? (uint8_t)(soul_settings->floor_on | bit)
+                             : (uint8_t)(soul_settings->floor_on & ~bit);
+    if (on != soul_settings->floor_on && !SOUL_WRITE(floor_on, &on, 1))
+      return false;
+    if (in[3] && in[4] != soul_settings->floor_units &&
+        !SOUL_WRITE(floor_units, &in[4], 1))
+      return false;
+    static const uint8_t get[2] = {SOUL_CMD_PROOF, 0};
+    return soul_proof_command(get, out);
+  }
 #endif
   case SOUL_CMD_SHADOW: {
     // in [1] profile [2] 0 get / 1 set [3] 0 off / 1 on; out [1] bit per

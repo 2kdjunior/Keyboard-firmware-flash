@@ -188,6 +188,15 @@ else {
     let bad = false; try { await kb.setEchoGuard(4, true); } catch { bad = true; }
     ok(bad, "Echo Guard profile 5 refused");
     ok((await kb.forgetEcho()).changed === 0, "Echo Guard: forget learned depths");
+    ok(i11.proof, "INFO: this build has the Proof Recorder (byte 28)");
+    const p0 = await kb.proof();
+    ok(p0.trialFloor === 26 && p0.defaultFloor === 26 && p0.floorBits === 0 && p0.floorUnits === 26, "Proof Recorder: trial floor 26, depth floor off " + JSON.stringify(p0));
+    ok((await kb.setTrialFloor(40)).trialFloor === 40 && (await kb.setTrialFloor(26)).trialFloor === 26, "trial floor set and back");
+    const f1 = await kb.setDepthFloor(1, true);
+    ok(f1.floorBits === 2 && (await kb.setDepthFloor(1, false)).floorBits === 0, "depth floor on and off in profile 2 (saved)");
+    let badF = false; try { await kb.setDepthFloor(4, true); } catch { badF = true; }
+    ok(badF, "depth floor profile 5 refused");
+    ok((await kb.resetProof()).fires === 0, "Proof Recorder: start counting again");
   }
 }
 py.stdin.end();

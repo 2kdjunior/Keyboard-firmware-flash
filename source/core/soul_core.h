@@ -536,6 +536,34 @@ bool soul_echo_misclick(soul_echo_t *e, uint32_t key);
 bool soul_echo_missed(soul_echo_t *e, uint32_t key);
 
 //--------------------------------------------------------------------+
+// Proof Recorder (2.11): a stricter trial rule judged beside the live one on
+// every press. It never changes what the keyboard sends; the event log marks
+// each fire the trial would have refused, and the misclick key labels the
+// bad ones, so a change can be proven on the player's own hands first.
+// The trial is "no early fire shallower than `floor_`" (a depth floor):
+// it accepts a press once the key, still pressed, is at the floor or deeper
+// while still moving fast (Intent's run), or reached the firm point, or fired
+// at the firm point anyway. A merely later fire is not a refusal.
+#define SOUL_TRIAL_FLOOR 26 // units, about 0.41 mm
+static inline bool soul_trial_ok(const intent_state_t *st, uint8_t distance,
+                                 uint8_t firm, uint8_t floor_) {
+  if (!st->pressed)
+    return false;
+  if (!st->by_intent || !floor_)
+    return true; // fired at the firm point (or no trial)
+  if (firm && distance >= firm)
+    return true;
+  return distance >= floor_ && st->run >= INTENT_RUN;
+}
+// The trial's own floor point for a key (Lowest point mode's early point
+// raised to the floor, never past the firm point; 0 = leave it)
+static inline uint8_t soul_floor_point(uint8_t point, uint8_t firm,
+                                       uint8_t floor_) {
+  if (!floor_ || point >= floor_)
+    return point;
+  return firm && firm < floor_ ? firm : floor_;
+}
+
 // Per-key sensor noise (2.08). Idle = not pressed, under
 // SOUL_NOISE_IDLE_MAX and no stroke (deeper than that, or pressed) for
 // SOUL_NOISE_SETTLE_US before and after: the spread of the key's raw sensor

@@ -1,6 +1,6 @@
 # Firmware 2.11: Echo Guard (2026-12-22)
 
-Firmware 2.11 adds one new feature, **Echo Guard**, to the MAD68 HE Limited, the other
+Firmware 2.11 adds **Echo Guard** and the **Proof Recorder** (with the depth floor it can earn), to the MAD68 HE Limited, the other
 MadLions V1 boards (Soul V1) and every non-lean build that has room for it. It was picked
 from a 12-agent research pass (`/mnt/project-files/madlions-68he/research/flagship-2026-12-22/`,
 `SYNTHESIS.md` there) on "what would let every key sit at the lowest actuation point
@@ -12,7 +12,7 @@ program's page tests. Whether Abel's own misclicks come from neighbouring finger
 is not proven; the event log (0xB4) on his keyboard is what can settle it.
 
 Version numbers: MAD68 and Soul V1 report 2.11 (bcdDevice 0x0211); INFO byte 24 = 4,
-byte 27 = 1 when the build has Echo Guard.
+byte 27 = 1 when the build has Echo Guard, byte 28 = 1 when it has the Proof Recorder.
 
 ## What it does
 
@@ -97,6 +97,47 @@ about 1.2 KB of RAM (state ~670 B, neighbour table 544 B).
 - Misclick (0xB1 / the misclick key) reply kind 3 = an Echo Guard depth was changed.
 - Soul HE: Key Print page, next to Neighbour guard: Echo Guard switch per profile, what
   it caught since power-up, and "Undo what the misclick keys taught it".
+
+## Proof Recorder and the depth floor
+
+A second research round (11 more agents, `research/flagship-round2-2026-12-22/`, see
+`SYNTHESIS.md` there) found no further feature this sensor can turn into a big win
+without real data: the shallow end of travel is where the sensor resolves least (about
+0.9 ADC counts per unit near the top on the MAD68). Its pick was to let the keyboard
+prove a change on the player's own hands before it is switched on.
+
+- **The trial.** On every press of an Intent / Lowest point key the keyboard also asks
+  "would a stricter rule have fired this?". The rule is a depth floor: no early fire
+  shallower than 26 units (0.41 mm). A press is refused by the trial when it fired early
+  and, while still down, never reached the floor while moving fast, nor the firm point.
+  A merely later fire is not a refusal. It changes nothing the keyboard sends.
+- **The labels.** The misclick key now marks any key that just fired, not only early
+  fires. A firm-point fire is only marked in the event log (B1 kind 4); nothing learns
+  from it, since speed did not cause it. Marked while the key is still held, the stroke
+  is marked when it ends.
+- **The counts** (0xB9): fires, fires the trial refused, fires you marked, marked fires
+  the trial refused. Each 0xB4 event carries the trial's verdict in byte 2 bit 7.
+- **The verdict** (Soul HE, Key Print page): from 30 marks on, the floor is "proven on
+  your hands" when it would have stopped at least 30% of the marked misclicks and blocked
+  at most 0.2% of the other presses. Then a button turns it on for the profile.
+- **The depth floor** (settings v5 bytes `floor_on`, `floor_units`; 0xB9 op 3): in the
+  profiles where it is on, Lowest point mode's early point is raised to the floor (never
+  past the firm point). Off by default: the owner wants the lowest point unless his own
+  presses say otherwise.
+
+In the round-2 model (with Echo Guard on) the floor took brush fires from 18.5% to 13.5%
+with no added misses or delay; that rests on made-up brush depths, which is exactly why
+the decision is left to the Proof Recorder.
+
+Cost: about 60 bytes of RAM (three key bitmaps, the counts) and a few compares per
+Intent key per scan. Builds with the event log only (not the Keychron HE builds or the
+generic Soul AT32 build).
+
+Checks: core `test_211_trial`; emulator `check_211_proof_emu.py` (INFO byte 28, 0xB9
+get/set/refusals, a 21-unit fast stroke refused and a 29-unit one accepted with both
+still firing, misclick kinds 1 and 4 with the counts, a mark while held, the depth floor
+switch stopping the 21-unit stroke and not the 29-unit one); app `features_208_ui.cjs`
+(Proof Recorder panel, verdict, floor on/off, start again), `protocol_vs_firmware.mjs`.
 
 ## Which builds have it
 

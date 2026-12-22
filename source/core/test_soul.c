@@ -3112,6 +3112,28 @@ static void echo_play(echo_rig_t *r, uint32_t k, int lag, int depth, int steps,
   }
 }
 
+// Proof Recorder (2.11): the trial rule
+static void test_211_trial(void) {
+  intent_state_t st = {0};
+  CHECK(!soul_trial_ok(&st, 100, 116, 26), "not pressed: nothing to judge");
+  st.pressed = true;
+  st.by_intent = false;
+  CHECK(soul_trial_ok(&st, 5, 116, 26), "a firm fire is never refused");
+  st.by_intent = true;
+  st.run = INTENT_RUN;
+  CHECK(!soul_trial_ok(&st, 20, 116, 26), "early fire at 20 units: refused by a 26 floor");
+  CHECK(soul_trial_ok(&st, 26, 116, 26), "still fast at the floor: accepted");
+  CHECK(soul_trial_ok(&st, 20, 116, 0), "floor 0: the trial is off");
+  st.run = 0;
+  CHECK(!soul_trial_ok(&st, 40, 116, 26), "at the floor but slow: not yet");
+  CHECK(soul_trial_ok(&st, 116, 116, 26), "at the firm point: accepted");
+  CHECK(soul_trial_ok(&st, 30, 20, 26), "firm point under the floor: accepted there");
+  CHECK(soul_floor_point(8, 116, 26) == 26, "floor point raises a shallow point");
+  CHECK(soul_floor_point(40, 116, 26) == 40, "floor point leaves a deeper point");
+  CHECK(soul_floor_point(8, 20, 26) == 20, "floor point never past the firm point");
+  CHECK(soul_floor_point(8, 116, 0) == 8, "floor 0 changes nothing");
+}
+
 static void test_211_echo(void) {
   echo_rig_t r;
   echo_rig_init(&r, true);
@@ -3303,6 +3325,7 @@ int main(void) {
   test_210_rebound();
   test_210_rt_guard();
   test_211_echo();
+  test_211_trial();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }

@@ -22,6 +22,7 @@ export const CMD = {
   LEARN: 0xB5,
   // 2.11
   ECHO: 0xB8,
+  PROOF: 0xB9,
 };
 // Tournament mode flags (2.08; 2.07 knows only TM.ON)
 export const TM = { ON: 1, KEEP_SOCD: 2 };
@@ -56,6 +57,15 @@ function echoReply(r) {
   return {
     bits: r[1], caught: u32(2), passed: u32(6), retries: r[10] | (r[11] << 8),
     positions: r[12] === 1, depth: r[13], changed: r[14], windowMs: r[15], lagMs: r[16],
+  };
+}
+
+// 0xB9 reply (2.11)
+function proofReply(r) {
+  const u32 = (o) => (r[o] | (r[o + 1] << 8) | (r[o + 2] << 16) | (r[o + 3] << 24)) >>> 0;
+  return {
+    trialFloor: r[1], fires: u32(2), refused: u32(6), marked: u32(10), markedRefused: u32(14),
+    floorUnits: r[18] || r[20], floorBits: r[19], defaultFloor: r[20],
   };
 }
 
@@ -127,6 +137,8 @@ export class Keyboard {
       // 2.11: Echo Guard (0xB8), when byte 27 says this build has it
       v211: r[24] >= 4,
       echoGuard: r[24] >= 4 && r[27] === 1,
+      // 2.11: the Proof Recorder (0xB9) and the depth floor, byte 28
+      proof: r[24] >= 4 && r[28] === 1,
     };
   }
 
@@ -220,6 +232,14 @@ export class Keyboard {
   async setEchoGuard(profile, on) { return echoReply(await this.cmd(CMD.ECHO, profile, 1, on ? 1 : 0)); }
   // Forget what the misclick and missed-it keys taught it (every key back to
   // the default depth)
+  // 2.11: the Proof Recorder. The keyboard judges every press by a stricter
+  // trial rule (no early fire shallower than the trial floor) without
+  // changing anything, and counts what the misclick key marked.
+  async proof() { return proofReply(await this.cmd(CMD.PROOF, 0)); }
+  async setTrialFloor(units) { return proofReply(await this.cmd(CMD.PROOF, 1, units)); }
+  async resetProof() { return proofReply(await this.cmd(CMD.PROOF, 2)); }
+  // The depth floor itself, per profile (saved); units 0 = the default
+  async setDepthFloor(profile, on, units = 0) { return proofReply(await this.cmd(CMD.PROOF, 3, profile, on ? 1 : 0, units)); }
   async forgetEcho() { return echoReply(await this.cmd(CMD.ECHO, 0, 2, 0)); }
 
   // 2.08: per-key sensor numbers. rest and bottom are ADC counts; pp, sd
