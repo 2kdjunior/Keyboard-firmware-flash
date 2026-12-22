@@ -60,6 +60,14 @@
 // within twice the noise band each key showed at calibration (or 1.2 x the
 // noise measured since), plus this many counts, is at rest
 #define MATRIX_NOISE_FLOOR 2
+// The Soul AT32 scan has no frame counter (board_def.h), so the key filter
+// runs once a scan. 1/16 a scan left a deep press 5 to 11 scans behind the
+// sensor and slowed the speed Intent Trigger reads (round 3,
+// SYNTHESIS-FIXES #1): 1/8, and alpha 3/4 for a reading 64 counts or more
+// off (a key moving fast; spans near 700 counts). The phantom-hold PC test
+// (tests/sa_holds_run.sh) passes with both, and checks the lag.
+#define MATRIX_EMA_ALPHA_EXPONENT 3
+#define MATRIX_LOOP_FAST_DELTA 64
 #if defined(SOUL_AT32_VENDOR)
 // The 2.10 sensor work (research/swarm-2026-12-19/sensors.md) in the
 // updater builds that have the room: a Rapid Trigger let-go / re-press must move at least this many ADC

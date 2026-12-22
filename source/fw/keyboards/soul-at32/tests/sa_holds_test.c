@@ -18,10 +18,12 @@
  *   sh fw/keyboards/soul-at32/tests/sa_holds_run.sh
  */
 #include "common.h"
+#include "distance.h"
 #include "eeconfig.h"
 #include "hardware/hardware.h"
 #include "matrix.h"
 #include "soul.h"
+#include "soul_live.h"
 #include "wear_leveling.h"
 
 #include "sa_universal_board.h"
@@ -639,10 +641,151 @@ static void test_ten_held(const settings_t *s) {
   CHECK(up == 0, "%s: ten keys held: %d key-scans let go", s->name, up);
 }
 
+// Filter lag (round 3, SYNTHESIS-FIXES #1): W pressed from rest at a steady
+// `pct_ms` % of travel per ms on the ideal board. Returns the scans from the
+// unfiltered reading reaching the actuation point to the key going down
+// (-1: never down); *at_pct is where the finger was when it went down.
+static int ramp_lag(const settings_t *s, int pct_ms, int *at_pct) {
+  memset(&fake_real, 0, sizeof(fake_real));
+  memset(target, 0, sizeof(target));
+  led_counts = 0;
+  boot(s, 20);
+  for (int i = 0; i < 300; i++)
+    tick();
+  const uint32_t t0 = now_us;
+  int scans = 0, cross = -1, p = 0;
+  while (!key_matrix[K_W].is_pressed && scans < 3000) {
+    p = (int)((now_us - t0) * (uint32_t)pct_ms / 1000);
+    press[K_W] = p > 100 ? 100 : p;
+    tick();
+    scans++;
+    const uint8_t raw = adc_to_distance(analog_read(K_W),
+                                        key_matrix[K_W].adc_rest_value,
+                                        key_matrix[K_W].adc_bottom_out_value);
+    if (cross < 0 && raw >= s->actuation)
+      cross = scans;
+  }
+  *at_pct = press[K_W];
+  if (getenv("HOLDS_DEBUG"))
+    printf("    (%s %d %%/ms: by_intent %d, distance %u, scan %d)\n", s->name,
+           pct_ms, intent_state[K_W].by_intent, key_matrix[K_W].distance,
+           scans);
+  press[K_W] = 0;
+  for (int i = 0; i < 300; i++)
+    tick();
+  if (!key_matrix[K_W].is_pressed && scans >= 3000)
+    return -1;
+  return cross < 0 ? 0 : scans - cross;
+}
+
+// With 1/16 per scan (before round 3) a deep press went down 5 to 11 scans
+// after the reading got there, and Intent Trigger at 1 %/ms missed (fired
+// on the firm path at about a third of the travel). Alpha 1/8 with the fast
+// path at 64 counts (keyboards/soul-at32/config.h): 0 to 2 scans.
+static void test_ramp_lag(void) {
+  static const settings_t plain = {"plain 116", 116, 0, 0, false, 0,
+                                   6, 8, 0, false};
+  static const settings_t plain12 = {"plain 12", 12, 0, 0, false, 0,
+                                     6, 8, 0, false};
+  static const settings_t rt = {"RT 11/11", 116, 11, 11, false, 0,
+                                6, 8, 0, false};
+  static const settings_t *const ss_[3] = {&plain, &plain12, &rt};
+  static const int speeds[3] = {2, 8, 20};
+  printf("  ramp lag (scans after the reading reaches the point):\n");
+  for (int i = 0; i < 3; i++) {
+    printf("    %-10s", ss_[i]->name);
+    for (int j = 0; j < 3; j++) {
+      int at;
+      const int lag = ramp_lag(ss_[i], speeds[j], &at);
+      printf("  %2d%%/ms: %+d", speeds[j], lag);
+      CHECK(lag >= 0 && lag <= 3, "%s at %d %%/ms: down %d scans late",
+            ss_[i]->name, speeds[j], lag);
+    }
+    printf("\n");
+  }
+  // Intent Trigger with the defaults: a slow-ish press. 1/16: down at 32 %
+  // and 16 % of the travel. Now 2 %/ms fires early in both builds; 1 %/ms
+  // is right at the default speed (the generic build fires early at about
+  // 9 %, the lit one takes the firm point, no longer late: about 25 %)
+  static const int ispeeds[2] = {1, 2}, imax[2] = {26, 12};
+  for (int j = 0; j < 2; j++) {
+    int at;
+    ramp_lag(&set_default, ispeeds[j], &at);
+    printf("    intent defaults %d %%/ms: down at %d %% of travel\n",
+           ispeeds[j], at);
+    CHECK(at <= imax[j], "intent at %d %%/ms: down at %d %% of travel",
+          ispeeds[j], at);
+  }
+}
+
+// Settings from 2.08 / 2.09 (version 4) already hold learned speed steps:
+// the update to version 5 keeps them (it took them for limits: steps 0-4
+// became 0, 5-8 became 1-4); from version 3 (2.07, speed limits) it turns
+// limits into steps (round 3, SYNTHESIS-FIXES #6)
+static void test_migrate_learned(void) {
+  for (int from = 3; from <= 4; from++) {
+    memset(&fake_real, 0, sizeof(fake_real));
+    led_counts = 0;
+    boot(&set_default, 20);
+    for (int i = 0; i < NUM_KEYS; i++) {
+      ss()->learned[i].speed =
+          (uint8_t)(from == 4 ? i % LP_SPEED_STEPS : 4 + i % 9);
+      ss()->learned[i].firm = 40;
+      ss()->learned[i].rest = 3;
+    }
+    ss()->version = (uint16_t)from;
+    ss()->size = (uint16_t)(from == 4 ? offsetof(soul_settings_t, learn)
+                                      : offsetof(soul_settings_t, shadow));
+    soul_init();
+    CHECK(ss()->version == SOUL_SETTINGS_VERSION, "v%d updated (version %u)",
+          from, ss()->version);
+    int wrong = 0;
+    for (int i = 0; i < NUM_KEYS; i++) {
+      const uint8_t want = from == 4 ? (uint8_t)(i % LP_SPEED_STEPS)
+                                     : lp_step_from_limit((uint8_t)(4 + i % 9));
+      wrong += ss()->learned[i].speed != want;
+    }
+    CHECK(wrong == 0, "v%d update: %d learned speeds changed wrongly", from,
+          wrong);
+  }
+}
+
+// The misclick command (0xB1) on an Intent Trigger key raises its speed one
+// step, but not while learning is locked or Tournament mode is on (round 3,
+// SYNTHESIS-FIXES #8)
+static void test_misclick_frozen(void) {
+  memset(&fake_real, 0, sizeof(fake_real));
+  led_counts = 0;
+  boot(&set_default, 20);
+  uint8_t kind, value;
+  const uint8_t before = ss()->keys[0][K_W].it_speed;
+  CHECK(soul_misclick(K_W, 255, &kind, &value) == K_W && kind == 2 &&
+            ss()->keys[0][K_W].it_speed == before + 1,
+        "misclick: Intent speed %u -> %u", before, ss()->keys[0][K_W].it_speed);
+  const uint8_t now = ss()->keys[0][K_W].it_speed;
+#if SOUL_LIVE
+  CHECK(soul_learn_set(0, true, 0), "lock learning");
+  CHECK(soul_misclick(K_W, 255, &kind, &value) == 255 &&
+            ss()->keys[0][K_W].it_speed == now,
+        "misclick while locked: Intent speed %u -> %u", now,
+        ss()->keys[0][K_W].it_speed);
+  CHECK(soul_learn_set(0, false, 0), "unlock learning");
+#endif
+  ss()->tournament |= SOUL_TOURNAMENT_ON;
+  CHECK(soul_misclick(K_W, 255, &kind, &value) == 255 &&
+            ss()->keys[0][K_W].it_speed == now,
+        "misclick in Tournament mode: Intent speed %u -> %u", now,
+        ss()->keys[0][K_W].it_speed);
+  ss()->tournament &= (uint8_t)~SOUL_TOURNAMENT_ON;
+}
+
 int main(int argc, char **argv) {
   const bool verbose = argc > 1 && strcmp(argv[1], "-v") == 0;
   printf("== Soul AT32 %s build on the pretend X68 HE\n",
          LIT ? "lit (RongYuan / MadLions V2)" : "generic");
+  test_ramp_lag();
+  test_migrate_learned();
+  test_misclick_frozen();
   for (size_t si = 0; si < sizeof(sets) / sizeof(sets[0]); si++) {
     const settings_t *s = sets[si];
     printf("  settings: %s\n", s->name);

@@ -24,6 +24,7 @@
 #include "soul.h"
 #include "tusb.h"
 #include "usb_poll.h"
+#include "wear_leveling.h"
 #if defined(SOUL_BYTECH)
 #include "soul_bytech.h"
 #endif
@@ -219,6 +220,15 @@ bool command_enqueue(const uint8_t *buf, uint16_t len) {
   return true;
 }
 
+// Settings writes that wait in the cache for an idle clean-up (a full log
+// while playing, wear_leveling_busy: up to 30 s after the last key) go to
+// the flash before the program restarts the keyboard
+static inline void command_settings_flush(void) {
+#if !defined(SOUL_LEAN)
+  wear_leveling_task(true);
+#endif
+}
+
 /**
  * @brief Process the queued command and write the response
  *
@@ -243,10 +253,12 @@ static void command_process(void) {
     break;
   }
   case COMMAND_REBOOT: {
+    command_settings_flush();
     board_reset();
     break;
   }
   case COMMAND_BOOTLOADER: {
+    command_settings_flush();
     board_enter_bootloader();
     break;
   }
