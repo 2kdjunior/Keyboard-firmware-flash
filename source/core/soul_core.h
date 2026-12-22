@@ -637,6 +637,7 @@ typedef struct {
   uint32_t sum_overlap_ms;
   uint32_t sum_gap_ms;
   uint8_t pending; // key pressed while its partner was still down, 255 = none
+  uint8_t gap_from; // last release into neutral, consumed by the next press
 } kp_pair_t;
 
 typedef struct {
