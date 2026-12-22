@@ -7,7 +7,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { deflateRawSync } from "node:zlib";
 import * as cf from "../casefree.mjs";
-import { flashPackets, writeImage, frame, V2 } from "../flasher.mjs";
+import { flashPackets, writeImage, hidExchange, updaterReply, eraseWaitMs, frame, V2 } from "../flasher.mjs";
 import { ryModel, RY_MODELS } from "../ry_models.mjs";
 
 let n = 0, fails = 0;
@@ -137,6 +137,26 @@ function pretendV2({ failAt = -1, noCmdEcho = false } = {}) {
   ok(await throwsA(() => writeImage(wrongFn, ML2, () => {}, async () => {}, V2)) && !wrong.started, "V2: a wrong check byte stops the write");
   const cut = pretendV2({ failAt: 50 });
   ok(await throwsA(() => writeImage(cut.fn, ML2, () => {}, async () => {}, V2)) && !cut.started, "V2: a failed write never starts a half image");
+}
+
+// The erase answered only once it is done, at the MAD Light 60 HE's real speed
+// (33.5 ms a page), through the real report exchange and its real 2 s wait:
+// Soul AT32 1.12.0 has 60 pages, 2.01 s (Soul HE 2.18.0 gave up at 2.00 s)
+{
+  const u = pretendV2(); let on = null;
+  const dev = {
+    addEventListener: (_t, f) => { on = f; },
+    sendReport: async (_id, p) => {
+      const r = await u.fn(p), late = p[1] === 0x02 ? 33.5 * u.pages : 0;
+      const send = () => on({ data: new DataView(r.buffer) });
+      if (late) setTimeout(send, late); else queueMicrotask(send);
+    },
+  };
+  let err = null;
+  // the longest erase an image can ask for here: up to the key wiring page
+  await writeImage(hidExchange(dev, 64, 2000, { accept: updaterReply }), ML2, () => {}, async () => {}, V2).catch((e) => { err = e; });
+  ok(!err && u.started && u.pages >= 60, `V2: an erase of ${u.pages} pages at 33.5 ms a page is waited for (${err?.message ?? "written"})`);
+  ok(eraseWaitMs(1) >= 5000 && eraseWaitMs(63) > 4 * 33.5 * 63, "the erase wait has room for a chip four times slower");
 }
 
 // --- MadLions V2 stock files: IDs must be this keyboard's
