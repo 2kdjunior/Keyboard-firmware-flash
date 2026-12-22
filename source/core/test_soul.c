@@ -3020,6 +3020,222 @@ static void test_210_rt_guard(void) {
         letgo, repress);
 }
 
+//--------------------------------------------------------------------+
+// Echo Guard (2.11)
+//--------------------------------------------------------------------+
+
+// Q W E / A S D, Tab 1.5 and Caps 1.75 wide
+enum { EQ, EW, EE, EA, ES, ED, E_N };
+static const uint8_t e_x4[E_N] = {6, 10, 14, 7, 11, 15};
+static const uint8_t e_w4[E_N] = {4, 4, 4, 4, 4, 4};
+static const uint8_t e_row[E_N] = {1, 1, 1, 2, 2, 2};
+static bool e_pair(uint8_t a, uint8_t b) {
+  return (a == EA && b == ED) || (a == ED && b == EA) ||
+         (a == EW && b == ES) || (a == ES && b == EW);
+}
+static bool e_has(const soul_nb_t *nb, uint32_t a, uint32_t b) {
+  for (uint32_t j = 0; j < SOUL_NB_MAX; j++)
+    if (nb[a][j] == b)
+      return true;
+  return false;
+}
+
+typedef struct {
+  soul_nb_t nb[E_N];
+  soul_shadow_t sh;
+  soul_echo_t echo;
+  intent_state_t st[E_N];
+  bool on, prev[E_N];
+  uint32_t now;
+  int fired_at[E_N]; // step of the first press (-1 = none)
+  bool by_intent[E_N];
+} echo_rig_t;
+
+static void echo_rig_init(echo_rig_t *r, bool on) {
+  memset(r, 0, sizeof(*r));
+  soul_nb_build_reach(r->nb, E_N, e_x4, e_w4, e_row, 1, SOUL_ECHO_REACH);
+  r->on = on;
+  r->now = 1000000u;
+  for (int k = 0; k < E_N; k++)
+    r->fired_at[k] = -1;
+}
+
+// One scan (645 us) with the keys at travel d[]: a Lowest-point-like key
+// (Ultra point 0.10 mm, speed limit 6 units/ms, firm point 0.6 mm)
+static void echo_rig_step(echo_rig_t *r, const uint8_t *d, int step) {
+  r->now += 645;
+  soul_key_t k = SOUL_KEY_DEFAULT;
+  k.flags = SOUL_KEY_INTENT | SOUL_KEY_ULTRA;
+  k.it_speed = 6;
+  const uint8_t firm = 38;
+  soul_shadow_begin(&r->sh, NULL, E_N, NULL, r->now);
+  for (uint32_t i = 0; i < E_N; i++) {
+    r->st[i].echo_min =
+        r->on ? soul_echo_need(&r->echo, &r->sh, r->nb, E_N, e_pair, i, firm,
+                               r->st[i].pressed, r->now)
+              : 0;
+    const bool p = intent_step_cfm(&r->st[i], &k, firm, 0, 0, true, d[i], d[i],
+                                   r->now, false, INTENT_CONFIRM_US);
+    soul_shadow_note(&r->sh, i, d[i], r->st[i].speed.last);
+    soul_echo_note(&r->echo, i, d[i], r->st[i].speed.last, r->now);
+    soul_echo_after(&r->echo, i, p && !r->prev[i], r->st[i].echo_min > 0,
+                    r->st[i].echo_held, d[i], r->now);
+    if (p && !r->prev[i] && r->fired_at[i] < 0) {
+      r->fired_at[i] = step;
+      r->by_intent[i] = r->st[i].by_intent;
+    }
+    r->prev[i] = p;
+  }
+}
+
+// W struck hard (to 220 in 12 ms, held), and a second key `k` follows it
+// from `lag` steps later: to `depth` over `steps` steps, held there for
+// `hold` steps, then (an echo dying away) back to 3/5 of it, or with go_on
+// on down to 200 (a slow press)
+static void echo_play(echo_rig_t *r, uint32_t k, int lag, int depth, int steps,
+                      int hold, bool go_on) {
+  for (int s = 0; s < 400; s++) {
+    uint8_t d[E_N] = {0};
+    const int w = s < 19 ? s * 220 / 19 : 220;
+    d[EW] = (uint8_t)w;
+    const int t = s - lag;
+    int v = 0;
+    if (t > 0)
+      v = t < steps ? depth * t / steps : depth;
+    if (t >= steps + hold)
+      v = !go_on ? depth * 3 / 5
+          : depth + (t - steps - hold) * 4 > 200
+              ? 200
+              : depth + (t - steps - hold) * 4;
+    d[k] = (uint8_t)v;
+    echo_rig_step(r, d, s);
+  }
+}
+
+static void test_211_echo(void) {
+  echo_rig_t r;
+  echo_rig_init(&r, true);
+  // The wider table: W's finger neighbours A and D, never A-E
+  CHECK(e_has(r.nb, EW, EA) && e_has(r.nb, EW, ED), "W-A and W-D in reach");
+  CHECK(e_has(r.nb, ED, EW), "both ways");
+  CHECK(!e_has(r.nb, EA, ED) && !e_has(r.nb, EA, EE), "A-D, A-E too far");
+  {
+    soul_nb_t cap[E_N];
+    soul_nb_build(cap, E_N, e_x4, e_w4, e_row, 1);
+    CHECK(!e_has(cap, EW, ED), "the shadow's own table is unchanged (no W-D)");
+  }
+
+  // An echo: A follows W 5 steps (3 ms) later to 50 units (0.78 mm), slowly
+  // (over 24 steps = 15 ms, 3.2 units/ms), then sinks back to 30 and stays
+  echo_rig_t off;
+  echo_rig_init(&off, false);
+  echo_play(&off, EA, 5, 50, 24, 20, false);
+  CHECK(off.fired_at[EA] >= 0, "without Echo Guard the echo on A fires");
+  echo_rig_init(&r, true);
+  echo_play(&r, EA, 5, 50, 24, 20, false);
+  CHECK(r.fired_at[EA] < 0, "Echo Guard holds the echo on A (fired at step %d)",
+        r.fired_at[EA]);
+  CHECK(r.fired_at[EW] == off.fired_at[EW] && r.by_intent[EW],
+        "W's own press is untouched (step %d vs %d)", r.fired_at[EW],
+        off.fired_at[EW]);
+  CHECK(r.echo.caught == 1, "one stroke caught (%u)", r.echo.caught);
+
+  // The same on D (index finger: not touching W's cap, in the wider table)
+  echo_rig_init(&r, true);
+  echo_play(&r, ED, 5, 50, 24, 20, false);
+  CHECK(r.fired_at[ED] < 0, "the echo on D is held too");
+
+  // A real press of A during W's strike: fast (to 200 in 10 steps) fires
+  // early, as soon as without Echo Guard
+  echo_rig_init(&off, false);
+  echo_play(&off, EA, 4, 200, 10, 0, false);
+  echo_rig_init(&r, true);
+  echo_play(&r, EA, 4, 200, 10, 0, false);
+  CHECK(r.fired_at[EA] >= 0 && r.fired_at[EA] == off.fired_at[EA],
+        "a fast press next to a strike fires no later (%d vs %d)",
+        r.fired_at[EA], off.fired_at[EA]);
+
+  // A slow press that goes on down fires at the echo depth at the latest
+  echo_rig_init(&r, true);
+  echo_play(&r, EA, 5, 50, 24, 0, true);
+  CHECK(r.fired_at[EA] >= 0, "a slow press that goes on down still fires");
+  CHECK(r.echo.passed == 1, "counted as pressed through (%u)", r.echo.passed);
+
+  // Once W has stopped for longer than SOUL_ECHO_LAG_US, a slow press on A
+  // fires at its firm point as usual
+  echo_rig_init(&off, false);
+  echo_play(&off, EA, 70, 50, 24, 40, false);
+  echo_rig_init(&r, true);
+  echo_play(&r, EA, 70, 50, 24, 40, false);
+  CHECK(r.fired_at[EA] >= 0 && r.fired_at[EA] == off.fired_at[EA],
+        "after W stopped, A is free again (%d vs %d)", r.fired_at[EA],
+        off.fired_at[EA]);
+
+  // Never between a pair (A struck, D follows: a counter-strafe)
+  echo_rig_init(&r, true);
+  for (int s = 0; s < 200; s++) {
+    uint8_t d[E_N] = {0};
+    d[EA] = (uint8_t)(s < 19 ? s * 220 / 19 : 220);
+    d[ED] = (uint8_t)(s > 5 ? (s - 5 < 24 ? 50 * (s - 5) / 24 : 50) : 0);
+    echo_rig_step(&r, d, s);
+  }
+  CHECK(r.fired_at[ED] >= 0, "a pair key is never held (A then D)");
+
+  // A held back stroke counts as held back for Lowest point mode, and the
+  // missed-it key makes the key looser; the misclick key on a key that fired
+  // with an echo fresh makes it stricter, within the bounds
+  echo_rig_init(&r, true);
+  {
+    bool seen_held = false;
+    for (int s = 0; s < 400; s++) {
+      uint8_t d[E_N] = {0};
+      d[EW] = (uint8_t)(s < 19 ? s * 220 / 19 : 220);
+      const int t = s - 5;
+      d[EA] = (uint8_t)(t > 0 && t < 24 ? 50 * t / 24 : t >= 24 && t < 40 ? 50 : 0);
+      echo_rig_step(&r, d, s);
+      seen_held |= r.st[EA].echo_held && r.st[EA].held_back;
+    }
+    CHECK(seen_held, "echo_held also sets held_back");
+  }
+  CHECK(soul_echo_depth(&r.echo, EA) == SOUL_ECHO_DEPTH, "default depth");
+  CHECK(soul_echo_missed(&r.echo, EA) &&
+            soul_echo_depth(&r.echo, EA) == SOUL_ECHO_DEPTH - SOUL_ECHO_STEP,
+        "missed-it: a step looser");
+  CHECK(!soul_echo_missed(&r.echo, EA), "missed-it marks once");
+  CHECK(!soul_echo_misclick(&r.echo, EW), "misclick: W fired with no echo");
+  // A slow press through the echo depth (fired with the echo fresh)
+  echo_rig_init(&r, true);
+  echo_play(&r, EA, 5, 50, 24, 0, true);
+  CHECK(soul_echo_misclick(&r.echo, EA) &&
+            soul_echo_depth(&r.echo, EA) == SOUL_ECHO_DEPTH + SOUL_ECHO_STEP,
+        "misclick on a key that fired with an echo: a step stricter");
+  for (int i = 0; i < 20; i++) {
+    SOUL_ECHO_BIT(r.echo.echoed, EA) ? (void)0
+                                      : (void)(r.echo.echoed[EA / 8] |= (uint8_t)(1u << (EA % 8)));
+    soul_echo_misclick(&r.echo, EA);
+  }
+  CHECK(soul_echo_depth(&r.echo, EA) == SOUL_ECHO_DEPTH_MAX, "capped (%u)",
+        soul_echo_depth(&r.echo, EA));
+  for (int i = 0; i < 40; i++) {
+    r.echo.retry[EA / 8] |= (uint8_t)(1u << (EA % 8));
+    soul_echo_missed(&r.echo, EA);
+  }
+  CHECK(soul_echo_depth(&r.echo, EA) == SOUL_ECHO_DEPTH_MIN, "floored (%u)",
+        soul_echo_depth(&r.echo, EA));
+
+  // A strike is only fresh for its window, also across the 16-bit tick wrap
+  echo_rig_init(&r, true);
+  r.now = 0xFFFFF000u; // 4 ms before the 32-bit clock wraps
+  echo_play(&r, EA, 5, 50, 24, 20, false);
+  CHECK(r.fired_at[EA] < 0, "held across the clock wrap");
+  for (int s = 0; s < 200; s++) {
+    uint8_t d[E_N] = {0};
+    d[EW] = 220;
+    echo_rig_step(&r, d, 1000 + s);
+  }
+  CHECK(!SOUL_ECHO_BIT(r.echo.fresh, EW), "W's strike is stale after 130 ms");
+}
+
 int main(void) {
   test_dead_zone();
   test_speed();
@@ -3086,6 +3302,7 @@ int main(void) {
   test_210_noise_sampled();
   test_210_rebound();
   test_210_rt_guard();
+  test_211_echo();
   printf("%d checks, %d failed\n", checks, failed);
   return failed ? 1 : 0;
 }

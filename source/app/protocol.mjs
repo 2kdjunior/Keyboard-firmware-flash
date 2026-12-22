@@ -20,6 +20,8 @@ export const CMD = {
   KEY_STATS: 0xD6, SET_PROFILE: 0xB0, MISCLICK: 0xB1, NEIGHBOUR: 0xB2,
   // 2.10
   LEARN: 0xB5,
+  // 2.11
+  ECHO: 0xB8,
 };
 // Tournament mode flags (2.08; 2.07 knows only TM.ON)
 export const TM = { ON: 1, KEEP_SOCD: 2 };
@@ -46,6 +48,15 @@ function learnReply(r) {
   const n = Math.min(r[6], 8), trim = [];
   for (let p = 0; p < n; p++) trim.push((r[8 + p] << 24) >> 24);
   return { on: r[1], locked: r[2], current: r[3], frozen: !!r[4], menu: !!r[5], profiles: n, trim };
+}
+
+// 0xB8 reply (2.11)
+function echoReply(r) {
+  const u32 = (o) => (r[o] | (r[o + 1] << 8) | (r[o + 2] << 16) | (r[o + 3] << 24)) >>> 0;
+  return {
+    bits: r[1], caught: u32(2), passed: u32(6), retries: r[10] | (r[11] << 8),
+    positions: r[12] === 1, depth: r[13], changed: r[14], windowMs: r[15], lagMs: r[16],
+  };
 }
 
 export class Keyboard {
@@ -113,6 +124,9 @@ export class Keyboard {
       v208: r[24] >= 1,
       v209: r[24] >= 2,
       v210: r[24] >= 3,
+      // 2.11: Echo Guard (0xB8), when byte 27 says this build has it
+      v211: r[24] >= 4,
+      echoGuard: r[24] >= 4 && r[27] === 1,
     };
   }
 
@@ -198,6 +212,15 @@ export class Keyboard {
   // down hard), per profile. Returns the bit per profile where it is on.
   async neighbourGuard() { return (await this.cmd(CMD.NEIGHBOUR, 0, 0, 0))[1]; }
   async setNeighbourGuard(profile, on) { return (await this.cmd(CMD.NEIGHBOUR, profile, 1, on ? 1 : 0))[1]; }
+
+  // 2.11: Echo Guard (a key a neighbouring finger only dragged along must go
+  // deeper before it fires), per profile, and what it has done since the
+  // keyboard was plugged in.
+  async echoGuard() { return echoReply(await this.cmd(CMD.ECHO, 0, 0, 0)); }
+  async setEchoGuard(profile, on) { return echoReply(await this.cmd(CMD.ECHO, profile, 1, on ? 1 : 0)); }
+  // Forget what the misclick and missed-it keys taught it (every key back to
+  // the default depth)
+  async forgetEcho() { return echoReply(await this.cmd(CMD.ECHO, 0, 2, 0)); }
 
   // 2.08: per-key sensor numbers. rest and bottom are ADC counts; pp, sd
   // and deepest are from the idle measurement since the last resetKeyStats()

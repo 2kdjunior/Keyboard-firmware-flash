@@ -104,6 +104,10 @@ uint8_t soul_missed(uint8_t except, uint8_t *value) {
   near_key = 255; // marked once
   if (lp_mark_missed(&soul_lp_keys[key], &soul_lp_learned[key]))
     soul_lp_dirty = true;
+#if SOUL_ECHO_ON
+  // Echo Guard held it back: its echo depth a step lower too (2.11)
+  soul_echo_missed(&soul_echo, key);
+#endif
   soul_live_changed(key, -1);
   *value = soul_lp_learned[key].speed;
   return key;

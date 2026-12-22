@@ -175,4 +175,19 @@ else {
     ok(bad, "USB speed 2 refused");
   }
 }
+// 2.11 Echo Guard (0xB8)
+{
+  const i11 = await kb.soulInfo();
+  if (!i11.v211) console.log("skip 2.11 Echo Guard: this firmware is older");
+  else {
+    ok(i11.echoGuard, "INFO: this build has Echo Guard (byte 27)");
+    const e0 = await kb.echoGuard();
+    ok(e0.bits === 15 && e0.caught === 0 && e0.passed === 0 && e0.positions && e0.depth === 64 && e0.changed === 0 && e0.windowMs === 80 && e0.lagMs === 30,
+      "Echo Guard on in every profile, nothing caught, 1.0 mm, 80/30 ms " + JSON.stringify(e0));
+    ok((await kb.setEchoGuard(2, false)).bits === 11 && (await kb.setEchoGuard(2, true)).bits === 15, "Echo Guard per profile");
+    let bad = false; try { await kb.setEchoGuard(4, true); } catch { bad = true; }
+    ok(bad, "Echo Guard profile 5 refused");
+    ok((await kb.forgetEcho()).changed === 0, "Echo Guard: forget learned depths");
+  }
+}
 py.stdin.end();

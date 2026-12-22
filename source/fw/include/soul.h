@@ -56,8 +56,11 @@ typedef struct __attribute__((packed)) {
   // USB speed: 0 = full speed (1000 Hz), 1 = high speed (8000 Hz) on boards
   // that can; falls back to full speed by itself if the PC never sets it up
   uint8_t usb_speed;
+  // Echo Guard (2.11): bit per profile where it is OFF (0, the default from
+  // the zeros below, = on in every profile)
+  uint8_t echo_off;
   // Kept 0 for later versions
-  uint8_t reserved5[24];
+  uint8_t reserved5[23];
 } soul_settings_t;
 
 _Static_assert(SOUL_NUM_KEYS == NUM_KEYS, "soul_core.h SOUL_NUM_KEYS");
@@ -90,9 +93,28 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
 // (Intent Trigger, Ultra Click, Lowest point) was a misclick, so that key
 // goes one step stricter. `key` 255 = the last key that fired early in the
 // last 2 s other than `except`. Returns the key changed (255 = none); *kind:
-// 1 Lowest point step, 2 the key's own Intent speed limit; *value the new one
+// 1 Lowest point step, 2 the key's own Intent speed limit, 3 its Echo Guard
+// depth (2.11: the last key that fired while a neighbour's strike was fresh,
+// if that was later than the last early fire); *value the new one
 uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
                       uint8_t *value);
+
+// Echo Guard (2.11, core/soul_core.h): not in the lean builds (they have no
+// room) nor where the core leaves it out
+#if !defined(SOUL_LEAN) && SOUL_ECHO
+#define SOUL_ECHO_ON 1
+extern soul_echo_t soul_echo;
+// Before key's step: the least travel its first press needs now (0 = none)
+uint8_t soul_echo_min(uint32_t key, uint8_t firm, bool pressed,
+                      uint32_t now_us);
+#else
+#define SOUL_ECHO_ON 0
+static inline uint8_t soul_echo_min(uint32_t key, uint8_t firm, bool pressed,
+                                    uint32_t now_us) {
+  (void)key, (void)firm, (void)pressed, (void)now_us;
+  return 0;
+}
+#endif
 
 // Lowest point mode on in the current profile
 bool soul_lowest_on(void);

@@ -230,6 +230,13 @@ typedef struct {
   uint16_t adc;
   uint16_t ext_adc;
   uint8_t rt_guard;
+  // Echo Guard (2.11), in the padding after rt_guard so the struct
+  // does not grow (RAM on the 64 KB Keychron builds): the caller sets the least travel a first press needs
+  // this step (0 = none, soul_echo_need). Only the first press of a stroke
+  // waits for it; let-go and Rapid Trigger re-presses never do.
+  uint8_t echo_min;
+  // This step the key would have pressed but Echo Guard held it back
+  bool echo_held;
   // Release-rebound guard (2.10)
   soul_rebound_t rebound;
 } intent_state_t;
@@ -352,6 +359,10 @@ void soul_bump_end(soul_bump_t *b, uint32_t now_us);
 #define SOUL_SHADOW_MARGIN 4
 
 typedef uint8_t soul_nb_t[SOUL_NB_MAX];
+// Echo Guard's wider table: keys in the row above or below whose centres
+// are at most this far apart sideways (quarter keys: 1.25 keys), so W's
+// finger neighbours A and D are both in it (D only touches W's corner)
+#define SOUL_ECHO_REACH 5
 
 // Build the table from key positions in quarter keys: x (left edge), width
 // and row of each key. A key with width 0 has no position (no neighbours).
@@ -359,6 +370,10 @@ typedef uint8_t soul_nb_t[SOUL_NB_MAX];
 uint32_t soul_nb_build(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
                        const uint8_t *w4, const uint8_t *row,
                        uint32_t stride);
+// The same with `reach` for the rows above and below (0 = the rule above)
+uint32_t soul_nb_build_reach(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
+                             const uint8_t *w4, const uint8_t *row,
+                             uint32_t stride, uint32_t reach);
 
 // The rule on its own: does a neighbour at travel dn / speed vn shadow a key
 // at travel dk / speed vk (raw travel, speed in units/ms x16)?
@@ -389,6 +404,136 @@ static inline bool soul_shadowed(const soul_shadow_t *sh, uint32_t key) {
 #define SOUL_SPEED_UNKNOWN INT32_MIN
 void soul_shadow_note(soul_shadow_t *sh, uint32_t key, uint8_t raw,
                       int32_t speed);
+
+//--------------------------------------------------------------------+
+// Echo Guard (2.11): a finger pulled along by the one next to it.
+//
+// Fingers are not independent: when one finger strikes a key, the fingers
+// next to it move with it ("finger enslaving", Zatsiorsky, Li and Latash
+// 2000; Häger-Ross and Schieber 2000), a little later and much weaker. On a
+// keyboard where every key fires a fraction of a millimetre down, that echo
+// is enough to press the key under the neighbouring finger: W pressed hard
+// by the middle finger drags the ring finger on A down with it. The
+// neighbour shadow (2.08) only stops that while the neighbour is still much
+// faster, only for early fires and never between the movement keys, which
+// is where it happens most in a game.
+//
+// Echo Guard is the part electronic drums call crosstalk cancel, done with
+// a finger's timing: for SOUL_ECHO_US after a key next to it started a
+// strike, a key that is shallower than that neighbour and at most half as
+// fast as the neighbour's strike was needs a deeper press before it fires
+// (its echo depth, about 1.0 mm). A real press on it is fast (fires early,
+// untouched) or goes on down (fires at the echo depth); an echo stops short.
+// The neighbour's own press is never touched, nor any let-go or Rapid
+// Trigger re-press, nor a key that was already down. It never sends
+// anything: it can only make one of the player's own keys wait.
+//
+// Never between the two keys of a SOCD / Key Print pair (A and D, W and S):
+// a counter-strafe is pressed on purpose. Between W and A or W and D it does
+// act, because that is the pair of fingers it is for; a diagonal pressed on
+// purpose is fast or deep and passes.
+//
+// It learns on the keyboard only when told, never by itself: the misclick
+// key makes a key's echo depth a step higher when that key misfired with a
+// neighbour's strike still fresh, the missed-it key a step lower when Echo
+// Guard held that key back. (Learning from "held back, then pressed again
+// soon" made every movement key looser in the benchmark: a real press of A
+// often follows an echo on A.) RAM only: back to the default at power-up.
+//--------------------------------------------------------------------+
+
+#if !defined(SOUL_ECHO)
+#define SOUL_ECHO 1
+#endif
+// How long after a neighbour's strike starts its echo is watched for
+#if !defined(SOUL_ECHO_US)
+#define SOUL_ECHO_US 80000u
+#endif
+// A strike: at least this fast (units/ms x16, 3 units/ms) and this deep
+#define SOUL_ECHO_STRIKE_SPEED (3 * 16)
+#define SOUL_ECHO_STRIKE_D 8
+// The echo depth: the default and its bounds (1.0, 0.6 and 1.5 mm)
+#if !defined(SOUL_ECHO_DEPTH)
+#define SOUL_ECHO_DEPTH ((255 * 1000 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+#endif
+#define SOUL_ECHO_DEPTH_MIN ((255 * 600 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+#define SOUL_ECHO_DEPTH_MAX ((255 * 1500 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM)
+// One step of learning (0.125 mm)
+#define SOUL_ECHO_STEP 8
+// A stroke held back and pressed again within this long (counted only)
+#define SOUL_ECHO_RETRY_US 250000u
+// The missed-it key looks back this far for a stroke Echo Guard held back
+#define SOUL_ECHO_MISSED_US 2000000u
+// A neighbour that stopped moving down this long ago no longer drags
+// anything: a finger's echo lags it by up to about 25 ms, so what still goes
+// down 30 ms after the neighbour stopped is a press of its own (0 = only the
+// window counts). The benchmark's best trade (core/bench/README.md).
+#if !defined(SOUL_ECHO_LAG_US)
+#define SOUL_ECHO_LAG_US 30000u
+#endif
+// The key must be at most 1/SOUL_ECHO_WEAK as fast as the neighbour's strike
+#define SOUL_ECHO_WEAK 2
+// Once held back, the whole stroke waits for the echo depth (1) or only
+// while the neighbour's strike is fresh (0)
+#if !defined(SOUL_ECHO_STICKY)
+#define SOUL_ECHO_STICKY 0
+#endif
+// The early fire (Intent Trigger) waits for it too (1), or only the firm
+// point does (0)
+#if !defined(SOUL_ECHO_EARLY)
+#define SOUL_ECHO_EARLY 1
+#endif
+
+// Times are kept in 1.024 ms ticks (now_us >> 10) in 16 bits: 4 bytes a key
+// less than microseconds. They wrap after 67 s, so every one is only
+// believed while its bit (fresh, retry) says it is recent, and the bits are
+// cleared every scan once too old.
+typedef struct {
+  uint16_t strike_ms[SOUL_NUM_KEYS]; // when the key's last strike started
+  uint16_t held_ms[SOUL_NUM_KEYS];   // when a stroke held back last ended
+  uint16_t fast_ms[SOUL_NUM_KEYS];   // when it last moved down fast
+  int16_t peak[SOUL_NUM_KEYS];       // fastest speed of that strike, x16
+  uint8_t depth[SOUL_NUM_KEYS];      // echo depth (0 = SOUL_ECHO_DEPTH)
+  uint8_t striking[(SOUL_NUM_KEYS + 7) / 8]; // strike started, still down
+  uint8_t fresh[(SOUL_NUM_KEYS + 7) / 8];    // strike younger than ECHO_US
+  uint8_t held[(SOUL_NUM_KEYS + 7) / 8];     // this stroke was held back
+  uint8_t retry[(SOUL_NUM_KEYS + 7) / 8];    // held_us is set
+  uint8_t echoed[(SOUL_NUM_KEYS + 7) / 8];   // it fired with an echo fresh
+  uint32_t caught; // strokes held back since power-up
+  uint32_t passed; // presses that went on past the echo depth
+  uint16_t retries; // held back, then pressed again at once (looser)
+} soul_echo_t;
+
+#define SOUL_ECHO_BIT(a, k) (((uint32_t)(a)[(k) / 8] >> ((k) % 8)) & 1u)
+
+// The key's echo depth now
+static inline uint8_t soul_echo_depth(const soul_echo_t *e, uint32_t key) {
+  return key < SOUL_NUM_KEYS && e->depth[key] ? e->depth[key]
+                                              : (uint8_t)SOUL_ECHO_DEPTH;
+}
+void soul_echo_reset(soul_echo_t *e);
+// After a key's step (with soul_shadow_note): its raw travel and speed
+// (units/ms x16, as the shadow keeps it)
+void soul_echo_note(soul_echo_t *e, uint32_t key, uint8_t raw, int32_t speed,
+                    uint32_t now_us);
+// Before key's step: the least travel its first press needs now (0 = none).
+// Uses the shadow's travel and speed of the last scan. `firm`: the key's own
+// firm point (the echo depth is never under it). `pressed`: the key is down
+// already (then 0).
+uint8_t soul_echo_need(soul_echo_t *e, const soul_shadow_t *sh,
+                       const soul_nb_t *nb, uint32_t n,
+                       soul_shadow_exempt_t exempt, uint32_t key, uint8_t firm,
+                       bool pressed, uint32_t now_us);
+// After key's step: whether it fired (a first press this step), whether Echo
+// Guard was watching it (`active`: soul_echo_need gave more than 0), whether
+// it held it back (intent_state_t.echo_held), and its raw travel. Counts, and
+// what the misclick / missed-it keys need.
+void soul_echo_after(soul_echo_t *e, uint32_t key, bool fired, bool active,
+                     bool held, uint8_t raw, uint32_t now_us);
+// The misclick key on a key that just fired (stricter if it fired with an
+// echo fresh) / the missed-it key on a key that did not fire (looser if Echo
+// Guard held it back). Returns whether the depth changed.
+bool soul_echo_misclick(soul_echo_t *e, uint32_t key);
+bool soul_echo_missed(soul_echo_t *e, uint32_t key);
 
 //--------------------------------------------------------------------+
 // Per-key sensor noise (2.08). Idle = not pressed, under
