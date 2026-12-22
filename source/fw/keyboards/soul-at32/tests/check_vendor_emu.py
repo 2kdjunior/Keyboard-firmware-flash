@@ -31,6 +31,9 @@ DMAMUX / PA10 settings at that moment), then reports it done. SPI2's timing
 itself is not modelled (only its settings are read). The bit-bang sender's
 edges on PA10 are logged with the cycle counter (which then steps by 8 a
 read instead of 0x1000, so its high times can be measured) and PRIMASK.
+The MadLions build's LED driver chip (AW20216S on SPI3, PC8..PC12): those
+pins read back like PA10, each DMA frame notes SPI3's settings and the select
+pin's level, and a read without DMA is answered from the registers written.
 """
 import struct
 import subprocess
@@ -82,6 +85,7 @@ SA_PAGE = SYMS["_sa_page"]
 SW_PAGE = SYMS["_sw_page"]           # the universal finder's SOULWIRE page
 SL_PAGE = SYMS.get("_sl_page", 0)    # the light page (0: none in this build)
 GPIOA, SPI2, DMA1 = 0x40020000, 0x40003800, 0x40026000
+GPIOC, SPI3 = 0x40020800, 0x40003C00
 DMA1_CH1, DMAMUX_CH1, DMA1_MUXSEL = DMA1 + 8, DMA1 + 0x104, DMA1 + 0x100
 
 
@@ -95,6 +99,8 @@ class Chip:
             self.flash[a - FLASH:a - FLASH + len(data)] = data
         self.pa10 = pa10
         self.frames = []
+        self.aw = {}                # the LED driver chip: (page, register) -> value
+        self.aw_ask = []            # bytes sent to it without DMA since its select went low
         self.cyc_step = 0x1000      # DWT_CYCCNT advance per read
         self.edges = []             # PA10 set / clear: (cycle counter, level, PRIMASK, cfgr, mux)
         if RY:
@@ -169,6 +175,17 @@ class Chip:
             pull = (self.shadow.get(GPIOA + 0xC, 0) >> 20) & 3
             lv = (self.shadow.get(GPIOA + 0x14, 0) >> 10) & 1 if mode == 1 else int(mode == 0 and pull == 1)
             v = (v & ~(1 << 10)) | (lv << 10)
+        elif self.pa10 and a & ~3 == GPIOC + 0x10:
+            for p in range(8, 13):                           # the same for PC8..PC12
+                mode = (self.shadow.get(GPIOC, 0) >> (2 * p)) & 3
+                pull = (self.shadow.get(GPIOC + 0xC, 0) >> (2 * p)) & 3
+                lv = (self.shadow.get(GPIOC + 0x14, 0) >> p) & 1 if mode == 1 else int(mode == 0 and pull == 1)
+                v = (v & ~(1 << p)) | (lv << p)
+        elif a & ~3 == SPI3 + 8:
+            v = 3                                            # both buffers ready, not busy
+        elif a & ~3 == SPI3 + 0xC:
+            q = self.aw_ask
+            v = self.aw.get((q[0] >> 1 & 7, q[1]), 0) if len(q) == 3 and q[0] & 0xF1 == 0xA1 else 0
         return (v >> (8 * (a & 3))) & ((1 << (8 * sz)) - 1)
 
     def _wr(self, off, sz, v, base):
@@ -202,6 +219,16 @@ class Chip:
                 odt &= ~(new & 0xFFFF)
             self.shadow[GPIOA + 0x14] = odt
             new = 0
+        if self.pa10 and word in (GPIOC + 0x18, GPIOC + 0x28):
+            odt = self.shadow.get(GPIOC + 0x14, 0)
+            was = odt >> 8 & 1
+            odt = (odt | (new & 0xFFFF)) & ~(new >> 16) if word == GPIOC + 0x18 else odt & ~(new & 0xFFFF)
+            self.shadow[GPIOC + 0x14] = odt
+            if was and not odt >> 8 & 1:
+                self.aw_ask = []
+            new = 0
+        if word == SPI3 + 0xC:
+            self.aw_ask.append(new & 0xFF)
         if word == DMA1 + 4:                                 # DMA1 clr: write 1 to clear sts
             self.shadow[DMA1] = self.shadow.get(DMA1, 0) & ~new
         if word == DMA1_CH1 and new & 1 and not self.shadow.get(word, 0) & 1:
@@ -212,7 +239,15 @@ class Chip:
                 "ctrl": new, "paddr": sh.get(DMA1_CH1 + 8, 0),
                 "reqsel": sh.get(DMAMUX_CH1, 0) & 0x7F, "muxsel": sh.get(DMA1_MUXSEL, 0),
                 "spi1": sh.get(SPI2, 0), "spi2": sh.get(SPI2 + 4, 0),
-                "cfgr": (sh.get(GPIOA, 0) >> 20) & 3, "mux": (sh.get(GPIOA + 0x24, 0) >> 8) & 0xF})
+                "cfgr": (sh.get(GPIOA, 0) >> 20) & 3, "mux": (sh.get(GPIOA + 0x24, 0) >> 8) & 0xF,
+                "spi3": (sh.get(SPI3, 0), sh.get(SPI3 + 4, 0)), "pc_cfgr": sh.get(GPIOC, 0),
+                "pc_mux": sh.get(GPIOC + 0x24, 0), "cs": sh.get(GPIOC + 0x14, 0) >> 8 & 1,
+                "en": sh.get(GPIOC + 0x14, 0) >> 9 & 1})
+            m = self.frames[-1]["bytes"]
+            if self.frames[-1]["reqsel"] == 0x0F and len(m) > 2 and m[0] & 0xF1 == 0xA0:
+                if m[0] == 0xA0 and m[1] == 0x2F and m[2] == 0xAE:
+                    self.aw = {}
+                self.aw.update({(m[0] >> 1 & 7, m[1] + i): x for i, x in enumerate(m[2:])})
             sh[DMA1] = sh.get(DMA1, 0) | 3                   # done at once (gf1, fdtf1)
         if word == AIRCR and new >> 16 == 0x05FA and new & 4:
             self.reset = True
@@ -539,7 +574,7 @@ if SL_PAGE:
 
     n = lit_chip()
     h, o = lcmd(n, 0)
-    ok(h and o[1] == 1 and o[2] == 128 and o[3] == 0 and o[10] == 0 and o[12] | o[13] << 8 == 509,
+    ok(h and o[1] == 1 and o[2] == 128 and o[3] == 0 and o[10] == 0 and o[12] | o[13] << 8 == (509 if RY else 909),
        f"light info: page, 128 LEDs, no block ({list(o[:14])})")
     ok(o[4:10] == bytes([255, 255, 0, 0, 0, 0]), f"light info, no block: data/power 255, the rest 0 ({list(o[4:10])})")
     # A test frame: 3 LEDs asked for 200, 0, 0 -> capped at 64
@@ -655,6 +690,61 @@ if SL_PAGE:
     h, o = lcmd(n, 0)
     ok(o[10] == 3 and o[11] == 9 and not n.frames and (n.shadow.get(GPIOA, 0) >> 20) & 3 == 0,
        f"restart, PA10 held: block not used, PA10 left an input ({o[10]} {o[11]})")
+    # An LED driver chip (the MadLions build): AW20216S on SPI3
+    chip = bytearray(b"SLIT" + bytes([1, 44, 41, 5, 4, 65, 255]) + bytes(range(65)) + bytes([255] * 45)
+                     + b"".join(bytes([i % 15 * 16, i // 15 * 16 if i < 60 else 64]) for i in range(65)) + bytes(2 * 63) + bytes(128))
+    chip += struct.pack("<I", fnv(chip))
+    part = b"SLCH" + bytes([1, 40, 42, 43, 80, 200, 0, 0])
+    part += b"".join(bytes([215 - 3 * i, 214 - 3 * i, 213 - 3 * i]) for i in range(65)) + bytes(3 * 63)
+    part += struct.pack("<I", fnv(part))
+    chip = bytes(chip + part)
+    n = lit_chip()
+    refused = False
+    for off in range(0, len(chip), 56):
+        p = chip[off:off + 56]
+        h, o = lcmd(n, 3, struct.pack("<H", off) + bytes([len(p)]) + p)
+        refused |= not h
+    if RY:
+        ok(refused, "RongYuan: no chip lights in this build, its part refused")
+    else:
+        ok(len(chip) == 909 and not refused, "chip block 909 bytes, staged")
+        n.log.clear()
+        h, o = lcmd(n, 4)
+        ok(h and o[1] == 0 and n.rd(SL_PAGE, len(chip)) == chip and {e[1] for e in n.log if e[0] == "erase"} == {SL_PAGE},
+           f"chip block commits, only the light page written ({o[1]})")
+        n = lit_chip(flash_extra={SL_PAGE: chip})
+        at_ms(n, 1000)
+        n.call("rgb_driver_init")
+        ok([f["bytes"] for f in n.frames] == [b"\xa0\x2f\xae"], f"restart: only the chip's reset ({[f['bytes'][:4].hex() for f in n.frames]})")
+        at_ms(n, 1050)
+        n.call("rgb_driver_flush")
+        msgs = [f["bytes"] for f in n.frames[1:]]
+        ok(msgs == [b"\xa0\x01\x50", b"\xa4\x00" + b"\xc8" * 216, b"\xa0\x00\xb1", b"\xa0\x46\x02", b"\xa2\x00" + bytes(216)],
+           f"after 50 ms: current, scalings, on, low power, a dark frame ({[m[:3].hex() for m in msgs]})")
+        def spi3_ok(f):
+            s1, s2 = f["spi3"]
+            return (s1 & (1 << 2) and (s1 >> 3) & 7 == 3 and s1 & (1 << 6) and s1 & (1 << 9)
+                    and not s1 & (1 << 15) and not s1 & (1 << 11) and not s1 & (1 << 7) and not s1 & 3 and s2 & 2)
+        ok(all(spi3_ok(f) for f in n.frames), f"SPI3: master, /16, 8 bits MSB first, mode 0, DMA ({[hex(x) for x in n.frames[-1]['spi3']]})")
+        ok(all(f["paddr"] == SPI3 + 0xC and f["reqsel"] == 0x0F and f["cs"] == 0 and f["en"] == 1 for f in n.frames),
+           "each message: DMAMUX SPI3_TX, the select low, the enable high")
+        f = n.frames[-1]
+        ok(all(f["pc_cfgr"] >> (2 * p) & 3 == 2 and f["pc_mux"] >> (4 * (p - 8)) & 0xF == 6 for p in (10, 11, 12))
+           and all(f["pc_cfgr"] >> (2 * p) & 3 == 1 for p in (8, 9)), "PC10 PC11 PC12 on SPI3 (mux 6), PC8 PC9 outputs")
+        h, o = lcmd(n, 0)
+        ok(o[10] == 1 and o[14] == 1 and o[8] == 4, f"info: lit, the chip read back its current ({list(o[8:15])})")
+        nf = len(n.frames)
+        n.call("rgb_driver_set", 2, 255, 7, 9)
+        n.call("rgb_driver_flush")
+        want = bytearray(216)
+        want[209], want[208], want[207] = 255, 7, 9
+        ok(len(n.frames) == nf + 1 and n.frames[-1]["bytes"] == b"\xa2\x00" + bytes(want), "LED 2 on its own three registers")
+        n.call("rgb_driver_flush")
+        ok(n.shadow.get(GPIOC + 0x14, 0) >> 8 & 1 == 1, "the select goes high once the frame is out")
+        n.log.clear()
+        h, o = lcmd(n, 6)
+        ok(o[1] == 0 and n.frames[-1]["bytes"] == b"\xa2\x00" + bytes(216) and all(n.shadow.get(GPIOC, 0) >> (2 * p) & 3 == 0 for p in (8, 9, 10, 12)),
+           "forget: a dark frame, then the pins let go")
     # Forget: the page erased, dark
     n = lit_chip(flash_extra={SL_PAGE: blk})
     n.call("rgb_driver_init")

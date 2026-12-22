@@ -849,6 +849,7 @@
     "ldscript": "at32f405-soul-vendor.ld",
     "flash_kb": 238,
     "light_page": true,
+    "light_chip": true,
     "note": "Start-up test build of soul-at32-ml2 (Soul HE's Start-up test): the same Soul, plus (1) before each safety-net exit to MadLions' updater it stays off USB for a time that says why (soul_vendor_hw.c SOUL_DIAG_*), (2) the vector table's stack word is the stock firmware's 0x20000400 and Reset_Handler sits in the first page, like stock.",
     "vendor": {
       "name": "madlions-v2",

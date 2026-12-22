@@ -26,6 +26,7 @@ import {
 } from "./casefree.mjs";
 import { readRyPackage, matchRyPackage, MAX_FILE } from "./rypackage.mjs";
 import { ryModel } from "./ry_models.mjs";
+import { READY_MAPS } from "./at32maps.mjs";
 import { FIRMWARE_CASEFREE, FIRMWARE_ML2_TEST, SOUL_USB } from "./devices.mjs";
 
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
@@ -241,9 +242,11 @@ export function createCaseFreeUI(ctx) {
     if (!stock) throw new Error("Save this keyboard's stock firmware first: it is the way back.");
     parseStockV2(stock.bytes, pid);
     const soul = await soulFile(VENDOR.madlions);
+    const ready = READY_MAPS.find((m) => m.vendor === VENDOR.madlions && m.pids.includes(pid));
     if (!confirm(`Install Soul AT32 ${soul.version} on the ${k.name}, without opening the case?\n\n` +
       `It goes on through MadLions' own updater, which stays on the keyboard. The stock firmware you saved (${stock.version || stock.name}) goes back the same way, with one button.\n\n` +
-      `The keyboard's MadLions settings (actuation, lighting, calibration) are reset when it enters update mode. With Soul AT32 the lights stay off.\n\nAfter it restarts, the key finder asks you to press every key once.`)) return;
+      `The keyboard's MadLions settings (actuation, lighting, calibration) are reset when it enters update mode. ${ready?.lights ? "The lights are off until you press Turn on the lights in this program." : "With Soul AT32 the lights stay off."}\n\n` +
+      `After it restarts, ${ready ? `Soul sets up its keys with the ready-made key map (${ready.check.length} keys to press)` : "the key finder asks you to press every key once"}, unless Soul has set them up on it before.`)) return;
     const title = `Installing Soul AT32 ${soul.version}`;
     ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
     if (k.kind !== "updater") await ml2ToUpdater(k);
@@ -444,7 +447,7 @@ export function createCaseFreeUI(ctx) {
       status("Written. If Soul does not show up, unplug the keyboard and plug it back in. If it still doesn't, it went back to the maker's update mode by itself (its safety net): put the stock firmware back, or install Soul again, from there.", "bad");
       return ctx.scan();
     }
-    status("Soul AT32 is on, with no case opening. Now the key finder: press each key once.", "ok");
+    status("Soul AT32 is on, with no case opening.", "ok");
     await ctx.connectSoul();
   }
 

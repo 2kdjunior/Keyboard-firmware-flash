@@ -4,6 +4,11 @@
 // out with the owner (which pin turns the lights on, which colour order, which
 // light sits under which key) and saves it on the keyboard as a light block.
 //
+// Some boards have an LED driver chip instead of a chain (the MAD Light 60 HE:
+// an AW20216S). Nothing on such a board says which light is where, so Soul
+// lights only those it has a ready light map for (at32maps.mjs lights):
+// buildChipLights, no finding and no questions.
+//
 // Everything about the keyboard's light command and the light block's layout
 // sits in this file (LIGHT_WIRE, LIGHT_OP, the block offsets), so a change on
 // the firmware side is one edit here.
@@ -11,6 +16,7 @@ import { fnv1a } from "./boardpatch.mjs";
 import { SA, ADC_PIN, decodeBlock } from "./at32block.mjs";
 import { decodeWire } from "./at32wire.mjs";
 import { KEYCODE } from "./at32layouts.mjs";
+import { readyLights } from "./at32maps.mjs";
 
 //--------------------------------------------------------------------
 // The light command (raw HID, u16 little endian)
@@ -32,6 +38,8 @@ export const POWER = { NONE: 255, PULL_UP: 1, PULL_DOWN: 2, LOW: 4, HIGH: 5 };
 export const ORDER = { GRB: 0, RGB: 1 };
 // The light block's order byte bit 1: send with the bit-bang sender, not SPI
 export const ORDER_BITBANG = 2;
+// Bit 2, alone: an LED driver chip, described by the chip part after the block
+export const ORDER_CHIP = 4;
 // op 1 status
 export const TEST = { OK: 0, REFUSED: 1, DATA_HELD: 2, PUSH_PULL_REFUSED: 3 };
 // op 1 flags (the byte after order; INFO[28] 2 and up): bit 0 the bit-bang
@@ -39,8 +47,23 @@ export const TEST = { OK: 0, REFUSED: 1, DATA_HELD: 2, PUSH_PULL_REFUSED: 3 };
 // with its weak pull-up before and after the power pin is applied)
 export const TEST_FLAG = { BITBANG: 1, PROBE: 2 };
 // INFO[28]: 0 no light command, 1 the light command, 2 also the probe and the
-// bit-bang sender (op 1 flags and settle, reply [2] level after, [3] before)
-export const LIGHT_OPS = { NONE: 0, FIRST: 1, PROBE: 2 };
+// bit-bang sender (op 1 flags and settle, reply [2] level after, [3] before),
+// 3 also an LED driver chip
+export const LIGHT_OPS = { NONE: 0, FIRST: 1, PROBE: 2, CHIP: 3 };
+// The first Soul AT32 version with LIGHT_OPS.CHIP
+export const CHIP_VERSION = "1.12.0";
+// op 0 [10] state and [14] chip answered (read back over its data line)
+export const STATE = { NONE: 0, LIT: 1, TEST: 2, UNUSED: 3, DAMAGED: 4 };
+export const ANSWERED = { NO: 0, YES: 1, UNKNOWN: 255 };
+const STATE_NAME = ["no lights saved", "on", "a test is showing", "saved, but not used", "what is saved is damaged"];
+// Why (op 4 reply, op 0 [11]), in words
+export const LIGHT_REASON = [
+  "ok", "not a light block", "bad light count, colour order or power mode", "a key's light is past the last light", "a light's place is out of range",
+  "the light block is damaged", "the data pin may not be used", "the power pin may not be used", "a pin belongs to the key wiring",
+  "another chip holds the data pin", "another chip holds the power pin", "writing the flash failed", "the key finder is still running",
+  "this Soul AT32 has no place for lights", "the light chip's part is bad", "another chip holds the light chip's select or clock pin",
+];
+export const lightReason = (r) => LIGHT_REASON[r] || `reason ${r}`;
 // op 1 reply [2] / [3]: the data pin's level, 255 not read
 export const LEVEL_UNREAD = 255;
 // QMK LED flags
@@ -99,8 +122,47 @@ const lightOffsets = (max) => {
 };
 export const lightBlockSize = (max) => lightOffsets(max).size;
 
+// The chip part, right after the block when its order byte is ORDER_CHIP
+// (then data_pin is the chip's data in and power_pin its enable pin):
+//   magic "SLCH" (4), kind u8 (CHIP_KIND), cs_pin u8, sck_pin u8, miso_pin u8
+//   (255 none), global_current u8, scaling u8, 2 zero bytes, reg[max][3] u8
+//   (the red, green and blue brightness register of each light), check u32 =
+//   FNV-1a over the part before it.
+export const CHIP_MAGIC = "SLCH";
+export const CHIP_KIND = { AW20216S: 1 };
+const CHIP_REGS = 216; // the AW20216S's lights: registers 0..215
+const C = { kind: 4, cs: 5, sck: 6, miso: 7, globalCurrent: 8, scaling: 9, reg: 12 };
+export const chipPartSize = (max) => C.reg + max * 3 + 4;
+
+// c: { kind, csPin, sckPin, misoPin, globalCurrent, scaling, reg[[r, g, b]] }
+export function encodeChip(c, max) {
+  const out = new Uint8Array(chipPartSize(max));
+  out.set(new TextEncoder().encode(CHIP_MAGIC));
+  out[C.kind] = c.kind;
+  out[C.cs] = c.csPin;
+  out[C.sck] = c.sckPin;
+  out[C.miso] = c.misoPin ?? POWER.NONE;
+  out[C.globalCurrent] = c.globalCurrent;
+  out[C.scaling] = c.scaling;
+  if (c.reg.length > max || c.reg.flat().some((v) => !(v >= 0 && v < CHIP_REGS))) throw new Error("The light chip's registers are out of range.");
+  c.reg.forEach((rgb, i) => out.set(rgb, C.reg + i * 3));
+  new DataView(out.buffer).setUint32(out.length - 4, fnv1a(out, out.length - 4), true);
+  return out;
+}
+
+export function decodeChip(b, max) {
+  const size = chipPartSize(max);
+  if (b.length < size || new TextDecoder().decode(b.slice(0, 4)) !== CHIP_MAGIC) return null;
+  return {
+    kind: b[C.kind], csPin: b[C.cs], sckPin: b[C.sck], misoPin: b[C.miso], globalCurrent: b[C.globalCurrent], scaling: b[C.scaling],
+    reg: Array.from({ length: max }, (_, i) => [...b.slice(C.reg + i * 3, C.reg + i * 3 + 3)]),
+    checkOk: new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(size - 4, true) === fnv1a(b, size - 4),
+  };
+}
+
 // b: { dataPin, powerPin, powerMode, order, bitbang, count, maxBrightness, keyLed[],
-//      points[[x, y]] (one per LED), flags[] } ; max: the firmware's max LEDs
+//      points[[x, y]] (one per LED), flags[], chip (encodeChip's; the chip part
+//      follows the block) } ; max: the firmware's max LEDs
 export function encodeLight(b, max) {
   const o = lightOffsets(max);
   const out = new Uint8Array(o.size);
@@ -109,7 +171,7 @@ export function encodeLight(b, max) {
   out[L.dataPin] = b.dataPin;
   out[L.powerPin] = b.powerPin ?? POWER.NONE;
   out[L.powerMode] = b.powerPin === POWER.NONE || b.powerPin === undefined ? 0 : b.powerMode;
-  out[L.order] = ((b.order ?? ORDER.GRB) & 1) | (b.bitbang ? ORDER_BITBANG : 0);
+  out[L.order] = b.chip ? ORDER_CHIP : ((b.order ?? ORDER.GRB) & 1) | (b.bitbang ? ORDER_BITBANG : 0);
   if (b.count > max) throw new Error(`More lights (${b.count}) than the keyboard takes (${max}).`);
   out[L.count] = b.count;
   out[L.maxBrightness] = b.maxBrightness ?? 255;
@@ -122,24 +184,27 @@ export function encodeLight(b, max) {
     out[o.flags + i] = b.flags?.[i] ?? 0;
   }
   new DataView(out.buffer).setUint32(o.check, fnv1a(out, o.check), true);
-  return out;
+  return b.chip ? Uint8Array.from([...out, ...encodeChip(b.chip, max)]) : out;
 }
 
-// max: the firmware's max LEDs (default: worked out from the size)
+// max: the firmware's max LEDs (default: worked out from the size of a block
+// with no chip part). checkOk covers the chip part too when there is one.
 export function decodeLight(bytes, max) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (max === undefined) max = Math.floor((b.length - (L.keyLed + SA.MAX_KEYS) - 4) / 3);
   const o = lightOffsets(max);
   if (max < 0 || b.length < o.size || new TextDecoder().decode(b.slice(0, 4)) !== LIGHT_MAGIC) return null;
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const isChip = b[L.order] === ORDER_CHIP, chip = isChip ? decodeChip(b.slice(o.size), max) : null;
   return {
+    isChip, chip,
     version: b[L.version], dataPin: b[L.dataPin], powerPin: b[L.powerPin], powerMode: b[L.powerMode],
     order: b[L.order] & 1, bitbang: !!(b[L.order] & ORDER_BITBANG),
     count: b[L.count], maxBrightness: b[L.maxBrightness], max,
     keyLed: [...b.slice(L.keyLed, L.keyLed + SA.MAX_KEYS)],
     points: [...Array(max).keys()].map((i) => [b[o.point + i * 2], b[o.point + i * 2 + 1]]),
     flags: [...b.slice(o.flags, o.flags + max)],
-    checkOk: dv.getUint32(o.check, true) === fnv1a(b, o.check),
+    checkOk: dv.getUint32(o.check, true) === fnv1a(b, o.check) && (!isChip || !!chip?.checkOk),
   };
 }
 
@@ -154,8 +219,10 @@ export const isModifier = (code) => MODIFIERS.has(code) || (code >= 192 && code 
 
 // keyPos: [[x, w, row]] in quarter keys per Soul key (the wiring block's);
 // keyLed: LED per key (255 none); count: lights in the chain; codes: what each
-// key types (layer 0) -> { points: [[x, y]], flags: [] } for LEDs 0..count-1
-export function ledLayout(keyPos, keyLed, count, codes = []) {
+// key types (layer 0); wide: [{ key, leds }] keys with several lights in a row
+// (left to right, the key's own among them)
+// -> { points: [[x, y]], flags: [] } for LEDs 0..count-1
+export function ledLayout(keyPos, keyLed, count, codes = [], wide = []) {
   const centre = keyPos.map((p) => [(p[0] + p[1] / 2) / 4, p[2] + 0.5]);
   const xs = centre.map((c) => c[0]), ys = centre.map((c) => c[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
@@ -168,6 +235,15 @@ export function ledLayout(keyPos, keyLed, count, codes = []) {
     if (k < 0) continue;
     points[i] = [Math.round(sx(centre[k][0])), Math.round(sy(centre[k][1]))];
     flags[i] = isModifier(codes[k]) ? LED_FLAG.MODIFIER : LED_FLAG.KEYLIGHT;
+  }
+  // A wide key's lights sit evenly along it
+  for (const { key, leds } of wide) {
+    const [x, w] = keyPos[key], own = flags[keyLed[key]];
+    leds.forEach((led, i) => {
+      points[led] = [Math.round(sx((x + (w * (i + 0.5)) / leds.length) / 4)), Math.round(sy(centre[key][1]))];
+      flags[led] = own;
+      keyOf[led] = key;
+    });
   }
   // Lights with no key (underglow, side lights): between two key lights in
   // the chain they sit between them; a run at the start or end of the chain
@@ -269,8 +345,9 @@ export class At32Lights {
   // may leave anything there): null
   async info() {
     const f = await this.op(LIGHT_OP.INFO);
-    const saved = f[3] === 1;
-    const i = { present: f[1] === 1, max: f[2], saved };
+    const saved = f[3] === 1, chip = saved && f[8] === ORDER_CHIP;
+    // chip: an LED driver chip is saved; answered: what it said (ANSWERED)
+    const i = { present: f[1] === 1, max: f[2], saved, chip, answered: chip ? f[14] : ANSWERED.UNKNOWN, state: f[10], reason: f[11] };
     Object.assign(i, saved
       ? { dataPin: f[4], powerPin: f[5], powerMode: f[6], count: f[7], order: f[8] & 1, bitbang: !!(f[8] & ORDER_BITBANG), maxBrightness: f[9] }
       : { dataPin: null, powerPin: null, powerMode: null, count: 0, order: null, bitbang: false, maxBrightness: null });
@@ -316,7 +393,7 @@ export class At32Lights {
       await this.op(LIGHT_OP.STAGE, off & 255, off >> 8, part.length, part);
     }
     const f = await this.op(LIGHT_OP.COMMIT);
-    if (f[1]) throw new LightError(`The keyboard did not keep the lights (${f[1]}).`);
+    if (f[1]) throw new LightError(`The keyboard did not keep the lights: ${lightReason(f[1])} (${f[1]}).`);
   }
 
   async readSaved() {
@@ -530,6 +607,20 @@ export function buildLights(lights, { pin, order, mapped, blk, maxBrightness }) 
   }, lights.max);
 }
 
+// The block for a board with a ready light map (map: at32maps.mjs), from its
+// saved wiring -> { bytes, matched (keys with a light), count }
+export function buildChipLights(map, { blk, wire = null, max }) {
+  const found = readyLights(map, blk, wire);
+  if (!found) throw new LightError(`This keyboard's keys are not where the ${map.name} has them, so Soul doesn't know its lights. Nothing was saved.`);
+  const { count, chip, reg } = map.lights;
+  const { points, flags } = ledLayout(blk.keyPos, found.keyLed, count, blk.keymap[0], found.wide);
+  const bytes = encodeLight({
+    dataPin: chip.dataPin, powerPin: chip.enablePin, powerMode: POWER.HIGH, count, maxBrightness: 255, keyLed: found.keyLed, points, flags,
+    chip: { ...chip, reg },
+  }, max);
+  return { bytes, matched: found.matched, count };
+}
+
 // The wiring the key finder saved: { blk, wire } (finder: At32Finder)
 export async function readWiring(finder, info) {
   const blk = decodeBlock(await finder.readBlock());
@@ -542,13 +633,30 @@ export async function readWiring(finder, info) {
 const MODE_NAME = { 0: "", 1: " pull-up", 2: " pull-down", 4: " push-pull low", 5: " push-pull high" };
 const STATUS_NAME = ["ok", "refused", "data pin held by another chip (failed the drive check)", "push-pull refused (the power pin failed the drive check)"];
 const level = (v) => (v === LEVEL_UNREAD || v === undefined ? "not read" : String(v));
-export function lightsReport({ saInfo, light, pin = null, tries = pin?.tries || [], probes = pin?.probes || [], used = new Set(), lines = [] }) {
+// chip: the ready light map's chip (at32maps.mjs lights.chip) on such a board;
+// seen: the owner's answer to Q_LIGHTS there (null: not asked)
+export function lightsReport({ saInfo, light, chip = null, seen = null, pin = null, tries = pin?.tries || [], probes = pin?.probes || [], used = new Set(), lines = [] }) {
   const name = pinName, mode = MODE_NAME, st = STATUS_NAME;
   const sender = (b) => (b ? "bit-bang" : "spi");
   const ops = saInfo?.lightOps ?? (saInfo?.light ? 1 : 0);
   const infoLine = !light ? "light info: none"
     : !light.saved ? `light info: driver ${light.present ? "yes" : "no"} max ${light.max}: no block saved`
     : `light info: driver ${light.present ? "yes" : "no"} max ${light.max} saved yes data ${name(light.dataPin)} power ${name(light.powerPin)}${mode[light.powerMode] || ""} count ${light.count} order ${light.order ? "RGB" : "GRB"} sender ${sender(light.bitbang)} max brightness ${light.maxBrightness}`;
+  if (chip) return [
+    "Soul AT32 lights report",
+    `date ${new Date().toISOString()}`,
+    `soul at32 version ${saInfo?.version} INFO[28] ${ops} (${ops >= LIGHT_OPS.CHIP ? "can drive a light chip" : `can't drive a light chip: needs ${CHIP_VERSION}`})`,
+    `light chip (ready light map): AW20216S, data in ${name(chip.dataPin)} clock ${name(chip.sckPin)} select ${name(chip.csPin)} enable ${name(chip.enablePin)} data out ${name(chip.misoPin)}, current ${chip.globalCurrent} scaling ${chip.scaling}`,
+    `lights saved: ${light?.saved ? `yes, ${light.count} lights${light.chip ? "" : ", but not as a light chip"}` : "no"}`,
+    `state: ${light ? `${STATE_NAME[light.state] ?? light.state} (${light.state})` : "not read"}`,
+    `reason: ${light ? `${lightReason(light.reason)} (${light.reason})` : "not read"}`,
+    `the chip answered: ${light?.answered === ANSWERED.YES ? "yes" : light?.answered === ANSWERED.NO ? "no" : "not known"}`,
+    `the owner saw the lights come on: ${seen === null ? "not asked" : seen ? "yes" : "no"}`,
+    `pins the key wiring uses: ${[...used].sort((a, b) => a - b).map(name).join(" ") || "none"}`,
+    "log:",
+    ...lines.map((l) => "  " + l),
+    "",
+  ].join("\n");
   let outcome = "result: not run";
   if (pin?.failed) outcome = `result: lights not found (${pin.failed === "held" ? "the data pin is held by another chip" : "no way tried lit them"})`;
   else if (pin) outcome = `result: lights came on with power ${name(pin.powerPin)}${mode[pin.powerMode] || ""}, ${sender(pin.bitbang)} sender, ${pin.n === 1 ? "one light" : `${pin.n} lights`}`;

@@ -13,11 +13,12 @@ import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
 import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError } from "./at32finder.mjs";
 import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
-import { readyMapFor } from "./at32maps.mjs";
+import { readyMapFor, readyLights } from "./at32maps.mjs";
 import { shapeKeys, SHAPE_IDS, shapeName, keyPos, withLiveFn } from "./at32layouts.mjs";
 import { FIRMWARE_AT32 } from "./devices.mjs";
 import {
   At32Lights, LightError, mapLights, buildLights, wiringPins, readWiring, lightsReport, lightingAvailable, decodeLight, LIGHT_OPS,
+  buildChipLights, lightReason, STATE, ANSWERED, CHIP_VERSION, Q_LIGHTS,
 } from "./at32light.mjs";
 import { BOARD } from "./board.js";
 
@@ -430,6 +431,8 @@ export function createAt32UI(ctx) {
     fs.keys = all.map((k) => ({ ...k, delta: travel, pos: keyPos(k) }));
     if ($("fname").value === "My keyboard") $("fname").value = map.name;
     await finish();
+    // Connected again with its keys: the lights straight after
+    if (lt?.map && canChip() && !lt.info.saved) await turnOnLights().catch(lightsFail);
   }
 
   async function startFinder() {
@@ -555,7 +558,9 @@ export function createAt32UI(ctx) {
   //--------------------------------------------------------------------
   // Lights: which pin turns them on, the colour order, the key under each
   //--------------------------------------------------------------------
-  let lt = null; // { kb, lights, finder, saInfo, info, blk, wire, used, lines, tries, pin (findPin's answer: probes, sender), run }
+  // map: the ready map whose light chip this board has (nothing to find then);
+  // seen: the owner's answer to whether its lights came on
+  let lt = null; // { kb, lights, finder, saInfo, info, blk, wire, used, lines, tries, pin (findPin's answer: probes, sender), run, map, seen }
 
   function hideLights() { $("lightbox")?.classList.add("hidden"); lt = null; }
 
@@ -567,7 +572,8 @@ export function createAt32UI(ctx) {
     const info = await lights.info();
     if (!info.present || !info.max) return;
     const wire = saInfo.wireScan ? (await readWiring(finder, saInfo)).wire : null;
-    lt = { kb, lights, finder, saInfo, info, blk, wire, used: wiringPins(blk, wire), lines, tries: [] };
+    const map = readyMapFor(saInfo);
+    lt = { kb, lights, finder, saInfo, info, blk, wire, used: wiringPins(blk, wire), lines, tries: [], map: readyLights(map, blk, wire) ? map : null, seen: null };
     showLights();
   }
 
@@ -577,6 +583,7 @@ export function createAt32UI(ctx) {
     const box = $("lightbox");
     if (!box || !lt) return;
     box.classList.remove("hidden");
+    if (lt.map) return showChipLights(box);
     const saved = lt.info.saved;
     box.innerHTML = `<h4>Lights</h4>
       <p class="note" style="margin:0" id="lwhat">${saved
@@ -611,11 +618,75 @@ export function createAt32UI(ctx) {
     $("lreport").addEventListener("click", () => saveLightsReport().catch((e) => status(e.message, "bad")));
   }
 
+  // A board whose light chip and light places Soul already knows
+  const canChip = () => (lt.saInfo.lightOps || 0) >= LIGHT_OPS.CHIP;
+
+  function showChipLights(box) {
+    const saved = lt.info.saved && lt.info.chip, able = canChip();
+    const what = !able ? `Soul can light this keyboard, but it needs a newer Soul AT32 on it (${CHIP_VERSION} or later). To put it on: press Restart in MadLions' update mode on this page, then Install Soul AT32 on the card that comes up. Its keys stay set up.`
+      : !saved ? "This keyboard's lights are off. Soul already knows where they all are, so there is nothing to find."
+      : lt.info.state === STATE.UNUSED ? `The lights are saved on the keyboard, but they are not on: ${lightReason(lt.info.reason)}.`
+      : `The lights are set up: ${lt.info.count} lights. Pick the effect and colour on the Lighting page.`;
+    box.innerHTML = `<h4>Lights</h4>
+      <p class="note" style="margin:0" id="lwhat">${esc(what)}</p>
+      ${able ? `<div class="row" style="margin-top:8px">
+        <button id="lstart" class="${saved ? "" : "primary"}">${saved ? "Set the lights up again" : "Turn on the lights"}</button>
+        ${saved ? `<button id="lforget">Turn the lights off for good</button>` : ""}
+      </div>
+      <div id="lstage" class="hidden" style="margin-top:10px">
+        <p id="lask" style="font-size:18px;margin:6px 0"></p>
+        <p class="note" id="lnote"></p>
+      </div>
+      <div class="row${saved ? "" : " hidden"}" id="lrepbox" style="margin-top:8px">
+        <button id="lreport" class="ghost">Save a lights report</button>
+        <span class="note">If the lights don't work: a file that says what the keyboard answered. Send it in.</span>
+      </div>` : ""}`;
+    $("lstart")?.addEventListener("click", () => turnOnLights().catch(lightsFail));
+    $("lforget")?.addEventListener("click", () => forgetLights().catch(lightsFail));
+    $("lreport")?.addEventListener("click", () => saveLightsReport().catch((e) => status(e.message, "bad")));
+  }
+
+  async function turnOnLights() {
+    const { lights } = lt;
+    $("lstart").disabled = true;
+    $("lforget")?.setAttribute("disabled", "");
+    $("lstage").classList.remove("hidden");
+    $("lask").textContent = "Turning the lights on.";
+    $("lnote").textContent = "";
+    lt.seen = null;
+    ctx.setBusy(true);
+    const { bytes, matched, count } = buildChipLights(lt.map, { blk: lt.blk, wire: lt.wire, max: lights.max });
+    await lights.save(bytes);
+    const back = await lights.readSaved();
+    // The chip is set up a moment after the save; then it has answered or not
+    for (let i = 0; i < 10; i++) {
+      await ctx.sleepMs(100);
+      lt.info = await lights.info();
+      if (lt.info.answered !== ANSWERED.UNKNOWN) break;
+    }
+    ctx.setBusy(false);
+    if (!lt.info.saved || !lt.info.chip || !same(back, bytes)) throw new LightError("The keyboard did not keep the lights. Try again.");
+    if (lt.info.state === STATE.UNUSED) throw new LightError(`The lights are saved but not on: ${lightReason(lt.info.reason)}.`);
+    await ctx.sleepMs(500);
+    const seen = lt.seen = !!confirm(Q_LIGHTS);
+    showLights();
+    await ctx.onLights?.();
+    if (seen) {
+      status(`The lights are on: ${count} lights, ${matched} keys lit. Pick the effect and colour on the Lighting page.`, "ok");
+      return;
+    }
+    $("lstage").classList.remove("hidden");
+    $("lask").textContent = "The lights are saved, but you don't see them.";
+    $("lnote").textContent = `${lt.info.answered === ANSWERED.YES ? "The keyboard's light chip answers Soul, so Soul is talking to it. " : lt.info.answered === ANSWERED.NO ? "The keyboard's light chip did not answer Soul. " : ""}Look at the Lighting page first: an effect has to be picked and the brightness turned up. Still dark? Press Save a lights report and send it in.`;
+    status("The lights are saved but did not come on. Save a lights report and send it in.", "bad");
+  }
+
   function lightsFail(e) {
     ctx.setBusy(false);
     if (lt) lt.run = null;
     lt?.lights.off().catch(() => {});
     if ($("lstart")) $("lstart").disabled = false;
+    $("lforget")?.removeAttribute("disabled");
     $("lbtns")?.classList.add("hidden");
     if (e instanceof LightError && e.message === "stopped") { status("Stopped. Nothing was saved.", ""); $("lstage")?.classList.add("hidden"); return; }
     status(e.message, "bad");
@@ -738,19 +809,22 @@ export function createAt32UI(ctx) {
 
   async function forgetLights() {
     if (!lt) return;
-    if (!confirm("Forget the lights?\n\nThe lights go off until you find them again.")) return;
+    const ready = !!lt.map;
+    if (!confirm(ready ? "Turn the lights off for good?\n\nThey stay off until you press Turn on the lights." : "Forget the lights?\n\nThe lights go off until you find them again.")) return;
     await lt.lights.forget();
     lt.info = await lt.lights.info();
-    status("The lights are forgotten. They stay off until you find them again.", "ok");
+    lt.seen = null;
+    status(ready ? "The lights are off. Press Turn on the lights to have them back." : "The lights are forgotten. They stay off until you find them again.", "ok");
     showLights();
     await ctx.onLights?.();
   }
 
   async function saveLightsReport() {
     if (!lt) return;
+    if (lt.map) lt.info = await lt.lights.info();
     // (a search that stopped half way: what it did so far)
     const done = lt.pin || lt.lights.search || null;
-    const text = lightsReport({ saInfo: lt.saInfo, light: lt.info, pin: lt.pin, tries: done?.tries || [], probes: done?.probes || [], used: lt.used, lines: lt.lines });
+    const text = lightsReport({ saInfo: lt.saInfo, light: lt.info, chip: lt.map?.lights.chip, seen: lt.seen, pin: lt.pin, tries: done?.tries || [], probes: done?.probes || [], used: lt.used, lines: lt.lines });
     const name = `soul-at32-lights-report-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.txt`;
     if (desktop?.saveInfo) {
       const file = await desktop.saveInfo(name, text);
@@ -770,6 +844,6 @@ export function createAt32UI(ctx) {
 
   return {
     render, onSoul, forget, toRecovery, boardFromAt32, claimCopy, get session() { return session; }, get info() { return lastInfo; },
-    get lightsReady() { return lightsReady(); }, get lightsShown() { return !!lt; },
+    get lightsReady() { return lightsReady(); }, get lightsShown() { return !!lt; }, get lightsKnown() { return !!lt?.map; },
   };
 }
