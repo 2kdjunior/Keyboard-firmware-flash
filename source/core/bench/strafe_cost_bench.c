@@ -44,7 +44,8 @@
  * 645), NOISE=counts (sensor noise sd, 1.2), NFLOOR=counts (noise floor,
  * 6), SPAN=counts (rest to bottom, 700), SOCD=0|1 (force SOCD last on every
  * profile), ONLY=player index, CSV=1 (one line per switch on stdout),
- * QUICK=1 (profiles only: no one-setting-at-a-time runs, no advice).
+ * QUICK=1 (profiles only: no one-setting-at-a-time runs, no advice),
+ * FIXTURE=path (each advice also as a JSON line, see fix_quantize).
  * Build and run: make -C core bench-strafe
  */
 #include "../soul_core.h"
@@ -558,6 +559,45 @@ static void apply_suggestion(profile_t *out, const profile_t *base, const kp_sug
   out->lowest = false;
 }
 
+/* kp_suggest as it was before round 5 (Soul HE 2.19 and earlier), kept here
+ * so the bench shows Auto optimise before and after the fix: Intent speed =
+ * half the average press (2..60), let-go = the press RT (x3/4 for quick
+ * lifts), top dead zone just under the intent point. */
+static bool kp_suggest_219(const key_print_t *kp, uint8_t key, kp_suggestion_t *out) {
+#define CL(x, lo, hi) ((x) < (lo) ? (lo) : ((x) > (hi) ? (hi) : (x)))
+  memset(out, 0, sizeof *out);
+  out->actuation = 73; out->rt_down = out->rt_up = 11; out->it_speed = 6; out->it_point = 8; out->it_lift = 8;
+  if (kp->keys[key].strokes < KP_MIN_STROKES) return false;
+  kp_summary_t s;
+  kp_summary(kp, key, &s);
+  const int32_t floor_ = s.rest_wobble + 11, ceil_ = s.depth / 3;
+  out->actuation = (uint8_t)CL(floor_ > ceil_ ? floor_ : (floor_ + ceil_) / 2, 8, 200);
+  int32_t rt = s.depth / 8;
+  if (rt < s.rest_wobble + 2) rt = s.rest_wobble + 2;
+  if (rt < s.depth_sd / 2) rt = s.depth_sd / 2;
+  out->rt_down = (uint8_t)CL(rt, 4, 36);
+  out->rt_up = out->rt_down;
+  if (s.up_speed > s.down_speed) out->rt_up = (uint8_t)CL(rt * 3 / 4, 4, 36);
+  out->it_speed = (uint8_t)CL(s.down_speed / 2, 2, 60);
+  out->it_point = (uint8_t)CL(s.rest_wobble + 6, 6, 40);
+  out->it_lift = out->rt_up;
+  const kp_key_t *k = &kp->keys[key];
+  const bool noisy = k->intent_fires >= 5 && k->shallow_fires * 5u > k->intent_fires;
+  if (noisy) {
+    out->it_speed = (uint8_t)CL(out->it_speed * 3 / 2 + 1, 2, 60);
+    out->it_point = (uint8_t)CL(out->it_point + 4, 6, 40);
+    out->flags |= KP_SUGGEST_INTENT_STRICTER;
+  }
+  if (!noisy && s.rest_wobble + 2 <= SOUL_ULTRA_POINT) out->flags |= KP_SUGGEST_ULTRA_OK;
+  int32_t top = s.rest_wobble + 1;
+  if (out->flags & KP_SUGGEST_ULTRA_OK && top > SOUL_ULTRA_POINT - 1) top = SOUL_ULTRA_POINT - 1;
+  if (top >= out->it_point) top = out->it_point - 1;
+  out->top_dz = (uint8_t)CL(top, 0, 30);
+  if (s.depth >= 235) out->bottom_dz = (uint8_t)CL(255 - s.depth + 1, 2, 6);
+  return true;
+#undef CL
+}
+
 /* ---------- the feature: what each setting costs, from Key Print alone ---------- */
 /* Minimum-jerk stroke of depth D (units) whose peak speed is v (units/ms):
  * time to cover the first x units. Key Print's peak speed is over 1.5 ms, a
@@ -774,13 +814,48 @@ static score_t score(const profile_t *cand, const profile_t *cur, double D, doub
   return sc;
 }
 
+/* FIXTURE=path: every advise2 call is also written to `path` as one JSON
+ * line (its inputs at the event log's resolution, and what it decided), for
+ * the app's port (app/settingscost.mjs, app/tests/settingscost_check.mjs).
+ * With FIXTURE set the per-stroke records are first rounded to what the
+ * event log keeps (depth and speed whole units, start-to-fire 0.1 ms, at
+ * most 25.5 ms), so that run's advice is the app's, not the table's. */
+static FILE *FIX;
+static const char *fix_player = "", *fix_start = "";
+static void fix_quantize(void) {
+  for (int i = 0; i < nevp; i++) {
+    evp[i].depth = lround(evp[i].depth); evp[i].speed = floor(evp[i].speed);
+    double t = lround(evp[i].stf * 10) / 10.0; evp[i].stf = t > 25.5 ? 25.5 : t < 0 ? 0 : t;
+  }
+  for (int i = 0; i < nevu; i++) { evu[i].depth = lround(evu[i].depth); evu[i].speed = floor(evu[i].speed); }
+}
+static void fix_profile(const char *name, const profile_t *p) {
+  fprintf(FIX, "\"%s\":{\"ap\":%u,\"rt_down\":%u,\"rt_up\":%u,\"continuous\":%d,\"flags\":%u,\"it_speed\":%u,\"it_point\":%u,\"it_lift\":%u,\"top_dz\":%u,\"bottom_dz\":%u,\"lowest\":%d}",
+          name, p->ap, p->rt_down, p->rt_up, p->continuous, p->soul.flags, p->soul.it_speed, p->soul.it_point, p->soul.it_lift,
+          p->soul.top_dz, p->soul.bottom_dz, p->lowest);
+}
+static void fix_score(const char *name, const score_t *x) {
+  fprintf(FIX, "\"%s\":{\"p50\":%.9g,\"p90\":%.9g,\"rel\":%.9g,\"dropped\":%d,\"brushes\":%d}", name, x->p50, x->p90, x->rel, x->dropped, x->brushes);
+}
+static void fix_inputs(const profile_t *cur, const kp_summary_t *s, const kp_pair_t *pp) {
+  fprintf(FIX, "{\"player\":\"%s\",\"start\":\"%s\",", fix_player, fix_start);
+  fix_profile("cur", cur);
+  fprintf(FIX, ",\"kp\":{\"strokes\":%u,\"depth\":%u,\"depth_sd\":%u,\"down_speed\":%u,\"up_speed\":%u,\"rest_wobble\":%u},\"pair\":{\"changes\":%u,\"overlaps\":%u},\"evp\":[",
+          s->strokes, s->depth, s->depth_sd, s->down_speed, s->up_speed, s->rest_wobble, pp->changes, pp->overlaps);
+  for (int i = 0; i < nevp; i++) fprintf(FIX, "%s[%g,%g,%g]", i ? "," : "", evp[i].depth, evp[i].speed, evp[i].stf);
+  fprintf(FIX, "],\"evu\":[");
+  for (int i = 0; i < nevu; i++) fprintf(FIX, "%s[%g,%g]", i ? "," : "", evu[i].depth, evu[i].speed);
+  fprintf(FIX, "]");
+}
+
 static void advise2(const profile_t *cur, int key, profile_t *out, FILE *f) {
   kp_summary_t s;
   kp_summary(&KP, (uint8_t)key, &s);
   *out = *cur;
-  if (cur->lowest) { fprintf(f, "      Lowest point mode learns its own points: no advice\n"); return; }
-  if (s.strokes < KP_MIN_STROKES || nevp < 20) { fprintf(f, "      too little data\n"); return; }
   const kp_pair_t *pp = &KP.pairs[0];
+  if (FIX) { fix_quantize(); fix_inputs(cur, &s, pp); }
+  if (cur->lowest) { fprintf(f, "      Lowest point mode learns its own points: no advice\n"); if (FIX) fprintf(FIX, ",\"status\":\"lowest\"}\n"); return; }
+  if (s.strokes < KP_MIN_STROKES || nevp < 20) { fprintf(f, "      too little data\n"); if (FIX) fprintf(FIX, ",\"status\":\"little\"}\n"); return; }
   double fov = pp->changes ? (double)pp->overlaps / pp->changes : 0.5;
   double D = s.depth, vu = s.up_speed;
   score_t now = score(cur, cur, D, vu);
@@ -827,10 +902,17 @@ static void advise2(const profile_t *cur, int key, profile_t *out, FILE *f) {
   q = *cur; q.ap = best.ap; if (q.ap != cur->ap) { one[n1].what = "actuation (firm) point"; one[n1++].p = q; }
   q = *cur; q.soul = best.soul; if (memcmp(&q.soul, &cur->soul, sizeof q.soul)) { one[n1].what = "Intent Trigger speed / point"; one[n1++].p = q; }
   q = *cur; q.rt_down = best.rt_down; q.rt_up = best.rt_up; if (q.rt_down != cur->rt_down || q.rt_up != cur->rt_up) { one[n1].what = "Rapid Trigger let-go"; one[n1++].p = q; }
+  if (FIX) {
+    fprintf(FIX, ",\"status\":\"ok\",\"fov\":%.9g,\"rel_floor\":%.9g,", fov, rel_floor);
+    fix_score("now", &now); fprintf(FIX, ","); fix_profile("best", &best); fprintf(FIX, ","); fix_score("after", &b);
+    fprintf(FIX, ",\"one\":[");
+  }
   for (int i = 0; i < n1; i++) {
     score_t o = score(&one[i].p, cur, D, vu);
     fprintf(f, "        - %-30s costs you press p50 %.1f / p90 %.1f ms, let-go %.1f ms\n", one[i].what, now.p50 - o.p50, now.p90 - o.p90, now.rel - o.rel);
+    if (FIX) { fprintf(FIX, "%s{\"what\":\"%s\",", i ? "," : "", one[i].what); fix_score("score", &o); fprintf(FIX, "}"); }
   }
+  if (FIX) fprintf(FIX, "],\"nothing\":%d}\n", !memcmp(&best, cur, sizeof best));
   if (!memcmp(&best, cur, sizeof best)) { fprintf(f, "        = nothing safe saves anything: keep your settings\n"); return; }
   *out = best;
   fprintf(f, "        => advice: actuation %.2f mm, Intent %s (speed %u, point %.2f mm), RT %.2f / %.2f mm. Predicted press p50 %.1f -> %.1f, p90 %.1f -> %.1f ms, let-go %.1f -> %.1f ms; brushes that would fire %d -> %d of %d\n",
@@ -852,6 +934,7 @@ int main(void) {
   if ((e = getenv("ONLY"))) ONLY = atoi(e);
   if ((e = getenv("CSV"))) CSV = atoi(e);
   if ((e = getenv("QUICK"))) QUICK = atoi(e);
+  if ((e = getenv("FIXTURE")) && !(FIX = fopen(e, "w"))) { perror(e); return 1; }
   build_lut_inv();
   rest_adc = (uint16_t)(REST_ADC - 1); /* rest = the low edge of the noise */
   bottom_adc = (uint16_t)(REST_ADC + SPAN);
@@ -879,19 +962,33 @@ int main(void) {
     if (ONLY >= 0 && pi != ONLY) continue;
     const player_t *pl = &players[pi];
     printf("\n== player %s ==\n", pl->name);
-    /* Auto optimise: Key Print recorded on Soul default, then kp_suggest */
+    /* Auto optimise: Key Print recorded on Soul default, then kp_suggest.
+     * "Auto optimise" is the core's kp_suggest now, as the app applies it
+     * (KP_APPLY on the board; SOCD only when the player ticks the box, which
+     * is off out of the box). "Auto optimise 2.19" is the old kp_suggest with
+     * the SOCD the 2.19 app wrote from the pair's overlaps; "2.19 no SOCD" the
+     * same without it, to tell the two apart. */
     record_kp(pl, pi, &base[0]);
-    kp_suggestion_t sg; kp_suggest(&KP, 1, &sg);
-    profile_t ao; apply_suggestion(&ao, &base[0], &sg);
-    ao.name = "Auto optimise";
     uint8_t socd = kp_pair_socd(&KP.pairs[0]);
-    ao.socd = socd == KP_SOCD_LAST || socd == KP_SOCD_DEEPER;
-    printf("  Auto optimise wrote (D): act %.2f mm, RT %.2f/%.2f, %s point %.2f speed %u, top dz %.2f, bottom dz %.2f, SOCD %s\n",
-           MM(sg.actuation), MM(sg.rt_down), MM(sg.rt_up), (sg.flags & KP_SUGGEST_ULTRA_OK) ? "Ultra" : "Intent",
-           MM(soul_intent_point(&ao.soul)), sg.it_speed, MM(sg.top_dz), MM(sg.bottom_dz),
-           socd == KP_SOCD_LAST ? "last" : socd == KP_SOCD_DEEPER ? "deeper (run as last)" : socd == KP_SOCD_NONE ? "none" : "unknown");
+    const char *socd_s = socd == KP_SOCD_LAST ? "last" : socd == KP_SOCD_DEEPER ? "deeper (run as last)" : socd == KP_SOCD_NONE ? "none" : "unknown";
+    profile_t ao, ao_old, ao_old_ns;
+    for (int v = 0; v < 2; v++) {
+      kp_suggestion_t sg;
+      if (v) kp_suggest(&KP, 1, &sg); else kp_suggest_219(&KP, 1, &sg);
+      profile_t *dst = v ? &ao : &ao_old;
+      apply_suggestion(dst, &base[0], &sg);
+      dst->name = v ? "Auto optimise" : "Auto optimise 2.19";
+      dst->socd = v ? 0 : socd == KP_SOCD_LAST || socd == KP_SOCD_DEEPER;
+      printf("  %-18s wrote (D): act %.2f mm, RT %.2f/%.2f, %s point %.2f speed %u, top dz %.2f, bottom dz %.2f, SOCD %s\n",
+             dst->name, MM(sg.actuation), MM(sg.rt_down), MM(sg.rt_up), (sg.flags & KP_SUGGEST_ULTRA_OK) ? "Ultra" : "Intent",
+             MM(soul_intent_point(&dst->soul)), sg.it_speed, MM(sg.top_dz), MM(sg.bottom_dz),
+             v ? "none (the box is off)" : socd_s);
+    }
+    ao_old_ns = ao_old; ao_old_ns.socd = 0; ao_old_ns.name = "Auto optimise 2.19 no SOCD";
     profile_t all[16]; int na = 0;
     for (int b = 0; b < NB; b++) all[na++] = base[b];
+    all[na++] = ao_old;
+    all[na++] = ao_old_ns;
     all[na++] = ao;
     for (int b = 0; b < na; b++) {
       agg_t a;
@@ -915,10 +1012,11 @@ int main(void) {
       }
     }
     /* the feature on two starting points: Soul default and the sloppy profile */
-    int starts[] = {0, 2, 3, 4, 5, NB};
-    for (int si = 0; si < (QUICK ? 0 : 6); si++) {
+    int starts[] = {0, 2, 3, 4, 5, NB, NB + 2};
+    for (int si = 0; si < (QUICK ? 0 : 7); si++) {
       const profile_t *cur = &all[starts[si]];
       printf("  -- advice for %s (Key Print recorded on it) --\n", cur->name);
+      fix_player = pl->name; fix_start = cur->name;
       record_kp(pl, pi, cur);
       profile_t adv;
       advise(cur, 1, &adv, stdout); /* v1, Key Print averages only (D) */
@@ -933,5 +1031,6 @@ int main(void) {
       agg_free(&a0); agg_free(&a1);
     }
   }
+  if (FIX) fclose(FIX);
   return 0;
 }

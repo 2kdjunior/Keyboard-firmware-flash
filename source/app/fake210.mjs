@@ -2,7 +2,10 @@
 // it): the event log (0xB4) and traces (0xB6) with made-up play, Tournament
 // mode per profile (0xD5 sub-ops 2/3) and the USB link numbers (0xB3). Set
 // globalThis.__soulFakeUsb = "slow" to pretend a slow USB port (tests).
+// While Key Print records, the movement keys get made-up strokes in the log
+// too (Settings cost, settingscost.mjs).
 import { WHY, EV_SIZE } from "./proto210.mjs";
+import { pressModel, intentOn, intentPoint } from "./settingscost.mjs";
 
 // Made-up play, one stroke every 300 ms: [key, why, fast, peak, fire, ...]
 const PLAY = [
@@ -48,6 +51,38 @@ export function fake210({ N, P, now, st }) {
       made++;
     }
   };
+  // Settings cost (settingscost.mjs): while Key Print records, the keys of
+  // the A/D and W/S pairs get a made-up stroke every 60 ms in turn. Most are
+  // presses (1.6 to 4.0 mm deep, peak speed 10 to 40 units/ms), about one in
+  // six a brush that stops short (0.2 to 0.5 mm, slow). Whether, where and
+  // how fast each one fires comes from the key's settings at that moment,
+  // through the card's own stroke model, so a change on the keyboard shows.
+  let moveT = null, moveN = 0;
+  const rnd = (i, j) => { const x = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453; return x - Math.floor(x); };
+  const moveStrokes = () => {
+    if (!st.rec) { moveT = null; return; }
+    const t = now();
+    if (moveT === null) moveT = t;
+    const keys = st.pairs.filter(([a, b]) => a < N && b < N).flat();
+    if (!keys.length) return;
+    while (moveT + 60 <= t) {
+      moveT += 60;
+      const key = keys[moveN % keys.length], i = moveN++;
+      const a = st.act[st.profile][key], s = st.soul[st.profile][key];
+      const p = { ap: a[0], rtDown: a[1], rtUp: a[2], continuous: !!a[3], flags: s[0], topDz: s[1], bottomDz: s[2], itSpeed: s[3], itPoint: s[4], itLift: s[5],
+        lowest: !!((st.lowest >> st.profile) & 1) };
+      const brush = rnd(i, 1) < 0.17;
+      const depth = Math.round(brush ? 13 + 19 * rnd(i, 2) : 102 + 153 * rnd(i, 2));
+      const speed = brush ? 1.5 + 3 * rnd(i, 3) : 10 + 30 * rnd(i, 3);
+      const ttf = pressModel(p, depth, speed);
+      const fired = ttf !== Infinity;
+      const early = fired && intentOn(p) && speed >= p.itSpeed * 1.05 && ttf < pressModel({ ...p, flags: 0 }, depth, speed);
+      const ms = moveT & 0xffff;
+      push({ key, b1: (fired ? WHY.CLEAN : WHY.BRUSH) | (p.lowest ? 0x10 : 0) | (early ? 0x20 : 0), b2: 0, peak: depth,
+        fire: fired ? Math.min(depth, early ? intentPoint(p) : p.ap) : 0, speed: intentOn(p) ? Math.floor(speed) : 0,
+        ttf: fired ? Math.min(255, Math.round(ttf * 10) + 3) : 0, hold: fired ? 20 + Math.floor(rnd(i, 4) * 30) : 0, step: 255, tid: 0, ms });
+    }
+  };
   const evBytes = (e) => [e.key, e.b1, e.b2, e.peak, e.fire, e.speed, e.ttf, e.hold, e.step, e.tid, e.ms & 255, e.ms >> 8];
 
   return {
@@ -64,6 +99,7 @@ export function fake210({ N, P, now, st }) {
         }
         case 0xb4: {
           play();
+          moveStrokes();
           if (out[1] === 1) { tail = head; ring.length = 0; }
           else if (out[1] !== 0) return false;
           let cur = out[1] === 1 ? head : out[2] | (out[3] << 8);

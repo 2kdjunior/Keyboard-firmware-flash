@@ -1156,14 +1156,27 @@ KP_SMALL bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *ou
   if (rt < s.depth_sd / 2)
     rt = s.depth_sd / 2;
   out->rt_down = (uint8_t)CLAMP(rt, 4, 36);
-  // If you let go faster than you press, release a little sooner too
+  // If you let go faster than you press, release a little sooner too. The
+  // let-go is never asked to wait for more than the Soul default's
+  // (KP_RT_UP_MAX): a bigger one only lets go of the old key later on every
+  // counter-strafe (round 5 bench: +0.6 ms at the median), and the hold guard
+  // (soul_letgo), not the let-go distance, is what keeps a held key from
+  // chattering.
   out->rt_up = out->rt_down;
   if (s.up_speed > s.down_speed)
     out->rt_up = (uint8_t)CLAMP(rt * 3 / 4, 4, 36);
+  if (out->rt_up > KP_RT_UP_MAX)
+    out->rt_up = KP_RT_UP_MAX;
 
-  // Intent Trigger: fire on anything at least half as fast as your usual press,
-  // never below 2 units/ms so a resting finger cannot do it
-  out->it_speed = (uint8_t)CLAMP(s.down_speed / 2, 2, 60);
+  // Intent Trigger: fire on anything at least half as fast as your usual
+  // press, but never ask for a faster press than the Soul default
+  // (KP_IT_SPEED_MAX): "half the average" left the slower half of your
+  // counter-strafe presses missing Intent Trigger, so they fell back to the
+  // firm point (round 5 bench: median switch 1.3 -> 1.9 ms FAST, 1.9 -> 3.9
+  // AVG, 3.2 -> 6.4 SLOPPY over Soul defaults). Never below KP_IT_SPEED_MIN so
+  // a resting finger cannot do it.
+  const int32_t half_speed = CLAMP(s.down_speed / 2, KP_IT_SPEED_MIN, 60);
+  out->it_speed = (uint8_t)(half_speed < KP_IT_SPEED_MAX ? half_speed : KP_IT_SPEED_MAX);
   out->it_point = (uint8_t)CLAMP(s.rest_wobble + 6, 6, 40);
   out->it_lift = out->rt_up;
 
@@ -1173,7 +1186,9 @@ KP_SMALL bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *ou
   const kp_key_t *k = &kp->keys[key];
   const bool noisy = k->intent_fires >= 5 && k->shallow_fires * 5u > k->intent_fires;
   if (noisy) {
-    out->it_speed = (uint8_t)CLAMP(out->it_speed * 3 / 2 + 1, 2, 60);
+    // (from half your usual press, as before round 5: it fired on presses you
+    // did not mean, so the cap above does not apply)
+    out->it_speed = (uint8_t)CLAMP(half_speed * 3 / 2 + 1, 2, 60);
     out->it_point = (uint8_t)CLAMP(out->it_point + 4, 6, 40);
     out->flags |= KP_SUGGEST_INTENT_STRICTER;
   }
@@ -1188,8 +1203,10 @@ KP_SMALL bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *ou
   int32_t top = s.rest_wobble + 1;
   if (out->flags & KP_SUGGEST_ULTRA_OK && top > SOUL_ULTRA_POINT - 1)
     top = SOUL_ULTRA_POINT - 1;
-  if (top >= out->it_point)
-    top = out->it_point - 1;
+  // Kept KP_TOP_GAP clear of the intent point (it only bites at the clamps:
+  // the point is the wobble + 6)
+  if (top > out->it_point - KP_TOP_GAP)
+    top = out->it_point - KP_TOP_GAP;
   out->top_dz = (uint8_t)CLAMP(top, 0, 30);
   // Bottom: only if you press the key all the way down. The last sliver of
   // travel reads as fully down, so the key bouncing on the bottom can never
