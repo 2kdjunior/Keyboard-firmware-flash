@@ -178,7 +178,7 @@ OTG_FS VBUS.
 ## What Soul does on these boards
 
 - **All of Soul's key features:** Rapid Trigger, Intent Trigger, Key Print,
-  Lowest point mode, SOCD / Null Bind, dead zones, Tournament mode, tap dance,
+  Lowest point mode, SOCD / Null Bind, dead zones, tap dance,
   macros, profiles and so on.
 - **Profiles and layers:** 4 profiles × 4 layers (5 on the Q2, Q4 and K6 HE).
 - **Default keymap:** Keychron's own. Windows base and Fn are layers 0 and 1,
