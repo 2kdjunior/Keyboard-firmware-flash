@@ -1,7 +1,7 @@
 {
   "name": "soul-he",
   "productName": "Soul HE",
-  "version": "2.17.2",
+  "version": "2.17.3",
   "description": "Soul HE: checks your Hall effect keyboard, installs the Soul firmware and sets it up",
   "main": "main.js",
   "license": "GPL-3.0-only",
