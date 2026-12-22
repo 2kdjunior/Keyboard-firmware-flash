@@ -120,6 +120,21 @@ uint32_t soul_usb_next(uint32_t taken, uint32_t port, bool host);
 uint32_t soul_image_crc_sw(const uint32_t *words, uint32_t n_words,
                            uint32_t length_word, uint32_t crc_word);
 
+// The start-up test build notes how far a start got; after a hang its time
+// off USB says where (SOUL_DIAG_WDT in soul_vendor_hw.c)
+#define SOUL_STAGE_CLOCKS 1u   // clocks and crystal
+#define SOUL_STAGE_USBCLK 2u   // the USB port's clocks
+#define SOUL_STAGE_SETTINGS 3u // settings (flash)
+#define SOUL_STAGE_SENSORS 4u  // ADC, keys
+#define SOUL_STAGE_USB 5u      // TinyUSB's start (USB core reset)
+#define SOUL_STAGE_LOOP 6u     // the main loop
+#if defined(SOUL_VENDOR_DIAG)
+void soul_diag_stage(uint32_t stage);
+#define SOUL_STAGE(stage) soul_diag_stage(stage)
+#else
+#define SOUL_STAGE(stage) ((void)0)
+#endif
+
 #if defined(SOUL_AT32_VENDOR)
 // Leave for the maker's updater (keep_settings false: also erase Soul's
 // wiring and settings pages, for going back to the stock firmware) or the
@@ -128,6 +143,9 @@ __attribute__((noreturn)) void soul_vendor_leave(uint32_t request,
                                                  bool keep_settings);
 // Soul cannot go on (board_error_handler): back to the maker's updater
 void soul_vendor_error(void);
+// The high-speed USB port's crystal never started, and the board has no other
+// port: back to the maker's updater (USB start-up would wait for it forever)
+void soul_vendor_no_crystal(void);
 // board.c calls these (src/hardware/at32f405xx/soul_vendor_hw.c)
 void soul_vendor_start(void); // first thing in board_init
 void soul_vendor_task(void);  // every board_task

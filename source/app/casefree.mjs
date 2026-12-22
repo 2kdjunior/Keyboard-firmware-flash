@@ -131,19 +131,24 @@ export function checkSoulVendorImage(bytes, vendor) {
 
 // The start-up test (Soul-AT32-ML2-test): what the time the keyboard spent
 // away from update mode says. Soul's test build, before it goes back to the
-// updater by itself, stays off USB for (fw soul_vendor_hw.c SOUL_DIAG_*):
-// 4 s image check failed, 8 s fault, 12 s stopped itself, 16 s 3 failed
-// starts, 20 s after a watchdog reset (plus the 6.5 s hang before it). The
-// updater's own restart adds about 0.5-2 s. awayMs: from the updater going
-// to it coming back; soulSeen: Soul reached the PC in between.
+// updater by itself, stays off USB for a set time (fw soul_vendor_hw.c
+// SOUL_DIAG_*): 4 s image check failed, 8 s fault, 12 s stopped itself, 16 s
+// 3 failed starts, 22 s no crystal (after looking for 1 s), 20 s + 5 s per
+// stage reached after a watchdog reset (and the hang before it), 45 / 53 s
+// running but no PC in 20 s. On a MAD Light 60 HE (2026-12-22) the hang and
+// the restarts add 9.0 s. awayMs: from the updater going to it coming back;
+// soulSeen: Soul reached the PC in between.
+const HUNG = ["at the very start", "starting its clocks", "starting the USB clocks", "loading its settings", "starting the key sensors", "starting USB", "in its main loop"];
 export const ML2_TEST_REASONS = [
   [0, 3000, "refused", "MadLions' updater did not start Soul at all: it came straight back to update mode."],
   [3000, 7000, "image", "Soul started, but its image check failed (the firmware on the chip is not what was sent), so it went back to update mode."],
   [7000, 11000, "fault", "Soul started and crashed (a fault), so it went back to update mode."],
   [11000, 15000, "stop", "Soul started and stopped itself (start-up error), so it went back to update mode."],
   [15000, 19500, "failed", "Soul started several times without reaching the PC, so it went back to update mode."],
-  [19500, 24000, "unclear", "It came back to update mode after a time that matches none of the test's reasons."],
-  [24000, 34000, "hang", "Soul started but hung (the watchdog reset it after 6.5 s), so it went back to update mode."],
+  [22500, 26500, "crystal", "Soul started, but the keyboard's crystal (its USB clock) never did, so it went back to update mode."],
+  ...HUNG.map((where, i) => [26500 + 5000 * i, 31500 + 5000 * i, `hang-${i}`, `Soul started but froze ${where}, so its watchdog sent it back to update mode.`]),
+  [64000, 70500, "no-bus", "Soul is running, but the PC never saw it on USB, so it went back to update mode."],
+  [70500, 80000, "no-setup", "Soul is running and the PC saw it, but USB was never set up, so it went back to update mode."],
 ];
 export function ml2StartVerdict({ awayMs, soulSeen = false, back = "updater" }) {
   if (back === "soul") return { code: "ok", text: "Soul started and reached the PC." };

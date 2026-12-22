@@ -24,6 +24,9 @@
 #include "hardware/hardware.h"
 
 #include "at32f402_405.h"
+#if defined(SOUL_AT32_UNIVERSAL)
+#include "soul_at32.h"
+#endif
 #include "soul_vendor.h"
 #include "tusb.h"
 
@@ -290,7 +293,14 @@ static void soul_quiesce(void);
 #define SOUL_DIAG_FAULT 8u   // a fault (hard fault, bus fault, ...)
 #define SOUL_DIAG_STOP 12u   // Soul stopped itself (main returned, board error)
 #define SOUL_DIAG_FAILED 16u // 3 starts in a row never reached the PC
-#define SOUL_DIAG_WDT 20u    // the watchdog reset the last start (a hang)
+#define SOUL_DIAG_CRYSTAL 22u // the crystal never started
+#define SOUL_DIAG_WDT 20u    // the watchdog reset the last start (a hang),
+#define SOUL_DIAG_NOBUS 45u  // running, but the PC never talked to it (+ 20 s)
+#define SOUL_DIAG_NOSETUP 53u // the PC did, but never set it up (+ 20 s)
+#define SOUL_DIAG_STAGE 5u   // plus this for each SOUL_STAGE_* it had reached
+
+static uint32_t soul_diag_hung_at; // where the last start stopped
+#define SOUL_DIAG_STAGE_MAGIC 0x53544700u // "STG"
 
 static void soul_diag_wait(uint32_t seconds) {
   // A clock this code knows: the chip's own 8 MHz HICK, whatever ran
@@ -350,6 +360,26 @@ void soul_vendor_leave(uint32_t request, bool keep_settings) {
       soul_wdt_feed();
   }
   soul_leave_now(request, keep_settings);
+}
+
+#if defined(SOUL_VENDOR_DIAG)
+void soul_diag_stage(uint32_t stage) {
+  // (Next to the failed-start counters. Without those registers: stage 0)
+  if (soul_bpr_ok)
+    ertc_bpr_data_write(ERTC_DT16, SOUL_DIAG_STAGE_MAGIC | stage);
+}
+
+static void soul_diag_stage_load(void) {
+  const uint32_t w = soul_bpr_ok ? ertc_bpr_data_read(ERTC_DT16) : 0;
+  soul_diag_hung_at =
+      (w & 0xFFFFFF00u) == SOUL_DIAG_STAGE_MAGIC ? (w & 0xFFu) : 0;
+  soul_diag_stage(0);
+}
+#endif
+
+void soul_vendor_no_crystal(void) {
+  SOUL_DIAG(SOUL_DIAG_CRYSTAL);
+  soul_leave_now(SOUL_REQUEST_UPDATER, true);
 }
 
 void soul_vendor_error(void) {
@@ -506,6 +536,9 @@ void soul_vendor_start(void) {
   crm_flag_clear(CRM_ALL_RESET_FLAG);
 
   soul_rescue_load(&soul_rescue);
+#if defined(SOUL_VENDOR_DIAG)
+  soul_diag_stage_load();
+#endif
   const soul_rescue_action_t action =
       soul_rescue_boot_usb(&soul_rescue, power_on, wdt, SOUL_RESCUE_MAX_FAILED,
                            &soul_usb_taken);
@@ -521,7 +554,8 @@ void soul_vendor_start(void) {
 #endif
   if (action == SOUL_RESCUE_UPDATER) {
     // (A plain request for the updater, from Soul itself, is no failure)
-    SOUL_DIAG(wdt ? SOUL_DIAG_WDT : SOUL_DIAG_FAILED);
+    SOUL_DIAG(wdt ? SOUL_DIAG_WDT + SOUL_DIAG_STAGE * soul_diag_hung_at
+                  : SOUL_DIAG_FAILED);
     soul_leave_now(SOUL_REQUEST_UPDATER, true);
   }
 
@@ -557,6 +591,23 @@ static void soul_nuphy_task(void) {
 }
 #endif
 
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_MADLIONS_V2 && defined(SOUL_AT32_UNIVERSAL)
+// Not set up yet (no wiring block, so USB has never been seen to work on this
+// board) and no PC within 20 s: back to the updater. The watchdog can't catch
+// a Soul that runs with a dead USB port, and with one fixed port nothing else
+// could reach it with the case shut. Once the key finder has been through,
+// there is no limit (a PC that is off or slow to start is no failure).
+#define SOUL_ML2_USB_TIMEOUT_MS 20000u
+
+static void soul_ml2_usb_task(void) {
+  if (soul_rescue_done || timer_read() < SOUL_ML2_USB_TIMEOUT_MS ||
+      sa_block_written())
+    return;
+  SOUL_DIAG(tud_connected() ? SOUL_DIAG_NOSETUP : SOUL_DIAG_NOBUS);
+  soul_leave_now(SOUL_REQUEST_UPDATER, true);
+}
+#endif
+
 void soul_vendor_task(void) {
   soul_wdt_feed();
   if (!soul_rescue_done && tud_mounted()) {
@@ -564,6 +615,9 @@ void soul_vendor_task(void) {
     soul_rescue_mounted(&soul_rescue);
     soul_rescue_store(&soul_rescue);
   }
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_MADLIONS_V2 && defined(SOUL_AT32_UNIVERSAL)
+  soul_ml2_usb_task();
+#endif
 #if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
   soul_nuphy_task();
 #endif
