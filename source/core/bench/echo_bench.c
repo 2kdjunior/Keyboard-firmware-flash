@@ -71,7 +71,7 @@ typedef struct {
   int src;              /* echo: the stroke it follows */
   /* results */
   int fired; double fire_t; double cross_t;
-  int extra;
+  int extra, refired;
 } stroke_t;
 
 static stroke_t *S;
@@ -222,7 +222,36 @@ static bool is_pair(int a, int b) {
 static bool shadow_exempt(uint8_t a, uint8_t b) { return (is_move(a) && is_move(b)) || is_pair(a, b); }
 static bool echo_exempt(uint8_t a, uint8_t b) { return is_pair(a, b); }
 
-typedef struct { long n, fired, extra; double dsum; double *d; long dn, dcap; } stat_t;
+typedef struct { long n, fired, extra, planned, lost, first_hits, lost_after_hit; double dsum; double *d; long dn, dcap; } stat_t;
+// press_pos reaches the top of the intentional lift halfway through
+// the hold. Credit one edge on each side, even if the first is absent.
+static void score_edge(stroke_t *s, double t) {
+  const double hold_start = s->t0 + s->Td;
+  if (s->lift > 0 && t >= hold_start + s->hold / 2) {
+    if (!s->refired && t < hold_start + s->hold)
+      s->refired = 1;
+    else
+      s->extra++;
+  } else if (!s->fired) {
+    s->fired = 1;
+    s->fire_t = t;
+  } else {
+    s->extra++;
+  }
+}
+
+static void score_repress(stat_t *x, const stroke_t *s) {
+  x->extra += s->extra;
+  if (s->lift <= 0)
+    return;
+  x->planned++;
+  x->lost += !s->refired;
+  if (s->fired) {
+    x->first_hits++;
+    x->lost_after_hit += !s->refired;
+  }
+}
+
 static stat_t ST[T_N];
 static void stat_delay(stat_t *s, double v) {
   if (s->dn == s->dcap) { s->dcap = s->dcap ? s->dcap * 2 : 1024; s->d = realloc(s->d, sizeof(double) * (size_t)s->dcap); }
@@ -287,9 +316,7 @@ static void run_seed(int seed, int actions) {
         }
         if (own >= 0) {
           stroke_t *c = &S[own];
-          if (!c->fired) { c->fired = 1; c->fire_t = t; }
-          else if (c->lift > 0 && c->fired == 1) c->fired = 2; /* its re-press */
-          else c->extra++;
+          score_edge(c, t);
           if (TRACE && c->type == T_ECHO)
             printf("echo-fire %s from %s: %s since-src %.1f ms raw %u src-pos %.0f echo-min %u shadowed %d\n", KN[k], KN[S[c->src].key],
                    st[k].by_intent ? "early" : "firm", t - S[c->src].t0, raw, press_pos(&S[c->src], t), st[k].echo_min,
@@ -312,7 +339,6 @@ static void run_seed(int seed, int actions) {
     x->n++;
     if (s->fired) {
       x->fired++;
-      if (s->lift > 0 && s->fired < 2) x->extra--; /* its re-press was lost */
       if (s->type == T_PRESS || s->type == T_SOFT) {
         /* delay from the true travel reaching 0.1 mm (6 units) */
         double tc = s->t0;
@@ -320,7 +346,7 @@ static void run_seed(int seed, int actions) {
         stat_delay(x, s->fire_t - tc);
       }
     }
-    x->extra += s->extra;
+    score_repress(x, s);
   }
 }
 
@@ -351,7 +377,11 @@ int main(void) {
              x->dn ? x->d[x->dn / 2] : 0, x->dn ? x->d[(long)(x->dn * 0.95)] : 0,
              x->dn ? x->d[x->dn - 1] : 0);
     }
-    printf("  extra %ld\n", x->extra);
+    printf("  extra %ld", x->extra);
+    if (x->planned)
+      printf("  re-press missed %ld/%ld (after first hit %ld/%ld)",
+             x->lost, x->planned, x->lost_after_hit, x->first_hits);
+    putchar('\n');
   }
   printf("  caught %u passed %u retries %u\n", echo.caught, echo.passed, echo.retries);
   return 0;

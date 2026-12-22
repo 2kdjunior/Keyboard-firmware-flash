@@ -120,3 +120,24 @@ them (0xB8 out[12] = 0) it never acts.
 - That Abel's misclicks are neighbour-finger echoes (the event log can tell).
 - The 64-unit echo depth and the 30 ms lag on real fingers.
 - RAM on the AT32 updater builds (see "Which builds have it" in the PR).
+
+## Host benchmark correction
+
+Run `make -C source/core bench` from the repository root. The scoring test
+runs before both simulations. Earlier versions subtracted missing re-presses
+from extras. That concealed simultaneous errors and could yield negative counts.
+
+For generated lifts, the first edge before the middle of the hold counts
+toward initial press success. The first edge from the middle (maximum lift)
+up to but excluding the end of the hold counts toward re-press success.
+Additional or late edges are extras. Report all planned re-presses and the
+subset whose initial press succeeded. This is a timing convention. Stroke
+ownership still uses the simulator's heuristic and can be ambiguous.
+
+Four seeds, 3,000 actions each, same generator as a7b5148. For the press
+category, Echo off/on previously showed −925/−1,037 extras. The corrected
+counts are 45/26 extras and 962/1,061 missed re-presses out of 2,280 planned
+per arm. Among successful initial presses the misses are 961/2,270 and
+1,060/2,276. The two arms differ in state and event attribution. This is
+a regression signal for replay, not evidence of a hardware effect or cause.
+No firmware code changed.
