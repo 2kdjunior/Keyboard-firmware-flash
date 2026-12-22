@@ -67,6 +67,7 @@ import { NUVOTON_ROWS } from "./routes_nuvoton.mjs";
 import { stockcfgFor, STOCKCFG_TEXT } from "./routes_stockcfg.mjs";
 import { MCHOSE_ROWS } from "./routes_mchose.mjs";
 import { NATIONS_ROWS, MCHOSE_N32H_NOTE } from "./routes_nations.mjs";
+import { SS_ROWS, CORSAIR_ROWS, LOGITECH_ROWS } from "./routes_mainstream.mjs";
 
 export const MADLIONS_VID = 0x373b;
 export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
@@ -334,28 +335,16 @@ export const OTHER_BOARDS = [
   // Dareu (round 3 armids): ARM program in its updater files, part not known
   { vid: 0x260d, pids: [0x0117, 0x0119, 0x0123, 0x0127, 0x0198, 0x0199, 0x0214, 0x0229], name: "Dareu EK60 HE / COOL 60 (TK599)", chip: "ARM Cortex-M, model not known", status: "research", note: "Needs a closer look: its updater files hold an ARM program, but which chip it is has not been worked out. One look at its stock firmware file in Check a firmware file may tell." },
   // Big brands (research of 2026-12-16, docs/research/any-keyboard/big-brands.md)
-  // SteelSeries: GG ships plain firmware images; update mode = normal PID + 1 (steelseriesgg-rs)
-  // [normal PID, update-mode PID or null where the source doesn't give it]
-  ...[[0x1628, 0x1629, "Apex Pro TKL (2023)"], [0x1642, 0x1643, "Apex Pro TKL (Gen 3)"], [0x1660, 0x1661, "Apex Pro TKL (Gen 3)"], [0x1662, 0x1663, "Apex Pro TKL (Gen 3)"]]
-    .flatMap(([pid, boot, name]) => [false, true].filter((up) => !up || boot).map((up) => ({ vid: 0x1038, pids: [up ? boot : pid], updater: up || undefined, name: `SteelSeries ${name}${up ? " in update mode" : ""}`, chip: "ST STM32 (probably STM32L4 class, not confirmed)", status: "research",
-      note: "Needs a closer look: maybe through SteelSeries GG's own updater, with no case opening. One chip reads the keys (no second chip), GG ships its firmware unencrypted, and SteelSeries' update protocol checks files with a simple checksum (CRC32), not a signature (open fwupd tool). But how this keyboard's own update mode takes a file has never been recorded, so whether it takes one SteelSeries didn't make is not known. Soul also needs a port to this chip first." }))),
-  ...[[0x1610, null, "Apex Pro"], [0x1640, 0x1641, "Apex Pro (2024)"]]
-    .flatMap(([pid, boot, name]) => [false, true].filter((up) => !up || boot).map((up) => ({ vid: 0x1038, pids: [up ? boot : pid], updater: up || undefined, name: `SteelSeries ${name}${up ? " in update mode" : ""}`, chip: "two ST STM32F103 chips", status: "research",
-      note: "Two older ST chips. SteelSeries GG ships their firmware unencrypted, so its updater might be a way in, but that is not tried, and Soul would need a port to this chip first." }))),
-  ...[[0x161e, null, "Apex Pro Mini"], [0x1648, 0x1649, "Apex Pro Mini (2024)"]]
-    .flatMap(([pid, boot, name]) => [false, true].filter((up) => !up || boot).map((up) => ({ vid: 0x1038, pids: [up ? boot : pid], updater: up || undefined, name: `SteelSeries ${name}${up ? " in update mode" : ""}`, chip: "ST STM32L412RB", status: "no",
-      note: "Not possible without losing the stock firmware: the chip is read-protected, so the only way in is a debug probe that erases it, and SteelSeries GG can't put the stock firmware back afterwards." }))),
-  { vid: 0x1038, pids: [0x1630, 0x1632, 0x1644, 0x1646], name: "SteelSeries Apex Pro TKL Wireless", chip: "radio chip + ST STM32 (not confirmed)", status: "no", note: "A wireless board with a radio chip and a separate key-reading chip. Not known enough, and Soul doesn't run on radio chips." },
+  // SteelSeries (round 5, app/routes_mainstream.mjs): chips, update-mode IDs, what is owed
+  ...SS_ROWS,
   // Razer: NEVER send the bootloader read command 0x10/0x83 (see FORBIDDEN_COMMANDS below)
   ...[[[0x02a6, 0x02cf], "Huntsman V3 Pro"], [[0x02a7], "Huntsman V3 Pro TKL"], [[0x02b0], "Huntsman V3 Pro Mini"]]
     .map(([pids, name]) => ({ vid: 0x1532, pids, name: `Razer ${name}`, chip: "NXP LPC5528 + an encrypted key-reading chip", status: "no", note: RAZER_NOTE })),
   { vid: 0x1532, pids: [0x110e], updater: true, name: "Razer keyboard in update mode", chip: "NXP LPC55", status: "no", note: RAZER_NOTE },
   { vid: 0x1532, pids: [0x0266, 0x0282, 0x02e4, 0x02ea], name: "Razer Huntsman analog / HE Magnetic (V2 Analog, Mini Analog, V3 HE Magnetic)", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("Razer") + " This program never sends Razer keyboards anything." },
-  // Corsair (round 2 other-brands.md I): plain update images, signing not known
-  { vid: 0x1b1c, pids: [0x1bc0], name: "Corsair K70 MAX", chip: "NXP LPC55 (likely, by its update file)", status: "research", note: "Needs a closer look: most likely an NXP LPC55 chip (its update file is not encrypted). Whether Corsair's updater checks a signature is not known, and Soul has no port for this chip yet. Its own software keeps working as before." },
-  { vid: 0x1b1c, pids: [0x2b14], name: "Corsair K70 PRO TKL", chip: "ARM Cortex-M, model not known", status: "research", note: "Needs a closer look: an ARM chip (model not known yet) with plain (not encrypted) update files. How Corsair's updater checks a file is not known. Its own software keeps working as before." },
-  { vid: 0x1b1c, pids: [0x2b0e], name: "Corsair VANGUARD PRO 96", chip: "ARM Cortex-M with a lot of RAM, model not known", status: "research", note: "Needs a closer look: an ARM chip (model not known yet) with plain (not encrypted) update files. How Corsair's updater checks a file is not known. Its own software keeps working as before." },
-  { vid: 0x046d, pids: [0xc35b, 0xc363], name: "Logitech G PRO X TKL RAPID / G515 RAPID TKL", chip: "Nordic nRF52833 + a Hall chip under each key", status: "no", note: "Locked: Logitech's updater only takes files signed by Logitech, its update files are encrypted, and a Nordic radio chip runs it, which Soul doesn't run on. Its own software keeps working as before." },
+  // Corsair and Logitech (round 5, app/routes_mainstream.mjs)
+  ...CORSAIR_ROWS,
+  ...LOGITECH_ROWS,
   { vid: 0x342d, pids: Array.from({ length: 0xe3f4 - 0xe3d7 + 1 }, (_, i) => 0xe3d7 + i), name: "Glorious GMMK 3 HE / Pro HE", chip: "YiChip YC3121-L (+ Nordic radio)", status: "no", note: YICHIP_NOTE },
   { vid: 0x3794, pids: Array.from({ length: 0xb33b - 0xb300 + 1 }, (_, i) => 0xb300 + i), name: "Glorious GMMK 3 HE / Pro HE", chip: "YiChip YC3121-L (+ Nordic radio)", status: "no", note: YICHIP_NOTE },
   { vid: 0x0b05, pids: [0x1b7e], name: "ASUS ROG Falchion Ace HFX", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("ASUS") },
@@ -364,6 +353,9 @@ export const OTHER_BOARDS = [
   { vid: 0x0b05, pids: [0x1c2f, 0x1c31], name: "ASUS ROG Falcata", chip: "Nordic nRF54H class (likely)", status: "no", note: NORDIC_NOTE },
   { vid: 0x0b05, pids: [0x1c30], updater: true, name: "ASUS ROG Falcata in update mode", chip: "Nordic nRF54H class (likely)", status: "no", note: NORDIC_NOTE },
   { vid: 0x03f0, pids: [0x0cc2], name: "HyperX Origins 2 65", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("HyperX") },
+  // Akko TAC75 HE (BY revision): a Bytech board on Akko's own 38EE:0016 (round 5; HallJoy AKKO_TAC75_HE_BY,
+  // the MonsGeek/Akko driver lists 38EE:0016 for Akko). Without this row the 38EE catch-all called it RongYuan.
+  { vid: 0x38ee, pids: [0x0016], name: "Akko TAC75 HE (BY revision, Bytech board)", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE },
   // Others
   { vid: 0x1a81, pids: [0x207e, 0x2083, 0x2075, 0x2082], name: "ATK68 / ATK68 L / ATK75 (first version)", chip: "two chips (ATK GTECH controller)", status: "no", note: ATK_OTHER_NOTE },
   // NuPhy (USB vendor ID 19F5). The same vendor ID is on some DrunkDeer and

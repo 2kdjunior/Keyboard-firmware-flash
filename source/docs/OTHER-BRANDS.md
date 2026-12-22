@@ -225,3 +225,8 @@ New chip ports, all research and none offered: Soul CH32V (WCH CH32V30x, `CH32V.
 HPM5300, `HPM.md`), Soul M480 (Nuvoton M484, `NUVOTON.md`). New beta installs with the case shut: Wooting 60HE+
 (`WOOTING.md`) and Soul features on the AULA MINI 60 HE PRO V1.53 (`SONIX.md`). What changed in the list and
 why: `CHANGES-2.16.md`.
+
+Round 5: the big-brand boards (SteelSeries, Corsair, Logitech, Razer, ASUS, HyperX, Cooler Master, Endgame Gear,
+Glorious, Cherry, Turtle Beach, Roccat, Lemokey, Ducky, Varmilo, Leopold, Akko BY) are checked again in
+`MAINSTREAM.md`: none has a chip Soul builds for plus a way in that can be undone, so none is offered. It corrects
+some rows above (SteelSeries update-mode IDs and chips, the Akko TAC75 HE BY on 38EE:0016 is a Bytech board).
