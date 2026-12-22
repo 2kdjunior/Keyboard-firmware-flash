@@ -67,6 +67,7 @@ import { NUVOTON_ROWS } from "./routes_nuvoton.mjs";
 import { stockcfgFor, STOCKCFG_TEXT } from "./routes_stockcfg.mjs";
 import { MCHOSE_ROWS } from "./routes_mchose.mjs";
 import { NATIONS_ROWS, MCHOSE_N32H_NOTE } from "./routes_nations.mjs";
+import { SMALLBRANDS_ROWS, DD_ENC_NOTE, DD_BOOT_NOTE, DD_LPC55_NOTE, DD_GEN2_NOTE, SPARKLINK_OLDHEAD_NOTE } from "./routes_smallbrands.mjs";
 
 export const MADLIONS_VID = 0x373b;
 export const SOUL_USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
@@ -192,10 +193,8 @@ const NOT_KNOWN_NOTE = (maker) => `Not known: ${maker} doesn't say which chip it
 const WOOT_60HEP_NOTE = "No case opening (beta): Soul goes on through Wooting's own bootloader, which is never written, so Fn + Backspace held at plug-in always gets back to Wooting's update mode. The stock firmware cannot be copied off a Wooting; the way back is Wootility's own update. The Wooting card has the steps. This route was used on a real 60HE+ to write a changed stock image and put stock back (wooting-spoof); Soul has not yet run on one.";
 const WOOT_80HE_NOTE = "No case opening (beta): Soul goes on through Wooting's own bootloader, which is never written, so Pause + Right arrow held at plug-in always gets back to Wooting's update mode. The stock firmware cannot be copied off a Wooting; the way back is Wootility's own update. The Wooting card has the steps. Open firmware (openwoot) runs this way on real 80HEs; Soul has not yet run on one.";
 const NUPHY_NOTE = "Beta, no case opening: Soul goes on through NuPhy's own update mode (19F5:6F10), the way the open-air75he project installs its firmware. NuPhy's update mode sits in a part of the chip this program never writes, so NuPhy's own updater (nuphy.io) with the stock firmware file always puts the stock firmware back; every stock file is archived at github.com/LOVECHEN/nuphy-firmware. Use the NuPhy Air75 HE box below. The wiring comes from a fixed board profile (two SPI converters), not the key finder. Not yet run on a real Air75 HE.";
-const DD_ENC_NOTE = "Not possible: DrunkDeer's updates for these models are encrypted (AES) and go on with RongYuan's update tool, so neither the chip nor a way in is known.";
 const SPARKLINK_NOTE = "Needs a closer look: a SparkLink (XSYD) board. SparkLink makes boards on ARM chips, on RISC-V chips (its XS117 is an HPMicro chip) and on several chips at once. Which one this is is not known yet: one look at its stock firmware file would tell.";
 const SPARKLINK_XS117_BETA_NOTE = "No case opening (beta): Soul HPM goes on through SparkLink's own loader, which is never written, in the SparkLink box on this page. The maker's stock file for this board is kept first (the loader can't send the firmware back); the stock firmware's own update step also leaves a backup copy in the loader, which brings stock back by itself if Soul does not start. Built and checked in the emulator and host tests; not yet run on a real keyboard.";
-const SPARKLINK_XS117_OLDHEAD_NOTE = "Research: a SparkLink XS117 board, which is an HPMicro HPM5300 chip (RISC-V). Soul's SparkLink route is built for the AE64 Pro / SU75 Pro file format; this board's stock files use an older SparkLink head, so its loader must be checked first (one USB recording of the maker's update is enough). Not offered yet.";
 const SPARKLINK_ARM_NOTE = "Needs a closer look: an ARM chip (model not known yet) on a SparkLink board. One look at its stock firmware file would name the chip.";
 const MCHOSE_ARM_NOTE = "Needs a closer look: most likely a Nations N32 chip (ARM), like the Luminkey Magger60 HE. Soul has no port for Nations chips yet. MCHOSE's updater checks no signature and its stock files are public, so a way with the case shut may come once a port exists.";
 const MCHOSE_RISCV_NOTE = "A WCH RISC-V chip (by MCHOSE's own update file), with MCHOSE's bootloader at the start of the chip. " + CH32V_ROUTE;
@@ -295,8 +294,8 @@ export const OTHER_BOARDS = [
   { vid: 0x1ca6, pids: [0x5a01], name: "Weikav EG75 HE (SparkLink board)", chip: "not known (SparkLink board)", status: "research", note: SPARKLINK_NOTE },
   { vid: 0x1ca6, pids: [0x5e01], name: "EWEADN magnetic keyboard (SparkLink board)", chip: "not known (SparkLink board)", status: "research", note: SPARKLINK_NOTE },
   { vid: 0x1ca6, pids: [0x1a08, 0x1a0f, 0x1a10, 0x1a11], name: "IPI Flash75 Pro (\"Gemini\" three-chip board)", chip: "several chips (SparkLink XS125 board)", status: "no", note: "Not possible for now: this board splits the work over several chips, and Soul runs on one chip." },
-  { vid: 0x36a7, pids: [0xf887], name: "WLMOUSE Ying75 (SparkLink XS117 board)", chip: "HPMicro HPM5300 family (RISC-V, SparkLink \"XS117\")", status: "research", note: SPARKLINK_XS117_OLDHEAD_NOTE },
-  { vid: 0x1ca3, pids: [0x0701], name: "Chilkey Slice75 HE (SparkLink XS117 board)", chip: "HPMicro HPM5300 family (RISC-V, SparkLink \"XS117\")", status: "research", note: SPARKLINK_XS117_OLDHEAD_NOTE },
+  { vid: 0x36a7, pids: [0xf887], name: "WLMOUSE Ying75 (SparkLink XS117 board)", chip: "HPMicro HPM5300 family (RISC-V, SparkLink \"XS117\")", status: "research", note: SPARKLINK_OLDHEAD_NOTE },
+  { vid: 0x1ca3, pids: [0x0701], name: "Chilkey Slice75 HE (SparkLink XS117 board)", chip: "HPMicro HPM5300 family (RISC-V, SparkLink \"XS117\")", status: "research", note: SPARKLINK_OLDHEAD_NOTE },
   { vid: 0x1c4f, pids: [0xee88], updater: true, name: "SparkLink keyboard in update mode (AULA WIN HE PRO, IROK, ...)", chip: "not known (SparkLink board)", status: "research", note: "The update mode of SparkLink (XSYD) boards. This program doesn't write in this mode; the maker's own updater finishes the update from here." },
   // HPMicro chip in its own ROM recovery mode (app/hpmisp.mjs, research only, not offered)
   { vid: 0x34b7, pids: [0x0005], updater: true, name: "HPMicro chip in its built-in recovery mode (MelGeek and others)", chip: "HPMicro HPM5300 family", status: "research", note: "The recovery mode built into HPMicro chips, started with a pin held at plug-in. Soul HPM has a writer for it, for research only: it is not offered on screen yet, and it would read the whole chip twice and refuse a locked chip before writing anything." },
@@ -316,11 +315,13 @@ export const OTHER_BOARDS = [
   // Round 4: Soul N32H HE through Luminkey's own update mode (beta, the Luminkey box: app/nationsui.mjs)
   ...NATIONS_ROWS.map((r) => ({ ...r, nations: true })),
   // DrunkDeer (deerios/DrunkDeerFirmware updaters, read statically)
-  { vid: 0x352d, pids: [0x2382, 0x2383, 0x2384, 0x2386, 0x2391], name: "DrunkDeer A75 / A75 Pro / G60 / G65 / G75", chip: "not known (RongYuan RY72xx class, encrypted updates)", status: "no", note: DD_ENC_NOTE },
-  { vid: 0x352d, pids: [0x1101], updater: true, name: "DrunkDeer keyboard in update mode", chip: "not known (RongYuan RY72xx class, encrypted updates)", status: "no", note: DD_ENC_NOTE },
-  { vid: 0x352d, pids: [0x2387], name: "DrunkDeer A75 Ultra / A75 Master", chip: "NXP LPC55 (LPC55S2x class)", status: "later", note: "Later: needs a new port. An NXP LPC55 chip. DrunkDeer's updater for it ships NXP's standard tool (blhost) and DrunkDeer's own start-up program (DualBankBoot), and its files are plain (not encrypted), so the stock firmware can always go back the same way. How the keyboard gets to the chip's built-in update mode without opening the case is not confirmed yet." },
+  { vid: 0x352d, pids: [0x2382, 0x2383, 0x2384, 0x2386, 0x2391], name: "DrunkDeer A75 / A75 Pro / G60 / G65 / G75", chip: "RongYuan RY7203 (ARM Cortex-M0 class, maker not known; encrypted updates)", status: "no", note: DD_ENC_NOTE },
+  { vid: 0x352d, pids: [0x1101], updater: true, name: "DrunkDeer keyboard in update mode", chip: "RongYuan RY7203 (ARM Cortex-M0 class, maker not known; encrypted updates)", status: "no", note: DD_BOOT_NOTE },
+  { vid: 0x352d, pids: [0x2387], name: "DrunkDeer A75 Ultra / A75 Master", chip: "NXP LPC55 (LPC55S2x class)", status: "later", note: DD_LPC55_NOTE },
   { vid: 0x1fc9, pids: [0x0021], updater: true, name: "NXP chip in its built-in update mode (DrunkDeer A75 Ultra and others)", chip: "NXP LPC55", status: "later", note: "The update mode built into NXP LPC55 chips. Soul has no port for this chip yet, so this program doesn't write in this mode." },
-  { vid: 0x19f5, pids: [0xfb3e, 0xfb5e, 0xfb5c, 0xfb63, 0xfb50, 0xfb42, 0xfb7b], name: "DrunkDeer keyboard (on NuPhy's USB vendor ID)", chip: "not known", status: "research", note: "A newer DrunkDeer board on the same USB vendor ID as NuPhy; which chip is inside is not known yet." },
+  { vid: 0x19f5, pids: [0xfb3e, 0xfb5e, 0xfb5c, 0xfb63, 0xfb50, 0xfb42, 0xfb7b], name: "DrunkDeer keyboard (on NuPhy's USB vendor ID)", chip: "not known", status: "research", note: DD_GEN2_NOTE },
+  // Round 5 (smallbrands): newer DrunkDeer IDs and Pulsar (app/routes_smallbrands.mjs)
+  ...SMALLBRANDS_ROWS,
   { vid: 0x352d, pids: null, name: "DrunkDeer keyboard (not a model this program knows)", chip: "not known", status: "research", note: "Press Save keyboard info: the file has what is needed to look into it." },
   // MadLions boards on GigaDevice's USB vendor ID (updater exe holds a plain Cortex-M image)
   { vid: 0x28e9, pids: [0x31fd], name: "MADLIONS Titan68 Turbo", chip: "ARM Cortex-M, maker not known (GigaDevice's USB ID, so maybe a GD32)", status: "research", note: "Its updater holds a plain (not encrypted) program, but which chip it is and how the updater talks to it are not known yet. Its updater file can go in Check a firmware file." },
