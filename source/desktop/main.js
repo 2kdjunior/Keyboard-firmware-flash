@@ -1,6 +1,6 @@
 // Soul HE desktop program: the Soul 68 HE app in its own window, with USB
 // (WebHID) access to keyboards, the bundled firmware, and a stock backup.
-const { app, BrowserWindow, protocol, net, ipcMain, session, shell, dialog } = require("electron");
+const { app, BrowserWindow, protocol, net, ipcMain, session, shell, dialog, Tray, Menu } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
@@ -8,6 +8,11 @@ const { openCatcher } = require("./catcher");
 const { registerWatcherIpc } = require("./watcher");
 const { registerUpdWatchIpc } = require("./updwatch");
 const { registerPcScanIpc } = require("./pcscan");
+const { createBackground } = require("./tray");
+
+// One copy at a time (2.23): a second copy would fight the first for the
+// keyboard. Opening it again shows the copy that runs (perhaps in the tray).
+if (!app.requestSingleInstanceLock()) app.exit(0);
 
 const WEB = path.join(__dirname, "web");
 const ORIGIN = "app://soul";
@@ -57,9 +62,17 @@ function createWindow() {
     width: 1180, height: 900, minWidth: 900, minHeight: 640,
     backgroundColor: "#0f1115", title: "Soul HE", autoHideMenuBar: true,
     icon: path.join(__dirname, "web", "icon.png"),
-    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
+    // started by Windows sign-in (--hidden): in the tray, no window
+    show: !bg.hidden,
+    // hidden in the tray, the page still switches profiles on time
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, backgroundThrottling: false },
   });
   win.loadURL(`${ORIGIN}/index.html`);
+  // Closing hides to the tray while Switch by game is on (tray.js)
+  win.on("close", (e) => bg.onClose(e, win));
+  win.on("session-end", () => { bg.quitting = true; });   // Windows signing out or shutting down
+  win.on("show", () => bg.update());
+  win.on("hide", () => bg.update());
   // Links to the web open in the normal browser
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(ORIGIN)) e.preventDefault(); });
@@ -91,13 +104,26 @@ app.whenReady().then(() => {
     callback(pick ? pick.deviceId : "");
   });
   createWindow();
+  bg.update();
 });
 app.on("window-all-closed", () => app.quit());
+app.on("before-quit", () => { bg.quitting = true; });
+app.on("second-instance", () => bg.show());
 
 // Game watcher (off until the page turns it on): the name of the program in
-// front, so the page can switch profile and Tournament mode per game
-const gameWatcher = registerWatcherIpc(ipcMain, () => mainWin);
+// front, so the page can switch profile and Tournament mode per game. The
+// tray icon follows it (on: closing the window keeps it running).
+const gameWatcher = registerWatcherIpc(ipcMain, () => mainWin, { onChange: () => bg.update() });
 app.on("will-quit", () => gameWatcher.stop());
+const bg = createBackground({
+  app, Tray, Menu, icon: path.join(__dirname, "web", "icon.png"),
+  getWin: () => mainWin, isWatching: () => gameWatcher.on,
+  sendToPage: (ch, v) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send(ch, v); },
+});
+// "Start with Windows (in the tray)", off until the page's checkbox (null reads it)
+ipcMain.handle("start-with-windows", (e, on) => bg.startWithWindows(on === true || on === false ? on : null));
+// The tray's Switch by game could not turn on (no keyboard yet): show why
+ipcMain.handle("show-window", () => bg.show());
 // Windows check (2.10): reads Windows settings that cost taps or time; a fix
 // runs only when the page's Fix button is pressed, and has an Undo
 require("./wincheck").registerWinCheckIpc(ipcMain);

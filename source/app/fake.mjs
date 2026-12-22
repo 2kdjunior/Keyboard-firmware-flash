@@ -12,6 +12,8 @@ import { fake210 } from "./fake210.mjs";
 // opts.at32: { numKeys, keymap, pairs, extra(out) } -> a pretend keyboard
 // running Soul AT32 (INFO byte 20 = 2; commands it does not know go to extra)
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
+// opts.options: its saved libhmk options (16 bits; .options() reads them back,
+// the Windows key lock is bit 4)
 // opts.serial: the chip ID it answers GET_SERIAL with (24 hex digits; null =
 // refuses the command, as firmware without it would)
 // opts.ghost: ADC carry-over, 0..1 (Ghost Check, ghostcheck.mjs): this share
@@ -587,6 +589,8 @@ export function fakeKeyboard(opts = {}) {
     st.act[st.profile] = st.act[st.profile].map(([p, d, u, c]) => [sh(p, ap, 4, 250), d ? sh(d, rt, 1, 60) : 0, d && u ? sh(u, rt, 1, 60) : u, c]);
     return true;
   };
+  // its saved options as they are now (the Windows key lock is bit 4, OPT.GUI_LOCK)
+  transport.options = () => st.options;
   transport.hand = { hold: (k) => { hand.add(k); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
   return transport;
 }

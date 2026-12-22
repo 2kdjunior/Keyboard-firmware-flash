@@ -31,6 +31,9 @@ first) and reads the keyboard report the PC would get after every scan:
 40 boot protocol (the BIOS, its boot menu, UEFI programs): the keyboard
    report is the 8-byte boot report, A and D in the six-key list; back in
    report protocol the full 28-byte NKRO report
+41 Windows key lock (option bit 4, the app's switch and Switch by game,
+   2.23): a locked Win key sends nothing; unlocked it does; the lock turned
+   on while Win is held does not leave Win stuck after it is let go
 """
 import struct
 from pathlib import Path
@@ -428,4 +431,36 @@ for name, _ in stubs40:
 b.skip.add(S["hid_send_reports"])
 print(f"40 boot protocol: {len(boot)} boot reports of 8 bytes, A and D in the key list "
       f"({boot[-1].hex()}); report protocol: 28 bytes with the NKRO bitmap")
+
+# 41. Windows key lock: option bit 4 (gui_lock_enabled), as app/winlock.mjs sets it
+b.restore(snap)
+T_US[0] = 10_000_000
+WIN_KEY, KC_LGUI = 59, 0x7E
+
+
+def win_lock(on):
+    raw = struct.unpack("<H", command(GET_OPTIONS)[1:3])[0]
+    raw = raw | 16 if on else raw & ~16
+    command(SET_OPTIONS, raw & 255, raw >> 8)
+    assert struct.unpack("<H", command(GET_OPTIONS)[1:3])[0] == raw
+
+
+command(SET_KEYMAP, 0, 0, WIN_KEY, 1, KC_LGUI)
+scan({}, 40)
+win_lock(True)
+scan({WIN_KEY: 1.0}, 40)
+assert KC_LGUI not in report(), sorted(report())
+scan({}, 40)
+win_lock(False)
+scan({WIN_KEY: 1.0}, 40)
+assert KC_LGUI in report(), sorted(report())
+win_lock(True)                                        # turned on while Win is held
+scan({WIN_KEY: 1.0}, 20)
+scan({}, 40)
+assert report() == set(), sorted(report())            # let go: nothing stuck
+scan({WIN_KEY: 1.0}, 40)
+assert KC_LGUI not in report(), sorted(report())
+scan({}, 40)
+win_lock(False)
+print("41 Windows key lock: locked Win sends nothing, unlocked it does, locking while held leaves nothing stuck")
 print("all ok")

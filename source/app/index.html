@@ -826,6 +826,7 @@
       <p class="note hidden" id="tmold" style="color:var(--warn);margin:8px 0 0">This keyboard runs older Soul firmware. Install 2.07 to get Tournament mode.</p>
       <div id="tmextra"></div><!-- 2.08: keep SOCD on (presets.mjs) -->
     </div>
+    <div class="auto f8-box" id="winlockbox"></div><!-- 2.23: Windows key lock (winlock.mjs) -->
     <div class="auto f8-box" id="watchbox"></div><!-- switch by game (watcher.mjs) -->
   </section>
 
@@ -1063,6 +1064,7 @@ import { createPresets } from "./presets.mjs";
 import { createGuard } from "./guard.mjs";
 import { createShare } from "./share.mjs";
 import { createWatcher } from "./watcher.mjs";
+import { createWinLock } from "./winlock.mjs";
 import { createRegistry, identityOf, modelKey, layoutOf, cleanSerial, shortId } from "./kbid.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -2990,7 +2992,9 @@ const ctx208 = {
   async showProfile(p) { profile = p; $("profile").value = p; await loadProfile(); },
 };
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
-const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), createWatcher(ctx208)];
+// 2.23: the Windows key lock, which Switch by game can set per game
+const winLock = createWinLock(ctx208);
+const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
 // Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
 import { createStrafe } from "./strafe.mjs";
@@ -3288,8 +3292,10 @@ $("profile").addEventListener("change", async () => { profile = +$("profile").va
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
 $("pretend").addEventListener("click", () => { const q = new URLSearchParams(location.search);
-  pretendKb = fakeKeyboard({ fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100 });
+  // ?options=0x1044: the pretend keyboard's saved options (tests read them back with window.pretendOptions())
+  pretendKb = fakeKeyboard({ fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined });
   window.pretendKeyboard = pretendKb; // page tests press its keyboard-only keys (fnKey)
+  window.pretendOptions = () => pretendKb.options();
   start(pretendKb, true).catch((e) => status(e.message, "bad")); });
 // The pretend keyboard hears the letter keys typed in this window, so its
 // A/D and W/S switch timing (PAIRS) follows your own presses (fake.mjs typed)

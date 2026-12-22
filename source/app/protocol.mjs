@@ -38,6 +38,13 @@ export const SOCD = { NONE: 0, LAST: 1, DEEPER: 2, FIRST: 3, SECOND: 4, NEUTRAL:
 // Results of socdSet
 export const SOCD_RESULT = { OK: 0, IN_OTHER_PAIR: 1, IN_OTHER_AK: 2, NO_SLOT: 3, BAD: 4 };
 export const USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
+// libhmk's saved options, one bit each (fw/include/eeconfig.h
+// eeconfig_options_t; app/tests/winlock_check.mjs reads the bit order from
+// there). GUI_LOCK: the Windows keys send nothing (hid.c), for the whole
+// keyboard, every profile; the SP_GUI_LOCK key (Fn + Win) flips it too.
+export const OPT = { XINPUT: 1 << 0, HIGH_POLL: 1 << 2, WASD_SWAP: 1 << 3, GUI_LOCK: 1 << 4, NKRO_OFF: 1 << 5, MAC: 1 << 6 };
+// The saved options with one bit set or cleared, every other bit kept
+export const withOption = (raw, bit, on) => (on ? raw | bit : raw & ~bit) & 0xffff;
 
 // Travel units (0-255) <-> millimetres, for a given full travel
 export const toMm = (units, travelUm) => (units * travelUm) / 255 / 1000;
@@ -115,6 +122,16 @@ export class Keyboard {
     return r[1] | (r[2] << 8);
   }
   async setOptions(raw) { await this.cmd(CMD.SET_OPTIONS, raw & 255, (raw >> 8) & 255); }
+  // Windows key lock (2.23, app/winlock.mjs): read the options, change that
+  // one bit, write, read back. The polling bits stay as they are, so the
+  // keyboard does not reconnect (commands.c). Answers the lock as it is now.
+  async winLock() { return !!((await this.options()) & OPT.GUI_LOCK); }
+  async setWinLock(on) {
+    const raw = await this.options();
+    const want = withOption(raw, OPT.GUI_LOCK, on);
+    if (want !== raw) await this.setOptions(want);
+    return this.winLock();
+  }
 
   async soulInfo() {
     const r = await this.cmd(CMD.SOUL_INFO);

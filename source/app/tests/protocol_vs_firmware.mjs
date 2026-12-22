@@ -28,6 +28,9 @@ ok((o0 & 0x3004) === 0x0004, `options: 8000 Hz bits by default (${o0.toString(16
 await kb.setOptions(o0 | 0x2000);
 ok((await kb.options()) === (o0 | 0x2000), "options: poll_slower saved and read back");
 await kb.setOptions(o0);
+// 2.23: Windows key lock is bit 4 (gui_lock_enabled; app/winlock.mjs): only that bit changes
+ok((await kb.setWinLock(true)) === true && (await kb.options()) === (o0 | 0x10), "options: Windows key lock saved as bit 4, every other bit kept");
+ok((await kb.setWinLock(false)) === false && (await kb.options()) === o0, "options: Windows key lock off again");
 const act = await kb.actuations(0);
 ok(act.length === 68 && act.every((a) => a.point === 116 && a.rtDown === 11 && a.rtUp === 11), "actuations: 68 keys at 116, Rapid Trigger on (11/11)");
 const soul = await kb.soulKeys(0);
