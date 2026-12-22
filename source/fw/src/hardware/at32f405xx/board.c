@@ -16,6 +16,7 @@
 #include "hardware/hardware.h"
 
 #include "at32f402_405.h"
+#include "soul_vendor.h"
 #include "tusb.h"
 #if defined(RGB_NUM_LEDS)
 #include "rgb.h"
@@ -36,6 +37,16 @@
 // = 216 MHz (Artery's own HICK example). A crystal is only used for the
 // high-speed USB port, whose PHY needs 12 MHz from it.
 static bool board_hext_ok;
+
+// How long the crystal may take to start, by the clock: crm_hext_stable_wait
+// counts loops, and at 216 MHz four of them are over in about 2 ms, which is
+// the crystal's typical start-up time and not its longest. A board whose only
+// USB port needs the crystal waits longer (still well inside the watchdog).
+#if defined(SOUL_AT32_USB_PORT) && SOUL_AT32_USB_PORT == 1
+#define BOARD_HEXT_WAIT_MS 1000
+#else
+#define BOARD_HEXT_WAIT_MS 100
+#endif
 
 static void board_clock_init(void) {
   crm_reset();
@@ -61,10 +72,15 @@ static void board_clock_init(void) {
   crm_auto_step_mode_enable(FALSE);
   system_core_clock_update();
 
-  // Is there a crystal? (Give it a few tries: they can take ~10 ms.)
+  // Is there a crystal?
+  CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+  DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
   crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, TRUE);
-  for (uint32_t i = 0; i < 4 && !board_hext_ok; i++)
-    board_hext_ok = crm_hext_stable_wait() == SUCCESS;
+  const uint32_t start = DWT->CYCCNT;
+  do {
+    board_hext_ok = crm_flag_get(CRM_HEXT_STABLE_FLAG) == SET;
+  } while (!board_hext_ok &&
+           DWT->CYCCNT - start < (F_CPU / 1000) * BOARD_HEXT_WAIT_MS);
   if (!board_hext_ok)
     crm_clock_source_enable(CRM_CLOCK_SOURCE_HEXT, FALSE);
 }
@@ -322,6 +338,12 @@ static void board_usb_init(void) {
     otg_global->gccfg_bit.vbusig = TRUE;
     NVIC_SetPriority(OTGFS1_IRQn, 0);
   } else {
+#if defined(SOUL_AT32_VENDOR)
+    // Without its 12 MHz the USB core never finishes its reset (TinyUSB waits
+    // for it with no limit)
+    if (!board_hext_ok)
+      soul_vendor_no_crystal();
+#endif
     crm_periph_clock_enable(CRM_GPIOB_PERIPH_CLOCK, TRUE);
     crm_periph_clock_enable(CRM_OTGHS_PERIPH_CLOCK, TRUE);
     crm_usb_phy12_clock_select(CRM_USB_PHY12_CLOCK_HEXT_DIV_1);
@@ -468,7 +490,9 @@ void board_init(void) {
   // Configure NVIC priority group
   nvic_priority_group_config(NVIC_PRIORITY_GROUP_4);
 
+  SOUL_STAGE(SOUL_STAGE_CLOCKS);
   board_clock_init();
+  SOUL_STAGE(SOUL_STAGE_USBCLK);
   board_usb_init();
 #if defined(SOUL_AT32_VENDOR) && SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
   soul_nuphy_leds_off();

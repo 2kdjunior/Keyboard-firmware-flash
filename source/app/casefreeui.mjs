@@ -267,13 +267,13 @@ export function createCaseFreeUI(ctx) {
     parseStockV2(stock.bytes, pid);
     const soul = await soulFile(VENDOR.madlions, FIRMWARE_ML2_TEST);
     if (!confirm(`Run the start-up test on the ${k.name}?\n\n` +
-      `It installs a test copy of Soul AT32 ${soul.version} through MadLions' own updater, like the normal install, then times what the keyboard does for up to a minute. Leave it plugged in until it says it is done.\n\n` +
+      `It installs a test copy of Soul AT32 ${soul.version} through MadLions' own updater, like the normal install, then times what the keyboard does for up to a minute and a half. Leave it plugged in until it says it is done.\n\n` +
       `If Soul starts, it stays on (the test copy is a whole Soul AT32) and the key finder comes next. If the keyboard goes back to update mode, the time it took says why: put the stock firmware back with the button, and send Soul the log it saves.`)) return;
     const title = "Start-up test";
     ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
     if (k.kind !== "updater") await ml2ToUpdater(k);
     ctx.dropKeyboard();
-    const { log, timing } = await ml2Write(pid, soul.bytes, title, { watchMs: 45000, saveLog: false });
+    const { log, timing } = await ml2Write(pid, soul.bytes, title, { watchMs: 90000, saveLog: false });
     const v = ml2StartVerdict(timing);
     log.push(`start-up test: ${v.code}: ${v.text}`);
     const where = await saveUpdaterLog(log, `Start-up test (Soul-AT32-ML2-test ${soul.version}): ${v.text}`);
