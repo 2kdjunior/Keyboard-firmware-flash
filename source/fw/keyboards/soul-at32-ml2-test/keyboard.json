@@ -858,6 +858,7 @@
       "entry_sp": "0x20000400"
     },
     "defines": {
+      "SOUL_SPEED_MIN_DT_US": "200u",
       "SOUL_VENDOR_DIAG": 1
     }
   }

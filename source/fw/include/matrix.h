@@ -211,6 +211,11 @@ typedef struct {
 
 // Key matrix
 extern key_state_t key_matrix[NUM_KEYS];
+#if defined(MATRIX_QUIET_KEYS)
+// A bit per key pressed now (key_matrix[].is_pressed), so that the main loop
+// need not look at every key (r7)
+extern uint32_t matrix_pressed[(NUM_KEYS + 31) / 32];
+#endif
 
 //--------------------------------------------------------------------+
 // Key Matrix API

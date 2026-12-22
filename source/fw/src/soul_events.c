@@ -42,6 +42,7 @@ typedef struct {
   uint16_t fire_t; // when it fired (us >> 6)
   uint8_t flags, peak, fire, speed, hold, ttf, tid, tslot;
 } ev_key_t;
+_Static_assert(SOUL_EV_BUSY_TRACE == K_TRACE, "SOUL_EV_BUSY_TRACE");
 static ev_key_t ev_keys[NUM_KEYS];
 
 // The travel of every key over the last SOUL_EV_PRE scans

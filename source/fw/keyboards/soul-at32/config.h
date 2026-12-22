@@ -87,6 +87,12 @@
 #define MATRIX_BOTTOM_CAPTURE_MS 180000
 // The event log (0xB4 / 0xB6) with 64 events, not 256: RAM (96 KB here)
 #define SOUL_EVENTS 64
+// A key at rest or under a resting finger costs a tenth of a moving one (r7,
+// src/matrix.c "Quiet keys"). -DMATRIX_NO_QUIET_KEYS: every key costs the
+// same, as before (tests/sa_quiet_run.sh compares the two)
+#if !defined(MATRIX_NO_QUIET_KEYS)
+#define MATRIX_QUIET_KEYS 1
+#endif
 #endif
 // A key held at plug-in is told by its own rest reading from the finder
 // (analog_rest_hint), not by the median of all keys

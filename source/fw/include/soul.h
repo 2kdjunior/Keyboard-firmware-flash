@@ -100,6 +100,9 @@ static inline bool soul_shadow_on(uint32_t key) {
 }
 // Once per scan before the keys: works out the neighbour shadow
 void soul_scan_begin(uint32_t now_us);
+#if defined(MATRIX_QUIET_KEYS)
+extern uint32_t soul_noise_phase; // which keys' noise this scan samples
+#endif
 // Once per key per scan, after its state is known: `adc` is the reading
 // before the filter, `raw` the travel before dead zones, `intent` whether
 // Intent Trigger decided the key (its speed is then in intent_state)

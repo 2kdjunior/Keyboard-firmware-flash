@@ -96,6 +96,7 @@ extern uint8_t soul_ev_pre[NUM_KEYS][SOUL_EV_PRE];
 extern uint8_t soul_ev_frame;
 // Non-zero: the key is in a stroke or recording a trace
 extern uint8_t soul_ev_busy[NUM_KEYS];
+#define SOUL_EV_BUSY_TRACE 0x08 // recording a trace
 // The rest of soul_ev_key: `bits` SOUL_EVB_* (pressed now, before, decided
 // by Intent Trigger, held back by the neighbour shadow this scan)
 #define SOUL_EVB_PRESSED 0x01
