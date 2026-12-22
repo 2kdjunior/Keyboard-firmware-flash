@@ -6,6 +6,8 @@
 // watcher, the sign-in entry) are checked with stand-ins in tray_check.js.
 //   ./build-web.sh
 //   ELECTRON=/path/to/node_modules/electron/dist/electron xvfb-run -a node tests/tray_electron_check.js
+// Run it on the packed program too, before every release (2.25.1):
+//   APP=dist/win-unpacked/resources/app.asar ELECTRON=... xvfb-run -a node tests/tray_electron_check.js
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { _electron } = require("playwright");
@@ -16,7 +18,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const DIR = path.join(__dirname, "..");
 const BIN = process.env.ELECTRON;
 if (!BIN) { console.log("skipped: set ELECTRON to the electron binary"); process.exit(0); }
-const ARGS = ["--no-sandbox", DIR];
+const ARGS = ["--no-sandbox", process.env.APP ? path.resolve(process.env.APP) : DIR];
 const env = { ...process.env, ELECTRON_ENABLE_LOGGING: "0" };
 
 const launch = (extra = []) => _electron.launch({ executablePath: BIN, args: [...ARGS, ...extra], env, timeout: 30000 });
@@ -35,6 +37,10 @@ const exited = (app) => new Promise((r) => { const p = app.process(); if (p.exit
     ok(st.n === 1 && st.visible, "normal start: one window, showing");
     ok(st.bt === false, "the page is never slowed down in the background (backgroundThrottling off)");
     ok(/Soul/.test(await win.title()) && (await win.evaluate(() => !!window.soulDesktop?.startWithWindows)), "the page loads with the program's tray parts: " + (await win.title()));
+    // The page's own script really started (2.25.1): it looked for keyboards
+    // and said what it found. A module missing from web/ leaves "Looking…".
+    const looked = await win.waitForFunction(() => { const t = document.querySelector("#devs")?.innerText || ""; return t && !/^Looking for keyboards/.test(t) ? t : null; }, null, { timeout: 15000 }).then((h) => h.jsonValue()).catch(() => null);
+    ok(looked, "the page started and looked for keyboards: " + (looked || "still on its first text").slice(0, 80));
     // Switch by game is off (and Linux has no game watcher): closing quits
     const gone = exited(app);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());

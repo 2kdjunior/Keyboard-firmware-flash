@@ -6,8 +6,11 @@ rm -rf web && mkdir -p web/firmware
 # Every page module (app/*.mjs: each brand's install card, the chip fingerprint,
 # the send guard, ...) so a new module can't be left out of the program
 cp ../app/index.html ../app/icon.svg ../app/icon.png ../app/board.js ../app/*.mjs web/
-# Debug probe route (app/probe/: CMSIS-DAP, SWD, identification, flash drivers)
-mkdir -p web/probe/flash && cp ../app/probe/*.mjs web/probe/ && cp ../app/probe/flash/*.mjs web/probe/flash/
+# and every module folder with its own folders (app/probe/: debug probe route,
+# app/stockcfg/: stock settings, and any new one)
+(cd ../app && find . -mindepth 2 -name "*.mjs" ! -path "./tests/*") | while read -r f; do
+  mkdir -p "web/$(dirname "$f")" && cp "../app/$f" "web/$f"
+done
 # Geist fonts (SIL Open Font License) so the pages look the same offline
 mkdir -p web/fonts && cp ../app/fonts/*.woff2 ../app/fonts/OFL-Geist.txt web/fonts/
 mkdir -p web/firmware/soul-v1 && cp ../app/firmware/soul-v1/*.bin web/firmware/soul-v1/
@@ -27,3 +30,5 @@ if ls ../app/firmware/nations/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/
 for d in ch32v hpm m480; do
   if ls ../app/firmware/$d/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/$d && cp ../app/firmware/$d/*.bin web/firmware/$d/; fi
 done
+# Nothing the pages load may be missing (2.24.0 and 2.25.0 never started)
+node tests/web_files_check.mjs
