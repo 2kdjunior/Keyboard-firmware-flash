@@ -8,6 +8,45 @@
 # forked from upstream d23c9b7cd681, between TinyUSB 0.13.0 and 0.14.0, so
 # its files cannot be copied over 0.20.0: each fix below is the same change
 # rewritten for 0.20.0's code, with the Wooting commit it comes from).
+# One more fix comes from the same repository's branch
+# fix/80he-debugging-deadlock (commit 9e908e6519607d5e, not merged into
+# feature/gd32f4-improved; same licence).
+#
+# Checked again 2026-12-19 against every Wooting GD32F4 fix named for the
+# 80HE (docs/WOOTING.md "TinyUSB fixes"):
+#   out-of-order receive  7c2565e42  ported below
+#   wrong STALL           058624043  ported below
+#   IN/OUT livelock       173b3f87d  already in 0.20.0: handle_ep_irq writes
+#                                    back every DIEPINTn/DOEPINTn flag it read
+#                                    (handled or not) before it acts, and the
+#                                    RXFLVL loop tests GINTSTS. Wooting's
+#                                    "write back after handling" would also
+#                                    wipe a flag that arrived meanwhile, so it
+#                                    is not copied. Checked in the emulator.
+#   80HE MMIS deadlock    9e908e651  ported below
+#   fallback SOF          a7c8b8c91  ported below (with db2002e4b)
+#   HID OUT re-arm        106d433ac  already in 0.20.0: hidd_xfer_cb re-arms
+#                                    the OUT endpoint after a failed transfer
+#                                    too. Checked in the emulator.
+#                         6a2de82ae  (OUT re-arm on demand) not ported: it
+#                                    changes tud_hid_set_report_cb's return
+#                                    type for every target, and Soul handles
+#                                    each OUT report at once.
+#
+# Checked again 2026-12-22 against the rest of feature/gd32f4-improved; none
+# needs a port:
+#   SOF flag clear        c66f00e3c  already in 0.20.0 (it clears GINTSTS)
+#   HID instance bounds   e90a40975  Soul only passes valid instances
+#   TX FIFO flushes       0bd4978c2, c2ca503ed, 4e5b66f67  already in 0.20.0:
+#                                    every TX FIFO is flushed at bus reset and
+#                                    in dcd_edpt_close_all before re-opening
+#   ULPI turnaround       83bc77074  already in 0.20.0 (TRDT 9 for an 8-bit
+#                                    PHY). Checked in the emulator.
+#   configuration reset   bff9440d9, 05a34347e, 60560925f  (usbd.c) covered
+#                                    by 0.20.0 closing all endpoints before a
+#                                    new configuration
+# GCCFG: the fork touches only PWRON for the ULPI PHY and leaves VBUSIG
+# (bit 21) clear; dwc2_gd32f4.h now does the same (Soul 2.12).
 # The branch's LICENSE is TinyUSB's MIT licence, identical to 0.20.0's:
 #
 #   The MIT License (MIT)
@@ -42,7 +81,7 @@
 # Wooting's commits and why the others are not here: docs/research/any-keyboard/wooting.md
 # ("TinyUSB fixes from Wooting").
 
-SOURCE = "WootingKb/tinyusb feature/gd32f4-improved @ c66f00e3c5ed"
+SOURCE = "WootingKb/tinyusb feature/gd32f4-improved @ c66f00e3c5ed + fix/80he-debugging-deadlock @ 9e908e651"
 
 # Largest packet the shared RX FIFO is sized for at bus reset (bytes).
 # Wooting's driver sizes it for a 512-byte high-speed packet whatever the
@@ -150,6 +189,27 @@ static void handle_epin_slave("""),
     // Wooting db2002e4b + a7c8b8c91: resume on the first SOF, not here
     dwc2->gintsts = GINTSTS_SOF;
     dwc2->gintmsk |= GINTMSK_SOFM;
+"""),
+
+    # 9e908e651 "Fix deadlock due to MMIS interrupt while debugging 80HE"
+    # (branch fix/80he-debugging-deadlock, 2024-10-28): a mode mismatch
+    # (GINTSTS.MMIS, set when anything touches the host-mode registers while
+    # the core is a device, e.g. a debugger's register view) was never
+    # cleared, so the USBHS interrupt fired again and again and the 80HE
+    # hung. Wooting clears it first thing in the handler. 0.20.0 does not
+    # unmask MMIS (dcd_init starts GINTMSK from 0), so it cannot fire here
+    # as it did in Wooting's fork; Soul clears the raw flag anyway, masked
+    # or not, so a mismatch can never be left pending (one register write).
+    ("9e908e651", "dcd_dwc2.c",
+     """  const uint32_t gintmask = dwc2->gintmsk;
+  const uint32_t gintsts = dwc2->gintsts & gintmask;
+""",
+     """  // Wooting 9e908e651: a mode mismatch is cleared at once, never left pending
+  if (dwc2->gintsts & GINTSTS_MMIS) {
+    dwc2->gintsts = GINTSTS_MMIS;
+  }
+  const uint32_t gintmask = dwc2->gintmsk;
+  const uint32_t gintsts = dwc2->gintsts & gintmask;
 """),
 
     # FIFO layout (see RX_FIFO_PACKET)

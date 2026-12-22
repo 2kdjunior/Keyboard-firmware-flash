@@ -101,6 +101,17 @@ export const FAMILIES = {
     anchors: [[0xf4000000, 0x10000, "SYSCTL"], [0xf4040000, 0x10000, "IOC"], [0xf00d0000, 0x10000, "GPIO"], [0xf300c000, 0x4000, "USB"], [0xf3040000, 0x10000, "XPI"],
       [0xf0000000, 0x10000, "peripheral bus"], [0xf2000000, 0x10000, "peripheral bus"]],
   },
+  // Nations N32H48x (Cortex-M4F, 240 MHz, high-speed USB): STM32F1-style RCC and
+  // flash controller, but GPIO and ADC blocks at addresses no ST/Artery chip
+  // uses, and a DWC2 USB core at 0x40040000. Only the addresses no other
+  // family here has are anchors. Source: open-magger60 (Apache-2.0)
+  // port/n32h48x/*_regs.h, run on a Luminkey Magger60 HE.
+  nationsH4: {
+    arch: "arm", short: "Nations N32H4 chip",
+    text: "a Nations N32H47x/48x chip (Cortex-M4F with high-speed USB; the Luminkey Magger60 HE / MCHOSE \"Cizhou\" platform)",
+    anchors: [[0x4002c000, 0x400, "GPIOA"], [0x4002c400, 0x400, "GPIOB"], [0x4002c800, 0x400, "GPIOC"], [0x4002cc00, 0x400, "GPIOD"],
+      [0x4002d000, 0x400, "GPIOE"], [0x4002d400, 0x400, "GPIOF"], [0x4002b000, 0x1000, "ADC1-4"]],
+  },
 };
 
 // Vendor hints: SDK names and USB strings left in the program
@@ -109,6 +120,7 @@ const SDK = [
   ["ST", /STM32|stm32|STMicroelectronics|HAL_[A-Z]/], ["WCH", /CH32V|CH32F|ch32v|QingKe|WCH/], ["Nuvoton", /NuMicro|Nuvoton|NUC1\d\d|M48\dS/],
   ["HPMicro", /HPMicro|hpm_sdk|hpm_/], ["Nordic", /Nordic|nrf_|nRF52|SoftDevice/], ["Raspberry Pi", /RP2040|pico-sdk|Raspberry Pi/],
   ["NXP", /MCUXpresso|LPC55|fsl_|NXP/], ["Sonix", /SN32F|SN34F|Sonix/], ["YiChip", /YiChip|yc3121|YC3121/i], ["Sinowealth", /Sinowealth|SH68F/],
+  ["Nations", /\bN32[GHL]4\d|n32[ghl]4\d|Nations Tech/],
 ];
 const STACKS = [["TinyUSB", /tinyusb|tusb_/i], ["CherryUSB", /cherryusb|usbd_core/i], ["ChibiOS", /chibios/i], ["Zephyr", /zephyr/i], ["RT-Thread", /rt-thread|rtthread/i],
   ["FreeRTOS", /freertos/i], ["QMK", /\bqmk/i], ["Vial", /vial/i], ["libhmk", /libhmk/i], ["Soul", /SOULAT32|Soul68/], ["SEGGER RTT", /SEGGER RTT/]];
@@ -220,6 +232,37 @@ function parseElf(b) {
   }
   const a = assemble(parts);
   return a && { ...a, machine: machine === 0x28 ? "arm" : machine === 0xf3 ? "riscv" : null };
+}
+
+// SparkLink / XSYD ("PlayJoy") app file, as their web updater sends it: magic
+// 0xBEAF5AA5, board ID, header length (0x1000), payload length, standard
+// CRC-32 of the payload, zeros to 0x1000, then the program. The keyboard's
+// bootloader checks only magic, board ID and CRC (no signature). Source:
+// tuk3kCS/everglide-ae64-pro-webdriver docs/firmware-research/protocol.
+function crc32(b) {
+  let c = 0xffffffff;
+  for (let i = 0; i < b.length; i++) { c ^= b[i]; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; }
+  return (c ^ 0xffffffff) >>> 0;
+}
+export function sparkLinkHeader(b) {
+  if (b.length < 0x1040 || le32(b, 0) !== 0xbeaf5aa5) return null;
+  const hdr = le32(b, 8), len = le32(b, 12);
+  if (hdr < 0x20 || hdr > 0x10000 || len < 64 || hdr + len > b.length) return null;
+  return { boardId: le32(b, 4), hdr, len, crc: le32(b, 16), crcOk: crc32(b.subarray(hdr, hdr + len)) === le32(b, 16) };
+}
+// SparkLink platform from the vendor's file name (XS105_..., XS117_..., ...).
+// What each is: other-brands.md and armids.md (round 3).
+const XS_PLATFORMS = {
+  XS105: "RISC-V, WCH CH32V30x class (AULA WIN 60/68 HE PRO/MAX)",
+  XS117: "RISC-V, HPMicro HPM5300 class (Everglide AE64 Pro / SU75 Pro V1, WLMOUSE Ying75)",
+  XS125: "ARM Cortex-M main chip on the \"Gemini\" (shuangzixin) several-chip board (Everglide SU75 Ultra, IPI Flash75 Pro)",
+  XS135: "ARM Cortex-M with RT-Thread (AJAZZ AK680 MAX)",
+};
+function sparkLinkPlatform(name) {
+  const m = /(?:^|[\\/_ -])(XS1\d\d)_/i.exec(name || "");
+  if (!m) return null;
+  const id = m[1].toUpperCase();
+  return { id, text: XS_PLATFORMS[id] || "a SparkLink platform this check doesn't know yet" };
 }
 
 // --- ARM vector tables --------------------------------------------------------
@@ -403,7 +446,7 @@ function codeKind(img) {
 export function fingerprint(bytes, { name = "" } = {}) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const notes = [];
-  let img = b, base = null, wrapper = "plain file", uf2Family = null, elfArch = null;
+  let img = b, base = null, wrapper = "plain file", uf2Family = null, elfArch = null, container = null;
 
   // 1. Containers
   const head = new TextDecoder("latin1").decode(b.subarray(0, Math.min(b.length, 0x6000)));
@@ -419,6 +462,14 @@ export function fingerprint(bytes, { name = "" } = {}) {
   } else if (b[0] === 0x7f && head.startsWith("\x7fELF")) {
     const e = parseElf(b);
     if (e) { img = e.img; base = e.start; wrapper = "ELF (a build output)"; elfArch = e.machine; }
+  } else if (sparkLinkHeader(b)) {
+    const s = sparkLinkHeader(b);
+    img = b.subarray(s.hdr, s.hdr + s.len);
+    container = { kind: "sparklink", boardId: s.boardId, payload: s.len, crcOk: s.crcOk };
+    wrapper = `SparkLink (XSYD) app file: board ${hex8(s.boardId)}, ${s.crcOk ? "check number matches" : "CHECK NUMBER DOES NOT MATCH (damaged or changed file)"}`;
+  } else if (b.length > 0x100 && le32(b, 4) === 0xa5a55a5a) {
+    container = { kind: "sparklink-old" };
+    wrapper = "SparkLink (XSYD) app file, older header";
   } else if (b.length > 18 && 14 + be32(b, 10) + 4 === b.length) {
     img = b.subarray(14, b.length - 4);
     wrapper = `MadLions/ATK updater file (USB ${hex4((b[0] << 8) | b[1])}:${hex4((b[2] << 8) | b[3])})`;
@@ -443,7 +494,9 @@ export function fingerprint(bytes, { name = "" } = {}) {
   const hot = randomShare(img);
   const r = { wrapper, notes, entropy: h, randomShare: hot, size: b.length, arch: "unknown", archText: "", base: null, sp: null, reset: null, bootloaderKB: null,
     family: null, familyText: null, vendor: null, confidence: "none", scores: {}, strings: { vendors: [], stacks: [], usbText: [] }, usb: [],
-    uf2Family: uf2Family == null ? null : { id: uf2Family, name: UF2_FAMILIES[uf2Family]?.[0] || null }, cortex: null, offset: 0 };
+    uf2Family: uf2Family == null ? null : { id: uf2Family, name: UF2_FAMILIES[uf2Family]?.[0] || null }, cortex: null, offset: 0, container, platform: null, markers: [] };
+  const xs = sparkLinkPlatform(name);
+  if (xs) { r.platform = xs; notes.push(`file name names the SparkLink platform ${xs.id}: ${xs.text}`); }
   if (img.length < 64) { r.archText = "too small to tell"; return r; }
 
   // 2. Architecture
@@ -453,7 +506,8 @@ export function fingerprint(bytes, { name = "" } = {}) {
   const w0 = le32(img, 0);
   const rvJump = h < 7.5 && (((w0 & 0x7f) === 0x6f && ((w0 >> 7) & 31) === 0) || (w0 & 0x7f) === 0x17);
   let nops = 0; for (let i = 4; i < Math.min(img.length, 0x200); i += 4) if (le32(img, i) === 0x00000013) nops++;
-  const hpmHeader = img.length > 0x1010 && (le32(img, 0x400) === 0xfcf90001 || (img[0x1000] === 0xbf && h < 7.5));   // [guess] XPI config tag / boot header tag
+  // HPM XPI NOR config tag 0xFCF9000x at 0x400 (0x...02 seen on the SparkLink XS117 bootloader) or boot header tag 0xBF at 0x1000
+  const hpmHeader = img.length > 0x1010 && (((le32(img, 0x400) & 0xfffffff0) >>> 0) === 0xfcf90000 || (img[0x1000] === 0xbf && h < 7.5));
   if (armAt < 0 && elfArch !== "riscv" && wrapper !== "Intel HEX" && !rvJump) {
     // Search the file for an embedded vector table (updater .exe, containers)
     let best = 0, at = -1;
@@ -478,6 +532,12 @@ export function fingerprint(bytes, { name = "" } = {}) {
     const fs = flashStart(r.base);
     if (fs !== null && !r.rp2040) r.bootloaderKB = (r.base - fs) / 1024;
     img = prog;
+  } else if (elfArch !== "riscv" && yichipStubTables(img, 0x20000).length) {      // YiChip: start table in ROM, stubs at 0x200 (oddchips)
+    const o = yichipStubTables(img, 0x20000)[0];
+    r.arch = "arm"; r.yichip = { stubs: o, imageStart: o >= 0x21c ? o - 0x21c : null };
+    r.base = 0x01000000; r.cortex = cortexClass(img, o);
+    r.archText = "ARM Cortex-M0 (YiChip layout: the chip's ROM holds the start table, the program's entry stubs sit at flash 0x01000200)";
+    if (r.yichip.imageStart) notes.push(`flash 0x01000000 starts at offset 0x${r.yichip.imageStart.toString(16).toUpperCase()} of the file`);
   } else if (rvJump || elfArch === "riscv" || hpmHeader || nops >= 8) {
     r.arch = "riscv";
     r.archText = `RISC-V${hpmHeader ? " (HPMicro-style boot header)" : nops >= 8 ? " (WCH-style start: a jump, then a table of no-op words)" : ""}`;
@@ -522,9 +582,41 @@ export function fingerprint(bytes, { name = "" } = {}) {
   // 4. Strings and USB descriptors
   r.strings = r.arch === "unknown" && img.length > 0x200000 ? { vendors: [], stacks: [], usbText: [] } : findStrings(img);
   r.usb = usbDescriptors(img);
+  makerMarkers(r, img);
   refine(r);
   delete r.consts;
   return r;
+}
+
+// Layouts a keyboard maker's bootloader checks for, found in the program:
+// - Witmod "W669" (AULA WIN 60/68 HE standard, Redragon K673/K686/K552-M):
+//   app at 0x08004000 behind a 16 KB HID bootloader (2E3C:2F00), a header at
+//   0x08010000 (magic 0x5AA57733, then the address of an info block that
+//   starts with "W669,..." and has magic 0x5AA5FFFF at +0x50). Source:
+//   levifrsn63/win68he-re docs/NOTES.md (custom firmware run on the board).
+// - "Cizhou" app-ID block (Nations N32H4 boards: Luminkey Magger60 HE,
+//   MCHOSE ARM boards): at 0x08028000 the USB product and vendor ID as one
+//   word (PID << 16 | VID); the bootloader stays in update mode without it.
+//   Source: oliverwang1107/open-magger60 BOOTLOADER_ANALYSIS.md.
+function makerMarkers(r, img) {
+  r.markers = r.markers || [];
+  if (r.arch !== "arm" || r.base == null) return;
+  const at = (addr) => addr - r.base;
+  const w = at(0x08010000);
+  if (w >= 0 && w + 8 <= img.length && le32(img, w) === 0x5aa57733) {
+    const info = at(le32(img, w + 4));
+    if (info >= 0 && info + 0x54 <= img.length && le32(img, info + 0x50) === 0x5aa5ffff) {
+      const id = new TextDecoder("latin1").decode(img.subarray(info, info + 0x50)).split("\0")[0].replace(/[^\x20-\x7e]/g, "");
+      r.markers.push({ kind: "w669", id, text: `Witmod W669 app header (bootloader 2E3C:2F00 will start it): "${id}"` });
+    }
+  }
+  const c = at(0x08028000);
+  if (c >= 0 && c + 4 <= img.length) {
+    const v = le32(img, c);
+    const hit = r.usb.find((d) => ((d.pid << 16) | d.vid) >>> 0 === v);
+    if (hit) r.markers.push({ kind: "cizhou", id: v, text: `"Cizhou" app-ID block at 0x08028000 for USB ${hex4(hit.vid)}:${hex4(hit.pid)} (Nations N32H4 platform's bootloader)` });
+  }
+  for (const m of r.markers) r.notes.push(m.text);
 }
 
 // Which maker inside a shared memory map, from second signals
@@ -552,7 +644,7 @@ function refine(r) {
     for (const v of ["Artery", "Geehy", "GigaDevice", "WCH", "ST"]) if (said.has(v)) { r.vendor = v; break; }
     if (r.vendor) r.familyText = `${f.text}; ${r.vendor} names found`;
   } else if (f) {
-    r.vendor = { nuvoton: "Nuvoton", nuvotonOld: "Nuvoton", sonix: "Sonix", rp2040: "Raspberry Pi", nrf52: "Nordic", lpc55: "NXP", ch32v: "WCH", gd32vf: "GigaDevice", hpm: "HPMicro" }[r.family] || null;
+    r.vendor = { nationsH4: "Nations", nuvoton: "Nuvoton", nuvotonOld: "Nuvoton", sonix: "Sonix", rp2040: "Raspberry Pi", nrf52: "Nordic", lpc55: "NXP", ch32v: "WCH", gd32vf: "GigaDevice", hpm: "HPMicro" }[r.family] || null;
   } else if (said.size) {
     r.vendor = [...said][0];
   }
@@ -583,4 +675,48 @@ export function chipPhrase(r) {
   if (r.arch === "riscv") return r.family ? `a RISC-V chip (${FAMILIES[r.family].short})` : "a RISC-V chip";
   if (r.arch === "arm") return !r.family ? "an ARM Cortex-M chip" : r.vendor === "Artery" && r.family === "stf4" ? "an Artery AT32 F4-class chip" : `a${/^(?:[AEIOU]|NXP|STM|HPM)/.test(FAMILIES[r.family].short) ? "n" : ""} ${FAMILIES[r.family].short}`;
   return null;
+}
+
+// --- Added 2026-12-19 (oddchips round) -----------------------------------------
+// Kept as one appended block so it merges cleanly with other edits above.
+// Sources: RT-Thread bsp/yichip/yc3121-pos (Apache-2.0: yc3121.h, link.lds,
+// flash_start_gcc.s); tapir/epomaker-th80-v2-patches re/FINDINGS.md (RongYuan
+// "RY6602" = WCH CH584M) and the peripheral pages its public CK75SE image uses;
+// openwch/ch585 README; microsoft/uf2 utils/uf2families.json.
+Object.assign(FAMILIES, {
+  // YiChip YC3121 / YC3123 (the Cortex-M0 side): flash at 0x01000000 (QSPI,
+  // through a cache), RAM at 0x20000, peripherals at 0xC8000 / 0xF0000-0xF8FFF.
+  // Only addresses no common bit mask hits are used.
+  yichip: {
+    arch: "arm", short: "YiChip YC3121 / YC3123 chip",
+    text: "a YiChip YC3121 / YC3123 (Cortex-M0 at 0x01000000; RongYuan \"yc3121\" / \"yc3123\" / \"yc500\" keyboards, Glorious GMMK 3 HE)",
+    anchors: [[0xf6000, 0x400, "USB"], [0xf8500, 0x40, "SYSCTRL"], [0xf8540, 0x20, "SECURE"], [0xf8560, 0x20, "CLKGEN"], [0xf8580, 0x80, "MPU"],
+      [0xf8700, 0x100, "GPIO"], [0xf8800, 0x100, "DMA / QSPI"], [0xf0c00, 0x400, "timers"], [0xc8000, 0x1000, "Bluetooth core"], [0xc4fe0, 0x20, "Bluetooth mailbox"]],
+  },
+  // WCH CH57x / CH58x (QingKe RISC-V): RongYuan marks CH584M as "RY6602"
+  ch58x: {
+    arch: "riscv", short: "WCH CH58x chip",
+    text: "a WCH CH58x RISC-V chip (CH582 / CH583 / CH584 / CH585; RongYuan prints \"RY6602\" on its CH584M)",
+    anchors: [[0x40001000, 0x400, "SYS / GPIO / ADC"], [0x40001800, 0x100, "flash control"], [0x40002000, 0x1000, "timers"], [0x40003000, 0x1000, "UART"],
+      [0x40004000, 0x800, "SPI0"], [0x40008000, 0x400, "USB"], [0x4000c000, 0x1000, "radio"], [0xe000e000, 0x1000, "PFIC"], [0xe000f000, 0x100, "SysTick (WCH)"]],
+  },
+});
+SDK.push(["WCH", /\bCH5[789]\d[A-Z]?\b|CH58\dM|_BLE_LIB_V\d/], ["YiChip", /\byc3123|YC3123|\byc500_/]);
+Object.assign(UF2_FAMILIES, {
+  0x2dc309c5: ["STM32F411xE", "stf4"], 0x06d1097b: ["STM32F411xC", "stf4"], 0xa0c97b8e: ["Artery AT32F415", "stf1"],
+  0x7b8c32a7: ["WCH CH32V407 / V467", "ch32v"], 0x820d9a5f: ["nRF52820", "nrf52"], 0x9af03e33: ["GD32VF103", "gd32vf"],
+});
+// The RongYuan / YiChip flash image has no Cortex-M vector table (the chip's ROM
+// holds it): at flash offset 0x200 sit "ldr r0,=handler; bx r0" stubs, then 32
+// "movs r0,#4*n; b isr" stubs. Returns the file offsets of such stub tables.
+export function yichipStubTables(b, limit = 0x80000) {
+  const at = [];
+  const end = Math.min(b.length - 4 * 16, limit);
+  for (let o = 0; o < end; o += 2) {
+    if (b[o] !== 0x00 || b[o + 1] !== 0x20) continue;
+    let n = 0;
+    while (n < 32 && o + 4 * n + 4 <= b.length && le16(b, o + 4 * n) === (0x2000 | (4 * n)) && (le16(b, o + 4 * n + 2) & 0xf800) === 0xe000) n++;
+    if (n >= 16) { at.push(o); o += 4 * n; }
+  }
+  return at;
 }

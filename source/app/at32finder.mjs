@@ -70,6 +70,23 @@ export function noteText({ pin, code, a, b }) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The most keys a Soul build can really use. The wiring block always has room
+// for SA.MAX_KEYS (110) and INFO byte 5 says so, but a build may have fewer
+// key slots: libhmk's NUM_KEYS, which SOUL_INFO byte 6 reports (Soul CH32V on
+// a 64 KB RAM chip: 88). Keys past it would be saved but do nothing.
+//   saMax: INFO byte 5; hmkKeys: SOUL_INFO numKeys (0 or missing = unknown)
+export function keyLimitOf(saMax, hmkKeys) {
+  let n = saMax >= 1 && saMax <= SA.MAX_KEYS ? saMax : SA.MAX_KEYS;
+  if (hmkKeys >= 1 && hmkKeys < n) n = hmkKeys;
+  return n;
+}
+
+// The words for a build that holds fewer keys than the block (CH32V 64 KB).
+export function keyLimitText(limit) {
+  if (limit >= SA.MAX_KEYS) return "";
+  return `This Soul firmware holds at most ${limit} keys (it is the build for a chip with less memory). Keys past ${limit} would do nothing, so the finder stops taking keys there.`;
+}
+
 export class At32Finder {
   // kb: anything with cmd(id, ...bytes) -> 64-byte reply (protocol.mjs Keyboard)
   // forbidden: pins this board must never have touched (a board profile);
@@ -81,6 +98,20 @@ export class At32Finder {
     this.engine = engine;
     this.pollMs = pollMs;
     this.wire = null;
+  }
+
+  // keyLimitOf() for this keyboard: INFO, then libhmk's SOUL_INFO when the
+  // keyboard object has it (protocol.mjs Keyboard). Read once, then kept.
+  async keyLimit() {
+    if (this.keyLimitCache) return this.keyLimitCache;
+    const info = this.infoCache || (await this.info());
+    let hmk = 0;
+    if (typeof this.kb.soulInfo === "function") {
+      try { const s = await this.kb.soulInfo(); if (s && s.magic === "SOUL") hmk = s.numKeys; } catch { /* older keyboard object */ }
+    }
+    this.keyLimitCache = keyLimitOf(info.maxKeys, hmk);
+    if (this.keyLimitCache < SA.MAX_KEYS) this.log(`this build holds ${this.keyLimitCache} keys (INFO says ${info.maxKeys}, libhmk ${hmk})`);
+    return this.keyLimitCache;
   }
 
   async info() {
@@ -671,6 +702,8 @@ export class At32Finder {
   buildBlock(keys, { name, stockVid = 0, stockPid = 0, timing }) {
     if (!keys.length) throw new FinderError("No keys were found.");
     if (keys.length > SA.MAX_KEYS) throw new FinderError(`More than ${SA.MAX_KEYS} keys.`);
+    const limit = this.keyLimitCache || SA.MAX_KEYS;
+    if (keys.length > limit) throw new FinderError(`${keys.length} keys were found, but this Soul firmware holds at most ${limit}. Keys past ${limit} would do nothing. Nothing was written.`);
     if (this.wire) return this.buildWire(keys, { name, stockVid, stockPid, timing });
     const lower = keys.filter((k) => k.delta < 0).length;
     if (lower && lower !== keys.length)

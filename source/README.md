@@ -10,11 +10,30 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/CHANGES-2.09.md` | what firmware 2.09 / Soul HE 2.13.1 changed (hold guard: a held key no longer lets go on a small wobble) |
 | `docs/CHANGES-2.10.md` | what firmware 2.10 / Soul AT32 1.11.0 / Soul HE 2.17.0 changed (live learning from Fn keys, 8000 Hz opt-in, per-key noise gate, event log, fixes) |
 | `docs/CHANGES-2.14.md` | what Soul HE 2.14.0 added: Wooting 80HE, NuPhy Air75 HE, 35 Keychron/Lemokey boards, 33 more MadLions boards, RongYuan update files, universal key finder |
+| `docs/CHANGES-2.15.md` | what Soul HE 2.15 added: get any keyboard's firmware file, Soul AT32 1.6-1.10.1, Wooting 80HE USB fixes |
+| `docs/CHANGES-2.16.md` | what Soul HE 2.16.0 added: Wooting 60HE+ and AULA MINI 60 HE PRO (beta), new research ports (WCH CH32V, HPMicro, Nuvoton), every brand's card brought up to date |
 | `docs/CHANGES-2.07.md` | what firmware 2.07 fixed and added (Tournament mode) |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |
+| `docs/WOOTING.md` | Wooting 80HE and 60HE+ through Wooting's own bootloader (beta), which models are not offered and why, the way back (Wootility) |
 | `docs/NOT-TESTED.md` | what was checked and what was not |
 | `docs/PROTOCOL.md` | the raw HID commands the app uses |
+| `docs/CH32V.md` | Soul on WCH CH32V30x (RISC-V) keyboards: builds, install route, image layout (untested on hardware) |
+| `docs/HPM.md` | research: HPMicro HPM5300 keyboards (MelGeek), Soul HPM build and the chip's ROM recovery route; untested on hardware |
+| `docs/WCH-ISP.md` | the WCH chip loader (CH32V30x and friends): open the case once, the maker's whole-chip file first; research |
+| `docs/SPARKLINK.md` | SparkLink boards: Soul HPM through SparkLink's own loader on the Everglide AE64 Pro / SU75 Pro V1 (beta, case shut); the V1 loader's wire (not offered) |
+| `docs/NUVOTON.md` | Nuvoton M484 keyboards (Witmod boards: IROK ND75 HE and others): Soul M480 build, ISP loader; research |
+| `docs/SONIX.md` | Sonix SN34F280 keyboards (AULA MINI 60 HE and others): Soul features on the stock firmware, case shut (beta for the MINI 60 HE PRO V1.53 and MINI 60 HE MAX V1.52) |
+| `docs/STOCK-SETTINGS.md` | settings for your keyboard with no flashing: actuation, Rapid Trigger, Snap Tap, polling on RongYuan and AULA MINI 60 HE PRO stock firmware (beta, untested on hardware) |
+| `docs/W669.md` | Witmod W669 keyboards (AULA WIN 60/68 HE standard, KP-TE153, Redragon K673 HE and others): Soul AT32 through Witmod's own update mode, case shut, the maker's stock file first (beta, untested on hardware) |
+| `docs/MCHOSE.md` | research: MCHOSE Ace 60 (Nations N32G43x), Soul N32G HE build and MCHOSE's update mode; stock file first, not offered yet |
+| `docs/NATIONS.md` | Nations N32H48x keyboards (Luminkey Magger60 HE; MCHOSE N32H boards, research): Soul N32H HE through the maker's update mode, case shut (beta) |
+| `docs/BYTECH.md` | research: Bytech "BY" boards (AULA HERO HE, FURYCUBE, RK68 HE), learning the update from one USB recording |
+| `docs/CH58X.md` | research: RongYuan RY6602 (WCH CH584) boards, Soul CH58x through RongYuan's own boot; checked in an emulator, untested on hardware |
+| `docs/ODD-CHIPS.md` | the keyboards Soul HE can't take yet (YiChip, RongYuan RY6602 = WCH CH584M, SteelSeries, UF2 boards) and why |
+| `docs/YICHIP.md` | research: RongYuan YiChip boards (about 60 Hall effect models): why Soul can't go on them yet, how their updater works, what is owed |
+| `docs/OTHER-BRANDS.md` | every other brand: chip, route and what the program says about it |
+| `docs/COVERAGE.md` | the master list: every Hall effect keyboard on sale 2024-2026, its status (A case shut / B open case once / C research / D no route) and what is owed (`tools/he_coverage.csv`) |
 | `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |
 | `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3) plus board `mad68he-limited` and the Soul hooks |
 | `tools/` | `gen_board.py` (board tables from the stock file), `fwfile.py` (updater file), `fwtool68.py` (PC flasher), `gen_app_data.py` |
@@ -175,6 +194,32 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
     node app/tests/atk_autobuild_ui.cjs /tmp/fake1057.bin <105C stock>   # ATK68 V2 Pro, update mode from its file
     node app/tests/brands_check.mjs <105C stock>   # other brands: list, identify, firmware-file check
     node app/tests/brands_ui.cjs                   # other brands' cards on the home page
+    node app/tests/routes_identified_check.mjs     # round 3: chip and route for the "not known" boards
+    node app/tests/routes_wired_check.mjs          # round 3: every proposed row is on the list, no research route offered
+    # round 3 flashers (pretend chips, nothing is sent to a keyboard)
+    node app/tests/wchisp_check.mjs                # WCH chip loader: stock file first, never writes settings
+    node app/tests/xsyd_check.mjs                  # SparkLink bootloader (research, refuses unless asked)
+    node app/tests/hpmisp_check.mjs                # HPMicro ROM recovery (research)
+    node app/tests/nuvoton_check.mjs               # Nuvoton ISP loader (research)
+    node app/tests/sonix_check.mjs                 # Sonix update channel, stock file first, overlay
+    node app/tests/nations_check.mjs               # Nations N32H48x (Luminkey Magger60 HE): whole chip read twice, install, way back
+    node app/tests/wooting60_check.mjs             # Wooting 60HE+ bootloader with a pretend 60HE+
+    node app/tests/bytech_iap_check.mjs            # Bytech update learned from a recording (research)
+    node app/tests/oddchips_check.mjs              # YiChip / WCH CH58x / SteelSeries file readers
+    node app/tests/uf2_check.mjs                   # UF2 maker with the stock guard
+    PORT=8726 node app/tests/sonix_ui.cjs          # the Sonix box (app/run.py serving the app)
+    PORT=8726 node app/tests/wooting_ui.cjs        # the Wooting card, 80HE and 60HE+
+    python3 tools/tests/test_sonix_overlay.py      # Sonix overlay in the emulator (pip install unicorn)
+    python3 tools/tests/test_by_capture.py         # Bytech recording reader
+    # round 3 firmware builds, each checked in the emulator (python3 build.py -k <name> --deps ~/deps first)
+    python3 fw/keyboards/soul-ch32v/tests/check_ch32v_emu.py build/soul-ch32v
+    python3 fw/keyboards/soul-ch32v/tests/check_ch32v_image.py build/soul-ch32v/soul-ch32v.bin
+    python3 fw/keyboards/soul-hpm/tests/check_hpm_emu.py build/soul-hpm/firmware.elf
+    python3 fw/keyboards/soul-m480/tests/check_m480_emu.py build/soul-m480/firmware.elf
+    python3 fw/keyboards/soul-n32h/tests/check_n32h_emu.py   # Soul N32H (Nations N32H48x) in the emulator
+    python3 fw/keyboards/wooting-60he-plus/tests/check_60heplus_emu.py build/wooting-60he-plus
+    python3 fw/keyboards/wooting-80he/tests/check_80he_emu.py build/wooting-80he
+    node tools/chipid_cli.mjs <file> [...]         # chip fingerprint of any stock file, from the command line
 
 ## Licence
 

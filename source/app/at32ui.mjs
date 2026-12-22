@@ -12,7 +12,8 @@
 // refused; when the program can't tell which keyboard the chip is, it asks.
 import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
 import { finderReport } from "./at32report.mjs";
-import { At32Finder, FinderError } from "./at32finder.mjs";
+import { At32Finder, FinderError, keyLimitOf, keyLimitText } from "./at32finder.mjs";
+import { recoveryPlan } from "./soulchip.mjs";
 import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
 import { readyMapFor, readyLights } from "./at32maps.mjs";
 import { shapeKeys, SHAPE_IDS, shapeName, keyPos, withLiveFn } from "./at32layouts.mjs";
@@ -342,6 +343,8 @@ export function createAt32UI(ctx) {
       return { setUp: true, board: boardFromAt32(blk), info, finder };
     }
     hideLights();
+    // the most keys this build holds (Soul CH32V on 64 KB RAM: 88, not 110)
+    info.keyLimit = await finder.keyLimit().catch(() => keyLimitOf(info.maxKeys, 0));
     showFinder(finder, info);
     return { setUp: false, info, finder };
   }
@@ -403,6 +406,7 @@ export function createAt32UI(ctx) {
         </div>
         <p class="note" id="fnote"></p>
       </div>
+      ${keyLimitText(info.keyLimit || 999) ? `<p class="note" id="flimit" style="margin:6px 0 0">${esc(keyLimitText(info.keyLimit))}</p>` : ""}
       <div class="row" style="margin-top:8px">
         <button id="freport" class="ghost">Save a finder report</button>
         <span class="note">If the finder can't work this board out: a file that shows how every pin and sensor input behaves (weak pulls only, nothing written). Send it in, so the finder can learn this board.</span>
@@ -576,6 +580,12 @@ export function createAt32UI(ctx) {
       }
       if (fs.skip) { if (fs.i < total) { fs.skipped.add(fs.i); fs.i++; } continue; }
       if (!got) continue;
+      const limit = fs.info?.keyLimit || 999;
+      if (fs.keys.length >= limit && !fs.keys.some((x) => x.site === got.site)) {
+        $("fnote").textContent = `This Soul firmware holds ${limit} keys and all ${limit} are found. Press Finish and save; a key past ${limit} would do nothing.`;
+        $("ffinish").classList.remove("hidden");
+        continue;
+      }
       const taken = fs.keys.find((x) => x.site === got.site);
       if (taken) {
         $("fnote").textContent = `That was ${taken.label} again (already found). ${fs.i < total ? `Press ${fs.list[fs.i].label}.` : ""}`;
@@ -623,13 +633,35 @@ export function createAt32UI(ctx) {
     showFinder(f, await f.info());
   }
 
-  async function toRecovery(kb) {
-    if (!confirm("Restart the keyboard in its chip's recovery mode?\n\nThere you can put the saved whole-chip copy back. The keyboard stops typing until something is installed again.")) return;
+  // productName: the keyboard's USB product name, which says which chip the
+  // Soul build is on (app/soulchip.mjs). Only Soul AT32 waits for the Artery
+  // recovery mode; the others get their own instructions instead.
+  async function toRecovery(kb, productName) {
+    const plan = recoveryPlan(productName);
+    if (plan.chip !== "at32") return otherRecovery(kb, plan);
+    if (!confirm(plan.confirm)) return;
     recoveryFrom = ctx.keyboard?.() || null;
     setUpdating(null);
     try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
     await ctx.sleepMs(2000);
     render();
+  }
+
+  // CH32V / HPM / M480: say what to do; never wait for an Artery device
+  async function otherRecovery(kb, plan) {
+    if (plan.confirm && !confirm(plan.confirm)) return plan;
+    if (plan.sendCommand) {
+      recoveryFrom = ctx.keyboard?.() || null;
+      try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
+    }
+    const box = $("at32rec");
+    if (box) {
+      box.innerHTML = `<div class="dev recovery" id="soulrecovery" data-chip="${plan.chip}"><h4>${esc(plan.name)}: the way back to stock (${esc(plan.chip === "ch32v" ? "WCH CH32V chip" : plan.chip === "hpm" ? "HPMicro chip" : "Nuvoton M480 chip")})</h4>
+        <div class="st">${esc(plan.after)}</div>
+        <ol>${plan.steps.map((t) => `<li>${esc(t)}</li>`).join("")}</ol></div>`;
+    }
+    status(plan.after, "ok");
+    return plan;
   }
 
   //--------------------------------------------------------------------

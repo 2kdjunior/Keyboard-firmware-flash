@@ -21,11 +21,12 @@ ENTRY(Reset_Handler)
 
 /* Highest address of the user mode stack */
 _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
-/* Top of RAM, above the stack and never cleared by startup (board.c):
-   0x2002FFF0 rescue magic, 0x2002FFF4 failed boots, 0x2002FFF8 boot count,
-   0x2002FFFC unused. The stack starts at _estack and grows down, so it never
-   writes these. (The Wooting update-mode request goes through the RTC backup
-   registers, not RAM.) */
+/* The top 16 bytes of RAM (0x2002FFF0-0x2002FFFF) stay outside "RAM" but
+   are no longer used: earlier builds kept their start counters there, but
+   Wooting's bootloader runs before Soul with its own stack, probably at the
+   top of RAM, so they would not survive a reset. Since 2.12 the counters
+   live in RTC backup register 19 (board.c), next to the bootloader's own
+   update-mode mailbox in registers 0-2. */
 _board_rescue = _estack;
 
 _Min_Heap_Size = 0x200; /* required amount of heap */

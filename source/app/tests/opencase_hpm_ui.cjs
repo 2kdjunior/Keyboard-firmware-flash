@@ -1,0 +1,102 @@
+// Open the case once, HPMicro HPM5300 box (app/opencaseui.mjs) end to end in
+// the page, with the pretend ROM recovery mode (app/fake_hpmisp.mjs) as a
+// WebHID device and the bundled Soul HPM file:
+//  A. A signed stock firmware: the copy is saved, Soul is not offered.
+//  B. Plain stock: Find, Save the whole chip (read twice, kept, saved to the
+//     stock-backup folder); Install Soul (erase check, whole 1 MB written and
+//     read back); the page's key finder hand-over runs.
+//  C. Way back in the same session: the saved copy goes back.
+//  D. Way back later (a new recovery-mode device with Soul on it, the copy
+//     from this PC's storage): checked against the chip, written back.
+// usage: PORT=8721 node app/tests/opencase_hpm_ui.cjs   (app served by app/run.py)
+const { chromium } = require("playwright");
+const PORT = process.env.PORT || 8768;
+const URL = `http://127.0.0.1:${PORT}/`;
+
+const mock = () => {
+  const L = { connect: [], disconnect: [] };
+  const hid = [];
+  Object.defineProperty(navigator, "hid", { value: {
+    getDevices: async () => hid.slice(),
+    requestDevice: async ({ filters }) => hid.filter((x) => filters.some((f) => f.vendorId === x.vendorId && f.productId === x.productId)),
+    addEventListener: (t, f) => L[t] && L[t].push(f),
+  } });
+  window.confirm = () => true;
+  window.__saved = []; window.__handover = 0;
+  window.soulDesktop = {
+    saveFirmware: async (kind, name, bytes) => { window.__saved.push({ kind, name, size: bytes.length }); return "C:\\Users\\you\\Documents\\Soul HE\\stock-backup\\" + name; },
+    saveInfo: async () => "", saveSettings: async () => "", onCatcher() {}, openCatcher: async () => {},
+  };
+  window.__plug = async (opts) => {
+    const F = await import("/fake_hpmisp.mjs");
+    const d = F.fakeHpmIsp(opts);
+    hid.forEach((x) => L.disconnect.forEach((f) => f({ device: x })));
+    hid.length = 0; hid.push(d); window.__dev = d;
+    L.connect.forEach((f) => f({ device: d }));
+    return true;
+  };
+};
+
+(async () => {
+  const ok = (c, m) => { if (!c) { console.log("FAIL", m); process.exitCode = 1; } else console.log("ok  ", m); };
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1180, height: 1100 } });
+  p.errs = [];
+  p.on("pageerror", (e) => p.errs.push(String(e.stack || e)));
+  await p.addInitScript(mock);
+  await p.goto(URL);
+  await p.evaluate(() => { const d = document.getElementById("moreways"); if (d) d.open = true; });   // 2.22 layout: the box sits in the closed fold
+  await p.waitForSelector("#ochpm h4");
+  await p.evaluate(async () => { const m = await import("/opencaseui.mjs"); window.__ui = m.createOpenCaseUI({ connectSoul: async () => { window.__handover++; } }); });
+  const msg = () => p.textContent("#ochpm .ocmsg");
+  const waitMsg = (re) => p.waitForFunction((s) => new RegExp(s).test(document.querySelector("#ochpm .ocmsg")?.textContent + " " + document.querySelector("#ochpm .ocmsg")?.className), re, { timeout: 120000 });
+  const h = await p.textContent("#ochpm");
+  ok(/HPMicro HPM5300/.test(h) && /MelGeek/.test(h) && /read twice/.test(h) && /beta/.test(h), "the HPMicro box: title (beta), MelGeek / SparkLink, whole chip read twice");
+  // A
+  await p.evaluate(async () => { const F = await import("/fake_hpmisp.mjs"); return window.__plug({ flash: F.makeStockFlash({ signed: true }) }); });
+  await p.click("#ochpm .ocfind");
+  await p.waitForSelector("#ochpmsave");
+  await p.click("#ochpmsave");
+  await waitMsg("can't go on|bad");
+  ok(/signed/.test(await msg()) && !(await p.$("#ochpminstall")), "A: signed stock: said so, Soul not offered");
+  ok((await p.evaluate(() => window.__dev.log.filter((l) => l[0] === "write" && l[1] === 0x10000).length)) === 0, "A: not one flash write");
+  // B
+  await p.evaluate(async () => { const F = await import("/fake_hpmisp.mjs"); window.__stock = F.makeStockFlash(); return window.__plug({ flash: window.__stock }); });
+  await p.click("#ochpm .ocfind");
+  await p.waitForSelector("#ochpmsave");
+  ok(!(await p.$("#ochpminstall")), "B: no install button before the chip is saved");
+  await p.click("#ochpmsave");
+  await waitMsg("both reads match|bad");
+  ok(/read twice, both reads match/.test(await msg()) && (await p.evaluate(() => window.__saved.some((s) => /^hpm5300-whole-chip-/.test(s.name) && s.size === 1 << 20))), "B: whole chip read twice, kept and saved to the stock-backup folder");
+  await p.waitForSelector("#ochpminstall");
+  await p.click("#ochpminstall");
+  await waitMsg("is written|bad");
+  ok(/Soul HPM is written and read back/.test(await msg()) && /key finder/.test(await msg()), "B: install reports success: " + (await msg()).slice(0, 90));
+  await p.waitForFunction(() => window.__handover === 1, null, { timeout: 5000 }).catch(() => {});
+  const st = await p.evaluate(async () => {
+    const H = await import("/hpmisp.mjs");
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.14.0.bin")).arrayBuffer());
+    const want = H.buildInstallImage(soul, window.__stock);
+    const d = window.__dev;
+    return { same: d.mem.every((x, i) => x === want[i]), bad: d.log.filter((l) => l[0] === "forbidden").length, hand: window.__handover };
+  });
+  ok(st.same && st.bad === 0 && st.hand === 1, "B: the pretend chip holds the Soul install image, nothing forbidden sent, the key finder was called");
+  // C
+  await p.click("#ochpmback");
+  await waitMsg("back on|bad");
+  ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__dev.mem.every((x, i) => x === window.__stock[i]))), "C: the saved copy goes back, byte for byte");
+  // D
+  await p.evaluate(async () => {
+    const H = await import("/hpmisp.mjs");
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.14.0.bin")).arrayBuffer());
+    return window.__plug({ flash: H.buildInstallImage(soul, window.__stock) });
+  });
+  await p.evaluate(() => window.__ui.notice());
+  await p.waitForFunction(() => !!document.querySelector("#ochpmback"));
+  ok(!(await p.$("#ochpminstall")), "D: a new recovery-mode session: no install before a new save");
+  await p.click("#ochpmback");
+  await waitMsg("back on|bad");
+  ok(/saved copy is back on/.test(await msg()) && (await p.evaluate(() => window.__dev.mem.every((x, i) => x === window.__stock[i]))), "D: later, the copy kept on this PC is checked against the chip and goes back");
+  ok(p.errs.length === 0, "no page errors " + p.errs.join(" | "));
+  await b.close();
+})().catch((e) => { console.error(e); process.exit(1); });

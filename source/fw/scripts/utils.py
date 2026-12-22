@@ -69,6 +69,20 @@ def get_driver(keyboard: str):
             return STM32F401XX
         case "gd32f4xx":
             return GD32F4XX
+        case "gd32f30x":
+            return GD32F30X
+        case "ch32v30x":
+            return CH32V30X
+        case "hpm5300":
+            return HPM5300
+        case "m480":
+            return M480
+        case "n32g43x":
+            return N32G43X
+        case "n32h48x":
+            return N32H48X
+        case "ch58x":
+            return CH58X
         case _:
             raise ValueError(f"Unsupported driver: {driver}")
 

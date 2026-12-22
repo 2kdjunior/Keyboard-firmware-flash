@@ -54,13 +54,41 @@ export const KEYCHRON_RESEARCH = [
   { pids: range(0x0ea3, 0x0ead), name: "Keychron K10 HE (newer revision)" },
   { pids: [0x0ba8], name: "Keychron HE (newer model)" },
   { pids: [0x0bb0], name: "Keychron Q11 HE (split)" },
+  // Round 5 (newer): in Keychron Launcher's product list (as saved by
+  // PashOK7/HallJoy, docs/research/keychron-catalog-sources/87582673x),
+  // not in Keychron's public source (2025q3, hall_effect_playground)
+  { pids: [0x0e30, 0x0e31, 0x0e32], name: "Keychron K3 HE" },
 ];
-// Wired-only 8000 Hz boards: USB IDs and chip not public. Every Keychron 8K
-// board that IS in the source is an Artery AT32F405 [guess: these too].
-export const KEYCHRON_8K = ["Q1 HE 8K", "Q3 HE 8K", "Q6 HE 8K"].map((m) => ({ id: m.replace(/ /g, "-"), name: `Keychron ${m}` }));
+// Wired-only 8000 Hz boards ("Q HE 8K"). Round 5 (newer, 2026-12-22):
+// - USB IDs: Keychron Launcher's own product entries (vendorProductId and
+//   pid fields), saved by PashOK7/HallJoy in
+//   docs/research/keychron-catalog-sources/{875827216..875827296}-launcher.json
+//   and firmware/10x0-*.json (Launcher API answers with the stock .bin URLs).
+// - Every one of them has "bootloader": "XJ" in Launcher, where the
+//   STM32F401 boards have none: not ST's ROM DFU.
+// - Chip: Keychron's own spec page for the Q19 HE 8K says "MCU HPM5321
+//   (1 MB)", the Lemokey L5 HE 8K launched with "RISC-V 32-bit HPM5321ICB"
+//   (Notebookcheck, 2025-02-10), and the Q1 HE 8K page says "MCU 1MB", which
+//   no STM32F401 / AT32F405 has. "XJ" reads as XianJi (先楫), HPMicro's
+//   Chinese name. So: HPMicro HPM5321 (RISC-V) [strong inference].
+// - None of them is in Keychron's public QMK source, so no wiring is known.
+// The rows with pids: [] have no public USB ID: listed, never matched.
+const KC8K = [
+  ["Q1 HE 8K ANSI", [0x1010]], ["Q1 HE 8K ISO", [0x1011]], ["Q1 HE 8K JIS", [0x1012]],
+  ["Q2 HE 8K", [0x1020]],
+  ["Q3 HE 8K ANSI", [0x1030]], ["Q3 HE 8K ISO", [0x1031]], ["Q3 HE 8K JIS", [0x1032]],
+  ["Q5 HE 8K", [0x1050]], ["Q6 HE 8K", [0x1060]],
+  ["Q16 HE 8K", []], ["Q19 HE 8K", []],
+];
+export const KEYCHRON_8K = [
+  ...KC8K.map(([m, pids]) => ({ id: m.replace(/ /g, "-"), name: `Keychron ${m}`, vid: KEYCHRON_VID, pids })),
+  { id: "Lemokey-L5-HE-8K", name: "Lemokey L5 HE 8K", vid: LEMOKEY_VID, pids: [] },
+];
+export const KEYCHRON_8K_CHIP = "HPMicro HPM5321 (RISC-V), by Keychron's own specs [strong inference]";
 
 export const keychronVariantByUsb = (vid, pid) => KEYCHRON_VARIANTS.find((v) => v.vid === vid && v.pid === pid) || null;
-export const keychronResearchByUsb = (vid, pid) => vid === KEYCHRON_VID ? KEYCHRON_RESEARCH.find((r) => r.pids.includes(pid)) || null : null;
+export const keychron8kByUsb = (vid, pid) => KEYCHRON_8K.find((k) => k.vid === vid && k.pids.includes(pid)) || null;
+export const keychronResearchByUsb = (vid, pid) => (vid === KEYCHRON_VID ? KEYCHRON_RESEARCH.find((r) => r.pids.includes(pid)) : null) || keychron8kByUsb(vid, pid);
 
 // How to put each board in its update mode (no case opening)
 export function updateModeSteps(v) {

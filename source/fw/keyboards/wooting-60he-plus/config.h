@@ -1,0 +1,59 @@
+/*
+ * Soul 60HE+: board settings for the Wooting 60HE+ (GD32F303, 31E3:1320).
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU General Public License as published by the Free Software
+ * Foundation, either version 3 of the License, or (at your option) any later
+ * version. See <https://www.gnu.org/licenses/>.
+ *
+ * The pins below were read from openwoot (https://github.com/Mewski/openwoot,
+ * MIT, Copyright (c) 2026 Mewski), boards/wooting-60he-plus and
+ * crates/openwoot-gd32f3, which took them from the stock firmware. Nothing
+ * here has been run on a keyboard, by openwoot or by Soul.
+ */
+
+#pragma once
+
+// Firmware sits behind the Wooting bootloader (0x08000000-0x08006FFF), which
+// is never written. board_enter_bootloader() asks it to stay in update mode
+// through backup data register 0 (0x504), see src/hardware/gd32f30x/board.c.
+#define BOARD_BOOTLOADER_WOOTING 1
+
+// PB5 enables the IS31FL3741 LED driver. Soul has no lighting for this board
+// yet, so it is held low and the LEDs stay dark.
+#define BOARD_GPIO_LOW_PORTS {GPIOB}
+#define BOARD_GPIO_LOW_PINS {GPIO_PIN_5}
+
+// D+ pull-up on PA15 (high = attached)
+#define BOARD_USB_PULLUP_PORT GPIOA
+#define BOARD_USB_PULLUP_PIN GPIO_PIN_15
+
+// Four 16:1 multiplexers share the address lines PB0, PB1, PB10, PB11 and are
+// all enabled together (active-low enables), one per ADC input
+#define ADC_MUX_ENABLE_PORTS {GPIOB, GPIOB, GPIOC, GPIOC}
+#define ADC_MUX_ENABLE_PINS {GPIO_PIN_8, GPIO_PIN_9, GPIO_PIN_13, GPIO_PIN_14}
+
+// The sensors' zero-field level is a reference voltage on PA4 (ADC channel
+// 4), converted with every multiplexer address. A key moves away from it in
+// either direction: Soul uses 2048 + |reading - reference|. If the reference
+// reads 0, openwoot's fallback 2482 is used.
+#define ADC_REFERENCE_CHANNEL 4
+#define ANALOG_REFERENCE_FALLBACK 2482
+
+// Settle time after changing the multiplexer address
+#define ADC_SAMPLE_DELAY 4
+
+// Bootmagic: hold Esc while plugging in -> the Wooting bootloader's update
+// mode. (The bootloader's own combo, Fn + Backspace at plug-in, works without
+// Soul and is the one to rely on.)
+#define BOOTMAGIC_KEY 0
+#define BOOTMAGIC_REL_MARGIN 400
+#define BOOTMAGIC_MIN_ADC 0
+
+#define DEFAULT_ACTIVE_PROFILES 4
+#define DEFAULT_ACTIVE_LAYERS 4
+#define SOUL_SETTINGS_OFFSET 12288
+
+#define DEFAULT_RT_DOWN 11
+#define DEFAULT_RT_UP 11
+#define SOUL_DEFAULT_FLAGS (SOUL_KEY_INTENT | SOUL_KEY_PRINT)

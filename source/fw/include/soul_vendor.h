@@ -36,6 +36,21 @@
  *    or no USB set-up within 10 s, lands in NuPhy's updater. Soul never
  *    writes below 0x08037000 except that one flag sector, and never the
  *    identity block or the marker sector.
+ *  - Witmod W669 (AULA WIN 60 / 68 HE standard, KP-TE153, Redragon K673 /
+ *    K686 / K552-M; 2E3C:C365, update mode 2E3C:2F00): a 16 KB HID IAP
+ *    bootloader below 0x08004000, app at 0x08004000. It starts the app only
+ *    when 0x08010000 holds 0x5AA57733 and a pointer to an info block whose
+ *    word at +0x50 is 0x5AA5FFFF, and stays in update mode while the keys of
+ *    the info block's boot mask are held at plug-in (it reads the Hall
+ *    sensors itself: S + G + C on the WIN 68 HE). Soul keeps that header and
+ *    info block alone in the 2 KB sector at 0x08010000 (the info block is the
+ *    stock one, copied in by the PC from the owner's stock file). The way
+ *    to the updater is to erase that one sector: the bootloader then stays
+ *    in update mode. Soul never writes 0x08021800-0x08021FFF (Witmod's
+ *    identity record, which the bootloader keeps too) nor below 0x08004000.
+ *    The chip's ROM recovery mode is not used from Soul here: it talks on
+ *    the full-speed pins (PA11 / PA12), and the W669 wires USB-C to the
+ *    high-speed core (PB14 / PB15), so the W669 updater stands in for it.
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
@@ -53,6 +68,9 @@
 #define SOUL_VENDOR_NUPHY 3
 // Bytech "BY" boards (APM32F4, STM32F405 build): include/soul_bytech.h
 #define SOUL_VENDOR_BYTECH 4
+// Witmod W669 (fw/keyboards/w669-at32). 0x69, not 5: other boards may take
+// the small numbers; this one only has to differ from them
+#define SOUL_VENDOR_W669 0x69
 
 // Right after the vector table. build.py fills in length and crc: STM32-style
 // CRC-32 (poly 0x04C11DB7, init 0xFFFFFFFF, 32-bit words, no reflection, the
@@ -178,5 +196,32 @@ bool soul_vendor_command(const uint8_t *in, uint8_t *out, bool *handled);
 bool soul_nuphy_armed(void);
 // The LED drivers into shutdown (board.c, after the clocks are up)
 void soul_nuphy_leds_off(void);
+#endif
+
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_W669
+// The W669 bootloader's header (fw/linker/at32f405-soul-w669.ld puts it
+// alone in the 2 KB sector at 0x08010000, with the info block after it)
+#define SOUL_W669_HEADER_ADDR 0x08010000u
+#define SOUL_W669_HEADER_MAGIC 0x5AA57733u
+#define SOUL_W669_INFO_MAGIC 0x5AA5FFFFu
+#define SOUL_W669_INFO_OFFSET 0x40u
+// Witmod's identity record: never erased by its bootloader, never by Soul
+#define SOUL_W669_KEEP_START 0x08021800u
+#define SOUL_W669_KEEP_END 0x08022000u
+typedef struct {
+  char id[0x50];          // "SOUL,<the stock id>" (the PC writes it)
+  uint32_t magic;         // SOUL_W669_INFO_MAGIC
+  uint32_t flags;         // bit 19: PB8 strap honoured; bit 0: 3-bit mux board
+  uint32_t threshold;     // the bootloader's own "pressed" level (raw >> 3)
+  uint32_t reserved;
+  uint8_t unpopulated[16]; // [ADC input] bit = select phase with no sensor
+  uint8_t boot_keys[16];   // [ADC input] bit = select phase of a boot key
+} soul_w669_info_t;
+typedef struct {
+  uint32_t magic;                 // SOUL_W669_HEADER_MAGIC
+  const soul_w669_info_t *info;   // SOUL_W669_HEADER_ADDR + INFO_OFFSET
+  uint8_t pad[SOUL_W669_INFO_OFFSET - 8];
+  soul_w669_info_t info_block;
+} soul_w669_header_t;
 #endif
 #endif

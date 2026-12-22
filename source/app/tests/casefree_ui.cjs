@@ -12,7 +12,7 @@
 //     maker's update file (a pretend ry_upgrade zip from make_ry_packages.py):
 //     another model's package is refused, the right one becomes the stock
 //     copy -> install Soul AT32 -> put that stock firmware back.
-//  E. A board on RongYuan's own ry6602 chip (model 4039, 3151:502D): only
+//  E. A board on a WCH CH584M marked RY6602 (model 4039, 3151:502D): only
 //     its model number is asked, then nothing is offered.
 //  F. Attack Shark X68 HE V2 (39AB:9016, model 4298): recovery only, the
 //     card says the update mode on that ID is not confirmed.
@@ -529,14 +529,14 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     await p.close();
   }
 
-  // E. RongYuan's own ry6602 chip on 3151:502D
+  // E. A WCH CH584M (marked RY6602) on 3151:502D
   {
     const p = await page("ry-other");
     await p.waitForSelector(".dev.casefree");
     await p.click(".dev.casefree button:has-text('Check which model it is')");
     await p.waitForFunction(() => /not an Artery AT32 chip/.test(document.querySelector(".dev.casefree").textContent));
     const card = await text(p, ".dev.casefree");
-    ok(/model 4039/.test(card) && /ry6602/.test(card) && /Soul can't go on it/.test(card), "model 4039: RongYuan's own ry6602 chip, refused in a plain sentence");
+    ok(/model 4039/.test(card) && /WCH CH584M \(marked RY6602\)/.test(card) && /Soul can't go on it/.test(card), "model 4039: a WCH CH584M (marked RY6602), refused in a plain sentence");
     const st = await text(p, ".dev.casefree .st"), buttons = await text(p, ".dev.casefree .row");
     ok(!/Install Soul AT32|update file|Check which/.test(buttons) && !/BOOT pad/.test(st), "no install, no update file, no recovery steps: " + buttons);
     ok(JSON.stringify(await p.evaluate(() => window.__sent)) === JSON.stringify([0x8f]), "only the model number was asked (0x8F), nothing else sent");

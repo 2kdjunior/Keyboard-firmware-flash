@@ -19,3 +19,11 @@ if ls ../app/firmware/keychron/*.bin >/dev/null 2>&1; then mkdir -p web/firmware
 if ls ../app/firmware/nuphy/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/nuphy && cp ../app/firmware/nuphy/*.bin web/firmware/nuphy/; fi
 # Wooting 80HE, no case opening (beta): the Soul build once it exists
 if ls ../app/firmware/wooting/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/wooting && cp ../app/firmware/wooting/*.bin web/firmware/wooting/; fi
+# Sonix SN34F280 (AULA MINI 60 HE PRO V1.53, beta): the Soul features overlay
+if ls ../app/firmware/sonix/*.json >/dev/null 2>&1; then mkdir -p web/firmware/sonix && cp ../app/firmware/sonix/*.json web/firmware/sonix/; fi
+# Nations N32H48x (Luminkey Magger60 HE, beta): Soul N32H HE
+if ls ../app/firmware/nations/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/nations && cp ../app/firmware/nations/*.bin web/firmware/nations/; fi
+# Round 5 (2.24.0): the open-the-case box's Soul builds (app/opencaseui.mjs)
+for d in ch32v hpm m480; do
+  if ls ../app/firmware/$d/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/$d && cp ../app/firmware/$d/*.bin web/firmware/$d/; fi
+done

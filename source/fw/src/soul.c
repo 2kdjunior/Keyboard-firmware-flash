@@ -35,7 +35,7 @@ lp_learned_t soul_lp_learned[NUM_KEYS];
 lp_key_t soul_lp_keys[NUM_KEYS];
 bool soul_lp_dirty;
 soul_shadow_t soul_shadow;
-soul_noise_t soul_noise[NUM_KEYS];
+soul_noise_t soul_noise[SOUL_NOISE_KEYS];
 #if SOUL_ECHO_ON
 soul_echo_t soul_echo;
 #endif
@@ -456,8 +456,9 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   const intent_state_t *st = &intent_state[key];
   soul_shadow_note(&soul_shadow, key, raw,
                    intent ? st->speed.last : SOUL_SPEED_UNKNOWN);
-  soul_noise_feed_ex(&soul_noise[key], adc, raw, pressed, now_us,
-                     ((key + soul_noise_phase) & (SOUL_NOISE_EVERY - 1)) == 0);
+  if (SOUL_NOISE_MEASURED(key))
+    soul_noise_feed_ex(&soul_noise[key], adc, raw, pressed, now_us,
+                       ((key + soul_noise_phase) & (SOUL_NOISE_EVERY - 1)) == 0);
   if (soul_lp_keys[key].near) {
     // Lowest point mode: a stroke ended without firing though it may have
     // been meant (the missed-it key's pick)
@@ -1014,7 +1015,7 @@ void soul_init(void) {
 #if SOUL_ECHO_ON
   soul_echo_reset(&soul_echo);
 #endif
-  for (uint32_t i = 0; i < NUM_KEYS; i++)
+  for (uint32_t i = 0; i < SOUL_NOISE_KEYS; i++)
     soul_noise_reset(&soul_noise[i]);
   soul_live_init();
 }
@@ -1840,7 +1841,7 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // (u16), idle peak-to-peak (ADC counts), idle standard deviation x10,
     // deepest travel of a movement that did not press the key, 0
     if (in[1] == 1) {
-      for (uint32_t i = 0; i < NUM_KEYS; i++)
+      for (uint32_t i = 0; i < SOUL_NOISE_KEYS; i++)
         soul_noise_reset(&soul_noise[i]);
 #if defined(MATRIX_BOTTOM_CAPTURE_MS)
       // "Check my keys" starts with this: its press step then sets every
@@ -1859,9 +1860,10 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
       uint8_t *o = &out[2 + i * 8];
       put16(&o[0], key_matrix[k].adc_rest_value);
       put16(&o[2], key_matrix[k].adc_bottom_out_value);
-      o[4] = soul_noise_p2p(&soul_noise[k]);
-      o[5] = soul_noise_sd10(&soul_noise[k]);
-      o[6] = soul_noise[k].deep;
+      const bool measured = SOUL_NOISE_MEASURED(k);
+      o[4] = measured ? soul_noise_p2p(&soul_noise[k]) : 0;
+      o[5] = measured ? soul_noise_sd10(&soul_noise[k]) : 0;
+      o[6] = measured ? soul_noise[k].deep : 0;
       o[7] = 0;
     }
     return true;

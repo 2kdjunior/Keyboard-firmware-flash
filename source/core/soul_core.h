@@ -37,6 +37,11 @@
 #if !defined(SOUL_NUM_PAIRS)
 #define SOUL_NUM_PAIRS 4
 #endif
+// Keys the Key Print records: all of them, unless a chip with little RAM
+// (Soul N32G, 32 KB) lowers it; keys past it report no strokes
+#if !defined(SOUL_KP_KEYS)
+#define SOUL_KP_KEYS SOUL_NUM_KEYS
+#endif
 
 //--------------------------------------------------------------------+
 // Per-key settings (saved on the board, one table per profile)
@@ -697,12 +702,12 @@ typedef struct {
   uint32_t clock_us; // last tick
   uint32_t elapsed_ms;
   uint32_t elapsed_rem_us;
-  kp_key_t keys[SOUL_NUM_KEYS];
+  kp_key_t keys[SOUL_KP_KEYS];
   kp_pair_t pairs[SOUL_NUM_PAIRS];
   // Logical press state and times, for the pair overlap
-  uint32_t press_us[SOUL_NUM_KEYS];
-  uint32_t release_us[SOUL_NUM_KEYS];
-  bool down[SOUL_NUM_KEYS];
+  uint32_t press_us[SOUL_KP_KEYS];
+  uint32_t release_us[SOUL_KP_KEYS];
+  bool down[SOUL_KP_KEYS];
 } key_print_t;
 
 // Summary per key, as sent to the app (10 bytes)

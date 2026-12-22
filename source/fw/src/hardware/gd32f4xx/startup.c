@@ -252,14 +252,23 @@ __attribute__((section(".isr_vector"), used)) void (*const g_pfnVectors[16 + GD3
  * @brief Reset entry
  *
  * The Wooting bootloader (or any loader) may jump here with interrupts
- * enabled, its own stack and its own vector table. Mask interrupts until
- * board_init has switched every interrupt source off, take our own stack,
- * point VTOR at our table and switch the FPU on before any C runs.
+ * enabled, its own stack and its own vector table, and maybe with BASEPRI
+ * or FAULTMASK set or running on the process stack. Mask interrupts until
+ * board_init has switched every interrupt source off, clear BASEPRI and
+ * FAULTMASK (a priority mask left set would keep the USB and scan
+ * interrupts from ever running), go back to the main stack in privileged
+ * mode (CONTROL = 0) and take our own stack, point VTOR at our table and
+ * switch the FPU on before any C runs.
  */
 __attribute__((naked, noreturn)) void Reset_Handler(void) {
   __asm volatile("cpsid i\n"
+                 "movs r0, #0\n"
+                 "msr basepri, r0\n"
+                 "cpsie f\n"
+                 "msr control, r0\n"
+                 "isb\n"
                  "ldr r0, =_estack\n"
-                 "mov sp, r0\n"
+                 "msr msp, r0\n"
                  // VTOR = our vector table
                  "ldr r0, =0xE000ED08\n"
                  "ldr r1, =g_pfnVectors\n"

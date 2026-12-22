@@ -638,6 +638,10 @@
     <div class="devs" id="at32rec"></div>
     <div class="devs" id="wootingbox"></div>
     <div id="nuphybox"></div>
+    <div id="w669box"></div>
+    <div id="sonixbox"></div>
+    <div id="nationsbox"></div>
+    <div id="sparklinkbox"></div>
     <section id="finderbox" class="auto hidden" aria-label="Key finder"></section>
     <section id="lightbox" class="auto hidden" aria-label="Lights"></section>
     <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
@@ -683,6 +687,7 @@
       </details>
       <div id="keychronbox"></div>
       <div id="probebox"></div>
+      <div id="opencasebox"></div><!-- round 5: open the case once (WCH CH32V, HPMicro HPM5300, Nuvoton M480), app/opencaseui.mjs -->
     </div>
     </details>
   </section>
@@ -1046,12 +1051,19 @@ import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boar
 import { FIRMWARE_V1, FIRMWARE_AT32, FIRMWARE_CASEFREE } from "./devices.mjs";
 import { buildOnKeyboard, buildVersion, compareVersions, settingsKept } from "./at32version.mjs";
 import { createAt32UI } from "./at32ui.mjs";
+import { SOUL_CHIPS, soulChipOf } from "./soulchip.mjs";
 import { createPolling } from "./polling.mjs";
 import { createCaseFreeUI } from "./casefreeui.mjs";
 import { stockMarks } from "./casefree.mjs";
 import "./keychronui.mjs";
 import "./wootingui.mjs";
 import "./nuphyui.mjs";
+import "./w669ui.mjs";
+import "./sonixui.mjs";
+import "./stockcfgui.mjs";   // Settings for your keyboard (no flashing): stock firmware settings, app/stockcfg/
+import { nationsSoulActions } from "./nationsui.mjs";   // Luminkey Magger60 HE (Nations N32H48x)
+import { createSparkLinkUI } from "./sparklinkui.mjs";   // SparkLink XS117: Soul HPM through SparkLink's loader (beta)
+import { createOpenCaseUI } from "./opencaseui.mjs";   // open the case once (beta): WCH CH32V, HPMicro HPM5300, Nuvoton M480
 import "./probeui.mjs";
 import "./fwextractui.mjs";   // Find the firmware in the maker's updater (reads files only)
 import "./getstockui.mjs";   // updater watcher + USB recording (two more ways to a stock file)
@@ -1945,26 +1957,36 @@ function supportedList() {
   const groups = { ready: [], family: [], casefree: [], recovery: [], later: [], research: [], no: [] };
   for (const k of KEYBOARDS) groups[k.status].push(k.name.replace("MADLIONS ", ""));
   const uniq = (a) => [...new Set(a)];
-  const later = uniq(groups.later.filter((n) => !n.startsWith("ATK")));
+  // MadLions "Fire" boards on a WCH RISC-V chip (Soul CH32V, research)
+  const riscv = uniq(KEYBOARDS.filter((k) => !k.brand && /RISC-V/.test(k.chip)).map((k) => k.name.replace("MADLIONS ", "")));
   $("supported").innerHTML = [
     ["Supported now", groups.ready],
     ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
     ["No case opening (Soul AT32 through the maker's own updater, the key finder learns the wiring)", [...uniq(groups.casefree), "the 25 RongYuan models on RongYuan's own USB ID whose stock firmware RongYuan's server has: MonsGeek FUN60 (all), Attack Shark X65HE / X68 MAX, VKMS MAG75 Max, Akko MOD007S V3 HE / TAC75 HE, TITAN68HE / TITAN60 and more (the card checks the model)", "any other RongYuan Artery model when the maker sent you its update file (ry_upgrade)"]],
-    ["No case opening, beta (a Soul build made for the board, not yet run on a real one)", ["Wooting 80HE (through Wooting's own bootloader)", "NuPhy Air75 HE (through NuPhy's own update mode)", "Keychron Q0-Q6, Q12 and K2-K10 HE, Lemokey L1 and P1-P3 HE (through the chip's own update mode)"]],
-    ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every other RongYuan Hall effect board on an Artery chip: most Attack Shark HE, MonsGeek M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and more", "RongYuan boards under their brand's own USB ID: Attack Shark X68 HE V2 / X83 HE (39AB), Cherry Xtrfy MX 8.2 Pro TMR / K5 Pro TMR, MSI STRIKE 700 HE, VGN Neon75, Hator Skyfall MAG", "AULA WIN 60 / 68 HE (standard) and Redragon K673 / K686 / K617 HE / K552-M (Witmod board, probably an Artery chip: the recovery card confirms it)"]],
-    ["MadLions boards on a RISC-V chip, possible later (Soul needs a port to that chip first)", later],
-    ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "ATK68 V2 (a WCH RISC-V chip)", "Wooting 60HE+ (Wooting's bootloader route is proven, the Soul build isn't made yet)", "NuPhy Air60 HE (same chip as the Air75 HE, wiring not known yet)", "AULA WIN 60 / 68 HE PRO / MAX (a WCH RISC-V chip)", "DrunkDeer A75 Ultra / A75 Master (an NXP LPC55 chip)",
-      "MelGeek MADE68 Pro / Air, Real67 (an HPMicro RISC-V chip: a large new port, and the case opened once)"]],
-    ["Needs a closer look first", ["AULA HERO HE, FURYCUBE M68HE v2 / M35HE, IPI, Royal Kludge RK68 HE / RK-C60 / R75 Pro, Redragon K709PLB and Akko TAC75 HE (BY) (Bytech board, a Geehy APM32F405-class chip: very likely no case opening, needs one recording of the maker's updater)", "AULA HERO 68 HE PRO / ULTRA", "newer DrunkDeer boards",
-      "SparkLink boards: AULA AG75, GravaStar Mercury V75, Everglide SU75, Weikav EG75 HE, IROK, WLMOUSE Ying75, Chilkey Slice75 HE, EWEADN (chip not known yet)",
-      "MCHOSE Mix 87 III, Ace 68 III / Air III / Turbo 8K, Ace 75 8K (an ARM chip, model not known)",
+    ["No case opening, beta (a Soul build made for the board, not yet run on a real one)", ["Wooting 80HE and 60HE+ (through Wooting's own bootloader)", "NuPhy Air75 HE (through NuPhy's own update mode)", "Keychron Q0-Q6, Q12 and K2-K10 HE, Lemokey L1 and P1-P3 HE (through the chip's own update mode)",
+      "AULA MINI 60 HE PRO with stock firmware V1.53 (Soul features added to AULA's own firmware, through the Sonix box; the stock file is kept first)",
+      "Everglide AE64 Pro and SU75 Pro (V1 board) (Soul HPM through SparkLink's own loader, in the SparkLink box)"]],
+    ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every other RongYuan Hall effect board on an Artery chip: most Attack Shark HE, MonsGeek M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and more", "RongYuan boards under their brand's own USB ID: Attack Shark X68 HE V2 / X83 HE (39AB), Cherry Xtrfy MX 8.2 Pro TMR / K5 Pro TMR, MSI STRIKE 700 HE, VGN Neon75, Hator Skyfall MAG", "AULA WIN 60 / 68 HE (standard) and Redragon K673 / K686 / K617 HE / K552-M (Witmod W669 board, an Artery AT32F405)"]],
+    ["Open the case once, beta (the open-the-case box: the whole chip is saved first, a locked chip is refused; not yet run on a real keyboard)", [
+      "MelGeek MADE68 Pro / Air, Real67, WLMOUSE Ying75 and Chilkey Slice75 HE (an HPMicro chip: Soul HPM through the chip's recovery mode)",
+      "IROK ND75 HE / MU68 / NA87, E-YOOSO HZ-94 and the wired 8K AJAZZ AK820 MAX HE (a Nuvoton M484 on Witmod's board: Soul M480 through a debug probe)"]],
+    ["New chip ports, research only (built and checked on the PC, not offered yet, never run on a keyboard)", [
+      "MadLions boards on a WCH RISC-V chip: " + riscv.join(", ") + " (Soul CH32V: open the case once, after the maker's whole-chip file is loaded)",
+      "ATK68 V2, MCHOSE Jet 75 / Ace 68 / Ace 60 Pro / Mix 87 (first versions), NuPhy Halo65 / Field75 HE, FuryCube M30HE and AULA WIN 60 / 68 HE PRO / MAX (a WCH RISC-V chip: Soul CH32V, once the chip is confirmed)",
+      "WLMOUSE Ying75 and Chilkey Slice75 HE with the case shut (SparkLink's loader with an older file head: not checked yet)"]],
+    ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "NuPhy Air60 HE (same chip as the Air75 HE, wiring not known yet)", "DrunkDeer A75 Ultra / A75 Master (an NXP LPC55 chip)",
+      "RongYuan boards on a WCH CH584M (marked RY6602) or ry6609 chip: newer Attack Shark K86 HE, X85, M86, R86 / R96 Ultra, X87 Ultra, ... (RongYuan's updater takes any program, so no case opening once a port exists)"]],
+    ["Needs a closer look first", ["AULA HERO HE, FURYCUBE M68HE v2 / M35HE, IPI, Royal Kludge RK68 HE / RK-C60 / R75 Pro, Dareu COOL 68, Redragon K709PLB and Akko TAC75 HE (BY) (Bytech board, a Geehy APM32F405-class chip: very likely no case opening, needs one recording of the maker's updater)", "newer DrunkDeer boards",
+      "the other Sonix boards: AULA MINI 60 HE / MAX, AULA F75 HE, AJAZZ AK820 / AK980 MAX HE, Epomaker HE80, Fantech ATOM HE68, Langtu BOOM68, Red Square Alumix Yotei (update and way back to stock with the case shut; Soul features need one stock file of each)",
+      "SparkLink boards: AULA AG75 and HERO 68 HE PRO / ULTRA, GravaStar Mercury V75, AJAZZ AK680 MAX, Royal Kludge HE (C68 / C87 / C98 HE, M75 HE), Everglide SU75 / AE68 Max, Weikav EG75 HE, IROK, EWEADN (chip not known yet)",
+      "MCHOSE Mix 87 III, Ace 68 III / Air III / Air 2 / Turbo 8K, Ace 75 8K, Ace 60 and Luminkey Magger60 HE (most likely a Nations N32 chip: Soul needs a port first)",
+      "IROK MG75 V2 and Dareu EK60 HE (an ARM chip, model not known)",
       "SteelSeries Apex Pro TKL (2023 / Gen 3) and Apex Pro (maybe through SteelSeries GG's own updater)", "Corsair K70 MAX (most likely an NXP LPC55 chip), K70 PRO TKL and VANGUARD PRO 96", "Pulsar PCMK 2 HE (its updater is a UF2 drive)", "Wooting 60HE (ARM), Two HE (ARM), UwU", "MadLions MAD60 Light / MAD68 Light (older revisions), MAD Smart, Titan68 Turbo and MAD68 V2 Dual"]],
-    ["Not possible", ["ATK EDGE, RS6, RS7 V2 / Turbo, 68 RX, Hex80 and the first ATK68 / ATK75", "AULA MINI 60 HE and F75 HE, Fantech ATOM HE68, Langtu BOOM68 and Red Square Alumix Yotei (Sonix chip)", "Wooting 60HE v2 and 80HE+ (signed updates) and the older AVR Wootings",
-      "IROK ND75 HE, E-YOOSO HZ-94 and the wired 8K AJAZZ AK820 MAX HE (Nuvoton chip on Witmod's board)",
+    ["Not possible", ["ATK EDGE, RS6, RS7 V2 / Turbo, 68 RX, Hex80 and the first ATK68 / ATK75", "Wooting 60HE v2 and 80HE+ (signed updates) and the older AVR Wootings",
       "DrunkDeer A75 / A75 Pro / G60 / G65 / G75 (encrypted updates)", "Razer Huntsman V3 Pro (not possible yet)", "SteelSeries Apex Pro Mini (only by erasing the stock firmware for good)",
       "Glorious GMMK 3 HE (YiChip chip)", "Logitech PRO X TKL RAPID and ASUS ROG Azoth 96 HE / Falcata (Nordic radio chip, locked updates)",
-      "MCHOSE Jet 75, Ace 68 / Ace 60 (first versions), Ace 68 GT, FuryCube M30HE and NuPhy Halo65 / Field75 HE (WCH RISC-V chip)", "Meletrix Zoom65 V3 HE and BOOG75 (two chips)",
-      "RongYuan boards on YiChip or RongYuan's own ry6602 / ry6609 chips (Attack Shark K86 HE, X85 Pro, R86 / R96 Ultra, M86, ...)",
+      "MCHOSE Ace 68 GT / Turbo 16K (a newer WCH RISC-V chip)", "Meletrix Zoom65 V3 HE and BOOG75, IPI Flash75 Pro and Everglide SU75 Ultra (several chips)",
+      "RongYuan boards on YiChip chips (older Attack Shark K86 HE, X85 Pro, Yunzii RT68, ...: no public USB documents for the chip)",
       "ASUS ROG Falchion Ace HFX, Endgame Gear, HyperX (chip not known, treated as locked)"]],
   ].filter(([, l]) => l.length).map(([t, l]) => `<p class="note" style="margin:0 0 6px"><b style="color:var(--text)">${t}:</b> ${uniq(l).join(", ")}</p>`).join("") +
     `<p class="note" style="margin:0">Plug any of these in and press Check again: the card says what each one needs.</p>`;
@@ -2007,17 +2029,27 @@ async function scan() {
     const cf = cfui.card(k);
     if (cf) {
       state = cf.state; actions = cf.actions;
+    } else if (k.kind === "soul" && soulOther(k)) {
+      // A Soul build on a keyboard that is not a MadLions one (2.24): never
+      // offer the MAD68 HE's file or the MadLions way back for it
+      const o = soulOther(k);
+      title = `${o.name} running the Soul firmware`;
+      noPrimary = true;
+      state = (kb ? "The Soul firmware is on it. Its settings are in the pages on the left. " : "Soul firmware found. ") + o.back;
     } else if (k.kind === "soul" && (BOARD.at32 || at32Kb) && (kb || at32Kb)) {
       const link = kb || at32Kb;
       const vendor = at32ui.info?.vendor || 0;
-      title = vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : "Soul AT32 (Artery chip, set up by the key finder)";
+      const sc = SOUL_CHIPS[soulChipOf(k.devices?.[0]?.productName)];   // Soul CH32V / HPM / M480 share the AT32 screens
+      title = vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : `${sc.name} (${sc.chip.split(" ")[0]} chip, set up by the key finder)`;
+      if (vendor === 0x20) title = "Soul N32H (Luminkey updater, set up by the key finder)";
       noPrimary = true;
       state = BOARD.at32 ? `Soul AT32 is on it, set up for "${BOARD.name}" by the key finder. Its settings are in the pages on the left.`
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
       if (soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = soulUpd.state !== "older"; }
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
-      if (vendor) actions.push(...cfui.soulActions(link, vendor));
-      else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link)]);
+      if (vendor === 0x20) actions.push(...nationsSoulActions(link, { scan }));
+      else if (vendor) actions.push(...cfui.soulActions(link, vendor));
+      else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link, k.devices?.[0]?.productName)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {
       const stockFile = loadStockFile(BOARD.stockPid);
       const maker = KEYBOARDS.find((x) => x.pid === BOARD.stockPid)?.brand || "MadLions";
@@ -2060,6 +2092,10 @@ async function scan() {
     }
     if (desktop && !cf && k.kind === "stock" && k.status !== "ready" && k.vid === MADLIONS_VID && k.boot != null)
       actions.push(["Save its stock firmware", () => backupStock(k)]);
+    if (k.kind === "other" && k.nations && k.status === "beta") state = "No case opening (beta): Soul N32H HE goes on through Luminkey's own update mode, in the Luminkey box on this page, after the whole chip is saved; not yet run on a real keyboard.";
+    if (k.kind === "other" && k.sparklink && k.status === "beta") state = "No case opening (beta): Soul HPM goes on through SparkLink's own loader, in the SparkLink box on this page, after its stock file is kept; not yet run on a real keyboard.";
+    if (k.kind === "other" && k.sonix && k.status === "beta") state = "No case opening (beta): Soul features go on through the keyboard's own update channel, in the Sonix box on this page, after its stock file is kept; not yet run on a real keyboard.";
+    if (k.stockcfgText && !k.updater) state += " " + k.stockcfgText;
     if (k.kind === "unknown") state = "Not on this program's list yet.";
     if (k.kind === "other" && k.updater) state = "It is in update mode. " + state;
     actions.push(["Save keyboard info", () => saveInfo(k)]);
@@ -2226,6 +2262,14 @@ function rememberSeen(list) {
   }
   try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* full */ }
 }
+// Soul builds for keyboards that are not MadLions boards, by their USB name
+// (fw/keyboards/*/keyboard.json "name"): what to call them and their way back
+function soulOther(k) {
+  const n = k?.devices?.[0]?.productName || "";
+  const w = /^Soul (80HE|60HE\+)$/.exec(n);
+  if (w) return { name: `Wooting ${w[1]}`, back: "Updates and the way back to Wooting's own firmware are in the Wooting card: Wootility puts the stock firmware back (unplug, hold the recovery keys, plug in, let go)." };
+  return null;
+}
 async function infoText(k) {
   const seen = seenIds();
   const cat = KEYBOARDS.find((x) => x.vid === k.vendorId && (x.pid === k.productId || x.boot === k.productId));
@@ -2234,7 +2278,7 @@ async function infoText(k) {
   const seenTxt = (pid) => (pid != null && seen[idTxt(k.vendorId, pid)] ? `seen by this program ${new Date(seen[idTxt(k.vendorId, pid)].last).toLocaleString()}` : "not seen by this program yet");
   const L = [];
   L.push("Soul HE keyboard info", `Saved ${new Date().toLocaleString()}`, "");
-  L.push(`Keyboard: ${k.kind === "soul" ? "MADLIONS MAD68 HE Limited running the Soul firmware" : k.name}`);
+  L.push(`Keyboard: ${k.kind === "soul" ? (soulOther(k) ? `${soulOther(k).name} running the Soul firmware` : k.devices?.[0]?.productName && k.devices[0].productName !== "Soul 68 HE" ? `${k.devices[0].productName} (the Soul firmware)` : "MADLIONS MAD68 HE Limited running the Soul firmware") : k.name}`);
   L.push(`Status: ${k.kind === "soul" ? "Soul firmware on it" : k.kind === "updater" ? "in update mode right now" : (STATUS_TEXT[k.status] || k.status)}`);
   if (cat?.chip || k.chip) L.push(`Chip: ${cat?.chip || k.chip}`);
   L.push("", "USB IDs (the same as Device Manager > the keyboard > Details > Hardware Ids)");
@@ -2970,6 +3014,11 @@ const cfui = createCaseFreeUI({
   scan: () => scan(),
   dropKeyboard: () => { kb = null; kbDevice = null; at32Kb = null; },
 });
+
+// SparkLink XS117 boards (app/sparklinkui.mjs): Soul's read-memory and update
+// mode for the way back
+const slui = createSparkLinkUI({ kb: () => (pretend ? null : kb), vendor: () => at32ui.info?.vendor || 0, status, desktop });
+createOpenCaseUI({ connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")), status, desktop });
 
 // Soul 2.08 features (travel.mjs, calib.mjs, presets.mjs, guard.mjs,
 // share.mjs, watcher.mjs): what they may read and call on this page
