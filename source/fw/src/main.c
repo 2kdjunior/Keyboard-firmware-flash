@@ -72,6 +72,14 @@ bool wear_leveling_busy(void) {
  * @return None
  */
 __attribute__((noinline)) void main_settings_task(void) {
+#if defined(MATRIX_CHANGE_HOOK)
+  // Everything here counts ms: once a millisecond, not every scan (r7)
+  static uint32_t last_ms;
+  const uint32_t now = timer_read();
+  if (now == last_ms)
+    return;
+  last_ms = now;
+#endif
   const bool pressed = main_key_pressed();
   wear_leveling_task(tud_suspended() ||
                      (tud_mounted() && !pressed &&

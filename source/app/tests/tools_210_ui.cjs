@@ -1,8 +1,8 @@
 // Soul 2.10 tools with the pretend keyboard: "What fired and why" (events in
 // words, the session scorecard, a trace, "That was a misclick" sending 0xB1
 // with the key, "That was meant" kept in the program), "Tournament mode in
-// this profile", the USB link card (healthy, a slow port, Soul AT32 before
-// and from r6), the Windows
+// this profile", the Keyboard speed card (a healthy and a slow port, Soul
+// AT32 before r6, from r6 and from r7, no key pressed), the Windows
 // check card (with a stand-in for the Windows program), and the same pages on
 // a 2.09 keyboard.
 // usage: node tools_210_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py,
@@ -157,6 +157,36 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(/asks every 0\.25 ms \(4000 Hz\)/.test(await text(a32, "#usbbox")), "Soul AT32 (r6): the rate in effect (4000 Hz), not 8000");
   ok(!a32.errors.length, "no page errors: " + a32.errors.join(" | "));
   await a32.close();
+
+  // Soul AT32 from r7: the keyboard's own scan count x its keys, one round,
+  // the polling rate, and reading -> PC (0.048 + 0.062 ms)
+  const fast = await open(context, "", () => { window.__soulFakeUsb = "fast"; });
+  await tab(fast, "board");
+  await fast.waitForSelector("#speedfacts");
+  const N = 68;   // the pretend MAD68
+  const sp = await text(fast, "#usbbox");
+  ok(sp.includes((4200 * N).toLocaleString("en-GB")), `Keyboard speed: ${4200 * N} key readings a second (4,200 scans x ${N} keys)`);
+  ok(/0\.24 ms\s+To read all 68 keys once/.test(sp) && /8,000 Hz/.test(sp) && /0\.11 ms\s+From a key's reading to the PC/.test(sp), "Keyboard speed: one round, polling rate, reading to PC");
+  if (process.env.SHOT) await (await fast.$("#usbbox")).screenshot({ path: process.env.SHOT + "-fast.png" });
+  await fast.click("#usbgo");
+  await fast.waitForFunction(() => /Type for 4 seconds/.test(document.querySelector("#usbbox").innerText));
+  ok(await fast.isDisabled("#usbgo"), "Measure: says to type, the button waits");
+  await fast.waitForFunction(() => /Measure again/.test(document.querySelector("#usbbox").innerText), null, { timeout: 15000 });
+  ok(/answering every poll/.test(await text(fast, "#usbbox")), "Measure: 4 seconds added up, the verdict");
+  await fast.click("#usbnums summary");
+  ok(/0\.07 ms\s+The slowest of those/.test(await text(fast, "#usbbox")), "the slowest reading-to-report time in the numbers");
+  if (process.env.SHOT) await fast.screenshot({ path: process.env.SHOT + "-page.png", fullPage: true });
+  ok(!fast.errors.length, "no page errors: " + fast.errors.join(" | "));
+  await fast.close();
+  // No key pressed meanwhile: no times and no verdict, only the scan and rate
+  const idle = await open(context, "", () => { window.__soulFakeUsb = "idle"; });
+  await tab(idle, "board");
+  await idle.waitForSelector("#speedfacts");
+  const it = await text(idle, "#usbbox");
+  ok(/285,600/.test(it) && !/answering every poll|to the PC, on average|0\.00 ms/.test(it) && /type for 4 seconds/.test(it), "nothing pressed: no times, no verdict, says how to measure");
+  if (process.env.SHOT) await (await idle.$("#usbbox")).screenshot({ path: process.env.SHOT + "-idle.png" });
+  ok(!idle.errors.length, "no page errors: " + idle.errors.join(" | "));
+  await idle.close();
 
   // A 2.09 keyboard: says what it needs, nothing breaks
   const old = await open(context, "?pretend=2.09");

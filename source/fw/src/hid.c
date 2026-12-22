@@ -554,6 +554,14 @@ void hid_send_reports(void) {
 #endif
 }
 
+bool hid_report_waiting(void) {
+#if !defined(HID_DISABLED)
+  return kb_pending;
+#else
+  return false;
+#endif
+}
+
 void hid_task(void) {
 #if !defined(HID_DISABLED)
   // Backstop for the completion callback (a report that waited out a

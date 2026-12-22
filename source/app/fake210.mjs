@@ -2,7 +2,8 @@
 // it): the event log (0xB4) and traces (0xB6) with made-up play, Tournament
 // mode per profile (0xD5 sub-ops 2/3) and the USB link numbers (0xB3). Set
 // globalThis.__soulFakeUsb = "slow" to pretend a slow USB port (tests);
-// "at32old" / "at32": the numbers of Soul AT32 before / from r6 (STATS and
+// "at32old" / "at32": the numbers of Soul AT32 before / from r6, "fast" /
+// "idle": from r7, typing / no key pressed (STATS and
 // the INFO bytes the USB link card reads).
 // While Key Print records, the movement keys get made-up strokes in the log
 // too (Settings cost, settingscost.mjs).
@@ -107,6 +108,12 @@ export function fake210({ N, P, now, st }) {
             // Soul AT32 from r6 at 4000 Hz: the wait timed in the USB interrupt
             put(1, 1860, 4); put(5, 1860, 4); put(11, 140, 2); put(13, 250, 2); put(15, 0, 2);
             r[19] = 1; r[22] = 4; r[23] = 1;
+          } else if (mode === "fast" || mode === "idle") {
+            // Soul AT32 from r7 at 8000 Hz: 4,200 scans a second and the
+            // changes counted. "idle": no key is pressed, so no times
+            put(1, 4200, 4); put(5, 4200, 4); put(9, 80, 2); r[19] = 1; r[22] = 8; r[23] = 3;
+            const n = mode === "fast" ? 14 : 0;
+            put(11, n ? 62 : 0, 2); put(13, n ? 121 : 0, 2); put(15, 0, 2); put(17, n ? 48 : 0, 2); put(24, n ? 71 : 0, 2); put(26, n, 2);
           }
           return true;
         }

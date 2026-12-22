@@ -316,7 +316,156 @@ static void test_r6_usb_link(void) {
   fake_high_speed = true;
 }
 
+#if defined(MATRIX_CHANGE_HOOK)
+// r7: reports from the middle of a scan (layout_column_task, called by the
+// matrix after each column; no new millisecond between any of these)
+static void edge(int k, bool down) {
+  key_matrix[k].is_pressed = down;
+  key_matrix[k].distance = down ? 200 : 0;
+  layout_key_changed = true; // as matrix_scan_key
+  layout_column_task();
+}
+static bool host_has(uint8_t kc) {
+  const uint16_t h = keycode_to_hid[kc];
+  return (fake_host_kb[8 + h / 8] >> (h & 7)) & 1;
+}
+static void test_r7_column_reports(void) {
+  boot();
+  setkm(0, 1, KC_A);
+  setkm(0, 2, KC_D);
+  setkm(0, 3, KC_W);
+  tick(3);
+  edge(1, true);
+  CHECK(host_has(KC_A), "r7 a press is in the endpoint before the scan is over");
+  // Nothing changed: no report, whatever is held
+  fake_kb_instant = false;
+  layout_column_task(), layout_task(), layout_task();
+  CHECK(!fake_kb_len, "r7 nothing changed: no report");
+  // Inside one poll: D down, W down, W up. The PC sees every one
+  edge(2, true);
+  CHECK(fake_kb_len, "r7 D waits for the PC");
+  edge(3, true), edge(3, false);
+  fake_host_take();
+  CHECK(host_has(KC_D) && !host_has(KC_W), "r7 first poll: D");
+  layout_column_task(); // the next column: the freed endpoint is filled again
+  CHECK(fake_kb_len, "r7 the next report is ready one column later");
+  fake_host_take();
+  CHECK(host_has(KC_W), "r7 second poll: W down (a tap inside one poll is not lost)");
+  layout_column_task();
+  fake_host_take();
+  CHECK(!host_has(KC_W) && host_has(KC_A) && host_has(KC_D), "r7 third poll: W up, A D held");
+  layout_column_task();
+  CHECK(!fake_kb_len, "r7 and no more reports");
+  fake_kb_instant = true;
+  edge(1, false), edge(2, false);
+  tick(2);
+  CHECK(!host_any(), "r7 all let go");
+}
+
+// SOCD (Null Bind): the change of side is one report, and "deeper wins" is
+// looked at every pass while both are held, with no key changing
+static void test_r7_null_bind(void) {
+  boot();
+  setkm(0, 1, KC_A);
+  setkm(0, 2, KC_D);
+  advanced_key_t ak = {.layer = 0, .key = 1, .type = AK_TYPE_NULL_BIND};
+  ak.null_bind.secondary_key = 2;
+  ak.null_bind.behavior = NB_BEHAVIOR_LAST;
+  EECONFIG_WRITE_N(profiles[0].advanced_keys[0], &ak, sizeof(ak));
+  layout_load_advanced_keys();
+  tick(3);
+  edge(1, true);
+  CHECK(host_has(KC_A), "r7 SOCD: A");
+  edge(2, true);
+  layout_column_task();
+  CHECK(!host_has(KC_A) && host_has(KC_D), "r7 SOCD last wins: D alone");
+  edge(2, false);
+  layout_column_task();
+  CHECK(host_has(KC_A) && !host_has(KC_D), "r7 SOCD: back to A");
+  edge(1, false);
+  tick(2);
+  ak.null_bind.behavior = NB_BEHAVIOR_DISTANCE;
+  EECONFIG_WRITE_N(profiles[0].advanced_keys[0], &ak, sizeof(ak));
+  layout_load_advanced_keys();
+  tick(3);
+  edge(1, true), edge(2, true);
+  key_matrix[1].distance = 210, key_matrix[2].distance = 100;
+  layout_task(), layout_column_task(), layout_task(), layout_column_task();
+  const bool a = host_has(KC_A), d = host_has(KC_D);
+  key_matrix[1].distance = 100, key_matrix[2].distance = 210;
+  layout_task(), fake_usb_task(), layout_task(), fake_usb_task();
+  CHECK(a && !d && !host_has(KC_A) && host_has(KC_D),
+        "r7 SOCD deeper wins: the deeper key changes sides within a millisecond");
+  edge(1, false), edge(2, false);
+  tick(2);
+  CHECK(!host_any(), "r7 SOCD: all let go");
+}
+
+// Tap-Hold still waits its time, and another key's press still decides it
+static void test_r7_tap_hold(void) {
+  boot();
+  setkm(0, 1, KC_A);
+  setkm(0, 2, KC_D);
+  advanced_key_t ak = {.layer = 0, .key = 1, .type = AK_TYPE_TAP_HOLD};
+  ak.tap_hold = (tap_hold_t){KC_F, KC_LEFT_SHIFT, 200, true};
+  EECONFIG_WRITE_N(profiles[0].advanced_keys[0], &ak, sizeof(ak));
+  layout_load_advanced_keys();
+  tick(3);
+  edge(1, true);
+  tick(150);
+  CHECK(!host_any(), "r7 Tap-Hold: nothing yet at 150 ms");
+  tick(60);
+  CHECK(fake_host_kb[0] & 0x02, "r7 Tap-Hold: Shift at 200 ms");
+  edge(1, false);
+  tick(5);
+  CHECK(!host_any(), "r7 Tap-Hold: let go");
+  edge(1, true);
+  edge(2, true);
+  tick(1);
+  CHECK((fake_host_kb[0] & 0x02) && host_has(KC_D), "r7 Tap-Hold: another key decides it at once");
+  edge(2, false), edge(1, false);
+  tick(5);
+  CHECK(!host_any(), "r7 Tap-Hold: all let go");
+}
+
+// Full press (Dynamic Keystroke): a key let go of and pressed again reaches
+// the PC as two reports, the second in the poll after the first
+static void test_r7_full_press(void) {
+  boot();
+  advanced_key_t ak = {.layer = 0, .key = 1, .type = AK_TYPE_DYNAMIC_KEYSTROKE};
+  ak.dynamic_keystroke.keycodes[0] = KC_W;
+  // press at the actuation point, press again at the bottom, release on the way up
+  ak.dynamic_keystroke.bitmap[0] =
+      DKS_ACTION_PRESS | DKS_ACTION_PRESS << 2 | DKS_ACTION_RELEASE << 6;
+  ak.dynamic_keystroke.bottom_out_point = 220;
+  EECONFIG_WRITE_N(profiles[0].advanced_keys[0], &ak, sizeof(ak));
+  layout_load_advanced_keys();
+  tick(3);
+  edge(1, true);
+  CHECK(host_has(KC_W), "r7 Full press: W goes out in the same pass");
+  tick(2);
+  fake_kb_instant = false;
+  key_matrix[1].distance = 230;
+  layout_task();
+  fake_host_take();
+  const bool up = !host_has(KC_W);
+  layout_column_task();
+  fake_host_take();
+  CHECK(up && host_has(KC_W), "r7 Full press at the bottom: up, then down again");
+  fake_kb_instant = true;
+  edge(1, false);
+  tick(5);
+  CHECK(!host_any(), "r7 Full press: let go");
+}
+#endif
+
 int main(void) {
+#if defined(MATRIX_CHANGE_HOOK)
+  test_r7_column_reports();
+  test_r7_null_bind();
+  test_r7_tap_hold();
+  test_r7_full_press();
+#endif
   test_r6_two_repeat_keys();
   test_r6_profile_bits();
   test_r6_profiles_in_use();
