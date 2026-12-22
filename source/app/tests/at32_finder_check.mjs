@@ -92,7 +92,7 @@ async function run(model, shape, siteOf, expect, planSiteOf = siteOf) {
   ok(travel > 500, `${model}: travel ${travel}`);
   ok(found.every((k) => Math.sign(k.delta) === expect.sign), `${model}: pressed direction`);
   const timing = await f.tuneTiming(found.map((k) => k.site), travel);
-  ok(timing.settleUs <= 10, `${model}: fast timing ${timing.settleUs} us`);
+  ok(timing.settleUs === 20, `${model}: timing ${timing.settleUs} us (Clean Read: never under 20)`);
   const block = f.buildBlock(found, { name: `Pretend ${model}`, timing });
   writeFileSync(`/tmp/sa_${model}${tag}.bin`, block);
   const c = JSON.parse(execFileSync(checkBin, [`/tmp/sa_${model}${tag}.bin`]).toString());

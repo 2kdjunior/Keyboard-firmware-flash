@@ -623,7 +623,9 @@ export class At32Finder {
     if (bad.length) throw new FinderError(`Pin ${bad.map(pinName).join(", ")} failed the safety check. Nothing was written.`);
     const idx = sitesUsed.map((s) => this.sites.indexOf(s));
     const allow = Math.max(40, Math.round(travel * 0.08));
-    for (const us of [5, 10, 20, 40, 80]) {
+    // Clean Read (2.18): never under 20 us (the firmware waits at least that
+    // long while playing anyway; shorter let one key's reading leak into the next)
+    for (const us of [20, 40, 80]) {
       plan.settleUs = us;
       plan.stepUs = us;
       await this.sendPlan(plan);

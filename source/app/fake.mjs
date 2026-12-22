@@ -14,6 +14,11 @@ import { fake210 } from "./fake210.mjs";
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
 // opts.serial: the chip ID it answers GET_SERIAL with (24 hex digits; null =
 // refuses the command, as firmware without it would)
+// opts.ghost: ADC carry-over, 0..1 (Ghost Check, ghostcheck.mjs): this share
+// of a key's change also shows on the next key in key order (the order the
+// pretend scan reads them), as on a scan whose sample time is too short.
+// The returned function has .hand { hold(k), release(k) }: a pretend finger
+// for the sensor readings (ANALOG_INFO); without it every key sits still.
 export function fakeKeyboard(opts = {}) {
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";
@@ -161,7 +166,23 @@ export function fakeKeyboard(opts = {}) {
     return [rest & 255, rest >> 8, (rest - span) & 255, (rest - span) >> 8, pp, sd, Math.round(pp * 1.1), 0];
   };
 
-  return async (out) => {
+  // Sensor readings (ANALOG_INFO, command 5): rest and span from keyStat,
+  // a little noise (its peak-to-peak), keys the pretend hand holds at the
+  // bottom, and the carry-over of opts.ghost onto the next key
+  const ghost = Math.max(0, Math.min(1, +opts.ghost || 0));
+  const hand = new Set();
+  let seed = 0x50f1;
+  const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32;
+  const restSpan = (k) => { const s = keyStat(k), rest = s[0] | (s[1] << 8); return [rest, rest - (s[2] | (s[3] << 8)), s[4]]; };
+  const analog = (k) => {
+    const [rest, span, pp] = restSpan(k);
+    const carry = k > 0 && hand.has(k - 1) ? ghost * restSpan(k - 1)[1] : 0;
+    const adc = Math.round(rest - (hand.has(k) ? span : 0) - carry + (rnd() - 0.5) * pp);
+    const f = (rest - adc) / span;
+    return [adc & 255, adc >> 8, f < 0.02 ? 0 : Math.min(255, Math.round(f * 255))];
+  };
+
+  const transport = async (out) => {
     await new Promise((r) => setTimeout(r, 2));
     const r = new Uint8Array(64);
     const id = out[0];
@@ -309,6 +330,10 @@ export function fakeKeyboard(opts = {}) {
       }
       case CMD.LIVE:
         for (let i = 0; i < Math.min(31, N - out[1]); i++) r.set(live(out[1] + i), 1 + i * 2);
+        break;
+      case CMD.ANALOG_INFO:
+        if (out[1] >= N) return refuse();
+        for (let i = 0; i < Math.min(21, N - out[1]); i++) r.set(analog(out[1] + i), 1 + i * 3);
         break;
       case CMD.LP_GET: {
         const off = out[1];
@@ -503,4 +528,6 @@ export function fakeKeyboard(opts = {}) {
     }
     return r;
   };
+  transport.hand = { hold: (k) => { hand.add(k); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
+  return transport;
 }

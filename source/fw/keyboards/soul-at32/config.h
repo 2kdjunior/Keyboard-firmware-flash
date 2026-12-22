@@ -20,6 +20,13 @@
 #pragma once
 
 #define SOUL_AT32_UNIVERSAL 1
+// Clean Read (2.18): sample each key for 28.5 ADC cycles, not 7.5 (board_def.h),
+// so the ADC's sampling capacitor lets go of the previous key's reading
+// (carry-over: a key read right after a pressed one showed a ghost of it,
+// the X68 HE phantom D). One conversion: 20 -> 41 cycles at 27 MHz, about
+// 0.74 -> 1.52 us. src/soul_at32.c also waits at least SA_MIN_SETTLE_US
+// after the select lines change while playing.
+#define ADC_NUM_SAMPLE_CYCLES ADC_SAMPLETIME_28_5
 // The generic build (recovery mode, 86 KB) is short of flash: the 2.10 extras
 // that cost the most are left out (writes waiting in RAM while playing, the
 // Lowest point save spread over scans, rest tracking paused under a hovering

@@ -943,6 +943,7 @@
       <div class="fact"><b id="bumptrips">0</b><span>Knocks caught since plugged in</span></div>
     </div>
     <div id="travelbox" class="f8-box"></div><!-- travel graph (travel.mjs) -->
+    <div id="ghostbox" class="auto f8-box" style="margin-top:16px"></div><!-- 2.18: lowest point and ghost check (ghostcheck.mjs) -->
   </section>
 
   <!-- Keymap -->
@@ -2925,6 +2926,8 @@ const ctx208 = {
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), createWatcher(ctx208)];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
+// 2.18: Lowest point and ghost check, reads only (ghostcheck.mjs, Test keys page)
+import { createGhostCheck } from "./ghostcheck.mjs"; f208.push(createGhostCheck(ctx208));
 // Soul 2.10 tools: what fired and why, Tournament mode per profile, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
 f208.push(...createTools210(ctx208));
@@ -3103,7 +3106,10 @@ async function start(transport, isPretend, device = null) {
 }
 $("profile").addEventListener("change", async () => { profile = +$("profile").value; await loadProfile(); status(`Showing profile ${profile + 1}. Switch the active profile on the keyboard with your profile key.`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
-$("pretend").addEventListener("click", () => start(fakeKeyboard({ fw: new URLSearchParams(location.search).get("pretend") || "" }), true).catch((e) => status(e.message, "bad")));
+// ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
+// keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
+$("pretend").addEventListener("click", () => { const q = new URLSearchParams(location.search);
+  start(fakeKeyboard({ fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100 }), true).catch((e) => status(e.message, "bad")); });
 $("connect").addEventListener("click", async () => {
   if (!("hid" in navigator)) { status("This browser cannot talk to USB keyboards. Use Chrome or Edge, and open the page with run.bat.", "bad"); return; }
   try {
