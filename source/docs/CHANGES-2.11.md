@@ -211,13 +211,25 @@ the code. Eight were confirmed; these are fixed here.
   per pair ([45..52] s16 ms, above 0 gap, below 0 both held; [53..56] key it went to;
   [57] 1, [58] 0xC7). The card shows each switch's gap or overlap against a target band.
   It reads only and adds no input, so it is allowed everywhere. 0 RAM, about 96 B flash.
+- **Stop-and-Shoot practice** (Key Print page, under counter-strafe practice,
+  `app/shotdrill.mjs`). Strafe with A and D, stop, and click the pad: the card works out
+  about how fast you were still moving at the click (a model of flat-ground CS2 movement,
+  good to about 10 ms) and says too early, good, over-tapped, or accurate but you waited,
+  with a small speed curve and a session line (shots, % accurate, typical wait). From full
+  speed the model is accurate 75 ms after pressing the other key and 207 ms after only
+  letting go. Valorant gets the times only and a pointer to its own shooting error graph.
+  While Key Print records, the keyboard's own timing of that switch shows under the shot.
+  This is not new to the world: free web trainers already do it. It is here so it sits next
+  to the keyboard's own switch timing. App only (no firmware change); it reads keys and
+  clicks in this window only, sends nothing and hooks nothing outside it.
 
 ## Checks
 
 - Core: `make -C core test` (20,533 checks, 0 failed).
 - AT32 host tests: `sa_host_test` (settle floor), `sa_holds_run.sh` (ramp lag, v3/v4
   migration, locked/Tournament misclick).
-- App: `ghostcheck_check.mjs`, `ghostcheck_ui.cjs`, `strafe_ui.cjs`,
+- App: `ghostcheck_check.mjs`, `ghostcheck_ui.cjs`, `strafe_ui.cjs`, `shotdrill_check.mjs`,
+  `shotdrill_ui.cjs`,
   `protocol_vs_firmware.mjs` (new PAIRS fields, replayed in the emulator).
 
 ## Needs a test on a real keyboard

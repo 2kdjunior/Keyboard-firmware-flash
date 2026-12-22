@@ -877,6 +877,7 @@
       <div id="autoresult"></div>
     </div>
     <div class="auto hidden" id="strafebox"></div><!-- counter-strafe practice (strafe.mjs) -->
+    <div class="auto hidden" id="shotbox"></div><!-- Stop-and-Shoot practice (shotdrill.mjs) -->
     <details class="tuck" id="kpdetails" style="margin:0 0 16px"><summary>Show every key's numbers</summary>
       <div id="kptable" class="tablewrap"><p class="note">Record first: each key's numbers show here.</p></div>
       <div class="row hidden" id="kpapplyrow" style="margin-top:12px">
@@ -1334,6 +1335,8 @@ const PAGES = {
 const KB_PAGES = new Set(["keys", "game", "print", "socd", "keymap", "live"]);
 // The key test card and its green outlines show only on Test keys
 function showKb() { $("kbsec").classList.toggle("hidden", !KB_PAGES.has(page)); }
+// Called with the new page's name on every page change (cards that stop when you leave)
+const pageWatchers = [];
 function goPage(name) {
   const was = page;
   page = name;
@@ -1349,6 +1352,7 @@ function goPage(name) {
   // Test keys starts watching by itself (not during the key test, which has its own)
   if (name === "live" && kb && !liveOn && !keyTestOn && !livePaused) toggleLive();
   if (name !== was) window.scrollTo({ top: 0 });
+  for (const w of pageWatchers) w(name);
 }
 document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => goPage(b.dataset.tab)));
 
@@ -2930,6 +2934,11 @@ import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10:
 // Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
 import { createStrafe } from "./strafe.mjs";
 f208.push(createStrafe(Object.assign(Object.create(ctx208), { kpInfo: () => kpInfo() })));
+// Stop-and-Shoot practice: speed at the click from this window's A, D and click (shotdrill.mjs)
+import { createShotDrill } from "./shotdrill.mjs";
+const shotDrill = createShotDrill(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } }));
+f208.push(shotDrill);
+pageWatchers.push((name) => { if (name === "print") shotDrill.refresh(); else if (shotDrill.running) shotDrill.stop(false); });
 // Lowest point and ghost check, reads only (ghostcheck.mjs, Test keys page)
 import { createGhostCheck } from "./ghostcheck.mjs"; f208.push(createGhostCheck(ctx208));
 // Soul 2.10 tools: what fired and why, Tournament mode per profile, USB link, Windows check
@@ -3113,7 +3122,16 @@ $("profile").addEventListener("change", async () => { profile = +$("profile").va
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
 $("pretend").addEventListener("click", () => { const q = new URLSearchParams(location.search);
-  start(fakeKeyboard({ fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100 }), true).catch((e) => status(e.message, "bad")); });
+  pretendKb = fakeKeyboard({ fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100 });
+  start(pretendKb, true).catch((e) => status(e.message, "bad")); });
+// The pretend keyboard hears the letter keys typed in this window, so its
+// A/D and W/S switch timing (PAIRS) follows your own presses (fake.mjs typed)
+let pretendKb = null;
+for (const type of ["keydown", "keyup"]) window.addEventListener(type, (e) => {
+  const m = pretend && pretendKb?.typed && !e.repeat && /^Key([A-Z])$/.exec(e.code);
+  if (!m) return;
+  for (let k = 0; k < N; k++) if (keyName(k) === m[1]) { pretendKb.typed(k, type === "keydown"); break; }
+}, true);
 $("connect").addEventListener("click", async () => {
   if (!("hid" in navigator)) { status("This browser cannot talk to USB keyboards. Use Chrome or Edge, and open the page with run.bat.", "bad"); return; }
   try {

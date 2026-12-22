@@ -19,6 +19,8 @@ import { fake210 } from "./fake210.mjs";
 // pretend scan reads them), as on a scan whose sample time is too short.
 // The returned function has .hand { hold(k), release(k) }: a pretend finger
 // for the sensor readings (ANALOG_INFO); without it every key sits still.
+// .typed(k, down): a key typed in the page's window (pretend mode), so A/D
+// and W/S switch timing (PAIRS) follows the real presses while recording.
 export function fakeKeyboard(opts = {}) {
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";
@@ -123,10 +125,31 @@ export function fakeKeyboard(opts = {}) {
     const bottom = depth >= 235 ? Math.max(2, Math.min(6, 256 - depth)) : 0;
     return [1, ap, rt, rtUp, itSpeed, itPoint, rtUp, flags, top, bottom];
   };
+  const madeUpChanges = (p) => Math.floor(recSeconds() * (p === 0 ? 1.6 : 0.6));
+  // Typed keys (the page passes on the letter keys typed in its window): once
+  // a pair's key is typed while Key Print records, that pair's switches are
+  // the typed ones (a gap: the other key went up at most 250 ms before; both
+  // held: the old key goes up while the new one is down)
+  const typedPair = [], typedDown = new Map(), typedUp = new Map();
+  const typed = (k, down) => {
+    const t = now();
+    if (down) { if (typedDown.has(k)) return; typedDown.set(k, t); }
+    else { if (!typedDown.has(k)) return; typedDown.delete(k); typedUp.set(k, t); }
+    if (!st.rec) return;
+    const p = st.pairs.findIndex(([a, b]) => a !== 255 && (a === k || b === k));
+    if (p < 0) return;
+    const [a, b] = st.pairs[p], o = k === a ? b : a;
+    const s = (typedPair[p] ||= { n: 0, base: madeUpChanges(p), last: [0, 255], both: null });
+    const hit = (ms, to) => { s.n++; s.last = [Math.round(ms), to]; };
+    if (down) {
+      if (typedDown.has(o)) s.both = { to: k, t };
+      else if (typedUp.has(o) && t - typedUp.get(o) <= 250) hit(t - typedUp.get(o), k);
+    } else if (s.both && s.both.to === o && typedDown.has(o)) { hit(-(t - s.both.t), o); s.both = null; }
+  };
   const pairInfo = (p) => {
     const [a, b] = st.pairs[p];
     if (a === 255) return [255, 255, 0, 0, 0, 0, 0, 0, 0, 0, SOCD.UNKNOWN];
-    const changes = Math.floor(recSeconds() * (p === 0 ? 1.6 : 0.6));
+    const changes = typedPair[p] ? typedPair[p].base + typedPair[p].n : madeUpChanges(p);
     const overlaps = Math.floor(changes * (p === 0 ? 0.45 : 0.1));
     const ov = p === 0 ? 14 : 55;
     let socd = SOCD.UNKNOWN;
@@ -139,6 +162,7 @@ export function fakeKeyboard(opts = {}) {
   const lastSwitch = (p) => {
     const i = pairInfo(p), n = i[2] | (i[3] << 8);
     if (i[0] === 255 || !n) return [0, 255];
+    if (typedPair[p]) return typedPair[p].last;
     return [SWITCH_MS[(n + p * 5) % SWITCH_MS.length], n % 2 ? i[1] : i[0]];
   };
   // Live: a key or two moving now and then
@@ -277,7 +301,7 @@ export function fakeKeyboard(opts = {}) {
         break;
       }
       case CMD.KEY_PRINT:
-        if (out[1] === 1) { st.rec = true; st.recStart = now(); }
+        if (out[1] === 1) { st.rec = true; st.recStart = now(); typedPair.length = 0; }
         else if (out[1] === 0) { if (st.rec) st.recMs = now() - st.recStart; st.rec = false; }
         else return refuse();
         r[1] = st.rec ? 1 : 0;
@@ -546,6 +570,7 @@ export function fakeKeyboard(opts = {}) {
     }
     return r;
   };
+  transport.typed = typed;
   transport.hand = { hold: (k) => { hand.add(k); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
   return transport;
 }

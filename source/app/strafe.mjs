@@ -62,6 +62,23 @@ export function strafeTracker() {
   return t;
 }
 
+// The keyboard times switches only while Key Print records. Starts it when
+// it isn't (asking first when that clears the last recording's numbers).
+// Returns { started } (stop it again with releaseKeyPrint only if started),
+// or null when the player said no. Shared with shotdrill.mjs.
+export async function holdKeyPrint(ctx, why) {
+  const info = await ctx.kb.soulInfo();
+  if (info.recording) return { started: false };
+  if (info.recordSeconds > 0 && !confirm(`${why} Starting it clears the numbers of your last recording. Go on?`)) return null;
+  await ctx.kb.keyPrint(true);
+  await ctx.kpInfo?.();
+  return { started: true };
+}
+export async function releaseKeyPrint(ctx, started) {
+  if (!started || !ctx.kb) return;
+  try { await ctx.kb.keyPrint(false); await ctx.kpInfo?.(); } catch { /* unplugged */ }
+}
+
 // Per direction (A to D, D to A, ...) and for the whole session
 export function summarize(reps, band) {
   const dirs = new Map();
@@ -161,13 +178,9 @@ export function createStrafe(ctx) {
   async function start() {
     if (!ctx.kb) return;
     try {
-      const info = await ctx.kb.soulInfo();
-      if (!info.recording) {
-        if (info.recordSeconds > 0 && !confirm("Practice needs Key Print to record. Starting it clears the numbers of your last recording. Go on?")) return;
-        await ctx.kb.keyPrint(true);
-        startedKp = true;
-        await ctx.kpInfo?.();
-      }
+      const kp = await holdKeyPrint(ctx, "Practice needs Key Print to record.");
+      if (!kp) return;
+      startedKp = kp.started;
       running = true; ticks = 0; away = false;
       tracker.rebase();
       ctx.status(startedKp ? "Practice is on: Key Print is recording. Switch between A and D." : "Practice is on. Switch between A and D.", "ok");
@@ -180,9 +193,7 @@ export function createStrafe(ctx) {
     clearTimeout(timer);
     const was = running;
     running = false;
-    if (was && startedKp && ctx.kb) {
-      try { await ctx.kb.keyPrint(false); await ctx.kpInfo?.(); } catch { /* unplugged */ }
-    }
+    if (was) await releaseKeyPrint(ctx, startedKp);
     startedKp = false;
     if (byHand && was) ctx.status("Practice stopped.", "ok");
     draw();
