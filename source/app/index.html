@@ -1048,6 +1048,7 @@ let kbId = null, kbName = "";
 let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend = false;
 let kcName = new Map();
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
+let echoGuardOn = false; // 2.11: this build has Echo Guard (0xB8)
 let gameKeys = false, v207 = false, v208 = false, tournament = false, tournamentFlags = 0, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
 const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
 const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
@@ -2914,7 +2915,7 @@ const ctx208 = {
   get kb() { return kb; }, get N() { return N; }, get profile() { return profile; }, get travelUm() { return travelUm; },
   get ultraPoint() { return ultraPoint; }, get act() { return act; }, get soul() { return soul; }, get sel() { return sel; },
   get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
-  get v208() { return v208; }, get tournament() { return tournament; }, get tournamentFlags() { return tournamentFlags; },
+  get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get tournament() { return tournament; }, get tournamentFlags() { return tournamentFlags; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   keyName, label, lowestOn, lpPoint, loadProfile, goPage,
   setTournamentState(flags) { tournamentFlags = flags; tournament = !!(flags & 1); drawTournament(); },
@@ -3033,6 +3034,7 @@ async function start(transport, isPretend, device = null) {
   const serial = isPretend ? "" : cleanSerial(await kb.serial().catch(() => ""));
   gameKeys = info.gameKeys;
   v207 = !!info.v207; tournament = !!info.tournament; v208 = !!info.v208; tournamentFlags = info.tournamentFlags & (v208 ? 3 : 1);
+  echoGuardOn = !!info.echoGuard;
   if (info.at32) {
     // Soul AT32: the wiring comes from the key finder; until it has run,
     // only the finder is shown
@@ -3062,7 +3064,7 @@ async function start(transport, isPretend, device = null) {
   pairData = await kb.pairs(); drawPairs();
   await kpInfo();
   // Soul's own version, the same one the sidebar shows (the firmware reports libhmk's)
-  const soulVer = info.v210 ? "2.10" : info.v209 ? "2.09" : v208 ? "2.08" : v207 ? "2.07" : gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older";
+  const soulVer = info.v211 ? "2.11" : info.v210 ? "2.10" : info.v209 ? "2.09" : v208 ? "2.08" : v207 ? "2.07" : gameKeys ? "2.06" : info.boardBlock ? "2.05" : "2.04 or older";
   // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
   $("facts").innerHTML = [[soulVer, "Soul firmware"], [`${(travelUm / 1000).toFixed(1)} mm`, "Key travel"], ["0.10 mm", "Ultra Click point"],
     [pretend ? "Pretend" : "USB cable", "Connection"]].map(([b, s]) => `<div class="fact"><b>${b}</b><span>${s}</span></div>`).join("");

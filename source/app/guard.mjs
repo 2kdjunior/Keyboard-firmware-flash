@@ -1,5 +1,6 @@
 // Next to Lowest point mode (Key Print page), 2.08: the neighbour guard
-// switch (per profile) and the misclick key, in plain words.
+// switch (per profile) and the misclick key, in plain words. 2.11: Echo Guard
+// (per profile) with what it has caught since the keyboard was plugged in.
 import { addStyle, needs208 } from "./ui208.mjs";
 
 export const SP_MISCLICK = 0xf9;
@@ -39,12 +40,31 @@ export function createGuard(ctx) {
     const on = !!(bits & (1 << ctx.profile));
     const where = await findMisclick().catch(() => null);
     const bksp = (ctx.keymap[0] || []).indexOf(KC_BACKSPACE);
+    let echo = null;
+    if (ctx.echoGuard) { try { echo = await ctx.kb.echoGuard(); } catch { echo = null; } }
+    const eon = !!echo && !!(echo.bits & (1 << ctx.profile));
+    const echoHtml = !echo ? "" : `<div id="echobox"><h4><label class="switch"><input type="checkbox" id="eguard" ${eon ? "checked" : ""}> Echo Guard</label> <span class="chip ${eon ? "ok" : ""}">${eon ? "on" : "off"} in profile ${ctx.profile + 1}</span></h4>
+        <p class="note">Your fingers are linked: when one finger hits a key hard, the fingers next to it dip a little too. Echo Guard spots that dip and doesn't let it press the key. Hit W and the finger resting on A or D no longer fires it. A real press still goes through: a fast one at once, a slow one once it's ${ctx.toMm(echo.depth, ctx.travelUm).toFixed(1)} mm deep. It also works between W, A, S and D, but never between A and D or W and S, so counter-strafing is never touched. On out of the box.</p>
+        <p class="note" id="echostats">Since you plugged it in: <b>${echo.caught}</b> finger dips stopped${echo.passed ? `, ${echo.passed} of them pressed on through` : ""}.${echo.changed ? ` Your misclick and missed-it keys have adjusted ${echo.changed} key${echo.changed === 1 ? "" : "s"}.` : ""}</p>
+        ${echo.changed ? `<div class="row"><button class="small" id="eforget">Undo what the misclick keys taught it</button></div>` : ""}
+        ${echo.positions ? "" : `<p class="note">This build doesn't know where its keys sit, so Echo Guard can't act on it.</p>`}</div>`;
     box.innerHTML = `<div><h4><label class="switch"><input type="checkbox" id="nguard" ${on ? "checked" : ""}> Neighbour guard</label> <span class="chip ${on ? "ok" : ""}">${on ? "on" : "off"} in profile ${ctx.profile + 1}</span></h4>
         <p class="note">While a key is going down hard, the keys right next to it can't fire early. A finger rolling off E no longer fires R at 0.10 mm. A real press on the neighbour still fires: it only has to go a little deeper or faster. On out of the box.</p></div>
       <div><h4>Misclick key</h4>
         <p class="note">Put <b>MISCLICK</b> on a spare key. When a key fires by mistake in a game, press it: the keyboard makes the key that just fired early a little stricter, at once. It sends nothing to the game. In Tournament mode it does nothing (2.10), so nothing changes in a match.</p>
         <p class="note" id="mcwhere">${where ? `It is on <b>${ctx.keyName(where.k)}</b>${where.l ? ` (${where.l === 1 ? "Fn" : "layer " + where.l} layer)` : ""} in profile ${ctx.profile + 1}.` : "Not on your keymap yet."}</p>
-        <div class="row">${where ? "" : bksp >= 0 ? `<button class="small" id="mcput">Put it on Fn + Backspace</button>` : ""}<button class="small" id="mckeymap">Choose a key in Keymap</button></div></div>`;
+        <div class="row">${where ? "" : bksp >= 0 ? `<button class="small" id="mcput">Put it on Fn + Backspace</button>` : ""}<button class="small" id="mckeymap">Choose a key in Keymap</button></div></div>${echoHtml}`;
+    $("eguard")?.addEventListener("change", async (e) => {
+      try {
+        const r = await ctx.kb.setEchoGuard(ctx.profile, e.target.checked);
+        ctx.status(r.bits & (1 << ctx.profile) ? `Echo Guard is on in profile ${ctx.profile + 1}.` : `Echo Guard is off in profile ${ctx.profile + 1}: a finger dragged along by its neighbour can fire a key again.`, "ok");
+        render();
+      } catch (err) { e.target.checked = !e.target.checked; ctx.status(err.message, "bad"); }
+    });
+    $("eforget")?.addEventListener("click", async () => {
+      try { await ctx.kb.forgetEcho(); ctx.status("Echo Guard is back to its starting depth on every key.", "ok"); render(); }
+      catch (err) { ctx.status(err.message, "bad"); }
+    });
     $("nguard").addEventListener("change", async (e) => {
       try {
         bits = await ctx.kb.setNeighbourGuard(ctx.profile, e.target.checked);

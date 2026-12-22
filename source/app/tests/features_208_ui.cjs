@@ -31,7 +31,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 }, acceptDownloads: true });
   const page = await open(context);
-  ok(/2\.10/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.10");
+  ok(/2\.11/.test(await page.textContent("#devfw")), "pretend keyboard says firmware 2.11");
 
   // Travel graph
   await tab(page, "live");
@@ -131,6 +131,19 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await statusIs(page, /Neighbour guard is off in profile 1/);
   await page.check("#nguard");
   await statusIs(page, /Neighbour guard is on in profile 1/);
+  // 2.11: Echo Guard, on out of the box, per profile, with what it caught
+  ok(await page.isChecked("#eguard"), "Echo Guard on out of the box");
+  ok(/12<\/b> finger dips stopped, 3 of them pressed on through/.test(await page.$eval("#echostats", (e) => e.innerHTML)), "Echo Guard shows what it caught");
+  ok(/1\.0 mm deep/.test(await text(page, "#echobox")), "Echo Guard names its depth in mm");
+  await page.uncheck("#eguard");
+  await statusIs(page, /Echo Guard is off in profile 1/);
+  await page.waitForFunction(() => document.querySelector("#eguard") && !document.querySelector("#eguard").checked);
+  await page.check("#eguard");
+  await statusIs(page, /Echo Guard is on in profile 1/);
+  await page.click("#eforget");
+  await statusIs(page, /back to its starting depth/);
+  await page.waitForFunction(() => !document.querySelector("#eforget"));
+  ok(true, "Echo Guard: off, on and Undo what the misclick keys taught it");
   // 2.10: the default Fn layer has the misclick key on Fn + Backspace
   await page.waitForFunction(() => /It is on Bksp \(Fn layer\)/.test(document.querySelector("#mcwhere")?.innerText || ""));
   ok(!(await page.$("#mcput")), "misclick key on Fn + Backspace out of the box (2.10 Fn layer)");
@@ -219,6 +232,15 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await w.waitForFunction(() => window.__watch.at(-1) === false);
   ok(true, "turning it off stops the watcher");
   ok(!w.errors.length, "no page errors (switch by game) " + w.errors.join(" | "));
+
+  // A 2.10 keyboard: no Echo Guard panel, the rest as before
+  const t10 = await open(desk, "?pretend=2.10");
+  ok(/2\.10/.test(await t10.textContent("#devfw")), "pretend 2.10 keyboard");
+  await tab(t10, "print");
+  await t10.waitForSelector("#nguard");
+  ok(!(await t10.$("#eguard")), "2.10: no Echo Guard switch");
+  ok(!t10.errors.length, "no page errors (2.10) " + t10.errors.join(" | "));
+  await t10.close();
 
   // A 2.07 keyboard: the 2.08 parts say what they need
   const o = await open(desk, "?pretend=2.07");
