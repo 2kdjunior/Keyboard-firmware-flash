@@ -805,6 +805,9 @@ void layout_register(uint8_t key, uint8_t keycode) {
   case SP_MISCLICK:
   case SP_MISSED:
   case SP_LEARN ... SP_NOISE_CHECK:
+#if SOUL_ONBOARD
+  case SP_ACTUATION_DEEPER ... SP_RAPID_TRIGGER_MORE:
+#endif
     // The keyboard-only controls (src/soul_live.c): they send nothing, and
     // do nothing in Tournament mode
     soul_live_press(key, keycode);
@@ -872,6 +875,9 @@ void layout_unregister(uint8_t key, uint8_t keycode) {
 
 #if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE_MENU
   case SP_LEARN ... SP_NOISE_CHECK:
+#if SOUL_ONBOARD
+  case SP_ACTUATION_DEEPER ... SP_RAPID_TRIGGER_MORE:
+#endif
     soul_live_release(key, keycode);
     break;
 #endif
