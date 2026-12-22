@@ -44,7 +44,7 @@ const mock = () => {
   await p.click("text=Which keyboards work?");
   const sup = (await p.textContent("#supported")).replace(/\s+/g, " ");
   ok(/ATK68 V2 Pro/.test(sup) && /Attack Shark/.test(sup) && /Keychron Q0-Q6/.test(sup) && /AULA HERO/.test(sup) && /Sonix/.test(sup), "Which keyboards work lists ATK, Attack Shark, Keychron and AULA");
-  ok(/MelGeek MADE68 Pro[^:]*HPMicro RISC-V/.test(sup) && /Soul CH32V/.test(sup) && /AULA MINI 60 HE PRO with stock firmware V1\.53/.test(sup) && /Nations N32/.test(sup) && /SparkLink boards/.test(sup) && /MCHOSE Mix 87 III/.test(sup) && /Witmod/.test(sup) && /Langtu BOOM68/.test(sup) && /Azoth 96 HE/.test(sup) && /Corsair K70 MAX \(most likely an NXP LPC55/.test(sup) && /Redragon K709PLB/.test(sup), "Which keyboards work has the round-2 brands (MelGeek later, SparkLink, MCHOSE, Witmod, Sonix, Nordic, Corsair, Bytech)");
+  ok(/MelGeek MADE68 Pro[^:]*an HPMicro chip: Soul HPM through the chip.s recovery mode/.test(sup) && /Soul CH32V/.test(sup) && /AULA MINI 60 HE PRO with stock firmware V1\.53/.test(sup) && /Nations N32/.test(sup) && /SparkLink boards/.test(sup) && /MCHOSE Mix 87 III/.test(sup) && /Witmod/.test(sup) && /Langtu BOOM68/.test(sup) && /Azoth 96 HE/.test(sup) && /Corsair K70 MAX \(most likely an NXP LPC55/.test(sup) && /Redragon K709PLB/.test(sup), "Which keyboards work has the round-2 brands (MelGeek open case once, SparkLink, MCHOSE, Witmod, Sonix, Nordic, Corsair, Bytech)");
   ok(!/MelGeek \(encrypted updates\)/.test(sup), "MelGeek is no longer listed as not possible");
   await (await p.$("#home")).screenshot({ path: "/tmp/ui-brands.png" });
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));

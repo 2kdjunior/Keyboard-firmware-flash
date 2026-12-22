@@ -28,7 +28,9 @@ export const HPM_RECOVERY_NOTE =
 export const SPARKLINK_XS117_OPENCASE_NOTE =
   "A SparkLink XS117 board, which is an HPMicro HPM5300 chip (RISC-V). Beta, open the case once: Soul HPM goes on through the chip's built-in " +
   "recovery mode, in the open-the-case box on the Home page, after the whole chip is read twice and kept (a locked chip is refused). " +
-  "No case opening may come later through SparkLink's own loader: this board's stock files use an older SparkLink head, which must be checked first." + UNTESTED;
+  "No case opening may come later through SparkLink's own loader, but not yet: its keyboard firmware speaks SparkLink's older \"KB2\" protocol (0x5C frames) and uses an older SparkLink head: " +
+  "its stock file starts at 0x80020000 with a 92-byte head (5A 5A A5 A5 at offset 4, a CRC-32 of the rest), not the AE64 Pro format. " +
+  "Not offered yet that way: one USB recording of the maker's update is still needed." + UNTESTED;
 
 export const M480_OPENCASE_NOTE =
   "A Nuvoton M484 on Witmod's board. Beta, open the case once: a debug probe (CMSIS-DAP, such as a Raspberry Pi Pico) on the chip's ICE pads " +

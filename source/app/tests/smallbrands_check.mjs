@@ -48,7 +48,8 @@ ok(/SayoDevice/.test(id(0x3710, 0x2404).note) && /several chips/.test(id(0x3710,
 // 4. Ying75 / Slice75 (SparkLink XS117, older head)
 for (const [v, p] of [[0x36a7, 0xf887], [0x1ca3, 0x0701]]) {
   const d = id(v, p);
-  ok(d.status === "research" && /HPMicro/.test(d.chip) && /XS117/.test(d.note) && /KB2/.test(d.note) && /0x80020000/.test(d.note) && /Not offered yet/.test(d.note), `${hex(v)}:${hex(p)} ${d.name}: research, KB2 protocol, file at 0x80020000, not offered`);
+  // Round 5: open the case once through the HPMicro recovery mode (routes_opencase.mjs); the case-shut KB2 route stays not offered
+  ok(d.status === "opencase" && /HPMicro/.test(d.chip) && /XS117/.test(d.note) && /KB2/.test(d.note) && /0x80020000/.test(d.note) && /Not offered yet/.test(d.note), `${hex(v)}:${hex(p)} ${d.name}: open case once; KB2 protocol, file at 0x80020000, case-shut route not offered`);
 }
 
 // 5. RongYuan dev_ids (decided by dev_id, never by USB ID)
