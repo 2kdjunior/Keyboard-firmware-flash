@@ -10,7 +10,7 @@ const { registerUpdWatchIpc } = require("./updwatch");
 const { registerPcScanIpc } = require("./pcscan");
 const { createBackground } = require("./tray");
 
-// One copy at a time (2.23): a second copy would fight the first for the
+// One copy at a time (2.25): a second copy would fight the first for the
 // keyboard. Opening it again shows the copy that runs (perhaps in the tray).
 if (!app.requestSingleInstanceLock()) app.exit(0);
 
@@ -28,7 +28,9 @@ const ORIGIN = "app://soul";
 // update mode (31E3:140F) that app/wooting.mjs writes through.
 const VENDORS = new Set([0x373b, 0x1209, 0x31e3, 0x3151, 0x39ab, 0x38ee, 0x374a, 0x379a, 0x2e3c, 0x3434, 0x362d, 0x0c45, 0x38a6, 0x372e, 0x314b, 0x1ca2, 0x1ca5, 0x1a81, 0x352d, 0x19f5,
   0x0416, 0x1fc9, 0x28e9, 0x1038, 0x1532, 0x1b1c, 0x046d, 0x342d, 0x3794, 0x0b05, 0x03f0,
-  0x30fa, 0x1ca6, 0x36a7, 0x1ca3, 0x1c4f, 0x3837, 0x41e4, 0x046a, 0x0db0, 0x391d]);
+  0x30fa, 0x1ca6, 0x36a7, 0x1ca3, 0x1c4f, 0x3837, 0x41e4, 0x046a, 0x0db0, 0x391d,
+  0x1ca4, 0x2f81, 0x34b7, 0x260d,
+  0x3710]);
 
 // Chip recovery modes (USB DFU in the chip's ROM) the program may use over WebUSB
 // Keep in step with ROM_DFU in app/dfu.mjs (app/tests/keychron_ui.cjs checks it)
@@ -50,7 +52,32 @@ const PROBES = [
 ];
 const isProbe = (d) => PROBES.some((p) => p.vendorId === d.vendorId && p.productId === d.productId);
 const isProbeHid = (d) => isProbe(d) || /CMSIS-DAP/i.test(d.name || d.productName || "");
-const isRecovery = (d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.productId === d.productId);
+// WCH's own chip loader (ROM ISP, bulk transfers, not DFU) for CH32V/F boards:
+// app/wchisp.mjs WCH_ISP_USB. Not DFU, so kept out of RECOVERY.
+const WCH_ISP = [
+  { vendorId: 0x4348, productId: 0x55e0 },
+  { vendorId: 0x1a86, productId: 0x55e0 },
+];
+// Sonix SN34F280 keyboards (app/sonixui.mjs): the update channel is HID
+// interface 3 of the running keyboard; where the system gives that interface
+// no HID driver (Linux), the page falls back to WebUSB on the same device.
+// After a cut-off update the chip's own loader shows up as 0C45:7210.
+// Keep in step with SONIX_MODELS and LOADER in app/sonix.mjs
+// (app/tests/sonix_check.mjs checks it). Not DFU, so kept out of RECOVERY.
+const SONIX_USB = [
+  { vendorId: 0x0c45, productId: 0x7210 },   // the chip's loader (one interface)
+  { vendorId: 0x0c45, productId: 0x80a2 }, { vendorId: 0x0c45, productId: 0x80b2 },   // AULA MINI 60 HE PRO
+  { vendorId: 0x0c45, productId: 0x80a1 }, { vendorId: 0x0c45, productId: 0x8032 },   // AULA MINI 60 HE MAX / HE
+  { vendorId: 0x38a6, productId: 0x2729 }, { vendorId: 0x38a6, productId: 0x2742 },   // AULA F75 HE
+  { vendorId: 0x0c45, productId: 0x80b1 }, { vendorId: 0x0c45, productId: 0x8043 },   // AJAZZ AK820 / AK980 MAX HE (Sonix)
+  { vendorId: 0x0c45, productId: 0x8092 },   // Epomaker HE80
+  { vendorId: 0x0c45, productId: 0x80b5 },   // Langtu BOOM68
+  { vendorId: 0x0c45, productId: 0x80ac },   // Red Square Alumix 104 Yotei
+  { vendorId: 0x30fa, productId: 0x1440 },   // Fantech ATOM HE68
+];
+const isRecovery = (d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.productId === d.productId)
+  || WCH_ISP.some((r) => r.vendorId === d.vendorId && r.productId === d.productId)
+  || SONIX_USB.some((r) => r.vendorId === d.vendorId && r.productId === d.productId);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },

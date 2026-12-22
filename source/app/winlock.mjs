@@ -1,4 +1,4 @@
-// Windows key lock (2.23, Games page): the Windows keys send nothing, so a
+// Windows key lock (2.25, Games page): the Windows keys send nothing, so a
 // slip can't open the Start menu mid-game. It is libhmk's saved option
 // gui_lock (bit 4, protocol.mjs OPT.GUI_LOCK): for the whole keyboard, every
 // profile, and the keyboard's own Fn + Win flips the same bit. Switch by game

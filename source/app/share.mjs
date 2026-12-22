@@ -1,7 +1,7 @@
 // Back up, share and copy: a .json file, or a short share code ("SOUL1-" +
 // base64url of the packed profile, deflated).
 //
-// File format 2 (2.23, "soulhe": 2) holds everything the keyboard keeps for a
+// File format 2 (2.25, "soulhe": 2) holds everything the keyboard keeps for a
 // profile that the program can read back: actuation and Rapid Trigger, the
 // Soul key settings (Intent Trigger, Ultra Click, dead zones, Key Print), the
 // keymap, every advanced key as the keyboard stores it (SOCD pairs, full

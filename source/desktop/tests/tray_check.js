@@ -1,4 +1,4 @@
-// Tray check (2.23), plain Node (no Electron, runs on Linux): what closing
+// Tray check (2.25), plain Node (no Electron, runs on Linux): what closing
 // the window does, the tray menu, Quit, the --hidden start and the Windows
 // sign-in entry, with stand-ins for app, Tray, Menu and the window; and that
 // main.js wires them (single copy, backgroundThrottling off, hidden start).
@@ -20,8 +20,8 @@ ok(closeAction({ watching: true, quitting: true }) === "close", "Quit chosen: cl
 ok(closeAction({ watching: true, trayOk: false }) === "close", "no tray on this desktop: closes (never an invisible program)");
 ok(startsHidden(["soul.exe", "--hidden"]) && !startsHidden(["soul.exe"]) && !startsHidden(undefined), "--hidden means start in the tray");
 {
-  const a = loginItem(true, { env: { PORTABLE_EXECUTABLE_FILE: "D:\\Games\\Soul-HE-2.23.0.exe" }, execPath: "C:\\Temp\\2abc\\Soul HE.exe" });
-  ok(a.openAtLogin && a.path === "D:\\Games\\Soul-HE-2.23.0.exe" && JSON.stringify(a.args) === '["--hidden"]', "sign-in entry: the portable .exe the owner keeps (not the Temp copy), with --hidden");
+  const a = loginItem(true, { env: { PORTABLE_EXECUTABLE_FILE: "D:\\Games\\Soul-HE-2.25.0.exe" }, execPath: "C:\\Temp\\2abc\\Soul HE.exe" });
+  ok(a.openAtLogin && a.path === "D:\\Games\\Soul-HE-2.25.0.exe" && JSON.stringify(a.args) === '["--hidden"]', "sign-in entry: the portable .exe the owner keeps (not the Temp copy), with --hidden");
   const b = loginItem(false, { env: {}, execPath: "C:\\Program Files\\Soul HE\\Soul HE.exe" });
   ok(!b.openAtLogin && b.path === "C:\\Program Files\\Soul HE\\Soul HE.exe", "not portable: the program's own path; off turns it off");
 }

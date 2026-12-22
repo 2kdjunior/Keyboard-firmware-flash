@@ -5,7 +5,7 @@
 // The rules are each keyboard's own (app/kbid.mjs): they only ever switch the
 // keyboard they were made on. Rules saved before keyboards had ids belong to
 // none until a keyboard takes them (each keyboard is asked once).
-// 2.23: each game can also lock the Windows key while it is in front
+// 2.25: each game can also lock the Windows key while it is in front
 // (rule.win, winlock.mjs), and in the Windows program it keeps working in the
 // tray with the window closed (desktop/tray.js).
 import { GAMES, gameForExe, TM_FLAGS } from "./games.mjs";
@@ -24,7 +24,7 @@ export function defaultRules() {
 export function loadRules(storage, key = STORE) {
   try {
     const o = JSON.parse(storage.getItem(key) || "null");
-    // rules saved before 2.23 have no win: they leave the Windows key alone
+    // rules saved before 2.25 have no win: they leave the Windows key alone
     if (o && Array.isArray(o.rules)) return { on: !!o.on, rules: o.rules.filter((r) => typeof r.exe === "string").map((r) => ({ ...r, win: r.win === true })), other: o.other ?? -1 };
   } catch { /* fresh */ }
   return { on: false, rules: defaultRules(), other: -1 };
@@ -83,7 +83,7 @@ export function createWatcher(ctx) {
   // (2.10: the program never sends "" (nothing in front); ignored anyway, a
   // blip must not switch the profile)
   if (desktop?.onForeground) desktop.onForeground((name) => { if (!name) return; front = name; follow(); });
-  // 2.23: the tray menu's Switch by game (the window may be hidden)
+  // 2.25: the tray menu's Switch by game (the window may be hidden)
   if (desktop?.onTrayWatch) desktop.onTrayWatch((on) => {
     if (on && !(desktop.watchGames && ctx.v208 && ctx.kb && owner)) {
       ctx.status("Connect the keyboard first: Switch by game follows the keyboard it was set up on.", "bad");

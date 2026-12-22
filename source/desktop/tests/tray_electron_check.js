@@ -1,4 +1,4 @@
-// The real program (Electron 45) on Linux under Xvfb (2.23): it starts with
+// The real program (Electron 45) on Linux under Xvfb (2.25): it starts with
 // its window, the page in a window hidden by --hidden still runs its timers
 // at full speed (backgroundThrottling off: Switch by game must switch on
 // time from the tray), closing with Switch by game off quits, and a second

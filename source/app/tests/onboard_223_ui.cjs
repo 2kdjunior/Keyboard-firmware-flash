@@ -1,4 +1,4 @@
-// Soul 2.23: actuation and Rapid Trigger from the keyboard alone, with the
+// Soul 2.25: actuation and Rapid Trigger from the keyboard alone, with the
 // pretend keyboard: the keycode names in the keymap picker, the four keys in
 // the keyboard-only cheat sheet (default Fn + , . ; '), "Add the keyboard-only
 // controls to my Fn layer" puts a missing one back, Performance shows what

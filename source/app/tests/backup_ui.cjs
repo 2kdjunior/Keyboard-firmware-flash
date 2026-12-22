@@ -1,4 +1,4 @@
-// Soul HE 2.23 with the pretend keyboard: "Two jobs on one key" (tap-hold
+// Soul HE 2.25 with the pretend keyboard: "Two jobs on one key" (tap-hold
 // and toggle on the Keymap page), the whole-keyboard backup and restore with
 // its preview and Undo, a profile file, "Copy profile N onto M", and files
 // the keyboard can't hold.

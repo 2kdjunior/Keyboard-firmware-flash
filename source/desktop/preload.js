@@ -1,7 +1,7 @@
 // What the page may ask the program for: the bundled firmware, a stock
 // backup, saving the keyboard's MadLions settings as a file, and the game
 // watcher (the name of the program in front, only while it is turned on) and
-// its tray (2.23). Everything else goes through WebHID in the page itself.
+// its tray (2.25). Everything else goes through WebHID in the page itself.
 const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("soulDesktop", {
   readBundled: (rel) => ipcRenderer.invoke("read-bundled", rel),
@@ -25,7 +25,7 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   ryCloud: (devId) => ipcRenderer.invoke("ry-cloud", devId),
   watchGames: (on) => ipcRenderer.invoke("watch-games", !!on),
   onForeground: (cb) => ipcRenderer.on("foreground", (e, name) => cb(String(name))),
-  // 2.23: in the tray. The tray menu's Switch by game on/off comes as "tray-watch";
+  // 2.25: in the tray. The tray menu's Switch by game on/off comes as "tray-watch";
   // Start with Windows (in the tray): null reads it, true/false sets it
   onTrayWatch: (cb) => ipcRenderer.on("tray-watch", (e, on) => cb(!!on)),
   startWithWindows: (on = null) => ipcRenderer.invoke("start-with-windows", on === true || on === false ? on : null),

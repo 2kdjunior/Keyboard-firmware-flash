@@ -234,7 +234,7 @@ typedef enum {
   // Soul 2.10: the last key that should have fired and did not (held back
   // or dropped) goes one step looser: the opposite of SP_MISCLICK
   SP_MISSED = 0xE1,
-  // Soul 2.23, actuation and Rapid Trigger from the keyboard alone
+  // Soul 2.25, actuation and Rapid Trigger from the keyboard alone
   // (src/soul_live.c): each press moves every key of this profile one step,
   // each key keeping its own difference. Deeper / Higher: the actuation
   // point about 0.1 mm later / sooner. Less / More: the Rapid Trigger press

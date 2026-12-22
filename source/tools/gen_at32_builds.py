@@ -29,6 +29,10 @@ def git(*args):
 
 def key(name, b):
     m = re.match(r"Soul-AT32-(ML2-test|ML2|RY)?-?v([\d.]+)\.bin$", name)
+    if m is None:
+        # Other chips' files kept beside them (Soul-AT32-W669: Witmod's
+        # updater, no update-in-place route yet)
+        return None, None
     kind, version = m[1], m[2]
     if kind is None:
         crc = 0
@@ -50,6 +54,8 @@ builds = {}
 
 def add(name, b):
     k, version = key(name, b)
+    if k is None:
+        return
     # Recovery-mode builds whose program did not change between two versions
     # (1.5 and 1.6 differ in a build time only) count as the newer one
     if k[0] != "0":

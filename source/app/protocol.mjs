@@ -86,7 +86,7 @@ export const toUnits = (mm, travelUm) =>
 function learnReply(r) {
   const n = Math.min(r[6], 8), trim = [];
   for (let p = 0; p < n; p++) trim.push((r[8 + p] << 24) >> 24);
-  // onboard (2.23): this build has the actuation and Rapid Trigger keys
+  // onboard (2.25): this build has the actuation and Rapid Trigger keys
   return { on: r[1], locked: r[2], current: r[3], frozen: !!r[4], menu: !!r[5], profiles: n, trim, onboard: !!(r[7] & 1) };
 }
 
@@ -153,7 +153,7 @@ export class Keyboard {
     return r[1] | (r[2] << 8);
   }
   async setOptions(raw) { await this.cmd(CMD.SET_OPTIONS, raw & 255, (raw >> 8) & 255); }
-  // Windows key lock (2.23, app/winlock.mjs): read the options, change that
+  // Windows key lock (2.25, app/winlock.mjs): read the options, change that
   // one bit, write, read back. The polling bits stay as they are, so the
   // keyboard does not reconnect (commands.c). Answers the lock as it is now.
   async winLock() { return !!((await this.options()) & OPT.GUI_LOCK); }

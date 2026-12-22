@@ -209,6 +209,7 @@ don't: their own boxes install them. Checks: `app/tests/soul_update_ui.cjs`.
 | Soul-AT32-RY | `fw/keyboards/soul-at32-ry` | 0x08005000 (header) / 0x08005200 (app) | 0x23000 (updater limit, ends by 0x08028000) | picked at run time (below) |
 | Soul-AT32 (recovery mode) | `fw/keyboards/soul-at32` | 0x08000000 | whole chip | picked at run time |
 | Soul-AT32-NUPHY (NuPhy Air75 HE, fixed board, no key finder) | `fw/keyboards/soul-at32-nuphy` | 0x08005000 | 0x1B000 (code ends before NuPhy's identity block at 0x08020000); the file is 0x1B840 bytes with the identity block and flag byte | high-speed core |
+| Soul-AT32-W669 (Witmod W669: AULA WIN 60/68 HE standard, Redragon K673 HE, ...) | `fw/keyboards/w669-at32` | 0x08004000 | ends by 0x08021800 (Witmod's settings area); code goes around Witmod's header sector at 0x08010000 (see `W669.md`) | high-speed core |
 
 The NuPhy build has its own README (`fw/keyboards/soul-at32-nuphy/README.md`):
 NuPhy's bootloader (19F5:6F10) has no key of its own, so that build adds an

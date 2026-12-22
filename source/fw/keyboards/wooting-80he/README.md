@@ -71,8 +71,11 @@ IDs, raw HID usage page 0xFFAB). It does not answer as a Wooting
   mode button.
 - Automatic: two starts in a row that never reach USB (resets without a power
   cut), a watchdog reset, or a crash (HardFault) send the keyboard to update
-  mode. Whether RAM survives Wooting's bootloader, which these counters need,
-  is not known.
+  mode. Since 2.12 the start counters live in RTC backup register 19, which
+  keeps its value through any reset short of a power cut; before, they were
+  in RAM, which Wooting's bootloader probably overwrote. The bootloader uses
+  backup registers 0-2; that it leaves register 19 alone is likely but not
+  proven.
 
 A 0x504 update-mode request covers one start only. After an interrupted
 upload the bootloader stays in update mode on every start until an upload
@@ -105,10 +108,13 @@ Done (built, and checked in the emulator only):
 
 - 200 MHz from the 25 MHz crystal (PLL /25 x400 /2), regulator high-drive mode.
 - USB high speed through the ULPI PHY (TinyUSB DWC2, XCVRDLY, VBUS sensing
-  off, PHY line PC10), with Wooting's own GD32F4 TinyUSB fixes (no wrong
+  off with the VBUS-ignore bit left clear as stock firmware and openwoot have
+  it, PHY line PC10), with Wooting's own GD32F4 TinyUSB fixes (no wrong
   STALL, in-order EP0, reset seen at its start, resume on the first SOF,
-  Wooting's FIFO layout): fw/hardware/gd32f4xx/tinyusb_wooting.py, listed in
-  docs/research/any-keyboard/wooting.md.
+  mode-mismatch interrupt cleared at once, Wooting's FIFO layout):
+  fw/hardware/gd32f4xx/tinyusb_wooting.py, listed in docs/WOOTING.md. The
+  IN/OUT livelock fix and the HID OUT re-arm are already in TinyUSB 0.20.0;
+  the emulator test checks both.
 - Scan: 6 x 16:1 multiplexers on PA8-PA11, all enabled together. ADC0 inputs
   PA0, PA1, PA2, PC1, PC5, PC4, 2x oversampled. Readings are folded around
   2048 because a sensor moves either way from 2048 depending on the magnet. 4
@@ -120,6 +126,13 @@ Done (built, and checked in the emulator only):
   keys. Fn+arrows give PgUp, Home, PgDn and End. Fn+Win locks the Windows key.
 - Settings in sector 10, watchdog, unique ID as the USB serial number, update
   mode through the RTC backup register.
+- 8 kHz reports at high speed (interval 125 us), and the program is told the
+  link runs at high speed (STATS and the skipped-poll counter use it).
+- State left behind by the bootloader, which jumps to Soul without a reset,
+  is cleared at start: interrupt mask and priorities, the process stack,
+  fault traps.
+- Today's Soul (2.12 core, not the lean build): live learning, event log,
+  Echo Guard, tournament profiles, statistics.
 
 Not done or not known:
 

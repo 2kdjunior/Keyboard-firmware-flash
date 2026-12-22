@@ -55,7 +55,10 @@ export const PID_UPDATE = 0x6f10;
 export const NUPHY_MODELS = {
   0x6120: { name: "NuPhy Air75 HE", chip: "Artery AT32F405", identity: [0xf5, 0x19, 0x20, 0x61, 0x10, 0x01, 0xf5, 0x08], install: true },
   // Same platform by its stock file (identity block f5 19 e0 fe 20 01 f5 08),
-  // but its key wiring is not known: not installed on
+  // but its key wiring is not known: not installed on. Round 5: HallJoy
+  // (docs/current/NUPHY_A0_CADENCE_2026-12-08.md) disassembled its v1.20
+  // file independently: Thumb code at 0x08005000, timer prescaler 215 /
+  // reload 999 as on the Air75 HE (216 MHz). Its wiring is still unread.
   0xfee0: { name: "NuPhy Air60 HE", chip: "Artery AT32F405 (from its stock file)", identity: [0xf5, 0x19, 0xe0, 0xfe, 0x20, 0x01, 0xf5, 0x08], install: false },
 };
 

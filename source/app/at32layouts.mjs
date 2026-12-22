@@ -106,7 +106,7 @@ const FN_CODE = Object.fromEntries(Object.entries(FN).map(([a, b]) => [KC[a], KC
 // The keyboard-only live learning keys (2.10, app/live.mjs), on the same
 // Fn keys as the MAD68 HE: Fn + L learn, Fn + [ / ] looser / stricter,
 // Fn + K reset a key, Fn + J noise check, Fn + Enter missed it,
-// Fn + Backspace misclick, Fn + T Tournament mode; 2.23: Fn + , / Fn + .
+// Fn + Backspace misclick, Fn + T Tournament mode; 2.25: Fn + , / Fn + .
 // actuation higher / deeper, Fn + ; / Fn + ' Rapid Trigger more / less
 // sensitive (fw/src/soul_live.c; the generic build has none of them)
 const FN_LIVE = { KC_L: "SP_LEARN", KC_LEFT_BRACKET: "SP_LOOSER", KC_RIGHT_BRACKET: "SP_STRICTER",

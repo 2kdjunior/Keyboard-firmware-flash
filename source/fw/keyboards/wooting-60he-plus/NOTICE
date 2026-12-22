@@ -1,0 +1,47 @@
+Soul 60HE+ (fw/keyboards/wooting-60he-plus) is part of Soul, under the GNU General
+Public License v3 or later.
+
+The sensor map, default keymap and key positions in gen_keyboard.py (and the
+keyboard.json it makes), and the pin assignments in config.h and in
+src/hardware/gd32f30x and hardware/gd32f30x, were taken from openwoot
+(https://github.com/Mewski/openwoot, commit 0a2e4d0), used under this licence:
+
+MIT License
+
+Copyright (c) 2026 Mewski
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+The GigaDevice GD32F30x firmware library (headers and the adc, dma, gpio, rcu sources) used to build it come from
+https://github.com/CommunityGD32Cores/GD32Firmware (commit 4ead0d8, GD32F30x
+V2.1.0, BSD-3-Clause) and are not part of this repository.
+
+fw/hardware/gd32f30x/fsdev_gd32f30x.h is made from TinyUSB's
+src/portable/st/stm32_fsdev/fsdev_at32.h (https://github.com/hathach/tinyusb,
+tag 0.20.0, MIT, Copyright (c) 2024 hathach (tinyusb.org)); its MIT notice
+is kept in that file. build.py copies TinyUSB's dcd_stm32_fsdev.c at build
+time with only its port-header include changed. Wooting's own TinyUSB fork
+(https://github.com/WootingKb/tinyusb, MIT, commit f4587d86d "Initial
+GD32F303 support") was read to confirm the GD32F303 USB packet memory layout
+(512 bytes, two 16-bit words per 32-bit slot); no code was taken from it.
+
+Protocol facts (bootloader addresses, block size, report sizes, PIDs) were
+cross-checked against wooting-spoof (https://github.com/iris8721/wooting-spoof, commit 977f9c4; no licence
+file), which was read as documentation only: no code or text from it is in
+Soul.

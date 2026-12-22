@@ -1,5 +1,5 @@
 """Soul 68 HE in Unicorn, on the real build: actuation and Rapid Trigger from
-the keyboard alone (2.23, src/soul_live.c, keys 0xE2-0xE5).
+the keyboard alone (2.25, src/soul_live.c, keys 0xE2-0xE5).
 
 usage: python check_213_onboard_emu.py firmware.elf   (raw.bin next to it)
 

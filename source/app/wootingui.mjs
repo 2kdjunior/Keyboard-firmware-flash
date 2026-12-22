@@ -1,4 +1,4 @@
-// Soul on a Wooting 80HE with no case opening (app/wooting.mjs): its card
+// Soul on a Wooting 80HE or 60HE+ with no case opening (app/wooting.mjs): its card
 // on the home page, in <div id="wootingbox">. Self-contained: importing this
 // module mounts it, and it draws itself again when a keyboard is plugged in
 // or out, or when Check again is pressed.
@@ -15,7 +15,12 @@
 //     area from 0x08008000 is written, never the bootloader below it; the
 //     bootloader's block count and CRC-24 must match the file before the new
 //     firmware is allowed to start.
-//  3. Back to stock: Wootility (instructions on the card).
+//  3. Back to stock: Wootility (instructions on the card). While Soul runs,
+//     its card ("Soul on your ...", found by Soul's USB product name) has
+//     "Put it in Wooting's update mode": Soul's own update-mode command
+//     (libhmk COMMAND_BOOTLOADER, the same as the main program's button),
+//     which makes Soul write Wooting's one-start update-mode value and
+//     restart into the factory bootloader.
 import {
   WOOTING_VID, CONFIG_PAGE, BOOT_PAGE, MODELS, GAPS, baseOf, isUpdateMode, modelOf, bootPidOf, blockingGaps,
   checkImage, parseIntelHex, WootingBootloader, stockAsk, stockToUpdate, STOCK, stockVersion, stockSerial,
@@ -23,7 +28,8 @@ import {
 
 const SAVED = (base) => `soulhe-wooting-saved-${base.toString(16)}`;
 const INSTALLED = "soulhe-wooting-installed";
-const SOUL = { vendorId: 0x1209, productId: 0x0001 };
+const SOUL = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };  // app/devices.mjs SOUL_USB
+const SOUL_TO_UPDATE = 2;   // libhmk COMMAND_BOOTLOADER (raw HID, 64-byte report)
 const hex4 = (v) => v.toString(16).toUpperCase().padStart(4, "0");
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -225,6 +231,21 @@ export function mountWooting(box, env = {}) {
   //------------------------------------------------------------------
   // Cards
   //------------------------------------------------------------------
+  // Soul is running: ask it to restart into Wooting's update mode
+  async function toUpdateMode(base, d) {
+    const m = MODELS[base];
+    busy = true;
+    try {
+      status(`Asking Soul to restart the ${m.name} in Wooting's update mode...`);
+      if (!d.opened) await d.open();
+      const p = new Uint8Array(64); p[0] = SOUL_TO_UPDATE;
+      await d.sendReport(0, p).catch(() => {});   // Soul resets at once: the reply may never come
+      const up = await waitFor((x) => x.vendorId === WOOTING_VID && x.productId === bootPidOf(base) && hasPage(x, BOOT_PAGE), 10000);
+      if (!up) throw new Error(`The ${m.name} did not show up in Wooting's update mode. Unplug it, hold ${m.combo}, plug it in and let go: that always works.`);
+      status(`The ${m.name} is in Wooting's update mode. Install Soul again from its card, or close this program and open Wootility to put the stock firmware back. Unplugging it now starts Soul again.`, "ok");
+    } finally { busy = false; }
+  }
+
   function backDetails(m) {
     return `<details class="tuck"><summary>Back to stock</summary><ol class="note wootback">${backToStockSteps(m).map((s) => `<li>${esc(s)}</li>`).join("")}</ol></details>`;
   }
@@ -241,7 +262,10 @@ export function mountWooting(box, env = {}) {
     const gaps = blockingGaps(base);
     const actions = [];
     let state;
-    if (!m.installable) {
+    if (m.offered === false) {
+      state = `${m.why} The way back to stock, if ever needed, is Wootility.`;
+      actions.push([`Install Soul (not offered for this model)`, null]);
+    } else if (!m.installable) {
       state = `${m.why} Install stays off until a Soul build for it is in the program.`;
       actions.push([`Install Soul (not built yet)`, null]);
     } else {
@@ -289,12 +313,23 @@ export function mountWooting(box, env = {}) {
     const bases = [...new Set(w.map((d) => baseOf(d.productId)))].filter((b) => MODELS[b]);
     const cards = [];
     for (const b of bases) cards.push(await card(b, w));
+    // Soul running on a Wooting: known by its USB product name (Soul's build
+    // for each model has its own), or by the install record if the name is
+    // not readable
     const inst = installed();
-    if (inst && MODELS[inst.base] && !bases.includes(inst.base) && list.some((d) => d.vendorId === SOUL.vendorId && d.productId === SOUL.productId)) {
-      const m = MODELS[inst.base];
-      cards.push({ title: `Soul on your ${m.name}`, m, foot: `Soul ${inst.version} installed ${inst.when.slice(0, 10)}`,
-        state: `Soul ${inst.version} was installed on a ${m.name} through Wooting's bootloader. To go back to the stock firmware, use Wootility (Back to stock, below).`,
-        actions: [["Forget this install", async () => { localStorage.removeItem(INSTALLED); }]] });
+    const souls = list.filter((d) => d.vendorId === SOUL.vendorId && d.productId === SOUL.productId && hasPage(d, SOUL.usagePage));
+    for (const [k, m] of Object.entries(MODELS)) {
+      const base = Number(k);
+      if (!m.installable || !m.soulName || bases.includes(base)) continue;
+      const mine = souls.filter((d) => (d.productName ? d.productName === m.soulName : inst?.base === base));
+      if (!mine.length) continue;
+      const rec = inst?.base === base ? inst : null;
+      const actions = [["Put it in Wooting's update mode", () => toUpdateMode(base, mine[0])]];
+      if (rec) actions.push(["Forget this install", async () => { localStorage.removeItem(INSTALLED); }]);
+      cards.push({ title: `Soul on your ${m.name}`, m,
+        foot: `USB 1209:0001 "${mine[0].productName || "Soul"}"${rec ? ` · Soul ${rec.version} installed ${rec.when.slice(0, 10)}` : ""}`,
+        state: `Soul${rec ? ` ${rec.version}` : ""} is running on this ${m.name}${rec ? ", installed through Wooting's bootloader" : ""}. To go back to the stock firmware: press "Put it in Wooting's update mode" (or unplug it, hold ${m.combo}, plug it in and let go), then use Wootility (Back to stock, below).`,
+        actions });
     }
     if (!busy) draw(cards);
   }

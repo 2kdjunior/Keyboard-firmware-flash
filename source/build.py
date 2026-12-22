@@ -18,7 +18,8 @@ SDKs it needs in --deps (git clone, no network at build time):
   tinyusb (tag 0.20.0), cmsis-core, cmsis-device-f4, stm32f4xx-hal-driver
   (STMicroelectronics GitHub), AT32F402_405_Firmware_Library (ArteryTek),
   gd32firmware (CommunityGD32Cores/GD32Firmware, folder GD32F4xx: GigaDevice's
-  GD32F4xx firmware library, BSD-3) for the gd32f4xx driver.
+  GD32F4xx firmware library, BSD-3) for the gd32f4xx driver, folder GD32F30x
+  for the gd32f30x driver.
 
 The toolchain prefix, the core flags and TinyUSB's USB driver sources come
 from the keyboard's driver in fw/scripts/drivers.py.
@@ -309,20 +310,25 @@ def finish_wooting_image(elf: Path, raw: Path, w: dict, kb: str) -> None:
     block = int(w["block_size"])
     syms = symbols(elf)
     img = bytearray(raw.read_bytes())
-    # Never below the app area: the bootloader lives in 0x08000000-0x08007FFF
-    assert base == 0x08008000, "the Wooting app area starts at 0x08008000"
+    # Never below the app area: the bootloader lives below it (80HE:
+    # 0x08000000-0x08007FFF, 60HE+: 0x08000000-0x08006FFF)
+    known = {0x1400: 0x08008000, 0x1320: 0x08007000}
+    assert known.get(int(w["stock_pid"], 16)) == base, "app_base is not the Wooting app area of this model"
+    zero_wait_end = int(w.get("zero_wait_end", "0x08080000"), 16)
+    ram_end = int(w.get("ram_end", "0x20030000"), 16)
     assert syms["g_pfnVectors"][0] == base, "vector table not at the app address"
     vsize = syms["g_pfnVectors"][1]
     assert base % (1 << (vsize - 1).bit_length()) == 0, "vector table misaligned for VTOR"
     sp, reset = struct.unpack_from("<II", img, 0)
-    assert 0x20000000 < sp <= 0x20030000, f"initial stack pointer {sp:#010x} not in RAM"
+    assert 0x20000000 < sp <= ram_end, f"initial stack pointer {sp:#010x} not in RAM"
     assert reset & 1 and base <= (reset & ~1) < base + len(img), f"reset vector {reset:#010x} outside the image"
     img += b"\xff" * (-len(img) % block)
     end = base + len(img)
     assert syms["_app_end"][0] <= end, "image shorter than the linker says"
-    # Code past 0x08080000 runs from the slow flash area; the settings sector
-    # (sector 10, 0x080C0000) and the serial/marker sector 11 come later still
-    assert end <= 0x08080000, f"image ends at {end:#010x}, past the zero-wait flash"
+    # Code past the zero-wait limit (80HE 0x08080000, 60HE+ 0x08040000) runs
+    # from the slow flash area; the settings and Wooting's serial pages come
+    # later still
+    assert end <= zero_wait_end, f"image ends at {end:#010x}, past the zero-wait flash"
     blocks = len(img) // block
     assert 1 <= blocks <= int(w["max_blocks"]), f"{blocks} blocks"
     # Option bytes: their unlock keys must not appear anywhere in the image,
@@ -340,6 +346,101 @@ def finish_wooting_image(elf: Path, raw: Path, w: dict, kb: str) -> None:
     (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
     print(f"wooting image: {named} ({len(img)} bytes = {blocks} blocks at {base:#010x}, "
           f"crc24 {crc:#08x}, sha256 {info['sha256']})")
+
+
+def finish_hpm_image(elf: Path, raw: Path, kb: str) -> None:
+    """The whole flash image for an HPM5300 from 0x80000000 (what the ROM ISP
+    writes, app/hpmisp.mjs), checked against what the chip's ROM reads: the
+    XPI NOR option block at 0x400, the boot header at 0x1000 (unsigned,
+    unencrypted, one image run in place at 0x80003000), and nothing past
+    Soul's own pages. Writes <kb>.bin and <kb>.json."""
+    import hashlib
+    import struct
+    base = 0x80000000
+    syms = symbols(elf)
+    tmp = raw.parent / "hpm_from_400.bin"
+    subprocess.run([tool("objcopy"), "-O", "binary", "--gap-fill", "0xff", str(elf), str(tmp)], check=True)
+    img = bytearray(b"\xff" * 0x400) + bytearray(tmp.read_bytes())
+    tmp.unlink()
+    img += b"\xff" * (-len(img) % 256)
+    hdr, opt0, opt1 = struct.unpack_from("<3I", img, 0x400)
+    assert hdr >> 12 == 0xFCF90 and (hdr & 0xF) >= 2, f"XPI NOR option block {hdr:#x}"
+    tag, ver, length, flags, sw_ver, fuse_ver, count, dc, sig = struct.unpack_from("<BBHIHBBHH", img, 0x1000)
+    assert tag == 0xBF and ver == 0x10 and count == 1, "boot header"
+    assert flags == 0 and sig == 0 and dc == 0, "boot header asks for signing / device config"
+    off, size, fflags, _r0, load, _r1, entry = struct.unpack_from("<7I", img, 0x1010)
+    assert length == 16 + 0x80, f"boot header length {length}"
+    assert fflags == 0, "firmware info flags (hash / type) must be 0"
+    assert off == 0x2000 and load == base + 0x3000 and entry == base + 0x3000, "app at 0x80003000"
+    assert syms["_start"][0] == entry, "entry is not _start"
+    assert 0x3000 + size <= len(img), "firmware info size runs past the image"
+    sa_page = syms["_sa_page"][0]
+    assert base + len(img) <= sa_page, f"image ends at {base + len(img):#x}, past Soul's pages at {sa_page:#x}"
+    # Never anything that writes fuses or sets up encryption
+    bad = [n for n in syms if re.search(r"otp|exip|sdp_|keystore", n, re.I)]
+    assert not bad, f"fuse / encryption code linked in: {bad}"
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    info = {"file": named.name, "base": f"{base:#010x}", "size": len(img), "app": f"{entry:#010x}",
+            "fw_size": size, "wiring_page": f"{sa_page:#010x}", "nor_option": [f"{hdr:#010x}", f"{opt0:#010x}", f"{opt1:#010x}"],
+            "sha256": hashlib.sha256(img).hexdigest()}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"HPM image: {named} ({len(img)} bytes at {base:#010x}, app {entry:#010x}, sha256 {info['sha256']})")
+    print("RESEARCH BUILD: untested on a keyboard. See docs/HPM.md.")
+
+
+def finish_sparklink_image(elf: Path, raw: Path, kb: str) -> None:
+    """Soul HPM behind the SparkLink XS117 bootloader (docs/SPARKLINK.md):
+    the program alone, linked at 0x80021000, checked against what the
+    bootloader and the PC side expect (info block at +0x40, end before the
+    backup bank, nothing that writes fuses). The PC wraps it in a SparkLink
+    app file with the keyboard's board ID (app/sparklink.mjs,
+    tools/sparklink_pack.py). Writes <kb>.bin (the program) and <kb>.json."""
+    import hashlib
+    import struct
+    import zlib
+    app, backup = 0x80021000, 0x80060000
+    syms = symbols(elf)
+    img = bytearray(raw.read_bytes())
+    img += b"\x00" * (-len(img) % 4)
+    assert syms["_start"][0] == app, f"_start at {syms['_start'][0]:#x}, not {app:#x}"
+    tag0, tag1, link, vendor = struct.unpack_from("<4I", img, 0x40)
+    assert (tag0, tag1, link) == (0x4C554F53, 0x4B525053, app), "info block at +0x40"
+    assert app + len(img) <= backup, f"program ends at {app + len(img):#x}, in the backup bank"
+    assert syms["_sa_page"][0] >= 0x800C0000, "Soul's pages below the stock settings"
+    for n in ("nor_cfg_option", "boot_header", "fw_info_table"):
+        assert f"hpm_{n}" not in syms and n not in syms, f"{n} linked in"
+    bad = [n for n in syms if re.search(r"otp|exip|sdp_|keystore", n, re.I)]
+    assert not bad, f"fuse / encryption code linked in: {bad}"
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    crc = zlib.crc32(bytes(img)) & 0xFFFFFFFF
+    info = {"file": named.name, "kind": "sparklink-program", "app": f"{app:#010x}", "size": len(img),
+            "max_size": backup - app, "crc32": f"{crc:#010x}", "vendor": vendor,
+            "wiring_page": f"{syms['_sa_page'][0]:#010x}", "sha256": hashlib.sha256(img).hexdigest()}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"SparkLink program: {named} ({len(img)} bytes at {app:#010x}, crc32 {crc:#010x}); "
+          f"the PC adds the 4 KB header with the keyboard's board ID")
+    print("Built and checked in the emulator only: untested on a keyboard. See docs/SPARKLINK.md.")
+
+
+def patch_dcd_hpm(src: Path, out: Path) -> Path:
+    """A copy of HPMicro's TinyUSB device driver (hpm_sdk) for TinyUSB 0.20.0:
+    HPMicro's own TinyUSB copy has a DCD_EVENT_PLUGGED event carrying the
+    link speed; 0.20.0 takes the speed from the bus reset event instead (which
+    this driver also sends), so the extra event is left out. The replacement
+    is counted, so an hpm_sdk update that moves it stops the build."""
+    text = src.read_text()
+    old = """            dcd_event_t event = {.rhport = rhport, .event_id = DCD_EVENT_PLUGGED};
+            if (usb_device_get_port_reset_status(handle) == 0) {
+                event.plugged.speed = usb_device_get_port_speed(handle);
+                dcd_event_handler(&event, true);
+            }
+"""
+    assert text.count(old) == 1, "hpm_sdk dcd_hpm.c changed (PLUGGED event)"
+    text = text.replace(old, "            /* plugged: the bus reset that follows carries the speed */\n")
+    out.write_text(text)
+    return out
 
 
 def load_dwc2_fixes(path: Path) -> list[tuple[str, str, str, str]]:
@@ -383,6 +484,22 @@ def patch_dwc2(tusb: Path, out: Path, port_header: str,
                 text = text.replace(old, new)
         (out / name).write_text(text)
     return [out / "dcd_dwc2.c", out / "dwc2_common.c"]
+
+
+def patch_fsdev(tusb: Path, out: Path, port_header: str) -> list[Path]:
+    """A copy of TinyUSB's FSDEV device driver for a chip TinyUSB 0.20.0 has
+    no port header for (GD32F30x): the driver includes `port_header` (the
+    chip's register addresses, interrupts and D+ pull-up) instead of
+    TinyUSB's STM32 one. The replaced text is counted, so a TinyUSB update
+    that moves it stops the build."""
+    src = tusb / "portable" / "st" / "stm32_fsdev" / "dcd_stm32_fsdev.c"
+    out.mkdir()
+    text = src.read_text()
+    old = '#if defined(TUP_USBIP_FSDEV_STM32)\n  #include "fsdev_stm32.h"'
+    assert text.count(old) == 1, "TinyUSB dcd_stm32_fsdev.c changed"
+    text = text.replace(old, f'#if 1\n  #include "{port_header}"')
+    (out / "dcd_stm32_fsdev.c").write_text(text)
+    return [out / "dcd_stm32_fsdev.c"]
 
 
 def main() -> None:
@@ -472,11 +589,15 @@ def main() -> None:
             fixes = load_dwc2_fixes(FW / "hardware" / driver / drv.tinyusb.dwc2_fixes)
             assert all(f in {"dwc2_common.h", "dwc2_common.c", "dcd_dwc2.c"} for _, f, _, _ in fixes)
         tusb_srcs += patch_dwc2(tusb, obj_dir / "tusb_dwc2", drv.tinyusb.dwc2_port_header, fixes)
+    elif getattr(drv.tinyusb, "fsdev_port_header", None):
+        tusb_srcs += patch_fsdev(tusb, obj_dir / "tusb_fsdev", drv.tinyusb.fsdev_port_header)
     else:
         tusb_srcs += [tusb / p for p in drv.tinyusb.portable]
     inc = [f"-I{tusb}", f"-I{FW.parent / 'core'}"]
     if drv.tinyusb.dwc2_port_header:
         inc += [f"-I{tusb / 'portable' / 'synopsys' / 'dwc2'}"]
+    if getattr(drv.tinyusb, "fsdev_port_header", None):
+        inc += [f"-I{tusb / 'portable' / 'st' / 'stm32_fsdev'}", f"-I{FW / 'hardware' / driver}"]
     mcu = list(drv.toolchain.mcu_flags)
     sdk_srcs: list[Path] = []
     asm: list[Path] = []
@@ -549,6 +670,79 @@ def main() -> None:
         # option-byte function can end up in the image.
         sdk_srcs += [gd / "GD32F4xx_standard_peripheral" / "Source" / f"gd32f4xx_{n}.c"
                      for n in ("adc", "dma", "gpio", "rcu")]
+    elif driver == "gd32f30x":
+        # GigaDevice's GD32F30x library and CMSIS as system headers, as for
+        # gd32f4xx. XD = the 1 MB parts (the 60HE+'s Wooting pages sit at
+        # 0x080FD000-0x080FFFFF); only bank 0 is used. STM32F103xE makes
+        # TinyUSB pick its FSDEV driver (tusb_mcu.h); no ST header is used.
+        gd = deps / "gd32firmware" / "GD32F30x"
+        inc += [f"-isystem{gd / 'CMSIS'}", f"-isystem{gd / 'CMSIS' / 'GD' / 'GD32F30x' / 'Include'}",
+                f"-isystem{gd / 'GD32F30x_standard_peripheral' / 'Include'}"]
+        defs = ["-DGD32F30X_XD", "-DUSE_STDPERIPH_DRIVER", "-DF_CPU=120000000L", "-DSTM32F103xE"]
+        # Not the FMC part: flash.c has its own page erase / word program code
+        sdk_srcs += [gd / "GD32F30x_standard_peripheral" / "Source" / f"gd32f30x_{n}.c"
+                     for n in ("adc", "dma", "gpio", "rcu")]
+    elif driver == "ch32v30x":
+        # WCH CH32V30x (docs/CH32V.md): no vendor SDK, see ch32v_setup
+        defs = ch32v_setup(kb_json)
+    elif driver == "hpm5300":
+        # HPMicro's hpm_sdk (BSD-3, github.com/hpmicro/hpm_sdk) as system
+        # headers: our sources build with -Werror, the SDK's are not ours to
+        # fix. Start-up, boot header and trap handler are Soul's own
+        # (src/hardware/hpm5300/startup.c); only the SDK drivers Soul calls
+        # are built. No OTP or EXIP driver: Soul never writes fuses.
+        hpm = deps / "hpm_sdk"
+        soc = hpm / "soc" / "HPM5300"
+        inc += [f"-isystem{d}" for d in (
+            soc / "HPM5361", soc / "HPM5361" / "boot", soc / "ip", hpm / "arch", hpm / "arch" / "riscv",
+            hpm / "arch" / "riscv" / "intc", hpm / "arch" / "riscv" / "l1c", hpm / "drivers" / "inc",
+            hpm / "components" / "usb" / "device")]
+        defs = ["-DHPM5361", "-DF_CPU=480000000L", "-DFLASH_XIP=1"]
+        sdk_srcs += [hpm / "drivers" / "src" / f"hpm_{n}_drv.c" for n in ("adc16", "pllctlv2", "pcfg", "usb")]
+        sdk_srcs += [soc / "HPM5361" / f"hpm_{n}_drv.c" for n in ("clock", "sysctl")]
+        sdk_srcs += [hpm / "arch" / "riscv" / "l1c" / "hpm_l1c_drv.c",
+                     hpm / "components" / "usb" / "device" / "hpm_usb_device.c",
+                     # TinyUSB device driver for the HPM USB controller (MIT + BSD-3),
+                     # fitted to TinyUSB 0.20.0
+                     patch_dcd_hpm(hpm / "middleware" / "tinyusb" / "src" / "portable" / "hpm" / "dcd_hpm.c",
+                                   obj_dir / "dcd_hpm.c")]
+    elif driver == "m480":
+        # Nuvoton M480 (docs/NUVOTON.md): OpenNuvoton M480BSP's device
+        # headers (Apache-2.0, deps/m480bsp, register definitions only) as
+        # system headers. Start-up, clocks, flash and USB are Soul's own
+        # (src/hardware/m480); the USB device driver is TinyUSB's NUC505 one
+        # moved to the M480's HSUSBD (fw/hardware/m480/dcd_m480_hsusbd.c).
+        bsp = deps / "m480bsp" / "Library"
+        inc += [f"-isystem{bsp / 'Device' / 'Nuvoton' / 'M480' / 'Include'}",
+                f"-isystem{bsp / 'StdDriver' / 'inc'}",
+                f"-isystem{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}",
+                f"-I{FW / 'hardware' / driver}"]
+        defs = ["-DF_CPU=192000000L"]
+        sdk_srcs += [FW / "hardware" / driver / "dcd_m480_hsusbd.c"]
+    elif driver == "n32g43x":
+        # Nations N32G43x (docs/MCHOSE.md): Nations' N32G43x SDK device header
+        # (BSD-style licence, deps/n32g43x-sdk, register definitions only) as a
+        # system header. Start-up, clocks, flash, ADC are Soul's own
+        # (src/hardware/n32g43x). STM32F103xE makes TinyUSB pick its FSDEV
+        # driver (tusb_mcu.h); no ST header is used.
+        n32 = deps / "n32g43x-sdk" / "firmware"
+        inc += [f"-isystem{n32 / 'CMSIS' / 'device'}", f"-isystem{n32 / 'CMSIS' / 'core'}",
+                f"-isystem{n32 / 'n32g43x_std_periph_driver' / 'inc'}"]
+        defs = ["-DN32G43X", "-DF_CPU=96000000L", "-DSTM32F103xE"]
+    elif driver == "n32h48x":
+        # Nations N32H48x (docs/NATIONS.md): no Nations file at all (their
+        # licence forbids copying); Soul's own register header
+        # (fw/hardware/n32h48x/n32h48x.h) on CMSIS core, Soul's own start-up,
+        # flash and board code (src/hardware/n32h48x), TinyUSB's DWC2 driver
+        # through the port header dwc2_n32h48x.h. Clocks: the maker's
+        # bootloader leaves the core at 240 MHz.
+        inc += [f"-isystem{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}",
+                f"-I{FW / 'hardware' / driver}"]
+        defs = ["-DF_CPU=240000000L"]
+    elif driver == "ch58x":
+        # WCH CH584 / CH585 behind RongYuan's boot (docs/CH58X.md): no
+        # vendor SDK, see ch58x_setup
+        defs = ch58x_setup(kb_json)
     else:
         sys.exit(f"unknown driver {driver}")
 
@@ -588,16 +782,24 @@ def main() -> None:
         if p.wait():
             sys.exit("compile failed")
 
-    ld = FW / "linker" / kb_json.get("_soul", {}).get("ldscript", fwfile.default_ldscript(driver, hw.get("chip")))
+    ld = FW / "linker" / (kb_json.get("_soul", {}).get("ldscript") or fwfile.default_ldscript(driver, hw.get("chip")))
     elf = out / "firmware.elf"
     link = [tool("gcc")] + mcu + ["-Wl,--gc-sections", "-specs=nano.specs", "-specs=nosys.specs",
                                   f"-T{ld}", f"-Wl,-Map={out / 'firmware.map'}", "-Wl,--print-memory-usage"]
     link += [f for f in flags if f.startswith("-Wl,")]
+    if driver == "ch32v30x":
+        link += ch32v_link(kb_json)
+    if driver == "ch58x":
+        link += ch58x_link(kb_json)
     if ld.name.startswith("at32f405-soul"):
         # Soul AT32 key finder builds keep the universal finder's SOULWIRE
         # page right after the wiring block page; fixed boards have none
         sw_page = 2048 if kb_json.get("_soul", {}).get("at32_universal") else 0
         link += [f"-Wl,--defsym,SW_PAGE_SIZE={sw_page}", f"-Wl,--defsym,LIGHT_PAGE_SIZE={light_page}"]
+    if ld.name == "at32f405-soul-w669.ld":
+        # Witmod W669: the code goes on both sides of the bootloader's header
+        # sector at 0x08010000 (fw/linker/at32f405-soul-w669.ld)
+        link += ["-Wl,--enable-non-contiguous-regions"]
     link += [str(o) for o in objs] + ["-o", str(elf), "-lm"]
     subprocess.run(link, check=True)
     raw = out / "firmware.bin"
@@ -607,12 +809,24 @@ def main() -> None:
     soul = kb_json.get("_soul", {})
     if vendor:
         finish_vendor_image(elf, raw, vendor, kb)
+        if vendor["name"] == "w669":
+            finish_w669_image(elf, raw, kb)
     if soul.get("bytech"):
         finish_bytech_image(elf, raw, soul["bytech"], kb)
+    if soul.get("ch32v"):
+        finish_ch32v_image(elf, raw, soul["ch32v"], kb)
+    if driver == "ch58x":
+        finish_ch58x_image(elf, raw, ch58x_cfg(kb_json), kb)
     if soul.get("wooting"):
         finish_wooting_image(elf, raw, soul["wooting"], kb)
         if not soul.get("pins_verified"):
             print("WARNING: this board's pins come from openwoot and have NOT been tried on a keyboard.")
+    if driver == "hpm5300" and not soul.get("sparklink"):
+        finish_hpm_image(elf, raw, kb)
+    if driver == "n32g43x":
+        finish_n32g_image(elf, raw, kb)
+    if soul.get("sparklink"):
+        finish_sparklink_image(elf, raw, kb)
     if soul.get("container"):
         c = soul["container"]
         image = raw.read_bytes()
@@ -626,6 +840,254 @@ def main() -> None:
         if not soul.get("pins_verified"):
             print("WARNING: this board's pin map is NOT verified against the stock firmware. Do not flash.")
     print(f"built {elf}")
+
+
+# --- WCH CH32V30x (Soul CH32V, docs/CH32V.md) ---------------------------
+
+def ch32v_cfg(kb_json: dict) -> dict:
+    """keyboard.json _soul.ch32v: app_origin (flash offset, "0x0" at the
+    bottom of flash), ram_kb (RAM the build links for), offer (false for
+    research builds behind a maker's bootloader)."""
+    c = dict(kb_json.get("_soul", {}).get("ch32v") or {})
+    c.setdefault("app_origin", "0x0")
+    c.setdefault("ram_kb", 64)
+    c.setdefault("offer", True)
+    return c
+
+
+def ch32v_setup(kb_json: dict) -> list[str]:
+    """Defines for a CH32V30x build. No WCH SDK file is compiled: the
+    registers come from fw/hardware/ch32v30x/ch32v30x.h, the start-up from
+    fw/src/hardware/ch32v30x/startup.c, USB from TinyUSB's own WCH drivers
+    (both, fw/src/hardware/ch32v30x/usb_dual.c)."""
+    c = ch32v_cfg(kb_json)
+    origin = int(c["app_origin"], 16)
+    flags = 0x01 if origin == 0 else 0x02
+    if c["offer"]:
+        flags |= 0x04
+    return ["-DF_CPU=96000000L", f"-DCH32V_IMAGE_FLAGS={flags:#x}", "-DCH32V_APP_ORIGIN=" + hex(origin)]
+
+
+def ch32v_link(kb_json: dict) -> list[str]:
+    c = ch32v_cfg(kb_json)
+    return [f"-Wl,--defsym,APP_ORIGIN={int(c['app_origin'], 16):#x}",
+            f"-Wl,--defsym,RAM_SIZE={int(c['ram_kb']) * 1024}", "-nostartfiles"]
+
+
+def finish_ch32v_image(elf: Path, raw: Path, cfg: dict, kb: str) -> None:
+    """Check the image against the CH32V layout (docs/CH32V.md, "Image
+    layout") and fill in its info block (size, CRC); write <kb>.bin and
+    <kb>.json for the PC-side flashers."""
+    import hashlib
+    import struct
+    import zlib
+    syms = symbols(elf)
+    origin = int(cfg["app_origin"], 16)
+    img = bytearray(raw.read_bytes())
+    img += b"\xff" * (-len(img) % 4)
+    vec = syms["_ch32_vectors"][0]
+    assert vec == origin, f"vector table at {vec:#x}, not at the app address {origin:#x}"
+    # Entry 0: a 32-bit `jal x0, _ch32_reset` (what a reset or a bootloader runs)
+    ins = struct.unpack_from("<I", img, 0)[0]
+    assert ins & 0xFFF == 0x06F, f"image does not start with a jump ({ins:#010x})"
+    imm = (((ins >> 31) & 1) << 20) | (((ins >> 12) & 0xFF) << 12) | (((ins >> 20) & 1) << 11) | (((ins >> 21) & 0x3FF) << 1)
+    if imm & (1 << 20):
+        imm -= 1 << 21
+    assert origin + imm == syms["_ch32_reset"][0], "entry 0 does not jump to the reset code"
+    info_at = 0x1A0
+    assert syms["ch32v_image"][0] == origin + info_at, "image info block not at offset 0x1A0"
+    assert img[info_at:info_at + 8] == b"SOULCH32", "image info block missing"
+    own = syms["_ch32_own_flash"][0] - 0x08000000
+    end = origin + len(img)
+    assert end <= own, f"image ends at {end:#x}, past the first Soul page {own:#x}"
+    assert syms["_ch32_app_end"][0] <= end, "image shorter than the linker says"
+    # Option bytes / flash protection: no unlock key for them may be in the
+    # image, and nothing but flash.c's page erase and half-word program
+    for key in (0x08192A3B, 0x4C5D6E7F):
+        assert struct.pack("<I", key) not in img, f"option byte key {key:#010x} in the image"
+    bad = [n for n in syms if re.search(r"(?i)(option_?byte|obkey|mass_?erase|erase_?all|readout|rdp)", n)]
+    assert not bad, f"option-byte / mass-erase code linked in: {bad}"
+    ram_kb = syms["_ch32_ram_kb"][0]
+    struct.pack_into("<BBHIIII", img, info_at + 8, 1, struct.unpack_from("<B", img, info_at + 9)[0],
+                     ram_kb, origin, len(img), 0, own)
+    crc = zlib.crc32(bytes(img)) & 0xFFFFFFFF
+    struct.pack_into("<I", img, info_at + 20, crc)
+    raw.write_bytes(bytes(img))
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    settings_end = struct.unpack_from("<I", img, info_at + 28)[0]
+    info = {"file": named.name, "chip": "ch32v30x", "app_origin": f"{origin:#x}",
+            "flash_address": f"{0x08000000 + origin:#010x}", "size": len(img),
+            "max_size": own - origin, "ram_kb": ram_kb, "soul_pages": f"{own:#x}..{settings_end:#x}",
+            "crc32": f"{crc:#010x}", "sha256": hashlib.sha256(img).hexdigest(),
+            "offer": bool(cfg["offer"]), "route": "wch-isp" if origin == 0 else "vendor-bootloader"}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"ch32v image: {named} ({len(img)} bytes at {0x08000000 + origin:#010x}, limit {own - origin} bytes, "
+          f"RAM {ram_kb} KB, crc32 {crc:#010x})")
+    if not cfg["offer"]:
+        print("RESEARCH BUILD: not offered to owners (the maker's bootloader is not known well enough). See docs/CH32V.md.")
+
+
+# --- Witmod W669 (Soul AT32 behind 2E3C:2F00, docs/W669.md) -------------------
+
+def finish_w669_image(elf: Path, raw: Path, kb: str) -> None:
+    """Check what Witmod's bootloader needs (include/soul_vendor.h) and
+    write <kb>.json beside the image. The image is for 0x08004000; the Soul HE
+    program puts the owner's stock info block into it before writing
+    (app/w669.mjs), and works out the CRC again."""
+    import hashlib
+    import struct
+    img = (raw.parent / f"{kb}.bin").read_bytes()
+    base = 0x08004000
+    syms = symbols(elf)
+    assert syms["g_pfnVectors"][0] == base, "vector table not at 0x08004000"
+    sp, reset = struct.unpack_from("<II", img, 0)
+    assert 0x20000000 < sp <= 0x20018000, "stack pointer not in RAM"
+    assert reset & 1 and base <= (reset & ~1) < 0x08010000, "reset handler must sit before the header sector"
+    hdr = 0x08010000 - base
+    magic, info = struct.unpack_from("<II", img, hdr)
+    assert magic == 0x5AA57733 and info == 0x08010040, "W669 header missing"
+    assert struct.unpack_from("<I", img, info - base + 0x50)[0] == 0x5AA5FFFF, "W669 info block magic"
+    # The header sector holds nothing else
+    assert all(b == 0 for b in img[hdr + 0xC0:hdr + 0x800]), "something else in the header sector"
+    for name in ("soul_reset_c", "soul_image_crc_sw", "HardFault_Handler"):
+        if name in syms:
+            assert syms[name][0] < 0x08010000, f"{name} must come before the header sector"
+    end = base + len(img)
+    assert end <= 0x08021800, "image runs into Witmod's identity record (0x08021800)"
+    assert syms["_sa_page"][0] >= 0x08022000, "Soul's pages below 0x08022000"
+    at, _ = syms["soul_image"]
+    length, crc = struct.unpack_from("<II", img, at - base + 4)
+    info_d = {"file": f"{kb}.bin", "chip": "at32f405", "vendor": "w669", "app_origin": f"{base:#x}",
+              "size": len(img), "end": f"{end:#x}", "header": "0x08010000", "info": f"{info:#x}",
+              "soul_image": f"{at:#x}", "length": length, "crc": f"{crc:#010x}",
+              "sa_page": f"{syms['_sa_page'][0]:#x}", "sha256": hashlib.sha256(img).hexdigest()}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info_d, indent=2) + "\n")
+    print(f"w669 image: {kb}.bin ends at {end:#010x} (limit 0x08021800), header 0x08010000, info {info:#x}")
+
+
+# --- Nations N32G43x (Soul N32G, docs/MCHOSE.md) ------------------------
+
+def finish_n32g_image(elf: Path, raw: Path, kb: str) -> None:
+    """Check the image against the Ace 60 layout (app at 0x08004000, below
+    Soul's own pages) and write <kb>.bin and <kb>.json for app/mchose.mjs."""
+    import hashlib
+    import struct
+    syms = symbols(elf)
+    img = bytearray(raw.read_bytes())
+    img += b"\xff" * (-len(img) % 32)  # the bootloader writes 32-byte blocks
+    base = 0x08004000
+    assert syms["g_pfnVectors"][0] == base, "vector table not at 0x08004000"
+    sp, reset = struct.unpack_from("<II", img, 0)
+    assert 0x20000000 < sp <= 0x20008000, f"stack {sp:#x} not in the 32 KB RAM"
+    assert reset & 1 and base <= (reset & ~1) < base + len(img), "reset address not in the image"
+    end_max = syms["_n32g_app_end_max"][0]
+    assert base + len(img) <= end_max, f"image ends at {base + len(img):#x}, past Soul's first page {end_max:#x}"
+    # No option-byte key (FLASH->OPTKEY) in the image, no option-byte code
+    bad = [n for n in syms if re.search(r"(?i)(option_?byte|optkey|mass_?erase|erase_?all|readout|rdp)", n)]
+    assert not bad, f"option-byte / mass-erase code linked in: {bad}"
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    info = {"file": named.name, "chip": "n32g43x", "board": "mchose-ace60",
+            "flash_address": f"{base:#010x}", "size": len(img), "max_size": end_max - base,
+            "soul_pages": f"{end_max:#x}..0x8020000", "boot_vid": "0x41e4", "boot_pid": "0x2102",
+            "sha256": hashlib.sha256(img).hexdigest(), "offer": False, "route": "mchose-bootloader"}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"n32g image: {named} ({len(img)} bytes at {base:#010x}, limit {end_max - base} bytes)")
+    print("RESEARCH BUILD: not offered to owners (the Ace 60 bootloader's checks are not known well enough). "
+          "See docs/MCHOSE.md.")
+
+
+# --- WCH CH584 / CH585 behind RongYuan's boot (docs/CH58X.md) -------------
+
+CH58X_APP = 0x5000
+CH58X_APP_END = 0x60000
+
+
+def ch58x_cfg(kb_json: dict) -> dict:
+    """keyboard.json _soul.ch58x: ram_kb (96 for CH584, 128 for CH585),
+    label (the 16-byte chip label RongYuan's boot checks at 0x5300),
+    offer (false while the route is research), usb ("fs": the full-speed
+    controller only; "dual": Soul CH58x HS, the CH585's high-speed one too,
+    chosen at start-up, src/hardware/ch58x/usb_dual.c)."""
+    c = dict(kb_json.get("_soul", {}).get("ch58x") or {})
+    c.setdefault("ram_kb", 96)
+    c.setdefault("label", "CH584M 1KKB 1M  ")
+    c.setdefault("offer", False)
+    c.setdefault("usb", "fs")
+    assert c["usb"] in ("fs", "dual"), "ch58x usb must be fs or dual"
+    assert len(c["label"]) == 16 and c["label"].isascii(), "ch58x label must be 16 ASCII characters"
+    return c
+
+
+def ch58x_setup(kb_json: dict) -> list[str]:
+    c = ch58x_cfg(kb_json)
+    flags = 0x02 | (0x04 if c["offer"] else 0) | (0x08 if c["usb"] == "dual" else 0)
+    label = c["label"].replace("\\", "\\\\").replace('"', '\\"')
+    usb = (["-DCFG_TUD_WCH_USBIP_USBFS=0", "-DCFG_TUD_WCH_USBIP_USBHS=1", "-DCH58X_USBHS=1"]
+           if c["usb"] == "dual" else ["-DCFG_TUD_WCH_USBIP_USBFS=1"])
+    return ["-DF_CPU=62400000L"] + usb + [f"-DCH58X_IMAGE_FLAGS={flags:#x}", f'-DCH58X_LABEL="{label}"']
+
+
+def ch58x_link(kb_json: dict) -> list[str]:
+    c = ch58x_cfg(kb_json)
+    return [f"-Wl,--defsym,RAM_SIZE={int(c['ram_kb']) * 1024}", "-nostartfiles"]
+
+
+def finish_ch58x_image(elf: Path, raw: Path, cfg: dict, kb: str) -> None:
+    """Check the image against the RongYuan boot's layout (docs/CH58X.md,
+    "Image layout") and fill in its info block (size, CRC); write <kb>.bin
+    and <kb>.json for the PC side (app/ry6602.mjs)."""
+    import hashlib
+    import struct
+    import zlib
+    syms = symbols(elf)
+    img = bytearray(raw.read_bytes())
+    img += b"\xff" * (-len(img) % 4)
+    assert syms["_ch58x_vectors"][0] == CH58X_APP, "vector table not at 0x5000"
+    ins = struct.unpack_from("<I", img, 0)[0]
+    assert ins & 0xFFF == 0x06F, f"image does not start with a jump ({ins:#010x})"
+    imm = (((ins >> 31) & 1) << 20) | (((ins >> 12) & 0xFF) << 12) | (((ins >> 20) & 1) << 11) | (((ins >> 21) & 0x3FF) << 1)
+    if imm & (1 << 20):
+        imm -= 1 << 21
+    assert CH58X_APP + imm == syms["_ch58x_reset"][0], "entry 0 does not jump to the reset code"
+    assert syms["_ch58x_vector_base"][0] == CH58X_APP + 4, "vector table not at 0x5004"
+    assert struct.unpack_from("<I", img, 0x14)[0] == 0xF3F9BDA9, "WCH's word not at image offset 0x14"
+    info_at, label_at = 0x1A0, 0x300
+    assert syms["ch58x_image"][0] == CH58X_APP + info_at, "image info block not at offset 0x1A0"
+    assert img[info_at:info_at + 8] == b"SOULCH58", "image info block missing"
+    assert syms["ch58x_label"][0] == CH58X_APP + label_at, "chip label not at 0x5300"
+    assert img[label_at:label_at + 16] == cfg["label"].encode(), "chip label differs from keyboard.json"
+    own = syms["_ch58x_own_flash"][0]
+    end = CH58X_APP + len(img)
+    assert end <= own, f"image ends at {end:#x}, past the first Soul page {own:#x}"
+    assert syms["_ch58x_app_end"][0] <= end, "image shorter than the linker says"
+    # Nothing that could touch the boot, the flash lock bits or the chip's
+    # configuration: no ROM ISP entry, no status-register write, no
+    # option / mass erase code
+    bad = [n for n in syms if re.search(r"(?i)(option_?byte|mass_?erase|erase_?all|readout|rdp|write_?status|"
+                                         r"reboot_?to_?bootloader|lock_?flash|cfg_?info_?write)", n)]
+    assert not bad, f"chip-configuration code linked in: {bad}"
+    ram_kb = syms["_ch58x_ram_kb"][0]
+    struct.pack_into("<BBHIIII", img, info_at + 8, 1, struct.unpack_from("<B", img, info_at + 9)[0],
+                     ram_kb, CH58X_APP, len(img), 0, own)
+    crc = zlib.crc32(bytes(img)) & 0xFFFFFFFF
+    struct.pack_into("<I", img, info_at + 20, crc)
+    raw.write_bytes(bytes(img))
+    named = raw.parent / f"{kb}.bin"
+    named.write_bytes(bytes(img))
+    settings_end = struct.unpack_from("<I", img, info_at + 28)[0]
+    assert settings_end == CH58X_APP_END, "settings must end where the boot's area ends"
+    info = {"file": named.name, "chip": "ch58x", "app_origin": f"{CH58X_APP:#x}",
+            "flash_address": f"{CH58X_APP:#x}", "size": len(img), "max_size": own - CH58X_APP,
+            "ram_kb": ram_kb, "label": cfg["label"], "soul_pages": f"{own:#x}..{settings_end:#x}",
+            "crc32": f"{crc:#010x}", "sha256": hashlib.sha256(img).hexdigest(),
+            "offer": bool(cfg["offer"]), "route": "rongyuan-boot"}
+    (raw.parent / f"{kb}.json").write_text(json.dumps(info, indent=2) + "\n")
+    print(f"ch58x image: {named} ({len(img)} bytes at {CH58X_APP:#x}, limit {own - CH58X_APP} bytes, "
+          f"RAM {ram_kb} KB, crc32 {crc:#010x})")
+    if not cfg["offer"]:
+        print("RESEARCH BUILD: not offered to owners (untested on a keyboard). See docs/CH58X.md.")
 
 
 if __name__ == "__main__":

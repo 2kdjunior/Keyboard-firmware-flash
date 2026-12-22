@@ -1,4 +1,4 @@
-// Running in the background (2.23): while Switch by game is on, closing the
+// Running in the background (2.25): while Switch by game is on, closing the
 // window hides it to the tray (the icons by the clock) instead of quitting,
 // so the keyboard keeps following the game in front. The tray menu has Open
 // Soul HE, Switch by game (on/off) and Quit. "Start with Windows (in the

@@ -28,7 +28,7 @@ ok((o0 & 0x3004) === 0x0004, `options: 8000 Hz bits by default (${o0.toString(16
 await kb.setOptions(o0 | 0x2000);
 ok((await kb.options()) === (o0 | 0x2000), "options: poll_slower saved and read back");
 await kb.setOptions(o0);
-// 2.23: Windows key lock is bit 4 (gui_lock_enabled; app/winlock.mjs): only that bit changes
+// 2.25: Windows key lock is bit 4 (gui_lock_enabled; app/winlock.mjs): only that bit changes
 ok((await kb.setWinLock(true)) === true && (await kb.options()) === (o0 | 0x10), "options: Windows key lock saved as bit 4, every other bit kept");
 ok((await kb.setWinLock(false)) === false && (await kb.options()) === o0, "options: Windows key lock off again");
 const act = await kb.actuations(0);
@@ -154,7 +154,7 @@ else {
   // 2.10: live learning (0xB5)
   const ln = await kb.learn();
   ok(ln.locked === 0 && ln.profiles === 4 && ln.menu && !ln.frozen && ln.trim.every((t) => t === 0), "learn: nothing locked, no trim, keyboard-only controls (0xB5) " + JSON.stringify(ln));
-  // 2.23: byte 7 bit 0, the actuation and Rapid Trigger keys (the MAD68 build has them)
+  // 2.25: byte 7 bit 0, the actuation and Rapid Trigger keys (the MAD68 build has them)
   ok(ln.onboard === true, "learn: this build has the actuation and Rapid Trigger keys (0xB5 byte 7)");
   const l2 = await kb.setLearn(1, true, -3);
   ok(l2.locked === 2 && l2.trim[1] === -3 && l2.trim[0] === 0, "learn: profile 2 locked, 3 steps looser");
@@ -228,7 +228,7 @@ else {
   ok(st.pollKhz === (st.highSpeed ? 8 : 1) && pollHz(st) === st.pollKhz * 1000 && !st.waitInIrq,
     `STATS: ${st.pollKhz} kHz in effect (high speed ${st.highSpeed}), wait timed in the main loop on the MAD68`);
 }
-// 2.23: tap-hold and toggle as the app builds them (keyjobs.mjs), macros,
+// 2.25: tap-hold and toggle as the app builds them (keyjobs.mjs), macros,
 // tick rate, gamepad and profile copy (share.mjs backups) against the build
 {
   const th = encodeTapHold({ layer: 0, key: 30, tap: 0x27, hold: 0x7b, termMs: 250, holdOnOther: true });

@@ -197,7 +197,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
 
   // Profile file and share code
   await tab(page, "board");
-  await page.click("#shcodefold summary");   // the share code is in a fold (2.23)
+  await page.click("#shcodefold summary");   // the share code is in a fold (2.25)
   await page.click("#shmake");
   await page.waitForFunction(() => document.querySelector("#shcode").value.length > 0);
   const code = await page.$eval("#shcode", (e) => e.value);

@@ -7,7 +7,7 @@ import { addStyle, esc } from "./ui208.mjs";
 import { openFolds } from "./guard.mjs";
 
 export const SP = { MISSED: 0xe1, TOURNAMENT: 0xf8, MISCLICK: 0xf9, LEARN: 0xfa, LEARN_RESET: 0xfb, STRICTER: 0xfc, LOOSER: 0xfd, NOISE_CHECK: 0xfe,
-  // 2.23: actuation and Rapid Trigger from the keyboard (fw/src/soul_live.c)
+  // 2.25: actuation and Rapid Trigger from the keyboard (fw/src/soul_live.c)
   DEEPER: 0xe2, HIGHER: 0xe3, RT_LESS: 0xe4, RT_MORE: 0xe5 };
 const KC_TRNS = 1;
 export const TRIM_MAX = 4;

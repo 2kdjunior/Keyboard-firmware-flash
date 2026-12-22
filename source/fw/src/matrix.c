@@ -904,7 +904,8 @@ static void matrix_track(uint32_t now) {
       // over hours (the filter takes ~1/5 of white noise; rest is its low
       // edge). The floor only grows.
       const uint32_t f =
-          soul_noise_sd10(&soul_noise[i]) * 12u / 100u + MATRIX_NOISE_FLOOR;
+          (SOUL_NOISE_MEASURED(i) ? soul_noise_sd10(&soul_noise[i]) * 12u / 100u : 0u) +
+          MATRIX_NOISE_FLOOR;
       if (f > noise_floor[i])
         noise_floor[i] = (uint8_t)M_MIN(f, MATRIX_NOISE_FLOOR_MAX);
 #endif

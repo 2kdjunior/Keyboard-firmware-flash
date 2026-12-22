@@ -1,4 +1,4 @@
-"""Soul 68 HE 2.23 "Two jobs on one key" in Unicorn, on the real build.
+"""Soul 68 HE 2.25 "Two jobs on one key" in Unicorn, on the real build.
 
 usage: python check_223_keyjobs_emu.py firmware.elf   (raw.bin next to it)
 

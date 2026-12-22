@@ -26,7 +26,7 @@
 #undef SOUL_LIVE_MENU
 #define SOUL_LIVE_MENU SOUL_LIVE
 #endif
-// 2.23: the actuation and Rapid Trigger keys (SP_ACTUATION_DEEPER ..
+// 2.25: the actuation and Rapid Trigger keys (SP_ACTUATION_DEEPER ..
 // SP_RAPID_TRIGGER_MORE) go with the menu keys, but not in a SOUL_LEAN build
 // (no room). A board's config.h can set SOUL_ONBOARD 0 to leave them out.
 #if !defined(SOUL_ONBOARD)

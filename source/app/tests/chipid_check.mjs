@@ -211,6 +211,51 @@ const f4img = arm(0x08010000, [...F4, 0x1ffff7e0]);
   ok(r.strings.usbText.includes("GigaDevice") && r.strings.stacks.includes("TinyUSB") && r.vendor === "GigaDevice", `UTF-16 "GigaDevice" and TinyUSB found: ${show(r)}`);
 }
 
+// --- Round 3 markers (armids): SparkLink app file, W669 header, Nations N32H4 ------------
+{
+  // SparkLink (XSYD) app file around a RISC-V HPM program: magic, board ID, header length, payload length, CRC-32
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return (c ^ 0xffffffff) >>> 0; };
+  const pay = riscv([0xf4000000, 0xf4040000, 0xf00d0000, 0xf300c000, 0xf3040000], { nops: false, len: 0x3000 });
+  const f = new Uint8Array(0x1000 + pay.length);
+  put32(f, 0, 0xbeaf5aa5); put32(f, 4, 0x0030000a); put32(f, 8, 0x1000); put32(f, 12, pay.length); put32(f, 16, crc(pay)); f.set(pay, 0x1000);
+  const r = fingerprint(f, { name: "XS117_C048P010_AE64Pro_App_v0.1.0.0_20260930a.bin" });
+  ok(/SparkLink/.test(r.wrapper) && r.container?.boardId === 0x0030000a && r.container.crcOk && r.arch === "riscv" && r.family === "hpm" && r.platform?.id === "XS117",
+    `SparkLink app file unwrapped, CRC checked, XS117 named HPMicro: ${show(r)}`);
+  const bad = f.slice(); bad[0x1800] ^= 0xff;
+  const rb = fingerprint(bad, { name: "x.bin" });
+  ok(rb.container && !rb.container.crcOk && /DOES NOT MATCH/.test(rb.wrapper), "SparkLink file with one byte changed: the check number no longer matches");
+  const old = new Uint8Array(0x2000); old.set([0x01, 0x0d, 0x03, 0x01, 0x5a, 0x5a, 0xa5, 0xa5]);
+  ok(/older header/.test(fingerprint(old, { name: "XS117_YING75_App_v1.0.2_20250423b.bin" }).wrapper), "older SparkLink header (WLMOUSE Ying75 style) is named");
+  ok(fingerprint(arm(0x08000000, F1), { name: "XS125_C048P007_SU75Ultra_App_v0.0.6.0.bin" }).platform?.id === "XS125", "XS125 named from the file name");
+}
+{
+  // W669: app at 0x08004000, header at 0x08010000 -> info block with "W669,..." and magic 0x5AA5FFFF at +0x50
+  const img = arm(0x08004000, [...F4, 0x1ffff7e0], { len: 0x10000 });
+  put32(img, 0xc000, 0x5aa57733); put32(img, 0xc004, 0x0801fe00 - 0x10000);
+  const info = 0x0801fe00 - 0x10000 - 0x08004000;
+  img.set(new TextEncoder().encode("W669,01,KB,SI,SI2828HEARGB,V3.14.30"), info); put32(img, info + 0x50, 0x5aa5ffff);
+  const r = fingerprint(img, { name: "win68he.bin" });
+  ok(r.vendor === "Artery" && r.base === 0x08004000 && r.bootloaderKB === 16 && r.markers.some((m) => m.kind === "w669" && /SI2828HEARGB/.test(m.id)) && r.notes.some((n) => /W669/.test(n)),
+    `W669 app (AULA WIN 68 HE standard): AT32 behind a 16 KB bootloader, W669 header found: ${show(r)}`);
+  const plain = fingerprint(arm(0x08004000, [...F4, 0x1ffff7e0], { len: 0x10000 }));
+  ok(!plain.markers.length, "no W669 marker without the header");
+}
+{
+  // Nations N32H48x (Magger60 HE / MCHOSE ARM layout): app at 0x08008000, GPIO at 0x4002C000.., ADC 0x4002B000,
+  // DWC2 USB at 0x40040000, STM32F1-style RCC/FLASH; USB descriptor 19F5:FB49 and the app-ID block at 0x08028000
+  const N = [0x40021000, 0x40022004, 0x4002c000, 0x4002c400, 0x4002c800, 0x4002d400, 0x4002b000, 0x4002b400, 0x40040000, 0x40020000, 0x40010800];
+  const img = arm(0x08008000, N, { len: 0x20010, sp: 0x20028000 });
+  img.set([0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x40, 0xf5, 0x19, 0x49, 0xfb, 0x00, 0x01, 0x01, 0x02, 0x03, 0x01], 0x1000);
+  put32(img, 0x20000, 0xfb4919f5);
+  const r = fingerprint(img, { name: "Magger60HE.bin" });
+  ok(r.family === "nationsH4" && r.vendor === "Nations" && r.base === 0x08008000 && r.bootloaderKB === 32 && r.markers.some((m) => m.kind === "cizhou"),
+    `Nations N32H4 ("Cizhou" app-ID block, 32 KB bootloader): ${show(r)}; ${r.familyText}`);
+  // the same app-ID word without a matching USB descriptor is not taken as a marker
+  const lone = arm(0x08008000, F1, { len: 0x20010 }); put32(lone, 0x20000, 0xfb4919f5);
+  const rl = fingerprint(lone);
+  ok(rl.family === "stf1" && !rl.markers.length, `STM32F1 map stays STM32F1, no app-ID marker without its USB ID: ${show(rl)}`);
+}
+
 // --- Hooked into the firmware-file check -------------------------------------------
 {
   const r = checkFirmwareFile(riscv([0x40023400, 0xe000f000, 0x40021000, 0x40022000]), "Halo65HE.bin");
@@ -243,6 +288,11 @@ real(`${R}/nd/dl-h65/x/Halo65HE_V119_20250814_CSDBEEAD31.bin`, (r) => r.arch ===
 real(`${R}/oth/dd-x/DrunkdeerUpdaterV2.3.4/A75_ultra/A75Ultra.bin`, (r) => r.family === "lpc55" && r.base === 0x10000 && r.usb.some((d) => d.pid === 0x2387), "DrunkDeer A75 Ultra: NXP LPC55 at 0x10000");
 real("/tmp/mg68/DRIVER_MADE68PRO_FW_1.8.4_HW_1.0.1_20260610101328.mg", (r) => r.arch === "riscv" && r.family === "hpm", "MelGeek MADE68 Pro .mg: the readable second half is RISC-V code with HPMicro-range addresses (not an ARM Nuvoton)");
 real(`${R}/oth/dd-x/DrunkdeerUpdaterV2.3.4/G75_ANSI/usb_hid_app_v1.0.0_F8E5DC18.enc`, (r) => r.arch === "encrypted", "DrunkDeer G75 .enc: encrypted");
+// Round 3 (armids) public downloads, research machine only
+real("/tmp/armids-dl/4/repo/firmware/XS117_C048P010_AE64Pro_App_v0.1.0.0_20260930a.bin", (r) => r.container?.crcOk && r.container.boardId === 0x0030000a && r.arch === "riscv" && r.family === "hpm" && r.usb.some((d) => d.vid === 0x1ca6 && d.pid === 0x300a),
+  "Everglide AE64 Pro stock (SparkLink XS117): HPMicro RISC-V inside a SparkLink app file");
+real("/tmp/armids-dl/8/repo/webui/public/win68he-0.9.0.bin", (r) => r.vendor === "Artery" && r.base === 0x08004000 && r.markers.some((m) => m.kind === "w669"),
+  "Mirage 68 open firmware for the AULA WIN 68 HE (W669): AT32 at 0x08004000 with the W669 header");
 
 // --- Send guard ---------------------------------------------------------------------------
 {

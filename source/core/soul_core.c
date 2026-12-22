@@ -924,7 +924,7 @@ KP_SMALL void kp_stop(key_print_t *kp) {
   kp->running = false;
   // A press that fired and was let go but is still on its way back up (the
   // reading eases back over tens of ms) counts: it is not cut from the end
-  for (uint8_t i = 0; i < SOUL_NUM_KEYS; i++) {
+  for (uint8_t i = 0; i < SOUL_KP_KEYS; i++) {
     kp_key_t *k = &kp->keys[i];
     if (k->in_stroke && k->stroke_fired && !kp->down[i])
       kp_stroke_end(k, kp->release_us[i]);
@@ -942,7 +942,7 @@ void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b) {
 }
 
 void kp_feed(key_print_t *kp, uint8_t key, uint8_t distance, uint32_t now_us) {
-  if (!kp->running || key >= SOUL_NUM_KEYS)
+  if (!kp->running || key >= SOUL_KP_KEYS)
     return;
   kp_key_t *k = &kp->keys[key];
   const int32_t speed = soul_speed_feed(&k->speed, distance, now_us);
@@ -1060,7 +1060,7 @@ static void kp_pair_event(key_print_t *kp, kp_pair_t *p, uint8_t key,
 
 KP_SMALL void kp_logical(key_print_t *kp, uint8_t key, bool pressed,
                          bool by_intent, uint32_t now_us) {
-  if (key >= SOUL_NUM_KEYS)
+  if (key >= SOUL_KP_KEYS)
     return;
   if (kp->running && pressed) {
     kp_key_t *k = &kp->keys[key];
@@ -1086,9 +1086,9 @@ KP_SMALL void kp_logical(key_print_t *kp, uint8_t key, bool pressed,
   if (kp->running) {
     for (uint8_t i = 0; i < SOUL_NUM_PAIRS; i++) {
       kp_pair_t *p = &kp->pairs[i];
-      if (p->a == key && p->b < SOUL_NUM_KEYS)
+      if (p->a == key && p->b < SOUL_KP_KEYS)
         kp_pair_event(kp, p, key, p->b, pressed, now_us);
-      else if (p->b == key && p->a < SOUL_NUM_KEYS)
+      else if (p->b == key && p->a < SOUL_KP_KEYS)
         kp_pair_event(kp, p, key, p->a, pressed, now_us);
     }
   }
@@ -1117,7 +1117,7 @@ static uint32_t isqrt(uint32_t v) {
 
 KP_SMALL void kp_summary(const key_print_t *kp, uint8_t key, kp_summary_t *out) {
   memset(out, 0, sizeof(*out));
-  if (key >= SOUL_NUM_KEYS)
+  if (key >= SOUL_KP_KEYS)
     return;
   const kp_key_t *k = &kp->keys[key];
   out->strokes = k->strokes;
@@ -1138,7 +1138,7 @@ KP_SMALL void kp_summary(const key_print_t *kp, uint8_t key, kp_summary_t *out) 
 
 void kp_unfired(const key_print_t *kp, uint8_t key, kp_unfired_t *out) {
   memset(out, 0, sizeof(*out));
-  if (key >= SOUL_NUM_KEYS)
+  if (key >= SOUL_KP_KEYS)
     return;
   const kp_key_t *k = &kp->keys[key];
   out->count = k->unfired;
@@ -1147,7 +1147,7 @@ void kp_unfired(const key_print_t *kp, uint8_t key, kp_unfired_t *out) {
 }
 
 uint8_t kp_pair_socd(const kp_pair_t *p) {
-  if (p->a >= SOUL_NUM_KEYS || p->b >= SOUL_NUM_KEYS ||
+  if (p->a >= SOUL_KP_KEYS || p->b >= SOUL_KP_KEYS ||
       p->changes < KP_PAIR_MIN_CHANGES)
     return KP_SOCD_UNKNOWN;
   // Overlapping on at least a quarter of direction changes
@@ -1170,7 +1170,7 @@ KP_SMALL bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *ou
   out->flags = 0;
   out->top_dz = 0;
   out->bottom_dz = 0;
-  if (key >= SOUL_NUM_KEYS || kp->keys[key].strokes < KP_MIN_STROKES)
+  if (key >= SOUL_KP_KEYS || kp->keys[key].strokes < KP_MIN_STROKES)
     return false;
 
   kp_summary_t s;
@@ -1647,7 +1647,7 @@ bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t actuation,
 }
 
 //--------------------------------------------------------------------+
-// 2.23: actuation and Rapid Trigger from the keyboard alone
+// 2.25: actuation and Rapid Trigger from the keyboard alone
 //--------------------------------------------------------------------+
 
 static uint8_t ob_shift(uint8_t v, int32_t d, uint8_t lo, uint8_t hi) {

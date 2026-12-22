@@ -31,7 +31,7 @@ export function fakeKeyboard(opts = {}) {
   // Counter-strafe practice: PAIRS also tells the last switch per pair
   // (opts.fw "2.11" = a 2.11 build from before it)
   const strafe = v211 && opts.fw !== "2.11";
-  // 2.23: the actuation and Rapid Trigger keys (0xB5 byte 7 bit 0; opts.fw
+  // 2.25: the actuation and Rapid Trigger keys (0xB5 byte 7 bit 0; opts.fw
   // "2.12" = a build from before them)
   const onboard = strafe && opts.fw !== "2.12";
   const blk = opts.block ? parseBlock(opts.block) : null;
@@ -675,7 +675,7 @@ export function fakeKeyboard(opts = {}) {
     return r;
   };
   transport.typed = typed;
-  // 2.23: a keyboard-only actuation / Rapid Trigger key pressed on the
+  // 2.25: a keyboard-only actuation / Rapid Trigger key pressed on the
   // pretend keyboard (as fw/src/soul_live.c, saved at once): 0xE2 deeper,
   // 0xE3 higher, 0xE4 RT less sensitive, 0xE5 more. false = refused.
   transport.fnKey = (kc) => {

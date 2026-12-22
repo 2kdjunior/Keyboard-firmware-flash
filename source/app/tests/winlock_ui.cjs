@@ -1,4 +1,4 @@
-// Windows key lock and Switch by game in the tray (2.23), in the page with
+// Windows key lock and Switch by game in the tray (2.25), in the page with
 // the pretend keyboard: the Games page card (only bit 4 of the saved options
 // changes), the per-game "Lock" in Switch by game (locks for the game, unlocks
 // after it, never undoes your own lock), and the Windows program's parts with a

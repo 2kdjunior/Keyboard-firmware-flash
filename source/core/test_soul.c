@@ -3747,7 +3747,7 @@ static void test_r6_kp_hover(void) {
          "suggested actuation %u, intent point %u\n", s.rest_wobble, g.actuation, g.it_point);
 }
 
-// 2.23: the keyboard-only actuation and Rapid Trigger keys (ob_*)
+// 2.25: the keyboard-only actuation and Rapid Trigger keys (ob_*)
 static void test_223_onboard(void) {
   // Steps: about 0.1 mm and 0.05 mm on the 4 mm default travel
   CHECK(OB_AP_STEP == 6 && OB_RT_STEP == 3, "steps %d %d", OB_AP_STEP,

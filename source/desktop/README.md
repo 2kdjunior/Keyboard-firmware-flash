@@ -53,7 +53,7 @@ first time: **More info -> Run anyway**.
   real Electron 45 on Linux under `xvfb-run`: `--hidden` shows no window and the page's
   timers keep running, a second copy only brings the first forward.
 
-## Running in the tray (2.23)
+## Running in the tray (2.25)
 
 While Switch by game is on, or Start with Windows is ticked, closing the window leaves the
 program in the tray, so the keyboard keeps following the game in front. The window is

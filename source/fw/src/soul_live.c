@@ -8,7 +8,7 @@
  * lights (static colours only, and only on a change: a busy LED line adds
  * sensor noise on some boards). See include/soul_live.h.
  *
- * 2.23 (SOUL_ONBOARD): the actuation point and Rapid Trigger of every key
+ * 2.25 (SOUL_ONBOARD): the actuation point and Rapid Trigger of every key
  * a step at a time from the Fn layer, saved once after a pause.
  */
 #include "soul_live.h"
@@ -150,7 +150,7 @@ bool soul_live_command(const uint8_t *in, uint8_t *out) {
   // mode) on [2] bit per profile: locked [3] current profile [4] 1 = nothing
   // is learned now (locked or Tournament mode) [5] 1 = this build has the
   // keyboard-only controls [6] profiles [7] bit 0: this build has the
-  // actuation and Rapid Trigger keys (2.23), [8..] trim per profile (signed)
+  // actuation and Rapid Trigger keys (2.25), [8..] trim per profile (signed)
   if (in[1] == 2) {
     out[1] = soul_missed(255, &out[2]);
     return true;
@@ -214,7 +214,7 @@ enum {
   NOTE_CANCEL,
   NOTE_NO,
   NOTE_TRIM,
-  NOTE_AP, // the number row shows the actuation point (2.23)
+  NOTE_AP, // the number row shows the actuation point (2.25)
   NOTE_RT, // ... the Rapid Trigger distance
 };
 
@@ -266,7 +266,7 @@ static void live_reset_all(void) {
 
 #if SOUL_ONBOARD
 //--------------------------------------------------------------------+
-// 2.23: actuation and Rapid Trigger from the keyboard alone
+// 2.25: actuation and Rapid Trigger from the keyboard alone
 //--------------------------------------------------------------------+
 
 #define OB_SAVE_MS 2000   // saved this long after the last press...
@@ -275,7 +275,7 @@ static void live_reset_all(void) {
 
 // Steps waiting to be saved (core ob_*), for profile `profile`. They are
 // written once, OB_SAVE_MS after the last press with no key down, so a run
-// of presses is one write (2.23)
+// of presses is one write (2.25)
 static struct {
   int8_t ap, rt;
   uint8_t profile;

@@ -38,7 +38,11 @@
 #define sl_pin_owned(pin) false
 #endif
 
+// Small-RAM chip builds (Soul CH32V on 64 KB, Soul N32G on 32 KB) set fewer
+// in config.h, so the scan plan's buffers fit in the finder's 8 KB
+#if !defined(SA_MAX_SITES)
 #define SA_MAX_SITES 1024
+#endif
 #define SA_ADC_MAX 4095
 // Shortest wait after the select lines change while playing (analog_task)
 #if !defined(SA_MIN_SETTLE_US)

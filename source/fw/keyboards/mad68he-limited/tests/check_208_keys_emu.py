@@ -32,7 +32,7 @@ first) and reads the keyboard report the PC would get after every scan:
    report is the 8-byte boot report, A and D in the six-key list; back in
    report protocol the full 28-byte NKRO report
 41 Windows key lock (option bit 4, the app's switch and Switch by game,
-   2.23): a locked Win key sends nothing; unlocked it does; the lock turned
+   2.25): a locked Win key sends nothing; unlocked it does; the lock turned
    on while Win is held does not leave Win stuck after it is let go
 """
 import struct
