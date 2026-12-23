@@ -213,7 +213,7 @@ def enum_done(s, dsts_speed):
 
 
 syms = Board(ELF).syms
-# soul_settings_t: usb_speed is the byte after tourn_profiles, 25 bytes from
+# soul_settings_t: usb_speed is the byte after reserved5a, 25 bytes from
 # the end (reserved5[24] after it)
 N_KEYS, N_PROFILES = 68, 4
 V4_SIZE = 8 + 6 * N_KEYS * N_PROFILES + 8 + 3 * N_PROFILES + 12 * N_PROFILES + 3 * N_KEYS + 1 + N_PROFILES

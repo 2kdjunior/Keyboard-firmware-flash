@@ -29,8 +29,12 @@ Nothing in this folder has run on a real MAD68 HE. Here is what was checked and 
   switch with keys held, Full press taps and slams, Quick Stop / Multi-tap with the WASD
   swap, duplicate / reset profile), `check_207_matrix_emu.py` (smoothing, rest drift,
   bottom-out saving), `check_207_store_emu.py` (power cut while saving or migrating, the
-  clean-up and the watchdog, value clamps), `check_207_tournament_emu.py` (Tournament mode
-  on / off / key / while keys are held / update from 2.06).
+  clean-up and the watchdog, value clamps).
+- **Tournament mode is gone** (firmware source after 2.13, Soul HE 2.26.0):
+  `check_226_no_tournament_emu.py` (settings that had it on start with SOCD working and
+  everything else kept, 0xD5 answers off, its old key does nothing), and the program
+  switching it off on a keyboard with older firmware (`app/tests/tournoff_ui.cjs` on the
+  pretend keyboard, `protocol_vs_firmware.mjs` on the 2.13 build in the emulator).
 - **Core logic tests** (`make -C core test`): 20,224 checks (2.07), including deliberately broken
   copies to prove the tests catch faults.
 - **Control app:** driven in a real browser against the pretend keyboard, and its
@@ -62,7 +66,6 @@ the MAD60. Both are fixed.
 | The 2.07 Lowest point learner on a real hand | Checked with made-up presses on the PC: brushes are caught after two, real presses keep firing at the lowest point. Two misclicks in 20 presses are needed before a key tightens, so it reacts more slowly than 2.06 did | If a key still misclicks, use "Show what each key learned" and press Reset on it, or set that key by hand |
 | Sensor smoothing and rest tracking numbers (2.07) | Tuned on the emulator's made-up sensor noise | Keys could feel a touch slower or noisier than expected; tell me what you see in the Live tab |
 | Bottom-out saving (2.07) | Saved after 30 s with no key moving, at most every 5 minutes | If a key's bottom is learned wrong, **Recalibrate** puts it back |
-| Tournament mode and anti-cheat | It only stops features that send more than the key's own press. Games can change their rules | Check your game's rules; turn off anything it names |
 | Neighbour guard (2.08) | Rules tuned on made-up strokes (3x faster and 3x deeper than the key) | A real roll could still fire a neighbour, or a quick chord could fire at the firm point instead of early; turn it off per profile on the Key Print page |
 | Hold guard (2.09) | Made-up finger movement: a 0.1 mm float, quick 0.05 mm eases, a spring let-go of 15-30 units/ms | A real finger may float further than 0.25 mm while holding (then it still lets go), or a real let-go may be slower than 0.09 mm/ms at first (then it waits up to 0.25 mm of rise) |
 | Speed ladder and confirmation times (2.08) | Simulator only. A fast press waits about 1 ms longer than in 2.07 | If keys feel late, use Show what each key learned and Reset; tell me |

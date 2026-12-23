@@ -2,9 +2,8 @@
 // keyboard's own advanced keys (libhmk SET_ADVANCED_KEYS 133; fw/src/
 // advanced_keys.c). Tap-hold: a tap sends one key, holding past the hold time
 // sends another. Toggle: a tap keeps the key held down until the next tap;
-// held longer than the hold time it works as a normal key. Both stay on in
-// Tournament mode (layout.c layout_ak_allowed): each press still sends one
-// key. Macros and tap dance are left to other apps; this card only shows them.
+// held longer than the hold time it works as a normal key. Each press still
+// sends one key. Macros and tap dance are left to other apps; this card only shows them.
 import { AK, AK_SIZE, encodeTapHold, encodeToggle, decodeAk } from "./protocol.mjs";
 import { esc, addStyle } from "./ui208.mjs";
 
@@ -80,7 +79,7 @@ export function createKeyJobs(ctx) {
         <p class="note"><b>Tap / hold:</b> a quick tap sends the first key when you let go; holding past the hold time sends the second key for as long as you hold.
         For example Caps Lock: tap for Esc, hold for Ctrl. With "another key counts as hold", pressing any other key while it is down makes it the hold key at once.</p>
         <p class="note"><b>Toggle:</b> a tap keeps the key held down (for example Shift to keep walking, or Ctrl to stay crouched) until you tap it again. Held longer than the hold time, it is a normal key.</p>
-        <p class="note">Both stay on in Tournament mode: each press still sends one key. Not on movement keys: a tap-hold key only sends its tap when you let go, so W A S D would move late.
+        <p class="note">Each press still sends one key. Not on movement keys: a tap-hold key only sends its tap when you let go, so W A S D would move late.
         A key can have one of these, a SOCD pair or a full press, not two. This is per profile and per layer: pick the layer above first.</p></details>`;
     $("jobnew").addEventListener("click", () => { if (ctx.sel.size === 1) openForm(ctx.layer(), [...ctx.sel][0]); });
     box.querySelectorAll("[data-jobedit]").forEach((b) => b.addEventListener("click", () => { const a = decodeAk(aks[+b.dataset.jobedit]); openForm(a.layer, a.key); }));

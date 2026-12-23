@@ -18,7 +18,7 @@ the first time: **More info -> Run anyway**.
 
 | Keyboard | USB ID | Status |
 |---|---|---|
-| MADLIONS MAD68 HE Limited | 373B:105C | Soul 68 HE firmware included (2.10 from 2.17.0: live learning from Fn keys, 8000 Hz opt-in, per-key noise gate; 2.09: hold guard; 2.08: neighbour guard, new learner, Tournament mode) |
+| MADLIONS MAD68 HE Limited | 373B:105C | Soul 68 HE firmware included (2.10 from 2.17.0: live learning from Fn keys, 8000 Hz opt-in, per-key noise gate; 2.09: hold guard; 2.08: neighbour guard, new learner) |
 | Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | 373B:1053-105D, 1202 | Auto-build (2.6.0): Soul is set up from the keyboard's own stock firmware (Soul V1 2.10 from 2.17.0) |
 | ATK68 V2 Pro (ATK / VXE, MadLions controller) | 373B:1048 | Auto-build (2.9.0); update-mode ID read from its own stock file |
 | MadLions V2 and 33 more Artery MadLions boards (MAD68 R, MAD60/68 Pro, Light, MAG68, Z60/Z68, MAD63 HE, MAD60 HE RGB ISO, ...) | 373B:1120-1125, 11C2, 10A7, ... | Soul AT32 with **no case opening** (2.11.0, more boards in 2.14.0): through MadLions' own updater after the stock firmware is saved and checked; the key finder learns the wiring. Not yet tried on a real keyboard |
@@ -46,13 +46,14 @@ Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md
 - `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
   its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
   the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
-  yourself; if you ever do, `copy /b Soul-HE-2.25.1.exe.part1 + Soul-HE-2.25.1.exe.part2 Soul-HE-2.25.1.exe`
+  yourself; if you ever do, `copy /b Soul-HE-2.26.0.exe.part1 + Soul-HE-2.26.0.exe.part2 Soul-HE-2.26.0.exe`
   on Windows joins them.
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
+| 2.26.0 | `0cd284d91a07e1e87dae5033781dca5428d8ac5ff5a1e7e997c93dbd4ac15268` |
 | 2.25.1 | `17ce2d4c52adc84dd54331d4e2f1a9ced0a0424241d027237f1fc286cf1ba1e0` |
 | 2.25.0 (doesn't find keyboards) | `dfb89b6961e815652d81868ca9e6e427ee22f54fe11d56a45f8e0590fe9257c7` |
 | 2.24.0 (doesn't find keyboards) | `c6c51ead69034cc9186030291ba2bb6a9d51db8c18660a3674b6061c0feeab46` |

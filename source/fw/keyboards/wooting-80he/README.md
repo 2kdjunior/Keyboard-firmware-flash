@@ -132,7 +132,7 @@ Done (built, and checked in the emulator only):
   is cleared at start: interrupt mask and priorities, the process stack,
   fault traps.
 - Today's Soul (2.12 core, not the lean build): live learning, event log,
-  Echo Guard, tournament profiles, statistics.
+  Echo Guard, statistics.
 
 Not done or not known:
 

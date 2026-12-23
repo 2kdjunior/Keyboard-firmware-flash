@@ -23,7 +23,7 @@ export function fake210({ N, P, now, st }) {
   let head = 0, tail = 0, made = 0, t0 = null;
   const traces = [];      // up to 8: { key, flags, id, pre, d, step, ms }
   let traceId = 0;
-  st.tourProfiles = 0;
+  st.tourProfiles = st.tourProfiles || 0;
   const push = (ev) => {
     ring.push(ev);
     head = (head + 1) & 0xffff;

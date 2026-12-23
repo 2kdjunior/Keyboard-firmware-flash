@@ -57,7 +57,7 @@ data = {
     "numLayers": kb["keyboard"]["num_layers"],
     "layout": kb["layout"]["keymap"],
     "defaultKeymap": km,
-    "keycodes": [[n, v] for n, v in keycodes if not n.endswith(("_MIN", "_MAX"))],
+    "keycodes": [[n, v] for n, v in keycodes if not n.endswith(("_MIN", "_MAX")) and "_RESERVED_" not in n],
     "moMin": names.get("SP_MO_MIN"),
     "effects": effects,
     "pairs": [[31, 33], [17, 32]],

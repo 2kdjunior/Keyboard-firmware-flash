@@ -24,10 +24,10 @@ async function open(context, query = "") {
   return page;
 }
 // Pages sit in groups: the sidebar opens the group, the inner tab the page
-const GROUP = { socd: "game", extras: "game", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const GROUP = { extras: "socd", bygame: "socd", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
 const tab = async (page, t) => {
   await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
-  if (["game", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
+  if (["socd", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
 };
 const fold = (page, sel) => page.$eval(sel + " details", (e) => e.textContent);
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);

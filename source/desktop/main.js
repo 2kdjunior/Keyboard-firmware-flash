@@ -138,7 +138,7 @@ app.on("before-quit", () => { bg.quitting = true; });
 app.on("second-instance", () => bg.show());
 
 // Game watcher (off until the page turns it on): the name of the program in
-// front, so the page can switch profile and Tournament mode per game. The
+// front, so the page can switch profile per game. The
 // tray icon follows it (on: closing the window keeps it running).
 const gameWatcher = registerWatcherIpc(ipcMain, () => mainWin, { onChange: () => bg.update() });
 app.on("will-quit", () => gameWatcher.stop());

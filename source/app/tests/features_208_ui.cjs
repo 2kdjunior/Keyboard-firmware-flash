@@ -24,7 +24,7 @@ async function open(context, query = "") {
   return page;
 }
 // Pages with parts (the bar at the top of the page): open the page, then the part
-const GROUP = { socd: "game", extras: "game", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const GROUP = { extras: "socd", bygame: "socd", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
 const tab = async (page, t) => {
   await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
   if (GROUP[t]) await page.click(`.subtabs button[data-tab="${t}"]`);
@@ -110,46 +110,43 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(!(await page.$("#gppanel")), "picking it again closes the panel");
   await game(page, "valorant");
   ok(!/\blegal\b|undetectable/.test(all), "never says legal or undetectable");
-  await page.check("#gpkeepsocd");
   await page.click('[data-gp="valorant"]');
-  await statusIs(page, /Valorant setup on profile 1: .*Lowest point mode on.*neighbour guard on.*Tournament mode on \(SOCD kept\)/);
+  await statusIs(page, /Valorant setup on profile 1: .*Lowest point mode on.*neighbour guard on\.$/);
   let onnow = await onNow(page);
-  ok(/Lowest point mode\s*on/.test(onnow) && /Tournament mode\s*on/.test(onnow), "Valorant: Lowest point mode and Tournament mode on");
-  await tab(page, "game");
-  ok(await page.isChecked("#tmon") && await page.isChecked("#tmkeepsocd"), "Game keys: Tournament on, SOCD kept");
-  await tab(page, "home");
+  ok(/Lowest point mode\s*on/.test(onnow), "Valorant: Lowest point mode on");
   await page.click("#gpundo");
   await statusIs(page, /Valorant setup undone/);
   onnow = await onNow(page);
-  ok(/Lowest point mode\s*off/.test(onnow) && /Tournament mode\s*off/.test(onnow), "Undo: both back off");
+  ok(/Lowest point mode\s*off/.test(onnow), "Undo: back off");
   await game(page, "cs2");
-  ok(/Valve kicks players for snap-tap-style input/.test(await text(page, "#gppanel")) && !(await page.$("#gpkeepsocd")), "CS2: the ban is said, no keep-SOCD tick");
+  ok(/Valve kicks players for snap-tap-style input/.test(await text(page, "#gppanel")) && !(await page.$("#gpwarn")), "CS2: the ban is said; no warning on a profile without SOCD");
   await page.click('[data-gp="cs2"]');
   await statusIs(page, /Counter-Strike 2 setup on profile 1: Rapid Trigger 0\.15 mm/);
-  ok(!/SOCD kept/.test(await text(page, "#status")), "CS2: SOCD not kept");
   await game(page, "typing");
   await page.click('[data-gp="typing"]');
-  await statusIs(page, /Typing setup on profile 1: Rapid Trigger off, slow presses fire at 1\.50 mm, Lowest point mode off, Tournament mode off/);
+  await statusIs(page, /Typing setup on profile 1: Rapid Trigger off, slow presses fire at 1\.50 mm, Lowest point mode off/);
   onnow = await onNow(page);
-  ok(/Rapid Trigger\s*0 of 68/.test(onnow) && /Tournament mode\s*off/.test(onnow), "Typing: Rapid Trigger and Tournament mode off");
+  ok(/Rapid Trigger\s*0 of 68/.test(onnow), "Typing: Rapid Trigger off");
   await page.click("#gpundo");
   await statusIs(page, /Typing setup undone/);
-  ok(/Tournament mode\s*on/.test(await onNow(page)), "Undo Typing: back to the CS2 setup");
+  ok(/Lowest point mode\s*on/.test(await onNow(page)), "Undo Typing: back to the CS2 setup");
 
-  // Tournament mode: keep SOCD on its own
-  await tab(page, "game");
-  await page.uncheck("#tmon");
-  await statusIs(page, /Tournament mode is off/);
-  await page.check("#tmon");
-  await statusIs(page, /Tournament mode is on/);
-  await page.uncheck("#tmkeepsocd").catch(() => {});
-  await page.check("#tmkeepsocd");
-  await statusIs(page, /SOCD stays on while Tournament mode is on/);
-  await page.uncheck("#tmon");
-  await statusIs(page, /Tournament mode is off/);
-  await page.check("#tmon");
-  ok(await page.isChecked("#tmkeepsocd"), "turning Tournament mode off and on keeps the SOCD choice");
-  await page.uncheck("#tmkeepsocd"); await page.uncheck("#tmon");
+  // SOCD and Multi-tap in the profile: CS2's setup leaves them and warns, Valorant's rules allow SOCD
+  await tab(page, "socd");
+  for (const name of ["A", "D"]) await page.evaluate((n) => [...document.querySelectorAll("#kb .k")].find((d) => d.querySelector(".lab").textContent === n).click(), name);
+  await page.click("#socdsave");
+  await page.waitForFunction(() => /A \+ D/.test(document.querySelector("#socdlist").textContent));
+  await tab(page, "home");
+  await game(page, "valorant");
+  ok(!(await page.$("#gpwarn")), "Valorant with SOCD on A/D: no warning");
+  await game(page, "cs2");
+  ok(/still has SOCD on A\/D\. CS2's rules don't allow that/.test(await text(page, "#gpwarn")), "CS2 with SOCD on A/D: " + (await text(page, "#gpwarn")));
+  await page.click('[data-gp="cs2"]');
+  await statusIs(page, /Counter-Strike 2 setup on profile 1: .*Profile 1 still has SOCD on A\/D/);
+  await tab(page, "socd");
+  await page.click("#socdoff");
+  await page.waitForFunction(() => !/A \+ D/.test(document.querySelector("#socdlist").textContent));
+  await tab(page, "bygame");
   ok(/Windows program only/.test(await text(page, "#watchbox")), "switch by game in a browser: Windows program only");
 
   // Neighbour guard and the misclick key
@@ -192,7 +189,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await page.waitForFunction(() => /It is on Fn \+ Bksp/.test(document.querySelector("#mcwhere")?.innerText || ""));
   ok(!(await page.$("#mcput")), "misclick key on Fn + Backspace out of the box (2.10 Fn layer)");
   await tab(page, "keymap");
-  ok(await page.$('[data-kcv="249"]') !== null && await page.$('[data-kcv="248"]') !== null, "keymap picker offers MISCLICK and TOURNAMENT");
+  ok(await page.$('[data-kcv="249"]') !== null && await page.$('[data-kcv="248"]') === null, "keymap picker offers MISCLICK, no Tournament key");
   await page.click("#guardbox #mckeymap").catch(() => {});
 
   // Profile file and share code
@@ -253,7 +250,8 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
     };
   });
   const w = await open(desk);
-  await tab(w, "game");
+  await tab(w, "bygame");
+  ok(!/tournament/i.test(await text(w, "#watchbox")), "switch by game: profiles and the Windows key only");
   await w.click("#wgpriv > summary");
   ok(!(await w.isChecked("#wgon")) && /Off until you turn it on/.test(await text(w, "#watchbox")) && /reads only the name of the program in front/.test(await text(w, "#watchbox")), "off by default, says it reads only the program name");
   await w.click("#wglist > summary");
@@ -261,8 +259,8 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await w.check("#wgon");
   await w.waitForFunction(() => window.__watch.at(-1) === true);
   await w.evaluate(() => window.__fg("cs2.exe"));
-  await statusIs(w, /Counter-Strike 2 is in front: profile 2, Tournament mode on/);
-  ok((await w.$eval("#profile", (e) => e.value)) === "1" && /Tournament mode\s*on/.test(await onNow(w)), "CS2 in front: profile 2 shown, Tournament mode on (0xB0, 0xD5)");
+  await statusIs(w, /Counter-Strike 2 is in front: profile 2/);
+  ok((await w.$eval("#profile", (e) => e.value)) === "1", "CS2 in front: profile 2 shown (0xB0)");
   await w.evaluate(() => window.__fg("explorer.exe"));
   await w.waitForFunction(() => /explorer\.exe.*not on the list/.test(document.querySelector("#wgnow").innerText));
   ok(true, "a program not on the list leaves the keyboard alone");
@@ -301,16 +299,13 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(/needs Soul firmware 2\.08/.test(await text(o, "#guardbox")) && !(await o.$("#nguard")), "neighbour guard: needs firmware 2.08");
   await tab(o, "live");
   ok(!(await o.$("[data-tgstrict]")) && /Make this key stricter needs Soul firmware 2\.08/.test(await text(o, "#travelbox")) && (await o.$$("#travelbox canvas")).length === 4, "travel graph works, Make this key stricter needs 2.08");
-  await tab(o, "game");
+  await tab(o, "bygame");
   ok(/Switch by game needs Soul firmware 2\.08/.test(await text(o, "#watchbox")) && await o.isDisabled("#wgon"), "switch by game: needs firmware 2.08");
-  ok(await o.isDisabled("#tmkeepsocd"), "keep SOCD: needs 2.08");
   await tab(o, "home");
-  await game(o, "valorant");
-  ok(await o.isDisabled("#gpkeepsocd") && /needs firmware 2\.08/.test(await text(o, "#gamepresets")), "Valorant's keep-SOCD needs 2.08");
   await game(o, "cs2");
   await o.click('[data-gp="cs2"]');
-  await statusIs(o, /Counter-Strike 2 setup on profile 1: .*Tournament mode on/);
-  ok(/Tournament mode\s*on/.test(await onNow(o)), "CS2 setup on 2.07: Tournament mode on");
+  await statusIs(o, /Counter-Strike 2 setup on profile 1: .*Lowest point mode on/);
+  ok(/Lowest point mode\s*on/.test(await onNow(o)), "CS2 setup works on 2.07");
   await tab(o, "board");
   await o.click("#shcodefold summary");
   await o.click("#shmake");

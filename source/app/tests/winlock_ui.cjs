@@ -24,7 +24,7 @@ async function open(context, query = "") {
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
 const opts = (page) => page.evaluate(() => window.pretendOptions());
 const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).test(document.querySelector("#status").innerText), re.source, { timeout: 15000 });
-const games = (page) => page.click('.tabs button[data-tab="game"]');
+const games = async (page) => { await page.click('.tabs button[data-tab="socd"]'); await page.click('.subtabs button[data-tab="bygame"]'); };
 
 (async () => {
   const browser = await chromium.launch();

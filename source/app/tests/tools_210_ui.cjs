@@ -1,7 +1,7 @@
 // Soul 2.10 tools with the pretend keyboard: "What fired and why" (events in
 // words, the session scorecard, a trace, "That was a misclick" sending 0xB1
-// with the key, "That was meant" kept in the program), "Tournament mode in
-// this profile", the USB link card (healthy, a slow port, Soul AT32 before
+// with the key, "That was meant" kept in the program),
+// the USB link card (healthy, a slow port, Soul AT32 before
 // and from r6), the Windows
 // check card (with a stand-in for the Windows program), and the same pages on
 // a 2.09 keyboard.
@@ -26,10 +26,10 @@ async function open(context, query = "", init = null) {
   return page;
 }
 // Pages sit in groups: the sidebar opens the group, the inner tab the page
-const GROUP = { socd: "game", extras: "game", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const GROUP = { extras: "socd", bygame: "socd", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
 const tab = async (page, t) => {
   await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
-  if (["game", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
+  if (["socd", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
 };
 const fold = (page, sel) => page.$eval(sel + " details", (e) => e.textContent);
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
@@ -96,17 +96,6 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await page.waitForFunction(() => !document.querySelector("#evbox .ev-row"));
   ok(!(await page.$("#evbox .ev-score")), "a new session starts empty");
 
-  // Tournament mode in this profile
-  await tab(page, "game");
-  await page.waitForSelector("#tmprofon");
-  ok(!(await page.isChecked("#tmprofon")) && /Turn on to make profile 1/.test(await text(page, "#tmprof")), "Game keys: 'Tournament mode in this profile' off");
-  await page.click("#tmprof label.switch");
-  await statusIs(page, /Profile 1 now turns Tournament mode on whenever it is active/);
-  ok(await page.isChecked("#tmprofon") && /On now/.test(await text(page, "#tmprof")), "turned on: profile 1 marked, on now");
-  await page.click("#tmprof label.switch");
-  await statusIs(page, /no longer turns Tournament mode on/);
-  ok(!(await page.isChecked("#tmprofon")), "and off again");
-
   // USB link and Windows check
   await tab(page, "board");
   await page.waitForSelector("#usbbox .usb-v");
@@ -164,8 +153,6 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await tab(old, "fired");
   await old.waitForSelector("#evbox .f8-old");
   ok(/needs Soul firmware 2\.10/.test(await text(old, "#evbox")), "2.09: 'What fired and why' says it needs 2.10");
-  await tab(old, "game");
-  ok((await old.$$("#tmprofon")).length === 0, "2.09: no per-profile Tournament switch");
   await tab(old, "board");
   await old.waitForSelector("#usbbox .f8-old");
   ok(/needs Soul firmware 2\.10/.test(await text(old, "#usbbox")), "2.09: USB link card says it needs 2.10");

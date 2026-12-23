@@ -7,12 +7,14 @@
 // keymap, every advanced key as the keyboard stores it (SOCD pairs, full
 // press, tap-hold, toggle, macro keys, tap dance), the macro steps, Quick
 // Stop, Multi-tap, Lowest point mode, neighbour guard, Echo Guard, the depth
-// floor, live-learning lock and trim, Tournament mode for the profile, the
-// gamepad buttons and options and the tick rate. A whole-keyboard backup
+// floor, live-learning lock and trim, the gamepad buttons and options and the tick rate. A whole-keyboard backup
 // ("kind": "keyboard") has every profile plus what is shared by all of them:
-// lighting, the Tournament mode switch and the keyboard options (the polling
+// lighting and the keyboard options (the polling
 // rate is kept as it is on the keyboard). Calibration is never in a backup:
 // it belongs to the switches of one keyboard.
+//
+// Backups made before 2.26 may also have Tournament mode (tm, tour) and its
+// key: they load without them.
 //
 // Format 1 files (2.08 to 2.22: no advanced keys beyond full press, no
 // macros) still load. The share code stays format 1 content: it is meant to
@@ -20,7 +22,7 @@
 //
 // Loading shows what would change and asks first; Undo puts it back.
 import { AK, DKS, dksBits, encodeSoulKey, decodeSoulKey, decodeAk, AK_SIZE, NUM_AK, NUM_MACRO_NODES, MACRO_NODE_SIZE, GAMEPAD_OPTIONS_SIZE } from "./protocol.mjs";
-import { tournamentProfiles, setTournamentProfiles } from "./proto210.mjs";
+import { withoutRetiredKey } from "./tournoff.mjs";
 import { POLL_BITS } from "./polling.mjs";
 import { esc, addStyle } from "./ui208.mjs";
 import { layoutOf } from "./kbid.mjs";
@@ -69,9 +71,8 @@ export async function collect(kb, p, { N, layers, gameKeys, v208, echoGuard, pro
   out.gamepad = gb && go ? { buttons: gb, options: go } : null;
   out.echo = echoGuard ? await opt(async () => !!((await kb.echoGuard()).bits & (1 << p))) : null;
   out.floor = proof ? await opt(async () => !!((await kb.proof()).floorBits & (1 << p))) : null;
-  // 2.10: live-learning lock and trim, and Tournament mode per profile (older firmware refuses both)
+  // 2.10: live-learning lock and trim (older firmware refuses it)
   out.learn = await opt(async () => { const l = await kb.learn(); return p < l.profiles ? { locked: !!((l.locked >> p) & 1), trim: l.trim[p] || 0 } : null; });
-  out.tour = await opt(async () => !!(((await tournamentProfiles(kb)).bits >> p) & 1));
   return out;
 }
 
@@ -81,7 +82,7 @@ export async function collectKeyboard(kb, caps) {
   for (let p = 0; p < caps.numProfiles; p++) profiles.push(await collect(kb, p, caps));
   return { kind: "keyboard", keys: caps.N, layers: caps.layers, profiles, ...(await collectShared(kb, caps)) };
 }
-async function collectShared(kb, { layers, v207, v208 }) {
+async function collectShared(kb, { layers }) {
   const rgb = await opt(() => kb.rgb());
   let light = null;
   if (rgb && rgb.count) {
@@ -93,8 +94,7 @@ async function collectShared(kb, { layers, v207, v208 }) {
     light.layerColors = lay.length ? lay : null;
     light.idle = await opt(() => kb.rgbIdle());
   }
-  const tm = v207 ? await opt(() => (v208 ? kb.tournamentFlags() : kb.tournament().then((on) => (on ? 1 : 0)))) : null;
-  return { light, tm, options: await opt(() => kb.options()) };
+  return { light, options: await opt(() => kb.options()) };
 }
 
 const bool = (v) => (typeof v === "boolean" ? v : null);
@@ -121,14 +121,14 @@ export function normalise(o) {
     }),
     socd: (o.socd || []).filter((x) => x.a < N && x.b < N && x.a !== x.b && x.mode >= 1 && x.mode <= 5).slice(0, 32)
       .map((x) => ({ a: clamp(x.a, 0, N - 1), b: clamp(x.b, 0, N - 1), mode: clamp(x.mode, 1, 5) })),
-    keymap: [...Array(L).keys()].map((l) => [...Array(N).keys()].map((k) => clamp(o.keymap?.[l]?.[k] ?? (l ? 1 : 0), 0, 255))),
+    keymap: [...Array(L).keys()].map((l) => withoutRetiredKey([...Array(N).keys()].map((k) => clamp(o.keymap?.[l]?.[k] ?? (l ? 1 : 0), 0, 255)), l)),
     qs: o.qs ? { mask: clamp(o.qs.mask, 0, 15), ms: clamp(o.qs.ms || 40, 1, 150) } : null,
     multi: (o.multi || []).filter((m) => m.key < N).slice(0, 4).map((m) => ({ key: clamp(m.key, 0, N - 1), count: clamp(m.count, 2, 8), gapMs: clamp(m.gapMs, 5, 50) })),
     full: (o.full || []).filter((f) => f.key < N).slice(0, 32).map((f) => ({ key: clamp(f.key, 0, N - 1), adds: clamp(f.adds, 0, 255), depth: clamp(f.depth, 1, 255) })),
     lowest: bool(o.lowest),
     guard: bool(o.guard),
     // format 2 (null: not in the file, left as it is on the keyboard)
-    ak: null, macros: null, tick: null, gamepad: null, echo: bool(o.echo), floor: bool(o.floor), tour: bool(o.tour), learn: null,
+    ak: null, macros: null, tick: null, gamepad: null, echo: bool(o.echo), floor: bool(o.floor), learn: null,
   };
   if (o.ak != null) {
     if (!Array.isArray(o.ak) || o.ak.length > 64) throw new Error("This backup is damaged (advanced keys).");
@@ -167,7 +167,7 @@ function normaliseShared(o) {
       idle: o.light.idle == null ? null : clamp(o.light.idle, 0, 255),
     };
   }
-  return { light, tm: o.tm == null ? null : clamp(o.tm, 0, 3), options: o.options == null ? null : clamp(o.options, 0, 0xffff) };
+  return { light, options: o.options == null ? null : clamp(o.options, 0, 0xffff) };
 }
 
 // File form. meta: board, layout, profile, saved
@@ -179,7 +179,7 @@ export function toJson(o, meta = {}) {
   });
   if (o.kind === "keyboard") {
     const light = o.light && { ...o.light, keyColors: o.light.keyColors && toHex(o.light.keyColors.flat()) };
-    return JSON.stringify({ soulhe: FORMAT, kind: "keyboard", ...meta, keys: o.keys, layers: o.layers, profiles: o.profiles.map(prof), light, tm: o.tm, options: o.options }, null, 1);
+    return JSON.stringify({ soulhe: FORMAT, kind: "keyboard", ...meta, keys: o.keys, layers: o.layers, profiles: o.profiles.map(prof), light, options: o.options }, null, 1);
   }
   return JSON.stringify({ soulhe: FORMAT, kind: "profile", ...meta, keys: o.keys, layers: o.layers, ...prof(o) }, null, 1);
 }
@@ -325,7 +325,6 @@ export function describeChanges(cur, next, words) {
   if (next.gamepad && cur.gamepad && !same(next.gamepad, cur.gamepad)) out.push("Gamepad buttons and options");
   flip("Echo Guard", cur.echo, next.echo);
   flip("Depth floor", cur.floor, next.floor);
-  flip("Tournament mode for this profile", cur.tour, next.tour);
   if (next.learn && cur.learn && !same(next.learn, cur.learn)) out.push(`Live learning: ${next.learn.locked ? "locked" : "learning"}, trim ${next.learn.trim > 0 ? "+" : ""}${next.learn.trim}`);
   return out;
 }
@@ -343,8 +342,6 @@ export function describeKeyboard(cur, next, words) {
     if (L.idle !== null && C.idle !== null && L.idle !== C.idle) lines.push(`Lights off after ${L.idle ? L.idle + " min" : "never"}`);
   }
   if (next.options !== null && cur.options !== null && ((next.options ^ cur.options) & ~POLL_BITS & 0xffff)) lines.push("Keyboard options (Windows key lock, Mac mode, indicators). The polling rate stays as it is");
-  if (next.tm !== null && cur.tm !== null && (next.tm & 1) !== (cur.tm & 1)) lines.push(`Tournament mode ${cur.tm & 1 ? "on" : "off"} → ${next.tm & 1 ? "on" : "off"}`);
-  else if (next.tm !== null && cur.tm !== null && next.tm !== cur.tm) lines.push("Tournament mode: keep SOCD on");
   groups.push({ title: "Whole keyboard", lines });
   return groups.filter((g) => g.lines.length);
 }
@@ -406,7 +403,6 @@ export async function applyProfile(kb, p, o, cur, { gameKeys, v208 }) {
   if (has("echo")) await kb.setEchoGuard(p, o.echo);
   if (has("floor")) await kb.setDepthFloor(p, o.floor, o.floor ? (await kb.proof()).floorUnits : 0);
   if (has("learn")) await kb.setLearn(p, o.learn.locked, o.learn.trim);
-  if (has("tour")) { const t = await tournamentProfiles(kb); await setTournamentProfiles(kb, o.tour ? t.bits | (1 << p) : t.bits & ~(1 << p)); }
   return skipped;
 }
 
@@ -426,9 +422,6 @@ export async function applyKeyboard(kb, o, cur, caps) {
   if (o.options !== null && cur.options !== null) {
     const want = (o.options & ~POLL_BITS & 0xffff) | (cur.options & POLL_BITS);
     if (want !== cur.options) await kb.setOptions(want);
-  }
-  if (o.tm !== null && cur.tm !== null && o.tm !== cur.tm) {
-    if (caps.v208) await kb.setTournamentFlags(o.tm); else await kb.setTournament(!!(o.tm & 1));
   }
   return skipped;
 }
@@ -471,7 +464,7 @@ export function createShare(ctx) {
         <div class="row" style="margin-top:8px"><input type="text" id="shpaste" placeholder="Paste a share code (${CODE_PREFIX}…)" aria-label="Share code to load"><button id="shcheck">Check it</button></div>
       </details>
       <details class="tuck" id="shwhat" data-fold="shwhat"><summary>What is in a backup</summary><p class="note">Every profile: actuation and Rapid Trigger, how each key fires, dead zones, the keymap, SOCD pairs, game keys, tap-hold and toggle keys,
-        macros and other advanced keys, Lowest point mode${ctx.v208 ? ", neighbour guard" : ""}${ctx.echoGuard ? ", Echo Guard" : ""}, gamepad buttons and the tick rate. The whole-keyboard backup also keeps the lighting, Tournament mode and the keyboard options.
+        macros and other advanced keys, Lowest point mode${ctx.v208 ? ", neighbour guard" : ""}${ctx.echoGuard ? ", Echo Guard" : ""}, gamepad buttons and the tick rate. The whole-keyboard backup also keeps the lighting and the keyboard options.
         Not kept: calibration (it belongs to this keyboard's switches) and the polling rate. A file only loads onto a keyboard with the same keys in the same order. Files from older versions of this program still load.</p></details>
       <div class="f8-undo ${undo ? "" : "hidden"}" id="shundorow"><button id="shundo">Undo</button><span class="note">${esc(undo?.what || "")}</span></div>`;
     box.querySelectorAll("details[data-fold]").forEach((d) => { d.open = open.has(d.dataset.fold); });

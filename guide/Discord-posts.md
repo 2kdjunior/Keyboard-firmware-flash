@@ -83,7 +83,7 @@ The menu on the left now opens every page: Home, Performance, Games, Key Print, 
 
 ---
 
-## Post 4 (1073 characters)
+## Post 4 (1093 characters)
 
 Attach: images/06-quick-setups.png, images/07-on-the-keyboard-now.png, images/35-game-setups.png
 
@@ -95,7 +95,7 @@ Press **Use it**: one click sets every key in the profile, and **Undo** puts it 
 - **Lowest point**: every key fires at 0.10 mm when you press it on purpose, and learns your misclicks while you play.
 - **Typing**: 1.50 mm on every key, with Rapid Trigger and Intent Trigger off.
 
-**Or set it up for a game**: press CS2, Valorant, Fortnite, Apex, Overwatch 2 or Typing, then **Use it**. It sets how keys fire, Rapid Trigger and Tournament mode. Quick Stop stays off. Valorant: tick **Keep SOCD on** if you want it. **Undo** puts it all back. Rules change; check your event's rulebook.
+**Or set it up for a game**: press CS2, Valorant, Fortnite, Apex, Overwatch 2 or Typing, then **Use it**. It sets how keys fire and Rapid Trigger, and turns Quick Stop off. SOCD stays as you set it: CS2 kicks for it, so play CS2 on a profile without it. **Undo** puts it all back. Rules change; check your event's rulebook.
 
 **Everything that is on** (in the top card) is read back from the keyboard after every save, so if it says something is on, it really is.
 ```
@@ -315,27 +315,22 @@ If Soul ever fails to start, the keyboard goes back to the maker's updater by it
 
 ---
 
-## Post 15 (1086 characters)
-
-Attach: images/34-tournament-mode.png
+## Post 15 (743 characters)
 
 ```
-**15. Firmware 2.07: fixes + Tournament mode (Soul HE 2.12.0, not yet tried on a real keyboard)**
+**15. Firmware 2.07: fixes (Soul HE 2.12.0, not yet tried on a real keyboard)**
 Install the newest firmware the same way as post 2 (now **Install Soul 68 HE 2.12**). Your settings stay.
 **Fixed**
 - Lowest point stopped working about 36 minutes after plugging in (the knock guard switched itself on). Fixed.
 - Lowest point learning: two brushes within 20 presses make a key stricter, 8 clean presses loosen it, so keys no longer get stuck strict.
 - Keys could stick when switching profile while holding them, or with Full press on W. Fixed.
 - Smoother, slightly faster sensor reading; each key's bottom is now remembered.
-**New: Tournament mode** (Games page, or a TOURNAMENT key on your keymap)
-Every key sends only its own press: SOCD, Quick Stop, Multi-tap, Full press and macros pause. Rapid Trigger, Intent Trigger, Ultra Click and Lowest point stay on. Turn it off and everything comes back.
-Since 2.08: **Keep SOCD on**, for Valorant only.
 Check your game's rules: CS2 kicks for SOCD and Quick Stop on official servers. Rules change; check your event's rulebook.
 ```
 
 ---
 
-## Post 16 (1367 characters)
+## Post 16 (1288 characters)
 
 Attach: images/38-travel-graph.png, images/41-check-my-keys-result.png, images/37-switch-by-game.png, images/42-share-code.png, images/35-game-setups.png, images/36-neighbour-guard-misclick.png
 
@@ -349,10 +344,9 @@ New look and new tools. Install with **Install Soul 68 HE 2.12** (post 2). Your 
 **Faster:** keys are handled as soon as their column is read, key reports never wait, Full press fires at once.
 **New in the program**
 - **Game setups** (Home): CS2, Valorant, Fortnite, Apex, Overwatch 2, Typing. Quick Stop always off.
-- **Tournament mode** can keep SOCD on, for Valorant only.
 - **Travel graph** (Test > Watch keys) with **Make this key stricter**.
 - **Check my keys** (Test > Check keys): hands off, press every key, get each key's noise and a safe lowest point.
-- **Switch by game** (Games page, Windows program only, off until you turn it on): picks a profile and Tournament mode by the game in front. It reads only the program's name.
+- **Switch by game** (Games page, Windows program only, off until you turn it on): picks a profile by the game in front. It reads only the program's name.
 - **Share a profile** as a file or a share code (Settings page).
 Rules change; check your event's rulebook.
 ```

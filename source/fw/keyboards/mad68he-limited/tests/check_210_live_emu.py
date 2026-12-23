@@ -8,7 +8,7 @@ keys in profile 0, the keyboard report after every scan), then:
 
 1  the default Fn layer has the keyboard-only controls (Fn+L Learn, Fn+K
    reset, Fn+J noise check, Fn+[ looser, Fn+] stricter, Fn+Bksp misclick,
-   Fn+Enter missed it, Fn+T Tournament) and keeps the stock Fn keys
+   Fn+Enter missed it), nothing on Fn+T, and keeps the stock Fn keys
    (Fn+\\ WASD swap, Fn+M Mac, Fn+N NKRO); W A S D stay transparent
 2  Learn tap = Lowest point mode on in this profile, nothing sent
 3  menu and layer keys never fire early: a light 0.15 brush presses Y (Lowest
@@ -29,8 +29,7 @@ keys in profile 0, the keyboard report after every scan), then:
    that key one step looser and flashing green; again does nothing; 0xB5
    op 2 does the same
 9  noise check held: every key painted (fresh measurement)
-10 Tournament mode: learning frozen (brushes and marks change nothing), the
-   menu keys do nothing (the key flashes red), Tournament key still works
+10 0xB5 says learning is frozen while it is locked, not once unlocked
 11 profile switch: the profile's digit lights for 1 s
 12 0xB5 set: lock / trim per profile, bad values refused
 """
@@ -42,8 +41,8 @@ _src = (_here / "check_207_keys_emu.py").read_text()
 exec(compile(_src[: _src.index("# 17.")], str(_here / "check_207_keys_emu.py"), "exec"))
 from unicorn.arm_const import UC_ARM_REG_R0  # noqa: E402
 
-MISCLICK_CMD, TOURNAMENT_CMD, SET_PROFILE_CMD, LEARN_CMD = 0xB1, 0xD5, 0xB0, 0xB5
-SP_MISSED, SP_MISCLICK, SP_TOURNAMENT = 0xE1, 0xF9, 0xF8
+MISCLICK_CMD, SET_PROFILE_CMD, LEARN_CMD = 0xB1, 0xB0, 0xB5
+SP_MISSED, SP_MISCLICK = 0xE1, 0xF9
 SP_LEARN, SP_LEARN_RESET, SP_STRICTER, SP_LOOSER, SP_NOISE_CHECK = range(0xFA, 0xFF)
 SP_WASD_SWAP, SP_NKRO_TOGGLE, SP_MAC_MODE, MO1 = 0xF0, 0xF2, 0xF5, 0xC1
 GET_KEYMAP = 128
@@ -189,7 +188,7 @@ b.restore(snap)
 # 1. the default Fn layer
 fn = keymap(0, 1)
 want = {39: SP_LEARN, 38: SP_LEARN_RESET, 37: SP_NOISE_CHECK, 26: SP_LOOSER, 27: SP_STRICTER,
-        13: SP_MISCLICK, 42: SP_MISSED, 20: SP_TOURNAMENT, 28: SP_WASD_SWAP, 51: SP_MAC_MODE,
+        13: SP_MISCLICK, 42: SP_MISSED, 20: 1, 28: SP_WASD_SWAP, 51: SP_MAC_MODE,
         50: SP_NKRO_TOGGLE}
 assert all(fn[k] == v for k, v in want.items()), {k: hex(fn[k]) for k in want}
 assert all(fn[k] == 1 for k in (17, 31, 32, 33)), "W A S D transparent on Fn"
@@ -197,7 +196,7 @@ assert keymap(0, 0)[FN] == MO1
 assert learn_get() == {"on": 0, "locked": 0, "profile": 0, "frozen": 0, "menu": 1, "profiles": 4,
                        "trim": [0, 0, 0, 0]}, learn_get()
 print("1 default Fn layer: Fn+L learn, Fn+K reset, Fn+J noise, Fn+[ / Fn+] looser / stricter, Fn+Bksp "
-      "misclick, Fn+Enter missed it, Fn+T Tournament; stock Fn+\\ / Fn+M / Fn+N kept, WASD transparent")
+      "misclick, Fn+Enter missed it, Fn+T nothing; stock Fn+\\ / Fn+M / Fn+N kept, WASD transparent")
 
 # 2. Learn tap (on a base-layer key) = live learning on; nothing sent
 command(SET_KEYMAP, 0, 0, MENU, 1, SP_LEARN)
@@ -377,27 +376,12 @@ ramp([MENU], 0.0, 5, frm=1.0)
 idle(5)
 print(f"9 noise check held: {painted} keys painted")
 
-# 10. Tournament mode: frozen and the menu does nothing
-command(SET_KEYMAP, 0, 0, MENU, 1, SP_LEARN)
-command(TOURNAMENT_CMD, 1, 1)
+# 10. frozen = locked
+command(LEARN_CMD, 1, 0, 1, 0)
 assert learn_get()["frozen"] == 1
-menu_press(80)
-assert lowest0() == 1
-assert paint(MENU)[1] == [200, 0, 0], paint(MENU)
-menu_press(1200)
-assert not learn_byte() & 1
-set_learned(Y_KEY, [2, 38, 0])
-fired = sum(tap(Y_KEY, hold_ms=3, depth=tr(25), down_ms=2.5) for _ in range(8))
-assert tap(T_KEY)
-# a mark teaches nothing: no key, or (2.11, kind 4) a note in the event log only
-mark = command(MISCLICK_CMD, 255)
-assert fired and learned(Y_KEY) == [2, 38, 0] and (mark[1] == 255 or mark[2] == 4), \
-    (fired, learned(Y_KEY), list(mark[:4]))
-command(SET_KEYMAP, 0, 0, MENU, 1, SP_TOURNAMENT)
-menu_press(60)
-assert command(TOURNAMENT_CMD, 0)[1] == 0, "the Tournament key no longer works"
-print("10 Tournament mode: learning frozen (brushes, misclick mark), Learn tap / hold do nothing "
-      "(key red); the Tournament key still turns it off")
+command(LEARN_CMD, 1, 0, 0, 0)
+assert learn_get()["frozen"] == 0
+print("10 0xB5: frozen while locked, not once unlocked")
 
 # 11. profile switch: the profile's digit for 1 s
 idle(1100)
@@ -420,4 +404,4 @@ command(LEARN_CMD, 1, 0, 2, 0, expect=False)       # unknown flag
 command(LEARN_CMD, 3, expect=False)                # unknown operation
 print("12 0xB5: lock / trim per profile; profile 4, trim 5, unknown flags / operation refused")
 print("LIVE ok: keyboard-only live learning (learn, lock, reset, trim, missed it, noise check, "
-      "Tournament freeze, plain menu / Fn keys, lights)")
+      "plain menu / Fn keys, lights)")

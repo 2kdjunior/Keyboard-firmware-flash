@@ -16,13 +16,13 @@ check_soul_emu.py, 250 us steps) and checks:
    stricter), only once; the misclick key (0xF9) on the keymap marks the key
    before it, not itself; nothing after 2 s; a key given by number; with
    Lowest point mode off an Intent Trigger key's own speed limit goes up
-   (not in Tournament mode); the new step is saved with what Lowest point mode learns (3 s still)
+   (not while learning is locked); the new step is saved with what Lowest point mode learns (3 s still)
 32 command 0xD6: per-key rest / bottom-out, idle noise (peak-to-peak and
    standard deviation x10) of a jittering key, the deepest movement that did
    not press; reset; refusals
 33 settings from 2.07 (version 3) and 2.06 (version 2, also the 2.07 update
    cut short: version 2 with the version 3 size) become version 4: learned
-   speed limits become ladder steps, Tournament mode kept (v3) / off (v2),
+   speed limits become ladder steps, the old Tournament mode byte cleared,
    shadow on, everything else kept; 2.08 / 2.09 (version 4) steps kept
 34 the v3 -> v4 update cut short (power lost half way and just before the
    end): the next start finds the old settings and does it again, same result
@@ -197,16 +197,16 @@ idle(10)
 tap(T_KEY)
 got = misclick()
 assert got == (T_KEY, 2, 7) and soul_key(0, T_KEY)[3] == 7, (got, soul_key(0, T_KEY))
-# Tournament mode on: no change to the key's own Intent speed either (round 3,
+# Learning locked: no change to the key's own Intent speed either (round 3,
 # SYNTHESIS-FIXES #8: only Lowest point mode's step was held)
-b.uc.mem_write(WL + TOURN_AT, b"\x01")
+b.uc.mem_write(WL + LEARN_AT, b"\x01")
 got = misclick(T_KEY)
 assert got == (255, 0, 0) and soul_key(0, T_KEY)[3] == 7, (got, soul_key(0, T_KEY))
-b.uc.mem_write(WL + TOURN_AT, b"\x00")
+b.uc.mem_write(WL + LEARN_AT, b"\x00")
 print(f"31 misclick: 0xB1 marks T (step {step_t} -> {step_t + 1}: {LP_STEPS[step_t]} -> "
       f"{LP_STEPS[step_t + 1]} units/ms, confirm {LP_CONFIRM[step_t]} -> {LP_CONFIRM[step_t + 1]} us), once; the 0xF9 key marks E (not itself) and sends nothing; "
       f"nothing after 2 s; key 5 by number; saved after 3 s still; Lowest point off -> T's own "
-      f"Intent speed 6 -> 7, none in Tournament mode")
+      f"Intent speed 6 -> 7, none while learning is locked")
 
 
 # 32. command 0xD6
@@ -267,16 +267,16 @@ def old_settings(version, size, tourn, learned=LEARNED_V3):
     return b.uc.mem_read(WL + TOURN_AT, 1)[0]
 
 
-assert old_settings(3, V3_SIZE, 1) == 1
+assert old_settings(3, V3_SIZE, 1) == 0
 assert old_settings(2, V2_SIZE, 1) == 0
 assert old_settings(2, V3_SIZE, 1) == 0
 # 2.08/2.09 (v4) -> v5 (2.10): v4 holds the steps already, kept as they are
 # (round 3, SYNTHESIS-FIXES #6: they were taken for limits, 5 -> 1, 8 -> 4)
-assert old_settings(4, V4_SIZE, 1, LEARNED_V4) == 1
+assert old_settings(4, V4_SIZE, 1, LEARNED_V4) == 0
 assert all(a >= 0x080E0000 for a in b.flash_writes), "flash write outside sector 11"
 print("33 2.07 (v3) settings -> v4: speed limits 9/12/4/6/10 -> ladder steps 5/8/0/2/6, an erased "
-      "key gets its default, Tournament kept, shadow on, keys / Quick Stop kept; 2.06 (v2) and a "
-      "cut-short 2.07 update (v2 header, v3 size) the same with Tournament off; 2.08 (v4) steps "
+      "key gets its default, the old Tournament mode byte cleared, shadow on, keys / Quick Stop kept; 2.06 (v2) and a "
+      "cut-short 2.07 update (v2 header, v3 size) the same; 2.08 (v4) steps "
       "kept")
 
 # 34. the update cut short, on a flash that erases (check_207_store_emu.py's model)
@@ -301,7 +301,7 @@ old_image = b0.sector()
 ref = boot(old_image)
 c4 = ref.cache()
 assert struct.unpack_from("<HH", c4, SOUL_OFFSET + 4) == (5, V5_SIZE)
-assert list(c4[LEARNED_AT:LEARNED_AT + 6]) == LEARNED_V4[0] + LEARNED_V4[1] and c4[TOURN_AT] == 1
+assert list(c4[LEARNED_AT:LEARNED_AT + 6]) == LEARNED_V4[0] + LEARNED_V4[1] and c4[TOURN_AT] == 0
 probe = store(old_image, cut_after=10 ** 9)
 assert probe.boot() and probe.armed
 full = probe.writes_armed

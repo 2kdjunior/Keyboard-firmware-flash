@@ -1,42 +1,40 @@
 // Switch by game (Windows program only, opt-in, off by default): when a
 // game's window is in front, the keyboard goes to the profile picked for it
-// (0xB0, 2.08) and Tournament mode the way picked for it (0xD5). The
-// program (desktop/watcher.js) reads only the name of the program in front.
+// (0xB0, 2.08). The program (desktop/watcher.js) reads only the name of the program in front.
 // The rules are each keyboard's own (app/kbid.mjs): they only ever switch the
 // keyboard they were made on. Rules saved before keyboards had ids belong to
 // none until a keyboard takes them (each keyboard is asked once).
 // 2.25: each game can also lock the Windows key while it is in front
 // (rule.win, winlock.mjs), and in the Windows program it keeps working in the
 // tray with the window closed (desktop/tray.js).
-import { GAMES, gameForExe, TM_FLAGS } from "./games.mjs";
+import { GAMES, gameForExe } from "./games.mjs";
 import { esc, addStyle, needs208 } from "./ui208.mjs";
 import { kbKey } from "./kbid.mjs";
 
 const STORE = "soulhe-watch-v1";            // before keyboards had ids: nobody's yet
 const DECLINED = "soulhe-watch-v1-not";     // keyboards that said those rules are not theirs
 export const watchKey = (id) => kbKey(id, "watch");
-const TM_CHOICES = [["keep", "Leave as it is"], ["on", "On"], ["socd", "On, keep SOCD (Valorant)"], ["off", "Off"]];
-const tmFlags = (tm) => (tm === "on" ? TM_FLAGS.ON : tm === "socd" ? TM_FLAGS.ON | TM_FLAGS.KEEP_SOCD : tm === "off" ? 0 : null);
 
 export function defaultRules() {
-  return GAMES.filter((g) => g.exe.length).map((g) => ({ exe: g.exe[0], profile: 0, tm: "on", win: true }));
+  return GAMES.filter((g) => g.exe.length).map((g) => ({ exe: g.exe[0], profile: 0, win: true }));
 }
 export function loadRules(storage, key = STORE) {
   try {
     const o = JSON.parse(storage.getItem(key) || "null");
-    // rules saved before 2.25 have no win: they leave the Windows key alone
-    if (o && Array.isArray(o.rules)) return { on: !!o.on, rules: o.rules.filter((r) => typeof r.exe === "string").map((r) => ({ ...r, win: r.win === true })), other: o.other ?? -1 };
+    // rules saved before 2.25 have no win: they leave the Windows key alone;
+    // before 2.26 they had a Tournament mode choice (tm), which is dropped
+    if (o && Array.isArray(o.rules)) return { on: !!o.on, rules: o.rules.filter((r) => typeof r.exe === "string").map(({ tm, ...r }) => ({ ...r, win: r.win === true })), other: o.other ?? -1 };
   } catch { /* fresh */ }
   return { on: false, rules: defaultRules(), other: -1 };
 }
-// What to do for the program in front: { profile, tm, win, why } or null
+// What to do for the program in front: { profile, win, why } or null
 // (win: lock the Windows key; anything not on the list unlocks a lock that
 // Switch by game set, winlock.mjs)
 export function pick(cfg, exe) {
   const n = String(exe || "").toLowerCase();
   const r = cfg.rules.find((x) => x.exe.toLowerCase() === n);
-  if (r) return { profile: r.profile, tm: r.tm, win: r.win === true, why: gameForExe(n)?.name || n };
-  if (cfg.other >= 0) return { profile: cfg.other, tm: "keep", win: false, why: "anything else" };
+  if (r) return { profile: r.profile, win: r.win === true, why: gameForExe(n)?.name || n };
+  if (cfg.other >= 0) return { profile: cfg.other, win: false, why: "anything else" };
   return null;
 }
 
@@ -113,17 +111,16 @@ export function createWatcher(ctx) {
       ${desktop.startWithWindows && cfg.on ? `<label class="f8-boot"><input type="checkbox" id="wgboot" ${boot ? "checked" : ""}> Start with Windows (in the tray)</label>
       <details class="tuck" id="wgtray"><summary>Closing the window</summary><p class="note">While Switch by game is on, closing the window leaves Soul HE in the tray (the small icons by the clock), so the keyboard keeps following your games.
         Right-click its icon to open it, turn Switch by game off or quit. Start with Windows opens it there when you sign in, with no window. If you move the Soul HE file, tick it again.</p></details>` : ""}
-      <details class="tuck" id="wglist" ${listOpen ?? cfg.on ? "open" : ""}><summary>Pick a profile for each game</summary><div><table><thead><tr><th>When this is in front</th><th>Profile</th><th>Tournament mode</th><th>Windows key</th><th></th></tr></thead><tbody>
+      <details class="tuck" id="wglist" ${listOpen ?? cfg.on ? "open" : ""}><summary>Pick a profile for each game</summary><div><table><thead><tr><th>When this is in front</th><th>Profile</th><th>Windows key</th><th></th></tr></thead><tbody>
       ${cfg.rules.map((r, i) => `<tr><td>${esc(nameOf(r.exe))}<br><small class="note">${esc(r.exe)}</small></td>
         <td><select data-wgp="${i}" aria-label="Profile for ${esc(nameOf(r.exe))}">${profOpts(r.profile, false)}</select></td>
-        <td><select data-wgt="${i}" aria-label="Tournament mode for ${esc(nameOf(r.exe))}">${TM_CHOICES.map(([v, t]) => `<option value="${v}" ${v === r.tm ? "selected" : ""}>${t}</option>`).join("")}</select></td>
-        <td><label><input type="checkbox" data-wgw="${i}" ${r.win ? "checked" : ""} aria-label="Lock the Windows key in ${esc(nameOf(r.exe))}"> Lock</label></td>
+        <td><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-wgw="${i}" ${r.win ? "checked" : ""} aria-label="Lock the Windows key in ${esc(nameOf(r.exe))}">Lock</label></td>
         <td><button class="small ghost" data-wgdel="${i}">Remove</button></td></tr>`).join("")}
-      <tr><td>Anything else</td><td colspan="4"><select id="wgother" aria-label="Profile for anything else">${profOpts(cfg.other, true)}</select></td></tr></tbody></table>
+      <tr><td>Anything else</td><td colspan="3"><select id="wgother" aria-label="Profile for anything else">${profOpts(cfg.other, true)}</select></td></tr></tbody></table>
       <div class="row"><select id="wgadd" style="width:auto">${GAMES.filter((g) => g.exe.length && !used.has(g.exe[0])).map((g) => `<option value="${esc(g.exe[0])}">${esc(g.name)}</option>`).join("")}<option value="">Another program…</option></select>
         <input type="text" id="wgexe" class="hidden" placeholder="program.exe" aria-label="Program name"><button class="small" id="wgaddbtn">Add</button></div>
       <p class="note" style="margin:4px 0 0">"Lock" turns the Windows key lock on while that game is in front and off when you leave it.</p>
-      <p class="note" style="margin:4px 0 0">"On, keep SOCD" is only for Valorant (Riot's VCT rules allow SOCD unless officials say otherwise).</p></div></details>`;
+      <p class="note" style="margin:4px 0 0">CS2 kicks players for SOCD and Quick Stop: give it a profile without them.</p></div></details>`;
     $("wglist").querySelector("summary").addEventListener("click", () => { listOpen = !$("wglist").open; });
     $("wgon").addEventListener("change", (e) => turn(e.target.checked));
     $("wguse")?.addEventListener("click", () => {
@@ -142,7 +139,6 @@ export function createWatcher(ctx) {
       ctx.status(`The old rules stay off ${ctx.kbName || "this keyboard"}.`, "ok");
     });
     box.querySelectorAll("[data-wgp]").forEach((s) => s.addEventListener("change", () => { cfg.rules[+s.dataset.wgp].profile = +s.value; changed(); }));
-    box.querySelectorAll("[data-wgt]").forEach((s) => s.addEventListener("change", () => { cfg.rules[+s.dataset.wgt].tm = s.value; changed(); }));
     box.querySelectorAll("[data-wgw]").forEach((c) => c.addEventListener("change", () => { cfg.rules[+c.dataset.wgw].win = c.checked; changed(); }));
     const bootBox = $("wgboot");
     if (bootBox) {
@@ -166,7 +162,7 @@ export function createWatcher(ctx) {
       if (!exe.endsWith(".exe")) exe += ".exe";
       if (!/^[\w .()+-]{1,100}\.exe$/.test(exe)) return ctx.status("That doesn't look like a program name (for example game.exe).", "bad");
       if (cfg.rules.some((r) => r.exe === exe)) return ctx.status(`${exe} is already on the list.`, "bad");
-      cfg.rules.push({ exe, profile: ctx.profile, tm: "keep", win: true });
+      cfg.rules.push({ exe, profile: ctx.profile, win: true });
       changed(); render();
     });
   }
@@ -175,7 +171,7 @@ export function createWatcher(ctx) {
     if (!cfg.on) return "";
     if (front === null) return "Waiting for the first program name…";
     const t = pick(cfg, front);
-    return `In front now: <b>${esc(front || "nothing")}</b>${t ? ` → profile ${t.profile + 1}${t.tm !== "keep" ? `, Tournament mode ${TM_CHOICES.find(([v]) => v === t.tm)[1].toLowerCase()}` : ""}${t.win ? ", Windows key locked" : ""}` : " (not on the list: the keyboard stays as it is)"}${note ? ` · ${esc(note)}` : ""}`;
+    return `In front now: <b>${esc(front || "nothing")}</b>${t ? ` → profile ${t.profile + 1}${t.win ? ", Windows key locked" : ""}` : " (not on the list: the keyboard stays as it is)"}${note ? ` · ${esc(note)}` : ""}`;
   }
   const paintNow = () => { if ($("wgnow")) $("wgnow").innerHTML = nowText(); };
   function changed() { save(); lastKey = ""; follow(); }
@@ -198,7 +194,7 @@ export function createWatcher(ctx) {
       // only ever the keyboard these rules belong to
       if (!cfg.on || !ctx.kb || !ctx.v208 || front === null || !owner || owner !== ctx.kbId) return paintNow();
       const t = pick(cfg, front);
-      const key = t ? `${t.profile}:${t.tm}:${t.win}` : "none";
+      const key = t ? `${t.profile}:${t.win}` : "none";
       if (key === lastKey) return paintNow();
       lastKey = key;
       // not on the list: the keyboard stays as it is, except a Windows key
@@ -214,17 +210,14 @@ export function createWatcher(ctx) {
         const now = await kb.profile();
         if (now !== t.profile) {
           // 2.10 keeps the switch until every key is up (at most 2 s), so a
-          // held W is not dropped on alt-tab: wait for it before Tournament
-          // mode is set (which lets go of held keys too)
+          // held W is not dropped on alt-tab: wait for it
           let got = await kb.setProfile(t.profile);
           for (let i = 0; got !== t.profile && i < 26; i++) { await new Promise((r) => setTimeout(r, 100)); got = await kb.profile(); }
           await ctx.showProfile(t.profile);
         }
-        const want = tmFlags(t.tm);
-        if (want !== null && want !== ctx.tournamentFlags) ctx.setTournamentState(await kb.setTournamentFlags(want));
         const lock = ctx.winLock ? await ctx.winLock.auto(t.win, t.why) : null;
         note = "";
-        ctx.status(`${t.why === "anything else" ? front || "Desktop" : t.why} is in front: profile ${t.profile + 1}${want === null ? "" : `, Tournament mode ${want & TM_FLAGS.ON ? "on" : "off"}${want & TM_FLAGS.KEEP_SOCD ? " (SOCD kept)" : ""}`}${lock === "on" ? ", Windows key locked" : lock === "off" ? ", Windows key works again" : ""}.`, "ok");
+        ctx.status(`${t.why === "anything else" ? front || "Desktop" : t.why} is in front: profile ${t.profile + 1}${lock === "on" ? ", Windows key locked" : lock === "off" ? ", Windows key works again" : ""}.`, "ok");
       } catch (e) { note = "could not switch: " + e.message; lastKey = ""; }
       paintNow();
     }).catch(() => {});

@@ -11,11 +11,10 @@
 
 #define SOUL_MAGIC 0x4C554F53u // "SOUL"
 // 2: Lowest point mode (switch per profile + what was learned per key)
-// 3: Tournament mode (one switch for the whole keyboard)
+// 3: one byte (was Tournament mode, removed: kept 0)
 // 4: neighbour shadow switch per profile; the learned speed byte is a step on
 //    the speed ladder (2.07 stored the speed limit itself)
-// 5: live learning per profile (lock, trim), Tournament mode per profile,
-//    USB speed, room for later (2.10)
+// 5: live learning per profile (lock, trim), USB speed, room for later (2.10)
 #define SOUL_SETTINGS_VERSION 5
 
 #define SOUL_NUM_MULTI 4
@@ -39,9 +38,9 @@ typedef struct __attribute__((packed)) {
   // Multi-tap: one press sends the key `count` times (255 key = unused)
   soul_multi_t multi[NUM_PROFILES][SOUL_NUM_MULTI];
   lp_learned_t learned[NUM_KEYS];
-  // Version 3: 1 = Tournament mode: every key sends only its own press and
-  // release (no SOCD, Quick Stop, Multi-tap, Full press or macros)
-  uint8_t tournament;
+  // Version 3: was the Tournament mode switch (removed); ignored, cleared to
+  // 0 at start
+  uint8_t reserved3;
   // Version 4: 1 = neighbour shadow on in that profile (a key cannot fire
   // early while a neighbouring key is much faster and deeper)
   uint8_t shadow[NUM_PROFILES];
@@ -51,8 +50,8 @@ typedef struct __attribute__((packed)) {
   // number of steps (-4..+4, two's complement in 4 bits) added to every key's
   // learned speed step (+ stricter, - looser). 0 = learning, no trim.
   uint8_t learn[NUM_PROFILES];
-  // Bit per profile: Tournament mode is on while that profile is active
-  uint8_t tourn_profiles;
+  // Was Tournament mode per profile (removed); ignored, cleared to 0 at start
+  uint8_t reserved5a;
   // USB speed: 0 = full speed (1000 Hz), 1 = high speed (8000 Hz) on boards
   // that can; falls back to full speed by itself if the PC never sets it up
   uint8_t usb_speed;
@@ -134,24 +133,6 @@ static inline uint8_t soul_echo_min(uint32_t key, uint8_t firm, bool pressed,
 
 // Lowest point mode on in the current profile
 bool soul_lowest_on(void);
-// Tournament mode (settings version 3)
-// Tournament mode flags (the saved byte): bit 0 on, bit 1 SOCD (Null Bind)
-// pairs stay on while it is on (Valorant: VCT allows SOCD). Other bits are
-// refused and cleared at start. The old value 1 still means on, SOCD off.
-#define SOUL_TOURNAMENT_ON 0x01
-#define SOUL_TOURNAMENT_KEEP_SOCD 0x02
-#define SOUL_TOURNAMENT_FLAGS (SOUL_TOURNAMENT_ON | SOUL_TOURNAMENT_KEEP_SOCD)
-bool soul_tournament_on(void);
-// Tournament mode on and SOCD kept on
-bool soul_tournament_keeps_socd(void);
-uint8_t soul_tournament_flags(void);
-// Refused (false) for unknown bits
-bool soul_tournament_set_flags(uint8_t flags);
-bool soul_tournament_set(bool on);
-// Profiles that turn Tournament mode on while they are active (2.10, bit per
-// profile); set refuses bits past the last profile
-uint8_t soul_tournament_profiles(void);
-bool soul_tournament_set_profiles(uint8_t bits);
 // Once per scan, after every key: saves what Lowest point mode learned once
 // the keyboard has been still for a while (`active` = a key is moving)
 void soul_lp_task(uint32_t now_us, bool active);

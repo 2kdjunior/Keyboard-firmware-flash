@@ -146,7 +146,7 @@ void deferred_action_process(void) {
   queue_lock = false;
 
   // Execute all the actions. One of them may clear the queue (a profile key
-  // or Tournament mode let go of everything): the presses and taps after it
+  // lets go of everything): the presses and taps after it
   // are dropped like the queued ones, its releases still run.
   const uint32_t gen = generation;
   for (uint32_t i = 0; i < action_count; i++) {
