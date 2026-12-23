@@ -186,6 +186,7 @@ export class Keyboard {
       v211: r[24] >= 4,
       v212: r[24] >= 5,
       v213: r[24] >= 6,
+      v214: r[24] >= 7,
       echoGuard: r[24] >= 4 && r[27] === 1,
       // 2.11: the Proof Recorder (0xB9) and the depth floor, byte 28
       proof: r[24] >= 4 && r[28] === 1,

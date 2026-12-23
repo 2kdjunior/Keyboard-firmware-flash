@@ -27,6 +27,28 @@
 #if !defined(SA_HOST_TEST)
 #include "hardware/hardware.h"
 #endif
+#if defined(SA_CHAIN)
+#include "soul.h"
+#include "wear_leveling.h"
+#endif
+
+// Command handling runs once per HID request: small beats fast
+#if defined(__arm__) && !defined(__clang__)
+#define SA_COLD __attribute__((optimize("Os")))
+#else
+#define SA_COLD
+#endif
+// Set-up code (once at the start) is small too where the chain needs the room
+#if defined(SA_CHAIN)
+#define SA_SETUP SA_COLD
+#else
+#define SA_SETUP
+#endif
+
+static void put16(uint8_t *p, uint16_t v) {
+  p[0] = (uint8_t)v;
+  p[1] = (uint8_t)(v >> 8);
+}
 
 // Lighting from a saved light block (src/soul_light.c): SCAN ops 13..19
 #if defined(SOUL_LIGHT) || defined(SA_HOST_TEST)
@@ -106,7 +128,7 @@ static const uint8_t sa_adc_pin[16] = {
 // Pins the firmware never touches: USB (PA11, PA12, PB14, PB15), SWD (PA13,
 // PA14), the 32 kHz crystal (PC14, PC15). Only GPIOA..C and PD2 are used;
 // GPIOF carries the main crystal and BOOT0. Nor pins the lights hold.
-static bool sa_pin_usable(uint8_t pin) {
+SA_SETUP static bool sa_pin_usable(uint8_t pin) {
   const uint8_t port = pin / 16, n = pin % 16;
   if (sl_pin_owned(pin))
     return false;
@@ -153,7 +175,7 @@ static void sa_set_proven(uint8_t pin, bool on) {
 
 // Weak pull-up, read, weak pull-down, read, back to floating.
 // bit0 = high with pull-up, bit1 = high with pull-down, bit2 = followed both
-static uint8_t sa_probe(uint8_t pin) {
+SA_SETUP static uint8_t sa_probe(uint8_t pin) {
   sa_hw_pin_mode(pin, SA_MODE_PULL_UP);
   sa_hw_delay_us(30);
   const bool u = sa_hw_pin_read(pin);
@@ -223,7 +245,7 @@ static uint32_t sa_control_pins(const sa_scan_t *s, uint8_t *out) {
   return n;
 }
 
-uint8_t sa_scan_validate(const sa_scan_t *s, uint32_t *num_sites) {
+SA_SETUP uint8_t sa_scan_validate(const sa_scan_t *s, uint32_t *num_sites) {
   // A SOULWIRE scan is not walked by this engine
   if (s->flags & SA_FLAG_WIRE)
     return SA_E_COUNTS;
@@ -276,7 +298,7 @@ static bool sa_site_ok(const sa_scan_t *s, uint16_t site) {
          SA_SITE_INPUT(site) < s->num_inputs;
 }
 
-uint8_t sa_block_validate(const sa_block_t *b) {
+SA_SETUP uint8_t sa_block_validate(const sa_block_t *b) {
   if (memcmp(b->magic, SA_MAGIC, 8) != 0)
     return SA_E_MAGIC;
   if (b->size != sizeof(sa_block_t))
@@ -416,7 +438,7 @@ static void sa_counter_restart(const sa_scan_t *s) {
 
 // Put every scan pin in its starting state. Push-pull pins are set to their
 // level BEFORE they become outputs, so they never glitch.
-static void sa_scan_prepare(const sa_scan_t *s) {
+SA_SETUP static void sa_scan_prepare(const sa_scan_t *s) {
   const bool weak = s->flags & SA_FLAG_WEAK;
   for (uint32_t i = 0; i < s->num_inputs; i++)
     sa_hw_pin_mode(sa_adc_pin[s->input_ch[i]], SA_MODE_ANALOG);
@@ -496,7 +518,8 @@ static void sa_settle_from(const sa_scan_t *s, uint32_t at) {
 
 // Read the given sites (sorted by step, then address) into out[]. play: the
 // playing scan (head start), not one of the key finder's walks.
-static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t n,
+// (With the chain only the fallback and the finder's: small)
+SA_SETUP static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t n,
                     uint16_t *out, bool play) {
   int32_t cur_step = -1, cur_addr = -1;
   if (play && sa_ahead.on && sa_ahead_ok(s, sites, n) &&
@@ -583,7 +606,7 @@ static uint8_t sw_forbid[SW_MAX_PINS / 8];
 // 32 kHz crystal runs (some boards use them as multiplexer selects); and what
 // the program says this board must not have touched. Ports A..C and PD2 (the
 // AT32F405's pins; GPIOF holds the main crystal).
-bool sa_pin_free(uint8_t pin) {
+SA_SETUP bool sa_pin_free(uint8_t pin) {
   if (pin >= SW_MAX_PINS || (sw_forbid[pin / 8] >> (pin % 8)) & 1)
     return false;
   const uint8_t port = pin / 16, n = pin % 16;
@@ -689,7 +712,7 @@ static uint8_t sa_order_n;
 // One column per select address, in the order the walk reads them (the
 // sites are sorted by address). Select-only boards with 2 to
 // ANALOG_MAX_COLUMNS addresses; anything else is worked on in whole frames.
-static void sa_columns_load(void) {
+SA_SETUP static void sa_columns_load(void) {
   sa_col_n = 0;
   const sa_scan_t *s = &sa_active->scan;
   if (sa_wire || s->num_steps != 1 || !s->num_addr || !sa_order_n)
@@ -709,12 +732,16 @@ static void sa_columns_load(void) {
 }
 
 // An address is read: its keys' readings go where analog_read finds them
-static void sa_column_in(uint32_t c) {
+static void sa_column_copy(uint32_t c) {
   const bool invert = sa_active->scan.flags & SA_FLAG_INVERT;
   for (uint32_t j = sa_col_start[c]; j < sa_col_start[c + 1]; j++)
     sa_values[sa_order_key[j]] = invert
                                      ? (uint16_t)(SA_ADC_MAX - sa_order_val[j])
                                      : sa_order_val[j];
+}
+
+static void sa_column_in(uint32_t c) {
+  sa_column_copy(c);
   sa_col_cyc[c] = board_cycle_count();
   sa_col_seq[c]++;
 }
@@ -739,7 +766,7 @@ uint32_t analog_column_cycles(uint32_t column) {
 }
 #endif
 
-static void sa_load(void) {
+SA_SETUP static void sa_load(void) {
   sa_active = sa_hw_page();
   sa_order_n = 0;
 #if defined(ANALOG_HAS_COLUMN_HOOK)
@@ -815,8 +842,20 @@ void analog_init(void) {
 
 static void sa_task(void);
 
+#if defined(SA_CHAIN)
+static bool sa_chain_task(const sa_scan_t *s);
+// Whole frames so far: the chain's, or one for every blocking walk
+static uint32_t sa_frames;
+uint32_t analog_frame_count(void) { return sa_frames; }
+#endif
+
 void analog_task(void) {
   sa_task();
+#if defined(SA_CHAIN)
+  if (sa_state == 1 && sa_chain_task(&sa_active->scan))
+    return;
+  sa_frames++;
+#endif
   const sa_block_t *b = sa_block();
   if (!b)
     return;
@@ -878,6 +917,31 @@ static sa_scan_t sa_plan;
 static uint32_t sa_plan_n;
 static sa_block_t sa_stage;
 
+#if defined(SA_CHAIN)
+// Times the self-test reads each key at after a select change; the last one
+// only shows the noise
+#define SA_TEST_TIMES 8
+#define SA_TEST_LONG_US 60
+static const uint8_t sa_test_us[SA_TEST_TIMES] = {4,  6,  8,  10,
+                                                  12, 16, 20, SA_TEST_LONG_US};
+typedef struct {
+  sa_chain_t hw;
+  uint32_t taken[SA_CHAIN_COLS];
+  uint32_t seen_at;            // timer_read() at the last new column
+  uint32_t period;             // cycles a scan
+  uint16_t first[SA_MAX_KEYS]; // the blocking walk the chain must agree with
+  // The self-test: what a reading still holds of the address before it, by
+  // ADC input (each has its own multiplexer), in half counts
+  struct {
+    int32_t sum[SA_TEST_TIMES][16];
+    int32_t n[SA_TEST_TIMES][16];
+    uint16_t most;  // the largest step between two addresses seen
+    uint8_t sample; // SA_PLAY_SAMPLE code of the short readings
+    uint8_t col;
+  } test;
+} sa_chain_ram_t;
+#endif
+
 // The plan's buffers and the universal finder's working memory share RAM:
 // they are never in use at the same time (a finder run throws the plan's
 // readings away; the program takes a new baseline after it)
@@ -888,8 +952,313 @@ static union {
     uint16_t cur[SA_MAX_SITES];
     uint32_t acc[SA_MAX_SITES];
   } plan;
+#if defined(SA_CHAIN)
+  sa_chain_ram_t chain; // (only while the keys are scanned: sa_state 1)
+#endif
   uint32_t finder[SW_FIND_RAM_BYTES / 4];
 } sa_ram;
+#if defined(SA_CHAIN)
+//--------------------------------------------------------------------+
+// The chain (r7): the scan runs by itself
+//
+// Timer -> ADC sequence -> DMA -> interrupt (soul_at32_hw.c), one select
+// address after the other at a fixed rhythm, whatever the main loop does.
+// analog_task only takes over the addresses that are finished; the matrix
+// never sees one that is being read, and when the main loop falls behind it
+// gets the newest reading of each key. Before it is trusted the chain must
+// agree with a blocking walk, and one that delivers nothing for 20 ms is
+// stopped: after three such failures the old walk stays for good.
+//--------------------------------------------------------------------+
+
+#define SA_CHAIN_STALL_MS 20
+#define SA_CHAIN_TRIES 3
+
+static bool sa_chain_started;
+static uint8_t sa_chain_fails;
+
+static void sa_chain_end(void) {
+  sa_chain_started = false;
+  sa_hw_chain_stop();
+}
+
+// The stored settle (0 = none, or not a sane one)
+static uint8_t sa_chain_stored(void) {
+  const uint8_t v = soul_settings->scan_settle;
+  return (v & 63u) >= 6 && (v & 63u) <= 60 && v < 192 ? v : 0;
+}
+
+// The settle to play with when the keyboard has not proved its own. The MAD
+// Light 60 HE / MAD60 HE V2 (selects PB3-PB5, 9 inputs) is known: MadLions'
+// own firmware leaves its sensors 9 to 15 us (read from its v1.03 file,
+// research/round7), so 16 is safe there. Any other board: at least
+// SA_PLAY_SETTLE_US. A longer one the key finder had to use (40, 80) stays.
+SA_COLD static uint32_t sa_play_settle(const sa_scan_t *s) {
+  uint32_t pins = 0;
+  for (uint32_t i = 0; i < s->num_addr; i++)
+    pins |= 1u << (s->addr[i] & 31u);
+  if (s->num_addr == 3 && pins == 7u << 19 && s->num_inputs == 9 &&
+      s->settle_us <= 30)
+    return SA_MADLIGHT_SETTLE_US;
+  return s->settle_us > SA_PLAY_SETTLE_US ? s->settle_us : SA_PLAY_SETTLE_US;
+}
+
+SA_COLD static bool sa_chain_load(const sa_scan_t *s) {
+  sa_chain_t *const h = &sa_ram.chain.hw;
+  if (s->num_steps != 1 || sa_col_n > SA_CHAIN_COLS ||
+      (s->flags & (SA_FLAG_WEAK | SA_FLAG_ONE_HOT)))
+    return false;
+  memset(&sa_ram.chain, 0, sizeof(sa_ram.chain));
+  for (uint32_t i = 1; i < s->num_addr; i++)
+    if (s->addr[i] / 16 != s->addr[0] / 16)
+      return false;
+  h->port = sa_hw_chain_port(s->addr[0]);
+  h->cols = sa_col_n;
+  for (uint32_t c = 0; c < sa_col_n; c++) {
+    sa_chain_col_t *const col = &h->col[c];
+    const uint32_t first = sa_col_start[c], n = sa_col_start[c + 1] - first;
+    if (n > SA_CHAIN_INPUTS)
+      return false;
+    const uint32_t addr = SA_SITE_ADDR(sa_order_site[first]);
+    for (uint32_t i = 0; i < s->num_addr; i++)
+      col->select |= 1u << (s->addr[i] % 16 + ((addr >> i) & 1 ? 0 : 16));
+    for (uint32_t j = 0; j < n; j++) {
+      const uint32_t ch = s->input_ch[SA_SITE_INPUT(sa_order_site[first + j])];
+      if (j < 6)
+        col->osq3 |= ch << (5 * j);
+      else
+        col->osq2 |= ch << (5 * (j - 6));
+    }
+    col->to = &sa_order_val[first];
+    col->n = n;
+  }
+  const uint8_t own = sa_chain_stored();
+  uint32_t us = own & 63u;
+  h->sample = own ? own >> 6 : SA_PLAY_SAMPLE;
+  if (!own)
+    us = sa_play_settle(s);
+  h->settle = us * SA_HW_CYCLES_PER_US;
+  return true;
+}
+
+// The finished addresses go to the matrix's side. One that is out again is
+// left for the next pass.
+static bool sa_chain_take(void) {
+  sa_chain_ram_t *const r = &sa_ram.chain;
+  bool any = false;
+  for (uint32_t c = 0; c < r->hw.cols; c++) {
+    const uint32_t seq = r->hw.seq[c];
+    const uint32_t d = seq - r->taken[c];
+    if (!d || r->hw.cur == c)
+      continue;
+    const uint32_t cyc = r->hw.cyc[c];
+    sa_column_copy(c);
+    if (r->hw.cur == c || r->hw.seq[c] != seq)
+      continue; // (held up for most of a scan in the copy)
+    r->taken[c] = seq;
+    if (c == 0 && d == 1)
+      r->period = cyc - sa_col_cyc[0];
+    sa_col_cyc[c] = cyc;
+    sa_col_seq[c] += d;
+    if (c == r->hw.cols - 1u)
+      sa_frames++;
+    any = true;
+  }
+  return any;
+}
+
+SA_COLD __attribute__((noinline)) static bool sa_chain_start(const sa_scan_t *s) {
+  sa_chain_ram_t *const r = &sa_ram.chain;
+  if (!sa_chain_load(s)) {
+    sa_chain_fails = SA_CHAIN_TRIES;
+    return false;
+  }
+  sa_ahead.on = false;
+  sa_scan_t slow = *s;
+  slow.settle_us = r->hw.settle / SA_HW_CYCLES_PER_US;
+  if (slow.settle_us < SA_MIN_SETTLE_US)
+    slow.settle_us = SA_MIN_SETTLE_US;
+  sa_walk(&slow, sa_order_site, sa_order_n, r->first, false);
+  sa_hw_chain_start(&r->hw);
+  const uint32_t from = timer_read();
+  bool ok = false;
+  while (!ok && timer_elapsed(from) <= SA_CHAIN_STALL_MS)
+    ok = r->hw.seq[r->hw.cols - 1] != 0;
+  // Every reading must belong to its key: nearer to the walk's reading of it
+  // than (twice over) to the walk's of the next key in the list, or within a
+  // few counts. No two sensors rest the same, so a mixed-up order shows.
+  uint32_t own = 0, next = 0;
+  for (uint32_t j = 0; j < sa_order_n; j++) {
+    const int32_t v = sa_order_val[j];
+    const int32_t a = v - r->first[j];
+    const int32_t b = v - r->first[j + 1u < sa_order_n ? j + 1u : 0];
+    own += (uint32_t)(a < 0 ? -a : a);
+    next += (uint32_t)(b < 0 ? -b : b);
+  }
+  if (!ok || (own > 8u * sa_order_n && own * 2 > next)) {
+    sa_chain_end();
+    sa_chain_fails++;
+    return false;
+  }
+  sa_chain_started = true;
+  r->seen_at = timer_read();
+  return true;
+}
+
+// false: read the keys with the blocking walk
+static bool sa_chain_task(const sa_scan_t *s) {
+  if (!sa_col_n || sa_chain_fails >= SA_CHAIN_TRIES)
+    return false;
+  if (!sa_chain_started)
+    return sa_chain_start(s);
+  if (sa_chain_take())
+    sa_ram.chain.seen_at = timer_read();
+  else if (!sa_hw_chain_on() ||
+           timer_elapsed(sa_ram.chain.seen_at) > SA_CHAIN_STALL_MS) {
+    // (A chain that ran for a while first starts counting afresh)
+    if (sa_ram.chain.hw.seq[0] > 20000)
+      sa_chain_fails = 0;
+    sa_chain_fails++;
+    sa_chain_end();
+    return false;
+  }
+  return true;
+}
+
+// Self-test, one select address a call (about 2.5 ms): every key of it at
+// each time after the change, between two long-settled readings. Only keys
+// that did not move between those two, and whose input stood at least 200
+// counts away on the address before, count: hold keys down for that.
+// Address p long, then address c with the given settle; a copy of c's
+// readings
+SA_COLD static bool sa_settle_pair(uint32_t p, uint32_t c, uint32_t us,
+                                   uint8_t sample, uint16_t *copy) {
+  const bool ok = sa_hw_chain_shot(p, SA_TEST_LONG_US, 0) &&
+                  sa_hw_chain_shot(c, us, sample);
+  memcpy(copy, sa_ram.chain.hw.col[c].to, sa_ram.chain.hw.col[c].n * 2);
+  return ok;
+}
+
+SA_COLD static bool sa_settle_test(void) {
+  sa_chain_ram_t *const r = &sa_ram.chain;
+  const uint32_t c = r->test.col, cp = c ? c - 1u : r->hw.cols - 1u;
+  const uint32_t from = sa_col_start[c], pfrom = sa_col_start[cp];
+  uint16_t before[SA_CHAIN_INPUTS], fast[SA_CHAIN_INPUTS];
+  uint16_t now[SA_CHAIN_INPUTS];
+  sa_hw_chain_pause();
+  bool ok = sa_settle_pair(cp, c, SA_TEST_LONG_US, 0, now);
+  for (uint32_t t = 0; ok && t < SA_TEST_TIMES; t++) {
+    memcpy(before, now, sizeof(before));
+    ok = sa_settle_pair(cp, c, sa_test_us[t], r->test.sample, fast) &&
+         sa_settle_pair(cp, c, SA_TEST_LONG_US, 0, now);
+    for (uint32_t j = 0; ok && j < r->hw.col[c].n; j++) {
+      const int32_t moved = before[j] - now[j];
+      if (moved > 12 || moved < -12)
+        continue;
+      const uint32_t in = SA_SITE_INPUT(sa_order_site[from + j]);
+      for (uint32_t q = 0; q < r->hw.col[cp].n; q++) {
+        if (SA_SITE_INPUT(sa_order_site[pfrom + q]) != in)
+          continue;
+        int32_t step = sa_order_val[pfrom + q] - now[j];
+        int32_t e = 2 * fast[j] - before[j] - now[j];
+        if (step < 0) {
+          step = -step;
+          e = -e;
+        }
+        if (step > r->test.most)
+          r->test.most = (uint16_t)step;
+        if (step >= 200) {
+          r->test.sum[t][in] += e;
+          r->test.n[t][in]++;
+        }
+      }
+    }
+  }
+  r->test.col = (uint8_t)(c + 1u == r->hw.cols ? 0 : c + 1u);
+  sa_hw_chain_resume();
+  r->seen_at = timer_read(); // (the pause is no stall)
+  return ok;
+}
+
+// The self-test's result: worst and mean error at each time in 1/16 count
+// (u16 each into out, 4 bytes a time), the inputs proved so far, and the
+// shortest time from which on no input is more than 3 counts off, 0 = none.
+// Every input the keys use must have at least 48 readings at every time.
+SA_COLD static uint8_t sa_settle_result(uint8_t *out, uint8_t *inputs) {
+  uint8_t proved = 0, few = 0;
+  for (uint32_t t = SA_TEST_TIMES; t-- > 0;) {
+    int32_t worst = 0, sum = 0;
+    uint8_t enough = 0;
+    const uint32_t k = sa_active->scan.num_inputs;
+    for (uint32_t i = 0; i < k; i++) {
+      const int32_t n = sa_ram.chain.test.n[t][i];
+      int32_t e = n ? sa_ram.chain.test.sum[t][i] * 8 / n : 0;
+      e = e < 0 ? -e : e;
+      worst = e > worst ? e : worst;
+      sum += e;
+      enough += n >= 48;
+    }
+    *inputs = enough;
+    put16(&out[t * 4], (uint16_t)worst);
+    put16(&out[t * 4 + 2], (uint16_t)(sum / (int32_t)k));
+    few |= enough < k || worst > 3 * 16;
+    if (!few)
+      proved = sa_test_us[t];
+  }
+  return proved;
+}
+
+// SCAN ops 20 (self-test) and 21 (playing settle), docs/PROTOCOL.md
+SA_COLD static bool sa_settle_command(const uint8_t *in, uint8_t *out) {
+  sa_chain_ram_t *const r = &sa_ram.chain;
+  const uint8_t op = in[2], code = in[4];
+  uint8_t v = in[3], r0 = 0;
+  if (in[1] > 21 || op > 2 || code > 2)
+    return false;
+  out[10] = sa_chain_stored();
+  out[11] = sa_chain_fails;
+  if (sa_state != 1 || !sa_chain_started) {
+    out[1] = 1;
+    // (The default can always be set)
+    if (in[1] == 20 || op != 1 || v)
+      return true;
+  } else {
+    if (in[1] == 20 && op == 0) {
+      memset(&r->test, 0, sizeof(r->test));
+      r->test.sample = code;
+    }
+    if (in[1] == 20 && op == 1 && !sa_settle_test())
+      r0 = 2;
+    out[2] = sa_settle_result(&out[16], &out[3]);
+    out[4] = sa_active->scan.num_inputs;
+    out[5] = r->test.sample;
+    memcpy(&out[6], &r->test.most, 2);
+    out[8] = (uint8_t)(r->hw.settle / SA_HW_CYCLES_PER_US);
+    out[9] = r->hw.sample;
+  }
+  if (in[1] == 21 && op == 1) {
+    // in [3] microseconds (0 = the default again) [4] sample time code
+    if (v && (v < 6 || v > 60))
+      r0 = 2;
+    else if (v && (v < sa_play_settle(&sa_active->scan) || code) &&
+             (!out[2] || code != r->test.sample ||
+              v < out[2] + out[2] / 4u + 1u))
+      r0 = 3;
+    else {
+      v = v ? (uint8_t)(v | code << 6) : 0;
+      if (!wear_leveling_write(SOUL_SETTINGS_OFFSET +
+                                   offsetof(soul_settings_t, scan_settle),
+                               &v, 1))
+        r0 = 4;
+      // (Started again with it by the next analog_task)
+      sa_chain_end();
+    }
+  }
+  out[1] = r0;
+  out[10] = sa_chain_stored();
+  return true;
+}
+#endif
+
 #define sa_plan_sites sa_ram.plan.plan_sites
 #define sa_base sa_ram.plan.base
 #define sa_cur sa_ram.plan.cur
@@ -920,11 +1289,6 @@ static void sa_task(void) {
 void sa_test_task(void) { sa_task(); }
 #endif
 
-static void put16(uint8_t *p, uint16_t v) {
-  p[0] = (uint8_t)v;
-  p[1] = (uint8_t)(v >> 8);
-}
-
 static uint16_t get16(const uint8_t *p) {
   return (uint16_t)(p[0] | (p[1] << 8));
 }
@@ -933,7 +1297,7 @@ static uint16_t get16(const uint8_t *p) {
 // found, push-pull (after the pin proof) for the timing check. A counter
 // without reset keeps its position across plans (the proof's pull-up would
 // clock it, so it locks on again from the staged keys' rest readings).
-static uint8_t sa_wire_plan(bool weak, uint8_t *detail) {
+SA_SETUP static uint8_t sa_wire_plan(bool weak, uint8_t *detail) {
   // A scan with drive-checked pins is always walked push-pull (sw_prepare)
   if (sw_work.src.flags & SW_SRCF_DRIVEN)
     weak = false;
@@ -972,7 +1336,7 @@ static uint8_t sa_wire_plan(bool weak, uint8_t *detail) {
 }
 
 // Plan check + the full site list, in walking order
-static uint8_t sa_plan_ready(void) {
+SA_SETUP static uint8_t sa_plan_ready(void) {
   if (sa_use_wire) {
     uint32_t n = 0;
     if (sw_validate_scan(&sw_work, &n) != SW_OK || n > SA_MAX_SITES)
@@ -1004,7 +1368,7 @@ static uint8_t sa_plan_ready(void) {
   return SA_OK;
 }
 
-static void sa_plan_scan(uint16_t *dst, uint32_t samples) {
+SA_SETUP static void sa_plan_scan(uint16_t *dst, uint32_t samples) {
   uint32_t *const acc = sa_ram.plan.acc;
   memset(acc, 0, sa_plan_n * sizeof(acc[0]));
   if (!sa_use_wire)
@@ -1066,13 +1430,6 @@ bool sa_wiring_has_pin(uint8_t pin) {
 
 // Universal finder status and the SOULWIRE block in parts: SCAN ops 5..9;
 // op 10 drives and samples for the finder report
-// Command handling runs once per HID request: small beats fast
-#if defined(__arm__) && !defined(__clang__)
-#define SA_COLD __attribute__((optimize("Os")))
-#else
-#define SA_COLD
-#endif
-
 SA_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
   const uint8_t op = in[1];
   const uint32_t size = sizeof(sw_wiring_t);
@@ -1298,7 +1655,7 @@ SA_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
 // Commit the staged wiring block (SA_FLAG_WIRE) together with the working
 // SOULWIRE block: both checked, every control pin proved, both pages written
 // and read back. BOARD op 4.
-static uint8_t sa_wire_commit(uint8_t *detail) {
+SA_SETUP static uint8_t sa_wire_commit(uint8_t *detail) {
   uint8_t r = sa_block_validate(&sa_stage);
   *detail = SW_OK;
   if (r == SA_OK &&
@@ -1381,6 +1738,13 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // [40..43] the polling rate: USB link, rate in effect, key reads a
     // second (sa_hw_usb_rate). Kept apart from the finder's bytes above.
     sa_hw_usb_rate(&out[40]);
+#if defined(SA_CHAIN)
+    // [29] 1 = SCAN ops 20 and 21 (settle self-test and playing settle)
+    out[29] = 1;
+    // (The main loop no longer waits for the keys: its count is not theirs)
+    if (sa_state == 1 && sa_chain_started && sa_ram.chain.period)
+      put16(&out[42], (uint16_t)(F_CPU / sa_ram.chain.period));
+#endif
     return true;
   }
   case SA_CMD_PROBE: {
@@ -1471,6 +1835,10 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #if SA_LIGHT
     if (op >= SL_SCAN_OP && op < SL_SCAN_OP + SL_NUM_OPS)
       return sl_command((uint8_t)(op - SL_SCAN_OP), in, out);
+#endif
+#if defined(SA_CHAIN)
+    if (op >= 20)
+      return sa_settle_command(in, out);
 #endif
     if (op >= 5)
       return sa_wire_command(in, out);
@@ -1597,6 +1965,9 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     }
     case 3: {
       // Forget the wiring: scanning stops now, the finder may run
+#if defined(SA_CHAIN)
+      sa_chain_end();
+#endif
       bool ok = sa_hw_page_erase();
       const uint8_t *wp = sa_hw_wire_page();
       bool blank = true;

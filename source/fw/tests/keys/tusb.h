@@ -4,6 +4,7 @@
 #pragma once
 #include "common/tusb_common.h"
 #include "class/hid/hid.h"
+void tud_task(void);
 bool tud_mounted(void);
 bool tud_suspended(void);
 bool tud_connected(void);

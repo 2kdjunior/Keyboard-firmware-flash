@@ -53,6 +53,41 @@ static inline uint32_t sa_hw_pin_epoch(void) { return 0; }
 #define SA_HW_CYCLES_PER_US ((uint32_t)(F_CPU / 1000000u))
 #endif
 
+#if defined(SA_CHAIN)
+// The scan that runs by itself (r7, src/soul_at32.c "The chain"). One entry
+// per select address, in the order they are read; the interrupt only copies
+// these words into registers.
+#define SA_CHAIN_COLS 8
+#define SA_CHAIN_INPUTS 12 // most keys on one address
+typedef struct {
+  uint32_t select; // the select port's set/clear word (all pins at once)
+  uint32_t osq3;   // ADC sequence, places 1..6
+  uint32_t osq2;   // places 7..12
+  uint16_t *to;    // where DMA puts the readings
+  uint32_t n;
+} sa_chain_col_t;
+typedef struct {
+  sa_chain_col_t col[SA_CHAIN_COLS];
+  volatile uint32_t seq[SA_CHAIN_COLS]; // times read since the start
+  volatile uint32_t cyc[SA_CHAIN_COLS]; // sa_hw_cycles() when last read
+  volatile uint32_t *port;
+  uint32_t settle; // cycles from the select change to the first sample
+  uint32_t at;     // when the select lines last changed
+  uint8_t cols;
+  uint8_t sample;       // SA_PLAY_SAMPLE code
+  volatile uint8_t cur; // the address out now: its readings may be changing
+} sa_chain_t;
+// The port's set/clear register of a pin
+volatile uint32_t *sa_hw_chain_port(uint8_t pin);
+void sa_hw_chain_start(sa_chain_t *h);
+void sa_hw_chain_stop(void);
+bool sa_hw_chain_on(void);
+// Self-test: hold the chain, read single addresses with any settle, go on
+void sa_hw_chain_pause(void);
+bool sa_hw_chain_shot(uint32_t c, uint32_t settle_us, uint8_t sample);
+void sa_hw_chain_resume(void);
+#endif
+
 // The block page in flash
 const sa_block_t *sa_hw_page(void);
 bool sa_hw_page_erase(void);

@@ -89,7 +89,8 @@ export async function setProfileWait(kb, p) {
 // 0xB3 STATS (firmware side by W2): main loop and USB numbers. r6: [22] the
 // polling rate in effect in thousands (0 on older firmware), [23] bit 0 the
 // host wait is timed in the USB interrupt (older Soul AT32 timed it a whole
-// key scan late: every report looked late)
+// key scan late: every report looked late). r7: bit 1 of [23] says [24..25]
+// (scan to report, most us) and [26..27] (key changes timed) are there
 const u16 = (r, o) => r[o] | (r[o + 1] << 8);
 const u32 = (r, o) => (r[o] | (r[o + 1] << 8) | (r[o + 2] << 16) | (r[o + 3] << 24)) >>> 0;
 export function decodeStats(r) {
@@ -97,6 +98,35 @@ export function decodeStats(r) {
     loopsPerS: u32(r, 1), scansPerS: u32(r, 5), colsPerPass: u16(r, 9) / 10, hostWaitUs: u16(r, 11),
     hostWaitMaxUs: u16(r, 13), missedPerS: u16(r, 15), scanToReportUs: u16(r, 17), highSpeed: r[19] === 1,
     pollKhz: r[22] || 0, waitInIrq: (r[23] & 1) === 1,
+    scanToReportMaxUs: r[23] & 2 ? u16(r, 24) : null,
+    // Key changes timed in this second (older firmware doesn't count them: 1
+    // = some, 0 = none, every time is 0 then)
+    changes: r[23] & 2 ? u16(r, 26) : u16(r, 13) || u16(r, 17) ? 1 : 0,
+  };
+}
+// Several seconds of STATS as one: scans averaged over all of them, the times
+// over the seconds in which a key changed, the worst of each "most"
+export function mergeStats(list) {
+  const avg = (l, f, w) => { const n = l.reduce((a, s) => a + w(s), 0); return n ? Math.round(l.reduce((a, s) => a + f(s) * w(s), 0) / n) : 0; };
+  const most = (l, f) => Math.max(0, ...l.map(f));
+  const used = list.filter((s) => s.changes > 0), by = (s) => s.changes, last = list.at(-1);
+  return {
+    ...last,
+    scansPerS: avg(list.filter((s) => s.scansPerS), (s) => s.scansPerS, () => 1),
+    hostWaitUs: avg(used, (s) => s.hostWaitUs, by), scanToReportUs: avg(used, (s) => s.scanToReportUs, by),
+    hostWaitMaxUs: most(used, (s) => s.hostWaitMaxUs), missedPerS: most(used, (s) => s.missedPerS),
+    scanToReportMaxUs: last.scanToReportMaxUs === null ? null : most(used, (s) => s.scanToReportMaxUs),
+    changes: used.reduce((a, s) => a + s.changes, 0),
+  };
+}
+// The speed the owner asks about, from the keyboard's own counts: key readings
+// a second (full scans x keys), one round over every key, what the PC asks
+// for, and from a key's reading to the PC taking its report (null: no key
+// changed while it was timed, or old Soul AT32 timed the wait wrongly)
+export function speedFacts(s, keys) {
+  return {
+    readings: s.scansPerS * keys, roundMs: s.scansPerS ? 1000 / s.scansPerS : null, hz: pollHz(s),
+    toPcMs: s.changes && !s.oldAt32 ? (s.scanToReportUs + s.hostWaitUs) / 1000 : null,
   };
 }
 // STATS, and on older Soul AT32 firmware (no r6 flag; it answers INFO 0xD8)
@@ -119,9 +149,10 @@ export async function usbStats(kb) {
 // gives on older firmware (8000 Hz on high speed, 1000 Hz on full speed)
 export const pollHz = (s) => (s.pollKhz || (s.highSpeed ? 8 : 1)) * 1000;
 
-// The plain-words verdict on the USB link (null: the firmware cannot tell)
+// The plain-words verdict on the USB link (null: the firmware cannot tell, or
+// no key changed while it was timed)
 export function usbVerdict(s) {
-  if (s.oldAt32) return null;
+  if (s.oldAt32 || !s.changes) return null;
   const frame = 1e6 / pollHz(s);
   if (s.missedPerS >= 2 || s.hostWaitUs > frame * 1.5 || s.hostWaitMaxUs > frame * 4)
     return { ok: false, text: "Something on this USB port is slowing it down: try a port on the back of the PC, not a hub." };

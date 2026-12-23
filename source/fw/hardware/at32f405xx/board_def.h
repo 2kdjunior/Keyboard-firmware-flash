@@ -42,6 +42,10 @@
 #define ANALOG_HAS_COLUMN_SEQ 1
 #define ANALOG_HAS_COLUMN_HOOK 1
 #endif
+#if defined(SA_CHAIN)
+// r7: readings come in by themselves, so a main-loop pass is no new frame
+#define ANALOG_HAS_FRAME_COUNT 1
+#endif
 #endif
 
 // STATS (0xB3): the host wait is timed in the USB interrupt (board.c), not

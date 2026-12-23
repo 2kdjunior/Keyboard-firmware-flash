@@ -27,6 +27,7 @@
 #include "lib/bitmap.h"
 #include "matrix.h"
 #include "rgb.h"
+#include "tusb.h"
 #include "wear_leveling.h"
 #include "xinput.h"
 
@@ -99,6 +100,12 @@ static uint8_t oneshot_trigger_key = NUM_KEYS;
 
 // Only send reports if they changed
 static bool should_send_reports;
+
+#if defined(MATRIX_CHANGE_HOOK)
+bool layout_key_changed;
+// The last whole pass found something to do: the next one is whole too
+static bool layout_busy = true;
+#endif
 
 /**
  * @brief Let a key press use the armed One Shot modifiers and layers
@@ -215,6 +222,14 @@ static uint8_t active_keycodes[NUM_KEYS];
 // Store the indices of the advanced keys bind to each key. If no advanced key
 // is bind to a key, the index is 0. Otherwise, the index is added by 1.
 static uint8_t advanced_key_indices[NUM_LAYERS][NUM_KEYS];
+#if defined(MATRIX_CHANGE_HOOK)
+// The profile has a Tap-Hold, Toggle, Macro or Tap Dance: the kinds that need
+// `advanced_key_tick` and its two questions (r7: asked of all 32 advanced key
+// slots before every report)
+static bool ak_ticks;
+#else
+#define ak_ticks true
+#endif
 // Same as `active_keycodes` but for advanced keys
 static uint8_t active_advanced_keys[NUM_KEYS];
 // Key presses held back while a Tap Dance decides or sends its output, so that
@@ -258,9 +273,16 @@ void layout_load_advanced_keys(void) {
   // `advanced_key_clear`)
   memset(active_advanced_keys, 0, sizeof(active_advanced_keys));
   memset(advanced_key_indices, 0, sizeof(advanced_key_indices));
+#if defined(MATRIX_CHANGE_HOOK)
+  ak_ticks = false;
+#endif
   for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
     const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
 
+#if defined(MATRIX_CHANGE_HOOK)
+    ak_ticks |= ak->type == AK_TYPE_TAP_HOLD || ak->type == AK_TYPE_TOGGLE ||
+                ak->type == AK_TYPE_MACRO || ak->type == AK_TYPE_TAP_DANCE;
+#endif
     // An advanced key of a type this firmware does not know (written by a
     // newer configurator, or damaged) is left out
     if (ak->type == AK_TYPE_NONE || ak->type >= AK_TYPE_COUNT ||
@@ -488,13 +510,35 @@ static bool layout_keys_to_process(bitmap_t *need) {
                   ? 0xFFFFFFFFu
                   : (1u << (NUM_KEYS - w * 32)) - 1;
   return true;
+#elif defined(MATRIX_QUIET_KEYS)
+  // The same from the bit per pressed key (r7)
+  const bool all = eeconfig->options.xinput_enabled && xinput_is_active();
+  bitmap_t any = 0;
+  for (uint32_t w = 0; w < M_DIV_CEIL(NUM_KEYS, 32); w++) {
+    const uint32_t n = M_MIN(32u, NUM_KEYS - w * 32), pressed = matrix_pressed[w];
+    uint32_t held_ak = 0;
+    for (uint32_t bits = pressed; bits; bits &= bits - 1)
+      if (active_advanced_keys[w * 32 + (uint32_t)__builtin_ctz(bits)])
+        held_ak |= bits & -bits;
+    need[w] = all ? (n == 32 ? 0xFFFFFFFFu : (1u << n) - 1)
+                  : (pressed ^ key_press_states[w]) | deferred_presses[w] |
+                        held_ak;
+    any |= need[w];
+  }
+  return any != 0;
 #else
   const bool all = eeconfig->options.xinput_enabled && xinput_is_active();
   const key_state_t *k = key_matrix;
   const uint8_t *ak = active_advanced_keys;
   bitmap_t any = 0;
+#if defined(ANALOG_HAS_KEY_COUNT) && defined(MATRIX_CHANGE_HOOK)
+  // Key slots the board does not have never press (r7)
+  const uint32_t keys = M_MIN((uint32_t)NUM_KEYS, analog_num_keys());
+#else
+  const uint32_t keys = NUM_KEYS;
+#endif
   for (uint32_t w = 0; w < M_DIV_CEIL(NUM_KEYS, 32); w++) {
-    const uint32_t n = M_MIN(32u, NUM_KEYS - w * 32);
+    const uint32_t n = w * 32 < keys ? M_MIN(32u, keys - w * 32) : 0;
     uint32_t pressed = 0, held_ak = 0, bit = 1;
     for (uint32_t j = 0; j < n; j++, bit <<= 1, k++, ak++)
       if (k->is_pressed) {
@@ -511,9 +555,36 @@ static bool layout_keys_to_process(bitmap_t *need) {
 #endif
 }
 
+#if defined(MATRIX_CHANGE_HOOK)
+void layout_column_task(void) {
+  // The host may have taken the last report since: its callback frees the
+  // endpoint, and sends the next one when changes are waiting. With a scan
+  // longer than a USB microframe the main loop alone sees it 2 or 3 polls
+  // late.
+  if (layout_key_changed || hid_report_waiting())
+    tud_task();
+  // The gamepad's report is built from one whole pass over the keys
+  if (layout_key_changed &&
+      !(eeconfig->options.xinput_enabled && xinput_is_active()))
+    layout_task();
+}
+#endif
+
 void layout_task(void) {
   static uint32_t last_ak_tick = 0;
-#if defined(SOUL_SETTINGS_OFFSET)
+#if defined(MATRIX_CHANGE_HOOK)
+  // No key changed, nothing is under way (a held advanced key, a press or
+  // report left for later) and no new millisecond (every timer in here
+  // counts ms): nothing to do
+  static uint32_t last_ms;
+  const uint32_t now_ms = timer_read();
+  if (!layout_key_changed && !layout_busy && !should_send_reports &&
+      now_ms == last_ms)
+    return;
+  last_ms = now_ms;
+  layout_key_changed = false;
+  layout_busy = false;
+#elif defined(SOUL_SETTINGS_OFFSET)
   // Plain layer / menu keys, the menu keys' hold timers (2.10)
   soul_live_task();
 #endif
@@ -531,9 +602,12 @@ void layout_task(void) {
   // before.
   bitmap_t need[M_DIV_CEIL(NUM_KEYS, 32)];
   if (layout_keys_to_process(need)) {
-    bool tap_dance_busy = advanced_key_tap_dance_busy();
+#if defined(MATRIX_CHANGE_HOOK)
+    layout_busy = true;
+#endif
+    bool tap_dance_busy = ak_ticks && advanced_key_tap_dance_busy();
     const uint8_t first_layer = layout_get_current_layer();
-    bool waiting = advanced_key_tap_hold_waiting();
+    bool waiting = ak_ticks && advanced_key_tap_hold_waiting();
     for (uint32_t w = 0; w < M_DIV_CEIL(NUM_KEYS, 32); w++) {
       uint32_t bits = need[w];
       while (bits) {
@@ -558,7 +632,8 @@ void layout_task(void) {
     }
   }
 
-  if (has_non_tap_hold_press || timer_elapsed(last_ak_tick) > 0) {
+  if (ak_ticks &&
+      (has_non_tap_hold_press || timer_elapsed(last_ak_tick) > 0)) {
     // We only need to tick the advanced keys every 1ms, or when there is a
     // non-Tap-Hold key press event since these are the only cases that
     // the advanced keys might perform an action.
@@ -578,6 +653,20 @@ void layout_task(void) {
 
   // Process deferred actions for the next matrix scan
   deferred_action_process();
+#if defined(MATRIX_CHANGE_HOOK)
+#if defined(SOUL_SETTINGS_OFFSET)
+  // Plain layer / menu keys, the menu keys' hold timers (2.10). After the
+  // report is on its way (r7: working out the plain keys again held a
+  // report up), and with the layer as it is now for the next scan
+  soul_live_task();
+#endif
+  // (r7) What they pressed goes out now, as a second report after the one
+  // above (hid.c keeps both apart), not a whole scan later
+  if (should_send_reports) {
+    should_send_reports = false;
+    hid_send_reports();
+  }
+#endif
 }
 
 /**

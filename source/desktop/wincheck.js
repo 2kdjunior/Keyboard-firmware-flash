@@ -113,7 +113,7 @@ function checkHub(ports) {
   const worst = Math.max(...ports.map((p) => p.hubs));
   if (!worst) return { id: "hub", state: "ok", title: "USB port", text: "The keyboard is plugged straight into the PC." };
   return { id: "hub", state: "warn", title: "USB port",
-    text: `The keyboard is plugged in behind ${worst === 1 ? "a hub" : `${worst} hubs`} (a monitor, a front-panel or desk hub). Its reports share the hub with everything else on it. Plug it into a port on the back of the PC. (The USB link card on the Keyboard page shows whether it matters here.)` };
+    text: `The keyboard is plugged in behind ${worst === 1 ? "a hub" : `${worst} hubs`} (a monitor, a front-panel or desk hub). Its reports share the hub with everything else on it. Plug it into a port on the back of the PC. (Keyboard speed on the Settings page shows whether it matters here.)` };
 }
 
 // SPI_GETFILTERKEYS / SPI_SETFILTERKEYS through PowerShell. set: the values

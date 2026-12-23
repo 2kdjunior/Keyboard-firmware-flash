@@ -1,8 +1,11 @@
-// "USB link" card on the Settings page (firmware 2.10, command 0xB3): does
-// the PC pick up every key report on time? The keyboard itself measures how
-// long each report waits for the PC, and polls the PC missed.
+// "Keyboard speed" card on the Settings page (it was "USB link" until r7;
+// firmware 2.10, command 0xB3). Every number is the keyboard's own count:
+// how often it reads its keys, what the PC asks for, how long a key change
+// takes from its reading to the PC, and whether the PC picks up every report.
+// What was not measured (no key pressed meanwhile, older firmware) is not
+// shown as a number.
 import { esc, addStyle } from "./ui208.mjs";
-import { usbStats, usbVerdict, pollHz } from "./proto210.mjs";
+import { usbStats, usbVerdict, pollHz, mergeStats, speedFacts } from "./proto210.mjs";
 
 addStyle("f10-usb", `
   #usbbox .usb-v { font-size:15px; margin:8px 0 4px; }
@@ -15,6 +18,10 @@ const ms = (us) => (us / 1000).toFixed(2) + " ms";
 const num = (n) => n.toLocaleString("en-GB");
 // "0.125 ms (8000 Hz)"
 const every = (hz) => `${1000 / hz} ms (${hz} Hz)`;
+const fact = (b, t) => `<div class="fact"><b>${b}</b><span>${t}</span></div>`;
+// The keyboard counts in whole seconds: Measure reads this many of them
+const SECONDS = 4, SECOND_MS = 1050;
+const sleep = (t) => new Promise((r) => setTimeout(r, t));
 
 export function createUsbLink(ctx) {
   const { $ } = ctx;
@@ -23,48 +30,63 @@ export function createUsbLink(ctx) {
     const after = $("calibbox");
     if (after) { box = document.createElement("div"); box.id = "usbbox"; box.className = "auto f8-box"; after.after(box); }
   }
-  let stats = null, supported = false, busy = false, numsOpen = false;
+  let stats = null, supported = false, busy = false, measured = false, numsOpen = false;
 
   function render() {
     if (!box) return;
     if (!ctx.kb) { box.innerHTML = ""; return; }
-    const head = `<h4><span>USB link</span>${supported ? `<button class="small" id="usbgo" ${busy ? "disabled" : ""}>${stats ? "Check again" : "Check the USB link"}</button>` : ""}</h4>`;
+    const head = `<h4><span>Keyboard speed</span>${supported ? `<button class="small" id="usbgo" ${busy ? "disabled" : ""}>${busy ? "Measuring…" : measured ? "Measure again" : "Measure"}</button>` : ""}</h4>`;
     if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it from the Home page; your settings stay.</p>`; return; }
     let body = "";
     if (stats) {
-      const v = usbVerdict(stats), hz = pollHz(stats);
-      const common = `<div class="fact"><b>${ms(stats.scanToReportUs)}</b><span>From a key's reading to its report</span></div>
-          <div class="fact"><b>${num(stats.scansPerS)}</b><span>Key readings a second</span></div>`;
-      body = v
-        ? `<p class="usb-v ${v.ok ? "ok" : "bad"}"><b>${esc(v.text)}</b></p>
+      const v = usbVerdict(stats), hz = pollHz(stats), f = speedFacts(stats, ctx.N);
+      const tiles = stats.scansPerS
+        ? fact(num(Math.round(f.readings / 100) * 100), `Key readings a second (${ctx.N} keys, each read ${num(stats.scansPerS)} times)`)
+          + fact(`${f.roundMs.toFixed(2)} ms`, `To read all ${ctx.N} keys once`)
+        : fact("…", "Still counting. Press Measure in a moment.");
+      body = `<div class="facts" id="speedfacts">${tiles}${fact(`${num(hz)} Hz`, "How often the PC asks the keyboard")}`
+        + `${f.toPcMs === null ? "" : fact(`${f.toPcMs.toFixed(2)} ms`, "From a key's reading to the PC, on average")}</div>`;
+      if (busy) body += `<p class="usb-v">Type for ${SECONDS} seconds…</p>`;
+      else if (v) {
+        body += `<p class="usb-v ${v.ok ? "ok" : "bad"}"><b>${esc(v.text)}</b></p>
         <details class="tuck" id="usbnums" ${numsOpen ? "open" : ""}><summary>The numbers (${ms(stats.hostWaitUs)} average wait)</summary><div class="facts">
-          <div class="fact"><b>${ms(stats.hostWaitUs)}</b><span>A report waits for the PC, on average (the PC asks every ${every(hz)})</span></div>
-          <div class="fact"><b>${ms(stats.hostWaitMaxUs)}</b><span>The longest wait</span></div>
-          <div class="fact"><b>${num(stats.missedPerS)}</b><span>Times a second the PC didn't ask</span></div>
-          ${common}
-        </div></details>`
+          ${fact(ms(stats.scanToReportUs), "From a key's reading to its report")}
+          ${stats.scanToReportMaxUs === null ? "" : fact(ms(stats.scanToReportMaxUs), "The slowest of those")}
+          ${fact(ms(stats.hostWaitUs), `A report waits for the PC, on average (the PC asks every ${every(hz)})`)}
+          ${fact(ms(stats.hostWaitMaxUs), "The longest wait")}
+          ${fact(num(stats.missedPerS), "Times a second the PC didn't ask")}
+        </div></details>`;
+      } else if (stats.oldAt32) {
         // Older Soul AT32: the wait was timed a whole key scan late, so it
         // and the missed polls are left out (they looked bad on every port)
-        : `<p class="usb-v old">The PC asks every ${every(hz)}. Update Soul on the Home page to check the wait.</p>
-        <details class="tuck" id="usbnums" ${numsOpen ? "open" : ""}><summary>Why there is no verdict</summary><div class="facts">
+        body += `<p class="usb-v old">The PC asks every ${every(hz)}. Update Soul on the Home page to check the wait.</p>
+        <details class="tuck" id="usbnums" ${numsOpen ? "open" : ""}><summary>Why there is no verdict</summary>
           <p class="note">This keyboard's Soul timed each report's wait one key scan late, so every port looked slow. The update times it when the PC takes the report.</p>
-          ${common}
-        </div></details>`;
+        </details>`;
+      } else body += `<p class="usb-v note">${measured ? "No key was pressed. " : ""}Press Measure and type for ${SECONDS} seconds to time your key presses and check the USB port.</p>`;
     }
     box.innerHTML = head + body;
-    $("usbgo").addEventListener("click", check);
+    $("usbgo").addEventListener("click", measure);
     $("usbnums")?.addEventListener("toggle", (e) => { numsOpen = e.target.open; });
   }
 
-  async function check() {
+  async function measure() {
+    const kb = ctx.kb;
+    if (busy || !kb) return;
     busy = true; render();
-    try { stats = await usbStats(ctx.kb); } catch (e) { ctx.status(e.message, "bad"); }
-    busy = false; render();
+    const seconds = [];
+    try {
+      for (let i = 0; i < SECONDS && ctx.kb === kb; i++) { await sleep(SECOND_MS); seconds.push(await usbStats(kb)); }
+    } catch (e) { ctx.status(e.message, "bad"); }
+    busy = false;
+    if (ctx.kb !== kb) return render();   // another keyboard: connect() has drawn it
+    if (seconds.length) { stats = mergeStats(seconds); measured = true; }
+    render();
   }
 
   return {
     async connect() {
-      stats = null;
+      stats = null; measured = false;
       try { stats = ctx.kb ? await usbStats(ctx.kb) : null; supported = !!stats; } catch { supported = false; }
       render();
     },

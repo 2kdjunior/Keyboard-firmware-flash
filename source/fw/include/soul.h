@@ -63,8 +63,11 @@ typedef struct __attribute__((packed)) {
   // default, = off everywhere); floor_units 0 = SOUL_TRIAL_FLOOR
   uint8_t floor_on;
   uint8_t floor_units;
+  // Select settle the keyboard proved for itself (Soul AT32 for MadLions V2,
+  // SCAN op 21): bits 0-5 microseconds, bits 6-7 ADC sample time; 0 = default
+  uint8_t scan_settle;
   // Kept 0 for later versions
-  uint8_t reserved5[21];
+  uint8_t reserved5[20];
 } soul_settings_t;
 
 _Static_assert(SOUL_NUM_KEYS == NUM_KEYS, "soul_core.h SOUL_NUM_KEYS");
@@ -99,6 +102,9 @@ static inline bool soul_shadow_on(uint32_t key) {
 }
 // Once per scan before the keys: works out the neighbour shadow
 void soul_scan_begin(uint32_t now_us);
+#if defined(MATRIX_QUIET_KEYS)
+extern uint32_t soul_noise_phase; // which keys' noise this scan samples
+#endif
 // Once per key per scan, after its state is known: `adc` is the reading
 // before the filter, `raw` the travel before dead zones, `intent` whether
 // Intent Trigger decided the key (its speed is then in intent_state)

@@ -92,7 +92,7 @@ time.
 - **Keys:** every key types, including the top row and the arrow keys. Press
   each key slowly and fast. Check that none repeats or sticks.
 - **Lights:** none. The LEDs stay off in this build. That is expected.
-- **8 kHz:** on the Settings page, press **Check the USB link** and open
+- **8 kHz:** on the Settings page, under **Keyboard speed** press **Measure**, type for 4 seconds and open
   "The numbers". It should say the PC asks every 0.125 ms (8000 Hz). If it
   says 1 ms (1000 Hz), the keyboard is on a full-speed port or hub: try a USB
   port on the back of the PC. The program shows no 1000/8000 Hz choice for the
@@ -119,7 +119,7 @@ reach USB.
   Home page (USB IDs and HID interfaces). It may call the keyboard a MAD68 HE:
   the main card does not know the 80HE yet; the USB IDs are what matter.
 - The file saved in step 2 of the install (Documents\Soul HE\keyboard-info).
-- The **USB link** numbers from the Settings page, if Soul starts.
+- The **Keyboard speed** numbers from the Settings page, if Soul starts.
 - What you saw: which keys failed, whether it showed up at all, and what
   Wootility said afterwards.
 

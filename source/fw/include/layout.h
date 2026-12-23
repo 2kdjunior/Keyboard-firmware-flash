@@ -45,6 +45,22 @@ void layout_load_advanced_keys(void);
  */
 void layout_task(void);
 
+#if defined(MATRIX_CHANGE_HOOK)
+// The matrix sets it when a key's `is_pressed` changes (src/matrix.c)
+extern bool layout_key_changed;
+
+/**
+ * @brief Send what changed so far, in the middle of a scan
+ *
+ * The matrix calls it after each column it has worked on (r7): a press or
+ * release goes to USB at once instead of after the whole scan. Costs a few
+ * instructions when no key changed.
+ *
+ * @return None
+ */
+void layout_column_task(void);
+#endif
+
 /**
  * @brief Current layer (the highest active layer, else the default layer)
  *

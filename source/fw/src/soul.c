@@ -41,6 +41,14 @@ soul_noise_t soul_noise[SOUL_NOISE_KEYS];
 soul_echo_t soul_echo;
 #endif
 
+#if defined(MATRIX_QUIET_KEYS) && defined(__arm__)
+// Runs once a command or once a power-up: small, not fast (the room pays for
+// the quiet keys in matrix.c)
+#define SOUL_COLD __attribute__((optimize("Os")))
+#else
+#define SOUL_COLD
+#endif
+
 #define SOUL_WRITE(field, value, len)                                          \
   wear_leveling_write(SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, field), \
                       value, len)
@@ -80,12 +88,12 @@ static struct {
   uint32_t start_ms;
   uint32_t passes, frames, columns;
   uint32_t wait_sum, wait_n, wait_max, missed;
-  uint32_t s2r_sum, s2r_n;
+  uint32_t s2r_sum, s2r_n, s2r_max;
 } st_now;
 // The last whole window, as STATS reports it
 static struct {
   uint32_t passes, frames;
-  uint16_t columns10, wait_avg, wait_max, missed, s2r_avg;
+  uint16_t columns10, wait_avg, wait_max, missed, s2r_avg, s2r_max, s2r_n;
 } st_out;
 // A key changed in this pass (when its column was read); the change the
 // waiting report carries; when the report went into the endpoint
@@ -119,6 +127,8 @@ void soul_stats_pass(void) {
       (uint16_t)(st_now.wait_max > 0xFFFF ? 0xFFFF : st_now.wait_max);
   st_out.missed = (uint16_t)(st_now.missed > 0xFFFF ? 0xFFFF : st_now.missed);
   st_out.s2r_avg = st_avg(st_now.s2r_sum, st_now.s2r_n);
+  st_out.s2r_max = (uint16_t)st_now.s2r_max;
+  st_out.s2r_n = (uint16_t)st_now.s2r_n; // (at most 8000 reports a second)
   memset(&st_now, 0, sizeof(st_now));
   st_now.start_ms = now;
 }
@@ -135,11 +145,13 @@ void soul_stats_change(uint32_t us) {
 }
 
 void soul_stats_kb_waiting(void) {
-  // The oldest change not yet in a report
+  // The oldest change not yet in a report. The next change counts for itself:
+  // reports go out in the middle of a scan now (r7, layout_column_task)
   if (st_seen && !st_pend) {
     st_pend = true;
     st_pend_us = st_seen_us;
   }
+  st_seen = false;
 }
 
 // Samples over 65 ms (a suspend, a stalled bus) are counted as 65 ms
@@ -174,8 +186,11 @@ void soul_stats_kb_taken_irq(void) {
 void soul_stats_kb_loaded(void) {
   if (st_pend) {
     st_pend = false;
-    st_now.s2r_sum += st_cap(soul_now_us() - st_pend_us);
+    const uint32_t s2r = st_cap(soul_now_us() - st_pend_us);
+    st_now.s2r_sum += s2r;
     st_now.s2r_n++;
+    if (s2r > st_now.s2r_max)
+      st_now.s2r_max = s2r;
   }
   st_loaded = true;
 }
@@ -332,7 +347,7 @@ static const soul_nb_t *soul_nb;
 static soul_nb_t soul_echo_nb_table[NUM_KEYS];
 static const soul_nb_t *soul_echo_nb;
 #endif
-static void soul_load_neighbours(void) {
+SOUL_COLD static void soul_load_neighbours(void) {
   soul_nb = NULL;
 #if SOUL_ECHO_ON
   soul_echo_nb = NULL;
@@ -452,11 +467,26 @@ static struct {
 _Static_assert((SOUL_NOISE_EVERY & (SOUL_NOISE_EVERY - 1)) == 0,
                "SOUL_NOISE_EVERY: a power of 2");
 static uint32_t soul_noise_rng = 0x9E3779B9u;
+#if defined(MATRIX_QUIET_KEYS)
+uint32_t soul_noise_phase; // (matrix.c samples the quiet keys)
+// A key was fast enough in this scan to shadow a neighbour in the next one
+static bool soul_scan_fast;
+#else
 static uint32_t soul_noise_phase;
+#endif
 
 void soul_scan_begin(uint32_t now_us) {
+#if defined(MATRIX_QUIET_KEYS)
+  // (r7: with no fast key there is no shadow, so no look at every key)
+  soul_shadow_begin(&soul_shadow,
+                    soul_scan_fast && soul_shadow_profile_on() ? soul_nb : NULL,
+                    M_MIN((uint32_t)NUM_KEYS, analog_num_keys()),
+                    soul_shadow_exempt, now_us);
+  soul_scan_fast = false;
+#else
   soul_shadow_begin(&soul_shadow, soul_shadow_profile_on() ? soul_nb : NULL,
                     NUM_KEYS, soul_shadow_exempt, now_us);
+#endif
   uint32_t x = soul_noise_rng;
   x ^= x << 13;
   x ^= x >> 17;
@@ -491,6 +521,10 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
   const intent_state_t *st = &intent_state[key];
   soul_shadow_note(&soul_shadow, key, raw,
                    intent ? st->speed.last : SOUL_SPEED_UNKNOWN);
+#if defined(MATRIX_QUIET_KEYS)
+  soul_scan_fast |=
+      soul_shadow.v[key] >= SOUL_SHADOW_RATIO * SOUL_SHADOW_FLOOR;
+#endif
   if (SOUL_NOISE_MEASURED(key))
     soul_noise_feed_ex(&soul_noise[key], adc, raw, pressed, now_us,
                        ((key + soul_noise_phase) & (SOUL_NOISE_EVERY - 1)) == 0);
@@ -545,7 +579,7 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
 // Intent speed limit the misclick key can raise a key's own setting to
 #define SOUL_MISCLICK_SPEED_MAX 60
 
-uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
+SOUL_COLD uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
                       uint8_t *value) {
   *kind = 0;
   *value = 0;
@@ -757,7 +791,7 @@ static uint8_t soul_bit_set(uint8_t v, uint8_t to, uint8_t bit) {
 }
 #endif
 
-bool soul_profile_copy(uint8_t from, uint8_t to) {
+SOUL_COLD bool soul_profile_copy(uint8_t from, uint8_t to) {
   if (from >= NUM_PROFILES || to >= NUM_PROFILES)
     return false;
   if (from == to)
@@ -861,7 +895,7 @@ static bool soul_key_fix(soul_key_t *k) {
  *
  * @return None
  */
-static void soul_repair(void) {
+SOUL_COLD static void soul_repair(void) {
   static const soul_key_t def = SOUL_KEY_DEFAULT;
   static const uint8_t erased[sizeof(soul_key_t)] = {0xFF, 0xFF, 0xFF,
                                                      0xFF, 0xFF, 0xFF};
@@ -1038,7 +1072,7 @@ static bool soul_migrate(void) {
   return true;
 }
 
-void soul_init(void) {
+SOUL_COLD void soul_init(void) {
   soul_settings = (const soul_settings_t *)&wl_cache[SOUL_SETTINGS_OFFSET];
   kp_init(&soul_kp);
   soul_load_move();
@@ -1536,7 +1570,7 @@ static bool ak_is_pair(const advanced_key_t *ak, uint8_t a, uint8_t b) {
 // key per layer: with `replace` other SOCD pairs using a or b are removed,
 // else they are reported in `clash` and nothing changes. Other advanced keys
 // (tap-hold, macros...) on a or b are never touched.
-static uint8_t soul_write_socd(uint8_t profile, uint8_t a, uint8_t b,
+SOUL_COLD static uint8_t soul_write_socd(uint8_t profile, uint8_t a, uint8_t b,
                                uint8_t mode, bool replace, uint8_t clash[2]) {
   if (profile >= NUM_PROFILES || a >= NUM_KEYS || b >= NUM_KEYS || a == b ||
       mode > SOCD_NEUTRAL)
@@ -1625,7 +1659,7 @@ static bool soul_apply_socd(uint8_t profile, uint8_t slot, uint8_t mode,
   return true;
 }
 
-bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
+SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   *handled = true;
   switch (in[0]) {
   case SOUL_CMD_INFO: {
@@ -1668,8 +1702,9 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // build without it); 4 = 2.11 or newer (Echo Guard 0xB8, refused on a
     // build without it: see [27]); 5 = 2.12 or newer (counter-strafe fields in PAIRS, Auto optimise that keeps the Intent
     // speed at the default or stricter); 6 = 2.13 or newer (the actuation and
-    // Rapid Trigger keys, 0xB5 answer byte [7]; STATS bytes [22] and [23])
-    out[24] = 6;
+    // Rapid Trigger keys, 0xB5 answer byte [7]; STATS bytes [22] and [23]);
+    // 7 = 2.14 or newer (no Tournament mode)
+    out[24] = 7;
 #if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_UNIVERSAL)
     // [25] a fixed board behind a maker's updater: which one
     // (include/soul_vendor.h: 3 = NuPhy); LEAVE 0xD7 takes it back there.
@@ -1753,6 +1788,11 @@ bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // interrupt (r6; older Soul AT32 timed it a whole scan late)
     out[22] = soul_usb_poll_khz();
     out[23] = SOUL_STATS_KB_IRQ ? 1 : 0;
+    // [24..25] scan to report, most us [26..27] key changes that average is
+    // from (r7; bit 1 of [23] says they are there)
+    out[23] |= 2;
+    put16(&out[24], st_out.s2r_max);
+    put16(&out[26], st_out.s2r_n);
     return true;
   }
 #endif

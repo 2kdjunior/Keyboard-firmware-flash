@@ -206,6 +206,8 @@ class Keyboard:
         vals = [int(self.rest[k] + self.travel[k] * SWING + (self.rng.randint(-self.noise, self.noise) if self.noise else 0))
                 if k < self.nkeys else 0 for k in range(NK_MAX)]
         self.uc.mem_write(S["sa_values"], struct.pack(f"<{NK_MAX}H", *vals))
+        if "sa_frames" in S:                 # SA_CHAIN: the matrix waits for a new frame
+            self.w32(S["sa_frames"], self.r32(S["sa_frames"]) + 1)
 
     def frame(self):
         for k in range(NK_MAX):
