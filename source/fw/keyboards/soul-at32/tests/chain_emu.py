@@ -50,6 +50,7 @@ def ok(c, m):
         fails += 1
 
 
+HAS_LIVE = "analog_live_take" in S
 HAS_CHAIN = "DMA1_Channel2_IRQHandler" in S and "sa_chain_fails" in S
 REGS = [UC_ARM_REG_R0 + i for i in range(4)] + [UC_ARM_REG_R4 + i for i in range(8)] + [UC_ARM_REG_R12, UC_ARM_REG_LR]
 
@@ -98,6 +99,7 @@ class Chain(Prof):
         self.reports_t = []
         self.stall = 0
         self.seqs = []
+        self.reads = None           # {key: [us of each reading]} while it is a dict
         super().__init__(flash, bpr, noise=0)
 
     # ---- the clock ---------------------------------------------------------
@@ -238,6 +240,10 @@ class Chain(Prof):
             odt = self.shadow.get(GPIOB_ODT, 0)
             self.settles.append((odt >> 3 & 7, (t - self.sel_at) / US))
         div = (self.shadow.get(ADC1 + 0x304, 0) >> 16 & 15) + 2
+        if self.reads is not None:
+            addr = self.shadow.get(GPIOB_ODT, 0) >> 3 & 7
+            for ch in dict.fromkeys(q):
+                self.reads.setdefault(SITE_KEY.get(addr * 16 + INPUTS.index(ch)), []).append(t / US)
         for i, ch in enumerate(q):
             spt = self.shadow.get(ADC1 + (0x10 if ch < 10 else 0xC), 0) >> 3 * (ch % 10) & 7
             sampled = t + SAMPLE[spt] * div
@@ -502,6 +508,10 @@ def finger(seed, n=2, mm_s=150):
     return down, up
 
 
+def gaps(times):
+    return [b - a for a, b in zip(times, times[1:])]
+
+
 def presses(kb, key=None, ms=30):
     """Press and let go of a key: did the PC get both?"""
     key = W if key is None else key
@@ -569,6 +579,8 @@ CONV = [28.5, 13.5, 7.5]
 def check_timing():
     kb = board(tau=0.3)
     at = settings_byte(kb)
+    if HAS_LIVE:                # (live read: check_live)
+        assert kb.ask(0xDE, 22, 1, 0)[1] == 0
     for us in (6, 8, 10, 12, 16, 20, 25, 30):
         for code in (0, 1, 2):
             kb.uc.mem_write(at, bytes([us | code << 6]))
@@ -584,6 +596,81 @@ def check_timing():
             ok(kb.chain_on() and near(kb, 3) and us <= lo and hi < us + 0.5 and model < scan < model + 6,
                f"settle {us} us, {CONV[code]} cycles: {lo:.2f}..{hi:.2f} us, {scan:.1f} us a scan "
                f"(settle and conversions alone {model:.1f}), {NK * 1e6 / scan:,.0f} readings a second")
+
+
+def check_live():
+    """Live read (r8): moving and held keys read between the scan's addresses"""
+    if not HAS_LIVE:
+        return ok(False, "the build has live read")
+    size = DATA["key_matrix"][1] // 110
+    filtered = lambda kb, k: struct.unpack("<H", bytes(kb.uc.mem_read(S["key_matrix"] + size * k, 2)))[0]  # noqa: E731
+    kb = board(tau=0.3)
+    addr = {k: a // 16 for a, k in SITE_KEY.items()}
+
+    def rate(keys, moving, us=20_000):
+        """The keys' live gaps, and the scan's period"""
+        kb.play = (lambda k, t: 0.5 + 0.4 * math.sin(t / 2500 + k) if k in keys else 0.0) if moving else None
+        kb.press = {} if moving else {k: 0.8 for k in keys}
+        kb.run_us(60_000)
+        kb.settles.clear()
+        n, t, kb.reads = kb.r32(S["sa_frames"]), kb.cyc, {}
+        kb.run_us(us)
+        out = {k: gaps(kb.reads.get(k, [])) for k in keys}
+        scan = (kb.cyc - t) / US / (kb.r32(S["sa_frames"]) - n)
+        kb.reads = kb.play = None
+        kb.press = {}
+        return {k: sum(g) / len(g) for k, g in out.items()}, scan, min(s for _a, s in kb.settles)
+    one = [a for a, k in SITE_KEY.items() if k == W]
+    ok(len(one) == 1 and kb.u8(S["sa_live_set"] + 6) in (0, 0xFF), "at rest the chain is the plain scan")
+    for keys, moving, most, slow in (((W,), True, 54, 420), ((A, D), True, 60, 460), ((W, A, S_, D), True, 125, 440),
+                                     ((W,), False, 90, 330), ((W, A, S_, D), False, 185, 340)):
+        g, scan, settle = rate(keys, moving)
+        ok(max(g.values()) <= most and scan <= slow and settle >= 16,
+           f"{len(keys)} key(s) {'moving' if moving else 'held'}: each read every {min(g.values()):.0f}..{max(g.values()):.0f} us, "
+           f"the others every {scan:.0f}, no settle under {settle:.1f}")
+    kb.play = None
+    for keys in ((W,), (A, D), (W, A, S_, D), (W, A, S_, D, 0, 40, 41, 42)):
+        kb.press = {k: 0.3 + 0.07 * i for i, k in enumerate(keys)}
+        kb.run_us(40_000)
+        want = expect(kb)
+        ok(near(kb) and all(abs(filtered(kb, k) - want[k]) <= 2 for k in keys),
+           f"{len(keys)} keys on {len({addr[k] for k in keys})} addresses: every live reading is its own key's")
+    kb.press = {}
+    kb.run_us(100_000)
+    ok(kb.u8(S["sa_live_set"] + 6) == 0, "all let go: the plain scan again")
+    # The switch, kept over a power cycle
+    r = kb.ask(0xDE, 22, 0)
+    ok(r[1] == 0 and r[2] == 1 and r[3] == 1, "op 22: on")
+    ok(kb.ask(0xDE, 22, 2)[0] == 0xFF and kb.ask(0xDE, 22, 1, 2)[0] == 0xFF, "op 22: nonsense is refused")
+    r = kb.ask(0xDE, 22, 1, 0)
+    ok(r[1] == 0 and r[2] == 0, "op 22: turned off")
+    g, scan, _ = rate((W,), True)
+    ok(200 < g[W] < 240 and scan < 240, f"off: the key is read once a scan ({g[W]:.0f} us)")
+    again = Chain(kb.flash(), kb.bpr())
+    ok(again.ask(0xDE, 22, 0)[2] == 0, "and off after a power cycle")
+    kb.ask(0xDE, 22, 1, 1)
+    rate((W,), True)
+    kb.run_us(50_000)           # (the finger leaves first)
+    ok(presses(kb, W) and presses(kb, A) and kb.u8(S["sa_chain_fails"]) == 0, "keys work with it on again")
+    # The chain dies and comes back with live keys on
+    kb.press = {W: 0.8}
+    kb.run_us(20_000)
+    kb.fault = "dma"
+    t = kb.cyc
+    while kb.chain_on() and kb.cyc - t < 200_000 * US:
+        kb.one()
+    kb.fault = ""
+    kb.run_us(40_000)
+    kb.reads = {}
+    kb.run_us(20_000)
+    g = gaps(kb.reads[W])
+    kb.reads = None
+    ok(kb.chain_on() and sum(g) / len(g) < 90 and near(kb), "a chain that died with a live key starts again with it")
+    # The main loop away while a key is live
+    for _ in range(3):
+        kb.call("crc32_compute", 0x08010000, 60000, 0)
+    kb.run_us(3000)
+    ok(near(kb) and abs(filtered(kb, W) - expect(kb)[W]) <= 2, "the main loop away for some scans: the newest live reading counts")
 
 
 def check_behind():
@@ -771,20 +858,25 @@ def main():
                 kb.play = lambda k, t: (lambda ph: ph / 30 if ph < 30 else (60 - ph) / 30)(
                     (t / 1000 + 15 * (W, A, S_, D).index(k)) % 60) if k in (W, A, S_, D) else 0.0
             kb.run_us(20_000)
-            n, t, i0, passes, longest = kb.isrs, kb.cyc, kb.isr_cyc, 0, 0
+            n, t, i0, passes, longest = kb.r32(S["sa_frames"]), kb.cyc, kb.isr_cyc, 0, 0
+            i1, kb.reads = kb.isrs, {}
             while kb.cyc - t < 100_000 * US:
                 t1 = kb.cyc
                 kb.one()
                 passes += 1
                 longest = max(longest, kb.cyc - t1)
             us = (kb.cyc - t) / US
-            scans = (kb.isrs - n) / 8
+            scans = kb.r32(S["sa_frames"]) - n
             print(f"{tag}: {us / scans:.1f} us a scan, {1e6 * scans / us:,.0f} scans a second, "
-                  f"{NK * 1e6 * scans / us:,.0f} key readings a second; interrupt {(kb.isr_cyc - i0) / US / scans / 8:.2f} us "
+                  f"{NK * 1e6 * scans / us:,.0f} key readings a second; interrupt {(kb.isr_cyc - i0) / US / (kb.isrs - i1):.2f} us "
                   f"an address; main loop {us / passes:.1f} us a pass, longest {longest / US:.0f} us (CPI {RUN_CPI})")
+            for k in (W, A, S_, D) if moving else ():
+                g = gaps(kb.reads[k])
+                print(f"  key {k}: read every {sum(g) / len(g):.0f} us on average, half the time within "
+                      f"{sorted(g)[len(g) // 2]:.0f}, 95% {sorted(g)[len(g) * 95 // 100]:.0f}, longest {max(g):.0f}")
         return
     ok(HAS_CHAIN, "the build has the chain")
-    for name, fn in (("faults", check_faults), ("timing", check_timing), ("behind", check_behind),
+    for name, fn in (("faults", check_faults), ("timing", check_timing), ("live", check_live), ("behind", check_behind),
                      ("calibration", check_calibration), ("forget", check_forget), ("test", check_test)):
         if only is None or name in only:
             fn()

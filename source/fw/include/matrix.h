@@ -216,6 +216,11 @@ extern key_state_t key_matrix[NUM_KEYS];
 // need not look at every key (r7)
 extern uint32_t matrix_pressed[(NUM_KEYS + 31) / 32];
 #endif
+#if defined(MATRIX_LIVE)
+// The key is being worked on with a reading taken between the scans (round 8
+// "Live read" in matrix.c), not on its turn
+extern bool matrix_live_pass;
+#endif
 
 //--------------------------------------------------------------------+
 // Key Matrix API

@@ -67,7 +67,9 @@ typedef struct __attribute__((packed)) {
   // SCAN op 21): bits 0-5 microseconds, bits 6-7 ADC sample time; 0 = default
   uint8_t scan_settle;
   // Kept 0 for later versions
-  uint8_t reserved5[19];
+  uint8_t reserved5[18];
+  // Live read (round 8, SCAN op 22): 1 = off (0, the default, = on)
+  uint8_t live_off;
   // Two keyboard lanes (round 8, include/soul_lanes.h SOUL_LANES_*): 0 = off
   uint8_t two_lanes;
 } soul_settings_t;
@@ -181,6 +183,9 @@ void soul_stats_pass(void);
 void soul_stats_columns(uint32_t n);
 // A full scan of the matrix is done
 void soul_stats_frame(void);
+// A live reading of a key (round 8), this long after the one before (0 = the
+// first since its turn in the scan)
+void soul_stats_live(uint32_t gap_us);
 // A key changed state in this pass; `us` when its column was read
 void soul_stats_change(uint32_t us);
 // The keyboard report waiting for the endpoint carries a change

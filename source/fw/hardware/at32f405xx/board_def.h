@@ -45,6 +45,8 @@
 #if defined(SA_CHAIN)
 // r7: readings come in by themselves, so a main-loop pass is no new frame
 #define ANALOG_HAS_FRAME_COUNT 1
+// round 8: and moving keys can be read between its addresses
+#define ANALOG_HAS_LIVE 1
 #endif
 #endif
 

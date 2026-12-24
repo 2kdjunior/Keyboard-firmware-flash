@@ -113,8 +113,20 @@ export function fake210({ N, P, now, st, setRate }) {
             // changes counted. "idle": no key is pressed, so no times
             put(1, 4200, 4); put(5, 4200, 4); put(9, 80, 2); r[19] = 1; r[22] = 8; r[23] = 3;
             const n = mode === "fast" ? 14 : 0;
+            // "Always reading" (reading.mjs), with globalThis.__soulFakeLive =
+            // { on }: a pressed key every 47 us
+            const live = globalThis.__soulFakeLive;
+            if (live) { r[23] |= 4; put(28, n && live.on ? 47 : 0, 2); put(30, n && live.on ? 8600 : 0, 2); }
             put(11, n ? 62 : 0, 2); put(13, n ? 121 : 0, 2); put(15, 0, 2); put(17, n ? 48 : 0, 2); put(24, n ? 71 : 0, 2); put(26, n, 2);
           }
+          return true;
+        }
+        case 0xde: {
+          const live = globalThis.__soulFakeLive;
+          if (!live || out[1] !== 22) return null; // the finder's and the lights' ops: not this file's
+          if (out[2] > 1 || out[3] > 1) return false;
+          if (out[2]) live.on = !!out[3];
+          r[1] = 0; r[2] = live.on ? 1 : 0; r[3] = 1;
           return true;
         }
         case 0xd8: {

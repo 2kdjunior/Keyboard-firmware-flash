@@ -90,10 +90,16 @@ static struct {
   uint32_t passes, frames, columns;
   uint32_t wait_sum, wait_n, wait_max, missed;
   uint32_t s2r_sum, s2r_n, s2r_max;
+#if defined(MATRIX_LIVE)
+  uint32_t live_sum, live_gaps, live_n;
+#endif
 } st_now;
 // The last whole window, as STATS reports it
 static struct {
   uint32_t passes, frames;
+#if defined(MATRIX_LIVE)
+  uint16_t live_avg, live_n;
+#endif
   uint16_t columns10, wait_avg, wait_max, missed, s2r_avg, s2r_max, s2r_n;
 } st_out;
 // A key changed in this pass (when its column was read); the change the
@@ -129,12 +135,26 @@ void soul_stats_pass(void) {
   st_out.missed = (uint16_t)(st_now.missed > 0xFFFF ? 0xFFFF : st_now.missed);
   st_out.s2r_avg = st_avg(st_now.s2r_sum, st_now.s2r_n);
   st_out.s2r_max = (uint16_t)st_now.s2r_max;
+#if defined(MATRIX_LIVE)
+  st_out.live_avg = st_avg(st_now.live_sum, st_now.live_gaps);
+  st_out.live_n = (uint16_t)st_now.live_n; // (at most ~60,000)
+#endif
   st_out.s2r_n = (uint16_t)st_now.s2r_n; // (at most 8000 reports a second)
   memset(&st_now, 0, sizeof(st_now));
   st_now.start_ms = now;
 }
 
 void soul_stats_columns(uint32_t n) { st_now.columns += n; }
+
+#if defined(MATRIX_LIVE)
+void soul_stats_live(uint32_t gap_us) {
+  st_now.live_n++;
+  if (gap_us) {
+    st_now.live_sum += gap_us;
+    st_now.live_gaps++;
+  }
+}
+#endif
 
 void soul_stats_frame(void) { st_now.frames++; }
 
@@ -530,14 +550,22 @@ void soul_scan_key(uint32_t key, uint16_t adc, uint8_t raw, bool was_pressed,
                    bool intent, uint32_t now_us) {
   const bool pressed = key_matrix[key].is_pressed;
   const intent_state_t *st = &intent_state[key];
-  soul_shadow_note(&soul_shadow, key, raw,
-                   intent ? st->speed.last : SOUL_SPEED_UNKNOWN);
+#if defined(MATRIX_LIVE)
+  // (a key with no speed of its own: its travel from scan to scan, on its
+  // turn only)
+  if (intent || !matrix_live_pass)
+#endif
+    soul_shadow_note(&soul_shadow, key, raw,
+                     intent ? st->speed.last : SOUL_SPEED_UNKNOWN);
 #if defined(MATRIX_QUIET_KEYS)
   soul_scan_fast |=
       soul_shadow.v[key] >= SOUL_SHADOW_RATIO * SOUL_SHADOW_FLOOR;
 #endif
   if (SOUL_NOISE_MEASURED(key))
     soul_noise_feed_ex(&soul_noise[key], adc, raw, pressed, now_us,
+#if defined(MATRIX_LIVE)
+                       !matrix_live_pass &&
+#endif
                        ((key + soul_noise_phase) & (SOUL_NOISE_EVERY - 1)) == 0);
   if (soul_lp_keys[key].near) {
     // Lowest point mode: a stroke ended without firing though it may have
@@ -1805,6 +1833,13 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[23] |= 2;
     put16(&out[24], st_out.s2r_max);
     put16(&out[26], st_out.s2r_n);
+#if defined(MATRIX_LIVE)
+    // [28..29] live read: time between two readings of a moving or held key,
+    // average us (0 = no key was) [30..31] such readings (bit 2 of [23])
+    out[23] |= 4;
+    put16(&out[28], st_out.live_avg);
+    put16(&out[30], st_out.live_n);
+#endif
     return true;
   }
 #endif

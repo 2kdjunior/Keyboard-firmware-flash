@@ -66,8 +66,31 @@ typedef struct {
   uint16_t *to;    // where DMA puts the readings
   uint32_t n;
 } sa_chain_col_t;
+// Live read (round 8, "always reading"): keys that move or are held are read
+// again between the addresses of the scan. Up to this many addresses, this
+// many keys of each, every key converted SA_LIVE_READS times a visit (the
+// matrix gets the average: a key read this often gives the noise as many more
+// chances, research/round8-2026-12-24/R3)
+#define SA_LIVE_SLOTS 3
+#define SA_LIVE_KEYS 3
+#define SA_LIVE_READS 4
+#define SA_LIVE_RING 4
+typedef struct {
+  uint32_t cyc;  // when it was read
+  uint32_t keys; // a key a byte, their number in the top one
+  uint16_t v[SA_LIVE_KEYS * SA_LIVE_READS];
+} sa_live_t;
 typedef struct {
   sa_chain_col_t col[SA_CHAIN_COLS];
+  sa_chain_col_t live[SA_LIVE_SLOTS]; // (.to unused: they read into ring[])
+  uint32_t live_keys[SA_LIVE_SLOTS];  // as sa_live_t.keys
+  sa_live_t ring[SA_LIVE_RING];
+  volatile uint32_t live_head; // visits read; ring[live_head % ..] is next
+  volatile uint8_t live_n;     // addresses in live[], 0 = the plain scan
+  uint8_t live_every;          // one visit after this many scan addresses
+  uint8_t live_next, live_since;
+  bool live_now; // the address out now is a live one
+  uint8_t next;  // the scan's next address
   volatile uint32_t seq[SA_CHAIN_COLS]; // times read since the start
   volatile uint32_t cyc[SA_CHAIN_COLS]; // sa_hw_cycles() when last read
   volatile uint32_t *port;
@@ -75,12 +98,16 @@ typedef struct {
   uint32_t at;     // when the select lines last changed
   uint8_t cols;
   uint8_t sample;       // SA_PLAY_SAMPLE code
-  volatile uint8_t cur; // the address out now: its readings may be changing
+  // the address out now: its readings may be changing (0xFF = a live one)
+  volatile uint8_t cur;
 } sa_chain_t;
 // The port's set/clear register of a pin
 volatile uint32_t *sa_hw_chain_port(uint8_t pin);
 void sa_hw_chain_start(sa_chain_t *h);
 void sa_hw_chain_stop(void);
+// Between two of these the interrupt waits (a settle gets longer): the live
+// addresses may be changed
+void sa_hw_chain_hold(bool hold);
 bool sa_hw_chain_on(void);
 // Self-test: hold the chain, read single addresses with any settle, go on
 void sa_hw_chain_pause(void);

@@ -44,6 +44,9 @@
 // "16,000 Hz": a second keyboard on USB, off until it is asked for
 // (include/soul_lanes.h)
 #define SOUL_TWO_LANES 1
+// (round 8) Keys that move or are held are read between the addresses of the
+// scan, about every 50 us (src/matrix.c "Live read")
+#define MATRIX_LIVE 1
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 

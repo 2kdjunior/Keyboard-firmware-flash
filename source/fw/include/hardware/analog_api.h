@@ -136,6 +136,34 @@ void analog_task(void);
  */
 uint16_t analog_read(uint8_t key);
 
+#if defined(ANALOG_HAS_LIVE)
+/**
+ * @brief Live read (round 8): keys to read again and again between the
+ * columns, one visit after every `every` columns, or none (n = 0)
+ *
+ * Costs next to nothing when they are the ones it reads already. A key the
+ * driver has no room for is read with its column only, as ever.
+ */
+#define ANALOG_LIVE_KEYS 6
+void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every);
+
+// One live visit: when it was read (`board_cycle_count`) and the average
+// reading of each of its keys, 1/16 counts
+typedef struct {
+  uint32_t cycles;
+  uint8_t n, key[3];
+  uint16_t raw16[3];
+} analog_live_t;
+
+/**
+ * @brief The oldest live visit not taken yet (when more than a few wait, the
+ * newest)
+ *
+ * @return false = there is none
+ */
+bool analog_live_take(analog_live_t *out);
+#endif
+
 #if defined(ANALOG_HAS_REST_HINT)
 /**
  * @brief The key's rest reading as the board was set up (Soul AT32: what

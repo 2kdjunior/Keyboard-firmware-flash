@@ -1066,6 +1066,14 @@ static bool sa_chain_take(void) {
   return any;
 }
 
+// Live read: visits the matrix has taken
+static uint32_t sa_live_tail;
+// What the chain reads now (n = 0xFF: nothing sent since it started)
+static struct {
+  uint8_t key[ANALOG_LIVE_KEYS];
+  uint8_t n, every;
+} sa_live_set;
+
 SA_COLD __attribute__((noinline)) static bool sa_chain_start(const sa_scan_t *s) {
   sa_chain_ram_t *const r = &sa_ram.chain;
   if (!sa_chain_load(s)) {
@@ -1078,6 +1086,8 @@ SA_COLD __attribute__((noinline)) static bool sa_chain_start(const sa_scan_t *s)
   if (slow.settle_us < SA_MIN_SETTLE_US)
     slow.settle_us = SA_MIN_SETTLE_US;
   sa_walk(&slow, sa_order_site, sa_order_n, r->first, false);
+  sa_live_tail = 0;
+  sa_live_set.n = 0xFF;
   sa_hw_chain_start(&r->hw);
   const uint32_t from = timer_read();
   bool ok = false;
@@ -1101,6 +1111,118 @@ SA_COLD __attribute__((noinline)) static bool sa_chain_start(const sa_scan_t *s)
   }
   sa_chain_started = true;
   r->seen_at = timer_read();
+  return true;
+}
+
+//--------------------------------------------------------------------+
+// Live read (round 8): the matrix names the keys that move or are held, and
+// the chain reads them again between the addresses of its scan. Every address
+// still waits its whole settle; the other keys only come round less often.
+//--------------------------------------------------------------------+
+
+static bool sa_live_on(void) { return !soul_settings->live_off; }
+
+void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
+  sa_chain_t *const h = &sa_ram.chain.hw;
+  if (sa_state != 1 || !sa_chain_started)
+    return;
+  if (!sa_live_on())
+    n = 0;
+  if (n == sa_live_set.n && every == sa_live_set.every &&
+      !memcmp(keys, sa_live_set.key, n))
+    return;
+  memcpy(sa_live_set.key, keys, n);
+  sa_live_set.n = (uint8_t)n;
+  sa_live_set.every = (uint8_t)every;
+
+  // Keys on the same address share a visit
+  sa_chain_col_t slot[SA_LIVE_SLOTS];
+  uint32_t slot_keys[SA_LIVE_SLOTS], used = 0;
+  uint8_t at[SA_LIVE_SLOTS];
+  for (uint32_t k = 0; k < n; k++) {
+    uint32_t j = 0, c = 0, s = 0;
+    while (j < sa_order_n && sa_order_key[j] != keys[k])
+      j++;
+    if (j == sa_order_n)
+      continue;
+    while (sa_col_start[c + 1] <= j)
+      c++;
+    while (s < used && at[s] != c)
+      s++;
+    if (s == used) {
+      if (used == SA_LIVE_SLOTS)
+        continue;
+      used++;
+      at[s] = (uint8_t)c;
+      slot[s] = (sa_chain_col_t){.select = h->col[c].select};
+      slot_keys[s] = 0;
+    }
+    const uint32_t m = slot_keys[s] >> 24;
+    if (m == SA_LIVE_KEYS)
+      continue;
+    slot_keys[s] = (slot_keys[s] & 0xFFFFFFu) | (uint32_t)keys[k] << (8 * m) |
+                   (m + 1u) << 24;
+    const uint32_t ch =
+        sa_active->scan.input_ch[SA_SITE_INPUT(sa_order_site[j])];
+    for (uint32_t r = 0; r < SA_LIVE_READS; r++) {
+      const uint32_t p = slot[s].n++;
+      if (p < 6)
+        slot[s].osq3 |= ch << (5 * p);
+      else
+        slot[s].osq2 |= ch << (5 * (p - 6));
+    }
+  }
+  sa_hw_chain_hold(true);
+  memcpy(h->live, slot, sizeof(slot));
+  memcpy(h->live_keys, slot_keys, sizeof(slot_keys));
+  h->live_every = (uint8_t)every;
+  h->live_n = (uint8_t)used;
+  sa_hw_chain_hold(false);
+}
+
+bool analog_live_take(analog_live_t *out) {
+  const sa_chain_t *const h = &sa_ram.chain.hw;
+  if (sa_state != 1 || !sa_chain_started)
+    return false;
+  for (;;) {
+    const uint32_t head = h->live_head;
+    if (head == sa_live_tail)
+      return false;
+    // (Behind: only the newest is of use)
+    if (head - sa_live_tail > SA_LIVE_RING - 1u)
+      sa_live_tail = head - 1u;
+    const sa_live_t *const r = &h->ring[sa_live_tail % SA_LIVE_RING];
+    out->cycles = r->cyc;
+    out->n = (uint8_t)(r->keys >> 24);
+    for (uint32_t k = 0; k < out->n && k < SA_LIVE_KEYS; k++) {
+      uint32_t sum = 0;
+      for (uint32_t i = 0; i < SA_LIVE_READS; i++)
+        sum += r->v[k * SA_LIVE_READS + i];
+      const uint32_t v16 = sum * 16u / SA_LIVE_READS;
+      out->key[k] = (uint8_t)(r->keys >> (8 * k));
+      out->raw16[k] = (uint16_t)(sa_active->scan.flags & SA_FLAG_INVERT
+                                     ? SA_ADC_MAX * 16u - v16
+                                     : v16);
+    }
+    sa_live_tail++;
+    // (Written over meanwhile: the next one)
+    if (h->live_head - sa_live_tail < SA_LIVE_RING - 1u)
+      return true;
+  }
+}
+
+// SCAN op 22 (docs/PROTOCOL.md)
+SA_COLD static bool sa_live_command(const uint8_t *in, uint8_t *out) {
+  if (in[2] > 1 || in[3] > 1)
+    return false;
+  const uint8_t off = !in[3];
+  if (in[2] && off != soul_settings->live_off &&
+      !wear_leveling_write(SOUL_SETTINGS_OFFSET +
+                               offsetof(soul_settings_t, live_off),
+                           &off, 1))
+    out[1] = 4;
+  out[2] = sa_live_on();
+  out[3] = sa_chain_started;
   return true;
 }
 
@@ -1837,6 +1959,8 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
       return sl_command((uint8_t)(op - SL_SCAN_OP), in, out);
 #endif
 #if defined(SA_CHAIN)
+    if (op == 22)
+      return sa_live_command(in, out);
     if (op >= 20)
       return sa_settle_command(in, out);
 #endif

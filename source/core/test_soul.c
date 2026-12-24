@@ -1376,8 +1376,13 @@ static void test_intent_rt_like_libhmk(void) {
   sim_move(&s, 80, 600);
   sim_move(&s, 100, 600); // Rapid Trigger works deeper than the firm point
   CHECK(s.st.pressed, "not continuous: re-pressed under the firm point");
+  // (one unit under it, and a flicker back onto the point is no press: r8)
   sim_move(&s, 72, 600);
-  CHECK(!s.st.pressed && s.st.phase == INTENT_IDLE, "not continuous: reset at the firm point");
+  CHECK(!s.st.pressed && s.st.phase == INTENT_LIFTED, "not continuous: not reset yet right at the firm point");
+  sim_move(&s, 73, 600);
+  CHECK(!s.st.pressed, "not continuous: a flicker on the firm point on the way up is no press");
+  sim_move(&s, 71, 600);
+  CHECK(!s.st.pressed && s.st.phase == INTENT_IDLE, "not continuous: reset under the firm point");
   sim_move(&s, 60, 600);
   sim_move(&s, 72, 600);
   CHECK(!s.st.pressed, "not continuous: no Rapid Trigger above the firm point");

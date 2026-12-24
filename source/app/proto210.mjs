@@ -102,6 +102,10 @@ export function decodeStats(r) {
     // Key changes timed in this second (older firmware doesn't count them: 1
     // = some, 0 = none, every time is 0 then)
     changes: r[23] & 2 ? u16(r, 26) : u16(r, 13) || u16(r, 17) ? 1 : 0,
+    // "Always reading" (Soul AT32 1.17, reading.mjs): us between two readings of
+    // a key that moves or is held (0: none was), and such readings a second.
+    // null: this keyboard can't
+    liveUs: r[23] & 4 ? u16(r, 28) : null, livePerS: r[23] & 4 ? u16(r, 30) : 0,
   };
 }
 // Several seconds of STATS as one: scans averaged over all of them, the times
@@ -109,7 +113,7 @@ export function decodeStats(r) {
 export function mergeStats(list) {
   const avg = (l, f, w) => { const n = l.reduce((a, s) => a + w(s), 0); return n ? Math.round(l.reduce((a, s) => a + f(s) * w(s), 0) / n) : 0; };
   const most = (l, f) => Math.max(0, ...l.map(f));
-  const used = list.filter((s) => s.changes > 0), by = (s) => s.changes, last = list.at(-1);
+  const live = list.filter((s) => s.liveUs), used = list.filter((s) => s.changes > 0), by = (s) => s.changes, last = list.at(-1);
   return {
     ...last,
     scansPerS: avg(list.filter((s) => s.scansPerS), (s) => s.scansPerS, () => 1),
@@ -117,6 +121,7 @@ export function mergeStats(list) {
     hostWaitMaxUs: most(used, (s) => s.hostWaitMaxUs), missedPerS: most(used, (s) => s.missedPerS),
     scanToReportMaxUs: last.scanToReportMaxUs === null ? null : most(used, (s) => s.scanToReportMaxUs),
     changes: used.reduce((a, s) => a + s.changes, 0),
+    liveUs: last.liveUs === null ? null : avg(live, (s) => s.liveUs, (s) => s.livePerS), livePerS: most(live, (s) => s.livePerS),
   };
 }
 // The speed the owner asks about, from the keyboard's own counts: key readings
@@ -127,6 +132,8 @@ export function speedFacts(s, keys) {
   return {
     readings: s.scansPerS * keys, roundMs: s.scansPerS ? 1000 / s.scansPerS : null, hz: pollHz(s),
     toPcMs: s.changes && !s.oldAt32 ? (s.scanToReportUs + s.hostWaitUs) / 1000 : null,
+    // Times a second a key under the finger is read (null: none was pressed)
+    pressedHz: s.liveUs ? 1e6 / s.liveUs : null,
   };
 }
 // STATS, and on older Soul AT32 firmware (no r6 flag; it answers INFO 0xD8)
