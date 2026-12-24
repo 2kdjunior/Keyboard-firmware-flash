@@ -60,3 +60,12 @@ test-filter2: test_matrix_filter2.c ../fw/include/matrix_filter2.h
 	$(CC) $(CFLAGS) -o $(ACC_TMP)_test test_matrix_filter2.c -lm
 	$(ACC_TMP)_test
 .PHONY: test-filter2
+
+# "Look ahead" (round 8 R3): deciding on where a key will be when the PC is
+# told, and the key filter for a key read every 50 us. MODE=filter for the
+# filter alone. A few minutes; TRIALS=200 TAU=125 for a quick look.
+AHEAD_TMP ?= /tmp/soul_ahead
+bench-ahead: bench/ahead_bench.c bench/accuracy_bench.c soul_core.c soul_core.h ../fw/include/matrix_filter2.h $(ACC_TMP).d/accuracy_lut.h
+	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-misleading-indentation -DSOUL_SPEED_MIN_DT_US=200u -I$(ACC_TMP).d -o $(AHEAD_TMP) bench/ahead_bench.c soul_core.c -lm
+	$(AHEAD_TMP)
+.PHONY: bench-ahead
