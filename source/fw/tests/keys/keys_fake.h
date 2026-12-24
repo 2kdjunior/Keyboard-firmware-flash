@@ -26,3 +26,16 @@ extern bool fake_irq_stamp;
 // loop's tud_task, the callback once fake_usb_task runs
 void fake_host_take(void);
 void fake_usb_task(void);
+// USB as the PC has it: set up, asleep, the keyboard's protocol (0 = boot)
+extern bool fake_mounted, fake_suspended;
+extern uint8_t fake_protocol;
+#if defined(SOUL_TWO_LANES) && SOUL_TWO_LANES
+// The second keyboard's endpoint (include/soul_lanes.h), as the first's;
+// fake_l2_there: the PC set it up
+extern bool fake_l2_there;
+extern uint8_t fake_l2[64], fake_host_l2[64];
+extern uint16_t fake_l2_len;
+void fake_host_take2(void);
+// tud_disconnect / tud_connect calls
+extern int fake_disconnects, fake_connects;
+#endif

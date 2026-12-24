@@ -19,6 +19,7 @@
 #include "hid.h"
 #include "keycodes.h"
 #include "soul_events.h"
+#include "soul_lanes.h"
 #include "soul_usb.h"
 #include "usb_poll.h"
 
@@ -183,7 +184,11 @@ void soul_stats_kb_taken_irq(void) {
   }
 }
 
+#if SOUL_TWO_LANES
+void soul_stats_kb_handed(void) {
+#else
 void soul_stats_kb_loaded(void) {
+#endif
   if (st_pend) {
     st_pend = false;
     const uint32_t s2r = st_cap(soul_now_us() - st_pend_us);
@@ -192,6 +197,12 @@ void soul_stats_kb_loaded(void) {
     if (s2r > st_now.s2r_max)
       st_now.s2r_max = s2r;
   }
+#if SOUL_TWO_LANES
+}
+
+void soul_stats_kb_loaded(void) {
+  soul_stats_kb_handed();
+#endif
   st_loaded = true;
 }
 
@@ -738,13 +749,12 @@ static bool soul_shadow_defaults(void) {
 
 // Version 5 fields: learning on and untrimmed, full speed USB
 static bool soul_v5_defaults(void) {
-  // learn, reserved5a, usb_speed and reserved5 sit together: all 0
+  // learn, reserved5a, usb_speed, reserved5 and two_lanes sit together: all 0
   static const uint8_t zero[sizeof(soul_settings_t) -
                             offsetof(soul_settings_t, learn)];
-  _Static_assert(offsetof(soul_settings_t, reserved5) +
-                         sizeof(((soul_settings_t *)0)->reserved5) ==
+  _Static_assert(offsetof(soul_settings_t, two_lanes) + 1 ==
                      sizeof(soul_settings_t),
-                 "reserved5 is the last field");
+                 "two_lanes is the last field");
   return SOUL_WRITE(learn, zero, sizeof(zero));
 }
 
@@ -1479,6 +1489,8 @@ enum {
 // USB speed: full speed (1000 Hz) or the high-speed PHY (8000 Hz) on boards
 // that have one (2.10, include/soul_usb.h)
 #define SOUL_CMD_USB_SPEED 0xB7
+// (0xBA and 0xBB are free)
+#define SOUL_CMD_LANES 0xBC // (round 8, src/soul_lanes.c)
 #define NOISE_PER_PACKET 7
 
 #define UNFIRED_PER_PACKET 15
@@ -2287,6 +2299,10 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #if defined(BOARD_USB_HS_OPT)
   case SOUL_CMD_USB_SPEED:
     return board_usb_speed_command(in, out);
+#endif
+#if SOUL_TWO_LANES
+  case SOUL_CMD_LANES:
+    return soul_lanes_command(in, out);
 #endif
   default:
 #if defined(SOUL_AT32_UNIVERSAL)

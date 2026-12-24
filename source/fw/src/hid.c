@@ -23,6 +23,7 @@
 #if defined(SOUL_SETTINGS_OFFSET)
 #include "soul.h"
 #endif
+#include "soul_lanes.h"
 #include "tusb.h"
 #include "usb_descriptors.h"
 
@@ -204,6 +205,233 @@ void tud_hid_set_protocol_cb(uint8_t instance, uint8_t protocol) {
 }
 #endif
 
+#if SOUL_TWO_LANES
+//--------------------------------------------------------------------+
+// Two keyboard lanes (include/soul_lanes.h). The same bookkeeping as below,
+// for one or two keyboards: a word for the modifiers, then the key bitmap in
+// words. `kb_sent`, `kb_seen` and `kb_flips` are one table for the whole
+// keyboard; `lane2_own` says which keys go out on lane 2 now, and each lane's
+// report has its own keys only. With no second keyboard on USB, lane 1 has
+// every key and sends what the single keyboard below sends.
+//
+// Every key goes out on lane 1 until the PC has taken a report from lane 2
+// (all keys up, sent for that). From then on a key of `lane2_keys` moves to
+// lane 2 once it is up and the PC knows it. When the PC stops taking lane 2's
+// report, in boot protocol and while suspended, all of them move back at
+// once, wherever they were (hid_lane2_drop).
+//--------------------------------------------------------------------+
+#define KB_WORDS (1 + NUM_NKRO_BYTES / 4)
+_Static_assert(NUM_NKRO_BYTES % 4 == 0, "the key bitmap in words");
+
+// Lane 2's keys, a bit per HID keycode (modifiers first: lane 1 only). The
+// keys of a hand take turns along each row, with A and W on lane 1, S and D
+// on lane 2: only W + A and S + D share a lane (four keys that all go
+// together can't be split better over two). From keycode 40 on: the odd ones,
+// and Space.
+static const uint32_t lane2_keys[KB_WORDS] = {
+    0, 0xA1D5A5E0, 0xAAAABAAA, 0xAAAAAAAA, 0xAAAAAAAA, 0xAAAAAAAA};
+uint8_t hid_lane2_state, hid_lane2_drops;
+
+// What the PC was last handed: keys, and the BIOS's 6-key list
+static uint32_t kb_sent[KB_WORDS];
+static uint8_t kb_sent_list[6];
+// The keys at the last look, and those that changed at least once since
+// `kb_sent`
+static uint32_t kb_seen[KB_WORDS], kb_flips[KB_WORDS];
+static uint32_t lane2_own[KB_WORDS];
+// What lane 2's endpoint was last given, and what the PC last took from it
+static uint32_t lane2_sent[KB_WORDS], lane2_host[KB_WORDS];
+static uint32_t lane2_since; // when it was given that
+// Lane 1's report in the endpoint changes a modifier
+static bool lane1_modifiers;
+static uint8_t kb_pending; // reports waiting: bit 0 lane 1, bit 1 lane 2
+
+// (a handful of words each: built for size they cost about the same)
+#if defined(__arm__)
+#define LANE_SMALL __attribute__((noinline, optimize("Os")))
+#else
+#define LANE_SMALL
+#endif
+
+static void hid_kb_now(uint32_t *now) {
+  now[0] = kb_report.modifiers;
+  memcpy(&now[1], kb_report.bitmap, NUM_NKRO_BYTES);
+}
+
+static bool hid_kb_boot(void) {
+#if HID_BOOT_REPORT
+  return kb_boot_protocol &&
+         tud_hid_n_get_protocol(USB_ITF_KEYBOARD) == HID_PROTOCOL_BOOT;
+#else
+  return false;
+#endif
+}
+
+// Lane 2 may carry keys: a PC past its BIOS, awake, and that keeps taking it
+LANE_SMALL static bool hid_lane2_allowed(void) {
+  return !tud_suspended() && !hid_kb_boot() &&
+         hid_lane2_drops < SOUL_LANE2_DROPS;
+}
+
+static void hid_kb_pending(void) {
+  // The BIOS list names every key: with lane 2 in use nobody reads it
+  uint8_t p = hid_lane2_state != LANE2_USED &&
+              memcmp(kb_sent_list, kb_report.keycodes, sizeof(kb_sent_list));
+  for (uint32_t i = 0; i < KB_WORDS; i++) {
+    if (kb_flips[i] & ~lane2_own[i])
+      p |= 1;
+    if (kb_flips[i] & lane2_own[i])
+      p |= 2;
+  }
+  kb_pending = p;
+}
+
+/**
+ * @brief Lane 2 is not in use any more: its keys go out on lane 1
+ *
+ * A key the PC may have down from lane 2, or has yet to hear of, starts over
+ * there: pressed first (for the PC a repeat, if it had it down), then its
+ * state now. So a press is not lost and a key let go meanwhile does not
+ * stick, whether the PC takes lane 2's last report or not.
+ */
+LANE_SMALL static void hid_lane2_drop(void) {
+  hid_lane2_state = LANE2_PROBE;
+  for (uint32_t i = 0; i < KB_WORDS; i++) {
+    const uint32_t own = lane2_own[i];
+    kb_flips[i] |= own & (lane2_host[i] | kb_sent[i] | kb_seen[i]);
+    kb_sent[i] &= ~own;
+    lane2_own[i] = 0;
+  }
+  hid_kb_pending();
+}
+
+// Every main-loop pass and report: may lane 2 stay in use?
+LANE_SMALL static void hid_lane2_check(void) {
+  if (hid_lane2_state != LANE2_USED)
+    return;
+  if (!hid_lane2_allowed())
+    hid_lane2_drop();
+  else if (!tud_hid_n_ready(USB_HID_LANE2) &&
+           timer_elapsed(lane2_since) > SOUL_LANE2_LATE_MS &&
+           tud_hid_n_ready(USB_ITF_KEYBOARD)) {
+    hid_lane2_drops++;
+    hid_lane2_drop();
+  }
+}
+
+/**
+ * @brief The PC took lane 2's report
+ */
+LANE_SMALL static void hid_lane2_taken(void) {
+  uint32_t down = 0;
+  for (uint32_t i = 0; i < KB_WORDS; i++) {
+    down |= lane2_sent[i];
+    // Not in use: a key that went up there and that lane 1 has down now went
+    // up for the PC too. Lane 1 says it again.
+    if (hid_lane2_state == LANE2_PROBE)
+      kb_flips[i] |= lane2_host[i] & ~lane2_sent[i] & kb_sent[i];
+    lane2_host[i] = lane2_sent[i];
+  }
+  // It takes them, and all of lane 2's keys are up for the PC
+  if (!down && hid_lane2_state == LANE2_PROBE && hid_lane2_allowed())
+    hid_lane2_state = LANE2_USED;
+  hid_kb_pending();
+}
+
+/**
+ * @brief Take note of the keyboard report as it is now
+ */
+static void hid_kb_observe(void) {
+  uint32_t now[KB_WORDS];
+  hid_kb_now(now);
+  hid_lane2_check();
+  // Lane 2 gets its keys that are up, and that the PC knows are up (lane 1's
+  // last report is taken: a new press on lane 2 can't overtake an old release
+  // on lane 1)
+  if (hid_lane2_state == LANE2_USED && tud_hid_n_ready(USB_ITF_KEYBOARD))
+    for (uint32_t i = 0; i < KB_WORDS; i++)
+      lane2_own[i] |=
+          lane2_keys[i] & ~(kb_sent[i] | kb_flips[i] | kb_seen[i]);
+  // (a host that is not listening: what happens meanwhile is not played back
+  // later, only the state when it is back counts)
+  const bool deaf = !tud_mounted() || tud_suspended();
+  for (uint32_t i = 0; i < KB_WORDS; i++) {
+    kb_flips[i] =
+        deaf ? kb_sent[i] ^ now[i] : kb_flips[i] | (now[i] ^ kb_seen[i]);
+    kb_seen[i] = now[i];
+  }
+  hid_kb_pending();
+}
+
+/**
+ * @brief Hand a lane's next report to USB if its endpoint is free
+ *
+ * @param lane 0, or 1 for lane 2
+ */
+LANE_SMALL static void hid_send_lane(uint32_t lane) {
+  const uint8_t instance = lane ? USB_HID_LANE2 : USB_ITF_KEYBOARD;
+  const bool changed = kb_pending & (1u << lane);
+  // (the try-out sends the same report again: no key changes)
+  bool send = changed || soul_lanes_trying;
+  if (lane && hid_lane2_state == LANE2_PROBE) {
+    // All keys up: does the PC take it? And whatever it has down from lane 2
+    // is on lane 1 now.
+    send = hid_lane2_allowed();
+    for (uint32_t i = 0; i < KB_WORDS; i++)
+      send |= lane2_host[i] != 0;
+  }
+  if (!send || !tud_hid_n_ready(instance))
+    return;
+  // Shift and a letter pressed together: the PC gets Shift first
+  if (lane && (kb_flips[0] ||
+               (lane1_modifiers && !tud_hid_n_ready(USB_ITF_KEYBOARD))))
+    return;
+
+  uint32_t now[KB_WORDS], next[KB_WORDS];
+  hid_kb_now(now);
+  for (uint32_t i = 0; i < KB_WORDS; i++)
+    next[i] = (kb_sent[i] ^ kb_flips[i]) &
+              (lane ? lane2_own[i] : ~lane2_own[i]);
+  hid_nkro_kb_report_t report = {.modifiers = (uint8_t)next[0]};
+  memcpy(report.bitmap, &next[1], NUM_NKRO_BYTES);
+  uint16_t len = sizeof(report);
+  if (!lane) {
+    memcpy(report.keycodes, kb_report.keycodes, sizeof(report.keycodes));
+    // (the boot protocol's 8 bytes: see below)
+    if (hid_kb_boot())
+      len = HID_KB_BOOT_REPORT_LEN;
+    if (changed)
+      HID_STATS(soul_stats_kb_arm());
+  }
+  if (!tud_hid_n_report(instance, 0, &report, len))
+    return;
+  if (lane) {
+    memcpy(lane2_sent, next, sizeof(lane2_sent));
+    lane2_since = timer_read();
+    if (changed)
+      HID_STATS(soul_stats_kb_handed());
+  } else {
+    lane1_modifiers = next[0] != kb_sent[0];
+    memcpy(kb_sent_list, report.keycodes, sizeof(kb_sent_list));
+    if (changed)
+      HID_STATS(soul_stats_kb_loaded());
+  }
+  // What still differs from now goes in the lane's next report
+  for (uint32_t i = 0; i < KB_WORDS; i++) {
+    const uint32_t own = lane ? lane2_own[i] : ~lane2_own[i];
+    kb_sent[i] = (kb_sent[i] & ~own) | next[i];
+    kb_flips[i] = (kb_flips[i] & ~own) | ((next[i] ^ now[i]) & own);
+    kb_seen[i] = (kb_seen[i] & ~own) | (now[i] & own);
+  }
+  hid_kb_pending();
+}
+
+static void hid_send_keyboard_report(void) {
+  hid_send_lane(0);
+  if (hid_lane2_state != LANE2_NONE)
+    hid_send_lane(1);
+}
+#else
 // The report the host was last handed
 static hid_nkro_kb_report_t kb_sent;
 // Modifiers + bitmap at the last look, and the bits that changed at least
@@ -291,6 +519,7 @@ static void hid_send_keyboard_report(void) {
   }
   memcpy(kb_seen, now, sizeof(now));
 }
+#endif // SOUL_TWO_LANES
 #endif
 
 /**
@@ -555,7 +784,9 @@ void hid_send_reports(void) {
 }
 
 bool hid_report_waiting(void) {
-#if !defined(HID_DISABLED)
+#if !defined(HID_DISABLED) && SOUL_TWO_LANES
+  return kb_pending || soul_lanes_trying;
+#elif !defined(HID_DISABLED)
   return kb_pending;
 #else
   return false;
@@ -566,7 +797,13 @@ void hid_task(void) {
 #if !defined(HID_DISABLED)
   // Backstop for the completion callback (a report that waited out a
   // suspend or a reset of the bus)
+#if SOUL_TWO_LANES
+  soul_lanes_task();
+  hid_lane2_check();
+  if (kb_pending || soul_lanes_trying || hid_lane2_state == LANE2_PROBE)
+#else
   if (kb_pending)
+#endif
     hid_send_keyboard_report();
   if (hid_pending && tud_hid_n_ready(USB_ITF_HID)) {
     hid_pending = false;
@@ -607,6 +844,15 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
  * sent again until it was pressed again)
  */
 void tud_mount_cb(void) {
+#if SOUL_TWO_LANES
+  memset(kb_sent_list, 0, sizeof(kb_sent_list));
+  memset(lane2_own, 0, sizeof(lane2_own));
+  memset(lane2_sent, 0, sizeof(lane2_sent));
+  memset(lane2_host, 0, sizeof(lane2_host));
+  // The PC set up the second keyboard too: its endpoint is there
+  hid_lane2_state = tud_hid_n_ready(USB_HID_LANE2) ? LANE2_PROBE : LANE2_NONE;
+  hid_lane2_drops = 0;
+#endif
   memset(&kb_sent, 0, sizeof(kb_sent));
   memset(kb_seen, 0, sizeof(kb_seen));
   memset(kb_flips, 0, sizeof(kb_flips));
@@ -622,6 +868,11 @@ void tud_hid_report_complete_cb(uint8_t instance, const uint8_t *report,
     HID_STATS(soul_stats_kb_taken());
     // The host has the last report: the next one goes at once
     hid_send_keyboard_report();
+#if SOUL_TWO_LANES
+  } else if (instance == USB_HID_LANE2) {
+    hid_lane2_taken();
+    hid_send_keyboard_report();
+#endif
   } else if (instance == USB_ITF_HID) {
     // Start from the next report ID, or from the first when one changed
     // while the endpoint was busy
