@@ -4,7 +4,7 @@
 import { CMD, FLAG, SOCD, AK } from "./protocol.mjs";
 import { BOARD } from "./board.js";
 import { parseBlock } from "./boardpatch.mjs";
-import { rateFromOptions } from "./polling.mjs";
+import { RATES, optionsWithRate, rateFromOptions } from "./polling.mjs";
 import { fake210 } from "./fake210.mjs";
 
 // opts.block: a filled-in Soul V1 board block -> a pretend keyboard running
@@ -83,7 +83,8 @@ export function fakeKeyboard(opts = {}) {
   const now = () => Date.now() - st.t0;
   // 2.10 tools (fake210.mjs): event log, traces, Tournament per profile, USB
   // link; opts.fw "2.09" -> without them
-  const fx = v209 && opts.fw !== "2.09" ? fake210({ N, P, now, st }) : null;
+  const setRate = (slower) => { st.options = optionsWithRate(st.options, RATES[slower]); opts.onOptions?.(st.options); };
+  const fx = v209 && opts.fw !== "2.09" ? fake210({ N, P, now, st, setRate }) : null;
   // SOCD pairs are Null Binds on the base layer (behaviour <-> SOCD mode as
   // soul.c socd_to_behavior / socd_from_behavior)
   const NB_OF = { 1: 0, 2: 4, 3: 1, 4: 2, 5: 3 }, MODE_OF = [SOCD.LAST, SOCD.FIRST, SOCD.SECOND, SOCD.NEUTRAL, SOCD.DEEPER];

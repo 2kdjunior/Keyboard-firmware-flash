@@ -18,7 +18,7 @@ const PLAY = [
   [17, WHY.CLEAN, true, 190, 12], [18, WHY.HELD_BACK, false, 18, 0], [31, WHY.CLEAN, true, 170, 13],
 ];
 
-export function fake210({ N, P, now, st }) {
+export function fake210({ N, P, now, st, setRate }) {
   const SIZE = 256;
   const ring = [];        // events, oldest first (at most SIZE)
   let head = 0, tail = 0, made = 0, t0 = null;
@@ -123,6 +123,28 @@ export function fake210({ N, P, now, st }) {
           // pretend Soul AT32 answers it itself, a MAD68 refuses it)
           if (!/^at32/.test(globalThis.__soulFakeUsb || "")) return null;
           r[40] = 2; r[41] = globalThis.__soulFakeUsb === "at32" ? 4 : 8;
+          return true;
+        }
+        case 0xbc: {
+          // The two halves of 16,000 Hz (lanes.mjs), only with
+          // globalThis.__soulFakeLanes = { setting, pc }: pc "together" (both
+          // reports come right after each other), "apart", "one" (the PC never
+          // takes the second), "refuses" (it does not set the keyboard up)
+          const l = globalThis.__soulFakeLanes;
+          if (!l || out[1] > 2 || (out[1] === 1 && (out[2] > 1 || out[3] > 3 || (out[2] && out[3])))) return false;
+          if (out[1] === 1) {
+            l.setting = out[2] && l.pc === "refuses" ? 2 : out[2]; l.tryAt = 0;
+            setRate?.(out[3]);
+          }
+          if (out[1] === 2) l.tryAt = Date.now();
+          const two = l.setting === 1, used = two && l.pc !== "one";
+          r[1] = l.setting; r[2] = used ? 2 : two ? 1 : 0; r[3] = 0; r[5] = 216;
+          r[4] = !l.tryAt ? 0 : Date.now() - l.tryAt < 2000 ? 1 : 2;
+          if (r[4] === 2) {
+            const gap = l.pc === "apart" ? 13500 : 324, k = used ? 15990 : 0;
+            [2000, 15992, k, 0, k && gap - 100, k && gap + 700, gap * k, k, 800, 1500, 864 * 15992, 15992]
+              .forEach((v, i) => { for (let b = 0; b < 4; b++) r[8 + i * 4 + b] = (v >>> (8 * b)) & 255; });
+          }
           return true;
         }
         case 0xb4: {
