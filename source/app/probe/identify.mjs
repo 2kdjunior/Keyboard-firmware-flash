@@ -7,10 +7,10 @@
 // driver is chosen; when they disagree (a clone with copied IDs, or a wrong
 // guess) the chip is identify-only.
 import { NoAnswer } from "./adi.mjs";
-import { MAP, ST_DEV, ARTERY_OTHER, ROM_NAMES, SOUL_TARGETS, decodeCpuid, decodeDpidr, jep106Name, isStIdcode, isArteryIdcode, stf4Sectors, arterySectors, hex8, hex } from "./chips.mjs";
+import { MAP, ST_DEV, ARTERY_OTHER, ROM_NAMES, SOUL_TARGETS, decodeCpuid, decodeDpidr, jep106Name, isStIdcode, isArteryIdcode, stf4Sectors, arterySectors, decodeNations, GD32F3_DEV, anyChip, hex8, hex } from "./chips.mjs";
 
 const ROMTEXT_MAX = 0x7800;
-const FAMILY_NAME = { st: "ST-type", stf4: "ST F4-type", stf1: "ST F1-type", artery: "Artery" };
+const FAMILY_NAME = { st: "ST-type", stf4: "ST F4-type", stf1: "ST F1-type", artery: "Artery", gd32f3: "GD32F303", n32g43: "Nations N32G43x", n32h48: "Nations N32H48x" };
 
 // The chip's ROM bootloader names its maker in its USB strings
 export function romVendor(bytes) {
@@ -71,7 +71,13 @@ export async function identify(adi, { probe = null, log = () => {} } = {}) {
   // family votes
   const vote = (signal, family, says) => card.signals.push({ signal, family, says });
   const id = card.idcode;
-  if (id != null && isStIdcode(id)) {
+  const m4 = card.core?.part === 0xc24;
+  const nations = id != null && m4 ? decodeNations(id) : null;
+  if (nations) vote("DBG IDCODE", "n32g43", `${hex8(id)}: Nations format (${nations.part}, ${nations.kb} KB)`);
+  else if (id != null && m4 && isStIdcode(id) && GD32F3_DEV[id & 0xfff]) {
+    card.devId = id & 0xfff;
+    vote("IDCODE and core", "gd32f3", `${hex8(id)}: ST's STM32F103 number, but on a ${card.core.name}: ${GD32F3_DEV[card.devId]}`);
+  } else if (id != null && isStIdcode(id)) {
     card.devId = id & 0xfff; card.rev = id >>> 16;
     const d = ST_DEV[card.devId];
     vote("DBGMCU IDCODE", d ? d.map : "st", `${hex8(id)}: ST format, DEV_ID ${hex(card.devId)}${d ? ` (${d.part})` : ""}`);
@@ -85,10 +91,26 @@ export async function identify(adi, { probe = null, log = () => {} } = {}) {
   else if (ctrl != null && MAP.artery.ctrlLocked(ctrl)) vote("flash controller", "artery", `0x40023C10 = ${hex8(ctrl)} (Artery-type FLASH_CTRL, locked)`);
   else if (ctrl != null) card.notes.push(`0x40023C10 = ${hex8(ctrl)} (flash controller unlocked or not this map: no vote)`);
 
+  // The flash controller at 0x40022000 (F1-type or N32H48x), locked as after a reset
+  const f1 = await adi.tryRead32(0x40022010), nh = await adi.tryRead32(0x40022004);
+  if (m4 && f1 === 0x80 && ctrl == null) {
+    const fam = nations ? "n32g43" : card.devId && GD32F3_DEV[card.devId] ? "gd32f3" : null;
+    if (fam) vote("flash controller", fam, `0x40022010 = ${hex8(f1)} (F1-type, locked)`);
+    else card.notes.push(`0x40022010 = ${hex8(f1)}: an F1-type flash controller of a chip this program does not know.`);
+  } else if (m4 && nh === 1 && ctrl == null && !nations) {
+    const uid = await adi.tryRead32(MAP.n32h48.uidAddr), last = await adi.tryRead32(0x0807fffc), past = await adi.tryRead32(0x08080000);
+    vote("flash controller", "n32h48", `0x40022004 = ${hex8(nh)} (Nations N32H48x type, locked)`);
+    if (uid != null && uid !== 0 && uid !== 0xffffffff && past == null) {
+      if (last != null) vote("memory map", "n32h48", "unique ID at 0x1FFFC740 and exactly 512 KB of flash");
+      else if ((await adi.tryRead32(0x08000000)) == null) vote("memory map", "n32h48", "unique ID at 0x1FFFC740; the flash cannot be read");   // locked: refused below
+    }
+  }
+
   if (card.rom?.st) vote("ROM table", "st", `designer ${card.rom.designer}, part ${hex(card.rom.part)}`);
   else if (card.rom) card.notes.push(`ROM table: designer ${card.rom.designer}, part ${hex(card.rom.part)} (no vote)`);
 
-  const sys = await readRom(adi, MAP.stf4.sysMem, log);
+  const known = card.signals.some((s) => ["gd32f3", "n32g43", "n32h48"].includes(s.family));
+  const sys = known ? new Uint8Array(0) : await readRom(adi, MAP.stf4.sysMem, log);
   const rv = romVendor(sys);
   card.romVendor = rv ? rv.vendor : null;
   if (rv) vote("ROM bootloader text", rv.map, `names ${rv.vendor}`);
@@ -97,7 +119,7 @@ export async function identify(adi, { probe = null, log = () => {} } = {}) {
   // agreement: "st" is any ST-style map
   const fams = card.signals.map((s) => s.family);
   const concrete = [...new Set(fams.filter((f) => f !== "st"))];
-  const stLike = (f) => f === "st" || f === "stf4" || f === "stf1";
+  const stLike = (f) => f === "st" || f === "gd32f3" || f === "stf4" || f === "stf1";
   const clash = concrete.length > 1 || (fams.includes("st") && concrete.includes("artery"));
   if (clash) {
     card.conflict = `The ID signals disagree: ${card.signals.map((s) => `${s.signal} says ${FAMILY_NAME[s.family] || s.family}`).join(", ")}. This may be a clone with copied ID numbers. This program only reads it.`;
@@ -108,8 +130,10 @@ export async function identify(adi, { probe = null, log = () => {} } = {}) {
   // vendor and part
   const m = card.family && MAP[card.family];
   if (m) {
-    const kb = await adi.tryRead32(m.sizeAddr & ~3);
-    card.flashKB = kb == null ? null : ((m.sizeAddr & 2) ? kb >>> 16 : kb) & 0xffff;
+    if (m.sizeAddr) {
+      const kb = await adi.tryRead32(m.sizeAddr & ~3);
+      card.flashKB = kb == null ? null : ((m.sizeAddr & 2) ? kb >>> 16 : kb) & 0xffff;
+    } else card.flashKB = m.kb || nations?.kb || null;
     const u = [];
     for (let i = 0; i < 3; i++) u.push(await adi.tryRead32(m.uidAddr + 4 * i));
     card.uid = u.every((x) => x != null) ? uidHex(u) : null;
@@ -126,6 +150,12 @@ export async function identify(adi, { probe = null, log = () => {} } = {}) {
     card.vendor = "Artery";
     card.part = o ? o.part : (card.flashKB === 128 || card.flashKB === 256) ? "Artery AT32F402/F405 (by elimination: an Artery F4-class chip with this flash size that is not in OpenOCD's list of other Artery parts)" : "Artery AT32 (part not known)";
     if (o) { card.otherArtery = true; if (card.flashKB != null && o.kb !== card.flashKB) card.conflict ||= `The flash size register says ${card.flashKB} KB, the part ID says ${o.part} with ${o.kb} KB.`; }
+  } else if (card.family === "gd32f3") {
+    card.vendor = "GigaDevice"; card.part = `GigaDevice ${GD32F3_DEV[card.devId] || "GD32F303"}`;
+  } else if (card.family === "n32g43") {
+    card.vendor = "Nations"; card.part = nations?.part || "Nations N32G43x";
+  } else if (card.family === "n32h48") {
+    card.vendor = "Nations"; card.part = "Nations N32H48x";
   } else if (card.family) {
     card.vendor = card.romVendor || (card.rom?.st ? "STMicroelectronics" : "unknown");
     card.part = ST_DEV[card.devId]?.part || "unknown";
@@ -153,11 +183,19 @@ export async function identify(adi, { probe = null, log = () => {} } = {}) {
       if (slib != null && (slib & 8) && card.protection.level === "open") card.protection = { level: "locked", usd, text: "Part of the flash is a sealed library (sLib): it can run but not be read, so a full copy is impossible." };
     }
   }
+  else if (m?.obAddr) {
+    // Option byte register: bit 1 read protection, Nations also bit 31 for good
+    const ob = await adi.tryRead32(m.obAddr);
+    if (ob != null) card.protection = card.family === "n32g43" && ob >>> 31 ? { level: "permanent", ob, text: "Read protection level 2: permanently locked." }
+      : ob & 2 ? { level: "locked", ob, text: "Read protection on: the flash cannot be read. Opening it erases the whole chip." }
+      : { level: "open", ob, text: "Read protection off." };
+  } else if (card.family === "n32h48") card.protection = { level: "open", text: "No lock seen: the flash can be read." };
   const first = card.family && card.protection.level !== "permanent" ? await adi.tryRead32(0x08000000) : null;
   card.readable = first != null && first !== 0 && card.protection.level !== "locked";
   if (card.protection.level === "open" && !card.readable) card.protection = { ...card.protection, level: "locked", text: card.protection.text + " But reading the flash fails, so it is treated as locked." };
   card.permanent = card.protection.level === "permanent";
-  card.sectors = card.family === "stf4" && card.flashKB ? stf4Sectors(card.flashKB) : card.family === "artery" && card.flashKB && !card.otherArtery ? arterySectors(card.flashKB) : [];
+  card.sectors = card.family === "stf4" && card.flashKB ? stf4Sectors(card.flashKB) : card.family === "artery" && card.flashKB && !card.otherArtery ? arterySectors(card.flashKB) : card.family === "gd32f3" && card.flashKB ? arterySectors(Math.min(card.flashKB, 512)) : card.family === "n32g43" && card.flashKB ? arterySectors(card.flashKB) : card.family === "n32h48" ? arterySectors(512, 8) : [];
+  card.writableKB = Math.min(card.flashKB || 0, card.family === "gd32f3" ? 512 : 1024);
   card.confidence = card.conflict ? "conflict" : agreeing >= 2 ? "high" : agreeing === 1 ? "low" : "none";
 
   // what can be done
@@ -169,9 +207,12 @@ export async function identify(adi, { probe = null, log = () => {} } = {}) {
   else {
     card.soul = card.family === t.v1.family && card.devId === t.v1.devId && card.flashKB === t.v1.kb && t.v1.vendors.includes(card.vendor) ? "v1"
       : card.family === t.at32.family && !card.otherArtery && card.flashKB >= t.at32.kbMin ? "at32" : null;
+    card.any = anyChip(card);   // app/anyfw.mjs has an image for any keyboard with this chip
     card.verdict = card.soul ? "soul" : "backup";
     card.verdictText = card.soul ? `Soul can go on this chip (${t[card.soul].name}) once the whole chip is saved.`
+      : card.any ? "The whole chip can be saved and put back. Soul for any keyboard fits this chip, but it was not tried on a real one yet."
       : "The whole chip can be saved and put back, but Soul does not run on this chip yet (it needs a port). The saved copy and the report help add it.";
+    if (card.family === "gd32f3" && card.flashKB > 512) card.notes.push("Only the first 512 KB can be written back (the second half has its own registers).");
     if (card.family === "stf4" && card.flashKB > 1024) card.notes.push("Only the first 1 MB can be written back (the sector numbers above 1 MB differ between makers).");
   }
   return card;
