@@ -464,5 +464,9 @@ export function matchRyPackage(pkg, devId, { sha256 = null, published = null } =
   if (named.length === 1 && named[0] !== devId) throw new Error(`This update file is for model ${named[0]}, not this keyboard (model ${devId}). Nothing was saved.`);
   if (named.length === 1) return pkg.toolIds.includes(devId) ? "the package's settings file" : "the package's name";
   if (published && sha256 === published) return "the published checksum";
-  throw new Error(`This file does not say which keyboard model it is for, so it can't be matched to this keyboard (model ${devId}). Choose the package exactly as the maker sent it: its name has ID_ and the model number. Nothing was saved.`);
+  // A copy another owner made with "Save the whole chip" has no name in it:
+  // the page may ask the person where it came from (err.noName)
+  const err = new Error(`This file does not say which keyboard model it is for, so it can't be matched to this keyboard (model ${devId}). Choose the package exactly as the maker sent it: its name has ID_ and the model number. Nothing was saved.`);
+  err.noName = true;
+  throw err;
 }

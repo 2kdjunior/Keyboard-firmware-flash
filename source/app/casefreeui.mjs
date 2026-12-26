@@ -8,8 +8,8 @@
 // back is the same updater with that saved file.
 //
 // RongYuan: the stock copy comes from RongYuan's server, or from the
-// maker's own update file (ry_upgrade .zip / .exe / x1), read as bytes and
-// matched to the keyboard's model number (app/rypackage.mjs); nothing in it
+// maker's own update file (ry_upgrade .zip / .exe / x1) or a copy another owner
+// made of the same model, read as bytes and matched to the keyboard's model number (app/rypackage.mjs); nothing in it
 // is run. Everything is decided by that model number (GET_INFOR), never by
 // the USB product ID, and nothing is sent to a board that is not an Artery
 // AT32 one (app/ry_platforms.mjs).
@@ -27,8 +27,8 @@
 import { writeImage, hidExchange, updaterReply, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW, V2 } from "./flasher.mjs";
 import {
   VENDOR, ML2_BOOT, ML2_BOOT_PIDS, checkSoulVendorImage, parseStockV2, stockMarks, NOT_AT32,
-  ml2StartVerdict, RY_VID, RY_BOOT_PID, RY_NORMAL_USAGE, RY_BOOT_USAGE, ryGetInfor, ryIspPrepare, ryEnterUpdater,
-  ryParseInfor, rySlice, ryUnpack, ryWrite, ryVerdict, sha256hex,
+  ml2StartVerdict, RY_VID, RY_OWN_VIDS, RY_BOOT_PID, RY_NORMAL_USAGE, RY_BOOT_USAGE, ryGetInfor, ryIspPrepare, ryEnterUpdater,
+  ryParseInfor, ryBootIdIn, rySlice, ryUnpack, ryWrite, ryVerdict, sha256hex,
 } from "./casefree.mjs";
 import { readRyPackage, matchRyPackage, MAX_FILE } from "./rypackage.mjs";
 import { ryModel } from "./ry_models.mjs";
@@ -359,13 +359,17 @@ export function createCaseFreeUI(ctx) {
     const s = saved(VENDOR.rongyuan, devId);
     return s && (ryModel(devId)?.cloud || s.matchedBy) ? s : null;
   }
+  // The update mode a RongYuan keyboard comes back in: what its stock copy
+  // says, else the one every 3151 board uses
+  const bootOf = (stock) => stock?.boot || { vid: RY_VID, pid: RY_BOOT_PID };
+  const isBoot = (d, b) => d.vendorId === b.vid && d.productId === b.pid;
   const ryLabel = (v) => `${v.model.brand} ${v.model.name}`;
 
   async function ryGetStock(k, devId) {
     const v = ryVerdict(devId, { vid: k.vendorId });
     // A model the published list has no copy for is still asked: the list
     // is a snapshot, and the server keys its files by this model number
-    const unlisted = !v.casefree && v.importable && !v.model.cloud;
+    const unlisted = v.importable && !v.model.cloud;
     if (!v.casefree && !unlisted) throw new Error(v.why);
     status(`Asking RongYuan's server for the ${v.model.brand} ${v.model.name} stock firmware…`);
     let got;
@@ -376,12 +380,22 @@ export function createCaseFreeUI(ctx) {
     const unpacked = await ryUnpack(got.bytes);
     const slice = rySlice(unpacked);
     const sha = await sha256hex(unpacked);
-    const where = await keep(VENDOR.rongyuan, devId, slice, { version: got.version, from: "RongYuan's server", listed: sha === v.model.sha256, devId, ...(unlisted ? { matchedBy: `RongYuan's server, asked by model number ${devId}` } : {}) });
+    const boot = ryBootIdIn(unpacked);
+    needBoot(k, v, boot);
+    const where = await keep(VENDOR.rongyuan, devId, boot && k.vendorId !== RY_VID ? unpacked : slice, { version: got.version, boot, from: "RongYuan's server", listed: sha === v.model.sha256, devId, ...(unlisted ? { matchedBy: `RongYuan's server, asked by model number ${devId}` } : {}) });
     status(`Saved the stock firmware ${got.version} for the ${v.model.brand} ${v.model.name}${where ? ` (${where})` : ""}. ` +
       (sha === v.model.sha256 ? "It matches the published checksum. " : "It is newer than the published list (RongYuan's server sends its latest). ") + "Now press Install Soul AT32.", "ok");
   }
-  // "I have the maker's update file": the maker's ry_upgrade package (zip,
-  // exe or x1), RongYuan's own download, or a saved stock copy. Read as
+  // A keyboard on a USB ID of its own: the copy must say how the keyboard
+  // shows up in update mode (its updater's own USB ID)
+  function needBoot(k, v, boot) {
+    if (k.vendorId === RY_VID) return;
+    if (!boot) throw new Error(`This copy has only the keyboard's program in it. The ${ryLabel(v)} needs a whole one (the maker's update file, or "Save the whole chip" from another ${ryLabel(v)}), because it also says how the keyboard shows up in update mode. Nothing was saved.`);
+    if (!ryVerdict(v.model.devId, { vid: k.vendorId, stock: { boot } }).casefree) throw new Error(`This copy is for a keyboard with a different USB ID (its update mode is ${hex4(boot.vid)}:${hex4(boot.pid)}). Nothing was saved.`);
+  }
+  // "I have a stock file": the maker's ry_upgrade package (zip,
+  // exe or x1), RongYuan's own download, or a stock copy from this program,
+  // also one another owner made of the same model. Read as
   // bytes, checked, and matched to this keyboard's model number. Then it is
   // the stock copy: the way back, and the key to the case-free install.
   async function ryImport(k, devId) {
@@ -393,19 +407,30 @@ export function createCaseFreeUI(ctx) {
     await ctx.sleepMs(30);
     const pkg = await readRyPackage(f.bytes, f.name);
     const sha = await sha256hex(pkg.image);
-    const how = matchRyPackage(pkg, devId, { sha256: sha, published: v.model.sha256 });
-    const where = await keep(VENDOR.rongyuan, devId, pkg.slice, { version: pkg.version || "", from: "the maker's update file", file: f.name, devId, matchedBy: how, imageSha: sha });
+    let how;
+    try { how = matchRyPackage(pkg, devId, { sha256: sha, published: v.model.sha256 }); } catch (e) {
+      // A whole-chip copy names no model. The chip, the layout and the size are
+      // checked; which keyboard it came from only its owner can say.
+      if (!e.noName || !pkg.whole) throw e;
+      if (!confirm(`This is a good whole copy of a RongYuan keyboard on the right chip, but it does not say which model it came from.\n\nPress OK only if you know it came from a ${ryLabel(v)} (model ${devId}), still on its own firmware. A copy from another model would leave some keys not working when you put it back.`)) return status("Nothing was saved.");
+      how = "what you said about it";
+    }
+    const boot = ryBootIdIn(pkg.image);
+    needBoot(k, v, boot);
+    const where = await keep(VENDOR.rongyuan, devId, boot && k.vendorId !== RY_VID ? pkg.image : pkg.slice, { version: pkg.version || "", boot, from: "the maker's update file", file: f.name, devId, matchedBy: how, imageSha: sha });
     status(`Found the stock firmware${pkg.version ? " " + pkg.version : ""} for the ${ryLabel(v)} in ${f.name}. It is for this model (going by ${how}), and it is saved${where ? ` (${where})` : ""}. Nothing in the file was run. Now press Install Soul AT32.`, "ok");
   }
 
-  async function ryOpenUpdater(title) {
+  async function ryOpenUpdater(title, boot = bootOf(null)) {
     ctx.flashShow(true, title, 0, "Waiting for RongYuan's updater");
-    const match = (d) => d.vendorId === RY_VID && d.productId === RY_BOOT_PID && ctx.hasPage(d, RY_BOOT_USAGE.usagePage);
+    // exactly the update mode the stock copy names, nothing that only looks like it
+    const match = (d) => isBoot(d, boot) && ctx.hasPage(d, RY_BOOT_USAGE.usagePage);
     let up = await ctx.waitFor(match, 20000);
     if (!up && !desktop) {
-      try { [up] = await navigator.hid.requestDevice({ filters: [{ vendorId: RY_VID, productId: RY_BOOT_PID }] }); } catch { up = null; }
+      try { [up] = await navigator.hid.requestDevice({ filters: [{ vendorId: boot.vid, productId: boot.pid }] }); } catch { up = null; }
     }
     if (!up) throw new Error("The keyboard did not come back in RongYuan's update mode. Unplug it and plug it back in: it stays in update mode until a firmware is installed.");
+    if (!match(up)) throw new Error("That is not the keyboard in its update mode. Nothing was written.");
     if (!up.opened) await up.open();
     return up;
   }
@@ -423,7 +448,7 @@ export function createCaseFreeUI(ctx) {
       // The owner's own choice, for a model with no stock copy anywhere:
       // Soul goes on through RongYuan's updater (never written), with no way
       // back to the stock firmware
-      if (v.refuse || !v.importable || stock) throw new Error(v.why || "This keyboard has a saved stock copy: use Install Soul AT32 instead.");
+      if (v.refuse || !v.oneWay || stock) throw new Error(v.why || "This keyboard has a saved stock copy: use Install Soul AT32 instead.");
       if (!confirm(`Install Soul AT32 ${soul.version} on the ${ryLabel(v)} with NO WAY BACK to its stock firmware?\n\n` +
         `RongYuan's update mode wipes the keyboard's own firmware first, and no copy of it can be read out or downloaded for this model. Once Soul is on:\n` +
         `- the stock firmware is gone, and with it wireless, the lights and the maker's app;\n` +
@@ -435,12 +460,15 @@ export function createCaseFreeUI(ctx) {
       if (!v.casefree) throw new Error(v.why);
       if (!stock) throw new Error("Save this keyboard's stock firmware first: it is the way back.");
       rySlice(stock.bytes);
+      if (!v.boot) throw new Error("The saved stock copy does not say how this keyboard shows up in update mode. Get the stock firmware again. Nothing was sent.");
       if (!confirm(`Install Soul AT32 ${soul.version} on the ${ryLabel(v)}, without opening the case?\n\n` +
         `It goes on through RongYuan's own updater, which stays on the keyboard. The stock firmware you saved (${stock.version || stock.name}) goes back the same way, with one button.\n\n` +
         `Entering update mode resets the keyboard's own settings and keymap (its key calibration stays). With Soul AT32 the keyboard works by cable only and the lights stay off; both come back with the stock firmware.\n\nAfter it restarts, the key finder asks you to press every key once.`)) return;
     }
     const title = `Installing Soul AT32 ${soul.version}`;
-    if (k.productId !== RY_BOOT_PID) {
+    const boot = v.boot;
+    if (!isBoot(k, boot)) {
+      if ((await ctx.hidDevices()).some((d) => isBoot(d, boot))) throw new Error("Another keyboard is plugged in and in update mode. Unplug it first, so the right one gets Soul. Nothing was sent.");
       ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
       const d = ryNormal(k);
       if (!d.opened) await d.open();
@@ -449,21 +477,24 @@ export function createCaseFreeUI(ctx) {
       await d.sendFeatureReport(0, ryEnterUpdater()).catch(() => {});   // it restarts at once
       ctx.dropKeyboard();
     }
-    const up = await ryOpenUpdater(title);
+    const up = await ryOpenUpdater(title, boot);
     await ryWriteTo(up, rySlice(soul.bytes), title);
-    setInstalled({ vendor: VENDOR.rongyuan, id: devId, ...(oneWay ? { oneWay: true } : {}) });
+    setInstalled({ vendor: VENDOR.rongyuan, id: devId, boot, ...(oneWay ? { oneWay: true } : {}) });
     ctx.flashShow(true, title, 1, "Waiting for Soul to start");
     await afterSoul();
   }
 
   async function ryPutBack(stock, title = "Putting the stock firmware back") {
     if (!confirm(`Put the stock RongYuan firmware ${stock.version || ""} back on the keyboard?`)) return;
-    const up = await ryOpenUpdater(title);
+    const boot = bootOf(stock);
+    const up = await ryOpenUpdater(title, boot);
     noteSoulMode(RY_BOOT_PID, false);
     await ryWriteTo(up, rySlice(stock.bytes), title);
-    const back = await ctx.waitFor((d) => d.vendorId === RY_VID && d.productId !== RY_BOOT_PID, 20000);
+    const back = await ctx.waitFor((d) => isRyStock(d, boot), 20000);
     status(back ? "The stock firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
   }
+
+  const isRyStock = (d, boot) => (d.vendorId === RY_VID || RY_OWN_VIDS.includes(d.vendorId)) && !isBoot(d, boot) && !isBoot(d, bootOf(null));
 
   async function afterSoul() {
     const back = await ctx.waitFor(isSoul, 20000);
@@ -490,7 +521,7 @@ export function createCaseFreeUI(ctx) {
   const makerOf = (vendor) => (vendor === VENDOR.madlions ? "MadLions" : "RongYuan");
   const isUpdaterOf = (vendor) => (vendor === VENDOR.madlions
     ? (d) => d.vendorId === 0x373b && ML2_BOOT_PIDS.includes(d.productId)
-    : (d) => d.vendorId === RY_VID && d.productId === RY_BOOT_PID);
+    : (d) => isBoot(d, bootOf(null)) || isBoot(d, bootOf(installed())));
 
   // From the running keyboard to the new Soul in one go: restart in the
   // maker's updater, write, wait for Soul, check it is the new one. `kb` null:
@@ -518,7 +549,7 @@ export function createCaseFreeUI(ctx) {
       if (back && isUpdaterOf(vendor)(back))
         throw new Error(`Soul AT32 ${soul.version} was written, but the keyboard came back in MadLions' update mode instead of starting it. ${again}${log.where ? ` A log is saved in ${log.where}: send it to Soul.` : ""}`);
     } else {
-      const up = await ryOpenUpdater(title).catch((e) => { throw new Error(`${e.message} Then press Install Soul AT32 ${soul.version} on its card.`); });
+      const up = await ryOpenUpdater(title, k ? { vid: k.vendorId, pid: k.productId } : bootOf(leftFrom ? installedFor(leftFrom.id) : null)).catch((e) => { throw new Error(`${e.message} Then press Install Soul AT32 ${soul.version} on its card.`); });
       try { await ryWriteTo(up, rySlice(soul.bytes), title); } catch (e) { throw new Error(`${e.message} ${again}`); }
     }
     ctx.flashShow(true, title, 1, "Waiting for Soul to start");
@@ -551,10 +582,11 @@ export function createCaseFreeUI(ctx) {
       const back = await ctx.waitFor((d) => d.vendorId === 0x373b && d.productId === inst.id, 15000);
       status(back ? "The stock MadLions firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
     } else {
-      const up = await ryOpenUpdater("Putting the stock firmware back");
+      const boot = bootOf(stock.boot ? stock : inst);
+      const up = await ryOpenUpdater("Putting the stock firmware back", boot);
       noteSoulMode(RY_BOOT_PID, false);
       await ryWriteTo(up, rySlice(stock.bytes), "Putting the stock firmware back");
-      const back = await ctx.waitFor((d) => d.vendorId === RY_VID && d.productId !== RY_BOOT_PID, 20000);
+      const back = await ctx.waitFor((d) => isRyStock(d, boot), 20000);
       status(back ? "The stock firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
     }
     ctx.scan();
@@ -626,7 +658,7 @@ export function createCaseFreeUI(ctx) {
         actions: A,
       };
     }
-    if (k.vendorId === RY_VID && k.productId === RY_BOOT_PID) {
+    if (isBoot(k, bootOf(null)) || isBoot(k, bootOf(installed()))) {
       // the keyboard this program sent here, else the last install
       const inst = leftFrom ? installedFor(leftFrom.id) : installed();
       const stock = inst && inst.vendor === VENDOR.rongyuan ? saved(VENDOR.rongyuan, inst.id) : null;
@@ -645,31 +677,19 @@ export function createCaseFreeUI(ctx) {
           const pkg = await readRyPackage(b, f.name);
           slice = pkg.slice; version = pkg.version || "";
         }
-        await ryPutBack({ bytes: slice, version }, "Installing the firmware file");
+        await ryPutBack({ bytes: slice, version, boot: { vid: k.vendorId, pid: k.productId } }, "Installing the firmware file");
       })]);
       return { state: "It is in RongYuan's update mode: its program is erased until a firmware is installed.", actions: A };
     }
-    // A RongYuan board on a newer USB ID (39AB): its update mode is not
-    // confirmed, so no case-free install at all. The model number still says
-    // whether it is an Artery chip (recovery mode) or not (nothing).
-    if (k.ryCheck) {
-      const info = devIds.get(`${k.vendorId}:${k.productId}`);
-      const why = "Its USB ID is a newer RongYuan one, and the update mode behind it is not confirmed, so there is no install without opening the case here, even with the maker's update file.";
-      if (!info || info.error) {
-        A.push(["Check which model it is", run(async () => { await ryInfo(k, true); })]);
-        return { state: `${why} Some boards with this ID are not Artery chips. Press Check which model it is: the keyboard is only asked its model number.${info?.error ? ` (Last try: ${info.error}.)` : ""}`, actions: A, recovery: !!info?.error };
-      }
-      const v = ryVerdict(info.devId, { vid: k.vendorId });
-      const who = v.model ? `${ryLabel(v)} (model ${info.devId}, firmware ${info.version}). ` : `Model ${info.devId}. `;
-      if (v.refuse) return { state: who + v.why, actions: A, refused: true };
-      return { state: `${who}${v.model ? why : v.why} Soul AT32 goes on through the chip's recovery mode instead (open the case once, BOOT pad), where the whole chip is saved first.`, actions: A, recovery: true };
-    }
-    if (k.vendorId === RY_VID) {
+    // Every other RongYuan keyboard, also the ones on a brand's own USB ID
+    // (k.ryCheck: some of those are not Artery chips, the model number tells)
+    if (k.vendorId === RY_VID || k.ryCheck) {
+      const own = k.vendorId !== RY_VID;
       const info = devIds.get(`${k.vendorId}:${k.productId}`);
       if (!info || info.error) {
         A.push(["Check which model it is", run(async () => { await ryInfo(k, true); })]);
-        return { state: info?.error ? `Could not ask the keyboard which model it is (${info.error}). Close the maker's driver and other keyboard apps, then press Check which model it is.`
-          : "Whether Soul AT32 can go on without opening the case depends on the exact model (RongYuan's server must have its stock firmware). Press Check which model it is: the keyboard is only asked its model number.", actions: A };
+        return { recovery: own && !!info?.error, state: info?.error ? `Could not ask the keyboard which model it is (${info.error}). Close the maker's driver and other keyboard apps, then press Check which model it is.`
+          : "What Soul can do depends on the exact model. Press Check which model it is: the keyboard is only asked its model number.", actions: A };
       }
       const stock = ryStock(info.devId);
       const v = ryVerdict(info.devId, { vid: k.vendorId, stock });
@@ -677,21 +697,24 @@ export function createCaseFreeUI(ctx) {
       if (v.refuse) return { state: who + v.why, actions: A, refused: true };
       if (!v.casefree && v.importable) {
         if (desktop?.ryCloud) A.push(["Ask RongYuan's server anyway", run(() => ryGetStock(k, info.devId))]);
-        A.push(["I have the maker's update file…", run(() => ryImport(k, info.devId))]);
-        A.push(["Install Soul AT32 with no way back…", run(() => ryInstall(k, info.devId, { oneWay: true }))]);
-        return { state: `${who}${v.why} ${desktop?.ryCloud ? "That list may be out of date: Ask RongYuan's server anyway checks now (it only downloads; nothing is sent to the keyboard). " : ""}If the maker sent you its update file (ry_upgrade), add it here: it is the way back, and then Soul AT32 can go on with no case opening. Without it, use the chip's recovery mode: open the case once (BOOT pad), and the whole chip is saved first. Or, if you accept losing the stock firmware for good (wireless, lights, the maker's app), Install Soul AT32 with no way back: RongYuan's updater stays, so Soul can always be put on again.`, actions: A };
+        A.push(["I have a stock file for it…", run(() => ryImport(k, info.devId))]);
+        if (v.oneWay) A.push(["Install Soul AT32 with no way back…", run(() => ryInstall(k, info.devId, { oneWay: true }))]);
+        return { state: `${who}${v.why} ${desktop?.ryCloud ? "That list may be out of date: Ask RongYuan's server anyway checks now (it only downloads; nothing is sent to the keyboard). " : ""}` +
+          `A stock file can be the maker's update file (ry_upgrade), or a copy another owner saved from the same model. With it, Soul AT32 goes on with no case opening. ` +
+          `Without it: open the case once (BOOT pad), and the whole chip is saved first.` +
+          (v.oneWay ? ` Or, if you accept losing the stock firmware for good (wireless, lights, the maker's app), Install Soul AT32 with no way back: RongYuan's updater stays, so Soul can always be put on again.` : ""), actions: A, recovery: own };
       }
       if (!v.casefree) {
         return { state: `${who}${v.why} So Soul AT32 goes on through the chip's recovery mode instead (open the case once, BOOT pad), where the whole chip is saved first.`, actions: A, recovery: true };
       }
       if (!stock) {
         if (desktop?.ryCloud && v.model.cloud) A.push(["1. Get the stock firmware (RongYuan's server)", run(() => ryGetStock(k, info.devId))]);
-        A.push([desktop?.ryCloud && v.model.cloud ? "I have the maker's update file…" : "1. I have the maker's update file…", run(() => ryImport(k, info.devId))]);
+        A.push([desktop?.ryCloud && v.model.cloud ? "I have a stock file for it…" : "1. I have a stock file for it…", run(() => ryImport(k, info.devId))]);
       }
       A.push([`${stock ? "" : "2. "}Install Soul AT32 (no case opening)`, stock ? run(() => ryInstall(k, info.devId)) : null]);
       return {
         state: who + (stock
-          ? `Its stock firmware ${stock.version || ""} is saved${stock.from === "the maker's update file" ? " (from the maker's update file)" : ""}: Soul AT32 can go on through RongYuan's own updater, and back off the same way. No case opening.`
+          ? `Its stock firmware ${stock.version || ""} is saved${stock.from === "the maker's update file" ? " (from the maker's update file)" : ""}: Soul AT32 can go on through RongYuan's own updater, and back off the same way. No case opening.${own ? " Not tried on a real one yet." : ""}`
           : "Soul AT32 goes on through RongYuan's own updater, no case opening. First get its stock firmware: that is the way back."),
         actions: A,
       };

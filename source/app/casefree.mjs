@@ -210,6 +210,10 @@ export function parseStockV2(bytes, pid) {
 
 export const RY_VID = 0x3151;
 export const RY_BOOT_PID = 0x502a;
+// Brands that put RongYuan's board on a USB vendor ID of their own (or a newer
+// RongYuan one): what the update mode is called there is read from a whole
+// stock copy (ryBootIdIn), never guessed
+export const RY_OWN_VIDS = [0x39ab, 0x38ee, 0x379a, 0x374a, 0x046a, 0x0db0, 0x391d];
 export const RY_NORMAL_USAGE = { usagePage: 0xffff, usage: 2 };   // feature reports, report ID 0
 export const RY_BOOT_USAGE = { usagePage: 0xff01 };
 
@@ -335,27 +339,62 @@ export async function sha256hex(bytes) {
   return [...h].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
+// Which USB ID RongYuan's updater will come back with, read from a whole
+// stock image (updater + program): the updater's own USB descriptor is in it
+// in plain bytes (12 01 .. 40 VID PID; checked on the public 2679 and 2949
+// whole-chip copies: 3151:502A, and on the 8K receiver's: 3151:5039).
+// Returns { vid, pid }, or null when the image has only the program part, or
+// when the answer is not one clear one.
+export function ryBootIdIn(image) {
+  const b = image instanceof Uint8Array ? image : new Uint8Array(image);
+  if (b.length < 0x5010 || !hasRyHeader(b.subarray(0x5000))) return null;
+  const hits = [];
+  for (let i = 0; i + 14 < 0x5000; i++) {
+    if (b[i] !== 0x12 || b[i + 1] !== 0x01) continue;
+    for (let j = i + 4; j <= i + 7; j++) {
+      if (b[j] !== 0x40) continue;
+      const vid = b[j + 1] | (b[j + 2] << 8), pid = b[j + 3] | (b[j + 4] << 8);
+      if (vid === RY_VID || RY_OWN_VIDS.includes(vid)) { hits.push({ vid, pid }); break; }
+    }
+  }
+  return hits.length && hits.every((h) => h.vid === hits[0].vid && h.pid === hits[0].pid) ? hits[0] : null;
+}
+
 // What can be done with a RongYuan board, by its dev_id (GET_INFOR), never
 // by its USB product ID: RongYuan uses the same product IDs for boards on
 // other chips (app/ry_platforms.mjs).
-//   vid    the keyboard's USB vendor ID: only 3151 has a confirmed update
-//          mode (3151:502A); newer IDs (39AB, ...) get no case-free install
-//   stock  a saved stock copy for this dev_id (RongYuan's server, or the
-//          maker's update file matched to this model): the way back
-// Returns { model, platform, casefree, importable, refuse, why }:
+//   vid    the keyboard's USB vendor ID. 3151: the update mode is known
+//          (3151:502A). Any other: only a whole stock copy says what the
+//          keyboard comes back as in update mode, so nothing is sent before one
+//          is saved
+//   stock  a saved stock copy for this dev_id (RongYuan's server, the maker's
+//          update file, or a copy another owner made of the same model): the
+//          way back. stock.boot = ryBootIdIn(the whole copy)
+// Returns { model, platform, casefree, importable, oneWay, boot, refuse, why }:
 //   casefree    Soul AT32 can go on through RongYuan's updater (once a stock
 //               copy is saved, which is the way back)
-//   importable  the maker's update file can give the stock copy
+//   importable  a file can give the stock copy
+//   oneWay      the owner may choose to install with no stock copy at all
+//   boot        { vid, pid } the update mode must show, or null (not known yet)
 //   refuse      not an Artery AT32 chip: nothing is offered
 export function ryVerdict(devId, { vid = RY_VID, stock = null } = {}) {
   const p = ryPlatform(devId), m = ryModel(devId);
-  if (!p) return { model: null, platform: null, casefree: false, importable: false, refuse: false, why: "This RongYuan model is not on the list this program has." };
+  const no = { casefree: false, importable: false, oneWay: false, boot: null, refuse: false };
+  if (!p) return { model: null, platform: null, ...no, why: "This RongYuan model is not on the list this program has." };
   const model = m || { devId, brand: p.brand, name: p.name, cloud: false, sha256: null, bytes: 0 };
   const label = `${model.brand} ${model.name}`;
-  if (!p.at32) return { model, platform: p, casefree: false, importable: false, refuse: true, why: `The ${label} is built on ${p.chip}, not an Artery AT32 chip, so Soul can't go on it. Nothing will be sent to it.${p.note ? ` ${p.note}` : ""}` };
-  if (vid !== RY_VID) return { model, platform: p, casefree: false, importable: false, refuse: false, why: "Its USB ID is a newer RongYuan one, and the update mode behind it is not confirmed, so there is no install without opening the case, even with the maker's update file." };
-  if (m?.cloud || stock) return { model, platform: p, casefree: true, importable: true, refuse: false, why: "" };
-  return { model, platform: p, casefree: false, importable: true, refuse: false, why: `RongYuan's server has no stock firmware for the ${label}, so once Soul is on, there would be no way back without opening the case.` };
+  if (!p.at32) return { model, platform: p, ...no, refuse: true, why: `The ${label} is built on ${p.chip}, not an Artery AT32 chip, so Soul can't go on it. Nothing will be sent to it.${p.note ? ` ${p.note}` : ""}` };
+  const base = { model, platform: p, ...no, importable: true };
+  const boot = stock?.boot && Number.isInteger(stock.boot.vid) && Number.isInteger(stock.boot.pid) ? stock.boot : null;
+  if (vid !== RY_VID) {
+    if (stock && boot && (boot.vid === RY_VID || boot.vid === vid)) return { ...base, casefree: true, boot, why: "" };
+    if (stock) return { ...base, why: "The saved stock copy has only the keyboard's program in it. This keyboard has a USB ID of its own, so a whole copy is needed: it also says how the keyboard shows up in update mode." };
+    if (m?.cloud) return { ...base, casefree: true, why: "" };
+    return { ...base, why: `RongYuan's server has no stock firmware for the ${label}. A whole stock copy is needed first: it is the way back, and it says how this keyboard shows up in update mode.` };
+  }
+  const at = boot || { vid: RY_VID, pid: RY_BOOT_PID };
+  if (m?.cloud || stock) return { ...base, casefree: true, boot: at, why: "" };
+  return { ...base, oneWay: true, boot: at, why: `RongYuan's server has no stock firmware for the ${label}, so once Soul is on, there would be no way back without opening the case.` };
 }
 
 // Write through RongYuan's updater. `send(frame)` sends a 64-byte feature
