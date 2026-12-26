@@ -456,6 +456,8 @@ static void test_r7_full_press(void) {
 }
 #endif
 
+#include "adv_tests.h"
+
 int main(void) {
 #if defined(MATRIX_CHANGE_HOOK)
   test_r7_column_reports();
@@ -463,6 +465,7 @@ int main(void) {
   test_r7_tap_hold();
   test_r7_full_press();
 #endif
+  tests_30();
   test_r6_two_repeat_keys();
   test_r6_profile_bits();
   test_r6_profiles_in_use();

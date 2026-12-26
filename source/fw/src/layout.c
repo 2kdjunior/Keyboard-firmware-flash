@@ -230,6 +230,26 @@ static bool ak_ticks;
 #else
 #define ak_ticks true
 #endif
+
+/**
+ * @brief Get the advanced key bound to a key, found as its keycode is: a
+ * transparent key does what the layer below does, its SOCD pair or Tap-Hold
+ * too (3.0: holding Fn switched the pairs of the main layer off)
+ *
+ * @param current_layer Current layer
+ * @param key Key index
+ *
+ * @return Advanced key index + 1, or 0
+ */
+static uint8_t layout_get_advanced_key(uint8_t current_layer, uint8_t key) {
+  for (uint32_t i = (uint32_t)current_layer + 1; i-- > 0;)
+    if (((layer_mask >> i) & 1) &&
+        (advanced_key_indices[i][key] ||
+         CURRENT_PROFILE.keymap[i][key] != KC_TRANSPARENT))
+      return advanced_key_indices[i][key];
+  return advanced_key_indices[default_layer][key];
+}
+
 // Same as `active_keycodes` but for advanced keys
 static uint8_t active_advanced_keys[NUM_KEYS];
 // Key presses held back while a Tap Dance decides or sends its output, so that
@@ -393,7 +413,7 @@ static bool layout_process_key(uint32_t i, uint8_t current_layer,
 
   if (is_pressed & !last_key_press) {
     // Key press event
-    const uint8_t ak_index = advanced_key_indices[current_layer][i];
+    const uint8_t ak_index = layout_get_advanced_key(current_layer, i);
     const uint8_t ak_type =
         ak_index ? CURRENT_PROFILE.advanced_keys[ak_index - 1].type
                  : AK_TYPE_NONE;

@@ -1,0 +1,237 @@
+// 3.0: the Keys and Game keys pages' firmware side (keys_test.c includes it):
+// SOCD under noise and fast alternation, advanced keys under a transparent
+// layer, macros that play to the end, and a long random run that must never
+// leave a key down.
+#pragma once
+
+static void setak(int i, advanced_key_t ak) {
+  advanced_key_clear();
+  EECONFIG_WRITE_N(profiles[0].advanced_keys[i], &ak, sizeof(ak));
+  layout_load_advanced_keys();
+}
+static void setkml(int layer, int key, uint8_t kc) {
+  EECONFIG_WRITE_N(profiles[0].keymap[layer][key], &kc, 1);
+}
+static void setnode(int i, uint8_t kc, int action, int delay, int next) {
+  macro_node_t n = {.keycode = kc, .action = action, .delay = delay, .next = next};
+  EECONFIG_WRITE_N(profiles[0].macros[i], &n, sizeof(n));
+}
+static bool pc_has(uint8_t kc) {
+  if (kc >= KC_LEFT_CTRL && kc <= KC_RIGHT_GUI)
+    return (fake_host_kb[0] >> (kc - KC_LEFT_CTRL)) & 1;
+  const uint16_t h = keycode_to_hid[kc];
+  return (fake_host_kb[8 + h / 8] >> (h & 7)) & 1;
+}
+// One main loop pass, 125 us apart (8000 Hz)
+static void pass(void) {
+  layout_task();
+  hid_task();
+  fake_usb_task();
+  fake_us += 125;
+}
+static void hold(int k, bool down, uint8_t distance) {
+#if defined(MATRIX_CHANGE_HOOK)
+  layout_key_changed |= key_matrix[k].is_pressed != down;
+#endif
+  key_matrix[k].is_pressed = down;
+  key_matrix[k].distance = distance;
+}
+static advanced_key_t pair(int a, int b, int behavior) {
+  advanced_key_t ak = {.layer = 0, .key = a, .type = AK_TYPE_NULL_BIND};
+  ak.null_bind.secondary_key = b;
+  ak.null_bind.behavior = behavior;
+  return ak;
+}
+
+// "Deeper key wins" with both keys held at the same depth: a sensor's last
+// digit moves all the time, the game must not get A, D, A, D
+static void test_30_deeper_noise(void) {
+  boot();
+  setkm(0, 1, KC_A), setkm(0, 2, KC_D);
+  setak(0, pair(1, 2, NB_BEHAVIOR_DISTANCE));
+  tick(3);
+  hold(1, true, 180), pass();
+  hold(2, true, 180), pass();
+  int turns = 0;
+  bool was = pc_has(KC_A);
+  for (int i = 0; i < 4000; i++) {
+    hold(1, true, 180 + (i * 7 % 3) - 1), hold(2, true, 180 + (i * 5 % 3) - 1);
+    pass();
+    CHECK(!(pc_has(KC_A) && pc_has(KC_D)), "3.0 deeper: A and D together");
+    turns += pc_has(KC_A) != was;
+    was = pc_has(KC_A);
+  }
+  CHECK(turns <= 1, "3.0 deeper wins, both held still: %d changes of side in half a second", turns);
+  // ... and a real difference still counts at once, both ways
+  hold(1, true, 190), hold(2, true, 180), pass(), pass();
+  CHECK(pc_has(KC_A) && !pc_has(KC_D), "3.0 deeper: A 0.15 mm deeper wins");
+  hold(1, true, 180), hold(2, true, 190), pass(), pass();
+  CHECK(!pc_has(KC_A) && pc_has(KC_D), "3.0 deeper: then D");
+  hold(1, false, 0), hold(2, false, 0), pass(), pass();
+  CHECK(!host_any(), "3.0 deeper: all let go");
+}
+
+// Last key wins, a new press every 0.125 ms: the PC gets every one, in
+// order, never both and never a hole while a key is down
+static void test_30_fast_alternation(void) {
+  boot();
+  setkm(0, 1, KC_A), setkm(0, 2, KC_D);
+  setak(0, pair(1, 2, NB_BEHAVIOR_LAST));
+  tick(3);
+  hold(1, true, 200), pass();
+  int wrong = 0;
+  for (int i = 0; i < 2000; i++) {
+    const int on = i & 1 ? 1 : 2;
+    // Rapid Trigger lets the other key go and presses it again
+    if (i & 2)
+      hold(on, false, 150), pass();
+    hold(on, true, 200), pass();
+    hold(3 - on, false, 150), pass();
+    hold(3 - on, true, 200), pass();
+    pass();
+    wrong += !pc_has(on == 1 ? KC_D : KC_A) || (pc_has(KC_A) && pc_has(KC_D));
+  }
+  CHECK(!wrong, "3.0 last wins at 0.125 ms: %d of 2000 wrong", wrong);
+  hold(1, false, 0), hold(2, false, 0), pass(), pass(), pass();
+  CHECK(!host_any(), "3.0 last wins: all let go");
+}
+
+// A layer's transparent key does what the layer below does, its SOCD pair
+// and tap-hold too (holding Fn switched SOCD off)
+static void test_30_transparent(void) {
+  boot();
+  setkm(0, 1, KC_A), setkm(0, 2, KC_D), setkm(0, 3, MO(1)), setkm(0, 4, KC_CAPS_LOCK);
+  setkml(1, 1, KC_TRANSPARENT), setkml(1, 2, KC_TRANSPARENT), setkml(1, 4, KC_TRANSPARENT);
+  setak(0, pair(1, 2, NB_BEHAVIOR_LAST));
+  advanced_key_t th = {.layer = 0, .key = 4, .type = AK_TYPE_TAP_HOLD};
+  th.tap_hold = (tap_hold_t){KC_ESCAPE, KC_LEFT_CTRL, 200, false};
+  setak(1, th);
+  tick(3);
+  press(3, 1), press(1, 1), press(2, 1);
+  CHECK(!pc_has(KC_A) && pc_has(KC_D), "3.0 Fn held, A then D: SOCD still decides");
+  press(2, 0);
+  CHECK(pc_has(KC_A), "3.0 Fn held: back to A");
+  press(1, 0);
+  press(4, 1), tick(300);
+  CHECK(pc_has(KC_LEFT_CTRL) && !pc_has(KC_CAPS_LOCK), "3.0 Fn held: tap-hold still works");
+  press(3, 0), press(4, 0);
+  CHECK(!host_any(), "3.0 Fn and transparent keys: all let go");
+  // A key the layer does change is only that key
+  setkml(1, 1, KC_F1);
+  press(3, 1), press(1, 1), press(2, 1);
+  CHECK(pc_has(KC_F1) && pc_has(KC_D), "3.0 Fn + A is F1: no SOCD with it");
+  press(1, 0), press(2, 0), press(3, 0);
+  CHECK(!host_any(), "3.0 Fn + F1: all let go");
+}
+
+// A recorded macro plays to its end after a tap, with its times, and what it
+// still holds then goes up; a macro that ends on a press holds it with the key
+static void test_30_macro(void) {
+  boot();
+  setkm(0, 1, KC_F13), setkm(0, 2, KC_W);
+  setnode(0, KC_LEFT_SHIFT, MACRO_ACTION_PRESS, 30, 1);
+  setnode(1, KC_H, MACRO_ACTION_PRESS, 40, 2);
+  setnode(2, KC_H, MACRO_ACTION_RELEASE, 20, 3);
+  setnode(3, KC_LEFT_SHIFT, MACRO_ACTION_RELEASE, 50, 4);
+  setnode(4, KC_I, MACRO_ACTION_PRESS, 40, 255);
+  setnode(5, KC_I, MACRO_ACTION_RELEASE, 0, 255);
+  advanced_key_t ak = {.layer = 0, .key = 1, .type = AK_TYPE_MACRO};
+  ak.macro.head = 0;
+  setak(0, ak);
+  tick(3);
+  uint32_t at[4] = {0};
+  hold(1, true, 200);
+  const uint32_t t0 = fake_us;
+  bool h = false, i = false;
+  for (int n = 0; n < 8 * 400; n++) {
+    if (n == 8 * 10)
+      hold(1, false, 0); // a 10 ms tap
+    pass();
+    if (pc_has(KC_H) != h)
+      at[h ? 1 : 0] = (fake_us - t0) / 1000, h = !h;
+    if (pc_has(KC_I) != i)
+      at[i ? 3 : 2] = (fake_us - t0) / 1000, i = !i;
+  }
+  CHECK(at[0] >= 29 && at[0] <= 32 && at[1] >= 69 && at[1] <= 73 && at[2] >= 139 && at[2] <= 145,
+        "3.0 macro after a 10 ms tap: H down %u up %u, I down %u ms (30, 70, 140)", at[0], at[1], at[2]);
+  CHECK(at[3] && !host_any(), "3.0 macro: over, nothing left down");
+  // Held: the last press stays until the key is let go
+  press(1, 1), tick(300);
+  CHECK(pc_has(KC_I), "3.0 macro ending on a press: held with the key");
+  press(1, 0);
+  CHECK(!host_any(), "3.0 macro: and let go with it");
+  // A profile change in the middle stops it
+  press(1, 1);
+  layout_select_profile(1), tick(3);
+  CHECK(!host_any(), "3.0 macro: a profile change stops it");
+  press(1, 0), layout_select_profile(0), tick(300);
+  CHECK(!host_any(), "3.0 macro: and it stays stopped");
+}
+
+// Everything at once, at random: SOCD, tap-hold, toggle, full press, macro,
+// tap dance, Fn, profile keys, settings written while keys are down. With
+// every key up again (and the toggle off), the PC has nothing down
+static uint32_t rnd_state;
+static uint32_t rnd(uint32_t n) {
+  rnd_state = rnd_state * 1664525u + 1013904223u;
+  return (rnd_state >> 12) % n;
+}
+static void test_30_never_stuck(void) {
+  static const uint8_t base[] = {KC_A, KC_D, KC_W, KC_S, KC_LEFT_SHIFT, KC_SPACE,
+                                 KC_CAPS_LOCK, KC_E, KC_Q, KC_F13, KC_R, MO(1), PF(0), PF(1)};
+  int stuck = 0, first = 0;
+  for (int run = 0; run < 150; run++) {
+    rnd_state = 77u + (uint32_t)run * 7919u;
+    boot();
+    for (int p = 0; p < 2; p++)
+      for (int k = 0; k < (int)sizeof(base); k++)
+        setkm(p, k, base[k]);
+    for (int k = 0; k < 11; k++)
+      setkml(1, k, rnd(3) ? KC_TRANSPARENT : KC_F1 + k);
+    setkml(1, 11, KC_TRANSPARENT);
+    advanced_key_t ak[7] = {pair(0, 1, run % 5), pair(2, 3, (run / 5) % 5)};
+    ak[2] = (advanced_key_t){.key = 6, .type = AK_TYPE_TAP_HOLD};
+    ak[2].tap_hold = (tap_hold_t){KC_ESCAPE, run & 1 ? KC_LEFT_CTRL : MO(1), 60, run & 2};
+    ak[3] = (advanced_key_t){.key = 7, .type = AK_TYPE_DYNAMIC_KEYSTROKE};
+    ak[3].dynamic_keystroke.keycodes[0] = KC_E, ak[3].dynamic_keystroke.keycodes[1] = KC_LEFT_ALT;
+    ak[3].dynamic_keystroke.bitmap[0] = DKS_ACTION_PRESS | DKS_ACTION_RELEASE << 6;
+    ak[3].dynamic_keystroke.bitmap[1] =
+        DKS_ACTION_PRESS << 2 | DKS_ACTION_RELEASE << 4 | DKS_ACTION_RELEASE << 6;
+    ak[3].dynamic_keystroke.bottom_out_point = 190;
+    ak[4] = (advanced_key_t){.key = 9, .type = AK_TYPE_MACRO};
+    ak[4].macro.head = 0;
+    ak[5] = (advanced_key_t){.key = 10, .type = AK_TYPE_TAP_DANCE};
+    ak[5].tap_dance = (tap_dance_t){{0, 2, 1, 255}, 40};
+    setnode(0, KC_A, MACRO_ACTION_PRESS, 3, 1);
+    setnode(1, KC_X, MACRO_ACTION_TAP, 5, 2);
+    setnode(2, KC_A, MACRO_ACTION_RELEASE, 2, 3);
+    setnode(3, KC_LEFT_SHIFT, MACRO_ACTION_PRESS, 1, 255);
+    for (int i = 0; i < 6; i++)
+      setak(i, ak[i]);
+    tick(3);
+    bool down[14] = {0};
+    for (int n = 0; n < 600; n++) {
+      const int k = (int)rnd(rnd(20) ? 12 : 14);
+      down[k] = !down[k];
+      hold(k, down[k], down[k] ? 120 + (uint8_t)rnd(120) : 0);
+      for (uint32_t w = rnd(10) ? rnd(12) : rnd(900); w; w--)
+        pass();
+      if (!rnd(150))
+        setak(0, pair(0, 1, (int)rnd(5)));
+    }
+    for (int k = 0; k < 14; k++)
+      hold(k, false, 0), pass();
+    tick(400);
+    if (host_any() && !stuck++)
+      first = run;
+  }
+  CHECK(!stuck, "3.0 random play: a key left down in %d of 150 runs (first: run %d)", stuck, first);
+}
+
+static void tests_30(void) {
+  test_30_deeper_noise();
+  test_30_fast_alternation();
+  test_30_transparent();
+  test_30_macro();
+  test_30_never_stuck();
+}
