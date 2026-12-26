@@ -136,7 +136,7 @@ const LOAD_ERRORS = {
   4: ["did not stop when it was told to", "Check the shared reset wire (pad R-RST)."],
   5: ["is not the chip this keyboard needs", "The factory fitted another part. It should be an STM32G431."],
   6: ["has too little memory for its program", "The factory fitted another part. It should be an STM32G431RBT6."],
-  7: ["is locked, so it can't be loaded", "This is a used chip. A debug probe can clear it."],
+  7: ["is locked for good, so it can't be loaded", "This is a used chip. It has to be replaced."],
   8: ["would not let its memory be written", "Unplug the keyboard and plug it back in: it tries again."],
   9: ["reported an error while it was written", "Unplug the keyboard and plug it back in: it tries again. If it stays, that chip is faulty."],
   10: ["took too long to be written", "Unplug the keyboard and plug it back in: it tries again. If it stays, that chip is faulty."],

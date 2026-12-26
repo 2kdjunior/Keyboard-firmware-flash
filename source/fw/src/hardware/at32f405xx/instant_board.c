@@ -3,11 +3,14 @@
  * start-up order, loading the readers, the two talker places, sleep, and the
  * status command. See instant/PLAN.md and include/soul_instant.h.
  *
- * Start-up: S_EN high (sensors and readers get power), 2 ms, RRST let up,
+ * Start-up: S_EN high (sensors and readers get power), 5 ms, RRST let up,
  * frames from all three readers. A reader that is silent, or runs another
  * build than the one carried here, is written over its debug wires
  * (instant/loader). One that still says nothing is left out; its keys do
  * nothing, the others work, and the status command says why.
+ *
+ * A reader that falls silent later on gets a few restarts through RRST, which
+ * is one wire for all three (readers_watch).
  *
  * Sleep (the PC suspends USB): the sensors take about 0.2 A, 80 times what a
  * sleeping USB device may have, so S_EN goes off. A key cannot be felt
@@ -126,8 +129,10 @@ __asm__(".section .vendor_header,\"ax\",%progbits\n"
 // Legs
 //--------------------------------------------------------------------+
 
-// How long after the power the readers' reset is let up
-#define POWER_MS 2u
+// How long after the power the readers' reset is let up: two regulators start
+// one after the other (the readers' own supply, then the one they measure
+// with), 1.2 ms each at worst, and the readers calibrate right away
+#define POWER_MS 5u
 
 enum { LEG_IN = 0, LEG_OUT = 1 };
 enum { PULL_NONE = 0, PULL_UP = 1, PULL_DOWN = 2 };
@@ -422,6 +427,66 @@ static void sleep_task(uint32_t now) {
 }
 
 //--------------------------------------------------------------------+
+// A reader that falls silent
+//--------------------------------------------------------------------+
+
+// It restarts by itself and is back within a few ms. One that is not (stuck,
+// or silent for good after nine restarts in a row) gets a restart from here:
+// RRST let go for a moment, never driven low. That restarts the other two as
+// well, about 7 ms in which every key stays as it is; so only a few times,
+// further and further apart, and not in the middle of a press if it can wait.
+#define PULSE_LOW_MS 5u
+#define PULSE_TRIES 3u
+#define PULSE_FIRST_MS 100u // then 10 and 100 times as long
+#define PULSE_PRESSED_MS 3000u
+#define PULSE_FORGET_MS 60000u
+
+static uint8_t watch_seen;  // readers that have been heard since the start
+static uint8_t watch_tries; // pulses for this silence
+static bool watch_low, watch_check;
+static uint32_t watch_since, watch_pulse;
+
+bool instant_restarting(void) { return watch_low || watch_check; }
+
+static void readers_watch(uint32_t now, bool pressed) {
+  if (watch_low) {
+    if (now - watch_pulse > PULSE_LOW_MS) {
+      watch_low = false;
+      watch_check = true;
+      pins_reset_release(true);
+      instant_link_start();
+      watch_since = watch_pulse = now;
+    }
+    return;
+  }
+  if (watch_check && now - watch_pulse >= 10) {
+    // Whoever has not come back lets its keys go now
+    watch_check = false;
+    instant_link_drop_silent();
+  }
+  uint8_t alive = 0;
+  for (uint32_t r = 0; r < IC_READERS; r++)
+    alive |= (uint8_t)(instant_core.reader[r].alive << r);
+  watch_seen |= alive;
+  if (!(watch_seen & ~alive)) {
+    watch_since = now;
+    if (watch_tries && now - watch_pulse > PULSE_FORGET_MS)
+      watch_tries = 0;
+    return;
+  }
+  static const uint16_t wait[PULSE_TRIES] = {
+      PULSE_FIRST_MS, PULSE_FIRST_MS * 10u, PULSE_FIRST_MS * 100u};
+  if (watch_tries >= PULSE_TRIES || now - watch_since < wait[watch_tries] ||
+      (pressed && now - watch_since < wait[watch_tries] + PULSE_PRESSED_MS))
+    return;
+  watch_tries++;
+  watch_low = true;
+  watch_pulse = now;
+  instant_link_stop();
+  pins_reset_release(false);
+}
+
+//--------------------------------------------------------------------+
 // Every pass of the main loop
 //--------------------------------------------------------------------+
 
@@ -434,12 +499,17 @@ void instant_task(void) {
     return;
   last = now;
   instant_usb_task();
-  sleep_task(now);
-  if (board_sleeping)
+  if (!watch_low)
+    sleep_task(now);
+  if (board_sleeping) {
+    watch_since = now;
     return;
+  }
   bool pressed = false;
   for (uint32_t w = 0; w < M_DIV_CEIL(NUM_KEYS, 32); w++)
     pressed = pressed || matrix_pressed[w] != 0;
+  if (!board_b)
+    readers_watch(now, pressed);
   if (!instant_link_new_reader())
     new_reader_ms = now;
   else if (now - new_reader_ms >= 100 && !pressed) {

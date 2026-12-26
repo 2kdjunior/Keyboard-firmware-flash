@@ -384,11 +384,13 @@ __attribute__((noreturn)) static void soul_leave_now(uint32_t request,
   NVIC_SystemReset();
 #endif
 #if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
-  // The chip's own recovery mode talks on the full-speed pins, which the
-  // Air75 HE does not wire to its USB-C socket: NuPhy's updater instead
+  // NuPhy's updater instead of the chip's own recovery mode. (That one talks on
+  // the high-speed pins as well when the crystal is 12 MHz: Artery's datasheet,
+  // section 2.5. An older comment here said it does not. Not tried on an
+  // Air75 HE, so nothing is changed)
   request = SOUL_REQUEST_UPDATER;
 #elif SOUL_AT32_VENDOR == SOUL_VENDOR_W669
-  // The same on the W669 (USB-C on PB14 / PB15): Witmod's updater instead
+  // The same on the W669: Witmod's updater instead
   request = SOUL_REQUEST_UPDATER;
 #endif
   if (request == SOUL_REQUEST_ROM) {

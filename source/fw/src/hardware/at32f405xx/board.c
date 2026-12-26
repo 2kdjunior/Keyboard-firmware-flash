@@ -657,9 +657,16 @@ void OTGHS_IRQHandler(void) {
 // TinyUSB Callbacks
 //--------------------------------------------------------------------+
 
+#if !defined(SOUL_INSTANT)
 void tud_suspend_cb(bool remote_wakeup_en) {
   // Stop PHY clock on suspend to save power
   usb_stop_phy_clk(otg_global);
 }
 
 void tud_resume_cb(void) { usb_open_phy_clk(otg_global); }
+#endif
+// (Soul Instant 68: the PHY's clock keeps running. With it stopped, a bus reset
+// straight out of suspend - a PC that is switched on, or comes back from deep
+// sleep - would find a deaf keyboard until it is plugged in again, and a key
+// could not wake the PC: the wake signal needs that clock. The sensors, which
+// go off, are what counts: about 0.3 A against a few mA)

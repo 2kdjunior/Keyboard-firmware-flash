@@ -2285,6 +2285,12 @@ static uint32_t matrix_age_us(uint32_t cycles) {
 }
 
 #if defined(ANALOG_LIVE_WAKE)
+// Keys worked on ahead of their turn in this pass (matrix_scan_wake), while
+// their column may be waiting: analog_read still gives that same reading, and
+// a single wrong one must not count as two that agree
+static uint32_t woke[(NUM_KEYS + 31) / 32];
+static bool woke_any;
+
 /**
  * @brief A key that was at rest has moved, and its reading came in before its
  * turn: work on it now. If it can fire, let go or start a press on it, it has
@@ -2292,6 +2298,8 @@ static uint32_t matrix_age_us(uint32_t cycles) {
  */
 __attribute__((noinline)) static void
 matrix_scan_wake(uint32_t i, uint32_t raw16, uint32_t now_us, bool lowest) {
+  woke[i / 32] |= 1u << (i & 31u);
+  woke_any = true;
   const int32_t v = (int32_t)raw16 - (live_n ? live16 : cm16);
   const int32_t err = matrix_filter2(
       i, (uint32_t)M_MAX(0, M_MIN(v, ADC_MAX_VALUE * 16)));
@@ -2376,6 +2384,10 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
     if (j < live_n && live[j].fresh) {
       live[j].fresh = 0;
       again[a++] = keys[k];
+#if defined(ANALOG_LIVE_WAKE)
+    } else if (woke[keys[k] / 32] >> (keys[k] & 31u) & 1u) {
+      // (Its newest reading has been worked on a moment ago)
+#endif
     } else {
       other[m++] = keys[k];
     }
@@ -2459,6 +2471,16 @@ static bool matrix_scan_columns(void) {
     }
   }
 #endif
+#if defined(ANALOG_LIVE_WAKE)
+  if (woke_any) {
+    // (Since then every column that is waiting has got new readings)
+    memset(woke, 0, sizeof(woke));
+    woke_any = false;
+  }
+#define TURN_LOOK (live_n || woke_any)
+#else
+#define TURN_LOOK live_n
+#endif
   // At most one frame: a column converted twice since is still worked on
   // once, with its newest readings
   for (uint32_t n = 0; n < col_count; n++) {
@@ -2486,7 +2508,7 @@ static bool matrix_scan_columns(void) {
 #endif
 #if defined(MATRIX_LIVE)
     col_now = (uint8_t)c;
-    if (live_n)
+    if (TURN_LOOK)
       matrix_scan_turn(&col_keys[col_start[c]],
                        (uint32_t)(col_start[c + 1] - col_start[c]), now_us,
                        lowest);

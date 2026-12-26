@@ -18,6 +18,9 @@
 #define F_SR 0x40022010u
 #define F_CR 0x40022014u
 #define F_OPTR 0x40022020u
+#define ACR_ICRST (1u << 11)
+#define ACR_DCRST (1u << 12)
+#define ACR_DBG_SWEN (1u << 18)
 #define SR_ERRORS 0x0000C3FAu
 #define SR_BSY (1u << 16)
 #define CR_PG 1u
@@ -29,6 +32,10 @@
 #define CR_LOCK (1u << 31)
 #define OPT_nSWBOOT0 (1u << 26)
 #define OPT_nBOOT0 (1u << 27)
+#define OPT_NRST_MODE (3u << 28)
+#define OPT_NRST_INPUT (1u << 28)
+#define RDP_OPEN 0xAAu
+#define RDP_FOREVER 0xCCu
 #define PAGE 2048u
 #define PAGE_TRIES 4u
 
@@ -111,8 +118,14 @@ static instant_loader_error_t halt_at_reset(void) {
   TRY(r);
   TRY(swd_write(DHCSR, DBGKEY | (by_wire ? 1u : 3u)));
   TRY(swd_write(DEMCR, 1u)); /* VC_CORERESET */
-  if (by_wire) pins_reset_release(true);
-  else (void)swd_write(AIRCR, 0x05FA0004u); /* the answer may get lost in the reset */
+  if (!by_wire) {
+    /* A chip that resets itself also pulls RRST low, and holds it until it has seen it low (factory setting).
+     * Never push against that: let go of the wire first. */
+    pins_reset_release(false);
+    (void)swd_write(AIRCR, 0x05FA0004u); /* the answer may get lost in the reset */
+    wait_us(RESET_LOW_US);
+  }
+  pins_reset_release(true);
   wait_us(RESET_HIGH_US);
   if (!by_wire) TRY(swd_recover());
   for (int i = 0; i < 20; i++) {
@@ -133,29 +146,41 @@ void g4_let_go(void) {
   swd_power_down();
 }
 
-/* Would the chip start its own flash? Only change what stops that. Protection bits are never touched. */
+/*
+ * The chip's boot settings (option bytes), changed only when one of these is wrong:
+ *   - it must start its own flash;
+ *   - NRST_MODE = input only: RRST is one wire for three readers, and from the factory each chip that restarts itself
+ *     pulls it low for all of them, against the talker;
+ *   - open for reading. Protection is never switched on. A power cut in the 25 ms in which the settings are written can
+ *     leave them unreadable, and the chip then takes itself for protected ("level 1"). Taking that back makes the chip
+ *     rub out its whole flash first, which is all the same here: the program is written next. Level 2 is for ever.
+ */
 static instant_loader_error_t boot_setting(bool *wrote) {
   instant_loader_error_t e;
-  uint32_t o;
+  uint32_t o, back, cr;
   TRY(swd_read(F_OPTR, &o));
-  if ((o & 0xFFu) != 0xAAu) { *why = o; return INSTANT_LOADER_ERR_LOCKED; }
-  if (o & (OPT_nSWBOOT0 | OPT_nBOOT0)) return INSTANT_LOADER_OK; /* pin (12k to ground) or option bit says flash */
+  TRY(swd_read(F_OPTR, &back));
+  if (o != back) return INSTANT_LOADER_ERR_LINK;
+  if ((o & 0xFFu) == RDP_FOREVER) { *why = o; return INSTANT_LOADER_ERR_LOCKED; }
+  uint32_t want = (o & ~(0xFFu | OPT_NRST_MODE)) | RDP_OPEN | OPT_NRST_INPUT;
+  if (!(o & (OPT_nSWBOOT0 | OPT_nBOOT0))) want |= OPT_nSWBOOT0 | OPT_nBOOT0; /* either one set: the pin (12k to ground) or the option bit says flash */
+  if (o == want) return INSTANT_LOADER_OK;
   if ((e = flash_clear()) || (e = g4_flash_unlock())) return e;
-  TRY(swd_write(F_OPTKEYR, 0x08192A3Bu));
-  TRY(swd_write(F_OPTKEYR, 0x4C5D6E7Fu));
-  uint32_t cr;
   TRY(swd_read(F_CR, &cr));
-  if (cr & CR_OPTLOCK) return INSTANT_LOADER_ERR_UNLOCK;
-  const uint32_t want = o | OPT_nSWBOOT0 | OPT_nBOOT0;
+  if (cr & CR_OPTLOCK) {
+    TRY(swd_write(F_OPTKEYR, 0x08192A3Bu));
+    TRY(swd_write(F_OPTKEYR, 0x4C5D6E7Fu));
+    TRY(swd_read(F_CR, &cr));
+    if (cr & CR_OPTLOCK) return INSTANT_LOADER_ERR_UNLOCK;
+  }
   TRY(swd_write(F_OPTR, want));
-  uint32_t back;
   TRY(swd_read(F_OPTR, &back));
   if (back != want) { *why = back; return INSTANT_LOADER_ERR_OPTION; }
-  TRY(swd_write(F_CR, CR_OPTSTRT));
-  if ((e = flash_wait(200000))) return e;
   *wrote = true;
-  (void)swd_write(F_CR, CR_OBL_LAUNCH); /* restarts the chip with the new setting: the answer may get lost */
-  wait_us(2000);
+  TRY(swd_write(F_CR, CR_OPTSTRT));
+  if ((e = flash_wait(300000))) return e;
+  pins_reset_release(false);                /* it is about to pull RRST low itself: do not push against it */
+  (void)swd_write(F_CR, CR_OBL_LAUNCH);     /* restarts the chip with the new setting: the answer may get lost */
   if ((e = halt_at_reset())) return e;
   TRY(swd_read(F_OPTR, &o));
   if (o != want) { *why = o; return INSTANT_LOADER_ERR_OPTION; }
@@ -266,10 +291,11 @@ instant_loader_error_t g4_program(const uint8_t *image, uint32_t size, bool rese
   if (v != 32 && v != 64 && v != 128) { *why = v; return INSTANT_LOADER_ERR_FLASH_SIZE; }
   if (size > v * 1024u) { *why = v; return INSTANT_LOADER_ERR_FLASH_SIZE; }
 
-  /* read the real cells, not what the caches remember from before */
-  TRY(swd_write(F_ACR, 0));
-  TRY(swd_write(F_ACR, 0x1800u));
-  TRY(swd_write(F_ACR, 0));
+  /* Read the real cells, not what the caches remember from before: caches off, emptied, left off.
+   * DBG_SWEN stays 1 in every one of these: 0 would switch off the debug part we are talking through. */
+  TRY(swd_write(F_ACR, ACR_DBG_SWEN));
+  TRY(swd_write(F_ACR, ACR_DBG_SWEN | ACR_ICRST | ACR_DCRST));
+  TRY(swd_write(F_ACR, ACR_DBG_SWEN));
 
   bool all_same = true;
   for (uint32_t p = 0; p < pages; p++) {

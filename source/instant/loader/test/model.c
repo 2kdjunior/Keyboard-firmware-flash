@@ -36,11 +36,13 @@ typedef struct {
   uint32_t op_addr;
   uint32_t pair_lo; int pair_open; uint32_t pair_addr;
   int cache_stale;
+  int hold; /* pulls NRST low after its own reset, until it has seen it low */
 } chip_t;
 
 static chip_t c[4];
 static int host_en, host_level, rrst_on, rrst_dead, s_en;
 static double v_rrst;
+uint32_t board_half_options, board_mass_erases;
 static uint32_t wait_pm, rng;
 static double noise;
 static uint64_t cut_at;
@@ -66,9 +68,13 @@ static void core_reset(int r) {
   if (t->op) { /* a reset in the middle of a flash step leaves rubbish */
     if (t->op == 1) for (int i = 0; i < 8; i++) t->flash[t->op_addr + i] &= (uint8_t)rnd();
     if (t->op == 2) for (uint32_t i = 0; i < 2048; i++) t->flash[t->op_addr + i] |= (uint8_t)rnd();
+    if (t->op == 3) { /* settings that contradict their copy: loaded as all ones, protection as level 1 */
+      if ((t->optr & 0xFF) != 0xAA && (rnd() & 1)) memset(t->flash, 0xFF, sizeof t->flash);
+      t->optr = 0xFFFFFFFFu; board_half_options++;
+    }
   }
   t->op = 0;
-  t->cr = 0xC0000000u; t->sr = 0; t->acr = 0x600; t->key_step = t->optkey_step = t->key_dead = 0;
+  t->cr = 0xC0000000u; t->sr = 0; t->acr = 0x40601; t->key_step = t->optkey_step = t->key_dead = 0;
   t->pair_open = 0;
   t->optr_loaded = t->optr_new = t->optr;
 }
@@ -80,6 +86,17 @@ static void core_start(int r) {
   int from_flash = (t->optr & (1u << 26)) || (t->optr & (1u << 27));
   t->running = from_flash && (sp >> 16) == 0x2000 && (pc & 1) && (pc >> 20) == 0x080;
 }
+/* A reset that comes from inside the chip. NRST_MODE 3 (factory) also pulls NRST low and holds it until it reads low: with
+ * the talker driving the wire high through 330R nobody can promise that it ever does */
+static void own_reset(int r) {
+  chip_t *t = &c[r];
+  int mode = (t->optr_loaded >> 28) & 3;
+  core_reset(r);
+  if (mode != 3 || rrst_dead) { core_start(r); return; }
+  t->in_reset = 1;
+  if (rrst_on) { t->hold = 1; broken(r, "own reset pulls RRST low against the talker", 0); return; }
+  v_rrst = 0.1; /* the wire is free: down it goes, for all three */
+}
 static void power(int r, int on) {
   chip_t *t = &c[r];
   if (on == t->powered) return;
@@ -87,14 +104,17 @@ static void power(int r, int on) {
   t->powered = on;
   t->st = L_JTAG; t->drive = -1; t->ones = t->last16 = 0; t->switched = 0; t->need_id = 0;
   t->ctrl = t->select = t->rdbuff = t->csw = t->tar = 0; t->sticky_err = t->wdataerr = 0; t->ap_busy_until = 0;
-  t->dhcsr = t->demcr = 0; t->busy_until = 0;
+  t->dhcsr = t->demcr = 0; t->busy_until = 0; t->hold = 0;
   core_reset(r);
   t->in_reset = 1;
 }
 static void flash_done(int r) {
   chip_t *t = &c[r];
   if (!t->op || board_ns < t->busy_until) return;
-  if (t->op == 3) t->optr = t->optr_new;
+  if (t->op == 3) {
+    if ((t->optr & 0xFF) != 0xAA && (t->optr_new & 0xFF) == 0xAA) { memset(t->flash, 0xFF, sizeof t->flash); board_mass_erases++; }
+    t->optr = t->optr_new;
+  }
   t->op = 0; t->sr |= 1u; t->sr &= ~(1u << 16);
 }
 
@@ -134,7 +154,7 @@ static int mem_write(int r, uint32_t a, uint32_t v) {
     return 1;
   }
   if (a == 0xE000EDFC) { t->demcr = v; return 1; }
-  if (a == 0xE000ED0C && v == 0x05FA0004) { if (!t->in_reset) { core_reset(r); core_start(r); } return 1; }
+  if (a == 0xE000ED0C && v == 0x05FA0004) { if (!t->in_reset) own_reset(r); return 1; }
   if (t->in_reset) { broken(r, "bus write while in reset", a); return 0; }
   if (a >= 0x08000000 && a < 0x08000000 + t->kb * 1024) {
     uint32_t o = a - 0x08000000;
@@ -162,7 +182,7 @@ static int mem_write(int r, uint32_t a, uint32_t v) {
     case 0x40022000:
       if ((v & 0x800) && (v & 0x200)) broken(r, "cache emptied while on", v);
       if ((v & 0x1000) && !(v & 0x400)) t->cache_stale = 0;
-      t->acr = v & 0x7FF; return 1;
+      t->acr = v & 0x7FFFF; return 1; /* bit 18, DBG_SWEN: 0 switches the debug part off (see begin) */
     case 0x40022008:
       if (t->key_dead) { broken(r, "key after a wrong key", v); return 0; }
       if (t->key_step == 0 && v == 0x45670123) t->key_step = 1;
@@ -180,7 +200,7 @@ static int mem_write(int r, uint32_t a, uint32_t v) {
       if (t->cr >> 31) { broken(r, "CR written while locked", v); return 1; }
       if ((v & 3) == 3) broken(r, "PG and PER together", v);
       if (v & (1u << 27)) { /* OBL_LAUNCH: a system reset */
-        core_reset(r); core_start(r); return 1;
+        own_reset(r); return 1;
       }
       if (v & (1u << 16)) {
         if (!(v & 2) || !(t->cr & 2)) { broken(r, "STRT without PER set first", v); return 1; }
@@ -193,7 +213,8 @@ static int mem_write(int r, uint32_t a, uint32_t v) {
       }
       if (v & (1u << 17)) {
         if (t->cr & (1u << 30)) { broken(r, "option start while locked", v); return 1; }
-        if ((t->optr_new & 0xFF) != (t->optr & 0xFF)) broken(r, "read protection changed", t->optr_new);
+        if ((t->optr_new & 0xFF) != 0xAA) broken(r, "read protection switched on", t->optr_new);
+        if ((t->optr & 0xFF) == 0xCC) { broken(r, "level 2 is for ever", v); return 1; }
         t->op = 3; t->busy_until = board_ns + 25000000ull;
       }
       if (v & (1u << 31)) { t->cr |= 0xC0000000u; }
@@ -213,6 +234,7 @@ static void step_tar(chip_t *t) { if (((t->csw >> 4) & 3) == 1) t->tar = (t->tar
 /* 1 OK, 2 WAIT, 4 FAULT */
 static uint32_t begin(int r) {
   chip_t *t = &c[r];
+  if (!(t->acr & (1u << 18))) return 0; /* the program behind the wires switched the debug part off: silence until a reset */
   int ap = t->req & 1, rd = (t->req >> 1) & 1; uint32_t a = (t->req & 0xC);
   if (t->need_id && !(rd && !ap && a == 0)) { broken(r, "first access after a line reset was not the ID", t->req); return 0; }
   t->need_id = 0;
@@ -360,8 +382,9 @@ static void resets(void) {
     chip_t *t = &c[r];
     if (!t->powered) continue;
     double v = rrst_dead ? 3.3 : v_rrst;
+    if (v < 0.8 && t->hold) t->hold = 0;
     if (v < 0.8 && !t->in_reset) { t->in_reset = 1; core_reset(r); }
-    if (v > 2.31 && t->in_reset) { t->in_reset = 0; core_start(r); }
+    if (v > 2.31 && t->in_reset && !t->hold) { t->in_reset = 0; core_start(r); }
   }
 }
 void board_time(uint32_t ns) {
@@ -383,7 +406,7 @@ void board_new(uint32_t seed) {
     c[r].optr = 0xFFEFF8AAu; c[r].idcode = 0x20036468u; c[r].kb = 128; c[r].drive = -1; c[r].in_reset = 1;
   }
   host_en = rrst_on = rrst_dead = s_en = 0; v_rrst = 0; wait_pm = 0; noise = 0; cut_at = 0; ap_dead_in_reset = 0;
-  board_clocks = board_ns = 0; board_cut = 0; board_violations = board_erases = board_writes = board_noise_hits = board_pushes = 0;
+  board_clocks = board_ns = 0; board_cut = 0; board_violations = board_erases = board_writes = board_noise_hits = board_pushes = board_half_options = board_mass_erases = 0;
   board_violation_text[0] = 0;
 }
 uint8_t *board_flash(int r) { return c[r].flash; }

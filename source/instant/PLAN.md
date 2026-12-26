@@ -16,7 +16,9 @@ At start-up the talker powers the readers, listens for their frames, and when a 
 writes the program into that reader over the debug wires (RSWDIO shared, RSWCLK1..3, RRST shared), checks it, and starts it. Blank readers need nothing special.
 A reader that fails three times is skipped and reported over USB; the other keys still work. Never writes when the build number already matches.
 
-Start-up order: S_EN high (readers' supplies), 2 ms, RRST released, wait for frames. Drive S_EN and RRST only high or let go, never low. A_KILL open drain.
+Start-up order: S_EN high (readers' supplies), 5 ms, RRST released, wait for frames. Drive S_EN and RRST only high or let go, never low. A_KILL open drain.
 RRST has a 2.2k pull-down on the board, S_EN a 12k pull-down. To reset the readers, let RRST go.
+The loader also sets each reader's reset leg to input only (NRST_MODE = 1), so a reader that restarts itself does not pull the other two down.
+A reader that worked and falls silent: RRST is let go for 6 ms after 0.1, 1 and 10 s, then no more until it has run for a minute.
 
 File ownership: reader/ and common/ = reader work. loader/ = debug-wire programmer. ../fw = talker work.

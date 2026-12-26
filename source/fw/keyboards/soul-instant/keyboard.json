@@ -564,7 +564,6 @@
     "instant": true,
     "vendor": {
       "name": "instant",
-      "header_sha256": "3151f970eb31a047767b678c9ed37d1352918d9118f735a6f93bb1ad012a7559",
       "app_origin": "0x08000800",
       "header_size": "0x800",
       "app_limit": "0x08033000"

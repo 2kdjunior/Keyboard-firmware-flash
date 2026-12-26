@@ -56,6 +56,7 @@ ROM_ENTRY = 0x1FFFA500
 FLAG = 0x20017FFC
 USB = 0x40040000
 GINTSTS, DAINT, DIEPEMPMSK, DCTL = USB + 0x14, USB + 0x818, USB + 0x834, USB + 0x804
+PCGCCTL, RWUSIG = USB + 0xE00, 1
 SOF, USBSUSP, USBRST, ENUMDNE, IEPINT, WKUINT = 1 << 3, 1 << 11, 1 << 12, 1 << 13, 1 << 18, 1 << 31
 XFRC, TXFE = 1, 1 << 7
 RING = 32 * 16
@@ -154,6 +155,8 @@ class Board:
         self.got, self.armed_at = [], {}
         self.polling = False
         self.isr_worst = {}
+        self.phy_stopped, self.wakes = False, []
+        self.pulses, self.dead_after = [], set()
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         uc.mem_map(FLASH, 0x40000)
         f = bytearray(b"\xff" * 0x40000) if flash is None else bytearray(flash)
@@ -376,6 +379,11 @@ class Board:
             ep = (w - USB >> 12) - 1
             self.fifo[ep] = self.fifo.get(ep, b"") + v.to_bytes(sz, "little")
             return
+        elif w == PCGCCTL:
+            self.phy_stopped = bool(new & 1)
+        elif w == DCTL and new & RWUSIG and not s.get(w, 0) & RWUSIG:
+            # (The wake signal needs the PHY's clock)
+            self.wakes.append((self.cyc, not self.phy_stopped))
         s[w] = new
         for r in range(3):
             if w == SPI[r]:
@@ -409,10 +417,11 @@ class Board:
             self.power_gap = self.cyc - (self.s_en or self.cyc)
         if up != getattr(self, "running", False):
             self.running = up
+            self.pulses.append((self.cyc, up, bool(out(1))))
             for r in range(3):
                 self.epoch[r] += 1
                 self.stream[r], self.cs_low[r] = False, None
-                if up and r not in self.missing:
+                if up and r not in self.missing and r not in self.dead_after:
                     self.at(self.us(300 + 40 * r), lambda r=r, e=self.epoch[r]: self._start(r, e))
 
     def _start(self, r, e):
@@ -533,6 +542,10 @@ class Board:
         self.at(self.cyc + 125 * MHZ, self._poll)
 
     def usb_event(self, bits):
+        # (A stopped PHY clock hears the end of a suspend, but no bus reset:
+        # the careful reading of the manual)
+        if self.phy_stopped and bits & (USBRST | ENUMDNE):
+            return
         self.irqs.append(("OTGHS_IRQHandler", lambda: setattr(self, "bus", self.bus | bits), None))
 
     def plug(self):
@@ -572,7 +585,7 @@ u32 = lambda b, o: struct.unpack_from("<I", b, o)[0]  # noqa: E731
 b = Board()
 ok(b.boot() == "tud_rhport_init", "from 0x08000000 through the check, the readers and the calibration to USB")
 ok(b.shadow.get(VTOR) == 0x08000800, "the vector table is the program's")
-ok(b.power_gap >= 2 * MHZ * 1000 * 0.99, f"S_EN high, then RRST let up {b.power_gap / MHZ / 1000:.2f} ms later")
+ok(b.power_gap >= 5 * MHZ * 1000 * 0.99, f"S_EN high, then RRST let up {b.power_gap / MHZ / 1000:.2f} ms later")
 ok(not b.low_driven, "S_EN and RRST are never driven low")
 ok(b.loads == [], "all three readers answer with the build carried here: nothing is written")
 ok(not any(x[0] in ("bad-write", "bad-erase") or x[1] < 0x08033800 for x in b.log if x[0] != "reg"),
@@ -749,7 +762,8 @@ for _ in range(4):
     b.run(None, 1.3)
     b.lie = (*WHERE[down], b.rest[down])
     b.run(None, 1.3)
-ok(not b.reports(), "a single wrong reading neither presses a key at rest nor lets a held one go")
+lied = b.reports()
+ok(not lied, f"a single wrong reading neither presses a key at rest nor lets a held one go {[(round((x[0] - lied[0][0]) / MHZ), sorted(x[1])) for x in lied]}")
 
 # --- 4. A reader falls silent, comes back, is bent by one clock ----------------
 b.got.clear()
@@ -923,6 +937,10 @@ print(f"  first 2 KB: sha256 {hashlib.sha256(stub).hexdigest()[:16]}, {len(stub.
 
 # --- 9. Asleep -------------------------------------------------------------------
 b = Board(seed=8).ready()
+s_ = SYMS["staged_buffer"]
+b.uc.mem_write(s_, bytes([1, 6, 0, 0, 0, 3, 1, 0, 0, 0, 0, 0]))  # SET_FEATURE: the PC allows it to wake it
+b.call("dcd_event_handler", s_, 0)
+b.run(None, 1)
 b.usb_event(USBSUSP)
 b.shadow[USB + 0x808] = 1
 b.run(None, 1)
@@ -933,22 +951,82 @@ ok(asleep and not b.running, "USB suspended for half a second: sensors and reade
 on = [0.0, None]
 b.ms_len = MHZ * 1000
 woke = []
-b.skips[SYMS["tud_remote_wakeup"] & ~1] = lambda: woke.append(b.cyc) or 1
 t0 = b.cyc
 on_t = 0.0
 while b.cyc < t0 + 250 * MHZ * 1000:
     was, x = b.s_en is not None, b.cyc
     b.run(None, 0.1)
     on_t += (b.cyc - x) if was or b.s_en is not None else 0
-ok(not woke and on_t / (b.cyc - t0) < 0.08, f"no key: it stays asleep, sensors on {100 * on_t / (b.cyc - t0):.1f}% of the time")
+ok(not b.wakes and on_t / (b.cyc - t0) < 0.08, f"no key: it stays asleep, sensors on {100 * on_t / (b.cyc - t0):.1f}% of the time")
 t = b.press(key("Space"), 1000, us=3000)
 b.run(None, 200)
+woke = [x for x, _ in b.wakes]
+ok(woke and all(x for _, x in b.wakes), "the wake signal goes out with the PHY's clock running")
 ok(woke and woke[0] - t < 130 * MHZ * 1000, f"a key held down wakes the PC after {(woke[0] - t) / MHZ / 1000 if woke else 0:.0f} ms")
 b.usb_event(WKUINT)
-b.run(None, 4)
+b.run(None, 9)                               # (5 ms of it for the readers' supply)
 ok(b.running and not b.uc.mem_read(SYMS["board_sleeping"], 1)[0], "the PC wakes up: readers on again")
 
-# --- 10. The second talker's place, alone and beside A -----------------------------
+# A PC that is switched on: a bus reset straight out of the suspend
+b.press(key("Space"), 0, us=100)
+b.run(None, 3)
+b.usb_event(USBSUSP)
+b.shadow[USB + 0x808] = 1
+b.run(None, 1)
+b.ms_len = MHZ * 20
+b.run(None, 12)
+b.ms_len = MHZ * 1000
+ok(b.uc.mem_read(SYMS["board_sleeping"], 1)[0], "suspended again")
+b.shadow[USB + 0x808] = 0
+b.got.clear()
+b.usb_event(USBRST | ENUMDNE)
+b.run(None, 8)
+b.uc.mem_write(s_, bytes([1, 6, 0, 0, 0, 9, 1, 0, 0, 0, 0, 0]))
+b.call("dcd_event_handler", s_, 0)
+b.run(None, 8)
+ok(b.call("tud_mounted") & 1 and b.running and not b.uc.mem_read(SYMS["board_sleeping"], 1)[0],
+   "a bus reset straight out of the suspend: set up again, readers on")
+b.got.clear()
+b.press(key("D"), 1000, us=1500)
+b.run(None, 3)
+ok(b.reports() and b.reports()[-1][1] == {7}, "... and keys are reported")
+
+# --- 10. A reader that falls silent for good ---------------------------------------
+b = Board(seed=9).ready()
+r = WHERE[key("A")][0]
+other = key("P") if WHERE[key("P")][0] != r else key("5")
+b.pulses.clear()
+b.low_driven = False
+t = b.cyc
+b.silence(r)
+b.run(None, 130)
+ok(len(b.pulses) == 2 and 95 < (b.pulses[0][0] - t) / MHZ / 1000 < 105 and 4.9 < (b.pulses[1][0] - b.pulses[0][0]) / MHZ / 1000 < 7.5
+   and all(x[2] for x in b.pulses) and not b.low_driven,
+   f"a stuck reader: RRST let go for {(b.pulses[1][0] - b.pulses[0][0]) / MHZ / 1000:.1f} ms after {(b.pulses[0][0] - t) / MHZ / 1000:.0f} ms, power stays on, nothing driven low")
+ok(not b.reports(t) and not b.call("analog_stalled") & 1, "no key changed")
+b.press(key("A"), 1000, us=1500)
+b.run(None, 3)
+ok(b.reports()[-1][1] == {4}, "... and its keys work again")
+b.press(key("A"), 0, us=500)
+b.press(other, 1000, us=1500)
+b.run(None, 3)
+b.got.clear()
+b.pulses.clear()
+b.dead_after.add(r)
+b.silence(r)
+t = b.cyc
+while b.cyc < t + 2000 * MHZ * 1000:         # ten times as fast, but not while the readers restart
+    near = b.pulses and b.cyc - b.pulses[-1][0] < 25 * MHZ * 1000
+    b.ms_len = MHZ * (1000 if near else 100)
+    b.run(None, 1)
+ok(len(b.pulses) == 4, f"one that is dead for good: {len(b.pulses) // 2} more tries, then left alone")
+ok(not b.reports(), "a key held on another reader stays down all the while")
+b.ms_len = MHZ * 1000
+b.press(other, 0, us=500)
+b.run(None, 4)
+ok(b.reports()[-1][1] == set(), "... and is let go when the finger is")
+
+# --- 11. The second talker's place, alone and beside A -----------------------------
 b = Board(role_b=True, missing={0})
 b.boot()
 ok(b.loads == [], "in talker B's place it leaves the readers' debug wires alone")

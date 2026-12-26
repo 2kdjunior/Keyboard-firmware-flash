@@ -39,6 +39,7 @@ extern int board_cut;                       /* the power is gone */
 extern uint32_t board_violations;           /* rules broken by the programmer */
 extern char board_violation_text[256];
 extern uint32_t board_erases, board_writes; /* pages, double words */
+extern uint32_t board_half_options, board_mass_erases; /* settings left half written by a power cut; whole chips rubbed out */
 extern uint32_t board_noise_hits, board_pushes; /* pushes: two parts driving RSWDIO against each other */
 int board_running(int reader);              /* started from its flash with a good table */
 int board_halted(int reader);

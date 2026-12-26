@@ -36,6 +36,7 @@ static void all_good(const char *what, uint8_t mask) {
     CHECK(holds(r), "%s reader %d", what, r);
     CHECK(board_running(r), "%s reader %d not running", what, r);
     CHECK(!board_debug_left(r), "%s reader %d", what, r);
+    CHECK(((board_get_option(r) >> 28) & 3) == 1 && (board_get_option(r) & 0xFF) == 0xAA, "%s reader %d settings %08x", what, r, board_get_option(r));
   }
 }
 
@@ -105,16 +106,23 @@ static void t_faults(void) {
   CHECK(board_flash(2)[0] == 0xFF, " ");
   all_good("wrong chip", 5);
   board_new(7);
-  board_option(1, 0xFFEFF8BBu); /* read protected */
+  board_option(1, 0xFFEFF8CCu); /* protected for ever: hands off */
   CHECK(!instant_loader_run(7) && instant_loader_error(1) == INSTANT_LOADER_ERR_LOCKED, " ");
-  CHECK(board_get_option(1) == 0xFFEFF8BBu, " ");
-  all_good("locked", 6);
+  CHECK(board_get_option(1) == 0xFFEFF8CCu, " ");
+  all_good("locked for ever", 6);
+  board_new(7);
+  memcpy(board_flash(1), old_img, sizeof old_img);
+  board_option(1, 0xFFFFFFFFu); /* settings lost in a power cut: counts as protected, and is taken back */
+  CHECK(instant_loader_run(7), "%d", instant_loader_error(1));
+  CHECK(board_mass_erases == 1, " ");
+  all_good("half written settings", 7);
   board_new(8);
-  board_option(1, 0xFBEFF8AAu); /* the pin is ignored, nBOOT0 = 1: starts flash, leave it */
+  board_option(1, 0xFBEFF8AAu); /* the pin is ignored, nBOOT0 = 1: starts flash, leave that part */
   board_option(2, 0xF3EFF8AAu); /* the pin is ignored, nBOOT0 = 0: would never start the program */
   CHECK(instant_loader_run(7), "%d", instant_loader_error(2));
   all_good("boot setting", 7);
-  CHECK(board_get_option(1) == 0xFBEFF8AAu && board_get_option(2) == 0xFFEFF8AAu && board_get_option(3) == 0xFFEFF8AAu, "%08x", board_get_option(2));
+  CHECK(board_get_option(1) == 0xDBEFF8AAu && board_get_option(2) == 0xDFEFF8AAu && board_get_option(3) == 0xDFEFF8AAu, "%08x", board_get_option(2));
+  CHECK(board_mass_erases == 0, " ");
   board_new(9);
   board_rrst_broken(1); /* reset wire open: still works by force */
   bool ok = instant_loader_run(7);
@@ -192,6 +200,31 @@ static void t_cut(int steps, bool talker_only) {
   CHECK(started_half == 0, "%d half programs started", started_half);
   printf("  %s at %d places: all recovered; %d half-written readers seen, %d of them started\n", talker_only ? "talker restarted" : "power cut", 2 * steps, half, started_half);
 }
+/* The program is in already, only the settings are new: cuts all over that short time */
+static void t_cut_settings(int steps, bool talker_only) {
+  uint32_t half = 0;
+  uint64_t total = 0;
+  for (int i = -1; i < steps; i++) {
+    board_new(500 + i);
+    for (int r = 1; r <= 3; r++) memcpy(board_flash(r), img, sizeof img);
+    if (i >= 0) { if (talker_only) board_talker_stops_at(1 + total * i / steps); else board_power_cut_at(1 + total * i / steps); }
+    instant_loader_run(7);
+    if (i < 0) { total = board_clocks; continue; }
+    if (!board_cut) continue;
+    if (talker_only) board_talker_reset(); else board_power_cycle();
+    half += board_half_options;
+    CHECK(board_violations == 0, "at %d", i);
+    if (talker_only || (i & 1)) { /* half of the time it is started once in between, as it would be */
+      board_s_en(1); board_rrst(1);
+      for (int k = 0; k < 40; k++) board_time(100000);
+      if (!talker_only) board_power_cycle();
+    }
+    CHECK(instant_loader_run(7), "settings cut at %d: %d %d %d", i, instant_loader_error(1), instant_loader_error(2), instant_loader_error(3));
+    all_good("settings cut", 7);
+  }
+  CHECK(talker_only || half > 20, "%u", half);
+  printf("  %s at %d places while the settings are written: all recovered (%u times they were left half written)\n", talker_only ? "talker restarted" : "power cut", steps, half);
+}
 static void t_image(void) {
   board_new(70);
   uint8_t save[8];
@@ -211,6 +244,8 @@ int main(int argc, char **argv) {
   t_noise(20 * n);
   t_cut(150 * n, false);
   t_cut(150 * n, true);
+  t_cut_settings(400 * n, false);
+  t_cut_settings(400 * n, true);
   printf("%d checks, %d failed\n", checks, fails);
   return fails != 0;
 }

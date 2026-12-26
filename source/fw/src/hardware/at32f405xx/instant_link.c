@@ -295,6 +295,11 @@ void instant_link_stop(void) {
     __enable_irq();
     link_hw[r].spi->ctrl1 = 0;
     link_hw[r].dma->ctrl = 0;
+    // (What is in the ring still is not looked at any more)
+    link_state[r].at =
+        (uint8_t)((RING_FRAMES - (link_hw[r].dma->dtcnt + 15u) / 16u) %
+                  RING_FRAMES);
+    link_taken(&link_state[r]);
     instant_core.reader[r].alive = false;
     instant_core.reader[r].counting = false;
   }
@@ -331,6 +336,12 @@ static void link_silent(uint32_t r) {
     instant_core.key[k].value = key_matrix[k].adc_rest_value;
     matrix_release_key((uint8_t)k);
   }
+}
+
+void instant_link_drop_silent(void) {
+  for (uint32_t r = 0; r < IC_READERS; r++)
+    if (!instant_core.reader[r].alive)
+      link_silent(r);
 }
 
 // Frames of reader r have had a good CRC: that counts from when its newest one
@@ -707,9 +718,10 @@ bool analog_live_take(analog_live_t *out) {
 }
 
 bool analog_stalled(void) {
+  // (While this program itself restarts them, held keys stay held)
   return instant_asleep() ||
-         !(instant_core.reader[0].alive || instant_core.reader[1].alive ||
-           instant_core.reader[2].alive);
+         !(instant_restarting() || instant_core.reader[0].alive ||
+           instant_core.reader[1].alive || instant_core.reader[2].alive);
 }
 
 uint32_t analog_fault_count(void) {

@@ -33,7 +33,7 @@ typedef enum {
   INSTANT_LOADER_ERR_NOT_HALTED = 4, /* did not stop at the reset vector (RRST wire?) */
   INSTANT_LOADER_ERR_WRONG_CHIP = 5, /* not an STM32G431; detail = the ID word */
   INSTANT_LOADER_ERR_FLASH_SIZE = 6, /* program bigger than the chip; detail = KB */
-  INSTANT_LOADER_ERR_LOCKED = 7,     /* read protection is on; detail = FLASH_OPTR */
+  INSTANT_LOADER_ERR_LOCKED = 7,     /* locked for good (level 2); detail = FLASH_OPTR */
   INSTANT_LOADER_ERR_UNLOCK = 8,     /* flash would not unlock */
   INSTANT_LOADER_ERR_FLASH = 9,      /* flash reported an error; detail = FLASH_SR */
   INSTANT_LOADER_ERR_TIMEOUT = 10,   /* flash stayed busy */

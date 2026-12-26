@@ -48,9 +48,10 @@
  *    to the updater is to erase that one sector: the bootloader then stays
  *    in update mode. Soul never writes 0x08021800-0x08021FFF (Witmod's
  *    identity record, which the bootloader keeps too) nor below 0x08004000.
- *    The chip's ROM recovery mode is not used from Soul here: it talks on
- *    the full-speed pins (PA11 / PA12), and the W669 wires USB-C to the
- *    high-speed core (PB14 / PB15), so the W669 updater stands in for it.
+ *    The chip's ROM recovery mode is not used from Soul here: the W669
+ *    updater stands in for it. (It would talk on the W669's USB-C, the
+ *    high-speed core on PB14 / PB15, if the crystal is 12 MHz: Artery's
+ *    datasheet, section 2.5. Never tried on one.)
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software

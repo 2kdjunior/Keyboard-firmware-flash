@@ -10,7 +10,8 @@ Build (needs TinyUSB and Artery's library in the `--deps` folder, no PlatformIO)
     sh fw/keyboards/soul-instant/tests/run.sh             # about 15 minutes, --quick for instant_emu.py: 4
 
 `build/soul-instant/soul-instant.bin` goes to 0x08000000 through the chip's own USB loader (2E3C:DF11). It carries the
-readers' program. `instant/loader/make_load_file.py` makes the 256 KB file Soul HE takes for the first load.
+readers' program. Soul HE carries it (`python3 tools/bundle_instant.py`) and writes it with **Load Soul Instant 68**: see
+`instant/loader/LOADING.md`. `instant/loader/make_load_file.py` makes a 256 KB file for other programs.
 
 | Where | What |
 | --- | --- |
@@ -23,6 +24,10 @@ readers' program. `instant/loader/make_load_file.py` makes the 256 KB file Soul 
   program it goes there by itself: the first 2 KB check the rest at every start, and three failed starts in a row end
   there too. These 2 KB must stay the same in every version (`build.py` stops when they do not:
   `header_sha256` in `keyboard.json`). Only a load cut off while they are being written needs the BOOT button.
+- **It runs but the PC does not see it:** hold Esc at plug-in (that needs reader 1); if that fails, BOOT.
+- **A reader that worked and falls silent:** its keys are let go at once, and the readers' shared reset wire is let go for
+  6 ms after 0.1, 1 and 10 s. All three restart, and held keys of the other two stay down. The wire is never driven low.
+- **PC asleep:** the USB clock keeps running (no stop-clock here), so a wake-up or a bus reset always gets through.
 - **Which way a key reads** is found per key, from its first press, and kept in flash (page 0x08033800, before the settings).
 - **Asleep** the sensors are looked at every 120 ms: a key held that long wakes the PC, a quick tap may not.
 - **How long a key takes** (emulator, 216 MHz x 1.25 cycles an instruction, 1.8 in brackets; the chip itself has never
