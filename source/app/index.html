@@ -3,625 +3,118 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Soul 68 HE</title>
+<title>Soul HE</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<style>
-  /* Fonts: Geist and Geist Mono (SIL Open Font License, fonts/OFL-Geist.txt), bundled so the program works offline */
-  @font-face { font-family:"Geist"; src:url("fonts/Geist-Regular.woff2") format("woff2"); font-weight:400; font-style:normal; font-display:swap; }
-  @font-face { font-family:"Geist"; src:url("fonts/Geist-Medium.woff2") format("woff2"); font-weight:500; font-style:normal; font-display:swap; }
-  @font-face { font-family:"Geist"; src:url("fonts/Geist-SemiBold.woff2") format("woff2"); font-weight:600 700; font-style:normal; font-display:swap; }
-  @font-face { font-family:"Geist Mono"; src:url("fonts/GeistMono-Regular.woff2") format("woff2"); font-weight:400; font-style:normal; font-display:swap; }
-  @font-face { font-family:"Geist Mono"; src:url("fonts/GeistMono-Medium.woff2") format("woff2"); font-weight:500 700; font-style:normal; font-display:swap; }
-
-  :root {
-    color-scheme:dark;
-    /* surfaces: each step is lighter */
-    --bg:#0c0e14; --s1:#12151d; --s2:#181c26; --s3:#1f2430; --key:#1c212c; --key-top:#232937; --side:#090b10;
-    --line:#252a36; --line-2:#323949;
-    /* ink */
-    --text:#eceef4; --dim:#a3aaba; --faint:#7f889b;
-    /* one UI accent */
-    --accent:#7c9cff; --accent-hi:#97b0ff; --accent-ink:#0b0e14; --accent-soft:#7c9cff1f; --accent-line:#7c9cff66;
-    /* state only (never decoration) */
-    --ok:#5fd08a; --ok-soft:#5fd08a1a; --ok-line:#5fd08a40; --warn:#f1c466; --warn-soft:#f1c4661a; --warn-line:#f1c46640;
-    --bad:#ff7b7b; --bad-soft:#ff7b7b14; --bad-line:#ff7b7b55;
-    /* data palette: keyboard picture, legend, glance only */
-    --d-rt:#56c8f5; --d-intent:#b48cff; --d-ultra:#ff9ad5; --d-lp:#35d3b4; --d-socd:#ffa15c;
-    /* old names, still read by the page code */
-    --panel:var(--s1); --intent:var(--d-intent); --ultra:var(--d-ultra);
-    /* type */
-    --font:"Geist", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    --mono:"Geist Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
-    /* shape + motion */
-    --r:12px; --r-sm:8px; --r-key:6px; --ease:cubic-bezier(.2,.7,.2,1); --ease-out:cubic-bezier(.23,1,.32,1);
-    --sidew:240px;
-  }
-  * { box-sizing:border-box; }
-  html { background:var(--bg); }
-  body { margin:0; background:var(--bg); color:var(--text); font:400 14px/1.5 var(--font); -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
-  ::selection { background:#7c9cff47; color:var(--text); }
-  ::-webkit-scrollbar { width:12px; height:12px; }
-  ::-webkit-scrollbar-thumb { background:var(--line-2); border-radius:99px; border:3px solid transparent; background-clip:padding-box; }
-  ::-webkit-scrollbar-thumb:hover { background-color:#414a5e; }
-  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background:transparent; }
-  b, strong { font-weight:600; }
-  code, kbd { font-family:var(--mono); font-size:.92em; }
-  a { color:var(--accent); text-underline-offset:3px; }
-  .hidden { display:none !important; }
-  .spacer { flex:1; }
-  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-
-  /* Layout */
-  .app { display:grid; grid-template-columns:var(--sidew) minmax(0, 1fr); min-height:100vh; }
-  main { max-width:1180px; width:100%; padding:0 32px 96px; }
-
-  /* Sidebar */
-  aside.side { position:sticky; top:0; height:100vh; overflow-y:auto; background:var(--side); border-right:1px solid var(--line); display:flex; flex-direction:column; padding:20px 12px 14px; gap:2px; transition:opacity .2s; }
-  body.flashing aside.side { pointer-events:none; opacity:.5; }
-  body.flashing #devs, body.flashing #at32rec, body.flashing .homemore { opacity:.45; }
-  .brand { display:flex; gap:11px; align-items:center; padding:0 8px 18px; }
-  .brand img { width:32px; height:32px; flex:none; }
-  h1 { font-size:15px; font-weight:600; margin:0; line-height:1.25; letter-spacing:-.005em; }
-  .brand small { display:block; color:var(--faint); font-size:12px; font-weight:400; }
-  .tabs { display:flex; flex-direction:column; gap:2px; margin:0; }
-  .tabs button { display:flex; align-items:center; justify-content:flex-start; gap:11px; height:36px; border:0; border-radius:8px; background:transparent; color:var(--dim); padding:0 10px; text-align:left; position:relative; font-weight:500; font-size:14px; }
-  .tabs button svg { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
-  .tabs button[aria-selected=true] { background:var(--accent-soft); color:var(--text); }
-  .tabs button[aria-selected=true] svg { color:var(--accent); }
-  .tabs button[aria-selected=true]::before { content:""; position:absolute; left:-12px; top:9px; bottom:9px; width:3px; border-radius:0 3px 3px 0; background:var(--accent); }
-  .tabs button:disabled { background:transparent; color:var(--dim); border:0; opacity:.45; cursor:not-allowed; }
-  .devpill { margin-top:auto; background:var(--s1); border:1px solid var(--line); border-radius:var(--r); padding:12px 12px 12px; font-size:13px; }
-  .devpill .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--faint); margin-right:7px; vertical-align:1px; }
-  .devpill.on .dot { background:var(--ok); box-shadow:0 0 0 3px #5fd08a26; }
-  .devpill.fake .dot { background:var(--warn); box-shadow:0 0 0 3px #f1c46626; }
-  .devpill b { font-size:13px; }
-  .devpill small { display:block; color:var(--dim); margin:2px 0 0; font-size:12px; }
-  .devpill #devprof { color:var(--faint); margin:1px 0 10px; }
-  .devpill #devprof:empty { display:none; }
-  .devpill label { display:block; color:var(--faint); font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; margin:10px 0 4px; }
-  .devpill select { width:100%; }
-  .devpill:not(.on):not(.fake) label, .devpill:not(.on):not(.fake) select { display:none; }
-
-  /* Top bar */
-  .ribbon { display:flex; align-items:center; gap:8px; margin:0 0 0; padding:7px 12px; background:var(--warn-soft); color:var(--warn); font-size:12.5px; font-weight:500; border:1px solid var(--warn-line); border-top:0; border-radius:0 0 10px 10px; }
-  .ribbon::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; flex:none; }
-  .ribbon.kbswap { background:var(--s2); color:var(--text); border-color:var(--line); }
-  .ribbon.kbswap::before { background:var(--accent); }
-  .ribbon.kbswap span { flex:1; }
-  .topbar { position:sticky; top:0; z-index:20; background:var(--bg); display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; padding:28px 0 16px; border-bottom:1px solid var(--line); margin-bottom:16px; }
-  .topbar .pagehead { flex:1; min-width:240px; }
-  .topbar .pagehead b { font-size:28px; line-height:1.2; font-weight:600; letter-spacing:-.02em; display:block; }
-  .topbar .pagehead span { color:var(--dim); font-size:14px; display:block; margin-top:4px; }
-  #status { min-height:24px; margin:0 0 16px; color:var(--dim); font-size:13.5px; display:flex; align-items:baseline; gap:9px; }
-  #status::before { content:""; flex:none; width:7px; height:7px; border-radius:50%; background:var(--faint); transform:translateY(-1px); }
-  #status:empty::before { display:none; }
-  #status.ok { color:var(--text); } #status.ok::before { background:var(--ok); box-shadow:0 0 0 3px #5fd08a26; }
-  #status.bad { color:#ffb0b0; } #status.bad::before { background:var(--bad); box-shadow:0 0 0 3px #ff7b7b26; }
-
-  /* Small tabs inside a page */
-  .topbar:has(.subtabs:not(.hidden)) { padding-bottom:0; }
-  .subtabs { flex-basis:100%; display:flex; gap:4px; margin:2px 0 -1px; overflow-x:auto; scrollbar-width:none; }
-  .subtabs button { background:transparent; border:0; border-bottom:2px solid transparent; border-radius:0; padding:9px 12px 10px; color:var(--dim); font-size:14px; white-space:nowrap; }
-  .subtabs button:first-child { margin-left:-12px; }
-  .subtabs button[aria-selected=true] { color:var(--text); border-bottom-color:var(--accent); }
-  .subtabs button:disabled { background:transparent; border-color:transparent; color:var(--faint); }
-  .subtabs button:focus-visible { outline-offset:-3px; border-radius:6px; }
-  @media (hover:hover) and (pointer:fine) { .subtabs button:hover:not(:disabled) { background:transparent; color:var(--text); border-color:transparent; } .subtabs button[aria-selected=true]:hover:not(:disabled) { border-bottom-color:var(--accent); } }
-
-  /* Type */
-  h2 { font-size:16px; line-height:1.3; margin:0 0 4px; color:var(--text); font-weight:600; letter-spacing:-.005em; }
-  h3 { font-size:16px; line-height:1.3; margin:0 0 12px; font-weight:600; }
-  h4 { font-weight:600; }
-  h2 + p.note, h3 + p.note { margin-top:0; }
-  p.note, .note { color:var(--dim); font-size:13.5px; line-height:1.55; }
-  p.note { margin:0 0 12px; max-width:78ch; }
-  .eyebrow { font-size:11px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--faint); }
-  .num, .val, .k .sub, .k .sub2, #kptime, td, .mono { font-family:var(--mono); font-variant-numeric:tabular-nums; }
-  .fact b, .onbox span, .gllines dd { font-variant-numeric:tabular-nums; }
-
-  /* Surfaces: one border level */
-  section {  background:var(--s1); border:1px solid var(--line); border-radius:var(--r); padding:20px 24px; margin:0 0 24px; }
-  /* Tabs made of cards: the cards sit straight on the page */
-  [data-panel=game], [data-panel=lowest], [data-panel=practice], [data-panel=fired] { background:none; border:0; padding:0; }
-  .row { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
-  .row > label:first-child { width:180px; color:var(--text); font-weight:500; font-size:13.5px; line-height:1.35; }
-  .row > label:first-child small { display:block; color:var(--faint); font-weight:400; font-size:12px; margin-top:1px; }
-  .row:last-child { margin-bottom:0; }
-  .auto { background:var(--s2); border:1px solid var(--line); border-radius:var(--r); padding:18px 20px; margin:0 0 16px; }
-  section.auto { margin-bottom:24px; }
-  .auto.on { border-color:var(--ok-line); }
-  .auto h4 { margin:0 0 6px; font-size:16px; line-height:1.3; }
-  .auto ul { margin:10px 0 0; padding-left:18px; color:var(--dim); font-size:13.5px; }
-  .auto ul li { margin:3px 0; }
-  .auto ul b { color:var(--text); font-weight:600; }
-
-  /* Buttons */
-  button { font:inherit; font-size:13.5px; font-weight:500; line-height:1.3; display:inline-flex; align-items:center; justify-content:center; gap:8px; background:var(--s3); color:var(--text); border:1px solid var(--line-2); border-radius:var(--r-sm); padding:8px 14px; cursor:pointer; text-align:center;
-    transition:transform .12s var(--ease), background-color .15s, border-color .15s, color .15s, box-shadow .15s; }
-  button:active:not(:disabled) { transform:scale(.97); }
-  button.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); font-weight:600; }
-  button.small { padding:5px 10px; font-size:13px; }
-  button.big { padding:12px 22px; font-size:15px; border-radius:10px; }
-  button.ghost, button.link { background:transparent; border-color:transparent; color:var(--dim); }
-  button.link { padding:4px 6px; text-decoration:underline; text-decoration-color:var(--line-2); text-underline-offset:4px; }
-  button.danger { color:var(--bad); border-color:var(--bad-line); background:var(--bad-soft); }
-  button.toggle[aria-pressed=true] { background:var(--accent-soft); border-color:var(--accent-line); color:var(--text); }
-  button:disabled, button.primary:disabled, button.danger:disabled, button.ghost:disabled { background:var(--s2); color:var(--faint); border-color:var(--line); cursor:not-allowed; opacity:1; }
-  button.ghost:disabled, button.link:disabled { background:transparent; border-color:transparent; }
-  @media (hover:hover) and (pointer:fine) {
-    button:hover:not(:disabled) { background:#272d3b; border-color:#3e475b; }
-    button.primary:hover:not(:disabled) { background:var(--accent-hi); border-color:var(--accent-hi); }
-    button.ghost:hover:not(:disabled) { background:var(--s3); border-color:transparent; color:var(--text); }
-    button.link:hover:not(:disabled) { background:transparent; color:var(--text); text-decoration-color:var(--dim); }
-    button.danger:hover:not(:disabled) { background:#ff7b7b24; border-color:var(--bad); }
-    button.toggle[aria-pressed=true]:hover { background:#7c9cff2e; }
-    .tabs button:hover:not(:disabled):not([aria-selected=true]) { background:var(--s2); color:var(--text); border-color:transparent; }
-    .tabs button[aria-selected=true]:hover { background:var(--accent-soft); border-color:transparent; }
-  }
-  kbd { display:inline-block; font-size:11px; line-height:1; padding:3px 5px; border-radius:4px; background:#0b0e1422; border:1px solid #0b0e1433; color:inherit; opacity:.8; font-weight:500; }
-  button:disabled kbd { background:transparent; border-color:var(--line); }
-
-  /* Fields */
-  input[type=number], input[type=text], input[type=search], input[type=url], input:not([type]), select {
-    background:var(--s2); color:var(--text); border:1px solid var(--line-2); border-radius:var(--r-sm); padding:8px 10px; font:inherit; font-size:13.5px; width:96px; transition:border-color .15s, background-color .15s; }
-  input[type=text], input[type=search], input[type=url], input:not([type]) { width:auto; }
-  input::placeholder { color:var(--faint); }
-  input[type=search]::-webkit-search-cancel-button { filter:invert(.7); }
-  select { appearance:none; padding-right:30px; cursor:pointer;
-    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a3aaba' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
-    background-repeat:no-repeat; background-position:right 10px center; }
-  select:disabled { color:var(--faint); cursor:not-allowed; }
-  select option { background:var(--s2); color:var(--text); }
-  select.wide { width:260px; }
-  @media (hover:hover) and (pointer:fine) {
-    input[type=number]:hover, input[type=text]:hover, input[type=search]:hover, input[type=url]:hover, input:not([type]):hover, select:hover:not(:disabled) { border-color:#424b60; }
-  }
-  input:focus, select:focus { outline:none; }
-  input[type=number]:focus, input[type=text]:focus, input[type=search]:focus, input[type=url]:focus, input:not([type]):focus, select:focus { border-color:var(--accent); }
-  :focus-visible, input:focus-visible, select:focus-visible, button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-
-  /* Checkbox and radio: real inputs, drawn here */
-  input[type=checkbox], input[type=radio] { appearance:none; flex:none; margin:0; width:16px; height:16px; border:1.5px solid #4a5368; background:var(--s1); cursor:pointer; display:inline-grid; place-content:center; vertical-align:-3px;
-    transition:background-color .15s, border-color .15s; }
-  input[type=checkbox] { border-radius:5px; }
-  input[type=checkbox]::after { content:""; width:8px; height:4.5px; border-left:2px solid var(--accent-ink); border-bottom:2px solid var(--accent-ink); transform:translateY(-1px) rotate(-45deg) scale(0); transition:transform .14s var(--ease); }
-  input[type=checkbox]:checked { background:var(--accent); border-color:var(--accent); }
-  input[type=checkbox]:checked::after { transform:translateY(-1px) rotate(-45deg) scale(1); }
-  input[type=radio] { border-radius:50%; }
-  input[type=radio]:checked { border-color:var(--accent); background:radial-gradient(circle, var(--accent) 0 3.5px, transparent 4px); }
-  input[type=checkbox]:disabled, input[type=radio]:disabled { opacity:.4; cursor:not-allowed; }
-  @media (hover:hover) and (pointer:fine) { input[type=checkbox]:hover:not(:disabled):not(:checked), input[type=radio]:hover:not(:disabled):not(:checked) { border-color:var(--dim); } }
-  /* Switches (#lpon, #rton) */
-  .switch { display:inline-flex; align-items:center; gap:10px; cursor:pointer; font-weight:600; }
-  .switch input, input.sw { appearance:none; width:40px; height:22px; border-radius:999px; background:var(--s3); border:1px solid var(--line-2); position:relative; cursor:pointer; display:inline-block; flex:none; vertical-align:middle; transition:background-color .15s, border-color .15s; }
-  .switch input::after, input.sw::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--dim); border:0; transform:none; box-shadow:0 1px 2px #0006; transition:transform .18s var(--ease), background-color .15s; }
-  .switch input:checked, input.sw:checked { background:var(--accent); border-color:var(--accent); }
-  .switch input:checked::after, input.sw:checked::after { transform:translateX(18px); background:var(--accent-ink); }
-  .switch input:disabled, input.sw:disabled { opacity:.4; }
-
-  /* Sliders */
-  input[type=range] { -webkit-appearance:none; appearance:none; flex:1; min-width:160px; max-width:380px; height:22px; background:transparent; cursor:pointer; margin:0; --fill:0%; }
-  input[type=range]::-webkit-slider-runnable-track { height:4px; border-radius:99px; background:linear-gradient(to right, var(--accent) var(--fill), var(--s3) var(--fill)); }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:16px; height:16px; border-radius:50%; background:var(--text); border:0; margin-top:-6px; box-shadow:0 1px 3px #000a, 0 0 0 0 var(--accent-soft); transition:box-shadow .15s; }
-  input[type=range]:focus-visible { outline:none; }
-  input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow:0 1px 3px #000a, 0 0 0 4px var(--accent-line); }
-  input[type=range]:active::-webkit-slider-thumb { box-shadow:0 1px 3px #000a, 0 0 0 6px var(--accent-soft); }
-  input[type=range]:disabled { cursor:not-allowed; opacity:.5; }
-  @media (hover:hover) and (pointer:fine) { input[type=range]:hover:not(:disabled)::-webkit-slider-thumb { box-shadow:0 1px 3px #000a, 0 0 0 6px var(--accent-soft); } }
-  #hue::-webkit-slider-runnable-track { height:8px; background:linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
-  #hue::-webkit-slider-thumb { margin-top:-4px; border:2px solid var(--bg); width:18px; height:18px; }
-  .val { min-width:84px; text-align:right; background:var(--s2); border:1px solid var(--line); border-radius:6px; padding:3px 8px; font-size:12.5px; color:var(--text); white-space:nowrap; }
-  .val:empty::before { content:"–"; color:var(--faint); }
-  .rng { flex:1; min-width:160px; max-width:380px; display:flex; flex-direction:column; }
-  .rng input[type=range] { max-width:none; width:100%; }
-  .rng .ends { display:flex; justify-content:space-between; font-size:11px; color:var(--faint); margin-top:5px; line-height:1.2; }
-  .row:has(.rng) { margin-bottom:8px; }
-
-  /* Segmented control */
-  .seg { display:inline-flex; background:var(--s2); border:1px solid var(--line); border-radius:9px; padding:2px; gap:2px; }
-  .seg button { border:0; border-radius:7px; background:transparent; padding:4px 12px; font-size:13px; color:var(--dim); }
-  .seg button[aria-pressed=true] { background:var(--s3); color:var(--text); box-shadow:0 1px 2px #0005, inset 0 0 0 1px var(--line-2); }
-  @media (hover:hover) and (pointer:fine) { .seg button:hover:not([aria-pressed=true]):not(:disabled) { background:transparent; color:var(--text); border-color:transparent; } .seg button[aria-pressed=true]:hover { background:var(--s3); } }
-
-  /* Details */
-  details > summary { cursor:pointer; color:var(--dim); list-style:none; display:inline-flex; align-items:center; gap:7px; font-weight:500; font-size:13.5px; border-radius:6px; }
-  details > summary::-webkit-details-marker { display:none; }
-  details > summary::before { content:""; width:6px; height:6px; border-right:1.6px solid currentColor; border-bottom:1.6px solid currentColor; transform:rotate(-45deg); transition:transform .15s var(--ease); flex:none; margin:0 2px 0 1px; }
-  details[open] > summary::before { transform:translateY(-2px) rotate(45deg); }
-  @media (hover:hover) and (pointer:fine) { details > summary:hover { color:var(--text); } }
-  details.how { margin-top:12px; } details.how > div, details.how > p { margin-top:10px; }
-  details.tuck { margin-top:8px; } details.tuck + .row, details.tuck + .lrow, #lpfacts + .row { margin-top:12px; } details.tuck > p, details.tuck > div, details.tuck > ul { margin-top:8px; }
-
-  /* Chips, facts, banners */
-  .chip { display:inline-flex; align-items:center; gap:5px; border:1px solid var(--line-2); border-radius:999px; padding:1px 9px; font-size:12px; font-weight:500; color:var(--dim); margin-left:4px; vertical-align:2px; }
-  .chip.ok { color:var(--ok); border-color:var(--ok-line); background:var(--ok-soft); } .chip.warn { color:var(--warn); border-color:var(--warn-line); background:var(--warn-soft); } .chip.ultra { color:var(--d-ultra); border-color:#ff9ad540; }
-  .facts { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin-bottom:16px; }
-  .fact { background:var(--s2); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
-  .fact b { display:block; font-size:20px; font-weight:600; letter-spacing:-.015em; }
-  .fact span { color:var(--dim); font-size:12.5px; }
-  .banner { border-radius:10px; padding:10px 14px; margin-bottom:16px; background:var(--s2); border:1px solid var(--line); color:var(--dim); font-size:13.5px; }
-  .banner.rec { border-color:var(--ok-line); background:var(--ok-soft); color:var(--ok); }
-  .banner b { color:var(--text); }
-  .banner:empty { display:none; }
-  .notice { display:block; border:1px solid var(--warn-line); background:var(--warn-soft); color:#f6d58e; border-radius:10px; padding:10px 14px; margin-bottom:16px; font-size:13.5px; }
-  .notice summary { color:#c9ad6e; font-size:12.5px; margin-top:4px; }
-  .notice p { margin:6px 0 0; color:#d9c08a; font-size:12.5px; }
-  .pickhint { display:flex; align-items:center; gap:10px; color:var(--dim); font-size:13.5px; margin:0 0 16px; }
-  .pickhint::before { content:""; width:18px; height:18px; flex:none; background:var(--accent);
-    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4l7 17 2.5-7.5L21 11z'/%3E%3C/svg%3E") center/contain no-repeat; }
-  .pickhint b { color:var(--text); }
-
-  /* Device cards */
-  .devs { display:grid; gap:12px; margin-bottom:12px; }
-  .devs:empty { display:none; }
-  .dev { background:var(--s2); border:1px solid var(--line); border-radius:var(--r); padding:18px 20px; }
-  .dev.ready { border-color:var(--ok-line); } .dev.family, .dev.later, .dev.research, .dev.recovery, .dev.casefree { border-color:var(--warn-line); }
-  .dev h4 { margin:0 0 4px; font-size:18px; line-height:1.3; letter-spacing:-.01em; }
-  .dev .st { font-weight:500; margin:2px 0 8px; }
-  .dev.ready .st { color:var(--ok); } .dev.family .st, .dev.later .st, .dev.research .st, .dev.recovery .st, .dev.casefree .st { color:var(--warn); } .dev.no .st { color:var(--dim); }
-  .dev small { color:var(--faint); display:block; font-size:12.5px; }
-  .dev .reassure { display:flex; gap:8px; align-items:center; color:var(--ok); font-size:13px; margin:10px 0 0; }
-  .dev .reassure::before { content:""; width:14px; height:14px; flex:none; background:currentColor;
-    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6z'/%3E%3Cpath d='M9 12l2 2 4-4'/%3E%3C/svg%3E") center/contain no-repeat; }
-  .dev .row { margin-top:14px !important; gap:8px; }
-  .dev ul, .dev ol { font-size:13px; }
-  .stockset { margin-top:6px; }
-  #autolist li.bad { color:var(--bad); } #autolist li.warn { color:var(--warn); }
-  #autobox code { background:var(--s3); padding:1px 5px; border-radius:4px; }
-  .bar { height:8px; border-radius:99px; background:var(--bg); border:1px solid var(--line); overflow:hidden; margin:12px 0 10px; }
-  .bar i { display:block; height:100%; width:0; background:var(--accent); border-radius:99px; transition:width .3s var(--ease); }
-  #flashbox { background:var(--s2); border:1px solid var(--accent-line); border-radius:var(--r); padding:20px 22px; margin:0 0 16px; }
-  #flashbox #flashtitle { font-size:18px; letter-spacing:-.01em; }
-  #flashbox .bar { height:12px; }
-  #flashbox .warnline { color:var(--warn); font-size:13px; margin:8px 0 0; display:flex; align-items:center; gap:8px; }
-  #flashbox .warnline::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
-
-  /* Home: first run */
-  [data-panel=home] { display:flex; flex-direction:column; }
-  body.connected #home { order:5; }
-  .steps { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; margin:4px 0 20px; }
-  .step { position:relative; padding:14px 0 0; cursor:default; }
-  .step::before { content:""; position:absolute; left:0; right:0; top:0; height:3px; border-radius:99px; background:var(--line); transition:background-color .2s; }
-  .step.done::before { background:var(--ok); } .step.now::before { background:var(--accent); }
-  .step b { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; color:var(--faint); }
-  .step.now b, .step.done b { color:var(--text); }
-  .step b i { font-style:normal; width:20px; height:20px; border-radius:50%; display:inline-grid; place-items:center; font-size:11px; font-family:var(--mono); background:var(--s2); border:1px solid var(--line-2); color:var(--dim); flex:none; }
-  .step.now b i { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); }
-  .step.done b i { background:var(--ok); border-color:var(--ok); color:transparent; position:relative; }
-  .step.done b i::after { content:""; position:absolute; width:8px; height:4.5px; border-left:2px solid var(--accent-ink); border-bottom:2px solid var(--accent-ink); transform:translateY(-1px) rotate(-45deg); }
-  .step small { display:none; color:var(--faint); font-size:12.5px; margin:3px 0 0 28px; }
-  .step.now small { display:block; }
-  #home.empty #hometitle, #home.empty > .devs:not(#at32rec) { display:none; }
-  #home:not(.empty) #hero { display:none; }
-  .hero { display:flex; flex-direction:column; align-items:center; text-align:center; padding:12px 8px 8px; }
-  .heroart { position:relative; padding-top:64px; margin-bottom:22px; }
-  .heroart::before { content:""; position:absolute; left:50%; top:0; height:58px; width:2px; margin-left:-1px; background:linear-gradient(to bottom, transparent, var(--line-2)); }
-  .heroart::after { content:""; position:absolute; left:50%; top:40px; width:14px; height:20px; margin-left:-7px; border-radius:4px 4px 3px 3px; background:linear-gradient(var(--s3), var(--s2)); border:1px solid var(--line-2); box-shadow:0 0 0 4px var(--s1); }
-  .hero .mini { opacity:.9; }
-  .hero h2 { font-size:22px; letter-spacing:-.015em; margin:0 0 6px; }
-  .hero p.note { margin:0 auto 20px; max-width:46ch; font-size:14px; }
-  .heroacts { display:flex; gap:12px; align-items:center; justify-content:center; flex-wrap:wrap; }
-  .listening { display:inline-flex; align-items:center; gap:9px; color:var(--dim); font-size:13.5px; background:var(--s2); border:1px solid var(--line); border-radius:999px; padding:7px 14px 7px 12px; }
-  .listening i { width:8px; height:8px; border-radius:50%; background:var(--accent); position:relative; }
-  .listening i::after { content:""; position:absolute; inset:-4px; border-radius:50%; border:1.5px solid var(--accent); opacity:0; animation:ping 2s var(--ease-out) infinite; }
-  @keyframes ping { 0% { transform:scale(.6); opacity:.8; } 70%, 100% { transform:scale(1.6); opacity:0; } }
-  .heroalt { display:flex; gap:4px 14px; justify-content:center; align-items:center; flex-wrap:wrap; margin-top:14px; color:var(--faint); font-size:13px; }
-  .homemore { display:flex; flex-direction:column; gap:12px; margin-top:14px; padding:2px 0 0 18px; }
-  #moreways { margin-top:16px; }
-  .homemore > div:empty { display:none; }
-  .homemore > details > :not(summary) { margin-top:12px; }
-  #otherways .row { margin-bottom:12px; }
-  #getfw { padding:14px 16px; background:var(--s2); border:1px solid var(--line); border-radius:10px; }
-  #getfw > summary { color:var(--text); }
-  #home > h2 { margin-bottom:12px; }
-
-  /* Home: at a glance */
-  #glance { padding:20px 24px; }
-  .glhead { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:16px; }
-  .glhead h2 { margin:0; font-size:18px; letter-spacing:-.01em; }
-  .glhead h2 span { color:var(--dim); font-weight:500; }
-  .saved { display:inline-flex; align-items:center; gap:7px; font-size:12.5px; font-weight:500; color:var(--ok); background:var(--ok-soft); border:1px solid var(--ok-line); border-radius:999px; padding:3px 11px 3px 9px; margin-left:auto; }
-  .saved::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
-  .saved.not { color:var(--warn); background:var(--warn-soft); border-color:var(--warn-line); }
-  .glbody { display:grid; grid-template-columns:auto minmax(0, 1fr); gap:28px; align-items:center; }
-  .glkb { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:12px; cursor:pointer; transition:border-color .15s; }
-  @media (hover:hover) and (pointer:fine) { .glkb:hover { border-color:var(--accent-line); } }
-  .glkb .gllegend { display:flex; gap:12px; flex-wrap:wrap; margin-top:10px; font-size:11.5px; color:var(--faint); }
-  .glkb .gllegend i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:5px; vertical-align:0; }
-  .gllines { margin:0; display:grid; gap:0; }
-  @media (max-width:900px) { .glbody { grid-template-columns:minmax(0, 1fr); gap:18px; } .glkb { justify-self:start; } }
-  .gllines > div { display:grid; grid-template-columns:110px minmax(0, 1fr); gap:12px; padding:9px 0; border-top:1px solid var(--line); align-items:baseline; }
-  .gllines > div:first-child { border-top:0; padding-top:0; }
-  .gllines dt { color:var(--dim); font-size:13px; }
-  .gllines dd { margin:0; font-size:14px; font-weight:500; }
-  .gllines dd small { color:var(--faint); font-weight:400; font-size:12.5px; margin-left:4px; }
-  .mini { position:relative; }
-  .mini i { position:absolute; border-radius:3px; background:var(--key-top); box-shadow:inset 0 0 0 1px #ffffff0a; transition:background-color .2s, box-shadow .2s; }
-  .mini i.intent { background:#b48cff99; } .mini i.ultra { background:#ff9ad599; } .mini i.lp { background:#35d3b499; }
-  .mini i.rt { box-shadow:inset 0 -3px 0 #56c8f5cc, inset 0 0 0 1px #ffffff0a; }
-  .mini i.pair { box-shadow:inset 0 0 0 1.5px var(--d-socd); }
-  .mini i.pair.rt { box-shadow:inset 0 0 0 1.5px var(--d-socd), inset 0 -3px 0 #56c8f5cc; }
-  .hero .mini i { background:var(--s2); box-shadow:inset 0 0 0 1px var(--line-2); }
-
-  /* Home: quick setups and what is on */
-  .presets { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin-top:14px; }
-  .preset { position:relative; background:var(--s2); border:1px solid var(--line); border-radius:var(--r); padding:16px; display:flex; flex-direction:column; gap:6px; transition:border-color .15s; }
-  .preset .pic { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; background:var(--accent-soft); color:var(--accent); margin-bottom:6px; }
-  .preset .pic svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  .preset > b { font-size:15px; } .preset small { color:var(--dim); flex:1; font-size:13px; line-height:1.5; }
-  .preset button { align-self:flex-start; margin-top:8px; }
-  .preset.used { border-color:var(--ok-line); }
-  .preset.used::after { content:"Applied"; position:absolute; top:14px; right:14px; font-size:11.5px; font-weight:500; color:var(--ok); background:var(--ok-soft); border-radius:999px; padding:2px 9px; }
-  .preset.on button:disabled { background:var(--ok-soft); color:var(--ok); border-color:transparent; cursor:default; }
-  .preset.on button:disabled::before { content:""; width:12px; height:12px; background:currentColor;
-    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/contain no-repeat; }
-  @media (max-width:1100px) { .presets { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
-  .onnow { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 12px; align-items:center; }
-  .onnow::after { content:""; order:1; flex-basis:100%; height:0; }
-  .onbox { flex:1 1 220px; align-self:stretch; background:var(--s2); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
-  .onbox b { display:block; font-size:13.5px; font-weight:600; }
-  .onbox span { color:var(--dim); font-size:12.5px; }
-  .onbox b::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:8px; vertical-align:1px; border:1.5px solid var(--faint); }
-  .onbox.yes b::before { background:var(--ok); border-color:var(--ok); } .onbox.part b::before { background:var(--warn); border-color:var(--warn); }
-  .onbox.no { order:2; flex:0 0 auto; align-self:center; display:inline-flex; gap:6px; align-items:baseline; padding:4px 12px; border-radius:999px; background:transparent; }
-  .onbox.no b { font-weight:500; color:var(--dim); font-size:12.5px; } .onbox.no span { font-size:12.5px; color:var(--faint); }
-  .onbox.dup { display:none; }
-  .flow { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px 16px; margin:4px 0 12px; counter-reset:step; }
-  .flow div { padding:2px 0; font-size:13px; color:var(--dim); }
-  .flow div b { color:var(--text); display:block; font-size:13.5px; }
-  .flow div b::before { counter-increment:step; content:counter(step); display:inline-grid; place-items:center; width:18px; height:18px; border-radius:50%; margin-right:8px; font-size:11px; font-family:var(--mono); background:var(--accent-soft); color:var(--accent); vertical-align:1px; }
-  .stepline { display:flex; align-items:center; flex-wrap:wrap; gap:6px 0; margin:0 0 16px; font-size:13px; color:var(--dim); }
-  .stepline span { display:inline-flex; align-items:center; gap:8px; }
-  .stepline span + span::before { content:""; width:22px; height:1px; background:var(--line-2); margin:0 10px; }
-  .stepline i { font-style:normal; display:inline-grid; place-items:center; width:18px; height:18px; border-radius:50%; font-size:11px; font-family:var(--mono); background:var(--s3); color:var(--dim); }
-
-  /* The keyboard picture */
-  #pages { display:flex; flex-direction:column; }
-  #kbsec .kbscroll { overflow-x:auto; padding-bottom:2px; }
-  .deck { background:var(--bg); border:1px solid var(--line); border-radius:var(--r); padding:16px; margin:12px 0 14px; }
-  .selbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; color:var(--dim); font-size:13.5px; }
-  .selbar .picked { color:var(--text); font-weight:600; }
-  .selbar button { background:transparent; border-color:transparent; color:var(--dim); }
-  .selbar button.toggle { border-color:var(--line-2); }
-  @media (hover:hover) and (pointer:fine) { .selbar button:hover:not(:disabled) { background:var(--s3); border-color:transparent; color:var(--text); } .selbar button.toggle:hover { border-color:var(--line-2); } }
-  .kb { position:relative; margin:0 auto; user-select:none; }
-  .k { position:absolute; background:linear-gradient(180deg, var(--key-top), var(--key)); border:1px solid var(--line-2); border-radius:var(--r-key); overflow:hidden; cursor:pointer; padding:4px 6px; font-size:11px; line-height:1.2;
-    box-shadow:inset 0 1px 0 #ffffff0d, 0 1px 0 #0006; transition:border-color .12s, box-shadow .12s; }
-  @media (hover:hover) and (pointer:fine) { .k:hover { border-color:var(--accent-line); } }
-  .k:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-  .k.sel { border-color:transparent; box-shadow:0 0 0 2px var(--text), inset 0 0 0 999px var(--accent-soft); }
-  .k .lab { position:relative; z-index:1; font-weight:600; font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
-  .k .sub { position:relative; z-index:1; color:var(--dim); font-size:10px; display:block; line-height:1.25; }
-  .k .sub2 { display:block; position:relative; z-index:1; color:var(--d-rt); font-size:9.5px; line-height:1.1; }
-  .k .fill { position:absolute; left:0; right:0; bottom:0; height:100%; transform:scaleY(0); transform-origin:bottom; background:#3a4560; }
-  .k.down .fill { background:#7c9cffcc; }
-  .k.intentfire .fill { background:#b48cffcc; }
-  .k .marks { position:absolute; right:5px; bottom:5px; display:flex; gap:3px; z-index:1; }
-  .k .marks i { width:5px; height:5px; border-radius:50%; display:none; }
-  .k.m-rt .marks .d-rt { display:block; background:var(--d-rt); }
-  .k.m-intent .marks .d-it { display:block; background:var(--d-intent); }
-  .k.m-ultra .marks .d-it { display:block; background:var(--d-ultra); }
-  .k.m-lp .marks .d-it { display:block; background:var(--d-lp); }
-  .k.m-socd .marks .d-so { display:block; background:var(--d-socd); }
-  .k[title] { cursor:pointer; }
-  body[data-page=live] .k.tested { border-color:transparent; box-shadow:0 0 0 2px var(--ok), inset 0 0 0 999px var(--ok-soft); }
-  .legend { display:flex; gap:6px 18px; flex-wrap:wrap; align-items:center; color:var(--dim); font-size:12.5px; }
-  .legend i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; vertical-align:0; }
-  .legend i.sq { border-radius:2px; width:10px; height:10px; vertical-align:-1px; }
-  .legend .legnote { color:var(--faint); margin-left:auto; }
-  #livelegend { display:none; }
-  /* The picture's lens on each page */
-  body[data-page=live] #setlegend { display:none; }
-  body[data-page=live] #livelegend { display:flex; }
-  body[data-page=live] #kb .k .sub2, body[data-page=live] #kb .k .marks { display:none; }
-  body[data-page=live] #kb .k .sub { color:var(--text); }
-  body.keytesting[data-page=live] #kb .k .sub, body.keytesting #livelegend { display:none; }
-  body[data-page=keymap] #kb .k .sub2, body[data-page=keymap] #kb .k .marks, body[data-page=keymap] #setlegend { display:none; }
-  body[data-page=keymap] #kb .k .lab { font-size:13px; }
-  body[data-page=keymap] #kb .k .sub { display:none; }
-  body[data-page=keymap] #kb .k.layered .lab { font-size:10px; color:var(--faint); font-weight:500; }
-  body[data-page=keymap] #kb .k.layered .sub { display:block; font-family:var(--font); font-size:12.5px; font-weight:600; color:var(--text); }
-  body[data-page=keymap] #kb .k.layered.same .sub { color:var(--faint); font-weight:400; }
-  body:not([data-page=live]) #pages > #keytest { display:none; }
-
-  /* Performance */
-  [data-panel=keys] > .ptitle { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:4px; }
-  [data-panel=keys] > .ptitle h3 { margin:0; font-size:18px; letter-spacing:-.01em; }
-  [data-panel=keys] > .ptitle .pickwasd { display:none; }
-  [data-panel=keys].empty > .ptitle .pickwasd { display:inline-flex; }
-  [data-panel=keys].empty .pgroup .modes, [data-panel=keys].empty .pgroup .row, [data-panel=keys].empty .pgroup .grp, [data-panel=keys].empty .pgroup details { opacity:.4; pointer-events:none; }
-  .pgroup { padding-top:20px; margin-top:20px; border-top:1px solid var(--line); }
-  .ptitle + .pgroup, .ptitle + .banner + .pgroup { border-top:0; margin-top:8px; }
-  .ghead { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
-  .ghead h2 { margin:0; }
-  .ghead .gsub { color:var(--faint); font-size:13px; }
-  .modes { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:10px; margin-bottom:18px; }
-  .mode { display:grid; grid-template-columns:auto minmax(0, 1fr); column-gap:10px; align-items:start; align-content:start; background:var(--s2); border:1px solid var(--line); border-radius:10px; padding:12px 14px; cursor:pointer; transition:border-color .15s, background-color .15s; }
-  .mode input { margin:2px 0 0; grid-row:1 / span 2; }
-  .mode b { font-size:14px; } .mode small { grid-column:2; display:block; color:var(--dim); margin-top:2px; font-size:12.5px; line-height:1.5; }
-  .mode:has(input:checked), .mode.on { border-color:var(--accent); background:var(--accent-soft); }
-  @media (hover:hover) and (pointer:fine) { .mode:hover:not(:has(input:checked)) { border-color:var(--line-2); } }
-  .mode.swrow { grid-template-columns:minmax(0, 1fr) auto; column-gap:16px; align-items:center; }
-  .mode.swrow b, .mode.swrow small { grid-column:1; }
-  .mode.swrow input { grid-column:2; grid-row:1 / span 2; margin:0; }
-  .mode.swrow:has(input:checked), .mode.swrow.on { background:var(--s2); border-color:var(--line-2); }
-  .grp { margin-top:4px; }
-  .grp .row:first-child { margin-top:0; }
-  .grp p.note { margin:4px 0 0; }
-  .optline { display:flex; gap:9px; align-items:flex-start; margin:8px 0; color:var(--text); font-size:13.5px; line-height:1.5; cursor:pointer; }
-  .optline input { margin-top:2px; }
-  [data-panel=practice]:has(.auto:not(.hidden)) #practiceold { display:none; }
-  #controw small, .row > small { color:var(--faint); font-size:12.5px; }
-  details.more > summary { color:var(--text); font-size:14px; }
-  details.more[open] > summary { margin-bottom:14px; }
-  .savebar { position:sticky; bottom:16px; z-index:15; display:none; align-items:center; gap:10px; flex-wrap:wrap; margin:24px -8px -4px; padding:10px 10px 10px 18px; background:#1a1f2bf2; border:1px solid var(--accent-line); border-radius:var(--r); box-shadow:0 12px 32px #000a, 0 2px 6px #0006;
-    transition:transform .2s var(--ease-out), opacity .2s var(--ease-out); }
-  .savebar.dirty { display:flex; }
-  @starting-style { .savebar.dirty { transform:translateY(8px); opacity:0; } }
-  .savebar #savenote { color:var(--text); font-size:13.5px; }
-  .savebar #savenote b { font-weight:600; } .savebar #savenote span { color:var(--warn); }
-
-  /* Games */
-  .cards { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; margin-top:16px; align-items:stretch; }
-  @media (max-width:1000px) { .cards { grid-template-columns:minmax(0, 1fr); } }
-  .card { background:var(--s2); border:1px solid var(--line); border-radius:var(--r); padding:18px 20px; transition:opacity .2s, border-color .2s; display:flex; flex-direction:column; }
-  .card h4 { margin:0 0 4px; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-  .card h4 .chip { margin-left:auto; }
-  .card p { margin:0 0 12px; color:var(--dim); font-size:13.5px; line-height:1.55; }
-  .card.on { border-color:var(--ok-line); }
-  .card .row { margin:6px 0; flex-wrap:nowrap; gap:10px; }
-  .card .row > label:first-child { width:96px; flex:none; }
-  .card .row input[type=range] { flex:1; min-width:0; }
-  .card .row .val { min-width:72px; }
-  .card label.row { color:var(--text); cursor:pointer; }
-  .card label.row input { flex:none; }
-  .card select { width:auto; max-width:100%; }
-  .card .cardfoot { margin-top:auto; padding-top:8px; }
-  .card .note { font-size:12.5px; }
-  .card .pair { background:var(--s1); }
-  .pair { background:var(--s2); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:10px; }
-  .socdlist .pair { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
-  .socdlist .pair b { min-width:110px; }
-  .prio { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin:10px 0 16px; }
-
-  /* Key Print */
-  .recbar { display:flex; align-items:center; gap:16px; flex-wrap:wrap; background:var(--s2); border:1px solid var(--line); border-radius:var(--r); padding:14px 16px 14px 20px; margin-bottom:12px; }
-  .recbar .recinfo { flex:1; min-width:260px; display:flex; align-items:baseline; gap:6px 14px; flex-wrap:wrap; font-size:13.5px; color:var(--dim); }
-  .recbar .recinfo b { color:var(--text); font-size:15px; }
-  .recbar .recinfo .mono { color:var(--text); }
-  .recbar .recdot { width:9px; height:9px; border-radius:50%; background:var(--faint); align-self:center; }
-  .recbar.rec { border-color:var(--ok-line); }
-  .recbar.rec .recdot { background:var(--ok); box-shadow:0 0 0 4px #5fd08a26; animation:blink 1.6s ease-in-out infinite; }
-  @keyframes blink { 50% { opacity:.35; } }
-  #kpbanner { background:transparent; border:0; padding:0; margin:0 0 14px; }
-  #kpbanner.rec { background:transparent; }
-  #dnabox { border-color:var(--accent-line); }
-  #dnabox h4 { font-size:18px; }
-  .dna { display:grid; grid-template-columns:minmax(260px, 1.2fr) 1fr; gap:20px; align-items:start; margin-top:8px; }
-  .dna svg { width:100%; height:auto; display:block; }
-  .dna .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; text-align:center; font-size:12px; color:var(--dim); margin-top:8px; }
-  .dna .stats b { display:block; color:var(--text); font-size:14px; font-family:var(--mono); font-weight:500; }
-  .sugg { display:flex; gap:12px; align-items:center; border-top:1px solid var(--line); padding:10px 0; }
-  .sugg div { flex:1; } .sugg small { display:block; color:var(--dim); font-size:12.5px; }
-  #lpbox h4 { display:flex; align-items:center; gap:10px; margin:0 0 4px; }
-  #lpbox h4 .switch { margin-left:auto; }
-  #lpbox .facts { margin:14px 0 12px; }
-
-  /* Keymap */
-  .palette { display:flex; flex-direction:column; gap:12px; margin:8px 0 16px; }
-  .palette.found { flex-direction:row; flex-wrap:wrap; gap:6px; max-height:260px; overflow:auto; }
-  .palgrp { display:grid; grid-template-columns:110px minmax(0, 1fr); gap:12px; align-items:start; }
-  .palgrp .eyebrow { padding-top:8px; }
-  .palrow { display:flex; flex-wrap:wrap; gap:6px; }
-  .palette button { min-width:36px; height:34px; padding:0 10px; font-size:12.5px; background:linear-gradient(180deg, var(--key-top), var(--key)); border-color:var(--line-2); box-shadow:inset 0 1px 0 #ffffff0d, 0 1px 0 #0006; }
-  @media (hover:hover) and (pointer:fine) { .palette button:hover:not(:disabled) { border-color:var(--accent-line); background:linear-gradient(180deg, #283044, #1f2533); } }
-  #kcsearch { flex:1; max-width:420px; padding-left:34px;
-    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%237f889b' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:11px center; }
-
-  /* Lighting */
-  .lightgrid { display:grid; grid-template-columns:minmax(0, 1fr) auto; gap:32px; align-items:center; }
-  .lightprev { background:var(--bg); border:1px solid var(--line); border-radius:var(--r); padding:18px; }
-  .lightprev .mini i { transition:background-color .15s, box-shadow .15s; }
-  .lightprev small { display:block; text-align:center; color:var(--faint); font-size:12px; margin-top:10px; }
-  @media (max-width:1150px) { .lightgrid { grid-template-columns:minmax(0, 1fr); } .lightprev { justify-self:start; } }
-
-  /* Settings page */
-  .lgroup { margin-top:24px; }
-  .lgroup:first-of-type { margin-top:0; }
-  .lrow { display:flex; align-items:center; gap:16px; padding:14px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
-  .lgroup > .lrow:first-child, .lgroup > h2 + .lrow, [data-panel=check] > h3 + .lrow, .lgroup > .lrow.hidden + .lrow { border-top:0; }
-  .lrow > div { flex:1; min-width:240px; }
-  .lrow > div b { display:block; font-size:14px; }
-  .lrow > div small { display:block; color:var(--dim); font-size:13px; }
-  .lrow > div.pollctl { flex:0 0 auto; min-width:0; display:flex; gap:8px; align-items:center; }
-  #pollreads { margin-top:4px; }
-  #pollrate { min-width:216px; }
-  .lrow > button { min-width:200px; }
-  .lgroup:has(> .danger-zone) + details.tech { margin-top:22px; }
-  .danger-zone { border:1px solid var(--bad-line); background:var(--bad-soft); border-radius:var(--r); padding:4px 18px; }
-  .danger-zone .lrow { border-top-color:#ff7b7b26; }
-  .danger-zone .lrow:first-child { border-top:0; }
-  details.tech { margin:18px 0 0; }
-  details.tech > .facts { margin:12px 0; }
-  details.tech > #techfacts { margin-top:10px; display:grid; grid-template-columns:auto 1fr; gap:4px 20px; font-size:13px; color:var(--dim); max-width:520px; }
-  details.tech > #techfacts b { font-family:var(--mono); color:var(--text); font-weight:500; }
-
-  /* Tables */
-  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; font-size:12.5px; }
-  th, td { text-align:right; padding:7px 8px; border-bottom:1px solid var(--line); }
-  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align:left; }
-  th { color:var(--faint); font-weight:600; font-size:11.5px; letter-spacing:.02em; vertical-align:bottom; }
-  td { white-space:nowrap; font-size:12px; }
-  td:nth-child(2) { font-family:var(--font); font-weight:600; }
-  tbody tr { transition:background-color .12s; }
-  @media (hover:hover) and (pointer:fine) { tbody tr:hover { background:var(--s2); } }
-  .tablewrap { overflow-x:auto; margin-top:10px; }
-
-  /* Narrow window */
-  @media (max-width: 1100px) {
-    :root { --sidew:64px; }
-    aside.side { padding:14px 8px; }
-    .brand { padding:0 4px 10px; justify-content:center; } .brand div, .tabs button span, .devpill small, .devpill b, .devpill label { display:none; }
-    .tabs button { justify-content:center; padding:0; }
-    .tabs button[aria-selected=true]::before { left:-8px; }
-    .devpill { padding:8px 4px; text-align:center; } .devpill select { padding:4px 2px; font-size:12px; background-image:none; text-align:center; }
-    main { padding:0 24px 96px; }
-  }
-
-  /* Motion: fewer and gentler when asked */
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { transition-duration:0s !important; animation:none !important; }
-    .bar i { transition-duration:.3s !important; }
-  }
-</style>
+<link rel="stylesheet" href="ui/app.css">
 </head>
 <body data-page="home">
+<header class="top">
+  <h1 class="brand"><img src="icon.svg" alt="">Soul HE</h1>
+  <div class="devpill" id="devpill"><button class="devbtn" id="devbtn" type="button" popovertarget="devmenu"><span class="dot"></span><b id="devname">No keyboard</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="menu" id="devmenu" popover><small id="devfw">Plug it in to start</small><small id="devprof"></small>
+      <button type="button" data-go="home">Firmware and the way back</button>
+      <button type="button" id="addother">Add another keyboard</button>
+      <button type="button" data-go="board">Settings</button></div></div>
+  <span class="hidden" id="pretendbar">Nothing here reaches a real keyboard</span>
+  <span class="spacer"></span>
+  <div class="profs"><span id="proflabel">Profile</span><div class="seg" id="profseg" role="group" aria-labelledby="proflabel"></div><select id="profile" aria-label="Profile" tabindex="-1" disabled></select></div>
+  <span class="saved" id="glsaved" role="status">Saved</span>
+</header>
 <div class="app">
-<aside class="side">
-  <div class="brand"><img src="icon.svg" alt=""><div><h1>Soul 68 HE</h1><small>Hall effect keyboard setup</small></div></div>
-  <nav class="tabs" role="tablist" aria-label="Pages">
-    <button role="tab" data-tab="home" aria-selected="true" title="Home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></svg><span>Home</span></button>
-    <button role="tab" data-tab="keys" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Performance</span></button>
-    <button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/></svg><span>Games</span></button>
-    <button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M12 3a8 8 0 0 0-8 8v2M20 11a8 8 0 0 0-4-6.9M8 21a12 12 0 0 1-1-5v-5a5 5 0 0 1 10 0v2M12 11v5a10 10 0 0 0 2 6M17 17v1"/></svg><span>Key Print</span></button>
-    <button role="tab" data-tab="keymap" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span>Keymap &amp; lights</span></button>
-    <button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Test</span></button>
-    <button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
-  </nav>
-  <div class="devpill" id="devpill"><span class="dot"></span><b id="devname">No keyboard</b><small id="devfw">Plug it in to start</small><small id="devprof"></small>
-    <label for="profile">Profile</label>
-    <select id="profile" disabled></select></div>
-</aside>
+<nav class="tabs" role="tablist" aria-label="Pages" aria-orientation="vertical">
+  <button role="tab" data-tab="keys" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Actuation</span></button>
+  <button role="tab" data-tab="keymap" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span>Keys</span></button>
+  <button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3"/><circle cx="16" cy="11.5" r=".6"/><circle cx="18" cy="13.5" r=".6"/></svg><span>Game keys</span></button>
+  <button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a8 8 0 0 0-8 8v2M20 11a8 8 0 0 0-4-6.9M8 21a12 12 0 0 1-1-5v-5a5 5 0 0 1 10 0v2M12 11v5a10 10 0 0 0 2 6M17 17v1"/></svg><span>Key Print</span></button>
+  <button role="tab" data-tab="light" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 18h5M10.5 21h3"/><path d="M8.5 14.5a6 6 0 1 1 7 0c-.7.5-1 1.2-1 2h-5c0-.8-.3-1.5-1-2z"/></svg><span>Lights</span></button>
+  <button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Test</span></button>
+  <button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Settings</span></button>
+</nav>
 <main>
-  <div class="ribbon hidden" id="pretendbar">Pretend keyboard: nothing you change here reaches a real keyboard.</div>
   <div class="ribbon kbswap hidden" id="kbswap" role="status"><span id="kbswaptext"></span><button class="small ghost" id="kbswapok">OK</button></div>
   <div class="ribbon kbswap hidden" id="tmgone" role="status"><span id="tmgonetext"></span><button class="small ghost" id="tmgoneok">OK</button></div>
   <div class="ribbon kbswap hidden" id="updbar" role="status"><span id="updtext"></span><button class="small primary" id="updgo">Update now</button><button class="small ghost" id="updlater">Later</button></div>
-  <div class="topbar">
-    <div class="pagehead"><b id="pagetitle">Home</b><span id="pagedesc">Pick a setup and play. Everything else is optional.</span></div>
-    <div class="subtabs hidden" data-group="socd" role="tablist" aria-label="Games"><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Extra keys</button><button role="tab" data-tab="bygame" aria-selected="false" title="Connect a keyboard first" disabled>Switch by game</button></div>
-    <div class="subtabs hidden" data-group="print" role="tablist" aria-label="Key Print"><button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled>Record and tune</button><button role="tab" data-tab="lowest" aria-selected="false" title="Connect a keyboard first" disabled>Lowest point mode</button><button role="tab" data-tab="practice" aria-selected="false" title="Connect a keyboard first" disabled>Practice</button></div>
-    <div class="subtabs hidden" data-group="keymap" role="tablist" aria-label="Keymap and lights"><button role="tab" data-tab="keymap" aria-selected="false" title="Connect a keyboard first" disabled>Keymap</button><button role="tab" data-tab="light" aria-selected="false" title="Connect a keyboard first" disabled>Lighting</button></div>
-    <div class="subtabs hidden" data-group="live" role="tablist" aria-label="Test"><button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled>Watch keys</button><button role="tab" data-tab="check" aria-selected="false" title="Connect a keyboard first" disabled>Check keys</button><button role="tab" data-tab="fired" aria-selected="false" title="Connect a keyboard first" disabled>What fired</button></div>
-  </div>
-  <p id="status" role="status" aria-live="polite">Not connected. Use Chrome or Edge. Your keyboard needs the Soul 68 HE firmware on it.</p>
+  <p id="status" role="status" aria-live="polite"></p>
 
+  <div id="pages">
+
+  <section id="kbsec" class="hidden" aria-label="Your keyboard">
+    <div class="kbscroll"><div id="kb" class="kb"></div></div>
+    <div class="selbar">
+      <span id="selinfo"></span>
+      <div class="legend" id="livelegend">
+        <span><i class="sq" style="background:#4b5061"></i>Moving</span>
+        <span><i class="sq" style="background:#5f7fe0"></i>Pressed</span>
+        <span><i class="sq" style="background:#8d68d6"></i>Fired early by Intent Trigger</span>
+        <span>Numbers: how deep, in mm</span>
+      </div>
+      <span class="spacer"></span>
+      <button class="small" data-sel="wasd">W A S D</button>
+      <button class="small" data-sel="all">All keys</button>
+      <button class="small" data-sel="none">None</button>
+      <button class="small toggle" id="presspick" aria-pressed="false" title="Press keys on your keyboard to pick them here">Pick by pressing</button>
+      <button class="q" type="button" popovertarget="setlegend" aria-label="What the numbers and dots on the keys mean">?</button>
+      <div class="pop legend" id="setlegend" popover>
+        <p><b>On each key, in mm</b><br>White: how far down it fires. Blue: Rapid Trigger.</p>
+        <span data-leg="m-rt"><i style="background:var(--d-rt)"></i>Rapid Trigger (blue number)</span>
+        <span data-leg="m-intent"><i style="background:var(--d-intent)"></i>Intent Trigger</span>
+        <span data-leg="m-ultra"><i style="background:var(--d-ultra)"></i>Ultra Click</span>
+        <span data-leg="m-lp"><i style="background:var(--d-lp)"></i>Lowest point mode</span>
+        <span data-leg="m-socd"><i style="background:var(--d-socd)"></i>SOCD pair</span>
+        <p style="margin-top:8px">Shift-click picks every key in between.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="pagebar" id="pagebar">
+    <div class="pagehead"><b id="pagetitle">Soul HE</b><span id="pagedesc"></span></div>
+    <div class="subtabs hidden" data-group="socd" role="tablist" aria-label="Game keys"><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Quick Stop and more</button><button role="tab" data-tab="bygame" aria-selected="false" title="Connect a keyboard first" disabled>Switch by game</button></div>
+    <div class="subtabs hidden" data-group="print" role="tablist" aria-label="Key Print"><button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled>Record and tune</button><button role="tab" data-tab="lowest" aria-selected="false" title="Connect a keyboard first" disabled>Lowest point mode</button><button role="tab" data-tab="practice" aria-selected="false" title="Connect a keyboard first" disabled>Practice</button></div>
+    <div class="subtabs hidden" data-group="live" role="tablist" aria-label="Test"><button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled>Watch keys</button><button role="tab" data-tab="check" aria-selected="false" title="Connect a keyboard first" disabled>Check keys</button><button role="tab" data-tab="fired" aria-selected="false" title="Connect a keyboard first" disabled>What fired</button></div>
+    <div class="subtabs hidden" data-group="board" role="tablist" aria-label="Settings"><button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled>Settings</button><button role="tab" data-tab="home" aria-selected="false">Firmware</button></div>
+  </div>
+
+  <!-- Plug in your keyboard. With one connected: Settings, Firmware -->
   <div data-panel="home">
-  <div class="steps" id="startsteps" aria-label="Getting started">
-    <div class="step now" id="step1"><b><i>1</i>Plug in your keyboard</b><small>The program finds it by itself and checks what it can do.</small></div>
-    <div class="step" id="step2"><b><i>2</i>Install Soul on it</b><small>One button. Your stock firmware is saved first, and one button puts it back.</small></div>
-    <div class="step" id="step3"><b><i>3</i>Pick a quick setup</b><small>One click, and you can undo it.</small></div>
+  <div id="settings" class="hidden">
+  <div id="caliboffer"></div><!-- 2.08: Check my keys, offered after an install -->
+  <section id="keytest" class="auto hidden" aria-labelledby="keytesttitle">
+    <h4 id="keytesttitle">Press every key once</h4>
+    <p class="note" style="margin:0">Each key turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p>
+    <details class="tuck"><summary>Why test?</summary><p class="note">Soul was set up for this keyboard from its own stock firmware. Press every key once: each one turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p></details>
+    <p style="margin:12px 0 12px"><b id="keytestcount">0 keys seen</b></p>
+    <div class="row">
+      <button id="keytestdone" class="primary">All keys work</button>
+      <button id="keytestback" class="danger">Put the stock firmware back</button>
+    </div>
+  </section>
+  <section id="importbox" class="auto hidden" aria-labelledby="importtitle">
+    <h4 id="importtitle">Bring your MadLions settings across?</h4>
+    <p class="note" style="margin:0" id="importwhen"></p>
+    <ul id="importlist"></ul>
+    <div class="row" style="margin-top:14px">
+      <button id="importgo" class="primary">Bring them across</button>
+      <button id="importlater" class="ghost">Not now</button>
+      <button id="importundo" class="hidden">Undo</button>
+    </div>
+    <div id="importresult"></div>
+  </section>
   </div>
   <section id="home" class="empty" aria-labelledby="hometitle">
     <div class="hero" id="hero">
       <div class="heroart" aria-hidden="true"><div class="mini" id="herokb"></div></div>
       <h2>Plug in your keyboard</h2>
-      <p class="note" id="heroline">Use the cable, not wireless. Soul finds it by itself.</p>
+      <p class="note" id="heroline">Use its cable. Soul HE finds it by itself.</p>
       <div class="heroacts">
         <button id="connect" class="primary big">Connect the keyboard</button>
-        <span class="listening hidden" id="listening"><i></i>Watching for your keyboard</span>
+        <span class="listening hidden" id="listening"><i></i>Waiting for your keyboard</span>
       </div>
-      <div class="heroalt"><button id="pretend" class="link">No keyboard handy? Try a pretend one</button></div>
+      <div class="heroalt"><button id="pretend" class="link">Look around with a pretend keyboard</button></div>
+    </div>
+    <div class="steps" id="startsteps" aria-label="Getting started">
+      <div class="step now" id="step1"><b><i>1</i>Plug it in</b></div>
+      <div class="step" id="step2"><b><i>2</i>Put Soul on it</b></div>
+      <div class="step" id="step3"><b><i>3</i>Pick a setup</b></div>
     </div>
     <div id="flashbox" class="hidden" role="group" aria-label="Installing">
       <b id="flashtitle">Installing</b>
@@ -631,13 +124,8 @@
     </div>
     <h2 id="hometitle">Your keyboard</h2>
     <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
+    <div class="hidden" id="nextstep" style="margin:0 0 12px"><button class="primary big" id="nextgo" type="button">Set up my keys</button></div>
     <div class="devs" id="at32rec"></div>
-    <div class="devs" id="wootingbox"></div>
-    <div id="nuphybox"></div>
-    <div id="w669box"></div>
-    <div id="sonixbox"></div>
-    <div id="nationsbox"></div>
-    <div id="sparklinkbox"></div>
     <section id="finderbox" class="auto hidden" aria-label="Key finder"></section>
     <section id="lightbox" class="auto hidden" aria-label="Lights"></section>
     <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
@@ -650,6 +138,15 @@
         <button id="autocancel" class="ghost">Close</button>
       </div>
     </section>
+    <section id="addkb"></section><!-- the wizard for any other keyboard (app/addkb) mounts here -->
+    <div id="kbboxes"><!-- every maker's own box; the wizard may move them out of here -->
+    <div class="devs" id="wootingbox"></div>
+    <div id="nuphybox"></div>
+    <div id="w669box"></div>
+    <div id="sonixbox"></div>
+    <div id="nationsbox"></div>
+    <div id="sparklinkbox"></div>
+    <div id="instantbox"></div>
     <details id="moreways"><summary>Other keyboards and other ways in</summary>
     <div class="homemore">
       <details id="whichkb"><summary>Which keyboards work?</summary><div id="supported"></div></details>
@@ -686,132 +183,73 @@
       <div id="opencasebox"></div><!-- round 5: open the case once (WCH CH32V, HPMicro HPM5300, Nuvoton M480), app/opencaseui.mjs -->
     </div>
     </details>
+    </div>
   </section>
+  </div>
 
-  <div id="settings" class="hidden">
-  <div id="caliboffer"></div><!-- 2.08: Check my keys, offered after an install -->
-  <section id="keytest" class="auto hidden" aria-labelledby="keytesttitle">
-    <h4 id="keytesttitle">Press every key once</h4>
-    <p class="note" style="margin:0">Each key turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p>
-    <details class="tuck"><summary>Why test?</summary><p class="note">Soul was set up for this keyboard from its own stock firmware. Press every key once: each one turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p></details>
-    <p style="margin:12px 0 12px"><b id="keytestcount">0 keys seen</b></p>
-    <div class="row">
-      <button id="keytestdone" class="primary">All keys work</button>
-      <button id="keytestback" class="danger">Put the stock firmware back</button>
-    </div>
-  </section>
-  <section id="importbox" class="auto hidden" aria-labelledby="importtitle">
-    <h4 id="importtitle">Bring your MadLions settings across?</h4>
-    <p class="note" style="margin:0" id="importwhen"></p>
-    <ul id="importlist"></ul>
-    <div class="row" style="margin-top:14px">
-      <button id="importgo" class="primary">Bring them across</button>
-      <button id="importlater" class="ghost">Not now</button>
-      <button id="importundo" class="hidden">Undo</button>
-    </div>
-    <div id="importresult"></div>
-  </section>
-  <section id="glance" aria-labelledby="glname">
-    <div class="glhead"><h2 id="glname">Profile 1</h2><span class="saved" id="glsaved">Saved on the keyboard</span></div>
-    <div class="glbody">
-      <div class="glkb" id="glancebox" role="button" tabindex="0" title="Open Performance to change keys">
-        <div class="mini" id="glancekb"></div>
-        <div class="gllegend"><span><i style="background:#b48cff99"></i>Intent</span><span><i style="background:#ff9ad599"></i>Ultra Click</span><span><i style="background:#35d3b499"></i>Lowest point</span><span><i style="background:var(--key-top);box-shadow:inset 0 -3px 0 #56c8f5cc"></i>Rapid Trigger</span><span><i style="background:transparent;box-shadow:inset 0 0 0 1.5px var(--d-socd)"></i>Pair</span></div>
+  <!-- Actuation -->
+  <section data-panel="keys" class="hidden">
+    <h2 class="sr" id="keystitle">Actuation</h2>
+    <div class="quick" role="group" aria-labelledby="presettitle">
+      <b id="presettitle">Quick setup</b><button class="q" type="button" popovertarget="h-quick" aria-label="What the quick setups do">?</button>
+      <div class="pop" id="h-quick" popover>
+        <p><b>Competitive</b>: fast on every key. Resting fingers don't fire.</p>
+        <p><b>Movement keys</b>: fastest on W A S D, with SOCD. Valorant only: CS2 and FACEIT ban SOCD.</p>
+        <p><b>Lowest point</b>: fires at 0.10 mm and learns your misclicks as you play.</p>
+        <p><b>Typing</b>: every key fires at 1.50 mm. Calm and predictable.</p>
+        <p>Each one sets every key in this profile. You can undo it.</p></div>
+      <div class="presets">
+        <div class="preset" id="pr-comp"><button id="bothall" disabled>Competitive<small></small></button></div>
+        <div class="preset" id="pr-move"><button id="presetmove" disabled>Movement keys<small>Valorant only</small></button></div>
+        <div class="preset" id="pr-low"><button id="presetlow" disabled>Lowest point<small></small></button></div>
+        <div class="preset" id="pr-type"><button id="presettype" disabled>Typing<small></small></button></div>
       </div>
-      <dl class="gllines" id="gllines"></dl>
+      <div id="gamepresets"></div><!-- per-game setups (presets.mjs) -->
+      <div class="row hidden" id="presetundorow"><button id="presetundo">Undo</button><span class="note" id="presetundonote" style="margin:0"></span></div>
     </div>
-    <details class="tuck" id="onnowbox"><summary id="onnowtitle">Everything that is on</summary>
-    <div class="onnow" id="onnow"><p class="note">Connect the keyboard (or the pretend one) to see what is on.</p></div>
-    <div class="flow" aria-label="How the settings work together">
-      <div><b>How a press fires</b>Each key uses one: actuation point, Intent Trigger or Ultra Click.</div>
-      <div><b>Rapid Trigger</b>Then decides when the key lets go and presses again. Works with all three.</div>
-      <div><b>SOCD</b>Only when both keys of a pair are down: decides which one the game gets.</div>
-      <div><b>Key Print</b>Only watches while it records. It never changes a key until you press <i>Auto optimise</i> or <i>Use the suggestions</i>.</div>
-    </div>
-    </details>
-  </section>
-  <section aria-labelledby="presettitle">
-    <h2 id="presettitle">Pick a setup</h2>
-    <p class="note">One click sets every key in profile <span class="profnum">1</span>. You can undo it.</p>
-    <div class="presets">
-      <div class="preset" id="pr-comp"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg></span><b>Competitive</b><small>Fast on every key. Resting fingers don't fire.</small><button id="bothall" class="primary" disabled>Use it</button></div>
-      <div class="preset" id="pr-move"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="6" rx="1.5"/><rect x="2" y="11" width="6" height="6" rx="1.5"/><rect x="9" y="11" width="6" height="6" rx="1.5"/><rect x="16" y="11" width="6" height="6" rx="1.5"/></svg></span><b>Movement keys</b><small>Fastest on W A S D, with SOCD. <b>Valorant only:</b> CS2 and FACEIT ban SOCD.</small><button id="presetmove" disabled>Use it</button></div>
-      <div class="preset" id="pr-low"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg></span><b>Lowest point</b><small>Fires at 0.10 mm and learns your misclicks as you play.</small><button id="presetlow" disabled>Use it</button></div>
-      <div class="preset" id="pr-type"><span class="pic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7V5h16v2M12 5v14M9 19h6"/></svg></span><b>Typing</b><small>Every key fires at 1.50 mm. Calm and predictable.</small><button id="presettype" disabled>Use it</button></div>
-    </div>
-    <div class="row hidden" id="presetundorow" style="margin-top:14px"><button id="presetundo">Undo</button><span class="note" id="presetundonote" style="margin:0"></span></div>
-    <div id="gamepresets"></div><!-- per-game setups (presets.mjs) -->
-  </section>
-  </div>
-  </div>
-  <div id="pages">
-
-  <section id="kbsec" class="hidden">
-    <div class="selbar">
-      <span id="selinfo">Click keys to pick them. Shift-click picks a run of keys.</span>
-      <span class="spacer"></span>
-      <button class="small toggle" id="presspick" aria-pressed="false" title="Press keys on your keyboard to pick them here">Pick by pressing</button>
-      <button class="small" data-sel="wasd">W A S D</button>
-      <button class="small" data-sel="all">All keys</button>
-      <button class="small" data-sel="none">None</button>
-    </div>
-    <div class="deck"><div class="kbscroll"><div id="kb" class="kb"></div></div></div>
-    <div class="legend" id="setlegend">
-      <span data-leg="m-rt"><i style="background:var(--d-rt)"></i>Rapid Trigger</span>
-      <span data-leg="m-intent"><i style="background:var(--d-intent)"></i>Intent Trigger</span>
-      <span data-leg="m-ultra"><i style="background:var(--d-ultra)"></i>Ultra Click</span>
-      <span data-leg="m-lp"><i style="background:var(--d-lp)"></i>Lowest point mode</span>
-      <span data-leg="m-socd"><i style="background:var(--d-socd)"></i>SOCD pair</span>
-      <span class="legnote">Top number: where it fires. Blue number: Rapid Trigger. Both in mm.</span>
-    </div>
-    <div class="legend" id="livelegend">
-      <span><i class="sq" style="background:#3a4560"></i>Travelling</span>
-      <span><i class="sq" style="background:#7c9cffcc"></i>Pressed</span>
-      <span><i class="sq" style="background:#b48cffcc"></i>Fired by Intent Trigger</span>
-      <span>The number on each key is how deep it is, in mm.</span>
-    </div>
-  </section>
-
-  <!-- Key settings -->
-  <section data-panel="keys" class="hidden empty">
-    <div class="ptitle"><h3 id="keystitle">Pick one or more keys above</h3><button class="small pickwasd" id="pickwasd" type="button">Pick W A S D</button></div>
-    <div class="banner hidden" id="lpkeynote"><b>Lowest point mode is on in this profile.</b> How a press fires is learned per key (see Key Print). Rapid Trigger, Continuous and the bottom dead zone below still apply.</div>
+    <div class="banner hidden" id="lpkeynote"><b>Lowest point mode is on</b>, so it decides when keys fire. Rapid Trigger still applies.</div>
+    <div class="two">
     <div class="pgroup" id="pressgrp">
-      <div class="ghead"><h2>Press</h2></div>
-      <div class="modes" id="modes">
-        <label class="mode"><input type="radio" name="mode" value="normal"><b>Actuation point</b><small>Every press fires at one depth.</small></label>
-        <label class="mode"><input type="radio" name="mode" value="intent"><b>Intent Trigger</b><small>A fast press fires early. A slow or resting finger has to go deeper.</small></label>
-        <label class="mode"><input type="radio" name="mode" value="ultra"><b>Ultra Click</b><small>Same, with the early point fixed at 0.10 mm.</small></label>
+      <div class="ghead"><h2>Press</h2><button class="q" type="button" popovertarget="h-press" aria-label="How a press fires">?</button>
+        <div class="pop" id="h-press" popover><p><b>Normal</b>: every press fires at one depth.</p><p><b>Intent Trigger</b>: a fast press fires early. A slow or resting finger has to go deeper.</p><p><b>Ultra Click</b>: the same, with the early point fixed at 0.10 mm.</p><p>A press has to be fast on two readings in a row, so one noisy reading never fires a key. If five or more keys move fast at once (a knocked desk), only the slow point counts for 40 ms.</p></div>
+        <div class="modes" id="modes" role="radiogroup" aria-label="How a press fires">
+          <label class="mode"><input type="radio" name="mode" value="normal"><b>Normal</b></label>
+          <label class="mode"><input type="radio" name="mode" value="intent"><b>Intent Trigger</b></label>
+          <label class="mode"><input type="radio" name="mode" value="ultra"><b>Ultra Click</b></label>
+        </div>
       </div>
-      <div class="row"><label for="ap">Actuation point<small id="aplabel">where any press fires</small></label><input type="range" id="ap" min="1" max="250"><span class="val" id="apv"></span></div>
+      <p id="modehint"></p>
+      <div class="row" id="itpointrow"><label for="itp">Fast press fires at</label><input type="range" id="itp" min="4" max="80"><span class="val" id="itpv"></span></div>
+      <div class="row"><label for="ap" id="aplabel">Fires at</label><span class="rng"><input type="range" id="ap" min="1" max="250"><span class="ends" aria-hidden="true"><span>Light touch</span><span>Deep press</span></span></span><span class="val" id="apv"></span></div>
       <div class="grp" id="itgrp">
-        <div class="row" id="itpointrow"><label for="itp">Intent point<small>where a fast press fires</small></label><input type="range" id="itp" min="4" max="80"><span class="val" id="itpv"></span></div>
-        <div class="row"><label for="its">Flick speed<small>how fast counts as a flick</small></label><span class="rng"><input type="range" id="its" min="3" max="60"><span class="ends" aria-hidden="true"><span>Slow</span><span>Fast</span></span></span><span class="val" id="itsv"></span></div>
-        <div class="row" id="itlrow"><label for="itl">Quick lift<small>to let go</small></label><input type="range" id="itl" min="1" max="60"><span class="val" id="itlv"></span></div>
+        <div class="row"><label for="its">Counts as fast</label><span class="rng"><input type="range" id="its" min="3" max="60"><span class="ends" aria-hidden="true"><span>Easily</span><span>Only a flick</span></span></span><span class="val" id="itsv"></span></div>
+        <div class="row" id="itlrow"><label for="itl">Lets go after rising</label><input type="range" id="itl" min="1" max="60"><span class="val" id="itlv"></span></div>
       </div>
     </div>
     <div class="pgroup" id="letgrp">
-      <div class="ghead"><h2>Letting go</h2></div>
-      <div class="modes">
-        <label class="mode swrow" id="rtmode"><b>Rapid Trigger</b><small>Lets go the moment the key rises, presses again the moment it goes down.</small><input type="checkbox" id="rton" class="sw"></label>
-      </div>
+      <div class="ghead"><h2>Rapid Trigger</h2><button class="q" type="button" popovertarget="h-rt" aria-label="What Rapid Trigger does">?</button>
+        <div class="pop" id="h-rt" popover><p>The key lets go the moment it rises and presses again the moment it goes down, wherever it is.</p><p>A smaller number is quicker. Too small, and a shaky finger can double press.</p></div>
+        <label id="rtmode"><span class="sr">Rapid Trigger</span><input type="checkbox" id="rton" class="sw"></label></div>
       <div class="grp" id="rtgrp">
-        <div class="row"><label for="rtd">Press again<small>after going down</small></label><input type="range" id="rtd" min="1" max="60"><span class="val" id="rtdv"></span></div>
-        <div class="row"><label for="rtu">Let go<small>after rising</small></label><input type="range" id="rtu" min="1" max="60"><span class="val" id="rtuv"></span></div>
-        <div class="row" id="controw"><label for="cont">Continuous</label><input type="checkbox" id="cont"><small>Stays in Rapid Trigger until the key is all the way up.</small></div>
+        <div class="row"><label for="rtd" id="rtdlabel">Movement needed</label><input type="range" id="rtd" min="1" max="60"><span class="val" id="rtdv"></span></div>
+        <div class="row" id="rturow"><label for="rtu">Let go after rising</label><input type="range" id="rtu" min="1" max="60"><span class="val" id="rtuv"></span></div>
+        <label class="linkline"><input type="checkbox" id="rtsplit">Separate numbers for press and let go</label>
       </div>
+      <p class="note hidden" id="rtoff" style="margin:0">Off: a key lets go when it rises past the point where it fired.</p>
     </div>
-    <div class="pgroup" id="moregrp">
-      <details class="more"><summary>More: dead zones, fine steps, Key Print</summary>
-        <div class="row"><label for="tdz">Top dead zone<small>ignored near the top</small></label><input type="range" id="tdz" min="0" max="80"><span class="val" id="tdzv"></span></div>
-        <div class="row"><label for="bdz">Bottom dead zone<small>ignored near the floor</small></label><input type="range" id="bdz" min="0" max="80"><span class="val" id="bdzv"></span></div>
-        <div class="row"><label for="kp">Key Print<small>watches this key</small></label><input type="checkbox" id="kp"></div>
-        <div class="row"><label>Slider steps<small id="precnote">0.1 mm steps</small></label><span class="seg" id="precision" role="group" aria-label="Slider steps">
-          <button data-prec="6" aria-pressed="true">Standard</button><button data-prec="3" aria-pressed="false">High</button><button data-prec="1" aria-pressed="false">Ultra</button></span></div>
-        <details class="tuck"><summary>Why a twitch doesn't fire</summary><p class="note">A press has to be fast on two readings in a row (about half a millisecond), so one noisy reading never fires a key. If five or more keys move fast at the same moment (the desk was knocked), only the actuation point counts for 40 ms.</p></details>
-      </details>
     </div>
-    <div class="savebar" id="savebar"><span id="savenote"></span><span class="spacer"></span><button id="discard" class="ghost hidden">Discard changes</button><button id="savekeys" class="primary" disabled>Save to the keyboard <kbd>Ctrl S</kbd></button></div>
+    <div class="under" id="moregrp">
+      <details class="more"><summary>More for these keys</summary><div class="pgroup moregrid">
+        <div class="row"><label for="tdz">Ignore at the top</label><input type="range" id="tdz" min="0" max="80"><span class="val" id="tdzv"></span></div>
+        <div class="row"><label for="bdz">Ignore at the bottom</label><input type="range" id="bdz" min="0" max="80"><span class="val" id="bdzv"></span></div>
+        <div class="row" id="controw"><label for="cont">Continuous</label><span class="note"><input type="checkbox" id="cont"> Rapid Trigger until the key is all the way up</span></div>
+        <div class="row"><label for="kp">Key Print</label><span class="note"><input type="checkbox" id="kp"> Watch these keys while recording</span></div>
+        <div class="row"><label id="preclabel">Slider steps</label><span><span class="seg" id="precision" role="group" aria-labelledby="preclabel"><button data-prec="6" aria-pressed="true">Standard</button><button data-prec="3" aria-pressed="false">Fine</button><button data-prec="1" aria-pressed="false">Finest</button></span> <small class="note" id="precnote">0.1 mm steps</small></span></div>
+      </div></details>
+      <details id="onnowbox"><summary id="onnowtitle">Everything that is on</summary>
+        <div class="onnow" id="onnow"></div></details>
+    </div>
+    <div class="savebar" id="savebar" role="group" aria-label="Changes"><span id="savenote"></span><button id="discard" class="ghost hidden">Discard</button><button id="savekeys" class="primary" disabled>Save to the keyboard <kbd>Ctrl S</kbd></button></div>
   </section>
 
   <!-- SOCD -->
@@ -971,31 +409,27 @@
     <div id="evbox" class="auto f8-box"></div><!-- 2.10: what fired and why (eventlog.mjs) -->
   </section>
 
-  <!-- Keymap -->
+  <!-- Keys -->
   <section data-panel="keymap" class="hidden">
-    <h3 class="sr">Keymap</h3>
-    <div class="row"><label>Layer</label><span class="seg" id="layerseg"></span><select id="layer" class="hidden"></select>
-      <span class="spacer"></span><button class="small" id="kcclear" disabled>Clear key</button><button class="small danger" id="kcreset" disabled>Reset layer</button></div>
-    <div class="row"><label for="kcsearch">Find a key</label><input id="kcsearch" type="search" placeholder="Search keys (e.g. home, f5, shift)"></div>
+    <h2 class="sr">Keys</h2>
+    <div class="kmbar"><span class="note" id="layerlabel">Layer</span><span class="seg" id="layerseg" role="group" aria-labelledby="layerlabel"></span><select id="layer" class="hidden"></select><button class="q" type="button" popovertarget="h-layer" aria-label="What layers are">?</button>
+      <div class="pop" id="h-layer" popover><p>Hold Fn and every key does what the Fn layer says. Pick a layer, click a key on the picture, then click what it should do.</p></div>
+      <span class="spacer"></span><input id="kcsearch" type="search" aria-label="Find a key" placeholder="Find a key, like f5 or volume"><button class="small" id="kcclear" disabled>Clear key</button><button class="small danger" id="kcreset" disabled>Reset layer</button></div>
     <div class="palette" id="kcpal"></div>
-    <div class="row"><label for="kc">Or pick</label><select id="kc" class="wide"></select><button id="kcset" disabled>Set for the picked key</button></div>
-    <p class="note" style="margin:16px 0 0">Fn opens the Fn layer.</p>
+    <details class="tuck"><summary>Every key in one list</summary><div class="row"><select id="kc" class="wide" aria-label="Every key"></select><button id="kcset" disabled>Set for the picked key</button></div></details>
     <div class="auto f8-box" id="jobbox"></div><!-- two jobs on one key: tap-hold and toggle (keyjobs.mjs) -->
   </section>
 
-  <!-- Lighting -->
+  <!-- Lights -->
   <section data-panel="light" class="hidden">
-    <h3 class="sr">Lighting</h3>
+    <h2 class="sr">Lights</h2>
     <div class="lightgrid">
-      <div>
         <div class="row"><label for="eff">Effect</label><select id="eff" class="wide"></select></div>
-        <div class="row"><label for="val">Brightness</label><input type="range" id="val" min="0" max="255"></div>
-        <div class="row"><label for="spd">Speed</label><input type="range" id="spd" min="0" max="255"></div>
         <div class="row"><label for="hue">Colour</label><input type="range" id="hue" min="0" max="255"></div>
+        <div class="row"><label for="val">Brightness</label><input type="range" id="val" min="0" max="255"></div>
         <div class="row"><label for="sat">Colour strength</label><input type="range" id="sat" min="0" max="255"></div>
-        <div class="row" style="margin-top:20px"><button id="rgbsave" class="primary" disabled>Save lighting</button></div>
-      </div>
-      <div class="lightprev" aria-hidden="true"><div class="mini" id="lightkb"></div><small>Preview of the colour and brightness</small></div>
+        <div class="row"><label for="spd">Speed</label><input type="range" id="spd" min="0" max="255"></div>
+        <div class="row"><span></span><span><button id="rgbsave" class="primary" disabled>Save lights</button></span></div>
     </div>
   </section>
 
@@ -1011,7 +445,7 @@
     <div class="lgroup"><h2>Firmware</h2>
       <div class="lrow"><div><b>MadLions updater</b><small>The keyboard stops typing and waits for a firmware file in the MadLions web updater.</small></div><button id="updater" disabled>Open the MadLions updater</button></div>
       <details class="tuck" style="margin-top:4px"><summary>Going back to the stock MadLions firmware</summary>
-        <p class="note">On the home page, <b>Put the stock MadLions firmware back</b> does it in one go. By hand: press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file (<span id="stockname">MAD68HE-Limited-105C-stock-v1.01.bin</span>) in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
+        <p class="note">Under <b>Firmware</b> above, <b>Put the stock MadLions firmware back</b> does it in one go. By hand: press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file (<span id="stockname">MAD68HE-Limited-105C-stock-v1.01.bin</span>) in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
       </details>
     </div>
     <div class="lgroup">
@@ -1065,6 +499,8 @@ import { createGuard } from "./guard.mjs";
 import { createShare } from "./share.mjs";
 import { createWatcher } from "./watcher.mjs";
 import { createWinLock } from "./winlock.mjs";
+import { placeKeys } from "./ui/layout.mjs";       // where each key sits on the picture
+import { createShell } from "./ui/shell.mjs";     // the frame: toast, profile buttons, "?" popovers, add a keyboard
 import { createRegistry, identityOf, modelKey, layoutOf, cleanSerial, shortId } from "./kbid.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -1108,66 +544,47 @@ function label(kc) {
 }
 const keyName = (k) => { const c = (keymap[0] || BOARD.defaultKeymap[0])[k]; return label(c) || (c === 42 ? "Space" : "#" + (k + 1)); };
 
-// Keyboard drawing
+// Keyboard drawing (app/ui/layout.mjs says where each key sits)
 const keyEls = [];
+let kbW = 0, kbH = 0;
 function drawKeyboard() {
-  const el = $("kb");
+  const el = $("kb"), { keys, width, height } = placeKeys(BOARD.layout);
   el.innerHTML = ""; keyEls.length = 0;
-  let y = 0, maxX = 0;
-  for (const row of BOARD.layout) {
-    let x = 0;
-    for (const k of row) {
-      x += k.x || 0;
-      const w = k.w || 1;
-      const d = document.createElement("div");
-      d.className = "k";
-      d.style.left = x * U + "px"; d.style.top = y * U + "px";
-      d.style.width = w * U - 4 + "px"; d.style.height = U - 4 + "px";
-      d.innerHTML = `<div class="fill"></div><span class="marks"><i class="d-rt"></i><i class="d-it"></i><i class="d-so"></i></span><span class="lab"></span><span class="sub"></span><span class="sub2"></span>`;
-      d.tabIndex = 0; d.setAttribute("role", "button");
-      d.addEventListener("click", (e) => pick(k.key, e.shiftKey));
-      d.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(k.key, e.shiftKey); } });
-      el.appendChild(d);
-      keyEls[k.key] = d;
-      x += w;
-      maxX = Math.max(maxX, x);
-    }
-    y += 1;
+  for (const k of keys) {
+    const d = document.createElement("div");
+    d.className = k.knob ? "k knob" : "k";
+    d.style.left = k.x * U + "px"; d.style.top = k.y * U + "px";
+    d.style.width = k.w * U - 4 + "px"; d.style.height = k.h * U - 4 + "px";
+    d.innerHTML = `<div class="fill"></div><span class="marks"><i class="d-it"></i><i class="d-so"></i></span><span class="lab"></span><span class="sub"></span><span class="sub2"></span>`;
+    d.tabIndex = 0; d.setAttribute("role", "button");
+    d.addEventListener("click", (e) => pick(k.key, e.shiftKey));
+    d.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(k.key, e.shiftKey); } });
+    el.appendChild(d);
+    keyEls[k.key] = d;
   }
-  el.style.width = maxX * U + "px"; el.style.height = y * U + "px";
+  kbW = width * U - 4; kbH = height * U - 4;
+  el.style.width = kbW + "px"; el.style.height = kbH + "px";
   fitKb();
-  glanceEls = miniKb($("glancekb"), 17); lightEls = miniKb($("lightkb"), 19); miniKb($("herokb"), 21);
+  miniKb($("herokb"), 24);
 }
-// A small drawing of the keyboard (no labels): the Home glance, the first-run
-// picture and the lighting preview. Returns the key elements by key number.
-let glanceEls = [], lightEls = [];
-function miniKb(el, u, gap = 2) {
-  if (!el) return [];
-  const out = [];
-  let y = 0, maxX = 0, html = "";
-  for (const row of BOARD.layout) {
-    let x = 0;
-    for (const k of row) {
-      x += k.x || 0;
-      const w = k.w || 1;
-      html += `<i data-k="${k.key}" style="left:${x * u}px;top:${y * u}px;width:${w * u - gap}px;height:${u - gap}px"></i>`;
-      x += w; maxX = Math.max(maxX, x);
-    }
-    y += 1;
-  }
-  el.innerHTML = html;
-  el.style.width = maxX * u - gap + "px"; el.style.height = y * u - gap + "px";
-  el.querySelectorAll("i").forEach((i) => { out[+i.dataset.k] = i; });
-  return out;
+// A small drawing of the keyboard (no labels): the first-run picture
+function miniKb(el, u, gap = 3) {
+  if (!el) return;
+  const { keys, width, height } = placeKeys(BOARD.layout);
+  el.innerHTML = keys.map((k) => `<i style="left:${k.x * u}px;top:${k.y * u}px;width:${k.w * u - gap}px;height:${k.h * u - gap}px"></i>`).join("");
+  el.style.width = width * u - gap + "px"; el.style.height = height * u - gap + "px";
 }
 drawKeyboard();
-// Shrink the picture to fit a narrow window instead of scrolling it
+// The picture fits its window: smaller in a narrow or low one, a bit bigger
+// in a big one, so the settings under it stay in view
 function fitKb() {
   const box = document.querySelector("#kbsec .kbscroll"), el = $("kb");
   if (!box || !box.clientWidth) return;
-  el.style.zoom = Math.min(1, box.clientWidth / parseFloat(el.style.width || "1"));
+  const most = innerHeight < 760 ? 0.86 : innerHeight >= 1000 ? 1.2 : 1;
+  el.style.zoom = Math.min(most, (box.clientWidth - 24) / kbW, (innerHeight * 0.42) / kbH).toFixed(3);
 }
 new ResizeObserver(fitKb).observe(document.querySelector("#kbsec .kbscroll"));
+addEventListener("resize", fitKb);
 
 // How a press fires (one of three) and whether Rapid Trigger is on: a key
 // can have Rapid Trigger together with Intent Trigger or Ultra Click
@@ -1234,12 +651,10 @@ function paintOnNow() {
   ].map(([t, v, c]) => `<div class="onbox ${c}${t === "Rapid + Intent together" ? " dup" : ""}"><b>${t}</b><span>${v}</span></div>`).join("");
   $("onnowtitle").textContent = `Everything that is on in profile ${profile + 1}`;
   $("bothall").disabled = both === n;
-  $("bothall").textContent = both === n ? "On now" : "Use it";
-  $("pr-comp").classList.toggle("on", both === n);
   paintGlance();
 }
 
-// At a glance (Home): which setup is on, saved or not, and what is special
+// Which setup is on, and saved or not (top bar, Actuation's quick setups)
 function setupName() {
   const n = act.length, all = [...Array(n).keys()];
   if (!n) return "";
@@ -1252,50 +667,22 @@ function setupName() {
   if (all.every((k) => !rtOf(k) && pressOf(k) === "normal" && act[k].point === typing)) return "Typing";
   return "Custom";
 }
-function firesAt(k) {
-  const m = pressOf(k);
-  if (!act[k]) return "";
-  if (m === "ultra") return "0.10";
-  if (m === "lp") return lpMm(k);
-  if (m === "intent") return toMm(soul[k].itPoint, travelUm).toFixed(2);
-  return toMm(act[k].point, travelUm).toFixed(2);
-}
+const SETUP_BTN = { Competitive: "pr-comp", "Movement keys": "pr-move", "Lowest point": "pr-low", Typing: "pr-type" };
+const SETUP_NOTE = { "pr-move": "Valorant only" };
 function paintGlance() {
   if (!kb || !act.length) return;
-  const n = act.length, all = [...Array(n).keys()];
-  const dirtyNow = $("savebar").classList.contains("dirty");
-  const name = setupName();
-  $("glname").innerHTML = `Profile ${profile + 1} <span>· ${name}</span>`;
-  $("glsaved").textContent = dirtyNow ? "Not saved yet" : "Saved on the keyboard";
+  const dirtyNow = $("savebar").classList.contains("dirty"), name = setupName();
+  $("glsaved").textContent = dirtyNow ? "Not saved yet" : "Saved";
+  $("glsaved").title = dirtyNow ? "" : "Everything you see is on the keyboard";
   $("glsaved").classList.toggle("not", dirtyNow);
-  $("devprof").textContent = `Profile ${profile + 1} · ${name} · ${dirtyNow ? "not saved" : "saved"}`;
-  // Presses: the most common fire point
-  const by = new Map();
-  for (const k of all) { const v = firesAt(k); by.set(v, (by.get(v) || 0) + 1); }
-  const [top, topN] = [...by.entries()].sort((a, b) => b[1] - a[1])[0] || ["", 0];
-  const fast = all.filter((k) => firesAt(k) === top && pressOf(k) !== "normal").length > topN / 2;
-  const howMany = (c) => (c === n ? "every key" : `${c} of ${n} keys`);
-  const rt = all.filter((k) => rtOf(k)).length;
-  const pairs = socdAll.map((x) => `${keyName(x.a)}/${keyName(x.b)} ${x.mode === SOCD.LAST ? "last key wins" : socdText(x)}`);
-  const qsOn = gameKeys && qs.mask ? pairData.filter((p, i) => qs.mask & (1 << i) && p.a < N && p.b < N).map((p) => `${keyName(p.a)}/${keyName(p.b)}`) : [];
-  const extras = [multi.length ? `Multi-tap on ${multi.map((x) => keyName(x.key)).join(" ")}` : "", fullPressList().length ? `Full press on ${fullPressList().map((x) => keyName(x.key)).join(" ")}` : ""].filter(Boolean);
-  const line = (t, v, s = "") => `<div><dt>${t}</dt><dd>${v}${s ? `<small>${s}</small>` : ""}</dd></div>`;
-  $("gllines").innerHTML = [
-    line("Presses", lowestOn() ? "0.10 mm on purpose, learns misclicks" : `${top} mm${fast ? " on a fast press" : ""}`, lowestOn() ? "" : howMany(topN)),
-    line("Letting go", rt ? "Rapid Trigger on" : "Rapid Trigger off", rt ? howMany(rt) : ""),
-    line("Movement", [...pairs, ...(qsOn.length ? [`Quick Stop on ${qsOn.join(", ")}`] : [])].join(" · ") || "Nothing special", ""),
-    line("Extras", extras.join(" · ") || "None", ""),
-  ].join("");
-  const paired = new Set([...socdAll.flatMap((x) => [x.a, x.b]), ...(qsOn.length ? pairData.filter((p, i) => qs.mask & (1 << i)).flatMap((p) => [p.a, p.b]) : [])]);
-  glanceEls.forEach((el, k) => {
-    if (!el) return;
-    const m = pressOf(k);
-    el.className = (m === "normal" ? "" : m) + (rtOf(k) ? " rt" : "") + (paired.has(k) ? " pair" : "");
-    el.title = keyName(k);
-  });
+  $("devprof").textContent = `Profile ${profile + 1}: ${name === "Custom" ? "your own setup" : name}`;
+  for (const [t, id] of Object.entries(SETUP_BTN)) {
+    const on = t === name, note = $(id).querySelector("small");
+    $(id).classList.toggle("on", on);
+    $(id).querySelector("button").setAttribute("aria-pressed", on);
+    if (id !== "pr-low" || gameKeys) note.textContent = on ? "On now" : SETUP_NOTE[id] || "";
+  }
 }
-$("glancebox").addEventListener("click", () => goPage("keys"));
-$("glancebox").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goPage("keys"); } });
 
 function paintKeys() {
   const km = keymap[0] || BOARD.defaultKeymap[0];
@@ -1306,6 +693,7 @@ function paintKeys() {
     const d = keyEls[k];
     if (!d) continue;
     d.classList.toggle("sel", sel.has(k));
+    d.setAttribute("aria-pressed", sel.has(k));
     d.classList.remove("m-intent", "m-ultra", "m-rt", "m-lp");
     const m = pressOf(k);
     if (m !== "normal") d.classList.add("m-" + m);
@@ -1332,8 +720,12 @@ function paintKeys() {
   paintOnNow();
   const names = [...sel].sort((a, b) => a - b).map(keyName);
   for (const h of paintHooks) h();
-  $("selinfo").innerHTML = sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
-    : "Click keys to pick them. Shift-click picks a run of keys.";
+  $("selinfo").innerHTML = page === "light" ? "The keys show the colour and brightness you pick."
+    : page === "check" || page === "fired" || page === "bygame" ? ""
+    : sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
+    : page === "keys" ? `<span class="picked">Changing all ${N} keys.</span> Click keys to change only those.`
+    : page === "keymap" ? "Click a key, then choose what it does."
+    : page === "extras" ? "Click the key you want to set up." : "Click two keys to pair them.";
 }
 
 function pick(k, range) {
@@ -1351,32 +743,25 @@ document.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click
   paintKeys(); fillKeyPanel(); drawSocd(); drawGame();
 }));
 
-// Pages: the sidebar picks one. Pages that work on keys show the keyboard
-// picture above them; Home shows it only during the key test.
+// Pages: the rail picks one. The keyboard picture stays at the top, in the
+// same place, on every page about keys; the small tabs sit under it.
+// "home" is the plug-in screen, and Settings, Firmware once connected.
 let liveOn = false, page = "home";
 const PAGES = {
-  home: ["Home", "Pick a setup and play. Everything else is optional."],
-  keys: ["Performance", "Pick keys, then choose how they fire and let go."],
-  socd: ["Games", "Which key wins when both of a pair are down."],
-  extras: ["Games", "Quick Stop, Multi-tap and full-press keys."],
-  bygame: ["Games", "The right profile for each game, by itself."],
-  print: ["Key Print", "Record how you press, then tune every key to it."],
-  lowest: ["Key Print", "The lowest actuation, learning your misclicks as you play."],
-  practice: ["Key Print", "Practise stopping and switching. It never presses a key for you."],
-  keymap: ["Keymap & lights", "Change what each key does."],
-  light: ["Keymap & lights", "Effect, brightness, speed and colour."],
-  live: ["Test", "Watch each key move as you press it."],
-  check: ["Test", "Make sure every key reads right."],
-  fired: ["Test", "See why each press fired or didn't."],
-  board: ["Settings", "Polling rate, backup, firmware and factory reset."],
+  home: "Settings", keys: "Actuation", keymap: "Keys", socd: "Game keys", extras: "Game keys", bygame: "Game keys",
+  print: "Key Print", lowest: "Key Print", practice: "Key Print", light: "Lights", live: "Test", check: "Test", fired: "Test", board: "Settings",
 };
-// Pages with small tabs at the top: the sidebar button opens the first one
-const GROUPS = { socd: ["socd", "extras", "bygame"], print: ["print", "lowest", "practice"], keymap: ["keymap", "light"], live: ["live", "check", "fired"] };
+// Pages with small tabs: the rail button opens the first one
+const GROUPS = { socd: ["socd", "extras", "bygame"], print: ["print", "lowest", "practice"], live: ["live", "check", "fired"], board: ["board", "home"] };
 const groupOf = (name) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(name)) || name;
-// The keyboard picture shows only where you pick or watch keys on it
-const KB_PAGES = new Set(["keys", "extras", "socd", "keymap", "live"]);
-// The key test card and its green outlines show only on Test keys
-function showKb() { $("kbsec").classList.toggle("hidden", !KB_PAGES.has(page)); }
+const KB_PAGES = new Set(["keys", "keymap", "socd", "extras", "bygame", "light", "live", "check", "fired"]);
+const PICK_PAGES = new Set(["keys", "keymap", "socd", "extras"]);   // where a click on a key does something
+function showKb() {
+  const pic = KB_PAGES.has(page), b = document.body.classList;
+  $("kbsec").classList.toggle("hidden", !pic);
+  b.toggle("nopic", !pic); b.toggle("nopick", !PICK_PAGES.has(page)); b.toggle("nobar", pic && !GROUPS[groupOf(page)]);
+  b.toggle("plaincaps", ["keymap", "light", "check", "fired", "bygame"].includes(page));
+}
 // Called with the new page's name on every page change (cards that stop when you leave)
 const pageWatchers = [];
 function goPage(name) {
@@ -1387,12 +772,13 @@ function goPage(name) {
   document.querySelectorAll(".subtabs").forEach((x) => x.classList.toggle("hidden", x.dataset.group !== groupOf(name)));
   document.querySelectorAll(".subtabs [data-tab]").forEach((x) => x.setAttribute("aria-selected", x.dataset.tab === name));
   document.querySelectorAll("[data-panel]").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== name));
-  $("pagetitle").textContent = PAGES[name][0]; $("pagedesc").textContent = PAGES[name][1];
+  $("pagetitle").textContent = PAGES[name];
+  if (name !== "home") document.body.classList.remove("adding");
   if (name !== "live" && liveOn) toggleLive();
-  if (!["keys", "extras", "socd", "keymap"].includes(name) && pressPick) togglePressPick();
+  if (!PICK_PAGES.has(name) && pressPick) togglePressPick();
   showKb();
-  // Each page reads the picture its own way (Keymap: what keys do; Test keys: depth)
-  if (was === "keymap" || name === "keymap") paintKeys();
+  // Each page reads the picture its own way (Keys: what they do; Test: depth)
+  if (was !== name) paintKeys();
   // Test keys starts watching by itself (not during the key test, which has its own)
   if (name === "live" && kb && !liveOn && !keyTestOn && !livePaused) toggleLive();
   if (name !== was) window.scrollTo({ top: 0 });
@@ -1409,7 +795,7 @@ window.addEventListener("keydown", swallowKeys, true); window.addEventListener("
 function togglePressPick() {
   pressPick = !pressPick && !!kb;
   $("presspick").setAttribute("aria-pressed", pressPick);
-  $("presspick").textContent = pressPick ? "Picking by pressing: press keys (click to stop)" : "Pick by pressing";
+  $("presspick").textContent = pressPick ? "Press keys now. Click to stop" : "Pick by pressing";
   if (!pressPick) return;
   document.activeElement?.blur?.();
   const down = new Set();
@@ -1429,30 +815,35 @@ function togglePressPick() {
 $("presspick").addEventListener("click", togglePressPick);
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-function status(text, kind = "") {
-  const s = $("status"); s.textContent = text; s.className = kind;
-  if (!calm.matches && text) s.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
-}
+const shell = createShell({ $, goPage });
+const status = shell.status;
 
 // Key settings panel
 const sliders = [["ap", "apv", mm], ["rtd", "rtdv", mm], ["rtu", "rtuv", mm], ["itp", "itpv", mm], ["its", "itsv", mmms],
   ["itl", "itlv", mm], ["tdz", "tdzv", mm], ["bdz", "bdzv", mm]];
-for (const [id, vid, f] of sliders) $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); dirty(); });
+for (const [id, vid, f] of sliders) $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); if (filling) return; touched.add(id); $(id).closest(".row").classList.remove("mixed"); dirty(); });
 // Sliders show their filled part (set from code too, so repaint after loads)
 const fillRange = (r) => { const lo = +r.min || 0, hi = +r.max || 100; r.style.setProperty("--fill", `${((+r.value - lo) / ((hi - lo) || 1)) * 100}%`); };
 const paintRanges = () => document.querySelectorAll("input[type=range]").forEach(fillRange);
 document.addEventListener("input", (e) => { if (e.target.type === "range") fillRange(e.target); }, true);
-$("pickwasd").addEventListener("click", () => document.querySelector('#kbsec [data-sel="wasd"]').click());
-$("cont").addEventListener("change", dirty); $("rton").addEventListener("change", () => { showMode(); dirty(); }); $("kp").addEventListener("change", dirty);
-document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => { showMode(); dirty(); }));
+// Only what you touched is written, so with many keys picked (or none: every
+// key) each key keeps its own numbers for everything you left alone.
+const touched = new Set();
+let filling = false;
+const targets = () => (sel.size ? [...sel] : [...Array(act.length).keys()]).sort((a, b) => a - b);
+for (const id of ["cont", "rton", "kp"]) $(id).addEventListener("change", () => { touched.add(id); showMode(); dirty(); });
+document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => { touched.add("mode"); showMode(); dirty(); }));
+// One number for both ways of Rapid Trigger, unless you ask for two
+$("rtd").addEventListener("input", () => { if (!filling && !$("rtsplit").checked) { $("rtu").value = $("rtd").value; fillRange($("rtu")); $("rtu").dispatchEvent(new Event("input")); } });
+$("rtsplit").addEventListener("change", () => { showMode(); if (!$("rtsplit").checked && $("rtu").value !== $("rtd").value) $("rtd").dispatchEvent(new Event("input")); });
 function dirty() {
-  const d = !!kb && sel.size > 0;
+  const d = !!kb && act.length > 0, n = sel.size || act.length;
   $("savekeys").disabled = !d;
-  $("savenote").innerHTML = d ? `<b>${sel.size} key${sel.size > 1 ? "s" : ""} changed</b> · <span>not saved yet</span>` : "";
+  $("savenote").innerHTML = d ? `<b>${sel.size ? `${n} key${n > 1 ? "s" : ""}` : `All ${n} keys`} changed</b> <span>not saved yet</span>` : "";
   $("savebar").classList.toggle("dirty", d); $("discard").classList.toggle("hidden", !d);
   paintGlance();
 }
-function clean(note = "") { $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); }
+function clean(note = "") { touched.clear(); $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); }
 $("discard").addEventListener("click", () => { fillKeyPanel(); status("Changes thrown away. The keys keep what the keyboard has."); });
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !pressPick) {
@@ -1464,45 +855,64 @@ function showMode() {
   const m = document.querySelector("input[name=mode]:checked")?.value || "normal";
   const rt = $("rton").checked;
   document.querySelectorAll(".mode").forEach((l) => l.classList.toggle("on", l.querySelector("input").checked));
-  $("rtgrp").classList.toggle("hidden", !rt);
-  $("controw").classList.toggle("hidden", m !== "normal");
+  $("rtgrp").classList.toggle("hidden", !rt); $("rtoff").classList.toggle("hidden", rt);
+  const split = $("rtsplit").checked;
+  $("rturow").classList.toggle("hidden", !split); $("rtdlabel").textContent = split ? "Press again after going down" : "Movement needed";
+  $("controw").classList.toggle("hidden", m !== "normal" || !rt);
   $("itlrow").classList.toggle("hidden", rt);
   $("itgrp").classList.toggle("hidden", m !== "intent" && m !== "ultra");
   $("itpointrow").classList.toggle("hidden", m === "ultra");
-  $("aplabel").textContent = m === "intent" || m === "ultra" ? "where a slow press fires" : "where any press fires";
+  $("aplabel").textContent = m === "intent" || m === "ultra" ? "Slow press fires at" : "Fires at";
+  $("modehint").textContent = m === "intent" ? "A fast press fires early. A slow or resting finger has to go deeper."
+    : m === "ultra" ? "A fast press fires at 0.10 mm. A slow or resting finger has to go deeper." : "Every press fires at one depth.";
+}
+// The values shown: the picked key's, or with none picked those most keys have.
+// Where the keys don't agree the row says so.
+const FIELDS = { ap: (k) => act[k].point, rtd: (k) => act[k].rtDown || 11, rtu: (k) => act[k].rtUp || act[k].rtDown || 11, itp: (k) => soul[k].itPoint, its: (k) => soul[k].itSpeed,
+  itl: (k) => soul[k].itLift, tdz: (k) => soul[k].topDz, bdz: (k) => soul[k].bottomDz, cont: (k) => !!act[k].continuous, kp: (k) => !!soul[k].keyPrint };
+// With Lowest point mode on the key's own mode is kept underneath; show that
+const ownMode = (k) => (soul[k].ultra ? "ultra" : soul[k].intent ? "intent" : "normal");
+function commonKey(keys) {
+  const n = new Map();
+  for (const k of keys) { const v = [ownMode(k), rtOf(k), ...Object.values(FIELDS).map((f) => f(k))].join(); n.set(v, [...(n.get(v) || []), k]); }
+  return [...n.values()].sort((a, b) => b.length - a.length)[0]?.[0];
 }
 function fillKeyPanel() {
   $("lpkeynote").classList.toggle("hidden", !lowestOn());
-  const k = [...sel][0];
-  $("keystitle").textContent = !sel.size ? "Pick keys on the picture, or"
-    : sel.size === 1 ? `Settings for ${keyName(k)}` : `Editing ${sel.size} keys · values shown are ${keyName(k)}'s`;
-  document.querySelector("[data-panel=keys]").classList.toggle("empty", !sel.size);
-  if (k === undefined || !act[k]) { showMode(); clean(); return; }
-  const a = act[k], s = soul[k];
-  // With Lowest point mode on the key's own mode is kept underneath; show that
-  const own = s.ultra ? "ultra" : s.intent ? "intent" : "normal";
-  document.querySelector(`input[name=mode][value=${pressOf(k) === "lp" ? own : pressOf(k)}]`).checked = true;
+  const keys = targets().filter((k) => act[k] && soul[k]), k = sel.size ? [...sel].find((x) => act[x]) : commonKey(keys);
+  $("keystitle").textContent = !sel.size ? "Actuation, every key" : sel.size === 1 ? `Actuation, ${keyName(k)}` : `Actuation, ${sel.size} keys`;
+  if (k === undefined) { showMode(); clean(); return; }
+  document.querySelector(`input[name=mode][value=${ownMode(k)}]`).checked = true;
   $("rton").checked = rtOf(k);
-  const set = (id, v) => { $(id).step = 1; $(id).value = v; $(id).dispatchEvent(new Event("input")); };
-  set("ap", a.point); set("rtd", a.rtDown || 11); set("rtu", a.rtUp || a.rtDown || 11); $("cont").checked = a.continuous;
-  set("itp", s.itPoint); set("its", s.itSpeed); set("itl", s.itLift); set("tdz", s.topDz); set("bdz", s.bottomDz);
-  $("kp").checked = s.keyPrint;
+  filling = true;
+  for (const [id, f] of Object.entries(FIELDS)) {
+    const v = f(k), same = keys.every((x) => f(x) === v || ((id === "rtd" || id === "rtu") && !rtOf(x)));
+    if (typeof v === "boolean") $(id).checked = v;
+    else { $(id).step = 1; $(id).value = v; $(id).dispatchEvent(new Event("input")); }
+    $(id).closest(".row").classList.toggle("mixed", !same);
+  }
+  filling = false;
+  $("rtsplit").checked = keys.some((x) => rtOf(x) && act[x].rtUp && act[x].rtUp !== act[x].rtDown);
+  $("modes").classList.toggle("mixed", keys.some((x) => ownMode(x) !== ownMode(k))); $("rtmode").classList.toggle("mixed", keys.some((x) => rtOf(x) !== rtOf(k)));
   showMode();
   clean();
   paintRanges();
 }
 $("savekeys").addEventListener("click", async () => {
   const m = document.querySelector("input[name=mode]:checked").value;
-  const keys = [...sel].sort((a, b) => a - b);
+  const keys = targets(), t = new Set(touched), at = (id, old) => (t.has(id) ? +$(id).value : old);
   try {
-    for (const k of keys) {
-      const rt = $("rton").checked;
-      act[k] = { point: +$("ap").value, rtDown: rt ? +$("rtd").value : 0, rtUp: rt ? +$("rtu").value : 0,
-        continuous: rt && m === "normal" && $("cont").checked };
-      soul[k] = { intent: m === "intent", ultra: m === "ultra", keyPrint: $("kp").checked, topDz: +$("tdz").value,
-        bottomDz: +$("bdz").value, itSpeed: +$("its").value, itPoint: +$("itp").value, itLift: +$("itl").value };
-      if (soul[k].topDz + soul[k].bottomDz > 200) throw new Error("The two dead zones together cover too much of the key");
-    }
+    // worked out first, so nothing is written when a number can't be right
+    const next = keys.map((k) => {
+      const a = act[k], s = soul[k], mode = t.has("mode") ? m : ownMode(k), rt = t.has("rton") ? $("rton").checked : rtOf(k);
+      const n = { act: { point: at("ap", a.point), rtDown: rt ? at("rtd", a.rtDown || +$("rtd").value) : 0, rtUp: rt ? at("rtu", a.rtUp || a.rtDown || +$("rtu").value) : 0,
+        continuous: rt && mode === "normal" && (t.has("cont") ? $("cont").checked : !!a.continuous) },
+      soul: { intent: mode === "intent", ultra: mode === "ultra", keyPrint: t.has("kp") ? $("kp").checked : s.keyPrint, topDz: at("tdz", s.topDz),
+        bottomDz: at("bdz", s.bottomDz), itSpeed: at("its", s.itSpeed), itPoint: at("itp", s.itPoint), itLift: at("itl", s.itLift) } };
+      if (n.soul.topDz + n.soul.bottomDz > 200) throw new Error("The two dead zones together cover too much of the key");
+      return n;
+    });
+    keys.forEach((k, i) => { act[k] = next[i].act; soul[k] = { ...soul[k], ...next[i].soul }; });
     // write runs of neighbouring keys together
     for (let i = 0; i < keys.length;) {
       let j = i;
@@ -1897,12 +1307,13 @@ $("kcset").addEventListener("click", async () => {
 // Lighting
 const effName = (e) => { const t = e.replace("RGB_EFFECT_", "").replace(/_/g, " ").toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
 $("eff").innerHTML = BOARD.effects.map((e, i) => `<option value="${i}">${effName(e)}</option>`).join("");
-// Lighting preview: the colour at the chosen brightness (off when the effect is off)
+// The picture shows the colour at the chosen brightness (plain when it is off)
 function paintLight() {
   const h = (+$("hue").value / 255) * 360, sa = (+$("sat").value / 255) * 100, v = +$("val").value / (+$("val").max || 255);
   const off = +$("eff").value === 0 || v === 0;
-  const c = `hsl(${h.toFixed(0)} ${sa.toFixed(0)}% ${(30 + 30 * v).toFixed(0)}%)`;
-  lightEls.forEach((el) => { if (!el) return; el.style.background = off ? "" : c; el.style.opacity = off ? "" : String(0.35 + 0.65 * v); el.style.boxShadow = off ? "" : `0 0 ${Math.round(4 + 10 * v)}px ${c}`; });
+  // on the big picture: the colour, as strong as it is bright
+  $("kb").style.setProperty("--lit", `hsl(${h.toFixed(0)} ${sa.toFixed(0)}% 55%)`);
+  $("kb").style.setProperty("--litp", off ? "0%" : `${(20 + 75 * v).toFixed(0)}%`);
 }
 for (const id of ["eff", "val", "spd", "hue", "sat"]) $(id).addEventListener("input", paintLight);
 let rgbRange = 255;
@@ -2227,6 +1638,7 @@ async function install(k, bytes, update = false) {
   try { await up.close(); } catch { /* it restarts */ }
   flashShow(true, `Installing ${file.version}`, 1, "Waiting for the keyboard to start");
   const back = await waitFor((d) => isSoulDev(d) || (d.vendorId === target.vid && d.productId === target.pid), 15000);
+  justInstalled = !!back && isSoulDev(back);
   if (update && back && isSoulDev(back)) {
     kb = null; kbDevice = null;
     flashShow(false);   // before it connects: that sets which buttons work
@@ -2511,14 +1923,13 @@ function useBoard(raw, at32Board = null) {
   if (at32Board) Object.assign(BOARD, at32Board);
   if (raw) {
     const blk = parseBlock(raw);
-    if (!blk || !blk.ok) throw new Error("The keyboard's Soul board settings are damaged. Put the stock MadLions firmware back from the home page.");
+    if (!blk || !blk.ok) throw new Error("The keyboard's Soul board settings are damaged. Put the stock MadLions firmware back: Settings, Firmware.");
     Object.assign(BOARD, boardFromBlock(blk, BASE_BOARD), { stockBoot: blk.stockBoot });
   }
   N = BOARD.numKeys;
   keymap = [];
   sel = new Set();
   drawKeyboard();
-  document.querySelector("h1").textContent = BOARD.generic ? `Soul HE · ${BOARD.name}` : (desktop ? "Soul HE" : "Soul 68 HE");
   if ($("stockname")) $("stockname").textContent = BOARD.generic ? "the stock file Soul HE kept when it built Soul for this keyboard" : "MAD68HE-Limited-105C-stock-v1.01.bin";
 }
 
@@ -2637,7 +2048,7 @@ function keyTest(on) {
   keyTestOn = on;
   document.body.classList.toggle("keytesting", on);
   // The test box sits right above the keyboard picture, so it opens Watch keys
-  if (on) { $("pages").prepend($("keytest")); goPage("live"); }
+  if (on) { $("pagebar").after($("keytest")); goPage("live"); }
   $("keytest").classList.toggle("hidden", !on);
   showKb();
   for (const d of keyEls) d?.classList.remove("tested");
@@ -2656,7 +2067,7 @@ function keyTest(on) {
   tick();
 }
 $("keytestopen").addEventListener("click", () => keyTest(true));
-$("keytestdone").addEventListener("click", () => { keyTest(false); localStorage.removeItem(KEYTEST_KEY); goPage("home"); status("Key test done. Next: bring your settings across, or pick how you play.", "ok"); });
+$("keytestdone").addEventListener("click", () => { keyTest(false); localStorage.removeItem(KEYTEST_KEY); const more = !$("importbox").classList.contains("hidden"); goPage(more ? "home" : "keys"); status(`Key test done. Next: ${more ? "bring your settings across" : "pick a quick setup"}.`, "ok"); });
 $("keytestback").addEventListener("click", async () => {
   const list = (await findKeyboards()).filter((x) => x.kind === "soul");
   keyTest(false);
@@ -2936,6 +2347,7 @@ async function connectSoul() {
   const d = await waitFor((x) => x.vendorId === SOUL_USB.vendorId && x.productId === SOUL_USB.productId && hasPage(x, SOUL_USB.usagePage), 15000);
   if (!d) { status("Soul did not show up. Unplug the keyboard and plug it back in.", "bad"); return scan(); }
   if (!(kb && kbDevice === d)) { kb = null; at32Kb = null; }
+  justInstalled = page === "home";   // after an install or the key finder: what is next is on this page
   await attach(d);
   await scan();
 }
@@ -2953,7 +2365,7 @@ async function at32LightTab(reload = false) {
   if (!BOARD.at32 || !kb) return;
   const on = at32ui.lightsReady, tab = document.querySelector('[data-tab="light"]');
   tab.disabled = !on;
-  tab.title = on ? tab.textContent.trim() : `${at32ui.lightsKnown ? "Turn on" : "Find"} the lights on the Home page first`;
+  tab.title = on ? tab.textContent.trim() : `${at32ui.lightsKnown ? "Turn on" : "Find"} the lights first (Settings, Firmware)`;
   $("rgbsave").disabled = !on;
   if (!on && !document.querySelector('[data-panel="light"]').classList.contains("hidden")) goPage("home");
   if (on && reload) {
@@ -3137,7 +2549,7 @@ const soulCard = async () => (await findKeyboards()).find((k) => k.kind === "sou
 async function updateV1() {
   const k = await soulCard();
   const block = await kb.boardBlock(), blk = block && parseBlock(block);
-  if (!blk?.ok) throw new Error("The keyboard's Soul board settings could not be read, so nothing was changed. Use Rebuild Soul from the stock firmware on the Home page.");
+  if (!blk?.ok) throw new Error("The keyboard's Soul board settings could not be read, so nothing was changed. Use Rebuild Soul from the stock firmware (Settings, Firmware).");
   const entry = targetFor(k);   // its update mode, when this PC has not learnt it yet
   if (entry && entry.boot == null) learnBoot(entry, blk.stockBoot);
   const file = FIRMWARE_V1.file(blk.numKeys);
@@ -3182,7 +2594,8 @@ const updateAction = () => [soulUpd.state === "older" ? `Update to ${soulUpd.nam
   async () => { if (!soulUpd) return; if (soulUpd.state === "older" || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${soulUpd.keeps === false ? "keys stay set up" : "keys and settings stay on it"}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
 const isSoulDev = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && hasPage(d, SOUL_USB.usagePage);
 // Connect to this Soul keyboard (once: several ways in may ask at the same time)
-let attaching = null;
+let attaching = null, justInstalled = false;
+$("nextgo").addEventListener("click", () => { $("nextstep").classList.add("hidden"); goPage("keys"); });
 function attach(d) {
   if (kb && kbDevice === d) return Promise.resolve();
   if (attaching && attaching.device === d) return attaching.p;
@@ -3235,7 +2648,7 @@ async function loadProfile() {
     lp = await kb.lowest(); qs = await kb.quickStop(profile); multi = await kb.multiTap(profile); aks = await kb.advancedKeys(profile);
   }
   paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
-  document.querySelectorAll(".profnum").forEach((e) => { e.textContent = profile + 1; });
+  shell.profiles();
   for (const f of f208) f.refresh();
 }
 async function start(transport, isPretend, device = null) {
@@ -3247,7 +2660,7 @@ async function start(transport, isPretend, device = null) {
   pretend = isPretend;
   const fw = await kb.firmwareVersion();
   const info = await kb.soulInfo();
-  if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul 68 HE firmware.");
+  if (info.magic !== "SOUL") throw new Error("This keyboard does not run the Soul firmware.");
   const serial = isPretend ? "" : cleanSerial(await kb.serial().catch(() => ""));
   gameKeys = info.gameKeys;
   v207 = !!info.v207; v208 = !!info.v208;
@@ -3269,6 +2682,10 @@ async function start(transport, isPretend, device = null) {
       return;
     }
     useBoard(null, r.board);
+  } else if (!info.boardBlock && device?.productName && device.productName !== "Soul 68 HE") {
+    // Keychron, Lemokey and Wooting builds: the picture by the USB name (ui/boards.mjs)
+    const { UI_BOARDS } = await import("./ui/boards.mjs");
+    useBoard(null, UI_BOARDS[device.productName] || null);
   } else useBoard(info.boardBlock ? await kb.boardBlock() : null);
   meetKeyboard(info, serial, pretend ? "Pretend keyboard" : BOARD.generic ? BOARD.name : "Soul 68 HE");
   kb.n = N;
@@ -3279,7 +2696,7 @@ async function start(transport, isPretend, device = null) {
   $("tmgone").classList.toggle("hidden", !(tm.was || tm.stuck));
   profile = await kb.profile();
   $("profile").innerHTML = [...Array(info.numProfiles).keys()].map((p) => `<option value="${p}">${p + 1}</option>`).join("");
-  $("profile").value = profile; $("profile").disabled = false;
+  $("profile").value = profile; $("profile").disabled = false; shell.profiles();
   await loadProfile();
   // Soul AT32: lighting once the lights are found (at32LightTab)
   const rgb = await kb.rgb().catch(() => ({ effect: 0, max: 0, val: 0, speed: 0, hue: 0, sat: 0, range: 0, none: true }));
@@ -3304,7 +2721,7 @@ async function start(transport, isPretend, device = null) {
   await polling.refresh().catch(() => {});
   for (const id of ["presetmove", "presettype"]) $(id).disabled = false;
   $("presetlow").disabled = !gameKeys;
-  if (!gameKeys) $("presetlow").textContent = "Needs firmware 2.07";
+  $("presetlow").querySelector("small").textContent = gameKeys ? "" : "Needs firmware 2.07";
   $("devpill").className = "devpill " + (pretend ? "fake" : "on");
   $("devname").textContent = pretend ? "Pretend keyboard" : (BOARD.generic ? BOARD.name : "Soul 68 HE");
   // The firmware reports libhmk's version; Soul's own shows in what it can do
@@ -3316,6 +2733,11 @@ async function start(transport, isPretend, device = null) {
   paintRanges(); paintLight(); paintGlance();
   if (pretend) scan().catch(() => {});
   setSteps([]);
+  $("nextstep").classList.toggle("hidden", !justInstalled);
+  // Straight to the keys, unless Soul was just put on or its settings wait to be brought across
+  if (page === "home" && !justInstalled && $("importbox").classList.contains("hidden")) goPage("keys");
+  else goPage(page);
+  justInstalled = false;
   if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
   status(pretend ? "Connected to the pretend keyboard." : `Connected to ${BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
   // the 2.08 modules draw themselves after start() has finished
@@ -3362,9 +2784,8 @@ if ("hid" in navigator) navigator.hid.getDevices().then(async (ds) => {
 supportedList(); scan();
 if (desktop) {
   $("connect").classList.add("hidden"); $("listening").classList.remove("hidden");
-  document.querySelector("h1").textContent = "Soul HE";
-  status("");   // the first-run picture says it
-} else $("heroline").textContent = "Use the cable, not wireless. Press Connect and pick it in the list.";
+} else $("heroline").textContent = "Use its cable, press Connect and pick it in the list. Works in Chrome and Edge.";
+shell.addKb();   // the wizard for any other keyboard, when this program has it
 paintKeys(); drawPairs(); showMode(); drawSocd(); drawGame();
 </script>
 </body>
