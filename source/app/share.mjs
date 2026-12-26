@@ -26,6 +26,7 @@ import { withoutRetiredKey } from "./tournoff.mjs";
 import { POLL_BITS } from "./polling.mjs";
 import { esc, addStyle } from "./ui208.mjs";
 import { layoutOf } from "./kbid.mjs";
+import { CMD_TRAVEL, onCurve } from "./switchpick.mjs";
 
 export const CODE_PREFIX = "SOUL1-";
 export const FORMAT = 2;
@@ -71,6 +72,8 @@ export async function collect(kb, p, { N, layers, gameKeys, v208, echoGuard, pro
   out.gamepad = gb && go ? { buttons: gb, options: go } : null;
   out.echo = echoGuard ? await opt(async () => !!((await kb.echoGuard()).bits & (1 << p))) : null;
   out.floor = proof ? await opt(async () => !!((await kb.proof()).floorBits & (1 << p))) : null;
+  // 3.0: the travel curve the depths are on (switchpick.mjs; 0 = standard)
+  out.sw = (await opt(async () => (await kb.cmd(CMD_TRAVEL, 0))[1])) || 0;
   // 2.10: live-learning lock and trim (older firmware refuses it)
   out.learn = await opt(async () => { const l = await kb.learn(); return p < l.profiles ? { locked: !!((l.locked >> p) & 1), trim: l.trim[p] || 0 } : null; });
   return out;
@@ -129,6 +132,7 @@ export function normalise(o) {
     guard: bool(o.guard),
     // format 2 (null: not in the file, left as it is on the keyboard)
     ak: null, macros: null, tick: null, gamepad: null, echo: bool(o.echo), floor: bool(o.floor), learn: null,
+    sw: o.sw >= 8 ? clamp(o.sw, 8, 255) : 0,
   };
   if (o.ak != null) {
     if (!Array.isArray(o.ak) || o.ak.length > 64) throw new Error("This backup is damaged (advanced keys).");
@@ -223,6 +227,7 @@ export function fitProblem(next, kb) {
 // Packed form (version 1): N, layers, flags, then 4 + 6 bytes per key,
 // SOCD pairs, Quick Stop, Multi-tap, full press, the keymap
 export function pack(o) {
+  o = onCurve(o, 0); // a code has no room for the switch: it is always on the standard curve
   const b = [1, o.keys, o.layers,
     (o.lowest !== null ? 1 : 0) | (o.lowest ? 2 : 0) | (o.guard !== null ? 4 : 0) | (o.guard ? 8 : 0) | (o.qs ? 16 : 0)];
   for (const a of o.act) b.push(a.point, a.rtDown, a.rtUp, a.continuous ? 1 : 0);
@@ -285,6 +290,7 @@ const otherAks = (list, w) => (list || []).filter((b) => b[2] !== AK.NONE && !(b
 
 // What loading `next` over `cur` would change, in plain words
 export function describeChanges(cur, next, words) {
+  next = onCurve(next, cur.sw);
   const { keyName, label, mm } = words;
   const out = [];
   const list = (ks) => ks.slice(0, 6).map(keyName).join(", ") + (ks.length > 6 ? ` and ${ks.length - 6} more` : "");
@@ -349,6 +355,7 @@ export function describeKeyboard(cur, next, words) {
 // Write `o` onto profile p (cur = what is on it now, from collect()).
 // Returns what could not go on (format 1 SOCD pairs and full-press keys).
 export async function applyProfile(kb, p, o, cur, { gameKeys, v208 }) {
+  o = onCurve(o, cur.sw);
   await kb.setActuations(p, 0, o.act);
   await kb.setSoulKeys(p, 0, o.soul);
   for (let l = 0; l < Math.min(o.layers, cur.keymap.length); l++)

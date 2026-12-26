@@ -283,6 +283,12 @@ static void start(const settings_t *s, uint32_t seed) {
   playing = false;
   t_now = now_us;
   boot(s, 1);
+  if (getenv("PICK")) { // the switch picked in the program (0xBD), feel kept
+    const uint8_t in[8] = {0xBD, 1, (uint8_t)atoi(getenv("PICK")), 0, 1};
+    uint8_t out[8];
+    if (!matrix_travel_command(in, out))
+      abort();
+  }
   t_now = now_us;
   playing = true;
   // Each key's bottom learned, and the noise, as after some minutes' play

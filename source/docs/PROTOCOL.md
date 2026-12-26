@@ -44,8 +44,9 @@ unless noted.
 | B8 | Echo Guard (2.11) | [1] profile 0..3, [2] 0 get / 1 set / 2 forget learned depths, [3] (set) 0 off / 1 on | [1] bit per profile where it is on (settings v5 byte `echo_off` holds the off bits, 0 = on everywhere), [2..5] echoes held back since power-up (u32 LE), [6..9] of those, strokes that pressed on and fired (u32 LE), [10..11] held strokes that went back up and were pressed again within 250 ms (u16 LE), [12] 1 = this build knows its key positions (0 = Echo Guard never acts), [13] the starting echo depth (64 = 1.0 mm), [14] keys whose depth the misclick or missed-it keys changed, [15] window ms, [16] lag ms. Refused for profile 4 or more, sub-op 3 or more, or on/off above 1. Learned depths are in RAM only |
 | B9 | Proof Recorder (2.11) | [1] 0 get, 1 set the trial floor [2] (units, 0 = no trial, at most 128; also starts the counts again), 2 start the counts again, 3 the depth floor switch: [2] profile [3] 0 off / 1 on [4] units (0 = the default, at most 128; saved) | [1] trial floor [2..5] fires [6..9] of those, refused by the trial [10..13] fires marked with the misclick key [14..17] of those, refused by the trial (u32 LE, since power-up or the last start again) [18] depth floor units in the settings (0 = default) [19] bit per profile where the depth floor is on [20] the default floor (26 = 0.41 mm). The trial never changes what the keyboard sends: a press is refused when it fired early and never got to the floor while still moving fast (and never reached the firm point). The depth floor raises Lowest point mode's early point to the floor (never past the firm point) in the profiles where it is on. Builds with the event log only (INFO byte 28) |
 | BC | Two keyboard lanes, "16,000 Hz" (`soul-at32-ml2` only, fw/include/soul_lanes.h; refused elsewhere) | [1] 0 read; 1 set: [2] 0 / 1 two lanes, [3] halvings below 8000 Hz 0..3 (0 with two lanes); 2 start the 2 s try-out (not while USB is not set up). Anything else is refused | see "Soul AT32: two keyboard lanes" below |
+| BD | Switch type (3.0; INFO byte 29 = 1) | [1] 0 read; 1 set: [2] curve, k in eighths (8..255, 0 = the standard curve) [3] full travel in 20 um (100..250, 0 = 4.0 mm) [4] 1 = keep every key firing at the same place (its numbers change), 0 = keep the numbers. Anything else is refused | [1] curve [2] full travel [3] 1. See "Travel curve" below |
 
-INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = 0 (was the Tournament mode flags up to 2.13); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 (the hold guard; no new commands), 3 on 2.10 (B3, B4, B5, B6, B7), 4 on 2.11 or newer (B8), 5 on 2.12 or newer (PAIRS bytes 45-58, Auto optimise keeps the Intent speed at the default or stricter), 6 on 2.13 or newer (B5 reply byte [7], B3 bytes [22] and [23]), 7 on 2.14 or newer (no Tournament mode). Byte 27 = 1 when the build has Echo Guard (2.11; 0 on lean builds). Byte 28 = 1 when it has the Proof Recorder and the depth floor (B9; builds with the event log). 0xB4 events, 2.11: byte [2] bit 7 = the Proof Recorder's trial would have refused this fire. B1 reply kind 3 = an Echo Guard depth changed, 4 = a firm-point fire marked in the event log only (nothing learned).
+INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = 0 (was the Tournament mode flags up to 2.13); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 (the hold guard; no new commands), 3 on 2.10 (B3, B4, B5, B6, B7), 4 on 2.11 or newer (B8), 5 on 2.12 or newer (PAIRS bytes 45-58, Auto optimise keeps the Intent speed at the default or stricter), 6 on 2.13 or newer (B5 reply byte [7], B3 bytes [22] and [23]), 7 on 2.14 or newer (no Tournament mode). Byte 27 = 1 when the build has Echo Guard (2.11; 0 on lean builds). Byte 28 = 1 when it has the Proof Recorder and the depth floor (B9; builds with the event log). Bytes 18-19 = the full travel in um (4000 until a switch is picked with BD). Byte 29 = 1 on 3.0 or newer: BD works. 0xB4 events, 2.11: byte [2] bit 7 = the Proof Recorder's trial would have refused this fire. B1 reply kind 3 = an Echo Guard depth changed, 4 = a firm-point fire marked in the event log only (nothing learned).
 Keycode 0xF8 was the Tournament mode key (2.07 to 2.13). It is reserved (SP_RESERVED_F8): it may still be on a saved keymap, and sends and does nothing.
 
 The misclick key is keycode 0xF9 (SP_MISCLICK, 2.08): it marks the last key that fired early
@@ -158,6 +159,27 @@ bottom dead zone, intent speed (units/ms), intent point, intent lift.
 
 Settings are stored in the wear-levelled settings block at offset 12288: magic "SOUL",
 version 1, size, keys[4 profiles][68], pairs[4][2].
+
+## Travel curve (0xBD, 3.0)
+
+A key's reading runs from rest (n = 0) to bottom (n = 1023); its travel is
+255 log(1 + k n / 1023) / log(1 + k), with one k a switch type (`fw/include/distance.h`).
+0 is k = 8.49, the table every build had before (libhmk's fit to GEON Raw HE), number for number.
+Kept in the settings as `switch_curve` and `switch_travel`, both 0 after an update: nothing changes until
+a switch is picked. The curve and travel are for the whole keyboard, not per key or profile.
+
+Set with [4] = 1 moves, in all profiles, the actuation point, the Intent point and speed, the top dead zone
+and Lowest point mode's learned points onto the new curve. Not moved: Rapid Trigger distances, the Intent
+lift, full-press depths, the bottom dead zone and the depth floor. The program always sends 1.
+
+Why the keyboard doesn't find k by itself: it knows a key's reading at rest and at the bottom and nothing
+in between. The same readings fit any k, because the sensor's zero is not known (30 counts of zero error
+move the middle by up to 0.66 mm) and neither is the finger's speed on the way. A slow press shows only the two ends again.
+The values in `app/switchpick.mjs` come from published magnet strengths (`core/bench/switch_curves.py`);
+none was measured on a keyboard.
+
+Backups carry the curve they were made on (`sw`); the program moves their points when the keyboard is on
+another one (`onCurve`). Share codes are always on the standard curve.
 
 ## Value checks (2.07)
 

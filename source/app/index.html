@@ -406,6 +406,7 @@
       <div class="lrow"><div><b>Test every key</b><small>Press each key once and watch it turn green.</small></div><button id="keytestopen" disabled>Test every key</button></div>
       <div class="lrow"><div><b>Recalibrate</b><small>Take your hands off the keyboard first. Keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
       <div class="auto f8-box" id="calibbox"></div><!-- 2.08: Check my keys (calib.mjs) -->
+      <div id="switchbox" class="hidden"></div><!-- 3.0: your switches (switchpick.mjs) -->
     <div id="ghostbox" class="auto f8-box"></div><!-- 2.18: lowest point and ghost check (ghostcheck.mjs) -->
   </section>
 
@@ -495,7 +496,7 @@ import "./getstockui.mjs";   // updater watcher + USB recording (two more ways t
 import "./pcscanui.mjs";   // Search this PC for my keyboard's firmware (the program only; reads files only)
 // Soul 2.08 features, each in its own module
 import { createTravelGraph } from "./travel.mjs";
-import { createCalib } from "./calib.mjs";
+import { createCalib, useCurve } from "./calib.mjs";
 import { createPresets } from "./presets.mjs";
 import { createGuard } from "./guard.mjs";
 import { createShare } from "./share.mjs";
@@ -2475,6 +2476,11 @@ import { createSettingsCost } from "./settingscost.mjs";
 f208.push(createSettingsCost(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } })));
 // Lowest point and ghost check, reads only (ghostcheck.mjs, Test page)
 import { createGhostCheck } from "./ghostcheck.mjs"; f208.push(createGhostCheck(ctx208));
+// 3.0: which switches are in the keyboard, for real mm (switchpick.mjs, Test page)
+import { createSwitchPick } from "./switchpick.mjs";
+f208.push(createSwitchPick(Object.create(ctx208, { useCurve: { value: useCurve }, setTravel: { value: async (s) => {
+  useCurve(s.k8); travelUm = (await kb.soulInfo()).travelUm || 4000; await loadProfile();
+} } })));
 // Soul 2.10 tools: what fired and why, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
 f208.push(...createTools210(ctx208));

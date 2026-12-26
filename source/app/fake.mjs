@@ -306,6 +306,8 @@ export function fakeKeyboard(opts = {}) {
         const s = Math.floor(recSeconds());
         r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? 7 : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }
+        // 3.0: the switches can be picked (0xBD, fake210.mjs)
+        if (onboard && fx) { r[29] = 1; const um = (st.sw.t20 || 200) * 20; r[18] = um & 255; r[19] = um >> 8; }
         break;
       }
       case 0xce: { // board block

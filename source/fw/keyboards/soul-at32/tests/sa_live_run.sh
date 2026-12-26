@@ -2,6 +2,7 @@
 # Live read (r8) on the PC: the real key pipeline as the MAD Light 60 HE
 # build has it, with and without live readings (sa_live_test.c).
 # Arguments: [seconds per run] [seed]; SD=noise of a conversion, counts;
+# SENSOR=k the switch's own curve, PICK=the one picked in the program (k x 8);
 # WIRING=fun60 / x68 the RongYuan boards' scans; MATRIX=another matrix.c
 set -e
 cd "$(dirname "$0")/../../../.."

@@ -25,6 +25,7 @@ export function fake210({ N, P, now, st, setRate }) {
   const traces = [];      // up to 8: { key, flags, id, pre, d, step, ms }
   let traceId = 0;
   st.tourProfiles = st.tourProfiles || 0;
+  st.sw = st.sw || { k8: 0, t20: 0 };
   const push = (ev) => {
     ring.push(ev);
     head = (head + 1) & 0xffff;
@@ -157,6 +158,22 @@ export function fake210({ N, P, now, st, setRate }) {
             [2000, 15992, k, 0, k && gap - 100, k && gap + 700, gap * k, k, 800, 1500, 864 * 15992, 15992]
               .forEach((v, i) => { for (let b = 0; b < 4; b++) r[8 + i * 4 + b] = (v >>> (8 * b)) & 255; });
           }
+          return true;
+        }
+        case 0xbd: {
+          // Which switches (switchpick.mjs): the numbers, and every key's
+          // point moved to the same place on the new curve
+          if (out[1] > 1 || (out[1] && ((out[2] && out[2] < 8) || (out[3] && (out[3] < 100 || out[3] > 250))))) return false;
+          if (out[1]) {
+            const k = (k8) => (k8 ? k8 / 8 : 8.49), a = k(st.sw.k8), b = k(out[2]);
+            const move = (u) => (u ? Math.max(1, Math.round(255 * Math.log1p(b * Math.expm1((u / 255) * Math.log1p(a)) / a) / Math.log1p(b))) : 0);
+            if (out[4] && a !== b) for (let p = 0; p < P; p++) for (let i = 0; i < N; i++) {
+              st.act[p][i][0] = move(st.act[p][i][0]);
+              st.soul[p][i][4] = move(st.soul[p][i][4]); st.soul[p][i][1] = move(st.soul[p][i][1]);
+            }
+            st.sw = { k8: out[2], t20: out[3] };
+          }
+          r[1] = st.sw.k8; r[2] = st.sw.t20; r[3] = 1;
           return true;
         }
         case 0xb4: {
