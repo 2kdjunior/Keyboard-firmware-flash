@@ -354,7 +354,7 @@ def check(name):
     walk = kb.off()
     kb.fault = ""
     kb.run_us(60_000)
-    ok(walk <= 3 and kb.chain_on() and kb.off() <= 3, "  DMA stops: the walk reads the keys, then the chain does again")
+    ok(walk <= 3 and kb.chain_on() and kb.off() <= 3, f"  DMA stops: the walk reads the keys ({walk} off), then the chain does again ({kb.off()} off)")
     kb.press = {}
     kb.run_us(3000)
     r = kb.ask(0xDF, 3)

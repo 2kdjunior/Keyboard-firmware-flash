@@ -915,9 +915,12 @@ void analog_task(void) {
   }
   sa_walk(scan, sa_order_site, sa_order_n, sa_order_val, true);
 #if defined(ANALOG_HAS_COLUMN_HOOK)
-  // (The walk has put every column's readings in already)
-  if (sa_col_n)
+  // (The walk of a select-only board has put every column in already)
+  if (sa_col_n) {
+    for (uint32_t c = 0; scan->num_steps > 1 && c < sa_col_n; c++)
+      sa_column_in(c);
     return;
+  }
 #endif
   const bool invert = b->scan.flags & SA_FLAG_INVERT;
   for (uint32_t i = 0; i < sa_order_n; i++)
