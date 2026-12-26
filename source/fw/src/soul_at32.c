@@ -1312,11 +1312,12 @@ static bool sa_chain_take(void) {
   for (uint32_t c = 0; c < r->hw.cols; c++) {
     const uint32_t seq = r->hw.seq[c];
     const uint32_t d = seq - r->taken[c];
-    if (!d || r->hw.cur == c)
+    // (A single column is always being read: each key's value is whole)
+    if (!d || (r->hw.cur == c && r->hw.cols > 1))
       continue;
     const uint32_t cyc = r->hw.cyc[c];
     sa_column_copy(c);
-    if (r->hw.cur == c || r->hw.seq[c] != seq)
+    if ((r->hw.cur == c && r->hw.cols > 1) || r->hw.seq[c] != seq)
       continue; // (held up for most of a scan in the copy)
     r->taken[c] = seq;
     if (c == 0 && d == 1)

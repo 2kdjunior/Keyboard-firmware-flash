@@ -82,7 +82,9 @@ static void board_clock_init(void) {
   while (crm_sysclk_switch_status_get() != CRM_SCLK_PLL)
     ;
   crm_auto_step_mode_enable(FALSE);
-  system_core_clock_update();
+  // (The switch to it was waited for. Working it out again from the registers
+  // takes a 64-bit division: 0.9 KB)
+  system_core_clock = F_CPU;
 
   // Is there a crystal?
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -142,7 +144,9 @@ static void board_clock_init(void) {
   // Disable auto step mode after switching system clock source
   crm_auto_step_mode_enable(FALSE);
   // Update system core clock variable
-  system_core_clock_update();
+  // (The switch to it was waited for. Working it out again from the registers
+  // takes a 64-bit division: 0.9 KB)
+  system_core_clock = F_CPU;
 }
 #endif
 

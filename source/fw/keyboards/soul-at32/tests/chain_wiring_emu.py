@@ -171,7 +171,7 @@ class Board(Chain):
         return at32_block([((s // n // states) * 64 + s // n % states) * 16 + s % n for s in self.sites], bytes(scan))
 
     def rest_of(self, k):
-        return 2700 + (k * 37) % 97
+        return 2700 + (k * 89) % 151
 
     # ---- what the pins select ----------------------------------------------
     def _pin(self, pin):

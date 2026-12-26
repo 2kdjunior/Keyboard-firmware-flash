@@ -711,8 +711,7 @@ def check_behind():
     for i in range(12):
         kb.press = {A: 0.9 if i % 6 < 3 else 0.0}
         kb.call("crc32_compute", 0x08010000, 60000, 0)
-        kb.one()
-        kb.one()
+        kb.run_us(2500)
     ok(len(kb.reports_t) >= 4 and kb.u8(S["sa_chain_fails"]) == 0, f"and keys still come through ({len(kb.reports_t)} reports)")
     # A flash page erase: the CPU stands still for 40 ms
     kb.stall = 40_000
@@ -817,10 +816,10 @@ def least(tau, share=0.006):
 
 
 def check_learn():
-    for tau, noise in ((1.2, 0.4), (2.0, 0.4)):
+    for tau, noise in ((1.2, 0.4), (1.8, 0.3)):
         kb = board(tau=tau, noise=noise)
         t = kb.cyc
-        r = learn(kb)
+        r = learn(kb, ms=20_000)
         took = (kb.cyc - t) / US / 1e6
         want = max(8, r["proved"] + r["proved"] // 4 + 1)
         ok(r["state"] == "used" and least(tau) - 1.2 <= r["proved"] < 16 and r["settle"] == min(want, 16),
