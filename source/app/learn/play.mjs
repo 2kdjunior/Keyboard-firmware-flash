@@ -235,10 +235,11 @@ export async function play(ops, link, t, { onProgress = () => {}, log = () => {}
   const rest = async (gap) => { const left = gap * pace - (now() - last); if (left > 0) await sleep(left); };
   const send = async (op, i) => {
     const b = typeof op.bytes === "function" ? op.bytes(hist) : op.bytes;
+    const before = wrote; wrote = true;     // any of them may be the one that erases: from here the owner has to finish it
     try { await link.send(op.ch, b); } catch (e) {
       if (op.mayFail) { log(`-> ${hx(b)} (the keyboard left while this was sent)`); return b; }
       if (e instanceof ProofError) throw e;
-      stop(i, wrote ? "The keyboard went away while it was being written" : "The keyboard went away", { cause: e, gone: true });
+      stop(i, before ? "The keyboard went away while it was being written" : "The keyboard went away", { cause: e, gone: true });
     }
     log(`-> ${hx(b)}`);
     return b;
@@ -248,7 +249,7 @@ export async function play(ops, link, t, { onProgress = () => {}, log = () => {}
     if (op.k === "o") {
       await rest(op.gap || 0);
       sent = await send(op, i); sentOp = op; last = now(); n++;
-      if (op.f != null) { wrote = true; done++; if (done % 32 === 0 || done === total) onProgress(done / total, op.f); }
+      if (op.f != null) { done++; if (done % 32 === 0 || done === total) onProgress(done / total, op.f); }
       continue;
     }
     if (op.k === "i") {

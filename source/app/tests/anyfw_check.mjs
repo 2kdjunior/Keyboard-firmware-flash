@@ -110,14 +110,14 @@ for (const [id, c] of Object.entries(CHIPS)) if (c.starts !== "any") {
   const files = Object.entries(fixed).filter(([, f]) => f.chip === id);
   ok(`${id}: a file for each start address it promises, and no other`, String([...new Set(files.map(([, f]) => Number(f.app)))].sort((a, b) => a - b)) === String(c.starts));
   for (const app of c.starts) {
-    const r = await soulFor({ chip: id, appOrigin: app });
+    const r = await soulFor({ chip: id, appOrigin: app, route: app % 0x08000000 ? "updater" : "rom" });
     ok(`${id} at 0x${app.toString(16)}: the file build.py made`, r.ok && sha(r.bytes) === fixed[r.keyboard].sha256 && r.notes.length === 2);
   }
   const no = await soulFor({ chip: id, appOrigin: c.starts[0] + 0x1000 });
   ok(`${id} anywhere else: refused`, !no.ok && /only starts at/.test(no.why));
 }
 {
-  const big = await soulFor({ chip: "CH32V307VCT6", appOrigin: 0, ramKB: 96 }), small = await soulFor({ chip: "ch32v303", appOrigin: 0, ramKB: 64 });
-  ok("CH32V: the build its memory has room for", big.keyboard === "soul-ch32v-96k" && small.keyboard === "soul-ch32v" && !(await soulFor({ chip: "ch32v303", appOrigin: 0, ramKB: 32 })).ok);
+  const big = await soulFor({ chip: "CH32V307VCT6", appOrigin: 0, route: "rom", ramKB: 96 }), small = await soulFor({ chip: "ch32v303", appOrigin: 0, route: "rom", ramKB: 64 });
+  ok("CH32V: the build its memory has room for", big.keyboard === "soul-ch32v-96k" && small.keyboard === "soul-ch32v" && !(await soulFor({ chip: "ch32v303", appOrigin: 0, route: "rom", ramKB: 32 })).ok);
 }
 console.log(`${n} checks passed`);

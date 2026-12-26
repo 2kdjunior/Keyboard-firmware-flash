@@ -293,6 +293,10 @@ export async function soulFor(o) {
   const chip = CHIPS[id];
   const app = o.appOrigin >>> 0, route = o.route || "updater";
   const notes = [];
+  // A firmware from the very start of the chip is the maker's updater and
+  // program in one: with Soul in its place nothing would take updates any more
+  if (route === "updater" && !o.romUpdater && (app === 0x08000000 || app === 0))
+    return no("This keyboard's firmware starts at the very start of the chip, where its updater is. Soul HE never writes there.");
   if (chip.starts !== "any") return fixedFor(id, app, o);
   const { info, bytes } = await loadImage(id);
   const flash = Number(info.flash_base);
