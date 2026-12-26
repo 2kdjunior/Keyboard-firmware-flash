@@ -1,0 +1,73 @@
+{
+ "format": "soul-any",
+ "v": 1,
+ "chip": "at32f405",
+ "name": "Artery AT32F402 / AT32F405",
+ "keyboard": "soul-any-at32f405",
+ "version": "",
+ "size": 129088,
+ "sha256": "204d68d8583fb5b5189f7fc398486a696e5a7558d72795b79eebb34f80a84285",
+ "app": "0x08008000",
+ "pages": "0x0802b000",
+ "image_at": 480,
+ "cfg_at": 496,
+ "vtor_align": 512,
+ "flash_base": "0x08000000",
+ "ram_kb": 96,
+ "min_flash_kb": 192,
+ "layout": "pages",
+ "pages_size": 49152,
+ "page": 2048,
+ "relocs": {
+  "app": "AQAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAUAAAAAAAAAAAAGAAABAAAAAAAAAwAAAQYBCAgoB8wBAAAAkAwAAAAAAAAAAAAAAAAAAAAAgAGfBXuQA2AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADxI7gpfbrQGxAeCB9MOAAAAAAAAAAAAAOoCAAABAM0EmwHtASLHAgNdggEAcukGB70EcwAADR8H0wFRswSVATAAAAAAANsBogSkAeABuwHLAccBAAAAAAAOAOkRAAAAANkD1gLnBsQKuAK1AwQIJAIM0AScAQO9BCyXAQIAEQcVCoEHBwEDxwObDAYPLRXJBWerAQABQAAAAAAAAAAAAAAAAAAAbABmkgQAAAAAAAAAAAAAxQERJzgqNWYuCwwaFgkHDDgjEIsBwAHXBgLcBQAAADUAAEUBAAAAIwAAAAAAHACZBAM=",
+  "pages": "yBaHmQFMlwgAAQkZAACLBQECBQIF1AICBVwAAXM="
+ },
+ "odd": {
+  "app": [],
+  "pages": []
+ },
+ "reloc_count": {
+  "app": 335,
+  "pages": 23
+ },
+ "pages_list": [
+  [
+   "wiring",
+   2048
+  ],
+  [
+   "soulwire",
+   2048
+  ],
+  [
+   "settings",
+   43008
+  ],
+  [
+   "light",
+   2048
+  ]
+ ],
+ "proof": [
+  {
+   "app": "0x08005200",
+   "pages": "0x08028000",
+   "sha256": "748a91c2b20ee582315510f5c61563f8f697ca7c258ecf9bed3c57db664b4f91"
+  },
+  {
+   "app": "0x08010000",
+   "pages": "0x08030000",
+   "sha256": "f039971016be243bcab099be95e81d3b72c2ce888bacb93bd2e16b8bd5736424"
+  },
+  {
+   "app": "0x08004000",
+   "pages": "0x08024000",
+   "sha256": "f6439a053d212990d862462eb884f32218f3c39f594547c62cd137759a0f52ca"
+  },
+  {
+   "app": "0x08000000",
+   "pages": "0x08032800",
+   "sha256": "3478201a53ca499c914f0127ece4de1308456f17cf1c8f97b876b3d688e8c4d0"
+  }
+ ]
+}

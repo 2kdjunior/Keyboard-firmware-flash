@@ -584,6 +584,36 @@ M480 = Driver(
 )
 
 
+# The movable Soul on STM32F4-class chips (docs/ANY-CHIP.md): STM32F405 / F407,
+# Geehy APM32F405 / F407, STM32F401 / F411. Register-level code
+# (src/hardware/any_f4) on ST's CMSIS device header. The settings are one whole
+# sector behind the program, found at run time: `flash` is what the wear
+# leveling sees of it (board_def.h), not the chip's flash.
+ANY_F4 = Driver(
+    platformio=PlatformIO(board="none", ldscript="soul-any-cm.ld", framework="none", platform="none"),
+    tinyusb=TinyUSB(mcu="stm32f4"),
+    metadata=Metadata(
+        bootloader=Bootloader(address=0x1FFF0000, magic=0xDEADBEEF),
+        flash=Flash(sector_sizes=UniformSectors(size=65536, num_sectors=1), empty_value=0xFFFFFFFF),
+        adc=STM32F446XX.metadata.adc,
+    ),
+)
+
+
+# The movable image for GigaDevice GD32F303 (docs/ANY-CHIP.md): Soul's own
+# drivers (src/hardware/any_gd32f303) on GigaDevice's device header; the
+# settings are pages found at run time, as ANY_F4.
+ANY_GD32F303 = Driver(
+    platformio=PlatformIO(board="none", ldscript="soul-any-cm.ld", framework="none", platform="none"),
+    tinyusb=TinyUSB(mcu="stm32f1", portable=[], fsdev_port_header="fsdev_any_gd32f303.h"),
+    metadata=Metadata(
+        bootloader=Bootloader(address=0x1FFFF000, magic=0xDEADBEEF),
+        flash=Flash(sector_sizes=UniformSectors(size=2048, num_sectors=8), empty_value=0xFFFFFFFF),
+        adc=GD32F30X.metadata.adc,
+    ),
+)
+
+
 # Nations N32G43x (N32G432 / N32G435: Cortex-M4F at up to 108 MHz, 128 KB
 # flash in 2 KB pages, 32 KB SRAM, a full-speed USB device), as on the MCHOSE
 # Ace 60 (backaround/ace60-re, MIT; docs/MCHOSE.md). Soul N32G runs at
@@ -623,6 +653,18 @@ N32G43X = Driver(
                 [f"(1u << {pin[1:]})" for pin in pins],
             ),
         ),
+    ),
+)
+
+
+# The movable N32G43x image (docs/ANY-CHIP.md, src/hardware/any_n32g43x)
+ANY_N32G43X = Driver(
+    platformio=PlatformIO(board="none", ldscript="soul-any-cm.ld", framework="none", platform="none"),
+    tinyusb=TinyUSB(mcu="stm32f1", portable=[], fsdev_port_header="fsdev_any_n32g43x.h"),
+    metadata=Metadata(
+        bootloader=Bootloader(address=0x08000000, magic=0xDEADBEEF),
+        flash=Flash(sector_sizes=UniformSectors(size=2048, num_sectors=5), empty_value=0xFFFFFFFF),
+        adc=N32G43X.metadata.adc,
     ),
 )
 

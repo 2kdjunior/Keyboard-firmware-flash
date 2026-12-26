@@ -1,0 +1,92 @@
+{
+ "soul-ch32v": {
+  "chip": "ch32v30x",
+  "app": "0x08000000",
+  "base": "0x08000000",
+  "flashKB": 192,
+  "ramKB": 64,
+  "size": 110036,
+  "sha256": "7677be42f86fdca3cb5cc31cb4fb9c36de03ada5716cc3ae43d6fbd26f5093bf"
+ },
+ "soul-ch32v-96k": {
+  "chip": "ch32v30x",
+  "app": "0x08000000",
+  "base": "0x08000000",
+  "flashKB": 192,
+  "ramKB": 96,
+  "size": 110868,
+  "sha256": "bf1e862971799547ae28b194e9a03424524b7d6b432a366db52e3f7ee39a46f0"
+ },
+ "soul-ch32v-xsyd": {
+  "chip": "ch32v30x",
+  "app": "0x08004000",
+  "base": "0x08004000",
+  "flashKB": 192,
+  "ramKB": 64,
+  "size": 110060,
+  "sha256": "2f6c8684c938b2f8de4f105475c90c42e4623d3cc7c85ec604ce6c66ecf185cc"
+ },
+ "soul-ch32v-mchose": {
+  "chip": "ch32v30x",
+  "app": "0x08005000",
+  "base": "0x08005000",
+  "flashKB": 192,
+  "ramKB": 64,
+  "size": 110208,
+  "sha256": "03ca997050778e40006fad46e164676bf5039f62abec82c6fcc64a73da81dd1a"
+ },
+ "soul-hpm": {
+  "chip": "hpm5300",
+  "app": "0x80003000",
+  "base": "0x80000000",
+  "flashKB": 1024,
+  "ramKB": 128,
+  "size": 133888,
+  "sha256": "d0ac3a5b628506e2cc66527610b2a14cc10cffe3924e38af485702023c87cf18"
+ },
+ "soul-hpm-sparklink": {
+  "chip": "hpm5300",
+  "app": "0x80021000",
+  "base": "0x80021000",
+  "flashKB": 1024,
+  "ramKB": 128,
+  "size": 122696,
+  "sha256": "cfe61cf73b76092bfbce75cb9959e90ba018adf5892e6253417fd606ea02d98b"
+ },
+ "soul-n32h": {
+  "chip": "n32h48x",
+  "app": "0x08008000",
+  "base": "0x08008000",
+  "flashKB": 512,
+  "ramKB": 160,
+  "size": 94792,
+  "sha256": "220419dd33176087695c95604c1773869a085ce410a8d81fc678fdbd56cd7fb0"
+ },
+ "soul-m480": {
+  "chip": "m480",
+  "app": "0x00000000",
+  "base": "0x00000000",
+  "flashKB": 512,
+  "ramKB": 160,
+  "size": 90180,
+  "sha256": "df9805482a9ca63e6a938f36dcdd5a8ad0780d23a89f1017864c35125cd31176"
+ },
+ "soul-ch58x": {
+  "chip": "ch584",
+  "app": "0x00005000",
+  "base": "0x00005000",
+  "flashKB": 448,
+  "ramKB": 96,
+  "size": 112180,
+  "sha256": "ce3de9fe11c9e26b2494a858be70c8da7d95df2bad3dfdc3c2a19ef8a7139728"
+ },
+ "soul-ch58x-hs": {
+  "chip": "ch585",
+  "app": "0x00005000",
+  "base": "0x00005000",
+  "flashKB": 448,
+  "ramKB": 96,
+  "size": 116392,
+  "sha256": "83afddb738470a5b74226fee36a8083c1c90f1b732fddf8c2eddf48183c20bea"
+ }
+}

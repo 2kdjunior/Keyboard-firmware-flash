@@ -13,7 +13,7 @@
 #endif
 
 #if defined(SOUL_AT32_VENDOR) || defined(SOUL_BYTECH) || defined(SA_HOST_TEST) || \
-    defined(SOUL_N32H)
+    defined(SOUL_N32H) || defined(SOUL_ANY)
 #include "soul_vendor.h"
 
 soul_rescue_action_t soul_rescue_boot(soul_rescue_t *r, bool power_on, bool wdt,

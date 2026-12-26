@@ -1,0 +1,82 @@
+{
+ "format": "soul-any",
+ "v": 1,
+ "chip": "stm32f401",
+ "name": "STM32F401 / F411",
+ "keyboard": "soul-any-stm32f401",
+ "version": "",
+ "size": 99828,
+ "sha256": "79f89f11b0bf8ce98361c1a245825a80f6198b9063ff130efed7062557f2a44a",
+ "app": "0x08008000",
+ "pages": "0x08040000",
+ "image_at": 408,
+ "cfg_at": 424,
+ "vtor_align": 512,
+ "flash_base": "0x08000000",
+ "ram_kb": 96,
+ "min_flash_kb": 512,
+ "layout": "sectors",
+ "pages_size": 81920,
+ "sectors": [
+  16,
+  16,
+  16,
+  16,
+  64,
+  128,
+  128,
+  128
+ ],
+ "store_kb": 80,
+ "needs_kb": [
+  64,
+  16
+ ],
+ "relocs": {
+  "app": "AQAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCoHzAEAAACvDpcJAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8SJAJ2QTwBZgDmgPOARqLAwOJATvGAQCWAfoE2AQJSS8AAAAAABYAAA0eqAIAAgACIKABtQJpgQIdGwAAAAAAlgGGAasCtAMAAAAAAA4AgQsAAAAAjgPPCQAAAL8ByAG6AgR1AgzpBK0BArUCDQFoqgMdABkADC0BU1kCAACZAgUGBvkC/QsGDy0VwQVmrAEAAUAAAAAAAAAAAAAAAAAAAGwAZqYEAAAAAAAAAAAAAMwB0wIMePkB7wYABwAHAAcABwAHAAcATwAANgAARQEAAACZBAAAAAAACACHBAM=",
+  "pages": ""
+ },
+ "odd": {
+  "app": [
+   94450,
+   94454,
+   94486,
+   94490,
+   94522,
+   94526,
+   94558,
+   94562,
+   94594,
+   94598,
+   94630,
+   94634
+  ],
+  "pages": []
+ },
+ "reloc_count": {
+  "app": 338,
+  "pages": 0
+ },
+ "proof": [
+  {
+   "app": "0x08004000",
+   "pages": "0x08040000",
+   "sha256": "5e208e503977bbfd9cf22fde050ebdc05021e351e5c677c71b14c76114c96808"
+  },
+  {
+   "app": "0x08010000",
+   "pages": "0x08040000",
+   "sha256": "9e02754cd1f4f4fcdb9ff2b89f9335866649302893237bd2b91a4c29848dffaa"
+  },
+  {
+   "app": "0x08020000",
+   "pages": "0x08040000",
+   "sha256": "fa27771d9249f56d6e73312efc585e1d783d3bb46d6ca2a1e174ff6aef674e8f"
+  },
+  {
+   "app": "0x08000000",
+   "pages": "0x08020000",
+   "sha256": "7df46c42ee9baf496e2345ba358900f955ee0b669ad76a9f74bd24195ebd4050"
+  }
+ ]
+}

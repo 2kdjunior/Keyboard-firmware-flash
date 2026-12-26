@@ -77,6 +77,12 @@ def get_driver(keyboard: str):
             return HPM5300
         case "m480":
             return M480
+        case "any_f4":
+            return ANY_F4
+        case "any_gd32f303":
+            return ANY_GD32F303
+        case "any_n32g43x":
+            return ANY_N32G43X
         case "n32g43x":
             return N32G43X
         case "n32h48x":

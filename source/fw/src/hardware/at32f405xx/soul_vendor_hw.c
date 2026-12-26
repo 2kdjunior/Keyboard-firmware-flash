@@ -28,6 +28,9 @@
 #include "soul_at32.h"
 #endif
 #include "soul_vendor.h"
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_ANY
+#include "soul_any.h"
+#endif
 #include "tusb.h"
 #include "wear_leveling.h"
 
@@ -392,6 +395,10 @@ __attribute__((noreturn)) static void soul_leave_now(uint32_t request,
     soul_nuphy_arm();
 #elif SOUL_AT32_VENDOR == SOUL_VENDOR_W669
     soul_w669_invalidate();
+#elif SOUL_AT32_VENDOR == SOUL_VENDOR_ANY
+    if (soul_any_way_rom())
+      soul_request(SOUL_REQUEST_ROM);
+    soul_any_way_out();
 #endif
   }
   __DSB();
@@ -504,6 +511,9 @@ __attribute__((noreturn, used)) void soul_reset_c(void) {
   __DSB();
   __ISB();
   soul_quiesce();
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_ANY
+  soul_any_way_clear();
+#endif
 #if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
   // Armed boot: from here on any reset lands in NuPhy's updater, until USB
   // has been up for 3 s (soul_vendor_task)
