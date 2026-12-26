@@ -16,6 +16,12 @@
  *  hold     keys held at some depth with a small tremor: let-gos an hour
  *  strokes  presses and let-gos that are missing or too many, and how long
  *           after the finger starts to move the press and the let-go come
+ * SLOWEST=, FASTEST=: the strokes' speeds, mm/s (40, 400).
+ *
+ * WIRING=ml2 (the MAD Light), fun60 or x68: the times of those wirings
+ * (chain_wiring_emu.py --speed). SENSOR=k: the magnet's curve (distance.h),
+ * 8.488 unless said; SENSOR=old: the bent-the-wrong-way one this test had up
+ * to 3.0, on which every key is far too keen near the top.
  */
 #define main holds_main
 #include "sa_holds_test.c"
@@ -25,10 +31,24 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define COLS 8
-#define IN 9
+#define MAX_COLS 16
+#define IN 16
 #define CYC 216.0
+static int COLS = 8, live_gap = 1; // (columns between two live reads)
 static double SETTLE = 16.5, CONV = 41 / 27.0; // us
+static double live_settle = 16.5, sensor = 8.488;
+static void wiring(void) {
+  const char *w = getenv("WIRING"), *c = getenv("SENSOR");
+  if (c)
+    sensor = strcmp(c, "old") ? atof(c) : 0;
+  if (w && !strcmp(w, "fun60")) {
+    // An address a key, 26 us each, four keys a column; a live key is met in
+    // each of four sweeps
+    COLS = 15, SETTLE = 0, CONV = 26, live_settle = 21, live_gap = 4;
+  } else if (w && !strcmp(w, "x68")) {
+    COLS = 5, SETTLE = 220, live_settle = 80;
+  }
+}
 static bool live_on;
 
 static uint32_t rs = 1;
@@ -103,8 +123,10 @@ static double slow_noise(int k, double t) {
 }
 static uint32_t convert(int k, double t) {
   const double d = depth_mm(k, t);
-  const double v = 1300 + (k * 37) % 97 +
-                   700 * (d > 0 ? log1p(2.1 * d / 4) / log1p(2.1) : 0) + led +
+  const double x = d <= 0       ? 0
+                   : sensor > 0 ? expm1(log1p(sensor) * d / 4) / sensor
+                                : log1p(2.1 * d / 4) / log1p(2.1);
+  const double v = 1300 + (k * 37) % 97 + 700 * x + led +
                    slow_noise(k, t) + sd * gauss[dice()];
   return (uint32_t)lround(v < 0 ? 0 : v);
 }
@@ -114,7 +136,7 @@ static uint32_t convert(int k, double t) {
 //--------------------------------------------------------------------+
 
 static uint16_t value[NKEYS];
-static uint32_t seq[COLS], cyc[COLS], frames, live_visits;
+static uint32_t seq[MAX_COLS], cyc[MAX_COLS], frames, live_visits;
 static uint8_t slot_key[3][3], slot_n[3], slots, every_, since, turn;
 static int cur, out_live = -1;
 static analog_live_t ring[4];
@@ -126,7 +148,7 @@ static int col_keys_of(int c, uint8_t *keys) {
     keys[n++] = (uint8_t)k;
   return n;
 }
-uint32_t analog_num_columns(void) { return COLS; }
+uint32_t analog_num_columns(void) { return (uint32_t)COLS; }
 uint32_t analog_column_keys(uint32_t c, uint8_t *keys) {
   return (uint32_t)col_keys_of((int)c, keys);
 }
@@ -165,14 +187,14 @@ bool analog_live_take(analog_live_t *out) {
 
 // The next address, start to end: its readings are in at t_now
 static void visit(void) {
-  t_now += SETTLE;
+  t_now += out_live >= 0 ? live_settle : SETTLE;
   if (out_live >= 0) {
     analog_live_t *r = &ring[head % 4];
     const int s = out_live;
     r->n = slot_n[s];
     for (int j = 0; j < r->n; j++) {
       uint32_t sum = 0;
-      for (int i = 0; i < 4; i++, t_now += CONV)
+      for (int i = 0; i < 4; i++, t_now += 41 / 27.0)
         sum += convert(slot_key[s][j], t_now);
       r->key[j] = slot_key[s][j];
       r->raw16[j] = (uint16_t)(sum * 4);
@@ -194,7 +216,7 @@ static void visit(void) {
   cur = (cur + 1) % COLS;
   if (!cur)
     frames++;
-  if (slots && ++since >= every_) {
+  if (slots && ++since >= every_ * live_gap) {
     since = 0;
     if (turn >= slots)
       turn = 0;
@@ -277,9 +299,12 @@ int main(int argc, char **argv) {
   const uint32_t seed = argc > 2 ? (uint32_t)atoi(argv[2]) : 1;
   // ONLY=rest|hold|strokes, KIND=number of the settings, SHOW=1
   const char *only = getenv("ONLY"), *kind = getenv("KIND");
+  const double slowest = getenv("SLOWEST") ? atof(getenv("SLOWEST")) : 40;
+  const double fastest = getenv("FASTEST") ? atof(getenv("FASTEST")) : 400;
 #define PART(name) (!only || !strcmp(only, name))
   if (getenv("SD"))
     sd = atof(getenv("SD"));
+  wiring();
   printf("seed %u, noise %.1f counts, %.0f s a run\n", seed, sd, secs);
   printf("%-13s live | rest: presses | hold: let-gos/h | strokes: n wrong, "
          "press ms (worst), let-go ms (worst) | visits/s scans/s\n", "");
@@ -334,7 +359,7 @@ int main(int argc, char **argv) {
       const double t0 = t_now;
       for (double end = t_now + secs * 1e6; PART("strokes") && t_now < end;) {
         const int k = (int)rn(NKEYS);
-        const double v = exp(rf(log(40), log(400)));
+        const double v = exp(rf(log(slowest), log(fastest)));
         run_ms(rf(5, 60));
         memset(changes, 0, sizeof(changes));
         double a = t_now;

@@ -3,7 +3,7 @@
 
 The firmware knows two readings per key (rest and bottom) and one fixed shape
 in between: 255 log(1 + a x) / log(1 + 1023 a), fitted to GEON Raw HE switches
-(fw/include/distance.h). Here: the field of a round magnet on its axis (the
+(distance_lut.h, k = 8.488 in fw/include/distance.h). Here: the field of a round magnet on its axis (the
 textbook formula) for the magnet sizes and gaps HE switches use, and
 Keychron's own travel polynomial (made for their switches), each read through
 that shape. A MODEL: no switch of the owner's board has been measured.
@@ -15,7 +15,7 @@ import re
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = open(os.path.join(HERE, "../../fw/include/distance.h"), encoding="utf-8").read()
+SRC = open(os.path.join(HERE, "distance_lut.h"), encoding="utf-8").read()
 LUT = np.array([int(v) for v in re.findall(r"\d+", re.search(r"distance_lut\[\] = \{(.*?)\};", SRC, re.S)[1])], float)
 X = np.arange(1024) / 1023.0
 T = np.linspace(0, 4, 401)  # mm pressed

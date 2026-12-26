@@ -30,6 +30,7 @@
 #include "soul.h"
 #include "soul_live.h"
 #include "soul_events.h"
+#include "wear_leveling.h"
 
 __attribute__((always_inline)) static inline uint16_t
 matrix_analog_read(uint8_t key) {
@@ -66,6 +67,27 @@ matrix_bottom_out_value(uint8_t key, uint16_t rest_value) {
 }
 
 key_state_t key_matrix[NUM_KEYS];
+
+// The switches' travel curve (distance.h), and the setting it is from
+static distance_curve_t curve;
+#if defined(SOUL_SETTINGS_OFFSET)
+static uint8_t curve_is;
+#endif
+__attribute__((noinline)) static void matrix_curve_load(void) {
+#if defined(SOUL_SETTINGS_OFFSET)
+  curve_is = soul_settings->switch_curve;
+  curve = distance_curve(curve_is);
+#else
+  curve = distance_curve(0);
+#endif
+}
+// Once a scan: the settings may have been reset or put back from a copy
+static inline void matrix_curve_check(void) {
+#if defined(SOUL_SETTINGS_OFFSET)
+  if (curve_is != soul_settings->switch_curve)
+    matrix_curve_load();
+#endif
+}
 
 #if defined(SOUL_SETTINGS_OFFSET)
 intent_state_t intent_state[NUM_KEYS];
@@ -535,6 +557,15 @@ MATRIX_FILTER_INLINE static int32_t matrix_filter(uint32_t key, uint16_t raw) {
 #endif
 
 /**
+ * @brief A key's travel at a filtered reading
+ */
+__attribute__((noinline)) static uint8_t matrix_distance(uint32_t key,
+                                                         uint16_t adc) {
+  return adc_to_distance(adc, key_matrix[key].adc_rest_value,
+                         key_matrix[key].adc_bottom_out_value, curve);
+}
+
+/**
  * @brief Move a key's rest value, its bottom-out value with it (same travel)
  */
 static void matrix_move_rest(uint32_t key, uint16_t rest) {
@@ -991,8 +1022,7 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
       hi - lo <= MATRIX_REST_STILL_RANGE &&
       (held ||
        (!bitmap_get(window_pressed, key) &&
-        adc_to_distance(hi, rest, key_matrix[key].adc_bottom_out_value) <
-            MATRIX_REST_TRACK_MAX_DISTANCE));
+        matrix_distance(key, hi) < MATRIX_REST_TRACK_MAX_DISTANCE));
   if (!still) {
     still_windows[key] = 0;
     return;
@@ -1102,6 +1132,7 @@ MATRIX_COLD static void matrix_autosave(uint32_t now) {
  * The windows' lowest and highest readings are kept in matrix_scan_keys
  */
 static void matrix_track(uint32_t now) {
+  matrix_curve_check();
   if (frame_pressed)
     last_active = now;
   frame_pressed = false;
@@ -1156,6 +1187,7 @@ static void matrix_track(uint32_t now) {
  * @brief Rest tracking and the automatic threshold save, once per frame
  */
 static void matrix_track(uint32_t now) {
+  matrix_curve_check();
   bool any_pressed = false;
   const uint32_t keys = matrix_keys();
   for (uint32_t i = 0; i < keys; i++) {
@@ -1241,6 +1273,7 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
   // (matrix_columns_init below starts it again)
   col_count = 0;
 #endif
+  matrix_curve_load();
   if (reset_bottom_out_threshold) {
     uint16_t bottom_out_threshold[NUM_KEYS] = {0};
     EECONFIG_WRITE(bottom_out_threshold, bottom_out_threshold);
@@ -1835,9 +1868,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
 #if defined(MATRIX_NOISE_FLOOR)
   const bool in_noise = key_matrix[i].distance == 0;
 #endif
-  key_matrix[i].distance = adc_to_distance(key_matrix[i].adc_filtered,
-                                           key_matrix[i].adc_rest_value,
-                                           key_matrix[i].adc_bottom_out_value);
+  key_matrix[i].distance = matrix_distance(i, key_matrix[i].adc_filtered);
 
 #if defined(SOUL_SETTINGS_OFFSET)
   const soul_key_t *soul = SOUL_KEY(i);
@@ -2175,6 +2206,7 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
   // Keys counted, and of those the ones under 0 (<< 16)
   uint32_t counted = 0;
 #endif
+  const distance_curve_t cv = curve;
   const bool store = quiet_store;
   const uint32_t noise = soul_noise_phase;
 #if SOUL_EVENTS
@@ -2221,7 +2253,7 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
       q->max = (uint16_t)f;
     if (f >= q->adc) {
       const uint32_t d = adc_to_distance((uint16_t)f, km->adc_rest_value,
-                                         km->adc_bottom_out_value);
+                                         km->adc_bottom_out_value, cv);
       if (d - q->lo <= q->span) {
         if (store)
           soul_speed_store(&intent_state[i].speed, (uint8_t)d, now_us);
@@ -2233,6 +2265,13 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
             SOUL_NOISE_MEASURED(i))
           soul_noise_feed_ex(&soul_noise[i], (uint16_t)((int32_t)f + err),
                              (uint8_t)d, false, now_us, true);
+#if defined(MATRIX_LIVE)
+        // It may be starting to move (well over its noise, the way down, and
+        // not its whole address): read it again soon, not in a scan's time.
+        // What it takes to be a press stays the same
+        if (err * 16 > 3 * mf2_key[i].calm || mf2_key[i].trend > mf2_key[i].calm)
+          matrix_live_note(i, true, true, now_us, err);
+#endif
         continue;
       }
     }
@@ -2670,5 +2709,75 @@ __attribute__((optimize("Os"))) bool matrix_still(void) {
         key_matrix[i].distance >= MATRIX_REST_TRACK_MAX_DISTANCE)
       return false;
   return true;
+}
+#endif
+
+#if defined(SOUL_SETTINGS_OFFSET)
+// A set point moved to where the same real depth reads now
+static uint8_t matrix_travel_map(const uint8_t *map, uint8_t v) {
+  return v ? M_MAX(map[v], 1) : 0;
+}
+
+/**
+ * @brief Command 0xBD: the switches' curve and travel
+ *
+ * [1] 0 read, 1 set: [2] curve (k in eighths, 8.., 0 = the standard one)
+ * [3] full travel (20 um, 100..250, 0 = 4.0 mm) [4] 1 = keep every key's
+ * depths where the finger knows them (their numbers change), 0 = keep the
+ * numbers. Answer: [1] curve [2] travel [3] 1 = [4] is known here
+ */
+MATRIX_COLD bool matrix_travel_command(const uint8_t *in, uint8_t *out) {
+  const uint8_t to[2] = {in[2], in[3]};
+  if (in[1] > 1 || (in[1] && ((to[0] && to[0] < 8) ||
+                              (to[1] && (to[1] < 100 || to[1] > 250)))))
+    return false;
+  bool ok = true;
+  if (in[1]) {
+    if (in[4] && to[0] != soul_settings->switch_curve) {
+      // Where each travel of the old curve is on the new one
+      uint8_t d[2] = {0, 0}, map[256];
+      const distance_curve_t c[2] = {
+          distance_curve(soul_settings->switch_curve), distance_curve(to[0])};
+      for (uint32_t n = 0, v = 0; n < DISTANCE_LUT_SIZE; n++) {
+        for (uint32_t j = 0; j < 2; j++)
+          d[j] = distance_at(c[j], n);
+        for (; v <= d[0]; v++)
+          map[v] = d[1];
+      }
+      for (uint32_t p = 0; p < NUM_PROFILES; p++)
+        for (uint32_t i = 0; i < NUM_KEYS; i++) {
+          actuation_t a = eeconfig->profiles[p].actuation_map[i];
+          a.actuation_point = matrix_travel_map(map, a.actuation_point);
+          ok &= EECONFIG_WRITE(profiles[p].actuation_map[i], &a);
+          soul_key_t k = soul_settings->keys[p][i];
+          // (Its speed near the top changes as much as the depth does)
+          const uint32_t speed =
+              k.it_point
+                  ? ((uint32_t)k.it_speed * map[k.it_point] + k.it_point / 2) /
+                        k.it_point
+                  : k.it_speed;
+          k.it_speed = (uint8_t)M_MIN(M_MAX(speed, 1), 255);
+          k.it_point = matrix_travel_map(map, k.it_point);
+          k.top_dz = matrix_travel_map(map, k.top_dz);
+          ok &= wear_leveling_write(SOUL_SETTINGS_OFFSET +
+                                        offsetof(soul_settings_t, keys[p][i]),
+                                    &k, sizeof(k));
+        }
+      for (uint32_t i = 0; i < NUM_KEYS; i++) {
+        lp_learned_t *const l = &soul_lp_learned[i];
+        l->firm = matrix_travel_map(map, l->firm);
+        l->rest = matrix_travel_map(map, l->rest);
+      }
+      soul_lp_dirty = true;
+    }
+    ok &= wear_leveling_write(SOUL_SETTINGS_OFFSET +
+                                  offsetof(soul_settings_t, switch_curve),
+                              to, sizeof(to));
+    matrix_curve_load();
+  }
+  out[1] = soul_settings->switch_curve;
+  out[2] = soul_settings->switch_travel;
+  out[3] = 1;
+  return ok;
 }
 #endif

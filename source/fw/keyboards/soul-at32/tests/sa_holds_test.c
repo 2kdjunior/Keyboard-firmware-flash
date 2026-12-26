@@ -662,7 +662,7 @@ static int ramp_lag(const settings_t *s, int pct_ms, int *at_pct) {
     scans++;
     const uint8_t raw = adc_to_distance(analog_read(K_W),
                                         key_matrix[K_W].adc_rest_value,
-                                        key_matrix[K_W].adc_bottom_out_value);
+                                        key_matrix[K_W].adc_bottom_out_value, distance_curve(0));
     if (cross < 0 && raw >= s->actuation)
       cross = scans;
   }
