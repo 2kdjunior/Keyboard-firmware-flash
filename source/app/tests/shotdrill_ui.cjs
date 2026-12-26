@@ -158,7 +158,7 @@ async function strafeAndSwitch(page) {
   await page.waitForFunction(() => /A \+ D/.test(document.querySelector("#socdlist").textContent));
   await tab(page, "practice");
   await page.waitForSelector("#shsocd");
-  ok(/CS2 bans it/.test(await text(page, "#shsocd")) && /Take it off on Games, SOCD/.test(await text(page, "#shsocd")), "SOCD on A/D: " + (await text(page, "#shsocd")));
+  ok(/CS2 bans it/.test(await text(page, "#shsocd")) && /Take it off on Game keys, SOCD/.test(await text(page, "#shsocd")), "SOCD on A/D: " + (await text(page, "#shsocd")));
 
   // A recording before: starting warns that it is cleared, and stopping by hand
   await tab(page, "print");

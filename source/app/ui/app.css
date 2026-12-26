@@ -305,7 +305,7 @@ body.connected #home > h2 { display:none; }
 /* With the wizard on the page it is the way in: what it doesn't bring in itself stays out of sight, the folds stay */
 body.wizard:not(.connected) #home > :is(#devs, #at32rec, #hometitle, #startsteps), body.wizard #kbboxes > div, body.wizard:not(.connected) #hero > :not(.heroalt) { display:none; }
 body.wizard:not(.connected) #home { display:flex; flex-direction:column; } body.wizard #hero { order:1; padding:0 0 24px; } body.wizard #kbboxes { order:2; }
-body.wizard.connected.adding #home > :is(#devs, #at32rec, #fwmanual) { display:none; }
+body.wizard.connected.adding #home > :is(#devs, #at32rec, #mlgroup) { display:none; }
 #kbboxes { margin-top:12px; } #kbboxes > div:empty { display:none; }
 #home.empty #moreways { text-align:center; } #home.empty #moreways[open] { text-align:left; }
 .homemore { display:flex; flex-direction:column; gap:12px; margin-top:14px; text-align:left; }
@@ -464,13 +464,17 @@ body:not([data-page=live]) #pages > #keytest { display:none; }
 @media (max-width:860px) { .lightgrid { grid-template-columns:minmax(0, 1fr); } }
 .lightgrid .row { display:grid; grid-template-columns:120px minmax(0, 1fr); gap:14px; min-height:40px; margin:0; } .lightgrid .row > label:first-child { width:auto; } .lightgrid .row > input[type=range] { max-width:none; } .lightgrid select.wide { width:100%; }
 
+body.nolights .lightgrid { display:none; } body.nolights[data-page=light] #kb .k::before { background:var(--key-top); }
+[data-panel=light] .auto { background:none; padding:16px 0 0; margin:16px 0 0; border-top:1px solid var(--line); border-radius:0; } body.nolights [data-panel=light] .auto { border:0; margin:0; padding:0; }
+
 /* ---- Settings ---- */
+.lgroup > h2 { padding-top:18px; border-top:1px solid var(--line); }
 .lrow { display:flex; align-items:center; gap:16px; padding:14px 0; border-top:1px solid var(--line); flex-wrap:wrap; }
-.lgroup:first-of-type > .lrow:first-child, #fwmanual > .lrow, [data-panel=check] > h3 + .lrow, .lgroup > .lrow.hidden + .lrow { border-top:0; }
+.lgroup:first-of-type > .lrow:first-child, #mlgroup > .lrow, [data-panel=check] > h3 + .lrow, .lgroup > .lrow.hidden + .lrow { border-top:0; }
 .lrow > div { flex:1; min-width:240px; } .lrow > div b { display:block; font-size:14px; } .lrow > div small { display:block; color:var(--dim); font-size:13px; }
 .lrow > div.pollctl { flex:0 0 auto; min-width:0; display:flex; gap:8px; align-items:center; } #pollreads { margin-top:4px; } #pollrate { min-width:216px; }
 .lrow > button { min-width:200px; }
-body:not(.connected) #fwmanual { display:none; } #fwmanual { padding-top:8px; }
+body:not(.connected) #mlgroup { display:none; } #mlgroup { padding-top:8px; }
 details.tech { margin:0; padding-top:16px; border-top:1px solid var(--line); } details.tech > .facts { margin:12px 0; }
 details.tech > #techfacts { margin-top:10px; display:grid; grid-template-columns:auto 1fr; gap:4px 20px; font-size:13px; color:var(--dim); max-width:520px; } details.tech > #techfacts b { font-family:var(--mono); color:var(--text); font-weight:500; }
 /* Soul Instant 68 (instantui.mjs) */

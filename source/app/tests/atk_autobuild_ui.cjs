@@ -118,7 +118,7 @@ const mock = () => {
   // 4. install
   await p.click("#autoinstall");
   await p.waitForSelector("#flashbox:not(.hidden)");
-  await p.waitForSelector("#settings:not(.hidden)", { timeout: 60000 });
+  await p.waitForSelector("#settings:not(.hidden)", { state: "attached", timeout: 60000 });
   await p.waitForSelector("#keytest:not(.hidden)", { timeout: 20000 });
   const saved = await p.evaluate(() => window.__saved);
   ok(saved.some(([k]) => k === "stock") && saved.some(([k, n]) => k === "built" && /^Soul-ATK68-V2-Pro-1048-v2.10.bin$/.test(n)), "the stock file and the built file are saved: " + JSON.stringify(saved));

@@ -77,7 +77,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   // that was a misclick: 0xB1 with that key
   const misBtn = await page.$("#evbox [data-evmis]");
   const rowKey = await misBtn.evaluate((b) => b.closest(".ev-row").querySelector("b.ev-k").textContent);
-  await misBtn.click();
+  await misBtn.evaluate((b) => b.click());   // the list redraws while keys fire
   await statusIs(page, new RegExp(`${rowKey} is a little stricter now`));
   await page.waitForFunction(() => /You marked .* last early press as a misclick/.test(document.querySelector("#evlist").innerText), null, { timeout: 5000 });
   ok(/You said: misclick/.test(await text(page, "#evlist")), `'That was a misclick' on ${rowKey}: sent, the keyboard's mark event shows, the row says so`);
@@ -85,7 +85,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const meantBefore = await page.$$eval("#evbox table.ev-score tbody tr", (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
   const meantBtn = await page.$("#evbox [data-evmeant]");
   const meantKey = await meantBtn.evaluate((b) => b.closest(".ev-row").querySelector("b.ev-k").textContent);
-  await meantBtn.click();
+  await meantBtn.evaluate((b) => b.click());
   await statusIs(page, /Noted: that .* press was meant/);
   const meantAfter = await page.$$eval("#evbox table.ev-score tbody tr", (rs) => rs.map((r) => [...r.cells].map((c) => c.textContent)));
   const mb = meantBefore.find((r) => r[0] === meantKey), ma = meantAfter.find((r) => r[0] === meantKey);

@@ -123,7 +123,7 @@ export function createLive(ctx) {
       <details class="tuck" data-fold="how"><summary>How it works</summary>
         <p class="note">Lowest point mode learns each key while you play. Change how it learns here, or from the keyboard with this program closed. The key lights show what changed.</p>
         <p class="note">Looser and Stricter move every key in this profile together, on top of what each key learned, and the keyboard keeps learning under it. While it is locked, every key keeps what it learned and nothing changes while you play.</p>
-        ${st.onboard ? `<p class="note">Fire sooner, Fire later and the Rapid Trigger keys change the actuation point and Rapid Trigger of every key in this profile, as the Performance page does. The keyboard saves them 2 seconds after your last press, once no key is down; this program shows them the next time you open Performance. In Lowest point mode or with Intent Trigger, the actuation point is where a slow press fires. They are refused (the key flashes red) while learning is locked.</p>` : ""}</details></div>`;
+        ${st.onboard ? `<p class="note">Fire sooner, Fire later and the Rapid Trigger keys change the actuation point and Rapid Trigger of every key in this profile, as the Actuation page does. The keyboard saves them 2 seconds after your last press, once no key is down; this program shows them the next time you open Actuation. In Lowest point mode or with Intent Trigger, the actuation point is where a slow press fires. They are refused (the key flashes red) while learning is locked.</p>` : ""}</details></div>`;
     box.querySelectorAll("details[data-fold]").forEach((d) => { d.open = open.has(d.dataset.fold); });
 
     $("lvlock").addEventListener("change", async (e) => {

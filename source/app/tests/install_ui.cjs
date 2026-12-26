@@ -125,7 +125,7 @@ const mock = () => {
   await p.waitForSelector("#flashbox:not(.hidden)");
   await p.waitForTimeout(600);
   await p.screenshot({ path: "/tmp/ui-flashing.png" });
-  await p.waitForSelector("#settings:not(.hidden)", { timeout: 60000 });
+  await p.waitForSelector("#settings:not(.hidden)", { state: "attached", timeout: 60000 });
   await p.waitForTimeout(800);
   const st = await p.textContent("#status");
   ok(/Done: firmware 2.14/.test(st) || /Connected/.test(st), "install finished: " + st);

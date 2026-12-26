@@ -92,8 +92,8 @@ export function createKeyJobs(ctx) {
     const s = slotFor(aks, layer, key);
     if (s.why) {
       const n = ctx.keyName(key);
-      const msg = s.why === "socd" ? `${n} is in a SOCD pair. A key can't have both: remove the pair on Games, SOCD first.`
-        : s.why === "full" ? `${n} has a full press key. A key can't have both: remove it on Games, Extra keys first.`
+      const msg = s.why === "socd" ? `${n} is in a SOCD pair. A key can't have both: remove the pair on Game keys, SOCD first.`
+        : s.why === "full" ? `${n} has a full press key. A key can't have both: remove it on Game keys, Quick Stop and more first.`
         : s.why === "other" ? `${n} already has a ${s.type === AK.MACRO ? "macro" : s.type === AK.TAP_DANCE ? "tap dance" : "advanced key"} set in another app. Pick another key.`
         : "Every advanced key slot is in use (32). Remove one first.";
       form = null; drawForm();

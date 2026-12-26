@@ -125,9 +125,9 @@
     <h2 id="hometitle">Your keyboard</h2>
     <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
     <div class="hidden" id="nextstep" style="margin:0 0 12px"><button class="primary big" id="nextgo" type="button">Set up my keys</button></div>
+    <div id="prochome" class="auto hidden" role="group" aria-label="Processors"></div><!-- Soul Instant 68 (instantui.mjs) -->
     <div class="devs" id="at32rec"></div>
     <section id="finderbox" class="auto hidden" aria-label="Key finder"></section>
-    <section id="lightbox" class="auto hidden" aria-label="Lights"></section>
     <section id="autobox" class="auto hidden" aria-labelledby="autotitle">
       <h4 id="autotitle">Build Soul for this keyboard</h4>
       <p class="note" style="margin:0" id="autowhat"></p>
@@ -138,7 +138,7 @@
         <button id="autocancel" class="ghost">Close</button>
       </div>
     </section>
-    <div class="auto" id="fwmanual">
+    <div class="auto" id="mlgroup">
       <div class="lrow"><div><b>MadLions updater</b><small>The keyboard stops typing and waits for a firmware file in the MadLions web updater.</small></div><button id="updater" disabled>Open the MadLions updater</button></div>
       <details class="tuck" ><summary>Going back to the stock MadLions firmware</summary>
         <p class="note"><b>Put the stock MadLions firmware back</b> above does it in one go. By hand: press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file (<span id="stockname">MAD68HE-Limited-105C-stock-v1.01.bin</span>) in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
@@ -437,6 +437,7 @@
         <div class="row"><label for="spd">Speed</label><input type="range" id="spd" min="0" max="255"></div>
         <div class="row"><span></span><span><button id="rgbsave" class="primary" disabled>Save lights</button></span></div>
     </div>
+    <section id="lightbox" class="auto hidden" aria-label="Set up the lights"></section><!-- Soul AT32: find the lights, forget them (at32ui.mjs) -->
   </section>
 
   <!-- Keyboard -->
@@ -448,6 +449,7 @@
       <div class="auto f8-box" id="sharebox"></div><!-- profile file and share code (share.mjs) -->
       <div class="auto f8-box" id="usbbox"></div><!-- 2.10: Keyboard speed and the USB link (usblink.mjs) -->
     </div>
+    <div class="lgroup hidden" id="procgroup"><h2>Processors</h2><div id="procbox"></div></div><!-- Soul Instant 68 (instantui.mjs) -->
     <div class="lgroup">
       <div class="danger-zone">
         <div class="lrow"><div><b>Factory reset</b><small>Every profile, key setting and the keymap back to default.</small></div><button id="freset" class="danger" disabled>Factory reset</button></div>
@@ -705,7 +707,7 @@ function paintKeys() {
     if (rtOf(k)) d.classList.add("m-rt");
     d.classList.toggle("m-socd", socdAll.some((x) => x.a === k || x.b === k));
     d.title = keyTitle(k);
-    const lab = d.querySelector(".lab"); lab.textContent = label(km[k]) || (km[k] === 42 ? "Space" : ""); lab.classList.toggle("long", lab.textContent.length > 4);
+    const lab = d.querySelector(".lab"); lab.textContent = label(km[k]) || (km[k] === 42 ? "Space" : ""); lab.classList.toggle("long", lab.textContent.length > 4 && parseFloat(d.style.width) < 60);
     let sub = "";
     if (act[k]) {
       sub = toMm(act[k].point, travelUm).toFixed(1);
@@ -725,7 +727,7 @@ function paintKeys() {
   paintOnNow();
   const names = [...sel].sort((a, b) => a - b).map(keyName);
   for (const h of paintHooks) h();
-  $("selinfo").innerHTML = page === "light" ? "The keys show the colour and brightness you pick."
+  $("selinfo").innerHTML = page === "light" ? (document.body.classList.contains("nolights") ? "" : "The keys show the colour and brightness you pick.")
     : page === "check" || page === "fired" || page === "bygame" ? ""
     : sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
     : page === "keys" ? `<span class="picked">Changing all ${N} keys.</span> Click keys to change only those.`
@@ -1084,7 +1086,7 @@ $("socdsave").addEventListener("click", async () => {
     if (!confirm(`${keyName(a === x || a === y ? a : b)} is already in the SOCD pair ${keyName(x)} + ${keyName(y)}. A key can only be in one pair, so any pair using ${keyName(a)} or ${keyName(b)} will be removed. Go ahead?`)) return;
     r = await kb.socdSet(profile, a, b, mode, true);
   }
-  if (r.result === SOCD_RESULT.IN_OTHER_AK) return status(`${keyName(r.clash[0])} already has a full press or two jobs (tap-hold, toggle) or a macro. A key can have one of them: remove it first (Games, Extra keys or Keymap).`, "bad");
+  if (r.result === SOCD_RESULT.IN_OTHER_AK) return status(`${keyName(r.clash[0])} already has a full press or two jobs (tap-hold, toggle) or a macro. A key can have one of them: remove it first (Game keys, Quick Stop and more, or Keys).`, "bad");
   if (r.result === SOCD_RESULT.NO_SLOT) return status("Every advanced key slot is in use (32). Remove a pair first.", "bad");
   if (r.result !== SOCD_RESULT.OK) return status("The keyboard refused that pair.", "bad");
   await loadProfile();
@@ -1190,7 +1192,7 @@ $("autoopt").addEventListener("click", async () => {
         if (r.result === 0) {
           before.pairs.push({ a: p.a, b: p.b });
           socdLines.push(`<b>${name}</b>: SOCD ${p.socd === SOCD.LAST ? "last input wins" : "deeper key wins"}`);
-        } else if (r.result === 1) socdLines.push(`<b>${name}</b>: kept your own SOCD on ${keyName(r.clash[0])} + ${keyName(r.clash[1])} (change it on Games, SOCD)`);
+        } else if (r.result === 1) socdLines.push(`<b>${name}</b>: kept your own SOCD on ${keyName(r.clash[0])} + ${keyName(r.clash[1])} (change it on Game keys, SOCD)`);
         else socdLines.push(`<b>${name}</b>: no SOCD written (${r.result === 3 ? "no free slot" : "one of the keys has another advanced key"})`);
       } else if (p.socd === SOCD.NONE) socdLines.push(`<b>${name}</b>: you rarely hold both, so SOCD was left as it is`);
       else socdLines.push(`<b>${name}</b>: not enough direction changes recorded to judge SOCD, left as it is`);
@@ -2156,7 +2158,7 @@ function drawGame() {
   const pairs = pairData.map((p, i) => ({ ...p, i })).filter((p) => p.a < N && p.b < N);
   $("qspairs").innerHTML = pairs.length ? pairs.map((p) => `<label class="row" style="margin:4px 0"><input type="checkbox" data-qs="${p.i}" ${qs.mask & (1 << p.i) ? "checked" : ""} ${gameKeys ? "" : "disabled"}>
       <span>Let go of <b>${keyName(p.a)}</b> taps <b>${keyName(p.b)}</b>, and the other way round</span></label>`).join("")
-    : `<p class="note">No key pairs set. Set them on Games, SOCD (Key Print's advice).</p>`;
+    : `<p class="note">No key pairs set. Set them on Game keys, SOCD (Key Print's advice).</p>`;
   $("qsms").value = qs.ms || 40; $("qsmsv").textContent = `${qs.ms || 40} ms`;
   $("qscount").textContent = gameKeys ? `${qs.count} stops since the keyboard was plugged in` : "";
   $("cardqs").classList.toggle("on", !!qs.mask);
@@ -2205,10 +2207,10 @@ $("mtadd").addEventListener("click", async () => {
 });
 $("fpadd").addEventListener("click", async () => {
   const k = [...sel][0], adds = +$("fpkc").value, depth = +$("fpdepth").value;
-  if (socdAll.some((x) => x.a === k || x.b === k)) return status(`${keyName(k)} is in a SOCD pair. A key can't have both: remove the pair on Games, SOCD first.`, "bad");
+  if (socdAll.some((x) => x.a === k || x.b === k)) return status(`${keyName(k)} is in a SOCD pair. A key can't have both: remove the pair on Game keys, SOCD first.`, "bad");
   const own = (keymap[0] || BOARD.defaultKeymap[0])[k];
   let i = aks.findIndex((b) => b[0] === 0 && b[1] === k && b[2] !== AK.NONE);
-  if (i >= 0 && aks[i][2] !== AK.DKS) return status(`${keyName(k)} already has ${aks[i][2] === AK.TAP_HOLD || aks[i][2] === AK.TOGGLE ? "two jobs (Keymap, Two jobs on one key)" : "a macro or another advanced key"}. A key can have one of them: remove it first.`, "bad");
+  if (i >= 0 && aks[i][2] !== AK.DKS) return status(`${keyName(k)} already has ${aks[i][2] === AK.TAP_HOLD || aks[i][2] === AK.TOGGLE ? "two jobs (Keys, Two jobs on one key)" : "a macro or another advanced key"}. A key can have one of them: remove it first.`, "bad");
   if (i < 0) i = aks.findIndex((b) => b[2] === AK.NONE);
   if (i < 0) return status("Every advanced key slot is in use (32). Remove one first.", "bad");
   const b = new Uint8Array(12);
@@ -2367,15 +2369,15 @@ const at32ui = createAt32UI({
   connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
   onLights: () => at32LightTab(true).catch((e) => status(e.message, "bad")),
 });
-// Soul AT32: the Lighting page is there once the keyboard's lights are found
-// and saved (Home: Lights); reload: read the lighting settings again
+// Soul AT32: the Lights page has the light finder (#lightbox) on it, and the
+// controls once the lights are found and saved; reload: read the settings again
 async function at32LightTab(reload = false) {
+  document.body.classList.remove("nolights");
   if (!BOARD.at32 || !kb) return;
-  const on = at32ui.lightsReady, tab = document.querySelector('[data-tab="light"]');
-  tab.disabled = !on;
-  tab.title = on ? tab.textContent.trim() : `${at32ui.lightsKnown ? "Turn on" : "Find"} the lights first (Settings, Firmware)`;
+  const on = at32ui.lightsReady;
+  document.body.classList.toggle("nolights", !on);   // the finder alone
   $("rgbsave").disabled = !on;
-  if (!on && !document.querySelector('[data-panel="light"]').classList.contains("hidden")) goPage("home");
+  paintKeys();
   if (on && reload) {
     const rgb = await kb.rgb().catch(() => null);
     if (rgb) { $("eff").value = rgb.effect; $("val").max = rgb.max; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range; paintLight(); }
@@ -2693,7 +2695,8 @@ async function start(transport, isPretend, device = null) {
   } else if (!info.boardBlock && (device?.productName || pretendAs) && device?.productName !== "Soul 68 HE") {
     // Keychron, Lemokey and Wooting builds: the picture by the USB name (ui/boards.mjs)
     const { UI_BOARDS } = await import("./ui/boards.mjs");
-    useBoard(null, UI_BOARDS[device?.productName || pretendAs] || null);
+    const b = UI_BOARDS[device?.productName || pretendAs];
+    useBoard(null, b?.numKeys === info.numKeys ? b : null);
   } else useBoard(info.boardBlock ? await kb.boardBlock() : null);
   meetKeyboard(info, serial, pretend ? "Pretend keyboard" : BOARD.generic ? BOARD.name : "Soul 68 HE");
   kb.n = N;
