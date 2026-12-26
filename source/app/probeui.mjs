@@ -201,7 +201,7 @@ NRST (Pico GP1, optional) ───  NRST
     if (!confirm(`Install Soul on this chip?\n\nWrites: ${plan.what}.\n\nThe copy you just saved (${session.copy.name}) puts the stock firmware back with one button, from this screen.`)) return;
     await session.install(fw, (f, what) => { bar(f); say(`${what}: ${Math.round(f * 100)}%`); });
     say(c.soul === "v1"
-      ? "Soul is on, checked byte for byte, and the chip was restarted. Unplug the keyboard and plug it back in; it shows up as Soul on the Home page. If the MadLions update mode shows instead, use Install there, or put the saved copy back from here."
+      ? "Soul is on, checked byte for byte, and the chip was restarted. Unplug the keyboard and plug it back in; it shows up as Soul by itself. If the MadLions update mode shows instead, use Install there, or put the saved copy back from here."
       : "Soul AT32 is on, checked byte for byte, and the chip was restarted. Unplug the keyboard and plug it back in; the key finder then learns its wiring.", "ok");
   }
 

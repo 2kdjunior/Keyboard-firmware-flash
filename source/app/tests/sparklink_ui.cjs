@@ -12,7 +12,7 @@
 // usage: PORT=8745 node app/tests/sparklink_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
 
 const mock = () => {
   const L = { connect: [], disconnect: [] };

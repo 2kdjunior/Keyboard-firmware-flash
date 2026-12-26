@@ -37,7 +37,7 @@ function riscvFile() {
   const errs = [];
   p.on("pageerror", (e) => errs.push(String(e)));
   await p.addInitScript(mock);
-  await p.goto(`http://127.0.0.1:${PORT}/`);
+  await p.goto(`http://127.0.0.1:${PORT}/?boxes`);
   await p.waitForFunction(() => document.querySelectorAll(".dev").length >= 4);
   const cards = await p.$$eval(".dev:not(#w669card)", (ds) => ds.map((d) => d.textContent.replace(/\s+/g, " ")));
   ok(/Witmod W669/.test((await p.textContent("#w669card")) || ""), "the W669 case-free box is offered beside the cards (w669_ui.cjs tests it)");

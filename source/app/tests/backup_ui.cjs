@@ -143,7 +143,7 @@ const PORT = process.env.PORT || 8768;
   await page.waitForFunction(() => (document.querySelector("#joblist")?.innerText || "").includes("Caps"));
   await page.click('#joblist [data-jobdel]');   // Caps first in the list
   await statusIs(/Caps is a normal key again/);
-  await tab("keymap", "light");
+  await tab("light");
   await page.selectOption("#eff", { value: "0" });
   await page.click("#rgbsave");
   await tab("board");

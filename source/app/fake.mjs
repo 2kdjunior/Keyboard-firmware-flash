@@ -35,16 +35,16 @@ export function fakeKeyboard(opts = {}) {
   // "2.12" = a build from before them)
   const onboard = strafe && opts.fw !== "2.12";
   const blk = opts.block ? parseBlock(opts.block) : null;
-  const a32 = opts.at32 || null;
-  const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
+  const a32 = opts.at32 || null, keysOf = a32 || opts.board; // opts.board: { numKeys, keymap, pairs } of a Keychron or Wooting build
+  const N = blk ? blk.numKeys : keysOf?.numKeys || BOARD.numKeys;
   const P = BOARD.numProfiles;
   const okKey = (a, b) => (a < N && b < N ? [a, b] : [255, 255]);
   const st = {
     profile: 0,
     act: [...Array(P)].map(() => [...Array(N)].map(() => [116, 11, 11, 0])),
     soul: [...Array(P)].map(() => [...Array(N)].map(() => [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8])),
-    keymap: [...Array(P)].map(() => (blk ? blk.keymap : a32?.keymap || BOARD.defaultKeymap).map((l) => [...l])),
-    pairs: a32?.pairs ? [...a32.pairs, [255, 255], [255, 255]].slice(0, 4) : blk ? [okKey(blk.keys.a, blk.keys.d), okKey(blk.keys.w, blk.keys.s), [255, 255], [255, 255]]
+    keymap: [...Array(P)].map(() => (blk ? blk.keymap : keysOf?.keymap || BOARD.defaultKeymap).map((l) => [...l])),
+    pairs: keysOf?.pairs ? [...keysOf.pairs, [255, 255], [255, 255], [255, 255], [255, 255]].slice(0, 4) : blk ? [okKey(blk.keys.a, blk.keys.d), okKey(blk.keys.w, blk.keys.s), [255, 255], [255, 255]]
       : [[31, 33], [17, 32], [255, 255], [255, 255]],
     options: opts.options ?? 0x0004, // libhmk default: 8000 Hz on high speed
     rec: false, recStart: 0, recMs: 0,

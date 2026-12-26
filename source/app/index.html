@@ -51,7 +51,7 @@
       <span class="spacer"></span>
       <button class="small" data-sel="wasd">W A S D</button>
       <button class="small" data-sel="all">All keys</button>
-      <button class="small" data-sel="none">None</button>
+      <button class="small" data-sel="none">Clear</button>
       <button class="small toggle" id="presspick" aria-pressed="false" title="Press keys on your keyboard to pick them here">Pick by pressing</button>
       <button class="q" type="button" popovertarget="setlegend" aria-label="What the numbers and dots on the keys mean">?</button>
       <div class="pop legend" id="setlegend" popover>
@@ -71,7 +71,7 @@
     <div class="subtabs hidden" data-group="socd" role="tablist" aria-label="Game keys"><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Quick Stop and more</button><button role="tab" data-tab="bygame" aria-selected="false" title="Connect a keyboard first" disabled>Switch by game</button></div>
     <div class="subtabs hidden" data-group="print" role="tablist" aria-label="Key Print"><button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled>Record and tune</button><button role="tab" data-tab="lowest" aria-selected="false" title="Connect a keyboard first" disabled>Lowest point mode</button><button role="tab" data-tab="practice" aria-selected="false" title="Connect a keyboard first" disabled>Practice</button></div>
     <div class="subtabs hidden" data-group="live" role="tablist" aria-label="Test"><button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled>Watch keys</button><button role="tab" data-tab="check" aria-selected="false" title="Connect a keyboard first" disabled>Check keys</button><button role="tab" data-tab="fired" aria-selected="false" title="Connect a keyboard first" disabled>What fired</button></div>
-    <div class="subtabs hidden" data-group="board" role="tablist" aria-label="Settings"><button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled>Settings</button><button role="tab" data-tab="home" aria-selected="false">Firmware</button></div>
+    <div class="subtabs hidden" data-group="board" role="tablist" aria-label="Settings"><button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled>General</button><button role="tab" data-tab="home" aria-selected="false">Firmware</button></div>
   </div>
 
   <!-- Plug in your keyboard. With one connected: Settings, Firmware -->
@@ -138,6 +138,12 @@
         <button id="autocancel" class="ghost">Close</button>
       </div>
     </section>
+    <div class="auto" id="fwmanual">
+      <div class="lrow"><div><b>MadLions updater</b><small>The keyboard stops typing and waits for a firmware file in the MadLions web updater.</small></div><button id="updater" disabled>Open the MadLions updater</button></div>
+      <details class="tuck" ><summary>Going back to the stock MadLions firmware</summary>
+        <p class="note"><b>Put the stock MadLions firmware back</b> above does it in one go. By hand: press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file (<span id="stockname">MAD68HE-Limited-105C-stock-v1.01.bin</span>) in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
+      </details>
+    </div>
     <section id="addkb"></section><!-- the wizard for any other keyboard (app/addkb) mounts here -->
     <div id="kbboxes"><!-- every maker's own box; the wizard may move them out of here -->
     <div class="devs" id="wootingbox"></div>
@@ -180,7 +186,7 @@
       </details>
       <div id="keychronbox"></div>
       <div id="probebox"></div>
-      <div id="opencasebox"></div><!-- round 5: open the case once (WCH CH32V, HPMicro HPM5300, Nuvoton M480), app/opencaseui.mjs -->
+      <details id="opencasefold"><summary>Open the case once (beta)</summary><div id="opencasebox"></div><!-- round 5: open the case once (WCH CH32V, HPMicro HPM5300, Nuvoton M480), app/opencaseui.mjs --></details>
     </div>
     </details>
     </div>
@@ -442,12 +448,6 @@
       <div class="auto f8-box" id="sharebox"></div><!-- profile file and share code (share.mjs) -->
       <div class="auto f8-box" id="usbbox"></div><!-- 2.10: Keyboard speed and the USB link (usblink.mjs) -->
     </div>
-    <div class="lgroup"><h2>Firmware</h2>
-      <div class="lrow"><div><b>MadLions updater</b><small>The keyboard stops typing and waits for a firmware file in the MadLions web updater.</small></div><button id="updater" disabled>Open the MadLions updater</button></div>
-      <details class="tuck" style="margin-top:4px"><summary>Going back to the stock MadLions firmware</summary>
-        <p class="note">Under <b>Firmware</b> above, <b>Put the stock MadLions firmware back</b> does it in one go. By hand: press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file (<span id="stockname">MAD68HE-Limited-105C-stock-v1.01.bin</span>) in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
-      </details>
-    </div>
     <div class="lgroup">
       <div class="danger-zone">
         <div class="lrow"><div><b>Factory reset</b><small>Every profile, key setting and the keymap back to default.</small></div><button id="freset" class="danger" disabled>Factory reset</button></div>
@@ -538,8 +538,12 @@ function label(kc) {
     "semicolon": ";", "quote": "'", "comma": ",", "dot": ".", "slash": "/", "grave": "`", "page up": "PgUp", "page down": "PgDn",
     "delete": "Del", "insert": "Ins", "up": "↑", "down": "↓", "left": "←", "right": "→", "transparent": "▽", "no": "",
     // 2.25: the keyboard-only actuation and Rapid Trigger keys
-    "actuation deeper": "Fire later", "actuation higher": "Fire sooner", "rapid trigger less": "RT less", "rapid trigger more": "RT more" };
+    "actuation deeper": "Fire later", "actuation higher": "Fire sooner", "rapid trigger less": "RT less", "rapid trigger more": "RT more",
+    // what a bigger, ISO or JIS keyboard has more, short enough for a cap
+    "print screen": "PrtSc", "scroll lock": "ScrLk", "num lock": "Num", "application": "Menu", "audio mute": "Mute", "nonus hash": "#", "nonus backslash": "\\",
+    "kp slash": "Num /", "kp asterisk": "Num *", "kp minus": "Num -", "kp plus": "Num +", "kp enter": "Num ↵", "kp dot": "Num ." };
   if (n in short) return short[n];
+  n = n.replace(/^kp /, "Num ").replace(/^international /, "Int ");
   return n.length <= 2 ? n.toUpperCase() : n[0].toUpperCase() + n.slice(1);
 }
 const keyName = (k) => { const c = (keymap[0] || BOARD.defaultKeymap[0])[k]; return label(c) || (c === 42 ? "Space" : "#" + (k + 1)); };
@@ -581,7 +585,7 @@ function fitKb() {
   const box = document.querySelector("#kbsec .kbscroll"), el = $("kb");
   if (!box || !box.clientWidth) return;
   const most = innerHeight < 760 ? 0.86 : innerHeight >= 1000 ? 1.2 : 1;
-  el.style.zoom = Math.min(most, (box.clientWidth - 24) / kbW, (innerHeight * 0.42) / kbH).toFixed(3);
+  el.style.zoom = Math.min(most, (box.clientWidth - 24) / kbW, (innerHeight * 0.38) / kbH).toFixed(3);
 }
 new ResizeObserver(fitKb).observe(document.querySelector("#kbsec .kbscroll"));
 addEventListener("resize", fitKb);
@@ -650,7 +654,6 @@ function paintOnNow() {
       : `not recording (watches ${kp === n ? "every key" : kp + " keys"} when you start)`, kpState.recording ? "yes" : "no"],
   ].map(([t, v, c]) => `<div class="onbox ${c}${t === "Rapid + Intent together" ? " dup" : ""}"><b>${t}</b><span>${v}</span></div>`).join("");
   $("onnowtitle").textContent = `Everything that is on in profile ${profile + 1}`;
-  $("bothall").disabled = both === n;
   paintGlance();
 }
 
@@ -680,6 +683,8 @@ function paintGlance() {
     const on = t === name, note = $(id).querySelector("small");
     $(id).classList.toggle("on", on);
     $(id).querySelector("button").setAttribute("aria-pressed", on);
+    if (id === "pr-comp") $("bothall").disabled = on;   // the others can be put on again; this one would change nothing
+    if (id === "pr-move") $("presetmove").disabled = !BOARD.pairs.flat().some((k) => k < N);   // a number pad has none
     if (id !== "pr-low" || gameKeys) note.textContent = on ? "On now" : SETUP_NOTE[id] || "";
   }
 }
@@ -700,7 +705,7 @@ function paintKeys() {
     if (rtOf(k)) d.classList.add("m-rt");
     d.classList.toggle("m-socd", socdAll.some((x) => x.a === k || x.b === k));
     d.title = keyTitle(k);
-    d.querySelector(".lab").textContent = label(km[k]) || (k === 61 ? "Space" : "");
+    const lab = d.querySelector(".lab"); lab.textContent = label(km[k]) || (km[k] === 42 ? "Space" : ""); lab.classList.toggle("long", lab.textContent.length > 4);
     let sub = "";
     if (act[k]) {
       sub = toMm(act[k].point, travelUm).toFixed(1);
@@ -929,16 +934,19 @@ $("savekeys").addEventListener("click", async () => {
 });
 
 // One click: Rapid Trigger and Intent Trigger together on every key. Keeps
-// each key's own numbers where it has them; Ultra Click keys stay Ultra Click.
+// each key's own numbers where it has them; Ultra Click keys stay Ultra Click,
+// unless they are there because Movement keys is on. Lowest point mode goes off.
 $("bothall").addEventListener("click", async () => {
   try {
     await snapshot("Competitive");
     const acts = act.map((a) => ({ ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false }));
-    const souls = soul.map((x) => ({ ...x, intent: !x.ultra, ultra: x.ultra }));
+    const moving = setupName() === "Movement keys";
+    const souls = soul.map((x) => ({ ...x, intent: moving || !x.ultra, ultra: !moving && x.ultra }));
     await kb.setActuations(profile, 0, acts);
     await kb.setSoulKeys(profile, 0, souls);
+    if (lowestOn()) await kb.setLowest(profile, false);
     await loadProfile();
-    presetDone("pr-comp", "Competitive", `Rapid Trigger and Intent Trigger are on for every key in profile ${profile + 1}.`);
+    presetDone("pr-comp", "Competitive", `Rapid Trigger and Intent Trigger are on for every key in profile ${profile + 1}.${socdAll.length ? " Your SOCD pairs stay." : ""}`);
   } catch (e) { status(e.message, "bad"); }
 });
 
@@ -2682,10 +2690,10 @@ async function start(transport, isPretend, device = null) {
       return;
     }
     useBoard(null, r.board);
-  } else if (!info.boardBlock && device?.productName && device.productName !== "Soul 68 HE") {
+  } else if (!info.boardBlock && (device?.productName || pretendAs) && device?.productName !== "Soul 68 HE") {
     // Keychron, Lemokey and Wooting builds: the picture by the USB name (ui/boards.mjs)
     const { UI_BOARDS } = await import("./ui/boards.mjs");
-    useBoard(null, UI_BOARDS[device.productName] || null);
+    useBoard(null, UI_BOARDS[device?.productName || pretendAs] || null);
   } else useBoard(info.boardBlock ? await kb.boardBlock() : null);
   meetKeyboard(info, serial, pretend ? "Pretend keyboard" : BOARD.generic ? BOARD.name : "Soul 68 HE");
   kb.n = N;
@@ -2719,7 +2727,8 @@ async function start(transport, isPretend, device = null) {
   document.querySelectorAll("[data-tab]").forEach((b) => { b.disabled = false; b.title = b.textContent.trim(); });
   await at32LightTab();
   await polling.refresh().catch(() => {});
-  for (const id of ["presetmove", "presettype"]) $(id).disabled = false;
+  $("presettype").disabled = false;
+  document.querySelector('[data-sel="wasd"]').classList.toggle("hidden", !BOARD.pairs.flat().some((k) => k < N));
   $("presetlow").disabled = !gameKeys;
   $("presetlow").querySelector("small").textContent = gameKeys ? "" : "Needs firmware 2.07";
   $("devpill").className = "devpill " + (pretend ? "fake" : "on");
@@ -2735,7 +2744,8 @@ async function start(transport, isPretend, device = null) {
   setSteps([]);
   $("nextstep").classList.toggle("hidden", !justInstalled);
   // Straight to the keys, unless Soul was just put on or its settings wait to be brought across
-  if (page === "home" && !justInstalled && $("importbox").classList.contains("hidden")) goPage("keys");
+  const wizard = shell.wizardStays();
+  if (page === "home" && !wizard && !justInstalled && $("importbox").classList.contains("hidden")) goPage("keys");
   else goPage(page);
   justInstalled = false;
   if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
@@ -2747,15 +2757,18 @@ $("profile").addEventListener("change", async () => { profile = +$("profile").va
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
-$("pretend").addEventListener("click", () => { const q = new URLSearchParams(location.search);
+$("pretend").addEventListener("click", async () => { const q = new URLSearchParams(location.search);
+  // ?board=Keychron Q6 HE ANSI (Soul): the pretend keyboard has that keyboard's keys
+  const as = q.has("board") ? (await import("./ui/boards.mjs")).UI_BOARDS[q.get("board")] : null;
+  pretendAs = as ? q.get("board") : "";
   // ?options=0x1044: the pretend keyboard's saved options (tests read them back with window.pretendOptions())
-  pretendKb = fakeKeyboard({ fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined });
+  pretendKb = fakeKeyboard({ ...(as && { board: { numKeys: as.numKeys, keymap: as.defaultKeymap, pairs: as.pairs } }), fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined });
   window.pretendKeyboard = pretendKb; // page tests press its keyboard-only keys (fnKey)
   window.pretendOptions = () => pretendKb.options();
   start(pretendKb, true).catch((e) => status(e.message, "bad")); });
 // The pretend keyboard hears the letter keys typed in this window, so its
 // A/D and W/S switch timing (PAIRS) follows your own presses (fake.mjs typed)
-let pretendKb = null;
+let pretendKb = null, pretendAs = "";
 for (const type of ["keydown", "keyup"]) window.addEventListener(type, (e) => {
   const m = pretend && pretendKb?.typed && !e.repeat && /^Key([A-Z])$/.exec(e.code);
   if (!m) return;
@@ -2785,7 +2798,9 @@ supportedList(); scan();
 if (desktop) {
   $("connect").classList.add("hidden"); $("listening").classList.remove("hidden");
 } else $("heroline").textContent = "Use its cable, press Connect and pick it in the list. Works in Chrome and Edge.";
-shell.addKb();   // the wizard for any other keyboard, when this program has it
+// The wizard for any other keyboard, when this program has it (app/addkb)
+shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (kb ? { setUp: true } : at32Kb ? { setUp: false } : null),
+  findAgain: () => at32ui.forget(kb || at32Kb), done: () => goPage("keys") });
 paintKeys(); drawPairs(); showMode(); drawSocd(); drawGame();
 </script>
 </body>

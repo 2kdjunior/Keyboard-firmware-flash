@@ -191,7 +191,7 @@ export function createPcScan(box, { desktop = window.soulDesktop || null } = {})
     if (model) {
       const m = ryModel(model.devId);
       if (!m) return `Your keyboard says it is RongYuan model ${model.devId}, which is not on this program's list, so RongYuan's server can't be asked for it. Go to the next step.`;
-      if (m.cloud) return `Your ${ryLabel(m)} is RongYuan model ${m.devId}, and RongYuan's server has its stock firmware. On its card on the Home page, press Get the stock firmware (RongYuan's server).`;
+      if (m.cloud) return `Your ${ryLabel(m)} is RongYuan model ${m.devId}, and RongYuan's server has its stock firmware. On its card, press Get the stock firmware (RongYuan's server).`;
       return `Your ${ryLabel(m)} is RongYuan model ${m.devId}. RongYuan's server has no stock firmware for it, so this way gives nothing. Go to the next step.`;
     }
     if (ry) {
@@ -199,12 +199,12 @@ export function createPcScan(box, { desktop = window.soulDesktop || null } = {})
       const names = [...new Set(c.map(ryLabel))];
       const ids = c.map((m) => m.devId).join(", ");
       if (c.length && c.every((m) => !m.cloud) && names.length === 1)
-        return `It looks like the ${names[0]} (RongYuan model ${ids}). RongYuan's server has no stock firmware for ${c.length === 1 ? "it" : "any of those"}, so this way likely gives nothing. To be sure, press Check which model it is on its card on the Home page: the keyboard is only asked its model number.`;
+        return `It looks like the ${names[0]} (RongYuan model ${ids}). RongYuan's server has no stock firmware for ${c.length === 1 ? "it" : "any of those"}, so this way likely gives nothing. To be sure, press Check which model it is on its card: the keyboard is only asked its model number.`;
       if (c.length && c.every((m) => m.cloud) && names.length === 1)
-        return `It looks like the ${names[0]} (RongYuan model ${ids}), and RongYuan's server has its stock firmware. On its card on the Home page, press Check which model it is, then Get the stock firmware (RongYuan's server).`;
-      return `On the keyboard's card on the Home page, press Check which model it is. The keyboard is only asked its model number, then the program asks RongYuan's server for that model. The server has stock firmware for ${CLOUD_COUNT} of the ${RY_MODELS.length} RongYuan models this program knows, so it depends on the exact model.`;
+        return `It looks like the ${names[0]} (RongYuan model ${ids}), and RongYuan's server has its stock firmware. On its card, press Check which model it is, then Get the stock firmware (RongYuan's server).`;
+      return `On the keyboard's card, press Check which model it is. The keyboard is only asked its model number, then the program asks RongYuan's server for that model. The server has stock firmware for ${CLOUD_COUNT} of the ${RY_MODELS.length} RongYuan models this program knows, so it depends on the exact model.`;
     }
-    return `RongYuan-made boards (Attack Shark, MonsGeek, Akko, VGN, Epomaker and more): plug the keyboard in and, on its card on the Home page, press Check which model it is. The program then asks RongYuan's server by that model number. The server has stock firmware for ${CLOUD_COUNT} of the ${RY_MODELS.length} models this program knows.`;
+    return `RongYuan-made boards (Attack Shark, MonsGeek, Akko, VGN, Epomaker and more): plug the keyboard in and, on its card, press Check which model it is. The program then asks RongYuan's server by that model number. The server has stock firmware for ${CLOUD_COUNT} of the ${RY_MODELS.length} models this program knows.`;
   }
   function renderNext(show) {
     const box = $("pcsnext");

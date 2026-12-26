@@ -138,7 +138,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     p.on("pageerror", (e) => p.errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") p.errs.push(m.text()); });
     await p.addInitScript(mock, o);
-    await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/`);
+    await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
     return p;
   };
   const text = async (p, s) => (await p.textContent(s)).replace(/\s+/g, " ").trim();
@@ -161,7 +161,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     const first = await p.$eval("#devs .dev button", (x) => [x.textContent, x.className]);
     ok(first[0] === "Update to Soul AT32 1.17.0" && first[1] === "primary", "the card's first button: " + first);
     if (SHOTS) await p.screenshot({ path: `${SHOTS}/update-bar.png` });
-    await p.click('[data-tab="keys"]');
+    await p.click('.tabs [data-tab="keys"]');
     ok(await p.isVisible("#updbar"), "the bar is there on the other pages too");
     await p.click("#updgo");
     await p.waitForSelector("#flashbox:not(.hidden)");

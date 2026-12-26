@@ -207,7 +207,7 @@ const mock = ({ mode, variant }) => {
     ok(/^OK /.test(m), "pretend board: " + m);
   }
   const { p, errs } = await openPage();
-  await p.goto(`http://127.0.0.1:${port}/`);
+  await p.goto(`http://127.0.0.1:${port}/?boxes`);
 
   if (MODE === "bridge") {
     // The key finder first: shape 65%, every key in order
@@ -345,7 +345,7 @@ const mock = ({ mode, variant }) => {
       ok(JSON.stringify(L1.colours.slice(0, 4)) !== JSON.stringify(L0.colours.slice(0, 4)), "the keyboard's lights changed with the new effect and colour");
     } else console.log("note: the bridge does not answer the lighting commands (0xE0/0xE1): checked in the program only");
   }
-  await p.click('[data-tab="home"]').catch(() => {});
+  await p.click('.tabs [data-tab="board"]').catch(() => {}); await p.click('.subtabs [data-tab="home"]').catch(() => {});
 
   // Forget the lights
   await p.click("#lforget");
@@ -358,7 +358,7 @@ const mock = ({ mode, variant }) => {
   // Lights not found (JS keyboard only): the light wire is held by another chip
   if (MODE === "js") {
     const q = await openPage("held");
-    await q.p.goto(`http://127.0.0.1:${port}/`);
+    await q.p.goto(`http://127.0.0.1:${port}/?boxes`);
     await q.p.waitForSelector("#lightbox:not(.hidden)", { timeout: 30000 });
     await q.p.click("#lstart");
     await q.p.waitForFunction(() => /couldn't find/.test(document.querySelector("#lask")?.textContent || ""), null, { timeout: 20000 });

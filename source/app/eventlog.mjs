@@ -118,7 +118,7 @@ export function createEventLog(ctx) {
     const head = `<h4>What fired and why${started ? ` <span class="chip ${on ? "ok" : ""}">${on ? "following" : "off"}</span>` : ""}</h4>
       <p class="note" style="margin:4px 0 0">See why each press fired or didn't, and say when the keyboard got one wrong.</p>`;
     const how = `<details class="tuck"><summary>How it works</summary><p class="note">The keyboard notes why every press fired or didn't, even with no program open, and keeps the last 256. Follow them here, with a scorecard for this session.</p></details>`;
-    if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it from the Home page; your settings stay.</p>` + how; return; }
+    if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it under Settings, Firmware; your settings stay.</p>` + how; return; }
     // Before following: the title, one line and the button
     const evs = started ? events : [];
     const rows = evs.slice(-SHOW).reverse().map((e) => {

@@ -51,7 +51,7 @@ const mock = ({ opts, seen }) => {
     p.on("pageerror", (e) => errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
     await p.addInitScript(mock, { opts, seen });
-    await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/`);
+    await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
     await p.waitForSelector("#lightbox:not(.hidden)", { timeout: 30000 });
     await p.waitForFunction(() => document.body.classList.contains("connected"), null, { timeout: 20000 });
     return { p, errs, box: () => p.textContent("#lightbox"), status: () => p.textContent("#status"), asked: () => p.evaluate(() => window.__confirms),

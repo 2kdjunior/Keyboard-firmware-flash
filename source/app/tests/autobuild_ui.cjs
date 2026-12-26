@@ -91,7 +91,7 @@ const mock = () => {
     r.fulfill({ body: fs.readFileSync(f), contentType: "application/octet-stream" });
   });
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForSelector(".dev");
   const card = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/MAD68 HE/.test(card) && /Build Soul for this keyboard/.test(card), "a MAD68 HE (family board) offers Build Soul for this keyboard");
@@ -126,7 +126,7 @@ const mock = () => {
     return null;
   });
   ok(flashOk && flashOk.pid === 0x1057 && flashOk.keys === 66, "the keyboard got Soul V1 with its board block filled in: " + JSON.stringify(flashOk));
-  const title = await p.textContent("h1");
+  const title = await p.textContent("#devname");
   ok(/MAD68 HE/.test(title), "the program shows the board it was built for: " + title);
   ok(await p.evaluate(() => document.querySelectorAll("#kb .k").length) === 66, "the keyboard picture has the board's 66 keys");
   const devs = (await p.textContent("#devs")).replace(/\s+/g, " ");

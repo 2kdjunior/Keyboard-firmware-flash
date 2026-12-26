@@ -1,4 +1,4 @@
-// Games: the per-game setups on Home, the rules line for each, and the
+// Games: the per-game setups (Actuation), the rules line for each, and the
 // program names the game watcher looks for. Rules from
 // research/swarm-2026-12-16/game-rules.md (checked 16 Dec 2026). Never
 // promise that a setting is allowed: rules change and events add their own.

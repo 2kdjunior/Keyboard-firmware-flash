@@ -15,7 +15,7 @@
 // usage: PORT=8768 node nuphy_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
 const SOUL = "firmware/nuphy/Soul-NuPhy-Air75HE-v2.10.bin";
 
 const mock = ({ desktop, extra, grantNeeded }) => {

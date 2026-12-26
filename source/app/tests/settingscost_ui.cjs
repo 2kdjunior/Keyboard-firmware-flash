@@ -28,10 +28,10 @@ async function open(context, query = "") {
   return page;
 }
 // Pages sit in groups: the sidebar opens the group, the inner tab the page
-const GROUP = { extras: "socd", bygame: "socd", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const GROUP = { extras: "socd", bygame: "socd", lowest: "print", practice: "print", home: "board", check: "live", fired: "live" };
 const tab = async (page, t) => {
   await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
-  if (["socd", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
+  if (["socd", "print", "live", "board"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
 };
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
 const D = 33, A = 31; // the pretend keyboard's A and D
@@ -91,7 +91,7 @@ const onnow = (page) => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g
   ok((await nowOf(page, D)) === dBefore && !(await page.$("#csundo")), "Undo: D back to how it was");
 
   // Soul defaults again (undo the Typing setup): settings cost under 1 ms
-  await tab(page, "home");
+  await tab(page, "keys");
   await page.click("#presetundo");
   await page.waitForFunction(() => /Typing undone/.test(document.querySelector("#status").textContent));
   await tab(page, "practice");
