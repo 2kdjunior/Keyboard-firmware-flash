@@ -74,7 +74,7 @@ const mock = () => {
   p.on("pageerror", (e) => errs.push(String(e)));
   p.on("dialog", (d) => d.accept());
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html?boxes");
   const text = (sel) => p.$eval(sel, (e) => e.innerText.replace(/\s+/g, " "));
   // "Everything that is on" is a closed fold on Home: read it open or closed
   const onNow = () => p.$eval("#onnow", (e) => e.textContent.replace(/\s+/g, " "));
@@ -134,7 +134,7 @@ const mock = () => {
   await p.click("#autoopt");
   await p.waitForFunction(() => /Done:/.test(document.querySelector("#autoresult").innerText));
   ok(await p.isVisible("#autoundo"), "A: Auto optimise done, Undo offered");
-  await tab("home");
+  await tab("keys");
   await p.click("#presetmove");
   await statusIs(/Movement keys set/);
   const aNow = await onNow();
@@ -189,7 +189,7 @@ const mock = () => {
 
   // ---- both plugged in
   await p.evaluate((s) => window.__plug("B", { serial: s }), SB);
-  await tab("home");
+  await tab("board"); await p.click('.subtabs button[data-tab="home"]');
   await p.waitForFunction(() => [...document.querySelectorAll("#devs button")].some((x) => x.textContent === "Show the other Soul keyboard"), null, { timeout: 10000 });
   ok(/Two Soul keyboards are plugged in: the pages show Soul 68 HE/.test(await text("#devs")) && (await p.getAttribute("#devname", "title")) === `Chip ID ${SA}`,
     "B plugged in as well: the page stays on A and says there are two");

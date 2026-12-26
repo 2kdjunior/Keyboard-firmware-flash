@@ -13,7 +13,7 @@
 // usage: PORT=8721 node app/tests/opencase_m480_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
 
 const mock = () => {
   const L = { connect: [], disconnect: [] };
@@ -60,7 +60,7 @@ const mock = () => {
   p.on("pageerror", (e) => p.errs.push(String(e.stack || e)));
   await p.addInitScript(mock);
   await p.goto(URL);
-  await p.evaluate(() => { const d = document.getElementById("moreways"); if (d) d.open = true; });   // 2.22 layout: the box sits in the closed fold
+  await p.evaluate(() => { for (const id of ["moreways", "opencasefold"]) { const d = document.getElementById(id); if (d) d.open = true; } });   // the box sits in closed folds
   await p.waitForSelector("#ocm480 h4");
   await p.evaluate(async () => { const m = await import("/opencaseui.mjs"); window.__ui = m.createOpenCaseUI({ connectSoul: async () => { window.__handover++; } }); });
   const msg = () => p.textContent("#ocm480 .ocmsg");

@@ -14,7 +14,7 @@
 // usage: PORT=8721 node app/tests/opencase_wch_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
 
 const mock = () => {
   const L = { connect: [], disconnect: [] };
@@ -55,7 +55,7 @@ const mock = () => {
   p.on("pageerror", (e) => p.errs.push(String(e.stack || e)));
   await p.addInitScript(mock);
   await p.goto(URL);
-  await p.evaluate(() => { const d = document.getElementById("moreways"); if (d) d.open = true; });   // 2.22 layout: the box sits in the closed fold
+  await p.evaluate(() => { for (const id of ["moreways", "opencasefold"]) { const d = document.getElementById(id); if (d) d.open = true; } });   // the box sits in closed folds
   await p.waitForSelector("#ocwch h4");
   // A
   const a = await p.evaluate(() => { const c = document.querySelector("#ocwch"); return { h: c.querySelector("h4").textContent, line: c.querySelector("p.note").textContent, buttons: [...c.querySelectorAll(":scope > .row button")].length, tucks: c.querySelectorAll("details.tuck").length, open: [...c.querySelectorAll("details")].some((d) => d.open), inHome: !!c.closest("#home") }; });

@@ -14,7 +14,7 @@ const { chromium } = require("playwright");
 const fs = require("node:fs");
 const path = require("node:path");
 const PORT = process.env.PORT || 8768;
-const URL0 = `http://127.0.0.1:${PORT}/`;
+const URL0 = `http://127.0.0.1:${PORT}/?boxes`;
 
 const mock = () => {
   const K = 1024;

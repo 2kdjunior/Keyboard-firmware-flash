@@ -78,7 +78,7 @@ const mock = () => {
   p.on("pageerror", (e) => errs.push(String(e)));
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForSelector(".dev");
   const devs = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/MAD68 HE Limited/.test(devs) && /Supported/.test(devs) && !/mouse/i.test(devs), "finds the stock MAD68 HE Limited, says it is supported, ignores the mouse");
@@ -125,7 +125,7 @@ const mock = () => {
   await p.waitForSelector("#flashbox:not(.hidden)");
   await p.waitForTimeout(600);
   await p.screenshot({ path: "/tmp/ui-flashing.png" });
-  await p.waitForSelector("#settings:not(.hidden)", { timeout: 60000 });
+  await p.waitForSelector("#settings:not(.hidden)", { state: "attached", timeout: 60000 });
   await p.waitForTimeout(800);
   const st = await p.textContent("#status");
   ok(/Done: firmware 2.14/.test(st) || /Connected/.test(st), "install finished: " + st);
@@ -160,7 +160,7 @@ const mock = () => {
   await p.click('.tabs button[data-tab="keys"]');
   const caps = await p.$$eval(".k", (els) => els[30].textContent);
   ok(/Ctrl/.test(caps), "Caps Lock is Ctrl on the keyboard picture: " + caps);
-  await p.click('.tabs button[data-tab="home"]');
+  await p.click('.tabs button[data-tab="board"]'); await p.click('.subtabs button[data-tab="home"]');
   await p.click("#importundo");
   await p.waitForFunction(() => /Undone/.test(document.querySelector("#importresult").textContent));
   ok((await onnow()) === before, "Undo puts every setting back");

@@ -10,7 +10,7 @@
 // usage: PORT=8741 node app/tests/nations_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
 
 const mock = (flaky) => {
   const L = { connect: [], disconnect: [] };

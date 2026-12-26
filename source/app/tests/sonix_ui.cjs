@@ -16,7 +16,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
 const OVERLAY = "firmware/sonix/soul-sonix-overlay.json";
 
 const mock = (arg) => {

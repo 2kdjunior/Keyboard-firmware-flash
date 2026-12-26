@@ -91,7 +91,7 @@ const mock = () => {
     r.fulfill({ body: fs.readFileSync(f), contentType: "application/octet-stream" });
   });
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForSelector(".dev");
   const card = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/MAD68 HE/.test(card) && /Build Soul for this keyboard/.test(card), "a MAD68 HE (family board) offers Build Soul for this keyboard");
@@ -115,7 +115,7 @@ const mock = () => {
   // 4. install
   await p.click("#autoinstall");
   await p.waitForSelector("#flashbox:not(.hidden)");
-  await p.waitForSelector("#settings:not(.hidden)", { timeout: 60000 });
+  await p.waitForSelector("#settings:not(.hidden)", { state: "attached", timeout: 60000 });
   await p.waitForSelector("#keytest:not(.hidden)", { timeout: 20000 });
   const saved = await p.evaluate(() => window.__saved);
   ok(saved.some(([k]) => k === "stock") && saved.some(([k, n]) => k === "built" && /^Soul-MAD68-HE-1057-v2.10.bin$/.test(n)), "the stock file and the built file are saved: " + JSON.stringify(saved));
@@ -126,7 +126,7 @@ const mock = () => {
     return null;
   });
   ok(flashOk && flashOk.pid === 0x1057 && flashOk.keys === 66, "the keyboard got Soul V1 with its board block filled in: " + JSON.stringify(flashOk));
-  const title = await p.textContent("h1");
+  const title = await p.textContent("#devname");
   ok(/MAD68 HE/.test(title), "the program shows the board it was built for: " + title);
   ok(await p.evaluate(() => document.querySelectorAll("#kb .k").length) === 66, "the keyboard picture has the board's 66 keys");
   const devs = (await p.textContent("#devs")).replace(/\s+/g, " ");

@@ -88,7 +88,7 @@ const mock = () => {
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.exposeFunction("__bridge", (l) => br.line(l));
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForSelector("#finderbox:not(.hidden) #fmap", { timeout: 20000 });
   ok(/MAD Light 60 HE or MAD60 HE V2/.test(await p.textContent("#fready")), "the ready-made key map is offered, by keyboard name");
   if (SHOTS) await (await p.$("#finderbox")).screenshot({ path: `${SHOTS}/map-offer.png` });

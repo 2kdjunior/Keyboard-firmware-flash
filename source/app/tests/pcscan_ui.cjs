@@ -83,7 +83,7 @@ function program(seed) {
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
     await p.addInitScript(mock, opts);
-    await p.goto(`http://127.0.0.1:${PORT}/`);
+    await p.goto(`http://127.0.0.1:${PORT}/?boxes`);
     await p.waitForSelector("#pcstitle", { state: "attached" });
     await p.evaluate(() => { document.getElementById("moreways").open = true; document.getElementById("otherways").open = true; document.getElementById("getfw").open = true; });
     await p.waitForTimeout(400);
@@ -165,7 +165,7 @@ function program(seed) {
     await p.evaluate(() => window.dispatchEvent(new CustomEvent("soulhe-ry-model", { detail: { vid: 0x3151, pid: 0x502d, devId: 2268, version: "v105" } })));
     await p.waitForFunction(() => /model 2268/.test(document.querySelector("#pcssteps li").textContent));
     steps = await p.$$eval("#pcssteps li", (li) => li.map((x) => x.textContent));
-    ok(/Your AttackShark X65HE is RongYuan model 2268, and RongYuan's server has its stock firmware\. On its card on the Home page, press Get the stock firmware \(RongYuan's server\)\./.test(steps[0]), "a model the server has (2268): pointed at Get the stock firmware");
+    ok(/Your AttackShark X65HE is RongYuan model 2268, and RongYuan's server has its stock firmware\. On its card, press Get the stock firmware \(RongYuan's server\)\./.test(steps[0]), "a model the server has (2268): pointed at Get the stock firmware");
     // a RongYuan image found for that keyboard can become its stock copy only when the model allows it
     ok(!p.errs.length, "no page errors " + p.errs.join(" | "));
     await (await p.$("#pcscan")).screenshot({ path: "/tmp/ui-pcscan-none.png" });

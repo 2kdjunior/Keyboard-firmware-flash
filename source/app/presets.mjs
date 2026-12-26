@@ -1,23 +1,15 @@
-// Per-game setups on Home (CS2, Valorant, Fortnite, Apex, Overwatch 2,
-// Typing): a row of small buttons, and the picked one's panel. Each sets the whole profile's actuation, Rapid Trigger, Intent
+// Per-game setups on the Actuation page (CS2, Valorant, Fortnite, Apex,
+// Overwatch 2): a "For a game" menu at the end of the Quick setup row, and the
+// picked one's panel under it. Typing is the Quick setup of that name: the same
+// numbers, so it isn't in the menu a second time. The look is in ui/app.css.
+// Each sets the whole profile's actuation, Rapid Trigger, Intent
 // Trigger, Lowest point mode and neighbour guard in one click, with an Undo.
 // Quick Stop is never turned on by a preset (it presses a key you did not
 // press; game-rules.md). SOCD pairs, Multi-tap, Full press and macros are left
 // as they are, with a warning when the game's rules forbid one the profile has.
 import { AK } from "./protocol.mjs";
 import { GAMES, RULES_NOTE, gameById } from "./games.mjs";
-import { esc, addStyle } from "./ui208.mjs";
-
-addStyle("f8-presets", `
-  #gamepresets { margin-top:18px; }
-  #gamepresets .f8-game { display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; }
-  #gamepresets .f8-game > b { font-size:14px; }
-  #gamepresets .f8-picks { display:flex; gap:6px; flex-wrap:wrap; }
-  #gamepresets .f8-picks button[aria-pressed=true] { background:var(--accent-soft); border-color:var(--accent); color:var(--text); }
-  #gamepresets .f8-gpanel { margin-top:12px; background:var(--s2); border:1px solid var(--line); border-radius:var(--r); padding:14px 16px; }
-  #gamepresets .f8-gpanel p { margin:4px 0 0; }
-  #gamepresets .f8-gpanel .row { margin-top:12px; }
-`);
+import { esc } from "./ui208.mjs";
 
 export function createPresets(ctx) {
   const { $ } = ctx;
@@ -48,22 +40,24 @@ export function createPresets(ctx) {
       <p class="note">${esc(g.what)}</p>
       ${g.rules ? `<p class="note f8-rules">${esc(g.rules)} ${esc(RULES_NOTE)}</p>` : ""}
       ${warn ? `<p class="note" id="gpwarn" style="color:var(--warn)">${esc(warn)}</p>` : ""}
-      <div class="row"><button class="primary" data-gp="${g.id}" ${on ? "" : "disabled"}>Use it</button><span class="note" style="margin:0">Sets every key in profile ${ctx.profile + 1}${ctx.gameKeys && g.id !== "typing" ? " and turns Quick Stop off" : ""}. You can undo it.</span></div></div>`;
+      <div class="row"><button class="primary" data-gp="${g.id}" ${on ? "" : "disabled"}>Use it</button><button class="ghost" data-gpclose>Close</button><span class="note" style="margin:0">Sets every key in profile ${ctx.profile + 1}${ctx.gameKeys && g.id !== "typing" ? " and turns Quick Stop off" : ""}. You can undo it.</span></div></div>`;
   }
 
-  // One row of small buttons; the picked game's panel opens under it
+  // The menu; the picked game's panel opens under the row
   function render() {
     if (!box) return;
     const on = !!ctx.kb, g = gameById(open);
-    const focus = box.contains(document.activeElement) ? document.activeElement.dataset.gpick : null;
-    box.innerHTML = `<div class="f8-game"><b id="gptitle">Or set it up for a game</b><div class="f8-picks" role="group" aria-labelledby="gptitle">${GAMES.map((x) =>
-        `<button class="small" data-gpick="${x.id}" aria-pressed="${x.id === open}" ${on ? "" : "disabled"}>${esc(x.short)}</button>`).join("")}</div></div>
+    const focus = box.contains(document.activeElement);
+    box.innerHTML = `<button type="button" id="gamebtn" class="${g ? "open" : ""}" popovertarget="gamemenu" aria-expanded="false" ${on ? "" : "disabled"}>${g ? esc(g.short) : "For a game"}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="menu" id="gamemenu" popover role="group" aria-label="Set it up for a game">${GAMES.filter((x) => x.exe.length).map((x) =>
+        `<button type="button" data-gpick="${x.id}" aria-pressed="${x.id === open}">${esc(x.name)}</button>`).join("")}</div>
       ${g ? panel(g, on) : ""}
       <div class="f8-undo ${undo ? "" : "hidden"}" id="gpundorow"><button id="gpundo">Undo ${esc(undo?.name || "")}</button><span class="note">Puts back every key and switch it changed.</span></div>`;
     box.querySelectorAll("[data-gpick]").forEach((b) => b.addEventListener("click", () => { open = open === b.dataset.gpick ? "" : b.dataset.gpick; b.focus(); render(); }));
     box.querySelectorAll("[data-gp]").forEach((b) => b.addEventListener("click", () => apply(gameById(b.dataset.gp))));
+    box.querySelector("[data-gpclose]")?.addEventListener("click", () => { open = ""; render(); });
     $("gpundo")?.addEventListener("click", doUndo);
-    if (focus) box.querySelector(`[data-gpick="${focus}"]`)?.focus();
+    if (focus) (box.querySelector("[data-gp], #gpundo") || $("gamebtn")).focus();
   }
 
   async function apply(g) {
@@ -85,7 +79,7 @@ export function createPresets(ctx) {
         if (g.id !== "typing" && undo.qs?.mask) { await kb.setQuickStop(p, 0, undo.qs.ms || 40); done.push("Quick Stop off"); }
       }
       if (ctx.v208 && s.guard !== null) { await kb.setNeighbourGuard(p, s.guard); done.push(`neighbour guard ${s.guard ? "on" : "off"}`); }
-      used = g.id;
+      used = g.id; open = "";
       await ctx.loadProfile();
       render();
       ctx.status(`${g.name} setup on profile ${p + 1}: ${done.join(", ")}.${warning(g) ? " " + warning(g) : ""}`, "ok");

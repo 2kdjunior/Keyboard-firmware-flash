@@ -24,16 +24,16 @@ async function open(context, query = "") {
   return page;
 }
 // Pages with parts (the bar at the top of the page): open the page, then the part
-const GROUP = { extras: "socd", bygame: "socd", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const GROUP = { extras: "socd", bygame: "socd", lowest: "print", practice: "print", home: "board", check: "live", fired: "live" };
 const tab = async (page, t) => {
   await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
   if (GROUP[t]) await page.click(`.subtabs button[data-tab="${t}"]`);
 };
 // "Everything that is on" is a closed fold on Home: read it open or closed
 const onNow = (page) => page.$eval("#onnow", (e) => e.textContent.replace(/\s+/g, " "));
-// A game's setup: its small button, then its panel
+// A game's setup: the "For a game" menu, the game, then its panel
 const game = async (page, id) => {
-  if ((await page.getAttribute(`[data-gpick="${id}"]`, "aria-pressed")) !== "true") await page.click(`[data-gpick="${id}"]`);
+  if ((await page.getAttribute(`[data-gpick="${id}"]`, "aria-pressed")) !== "true") { await page.click("#gamebtn"); await page.click(`[data-gpick="${id}"]`); }
   await page.waitForSelector(`#gppanel[data-game="${id}"]`);
 };
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
@@ -92,10 +92,10 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok((await row("Space"))[5] === "1.82 mm", "Undo puts it back");
 
   // Per-game setups
-  await tab(page, "home");
-  ok(!(await page.$("#gppanel")) && !(await page.$("[data-gp]")), "one row of games, nothing picked at first");
+  await tab(page, "keys");
+  ok(!(await page.$("#gppanel")) && !(await page.$("[data-gp]")), "one menu of games, nothing picked at first");
   let all = (await page.evaluate(() => document.body.innerText)).toLowerCase();
-  const names = { cs2: "Counter-Strike 2", valorant: "Valorant", fortnite: "Fortnite", apex: "Apex Legends", ow2: "Overwatch 2", typing: "Typing" };
+  const names = { cs2: "Counter-Strike 2", valorant: "Valorant", fortnite: "Fortnite", apex: "Apex Legends", ow2: "Overwatch 2" };
   const seen = [], dated = [];
   for (const id of Object.keys(names)) {
     await game(page, id);
@@ -104,10 +104,13 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
     if (/Rules change; check your event's rulebook\. Last checked 16 Dec 2026\./.test(gp)) dated.push(id);
     all += gp.toLowerCase();
   }
-  ok(seen.length === 6, "six setups, one panel at a time: CS2, Valorant, Fortnite, Apex, Overwatch 2, Typing (" + seen.join() + ")");
+  ok(seen.length === 5, "five games, one panel at a time: CS2, Valorant, Fortnite, Apex, Overwatch 2 (" + seen.join() + ")");
+  ok(!(await page.$('[data-gpick="typing"]')) && await page.isVisible("#presettype"), "Typing is there once, as a Quick setup");
   ok(dated.join() === "cs2,valorant,fortnite,apex,ow2", "dated rules note with every game");
-  await page.click('[data-gpick="typing"]');
+  await page.click("#gamebtn"); await page.click('[data-gpick="ow2"]');
   ok(!(await page.$("#gppanel")), "picking it again closes the panel");
+  await game(page, "apex"); await page.click("[data-gpclose]");
+  ok(!(await page.$("#gppanel")), "Close closes it too");
   await game(page, "valorant");
   ok(!/\blegal\b|undetectable/.test(all), "never says legal or undetectable");
   await page.click('[data-gp="valorant"]');
@@ -122,13 +125,14 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(/Valve kicks players for snap-tap-style input/.test(await text(page, "#gppanel")) && !(await page.$("#gpwarn")), "CS2: the ban is said; no warning on a profile without SOCD");
   await page.click('[data-gp="cs2"]');
   await statusIs(page, /Counter-Strike 2 setup on profile 1: Rapid Trigger 0\.15 mm/);
-  await game(page, "typing");
-  await page.click('[data-gp="typing"]');
-  await statusIs(page, /Typing setup on profile 1: Rapid Trigger off, slow presses fire at 1\.50 mm, Lowest point mode off/);
+  ok(!(await page.$("#gppanel")) && await page.isVisible("#gpundo"), "applied: the panel closes, Undo stays");
+  await page.click("#presettype");
+  await statusIs(page, /Typing setup in profile 1: every key presses at 1\.50 mm, Rapid Trigger and Intent Trigger off/);
+  ok(/Lowest point mode\s*off/.test(await onNow(page)), "Typing: Lowest point mode off");
   onnow = await onNow(page);
   ok(/Rapid Trigger\s*0 of 68/.test(onnow), "Typing: Rapid Trigger off");
-  await page.click("#gpundo");
-  await statusIs(page, /Typing setup undone/);
+  await page.click("#presetundo");
+  await statusIs(page, /Typing undone/);
   ok(/Lowest point mode\s*on/.test(await onNow(page)), "Undo Typing: back to the CS2 setup");
 
   // SOCD and Multi-tap in the profile: CS2's setup leaves them and warns, Valorant's rules allow SOCD
@@ -136,7 +140,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   for (const name of ["A", "D"]) await page.evaluate((n) => [...document.querySelectorAll("#kb .k")].find((d) => d.querySelector(".lab").textContent === n).click(), name);
   await page.click("#socdsave");
   await page.waitForFunction(() => /A \+ D/.test(document.querySelector("#socdlist").textContent));
-  await tab(page, "home");
+  await tab(page, "keys");
   await game(page, "valorant");
   ok(!(await page.$("#gpwarn")), "Valorant with SOCD on A/D: no warning");
   await game(page, "cs2");
@@ -301,7 +305,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(!(await o.$("[data-tgstrict]")) && /Make this key stricter needs Soul firmware 2\.08/.test(await text(o, "#travelbox")) && (await o.$$("#travelbox canvas")).length === 4, "travel graph works, Make this key stricter needs 2.08");
   await tab(o, "bygame");
   ok(/Switch by game needs Soul firmware 2\.08/.test(await text(o, "#watchbox")) && await o.isDisabled("#wgon"), "switch by game: needs firmware 2.08");
-  await tab(o, "home");
+  await tab(o, "keys");
   await game(o, "cs2");
   await o.click('[data-gp="cs2"]');
   await statusIs(o, /Counter-Strike 2 setup on profile 1: .*Lowest point mode on/);

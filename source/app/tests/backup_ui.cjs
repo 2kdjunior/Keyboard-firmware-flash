@@ -79,13 +79,13 @@ const PORT = process.env.PORT || 8768;
   await statusIs(/D: full press/);
   await tab("keymap");
   await page.click("#jobnew");
-  await statusIs(/D has a full press key\. A key can't have both: remove it on Games, Extra keys first/);
+  await statusIs(/D has a full press key\. A key can't have both: remove it on Game keys, Quick Stop and more first/);
   ok(!(await page.$("#jobtap")), "a key with a full press: refused, no form");
   await none();
   await tab("socd", "extras");
   await key(CAPS).click();
   await page.click("#fpadd");
-  await statusIs(/Caps already has two jobs \(Keymap, Two jobs on one key\)/);
+  await statusIs(/Caps already has two jobs \(Keys, Two jobs on one key\)/);
   ok(true, "full press on a tap-hold key: refused, names where it is set");
   await none();
   // Change opens the form with the saved values
@@ -143,7 +143,7 @@ const PORT = process.env.PORT || 8768;
   await page.waitForFunction(() => (document.querySelector("#joblist")?.innerText || "").includes("Caps"));
   await page.click('#joblist [data-jobdel]');   // Caps first in the list
   await statusIs(/Caps is a normal key again/);
-  await tab("keymap", "light");
+  await tab("light");
   await page.selectOption("#eff", { value: "0" });
   await page.click("#rgbsave");
   await tab("board");

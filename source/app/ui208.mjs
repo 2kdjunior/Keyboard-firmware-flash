@@ -3,6 +3,8 @@
 // adds its own few CSS rules, built on the page's colour variables, so the
 // main stylesheet stays as it is.
 
+import { placeKeys } from "./ui/layout.mjs";
+
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 export function addStyle(id, css) {
@@ -14,7 +16,7 @@ export function addStyle(id, css) {
 }
 
 // The line shown where a feature needs the 2.08 firmware
-export const needs208 = (what) => `<p class="note f8-old">${what} needs Soul firmware 2.08. Install it from the Home page; your settings stay.</p>`;
+export const needs208 = (what) => `<p class="note f8-old">${what} needs Soul firmware 2.08. Install it under Settings, Firmware; your settings stay.</p>`;
 
 addStyle("f8-base", `
   .f8-old { color:var(--warn, #f1c466) !important; }
@@ -40,19 +42,10 @@ addStyle("f8-base", `
 // A small picture of the keyboard (layout from board.js); cell(k) gives
 // { cls, html, title } for each key
 export function miniBoard(layout, cell, unit = 36) {
-  let y = 0, maxX = 0, html = "";
-  for (const row of layout) {
-    let x = 0;
-    for (const k of row) {
-      x += k.x || 0;
-      const w = k.w || 1, c = cell(k.key) || {};
-      html += `<div class="mk ${c.cls || ""}" data-mk="${k.key}" title="${esc(c.title || "")}" style="left:${x * unit}px;top:${y * unit}px;width:${w * unit - 3}px;height:${unit - 3}px">${c.html || ""}</div>`;
-      x += w;
-      maxX = Math.max(maxX, x);
-    }
-    y++;
-  }
-  return `<div class="f8-mini" style="width:${maxX * unit}px;height:${y * unit}px">${html}</div>`;
+  const b = placeKeys(layout);
+  const html = b.keys.map((k) => { const c = cell(k.key) || {};
+    return `<div class="mk ${c.cls || ""}" data-mk="${k.key}" title="${esc(c.title || "")}" style="left:${k.x * unit}px;top:${k.y * unit}px;width:${k.w * unit - 3}px;height:${k.h * unit - 3}px">${c.html || ""}</div>`; }).join("");
+  return `<div class="f8-mini" style="width:${b.width * unit}px;height:${b.height * unit}px">${html}</div>`;
 }
 
 // Scale a mini board down to fit its box

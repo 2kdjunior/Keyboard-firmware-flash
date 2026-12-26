@@ -94,7 +94,7 @@ const only = async (page, k) => { await page.click('[data-sel="none"]'); await p
     { DEEPER, RT_MORE });
   ok(pressed.every(Boolean), "the pretend keyboard took 3 x Fire later and 1 x RT more");
   ok(+(await page.inputValue("#ap")) === before, "Performance does not change while it is open");
-  await tab(page, "home");
+  await tab(page, "board");
   await tab(page, "keys");
   await page.waitForFunction((v) => +document.querySelector("#ap").value === v, before + 18, { timeout: 10000 }).catch(() => {});
   const after = +(await page.inputValue("#ap"));

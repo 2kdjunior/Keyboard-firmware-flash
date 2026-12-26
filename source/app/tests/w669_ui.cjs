@@ -11,7 +11,7 @@
 // usage: PORT=8743 node w669_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
 const SOUL = "firmware/soul-at32/Soul-AT32-W669-v1.14.0.bin";
 
 const mock = () => {

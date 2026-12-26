@@ -177,7 +177,7 @@ export function createCalib(ctx) {
     const c = summary(), ks = result.keys, br = bottomRow();
     const noisy = ks.filter((r) => r.grade === "noisy"), some = ks.filter((r) => r.grade === "some");
     const tips = [];
-    if (noisy.length) tips.push(`<li><b>Noisy: ${names(noisy.map((r) => r.k))}</b>. Their sensors wobble, so they start stricter (safe from ${mmText(Math.min(...noisy.map((r) => r.units)))} mm or more).${noisy.some((r) => br.has(r.k)) ? " On the bottom row this usually comes from a moving lighting effect: a still effect (Keymap & lights, Lighting) often makes them quiet." : ""}</li>`);
+    if (noisy.length) tips.push(`<li><b>Noisy: ${names(noisy.map((r) => r.k))}</b>. Their sensors wobble, so they start stricter (safe from ${mmText(Math.min(...noisy.map((r) => r.units)))} mm or more).${noisy.some((r) => br.has(r.k)) ? " On the bottom row this usually comes from a moving lighting effect: a still effect (on the Lights page) often makes them quiet." : ""}</li>`);
     if (some.length) tips.push(`<li><b>A little noisy: ${names(some.map((r) => r.k))}</b>. Fine for gaming, just not at the very top.</li>`);
     if (c.missed.length) tips.push(`<li><b>Not pressed all the way: ${names(c.missed.map((r) => r.k))}</b>. Their bottom may be off: run the check again and push ${c.missed.length > 1 ? "them" : "it"} to the floor.</li>`);
     if (c.odd.length) tips.push(`<li><b>Reads differently from the others: ${names(c.odd.map((r) => r.k))}</b> (${c.odd.map((r) => Math.round(r.ratio * 100) + "%").join(", ")} of the usual range). Check the switch sits all the way in, then Recalibrate and check again.</li>`);

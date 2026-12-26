@@ -69,7 +69,7 @@ const mock = ({ opts, imgB64, desktop }) => {
     await p.addInitScript(mock, { opts, imgB64: image ? image.toString("base64") : null, desktop });
     // No image: act as if the program had no Soul build bundled (the real one now is)
     if (!image) await p.route("**/firmware/wooting/**", (r) => r.fulfill({ status: 404, body: "" }));
-    await p.goto(`http://127.0.0.1:${PORT}/`);
+    await p.goto(`http://127.0.0.1:${PORT}/?boxes`);
     return p;
   };
   const text = async (p, sel) => (await p.textContent(sel)).replace(/\s+/g, " ");

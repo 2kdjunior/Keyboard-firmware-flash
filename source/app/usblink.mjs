@@ -42,7 +42,7 @@ export function createUsbLink(ctx) {
     if (!box) return;
     if (!ctx.kb) { box.innerHTML = ""; return; }
     const head = `<h4><span>Keyboard speed</span>${supported ? `<button class="small" id="usbgo" ${busy ? "disabled" : ""}>${busy ? "Measuring…" : measured ? "Measure again" : "Measure"}</button>` : ""}</h4>`;
-    if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it from the Home page; your settings stay.</p>`; return; }
+    if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it under Settings, Firmware; your settings stay.</p>`; return; }
     let body = "";
     if (stats) {
       const v = usbVerdict(stats), hz = pollHz(stats), f = speedFacts(stats, ctx.N);
@@ -67,7 +67,7 @@ export function createUsbLink(ctx) {
       } else if (stats.oldAt32) {
         // Older Soul AT32: the wait was timed a whole key scan late, so it
         // and the missed polls are left out (they looked bad on every port)
-        body += `<p class="usb-v old">The PC asks every ${every(hz)}. Update Soul on the Home page to check the wait.</p>
+        body += `<p class="usb-v old">The PC asks every ${every(hz)}. Update Soul under Settings, Firmware to check the wait.</p>
         <details class="tuck" id="usbnums" ${numsOpen ? "open" : ""}><summary>Why there is no verdict</summary>
           <p class="note">This keyboard's Soul timed each report's wait one key scan late, so every port looked slow. The update times it when the PC takes the report.</p>
         </details>`;
