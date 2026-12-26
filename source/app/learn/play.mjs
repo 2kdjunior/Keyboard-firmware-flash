@@ -10,6 +10,7 @@
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
 import { build, dataPart, lenOf, posOf } from "./frames.mjs";
+import { checkTurns, forLonger, noteTurns } from "./grow.mjs";
 import { evalSum, getN, putN } from "./sums.mjs";
 import { LearnError, chKey, hx, same, unhx } from "./trace.mjs";
 
@@ -53,7 +54,17 @@ export function countOf(name, size, t) {
 //--------------------------------------------------------------------+
 // Template + image -> steps
 //--------------------------------------------------------------------+
-export function makePlan(t, img, { grow = false } = {}) {
+// grow: the file may be longer than the recorded one (grow.mjs says when)
+export function makePlan(t, img, { grow = false, turns = null } = {}) {
+  if (grow && !turns && img.length > t.image.size) {
+    t = forLonger(t);
+    // what the counters did in the recording, then what they would do now
+    const had = new Map(), now = new Map();
+    makePlan(t, img.subarray(0, t.image.size), { turns: had });
+    const ops = makePlan(t, img, { grow, turns: now });
+    checkTurns(had, now);
+    return ops;
+  }
   const ops = [], memo = new Map(), prevOf = new Map();
   const size = img.length;
   const value = (x) => { const k = `${x.fn}|${x.neg || 0}|${x.k || 0}|${x.init || 0}|${x.x || 0}|${x.scope}`; if (!memo.has(k)) memo.set(k, evalSum(x, wholePart(x.scope, img))); return memo.get(k); };
@@ -73,6 +84,7 @@ export function makePlan(t, img, { grow = false } = {}) {
       b.set(got, posOf(tp, p.at, n));
     }
     if (grow) for (const p of tp.nums || []) {
+      if (p.may) continue;                                                    // (an answer: misfit() takes either)
       if (!p.sure) { if (p.alts.some((a) => countOf(a.num, size, t) !== p.v)) throw new LearnError("A number in one of the messages may be the size of the file; the recording does not settle it, so only files up to the recorded size can go.", "ambiguous"); continue; }
       let got = null;
       for (const a of p.alts) { const v = countOf(a.num, size, t); if (got != null && got !== v) throw new LearnError("The recording does not settle how the size is told to the keyboard.", "ambiguous"); got = v; }
@@ -80,6 +92,7 @@ export function makePlan(t, img, { grow = false } = {}) {
     }
   };
   const message = (tp, c, hist, key) => {
+    if (turns) noteTurns(turns, tp, c);
     const dyn = tp.echo?.length;
     const make = (h) => {
       let b = build({ ...tp, sums: [], _base: undefined }, c, img, { hist: h, prev: prevOf.get(key), param: value });
@@ -109,7 +122,7 @@ export function makePlan(t, img, { grow = false } = {}) {
         add(s, { f, n: s.n != null ? s.n : NaN, seq: near.seq, k: s.after != null ? near.turns[r] || 0 : -1, j: s.j || 0, from: near.from, to: near.to, N: near.N, S: near.S }, "between", `o${si}`);
         continue;
       }
-      if (grow && sec.s.pay && !(sec.s.pay.f === 0 || sec.s.pay.f + sec.s.pay.n < t.image.size)) throw new LearnError("The last piece of the file goes in a message of its own kind, so only files up to the recorded size can go.", "size");
+      if (grow && size > t.image.size && sec.s.pay && !(sec.s.pay.f === 0 || sec.s.pay.f + sec.s.pay.n < t.image.size)) throw new LearnError("The last piece of the file goes in a message of its own kind, so only files up to the recorded size can go.", "size");
       const p = sec.s.pay || { f: 0, n: 0 };
       add(sec.s, { f: p.f, n: p.n, seq: 0, k: 0, j: 0, from: 0, to: size, N: 1, S: p.n || 1 }, sec.s.what || "message", `o${si}`);
     } else if (sec.kind === "loop") {
@@ -124,7 +137,7 @@ export function makePlan(t, img, { grow = false } = {}) {
   }
   function ahead(si) {
     const sec = t.sections.slice(si).find((x) => x.kind === "pass");
-    const to = sec.toEnd ? size : sec.to;
+    const to = sec.to === t.image.size ? size : sec.to;
     return { f: sec.from, seq: 0, from: sec.from, to, N: pieces(sec, to).length, S: sec.S };
   }
   function pieces(sec, to) {
@@ -137,9 +150,7 @@ export function makePlan(t, img, { grow = false } = {}) {
     return list;
   }
   function pass(sec, si) {
-    const to = sec.toEnd ? size : sec.to;
-    if (grow && !sec.toEnd) throw new LearnError("The file does not go over in one row, so only files up to the recorded size can go.", "size");
-    if (grow && sec.fixed) throw new LearnError("The pieces of the file follow no pattern that shows how a longer one would go.", "size");
+    const to = sec.to === t.image.size ? size : sec.to;
     const list = pieces(sec, to);
     const N = list.length;
     const turns = new Map();
@@ -198,6 +209,8 @@ export function misfit(op, a, sent, hist, { otherUnit = false } = {}) {
   op.fill(tp, want, n);
   for (const e of A.echo || []) for (let i = 0; i < e.n; i++) want[posOf(tp, e.at + i, n)] = sent?.[posOfSent(e, i)] ?? 0;
   for (const r of A.said || []) putN(want, r.at, r.w, r.be, evalSum(r, (sent || EMPTY).subarray(r.from)));
+  // a number in an answer that may be the size: the recorded one, or the new one
+  for (const p of tp.nums || []) if (p.may && op.img.length !== op.t.image.size) { const at = posOf(tp, p.at, n), v = getN(a, at, p.w, p.be); if (p.alts.some((q) => countOf(q.num, op.img.length, op.t) === v)) putN(want, at, p.w, p.be, v); }
   for (const p of tp.whole || []) if (p.or) { const c = unhx(p.or), at = posOf(tp, p.at, n); if (same(c, a.subarray(at, at + p.w))) want.set(c, at); }
   if (tp.sums?.length) want = resum(tp, op.c, want);
   const free = A._free || Object.defineProperty(A, "_free", { value: new Set(expand(A.free)), enumerable: false })._free;
