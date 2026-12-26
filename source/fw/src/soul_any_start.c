@@ -44,13 +44,18 @@ static bool any_bkp_ok, any_ram_ready, any_done;
 static soul_rescue_t any_r;
 static uint32_t any_usb;
 
+#if !defined(ANY_KEEP_FN) // (a chip with 16-bit registers has its own two)
+#define any_hw_keep_get(i) (*any_hw_keep(i))
+#define any_hw_keep_set(i, v) (*any_hw_keep(i) = (v))
+#endif
+
 static uint32_t any_keep_read(uint32_t i) {
-  return any_bkp_ok ? *any_hw_keep(i) : _any_keep[i];
+  return any_bkp_ok ? any_hw_keep_get(i) : _any_keep[i];
 }
 
 static void any_keep_write(uint32_t i, uint32_t v) {
   if (any_bkp_ok)
-    *any_hw_keep(i) = v;
+    any_hw_keep_set(i, v);
   else
     _any_keep[i] = v;
 }
@@ -58,13 +63,10 @@ static void any_keep_write(uint32_t i, uint32_t v) {
 static void any_keep_open(void) {
   any_hw_backup_open();
   any_bkp_ok = false;
-  volatile uint32_t *w = any_hw_keep(4);
-  if (!w)
-    return;
-  const uint32_t was = *w, test = was ^ 0xA5A5A5A5u;
-  *w = test;
-  any_bkp_ok = *w == test;
-  *w = was;
+  const uint32_t was = any_hw_keep_get(4), test = was ^ 0xA5A5A5A5u;
+  any_hw_keep_set(4, test);
+  any_bkp_ok = any_hw_keep_get(4) == test;
+  any_hw_keep_set(4, was);
 }
 
 static void any_load(soul_rescue_t *r) {

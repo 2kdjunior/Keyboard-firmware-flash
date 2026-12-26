@@ -600,6 +600,20 @@ ANY_F4 = Driver(
 )
 
 
+# The movable image for GigaDevice GD32F303 (docs/ANY-CHIP.md): Soul's own
+# drivers (src/hardware/any_gd32f303) on GigaDevice's device header; the
+# settings are pages found at run time, as ANY_F4.
+ANY_GD32F303 = Driver(
+    platformio=PlatformIO(board="none", ldscript="soul-any-cm.ld", framework="none", platform="none"),
+    tinyusb=TinyUSB(mcu="stm32f1", portable=[], fsdev_port_header="fsdev_any_gd32f303.h"),
+    metadata=Metadata(
+        bootloader=Bootloader(address=0x1FFFF000, magic=0xDEADBEEF),
+        flash=Flash(sector_sizes=UniformSectors(size=2048, num_sectors=8), empty_value=0xFFFFFFFF),
+        adc=GD32F30X.metadata.adc,
+    ),
+)
+
+
 # Nations N32G43x (N32G432 / N32G435: Cortex-M4F at up to 108 MHz, 128 KB
 # flash in 2 KB pages, 32 KB SRAM, a full-speed USB device), as on the MCHOSE
 # Ace 60 (backaround/ace60-re, MIT; docs/MCHOSE.md). Soul N32G runs at

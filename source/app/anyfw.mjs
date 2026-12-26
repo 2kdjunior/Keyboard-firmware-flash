@@ -27,12 +27,14 @@ export const CHIPS = {
   at32f405: { name: "Artery AT32F402 / AT32F405", file: "at32f405", starts: "any", rom: 0x1fffa400 },
   stm32f405: { name: "STM32F405 / F407, Geehy APM32F405 / F407", file: "stm32f405", starts: "any", rom: 0x1fff0000 },
   stm32f401: { name: "STM32F401 / F411", file: "stm32f401", starts: "any", rom: 0x1fff0000 },
+  gd32f303: { name: "GigaDevice GD32F303", file: "gd32f303", starts: "any", rom: 0 },
 };
 
 // Chip names other parts of the program use -> the image
 const ALIAS = [
   [/^at32f40[25]/, "at32f405"],
   [/^(stm32f4[01][57]|apm32f4[01][57])/, "stm32f405"],
+  [/^gd32f303/, "gd32f303"],
   [/^(stm32f4(01|11)|apm32f4(01|11))/, "stm32f401"],
 ];
 

@@ -739,6 +739,13 @@ def main() -> None:
                 f"-isystem{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}",
                 f"-I{FW / 'hardware' / driver}"]
         defs = [f"-D{dev}", f"-DF_CPU={f_cpu}L"]
+    elif driver == "any_gd32f303":
+        # The movable GD32F303 image (docs/ANY-CHIP.md): GigaDevice's device
+        # and register headers only (BSD-3), none of their code
+        gd = deps / "gd32firmware" / "GD32F30x"
+        inc += [f"-isystem{gd / 'CMSIS'}", f"-isystem{gd / 'CMSIS' / 'GD' / 'GD32F30x' / 'Include'}",
+                f"-isystem{gd / 'GD32F30x_standard_peripheral' / 'Include'}", f"-isystem{FW / 'hardware' / 'gd32f30x'}"]
+        defs = ["-DGD32F30X_HD", "-DUSE_STDPERIPH_DRIVER", "-DF_CPU=120000000L", "-DSTM32F103xE"]
     elif driver == "n32g43x":
         # Nations N32G43x (docs/MCHOSE.md): Nations' N32G43x SDK device header
         # (BSD-style licence, deps/n32g43x-sdk, register definitions only) as a

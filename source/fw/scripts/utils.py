@@ -79,6 +79,8 @@ def get_driver(keyboard: str):
             return M480
         case "any_f4":
             return ANY_F4
+        case "any_gd32f303":
+            return ANY_GD32F303
         case "n32g43x":
             return N32G43X
         case "n32h48x":

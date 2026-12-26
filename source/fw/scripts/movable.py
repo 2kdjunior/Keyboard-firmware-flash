@@ -86,7 +86,7 @@ def finish(img: bytes, info: dict, pages: int) -> bytes:
 def build(kb: str, any_cfg: dict, link, symbols, out: Path, dest: Path, version: str) -> None:
     """link(app, pages) -> (raw image, elf path); symbols(elf) -> dict"""
     app0, pages0 = (int(any_cfg[k], 16) for k in ("link_app", "link_pages"))
-    has_pages = any_cfg.get("layout") == "pages"
+    has_pages = any_cfg.get("layout") == "pages" and not any_cfg.get("run_time_pages")
     d_app, d_pages = int(any_cfg.get("app_step", "0x1200"), 16), 0x1000 * 3
     raw, elf = link(app0, pages0)
     syms = symbols(elf)

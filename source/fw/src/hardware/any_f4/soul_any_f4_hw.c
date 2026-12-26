@@ -66,64 +66,8 @@ bool sa_hw_pin_read(uint8_t pin) {
   return g && ((g->IDR >> (pin % 16)) & 1u);
 }
 
-static void f4_spin(uint32_t us) {
-  const uint32_t start = DWT->CYCCNT;
-  while (DWT->CYCCNT - start < us * (F_CPU / 1000000))
-    ;
-}
-
-void sa_hw_delay_us(uint32_t us) { f4_spin(us); }
-
-bool sa_hw_drive_test(uint8_t pin, bool level) {
-  if (!f4_port(pin))
-    return false;
-  // Interrupts off so the drive lasts about a microsecond, never longer
-  const uint32_t primask = __get_PRIMASK();
-  __disable_irq();
-  sa_hw_pin_mode(pin, level ? SA_MODE_HIGH : SA_MODE_LOW);
-  f4_spin(1);
-  const bool got = sa_hw_pin_read(pin);
-  sa_hw_pin_mode(pin, SA_MODE_FLOAT);
-  __set_PRIMASK(primask);
-  return got == level;
-}
-
-// Same contract as the AT32 version (src/hardware/at32f405xx/soul_at32_hw.c)
-uint8_t sa_hw_drive_sample(const uint8_t *pins, uint8_t npins, uint8_t levels,
-                           uint32_t settle_us, const uint8_t *ch, uint8_t nch,
-                           uint8_t samples, uint16_t *avg) {
-  if (npins == 0 || npins > 4 || settle_us > 100 || samples == 0)
-    return 0;
-  for (uint8_t i = 0; i < npins; i++)
-    if (!f4_port(pins[i]))
-      return 0;
-  const uint8_t all = (uint8_t)((1u << npins) - 1);
-  const uint32_t primask = __get_PRIMASK();
-  __disable_irq();
-  for (uint8_t i = 0; i < npins; i++)
-    sa_hw_pin_mode(pins[i], (levels >> i) & 1 ? SA_MODE_HIGH : SA_MODE_LOW);
-  f4_spin(1);
-  uint8_t ok = 0;
-  for (uint8_t i = 0; i < npins; i++)
-    if (sa_hw_pin_read(pins[i]) == (bool)((levels >> i) & 1))
-      ok |= (uint8_t)(1u << i);
-  if (ok == all) {
-    f4_spin(settle_us);
-    for (uint8_t c = 0; c < nch; c++) {
-      uint32_t sum = 0;
-      for (uint8_t s = 0; s < samples; s++)
-        sum += sa_hw_adc(ch[c]);
-      avg[c] = (uint16_t)(sum / samples);
-    }
-    for (uint8_t i = 0; i < npins; i++)
-      if (sa_hw_pin_read(pins[i]) != (bool)((levels >> i) & 1))
-        ok &= (uint8_t)~(1u << i);
-  }
-  for (uint8_t i = 0; i < npins; i++)
-    sa_hw_pin_mode(pins[i], SA_MODE_FLOAT);
-  __set_PRIMASK(primask);
-  return ok;
-}
+#define any_pin_ok(pin) (f4_port(pin) != 0)
+#include "soul_any_sa.h"
 
 // ADC1 at 84 / 4 = 21 MHz, 12 bits, 28 cycles of sampling: 1.9 us a reading
 static bool f4_adc_on;
@@ -138,7 +82,7 @@ uint16_t sa_hw_adc(uint8_t channel) {
     ADC1->SMPR2 = 0x12492492u;               // 0..9
     ADC1->SQR1 = 0;
     ADC1->CR2 = ADC_CR2_ADON;
-    f4_spin(5);
+    any_spin(5);
     f4_adc_on = true;
   }
   if (channel >= 16)
@@ -233,35 +177,3 @@ bool sa_hw_wire_write(const void *data, uint32_t len) { return f4_save(1, data, 
 bool sa_hw_wire_erase(void) { return f4_save(1, f4_blank, 4); }
 
 bool sa_hw_lext(void) { return (RCC->BDCR & RCC_BDCR_LSEON) != 0; }
-
-// As the AT32 version: keep USB (the finder's status command) and the
-// watchdog going
-void sa_hw_finder_poll(void) {
-  static uint32_t last;
-  any_hw_feed();
-  const uint32_t now = DWT->CYCCNT;
-  if (now - last < F_CPU / 1000)
-    return;
-  last = now;
-  board_task();
-  tud_task();
-  command_task();
-}
-
-// As the AT32 version: defaults from the block just written
-void sa_hw_after_commit(const sa_block_t *b) {
-  eeconfig_reset();
-  uint16_t travel = b->travel;
-  if (travel < 120)
-    travel = 120;
-  if (travel > 3000)
-    travel = 3000;
-  const eeconfig_calibration_t cal = {
-      .initial_rest_value = 4095,
-      .initial_bottom_out_threshold = travel,
-  };
-  EECONFIG_WRITE(calibration, &cal);
-#if defined(SOUL_SETTINGS_OFFSET)
-  soul_reset();
-#endif
-}

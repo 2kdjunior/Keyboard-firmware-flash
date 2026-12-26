@@ -53,7 +53,7 @@ typedef struct {
   uint32_t pages_end; // and end
   uint32_t hse_hz;    // the board's crystal when the PC knows it, 0: measure
   uint32_t usb_port;  // SA_USB_FS / SA_USB_HS when the PC knows it, 0: try both
-  uint32_t reserved;
+  uint32_t reserved;  // GD32F303: the USB pull-up pin when known (its board.c)
   // done in this order, then a reset
   soul_any_way_t way[SOUL_ANY_WAYS];
 } soul_any_cfg_t;
@@ -100,7 +100,7 @@ void any_hw_feed(void);                      // the watchdog, from the first ins
 void any_hw_quiesce(void);                   // peripherals and clocks as after a reset
 void any_hw_reset_cause(bool *power_on, bool *wdt); // and clear the flags
 void any_hw_wdt_start(void);                 // about 8 s
-volatile uint32_t *any_hw_keep(uint32_t i);  // backup register i (0..4), 0: none
+volatile uint32_t *any_hw_keep(uint32_t i);  // backup register i (0..4)
 void any_hw_erase_pages(void);               // Soul's own pages
 // ... and calls:
 void any_rescue_start(void); // from board_init: may leave for the updater
