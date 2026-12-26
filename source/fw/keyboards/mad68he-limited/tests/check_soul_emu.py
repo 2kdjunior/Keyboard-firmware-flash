@@ -159,6 +159,16 @@ b.calls[S["layout_unregister"]] = lambda bd: events.append((now[0], "-", bd.reg(
 T_US = [10_000_000]
 # The spike gate's last two raw readings (2.08), when the build has it
 GATE = [S[n] for n in ("raw_prev", "raw_prev2") if n in S]
+MF2 = S.get("mf2_key")                      # (3.0) key filter 2: mf2_key_t, 8 bytes a key
+
+
+def filter_settled(k, adc):
+    """The key filter as if it had read this value for a while (mf2_seed)"""
+    b.uc.mem_write(S["key_matrix"] + k * KS, struct.pack("<H", adc))
+    for gate in GATE:                       # (2.08) and the spike gate on the same line
+        b.uc.mem_write(gate + 2 * k, struct.pack("<H", adc))
+    if MF2:
+        b.uc.mem_write(MF2 + 8 * k, struct.pack("<IH", adc << 20 | adc << 4, 0))
 
 
 def step(travel: dict, dt_us=250):
@@ -168,9 +178,7 @@ def step(travel: dict, dt_us=250):
     for k in range(N_KEYS):
         adc = REST + int(800 * travel.get(k, 0.0))
         b.uc.mem_write(S["adc_values"] + 2 * k, struct.pack("<H", 4095 - adc))
-        b.uc.mem_write(S["key_matrix"] + k * KS, struct.pack("<H", adc))  # EMA settled
-        for gate in GATE:                   # (2.08) and the spike gate on the same line
-            b.uc.mem_write(gate + 2 * k, struct.pack("<H", adc))
+        filter_settled(k, adc)
     b.shadow[0xE0001004] = (T_US[0] * (F_CPU // 1_000_000)) & 0xFFFFFFFF
     b.w32(S["uwTick"], T_US[0] // 1000)
     b.run(S["matrix_scan"], count=2_000_000, reset_sp=False)

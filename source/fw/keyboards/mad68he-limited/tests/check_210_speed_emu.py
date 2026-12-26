@@ -64,9 +64,7 @@ def scan_and_layout(travel, dt_us=250):
     for k in range(N_KEYS):
         adc = REST + int(800 * travel.get(k, 0.0))
         b.uc.mem_write(S["adc_values"] + 2 * k, struct.pack("<H", 4095 - adc))
-        b.uc.mem_write(S["key_matrix"] + k * KS, struct.pack("<H", adc))
-        for gate in GATE:
-            b.uc.mem_write(gate + 2 * k, struct.pack("<H", adc))
+        filter_settled(k, adc)
     b.shadow[0xE0001004] = (T_US[0] * (F_CPU // 1_000_000)) & 0xFFFFFFFF
     b.w32(S["uwTick"], T_US[0] // 1000)
     a = icount()
@@ -234,9 +232,7 @@ def scan(travel, t):
     for k in range(N_KEYS):
         adc = REST + int(800 * travel.get(k, 0.0))
         b.uc.mem_write(S["adc_values"] + 2 * k, struct.pack("<H", 4095 - adc))
-        b.uc.mem_write(S["key_matrix"] + k * KS, struct.pack("<H", adc))
-        for gate in GATE:
-            b.uc.mem_write(gate + 2 * k, struct.pack("<H", adc))
+        filter_settled(k, adc)
     b.run(S["matrix_scan"], count=2_000_000, reset_sp=False)
     b.run(S["layout_task"], count=600_000, reset_sp=False)
 

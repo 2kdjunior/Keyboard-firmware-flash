@@ -157,11 +157,15 @@ def play(keys: dict[int, list[tuple[int, int]]], ms: int, fn=True, depth=None, o
     for t in range(ms):
         now[0] = t
         b.w32(S["uwTick"], T0 + t)
+        bits = 0
         for k in range(61):
             down = any(a <= t < z for a, z in keys.get(k, []))
             b.uc.mem_write(S["key_matrix"] + k * 10 + 9, bytes([down]))
+            bits |= down << k
             d = (depth or {}).get(k, lambda _t: 200)(t) if down else 0
             b.uc.mem_write(S["key_matrix"] + k * 10 + 6, bytes([d]))
+        if "matrix_pressed" in S:                                    # 3.0: and a bit per pressed key
+            b.uc.mem_write(S["matrix_pressed"], bits.to_bytes(8, "little"))
         b.run(S["layout_task"], count=400_000, reset_sp=False)
         if probe:
             probe(t)
