@@ -124,6 +124,31 @@ export function* imageRules() {
   }
 }
 
+// All of them of one width over the same bytes: [[rule, value]]. A CRC's start
+// value only adds something that depends on the length, so each CRC runs once.
+const ZEROS = new Map();
+export function allSums(bytes, w) {
+  const out = [], base = new Map();
+  for (const r of imageRules()) {
+    const f = fnOf(r.fn);
+    if (f.w !== w || (f.words && bytes.length & 3)) continue;
+    if (!base.has(r.fn)) base.set(r.fn, f.kind === "crc" ? f.f(bytes, 0) : f.f(bytes));
+    const v = base.get(r.fn), all = 2 ** (8 * w);
+    if (f.kind === "add") out.push([r, mod((r.k || 0) + (r.neg ? -v : v), w)]);
+    else if (f.kind === "xor") out.push([r, ((r.k || 0) ^ v) >>> 0]);
+    else if (f.kind === "crc") {
+      let z = 0;
+      if (r.init) {
+        const k = `${r.fn}|${r.init}|${bytes.length}`;
+        if (!ZEROS.has(k)) { if (ZEROS.size > 2000) ZEROS.clear(); ZEROS.set(k, f.f(new Uint8Array(bytes.length), r.init)); }
+        z = ZEROS.get(k);
+      }
+      out.push([r, ((v ^ z ^ (r.x || 0)) >>> 0) % all]);
+    } else out.push([r, v]);
+  }
+  return out;
+}
+
 const NAMES = { add: "sum", xor: "XOR", or: "OR" };
 export function sumName(r) {
   const f = fnOf(r.fn);

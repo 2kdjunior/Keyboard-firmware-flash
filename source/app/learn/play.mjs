@@ -20,6 +20,7 @@ export class PlayError extends Error { constructor(m, more = {}) { super(m); Obj
 //--------------------------------------------------------------------+
 // scope: "image", "from:<n>" (from the program's start), "pad:<q>:<fill>"
 // (filled up to whole blocks), "less:<n>" (without its last n bytes),
+// "upto:<n>" (its first n bytes),
 // "lastpage:<q>" (its last page), "lastpagepad:<q>:<fill>"
 export function wholePart(scope, img) {
   const [k, a, b] = scope.split(":");
@@ -28,6 +29,7 @@ export function wholePart(scope, img) {
   switch (k) {
     case "image": return img;
     case "from": return img.subarray(q);
+    case "upto": return img.subarray(0, q);
     case "less": return img.subarray(0, img.length - q);
     case "pad": return pad(img);
     case "lastpage": return img.subarray(Math.floor((img.length - 1) / q) * q);
@@ -55,7 +57,7 @@ export function makePlan(t, img, { grow = false } = {}) {
   const ops = [], memo = new Map(), prevOf = new Map();
   const size = img.length;
   const value = (x) => { const k = `${x.fn}|${x.neg || 0}|${x.k || 0}|${x.init || 0}|${x.x || 0}|${x.scope}`; if (!memo.has(k)) memo.set(k, evalSum(x, wholePart(x.scope, img))); return memo.get(k); };
-  let g = 0;
+  let g = 0, last = null;                      // last: where the latest row of pieces ended
   // check numbers over the whole image, inside a finished message
   const fillWhole = (tp, b, n) => {
     for (const p of tp.whole || []) {
@@ -100,6 +102,13 @@ export function makePlan(t, img, { grow = false } = {}) {
   };
   for (const [si, sec] of t.sections.entries()) {
     if (sec.kind === "once") {
+      // what happens between the pieces also happens after the last one / before the first
+      const near = sec.s.after != null ? last : sec.s.before != null ? ahead(si) : null;
+      if (near) {
+        const s = sec.s, r = s.after ?? s.before, f = near.f + (s.rel || 0);
+        add(s, { f, n: s.n != null ? s.n : NaN, seq: near.seq, k: s.after != null ? near.turns[r] || 0 : -1, j: s.j || 0, from: near.from, to: near.to, N: near.N, S: near.S }, "between", `o${si}`);
+        continue;
+      }
       if (grow && sec.s.pay && !(sec.s.pay.f === 0 || sec.s.pay.f + sec.s.pay.n < t.image.size)) throw new LearnError("The last piece of the file goes in a message of its own kind, so only files up to the recorded size can go.", "size");
       const p = sec.s.pay || { f: 0, n: 0 };
       add(sec.s, { f: p.f, n: p.n, seq: 0, k: 0, j: 0, from: 0, to: size, N: 1, S: p.n || 1 }, sec.s.what || "message", `o${si}`);
@@ -113,35 +122,43 @@ export function makePlan(t, img, { grow = false } = {}) {
       for (let k = 0; k < count; k++) sec.items.forEach((s, j) => add(s, { f: 0, n: 0, seq: k, k, j, from: 0, to: size, N: count, S: 1 }, "preparing", `l${si}.${j}`));
     } else pass(sec, si);
   }
+  function ahead(si) {
+    const sec = t.sections.slice(si).find((x) => x.kind === "pass");
+    const to = sec.toEnd ? size : sec.to;
+    return { f: sec.from, seq: 0, from: sec.from, to, N: pieces(sec, to).length, S: sec.S };
+  }
+  function pieces(sec, to) {
+    const list = [];
+    for (let f = sec.from, i = 0; f < to; i++) {
+      const p = sec.pat[i % sec.pat.length], n = Math.min(p.n, to - f);
+      if (!(sec.skipBlank && isBlank(img, f, n))) list.push({ f, n, s: p.s, j: i % sec.pat.length });
+      f += n;
+    }
+    return list;
+  }
   function pass(sec, si) {
     const to = sec.toEnd ? size : sec.to;
     if (grow && !sec.toEnd) throw new LearnError("The file does not go over in one row, so only files up to the recorded size can go.", "size");
     if (grow && sec.fixed) throw new LearnError("The pieces of the file follow no pattern that shows how a longer one would go.", "size");
-    // the pieces
-    const list = [];
-    for (let f = sec.from, i = 0; f < to; i++) {
-      const p = sec.pat[i % sec.pat.length], n = Math.min(p.n, to - f);
-      const skip = sec.skipBlank && isBlank(img, f, n);
-      if (!skip) list.push({ f, n, s: p.s, j: i % sec.pat.length });
-      f += n;
-    }
+    const list = pieces(sec, to);
     const N = list.length;
     const turns = new Map();
     list.forEach((x, q) => {
       if (q > 0) {
         const rb = x.f - sec.from;
         let rule = null;
-        for (const r of sec.rules) if (rb % r.P === 0 && (!rule || r.P > rule.P)) rule = r;
+        for (const r of sec.rules) if (r.at === rb) { rule = r; break; } else if (r.P && rb % r.P === 0 && (!rule || r.P > rule.P)) rule = r;
         if (rule) {
           const k = turns.get(rule) || 0; turns.set(rule, k + 1);
           rule.items.forEach((s, j) => {
             const f = x.f + (s.rel || 0);
-            add(s, { f, n: s.tp?.S || s.ans?.S ? Math.min(s.n, to - f) : NaN, seq: q, k, j, from: sec.from, to, N, S: sec.S }, "between", `r${si}.${sec.rules.indexOf(rule)}.${j}`);
+            add(s, { f, n: s.n != null ? Math.min(s.n, to - f) : NaN, seq: q, k, j, from: sec.from, to, N, S: sec.S }, "between", `r${si}.${sec.rules.indexOf(rule)}.${j}`);
           });
         }
       }
       add(sec.steps[x.s], { f: x.f, n: x.n, seq: q, k: q, j: x.j, from: sec.from, to, N, S: sec.S }, "data", `p${si}.${x.s}`);
     });
+    last = { f: to, seq: N, from: sec.from, to, N, S: sec.S, turns: sec.rules.map((r) => turns.get(r) || 0) };
   }
   return ops;
 }

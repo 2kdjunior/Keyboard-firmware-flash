@@ -102,7 +102,7 @@ function canonical(tp, b, n) {
 function padRange(tp, n) { return tp.mode === "A" ? [tp.p + n, tp.p + tp.S] : tp.mode === "B" ? [tp.p + n + tp.R, tp.L] : [0, 0]; }
 
 // The bytes a check number covers
-function covered(tp, r, b, n) {
+export function covered(tp, r, b, n) {
   const at = posOf(tp, r.at, n), w = fnOf(r.fn).w;
   const from = r.from, to = r.to === "at" ? at : r.to === "dend" ? tp.p + n : r.to === "dmax" ? Math.min(b.length, tp.p + tp.S) : b.length;
   if (at >= from && at < to) {
@@ -151,7 +151,7 @@ export function build(tp, c, img, more = {}) {
   for (const x of tp.dsums || []) putN(b, posOf(tp, x.at, n), x.w, x.be, evalSum(x, dataPart(x.scope, c, img)));
   for (const x of tp.params || []) putN(b, posOf(tp, x.at, n), x.w, x.be, more.param(x));
   for (const x of tp.echo || []) {
-    const h = more.hist, a = h && h[h.length - x.back];
+    const h = more.hist, a = h && h[x.abs != null ? x.abs : h.length - x.back];
     if (!a || a.length < x.j + x.n) throw new LearnError("the keyboard's earlier answer, which this message has to repeat, is not there", "answer");
     for (let i = 0; i < x.n; i++) b[posOf(tp, x.at + i, n)] = a[x.j + i];
   }
@@ -301,7 +301,7 @@ function fitNumber(v, mats, w) {
 }
 
 const rightK = (r, w) => (r.k == null || STD(w).includes(r.k) ? 8 * w : 0);
-function findSum(frames, tp, H, s, run, distinct) {
+export function findSum(frames, tp, H, s, run, distinct) {
   const len = tp.p + tp.R, m = frames.length;
   const froms = [];
   for (let i = 0; i <= Math.min(tp.p, 24); i++) froms.push(i);

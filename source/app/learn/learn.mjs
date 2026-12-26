@@ -1,0 +1,621 @@
+// One recording in, any image out: works out how a keyboard maker's own
+// updater writes firmware from ONE recording of it, and sends another image
+// the same way. Nothing in app/learn knows any brand.
+//
+//   readTrace(bytes or object)        our trace JSON, or a USBPcap .pcapng
+//   learn(trace, { stock, second })   -> { ok, why, code, template, stock, proof, enter, chip, notes }
+//   canCarry(template, image)         -> { ok, why }
+//   prepare(template, stock, program) the maker's own block + a program + padding
+//   replay(template, image, link)     sends it, checks every answer
+//   enter(template, link)             the step from normal to update mode
+//   describe(template)                what was learned, in plain words
+//
+// The rule for "ok": the same code that will send the new image is given the
+// stock image and must produce the recording again, byte for byte. Anything
+// that is not explained is refused, with the reason.
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version. See <https://www.gnu.org/licenses/>.
+import { entropy } from "../chipid.mjs";
+import { covered, findSum, sayVar } from "./frames.mjs";
+import { findProgram, headOk, noisy, randomLooking, sha256, studyImage, wrapProgram } from "./image.mjs";
+import { blindCandidates, imageOf, locateFile, passes } from "./locate.mjs";
+import { PlayError, ProofError, expand, makePlan, play, ranges, recordingLink, wholePart } from "./play.mjs";
+import { lastAttempt, shape, takeNotes, tidy } from "./shape.mjs";
+import { allSums, evalSum, getN, putN, sumName } from "./sums.mjs";
+import { LearnError, hx, id4, idText, readTrace, same, sessions, unhx } from "./trace.mjs";
+
+export { readTrace, LearnError, PlayError };
+export const FORMAT = "soulhe-template";
+export const NOT_TRIED = "Not tried on a real one yet";
+
+//--------------------------------------------------------------------+
+// learn
+//--------------------------------------------------------------------+
+export async function learn(trace, { stock = null, second = null } = {}) {
+  takeNotes();
+  try { const r = await learnIt(readTrace(trace), stock ? fileBytes(stock) : null); if (second) await checkSecond(r.template, second); return r; } catch (e) {
+    if (!(e instanceof LearnError) && !(e instanceof ProofError)) throw e;
+    return { ok: false, why: e.message, code: e.code || "proof", template: null, notes: takeNotes(), ...(e.enter ? { enter: e.enter } : {}) };
+  }
+}
+
+// A stock file as raw bytes; Intel HEX is unpacked
+function fileBytes(f) {
+  const b = f instanceof Uint8Array ? f : new Uint8Array(f);
+  if (b[0] !== 0x3a) return b;
+  const rows = [];
+  let up = 0;
+  for (const l of new TextDecoder().decode(b).split(/\r?\n/)) {
+    if (!l) continue;
+    if (!/^:([0-9a-fA-F]{2}){5,}$/.test(l)) return b;
+    const r = unhx(l.slice(1)), a = (r[1] << 8) | r[2];
+    if (r[3] === 0) rows.push([up + a, r.subarray(4, 4 + r[0])]);
+    else if (r[3] === 4) up = ((r[4] << 8) | r[5]) * 65536;
+    else if (r[3] === 2) up = ((r[4] << 8) | r[5]) * 16;
+  }
+  if (!rows.length) return b;
+  const lo = Math.min(...rows.map((r) => r[0])), hi = Math.max(...rows.map((r) => r[0] + r[1].length));
+  if (hi - lo > 16 << 20) return b;
+  const out = new Uint8Array(hi - lo).fill(0xff);
+  for (const [a, d] of rows) out.set(d, a - lo);
+  return out;
+}
+
+async function learnIt(T, file) {
+  const all = sessions(T);
+  const outOf = (s) => s.steps.reduce((n, x) => n + (x.k === "o" ? x.b.length : 0), 0);
+  const main = [...all].sort((a, b) => outOf(b) - outOf(a))[0];
+  if (!main || outOf(main) < 1024) throw new LearnError("There is no firmware update in this recording.", "no-update");
+  const enterStep = findEnter(all, main);
+  const both = all.filter((s) => s !== main && s.dev.vid === main.dev.vid && s.dev.pid === main.dev.pid && s.start < main.end && s.end > main.start && s.steps.some((x) => x.k !== "i"));
+  if (both.length) throw new LearnError("The maker's program talks to the keyboard on two channels at once. Soul HE can't follow that yet.", "layout", { enter: enterStep });
+  let last = null;
+  const tries = [];
+  try {
+    if (file) {
+      const loc = locateFile(main.steps, file);
+      if (loc) return await fromPlaces(T, main, enterStep, loc, file, false);
+      if (randomLooking(file)) throw new LearnError("This keyboard's firmware file is encrypted. Soul HE does not break encryption, so it can't go on this keyboard this way.", "encrypted");
+      last = new LearnError("The bytes of the stock file are not in the recording. Either it is another file, or the update is scrambled on the way.", "not-found");
+    } else {
+      let seen = false, hole = false, noise = 0;
+      for (const c of blindCandidates(main.steps)) {
+        if (c.hole) { hole = true; continue; }
+        seen = true;
+        if (randomLooking(c.image)) noise++;
+        const prog = findProgram(c.image, { deep: false });
+        if (!prog || !coherent(c.image)) continue;
+        const loc = locateFile(main.steps, c.image);
+        if (!loc) continue;
+        try { return await fromPlaces(T, main, enterStep, loc, c.image, true); } catch (e) { if (!(e instanceof LearnError) && !(e instanceof ProofError)) throw e; tries.push(e); }
+      }
+      last = tries[0] || (noise ? new LearnError("What goes to the keyboard looks encrypted. Soul HE does not break encryption, so it can't go on this keyboard this way.", "encrypted")
+        : hole ? new LearnError("Pieces of the file are missing in the recording. Record it again, or give Soul HE the maker's firmware file too.", "truncated")
+        : new LearnError(seen ? "Soul HE found no program in what went to the keyboard: it is scrambled, or packed in a way it does not know. The maker's firmware file may help." : "Soul HE could not find the firmware in this recording. The maker's firmware file may help.", "not-found"));
+    }
+  } catch (e) { e.enter = enterStep; throw e; }
+  last.enter = enterStep;
+  throw last;
+}
+
+// Do the program's own calls land on the start of functions? False when bytes
+// that are not the program (check numbers) are mixed into it.
+export function coherent(b) {
+  let n = 0, hit = 0;
+  const h = (i) => b[i] | (b[i + 1] << 8);
+  for (let i = 0; i + 4 <= b.length && n < 3000; i += 2) {
+    const a = h(i), c = h(i + 2);
+    if ((a & 0xf800) !== 0xf000 || (c & 0xd000) !== 0xd000) continue;
+    const s = (a >> 10) & 1, i1 = ~((c >> 13) ^ s) & 1, i2 = ~((c >> 11) ^ s) & 1;
+    let d = (i1 << 23) | (i2 << 22) | ((a & 0x3ff) << 12) | ((c & 0x7ff) << 1);
+    if (s) d -= 1 << 24;
+    const t = i + 4 + d;
+    if (t < 0 || t + 2 > b.length || Math.abs(d) < 256) continue;
+    n++;
+    const x = h(t);
+    if ((x & 0xff00) === 0xb500 || x === 0xe92d || (x & 0xff00) === 0xb400) hit++;
+  }
+  return n < 60 || hit / n > 0.25;
+}
+
+async function fromPlaces(T, main, enterStep, loc0, file, blind) {
+  // the image, and the part of the recording that went through
+  let S = main.steps;
+  const outs = loc0.list.filter((c) => S[c.i].k === "o" && c.again == null);
+  if (outs.length < 3) throw new LearnError("Too little of the firmware file is in the recording.", "truncated");
+  let X = tidy(S, loc0);
+  const top = Math.max(...outs.map((c) => c.f + c.n));
+  const cut = lastAttempt(X, top);
+  X = cut.X;
+  const used = new Set(X.filter((x) => x.car).map((x) => x.i));
+  const list = loc0.list.filter((c) => c.again == null && used.has(c.i));
+  const { bytes: img, lo, seen } = imageOf(list, S);
+  for (const c of list) c.f -= lo;
+  for (const c of list) if (c.other && S[c.i].k !== "o") c.other = true;
+  const { runs } = passes({ list }, S);
+  // is all of it there?
+  const lastCar = Math.max(...list.filter((c) => S[c.i].k === "o").map((c) => X.findIndex((x) => x.i === c.i)));
+  const after = X.slice(lastCar + 1).some((x) => x.k !== "i") || main.ended != null;
+  const restBlank = (() => { for (let i = lo + img.length; i < file.length; i++) if (file[i] !== 0xff && file[i] !== 0) return false; return true; })();
+  const whole = lo + img.length >= file.length || restBlank;
+  if (!blind && !whole && !after) throw new LearnError("The recording stops before the whole file was sent. Record the update again, to its end.", "truncated");
+  if (blind && !after) throw new LearnError("The recording stops before the update was finished. Record the update again, to its end.", "truncated");
+  if (!blind && !whole) {
+    // a file with something behind the firmware is fine only if a good part went over
+    if (img.length < (file.length - lo) * 0.5) throw new LearnError("Only a part of the stock file went to the keyboard.", "truncated");
+  }
+  // places no message filled: only allowed when they are blank and always left out
+  let holes = false;
+  for (let i = 0; i < img.length; i++) if (!seen[i]) { holes = true; if (!blind && file[lo + i] !== 0xff) throw new LearnError("Pieces of the file are missing in the recording. Record the update again.", "truncated"); }
+  if (holes) {
+    const blankSent = list.some((c) => S[c.i].k === "o" && c.n >= 8 && img.subarray(c.f, c.f + c.n).every((v) => v === 0xff));
+    if (blankSent) throw new LearnError("Pieces of the file are missing in the recording. Record the update again.", "truncated");
+  }
+  const items = new Map(X.map((x) => [x.i, x]));
+  const sh = shape(X, runs.map((r) => r.list.map((c) => items.get(c.i))), img);
+  X = sh.X;
+
+  const template = {
+    format: FORMAT, v: 1, tried: false,
+    device: { vid: main.dev.vid, pid: main.dev.pid, collections: main.dev.collections || [] },
+    image: { size: img.length, base: null, sha256: await sha256(img) },
+    sections: [], ignore: sh.ignore, enter: enterStep, maker: { source: T.source, site: T.site || "", when: T.when || "" },
+  };
+  const ctx = { img, file, lo, X, sh, template, main, notes: [], base: null };
+  ctx.base = addressBase(sh.sections, img);
+  template.image.base = ctx.base;
+  const info = studyImage(img, { base: ctx.base });
+  ctx.info = info;
+  if (!info.arch) {
+    if (randomLooking(img)) throw new LearnError("This keyboard's firmware is encrypted. Soul HE does not break encryption, so it can't go on this keyboard this way.", "encrypted");
+    throw new LearnError("The file that went to the keyboard is not a program Soul HE knows how to read, so it can't tell what would be safe to send.", "not-program");
+  }
+  if (info.signed) throw new LearnError(`The firmware is signed by its maker (${info.signed}). Soul HE can't make that signature, and does not try.`, "signed");
+  template.image.info = { arch: info.arch, at: info.at, base: info.base, reset: info.reset, head: info.head, tail: info.tail };
+  if (ctx.base == null) template.image.base = info.base;
+
+  finishOnce(ctx);
+  wholeNumbers(ctx);
+  timing(ctx);
+  template.sections = sh.sections.map((s) => (s.kind === "once" ? { kind: "once", s: s.s } : s));
+
+  // the proof: the stock image through the same code gives the recording again
+  const raw = X.flatMap((x) => x.seen);
+  const ops = makePlan(template, img), link = recordingLink(raw);
+  try { await play(ops, link, template); } catch (e) {
+    if (e instanceof ProofError) throw new LearnError(`Soul HE could not make the recording again from what it learned: ${e.message}.`, "proof");
+    if (e instanceof PlayError) throw new LearnError(`Soul HE could not make the recording again from what it learned. ${e.message}`, "proof");
+    throw e;
+  }
+  const pr = link.progress;
+  if (pr.sent !== pr.host || link.left.length) throw new LearnError("Soul HE could not make the whole recording again from what it learned.", "proof");
+  template.proof = { packets: raw.length, sent: pr.sent, answers: pr.ins };
+  // and it survives being saved
+  const saved = JSON.parse(JSON.stringify(template));
+  const notes = [...ctx.notes, ...takeNotes()];
+  if (cut.dropped) notes.push("The recording had a broken off try before the good one; only the good one was used");
+  if (!blind && !whole) notes.push("The file has more in it than what went to the keyboard");
+  if (sh.ignore.length) notes.push("Some messages from the keyboard have nothing to do with the update and are skipped");
+  if (!enterStep) notes.push("The recording starts with the keyboard already in update mode, so how it gets there is not known");
+  saved.notes = notes;
+  const done = { ok: true, why: "", code: "ok", template: saved, stock: { bytes: img, base: saved.image.base }, proof: { packets: raw.length, explained: raw.length }, enter: enterStep, chip: { arch: info.arch, base: info.base, at: info.at }, notes };
+  return Object.defineProperty(done, "raw", { value: raw, enumerable: false });
+}
+
+// A second recording (the same updater with another file of the same size):
+// what was learned from the first must make that one too, byte for byte
+async function checkSecond(t, second) {
+  const T = readTrace(second.trace || second), r = await learnIt(T, second.stock ? fileBytes(second.stock) : null);
+  if (r.stock.bytes.length !== t.image.size) throw new LearnError("The second recording is of a file of another size, so it can't be compared.", "size");
+  try { await play(makePlan(t, r.stock.bytes), recordingLink(r.raw), t); } catch (e) { throw new LearnError("The two recordings do not agree on how the update works.", "ambiguous", { cause: e }); }
+}
+
+// The address the data messages use for the first byte
+function addressBase(sections, img) {
+  for (const s of sections) if (s.kind === "pass") for (const st of s.steps) if (st.tp) for (const f of st.tp.fields) {
+    const a = f.alts.find((x) => x.v === "f" && x.m === 1);
+    if (a && f.w === 4 && a.a >= 0x1000 && a.a + img.length < 0x40000000) return a.a;
+  }
+  for (const s of sections) if (s.kind === "pass") for (const r of s.rules) for (const st of r.items) if (st.tp) for (const f of st.tp.fields) {
+    const a = f.alts.find((x) => x.v === "f" && x.m === 1);
+    if (a && f.w === 4 && a.a >= 0x08000000 && a.a < 0x10000000) return a.a;
+  }
+  return null;
+}
+
+//--------------------------------------------------------------------+
+// Messages sent once
+//--------------------------------------------------------------------+
+const plainTp = (b) => ({ L: b.length, p: b.length, S: 0, R: 0, mode: "A", base: hx(b), fields: [], sums: [], dsums: [], echo: [] });
+const waitFor = (seen) => Math.min(120000, Math.round(Math.max(2000, seen * 5) + (seen > 300 ? 5000 : 0)));
+
+function finishOnce(ctx) {
+  const secs = ctx.sh.sections, passAt = secs.findIndex((s) => s.kind === "pass"), lastPass = secs.map((s) => s.kind).lastIndexOf("pass");
+  secs.forEach((sec, i) => {
+    if (sec.kind !== "once") return;
+    const x = sec.x;
+    const s = sec.s = { k: x.k, ch: x.ch };
+    if (x.like) { Object.assign(s, x.like); if (x.retry) s.retry = trim(x.retry); if (x.k !== "o") s.wait = Math.max(s.wait, waitFor(x.took)); return; }
+    if (x.k === "o") { s.tp = plainTp(x.b); s.gap = Math.min(3000, Math.round(x.gap * 100) / 100); if (x.retry) s.retry = trim(x.retry); }
+    else {
+      s.wait = waitFor(x.took);
+      if (x.k === "r") { s.req = plainTp(x.b); s.m = x.m || 1; s.busy = x.busy || []; s.gap = Math.round((x.ask || x.gap) * 100) / 100; if (!x.a) s.none = true; }
+      const a = x.a || new Uint8Array(0);
+      s.ans = { tp: plainTp(a), echo: [], free: [] };
+      if (i < passAt) { const soft = personal(a, x.sent); if (soft.length) s.ans.soft = ranges(soft); }
+    }
+    s.what = i < passAt ? "before the data" : i > lastPass ? "finishing" : "between";
+  });
+  // the keyboard may restart before it has answered the last message
+  if (ctx.main.ended != null) for (let i = secs.length - 1; i > lastPass; i--) {
+    const s = secs[i].s;
+    if (s.k === "o") { s.mayFail = true; break; }
+    s.tail = true;
+  }
+  function trim(r) { return { max: r.max, silence: r.silence, nak: r.nak }; }
+}
+// Bytes of an answer that may be this one keyboard's own (a serial number, a version)
+function personal(a, sent) {
+  const out = [];
+  for (let i = 2; i < a.length;) {
+    if (!a[i] || a[i] === 0xff) { i++; continue; }
+    let z = i; while (z < a.length && a[z] && a[z] !== 0xff) z++;
+    if (z - i >= 4 && !(sent && hx(sent).includes(hx(a.subarray(i, z))))) for (let k = i; k < z; k++) out.push(k);
+    i = z;
+  }
+  return out;
+}
+
+//--------------------------------------------------------------------+
+// Numbers over the whole image, and what is left unexplained
+//--------------------------------------------------------------------+
+const isMarker = (v) => [0xaa, 0x55, 0xa5, 0x5a, 0x33, 0xcc, 0x00, 0xff, 0x66, 0x99, 0x11, 0x22, 0x44, 0x77, 0x88, 0xbb, 0xdd, 0xee].includes(v);
+const isText = (b) => b.length >= 2 && b.every((c) => c >= 0x20 && c < 0x7f);
+// bytes a person would type: markers, small numbers, text, one value again and again, 01 02 03 04
+function plainBytes(b) {
+  if (b.every((v) => isMarker(v) || v < 0x10)) return true;
+  if (isText(b)) return true;
+  if (b.length >= 3 && b.every((v, i) => !i || v === b[i - 1] + (b[1] - b[0]))) return true;
+  return new Set(b).size === 1 && b.length > 1;
+}
+
+function wholeNumbers(ctx) {
+  const { img, sh, template: t, info, X } = ctx;
+  const secs = sh.sections, size = img.length;
+  const outs = secs.filter((s) => s.kind === "once" && s.s.k === "o" && !s.x.like);
+  const passes = secs.filter((s) => s.kind === "pass");
+  const steps = passes.flatMap((p) => [...p.steps, ...p.rules.flatMap((r) => r.items)]);
+  // which parts of the image such a number could be about
+  const scopes = new Map([["image", size]]);
+  const add = (s) => { const n = wholePart(s, img).length; if (n >= 64) scopes.set(s, n); };
+  if (info.at) add(`from:${info.at}`);
+  for (const n of [4, 2]) add(`less:${n}`);
+  const S = Math.max(...passes.map((p) => p.S));
+  for (const q of [...new Set([S, 64, 128, 256, 512, 1024, 2048, 4096])]) if (size % q) for (const f of [255, 0]) add(`pad:${q}:${f}`);
+  for (const p of passes) for (const r of p.rules) if (r.P >= 256) add(`lastpage:${r.P}`);
+  // a true length in one of the messages, a little under what was sent
+  for (const s of outs) for (let o = 0; o < s.x.b.length; o++) for (const w of [4, 3, 2]) for (const be of [false, true]) {
+    if (o + w > s.x.b.length) continue;
+    const v = getN(s.x.b, o, w, be);
+    if (v < size && v > size - Math.max(S, 256) && v > 0x400) add(`upto:${v}`);
+  }
+  // worked out only when a message has a number in it that needs explaining
+  const maps = {};
+  const look = (w, v) => {
+    if (!maps[w]) {
+      const m = maps[w] = new Map();
+      for (const scope of scopes.keys()) for (const [r, x] of allSums(wholePart(scope, img), w)) (m.get(x) || m.set(x, []).get(x)).push({ ...r, scope });
+    }
+    return maps[w].get(v);
+  };
+  // numbers that are something else
+  const known = new Set([size, size - 1, ctx.file.length]);
+  const base = t.image.base || 0;
+  for (const b of new Set([base, info.base || 0])) if (b) { known.add(b); known.add(b + size); known.add(b + size - 1); }
+  for (const q of [S, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192]) { known.add(Math.ceil(size / q)); known.add(Math.ceil(size / q) - 1); known.add(q); }
+  for (const p of passes) { known.add(p.to - p.from); known.add(p.from + base); }
+  for (const d of [ctx.main.dev, t.enter?.from]) if (d) { known.add(d.vid); known.add(d.pid); }
+  const isKnown = (b, o, w, be) => { const v = getN(b, o, w, be); return known.has(v) && v > 0; };
+
+  const ownSum = groupSums(ctx, outs, steps);
+
+  for (const sec of outs) {
+    const b = sec.x.b, h0 = sec.x.ch.k === "ctlout" ? 4 : 0, tp = sec.s.tp;
+    const done = new Uint8Array(b.length), whole = [], echo = [];
+    const mark = (o, n) => { for (let i = o; i < o + n; i++) done[i] = 1; };
+    for (let i = 0; i < Math.min(h0, b.length); i++) done[i] = b[i] < 0x10 ? 1 : 0;
+    for (const w of [4, 3, 2]) for (let o = h0; o + w <= b.length; o++) for (const be of [false, true]) {
+      if (done.subarray(o, o + w).some((x) => x)) continue;
+      const v = getN(b, o, w, be), part = b.subarray(o, o + w);
+      if (!v || v === 2 ** (8 * w) - 1) continue;
+      if (isKnown(b, o, w, be) && v > 0xff) { mark(o, w); continue; }
+      const hit = !plainBytes(part) && look(w, v);
+      if (!hit) continue;
+      whole.push({ at: o, w, alts: dedupe(hit.map((r) => ({ ...r, w, be, at: o }))) }); mark(o, w);
+    }
+    // bytes the keyboard said earlier: a question it wants to hear back
+    for (let o = h0; o < b.length; o++) {
+      if (done[o] || !b[o] || b[o] === 0xff || b.length < o + 3 || plainBytes(b.subarray(o, o + 3))) continue;
+      let best = null;
+      for (let q = X.indexOf(sec.x) - 1; q >= 0; q--) {
+        const a = X[q].a; if (!a || X[q].car) continue;
+        for (let j = 0; j < a.length; j++) { let n = 0; while (o + n < b.length && j + n < a.length && !done[o + n] && a[j + n] === b[o + n]) n++; while (n && !b[o + n - 1]) n--; if (n >= 3 && (!best || n > best.n)) best = { at: o, n, j, q }; }
+      }
+      if (!best) continue;
+      const part = b.subarray(o, o + best.n);
+      if (plainBytes(part)) continue;
+      const src = X[best.q];
+      if (X.slice(0, best.q).some((x) => x.b.length && hx(x.b).includes(hx(part)))) { mark(o, best.n); continue; }        // the PC said it first
+      echo.push({ at: o, n: best.n, abs: (src.histN || 0), j: best.j }); mark(o, best.n);
+      freeAnswer(secs, src, best.j, best.n);
+    }
+    // the frame's own check number
+    const sum = ownSum(sec.x);
+    if (sum) mark(sum.at, sum.w);
+    // copied out of the file (a model mark in the maker's own block)
+    for (let o = h0; o + 4 <= b.length; o++) {
+      if (done.subarray(o, o + 4).some((x) => x) || plainBytes(b.subarray(o, o + 4))) continue;
+      const f = find(img, b.subarray(o, o + 4), 0x1000);
+      if (f < 0) continue;
+      let n = 4; while (o + n < b.length && !done[o + n] && f + n < img.length && b[o + n] === img[f + n] && b[o + n]) n++;
+      whole.push({ at: o, w: n, alts: [{ copy: f }, { lit: hx(b.subarray(o, o + n)) }], say: "A mark that the update sends from the maker's file is different in this file." }); mark(o, n);
+    }
+    // what is left
+    const left = [];
+    for (let i = h0; i < b.length;) {
+      if (done[i] || b[i] === 0 || b[i] === 0xff) { i++; continue; }
+      let z = i; while (z < b.length && !done[z] && b[z] !== 0 && b[z] !== 0xff) z++;
+      left.push([i, z - i]); i = z;
+    }
+    const firstFew = h0 ? 0 : 2;
+    for (let [o, n] of left) {
+      if (o < firstFew) { const d = firstFew - o; o += d; n -= d; }
+      if (n <= 0) continue;
+      let part = b.subarray(o, o + n);
+      if (h0 && n < 32 && (plainBytes(part) || n < 2)) continue;
+      if (plainBytes(part)) continue;
+      // the same bytes at the same place in other messages of the update: part of the way it talks
+      if (X.filter((x) => x !== sec.x && x.k === "o" && !x.car && x.key === sec.x.key && x.b.length > o + n && same(x.b.subarray(o, o + n), part) && !same(x.b, b)).length >= 1) continue;
+      if (steps.some((s) => s.tp && s.ch.k === sec.x.ch.k && s.tp.p >= o + n && same(unhx(s.tp.base).subarray(o, o + n), part))) continue;
+      if (n >= 8 && (n < 32 || noisy(part))) throw new LearnError(`One message of the update has ${n} bytes in it that Soul HE can't explain. They may be a signature over the file, so this keyboard is left alone.`, "signed");
+      const one = n === 1 && look(1, part[0]);
+      if (n === 1) {
+        if (one && sec.x.g > firstCar(X)) whole.push({ at: o, w: 1, alts: [{ lit: hx(part) }, ...dedupe(one.map((r) => ({ ...r, w: 1, be: false, at: o })))], say: "One byte in the finishing message may be a check number over the file. One recording does not settle it." });
+        else ctx.notes.push(`Byte ${o} of one message (${hx(part)}) is sent as it was recorded; what it means is not known`);
+        continue;
+      }
+      if (n < 8) throw new LearnError(`${n} bytes in one message of the update (${hx(part)}) follow no rule Soul HE knows. They may be a check number over the file.`, "unexplained");
+    }
+    if (whole.length) tp.whole = whole;
+    if (echo.length) tp.echo = echo;
+    if ((whole.some((p) => !p.alts.some((a) => a.lit)) || echo.length) && sum) { tp.sums = [sum]; const base = unhx(tp.base); for (let i = sum.at; i < sum.at + sum.w; i++) base[i] = 0; tp.base = hx(base); }
+  }
+  // the same in the data messages: a number over the file repeated in each
+  for (const s of steps) for (const tp of [s.tp, s.ans?.tp].filter(Boolean)) {
+    const b = unhx(tp.base), whole = [], h0 = s.ch.k === "ctlout" ? 4 : 0;
+    const busy = (i) => [...tp.fields, ...tp.sums, ...tp.dsums].some((f) => i >= f.at && i < f.at + f.w) || (tp.echo || []).some((e) => i >= e.at && i < e.at + e.n) || (s.ans && tp === s.ans.tp && expand([...s.ans.free, ...s.ans.echo.map((e) => [e.at, e.n])]).includes(i));
+    const done = new Set();
+    for (const w of [4, 2]) for (let o = h0; o + w <= b.length; o++) for (const be of [false, true]) {
+      if (o < tp.p && o + w > tp.p) continue;
+      let bad = false; for (let i = o; i < o + w; i++) if (busy(i) || done.has(i)) bad = true;
+      const v = getN(b, o, w, be), hit = !bad && v && !plainBytes(b.subarray(o, o + w)) && !isKnown(b, o, w, be) && look(w, v);
+      if (!hit) continue;
+      whole.push({ at: o, w, alts: dedupe(hit.map((r) => ({ ...r, w, be, at: o }))) }); for (let i = o; i < o + w; i++) done.add(i);
+    }
+    if (whole.length) tp.whole = whole;
+    if (s.tp !== tp) continue;
+    // an unexplained block that never changes: a pass for this file only?
+    for (let i = h0; i < b.length;) {
+      if (busy(i) || done.has(i) || !b[i] || b[i] === 0xff) { i++; continue; }
+      let z = i; while (z < b.length && z !== tp.p && !busy(z) && !done.has(z) && b[z] && b[z] !== 0xff) z++;
+      if (z - i >= 8 && !plainBytes(b.subarray(i, z))) throw new LearnError(`The data messages have ${z - i} bytes in them that Soul HE can't explain. They may be a signature, so this keyboard is left alone.`, "signed");
+      i = z;
+    }
+  }
+  // answers that contain a number over the file
+  for (const sec of secs) if (sec.kind === "once" && sec.s.k !== "o" && !sec.x.like && sec.x.a) {
+    const a = sec.x.a, tp = sec.s.ans.tp, whole = [], done = new Uint8Array(a.length);
+    const after = secs.indexOf(sec) > secs.findIndex((s) => s.kind === "pass");
+    for (const w of [4, 3, 2]) for (let o = 0; o + w <= a.length; o++) for (const be of [false, true]) {
+      if (done.subarray(o, o + w).some((x) => x)) continue;
+      const v = getN(a, o, w, be), hit = v && !plainBytes(a.subarray(o, o + w)) && !isKnown(a, o, w, be) && look(w, v);
+      if (!hit) continue;
+      whole.push({ at: o, w, alts: dedupe(hit.map((r) => ({ ...r, w, be, at: o }))).slice(0, 1) }); done.fill(1, o, o + w);
+    }
+    if (whole.length) tp.whole = whole;
+    // it repeats what the message before it said
+    const sent = sec.x.sent, src = sent && outs.find((s) => s.x.b === sent);
+    if (src?.s.tp.whole || src?.s.tp.echo?.length || src?.s.tp.sums?.length) {
+      const echo = sec.s.ans.echo;
+      for (let i = 0; i < a.length; i++) {
+        if (done[i] || !a[i] || (sec.s.ans.free || []).some(([f, n]) => i >= f && i < f + n)) continue;
+        for (const j of [...Array(33).keys()].map((q) => i + (q & 1 ? -((q + 1) >> 1) : q >> 1))) {
+          if (j < 0 || sent[j] !== a[i]) continue;
+          let n = 1; while (i + n < a.length && sent[j + n] === a[i + n] && !done[i + n]) n++;
+          if (n >= 3) { echo.push({ at: i, n, j }); done.fill(1, i, i + n); i += n - 1; break; }
+        }
+      }
+    }
+    // random bytes after the data that nothing explains: seen, not checked
+    if (after) for (let i = 1; i < a.length;) {
+      if (done[i] || !a[i] || a[i] === 0xff) { i++; continue; }
+      let z = i; while (z < a.length && !done[z] && a[z] && a[z] !== 0xff) z++;
+      const part = a.subarray(i, z);
+      if (z - i >= 2 && !plainBytes(part) && !(sent && hx(sent).includes(hx(part)))) { sec.s.ans.free = ranges(new Set([...expand(sec.s.ans.free), ...Array.from({ length: z - i }, (_, k) => i + k)])); ctx.notes.push("An answer after the data has bytes in it that follow no rule; they are not checked"); }
+      i = z;
+    }
+  }
+}
+const firstCar = (X) => X.find((x) => x.car).g;
+function dedupe(list) {
+  // rules that are the same thing said twice
+  const seen = new Set(), out = [];
+  for (const r of list) { const k = JSON.stringify([r.fn, !!r.neg, r.k || 0, r.init || 0, r.x || 0, r.scope]); if (!seen.has(k)) { seen.add(k); out.push(r); } }
+  return out;
+}
+function find(b, x, lim) { for (let i = 0; i + x.length <= Math.min(b.length, lim); i++) { let k = 0; while (k < x.length && b[i + k] === x[k]) k++; if (k === x.length) return i; } return -1; }
+function freeAnswer(secs, x, j, n) {
+  const s = secs.find((q) => q.x === x)?.s;
+  if (s?.ans) s.ans.free = ranges(new Set([...expand(s.ans.free), ...Array.from({ length: n }, (_, k) => j + k)]));
+}
+
+// How the single messages carry a check number over themselves: the same way
+// the data messages do, or as three or more of them agree on
+function groupSums(ctx, outs, steps) {
+  const cache = new Map();
+  const cands = steps.filter((s) => s.tp?.sums.length).flatMap((s) => s.tp.sums.map((r) => ({ r, tp: s.tp, ch: s.ch.k })));
+  return (x) => {
+    const b = x.b, L = b.length;
+    for (const { r, tp, ch } of cands) {
+      if (ch !== x.ch.k) continue;
+      const full = tp.S ? tp.p + tp.S + tp.R : tp.L, at0 = r.at < tp.p ? r.at : r.at + tp.S;
+      for (const at of new Set([at0, L - (full - at0)])) {
+        if (at < 0 || at + r.w > L) continue;
+        for (const to of r.to === "at" ? ["at"] : r.to === "end" ? ["end"] : ["at", "end"]) for (const from of new Set([r.from, Math.min(r.from, L)])) {
+          const rule = { ...r, at, to, from };
+          if (rule.kl) continue;
+          const d = covered({ p: L, S: 0, R: 0, mode: "A", L }, rule, b, 0);
+          if (d.length && d.some((v) => v) && evalSum(rule, d) === getN(b, at, r.w, r.be)) return rule;
+        }
+      }
+    }
+    const k = `${x.key}|${L}`;
+    if (!cache.has(k)) {
+      const F = [], had = new Set();
+      for (const s of outs) if (s.x.key === x.key && s.x.b.length === L && !had.has(hx(s.x.b))) { had.add(hx(s.x.b)); F.push({ b: s.x.b, n: 0 }); }
+      let r = null;
+      if (F.length >= 3) {
+        const tp = { L, p: L, S: 0, R: 0, mode: "A" }, H = F.map((f) => f.b);
+        const spots = [...new Set([L - 1, L - 2, L - 4, 0, 1, 2, 3, 4, 5, 6, 7])].filter((i) => i >= 0 && i < L && F.some((f) => f.b[i] !== F[0].b[i]));
+        for (const s of spots) for (const run of [1, 2, 4]) { if (r || s + run > L) continue; r = findSum(F, tp, H, s, run, F.length); }
+      }
+      cache.set(k, r);
+    }
+    return cache.get(k);
+  };
+}
+
+function timing(ctx) {
+  // the recording never shows less than what the maker's program waited for
+  for (const s of ctx.sh.sections) if (s.kind === "once" && s.s.k === "o" && !(s.s.gap >= 0)) s.s.gap = 0;
+}
+
+//--------------------------------------------------------------------+
+// Into update mode
+//--------------------------------------------------------------------+
+function findEnter(all, main) {
+  const before = all.filter((s) => s !== main && s.start < main.start && s.steps.some((x) => x.k !== "i") && s.end <= main.start + 1);
+  if (!before.length) return null;
+  const from = before.reduce((a, b) => (b.end >= a.end ? b : a));
+  const host = from.steps.filter((x) => x.k !== "i");
+  const last = host[host.length - 1];
+  let steps = from.steps.filter((x) => x.t >= last.t - 2000);
+  if (steps.length > 64) steps = steps.slice(-64);
+  while (steps.length && steps[0].k === "i") steps.shift();
+  return {
+    from: { vid: from.dev.vid, pid: from.dev.pid, name: from.dev.name || "", collections: from.dev.collections || [] },
+    to: { vid: main.dev.vid, pid: main.dev.pid, name: main.dev.name || "", collections: main.dev.collections || [] },
+    sameId: from.dev.vid === main.dev.vid && from.dev.pid === main.dev.pid,
+    goneMs: from.ended != null ? Math.round(from.ended - last.t) : null,
+    backMs: Math.max(0, Math.round(main.start - (from.ended ?? last.t))),
+    steps: steps.map((x, i) => ({ k: x.k, ch: x.ch, ...(x.k !== "i" ? { b: hx(x.b) } : {}), ...(x.a ? { a: hx(x.a) } : {}), gap: i ? Math.min(3000, Math.round((x.t - steps[i - 1].t) * 100) / 100) : 0 })),
+  };
+}
+
+// Sends the learned step to the keyboard in its normal mode. The keyboard then
+// goes away and comes back as template.enter.to; the caller picks it again.
+export async function enter(template, link, { log = () => {} } = {}) {
+  const e = template.enter;
+  if (!e) throw new PlayError("The recording does not show how this keyboard gets into update mode.");
+  const nap = link.sleep ? (ms) => link.sleep(ms) : (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const [i, s] of e.steps.entries()) {
+    const lastOne = !e.steps.slice(i + 1).some((x) => x.k !== "i");
+    if (s.k !== "i" && s.gap) await nap(s.gap);
+    try {
+      if (s.k === "o") { await link.send(s.ch, unhx(s.b)); log(`-> ${s.b}`); }
+      else if (s.k === "r") { const a = await link.read(s.ch, unhx(s.b), (s.a || "").length / 2); log(`<- ${hx(a)}`); }
+      else { const x = await link.next(lastOne ? 500 : 2000, s.ch); if (x) log(`<- ${hx(x.bytes)}`); }
+    } catch (err) { if (!lastOne) throw new PlayError("The keyboard went away before the update mode was asked for.", { cause: err }); }
+  }
+  return { to: e.to, waitMs: Math.max(5000, 4 * ((e.goneMs || 0) + (e.backMs || 0))) };
+}
+
+//--------------------------------------------------------------------+
+// Another image
+//--------------------------------------------------------------------+
+const kb = (n) => `${Math.floor(n / 1024)} KB`;
+// The bytes that would really go over: the image, filled up to the recorded size
+function fitted(t, bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (b.length === t.image.size) return b;
+  if (b.length > t.image.size) throw new LearnError(`This file is ${kb(b.length)}, and the recording only shows how ${kb(t.image.size)} go over.`, "size");
+  const out = new Uint8Array(t.image.size).fill(0xff);
+  out.set(b);
+  return out;
+}
+export function canCarry(template, bytes) {
+  try {
+    checkTemplate(template);
+    if (!bytes || !bytes.length) return { ok: false, why: "The file is empty.", code: "size" };
+    const img = fitted(template, bytes), I = template.image.info;
+    const prog = findProgram(img.subarray(I.at), { base: template.image.base != null && template.image.base >= 0x08000000 ? template.image.base + I.at : null, deep: false });
+    if (I.arch === "arm") {
+      if (!prog || prog.arch !== "arm" || prog.at !== 0) return { ok: false, why: "This file has no program where this keyboard looks for one.", code: "not-program" };
+      if (I.base != null && prog.base != null && !(prog.reset >= I.base + I.at && prog.reset < I.base + img.length)) return { ok: false, why: "This program was made for another place in the chip's memory.", code: "not-program" };
+    }
+    if (!headOk(I, img)) return { ok: false, why: "The numbers in front of the program do not fit the program. Make the file with prepare().", code: "head" };
+    makePlan(template, img);
+    return { ok: true, why: "", code: "ok", padded: img.length - bytes.length };
+  } catch (e) {
+    if (!(e instanceof LearnError)) throw e;
+    return { ok: false, why: e.message, code: e.code };
+  }
+}
+// A program (Soul) in the shape of this keyboard's own firmware file
+export function prepare(template, stock, program, opts = {}) {
+  checkTemplate(template);
+  return wrapProgram(template.image.info, stock, program, opts);
+}
+
+export async function replay(template, bytes, link, { onProgress, log, otherUnit = false } = {}) {
+  const c = canCarry(template, bytes);
+  if (!c.ok) throw new PlayError(c.why, { wrote: false, sent: 0 });
+  const ops = makePlan(template, fitted(template, bytes));
+  return play(ops, link, template, { onProgress, log, otherUnit });
+}
+
+//--------------------------------------------------------------------+
+// Saving and showing
+//--------------------------------------------------------------------+
+export function checkTemplate(t) {
+  if (!t || t.format !== FORMAT) throw new LearnError("This is not a learned update.", "damaged");
+  if (t.v !== 1) throw new LearnError("This learned update was made by a newer Soul HE.", "damaged");
+  if (!Array.isArray(t.sections) || !t.proof || !(t.image?.size > 0) || !t.image.info) throw new LearnError("This learned update is damaged.", "damaged");
+  return t;
+}
+export const saveTemplate = (t) => JSON.stringify(checkTemplate(t));
+export function loadTemplate(x) {
+  let t = x;
+  if (x instanceof Uint8Array) x = new TextDecoder().decode(x);
+  if (typeof x === "string") try { t = JSON.parse(x); } catch { throw new LearnError("This learned update is damaged.", "damaged"); }
+  return checkTemplate(t);
+}
+
+export function describe(t) {
+  const out = [];
+  const D = t.device;
+  if (t.enter) out.push(`Update mode: ${idText(t.enter.from)} becomes ${idText(t.enter.to)}.`);
+  out.push(`${kb(t.image.size)} go to ${id4(D.vid)}:${id4(D.pid)}${t.image.base != null ? `, from address 0x${t.image.base.toString(16)}` : ""}.`);
+  for (const s of t.sections) if (s.kind === "pass") {
+    const x = s.steps[0], tp = x.tp || x.ans.tp;
+    const says = [...new Set([...tp.fields.map((f) => sayVar(f.alts[0].v)), ...tp.sums.map(sumName)])];
+    out.push(`${x.k === "o" ? "Data" : "Read back"}: ${s.pat.map((p) => p.n).filter((v, i, a) => a.indexOf(v) === i).join("/")} bytes a message${says.length ? `, with ${says.join(", ")}` : ""}.`);
+  }
+  const w = [...new Set(t.sections.filter((s) => s.kind === "once").flatMap((s) => [...(s.s.tp?.whole || []), ...(s.s.ans?.tp?.whole || [])]).flatMap((p) => p.alts.slice(0, 1)).filter((a) => a.fn).map(sumName))];
+  if (w.length) out.push(`Over the whole file: ${w.join(", ")}.`);
+  return out;
+}
+export { entropy, putN };
