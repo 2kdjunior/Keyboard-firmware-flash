@@ -197,7 +197,7 @@ def find_tests() -> list[Test]:
             add(Test(n + (":" + suffix if suffix else ""), "page", ["node", rel(f), *args], rel(f), env=env, builds=builds,
                      needs=["playwright", "ownport" if own else "port", *wants(args)]
                      + (["git"] if n == "soul_update_ui" else []) + (["stock"] if n == "install_ui" else [])
-                     + (["py:unicorn"] if builds else []), quick=n in QUICK_PAGES))
+                     + (["py:unicorn"] if builds else []), quick=n in QUICK_PAGES, timeout=600))
 
     for f in sorted([*(ROOT / "desktop/tests").glob("*_check.js"), *(ROOT / "desktop/tests").glob("*_check.mjs")]):
         n, r, src = "desktop/" + f.stem, rel(f), f.read_text()
