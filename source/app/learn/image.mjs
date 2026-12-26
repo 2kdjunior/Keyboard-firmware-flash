@@ -15,11 +15,12 @@ const HEAD_MAX = 0x1000;
 
 // Where a program starts in b: { arch, at, reset, base } or null.
 // base = the address of b[0] when the program says it.
-export function findProgram(b, { base = null, deep = true } = {}) {
+export function findProgram(b, { base = null, deep = true, strict = false } = {}) {
   const lim = Math.min(b.length - 8, 0x10000);
   for (let at = 0; at <= lim; at += at < HEAD_MAX ? 4 : 0x100) {
     const sp = le32(b, at), reset = le32(b, at + 4);
     if (sp <= 0x20000000 || sp > 0x20100000 || sp & 3 || !(reset & 1)) continue;
+    if (strict && at && !vectors(b, at, reset)) continue;
     if (base != null && base >= 0x08000000) { if (reset >= base + at && reset < base + b.length) return { arch: "arm", at, reset, base }; continue; }
     const flash = reset >= 0x08000000 && reset < 0x08400000, low = reset > 0x40 && reset < 0x100000;
     if (!flash && !low) continue;
@@ -42,6 +43,12 @@ export function findProgram(b, { base = null, deep = true } = {}) {
     try { const f = fingerprint(b); if ((f.arch === "arm" || f.arch === "riscv") && f.confidence !== "low") return { arch: f.arch, at: 0, reset: null, base: f.base ?? null, chip: f.family || null }; } catch { /* no fingerprint */ }
   }
   return null;
+}
+// the rest of the table: mostly empty places or handlers near the first instruction
+function vectors(b, at, reset) {
+  let good = 0, bad = 0;
+  for (let i = 2; i < 16 && at + 4 * i + 4 <= b.length; i++) { const v = le32(b, at + 4 * i); if (v === 0 || v === 0xffffffff) continue; if ((v & 1) && Math.abs(v - reset) < 0x100000) good++; else bad++; }
+  return good >= 3 && bad <= 3;
 }
 function guessLink(b, at, reset) {
   const low = [];

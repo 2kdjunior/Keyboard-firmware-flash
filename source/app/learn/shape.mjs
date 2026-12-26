@@ -328,6 +328,7 @@ export function shape(X, runs, img) {
     const pat = L.slice(0, row.P).map((x, q) => ({ n: x.car.n, s: keys.indexOf(`${layOf(x.car)}|${row.P > 1 ? x.car.n : ""}`) }));
     const rules = row.rules.map((r) => ({
       ...(r.at != null ? { at: r.at } : { P: r.P }),
+      first: null,
       items: r.slots[0].items.map((_, j) => {
         const rel = r.slots[0].items[j].car ? r.slots[0].items[j].car.f - (from + r.slots[0].rb) : 0;
         const list = r.slots.map((s, k) => {
@@ -340,6 +341,7 @@ export function shape(X, runs, img) {
         return st;
       }),
     }));
+    rules.forEach((r, i) => { delete r.first; const s0 = row.rules[i].slots[0]; Object.defineProperty(r, "first", { value: s0.items.map((x) => ({ x, f: from + s0.rb })), enumerable: false }); });
     const sec = { kind: "pass", from, to, S, pat, steps, rules, ...(skip ? { skipBlank: true } : {}) };
     // after the previous row / before this one
     let lo = 0, hi = glue.length;
@@ -381,6 +383,7 @@ export function shape(X, runs, img) {
 // does this description give exactly what was recorded here
 export function says(s, c, x, img) {
   try {
+    if (s.k === "r" && (x.m || 1) !== s.m) return false;
     const t = s.k === "o" ? s.tp : s.req;
     if (t && !same(build(t, c, img, { hist: x.hist }), x.b)) return false;
     return s.k === "o" || !misfit({ ans: s.ans, c, img, fill() {} }, x.a, x.sent, x.hist);

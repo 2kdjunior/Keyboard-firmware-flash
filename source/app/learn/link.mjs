@@ -65,7 +65,7 @@ export function hidLink(devices, { collections = null } = {}) {
       if (ch.k !== "fin") throw new Error("This recording needs a USB connection of another kind (WebUSB).");
       const { dev } = pick(ch.k, ch.r || 0);
       const a = Uint8Array.from(u8(await dev.receiveFeatureReport(ch.r || 0)));
-      return ch.r && a.length === len + 1 && a[0] === ch.r ? a.slice(1) : a;          // browsers put the report's number in front
+      return a.length === len + 1 && a[0] === (ch.r || 0) ? a.slice(1) : a;          // browsers put the report's number in front
     },
     async next(ms, ch) {
       const x = await box.get(ms);

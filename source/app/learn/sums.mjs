@@ -92,6 +92,7 @@ export const FNS = [...FN.values()];
 
 // The start values and final XORs in use for each CRC width
 export const INITS = { 1: [0, 0xff, 0xfd], 2: [0, 0xffff, 0x1d0f, 0x800d, 0xb2aa, 0x84cf], 4: [0, 0xffffffff] };
+const WIDE = { ...INITS, 1: [0, 0xff], 2: [0, 0xffff, 0x1d0f] };      // over a whole image
 export const XOROUTS = { 1: [0, 0xff, 0x55], 2: [0, 0xffff], 4: [0, 0xffffffff] };
 
 // One whole rule over some bytes: { fn, neg, k, init, x } -> number
@@ -119,7 +120,7 @@ export function* imageRules() {
       yield { fn: f.id }; yield { fn: f.id, neg: true };
       yield { fn: f.id, neg: true, k: 2 ** (8 * f.w) - 1 };
     } else if (f.kind === "xor") { yield { fn: f.id }; yield { fn: f.id, k: 2 ** (8 * f.w) - 1 }; }
-    else if (f.kind === "crc") for (const init of INITS[f.w]) for (const x of XOROUTS[f.w]) yield { fn: f.id, init, x };
+    else if (f.kind === "crc") for (const init of WIDE[f.w]) for (const x of XOROUTS[f.w]) yield { fn: f.id, init, x };
     else yield { fn: f.id };
   }
 }

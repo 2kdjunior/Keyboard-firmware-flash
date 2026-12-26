@@ -4,7 +4,7 @@
 import { hx } from "../learn/trace.mjs";
 
 export class Rec {
-  constructor({ source = "webhid" } = {}) { this.t = 1000; this.devices = []; this.events = []; this.source = source; this.n = 0; }
+  constructor({ source = "webhid" } = {}) { if (!clock.on) this.t = 1000; this.devices = []; this.events = []; this.source = source; this.n = 0; }
   dev(vid, pid, collections = [], name = "") { const id = `d${this.devices.length}`; this.devices.push({ id, vid, pid, name, collections }); return id; }
   tick(ms) { this.t += ms; }
   ev(d, k, more) { this.n++; this.t += 0.2 + (this.n * 7 % 5) * 0.05; this.events.push({ t: Math.round(this.t * 1000) / 1000, d, k, ...more }); }
@@ -55,4 +55,28 @@ export function program(seed, size, base, { ram = 0x20005000, blank = true } = {
   put(4, base + 0x101 + 2 * (seed % 64));
   if (blank) { const a = Math.floor(size * 0.6) & ~255; b.fill(0xff, a, Math.min(size, a + 1024)); b.fill(0, a + 1024, Math.min(size, a + 1200)); }
   return b;
+}
+
+// Time that runs only when nobody is busy: the drivers' waits cost nothing,
+// and the recordings get real times in them. Call once, before any driver.
+export const clock = { now: 1e6 };
+export function fakeClock() {
+  if (clock.on) return clock;
+  clock.on = true;
+  const heap = new Map(); let id = 1, running = false;
+  const im = globalThis.setImmediate;
+  const pump = () => {
+    if (!heap.size) { running = false; return; }
+    let best = null;
+    for (const [k, x] of heap) if (!best || x.at < best[1].at || (x.at === best[1].at && k < best[0])) best = [k, x];
+    heap.delete(best[0]);
+    clock.now = Math.max(clock.now, best[1].at);
+    best[1].f(...best[1].a);
+    im(pump);
+  };
+  globalThis.setTimeout = (f, ms = 0, ...a) => { heap.set(id, { at: clock.now + Math.max(0, +ms || 0), f, a }); if (!running) { running = true; im(pump); } return id++; };
+  globalThis.clearTimeout = (k) => { heap.delete(k); };
+  Date.now = () => Math.floor(clock.now);
+  Object.defineProperty(Rec.prototype, "t", { get() { return clock.now; }, set(v) { clock.now = Math.max(clock.now, v); } });
+  return clock;
 }
