@@ -230,6 +230,6 @@ export function describe(f = {}) {
     name, known: listed || !!plat, updating: !!row?.updater || row?.kind === "updater", soul: row?.kind === "soul",
     usb: f.vid != null ? `${hex4(f.vid)}:${hex4(f.pid ?? 0)}` : "",
     chip: chipOf(chipText) || /known|checked|published|public/i.test(chipText) === false ? chipText.replace(/\s*\(.*$/, "").slice(0, 40) : "",
-    line: row?.kind === "soul" ? "Soul is already on it." : row?.updater || row?.kind === "updater" ? "It is waiting in its update mode." : listed || plat ? "Soul HE knows this keyboard." : "Soul HE has not seen this keyboard before. That is fine.",
+    line: row?.kind === "soul" ? "Soul is already on it." : row?.updater || row?.kind === "updater" ? "It is waiting in its update mode." : f.template ? "Soul HE already learned how this keyboard updates." : listed || plat ? "Soul HE knows this keyboard." : "Soul HE has not seen this keyboard before. That is fine.",
   };
 }

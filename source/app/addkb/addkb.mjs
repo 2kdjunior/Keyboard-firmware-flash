@@ -46,7 +46,7 @@ export function mountAddKb(el, env = {}) {
   const hid = env.hid === undefined ? navigator.hid : env.hid, usb = env.usb === undefined ? navigator.usb : env.usb;
   const desktop = env.desktop === undefined ? window.soulDesktop || null : env.desktop;
   const ls = env.storage || localStorage, st = createStore(ls), host = createHost(document);
-  const eng = env.engine || createEngine({ mods: env.mods, hid, usb });
+  const eng = env.engine || createEngine({ mods: env.mods, hid, usb, wait: env.wait });
   const ms = { ...MS, ...env.ms };
   let page = env.page || {};
   const S = { screen: "", facts: null, key: null, ways: [], way: null, learned: null, learnResult: null, list: [], hits: new Set(), run: 0 };
@@ -118,7 +118,7 @@ export function mountAddKb(el, env = {}) {
     const rest = list.filter((f) => identify(f.vid, f.pid)?.kind !== "soul");
     if (!rest.length) return S.screen === "wait" ? undefined : go("wait");
     if (["found", "never"].includes(S.screen) && rest.some((f) => f.key === S.key)) return;
-    if (rest.length === 1 && rest[0].listed) return choose(rest[0]);
+    if (rest.length === 1 && (rest[0].listed || st.learned(rest[0].key))) return choose(rest[0]);   // one we know, or learned before
     go("pick");
   }
 
@@ -158,7 +158,7 @@ export function mountAddKb(el, env = {}) {
   }
   function go(screen, extra = {}) {
     S.moved = !!S.screen;
-    S.screen = screen; Object.assign(S, extra);
+    S.screen = screen; S.canHelp = false; Object.assign(S, extra);
     if (S.key && S.way && STEP_OF[screen] >= 2 && !["backdone"].includes(screen))
       st.note(S.key, { vid: S.facts?.vid ?? null, pid: S.facts?.pid ?? null, name: S.info?.name || "", devId: S.facts?.devId ?? null, way: S.way.id, screen });
     draw(SCREENS[screen]());
@@ -306,14 +306,14 @@ export function mountAddKb(el, env = {}) {
           let m;
           try { m = await eng.part("record"); }
           catch (e) { if (!(e instanceof Missing)) throw e; if (!S.noRecorder) return go("record", { noRecorder: true }); say(`${e.message} You can still open a recording you already have.`, "bad"); return; }
-          if (spot.isConnected) m.mountRecorder(spot, { vid: S.facts.vid, pid: S.facts.pid, onTrace: (t, i) => (i?.update === false ? undefined : run(() => read(t))) });   // it says itself when no update went by
+          if (spot.isConnected) m.mountRecorder(spot, { vid: S.facts.vid, pid: S.facts.pid, onTrace: (t, i) => (i?.update === false ? undefined : run(() => read(t, i?.files))) });   // it says itself when no update went by
         });
       },
     }),
     reading: () => ({ html: `<div><h2>Reading the recording</h2><p>Soul HE works out how the updater talks to your keyboard. It only trusts itself if it can rebuild every single message.</p></div><span class="akb-wait">Working on it</span>` }),
     refused: () => ({
       html: `<div><h2>That recording was not enough</h2><p>${esc(S.why)}</p></div><p>Nothing was changed on your keyboard.</p>`,
-      main: ["Record again", () => go("record")], more: [["Open another recording", openTrace], ["Back", home]], fold: otherWays(), ready: wireFold,
+      main: ["Record again", () => go("record")], more: [S.canHelp ? ["Add the maker's firmware file", async () => { const f = await pickFile(".bin,.hex,.img,.fw,.dfu"); if (f) await read(S.trace, [f]); }] : null, ["Open another recording", openTrace], ["Back", home]], fold: otherWays(), ready: wireFold,
     }),
     needstock: () => ({
       html: `<div><h2>Bring the maker's firmware</h2><p>Somebody already learned how this keyboard updates. To keep your way back, Soul HE needs the maker's firmware file for it. It checks that the file is the right one.</p></div>
@@ -483,8 +483,9 @@ export function mountAddKb(el, env = {}) {
     const f = await pickFile(".json,.pcapng,.pcap,.cap");
     if (f) await read(f.bytes);
   }
-  async function read(trace) {
-    go("reading");
+  // files: firmware files that went by while it recorded, or the owner's own
+  async function read(trace, files = []) {
+    go("reading"); S.trace = null;
     await sleep(30);   // let the screen show before the work starts
     let r;
     try {
@@ -492,21 +493,25 @@ export function mountAddKb(el, env = {}) {
       const t = await m.readTrace(trace);
       if (S.facts.vid != null && t?.devices?.length && !t.devices.some((d) => d.vid === S.facts.vid && d.pid === S.facts.pid))
         throw new Error("That recording is of another keyboard.");
+      S.trace = t;
       r = await m.learn(t, {});
+      // The maker's file helps where the recording alone was not enough
+      for (const f of files || []) if (!r?.ok && f?.bytes?.length) { const again = await m.learn(t, { stock: new Uint8Array(f.bytes) }); if (again?.ok) r = again; }
     } catch (e) { r = { ok: false, why: e.message }; }
     if (!r?.ok || !r.template) {
       const why = r?.why || "Soul HE could not make sense of it.";
       S.learnResult = { key: S.key, ok: false, why }; rethink();
-      return go("refused", { why });
+      return go("refused", { why, canHelp: !!S.trace && !/^(encrypted|signed|no-update|layout|damaged)$/.test(r?.code || "") });
     }
     // It must explain everything it saw, or it is not believed
     if (!(r.proof?.packets > 0) || r.proof.explained !== r.proof.packets)
       return go("refused", { why: "Soul HE could not rebuild every message in it, so it does not trust what it learned." });
     if (!r.stock?.bytes?.length) return go("refused", { why: "The recording does not hold the whole firmware. Let the maker's updater run to the end, even if the keyboard is already up to date." });
-    const name = S.info.name;
-    const kept = await st.keepStock(S.key, r.stock.bytes, { base: r.stock.base, name }, desktop).catch((e) => ({ error: e.message }));
+    // Where in the chip it belongs: the program itself knows it better than the messages, which may count from zero
+    const name = S.info.name, base = ([r.template.image?.info?.base, r.stock.base].find((b) => b >= 0x08000000) ?? r.stock.base ?? 0) >>> 0;
+    const kept = await st.keepStock(S.key, r.stock.bytes, { base, name }, desktop).catch((e) => ({ error: e.message }));
     if (kept.error) return go("refused", { why: kept.error });
-    S.learned = { template: r.template, chip: chipFor(r), name, from: "recording", proven: false, packets: r.proof.packets, stock: { sha256: kept.sha256, size: r.stock.bytes.length, base: r.stock.base >>> 0 }, wiring: null };
+    S.learned = { template: r.template, chip: chipFor(r), name, from: "recording", proven: false, packets: r.proof.packets, stock: { sha256: kept.sha256, size: r.stock.bytes.length, base }, wiring: null };
     st.keepLearned(S.key, S.learned);
     S.learnResult = null; rethink();
     S.way = S.ways.find((w) => w.id === "learned") || S.way;
@@ -566,8 +571,8 @@ export function mountAddKb(el, env = {}) {
   async function write(bytes, from, doing) {
     S.wrote = false;
     try {
-      await eng.write({ template: S.learned.template, bytes, vid: S.facts.vid, pid: S.facts.pid, from,
-        onProgress: (f, t) => { if (f > 0) S.wrote = true; bar(f, t || doing); }, log: (t) => console.debug("[addkb]", t) });
+      await eng.write({ template: S.learned.template, bytes, vid: S.facts.vid, pid: S.facts.pid, from, other: S.learned.from === "file",
+        onProgress: (f) => { if (f > 0) S.wrote = true; bar(f, doing); }, log: (t) => console.debug("[addkb]", t) });
       S.wrote = true;
     } catch (e) { if (e.written) S.wrote = true; throw e; }
   }

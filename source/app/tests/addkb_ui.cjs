@@ -44,7 +44,7 @@ const world = (opt) => {
   const L = { connect: [], disconnect: [] }, hid = [];
   const W = window.W = { opt: { ...opt }, writes: [], log: [] };
   const dev = (vid, pid, name, cols) => ({ vendorId: vid, productId: pid, productName: name, opened: false, collections: cols.map(([usagePage, usage]) => ({ usagePage, usage })),
-    async open() { if (W.opt.mute) throw new Error("no"); this.opened = true; }, async close() { this.opened = false; }, addEventListener() {}, removeEventListener() {},
+    async open() { if (W.opt.mute && W.writes.length) throw new Error("no"); this.opened = true; }, async close() { this.opened = false; }, addEventListener() {}, removeEventListener() {},
     async sendReport(id, b) { W.log.push("cmd:" + b[0].toString(16)); if (b[0] === 0xd7) { W.drop(this); setTimeout(() => W.add(W.updater()), 60); } } });
   W.add = (d) => { hid.push(d); L.connect.forEach((f) => f({ device: d })); };
   W.drop = (d) => { const i = hid.indexOf(d); if (i >= 0) { hid.splice(i, 1); L.disconnect.forEach((f) => f({ device: d })); } };
@@ -68,13 +68,17 @@ const world = (opt) => {
     record: async () => ({ mountRecorder(el, o) { W.rec = o; el.innerHTML = `<button class="primary" id="fakerec">Start watching</button>`; el.firstChild.onclick = () => o.onTrace({ format: "soulhe-trace", v: 1, devices: [{ id: 0, vid: W.opt.traceVid || 0x1234, pid: 0x5678 }], events: [] }); } }),
     learn: async () => ({
       readTrace: async (t) => (t instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(t)) : t),
-      learn: async () => W.opt.refuse ? { ok: false, why: W.opt.refuse } : { ok: true, template: { v: 1, app: 0x08005000, say: ["a5"] }, chip: W.opt.chip ?? "at32f405", stock: { bytes: stock, base: 0x08005000 }, proof: { packets: 420, explained: W.opt.explained ?? 420 } },
+      learn: async (_t, o) => W.opt.needfile && !o?.stock?.length ? { ok: false, code: "not-found", why: "Pieces are missing." } : W.opt.refuse ? { ok: false, why: W.opt.refuse } : { ok: true, template: { v: 1, app: 0x08005000, say: ["a5"], sections: [{ ch: { k: "out", r: 0 } }], device: { vid: 0x1234, pid: 0x0bad, collections: [{ usagePage: 0xff01, usage: 1 }] }, enter: { from: { vid: 0x1234, pid: 0x5678 }, to: { vid: 0x1234, pid: 0x0bad }, sameId: false, steps: [{ k: "o", ch: { k: "out", r: 0 }, b: "a5" }] } }, chip: W.opt.chip ?? "at32f405", stock: { bytes: stock, base: 0x08005000 }, proof: { packets: 420, explained: W.opt.explained ?? 420 } },
       canCarry: (t, b) => ({ ok: b.length < 0x20000, why: "too big" }),
-      replay: async (t, bytes, link, { onProgress }) => {
-        W.log.push(`replay:${link.from}:${same(bytes, stock) ? "stock" : same(bytes, soulBytes) ? "soul" : "?"}`);
+      enter: async (t, link) => {
         if (W.opt.noenter) throw new Error("The keyboard did not go into its update mode.");
-        for (const d of [...hid]) W.drop(d);
-        await wait(40); W.add(W.updater());
+        if (link.of[0].productId !== 0x5678) throw new Error("wrong channel"); W.entered = true;
+        for (const d of [...hid]) W.drop(d); setTimeout(() => W.add(W.updater()), 40);
+      },
+      replay: async (t, bytes, link, { onProgress }) => {
+        if (link.of[0].productId !== 0x0bad) throw new Error("not in update mode");
+        const from = W.entered ? "stock" : "updater"; W.entered = false;
+        W.log.push(`replay:${from}:${same(bytes, stock) ? "stock" : same(bytes, soulBytes) ? "soul" : "?"}`);
         for (let i = 1; i <= 10; i++) {
           await wait(W.opt.slow || 15); onProgress(i / 10, "Writing");
           if (i === 5 && W.opt.cut) { W.opt.cut = false; W.clear(); throw new Error("The keyboard stopped answering half way."); }
@@ -83,7 +87,7 @@ const world = (opt) => {
         if (same(bytes, stock)) { if (!W.opt.dead) W.add(W.maker()); } else if (!W.opt.nosoul) W.add(W.soul());
       },
     }),
-    link: async () => ({ openLink: async (o) => ({ from: o.from, close() {} }) }),
+    link: async () => ({ hidLink: (of) => ({ of, close() {} }) }),
     anyfw: async () => ({ soulFor: async (o) => { W.asks = [...(W.asks || []), o]; if (W.opt.nofit) return { ok: false, why: "This chip has too little memory for Soul." };
       if (W.opt.oneway && !o.selfErase) return { ok: false, why: "x", need: "selfErase" }; return { ok: true, bytes: soulBytes, back: W.opt.oneway ? "self" : "maker", notes: [] }; } }),
   };
@@ -91,7 +95,7 @@ const world = (opt) => {
   W.start = async () => {
     const { mountAddKb } = await import("/addkb/addkb.mjs");
     const env = { mods: W.mods, desktop: W.opt.web ? null : { saveFirmware: async (k, n) => { W.log.push("save:" + n); return "Documents\\Soul HE\\stock-backup"; }, saveInfo: async (n, t) => { W.shared = t; return n; } },
-      ms: { poll: 20, back: 600, soul: 600, tick: 40, attach: 150, settle: 40 }, page: W.page || {} };
+      ms: { poll: 20, back: 600, soul: 600, tick: 40, attach: 150, settle: 40 }, wait: { look: 15, first: 500, restart: 500, leave: 900 }, page: W.page || {} };
     W.ui = mountAddKb(document.getElementById("addkb"), env);
   };
 };
@@ -166,7 +170,7 @@ const world = (opt) => {
     const shared = await p.evaluate(() => W.shared); ok(JSON.parse(shared).format === "soulhe-learned" && !shared.includes("b64"), "the shared file is made, without the maker's firmware");
     await more(p, "Put my stock firmware back"); await scr(p, "back"); await tidy(p, "back"); await shot(p, "4-back"); await main(p); await scr(p, "backdone");
     ok(/cmd:d7 replay:updater:stock$/.test(await log(p)), "back: Soul hands over to the updater, the stock firmware goes on"); await shot(p, "4-backdone");
-    await main(p); await scr(p, "pick"); ok(!p.errs.length, "no page errors " + p.errs);
+    await main(p); await scr(p, "found"); ok(!p.errs.length, "no page errors " + p.errs);
 
     // A2. the next owner opens that file
     p = await open({}, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await scr(p, "found"); await p.click(".akb-fold summary");
@@ -179,7 +183,7 @@ const world = (opt) => {
     await give(() => main(p), { name: "stock.bin", mimeType: "application/octet-stream", buffer: stockBuf });
     await scr(p, "learned"); await main(p); await scr(p, "proofgood"); ok(/^\S*save:\S+ replay:stock:stock$/.test(await log(p)), "no recording, but the proof still comes first");
     // A3. restart half way: carries on from there
-    p = await open({ stay: true }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await scr(p, "found"); ok(/Carry on/.test(await txt(p)), "after a restart: Carry on");
+    p = await open({ stay: true }, p); await scr(p, "found"); ok(/Carry on/.test(await txt(p)) && /already learned/.test(await txt(p)), "after a restart: knows the keyboard, Carry on");
     await main(p); await scr(p, "ready"); ok(await p.isDisabled(".akb-go"), "and it is where it was, not agreed to yet"); await p.check("#akb-oneway");
     p = await open({ stay: true, start: "soul" }, p); await scr(p, "keys"); ok(await p.evaluate(() => W.ui.state.key === "1234-5678"), "restarted with Soul on it: straight to the keys, still knows which keyboard it is");
     await more(p, "Some keys are wrong"); await scr(p, "back"); ok(/Some keys are wrong/.test(await txt(p)), "wrong keys: a way on");
@@ -190,6 +194,13 @@ const world = (opt) => {
     ok(!(await log(p)).includes("replay") && !(await p.evaluate(() => localStorage.getItem("soulhe-addkb-learned-1234-5678"))), "and nothing is written or kept");
     p = await open({ explained: 419 }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await toLearned(p); await scr(p, "refused"); ok(/could not rebuild every message/.test(await txt(p)), "one message not explained: not trusted");
     p = await open({ traceVid: 0x9999 }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await toLearned(p); await scr(p, "refused"); ok(/another keyboard/.test(await txt(p)), "a recording of another keyboard is refused");
+    // The app closed after learning, before the proof: it still comes first
+    p = await open({}, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await toLearned(p); await scr(p, "learned");
+    p = await open({ stay: true }, p); await scr(p, "found"); await main(p); await scr(p, "learned"); ok(!/replay/.test(await log(p)), "closed before the proof: no Soul on offer yet");
+    await main(p); await scr(p, "proofgood"); ok(/replay:stock:stock$/.test(await log(p)), "and the owner's own firmware still goes first");
+    // A recording that needs the maker's file
+    p = await open({ needfile: true }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await toLearned(p); await scr(p, "refused");
+    await give(() => more(p, "Add the maker's firmware file"), file("stock.bin", "maker's file")); await scr(p, "learned"); ok(true, "the maker's own file helps a recording that was not enough");
     p = await open({ dead: true }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await toLearned(p); await scr(p, "learned"); await main(p); await scr(p, "prooffail");
     ok(/will not go on/.test(await txt(p)), "proof failed: no Soul"); await tidy(p, "proof failed"); await shot(p, "x-prooffail");
     await p.evaluate(() => { W.opt.dead = false; W.add(W.updater()); }); await main(p); await scr(p, "proofgood"); ok(/replay:updater:stock$/.test(await log(p)), "Try again finishes it from the update mode");
