@@ -15,7 +15,8 @@
 
 #include "hardware/hardware.h"
 
-#include "any_gd32f303.h"
+#include "any_chip.h"
+#include "soul_any_pages.h"
 #include "commands.h"
 #include "eeconfig.h"
 #include "soul.h"
@@ -64,6 +65,7 @@ bool sa_hw_pin_read(uint8_t pin) {
 }
 
 #define any_pin_ok(pin) (gd_port(pin) != 0)
+#define ANY_WIRE_ON_PAGES 1
 #include "soul_any_sa.h"
 
 // ADC0 at 120 / 4 = 30 MHz, 12 bits, 28.5 cycles of sampling: 1.4 us a reading
@@ -99,38 +101,5 @@ uint16_t sa_hw_adc(uint8_t channel) {
     ;
   return (uint16_t)ADC_RDATA(ADC0);
 }
-
-//--------------------------------------------------------------------+
-// The wiring block and the SOULWIRE block: a page each, before the settings
-//--------------------------------------------------------------------+
-
-_Static_assert(SA_PAGE_SIZE <= GD_PAGE, "the blocks fit");
-
-const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)SOUL_ANY_CFG->pages; }
-const uint8_t *sa_hw_wire_page(void) { return (const uint8_t *)SOUL_ANY_CFG->pages + GD_PAGE; }
-
-static bool gd_page_save(uint32_t page, const void *data, uint32_t len) {
-  if (len > GD_PAGE || !gd_own_page(page) || !gd_flash_erase(page))
-    return false;
-  uint32_t w[16];
-  const uint8_t *in = data;
-  for (uint32_t i = 0; i < len; i += sizeof(w)) {
-    const uint32_t n = M_MIN(len - i, (uint32_t)sizeof(w));
-    memset(w, 0xFF, sizeof(w));
-    memcpy(w, in + i, n);
-    if (!gd_flash_program(page + i, w, (n + 3) / 4))
-      return false;
-  }
-  return true;
-}
-
-bool sa_hw_page_write(const void *data, uint32_t len) {
-  return gd_page_save(SOUL_ANY_CFG->pages, data, len);
-}
-bool sa_hw_page_erase(void) { return gd_page_save(SOUL_ANY_CFG->pages, 0, 0); }
-bool sa_hw_wire_write(const void *data, uint32_t len) {
-  return gd_page_save(SOUL_ANY_CFG->pages + GD_PAGE, data, len);
-}
-bool sa_hw_wire_erase(void) { return gd_page_save(SOUL_ANY_CFG->pages + GD_PAGE, 0, 0); }
 
 bool sa_hw_lext(void) { return (RCU_BDCTL & RCU_BDCTL_LXTALEN) != 0; }

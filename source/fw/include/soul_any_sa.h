@@ -101,3 +101,41 @@ void sa_hw_after_commit(const sa_block_t *b) {
   soul_reset();
 #endif
 }
+
+#if defined(ANY_WIRE_ON_PAGES)
+//--------------------------------------------------------------------+
+// The wiring block and the SOULWIRE block: a page each, before the settings
+//--------------------------------------------------------------------+
+
+_Static_assert(SA_PAGE_SIZE <= ANY_PAGE, "the blocks fit");
+
+const sa_block_t *sa_hw_page(void) { return (const sa_block_t *)SOUL_ANY_CFG->pages; }
+const uint8_t *sa_hw_wire_page(void) { return (const uint8_t *)SOUL_ANY_CFG->pages + ANY_PAGE; }
+
+static bool any_page_save(uint32_t page, const void *data, uint32_t len) {
+  if (len > ANY_PAGE || !any_page_own(page) || !any_page_erase(page))
+    return false;
+  uint32_t w[16];
+  const uint8_t *in = data;
+  for (uint32_t i = 0; i < len; i += sizeof(w)) {
+    const uint32_t n = M_MIN(len - i, (uint32_t)sizeof(w));
+    memset(w, 0xFF, sizeof(w));
+    memcpy(w, in + i, n);
+    if (!any_page_program(page + i, w, (n + 3) / 4))
+      return false;
+  }
+  return true;
+}
+
+// More keys than this build has room for: refused, so no key is silently dead
+bool sa_hw_page_write(const void *data, uint32_t len) {
+  if (len >= sizeof(sa_block_t) && ((const sa_block_t *)data)->num_keys > NUM_KEYS)
+    return false;
+  return any_page_save(SOUL_ANY_CFG->pages, data, len);
+}
+bool sa_hw_page_erase(void) { return any_page_save(SOUL_ANY_CFG->pages, 0, 0); }
+bool sa_hw_wire_write(const void *data, uint32_t len) {
+  return any_page_save(SOUL_ANY_CFG->pages + ANY_PAGE, data, len);
+}
+bool sa_hw_wire_erase(void) { return any_page_save(SOUL_ANY_CFG->pages + ANY_PAGE, 0, 0); }
+#endif

@@ -25,10 +25,11 @@
  */
 #include "hardware/hardware.h"
 
-#include "any_gd32f303.h"
+#include "any_chip.h"
 #include "eeconfig.h"
 #include "gd32f30x_ctc.h"
 #include "soul_at32.h"
+#include "soul_any.h"
 #include "soul_at32_hw.h"
 #include "tusb.h"
 

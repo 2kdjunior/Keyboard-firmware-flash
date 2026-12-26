@@ -746,7 +746,7 @@ def main() -> None:
         inc += [f"-isystem{gd / 'CMSIS'}", f"-isystem{gd / 'CMSIS' / 'GD' / 'GD32F30x' / 'Include'}",
                 f"-isystem{gd / 'GD32F30x_standard_peripheral' / 'Include'}", f"-isystem{FW / 'hardware' / 'gd32f30x'}"]
         defs = ["-DGD32F30X_HD", "-DUSE_STDPERIPH_DRIVER", "-DF_CPU=120000000L", "-DSTM32F103xE"]
-    elif driver == "n32g43x":
+    elif driver in ("n32g43x", "any_n32g43x"):
         # Nations N32G43x (docs/MCHOSE.md): Nations' N32G43x SDK device header
         # (BSD-style licence, deps/n32g43x-sdk, register definitions only) as a
         # system header. Start-up, clocks, flash, ADC are Soul's own

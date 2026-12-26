@@ -657,6 +657,18 @@ N32G43X = Driver(
 )
 
 
+# The movable N32G43x image (docs/ANY-CHIP.md, src/hardware/any_n32g43x)
+ANY_N32G43X = Driver(
+    platformio=PlatformIO(board="none", ldscript="soul-any-cm.ld", framework="none", platform="none"),
+    tinyusb=TinyUSB(mcu="stm32f1", portable=[], fsdev_port_header="fsdev_any_n32g43x.h"),
+    metadata=Metadata(
+        bootloader=Bootloader(address=0x08000000, magic=0xDEADBEEF),
+        flash=Flash(sector_sizes=UniformSectors(size=2048, num_sectors=5), empty_value=0xFFFFFFFF),
+        adc=N32G43X.metadata.adc,
+    ),
+)
+
+
 # Nations N32H48x (Cortex-M4F, 240 MHz, 512 KB flash in 8 KB sectors, 160 KB
 # RAM, a high-speed DWC2 USB core with its own PHY) behind the maker's own
 # bootloader, as on the Luminkey Magger60 HE and MCHOSE's N32H boards
