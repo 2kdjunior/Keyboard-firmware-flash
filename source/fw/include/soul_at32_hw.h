@@ -41,8 +41,10 @@ void sa_hw_delay_us(uint32_t us);
 // count of every sa_hw_pin_mode / sa_hw_pin_write (any pin, any caller): the
 // same count later = no pin has been touched since. Only the AT32F405 port
 // has them; without them the scan keeps its plain wait (SA_HEAD_START 0).
-// (3.0: the other chips have them in the builds with SA_CHAIN)
-#if defined(AT32F405RCT7) || defined(SA_HOST_TEST) || defined(SA_CHAIN)
+// (3.0: the other chips have them in the builds with SA_CHAIN or
+// SA_SETTLE_WORK)
+#if defined(AT32F405RCT7) || defined(SA_HOST_TEST) || defined(SA_CHAIN) ||  \
+    defined(SA_SETTLE_WORK)
 #define SA_HW_TIMED 1
 uint32_t sa_hw_cycles(void);
 uint32_t sa_hw_pin_epoch(void);

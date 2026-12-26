@@ -130,7 +130,14 @@ static void ch58x_digital_in(uint8_t p, bool on) {
     R32_PIN_IN_DIS |= bit;
 }
 
+// For the scan's work while an address settles (soul_at32_hw.h): when a pin
+// was last moved, and whether one was since
+static uint32_t sa_pin_epoch;
+uint32_t sa_hw_cycles(void) { return board_cycle_count(); }
+uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
+
 void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
+  sa_pin_epoch++;
   const uint8_t p = ch58x_pin(pin);
   if (p == CH58X_NONE)
     return;
@@ -168,6 +175,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
 }
 
 void sa_hw_pin_write(uint8_t pin, bool level) {
+  sa_pin_epoch++;
   const uint8_t p = ch58x_pin(pin);
   if (p == CH58X_NONE)
     return;

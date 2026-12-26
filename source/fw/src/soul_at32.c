@@ -713,7 +713,7 @@ static uint8_t sa_order_n;
 static uint32_t sa_site_state(uint16_t site) {
   return sa_wire ? site / sa_wire->src.ninputs : site / 16u;
 }
-static uint32_t sa_site_input(uint16_t site) {
+__attribute__((unused)) static uint32_t sa_site_input(uint16_t site) {
   return sa_wire ? site % sa_wire->src.ninputs : site % 16u;
 }
 
