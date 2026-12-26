@@ -73,10 +73,17 @@ static distance_curve_t curve;
 #if defined(SOUL_SETTINGS_OFFSET)
 static uint8_t curve_is;
 #endif
+#define SOUL_ULTRA_READING 7    // of 1023, 0.10 mm on the standard curve
+#define SOUL_REBOUND_READING 24 // 0.3 mm
 __attribute__((noinline)) static void matrix_curve_load(void) {
 #if defined(SOUL_SETTINGS_OFFSET)
   curve_is = soul_settings->switch_curve;
   curve = distance_curve(curve_is);
+  // (the readings where the standard curve gets to them)
+  soul_points.ultra =
+      curve_is ? distance_at(curve, SOUL_ULTRA_READING) : SOUL_ULTRA_POINT;
+  soul_points.rebound =
+      curve_is ? distance_at(curve, SOUL_REBOUND_READING) : SOUL_REBOUND_POINT;
 #else
   curve = distance_curve(0);
 #endif

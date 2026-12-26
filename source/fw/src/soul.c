@@ -1719,7 +1719,7 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     memcpy(&out[10], &secs, 4);
     put16(&out[14], soul_bump.trips);
     out[16] = soul_bump.active;
-    out[17] = SOUL_ULTRA_POINT;
+    out[17] = soul_points.ultra;
     put16(&out[18], soul_travel_um());
     // [20] 1 = generic V1 build whose keys come from the board block (0xCE),
     // 2 = Soul AT32, wiring from the key finder (0xD8..0xDF)

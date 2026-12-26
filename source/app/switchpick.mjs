@@ -9,20 +9,19 @@
 // or a shop publishes (core/bench/switch_curves.py), good to about 10 to 15 %
 // between magnets. k 0 is the standard curve, libhmk's fit to GEON Raw HE
 // (8.5; the same sum from its published numbers gives 6.4, up to 0.1 mm apart).
-// Where no magnet numbers are published only the travel is known.
+// The TTC has only its travel published.
 // Nothing here was measured on a keyboard.
 export const CMD_TRAVEL = 0xbd;
 
 // k in eighths and travel in 20 um, as the firmware takes them
 export const SWITCHES = [
   { id: "std", name: "Standard (4.0 mm)", k8: 0, t20: 0, src: "" },
-  { id: "geonraw", name: "GEON Raw HE", k8: 0, t20: 170, src: "3.4 mm: geon.works, divinikey.com. The standard curve was measured on these" },
+  { id: "geonraw", name: "GEON Raw HE or TTC King of Magnetic", k8: 0, t20: 170, src: "3.4 mm: geon.works, kbd.news. The standard curve was fitted to the GEON; nobody publishes the TTC's magnet" },
   { id: "jade", name: "Gateron Magnetic Jade / Jade Pro (3.5 mm)", k8: 75, t20: 175, src: "120 to 700 gauss, 3.5 mm: us.maxgaming.com" },
   { id: "jade32", name: "Gateron Magnetic Jade (3.2 mm)", k8: 71, t20: 160, src: "125 to 700 gauss, 3.2 mm: us.maxgaming.com" },
   { id: "ks20", name: "Gateron KS-20 White", k8: 140, t20: 205, src: "102 to 905 gauss, 4.1 mm: gateron.com" },
   { id: "astroaim", name: "Akko AstroAim", k8: 85, t20: 175, src: "110 to 720 gauss, 3.5 mm: akkogear.eu" },
   { id: "raed", name: "AEBoards Raed", k8: 142, t20: 195, src: "100 to 900 gauss, 3.9 mm: mechanicalkeyboards.com" },
-  { id: "ttckom", name: "TTC King of Magnetic", k8: 0, t20: 170, src: "3.4 mm: kbd.news. No magnet numbers published", travelOnly: true },
 ];
 
 const parse = (r) => ({ k8: r[1], t20: r[2] });
@@ -78,12 +77,12 @@ export function createSwitchPick(ctx) {
     if (!now) { box.innerHTML = ""; return; }
     const cur = findSwitch(now);
     box.innerHTML = `<div class="lrow"><div><b>Your switches</b><small>So the depths in mm are the real ones.</small></div>
-      <select id="swpick" aria-label="Your switches">${cur ? "" : `<option value="" selected>Another switch</option>`}${SWITCHES.map((s) =>
+      <select id="swpick" style="width:auto;max-width:300px" aria-label="Your switches">${cur ? "" : `<option value="" selected>Another switch</option>`}${SWITCHES.map((s) =>
         `<option value="${s.id}"${s === cur ? " selected" : ""}>${s.name}</option>`).join("")}</select></div>
       <details class="tuck"><summary>How it works</summary>
-        <p class="note">Every key keeps firing at the same place. Only the numbers change, for example from 1.00 to ${realMm(SWITCHES[1], 1).toFixed(2)} mm with GEON Raw HE. Rapid Trigger distances keep their setting, so check them after you pick.</p>
+        <p class="note">Every key keeps firing at the same place. Only the numbers change, for example from 1.00 to ${realMm(SWITCHES[1], 1).toFixed(2)} mm on a GEON Raw HE. Rapid Trigger distances keep their setting, so check them after you pick.</p>
         <p class="note">Not sure, or not in the list? Leave it on Standard. The keyboard can't tell which switch it has: pressing a key slowly shows it the top and the bottom, not what lies between.</p>
-        <p class="note">${cur?.src ? `Worked out from published numbers (${cur.src}). ` : ""}Not measured on a keyboard. ${cur?.travelOnly ? "Only the full travel is known for this one." : "Expect about 0.1 mm either way."}</p>
+        <p class="note">${cur?.src ? `Worked out from published numbers (${cur.src}). ` : ""}Not measured on a keyboard. Expect about 0.1 mm either way.</p>
       </details>`;
     $("swpick").disabled = busy;
     $("swpick").addEventListener("change", pick);

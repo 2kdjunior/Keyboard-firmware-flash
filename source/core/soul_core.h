@@ -198,6 +198,15 @@ typedef enum {
 #define SOUL_REBOUND_POINT                                                     \
   ((255 * 300 + SOUL_TRAVEL_UM / 2) / SOUL_TRAVEL_UM + 1)
 
+// The two fixed depths, in travel units. They are the standard curve's;
+// matrix.c moves them to the same readings on a picked switch's curve, or a
+// steeper one would put them nearer to the noise
+typedef struct {
+  uint8_t ultra;   // SOUL_ULTRA_POINT
+  uint8_t rebound; // SOUL_REBOUND_POINT
+} soul_points_t;
+extern soul_points_t soul_points;
+
 typedef struct {
   uint32_t top_us; // when the key reached `low`
   uint8_t low;     // the lowest travel since it came back up

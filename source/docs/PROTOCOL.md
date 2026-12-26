@@ -169,7 +169,8 @@ Kept in the settings as `switch_curve` and `switch_travel`, both 0 after an upda
 a switch is picked. The curve and travel are for the whole keyboard, not per key or profile.
 
 Set with [4] = 1 moves, in all profiles, the actuation point, the Intent point and speed, the top dead zone
-and Lowest point mode's learned points onto the new curve. Not moved: Rapid Trigger distances, the Intent
+and Lowest point mode's learned points onto the new curve. The two fixed depths (Ultra Click's point, INFO byte 17, and the 0.3 mm a
+bounce at the top must pass) sit at the same readings too. Not moved: Rapid Trigger distances, the Intent
 lift, full-press depths, the bottom dead zone and the depth floor. The program always sends 1.
 
 Why the keyboard doesn't find k by itself: it knows a key's reading at rest and at the bottom and nothing
