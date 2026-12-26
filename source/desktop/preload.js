@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   saveSettings: (name, text) => ipcRenderer.invoke("save-settings", name, text),
   saveInfo: (name, text) => ipcRenderer.invoke("save-info", name, text),
   saveFirmware: (kind, name, bytes) => ipcRenderer.invoke("save-firmware", kind, name, bytes),
+  // A keyboard is being written: the PC stays awake and closing asks (3.0, app/safewrite.mjs)
+  writing: (on) => ipcRenderer.invoke("writing", on === true),
   openCatcher: (url) => ipcRenderer.invoke("open-catcher", url),
   onCatcher: (cb) => ipcRenderer.on("catcher", (e, msg) => cb(msg)),
   // Record the maker's own update (3.0, app/recordui.mjs). { url, vid, pid } opens the
