@@ -52,9 +52,6 @@ class Core:
         d = self.uc.mem_read(self.S["sa_values"], 2 * self.board.nk)
         return [int.from_bytes(d[2 * i:2 * i + 2], "little") for i in range(self.board.nk)]
 
-    def walked(self):
-        self.loop(2)
-
     def loop(self, n=1):
         self.want_passes = self.passes + n
         self.until = None

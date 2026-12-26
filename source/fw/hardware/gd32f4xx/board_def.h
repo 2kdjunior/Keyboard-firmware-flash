@@ -36,6 +36,8 @@
 // multiplexer columns (`analog_column_seq`), as on the STM32F405 driver
 #define ANALOG_HAS_FRAME_COUNT 1
 #define ANALOG_HAS_COLUMN_SEQ 1
+// As many keys as the build has slots (`analog_num_keys`; quiet keys)
+#define ANALOG_HAS_KEY_COUNT 1
 
 #if !defined(ADC_OVERSAMPLE)
 // Conversions per multiplexer input per select state, averaged. The regular

@@ -43,6 +43,27 @@
 // Settle time after changing the multiplexer address
 #define ADC_SAMPLE_DELAY 4
 
+// 3.0: 4 conversions a reading instead of 8. The 5 inputs then take 13.3 us
+// an address instead of 26.7, a scan about 300 us instead of 515, and the key
+// filter averages over the same time as before, so nothing is lost.
+#define ADC_HW_OVERSAMPLE_RATIO ADC_OVERSAMPLING_RATIO_MUL4
+#define ADC_HW_OVERSAMPLE_SHIFT ADC_OVERSAMPLING_SHIFT_2B
+
+// 3.0: the noise floor, the Rapid Trigger guard, quiet keys (a key at rest
+// costs a tenth of a moving one), key changes sent in the middle of a scan,
+// and the key filter for the time of a scan: 16 addresses of 4 us
+// settling, 5 x 4 conversions of 20 cycles at 30 MHz (13.3 us) and about 2 us
+// of interrupts (calculated)
+#define MATRIX_NOISE_FLOOR 1
+#define MATRIX_RT_GUARD 5
+#if !defined(MATRIX_NO_QUIET_KEYS)
+#define MATRIX_QUIET_KEYS 1
+#endif
+#define MATRIX_CHANGE_HOOK 1
+#define MATRIX_FILTER2 310
+// 5 ms, counted in scans
+#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 16
+
 // Bootmagic: hold Esc while plugging in -> the Wooting bootloader's update
 // mode. (The bootloader's own combo, Fn + Backspace at plug-in, works without
 // Soul and is the one to rely on.)

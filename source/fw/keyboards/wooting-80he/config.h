@@ -41,6 +41,21 @@
 // 4 us leaves margin and still scans 16 addresses in well under 1 ms.
 #define ADC_SAMPLE_DELAY 4
 
+// 3.0: the noise floor, the Rapid Trigger guard, quiet keys (a key at rest
+// costs a tenth of a moving one), key changes sent in the middle of a scan,
+// and the key filter for the time of a scan: 16 addresses of 4 us
+// settling, 12 conversions of 27 cycles at 40 MHz (8.1 us) and about 1.5 us
+// of interrupts (calculated)
+#define MATRIX_NOISE_FLOOR 1
+#define MATRIX_RT_GUARD 5
+#if !defined(MATRIX_NO_QUIET_KEYS)
+#define MATRIX_QUIET_KEYS 1
+#endif
+#define MATRIX_CHANGE_HOOK 1
+#define MATRIX_FILTER2 218
+// 5 ms, counted in scans
+#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 23
+
 // Bootmagic: hold Esc while plugging in -> the Wooting bootloader's update
 // mode. (The bootloader's own combo, Pause + Right arrow at plug-in, works
 // without Soul and is the one to rely on.)

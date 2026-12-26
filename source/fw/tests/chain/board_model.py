@@ -261,12 +261,15 @@ def checks(start, names, most=3, ms=1.0):
         ok(off() <= most, f"  keys at every depth read right (within {off()} counts), {us:.0f} us a scan (the matrix takes one every {seen:.0f}), "
            f"{b.nk * 1e6 / us:,.0f} key readings a second, shortest wait {min(kb.settles or [0]):.1f} us")
         kb.fault = "dead"
+        b.press = {0: 0.9, b.nk // 2: 0.6}
         t = kb.now()
         while kb.chain_on() and kb.now() - t < 200_000 * kb.us:
             kb.run_us(500)
-        b.press = {0: 0.9, b.nk // 2: 0.6}
-        kb.walked()
-        walk = off()
+        walk = 9999                         # (one plain scan, then it tries itself again)
+        t = kb.now()
+        while walk > most and kb.now() - t < 15_000 * kb.us:
+            kb.run_us(250)
+            walk = off()
         kb.fault = ""
         kb.run_us(30_000 + 50_000 * ms)
         ok(walk <= most and kb.chain_on() and off() <= most, "  no more readings: the plain scan reads the keys, then this one does again")

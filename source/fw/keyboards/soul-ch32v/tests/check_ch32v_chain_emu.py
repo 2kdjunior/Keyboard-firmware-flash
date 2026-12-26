@@ -98,10 +98,6 @@ class Kb(base.Run):
         d = self.uc.mem_read(S["sa_values"], 2 * self.board.nk)
         return [int.from_bytes(d[2 * i:2 * i + 2], "little") for i in range(self.board.nk)]
 
-    def walked(self):
-        """The next pass of the main loop that reads the keys the plain way"""
-        self.loop(2)
-
     def forget(self):
         self.uc.mem_write(S["sa_chain_fails"], b"\0")
 
