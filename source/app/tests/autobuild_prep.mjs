@@ -6,7 +6,7 @@ import { readStockBoard } from "../boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, BLOCK_SIZE } from "../boardpatch.mjs";
 import { BOARD } from "../board.js";
 
-const VERSION = JSON.parse(readFileSync(new URL("../../fw/keyboards/soul-v1/keyboard.json", import.meta.url)))._soul.container.version;
+const VERSION = /^SOUL = "(.+)"/m.exec(readFileSync(new URL("../../tools/fwversions.py", import.meta.url), "utf8"))[1];
 
 const [outDir, build, stock105c, fake] = process.argv.slice(2);
 const cases = {};

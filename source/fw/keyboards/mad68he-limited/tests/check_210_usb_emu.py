@@ -432,7 +432,9 @@ print("11 keyboard report: 8 bytes once the host sets boot protocol, 28 in repor
       "and before any SET_PROTOCOL")
 
 # 12. bcdDevice
-ver = json.loads((BOARD_DIR / "keyboard.json").read_text())["_soul"]["container"]["version"]
+sys.path.insert(0, str(BOARD_DIR.parents[2] / "tools"))
+import fwversions  # noqa: E402
+ver = fwversions.SOUL
 major, minor = (int(x, 16) for x in ver.split("."))
 dev = s.descriptor("tud_descriptor_device_cb")
 assert struct.unpack_from("<H", dev, 12)[0] == major << 8 | minor, dev.hex()

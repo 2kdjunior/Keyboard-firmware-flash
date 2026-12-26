@@ -260,11 +260,21 @@ void sa_hw_chain_pause(void) {
   }
 }
 
-bool sa_hw_chain_shot(uint32_t v, uint32_t settle_us, uint16_t *to) {
+// (Only ever one input, read v->n times: one reading after the other, because
+// two ADCs working together may not sample the same input at once)
+bool sa_hw_chain_shot(const sa_visit_t *v, uint32_t settle_us, uint16_t *to) {
   sa_chain_t *const h = sa_ch;
+  sa_visit_t one = *v;
+  one.osq1 = 0;
+  one.n = 1;
   h->live_now = false;
-  sa_chain_kick(h, &h->visit[v], to, settle_us * SA_HW_CYCLES_PER_US);
-  return sa_chain_wait();
+  for (uint32_t i = 0; i < v->n; i++) {
+    sa_chain_kick(h, &one, &to[i],
+                  i ? SA_SAME_CYCLES : settle_us * SA_HW_CYCLES_PER_US);
+    if (!sa_chain_wait())
+      return false;
+  }
+  return true;
 }
 
 // Place p (0..15) of a visit's conversions: its ADC channel

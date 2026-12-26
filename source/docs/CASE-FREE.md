@@ -183,9 +183,8 @@ recovery-mode build).
 
 1. The program reads which build is on the keyboard (`at32version.mjs`): the CRC in the
    "SOUL" image header at the vector table + 0x1E0, or two pieces of the program for the
-   recovery-mode build. `at32builds.mjs` turns it into a version. **After bundling new
-   AT32 files run `python3 tools/gen_at32_builds.py`** (`tests/at32version_check.mjs`
-   fails until then). A build that isn't in the table gets no bar, only an Install button
+   recovery-mode build. `at32builds.mjs` turns it into a version. `tools/build_all.py`
+   adds the files it makes to it (`tests/at32version_check.mjs` checks that). A build that isn't in the table gets no bar, only an Install button
    that asks first.
 2. LEAVE `D7 00` (keeps Soul's pages) -> the maker's updater -> the new image -> Soul.
    The updaters only write the program, so the key setup, settings and lights stay. The

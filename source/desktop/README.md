@@ -48,6 +48,10 @@ not only the makers in `VENDORS`; `app/devices.mjs` decides what is shown.
 
 ## Build
 
+A release: `../tools/package_all.sh` (add `--deps DIR` to check the firmware files too) does all of
+this, runs the checks on the packed program, and writes the parts, the sha256 and the README row.
+Step by step:
+
     npm ci
     node node_modules/electron/install.js  # only to run the checks; the .exe build gets its own
     ./build-web.sh                         # copies ../app into web/ and checks nothing is missing
