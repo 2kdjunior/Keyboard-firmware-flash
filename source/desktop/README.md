@@ -22,11 +22,43 @@ writes the file in 64-byte packets, checks every reply, and starts the new firmw
 for a different keyboard is refused before anything is written. If writing stops half way,
 the keyboard stays in update mode and the program can install again (Soul or stock).
 
+## Record my keyboard's own update (3.0)
+
+For a keyboard whose update Soul HE does not know yet: the owner puts the maker's own
+firmware on once, and the program writes down how (`app/recordui.mjs` is the card).
+
+- **Maker's website** (`catcher.js`, `recpreload.js`, `recorder.js`, `record.js`): the page
+  opens in a window of this program. Before its scripts run, the browser's WebHID, WebUSB
+  and WebSerial functions get a listener (a Proxy of themselves; the page gets the same
+  promises, errors and order). Every packet goes to `Documents\Soul HE\recordings`, over
+  reloads and over the keyboard coming back as another USB device. Reports of keyboard,
+  mouse and media-key parts are dropped in the page. Not seen: USB used from a web worker.
+- **Windows program** (`usbrec.js`, `pcapfilter.js`): needs USBPcap, which the owner
+  installs (github.com/desowin/usbpcap: driver GPL-2.0, USBPcapCMD BSD-2-Clause; not
+  bundled). One Windows permission question starts it on every USB hub; Stop ends it. Only
+  the keyboard and what showed up while recording is kept, without typing. The updater
+  watcher (`updwatch.js`) runs along.
+
+**Save a report** (Alt, Soul HE menu, or `soulDesktop.saveReport`) writes one text file with
+the version, the devices seen and the program's log, without names, folders or serial
+numbers (`logbook.js`).
+
+The page may see any HID device that has a part of its maker's own (usage page FF00 and up),
+not only the makers in `VENDORS`; `app/devices.mjs` decides what is shown.
+
 ## Build
 
-    npm install
-    ./build-web.sh                         # copies ../app and the current firmware into web/
+    npm ci
+    node node_modules/electron/install.js  # only to run the checks; the .exe build gets its own
+    ./build-web.sh                         # copies ../app into web/ and checks nothing is missing
     npx electron-builder --win portable --x64
+
+On Linux this needs no wine (`signAndEditExecutable` is false; `set-icon.js` sets the icon):
+about 5 minutes on 4 busy cores, 109 MB. Check the packed program before every release:
+
+    E=$PWD/node_modules/electron/dist/electron
+    APP=dist/win-unpacked/resources/app.asar ELECTRON=$E xvfb-run -a node tests/program_electron_check.js
+    APP=dist/win-unpacked/resources/app.asar ELECTRON=$E xvfb-run -a node tests/tray_electron_check.js
 
 The `.exe` is not code-signed, so Windows SmartScreen shows "Windows protected your PC" the
 first time: **More info -> Run anyway**.
@@ -53,6 +85,12 @@ first time: **More info -> Run anyway**.
   real Electron 45 on Linux under `xvfb-run`: `--hidden` shows no window and the page's
   timers keep running, a second copy only brings the first forward.
 
+- `tests/record_electron_check.js` (inside Electron): a pretend maker's page and pretend
+  WebHID / WebUSB / WebSerial: the page sees the same with and without the recorder, the
+  recording has every call in order and byte for byte, also over a reload. `tests/record_usb_check.js`
+  (plain Node): the USBPcap side with a pretend Windows. `tests/program_electron_check.js`:
+  the whole program. `../app/tests/record_ui.cjs`: the card.
+
 ## Running in the tray (2.25)
 
 While Switch by game is on, or Start with Windows is ticked, closing the window leaves the
@@ -63,5 +101,5 @@ opening it again shows the one in the tray.
 
 ## Not checked
 
-Never run on Windows or on a real keyboard. The MadLions stock download could not be tried
+The recorder has never run on Windows, with real USBPcap, or on a real keyboard. The MadLions stock download could not be tried
 from here (their server is blocked), and the "Mad68" file name it asks for is a guess.

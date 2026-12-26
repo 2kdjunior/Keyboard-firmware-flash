@@ -61,7 +61,7 @@ class Picker {
     this.known = new Set();          // devices listed before
     this.open = new Set();
   }
-  static key(kind, d) { return `${kind}:${d.vendorId}:${d.productId}`; }
+  static key(kind, d) { return `${kind}:${Number(d.vendorId) || 0}:${Number(d.productId) || 0}`; }
   allowed(kind, d) { return this.granted.has(Picker.key(kind, d)); }
   cancel() { for (const end of [...this.open]) end(null); }
   // list: the devices now; onAdded(cb): news of more, returns "stop listening"
