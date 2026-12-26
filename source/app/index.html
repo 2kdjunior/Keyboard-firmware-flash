@@ -430,12 +430,20 @@
   <section data-panel="light" class="hidden">
     <h2 class="sr">Lights</h2>
     <div class="lightgrid">
-        <div class="row"><label for="eff">Effect</label><select id="eff" class="wide"></select></div>
-        <div class="row"><label for="hue">Colour</label><input type="range" id="hue" min="0" max="255"></div>
+      <div>
+        <div class="fxtabs"><b id="fxname">Effect</b><span class="seg" id="fxgroups" role="group" aria-labelledby="fxname"></span></div>
+        <div class="fxlist" id="fxlist" role="group" aria-label="Effects"></div>
+        <select id="eff" class="sr" aria-hidden="true" tabindex="-1"></select>
+      </div>
+      <div class="lightset">
         <div class="row"><label for="val">Brightness</label><input type="range" id="val" min="0" max="255"></div>
+        <div class="row"><label for="hue" id="huename">Colour</label><input type="range" id="hue" min="0" max="255"></div>
         <div class="row"><label for="sat">Colour strength</label><input type="range" id="sat" min="0" max="255"></div>
-        <div class="row"><label for="spd">Speed</label><input type="range" id="spd" min="0" max="255"></div>
-        <div class="row"><span></span><span><button id="rgbsave" class="primary" disabled>Save lights</button></span></div>
+        <div class="row"><label for="spd" id="spdname">Speed</label><input type="range" id="spd" min="0" max="255"></div>
+        <div class="row"><label for="lightidle">Go dark after</label><span><select id="lightidle"><option value="0">Never</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select></span></div>
+        <div class="lightsave"><button id="rgbsave" class="primary" disabled>Save lights</button><span class="note" id="lightdirty" role="status"></span></div>
+      </div>
+      <div id="lightnoise"></div>
     </div>
     <section id="lightbox" class="auto hidden" aria-label="Set up the lights"></section><!-- Soul AT32: find the lights, forget them (at32ui.mjs) -->
   </section>
@@ -468,6 +476,7 @@ import { retireTournament, GONE_TEXT, STUCK_TEXT } from "./tournoff.mjs";
 import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS, OTHER_BOARDS, KNOWN_VIDS } from "./devices.mjs";
 import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
 import { BOARD } from "./board.js";
+import { createLights } from "./lightsui.mjs";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
 import { checkFirmwareFile } from "./fwcheck.mjs";
 import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
@@ -726,9 +735,12 @@ function paintKeys() {
   // The legend names only what is on the picture
   document.querySelectorAll("[data-leg]").forEach((e) => e.classList.toggle("hidden", !document.querySelector("#kb ." + e.dataset.leg)));
   paintOnNow();
-  const names = [...sel].sort((a, b) => a - b).map(keyName);
   for (const h of paintHooks) h();
-  $("selinfo").innerHTML = page === "light" ? (document.body.classList.contains("nolights") ? "" : "The keys show the colour and brightness you pick.")
+  paintSelInfo();
+}
+function paintSelInfo() {
+  const names = [...sel].sort((a, b) => a - b).map(keyName);
+  $("selinfo").innerHTML = page === "light" ? lights?.say() ?? ""
     : page === "check" || page === "fired" || page === "bygame" ? ""
     : sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
     : page === "keys" ? `<span class="picked">Changing all ${N} keys.</span> Click keys to change only those.`
@@ -737,6 +749,7 @@ function paintKeys() {
 }
 
 function pick(k, range) {
+  if (!PICK_PAGES.has(page) && page !== "live" && !lights?.painting()) return;   // nothing to pick for here
   if (range && lastClick !== null) {
     const [a, b] = [Math.min(lastClick, k), Math.max(lastClick, k)];
     for (let i = a; i <= b; i++) sel.add(i);
@@ -767,7 +780,7 @@ const PICK_PAGES = new Set(["keys", "keymap", "socd", "extras"]);   // where a c
 function showKb() {
   const pic = KB_PAGES.has(page), b = document.body.classList;
   $("kbsec").classList.toggle("hidden", !pic);
-  b.toggle("nopic", !pic); b.toggle("nopick", !PICK_PAGES.has(page)); b.toggle("nobar", pic && !GROUPS[groupOf(page)]);
+  b.toggle("nopic", !pic); b.toggle("nopick", !PICK_PAGES.has(page) && !(page === "light" && lights?.painting())); b.toggle("nobar", pic && !GROUPS[groupOf(page)]);
   b.toggle("plaincaps", ["keymap", "light", "check", "fired", "bygame"].includes(page));
 }
 // Called with the new page's name on every page change (cards that stop when you leave)
@@ -1315,23 +1328,8 @@ $("kcset").addEventListener("click", async () => {
   paintKeys(); status(`${keyName(k)} on layer ${l} now does ${label(v) || kcName.get(v)}.`, "ok");
 });
 
-// Lighting
-const effName = (e) => { const t = e.replace("RGB_EFFECT_", "").replace(/_/g, " ").toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
-$("eff").innerHTML = BOARD.effects.map((e, i) => `<option value="${i}">${effName(e)}</option>`).join("");
-// The picture shows the colour at the chosen brightness (plain when it is off)
-function paintLight() {
-  const h = (+$("hue").value / 255) * 360, sa = (+$("sat").value / 255) * 100, v = +$("val").value / (+$("val").max || 255);
-  const off = +$("eff").value === 0 || v === 0;
-  // on the big picture: the colour, as strong as it is bright
-  $("kb").style.setProperty("--lit", `hsl(${h.toFixed(0)} ${sa.toFixed(0)}% 55%)`);
-  $("kb").style.setProperty("--litp", off ? "0%" : `${(20 + 75 * v).toFixed(0)}%`);
-}
-for (const id of ["eff", "val", "spd", "hue", "sat"]) $(id).addEventListener("input", paintLight);
-let rgbRange = 255;
-$("rgbsave").addEventListener("click", async () => {
-  await kb.setRgb({ effect: +$("eff").value, hue: +$("hue").value, sat: +$("sat").value, val: +$("val").value, speed: +$("spd").value, range: rgbRange });
-  status("Lighting saved.", "ok");
-});
+// Lighting: lightsui.mjs (made below, with the other features)
+let lights = null;
 
 // Keyboard
 $("recal").addEventListener("click", async () => { await kb.cmd(4); status("Recalibrated. Keys read their resting level again.", "ok"); calib.offer("recal"); });
@@ -2381,7 +2379,8 @@ async function at32LightTab(reload = false) {
   paintKeys();
   if (on && reload) {
     const rgb = await kb.rgb().catch(() => null);
-    if (rgb) { $("eff").value = rgb.effect; $("val").max = rgb.max; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range; paintLight(); }
+    if (rgb) await lights.show(rgb);
+    lights.page(page); paintRanges();
   }
 }
 // Soul AT32 on high-speed USB: the polling rate (Settings page). A new rate
@@ -2432,10 +2431,12 @@ const ctx208 = {
   // after a whole-keyboard restore: lighting as the keyboard has it now
   async afterRestore() {
     const rgb = await kb.rgb().catch(() => null);
-    if (rgb && rgb.count) { $("eff").value = rgb.effect; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range; paintLight(); }
+    if (rgb && rgb.count) { await lights.show(rgb); paintRanges(); }
   },
   async showProfile(p) { profile = p; $("profile").value = p; await loadProfile(); },
 };
+lights = createLights(Object.create(ctx208, { page: { value: () => page }, keyEls: { value: () => keyEls }, repaint: { value: () => { showKb(); if (page === "light") paintSelInfo(); } } }));
+pageWatchers.push((name) => lights.page(name));
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 // 2.25: the Windows key lock, which Switch by game can set per game
 const winLock = createWinLock(ctx208);
@@ -2712,7 +2713,7 @@ async function start(transport, isPretend, device = null) {
   await loadProfile();
   // Soul AT32: lighting once the lights are found (at32LightTab)
   const rgb = await kb.rgb().catch(() => ({ effect: 0, max: 0, val: 0, speed: 0, hue: 0, sat: 0, range: 0, none: true }));
-  $("eff").value = rgb.effect; $("val").max = rgb.max; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range;
+  await lights.show(rgb);
   pairData = await kb.pairs(); drawPairs();
   await kpInfo();
   // Soul's own version, the same one the sidebar shows (the firmware reports libhmk's)
@@ -2743,7 +2744,7 @@ async function start(transport, isPretend, device = null) {
   $("pretendbar").classList.toggle("hidden", !pretend);
   $("home").classList.remove("empty");
   document.body.classList.add("connected");
-  paintRanges(); paintLight(); paintGlance();
+  paintRanges(); paintGlance();
   if (pretend) scan().catch(() => {});
   setSteps([]);
   $("nextstep").classList.toggle("hidden", !justInstalled);
