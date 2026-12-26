@@ -1,11 +1,17 @@
-# Soul 68 HE
+# Soul HE: the source
 
-Custom firmware and a control app for the **MadLions MAD68 HE Limited** (USB 373B:105C,
-updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
+The Soul firmware for Hall effect keyboards, and the Soul HE program that puts it on and sets it up.
+It started on the MadLions MAD68 HE Limited (USB 373B:105C, updater 373B:2027). It has run on three
+real keyboards (MAD68 HE Limited, MAD Light 60 HE, Attack Shark X68 HE). Everything else is checked
+in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 
 | | |
 |---|---|
-| `Soul68HE-v2.10.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `../firmware/` | the Soul 68 HE file for the MadLions web updater |
+| `docs/CHANGES-3.0.md` | **what 3.0 changed**: the wizard, learning a maker's updater, one Soul per chip, faster scans, the new layout |
+| `docs/ANY-CHIP.md` | one Soul image per chip, put at any start address; the USB probe |
+| `docs/SPEED-3.0-other-chips.md` | scan speed on every chip except the AT32, before and after |
+| `docs/UI-3.0.md` | the 3.0 layout and where everything went |
 | `docs/CHANGES-2.08.md` | what firmware 2.08 / Soul HE 2.13.0 changed (neighbour guard, new learner, faster scanning, new look) |
 | `docs/CHANGES-2.09.md` | what firmware 2.09 / Soul HE 2.13.1 changed (hold guard: a held key no longer lets go on a small wobble) |
 | `docs/CHANGES-2.10.md` | what firmware 2.10 / Soul AT32 1.11.0 / Soul HE 2.17.0 changed (live learning from Fn keys, 8000 Hz opt-in, per-key noise gate, event log, fixes) |
@@ -37,7 +43,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/COVERAGE.md` | the master list: every Hall effect keyboard on sale 2024-2026, its status (A case shut / B open case once / C research / D no route) and what is owed (`tools/he_coverage.csv`) |
 | `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |
 | `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3) plus board `mad68he-limited` and the Soul hooks |
-| `tools/` | `gen_board.py` (board tables from the stock file), `fwfile.py` (updater file), `fwtool68.py` (PC flasher), `gen_app_data.py` |
+| `tools/` | `test_all.py` (every check), `gen_board.py` (board tables from the stock file), `fwfile.py` (updater file), `fwtool68.py` (PC flasher), `he_coverage.py` (the keyboard list), `guide_shots.cjs` and `guide_pdf.cjs` (the guide's pictures and PDF) |
 
 ## Windows program
 
@@ -64,17 +70,15 @@ by USB ID and says what each one needs; the ATK68 V2 Pro (MadLions controller) j
 auto-build, with its update-mode ID taken from its own stock file. The firmware-file check
 also recognises RongYuan, Bytech and Sonix images. See `docs/OTHER-BRANDS.md`.
 
-**Layout (Soul HE 2.22.0 and newer):** a sidebar of seven pages, some with tabs at the top: Home,
-Performance, Games (SOCD, Extra keys, Switch by game), Key Print (Record and tune, Lowest
-point mode, Practice), Keymap & lights, Test (Watch keys, Check keys, What fired) and
-Settings. Greyed out until a keyboard is connected, with the keyboard and profile at the
-bottom. Home shows what is on, then **Pick a setup** (Competitive, Movement keys, Lowest
-point, Typing, or a game; one click for the whole profile, each with Undo). Every card is a
-title, one short line and its button; the longer explanation sits in a fold under it. Key pages show the keyboard picture,
-which shrinks to fit; **Pick by pressing** picks keys by pressing them on the real keyboard
-(key presses don't reach the window meanwhile). Performance has a save bar that lights up
-with unsaved changes (Discard, Ctrl+S). The icon is `art/icon.svg`; `desktop/set-icon.js`
-puts it and the version info on the .exe after packing (resedit, no wine needed).
+**Any other keyboard (3.0):** `app/route.mjs` says which ways a keyboard has (known, learn, open
+once, settings only) and `app/addkb/` shows them in four steps. "Learn" is `app/recordui.mjs` and
+`desktop/record.js` (the recording), `app/learn/` (what it means, and doing it again) and
+`app/anyfw.mjs` (Soul for that chip at that address).
+
+**Layout (3.0):** a rail of seven pages: Actuation, Keys, Game keys, Key Print, Lights, Test and
+Settings. The keyboard picture is on top, profiles 1 to 4 and the keyboard's name are in the top bar.
+Nothing picked means every key. `docs/UI-3.0.md` has the rest. The icon is `art/icon.svg`;
+`desktop/set-icon.js` puts it and the version info on the .exe after packing (resedit, no wine needed).
 
 ## Features
 
@@ -165,12 +169,44 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
 
 ## Building and checking
 
+What is needed besides Python 3 and Node (all SDKs side by side in one folder, `~/deps` here; what
+the commands in `build.py` look for):
+
+| Folder in `~/deps` | From | For |
+|---|---|---|
+| `tinyusb` | hathach/tinyusb 0.20.0 | every keyboard |
+| `cmsis-core` | STMicroelectronics/cmsis-core | every ARM chip |
+| `stm32f4xx-hal-driver`, `cmsis-device-f4` | STMicroelectronics | MadLions V1, Keychron, STM32F4 |
+| `at32lib` | ArteryTek/AT32F402_405_Firmware_Library v2.1.7 | Artery AT32F405 |
+| `gd32firmware` | CommunityGD32Cores/GD32Firmware | Wooting, GD32F303 |
+| `n32g43x-sdk` | NSING-Community/N32G43x-SDK | Nations N32G43x |
+| `m480bsp` | OpenNuvoton/M480BSP | Nuvoton M480 |
+| `hpm_sdk` | hpmicro/hpm_sdk v1.13.0 | HPMicro HPM5300 |
+
+ARM chips build with `gcc-arm-none-eabi`. CH32V, CH58x and HPM5300 are RISC-V: put
+[xPack riscv-none-elf-gcc](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases) 14.2 on
+the PATH.
+
     sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
-    # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
-    python3 build.py -k mad68he-limited
-    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.08.bin
-    make -C core test
     pip install unicorn==2.1.1
+    python3 build.py -k mad68he-limited --deps ~/deps      # one keyboard; names are the folders in fw/keyboards
+    PATH=~/xpack-riscv/bin:$PATH python3 build.py -k soul-ch32v --deps ~/deps
+    python3 build.py -k soul-any-at32f405 --deps ~/deps    # one Soul for a chip, any start address
+
+Every check with one command (it says what it skipped and why):
+
+    python3 tools/test_all.py --quick                      # pages and program, a few minutes
+    python3 tools/test_all.py --deps ~/deps                # firmware builds and emulators too
+    python3 tools/test_all.py --only learn                 # by name
+
+The guide (pictures with pretend keyboards, then the PDF):
+
+    node tools/guide_shots.cjs && node tools/guide_pdf.cjs
+
+By hand, one at a time:
+
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v<version>.bin
+    make -C core test
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin
     python3 fw/keyboards/mad68he-limited/tests/check_mad68_emu.py build/mad68he-limited/firmware.elf
     python3 fw/keyboards/mad68he-limited/tests/check_soul_emu.py build/mad68he-limited/firmware.elf
@@ -185,13 +221,18 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
     node app/tests/autobuild_prep.mjs /tmp/abcases build <105C stock> /tmp/fake1057.bin
     python3 fw/keyboards/soul-v1/tests/check_autobuild_emu.py /tmp/abcases
     node app/tests/game_keys_ui.cjs      # app/run.py serving the app
-    node app/tests/friendly_ui.cjs       # 2.8.0 layout: pages, Quick setups, Pick by pressing, save bar
+    node app/tests/friendly_ui.cjs       # pages, Quick setups, Pick by pressing, save bar
     node app/tests/autobuild_ui.cjs /tmp/fake1057.bin /tmp/fake-rows.bin <105C stock>
     node app/tests/atk_autobuild_ui.cjs /tmp/fake1057.bin <105C stock>   # ATK68 V2 Pro, update mode from its file
     node app/tests/brands_check.mjs <105C stock>   # other brands: list, identify, firmware-file check
     node app/tests/brands_ui.cjs                   # other brands' cards on the home page
     node app/tests/routes_identified_check.mjs     # round 3: chip and route for the "not known" boards
     node app/tests/routes_wired_check.mjs          # round 3: every proposed row is on the list, no research route offered
+    node app/tests/layout_300_ui.cjs               # the 3.0 layout
+    node app/tests/addkb_ui.cjs                    # the wizard, with everything that can go wrong
+    node app/tests/addkb_whole_check.mjs           # record, learn, proof, Soul, back to stock with the real parts
+    node app/tests/learn_boards_check.mjs          # every maker's protocol learned from one recording
+    node app/tests/anyfw_check.mjs                 # moving a chip's Soul to another address
     # round 3 flashers (pretend chips, nothing is sent to a keyboard)
     node app/tests/wchisp_check.mjs                # WCH chip loader: stock file first, never writes settings
     node app/tests/xsyd_check.mjs                  # SparkLink bootloader (research, refuses unless asked)
