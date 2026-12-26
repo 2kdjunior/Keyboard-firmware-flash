@@ -7,7 +7,7 @@ OUT=${OUT:-/tmp/sa_learn}
 rm -rf "$OUT"
 mkdir -p "$OUT/inc/hardware"
 # The little of the firmware's headers soul_at32.c needs (the types are in the test)
-for f in common.h soul.h wear_leveling.h hardware/hardware.h; do
+for f in common.h matrix.h soul.h wear_leveling.h hardware/hardware.h; do
   echo '#include "sa_learn_test.h"' > "$OUT/inc/$f"
 done
 cc ${CFLAGS:-} -O2 -g -std=gnu17 -Wall -Wno-unused-function -I "$OUT/inc" -I fw/include \

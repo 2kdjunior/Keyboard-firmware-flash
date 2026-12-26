@@ -1,4 +1,4 @@
-// What sa_learn_test.c stands in for: common.h, hardware/hardware.h, soul.h
+// What sa_learn_test.c stands in for: common.h, hardware/hardware.h, matrix.h, soul.h
 // and wear_leveling.h, as far as src/soul_at32.c uses them
 #pragma once
 #include <stdbool.h>
@@ -37,3 +37,4 @@ uint32_t timer_read(void);
 static inline uint32_t timer_elapsed(uint32_t last) { return timer_read() - last; }
 uint32_t board_cycle_count(void);
 void matrix_column_hook(void);
+bool matrix_still(void);

@@ -493,7 +493,7 @@ def played(ms=1000, **kw):
     return kb, [(round(t - t0[0]), i, h) for t, i, h in kb.reports_t]
 
 
-def finger(seed, n=2, mm_s=150):
+def finger(seed, n=2, mm_s=150, make=None, keys=None):
     """From the finger to the PC on any build (the real image, settings as
     they come): n strokes of one key at a time, 3.6 mm down and up (minimum
     jerk, top speed mm_s), sensor noise 1.5 counts, at random moments. Returns
@@ -505,7 +505,7 @@ def finger(seed, n=2, mm_s=150):
     t0 = [1e12]
     plan, t = [], 8.0
     for i in range(n):
-        plan.append((t + rng.uniform(0, 1), rng.choice([W, A, S_, D] + list(range(NK)))))
+        plan.append((t + rng.uniform(0, 1), rng.choice(keys or [W, A, S_, D] + list(range(NK)))))
         t += 2 * span + 20
 
     def travel(k, t_us):
@@ -515,7 +515,10 @@ def finger(seed, n=2, mm_s=150):
                 x = min(1.0, (m - a) / span) if m < a + span + 8 else 1 - (m - a - span - 8) / span
                 return log(3.6 * x ** 3 * (10 - 15 * x + 6 * x * x)) if x > 0 else 0.0
         return 0.0
-    kb = board(play=travel, noise=1.5)
+    kb = (make or board)(play=travel, noise=1.5)
+    if "own" in _opts:          # (the settle a board would have learnt)
+        assert kb.ask(0xDE, 21, 1, int(_opts["own"]))[0] == 0xDE
+        kb.run_us(3000)
     t0[0] = kb.cyc / US
     kb.reports_t.clear()
     kb.run_us(int(t * 1000))
@@ -786,14 +789,22 @@ LEARN = ("off", "learns", "checks", "used", "unclear")
 
 def learn(kb, ms=8000, still=False):
     """Runs on until the settle is learnt (op 20). The 500 ms a key must be
-    still for are cut short"""
+    still for are cut short, and so are the scans between two tests (the
+    count of scans jumps: a test every pass)"""
     lim = kb.cyc + ms * 1000 * US
-    kb.fast, kb.ms_base = 100, None
-    kb.run_us(6000)
-    kb.fast, kb.ms_base = 1, None
+    shots = 0
     while kb.cyc < lim:
-        kb.run_us(20_000)
+        kb.fast, kb.ms_base = 1 if shots > 1 else 100, None
+        end = kb.cyc + (20_000 if shots > 1 else 6000) * US
+        while kb.cyc < end:
+            kb.one()
+            kb.w32(S["sa_frames"], kb.r32(S["sa_frames"]) + 3)
+        kb.fast, kb.ms_base = 1, None
         r = kb.ask(0xDE, 20, 0)
+        shots = r[18] | r[19] << 8
+        if "progress" in _opts:
+            print(f"  {kb.cyc / US / 1e6:.2f} s", dict(state=LEARN[r[2]], proved=r[10] | r[11] << 8,
+                  testing=r[16] | r[17] << 8, shots=shots), flush=True)
         if LEARN[r[2]] not in ("learns", "checks"):
             break
     return dict(state=LEARN[r[2]], settle=r[4] | r[5] << 8, own=r[6] | r[7] << 8, proved=r[10] | r[11] << 8,
@@ -876,6 +887,8 @@ def main():
         for tag, moving in (("idle", False), ("wasd", True)):
             kb = board()
             kb.play = None
+            if "own" in _opts:
+                assert kb.ask(0xDE, 21, 1, int(_opts["own"]))[0] == 0xDE
             if moving:
                 kb.play = lambda k, t: (lambda ph: ph / 30 if ph < 30 else (60 - ph) / 30)(
                     (t / 1000 + 15 * (W, A, S_, D).index(k)) % 60) if k in (W, A, S_, D) else 0.0

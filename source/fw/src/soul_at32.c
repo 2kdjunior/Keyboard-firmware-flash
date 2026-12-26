@@ -29,6 +29,7 @@
 #include <string.h>
 
 #if defined(SA_CHAIN)
+#include "matrix.h"
 #include "soul.h"
 #include "wear_leveling.h"
 #endif
@@ -1779,10 +1780,6 @@ SA_COLD static void sa_learn_done(int32_t clean, float noise, float left) {
 SA_COLD static void sa_learn_task(void) {
   sa_chain_ram_t *const r = &sa_ram.chain;
   sa_chain_t *const h = &r->hw;
-#if defined(MATRIX_LIVE)
-  if (sa_live_set.n && sa_live_set.n != 0xFF)
-    r->learn.idle = timer_read();
-#endif
   if (r->learn.state == SA_LEARN_USED) {
     // Check it again now and then
     if (sa_learnt_us() && timer_elapsed(r->learn.idle) > SA_LEARN_AGAIN_MS) {
@@ -1792,10 +1789,13 @@ SA_COLD static void sa_learn_task(void) {
     return;
   }
   if ((r->learn.state != SA_LEARN_RUNS && r->learn.state != SA_LEARN_CHECKS) ||
-      sa_frames - r->learn.frame < 2 ||
-      timer_elapsed(r->learn.idle) < SA_LEARN_STILL_MS)
+      sa_frames - r->learn.frame < 2)
     return;
   r->learn.frame = sa_frames;
+  if (!matrix_still())
+    r->learn.idle = timer_read();
+  if (timer_elapsed(r->learn.idle) < SA_LEARN_STILL_MS)
+    return;
 
   // The key, and before it one on the same multiplexer whose level is far
   // from it (not always the same one: the distance counts a half to all)

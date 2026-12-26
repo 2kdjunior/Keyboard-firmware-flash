@@ -2644,3 +2644,13 @@ void matrix_bootmagic(void) {
 void matrix_disable_rapid_trigger(uint8_t key, bool disable) {
   bitmap_set(rapid_trigger_disabled, key, disable);
 }
+
+#if defined(SA_CHAIN)
+__attribute__((optimize("Os"))) bool matrix_still(void) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    if (key_matrix[i].is_pressed ||
+        key_matrix[i].distance >= MATRIX_REST_TRACK_MAX_DISTANCE)
+      return false;
+  return true;
+}
+#endif

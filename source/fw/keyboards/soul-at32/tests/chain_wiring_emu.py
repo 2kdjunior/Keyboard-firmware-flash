@@ -7,6 +7,7 @@ modelled. The same parts as chain_emu.py, which has the MAD Light 60 HE.
     python chain_wiring_emu.py ELF --boards fun60,x68                    # some boards
     python chain_wiring_emu.py ELF --speed [--boards ..] [tau=] [settle=] # time a scan
     python chain_wiring_emu.py ELF --learn [--boards ..]                 # learnt settle
+    python chain_wiring_emu.py ELF --finger [--boards ..] [own=10]        # ms from a finger's start to the PC
 
 --speed runs on older builds too (their blocking walk): the numbers before.
 What is modelled: every select line, the counter and shift register from their
@@ -276,6 +277,9 @@ def speed(names):
             kb = start(name, settle=int(_opts["settle"]) if "settle" in _opts else None)
         except KeyError:
             continue
+        if "own" in _opts:      # (the settle a board would have learnt)
+            assert kb.ask(0xDE, 21, 1, int(_opts["own"]))[1] in (0, 3)
+            kb.run_us(3000)
         idle = scan_us(kb)
         chain = kb.chain_on() if HAS_CHAIN else False
         k = 7 % kb.nk
@@ -291,6 +295,17 @@ def speed(names):
         print(f"{name:11} {'chain' if chain else 'walk '} state {kb.state()}: {idle:7.1f} us a scan, {1e6 / idle:6,.0f} scans, "
               f"{kb.nk * 1e6 / idle:9,.0f} key readings a second; one key moving: it every "
               f"{sum(g) / max(1, len(g)):6.1f} us, the others every {busy:.0f}", flush=True)
+
+
+def fingers_on(name):
+    """chain_emu.py's finger(): the same strokes on any build"""
+    keys = list(range(BOARDS[name.split("/")[0]][2]))
+    down, up = [], []
+    for seed in range(1, int(_opts.get("seeds", 3)) + 1):
+        d, u = finger(seed, int(_opts.get("n", 4)), make=lambda **kw: start(name, **kw), keys=keys)
+        down += d
+        up += u
+    print(json.dumps(dict(board=name, down=down, up=up)), flush=True)
 
 
 def check(name):
@@ -370,6 +385,10 @@ def main():
         list(BOARDS) + ["fun60/block", "m1v5/block"]
     if "--speed" in _argv:
         return speed(names)
+    if "--finger" in _argv:
+        for name in names:
+            fingers_on(name)
+        return
     for name in names:
         (check_learnt if "--learn" in _argv else check)(name)
     print(f"\n{checks - fails} of {checks} checks passed")
