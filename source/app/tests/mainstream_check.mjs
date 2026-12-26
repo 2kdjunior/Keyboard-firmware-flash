@@ -50,7 +50,7 @@ ok(id(0x046d, 0xc364).status === "no" && id(0x046d, 0xabdb).updater && id(0x046d
 
 // 5. Akko TAC75 HE (BY) on 38EE:0016 is the Bytech board, not RongYuan; 38EE:0001 stays RongYuan
 ok(/Bytech/.test(id(0x38ee, 0x0016).name) && id(0x38ee, 0x0016).status === "research" && /APM32F405/.test(id(0x38ee, 0x0016).chip), "38EE:0016 Akko TAC75 HE (BY): Bytech, research");
-ok(/RongYuan/.test(id(0x38ee, 0x0001).name) && id(0x38ee, 0x0001).status === "recovery", "38EE:0001 (Akko 5075 V5 HE, FUN87 HE): still RongYuan");
+ok(/RongYuan/.test(id(0x38ee, 0x0001).name) && id(0x38ee, 0x0001).status === "casefree" && id(0x38ee, 0x0001).ryCheck, "38EE:0001 (Akko 5075 V5 HE, FUN87 HE): still RongYuan");
 
 // 6. Razer: still listed, still never sent anything
 ok(["02a6", "02a7", "02b0", "02cf", "02e4", "02ea", "110e"].every((p) => id(0x1532, parseInt(p, 16)).status === "no"), "Razer V3 Pro / HE family: no");
@@ -60,7 +60,7 @@ ok(forbiddenCommand(0x1532, 0, new Uint8Array(90))?.all && forbiddenCommand(0x15
 ok(MAINSTREAM_NOTES.length >= 20 && MAINSTREAM_NOTES.every((x) => ["no", "covered", "not-hall"].includes(x.verdict) && x.owed && x.brand && x.model), `${MAINSTREAM_NOTES.length} boards without rows: verdict and owed`);
 ok(["SteelSeries", "Corsair", "Logitech", "Razer", "ASUS ROG", "HyperX", "Cooler Master", "Endgame Gear", "Glorious", "Cherry Xtrfy", "Turtle Beach", "Roccat", "Lemokey", "Ducky", "Varmilo", "Leopold", "Akko"]
   .every((br) => MAINSTREAM_NOTES.some((x) => x.brand === br) || mine.some((r) => r.name.startsWith(br))), "every brand of the task is covered by a row or a note");
-ok(id(0x046a, 0x012d).status === "recovery" && id(0x362d, 0x0510).status === "romdfu", "covered: Cherry MX 8.2 TMR (RongYuan AT32) and Lemokey L1 HE (STM32F401) keep their routes");
+ok(id(0x046a, 0x012d).status === "casefree" && id(0x362d, 0x0510).status === "romdfu", "covered: Cherry MX 8.2 TMR (RongYuan AT32) and Lemokey L1 HE (STM32F401) keep their routes");
 
 console.log(`${n} checks`);
 console.log(fails ? `${fails} FAILED` : "all ok");

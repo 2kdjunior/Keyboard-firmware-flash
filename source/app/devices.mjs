@@ -186,8 +186,9 @@ const RY_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, A
 const RY_CF_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS and about 60 other brands), an Artery AT32F405 chip. Soul AT32 goes on through RongYuan's own updater with no case opening, and the stock firmware goes back the same way, when a stock copy is saved first: for the 25 models on this USB ID whose stock firmware RongYuan's own server has (MonsGeek FUN60, Attack Shark X65HE / X68 MAX, VKMS MAG75 Max, Akko TAC75 HE, TITAN68HE, ...), or any of its Artery models when the maker sent you its update file (ry_upgrade; the card reads it, nothing in it is run). Without a stock copy there is no way back that way, so Soul AT32 goes on only through the chip's recovery mode (case opened once, BOOT pad), where the whole chip is saved first. The card asks the keyboard its model number first: some boards with these USB IDs are not Artery chips, and those get nothing. The key finder learns the wiring while you press each key. With Soul AT32 the keyboard works by cable only, with the lights off. Not yet run on a real RongYuan board.";
 // RongYuan boards on other USB vendor IDs: RongYuan's update mode is only
 // confirmed on 3151 (3151:502A), so no case-free install on these, and say so
-const RY_NEWID_NOTE = "A RongYuan Hall effect board on a newer USB ID. The update mode behind this ID is not confirmed, so there is no install without opening the case, even with the maker's update file. Some boards with this ID are not Artery chips: press Check which model it is. If it is an Artery AT32F405, Soul AT32 goes on through the chip's recovery mode: open the case once and hold its BOOT pad while plugging in. The whole chip is saved first and one button puts it back; the key finder learns the wiring. Not yet run on a real board.";
-const RY_OWN_NOTE = (brand) => `${brand} has it made on RongYuan's Hall effect board (Artery AT32F405), under ${brand}'s own USB ID. The update mode behind that ID is not confirmed, so there is no install without opening the case, even with the maker's update file. Soul AT32 goes on through the chip's recovery mode: open the case once and hold its BOOT pad while plugging in. The whole chip is saved first and one button puts it back; the key finder learns the wiring. Not yet run on this keyboard.`;
+const RY_OWNID_HOW = "Press Check which model it is: the keyboard is only asked its model number. If it is an Artery AT32F405, Soul AT32 goes on through RongYuan's own updater with no case opening once a whole stock copy is saved: from RongYuan's server, the maker's update file, or a copy another owner of the same model made. That copy is the way back, and it also says how this keyboard shows up in update mode; if the keyboard shows up any other way, nothing is written. With no such copy: open the case once (BOOT pad), and the whole chip is saved first. By cable only, lights off, with Soul AT32. Not tried on a real one yet.";
+const RY_NEWID_NOTE = "A RongYuan Hall effect board on a newer USB ID. Some boards with this ID are not Artery chips. " + RY_OWNID_HOW;
+const RY_OWN_NOTE = (brand) => `${brand} has it made on RongYuan's Hall effect board (Artery AT32F405), under ${brand}'s own USB ID. ` + RY_OWNID_HOW;
 const KC_NOTE = "Keychron's and Lemokey's Hall effect boards use an STM32F401 whose update mode is built into the chip (Cable mode, hold Esc or the reset button under the spacebar while plugging in), so no case opening, and a bad install can always be undone. Use the Keychron / Lemokey box on the Home page: it saves the whole chip twice first, installs the Soul build for your model, and puts the saved copy back on request. Wired only with Soul (the wireless module keeps its own firmware). Beta: not yet run on a real board.";
 const KC_NEW_NOTE = "A newer Keychron HE revision or model that is not in Keychron's public source: its sensors and wiring are not known (some use TMR sensors). Press \"Ask the keyboard which chip it has\" in the Keychron / Lemokey box: if it answers STM32F401 a build with the key finder may follow.";
 const KC_8K_NOTE = "Keychron's 8000 Hz HE boards (Q HE 8K, wired only). Not the STM32F401 of the other Keychron HE boards: Keychron's own specs name an HPMicro HPM5321 (RISC-V) on the Q19 HE 8K and 1 MB of flash on the Q1 HE 8K, and Keychron's updater lists a different kind of update mode for them (\"XJ\"). Soul HPM is built for that chip family, but only for research, and these boards are not in Keychron's public source, so how their sensors are wired is not known. Not offered: one look at a stock file (Keychron's updater has them) and at what the reset button starts would come first.";
@@ -199,7 +200,7 @@ const W669_NOTE = "Made on Witmod's W669 board, an Artery AT32F405 chip (confirm
 const MELGEEK_NOTE = "An HPMicro RISC-V chip (HPM5300 family), not a Nuvoton one. MelGeek's updater only takes MelGeek's own files, so the case is opened once. " + HPM_OPENCASE_NOTE + " If the chip in recovery mode is not an HPM5300, nothing is sent.";
 const MELGEEK_GUESS = " Only the MADE68 Pro's file has been checked; this model is most likely the same chip.";
 const RAZER_NOTE = "Not possible yet: an NXP LPC55 chip Soul doesn't run on, and the keys are read by a second chip with encrypted firmware. This program never sends Razer keyboards anything (one Razer update command is known to wipe a keyboard's start-up code).";
-const NOT_KNOWN_NOTE = (maker) => `Not known: ${maker} doesn't say which chip it uses and nobody has looked inside its update files, so treat it as locked. Its own software keeps working as before.`;
+const NOT_KNOWN_NOTE = (maker) => `Not known: ${maker} doesn't say which chip it uses and nobody has looked inside its update files, so Soul HE can't promise anything. Run ${maker}'s updater once while Soul HE watches: it then says if the updates are locked and which chip is inside. Until then nothing is sent to it.`;
 const WOOT_60HEP_NOTE = "No case opening (beta): Soul goes on through Wooting's own bootloader, which is never written, so Fn + Backspace held at plug-in always gets back to Wooting's update mode. The stock firmware cannot be copied off a Wooting; the way back is Wootility's own update. The Wooting card has the steps. This route was used on a real 60HE+ to write a changed stock image and put stock back (wooting-spoof); Soul has not yet run on one.";
 const WOOT_80HE_NOTE = "No case opening (beta): Soul goes on through Wooting's own bootloader, which is never written, so Pause + Right arrow held at plug-in always gets back to Wooting's update mode. The stock firmware cannot be copied off a Wooting; the way back is Wootility's own update. The Wooting card has the steps. Open firmware (openwoot) runs this way on real 80HEs; Soul has not yet run on one.";
 const NUPHY_NOTE = "Beta, no case opening: Soul goes on through NuPhy's own update mode (19F5:6F10), the way the open-air75he project installs its firmware. NuPhy's update mode sits in a part of the chip this program never writes, so NuPhy's own updater (nuphy.io) with the stock firmware file always puts the stock firmware back; every stock file is archived at github.com/LOVECHEN/nuphy-firmware. Use the NuPhy Air75 HE box below. The wiring comes from a fixed board profile (two SPI converters), not the key finder. Not yet run on a real Air75 HE.";
@@ -236,21 +237,21 @@ export const OTHER_BOARDS = [
   // RongYuan's boot on those boards (tapir/epomaker-th80-v2-patches re/FINDINGS.md; app/ry6602.mjs, research only)
   { vid: 0x3151, pids: [0x5057], updater: true, name: "RongYuan WCH-chip keyboard in update mode (\"USB Keyboard Boot\")", chip: "WCH CH584M (marked RY6602), or ry6609 (most likely WCH CH585)", status: "research", note: "RongYuan's own boot on its WCH-chip boards. Its program was erased when it went into update mode: the maker's driver (with the stock firmware) finishes it. Soul CH58x through this boot is research only (checked in an emulator, never on a keyboard), so this program sends nothing to it. " + RY_CH58X_NOTE },
   { vid: 0x3151, pids: null, name: "RongYuan keyboard (not a model this program knows)", status: "no", note: "Many brands use RongYuan boards. Press Save keyboard info: the file has what is needed to look into it." },
-  { vid: 0x39ab, pids: [0x9016], name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X68 HE V2, X68 MAX, X83 HE, Womier M68 HE Pro)", chip: RY_CHIP, status: "recovery", ryCheck: true, note: RY_NEWID_NOTE },
-  { vid: 0x39ab, pids: [0x9007, 0x9008], name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X83 Pro / Air / Ultra, ...)", chip: "Artery AT32F405, or a WCH CH584M (marked RY6602) / ry6609 (the model number tells)", status: "recovery", ryCheck: true, note: RY_NEWID_NOTE },
-  { vid: 0x39ab, pids: null, name: "RongYuan Hall effect keyboard, newer ID", chip: "probably Artery AT32F405 (RongYuan board); the model number tells", status: "recovery", ryCheck: true, note: RY_NEWID_NOTE },
-  { vid: 0x38ee, pids: null, name: "MonsGeek keyboard (RongYuan board)", chip: RY_CHIP, status: "recovery", note: RY_NOTE },
-  { vid: 0x374a, pids: null, name: "VKMS keyboard (RongYuan board)", chip: RY_CHIP, status: "recovery", note: RY_NOTE },
-  { vid: 0x379a, pids: null, name: "Hator keyboard (RongYuan board)", chip: RY_CHIP, status: "recovery", note: RY_NOTE },
+  { vid: 0x39ab, pids: [0x9016], name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X68 HE V2, X68 MAX, X83 HE, Womier M68 HE Pro)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_NEWID_NOTE },
+  { vid: 0x39ab, pids: [0x9007, 0x9008], name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X83 Pro / Air / Ultra, ...)", chip: "Artery AT32F405, or a WCH CH584M (marked RY6602) / ry6609 (the model number tells)", status: "casefree", ryCheck: true, note: RY_NEWID_NOTE },
+  { vid: 0x39ab, pids: null, name: "RongYuan Hall effect keyboard, newer ID", chip: "probably Artery AT32F405 (RongYuan board); the model number tells", status: "casefree", ryCheck: true, note: RY_NEWID_NOTE },
+  { vid: 0x38ee, pids: null, name: "MonsGeek or Akko keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("MonsGeek and Akko") },
+  { vid: 0x374a, pids: null, name: "VKMS keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("VKMS") },
+  { vid: 0x379a, pids: null, name: "Hator keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("Hator") },
   // RongYuan-made boards under their brand's own USB ID: exact product IDs
   // only (these vendor IDs also cover mice and motherboards).
   // research/any-keyboard-r2/other-brands.md table A and B
-  { vid: 0x379a, pids: [0x1803, 0x1809], name: "Hator Skyfall 65 / 80 MAG, GEO65HE (RongYuan board)", chip: RY_CHIP, status: "recovery", ryCheck: true, note: RY_OWN_NOTE("Hator") },
+  { vid: 0x379a, pids: [0x1803, 0x1809], name: "Hator Skyfall 65 / 80 MAG, GEO65HE (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("Hator") },
   { vid: 0x379a, pids: [0x1805, 0x1806], name: "Hator keyboard (RongYuan YiChip board)", chip: "YiChip YC3123", status: "no", note: YICHIP_NOTE },
-  { vid: 0x046a, pids: [0x012d], name: "Cherry Xtrfy MX 8.2 Pro TMR", chip: RY_CHIP, status: "recovery", ryCheck: true, note: RY_OWN_NOTE("Cherry") },
-  { vid: 0x046a, pids: [0x0141], name: "Cherry Xtrfy K5 Pro TMR", chip: RY_CHIP, status: "recovery", ryCheck: true, note: RY_OWN_NOTE("Cherry") },
-  { vid: 0x0db0, pids: [0x32c0, 0xebbe], name: "MSI STRIKE 700 HE", chip: RY_CHIP, status: "recovery", ryCheck: true, note: RY_OWN_NOTE("MSI") },
-  { vid: 0x391d, pids: [0x2001], name: "VGN Neon75 / Neon HE / 8670", chip: RY_CHIP, status: "recovery", ryCheck: true, note: RY_OWN_NOTE("VGN") },
+  { vid: 0x046a, pids: [0x012d], name: "Cherry Xtrfy MX 8.2 Pro TMR", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("Cherry") },
+  { vid: 0x046a, pids: [0x0141], name: "Cherry Xtrfy K5 Pro TMR", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("Cherry") },
+  { vid: 0x0db0, pids: [0x32c0, 0xebbe], name: "MSI STRIKE 700 HE", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("MSI") },
+  { vid: 0x391d, pids: [0x2001], name: "VGN Neon75 / Neon HE / 8670", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("VGN") },
   { vid: 0x2e3c, pids: [0xdf11], updater: true, name: "Artery chip in its built-in recovery mode", chip: "Artery AT32", status: "recovery", note: "A keyboard on an Artery chip started with its BOOT pad held: the chip's own recovery mode, built into the chip so nothing can remove it. Soul HE saves the whole chip here, installs Soul AT32, and puts the saved copy back on request." },
   // Keychron / Lemokey (app/keychron_models.mjs: 35 variants from Keychron's GPL source)
   ...KEYCHRON_VARIANTS.map((v) => ({ vid: v.vid, pids: [v.pid], name: v.name, chip: "ST STM32F401", status: "romdfu", keychron: v.id, note: KC_NOTE })),
@@ -260,8 +261,8 @@ export const OTHER_BOARDS = [
   ...KEYCHRON_8K.map((k) => ({ vid: k.vid, pids: k.pids, name: k.name, chip: KEYCHRON_8K_CHIP, status: "research", note: KC_8K_NOTE })),
   // AULA and the brands on the same boards: Sonix SN34F280 (round 3, docs/SONIX.md).
   // The AULA MINI 60 HE PRO (V1.53) gets Soul features on its stock firmware
-  // (beta, the Sonix box: app/sonixui.mjs); the others can be updated and put
-  // back to stock, and get features once one stock file gives a recipe.
+  // (beta, the Sonix box: app/sonixui.mjs); for the others Soul finds its
+  // places in the kept stock file (app/sonixauto.mjs).
   ...SONIX_ROWS.map((r) => ({ ...r, sonix: true })),
   // Bytech "BY" (BeiYing) board: Geehy APM32F405 class with Geehy's high-speed USB PHY (round 2,
   // docs/research/any-keyboard-r2/bytech-w669.md); updater 314B:03EC, unsigned, UUID tags only
@@ -367,18 +368,18 @@ export const OTHER_BOARDS = [
   ...[[[0x02a6, 0x02cf], "Huntsman V3 Pro"], [[0x02a7], "Huntsman V3 Pro TKL"], [[0x02b0], "Huntsman V3 Pro Mini"]]
     .map(([pids, name]) => ({ vid: 0x1532, pids, name: `Razer ${name}`, chip: "NXP LPC5528 + an encrypted key-reading chip", status: "no", note: RAZER_NOTE })),
   { vid: 0x1532, pids: [0x110e], updater: true, name: "Razer keyboard in update mode", chip: "NXP LPC55", status: "no", note: RAZER_NOTE },
-  { vid: 0x1532, pids: [0x0266, 0x0282, 0x02e4, 0x02ea], name: "Razer Huntsman analog / HE Magnetic (V2 Analog, Mini Analog, V3 HE Magnetic)", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("Razer") + " This program never sends Razer keyboards anything." },
+  { vid: 0x1532, pids: [0x0266, 0x0282, 0x02e4, 0x02ea], name: "Razer Huntsman analog / HE Magnetic (V2 Analog, Mini Analog, V3 HE Magnetic)", chip: "not known", status: "no", note: "Not known: Razer doesn't say which chip it uses. This program never sends Razer keyboards anything." },
   // Corsair and Logitech (round 5, app/routes_mainstream.mjs)
   ...CORSAIR_ROWS,
   ...LOGITECH_ROWS,
   { vid: 0x342d, pids: Array.from({ length: 0xe3f4 - 0xe3d7 + 1 }, (_, i) => 0xe3d7 + i), name: "Glorious GMMK 3 HE / Pro HE", chip: "YiChip YC3121-L (+ Nordic radio)", status: "no", note: YICHIP_NOTE },
   { vid: 0x3794, pids: Array.from({ length: 0xb33b - 0xb300 + 1 }, (_, i) => 0xb300 + i), name: "Glorious GMMK 3 HE / Pro HE", chip: "YiChip YC3121-L (+ Nordic radio)", status: "no", note: YICHIP_NOTE },
-  { vid: 0x0b05, pids: [0x1b7e], name: "ASUS ROG Falchion Ace HFX", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("ASUS") },
+  { vid: 0x0b05, pids: [0x1b7e], name: "ASUS ROG Falchion Ace HFX", chip: "not known", status: "research", note: NOT_KNOWN_NOTE("ASUS") },
   { vid: 0x0b05, pids: [0x1c10, 0x1c12], name: "ASUS ROG Azoth 96 HE", chip: "Nordic nRF54H20", status: "no", note: NORDIC_NOTE },
   { vid: 0x0b05, pids: [0x1c11], updater: true, name: "ASUS ROG Azoth 96 HE in update mode", chip: "Nordic nRF54H20", status: "no", note: NORDIC_NOTE },
   { vid: 0x0b05, pids: [0x1c2f, 0x1c31], name: "ASUS ROG Falcata", chip: "Nordic nRF54H class (likely)", status: "no", note: NORDIC_NOTE },
   { vid: 0x0b05, pids: [0x1c30], updater: true, name: "ASUS ROG Falcata in update mode", chip: "Nordic nRF54H class (likely)", status: "no", note: NORDIC_NOTE },
-  { vid: 0x03f0, pids: [0x0cc2], name: "HyperX Origins 2 65", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("HyperX") },
+  { vid: 0x03f0, pids: [0x0cc2], name: "HyperX Origins 2 65", chip: "not known", status: "research", note: NOT_KNOWN_NOTE("HyperX") },
   // Akko TAC75 HE (BY revision): a Bytech board on Akko's own 38EE:0016 (round 5; HallJoy AKKO_TAC75_HE_BY,
   // the MonsGeek/Akko driver lists 38EE:0016 for Akko). Without this row the 38EE catch-all called it RongYuan.
   { vid: 0x38ee, pids: [0x0016], name: "Akko TAC75 HE (BY revision, Bytech board)", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE },
@@ -404,7 +405,7 @@ export const OTHER_BOARDS = [
 ];
 // Round 4 (stockcfg): rows whose stock firmware settings Soul HE can change
 // without flashing (app/stockcfg/, app/routes_stockcfg.mjs). Install status unchanged.
-for (const b of OTHER_BOARDS) { const s = stockcfgFor(b); if (s) Object.assign(b, { stockcfg: s, stockcfgText: STOCKCFG_TEXT[s] }); }
+for (const b of [...KEYBOARDS, ...OTHER_BOARDS]) { const s = stockcfgFor(b); if (s) Object.assign(b, { stockcfg: s, stockcfgText: STOCKCFG_TEXT[s] }); }
 // Commands this program must never send to a keyboard, whatever button was
 // pressed. Checked on every HID report the page sends (app/sendguard.mjs).
 // - Razer: the bootloader read command 0x10/0x83, sent outside an update,
@@ -437,8 +438,8 @@ export const KNOWN_VIDS = [...new Set([MADLIONS_VID, SOUL_USB.vendorId, ...OTHER
 export const STATUS_TEXT = {
   ready: "Supported: the Soul firmware can go on this keyboard",
   family: "Supported by auto-build: Soul is set up for it from its own stock firmware",
-  later: "Not yet: possible later (Soul has to be ported to this board first)",
-  research: "Not yet: needs a closer look (how it updates or how it is wired isn't known yet)",
+  later: "Soul has no version for this chip or board yet",
+  research: "Not tried on a real one yet: Soul HE can learn the way by watching the maker's own updater once. If Soul fits the chip it offers the install; if not, nothing is changed",
   recovery: "Supported through the chip's recovery mode (Soul AT32): open the case once, the key finder learns the wiring",
   casefree: "Supported with no case opening (Soul AT32 through the maker's own updater): the key finder learns the wiring",
   romdfu: "Beta, no case opening: Soul goes on through the chip's own update mode (Keychron / Lemokey box below), after the whole chip is saved",

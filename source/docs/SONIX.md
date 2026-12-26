@@ -81,8 +81,13 @@ The overlay is built with Cortex-M0 instructions only, so it runs whichever core
 first wrote M0, then found M3 instructions in the stock image; M0 code runs on both).
 
 Each stock firmware version needs its own **recipe** (the addresses above). Two have one: V1.53 of the
-MINI 60 HE PRO, from OpenAula's public work on that exact file, and V1.52 of the MINI 60 HE MAX (below). For another keyboard: one stock file
-is enough to write one, no keyboard needed for that part.
+MINI 60 HE PRO, from OpenAula's public work on that exact file, and V1.52 of the MINI 60 HE MAX (below). For any other
+stock version the program makes the recipe itself from the kept stock file (`app/sonixauto.mjs`): it looks
+for the main loop, the key code, the held bits, the report builder and the clock by the shape of their code,
+checks that each is there exactly once and that they agree, and moves Soul's code to the free flash after the
+image. One doubt and it says no; the way back still works. On AULA's public V1.52 file it finds the
+hand-written recipe below, number for number, and reads 0C45:80A1 out of the packed USB descriptor
+(`app/tests/sonix_auto_check.mjs`). No other maker's file has been seen, so a yes there is not tried yet.
 
 ## Second recipe: AULA MINI 60 HE MAX, V1.52 (round 4)
 

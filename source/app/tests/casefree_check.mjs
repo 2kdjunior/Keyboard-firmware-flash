@@ -18,6 +18,29 @@ const ML2 = new Uint8Array(readFileSync(ml2Path)), RY = new Uint8Array(readFileS
 const throws = (f) => { try { f(); return false; } catch { return true; } };
 const throwsA = async (f) => { try { await f(); return false; } catch { return true; } };
 
+// --- the update mode's USB ID, read from a whole copy
+{
+  const whole = (put = []) => {
+    const b = new Uint8Array(0x40000).fill(0xff);
+    for (let i = 0; i < 0x4800; i++) b[i] = (i * 7) & 0x0f;   // no 0x12 in it
+    b.set(new TextEncoder().encode("AT32F405 8KMKB  "), 0x5000);
+    for (const [at, v] of put) b.set(v, at);
+    return b;
+  };
+  const desc = (v, p) => [0x12, 1, 0x32, 2, 0x16, 0x40, v & 255, v >> 8, p & 255, p >> 8, 0x2c, 1, 1, 2];   // as in the public 2679 / 2949 copies
+  const id = (b) => { const r = cf.ryBootIdIn(b); return r && `${r.vid.toString(16)}:${r.pid.toString(16)}`; };
+  ok(id(whole([[0x36a5, desc(0x3151, 0x502a)]])) === "3151:502a", "a whole copy names 3151:502A");
+  ok(id(whole([[0x36a5, desc(0x374a, 0xa2ff)]])) === "374a:a2ff", "a brand's own update ID is read too");
+  ok(id(whole()) === null && id(whole([[0x36a5, desc(0x1234, 0x502a)]])) === null, "none, or a vendor that is not RongYuan's: null");
+  ok(id(whole([[0x36a5, desc(0x3151, 0x502a)], [0x2000, desc(0x3151, 0x5039)]])) === null, "two different answers: null");
+  ok(id(whole([[0x36a5, desc(0x3151, 0x502a)]]).subarray(0x5000)) === null, "the program part alone does not say");
+  ok(id(whole([[0x9000, desc(0x3151, 0x502a)]])) === null, "only the updater's part is looked at");
+  for (const f of ["2679-v402/flash_256k.bin", "2949-v407/dfu_dumps/full_flash_v405.bin"]) {
+    const p = `/tmp/research/monsgeek-akko-linux/firmwares/${f}`;
+    if (existsSync(p)) ok(id(new Uint8Array(readFileSync(p))) === "3151:502a", `real copy ${f}: 3151:502A`);
+  }
+}
+
 // --- RongYuan frames: ry5088-flasher proto.rs unit tests
 const hex = (a) => [...a].map((x) => x.toString(16).padStart(2, "0")).join(" ");
 ok(hex(cf.ryStart(1403, 89788).slice(0, 7)) === "ba c0 7b 05 bc 5e 01", "START bytes as ry5088-flasher");
@@ -45,16 +68,27 @@ ok(!cf.ryVerdict(1).casefree && cf.ryVerdict(1).model === null, "unknown model: 
     const v = cf.ryVerdict(dev);
     ok(v.refuse && !v.casefree && !v.importable && v.platform.platform === plat && /not an Artery AT32 chip/.test(v.why), `model ${dev} (${plat}): refused, plain sentence`);
   }
+  // 3.0: every Artery board in RongYuan's own registry can be installed on, no other board can
+  const { RY_REGISTRY_ROWS } = await import("../stockcfg/ry_registry.mjs");
+  const wrong = RY_REGISTRY_ROWS.filter((r) => { const v = cf.ryVerdict(r[0]); return r[2] === "ry5088" ? !v.oneWay && !v.casefree : v.oneWay || v.casefree || (/^(ry|yc|pan)\d/.test(r[2]) && !v.refuse); }).map((r) => r[0]);
+  ok(!wrong.length && RY_REGISTRY_ROWS.filter((r) => r[2] === "ry5088").length > 700, `RongYuan's registry: all Artery boards offered, all others refused${wrong.length ? `: wrong ${wrong.slice(0, 8)}` : ""}`);
+  ok(cf.ryVerdict(3773).oneWay && cf.ryVerdict(3773).model.name === "5108 V5 HE" && cf.ryVerdict(2314).refuse, "Akko 5108 V5 HE 3773 offered; ikbc CZ-206 2314 (ry5008) refused");
   const m1 = cf.ryVerdict(2949);
   ok(!m1.casefree && m1.importable && !m1.refuse && /no way back/.test(m1.why), "M1 V5 TMR 2949 (no server copy): not case-free, but the maker's update file can unlock it");
   ok(cf.ryVerdict(2949, { stock: { matchedBy: "the package's name" } }).casefree, "2949 with a matched stock copy saved: case-free");
   const v2 = cf.ryVerdict(4298);
   ok(v2.importable && v2.model.name === "X68 HE V2" && !v2.casefree, "X68 HE V2 4298 (not in the server list): known AT32, update file accepted");
-  ok(!cf.ryVerdict(2307, { vid: 0x39ab }).casefree && !cf.ryVerdict(2949, { vid: 0x39ab, stock: {} }).casefree && /not confirmed/.test(cf.ryVerdict(4298, { vid: 0x39ab }).why), "a newer USB ID (39AB): no case-free, even with a stock copy");
+  // a brand's own USB ID: only a copy that names the update mode opens the way
+  const at = { vid: 0x3151, pid: 0x502a };
+  ok(!cf.ryVerdict(4298, { vid: 0x39ab }).casefree && !cf.ryVerdict(4298, { vid: 0x39ab }).oneWay && cf.ryVerdict(4298, { vid: 0x39ab }).importable, "39AB, no copy: a stock file is asked for, and never the no-way-back install");
+  ok(!cf.ryVerdict(4298, { vid: 0x39ab, stock: {} }).casefree && /whole copy/.test(cf.ryVerdict(4298, { vid: 0x39ab, stock: {} }).why), "39AB with a program-only copy: still no");
+  ok(cf.ryVerdict(4298, { vid: 0x39ab, stock: { boot: at } }).casefree && cf.ryVerdict(4298, { vid: 0x39ab, stock: { boot: at } }).boot.pid === 0x502a, "39AB with a whole copy that names 3151:502A: case-free, and only that update mode");
+  ok(!cf.ryVerdict(4298, { vid: 0x39ab, stock: { boot: { vid: 0x374a, pid: 0x1234 } } }).casefree, "a copy whose update mode is on another brand's ID: no");
+  ok(cf.ryVerdict(2949).oneWay && !cf.ryVerdict(2949, { stock: {} }).oneWay && cf.ryVerdict(2949).boot.pid === 0x502a, "3151 with no copy: the owner's no-way-back choice stays; with a copy it is gone");
   ok(!cf.ryVerdict(99999).importable && !cf.ryVerdict(99999).casefree, "unknown model number: no case-free, no update file");
   const onServer = RY_MODELS.filter((m) => m.length > 5);
-  ok(onServer.filter((m) => cf.ryVerdict(m[0], { vid: m[1] }).casefree).length === 25 && onServer.filter((m) => m[1] !== cf.RY_VID).every((m) => !cf.ryVerdict(m[0], { vid: m[1] }).casefree),
-    "of the 34 models on RongYuan's server, the 25 on USB ID 3151 are case-free; the VKMS / Hator / Cherry ones on their own IDs are not");
+  ok(onServer.filter((m) => cf.ryVerdict(m[0], { vid: m[1] }).casefree && cf.ryVerdict(m[0], { vid: m[1] }).boot).length === 25 && onServer.filter((m) => m[1] !== cf.RY_VID).every((m) => { const v = cf.ryVerdict(m[0], { vid: m[1] }); return v.casefree && !v.boot && !cf.ryVerdict(m[0], { vid: m[1], stock: {} }).casefree; }),
+    "of the 34 models on RongYuan's server, the 25 on USB ID 3151 are case-free; the VKMS / Hator / Cherry ones on their own IDs only once the copy names the update mode");
 }
 
 // --- the Soul AT32 vendor files

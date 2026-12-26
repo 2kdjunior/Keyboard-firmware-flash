@@ -14,6 +14,7 @@
 // a guess.
 import { ryModel } from "./ry_models.mjs";
 import { RY_MORE_PLATFORMS, RY_MORE_ROWS } from "./ry_platforms_more.mjs";
+import { RY_REGISTRY_ROWS } from "./stockcfg/ry_registry.mjs";
 
 export const RY_PLATFORMS = {
   ry5088: { at32: true, chip: "Artery AT32F405 (RongYuan RY5088 board)" },
@@ -96,8 +97,10 @@ const ROWS = [
   ["ry5088", "KiiBoom", "Cybrix29", 2886],
   ["ry5088", "Royal Kludge", "A72HE", 3332, 3333],
   ["ry5088", "Colorful", "QY98 Ultra", 3257],
-  ["ry5088", "ikbc", "MK25069 / CZ-206", 3201, 2314, 2534],
+  ["ry5088", "ikbc", "MK25069", 3201],
+  ["ry5008", "ikbc", "CZ-206", 2314, 2534], // RongYuan's own registry and the Womier driver both say ry5008, not ry5088
   ["ry5088", "Skyloong", "GK75", 2450],
+  ["ry5088", "IROK", "Mars68 Pro", 2438], // HallJoy docs/current/RONGYUAN_MARS68_SK75_FUN60 (ry5088_gk8157gpro_8k)
   ["yc3121", "FL Esports", "GP75HE UK", 2869],
   ["yc3121", "AntGamer", "AGK75", 2516],
   // Round 5 (smallbrands): Akko / MonsGeek / Ajazz / Epomaker / Yunzii models
@@ -168,6 +171,14 @@ export const YICHIP_WHY = "YiChip chips have no public USB documents yet, so the
 Object.assign(RY_PLATFORMS, RY_MORE_PLATFORMS);
 for (const k of Object.keys(RY_PLATFORMS)) if (/^yc/.test(k) || k === "yichip") RY_PLATFORMS[k] = { yichip: true, note: YICHIP_WHY, ...RY_PLATFORMS[k] };
 for (const [platform, brand, name, , ...ids] of RY_MORE_ROWS) for (const id of ids) if (!MAP.has(id) && !ryModel(id)) MAP.set(id, { platform, brand, name });
+// 3.0: the rest of RongYuan's own registry (the settings pages read it too).
+// It adds about 360 Artery boards the installer used to turn away as "not on
+// the list". Platform = the tag at the start of RongYuan's own firmware name
+// (ry5088_*), the same proof as the rows above; 331 of them were checked
+// against a second copy (the Womier driver 3.2.15, facts in PashOK7/HallJoy
+// docs/research/protocol-catalogs) and none disagreed. Rows above win.
+const NICE = { akko: "Akko", cherry: "Cherry Xtrfy", gamakay2: "GamaKay", rongyuan: "RongYuan", "腹灵": "FL Esports", "蚂蚁电竞": "AntGamer", "凯酷": "Keyceo", AJAZZMOUSE: "Ajazz", XinMengK65Keyboard: "XinMeng", AIM1Keys: "AIM1", EWEADNV: "EWEADN", PIIFOXDRIVER: "PIIFOX", ASTROMEDA: "Astromeda" };
+for (const [id, , platform, , brand, name] of RY_REGISTRY_ROWS) if (!MAP.has(id) && !ryModel(id) && RY_PLATFORMS[platform]) MAP.set(id, { platform, brand: NICE[brand] || brand, name });
 
 // { devId, platform, at32, chip, brand, name, listed } or null when this
 // program does not know the dev_id. `listed`: in app/ry_models.mjs.
