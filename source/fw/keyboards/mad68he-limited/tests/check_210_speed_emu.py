@@ -306,7 +306,9 @@ loads = usb["loads"]
 b.run = counting_run
 st = run(2.3, healthy)
 b.run = _run
-assert usb["loads"] - loads == 230, usb["loads"] - loads
+# (3.0: a key that comes out of a long rest with one jump over its whole travel
+# from one scan to the next is taken for a spike once: two reports less)
+assert 228 <= usb["loads"] - loads <= 230, usb["loads"] - loads
 assert st["passes"] == 100 and st["missed"] == 0 and st["hs"] == 0, st
 assert 699 <= st["wait"] <= 701 and 699 <= st["wait_max"] <= 702, st
 assert st["s2r"] <= 5, st
