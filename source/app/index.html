@@ -864,7 +864,7 @@ const stepMm = () => ({ 6: 0.1, 3: 0.05 })[precStep] || 0;
 const sliders = [["ap", "apv", mm], ["rtd", "rtdv", mm], ["rtu", "rtuv", mm], ["itp", "itpv", mm], ["its", "itsv", mmms],
   ["itl", "itlv", mm], ["tdz", "tdzv", mm], ["bdz", "bdzv", mm]];
 for (const [id, vid, f] of sliders) $(id).addEventListener("input", () => {
-  if (!filling && id !== "its") $(id).value = snap(+$(id).value, stepMm(), travelUm);
+  if (!filling && id !== "its" && !$(id).dataset.exact) $(id).value = snap(+$(id).value, stepMm(), travelUm);
   $(vid).textContent = f(+$(id).value); if (filling) return; touched.add(id); $(id).closest(".row").classList.remove("mixed"); dirty(); });
 // Sliders show their filled part (set from code too, so repaint after loads)
 const fillRange = (r) => { const lo = +r.min || 0, hi = +r.max || 100; r.style.setProperty("--fill", `${((+r.value - lo) / ((hi - lo) || 1)) * 100}%`); };
@@ -2512,7 +2512,7 @@ const tryIt = createTryIt(ctx208);
 pageWatchers.push(() => tryIt.look());
 const firstRun = createFirstRun(ctx208);
 pageWatchers.push(() => firstRun.page());
-const f208 = [tryIt, travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
+const f208 = [firstRun, tryIt, travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
 // Two jobs on one key: tap-hold and toggle on the Keymap page (keyjobs.mjs)
 import { createKeyJobs } from "./keyjobs.mjs";

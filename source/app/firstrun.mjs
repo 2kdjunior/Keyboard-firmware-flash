@@ -6,7 +6,7 @@
 const CSS = `
   #firstrun { border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin:0 0 12px; }
   #firstrun .stepline { margin:0; align-items:center; }
-  #firstrun .stepline .was { text-decoration:line-through; }
+  #firstrun .stepline .was { opacity:.6; }
   #firstrun .stepline .grow { flex:1; }
   #firstrun #calibbox { margin:12px 0 0; }
 `;
@@ -19,6 +19,7 @@ export function createFirstRun(ctx) {
   let step = "";   // "", "setup", "check"
 
   const back = () => { if (box.contains(calib)) home.after(calib); };
+  const setup = () => document.querySelector(".preset.on button")?.firstChild.textContent;   // the one that is on now
   function draw() {
     box.classList.toggle("hidden", !step);
     if (step !== "check") back();
@@ -27,7 +28,7 @@ export function createFirstRun(ctx) {
     if (!box.querySelector(".stepline")) box.innerHTML = `<div class="stepline"></div>`;
     box.querySelector(".stepline").innerHTML = `<span class="${cls("setup")}"><i>1</i>Pick a quick setup below</span>
       ${ctx.v208 ? `<span class="${cls("check")}"><i>2</i>Check my keys (20 seconds)</span>` : ""}<span class="grow"></span>
-      <button class="small" id="firstskip" type="button">${step === "setup" && ctx.v208 ? "Keep my settings, next" : "Done"}</button>`;
+      <button class="small" id="firstskip" type="button">${step === "setup" && ctx.v208 ? `Keep ${setup() || "my settings"}, next` : "Done"}</button>`;
     $("firstskip").addEventListener("click", () => (step === "setup" ? next() : stop()));
     if (step === "check" && ctx.page === "keys" && !box.contains(calib)) box.append(calib);
   }
@@ -41,6 +42,7 @@ export function createFirstRun(ctx) {
   return {
     start() { step = "setup"; draw(); },
     page() { if (step) { if (ctx.page !== "keys") back(); draw(); } },
+    refresh() { if (step === "setup") draw(); }, connect() {},
     stop,
   };
 }

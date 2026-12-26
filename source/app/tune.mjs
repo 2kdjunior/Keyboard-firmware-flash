@@ -31,12 +31,13 @@ export const speedText = (u, travelUm) => `${Math.round(toMm(u, travelUm) * 1000
 export function editNumbers(fields, o) {
   for (const { slider, val, speed } of fields) {
     const lo = () => +slider.min || 0, typeMax = () => Math.max(+slider.max, +slider.dataset.typemax || 0);
-    const set = (u) => {
+    const set = (u) => {   // exact: the page rounds a drag, not a number you gave
       const v = Math.max(lo(), Math.min(typeMax(), Math.round(u)));
       if (v > +slider.max) slider.max = v;
       if (v === +slider.value) return;
       slider.value = v;
-      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      slider.dataset.exact = "1";
+      try { slider.dispatchEvent(new Event("input", { bubbles: true })); } finally { delete slider.dataset.exact; }
     };
     const step = (dir, times = 1) => { let u = +slider.value; for (let i = 0; i < times; i++) u = nudge(u, dir, speed ? 0 : o.stepMm(), o.travelUm()); set(u); };
     const keys = (e) => {

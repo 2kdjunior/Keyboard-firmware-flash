@@ -30,9 +30,9 @@ export function groupLine(title, keys, before, after, stats, sug, travelUm) {
   const mm = (f, list = keys) => mmText(Math.round(avg(list, f)), travelUm);
   const parts = [], b = before, a = after;
   const ultraOn = keys.filter((k) => a.soul[k].ultra), itOn = keys.filter((k) => a.soul[k].intent && !a.soul[k].ultra);
-  if (ultraOn.length && ultraOn.some((k) => !b.soul[k].ultra)) parts.push(`${ultraOn.length === keys.length ? "" : `${ultraOn.length} of them `}fire at 0.10 mm on a fast press, because the key sits still under your finger`);
+  if (ultraOn.length && ultraOn.some((k) => !b.soul[k].ultra)) parts.push(`${ultraOn.length === keys.length ? "fire" : `${ultraOn.length} of them fire${ultraOn.length === 1 ? "s" : ""}`} at 0.10 mm on a fast press, because the key sits still under your finger`);
   const off = keys.filter((k) => b.soul[k].ultra && !a.soul[k].ultra);
-  if (off.length) parts.push(`${off.length === keys.length ? "" : `${off.length} of them `}no longer fire at 0.10 mm, because your finger moves the key while it rests`);
+  if (off.length) parts.push(`${off.length === keys.length ? "no longer fire" : `${off.length} of them no longer fire${off.length === 1 ? "s" : ""}`} at 0.10 mm, because your finger moves the key while it rests`);
   if (itOn.length && itOn.some((k) => !b.soul[k].intent && !b.soul[k].ultra)) parts.push(`a fast press fires early, at ${mm((k) => a.soul[k].itPoint, itOn)} mm`);
   const pb = Math.round(avg(keys, (k) => b.act[k].point)), pa = Math.round(avg(keys, (k) => a.act[k].point));
   if (Math.abs(pa - pb) >= 3) parts.push(`a slow press fires at ${mmText(pa, travelUm)} mm (was ${mmText(pb, travelUm)}), because you press about ${mm((k) => stats[k].depth)} mm deep`);
@@ -40,7 +40,7 @@ export function groupLine(title, keys, before, after, stats, sug, travelUm) {
   if (!rb) parts.push(`Rapid Trigger is on at ${mmText(ra, travelUm)} mm`);
   else if (ra !== rb) parts.push(`${ra < rb ? "let go sooner" : "let go later"}, after ${mmText(ra, travelUm)} mm (was ${mmText(rb, travelUm)}), ${ra < rb ? "because you lift cleanly" : "because the key wobbles more than that"}`);
   const strict = keys.filter((k) => sug[k]?.stricter);
-  if (strict.length) parts.push(`${strict.length === keys.length ? "" : `${strict.length} of them `}need a faster press to fire early, because shallow presses fired by mistake`);
+  if (strict.length) parts.push(`${strict.length === keys.length ? "need" : `${strict.length} of them need${strict.length === 1 ? "s" : ""}`} a faster press to fire early, because shallow presses fired by mistake`);
   return `${title}: ${parts.length ? parts.slice(0, 3).join("; ") : "already right for how you press"}.`;
 }
 // The keys in groups that get a line each
