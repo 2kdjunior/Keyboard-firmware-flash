@@ -16,7 +16,7 @@
 // a noise band of its own the program cannot read), and whether any key shows
 // a ghost of a neighbour, in plain words, with a report to save.
 import { toMm } from "./protocol.mjs";
-import { esc, addStyle, miniBoard, fitMini } from "./ui208.mjs";
+import { esc } from "./ui208.mjs";
 import { countsToUnits, safeFloor } from "./calib.mjs";
 
 export const HANDS_OFF_MS = 10000;
@@ -96,17 +96,6 @@ export function analyseCheck(still, fw, steps, travelUm) {
   return { keys, steps, worstRatio, ghosts: keys.filter((r) => r.ghost) };
 }
 
-addStyle("f8-ghost", `
-  #ghostbox .bar { max-width:520px; }
-  #ghostbox .f8-step { font-size:17px; font-weight:600; margin:4px 0; }
-  #ghostbox .gc-verdict { font-size:16px; margin:6px 0; }
-  #ghostbox .gc-verdict.ok b { color:var(--ok, #5fd08a); } #ghostbox .gc-verdict.bad b { color:var(--bad, #ff7b7b); }
-  #ghostbox .f8-facts { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin:10px 0; }
-  #ghostbox .f8-facts div { border:1px solid var(--line, #2a2f3a); border-radius:8px; padding:8px 10px; }
-  #ghostbox .f8-facts b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
-  #ghostbox .f8-facts span { color:var(--dim, #9aa3b2); font-size:13px; }
-`);
-
 export function createGhostCheck(ctx) {
   const { $ } = ctx;
   const box = $("ghostbox");
@@ -123,16 +112,33 @@ export function createGhostCheck(ctx) {
     return HOLD_CODES.map((c) => km.indexOf(c)).filter((k) => k >= 0 && k < ctx.N);
   };
 
+  // One line for the list of checks
+  function verdict() {
+    if (!result) return null;
+    if (!result.steps.length) return { ok: false, text: "No key was held, so ghosts were not checked." };
+    return result.ghosts.length ? { ok: false, text: `Yes: ${result.ghosts.map((g) => `holding ${name(g.ghost.from)} moves ${name(g.k)}`).join(", ")}.` } : { ok: true, text: "No. Every key keeps to itself." };
+  }
+  // On the big picture: the key to hold, or how low each key can go
+  function picture() {
+    if (ctx.page() !== "check") return;
+    ctx.mark(state === "result" ? (k) => { const x = result.keys[k]; return x ? { cls: x.ghost ? "bad" : "ok", text: mm(x.ghost ? x.ghost.safeMm : x.mm),
+      title: `${ctx.keyName(k)}: about ${mm(x.mm)} mm${x.ghost ? `; ${mm(x.ghost.safeMm)} mm with the ghost of ${ctx.keyName(x.ghost.from)}` : ""}` } : {}; }
+      : step ? (k) => ({ cls: k === step.k ? "ask" : "" }) : null, "ghost");
+  }
+
   function render() {
     if (!box) return;
     if (!ctx.kb) { box.innerHTML = ""; return; }
-    const head = `<h4>Lowest point and ghost check${state === "idle" ? "" : ` <span class="chip ok">checking</span>`}</h4>`;
+    box.classList.toggle("f8-open", state !== "idle");
     if (state === "idle") {
-      box.innerHTML = head + `<p class="note" style="margin:0 0 8px">Find how low each key can safely go, and whether one key sets off its neighbour.</p>
-        <div class="row"><button class="primary" id="gcgo">Start the check</button>${result ? `<button id="gcshow">Show the last result</button>` : ""}</div>
-        <details class="tuck"><summary>How it works</summary><p class="note">It reads only and changes nothing. It takes about a minute: 10 seconds hands off, then you hold four keys down one at a time. Holding one key can make a key next to it look a little pressed (a "ghost"), and a ghost can fire a key on its own when keys are set very low.${ctx.pretend ? " On the pretend keyboard a pretend finger presses the keys for you." : ""}</p></details>`;
+      const v = verdict();
+      box.innerHTML = `<div class="lrow"><div><b>Does one key set off its neighbour? <button class="q" type="button" popovertarget="h-ghost" aria-label="How this check works" aria-expanded="false">?</button></b>
+          <small>${v ? `<span class="${v.ok ? "ok" : "warn"}">${v.text}</span>` : "The ghost check. You hold four keys down, one at a time. About a minute."}</small></div>
+        ${result ? `<button class="ghost slim" id="gcshow">Show the result</button>` : ""}<button id="gcgo">Check for ghosts</button></div>
+        <div class="pop" id="h-ghost" popover><p>It reads only and changes nothing: 10 seconds hands off, then you hold four keys down one at a time.</p><p>Holding one key can make a key next to it look a little pressed (a "ghost"), and a ghost can fire a key on its own when keys are set very low.${ctx.pretend ? " On the pretend keyboard a pretend finger presses the keys for you." : ""}</p></div>`;
       $("gcgo").addEventListener("click", start);
       $("gcshow")?.addEventListener("click", () => { state = "result"; render(); });
+      picture();
       return;
     }
     if (state === "result") { renderResult(); return; }
@@ -140,7 +146,8 @@ export function createGhostCheck(ctx) {
     const prompt = state === "still"
       ? `<p class="f8-step">Take your hands off the keyboard</p><p class="note" style="margin:0">Don't touch the keys or the desk. The check is listening to every key at rest.</p>`
       : `<p class="f8-step" id="gcask">${step.ask}</p><p class="note" style="margin:0" id="gcnote">${step.note || ""}</p>`;
-    box.innerHTML = head + prompt + `<div class="bar"><i id="gcbar"></i></div>
+    picture();
+    box.innerHTML = prompt + `<div class="bar"><i id="gcbar"></i></div>
       <div class="row"><span id="gcleft" class="note" style="margin:0"></span><span class="spacer"></span>${state === "still" ? "" : `<button id="gcskip">Skip this key</button>`}<button id="gccancel">Cancel</button></div>`;
     $("gccancel").addEventListener("click", cancel);
     $("gcskip")?.addEventListener("click", () => { if (step) step.skip = true; });
@@ -253,28 +260,23 @@ export function createGhostCheck(ctx) {
 
   function verdictHtml() {
     const r = result;
-    if (!r.steps.length) return `<p class="gc-verdict"><b>No key was held</b>, so ghosts were not checked. The lowest points below still stand.</p>`;
-    if (!r.ghosts.length) return `<p class="gc-verdict ok"><b>No ghosting.</b> Holding ${r.steps.map((s) => name(s.held)).join(", ")} did not move any other key (largest: ${pct(Math.max(0, r.worstRatio))} of a press, under the ${pct(GHOST_RATIO)} line).</p>`;
+    if (!r.steps.length) return `<div><p class="f8-step warn"><b>No key was held</b>, so ghosts were not checked. The lowest points still stand.</p></div>`;
+    if (!r.ghosts.length) return `<div><p class="f8-step ok">No ghosting.</p><p class="note" style="margin:0">Holding ${r.steps.map((s) => name(s.held)).join(", ")} did not move any other key (largest: ${pct(Math.max(0, r.worstRatio))} of a press, under the ${pct(GHOST_RATIO)} line).</p></div>`;
     const items = r.ghosts.map((g) => `<li><b>Holding ${name(g.ghost.from)} moves ${name(g.k)} by ${mm(g.ghost.mm)} mm</b> (${pct(g.ghost.ratio)} of ${name(g.ghost.from)}'s press). Keep ${name(g.k)} at ${mm(g.ghost.safeMm)} mm or deeper; without the ghost it could go to ${mm(g.mm)} mm.</li>`).join("");
-    return `<p class="gc-verdict bad"><b>Ghosting found.</b> A key read right after a pressed key shows a little of it.</p><ul class="f8-list">${items}</ul>
-      <p class="note">Update the firmware: Soul with Clean Read reads each key for longer, which should remove this. Then run this check again and compare the numbers.</p>`;
+    return `<div><p class="f8-step warn">Ghosting found.</p><ul class="f8-list">${items}</ul>
+      <p class="note">Update the firmware: Soul with Clean Read reads each key for longer, which should remove this. Then run this check again and compare the numbers.</p></div>`;
   }
 
   function renderResult() {
     const r = result, ks = r.keys;
     const low = median(ks.map((x) => x.mm)), worst = ks.reduce((a, b) => (b.mm > a.mm ? b : a), ks[0]);
-    box.innerHTML = `<h4>Lowest point and ghost check: result</h4>
-      ${verdictHtml()}
-      <div class="f8-facts"><div><b>${mm(low)} mm</b><span>most keys can safely go to about this</span></div>
-        <div><b>${worst ? mm(worst.mm) : "-"} mm</b><span>the noisiest key${worst ? ` (${name(worst.k)})` : ""} needs this</span></div>
-        <div><b>${r.ghosts.length}</b><span>key${r.ghosts.length === 1 ? "" : "s"} with a ghost</span></div></div>
-      <div class="f8-legend"><span>Number on a key: about how low it can safely fire, in mm</span><span><i style="background:#7a3434"></i>shows a ghost</span></div>
-      <div id="gcmini">${miniBoard(ctx.BOARD.layout, (k) => { const x = ks[k]; return x ? { cls: x.ghost ? "bad" : "",
-        html: `<b>${name(k)}</b><span>${mm(x.ghost ? x.ghost.safeMm : x.mm)}</span>`,
-        title: `${ctx.keyName(k)}: about ${mm(x.mm)} mm${x.ghost ? `; ${mm(x.ghost.safeMm)} mm with the ghost of ${ctx.keyName(x.ghost.from)}` : ""}` } : {}; })}</div>
+    box.innerHTML = `<div class="f8-head">${verdictHtml()}<button class="small ghost" id="gcclose">Close</button></div>
+      <div class="f8-legend"><span>On each key: about how low it can safely fire, in mm</span><span><i class="mk-bad"></i>shows a ghost</span></div>
+      <p class="note" style="margin:8px 0">Most keys can safely go to about <b>${mm(low)} mm</b>.${worst ? ` The noisiest, ${name(worst.k)}, needs <b>${mm(worst.mm)} mm</b>.` : ""}</p>
       <p class="note">"About": the keyboard keeps its own noise band from when it powered up, which the program can't read. Nothing on the keyboard was changed.${r.skipped.length ? ` Skipped: ${r.skipped.map(name).join(", ")}.` : ""}</p>
       <div class="row"><button class="primary" id="gcsave">Save the report</button><button id="gcagain">Check again</button></div>`;
-    fitMini($("gcmini"));
+    picture();
+    $("gcclose").addEventListener("click", () => { state = "idle"; render(); });
     $("gcsave").addEventListener("click", save);
     $("gcagain").addEventListener("click", start);
   }
@@ -317,6 +319,8 @@ export function createGhostCheck(ctx) {
   const r8 = () => (ctx.pretend ? "pretend" : (ctx.kbName || "keyboard").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "keyboard");
 
   return {
+    get verdict() { return verdict(); }, get report() { return result ? reportText() : ""; }, get busy() { return state === "hold"; },
+    page(name) { if (name === "check") { if (state !== "idle") picture(); } else if (/still|hold/.test(state)) { run++; if (hand()) hand().release(); state = "idle"; step = null; render(); } },
     connect() { run++; result = null; state = "idle"; step = null; render(); },
     refresh() { if (state === "idle") render(); },
   };

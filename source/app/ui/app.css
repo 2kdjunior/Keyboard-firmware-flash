@@ -342,6 +342,8 @@ body:is([data-page=live], [data-page=check]) .k.tested { background:var(--ok); }
 
 /* The line under the picture: what you are changing, and picking buttons */
 .selbar { display:flex; gap:4px; flex-wrap:wrap; align-items:center; min-height:40px; margin-top:16px; color:var(--dim); font-size:13.5px; }
+/* pages with small tabs: those share this line, so nothing under it moves down */
+@media (min-width:1101px) { body:not(.nopic, .nobar) .selbar { padding-left:var(--subw, 0px); } body:not(.nopic, .nobar) .pagebar { align-self:flex-start; margin-top:-42px; position:relative; min-height:44px; margin-bottom:12px; } }
 .selbar .picked { color:var(--text); font-weight:600; }
 .selbar #selinfo { margin-right:6px; }
 .selbar button.small { background:transparent; color:var(--dim); } .selbar .q { margin:0 0 0 2px; }
@@ -363,7 +365,10 @@ body[data-page=keymap] #kb .k.layered .lab { font-size:10px; color:var(--faint);
 body[data-page=keymap] #kb .k.layered .sub { display:block; font-family:var(--font); font-size:12.5px; font-weight:600; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 body[data-page=keymap] #kb .k.layered.same .sub { color:var(--faint); font-weight:400; }
 body[data-page=light] #kb .k { cursor:default; }
-body:not([data-page=live]) #pages > #keytest { display:none; }
+body:not([data-page=check]) #pages > #keytest, body.keytesting [data-panel=check] { display:none; }
+/* a check has something to say about each key (markKeys in index.html) */
+body.marked #kb .k .sub { display:block !important; color:var(--text); }
+.k.mk-ok::before { background:#274a37; } .k.mk-some::before { background:#5a4c22; } .k.mk-bad::before { background:#6b2f33; } .k.mk-done::before { background:#2b5a3e; } .k.mk-done { background:var(--ok); } .k.mk-part { background:var(--warn); } .k.mk-ask { background:var(--accent); } .k.mk-ask::before { background:#40507f; }
 .mini { position:relative; } .mini i { position:absolute; border-radius:4px; background:var(--s3); }
 
 /* ---- Actuation ---- */
@@ -476,6 +481,16 @@ details.tech > #techfacts { margin-top:10px; display:grid; grid-template-columns
 /* Soul Instant 68 (instantui.mjs) */
 .instantload { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); } .instantload > b { display:block; font-size:14px; } .instantload > small { color:var(--dim); font-size:13px; }
 .procrow { padding:10px 0; } .procrow > .chip { flex:none; } .proctable { width:auto; font-size:13px; margin-top:8px; } .proctable th, .proctable td { padding:4px 14px 4px 0; text-align:left; }
+
+/* ---- Test ---- */
+[data-panel=live] { position:relative; } #livebtn { position:absolute; top:20px; right:24px; }
+#bumpline { position:absolute; right:24px; bottom:20px; margin:0; font-size:13px; } @media (max-width:860px) { #bumpline { position:static; margin-top:10px; } }
+/* one check open: only that one is on the page */
+[data-panel=check]:has(> .f8-open) > :not(.f8-open) { display:none; }
+.f8-step { font-size:17px; font-weight:600; letter-spacing:-.01em; margin:0 0 4px; } .f8-head { display:flex; align-items:flex-start; gap:16px; } .f8-head > :first-child { flex:1; min-width:0; }
+:is(.f8-step, .lrow small > span).ok { color:var(--ok); } :is(.f8-step, .lrow small > span).warn { color:var(--warn); }
+.f8-legend i.mk-ok { background:#3d7a58; } .f8-legend i.mk-some { background:#94802f; } .f8-legend i.mk-bad { background:#a8474d; }
+.lrow b > .q { margin-left:4px; vertical-align:1px; } .lrow > button.slim { min-width:0; } .lrow + .f8-old { margin-top:-6px; }
 
 /* Tables */
 table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; font-size:12.5px; }

@@ -13,15 +13,14 @@ const STROKE_START = 4, STROKE_END = 2, BRUSH_MIN = 5;
 
 addStyle("f8-travel", `
   /* two graphs side by side, one under the other in a narrow window */
-  #tgplots { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, max(360px, 40%)), 1fr)); gap:14px 20px; margin-top:12px; }
+  #tgplots { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, max(360px, 40%)), 1fr)); gap:10px 24px; margin-top:10px; }
   #travelbox .tg-key { min-width:0; }
   #travelbox .tg-head { display:flex; align-items:center; gap:10px; font-size:12px; color:var(--dim, #9aa3b2); }
-  #travelbox h4 { margin:0 0 4px; }
-  #travelbox details.tuck { margin:10px 0 14px; }
+  #travelbox .tg-hint { margin:0 160px 10px 0; min-height:28px; display:flex; align-items:center; }
   #travelbox .tg-counts { min-width:0; }
   #travelbox .tg-head button { white-space:nowrap; flex:none; }
   #travelbox .tg-head b { color:var(--text, #e8eaf0); font-size:15px; }
-  #travelbox canvas { width:100%; height:96px; display:block; margin-top:6px; border-radius:6px; background:#0d1016; }
+  #travelbox canvas { width:100%; height:clamp(72px, 9.6vh, 170px); display:block; margin-top:6px; border-radius:6px; background:var(--side); }
   #travelbox .tg-legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--dim, #9aa3b2); }
   #travelbox .tg-legend i { display:inline-block; width:14px; height:3px; border-radius:2px; vertical-align:3px; margin-right:5px; }
   #travelbox .tg-legend s { display:inline-block; width:8px; height:8px; margin-right:5px; text-decoration:none; vertical-align:0; }
@@ -62,17 +61,16 @@ export function createTravelGraph(ctx) {
     const keys = keysShown();
     shown = keys.join();
     const new208 = ctx.v208;
-    box.innerHTML = `<h4>Travel graph</h4>
-      <p class="note" style="margin:0 0 8px">How deep each key goes and where it fires. Pick up to ${MAX_KEYS} keys on the picture; W A S D show if you pick none.</p>
-      <div class="row" style="margin:0"><span class="seg" id="tgzoom"><button data-tgz="full" aria-pressed="${zoom === "full"}">Whole key</button><button data-tgz="top" aria-pressed="${zoom === "top"}">Top 1 mm</button></span>
+    box.innerHTML = `<p class="note tg-hint">How deep each key goes, and where it fires. Click up to ${MAX_KEYS} keys on the picture to see those.</p>
+      <div class="row" style="margin:0"><span class="seg" id="tgzoom" role="group" aria-label="How much of the key to show"><button data-tgz="full" aria-pressed="${zoom === "full"}">Whole key</button><button data-tgz="top" aria-pressed="${zoom === "top"}">Top 1 mm</button></span>
         <span class="tg-legend"><span><i style="background:var(--ok, #5fd08a)"></i>fast press / on purpose</span><span><i style="background:var(--warn, #f1c466)"></i>slow press / fires</span>
         <span><s style="background:#8b93a5;border-radius:50%"></s>brush</span><span><s style="background:var(--warn, #f1c466);clip-path:polygon(50% 0,100% 100%,0 100%)"></s>near miss</span>
         <span><s style="background:var(--intent, #b48cff);transform:rotate(45deg)"></s>light press that fired</span></span></div>
       <div id="tgplots">${keys.map((k) => `<div class="tg-key" data-tgk="${k}"><div class="tg-head"><b>${esc(ctx.keyName(k))}</b><span class="tg-counts" data-tgc="${k}"></span><span class="spacer"></span>
-        ${new208 ? `<button class="small" data-tgstrict="${k}" title="Tell the keyboard this key's early press was a mistake: it needs a firmer or faster press from now on">Make this key stricter</button>` : ""}</div>
+        ${new208 ? `<button class="small ghost" data-tgstrict="${k}" title="Tell the keyboard this key's early press was a mistake: it needs a firmer or faster press from now on">Make this key stricter</button>` : ""}</div>
         <canvas data-tgcv="${k}" aria-label="Travel of ${esc(ctx.keyName(k))} over time"></canvas></div>`).join("")}</div>
       ${new208 ? "" : needs208("Make this key stricter")}
-      <details class="tuck"><summary>What the marks mean</summary><p class="note">The graph shows the last 6 seconds; the dashed lines are where the key fires. A <b>brush</b> is a shallow dip that did not fire: a finger resting on or grazing the key. A <b>near miss</b> went most of the way to the line and stopped: if you meant to press, the line could be a little shallower. A <b>light press that fired</b> fired without going deep: if you did not mean it, press <i>Make this key stricter</i> (or the MISCLICK key on your keymap) and that key needs a firmer press from then on. That works with Lowest point mode on.</p></details>`;
+      <details class="tuck" style="margin:12px 0 0"><summary>What the marks mean</summary><p class="note">The graph shows the last 6 seconds; the dashed lines are where the key fires. A <b>brush</b> is a shallow dip that did not fire: a finger resting on or grazing the key. A <b>near miss</b> went most of the way to the line and stopped: if you meant to press, the line could be a little shallower. A <b>light press that fired</b> fired without going deep: if you did not mean it, press <i>Make this key stricter</i> (or the MISCLICK key on your keymap) and that key needs a firmer press from then on. That works with Lowest point mode on.</p></details>`;
     box.querySelectorAll("[data-tgz]").forEach((b) => b.addEventListener("click", () => { zoom = b.dataset.tgz; build(); draw(); }));
     box.querySelectorAll("[data-tgstrict]").forEach((b) => b.addEventListener("click", () => stricter(+b.dataset.tgstrict, b)));
     paintCounts();

@@ -80,8 +80,8 @@
   <div id="caliboffer"></div><!-- 2.08: Check my keys, offered after an install -->
   <section id="keytest" class="auto hidden" aria-labelledby="keytesttitle">
     <h4 id="keytesttitle">Press every key once</h4>
-    <p class="note" style="margin:0">Each key turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p>
-    <details class="tuck"><summary>Why test?</summary><p class="note">Soul was set up for this keyboard from its own stock firmware. Press every key once: each one turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p></details>
+    <p class="note" style="margin:0">Each key turns green on the picture when the keyboard sees it. <span id="keytestelse">If a key stays grey, or the wrong key lights up, put the stock firmware back.</span></p>
+    <details class="tuck" id="keytestwhy"><summary>Why test?</summary><p class="note">Soul was set up for this keyboard from its own stock firmware. Press every key once: each one turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p></details>
     <p style="margin:12px 0 12px"><b id="keytestcount">0 keys seen</b></p>
     <div class="row">
       <button id="keytestdone" class="primary">All keys work</button>
@@ -392,21 +392,19 @@
   <!-- Live -->
   <section data-panel="live" class="hidden">
     <h3 class="sr">Test keys</h3>
-    <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap;gap:24px">
-      <p class="note" style="margin:0">Press keys and watch them fill on the picture: blue when pressed, purple when Intent Trigger fired it.</p>
-      <button id="livebtn" style="white-space:nowrap" disabled>Start live view</button>
-    </div>
     <div id="travelbox" class="f8-box"></div><!-- travel graph (travel.mjs) -->
+    <button id="livebtn" class="small" disabled>Start live view</button>
     <p class="note" id="bumpline">Desk-knock guard on now: <b id="bumpnow">No</b>. Knocks caught since plugged in: <b id="bumptrips">0</b>.</p>
   </section>
 
   <!-- Test: check keys -->
   <section data-panel="check" class="hidden">
     <h3 class="sr">Check keys</h3>
-      <div class="lrow"><div><b>Test every key</b><small>Press each key once and watch it turn green.</small></div><button id="keytestopen" disabled>Test every key</button></div>
-      <div class="lrow"><div><b>Recalibrate</b><small>Take your hands off the keyboard first. Keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
-      <div class="auto f8-box" id="calibbox"></div><!-- 2.08: Check my keys (calib.mjs) -->
-    <div id="ghostbox" class="auto f8-box"></div><!-- 2.18: lowest point and ghost check (ghostcheck.mjs) -->
+    <div class="lrow"><div><b>Does every key work?</b><small id="keytestverdict">Press each key once and watch it turn green.</small></div><button id="keytestopen" disabled>Test every key</button></div>
+    <div class="f8-box" id="calibbox"></div><!-- is any key noisy or weak (calib.mjs) -->
+    <div class="f8-box" id="ghostbox"></div><!-- ghost check (ghostcheck.mjs) -->
+    <div class="lrow"><div><b>Did you move, clean or change a switch?</b><small>Take your hands off first. The keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
+    <div class="lrow"><div><b>Asking someone for help?</b><small>A text file with what these checks found. Never what you typed.</small></div><button id="testreport">Save a report</button></div>
   </section>
 
   <!-- Test: what fired and why -->
@@ -749,6 +747,7 @@ function paintSelInfo() {
 }
 
 function pick(k, range) {
+  if (page === "fired") return eventLog.pickKey?.(k);
   if (!PICK_PAGES.has(page) && page !== "live" && !lights?.painting()) return;   // nothing to pick for here
   if (range && lastClick !== null) {
     const [a, b] = [Math.min(lastClick, k), Math.max(lastClick, k)];
@@ -781,6 +780,8 @@ function showKb() {
   const pic = KB_PAGES.has(page), b = document.body.classList;
   $("kbsec").classList.toggle("hidden", !pic);
   b.toggle("nopic", !pic); b.toggle("nopick", !PICK_PAGES.has(page) && !(page === "light" && lights?.painting())); b.toggle("nobar", pic && !GROUPS[groupOf(page)]);
+  const small = pic && document.querySelector(".subtabs:not(.hidden)");   // these share the line under the picture
+  $("kbsec").style.setProperty("--subw", small ? `${small.offsetWidth + 20}px` : "0px");
   b.toggle("plaincaps", ["keymap", "light", "check", "fired", "bygame"].includes(page));
 }
 // Called with the new page's name on every page change (cards that stop when you leave)
@@ -801,7 +802,8 @@ function goPage(name) {
   // Each page reads the picture its own way (Keys: what they do; Test: depth)
   if (was !== name) paintKeys();
   // Test keys starts watching by itself (not during the key test, which has its own)
-  if (name === "live" && kb && !liveOn && !keyTestOn && !livePaused) toggleLive();
+  if (keyTestOn && name !== "check") keyTest(false);
+  if (name === "live" && kb && !liveOn && !livePaused) toggleLive();
   if (name !== was) window.scrollTo({ top: 0 });
   for (const w of pageWatchers) w(name);
 }
@@ -811,7 +813,8 @@ document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click
 // picture. While it is on, key presses don't reach this window (a Space or
 // Enter would otherwise press the focused button).
 let pressPick = false;
-const swallowKeys = (e) => { if (pressPick) { e.preventDefault(); e.stopPropagation(); } };
+const checks = [];   // the checks on the Test page that ask for key presses (busy while they do)
+const swallowKeys = (e) => { if (pressPick || (keyTestOn && keyTestLeft().length) || checks.some((c) => c.busy)) { e.preventDefault(); e.stopPropagation(); } };
 window.addEventListener("keydown", swallowKeys, true); window.addEventListener("keypress", swallowKeys, true);
 function togglePressPick() {
   pressPick = !pressPick && !!kb;
@@ -1295,6 +1298,7 @@ async function toggleLive() {
     if (!liveOn) return;
     try {
       const l = await kb.live();
+      if (!liveOn) return;   // left the page while the answer was on its way
       travel.feed(l);
       l.forEach((s, k) => {
         const d = keyEls[k]; if (!d) return;
@@ -2052,31 +2056,51 @@ async function autoInstall() {
 }
 
 // Key test after an auto-build: every key the keyboard reports turns green
-let keyTestOn = false;
-function keyTest(on) {
+let keyTestOn = false, keyTestResult = null, keyTestSeen = new Set(), keyTestLast = false;
+// fresh: right after an install (then the way back is offered too)
+function keyTest(on, fresh = false) {
   keyTestOn = on;
   document.body.classList.toggle("keytesting", on);
-  // The test box sits right above the keyboard picture, so it opens Watch keys
-  if (on) { $("pagebar").after($("keytest")); goPage("live"); }
+  // The test box takes the place of the list of checks, under the picture
+  if (on) { $("pagebar").after($("keytest")); goPage("check"); }
   $("keytest").classList.toggle("hidden", !on);
+  for (const id of ["keytestwhy", "keytestback"]) $(id).classList.toggle("hidden", !fresh);
+  $("keytestelse").textContent = fresh ? "If a key stays grey, or the wrong key lights up, put the stock firmware back." : "";
+  $("keytestdone").textContent = fresh ? "All keys work" : "Done";
   showKb();
   for (const d of keyEls) d?.classList.remove("tested");
   if (!on) return;
-  const seen = new Set();
+  keyTestLast = fresh;
+  const seen = keyTestSeen = new Set();
   const tick = async () => {
-    if (!keyTestOn || !kb) return;
+    if (!keyTestOn || !kb || keyTestSeen !== seen) return;
     try {
       (await kb.live()).forEach((st, k) => {
         if ((st.pressed || st.travel > 60) && !seen.has(k)) { seen.add(k); keyEls[k]?.classList.add("tested"); }
       });
-      $("keytestcount").textContent = seen.size >= N ? `All ${N} keys seen. If each lit up where you pressed, the keyboard is ready.` : `${seen.size} of ${N} keys seen`;
+      const left = keyTestLeft();
+      $("keytestcount").textContent = !left.length ? `All ${N} keys seen. ${fresh ? "If each lit up where you pressed, the keyboard is ready." : "Every key works."}`
+        : `${seen.size} of ${N} keys seen${left.length <= 10 ? `. Left: ${left.map(keyName).join(", ")}` : ""}`;
     } catch { /* keyboard went away */ }
     setTimeout(tick, 40);
   };
   tick();
 }
+const keyTestLeft = () => [...Array(N).keys()].filter((k) => !keyTestSeen.has(k));
+function paintKeyTest() {
+  const r = keyTestResult, miss = r?.missing || [];
+  $("keytestverdict").innerHTML = !r ? "Press each key once and watch it turn green." : !miss.length ? `<span class="ok">Yes, all ${N} keys work.</span>`
+    : `<span class="warn">${miss.length} key${miss.length > 1 ? "s" : ""} did not answer${miss.length <= 8 ? `: ${miss.map(keyName).join(", ")}` : ""}.</span> Press the switch in firmly, recalibrate, then test again.`;
+}
 $("keytestopen").addEventListener("click", () => keyTest(true));
-$("keytestdone").addEventListener("click", () => { keyTest(false); localStorage.removeItem(KEYTEST_KEY); const more = !$("importbox").classList.contains("hidden"); goPage(more ? "home" : "keys"); status(`Key test done. Next: ${more ? "bring your settings across" : "pick a quick setup"}.`, "ok"); });
+$("keytestdone").addEventListener("click", () => {
+  const fresh = keyTestLast;
+  keyTestResult = keyTestSeen.size ? { missing: fresh ? [] : keyTestLeft() } : null;
+  keyTest(false); paintKeyTest(); paintKeys();
+  if (!fresh) return;
+  localStorage.removeItem(KEYTEST_KEY);
+  const more = !$("importbox").classList.contains("hidden"); goPage(more ? "home" : "keys"); status(`Key test done. Next: ${more ? "bring your settings across" : "pick a quick setup"}.`, "ok");
+});
 $("keytestback").addEventListener("click", async () => {
   const list = (await findKeyboards()).filter((x) => x.kind === "soul");
   keyTest(false);
@@ -2417,6 +2441,27 @@ const cfui = createCaseFreeUI({
 const slui = createSparkLinkUI({ kb: () => (pretend ? null : kb), vendor: () => at32ui.info?.vendor || 0, status, desktop });
 createOpenCaseUI({ connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")), status, desktop });
 
+// Checks colour the big picture: fn(k) gives { cls, text, title } (ok, some,
+// bad, done, part, ask), null takes the colours off again (who: only its own)
+let markFn = null, markWho = "";
+const MARKS = ["ok", "some", "bad", "done", "part", "ask"].map((c) => "mk-" + c);
+function paintMarks() {
+  keyEls.forEach((el, k) => {
+    const m = markFn(k) || {};
+    el.classList.remove(...MARKS); if (m.cls) el.classList.add("mk-" + m.cls);
+    el.querySelector(".sub").textContent = m.text || "";
+    el.title = m.title || keyName(k);
+  });
+}
+function markKeys(fn, who = "") {
+  if (!fn && who !== markWho) return;
+  markFn = fn; markWho = fn ? who : "";
+  document.body.classList.toggle("marked", !!fn);
+  if (fn) paintMarks(); else { for (const el of keyEls) el?.classList.remove(...MARKS); paintKeys(); }
+}
+paintHooks.push(() => { if (markFn) paintMarks(); });
+pageWatchers.push(() => markKeys(null, markWho));
+
 // Soul 2.08 features (travel.mjs, calib.mjs, presets.mjs, guard.mjs,
 // share.mjs, watcher.mjs): what they may read and call on this page
 const ctx208 = {
@@ -2427,6 +2472,9 @@ const ctx208 = {
   get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get socdAll() { return socdAll; }, get multi() { return multi; }, get aks() { return aks; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   keyName, label, lowestOn, lpPoint, loadProfile, goPage,
+  page: () => page, keyEls: () => keyEls, mark: markKeys,
+  // Actuation with this one key picked
+  openKey(k) { sel = new Set([k]); goPage("keys"); paintKeys(); fillKeyPanel(); },
   get numProfiles() { return $("profile").options.length || 1; },
   // after a whole-keyboard restore: lighting as the keyboard has it now
   async afterRestore() {
@@ -2435,7 +2483,7 @@ const ctx208 = {
   },
   async showProfile(p) { profile = p; $("profile").value = p; await loadProfile(); },
 };
-lights = createLights(Object.create(ctx208, { page: { value: () => page }, keyEls: { value: () => keyEls }, repaint: { value: () => { showKb(); if (page === "light") paintSelInfo(); } } }));
+lights = createLights(Object.create(ctx208, { repaint: { value: () => { showKb(); if (page === "light") paintSelInfo(); } } }));
 pageWatchers.push((name) => lights.page(name));
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 // 2.25: the Windows key lock, which Switch by game can set per game
@@ -2475,10 +2523,20 @@ pageWatchers.push(async (name) => {
 import { createSettingsCost } from "./settingscost.mjs";
 f208.push(createSettingsCost(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } })));
 // Lowest point and ghost check, reads only (ghostcheck.mjs, Test page)
-import { createGhostCheck } from "./ghostcheck.mjs"; f208.push(createGhostCheck(ctx208));
+import { createGhostCheck } from "./ghostcheck.mjs";
+const ghost = createGhostCheck(ctx208);
+f208.push(ghost); checks.push(calib, ghost); pageWatchers.push((name) => { calib.page(name); ghost.page(name); });
 // Soul 2.10 tools: what fired and why, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
-f208.push(...createTools210(ctx208));
+const [eventLog, ...tools210] = createTools210(ctx208);
+f208.push(eventLog, ...tools210); pageWatchers.push((name) => eventLog.page(name));
+import { testReport, saveText } from "./testreport.mjs";
+$("testreport").addEventListener("click", async () => {
+  try {
+    const text = testReport(ctx208, { keyTest: keyTestResult, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() === "Custom" ? "own setup" : setupName() });
+    status(await saveText(ctx208, `keyboard-report-${new Date().toISOString().slice(0, 10)}.txt`, text), "ok");
+  } catch (e) { status("The report was not saved: " + e.message, "bad"); }
+});
 // 2.10: 8000 Hz on the MAD68 HE Limited (usbspeed.mjs, command 0xB7)
 import { createUsbSpeed } from "./usbspeed.mjs";
 f208.push(createUsbSpeed(ctx208, { sleepMs, hidDevices, device: () => kbDevice, reconnect: () => connectSoul(), setBusy: (on) => { busy = on; } }));
@@ -2753,7 +2811,7 @@ async function start(transport, isPretend, device = null) {
   if (page === "home" && !wizard && !justInstalled && $("importbox").classList.contains("hidden")) goPage("keys");
   else goPage(page);
   justInstalled = false;
-  if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
+  if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true, true);
   status(pretend ? "Connected to the pretend keyboard." : `Connected to ${BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
   // the 2.08 modules draw themselves after start() has finished
   setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });

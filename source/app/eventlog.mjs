@@ -11,20 +11,32 @@ import { WHY, CHG, hasEvents, readEvents, readNewEvents, clearEvents, readTraces
 const POLL_MS = 250, KEEP = 2000, SHOW = 40;
 
 addStyle("f10-events", `
-  #evbox .ev-list { margin:8px 0 0; max-height:360px; overflow:auto; border-top:1px solid var(--line, #2a2f3a); }
-  #evbox .ev-row { display:flex; gap:10px; align-items:flex-start; padding:6px 0; border-bottom:1px solid var(--line, #2a2f3a); font-size:13.5px; }
-  #evbox .ev-row b.ev-k { min-width:52px; font-size:14px; }
-  #evbox .ev-row .ev-t { flex:1; }
-  #evbox .ev-row .ev-t small { color:var(--dim, #9aa3b2); display:block; }
-  #evbox .ev-row i.dot { width:9px; height:9px; border-radius:50%; margin-top:5px; flex:none; background:var(--dim, #9aa3b2); }
-  #evbox .ev-row i.ok { background:var(--ok, #5fd08a); } #evbox .ev-row i.warn { background:var(--warn, #f1c466); }
-  #evbox .ev-row i.bad { background:var(--bad, #ef6b6b); } #evbox .ev-row i.you { background:#9a7cf0; }
-  #evbox .ev-row .ev-b { display:flex; gap:6px; flex:none; }
-  #evbox .ev-row svg { display:block; margin-top:4px; background:#0d1016; border-radius:5px; }
-  #evbox table.ev-score { margin:8px 0; font-variant-numeric:tabular-nums; }
-  #evbox table.ev-score td, #evbox table.ev-score th { padding:4px 8px; text-align:right; }
-  #evbox table.ev-score td:first-child, #evbox table.ev-score th:first-child { text-align:left; }
+  #evbox .ev-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:12px 0 0; } #evbox .ev-bar .note { margin:0; }
+  #evbox .ev-list { margin:10px 0 0; max-height:max(210px, 100vh - 660px); overflow:auto; border-top:1px solid var(--line); }
+  #evbox .ev-row { display:flex; gap:12px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--line); font-size:13.5px; }
+  #evbox .ev-row b.ev-k { min-width:44px; }
+  #evbox .ev-row .ev-t { flex:1; min-width:0; } #evbox .ev-row .ev-t small { color:var(--dim); display:block; font-size:12.5px; }
+  #evbox .ev-row i.dot { width:8px; height:8px; border-radius:50%; margin-top:7px; flex:none; background:var(--faint); }
+  #evbox .ev-row i.ok { background:var(--ok); } #evbox .ev-row i.warn { background:var(--warn); } #evbox .ev-row i.bad { background:var(--bad); } #evbox .ev-row i.you { background:var(--accent); }
+  #evbox .ev-row .ev-b { display:flex; gap:6px; flex:none; align-items:center; }
+  #evbox .ev-row svg { display:block; margin-top:6px; background:var(--side); border-radius:6px; }
+  #evbox .ev-score td, #evbox .ev-score th { text-align:right; font-family:inherit; font-weight:400; } #evbox .ev-score :is(td, th):first-child { text-align:left; } #evbox .ev-score th { color:var(--faint); }
 `);
+
+// Is anything wrong with how presses counted? rows: scorecard(). The answer,
+// the key to look at, and what to do about it
+export function eventVerdict(rows, name) {
+  const total = rows.reduce((a, r) => a + r.presses + r.dropped, 0);
+  if (!total) return null;
+  const top = (f) => rows.reduce((a, b) => (f(b) > f(a) ? b : a), rows[0]);
+  const share = (r, n) => n >= 2 && n / Math.max(1, r.presses + r.dropped) >= 0.04;
+  const d = top((r) => r.dropped), m = top((r) => r.caught + r.marked), h = top((r) => r.held);
+  const mis = m.caught + m.marked;
+  if (share(d, d.dropped)) return { cls: "warn", key: d.key, text: `${name(d.key)} missed ${d.dropped} of ${d.presses + d.dropped} fast presses.`, next: `It has to go deeper than you press it. Let it fire a little higher.` };
+  if (share(m, mis)) return { cls: "warn", key: m.key, text: `${name(m.key)} fired by mistake ${mis} of ${m.presses} times.`, next: `Lowest point mode makes it stricter by itself. If it keeps happening, let it fire a little deeper.` };
+  if (share(h, h.held)) return { cls: "", key: h.key, text: `${name(h.key)} was held back ${h.held} times because a key next to it, or the desk, moved harder.`, next: `If you meant those presses, turn Neighbour guard off (Key Print, Lowest point mode).` };
+  return { cls: "ok", key: null, text: `Nothing wrong in ${total} press${total === 1 ? "" : "es"}.`, next: "" };
+}
 
 // One event in plain words: { cls, text, sub }
 export function describe(e, name, mm) {
@@ -111,17 +123,21 @@ export function createEventLog(ctx) {
   const mm = (u) => `${ctx.toMm(u, ctx.travelUm).toFixed(2)} mm`;
   const name = (k) => (ctx.keyName ? ctx.keyName(k) : `#${k + 1}`);
 
+  // Which presses the list shows: every one, or only what went wrong; and one key
+  let only = false, one = null;
+  const wrong = (e) => e.marked || [WHY.MISCLICK, WHY.DROPPED, WHY.HELD_BACK, WHY.SHADOWED].includes(e.why);
+
   function render() {
     if (!box) return;
     if (!ctx.kb) { box.innerHTML = ""; return; }
-    const open = box.querySelector("details")?.open;
-    const head = `<h4>What fired and why${started ? ` <span class="chip ${on ? "ok" : ""}">${on ? "following" : "off"}</span>` : ""}</h4>
-      <p class="note" style="margin:4px 0 0">See why each press fired or didn't, and say when the keyboard got one wrong.</p>`;
-    const how = `<details class="tuck"><summary>How it works</summary><p class="note">The keyboard notes why every press fired or didn't, even with no program open, and keeps the last 256. Follow them here, with a scorecard for this session.</p></details>`;
-    if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it under Settings, Firmware; your settings stay.</p>` + how; return; }
-    // Before following: the title, one line and the button
-    const evs = started ? events : [];
-    const rows = evs.slice(-SHOW).reverse().map((e) => {
+    const open = box.querySelector("details")?.open, top = $("evlist")?.scrollTop || 0;
+    const how = `<button class="q" type="button" popovertarget="h-ev" aria-label="How this works" aria-expanded="false">?</button>
+      <div class="pop" id="h-ev" popover><p>The keyboard notes why every press fired or didn't, even with no program open, and keeps the last 256.</p><p><b>That was a misclick</b> makes that key one step stricter. <b>That was meant</b> is kept in this program and changes nothing on the keyboard.</p></div>`;
+    if (!supported) { box.innerHTML = `<h4>Why did that press count, or not? ${how}</h4><p class="note f8-old" style="margin:4px 0 0">This needs Soul firmware 2.10. Install it under Settings, Firmware; your settings stay.</p>`; return; }
+    if (one !== null && one >= ctx.N) one = null;
+    const evs = started ? events : [], all = scorecard(evs, yours), v = eventVerdict(all, (k) => esc(name(k)));
+    const shown = evs.filter((e) => (one === null || e.key === one) && (!only || wrong(e)));
+    const rows = shown.slice(-SHOW).reverse().map((e) => {
       const d = describe(e, esc(name(e.key)), mm);
       const fired = e.fire && e.why !== WHY.MARK;
       const you = said.get(e.id);
@@ -129,23 +145,31 @@ export function createEventLog(ctx) {
       // it for a misclick or did not let it fire
       const doubted = [WHY.MISCLICK, WHY.DROPPED, WHY.BRUSH, WHY.HELD_BACK, WHY.SHADOWED].includes(e.why) || e.marked;
       const btns = you ? `<small class="note">You said: ${you}</small>`
-        : `${fired && !e.marked && e.why !== WHY.MISCLICK ? `<button class="small" data-evmis="${e.id}">That was a misclick</button>` : ""}${doubted ? `<button class="small ghost" data-evmeant="${e.id}">That was meant</button>` : ""}`;
+        : `${fired && !e.marked && e.why !== WHY.MISCLICK ? `<button class="small ghost" data-evmis="${e.id}">That was a misclick</button>` : ""}${doubted ? `<button class="small ghost" data-evmeant="${e.id}">That was meant</button>` : ""}`;
       const tr = e.hasTrace ? `<button class="small ghost" data-evtrace="${e.id}" aria-expanded="${openTrace.has(e.id)}">Trace</button>` : "";
       const pic = e.hasTrace && openTrace.has(e.id) ? (traces.get(e.trace) ? traceSvg(traces.get(e.trace)) : `<small>The keyboard no longer has this trace.</small>`) : "";
       return `<div class="ev-row"><i class="dot ${d.cls}"></i><b class="ev-k">${esc(name(e.key))}</b><div class="ev-t">${d.text}${d.sub ? `<small>${esc(d.sub)}</small>` : ""}${pic}</div><div class="ev-b">${tr}${btns}</div></div>`;
     }).join("");
-    const sc = scorecard(evs, yours).slice(0, 12);
-    const score = sc.length ? `<table class="ev-score"><thead><tr><th>Key</th><th>Presses</th><th>Early</th><th>Fires at</th><th>Start to fire</th><th>Misclicks caught</th><th>Marked by you</th><th>Meant</th><th>Held back</th><th>Dropped</th><th>Brushes</th></tr></thead><tbody>
-      ${sc.map((s) => `<tr><td>${esc(name(s.key))}</td><td>${s.presses}</td><td>${s.early}</td><td>${s.depth === null ? "–" : mm(s.depth)}</td><td>${s.ttf === null ? "–" : s.ttf.toFixed(1) + " ms"}</td><td>${s.caught}</td><td>${s.marked}</td><td>${s.meant}</td><td>${s.held}</td><td>${s.dropped}</td><td>${s.brushes}</td></tr>`).join("")}</tbody></table>` : "";
-    box.innerHTML = head + `<div class="row" style="margin-top:8px"><button class="small ${on ? "" : "primary"}" id="evgo">${on ? "Stop following" : "Follow what fires"}</button>
-        ${started ? `<button class="small ghost" id="evclear">Start a new session</button><span class="note" id="evcount">${evs.length ? `${evs.length} in this session` : on ? "Press some keys…" : ""}</span>` : ""}</div>
+    const sc = all.slice(0, 12);
+    const score = sc.length ? `<details class="tuck"><summary>Numbers for each key</summary><div class="tablewrap"><table class="ev-score"><thead><tr><th>Key</th><th>Presses</th><th>Early</th><th>Fires at</th><th>Start to fire</th><th>Misclicks caught</th><th>Marked by you</th><th>Meant</th><th>Held back</th><th>Dropped</th><th>Brushes</th></tr></thead><tbody>
+      ${sc.map((s) => `<tr><td>${esc(name(s.key))}</td><td>${s.presses}</td><td>${s.early}</td><td>${s.depth === null ? "–" : mm(s.depth)}</td><td>${s.ttf === null ? "–" : s.ttf.toFixed(1) + " ms"}</td><td>${s.caught}</td><td>${s.marked}</td><td>${s.meant}</td><td>${s.held}</td><td>${s.dropped}</td><td>${s.brushes}</td></tr>`).join("")}</tbody></table></div></details>` : "";
+    box.innerHTML = `<div class="f8-head"><div><p class="f8-step ${v?.cls || ""}" id="evverdict">${v ? v.text : "Why did that press count, or not?"} ${how}</p>
+        <p class="note" style="margin:0">${v ? v.next || "If one felt wrong, click its key on the picture and read why." : on ? "Press some keys. Each one shows up here with the reason." : "Every press shows up here with the reason."}</p></div>
+        ${v && v.key !== null ? `<button class="small" id="evfix">Change ${esc(name(v.key))}</button>` : ""}</div>
+      <div class="ev-bar"><span class="seg" role="group" aria-label="Which presses to show"><button type="button" data-evonly="0" aria-pressed="${!only}">Every press</button><button type="button" data-evonly="1" aria-pressed="${only}">Only what went wrong</button></span>
+        ${one !== null ? `<button class="small toggle" aria-pressed="true" id="evone">Only ${esc(name(one))} &times;</button>` : `<span class="note">Click a key on the picture to see only that one.</span>`}
+        <span class="spacer"></span><span class="note" id="evcount">${evs.length ? `${evs.length} so far` : ""}</span><button class="small ghost" id="evclear">Start over</button><button class="small" id="evgo">${on ? "Pause" : "Follow what fires"}</button></div>
       ${started && lost ? `<p class="note f8-old" style="margin:6px 0 0">Some presses came and went before the program read them (the keyboard keeps the last 256).</p>` : ""}
-      ${score ? `<h5 style="margin:12px 0 0">This session</h5>${score}` : ""}
-      ${rows ? `<div class="ev-list" id="evlist">${rows}</div>` : ""}${how}`;
-    if (open) box.querySelector("details").open = true;
+      ${rows ? `<div class="ev-list" id="evlist" tabindex="0" role="log" aria-live="off" aria-label="Presses, newest first">${rows}</div>` : evs.length ? `<p class="note" style="margin:16px 0">${only ? "Nothing went wrong" : "No press yet"}${one !== null ? ` on ${esc(name(one))}` : ""}.</p>` : ""}${score}`;
+    if (ctx.page?.() === "fired") ctx.mark(one === null ? null : (k) => ({ cls: k === one ? "ask" : "" }), "fired");
+    if ($("evlist")) $("evlist").scrollTop = top;
+    box.querySelectorAll("[data-evonly]").forEach((b) => b.addEventListener("click", () => { only = b.dataset.evonly === "1"; render(); box.querySelector(`[data-evonly="${+only}"]`).focus(); }));
+    $("evone")?.addEventListener("click", () => { one = null; render(); });
+    $("evfix")?.addEventListener("click", () => ctx.openKey(v.key));
+    if (open && box.querySelector("details")) box.querySelector("details").open = true;
     $("evgo").addEventListener("click", () => (on ? stop() : start()));
-    $("evclear")?.addEventListener("click", async () => {
-      events = []; yours.clear(); said.clear(); openTrace.clear(); lost = false; started = on;
+    $("evclear").addEventListener("click", async () => {
+      events = []; yours.clear(); said.clear(); openTrace.clear(); lost = false;
       try { await clearEvents(ctx.kb); cursor = (await readEvents(ctx.kb, 0xffff)).head; } catch (e) { ctx.status(e.message, "bad"); }
       render();
     });
@@ -203,13 +227,15 @@ export function createEventLog(ctx) {
     if (events.length > KEEP) events = events.slice(-KEEP);
     return true;
   }
+  // Not under the pointer or the keyboard focus: a button must not move away
+  const hold = () => box.querySelector(".ev-b:hover, .ev-b :focus, .tablewrap:hover, [popover]:popover-open");
   function start() {
     on = started = true; render();
     const tick = async () => {
       if (!on) return;
       try {
         // nothing typed in a box below the list is lost to a redraw
-        if ((await poll()) && !box.contains(document.activeElement)) render();
+        if ((await poll()) && !hold()) render();
       } catch { /* unplugged: the connect logic says so */ }
       timer = setTimeout(tick, POLL_MS);
     };
@@ -220,12 +246,17 @@ export function createEventLog(ctx) {
   return {
     async connect() {
       stop();
+      one = null; only = false;
       started = false; events = []; cursor = null; lost = false; yours.clear(); said.clear(); openTrace.clear();
       supported = !!ctx.kb && (await hasEvents(ctx.kb));
       if (supported) await poll().catch(() => {});
-      render();
+      if (ctx.page?.() === "fired" && supported) start(); else render();
     },
     refresh() { if (!on) render(); },
+    // Opening the page follows by itself; leaving it stops (the keyboard keeps noting)
+    page(name) { if (name === "fired" && ctx.kb && supported) { if (!on) start(); } else if (on) stop(); },
+    pickKey(k) { one = one === k ? null : k; render(); },
+    get score() { return scorecard(events, yours); }, get verdict() { return eventVerdict(scorecard(events, yours), name); }, describe: (e) => describe(e, name(e.key), mm).text,
     // for tests
     get events() { return events; },
   };
