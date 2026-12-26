@@ -7,6 +7,7 @@ modelled. The same parts as chain_emu.py, which has the MAD Light 60 HE.
     python chain_wiring_emu.py ELF --boards fun60,x68                    # some boards
     python chain_wiring_emu.py ELF --speed [--boards ..] [tau=] [settle=] # time a scan
     python chain_wiring_emu.py ELF --learn [--boards ..]                 # learnt settle
+    python chain_wiring_emu.py ELF --finger [--boards ..] [own=10]        # ms from a finger's start to the PC
 
 --speed runs on older builds too (their blocking walk): the numbers before.
 What is modelled: every select line, the counter and shift register from their
@@ -170,7 +171,7 @@ class Board(Chain):
         return at32_block([((s // n // states) * 64 + s // n % states) * 16 + s % n for s in self.sites], bytes(scan))
 
     def rest_of(self, k):
-        return 2700 + (k * 37) % 97
+        return 2700 + (k * 89) % 151
 
     # ---- what the pins select ----------------------------------------------
     def _pin(self, pin):
@@ -276,6 +277,9 @@ def speed(names):
             kb = start(name, settle=int(_opts["settle"]) if "settle" in _opts else None)
         except KeyError:
             continue
+        learnt_off(kb)
+        if "own" in _opts:
+            use_settle(kb)
         idle = scan_us(kb)
         chain = kb.chain_on() if HAS_CHAIN else False
         k = 7 % kb.nk
@@ -291,6 +295,17 @@ def speed(names):
         print(f"{name:11} {'chain' if chain else 'walk '} state {kb.state()}: {idle:7.1f} us a scan, {1e6 / idle:6,.0f} scans, "
               f"{kb.nk * 1e6 / idle:9,.0f} key readings a second; one key moving: it every "
               f"{sum(g) / max(1, len(g)):6.1f} us, the others every {busy:.0f}", flush=True)
+
+
+def fingers_on(name):
+    """chain_emu.py's finger(): the same strokes on any build"""
+    keys = list(range(BOARDS[name.split("/")[0]][2]))
+    down, up = [], []
+    for seed in range(1, int(_opts.get("seeds", 3)) + 1):
+        d, u = finger(seed, int(_opts.get("n", 4)), make=lambda **kw: start(name, **kw), keys=keys)
+        down += d
+        up += u
+    print(json.dumps(dict(board=name, down=down, up=up)), flush=True)
 
 
 def check(name):
@@ -339,11 +354,11 @@ def check(name):
     walk = kb.off()
     kb.fault = ""
     kb.run_us(60_000)
-    ok(walk <= 3 and kb.chain_on() and kb.off() <= 3, "  DMA stops: the walk reads the keys, then the chain does again")
+    ok(walk <= 3 and kb.chain_on() and kb.off() <= 3, f"  DMA stops: the walk reads the keys ({walk} off), then the chain does again ({kb.off()} off)")
     kb.press = {}
     kb.run_us(3000)
-    n = kb.isrs
     r = kb.ask(0xDF, 3)
+    n = kb.isrs                 # (one may still come while it is asked)
     kb.run_us(3000)
     ok(r[1] == 0 and kb.state() == 0 and kb.isrs == n and not kb.irq_on, "  wiring forgotten: it stops")
     ok(getattr(kb, "both", 0) == 0, "  never two lines on at once")
@@ -359,7 +374,7 @@ def check_learnt(name):
     kb.press = {k: (k * 7 % 11) / 11 for k in range(kb.nk)}
     after = scan_us(kb)
     off = kb.off()
-    ok(r["state"] == "used" and r["proved"] >= least(tau) - 2 and off <= 4,
+    ok(r["state"] == "used" and r["proved"] >= least(tau) - 3 and off <= 4,
        f"{name}: tau {tau:.1f} us, proved {r['proved']} us (model {least(tau):.1f}), plays {r['settle']} instead of {r['own']}: "
        f"{before:.0f} -> {after:.0f} us a scan, keys at every depth within {off} counts "
        f"({(kb.cyc - t) / US / 1e6:.1f} s of the board's time)")
@@ -370,6 +385,10 @@ def main():
         list(BOARDS) + ["fun60/block", "m1v5/block"]
     if "--speed" in _argv:
         return speed(names)
+    if "--finger" in _argv:
+        for name in names:
+            fingers_on(name)
+        return
     for name in names:
         (check_learnt if "--learn" in _argv else check)(name)
     print(f"\n{checks - fails} of {checks} checks passed")

@@ -829,9 +829,14 @@ uint8_t soul_noise_sd10(const soul_noise_t *z) {
   const int64_t num = n * (int64_t)z->sum_sq - (int64_t)z->sum * z->sum;
   if (num <= 0)
     return 0;
-  const uint64_t var100 = (uint64_t)num * 100u / (uint64_t)(n * n);
-  const uint32_t sd = isqrt(var100 > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)var100);
-  return (uint8_t)(sd > 255 ? 255 : sd);
+  // Its root, up to 255, bit by bit: no 64-bit division (0.7 KB of code)
+  uint32_t sd = 0;
+  for (uint32_t bit = 128; bit; bit >>= 1) {
+    const uint32_t s = sd | bit;
+    if ((uint64_t)(s * s) * (uint64_t)(n * n) <= (uint64_t)num * 100u)
+      sd = s;
+  }
+  return (uint8_t)sd;
 }
 
 //--------------------------------------------------------------------+

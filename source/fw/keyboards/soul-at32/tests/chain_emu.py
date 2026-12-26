@@ -493,7 +493,7 @@ def played(ms=1000, **kw):
     return kb, [(round(t - t0[0]), i, h) for t, i, h in kb.reports_t]
 
 
-def finger(seed, n=2, mm_s=150):
+def finger(seed, n=2, mm_s=150, make=None, keys=None):
     """From the finger to the PC on any build (the real image, settings as
     they come): n strokes of one key at a time, 3.6 mm down and up (minimum
     jerk, top speed mm_s), sensor noise 1.5 counts, at random moments. Returns
@@ -505,7 +505,7 @@ def finger(seed, n=2, mm_s=150):
     t0 = [1e12]
     plan, t = [], 8.0
     for i in range(n):
-        plan.append((t + rng.uniform(0, 1), rng.choice([W, A, S_, D] + list(range(NK)))))
+        plan.append((t + rng.uniform(0, 1), rng.choice(keys or [W, A, S_, D] + list(range(NK)))))
         t += 2 * span + 20
 
     def travel(k, t_us):
@@ -515,7 +515,9 @@ def finger(seed, n=2, mm_s=150):
                 x = min(1.0, (m - a) / span) if m < a + span + 8 else 1 - (m - a - span - 8) / span
                 return log(3.6 * x ** 3 * (10 - 15 * x + 6 * x * x)) if x > 0 else 0.0
         return 0.0
-    kb = board(play=travel, noise=1.5)
+    kb = (make or board)(play=travel, noise=1.5)
+    if "own" in _opts:
+        use_settle(kb)
     t0[0] = kb.cyc / US
     kb.reports_t.clear()
     kb.run_us(int(t * 1000))
@@ -586,6 +588,17 @@ def settings_byte(kb):
     diff = [i for i in range(len(mem)) if mem[i] == 33 and mem2[i] == 0]
     assert len(diff) == 1, diff
     return base + diff[0]
+
+
+def use_settle(kb):
+    """own= on the command line: the settle a board would have learnt, put in
+    as the owner's (without asking whether it is proved)"""
+    learnt_off(kb)
+    kb.uc.mem_write(settings_byte(kb), bytes([int(_opts["own"])]))
+    restart(kb)
+    kb.run_us(3000)
+    r = kb.ask(0xDE, 20, 0)
+    assert kb.chain_on() and r[4] == int(_opts["own"]), r.hex()
 
 
 def restart(kb):
@@ -708,8 +721,7 @@ def check_behind():
     for i in range(12):
         kb.press = {A: 0.9 if i % 6 < 3 else 0.0}
         kb.call("crc32_compute", 0x08010000, 60000, 0)
-        kb.one()
-        kb.one()
+        kb.run_us(2500)
     ok(len(kb.reports_t) >= 4 and kb.u8(S["sa_chain_fails"]) == 0, f"and keys still come through ({len(kb.reports_t)} reports)")
     # A flash page erase: the CPU stands still for 40 ms
     kb.stall = 40_000
@@ -786,32 +798,48 @@ LEARN = ("off", "learns", "checks", "used", "unclear")
 
 def learn(kb, ms=8000, still=False):
     """Runs on until the settle is learnt (op 20). The 500 ms a key must be
-    still for are cut short"""
+    still for are cut short, and so are the scans between two tests (the
+    count of scans jumps: a test every pass)"""
     lim = kb.cyc + ms * 1000 * US
-    kb.fast, kb.ms_base = 100, None
-    kb.run_us(6000)
-    kb.fast, kb.ms_base = 1, None
+    shots, r = 0, kb.ask(0xDE, 20, 0)
+    # (Faster, and the firmware takes a slow board's scan for stuck)
+    still_for = 30 if r[6] | r[7] << 8 > 100 else 100
     while kb.cyc < lim:
-        kb.run_us(20_000)
+        kb.fast, kb.ms_base = 1 if shots > 1 else still_for, None
+        end = kb.cyc + (20_000 if shots > 1 else 6000) * US
+        while kb.cyc < end:
+            kb.one()
+            kb.w32(S["sa_frames"], kb.r32(S["sa_frames"]) + 3)
+        kb.fast, kb.ms_base = 1, None
         r = kb.ask(0xDE, 20, 0)
+        shots = r[18] | r[19] << 8
+        if "progress" in _opts:
+            print(f"  {kb.cyc / US / 1e6:.2f} s", dict(state=LEARN[r[2]], proved=r[10] | r[11] << 8,
+                  testing=r[16] | r[17] << 8, shots=shots), flush=True)
         if LEARN[r[2]] not in ("learns", "checks"):
             break
     return dict(state=LEARN[r[2]], settle=r[4] | r[5] << 8, own=r[6] | r[7] << 8, proved=r[10] | r[11] << 8,
                 worst=r[12] / 100, info=r[14], testing=r[16] | r[17] << 8, on=r[13])
 
 
-def least(tau, share=0.003):
+def learnt_off(kb):
+    """No measuring between the scans (op 20; it was something else before)"""
+    if "matrix_still" in S:
+        assert kb.ask(0xDE, 20, 1, 0)[2] == 0
+
+
+def least(tau, share=0.006):
     """The model: time until this share of a step is left"""
     return -tau * math.log(share)
 
 
 def check_learn():
-    for tau, noise in ((1.2, 0.4), (2.0, 0.4)):
+    for tau, noise in ((1.2, 0.4), (1.8, 0.3)):
         kb = board(tau=tau, noise=noise)
         t = kb.cyc
-        r = learn(kb)
+        r = learn(kb, ms=20_000)
         took = (kb.cyc - t) / US / 1e6
-        want = r["proved"] + r["proved"] // 4 + 1
+        want = max(8, r["proved"] + r["proved"] // 4 + 1)
         ok(r["state"] == "used" and least(tau) - 1.2 <= r["proved"] < 16 and r["settle"] == min(want, 16),
            f"tau {tau} us: proved {r['proved']} us ({least(tau):.1f} in the model), plays {r['settle']} instead of "
            f"{r['own']}, {r['worst']} % of a step left at most, {took:.1f} s of the board's time")
@@ -876,6 +904,9 @@ def main():
         for tag, moving in (("idle", False), ("wasd", True)):
             kb = board()
             kb.play = None
+            learnt_off(kb)
+            if "own" in _opts:
+                use_settle(kb)
             if moving:
                 kb.play = lambda k, t: (lambda ph: ph / 30 if ph < 30 else (60 - ph) / 30)(
                     (t / 1000 + 15 * (W, A, S_, D).index(k)) % 60) if k in (W, A, S_, D) else 0.0

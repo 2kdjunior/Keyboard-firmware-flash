@@ -344,46 +344,61 @@ and no key has to be pressed. The times are those of the USB interrupt, a few us
 STATS (B3) keeps its layout: reading to report counts both lanes, the wait for the PC and the
 missed polls are lane 1's.
 
-## Soul AT32: settle self-test and playing settle (SCAN 20-21, `soul-at32-ml2` only)
+## Soul AT32: learnt settle and the owner's settle (SCAN 20-21)
 
-INFO (0xD8) out[29] = 1: the build scans by itself ("The chain", `src/soul_at32.c`: timer,
-ADC sequence, DMA, interrupt) and has these two ops. Elsewhere they are refused (0xFF).
+INFO (0xD8) out[29] = 2: the build scans by itself ("The chain", `src/soul_at32.c`: timer, ADC
+sequence, DMA, interrupt) and has these two ops: `soul-at32`, `soul-at32-ry`, `soul-at32-ml2` and
+`w669-at32` from 3.0. (1 = Soul AT32 1.15 to 1.17, MadLions V2 only: op 20 was then a test with keys
+held down, and its reply had another layout. 0: neither op, refused with 0xFF.)
+
+**Learnt settle.** After the select lines change, the keyboard waits before it reads. How long is
+enough depends on the board, so the keyboard measures it: between scans, while no key moves (none
+for 0.5 s), it reads one key a short time after another key of the same multiplexer, and once more
+much later. The difference is what was left of the other key. Over many pairs it works out which share
+of the step between two keys stays, for every multiplexer (on boards with a counter: with and
+without a counter step in between), and how sure that is.
+
+- It starts with the default and tries shorter waits as long as no multiplexer keeps more than
+  0.6 % of a step (2 deviations sure) or is more than 4 counts off by itself.
+- It then uses the shortest proved time + a quarter + 1 us (+ 10 us with row power switches), at
+  least 8 us (60 us with row power switches), at most the default. Below that 0.13 % of a step was
+  left at most in the PC test (`tests/sa_learn_run.sh`).
+- Is the default itself clearly too short, half as much again and twice as much are tried and used.
+- It is saved and used at once at the next power-up, checked then, and again every 30 minutes. If a
+  check clearly fails, the default is back at once and it learns afresh; after the third time the
+  default stays (state 4) until the owner has it forget (op 20, 2).
+- The first time takes about 10 seconds to some minutes without a key moving (calculated).
 
 | ID | op | in | out |
 | --- | --- | --- | --- |
-| DE | 20 self-test | [2] 0 start afresh, 1 test one select address (about 2.5 ms, no key is read meanwhile), 2 only the result; [4] with 0: sample time of the readings under test (0 = 28.5 ADC cycles, 1 = 13.5, 2 = 7.5) | [1] reason, then the result as below |
-| DE | 21 playing settle | [2] 0 read, 1 set: [3] us (6..60; 0 = the default again), [4] sample time code | [1] reason, then the result |
+| DE | 20 learnt settle | [2] 0 read; 1 switch: [3] 1 on, 0 off (the default again); 2 forget and learn again | [1] reason, then the state |
+| DE | 21 the owner's settle | [2] 0 read; 1 set: [3] us (6..60; 0 = the keyboard's own again) | [1] reason, then the state |
 
-- Reasons, op 20: 0 ok, 1 the scan does not run by itself now (no wiring, or the old
-  walk), 2 the ADC did not answer. Op 21: 0 ok, 1 as before, 2 out of range, 3 shorter
-  than proved, 4 not saved. The default can be set at any time.
-- Result: [2] the shortest time proved, us (0 = none) [3] ADC inputs with enough readings
-  [4] inputs in use [5] sample time code tested [6..7] largest step seen between two
-  addresses (counts, u16) [8] settle in use, us [9] sample time code in use [10] the
-  saved byte (bits 0..5 us, bits 6..7 sample time; 0 = default) [11] failed starts of the
-  chain (3 = it stays on the old walk until the next power-up) [16..47] for 4, 6, 8, 10,
-  12, 16, 20 and 60 us after the select change: worst input's error, mean of all inputs'
-  (u16 each, 1/16 count). 60 us is only the noise. With reason 1 only [10] and [11] count.
-- The test reads each key of an address long (60 us), at the time under test, and long
-  again, each time coming from the address before it (read long as well). A reading counts
-  only if the two long ones agree within 12 counts and the same input stood at least 200
-  counts away on the address before: **somebody must hold keys down**, at least one on
-  each ADC input, still, for about a second. The error is what is left of the address
-  before (its mean; noise averages out).
-- Proved = from this time on no input is more than 3 counts off, each with 48 readings or
-  more. A settle under 20 us, or a shorter sample time, is taken only when it is at least
-  the proved time + a quarter + 1 us (8 proved: 11), tested with that sample time.
-- The setting is one byte of the settings (`scan_settle`, version 5, taken from the
-  reserved bytes): it stays over a power cycle, and goes back to 0 with a settings reset
-  or a new wiring.
+- Reasons: 0 ok, 1 the scan does not run by itself now (no wiring, or the old walk), 2 out of range,
+  3 shorter than the default and not proved, 4 not saved. The owner's settle goes before the learnt
+  one.
+- State: [2] 0 off (or nothing to learn on this wiring), 1 learning, the default in use, 2 a saved one in
+  use, being checked, 3 done, 4 no clean result, the default stays [3] step of the learning (2 = the
+  default, 0 and 1 longer, 3 and on shorter) [4..5] wait in use, us [6..7] the default, us [8] the
+  owner's, us (0 = none) [9] failed starts of the scan (3 = it stays on the old walk until the next
+  power-up) [10..11] the shortest time proved, us (0 = none) [12] the largest share of a step left at it,
+  1/100 % (255 = more) [13] learnt settle on [14] failed checks so far [16..17] time under test, us
+  [18..21] pairs read at it [22..23] wait in use after a change of an outer select stage, us [24] select
+  addresses a scan [25] 1 = a counter or shift register is in front. With reason 1 only [8], [9], [13]
+  and [14] count. All numbers of two or more bytes are little endian.
+- In the settings: `scan_settle` (the owner's), `learn_off`, `learn_settle`, `learn_info`; 0 in older
+  settings means on, nothing learnt. A settings reset or a new wiring forgets them.
 
-## Soul AT32: live read (SCAN 22, `soul-at32-ml2` only)
+## Soul AT32: live read (SCAN 22, `soul-at32-ml2` and `soul-at32-ry`)
 
 "Always reading" in the program. A key that moves, is pressed or was just let go is read again
 between the select addresses of the scan ("Live read" in `src/matrix.c`; the visits are in the
 chain's interrupt, `src/hardware/at32f405xx/soul_at32_hw.c`): after every address while one
-moves, after every second one while keys are only held. Up to 3 addresses with up to 3 keys
-each, 6 keys in all; each reading is the average of 4 conversions. Every address keeps its whole
+moves, after every second one while keys are only held (boards with more than 16 addresses: that
+many times as rarely as they have 16 of them; up to 6 addresses, not 3). Behind a counter or shift
+register, which only goes forward, the scan is made in 2 to 8 sweeps, each reading some of the steps
+and every live key on its way. At most 6 keys, 3 of an address; each reading is the average of 4
+conversions. Every address keeps its whole
 settle time, so a scan of the other keys takes longer meanwhile.
 
 `DE 16 set on`: [2] 0 read, 1 set; [3] 1 on, 0 off. Reply: [1] 0 ok, 4 not saved; [2] on now;

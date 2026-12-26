@@ -165,7 +165,8 @@ class Keyboard:
 
     def _boot(self):
         sp, reset = struct.unpack_from("<II", IMAGE, APP - ORIGIN)
-        self.uc.reg_write(UC_ARM_REG_SP, 0x20000400)  # the maker's stack, not ours
+        # The maker's stack, not ours; at 0x08000000 the chip loads ours itself
+        self.uc.reg_write(UC_ARM_REG_SP, sp if ORIGIN == FLASH else 0x20000400)
         h = self._stop_at(S["analog_init"])
         self.uc.emu_start(reset | 1, 0xFFFFFFFF, count=200_000_000)
         if self.reset or self.stopped_at != S["analog_init"] & ~1:

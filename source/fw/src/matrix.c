@@ -33,7 +33,11 @@
 
 __attribute__((always_inline)) static inline uint16_t
 matrix_analog_read(uint8_t key) {
-#if defined(MATRIX_INVERT_ADC_VALUES)
+#if defined(SA_CHAIN)
+  // (analog_read without its call: it is in the loop over every key)
+  extern uint16_t sa_values[];
+  return sa_values[key];
+#elif defined(MATRIX_INVERT_ADC_VALUES)
   return ADC_MAX_VALUE - analog_read(key);
 #else
   return analog_read(key);
@@ -2658,3 +2662,13 @@ void matrix_bootmagic(void) {
 void matrix_disable_rapid_trigger(uint8_t key, bool disable) {
   bitmap_set(rapid_trigger_disabled, key, disable);
 }
+
+#if defined(SA_CHAIN)
+__attribute__((optimize("Os"))) bool matrix_still(void) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++)
+    if (key_matrix[i].is_pressed ||
+        key_matrix[i].distance >= MATRIX_REST_TRACK_MAX_DISTANCE)
+      return false;
+  return true;
+}
+#endif

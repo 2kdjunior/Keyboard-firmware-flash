@@ -10,9 +10,6 @@
 #pragma once
 
 #include "soul_at32.h"
-#if defined(SA_CHAIN)
-#include "hardware/hardware.h"
-#endif
 
 enum {
   SA_MODE_FLOAT = 0,
@@ -59,7 +56,8 @@ static inline uint32_t sa_hw_pin_epoch(void) { return 0; }
 #define SA_HW_CYCLES_PER_US ((uint32_t)(F_CPU / 1000000u))
 #endif
 
-#if defined(SA_CHAIN)
+// (hardware/hardware.h goes before this file where the scan is used)
+#if defined(SA_CHAIN) && defined(ANALOG_MAX_COLUMNS)
 // The scan that runs by itself (r7, src/soul_at32.c "The chain"; 3.0: any
 // wiring the key finder can save). One "visit" per select address that has
 // keys, in the order they are read. A visit is register words worked out
@@ -158,7 +156,7 @@ bool sa_hw_chain_on(void);
 // Between a pause and a resume: read a single visit into `to` with any settle
 // (us from the select change)
 void sa_hw_chain_pause(void);
-bool sa_hw_chain_shot(uint32_t v, uint32_t settle_us, uint16_t *to);
+bool sa_hw_chain_shot(const sa_visit_t *v, uint32_t settle_us, uint16_t *to);
 void sa_hw_chain_resume(void);
 // The ADC's codes for its sample times (ADC_SAMPLETIME_*)
 enum {
