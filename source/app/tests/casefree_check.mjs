@@ -68,6 +68,11 @@ ok(!cf.ryVerdict(1).casefree && cf.ryVerdict(1).model === null, "unknown model: 
     const v = cf.ryVerdict(dev);
     ok(v.refuse && !v.casefree && !v.importable && v.platform.platform === plat && /not an Artery AT32 chip/.test(v.why), `model ${dev} (${plat}): refused, plain sentence`);
   }
+  // 3.0: every Artery board in RongYuan's own registry can be installed on, no other board can
+  const { RY_REGISTRY_ROWS } = await import("../stockcfg/ry_registry.mjs");
+  const wrong = RY_REGISTRY_ROWS.filter((r) => { const v = cf.ryVerdict(r[0]); return r[2] === "ry5088" ? !v.oneWay && !v.casefree : !v.refuse; }).map((r) => r[0]);
+  ok(!wrong.length && RY_REGISTRY_ROWS.filter((r) => r[2] === "ry5088").length > 700, `RongYuan's registry: all Artery boards offered, all others refused${wrong.length ? `: wrong ${wrong.slice(0, 8)}` : ""}`);
+  ok(cf.ryVerdict(2957).oneWay && cf.ryVerdict(2957).model.name === "Radiant" && cf.ryVerdict(2314).refuse, "ARDOR Radiant 2957 offered; ikbc CZ-206 2314 (ry5008) refused");
   const m1 = cf.ryVerdict(2949);
   ok(!m1.casefree && m1.importable && !m1.refuse && /no way back/.test(m1.why), "M1 V5 TMR 2949 (no server copy): not case-free, but the maker's update file can unlock it");
   ok(cf.ryVerdict(2949, { stock: { matchedBy: "the package's name" } }).casefree, "2949 with a matched stock copy saved: case-free");
