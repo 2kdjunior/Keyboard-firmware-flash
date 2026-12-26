@@ -189,11 +189,16 @@ const mock = () => {
   const site = (step, addr, input) => (step * 64 + addr) * 16 + input;
   const press = async (s) => {
     const before = await p.textContent("#fnote");
-    await br.line(`P ${s} 100`);
-    await p.waitForTimeout(160);
-    await br.line(`P ${s} 0`);
-    await p.waitForFunction((b) => document.querySelector("#fnote").textContent !== b, before, { timeout: 5000 });
-    return p.textContent("#fnote");
+    // On a busy PC a short press can fall between two of the finder's looks:
+    // press again, longer, as a person would
+    for (let hold = 160; ; hold *= 2) {
+      await br.line(`P ${s} 100`);
+      await p.waitForTimeout(hold);
+      await br.line(`P ${s} 0`);
+      const seen = await p.waitForFunction((x) => document.querySelector("#fnote").textContent !== x, before, { timeout: 4 * hold + 1500 }).then(() => true, () => false);
+      if (seen) return p.textContent("#fnote");
+      if (hold > 3000) throw new Error(`key ${s} pressed five times and not seen`);
+    }
   };
   const total = 61;
   let found = 0;

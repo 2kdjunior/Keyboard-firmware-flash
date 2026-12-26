@@ -17,7 +17,7 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
     page.errors = [];
     page.on("pageerror", (e) => page.errors.push(e.message));
     page.on("dialog", (d) => d.accept());
-    if (stub) await page.route("**/addkb/*.mjs", (r) => (/index\.mjs$/.test(r.request().url()) ? r.fulfill({ contentType: "text/javascript", body: stub }) : r.fulfill({ status: 404 })));
+    if (stub) await page.route("**/addkb/*.mjs", (r) => (/addkb\.mjs$/.test(r.request().url()) ? r.fulfill({ contentType: "text/javascript", body: stub }) : r.fulfill({ status: 404 })));
     await page.goto(URL + query);
     return page;
   };
@@ -106,7 +106,7 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
   await page.close();
 
   // ---- The wizard's place (a stand-in for app/addkb)
-  const stub = `export function mountAddKb(el, env) { window.__env = env; el.innerHTML = '<div data-screen="wait"><h2>Add your keyboard</h2></div>'; }`;
+  const stub = `export function setAddKbPage(page) { window.__env = { page }; document.querySelector("#addkb").innerHTML = '<div data-screen="wait"><h2>Add your keyboard</h2></div>'; }`;
   page = await open("", undefined, stub);
   await page.waitForFunction(() => window.__env);
   ok(await page.isVisible("#addkb h2") && !(await page.isVisible("#connect")) && await page.isVisible("#pretend") && await page.isVisible("#moreways"), "with the wizard: it is the first screen, the pretend keyboard and the folds stay");

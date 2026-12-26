@@ -43,7 +43,7 @@ function riscvFile() {
   ok(/Witmod W669/.test((await p.textContent("#w669card")) || ""), "the W669 case-free box is offered beside the cards (w669_ui.cjs tests it)");
   ok(cards.length === 4, `4 cards: ${cards.length}`);
   ok(cards.some((c) => /Razer Huntsman V3 Pro/.test(c) && /Not possible yet/.test(c) && /never sends Razer keyboards anything/.test(c)), "Razer Huntsman V3 Pro: not possible yet, nothing is ever sent to it");
-  ok(cards.some((c) => /SteelSeries Apex Pro TKL \(2023\)/.test(c) && /SteelSeries GG's own updater/.test(c) && /closer look/.test(c)), "SteelSeries Apex Pro TKL 2023: maybe through SteelSeries GG's updater");
+  ok(cards.some((c) => /SteelSeries Apex Pro TKL \(2023\)/.test(c) && /SteelSeries GG/.test(c) && /Not tried on a real one yet: Soul HE can learn the way/.test(c)), "SteelSeries Apex Pro TKL 2023: maybe through SteelSeries GG's updater");
   ok(cards.some((c) => /AULA WIN 60 \/ 68 HE \(standard\)/.test(c) && /Artery AT32F405/.test(c) && /BOOT pad/.test(c)), "AULA WIN 68 HE (W669): Artery AT32F405, recovery mode with the BOOT pad");
   ok(cards.some((c) => /MelGeek MADE68 Pro/.test(c) && /HPMicro RISC-V/.test(c) && /open the case once/.test(c) && /Soul HPM/.test(c) && /open-the-case box/.test(c)), "MelGeek MADE68 Pro: HPMicro RISC-V, open the case once (beta, Soul HPM in the open-the-case box)");
   ok(!cards.some((c) => /Install|Build Soul/.test(c)), "no install or build button on any of them");

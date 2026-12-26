@@ -33,7 +33,7 @@ const mock = () => {
   ok(cards.some((c) => /AULA HERO/.test(c) && /closer look/.test(c) && /APM32F405/.test(c) && /one recording of the maker's updater/.test(c)), "AULA HERO 68 HE: needs a closer look (APM32F405 class, one recording of the updater)");
   ok(cards.some((c) => /GravaStar Mercury V75/.test(c) && /SparkLink/.test(c) && /closer look/.test(c)), "GravaStar Mercury V75: SparkLink ARM board, needs a closer look");
   ok(cards.some((c) => /MCHOSE Ace 68 GT/.test(c) && /RISC-V/.test(c) && /Not supported/.test(c)), "MCHOSE Ace 68 GT: WCH RISC-V, not supported");
-  ok(cards.some((c) => /FuryCube M30HE/.test(c) && /RISC-V/.test(c) && /closer look/.test(c) && /Soul CH32V/.test(c) && /not offered yet/.test(c)) && !cards.some((c) => /FuryCube/.test(c) && /NuPhy Air75 HE box/.test(c)), "FuryCube M30HE on NuPhy's ID: WCH RISC-V, research (Soul CH32V, not offered), no NuPhy install");
+  ok(cards.some((c) => /FuryCube M30HE/.test(c) && /RISC-V/.test(c) && /Not tried on a real one yet: Soul HE can learn the way/.test(c) && /Soul CH32V/.test(c) && /not offered yet/.test(c)) && !cards.some((c) => /FuryCube/.test(c) && /NuPhy Air75 HE box/.test(c)), "FuryCube M30HE on NuPhy's ID: WCH RISC-V, research (Soul CH32V, not offered), no NuPhy install");
   ok(!cards.some((c) => /Install|Build Soul/.test(c)), "no install or build button on any of them");
   await p.click(".dev:has-text('Attack Shark') >> text=Save keyboard info");
   await p.waitForFunction(() => window.__info);
