@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import glob
+import hashlib
 import json
 import os
 import re
@@ -505,6 +506,45 @@ def patch_fsdev(tusb: Path, out: Path, port_header: str) -> list[Path]:
     return [out / "dcd_stm32_fsdev.c"]
 
 
+# Images with a fixed start for app/anyfw.mjs (docs/ANY-CHIP.md): RISC-V code
+# holds addresses inside its instructions, and the N32H48x and M480 builds are
+# tied to what sits in front of them. One file per start address.
+# keyboard: (chip, start address, address of the file's first byte, flash KB
+# it needs, RAM KB)
+ANY_FIXED = {
+    "soul-ch32v": ("ch32v30x", 0x08000000, 0x08000000, 192, 64),
+    "soul-ch32v-96k": ("ch32v30x", 0x08000000, 0x08000000, 192, 96),
+    "soul-ch32v-xsyd": ("ch32v30x", 0x08004000, 0x08004000, 192, 64),
+    "soul-ch32v-mchose": ("ch32v30x", 0x08005000, 0x08005000, 192, 64),
+    "soul-hpm": ("hpm5300", 0x80003000, 0x80000000, 1024, 128),
+    "soul-hpm-sparklink": ("hpm5300", 0x80021000, 0x80021000, 1024, 128),
+    "soul-n32h": ("n32h48x", 0x08008000, 0x08008000, 512, 160),
+    "soul-m480": ("m480", 0x00000000, 0x00000000, 512, 160),
+    "soul-ch58x": ("ch584", 0x00005000, 0x00005000, 448, 96),
+    "soul-ch58x-hs": ("ch585", 0x00005000, 0x00005000, 448, 96),
+}
+
+
+def copy_fixed(kb: str) -> None:
+    """After a build that worked: its file into app/firmware/any, and its
+    entry in fixed.json"""
+    out = ROOT / "build" / kb
+    file = out / f"{kb}.bin"
+    if not file.exists():
+        file = out / "firmware.bin"
+    if not file.exists():
+        return
+    chip, app, base, flash_kb, ram_kb = ANY_FIXED[kb]
+    dest = ROOT / "app" / "firmware" / "any"
+    data = file.read_bytes()
+    (dest / f"{kb}.bin").write_bytes(data)
+    index = dest / "fixed.json"
+    have = json.loads(index.read_text()) if index.exists() else {}
+    have[kb] = {"chip": chip, "app": f"{app:#010x}", "base": f"{base:#010x}", "flashKB": flash_kb, "ramKB": ram_kb,
+                "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    index.write_text(json.dumps({k: have[k] for k in ANY_FIXED if k in have}, indent=1) + "\n")
+
+
 def main() -> None:
     global TOOL_PREFIX
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -557,6 +597,10 @@ def main() -> None:
         hdr = int(vendor["header_size"], 16)
         flags += [f"-Wl,--defsym,APP_ORIGIN={app_origin:#x}", f"-Wl,--defsym,VENDOR_HDR_SIZE={hdr:#x}",
                   f"-DVECT_TAB_OFFSET={app_origin - 0x08000000:#x}"]
+
+    if kb in ANY_FIXED:
+        import atexit
+        atexit.register(copy_fixed, kb)
 
     # A movable image (fw/scripts/movable.py): the flash layout comes from
     # linker symbols (include/soul_any_link.h), not from the compiler

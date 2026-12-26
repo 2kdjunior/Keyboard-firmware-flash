@@ -104,5 +104,20 @@ await assert.rejects(loadImage("at32f405"), /damaged/);
 setReader(null);
 // Words people read: no long dashes
 ok("no long dashes in the texts", !/[\u2013\u2014]/.test(fs.readFileSync(new URL("../anyfw.mjs", here), "utf8")));
-for (const c of Object.values(CHIPS)) if (c.starts !== "any") for (const s of c.starts) assert(fs.existsSync(new URL("../" + s.file, here)), s.file);
+// 5. Chips with one file per start address
+const fixed = JSON.parse(fs.readFileSync(new URL("../firmware/any/fixed.json", here)));
+for (const [id, c] of Object.entries(CHIPS)) if (c.starts !== "any") {
+  const files = Object.entries(fixed).filter(([, f]) => f.chip === id);
+  ok(`${id}: a file for each start address it promises, and no other`, String([...new Set(files.map(([, f]) => Number(f.app)))].sort((a, b) => a - b)) === String(c.starts));
+  for (const app of c.starts) {
+    const r = await soulFor({ chip: id, appOrigin: app });
+    ok(`${id} at 0x${app.toString(16)}: the file build.py made`, r.ok && sha(r.bytes) === fixed[r.keyboard].sha256 && r.notes.length === 2);
+  }
+  const no = await soulFor({ chip: id, appOrigin: c.starts[0] + 0x1000 });
+  ok(`${id} anywhere else: refused`, !no.ok && /only starts at/.test(no.why));
+}
+{
+  const big = await soulFor({ chip: "CH32V307VCT6", appOrigin: 0, ramKB: 96 }), small = await soulFor({ chip: "ch32v303", appOrigin: 0, ramKB: 64 });
+  ok("CH32V: the build its memory has room for", big.keyboard === "soul-ch32v-96k" && small.keyboard === "soul-ch32v" && !(await soulFor({ chip: "ch32v303", appOrigin: 0, ramKB: 32 })).ok);
+}
 console.log(`${n} checks passed`);

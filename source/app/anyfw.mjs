@@ -21,14 +21,22 @@ const hex = (v) => "0x" + (v >>> 0).toString(16).padStart(8, "0");
 const DIR = "firmware/any/";
 
 // What the program knows about each image besides its .json. `starts`: "any",
-// or the addresses it was linked for (RISC-V: its addresses are built into
-// the instructions, so there is one file per start address).
+// or the addresses there is a file for (RISC-V: addresses are built into the
+// instructions, so there is one file per start address).
 export const CHIPS = {
   at32f405: { name: "Artery AT32F402 / AT32F405", file: "at32f405", starts: "any", rom: 0x1fffa400 },
   stm32f405: { name: "STM32F405 / F407, Geehy APM32F405 / F407", file: "stm32f405", starts: "any", rom: 0x1fff0000 },
   stm32f401: { name: "STM32F401 / F411", file: "stm32f401", starts: "any", rom: 0x1fff0000 },
   gd32f303: { name: "GigaDevice GD32F303", file: "gd32f303", starts: "any", rom: 0 },
   n32g43x: { name: "Nations N32G432 / N32G435", file: "n32g43x", starts: "any", rom: 0 },
+  // One file per start address (build.py ANY_FIXED -> firmware/any/fixed.json).
+  // via: what installs it; the program's own box for that chip knows the rest
+  n32h48x: { name: "Nations N32H487 / N32H488", starts: [0x08008000], via: "Nations box", note: "Tied to the bootloader of these boards: only at 0x08008000." },
+  m480: { name: "Nuvoton M480 / M484", starts: [0x00000000], via: "Open the case once box", note: "Starts at 0; the maker's updater sits in a memory of its own." },
+  ch32v30x: { name: "WCH CH32V303 / V305 / V307", starts: [0x08000000, 0x08004000, 0x08005000], via: "Open the case once box" },
+  hpm5300: { name: "HPMicro HPM5300", starts: [0x80003000, 0x80021000], via: "Open the case once box, SparkLink box" },
+  ch584: { name: "WCH CH584 (RongYuan RY6602)", starts: [0x5000], via: "RongYuan box" },
+  ch585: { name: "WCH CH585 (RongYuan RY6609)", starts: [0x5000], via: "RongYuan box" },
 };
 
 // Chip names other parts of the program use -> the image
@@ -37,6 +45,12 @@ const ALIAS = [
   [/^(stm32f4[01][57]|apm32f4[01][57])/, "stm32f405"],
   [/^gd32f303/, "gd32f303"],
   [/^n32g43/, "n32g43x"],
+  [/^n32h4[78]/, "n32h48x"],
+  [/^(m48[0-7]|numicrom48)/, "m480"],
+  [/^ch32v30[357]/, "ch32v30x"],
+  [/^hpm53/, "hpm5300"],
+  [/^(ch584|ry6602)/, "ch584"],
+  [/^(ch585|ry6609)/, "ch585"],
   [/^(stm32f4(01|11)|apm32f4(01|11))/, "stm32f401"],
 ];
 
@@ -75,7 +89,14 @@ export async function loadImage(id) {
   return cache.get(id);
 }
 
-export const listChips = () => Object.entries(CHIPS).map(([chip, c]) => ({ chip, name: c.name, starts: c.starts, rom: c.rom || 0, note: c.note || "" }));
+async function fixedList(id) {
+  if (!cache.has("fixed")) cache.set("fixed", read(`${DIR}fixed.json`).then((b) => JSON.parse(new TextDecoder().decode(b))).catch((e) => { cache.delete("fixed"); throw e; }));
+  return Object.entries(await cache.get("fixed")).filter(([, f]) => f.chip === id)
+    .map(([kb, f]) => ({ ...f, kb, app: Number(f.app), base: Number(f.base) }));
+}
+
+// starts: "any", or the start addresses there are files for
+export const listChips = () => Object.entries(CHIPS).map(([chip, c]) => ({ chip, name: c.name, starts: c.starts, rom: c.rom || 0, note: c.note || "", via: c.via || "" }));
 
 // --- Moving -------------------------------------------------------------
 
@@ -353,13 +374,19 @@ export async function soulFor(o) {
   return { ok: true, why: "", chip: id, bytes: file, base, app, image: out, pages: { start: place.start, end: place.end }, ways, entry, back, fields, version: info.version, notes };
 }
 
-// One file per start address (RISC-V)
+// One file per start address (RISC-V, and builds tied to their bootloader)
 async function fixedFor(id, app, o) {
-  const chip = CHIPS[id], f = chip.starts.find((x) => x.app === app);
-  if (!f) return no(`Soul for this chip only starts at ${chip.starts.map((x) => hex(x.app)).join(", ")}, not at ${hex(app)}.`);
-  if (o.ramKB && o.ramKB < f.ramKB) return no(`This chip has ${o.ramKB} KB of memory; Soul for it needs ${f.ramKB} KB.`);
-  if (o.flashKB && o.flashKB < f.flashKB) return no(`This chip has ${o.flashKB} KB of flash; Soul for it needs ${f.flashKB} KB.`);
-  const bytes = await read(f.file);
-  return { ok: true, why: "", chip: id, bytes, base: app, app, image: bytes, pages: null, ways: [], entry: null, back: f.back, fields: [], version: "",
-    notes: [...(f.notes || []), "Not tried on a real keyboard with this chip and address yet."] };
+  const chip = CHIPS[id], list = await fixedList(id);
+  const at = id === "ch32v30x" && app < 0x08000000 ? app + 0x08000000 : app;   // the same flash, seen at 0
+  const here = list.filter((x) => x.app === at).sort((a, b) => b.ramKB - a.ramKB);
+  if (!here.length) return no(`Soul for this chip only starts at ${[...new Set(list.map((x) => hex(x.app)))].join(", ")}, not at ${hex(app)}.`);
+  const f = here.find((x) => !o.ramKB || o.ramKB >= x.ramKB);
+  if (!f) return no(`This chip has ${o.ramKB} KB of memory; Soul for it needs ${here.at(-1).ramKB} KB.`);
+  if (!o.ramKB && here.length > 1) here.splice(0, here.length - 1);
+  const pick = o.ramKB ? f : here[0];
+  if (o.flashKB && o.flashKB < pick.flashKB) return no(`This chip has ${o.flashKB} KB of flash; Soul for it needs ${pick.flashKB} KB.`);
+  const bytes = await read(`${DIR}${pick.kb}.bin`);
+  if (bytes.length !== pick.size) return no("The bundled image is damaged.");
+  return { ok: true, why: "", chip: id, bytes, base: pick.base, app: pick.app, image: bytes, pages: null, ways: [], entry: null, back: "box", via: chip.via, keyboard: pick.kb, fields: [], version: "",
+    notes: [`Install it through the ${chip.via} in Soul HE: that one knows this chip's way in and its way back.`, "Not tried on a real keyboard with this chip and address yet."] };
 }
