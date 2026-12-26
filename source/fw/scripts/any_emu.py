@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 from unicorn import (UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS,
@@ -45,7 +46,27 @@ def done():
 
 def symbols(elf: Path) -> dict[str, int]:
     out = subprocess.run(["arm-none-eabi-nm", str(elf)], capture_output=True, text=True, check=True).stdout
-    return {p[2]: int(p[0], 16) for p in (l.split() for l in out.splitlines()) if len(p) == 3}
+    syms = {p[2]: int(p[0], 16) for p in (l.split() for l in out.splitlines()) if len(p) == 3}
+    # The small images are compiled as one piece: some functions have a new
+    # ending (sa_command.constprop.0), some went into their caller
+    for k in list(syms):
+        syms.setdefault(k.split(".")[0], syms[k])
+    if "board_task" not in syms and "board_usb_watch" in syms:   # (it is called from there, each loop)
+        syms["board_task"] = syms["board_usb_watch"]
+    if "analog_init" not in syms:   # (a later place does as well: "never gets there")
+        syms["analog_init"] = syms.get("sa_load", syms.get("board_task", 0))
+    return syms
+
+
+# check_any_emu.py --small: the small image of that chip instead
+SMALL = "--small" in sys.argv
+if SMALL:
+    sys.argv.remove("--small")
+
+
+def names(chip: str) -> tuple[str, str]:
+    """(the keyboard that is built, its file in app/firmware/any) of a chip"""
+    return f"soul-any-{chip}{'-small' if SMALL else ''}", f"{chip}{'-small' if SMALL else ''}.json"
 
 
 JS = """
@@ -64,7 +85,7 @@ console.log(JSON.stringify(rest));
 def build_at(out: Path, **o):
     """app/anyfw.mjs soulFor with a made-up stock program -> its answer, image"""
     js = JS % json.dumps((ROOT / "app/anyfw.mjs").as_uri())
-    o = {"stock": 0x4000, "out": str(out), **o}
+    o = {"stock": 0x4000, "out": str(out), "small": SMALL, **o}
     r = subprocess.run(["node", "--input-type=module", "-e", js, json.dumps(o)], capture_output=True, text=True)
     if r.returncode:
         raise SystemExit(r.stderr)
@@ -234,7 +255,36 @@ class Finder:
 
     def ask(self, *b):
         e, a = self.e, self.a
+        if SMALL:       # (the whole way a raw HID packet goes: the inner functions have no fixed shape)
+            i, o = e.syms["in_buf"], e.syms["out_buf"]
+            e.uc.mem_write(i, bytes(b).ljust(64, b"\0"))
+            e.uc.mem_write(o, bytes(64))
+            e.call("command_process")
+            out = e.mem(o, 64)
+            return int(out[0] == b[0]), out, 1
         e.uc.mem_write(a, bytes(b).ljust(64, b"\0"))
         e.uc.mem_write(a + 64, bytes(80))
         r = e.call("sa_command", a, a + 64, a + 130)
         return r & 0xFF, e.mem(a + 64, 64), e.mem(a + 130, 1)[0]
+
+    def left(self):
+        """INFO (0xC0): the bits of include/soul_small.h, None without its two letters"""
+        if not SMALL:
+            return 0
+        out = self.ask(0xC0)[1]
+        return out[60] if out[58:60] == b"SL" else None
+
+
+def leave(e: Emu, how: int):
+    """To the maker's updater (0), or back to stock (1)"""
+    if SMALL:
+        Finder(e, e.uc.reg_read(UC_ARM_REG_SP)).ask(0xD7, how)
+    else:
+        e.call("sa_hw_leave", how)
+
+
+def port(e: Emu) -> int:
+    """The USB port in use, as INFO says it (1 full speed, 2 high speed)"""
+    if SMALL:
+        return Finder(e, e.uc.reg_read(UC_ARM_REG_SP)).ask(0xD8)[1][3]
+    return e.call("sa_hw_usb_port") & 0xFF

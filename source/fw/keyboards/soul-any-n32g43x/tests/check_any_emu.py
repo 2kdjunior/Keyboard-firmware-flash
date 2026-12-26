@@ -94,8 +94,8 @@ class N32(E.Emu):
         return [self.shadow.get(BKP + 4 * i, 0) for i in range(5)]
 
 
-info = json.loads((E.ROOT / "app/firmware/any/n32g43x.json").read_text())
-link, syms = int(info["app"], 16), E.symbols(E.ROOT / "build/soul-any-n32g43x/firmware.elf")
+info = json.loads((E.ROOT / "app/firmware/any" / E.names("n32g43x")[1]).read_text())
+link, syms = int(info["app"], 16), E.symbols(E.ROOT / "build" / E.names("n32g43x")[0] / "firmware.elf")
 tmp = Path(tempfile.mkdtemp())
 
 
@@ -139,17 +139,17 @@ for app in (0x08004000, 0x08002000):
     ok(h and r and out[2] == 0 and out[21] == 0x41 and out[3] == 1, f"finder: no wiring yet, port {out[3]}, finder v{out[22]}")
     ok(struct.unpack_from("<H", out, 7)[0] == 128, "finder: 128 KB of flash")
     r, out, h = f.ask(0xD9, 3, 0, 1, 13)
-    ok(h and r and out[1] == 3 and out[4] == 0x80, "finder: looks at pins, leaves the debug pads alone")
+    ok(E.SMALL and not r or h and r and out[1] == 3 and out[4] == 0x80, "finder: looks at pins, leaves the debug pads alone")
     e.adc = lambda ch, _: 1000 + ch * 10
     r, out, h = f.ask(0xDB, 2, 4, 0, 15)
-    ok(h and r and struct.unpack_from("<H", out, 1)[0] == 1000 and struct.unpack_from("<H", out, 5)[0] == 1150, "finder: reads the ADC")
+    ok(E.SMALL and not r or h and r and struct.unpack_from("<H", out, 1)[0] == 1000 and struct.unpack_from("<H", out, 5)[0] == 1150, "finder: reads the ADC")
     good, a = True, TOP + 4 - 0x900
     e.uc.reg_write(E.UC_ARM_REG_SP, a - 16)
-    for i in range(4):
+    for i in range(0 if E.SMALL else 4):
         e.uc.mem_write(a, bytes([i + 1]) * 880)
         good &= e.call("sa_hw_page_write" if i % 2 else "sa_hw_wire_write", a, 880) & 1 == 1
         good &= e.mem(e.call("sa_hw_page" if i % 2 else "sa_hw_wire_page"), 880) == bytes([i + 1]) * 880
-    good &= e.mem(e.call("sa_hw_wire_page"), 4) == b"\3\3\3\3"
+    good &= E.SMALL or e.mem(e.call("sa_hw_wire_page"), 4) == b"\3\3\3\3"
     wrote = [x[1] for x in e.log if x[0] in ("erase", "program", "over")]
     ok(good and all(pages <= x < end for x in wrote) and not any(x[0] == "over" for x in e.log), "wiring blocks saved and read back")
 
@@ -179,11 +179,11 @@ for app in (0x08004000, 0x08002000):
     e = start(app, img)
     e.uc.reg_write(E.UC_ARM_REG_SP, a)
     e.log.clear()
-    e.call("sa_hw_leave", 0)
+    E.leave(e, 0)
     ok(e.reset and e.r32(TOP) == 0x96969696 and not any(x[0] == "erase" for x in e.log), "asked for the updater: magic word in RAM, restart")
     e = start(app, img)
     e.uc.reg_write(E.UC_ARM_REG_SP, a)
-    e.call("sa_hw_leave", 1)
+    E.leave(e, 1)
     ok(e.reset and e.mem(pages, end - pages) == b"\xff" * (end - pages) and e.boot_kept() and e.mem(app, len(img)) == img, "back to stock: only Soul's settings are gone")
     bad = bytearray(img)
     bad[len(bad) // 2] ^= 4

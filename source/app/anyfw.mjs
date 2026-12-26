@@ -317,13 +317,14 @@ const no = (why, more = {}) => ({ ok: false, why, bytes: null, notes: [], ...mor
  *            (learn.mjs room()); most: bytes, sizeFor(n): the length to make it
  *
  * The biggest Soul that fits is taken: the full one, else the small one
- * (small: true, and a note says what it leaves out).
+ * (small: true, and a note says what it leaves out). o.small true or false: only that one.
  */
 export async function soulFor(o) {
   const id = chipId(o.chip);
   if (!id) return no(`There is no Soul for this chip yet (${o.chip || "chip not known"}).`);
   const chip = CHIPS[id];
   if (chip.starts !== "any") return fixedFor(id, o.appOrigin >>> 0, o);
+  if (o.small === true && chip.small) return soulOne(o, id, true);
   const full = await soulOne(o, id, false);
   if (!chip.small || o.small === false) return full;
   // Not told how long a file may be: longer than the stock one only when the small one is, too
