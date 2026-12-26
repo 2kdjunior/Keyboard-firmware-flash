@@ -119,9 +119,21 @@ export function fake210({ N, P, now, st, setRate }) {
             if (live) { r[23] |= 4; put(28, n && live.on ? 47 : 0, 2); put(30, n && live.on ? 8600 : 0, 2); }
             put(11, n ? 62 : 0, 2); put(13, n ? 121 : 0, 2); put(15, 0, 2); put(17, n ? 48 : 0, 2); put(24, n ? 71 : 0, 2); put(26, n, 2);
           }
+          // 3.0: how the keys are read ([32..39], speedinfo.mjs), with
+          // globalThis.__soulFakeScan = [now, best, why, checks, worst, us, ADCs]
+          if (globalThis.__soulFakeScan) { r[23] |= 8; r.set(globalThis.__soulFakeScan, 32); }
           return true;
         }
         case 0xde: {
+          // 3.0: the learnt settle (op 20), with globalThis.__soulFakeSettle =
+          // { runs, state, now, def, fails }
+          const t = globalThis.__soulFakeSettle;
+          if (t && out[1] === 20) {
+            if (out[2] === 2 && t.runs) { t.state = 1; t.now = t.def; }
+            r[1] = t.runs ? 0 : 1; r[9] = t.fails || 0; r[13] = 1;
+            if (t.runs) { r[2] = t.state; r[4] = t.now; r[6] = t.def; r[10] = t.state === 3 ? t.now - 3 : 0; }
+            return true;
+          }
           const live = globalThis.__soulFakeLive;
           if (!live || out[1] !== 22) return null; // the finder's and the lights' ops: not this file's
           if (out[2] > 1 || out[3] > 1) return false;
@@ -133,6 +145,7 @@ export function fake210({ N, P, now, st, setRate }) {
           // Soul AT32 INFO in the USB link tests: only what the card reads
           // ([40] high speed, [41] the rate). Otherwise not this file's (a
           // pretend Soul AT32 answers it itself, a MAD68 refuses it)
+          if (globalThis.__soulFakeSettle) { r[29] = 2; r[40] = 2; r[41] = 8; return true; }
           if (!/^at32/.test(globalThis.__soulFakeUsb || "")) return null;
           r[40] = 2; r[41] = globalThis.__soulFakeUsb === "at32" ? 4 : 8;
           return true;

@@ -7,20 +7,21 @@
 import { esc, addStyle } from "./ui208.mjs";
 import { LANES_RATE, TRY_MS, lanesVerdict, readLanes, startLanesTest } from "./lanes.mjs";
 import { readLive, setLive } from "./reading.mjs";
-import { usbStats, usbVerdict, pollHz, mergeStats, speedFacts } from "./proto210.mjs";
+import { CMD210, usbStats, usbVerdict, pollHz, mergeStats, speedFacts } from "./proto210.mjs";
+import { readSpeedExtras, speedVerdict, scanWords, settleWords, forgetSettle, speedReport } from "./speedinfo.mjs";
 
 addStyle("f10-usb", `
   #usbbox .usb-v { font-size:15px; margin:8px 0 4px; }
   #usbbox .usb-v.ok b { color:var(--ok, #5fd08a); } #usbbox .usb-v.bad b { color:var(--warn, #f1c466); }
   #usbgo { margin-left:auto; }
+  #usbbox .usb-big { margin:6px 0 0; font-size:15px; color:var(--dim); } #usbbox .usb-big b { font-size:34px; line-height:1.15; font-weight:650; letter-spacing:-.02em; color:var(--text); font-variant-numeric:tabular-nums; }
+  #usbbox #speedfacts .note { margin:0; } #usbbox #usbnums .note { margin:8px 0 0; } #usbbox textarea { width:100%; margin-top:10px; background:var(--s2); color:var(--text); border:1px solid var(--line-2); border-radius:8px; padding:10px; font:12px var(--mono, monospace); }
   #usbbox .facts { margin:8px 0 0; }
   #usbbox .mode.swrow { margin:12px 0 0; }
 `);
 
 const ms = (us) => (us / 1000).toFixed(2) + " ms";
 const num = (n) => n.toLocaleString("en-GB");
-// "0.125 ms (8000 Hz)"
-const every = (hz) => `${1000 / hz} ms (${hz} Hz)`;
 const fact = (b, t) => `<div class="fact"><b>${b}</b><span>${t}</span></div>`;
 // The keyboard counts in whole seconds: Measure reads this many of them
 const SECONDS = 4, SECOND_MS = 1050;
@@ -35,6 +36,7 @@ export function createUsbLink(ctx) {
   }
   let lanes = null;   // 0xBC (lanes.mjs): null where the keyboard can't do 16,000 Hz
   let live = null;    // "Always reading" (reading.mjs): null where the keyboard can't
+  let extras = {};     // the learnt settle and the USB speed setting (speedinfo.mjs)
   let testing = false;
   let stats = null, supported = false, busy = false, measured = false, numsOpen = false;
 
@@ -45,41 +47,72 @@ export function createUsbLink(ctx) {
     if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it under Settings, Firmware; your settings stay.</p>`; return; }
     let body = "";
     if (stats) {
-      const v = usbVerdict(stats), hz = pollHz(stats), f = speedFacts(stats, ctx.N);
-      const tiles = stats.scansPerS
-        ? fact(num(Math.round(f.readings / 100) * 100), `Key readings a second (${ctx.N} keys, each read ${num(stats.scansPerS)} times)`)
-          + fact(`${f.roundMs.toFixed(2)} ms`, `To read all ${ctx.N} keys once`)
-        : fact("…", "Still counting. Press Measure in a moment.");
-      body = `<div class="facts" id="speedfacts">${tiles}${lanes?.inUse ? fact(`${num(LANES_RATE)} Hz`, "How often the PC asks the keyboard (8,000 for each half of the keys)") : fact(`${num(hz)} Hz`, "How often the PC asks the keyboard")}`
-        + `${f.pressedHz === null ? "" : fact(num(Math.round(f.pressedHz / 100) * 100), "Times a second a key you press is read")}`
-        + `${f.toPcMs === null ? "" : fact(`${f.toPcMs.toFixed(2)} ms`, "From a key's reading to the PC, on average")}</div>`;
-      if (testing) body += `<p class="usb-v">Counting for 2 seconds…</p>`;
-      else if (busy) body += `<p class="usb-v">Type for ${SECONDS} seconds…</p>`;
-      else if (v) {
-        body += `<p class="usb-v ${v.ok ? "ok" : "bad"}"><b>${esc(v.text)}</b></p>
-        <details class="tuck" id="usbnums" ${numsOpen ? "open" : ""}><summary>The numbers (${ms(stats.hostWaitUs)} average wait)</summary><div class="facts">
-          ${fact(ms(stats.scanToReportUs), "From a key's reading to its report")}
-          ${stats.scanToReportMaxUs === null ? "" : fact(ms(stats.scanToReportMaxUs), "The slowest of those")}
-          ${fact(ms(stats.hostWaitUs), `A report waits for the PC, on average (the PC asks every ${every(hz)})`)}
-          ${fact(ms(stats.hostWaitMaxUs), "The longest wait")}
-          ${fact(num(stats.missedPerS), "Times a second the PC didn't ask")}
-        </div></details>`;
-      } else if (stats.oldAt32) {
-        // Older Soul AT32: the wait was timed a whole key scan late, so it
-        // and the missed polls are left out (they looked bad on every port)
-        body += `<p class="usb-v old">The PC asks every ${every(hz)}. Update Soul under Settings, Firmware to check the wait.</p>
-        <details class="tuck" id="usbnums" ${numsOpen ? "open" : ""}><summary>Why there is no verdict</summary>
-          <p class="note">This keyboard's Soul timed each report's wait one key scan late, so every port looked slow. The update times it when the PC takes the report.</p>
-        </details>`;
-      } else body += `<p class="usb-v note">${measured ? "No key was pressed. " : ""}Press Measure and type for ${SECONDS} seconds to time your key presses and check the USB port.</p>`;
+      const hz = pollHz(stats), f = speedFacts(stats, ctx.N), v = speedVerdict(stats, extras);
+      // One number, one line under it, one verdict. The rest is folded.
+      const known = [`Every key is read once every ${f.roundMs === null ? "" : f.roundMs.toFixed(2)} ms`,
+        ...(f.pressedHz === null ? [] : [`a key you press every ${(1000 / f.pressedHz).toFixed(2)} ms`])].join(", ");
+      body = `<div id="speedfacts"><p class="usb-big"><b>${stats.scansPerS ? num(stats.scansPerS) : "…"}</b> scans a second</p>
+        <p class="note">${stats.scansPerS ? known + "." : "Counting."}</p></div>
+        <p class="usb-v ${v.ok === null ? "" : v.ok ? "ok" : "bad"}" id="speedverdict"><b>${esc(v.text)}</b> ${esc(v.todo)}</p>`;
+      if (testing) body += `<p class="usb-v" id="usbtype">Counting for 2 seconds…</p>`;
+      else if (busy) body += `<p class="usb-v" id="usbtype">Type for ${SECONDS} seconds…</p>`;
+      const two = !busy && lanesVerdict(lanes);
+      if (two) body += `<p class="usb-v ${two.ok ? "ok" : "bad"}" id="lanesres">${esc(two.text)}</p>`;
+      if (live !== null) body += `<label class="mode swrow" id="liverow"><b>Always reading</b><small>A key you press is read again and again instead of once a round. The other keys are read less often meanwhile.</small><input type="checkbox" id="liveon" class="sw" ${live ? "checked" : ""} ${busy ? "disabled" : ""}></label>`;
+      const link = usbVerdict(stats), how = scanWords(stats, extras.settle), wait = settleWords(extras.settle);
+      const facts = [
+        stats.scansPerS && fact(num(Math.round(f.readings / 100) * 100), `Key readings a second (${ctx.N} keys, each read ${num(stats.scansPerS)} times)`),
+        f.pressedHz !== null && fact(num(Math.round(f.pressedHz / 100) * 100), "Times a second a key you press is read"),
+        lanes?.inUse ? fact(`${num(LANES_RATE)} Hz`, "How often the PC asks the keyboard (8,000 for each half of the keys)") : fact(`${num(hz)} Hz`, `How often the PC asks the keyboard (every ${1000 / hz} ms)`),
+        f.toPcMs !== null && fact(`${f.toPcMs.toFixed(2)} ms`, "From a key's reading to the PC, on average"),
+        link && fact(ms(stats.scanToReportUs), "From a key's reading to its report"),
+        link && stats.scanToReportMaxUs !== null && fact(ms(stats.scanToReportMaxUs), "The slowest of those"),
+        link && fact(ms(stats.hostWaitUs), "A report waits for the PC, on average"),
+        link && fact(ms(stats.hostWaitMaxUs), "The longest wait"),
+        link && fact(num(stats.missedPerS), "Times a second the PC didn't ask"),
+      ].filter(Boolean).join("");
+      const said = stats.oldAt32 ? "This keyboard's Soul can't time the wait for the PC. Update Soul under Settings, Firmware to check it."
+        : link ? link.text : `${measured ? "No key was pressed. " : ""}Press Measure and type for ${SECONDS} seconds to time your key presses and check the USB port.`;
+      body += `<details class="tuck" id="usbnums" ${numsOpen ? "open" : ""}><summary>All the numbers</summary>
+        <p class="note" id="usbsaid">${esc(said)}</p><div class="facts">${facts}</div>
+        ${how ? `<p class="note" id="scanhow">How it reads the keys: ${esc(how)}.</p>` : ""}
+        ${wait ? `<p class="note" id="settlesaid">${esc(wait)}</p>` : ""}
+        <div class="row"><button class="small" id="speedcopy">Copy speed report</button>${extras.settle?.runs && !extras.settle.ownerUs && extras.settle.state >= 2 ? `<button class="small" id="settleforget" ${busy ? "disabled" : ""}>Learn the wait again</button>` : ""}</div>
+        <textarea id="speedtext" class="hidden" rows="8" readonly aria-label="Speed report"></textarea></details>`;
     }
-    const two = !busy && lanesVerdict(lanes);
-    if (two) body += `<p class="usb-v ${two.ok ? "ok" : "bad"}" id="lanesres">${esc(two.text)}</p>`;
-    if (live !== null) body += `<label class="mode swrow" id="liverow"><b>Always reading</b><small>A key you press is read again and again instead of once a round. The other keys are read less often meanwhile.</small><input type="checkbox" id="liveon" class="sw" ${live ? "checked" : ""} ${busy ? "disabled" : ""}></label>`;
     box.innerHTML = head + body;
     $("liveon")?.addEventListener("change", (e) => switchLive(e.target.checked));
     $("usbgo").addEventListener("click", measure);
     $("usbnums")?.addEventListener("toggle", (e) => { numsOpen = e.target.open; });
+    $("speedcopy")?.addEventListener("click", copyReport);
+    $("settleforget")?.addEventListener("click", async () => {
+      const kb = ctx.kb;
+      try {
+        const t = await forgetSettle(kb);
+        if (ctx.kb !== kb) return;
+        extras = { ...extras, settle: t };
+        ctx.status("It learns the wait again. Leave the keys alone for a few minutes.", "ok");
+      } catch (e) { ctx.status(e.message, "bad"); }
+      render();
+    });
+  }
+
+  // Everything as text for whoever helps: on the clipboard, or in a box to
+  // copy from where that is not allowed
+  async function copyReport() {
+    const kb = ctx.kb;
+    if (!kb) return;
+    let raw = [];
+    try { raw = [["STATS", await kb.cmd(CMD210.STATS)]]; } catch { /* the numbers on the page still go in */ }
+    const about = { name: ctx.pretend ? "Pretend keyboard" : ctx.kbName || "Soul keyboard", keys: ctx.N, soul: ($("devfw")?.textContent || "").replace(/^Soul firmware /, "") || "?" };
+    const text = speedReport(about, stats, extras, raw);
+    try { await navigator.clipboard.writeText(text); ctx.status("The speed report is copied. Paste it where you ask for help.", "ok"); }
+    catch {
+      const t = $("speedtext");
+      if (!t) return;
+      t.value = text; t.classList.remove("hidden"); t.select();
+      ctx.status("Copy the text in the box and paste it where you ask for help.");
+    }
   }
 
   async function switchLive(on) {
@@ -95,6 +128,21 @@ export function createUsbLink(ctx) {
     } catch (e) { ctx.status(e.message, "bad"); }
     render();
   }
+
+  // Shown again: how it is now (the first second after plugging in counts
+  // nothing yet, and the learning goes on). What was measured stays.
+  async function reread() {
+    const kb = ctx.kb;
+    if (!kb || !supported || busy) return;
+    try {
+      const s = await usbStats(kb), x = await readSpeedExtras(kb);
+      if (ctx.kb !== kb || busy) return;
+      if (!measured) stats = s;
+      extras = x;
+      render();
+    } catch { /* unplugged */ }
+  }
+  if (typeof document !== "undefined") document.querySelector('.tabs [data-tab="board"]')?.addEventListener("click", reread);
 
   async function measure() {
     const kb = ctx.kb;
@@ -116,15 +164,26 @@ export function createUsbLink(ctx) {
     busy = testing = false;
     if (ctx.kb !== kb) return render();   // another keyboard: connect() has drawn it
     if (seconds.length) { stats = mergeStats(seconds); measured = true; }
+    try { const x = await readSpeedExtras(kb); if (ctx.kb === kb) extras = x; } catch { /* unplugged: connect() draws again */ }
     render();
   }
 
   return {
     async connect() {
-      stats = null; measured = false; lanes = null; live = null;
-      try { stats = ctx.kb ? await usbStats(ctx.kb) : null; supported = !!stats; } catch { supported = false; }
-      if (supported && ctx.kb) lanes = await readLanes(ctx.kb);
-      if (stats && stats.liveUs !== null && ctx.kb) live = await readLive(ctx.kb);
+      const kb = ctx.kb;
+      stats = null; measured = false; lanes = null; live = null; extras = {};
+      const got = { stats: null, lanes: null, live: null, extras: {} };
+      if (kb) {
+        try { got.stats = await usbStats(kb); } catch { /* older firmware */ }
+        if (got.stats) {
+          got.lanes = await readLanes(kb);
+          got.extras = await readSpeedExtras(kb);
+          if (got.stats.liveUs !== null) got.live = await readLive(kb);
+        }
+      }
+      if (ctx.kb !== kb) return;   // another keyboard meanwhile: its own connect() draws it
+      ({ stats, lanes, live, extras } = got);
+      supported = !!stats;
       render();
     },
     refresh() {},

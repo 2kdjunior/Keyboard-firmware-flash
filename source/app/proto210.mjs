@@ -106,6 +106,11 @@ export function decodeStats(r) {
     // a key that moves or is held (0: none was), and such readings a second.
     // null: this keyboard can't
     liveUs: r[23] & 4 ? u16(r, 28) : null, livePerS: r[23] & 4 ? u16(r, 30) : 0,
+    // Times the key scan stopped and was started again since power-up
+    scanRestarts: u16(r, 20),
+    // 3.0: how the keys are read (speedinfo.mjs says it in words). null: older
+    // firmware, or a build with one way only
+    scan: r[23] & 8 ? { now: r[32], best: r[33], why: r[34], checks: r[35], worst4: r[36], settleUs: r[37], adcs: r[38] } : null,
   };
 }
 // Several seconds of STATS as one: scans averaged over all of them, the times
