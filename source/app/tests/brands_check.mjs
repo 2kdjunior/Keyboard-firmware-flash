@@ -47,11 +47,11 @@ ok(id(0x3151, 0x9999).status === "no" && id(0x3151, 0x9999).kind === "other", "u
 ok(id(0x3151, 0x502e).casefree && id(0x3151, 0x5025).casefree && id(0x3151, 0x5054).casefree, "RongYuan 3151:502E / 5025 / 5054 (FUN60 2299, Ajazz, VGN): checked by model number");
 ok(id(0x3151, 0x5056).status === "later" && id(0x3151, 0x504c).status === "later" && /WCH CH584M \(marked RY6602\)/.test(id(0x3151, 0x5056).chip) && /port/.test(id(0x3151, 0x5056).note), "RongYuan WCH CH584M (RY6602) / ry6609 boards (3151:5056 / 504C): later, needs a port");
 ok(id(0x3151, 0x4015).status === "no" && id(0x3151, 0x5002).status === "no", "RongYuan YiChip 3151:4015 / 5002: no");
-ok(["9016", "9007", "9008"].every((p) => { const r = id(0x39ab, parseInt(p, 16)); return r.status === "recovery" && r.ryCheck && !r.casefree && /not confirmed/.test(r.note); }), "39AB:9016 / 9007 / 9008: recovery only, update mode not confirmed (said on the card)");
-ok(id(0x046a, 0x012d).name === "Cherry Xtrfy MX 8.2 Pro TMR" && id(0x046a, 0x0141).status === "recovery" && !id(0x046a, 0x012d).casefree, "Cherry Xtrfy MX 8.2 Pro TMR / K5 Pro TMR (046A): recovery");
-ok(id(0x0db0, 0x32c0).name === "MSI STRIKE 700 HE" && id(0x0db0, 0xebbe).status === "recovery", "MSI STRIKE 700 HE (0DB0:32C0 / EBBE): recovery");
-ok(id(0x391d, 0x2001).status === "recovery" && /VGN/.test(id(0x391d, 0x2001).name), "VGN Neon75 (391D:2001): recovery");
-ok(id(0x379a, 0x1803).status === "recovery" && id(0x379a, 0x1805).status === "no", "Hator 379A:1803 RongYuan AT32: recovery; 1805 YiChip: no");
+ok(["9016", "9007", "9008"].every((p) => { const r = id(0x39ab, parseInt(p, 16)); return r.status === "casefree" && r.ryCheck && !r.casefree && /nothing is written/.test(r.note); }), "39AB:9016 / 9007 / 9008: recovery only, update mode not confirmed (said on the card)");
+ok(id(0x046a, 0x012d).name === "Cherry Xtrfy MX 8.2 Pro TMR" && id(0x046a, 0x0141).status === "casefree" && !id(0x046a, 0x012d).casefree, "Cherry Xtrfy MX 8.2 Pro TMR / K5 Pro TMR (046A): the RongYuan way, with a whole stock copy");
+ok(id(0x0db0, 0x32c0).name === "MSI STRIKE 700 HE" && id(0x0db0, 0xebbe).status === "casefree", "MSI STRIKE 700 HE (0DB0:32C0 / EBBE): the RongYuan way, with a whole stock copy");
+ok(id(0x391d, 0x2001).status === "casefree" && /VGN/.test(id(0x391d, 0x2001).name), "VGN Neon75 (391D:2001): the RongYuan way, with a whole stock copy");
+ok(id(0x379a, 0x1803).status === "casefree" && id(0x379a, 0x1805).status === "no", "Hator 379A:1803 RongYuan AT32: the RongYuan way; 1805 YiChip: no");
 ok([[0x046a, 0x0011], [0x0db0, 0x7c56], [0x391d, 0x1001], [0x046a, 0x012e]].every(([v, p]) => id(v, p).kind === "none"), "other Cherry / MSI / VGN products (mice, motherboards) are not listed");
 ok([0x046a, 0x0db0, 0x391d].every((v) => KNOWN_VIDS.includes(v)), "the Windows program asks for Cherry, MSI and VGN IDs");
 ok(id(0x3434, 0x0b60).name === "Keychron Q6 HE ANSI" && id(0x3434, 0x0b60).status === "romdfu", "Keychron Q6 HE ANSI: update mode, no case opening (beta)");
@@ -94,7 +94,7 @@ ok([0x0110, 0x0112, 0x0114].every((p) => id(0x0416, p).status === "opencase" && 
 ok(id(0x34b7, 0x0005).updater && id(0x34b7, 0x0005).status === "opencase" && /whole chip twice/.test(id(0x34b7, 0x0005).note), "HPMicro ROM recovery mode 34B7:0005: open-the-case box (beta), whole chip read twice first");
 ok(id(0x352d, 0x2383).status === "no" && id(0x352d, 0x2387).status === "later" && /LPC55/.test(id(0x352d, 0x2387).chip), "DrunkDeer A75: encrypted; A75 Ultra: later (NXP LPC55)");
 ok(id(0x352d, 0x9999).kind === "other" && id(0x352d, 0x9999).status === "research", "an unknown DrunkDeer product: listed, research");
-ok(id(0x0c45, 0x8032).status === "research" && /send one stock file/.test(id(0x0c45, 0x8032).note) && id(0x0c45, 0x7210).updater, "other Sonix SN34F280 boards: research (one stock file for a recipe); Sonix update mode known");
+ok(id(0x0c45, 0x8032).status === "beta" && /by itself/.test(id(0x0c45, 0x8032).note) && id(0x0c45, 0x7210).updater, "other Sonix SN34F280 boards: beta (the recipe is made from the kept stock file); Sonix update mode known");
 ok(id(0x0c45, 0x80a1).status === "beta" && /V1\.52/.test(id(0x0c45, 0x80a1).note), "AULA MINI 60 HE MAX (0C45:80A1): beta with the V1.52 recipe");
 ok(id(0x046d, 0xc077).kind === "none" && id(0x1532, 0x0084).kind === "none", "a Logitech or Razer mouse is still not listed");
 ok(id(0x31e3, 0x1312).name === "Wooting 60HE (ARM)" && id(0x31e3, 0x1312).status === "research", "Wooting 60HE (ARM): needs a closer look");
@@ -111,7 +111,7 @@ ok(r2(0x2e3c, 0xc365).status === "casefree" && /Witmod/.test(r2(0x2e3c, 0xc365).
 ok(r2(0x2e3c, 0x2f00).updater && r2(0x2e3c, 0x2f00).status === "casefree" && r2(0x2e3c, 0x2f00).w669, "W669 update mode 2E3C:2F00: written by the W669 box");
 ok(r2(0x0416, 0x7372).status === "opencase" && /ICE pads/.test(r2(0x0416, 0x7372).note) && /E-YOOSO HZ-94/.test(r2(0x0416, 0x7372).name) && /AK820 MAX HE \(wired 8K\)/.test(r2(0x0416, 0x7372).name) && /M484/.test(r2(0x0416, 0x7372).chip), "Witmod M484 (IROK ND75, E-YOOSO HZ-94, AJAZZ AK820 MAX HE wired 8K): open the case once (beta, Soul M480 through a probe)");
 ok(r2(0x0416, 0x3f00).updater && r2(0x0416, 0xa316).status === "opencase" && /stock file/.test(r2(0x0416, 0x3f00).note) && /can't read the chip back/.test(r2(0x0416, 0x3f00).note), "Nuvoton ISP loader 0416:3F00 / A316: open-the-case box (beta), the maker's stock file first");
-ok(r2(0x0c45, 0x80b1).status === "research" && /Sonix/.test(r2(0x0c45, 0x80b1).chip), "AJAZZ AK820 MAX HE on Sonix 0C45:80B1 still Sonix");
+ok(r2(0x0c45, 0x80b1).status === "beta" && /Sonix/.test(r2(0x0c45, 0x80b1).chip), "AJAZZ AK820 MAX HE on Sonix 0C45:80B1 still Sonix");
 ok(r2(0x1038, 0x1628).status === "research" && /CRC32/.test(r2(0x1038, 0x1628).note) && /One chip reads the keys/.test(r2(0x1038, 0x1628).note) && /never been recorded/.test(r2(0x1038, 0x1628).note), "SteelSeries Apex Pro TKL 2023: research (CRC32 only, one chip, update sequence not recorded)");
 ok(r2(0x1532, 0x02a6).status === "no" && /never sends Razer/.test(r2(0x1532, 0x02a6).note), "Razer: still never sent anything");
 ok(r2(0x1b1c, 0x1bc0).status === "research" && /LPC55/.test(r2(0x1b1c, 0x1bc0).chip), "Corsair K70 MAX: likely NXP LPC55, research");
