@@ -51,6 +51,7 @@ typedef struct {
   uint16_t value; // what analog_read gives
   uint16_t raw;   // its newest reading, as the sensor gave it
   uint8_t wrong;  // turns in a row on the wrong side of the rest
+  uint8_t back;   // turns in a row in which it looks let go upwards
 } ic_key_t;
 
 typedef struct {
@@ -293,6 +294,7 @@ static inline void ic_set_flip(ic_t *c, uint32_t k, bool falls) {
   c->slot[c->reader_of[k]][c->input_of[k]].turn = falls ? 0xFFFu : 0;
   c->key[k].value = (uint16_t)(4095u - c->key[k].value);
   c->key[k].wrong = 0;
+  c->key[k].back = 0;
 }
 
 /**
@@ -303,7 +305,8 @@ static inline void ic_set_flip(ic_t *c, uint32_t k, bool falls) {
  * and the matrix only looks for readings that rise. So a key that sits far
  * under its rest for 2 ms is a pressed key that falls: turn it round (the
  * press then counts at once) and remember that. No calibration step is
- * needed, and keys may even differ from each other.
+ * needed, and keys may even differ from each other. (Or its rest was measured
+ * while it was down: ic_judge tells the two apart.)
  */
 static inline bool ic_wrong_way(ic_key_t *q, uint32_t rest, uint32_t turns) {
   if (rest >= 4095u - 64u || q->value + IC_FLIP_COUNTS >= rest) {
@@ -313,7 +316,81 @@ static inline bool ic_wrong_way(ic_key_t *q, uint32_t rest, uint32_t turns) {
   // (A turn that comes late, the main loop being busy, counts for the ones it
   // should have been, up to 4)
   q->wrong = (uint8_t)(q->wrong + (turns < 1 ? 1 : turns > 4 ? 4 : turns));
-  return q->wrong >= IC_FLIP_TURNS;
+  if (q->wrong < IC_FLIP_TURNS)
+    return false;
+  q->wrong = IC_FLIP_TURNS; // (asked again every turn until it is settled)
+  return true;
+}
+
+// The sensor's reading without a magnet: half the supply, and the supply is
+// what the readers measure against. A magnet moves it away from there, up or
+// down, the further the closer it is
+#define IC_NO_FIELD 2048
+#define IC_LET_GO_COUNTS 200
+#define IC_LET_GO_UP_COUNTS 100 // (with the crowd's word as well)
+
+static inline uint32_t ic_field(uint32_t v) {
+  return v > IC_NO_FIELD ? v - IC_NO_FIELD : IC_NO_FIELD - v;
+}
+
+/** Whether most other keys read nearer to `v` than to `rest` (key k's way) */
+static inline bool ic_crowd(const ic_t *c, uint32_t k, uint32_t v,
+                            uint32_t rest) {
+  uint32_t near_v = 0, near_rest = 0;
+  const uint32_t turn = ic_falls(c, k) ? 0xFFFu : 0;
+  for (uint32_t j = 0; j < NUM_KEYS; j++) {
+    if (j == k || !c->reader[c->reader_of[j]].alive)
+      continue;
+    const uint32_t o = c->key[j].raw ^ turn;
+    if ((2u * o < v + rest) == (v < rest))
+      near_v++;
+    else
+      near_rest++;
+  }
+  return near_v > near_rest;
+}
+
+typedef enum {
+  IC_WAIT,     // cannot be told yet
+  IC_TURN,     // pressed, and the other way round
+  IC_REST,     // let go: this is where it rests
+  IC_TURN_REST // both
+} ic_verdict_t;
+
+/**
+ * What a key that ic_wrong_way has found far under its rest really is.
+ *
+ * Pressed, with a sensor that falls? Or was it down (a finger, or the whole
+ * keyboard lying on its keys) while the rests were measured, and has been let
+ * go now? Then the magnet went away: the reading came back towards the one
+ * without a magnet, and to where the other keys are.
+ */
+static inline ic_verdict_t ic_judge(const ic_t *c, uint32_t k, uint32_t rest) {
+  const uint32_t v = c->key[k].value;
+  if (ic_field(v) + IC_LET_GO_COUNTS <= ic_field(rest) ||
+      ic_crowd(c, k, v, rest))
+    return IC_REST;
+  return ic_field(v) > ic_field(rest) ? IC_TURN : IC_WAIT;
+}
+
+/**
+ * The same for a key that falls when nobody knows that yet: let go, it rises
+ * far over its rest and would count as pressed until it is touched. Only when
+ * both signs say so.
+ */
+static inline ic_verdict_t ic_judge_up(const ic_t *c, ic_key_t *q, uint32_t k,
+                                       uint32_t rest, uint32_t turns) {
+  if (__builtin_expect(q->value < rest + IC_FLIP_COUNTS, 1) ||
+      ic_field(q->value) + IC_LET_GO_UP_COUNTS > ic_field(rest) ||
+      (c->flip_known[0] | c->flip_known[1] | c->flip_known[2])) {
+    q->back = 0;
+    return IC_WAIT;
+  }
+  q->back = (uint8_t)(q->back + (turns < 1 ? 1 : turns > 4 ? 4 : turns));
+  if (q->back < IC_FLIP_TURNS)
+    return IC_WAIT;
+  q->back = IC_FLIP_TURNS;
+  return ic_crowd(c, k, q->value, rest) ? IC_TURN_REST : IC_WAIT;
 }
 
 /**

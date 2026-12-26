@@ -2597,6 +2597,12 @@ void matrix_release_key(uint8_t key) {
   matrix_key_at_rest(key, key_matrix[key].adc_rest_value);
 }
 
+void matrix_rest_here(uint8_t key, uint16_t rest) {
+  boot_rest[key] = rest;
+  bitmap_set(boot_held, key, false);
+  matrix_key_at_rest(key, rest);
+}
+
 void matrix_mirror_key(uint8_t key) {
   boot_rest[key] = ADC_MAX_VALUE - boot_rest[key];
   matrix_key_at_rest(key, ADC_MAX_VALUE - key_matrix[key].adc_rest_value);

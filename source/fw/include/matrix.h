@@ -257,6 +257,12 @@ void matrix_release_key(uint8_t key);
  * its rest round with them
  */
 void matrix_mirror_key(uint8_t key);
+
+/**
+ * @brief A key's rest was measured while it was down, and it has been let go:
+ * start it again with this reading as its rest
+ */
+void matrix_rest_here(uint8_t key, uint16_t rest);
 #endif
 
 /**

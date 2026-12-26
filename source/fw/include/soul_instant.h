@@ -23,6 +23,7 @@ void instant_link_init(void);  // legs, SPI, DMA; nothing is received yet
 void instant_link_start(void); // line up with the next frame of each reader
 void instant_link_stop(void);  // before the readers' power goes
 void instant_link_drop_silent(void); // the keys of readers not heard let go
+void instant_link_all_up(void); // every key let go (for the sleep)
 void instant_link_poll(void);  // take in the frames that have come
 bool instant_link_wait(uint32_t frames, uint32_t ms); // that many from each
 // A reader has come (back) whose keys were never calibrated, and doing it

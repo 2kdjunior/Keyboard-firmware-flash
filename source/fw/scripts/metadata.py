@@ -16,7 +16,7 @@ import json
 import os
 import utils
 from schema.keyboard import KeyboardUSBPort
-from uuid import uuid4
+from uuid import NAMESPACE_DNS, uuid4, uuid5
 
 METADATA_TEMPLATE = """#pragma once
 
@@ -41,7 +41,8 @@ driver = utils.get_driver(keyboard)
 
 
 def ms_os_20_guid_def():
-    uuid = uuid4().hex.upper()
+    # (Soul Instant 68: always the same one, so the same source makes the same file)
+    uuid = (uuid5(NAMESPACE_DNS, keyboard) if keyboard == "soul-instant" else uuid4()).hex.upper()
     guid = f"{{{uuid[:8]}-{uuid[8:12]}-{uuid[12:16]}-{uuid[16:20]}-{uuid[20:]}}}"
     guid_array = [f"U16_TO_U8S_LE('{x}')" for x in guid] + ["U16_TO_U8S_LE('\\0')"] * 2
 
@@ -66,7 +67,8 @@ def keyboard_metadata_def():
     }
 
     uncompressed = json.dumps(metadata).encode("utf-8")
-    compressed = gzip.compress(uncompressed)
+    # (No time stamp: the same source makes the same file)
+    compressed = gzip.compress(uncompressed, mtime=0)
     print(f"Uncompressed metadata size: {len(uncompressed)} bytes")
     print(f"Compressed metadata size: {len(compressed)} bytes")
 

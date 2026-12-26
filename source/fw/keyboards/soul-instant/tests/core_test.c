@@ -217,6 +217,33 @@ int main(int argc, char **argv) {
     c.key[k].value = (uint16_t)(rest - 100);
     CHECK(!ic_wrong_way(&c.key[k], rest, 1));
   }
+
+  // Far under its rest: pressed the other way round, or let go after its rest
+  // was measured with a finger on it? The others rest around 2048 (+-120)
+  for (int t = 0; t < 200000; t++) {
+    ic_init(&c);
+    for (uint32_t r2 = 0; r2 < IC_READERS; r2++)
+      c.reader[r2].alive = true;
+    for (uint32_t j = 0; j < NUM_KEYS; j++)
+      c.key[j].value = c.key[j].raw = (uint16_t)(1928 + rand() % 241);
+    const uint32_t q = (uint32_t)rand() % NUM_KEYS, at = c.key[q].raw;
+    // All the way down with a sensor that falls: turned
+    c.key[q].value = c.key[q].raw = (uint16_t)(at - 700 - rand() % 600);
+    CHECK(ic_judge(&c, q, at) == IC_TURN);
+    // Held 350 to 1300 counts down at plug-in and let go: rests there
+    c.key[q].value = c.key[q].raw = (uint16_t)at;
+    CHECK(ic_judge(&c, q, at + 350 + (uint32_t)rand() % 950) == IC_REST);
+    // The whole keyboard on its keys, this one is the first let go
+    for (uint32_t j = 0; j < NUM_KEYS; j++)
+      if (j != q)
+        c.key[j].value = c.key[j].raw = (uint16_t)(c.key[j].raw + 1000);
+    CHECK(ic_judge(&c, q, at + 1000) == IC_REST);
+    // An ordinary press of a sensor that rises is never taken for a let-go
+    c.key[q].back = 0;
+    c.key[q].value = c.key[q].raw = (uint16_t)(at + 1 + rand() % 1400);
+    for (int n = 0; n < 9; n++)
+      CHECK(ic_judge_up(&c, &c.key[q], q, at, 1) == IC_WAIT);
+  }
   printf("core_test: %u checks passed (%u of %u damaged frames had the right "
          "CRC by chance)\n",
          checks, passed, damaged);

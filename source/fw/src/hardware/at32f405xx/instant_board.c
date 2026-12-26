@@ -15,8 +15,8 @@
  * Sleep (the PC suspends USB): the sensors take about 0.2 A, 80 times what a
  * sleeping USB device may have, so S_EN goes off. A key cannot be felt
  * without its sensor, so every INSTANT_PEEK_MS the readers get power for a
- * few ms: a key held down through one of these looks wakes the PC. (A quick
- * tap can fall between two looks: hold the key for a moment.)
+ * few ms: a key that is found down in one of these looks and was up before
+ * wakes the PC. (A quick tap can fall between two looks: hold it a moment.)
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
@@ -265,8 +265,10 @@ static void polarity_at_start(void) {
     under += sorted[j] + 2 * IC_FLIP_COUNTS < mid;
     over += sorted[j] > mid + 2 * IC_FLIP_COUNTS;
   }
-  // (More than a few: the sensors simply rest far apart. Both ways: no idea)
-  if (!under || over || under > 6)
+  // (More than a few: the sensors simply rest far apart. Both ways: no idea.
+  // Nearer to the reading without a magnet than the rest: these few are up and
+  // all the others down, the keyboard lies on its keys)
+  if (!under || over || under > 6 || ic_field(sorted[0]) <= ic_field(mid))
     return;
   for (uint32_t k = 0; k < NUM_KEYS; k++) {
     const uint32_t r = instant_core.reader_of[k];
@@ -384,18 +386,34 @@ static void readers_wake(void) {
 
 static void readers_sleep(void) {
   instant_link_stop();
+  // (At the end of the sleep a key must not stay as the last look found it: its
+  // reader may not come back)
+  instant_link_all_up();
   readers_off();
+}
+
+// Only a key that goes down in the sleep wakes the PC, not one that was held
+// when the PC went to sleep, or something that lies on the keyboard
+static uint32_t peek_up[M_DIV_CEIL(NUM_KEYS, 32)];
+
+static bool peek_keys(void) {
+  bool woke = false;
+  for (uint32_t k = 0; k < NUM_KEYS; k++) {
+    const uint32_t rest = key_matrix[k].adc_rest_value;
+    if (!instant_core.reader[instant_core.reader_of[k]].alive || rest < 64)
+      continue;
+    const uint32_t v = ic_last(&instant_core, k), bit = 1u << (k & 31);
+    if (v <= rest + PEEK_COUNTS / 2)
+      peek_up[k / 32] |= bit;
+    else if (v > rest + PEEK_COUNTS && peek_up[k / 32] & bit)
+      woke = true;
+  }
+  return woke;
 }
 
 static bool peek_pressed(void) {
   instant_link_wait(12, 12);
-  for (uint32_t k = 0; k < NUM_KEYS; k++)
-    if (instant_core.reader[instant_core.reader_of[k]].alive &&
-        key_matrix[k].adc_rest_value >= 64 &&
-        ic_last(&instant_core, k) >
-            key_matrix[k].adc_rest_value + PEEK_COUNTS)
-      return true;
-  return false;
+  return peek_keys();
 }
 
 static void sleep_task(uint32_t now) {
@@ -415,6 +433,8 @@ static void sleep_task(uint32_t now) {
     if (now - sleep_since < SLEEP_AFTER_MS)
       return;
     board_sleeping = true;
+    memset(peek_up, 0, sizeof(peek_up));
+    peek_keys(); // (from the last readings)
     readers_sleep();
     sleep_since = now;
   } else if (now - sleep_since >= INSTANT_PEEK_MS) {

@@ -7,7 +7,7 @@ Build (needs TinyUSB and Artery's library in the `--deps` folder, no PlatformIO)
     make -C instant/reader                                # only if the readers' program changed
     python3 tools/gen_instant_map.py [keys.csv]           # only if the board changed
     python3 build.py -k soul-instant --deps <folder>
-    sh fw/keyboards/soul-instant/tests/run.sh             # about 15 minutes, --quick for instant_emu.py: 4
+    sh fw/keyboards/soul-instant/tests/run.sh             # about 15 minutes (instant_emu.py alone with --quick: about 10)
     python3 instant/tests/whole_board.py                  # everything together, the readers' real program too: about 20 minutes, --quick: 10
 
 `build/soul-instant/soul-instant.bin` goes to 0x08000000 through the chip's own USB loader (2E3C:DF11). It carries the
@@ -30,7 +30,10 @@ readers' program. Soul HE carries it (`python3 tools/bundle_instant.py`) and wri
   6 ms after 0.1, 1 and 10 s. All three restart, and held keys of the other two stay down. The wire is never driven low.
 - **PC asleep:** the USB clock keeps running (no stop-clock here), so a wake-up or a bus reset always gets through.
 - **Which way a key reads** is found per key, from its first press, and kept in flash (page 0x08033800, before the settings).
-- **Asleep** the sensors are looked at every 120 ms: a key held that long wakes the PC, a quick tap may not.
+  A key that was down at plug-in and is let go looks the same at first; it is told apart by the reading going back towards
+  the sensor's middle and towards the other keys (`ic_judge` in `fw/include/instant_core.h`). It then rests where it is.
+- **Asleep** the sensors are looked at every 120 ms: a key that goes down and stays down that long wakes the PC, a quick
+  tap may not. A key that was down already when the PC went to sleep does not.
 - **How long a key takes** (emulator, 216 MHz x 1.25 cycles an instruction, 1.8 in brackets; the chip itself has never
   been timed): newest frame in memory to report ready 17 us on average and 21 at worst (23 and 27), the same with three
   other keys held. Before that 17 us from the sensor to memory, after it 0 to 125 us until the PC's next poll.

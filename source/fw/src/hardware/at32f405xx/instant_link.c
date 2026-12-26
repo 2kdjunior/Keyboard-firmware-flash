@@ -324,8 +324,7 @@ void instant_link_calibrate(void) {
   matrix_recalibrate(false);
 }
 
-static void link_silent(uint32_t r) {
-  ic_silence(&instant_core, r);
+static void link_let_go(uint32_t r) {
   if (!link_columns_on || !(link_known >> r & 1u))
     return;
   for (uint32_t i = 0; i < IC_INPUTS; i++) {
@@ -336,6 +335,16 @@ static void link_silent(uint32_t r) {
     instant_core.key[k].value = key_matrix[k].adc_rest_value;
     matrix_release_key((uint8_t)k);
   }
+}
+
+static void link_silent(uint32_t r) {
+  ic_silence(&instant_core, r);
+  link_let_go(r);
+}
+
+void instant_link_all_up(void) {
+  for (uint32_t r = 0; r < IC_READERS; r++)
+    link_let_go(r);
 }
 
 void instant_link_drop_silent(void) {
@@ -397,9 +406,14 @@ __attribute__((always_inline)) static inline void link_look(uint32_t r,
   if (late)
     // (Not the reader's silence but this program's)
     s->seen = now;
+  // (Asked before the DMA's place is read: the interrupt that ends it starts
+  // the ring afresh)
+  if (s->arming)
+    return;
+  __DMB();
   const uint32_t to =
       (RING_FRAMES - (link_hw[r].dma->dtcnt + 15u) / 16u) % RING_FRAMES;
-  if (to != s->at && !s->arming)
+  if (to != s->at)
     link_take(r, to, late, now);
 }
 
@@ -557,8 +571,18 @@ static void link_column(uint32_t now) {
       continue;
     const key_state_t *const km = &key_matrix[k];
     q->wake = km->adc_filtered + IC_WAKE_COUNTS;
-    if (__builtin_expect(ic_wrong_way(y, km->adc_rest_value, turns), 0))
-      link_turn(k);
+    const uint32_t rest = km->adc_rest_value;
+    const ic_verdict_t is =
+        __builtin_expect(ic_wrong_way(y, rest, turns), 0)
+            ? ic_judge(&instant_core, k, rest)
+            : ic_judge_up(&instant_core, y, k, rest, turns);
+    if (__builtin_expect(is != IC_WAIT, 0)) {
+      y->wrong = y->back = 0;
+      if (is != IC_REST)
+        link_turn(k);
+      if (is != IC_TURN)
+        matrix_rest_here((uint8_t)k, y->value);
+    }
   }
   col_cycles[c] = now;
   col_seq[c]++;

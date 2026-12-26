@@ -852,6 +852,54 @@ odd.press(key("A"), 1000, us=2000)
 odd.run(None, 6)
 ok(odd.reports()[-1][1] == {4}, "... and the 67 others, taken for the same, put right at their own first press")
 
+# --- 7b. Keys that are down while the rests are measured ---------------------------
+# (A finger on a key at plug-in, or a keyboard lying on its keys. Let go, such a
+# key reads far under its "rest", just as a sensor that falls does when pressed)
+FN = 63
+
+
+def flips(b):
+    return [u32(bytes(b.uc.mem_read(core + RD * r + 20, 4)), 0) for r in range(3)]
+
+
+def held_start(held, counts, falls=(), seed=7, rest=None):
+    """Starts with these keys down, lets them go -> (board, what was reported)"""
+    b = Board(falls=falls, seed=seed)
+    for k in held:
+        b.level[k] = counts
+        b.rest[k] = rest or b.rest[k]
+    b.ready()
+    for i, k in enumerate(held):
+        b.press(k, 0, us=1500, wait=100 * i)
+    b.run(None, 9 + 0.12 * len(held))
+    return b, b.reports()
+
+
+def types(b, names):
+    """Each of these keys, pressed and let go, gives its own code and nothing else"""
+    b.got.clear()
+    for n in names:
+        b.press(key(n), 1000, us=2000)
+        b.run(None, 6)
+        b.press(key(n), 0, us=1000)
+        b.run(None, 4)
+    return [x[1] for x in b.reports()] == [x for n in names for x in ({HID_OF[n]}, set())]
+
+
+up = lambda r: not r or r[-1][1] == set()  # noqa: E731
+b, r = held_start([key("D")], 235, rest=2025)
+ok(up(r) and types(b, "DS") and flips(b) == [0, 0, 0], "D lightly held at plug-in, let go: up, and no key is taken for one that falls")
+b, r = held_start([key(c) for c in "QWERASDFG"], 900)
+ok(up(r) and types(b, "AS") and flips(b) == [0, 0, 0], "nine keys held at plug-in and let go: none stuck")
+b, r = held_start(range(68), 1000)
+ok(up(r) and types(b, "AP") and flips(b) == [0, 0, 0], "plugged in lying on its keys, then picked up: none stuck, keys work")
+b, r = held_start([key("D")], 240, falls="all", rest=2048)
+ok(up(r) and types(b, "DS"), f"the same with sensors that fall, first start ever, D lightly held: a press of {(r[-1][0] - r[0][0]) / MHZ / 1000 if r else 0:.1f} ms, then right")
+b, r = held_start(range(68), 1000, falls="all")
+# (All of them seem pressed for a moment here, Fn too: a switch under Fn may
+# change. One start in a keyboard's life, and only with sensors that fall)
+ok(up(r) and types(b, "P5"), "... and lying on all its keys: none stuck, keys work")
+
 # --- 8. Readers missing or old, Esc at plug-in, damaged images --------------------
 b = Board(missing={1}, wrong_build={2})
 b.boot()
@@ -992,6 +1040,44 @@ b.got.clear()
 b.press(key("D"), 1000, us=1500)
 b.run(None, 3)
 ok(b.reports() and b.reports()[-1][1] == {7}, "... and keys are reported")
+
+# --- 9b. Keys that are down when the PC goes to sleep -------------------------------
+def fall_asleep(b):
+    s_ = SYMS["staged_buffer"]
+    b.uc.mem_write(s_, bytes([1, 6, 0, 0, 0, 3, 1, 0, 0, 0, 0, 0]))  # it may wake the PC
+    b.call("dcd_event_handler", s_, 0)
+    b.run(None, 1)
+    b.usb_event(USBSUSP)
+    b.shadow[USB + 0x808] = 1
+    b.run(None, 1)
+    b.ms_len = MHZ * 20
+    b.run(None, 12)
+    b.ms_len = MHZ * 1000
+    return b.uc.mem_read(SYMS["board_sleeping"], 1)[0]
+
+
+b = Board(seed=12).ready()
+b.press(key("D"), 1000, us=1500)
+b.run(None, 4)
+ok(b.reports()[-1][1] == {7} and fall_asleep(b), "D held while the PC goes to sleep")
+b.run(None, 260)
+ok(not b.wakes, "... it does not wake it straight away")
+b.press(key("D"), 0, us=1500)
+b.run(None, 130)
+ok(not b.wakes, "... nor by being let go")
+b.press(key("D"), 1000, us=1500)
+b.run(None, 130)
+ok(b.wakes, "... but by being pressed again")
+b = Board(seed=13).ready()
+b.press(key("D"), 1000, us=1500)
+b.run(None, 4)
+fall_asleep(b)
+b.dead_after.add(WHERE[key("D")][0])
+b.got.clear()
+b.shadow[USB + 0x808] = 0
+b.usb_event(WKUINT)
+b.run(None, 40)
+ok(b.reports() and b.reports()[-1][1] == set(), "its reader does not come back after the sleep: the key is not stuck")
 
 # --- 10. A reader that falls silent for good ---------------------------------------
 b = Board(seed=9).ready()
