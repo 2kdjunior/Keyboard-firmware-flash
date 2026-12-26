@@ -403,7 +403,7 @@ async function soulOne(o, id, small) {
     }
   }
   if (!ways.length && route !== "updater" && chip.rom) { ways = [{ kind: "jump", addr: chip.rom, value: 0 }]; back = "rom"; }
-  if (!ways.length && route === "updater") {
+  if (!ways.length && (route === "updater" || o.selfErase)) {
     if (!o.selfErase) return no("Soul HE could not find how this keyboard goes back to its own updater.", { need: "selfErase",
       notes: ["Soul can still be put on, with a last resort for the way back: when you ask for the updater, Soul deletes its own first page, and the maker's bootloader finds no program and waits for one. Most bootloaders do that, but not all. If this one does not, the keyboard stays off until its case is opened."] });
     // What would go is the whole page: in front of Soul only stock's own header may be in it

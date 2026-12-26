@@ -16,6 +16,8 @@
  *      fw/src/soul_wiring.c fw/src/soul_finder.c \
  *      fw/keyboards/soul-at32/tests/sa_universal_board.c \
  *      fw/keyboards/soul-at32/tests/sa_universal_test.c -o /tmp/sa_universal
+ *
+ * Also with -DSOUL_ONLY_WIRE: the finder as the small images have it.
  */
 #include "sa_universal_board.h"
 #include "sa_fake_leds.h"
@@ -531,7 +533,9 @@ int main(void) {
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
     run(&cases[i]);
-  test_diag();
+#if !defined(SOUL_ONLY_WIRE)
+  test_diag(); // (the small images have no ops 10 and 11)
+#endif
   test_polling_info();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;

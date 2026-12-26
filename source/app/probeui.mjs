@@ -167,7 +167,7 @@ NRST (Pico GP1, optional) ───  NRST
     if (can) {
       add("probesave", "1. Save the whole chip", save, { primary: !session.copy });
       if (c.verdict === "soul") add("probeinstall", `2. Install ${c.soul === "v1" ? `Soul 68 HE ${V1_FILE.version}` : `Soul AT32 ${FIRMWARE_AT32.version}`}`, install, { primary: !!session.copy, enabled: !!session.copy });
-      else if (c.any) add("probeany", "2. Install Soul (not tried on a real one yet)", () => installAny(false), { primary: !!session.copy, enabled: !!session.copy });
+      else if (c.any) add("probeany", "2. Install Soul (not tried on a real one yet)", () => installAny(), { primary: !!session.copy, enabled: !!session.copy });
       const back = session.copy || stored(c.uid);
       add("proberestore", "Put the saved copy back", () => restore(null), { enabled: !!back });
       add("probefile", "Put a copy from a file back…", () => restore("file"));
@@ -208,13 +208,14 @@ NRST (Pico GP1, optional) ───  NRST
   }
 
   // Soul for any keyboard with this chip (app/anyfw.mjs), behind the maker's own
-  // bootloader. selfErase: the owner ticked the last resort for the way back
-  async function installAny(selfErase) {
-    let plan;
-    try { plan = await session.planAny({ selfErase }); } catch (e) {
-      if (e.need !== "selfErase") throw e;
-      lastResort(e.notes || []);
-      say("Soul found no way back to this keyboard's own updater. Read the box below first. Nothing was written.");
+  // bootloader. How Soul goes back to the maker's updater later is said first;
+  // the last resort (selfErase) only when the owner ticks it.
+  async function installAny(answer = null) {
+    const selfErase = answer?.selfErase === true;
+    const plan = await session.planAny({ selfErase });
+    if (plan.soul.back === "none" && !answer) {
+      lastResort();
+      say("Read the box below first. Nothing was written.");
       return;
     }
     if (!confirm(`Install Soul on this chip?\n\nWrites: ${plan.what}.\n\n${plan.notes.join("\n\n")}\n\nThe copy you just saved (${session.copy.name}) puts the stock firmware back with one button, from this screen.`)) return;
@@ -222,17 +223,16 @@ NRST (Pico GP1, optional) ───  NRST
     $("probelast")?.remove();
     say("Soul is on, checked byte for byte, and the chip was restarted. Unplug the keyboard and plug it back in; the key finder then learns its wiring. Keep the probe at hand: if the keyboard stays dark, put the saved copy back from here.", "ok");
   }
-  function lastResort(notes) {
+  function lastResort() {
     $("probelast")?.remove();
     const box = document.createElement("div");
     box.id = "probelast"; box.className = "pcard warn";
-    box.innerHTML = `<b>No way back to the maker's updater was found</b>${notes.map((n) => `<p class="note" style="margin:6px 0 8px">${esc(n)}</p>`).join("")}
-      <p class="note" style="margin:6px 0 8px">With this probe you can always put the saved copy back.</p>
-      <label class="note"><input type="checkbox" id="probeselftick"> I understand. Use the last resort.</label>
-      <div style="margin-top:8px"><button id="probeselfgo" disabled>Install Soul</button></div>`;
+    box.innerHTML = `<b>Soul found no way back to this keyboard's own updater</b>
+      <p class="note" style="margin:6px 0 8px">You can always put the saved copy back with this probe. Without the probe there is only a last resort.</p>
+      <label class="note"><input type="checkbox" id="probeselftick"> Add the last resort: when I ask for the updater, Soul deletes its own first page. Most updaters then wait for a file, but not all. If this one does not, the keyboard stays off until I use the probe again.</label>
+      <div style="margin-top:8px"><button id="probeselfgo" class="primary">Install Soul</button></div>`;
     $("probeacts").after(box);
-    $("probeselftick").addEventListener("change", (e) => { $("probeselfgo").disabled = !e.target.checked; });
-    $("probeselfgo").addEventListener("click", guarded(async () => { if ($("probeselftick").checked) await installAny(true); }));
+    $("probeselfgo").addEventListener("click", guarded(() => installAny({ selfErase: $("probeselftick").checked })));
   }
 
   async function restore(from) {

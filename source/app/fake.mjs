@@ -256,6 +256,7 @@ export function fakeKeyboard(opts = {}) {
     const id = out[0];
     r[0] = id;
     const refuse = () => { r[0] = 0xff; return r; };
+    if (opts.fw === "small" && ([0xcf, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xb1, 0xb9].includes(id) || (id >= 136 && id <= 141))) return refuse();
     switch (id) {
       case CMD.FIRMWARE_VERSION: r[1] = 0x01; r[2] = 0x02; break;
       case CMD.GET_PROFILE: r[1] = st.profile; break;
@@ -306,6 +307,8 @@ export function fakeKeyboard(opts = {}) {
         const s = Math.floor(recSeconds());
         r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? 7 : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }
+        // ?pretend=small: a small Soul image (small.mjs), which refuses what it leaves out
+        if (opts.fw === "small") { r[21] = 0; r[28] = 0; r[58] = 0x53; r[59] = 0x4c; r[60] = 63; }
         break;
       }
       case 0xce: { // board block

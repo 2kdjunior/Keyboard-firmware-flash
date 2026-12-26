@@ -12,7 +12,7 @@ unless noted.
 
 | ID | Name | In | Out |
 |---|---|---|---|
-| C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16) |
+| C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16). 3.0, small images: [58] 0x53 "S" [59] 0x4C "L" [60] what this build leaves out, a bit each: 1 gamepad, 2 Dynamic Keystroke, macros and Tap Dance, 4 Lowest point mode, 8 neighbour shadow, 16 Quick Stop, Multi-tap, the misclick key and D3, 32 the first key finder (D9 to DD, DE ops 10 and 11). Their commands are refused. Without the two letters [60] means nothing (the reply buffer is not cleared) |
 | C1 | Get keys | profile, offset | up to 10 x key (6 bytes) |
 | C2 | Set keys | profile, offset, len <= 10, keys | - (refused if top + bottom dead zone > 200; intent speed and point clamped, see Value checks) |
 | C3 | Key Print | 0 stop / 1 start new | recording |

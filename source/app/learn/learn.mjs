@@ -748,6 +748,7 @@ function fitted(t, bytes, grow = false) {
   if (b.length > t.image.size) {
     const L = t.image.longer;
     if (!grow || !L?.ok) throw new LearnError(`This file is ${kb(b.length)}, and the recording only shows how ${kb(t.image.size)} go over.${L?.why ? ` ${L.why}.` : ""}`, "size");
+    if (whyNotLonger(t)) throw new LearnError(`${whyNotLonger(t)}.`, "size");   // (whatever a shared file claims)
     const n = longerSize(t, b.length);
     if (n > L.most) throw new LearnError(`This file is ${kb(b.length)}, and the recording only shows how up to ${kb(L.most)} go over.`, "size");
     if (n === b.length) return b;
