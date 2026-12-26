@@ -17,6 +17,12 @@
       "main.js",
       "preload.js",
       "catcher.js",
+      "record.js",
+      "recorder.js",
+      "recpreload.js",
+      "usbrec.js",
+      "pcapfilter.js",
+      "logbook.js",
       "watcher.js",
       "tray.js",
       "wincheck.js",
@@ -24,6 +30,9 @@
       "pcscan.js",
       "web/**/*",
       "package.json"
+    ],
+    "electronLanguages": [
+      "en-US"
     ],
     "win": {
       "target": "portable",

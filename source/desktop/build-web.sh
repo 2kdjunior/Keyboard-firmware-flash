@@ -8,7 +8,8 @@ rm -rf web && mkdir -p web/firmware
 cp ../app/index.html ../app/icon.svg ../app/icon.png ../app/board.js ../app/*.mjs web/
 # and every module folder with its own folders (app/probe/: debug probe route,
 # app/stockcfg/: stock settings, and any new one)
-(cd ../app && find . -mindepth 2 -name "*.mjs" ! -path "./tests/*") | while read -r f; do
+# (with the style sheets and pictures of app/ui/, app/addkb/, ...)
+(cd ../app && find . -mindepth 2 \( -name "*.mjs" -o -name "*.css" -o -name "*.svg" -o -name "*.png" -o -name "*.webp" \) ! -path "./tests/*" ! -path "./firmware/*") | while read -r f; do
   mkdir -p "web/$(dirname "$f")" && cp "../app/$f" "web/$f"
 done
 # Geist fonts (SIL Open Font License) so the pages look the same offline
@@ -30,5 +31,8 @@ if ls ../app/firmware/nations/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/
 for d in ch32v hpm m480; do
   if ls ../app/firmware/$d/*.bin >/dev/null 2>&1; then mkdir -p web/firmware/$d && cp ../app/firmware/$d/*.bin web/firmware/$d/; fi
 done
+for f in ../app/*.css; do if [ -f "$f" ]; then cp "$f" web/; fi; done
+# 3.0: Soul for any keyboard (app/anyfw.mjs), one image per chip and its list
+if [ -d ../app/firmware/any ]; then cp -r ../app/firmware/any web/firmware/any; fi
 # Nothing the pages load may be missing (2.24.0 and 2.25.0 never started)
-node tests/web_files_check.mjs
+node tests/web_files_check.mjs web ../app
