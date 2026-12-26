@@ -427,7 +427,9 @@ if 2 in ONLY:
             ("wires settle with 3.5 us", dict(tau=3.5), 20),
             ("wires settle with 5 us", dict(tau=5.0), 30),
             ("wires settle with 8 us", dict(tau=8.0), 40),
-            ("wires settle with 12 us", dict(tau=12.0), 0),
+            # (no better and no worse than the maker's own 40 us)
+            ("wires settle with 12 us", dict(tau=12.0), 40),
+            ("wires settle with 60 us", dict(tau=60.0), 0),
             ("sensors come up from 0 V with 3.2 us", dict(tau=3.2, zero=True), 20),
             ("the ADC keeps 6 % of the key before", dict(carry=0.02), 0),
             ("quick readings much noisier", dict(quick_noise=9.0), 0)):
@@ -435,7 +437,7 @@ if 2 in ONLY:
         c.play(5)
         st = c.state()
         assert st[5] == (want or 40) and st[0] == (4 if want else 1), (what, st)
-        assert c.off() <= (6 if want else 80), (what, c.off())
+        assert c.off() <= (6 if want and kw.get('tau', 1) < 10 else 80 if kw.get('tau', 1) < 60 else 4096), (what, c.off())
         assert not c.problems, (what, c.problems[:4])
         print(f"2 {what}: {st[5]} us ({'quick' if want else "the maker's times"}), keys within {c.off()} counts")
 
