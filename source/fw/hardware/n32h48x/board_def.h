@@ -33,3 +33,6 @@
 // FLASH_SIZE ("physical", N32H_WL_PHYS_BASE). The linker script reserves it.
 #define N32H_WL_LOGICAL_SIZE (FLASH_SIZE - WL_BASE_ADDRESS)
 #define N32H_WL_PHYS_BASE (FLASH_SIZE - 2u * N32H_WL_LOGICAL_SIZE)
+
+// What the universal builds' scan gives the matrix
+#include "hardware/sa_chain_def.h"

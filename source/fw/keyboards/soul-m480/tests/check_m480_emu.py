@@ -170,7 +170,7 @@ class Chip:
         self.calls = {}
         uc.mmio_map(0x40000000, 0x100000, self._rd, None, self._wr, None)
         uc.mmio_map(0xE0000000, 0x100000, self._ppb_rd, None, self._ppb_wr, None)
-        if "timer_read" in self.syms and "counter" in self.syms:
+        if "timer_read" in self.syms:
             self.calls[self.syms["timer_read"] & ~1] = self._tick
         uc.hook_add(UC_HOOK_CODE, self._on_code)
 
@@ -183,6 +183,9 @@ class Chip:
         self.uc.mem_write(a, struct.pack("<I", v & 0xFFFFFFFF))
 
     def _tick(self):
+        if "counter" not in self.syms:      # (milliseconds from the cycle counter)
+            self.cyc = (self.cyc + 192_000) & 0xFFFFFFFF
+            return
         a = self.syms["counter"]
         self.w32(a, self.r32(a) + 1)
 

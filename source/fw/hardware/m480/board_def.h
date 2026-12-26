@@ -33,3 +33,6 @@
 #define M480_LDROM_BASE 0x00100000u
 #define M480_LDROM_SIZE 0x1000u
 #define M480_CONFIG_BASE 0x00300000u
+
+// What the universal builds' scan gives the matrix
+#include "hardware/sa_chain_def.h"

@@ -89,6 +89,16 @@ static uint8_t m480_pin(uint8_t pin) {
   return pin < sizeof(m480_map) ? m480_map[pin] : M480_NONE;
 }
 
+#if SA_HW_TIMED
+// Pin mode and level changes so far (soul_at32_hw.h)
+static uint32_t sa_pin_epoch;
+uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
+uint32_t sa_hw_cycles(void) { return DWT->CYCCNT; }
+#define PIN_TOUCHED() (sa_pin_epoch++)
+#else
+#define PIN_TOUCHED() ((void)0)
+#endif
+
 static GPIO_T *m480_port(uint8_t p) {
   return (GPIO_T *)(GPIOA_BASE + 0x40u * (p / 16));
 }
@@ -109,6 +119,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   const uint8_t p = m480_pin(pin);
   if (p == M480_NONE)
     return;
+  PIN_TOUCHED();
   GPIO_T *const g = m480_port(p);
   const uint32_t n = p % 16;
   // Level first, so an output never starts at the wrong level
@@ -147,8 +158,10 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
 
 void sa_hw_pin_write(uint8_t pin, bool level) {
   const uint8_t p = m480_pin(pin);
-  if (p != M480_NONE)
-    *m480_pdio(p) = level;
+  if (p == M480_NONE)
+    return;
+  PIN_TOUCHED();
+  *m480_pdio(p) = level;
 }
 
 bool sa_hw_pin_read(uint8_t pin) {
@@ -243,6 +256,118 @@ uint16_t sa_hw_adc(uint8_t channel) {
   while (!(v & EADC_DAT_VALID_Msk) && --guard);
   return (uint16_t)(v & 0xFFFu);
 }
+
+#if defined(SA_CHAIN)
+//--------------------------------------------------------------------+
+// The chain (soul_chain_port.h, src/soul_at32.c "The chain")
+//
+// SysTick starts EADC0's sample modules 0, 1, 2 .. together once the selects
+// have settled: they convert one after the other, each into a register of its
+// own, and the interrupt of the last one puts the next address out. The EADC
+// runs at 24 MHz here (at most 72), 1.2 us a key; the chain's first readings
+// are compared with the single ones at 12 MHz.
+//--------------------------------------------------------------------+
+
+// The outputs of a port are one register (written in the interrupt, or with
+// it held; a single pin elsewhere goes through its own PDIO word)
+#define SA_PORT_OP(h, o) (*(o)->reg = (*(o)->reg & ~(o)->clr) | (o)->set)
+#define SA_PORT_MAPPED 1
+#define SA_PORT_SYSTICK 1
+#include "soul_chain_port.h"
+
+static uint8_t mc_n;
+static uint16_t mc_val[16];
+
+static uint32_t sa_port_pin(uint8_t pin) {
+  const uint8_t p = m480_pin(pin);
+  return p == M480_NONE ? 0xFFFFu : p / 16u * 32u + p % 16u;
+}
+static volatile uint32_t *sa_port_reg(uint32_t port, bool weak) {
+  GPIO_T *const g = (GPIO_T *)(GPIOA_BASE + 0x40u * port);
+  return weak ? &g->PUSEL : &g->DOUT;
+}
+
+static uint32_t sa_port_now(void) { return DWT->CYCCNT; }
+
+static void sa_port_irq_hold(void) {
+  sa_tick_go(false);
+  NVIC_DisableIRQ(EADC00_IRQn);
+  __DSB();
+  __ISB();
+}
+static void sa_port_irq_go(void) {
+  NVIC_EnableIRQ(EADC00_IRQn);
+  sa_tick_go(true);
+}
+
+static void sa_port_convert(void) { EADC->SWTRG = (1u << mc_n) - 1u; }
+
+static bool sa_port_in(void) {
+  if (sa_tick_due()) {
+    sa_tick_armed = false;
+    sa_port_convert();
+  }
+  if (!(EADC->STATUS2 & EADC_STATUS2_ADIF0_Msk))
+    return false;
+  EADC->STATUS2 = EADC_STATUS2_ADIF0_Msk;
+  // Before the modules are used again
+  for (uint32_t i = 0; i < mc_n; i++)
+    mc_val[i] = (uint16_t)(EADC->DAT[i] & 0xFFFu);
+  return true;
+}
+
+static void sa_port_take(uint16_t *to, uint32_t n, bool sent) {
+  (void)sent;
+  for (uint32_t i = 0; i < n; i++)
+    to[i] = mc_val[i];
+}
+
+static void sa_port_send(const sa_visit_t *v, uint16_t *to, uint32_t settle,
+                         uint32_t at) {
+  (void)to;
+  const uint32_t n = v->n;
+  mc_n = (uint8_t)n;
+  for (uint32_t i = 0; i < n; i++)
+    EADC->SCTL[i] = (sa_visit_ch(v, i) << EADC_SCTL_CHSEL_Pos) |
+                    (16u << EADC_SCTL_EXTSMPT_Pos);
+  EADC->INTSRC[0] = 1u << (n - 1u); // the last module's end
+  sa_tick_arm(settle, at);
+}
+
+static void m480_adc_clock(uint32_t div) {
+  const bool was = m480_reg_unlock();
+  CLK->CLKDIV0 = (CLK->CLKDIV0 & ~CLK_CLKDIV0_EADCDIV_Msk) |
+                 ((div - 1u) << CLK_CLKDIV0_EADCDIV_Pos);
+  m480_reg_relock(was);
+}
+
+static void sa_port_off(void) {
+  sa_tick_off();
+  EADC->INTSRC[0] = 0;
+  EADC->CTL &= ~EADC_CTL_ADCIEN0_Msk;
+  // (The next sa_hw_adc sets the clock and the module again)
+  m480_adc_ready = false;
+}
+
+static bool sa_port_setup(sa_chain_t *h) {
+  if (!sa_port_map(h))
+    return false;
+  if (!m480_adc_ready)
+    m480_adc_init();
+  EADC->CTL = 0;
+  m480_adc_clock(4); // 96 / 4 = 24 MHz
+  EADC->CTL = EADC_CTL_ADCEN_Msk | EADC_CTL_ADCIEN0_Msk;
+  sa_hw_delay_us(20);
+  EADC->STATUS2 = EADC_STATUS2_ADIF0_Msk;
+  // Before USB, whose interrupt runs for longer
+  NVIC_SetPriority(SysTick_IRQn, 0);
+  NVIC_SetPriority(EADC00_IRQn, 0);
+  NVIC_SetPriority(USBD20_IRQn, 8);
+  return true;
+}
+
+void EADC00_IRQHandler(void) { sa_chain_isr(); }
+#endif
 
 // The wiring block page and the SOULWIRE page: 4 KB each (one M480 page
 // each, so erasing one never takes the other), below the settings

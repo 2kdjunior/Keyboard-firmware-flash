@@ -19,6 +19,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "config.h" // SA_CHAIN
 #include "hpm_bootheader.h"
 #include "hpm_common.h"
 #include "hpm_soc.h"
@@ -127,6 +128,10 @@ __attribute__((naked, section(".start"), used)) void _start(void) {
 
 // External interrupt dispatch (board.c): the IRQ number from the PLIC
 void hpm_irq(uint32_t irq);
+#if defined(SA_CHAIN)
+// The machine timer (soul_hpm_hw.c: a select has settled)
+void hpm_timer_irq(void);
+#endif
 
 // Last fault, for a debugger (cause, address, value)
 volatile uint32_t hpm_fault[3];
@@ -143,6 +148,10 @@ void hpm_trap(void) {
         hpm_irq(irq);
       __plic_complete_irq(HPM_PLIC_BASE, HPM_PLIC_TARGET_M_MODE, irq);
     }
+#if defined(SA_CHAIN)
+    else if ((cause & 0x7FFFFFFFu) == 7u)
+      hpm_timer_irq();
+#endif
     return;
   }
   // An exception is a bug: note it and start again (a keyboard that

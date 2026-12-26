@@ -45,6 +45,8 @@
 #include "hpm_clock_drv.h"
 #include "hpm_csr_drv.h"
 #include "hpm_interrupt.h"
+#include "hpm_mchtmr_drv.h"
+#include "hpm_misc.h"
 #include "hpm_soc.h"
 
 #define HPM_NONE 0xFF
@@ -101,6 +103,16 @@ uint8_t hpm_pin_pad(uint8_t pin) {
   return pin < sizeof(hpm_pad) ? hpm_pad[pin] : HPM_NONE;
 }
 
+#if SA_HW_TIMED
+// Pin mode and level changes so far (soul_at32_hw.h)
+static uint32_t sa_pin_epoch;
+uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
+uint32_t sa_hw_cycles(void) { return read_csr(CSR_MCYCLE); }
+#define PIN_TOUCHED() (sa_pin_epoch++)
+#else
+#define PIN_TOUCHED() ((void)0)
+#endif
+
 //--------------------------------------------------------------------+
 // Pins
 //--------------------------------------------------------------------+
@@ -118,6 +130,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   const uint8_t pad = hpm_pin_pad(pin);
   if (pad == HPM_NONE)
     return;
+  PIN_TOUCHED();
   const uint32_t port = HPM_PORT(pad), bit = HPM_BIT(pad);
   // Level first, so an output never starts at the wrong level
   if (mode == SA_MODE_HIGH)
@@ -147,6 +160,7 @@ void sa_hw_pin_write(uint8_t pin, bool level) {
   const uint8_t pad = hpm_pin_pad(pin);
   if (pad == HPM_NONE)
     return;
+  PIN_TOUCHED();
   if (level)
     HPM_GPIO0->DO[HPM_PORT(pad)].SET = HPM_BIT(pad);
   else
@@ -229,7 +243,7 @@ void sa_hw_delay_us(uint32_t us) {
 
 static bool sa_adc_ready;
 
-static void sa_adc_init(void) {
+static void sa_adc_init(uint8_t mode) {
   // ADC0 clocked from AHB (160 MHz) / 4 = 40 MHz (the ADC16 takes <= 50)
   clock_set_adc_source(clock_adc0, clk_adc_src_ahb0);
   clock_add_to_group(clock_adc0, 0);
@@ -238,7 +252,7 @@ static void sa_adc_init(void) {
   // Full 16-bit conversions, scaled to 12 bits below: the result's
   // alignment at lower resolutions is not documented in hpm_sdk
   cfg.res = adc16_res_16_bits;
-  cfg.conv_mode = adc16_conv_mode_oneshot;
+  cfg.conv_mode = mode;
   cfg.adc_clk_div = adc16_clock_divider_4;
   cfg.sel_sync_ahb = true;
   // A one-shot read waits on the bus for its own conversion
@@ -258,11 +272,168 @@ uint16_t sa_hw_adc(uint8_t channel) {
   if (channel >= 16)
     return 0;
   if (!sa_adc_ready)
-    sa_adc_init();
+    sa_adc_init(adc16_conv_mode_oneshot);
   uint16_t v = 0;
   adc16_get_oneshot_result(HPM_ADC0, channel, &v);
   return (uint16_t)(v >> 4);
 }
+
+#if defined(SA_CHAIN)
+//--------------------------------------------------------------------+
+// The chain (soul_chain_port.h, src/soul_at32.c "The chain")
+//
+// The machine timer's compare interrupt starts a sequence on ADC0 once the
+// selects have settled; the ADC puts the readings in memory itself and its
+// "sequence complete" interrupt puts the next address out.
+//--------------------------------------------------------------------+
+
+// A write of a select: this chip has a set and a clear register for each
+// port (sa_port_map has put the masks in)
+#define SA_PORT_OP(h, o)                                                       \
+  ((o)->reg[1] = (o)->set, (o)->reg[2] = (o)->clr) // DO[port].SET / .CLEAR
+_Static_assert(offsetof(GPIO_Type, DO[0].SET) ==
+                       offsetof(GPIO_Type, DO[0].VALUE) + 4 &&
+                   offsetof(GPIO_Type, DO[0].CLEAR) ==
+                       offsetof(GPIO_Type, DO[0].VALUE) + 8,
+               "GPIO output registers");
+#define SA_PORT_MAPPED 1
+#include "soul_chain_port.h"
+
+#define HPM_MCHTMR_PER_US (HPM_MCHTMR_HZ / 1000000u)
+// Two sequences' words (adc16_seq_dma_data_t): the one being filled and the
+// one before
+static volatile uint32_t hp_buf[2][16];
+static uint8_t hp_fill, hp_len[2];
+static volatile bool hp_armed;
+
+static uint32_t sa_port_pin(uint8_t pin) {
+  const uint8_t pad = hpm_pin_pad(pin);
+  return pad == HPM_NONE ? 0xFFFFu : pad; // (32 pads a port)
+}
+static volatile uint32_t *sa_port_reg(uint32_t port, bool weak) {
+  // Row power switches need a register for every pin here: left to the plain
+  // scan
+  return weak ? NULL : &HPM_GPIO0->DO[port].VALUE;
+}
+
+static uint32_t sa_port_now(void) { return hpm_cycles(); }
+
+static void hp_timer_off(void) {
+  // (High word first: it never matches on the way)
+  volatile uint32_t *const cmp = (volatile uint32_t *)&HPM_MCHTMR->MTIMECMP;
+  cmp[1] = 0xFFFFFFFFu;
+  hp_armed = false;
+}
+
+static void hp_convert(void) {
+  hp_timer_off();
+  HPM_ADC0->SEQ_CFG0 |= ADC16_SEQ_CFG0_SW_TRIG_MASK;
+}
+
+// The settle is over (from the trap handler, startup.c)
+void hpm_timer_irq(void) {
+  if (hp_armed)
+    hp_convert();
+  else
+    hp_timer_off();
+}
+
+void hpm_adc_irq(void) { sa_chain_isr(); }
+
+static void sa_port_irq_hold(void) {
+  clear_csr(CSR_MIE, CSR_MIE_MTIE_MASK);
+  intc_m_disable_irq(IRQn_ADC0);
+  fencerw();
+}
+static void sa_port_irq_go(void) {
+  intc_m_enable_irq(IRQn_ADC0);
+  set_csr(CSR_MIE, CSR_MIE_MTIE_MASK);
+}
+
+static bool sa_port_in(void) {
+  // (Held: nobody else starts it)
+  if (hp_armed && !(read_csr(CSR_MIE) & CSR_MIE_MTIE_MASK) &&
+      mchtmr_get_count(HPM_MCHTMR) >= HPM_MCHTMR->MTIMECMP)
+    hp_convert();
+  const uint32_t f = HPM_ADC0->INT_STS & ADC16_INT_STS_SEQ_CMPT_MASK;
+  if (f)
+    HPM_ADC0->INT_STS = f;
+  return f != 0;
+}
+
+// The last word of a sequence may still be on its way to memory: bit 31
+static void hp_landed(uint32_t which) {
+  const volatile uint32_t *const last = &hp_buf[which][hp_len[which] - 1u];
+  for (uint32_t i = 0; i < 200u && !(*last >> 31); i++)
+    ;
+}
+
+static void sa_port_take(uint16_t *to, uint32_t n, bool sent) {
+  const uint32_t which = sent ? hp_fill ^ 1u : hp_fill;
+  if (!sent)
+    hp_landed(which);
+  const volatile uint32_t *const from = hp_buf[which];
+  for (uint32_t i = 0; i < n; i++)
+    to[i] = (uint16_t)((from[i] & 0xFFFFu) >> 4);
+}
+
+static void sa_port_send(const sa_visit_t *v, uint16_t *to, uint32_t settle,
+                         uint32_t at) {
+  (void)to;
+  const uint32_t n = v->n;
+  if (hp_len[hp_fill])
+    hp_landed(hp_fill);
+  hp_fill ^= 1u;
+  hp_len[hp_fill] = (uint8_t)n;
+  volatile uint32_t *const buf = hp_buf[hp_fill];
+  // As adc16_init_seq_dma: halted, its marks cleared, on again
+  HPM_ADC0->SEQ_DMA_CFG =
+      ADC16_SEQ_DMA_CFG_DMA_RST_MASK | ADC16_SEQ_DMA_CFG_BUF_LEN_SET(n - 1u);
+  for (uint32_t i = 0; i < n; i++) {
+    buf[i] = 0;
+    HPM_ADC0->SEQ_QUE[i] = ADC16_SEQ_QUE_CHAN_NUM_4_0_SET(sa_visit_ch(v, i));
+  }
+  fencerw();
+  HPM_ADC0->SEQ_DMA_ADDR = core_local_mem_to_sys_address(0, (uint32_t)buf);
+  HPM_ADC0->SEQ_DMA_CFG = ADC16_SEQ_DMA_CFG_BUF_LEN_SET(n - 1u);
+  HPM_ADC0->SEQ_CFG0 = ADC16_SEQ_CFG0_SEQ_LEN_SET(n - 1u) |
+                       ADC16_SEQ_CFG0_CONT_EN_MASK |
+                       ADC16_SEQ_CFG0_SW_TRIG_EN_MASK;
+  const uint32_t gone = hpm_cycles() - at;
+  const uint32_t wait = gone < settle ? settle - gone : 0;
+  volatile uint32_t *const cmp = (volatile uint32_t *)&HPM_MCHTMR->MTIMECMP;
+  const uint64_t when = mchtmr_get_count(HPM_MCHTMR) + 1u +
+                        (wait * HPM_MCHTMR_PER_US + SA_HW_CYCLES_PER_US - 1u) /
+                            SA_HW_CYCLES_PER_US;
+  hp_armed = true;
+  cmp[1] = 0xFFFFFFFFu;
+  cmp[0] = (uint32_t)when;
+  cmp[1] = (uint32_t)(when >> 32);
+}
+
+static void sa_port_off(void) {
+  hp_timer_off();
+  HPM_ADC0->INT_EN = 0;
+  HPM_ADC0->SEQ_CFG0 = 0;
+  HPM_ADC0->SEQ_DMA_CFG |= ADC16_SEQ_DMA_CFG_DMA_RST_MASK;
+  // (The next sa_hw_adc sets it up for single readings again)
+  sa_adc_ready = false;
+}
+
+static bool sa_port_setup(sa_chain_t *h) {
+  hp_timer_off();
+  hp_len[0] = hp_len[1] = 0;
+  if (!sa_port_map(h))
+    return false;
+  sa_adc_init(adc16_conv_mode_sequence);
+  sa_adc_ready = false;
+  HPM_ADC0->INT_STS = 0xFFFFFFFFu;
+  HPM_ADC0->INT_EN = ADC16_INT_EN_SEQ_CMPT_MASK;
+  // Before USB, whose interrupt runs for longer
+  intc_set_irq_priority(IRQn_ADC0, 2);
+  return true;
+}
+#endif
 
 //--------------------------------------------------------------------+
 // Soul's pages

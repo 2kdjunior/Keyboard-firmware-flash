@@ -47,6 +47,7 @@ void DebugMon_Handler(void) WEAK;
 void PendSV_Handler(void) WEAK;
 void SysTick_Handler(void) WEAK;
 void USBD20_IRQHandler(void) WEAK;
+void EADC00_IRQHandler(void) WEAK; // (builds with SA_CHAIN)
 
 #define M480_NUM_DEVICE_VECTORS 109
 
@@ -115,7 +116,7 @@ __attribute__((section(".isr_vector"), used)) void (*const g_pfnVectors[16 + M48
     // IRQ 40
     Default_Handler,
     Default_Handler,
-    Default_Handler,
+    EADC00_IRQHandler,
     Default_Handler,
     Default_Handler,
     Default_Handler,

@@ -58,3 +58,8 @@
 
 // Failed starts in a row before the maker's updater (src/soul_rescue.c)
 #define SOUL_RESCUE_MAX_FAILED 3
+
+// 3.0: the scan runs by itself (SysTick, four ADCs at the same time;
+// soul_n32h_hw.c)
+#define SA_CHAIN 1
+#include "soul_chain_config.h"

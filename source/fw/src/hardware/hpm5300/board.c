@@ -97,10 +97,17 @@ static void board_usb_init(void) {
   usb_phy_using_internal_vbus(HPM_USB0);
 }
 
+#if defined(SA_CHAIN)
+void hpm_adc_irq(void);
+#endif
 // External interrupts, from the trap handler (startup.c)
 void hpm_irq(uint32_t irq) {
   if (irq == IRQn_USB0)
     tud_int_handler(0);
+#if defined(SA_CHAIN)
+  else if (irq == IRQn_ADC0)
+    hpm_adc_irq(); // soul_hpm_hw.c
+#endif
 }
 
 uint8_t board_usb_rhport(void) { return 0; }
