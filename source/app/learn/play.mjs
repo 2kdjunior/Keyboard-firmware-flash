@@ -10,7 +10,7 @@
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
 import { build, dataPart, lenOf, posOf } from "./frames.mjs";
-import { evalSum, putN } from "./sums.mjs";
+import { evalSum, getN, putN } from "./sums.mjs";
 import { LearnError, chKey, hx, same, unhx } from "./trace.mjs";
 
 export class PlayError extends Error { constructor(m, more = {}) { super(m); Object.assign(this, more); } }
@@ -180,6 +180,7 @@ function resum(tp, c, b) {
       else { d = new Uint8Array(to - from - Math.min(r.w, to - at)); d.set(b.subarray(from, at)); d.set(b.subarray(Math.min(to, at + r.w), to), at - from); }
     } else d = b.subarray(from, Math.max(from, to));
     putN(b, at, r.w, r.be, evalSum(r, d));
+    if (r.or && getN(b, r.or.at, 2, r.or.be) !== evalSum({ ...r, ...r.or }, d)) throw new LearnError("A check number in the messages has one byte or two, and one recording does not settle it.", "ambiguous");
   }
   return b;
 }
