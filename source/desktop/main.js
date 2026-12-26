@@ -129,6 +129,10 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".mjs": "text/javascript; c
 // The page loads only its own files: no scripts, frames or calls to the web
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
 
+// Nothing here checks spelling, yet Chromium fetches a dictionary from Google
+// at every start as long as a language is set
+app.on("session-created", (s) => { try { s.setSpellCheckerLanguages([]); s.setSpellCheckerEnabled(false); } catch { /* the system's own checker: nothing to fetch */ } });
+
 let mainWin = null;
 function createWindow() {
   const win = mainWin = new BrowserWindow({
@@ -205,7 +209,6 @@ app.whenReady().then(() => {
     const pick = details.deviceList.find(isNamed) || details.deviceList.find(isProbeHid) || details.deviceList.find((d) => VENDORS.has(d.vendorId)) || details.deviceList.find(hasMakerPart);
     callback(pick ? pick.deviceId : "");
   });
-  ses.setSpellCheckerEnabled(false);   // no dictionary downloads
   bg.moved();
   createWindow();
   bg.update();

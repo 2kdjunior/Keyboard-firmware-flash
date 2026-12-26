@@ -118,7 +118,8 @@ const games = async (page) => { await page.click('.tabs button[data-tab="socd"]'
   await w.waitForFunction(() => window.__watch.at(-1) === false);
   await statusIs(w, /Switch by game is off.*the Windows key works again/);
   ok(!(await w.isChecked("#wgon")) && !((await opts(w)) & 0x10), "tray menu off: Switch by game off, its lock taken back");
-  ok(!(await w.$("#wgboot")), "off: the Start with Windows box goes with it");
+  ok(await w.isChecked("#wgboot"), "off: Start with Windows is still on, so its tick stays to turn it off");
+  await w.uncheck("#wgboot"); await w.waitForFunction(() => window.__boot.at(-1) === false);
   await w.evaluate(() => window.__tray(true));
   await w.waitForFunction(() => window.__watch.at(-1) === true);
   ok(await w.isChecked("#wgon"), "tray menu on: Switch by game on again");

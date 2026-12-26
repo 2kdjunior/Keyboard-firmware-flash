@@ -1346,7 +1346,7 @@ $("freset").addEventListener("click", async () => {
 
 // Your keyboard: find it, say what it can take, install firmware
 const desktop = window.soulDesktop || null;      // set by the Windows program
-let kbDevice = null, busy = false;
+let kbDevice = null, busy = false, attaching = null;
 const hex4 = (v) => v.toString(16).toUpperCase().padStart(4, "0");
 const hasPage = (d, page) => d.collections.some((c) => c.usagePage === page);
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -2414,7 +2414,7 @@ const kept = createAutoBackup(ctx208, { busy: () => busy || liveOn || keyTestOn 
 let share = null;
 share = createShare(ctx208, { kept, boards: async () => ({ ...(await import("./ui/boards.mjs")).UI_BOARDS, own: BASE_BOARD }) });
 $("backgo").addEventListener("click", () => { $("backbar").classList.add("hidden"); share.putBack($("backgo").dataset.name); });
-$("backno").addEventListener("click", () => { $("backbar").classList.add("hidden"); status("The defaults stay. Your old settings are kept in Settings, Back up and share.", "ok"); });
+$("backno").addEventListener("click", () => { $("backbar").classList.add("hidden"); kept.keepDefaults(); status("The defaults stay. Your old settings are kept in Settings, Back up and share.", "ok"); });
 const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), share, winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
 // Two jobs on one key: tap-hold and toggle on the Keymap page (keyjobs.mjs)
@@ -2584,7 +2584,7 @@ const updateAction = () => [soulUpd.state === "older" ? `Update to ${soulUpd.nam
   async () => { if (!soulUpd) return; if (soulUpd.state === "older" || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${soulUpd.keeps === false ? "keys stay set up" : "keys and settings stay on it"}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
 const isSoulDev = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && hasPage(d, SOUL_USB.usagePage);
 // Connect to this Soul keyboard (once: several ways in may ask at the same time)
-let attaching = null, justInstalled = false;
+let justInstalled = false;
 $("nextgo").addEventListener("click", () => { $("nextstep").classList.add("hidden"); goPage("keys"); });
 function attach(d) {
   if (kb && kbDevice === d) return Promise.resolve();
@@ -2601,7 +2601,8 @@ function attach(d) {
 function autoAttach(d) {
   if (kb || busy || attaching || !d || !isSoulDev(d)) return;
   // right after a plug-in or waking up the keyboard may not answer yet
-  attach(d).catch(async (e) => { await sleepMs(1500); if (kb || busy || attaching || !(await hidDevices()).includes(d)) throw e; return attach(d); })
+  const again = (ms) => async (e) => { await sleepMs(ms); if (kb || busy || attaching || !(await hidDevices()).includes(d)) throw e; return attach(d); };
+  attach(d).catch(again(1200)).catch(again(2500))
     .then(scan).catch((e) => status(e.message, "bad"));
 }
 // The PC woke up: the keyboard may be gone, back as another device, or there

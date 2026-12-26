@@ -104,6 +104,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
     meta: metaOf,
     get folder() { return !!files().folder; },
     read: async (name) => fromJson(await files().read(name)),
+    keepDefaults: () => keep("auto").catch((e) => console.debug("[backup]", e.message)),
     // Before something that can lose settings. Answers true when they are kept.
     async before(why) {
       clearTimeout(timer);
@@ -126,6 +127,7 @@ export function createAutoBackup(ctx, { busy = () => false, wait = {}, onChange 
           if (clean && had && !untouched(had.data, metaOf().caps) && had.data.keys === ctx.N) {
             $("backtext").textContent = `This keyboard is back at its defaults. Your settings from ${when(had.file.at).replace("Today", "today")} are kept. Put them back?`;
             $("backbar").classList.remove("hidden"); $("backgo").dataset.name = had.file.name;
+            return;   // no copy of the defaults until you answer, so the question comes back after a re-plug
           }
           await keep("auto", now);
         } catch (e) { console.debug("[backup]", e.message); }
