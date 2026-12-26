@@ -33,6 +33,7 @@ A test that is skipped is never counted as passed. Exit code 1 = one failed.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import functools
 import hashlib
 import http.server
@@ -322,9 +323,9 @@ def mirror(src: Path, dst: Path, parts: list[str]) -> None:
 
 
 def source_sum() -> str:
-    """What a firmware build is made of: fw/ without its tests, core/, build.py, tools/fwfile.py"""
+    """What a firmware build is made of: fw/ without its tests, core/, build.py, tools/fw*.py"""
     h = hashlib.sha256()
-    files = [ROOT / "build.py", ROOT / "tools/fwfile.py", *(ROOT / "core").glob("*.[ch]")]
+    files = [ROOT / "build.py", *(ROOT / "tools").glob("fw*.py"), *(ROOT / "core").glob("*.[ch]")]
     for d, dirs, names in os.walk(ROOT / "fw"):
         dirs[:] = [x for x in dirs if x not in ("tests", "__pycache__", ".github") and not x.startswith("soul-v1-k")]
         files += [Path(d) / n for n in names if not n.endswith((".md", ".pyc")) and n != "metadata.h"]
@@ -401,6 +402,12 @@ class Runner:
 
     def prepare(self, tests: list[Test]) -> None:
         WORK.mkdir(parents=True, exist_ok=True)
+        self.only = open(WORK / "lock", "w")                # one run at a time in a checkout
+        try:
+            fcntl.flock(self.only, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("another run is busy in this checkout, waiting for it", flush=True)
+            fcntl.flock(self.only, fcntl.LOCK_EX)
         (WORK / "log").mkdir(exist_ok=True)
         # Short: Chromium and Electron put a socket in here (107 letters at most)
         self.tmp = Path(tempfile.mkdtemp(prefix="soulhe-test-"))
@@ -632,6 +639,7 @@ def main() -> int:
         print("nothing to run")
         return 0
 
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     r = Runner(a)
     r.prepare(pick)
     r.have["gcc"] = "" if shutil.which("arm-none-eabi-gcc") else "no arm-none-eabi-gcc"

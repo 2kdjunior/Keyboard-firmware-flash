@@ -75,7 +75,12 @@ bool soul_board_ok(void) { return false; }
 
 #define PER_COL ((KEYS + COLUMNS - 1) / COLUMNS)
 
+#if defined(SA_CHAIN)
+#define adc sa_values // matrix.c reads the scan's own values
+uint16_t sa_values[NUM_KEYS];
+#else
 static uint16_t adc[NUM_KEYS];
+#endif
 static uint32_t frames, seq[COLUMNS];
 static uint32_t col_next;
 
