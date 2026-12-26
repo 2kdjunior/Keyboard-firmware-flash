@@ -11,6 +11,18 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   saveFirmware: (kind, name, bytes) => ipcRenderer.invoke("save-firmware", kind, name, bytes),
   openCatcher: (url) => ipcRenderer.invoke("open-catcher", url),
   onCatcher: (cb) => ipcRenderer.on("catcher", (e, msg) => cb(msg)),
+  // Record the maker's own update (3.0, app/recordui.mjs). { url, vid, pid } opens the
+  // maker's page and records; { vid, pid } for a Windows program needs USBPcap
+  // (usbStatus: { ok } or { why: "missing" | "restart", page }). News as "record".
+  recordWeb: (o) => ipcRenderer.invoke("record-web", o),
+  recordUsb: (o) => ipcRenderer.invoke("record-usb", o),
+  recordUsbStatus: () => ipcRenderer.invoke("record-usb-status"),
+  recordStop: (force = false) => ipcRenderer.invoke("record-stop", force === true),
+  onRecord: (cb) => { const f = (e, msg) => cb(msg); ipcRenderer.on("record", f); return () => ipcRenderer.off("record", f); },
+  // Let the page open this USB device (the update mode found in a recording)
+  allowDevice: (vid, pid) => ipcRenderer.invoke("allow-device", vid, pid),
+  // One text file for support: { devices, usb, notes } from the page
+  saveReport: (info) => ipcRenderer.invoke("save-report", info),
   // Updater watcher: start (with an extra folder or null), stop, pick a folder; news as "updwatch"
   watchUpdater: (on, extra = null) => ipcRenderer.invoke(on ? "updwatch-start" : "updwatch-stop", typeof extra === "string" ? extra : null),
   pickUpdaterFolder: () => ipcRenderer.invoke("updwatch-pick"),
