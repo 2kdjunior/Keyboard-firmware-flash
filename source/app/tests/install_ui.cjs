@@ -52,6 +52,8 @@ const mock = () => {
     d.reply(fs(p));
   });
   devices.push(stock);
+  // the same keyboard again, or another one that already waits in update mode
+  window.__twin = (pid, page) => { const d = new Dev(0x373b, pid, "twin", [page], async () => { log.push("twin"); }); add(d); return () => remove(d); };
   devices.push(new Dev(0x046d, 0xc08b, "Some mouse", [0xff00], async () => {}));
   devices.push(new Dev(0x373b, 0x1053, "MAD60 HE", [0x01], async () => {}));
   Object.defineProperty(navigator, "hid", { value: {
@@ -121,6 +123,13 @@ const mock = () => {
   });
   const c2 = (await p.textContent("#caught .dev")).replace(/\s+/g, " ");
   ok(/Mad60_list_v1.02.bin/.test(c2) && /Usable: same chip/.test(c2) && /MAD60 HE/.test(c2), "a caught MAD60 HE file gets the verdict Usable: " + c2.slice(0, 140));
+  for (const [pid, page, what] of [[0x2027, 0xff, "another keyboard waiting in update mode"], [0x105c, 0xff60, "two of the same keyboard"]]) {
+    await p.evaluate(([a, b]) => { window.__gone = window.__twin(a, b); }, [pid, page]); await p.waitForTimeout(500);
+    await p.locator("text=Install Soul 68 HE 2.14").first().click();
+    await p.waitForFunction(() => /Unplug (it|the other one)/.test(document.querySelector("#status").textContent));
+    ok(await p.evaluate(() => !window.__log.length), `${what}: nothing is sent to either`);
+    await p.evaluate(() => window.__gone()); await p.waitForTimeout(500);
+  }
   await p.click("text=Install Soul 68 HE 2.14");
   await p.waitForSelector("#flashbox:not(.hidden)");
   await p.waitForTimeout(600);

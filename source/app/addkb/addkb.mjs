@@ -533,7 +533,9 @@ export function mountAddKb(el, env = {}) {
     const kept = await st.keepStock(S.key, r.stock.bytes, { base, name }, desktop).catch((e) => ({ error: e.message }));
     if (kept.error) return go("refused", { why: kept.error });
     S.learned = { template: r.template, chip: chipFor(r), name, usbName: S.facts.name || "", from: "recording", proven: false, packets: r.proof.packets, stock: { sha256: kept.sha256, size: r.stock.bytes.length, base }, wiring: null };
-    st.keepLearned(S.key, S.learned);
+    if (!st.keepLearned(S.key, S.learned)) return go("refused", { why: "This PC's storage is full, so what was learned could not be kept. Nothing was changed on the keyboard." });
+    // Next to the stock firmware in Documents too: the copy alone does not say how it goes back on
+    try { await desktop?.saveSettings?.(kept.file.replace(/-stock\.bin$/, "-learned.json"), exportLearned({ vid: S.facts.vid, pid: S.facts.pid, name, chip: S.learned.chip, template: r.template, stock: { ...S.learned.stock, bytes: r.stock.bytes }, wiring: null })); } catch (e) { console.debug("[addkb]", e); }
     S.learnResult = null; rethink();
     S.way = S.ways.find((w) => w.id === "learned") || S.way;
     go("learned", { where: kept.where, packets: r.proof.packets });

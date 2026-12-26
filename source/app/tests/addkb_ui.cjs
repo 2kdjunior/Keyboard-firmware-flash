@@ -95,7 +95,7 @@ const world = (opt) => {
   for (const id of W.opt.missing || []) W.mods[id] = async () => { throw new Error("404"); };
   W.start = async () => {
     const { mountAddKb } = await import("/addkb/addkb.mjs");
-    const env = { mods: W.mods, desktop: W.opt.web ? null : { saveFirmware: async (k, n) => { W.log.push("save:" + n); return "Documents\\Soul HE\\stock-backup"; }, saveInfo: async (n, t) => { W.shared = t; return n; } },
+    const env = { mods: W.mods, desktop: W.opt.web ? null : { saveFirmware: async (k, n) => { W.log.push("save:" + n); return "Documents\\Soul HE\\stock-backup"; }, saveInfo: async (n, t) => { W.shared = t; return n; }, saveSettings: async (n, t) => { W.how = [n, t]; return n; } },
       ms: { poll: 20, back: 600, soul: 600, tick: 40, attach: 150, settle: 40 }, wait: { look: 15, first: 500, restart: 500, leave: 900 }, page: W.page || {} };
     W.ui = mountAddKb(document.getElementById("addkb"), env);
   };
@@ -158,6 +158,7 @@ const world = (opt) => {
     ok(/420 messages/.test(t) && /stock-backup/.test(t), "learned: says how much was checked and where the copy is"); await tidy(p, "learned"); await shot(p, "2-learned");
     ok(!(await log(p)).includes("replay"), "nothing written before the owner says so");
     ok(await p.evaluate(async () => { const v = JSON.parse(localStorage.getItem("soulhe-addkb-stock-1234-5678")); return atob(v.b64).length === W.stock.length && W.log.some((l) => /^save:.*stock\.bin$/.test(l)); }), "stock firmware kept in the program and in Documents first");
+    ok(await p.evaluate(() => /-learned\.json$/.test(W.how?.[0]) && JSON.parse(W.how[1]).stock.sha256.length === 64), "how it goes back on is kept next to it, for when this program's own memory is cleared");
     await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "proof"); await p.waitForTimeout(350); await tidy(p, "proof"); await shot(p, "2-proof"); await p.evaluate(() => { W.opt.slow = 0; });
     await scr(p, "proofgood"); ok((await log(p)).match(/replay\S*/g).join() === "replay:stock:stock", "the first thing written is the owner's own firmware"); await shot(p, "2-proofgood");
     await main(p); await scr(p, "ready"); await tidy(p, "ready"); await shot(p, "3-ready");
