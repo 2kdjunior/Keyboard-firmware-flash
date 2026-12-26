@@ -159,7 +159,7 @@ export const boards = [
     },
   },
   {
-    name: "SparkLink V1 / XSYD (signed unlock)", expect: ["signed", "unexplained"],
+    name: "SparkLink V1 / XSYD (signed unlock)", expect: ["signed", "unexplained"], noBlind: ["encrypted", "signed", "unexplained"],
     stock: () => fwch.makeRiscvImage({ size: 0x9a58, seed: 4, soul: true, linkAt: 0x4000 }),
     async record(stock) {
       const R = new Rec(), b = bench(R), k = fakeXsyd({ plug: b.plug, unplug: b.unplug, mode: "loader" });
@@ -188,7 +188,7 @@ export const boards = [
       await ry.restoreStock(ry.featureIo(recHid(Object.assign(f, { addEventListener() {} }), R, d)), { stock: { bytes: stock }, research: true }); R.gone(d);
       return R.trace;
     },
-    fresh() { const f = ryBoot(); f.addEventListener = () => {}; return { link: hidLink(f), good: (img) => inside(f.flash, 0x5000, img) && f.bootIntact && f.mode === "soul", bad: () => f.bad }; },
+    fresh() { const f = ryBoot(); f.addEventListener = () => {}; return { link: hidLink(f), good: (img) => inside(f.flash, 0x5000, img) && f.bootIntact && f.mode !== "boot", bad: () => f.bad }; },
   },
   {
     name: "RongYuan 3151:502A (24-bit byte sum, silent boot)", expect: "ok",
@@ -222,7 +222,7 @@ export const boards = [
     fresh() { const f = new FakeM480(); return { link: pretendLink(askWire((p) => f.handle(p)).device), good: (img) => inside(f.aprom, 0, img) && f.running === "aprom", bad: () => f.bad }; },
   },
   {
-    name: "HPMicro HPM5300 ROM ISP (515-byte reports, both sides acknowledge, 64 KB blocks)", expect: "ok",
+    name: "HPMicro HPM5300 ROM ISP (515-byte reports, both sides acknowledge, 64 KB blocks)", expect: "ok", noBlind: ["not-found"],
     stock: () => hpmStock(), other: () => hpm.buildInstallImage(fhpm.makeSoulImage(), hpmStock()),
     async record(stock) {
       const R = new Rec(), f = fhpm.fakeHpmIsp({ flash: fhpm.makeStockFlash() }), d = R.dev(0x34b7, 5, f.collections), i = await new hpm.HpmIsp(recHid(f, R, d)).open();

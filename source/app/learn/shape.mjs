@@ -7,7 +7,7 @@
 // the terms of the GNU General Public License as published by the Free Software
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
-import { build, covered, explain, posOf, varNames } from "./frames.mjs";
+import { build, covered, evalField, explain, posOf, varNames } from "./frames.mjs";
 import { evalSum, fnOf, getN, imageRules } from "./sums.mjs";
 import { bodyOf } from "./locate.mjs";
 import { misfit, ranges } from "./play.mjs";
@@ -182,10 +182,11 @@ const note = (s) => { if (!notes.list.includes(s)) notes.list.push(s); };
 const kindWord = (what) => (what === "data" ? "data messages" : "messages between the data");
 function explainSent(frames, tp0, img, what, periods) {
   const names = varNames(frames[0].c, periods), P = periods.filter((x) => x > 1);
-  const dscopes = ["cum", ...P.flatMap((p) => [`prev:${p}`, `next:${p}`]), ...P.map((p) => `prevpage:${p}`)];
+  const dscopes = ["cum", ...P.flatMap((p) => [`prevpage:${p}`, `next:${p}`, `prev:${p}`])];
   const { tp, left } = explain(frames, tp0, img, { names, dscopes });
   if (left.length) {
     const run = ranges(left).sort((a, b) => b[1] - a[1])[0];
+    if (run[1] > Math.max(256, tp.S / 2)) throw new LearnError("Soul HE could not tell the file's bytes from the rest of the messages.", "layout");
     if (left.length >= 4 && run[1] >= 4) throw new LearnError(`${run[1]} bytes in the ${kindWord(what)} change every time and follow no rule Soul HE knows. That is what a signature or encryption looks like, so this keyboard is left alone.`, "signed");
     throw new LearnError(`Byte ${posOf(tp, left[0], tp.S)} of the ${kindWord(what)} changes in a way that follows no rule Soul HE knows.`, "unexplained");
   }
@@ -195,7 +196,7 @@ function explainSent(frames, tp0, img, what, periods) {
 function explainAnswer(frames, tp0, img, periods) {
   if (frames.some((f) => f.b.length !== frames[0].b.length) && !tp0.S) throw new LearnError("The keyboard's answers change length in a way that follows no rule.", "layout");
   const m = frames.length, names = varNames(frames[0].c, periods), P = periods.filter((x) => x > 1);
-  const { tp, left } = explain(frames, tp0, img, { names, dscopes: ["cum", ...P.flatMap((p) => [`prev:${p}`, `next:${p}`, `prevpage:${p}`])] });
+  const { tp, left } = explain(frames, tp0, img, { names, dscopes: ["cum", ...P.flatMap((p) => [`prevpage:${p}`, `next:${p}`, `prev:${p}`])] });
   // bytes that repeat what was just sent: said that way, whatever else fits
   const len = tp.p + tp.R, echo = [];
   const varies = [];
@@ -212,6 +213,9 @@ function explainAnswer(frames, tp0, img, periods) {
     }
     if (best && m >= 3) echo.push(best);
   }
+  // next to it, bytes that were the same every time but also stand in what was sent: the last, shorter piece may change them
+  const said1 = (i, j) => i >= 0 && j >= 0 && i < len && !varies.includes(i) && !inSum(i) && frames.every((f) => j < f.sent.length && f.b[posOf(tp, i, f.n)] === f.sent[j]);
+  for (const e of echo) { while (said1(e.at - 1, e.j - 1)) { e.at--; e.j--; e.n++; } while (said1(e.at + e.n, e.j + e.n)) e.n++; }
   const echoed = (i) => echo.some((e) => i >= e.at && i < e.at + e.n);
   tp.fields = tp.fields.filter((f) => { for (let i = f.at; i < f.at + f.w; i++) if (varies.includes(i) && !echoed(i)) return true; return false; });
   tp.dsums = tp.dsums.filter((f) => { for (let i = f.at; i < f.at + f.w; i++) if (!echoed(i)) return true; return false; });
@@ -233,8 +237,8 @@ function explainAnswer(frames, tp0, img, periods) {
   if (free.length) note(`${free.length} byte${free.length > 1 ? "s" : ""} in the keyboard's answers follow no rule and are not checked`);
   return { tp, echo, free: ranges(free), ...(said.length ? { said } : {}) };
 }
-function saidSum(frames, at, w) {
-  if (new Set(frames.slice(0, 32).map((f) => hx(f.sent))).size * w < 3) return null;
+export function saidSum(frames, at, w) {
+  if (frames.length > 1 && new Set(frames.slice(0, 32).map((f) => hx(f.sent))).size * w < 3) return null;
   for (const from of [0, 1, 2]) for (const r0 of imageRules()) {
     if (fnOf(r0.fn).w !== w) continue;
     for (const be of w > 1 ? [false, true] : [false]) { const r = { ...r0, at, w, be, from }; if (frames.every((f) => evalSum(r, f.sent.subarray(from)) === getN(f.b, at, w, be))) return r; }
@@ -250,6 +254,7 @@ function makeStep(list, img, what, periods) {
   const tpFor = (hdr) => (c0 ? { L: c0.g.L, p: c0.p, S: c0.S, R: c0.g.L - c0.p - c0.S, ...(c0.inv ? { inv: true } : {}) } : null);
   const plain = (b) => ({ L: b.length, p: b.length, S: 0, R: 0 });
   const s = { k: x0.k, ch: x0.ch };
+  Object.defineProperty(s, "few", { value: list.length < 3 ? list.map(({ x }) => x) : null, enumerable: false });
   const gaps = list.map(({ x }) => x.gap).filter((g) => g != null);
   if (x0.k === "o") {
     s.tp = explainSent(list.map(({ x, c, hist }) => ({ b: x.b, c, n: x.car ? x.car.n : 0, hist })), tpFor() || plain(x0.b), img, what, periods);
@@ -386,13 +391,14 @@ export function shape(X, runs, img) {
         if (x.k !== "i" && x.b.length !== (s.tp || s.req).L) break;
         if (x.k !== "o" && (!x.a || x.a.length !== s.ans.tp.L)) break;
         const c = { ...P.base, f: (dir > 0 ? P.base.to : P.base.from) + (s.rel || 0), n: NaN, seq: dir > 0 ? P.base.N : 0, k: dir > 0 ? P.turns[ri] : -1, j, g: x.g };
-        if (!says(s, c, x, img)) break;
+        if (!narrow(s, c, x, img)) { if (s.k === "o" || dir < 0) break; got.push([x, null]); n++; continue; }
         got.push([x, { ...s, j, [dir > 0 ? "after" : "before"]: ri }]);
         n++;
       }
+      while (got.length && !got[got.length - 1][1]) { got.pop(); n--; }
       if (n > best) { best = n; how = got; }
     });
-    if (how) for (const [x, s] of how) x.like = s;
+    if (how) for (const [x, s] of how) if (s) x.like = s;
     return best;
   }
 }
@@ -404,6 +410,24 @@ export function says(s, c, x, img) {
     if (t && !same(build(t, c, img, { hist: x.hist }), x.b)) return false;
     return s.k === "o" || !misfit({ ans: s.ans, c, img, fill() {} }, x.a, x.sent, x.hist);
   } catch { return false; }
+}
+// The same, and one more look at a number that fitted several rules: only the
+// rules that also give this message stay
+function narrow(s, c, x, img) {
+  const cuts = [];
+  const cut = (tp, b, cc) => {
+    for (const f of tp?.fields || []) {
+      const v = getN(b, posOf(tp, f.at, 0), f.w, f.be), keep = f.alts.filter((a) => { try { return evalField({ ...f, alts: [a] }, cc) === v; } catch { return false; } });
+      if (keep.length && keep.length < f.alts.length) cuts.push([f, f.alts, keep]);
+    }
+  };
+  if (s.k === "o" && !s.tp.S) cut(s.tp, x.b, c);
+  if (s.k === "r") cut(s.req, x.b, c);
+  if (s.k !== "o" && !s.ans.tp.S && x.a) cut(s.ans.tp, x.a, c);
+  for (const [f, , keep] of cuts) f.alts = keep;
+  const good = says(s, c, x, img);
+  if (!good) for (const [f, was] of cuts) f.alts = was;
+  return good;
 }
 const keyOf = (s) => `${s.ch.k}:${s.ch.r ?? s.ch.ep ?? `${s.ch.bm}.${s.ch.req}`}`;
 export { covered, fnOf, evalSum, getN, bodyOf };

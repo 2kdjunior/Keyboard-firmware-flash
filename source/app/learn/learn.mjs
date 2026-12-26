@@ -23,8 +23,8 @@ import { covered, findSum, sayVar } from "./frames.mjs";
 import { findProgram, headOk, noisy, randomLooking, sha256, studyImage, wrapProgram } from "./image.mjs";
 import { blindCandidates, imageOf, locateFile, passes } from "./locate.mjs";
 import { PlayError, ProofError, expand, makePlan, play, ranges, recordingLink, wholePart } from "./play.mjs";
-import { lastAttempt, shape, takeNotes, tidy } from "./shape.mjs";
-import { allSums, evalSum, getN, mod, putN, sumName } from "./sums.mjs";
+import { lastAttempt, saidSum, shape, takeNotes, tidy } from "./shape.mjs";
+import { allSums, evalSum, fnOf, getN, mod, putN, sumName } from "./sums.mjs";
 import { LearnError, chKey, hx, id4, idText, readTrace, same, sessions, unhx } from "./trace.mjs";
 
 export { readTrace, LearnError, PlayError };
@@ -38,7 +38,7 @@ export async function learn(trace, { stock = null, second = null } = {}) {
   takeNotes();
   try { const r = await learnIt(readTrace(trace), stock ? fileBytes(stock) : null); if (second) await checkSecond(r.template, second); return r; } catch (e) {
     if (!(e instanceof LearnError) && !(e instanceof ProofError)) throw e;
-    return { ok: false, why: e.message, code: e.code || "proof", template: null, notes: takeNotes(), ...(e.enter ? { enter: e.enter } : {}) };
+    return { ok: false, why: e.message, code: e.code || "proof", template: null, notes: takeNotes(), ...(e.detail ? { detail: e.detail } : {}), ...(e.enter ? { enter: e.enter } : {}) };
   }
 }
 
@@ -165,6 +165,7 @@ async function fromPlaces(T, main, enterStep, loc0, file, blind) {
   if (blind && !after) throw new LearnError("The recording stops before the update was finished. Record the update again, to its end.", "truncated");
   if (!blind && !whole) {
     // a file with something behind the firmware is fine only if a good part went over
+    if (file.length - lo - img.length < 2 * Math.max(...list.map((c) => c.S))) throw new LearnError("The last piece of the stock file is not in the recording, or it goes over in a way Soul HE can't follow.", "truncated");
     if (img.length < (file.length - lo) * 0.5) throw new LearnError("Only a part of the stock file went to the keyboard.", "truncated");
   }
   // places no message filled: only allowed when they are blank and always left out
@@ -205,6 +206,7 @@ async function fromPlaces(T, main, enterStep, loc0, file, blind) {
   // the proof: the stock image through the same code gives the recording again
   const raw = X.flatMap((x) => x.seen);
   const ops = makePlan(template, img), link = recordingLink(raw);
+  if (globalThis.DBG) globalThis.DBG(template);
   try { await play(ops, link, template); } catch (e) {
     if (e instanceof ProofError) throw new LearnError(`Soul HE could not make the recording again from what it learned: ${e.message}.`, "proof");
     if (e instanceof PlayError) throw new LearnError(`Soul HE could not make the recording again from what it learned. ${e.message}`, "proof");
@@ -303,7 +305,7 @@ function personal(a, sent) {
 // Numbers over the whole image, and what is left unexplained
 //--------------------------------------------------------------------+
 const isMarker = (v) => [0xaa, 0x55, 0xa5, 0x5a, 0x33, 0xcc, 0x00, 0xff, 0x66, 0x99, 0x11, 0x22, 0x44, 0x77, 0x88, 0xbb, 0xdd, 0xee].includes(v);
-const isText = (b) => b.length >= 2 && b.every((c) => c >= 0x20 && c < 0x7f);
+const isText = (b) => b.length >= 4 && b.every((c) => c >= 0x20 && c < 0x7f);
 // bytes a person would type: markers, small numbers, text, one value again and again, 01 02 03 04
 function plainBytes(b) {
   if (b.every((v) => isMarker(v) || v < 0x10)) return true;
@@ -351,10 +353,14 @@ function wholeNumbers(ctx) {
   };
   // two bytes match one of the thousand rules by chance every so often: only the usual ones count
   const usual = (r) => (r.scope === "image" || /^(upto|from)/.test(r.scope)) && ((r.fn === "add2" && !r.k) || ["crc:16:1021:n", "crc:16:1021:r", "crc:16:8005:r", "crc:16:8005:n"].includes(r.fn));
+  const usual1 = (r) => (r.scope === "image" || /^(upto|from)/.test(r.scope)) && (["add1", "xor1"].includes(r.fn) || (["crc:8:7:n", "crc:8:31:r"].includes(r.fn) && !r.init && !r.x));
+  // where the messages say what they are: the data has one value there, the others have others
+  const isCommand = (x, o) => o < (x.ch.k === "ctlout" ? 8 : 4) && steps.some((s) => s.k === "o" && s.tp.S && chKey(s.ch) === x.key && o < s.tp.p && unhx(s.tp.base)[o] && ![...s.tp.fields, ...s.tp.sums].some((f) => o >= f.at && o < f.at + f.w)) && new Set(outs.filter((q) => q.x.key === x.key && q.x.b.length > o).map((q) => q.x.b[o])).size > 2;
   const look2 = (w, v) => { const h = look(w, v); return w > 2 || !h ? h : h.some(usual) ? h.filter(usual) : null; };
   const isKnown = (b, o, w, be) => { const v = getN(b, o, w, be); return known.has(v) && v > 0; };
 
-  const ownSum = groupSums(ctx, outs, steps);
+  const ownSum0 = groupSums(ctx, outs, steps), own = new Map();
+  const ownSum = (x) => { if (!own.has(x)) own.set(x, ownSum0(x)); return own.get(x); };
   // a running number, the way the data messages have it
   const counts = (x, o, n) => steps.some((s) => s.tp && s.ch.k === x.ch.k && s.tp.fields.some((f) => f.at <= o && f.at + f.w >= o + n && f.at < s.tp.p && f.alts.some((a) => a.v === "g" && getN(x.b, f.at, f.w, f.be) === mod(a.a + a.m * x.g, f.w))));
 
@@ -363,15 +369,22 @@ function wholeNumbers(ctx) {
     const done = new Uint8Array(b.length), whole = [], echo = [];
     const mark = (o, n) => { for (let i = o; i < o + n; i++) done[i] = 1; };
     for (let i = 0; i < Math.min(h0, b.length); i++) done[i] = b[i] < 0x10 ? 1 : 0;
-    for (const w of [4, 3, 2]) for (let o = h0 || (w === 4 ? 0 : 1); o + w <= b.length; o++) for (const be of [false, true]) {
+    // the frame's own check number
+    const sum = ownSum(sec.x);
+    if (sum) mark(sum.at, sum.w);
+    const guess = new Uint8Array(b.length);           // bytes that look like a number we know
+    const wide = (list) => { for (const w of list) for (const known2 of [false, true]) for (let o = h0 || (w === 4 ? 0 : 1); o + w <= b.length; o++) for (const be of [false, true]) {
       if (done.subarray(o, o + w).some((x) => x)) continue;
       const v = getN(b, o, w, be), part = b.subarray(o, o + w);
       if (!v || v === 2 ** (8 * w) - 1) continue;
-      if (isKnown(b, o, w, be) && (v > 0xff || (w >= 3 && v > 0xf))) { mark(o, w); continue; }
-      const hit = !plainBytes(part) && look2(w, v);
+      const is = isKnown(b, o, w, be) && v > 0xff;
+      if (known2) { if (is) { mark(o, w); if (w === 2) guess.fill(1, o, o + w); } continue; }
+      if (is && w > 2) continue;
+      const plain = plainBytes(part), hit = (!plain || v > 0xffff || (w === 2 && v > 0x1000)) && look2(w, v);
       if (!hit) continue;
-      whole.push({ at: o, w, alts: dedupe(hit.map((r) => ({ ...r, w, be, at: o }))) }); mark(o, w);
-    }
+      whole.push({ at: o, w, alts: [...dedupe(hit.map((r) => ({ ...r, w, be, at: o }))), ...(plain || is ? [{ lit: hx(part) }] : [])] }); mark(o, w);
+    } };
+    wide([4]);
     // bytes the keyboard said earlier: a question it wants to hear back
     for (let o = h0; o < b.length; o++) {
       if (done[o] || !b[o] || b[o] === 0xff || b.length < o + 3 || plainBytes(b.subarray(o, o + 3))) continue;
@@ -388,9 +401,7 @@ function wholeNumbers(ctx) {
       echo.push({ at: o, n: best.n, abs: (src.histN || 0), j: best.j }); mark(o, best.n);
       freeAnswer(secs, src, best.j, best.n);
     }
-    // the frame's own check number
-    const sum = ownSum(sec.x);
-    if (sum) mark(sum.at, sum.w);
+    wide([3, 2]);
     // copied out of the file (a model mark in the maker's own block)
     for (let o = h0; o + 4 <= b.length; o++) {
       if (done.subarray(o, o + 4).some((x) => x) || plainBytes(b.subarray(o, o + 4)) || b.subarray(o, o + 4).filter((v) => v).length < 4) continue;
@@ -406,7 +417,7 @@ function wholeNumbers(ctx) {
       let z = i; while (z < b.length && !done[z] && b[z] !== 0 && b[z] !== 0xff) z++;
       left.push([i, z - i]); i = z;
     }
-    const firstFew = h0 ? 0 : 2;
+    const firstFew = h0 + 2;
     for (let [o, n] of left) {
       if (o < firstFew) { const d = firstFew - o; o += d; n -= d; }
       if (n <= 0) continue;
@@ -416,12 +427,18 @@ function wholeNumbers(ctx) {
       // the same bytes at the same place in other messages of the update: part of the way it talks
       if (X.filter((x) => x !== sec.x && x.k === "o" && !x.car && x.key === sec.x.key && x.b.length > o + n && same(x.b.subarray(o, o + n), part) && !same(x.b, b)).length >= 1) continue;
       if (steps.some((s) => s.tp && s.ch.k === sec.x.ch.k && s.tp.p >= o + n && same(unhx(s.tp.base).subarray(o, o + n), part))) continue;
-      if (n >= 8 && (n < 32 || noisy(part))) throw new LearnError(`One message of the update has ${n} bytes in it that Soul HE can't explain. They may be a signature over the file, so this keyboard is left alone.`, "signed");
+      if (n >= 8 && (n < 32 || noisy(part))) throw new LearnError(`One message of the update has ${n} bytes in it that Soul HE can't explain. They may be a signature over the file, so this keyboard is left alone.`, "signed", { detail: { message: hx(b), at: o, n } });
       if (n === 1 && known.has(part[0])) continue;
+      // next to a number we know by its looks only: the two may be one number we do not know
+      if (n === 1 && !isCommand(sec.x, o) && o > firstFew && ((guess[o - 1] && b[o - 1]) || (guess[o + 1] && b[o + 1]))) { const a = guess[o - 1] && b[o - 1] ? o - 1 : o; throw new LearnError(`2 bytes in one message of the update (${hx(b.subarray(a, a + 2))}) follow no rule Soul HE knows. They may be a check number over the file.`, "unexplained", { detail: { message: hx(b), at: a, n: 2 } }); }
       if (counts(sec.x, o, n)) continue;
-      const one = n === 1 && look(1, part[0]);
+      if (n === 1 && isCommand(sec.x, o)) continue;
+      // the same message between the data has a number here
+      if (steps.some((s) => s.k === "o" && !s.tp.S && chKey(s.ch) === sec.x.key && s.tp.L === b.length && [...s.tp.fields, ...s.tp.dsums].some((f) => o >= f.at && o < f.at + f.w) && same(unhx(s.tp.base).subarray(0, firstFew), b.subarray(0, firstFew)))) throw new LearnError(`${n} byte${n > 1 ? "s" : ""} in the last message between the data (${hx(part)}) do not follow the rule of the others.`, "unexplained", { detail: { message: hx(b), at: o, n } });
+      const one = n === 1 && look(1, part[0])?.filter(usual1);
       if (n === 1) {
-        if (one && sec.x.g > firstCar(X)) whole.push({ at: o, w: 1, alts: [{ lit: hx(part) }, ...dedupe(one.map((r) => ({ ...r, w: 1, be: false, at: o })))], say: "One byte in the finishing message may be a check number over the file. One recording does not settle it." });
+        if (echo.length || whole.some((q) => !q.alts.some((z) => z.lit))) throw new LearnError(`One byte (${hx(part)}) in a message that is different for every file follows no rule Soul HE knows.`, "unexplained", { detail: { message: hx(b), at: o, n } });
+        if (one?.length && sec.x.g > firstCar(X)) whole.push({ at: o, w: 1, alts: [{ lit: hx(part) }, ...dedupe(one.map((r) => ({ ...r, w: 1, be: false, at: o })))], say: "One byte in the finishing message may be a check number over the file. One recording does not settle it." });
         else ctx.notes.push(`Byte ${o} of one message (${hx(part)}) is sent as it was recorded; what it means is not known`);
         continue;
       }
@@ -429,7 +446,7 @@ function wholeNumbers(ctx) {
       let near = null;
       for (let z = Math.min(b.length, o + n + 6); z >= o + n && !near; z--) for (let a = Math.max(h0, o - 6); a <= o; a++) if (z - a >= 6) { const f = find(img, b.subarray(a, z), 0x4000); if (f >= 0 && (!near || z - a > near.w)) near = { at: a, w: z - a, f }; }
       if (near) { whole.push({ at: near.at, w: near.w, alts: [{ copy: near.f }, { lit: hx(b.subarray(near.at, near.at + near.w)) }], say: "A mark that the update sends from the maker's file is different in this file." }); continue; }
-      if (n < 8) throw new LearnError(`${n} bytes in one message of the update (${hx(part)}) follow no rule Soul HE knows. They may be a check number over the file.`, "unexplained");
+      if (n < 8) throw new LearnError(`${n} bytes in one message of the update (${hx(part)}) follow no rule Soul HE knows. They may be a check number over the file.`, "unexplained", { detail: { message: hx(b), at: o, n } });
     }
     if (whole.length) tp.whole = whole;
     if (echo.length) tp.echo = echo;
@@ -458,8 +475,8 @@ function wholeNumbers(ctx) {
     }
   }
   // check numbers over what was sent, and bytes that follow no rule: single answers have them where the others do
-  const kin = steps.filter((s) => s.k === "i" && !s.ans.tp.S && (s.ans.said?.length || s.ans.free?.length));
-  for (const sec of secs) if (sec.kind === "once" && sec.s.k === "i" && !sec.x.like) for (const s of kin) {
+  const kin = steps.filter((s) => s.k !== "o" && !s.ans.tp.S && (s.ans.said?.length || s.ans.free?.length));
+  for (const sec of secs) if (sec.kind === "once" && sec.s.k !== "o" && sec.x.a && !sec.x.like) for (const s of kin) {
     if (chKey(s.ch) !== chKey(sec.s.ch) || s.ans.tp.L !== sec.x.a.length) continue;
     const good = (s.ans.said || []).filter((r) => sec.x.sent && evalSum(r, sec.x.sent.subarray(r.from)) === getN(sec.x.a, r.at, r.w, r.be));
     if (good.length) sec.s.ans.said = good;
@@ -492,12 +509,19 @@ function wholeNumbers(ctx) {
         }
       }
     }
+    // the message before it is not the same for every file or keyboard: a check number over it is worked out
+    const moving = src && (src.s.tp.whole || src.s.tp.echo?.length || src.s.tp.sums?.length);
+    if (moving && !sec.s.ans.said) for (const w of [4, 2]) for (let i = 1; i + w <= a.length; i++) {
+      if (done.subarray(i, i + w).some((x) => x) || plainBytes(a.subarray(i, i + w))) continue;
+      const r = saidSum([{ b: a, sent }], i, w);
+      if (r && (w === 4 || usual({ ...r, scope: "image" }))) { (sec.s.ans.said ||= []).push(r); done.fill(1, i, i + w); }
+    }
     // random bytes after the data that nothing explains: seen, not checked
-    if (after) for (let i = 1; i < a.length;) {
+    if (after || moving) for (let i = moving && !after ? 2 : 1; i < a.length;) {
       if (done[i] || !a[i] || a[i] === 0xff) { i++; continue; }
       let z = i; while (z < a.length && !done[z] && a[z] && a[z] !== 0xff) z++;
       const part = a.subarray(i, z);
-      if (z - i >= 2 && !plainBytes(part) && !(sent && hx(sent).includes(hx(part)))) { sec.s.ans.free = ranges(new Set([...expand(sec.s.ans.free), ...Array.from({ length: z - i }, (_, k) => i + k)])); ctx.notes.push("An answer after the data has bytes in it that follow no rule; they are not checked"); }
+      if ((z - i >= 2 || moving) && !plainBytes(part) && !(sent && hx(sent).includes(hx(part)))) { sec.s.ans.free = ranges(new Set([...expand(sec.s.ans.free), ...Array.from({ length: z - i }, (_, k) => i + k)])); ctx.notes.push("One answer has bytes in it that follow no rule; they are not checked"); }
       i = z;
     }
   }
@@ -519,22 +543,43 @@ function freeAnswer(secs, x, j, n) {
 // the data messages do, or as three or more of them agree on
 function groupSums(ctx, outs, steps) {
   const cache = new Map();
-  const cands = steps.filter((s) => s.tp?.sums.length).flatMap((s) => s.tp.sums.map((r) => ({ r, tp: s.tp, ch: s.ch.k })));
-  return (x) => {
-    const b = x.b, L = b.length;
-    for (const { r, tp, ch } of cands) {
-      if (ch !== x.ch.k) continue;
-      const full = tp.S ? tp.p + tp.S + tp.R : tp.L, at0 = r.at < tp.p ? r.at : r.at + tp.S;
-      for (const at of new Set([at0, L - (full - at0)])) {
-        if (at < 0 || at + r.w > L) continue;
-        for (const to of r.to === "at" ? ["at"] : r.to === "end" ? ["end"] : ["at", "end"]) for (const from of new Set([r.from, Math.min(r.from, L)])) {
-          const rule = { ...r, at, to, from };
-          if (rule.kl) continue;
-          const d = covered({ p: L, S: 0, R: 0, mode: "A", L }, rule, b, 0);
-          if (d.length && d.some((v) => v) && evalSum(rule, d) === getN(b, at, r.w, r.be)) return rule;
-        }
-      }
+  const cands = steps.filter((s) => s.tp?.sums.length).flatMap((s) => s.tp.sums.filter((r) => !r.kl).map((r) => ({ r, tp: s.tp, ch: chKey(s.ch) })));
+  // bytes that never change in the data messages may or may not be part of the sum: other messages settle it
+  for (const c of [...cands]) {
+    const f = fnOf(c.r.fn), tp = c.tp, b = unhx(tp.base);
+    if (f.kind !== "add" && f.kind !== "xor") continue;
+    let k = c.r.k || 0;
+    for (let i = c.r.from; i < tp.p && i < c.r.at; i++) {
+      if ([...tp.fields, ...tp.sums, ...tp.dsums, ...(tp.echo || []).map((e) => ({ at: e.at, w: e.n }))].some((x) => i >= x.at && i < x.at + x.w)) break;
+      const one = new Uint8Array(i + 1 - c.r.from); one[one.length - 1] = b[i];
+      k = f.kind === "xor" ? (k ^ f.f(one)) >>> 0 : mod(k + (c.r.neg ? -1 : 1) * f.f(one), c.r.w);
+      cands.push({ ...c, r: { ...c.r, from: i + 1, k } });
     }
+  }
+  // every way to read a data message's rule on a message of another length: the one most messages agree on counts
+  const ways = new Map();
+  const place = (z, b) => {
+    const { r, tp } = z.c, L = b.length, full = tp.S ? tp.p + tp.S + tp.R : tp.L, at0 = r.at < tp.p ? r.at : r.at + tp.S, at = z.back ? L - (full - at0) : at0;
+    return at < 0 || at + r.w > L ? null : { ...r, at, to: z.to, from: Math.min(r.from, L) };
+  };
+  const holds = (rule, b) => {               // 0 no, 1 nothing in it and 0 as its number, 2 yes
+    const d = rule && covered({ p: b.length, S: 0, R: 0, mode: "A", L: b.length }, rule, b, 0), v = rule && getN(b, rule.at, rule.w, rule.be);
+    return !d?.length || evalSum(rule, d) !== v ? 0 : v || d.some((q) => q) ? 2 : 1;
+  };
+  const wayOf = (key) => {
+    if (ways.has(key)) return ways.get(key);
+    const msgs = [...new Map(outs.filter((s) => s.x.key === key).map((s) => [hx(s.x.b), s.x.b])).values()];
+    let best = null;
+    for (const c of cands) if (c.ch === key) for (const back of c.r.at < c.tp.p && c.tp.S ? [false, true] : [true, false]) for (const to of c.r.to === "at" ? ["at"] : c.r.to === "end" ? ["end"] : ["end", "at"]) {
+      const z = { c, back, to }, h = msgs.map((b) => holds(place(z, b), b)), yes = h.filter((v) => v === 2).length, all = h.filter((v) => v !== 1).length;
+      if (yes && (c.r.w > 1 || yes * 2 > all) && (!best || yes > best.yes)) best = { ...z, yes };
+    }
+    ways.set(key, best);
+    return best;
+  };
+  return (x) => {
+    const b = x.b, L = b.length, z = wayOf(x.key);
+    if (z) { const rule = place(z, b); return holds(rule, b) ? rule : null; }
     const k = `${x.key}|${L}`;
     if (!cache.has(k)) {
       const F = [], had = new Set();
@@ -660,7 +705,18 @@ export function checkTemplate(t) {
   if (!Array.isArray(t.sections) || !t.proof || !(t.image?.size > 0) || !t.image.info) throw new LearnError("This learned update is damaged.", "damaged");
   return t;
 }
-export const saveTemplate = (t) => JSON.stringify(checkTemplate(t));
+// share: for other owners of this model. This one keyboard's own bytes (a serial
+// number in an answer) are taken out and not checked any more.
+export function saveTemplate(t, { share = false } = {}) {
+  const c = structuredClone(checkTemplate(t));
+  if (share) for (const s of c.sections) if (s.kind === "once" && s.s.ans?.soft) {
+    const A = s.s.ans, b = unhx(A.tp.base), soft = expand(A.soft);
+    for (const i of soft) if (i < b.length) b[i] = 0;
+    A.tp.base = hx(b); A.free = ranges(new Set([...expand(A.free), ...soft])); delete A.soft;
+  }
+  if (share && c.enter) for (const s of c.enter.steps) delete s.a;
+  return JSON.stringify(c);
+}
 export function loadTemplate(x) {
   let t = x;
   if (x instanceof Uint8Array) x = new TextDecoder().decode(x);

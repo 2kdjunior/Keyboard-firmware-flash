@@ -259,12 +259,18 @@ function explainMode(frames, tp, img, names, dscopes) {
     left = left.filter((i) => !echo.some((e) => i >= e.at && i < e.at + e.n));
   }
   const sums = [], dsums = [];
-  for (const i of [...left]) {
+  const edge = (i) => (i >= len - 4 && !left.includes(len - 5) ? 1 : 0);      // the end of a message is where its own check number usually is
+  const order = [...left].sort((a, b) => edge(b) - edge(a) || a - b);
+  for (const i of left.length > 48 ? [] : order) {      // more than that is not a check number
     if (!left.includes(i)) continue;
-    let run = 1; while (left.includes(i + run)) run++;
-    let hit = findSum(frames, tp, H, i, run, distinct);
-    if (hit) sums.push(hit);
-    else if (dscopes.length && img && (hit = findDataSum(frames, tp, H, i, run, distinct, img, dscopes))) dsums.push(hit);
+    let run = 1; while (left.includes(i + run) && edge(i + run) === edge(i)) run++;
+    // over a part of the file first: when a message adds up to a constant, any of its bytes looks like a sum of the others
+    let hit = dscopes.length && img && findDataSum(frames, tp, H, i, run, distinct, img, dscopes);
+    if (hit) dsums.push(hit);
+    else if ((hit = findSum(frames, tp, H, i, run, distinct))) {
+      const cov = (r, at) => { const q = posOf(tp, at, frames[0].n), end = r.to === "at" ? posOf(tp, r.at, frames[0].n) : r.to === "dend" || r.to === "dmax" ? tp.p + tp.S : Infinity; return q >= r.from && q < end; };
+      if (sums.some((r) => cov(r, hit.at) && cov(hit, r.at))) hit = null; else sums.push(hit);
+    }
     if (hit) left = left.filter((v) => v < hit.at || v >= hit.at + hit.w);
   }
   for (const x of [...fields, ...sums, ...dsums]) for (let i = x.at; i < x.at + x.w; i++) base[i] = 0;
@@ -303,6 +309,7 @@ function fitNumber(v, mats, w) {
 const rightK = (r, w) => (r.k == null || STD(w).includes(r.k) ? 8 * w : 0);
 export function findSum(frames, tp, H, s, run, distinct) {
   const len = tp.p + tp.R, m = frames.length;
+  let odd = null;                                // a rule with a constant of its own: only when no usual one fits
   const froms = [];
   for (let i = 0; i <= Math.min(tp.p, 24); i++) froms.push(i);
   if (tp.p > 24) froms.push(tp.p);
@@ -317,6 +324,7 @@ export function findSum(frames, tp, H, s, run, distinct) {
       const r = { at, w: f.w, be, fn: f.id, from, to, own };
       const p0 = posOf(tp, at, frames[0].n);
       if (own === "zero" && !(p0 >= from && to !== "at")) continue;
+      if (p0 < from && p0 + f.w > from) continue;              // it would be a sum of itself
       const b0 = covered(tp, r, frames[0].b, frames[0].n);
       if (b0.length < 2) continue;
       const v0 = v(0, at, f.w, be);
@@ -325,27 +333,27 @@ export function findSum(frames, tp, H, s, run, distinct) {
         for (const neg of [false, true]) {
           const k = mod(v0 + (neg ? 1 : -1) * f.f(b0), f.w);
           const rule = { ...r, neg, k };
-          if ((distinct - 1) * 8 * f.w + rightK(rule, f.w) >= 22 && test(rule)) return rule;
+          if ((distinct - 1) * 8 * f.w + rightK(rule, f.w) >= 22 && (rightK(rule, f.w) || !odd) && test(rule)) { if (rightK(rule, f.w)) return rule; odd = rule; }
         }
       } else if (f.kind === "xor") {
         const rule = { ...r, k: (v0 ^ f.f(b0)) >>> 0 };
-        if ((distinct - 1) * 8 * f.w + rightK(rule, f.w) >= 22 && test(rule)) return rule;
+        if ((distinct - 1) * 8 * f.w + rightK(rule, f.w) >= 22 && (rightK(rule, f.w) || !odd) && test(rule)) { if (rightK(rule, f.w)) return rule; odd = rule; }
       } else if (f.kind === "crc") {
         const c0 = f.f(b0, 0);
         const same = frames.findIndex((x, k) => k && covered(tp, r, x.b, x.n).length === b0.length && v(k, at, f.w, be) !== v0);
         if (same > 0 && ((c0 ^ f.f(covered(tp, r, frames[same].b, frames[same].n), 0)) >>> 0) !== ((v0 ^ v(same, at, f.w, be)) >>> 0)) continue;
         for (const init of INITS[f.w]) for (const x of XOROUTS[f.w]) { const rule = { ...r, init, x }; if (distinct * 8 * f.w >= 22 && test(rule)) return rule; }
         const kl = {};
-        let good = (distinct - 1) * 8 * f.w >= 24;
+        let good = !odd && (distinct - 1) * 8 * f.w >= 24;
         for (let k = 0; k < m && good; k++) {
           const d = covered(tp, r, frames[k].b, frames[k].n), key = (f.f(d, 0) ^ v(k, at, f.w, be)) >>> 0;
           if (kl[d.length] == null) kl[d.length] = key; else if (kl[d.length] !== key) good = false;
         }
-        if (good && Object.keys(kl).length < distinct - 1) return { ...r, kl };
+        if (good && Object.keys(kl).length < distinct - 1) odd = { ...r, kl };
       } else if (distinct * 8 * f.w >= 22 && test(r)) return r;
     }
   }
-  return null;
+  return odd;
 }
 
 function findDataSum(frames, tp, H, s, run, distinct, img, scopes) {
