@@ -9,7 +9,7 @@ firmware: actuation point, Rapid Trigger, Snap Tap, polling rate, profiles. Soul
 those settings directly, the same way the maker's app does. Nothing is flashed. The keyboard keeps
 its own firmware.
 
-You find it on the Home page in the box **"Settings for your keyboard (no flashing)"**. The keyboard
+You find it on the first screen in the box **"Change its settings, no flashing"**. The keyboard
 card also says "Soul HE can change its settings without flashing" when your board is one of them.
 Whether Soul can be installed on that board does not change.
 

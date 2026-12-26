@@ -13,11 +13,11 @@
 import { PIDS as MADLIONS_PIDS } from "./stockcfg/madlions.mjs";
 
 export const STOCKCFG_TEXT = {
-  rongyuan: "Soul HE can change its settings without flashing: actuation, Rapid Trigger, Snap Tap, polling rate and profile, on the stock firmware (beta, box \"Settings for your keyboard (no flashing)\" on this page).",
-  "rongyuan-check": "Soul HE may be able to change its settings without flashing (beta): the box \"Settings for your keyboard (no flashing)\" on this page checks its model number first.",
-  aula: "Soul HE can change its settings without flashing: actuation, Rapid Trigger, polling rate and dead zones, on the stock firmware (beta, box \"Settings for your keyboard (no flashing)\" on this page).",
-  drunkdeer: "Soul HE can change its settings without flashing: actuation and Rapid Trigger for each key, on the stock firmware (box \"Settings for your keyboard (no flashing)\" on this page). Not tried on a real one yet.",
-  madlions: "Soul HE can change its settings without flashing: actuation and Rapid Trigger for each key, on the stock firmware (box \"Settings for your keyboard (no flashing)\" on this page). Not tried on a real one yet.",
+  rongyuan: "Soul HE can change its settings without flashing: actuation, Rapid Trigger, Snap Tap, polling rate and profile, on the stock firmware (beta, box \"Change its settings, no flashing\" on this page).",
+  "rongyuan-check": "Soul HE may be able to change its settings without flashing (beta): the box \"Change its settings, no flashing\" on this page checks its model number first.",
+  aula: "Soul HE can change its settings without flashing: actuation, Rapid Trigger, polling rate and dead zones, on the stock firmware (beta, box \"Change its settings, no flashing\" on this page).",
+  drunkdeer: "Soul HE can change its settings without flashing: actuation and Rapid Trigger for each key, on the stock firmware (box \"Change its settings, no flashing\" on this page). Not tried on a real one yet.",
+  madlions: "Soul HE can change its settings without flashing: actuation and Rapid Trigger for each key, on the stock firmware (box \"Change its settings, no flashing\" on this page). Not tried on a real one yet.",
 };
 
 // Vendor IDs under which RongYuan Hall effect boards are listed
