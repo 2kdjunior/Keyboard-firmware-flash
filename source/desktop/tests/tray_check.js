@@ -150,7 +150,7 @@ function standIns({ platform = "win32", argv = ["soul.exe"], env = {} } = {}) {
     const main = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
     ok(/requestSingleInstanceLock\(\)/.test(main) && /second-instance/.test(main), "main.js: one copy at a time; a second start shows the first");
     ok(/backgroundThrottling:\s*false/.test(main), "main.js: the hidden page is not slowed down");
-    ok(/show:\s*!bg\.hidden/.test(main) && /win\.on\("close", \(e\) => bg\.onClose\(e, win\)\)/.test(main), "main.js: --hidden start, close goes through the tray");
+    ok(/show:\s*!bg\.hidden/.test(main) && /win\.on\("close", \(e\) => \{[\s\S]{0,1200}?\n    bg\.onClose\(e, win\);\n  \}\);/.test(main), "main.js: --hidden start, close goes through the tray");
     ok(/before-quit/.test(main) && /session-end/.test(main), "main.js: Quit and Windows shutting down really quit");
     const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
     ok(pkg.build.files.includes("tray.js"), "package.json ships tray.js");

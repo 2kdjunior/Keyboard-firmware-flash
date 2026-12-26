@@ -100,7 +100,7 @@ export function mountRecorder(root, { vid = 0, pid = 0, onTrace = () => {}, desk
   const style = el("style", {}, CSS), body = el("div"), file = el("input", { type: "file", accept: ".json,.pcapng,.pcap", class: "hidden", style: "display:none", change: () => pickFile() });
   root.replaceChildren(style, body, file);
   let off = null, view = "", files = [], left = false, back = false, hidOff = null, now = null, stopBtn = null, dead = false;
-  const show = (name, ...kids) => { view = name; now = stopBtn = null; body.replaceChildren(...kids.filter(Boolean)); root.dataset.view = name; };
+  const show = (name, ...kids) => { view = name; body.replaceChildren(...kids.filter(Boolean)); root.dataset.view = name; };
   const note = (t) => el("p", { class: "note" }, t);
   const err = (t) => { let e = body.querySelector("[role=alert]"); if (!e) body.append(e = el("p", { class: "note", role: "alert" })); e.textContent = t; };
   const link = (url, text) => el("a", { href: url, target: "_blank", rel: "noreferrer" }, text);
@@ -139,7 +139,7 @@ export function mountRecorder(root, { vid = 0, pid = 0, onTrace = () => {}, desk
   //------------------------------------------------------------------+
   function website() {
     const { mine, others } = sitesFor(vid);
-    const select = el("select", { "aria-label": "Your keyboard's maker", change: sync });
+    const select = el("select", { "aria-label": "Your keyboard's maker", style: "width:320px;max-width:100%", change: sync });
     const add = (label, list) => { if (list.length) select.append(el("optgroup", { label }, ...list.map((s) => el("option", { value: s.url }, s.name)))); };
     if (!mine.length) select.append(el("option", { value: "-" }, "Pick your keyboard's maker"));
     add("Your keyboard is most likely from", mine);
@@ -246,6 +246,7 @@ export function mountRecorder(root, { vid = 0, pid = 0, onTrace = () => {}, desk
       ? (back ? "Your keyboard came back. If the update is finished, press Stop and save." : left ? "Your keyboard is restarting." : "Recording. Run your maker's program now.")
       : st === "done" ? (m.sure ? "The update is done and your keyboard is back. Press Stop and save." : "The update looks finished. If the keyboard works again, press Stop and save.") : WEB_NOW[st];
     stopBtn.disabled = st === "updating";
+    stopBtn.textContent = st === "updating" ? "Wait for the update…" : "Stop and save";
     const c = [clock(m.ms || 0)];
     if (m.updated) c.push(kb(m.updated) + " written");
     if (files.length) c.push(`${files.length} firmware file${files.length === 1 ? "" : "s"} caught`);

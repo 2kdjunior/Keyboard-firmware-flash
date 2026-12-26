@@ -113,7 +113,6 @@ const hasMakerPart = (d) => (d.collections || []).some((c) => c.usagePage >= 0xf
 const named = new Set();
 const isNamed = (d) => named.has(`${d.vendorId}:${d.productId}`);
 const mayHid = (d) => VENDORS.has(d.vendorId) || isProbeHid(d) || hasMakerPart(d) || isNamed(d);
-const mayUsb = (d) => isRecovery(d) || isProbe(d) || isNamed(d);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
@@ -134,7 +133,7 @@ function createWindow() {
     // started by Windows sign-in (--hidden): in the tray, no window
     show: !bg.hidden,
     // hidden in the tray, the page still switches profiles on time
-    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, backgroundThrottling: false, spellcheck: false },
   });
   const wc = win.webContents;
   wc.once("did-finish-load", () => log.write("start", `page ready after ${Date.now() - T0} ms`));
@@ -185,7 +184,7 @@ app.whenReady().then(() => {
   ses.setPermissionCheckHandler((wc, permission, origin) => (permission === "hid" || permission === "usb") && origin === ORIGIN);
   ses.setPermissionRequestHandler((wc, permission, cb, d) => cb(PAGE_MAY.has(permission) && String(d.requestingUrl || "").startsWith(ORIGIN + "/")));
   // WebUSB only for the chip recovery modes this program writes in, debug probes, and an update mode the page named
-  ses.setDevicePermissionHandler((d) => d.origin === ORIGIN && (d.deviceType === "hid" ? mayHid(d.device) : d.deviceType === "usb" && mayUsb(d.device)));
+  ses.setDevicePermissionHandler((d) => d.origin === ORIGIN && (d.deviceType === "hid" ? mayHid(d.device) : d.deviceType === "usb" && (isRecovery(d.device) || isProbe(d.device) || isNamed(d.device))));
   ses.on("select-usb-device", (event, details, callback) => {
     event.preventDefault();
     const pick = details.deviceList.find(isNamed) || details.deviceList.find(isRecovery) || details.deviceList.find(isProbe);

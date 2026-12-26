@@ -189,7 +189,7 @@ function openCatcher(startUrl, notify, { want = {}, recorder = null } = {}) {
   // frame and pop-up of this window; without a recording it is not there at all
   if (listener) { ses.unregisterPreloadScript(listener); listener = null; }
   if (recorder) listener = ses.registerPreloadScript({ type: "frame", filePath: path.join(__dirname, "recpreload.js") });
-  const webPreferences = { session: ses, contextIsolation: true, sandbox: true, nodeIntegrationInSubFrames: true, backgroundThrottling: false };
+  const webPreferences = { session: ses, contextIsolation: true, sandbox: true, nodeIntegrationInSubFrames: true, backgroundThrottling: false, spellcheck: false };
   const title = recorder ? "Recording - " + new URL(startUrl).hostname : "Firmware catcher - " + new URL(startUrl).hostname;
   const win = new BrowserWindow({ width: 1280, height: 860, title, autoHideMenuBar: true, icon: path.join(__dirname, "web", "icon.png"), webPreferences });
   const windows = new Set();
@@ -197,6 +197,7 @@ function openCatcher(startUrl, notify, { want = {}, recorder = null } = {}) {
     windows.add(w);
     w.once("closed", () => windows.delete(w));
     const wc = w.webContents;
+    if (recorder) wc.on("preload-error", (e, file, err) => notify({ type: "failed", url: startUrl, why: "The recorder could not start: " + err.message }));
     if (recorder) wc.ipc.on("soul-record", (e, page, text) => recorder.add(String(page), String(text)));
     wc.on("will-navigate", (e) => { if (!allowedUrl(e.url)) e.preventDefault(); });
     // a page may ask "leave this page?"; closing the window always works
