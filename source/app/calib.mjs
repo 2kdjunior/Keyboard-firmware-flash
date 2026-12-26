@@ -82,10 +82,10 @@ export function createCalib(ctx) {
       box.innerHTML = `<div class="lrow"><div><b>Is any key noisy or weak? <button class="q" type="button" popovertarget="h-calib" aria-label="How this check works" aria-expanded="false">?</button></b>
           <small>${offered === "recal" ? "<b>Recalibrated.</b> The keys forgot where their bottom is, so run this and press each one all the way down once."
           : v ? `<span class="${v.ok ? "ok" : "warn"}">${v.text}</span>` : "Finds each key's noise and the lowest point it can safely fire at. 20 seconds."}</small></div>
-        ${result && ctx.v208 ? `<button class="ghost slim" id="calshow">Show the result</button>` : ""}<button class="${offered ? "primary" : ""}" id="calgo" ${ctx.v208 ? "" : "hidden"}>Check my keys</button></div>
+        ${result && ctx.v208 ? `<button class="ghost slim" id="calshow">Show the result</button>` : ""}${ctx.v208 ? `<button class="${offered ? "primary" : ""}" id="calgo">Check my keys</button>` : ""}</div>
         <div class="pop" id="h-calib" popover><p>5 seconds hands off, then you press every key all the way down once.</p><p>You get each key's noise in plain words and the lowest point it can safely fire at. Nothing changes until you say so.</p></div>
         ${ctx.v208 ? "" : needs208("Check my keys")}`;
-      $("calgo").addEventListener("click", start);
+      $("calgo")?.addEventListener("click", start);
       $("calshow")?.addEventListener("click", () => { state = "result"; render(); });
       picture();
       return;

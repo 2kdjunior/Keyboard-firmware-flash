@@ -12,7 +12,7 @@ const POLL_MS = 250, KEEP = 2000, SHOW = 40;
 
 addStyle("f10-events", `
   #evbox .ev-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:12px 0 0; } #evbox .ev-bar .note { margin:0; }
-  #evbox .ev-list { margin:10px 0 0; max-height:max(210px, 100vh - 660px); overflow:auto; border-top:1px solid var(--line); }
+  #evbox .ev-list { margin:10px 0 0; max-height:max(210px, 100vh - 700px); overflow:auto; border-top:1px solid var(--line); }
   #evbox .ev-row { display:flex; gap:12px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--line); font-size:13.5px; }
   #evbox .ev-row b.ev-k { min-width:44px; }
   #evbox .ev-row .ev-t { flex:1; min-width:0; } #evbox .ev-row .ev-t small { color:var(--dim); display:block; font-size:12.5px; }

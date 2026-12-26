@@ -17,7 +17,7 @@ addStyle("f8-travel", `
   #travelbox .tg-key { min-width:0; }
   #travelbox .tg-head { display:flex; align-items:center; gap:10px; font-size:12px; color:var(--dim, #9aa3b2); }
   #travelbox .tg-hint { margin:0 160px 10px 0; min-height:28px; display:flex; align-items:center; }
-  #travelbox .tg-counts { min-width:0; }
+  #travelbox .tg-counts { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #travelbox .tg-head button { white-space:nowrap; flex:none; }
   #travelbox .tg-head b { color:var(--text, #e8eaf0); font-size:15px; }
   #travelbox canvas { width:100%; height:clamp(72px, 9.6vh, 170px); display:block; margin-top:6px; border-radius:6px; background:var(--side); }

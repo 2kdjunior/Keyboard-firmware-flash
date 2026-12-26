@@ -55,9 +55,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   // What fired and why
   await tab(page, "fired");
   await page.waitForSelector("#evbox #evgo");
-  ok(/What fired and why/.test(await text(page, "#evbox")) && /keeps the last 256/.test(await fold(page, "#evbox")), "Test > What fired: 'What fired and why' card");
-  ok(!(await page.$("#evclear, #evlist, #evbox .ev-score")), "before following: only the title, a line and the button");
-  await page.click("#evgo");
+  ok(/keeps the last 256/.test(await page.textContent("#evbox")) && (await text(page, "#evgo")) === "Pause", "Test > What fired follows by itself when you open it");
   await page.waitForFunction(() => document.querySelectorAll("#evbox .ev-row").length >= 8, null, { timeout: 15000 });
   const words = await text(page, "#evlist");
   ok(/W fired early at 0\.\d\d mm, 0\.\d ms after it started moving\. A clean press\./.test(words), "a clean early press in words");
@@ -91,7 +89,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const mb = meantBefore.find((r) => r[0] === meantKey), ma = meantAfter.find((r) => r[0] === meantKey);
   ok(ma && +ma[7] >= +(mb?.[7] || 0) + 1, `'That was meant' on ${meantKey}: counted in the scorecard (${mb?.[7]} -> ${ma?.[7]})`);
   await page.click("#evgo");
-  ok(/off/.test(await text(page, "#evbox h4")), "stop following");
+  ok(/Follow what fires/.test(await text(page, "#evgo")), "pause");
   await page.click("#evclear");
   await page.waitForFunction(() => !document.querySelector("#evbox .ev-row"));
   ok(!(await page.$("#evbox .ev-score")), "a new session starts empty");

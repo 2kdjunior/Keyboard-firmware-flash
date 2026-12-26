@@ -594,8 +594,8 @@ drawKeyboard();
 function fitKb() {
   const box = document.querySelector("#kbsec .kbscroll"), el = $("kb");
   if (!box || !box.clientWidth) return;
-  const most = innerHeight < 760 ? 0.86 : innerHeight >= 1000 ? 1.2 : 1;
-  el.style.zoom = Math.min(most, (box.clientWidth - 24) / kbW, (innerHeight * 0.38) / kbH).toFixed(3);
+  const most = innerHeight < 760 ? 0.86 : innerHeight >= 1300 && innerWidth >= 1900 ? 1.6 : innerHeight >= 1000 ? 1.2 : 1;
+  el.style.zoom = Math.min(most, (box.clientWidth - 24) / kbW, (innerHeight * (innerHeight < 800 ? 0.31 : 0.38)) / kbH).toFixed(3);
 }
 new ResizeObserver(fitKb).observe(document.querySelector("#kbsec .kbscroll"));
 addEventListener("resize", fitKb);
@@ -804,7 +804,7 @@ function goPage(name) {
   // Test keys starts watching by itself (not during the key test, which has its own)
   if (keyTestOn && name !== "check") keyTest(false);
   if (name === "live" && kb && !liveOn && !livePaused) toggleLive();
-  if (name !== was) window.scrollTo({ top: 0 });
+  if (name !== was) document.querySelector(".app").scrollTop = 0;
   for (const w of pageWatchers) w(name);
 }
 document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => goPage(b.dataset.tab)));

@@ -35,7 +35,7 @@ export function createShell({ $, goPage }) {
   document.querySelectorAll("[popovertarget]").forEach((b) => b.setAttribute("aria-expanded", "false"));
   const closeAll = () => document.querySelectorAll(":popover-open").forEach((p) => p.hidePopover());
   addEventListener("resize", closeAll);
-  addEventListener("scroll", closeAll, { passive: true });
+  document.querySelector(".app").addEventListener("scroll", closeAll, { passive: true });
   $("devmenu").addEventListener("click", (e) => { if (e.target.closest("button")) $("devmenu").hidePopover(); });
   document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => goPage(b.dataset.go)));
 
