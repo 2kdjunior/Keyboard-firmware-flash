@@ -226,7 +226,7 @@ const world = (opt) => {
     p = await open({ web: true, none: true }, p); await scr(p, "wait"); await main(p); ok(await p.evaluate(() => W.asked === 1), "in a browser: asks for the keyboard with the browser's own list");
     ok(!p.errs.length, "no page errors " + p.errs);
     // A5. keyboards that can't
-    for (const [vid, pid, name, re, set] of [[0x352d, 0x2382, "A75", /scrambles/], [0x1532, 0x02a6, "Huntsman", /never sends them anything/], [0x31e3, 0x1300, "60HE", /too small/], [0x3151, 0x4015, "K86", /no version for the chip/, true]]) {
+    for (const [vid, pid, name, re, set] of [[0x352d, 0x2382, "A75", /scrambles/, true], [0x1532, 0x02a6, "Huntsman", /never sends them anything/], [0x31e3, 0x1300, "60HE", /too small/], [0x3151, 0x4015, "K86", /no version for the chip/, true]]) {
       p = await open({ none: true }, p); await p.evaluate(([v, q, m]) => { const d = W.maker(); Object.assign(d, { vendorId: v, productId: q, productName: m }); W.add(d); }, [vid, pid, name]); await scr(p, "never");
       ok(re.test(await txt(p)) && !!(await p.$(".akb-go")) === !!set, `${name}: can't, said plainly${set ? ", settings still offered" : ""}`); if (pid === 0x2382 || set) await shot(p, `1-never-${name}`);
     }
@@ -239,7 +239,7 @@ const world = (opt) => {
       const mock = new Function(`${src.slice(src.indexOf("const mock ="), src.indexOf("(async () => {"))}; return mock;`)();
       const ry = src.slice(src.indexOf("const ryStock ="), src.indexOf("// The maker's update packages")) + src.slice(src.indexOf("const ryZip ="), src.indexOf("const mock ="));
       const { ryStock, ryZip } = new Function("execFileSync", `${ry}; return { ryStock, ryZip };`)(execFileSync);
-      const root = path.resolve(APP, ".."), T = path.join(root, "fw/keyboards/soul-at32/tests"), bin = "/tmp/sa_bridge_addkb";
+      const root = path.resolve(APP, ".."), T = path.join(root, "fw/keyboards/soul-at32/tests"), bin = process.env.BRIDGE_BIN || "/tmp/sa_bridge_addkb";
       execFileSync("cc", ["-O1", "-DSA_HOST_TEST", `-I${root}/fw/include`, `-I${T}`, ...["soul_at32", "soul_wiring", "soul_finder", "soul_rescue"].map((x) => `${root}/fw/src/${x}.c`), `${T}/sa_bridge.c`, `${T}/sa_fake_board.c`, "-o", bin]);
       const br = spawn(bin, [], { stdio: ["pipe", "pipe", "inherit"] }), q = []; let buf = "", chain = Promise.resolve();
       br.stdout.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { q.shift()?.(buf.slice(0, i)); buf = buf.slice(i + 1); } });

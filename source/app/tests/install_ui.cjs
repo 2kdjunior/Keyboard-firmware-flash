@@ -106,7 +106,7 @@ const mock = () => {
   await p.waitForTimeout(200);
   ok(/Saved 1 stock file/.test(await p.textContent("#status")), "stock backup button reports where it saved");
   ok(/Supported now: MADLIONS MAD68 HE Limited/.test(await p.textContent("#caught")), "the saved stock file is checked straight away");
-  await p.setInputFiles("#checkfile", "/mnt/project-files/madlions-68he/stock-backup/MAD68HE-Limited-105C-stock-v1.01.bin");
+  await p.setInputFiles("#checkfile", process.env.STOCK_105C || "/mnt/project-files/madlions-68he/stock-backup/MAD68HE-Limited-105C-stock-v1.01.bin");
   await p.waitForFunction(() => document.querySelectorAll("#caught .dev").length >= 2);
   const chk = (await p.textContent("#caught .dev")).replace(/\s+/g, " ");
   ok(/Supported now/.test(chk) && /VID_373B&PID_2027/.test(chk) && /APM32F405/.test(chk), "Check a firmware file reads the IDs and chip from the file: " + chk.slice(0, 120));

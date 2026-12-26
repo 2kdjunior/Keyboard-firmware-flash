@@ -200,7 +200,7 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     await p.waitForFunction(() => document.querySelector("#devs .dev"));
     await p.waitForTimeout(800);
     const dev = await text(p, "#devs");
-    ok(re.test(dev) && (extra === "drunkdeer" ? /not known/.test(dev) && /Not yet: needs a closer look/.test(dev) : /Not yet: possible later/.test(dev)), `${what}: listed as ${extra === "drunkdeer" ? "research, chip not known" : "later"}`);
+    ok(re.test(dev) && (extra === "drunkdeer" ? /not known/.test(dev) && /Not tried on a real one yet: Soul HE can learn the way/.test(dev) : /Not yet: possible later/.test(dev)), `${what}: listed as ${extra === "drunkdeer" ? "research, chip not known" : "later"}`);
     ok((await p.evaluate(() => document.querySelector("#nuphybox").innerHTML)) === "" && !(await p.evaluate(() => window.__dd)), `${what}: not taken for an Air75 HE (no NuPhy box, nothing sent)`);
     ok(p.errs.length === 0, `${what}: no page errors ` + JSON.stringify(p.errs));
     await p.close();

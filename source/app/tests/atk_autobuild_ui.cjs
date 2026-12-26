@@ -8,7 +8,7 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const [good0, s105c] = process.argv.slice(2);
-const good = "/tmp/atk68v2pro-fake-stock.bin";
+const good = require("node:path").join(require("node:os").tmpdir(), "atk68v2pro-fake-stock.bin");
 { const b = fs.readFileSync(good0); b.writeUInt16BE(0x1048, 2); b.writeUInt16BE(0x2002, 6); fs.writeFileSync(good, b); }
 const broken = good;
 

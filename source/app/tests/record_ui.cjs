@@ -10,11 +10,13 @@ const { chromium } = require("playwright");
 const APP = path.join(__dirname, "..");
 let fails = 0;
 const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ? "" : "  " + more)); if (!c) fails++; };
-const css = /<style>([\s\S]*?)<\/style>/.exec(fs.readFileSync(path.join(APP, "index.html"), "utf8"))[1];
-const PAGE = `<!doctype html><title>t</title><style>${css}</style><body><main style="padding:24px"><section id="r"></section></main>`;
+// The page's own look: the style sheets index.html loads
+const css = (fs.readFileSync(path.join(APP, "index.html"), "utf8").match(/<link [^>]*rel="?stylesheet"?[^>]*>/g) || []).join("");
+ok(css, "index.html has style sheets");
+const PAGE = `<!doctype html><title>t</title>${css}<body><main style="padding:24px"><section id="r"></section></main>`;
 const srv = http.createServer((q, s) => {
   if (q.url === "/") { s.setHeader("content-type", "text/html"); return s.end(PAGE); }
-  s.setHeader("content-type", "text/javascript");
+  s.setHeader("content-type", /\.css$/.test(q.url) ? "text/css" : "text/javascript");
   try { s.end(fs.readFileSync(path.join(APP, path.normalize(q.url)))); } catch { s.statusCode = 404; s.end(); }
 });
 const pretend = () => {
