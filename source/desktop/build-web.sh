@@ -11,6 +11,8 @@ cp ../app/index.html ../app/icon.svg ../app/icon.png ../app/board.js ../app/*.mj
 (cd ../app && find . -mindepth 2 -name "*.mjs" ! -path "./tests/*") | while read -r f; do
   mkdir -p "web/$(dirname "$f")" && cp "../app/$f" "web/$f"
 done
+# The page's look (3.0)
+mkdir -p web/ui && cp ../app/ui/*.css web/ui/
 # Geist fonts (SIL Open Font License) so the pages look the same offline
 mkdir -p web/fonts && cp ../app/fonts/*.woff2 ../app/fonts/OFL-Geist.txt web/fonts/
 mkdir -p web/firmware/soul-v1 && cp ../app/firmware/soul-v1/*.bin web/firmware/soul-v1/

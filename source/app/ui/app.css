@@ -56,7 +56,8 @@ a { color:var(--accent); text-underline-offset:3px; }
 .brand img { width:26px; height:26px; }
 .app { display:grid; grid-template-columns:minmax(0, 1fr); }
 body.connected .app { grid-template-columns:var(--railw) minmax(0, 1fr); }
-main { width:100%; max-width:1228px; margin:0 auto; padding:0 24px 88px; min-width:0; }
+main { width:100%; max-width:1228px; margin:0 auto; padding:0 24px 32px; min-width:0; }
+body:has(#savebar.dirty) main { padding-bottom:88px; } /* room for the save bar */
 
 /* Keyboard name and its menu */
 .devpill { position:relative; }
@@ -124,7 +125,7 @@ h3 { font-size:15px; line-height:1.35; margin:0 0 12px; font-weight:600; }
 h4 { font-weight:600; }
 h2 + p.note, h3 + p.note { margin-top:0; }
 p.note, .note { color:var(--dim); font-size:13.5px; line-height:1.55; }
-p.note { margin:0 0 12px; max-width:72ch; }
+p.note { margin:0 0 12px; max-width:72ch; text-wrap:pretty; }
 .eyebrow { font-size:12.5px; color:var(--faint); }
 .num, .val, .k .sub, .k .sub2, #kptime, td, .mono { font-family:var(--mono); font-variant-numeric:tabular-nums; }
 .fact b, .onbox span, .gllines dd { font-variant-numeric:tabular-nums; }
@@ -490,7 +491,7 @@ th { color:var(--faint); font-weight:500; font-size:12px; vertical-align:bottom;
 .tablewrap { overflow-x:auto; margin-top:10px; }
 
 /* Narrow window */
-@media (max-width:1100px) { :root { --railw:76px; } main { padding:0 16px 88px; } .top { padding:0 16px; gap:12px; } .tabs { padding:8px 6px; } .tabs button { font-size:11.5px; } .two { gap:0 32px; } .pgroup .row { grid-template-columns:120px minmax(0, 1fr) auto; gap:10px; } .pgroup .row .val { font-size:14px; min-width:72px; } #pretendbar { display:none; } }
+@media (max-width:1100px) { :root { --railw:76px; } main { padding-left:16px; padding-right:16px; } .top { padding:0 16px; gap:12px; } .tabs { padding:8px 6px; } .tabs button { font-size:11.5px; } .two { gap:0 32px; } .pgroup .row { grid-template-columns:120px minmax(0, 1fr) auto; gap:10px; } .pgroup .row .val { font-size:14px; min-width:72px; } #pretendbar { display:none; } }
 @media (max-height:720px) { .tabs button { min-height:50px; padding:6px 2px 5px; } #kbsec { padding-top:12px; } .selbar { margin-top:12px; } }
 
 /* Motion: fewer and gentler when asked */

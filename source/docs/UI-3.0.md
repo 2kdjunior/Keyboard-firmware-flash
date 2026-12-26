@@ -46,7 +46,7 @@ keys right under the drawing, profiles at the top.**
 | Home: On the keyboard now | "On now" on the setup, "Everything that is on" under Actuation |
 | Home: firmware, back to stock, other keyboards | Settings, Firmware. First screen with no keyboard |
 | Settings: MadLions updater | Settings, Firmware |
-| Remap, Lighting | Lights, a page of its own. The colour shows on the big picture |
+| Remap, Lighting | Lights, a page of its own. The colour shows on the big picture. Soul AT32's light finder is there too (was on Home) |
 | Sidebar profile list | Four buttons, top bar |
 | Game setup "Typing" | Quick setup "Typing" (same numbers, it was there twice) |
 
@@ -58,7 +58,23 @@ and its Undo puts both back.
 
 Height in px / words / controls showing. Keycaps are not counted.
 
-@@TABLE@@
+| Page | 2.28 | 3.0 |
+|---|---|---|
+| No keyboard yet | 860 / 86 / 3 | 860 / 48 / 3 |
+| Home | 1136 / 170 / 12 | gone, its parts moved |
+| Actuation (Performance) | 1229 / 141 / 11, greyed out until a key is picked | 860 / 104 / 21, all usable |
+| Keys (Remap) | 1438 / 168 / 17 | 935 / 131 / 16 |
+| Game keys: SOCD | 1017 / 131 / 8 | 860 / 86 / 9 |
+| Game keys: Quick Stop and more | 1417 / 211 / 18 | 860 / 172 / 19 |
+| Game keys: Switch by game | 860 / 79 / 7 | 860 / 57 / 7 |
+| Key Print: Record and tune | 860 / 102 / 10 | 860 / 77 / 10 |
+| Key Print: Lowest point mode | 1194 / 204 / 20 | 990 / 180 / 20 |
+| Key Print: Practice | 866 / 106 / 9 | 860 / 80 / 9 |
+| Lights | 860 / 38 / 8 | 860 / 17 / 6 |
+| Test: Watch keys | 1326 / 204 / 15 | 1054 / 153 / 11 |
+| Test: Check keys | 887 / 113 / 9 | 985 / 91 / 9 (has the picture now) |
+| Test: What fired | 860 / 54 / 5 | 860 / 31 / 5 |
+| Settings | 1210 / 200 / 16 | 860 / 151 / 16, Firmware 860 / 45 / 5 |
 
 ## For the code
 
