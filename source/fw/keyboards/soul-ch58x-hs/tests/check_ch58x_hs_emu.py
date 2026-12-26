@@ -445,7 +445,8 @@ def main() -> None:
     gaps = [b - a for a, b in zip(t_switch, t_switch[1:])]
     check(stop == "watched" and seen[:3] == [1, 0, 1],
           f"high speed first, then full speed, then high speed again ({seen[:3]}, {stop})")
-    check(len(gaps) >= 2 and all(1900 <= g <= 2600 for g in gaps[:2]), f"  about 2 s apart ({gaps[:2]} ms)")
+    # (time runs 200 times too fast here: one pass of the main loop is up to 0.4 s)
+    check(len(gaps) >= 2 and all(1600 <= g <= 2800 for g in gaps[:2]), f"  about 2 s apart ({gaps[:2]} ms)")
     check("reset" not in r.events and chip.keep == 0xA1 and not r.bad,
           f"  no reset, no flash write outside Soul's pages (keep {chip.keep:#04x})")
     check(heard.get("switches") == len(seen) and heard.get("port") == 1,
