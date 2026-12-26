@@ -17,7 +17,8 @@
 
 // Soul AT32 scans with src/soul_at32.c instead, and boards whose keys sit
 // behind external SPI ADCs with spi_adc_scan.c
-#if !defined(SOUL_AT32_UNIVERSAL) && !defined(SOUL_SPI_ADC_SCAN)
+#if !defined(SOUL_AT32_UNIVERSAL) && !defined(SOUL_SPI_ADC_SCAN) &&           \
+    !defined(SOUL_INSTANT)
 
 #include "at32f402_405.h"
 

@@ -245,6 +245,20 @@ void matrix_init(void);
  */
 void matrix_recalibrate(bool reset_bottom_out_threshold);
 
+#if defined(ANALOG_HAS_KEY_RELEASE)
+/**
+ * @brief Let go of one key: its readings have stopped coming (a silent
+ * reader). It presses again like any new press once they are back
+ */
+void matrix_release_key(uint8_t key);
+
+/**
+ * @brief The driver has turned a key's readings round (4095 - reading): turn
+ * its rest round with them
+ */
+void matrix_mirror_key(uint8_t key);
+#endif
+
 /**
  * @brief Update the key matrix to reflect the current state of the keys
  *

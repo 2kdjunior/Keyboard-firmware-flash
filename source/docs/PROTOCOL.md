@@ -540,3 +540,19 @@ Host regression from source/core, with no keyboard attached
 For 1,000 groups of A followed by four D taps, a7b5148 counted 4,000
 changes and 280,000 total gap ms. The corrected result is 1,000 and 10,000.
 This validates the counters, with no claim of reduced input latency.
+
+## Soul Instant 68: the three readers (0xBA, `soul-instant` only)
+
+INFO (C0) byte [25] is 5 on this keyboard. Numbers are little endian. Request [1] picks the answer:
+
+[1] = 0, summary: [1] 1 = version of this answer, [2] readers (3), [3] readers heard now (bit 0 =
+reader 1), [4..5] build of the readers' program carried in the talker, [6] readers the loader was
+asked for at this start, [7] bit 0 this is talker B, bit 1 the other talker's socket has 5 V,
+bit 2 this one's has, [8..9] us between two turns of a key at rest.
+
+[1] = 1, 2 or 3, one reader: [1] the same, [2] bit 0 heard now, bit 1 it says it is another reader
+(its legs 40/41, or crossed wires), [3..4] the build it runs (0 = not told yet), then since power-up
+[5..8] good frames, [9..12] bad ones, [13..16] missed ones, [17..20] times its stream was lined up
+again, [21..22] times it fell silent for 1 ms. [23] status, [24] error, [25] tries and [26..29]
+detail of the loader (`instant/loader/instant_loader.h`). [30..32] inputs whose reading falls when
+the key goes down, [33..35] inputs that have shown it themselves (bit = input of the reader).

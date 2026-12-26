@@ -2258,6 +2258,35 @@ static uint32_t matrix_age_us(uint32_t cycles) {
   return (board_cycle_count() - cycles) / (F_CPU / 1000000);
 }
 
+#if defined(ANALOG_LIVE_WAKE)
+/**
+ * @brief A key that was at rest has moved, and its reading came in before its
+ * turn: work on it now. If it can fire, let go or start a press on it, it has
+ * the whole work and is live from here on.
+ */
+__attribute__((noinline)) static void
+matrix_scan_wake(uint32_t i, uint32_t raw16, uint32_t now_us, bool lowest) {
+  const int32_t v = (int32_t)raw16 - (live_n ? live16 : cm16);
+  const int32_t err = matrix_filter2(
+      i, (uint32_t)M_MAX(0, M_MIN(v, ADC_MAX_VALUE * 16)));
+  const key_state_t *const km = &key_matrix[i];
+  const uint32_t f = km->adc_filtered;
+  WINDOW_MIN(i) = (uint16_t)M_MIN(WINDOW_MIN(i), f);
+  WINDOW_MAX(i) = (uint16_t)M_MAX(WINDOW_MAX(i), f);
+  const quiet_t *const q = &quiet[i];
+  if (f >= q->adc) {
+    const uint32_t d =
+        adc_to_distance((uint16_t)f, km->adc_rest_value, km->adc_bottom_out_value);
+    if (d - q->lo <= q->span)
+      return;
+  }
+  matrix_scan_key(i, now_us, lowest, err);
+}
+#define LIVE_LOOK true
+#else
+#define LIVE_LOOK live_n
+#endif
+
 /**
  * @brief Live read: work on the live readings that have come in
  */
@@ -2270,6 +2299,12 @@ __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
     const uint32_t now_us = soul_now_us() - age_us;
     for (uint32_t k = 0; k < r.n; k++) {
       const uint32_t i = r.key[k], j = matrix_live_index(i);
+#if defined(ANALOG_LIVE_WAKE)
+      if (j == live_n) {
+        matrix_scan_wake(i, r.raw16[k], now_us, lowest);
+        continue;
+      }
+#endif
       // (Off the list since, or older than the reading its turn worked on)
       if (j == live_n || (int32_t)(now_us - live[j].us) <= 0)
         continue;
@@ -2372,11 +2407,27 @@ static bool matrix_scan_columns(void) {
       // and the neighbour shadow was a frame old (2.10)
       matrix_frame_begin();
   }
+#if defined(ANALOG_LIVE_WAKE)
+  // The one waited for is not in but another is: go there. (After a stop of
+  // just under a frame it would wait here for column 0 for good, and then
+  // work on all of them at once, every time)
+  if (analog_column_seq(col_next) == col_seen[col_next]) {
+    const uint32_t now = board_cycle_count();
+    uint32_t oldest_age = 0;
+    for (uint32_t c = 0; c < col_count; c++) {
+      const uint32_t age = now - analog_column_cycles(c);
+      if (analog_column_seq(c) != col_seen[c] && age >= oldest_age) {
+        oldest_age = age;
+        col_next = (uint8_t)c;
+      }
+    }
+  }
+#endif
   // At most one frame: a column converted twice since is still worked on
   // once, with its newest readings
   for (uint32_t n = 0; n < col_count; n++) {
 #if defined(MATRIX_LIVE)
-    if (live_n)
+    if (LIVE_LOOK)
       matrix_scan_live(lowest);
 #endif
     const uint32_t c = col_next;
@@ -2451,6 +2502,39 @@ void matrix_column_hook(void) {
 #endif
   if (matrix_scan_columns())
     col_live = true;
+}
+#endif
+
+#if defined(ANALOG_HAS_KEY_RELEASE)
+/**
+ * @brief Start a key again at a rest reading: not pressed, nothing under way
+ */
+MATRIX_COLD static void matrix_key_at_rest(uint32_t i, uint16_t rest) {
+  key_matrix[i].adc_rest_value = rest;
+  key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, rest);
+  const uint8_t calm = mf2_key[i].calm;
+  matrix_filter_seed(i, rest);
+  mf2_key[i].calm = calm;
+  if (key_matrix[i].is_pressed)
+    layout_key_changed = true;
+  key_matrix[i].is_pressed = false;
+  key_matrix[i].key_dir = KEY_DIR_INACTIVE;
+  key_matrix[i].distance = key_matrix[i].extremum = 0;
+  intent_state[i] = (intent_state_t){0};
+  bitmap_set(matrix_pressed, i, false);
+  quiet[i].adc = QUIET_AWAKE;
+  WINDOW_MIN(i) = UINT16_MAX;
+  WINDOW_MAX(i) = 0;
+  matrix_live_note(i, false, false, 0, 0);
+}
+
+void matrix_release_key(uint8_t key) {
+  matrix_key_at_rest(key, key_matrix[key].adc_rest_value);
+}
+
+void matrix_mirror_key(uint8_t key) {
+  boot_rest[key] = ADC_MAX_VALUE - boot_rest[key];
+  matrix_key_at_rest(key, ADC_MAX_VALUE - key_matrix[key].adc_rest_value);
 }
 #endif
 

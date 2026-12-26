@@ -601,6 +601,8 @@ def main() -> None:
         inc += [f"-I{tusb / 'portable' / 'synopsys' / 'dwc2'}"]
     if getattr(drv.tinyusb, "fsdev_port_header", None):
         inc += [f"-I{tusb / 'portable' / 'st' / 'stm32_fsdev'}", f"-I{FW / 'hardware' / driver}"]
+    if soul_cfg.get("instant"):
+        inc += [f"-I{ROOT / 'instant' / 'loader'}", f"-I{ROOT / 'instant' / 'common'}"]
     mcu = list(drv.toolchain.mcu_flags)
     sdk_srcs: list[Path] = []
     asm: list[Path] = []
@@ -772,6 +774,15 @@ def main() -> None:
     for s in asm:
         jobs.append((Path(s), mcu + ["-x", "assembler-with-cpp"]))
 
+    if soul_cfg.get("instant"):
+        # Soul Instant 68: the readers' programmer and the readers' program
+        # it carries (instant/PLAN.md)
+        inst = ROOT / "instant"
+        # (stm32g4_flash.c is built by fw/src/hardware/at32f405xx/instant_loader_flash.c)
+        for s in sorted((inst / "loader").glob("*.c")):
+            if s.name == "stm32g4_flash.c":
+                continue
+            jobs.append((s, common + warn_src))
     objs = []
     procs = []
     for i, (src, cflags) in enumerate(jobs):

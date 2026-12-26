@@ -30,6 +30,9 @@
 #include "soul_vendor.h"
 #include "tusb.h"
 #include "wear_leveling.h"
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_INSTANT
+#include "soul_instant.h"
+#endif
 
 #if !defined(SOUL_RESCUE_MAX_FAILED)
 #define SOUL_RESCUE_MAX_FAILED 3
@@ -371,6 +374,15 @@ __attribute__((noreturn)) static void soul_leave_now(uint32_t request,
   __disable_irq();
   if (!keep_settings)
     soul_erase_own_pages();
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_INSTANT
+  // Every way out is the chip's own USB loader. The start-up check in the
+  // first 2 KB sees this word right after the reset and goes there with
+  // nothing of the chip set up yet
+  _board_bootloader_flag[0] = BOOTLOADER_MAGIC;
+  (void)request;
+  __DSB();
+  NVIC_SystemReset();
+#endif
 #if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY
   // The chip's own recovery mode talks on the full-speed pins, which the
   // Air75 HE does not wire to its USB-C socket: NuPhy's updater instead
@@ -510,7 +522,8 @@ __attribute__((noreturn, used)) void soul_reset_c(void) {
   soul_nuphy_arm();
 #endif
 
-  if (!soul_image_ok()) {
+  // (On the Soul Instant the check in the first 2 KB has done this already)
+  if (SOUL_AT32_VENDOR != SOUL_VENDOR_INSTANT && !soul_image_ok()) {
     SOUL_DIAG(SOUL_DIAG_IMAGE);
     soul_leave_now(SOUL_REQUEST_UPDATER, true);
   }
@@ -587,7 +600,13 @@ void soul_vendor_start(void) {
     _board_bootloader_flag[0] = 0;
 #endif
   const bool power_on = crm_flag_get(CRM_POR_RESET_FLAG) == SET;
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_INSTANT
+  // One hang is no reason to stay in the loader: it counts as a failed start
+  // like any other (three in a row do it)
+  const bool wdt = false;
+#else
   const bool wdt = crm_flag_get(CRM_WDT_RESET_FLAG) == SET;
+#endif
   crm_flag_clear(CRM_ALL_RESET_FLAG);
 
   soul_rescue_load(&soul_rescue);
@@ -599,7 +618,9 @@ void soul_vendor_start(void) {
                            &soul_usb_taken);
   soul_rescue_store(&soul_rescue);
 
-#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY || SOUL_AT32_VENDOR == SOUL_VENDOR_W669
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_NUPHY ||                                   \
+    SOUL_AT32_VENDOR == SOUL_VENDOR_W669 ||                                    \
+    SOUL_AT32_VENDOR == SOUL_VENDOR_INSTANT
   // Never asked for here (soul_leave_now), and not wired on this board
   if (action == SOUL_RESCUE_ROM)
     soul_leave_now(SOUL_REQUEST_UPDATER, true);
@@ -688,6 +709,10 @@ void soul_vendor_task(void) {
 bool soul_vendor_command(const uint8_t *in, uint8_t *out, bool *handled) {
   (void)out;
   *handled = true;
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_INSTANT
+  if (in[0] == INSTANT_CMD)
+    return instant_command(in, out);
+#endif
   if (in[0] == SOUL_VENDOR_CMD_LEAVE) {
     // in [1] 0 = the maker's updater, keep Soul's settings; 1 = the same
     // after erasing them (going back to the stock firmware). No reply: the
@@ -719,6 +744,11 @@ bool soul_vendor_command(const uint8_t *in, uint8_t *out, bool *handled) {
 //--------------------------------------------------------------------+
 
 static void soul_fault(void) {
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_INSTANT
+  // Start again at once (a keyboard that works, not one in the loader); a
+  // fault at every start ends in the loader by the failed-start counter
+  NVIC_SystemReset();
+#endif
   SOUL_DIAG(SOUL_DIAG_FAULT);
   soul_leave_now(SOUL_REQUEST_UPDATER, true);
 }

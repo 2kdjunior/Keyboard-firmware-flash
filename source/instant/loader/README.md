@@ -1,0 +1,21 @@
+# The readers' programmer (runs on talker A)
+
+`instant_loader.h` is the whole interface. `instant_loader_run(mask)` blocks, so call it before USB starts or run USB from `instant_loader_idle_hook()`.
+That hook must feed the watchdog: the longest time between two calls is about 4 ms (slower if interrupts are heavy).
+
+| File | What |
+| --- | --- |
+| `instant_loader.c/.h` | tries, status, order of things |
+| `stm32g4_flash.c/.h` | halt at reset, chip checks, boot setting, page by page writing, reading back |
+| `swd.c/.h` | the debug wire protocol (ADIv5) |
+| `instant_pins.h` | the six pins of talker A |
+| `instant_image.c` | brings in `../reader/reader_image.h`, the program written to the readers. Do not include that header next to `instant_loader.h` |
+| `make_load_file.py` | talker .bin to the 256 KB first-load file |
+| `LOADING.md` | for the owner |
+| `test/` | `make` = PC tests, `make arm AT32=<library>` = the real ARM code in Unicorn |
+
+- Order for a reader that differs: put zeros over the start address, erase page 0, write the other pages, write page 0, start address last, compare all of it. A cut anywhere leaves a reader that does not start.
+- Clock 1 MHz, then 0.5 and 0.2 MHz on the second and third try. The second try resets through the debug port instead of RRST.
+- RRST low is given 5 ms (1.4 ms needed: 2.2k and 3 x 100 nF), high 2 ms (0.15 ms needed).
+- Read protection is never changed. The boot bits are written only if the chip could not start from flash.
+- After a run RSWCLK1-3 stay driven low and RSWDIO is an input with pull-up. Set all four to plain inputs before switching S_EN off.

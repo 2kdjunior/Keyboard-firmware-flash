@@ -18,6 +18,9 @@
 #include "at32f402_405.h"
 #include "soul_lanes.h"
 #include "soul_vendor.h"
+#if defined(SOUL_INSTANT)
+#include "soul_instant.h"
+#endif
 #include "tusb.h"
 #include "usb_descriptors.h"
 #if defined(SOUL_SETTINGS_OFFSET)
@@ -530,6 +533,9 @@ void board_task(void) {
 #if defined(RGB_NUM_LEDS)
   // Lighting (Soul AT32 with a light block, src/soul_light.c)
   rgb_task();
+#endif
+#if defined(SOUL_INSTANT)
+  instant_task();
 #endif
 #if defined(SOUL_AT32_VENDOR)
   soul_vendor_task();

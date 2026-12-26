@@ -68,6 +68,10 @@
 #define SOUL_VENDOR_NUPHY 3
 // Bytech "BY" boards (APM32F4, STM32F405 build): include/soul_bytech.h
 #define SOUL_VENDOR_BYTECH 4
+// The Soul Instant 68 (fw/keyboards/soul-instant): Soul's own board, no
+// maker's updater. The chip's own USB loader takes its place, and a small
+// check in the first 2 KB (instant_board.c) goes there when the image is bad
+#define SOUL_VENDOR_INSTANT 5
 // Witmod W669 (fw/keyboards/w669-at32). 0x69, not 5: other boards may take
 // the small numbers; this one only has to differ from them
 #define SOUL_VENDOR_W669 0x69

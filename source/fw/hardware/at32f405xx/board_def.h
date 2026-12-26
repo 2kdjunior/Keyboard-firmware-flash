@@ -29,6 +29,18 @@
 // AT32 scan (src/soul_at32.c) reads every key in `analog_task` instead, so
 // there every `matrix_scan` call is a new frame.
 #define ANALOG_HAS_FRAME_COUNT 1
+#if defined(SOUL_INSTANT)
+// The readings come from three reader processors (instant_link.c): columns by
+// the clock, moving keys as soon as their frame is in, also keys that were at
+// rest until then, and one reader's keys let go when it falls silent
+#define ANALOG_HAS_KEY_COUNT 1
+#define ANALOG_HAS_COLUMN_SEQ 1
+#define ANALOG_HAS_LIVE 1
+#define ANALOG_LIVE_KEYS 12
+#define ANALOG_LIVE_WAKE 1
+#define ANALOG_HAS_HEALTH 1
+#define ANALOG_HAS_KEY_RELEASE 1
+#endif
 #else
 // The wiring block says how many keys the board has (`analog_num_keys`):
 // the matrix works only on those (r6: 61 of the 110 key slots on the MAD

@@ -1,0 +1,573 @@
+{
+  "name": "Soul Instant 68",
+  "manufacturer": "Soul",
+  "maintainer": "Soul",
+  "usb": {
+    "vid": "0x1209",
+    "pid": "0x0001",
+    "port": "hs"
+  },
+  "keyboard": {
+    "num_profiles": 4,
+    "num_layers": 4,
+    "num_keys": 68,
+    "num_advanced_keys": 32,
+    "num_macro_nodes": 128
+  },
+  "wear_leveling": {
+    "virtual_size": 16384,
+    "write_log_size": 32768
+  },
+  "hardware": {
+    "hse_value": 12000000,
+    "driver": "at32f405xx"
+  },
+  "analog": {
+    "raw": {
+      "input": [
+        "A0"
+      ],
+      "vector": [
+        1
+      ]
+    }
+  },
+  "calibration": {
+    "initial_rest_value": 4095,
+    "initial_bottom_out_threshold": 900
+  },
+  "layout": {
+    "keymap": [
+      [
+        {
+          "key": 0
+        },
+        {
+          "key": 1
+        },
+        {
+          "key": 2
+        },
+        {
+          "key": 3
+        },
+        {
+          "key": 4
+        },
+        {
+          "key": 5
+        },
+        {
+          "key": 6
+        },
+        {
+          "key": 7
+        },
+        {
+          "key": 8
+        },
+        {
+          "key": 9
+        },
+        {
+          "key": 10
+        },
+        {
+          "key": 11
+        },
+        {
+          "key": 12
+        },
+        {
+          "key": 13,
+          "w": 2.0
+        },
+        {
+          "key": 14
+        }
+      ],
+      [
+        {
+          "key": 15,
+          "w": 1.5
+        },
+        {
+          "key": 16
+        },
+        {
+          "key": 17
+        },
+        {
+          "key": 18
+        },
+        {
+          "key": 19
+        },
+        {
+          "key": 20
+        },
+        {
+          "key": 21
+        },
+        {
+          "key": 22
+        },
+        {
+          "key": 23
+        },
+        {
+          "key": 24
+        },
+        {
+          "key": 25
+        },
+        {
+          "key": 26
+        },
+        {
+          "key": 27
+        },
+        {
+          "key": 28,
+          "w": 1.5
+        },
+        {
+          "key": 29
+        }
+      ],
+      [
+        {
+          "key": 30,
+          "w": 1.75
+        },
+        {
+          "key": 31
+        },
+        {
+          "key": 32
+        },
+        {
+          "key": 33
+        },
+        {
+          "key": 34
+        },
+        {
+          "key": 35
+        },
+        {
+          "key": 36
+        },
+        {
+          "key": 37
+        },
+        {
+          "key": 38
+        },
+        {
+          "key": 39
+        },
+        {
+          "key": 40
+        },
+        {
+          "key": 41
+        },
+        {
+          "key": 42,
+          "w": 2.25
+        },
+        {
+          "key": 43
+        }
+      ],
+      [
+        {
+          "key": 44,
+          "w": 2.25
+        },
+        {
+          "key": 45
+        },
+        {
+          "key": 46
+        },
+        {
+          "key": 47
+        },
+        {
+          "key": 48
+        },
+        {
+          "key": 49
+        },
+        {
+          "key": 50
+        },
+        {
+          "key": 51
+        },
+        {
+          "key": 52
+        },
+        {
+          "key": 53
+        },
+        {
+          "key": 54
+        },
+        {
+          "key": 55,
+          "w": 1.75
+        },
+        {
+          "key": 56
+        },
+        {
+          "key": 57
+        }
+      ],
+      [
+        {
+          "key": 58,
+          "w": 1.25
+        },
+        {
+          "key": 59,
+          "w": 1.25
+        },
+        {
+          "key": 60,
+          "w": 1.25
+        },
+        {
+          "key": 61,
+          "w": 6.25
+        },
+        {
+          "key": 62
+        },
+        {
+          "key": 63
+        },
+        {
+          "key": 64
+        },
+        {
+          "key": 65
+        },
+        {
+          "key": 66
+        },
+        {
+          "key": 67
+        }
+      ]
+    ]
+  },
+  "keymap": [
+    [
+      "KC_ESCAPE",
+      "KC_1",
+      "KC_2",
+      "KC_3",
+      "KC_4",
+      "KC_5",
+      "KC_6",
+      "KC_7",
+      "KC_8",
+      "KC_9",
+      "KC_0",
+      "KC_MINUS",
+      "KC_EQUAL",
+      "KC_BACKSPACE",
+      "KC_INSERT",
+      "KC_TAB",
+      "KC_Q",
+      "KC_W",
+      "KC_E",
+      "KC_R",
+      "KC_T",
+      "KC_Y",
+      "KC_U",
+      "KC_I",
+      "KC_O",
+      "KC_P",
+      "KC_LEFT_BRACKET",
+      "KC_RIGHT_BRACKET",
+      "KC_BACKSLASH",
+      "KC_DELETE",
+      "KC_CAPS_LOCK",
+      "KC_A",
+      "KC_S",
+      "KC_D",
+      "KC_F",
+      "KC_G",
+      "KC_H",
+      "KC_J",
+      "KC_K",
+      "KC_L",
+      "KC_SEMICOLON",
+      "KC_QUOTE",
+      "KC_ENTER",
+      "KC_PAGE_UP",
+      "KC_LEFT_SHIFT",
+      "KC_Z",
+      "KC_X",
+      "KC_C",
+      "KC_V",
+      "KC_B",
+      "KC_N",
+      "KC_M",
+      "KC_COMMA",
+      "KC_DOT",
+      "KC_SLASH",
+      "KC_RIGHT_SHIFT",
+      "KC_UP",
+      "KC_PAGE_DOWN",
+      "KC_LEFT_CTRL",
+      "KC_LEFT_GUI",
+      "KC_LEFT_ALT",
+      "KC_SPACE",
+      "KC_RIGHT_ALT",
+      "MO(1)",
+      "KC_RIGHT_CTRL",
+      "KC_LEFT",
+      "KC_DOWN",
+      "KC_RIGHT"
+    ],
+    [
+      "KC_GRAVE",
+      "KC_F1",
+      "KC_F2",
+      "KC_F3",
+      "KC_F4",
+      "KC_F5",
+      "KC_F6",
+      "KC_F7",
+      "KC_F8",
+      "KC_F9",
+      "KC_F10",
+      "KC_F11",
+      "KC_F12",
+      "SP_MISCLICK",
+      "KC_PRINT_SCREEN",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "SP_LOOSER",
+      "SP_STRICTER",
+      "SP_WASD_SWAP",
+      "KC_HOME",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "SP_NOISE_CHECK",
+      "SP_LEARN_RESET",
+      "SP_LEARN",
+      "SP_RAPID_TRIGGER_MORE",
+      "SP_RAPID_TRIGGER_LESS",
+      "SP_MISSED",
+      "KC_END",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "SP_NKRO_TOGGLE",
+      "SP_MAC_MODE",
+      "SP_ACTUATION_HIGHER",
+      "SP_ACTUATION_DEEPER",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_AUDIO_VOL_UP",
+      "KC_MEDIA_PLAY_PAUSE",
+      "KC_TRNS",
+      "SP_GUI_LOCK",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_MEDIA_PREV_TRACK",
+      "KC_AUDIO_VOL_DOWN",
+      "KC_MEDIA_NEXT_TRACK"
+    ],
+    [
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS"
+    ],
+    [
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS",
+      "KC_TRNS"
+    ]
+  ],
+  "advanced_keys": [],
+  "macros": {},
+  "actuation": {
+    "actuation_point": 116,
+    "keys": []
+  },
+  "_soul": {
+    "pins_verified": true,
+    "pins_source": "the Soul Instant 68 board drawing (keys.csv)",
+    "defines": {
+      "SOUL_SPEED_MIN_DT_US": "200u"
+    },
+    "ldscript": "at32f405-soul-vendor.ld",
+    "flash_kb": 256,
+    "instant": true,
+    "vendor": {
+      "name": "instant",
+      "app_origin": "0x08000800",
+      "header_size": "0x800",
+      "app_limit": "0x08033000"
+    },
+    "note": "Five-processor keyboard: three STM32G431 readers stream to this AT32F405 (instant/PLAN.md). Loaded with the chip's own USB loader from 0x08000000; the first 2 KB is a small start-up check that never changes (instant_board.c)."
+  }
+}
