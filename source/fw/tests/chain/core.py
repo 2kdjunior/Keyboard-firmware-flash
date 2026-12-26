@@ -6,7 +6,18 @@
 test has set up Unicorn: time (one instruction a cycle), events at a time,
 interrupts taken between two blocks of code. A chip gives enter_irq(),
 irq_ready() and its registers."""
-from unicorn import UC_HOOK_BLOCK, UcError
+from unicorn import UC_HOOK_BLOCK, UC_HOOK_CODE, Uc, UcError
+
+
+def QuickUc(*what):
+    """Leaves out the chip tests' look at every single instruction (slow)"""
+    uc = Uc(*what)
+    add = uc.hook_add
+
+    def hook_add(kind, fn, *a, **k):
+        return 0 if kind == UC_HOOK_CODE and not a and not k else add(kind, fn, *a, **k)
+    uc.hook_add = hook_add
+    return uc
 
 
 class Core:

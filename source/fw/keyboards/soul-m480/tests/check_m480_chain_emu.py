@@ -20,6 +20,7 @@ import board_model as bm                    # noqa: E402
 import check_m480_emu as base               # noqa: E402
 import core                                 # noqa: E402
 
+base.Uc = core.QuickUc
 OPT = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
 ELF = Path([a for a in sys.argv[1:] if "=" not in a][0]).resolve()
 PINS = base.c_pin_map(HERE.parents[2] / "src" / "hardware" / "m480" / "soul_m480_hw.c")

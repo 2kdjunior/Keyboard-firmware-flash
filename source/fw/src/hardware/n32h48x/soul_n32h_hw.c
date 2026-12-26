@@ -491,6 +491,15 @@ static void sa_port_off(void) { sa_tick_off(); }
 static bool sa_port_setup(sa_chain_t *h) {
   if (!sa_port_map(h))
     return false;
+  // Outputs: one set / clear word (PBSC), pulls stay read, change, write
+  const uint32_t nops = sa_chain_ops(h);
+  for (uint32_t i = 0; i < nops; i++) {
+    sa_op_t *const o = &h->op[i];
+    if (((uint32_t)o->reg & 0x3FFu) == 0x24u) {
+      o->set |= o->clr << 16;
+      o->clr = 0;
+    }
+  }
   (void)sa_hw_adc(0); // (set up, and the sample time as n32h_convert has it)
   for (uint32_t n = 1; n <= 4; n++)
     for (uint32_t i = 0; i < 3; i++)

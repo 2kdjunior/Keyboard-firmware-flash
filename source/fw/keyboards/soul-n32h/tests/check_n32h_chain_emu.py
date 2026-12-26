@@ -20,6 +20,7 @@ import board_model as bm                    # noqa: E402
 import check_n32h_emu as base               # noqa: E402
 import core                                 # noqa: E402
 
+base.Uc = core.QuickUc
 OPT = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
 OUT = Path([a for a in sys.argv[1:] if "=" not in a][0]).resolve()
 PINS, LOCKED, ADC, _COMP = base.c_tables(HERE.parents[2] / "src" / "hardware" / "n32h48x" / "soul_n32h_hw.c")
