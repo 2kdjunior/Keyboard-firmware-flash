@@ -1,0 +1,139 @@
+// The numbers behind Actuation, Key Print and the undos, without a page:
+// Key Print's settings on a keyboard with more than 72 keys (protocol.mjs
+// kpApply), distances in mm that say what was typed (tune.mjs), one undo that
+// puts everything back (undo.mjs), what Key Print has and still needs
+// (printplan.mjs), and the presets against the firmware's limits.
+// usage: node tune_check.mjs
+import { Keyboard, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, SOCD, toUnits, toMm } from "../protocol.mjs";
+import { fakeKeyboard } from "../fake.mjs";
+import { mmText, snap, nudge, readNumber, speedText } from "../tune.mjs";
+import { readAll, putAll, createUndo, stopped } from "../undo.mjs";
+import { progress, progressLine, groupLine, groupsOf, resultLine } from "../printplan.mjs";
+import { pointsOf } from "../tryit.mjs";
+import { GAMES } from "../games.mjs";
+let checks = 0, fails = 0;
+const ok = (c, m) => { checks++; if (!c) { fails++; console.log("FAIL", m); } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const big = () => fakeKeyboard({ board: { numKeys: 104, keymap: [...Array(4)].map(() => new Array(104).fill(4)), pairs: [[31, 33], [17, 32]] }, strokes: (k, s) => (s > 0 ? 40 : 0) });
+
+// ---- Key Print on 104 keys: the command's bitmap ends at key 71
+{
+  const kb = new Keyboard(big(), 104);
+  await kb.keyPrint(true); await sleep(20); await kb.keyPrint(false);
+  const sug = await kb.kpSuggestions(), old = await kb.actuations(0);
+  const n = await kb.kpApply(0, [70, 71, 72, 80, 103], KP_APPLY_INTENT | KP_APPLY_DEAD_ZONES | KP_APPLY_ULTRA);
+  const act = await kb.actuations(0), soul = await kb.soulKeys(0);
+  ok(n === 5, `five keys asked, five changed (${n})`);
+  for (const k of [71, 72, 80, 103]) ok(act[k].point === sug[k].point && act[k].rtDown === sug[k].rtDown && act[k].rtUp === sug[k].rtUp
+    && soul[k].topDz === sug[k].topDz && soul[k].itPoint === sug[k].itPoint && soul[k].ultra === sug[k].ultraOk && soul[k].intent, `key ${k}: Key Print's numbers are on it`);
+  ok(act[73].point === old[73].point && act[79].point === old[79].point, "the keys next to them stay as they were");
+}
+
+// ---- What is typed is what is shown, on every travel
+for (const travel of [3200, 3500, 4000, 4200]) {
+  let bad = [];
+  for (let c = 1; c <= Math.floor(travel / 50); c++) { const t = (c * 0.05).toFixed(2), u = toUnits(+t, travel); if (u >= 1 && mmText(u, travel) !== t) bad.push(`${t}->${mmText(u, travel)}`); }
+  ok(!bad.length, `${travel / 1000} mm travel: every 0.05 typed comes back the same ${bad.slice(0, 4)}`);
+  bad = [];
+  for (let u = 0; u <= 255; u++) if (Math.abs(+mmText(u, travel) - toMm(u, travel)) > travel / 255 / 2000 + 0.00501) bad.push(u);
+  ok(!bad.length, `${travel / 1000} mm travel: never further from the truth than half a step ${bad.slice(0, 4)}`);
+  for (const step of [0, 0.05, 0.1]) {
+    let u = 4, n = 0;
+    while (u < 250 && n < 400) { const v = nudge(u, 1, step, travel); if (v <= u) { ok(false, `up from ${u} by ${step} stuck at ${v}`); break; } u = v; n++; }
+    while (u > 4 && n < 900) { const v = nudge(u, -1, step, travel); if (v >= u) { ok(false, `down from ${u} by ${step} stuck at ${v}`); break; } u = v; n++; }
+    ok(n < 900, `${travel / 1000} mm, ${step}: the arrow keys always move`);
+  }
+}
+ok(mmText(snap(77, 0.1, 4000), 4000) === "1.20" && snap(77, 0, 4000) === 77, "dragging lands on round numbers, Finest on every step");
+ok(mmText(nudge(toUnits(1.2, 4000), 1, 0.1, 4000), 4000) === "1.30" && mmText(nudge(116, -1, 0.1, 4000), 4000) === "1.80", "arrow keys go to the next round number");
+ok(readNumber("1,25 mm") === 1.25 && readNumber(".3") === 0.3 && readNumber("abc") === null && readNumber("") === null, "typed numbers: comma, no zero, nonsense");
+ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
+
+// ---- One undo that puts everything back
+{
+  const dev = fakeKeyboard(), kb = new Keyboard(dev), ctx = { kb, kbId: "a", profile: 1, gameKeys: true, v208: true };
+  // a pair set in another program (libhmk behaviour the picker has no name for), Quick Stop, a tap-hold
+  await kb.socdSet(1, 31, 33, SOCD.FIRST, true);
+  await kb.setAdvancedKey(1, 9, new Uint8Array([0, 17, 1, 32, 9, 0, 0, 0, 0, 0, 0, 0]));
+  await kb.setQuickStop(1, 1, 60);
+  await kb.setActuations(1, 5, [{ point: 200, rtDown: 20, rtUp: 3, continuous: true }]);
+  const before = JSON.stringify(await readAll(kb, 1, ctx)), other = JSON.stringify(await readAll(kb, 0, ctx));
+  const u = createUndo(ctx);
+  await u.begin("quick", "Movement keys");
+  await kb.setActuations(1, 0, [...Array(68)].map(() => ({ point: 9, rtDown: 1, rtUp: 1, continuous: false })));
+  await kb.setSoulKeys(1, 0, [...Array(68)].map(() => ({ intent: false, ultra: true, keyPrint: false, topDz: 3, bottomDz: 3, itSpeed: 9, itPoint: 9, itLift: 9 })));
+  await kb.socdSet(1, 31, 33, SOCD.LAST, true); await kb.socdSet(1, 17, 32, SOCD.LAST, true);
+  await kb.setLowest(1, true); await kb.setQuickStop(1, 0, 40); await kb.setNeighbourGuard(1, false);
+  u.done();
+  ctx.profile = 0;                                           // looking at another profile now
+  ok(await u.undo("game") === null, "another part's Undo doesn't touch it");
+  ok((await u.undo("quick"))?.profile === 1, "undone, and it says which profile");
+  ok(JSON.stringify(await readAll(kb, 1, ctx)) === before, "every key, pair, switch and the other program's pair are back, byte for byte");
+  ok(JSON.stringify(await readAll(kb, 0, ctx)) === other, "the profile on screen is untouched");
+  // Only the last change
+  await u.begin("quick", "Typing"); u.done(); await u.begin("game", "CS2"); u.done();
+  ok(!u.of("quick") && u.of("game"), "after a newer change the older Undo is gone");
+  ctx.kbId = "b"; ok(!u.of("game"), "another keyboard: no Undo"); ctx.kbId = "a"; ok(!!u.of("game"), "the same one back: still there");
+}
+// The cable comes out half way: Undo works once it is back
+{
+  const dev = fakeKeyboard(); let left = Infinity;
+  const kb = new Keyboard(async (o) => { if (left-- <= 0) throw new Error("The keyboard did not answer"); return dev(o); });
+  const ctx = { kb, kbId: "a", profile: 0, gameKeys: true, v208: true }, u = createUndo(ctx);
+  const before = JSON.stringify(await readAll(kb, 0, ctx));
+  await u.begin("quick", "Typing");
+  left = 2; let e = null;
+  try { await kb.setActuations(0, 0, [...Array(68)].map(() => ({ point: 96, rtDown: 0, rtUp: 0, continuous: false }))); } catch (x) { e = x; }
+  left = Infinity;
+  ok(e && u.of("quick").half && /went away.*Press Undo/.test(stopped("Typing", e)), "stopped half way: says so");
+  ok(JSON.stringify(await readAll(kb, 0, ctx)) !== before, "(some keys had changed)");
+  await u.undo("quick");
+  ok(JSON.stringify(await readAll(kb, 0, ctx)) === before, "and Undo puts those back");
+}
+// Firmware from before 2.06 / 2.08: those parts are never asked for
+{
+  const asked = new Set(), dev = fakeKeyboard();
+  const kb = new Keyboard(async (o) => { asked.add(o[0]); return dev(o); });
+  await putAll(kb, await readAll(kb, 0, { gameKeys: false, v208: false }));
+  ok(![0xcf, 0xd0, 0xd2, 0xb2].some((c) => asked.has(c)), "older firmware: only commands it has");
+}
+
+// ---- What a recording still needs, and what Auto optimise did
+{
+  const name = (k) => ({ 17: "W", 31: "A", 32: "S", 33: "D" })[k] || "k" + k, move = [31, 33, 17, 32];
+  const st = [...Array(68)].map((_, k) => ({ strokes: { 17: 9, 31: 8, 32: 3, 33: 0, 40: 12 }[k] || 0, depth: 180, downSpeed: 40 }));
+  const p = progress(st, move);
+  ok(p.ready.join() === "17,31,40" && p.missing.map((m) => m.k + ":" + m.n).join() === "33:8,32:5", "8 presses is ready, 7 is not");
+  ok(/needed: D 8, S 5\. 1 other key is ready/.test(progressLine(p, move, name)), progressLine(p, move, name));
+  st[32].strokes = st[33].strokes = 20;
+  ok(/^Enough for A D W S\./.test(progressLine(progress(st, move), move, name)), "enough: says stop when you like");
+  ok(!/undefined|Enough for \./.test(progressLine(progress(st, []), [], name)), "a number pad has no movement keys");
+  const act = [...Array(68)].map(() => ({ point: 116, rtDown: 11, rtUp: 11 })), soul = [...Array(68)].map(() => ({ intent: true, ultra: false, itPoint: 8 }));
+  const act2 = act.map((a, k) => (move.includes(k) ? { point: 64, rtDown: 11, rtUp: 8 } : a)), soul2 = soul.map((x, k) => (move.includes(k) ? { ...x, ultra: true } : x));
+  const line = groupLine("W A S D", move, { act, soul }, { act: act2, soul: soul2 }, st, st.map(() => ({ stricter: false })), 4000);
+  ok(/^W A S D: fire at 0\.10 mm .*because.*; a slow press fires at 1\.00 mm \(was 1\.82\), because you press about 2\.82 mm deep; let go sooner, after 0\.13 mm \(was 0\.17\)/.test(line), line);
+  ok(/already right/.test(groupLine("Others", [40], { act, soul }, { act, soul }, st, [], 4000)), "nothing changed: says so");
+  ok(groupsOf([17, 40], move).map(([g, k]) => g + k).join() === "move17,other40", "groups");
+  ok(/^2 keys are ready to tune\. You press 2\.8 mm deep at 627 mm\/s/.test(resultLine([{ g: { ok: true }, s: st[17] }, { g: { ok: true }, s: st[40] }, { g: { ok: false }, s: st[0] }], 4000)), "the result in one sentence");
+}
+
+// ---- Every setup's numbers are ones the firmware keeps as they are (docs/PROTOCOL.md, Value checks)
+for (const g of GAMES) for (const travel of [3200, 4000]) {
+  const p = toUnits(g.setup.firm, travel), rt = toUnits(g.setup.rt, travel);
+  ok(p >= 4 && p <= 250 && (!g.setup.rt || rt >= 4) && mmText(p, travel) === g.setup.firm.toFixed(2) && (!g.setup.rt || mmText(rt, travel) === g.setup.rt.toFixed(2)), `${g.short} on ${travel / 1000} mm: ${g.setup.firm} and ${g.setup.rt} mm`);
+}
+
+// ---- Where a key fires and lets go (Try it)
+{
+  const a = { point: 116, rtDown: 11, rtUp: 8 }, n = { intent: false, ultra: false, itPoint: 8, itLift: 9 };
+  const p = (act, soul, o, peak) => JSON.stringify(pointsOf({ act: { ...a, ...act }, soul: { ...n, ...soul } }, o, peak));
+  ok(p({}, {}, {}, 200) === '{"fast":null,"slow":116,"letgo":192}', "Normal, Rapid Trigger: 8 up from the deepest point " + p({}, {}, {}, 200));
+  ok(p({ rtUp: 0 }, {}, {}, 200) === '{"fast":null,"slow":116,"letgo":189}', "one number for both ways");
+  ok(p({ rtDown: 0 }, {}, {}, 200) === '{"fast":null,"slow":116,"letgo":110}', "Rapid Trigger off: a little above where it fired");
+  ok(p({}, { intent: true }, {}, 0) === '{"fast":8,"slow":116,"letgo":null}', "Intent Trigger: two points; nothing to let go yet");
+  ok(p({ point: 5 }, { ultra: true }, { ultraPoint: 6 }, 9) === '{"fast":null,"slow":5,"letgo":1}', "a slow point above the fast one: only the one that counts");
+  ok(p({ rtDown: 0 }, { intent: true }, {}, 100) === '{"fast":8,"slow":116,"letgo":91}', "Intent Trigger alone: its own let-go distance");
+  ok(p({}, {}, { lowest: { point: 6, firm: 38 } }, 50) === '{"fast":6,"slow":38,"letgo":42}', "Lowest point mode: what it learnt decides");
+}
+console.log(`${checks} checks, ${fails} failed`);
+process.exit(fails ? 1 : 0);

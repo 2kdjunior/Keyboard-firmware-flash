@@ -17,7 +17,7 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
     page.errors = [];
     page.on("pageerror", (e) => page.errors.push(e.message));
     page.on("dialog", (d) => d.accept());
-    if (stub) await page.route("**/addkb/*.mjs", (r) => (/index\.mjs$/.test(r.request().url()) ? r.fulfill({ contentType: "text/javascript", body: stub }) : r.fulfill({ status: 404 })));
+    if (stub) await page.route("**/addkb/*.mjs", (r) => (/addkb\.mjs$/.test(r.request().url()) ? r.fulfill({ contentType: "text/javascript", body: stub }) : r.fulfill({ status: 404 })));
     await page.goto(URL + query);
     return page;
   };

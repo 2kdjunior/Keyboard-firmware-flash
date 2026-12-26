@@ -59,10 +59,10 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   ok(await page.$eval("#savebar", (e) => e.classList.contains("dirty")) && await page.isVisible("#discard"), "a change lights up the save bar with Discard");
   await page.click("#discard");
   ok(!(await page.$eval("#savebar", (e) => e.classList.contains("dirty"))) && (await page.$eval("#ap", (e) => e.value)) === ap0, "Discard puts the slider back");
-  await page.$eval("#ap", (e) => { e.value = 60; e.dispatchEvent(new Event("input")); });
+  await page.$eval("#ap", (e) => { e.value = 60; e.dispatchEvent(new Event("input")); });   // 0.94 mm: lands on 0.90
   await page.keyboard.press("Control+s");
   await page.waitForFunction(() => /Saved 1 key/.test(document.querySelector("#status").textContent));
-  const wt = await page.locator("#kb .k").nth(w).getAttribute("title"); ok(/Slow press fires at 0\.94 mm/.test(wt) && /fast press fires at 0\.13 mm/.test(wt), "Ctrl+S saved W: " + wt.split("\n").slice(1, 3).join(" / "));
+  const wt = await page.locator("#kb .k").nth(w).getAttribute("title"); ok(/Slow press fires at 0\.90 mm/.test(wt) && /fast press fires at 0\.13 mm/.test(wt), "Ctrl+S saved W: " + wt.split("\n").slice(1, 3).join(" / "));
 
   // Pick by pressing: the pretend keys move now and then
   await page.click('[data-sel="none"]');

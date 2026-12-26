@@ -126,12 +126,12 @@ export function createPolling(ctx) {
     const kb = ctx.getKb(), rate = +$("pollrate").value;
     if (!kb || saved === null) return;
     if (rate === rateNow()) return;
-    const raw = lanes ? null : optionsWithRate(saved, rate);
     ctx.setBusy(true);
     $("pollsave").disabled = true; $("pollrate").disabled = true;
     try {
       if (lanes) await setLanes(kb, rate === LANES_RATE, rate);
-      else await kb.setOptions(raw);
+      // (read again: the Windows key lock may have changed since the page was drawn)
+      else await kb.setOptions(optionsWithRate(await kb.options(), rate));
       ctx.status(`Polling rate ${rate.toLocaleString("en-US")} Hz saved. The keyboard is reconnecting…`);
       // It leaves USB about 30 ms after its reply and is back 0.1 s later
       await ctx.hidGone(1500);

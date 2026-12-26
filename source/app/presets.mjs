@@ -10,11 +10,12 @@
 import { AK } from "./protocol.mjs";
 import { GAMES, RULES_NOTE, gameById } from "./games.mjs";
 import { esc } from "./ui208.mjs";
+import { stopped, goneWords } from "./undo.mjs";
 
 export function createPresets(ctx) {
   const { $ } = ctx;
   const box = $("gamepresets");
-  let undo = null, used = "", open = ""; // open: the game whose panel shows
+  let used = "", open = ""; // open: the game whose panel shows
 
   // What this profile still has that the game's rules forbid, in words
   function forbidden(g) {
@@ -46,7 +47,7 @@ export function createPresets(ctx) {
   // The menu; the picked game's panel opens under the row
   function render() {
     if (!box) return;
-    const on = !!ctx.kb, g = gameById(open);
+    const on = !!ctx.kb, g = gameById(open), undo = ctx.undoAll.of("game");
     const focus = box.contains(document.activeElement);
     box.innerHTML = `<button type="button" id="gamebtn" class="${g ? "open" : ""}" popovertarget="gamemenu" aria-expanded="false" ${on ? "" : "disabled"}>${g ? esc(g.short) : "For a game"}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       <div class="menu" id="gamemenu" popover role="group" aria-label="Set it up for a game">${GAMES.filter((x) => x.exe.length).map((x) =>
@@ -64,11 +65,7 @@ export function createPresets(ctx) {
     if (!ctx.kb || !g) return;
     const s = g.setup, p = ctx.profile, kb = ctx.kb;
     try {
-      undo = {
-        name: g.name, profile: p, act: ctx.act.map((a) => ({ ...a })), soul: ctx.soul.map((x) => ({ ...x })), lowest: ctx.lowestOn(),
-        guard: ctx.v208 ? await kb.neighbourGuard() : null,
-        qs: ctx.gameKeys ? await kb.quickStop(p) : null,
-      };
+      const undo = await ctx.undoAll.begin("game", g.name);
       const point = ctx.toUnits(s.firm, ctx.travelUm), rt = s.rt ? Math.max(1, ctx.toUnits(s.rt, ctx.travelUm)) : 0;
       await kb.setActuations(p, 0, ctx.act.map(() => ({ point, rtDown: rt, rtUp: rt, continuous: false })));
       await kb.setSoulKeys(p, 0, ctx.soul.map((x) => ({ ...x, intent: s.intent && !x.ultra, ultra: s.intent ? x.ultra : false })));
@@ -81,29 +78,29 @@ export function createPresets(ctx) {
       if (ctx.v208 && s.guard !== null) { await kb.setNeighbourGuard(p, s.guard); done.push(`neighbour guard ${s.guard ? "on" : "off"}`); }
       used = g.id; open = "";
       await ctx.loadProfile();
+      ctx.undoAll.done();
       render();
       ctx.status(`${g.name} setup on profile ${p + 1}: ${done.join(", ")}.${warning(g) ? " " + warning(g) : ""}`, "ok");
-    } catch (e) { ctx.status(`${g.name} setup stopped: ${e.message}`, "bad"); }
+    } catch (e) {
+      ctx.undoAll.done();
+      ctx.status(ctx.undoAll.of("game")?.name === g.name ? stopped(`${g.name} setup`, e) : `${g.name} setup was not put on: ${goneWords(e)}.`, "bad");
+      if (ctx.kb) await ctx.loadProfile().catch(() => {});
+    }
   }
 
   async function doUndo() {
-    const u = undo, kb = ctx.kb;
-    if (!u || !kb) return;
     try {
-      await kb.setActuations(u.profile, 0, u.act);
-      await kb.setSoulKeys(u.profile, 0, u.soul);
-      if (ctx.gameKeys) await kb.setLowest(u.profile, u.lowest);
-      if (u.qs) await kb.setQuickStop(u.profile, u.qs.mask, u.qs.ms || 40);
-      if (u.guard !== null) await kb.setNeighbourGuard(u.profile, !!(u.guard & (1 << u.profile)));
-      undo = null; used = "";
-      await ctx.loadProfile();
+      const u = await ctx.undoAll.undo("game", ctx.loadProfile);
+      if (!u) return;
+      used = "";
       render();
       ctx.status(`${u.name} setup undone. Profile ${u.profile + 1} is back to how it was.`, "ok");
-    } catch (e) { ctx.status("Undo failed: " + e.message, "bad"); }
+    } catch (e) { ctx.status(`Undo stopped: ${goneWords(e)}. Press Undo again.`, "bad"); }
   }
 
+  ctx.undoAll.onChange(() => { if (!ctx.undoAll.of("game")) used = ""; render(); });
   return {
-    connect() { undo = null; used = open = ""; render(); },
+    connect() { used = open = ""; render(); },
     refresh() { render(); },
     apply,
   };

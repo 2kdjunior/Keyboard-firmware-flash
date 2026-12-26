@@ -118,8 +118,10 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   // Precision and caps
   await tab("keys");
   await page.click("details.more:has(#precision) > summary");
+  const drag = (v) => page.$eval("#ap", (e, v) => { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); return e.value; }, v);
+  ok((await drag(100)) === "102" && (await page.textContent("#apv")) === "1.60 mm", "Standard: a drag lands on a round 0.1 mm");
   await page.click('[data-prec="1"]');
-  ok((await page.$eval("#ap", (e) => e.step)) === "1" && /0\.016/.test(await page.$eval("#precnote", (e) => e.textContent)), "Ultra precision = one sensor step");
+  ok((await drag(100)) === "100" && /0\.016/.test(await page.$eval("#precnote", (e) => e.textContent)), "Ultra precision = one sensor step");
   const sub2 = await (await keyByLabel("A")).locator(".sub2").innerText();
   ok(/^0\.\d\d$/.test(sub2), `A's cap shows Rapid Trigger too (${sub2})`);
   ok(errors.length === 0, "no page errors " + errors.join(" | "));

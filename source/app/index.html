@@ -226,7 +226,7 @@
       </div>
       <p id="modehint"></p>
       <div class="row" id="itpointrow"><label for="itp">Fast press fires at</label><input type="range" id="itp" min="4" max="80"><span class="val" id="itpv"></span></div>
-      <div class="row"><label for="ap" id="aplabel">Fires at</label><span class="rng"><input type="range" id="ap" min="1" max="250"><span class="ends" aria-hidden="true"><span>Light touch</span><span>Deep press</span></span></span><span class="val" id="apv"></span></div>
+      <div class="row"><label for="ap" id="aplabel">Fires at</label><span class="rng"><input type="range" id="ap" min="4" max="250"><span class="ends" aria-hidden="true"><span>Light touch</span><span>Deep press</span></span></span><span class="val" id="apv"></span></div>
       <div class="grp" id="itgrp">
         <div class="row"><label for="its">Counts as fast</label><span class="rng"><input type="range" id="its" min="3" max="60"><span class="ends" aria-hidden="true"><span>Easily</span><span>Only a flick</span></span></span><span class="val" id="itsv"></span></div>
         <div class="row" id="itlrow"><label for="itl">Lets go after rising</label><input type="range" id="itl" min="1" max="60"><span class="val" id="itlv"></span></div>
@@ -237,11 +237,12 @@
         <div class="pop" id="h-rt" popover><p>The key lets go the moment it rises and presses again the moment it goes down, wherever it is.</p><p>A smaller number is quicker. Too small, and a shaky finger can double press.</p></div>
         <label id="rtmode"><span class="sr">Rapid Trigger</span><input type="checkbox" id="rton" class="sw"></label></div>
       <div class="grp" id="rtgrp">
-        <div class="row"><label for="rtd" id="rtdlabel">Movement needed</label><input type="range" id="rtd" min="1" max="60"><span class="val" id="rtdv"></span></div>
-        <div class="row" id="rturow"><label for="rtu">Let go after rising</label><input type="range" id="rtu" min="1" max="60"><span class="val" id="rtuv"></span></div>
+        <div class="row"><label for="rtd" id="rtdlabel">Movement needed</label><input type="range" id="rtd" min="1" max="60" data-typemax="160"><span class="val" id="rtdv"></span></div>
+        <div class="row" id="rturow"><label for="rtu">Let go after rising</label><input type="range" id="rtu" min="1" max="60" data-typemax="160"><span class="val" id="rtuv"></span></div>
         <label class="linkline"><input type="checkbox" id="rtsplit">Separate numbers for press and let go</label>
       </div>
       <p class="note hidden" id="rtoff" style="margin:0">Off: a key lets go when it rises past the point where it fired.</p>
+      <div id="tryit"></div><!-- the key you press, live (tryit.mjs) -->
     </div>
     </div>
     <div class="under" id="moregrp">
@@ -504,6 +505,9 @@ import { createWinLock } from "./winlock.mjs";
 import { placeKeys } from "./ui/layout.mjs";       // where each key sits on the picture
 import { createShell } from "./ui/shell.mjs";     // the frame: toast, profile buttons, "?" popovers, add a keyboard
 import { esc } from "./ui208.mjs";
+import { mmText, snap, speedText, editNumbers } from "./tune.mjs";   // typing, arrow keys and wheel on the numbers
+import { createUndo, stopped, goneWords } from "./undo.mjs";   // one Undo for every setup
+import { createTryIt } from "./tryit.mjs";                       // the key you press, next to the sliders
 import { createRegistry, identityOf, modelKey, layoutOf, cleanSerial, shortId } from "./kbid.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -528,8 +532,8 @@ const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
 // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
 const lpMm = (k) => (lpPoint(k) === ultraPoint ? "0.10" : toMm(lpPoint(k), travelUm).toFixed(2));
 for (const [n, v] of BOARD.keycodes) if (!kcName.has(v)) kcName.set(v, n);
-const mm = (u) => toMm(u, travelUm).toFixed(2) + " mm";
-const mmms = (u) => toMm(u, travelUm).toFixed(3) + " mm/ms";
+const mm = (u) => mmText(u, travelUm) + " mm";
+const mmms = (u) => speedText(u, travelUm);
 
 function label(kc) {
   if (kc >= BOARD.moMin && kc < BOARD.moMin + 8) return "Fn" + (kc - BOARD.moMin);
@@ -692,6 +696,35 @@ function paintGlance() {
   }
 }
 
+// The two numbers on a key; with unsaved changes the picture shows those
+function keyNumbers(k, a, s) {
+  const m = lowestOn() ? "lp" : s.ultra ? "ultra" : s.intent ? "intent" : "normal";
+  // Intent keys show where a fast press fires; the firm point is in the panel
+  return { m, rt: !!a.rtDown, sub: m === "lp" ? lpMm(k) : m === "ultra" ? "0.10" : m === "intent" ? mmText(s.itPoint, travelUm) : toMm(a.point, travelUm).toFixed(1),
+    sub2: a.rtDown ? mmText(a.rtDown, travelUm) : "" };
+}
+let previewDue = false;
+function paintPreview() {
+  if (previewDue) return;
+  previewDue = true;
+  requestAnimationFrame(() => {
+    previewDue = false;
+    if (page !== "keys") return;
+    const edited = $("savebar").classList.contains("dirty") ? new Set(targets()) : new Set();
+    for (let k = 0; k < act.length; k++) {
+      const d = keyEls[k];
+      if (!d || !soul[k] || (!edited.has(k) && !d.classList.contains("unsaved"))) continue;
+      const now = keyNumbers(k, act[k], soul[k]), next = edited.has(k) ? edits(k) : null, w = next ? keyNumbers(k, next.act, next.soul) : now;
+      for (const m of ["intent", "ultra", "lp"]) d.classList.toggle("m-" + m, w.m === m);
+      d.classList.toggle("m-rt", w.rt);
+      // The slow point isn't on the cap of an Intent key: show it while you move it
+      if (next && w.sub === now.sub && next.act.point !== act[k].point) w.sub = mmText(next.act.point, travelUm);
+      d.classList.toggle("unsaved", w.sub !== now.sub || w.sub2 !== now.sub2 || w.m !== now.m);
+      d.querySelector(".sub").textContent = w.sub; d.querySelector(".sub2").textContent = w.sub2;
+    }
+  });
+}
+
 function paintKeys() {
   const km = keymap[0] || BOARD.defaultKeymap[0];
   // On Keymap, a layer other than Main shows what each key does there
@@ -702,7 +735,7 @@ function paintKeys() {
     if (!d) continue;
     d.classList.toggle("sel", sel.has(k));
     d.setAttribute("aria-pressed", sel.has(k));
-    d.classList.remove("m-intent", "m-ultra", "m-rt", "m-lp");
+    d.classList.remove("m-intent", "m-ultra", "m-rt", "m-lp", "unsaved");
     const m = pressOf(k);
     if (m !== "normal") d.classList.add("m-" + m);
     if (rtOf(k)) d.classList.add("m-rt");
@@ -710,19 +743,14 @@ function paintKeys() {
     d.title = keyTitle(k);
     const lab = d.querySelector(".lab"); lab.textContent = label(km[k]) || (km[k] === 42 ? "Space" : ""); lab.classList.toggle("long", lab.textContent.length > 4 && parseFloat(d.style.width) < 60);
     let sub = "";
-    if (act[k]) {
-      sub = toMm(act[k].point, travelUm).toFixed(1);
-      // Intent keys show where a fast press fires; the firm point is in the panel
-      if (m === "intent") sub = toMm(soul[k].itPoint, travelUm).toFixed(2);
-      if (m === "ultra") sub = "0.10";
-      if (m === "lp") sub = lpMm(k);
-    }
+    if (act[k] && soul[k]) sub = keyNumbers(k, act[k], soul[k]).sub;
     if (kmL && kmL[k] !== undefined) sub = kmL[k] === 1 ? "▽" : (label(kmL[k]) || (kmL[k] === 42 ? "Space" : kmL[k] ? "?" : ""));
     d.querySelector(".sub").textContent = sub;
     d.classList.toggle("layered", !!kmL);
     d.classList.toggle("same", !!kmL && kmL[k] === 1);
-    d.querySelector(".sub2").textContent = rtOf(k) ? toMm(act[k].rtDown, travelUm).toFixed(2) : "";
+    d.querySelector(".sub2").textContent = rtOf(k) ? mmText(act[k].rtDown, travelUm) : "";
   }
+  if ($("savebar").classList.contains("dirty")) paintPreview();
   // The legend names only what is on the picture
   document.querySelectorAll("[data-leg]").forEach((e) => e.classList.toggle("hidden", !document.querySelector("#kb ." + e.dataset.leg)));
   paintOnNow();
@@ -827,9 +855,12 @@ const shell = createShell({ $, goPage });
 const status = shell.status;
 
 // Key settings panel
+const stepMm = () => ({ 6: 0.1, 3: 0.05 })[precStep] || 0;
 const sliders = [["ap", "apv", mm], ["rtd", "rtdv", mm], ["rtu", "rtuv", mm], ["itp", "itpv", mm], ["its", "itsv", mmms],
   ["itl", "itlv", mm], ["tdz", "tdzv", mm], ["bdz", "bdzv", mm]];
-for (const [id, vid, f] of sliders) $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); if (filling) return; touched.add(id); $(id).closest(".row").classList.remove("mixed"); dirty(); });
+for (const [id, vid, f] of sliders) $(id).addEventListener("input", () => {
+  if (!filling && id !== "its") $(id).value = snap(+$(id).value, stepMm(), travelUm);
+  $(vid).textContent = f(+$(id).value); if (filling) return; touched.add(id); $(id).closest(".row").classList.remove("mixed"); dirty(); });
 // Sliders show their filled part (set from code too, so repaint after loads)
 const fillRange = (r) => { const lo = +r.min || 0, hi = +r.max || 100; r.style.setProperty("--fill", `${((+r.value - lo) / ((hi - lo) || 1)) * 100}%`); };
 const paintRanges = () => document.querySelectorAll("input[type=range]").forEach(fillRange);
@@ -839,6 +870,7 @@ document.addEventListener("input", (e) => { if (e.target.type === "range") fillR
 const touched = new Set();
 let filling = false;
 const targets = () => (sel.size ? [...sel] : [...Array(act.length).keys()]).sort((a, b) => a - b);
+editNumbers(sliders.map(([id, vid]) => { $(id).dataset.max = $(id).max; return { slider: $(id), val: $(vid), speed: id === "its" }; }), { travelUm: () => travelUm, stepMm });
 for (const id of ["cont", "rton", "kp"]) $(id).addEventListener("change", () => { touched.add(id); showMode(); dirty(); });
 document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => { touched.add("mode"); showMode(); dirty(); }));
 // One number for both ways of Rapid Trigger, unless you ask for two
@@ -849,9 +881,9 @@ function dirty() {
   $("savekeys").disabled = !d;
   $("savenote").innerHTML = d ? `<b>${sel.size ? `${n} key${n > 1 ? "s" : ""}` : `All ${n} keys`} changed</b> <span>not saved yet</span>` : "";
   $("savebar").classList.toggle("dirty", d); $("discard").classList.toggle("hidden", !d);
-  paintGlance();
+  paintGlance(); paintPreview();
 }
-function clean(note = "") { touched.clear(); $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); }
+function clean(note = "") { touched.clear(); $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); paintPreview(); }
 $("discard").addEventListener("click", () => { fillKeyPanel(); status("Changes thrown away. The keys keep what the keyboard has."); });
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !pressPick) {
@@ -896,7 +928,7 @@ function fillKeyPanel() {
   for (const [id, f] of Object.entries(FIELDS)) {
     const v = f(k), same = keys.every((x) => f(x) === v || ((id === "rtd" || id === "rtu") && !rtOf(x)));
     if (typeof v === "boolean") $(id).checked = v;
-    else { $(id).step = 1; $(id).value = v; $(id).dispatchEvent(new Event("input")); }
+    else { $(id).max = Math.max(+$(id).dataset.max, v); $(id).value = v; $(id).dispatchEvent(new Event("input")); }
     $(id).closest(".row").classList.toggle("mixed", !same);
   }
   filling = false;
@@ -906,17 +938,21 @@ function fillKeyPanel() {
   clean();
   paintRanges();
 }
+// Key k's settings with what you changed on the page, not saved yet
+function edits(k) {
+  const at = (id, old) => (touched.has(id) ? +$(id).value : old), a = act[k], s = soul[k];
+  const mode = touched.has("mode") ? document.querySelector("input[name=mode]:checked").value : ownMode(k), rt = touched.has("rton") ? $("rton").checked : rtOf(k);
+  return { act: { point: at("ap", a.point), rtDown: rt ? at("rtd", a.rtDown || +$("rtd").value) : 0, rtUp: rt ? at("rtu", a.rtUp || a.rtDown || +$("rtu").value) : 0,
+      continuous: rt && mode === "normal" && (touched.has("cont") ? $("cont").checked : !!a.continuous) },
+    soul: { intent: mode === "intent", ultra: mode === "ultra", keyPrint: touched.has("kp") ? $("kp").checked : s.keyPrint, topDz: at("tdz", s.topDz),
+      bottomDz: at("bdz", s.bottomDz), itSpeed: at("its", s.itSpeed), itPoint: at("itp", s.itPoint), itLift: at("itl", s.itLift) } };
+}
 $("savekeys").addEventListener("click", async () => {
-  const m = document.querySelector("input[name=mode]:checked").value;
-  const keys = targets(), t = new Set(touched), at = (id, old) => (t.has(id) ? +$(id).value : old);
+  const keys = targets();
   try {
     // worked out first, so nothing is written when a number can't be right
     const next = keys.map((k) => {
-      const a = act[k], s = soul[k], mode = t.has("mode") ? m : ownMode(k), rt = t.has("rton") ? $("rton").checked : rtOf(k);
-      const n = { act: { point: at("ap", a.point), rtDown: rt ? at("rtd", a.rtDown || +$("rtd").value) : 0, rtUp: rt ? at("rtu", a.rtUp || a.rtDown || +$("rtu").value) : 0,
-        continuous: rt && mode === "normal" && (t.has("cont") ? $("cont").checked : !!a.continuous) },
-      soul: { intent: mode === "intent", ultra: mode === "ultra", keyPrint: t.has("kp") ? $("kp").checked : s.keyPrint, topDz: at("tdz", s.topDz),
-        bottomDz: at("bdz", s.bottomDz), itSpeed: at("its", s.itSpeed), itPoint: at("itp", s.itPoint), itLift: at("itl", s.itLift) } };
+      const n = edits(k);
       if (n.soul.topDz + n.soul.bottomDz > 200) throw new Error("The two dead zones together cover too much of the key");
       return n;
     });
@@ -933,99 +969,77 @@ $("savekeys").addEventListener("click", async () => {
     // Read everything back, so the picture shows what the keyboard really has
     await loadProfile();
     status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.`, "ok");
-  } catch (e) { status(e.message, "bad"); }
+  } catch (e) { status(`Not saved: ${goneWords(e)}.`, "bad"); }
 });
 
 // One click: Rapid Trigger and Intent Trigger together on every key. Keeps
 // each key's own numbers where it has them; Ultra Click keys stay Ultra Click,
 // unless they are there because Movement keys is on. Lowest point mode goes off.
-$("bothall").addEventListener("click", async () => {
-  try {
-    await snapshot("Competitive");
-    const acts = act.map((a) => ({ ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false }));
-    const moving = setupName() === "Movement keys";
-    const souls = soul.map((x) => ({ ...x, intent: moving || !x.ultra, ultra: !moving && x.ultra }));
-    await kb.setActuations(profile, 0, acts);
-    await kb.setSoulKeys(profile, 0, souls);
-    if (lowestOn()) await kb.setLowest(profile, false);
-    await loadProfile();
-    presetDone("pr-comp", "Competitive", `Rapid Trigger and Intent Trigger are on for every key in profile ${profile + 1}.${socdAll.length ? " Your SOCD pairs stay." : ""}`);
-  } catch (e) { status(e.message, "bad"); }
-});
+$("bothall").addEventListener("click", () => quick("pr-comp", "Competitive", async () => {
+  const acts = act.map((a) => ({ ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false }));
+  const moving = setupName() === "Movement keys";
+  const souls = soul.map((x) => ({ ...x, intent: moving || !x.ultra, ultra: !moving && x.ultra }));
+  await writeAll(acts, souls);
+  if (lowestOn()) await kb.setLowest(profile, false);
+  return `Rapid Trigger and Intent Trigger are on for every key in profile ${profile + 1}.${socdAll.length ? " Your SOCD pairs stay." : ""}`;
+}));
 
-// Quick setups (one click for the whole profile, each with Undo)
-let presetUndo = null;
-async function snapshot(name) {
-  presetUndo = { id: kbId, name, profile, act: act.map((a) => ({ ...a })), soul: soul.map((x) => ({ ...x })), socd: socdAll.map((x) => ({ ...x })),
-    lowest: lowestOn() };
-}
-function presetDone(id, name, text) {
-  document.querySelectorAll(".preset").forEach((e) => e.classList.toggle("used", e.id === id));
-  $("presetundorow").classList.remove("hidden");
-  $("presetundo").textContent = `Undo ${name}`;
+// Quick setups (one click for the whole profile, each with Undo: undo.mjs)
+const undoAll = createUndo({ get kb() { return kb; }, get kbId() { return kbId; }, get profile() { return profile; }, get gameKeys() { return gameKeys; }, get v208() { return v208; } });
+undoAll.onChange(() => {
+  const u = undoAll.of("quick");
+  $("presetundorow").classList.toggle("hidden", !u);
+  $("presetundo").textContent = `Undo ${u?.name || ""}`;
   $("presetundonote").textContent = "Puts back every key, SOCD pair and switch it changed.";
-  status(text, "ok");
+});
+async function quick(id, name, change) {
+  try {
+    await undoAll.begin("quick", name);
+    const text = await change();
+    await loadProfile();
+    undoAll.done();
+    document.querySelectorAll(".preset").forEach((e) => e.classList.toggle("used", e.id === id));
+    status(text, "ok");
+  } catch (e) {
+    undoAll.done(); if (kb) await loadProfile().catch(() => {});
+    status(undoAll.of("quick")?.name === name ? stopped(name, e) : `${name} was not set: ${goneWords(e)}.`, "bad");
+  }
 }
 async function writeAll(acts, souls) {
   await kb.setActuations(profile, 0, acts);
   await kb.setSoulKeys(profile, 0, souls);
 }
-$("presetmove").addEventListener("click", async () => {
-  try {
-    await snapshot("Movement keys");
-    const keys = BOARD.pairs.flat().filter((k) => k < N);
-    const acts = act.map((a, k) => keys.includes(k) ? { ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false } : a);
-    const souls = soul.map((x, k) => keys.includes(k) ? { ...x, intent: false, ultra: true } : x);
-    await writeAll(acts, souls);
-    const skipped = [];
-    for (const [a, b] of BOARD.pairs) {
-      if (a >= N || b >= N) continue;
-      const r = await kb.socdSet(profile, a, b, SOCD.LAST, true);
-      if (r.result !== SOCD_RESULT.OK) skipped.push(`${keyName(a)} + ${keyName(b)}`);
-    }
-    await loadProfile();
-    presetDone("pr-move", "Movement keys", `Movement keys set in profile ${profile + 1}: Ultra Click + Rapid Trigger on ${keys.map(keyName).join(" ")}`
-      + (skipped.length ? `. SOCD not set on ${skipped.join(", ")}: a key there has a full-press or another advanced key.` : ", last key pressed wins on both pairs."));
-  } catch (e) { status(e.message, "bad"); }
-});
-$("presetlow").addEventListener("click", async () => {
-  try {
-    await snapshot("Lowest point");
-    lp.bits = await kb.setLowest(profile, true); lp = await kb.lowest();
-    await loadProfile();
-    presetDone("pr-low", "Lowest point", `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`);
-  } catch (e) { status(e.message, "bad"); }
-});
-$("presettype").addEventListener("click", async () => {
-  try {
-    await snapshot("Typing");
-    const point = toUnits(1.5, travelUm);
-    await writeAll(act.map((a) => ({ ...a, point, rtDown: 0, rtUp: 0, continuous: false })), soul.map((x) => ({ ...x, intent: false, ultra: false })));
-    if (lowestOn()) await kb.setLowest(profile, false);
-    await loadProfile();
-    presetDone("pr-type", "Typing", `Typing setup in profile ${profile + 1}: every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off.`);
-  } catch (e) { status(e.message, "bad"); }
-});
+$("presetmove").addEventListener("click", () => quick("pr-move", "Movement keys", async () => {
+  const keys = BOARD.pairs.flat().filter((k) => k < N);
+  const acts = act.map((a, k) => keys.includes(k) ? { ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false } : a);
+  const souls = soul.map((x, k) => keys.includes(k) ? { ...x, intent: false, ultra: true } : x);
+  await writeAll(acts, souls);
+  const skipped = [];
+  for (const [a, b] of BOARD.pairs) {
+    if (a >= N || b >= N) continue;
+    const r = await kb.socdSet(profile, a, b, SOCD.LAST, true);
+    if (r.result !== SOCD_RESULT.OK) skipped.push(`${keyName(a)} + ${keyName(b)}`);
+  }
+  return `Movement keys set in profile ${profile + 1}: Ultra Click + Rapid Trigger on ${keys.map(keyName).join(" ")}`
+    + (skipped.length ? `. SOCD not set on ${skipped.join(", ")}: a key there has a full-press or another advanced key.` : ", last key pressed wins on both pairs.");
+}));
+$("presetlow").addEventListener("click", () => quick("pr-low", "Lowest point", async () => {
+  await kb.setLowest(profile, true);
+  return `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`;
+}));
+$("presettype").addEventListener("click", () => quick("pr-type", "Typing", async () => {
+  const point = toUnits(1.5, travelUm);
+  await writeAll(act.map((a) => ({ ...a, point, rtDown: 0, rtUp: 0, continuous: false })), soul.map((x) => ({ ...x, intent: false, ultra: false })));
+  if (lowestOn()) await kb.setLowest(profile, false);
+  return `Typing setup in profile ${profile + 1}: every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off.`;
+}));
 $("presetundo").addEventListener("click", async () => {
-  const u = presetUndo; if (!u || u.id !== kbId) return;
   try {
-    const p = profile; profile = u.profile;
-    await writeAll(u.act, u.soul);
-    for (const [a, b] of BOARD.pairs) {
-      if (a >= N || b >= N) continue;
-      const old = u.socd.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
-      if (old && old.mode === SOCD.OTHER) continue;
-      await kb.socdSet(profile, old ? old.a : a, old ? old.b : b, old ? old.mode : SOCD.NONE, true);
-    }
-    if (gameKeys && lowestOn() !== u.lowest) await kb.setLowest(profile, u.lowest);
-    if (gameKeys) lp = await kb.lowest();
-    profile = p;
-    await loadProfile();
-    presetUndo = null;
-    $("presetundorow").classList.add("hidden");
+    const u = await undoAll.undo("quick", loadProfile);
+    if (!u) return;
     document.querySelectorAll(".preset").forEach((e) => e.classList.remove("used"));
     status(`${u.name} undone. Profile ${u.profile + 1} is back to how it was.`, "ok");
-  } catch (e) { status("Undo failed: " + e.message, "bad"); }
+  } catch (e) { status(`Undo stopped: ${goneWords(e)}. Press Undo again.`, "bad"); }
 });
 
 // SOCD: pick two keys on the picture, choose who wins
@@ -2091,12 +2105,9 @@ $("keytestback").addEventListener("click", async () => {
 const PREC_NOTE = { 6: "0.1 mm steps", 3: "0.05 mm steps", 1: "finest: one sensor step, about 0.016 mm" };
 // The coarse step only applies once you take hold of a slider: a value read
 // from the keyboard that is between steps stays exactly as it is until then.
-const PREC_IDS = ["ap", "rtd", "rtu", "itp", "tdz", "bdz"];
 let precStep = 6;
-for (const id of PREC_IDS) for (const ev of ["pointerdown", "keydown", "focus"]) $(id).addEventListener(ev, () => { $(id).step = precStep; });
 function setPrecision(step) {
   precStep = step;
-  for (const id of PREC_IDS) $(id).step = step;
   document.querySelectorAll("#precision button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.prec === String(step)));
   $("precnote").textContent = PREC_NOTE[step];
   try { localStorage.setItem("soulhe-precision", String(step)); } catch { /* private mode */ }
@@ -2427,7 +2438,7 @@ const ctx208 = {
   get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
   get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get socdAll() { return socdAll; }, get multi() { return multi; }, get aks() { return aks; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
-  keyName, label, lowestOn, lpPoint, loadProfile, goPage,
+  keyName, label, lowestOn, lpPoint, loadProfile, goPage, undoAll, get page() { return page; }, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
   get numProfiles() { return $("profile").options.length || 1; },
   // after a whole-keyboard restore: lighting as the keyboard has it now
   async afterRestore() {
@@ -2439,7 +2450,9 @@ const ctx208 = {
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 // 2.25: the Windows key lock, which Switch by game can set per game
 const winLock = createWinLock(ctx208);
-const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
+const tryIt = createTryIt(ctx208);
+pageWatchers.push(() => tryIt.look());
+const f208 = [tryIt, travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
 // Two jobs on one key: tap-hold and toggle on the Keymap page (keyjobs.mjs)
 import { createKeyJobs } from "./keyjobs.mjs";
@@ -2509,7 +2522,7 @@ $("tmgoneok").addEventListener("click", () => $("tmgone").classList.add("hidden"
 // What the page holds about the keyboard that was connected before
 function forgetKeyboardState() {
   autoUndo = null; $("autoundo").classList.add("hidden"); $("autoresult").innerHTML = ""; $("autosocd").checked = false;
-  presetUndo = null; $("presetundorow").classList.add("hidden"); document.querySelectorAll(".preset").forEach((e) => e.classList.remove("used"));
+  undoAll.forget(); document.querySelectorAll(".preset").forEach((e) => e.classList.remove("used"));
   importUndo = null; importHidden = false; $("importresult").innerHTML = "";
   $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
   kpRows = []; $("kpkeys").textContent = "0"; $("autoopt").classList.remove("primary");
