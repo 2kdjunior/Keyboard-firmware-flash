@@ -840,6 +840,11 @@ def main() -> None:
     for s in asm:
         jobs.append((Path(s), mcu + ["-x", "assembler-with-cpp"]))
 
+    # The compact images (_soul.lto): the compiler sees the whole program at once
+    lto = ["-flto", "-fno-fat-lto-objects"] if soul_cfg.get("lto") else []
+    if lto:
+        jobs = [(s, f + lto if s.suffix == ".c" else f) for s, f in jobs]
+
     objs = []
     procs = []
     for i, (src, cflags) in enumerate(jobs):
@@ -871,6 +876,8 @@ def main() -> None:
         # Witmod W669: the code goes on both sides of the bootloader's header
         # sector at 0x08010000 (fw/linker/at32f405-soul-w669.ld)
         link += ["-Wl,--enable-non-contiguous-regions"]
+    if lto:
+        link += ["-flto=2", "-flto-partition=one", "-fuse-linker-plugin", "-Os", "-ffunction-sections", "-fdata-sections"]
     link += [str(o) for o in objs] + ["-o", str(elf), "-lm"]
     if any_cfg:
         import movable

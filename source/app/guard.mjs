@@ -93,11 +93,11 @@ export function createGuard(ctx) {
     })();
     const open = openFolds(box);
     box.innerHTML = `<div class="auto"><h4>Misclick protection <span class="chip">profile ${ctx.profile + 1}</span></h4>
-      <div class="gd-row"><div><b class="gd-name">Neighbour guard</b><p class="gd-line">A finger rolling off one key can't fire the key next to it.</p></div>
+      <div class="gd-row" id="gd-neighbour"><div><b class="gd-name">Neighbour guard</b><p class="gd-line">A finger rolling off one key can't fire the key next to it.</p></div>
         <label class="switch"><span class="sr">Neighbour guard</span><input type="checkbox" id="nguard" ${on ? "checked" : ""}></label>
         ${fold("neighbour", `<p class="note">While a key is going down hard, the keys right next to it can't fire early. A finger rolling off E no longer fires R at 0.10 mm. A real press on the neighbour still fires: it only has to go a little deeper or faster. On out of the box.</p>`)}</div>
       ${echoHtml}
-      <div class="gd-row"><div><b class="gd-name">Misclick key</b>
+      <div class="gd-row" id="gd-misclick"><div><b class="gd-name">Misclick key</b>
         <p class="gd-line">Press it when a key fires by mistake: that key gets stricter. <span id="mcwhere">${where ? `It is on <b>${where.l ? (where.l === 1 ? "Fn + " : `layer ${where.l}, `) : ""}${ctx.keyName(where.k)}</b>.` : "Not on your keymap yet."}</span></p></div>
         <span class="gd-btns">${where ? "" : bksp >= 0 ? `<button class="small" id="mcput">Put it on Fn + Backspace</button> ` : ""}<button class="small" id="mckeymap">${where ? "Move it" : "Choose a key"}</button></span>
         ${fold("misclick", `<p class="note">Put <b>MISCLICK</b> on a spare key. When a key fires by mistake in a game, press it: the keyboard makes the key that just fired early a little stricter, at once (a key that fired at its normal point is only marked for the Proof Recorder). It sends nothing to the game.</p>`)}</div>

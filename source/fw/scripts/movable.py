@@ -135,7 +135,8 @@ def build(kb: str, any_cfg: dict, link, symbols, out: Path, dest: Path, version:
     done = finish(raw, info, pages0)
     (out / "firmware.bin").write_bytes(done)
     dest.mkdir(parents=True, exist_ok=True)
-    (dest / f"{any_cfg['chip']}.bin").write_bytes(raw)
-    (dest / f"{any_cfg['chip']}.json").write_text(json.dumps(info, indent=1) + "\n")
-    print(f"movable image: {dest / any_cfg['chip']}.bin, {len(raw)} bytes, {len(r_app)} words move with the start "
+    stem = any_cfg.get("file", any_cfg["chip"])
+    (dest / f"{stem}.bin").write_bytes(raw)
+    (dest / f"{stem}.json").write_text(json.dumps(info, indent=1) + "\n")
+    print(f"movable image: {dest / stem}.bin, {len(raw)} bytes, {len(r_app)} words move with the start "
           f"address, {len(r_pages)} with the settings; {len(proof)} real links elsewhere match byte for byte")

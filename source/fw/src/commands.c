@@ -104,6 +104,10 @@ static bool command_write_staged_advanced_key(void) {
   // An unknown type, or a key or layer that does not exist, is refused
   const advanced_key_t *ak = &staged_buffer.data.advanced_key;
   if (ak->type >= AK_TYPE_COUNT ||
+#if defined(SOUL_NO_TRICKS)
+      ak->type == AK_TYPE_DYNAMIC_KEYSTROKE || ak->type == AK_TYPE_MACRO ||
+      ak->type == AK_TYPE_TAP_DANCE ||
+#endif
       (ak->type != AK_TYPE_NONE &&
        (ak->layer >= NUM_LAYERS || ak->key >= NUM_KEYS)))
     return false;
@@ -128,6 +132,9 @@ static bool command_write_staged_advanced_key(void) {
  *
  * @return `true` if the write was successful
  */
+#if defined(SOUL_NO_TRICKS)
+__attribute__((unused))
+#endif
 static bool command_write_staged_macro(void) {
   if (staged_buffer.staged_id != COMMAND_STAGED_MACROS)
     return false;
@@ -481,6 +488,7 @@ static void command_process(void) {
     });
     break;
   }
+#if !defined(SOUL_NO_TRICKS)
   case COMMAND_GET_MACROS: {
     const command_in_staged_profile_t *p = &in->staged_profile;
     const uint32_t macros_size = sizeof(eeconfig->profiles[p->profile].macros);
@@ -509,6 +517,7 @@ static void command_process(void) {
     });
     break;
   }
+#endif
   case COMMAND_GET_TICK_RATE: {
     const command_in_tick_rate_t *p = &in->tick_rate;
 
@@ -525,6 +534,7 @@ static void command_process(void) {
     success = EECONFIG_WRITE(profiles[p->profile].tick_rate, &p->tick_rate);
     break;
   }
+#if !defined(SOUL_NO_GAMEPAD)
   case COMMAND_GET_GAMEPAD_BUTTONS: {
     const command_in_gamepad_buttons_t *p = &in->gamepad_buttons;
 
@@ -577,6 +587,7 @@ static void command_process(void) {
                              &p->gamepad_options);
     break;
   }
+#endif
   case COMMAND_GET_IN_USE: {
     out_buf[1] = eeconfig->active_profiles;
     out_buf[2] = eeconfig->active_layers;

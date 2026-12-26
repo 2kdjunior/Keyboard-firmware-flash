@@ -46,15 +46,21 @@
 // descriptors, and full speed is used when the board is wired that way
 #define BOARD_TUD_RHPORT (board_usb_rhport())
 
+#if !defined(DEFAULT_ACTIVE_PROFILES)
 #define DEFAULT_ACTIVE_PROFILES 4
+#endif
+#if !defined(DEFAULT_ACTIVE_LAYERS)
 #define DEFAULT_ACTIVE_LAYERS 4
+#endif
 
 // Bootmagic: hold Esc while plugging in -> the chip's recovery mode
 #define BOOTMAGIC_KEY (sa_key(0))
 #define BOOTMAGIC_REL_MARGIN 400
 #define BOOTMAGIC_MIN_ADC 0
 
+#if !defined(SOUL_SETTINGS_OFFSET)
 #define SOUL_SETTINGS_OFFSET 12288
+#endif
 #if !defined(SOUL_AT32_VENDOR)
 // The generic build has almost no flash left (2.10): no main-loop speed
 // counters (STATS 0xB3 is refused) and no live learning
@@ -90,7 +96,9 @@
 #define MATRIX_RT_GUARD 5
 #define MATRIX_BOTTOM_CAPTURE_MS 180000
 // The event log (0xB4 / 0xB6) with 64 events, not 256: RAM (96 KB here)
+#if !defined(SOUL_EVENTS)
 #define SOUL_EVENTS 64
+#endif
 // A key at rest or under a resting finger costs a tenth of a moving one (r7,
 // src/matrix.c "Quiet keys"). -DMATRIX_NO_QUIET_KEYS: every key costs the
 // same, as before (tests/sa_quiet_run.sh compares the two)

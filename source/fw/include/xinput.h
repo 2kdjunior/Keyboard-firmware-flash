@@ -82,6 +82,13 @@ _Static_assert(sizeof(xinput_report_t) == 20,
 // XInput API
 //--------------------------------------------------------------------+
 
+#if defined(SOUL_NO_GAMEPAD)
+// The compact builds (include/soul_small.h) have no gamepad
+static inline void xinput_init(void) {}
+static inline void xinput_process(uint8_t key) { (void)key; }
+static inline void xinput_task(void) {}
+static inline bool xinput_is_active(void) { return false; }
+#else
 /**
  * @brief Initialize the XInput module
  *
@@ -111,3 +118,4 @@ void xinput_task(void);
  * @return true once the gamepad endpoints are open
  */
 bool xinput_is_active(void);
+#endif

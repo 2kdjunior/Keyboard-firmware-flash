@@ -190,6 +190,9 @@ export class Keyboard {
       echoGuard: r[24] >= 4 && r[27] === 1,
       // 2.11: the Proof Recorder (0xB9) and the depth floor, byte 28
       proof: r[24] >= 4 && r[28] === 1,
+      // 3.0: the small images say what they leave out (small.mjs LEFT), after
+      // the letters "SL" (older firmware leaves old bytes there)
+      leftOut: r[24] >= 7 && r[58] === 0x53 && r[59] === 0x4c ? r[60] : 0,
     };
   }
 

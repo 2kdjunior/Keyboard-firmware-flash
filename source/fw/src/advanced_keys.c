@@ -13,6 +13,7 @@
  * this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "soul_small.h"
 #include "advanced_keys.h"
 
 #include "deferred_actions.h"
@@ -691,6 +692,9 @@ static void advanced_key_tap_dance_tick(const advanced_key_t *ak,
 }
 
 bool advanced_key_tap_dance_busy(void) {
+#if defined(SOUL_NO_TRICKS)
+  return false;
+#endif
   for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
     if (CURRENT_PROFILE.advanced_keys[i].type == AK_TYPE_TAP_DANCE &&
         (ak_states[i].tap_dance.stage == TAP_DANCE_STAGE_PENDING ||
@@ -701,6 +705,9 @@ bool advanced_key_tap_dance_busy(void) {
 }
 
 void advanced_key_tap_dance_interrupt(void) {
+#if defined(SOUL_NO_TRICKS)
+  return;
+#endif
   for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
     if (CURRENT_PROFILE.advanced_keys[i].type == AK_TYPE_TAP_DANCE &&
         ak_states[i].tap_dance.stage == TAP_DANCE_STAGE_PENDING)
@@ -714,7 +721,7 @@ static void advanced_key_reset_states(void) {
     const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
     advanced_key_state_t *state = &ak_states[i];
 
-    switch (ak->type) {
+    switch (SOUL_AK_KIND(ak->type)) {
     case AK_TYPE_NULL_BIND:
       advanced_key_null_bind_reset_state(&state->null_bind);
       break;
@@ -753,7 +760,7 @@ void advanced_key_clear(void) {
     const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
     advanced_key_state_t *state = &ak_states[i];
 
-    switch (ak->type) {
+    switch (SOUL_AK_KIND(ak->type)) {
     case AK_TYPE_NULL_BIND:
       if (state->null_bind.is_pressed[0])
         layout_unregister(ak->key, state->null_bind.keycodes[0]);
@@ -810,7 +817,7 @@ void advanced_key_process(const advanced_key_event_t *event) {
   if (event->ak_index >= NUM_ADVANCED_KEYS)
     return;
 
-  switch (CURRENT_PROFILE.advanced_keys[event->ak_index].type) {
+  switch (SOUL_AK_KIND(CURRENT_PROFILE.advanced_keys[event->ak_index].type)) {
   case AK_TYPE_NULL_BIND:
     advanced_key_null_bind(event);
     break;
@@ -869,7 +876,7 @@ void advanced_key_tick(bool has_non_tap_hold_press) {
     const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
     advanced_key_state_t *state = &ak_states[i];
 
-    switch (ak->type) {
+    switch (SOUL_AK_KIND(ak->type)) {
     case AK_TYPE_TAP_HOLD:
       if (state->tap_hold.stage == TAP_HOLD_STAGE_TAP &&
           // If hold on other key press is enabled, immediately register the

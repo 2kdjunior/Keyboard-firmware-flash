@@ -25,6 +25,16 @@
 #include "soul_at32_hw.h"
 #include "soul_wiring.h"
 
+// The first key finder, driven by the program pin by pin (include/soul_small.h)
+#if defined(SOUL_ONLY_WIRE)
+#define SA_OLD_FINDER 0
+// (its helpers stay in the file, the linker drops them)
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#else
+#define SA_OLD_FINDER 1
+#endif
+
 #include <stddef.h>
 #include <string.h>
 
@@ -248,6 +258,9 @@ static uint32_t sa_control_pins(const sa_scan_t *s, uint8_t *out) {
 }
 
 SA_SETUP uint8_t sa_scan_validate(const sa_scan_t *s, uint32_t *num_sites) {
+#if defined(SOUL_ONLY_WIRE)
+  return SA_E_COUNTS; // this build knows SOULWIRE scans only
+#endif
   // A SOULWIRE scan is not walked by this engine
   if (s->flags & SA_FLAG_WIRE)
     return SA_E_COUNTS;
@@ -441,6 +454,9 @@ static void sa_counter_restart(const sa_scan_t *s) {
 // Put every scan pin in its starting state. Push-pull pins are set to their
 // level BEFORE they become outputs, so they never glitch.
 SA_SETUP static void sa_scan_prepare(const sa_scan_t *s) {
+#if defined(SOUL_ONLY_WIRE)
+  return;
+#endif
   const bool weak = s->flags & SA_FLAG_WEAK;
   for (uint32_t i = 0; i < s->num_inputs; i++)
     sa_hw_pin_mode(sa_adc_pin[s->input_ch[i]], SA_MODE_ANALOG);
@@ -523,6 +539,9 @@ static void sa_settle_from(const sa_scan_t *s, uint32_t at) {
 // (With the chain only the fallback and the finder's: small)
 SA_SETUP static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t n,
                     uint16_t *out, bool play) {
+#if defined(SOUL_ONLY_WIRE)
+  return;
+#endif
   int32_t cur_step = -1, cur_addr = -1;
   if (play && sa_ahead.on && sa_ahead_ok(s, sites, n) &&
       sa_ahead.epoch == sa_hw_pin_epoch() &&
@@ -906,6 +925,9 @@ void analog_task(void) {
   // 5..80 us with a loose tolerance; a short wait lets the last reading of
   // the old address leak into the next one). Only the playing scan: the
   // finder's own walks keep the plan's timing.
+#if defined(SOUL_ONLY_WIRE)
+  return;
+#endif
   const sa_scan_t *scan = &b->scan;
   sa_scan_t clean;
   if (scan->num_addr && scan->settle_us < SA_MIN_SETTLE_US) {
@@ -1184,6 +1206,9 @@ SA_COLD static bool sa_chain_load(void) {
         inner = w->stage[w->nstages - 1].states;
     }
   } else {
+#if defined(SOUL_ONLY_WIRE)
+    return false;
+#endif
     if (s->flags & SA_FLAG_WEAK)
       return false;
     h->spt = SA_SPT_28_5;
@@ -1618,6 +1643,9 @@ static uint32_t sa_learn_unit(void) { return 1u + sa_ram.chain.bank_us / 128u; }
 // 0 = the default is in use
 static uint32_t sa_learnt_us(void) {
   const uint8_t v = soul_settings->learn_settle;
+#if defined(SOUL_NO_LEARN_SETTLE)
+  return 0;
+#endif
   if (soul_settings->learn_off || v == 0xFF)
     return 0;
   return v * sa_learn_unit();
@@ -1659,6 +1687,14 @@ SA_COLD static void sa_learn_test(uint32_t us) {
 
 SA_COLD static void sa_learn_start(bool forget) {
   sa_chain_ram_t *const r = &sa_ram.chain;
+#if defined(SOUL_NO_LEARN_SETTLE)
+  // (a compact build: the wiring's own time, or the owner's)
+  (void)forget;
+  memset(&r->learn, 0, sizeof(r->learn));
+  r->learn.state = SA_LEARN_OFF;
+  sa_chain_settle();
+  return;
+#endif
   if (forget)
     sa_learn_save(0, 0);
   memset(&r->learn, 0, sizeof(r->learn));
@@ -1786,6 +1822,9 @@ SA_COLD static void sa_learn_done(int32_t clean, float noise, float left) {
 // first conversion after the wait has the least time of all in a scan, and a
 // live read starts with any of them
 SA_COLD static void sa_learn_task(void) {
+#if defined(SOUL_NO_LEARN_SETTLE)
+  return;
+#endif
   sa_chain_ram_t *const r = &sa_ram.chain;
   sa_chain_t *const h = &r->hw;
   if (r->learn.state == SA_LEARN_USED) {
@@ -2073,6 +2112,9 @@ SA_SETUP static uint8_t sa_plan_ready(void) {
     sa_plan_n = n;
     return SA_OK;
   }
+#if defined(SOUL_ONLY_WIRE)
+  return SA_E_COUNTS;
+#endif
   uint32_t n = 0;
   const uint8_t r = sa_scan_validate(&sa_plan, &n);
   if (r != SA_OK)
@@ -2254,6 +2296,7 @@ SA_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     out[4] = detail;
     return true;
   }
+#if !defined(SOUL_ONLY_WIRE)
   case 10: {
     // Drive and sample (the finder report's drive survey): drive up to 4
     // pins push-pull at once, only with the owner's leave and only after
@@ -2358,6 +2401,7 @@ SA_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     out[2] = n;
     return true;
   }
+#endif
   case 12: {
     // The last finder run's notes (why pins and inputs were left out) ->
     // out [1] n (<= 10) [2..] n x (pin, code, a u16, b u16)
@@ -2454,9 +2498,9 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // [25] 1 = the universal finder can drive drive-checked pins
     out[25] = 1;
     // [26] 1 = SCAN op 10 (drive and sample, the finder report's survey)
-    out[26] = 1;
+    out[26] = SA_OLD_FINDER;
     // [27] 1 = SCAN op 11 (raw ADC readings) and op 12 (finder notes)
-    out[27] = 1;
+    out[27] = SA_OLD_FINDER;
     // [28] SCAN ops 13..19 (lighting from a saved light block): 2 = with
     // the test's probe, settle and bit-bang sender and the order byte's
     // bit-bang bit (1 = the first lighting, Soul AT32 1.10); 0 = this build
@@ -2475,6 +2519,7 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #endif
     return true;
   }
+#if !defined(SOUL_ONLY_WIRE)
   case SA_CMD_PROBE: {
     // in [1] n (<= 40), [2..] pins -> out [1] n, [2..] result per pin
     const uint8_t n = in[1];
@@ -2555,6 +2600,7 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
     sa_use_wire = false;
     return true;
   }
+#endif
   case SA_CMD_SCAN: {
     // in [1] op: 0 check, 1 baseline, 2 top changes, 3 read values, 4 scan;
     // 5..9 the universal finder, 10 drive and sample, 11 raw ADC, 12 finder

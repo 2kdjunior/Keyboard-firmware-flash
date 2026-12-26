@@ -463,6 +463,7 @@
 
 <script type="module">
 import { Keyboard, webHidTransport, toMm, toUnits, USB, SOCD, SOCD_RESULT, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, AK, DKS, dksBits } from "./protocol.mjs";
+import { showSmall, smallNote } from "./small.mjs";
 import { fakeKeyboard } from "./fake.mjs";
 import { retireTournament, GONE_TEXT, STUCK_TEXT } from "./tournoff.mjs";
 import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS, OTHER_BOARDS, KNOWN_VIDS } from "./devices.mjs";
@@ -521,6 +522,7 @@ let kcName = new Map();
 const paintHooks = [];
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
 let echoGuardOn = false; // 2.11: this build has Echo Guard (0xB8)
+let leftOut = 0; // 3.0: what this keyboard's small Soul leaves out (small.mjs)
 let proofOn = false; // 2.11: this build has the Proof Recorder (0xB9)
 let gameKeys = false, v207 = false, v208 = false, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
 const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
@@ -2657,7 +2659,7 @@ async function loadProfile() {
   socdAll = await kb.socdList(profile);
   if (gameKeys) {
     lp = await kb.lowest(); qs = await kb.quickStop(profile); multi = await kb.multiTap(profile); aks = await kb.advancedKeys(profile);
-  }
+  } else if (leftOut) aks = await kb.advancedKeys(profile);
   paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
   shell.profiles();
   for (const f of f208) f.refresh();
@@ -2677,6 +2679,7 @@ async function start(transport, isPretend, device = null) {
   v207 = !!info.v207; v208 = !!info.v208;
   echoGuardOn = !!info.echoGuard;
   proofOn = !!info.proof;
+  leftOut = info.leftOut || 0; showSmall(leftOut);
   if (info.at32) {
     // Soul AT32: the wiring comes from the key finder; until it has run,
     // only the finder is shown
@@ -2703,6 +2706,8 @@ async function start(transport, isPretend, device = null) {
   kb.n = N;
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
   // Tournament mode is gone: off on a keyboard an older program left it on
+  $("techsmall")?.remove();
+  if (leftOut) $("techfacts").insertAdjacentHTML("afterend", `<p class="note" id="techsmall">${smallNote}</p>`);
   const tm = await retireTournament(kb, info, BOARD.numLayers);
   if (tm.was || tm.stuck) $("tmgonetext").textContent = tm.stuck ? STUCK_TEXT : GONE_TEXT;
   $("tmgone").classList.toggle("hidden", !(tm.was || tm.stuck));
@@ -2726,7 +2731,7 @@ async function start(transport, isPretend, device = null) {
     .map(([t, v]) => `<span>${t}</span><b>${v}</b>`).join("");
   for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset", "keytestopen", "kcclear", "kcreset"]) $(id).disabled = false;
   for (const id of ["lpon", "lpshow", "lpreset", "qssave"]) $(id).disabled = !gameKeys;
-  if (!gameKeys) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.07 to get Lowest point mode, Quick Stop and Multi-tap.</p>`);
+  if (!gameKeys && !leftOut) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.07 to get Lowest point mode, Quick Stop and Multi-tap.</p>`);
   showImport();
   document.querySelectorAll("[data-tab]").forEach((b) => { b.disabled = false; b.title = b.textContent.trim(); });
   await at32LightTab();

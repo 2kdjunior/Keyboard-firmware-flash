@@ -1854,7 +1854,11 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   // Layer, profile and menu keys never fire early (2.10): a resting finger
   // must not open the Fn layer
   plain = soul_plain_key(i);
+#if defined(SOUL_NO_LOWEST)
+  const bool lp = false;
+#else
   const bool lp = lowest && !plain;
+#endif
   // What the key learned, with the profile's stricter / looser trim (2.10)
   lp_learned_t lp_l = soul_lp_learned[i];
   if (lp) {
