@@ -25,11 +25,15 @@ const DIR = "firmware/any/";
 // the instructions, so there is one file per start address).
 export const CHIPS = {
   at32f405: { name: "Artery AT32F402 / AT32F405", file: "at32f405", starts: "any", rom: 0x1fffa400 },
+  stm32f405: { name: "STM32F405 / F407, Geehy APM32F405 / F407", file: "stm32f405", starts: "any", rom: 0x1fff0000 },
+  stm32f401: { name: "STM32F401 / F411", file: "stm32f401", starts: "any", rom: 0x1fff0000 },
 };
 
 // Chip names other parts of the program use -> the image
 const ALIAS = [
   [/^at32f40[25]/, "at32f405"],
+  [/^(stm32f4[01][57]|apm32f4[01][57])/, "stm32f405"],
+  [/^(stm32f4(01|11)|apm32f4(01|11))/, "stm32f401"],
 ];
 
 export function chipId(chip) {
@@ -92,7 +96,7 @@ export function moveImage(bytes, info, app, pages) {
   const by = { app: (app - Number(info.app)) | 0, pages: info.layout === "pages" ? (pages - Number(info.pages)) | 0 : 0 };
   for (const k of ["app", "pages"]) {
     if (!by[k]) continue;
-    for (const o of unpackRelocs(info.relocs[k])) v.setUint32(o, (v.getUint32(o, true) + by[k]) >>> 0, true);
+    for (const o of [...unpackRelocs(info.relocs[k]), ...(info.odd?.[k] || [])]) v.setUint32(o, (v.getUint32(o, true) + by[k]) >>> 0, true);
   }
   return out;
 }
@@ -170,17 +174,17 @@ export function placePages(info, appEnd, flashEnd, keep = [], soft = []) {
     }
     return null;
   }
-  // Big sectors (STM32F4 class): whole sectors after the program
+  // Big sectors (STM32F4 class): whole ones after the program, one for each of
+  // info.needs_kb (the settings, then the wiring blocks), next to each other
   const secs = [];
   for (let a = flash, i = 0; a < flashEnd && i < info.sectors.length; i++) { secs.push([a, a + info.sectors[i] * 1024]); a += info.sectors[i] * 1024; }
-  const softR = soft.map((a) => [a, a + 4]);
+  const softR = soft.map((a) => [a, a + 4]), n = info.needs_kb.length;
   for (const ranges of [[...keep, ...softR], keep]) {
-    for (let i = 0; i < secs.length; i++) {
-      if (secs[i][0] < appEnd || secs[i][1] > flashEnd) continue;
-      let j = i, n = secs[i][1] - secs[i][0];
-      while (n < info.pages_size && j + 1 < secs.length && secs[j + 1][1] <= flashEnd) { j++; n += secs[j][1] - secs[j][0]; }
-      if (n < info.pages_size) break;
-      if (!hits(secs[i][0], secs[j][1], ranges)) return { start: secs[i][0], end: secs[j][1], soft: ranges === keep && softR.length > 0 };
+    for (let i = 0; i + n <= secs.length; i++) {
+      const run = secs.slice(i, i + n);
+      if (run[0][0] < appEnd || run[n - 1][1] > flashEnd) continue;
+      if (run.some(([a, e], k) => e - a < info.needs_kb[k] * 1024)) continue;
+      if (!hits(run[0][0], run[n - 1][1], ranges)) return { start: run[0][0], end: run[n - 1][1], soft: ranges === keep && softR.length > 0 };
     }
   }
   return null;

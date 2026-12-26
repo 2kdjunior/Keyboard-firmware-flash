@@ -730,6 +730,15 @@ def main() -> None:
                 f"-I{FW / 'hardware' / driver}"]
         defs = ["-DF_CPU=192000000L"]
         sdk_srcs += [FW / "hardware" / driver / "dcd_m480_hsusbd.c"]
+    elif driver == "any_f4":
+        # The movable STM32F4-class image (docs/ANY-CHIP.md): ST's CMSIS
+        # device header only (Apache-2.0), no HAL, no ST start-up file
+        chips = {"stm32f405": ("STM32F405xx", 168000000), "stm32f401": ("STM32F401xE", 84000000)}
+        dev, f_cpu = chips[hw["chip"]]
+        inc += [f"-isystem{deps / 'cmsis-device-f4' / 'Include'}",
+                f"-isystem{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}",
+                f"-I{FW / 'hardware' / driver}"]
+        defs = [f"-D{dev}", f"-DF_CPU={f_cpu}L"]
     elif driver == "n32g43x":
         # Nations N32G43x (docs/MCHOSE.md): Nations' N32G43x SDK device header
         # (BSD-style licence, deps/n32g43x-sdk, register definitions only) as a
@@ -824,6 +833,8 @@ def main() -> None:
             wl_off = pages - flash0 + int(any_cfg.get("wl_at", 4096))
             cmd = [f for f in link if not re.search(
                 r"--defsym,(APP_ORIGIN|FLASH_SIZE|WL_BASE_ADDRESS)=|print-memory-usage", f)]
+            if any_cfg.get("max_kb"):
+                cmd[1:1] = [f"-Wl,--defsym,ANY_RAM_KB={any_cfg['ram_kb']}", f"-Wl,--defsym,ANY_MAX_KB={any_cfg['max_kb']}"]
             cmd[1:1] = [f"-Wl,--defsym,APP_ORIGIN={app:#x}", f"-Wl,--defsym,WL_BASE_ADDRESS={wl_off:#x}",
                         f"-Wl,--defsym,FLASH_SIZE={wl_off + wl_size:#x}"]
             r = subprocess.run(cmd, capture_output=True, text=True)

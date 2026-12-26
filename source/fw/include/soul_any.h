@@ -91,4 +91,25 @@ void any_hw_backup_open(void); // clock and write access to the backup domain
 bool any_hw_is_ram(uint32_t addr);
 // Erase the page the image starts in, from RAM, then reset
 __attribute__((noreturn)) void any_hw_erase_self(uint32_t page);
+
+#if defined(SOUL_ANY_START)
+// --- src/soul_any_start.c: vectors, image check and rescue for the chips
+// whose port was made for the movable image (F4, GD32F303). The chip gives:
+#include "soul_vendor.h"
+void any_hw_feed(void);                      // the watchdog, from the first instruction
+void any_hw_quiesce(void);                   // peripherals and clocks as after a reset
+void any_hw_reset_cause(bool *power_on, bool *wdt); // and clear the flags
+void any_hw_wdt_start(void);                 // about 8 s
+volatile uint32_t *any_hw_keep(uint32_t i);  // backup register i (0..4), 0: none
+void any_hw_erase_pages(void);               // Soul's own pages
+// ... and calls:
+void any_rescue_start(void); // from board_init: may leave for the updater
+void any_rescue_task(void);  // from board_task
+uint32_t any_usb_taken(void); // the SOUL_REQUEST_USB word this start took
+// This start's USB port never saw a PC: note `request` and start again
+__attribute__((noreturn)) void any_usb_retry(uint32_t request);
+__attribute__((noreturn)) void any_leave(uint32_t request, bool keep_settings);
+uint32_t any_tries(void); // both ports silent so often (a crystal not known)
+void any_set_tries(uint32_t n);
+#endif
 #endif

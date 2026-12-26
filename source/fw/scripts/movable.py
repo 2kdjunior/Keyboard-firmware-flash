@@ -32,16 +32,24 @@ def pack_relocs(offsets: list[int]) -> str:
 
 
 def moved(a: bytes, b: bytes, by: int, what: str) -> list[int]:
+    """Offsets of the words that differ, each by exactly `by` (whose low byte
+    is 0: then only one place fits each). Most are aligned; a packed table
+    (src/migration.c) may hold some that are not."""
     if len(a) != len(b):
         raise SystemExit(f"movable: moving the {what} changed the size ({len(a)} -> {len(b)})")
+    assert by & 0xFF == 0 and by & 0xFF00
     out = []
-    wa, wb = (struct.unpack(f"<{len(x) // 4}I", x) for x in (a, b))
-    for i, (x, y) in enumerate(zip(wa, wb)):
-        if x == y:
+    i = 0
+    while i < len(a):
+        if a[i] == b[i]:
+            i += 1
             continue
+        at = i - 1
+        x, y = (struct.unpack_from("<I", d, at)[0] for d in (a, b)) if at >= 0 and at + 4 <= len(a) else (0, 0)
         if (y - x) & 0xFFFFFFFF != by & 0xFFFFFFFF:
-            raise SystemExit(f"movable: word at {i * 4:#x} ({x:#010x} -> {y:#010x}) does not move with the {what}")
-        out.append(i * 4)
+            raise SystemExit(f"movable: {i:#x} ({x:#010x} -> {y:#010x}) does not move with the {what}")
+        out.append(at)
+        i = at + 4
     return out
 
 
@@ -81,11 +89,11 @@ def build(kb: str, any_cfg: dict, link, symbols, out: Path, dest: Path, version:
     has_pages = any_cfg.get("layout") == "pages"
     d_app, d_pages = int(any_cfg.get("app_step", "0x1200"), 16), 0x1000 * 3
     raw, elf = link(app0, pages0)
+    syms = symbols(elf)
     raw += b"\xff" * (-len(raw) % 4)
     pad = lambda b: b + b"\xff" * (-len(b) % 4)  # noqa: E731
     r_app = moved(raw, pad(link(app0 + d_app, pages0)[0]), d_app, "start address")
     r_pages = moved(raw, pad(link(app0, pages0 + d_pages)[0]), d_pages, "settings address") if has_pages else []
-    syms = symbols(elf)
     base = syms["g_pfnVectors"][0]
     assert base == app0, "vector table is not at the start"
     at = {n: syms[n][0] - base for n in ("soul_image", "soul_any_cfg")}
@@ -103,8 +111,9 @@ def build(kb: str, any_cfg: dict, link, symbols, out: Path, dest: Path, version:
         "vtor_align": any_cfg.get("vtor_align", 512), "flash_base": any_cfg["flash_base"],
         "ram_kb": any_cfg["ram_kb"], "min_flash_kb": any_cfg["min_flash_kb"],
         "layout": any_cfg["layout"], "pages_size": pages_size,
-        **{k: any_cfg[k] for k in ("page", "pages_list", "sectors", "store_kb", "usb", "f_cpu") if k in any_cfg},
-        "relocs": {"app": pack_relocs(r_app), "pages": pack_relocs(r_pages)},
+        **{k: any_cfg[k] for k in ("page", "pages_list", "sectors", "store_kb", "needs_kb", "usb", "f_cpu") if k in any_cfg},
+        "relocs": {k: pack_relocs([o for o in r if o % 4 == 0]) for k, r in (("app", r_app), ("pages", r_pages))},
+        "odd": {k: [o for o in r if o % 4] for k, r in (("app", r_app), ("pages", r_pages))},
         "reloc_count": {"app": len(r_app), "pages": len(r_pages)},
     }
     if has_pages:

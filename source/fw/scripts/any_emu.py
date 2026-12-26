@@ -111,6 +111,10 @@ class Emu:
         uc.hook_add(UC_HOOK_MEM_WRITE, self._flash_write, begin=self.FLASH, end=self.FLASH + n - 1)
 
     # --- registers
+    def cycles(self):
+        self.shadow[0xE0001004] = v = (self.shadow.get(0xE0001004, 0) + 0x400) & 0xFFFFFFFF
+        return v
+
     def rd(self, a, v):
         return v
 
@@ -121,8 +125,7 @@ class Emu:
         w = a & ~3
         v = self.shadow.get(w, 0)
         if w == 0xE0001004:                                   # DWT_CYCCNT
-            v = (v + 0x400) & 0xFFFFFFFF
-            self.shadow[w] = v
+            v = self.cycles()
         elif w == 0xE000E010:                                 # SysTick: always wrapped
             v |= 0x10000
         else:

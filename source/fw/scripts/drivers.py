@@ -584,6 +584,22 @@ M480 = Driver(
 )
 
 
+# The movable Soul on STM32F4-class chips (docs/ANY-CHIP.md): STM32F405 / F407,
+# Geehy APM32F405 / F407, STM32F401 / F411. Register-level code
+# (src/hardware/any_f4) on ST's CMSIS device header. The settings are one whole
+# sector behind the program, found at run time: `flash` is what the wear
+# leveling sees of it (board_def.h), not the chip's flash.
+ANY_F4 = Driver(
+    platformio=PlatformIO(board="none", ldscript="soul-any-cm.ld", framework="none", platform="none"),
+    tinyusb=TinyUSB(mcu="stm32f4"),
+    metadata=Metadata(
+        bootloader=Bootloader(address=0x1FFF0000, magic=0xDEADBEEF),
+        flash=Flash(sector_sizes=UniformSectors(size=65536, num_sectors=1), empty_value=0xFFFFFFFF),
+        adc=STM32F446XX.metadata.adc,
+    ),
+)
+
+
 # Nations N32G43x (N32G432 / N32G435: Cortex-M4F at up to 108 MHz, 128 KB
 # flash in 2 KB pages, 32 KB SRAM, a full-speed USB device), as on the MCHOSE
 # Ace 60 (backaround/ace60-re, MIT; docs/MCHOSE.md). Soul N32G runs at
