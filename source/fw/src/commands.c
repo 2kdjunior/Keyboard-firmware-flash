@@ -23,6 +23,7 @@
 #include "rgb.h"
 #include "soul.h"
 #include "tusb.h"
+#include "soul_lanes.h"
 #include "usb_poll.h"
 #include "wear_leveling.h"
 #if defined(SOUL_BYTECH)
@@ -56,6 +57,10 @@ command_staged_buffer_t staged_buffer;
 // 1: the reply has not gone out yet; 2: it went out at command_reconnect_at
 static uint8_t command_reconnect;
 static uint32_t command_reconnect_at;
+
+#if SOUL_TWO_LANES
+void command_reconnect_usb(void) { command_reconnect = 1; }
+#endif
 
 static void command_reconnect_task(void) {
   if (command_reconnect == 1 && !command_response_pending) {

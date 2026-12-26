@@ -449,18 +449,18 @@ export const STATUS_TEXT = {
 
 // Soul AT32: one build for every Artery AT32F405 board, installed through
 // the chip's ROM recovery mode; the key finder writes its wiring block
-export const FIRMWARE_AT32 = { version: "1.16.0", file: "firmware/soul-at32/Soul-AT32-v1.16.0.bin", kb: 128 };
+export const FIRMWARE_AT32 = { version: "1.17.0", file: "firmware/soul-at32/Soul-AT32-v1.17.0.bin", kb: 128 };
 // Soul AT32 behind the makers' own updaters (app/casefree.mjs), by vendor
 export const FIRMWARE_CASEFREE = {
-  1: { version: "1.16.0", file: "firmware/soul-at32/Soul-AT32-ML2-v1.16.0.bin", maker: "MadLions" },
-  2: { version: "1.16.0", file: "firmware/soul-at32/Soul-AT32-RY-v1.16.0.bin", maker: "RongYuan" },
+  1: { version: "1.17.0", file: "firmware/soul-at32/Soul-AT32-ML2-v1.17.0.bin", maker: "MadLions" },
+  2: { version: "1.17.0", file: "firmware/soul-at32/Soul-AT32-RY-v1.17.0.bin", maker: "RongYuan" },
 };
 // MadLions: the start-up test build of Soul-AT32-ML2 (fw/keyboards/
 // soul-at32-ml2-test): the same Soul, but each way back to the updater it
 // takes by itself first keeps it off USB for a time that says why
 // (ml2StartVerdict), and its first stack word and Reset_Handler are where the
 // stock firmware has them.
-export const FIRMWARE_ML2_TEST = { version: "1.16.0", file: "firmware/soul-at32/Soul-AT32-ML2-test-v1.16.0.bin", maker: "MadLions" };
+export const FIRMWARE_ML2_TEST = { version: "1.17.0", file: "firmware/soul-at32/Soul-AT32-ML2-test-v1.17.0.bin", maker: "MadLions" };
 
 // What a HID device (vendorId, productId) is, as far as this program knows
 export function identify(vendorId, productId) {

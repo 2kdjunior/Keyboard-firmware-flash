@@ -1,0 +1,377 @@
+/*
+ * Live read (round 8, src/matrix.c MATRIX_LIVE) on the PC: the real key
+ * pipeline, fed by a model of the MAD Light 60 HE's self-running scan with
+ * its live visits, against the same with them off.
+ *
+ * The pipeline, the settings and the stand-ins are sa_holds_test.c's (68
+ * keys; here on 8 select addresses). The scan, its times (chain_emu.py) and
+ * the readings are from here: every conversion has its own white noise, each
+ * key its own 1/f noise in time, and the lights pull every sensor by the same
+ * step at random moments. Fingers and sensor curve are models too.
+ *
+ *   sa_live_test [seconds per run] [seed]
+ *
+ * For each kind of settings, off and on:
+ *  rest     nobody touches a key: presses there (none allowed)
+ *  hold     keys held at some depth with a small tremor: let-gos an hour
+ *  strokes  presses and let-gos that are missing or too many, and how long
+ *           after the finger starts to move the press and the let-go come
+ */
+#define main holds_main
+#include "sa_holds_test.c"
+#undef main
+
+#include <math.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#define COLS 8
+#define IN 9
+#define CYC 216.0
+static double SETTLE = 16.5, CONV = 41 / 27.0; // us
+static bool live_on;
+
+static uint32_t rs = 1;
+static uint32_t rn(uint32_t n) {
+  rs ^= rs << 13;
+  rs ^= rs >> 17;
+  rs ^= rs << 5;
+  return rs % n;
+}
+static double rf(double lo, double hi) {
+  return lo + (hi - lo) * rn(1000000) / 1e6;
+}
+// The noise's own dice, so that both runs get the same fingers and lights
+static uint32_t ns = 88172645;
+static uint32_t dice(void) {
+  ns ^= ns << 13;
+  ns ^= ns >> 17;
+  ns ^= ns << 5;
+  return ns & 65535;
+}
+static float gauss[65536];
+static void gauss_init(void) {
+  for (int i = 0; i < 65536; i++)
+    gauss[i] = (float)(sqrt(-2 * log(rf(1e-6, 1))) * cos(6.2831853 * rf(0, 1)));
+}
+
+//--------------------------------------------------------------------+
+// Fingers, sensors, lights
+//--------------------------------------------------------------------+
+
+static double t_now; // us, finer than now_us
+static double sd = 1.5, pink = 0.3, led_step;
+static double led, led_next;
+
+typedef struct {
+  double from, to, t0, move, until, trem, ph;
+} hand_t;
+static hand_t hand[NKEYS];
+
+static double mj(double x) {
+  return x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (10 - 15 * x + 6 * x * x);
+}
+static double depth_mm(int k, double t) {
+  const hand_t *h = &hand[k];
+  double d = h->from + (h->to - h->from) * mj((t - h->t0) / h->move);
+  if (h->trem > 0 && d > 0.05)
+    d += h->trem * sin(t * 6.2831853e-6 * 9 + h->ph);
+  return d < 0 ? 0 : d > 4 ? 4 : d;
+}
+static void go(int k, double to, double mm_s) {
+  hand_t *h = &hand[k];
+  h->from = h->to;
+  h->to = to;
+  h->t0 = t_now;
+  h->move = 1.875 * fabs(h->to - h->from) / mm_s * 1e6 + 1;
+}
+
+static float oct[NKEYS][8];
+static uint32_t oct_at[NKEYS];
+static double slow_noise(int k, double t) {
+  const uint32_t step = (uint32_t)(t / 223);
+  while (oct_at[k] != step) {
+    oct_at[k]++;
+    if (step - oct_at[k] > 512)
+      oct_at[k] = step - 512;
+    oct[k][__builtin_ctz(oct_at[k] | 128)] = gauss[dice()];
+  }
+  double s = 0;
+  for (int i = 0; i < 8; i++)
+    s += oct[k][i];
+  return pink * sd * s / sqrt(8);
+}
+static uint32_t convert(int k, double t) {
+  const double d = depth_mm(k, t);
+  const double v = 1300 + (k * 37) % 97 +
+                   700 * (d > 0 ? log1p(2.1 * d / 4) / log1p(2.1) : 0) + led +
+                   slow_noise(k, t) + sd * gauss[dice()];
+  return (uint32_t)lround(v < 0 ? 0 : v);
+}
+
+//--------------------------------------------------------------------+
+// The scan: the driver's side of hardware/analog_api.h
+//--------------------------------------------------------------------+
+
+static uint16_t value[NKEYS];
+static uint32_t seq[COLS], cyc[COLS], frames, live_visits;
+static uint8_t slot_key[3][3], slot_n[3], slots, every_, since, turn;
+static int cur, out_live = -1;
+static analog_live_t ring[4];
+static uint32_t head, tail;
+
+static int col_keys_of(int c, uint8_t *keys) {
+  int n = 0;
+  for (int k = c; k < NKEYS; k += COLS)
+    keys[n++] = (uint8_t)k;
+  return n;
+}
+uint32_t analog_num_columns(void) { return COLS; }
+uint32_t analog_column_keys(uint32_t c, uint8_t *keys) {
+  return (uint32_t)col_keys_of((int)c, keys);
+}
+uint32_t analog_column_seq(uint32_t c) { return seq[c]; }
+uint32_t analog_column_cycles(uint32_t c) { return cyc[c]; }
+uint32_t analog_frame_count(void) { return frames; }
+uint16_t __wrap_analog_read(uint8_t key) { return key < NKEYS ? value[key] : 0; }
+
+void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
+  slots = 0;
+  every_ = (uint8_t)every;
+  if (!live_on)
+    return;
+  for (uint32_t j = 0; j < n; j++) {
+    int s = 0;
+    while (s < slots && slot_key[s][0] % COLS != keys[j] % COLS)
+      s++;
+    if (s == slots) {
+      if (slots == 3)
+        continue;
+      slots++;
+      slot_n[s] = 0;
+    }
+    if (slot_n[s] < 3)
+      slot_key[s][slot_n[s]++] = keys[j];
+  }
+}
+bool analog_live_take(analog_live_t *out) {
+  if (head == tail)
+    return false;
+  if (head - tail > 3)
+    tail = head - 1;
+  *out = ring[tail++ % 4];
+  return true;
+}
+
+// The next address, start to end: its readings are in at t_now
+static void visit(void) {
+  t_now += SETTLE;
+  if (out_live >= 0) {
+    analog_live_t *r = &ring[head % 4];
+    const int s = out_live;
+    r->n = slot_n[s];
+    for (int j = 0; j < r->n; j++) {
+      uint32_t sum = 0;
+      for (int i = 0; i < 4; i++, t_now += CONV)
+        sum += convert(slot_key[s][j], t_now);
+      r->key[j] = slot_key[s][j];
+      r->raw16[j] = (uint16_t)(sum * 4);
+    }
+    now_us = (uint32_t)t_now;
+    r->cycles = now_us * 216u;
+    head++;
+    live_visits++;
+    out_live = -1;
+    return;
+  }
+  uint8_t keys[IN];
+  const int n = col_keys_of(cur, keys);
+  for (int j = 0; j < n; j++, t_now += CONV)
+    value[keys[j]] = (uint16_t)convert(keys[j], t_now);
+  now_us = (uint32_t)t_now;
+  cyc[cur] = now_us * 216u;
+  seq[cur]++;
+  cur = (cur + 1) % COLS;
+  if (!cur)
+    frames++;
+  if (slots && ++since >= every_) {
+    since = 0;
+    if (turn >= slots)
+      turn = 0;
+    out_live = turn++;
+  }
+}
+// (what waits for the ADC in the calibration: a whole scan a call)
+static bool playing;
+void __wrap_analog_task(void) {
+  if (playing)
+    return;
+  for (int i = 0; i < COLS; i++)
+    visit();
+}
+
+static int changes[NKEYS];
+static double changed_at[NKEYS];
+static bool was[NKEYS];
+static void look(void) {
+  for (int k = 0; k < NKEYS; k++)
+    if (key_matrix[k].is_pressed != was[k]) {
+      was[k] = !was[k];
+      changes[k]++;
+      changed_at[k] = t_now;
+    }
+}
+bool layout_key_changed;
+void layout_column_task(void) {}
+
+static void step_scan(void) {
+  if (led_step > 0 && t_now >= led_next) {
+    led = -led_step * rf(0, 1) * (rn(3) != 0);
+    led_next = t_now + rf(20e3, 600e3);
+  }
+  visit();
+  matrix_scan();
+  look();
+}
+static void run_ms(double ms) {
+  for (const double end = t_now + ms * 1000; t_now < end;)
+    step_scan();
+}
+
+//--------------------------------------------------------------------+
+
+static const settings_t kinds[] = {
+    {"plain 1.0 mm", 64, 0, 0, false, 0, 6, 8, 0, false},
+    {"RT 0.05 mm", 32, 3, 3, false, 0, 6, 8, 0, false},
+    {"RT 0.1 mm", 64, 6, 6, true, 0, 6, 8, 0, false},
+    {"defaults", 116, 11, 11, false, SOUL_KEY_INTENT | SOUL_KEY_PRINT, 6, 8, 0, false},
+    {"keen", 12, 4, 4, true, SOUL_KEY_INTENT | SOUL_KEY_PRINT, 3, 6, 0, false},
+    {"keen, lowest", 12, 4, 4, true, SOUL_KEY_INTENT | SOUL_KEY_PRINT, 3, 6, 0, true},
+};
+
+static void start(const settings_t *s, uint32_t seed) {
+  rs = seed * 2654435761u | 1;
+  gauss_init();
+  playing = false;
+  t_now = now_us;
+  boot(s, 1);
+  t_now = now_us;
+  playing = true;
+  // Each key's bottom learned, and the noise, as after some minutes' play
+  for (int r = 0; r < 3; r++)
+    for (int k = 0; k < NKEYS; k += 4) {
+      for (int j = k; j < k + 4 && j < NKEYS; j++)
+        go(j, 4, 150);
+      run_ms(130);
+      for (int j = k; j < k + 4 && j < NKEYS; j++)
+        go(j, 0, 150);
+      run_ms(130);
+    }
+  run_ms(3000);
+  led_step = getenv("LED") ? atof(getenv("LED")) : 25;
+  memset(changes, 0, sizeof(changes));
+}
+
+int main(int argc, char **argv) {
+  const double secs = argc > 1 ? atof(argv[1]) : 60;
+  const uint32_t seed = argc > 2 ? (uint32_t)atoi(argv[2]) : 1;
+  // ONLY=rest|hold|strokes, KIND=number of the settings, SHOW=1
+  const char *only = getenv("ONLY"), *kind = getenv("KIND");
+#define PART(name) (!only || !strcmp(only, name))
+  if (getenv("SD"))
+    sd = atof(getenv("SD"));
+  printf("seed %u, noise %.1f counts, %.0f s a run\n", seed, sd, secs);
+  printf("%-13s live | rest: presses | hold: let-gos/h | strokes: n wrong, "
+         "press ms (worst), let-go ms (worst) | visits/s scans/s\n", "");
+  for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
+    for (int on = 0; on < 2; on++) {
+      if (kind && atoi(kind) != (int)i)
+        continue;
+      fflush(stdout);
+      const pid_t pid = fork();
+      if (pid) {
+        int st = 0;
+        waitpid(pid, &st, 0);
+        failures += st != 0;
+        continue;
+      }
+      live_on = on;
+      const settings_t *s = &kinds[i];
+      start(s, seed);
+      // Nobody there
+      if (PART("rest"))
+        run_ms(secs * 1000);
+      int rest = 0;
+      for (int k = 0; k < NKEYS; k++)
+        rest += changes[k];
+      // Four keys held, somewhere past every point, with a tremor of 0.01 mm;
+      // held a new way every 2 s
+      int letgo = 0;
+      double held = 0;
+      for (double end = t_now + secs * 1e6; PART("hold") && t_now < end;) {
+        static const int hk[4] = {17, 31, 32, 33};
+        const int n = 1 + (int)rn(4);
+        for (int j = 0; j < n; j++) {
+          hand[hk[j]].trem = 0.01;
+          hand[hk[j]].ph = rf(0, 6.28);
+          go(hk[j], rf(2.2, 3.9), 100);
+        }
+        run_ms(150);
+        memset(changes, 0, sizeof(changes));
+        run_ms(1800);
+        for (int j = 0; j < n; j++) {
+          letgo += (changes[hk[j]] + 1) / 2;
+          held += 1.8;
+          hand[hk[j]].trem = 0;
+          go(hk[j], 0, 100);
+        }
+        run_ms(150);
+      }
+      // Strokes: one to three keys, 1.5 to 4 mm, 40 to 400 mm/s
+      int n = 0, wrong = 0;
+      double down = 0, up = 0, dw = 0, uw = 0;
+      const uint32_t v0 = live_visits, f0 = frames;
+      const double t0 = t_now;
+      for (double end = t_now + secs * 1e6; PART("strokes") && t_now < end;) {
+        const int k = (int)rn(NKEYS);
+        const double v = exp(rf(log(40), log(400)));
+        run_ms(rf(5, 60));
+        memset(changes, 0, sizeof(changes));
+        double a = t_now;
+        go(k, rf(2.2, 4), v);
+        run_ms(hand[k].move / 1000 + 10);
+        const bool d_ok = changes[k] == 1 && was[k];
+        const double d = (changed_at[k] - a) / 1000;
+        a = t_now;
+        go(k, 0, v);
+        run_ms(hand[k].move / 1000 + 10);
+        const bool u_ok = changes[k] == 2 && !was[k];
+        const double u = (changed_at[k] - a) / 1000;
+        int all = 0;
+        for (int j = 0; j < NKEYS; j++)
+          all += changes[j];
+        n++;
+        if (!d_ok || !u_ok || all != 2) {
+          wrong++;
+          if (getenv("SHOW"))
+            printf("  wrong at %.1f ms: key %d %.1f mm %.0f mm/s, down ok %d up ok %d, "
+                   "%d changes of it, %d of all\n",
+                   a / 1000, k, hand[k].from, v, d_ok, u_ok, changes[k], all);
+        }
+        else {
+          down += d, up += u;
+          dw = fmax(dw, d), uw = fmax(uw, u);
+        }
+      }
+      const double t = (t_now - t0) / 1e6;
+      printf("%-13s %s  | %6d | %8.1f | %5d %3d  %7.3f (%6.1f) %7.3f (%6.1f) | %6.0f %5.0f\n",
+             s->name, on ? "on " : "off", rest, held > 0 ? letgo * 3600 / held : 0, n, wrong,
+             n ? down / (n - wrong) : 0, dw, n ? up / (n - wrong) : 0, uw,
+             t > 0 ? (live_visits - v0) / t : 0,
+             t > 0 ? (frames - f0) / t : 0);
+      fflush(stdout);
+      _exit(rest || failures ? 1 : 0);
+    }
+  printf(failures ? "%d runs with a fault\n" : "%d faults\n", failures);
+  return failures ? 1 : 0;
+}

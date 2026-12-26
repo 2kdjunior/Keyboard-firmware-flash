@@ -52,6 +52,18 @@ enum {
   EP_IN_ADDR_XINPUT,
 };
 
+#if defined(SOUL_TWO_LANES) && SOUL_TWO_LANES
+// The second keyboard (include/soul_lanes.h): last in the configuration, and
+// always interface 4. With the gamepad off the numbers skip 3 on purpose:
+// Windows keeps a driver per interface number, and one that has ever seen the
+// gamepad would put the gamepad's driver on the keyboard. Its HID instance is
+// TinyUSB's count of HID interfaces, which skips the gamepad.
+#define USB_ITF_LANE2 USB_ITF_COUNT
+#define USB_HID_LANE2 3
+#define EP_IN_ADDR_LANE2 0x85
+_Static_assert(CFG_TUD_HID == USB_HID_LANE2 + 1, "the lanes' HID instance");
+#endif
+
 // Out endpoint addresses
 enum {
   EP_OUT_ADDR_RAW_HID = 0x01,

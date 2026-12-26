@@ -18,6 +18,7 @@
 #include "eeconfig.h"
 #include "hardware/hardware.h"
 #include "metadata.h"
+#include "soul_lanes.h"
 #include "tusb.h"
 #include "usb_poll.h"
 #include "xinput.h"
@@ -119,8 +120,14 @@ static const uint8_t desc_raw_hid_report[] = {
   (TUD_CONFIG_DESC_LEN + 2 * TUD_HID_DESC_LEN + TUD_HID_INOUT_DESC_LEN +       \
    XINPUT_DESC_LEN)
 
+#if SOUL_TWO_LANES
+#define CONFIG_BUF_LEN (CONFIG_TOTAL_LEN + TUD_HID_DESC_LEN)
+#else
+#define CONFIG_BUF_LEN CONFIG_TOTAL_LEN
+#endif
+
 // Configuration descriptor
-static uint8_t desc_configuration[CONFIG_TOTAL_LEN];
+static uint8_t desc_configuration[CONFIG_BUF_LEN];
 
 #if defined(BOARD_USB_HS) || defined(BOARD_USB_HS_OPT)
 // Device qualifier descriptor for USB HS
@@ -140,7 +147,7 @@ static const tusb_desc_device_qualifier_t desc_device_qualifier = {
 
 // Other speed configuration descriptor for USB HS. Same as the main
 // configuration descriptor
-static uint8_t desc_other_speed_config[CONFIG_TOTAL_LEN];
+static uint8_t desc_other_speed_config[CONFIG_BUF_LEN];
 #endif
 
 // String descriptor
@@ -300,6 +307,22 @@ static void generate_desc_configuration(uint8_t *dst, bool high_speed) {
                  "Invalid configuration descriptor size");
 
   memcpy(dst, src, sizeof(src));
+
+#if SOUL_TWO_LANES
+  // The second keyboard, after everything else. No boot protocol: a BIOS
+  // finds one keyboard, the first
+  if (high_speed && polling_interval == 1 && soul_lanes_wanted()) {
+    const uint8_t lane2[] = {TUD_HID_DESCRIPTOR(
+        USB_ITF_LANE2, 0, HID_ITF_PROTOCOL_NONE, sizeof(desc_keyboard_report),
+        EP_IN_ADDR_LANE2, CFG_TUD_HID_EP_BUFSIZE, polling_interval)};
+    _Static_assert(sizeof(lane2) == TUD_HID_DESC_LEN, "one HID interface");
+    memcpy(dst + total_length, lane2, sizeof(lane2));
+    total_length += TUD_HID_DESC_LEN;
+    dst[2] = (uint8_t)total_length; // wTotalLength
+    dst[3] = (uint8_t)(total_length >> 8);
+    dst[4]++; // bNumInterfaces
+  }
+#endif
 }
 
 const uint8_t *tud_descriptor_device_cb(void) {
@@ -309,6 +332,9 @@ const uint8_t *tud_descriptor_device_cb(void) {
 const uint8_t *tud_hid_descriptor_report_cb(uint8_t instance) {
   switch (instance) {
   case USB_ITF_KEYBOARD:
+#if SOUL_TWO_LANES
+  case USB_HID_LANE2:
+#endif
     return desc_keyboard_report;
 
   case USB_ITF_HID:

@@ -1,7 +1,7 @@
 """From a key's reading to the PC, on the real MAD Light 60 HE image (Unicorn).
 
     python usb_latency_emu.py build/soul-at32-ml2/firmware.elf [cpi=1.25] [khz=8]
-                              [--pairs] [--json out.json]
+                              [--pairs] [--strafe] [lanes=2] [--json out.json]
 
 speed_emu.py's keyboard (the real sa_walk over the ml-60 map, the clock
 running with the code at cpi=, conversions and settle waits added) with a USB
@@ -20,6 +20,11 @@ Per change:
 scan, so "sensor moved -> PC" would not be a real key's time: --pairs only.)
 --pairs: two keys change 150 us apart (a slow poll: khz=1): every change must
 reach the host, in order, as its own report or together, and none is lost.
+--strafe: A lets go as D goes down (and back), 0 to 125 us apart: how long
+each of the two changes takes to the PC.
+lanes=2 (soul-at32-ml2, include/soul_lanes.h): the PC has set up the second
+keyboard too and polls it right after the first, as I expect of a PC (2 us
+later; gap= sets another time). A report is then looked for on both.
 """
 import json
 import random
@@ -33,6 +38,9 @@ _s = (_dir / "speed_emu.py").read_text()
 exec(compile(_s[: _s.index("def main():")], str(_dir / "speed_emu.py"), "exec"))
 KHZ = int(_opts.get("khz", 8))
 POLL = 216000 // KHZ          # cycles between two polls
+LANES = int(_opts.get("lanes", 1))
+GAP = int(float(_opts.get("gap", 2)) * 216)  # lane 2 is polled this much later
+LANE2 = 3                     # its HID instance
 FILL = 216                    # ~1 us: enable, FIFO interrupt, 40 bytes copied
 LOOP = ("board_task", "tud_task_ext", "hid_task", "command_task", "analog_task", "matrix_scan",
         "layout_task", "xinput_task", "main_settings_task")
@@ -40,8 +48,9 @@ LOOP = ("board_task", "tud_task_ext", "hid_task", "command_task", "analog_task",
 
 class Host(Prof):
     def __init__(self, *a, **kw):
-        self.armed = None             # (cycle armed, cycle taken, bytes)
-        self.log = []                 # (armed, taken, bytes)
+        self.arm = {0: None, LANE2: None}  # lane -> (cycle armed, cycle taken, bytes)
+        self.log = []                 # (armed, taken, both lanes' keys, conversions)
+        self.last = {0: b"", LANE2: b""}
         self.conv = {}                # key -> cycle of its last conversion
         self.events = []              # (cycle, key, travel), in time order
         super().__init__(*a, **kw)
@@ -54,28 +63,42 @@ class Host(Prof):
         self.uc.hook_add(UC_HOOK_CODE, self._tud_task, begin=a, end=a)
         self.phase = 0
 
+    @property
+    def armed(self):
+        return self.arm[0] or self.arm[LANE2]
+
     def _ready(self):
-        return 1 if self.uc.reg_read(UC_ARM_REG_R0) else int(self.armed is None)
+        i = self.uc.reg_read(UC_ARM_REG_R0)
+        if i == LANE2:
+            return int(LANES == 2 and self.arm[i] is None)
+        return 1 if i else int(self.arm[0] is None)
 
     def _arm(self):
         uc = self.uc
-        if uc.reg_read(UC_ARM_REG_R0):
+        i = uc.reg_read(UC_ARM_REG_R0)
+        if i not in self.arm:
             return 1
-        if self.armed:
+        if self.arm[i]:
             return 0
         d = bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R0 + 2), uc.reg_read(UC_ARM_REG_R0 + 3)))
         t = self.cyc
-        self.armed = (t, ((t + FILL - self.phase) // POLL + 1) * POLL + self.phase, d)
-        self.log.append(self.armed + (dict(self.conv),))
+        phase = self.phase + (GAP if i else 0)
+        self.arm[i] = (t, ((t + FILL - phase) // POLL + 1) * POLL + phase, d)
+        self.last[i] = d
+        # The keys down on either (the log's order is that of arming)
+        both = bytes(x | y for x, y in zip(self.last[0].ljust(40, b"\0"), self.last[LANE2].ljust(40, b"\0")))
+        self.log.append(self.arm[i][:2] + (both, dict(self.conv)))
         return 1
 
     def _tud_task(self, uc, a, s, d):
-        if self.armed and self.cyc >= self.armed[1]:
-            taken = self.armed[1]
-            self.armed = None
-            self.w32(S["st_irq_cyc"], taken)
-            uc.mem_write(S["st_irq_taken"], b"\1")
-            uc.reg_write(UC_ARM_REG_R0, 0)
+        done = [i for i, x in self.arm.items() if x and self.cyc >= x[1]]
+        if done:
+            i = min(done, key=lambda i: self.arm[i][1])
+            if i == 0:
+                self.w32(S["st_irq_cyc"], self.arm[0][1])
+                uc.mem_write(S["st_irq_taken"], b"\1")
+            self.arm[i] = None
+            uc.reg_write(UC_ARM_REG_R0, i)
             uc.reg_write(UC_ARM_REG_R0 + 2, 0)
             uc.reg_write(UC_ARM_REG_PC, S["tud_hid_report_complete_cb"] | 1)
         else:
@@ -102,8 +125,12 @@ class Host(Prof):
         self.cyc = 1000
         self.base_cyc, self.base_ms = self.cyc, self.ms + 1
         self.counting = True
+        if LANES == 2:
+            self.call("tud_mount_cb")
         for _ in range(100):
             self.loop()
+        if LANES == 2:
+            assert self.uc.mem_read(S["hid_lane2_state"], 1) == b"\2", "lane 2 is not in use"
         self.log.clear()
 
 
@@ -191,6 +218,46 @@ def pairs(kb):
     return lost, wrong, lag
 
 
+def strafe(kb):
+    """A <-> D with 0 to 125 us between the two: change -> PC, by its place"""
+    rng = random.Random(3)
+    code = {}
+    for k in range(NK):                      # A and D by what they send
+        kb.events = [(kb.cyc, k, 1.0)]
+        for _ in range(12):
+            kb.loop()
+        b = bits(kb.log[-1][2])
+        code[b.pop() if len(b) == 1 else -1] = k
+        kb.events = [(kb.cyc, k, 0.0)]
+        for _ in range(12):
+            kb.loop()
+    a, d = code[4], code[7]
+    down, up = a, d
+    kb.events = [(kb.cyc, down, 1.0)]
+    for _ in range(12):
+        kb.loop()
+    first, second, apart = [], [], 0
+    for _ in range(300):
+        t = kb.cyc + rng.randrange(216 * 450)
+        kb.events = sorted([(t, down, 0.0), (t + rng.randrange(-125 * 216, 125 * 216), up, 1.0)])
+        i, prev = len(kb.log), bits(kb.log[-1][2])
+        while kb.events or kb.cyc < t + 1500 * 216:
+            kb.loop()
+        got = []
+        for arm, taken, r, conv in kb.log[i:]:
+            cur = bits(r)
+            for x in cur ^ prev:
+                got.append((conv[code[x]], taken))
+            prev = cur
+        assert len(got) == 2, got
+        got.sort()
+        first.append((got[0][1] - got[0][0]) / 216)
+        second.append((got[1][1] - got[1][0]) / 216)
+        apart += abs(got[0][1] - got[1][1]) > POLL // 2
+        down, up = up, down
+    return first, second, apart
+
+
 def latency_main():
     kb0 = Prof()
     kb0.commit(ml60_block())
@@ -208,6 +275,12 @@ def latency_main():
         print("  change -> PC       " + fmt(stats(lag)))
         out["pairs"] = dict(lost=lost, wrong=wrong, lag=stats(lag))
         assert not lost and not wrong
+    elif "--strafe" in _argv:
+        first, second, apart = strafe(kb)
+        print(f"A <-> D, 0 to 125 us apart, {LANES} lane(s): in two different polls {apart} of {len(first)}")
+        print("  first key read -> PC   " + fmt(stats(first)))
+        print("  second key read -> PC  " + fmt(stats(second)))
+        out["strafe"] = dict(first=stats(first), second=stats(second), apart=apart)
     else:
         rows = singles(kb)
         print("all keys:")

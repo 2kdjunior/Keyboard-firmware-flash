@@ -16,6 +16,7 @@
 #include "hardware/hardware.h"
 
 #include "at32f402_405.h"
+#include "soul_lanes.h"
 #include "soul_vendor.h"
 #include "tusb.h"
 #include "usb_descriptors.h"
@@ -608,6 +609,26 @@ bool soul_usb_high_speed(void) { return tud_speed_get() == TUSB_SPEED_HIGH; }
 // core's own registers, read only; TinyUSB clears them next.
 static void board_usb_kb_irq(otg_global_type *g) {
   const uint32_t ep = EP_IN_ADDR_KEYBOARD & 0x7Fu;
+#if SOUL_TWO_LANES
+  // The try-out (soul_lanes.c): which lane, and the start of each microframe.
+  // Its interrupt is only on meanwhile: the first one after the try-out goes
+  // to TinyUSB, which switches it off.
+  if (soul_lanes_trying) {
+    const uint32_t ep2 = EP_IN_ADDR_LANE2 & 0x7Fu;
+    const uint32_t daint = OTG_DEVICE(g)->daint;
+    uint32_t what = 0;
+    g->gintmsk |= USB_OTG_SOF_INT;
+    if (g->gintsts & USB_OTG_SOF_FLAG) {
+      g->gintsts = USB_OTG_SOF_FLAG;
+      what = SOUL_LANES_IRQ_SOF;
+    }
+    if ((daint & (1u << ep)) && (USB_INEPT(g, ep)->diepint & 1u))
+      what |= SOUL_LANES_IRQ_1;
+    if ((daint & (1u << ep2)) && (USB_INEPT(g, ep2)->diepint & 1u))
+      what |= SOUL_LANES_IRQ_2;
+    soul_lanes_irq(what, board_cycle_count());
+  }
+#endif
   if ((OTG_DEVICE(g)->daint & (1u << ep)) && (USB_INEPT(g, ep)->diepint & 1u))
     soul_stats_kb_taken_irq();
 }

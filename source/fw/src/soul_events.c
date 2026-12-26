@@ -248,7 +248,12 @@ static void ev_key_on(uint32_t key, uint8_t raw, uint32_t bits,
              was_pressed = bits & SOUL_EVB_WAS_PRESSED,
              intent = bits & SOUL_EVB_INTENT, shadowed = bits & SOUL_EVB_SHADOWED;
   ev_key_t *e = &ev_keys[key];
-  if (e->flags & K_TRACE)
+  if (e->flags & K_TRACE
+#if defined(MATRIX_LIVE)
+      // (a trace has one time step: the scan's)
+      && !matrix_live_pass
+#endif
+  )
     ev_trace_add(key, e, raw, now_us);
   const intent_state_t *st = &intent_state[key];
   if (intent) {

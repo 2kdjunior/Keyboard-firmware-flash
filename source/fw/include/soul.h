@@ -67,7 +67,11 @@ typedef struct __attribute__((packed)) {
   // SCAN op 21): bits 0-5 microseconds, bits 6-7 ADC sample time; 0 = default
   uint8_t scan_settle;
   // Kept 0 for later versions
-  uint8_t reserved5[20];
+  uint8_t reserved5[18];
+  // Live read (round 8, SCAN op 22): 1 = off (0, the default, = on)
+  uint8_t live_off;
+  // Two keyboard lanes (round 8, include/soul_lanes.h SOUL_LANES_*): 0 = off
+  uint8_t two_lanes;
 } soul_settings_t;
 
 _Static_assert(SOUL_NUM_KEYS == NUM_KEYS, "soul_core.h SOUL_NUM_KEYS");
@@ -179,6 +183,9 @@ void soul_stats_pass(void);
 void soul_stats_columns(uint32_t n);
 // A full scan of the matrix is done
 void soul_stats_frame(void);
+// A live reading of a key (round 8), this long after the one before (0 = the
+// first since its turn in the scan)
+void soul_stats_live(uint32_t gap_us);
 // A key changed state in this pass; `us` when its column was read
 void soul_stats_change(uint32_t us);
 // The keyboard report waiting for the endpoint carries a change
@@ -189,6 +196,11 @@ void soul_stats_kb_waiting(void);
 void soul_stats_kb_arm(void);
 void soul_stats_kb_loaded(void);
 void soul_stats_kb_taken(void);
+#if defined(SOUL_TWO_LANES) && SOUL_TWO_LANES
+// A report went into lane 2's endpoint: counts for "scan to report"; the
+// host wait is lane 1's alone
+void soul_stats_kb_handed(void);
+#endif
 // In the USB interrupt: the keyboard endpoint's transfer is complete (the
 // host took the report). A board whose main loop can wait a long time (Soul
 // AT32: a pass is one whole scan) calls it there and defines

@@ -18,7 +18,7 @@ const PLAY = [
   [17, WHY.CLEAN, true, 190, 12], [18, WHY.HELD_BACK, false, 18, 0], [31, WHY.CLEAN, true, 170, 13],
 ];
 
-export function fake210({ N, P, now, st }) {
+export function fake210({ N, P, now, st, setRate }) {
   const SIZE = 256;
   const ring = [];        // events, oldest first (at most SIZE)
   let head = 0, tail = 0, made = 0, t0 = null;
@@ -113,8 +113,20 @@ export function fake210({ N, P, now, st }) {
             // changes counted. "idle": no key is pressed, so no times
             put(1, 4200, 4); put(5, 4200, 4); put(9, 80, 2); r[19] = 1; r[22] = 8; r[23] = 3;
             const n = mode === "fast" ? 14 : 0;
+            // "Always reading" (reading.mjs), with globalThis.__soulFakeLive =
+            // { on }: a pressed key every 47 us
+            const live = globalThis.__soulFakeLive;
+            if (live) { r[23] |= 4; put(28, n && live.on ? 47 : 0, 2); put(30, n && live.on ? 8600 : 0, 2); }
             put(11, n ? 62 : 0, 2); put(13, n ? 121 : 0, 2); put(15, 0, 2); put(17, n ? 48 : 0, 2); put(24, n ? 71 : 0, 2); put(26, n, 2);
           }
+          return true;
+        }
+        case 0xde: {
+          const live = globalThis.__soulFakeLive;
+          if (!live || out[1] !== 22) return null; // the finder's and the lights' ops: not this file's
+          if (out[2] > 1 || out[3] > 1) return false;
+          if (out[2]) live.on = !!out[3];
+          r[1] = 0; r[2] = live.on ? 1 : 0; r[3] = 1;
           return true;
         }
         case 0xd8: {
@@ -123,6 +135,28 @@ export function fake210({ N, P, now, st }) {
           // pretend Soul AT32 answers it itself, a MAD68 refuses it)
           if (!/^at32/.test(globalThis.__soulFakeUsb || "")) return null;
           r[40] = 2; r[41] = globalThis.__soulFakeUsb === "at32" ? 4 : 8;
+          return true;
+        }
+        case 0xbc: {
+          // The two halves of 16,000 Hz (lanes.mjs), only with
+          // globalThis.__soulFakeLanes = { setting, pc }: pc "together" (both
+          // reports come right after each other), "apart", "one" (the PC never
+          // takes the second), "refuses" (it does not set the keyboard up)
+          const l = globalThis.__soulFakeLanes;
+          if (!l || out[1] > 2 || (out[1] === 1 && (out[2] > 1 || out[3] > 3 || (out[2] && out[3])))) return false;
+          if (out[1] === 1) {
+            l.setting = out[2] && l.pc === "refuses" ? 2 : out[2]; l.tryAt = 0;
+            setRate?.(out[3]);
+          }
+          if (out[1] === 2) l.tryAt = Date.now();
+          const two = l.setting === 1, used = two && l.pc !== "one";
+          r[1] = l.setting; r[2] = used ? 2 : two ? 1 : 0; r[3] = 0; r[5] = 216;
+          r[4] = !l.tryAt ? 0 : Date.now() - l.tryAt < 2000 ? 1 : 2;
+          if (r[4] === 2) {
+            const gap = l.pc === "apart" ? 13500 : 324, k = used ? 15990 : 0;
+            [2000, 15992, k, 0, k && gap - 100, k && gap + 700, gap * k, k, 800, 1500, 864 * 15992, 15992]
+              .forEach((v, i) => { for (let b = 0; b < 4; b++) r[8 + i * 4 + b] = (v >>> (8 * b)) & 255; });
+          }
           return true;
         }
         case 0xb4: {

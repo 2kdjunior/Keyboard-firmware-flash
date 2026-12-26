@@ -356,7 +356,9 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       RT_EXT_SET(st);
     // (tracks the turnaround of a key that was let go)
     const uint8_t need = soul_rebound_need(&st->rebound, distance, now_us);
-    if (distance <= floor_ || reset) {
+    // (One unit under the point, not on it: a key rising past the point that
+    // flickers by a unit there pressed again, round 8 R3)
+    if (distance <= floor_ || (reset && distance + 1 < fired_at)) {
       st->phase = INTENT_IDLE;
     } else if ((rt_down
                     ? distance > st->extremum + rt_down && rt_moved(st, false)

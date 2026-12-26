@@ -8,6 +8,7 @@
 #include "hardware/hardware.h"
 #include "matrix.h"
 #include "soul.h"
+#include "soul_lanes.h"
 #include "tusb.h"
 
 #include <stdio.h>
@@ -68,22 +69,57 @@ void xinput_process(uint8_t k) { (void)k; }
 // As Soul AT32's board.c (r6)
 bool soul_usb_high_speed(void) { return tud_speed_get() == TUSB_SPEED_HIGH; }
 
-bool tud_mounted(void) { return true; }
-bool tud_suspended(void) { return false; }
+bool fake_mounted = true, fake_suspended;
+uint8_t fake_protocol = 1;
+bool tud_mounted(void) { return fake_mounted; }
+bool tud_suspended(void) { return fake_suspended; }
 bool tud_connected(void) { return true; }
 bool tud_remote_wakeup(void) { return true; }
+#if SOUL_TWO_LANES
+bool fake_l2_there;
+uint8_t fake_l2[64], fake_host_l2[64];
+uint16_t fake_l2_len;
+static bool l2_done;
+int fake_disconnects, fake_connects;
+bool tud_connect(void) { return ++fake_connects; }
+bool tud_disconnect(void) { return ++fake_disconnects; }
+void fake_host_take2(void) {
+  if (!fake_l2_len)
+    return;
+  memcpy(fake_host_l2, fake_l2, sizeof(fake_l2));
+  fake_l2_len = 0;
+  l2_done = true;
+}
+#else
 bool tud_connect(void) { return true; }
 bool tud_disconnect(void) { return true; }
+#endif
 tusb_speed_t tud_speed_get(void) {
   return fake_high_speed ? TUSB_SPEED_HIGH : TUSB_SPEED_FULL;
 }
 uint8_t tud_hid_n_get_protocol(uint8_t i) {
-  (void)i;
-  return 1;
+  return i == 0 ? fake_protocol : 1;
 }
-bool tud_hid_n_ready(uint8_t i) { return i != 0 || (!fake_kb_len && !kb_done); }
+bool tud_hid_n_ready(uint8_t i) {
+  if (!fake_mounted || fake_suspended)
+    return false;
+#if SOUL_TWO_LANES
+  if (i == 3)
+    return fake_l2_there && !fake_l2_len && !l2_done;
+#endif
+  return i != 0 || (!fake_kb_len && !kb_done);
+}
 bool tud_hid_n_report(uint8_t i, uint8_t id, const void *r, uint16_t l) {
   (void)id;
+#if SOUL_TWO_LANES
+  if (i == 3) {
+    if (!tud_hid_n_ready(3))
+      return false;
+    memcpy(fake_l2, r, l);
+    fake_l2_len = l;
+    return true;
+  }
+#endif
   if (i != 0)
     return true;
   if (fake_kb_len || kb_done)
@@ -109,6 +145,12 @@ void fake_host_take(void) {
 
 void tud_task(void) { fake_usb_task(); }
 void fake_usb_task(void) {
+#if SOUL_TWO_LANES
+  if (l2_done) {
+    l2_done = false;
+    tud_hid_report_complete_cb(3, fake_host_l2, 0);
+  }
+#endif
   if (!kb_done)
     return;
   kb_done = false;

@@ -31,7 +31,12 @@
 
 // Driver configuration
 // Keyboard, generic, and raw HID interfaces
+#if defined(SOUL_TWO_LANES) && SOUL_TWO_LANES
+// ... and the second keyboard (include/soul_lanes.h)
+#define CFG_TUD_HID 4
+#else
 #define CFG_TUD_HID 3
+#endif
 
 // HID buffer size. Must be at least the size of the largest reports (+1 for
 // interface with multiple reports)

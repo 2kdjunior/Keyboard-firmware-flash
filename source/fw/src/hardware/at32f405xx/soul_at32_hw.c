@@ -254,17 +254,18 @@ volatile uint32_t *sa_hw_chain_port(uint8_t pin) { return &sa_port(pin)->scr; }
 
 bool sa_hw_chain_on(void) { return sa_ch_on; }
 
-// Address c out, its sequence and DMA set up, the timer started
+// An address out (cur: its place in the scan, 0xFF = a live one), its
+// sequence and DMA set up, the timer started
 __attribute__((noinline)) static void
-sa_chain_kick(sa_chain_t *h, uint32_t c, uint32_t settle) {
-  const sa_chain_col_t *const col = &h->col[c];
+sa_chain_kick(sa_chain_t *h, const sa_chain_col_t *col, uint32_t cur,
+              uint16_t *to, uint32_t settle) {
   *h->port = col->select;
   const uint32_t at = DWT->CYCCNT;
   h->at = at;
-  h->cur = (uint8_t)c;
+  h->cur = (uint8_t)cur;
   SA_DMA->ctrl = SA_DMA_CTRL;
   SA_DMA->dtcnt = col->n;
-  SA_DMA->maddr = (uint32_t)col->to;
+  SA_DMA->maddr = (uint32_t)to;
   ADC1->osq3 = col->osq3;
   ADC1->osq2 = col->osq2;
   ADC1->osq1 = (col->n - 1u) << 20;
@@ -297,10 +298,47 @@ void DMA1_Channel2_IRQHandler(void) {
     sa_hw_chain_stop();
     return;
   }
-  const uint32_t c = h->cur;
-  sa_chain_kick(h, c + 1u < h->cols ? c + 1u : 0, h->settle);
-  h->cyc[c] = now;
-  h->seq[c]++;
+  // What is in, then the next one out at once, then the books
+  const uint32_t c = h->cur, head = h->live_head;
+  uint32_t next;
+  bool live = false;
+  if (h->live_now) {
+    next = h->next;
+  } else {
+    next = c + 1u < h->cols ? c + 1u : 0;
+    h->next = (uint8_t)next;
+    if (h->live_n && ++h->live_since >= h->live_every)
+      live = true;
+  }
+  const uint32_t in = head + h->live_now;
+  if (live) {
+    // Live read: the next of the moving keys' addresses goes in between
+    h->live_since = 0;
+    uint32_t s = h->live_next;
+    if (s >= h->live_n)
+      s = 0;
+    h->live_next = (uint8_t)(s + 1u);
+    sa_live_t *const to = &h->ring[in % SA_LIVE_RING];
+    sa_chain_kick(h, &h->live[s], 0xFF, to->v, h->settle);
+    to->keys = h->live_keys[s];
+  } else {
+    sa_chain_kick(h, &h->col[next], next, h->col[next].to, h->settle);
+  }
+  if (h->live_now) {
+    h->ring[head % SA_LIVE_RING].cyc = now;
+    h->live_head = in;
+  } else {
+    h->cyc[c] = now;
+    h->seq[c]++;
+  }
+  h->live_now = live;
+}
+
+void sa_hw_chain_hold(bool hold) {
+  if (hold)
+    NVIC_DisableIRQ(DMA1_Channel2_IRQn);
+  else if (sa_ch_on)
+    NVIC_EnableIRQ(DMA1_Channel2_IRQn);
 }
 
 void sa_hw_chain_stop(void) {
@@ -316,7 +354,8 @@ void sa_hw_chain_stop(void) {
 
 SA_SMALL static void sa_chain_send(uint32_t c, uint32_t settle, uint8_t code) {
   sa_chain_sample(code);
-  sa_chain_kick(sa_ch, c, settle);
+  sa_ch->live_now = false;
+  sa_chain_kick(sa_ch, &sa_ch->col[c], c, sa_ch->col[c].to, settle);
 }
 
 SA_SMALL void sa_hw_chain_resume(void) {
