@@ -562,18 +562,23 @@ static void advanced_key_tap_dance_finish(const advanced_key_t *ak,
   advanced_key_tap_dance_next(ak->key, state);
 }
 
+void advanced_key_tap_dance_interrupt(uint8_t except) {
+  for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
+    if (i != except &&
+        CURRENT_PROFILE.advanced_keys[i].type == AK_TYPE_TAP_DANCE &&
+        ak_states[i].tap_dance.stage == TAP_DANCE_STAGE_PENDING)
+      advanced_key_tap_dance_finish(&CURRENT_PROFILE.advanced_keys[i],
+                                    &ak_states[i].tap_dance, true);
+  }
+}
+
 static void advanced_key_tap_dance(const advanced_key_event_t *event) {
   ak_state_tap_dance_t *state = &ak_states[event->ak_index].tap_dance;
 
   switch (event->type) {
   case AK_EVENT_TYPE_PRESS:
     // Pressing a Tap Dance key interrupts every other undecided dance
-    {
-      const uint8_t stage = state->stage;
-      state->stage = TAP_DANCE_STAGE_NONE;
-      advanced_key_tap_dance_interrupt();
-      state->stage = stage;
-    }
+    advanced_key_tap_dance_interrupt(event->ak_index);
 
     switch (state->stage) {
     case TAP_DANCE_STAGE_NONE:
@@ -671,15 +676,6 @@ bool advanced_key_tap_dance_busy(void) {
       return true;
   }
   return false;
-}
-
-void advanced_key_tap_dance_interrupt(void) {
-  for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
-    if (CURRENT_PROFILE.advanced_keys[i].type == AK_TYPE_TAP_DANCE &&
-        ak_states[i].tap_dance.stage == TAP_DANCE_STAGE_PENDING)
-      advanced_key_tap_dance_finish(&CURRENT_PROFILE.advanced_keys[i],
-                                    &ak_states[i].tap_dance, true);
-  }
 }
 
 static void advanced_key_reset_states(void) {

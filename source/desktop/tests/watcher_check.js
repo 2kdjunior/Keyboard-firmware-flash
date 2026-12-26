@@ -92,6 +92,28 @@ function fakeSpawn() {
     ok(new GameWatcher({ platform: "win32", spawn }).settleMs === 1500, "settle time is 1.5 s by default");
   }
 
+  // 3.0: a game with a rule counts sooner than anything else
+  {
+    const { spawn, made } = fakeSpawn();
+    const seen = [];
+    const w = new GameWatcher({ platform: "win32", spawn, settleMs: 200, quickMs: 30 });
+    w.start((n) => seen.push(n), ["CS2.exe"]);
+    const say = (n) => made[0].stdout.emit("data", `FG ${n}\n`);
+    say("discord"); await sleep(80);
+    ok(seen.length === 0, "Discord: still waiting after 80 ms");
+    await sleep(170);
+    say("cs2"); await sleep(80);
+    ok(JSON.stringify(seen) === '["discord.exe","cs2.exe"]', "back in the game: counts after 30 ms: " + JSON.stringify(seen));
+    say("discord"); await sleep(80); say("cs2"); await sleep(80);
+    ok(seen.length === 2, "a look at Discord for 80 ms leaves the game's profile alone");
+    w.start((n) => seen.push(n), []);
+    say("discord"); await sleep(250); say("cs2"); await sleep(80);
+    ok(seen.length === 3, "rule taken off: cs2 waits like anything else");
+    w.stop();
+    ok(new GameWatcher({ platform: "win32", spawn }).quickMs === 300, "0.3 s by default");
+    ok(parseLine("FG osu!") === "osu!.exe" && parseLine("FG Baldur's Gate & co") === "baldur's gate & co.exe", "parse: osu! and names with ' or &");
+  }
+
   // Gives up after a few failed starts
   {
     let n = 0;

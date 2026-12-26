@@ -440,7 +440,7 @@ static bool layout_process_key(uint32_t i, uint8_t current_layer,
 
     if (*tap_dance_busy & !is_tap_dance) {
       // Another key interrupts the Tap Dance, and waits for its output
-      advanced_key_tap_dance_interrupt();
+      advanced_key_tap_dance_interrupt(UINT8_MAX);
       bitmap_set(deferred_presses, i, true);
       return false;
     }

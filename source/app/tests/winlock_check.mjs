@@ -6,7 +6,8 @@
 import fs from "node:fs";
 import { Keyboard, OPT, withOption, CMD } from "../protocol.mjs";
 import { fakeKeyboard } from "../fake.mjs";
-import { defaultRules, loadRules, pick } from "../watcher.mjs";
+import { defaultRules, loadRules, pick, gameNames } from "../watcher.mjs";
+import { GAMES, MORE_GAMES, gameForExe, ruledGames, SOCD_WORD } from "../games.mjs";
 import { createWinLock } from "../winlock.mjs";
 
 let fails = 0;
@@ -53,6 +54,14 @@ ok(withOption(0xffff, OPT.GUI_LOCK, false) === 0xffef && withOption(0, OPT.GUI_L
   ok(old.rules[0].win === false && !("tm" in old.rules[0]), "rules saved before 2.25 leave the Windows key alone, and lose their Tournament mode choice");
   const cfg = { on: true, rules: [{ exe: "cs2.exe", profile: 1, win: true }, { exe: "mygame.exe", profile: 2, win: false }], other: 0 };
   ok(pick(cfg, "CS2.exe").win === true && pick(cfg, "mygame.exe").win === false && pick(cfg, "explorer.exe").win === false, "pick: the rule's lock; anything else unlocks");
+  const apex = { rules: [{ exe: "r5apex.exe", profile: 2, win: true }, { exe: "cod.exe", profile: 1, win: false }], other: 0 };
+  ok(pick(apex, "r5apex_dx12.exe")?.profile === 2 && pick(apex, "r5apex_dx12.exe").win, "pick: Apex under its DirectX 12 name goes by the Apex rule");
+  ok(pick(apex, "cod25-cod.exe")?.profile === 1 && pick(apex, "cod25-cod.exe").why === "Call of Duty", "pick: every Call of Duty of a year goes by the Call of Duty rule");
+  ok(pick(apex, "soul he.exe") === null, "pick: Soul HE itself in front changes no profile, even with 'Anything else' set");
+  ok(["r5apex.exe", "r5apex_dx12.exe", "cod.exe"].every((n) => gameNames(apex).includes(n)), "gameNames: every name of the games with a rule");
+  const all = [...GAMES, ...MORE_GAMES], exes = all.flatMap((g) => g.exe);
+  ok(new Set(exes).size === exes.length && exes.every((e) => /^[^A-Z]+\.exe$/.test(e)) && all.every((g) => g.exe.every((e) => gameForExe(e) === g)), `games: ${exes.length} program names, lower case, each one game's`);
+  ok(ruledGames().every((g) => SOCD_WORD[g.socd]) && MORE_GAMES.every((g) => g.rules || g.socd === "unknown"), "games: a verdict on SOCD only where a rule was read");
   ok(pick({ ...cfg, other: -1 }, "explorer.exe") === null, "pick: not on the list and no 'anything else': null (follow() still takes back its own lock)");
 }
 
