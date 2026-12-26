@@ -94,6 +94,7 @@ export function createTryIt(ctx) {
     const my = ++gen;
     const tick = async () => {
       if (my !== gen || !wanted()) return;
+      if (document.querySelector("#calibbox[data-busy]")) { timer = setTimeout(tick, 500); return; }   // Check my keys is measuring
       let moving = false;
       try { const l = await ctx.kb.live(); if (my !== gen) return; moving = feed(l); } catch { timer = setTimeout(tick, 1000); return; }
       timer = setTimeout(tick, moving ? FAST_MS : IDLE_MS);

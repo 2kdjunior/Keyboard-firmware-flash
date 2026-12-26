@@ -433,6 +433,10 @@ body:not([data-page=live]) #pages > #keytest { display:none; }
 .stepline { display:flex; flex-wrap:wrap; gap:6px 24px; margin:0 0 14px; font-size:13.5px; color:var(--dim); }
 .stepline span { display:inline-flex; align-items:center; gap:8px; }
 .stepline i { font-style:normal; display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; font-size:11.5px; background:var(--s2); }
+.stepline .now { color:var(--text); font-weight:600; }
+#kpneed { flex:1; font-size:14px; }
+#kpneed.ok { color:var(--ok); }
+#kpmini { margin:14px 0 0; }
 .recbar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; background:var(--s1); border-radius:var(--r); padding:18px 18px 18px 22px; margin-bottom:12px; }
 .recbar .recinfo { flex:1; min-width:260px; display:flex; align-items:baseline; gap:6px 16px; flex-wrap:wrap; font-size:13.5px; color:var(--dim); }
 .recbar .recinfo b { color:var(--text); font-size:17px; } .recbar .recinfo .mono { color:var(--text); }

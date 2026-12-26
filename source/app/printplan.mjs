@@ -45,7 +45,7 @@ export function groupLine(title, keys, before, after, stats, sug, travelUm) {
 }
 // The keys in groups that get a line each
 export function groupsOf(keys, move) {
-  const m = keys.filter((k) => move.includes(k)), o = keys.filter((k) => !move.includes(k));
+  const all = [...keys].sort((x, y) => x - y), m = all.filter((k) => move.includes(k)), o = all.filter((k) => !move.includes(k));
   return [["move", m], ["other", o]].filter(([, ks]) => ks.length);
 }
 // The recording in one sentence

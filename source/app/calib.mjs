@@ -76,6 +76,7 @@ export function createCalib(ctx) {
 
   function render() {
     if (!box) return;
+    box.toggleAttribute("data-busy", state === "still" || state === "press");   // Try it waits meanwhile
     box.classList.toggle("offered", !!offered && state === "idle");
     if (!ctx.kb) { box.innerHTML = ""; return; }
     const head = `<h4>Check my keys</h4>`;
@@ -196,8 +197,8 @@ export function createCalib(ctx) {
       <ul class="f8-list">${tips.join("")}</ul>
       <div class="grp" style="margin-top:12px">
         <b>Use these points on profile ${ctx.profile + 1}?</b>
-        <label class="f8-opt"><input type="radio" name="calmode" value="all" checked><span>Every key at its safe lowest point<small>The lowest each key can go without firing on its own. Noisy keys also get a stricter Intent Trigger.</small></span></label>
-        <label class="f8-opt"><input type="radio" name="calmode" value="raise"><span>Only fix keys set lower than that (${tooLow} key${tooLow === 1 ? "" : "s"})<small>Keeps every other key as it is.</small></span></label>
+        <label class="f8-opt"><input type="radio" name="calmode" value="raise" checked><span>Only fix keys set lower than that (${tooLow} key${tooLow === 1 ? "" : "s"})<small>Keeps every other key as it is. Noisy keys also get a stricter Intent Trigger.</small></span></label>
+        <label class="f8-opt"><input type="radio" name="calmode" value="all"><span>Every key at its safe lowest point<small>The lowest each key can go without firing on its own. A finger resting on a key can fire it.</small></span></label>
         <div class="row" style="margin-top:8px"><button class="primary" id="caluse">Use these points</button><button id="calagain">Check again</button></div>
         <div class="f8-undo ${ctx.undoAll.of("calib") ? "" : "hidden"}" id="calundorow"><button id="calundo">Undo</button><span class="note">Puts back every key as it was before.</span></div>
       </div>
@@ -235,7 +236,8 @@ export function createCalib(ctx) {
       ctx.undoAll.done();
       const changed = acts.filter((a, k) => a.point !== before[k].point).length;
       renderResult();
-      ctx.status(`Safe lowest points set on ${changed} key${changed === 1 ? "" : "s"} in profile ${p + 1}${ks.some((r) => r.grade === "noisy") ? "; noisy keys start stricter" : ""}. Press Undo to go back.`, "ok");
+      box.dispatchEvent(new CustomEvent("calibused"));
+      ctx.status(`${changed ? `Safe lowest points set on ${changed} key${changed === 1 ? "" : "s"}` : "No key was set too low"} in profile ${p + 1}${ks.some((r) => r.grade === "noisy") ? "; noisy keys start stricter" : ""}. Press Undo to go back.`, "ok");
     } catch (e) {
       ctx.undoAll.done();
       ctx.status(ctx.undoAll.of("calib") ? stopped("Setting the points", e) : `Nothing was changed: ${goneWords(e)}.`, "bad");

@@ -24,12 +24,22 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   ok(/Nothing to optimise yet/.test(await page.$eval("#autoresult", (e) => e.innerText)), "no recording: tells you to record first, changes nothing");
   ok((await onnow()) === before, "no recording: keyboard unchanged");
   await page.click("#kpstart");
-  await page.waitForTimeout(12000);
+  await page.waitForFunction(() => /Presses still needed: .*[WASD] \d/.test(document.querySelector("#kpneed").textContent), null, { timeout: 8000 });
+  ok(true, "while it records: " + (await page.textContent("#kpneed")));
+  ok((await page.$$("#kpmini .mk")).length === 68, "a small picture shows which keys have enough");
+  await page.waitForFunction(() => /^Enough for W A S D/.test(document.querySelector("#kpneed").textContent), null, { timeout: 30000 });
+  ok((await page.$$("#kpmini .mk.done")).length === +(await page.textContent("#kpkeys")), "says when it is enough: " + (await page.textContent("#kpneed")));
+  await page.waitForTimeout(2000);
   await page.click("#kpstop");
   await page.waitForSelector("#kptable table", { state: "attached" }); // the table is tucked under "Show every key's numbers"
   ok(/Dead zones top \/ bottom/.test(await page.$eval("#kptable", (e) => e.textContent)), "Key Print table shows the dead-zone suggestions");
+  ok(/keys are ready to tune\. You press \d\.\d mm deep at \d+ mm\/s/.test(await page.textContent("#autosay")), "the recording in one sentence: " + (await page.textContent("#autosay")));
+  ok(/^Auto optimise \d+ keys$/.test(await page.textContent("#autoopt")), "one button: " + (await page.textContent("#autoopt")));
   await page.click("#autoopt");
   await page.waitForFunction(() => /Done:/.test(document.querySelector("#autoresult").innerText));
+  const says = await page.$$eval(".autosays li", (e) => e.map((x) => x.textContent));
+  ok(/^[WASD ]+: .*because/.test(says[0]) && says.length <= 3, "one line per group, with why: " + says.join(" | "));
+  await page.click("#autoeach > summary");
   const res = await page.$eval("#autoresult", (e) => e.innerText);
   console.log(res.split("\n").map((l) => "     | " + l).join("\n"));
   ok(/^Done: \d+ keys optimised in profile 1/.test(res), "result says how many keys");
@@ -44,10 +54,18 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   // Intent Trigger speed: never stricter than the Soul default (6) for a key
   // that did not misfire (round 5: half the average press slowed counter-strafes)
   const speeds = await page.$$eval("#kptable tbody tr", (rs) => rs.filter((r) => !/stricter/.test(r.cells[12].textContent)).map((r) => r.cells[10].textContent));
-  ok(speeds.length && speeds.every((t) => !t || parseFloat(t.split("/")[1]) <= 0.095), "suggested Intent speeds at most the default 0.09 mm/ms: " + speeds.slice(0, 6).join(", "));
+  ok(speeds.length && speeds.every((t) => !t || parseFloat(t.split("/")[1]) <= 95), "suggested Intent speeds at most the default 94 mm/s: " + speeds.slice(0, 6).join(", "));
   ok(await page.isVisible("#autoundo"), "Undo offered");
   await page.click("#autoundo");
   await page.waitForFunction(() => /Undone/.test(document.querySelector("#autoresult").innerText));
+  ok(await page.isHidden("#autoundo"), "Undo gone once used");
+  // The ticked keys have the same Undo
+  await page.click("#kpdetails > summary");
+  await page.click("#kpapply");
+  await page.waitForFunction(() => document.querySelector("#autoundo").textContent === "Undo the suggestions" && !document.querySelector("#autoundo").classList.contains("hidden"));
+  await page.click("#autoundo");
+  await page.waitForFunction(() => /before the suggestions/.test(document.querySelector("#autoresult").innerText));
+  ok((await onnow()) === before, "Use the suggestions: its Undo puts everything back");
   // With the box ticked: SOCD from the recording, as before
   await page.click("details.tuck:has(#autosocd) > summary");
   await page.check("#autosocd");
