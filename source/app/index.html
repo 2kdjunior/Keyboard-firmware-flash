@@ -503,6 +503,7 @@ import { createWatcher } from "./watcher.mjs";
 import { createWinLock } from "./winlock.mjs";
 import { placeKeys } from "./ui/layout.mjs";       // where each key sits on the picture
 import { createShell } from "./ui/shell.mjs";     // the frame: toast, profile buttons, "?" popovers, add a keyboard
+import { esc } from "./ui208.mjs";
 import { createRegistry, identityOf, modelKey, layoutOf, cleanSerial, shortId } from "./kbid.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -1460,7 +1461,7 @@ async function scan() {
       title = vendor ? `Soul AT32 (${vendor === 1 ? "MadLions" : "RongYuan"} updater, set up by the key finder)` : `${sc.name} (${sc.chip.split(" ")[0]} chip, set up by the key finder)`;
       if (vendor === 0x20) title = "Soul N32H (Luminkey updater, set up by the key finder)";
       noPrimary = true;
-      state = BOARD.at32 ? `Soul AT32 is on it, set up for "${BOARD.name}" by the key finder. Its settings are in the pages on the left.`
+      state = BOARD.at32 ? `Soul AT32 is on it, set up for "${esc(BOARD.name)}" by the key finder. Its settings are in the pages on the left.`
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
       if (soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = soulUpd.state !== "older"; }
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
@@ -1470,7 +1471,7 @@ async function scan() {
     } else if (k.kind === "soul" && BOARD.generic && kb) {
       const stockFile = loadStockFile(BOARD.stockPid);
       const maker = KEYBOARDS.find((x) => x.pid === BOARD.stockPid)?.brand || "MadLions";
-      state = `The Soul firmware is on it, set up for the ${BOARD.name} from its own stock firmware. Its settings are in the pages on the left.` + updateLine();
+      state = `The Soul firmware is on it, set up for the ${esc(BOARD.name)} from its own stock firmware. Its settings are in the pages on the left.` + updateLine();
       if (soulUpd) actions.push(updateAction());
       if (stockFile) actions.push([`Put the stock ${maker} firmware back`, () => putStockBack(k)]);
       else actions.push([`Put the stock ${maker} firmware back…`, () => pickFile(k)]);
@@ -2802,7 +2803,7 @@ if (desktop) {
   $("connect").classList.add("hidden"); $("listening").classList.remove("hidden");
 } else $("heroline").textContent = "Use its cable, press Connect and pick it in the list. Works in Chrome and Edge.";
 // The wizard for any other keyboard, when this program has it (app/addkb)
-shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (kb ? { setUp: true } : at32Kb ? { setUp: false } : null),
+shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true } : null),
   findAgain: () => at32ui.forget(kb || at32Kb), done: () => goPage("keys") });
 paintKeys(); drawPairs(); showMode(); drawSocd(); drawGame();
 </script>

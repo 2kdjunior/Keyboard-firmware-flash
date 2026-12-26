@@ -406,7 +406,7 @@ export function mountAddKb(el, env = {}) {
         main: ["All my keys work", () => go("done")], more: [["Some keys are wrong", () => go("back", { why: "keys" })]],
         ready() {
           keyWatch = (e) => {
-            const h = keyCodeOf(e.code); if (h == null || !el.isConnected) return;
+            const h = keyCodeOf(e.code); if (h == null || !el.offsetParent) return;   // only while the step is on screen
             if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "") && e.target.type !== "checkbox") return;
             e.preventDefault(); S.hits.add(h);
             el.querySelectorAll(`[data-code="${h}"]`).forEach((k) => k.classList.add("akb-hit"));

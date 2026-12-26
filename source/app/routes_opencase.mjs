@@ -1,5 +1,5 @@
 // Round 5 (r5-opencase): catalogue notes for the "open the case once" routes
-// of app/opencaseui.mjs (the box on the Home page). app/devices.mjs uses these
+// of app/opencaseui.mjs (the box under Other ways). app/devices.mjs uses these
 // for the rows whose status is "opencase". A row only gets that status when
 // the host tests prove both the backup and the way back for its route:
 //   - HPMicro HPM5300 through the chip's ROM recovery mode (34B7:0005):
@@ -18,16 +18,16 @@ const UNTESTED = " Built and checked in the emulator and host tests; not yet run
 
 export const HPM_OPENCASE_NOTE =
   "Beta, open the case once: Soul HPM goes on through the HPMicro chip's built-in recovery mode (BOOT pins set at plug-in), " +
-  "in the open-the-case box on the Home page. The whole chip is read twice and kept first; a locked, signed or encrypted chip is refused " +
+  "in the open-the-case box (Other ways). The whole chip is read twice and kept first; a locked, signed or encrypted chip is refused " +
   "before anything is written, and the kept copy puts the stock firmware back through the same mode." + UNTESTED;
 
 export const HPM_RECOVERY_NOTE =
-  "The recovery mode built into HPMicro chips, started with the BOOT pins set at plug-in (case open). The open-the-case box on the Home page " +
+  "The recovery mode built into HPMicro chips, started with the BOOT pins set at plug-in (case open). the open-the-case box (Other ways) " +
   "reads the whole chip twice and keeps it, refuses a locked or encrypted chip, then installs Soul HPM (beta) or puts a kept copy back." + UNTESTED;
 
 export const SPARKLINK_XS117_OPENCASE_NOTE =
   "A SparkLink XS117 board, which is an HPMicro HPM5300 chip (RISC-V). Beta, open the case once: Soul HPM goes on through the chip's built-in " +
-  "recovery mode, in the open-the-case box on the Home page, after the whole chip is read twice and kept (a locked chip is refused). " +
+  "recovery mode, in the open-the-case box (Other ways), after the whole chip is read twice and kept (a locked chip is refused). " +
   "No case opening may come later through SparkLink's own loader, but not yet: its keyboard firmware speaks SparkLink's older \"KB2\" protocol (0x5C frames) and uses an older SparkLink head: " +
   "its stock file starts at 0x80020000 with a 92-byte head (5A 5A A5 A5 at offset 4, a CRC-32 of the rest), not the AE64 Pro format. " +
   "Not offered yet that way: one USB recording of the maker's update is still needed." + UNTESTED;
@@ -35,10 +35,10 @@ export const SPARKLINK_XS117_OPENCASE_NOTE =
 export const M480_OPENCASE_NOTE =
   "A Nuvoton M484 on Witmod's board. Beta, open the case once: a debug probe (CMSIS-DAP, such as a Raspberry Pi Pico) on the chip's ICE pads " +
   "saves the whole chip twice, then Soul M480 goes on; the kept copy puts the stock firmware back the same way. A locked chip is refused, and " +
-  "nothing outside the program area is ever written. Use the open-the-case box on the Home page." + UNTESTED;
+  "nothing outside the program area is ever written. Use the open-the-case box (Other ways)." + UNTESTED;
 
 export const M480_LOADER_NOTE =
-  "Nuvoton's own update mode, built into the chip. The open-the-case box on the Home page can put Soul M480 on through it (beta), but only " +
+  "Nuvoton's own update mode, built into the chip. the open-the-case box (Other ways) can put Soul M480 on through it (beta), but only " +
   "after you load the maker's whole-chip stock file, because this mode can't read the chip back; it refuses a locked chip, and the same " +
   "stock file goes back the same way." + UNTESTED;
 

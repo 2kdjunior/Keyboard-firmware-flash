@@ -444,7 +444,7 @@ export const STATUS_TEXT = {
   casefree: "Supported with no case opening (Soul AT32 through the maker's own updater): the key finder learns the wiring",
   romdfu: "Beta, no case opening: Soul goes on through the chip's own update mode (Keychron / Lemokey box below), after the whole chip is saved",
   beta: "No case opening (beta): Soul goes on through the maker's own bootloader; not yet run on a real keyboard",
-  opencase: "Beta, open the case once: Soul goes on through the chip's own loader (open-the-case box on the Home page), after the whole chip is saved or the maker's stock file is loaded; not yet run on a real keyboard",
+  opencase: "Beta, open the case once: Soul goes on through the chip's own loader (open-the-case box, under Other ways), after the whole chip is saved or the maker's stock file is loaded; not yet run on a real keyboard",
   no: "Not supported",
 };
 

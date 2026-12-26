@@ -5,7 +5,6 @@
 // The add-a-keyboard wizard: app/addkb/. It draws in <section id="addkb"> and
 // may take any maker's box (by id) into itself while it needs it. Without it,
 // or with ?boxes in the address (page tests), the page shows the boxes as they are.
-const ADDKB = ["../addkb/index.mjs", "../addkb/addkb.mjs"];
 
 export function createShell({ $, goPage }) {
   // What just happened: an answer goes away by itself, a problem stays until
@@ -58,9 +57,9 @@ export function createShell({ $, goPage }) {
   let wizard = null, busy = false;
   async function load(hooks) {
     if (new URLSearchParams(location.search).has("boxes")) return false;
-    for (const url of ADDKB) {
+    for (const get of [() => import("../addkb/addkb.mjs")]) {
       let m = null;
-      try { m = await import(url); } catch (e) { if (!/fetch|resolve|import/i.test(e?.message || "")) console.error(e); continue; }
+      try { m = await get(); } catch (e) { if (!/fetch|resolve|import/i.test(e?.message || "")) console.error(e); continue; }
       if (m.setAddKbPage) m.setAddKbPage(hooks); else await m.mountAddKb($("addkb"), { page: hooks });
       document.body.classList.add("wizard");
       // Busy: past the point where the owner chose to put Soul on something

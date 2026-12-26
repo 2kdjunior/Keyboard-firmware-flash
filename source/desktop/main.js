@@ -95,6 +95,7 @@ const SONIX_USB = [
   { vendorId: 0x0c45, productId: 0x80b1 }, { vendorId: 0x0c45, productId: 0x8043 },   // AJAZZ AK820 / AK980 MAX HE (Sonix)
   { vendorId: 0x0c45, productId: 0x8092 },   // Epomaker HE80
   { vendorId: 0x0c45, productId: 0x80b5 },   // Langtu BOOM68
+  { vendorId: 0x0c45, productId: 0x80f4 }, { vendorId: 0x0c45, productId: 0x0256 }, { vendorId: 0x0c45, productId: 0x80d6 },   // Dark Project Frame 83, IO Type 68 / 84
   { vendorId: 0x0c45, productId: 0x80ac },   // Red Square Alumix 104 Yotei
   { vendorId: 0x30fa, productId: 0x1440 },   // Fantech ATOM HE68
 ];
