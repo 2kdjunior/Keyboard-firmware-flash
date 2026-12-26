@@ -169,7 +169,7 @@ function plainCommand(p, cmd, n, parts) {
 // The maker's updater, and the wire
 //--------------------------------------------------------------------+
 // what goes wrong on purpose: { resend: [data message numbers], lost: [..] (left out of the
-// recording), stop: n (recording ends after that many data messages), hook(b, i) }
+// recording), stop: n (recording ends after that many data messages), noEnd (it ends before the finishing message), hook(b, i) }
 export async function update(p, board, image, wire, odd = {}) {
   let n = p.count ? p.count.first : 0, g = n;
   const all = p.count?.all, wrap = p.count ? 2 ** (8 * p.count.w) : 1;
@@ -190,6 +190,7 @@ export async function update(p, board, image, wire, odd = {}) {
   };
   await pass(p.cmd.data, true);
   if (p.verify === "pass") { n = p.count ? p.count.first : 0; await pass(p.cmd.verify, false); }
+  if (odd.noEnd) throw new Error("stop");
   await cmd(p.cmd.end, [...(p.endSum ? num(SUMS[p.endSum][0], SUMS[p.endSum][1](image)) : []), ...(odd.blob || [])]);
   await cmd(p.cmd.run, []);
 }

@@ -23,7 +23,7 @@ import { covered, findSum, sayVar } from "./frames.mjs";
 import { findProgram, headOk, noisy, randomLooking, sha256, studyImage, wrapProgram } from "./image.mjs";
 import { blindCandidates, imageOf, locateFile, passes } from "./locate.mjs";
 import { PlayError, ProofError, expand, makePlan, play, ranges, recordingLink, wholePart } from "./play.mjs";
-import { lastAttempt, saidSum, shape, takeNotes, tidy } from "./shape.mjs";
+import { lastAttempt, note, saidSum, shape, takeNotes, tidy } from "./shape.mjs";
 import { allSums, evalSum, fnOf, getN, mod, putN, sumName } from "./sums.mjs";
 import { LearnError, chKey, hx, id4, idText, readTrace, same, sessions, unhx } from "./trace.mjs";
 
@@ -72,6 +72,7 @@ async function learnIt(T, file) {
   const enterStep = findEnter(all, main);
   const both = all.filter((s) => s !== main && s.dev.vid === main.dev.vid && s.dev.pid === main.dev.pid && s.start < main.end && s.end > main.start && s.steps.some((x) => x.k !== "i"));
   if (both.length) throw new LearnError("The maker's program talks to the keyboard on two channels at once. Soul HE can't follow that yet.", "layout", { enter: enterStep });
+  main.steps = quiet(main.steps);
   let last = null;
   const tries = [];
   try {
@@ -99,6 +100,26 @@ async function learnIt(T, file) {
   } catch (e) { e.enter = enterStep; throw e; }
   last.enter = enterStep;
   throw last;
+}
+
+// Key presses and the like: reports with a number of their own that turn up now
+// and then between the data, in no order. They are not answers.
+function quiet(steps) {
+  const outs = [], lens = new Map();
+  let cur = null;
+  for (const s of steps) if (s.k === "o") { cur = { L: `${s.key}|${s.b.length}`, got: new Set() }; outs.push(cur); lens.set(cur.L, (lens.get(cur.L) || 0) + 1); } else if (s.k === "i" && cur) cur.got.add(s.key);
+  const top = [...lens].sort((x, y) => y[1] - x[1])[0];
+  if (!top || top[1] < 40) return steps;
+  const row = outs.filter((o) => o.L === top[0]), drop = new Set();
+  for (const key of new Set(steps.filter((s) => s.k === "i").map((s) => s.key))) {
+    const at = []; row.forEach((o, i) => { if (o.got.has(key)) at.push(i); });
+    if (at.length < 3 || at.length > row.length * 0.5) continue;
+    const gaps = new Map(); for (let i = 1; i < at.length; i++) gaps.set(at[i] - at[i - 1], (gaps.get(at[i] - at[i - 1]) || 0) + 1);
+    if (Math.max(...gaps.values()) < (at.length - 1) * 0.5) drop.add(key);
+  }
+  if (!drop.size) return steps;
+  note("Reports from another part of the keyboard are skipped");
+  return steps.filter((s) => s.k !== "i" || !drop.has(s.key));
 }
 
 // A row of pieces as a program: as it is, with every bit flipped, or with the
@@ -158,10 +179,11 @@ async function fromPlaces(T, main, enterStep, loc0, file, blind) {
   const { runs } = passes({ list }, S);
   // is all of it there?
   const lastCar = Math.max(...list.filter((c) => S[c.i].k === "o").map((c) => X.findIndex((x) => x.i === c.i)));
-  const after = X.slice(lastCar + 1).some((x) => x.k !== "i") || main.ended != null;
+  const said = X.slice(lastCar + 1).some((x) => x.k === "o"), after = said || main.ended != null;      // something was sent after it, or the keyboard left
   const restBlank = (() => { for (let i = lo + img.length; i < file.length; i++) if (file[i] !== 0xff && file[i] !== 0) return false; return true; })();
   const whole = lo + img.length >= file.length || restBlank;
-  if (!blind && !whole && !after) throw new LearnError("The recording stops before the whole file was sent. Record the update again, to its end.", "truncated");
+  if (!blind && !whole && !said) throw new LearnError("The recording stops before the whole file was sent. Record the update again, to its end.", "truncated");
+  if (!blind && !after) throw new LearnError("The recording stops before the update was finished. Record the update again, to its end.", "truncated");
   if (blind && !after) throw new LearnError("The recording stops before the update was finished. Record the update again, to its end.", "truncated");
   if (!blind && !whole) {
     // a file with something behind the firmware is fine only if a good part went over
@@ -178,6 +200,8 @@ async function fromPlaces(T, main, enterStep, loc0, file, blind) {
   const items = new Map(X.map((x) => [x.i, x]));
   const sh = shape(X, runs.map((r) => r.list.map((c) => items.get(c.i))), img);
   X = sh.X;
+  // after the last piece only what comes between pieces too: the goodbye is not in the recording
+  if (main.ended == null && !X.slice(X.findLastIndex((x) => x.car && x.k === "o") + 1).some((x) => x.k === "o" && !x.like)) throw new LearnError("The recording stops before the update was finished. Record the update again, to its end.", "truncated");
 
   const template = {
     format: FORMAT, v: 1, tried: false,

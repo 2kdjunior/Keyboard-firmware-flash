@@ -177,7 +177,7 @@ function unpipe(X, row) {
 //--------------------------------------------------------------------+
 const notes = { list: [] };
 export const takeNotes = () => { const l = notes.list; notes.list = []; return l; };
-const note = (s) => { if (!notes.list.includes(s)) notes.list.push(s); };
+export const note = (s) => { if (!notes.list.includes(s)) notes.list.push(s); };
 
 const kindWord = (what) => (what === "data" ? "data messages" : "messages between the data");
 function explainSent(frames, tp0, img, what, periods, prefer) {
