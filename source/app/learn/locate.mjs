@@ -43,11 +43,11 @@ class Index {
     return (h ^ (h >>> 11)) & ((1 << this.bits) - 1);
   }
   // places of b[o..o+8) in the file, at most `max` (null: more)
-  find(b, o, x, max = 4) {
+  find(b, o, x, max = 64) {
     const out = [], f = this.file;
     let steps = 0;
     for (let i = this.head[this.hash(b, o, x)]; i >= 0; i = this.next[i]) {
-      if (++steps > 200) return null;
+      if (++steps > 500) return null;
       let k = 0;
       while (k < GRAM && f[i + k] === (b[o + k] ^ x)) k++;
       if (k < GRAM) continue;
@@ -67,13 +67,17 @@ class Index {
       if (flat) return;
       const a = this.find(b, p, x);
       if (!a || !a.length) return;
-      for (const f of a) {
-        let L = GRAM;
+      // the same bytes may be in the file more than once: every place is kept.
+      // Copies can only match further back by chance, so the latest start counts
+      const all = a.map((f) => {
+        let L = GRAM, p0 = p, f0 = f;
         while (p + L < b.length && f + L < this.file.length && (b[p + L] ^ x) === this.file[f + L]) L++;
-        let p0 = p, f0 = f;
-        while (p0 > from && f0 > 0 && (b[p0 - 1] ^ x) === this.file[f0 - 1]) { p0--; f0--; L++; }
-        if (!best || L > best.run) best = { p: p0, f: f0, run: L, fs: [f0] }; else if (L === best.run && p0 === best.p && f0 !== best.f) best.fs.push(f0);
-      }
+        while (p0 > from && f0 > 0 && (b[p0 - 1] ^ x) === this.file[f0 - 1]) { p0--; f0--; }
+        return { p: p0, f: f0, z: p + L };
+      });
+      const z = Math.max(...all.map((q) => q.z)), top = all.filter((q) => q.z === z), p0 = Math.max(...top.map((q) => q.p));
+      if (!best || z - p0 > best.run) best = { p: p0, f: 0, run: z - p0, fs: top.map((q) => q.f + p0 - q.p) };
+      best.f = best.fs[0];
     };
     for (const p of first) { at(p); if (best && best.run >= need) return best; }
     for (let p = from; p + GRAM <= b.length; p++) { at(p); if (best && best.run >= Math.max(need, (b.length - p) / 2)) break; }
@@ -108,14 +112,18 @@ const comboOf = (s, r) => `${s.k}|${s.key}|${bodyOf(s).length}|${r.p}`;
 // place = number * m + a for (nearly) all of them
 function placeRule(S, g, seeds) {
   const F = g.list.map((i) => [bodyOf(S[i]), seeds.get(i).fs]);
-  if (F.length < 8) return null;
+  if (F.length < 2) return null;
+  const few = F.length < 8;
   for (const w of [4, 3, 2]) for (let at = 0; at + w <= g.p; at++) for (const be of [false, true]) for (const m of new Set([1, g.S, 2, 4, 256, 512, 1024])) {
     const v = F.map(([b]) => getN(b, at, w, be));
     if (v.every((x) => x === v[0])) break;
     const cnt = new Map();
     F.forEach(([, fs], q) => { for (const f of fs) { const a = f - v[q] * m; cnt.set(a, (cnt.get(a) || 0) + 1); } });
     let a = null, n = 0; for (const [x, c] of cnt) if (c > n) { n = c; a = x; }
-    if (n >= F.length * 0.9) return { at, w, be, m, a };
+    const hit = new Set(); let hits = 0;
+    F.forEach(([, fs], q) => { if (fs.includes(a + v[q] * m)) { hit.add(v[q]); hits++; } });
+    if (hit.size < 2 || hit.size < hits * 0.3) continue;
+    if (n >= F.length * 0.9 && (!few || (w === 4 && m === 1 && n === F.length))) return { at, w, be, m, a };
   }
   return null;
 }
@@ -130,25 +138,29 @@ function carriers(S, seeds, file) {
     const [top, n] = mode(rs.map(([, r]) => r.p));
     for (const [i, r] of rs) {
       if (r.p === top || !r.fs || cnt.get(r.p) * 4 >= n) continue;
-      if (r.p < top && r.p + r.run > top + GRAM) { r.fs = r.fs.map((f) => f + top - r.p); r.f += top - r.p; r.run -= top - r.p; r.p = top; } else { odd.set(i, r); seeds.delete(i); }
+      if (r.p < top && r.p + r.run > top + GRAM) { r.fs = r.fs.map((f) => f + top - r.p); r.f += top - r.p; r.run -= top - r.p; r.p = top; if (!rich(bodyOf(S[i]), r.p, r.run)) seeds.delete(i); } else { odd.set(i, r); seeds.delete(i); }
     }
   }
   // which layouts (channel, length, place of the data) are really used
   const groups = new Map();
   for (const [i, r] of seeds) { const k = comboOf(S[i], r); (groups.get(k) || groups.set(k, []).get(k)).push(i); }
   const main = new Map();
-  for (const [k, list] of groups) if (list.length >= Math.max(3, seeds.size * 0.01) && new Set(list.map((i) => seeds.get(i).f)).size >= 3) main.set(k, { list });
+  for (const [k, list] of groups) if (new Set(list.map((i) => seeds.get(i).f)).size >= (list.length >= Math.max(3, seeds.size * 0.01) ? 3 : 2) && (list.length >= Math.max(3, seeds.size * 0.01) || list.every((i) => seeds.get(i).run >= 48))) main.set(k, { list });
   if (!main.size) return null;
   for (const g of main.values()) {
     // how many image bytes each carries: the steps between one and the next
     const smp = S[g.list[0]], b0 = bodyOf(smp), r0 = seeds.get(g.list[0]);
     const most = Math.max(...g.list.map((i) => seeds.get(i).run)), d = [];
-    for (let q = 1; q < g.list.length; q++) { const v = seeds.get(g.list[q]).f - seeds.get(g.list[q - 1]).f; if (v > 0 && v <= most) d.push(v); }
+    for (let q = 1; q < Math.min(600, g.list.length); q++) {
+      const A = seeds.get(g.list[q - 1]).fs, B = seeds.get(g.list[q]).fs, v = new Set();
+      for (const x of A.slice(0, 16)) for (const y of B) if (y - x > 0 && y - x <= most) v.add(y - x);
+      d.push(...v);
+    }
     let [s, c] = d.length ? mode(d) : [most, 1];
     for (const v of new Set(d)) if (v > s && d.filter((x) => x === v).length >= Math.max(3, c * 0.2)) s = v;
     s = Math.min(s, b0.length - r0.p);
     // the byte before the data may happen to be the same as in the file: pieces start on whole multiples
-    const [ph, pn] = mode(g.list.map((i) => seeds.get(i).f % s));
+    const [ph, pn] = mode(g.list.flatMap((i) => [...new Set(seeds.get(i).fs.map((f) => f % s))]));
     let p = r0.p;
     for (const m of [1, 2, 3, 4]) {
       if (!ph || pn < g.list.length * 0.8) break;
@@ -160,6 +172,16 @@ function carriers(S, seeds, file) {
     g.K = K; g.strong = K.some(([i, v]) => v && i >= (smp.hdr || 0)) || (smp.k !== "o" && K.length > 0);
     g.at = placeRule(S, g, seeds);
     if (g.at) g.K = K.filter(([i]) => i < g.at.at || i >= g.at.at + g.at.w);
+    // a number that never changes and is the length of the data, or a little more: smaller in short pieces
+    g.len = [];
+    for (const w of [2, 1]) for (let i = 0; i + w <= g.p; i++) for (const be of w > 1 ? [false, true] : [false]) {
+      if ([...Array(w).keys()].some((q) => !g.K.some(([z]) => z === i + q))) continue;
+      const v = getN(b0, i, w, be);
+      if (v >= g.S && v <= g.S + 16) g.len.push({ at: i, w, be, c: v - g.S });
+    }
+    g.len = g.len.filter((z) => z.c === Math.min(...g.len.map((y) => y.c)));
+    // a head byte that is different nearly every time: the same message twice is a resend, even when blank
+    g.moves = [...Array(p).keys()].some((q) => { let n = 0; for (let i = 1; i < g.list.length; i++) if (bodyOf(S[g.list[i]])[q] !== bodyOf(S[g.list[i - 1]])[q]) n++; return n > g.list.length * 0.7; });
   }
   const mains = [...main.values()];
   const cut = { i: 0 };                          // the last fits() went by a smaller length byte: only right at the end of the file
@@ -170,8 +192,11 @@ function carriers(S, seeds, file) {
     if (b.length === g.L) {
       const bad = g.K.filter(([i, v]) => b[i] !== v);
       if (!bad.length) return g.S;
-      // the last piece, with a smaller length byte
-      if (bad.length === 1 && bad[0][1] - b[bad[0][0]] > 0 && bad[0][1] - b[bad[0][0]] < g.S && bad[0][1] >= g.S && bad[0][1] <= g.S + 8) { cut.i = 1; return g.S - (bad[0][1] - b[bad[0][0]]); }
+      // a shorter piece, with a smaller length number
+      for (const z of g.len) if (bad.every(([i]) => i >= z.at && i < z.at + z.w)) {
+        const n = getN(b, z.at, z.w, z.be) - z.c;
+        if (n > 0 && n < g.S) { cut.i = 1; return n; }
+      }
       return 0;
     }
     if (b.length < g.L && b.length > g.p + R) return g.K.every(([i, v]) => (i < g.p ? b[i] : b[i - (g.L - b.length)]) === v) ? b.length - g.p - R : 0;
@@ -182,6 +207,14 @@ function carriers(S, seeds, file) {
   const out = [], ends = new Map();
   let e = null, prev = null;
   const push = (i, g, f, n, extra = {}) => { const c = { i, g, p: g.p, S: g.S, f, n, inv: g.inv, ...extra }; out.push(c); e = f + n; ends.set(g, e); prev = c; return c; };
+  // a shorter piece in the middle of the file: only when its head is like the last one's
+  const like = (s, g) => { if (!prev || prev.g.key !== g.key) return false; const a = bodyOf(S[prev.i]), b = bodyOf(s); for (let i = 0; i < g.p; i++) if (a[i] !== b[i] && !(g.at && i >= g.at.at && i < g.at.at + g.at.w) && !g.len.some((z) => i >= z.at && i < z.at + z.w)) return false; return true; };
+  // where the next piece goes: after the last message, at the same place as it
+  // (a check), or after the last one of its own kind; what was true before goes first
+  const votes = new Map();
+  const spots = (q) => [e, prev?.f, ends.get(q)];
+  const order = (q) => { const v = votes.get(q) || [0, 0, 0]; const l = spots(q); return [0, 1, 2].sort((x, y) => v[y] - v[x] || x - y).map((x) => l[x]); };
+  const vote = (q, r) => { const v = votes.get(q) || votes.set(q, [0, 0, 0]).get(q); spots(q).forEach((f, x) => { if (f != null && r.fs.includes(f)) v[x]++; }); };
   const left = (f) => Math.max(0, file.length - f);
   for (let i = 0; i < S.length; i++) {
     const s = S[i], b = bodyOf(s), r = seeds.get(i), o = odd.get(i);
@@ -189,7 +222,7 @@ function carriers(S, seeds, file) {
     // a message that says itself where its data goes
     let g = mains.find((q) => q.at && fits(s, q));
     if (g) {
-      const full = fits(s, g), f = getN(b, g.at.at, g.at.w, g.at.be) * g.at.m + g.at.a, n = cut.i && full !== left(f) ? 0 : Math.min(full, left(f));
+      const full = fits(s, g), f = getN(b, g.at.at, g.at.w, g.at.be) * g.at.m + g.at.a, n = cut.i && full !== left(f) && !(f === e && like(s, g)) ? 0 : Math.min(full, left(f));
       if (f >= 0 && n > 0 && Number.isInteger(f)) {
         const good = eq(b, g, f, n);
         if (good || g.strong) {
@@ -202,15 +235,18 @@ function carriers(S, seeds, file) {
     }
     // the same message again: a resend, if the next piece is not the same bytes
     if (prev && s.k === "o" && same(b, bodyOf(S[prev.i])) && (prev.g.K.length || prev.p > 0 || !eq(b, prev.g, e, Math.min(prev.S, left(e))))) {
-      const g = prev.g, head = [...Array(g.p).keys()].some((q) => !g.K.some(([z]) => z === q));   // its head has a number in it: a new piece would differ
+      const g = prev.g, head = g.moves;
       if (head || e >= file.length || !eq(b, g, e, Math.min(g.S, left(e)))) { out.push({ i, g, p: g.p, S: g.S, f: prev.f, n: prev.n, inv: g.inv, again: prev.i }); continue; }
     }
     // the piece that comes next, in its own row, or where the last message was
-    const next = (q) => [ends.get(q), prev?.f, e].find((f) => f != null && f < file.length && f >= 0 && eq(b, q, f, Math.min(fits(s, q), left(f))) && (!cut.i || fits(s, q) === left(f)));
+    const next = (q) => order(q).find((f) => f != null && f < file.length && f >= 0 && eq(b, q, f, Math.min(fits(s, q), left(f))) && (!cut.i || fits(s, q) === left(f) || (f === e && like(s, q))));
     g = r && [...main.values()].find((q) => q.k === s.k && q.key === s.key && q.L === b.length && q.p === r.p);
-    if (g && !g.at && fits(s, g)) { const f = next(g) ?? r.f; push(i, g, f, Math.min(g.S, left(f), b.length - g.p)); continue; }
+    if (g && !g.at && fits(s, g)) {
+      const f = order(g).find((x) => r.fs.includes(x)) ?? next(g) ?? r.f, n = Math.min(fits(s, g), left(f), b.length - g.p);
+      if (r.run >= n || !g.strong || r.run * 2 >= n) { vote(g, r); push(i, g, f, n); continue; }
+    }
     if (!r && e != null) {
-      g = mains.find((q) => !q.at && fits(s, q) && next(q) != null && (q.K.length || q.k === "o"));
+      g = mains.find((q) => !q.at && fits(s, q) && next(q) != null && (q.K.length || q.k === "o" || (q.L >= 32 && ends.has(q) && next(q) === ends.get(q))));
       if (g) { const f = next(g); push(i, g, f, Math.min(fits(s, g), left(f))); continue; }
     }
     // one layout used once (a first or last message with a longer head)
@@ -234,8 +270,8 @@ function carriers(S, seeds, file) {
   for (let q = 0; q + 1 < out.length; q++) {
     const c = out[q];
     if (c.again != null) continue;
-    let z = q + 1; while (z < out.length && (out[z].again != null || out[z].g !== c.g) && z < q + 4) z++;
-    const d = out[z]?.g === c.g ? out[z].f - c.f : 0;
+    let d = 0;
+    for (let z = q + 1; z < Math.min(out.length, q + 5) && d <= 0; z++) if (out[z].again == null) d = out[z].f - c.f;
     if (d > 0 && d < c.n) c.n = d;
   }
   for (const c of out) if (c.again != null) c.n = out.find((x) => x.i === c.again)?.n ?? c.n;
@@ -247,14 +283,15 @@ function carriers(S, seeds, file) {
       if (r && r.f < f0.f && r.f + r.run >= f0.f) { out.unshift({ i, g: { k: S[i].k, key: S[i].key, L: bodyOf(S[i]).length, p: r.p, S: f0.f - r.f, inv: r.inv, K: [], once: true }, p: r.p, S: f0.f - r.f, f: r.f, n: f0.f - r.f, inv: r.inv }); break; }
     }
   }
-  // messages of the same kind before the first known one (an updater that starts
-  // with the bootloader's own area, left blank)
+  // messages of the same kind before the first known one: blank pieces at the
+  // start of the file, or before it (an updater that starts with the
+  // bootloader's own area, left blank)
   let first = out[0];
   for (let i = first.i - 1; i >= 0 && first; i--) {
-    if (out.some((c) => c.i === i) || S[i].k !== first.g.k || S[i].key !== first.g.key) continue;
-    const g = first.g, n = fits(S[i], g);
-    if (!g.strong || n !== g.S) break;
-    const c = { i, g, p: g.p, S: g.S, f: first.f - g.S, n: g.S, inv: g.inv };
+    if (S[i].k !== first.g.k || S[i].key !== first.g.key) { if (S[i].k === "o" && first.g.k === "o" && !first.g.strong) break; continue; }
+    const g = first.g, n = fits(S[i], g), f = first.f - g.S;
+    if (n !== g.S || cut.i || (f < 0 ? !g.strong : !eq(bodyOf(S[i]), g, f, n))) break;
+    const c = { i, g, p: g.p, S: g.S, f, n: g.S, inv: g.inv };
     out.unshift(c); first = c;
   }
   // an answer that only repeats the data it was sent is not a carrier of its own
@@ -352,6 +389,21 @@ function withTail(c, S, L) {
   return c;
 }
 
+// Are there columns in the data that hardly change, or count: then the
+// messages' own head is still in it
+function headInside(rows, p, n) {
+  const m = rows.length, few = [], all = [];
+  if (m < 64) return false;
+  for (let i = p; i < p + n; i++) {
+    const v = new Set(), d = new Map();
+    let st = 0;
+    for (let k = 0; k < m; k++) { v.add(rows[k][i]); if (k) { const x = (rows[k][i] - rows[k - 1][i]) & 255; if (x) { const c = (d.get(x) || 0) + 1; d.set(x, c); if (c > st) st = c; } } }
+    all.push(v.size); if (v.size <= 3 || st > m * 0.5) few.push(i);
+  }
+  all.sort((a, b) => a - b);
+  return few.length > 0 && all[all.length >> 1] > 16;
+}
+
 function* framed(D, L, hdr) {
   const B = D.map((x) => x.s.b), m = B.length;
   const varies = [];
@@ -386,6 +438,7 @@ function* framed(D, L, hdr) {
   if (step) { for (let p = z0; p + step <= z1; p++) wins.push([p, step]); wins.sort((a, b) => (b[0] + b[1] === z1) - (a[0] + a[1] === z1)); if (!wins.length && step === 2 * Z) wins.push([z0, Z]); if (!wins.length && Z % 4 === 0 && step % 4 === 0) wins.push([z0, Z]); }
   else for (const cut of [4, 2, 1, 0, 3, 5]) { const n = Z - cut; if (n < 8 || n % 4) continue; for (const p of cut ? [z0, z0 + cut] : [z0]) wins.push([p, n]); }
   for (const [p, n] of wins.slice(0, 12)) {
+    if (headInside(B, p, n)) continue;
     // places
     const at = [];
     let ok = true;
@@ -422,6 +475,7 @@ function* raw(S, g, L, hdr) {
   for (let i = 1; i <= g.length; i++) if (i === g.length || rare(gap[i - 1])) { if (i - st > best[1] - best[0]) best = [st, i]; st = i; }
   const row = g.slice(best[0], best[1]);
   if (row.length < 8) return;
+  if (headInside(row.map((x) => x.s.b), hdr, L - hdr)) return;
   // what other messages say about the count
   const others = S.filter((s) => s.k === "o" && !row.some((x) => x.s === s)).concat(row.slice(0, 3).map((x) => x.s), row.slice(-3).map((x) => x.s));
   const says = (n) => others.some((s) => { for (let o = 0; o + 2 <= s.b.length; o++) if (getN(s.b, o, 2, false) === (n & 0xffff) || getN(s.b, o, 2, true) === (n & 0xffff)) return true; return false; });

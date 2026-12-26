@@ -250,7 +250,7 @@ export const boards = [
       return { link: pretendLink({ async send(ch, b, say) { const w = v === "C" ? Uint8Array.from([9, ...b]) : b, r = f.handle(Uint8Array.from(w)); if (r) say({ k: "in", r: 0 }, r); }, async read() { return null; } }), good: (img) => inside(f.flash, 0, img) && f.appValid, bad: () => f.bad };
     },
   })),
-  ...[["MadLions V1 (54-byte pieces, 2 KB pages, OR check byte)", {}, 0x08005000, 1], ["MadLions V2", V2, 0x08010000, 2]].map(([name, opts, base, seed]) => ({
+  ...[["MadLions V1 (54-byte pieces, 2 KB pages, OR check byte)", {}, 0x08020000, 1], ["MadLions V2", V2, 0x08010000, 2]].map(([name, opts, base, seed]) => ({
     name, expect: "ok",
     stock: () => program(90 + seed, 0xc123, base), other: () => program(95 + seed, 0xa800, base),
     async record(stock) { const R = new Rec(), d = R.dev(0x373b, 0x2085), f = fakeMl(base); await mlWrite((p) => askWire((q) => f.fn(q)).io(R, d).request(p), stock, () => {}, async (ms) => { clock.now += ms; }, opts); R.gone(d); return R.trace; },

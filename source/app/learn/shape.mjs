@@ -109,7 +109,7 @@ const layOf = (c) => `${c.g.key}|${c.g.L}|${c.p}|${c.S}|${c.inv ? 1 : 0}`;
 // Cut a row of carriers where its kind changes for good, so each part follows one pattern
 function pattern(list) {
   const N = list.length;
-  for (let P = 1; P <= Math.min(128, Math.max(1, N >> 1)); P++) {
+  for (let P = 1; P <= Math.min(1024, Math.max(1, N >> 1)); P++) {
     let good = true;
     for (let i = P; i < N && good; i++) {
       const a = list[i].car, b = list[i % P].car;
@@ -184,7 +184,7 @@ function explainSent(frames, tp0, img, what, periods) {
   const names = varNames(frames[0].c, periods), P = periods.filter((x) => x > 1);
   const dscopes = ["cum", ...P.flatMap((p) => [`prev:${p}`, `next:${p}`]), ...P.map((p) => `prevpage:${p}`)];
   const { tp, left } = explain(frames, tp0, img, { names, dscopes });
-  if (left.length) {
+  if (left.length) { if (globalThis.process?.env.DBGL) console.log("LEFT", what, left.map((i) => posOf(tp, i, tp.S)), JSON.stringify({ ...tp, base: 0 }), frames.length, frames.slice(-3).map((f) => hx(f.b).slice(0, 140) + JSON.stringify(f.c)));
     const run = ranges(left).sort((a, b) => b[1] - a[1])[0];
     if (left.length >= 4 && run[1] >= 4) throw new LearnError(`${run[1]} bytes in the ${kindWord(what)} change every time and follow no rule Soul HE knows. That is what a signature or encryption looks like, so this keyboard is left alone.`, "signed");
     throw new LearnError(`Byte ${posOf(tp, left[0], tp.S)} of the ${kindWord(what)} changes in a way that follows no rule Soul HE knows.`, "unexplained");

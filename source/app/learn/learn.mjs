@@ -389,7 +389,7 @@ function wholeNumbers(ctx) {
     if (sum) mark(sum.at, sum.w);
     // copied out of the file (a model mark in the maker's own block)
     for (let o = h0; o + 4 <= b.length; o++) {
-      if (done.subarray(o, o + 4).some((x) => x) || plainBytes(b.subarray(o, o + 4))) continue;
+      if (done.subarray(o, o + 4).some((x) => x) || plainBytes(b.subarray(o, o + 4)) || b.subarray(o, o + 4).filter((v) => v).length < 4) continue;
       const f = find(img, b.subarray(o, o + 4), 0x1000);
       if (f < 0) continue;
       let n = 4; while (o + n < b.length && !done[o + n] && f + n < img.length && b[o + n] === img[f + n] && b[o + n]) n++;
@@ -428,7 +428,7 @@ function wholeNumbers(ctx) {
     if ((whole.some((p) => !p.alts.some((a) => a.lit)) || echo.length) && sum) { tp.sums = [sum]; const base = unhx(tp.base); for (let i = sum.at; i < sum.at + sum.w; i++) base[i] = 0; tp.base = hx(base); }
   }
   // the same in the data messages: a number over the file repeated in each
-  for (const s of steps) for (const tp of [s.tp, s.ans?.tp].filter(Boolean)) {
+  for (const s of steps) for (const tp of [s.tp].filter(Boolean)) {
     const b = unhx(tp.base), whole = [], h0 = s.ch.k === "ctlout" ? 4 : 0;
     const busy = (i) => [...tp.fields, ...tp.sums, ...tp.dsums].some((f) => i >= f.at && i < f.at + f.w) || (tp.echo || []).some((e) => i >= e.at && i < e.at + e.n) || (s.ans && tp === s.ans.tp && expand([...s.ans.free, ...s.ans.echo.map((e) => [e.at, e.n])]).includes(i));
     const done = new Set();
@@ -449,11 +449,12 @@ function wholeNumbers(ctx) {
       i = z;
     }
   }
-  // answers that contain a number over the file
+  // answers that contain a number over the file: only once all of it was sent
+  const allSent = secs.findIndex((s) => s.kind === "pass" && s.steps[0].k === "o" && s.to >= size);
   for (const sec of secs) if (sec.kind === "once" && sec.s.k !== "o" && !sec.x.like && sec.x.a) {
     const a = sec.x.a, tp = sec.s.ans.tp, whole = [], done = new Uint8Array(a.length);
-    const after = secs.indexOf(sec) > secs.findIndex((s) => s.kind === "pass");
-    for (const w of [4, 3, 2]) for (let o = 1; o + w <= a.length; o++) for (const be of [false, true]) {
+    const after = secs.indexOf(sec) > allSent;
+    if (after) for (const w of [4, 3, 2]) for (let o = 1; o + w <= a.length; o++) for (const be of [false, true]) {
       if (done.subarray(o, o + w).some((x) => x)) continue;
       const v = getN(a, o, w, be), hit = v && !plainBytes(a.subarray(o, o + w)) && !isKnown(a, o, w, be) && look(w, v);
       if (!hit) continue;
@@ -521,6 +522,7 @@ function groupSums(ctx, outs, steps) {
       const F = [], had = new Set();
       for (const s of outs) if (s.x.key === x.key && s.x.b.length === L && !had.has(hx(s.x.b))) { had.add(hx(s.x.b)); F.push({ b: s.x.b, n: 0 }); }
       let r = null;
+      for (const c of ctx.X.filter((q) => q.car && q.k === "o" && q.key === x.key && q.b.length === L).slice(0, 12)) if (F.length && !had.has(hx(c.b))) { had.add(hx(c.b)); F.push({ b: c.b, n: 0 }); }
       if (F.length >= 3) {
         const tp = { L, p: L, S: 0, R: 0, mode: "A" }, H = F.map((f) => f.b);
         const spots = [...new Set([L - 1, L - 2, L - 4, 0, 1, 2, 3, 4, 5, 6, 7])].filter((i) => i >= 0 && i < L && F.some((f) => f.b[i] !== F[0].b[i]));

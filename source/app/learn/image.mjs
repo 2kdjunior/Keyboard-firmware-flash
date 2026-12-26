@@ -116,7 +116,7 @@ function studyHead(img, at) {
     for (const [n, x] of nums) if (v === x && v > 255) put(o, 4, be, { num: n });
     for (const x of vals) if (x.w === 4 && x.v === v) put(o, 4, be, { sum: x.r });
   }
-  for (let o = 0; o + 2 <= head.length; o += 2) for (const be of [false, true]) {
+  if (!fields.some((f) => f.sum)) for (let o = 0; o + 2 <= head.length; o += 2) for (const be of [false, true]) {
     const v = getN(head, o, 2, be);
     if (!v || v === 0xffff || used.has(o)) continue;
     if (fields.length < 8) for (const x of vals) if (x.w === 2 && x.v === v && x.r.fn.startsWith("crc") && x.r.x !== 0xffff) { put(o, 2, be, { sum: x.r }); break; }
