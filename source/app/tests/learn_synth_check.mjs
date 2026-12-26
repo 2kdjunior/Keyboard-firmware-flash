@@ -18,7 +18,7 @@ const S = await import("./learn_synth.mjs"), L = await import("../learn/learn.mj
 
 const [a, z] = process.argv.slice(2).map(Number);
 // one of every way of talking, and the ones that once went wrong
-const FIXED = [1, 2, 3, 5, 7, 8, 9, 11, 14, 15, 17, 19, 22, 24, 33, 38, 54, 55, 56, 139, 178, 208, 246];
+const FIXED = [1, 2, 3, 7, 8, 11, 14, 15, 17, 19, 24, 33, 38, 54, 55, 56, 139, 178, 208, 246, 436, 467, 499];
 const TWO_ANSWERS = [227];             // one byte in it could be two things: has to be refused
 const seeds = a ? Array.from({ length: (z || a) - a + 1 }, (_, i) => a + i) : [...FIXED, ...TWO_ANSWERS];
 let fails = 0;

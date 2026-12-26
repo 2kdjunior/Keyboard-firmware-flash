@@ -418,12 +418,12 @@ function wholeNumbers(ctx) {
     const sum = ownSum(sec.x);
     if (sum) mark(sum.at, sum.w);
     const guess = new Uint8Array(b.length);           // bytes that look like a number we know
-    const wide = (list, sure = false) => { for (const w of list) for (const known2 of [false, true]) for (let o = h0 || (w === 4 ? 0 : 1); o + w <= b.length; o++) for (const be of [false, true]) {
-      if (done.subarray(o, o + w).some((x) => x)) continue;
+    const wide = (list, sure = false) => { const later = new Uint8Array(b.length); for (const w of list) for (const known2 of [false, true]) for (let o = h0 || (w === 4 ? 0 : 1); o + w <= b.length; o++) for (const be of [false, true]) {
+      if (done.subarray(o, o + w).some((x) => x) || later.subarray(o, o + w).some((x) => x)) continue;
       const v = getN(b, o, w, be), part = b.subarray(o, o + w);
       if (!v || v === 2 ** (8 * w) - 1) continue;
       const is = isKnown(b, o, w, be) && v > 0xff;
-      if (known2) { if (is && !lone(sec.x, part) && !(sure && weak.has(v))) { mark(o, w); if (w === 2) guess.fill(1, o, o + w); } continue; }
+      if (known2) { if (is && sure && weak.has(v)) later.fill(1, o, o + w); else if (is && !lone(sec.x, part)) { mark(o, w); if (w === 2) guess.fill(1, o, o + w); } continue; }
       if (is && w > 2) continue;
       const plain = plainBytes(part), hit = (!plain || v > 0xff) && look2(w, v);
       if (!hit) continue;
