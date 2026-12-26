@@ -542,14 +542,15 @@ function* framedBy(D, L, hdr, B, varies, good, addr) {
     }
     if (at.length < 8) continue;
     if (!ok) { yield { hole: true }; continue; }
-    // a length byte tells how much of the last one is data
+    // a length byte tells how much of the last one is data (and of the last one
+    // in every page, where the next place then follows sooner)
     const whole = at.length === m;
     let lastN = n;
     const cutTo = [];
     if (whole) for (const w of [2, 1]) for (let i = hdr; i + w <= L && !cutTo.length; i++) for (const be of w > 1 ? [false, true] : [false]) {
       if (i + w > p && i < p + n) continue;
       const v0 = getN(B[0], i, w, be), v = getN(B[m - 1], i, w, be) + n - v0;
-      if (v0 >= n && v0 <= n + 16 && v > 0 && v < n && B.slice(0, -1).every((b) => getN(b, i, w, be) === v0)) cutTo.push(v);
+      if (v0 >= n && v0 <= n + 16 && v > 0 && v < n && B.slice(0, -1).every((b, k) => { const q = getN(b, i, w, be); return q === v0 || (far && q + n - v0 === at[k + 1] - at[k]); })) cutTo.push(v);
     }
     if (cutTo.length) lastN = cutTo[0];
     const size = at[at.length - 1] + lastN;
