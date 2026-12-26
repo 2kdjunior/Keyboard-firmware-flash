@@ -39,11 +39,11 @@ updater**, or the **case** opened.
 ## Where we stand
 
 <!-- coverage:counts -->
-**694 models from 182 brands.** A (case shut): **326**. B (open the case once): **94**. L (learn from the maker's updater): **192**. S (settings only): **31**. X (can't): **51**.
+**694 models from 182 brands.** A (case shut): **326**. B (open the case once): **94**. L (learn from the maker's updater): **195**. S (settings only): **31**. X (can't): **48**.
 <!-- /coverage:counts -->
 
 Before 3.0 the same page had 572 models: 83 case shut, 220 open once, 96 "built but not
-offered" and 173 with no route. Those same 572 are now 285 A, 32 B, 176 L, 30 S and 49 X.
+offered" and 173 with no route. Those same 572 are now 285 A, 32 B, 178 L, 30 S and 47 X.
 The other models are new on the list.
 
 In plain words:
@@ -108,7 +108,7 @@ GamesRadar, RTINGS, TechPowerUp), not by sales numbers, which nobody publishes. 
 | 5 | Corsair K70 PRO TKL / Vanguard Pro 96 / Vanguard 96 / MAKR PRO 75 | L | Chip not named; Corsair's images are public and not scrambled |
 | 6 | Glorious GMMK 3 HE / Pro HE | X | YiChip plus a Nordic radio |
 | 7 | DrunkDeer A75 / A75 Pro / G60 / G65 / G75 | S | Scrambled updates; settings work |
-| 8 | ATK EDGE 60 HE / RS6 / RS7 V2 / Hex 80 | X | One fast chip plus 12 to 15 helper chips |
+| 8 | ATK EDGE 60 HE / RS6 / RS6 V2 / RS7 V2 / Hex 80 | X | One fast chip plus 12 to 15 helper chips |
 | 9 | ASUS ROG Azoth 96 HE / Falcata | X | Nordic, signing likely |
 | 10 | ASUS ROG Falchion Ace HFX / Ace 75 HE | L | Chip not known |
 | 11 | Corsair K70 MAX | X | NXP LPC55 [likely], no Soul for it |
@@ -126,7 +126,7 @@ The Epomaker HE75 V2, HE75 V2 TMR and HE65 V2 TMR left this table: RongYuan's re
 them as RY5088 boards (3518, 3613, 3417), so they are A.
 
 New since the last pass: 8BitDo Retro 68HE (ships February 2027), ATK Hex 80 V2, Royal Kludge
-C61 HE and AS68, IQUNIX EC75 (all L or X, chip not known), and about 110 rows from RongYuan's
+C61 HE and AS68, IQUNIX EC75 (all L, chip not known), and about 110 rows from RongYuan's
 registry and HallJoy's public notes.
 
 ## The next steps that would help most
@@ -149,10 +149,10 @@ registry and HallJoy's public notes.
 | A | nothing | 2 |
 | B | stock file | 83 |
 | B | hardware test | 11 |
-| L | recording | 192 |
+| L | recording | 195 |
 | S | port | 26 |
 | S | impossible | 5 |
-| X | impossible | 40 |
+| X | impossible | 37 |
 | X | port | 11 |
 <!-- /coverage:owed -->
 
@@ -366,7 +366,7 @@ The chip's own loader or a small USB probe puts Soul on, and the whole chip is s
 | Xeron | MAX K68 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | XinMeng | K68 / Zero75 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 
-### L. Learn it from the maker's updater (192)
+### L. Learn it from the maker's updater (195)
 
 Soul HE has no fixed route for these. The owner runs the maker's own updater once while Soul HE watches. The recording shows the stock firmware, the chip and how updates are sent. Soul is offered only if the chip fits and the stock firmware could be put back first. For keyboards whose chip nobody knows yet, the answer can still be no.
 
@@ -383,6 +383,7 @@ Soul HE has no fixed route for these. The owner runs the maker's own updater onc
 | ASUS ROG | Falchion Ace 75 HE, Falchion Ace HFX | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | ATK | RS7 RGB | Geehy APM32F405 (DUCKBREAD) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | ATK | ATK68 V2 | WCH CH32V305/307 reported (ARBITER) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
+| ATK | EDGE 60 HE Ultimate, Hex 80 V2, RS8 Air HE | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Attack Shark | K86 HE (RY6602 version), M86, X85 (RY6602) | WCH CH584M (RY6602) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Attack Shark | X83 Pro / Air / Ultra (ry66xx) | WCH CH584M or ry6609 (model number tells) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Attack Shark | X98 Pro / X820 | YiChip or WCH CH584M (model number tells) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
@@ -497,7 +498,7 @@ Soul can't go on (no Soul for the chip, or scrambled updates), but Soul HE can c
 | Salpido | SHOT209 | YiChip YC3121 / YC3123 |  | port | settings only: Rapid Trigger, press depth (nothing is installed) |
 | Yunzii | RT68, RT75, RT80 | YiChip YC3121 / YC3123 |  | port | settings only: Rapid Trigger, press depth (nothing is installed) |
 
-### X. Can't (51)
+### X. Can't (48)
 
 Signed or scrambled updates, several chips, an 8-bit chip, no way back, or a chip Soul has no version for.
 
@@ -505,9 +506,9 @@ Signed or scrambled updates, several chips, an 8-bit chip, no way back, or a chi
 |---|---|---|---|---|---|
 | ASUS ROG | Falcata (split 75%) | Nordic nRF54H class [likely] |  | impossible: signed | none [likely] |
 | ASUS ROG | Azoth 96 HE | Nordic nRF54H20 |  | impossible: signed | none [likely] |
+| ATK | RS6 V2 | BITYUAN: one 480 MHz class chip + 12-15 helper chips |  | impossible: multi-chip | none |
 | ATK | 60 RX, 68 RX, EDGE 60 HE, EDGE 63 HE, EDGE 75 HE, Hex80, RS6, RS6 / 68 V3, RS6 Air, RS6 Cube (68 V4), RS63 Air, RS7 Turbo, RS7 V2 / RS7 Air | BITYUAN: one 480 MHz class chip + 12-15 helper chips |  | impossible: multi-chip | none (keys are read by helper chips with their own firmware) |
 | ATK | ATK68 / ATK68 L / ATK75 (first version), ATK68 Air | GTECH: two chips |  | impossible: multi-chip | none |
-| ATK | EDGE 60 HE Ultimate, Hex 80 V2, RS6 V2, RS8 Air HE | not known (probably BITYUAN [guess]) |  | impossible: multi-chip | none, unless one stock file shows a single chip |
 | Attack Shark | X86 (Panchip version) | Panchip PAN1086 |  | port | a Soul version for that chip |
 | Corsair | K70 MAX | NXP LPC55 [likely] |  | port | a Soul version for that chip |
 | Everglide | SU75 Ultra / SU75 Pro V2 board | XS125 Gemini: main chip + helper chips |  | impossible: multi-chip | none |

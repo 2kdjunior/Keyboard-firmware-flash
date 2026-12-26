@@ -53,7 +53,7 @@ const ryStock = (() => {
   for (let i = 0x208; i < b.length; i++) { x = (x * 1103515245 + 12345) >>> 0; b[i] = x >>> 24; }
   b.fill(0, 0, 0x200);
   b.write("AT32F405 8KMKB  ", 0, "latin1");
-  b.writeUInt32LE(0x20018000, 0x200); b.writeUInt32LE(0x08005301, 0x204);
+  b.writeUInt32LE(0x20018000, 0x200); for (const o of [0x204, 0x208, 0x20c]) b.writeUInt32LE(0x08005301, o);
   return b;
 })();
 // The maker's update packages, made up by make_ry_packages.py, and the stock
@@ -553,7 +553,6 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
   whole.writeUInt32LE(0x20018000, 0); for (const o of [4, 8, 12]) whole.writeUInt32LE(0x08000201, o);
   Buffer.from("1201320216405131" + "2a50" + "2c010102", "hex").copy(whole, 0x36a5);
   ryStock.copy(whole, 0x5000);
-  for (const o of [0x5208, 0x520c]) whole.writeUInt32LE(0x08005301, o);
   const give = async (p, name, buffer) => {
     const [fc] = await Promise.all([p.waitForEvent("filechooser", { timeout: 10000 }), p.click(".dev.casefree >> text=I have a stock file for it…")]);
     await fc.setFiles({ name, mimeType: "application/octet-stream", buffer });
