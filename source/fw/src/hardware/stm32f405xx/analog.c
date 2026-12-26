@@ -330,6 +330,10 @@ static void analog_digital_read(void) {
 #if ADC_PARALLEL
 static void analog_par_boot(void);
 #endif
+#if defined(ADC_QUICK_SETTLE)
+static void analog_quick_boot(void);
+static void analog_quick_leave(void);
+#endif
 
 void analog_init(void) {
   ADC_ChannelConfTypeDef channel_config = {0};
@@ -508,6 +512,9 @@ void analog_init(void) {
     ;
 #if ADC_PARALLEL
   analog_par_boot();
+#endif
+#if defined(ADC_QUICK_SETTLE)
+  analog_quick_boot();
 #endif
 }
 
@@ -884,6 +891,9 @@ static void analog_restart(void) {
 #if ADC_PARALLEL
   analog_par_leave();
 #endif
+#if defined(ADC_QUICK_SETTLE)
+  analog_quick_leave();
+#endif
   CLEAR_BIT(adc_handle.Instance->CR2, ADC_CR2_DMA);
   __HAL_DMA_DISABLE(&dma_handle);
   for (uint32_t n = 0; n < 10000 && (dma_handle.Instance->CR & DMA_SxCR_EN);
@@ -955,10 +965,18 @@ static void analog_par_judge(void) {
 }
 #endif
 
+#if defined(ADC_QUICK_SETTLE)
+#include "analog_quick.h"
+#endif
+
 void analog_task(void) {
 #if ADC_PARALLEL
   if (par_on && par_round_in)
     analog_par_judge();
+#endif
+#if defined(ADC_QUICK_SETTLE)
+  if (quick_on && quick_round_in)
+    analog_quick_judge();
 #endif
   // The conversion chain is a loop of interrupts (ADC done -> select the next
   // column -> settle timer -> ADC start). If one link fails without an error
@@ -998,12 +1016,21 @@ void analog_scan_state(uint8_t *out) {
   out[3] = par_rounds_ok;
   out[4] = par_worst4;
   out[6] = par_on ? PAR_ADCS : 1;
+#elif defined(ADC_QUICK_SETTLE)
+  out[0] = quick_on ? ANALOG_SCAN_QUICK : ANALOG_SCAN_ONE;
+  out[1] = ANALOG_SCAN_QUICK;
+  out[2] = quick_why;
+  out[3] = quick_rounds;
+  out[4] = quick_worst4;
+  out[6] = 1;
 #else
   out[0] = out[1] = ANALOG_SCAN_ONE;
   out[2] = out[3] = out[4] = 0;
   out[6] = 1;
 #endif
-#if ADC_NUM_MUX_INPUTS > 0
+#if defined(ADC_QUICK_SETTLE)
+  out[5] = quick_on ? quick_settle[quick_on - 1] : ADC_SAMPLE_DELAY;
+#elif ADC_NUM_MUX_INPUTS > 0
   out[5] = ADC_SAMPLE_DELAY;
 #else
   out[5] = 0;
@@ -1367,6 +1394,28 @@ void TIM1_UP_TIM10_IRQHandler(void) {
   else
     HAL_TIM_IRQHandler(&tim_handle);
 }
+#elif defined(ADC_QUICK_SETTLE)
+void ADC_IRQHandler(void) {
+  if (quick_on)
+    // An overrun: a reading was lost
+    analog_restart();
+  else
+    HAL_ADC_IRQHandler(&adc_handle);
+}
+
+void DMA2_Stream0_IRQHandler(void) {
+  if (quick_on)
+    analog_quick_done();
+  else
+    HAL_DMA_IRQHandler(&dma_handle);
+}
+
+void TIM1_UP_TIM10_IRQHandler(void) {
+  if (quick_on)
+    analog_quick_start();
+  else
+    HAL_TIM_IRQHandler(&tim_handle);
+}
 #else
 void ADC_IRQHandler(void) { HAL_ADC_IRQHandler(&adc_handle); }
 
@@ -1450,6 +1499,10 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
 #if ADC_PARALLEL
     if (par_wanted)
       analog_par_enter(current_mux_channel);
+#endif
+#if defined(ADC_QUICK_SETTLE)
+    if (quick_wanted && !quick_on && adc_initialized)
+      analog_quick_enter();
 #endif
 #else
 #if defined(ANALOG_NUM_DIGITAL_KEYS)

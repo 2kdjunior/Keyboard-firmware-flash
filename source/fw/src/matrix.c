@@ -251,8 +251,8 @@ static uint8_t capture_settle[NUM_KEYS];
 // guard), learns its bottom or records a trace is never quiet.
 //--------------------------------------------------------------------+
 #if !defined(MATRIX_NOISE_FLOOR) || defined(MATRIX_MEAN_REST) ||               \
-    !defined(SOUL_SETTINGS_OFFSET) || !SOUL_EVENTS ||                          \
-    !defined(MATRIX_RT_GUARD) || !defined(ANALOG_HAS_KEY_COUNT)
+    !defined(SOUL_SETTINGS_OFFSET) || !defined(MATRIX_RT_GUARD) ||             \
+    !defined(ANALOG_HAS_KEY_COUNT)
 #error "MATRIX_QUIET_KEYS: only tried with the Soul AT32 updater builds"
 #endif
 typedef struct {
@@ -266,6 +266,9 @@ typedef struct {
 } quiet_t;
 #define QUIET_AWAKE 0xFFFFu // it had the whole work in the last scan
 #define QUIET_TURN 0xFFFEu  // it was quiet, its turn for the whole work
+#if !SOUL_EVENTS
+#define QUIET_NO_EVENTS_TOP 5 // SOUL_EV_GATE - 1
+#endif
 static quiet_t quiet[NUM_KEYS];
 #define WINDOW_MIN(i) quiet[i].min
 #define WINDOW_MAX(i) quiet[i].max
@@ -1538,7 +1541,9 @@ matrix_quiet_set(uint32_t i, int32_t d, uint32_t now_us, const soul_key_t *k,
   }
 
   // The event log's strokes, and a trace being recorded
+#if SOUL_EVENTS
   const uint32_t busy = soul_ev_busy[i];
+#endif
   if (lp) {
     // Lowest point mode: its stroke starts, ends, goes deeper, sits still
     const lp_key_t *p = &soul_lp_keys[i];
@@ -1559,13 +1564,21 @@ matrix_quiet_set(uint32_t i, int32_t d, uint32_t now_us, const soul_key_t *k,
       else
         hi = M_MIN(hi, LP_MISS_DEPTH - 1);
     }
-  } else if (busy) {
+  }
+#if SOUL_EVENTS
+  else if (busy) {
     lo = M_MAX(lo, SOUL_EV_END);
   } else {
     hi = M_MIN(hi, SOUL_EV_GATE - 1);
   }
   if (busy & SOUL_EV_BUSY_TRACE)
     return;
+#else
+  // (no event log in this build: as narrow all the same, see above)
+  else {
+    hi = M_MIN(hi, QUIET_NO_EVENTS_TOP);
+  }
+#endif
   if (soul_kp.running && (k->flags & SOUL_KEY_PRINT) && i < SOUL_KP_KEYS) {
     // Key Print: no stroke, and no more wobble than it knows
     const kp_key_t *p = &soul_kp.keys[i];
@@ -2116,7 +2129,10 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
   uint32_t counted = 0;
 #endif
   const bool store = quiet_store;
-  const uint32_t noise = soul_noise_phase, frame = soul_ev_frame;
+  const uint32_t noise = soul_noise_phase;
+#if SOUL_EVENTS
+  const uint32_t frame = soul_ev_frame;
+#endif
   for (uint32_t j = 0; j < n; j++) {
     const uint32_t i = keys[j];
     const key_state_t *km = &key_matrix[i];
@@ -2163,7 +2179,9 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
         if (store)
           soul_speed_store(&intent_state[i].speed, (uint8_t)d, now_us);
         soul_shadow.d[i] = (uint8_t)d;
+#if SOUL_EVENTS
         soul_ev_pre[i][frame] = (uint8_t)d;
+#endif
         if (((i + noise) & (QUIET_NOISE_EVERY - 1)) == 0 &&
             SOUL_NOISE_MEASURED(i))
           soul_noise_feed_ex(&soul_noise[i], (uint16_t)((int32_t)f + err),

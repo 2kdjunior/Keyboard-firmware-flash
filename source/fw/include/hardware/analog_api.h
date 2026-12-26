@@ -113,6 +113,7 @@ enum {
   ANALOG_SCAN_ONE = 1,      // one conversion after the other
   ANALOG_SCAN_PARALLEL = 2, // several ADCs at once
   ANALOG_SCAN_CHAIN = 3,    // runs by itself (timer, ADC, DMA)
+  ANALOG_SCAN_QUICK = 4,    // one ADC, times shorter than the maker's
 };
 // Why the plain scan runs although the build has a faster one
 enum {

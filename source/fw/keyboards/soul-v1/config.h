@@ -55,6 +55,28 @@
 #define BOOTMAGIC_MIN_ADC 0
 
 #define ADC_SAMPLE_DELAY 10
+
+// 3.0: read and worked on as on the MAD68 HE Limited (its config.h says why):
+// three ADCs together, proved against one at every start and while it plays
+// (the rows' ADC channels come from the board block: a board whose rows can't
+// be shared between the ADCs stays on one), quiet keys, filter 2 for that
+// scan time, reports from the middle of a scan
+#if !defined(ADC_PARALLEL)
+#define ADC_PARALLEL 1
+#endif
+#define MATRIX_NOISE_FLOOR 1
+#define MATRIX_RT_GUARD 5
+#if !defined(MATRIX_NO_QUIET_KEYS)
+#define MATRIX_QUIET_KEYS 1
+#endif
+#define MATRIX_CHANGE_HOOK 1
+#if ADC_PARALLEL
+#define MATRIX_FILTER2 292
+#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 17
+#else
+#define MATRIX_FILTER2 608
+#endif
+
 #define SOUL_SETTINGS_OFFSET 12288
 
 #define DEFAULT_RT_DOWN 11

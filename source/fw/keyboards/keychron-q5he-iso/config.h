@@ -55,6 +55,23 @@
 #define ADC_OVERSAMPLE 1
 #define ADC_SKIP_FIRST_FRAMES 5
 
+// 3.0: at every start the keyboard tries shorter settle times (us, with 28-cycle
+// samples at 18 MHz) and keeps the first that reads every key exactly as
+// Keychron's own times do; it goes on checking while it plays
+// (src/hardware/stm32f405xx/analog_quick.h)
+#define ADC_QUICK_SETTLE {12, 20, 30}
+// The noise floor, the Rapid Trigger guard and quiet keys (src/matrix.c), and
+// the key filter for the time of such a scan
+#define MATRIX_NOISE_FLOOR 1
+#define MATRIX_RT_GUARD 5
+#if !defined(MATRIX_NO_QUIET_KEYS)
+#define MATRIX_QUIET_KEYS 1
+#endif
+#define MATRIX_CHANGE_HOOK 1
+#define MATRIX_FILTER2                                                         \
+  (ADC_MUX_SHIFT_COLUMNS * (14 + ADC_NUM_MUX_INPUTS * 40 / 18))
+#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 12
+
 // Travel from Keychron's polynomial (fw/tools/distance_lut_keychron.py)
 #define DISTANCE_LUT_HEADER "distance_lut_keychron.h"
 

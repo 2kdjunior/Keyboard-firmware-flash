@@ -35,6 +35,12 @@
 #define ANALOG_HAS_FRAME_COUNT 1
 // ... and finished multiplexer columns (`analog_column_seq`)
 #define ANALOG_HAS_COLUMN_SEQ 1
+// ... and watches its own chain (as the F405's board_def.h says)
+#define ANALOG_HAS_HEALTH 1
+// How the keys are read, for the program (`analog_scan_state`, STATS 0xB3)
+#define ANALOG_HAS_SCAN_STATE 1
+// As many keys as the build has slots (`analog_num_keys`; quiet keys)
+#define ANALOG_HAS_KEY_COUNT 1
 
 #if !defined(ADC_OVERSAMPLE)
 // Conversions per multiplexer input per select state, averaged. The regular
