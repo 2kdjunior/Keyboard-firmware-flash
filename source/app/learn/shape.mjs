@@ -180,10 +180,10 @@ export const takeNotes = () => { const l = notes.list; notes.list = []; return l
 const note = (s) => { if (!notes.list.includes(s)) notes.list.push(s); };
 
 const kindWord = (what) => (what === "data" ? "data messages" : "messages between the data");
-function explainSent(frames, tp0, img, what, periods) {
+function explainSent(frames, tp0, img, what, periods, prefer) {
   const names = varNames(frames[0].c, periods), P = periods.filter((x) => x > 1);
   const dscopes = ["cum", ...P.flatMap((p) => [`prevpage:${p}`, `next:${p}`, `prev:${p}`])];
-  const { tp, left } = explain(frames, tp0, img, { names, dscopes });
+  const { tp, left } = explain(frames, tp0, img, { names, dscopes, prefer });
   if (left.length) {
     const run = ranges(left).sort((a, b) => b[1] - a[1])[0];
     if (run[1] > Math.max(256, tp.S / 2)) throw new LearnError("Soul HE could not tell the file's bytes from the rest of the messages.", "layout");
@@ -230,8 +230,8 @@ function explainAnswer(frames, tp0, img, periods) {
   const said = [];
   if (!tp.S && frames.every((f) => f.sent)) for (const i of [...free]) {
     if (!free.includes(i)) continue;
-    const w = free.includes(i + 1) ? (free.includes(i + 3) ? 4 : 2) : 1;
-    const r = saidSum(frames, i, w) || (w > 1 && saidSum(frames, i, 1));
+    let r = null;
+    for (const w of [4, 2, 1]) for (let at = Math.max(0, i - w + 1); at <= i && at + w <= tp.p && !r; at++) if (![...Array(w).keys()].some((q) => echoed(at + q))) r = saidSum(frames, at, w);
     if (r) { said.push(r); free = free.filter((q) => q < r.at || q >= r.at + r.w); }
   }
   if (free.length) note(`${free.length} byte${free.length > 1 ? "s" : ""} in the keyboard's answers follow no rule and are not checked`);
@@ -249,7 +249,7 @@ export function saidSum(frames, at, w) {
 const waitFor = (seen) => Math.min(120000, Math.round(Math.max(2000, seen * 5) + (seen > 300 ? 5000 : 0)));
 
 // frames of one item (the same place in every slot of a rule, or the data messages of one kind)
-function makeStep(list, img, what, periods) {
+function makeStep(list, img, what, periods, prefer = []) {
   const x0 = list[0].x, c0 = x0.car;
   const tpFor = (hdr) => (c0 ? { L: c0.g.L, p: c0.p, S: c0.S, R: c0.g.L - c0.p - c0.S, ...(c0.inv ? { inv: true } : {}) } : null);
   const plain = (b) => ({ L: b.length, p: b.length, S: 0, R: 0 });
@@ -257,7 +257,7 @@ function makeStep(list, img, what, periods) {
   Object.defineProperty(s, "few", { value: list.length < 3 ? list.map(({ x }) => x) : null, enumerable: false });
   const gaps = list.map(({ x }) => x.gap).filter((g) => g != null);
   if (x0.k === "o") {
-    s.tp = explainSent(list.map(({ x, c, hist }) => ({ b: x.b, c, n: x.car ? x.car.n : 0, hist })), tpFor() || plain(x0.b), img, what, periods);
+    s.tp = explainSent(list.map(({ x, c, hist }) => ({ b: x.b, c, n: x.car ? x.car.n : 0, hist })), tpFor() || plain(x0.b), img, what, periods, prefer);
     s.gap = Math.min(MAX_GAP, Math.round(median(gaps) * 100) / 100);
     if (c0 && periods.length) for (const P of [...periods].sort((a, b) => b - a)) {
       const at = list.filter(({ c }) => c.f > c.from && (c.f - c.from) % P === 0).map(({ x }) => x.gap), rest = list.filter(({ c }) => c.f > c.from && (c.f - c.from) % P).map(({ x }) => x.gap);
@@ -357,7 +357,7 @@ export function shape(X, runs, img) {
           if (x.car && x.car.f - (from + s.rb) !== rel) throw new LearnError("The data that is read back comes in an order that follows no pattern.", "order");
           return { x, c: { ...base, f: from + s.rb + rel, n: x.car ? x.car.n : NaN, seq: s.q, k, g: x.g, j }, hist: x.hist, sent: x.sent };
         });
-        const st = makeStep(list, img, "between", [...new Set([...periods, ...(r.P ? [r.P] : []), S])].filter((p) => p <= 65536));
+        const st = makeStep(list, img, "between", [...new Set([...periods, ...(r.P ? [r.P] : []), S])].filter((p) => p <= 65536), steps.filter((s) => s.k === "o" && s.ch.k === list[0].x.ch.k).flatMap((s) => s.tp.fields.filter((f) => f.at + f.w <= s.tp.p)));
         if (r.slots[0].items[j].car) { st.rel = rel; st.n = Math.max(...list.map(({ x }) => x.car.n)); }
         return st;
       }),

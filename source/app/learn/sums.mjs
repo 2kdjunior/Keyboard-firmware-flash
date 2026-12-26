@@ -128,11 +128,11 @@ export function* imageRules() {
 // All of them of one width over the same bytes: [[rule, value]]. A CRC's start
 // value only adds something that depends on the length, so each CRC runs once.
 const ZEROS = new Map();
-export function allSums(bytes, w) {
+export function allSums(bytes, w, only = null) {
   const out = [], base = new Map();
   for (const r of imageRules()) {
     const f = fnOf(r.fn);
-    if (f.w !== w || (f.words && bytes.length & 3)) continue;
+    if (f.w !== w || (f.words && bytes.length & 3) || (only && !only(r))) continue;
     if (!base.has(r.fn)) base.set(r.fn, f.kind === "crc" ? f.f(bytes, 0) : f.f(bytes));
     const v = base.get(r.fn), all = 2 ** (8 * w);
     if (f.kind === "add") out.push([r, mod((r.k || 0) + (r.neg ? -v : v), w)]);

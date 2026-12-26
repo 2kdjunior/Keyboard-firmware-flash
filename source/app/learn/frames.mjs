@@ -166,7 +166,7 @@ const STD = (w) => [0, 2 ** (8 * w) - 1];
 
 // frames: [{ b, c, n, hist, sent }]; tp0: { L, p, S, R }.
 // want.left: give back unexplained positions instead of failing (answers)
-export function explain(frames, tp0, img, { names, dscopes = [], shorts = true } = {}) {
+export function explain(frames, tp0, img, { names, dscopes = [], prefer = [] } = {}) {
   const short = tp0.S ? frames.filter((x) => x.n < tp0.S) : [];
   let modes = ["A"];
   if (short.length) {
@@ -177,7 +177,7 @@ export function explain(frames, tp0, img, { names, dscopes = [], shorts = true }
   let best = null;
   for (const mode of modes) {
     const tp = { ...tp0, mode };
-    const r = explainMode(frames, tp, img, names, dscopes);
+    const r = explainMode(frames, tp, img, names, dscopes, prefer);
     if (!best || r.left.length < best.left.length) best = r;
     if (!r.left.length) break;
   }
@@ -200,7 +200,7 @@ export function explain(frames, tp0, img, { names, dscopes = [], shorts = true }
   return best;
 }
 
-function explainMode(frames, tp, img, names, dscopes) {
+function explainMode(frames, tp, img, names, dscopes, prefer) {
   const H = frames.map((x) => canonical(tp, x.b, x.n));
   const m = frames.length, len = tp.p + tp.R;
   const base = H[0].slice();
@@ -226,7 +226,9 @@ function explainMode(frames, tp, img, names, dscopes) {
         for (let i = at; i < at + w; i++) { if (taken.has(i)) bad = true; if (left.includes(i)) cover++; }
         if (!bad) tries.push({ at, w, be, cover });
       }
-      tries.sort((a, b) => b.cover - a.cover || a.w - b.w);
+      // the data messages have a number right there: read it the same way
+      const like = (t) => (prefer.some((f) => f.at === t.at && f.w === t.w && f.be === t.be) ? 1 : 0);
+      tries.sort((a, b) => like(b) - like(a) || b.cover - a.cover || a.w - b.w);
       let hit = null;
       for (const t of tries) {
         const v = new Float64Array(m);
@@ -261,7 +263,7 @@ function explainMode(frames, tp, img, names, dscopes) {
   const sums = [], dsums = [];
   const edge = (i) => (i >= len - 4 && !left.includes(len - 5) ? 1 : 0);      // the end of a message is where its own check number usually is
   const order = [...left].sort((a, b) => edge(b) - edge(a) || a - b);
-  for (const i of left.length > 48 ? [] : order) {      // more than that is not a check number
+  for (const i of left.length > (tp.S >= 256 ? 12 : 48) ? [] : order) {      // more than that is not a check number
     if (!left.includes(i)) continue;
     let run = 1; while (left.includes(i + run) && edge(i + run) === edge(i)) run++;
     // over a part of the file first: when a message adds up to a constant, any of its bytes looks like a sum of the others
@@ -271,7 +273,19 @@ function explainMode(frames, tp, img, names, dscopes) {
       const cov = (r, at) => { const q = posOf(tp, at, frames[0].n), end = r.to === "at" ? posOf(tp, r.at, frames[0].n) : r.to === "dend" || r.to === "dmax" ? tp.p + tp.S : Infinity; return q >= r.from && q < end; };
       if (sums.some((r) => cov(r, hit.at) && cov(hit, r.at))) hit = null; else sums.push(hit);
     }
+    if (hit?.w === 1 && fnOf(hit.fn).kind === "add") widen(hit);
     if (hit) left = left.filter((v) => v < hit.at || v >= hit.at + hit.w);
+  }
+  // the low byte of a 16-bit sum whose high byte never changed here
+  function widen(h) {
+    for (const [at, be] of [[h.at, false], [h.at - 1, true]]) {
+      if (at < 0 || at + 2 > len || (at < tp.p && at + 2 > tp.p)) continue;
+      const r = { ...h, fn: "add2", w: 2, at, be };
+      const std = !h.k || h.k === 255;
+      if (!std) continue;
+      r.k = h.k ? 65535 : 0;
+      if (h.scope ? frames.every((x, k) => evalSum(r, dataPart(r.scope, x.c, img)) === getN(H[k], at, 2, be)) : frames.every((x, k) => evalSum(r, covered(tp, r, x.b, x.n)) === getN(H[k], at, 2, be))) { Object.assign(h, r); return; }
+    }
   }
   for (const x of [...fields, ...sums, ...dsums]) for (let i = x.at; i < x.at + x.w; i++) base[i] = 0;
   for (const e of echo) for (let i = e.at; i < e.at + e.n; i++) base[i] = 0;
@@ -313,7 +327,7 @@ export function findSum(frames, tp, H, s, run, distinct) {
   const froms = [];
   for (let i = 0; i <= Math.min(tp.p, 24); i++) froms.push(i);
   if (tp.p > 24) froms.push(tp.p);
-  const tos = tp.S ? ["at", "dend", "dmax", "end"] : ["at", "end"];
+  const tos = !tp.S ? ["at", "end"] : tp.R || frames.some((x) => x.n < tp.S) ? ["at", "dend", "dmax", "end"] : ["at", "dend"];
   // two messages of one length that differ in the number, for a quick no
   const v = (k, at, w, be) => getN(H[k], at, w, be);
   const order = [...FNS].sort((a, b) => Math.abs(a.w - run) - Math.abs(b.w - run));

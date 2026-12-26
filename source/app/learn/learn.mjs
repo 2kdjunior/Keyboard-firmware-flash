@@ -187,6 +187,10 @@ async function fromPlaces(T, main, enterStep, loc0, file, blind) {
   };
   const ctx = { img, file, lo, X, sh, template, main, notes: [], base: null };
   ctx.base = addressBase(ctx);
+  {                                                       // it must be where the program itself says it is
+    const p = findProgram(img, { deep: false });
+    if (ctx.base != null && p?.reset && !(p.reset >= ctx.base && p.reset < ctx.base + img.length)) ctx.base = null;
+  }
   template.image.base = ctx.base;
   const info = studyImage(img, { base: ctx.base });
   ctx.info = info;
@@ -206,7 +210,6 @@ async function fromPlaces(T, main, enterStep, loc0, file, blind) {
   // the proof: the stock image through the same code gives the recording again
   const raw = X.flatMap((x) => x.seen);
   const ops = makePlan(template, img), link = recordingLink(raw);
-  if (globalThis.DBG) globalThis.DBG(template);
   try { await play(ops, link, template); } catch (e) {
     if (e instanceof ProofError) throw new LearnError(`Soul HE could not make the recording again from what it learned: ${e.message}.`, "proof");
     if (e instanceof PlayError) throw new LearnError(`Soul HE could not make the recording again from what it learned. ${e.message}`, "proof");
@@ -340,20 +343,22 @@ function wholeNumbers(ctx) {
   for (const b of heads) for (let o = 0; o < b.length; o++) for (const w of [4, 3, 2]) for (const be of [false, true]) {
     if (o + w > b.length) continue;
     const v = getN(b, o, w, be);
-    if (v < size && v > size - Math.max(S, 256) && v > 0x400) { add(`upto:${v}`); known.add(v); if (w > 2 || !t.image.used) filler(ctx, v, w > 2); }
+    if (v < size && v > size - Math.max(S, 256) && v > 0x400) { if ([...scopes.keys()].filter((k) => k.startsWith("upto")).length < 6) add(`upto:${v}`); known.add(v); if (w > 2 || !t.image.used) filler(ctx, v, w > 2); }
   }
+  const common = (scope) => scope === "image" || /^(upto|from)/.test(scope);
   // worked out only when a message has a number in it that needs explaining
   const maps = {};
   const look = (w, v) => {
     if (!maps[w]) {
       const m = maps[w] = new Map();
-      for (const scope of scopes.keys()) for (const [r, x] of allSums(wholePart(scope, img), w)) (m.get(x) || m.set(x, []).get(x)).push({ ...r, scope });
+      for (const scope of scopes.keys()) if (w > 2 || common(scope)) for (const [r, x] of allSums(wholePart(scope, img), w, w > 2 ? null : (r) => (w === 2 ? usual : usual1)({ ...r, scope }))) (m.get(x) || m.set(x, []).get(x)).push({ ...r, scope });
     }
     return maps[w].get(v);
   };
   // two bytes match one of the thousand rules by chance every so often: only the usual ones count
-  const usual = (r) => (r.scope === "image" || /^(upto|from)/.test(r.scope)) && ((r.fn === "add2" && !r.k) || ["crc:16:1021:n", "crc:16:1021:r", "crc:16:8005:r", "crc:16:8005:n"].includes(r.fn));
-  const usual1 = (r) => (r.scope === "image" || /^(upto|from)/.test(r.scope)) && (["add1", "xor1"].includes(r.fn) || (["crc:8:7:n", "crc:8:31:r"].includes(r.fn) && !r.init && !r.x));
+  const usual = (r) => common(r.scope) && ((r.fn === "add2" && !r.k) || ["crc:16:1021:n", "crc:16:1021:r", "crc:16:8005:r", "crc:16:8005:n"].includes(r.fn));
+  const isOpening = (x, o) => x.b[o] && steps.some((s) => s.k === "o" && s.tp.S && chKey(s.ch) === x.key && o < s.tp.p) && steps.every((s) => s.k !== "o" || chKey(s.ch) !== x.key || unhx(s.tp.base)[o] === x.b[o]) && outs.every((q) => q.x.key !== x.key || q.x.b[o] === x.b[o]);
+  const usual1 = (r) => common(r.scope) && (["add1", "xor1"].includes(r.fn) || (["crc:8:7:n", "crc:8:31:r"].includes(r.fn) && !r.init && !r.x));
   // where the messages say what they are: the data has one value there, the others have others
   const isCommand = (x, o) => o < (x.ch.k === "ctlout" ? 8 : 4) && steps.some((s) => s.k === "o" && s.tp.S && chKey(s.ch) === x.key && o < s.tp.p && unhx(s.tp.base)[o] && ![...s.tp.fields, ...s.tp.sums].some((f) => o >= f.at && o < f.at + f.w)) && new Set(outs.filter((q) => q.x.key === x.key && q.x.b.length > o).map((q) => q.x.b[o])).size > 2;
   const look2 = (w, v) => { const h = look(w, v); return w > 2 || !h ? h : h.some(usual) ? h.filter(usual) : null; };
@@ -370,6 +375,8 @@ function wholeNumbers(ctx) {
     const mark = (o, n) => { for (let i = o; i < o + n; i++) done[i] = 1; };
     for (let i = 0; i < Math.min(h0, b.length); i++) done[i] = b[i] < 0x10 ? 1 : 0;
     // the frame's own check number
+    // how every message starts, and what this one is
+    for (let i = h0; i < Math.min(b.length, h0 + 4); i++) if (isCommand(sec.x, i) || isOpening(sec.x, i)) done[i] = 1;
     const sum = ownSum(sec.x);
     if (sum) mark(sum.at, sum.w);
     const guess = new Uint8Array(b.length);           // bytes that look like a number we know
@@ -380,9 +387,9 @@ function wholeNumbers(ctx) {
       const is = isKnown(b, o, w, be) && v > 0xff;
       if (known2) { if (is) { mark(o, w); if (w === 2) guess.fill(1, o, o + w); } continue; }
       if (is && w > 2) continue;
-      const plain = plainBytes(part), hit = (!plain || v > 0xffff || (w === 2 && v > 0x1000)) && look2(w, v);
+      const plain = plainBytes(part), hit = (!plain || v > 0xff) && look2(w, v);
       if (!hit) continue;
-      whole.push({ at: o, w, alts: [...dedupe(hit.map((r) => ({ ...r, w, be, at: o }))), ...(plain || is ? [{ lit: hx(part) }] : [])] }); mark(o, w);
+      whole.push({ at: o, w, alts: [...dedupe(hit.map((r) => ({ ...r, w, be, at: o }))), ...(is ? [{ lit: hx(part) }] : [])] }); mark(o, w);
     } };
     wide([4]);
     // bytes the keyboard said earlier: a question it wants to hear back
@@ -410,6 +417,8 @@ function wholeNumbers(ctx) {
       let n = 4; while (o + n < b.length && !done[o + n] && f + n < img.length && b[o + n] === img[f + n] && b[o + n]) n++;
       whole.push({ at: o, w: n, alts: [{ copy: f }, { lit: hx(b.subarray(o, o + n)) }], say: "A mark that the update sends from the maker's file is different in this file." }); mark(o, n);
     }
+    // what the message is, and its running number
+    for (const s of steps) if (s.k === "o" && chKey(s.ch) === sec.x.key) for (const f of s.tp.fields) if (f.at < s.tp.p && f.at + f.w <= b.length && f.alts.some((a) => a.v === "g" && getN(b, f.at, f.w, f.be) === mod(a.a + a.m * sec.x.g, f.w))) mark(f.at, f.w);
     // what is left
     const left = [];
     for (let i = h0; i < b.length;) {
@@ -505,9 +514,12 @@ function wholeNumbers(ctx) {
         for (const j of [...Array(33).keys()].map((q) => i + (q & 1 ? -((q + 1) >> 1) : q >> 1))) {
           if (j < 0 || sent[j] !== a[i]) continue;
           let n = 1; while (i + n < a.length && sent[j + n] === a[i + n] && !done[i + n]) n++;
-          if (n >= 3) { echo.push({ at: i, n, j }); done.fill(1, i, i + n); i += n - 1; break; }
+          let m = n; while (m && !a[i + m - 1]) m--;                     // zeros behind it may be anything
+          if (m >= 3) { echo.push({ at: i, n: m, j }); done.fill(1, i, i + n); if (n > m) sec.s.ans.free = ranges(new Set([...expand(sec.s.ans.free), ...Array.from({ length: Math.min(n - m, 16) }, (_, q) => i + m + q)])); i += n - 1; break; }
         }
       }
+      // shorter ones at the same distance
+      if (echo.length) for (let i = 0; i < a.length; i++) { const j = i + echo[0].j - echo[0].at; if (!done[i] && a[i] && j >= 0 && sent[j] === a[i]) { echo.push({ at: i, n: 1, j }); done[i] = 1; } }
     }
     // the message before it is not the same for every file or keyboard: a check number over it is worked out
     const moving = src && (src.s.tp.whole || src.s.tp.echo?.length || src.s.tp.sums?.length);
