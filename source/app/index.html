@@ -34,6 +34,8 @@
   <div class="ribbon kbswap hidden" id="kbswap" role="status"><span id="kbswaptext"></span><button class="small ghost" id="kbswapok">OK</button></div>
   <div class="ribbon kbswap hidden" id="tmgone" role="status"><span id="tmgonetext"></span><button class="small ghost" id="tmgoneok">OK</button></div>
   <div class="ribbon kbswap hidden" id="updbar" role="status"><span id="updtext"></span><button class="small primary" id="updgo">Update now</button><button class="small ghost" id="updlater">Later</button></div>
+  <div class="ribbon kbswap hidden" id="backbar" role="status"><span id="backtext"></span><button class="small primary" id="backgo">Put them back</button><button class="small ghost" id="backno">Keep the defaults</button></div>
+  <div class="ribbon kbswap hidden" id="newbar" role="status"><span id="newtext"></span><button class="small" id="newgo">Open the download page</button><button class="small ghost" id="newlater">Not now</button></div>
   <p id="status" role="status" aria-live="polite"></p>
 
   <div id="pages">
@@ -109,7 +111,7 @@
         <button id="connect" class="primary big">Connect the keyboard</button>
         <span class="listening hidden" id="listening"><i></i>Waiting for your keyboard</span>
       </div>
-      <div class="heroalt"><button id="pretend" class="link">Look around with a pretend keyboard</button></div>
+      <div class="heroalt"><button class="link" type="button" data-kbcheck="">Which keyboards work?</button> <button id="pretend" class="link">Look around with a pretend keyboard</button></div>
     </div>
     <div class="steps" id="startsteps" aria-label="Getting started">
       <div class="step now" id="step1"><b><i>1</i>Plug it in</b></div>
@@ -155,7 +157,7 @@
     <div id="instantbox"></div>
     <details id="moreways"><summary>Other keyboards and other ways in</summary>
     <div class="homemore">
-      <details id="whichkb"><summary>Which keyboards work?</summary><div id="supported"></div></details>
+      <div class="row" id="whichkb"><button type="button" data-kbcheck="">Which keyboards work?</button><button type="button" class="ghost" data-report>Save a report</button></div>
       <details id="otherways"><summary>Other ways in</summary>
         <div class="row" id="otherrow">
           <button id="scan">Check again</button>
@@ -450,9 +452,13 @@
       <div class="auto f8-box" id="usbbox"></div><!-- 2.10: Keyboard speed and the USB link (usblink.mjs) -->
     </div>
     <div class="lgroup hidden" id="procgroup"><h2>Processors</h2><div id="procbox"></div></div><!-- Soul Instant 68 (instantui.mjs) -->
+    <div class="lgroup"><h2>Soul HE</h2>
+      <div class="lrow hidden" id="newverrow"><div><b>Tell me about new versions</b><small id="newvernote"></small></div><div class="pollctl"><button id="newvergo" class="hidden">Open the download page</button><input type="checkbox" class="sw" id="newveron" aria-label="Tell me about new versions"></div></div>
+      <div class="lrow"><div><b>Something not working?</b><small>Saves one text file to send with your question. Your name, folders and serial numbers stay out of it.</small></div><button id="report">Save a report</button></div>
+    </div>
     <div class="lgroup">
       <div class="danger-zone">
-        <div class="lrow"><div><b>Factory reset</b><small>Every profile, key setting and the keymap back to default.</small></div><button id="freset" class="danger" disabled>Factory reset</button></div>
+        <div class="lrow"><div><b>Factory reset</b><small>Every profile, key setting and the keymap back to default. A copy is kept first.</small></div><button id="freset" class="danger" disabled>Factory reset</button></div>
       </div>
     </div>
     <details class="tech"><summary>About this keyboard</summary><div class="facts" id="facts"></div><div id="techfacts"></div></details>
@@ -480,25 +486,16 @@ import { SOUL_CHIPS, soulChipOf } from "./soulchip.mjs";
 import { createPolling } from "./polling.mjs";
 import { createCaseFreeUI } from "./casefreeui.mjs";
 import { stockMarks } from "./casefree.mjs";
-import "./keychronui.mjs";
-import "./wootingui.mjs";
-import "./nuphyui.mjs";
-import "./w669ui.mjs";
-import "./sonixui.mjs";
-import "./stockcfgui.mjs";   // Settings for your keyboard (no flashing): stock firmware settings, app/stockcfg/
-import { nationsSoulActions } from "./nationsui.mjs";   // Luminkey Magger60 HE (Nations N32H48x)
-import { createSparkLinkUI } from "./sparklinkui.mjs";   // SparkLink XS117: Soul HPM through SparkLink's loader (beta)
-import { createOpenCaseUI } from "./opencaseui.mjs";   // open the case once (beta): WCH CH32V, HPMicro HPM5300, Nuvoton M480
-import "./probeui.mjs";
-import "./fwextractui.mjs";   // Find the firmware in the maker's updater (reads files only)
-import "./getstockui.mjs";   // updater watcher + USB recording (two more ways to a stock file)
-import "./pcscanui.mjs";   // Search this PC for my keyboard's firmware (the program only; reads files only)
+import { loadBoxes } from "./lazyboxes.mjs";   // every maker's own box, loaded when it is needed
+import { createAutoBackup } from "./autobackup.mjs";   // copies of the settings, kept by itself
+import { createProgram, noSerial } from "./program.mjs";   // new versions, report, waking up
+import { wireKeyboardCheck } from "./kbcheck.mjs";   // "Which keyboards work?"
 // Soul 2.08 features, each in its own module
 import { createTravelGraph } from "./travel.mjs";
 import { createCalib } from "./calib.mjs";
 import { createPresets } from "./presets.mjs";
 import { createGuard } from "./guard.mjs";
-import { createShare } from "./share.mjs";
+import { createShare, collectKeyboard, toJson } from "./share.mjs";
 import { createWatcher } from "./watcher.mjs";
 import { createWinLock } from "./winlock.mjs";
 import { placeKeys } from "./ui/layout.mjs";       // where each key sits on the picture
@@ -1342,7 +1339,9 @@ $("updater").addEventListener("click", async () => {
 });
 $("freset").addEventListener("click", async () => {
   if (!confirm("Reset every profile, key setting and the keymap to default?")) return;
-  await kb.cmd(3); await loadProfile(); status("Factory reset done.", "ok");
+  if (!(await kept.before("reset")) && !confirm("Your settings could not be saved first, so there is no way back to them.\n\nReset anyway?")) return;
+  try { await kb.cmd(3); await loadProfile(); await ctx208.afterRestore(); } catch (e) { return status("The reset stopped: " + e.message, "bad"); }
+  status("Factory reset done. Your old settings are kept: Settings, Back up and share.", "ok");
 });
 
 // Your keyboard: find it, say what it can take, install firmware
@@ -1371,45 +1370,6 @@ async function findKeyboards() {
   return [...seen.values()];
 }
 
-function supportedList() {
-  const groups = { ready: [], family: [], casefree: [], recovery: [], later: [], research: [], no: [] };
-  for (const k of KEYBOARDS) groups[k.status].push(k.name.replace("MADLIONS ", ""));
-  const uniq = (a) => [...new Set(a)];
-  // MadLions "Fire" boards on a WCH RISC-V chip (Soul CH32V, research)
-  const riscv = uniq(KEYBOARDS.filter((k) => !k.brand && /RISC-V/.test(k.chip)).map((k) => k.name.replace("MADLIONS ", "")));
-  $("supported").innerHTML = [
-    ["Supported now", groups.ready],
-    ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
-    ["No case opening (Soul AT32 through the maker's own updater, the key finder learns the wiring)", [...uniq(groups.casefree), "the 25 RongYuan models on RongYuan's own USB ID whose stock firmware RongYuan's server has: MonsGeek FUN60 (all), Attack Shark X65HE / X68 MAX, VKMS MAG75 Max, Akko MOD007S V3 HE / TAC75 HE, TITAN68HE / TITAN60 and more (the card checks the model)", "any other RongYuan Artery model when the maker sent you its update file (ry_upgrade)"]],
-    ["No case opening, beta (a Soul build made for the board, not yet run on a real one)", ["Wooting 80HE and 60HE+ (through Wooting's own bootloader)", "NuPhy Air75 HE (through NuPhy's own update mode)", "Keychron Q0-Q6, Q12 and K2-K10 HE, Lemokey L1 and P1-P3 HE (through the chip's own update mode)",
-      "AULA MINI 60 HE PRO with stock firmware V1.53 (Soul features added to AULA's own firmware, through the Sonix box; the stock file is kept first)",
-      "Everglide AE64 Pro and SU75 Pro (V1 board) (Soul HPM through SparkLink's own loader, in the SparkLink box)"]],
-    ["Through the chip's recovery mode (Soul AT32: open the case once, the key finder learns the wiring)", [...uniq(groups.recovery.filter((n) => !/recovery mode|update mode/.test(n))), "every other RongYuan Hall effect board on an Artery chip: most Attack Shark HE, MonsGeek M1-M3 V5 HE, Akko, Ajazz, Epomaker, Gamakay and more", "RongYuan boards under their brand's own USB ID: Attack Shark X68 HE V2 / X83 HE (39AB), Cherry Xtrfy MX 8.2 Pro TMR / K5 Pro TMR, MSI STRIKE 700 HE, VGN Neon75, Hator Skyfall MAG", "AULA WIN 60 / 68 HE (standard) and Redragon K673 / K686 / K617 HE / K552-M (Witmod W669 board, an Artery AT32F405)"]],
-    ["Open the case once, beta (the open-the-case box: the whole chip is saved first, a locked chip is refused; not yet run on a real keyboard)", [
-      "MelGeek MADE68 Pro / Air, Real67, WLMOUSE Ying75 and Chilkey Slice75 HE (an HPMicro chip: Soul HPM through the chip's recovery mode)",
-      "IROK ND75 HE / MU68 / NA87, E-YOOSO HZ-94 and the wired 8K AJAZZ AK820 MAX HE (a Nuvoton M484 on Witmod's board: Soul M480 through a debug probe)"]],
-    ["New chip ports, research only (built and checked on the PC, not offered yet, never run on a keyboard)", [
-      "MadLions boards on a WCH RISC-V chip: " + riscv.join(", ") + " (Soul CH32V: open the case once, after the maker's whole-chip file is loaded)",
-      "ATK68 V2, MCHOSE Jet 75 / Ace 68 / Ace 60 Pro / Mix 87 (first versions), NuPhy Halo65 / Field75 HE, FuryCube M30HE and AULA WIN 60 / 68 HE PRO / MAX (a WCH RISC-V chip: Soul CH32V, once the chip is confirmed)",
-      "WLMOUSE Ying75 and Chilkey Slice75 HE with the case shut (SparkLink's loader with an older file head: not checked yet)"]],
-    ["Possible later, once Soul is ported to their chip", ["ATK RS7 RGB (6 rows)", "NuPhy Air60 HE (same chip as the Air75 HE, wiring not known yet)", "DrunkDeer A75 Ultra / A75 Master (an NXP LPC55 chip)",
-      "RongYuan boards on a WCH CH584M (marked RY6602) or ry6609 chip: newer Attack Shark K86 HE, X85, M86, R86 / R96 Ultra, X87 Ultra, ... (RongYuan's updater takes any program, so no case opening once a port exists)"]],
-    ["Needs a closer look first", ["AULA HERO HE, FURYCUBE M68HE v2 / M35HE, IPI, Royal Kludge RK68 HE / RK-C60 / R75 Pro, Dareu COOL 68, Redragon K709PLB and Akko TAC75 HE (BY) (Bytech board, a Geehy APM32F405-class chip: very likely no case opening, needs one recording of the maker's updater)", "newer DrunkDeer boards",
-      "the other Sonix boards: AULA MINI 60 HE / MAX, AULA F75 HE, AJAZZ AK820 / AK980 MAX HE, Epomaker HE80, Fantech ATOM HE68, Langtu BOOM68, Red Square Alumix Yotei (update and way back to stock with the case shut; Soul features need one stock file of each)",
-      "SparkLink boards: AULA AG75 and HERO 68 HE PRO / ULTRA, GravaStar Mercury V75, AJAZZ AK680 MAX, Royal Kludge HE (C68 / C87 / C98 HE, M75 HE), Everglide SU75 / AE68 Max, Weikav EG75 HE, IROK, EWEADN (chip not known yet)",
-      "MCHOSE Mix 87 III, Ace 68 III / Air III / Air 2 / Turbo 8K, Ace 75 8K, Ace 60 and Luminkey Magger60 HE (most likely a Nations N32 chip: Soul needs a port first)",
-      "IROK MG75 V2 and Dareu EK60 HE (an ARM chip, model not known)",
-      "SteelSeries Apex Pro TKL (2023 / Gen 3) and Apex Pro (maybe through SteelSeries GG's own updater)", "Corsair K70 MAX (most likely an NXP LPC55 chip), K70 PRO TKL and VANGUARD PRO 96", "Pulsar PCMK 2 HE (its updater is a UF2 drive)", "Wooting 60HE (ARM), Two HE (ARM), UwU", "MadLions MAD60 Light / MAD68 Light (older revisions), MAD Smart, Titan68 Turbo and MAD68 V2 Dual"]],
-    ["Not possible", ["ATK EDGE, RS6, RS7 V2 / Turbo, 68 RX, Hex80 and the first ATK68 / ATK75", "Wooting 60HE v2 and 80HE+ (signed updates) and the older AVR Wootings",
-      "DrunkDeer A75 / A75 Pro / G60 / G65 / G75 (encrypted updates)", "Razer Huntsman V3 Pro (not possible yet)", "SteelSeries Apex Pro Mini (only by erasing the stock firmware for good)",
-      "Glorious GMMK 3 HE (YiChip chip)", "Logitech PRO X TKL RAPID and ASUS ROG Azoth 96 HE / Falcata (Nordic radio chip, locked updates)",
-      "MCHOSE Ace 68 GT / Turbo 16K (a newer WCH RISC-V chip)", "Meletrix Zoom65 V3 HE and BOOG75, IPI Flash75 Pro and Everglide SU75 Ultra (several chips)",
-      "RongYuan boards on YiChip chips (older Attack Shark K86 HE, X85 Pro, Yunzii RT68, ...: no public USB documents for the chip)",
-      "ASUS ROG Falchion Ace HFX, Endgame Gear, HyperX (chip not known, treated as locked)"]],
-  ].filter(([, l]) => l.length).map(([t, l]) => `<p class="note" style="margin:0 0 6px"><b style="color:var(--text)">${t}:</b> ${uniq(l).join(", ")}</p>`).join("") +
-    `<p class="note" style="margin:0">Plug any of these in and press Check again: the card says what each one needs.</p>`;
-}
-
 function setSteps(list) {
   const found = !!kb || list.length > 0, soulOn = !!kb || list.some((k) => k.kind === "soul");
   const st = (id, done, now) => { $(id).classList.toggle("done", done); $(id).classList.toggle("now", now); };
@@ -1424,6 +1384,7 @@ async function scan() {
   const find = $("at32find");
   if (find) { find.textContent = "Find a keyboard in recovery (update) mode…"; $("otherrow").appendChild(find); $("at32rec").innerHTML = ""; }
   const list = await findKeyboards();
+  if (inRecovery || !list.some((k) => k.kind === "soul") || list.some((k) => k.kind !== "soul")) boxes();
   await cfui.prepare(list).catch(() => {});
   setSteps(list);
   // Nothing found and nothing connected: the first-run picture with one button
@@ -1465,7 +1426,7 @@ async function scan() {
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
       if (soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = soulUpd.state !== "older"; }
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
-      if (vendor === 0x20) actions.push(...nationsSoulActions(link, { scan }));
+      if (vendor === 0x20) actions.push(...(await import("./nationsui.mjs")).nationsSoulActions(link, { scan }));
       else if (vendor) actions.push(...cfui.soulActions(link, vendor));
       else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link, k.devices?.[0]?.productName)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {
@@ -1610,6 +1571,7 @@ async function install(k, bytes, update = false) {
   if (!update && !confirm(`Install firmware ${file.version} on the ${target.name}?\n\n` +
     `Keep the keyboard plugged in until it says it is done (under a minute). ` +
     `If anything goes wrong, the keyboard stays in update mode and you can install again, or put the stock firmware back.`)) return;
+  if (k.kind === "soul" && !update) await kept.before("stock");
   busy = true;
   flashShow(true, `Installing ${file.version}`, 0, "Switching the keyboard to update mode");
   const isUpdater = (d) => d.vendorId === target.vid && d.productId === target.boot && hasPage(d, UPDATER_USAGE.usagePage);
@@ -2415,8 +2377,15 @@ const cfui = createCaseFreeUI({
 
 // SparkLink XS117 boards (app/sparklinkui.mjs): Soul's read-memory and update
 // mode for the way back
-const slui = createSparkLinkUI({ kb: () => (pretend ? null : kb), vendor: () => at32ui.info?.vendor || 0, status, desktop });
-createOpenCaseUI({ connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")), status, desktop });
+const boxes = () => loadBoxes({
+  sparklink: () => ({ kb: () => (pretend ? null : kb), vendor: () => at32ui.info?.vendor || 0, status, desktop }),
+  opencase: () => ({ connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")), status, desktop }),
+});
+if (new URLSearchParams(location.search).has("boxes")) await boxes();   // page tests
+$("moreways").addEventListener("toggle", boxes);
+$("addother").addEventListener("click", boxes);
+navigator.usb?.addEventListener("connect", boxes);
+pageWatchers.push((name) => { if (name === "home") boxes(); });
 
 // Soul 2.08 features (travel.mjs, calib.mjs, presets.mjs, guard.mjs,
 // share.mjs, watcher.mjs): what they may read and call on this page
@@ -2439,7 +2408,14 @@ const ctx208 = {
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 // 2.25: the Windows key lock, which Switch by game can set per game
 const winLock = createWinLock(ctx208);
-const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), createShare(ctx208), winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
+// Copies of every setting, kept by itself, and the box that puts them back
+const kept = createAutoBackup(ctx208, { busy: () => busy || liveOn || keyTestOn || document.body.classList.contains("flashing"), onChange: () => share?.paintKept(),
+  wait: { quiet: +new URLSearchParams(location.search).get("keptquiet") || undefined } });   // tests don't wait 12 s
+let share = null;
+share = createShare(ctx208, { kept, boards: async () => ({ ...(await import("./ui/boards.mjs")).UI_BOARDS, own: BASE_BOARD }) });
+$("backgo").addEventListener("click", () => { $("backbar").classList.add("hidden"); share.putBack($("backgo").dataset.name); });
+$("backno").addEventListener("click", () => { $("backbar").classList.add("hidden"); status("The defaults stay. Your old settings are kept in Settings, Back up and share.", "ok"); });
+const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), share, winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
 // Two jobs on one key: tap-hold and toggle on the Keymap page (keyjobs.mjs)
 import { createKeyJobs } from "./keyjobs.mjs";
@@ -2478,6 +2454,7 @@ import { createGhostCheck } from "./ghostcheck.mjs"; f208.push(createGhostCheck(
 // Soul 2.10 tools: what fired and why, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
 f208.push(...createTools210(ctx208));
+f208.push({ connect: () => { kept.connect(); }, refresh() {} });
 // 2.10: 8000 Hz on the MAD68 HE Limited (usbspeed.mjs, command 0xB7)
 import { createUsbSpeed } from "./usbspeed.mjs";
 f208.push(createUsbSpeed(ctx208, { sleepMs, hidDevices, device: () => kbDevice, reconnect: () => connectSoul(), setBusy: (on) => { busy = on; } }));
@@ -2584,6 +2561,8 @@ async function runSoulUpdate() {
   if (souls > 1) return status("Two Soul keyboards are plugged in. Unplug the other one first, so it is clear which one gets the update.", "bad");
   $("updbar").classList.add("hidden");
   goPage("home");
+  await kept.before("update");
+  busy = true;
   try { await u.go(); } catch (e) { status(e.message, "bad"); }
   busy = false; flashShow(false);
   await scan();
@@ -2611,7 +2590,9 @@ function attach(d) {
   if (kb && kbDevice === d) return Promise.resolve();
   if (attaching && attaching.device === d) return attaching.p;
   const p = (async () => {
-    try { await start(await webHidTransport(d), false, d); } finally { if (attaching?.device === d) attaching = null; }
+    try { await start(await webHidTransport(d), false, d); }
+    catch (e) { if (kbDevice === d) { kb = null; kbDevice = null; } throw e; }   // half connected is not connected: the next try starts over
+    finally { if (attaching?.device === d) attaching = null; }
   })();
   attaching = { device: d, p };
   return p;
@@ -2619,7 +2600,20 @@ function attach(d) {
 // A Soul keyboard plugged in while none is connected: show it
 function autoAttach(d) {
   if (kb || busy || attaching || !d || !isSoulDev(d)) return;
-  attach(d).then(scan).catch((e) => status(e.message, "bad"));
+  // right after a plug-in or waking up the keyboard may not answer yet
+  attach(d).catch(async (e) => { await sleepMs(1500); if (kb || busy || attaching || !(await hidDevices()).includes(d)) throw e; return attach(d); })
+    .then(scan).catch((e) => status(e.message, "bad"));
+}
+// The PC woke up: the keyboard may be gone, back as another device, or there
+// and deaf, all without a word. Ask it something; no answer, connect again.
+async function woke() {
+  if (busy || pretend || attaching) return;
+  const was = kb, answers = was && await Promise.race([was.firmwareVersion().then(() => true, () => false), sleepMs(1500).then(() => false)]);
+  if (was && (answers || kb !== was)) { for (const f of f208) f.woke?.(); return; }
+  if (was) { try { await kbDevice?.close(); } catch { /* gone */ } kb = null; kbDevice = null; at32Kb = null; }
+  const d = (await hidDevices()).find(isSoulDev);
+  if (d) autoAttach(d); else if (was) unplugged();
+  scan();
 }
 // The connected keyboard went away. A restart (install, key finder) comes
 // back by itself within a moment; otherwise the page says so and waits.
@@ -2630,8 +2624,12 @@ function unplugged() {
   kb = null; kbDevice = null; at32Kb = null;
   soulUpd = null; showUpdate();
   clearTimeout(unplugTimer);
-  unplugTimer = setTimeout(() => {
-    if (kb || busy) return;
+  unplugTimer = setTimeout(async () => {
+    if (kb || busy || attaching) return;
+    // another Soul keyboard is still plugged in: that one, not an empty page
+    const other = (await hidDevices()).find(isSoulDev);
+    if (kb || busy || attaching) return;
+    if (other) return autoAttach(other);
     $("settings").classList.add("hidden"); $("importbox").classList.add("hidden"); $("kbswap").classList.add("hidden");
     document.body.classList.remove("connected");
     $("devpill").className = "devpill"; $("devname").textContent = "No keyboard"; $("devname").title = ""; $("devfw").textContent = `${name} was unplugged`;
@@ -2798,10 +2796,32 @@ if ("hid" in navigator) navigator.hid.getDevices().then(async (ds) => {
   const souls = ds.filter(isSoulDev);
   if (souls.length) attach(await lastUsedFirst(souls)).then(scan).catch((e) => status(e.message, "bad"));
 });
-supportedList(); scan();
+scan();
 if (desktop) {
   $("connect").classList.add("hidden"); $("listening").classList.remove("hidden");
 } else $("heroline").textContent = "Use its cable, press Connect and pick it in the list. Works in Chrome and Edge.";
+wireKeyboardCheck();
+document.addEventListener("click", (e) => { if (e.target.closest("[data-report]")) $("report").click(); });
+let liveWas = false;
+createProgram({ $, desktop, status, woke,
+  // out of sight (tray, minimized): the live view stops asking the keyboard, and goes on when you look again
+  seen(on) { if (!on && liveOn) { liveWas = true; toggleLive(); } else if (on && liveWas) { liveWas = false; if (page === "live" && kb && !liveOn) toggleLive(); } },
+  async info() {
+    const list = await hidDevices(), usb = await navigator.usb?.getDevices().catch(() => []) || [];
+    const L = [`Page: ${page}`, `Connected: ${kb ? `${kbName}${pretend ? " (pretend)" : ""}` : "none"}`];
+    if (kb) {
+      const v = await kb.soulInfo().catch(() => null);
+      L.push(`Keyboard: ${noSerial(kbId)}, ${N} keys, layout ${layoutOf(BOARD)}, USB name "${kbDevice?.productName || ""}"`, `Soul: ${$("devfw").textContent}, format ${v?.version}, travel ${travelUm} um${v ? `, features ${["at32", "gameKeys", "v208", "echoGuard", "proof"].filter((f) => v[f]).join(" ")}` : ""}`,
+        `Options: 0x${(await kb.options().catch(() => 0)).toString(16)}`, `Profile ${profile + 1}: ${setupName()}`);
+      if (soulUpd) L.push(`Update: has ${soulUpd.from}, program has ${soulUpd.to} (${soulUpd.state})`);
+      try { L.push("", "Settings now:", toJson(await collectKeyboard(kb, { N, layers: BOARD.numLayers, gameKeys, v208, echoGuard: echoGuardOn, proof: proofOn, numProfiles: ctx208.numProfiles }), kept.meta()).replace(/\n\s*/g, " ")); } catch (e) { L.push("Settings could not be read: " + e.message); }
+    }
+    const known = keyboards.read(), seenUsb = seenIds();
+    L.push("", "Keyboards this program has met:", ...Object.entries(known.boards).map(([id, b]) => `  ${noSerial(id)}  ${b.name}, last ${b.seen}`), "USB IDs seen:", ...Object.entries(seenUsb).map(([id, x]) => `  ${id}  ${x.name} (${x.kind}, last ${x.last})`));
+    if ($("status").textContent) L.push("", `Last message: ${$("status").textContent}`);
+    return { devices: list.map((d) => ({ vendorId: d.vendorId, productId: d.productId, productName: d.productName, collections: d.collections.map((c) => ({ usagePage: c.usagePage, usage: c.usage })) })),
+      usb: usb.map((d) => ({ vendorId: d.vendorId, productId: d.productId, productName: d.productName })), notes: L.join("\n") };
+  } });
 // The wizard for any other keyboard, when this program has it (app/addkb)
 shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true } : null),
   findAgain: () => at32ui.forget(kb || at32Kb), done: () => goPage("keys") });

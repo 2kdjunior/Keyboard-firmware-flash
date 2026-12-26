@@ -42,6 +42,8 @@ function maybeKeyboard(d) {
   return !NOT_KB.test(d.productName || "") && (kb || (!mouse && c.some((x) => x.usagePage >= 0xff00)));
 }
 
+const openCheck = async () => (await import("../kbcheck.mjs")).openKeyboardCheck();
+
 export function mountAddKb(el, env = {}) {
   const hid = env.hid === undefined ? navigator.hid : env.hid, usb = env.usb === undefined ? navigator.usb : env.usb;
   const desktop = env.desktop === undefined ? window.soulDesktop || null : env.desktop;
@@ -231,7 +233,7 @@ export function mountAddKb(el, env = {}) {
     pick: () => ({
       html: `<div><h2>${S.list.length > 1 ? "Which one is your keyboard?" : "Is this your keyboard?"}</h2><p>${S.list.some((f) => f.listed) ? "More than one is plugged in." : "Soul HE has not seen it before. That is fine, pick it to go on."}</p></div>
         <div class="akb-list">${S.list.map((f, i) => `<button type="button" data-pick="${i}"><span>${esc(describe(f).name)}</span><small>USB ${f.key.replace("-", ":")}</small></button>`).join("")}</div>`,
-      more: desktop ? [] : [["It's not in the list", askBrowser]],
+      more: [desktop ? null : ["It's not in the list", askBrowser], ["Which keyboards work?", openCheck]],
       ready() { el.querySelectorAll("[data-pick]").forEach((b) => { b.onclick = () => run(() => choose(S.list[+b.dataset.pick])); }); },
     }),
     found: () => {
@@ -250,7 +252,7 @@ export function mountAddKb(el, env = {}) {
       return {
         html: `<div class="akb-pair"><div><h2>${esc(S.info.name)}</h2><p><b>${esc(w.title)}.</b> ${esc(w.line)}</p></div>${board(shapeOf(S.info.name))}</div>
           ${set ? `<div class="akb-way"><h3>${esc(set.title)}</h3><p>${esc(set.line)}</p></div>` : `<p>Its maker's app keeps working as before. Soul HE changed nothing.</p>`}`,
-        main: set ? ["Change its settings", () => begin(set)] : null,
+        main: set ? ["Change its settings", () => begin(set)] : null, more: [["Which keyboards work?", openCheck]],
       };
     },
 

@@ -23,6 +23,17 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   allowDevice: (vid, pid) => ipcRenderer.invoke("allow-device", vid, pid),
   // One text file for support: { devices, usb, notes } from the page
   saveReport: (info) => ipcRenderer.invoke("save-report", info),
+  // Copies of the keyboard's settings, in Documents\Soul HE\backups (3.0)
+  keepBackup: (name, text) => ipcRenderer.invoke("backup-keep", name, text),
+  keptBackups: () => ipcRenderer.invoke("backup-list"),
+  readBackup: (name) => ipcRenderer.invoke("backup-read", name),
+  openFolder: (sub) => ipcRenderer.invoke("open-folder", String(sub)),
+  // A newer Soul HE (3.0): null asks, true/false sets; { on, version, latest: { version, url } or null }
+  newVersion: (on = null) => ipcRenderer.invoke("new-version", on === true || on === false ? on : null),
+  openNewVersion: () => ipcRenderer.invoke("open-new-version"),
+  // The PC woke up; the window can be seen or not (tray, minimized)
+  onWoke: (cb) => ipcRenderer.on("woke", () => cb()),
+  onSeen: (cb) => ipcRenderer.on("window-seen", (e, on) => cb(!!on)),
   // Updater watcher: start (with an extra folder or null), stop, pick a folder; news as "updwatch"
   watchUpdater: (on, extra = null) => ipcRenderer.invoke(on ? "updwatch-start" : "updwatch-stop", typeof extra === "string" ? extra : null),
   pickUpdaterFolder: () => ipcRenderer.invoke("updwatch-pick"),

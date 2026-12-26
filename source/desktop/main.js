@@ -1,17 +1,18 @@
 // Soul HE desktop program: the Soul 68 HE app in its own window, with USB
 // (WebHID) access to keyboards, the bundled firmware, and a stock backup.
 const T0 = Date.now();
-const { app, BrowserWindow, protocol, net, ipcMain: ipc, session, shell, dialog, Tray, Menu } = require("electron");
+const { app, BrowserWindow, protocol, net, ipcMain: ipc, session, shell, dialog, Tray, Menu, powerMonitor } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
-const { pathToFileURL } = require("node:url");
 const { openCatcher } = require("./catcher");
 const { registerWatcherIpc } = require("./watcher");
 const { registerUpdWatchIpc } = require("./updwatch");
 const { registerPcScanIpc } = require("./pcscan");
-const { createBackground } = require("./tray");
+const { createBackground, startsHidden } = require("./tray");
 const { registerRecordIpc } = require("./record");
 const { createLog, scrubber, reportText } = require("./logbook");
+const { createBackups } = require("./backups");
+const { createNewVersion } = require("./newver");
 
 // One copy at a time (2.25): a second copy would fight the first for the
 // keyboard. Opening it again shows the copy that runs (perhaps in the tray).
@@ -116,11 +117,14 @@ const isNamed = (d) => named.has(`${d.vendorId}:${d.productId}`);
 const mayHid = (d) => VENDORS.has(d.vendorId) || isProbeHid(d) || hasMakerPart(d) || isNamed(d);
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
 ]);
 
 // Besides USB (asked through the handlers below), the page may only copy text
 const PAGE_MAY = new Set(["hid", "usb", "clipboard-sanitized-write"]);
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
+  ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
 
 // The page loads only its own files: no scripts, frames or calls to the web
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
@@ -161,8 +165,10 @@ function createWindow() {
   });
   win.on("closed", () => app.quit());        // a maker's window left open does not keep the program running
   win.on("session-end", () => { bg.quitting = true; });   // Windows signing out or shutting down
-  win.on("show", () => bg.update());
-  win.on("hide", () => bg.update());
+  // The page stops drawing and reading live views while nobody can see it
+  const seen = () => { bg.update(); if (!win.isDestroyed()) win.webContents.send("window-seen", win.isVisible() && !win.isMinimized()); };
+  for (const ev of ["show", "hide", "minimize", "restore"]) win.on(ev, seen);
+  wc.on("did-finish-load", seen);
   // Links to the web open in the normal browser
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(ORIGIN)) e.preventDefault(); });
@@ -173,11 +179,12 @@ app.whenReady().then(() => {
     const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, "");
     const file = path.normalize(path.join(WEB, rel));
     if (!file.startsWith(WEB + path.sep)) return new Response("no", { status: 403 });
-    const res = await net.fetch(pathToFileURL(file).toString());
-    if (!file.endsWith(".html")) return res;
-    const headers = new Headers(res.headers);
-    headers.set("content-security-policy", CSP);
-    return new Response(res.body, { status: res.status, headers });
+    // read here instead of through net.fetch: over a hundred small files at each start
+    let body;
+    try { body = await fs.promises.readFile(file); } catch { return new Response("no", { status: 404 }); }
+    const headers = { "content-type": TYPES[path.extname(file)] || "application/octet-stream" };
+    if (file.endsWith(".html")) headers["content-security-policy"] = CSP;
+    return new Response(body, { headers });
   });
   Menu.setApplicationMenu(menu());
   const ses = session.defaultSession;
@@ -198,12 +205,17 @@ app.whenReady().then(() => {
     const pick = details.deviceList.find(isNamed) || details.deviceList.find(isProbeHid) || details.deviceList.find((d) => VENDORS.has(d.vendorId)) || details.deviceList.find(hasMakerPart);
     callback(pick ? pick.deviceId : "");
   });
+  ses.setSpellCheckerEnabled(false);   // no dictionary downloads
+  bg.moved();
   createWindow();
   bg.update();
+  // Awake again: the keyboard may have come back without saying so
+  powerMonitor.on("resume", () => { log.write("power", "awake again"); if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("woke"); });
 });
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", () => { bg.quitting = true; recording.quit(); });
-app.on("second-instance", () => bg.show());
+// Opened again: show the copy that runs. Not when Windows' sign-in entry did it.
+app.on("second-instance", (e, argv) => { if (!startsHidden(argv)) bg.show(); });
 
 // Game watcher (off until the page turns it on): the name of the program in
 // front, so the page can switch profile per game. The
@@ -273,10 +285,12 @@ async function reportFromMenu() {
   shell.showItemInFolder(saveReport(info));
 }
 const openDocs = (sub) => { const f = path.join(app.getPath("documents"), "Soul HE", sub); fs.mkdirSync(f, { recursive: true }); shell.openPath(f); };
+ipcMain.handle("open-folder", (e, sub) => { if (!["backups", "reports", "recordings"].includes(sub)) throw new Error("not a folder of this program"); openDocs(sub); });
 // The menu (press Alt). The usual copy and paste keys come with "Edit".
 const menu = () => Menu.buildFromTemplate([
   { label: "Soul HE", submenu: [
     { label: "Save a report…", click: reportFromMenu },
+    { label: "Open the backups folder", click: () => openDocs("backups") },
     { label: "Open the recordings folder", click: () => openDocs("recordings") },
     { type: "separator" },
     { label: "Reload the page", accelerator: "CmdOrCtrl+R", click: () => mainWin?.webContents.reload() },
@@ -323,6 +337,18 @@ ipcMain.handle("save-settings", (e, name, text) => {
   fs.writeFileSync(file, text);
   return file;
 });
+
+// The keyboard's settings, kept by itself (backups.js, app/autobackup.mjs)
+const backups = createBackups({ folder: () => path.join(app.getPath("documents"), "Soul HE", "backups") });
+ipcMain.handle("backup-keep", (e, name, text) => backups.keep(name, text));
+ipcMain.handle("backup-list", () => backups.list());
+ipcMain.handle("backup-read", (e, name) => backups.read(name));
+
+// "Soul HE 3.0.1 is out" (newver.js): null asks (once a day at most), true or
+// false turns it on or off. The page only gets a version and a link.
+const newVersion = createNewVersion({ dir: app.getPath("userData"), version: app.getVersion(), fetch: (u, o) => net.fetch(u, o) });
+ipcMain.handle("new-version", (e, on) => (typeof on === "boolean" ? newVersion.set(on) : newVersion.check()));
+ipcMain.handle("open-new-version", async () => { const l = (await newVersion.check()).latest; if (l) shell.openExternal(l.url); return !!l; });
 
 // Firmware files the auto-build used and made: the keyboard's stock file in
 // Documents\Soul HE\stock-backup, the Soul file built for it in ...\built
