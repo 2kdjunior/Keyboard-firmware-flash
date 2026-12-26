@@ -277,9 +277,9 @@ def speed(names):
             kb = start(name, settle=int(_opts["settle"]) if "settle" in _opts else None)
         except KeyError:
             continue
-        if "own" in _opts:      # (the settle a board would have learnt)
-            assert kb.ask(0xDE, 21, 1, int(_opts["own"]))[1] in (0, 3)
-            kb.run_us(3000)
+        learnt_off(kb)
+        if "own" in _opts:
+            use_settle(kb)
         idle = scan_us(kb)
         chain = kb.chain_on() if HAS_CHAIN else False
         k = 7 % kb.nk
@@ -357,8 +357,8 @@ def check(name):
     ok(walk <= 3 and kb.chain_on() and kb.off() <= 3, "  DMA stops: the walk reads the keys, then the chain does again")
     kb.press = {}
     kb.run_us(3000)
-    n = kb.isrs
     r = kb.ask(0xDF, 3)
+    n = kb.isrs                 # (one may still come while it is asked)
     kb.run_us(3000)
     ok(r[1] == 0 and kb.state() == 0 and kb.isrs == n and not kb.irq_on, "  wiring forgotten: it stops")
     ok(getattr(kb, "both", 0) == 0, "  never two lines on at once")

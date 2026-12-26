@@ -516,9 +516,8 @@ def finger(seed, n=2, mm_s=150, make=None, keys=None):
                 return log(3.6 * x ** 3 * (10 - 15 * x + 6 * x * x)) if x > 0 else 0.0
         return 0.0
     kb = (make or board)(play=travel, noise=1.5)
-    if "own" in _opts:          # (the settle a board would have learnt)
-        assert kb.ask(0xDE, 21, 1, int(_opts["own"]))[0] == 0xDE
-        kb.run_us(3000)
+    if "own" in _opts:
+        use_settle(kb)
     t0[0] = kb.cyc / US
     kb.reports_t.clear()
     kb.run_us(int(t * 1000))
@@ -589,6 +588,17 @@ def settings_byte(kb):
     diff = [i for i in range(len(mem)) if mem[i] == 33 and mem2[i] == 0]
     assert len(diff) == 1, diff
     return base + diff[0]
+
+
+def use_settle(kb):
+    """own= on the command line: the settle a board would have learnt, put in
+    as the owner's (without asking whether it is proved)"""
+    learnt_off(kb)
+    kb.uc.mem_write(settings_byte(kb), bytes([int(_opts["own"])]))
+    restart(kb)
+    kb.run_us(3000)
+    r = kb.ask(0xDE, 20, 0)
+    assert kb.chain_on() and r[4] == int(_opts["own"]), r.hex()
 
 
 def restart(kb):
@@ -791,9 +801,11 @@ def learn(kb, ms=8000, still=False):
     still for are cut short, and so are the scans between two tests (the
     count of scans jumps: a test every pass)"""
     lim = kb.cyc + ms * 1000 * US
-    shots = 0
+    shots, r = 0, kb.ask(0xDE, 20, 0)
+    # (Faster, and the firmware takes a slow board's scan for stuck)
+    still_for = 30 if r[6] | r[7] << 8 > 100 else 100
     while kb.cyc < lim:
-        kb.fast, kb.ms_base = 1 if shots > 1 else 100, None
+        kb.fast, kb.ms_base = 1 if shots > 1 else still_for, None
         end = kb.cyc + (20_000 if shots > 1 else 6000) * US
         while kb.cyc < end:
             kb.one()
@@ -808,6 +820,12 @@ def learn(kb, ms=8000, still=False):
             break
     return dict(state=LEARN[r[2]], settle=r[4] | r[5] << 8, own=r[6] | r[7] << 8, proved=r[10] | r[11] << 8,
                 worst=r[12] / 100, info=r[14], testing=r[16] | r[17] << 8, on=r[13])
+
+
+def learnt_off(kb):
+    """No measuring between the scans (op 20; it was something else before)"""
+    if "matrix_still" in S:
+        assert kb.ask(0xDE, 20, 1, 0)[2] == 0
 
 
 def least(tau, share=0.006):
@@ -886,8 +904,9 @@ def main():
         for tag, moving in (("idle", False), ("wasd", True)):
             kb = board()
             kb.play = None
+            learnt_off(kb)
             if "own" in _opts:
-                assert kb.ask(0xDE, 21, 1, int(_opts["own"]))[0] == 0xDE
+                use_settle(kb)
             if moving:
                 kb.play = lambda k, t: (lambda ph: ph / 30 if ph < 30 else (60 - ph) / 30)(
                     (t / 1000 + 15 * (W, A, S_, D).index(k)) % 60) if k in (W, A, S_, D) else 0.0

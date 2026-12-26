@@ -1699,7 +1699,8 @@ SA_COLD static void sa_learn_start(bool forget) {
 static float sa_absf(float x) { return x < 0 ? -x : x; }
 
 // A set's result: 1 clean, -1 not (twice as sure: it is asked every round), 0
-// more readings needed. *var: the noise
+// more readings needed, 2 too close to the limit to be worth more. *var: the
+// noise
 SA_COLD static int32_t sa_learn_set(const sa_learn_set_t *a, bool alone,
                                     float *var, float *left) {
   if (a->n < SA_LEARN_LEAST)
@@ -1724,7 +1725,9 @@ SA_COLD static int32_t sa_learn_set(const sa_learn_set_t *a, bool alone,
   const float d1 = SA_LEARN_LIMIT - share, e1 = sure / sxx;
   if (d1 < 0 && d1 * d1 > 4.0f * e1)
     return -1;
-  return d0 > 0 && d0 * d0 > e0 && d1 > 0 && d1 * d1 > e1;
+  if (d0 > 0 && d0 * d0 > e0 && d1 > 0 && d1 * d1 > e1)
+    return 1;
+  return e1 < SA_LEARN_LIMIT * SA_LEARN_LIMIT / 16.0f ? 2 : 0;
 }
 
 // The time under test has its answer: 1 clean, 0 not, -1 clearly not
@@ -1875,14 +1878,16 @@ SA_COLD static void sa_learn_task(void) {
     const int32_t is = sa_learn_set(&r->learn.set[i],
                                     (r->learn.alone >> i) & 1, &var, &left);
     noise = var > noise ? var : noise;
-    // (Noisier than at the default: the edge of a jump is in it)
+    // (Noisier than at the default: the edge of a jump is in it. Or just at
+    // the limit: the time before is what counts)
     const bool rough =
-        r->learn.proved && is && var > 2.0f * r->learn.quiet + 1.0f;
+        r->learn.proved &&
+        (is == 2 || (is && var > 2.0f * r->learn.quiet + 1.0f));
     if (is < 0 || rough) {
       sa_learn_done(rough ? 0 : -1, 0, 0);
       return;
     }
-    all &= is > 0;
+    all &= is == 1;
   }
   if (all) {
     sa_learn_done(1, noise, left);
