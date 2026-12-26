@@ -9,6 +9,8 @@ typedef struct {
   /* chip */
   uint8_t flash[FLASH_BYTES];
   uint32_t optr, optr_loaded, idcode, kb;
+  uint32_t sec1, sec1_new; /* FLASH_SEC1R: bit 16 BOOT_LOCK, starts from its flash only */
+  int no_swen; /* its program does not switch the debug part on */
   int dead;
   /* line */
   int clk, drive; /* drive: -1 let go, 0, 1 */
@@ -70,21 +72,25 @@ static void core_reset(int r) {
     if (t->op == 2) for (uint32_t i = 0; i < 2048; i++) t->flash[t->op_addr + i] |= (uint8_t)rnd();
     if (t->op == 3) { /* settings that contradict their copy: loaded as all ones, protection as level 1 */
       if ((t->optr & 0xFF) != 0xAA && (rnd() & 1)) memset(t->flash, 0xFF, sizeof t->flash);
-      t->optr = 0xFFFFFFFFu; board_half_options++;
+      t->optr = t->sec1 = 0xFFFFFFFFu; board_half_options++;
     }
   }
   t->op = 0;
-  t->cr = 0xC0000000u; t->sr = 0; t->acr = 0x40601; t->key_step = t->optkey_step = t->key_dead = 0;
+  t->cr = 0xC0000000u; t->sr = 0;
+  /* Protected and BOOT_LOCK: the debug part is off (DBG_SWEN = 0) until a program switches it on */
+  t->acr = (t->optr & 0xFF) != 0xAA && (t->sec1 >> 16 & 1) ? 0x601 : 0x40601; t->key_step = t->optkey_step = t->key_dead = 0;
   t->pair_open = 0;
   t->optr_loaded = t->optr_new = t->optr;
+  t->sec1_new = t->sec1;
 }
 static void core_start(int r) {
   chip_t *t = &c[r];
   if ((t->dhcsr & 1) && (t->demcr & 1)) { t->halted = 1; return; }
   uint32_t sp, pc;
   memcpy(&sp, t->flash, 4); memcpy(&pc, t->flash + 4, 4);
-  int from_flash = (t->optr & (1u << 26)) || (t->optr & (1u << 27));
+  int from_flash = (t->optr & (1u << 26)) || (t->optr & (1u << 27)) || (t->sec1 >> 16 & 1);
   t->running = from_flash && (sp >> 16) == 0x2000 && (pc & 1) && (pc >> 20) == 0x080;
+  if (t->running && !t->no_swen) t->acr |= 1u << 18; /* the readers' program, from build 3 on */
 }
 /* A reset that comes from inside the chip. NRST_MODE 3 (factory) also pulls NRST low and holds it until it reads low: with
  * the talker driving the wire high through 330R nobody can promise that it ever does */
@@ -113,7 +119,8 @@ static void flash_done(int r) {
   if (!t->op || board_ns < t->busy_until) return;
   if (t->op == 3) {
     if ((t->optr & 0xFF) != 0xAA && (t->optr_new & 0xFF) == 0xAA) { memset(t->flash, 0xFF, sizeof t->flash); board_mass_erases++; }
-    t->optr = t->optr_new;
+    else if ((t->sec1 & ~t->sec1_new) >> 16 & 1) broken(r, "BOOT_LOCK taken back without the protection", t->sec1_new);
+    t->optr = t->optr_new; t->sec1 = t->sec1_new;
   }
   t->op = 0; t->sr |= 1u; t->sr &= ~(1u << 16);
 }
@@ -138,6 +145,7 @@ static int mem_read(int r, uint32_t a, uint32_t *v) {
     case 0x40022010: *v = t->sr | (t->op ? 1u << 16 : 0); return 1;
     case 0x40022014: *v = t->cr; return 1;
     case 0x40022020: *v = t->optr_new; return 1;
+    case 0x40022070: *v = t->sec1_new; return 1;
     case 0xE0042008: *v = 0; return 1;
   }
   broken(r, "read of an address the programmer has no business with", a);
@@ -224,6 +232,9 @@ static int mem_write(int r, uint32_t a, uint32_t v) {
     case 0x40022020:
       if (t->cr & (1u << 30)) { broken(r, "option write while locked", v); return 1; }
       t->optr_new = v; return 1;
+    case 0x40022070:
+      if (t->cr & (1u << 30)) { broken(r, "option write while locked", v); return 1; }
+      t->sec1_new = v; return 1;
   }
   broken(r, "write to an address the programmer has no business with", a);
   return 0;
@@ -403,6 +414,7 @@ void board_new(uint32_t seed) {
   rng = seed * 2654435761u + 1u;
   for (int r = 1; r <= 3; r++) {
     memset(c[r].flash, 0xFF, FLASH_BYTES);
+    c[r].sec1 = c[r].sec1_new = 0xFF00FF00u;
     c[r].optr = 0xFFEFF8AAu; c[r].idcode = 0x20036468u; c[r].kb = 128; c[r].drive = -1; c[r].in_reset = 1;
   }
   host_en = rrst_on = rrst_dead = s_en = 0; v_rrst = 0; wait_pm = 0; noise = 0; cut_at = 0; ap_dead_in_reset = 0;
@@ -412,6 +424,9 @@ void board_new(uint32_t seed) {
 uint8_t *board_flash(int r) { return c[r].flash; }
 void board_option(int r, uint32_t o) { c[r].optr = o; }
 uint32_t board_get_option(int r) { return c[r].optr; }
+void board_lock(int r, int on) { c[r].sec1 = on ? 0xFFFFFFFFu : 0xFF00FF00u; }
+int board_get_lock(int r) { return (int)(c[r].sec1 >> 16 & 1); }
+void board_old_program(int r, int on) { c[r].no_swen = on; }
 void board_chip(int r, uint32_t id, uint32_t kb) { c[r].idcode = id; c[r].kb = kb; }
 void board_dead(int r, int d) { c[r].dead = d; }
 void board_wait(uint32_t pm) { wait_pm = pm; }

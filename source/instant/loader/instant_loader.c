@@ -50,6 +50,15 @@ bool instant_loader_run(uint8_t mask) {
     instant_loader_error_t e = INSTANT_LOADER_ERR_IMAGE;
     for (uint8_t t = 0; t < INSTANT_LOADER_ATTEMPTS; t++) {
       rs[r].attempts = (uint8_t)(t + 1);
+      if (t == 1) {
+        /* Power off once: only that makes a chip forget that a debug part (we, before the talker was restarted) wanted
+         * it to stop at every reset, and one that never starts its program may not be reachable (stm32g4_flash.c) */
+        pins_reset_release(false);
+        pins_power(false);
+        pause_ms(100);
+        pins_power(true);
+        pause_ms(5);
+      }
       swd_select(r, speed_ns[t]);
       e = g4_program(instant_reader_image, instant_reader_image_size, t != 1, &wrote, &rs[r].progress, &rs[r].detail);
       g4_let_go();

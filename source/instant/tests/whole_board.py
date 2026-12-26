@@ -405,13 +405,13 @@ def works(b, readers=(1, 2, 3), what=""):
 works(b, what="it types: ")
 
 # --- 4. A reader with an older program --------------------------------------------------
-OLD = (HERE / "reader-build-1.bin").read_bytes()   # the first one ever made, with other frames than now
-assert BUILD > 1
-f = OLD + b"\xff" * (128 * 1024 - len(OLD))
-ctypes.memmove(M.board_flash(2), f, len(f))
+assert BUILD > 2
+for r, n in ((2, 1), (3, 2)):                  # build 1: the first one ever made, with other frames than now
+    f = (HERE / f"reader-build-{n}.bin").read_bytes().ljust(128 * 1024, b"\xff")
+    ctypes.memmove(M.board_flash(r), f, len(f))
 b = again(b)
 w = b.boot()
-ok(w and b.loads_real == [2] and b.loader_said and all(holds(r) for r in (1, 2, 3)) and clean(), f"reader 2 has build 1: only that one is written ({b.load_s:.2f} s) {took()}")
+ok(w and b.loads_real == [6] and b.loader_said and all(holds(r) for r in (1, 2, 3)) and clean(), f"reader 2 has build 1, reader 3 build 2: only those two are written ({b.load_s:.2f} s) {took()}")
 b.run(None, 2)
 works(b, what="and ")
 

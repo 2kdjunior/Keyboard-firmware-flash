@@ -77,8 +77,9 @@ static void clock_start(void) {
   PWR->CR3 |= PWR_CR3_UCPD_DBDIS; /* no USB-C pull-downs on PB4 and PB6 */
 
   WAIT_FOR(RCC->CR & RCC_CR_HSIRDY);
-  /* bit 18 (DBG_SWEN) must stay set, or the talker could not reach this chip over the debug wires any more */
-  FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | FLASH_ACR_ICEN | FLASH_ACR_DCEN | FLASH_ACR_PRFTEN | FLASH_ACR_LATENCY_4WS;
+  /* DBG_SWEN: with it off the talker could not reach this chip over the debug wires. It is on after a reset, except in a chip
+   * whose settings were lost in a power cut: such a one can only be repaired because its program switches it on here */
+  FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | FLASH_ACR_DBG_SWEN | FLASH_ACR_ICEN | FLASH_ACR_DCEN | FLASH_ACR_PRFTEN | FLASH_ACR_LATENCY_4WS;
   WAIT_FOR((FLASH->ACR & FLASH_ACR_LATENCY) == FLASH_ACR_LATENCY_4WS);
 
   RCC->CR &= ~RCC_CR_PLLON;

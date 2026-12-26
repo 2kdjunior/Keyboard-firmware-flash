@@ -18,6 +18,8 @@
 #define F_SR 0x40022010u
 #define F_CR 0x40022014u
 #define F_OPTR 0x40022020u
+#define F_SEC1R 0x40022070u
+#define SEC_BOOT_LOCK (1u << 16)
 #define ACR_ICRST (1u << 11)
 #define ACR_DCRST (1u << 12)
 #define ACR_DBG_SWEN (1u << 18)
@@ -101,7 +103,9 @@ static instant_loader_error_t g4_flash_unlock(void) {
 
 /* Reset with the debug part watching, so the core stops before its first instruction.
  * by_wire: the watch is set while RRST is low, so nothing in the chip can get in the way.
- * Otherwise (second try): stop the running chip and let the debug part reset it. */
+ * Otherwise (second try): stop the running chip and let the debug part reset it. Unless it takes itself for protected:
+ * with settings left half written its debug part may be off from every reset until the program switches it on
+ * (DBG_SWEN, the first thing ours does), so that one is stopped where it is and not reset. */
 static bool by_wire;
 static instant_loader_error_t halt_at_reset(void) {
   uint32_t id, s = 0;
@@ -117,6 +121,13 @@ static instant_loader_error_t halt_at_reset(void) {
   if (r == SWD_WAIT) return INSTANT_LOADER_ERR_POWERUP;
   TRY(r);
   TRY(swd_write(DHCSR, DBGKEY | (by_wire ? 1u : 3u)));
+  if (!by_wire) {
+    uint32_t o;
+    TRY(swd_write(DBGMCU_APB1FZR1, 1u << 12)); /* its watchdog bites after 10 ms */
+    TRY(swd_read(F_OPTR, &o));
+    TRY(swd_read(DHCSR, &s));
+    if ((o & 0xFFu) != RDP_OPEN && (s & (1u << 17))) return INSTANT_LOADER_OK;
+  }
   TRY(swd_write(DEMCR, 1u)); /* VC_CORERESET */
   if (!by_wire) {
     /* A chip that resets itself also pulls RRST low, and holds it until it has seen it low (factory setting).
@@ -154,17 +165,22 @@ void g4_let_go(void) {
  *   - open for reading. Protection is never switched on. A power cut in the 25 ms in which the settings are written can
  *     leave them unreadable, and the chip then takes itself for protected ("level 1"). Taking that back makes the chip
  *     rub out its whole flash first, which is all the same here: the program is written next. Level 2 is for ever.
+ * Unreadable settings may also mean "starts from its flash only" (BOOT_LOCK), and level 1 with that one shuts the debug
+ * part until a program opens it. An empty chip could then never be reached again. So the settings are written last,
+ * when the program is in (last = true). Before that only a protected chip is opened: it cannot be written otherwise.
  */
-static instant_loader_error_t boot_setting(bool *wrote) {
+static instant_loader_error_t boot_setting(bool *wrote, bool last) {
   instant_loader_error_t e;
-  uint32_t o, back, cr;
+  uint32_t o, back, cr, sec = 0;
   TRY(swd_read(F_OPTR, &o));
   TRY(swd_read(F_OPTR, &back));
   if (o != back) return INSTANT_LOADER_ERR_LINK;
   if ((o & 0xFFu) == RDP_FOREVER) { *why = o; return INSTANT_LOADER_ERR_LOCKED; }
   uint32_t want = (o & ~(0xFFu | OPT_NRST_MODE)) | RDP_OPEN | OPT_NRST_INPUT;
   if (!(o & (OPT_nSWBOOT0 | OPT_nBOOT0))) want |= OPT_nSWBOOT0 | OPT_nBOOT0; /* either one set: the pin (12k to ground) or the option bit says flash */
-  if (o == want) return INSTANT_LOADER_OK;
+  const bool open = (o & 0xFFu) == RDP_OPEN;
+  if (o == want || (open && !last)) return INSTANT_LOADER_OK;
+  if (!open) TRY(swd_read(F_SEC1R, &sec));
   if ((e = flash_clear()) || (e = g4_flash_unlock())) return e;
   TRY(swd_read(F_CR, &cr));
   if (cr & CR_OPTLOCK) {
@@ -176,6 +192,11 @@ static instant_loader_error_t boot_setting(bool *wrote) {
   TRY(swd_write(F_OPTR, want));
   TRY(swd_read(F_OPTR, &back));
   if (back != want) { *why = back; return INSTANT_LOADER_ERR_OPTION; }
+  if (sec & SEC_BOOT_LOCK) { /* (may only be taken back together with the protection) */
+    TRY(swd_write(F_SEC1R, sec & ~SEC_BOOT_LOCK));
+    TRY(swd_read(F_SEC1R, &back));
+    if (back & SEC_BOOT_LOCK) { *why = back; return INSTANT_LOADER_ERR_OPTION; }
+  }
   *wrote = true;
   TRY(swd_write(F_CR, CR_OPTSTRT));
   if ((e = flash_wait(300000))) return e;
@@ -285,7 +306,7 @@ instant_loader_error_t g4_program(const uint8_t *image, uint32_t size, bool rese
   if ((e = halt_at_reset())) return e;
   TRY(swd_read(DBGMCU_IDCODE, &v));
   if ((v & 0xFFFu) != 0x468u) { *why = v; return INSTANT_LOADER_ERR_WRONG_CHIP; }
-  if ((e = boot_setting(wrote))) return e; /* checks read protection first */
+  if ((e = boot_setting(wrote, false))) return e; /* opens a protected one */
   TRY(swd_read(FLASHSIZE, &v));
   v &= 0xFFFFu;
   if (v != 32 && v != 64 && v != 128) { *why = v; return INSTANT_LOADER_ERR_FLASH_SIZE; }
@@ -323,6 +344,7 @@ instant_loader_error_t g4_program(const uint8_t *image, uint32_t size, bool rese
     }
     TRY(swd_write(F_CR, CR_LOCK));
   }
+  if ((e = boot_setting(wrote, true))) return e; /* last: whatever a power cut does to the settings, there is a program to start */
   if (bar) *bar = 100;
   *why = 0;
   return INSTANT_LOADER_OK;

@@ -22,6 +22,9 @@ void board_new(uint32_t seed);              /* three blank chips, power off */
 uint8_t *board_flash(int reader);
 void board_option(int reader, uint32_t optr);
 uint32_t board_get_option(int reader);
+void board_lock(int reader, int on);        /* BOOT_LOCK: with a protected chip the debug part is off until its program opens it */
+int board_get_lock(int reader);
+void board_old_program(int reader, int on); /* its program does not do that (reader builds 1 and 2) */
 void board_chip(int reader, uint32_t idcode, uint32_t kb);
 void board_dead(int reader, int dead);      /* 1 not there, 2 its data pin is shorted low */
 void board_wait(uint32_t per_thousand);     /* extra WAIT answers */

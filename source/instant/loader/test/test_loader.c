@@ -116,6 +116,20 @@ static void t_faults(void) {
   CHECK(instant_loader_run(7), "%d", instant_loader_error(1));
   CHECK(board_mass_erases == 1, " ");
   all_good("half written settings", 7);
+  /* The same, and the chip also starts from its flash only: no debug part until its program opens it */
+  board_new(7);
+  for (int r = 1; r <= 3; r++) memcpy(board_flash(r), r == 2 ? img : old_img, sizeof old_img);
+  for (int r = 1; r <= 3; r++) { board_option(r, 0xFFFFFFFFu); board_lock(r, 1); }
+  CHECK(instant_loader_run(7), "%d %d", instant_loader_error(1), instant_loader_error(2));
+  CHECK(board_mass_erases == 3 && !board_get_lock(1) && !board_get_lock(2) && !board_get_lock(3), "%u", board_mass_erases);
+  all_good("half written settings, debug part off", 7);
+  board_new(7);
+  board_option(1, 0xFFFFFFFFu); board_lock(1, 1); /* such a chip without a program: nobody can help it. It must be said */
+  memcpy(board_flash(2), old_img, sizeof old_img);
+  board_option(2, 0xFFFFFFFFu); board_lock(2, 1); board_old_program(2, 1);
+  CHECK(!instant_loader_run(7), " ");
+  CHECK(instant_loader_error(1) == INSTANT_LOADER_ERR_NO_ANSWER && instant_loader_error(2) == INSTANT_LOADER_ERR_NO_ANSWER, "%d %d", instant_loader_error(1), instant_loader_error(2));
+  all_good("the reader beside them", 4);
   board_new(8);
   board_option(1, 0xFBEFF8AAu); /* the pin is ignored, nBOOT0 = 1: starts flash, leave that part */
   board_option(2, 0xF3EFF8AAu); /* the pin is ignored, nBOOT0 = 0: would never start the program */
@@ -200,6 +214,30 @@ static void t_cut(int steps, bool talker_only) {
   CHECK(started_half == 0, "%d half programs started", started_half);
   printf("  %s at %d places: all recovered; %d half-written readers seen, %d of them started\n", talker_only ? "talker restarted" : "power cut", 2 * steps, half, started_half);
 }
+/* Empty chips, power cuts packed into the time in which the settings are written: never without a program in them, as a
+ * chip in that state can only be reached through its program */
+static void t_cut_first(int steps) {
+  int lost = 0, half = 0;
+  uint64_t from = 0, to = 0;
+  for (int i = -2000; i < steps; i++) {
+    if (i < 0 && from && to) { i = 0; }
+    board_new(900 + (uint32_t)i);
+    const uint64_t at = i < 0 ? (uint64_t)(i + 2001) * 500 : from + (to - from) * (uint64_t)i / (uint64_t)steps;
+    board_power_cut_at(at);
+    instant_loader_run(1);
+    if (!board_cut) { if (i < 0) { i = -1; if (!to) to = at; } continue; }
+    const bool h = board_half_options != 0;
+    if (i < 0) { if (h && !from) from = at - 500; if (h) to = at + 500; continue; }
+    board_power_cycle();
+    half += h;
+    if (h && !holds(1)) lost++;
+    CHECK(instant_loader_run(1), "cut at clock %llu: %d", (unsigned long long)at, instant_loader_error(1));
+    all_good("first load cut in the settings", 1);
+  }
+  CHECK(half > steps / 4, "%d", half);
+  CHECK(!lost, "%d empty chips with half written settings", lost);
+  printf("  an empty reader, power cut at %d places around the settings: %d times left half written, all recovered\n", steps, half);
+}
 /* The program is in already, only the settings are new: cuts all over that short time */
 static void t_cut_settings(int steps, bool talker_only) {
   uint32_t half = 0;
@@ -244,6 +282,7 @@ int main(int argc, char **argv) {
   t_noise(20 * n);
   t_cut(150 * n, false);
   t_cut(150 * n, true);
+  t_cut_first(200 * n);
   t_cut_settings(400 * n, false);
   t_cut_settings(400 * n, true);
   printf("%d checks, %d failed\n", checks, fails);
