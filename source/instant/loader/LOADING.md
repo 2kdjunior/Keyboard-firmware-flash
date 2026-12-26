@@ -42,7 +42,7 @@ Nothing here can lock you out. The talker's USB loader is burnt into the chip an
 | Nothing appears on the PC in step 4 | BOOT was not held while the power came on, or the cable only charges | Unplug, try again, then another cable and another USB port |
 | Windows says "unknown device" | The driver is missing, or the crystal beside the talker is not running | Install the driver. If it stays, check the crystal's soldering |
 | Soul HE says the check failed | The write was disturbed | Hold BOOT, plug in, load again |
-| You unplugged during the load | The talker has half a program and stays dead | Hold BOOT, plug in, load again |
+| You unplugged during the load | The talker has half a program. Its first 2 KB check the rest before starting it, and go back to the USB loader when it is not whole | Plug in and load again, without BOOT. Only if nothing appears (the cable went in the first instant of the load, while those 2 KB were being written): hold BOOT, plug in, load again |
 | You unplugged during the first start | A reader has half a program. It is built so that it cannot start like that | Plug in again. The talker writes it again |
 | About a third of the keys are dead | One reader did not answer. Left, middle and right third are readers 1, 2 and 3 | Unplug and plug in: it tries again. If it stays, Soul HE's report gives the reason (table below) |
 | No keys work, but the keyboard shows on the PC | No reader answers | The same. Look first at the shared wires `R-DIO` and `R-RST` |

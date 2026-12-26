@@ -537,6 +537,8 @@
   #pollreads { margin-top:4px; }
   #pollrate { min-width:216px; }
   .lrow > button { min-width:200px; }
+  .instantload { margin-top:16px; padding-top:14px; border-top:1px solid var(--line); } .instantload > b { display:block; font-size:14px; } .instantload > small { color:var(--dim); font-size:13px; }
+  .procrow { padding:10px 0; } .procrow > .chip { flex:none; } .chip.bad { color:var(--bad); border-color:var(--bad-line); background:var(--bad-soft); } .proctable { border-collapse:collapse; font-size:13px; margin-top:8px; } .proctable th, .proctable td { padding:4px 14px 4px 0; text-align:left; font-variant-numeric:tabular-nums; } .proctable th { color:var(--faint); font-weight:500; }
   .lgroup:has(> .danger-zone) + details.tech { margin-top:22px; }
   .danger-zone { border:1px solid var(--bad-line); background:var(--bad-soft); border-radius:var(--r); padding:4px 18px; }
   .danger-zone .lrow { border-top-color:#ff7b7b26; }
@@ -632,6 +634,7 @@
     <h2 id="hometitle">Your keyboard</h2>
     <div class="devs" id="devs"><p class="note">Looking for keyboards…</p></div>
     <div class="devs" id="at32rec"></div>
+    <div id="prochome" class="auto hidden" role="group" aria-label="Processors"></div>
     <div class="devs" id="wootingbox"></div>
     <div id="nuphybox"></div>
     <div id="w669box"></div>
@@ -1008,7 +1011,8 @@
       <div class="auto f8-box" id="sharebox"></div><!-- profile file and share code (share.mjs) -->
       <div class="auto f8-box" id="usbbox"></div><!-- 2.10: Keyboard speed and the USB link (usblink.mjs) -->
     </div>
-    <div class="lgroup"><h2>Firmware</h2>
+    <div class="lgroup hidden" id="procgroup"><h2>Processors</h2><div id="procbox"></div></div><!-- Soul Instant 68 (instantui.mjs) -->
+    <div class="lgroup" id="mlgroup"><h2>Firmware</h2>
       <div class="lrow"><div><b>MadLions updater</b><small>The keyboard stops typing and waits for a firmware file in the MadLions web updater.</small></div><button id="updater" disabled>Open the MadLions updater</button></div>
       <details class="tuck" style="margin-top:4px"><summary>Going back to the stock MadLions firmware</summary>
         <p class="note">On the home page, <b>Put the stock MadLions firmware back</b> does it in one go. By hand: press <b>Open the MadLions updater</b> (or hold Esc while you plug the keyboard in), then load your stock backup file (<span id="stockname">MAD68HE-Limited-105C-stock-v1.01.bin</span>) in the MadLions web updater. The keyboard also goes to the updater by itself if this firmware crashes, hangs, or fails to start twice in a row.</p>
@@ -1040,6 +1044,8 @@ import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boar
 import { FIRMWARE_V1, FIRMWARE_AT32, FIRMWARE_CASEFREE } from "./devices.mjs";
 import { buildOnKeyboard, buildVersion, compareVersions, settingsKept } from "./at32version.mjs";
 import { createAt32UI } from "./at32ui.mjs";
+import { INSTANT_BOARD, FIRMWARE_INSTANT, BOARD_ID as INSTANT_ID, isInstantName, versionOn as instantVersion } from "./instant.mjs";
+import { createInstantUI } from "./instantui.mjs";
 import { SOUL_CHIPS, soulChipOf } from "./soulchip.mjs";
 import { createPolling } from "./polling.mjs";
 import { createCaseFreeUI } from "./casefreeui.mjs";
@@ -1957,6 +1963,7 @@ function supportedList() {
   const riscv = uniq(KEYBOARDS.filter((k) => !k.brand && /RISC-V/.test(k.chip)).map((k) => k.name.replace("MADLIONS ", "")));
   $("supported").innerHTML = [
     ["Supported now", groups.ready],
+    ["The one you build yourself", ["Soul Instant 68 (Load Soul Instant 68 in the recovery-mode box)"]],
     ["Auto-build (Soul is set up from the keyboard's own stock firmware)", groups.family],
     ["No case opening (Soul AT32 through the maker's own updater, the key finder learns the wiring)", [...uniq(groups.casefree), "the 25 RongYuan models on RongYuan's own USB ID whose stock firmware RongYuan's server has: MonsGeek FUN60 (all), Attack Shark X65HE / X68 MAX, VKMS MAG75 Max, Akko MOD007S V3 HE / TAC75 HE, TITAN68HE / TITAN60 and more (the card checks the model)", "any other RongYuan Artery model when the maker sent you its update file (ry_upgrade)"]],
     ["No case opening, beta (a Soul build made for the board, not yet run on a real one)", ["Wooting 80HE and 60HE+ (through Wooting's own bootloader)", "NuPhy Air75 HE (through NuPhy's own update mode)", "Keychron Q0-Q6, Q12 and K2-K10 HE, Lemokey L1 and P1-P3 HE (through the chip's own update mode)",
@@ -2025,6 +2032,12 @@ async function scan() {
     const cf = cfui.card(k);
     if (cf) {
       state = cf.state; actions = cf.actions;
+    } else if (k.kind === "soul" && (kb ? BOARD.instant : isInstantName(k.devices[0]?.productName))) {
+      title = kb ? BOARD.name : INSTANT_BOARD.name;
+      noPrimary = soulUpd?.state !== "older";
+      state = (kb ? "Your own keyboard. Its settings are in the pages on the left." : "Your own keyboard.") + (kb ? updateLine() : "");
+      if (kb && soulUpd) actions.push(updateAction());
+      if (kb) actions.push(["Restart in recovery mode", () => instantui.toLoader(kb)]);
     } else if (k.kind === "soul" && soulOther(k)) {
       // A Soul build on a keyboard that is not a MadLions one (2.24): never
       // offer the MAD68 HE's file or the MadLions way back for it
@@ -2518,7 +2531,7 @@ function useBoard(raw, at32Board = null) {
   keymap = [];
   sel = new Set();
   drawKeyboard();
-  document.querySelector("h1").textContent = BOARD.generic ? `Soul HE · ${BOARD.name}` : (desktop ? "Soul HE" : "Soul 68 HE");
+  document.querySelector("h1").textContent = BOARD.instant ? BOARD.name : BOARD.generic ? `Soul HE · ${BOARD.name}` : (desktop ? "Soul HE" : "Soul 68 HE");
   if ($("stockname")) $("stockname").textContent = BOARD.generic ? "the stock file Soul HE kept when it built Soul for this keyboard" : "MAD68HE-Limited-105C-stock-v1.01.bin";
 }
 
@@ -2939,7 +2952,19 @@ async function connectSoul() {
   await attach(d);
   await scan();
 }
+// The self-built Soul Instant 68: its loading, updates and processors
+const instantui = createInstantUI({
+  $, status, desktop, flashShow, sleepMs,
+  link: () => (BOARD.instant && !pretend ? kb : null),
+  setBusy: (on) => { busy = on; },
+  waitSoul: (ms) => waitFor((d) => isSoulDev(d) && isInstantName(d.productName), ms),
+  connect: async (d) => { if (kbDevice !== d) { kb = null; at32Kb = null; } await attach(d); await scan(); },
+  savedCopy: () => at32ui.savedCopy(),
+  rescan: () => scan(),
+});
+document.querySelector('[data-tab="board"]').addEventListener("click", () => { if (BOARD.instant) instantui.refresh(true).catch(() => {}); });
 const at32ui = createAt32UI({
+  instant: instantui,
   $, status, desktop, flashShow, sleepMs,
   keyboard: () => (kb && kbId && !pretend ? { id: kbId, name: kbName } : null),
   link: () => kb || at32Kb,
@@ -3108,7 +3133,10 @@ async function readSoulUpdate(info, soulVer) {
   const link = kb || at32Kb;
   if (pretend || !link) return;
   const vendor = info.at32 ? at32ui.info?.vendor || 0 : 0;
-  if (info.at32) {
+  if (BOARD.instant) {
+    const v = await instantVersion(link);
+    soulUpd = { name: BOARD.name, from: v.from, to: FIRMWARE_INSTANT.version, state: v.state, go: () => instantui.update(kb) };
+  } else if (info.at32) {
     const fw = vendor ? FIRMWARE_CASEFREE[vendor] : FIRMWARE_AT32;
     if (!fw) return;
     const from = buildVersion(await buildOnKeyboard(link, vendor));
@@ -3204,7 +3232,7 @@ function unplugged() {
   const name = kbName || "The keyboard";
   if (liveOn) toggleLive();
   kb = null; kbDevice = null; at32Kb = null;
-  soulUpd = null; showUpdate();
+  soulUpd = null; showUpdate(); instantui.connected().catch(() => {});
   clearTimeout(unplugTimer);
   unplugTimer = setTimeout(() => {
     if (kb || busy) return;
@@ -3269,7 +3297,9 @@ async function start(transport, isPretend, device = null) {
       return;
     }
     useBoard(null, r.board);
-  } else useBoard(info.boardBlock ? await kb.boardBlock() : null);
+  } else if (info.boardId === INSTANT_ID && info.numKeys === INSTANT_BOARD.numKeys) useBoard(null, INSTANT_BOARD);
+  else useBoard(info.boardBlock ? await kb.boardBlock() : null);
+  $("mlgroup").classList.toggle("hidden", !!BOARD.instant);   // no maker's updater on a self-built keyboard
   meetKeyboard(info, serial, pretend ? "Pretend keyboard" : BOARD.generic ? BOARD.name : "Soul 68 HE");
   kb.n = N;
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
@@ -3301,7 +3331,9 @@ async function start(transport, isPretend, device = null) {
   showImport();
   document.querySelectorAll("[data-tab]").forEach((b) => { b.disabled = false; b.title = b.textContent.trim(); });
   await at32LightTab();
+  if (BOARD.instant && rgb.none) { const t = document.querySelector('[data-tab="light"]'); t.disabled = true; t.title = "This keyboard has no lights"; }
   await polling.refresh().catch(() => {});
+  await instantui.connected().catch(() => {});
   for (const id of ["presetmove", "presettype"]) $(id).disabled = false;
   $("presetlow").disabled = !gameKeys;
   if (!gameKeys) $("presetlow").textContent = "Needs firmware 2.07";
@@ -3317,7 +3349,7 @@ async function start(transport, isPretend, device = null) {
   if (pretend) scan().catch(() => {});
   setSteps([]);
   if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
-  status(pretend ? "Connected to the pretend keyboard." : `Connected to ${BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
+  status(pretend ? "Connected to the pretend keyboard." : `Connected to ${BOARD.instant ? BOARD.name : BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
   // the 2.08 modules draw themselves after start() has finished
   setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });
 }

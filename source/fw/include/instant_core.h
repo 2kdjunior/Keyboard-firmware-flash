@@ -3,9 +3,8 @@
  * hardware: src/hardware/at32f405xx/instant_link.c and the PC tests
  * (keyboards/soul-instant/tests) both use it.
  *
- * The frame is described in ../../instant/common/instant_frame.h; the decoder
- * here gives the same answer as instant_frame_decode in a fifth of the time
- * (checked against it by the tests).
+ * The frame is described in ../../instant/common/instant_frame.h; what is
+ * taken out of it here is checked against instant_frame_decode by the tests.
  *
  * Which way a key's reading moves when it is pressed (the sensor and the
  * magnet's pole decide that) is found by the keyboard itself, for each key:
@@ -32,32 +31,31 @@
 // A key reading this far on the wrong side of its rest for this many columns'
 // turns is wired the other way round (a neighbour's magnet moves it by tens)
 #define IC_FLIP_COUNTS 220u
-#define IC_FLIP_TURNS 9
+#define IC_FLIP_TURNS 5
 // A key that is not being followed yet is worked on at once when its newest
 // reading is this many counts past its filtered one
 #if !defined(IC_WAKE_COUNTS)
 #define IC_WAKE_COUNTS 6u
 #endif
 
-// One input's readings, as the sensor gave them (ic_reader_t.flip is applied
-// when they are used: three readers send 425 000 frames a second, so what is
-// done for each of them has to be little)
+// One input's newest movement, as the sensor gave it
 typedef struct {
-  uint32_t acc;  // since it was last used: their sum | their number << 20
-  uint32_t last; // the newest one
+  uint32_t last; // the newest reading
   uint32_t turn; // 0xFFF for a key whose reading falls when it goes down
   uint32_t wake; // the newest one ^ turn over this: the key has clearly moved
+  uint32_t left; // how often the key may still be worked on with `last`
+  uint32_t at;   // the driver's count of frames when `last` came
 } ic_slot_t;
 
 typedef struct {
   uint16_t value; // what analog_read gives
+  uint16_t raw;   // its newest reading, as the sensor gave it
   uint8_t wrong;  // turns in a row on the wrong side of the rest
 } ic_key_t;
 
 typedef struct {
   uint32_t good, bad, missed, resyncs;
-  uint32_t touched; // inputs with a new reading since the last look
-  uint32_t moved;   // ... in a "moving" entry
+  uint32_t moved; // inputs with movement nobody has looked at yet
   uint32_t flip;    // inputs whose reading falls when the key goes down
   uint16_t build;   // 0 = not told yet
   uint16_t silences;
@@ -65,6 +63,7 @@ typedef struct {
   uint8_t bad_run;
   bool counting; // `counter` is known
   bool alive;
+  bool checked;      // a frame with a good CRC since the driver last asked
   bool wrong_reader; // frames that say they are another reader (wires crossed)
 } ic_reader_t;
 
@@ -120,16 +119,12 @@ static inline void ic_init(ic_t *c) {
       }
 }
 
-static inline void ic_reading(ic_slot_t *slot, uint32_t input, uint32_t v) {
-  ic_slot_t *const q = &slot[input];
-  q->acc += v + (1u << 20);
-  q->last = v;
-}
-
 // The CRC of a frame with its CRC, 0 when it is good. The driver has the
 // chip's CRC unit do it (a third of the whole work otherwise)
 #if !defined(IC_FRAME_CRC)
 #define IC_FRAME_CRC ic_frame_crc
+#define IC_CRC_BEGIN()
+#define IC_CRC_END()
 #endif
 static inline uint32_t ic_frame_crc(uint32_t w0, uint32_t w1, uint32_t w2,
                                     uint32_t w3) {
@@ -139,79 +134,123 @@ static inline uint32_t ic_frame_crc(uint32_t w0, uint32_t w1, uint32_t w2,
   return ic_crc_word(crc, w3);
 }
 
-/**
- * `n` frames of reader r (0..2), one after the other as the DMA stored them
- * (first byte in the low bits of each word). Returns the number of good ones;
- * a bad one changes nothing but the counters.
- */
-__attribute__((always_inline)) static inline uint32_t
-ic_frames(ic_t *c, uint32_t r, const uint32_t *p, uint32_t n) {
-  ic_reader_t *const rd = &c->reader[r];
-  ic_slot_t *const slot = c->slot[r];
-  uint32_t good = 0, pairs = 0, moved_all = 0, counter = 0;
-  for (const uint32_t *const end = p + 4u * n; p != end; p += 4) {
-    const uint32_t w0 = __builtin_bswap32(p[0]), w1 = __builtin_bswap32(p[1]),
-                   w2 = __builtin_bswap32(p[2]), w3 = __builtin_bswap32(p[3]);
-    const uint32_t crc = IC_FRAME_CRC(w0, w1, w2, w3);
-    const uint32_t e0 = w0 << 1 | w1 >> 31, e1 = w1 >> 14,
-                   e2 = w1 << 3 | w2 >> 29, e3 = w2 >> 12;
-    const uint32_t i0 = w0 >> 11 & 31u, i1 = w1 >> 26 & 31u,
-                   i2 = w1 >> 9 & 31u, i3 = w2 >> 24 & 31u;
-    const uint32_t pair = w2 >> 8 & 15u;
-    const uint32_t moved = 1u << i0 | 1u << i1 | 1u << i2 | 1u << i3;
-    if (__builtin_expect(crc != 0 || w0 >> 24 != (0xA0u | (r + 1u)) ||
-                             pair >= 12 || moved > IC_ALL_INPUTS,
-                         0)) {
-      rd->bad++;
-      if (crc == 0 && w0 >> 26 == 0x28u && pair < 12 && moved <= IC_ALL_INPUTS)
-        // A good frame of another reader: its legs 40/41 or the wires are
-        // wrong. Its keys would land on the wrong places: not used
-        rd->wrong_reader = true;
-      else if (rd->bad_run < 255)
-        rd->bad_run++;
-      continue;
-    }
-    counter = w0;
-    good++;
-    rd->bad_run = 0;
-    moved_all |= moved;
-    pairs |= 1u << pair;
+// Three readers send 425 000 frames a second. Nearly all of them say "nothing
+// moved" in their first byte, and then that byte (and the counter beside it)
+// is all this looks at. What is left is done in two places:
+//   ic_walk   every new frame, at once: its movement, when it has any
+//   ic_slots   the slots (every key's steady reading, moving or not) of the
+//             frames still in the ring, when a part of a reader's keys has its
+//             turn in the matrix, a few thousand times a second
+// Everything that is used has had its CRC looked at.
 
-    // (Slot 23 is the build number; it lands in a slot no key uses)
-    const uint32_t s0 = (w2 & 0xFFu) << 4 | w3 >> 28, s1 = w3 >> 16 & 0xFFFu;
-    ic_slot_t *const q = &slot[2 * pair];
-    q[0].acc += s0 + (1u << 20);
-    q[0].last = s0;
-    q[1].acc += s1 + (1u << 20);
-    q[1].last = s1;
-    // (Last: `last` keeps the newest, and these are never older)
-    ic_reading(slot, i3, e3 & 0xFFFu);
-    ic_reading(slot, i2, e2 & 0xFFFu);
-    ic_reading(slot, i1, e1 & 0xFFFu);
-    ic_reading(slot, i0, e0 & 0xFFFu);
+/** A frame's movement entries. `n`: how many are real */
+__attribute__((noinline)) static void
+ic_movement(ic_reader_t *rd, ic_slot_t *slot, const uint32_t *p, uint32_t n) {
+  const uint32_t w0 = __builtin_bswap32(p[0]), w1 = __builtin_bswap32(p[1]),
+                 w2 = __builtin_bswap32(p[2]), w3 = __builtin_bswap32(p[3]);
+  IC_CRC_BEGIN();
+  const uint32_t crc = IC_FRAME_CRC(w0, w1, w2, w3);
+  IC_CRC_END();
+  if (__builtin_expect(crc != 0, 0)) {
+    // (What it said comes with the key's slot, or its next movement)
+    rd->bad++;
+    return;
+  }
+  rd->checked = true;
+  // (Five bits: one of the 32 slots, whatever they say)
+  const uint32_t i0 = w0 >> 11 & 31u;
+  uint32_t moved = 1u << i0;
+  if (n > 1) {
+    if (n > 2) {
+      // Three or four: a fourth that is not real repeats what is known
+      const uint32_t i2 = w1 >> 9 & 31u, i3 = w2 >> 24 & 31u;
+      slot[i3].last = w2 >> 12 & 0xFFFu;
+      slot[i2].last = (w1 << 3 | w2 >> 29) & 0xFFFu;
+      moved |= 1u << i2 | 1u << i3;
+    }
+    const uint32_t i1 = w1 >> 26 & 31u;
+    slot[i1].last = w1 >> 14 & 0xFFFu;
+    moved |= 1u << i1;
+  }
+  slot[i0].last = (w0 << 1 | w1 >> 31) & 0xFFFu;
+  rd->moved |= moved & IC_ALL_INPUTS;
+}
+
+// A frame whose first byte is not reader r's
+__attribute__((noinline)) static void ic_strange(ic_reader_t *rd,
+                                                 const uint32_t *p) {
+  rd->bad++;
+  if ((p[0] & 0xF0u) == 0xA0u && (p[0] & 3u) &&
+      ic_frame_crc(__builtin_bswap32(p[0]), __builtin_bswap32(p[1]),
+                   __builtin_bswap32(p[2]), __builtin_bswap32(p[3])) == 0)
+    // A good frame of another reader: its legs 40/41 or the wires are wrong.
+    // Its keys would land on the wrong places: not used
+    rd->wrong_reader = true;
+  else if (rd->bad_run < 255)
+    rd->bad_run++;
+}
+
+/**
+ * New frames of reader r (0..2), from p to end, one after the other as the
+ * DMA stored them (first byte in the low bits of each word)
+ */
+__attribute__((always_inline)) static inline void
+ic_walk(ic_t *c, uint32_t r, const uint32_t *p, const uint32_t *end) {
+  ic_reader_t *const rd = &c->reader[r];
+  const uint32_t still = 0xA1u + r; // its first byte when nothing moved
+  uint32_t good = 0, w = 0;
+  for (; p != end; p += 4) {
+    const uint32_t x = p[0];
+    if (__builtin_expect((x & 0xFFu) != still, 0)) {
+      if ((x & 0xF3u) != still) {
+        ic_strange(rd, p);
+        continue;
+      }
+      ic_movement(rd, c->slot[r], p, x >> 2 & 3u);
+    }
+    w = x;
+    if (__builtin_expect(!rd->counting, 0)) {
+      rd->counting = true;
+      rd->counter = (uint8_t)((x >> 8) - 1u);
+    }
+    good++;
   }
   if (good) {
     // (Frames lost, and the bad ones among these)
-    if (rd->counting)
-      rd->missed += (uint8_t)((counter >> 16) - rd->counter - good);
-    rd->counter = (uint8_t)(counter >> 16);
-    rd->counting = true;
+    rd->missed += (uint8_t)((w >> 8) - rd->counter - good);
+    rd->counter = (uint8_t)(w >> 8);
     rd->good += good;
+    rd->bad_run = 0;
     rd->wrong_reader = false;
-    rd->moved |= moved_all;
-    uint32_t both = 0; // the inputs of the pairs
-    for (uint32_t m = pairs; m; m &= m - 1u)
-      both |= 3u << (2u * (uint32_t)__builtin_ctz(m));
-    rd->touched |= both | moved_all;
-    if (pairs >> 11 & 1u)
-      rd->build = (uint16_t)slot[23].last;
   }
-  return good;
 }
 
-/** One frame */
-static inline bool ic_frame(ic_t *c, uint32_t r, const uint32_t *p) {
-  return ic_frames(c, r, p, 1) != 0;
+/**
+ * The slots of a frame that should carry `pair`: acc[0] and acc[1] add up
+ * that pair's readings, sum | number << 16 (15 at most)
+ */
+__attribute__((always_inline)) static inline void
+ic_slots(ic_t *c, uint32_t r, const uint32_t *p, uint32_t pair,
+         uint32_t *acc) {
+  ic_reader_t *const rd = &c->reader[r];
+  const uint32_t w0 = p[0], w2 = __builtin_bswap32(p[2]);
+  // (Another first byte: counted by ic_walk)
+  if (__builtin_expect((w2 >> 8 & 15u) != pair || (w0 & 0xF3u) != (0xA1u + r),
+                       0))
+    return;
+  const uint32_t w3 = __builtin_bswap32(p[3]);
+  if (__builtin_expect(IC_FRAME_CRC(__builtin_bswap32(w0),
+                                    __builtin_bswap32(p[1]), w2, w3) != 0,
+                       0)) {
+    rd->bad++;
+    return;
+  }
+  rd->checked = true;
+  const uint32_t s1 = w3 >> 16 & 0xFFFu;
+  acc[0] += ((w2 & 0xFFu) << 4 | w3 >> 28) + (1u << 16);
+  acc[1] += s1 + (1u << 16);
+  if (pair == 11)
+    rd->build = (uint16_t)s1;
 }
 
 //--------------------------------------------------------------------+
@@ -222,40 +261,29 @@ static inline bool ic_falls(const ic_t *c, uint32_t k) {
   return c->reader[c->reader_of[k]].flip >> c->input_of[k] & 1u;
 }
 
-/** The newest reading of a key, rising when it is pressed */
+/** The newest steady reading of a key, rising when it is pressed */
 static inline uint32_t ic_last(const ic_t *c, uint32_t k) {
-  const uint32_t v = c->slot[c->reader_of[k]][c->input_of[k]].last;
+  const uint32_t v = c->key[k].raw;
   return ic_falls(c, k) ? 4095u - v : v;
 }
 
-/** From which reading on key k, not followed yet, is worked on at once */
-static inline void ic_wake_from(ic_t *c, uint32_t k, uint32_t filtered) {
-  c->slot[c->reader_of[k]][c->input_of[k]].wake = filtered + IC_WAKE_COUNTS;
-}
-
-/** A key's readings since it was last used are not wanted */
+/** A key's movement that was not looked at yet is not wanted */
 static inline void ic_drop(ic_t *c, uint32_t k) {
-  c->slot[c->reader_of[k]][c->input_of[k]].acc = 0;
+  c->reader[c->reader_of[k]].moved &= ~(1u << c->input_of[k]);
 }
 
 /**
- * The average (1/16 counts) of a key's readings since it was last used, or
- * what it was when there are none. The sum has room for 256 readings; a main
- * loop so busy that more came in (1.8 ms) gets the newest one.
+ * A key's reading for its turn in the matrix: the average of what its slots
+ * said, or what it was when they said nothing. (`turn` is 4095 or 0, and
+ * v ^ 4095 is 4095 - v)
  */
-static inline uint32_t ic_take16(ic_t *c, uint32_t k) {
-  ic_slot_t *const q = &c->slot[c->reader_of[k]][c->input_of[k]];
-  const uint32_t n = q->acc >> 20, sum = q->acc & 0xFFFFFu;
-  if (!n)
-    return (uint32_t)c->key[k].value * 16u;
-  q->acc = 0;
-  uint32_t v16 = n == 1    ? sum * 16u
-                 : n < 256 ? sum * 16u / n
-                           : q->last * 16u;
-  if (ic_falls(c, k))
-    v16 = 4095u * 16u - v16;
-  c->key[k].value = (uint16_t)((v16 + 8) >> 4);
-  return v16;
+static inline void ic_turn(ic_key_t *y, const ic_slot_t *q, uint32_t acc) {
+  const uint32_t n = acc >> 16, sum = acc & 0xFFFFu;
+  if (__builtin_expect(!n, 0))
+    return;
+  const uint32_t v = n == 2 ? (sum + 1) >> 1 : (sum + n / 2) / n;
+  y->raw = (uint16_t)v;
+  y->value = (uint16_t)(v ^ q->turn);
 }
 
 static inline void ic_set_flip(ic_t *c, uint32_t k, bool falls) {
@@ -268,8 +296,8 @@ static inline void ic_set_flip(ic_t *c, uint32_t k, bool falls) {
 }
 
 /**
- * Whether key k, which rests at `rest`, has turned out to read the wrong way
- * round. Called on its column's turn, after ic_take16.
+ * Whether a key that rests at `rest` has turned out to read the wrong way
+ * round. Called on its column's turn, after ic_turn.
  *
  * A pressed key moves its reading by many hundred counts, always the same way,
  * and the matrix only looks for readings that rise. So a key that sits far
@@ -277,9 +305,7 @@ static inline void ic_set_flip(ic_t *c, uint32_t k, bool falls) {
  * press then counts at once) and remember that. No calibration step is
  * needed, and keys may even differ from each other.
  */
-static inline bool ic_wrong_way(ic_t *c, uint32_t k, uint32_t rest,
-                                uint32_t turns) {
-  ic_key_t *const q = &c->key[k];
+static inline bool ic_wrong_way(ic_key_t *q, uint32_t rest, uint32_t turns) {
   if (rest >= 4095u - 64u || q->value + IC_FLIP_COUNTS >= rest) {
     q->wrong = 0;
     return false;
@@ -308,6 +334,6 @@ static inline void ic_silence(ic_t *c, uint32_t r) {
   ic_reader_t *const rd = &c->reader[r];
   rd->alive = false;
   rd->counting = false;
-  rd->touched = rd->moved = 0;
+  rd->moved = 0;
   rd->silences += rd->silences < 0xFFFF;
 }

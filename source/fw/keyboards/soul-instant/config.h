@@ -22,7 +22,7 @@
 #define SOUL_INSTANT 1
 // Every key gets its turn this often (us). A key that moves does not wait for
 // it: see analog_live_take
-#define INSTANT_SCAN_US 240
+#define INSTANT_SCAN_US 480
 
 //--------------------------------------------------------------------+
 // Reading the keys: the fastest set tried on the Soul AT32 boards
@@ -31,13 +31,18 @@
 #define MATRIX_CHANGE_HOOK 1
 #define MATRIX_FILTER2 INSTANT_SCAN_US
 #define MATRIX_LIVE 1
+#define MATRIX_REPORT_FIRST 1
+#define MATRIX_LIVE_ROUNDS 4
 #define MATRIX_QUIET_KEYS 1
 #define MATRIX_COMMON_MODE 120
+// No lights on this board, and each reader's sensors have their own quiet
+// regulator: the common movement is measured once a scan, not once a column
+#define MATRIX_NO_COL_STEP 1
 #define MATRIX_NOISE_FLOOR 2
 #define MATRIX_RT_GUARD 5
 #define MATRIX_BOTTOM_CAPTURE_MS 180000
 // A bottom-out reading counts as settled after 6 ms
-#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 25
+#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 13
 #define SOUL_EVENTS 64
 #define SOUL_TWO_LANES 1
 // Every sensor has its own offset (CH604ASR): a key counts as held at plug-in

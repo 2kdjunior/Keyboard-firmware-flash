@@ -35,6 +35,7 @@ const UPDATING_KEY = "soulhe-at32-updating";  // { id, name, setUp } while an up
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const $q = (el, sel) => el.querySelector(sel);
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 async function sha256(bytes) {
@@ -146,7 +147,11 @@ export function createAt32UI(ctx) {
     }
     add(saved || session ? "Put the saved copy back" : "Put a saved copy back…", putBack);
     if (saved || session) add("Put another copy back…", (d) => putBack(d, true));
+    // The self-built Soul Instant 68 (instantui.mjs): its own button, and
+    // only that one while a load of it is not finished
+    if (ctx.instant?.unfinished) { row.innerHTML = ""; div.querySelector("ol")?.remove(); $q(div, ".st").textContent = "The chip's own recovery mode is waiting."; }
     if (desktop?.installRecoveryDriver) add("Install the recovery driver", installDriver);
+    if (ctx.instant && !updating) div.appendChild(ctx.instant.section(dev));
     return div;
   }
 
@@ -188,7 +193,7 @@ export function createAt32UI(ctx) {
     const what = describeDump(bytes);
     if (what.kind === "empty") {
       dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
-      throw new Error(`${what.text} Nothing was saved, and Soul will not be installed from here.`);
+      throw new Error(`${what.text} Nothing was saved, and Soul AT32 will not be installed from here.${bytes[0] === 0xff ? " If this is the Soul Instant 68 you built yourself, press Load Soul Instant 68: an empty chip is right for that." : ""}`);
     }
     const sha = await sha256(bytes);
     const when = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
@@ -219,6 +224,7 @@ export function createAt32UI(ctx) {
 
   async function installSoul(dev) {
     if (!session) throw new Error("Save the whole chip first.");
+    if (session.kind === "instant") throw new Error("This is a Soul Instant 68. Soul AT32 can't read its keys: press Load Soul Instant 68. Nothing was written.");
     if (!confirm(`Install Soul AT32 ${FIRMWARE_AT32.version}?\n\nThe chip's own program is replaced. The copy you just saved (${session.name}) puts it back with one button, from this same recovery mode.\n\nAfter it restarts, the key finder asks you to press every key once.`)) return;
     dfuBusy = true; ctx.setBusy(true);
     const fw = desktop ? await desktop.readBundled(FIRMWARE_AT32.file) : new Uint8Array(await (await fetch(FIRMWARE_AT32.file)).arrayBuffer());
@@ -265,6 +271,7 @@ export function createAt32UI(ctx) {
     dfuBusy = true; ctx.setBusy(true);
     const fw = await bundled();
     const dfu = await openDfu(dev);
+    if (describeDump(await dfu.read(0x08000000, 4096)).kind === "instant") throw new Error("The keyboard in recovery mode is a Soul Instant 68, not the one being updated. Nothing was written.");
     const image = new Uint8Array(PROGRAM_KB * 1024).fill(0xff);
     image.set(fw);
     await dfu.write(0x08000000, image, (f) => ctx.flashShow(true, title, f * 0.8, `Writing ${Math.round(f * 100)}%`));
@@ -952,7 +959,7 @@ export function createAt32UI(ctx) {
   }
 
   return {
-    render, onSoul, forget, toRecovery, update, boardFromAt32, claimCopy, get session() { return session; }, get info() { return lastInfo; },
+    render, onSoul, forget, toRecovery, update, boardFromAt32, claimCopy, savedCopy: () => session || savedCopy(), get session() { return session; }, get info() { return lastInfo; },
     get lightsReady() { return lightsReady(); }, get lightsShown() { return !!lt; }, get lightsKnown() { return !!lt?.map; },
   };
 }

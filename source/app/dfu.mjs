@@ -267,6 +267,8 @@ export function describeDump(img) {
   const le32 = (o) => (img[o] | (img[o + 1] << 8) | (img[o + 2] << 16) | (img[o + 3] << 24)) >>> 0;
   const sp = le32(0), reset = le32(4);
   const vectors = sp >= 0x20000000 && sp <= 0x20040000 && (reset & 1) && reset >= 0x08000000 && reset < 0x08000000 + img.length;
+  // Its own header, behind the start-up check (app/instant.mjs)
+  if (img.length > 0x9f0 && le32(0x9e0) === 0x4c554f53 && le32(0x9ec) === 5) return { kind: "instant", text: "The Soul Instant 68 firmware." };
   if (t.indexOf("AT32F405 8KMKB") === 0x5000) return { kind: "rongyuan", text: "RongYuan Hall effect board (Attack Shark, MonsGeek, Akko, ...): its bootloader, firmware, settings and key calibration." };
   if (/SOULAT32/.test(t)) return { kind: "soul", text: "The Soul firmware." };
   const usb = vectors ? usbDescriptorsIn(img) : [];

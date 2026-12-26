@@ -190,6 +190,8 @@ export class Keyboard {
       echoGuard: r[24] >= 4 && r[27] === 1,
       // 2.11: the Proof Recorder (0xB9) and the depth floor, byte 28
       proof: r[24] >= 4 && r[28] === 1,
+      // a board with its own build: which one (5 = Soul Instant 68, instant.mjs)
+      boardId: r[25],
     };
   }
 

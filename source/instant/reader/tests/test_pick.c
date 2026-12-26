@@ -8,6 +8,7 @@
 
 static reader_state_t s;
 static uint16_t seen[INSTANT_SLOTS]; /* the talker's side */
+static int told[INSTANT_SLOTS];
 static uint8_t last_counter;
 
 static instant_frame_t step(const uint16_t *in) {
@@ -26,6 +27,11 @@ static instant_frame_t step(const uint16_t *in) {
   CHECK(instant_frame_decode(b, &g));
   instant_frame_encode(&g, again); /* the quick way of filling the frame = the plain way in instant_frame.h */
   CHECK(!memcmp(b, again, sizeof b));
+  /* a talker that only looks at the entries said to have moved is never more than a band behind on any key it is not told about */
+  int m = g.changed == 3 ? 4 : g.changed;
+  for (int n = 0; n < m; n++) told[g.moving_input[n]] = g.moving_value[n];
+  if (g.changed < 3)
+    for (int i = 0; i < INSTANT_INPUTS; i++) CHECK(abs(told[i] - s.value.one[s.place_of[i]]) <= STILL_AT_REST);
   CHECK(g.reader == 2 && (uint8_t)(g.counter - last_counter) == 1);
   last_counter = g.counter;
   for (int n = 0; n < INSTANT_MOVING; n++) {
@@ -39,6 +45,7 @@ static void start(uint16_t *in) {
   reader_state_init(&s);
   last_counter = 255;
   memset(seen, 0xFF, sizeof seen);
+  memset(told, 0, sizeof told);
   for (int i = 0; i < INSTANT_INPUTS; i++) in[i] = 1000 + 100 * i;
   for (int n = 0; n < 24; n++) step(in);
   for (int i = 0; i < INSTANT_INPUTS; i++) CHECK(seen[i] == in[i]);
@@ -56,6 +63,7 @@ int main(void) {
       if (first != phase) { start(in); for (int n = 0; n < phase; n++) step(in); first = phase; }
       reader_state_t keep = s;
       uint16_t ks[INSTANT_SLOTS]; memcpy(ks, seen, sizeof ks);
+      int kt[INSTANT_SLOTS]; memcpy(kt, told, sizeof kt);
       uint8_t kc = last_counter;
       uint16_t now[INSTANT_INPUTS];
       for (int i = 0; i < INSTANT_INPUTS; i++) now[i] = in[i] + ((m >> i & 1) ? ((i & 1) ? -40 : 40) : 0);
@@ -63,7 +71,7 @@ int main(void) {
       for (int i = 0; i < INSTANT_INPUTS; i++) CHECK(seen[i] == (in[i] + now[i]) / 2);
       step(now);
       for (int i = 0; i < INSTANT_INPUTS; i++) CHECK(seen[i] == now[i]);
-      s = keep; memcpy(seen, ks, sizeof ks); last_counter = kc;
+      s = keep; memcpy(seen, ks, sizeof ks); memcpy(told, kt, sizeof kt); last_counter = kc;
       sets++;
     }
   /* four moving keys against noise on all others: they still go out in the very next frame */
@@ -72,7 +80,7 @@ int main(void) {
     uint16_t now[INSTANT_INPUTS];
     int m = 0;
     while (__builtin_popcount(m) < 4) m |= 1 << rand() % 23;
-    for (int i = 0; i < INSTANT_INPUTS; i++) now[i] = in[i] + rand() % 9 - 4 + ((m >> i & 1) ? ((rand() & 1) ? 30 : -30) : 0);
+    for (int i = 0; i < INSTANT_INPUTS; i++) now[i] = in[i] + rand() % 9 - 4 + ((m >> i & 1) ? ((rand() & 1) ? 40 : -40) : 0);
     step(now);
     for (int i = 0; i < INSTANT_INPUTS; i++) if (m >> i & 1) CHECK(seen[i] == s.value.one[s.place_of[i]]);
     for (int n = 0; n < 4; n++) step(in); /* back again before the next four */

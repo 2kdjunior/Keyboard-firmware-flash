@@ -1467,6 +1467,23 @@ static bool soul_pending_task(void) {
 #define soul_pending_task() false
 #endif
 
+#if defined(MATRIX_REPORT_FIRST)
+bool soul_layout_idle(void) {
+  // Whether soul_layout_task has nothing that could belong into the report
+  // of the change just made: no Quick Stop in this profile, no Multi-tap key
+  const uint8_t prof = eeconfig->current_profile;
+  uint32_t busy = soul_settings->qstop[prof];
+  for (uint32_t p = 0; p < SOUL_NUM_PAIRS; p++)
+    busy |= qs[p].on;
+  for (uint32_t i = 0; i < SOUL_NUM_MULTI; i++)
+    busy |= mt[i].on | (soul_settings->multi[prof][i].key < NUM_KEYS);
+#if !defined(soul_pending_task)
+  busy |= soul_pending_profile != 255;
+#endif
+  return !busy;
+}
+#endif
+
 bool soul_layout_task(void) {
   const bool switched = soul_pending_task();
   bool changed = soul_qstop_task();

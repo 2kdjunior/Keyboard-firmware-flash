@@ -1,6 +1,7 @@
 """The real Soul Instant 68 talker image, from reset to key reports on USB.
 
     python3 instant_emu.py build/soul-instant/firmware.elf [cpi=1.25] [--quick]
+                          [--timing [n=150]]     only part 3
 
 Runs the .bin that goes on the chip in Unicorn, starting at 0x08000000 like
 the chip does. Around it:
@@ -35,6 +36,7 @@ ELF = Path(sys.argv[1]).resolve()
 OPT = dict(a.split("=", 1) for a in sys.argv[2:] if "=" in a)
 CRC_UNIT = "--no-crc-unit" not in sys.argv    # the unit's CRC-16 is not what the driver expects
 QUICK = "--quick" in sys.argv
+TIMING = "--timing" in sys.argv
 CPI = float(OPT.get("cpi", 1.25))
 IMAGE = ELF.with_name("soul-instant.bin").read_bytes()
 SRC = Path(__file__).resolve().parents[4]
@@ -443,26 +445,34 @@ class Board:
     def _fall(self, r, e, t):
         if e != self.epoch[r]:
             return
-        # The lap just read: its middle is about half a lap ago
+        # The lap just read: a jump of the sensor is half in the talker's memory
+        # 17.3 us later on average (reader/tests/test_chip.py): 3.5 until a lap
+        # catches it, 6.2 for the wire and the rest before the select falls
         v = (ctypes.c_uint16 * 23)()
         for i in range(23):
             k = AT.get((r, i))
             if k is None:
                 v[i] = 0
                 continue
-            x = self.travel(k, t - 1.6 * MHZ)
+            x = self.travel(k, t - 7.6 * MHZ)
             x = self.rest[k] + (-x if k in self.falls else x) + self.rnd.gauss(0, 1.5)
             v[i] = max(0, min(4095, round(x)))
         b = (ctypes.c_uint8 * 16)()
         LIB.lap(r, v, b)
         b = bytes(b)
+        if self.lie and self.lie[0] == r:
+            # One frame that says something moved that did not, with a right CRC
+            x = self.lie[1] << 12 | self.lie[2]
+            b = bytes([0xA4 | r + 1, b[1], x >> 9, x >> 1 & 255, (x & 1) << 7 | b[4] & 127]) + b[5:14]
+            b += struct.pack(">H", binascii.crc_hqx(b, 0xFFFF))
+            self.lie = None
         if r in self.wrong_build and b[10] & 15 == 11:
             b = b[:12] + bytes([b[12] & 0xF0, 99])
             b += struct.pack(">H", binascii.crc_hqx(b, 0xFFFF))
         self.cs_low[r] = t
         self.at(t + 6.2 * MHZ, lambda: self._rise(r, e, t, b))
 
-    glitch = None
+    glitch = lie = None
 
     def _rise(self, r, e, t, b):
         if e != self.epoch[r]:
@@ -568,9 +578,10 @@ ok(b.loads == [], "all three readers answer with the build carried here: nothing
 ok(not any(x[0] in ("bad-write", "bad-erase") or x[1] < 0x08033800 for x in b.log if x[0] != "reg"),
    "only the settings pages are written")
 core = SYMS["instant_core"]
+RD, RD_BUILD = 36, 24                         # ic_reader_t: its size, where its build is
 ok(b.plug(), "the PC sets it up")
 b.run(None, 8)
-counts = lambda: [struct.unpack("<4I", bytes(b.uc.mem_read(core + 40 * r, 16))) for r in range(3)]  # noqa: E731
+counts = lambda: [struct.unpack("<4I", bytes(b.uc.mem_read(core + RD * r, 16))) for r in range(3)]  # noqa: E731
 rd = counts()
 b.run(None, 20)
 rd2 = counts()
@@ -583,7 +594,7 @@ b.got.clear()
 HID = struct.unpack("<256H", IMAGE[SYMS["keycode_to_hid"] - FLASH:][:512])
 wrong = []
 pressed_at = []
-for k in (range(68) if not QUICK else range(0, 68, 9)):
+for k in () if TIMING else range(68) if not QUICK else range(0, 68, 9):
     if k == 63:                               # Fn is not a key of its own
         continue
     b.got.clear()
@@ -597,7 +608,7 @@ for k in (range(68) if not QUICK else range(0, 68, 9)):
     pressed_at.append(next(iter(r[0][1]), None) if r else None)
 want = [HID[c] & 0xFF for c in struct.unpack_from("<68H", bytes(b.uc.mem_read(b.r32(SYMS["eeconfig"]), 4096)), 0)] if False else None
 ok(not wrong, f"each key goes down and up alone ({len(pressed_at)} keys) {wrong[:3]}")
-if not QUICK:
+if not QUICK and not TIMING:
     ab = {KEYS[k]["legend"]: h for k, h in zip([k for k in range(68) if k != 63], pressed_at)}
     letters = {c: 4 + i for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ")} | {str((i + 1) % 10): 30 + i for i in range(10)}
     ok(all(ab[c] == h for c, h in letters.items()), "letters and digits give their own codes")
@@ -614,7 +625,8 @@ def latency(b, n, us=4000):
     r_, land, looks, dec = [0], [0], [], []
 
     def poll(t):
-        land[0] = b.lands[r_[0]][-1] if b.lands[r_[0]] else 0
+        if b.uc.reg_read(UC_ARM_REG_R0) == r_[0]:
+            land[0] = b.lands[r_[0]][-1]
 
     def look(t):
         if b.uc.reg_read(UC_ARM_REG_R0) == k and (not looks or looks[-1] != land[0]):
@@ -623,7 +635,7 @@ def latency(b, n, us=4000):
     def column(t):
         if b.uc.mem_read(SYMS["layout_key_changed"], 1)[0] and not dec:
             dec.append((t, looks[-1], looks[-1] - looks[-2] if len(looks) > 1 else 0))
-    b.marks[SYMS["instant_link_poll.part.0"] & ~1] = poll
+    b.marks[SYMS["link_take"] & ~1] = poll
     b.marks[SYMS["matrix_scan_wake"] & ~1] = b.marks[SYMS["matrix_scan_key"] & ~1] = look
     b.marks[SYMS["layout_column_task"] & ~1] = column
     ks = [k for k in range(68) if k != 63 and b.level[k] == 0 and not b.travel(k, b.cyc)]
@@ -645,12 +657,31 @@ def latency(b, n, us=4000):
     return out
 
 
+def jumps(b, n):
+    """Sensor to PC: a key's level jumps by 1000 counts (nothing moves faster).
+    -> report ready, -> taken by the PC"""
+    ks = [k for k in range(68) if k != 63 and b.level[k] == 0 and not b.travel(k, b.cyc)]
+    out = []
+    for _ in range(n):
+        k = b.rnd.choice(ks)
+        b.run(None, 1 + b.rnd.random() * 0.4)
+        b.got.clear()
+        t = b.press(k, 1000, wait=5)
+        b.run(None, 1)
+        rep = b.reports(t)
+        out.append((rep[0][2] - t, rep[0][0] - t) if rep else None)
+        b.press(k, 0, us=300)
+        b.run(None, 1.5)
+        b.moves = [m for m in b.moves if m[1] != k]
+    return out
+
+
 def show(what, v):
     v = sorted(v)
     print(f"  {what:44s} mean {sum(v) / len(v) / MHZ:6.1f}  median {v[len(v) // 2] / MHZ:6.1f}  95% {v[int(len(v) * .95)] / MHZ:6.1f}  worst {v[-1] / MHZ:6.1f} us")
 
 
-n = 12 if QUICK else 150
+n = int(OPT.get("n", 12 if QUICK else 150))
 
 
 def timing(what):
@@ -661,6 +692,11 @@ def timing(what):
     show("between two looks at the moving key", [x[1] for x in v])
     show("newest frame used -> report ready for USB", [x[2] for x in v])
     show("report ready -> taken by the PC's next poll", [x[3] for x in v])
+    j = jumps(b, n)
+    ok(all(j), f"{n} jumps of 1000 counts, {what}: all reported")
+    j = [x for x in j if x]
+    show("sensor jumps -> report ready", [x[0] for x in j])
+    show("sensor jumps -> in the PC", [x[1] for x in j])
     return sorted(x[2] for x in v)[int(len(v) * .95)] / MHZ
 
 
@@ -675,6 +711,9 @@ ok(timing("three others held") < 110 * LIMIT, f"95% within {110 * LIMIT} us")
 for k in held:
     b.press(k, 0, us=1000)
 b.run(None, 4)
+
+if TIMING:
+    sys.exit(fails != 0)
 
 # The main loop itself
 loops = []
@@ -692,6 +731,26 @@ b.marks.clear()
 b.run(None, 2)
 ok(b.reports()[-1][1] == {4, 22, 7, 26, 19, 34}, "six keys down together are all held")
 
+# A long stop (a flash erase): no burst after it, nothing changes
+b.got.clear()
+b.cyc += 4000 * MHZ
+loops.clear()
+b.marks[SYMS["analog_task"] & ~1] = loops.append
+b.run(None, 6)
+b.marks.clear()
+d = [y - x for x, y in zip(loops, loops[1:])]
+ok(max(d[:3]) < 400 * MHZ * LIMIT and max(d[20:]) < 150 * MHZ * LIMIT and not b.reports(),
+   f"4 ms of standstill: the passes after it take {max(d[:3]) / MHZ:.0f} us, then at most {max(d[20:]) / MHZ:.0f}, no key changes")
+# A frame that lies with a right CRC (one in 65,536 damaged ones)
+b.got.clear()
+still, down = key("L"), key("A")
+for _ in range(4):
+    b.lie = (*WHERE[still], 3600)
+    b.run(None, 1.3)
+    b.lie = (*WHERE[down], b.rest[down])
+    b.run(None, 1.3)
+ok(not b.reports(), "a single wrong reading neither presses a key at rest nor lets a held one go")
+
 # --- 4. A reader falls silent, comes back, is bent by one clock ----------------
 b.got.clear()
 r = WHERE[key("A")][0]
@@ -706,10 +765,10 @@ b.resume(r)
 b.run(None, 3)
 ok(b.reports()[-1][1] == {4, 22, 7, 26, 19, 34}, "it comes back: keys still down are down again")
 b.got.clear()
-before = b.r32(core + 40 * r + 12)
+before = b.r32(core + RD * r + 12)
 b.glitch = r
 b.run(None, 1)
-st = struct.unpack("<4I", bytes(b.uc.mem_read(core + 40 * r, 16)))
+st = struct.unpack("<4I", bytes(b.uc.mem_read(core + RD * r, 16)))
 ok(st[3] == before + 1 and not b.reports(), f"one extra clock edge: lined up again, no key changed (bad frames {st[1]}, missed {st[2]})")
 for k in six:
     b.press(k, 0, us=1000)
@@ -781,7 +840,7 @@ ok(odd.reports()[-1][1] == {4}, "... and the 67 others, taken for the same, put 
 b = Board(missing={1}, wrong_build={2})
 b.boot()
 ok(b.loads == [0b110], f"reader 2 silent, reader 3 an old build: the loader is asked for those two ({b.loads})")
-rd = [b.uc.mem_read(core + 40 * r + 28, 2) for r in range(3)]
+rd = [b.uc.mem_read(core + RD * r + RD_BUILD, 2) for r in range(3)]
 ok(all(x[0] | x[1] << 8 == BUILD for x in rd), "all three run the right build after it")
 
 

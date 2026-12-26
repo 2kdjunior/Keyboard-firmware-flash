@@ -552,7 +552,8 @@ bit 2 this one's has, [8..9] us between two turns of a key at rest.
 
 [1] = 1, 2 or 3, one reader: [1] the same, [2] bit 0 heard now, bit 1 it says it is another reader
 (its legs 40/41, or crossed wires), [3..4] the build it runs (0 = not told yet), then since power-up
-[5..8] good frames, [9..12] bad ones, [13..16] missed ones, [17..20] times its stream was lined up
+[5..8] frames with its number in the first byte, [9..12] bad ones (another first byte, or a wrong CRC in a frame
+that was used), [13..16] missed ones, [17..20] times its stream was lined up
 again, [21..22] times it fell silent for 1 ms. [23] status, [24] error, [25] tries and [26..29]
 detail of the loader (`instant/loader/instant_loader.h`). [30..32] inputs whose reading falls when
 the key goes down, [33..35] inputs that have shown it themselves (bit = input of the reader).

@@ -244,6 +244,10 @@ uint32_t analog_fault_count(void);
  * @return Number of columns
  */
 uint32_t analog_num_columns(void);
+#if defined(ANALOG_LIVE_WAKE)
+// Columns converted so far, all together
+uint32_t analog_columns_done(void);
+#endif
 
 /**
  * @brief The keys read in a column

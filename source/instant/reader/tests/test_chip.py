@@ -24,7 +24,7 @@ def crc(b):
         for _ in range(8): c = (c << 1 ^ 0x1021 if c & 0x8000 else c << 1) & 0xFFFF
     return c
 def decode(b):
-    assert len(b) == 16 and b[0] >> 2 == 0x28 and crc(b[:14]) == b[14] << 8 | b[15], b.hex()
+    assert len(b) == 16 and b[0] >> 4 == 0xA and crc(b[:14]) == b[14] << 8 | b[15], b.hex()
     v = int.from_bytes(b[2:11], 'big'); mv = [(v >> s & 0x1FFFF) for s in (55, 38, 21, 4)]; p = v & 15; w = int.from_bytes(b[11:14], 'big')
     return b[0] & 3, b[1], [(m >> 12, m & 4095) for m in mv], p, (w >> 12, w & 4095)
 def follow(frames, reader, picture=None):

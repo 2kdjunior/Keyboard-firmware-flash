@@ -206,6 +206,16 @@ def finish_vendor_image(elf: Path, raw: Path, vendor: dict, kb: str) -> None:
         data = bytes.fromhex(block["hex"])
         assert at >= origin + len(img), "tail block overlaps the image"
         img += b"\xff" * (at - origin - len(img)) + data
+    if "header_sha256" in vendor:
+        # What is before the program also starts it, and is what goes back to
+        # the USB loader after an update that was cut off. An update writes
+        # the same bytes over it, so losing power then is harmless as long as
+        # they never change between two builds
+        import hashlib
+        got = hashlib.sha256(img[:hdr]).hexdigest()
+        if got != vendor["header_sha256"]:
+            sys.exit(f"the first {hdr} bytes have changed (sha256 {got}): boards out there would not survive "
+                     "an update that is cut off while they are written")
     raw.write_bytes(bytes(img))
     named = raw.parent / f"{kb}.bin"
     named.write_bytes(bytes(img))
@@ -778,10 +788,7 @@ def main() -> None:
         # Soul Instant 68: the readers' programmer and the readers' program
         # it carries (instant/PLAN.md)
         inst = ROOT / "instant"
-        # (stm32g4_flash.c is built by fw/src/hardware/at32f405xx/instant_loader_flash.c)
         for s in sorted((inst / "loader").glob("*.c")):
-            if s.name == "stm32g4_flash.c":
-                continue
             jobs.append((s, common + warn_src))
     objs = []
     procs = []

@@ -17,9 +17,10 @@
  * While everything is well no interrupt runs at all.
  *
  * Readings go to the matrix two ways: a key that moves as soon as its frame
- * is in (analog_live_take), and every key in turn on one of six columns
- * (three readers, two halves each), every INSTANT_SCAN_US by the clock, with
- * the average of all it read since the last time.
+ * is in (analog_live_take; the readers say in each frame whether anything
+ * moved, so the others cost next to nothing), and every key in turn on one of
+ * twelve columns (three readers, four parts each), every INSTANT_SCAN_US by the
+ * clock, with the average of its last readings, taken out of the ring then.
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
@@ -39,6 +40,18 @@
 #define IC_FRAME_CRC(a, b, c, d)                                               \
   (link_crc_unit ? link_crc(a, b, c, d) : ic_frame_crc(a, b, c, d))
 static bool link_crc_unit;
+// (In between the unit is the settings' again: crc32_compute)
+__attribute__((always_inline)) static inline void link_crc_mine(void) {
+  CRC->poly = 0x1021u;
+  CRC->idt = 0xFFFFu;
+}
+__attribute__((always_inline)) static inline void link_crc_back(void) {
+  CRC->poly = 0x04C11DB7u;
+  CRC->idt = 0xFFFFFFFFu;
+  CRC->ctrl = 1u;
+}
+#define IC_CRC_BEGIN link_crc_mine
+#define IC_CRC_END link_crc_back
 __attribute__((always_inline)) static inline uint32_t
 link_crc(uint32_t w0, uint32_t w1, uint32_t w2, uint32_t w3) {
   CRC->ctrl = CRC_RST_16B;
@@ -49,17 +62,6 @@ link_crc(uint32_t w0, uint32_t w1, uint32_t w2, uint32_t w3) {
   return CRC->dt & 0xFFFFu;
 }
 #include "soul_instant.h"
-
-// (Between two looks the unit is the settings' again: crc32_compute)
-static inline void link_crc_mine(void) {
-  CRC->poly = 0x1021u;
-  CRC->idt = 0xFFFFu;
-}
-static inline void link_crc_back(void) {
-  CRC->poly = 0x04C11DB7u;
-  CRC->idt = 0xFFFFFFFFu;
-  CRC->ctrl = 1u;
-}
 
 static void link_crc_check(void) {
   crm_periph_clock_enable(CRM_CRC_PERIPH_CLOCK, TRUE);
@@ -84,10 +86,23 @@ static void link_crc_check(void) {
 #define RING_SAFE_CYCLES ((RING_FRAMES - 2u) * LAP_CYCLES)
 // No good frame for this long: the reader is silent, its keys let go
 #define SILENT_CYCLES (1000u * US)
-#define COLUMNS 6u
+#define COLUMNS 12u
+#define PARTS (COLUMNS / IC_READERS) // of a reader's inputs
+#define PART_INPUTS (24u / PARTS)
 #define COLUMN_CYCLES (INSTANT_SCAN_US * US / COLUMNS)
-// Inputs of the first half (columns 0-2), the rest are columns 3-5
-#define HALF_INPUTS 12u
+// How far back the slots are read: two of each input. The rest of the ring is
+// what may come in while that is done
+#define RING_LOOK 24u
+// A key that moved and that nothing new is said of still is where it was, but
+// the matrix' filter goes only a part of the way with each reading: it is
+// worked on again with the same one, a lap apart, until it is there
+#define SETTLE_CYCLES LAP_CYCLES
+#define SETTLE_COUNTS 6u
+#define SETTLE_MOST 12u
+// ... but further off than this only once its slot has said the same: one
+// frame in 65,536 damaged ones has the right CRC, and the matrix lets a
+// reading that nothing agrees with go by
+#define SETTLE_SURE 64u
 
 ic_t instant_core;
 
@@ -110,12 +125,19 @@ static uint32_t link_ring[IC_READERS][RING_BYTES / 4];
 
 typedef struct {
   volatile bool arming; // waiting for the pause between two frames
-  uint8_t at;           // next frame to take from the ring
-  uint32_t seen;        // when the last good frame was found
+  uint8_t at;           // next frame to look at in the ring
+  uint32_t seen;        // when a frame with a good CRC was last found
+  uint32_t looked;      // when the ring was last looked at
+  uint32_t came;        // ... and had new frames in it
+  uint32_t frames;      // looked at so far
+  uint32_t taken[PARTS]; // ... when the slots of each part were last taken
 } link_state_t;
 static link_state_t link_state[IC_READERS];
+static inline void link_taken(link_state_t *s) {
+  for (uint32_t h = 0; h < PARTS; h++)
+    s->taken[h] = s->frames;
+}
 static bool link_on;
-static uint32_t link_looked;
 
 // The matrix' side
 static bool link_columns_on; // the matrix has calibrated
@@ -123,11 +145,13 @@ static bool link_columns_on; // the matrix has calibrated
 // no rest value yet: they stay out of it until instant_link_new_reader has
 // had them calibrated
 static uint8_t link_known;
-static uint32_t col_seq[COLUMNS], col_cycles[COLUMNS], col_due;
+static uint32_t col_seq[COLUMNS], col_cycles[COLUMNS], col_due, col_done;
 static uint8_t col_at;
 static uint32_t live_set[IC_READERS]; // inputs of the keys it follows
 static uint8_t live_reader;           // next to be looked at
-static uint8_t live_left;             // readers left in this round
+static uint8_t live_left = IC_READERS; // readers left in this round
+static uint32_t settle[IC_READERS]; // inputs of the keys that have to settle
+static uint32_t settle_at[IC_READERS];
 static uint32_t live_todo;            // inputs of live_reader left in it
 
 //--------------------------------------------------------------------+
@@ -166,6 +190,8 @@ __attribute__((always_inline)) static inline void link_select_up(uint32_t r) {
     return;
   EXINT->inten &= ~h->cs;
   link_state[r].at = 0;
+  // (What the ring still holds is from before)
+  link_taken(&link_state[r]);
   __DMB();
   link_state[r].arming = false;
 }
@@ -252,12 +278,11 @@ void instant_link_init(void) {
 void instant_link_start(void) {
   const uint32_t now = board_cycle_count();
   for (uint32_t r = 0; r < IC_READERS; r++) {
-    link_state[r].seen = now;
+    link_state[r].seen = link_state[r].looked = now;
     instant_core.reader[r].counting = false;
     instant_core.reader[r].bad_run = 0;
     link_arm(r);
   }
-  link_looked = now;
   link_on = true;
 }
 
@@ -308,51 +333,120 @@ static void link_silent(uint32_t r) {
   }
 }
 
+// Frames of reader r have had a good CRC: that counts from when its newest one
+// came (the slots in the ring are looked at up to INSTANT_SCAN_US later)
+static inline void link_heard(uint32_t r) {
+  ic_reader_t *const rd = &instant_core.reader[r];
+  if (rd->checked) {
+    rd->checked = false;
+    rd->alive = true;
+    link_state[r].seen = link_state[r].came;
+  }
+}
+
+/** Reader r's new frames: up to `to` in the ring. `late`: only the last one */
+__attribute__((noinline)) static void link_take(uint32_t r, uint32_t to,
+                                                bool late, uint32_t now) {
+  link_state_t *const s = &link_state[r];
+  ic_reader_t *const rd = &instant_core.reader[r];
+  if (late) {
+    s->at = (uint8_t)((to + RING_FRAMES - 1u) % RING_FRAMES);
+    link_taken(s);
+  }
+  // (In two goes when they run over the end of the ring)
+  const uint32_t *const ring = link_ring[r];
+  const uint32_t at = s->at;
+  s->frames += (to - at) % RING_FRAMES;
+  if (__builtin_expect(to < at && to, 0)) {
+    ic_walk(&instant_core, r, &ring[at * 4u], &ring[RING_FRAMES * 4u]);
+    ic_walk(&instant_core, r, ring, &ring[to * 4u]);
+  } else {
+    ic_walk(&instant_core, r, &ring[at * 4u],
+            &ring[(to ? to : RING_FRAMES) * 4u]);
+  }
+  s->at = (uint8_t)to;
+  s->came = now;
+  link_heard(r);
+  if (__builtin_expect(rd->bad_run >= IC_BAD_LIMIT && !rd->wrong_reader, 0)) {
+    rd->bad_run = 0;
+    rd->counting = false;
+    rd->resyncs++;
+    link_arm(r);
+  }
+}
+
+// Reader r's frames that have come in
+__attribute__((always_inline)) static inline void link_look(uint32_t r,
+                                                            uint32_t now) {
+  link_state_t *const s = &link_state[r];
+  // (After a flash erase or another long stop: only the newest frame counts,
+  // the ones the ring lost show as missed)
+  const bool late = now - s->looked > RING_SAFE_CYCLES;
+  s->looked = now;
+  if (late)
+    // (Not the reader's silence but this program's)
+    s->seen = now;
+  const uint32_t to =
+      (RING_FRAMES - (link_hw[r].dma->dtcnt + 15u) / 16u) % RING_FRAMES;
+  if (to != s->at && !s->arming)
+    link_take(r, to, late, now);
+}
+
 void instant_link_poll(void) {
   if (!link_on)
     return;
   const uint32_t now = board_cycle_count();
-  // (After a flash erase or another long stop: only the newest frame counts,
-  // the ones the ring lost show as missed)
-  const bool late = now - link_looked > RING_SAFE_CYCLES;
-  link_looked = now;
-  link_crc_mine();
-  for (uint32_t r = 0; r < IC_READERS; r++) {
-    link_state_t *const s = &link_state[r];
-    ic_reader_t *const rd = &instant_core.reader[r];
-    if (!s->arming) {
-      const uint32_t to =
-          ((RING_BYTES - link_hw[r].dma->dtcnt) / 16u) % RING_FRAMES;
-      if (late && to != s->at)
-        s->at = (uint8_t)((to + RING_FRAMES - 1u) % RING_FRAMES);
-      if (s->at != to) {
-        // (In two goes when they run over the end of the ring)
-        const uint32_t end = to > s->at ? to : RING_FRAMES;
-        uint32_t good = ic_frames(&instant_core, r, &link_ring[r][s->at * 4u],
-                                  end - s->at);
-        if (end != to && to)
-          good += ic_frames(&instant_core, r, link_ring[r], to);
-        if (good) {
-          s->seen = now;
-          rd->alive = true;
-        }
-        s->at = (uint8_t)to;
-      }
-      if (rd->bad_run >= IC_BAD_LIMIT && !rd->wrong_reader) {
-        rd->bad_run = 0;
-        rd->counting = false;
-        rd->resyncs++;
-        link_arm(r);
-      }
-    }
-    if (rd->alive && now - s->seen > SILENT_CYCLES) {
+  for (uint32_t r = 0; r < IC_READERS; r++)
+    link_look(r, now);
+}
+
+// Whether each reader is still there: every column's turn
+static void link_check(uint32_t now) {
+  for (uint32_t r = 0; r < IC_READERS; r++)
+    if (instant_core.reader[r].alive &&
+        now - link_state[r].seen > SILENT_CYCLES &&
+        now - link_state[r].looked <= RING_SAFE_CYCLES) {
       link_silent(r);
       // It may come back in the middle of anything
-      if (!s->arming)
+      if (!link_state[r].arming)
         link_arm(r);
     }
-  }
+}
+
+/**
+ * The slots of a part of reader r's inputs, out of the frames that came since
+ * the last time and are safe in the ring (two of each input when it is called
+ * every INSTANT_SCAN_US). Right after link_look
+ */
+static void link_slots(uint32_t r, uint32_t part, uint32_t acc[PART_INPUTS]) {
+  link_state_t *const s = &link_state[r];
+  for (uint32_t i = 0; i < PART_INPUTS; i++)
+    acc[i] = 0;
+  if (s->arming)
+    return;
+  const uint32_t n = M_MIN(s->frames - s->taken[part], RING_LOOK);
+  if (!n)
+    return;
+  s->taken[part] = s->frames;
+  // The readers walk through the slot pairs in order, so the newest frame
+  // tells where in the ring each one is (after a lost frame not all of them:
+  // ic_slots looks at each frame's own number)
+  const uint32_t *const ring = link_ring[r];
+  const uint32_t newest = (s->at - 1u) % RING_FRAMES;
+  uint32_t back = ((ring[newest * 4u + 2u] >> 16 & 15u) + 12u -
+                   (part + 1u) * (PART_INPUTS / 2u) + 1u) % 12u;
+  link_crc_mine();
+  for (uint32_t j = 0; j < RING_LOOK; j += 12u)
+#pragma GCC unroll 3
+    for (uint32_t p = 0; p < PART_INPUTS / 2u; p++) {
+      const uint32_t b = (back + p) % 12u + j;
+      if (b < n)
+        ic_slots(&instant_core, r, &ring[(newest - b) % RING_FRAMES * 4u],
+                 (part + 1u) * (PART_INPUTS / 2u) - 1u - p,
+                 &acc[(PART_INPUTS / 2u - 1u - p) * 2u]);
+    }
   link_crc_back();
+  link_heard(r);
 }
 
 bool instant_link_wait(uint32_t frames, uint32_t ms) {
@@ -365,10 +459,22 @@ bool instant_link_wait(uint32_t frames, uint32_t ms) {
     bool all = true;
     for (uint32_t r = 0; r < IC_READERS; r++)
       all = all && instant_core.reader[r].good - from[r] >= frames;
-    if (all)
-      return true;
-    if (board_cycle_count() - start > ms * 1000u * US)
-      return false;
+    const bool end = all || board_cycle_count() - start > ms * 1000u * US;
+    // The keys' readings are in no column's hands here
+    for (uint32_t r = 0; r < IC_READERS; r++)
+      for (uint32_t h = 0; h < PARTS; h++)
+        if (end || link_state[r].frames - link_state[r].taken[h] >= 12u) {
+          uint32_t acc[PART_INPUTS];
+          link_slots(r, h, acc);
+          for (uint32_t i = 0; i < PART_INPUTS; i++) {
+            const uint32_t k = ic_map[r][h * PART_INPUTS + i];
+            if (k < NUM_KEYS)
+              ic_turn(&instant_core.key[k],
+                      &instant_core.slot[r][h * PART_INPUTS + i], acc[i]);
+          }
+        }
+    if (end)
+      return all;
   }
 }
 
@@ -407,20 +513,23 @@ static void link_turn(uint32_t k) {
 void analog_init(void) {
   instant_link_init();
   instant_board_start();
-  // A real reading for every key that has one before the matrix starts; the
-  // others stay at 0 (no sensor, for the matrix)
-  for (uint32_t k = 0; k < NUM_KEYS; k++)
-    ic_take16(&instant_core, k);
+  // (Every key that has a reading has it now; the others stay at 0: no sensor,
+  // for the matrix)
   col_due = board_cycle_count();
 }
 
-// A column's turn: the average of what its keys read since the last one
+// A column's turn: the average of its keys' last readings
 static void link_column(uint32_t now) {
+  link_check(now);
   const uint32_t c = col_at, r = c % IC_READERS;
-  const uint32_t from = c < IC_READERS ? 0 : HALF_INPUTS,
-                 to = c < IC_READERS ? HALF_INPUTS : IC_INPUTS;
+  link_look(r, now);
+  const uint32_t from = c / IC_READERS * PART_INPUTS,
+                 to = M_MIN(from + PART_INPUTS, IC_INPUTS);
+  uint32_t acc[PART_INPUTS];
+  link_slots(r, c / IC_READERS, acc);
   // (A silent reader's keys stay at the rest link_silent gave them)
   const bool usable = link_usable(r);
+  // (Late ones count for the turns they should have been)
   const uint32_t turns = (now - col_cycles[c]) / (COLUMN_CYCLES * COLUMNS);
   for (uint32_t i = from; i < to; i++) {
     const uint32_t k = ic_map[r][i];
@@ -430,21 +539,27 @@ static void link_column(uint32_t now) {
       ic_drop(&instant_core, k);
       continue;
     }
-    ic_take16(&instant_core, k);
-    if (link_columns_on)
-      ic_wake_from(&instant_core, k, key_matrix[k].adc_filtered);
-    if (link_columns_on &&
-        ic_wrong_way(&instant_core, k, key_matrix[k].adc_rest_value,
-                     turns))
+    ic_slot_t *const q = &instant_core.slot[r][i];
+    ic_key_t *const y = &instant_core.key[k];
+    ic_turn(y, q, acc[i - from]);
+    if (!link_columns_on)
+      continue;
+    const key_state_t *const km = &key_matrix[k];
+    q->wake = km->adc_filtered + IC_WAKE_COUNTS;
+    if (__builtin_expect(ic_wrong_way(y, km->adc_rest_value, turns), 0))
       link_turn(k);
   }
   col_cycles[c] = now;
   col_seq[c]++;
+  col_done++;
   col_at = (uint8_t)(c + 1u == COLUMNS ? 0 : c + 1u);
 }
 
 void analog_task(void) {
-  instant_link_poll();
+  // (With the matrix running, analog_live_take looks at every reader several
+  // times as often as this is called)
+  if (!link_columns_on)
+    instant_link_poll();
   const uint32_t now = board_cycle_count();
   if ((int32_t)(now - col_due) >= 0) {
     // (Held up for longer than a column: no catching up)
@@ -468,7 +583,7 @@ uint32_t analog_column_keys(uint32_t column, uint8_t *keys) {
   const uint32_t r = column % IC_READERS;
   uint32_t n = 0;
   for (uint32_t i = 0; i < IC_INPUTS; i++)
-    if ((i < HALF_INPUTS) == (column < IC_READERS) && ic_map[r][i] < NUM_KEYS)
+    if (i / PART_INPUTS == column / IC_READERS && ic_map[r][i] < NUM_KEYS)
       keys[n++] = ic_map[r][i];
   // (matrix_columns_init, at the end of the calibration)
   link_columns_on = true;
@@ -476,6 +591,8 @@ uint32_t analog_column_keys(uint32_t column, uint8_t *keys) {
     link_known |= (uint8_t)(1u << r);
   return n;
 }
+
+uint32_t analog_columns_done(void) { return col_done; }
 
 uint32_t analog_column_seq(uint32_t column) { return col_seq[column]; }
 
@@ -490,56 +607,102 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   memcpy(live_set, set, sizeof(live_set));
 }
 
-static void live_open(void) {
+// What input i's newest slot says, when that came after its last movement
+static bool link_confirm(uint32_t r, uint32_t i) {
+  link_state_t *const s = &link_state[r];
+  ic_slot_t *const q = &instant_core.slot[r][i];
+  if (s->frames - q->at < 12u || s->arming)
+    return false;
+  const uint32_t *const ring = link_ring[r];
+  const uint32_t newest = (s->at - 1u) % RING_FRAMES;
+  const uint32_t back =
+      ((ring[newest * 4u + 2u] >> 16 & 15u) + 12u - i / 2u) % 12u;
+  uint32_t acc[2] = {0, 0};
+  link_crc_mine();
+  ic_slots(&instant_core, r, &ring[(newest - back) % RING_FRAMES * 4u], i / 2u,
+           acc);
+  link_crc_back();
+  if (!(acc[i % 2u] >> 16))
+    return false;
+  q->last = acc[i % 2u] & 0xFFFu;
+  return true;
+}
+
+// The next reader's turn in a round: its new frames, then what moved
+static void live_open(uint32_t now) {
   const uint32_t r = live_reader;
+  link_look(r, now);
   ic_reader_t *const rd = &instant_core.reader[r];
-  live_todo = link_usable(r)
-                  ? (rd->touched & live_set[r]) | (rd->moved & ~live_set[r])
-                  : 0;
-  rd->touched = rd->moved = 0;
+  uint32_t todo = rd->moved;
+  for (uint32_t m = todo; m; m &= m - 1u) {
+    ic_slot_t *const q = &instant_core.slot[r][__builtin_ctz(m)];
+    q->left = SETTLE_MOST;
+    q->at = link_state[r].frames;
+  }
+  if (todo && !settle[r])
+    settle_at[r] = now;
+  settle[r] |= todo;
+  if (__builtin_expect(settle[r] != 0, 0) &&
+      now - settle_at[r] >= SETTLE_CYCLES) {
+    settle_at[r] = now;
+    for (uint32_t m = settle[r] & ~todo; m; m &= m - 1u) {
+      const uint32_t i = (uint32_t)__builtin_ctz(m), k = ic_map[r][i];
+      ic_slot_t *const q = &instant_core.slot[r][i];
+      const int32_t off =
+          k < NUM_KEYS
+              ? (int32_t)(q->last ^ q->turn) - key_matrix[k].adc_filtered
+              : 0;
+      if (off * off > (int32_t)(SETTLE_SURE * SETTLE_SURE) &&
+          !link_confirm(r, i))
+        continue;
+      if (q->left && off * off > (int32_t)(SETTLE_COUNTS * SETTLE_COUNTS)) {
+        q->left--;
+        todo |= 1u << i;
+      } else {
+        settle[r] &= ~(1u << i);
+      }
+    }
+  }
+  if (!todo)
+    return;
+  rd->moved = 0;
+  live_todo = link_usable(r) ? todo : 0;
 }
 
 bool analog_live_take(analog_live_t *out) {
   // A round: what is in the ring now, each reader once. The frames that come
   // in while the matrix works on it are the next round's, so the main loop
-  // goes on however fast they come
-  if (live_left == 0) {
-    instant_link_poll();
-    live_left = IC_READERS;
-    live_open();
-  }
+  // goes on however fast they come. One key at a time, so that what it does
+  // goes out before the next one is worked on
   for (;;) {
     const uint32_t r = live_reader;
-    uint32_t n = 0;
-    while (live_todo && n < M_ARRAY_SIZE(out->key)) {
+    while (live_todo) {
       const uint32_t i = 31u - (uint32_t)__builtin_clz(live_todo);
       const uint32_t bit = 1u << i, k = ic_map[r][i];
       live_todo &= ~bit;
-      if (live_set[r] & bit) {
-        if (!(instant_core.slot[r][i].acc >> 20))
-          continue; // its column's turn has just had it
-        out->raw16[n] = (uint16_t)ic_take16(&instant_core, k);
-      } else {
-        // At rest until now: only when it has clearly moved
-        const ic_slot_t *const q = &instant_core.slot[r][i];
-        const uint32_t v = q->last ^ q->turn;
-        if (v <= q->wake)
-          continue;
-        out->raw16[n] = (uint16_t)(v * 16u);
-        ic_drop(&instant_core, k);
-        instant_core.key[k].value = (uint16_t)v;
-      }
-      out->key[n++] = (uint8_t)k;
-    }
-    if (n) {
-      out->n = (uint8_t)n;
-      out->cycles = link_state[r].seen;
+      if (k >= NUM_KEYS)
+        continue;
+      ic_slot_t *const q = &instant_core.slot[r][i];
+      const uint32_t v = q->last ^ q->turn;
+      // At rest until now: only when it has clearly moved
+      if (!(live_set[r] & bit) && v <= q->wake)
+        continue;
+      instant_core.key[k].value = (uint16_t)v;
+      out->raw16[0] = (uint16_t)(v * 16u);
+      out->key[0] = (uint8_t)k;
+      out->n = 1;
+      out->cycles = link_state[r].looked;
       return true;
     }
-    live_reader = (uint8_t)(r + 1u == IC_READERS ? 0 : r + 1u);
-    if (--live_left == 0)
+    if (live_left == 0) {
+      // (Ends here; the next call begins the next round)
+      live_left = IC_READERS;
       return false;
-    live_open();
+    }
+    live_left--;
+    live_reader = (uint8_t)(r + 1u == IC_READERS ? 0 : r + 1u);
+    if (link_on)
+      live_open(board_cycle_count());
   }
 }
 

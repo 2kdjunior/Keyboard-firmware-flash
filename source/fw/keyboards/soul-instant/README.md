@@ -21,7 +21,14 @@ readers' program. `instant/loader/make_load_file.py` makes the 256 KB file Soul 
 
 - **Into the USB loader, case closed:** Soul HE's button (0xD7), or hold Esc while plugging in. Without a working
   program it goes there by itself: the first 2 KB check the rest at every start, and three failed starts in a row end
-  there too. These 2 KB must stay the same in every version (the emulator prints their hash). Only a load cut off
-  while they are being written needs the BOOT button.
+  there too. These 2 KB must stay the same in every version (`build.py` stops when they do not:
+  `header_sha256` in `keyboard.json`). Only a load cut off while they are being written needs the BOOT button.
 - **Which way a key reads** is found per key, from its first press, and kept in flash (page 0x08033800, before the settings).
 - **Asleep** the sensors are looked at every 120 ms: a key held that long wakes the PC, a quick tap may not.
+- **How long a key takes** (emulator, 216 MHz x 1.25 cycles an instruction, 1.8 in brackets; the chip itself has never
+  been timed): newest frame in memory to report ready 17 us on average and 21 at worst (23 and 27), the same with three
+  other keys held. Before that 17 us from the sensor to memory, after it 0 to 125 us until the PC's next poll.
+  A key's live reading is worked on alone and its report goes out before what is written down about it
+  (`MATRIX_REPORT_FIRST`). The keys at rest have their turn every `INSTANT_SCAN_US`, in between.
+- **No waiting for the PC's poll:** a report is ready as soon as a key changes. Holding the last look back until just
+  before the poll would send no key change sooner.

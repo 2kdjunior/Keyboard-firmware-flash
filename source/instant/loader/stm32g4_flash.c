@@ -80,7 +80,7 @@ static instant_loader_error_t flash_clear(void) {
   if (sr & (SR_ERRORS | 1u)) TRY(swd_write(F_SR, SR_ERRORS | 1u));
   return INSTANT_LOADER_OK;
 }
-static instant_loader_error_t flash_unlock(void) {
+static instant_loader_error_t g4_flash_unlock(void) {
   uint32_t cr;
   TRY(swd_read(F_CR, &cr));
   if (cr & CR_LOCK) {
@@ -140,7 +140,7 @@ static instant_loader_error_t boot_setting(bool *wrote) {
   TRY(swd_read(F_OPTR, &o));
   if ((o & 0xFFu) != 0xAAu) { *why = o; return INSTANT_LOADER_ERR_LOCKED; }
   if (o & (OPT_nSWBOOT0 | OPT_nBOOT0)) return INSTANT_LOADER_OK; /* pin (12k to ground) or option bit says flash */
-  if ((e = flash_clear()) || (e = flash_unlock())) return e;
+  if ((e = flash_clear()) || (e = g4_flash_unlock())) return e;
   TRY(swd_write(F_OPTKEYR, 0x08192A3Bu));
   TRY(swd_write(F_OPTKEYR, 0x4C5D6E7Fu));
   uint32_t cr;
@@ -188,7 +188,7 @@ static instant_loader_error_t page_state(const uint8_t *image, uint32_t size, ui
 }
 static instant_loader_error_t page_erase(uint32_t page) {
   instant_loader_error_t e;
-  if ((e = flash_clear()) || (e = flash_unlock())) return e;
+  if ((e = flash_clear()) || (e = g4_flash_unlock())) return e;
   TRY(swd_write(F_CR, CR_PER | (page << 3)));
   TRY(swd_write(F_CR, CR_PER | (page << 3) | CR_STRT));
   e = flash_wait(100000);
@@ -197,7 +197,7 @@ static instant_loader_error_t page_erase(uint32_t page) {
 }
 static instant_loader_error_t page_write(const uint8_t *image, uint32_t size, uint32_t page) {
   instant_loader_error_t e;
-  if ((e = flash_clear()) || (e = flash_unlock())) return e;
+  if ((e = flash_clear()) || (e = g4_flash_unlock())) return e;
   TRY(swd_write(F_CR, CR_PG));
   const uint32_t start = page * PAGE, stop = (page + 1) * PAGE < size ? (page + 1) * PAGE : size;
   /* page 0 ends with its first double word, the stack and start address: without it the chip cannot start */
@@ -216,7 +216,7 @@ static instant_loader_error_t page_write(const uint8_t *image, uint32_t size, ui
 /* Zeros may be written over anything: no stack, no start address, so an old program cannot start from here on */
 static instant_loader_error_t start_kill(void) {
   instant_loader_error_t e;
-  if ((e = flash_clear()) || (e = flash_unlock())) return e;
+  if ((e = flash_clear()) || (e = g4_flash_unlock())) return e;
   TRY(swd_write(F_CR, CR_PG));
   TRY(swd_write_pair(FLASH_BASE_ADDR, 0, 0));
   e = flash_wait(1000);

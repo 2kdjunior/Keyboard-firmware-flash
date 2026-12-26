@@ -37,10 +37,21 @@ static instant_frame_t random_frame(uint32_t reader) {
     f.moving_input[i] = (uint8_t)(rnd() % 23);
     f.moving_value[i] = rnd() & 0xFFF;
   }
+  f.changed = rnd() & 3u;
   f.slot_pair = (uint8_t)(rnd() % 12);
   f.slot_value[0] = rnd() & 0xFFF;
   f.slot_value[1] = rnd() & 0xFFF;
   return f;
+}
+
+// One frame through both looks at it. Its first byte and counter are looked at
+// by ic_walk (its CRC only when it says that something moved), the slots by
+// ic_slots
+static uint32_t acc[2];
+static void take(uint32_t r, const uint32_t w[4]) {
+  acc[0] = acc[1] = 0;
+  ic_walk(&c, r, w, w + 4);
+  ic_slots(&c, r, w, w[2] >> 16 & 15u, acc);
 }
 
 int main(int argc, char **argv) {
@@ -81,41 +92,39 @@ int main(int argc, char **argv) {
     uint32_t w[4];
     words(&f, w);
     ic_reader_t *const rd = &c.reader[r];
-    rd->touched = rd->moved = 0;
-    const uint16_t build = rd->build;
-    CHECK(ic_frame(&c, r, w));
+    rd->moved = 0;
+    rd->checked = false;
+    const uint32_t good = rd->good, build = rd->build;
+    take(r, w);
+    CHECK(rd->good == good + 1 && rd->bad == 0 && rd->checked);
     CHECK(rd->counter == f.counter);
-    // The newest of each: slots, then the moving entries from the last
-    uint16_t want[24];
-    uint32_t seen = 0, moved = 0;
-    want[2 * f.slot_pair] = f.slot_value[0];
-    seen |= 1u << (2 * f.slot_pair);
-    want[2 * f.slot_pair + 1] = f.slot_value[1];
-    seen |= 1u << (2 * f.slot_pair + 1);
-    for (int i = 3; i >= 0; i--) {
+    // What it says moved: the first `changed` entries, all four for 3. Of an
+    // input told twice the first entry is the newest
+    uint32_t moved = 0;
+    uint16_t want[23] = {0};
+    for (int i = (f.changed == 3 ? 4 : f.changed) - 1; i >= 0; i--) {
       want[f.moving_input[i]] = f.moving_value[i];
-      seen |= 1u << f.moving_input[i];
       moved |= 1u << f.moving_input[i];
     }
-    CHECK(rd->build == (f.slot_pair == 11 ? f.slot_value[1] : build));
     CHECK(rd->moved == moved);
-    for (int i = 0; i < 23; i++) {
-      const uint32_t k = ic_map[r][i];
-      if (k == IC_NONE)
-        continue; // (the driver skips it)
-      CHECK((rd->touched >> i & 1) == (seen >> i & 1));
-      if (seen >> i & 1)
-        CHECK(ic_last(&c, k) == want[i]);
-      ic_take16(&c, k);
-    }
+    for (int i = 0; i < 23; i++)
+      if (moved >> i & 1)
+        CHECK(c.slot[r][i].last == want[i]);
+    CHECK(acc[0] == (f.slot_value[0] | 1u << 16) &&
+          acc[1] == (f.slot_value[1] | 1u << 16));
+    CHECK(rd->build == (f.slot_pair == 11 ? f.slot_value[1] : build));
   }
-  // Damaged ones: never taken when the plain decoder would not, never more
-  uint32_t passed = 0;
-  for (int t = 0; t < 2000000; t++) {
+  // Damaged ones: nothing is taken out of a frame with a wrong first byte or
+  // CRC. (The plain decoder also refuses inputs and pairs that do not exist;
+  // here they fall on places nobody reads. A frame that is damaged and still has the right CRC, one in
+  // 65,536 of them, nobody can tell: the matrix' filter needs two readings
+  // that agree before it follows a jump)
+  uint32_t passed = 0, damaged = 0;
+  for (int t = 0; t < 4000000; t++) {
     const instant_frame_t f = random_frame(1);
-    uint8_t b[16];
+    uint8_t b[16], was[16];
     instant_frame_encode(&f, b);
-    const int bits = 1 + (int)(rnd() % 6);
+    memcpy(was, b, 16);
     if (t & 1) { // shifted by some bits, as after a bent clock edge
       const int s = 1 + (int)(rnd() % 127);
       uint8_t q[32], z[16];
@@ -127,16 +136,27 @@ int main(int argc, char **argv) {
                          q[i + s / 8 + 1] >> (8 - s % 8));
       memcpy(b, z, 16);
     } else {
+      const int bits = 1 + (int)(rnd() % 6);
       for (int i = 0; i < bits; i++)
         b[rnd() % 16] ^= (uint8_t)(1u << (rnd() % 8));
     }
+    // (Two flips of the same bit leave it as it was)
+    const bool same = !memcmp(b, was, 16);
+    damaged += !same;
     uint32_t w[4];
     memcpy(w, b, 16);
-    instant_frame_t g;
-    const bool plain = instant_frame_decode(b, &g) && g.reader == 1;
-    CHECK(ic_frame(&c, 0, w) == plain);
-    passed += plain;
+    const bool plain = (b[0] & 0xF3) == 0xA1 &&
+                       instant_crc16(b, 14) == (b[14] << 8 | b[15]);
+    c.reader[0].moved = 0;
+    c.reader[0].checked = false;
+    take(0, w);
+    CHECK((acc[0] && acc[1]) == plain && !acc[0] == !acc[1]);
+    CHECK(c.reader[0].checked == plain);
+    CHECK(plain || !c.reader[0].moved);
+    CHECK(c.reader[0].moved <= IC_ALL_INPUTS);
+    passed += plain && !same;
   }
+  CHECK(passed < 120);
 
   // Missed frames are counted from the counter
   ic_init(&c);
@@ -145,12 +165,26 @@ int main(int argc, char **argv) {
   for (uint32_t i = 0; i < 300; i++) {
     f.counter = (uint8_t)(i + (i >= 100 ? 7 : 0));
     words(&f, w);
-    CHECK(ic_frame(&c, 1, w));
+    ic_walk(&c, 1, w, w + 4);
   }
   CHECK(c.reader[1].missed == 7 && c.reader[1].good == 300);
   // Another reader's frames are refused, and said so
   words(&f, w);
-  CHECK(!ic_frame(&c, 0, w) && c.reader[0].wrong_reader);
+  take(0, w);
+  CHECK(c.reader[0].good == 0 && !acc[0] && !acc[1] && !c.reader[0].moved &&
+        c.reader[0].wrong_reader);
+  // Many at once, two bad ones in the middle: they are the missed ones
+  uint32_t many[24 * 4];
+  f = random_frame(3);
+  for (uint32_t i = 0; i < 24; i++) {
+    f.counter = (uint8_t)(250 + i);
+    words(&f, &many[i * 4]);
+  }
+  many[10 * 4] ^= 0x40;
+  many[11 * 4] ^= 0x40;
+  ic_walk(&c, 2, many, many + 24 * 4);
+  CHECK(c.reader[2].good == 22 && c.reader[2].bad == 2 &&
+        c.reader[2].missed == 2 && c.reader[2].bad_run == 0);
 
   // A key that falls: turned round after IC_FLIP_TURNS turns, then rises. The
   // press shows at once, and the rest stays where the matrix mirrors it
@@ -161,17 +195,14 @@ int main(int argc, char **argv) {
   for (int t = 0; t < 40; t++) {
     const uint16_t v = t < 5 ? 2100 : 1200;
     f = (instant_frame_t){.reader = (uint8_t)(r + 1), .counter = (uint8_t)t};
-    for (int i = 0; i < 4; i++) {
-      f.moving_input[i] = (uint8_t)in;
-      f.moving_value[i] = v;
-    }
-    f.slot_pair = 11;
+    f.slot_pair = (uint8_t)(in / 2);
+    f.slot_value[in % 2] = v;
     words(&f, w);
-    ic_frame(&c, r, w);
-    ic_take16(&c, k);
+    take(r, w);
+    ic_turn(&c.key[k], &c.slot[r][in], acc[in % 2]);
     if (t == 4)
       rest = c.key[k].value;
-    if (t > 4 && ic_wrong_way(&c, k, rest, 1)) {
+    if (t > 4 && ic_wrong_way(&c.key[k], rest, 1)) {
       CHECK(!turned);
       ic_set_flip(&c, k, true);
       CHECK(ic_flip_learned(&c, k) && !ic_flip_learned(&c, k + 1));
@@ -184,10 +215,10 @@ int main(int argc, char **argv) {
   // A neighbour's magnet (100 counts) never turns a key
   for (int t = 0; t < 1000; t++) {
     c.key[k].value = (uint16_t)(rest - 100);
-    CHECK(!ic_wrong_way(&c, k, rest, 1));
+    CHECK(!ic_wrong_way(&c.key[k], rest, 1));
   }
-  printf("core_test: %u checks passed (%u of 2,000,000 damaged frames looked "
-         "good to both decoders)\n",
-         checks, passed);
+  printf("core_test: %u checks passed (%u of %u damaged frames had the right "
+         "CRC by chance)\n",
+         checks, passed, damaged);
   return 0;
 }

@@ -641,7 +641,12 @@ void layout_task(void) {
     last_ak_tick = timer_read();
   }
 
-#if defined(SOUL_SETTINGS_OFFSET)
+#if defined(MATRIX_REPORT_FIRST)
+  // (Nothing to add to this report: it does not wait for that)
+  const bool soul_later = should_send_reports && soul_layout_idle();
+  if (!soul_later && soul_layout_task())
+    should_send_reports = true;
+#elif defined(SOUL_SETTINGS_OFFSET)
   if (soul_layout_task())
     should_send_reports = true;
 #endif
@@ -650,6 +655,10 @@ void layout_task(void) {
     hid_send_reports();
     should_send_reports = false;
   }
+#if defined(MATRIX_REPORT_FIRST)
+  if (soul_later && soul_layout_task())
+    should_send_reports = true; // (sent below)
+#endif
 
   // Process deferred actions for the next matrix scan
   deferred_action_process();

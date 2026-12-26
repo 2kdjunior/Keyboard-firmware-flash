@@ -3,4 +3,4 @@
  * Raise it with every change to reader/: the talker rewrites any reader whose number differs from the one it carries.
  */
 #pragma once
-#define INSTANT_READER_BUILD 1
+#define INSTANT_READER_BUILD 2
