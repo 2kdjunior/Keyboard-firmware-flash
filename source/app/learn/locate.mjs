@@ -1,0 +1,382 @@
+// Where is the firmware in the traffic? For app/learn.
+//
+//  locateFile(steps, file)  the stock file is known: find its bytes in the
+//      messages (plain, or with every bit flipped, as some updaters send them)
+//  blindCandidates(steps)   it is not: find the messages that count upwards
+//      around a block of changing bytes, and put the blocks together
+//
+// Both give "carriers" (which message carries which bytes of the image) and
+// the passes they form. The image itself is always taken from the traffic.
+//
+// This program is free software: you can redistribute it and/or modify it under
+// the terms of the GNU General Public License as published by the Free Software
+// Foundation, either version 3 of the License, or (at your option) any later
+// version. See <https://www.gnu.org/licenses/>.
+import { getN } from "./sums.mjs";
+import { LearnError, same } from "./trace.mjs";
+
+const GRAM = 8;
+export const bodyOf = (s) => (s.k === "o" ? s.b : s.a || new Uint8Array(0));
+const mode = (arr) => { const m = new Map(); let best, n = 0; for (const v of arr) { const c = (m.get(v) || 0) + 1; m.set(v, c); if (c > n) { n = c; best = v; } } return [best, n]; };
+const blank = (b) => { for (let i = 0; i < b.length; i++) if (b[i] !== 0xff) return false; return true; };
+
+class Index {
+  constructor(file) {
+    this.file = file;
+    this.bits = Math.max(12, Math.min(20, Math.ceil(Math.log2(file.length + 1))));
+    this.head = new Int32Array(1 << this.bits).fill(-1);
+    this.next = new Int32Array(file.length);
+    for (let i = file.length - GRAM; i >= 0; i--) {
+      let flat = true;
+      for (let k = 1; k < GRAM && flat; k++) flat = file[i + k] === file[i];
+      if (flat) continue;                          // runs of one value say nothing about the place
+      const h = this.hash(file, i);
+      this.next[i] = this.head[h]; this.head[h] = i;
+    }
+  }
+  hash(b, o, x = 0) {
+    let h = 0;
+    for (let k = 0; k < GRAM; k++) h = Math.imul(h ^ (b[o + k] ^ x), 0x01000193) ^ (h >>> 15);
+    return (h ^ (h >>> 11)) & ((1 << this.bits) - 1);
+  }
+  // places of b[o..o+8) in the file, at most `max` (null: more)
+  find(b, o, x, max = 4) {
+    const out = [], f = this.file;
+    let steps = 0;
+    for (let i = this.head[this.hash(b, o, x)]; i >= 0; i = this.next[i]) {
+      if (++steps > 200) return null;
+      let k = 0;
+      while (k < GRAM && f[i + k] === (b[o + k] ^ x)) k++;
+      if (k < GRAM) continue;
+      out.push(i);
+      if (out.length > max) return null;
+    }
+    return out;
+  }
+  // longest run of the file in b, from positions p (list first, then all)
+  best(b, x, first) {
+    let best = null;
+    const need = b.length < 24 ? GRAM : Math.min(16, b.length);
+    const at = (p) => {
+      if (p + GRAM > b.length) return;
+      let flat = true;
+      for (let k = 1; k < GRAM && flat; k++) flat = b[p + k] === b[p];
+      if (flat) return;
+      const a = this.find(b, p, x);
+      if (!a || !a.length) return;
+      for (const f of a) {
+        let L = GRAM;
+        while (p + L < b.length && f + L < this.file.length && (b[p + L] ^ x) === this.file[f + L]) L++;
+        let p0 = p, f0 = f;
+        while (p0 > 0 && f0 > 0 && (b[p0 - 1] ^ x) === this.file[f0 - 1]) { p0--; f0--; L++; }
+        if (!best || L > best.run) best = { p: p0, f: f0, run: L, only: a.length === 1 };
+      }
+    };
+    for (const p of first) { at(p); if (best && best.run >= need) return best; }
+    for (let p = 0; p + GRAM <= b.length; p++) { at(p); if (best && best.run >= Math.max(need, (b.length - p) / 2)) break; }
+    return best && best.run >= need ? best : null;
+  }
+}
+
+export function locateFile(S, file) {
+  if (!file || file.length < 256) return null;
+  const idx = new Index(file);
+  let pick = null;
+  for (const x of [0, 0xff]) {
+    const favour = [], seeds = new Map();
+    S.forEach((s, i) => {
+      const b = bodyOf(s);
+      if (b.length < GRAM) return;
+      const r = idx.best(b, x, favour);
+      if (!r) return;
+      seeds.set(i, { ...r, inv: x === 0xff });
+      if (!favour.includes(r.p) && favour.length < 8) favour.push(r.p);
+    });
+    const bytes = [...seeds.values()].reduce((a, r) => a + r.run, 0);
+    if (!pick || bytes > pick.bytes) pick = { seeds, bytes };
+  }
+  if (pick.seeds.size < 3) return null;
+  return carriers(S, pick.seeds, file);
+}
+
+const comboOf = (s, r) => `${s.k}|${s.key}|${bodyOf(s).length}|${r.p}`;
+
+function carriers(S, seeds, file) {
+  // which layouts (channel, length, place of the data) are really used
+  const groups = new Map();
+  // a run may start a little early by chance: the usual start wins
+  const byLen = new Map();
+  for (const [i, r] of seeds) { const k = `${S[i].k}|${S[i].key}|${bodyOf(S[i]).length}`; (byLen.get(k) || byLen.set(k, []).get(k)).push(r); }
+  for (const rs of byLen.values()) {
+    const cnt = new Map(); for (const r of rs) cnt.set(r.p, (cnt.get(r.p) || 0) + 1);
+    for (const r of rs) for (let d = 1; d <= 4; d++) {
+      if (cnt.get(r.p + d) > 4 * cnt.get(r.p) && r.run > d + GRAM) { r.p += d; r.f += d; r.run -= d; break; }
+    }
+  }
+  for (const [i, r] of seeds) { const k = comboOf(S[i], r); (groups.get(k) || groups.set(k, []).get(k)).push(i); }
+  const main = new Map();
+  for (const [k, list] of groups) if (list.length >= Math.max(3, seeds.size * 0.01)) main.set(k, { list });
+  if (!main.size) return null;
+  // how many image bytes each carries
+  const order = [...seeds.keys()].filter((i) => main.has(comboOf(S[i], seeds.get(i)))).sort((a, b) => a - b);
+  const nOf = new Map();
+  order.forEach((i, q) => {
+    const r = seeds.get(i);
+    let n = r.run;
+    for (let z = q + 1; z < Math.min(order.length, q + 6); z++) { const d = seeds.get(order[z]).f - r.f; if (d > 0 && d <= r.run) { n = d; break; } if (d > 0) break; }
+    nOf.set(i, n);
+  });
+  for (const [k, g] of main) {
+    const ns = g.list.map((i) => nOf.get(i));
+    let [s, c] = mode(ns);
+    for (const v of new Set(ns)) if (v > s && ns.filter((x) => x === v).length >= Math.max(3, c * 0.2)) s = v;
+    const smp = S[g.list[0]];
+    Object.assign(g, { k: smp.k, key: smp.key, L: bodyOf(smp).length, p: seeds.get(g.list[0]).p, S: s, inv: seeds.get(g.list[0]).inv });
+    const K = [];
+    const b0 = bodyOf(smp);
+    for (let i = 0; i < g.L; i++) if (i < g.p || i >= g.p + s) if (g.list.every((q) => bodyOf(S[q])[i] === b0[i])) K.push([i, b0[i]]);
+    g.K = K; g.strong = K.some(([, v]) => v) || (smp.k !== "o" && K.length > 0);
+  }
+  const mains = [...main.values()];
+  const fits = (s, g) => {
+    const b = bodyOf(s), R = g.L - g.p - g.S;
+    if (s.k !== g.k || s.key !== g.key) return 0;
+    if (b.length === g.L) return g.K.every(([i, v]) => b[i] === v) ? g.S : 0;
+    if (b.length < g.L && b.length > g.p + R) return g.K.every(([i, v]) => (i < g.p ? b[i] : b[i - (g.L - b.length)]) === v) ? b.length - g.p - R : 0;
+    return 0;
+  };
+  const x8 = (g) => (g.inv ? 0xff : 0);
+  const eq = (b, g, f, n) => { for (let i = 0; i < n; i++) if ((b[g.p + i] ^ x8(g)) !== file[f + i]) return false; return true; };
+  const out = [];
+  let e = null, prev = null;
+  const push = (i, g, f, n, extra = {}) => { const c = { i, g, p: g.p, S: g.S, f, n, inv: g.inv, ...extra }; out.push(c); e = f + n; prev = c; return c; };
+  for (let i = 0; i < S.length; i++) {
+    const s = S[i], b = bodyOf(s), r = seeds.get(i);
+    if (b.length < GRAM && !(prev && s.key === prev.g.key)) continue;
+    // the same message again: a resend, if the next piece is not the same bytes
+    if (prev && s.k === "o" && same(b, bodyOf(S[prev.i])) && (prev.g.K.length || prev.p > 0 || !eq(b, prev.g, e, Math.min(prev.S, file.length - e)))) {
+      const g = prev.g, head = [...Array(g.p).keys()].some((q) => !g.K.some(([z]) => z === q));   // its head has a number in it: a new piece would differ
+      if (head || e >= file.length || !eq(b, g, e, Math.min(g.S, file.length - e))) { out.push({ i, g, p: g.p, S: g.S, f: prev.f, n: prev.n, inv: g.inv, again: prev.i }); continue; }
+    }
+    let g = r && main.get(comboOf(s, r));
+    if (g && fits(s, g)) {
+      // several places in the file hold these bytes: the one that comes next is meant
+      let f = r.f;
+      if (e != null && f !== e && e < file.length && eq(b, g, e, Math.min(g.S, file.length - e))) f = e;
+      push(i, g, f, Math.min(g.S, file.length - f, b.length - g.p));
+      continue;
+    }
+    if (e == null) continue;
+    g = mains.find((q) => { const n = fits(s, q); return n && e < file.length && eq(b, q, e, Math.min(n, file.length - e)); });
+    if (g) { push(i, g, e, Math.min(fits(s, g), file.length - e)); continue; }
+    // one layout used once (a first or last message with a longer head)
+    if (r && r.run >= 24 && (r.f === e || r.f === 0)) {
+      const next = [...seeds.entries()].find(([q, z]) => q > i && z.f > r.f);
+      const n = next && next[1].f - r.f <= r.run ? next[1].f - r.f : r.run;
+      push(i, { k: s.k, key: s.key, L: b.length, p: r.p, S: n, inv: r.inv, K: [], once: true }, r.f, n);
+      continue;
+    }
+    g = mains.find((q) => q.strong && fits(s, q));
+    if (g && (e >= file.length || g.k === "o")) push(i, g, e, fits(s, g), { other: e < file.length });
+  }
+  // a first message with a longer head, before everything else
+  const f0 = out[0];
+  if (f0 && f0.f > 0) {
+    for (let i = f0.i - 1; i >= 0; i--) {
+      const r = seeds.get(i);
+      if (r && r.f < f0.f && r.f + r.run >= f0.f) { out.unshift({ i, g: { k: S[i].k, key: S[i].key, L: bodyOf(S[i]).length, p: r.p, S: f0.f - r.f, inv: r.inv, K: [], once: true }, p: r.p, S: f0.f - r.f, f: r.f, n: f0.f - r.f, inv: r.inv }); break; }
+    }
+  }
+  // messages of the same kind before the first known one (an updater that starts
+  // with the bootloader's own area, left blank)
+  let first = out[0];
+  for (let i = first.i - 1; i >= 0 && first; i--) {
+    if (out.some((c) => c.i === i) || S[i].k !== first.g.k || S[i].key !== first.g.key) continue;
+    const g = first.g, n = fits(S[i], g);
+    if (!g.strong || n !== g.S) break;
+    const c = { i, g, p: g.p, S: g.S, f: first.f - g.S, n: g.S, inv: g.inv };
+    out.unshift(c); first = c;
+  }
+  // an answer that only repeats the data it was sent is not a carrier of its own
+  const list = out.filter((c, q) => !(S[c.i].k !== "o" && out.slice(Math.max(0, q - 2), q).some((d) => S[d.i].k === "o" && d.f === c.f && d.n === c.n)));
+  return { list, S };
+}
+
+//--------------------------------------------------------------------+
+// Passes and the image
+//--------------------------------------------------------------------+
+export function passes(loc, S) {
+  const all = loc.list.filter((c) => c.again == null);
+  const runs = (list) => {
+    const out = [];
+    let cur = null;
+    for (const c of list) {
+      if (cur && c.g.k === cur.k && c.g.key === cur.key && (c.f === cur.end || (c.f > cur.end && cur.list.length > 0))) { if (c.f > cur.end) cur.gaps.push([cur.end, c.f]); cur.list.push(c); cur.end = c.f + c.n; }
+      else { cur = { list: [c], start: c.f, end: c.f + c.n, gaps: [], k: c.g.k, key: c.g.key }; out.push(cur); }
+    }
+    return out;
+  };
+  const tidy = (rs) => rs.length <= 6;
+  let best = runs(all), side = [];
+  if (!tidy(best)) {
+    // interleaved: write a piece, check it, and so on. One kind leads, the
+    // others are part of what happens between its messages.
+    const tryKey = (keyOf) => {
+      const by = new Map();
+      for (const c of all) { const k = keyOf(c); (by.get(k) || by.set(k, []).get(k)).push(c); }
+      const gs = [...by.values()].filter((g) => g.length >= 3 && S[g[0].i].k === "o").map((g) => runs(g)).filter(tidy);
+      return gs.length ? gs.sort((a, b) => a[0].list[0].i - b[0].list[0].i)[0] : null;
+    };
+    let hit = tryKey((c) => `${c.g.k}|${c.g.key}|${c.g.L}|${c.p}`);
+    for (let q = 0; q < 8 && !hit; q++) {
+      const vals = new Set(all.map((c) => (q < c.p ? bodyOf(S[c.i])[q] : -1)));
+      if (vals.size >= 2 && vals.size <= 4) hit = tryKey((c) => `${c.g.k}|${c.g.key}|${q < c.p ? bodyOf(S[c.i])[q] : -1}`);
+    }
+    if (!hit) throw new LearnError("The file's bytes go to the keyboard in an order Soul HE can't follow.", "order");
+    best = hit;
+    const used = new Set(hit.flatMap((r) => r.list));
+    side = all.filter((c) => !used.has(c));
+  }
+  return { runs: best, side };
+}
+
+// The image as it was sent: { bytes, lo } (lo = place in the file)
+export function imageOf(all, S) {
+  const outs = all.filter((c) => S[c.i].k === "o");
+  const lo = Math.min(...outs.map((c) => c.f)), hi = Math.max(...outs.map((c) => c.f + c.n));
+  if (hi - lo > 16 * 1024 * 1024) throw new LearnError("The data in the recording is spread too far apart.", "order");
+  const bytes = new Uint8Array(hi - lo).fill(0xff), seen = new Uint8Array(hi - lo);
+  for (const c of outs) {
+    const b = bodyOf(S[c.i]);
+    for (let i = 0; i < c.n; i++) {
+      const v = c.inv ? b[c.p + i] ^ 0xff : b[c.p + i], o = c.f - lo + i;
+      if (seen[o] && bytes[o] !== v) throw new LearnError("The recording has two different versions of the same bytes in it.", "two-images");
+      bytes[o] = v; seen[o] = 1;
+    }
+  }
+  return { bytes, lo, seen };
+}
+
+//--------------------------------------------------------------------+
+// Without the stock file
+//--------------------------------------------------------------------+
+// Yields { image, note } candidates, the best founded first
+export function* blindCandidates(S) {
+  const outs = S.map((s, i) => ({ s, i })).filter((x) => x.s.k === "o" && x.s.b.length >= 8);
+  const by = new Map();
+  for (const x of outs) { const k = `${x.s.key}|${x.s.b.length}`; (by.get(k) || by.set(k, []).get(k)).push(x); }
+  const groups = [...by.values()].sort((a, b) => b.length * b[0].s.b.length - a.length * a[0].s.b.length).slice(0, 2);
+  for (const g of groups) {
+    if (g.length < 8) continue;
+    const L = g[0].s.b.length, hdr = g[0].s.hdr;
+    // messages that start the same
+    const clusters = [];
+    for (const q of [4, 3, 2, 1]) {
+      const m = new Map();
+      for (const x of g) { const k = x.s.b.subarray(hdr, hdr + q).join(","); (m.get(k) || m.set(k, []).get(k)).push(x); }
+      const big = [...m.values()].filter((c) => c.length >= Math.max(8, g.length * 0.2)).sort((a, b) => a[0].i - b[0].i);
+      if (big.length) clusters.push(big[0]);
+    }
+    const seenC = new Set();
+    for (const c of clusters) { const k = `${c.length}:${c[0].i}`; if (!seenC.has(k)) { seenC.add(k); yield* framed(withTail(c, S, L), L, hdr); } }
+    yield* raw(S, g, L, hdr);
+  }
+}
+// a last, shorter message of the same kind
+function withTail(c, S, L) {
+  const last = c[c.length - 1];
+  for (let i = last.i + 1; i < Math.min(S.length, last.i + 8); i++) {
+    const s = S[i];
+    if (s.k === "o" && s.key === last.s.key && s.b.length < L && s.b.length > last.s.hdr && s.b[last.s.hdr] === last.s.b[last.s.hdr]) return Object.assign(c.slice(), { tail: { s, i } });
+  }
+  return c;
+}
+
+function* framed(D, L, hdr) {
+  const B = D.map((x) => x.s.b), m = B.length;
+  const varies = [];
+  for (let i = 0; i < L; i++) { let v = false; for (let k = 1; k < m && !v; k++) v = B[k][i] !== B[0][i]; varies.push(v); }
+  // numbers that count up
+  const counters = [];
+  for (const w of [4, 3, 2, 1]) for (let at = 0; at + w <= Math.min(L, 40); at++) for (const be of w === 1 ? [false] : [false, true]) {
+    const low = be ? at + w - 1 : at;
+    if (!varies[low]) { if (w === 1) continue; }
+    const v = B.map((b) => getN(b, at, w, be)), mod = 2 ** (8 * w);
+    const d = v.slice(1).map((x, i) => (x - v[i] + mod) % mod);
+    const [st, c] = mode(d);
+    if (!st || c < d.length * 0.6 || st > 65536) continue;
+    const restart = d.filter((x) => x > mod / 2).length;           // back to the start: a second pass
+    if (d.filter((x) => x === 0).length > 3 + m * 0.02 || (w > 1 && restart > 3)) continue;
+    counters.push({ at, w, be, st, v, share: c / d.length });
+  }
+  const used = new Set();
+  // the widest one that starts on a byte that changes
+  const good = counters.filter((c) => (c.be ? varies[c.at + c.w - 1] : varies[c.at])).sort((a, b) => (b.st >= 8) - (a.st >= 8) || a.st - b.st || b.w - a.w);
+  const addr = good.find((c) => c.st >= 8 && c.w >= 2) || good.find((c) => c.st === 1 && c.w >= 2) || good.find((c) => c.w === 1 && c.st < 64);
+  for (const c of addr ? [addr, ...good.filter((c) => c.st === 1)] : []) for (let i = c.at; i < c.at + c.w; i++) if (varies[i]) used.add(i);
+  const free = varies.map((v, i) => v && !used.has(i) && i >= hdr);
+  // windows of changing bytes that could be the data
+  const zones = [];
+  for (let i = hdr; i < L;) { if (!free[i]) { i++; continue; } let z = i; while (z < L && free[z]) z++; if (z - i >= 8) zones.push([i, z]); i = z; }
+  zones.sort((a, b) => b[1] - b[0] - (a[1] - a[0]));
+  if (!zones.length) return;
+  const [z0, z1] = zones[0], Z = z1 - z0;
+  const wins = [];
+  const step = addr && addr.st >= 8 ? addr.st : 0;
+  if (step) { for (let p = z0; p + step <= z1; p++) wins.push([p, step]); wins.sort((a, b) => (b[0] + b[1] === z1) - (a[0] + a[1] === z1)); if (!wins.length && step === 2 * Z) wins.push([z0, Z]); if (!wins.length && Z % 4 === 0 && step % 4 === 0) wins.push([z0, Z]); }
+  else for (const cut of [4, 2, 1, 0, 3, 5]) { const n = Z - cut; if (n < 8 || n % 4) continue; for (const p of cut ? [z0, z0 + cut] : [z0]) wins.push([p, n]); }
+  for (const [p, n] of wins.slice(0, 12)) {
+    // places
+    const at = [];
+    let ok = true;
+    for (let k = 0; k < m; k++) {
+      let f;
+      if (!addr) f = k * n;
+      else { const wide = 2 ** (8 * addr.w); if (addr.w === 1 || addr.st < 8) { f = k ? at[k - 1] + ((addr.v[k] - addr.v[k - 1] + wide) % wide) / addr.st * n : 0; } else f = addr.v[k] - addr.v[0]; }
+      if (f < (k ? at[k - 1] : 0)) { at.length = k; break; }       // a second pass starts here
+      if (k && f - at[k - 1] > n) ok = false;                          // a hole
+      at.push(f);
+    }
+    if (at.length < 8) continue;
+    if (!ok) { yield { hole: true }; continue; }
+    // a length byte tells how much of the last one is data
+    const whole = at.length === m;
+    let lastN = n;
+    for (let i = hdr; i < L && whole; i++) if ((i < p || i >= p + n) && B[0][i] !== B[m - 1][i]) { const c = n - B[0][i], v = B[m - 1][i] + c; if (v > 0 && v < n && B.slice(0, -1).every((b) => b[i] <= B[0][i])) lastN = v; }
+    const size = at[at.length - 1] + lastN;
+    const tail = D.tail && whole ? D.tail.s.b : null;
+    const image = new Uint8Array(size + (tail ? Math.max(0, tail.length - (L - n)) : 0)).fill(0xff);
+    for (let k = 0; k < at.length; k++) image.set(B[k].subarray(p, p + Math.min(n, size - at[k])), at[k]);
+    if (tail && tail.length > L - n) image.set(tail.subarray(p, p + tail.length - (L - n)), size);
+    yield { image, p, n };
+  }
+}
+
+// Messages that are nothing but data: the longest row of them
+function* raw(S, g, L, hdr) {
+  const gap = [];
+  for (let i = 1; i < g.length; i++) gap.push(S.slice(g[i - 1].i + 1, g[i].i).map((s) => `${s.k}|${s.key}`).join(","));
+  const cnt = new Map(); for (const s of gap) cnt.set(s, (cnt.get(s) || 0) + 1);
+  const rare = (s) => cnt.get(s) < Math.max(3, g.length * 0.01);
+  let best = [0, 0], st = 0;
+  for (let i = 1; i <= g.length; i++) if (i === g.length || rare(gap[i - 1])) { if (i - st > best[1] - best[0]) best = [st, i]; st = i; }
+  const row = g.slice(best[0], best[1]);
+  if (row.length < 8) return;
+  // what other messages say about the count
+  const others = S.filter((s) => s.k === "o" && !row.some((x) => x.s === s)).concat(row.slice(0, 3).map((x) => x.s), row.slice(-3).map((x) => x.s));
+  const says = (n) => others.some((s) => { for (let o = 0; o + 2 <= s.b.length; o++) if (getN(s.b, o, 2, false) === (n & 0xffff) || getN(s.b, o, 2, true) === (n & 0xffff)) return true; return false; });
+  const n = L - hdr, cands = [];
+  for (let a = 0; a <= 3; a++) for (let z = 0; z <= 2; z++) {
+    if (row.length - a - z < 8) continue;
+    const count = row.length - a - z;
+    cands.push({ a, z, score: (says(count) ? 2 : 0) + (says(count * n) ? 2 : 0) - (a + z) * 0.1 });
+  }
+  cands.sort((x, y) => y.score - x.score);
+  for (const { a, z } of cands.slice(0, 6)) {
+    const rows = row.slice(a, row.length - z);
+    const image = new Uint8Array(rows.length * n);
+    rows.forEach((x, k) => image.set(x.s.b.subarray(hdr), k * n));
+    yield { image, p: hdr, n, raw: true };
+  }
+}
+export { blank };
