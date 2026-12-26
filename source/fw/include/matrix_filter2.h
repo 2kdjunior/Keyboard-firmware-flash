@@ -62,6 +62,11 @@ typedef struct {
 // trend never gets there, so the filter is the old one. While the keyboard
 // calibrates, and on a key with more than about 6 counts (sd) of noise
 #define MF2_CALM_OFF 255
+// A key whose level comes out over this keeps the old filter (a keyboard's
+// config.h: 90 = about 4.5 counts of noise)
+#if !defined(MF2_CALM_MOST)
+#define MF2_CALM_MOST MF2_CALM_OFF
+#endif
 
 // The old filter's rush, kept: an error of 64 counts or more takes at least
 // 3/4, trend or no trend (MATRIX_LOOP_FAST_DELTA)
@@ -74,7 +79,7 @@ typedef struct {
  */
 static inline uint8_t mf2_calm_boot(uint32_t peak, const mf2_cfg_t c) {
   const uint32_t v = peak + peak / 2;
-  return (uint8_t)(v < c.thr ? c.thr : v > MF2_CALM_OFF ? MF2_CALM_OFF : v);
+  return (uint8_t)(v < c.thr ? c.thr : v > MF2_CALM_MOST ? MF2_CALM_OFF : v);
 }
 
 /**
@@ -83,7 +88,7 @@ static inline uint8_t mf2_calm_boot(uint32_t peak, const mf2_cfg_t c) {
  */
 static inline uint8_t mf2_calm_noise(uint32_t sd10, const mf2_cfg_t c) {
   const uint32_t v = 2 * sd10;
-  return (uint8_t)(v < c.thr ? c.thr : v > MF2_CALM_OFF ? MF2_CALM_OFF : v);
+  return (uint8_t)(v < c.thr ? c.thr : v > MF2_CALM_MOST ? MF2_CALM_OFF : v);
 }
 
 /** Start a key at a reading (whole counts). `calm` is left as it is */
