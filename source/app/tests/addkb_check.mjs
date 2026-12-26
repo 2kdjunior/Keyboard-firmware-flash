@@ -5,7 +5,7 @@
 // a way back or an owner's yes, and the words stay short and plain.
 // usage: node addkb_check.mjs
 import { readFileSync } from "node:fs";
-import { waysFor, bestWay, describe, blocker, chipOf, NEED, BADGE, BACK } from "../route.mjs";
+import { waysFor, bestWay, describe, blocker, chipOf, partOf, NEED, BADGE, BACK } from "../route.mjs";
 import { KEYBOARDS, OTHER_BOARDS } from "../devices.mjs";
 import { exportLearned, readLearned, holdsFirmware, FORMAT } from "../addkb/share.mjs";
 import { createStore, keyOf, savedCopy, sha256 } from "../addkb/store.mjs";
@@ -119,6 +119,7 @@ ok(waysFor({ vid: 0x3151, pid: 0x502d, devId: 2270 })[0].tested === "real" && wa
 ok(ids(waysFor({ vid: 0x3151, pid: 0x502d, devId: 1724 })) === "settings > never", `YiChip board on a shared ID: ${ids(waysFor({ vid: 0x3151, pid: 0x502d, devId: 1724 }))}`);
 ok(waysFor({ vid: 0x3151, pid: 0x502d, devId: 4039 })[0].kind === "learn", "WCH board on a shared ID: not RongYuan's Artery route");
 ok(blocker({ chip: "x", owed: "updates are not signed" }) === null && blocker({ chip: "unsigned" }) === null && blocker({ chip: "x (signed updates)" })?.code === "signed", "signed / not signed");
+ok(partOf("Artery AT32F405 (Witmod W669 board)") === "at32f405" && partOf("GigaDevice GD32F303") === "gd32f303" && !partOf("most likely Nations N32H48x (ARM Cortex-M4F)") && !partOf("probably Artery AT32F405") && !partOf("WCH RISC-V (CH32V30x class)") && !partOf("an STM32F4-style chip with ST-style ID addresses: ST STM32F4, Geehy APM32F4 or GigaDevice GD32F4 (not an Artery AT32)"), "the exact chip, never a guess");
 ok(chipOf("not known") === null && chipOf("Artery AT32F405") === "at32" && chipOf("ARM Cortex-M at 288 MHz, maybe an Artery AT32F435 class chip") === null, "chip names");
 ok(waysFor({ vid: 0x1209, pid: 1 })[0].id === "soul", "Soul already on it");
 say("unknown keyboards, files at hand, model numbers");

@@ -15,7 +15,7 @@
 //   soul()          null, or { setUp } for the Soul keyboard connected now
 //   link()          the connection to it (app/protocol.mjs Keyboard)
 //   done()          the owner is finished: go to the settings
-import { waysFor, bestWay, describe, NEED, BADGE, BACK, chipOf } from "../route.mjs";
+import { waysFor, bestWay, describe, NEED, BADGE, BACK, partOf } from "../route.mjs";
 import { SOUL_USB, identify, KNOWN_VIDS } from "../devices.mjs";
 import { fingerprint } from "../chipid.mjs";
 import { createStore, keyOf, savedCopy } from "./store.mjs";
@@ -263,7 +263,7 @@ export function mountAddKb(el, env = {}) {
     save: () => {
       const b = BOXES[S.way.box] || {}, driven = !!b.drive;
       return {
-        html: `<div><h2>Save the way back</h2><p>${driven ? "Soul HE keeps your keyboard's own firmware on this PC, so you can always go back to it." : "Follow the card below up to where your stock firmware is saved. Then go on to install."}</p></div>${steps(b.how)}${b.wait ? `<span class="akb-wait">${b.wait}</span>` : ""}${driven ? details() : ""}`,
+        html: `<div><h2>Save the way back</h2><p>${driven ? "Soul HE keeps your keyboard's own firmware on this PC, so you can put it back later." : "Follow the card below up to where your stock firmware is saved. Then go on to install."}</p></div>${steps(b.how)}${b.wait ? `<span class="akb-wait">${b.wait}</span>` : ""}${driven ? details() : ""}`,
         main: driven ? ["Save my stock firmware", null, true] : null,
         more: [driven ? null : ["It is saved, go on", () => go("install")], ["Back", home]],
         ready(box) {
@@ -342,8 +342,11 @@ export function mountAddKb(el, env = {}) {
     ready: () => ({
       html: `<div><h2>Ready to install Soul</h2><p>Soul is made for the chip in your keyboard, and your stock firmware just proved the way back. This takes about a minute.</p></div>
         <ul class="akb-tags">${badge(S.way)}</ul><p class="akb-small">${BADGE.pretend.why}</p>
-        ${S.soul.back ? `<p class="akb-small">${BACK.saved}</p>` : `<label class="akb-tick"><input type="checkbox" id="akb-oneway"><span>I know this is one way. Soul HE could not find how this keyboard goes back into its maker's updater. To put the stock firmware back later, the case may have to be opened.</span></label>`}`,
-      main: ["Install Soul", () => install(), !S.soul.back], more: [["Back", home]],
+        ${S.soul.back ? `<p class="akb-small">${BACK.saved}</p>` : ""}
+        ${needsTick() ? `<label class="akb-tick"><input type="checkbox" id="akb-oneway"><span>${S.soul.back
+          ? "I know this can go wrong. Soul HE worked out the chip from the firmware. If that is wrong, the keyboard stays off until its case is opened."
+          : "I know this is one way. Soul HE could not find how this keyboard goes back into its maker's updater. To put the stock firmware back later, the case may have to be opened."}</span></label>` : ""}`,
+      main: ["Install Soul", () => install(), needsTick()], more: [["Back", home]],
       ready() { const t = $("#akb-oneway"); if (t) t.onchange = () => { $(".akb-go").disabled = !t.checked; }; },
     }),
     cantfit: () => ({
@@ -518,7 +521,16 @@ export function mountAddKb(el, env = {}) {
     const said = typeof r.chip === "string" ? r.chip : r.chip?.id || r.chips?.[0]?.id || (typeof r.chips?.[0] === "string" ? r.chips[0] : "");
     if (said) return said;
     const f = fingerprint(r.stock.bytes);
-    return (f.confidence === "high" && chipOf(f.familyText)) || chipOf(identify(S.facts.vid, S.facts.pid)?.chip) || "";
+    // (an Artery F405 image reads "most likely": high confidence there rests on its own flash registers)
+    const read = f.confidence === "high" && f.family === "stf4" && f.vendor === "Artery" ? "at32f405" : f.confidence === "high" ? partOf(f.familyText) : "";
+    return read || partOf(identify(S.facts.vid, S.facts.pid)?.chip);
+  }
+  // Is it said by our own list ("sure"), only worked out ("read"), or does the firmware look like another chip ("wrong")?
+  function chipCheck(chip, bytes) {
+    if (partOf(identify(S.facts.vid, S.facts.pid)?.chip) === chip) return "sure";
+    const f = fingerprint(bytes);
+    if (f.confidence === "high" && /^at32f40[25]/i.test(chip) && (f.family !== "stf4" || (f.vendor && f.vendor !== "Artery"))) return "wrong";
+    return "read";
   }
   async function chooseStock() {
     const f = await pickFile();
@@ -589,14 +601,18 @@ export function mountAddKb(el, env = {}) {
     if (!s) return go("needstock");
     if (!S.learned.proven) return go("learned", { where: s.where });
     if (!S.learned.chip) return go("cantfit", { why: "Soul HE can't tell which chip is inside, and it never guesses." });
+    const sure = chipCheck(S.learned.chip, s.bytes);
+    if (sure === "wrong") return go("cantfit", { why: "Your firmware looks like it is for another chip than the one that was learned." });
     let r;
     try { r = await eng.soulFor({ chip: S.learned.chip, stock: s, template: S.learned.template }); } catch (e) { r = { ok: false, why: e.message }; }
     if (!r.ok) return go("cantfit", { why: r.why });
-    go("ready", { soul: r });
+    go("ready", { soul: { ...r, sure: sure === "sure" } });
   }
+  // The owner has to agree first when the way back, or the chip, is not certain
+  const needsTick = () => !S.soul.back || !S.soul.sure;
   async function install(again = false) {
     if (!S.learned?.proven || !S.soul?.ok) return prepare();
-    if (!S.soul.back && !again && !$("#akb-oneway")?.checked) return;
+    if (needsTick() && !again && !$("#akb-oneway")?.checked) return;
     await check(again === true);
     go("writing");
     try { await write(S.soul.bytes, again === true && !(await here(S.key)) ? "updater" : "stock", "Writing Soul"); }

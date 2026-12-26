@@ -40,11 +40,11 @@ export const NEED = {
 
 export const BADGE = {
   real: { text: "Tried on a real one", why: "Soul was put on a real one of these this way, and it works." },
-  pretend: { text: "Not tried on a real one yet", why: "It passed every test we can run on a PC, but nobody has done it on this keyboard yet." },
+  pretend: { text: "Not tried on a real one yet", why: "It works in our tests on a PC with a pretend keyboard. Nobody has done it on this one yet." },
 };
 export const BACK = {
   saved: "Your stock firmware is saved first, and one button puts it back.",
-  maker: "The maker's own updater can always put the stock firmware back.",
+  maker: "The maker's own updater can put the stock firmware back.",
   oneway: "There is no way back to the stock firmware. Soul HE asks you to agree first.",
   none: "Nothing on the keyboard is replaced.",
 };
@@ -68,6 +68,13 @@ const CHIPS = [
   ["sonix", /SN34F2|SN32F2|Sonix/i, null],
 ];
 export const chipOf = (text) => CHIPS.find(([, re]) => re.test(text || ""))?.[0] || null;
+// The exact part, for making Soul fit it: only when it is said outright, never a guess
+export function partOf(text) {
+  const t = text || "";
+  if (/not known|probabl|likely|guess|maybe|best fit|varies|not checked/i.test(t)) return "";
+  const m = /AT32F40[25]|RY5088|APM32F4\d\d|STM32F4\d\d|CH32V30\d|HPM5[36]\d\d|M48[04]\w*|N32H4\d\d|GD32F\d{3}/i.exec(t)?.[0].toLowerCase() || "";
+  return m === "ry5088" || m === "at32f402" ? "at32f405" : m;
+}
 const openKind = (chip) => CHIPS.find(([id]) => id === chip)?.[2];
 
 // Why nothing can go on, or null. text: chip and what is owed; note only for

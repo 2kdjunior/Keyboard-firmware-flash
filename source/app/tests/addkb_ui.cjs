@@ -127,7 +127,7 @@ const world = (opt) => {
     ok(r.big <= 1 && !r.wide && !r.dash && r.steps === 4, `${name}: one main button, fits, plain (${JSON.stringify(r)})`);
   };
   const toLearned = async (p) => { await scr(p, "found"); await main(p); await scr(p, "record"); await p.click("#fakerec"); };
-  const toReady = async (p) => { await toLearned(p); await scr(p, "learned"); await main(p); await scr(p, "proofgood"); await main(p); await scr(p, "ready"); };
+  const toReady = async (p) => { await toLearned(p); await scr(p, "learned"); await main(p); await scr(p, "proofgood"); await main(p); await scr(p, "ready"); if (!/one way/.test(await txt(p))) await p.check("#akb-oneway"); };
 
   try {
     let p;
@@ -156,6 +156,7 @@ const world = (opt) => {
     await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "proof"); await p.waitForTimeout(350); await tidy(p, "proof"); await shot(p, "2-proof"); await p.evaluate(() => { W.opt.slow = 0; });
     await scr(p, "proofgood"); ok((await log(p)).match(/replay\S*/g).join() === "replay:stock:stock", "the first thing written is the owner's own firmware"); await shot(p, "2-proofgood");
     await main(p); await scr(p, "ready"); await tidy(p, "ready"); await shot(p, "3-ready");
+    ok(await p.isDisabled(".akb-go") && /worked out the chip/.test(await txt(p)), "chip only worked out, not on our list: the owner agrees first"); await p.check("#akb-oneway");
     ok(await p.evaluate(() => W.asks[0].appOrigin === 0x08005000 && W.asks[0].chip === "at32f405" && !W.asks[0].selfErase && W.asks[0].stock.bytes.length === W.stock.length), "Soul is made for its chip and start");
     await main(p); await scr(p, "keys"); ok(/replay:stock:soul/.test(await log(p)), "then Soul");
     for (const k of ["a", "b", "Escape", "Shift", "1"]) await p.keyboard.press(k);
@@ -179,7 +180,7 @@ const world = (opt) => {
     await scr(p, "learned"); await main(p); await scr(p, "proofgood"); ok(/^\S*save:\S+ replay:stock:stock$/.test(await log(p)), "no recording, but the proof still comes first");
     // A3. restart half way: carries on from there
     p = await open({ stay: true }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await scr(p, "found"); ok(/Carry on/.test(await txt(p)), "after a restart: Carry on");
-    await main(p); await scr(p, "ready"); ok(true, "and it is where it was");
+    await main(p); await scr(p, "ready"); ok(await p.isDisabled(".akb-go"), "and it is where it was, not agreed to yet"); await p.check("#akb-oneway");
     p = await open({ stay: true, start: "soul" }, p); await scr(p, "keys"); ok(await p.evaluate(() => W.ui.state.key === "1234-5678"), "restarted with Soul on it: straight to the keys, still knows which keyboard it is");
     await more(p, "Some keys are wrong"); await scr(p, "back"); ok(/Some keys are wrong/.test(await txt(p)), "wrong keys: a way on");
 
