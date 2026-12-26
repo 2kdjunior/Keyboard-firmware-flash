@@ -491,10 +491,11 @@ SA_SMALL void sa_hw_chain_pause(void) {
   }
 }
 
-SA_SMALL bool sa_hw_chain_shot(uint32_t v, uint32_t settle_us, uint16_t *to) {
+SA_SMALL bool sa_hw_chain_shot(const sa_visit_t *v, uint32_t settle_us,
+                              uint16_t *to) {
   sa_chain_t *const h = sa_ch;
   h->live_now = false;
-  sa_chain_kick(h, &h->visit[v], 0xFF, to, settle_us * SA_HW_CYCLES_PER_US);
+  sa_chain_kick(h, v, 0xFF, to, settle_us * SA_HW_CYCLES_PER_US);
   return sa_chain_wait();
 }
 #endif

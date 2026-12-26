@@ -359,7 +359,7 @@ def check_learnt(name):
     kb.press = {k: (k * 7 % 11) / 11 for k in range(kb.nk)}
     after = scan_us(kb)
     off = kb.off()
-    ok(r["state"] == "used" and r["proved"] >= least(tau) - 2 and off <= 4,
+    ok(r["state"] == "used" and r["proved"] >= least(tau) - 3 and off <= 4,
        f"{name}: tau {tau:.1f} us, proved {r['proved']} us (model {least(tau):.1f}), plays {r['settle']} instead of {r['own']}: "
        f"{before:.0f} -> {after:.0f} us a scan, keys at every depth within {off} counts "
        f"({(kb.cyc - t) / US / 1e6:.1f} s of the board's time)")

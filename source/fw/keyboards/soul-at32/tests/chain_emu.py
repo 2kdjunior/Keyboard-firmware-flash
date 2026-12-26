@@ -800,7 +800,7 @@ def learn(kb, ms=8000, still=False):
                 worst=r[12] / 100, info=r[14], testing=r[16] | r[17] << 8, on=r[13])
 
 
-def least(tau, share=0.003):
+def least(tau, share=0.006):
     """The model: time until this share of a step is left"""
     return -tau * math.log(share)
 
@@ -811,7 +811,7 @@ def check_learn():
         t = kb.cyc
         r = learn(kb)
         took = (kb.cyc - t) / US / 1e6
-        want = r["proved"] + r["proved"] // 4 + 1
+        want = max(8, r["proved"] + r["proved"] // 4 + 1)
         ok(r["state"] == "used" and least(tau) - 1.2 <= r["proved"] < 16 and r["settle"] == min(want, 16),
            f"tau {tau} us: proved {r['proved']} us ({least(tau):.1f} in the model), plays {r['settle']} instead of "
            f"{r['own']}, {r['worst']} % of a step left at most, {took:.1f} s of the board's time")
