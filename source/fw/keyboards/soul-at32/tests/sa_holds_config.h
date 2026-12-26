@@ -35,6 +35,8 @@
 #define DEFAULT_KEYMAP {{0}}
 #define DEFAULT_ACTUATION_POINT 116
 #define F_CPU 216000000L
+// The PC reads its pretend board with the blocking walk
+#define SA_NO_CHAIN 1
 
 // The lit builds (soul-at32-ry, soul-at32-ml2: SOUL_LIGHT) also take the
 // common movement of every sensor off (keyboards/soul-at32/config.h, which

@@ -67,7 +67,15 @@ typedef struct __attribute__((packed)) {
   // SCAN op 21): bits 0-5 microseconds, bits 6-7 ADC sample time; 0 = default
   uint8_t scan_settle;
   // Kept 0 for later versions
-  uint8_t reserved5[18];
+  uint8_t reserved5[15];
+  // Settle the keyboard worked out by itself (3.0, Soul AT32, SCAN op 23,
+  // src/soul_at32.c "Learnt settle"): 1 = don't (0, the default, = do); what
+  // it found, in us (row power switches: 10 us), 0 = nothing yet, 255 = the
+  // check was not clean, don't try again; bits 0-3 ADC sample time, bits 4-7
+  // how often a found one failed its check later
+  uint8_t learn_off;
+  uint8_t learn_settle;
+  uint8_t learn_info;
   // Live read (round 8, SCAN op 22): 1 = off (0, the default, = on)
   uint8_t live_off;
   // Two keyboard lanes (round 8, include/soul_lanes.h SOUL_LANES_*): 0 = off

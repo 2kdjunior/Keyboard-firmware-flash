@@ -23,9 +23,9 @@
 // (Behind NuPhy's bootloader the one exception, its flag sector, is written
 // by soul_vendor_hw.c alone.)
 extern const uint8_t _sa_page[];
-#define FLASH_FIRST_OWN ((uint32_t)_sa_page - FLASH_BASE)
+#define flash_is_foreign(addr) ((addr) < (uint32_t)_sa_page - FLASH_BASE)
 #else
-#define FLASH_FIRST_OWN 0u
+#define flash_is_foreign(addr) false
 #endif
 
 #if defined(SOUL_LIGHT)
@@ -44,7 +44,7 @@ void flash_init(void) {}
 
 bool flash_erase(uint32_t sector) {
   if ((sector >= FLASH_NUM_SECTORS ||
-       sector * FLASH_SECTOR_SIZE < FLASH_FIRST_OWN) &&
+       flash_is_foreign(sector * FLASH_SECTOR_SIZE)) &&
       !flash_is_light(sector * FLASH_SECTOR_SIZE, FLASH_SECTOR_SIZE))
     return false;
 #if defined(SOUL_AT32_VENDOR)
@@ -76,7 +76,7 @@ bool flash_read(uint32_t addr, void *buf, uint32_t len) {
 }
 
 bool flash_write(uint32_t addr, const void *buf, uint32_t len) {
-  if ((addr + len * 4 > FLASH_SIZE || addr < FLASH_FIRST_OWN) &&
+  if ((addr + len * 4 > FLASH_SIZE || flash_is_foreign(addr)) &&
       !flash_is_light(addr, len * 4))
     return false;
 
