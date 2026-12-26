@@ -33,6 +33,7 @@ export async function putAll(kb, s) {
 // ctx: kb, kbId, profile, gameKeys, v208 as they are now (ctx208 of the page)
 export function createUndo(ctx) {
   let last = null;           // { owner, name, id, half, ...readAll }
+  let older = [];            // the changes before it: each has its Undo once the newer ones are undone
   const watchers = [];
   const tell = () => watchers.forEach((f) => f());
   const u = {
@@ -41,6 +42,7 @@ export function createUndo(ctx) {
     of: (owner) => (last && last.owner === owner && last.id === ctx.kbId ? last : null),
     async begin(owner, name) {
       const id = ctx.kbId, all = await readAll(ctx.kb, ctx.profile, ctx);
+      if (last) older = [...older, last].slice(-4);
       last = { owner, name, id, half: true, ...all };
       return last;
     },
@@ -51,13 +53,13 @@ export function createUndo(ctx) {
       const s = u.of(owner);
       if (!s) return null;
       await putAll(ctx.kb, s);
-      if (last === s) last = null;
+      if (last === s) last = older.pop() || null;
       if (reload) await reload();
       tell();
       return s;
     },
     // Another keyboard: nothing of the old one stays
-    forget() { last = null; tell(); },
+    forget() { last = null; older = []; tell(); },
   };
   return u;
 }

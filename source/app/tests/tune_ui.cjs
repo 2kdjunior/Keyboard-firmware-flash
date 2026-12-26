@@ -49,8 +49,8 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await until(() => document.querySelector("#presetundo").textContent === "Undo Lowest point");
   ok(true, "one Undo, for the newest setup");
   await page.click("#presetundo");
-  await until(() => document.querySelector("#presetundorow").classList.contains("hidden"));
-  ok(/^W\s?1\.5/.test(await wOnPicture()), "back to Typing: " + await wOnPicture());
+  await until(() => document.querySelector("#presetundo").textContent === "Undo Typing");
+  ok(/^W\s?1\.5/.test(await wOnPicture()), "back to Typing, which can be undone next: " + await wOnPicture());
 
   // First steps after an install (the button is on Home then)
   await page.evaluate(() => document.querySelector("#nextgo").click());

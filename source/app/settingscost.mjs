@@ -338,7 +338,7 @@ export function createSettingsCost(ctx) {
   const box = $("costbox");
   let supported = false, running = false, startedKp = false, timer = 0, cursor = null, lost = false;
   let data = new Map(); // key -> { presses, unfired }
-  let results = new Map(), lastCalc = 0, dirty = false, undo = null, done = "", prof = 0;
+  let results = new Map(), lastCalc = 0, dirty = false, done = "", prof = 0;
   const POLL = 400, CALC_EVERY = 2500, KEEP = 400;
 
   const name = (k) => esc(ctx.keyName(k));
@@ -384,6 +384,7 @@ export function createSettingsCost(ctx) {
     const p = r.pick.p, profile = ctx.profile;
     const oldAct = { ...ctx.act[k] }, oldSoul = { ...ctx.soul[k] };
     try {
+      await ctx.undoAll.begin("cost", `the change on ${ctx.keyName(k)}`);
       if (r.pick.setting === "intent") {
         // Intent Trigger only: on or off, its speed and point (and the top dead
         // zone kept under the point). Never SOCD, never another key.
@@ -393,25 +394,24 @@ export function createSettingsCost(ctx) {
         const act = r.pick.setting === "actuation" ? { ...oldAct, point: p.ap } : { ...oldAct, rtDown: p.rtDown, rtUp: p.rtUp };
         await ctx.kb.setActuations(profile, k, [act]);
       }
-      undo = { id: ctx.kbId, profile, key: k, setting: r.pick.setting, act: oldAct, soul: oldSoul };
       done = `${name(k)}: ${esc(describe(ctx.keyName(k), r, mm, spd).change.replace(/ \(now [^)]*\)$/, ""))}. Only that setting changed.`;
       await ctx.loadProfile();
+      ctx.undoAll.done();
       ctx.status(`${ctx.keyName(k)}: ${r.pick.setting === "rt" ? "Rapid Trigger" : r.pick.setting === "intent" ? "Intent Trigger" : "actuation"} changed in profile ${profile + 1}. Undo puts it back.`, "ok");
       await calc();
-    } catch (e) { ctx.status(e.message, "bad"); }
+    } catch (e) { ctx.undoAll.done(); ctx.status(e.message, "bad"); }
   }
+  // The shared Undo: a newer change elsewhere is never overwritten by an old one from here
   async function doUndo() {
-    const u = undo;
-    if (!u || u.id !== ctx.kbId || !ctx.kb) return;
     try {
-      if (u.setting === "intent") await ctx.kb.setSoulKeys(u.profile, u.key, [u.soul]);
-      else await ctx.kb.setActuations(u.profile, u.key, [u.act]);
-      undo = null; done = "";
-      if (u.profile === ctx.profile) await ctx.loadProfile();
-      ctx.status(`${ctx.keyName(u.key)} is back to how it was.`, "ok");
+      const u = await ctx.undoAll.undo("cost", ctx.loadProfile);
+      if (!u) return;
+      done = "";
+      ctx.status(`Undone: ${u.name}.`, "ok");
       await calc();
-    } catch (e) { ctx.status("Undo failed: " + e.message, "bad"); }
+    } catch (e) { ctx.status(`Undo stopped: ${e.message}`, "bad"); }
   }
+  ctx.undoAll.onChange(() => { if (!ctx.undoAll.of("cost")) done = ""; if (ctx.kb) draw(); });
 
   function draw() {
     if (!box) return;
@@ -427,7 +427,7 @@ export function createSettingsCost(ctx) {
       <p class="note">Play for a few minutes and see how many ms your settings cost on each movement key.</p>
       <div class="row"><button class="small ${running ? "" : "primary"}" id="csgo">${running ? "Stop measuring" : "Start measuring"}</button>
         ${started ? `<button class="small" id="csclear" ${counts ? "" : "disabled"}>Start again</button>` : ""}
-        ${undo && undo.id === ctx.kbId ? `<button class="small" id="csundo">Undo the last change</button>` : ""}</div>
+        ${ctx.undoAll.of("cost") ? `<button class="small" id="csundo">Undo the last change</button>` : ""}</div>
       ${done ? `<p class="note csgood" id="csdone">${done}</p>` : ""}
       ${lost ? `<p class="note" id="cslost">Some strokes came faster than the card could read them; the rest still count.</p>` : ""}
       <div id="cskeys">${keys.length ? keys.map((k) => keyBlock(k)).join("") : running ? `<p class="note">Waiting for your first presses…</p>` : ""}</div>
@@ -506,7 +506,7 @@ export function createSettingsCost(ctx) {
   }
   async function connect() {
     clearTimeout(timer);
-    running = false; startedKp = false; data = new Map(); results = new Map(); undo = null; done = ""; lost = false;
+    running = false; startedKp = false; data = new Map(); results = new Map(); done = ""; lost = false;
     supported = false;
     if (ctx.kb) {
       try { supported = !!(await ctx.kb.soulInfo()).gameKeys && (await hasEvents(ctx.kb)); } catch { supported = false; }

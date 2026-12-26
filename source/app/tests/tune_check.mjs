@@ -72,8 +72,20 @@ ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
   ok(JSON.stringify(await readAll(kb, 0, ctx)) === other, "the profile on screen is untouched");
   // Only the last change
   await u.begin("quick", "Typing"); u.done(); await u.begin("game", "CS2"); u.done();
-  ok(!u.of("quick") && u.of("game"), "after a newer change the older Undo is gone");
+  ok(!u.of("quick") && u.of("game"), "after a newer change the older Undo waits");
+  await u.undo("game"); ok(u.of("quick")?.name === "Typing", "the newer one undone: the older one can be undone again");
+  await u.begin("game", "CS2"); u.done();
   ctx.kbId = "b"; ok(!u.of("game"), "another keyboard: no Undo"); ctx.kbId = "a"; ok(!!u.of("game"), "the same one back: still there");
+}
+// Undo twice goes back twice, byte for byte
+{
+  const kb = new Keyboard(fakeKeyboard()), ctx = { kb, kbId: "a", profile: 0, gameKeys: true, v208: true }, u = createUndo(ctx);
+  const state = async () => JSON.stringify(await readAll(kb, 0, ctx)), first = await state();
+  await u.begin("quick", "Typing"); await kb.setActuations(0, 0, [...Array(68)].map(() => ({ point: 96, rtDown: 0, rtUp: 0, continuous: false }))); u.done();
+  const second = await state();
+  await u.begin("cost", "this change"); await kb.setActuations(0, 30, [{ point: 20, rtDown: 5, rtUp: 9, continuous: true }]); u.done();
+  await u.undo("cost"); ok(await state() === second, "undone once: the setup before it");
+  await u.undo("quick"); ok(await state() === first && !u.of("quick"), "undone twice: how it all began");
 }
 // The cable comes out half way: Undo works once it is back
 {

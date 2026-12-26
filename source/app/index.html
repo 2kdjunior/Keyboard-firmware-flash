@@ -2199,7 +2199,7 @@ $("lpon").addEventListener("change", async () => {
     await loadProfile();
     status($("lpon").checked ? `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`
       : `Lowest point mode is off in profile ${profile + 1}. Keys use their own settings again.`, "ok");
-  } catch (e) { status(e.message, "bad"); }
+  } catch (e) { $("lpon").checked = lowestOn(); status(e.message, "bad"); }
 });
 // The counts follow what you type while this page is open
 let lpBusy = false;
