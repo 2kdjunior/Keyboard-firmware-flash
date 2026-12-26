@@ -92,7 +92,7 @@ async function learnIt(T, file) {
         if (!loc) continue;
         try { return await fromPlaces(T, main, enterStep, loc, image, true); } catch (e) { if (!(e instanceof LearnError) && !(e instanceof ProofError)) throw e; tries.push(e); }
       }
-      last = tries[0] || (noise ? new LearnError("What goes to the keyboard looks encrypted. Soul HE does not break encryption, so it can't go on this keyboard this way.", "encrypted")
+      last = tries[0] || (noise ? new LearnError("What goes to the keyboard looks encrypted or packed. Soul HE does not break encryption. If the maker's firmware file is plain, give Soul HE that file too.", "encrypted")
         : hole ? new LearnError("Pieces of the file are missing in the recording. Record it again, or give Soul HE the maker's firmware file too.", "truncated")
         : new LearnError(seen ? "Soul HE found no program in what went to the keyboard: it is scrambled, or packed in a way it does not know. The maker's firmware file may help." : "Soul HE could not find the firmware in this recording. The maker's firmware file may help.", "not-found"));
     }
@@ -334,10 +334,11 @@ function wholeNumbers(ctx) {
   for (const q of [...new Set([S, 64, 128, 256, 512, 1024, 2048, 4096])]) if (size % q) for (const f of [255, 0]) add(`pad:${q}:${f}`);
   for (const p of passes) for (const r of p.rules) if (r.P >= 256) add(`lastpage:${r.P}`);
   // a true length in one of the messages, a little under what was sent
-  for (const s of outs) for (let o = 0; o < s.x.b.length; o++) for (const w of [4, 3, 2]) for (const be of [false, true]) {
-    if (o + w > s.x.b.length) continue;
-    const v = getN(s.x.b, o, w, be);
-    if (v < size && v > size - Math.max(S, 256) && v > 0x400) { add(`upto:${v}`); known.add(v); if (w > 2 || !t.image.used) filler(ctx, v); }
+  const heads = [...outs.map((s) => s.x.b), ...passes.filter((p) => p.to - p.from <= p.S * 2).flatMap((p) => p.steps).filter((s) => s.k === "o" && s.tp.S).map((s) => unhx(s.tp.base).subarray(0, s.tp.p))];
+  for (const b of heads) for (let o = 0; o < b.length; o++) for (const w of [4, 3, 2]) for (const be of [false, true]) {
+    if (o + w > b.length) continue;
+    const v = getN(b, o, w, be);
+    if (v < size && v > size - Math.max(S, 256) && v > 0x400) { add(`upto:${v}`); known.add(v); if (w > 2 || !t.image.used) filler(ctx, v, w > 2); }
   }
   // worked out only when a message has a number in it that needs explaining
   const maps = {};
@@ -348,6 +349,9 @@ function wholeNumbers(ctx) {
     }
     return maps[w].get(v);
   };
+  // two bytes match one of the thousand rules by chance every so often: only the usual ones count
+  const usual = (r) => (r.scope === "image" || /^(upto|from)/.test(r.scope)) && ((r.fn === "add2" && !r.k) || ["crc:16:1021:n", "crc:16:1021:r", "crc:16:8005:r", "crc:16:8005:n"].includes(r.fn));
+  const look2 = (w, v) => { const h = look(w, v); return w > 2 || !h ? h : h.some(usual) ? h.filter(usual) : null; };
   const isKnown = (b, o, w, be) => { const v = getN(b, o, w, be); return known.has(v) && v > 0; };
 
   const ownSum = groupSums(ctx, outs, steps);
@@ -364,7 +368,7 @@ function wholeNumbers(ctx) {
       const v = getN(b, o, w, be), part = b.subarray(o, o + w);
       if (!v || v === 2 ** (8 * w) - 1) continue;
       if (isKnown(b, o, w, be) && (v > 0xff || (w >= 3 && v > 0xf))) { mark(o, w); continue; }
-      const hit = !plainBytes(part) && look(w, v);
+      const hit = !plainBytes(part) && look2(w, v);
       if (!hit) continue;
       whole.push({ at: o, w, alts: dedupe(hit.map((r) => ({ ...r, w, be, at: o }))) }); mark(o, w);
     }
@@ -421,6 +425,10 @@ function wholeNumbers(ctx) {
         else ctx.notes.push(`Byte ${o} of one message (${hx(part)}) is sent as it was recorded; what it means is not known`);
         continue;
       }
+      // with the zeros around it, a stretch of the file (settings of the chip that are in both)
+      let near = null;
+      for (let z = Math.min(b.length, o + n + 6); z >= o + n && !near; z--) for (let a = Math.max(h0, o - 6); a <= o; a++) if (z - a >= 6) { const f = find(img, b.subarray(a, z), 0x4000); if (f >= 0 && (!near || z - a > near.w)) near = { at: a, w: z - a, f }; }
+      if (near) { whole.push({ at: near.at, w: near.w, alts: [{ copy: near.f }, { lit: hx(b.subarray(near.at, near.at + near.w)) }], say: "A mark that the update sends from the maker's file is different in this file." }); continue; }
       if (n < 8) throw new LearnError(`${n} bytes in one message of the update (${hx(part)}) follow no rule Soul HE knows. They may be a check number over the file.`, "unexplained");
     }
     if (whole.length) tp.whole = whole;
@@ -435,7 +443,7 @@ function wholeNumbers(ctx) {
     for (const w of [4, 2]) for (let o = h0; o + w <= b.length; o++) for (const be of [false, true]) {
       if (o < tp.p && o + w > tp.p) continue;
       let bad = false; for (let i = o; i < o + w; i++) if (busy(i) || done.has(i)) bad = true;
-      const v = getN(b, o, w, be), hit = !bad && v && !plainBytes(b.subarray(o, o + w)) && !isKnown(b, o, w, be) && look(w, v);
+      const v = getN(b, o, w, be), hit = !bad && v && !plainBytes(b.subarray(o, o + w)) && !isKnown(b, o, w, be) && look2(w, v);
       if (!hit) continue;
       whole.push({ at: o, w, alts: dedupe(hit.map((r) => ({ ...r, w, be, at: o }))) }); for (let i = o; i < o + w; i++) done.add(i);
     }
@@ -449,16 +457,26 @@ function wholeNumbers(ctx) {
       i = z;
     }
   }
+  // check numbers over what was sent, and bytes that follow no rule: single answers have them where the others do
+  const kin = steps.filter((s) => s.k === "i" && !s.ans.tp.S && (s.ans.said?.length || s.ans.free?.length));
+  for (const sec of secs) if (sec.kind === "once" && sec.s.k === "i" && !sec.x.like) for (const s of kin) {
+    if (chKey(s.ch) !== chKey(sec.s.ch) || s.ans.tp.L !== sec.x.a.length) continue;
+    const good = (s.ans.said || []).filter((r) => sec.x.sent && evalSum(r, sec.x.sent.subarray(r.from)) === getN(sec.x.a, r.at, r.w, r.be));
+    if (good.length) sec.s.ans.said = good;
+    sec.s.ans.free = ranges(new Set([...expand(sec.s.ans.free), ...expand(s.ans.free)]));
+    break;
+  }
   // answers that contain a number over the file: only once all of it was sent
   const allSent = secs.findIndex((s) => s.kind === "pass" && s.steps[0].k === "o" && s.to >= size);
   for (const sec of secs) if (sec.kind === "once" && sec.s.k !== "o" && !sec.x.like && sec.x.a) {
     const a = sec.x.a, tp = sec.s.ans.tp, whole = [], done = new Uint8Array(a.length);
+    for (const i of [...expand(sec.s.ans.free), ...expand((sec.s.ans.said || []).map((r) => [r.at, r.w]))]) done[i] = 1;
     const after = secs.indexOf(sec) > allSent;
     if (after) for (const w of [4, 3, 2]) for (let o = 1; o + w <= a.length; o++) for (const be of [false, true]) {
       if (done.subarray(o, o + w).some((x) => x)) continue;
-      const v = getN(a, o, w, be), hit = v && !plainBytes(a.subarray(o, o + w)) && !isKnown(a, o, w, be) && look(w, v);
+      const v = getN(a, o, w, be), hit = v && !plainBytes(a.subarray(o, o + w)) && !isKnown(a, o, w, be) && look2(w, v);
       if (!hit) continue;
-      whole.push({ at: o, w, alts: dedupe(hit.map((r) => ({ ...r, w, be, at: o }))).slice(0, 1) }); done.fill(1, o, o + w);
+      whole.push({ at: o, w, alts: dedupe(hit.map((r) => ({ ...r, w, be, at: o }))).slice(0, 1), ...(w === 2 ? { or: hx(a.subarray(o, o + 2)) } : {}) }); done.fill(1, o, o + w);
     }
     if (whole.length) tp.whole = whole;
     // it repeats what the message before it said
@@ -536,9 +554,9 @@ function groupSums(ctx, outs, steps) {
 
 // The true length is told, and what was sent is longer: the rest is filler,
 // and the filler stays as it was recorded
-function filler(ctx, v) {
+function filler(ctx, v, sure) {
   const { img, template: t } = ctx, f = img[v];
-  if (v < img.length && (f === 0 || f === 0xff) && img.subarray(v).every((x) => x === f) && img[v - 1] !== f) t.image.used = { size: v, fill: f };
+  if (v < img.length && (f === 0 || f === 0xff) && img.subarray(v).every((x) => x === f) && (sure || img[v - 1] !== f)) t.image.used = { size: v, fill: f };
 }
 
 function timing(ctx) {

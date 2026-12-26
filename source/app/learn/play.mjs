@@ -196,6 +196,8 @@ export function misfit(op, a, sent, hist, { otherUnit = false } = {}) {
   want = build({ ...tp, sums: [], _base: undefined }, op.c, op.img, { hist });
   op.fill(tp, want, n);
   for (const e of A.echo || []) for (let i = 0; i < e.n; i++) want[posOf(tp, e.at + i, n)] = sent?.[posOfSent(e, i)] ?? 0;
+  for (const r of A.said || []) putN(want, r.at, r.w, r.be, evalSum(r, (sent || EMPTY).subarray(r.from)));
+  for (const p of tp.whole || []) if (p.or) { const c = unhx(p.or), at = posOf(tp, p.at, n); if (same(c, a.subarray(at, at + p.w))) want.set(c, at); }
   if (tp.sums?.length) want = resum(tp, op.c, want);
   const free = A._free || Object.defineProperty(A, "_free", { value: new Set(expand(A.free)), enumerable: false })._free;
   const soft = A._soft || Object.defineProperty(A, "_soft", { value: new Set(expand(A.soft)), enumerable: false })._soft;
@@ -207,6 +209,7 @@ export function misfit(op, a, sent, hist, { otherUnit = false } = {}) {
   if (tp.S) for (let i = 0; i < n; i++) if (a[tp.p + i] !== want[tp.p + i]) return `it read back different data at byte ${op.c.f + i} of the file`;
   return null;
 }
+const EMPTY = new Uint8Array(0);
 const posOfSent = (e, i) => e.j + i;
 export const expand = (r) => (r || []).flatMap(([a, n]) => Array.from({ length: n }, (_, i) => a + i));
 export const ranges = (list) => { const out = []; for (const i of [...list].sort((a, b) => a - b)) { const l = out[out.length - 1]; if (l && l[0] + l[1] === i) l[1]++; else out.push([i, 1]); } return out; };

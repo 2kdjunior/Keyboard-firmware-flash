@@ -20,7 +20,7 @@ export function findProgram(b, { base = null, deep = true, strict = false } = {}
   for (let at = 0; at <= lim; at += at < HEAD_MAX ? 4 : 0x100) {
     const sp = le32(b, at), reset = le32(b, at + 4);
     if (sp <= 0x20000000 || sp > 0x20100000 || sp & 3 || !(reset & 1)) continue;
-    if (strict && at && !vectors(b, at, reset)) continue;
+    if (strict && at && !vectors(b, at, reset) && !(at % 0x100 === 0 && b.subarray(0, at).every((v) => v === 0xff))) continue;
     if (base != null && base >= 0x08000000) { if (reset >= base + at && reset < base + b.length) return { arch: "arm", at, reset, base }; continue; }
     const flash = reset >= 0x08000000 && reset < 0x08400000, low = reset > 0x40 && reset < 0x100000;
     if (!flash && !low) continue;

@@ -223,7 +223,7 @@ export const boards = [
   },
   {
     name: "HPMicro HPM5300 ROM ISP (515-byte reports, both sides acknowledge, 64 KB blocks)", expect: "ok",
-    stock: () => fhpm.makeStockFlash(), other: () => hpm.buildInstallImage(fhpm.makeSoulImage(), fhpm.makeStockFlash()),
+    stock: () => hpmStock(), other: () => hpm.buildInstallImage(fhpm.makeSoulImage(), hpmStock()),
     async record(stock) {
       const R = new Rec(), f = fhpm.fakeHpmIsp({ flash: fhpm.makeStockFlash() }), d = R.dev(0x34b7, 5, f.collections), i = await new hpm.HpmIsp(recHid(f, R, d)).open();
       await i.setupFlash(); await i.writeFlash(stock); if (!eq(await i.readMemory(hpm.MEM.XPI0, 0, 65536), stock.slice(0, 65536))) throw new Error("fake hpm");
@@ -257,6 +257,13 @@ export const boards = [
     fresh() { const f = fakeMl(base); return { link: pretendLink(askWire((p) => f.fn(p)).device), good: (img) => inside(f.flash, 0, img) && f.started, bad: () => f.bad }; },
   })),
 ];
+
+// the pretend HPM chip's stock with code that does not go round in a small circle
+function hpmStock() {
+  const b = fhpm.makeStockFlash(), f = rng(77), ops = [0x4501, 0x8082, 0x1141, 0xc606, 0x40b2, 0x0141, 0x4781, 0x853e, 0x97ba, 0x0785];
+  for (let i = 0x3000; i < 0x3000 + 180 * 1024; i += 2) { const v = f() < 0.6 ? f.pick(ops) : f.int(0, 65535); b[i] = v & 255; b[i + 1] = v >> 8; }
+  return b;
+}
 
 //--------------------------------------------------------------------+
 // Small helpers for single boards

@@ -8,7 +8,7 @@
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
 import { build, covered, explain, posOf, varNames } from "./frames.mjs";
-import { evalSum, fnOf, getN } from "./sums.mjs";
+import { evalSum, fnOf, getN, imageRules } from "./sums.mjs";
 import { bodyOf } from "./locate.mjs";
 import { misfit, ranges } from "./play.mjs";
 import { LearnError, hx, same } from "./trace.mjs";
@@ -184,7 +184,7 @@ function explainSent(frames, tp0, img, what, periods) {
   const names = varNames(frames[0].c, periods), P = periods.filter((x) => x > 1);
   const dscopes = ["cum", ...P.flatMap((p) => [`prev:${p}`, `next:${p}`]), ...P.map((p) => `prevpage:${p}`)];
   const { tp, left } = explain(frames, tp0, img, { names, dscopes });
-  if (left.length) { if (globalThis.process?.env.DBGL) console.log("LEFT", what, left.map((i) => posOf(tp, i, tp.S)), JSON.stringify({ ...tp, base: 0 }), frames.length, frames.slice(-3).map((f) => hx(f.b).slice(0, 140) + JSON.stringify(f.c)));
+  if (left.length) {
     const run = ranges(left).sort((a, b) => b[1] - a[1])[0];
     if (left.length >= 4 && run[1] >= 4) throw new LearnError(`${run[1]} bytes in the ${kindWord(what)} change every time and follow no rule Soul HE knows. That is what a signature or encryption looks like, so this keyboard is left alone.`, "signed");
     throw new LearnError(`Byte ${posOf(tp, left[0], tp.S)} of the ${kindWord(what)} changes in a way that follows no rule Soul HE knows.`, "unexplained");
@@ -221,9 +221,25 @@ function explainAnswer(frames, tp0, img, periods) {
   const base = Uint8Array.from(tp.base.match(/../g) || [], (x) => parseInt(x, 16));
   for (let i = 0; i < len; i++) if (!varies.includes(i) && !covers(i) && !inSum(i)) base[i] = frames[0].b[posOf(tp, i, frames[0].n)];
   tp.base = hx(base);
-  const free = left.filter((i) => !echoed(i));
+  let free = left.filter((i) => !echoed(i));
+  // a check number over what was just sent
+  const said = [];
+  if (!tp.S && frames.every((f) => f.sent)) for (const i of [...free]) {
+    if (!free.includes(i)) continue;
+    const w = free.includes(i + 1) ? (free.includes(i + 3) ? 4 : 2) : 1;
+    const r = saidSum(frames, i, w) || (w > 1 && saidSum(frames, i, 1));
+    if (r) { said.push(r); free = free.filter((q) => q < r.at || q >= r.at + r.w); }
+  }
   if (free.length) note(`${free.length} byte${free.length > 1 ? "s" : ""} in the keyboard's answers follow no rule and are not checked`);
-  return { tp, echo, free: ranges(free) };
+  return { tp, echo, free: ranges(free), ...(said.length ? { said } : {}) };
+}
+function saidSum(frames, at, w) {
+  if (new Set(frames.slice(0, 32).map((f) => hx(f.sent))).size * w < 3) return null;
+  for (const from of [0, 1, 2]) for (const r0 of imageRules()) {
+    if (fnOf(r0.fn).w !== w) continue;
+    for (const be of w > 1 ? [false, true] : [false]) { const r = { ...r0, at, w, be, from }; if (frames.every((f) => evalSum(r, f.sent.subarray(from)) === getN(f.b, at, w, be))) return r; }
+  }
+  return null;
 }
 
 const waitFor = (seen) => Math.min(120000, Math.round(Math.max(2000, seen * 5) + (seen > 300 ? 5000 : 0)));
