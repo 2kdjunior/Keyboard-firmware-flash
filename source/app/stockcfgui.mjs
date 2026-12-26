@@ -50,14 +50,20 @@ async function connect() {
   cur = await sess.driver.readSettings(sess.io, sess.info);
   seen[sid] = sess.info.maxPolling || cur.polling || 0; jset(MAXPOLL_KEY, seen);
   sel = new Set();
+  if (cur.readBack === false) return say(cur.why);
   say(cur.level === "write" ? "Settings read from the keyboard. Change what you like and press Save: only what you change is written, then read back." : cur.why || "Read-only.", cur.level === "write" ? "ok" : "");
 }
 
 // Every write goes through here: keep the values read before the first change for Undo
 async function save(want, what) {
+  // A keyboard that can't say what it is set to: the owner agrees first
+  if (cur.blind) {
+    if (!window.confirm(`${cur.blind}\n\nGo on?`)) throw new Error("Nothing was sent.");
+    sess.driver.agree(sess.io);
+  }
   if (!undoFor(cur)) jset(UNDO_KEY, { id: cur.id, when: Date.now(), before: snapshot(cur) });
   cur = await sess.driver.writeSettings(sess.io, sess.info, cur, want);
-  say(`${what} Saved on the keyboard and read back.`, "ok");
+  say(`${what} ${cur.readBack === false ? "Sent to the keyboard (this model can't be read back)." : "Saved on the keyboard and read back."}`, "ok");
 }
 
 function editorValues() {

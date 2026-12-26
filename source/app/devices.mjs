@@ -261,8 +261,8 @@ export const OTHER_BOARDS = [
   ...KEYCHRON_8K.map((k) => ({ vid: k.vid, pids: k.pids, name: k.name, chip: KEYCHRON_8K_CHIP, status: "research", note: KC_8K_NOTE })),
   // AULA and the brands on the same boards: Sonix SN34F280 (round 3, docs/SONIX.md).
   // The AULA MINI 60 HE PRO (V1.53) gets Soul features on its stock firmware
-  // (beta, the Sonix box: app/sonixui.mjs); the others can be updated and put
-  // back to stock, and get features once one stock file gives a recipe.
+  // (beta, the Sonix box: app/sonixui.mjs); for the others Soul finds its
+  // places in the kept stock file (app/sonixauto.mjs).
   ...SONIX_ROWS.map((r) => ({ ...r, sonix: true })),
   // Bytech "BY" (BeiYing) board: Geehy APM32F405 class with Geehy's high-speed USB PHY (round 2,
   // docs/research/any-keyboard-r2/bytech-w669.md); updater 314B:03EC, unsigned, UUID tags only
@@ -405,7 +405,7 @@ export const OTHER_BOARDS = [
 ];
 // Round 4 (stockcfg): rows whose stock firmware settings Soul HE can change
 // without flashing (app/stockcfg/, app/routes_stockcfg.mjs). Install status unchanged.
-for (const b of OTHER_BOARDS) { const s = stockcfgFor(b); if (s) Object.assign(b, { stockcfg: s, stockcfgText: STOCKCFG_TEXT[s] }); }
+for (const b of [...KEYBOARDS, ...OTHER_BOARDS]) { const s = stockcfgFor(b); if (s) Object.assign(b, { stockcfg: s, stockcfgText: STOCKCFG_TEXT[s] }); }
 // Commands this program must never send to a keyboard, whatever button was
 // pressed. Checked on every HID report the page sends (app/sendguard.mjs).
 // - Razer: the bootloader read command 0x10/0x83, sent outside an update,
@@ -438,8 +438,8 @@ export const KNOWN_VIDS = [...new Set([MADLIONS_VID, SOUL_USB.vendorId, ...OTHER
 export const STATUS_TEXT = {
   ready: "Supported: the Soul firmware can go on this keyboard",
   family: "Supported by auto-build: Soul is set up for it from its own stock firmware",
-  later: "Not yet: possible later (Soul has to be ported to this board first)",
-  research: "Not yet: needs a closer look (how it updates or how it is wired isn't known yet)",
+  later: "Soul has no version for this chip or board yet",
+  research: "Not tried on a real one yet: Soul HE can learn the way by watching the maker's own updater once. If Soul fits the chip it offers the install; if not, nothing is changed",
   recovery: "Supported through the chip's recovery mode (Soul AT32): open the case once, the key finder learns the wiring",
   casefree: "Supported with no case opening (Soul AT32 through the maker's own updater): the key finder learns the wiring",
   romdfu: "Beta, no case opening: Soul goes on through the chip's own update mode (Keychron / Lemokey box below), after the whole chip is saved",

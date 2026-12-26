@@ -77,12 +77,12 @@ for (const r of SONIX_ROWS) for (const p of r.pids) {
   ok(d && d.status === r.status && d.sonix && d.note === r.note, `Sonix ${hex(r.vid)}:${hex(p)}: ${r.status}`);
 }
 {
-  // beta only where a verified recipe (with its own overlay build) names the ID
+  // every Sonix keyboard is in the box; the note says whether Soul has a
+  // hand-written recipe for its stock version or makes it from the stock file
   const ov = JSON.parse(fs.readFileSync(new URL("../firmware/sonix/soul-sonix-overlay.json", import.meta.url), "utf8"));
   const withRecipe = new Set(ov.recipes.filter((r) => r.overlay && r.overlay.blob).flatMap((r) => r.pids.map((p) => `${r.vid}:${p}`)));
-  const beta = SONIX_ROWS.filter((r) => r.status === "beta").flatMap((r) => r.pids.map((p) => `${r.vid}:${p}`));
-  ok(beta.length && beta.every((k) => withRecipe.has(k)), `Sonix beta only on IDs with a recipe (${beta.length} IDs: 80A2, 80B2, 80A1)`);
-  ok(beta.sort().join() === [0x80a2, 0x80b2, 0x80a1].map((p) => `${0x0c45}:${p}`).sort().join(), "Sonix beta IDs are exactly 0C45:80A2 / 80B2 / 80A1");
+  ok(SONIX_ROWS.every((r) => r.status === "beta" || r.updater), "every Sonix keyboard is offered");
+  ok(SONIX_ROWS.filter((r) => !r.updater).every((r) => /by itself/.test(r.note) !== r.pids.some((p) => withRecipe.has(`${r.vid}:${p}`))), "Sonix notes: a listed stock version, or one Soul reads by itself");
 }
 
 // 5. routes_oddchips: rows with a USB ID are listed and never an install

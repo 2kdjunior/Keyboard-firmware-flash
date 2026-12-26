@@ -60,7 +60,7 @@ ok(forbiddenCommand(0x1532, 0, new Uint8Array(90))?.all && forbiddenCommand(0x15
 ok(MAINSTREAM_NOTES.length >= 20 && MAINSTREAM_NOTES.every((x) => ["no", "covered", "not-hall"].includes(x.verdict) && x.owed && x.brand && x.model), `${MAINSTREAM_NOTES.length} boards without rows: verdict and owed`);
 ok(["SteelSeries", "Corsair", "Logitech", "Razer", "ASUS ROG", "HyperX", "Cooler Master", "Endgame Gear", "Glorious", "Cherry Xtrfy", "Turtle Beach", "Roccat", "Lemokey", "Ducky", "Varmilo", "Leopold", "Akko"]
   .every((br) => MAINSTREAM_NOTES.some((x) => x.brand === br) || mine.some((r) => r.name.startsWith(br))), "every brand of the task is covered by a row or a note");
-ok(id(0x046a, 0x012d).status === "recovery" && id(0x362d, 0x0510).status === "romdfu", "covered: Cherry MX 8.2 TMR (RongYuan AT32) and Lemokey L1 HE (STM32F401) keep their routes");
+ok(id(0x046a, 0x012d).status === "casefree" && id(0x362d, 0x0510).status === "romdfu", "covered: Cherry MX 8.2 TMR (RongYuan AT32) and Lemokey L1 HE (STM32F401) keep their routes");
 
 console.log(`${n} checks`);
 console.log(fails ? `${fails} FAILED` : "all ok");

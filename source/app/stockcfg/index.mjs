@@ -8,9 +8,11 @@
 // other report through its own guard (app/stockcfg/common.mjs guarded()).
 import { driver as rongyuan, REGISTRY_SIZE } from "./rongyuan.mjs";
 import { driver as aula } from "./aula.mjs";
+import { driver as drunkdeer } from "./drunkdeer.mjs";
+import { driver as madlions } from "./madlions.mjs";
 import { Refused } from "./common.mjs";
 
-export const DRIVERS = [aula, rongyuan];
+export const DRIVERS = [aula, rongyuan, drunkdeer, madlions];
 export { REGISTRY_SIZE };
 
 export function driverFor(device) {

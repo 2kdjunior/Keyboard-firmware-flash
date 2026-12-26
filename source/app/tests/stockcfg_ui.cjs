@@ -8,6 +8,9 @@
 //     settings can change without flashing.
 //  B. AULA MINI 60 HE PRO: actuation and dead zones, no Snap Tap control, Undo.
 //  C. A RongYuan model on an unchecked chip line: read-only, no Save.
+//  E. DrunkDeer G65 (can't be read): asked first, "no" sends nothing, "yes"
+//     sends every key, Undo goes to the values shown before.
+//  F. MadLions FIRE68: read, a game setup, Undo.
 //  D. A model number not on the list: refused with a plain message.
 // usage: PORT=8746 node app/tests/stockcfg_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
@@ -33,6 +36,12 @@ const mock = (kind) => {
       hid.push(kbd, kb.asHid());
       window.__kb = kb;
       window.__flash0 = JSON.stringify(kb.cols[0]);
+    } else if (kind === "drunkdeer" || kind === "madlions") {
+      const F = kind === "drunkdeer" ? await import("/stockcfg/fake_drunkdeer.mjs") : await import("/stockcfg/fake_madlions.mjs");
+      const kb = kind === "drunkdeer" ? new F.FakeDrunkDeer() : new F.FakeMadLions();
+      hid.push(kb.asHid());
+      window.__kb = kb;
+      window.__t0 = JSON.stringify(Object.values(kb.t).map((x) => [...x]));
     } else {
       const F = await import("/stockcfg/fake_aula.mjs");
       const kb = new F.FakeAula();
@@ -138,6 +147,32 @@ const mock = (kind) => {
     await click(p, "#scread");
     ok(/not on the list/.test(await p.textContent("#scmsg")) && !(await p.$("#sckeys")), "D: an unknown model is refused in plain words");
     ok(await p.evaluate(() => window.__kb.sent.every((b) => b[0] === 0x8f)), "D: only the model-number question was sent");
+    await p.close();
+  }
+
+  // E. DrunkDeer G65
+  {
+    const p = await page("drunkdeer");
+    await click(p, "#scread");
+    ok(/can't be read/.test(await p.textContent("#stockcfgcard")), "E: says this model can't be read");
+    await p.evaluate(() => { window.__said = []; window.confirm = (t) => { window.__said.push(t); return window.__said.length > 1; }; window.__n = window.__kb.sent.length; });
+    await click(p, "[data-preset='valorant']");
+    ok(await p.evaluate(() => /replaces the actuation/.test(window.__said[0]) && window.__kb.sent.length === window.__n), "E: asked first; no sends nothing");
+    await click(p, "[data-preset='valorant']");
+    ok(await p.evaluate(() => window.__kb.t[1][43] === 1.2 && window.__kb.rapid === 1) && /can't be read back/.test(await p.textContent("#scmsg")), "E: yes sends the setup, and the page does not claim it read it back");
+    await click(p, "#scundo");
+    ok(await p.evaluate(() => window.__kb.t[1].every((v) => v === 2) && window.__kb.rapid === 0 && !window.__kb.bad.length), "E: Undo goes to DrunkDeer's own values, as it said");
+    ok(!p.errs.length, "E: no page errors " + p.errs.join(" | "));
+    await p.close();
+  }
+  // F. MadLions FIRE68
+  {
+    const p = await page("madlions");
+    await click(p, "#scread");
+    await click(p, "[data-preset='cs2']");
+    ok(await p.evaluate(() => window.__kb.saves === 2 && !window.__kb.bad.length), "F: MadLions: the CS2 setup saved, both tables once");
+    await click(p, "#scundo");
+    ok(await p.evaluate(() => JSON.stringify(Object.values(window.__kb.t).map((x) => [...x])) === window.__t0) && !p.errs.length, "F: Undo puts both tables back");
     await p.close();
   }
   await b.close();
