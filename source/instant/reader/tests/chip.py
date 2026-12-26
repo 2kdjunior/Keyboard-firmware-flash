@@ -4,14 +4,14 @@ It stops with an error when the program does something the reference manual (RM0
 clock, too few flash wait states, the ADC set up while it runs, too short a wait, a frame cut by CS, and so on.
 Time is counted with the Cortex-M4 instruction timings, plus a few clocks for every peripheral access (on the slow side).
 """
-import re, struct, subprocess, os
+import re, struct, subprocess, os, tempfile
 from unicorn import *
 from unicorn.arm_const import *
 
 HERE = os.path.dirname(os.path.abspath(__file__)); ELF = os.path.join(HERE, '..', 'build', 'reader.elf'); BIN = os.path.join(HERE, '..', 'reader.bin')
-def costs():
+def costs(*args):
     out = {}
-    for l in subprocess.run(['arm-none-eabi-objdump', '-d', ELF], capture_output=True, text=True, check=True).stdout.splitlines():
+    for l in subprocess.run(['arm-none-eabi-objdump', *(args or ('-d', ELF))], capture_output=True, text=True, check=True).stdout.splitlines():
         m = re.match(r'\s*([0-9a-f]+):\t([0-9a-f ]+?)\s*\t(\S+)\t?(.*)', l)
         if not m: continue
         op, args = m[3].split('.')[0], m[4]; c = 1
@@ -25,6 +25,16 @@ def costs():
     return out
 COSTS = costs()
 
+class Costs(dict):
+    """The same for a program without its .elf: read from the chip's memory as it gets there"""
+    def __init__(s, u): s.u = u
+    def __missing__(s, a):
+        with tempfile.NamedTemporaryFile() as f:
+            f.write(s.u.mem_read(a, 64)); f.flush()
+            new = costs('-D', '-b', 'binary', '-marm', '-Mforce-thumb', '--adjust-vma=%#x' % a, f.name)
+        for x in sorted(new)[:-1]: s.setdefault(x, new[x])
+        return s[a]
+
 class Bad(Exception): pass
 RCC, FLASH, PWR, IWDG = 0x40021000, 0x40022000, 0x40007000, 0x40003000
 GPIO = {0x48000000: 'A', 0x48000400: 'B', 0x48000800: 'C'}
@@ -33,7 +43,7 @@ VREFBUF, DBG, CRC, BKP = 0x40010030, 0xE0042000, 0x40023000, 0x40002500
 
 class Chip:
     """volts(adc, channel, time in ns) gives the 12 bit reading. break_ names things that never happen."""
-    def __init__(s, reader=1, volts=lambda a, c, t: 0, break_=(), ids=None, hook=None, csr=0x0C000000, backup=0):
+    def __init__(s, reader=1, volts=lambda a, c, t: 0, break_=(), ids=None, hook=None, csr=0x0C000000, backup=0, image=None):
         s.volts, s.broken, s.hook = volts, set(break_), hook
         s.ids = ids if ids is not None else {1: 0, 2: 1, 3: 2}[reader]
         s.ns = 0.0; s.cyc = 0; s.hz = 16e6; s.events = []; s.reset = None; s.frames = []; s.feeds = []; s.log = []; s.laps = []
@@ -45,24 +55,25 @@ class Chip:
         s.wd = None; s.kr_open = False; s.wd_deadline = None; s.boost_ns = None; s.half_ns = None
         s.vreg = {}; s.cal_end = {}; s.running = False; s.dma_i = 0; s.tx = None
         u = s.u = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS); u.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
-        img = open(BIN, 'rb').read(); s.img = img
+        img = image or open(BIN, 'rb').read(); s.img = img             # image: other bytes with the same code (instant/tests)
         u.mem_map(0x08000000, 0x20000); u.mem_write(0x08000000, b'\xff' * 0x20000); u.mem_write(0x08000000, img)
         u.mem_map(0x20000000, 0x5800 + 0x800); u.mem_write(0x20000000, b'\xA5' * 0x5800); u.mem_map(0x10000000, 0x2800 + 0x800); u.mem_write(0x10000000, b'\xA5' * 0x2800)
         for base, size in ((0x40000000, 0x30000), (0x48000000, 0x2000), (0x50000000, 0x1000), (0xE0000000, 0x100000)):
             u.mmio_map(base, size, lambda u, o, n, b: s.read(b + o, n), base, lambda u, o, n, v, b: s.write(b + o, n, v), base)
+        s.costs = COSTS if img == open(BIN, 'rb').read() else Costs(u)
         u.hook_add(UC_HOOK_CODE, s.code)
         sp, pc = struct.unpack_from('<2I', img); u.reg_write(UC_ARM_REG_SP, sp); s.pc = pc
         if not sp == 0x20005800: raise Bad('stack')
     # ---- time
     def code(s, u, a, n, _):
-        c, l = COSTS[a]
+        c, l = s.costs[a]
         if s.last is not None and s.last != a: c += 2                    # the last instruction jumped
         s.last = a + l; s.tick(c)
+        if s.ns > s.end: s.u.emu_stop()                                  # here and not in a register access: that instruction would run twice
     def tick(s, c):
         s.cyc += c; s.ns += c * 1e9 / s.hz
         while s.events and s.events[0][0] <= s.ns: s.events.pop(0)[1]()
         if s.wd_deadline and s.ns > s.wd_deadline: s.stop('watchdog')
-        if s.ns > s.end: s.u.emu_stop()
     def at(s, ns, f): s.events.append((ns, f)); s.events.sort(key=lambda e: e[0])
     def stop(s, why):
         if not s.reset: s.reset = (why, s.ns)

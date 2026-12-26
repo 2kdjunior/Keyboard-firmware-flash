@@ -8,6 +8,7 @@ Build (needs TinyUSB and Artery's library in the `--deps` folder, no PlatformIO)
     python3 tools/gen_instant_map.py [keys.csv]           # only if the board changed
     python3 build.py -k soul-instant --deps <folder>
     sh fw/keyboards/soul-instant/tests/run.sh             # about 15 minutes, --quick for instant_emu.py: 4
+    python3 instant/tests/whole_board.py                  # everything together, the readers' real program too: about 20 minutes, --quick: 10
 
 `build/soul-instant/soul-instant.bin` goes to 0x08000000 through the chip's own USB loader (2E3C:DF11). It carries the
 readers' program. Soul HE carries it (`python3 tools/bundle_instant.py`) and writes it with **Load Soul Instant 68**: see

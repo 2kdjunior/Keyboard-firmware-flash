@@ -17,6 +17,8 @@ Time runs with the instructions, cpi= cycles each (1.25 is this repository's
 figure for these chips; the talker has never been timed on a real one).
 The loader (instant/loader) is not run here, only what it is asked for: its
 own tests run it against a model of the readers' chip.
+(instant/tests/whole_board.py runs all of it together, and takes this file's
+model of the talker's chip: everything above "1. Power-up".)
 GPL-3.0-or-later.
 """
 import binascii
@@ -171,7 +173,7 @@ class Board:
         for b, n in ((0x40000000, 0x80000), (0x50000000, 0x60000), (0xE0000000, 0x100000)):
             uc.mmio_map(b, n, lambda u, o, s, d, b=b: self._rd(b + o, s), None,
                         lambda u, o, s, v, d, b=b: self._wr(b + o, s, v), None)
-        uc.hook_add(UC_HOOK_CODE, self._code)
+        self.hook = uc.hook_add(UC_HOOK_CODE, self._code)
         uc.hook_add(UC_HOOK_MEM_WRITE, self._flash_wr, begin=FLASH, end=FLASH + 0x3FFFF)
         self.stops, self.skips, self.stopped, self.marks = {}, {}, None, {}
         self.skips[SYMS["instant_loader_run"] & ~1] = self._loader
