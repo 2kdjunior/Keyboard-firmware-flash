@@ -397,7 +397,7 @@ def config_h(t: dict, commit: str) -> str:
         "// samples at 18 MHz) and keeps the first that reads every key exactly as",
         "// Keychron's own times do; it goes on checking while it plays",
         "// (src/hardware/stm32f405xx/analog_quick.h)",
-        "#define ADC_QUICK_SETTLE {12, 20, 30}",
+        "#define ADC_QUICK_SETTLE {12, 20, 30, 40}",
         "// The noise floor, the Rapid Trigger guard and quiet keys (src/matrix.c), and",
         "// the key filter for the time of such a scan",
         "#define MATRIX_NOISE_FLOOR 1",

@@ -426,17 +426,18 @@ if 2 in ONLY:
     for what, kw, want in (
             ("wires settle with 3.5 us", dict(tau=3.5), 20),
             ("wires settle with 5 us", dict(tau=5.0), 30),
-            ("wires settle with 12 us", dict(tau=12.0), 40),
+            ("wires settle with 8 us", dict(tau=8.0), 40),
+            ("wires settle with 12 us", dict(tau=12.0), 0),
             ("sensors come up from 0 V with 3.2 us", dict(tau=3.2, zero=True), 20),
-            ("the ADC keeps 6 % of the key before", dict(carry=0.02), 40),
-            ("quick readings much noisier", dict(quick_noise=9.0), 40)):
+            ("the ADC keeps 6 % of the key before", dict(carry=0.02), 0),
+            ("quick readings much noisier", dict(quick_noise=9.0), 0)):
         c = start(**kw)
         c.play(5)
         st = c.state()
-        assert st[5] == want and st[0] == (1 if want == 40 else 4), (what, st)
-        assert c.off() <= (6 if want < 40 else 80), (what, c.off())
+        assert st[5] == (want or 40) and st[0] == (4 if want else 1), (what, st)
+        assert c.off() <= (6 if want else 80), (what, c.off())
         assert not c.problems, (what, c.problems[:4])
-        print(f"2 {what}: {st[5]} us ({'the maker' if want == 40 else 'quick'}), keys within {c.off()} counts")
+        print(f"2 {what}: {st[5]} us ({'quick' if want else "the maker's times"}), keys within {c.off()} counts")
 
 if 3 in ONLY:
     c = start(tau=1.0)
