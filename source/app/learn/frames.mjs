@@ -281,10 +281,8 @@ function explainMode(frames, tp, img, names, dscopes, prefer) {
     for (const [at, be] of [[h.at, false], [h.at - 1, true]]) {
       if (at < 0 || at + 2 > len || (at < tp.p && at + 2 > tp.p)) continue;
       const r = { ...h, fn: "add2", w: 2, at, be };
-      const std = !h.k || h.k === 255;
-      if (!std) continue;
-      r.k = h.k ? 65535 : 0;
-      if (h.scope ? frames.every((x, k) => evalSum(r, dataPart(r.scope, x.c, img)) === getN(H[k], at, 2, be)) : frames.every((x, k) => evalSum(r, covered(tp, r, x.b, x.n)) === getN(H[k], at, 2, be))) { Object.assign(h, r); return; }
+      // the high byte was counted as one of the bytes before: the constant that left goes away
+      for (const k of [0, 65535]) { r.k = k; if (h.scope ? frames.every((x, i) => evalSum(r, dataPart(r.scope, x.c, img)) === getN(H[i], at, 2, be)) : frames.every((x, i) => evalSum(r, covered(tp, r, x.b, x.n)) === getN(H[i], at, 2, be))) { Object.assign(h, r); return; } }
     }
   }
   for (const x of [...fields, ...sums, ...dsums]) for (let i = x.at; i < x.at + x.w; i++) base[i] = 0;

@@ -122,6 +122,8 @@ function placeRule(S, g, seeds) {
   all: for (const w of [4, 3, 2]) for (let at = 0; at + w <= g.p; at++) for (const be of [false, true]) for (const m of new Set([1, g.S, 2, 4, 256, 512, 1024])) {
     const v = F.map(([b]) => getN(b, at, w, be));
     if (v.every((x) => x === v[0])) break;
+    // a lowest byte that is always the same and not 0 is something else (what the message is)
+    if (m > 1 && m < g.S && v[0] % 256 && v.every((x) => x % 256 === v[0] % 256)) continue;
     const cnt = new Map();
     F.forEach(([, fs], q) => { for (const f of fs) { const a = f - v[q] * m; cnt.set(a, (cnt.get(a) || 0) + 1); } });
     let a = null, n = 0; for (const [x, c] of cnt) if (c > n) { n = c; a = x; }

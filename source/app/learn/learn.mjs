@@ -317,6 +317,14 @@ function plainBytes(b) {
   return new Set(b).size === 1 && b.length > 1;
 }
 
+// CRC-16 the ways it has a name for
+const USUAL16 = new Set([
+  ...[[0xffff, 0], [0, 0], [0x1d0f, 0], [0xffff, 0xffff], [0, 0xffff]].map(([i, x]) => `crc:16:1021:n|${i}|${x}`),
+  ...[[0, 0], [0xffff, 0xffff], [0xffff, 0]].map(([i, x]) => `crc:16:1021:r|${i}|${x}`),
+  ...[[0xffff, 0], [0, 0], [0xffff, 0xffff], [0, 0xffff]].map(([i, x]) => `crc:16:8005:r|${i}|${x}`),
+  ...[[0xffff, 0], [0, 0]].map(([i, x]) => `crc:16:8005:n|${i}|${x}`),
+]);
+const ONE_BYTE = "One byte in a message after the file may be a check number over it. One recording does not settle it.";
 function wholeNumbers(ctx) {
   const { img, sh, template: t, info, X } = ctx;
   const secs = sh.sections, size = img.length;
@@ -338,14 +346,17 @@ function wholeNumbers(ctx) {
   for (const n of [4, 2]) add(`less:${n}`);
   for (const q of [...new Set([S, 64, 128, 256, 512, 1024, 2048, 4096])]) if (size % q) for (const f of [255, 0]) add(`pad:${q}:${f}`);
   for (const p of passes) for (const r of p.rules) if (r.P >= 256) add(`lastpage:${r.P}`);
+  const common = (scope) => scope === "image" || /^(upto|from)/.test(scope);
+  // two bytes match one of the thousand rules by chance every so often: only the usual ones count
+  const usual = (r) => common(r.scope) && ((r.fn === "add2" && !r.k) || USUAL16.has(`${r.fn}|${r.init || 0}|${r.x || 0}`));
+  const short = new Set(allSums(img, 2, (r) => usual({ ...r, scope: "image" })).map((q) => q[1]));
   // a true length in one of the messages, a little under what was sent
   const heads = [...outs.map((s) => s.x.b), ...passes.filter((p) => p.to - p.from <= p.S * 2).flatMap((p) => p.steps).filter((s) => s.k === "o" && s.tp.S).map((s) => unhx(s.tp.base).subarray(0, s.tp.p))];
   for (const b of heads) for (let o = 0; o < b.length; o++) for (const w of [4, 3, 2]) for (const be of [false, true]) {
     if (o + w > b.length) continue;
     const v = getN(b, o, w, be);
-    if (v < size && v > size - Math.max(S, 256) && v > 0x400) { if ([...scopes.keys()].filter((k) => k.startsWith("upto")).length < 6) add(`upto:${v}`); known.add(v); if (w > 2 || !t.image.used) filler(ctx, v, w > 2); }
+    if (v < size && v > size - Math.max(S, 256) && v > 0x400 && !short.has(v) && !(v < 0x10000 && short.has((v & 255) << 8 | v >> 8))) { if ([...scopes.keys()].filter((k) => k.startsWith("upto")).length < 6) add(`upto:${v}`); known.add(v); if (w > 2 || !t.image.used) filler(ctx, v, w > 2); }
   }
-  const common = (scope) => scope === "image" || /^(upto|from)/.test(scope);
   // worked out only when a message has a number in it that needs explaining
   const maps = {};
   const look = (w, v) => {
@@ -355,13 +366,13 @@ function wholeNumbers(ctx) {
     }
     return maps[w].get(v);
   };
-  // two bytes match one of the thousand rules by chance every so often: only the usual ones count
-  const usual = (r) => common(r.scope) && ((r.fn === "add2" && !r.k) || ["crc:16:1021:n", "crc:16:1021:r", "crc:16:8005:r", "crc:16:8005:n"].includes(r.fn));
   const isOpening = (x, o) => x.b[o] && steps.some((s) => s.k === "o" && s.tp.S && chKey(s.ch) === x.key && o < s.tp.p) && steps.every((s) => s.k !== "o" || chKey(s.ch) !== x.key || unhx(s.tp.base)[o] === x.b[o]) && outs.every((q) => q.x.key !== x.key || q.x.b[o] === x.b[o]);
   const usual1 = (r) => common(r.scope) && (["add1", "xor1"].includes(r.fn) || (["crc:8:7:n", "crc:8:31:r"].includes(r.fn) && !r.init && !r.x));
   // where the messages say what they are: the data has one value there, the others have others
   const isCommand = (x, o) => o < (x.ch.k === "ctlout" ? 8 : 4) && steps.some((s) => s.k === "o" && s.tp.S && chKey(s.ch) === x.key && o < s.tp.p && unhx(s.tp.base)[o] && ![...s.tp.fields, ...s.tp.sums].some((f) => o >= f.at && o < f.at + f.w)) && new Set(outs.filter((q) => q.x.key === x.key && q.x.b.length > o).map((q) => q.x.b[o])).size > 2;
   const look2 = (w, v) => { const h = look(w, v); return w > 2 || !h ? h : h.some(usual) ? h.filter(usual) : null; };
+  // one byte (with zeros next to it), after the data, that is the plain sum of the file
+  const lone = (x, part) => { const v = part.filter((q) => q); return v.length === 1 && x.g > firstCar(X) && !!look(1, v[0])?.some((r) => r.scope === "image" && ["add1", "xor1"].includes(r.fn) && !r.k && !r.neg); };
   const isKnown = (b, o, w, be) => { const v = getN(b, o, w, be); return known.has(v) && v > 0; };
 
   const ownSum0 = groupSums(ctx, outs, steps), own = new Map();
@@ -385,7 +396,7 @@ function wholeNumbers(ctx) {
       const v = getN(b, o, w, be), part = b.subarray(o, o + w);
       if (!v || v === 2 ** (8 * w) - 1) continue;
       const is = isKnown(b, o, w, be) && v > 0xff;
-      if (known2) { if (is) { mark(o, w); if (w === 2) guess.fill(1, o, o + w); } continue; }
+      if (known2) { if (is && !lone(sec.x, part)) { mark(o, w); if (w === 2) guess.fill(1, o, o + w); } continue; }
       if (is && w > 2) continue;
       const plain = plainBytes(part), hit = (!plain || v > 0xff) && look2(w, v);
       if (!hit) continue;
@@ -431,7 +442,8 @@ function wholeNumbers(ctx) {
       if (o < firstFew) { const d = firstFew - o; o += d; n -= d; }
       if (n <= 0) continue;
       let part = b.subarray(o, o + n);
-      if (h0 && n < 32 && (plainBytes(part) || n < 2)) continue;
+            // one byte that is the plain sum of the whole file, in a message after it: chance or not, one recording can't tell
+      if (n === 1 && !isCommand(sec.x, o) && lone(sec.x, part)) { whole.push({ at: o, w: 1, alts: [{ lit: hx(part) }, ...dedupe(look(1, part[0]).filter(usual1).map((r) => ({ ...r, w: 1, be: false, at: o })))], say: ONE_BYTE }); continue; }
       if (plainBytes(part)) continue;
       // the same bytes at the same place in other messages of the update: part of the way it talks
       if (X.filter((x) => x !== sec.x && x.k === "o" && !x.car && x.key === sec.x.key && x.b.length > o + n && same(x.b.subarray(o, o + n), part) && !same(x.b, b)).length >= 1) continue;
@@ -447,7 +459,7 @@ function wholeNumbers(ctx) {
       const one = n === 1 && look(1, part[0])?.filter(usual1);
       if (n === 1) {
         if (echo.length || whole.some((q) => !q.alts.some((z) => z.lit))) throw new LearnError(`One byte (${hx(part)}) in a message that is different for every file follows no rule Soul HE knows.`, "unexplained", { detail: { message: hx(b), at: o, n } });
-        if (one?.length && sec.x.g > firstCar(X)) whole.push({ at: o, w: 1, alts: [{ lit: hx(part) }, ...dedupe(one.map((r) => ({ ...r, w: 1, be: false, at: o })))], say: "One byte in the finishing message may be a check number over the file. One recording does not settle it." });
+        if (one?.length && sec.x.g > firstCar(X)) whole.push({ at: o, w: 1, alts: [{ lit: hx(part) }, ...dedupe(one.map((r) => ({ ...r, w: 1, be: false, at: o })))], say: ONE_BYTE });
         else ctx.notes.push(`Byte ${o} of one message (${hx(part)}) is sent as it was recorded; what it means is not known`);
         continue;
       }
@@ -466,7 +478,7 @@ function wholeNumbers(ctx) {
     const b = unhx(tp.base), whole = [], h0 = s.ch.k === "ctlout" ? 4 : 0;
     const busy = (i) => [...tp.fields, ...tp.sums, ...tp.dsums].some((f) => i >= f.at && i < f.at + f.w) || (tp.echo || []).some((e) => i >= e.at && i < e.at + e.n) || (s.ans && tp === s.ans.tp && expand([...s.ans.free, ...s.ans.echo.map((e) => [e.at, e.n])]).includes(i));
     const done = new Set();
-    for (const w of [4, 2]) for (let o = h0; o + w <= b.length; o++) for (const be of [false, true]) {
+    for (const w of [4, 2]) for (let o = h0 + (w === 2 ? 2 : 0); o + w <= b.length; o++) for (const be of [false, true]) {
       if (o < tp.p && o + w > tp.p) continue;
       let bad = false; for (let i = o; i < o + w; i++) if (busy(i) || done.has(i)) bad = true;
       const v = getN(b, o, w, be), hit = !bad && v && !plainBytes(b.subarray(o, o + w)) && !isKnown(b, o, w, be) && look2(w, v);
