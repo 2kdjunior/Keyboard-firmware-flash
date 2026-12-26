@@ -55,6 +55,7 @@ export const CSS = `
 .akb-alt > :only-child { grid-column:1 / -1; }
 .akb-box:empty, .akb-flash:empty, .akb-flash:has(> .hidden:only-child) { display:none; }
 .akb-box > * { margin-bottom:0; }
+.akb-rec select { width:auto; min-width:260px; max-width:100%; }
 .akb-wait { display:inline-flex; align-items:center; gap:9px; color:var(--dim); font-size:13.5px; }
 .akb-wait::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--accent); animation:akb-pulse 1.8s var(--ease-out) infinite; }
 @keyframes akb-pulse { 50% { opacity:.3; } }

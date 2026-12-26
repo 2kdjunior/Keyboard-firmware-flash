@@ -298,14 +298,14 @@ export function mountAddKb(el, env = {}) {
 
     // Step 2, watching the maker's updater
     record: () => ({
-      html: `<div><h2>Watch the maker's updater once</h2><p>Put the maker's newest firmware on with the maker's own updater, the way they tell you to. Soul HE watches and keeps a copy of what goes to the keyboard.</p></div>`,
-      more: [["I already have a recording", openTrace], ["Back", home]],
+      html: `<div><h2>Watch the maker's updater once</h2></div>`,
+      more: [S.noRecorder ? ["I already have a recording", openTrace] : null, ["Pick another way", home]],   // the recorder has its own words and buttons
       ready(box) {
         run(async () => {
           const spot = document.createElement("div"); spot.className = "akb-rec"; box.append(spot);
           let m;
           try { m = await eng.part("record"); }
-          catch (e) { if (!(e instanceof Missing)) throw e; say(`${e.message} You can still open a recording you already have.`, "bad"); return; }
+          catch (e) { if (!(e instanceof Missing)) throw e; if (!S.noRecorder) return go("record", { noRecorder: true }); say(`${e.message} You can still open a recording you already have.`, "bad"); return; }
           if (spot.isConnected) m.mountRecorder(spot, { vid: S.facts.vid, pid: S.facts.pid, onTrace: (t, i) => (i?.update === false ? undefined : run(() => read(t))) });   // it says itself when no update went by
         });
       },
