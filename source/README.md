@@ -5,7 +5,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 
 | | |
 |---|---|
-| `Soul68HE-v2.10.bin` | the firmware file for the MadLions web updater (in the handover folder) |
+| `Soul68HE-v2.15.bin` | the firmware file for the MadLions web updater (in the handover folder) |
 | `docs/CHANGES-2.08.md` | what firmware 2.08 / Soul HE 2.13.0 changed (neighbour guard, new learner, faster scanning, new look) |
 | `docs/CHANGES-2.09.md` | what firmware 2.09 / Soul HE 2.13.1 changed (hold guard: a held key no longer lets go on a small wobble) |
 | `docs/CHANGES-2.10.md` | what firmware 2.10 / Soul AT32 1.11.0 / Soul HE 2.17.0 changed (live learning from Fn keys, 8000 Hz opt-in, per-key noise gate, event log, fixes) |
@@ -34,6 +34,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/ODD-CHIPS.md` | the keyboards Soul HE can't take yet (YiChip, RongYuan RY6602 = WCH CH584M, SteelSeries, UF2 boards) and why |
 | `docs/YICHIP.md` | research: RongYuan YiChip boards (about 60 Hall effect models): why Soul can't go on them yet, how their updater works, what is owed |
 | `docs/OTHER-BRANDS.md` | every other brand: chip, route and what the program says about it |
+| `docs/FIRMWARE-3.0.md` | every firmware file in the program: version, size, room left, sha256 (made by `tools/build_all.py`) |
 | `docs/COVERAGE.md` | the master list: every Hall effect keyboard on sale 2024-2026, its status (A case shut / B open case once / C research / D no route) and what is owed (`tools/he_coverage.csv`) |
 | `core/` | Intent Trigger, Ultra Click, bump guard, dead zones and Key Print, as plain C with host tests |
 | `fw/` | the firmware: unmad-firmware (libhmk for MadLions V1 boards, GPL-3) plus board `mad68he-limited` and the Soul hooks |
@@ -53,7 +54,7 @@ matrix, lights, default keymap and Esc/Caps/WASD come from a **board block**
 (`app/boardread.mjs`: ChibiOS pin table, ADC read order, QMK keymap, `g_led_config`, the
 xz-packed Vial layout via `app/xz.mjs`), checks every table against the others, refuses on
 any disagreement, fills the block into the prebuilt file for that key count
-(`app/boardpatch.mjs`, files in `app/firmware/soul-v1/`, `tools/build_v1_variants.sh`), and
+(`app/boardpatch.mjs`, files in `app/firmware/soul-v1/`, `tools/build_all.py`), and
 installs it. The firmware checks the block again at power-up (`soul_board_ok`) and goes
 straight back to the MadLions updater if it is empty or damaged. After the install a key
 test screen asks for every key once, and one button puts the board's own stock file back.
@@ -165,10 +166,20 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
 
 ## Building and checking
 
+A release, in two commands (versions: `tools/fwversions.py` and `desktop/package.json`):
+
+    python3 tools/build_all.py --deps ~/deps          # every firmware file, checked, named and put in the program
+    tools/package_all.sh --deps ~/deps                # Soul-HE-<version>.exe, checked, in parts for upload/
+
+`build_all.py --check` says whether the files in the program are what the sources build now
+(the same sources give the same bytes). `docs/FIRMWARE-3.0.md` lists them all.
+
+One keyboard, and the checks:
+
     sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
     # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
     python3 build.py -k mad68he-limited
-    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.08.bin
+    python3 tools/fwfile.py check --board mad68he-limited build/mad68he-limited/mad68he-limited-v2.15.bin
     make -C core test
     pip install unicorn==2.1.1
     cp build/mad68he-limited/firmware.bin build/mad68he-limited/raw.bin
@@ -178,7 +189,7 @@ puts it and the version info on the .exe after packing (resedit, no wine needed)
     for t in 207_keys 207_matrix 207_store 208_keys 208_matrix 208_misclick; do python3 fw/keyboards/mad68he-limited/tests/check_${t}_emu.py build/mad68he-limited/firmware.elf; done
     node app/tests/protocol_vs_firmware.mjs build/mad68he-limited/firmware.elf
     # auto-build (Soul V1): every key count, then the checks
-    tools/build_v1_variants.sh
+    python3 tools/build_all.py --deps ~/deps --only 'soul-v1*'
     node app/tests/xz_check.mjs stock-backup/MAD68HE-Limited-105C-stock-v1.01.bin
     python3 app/tests/make_fake_stock.py <105C stock> /tmp/fake1057.bin      # a made-up 66-key board
     python3 app/tests/make_fake_stock.py <105C stock> /tmp/fake-rows.bin --break rows

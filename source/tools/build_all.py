@@ -23,6 +23,7 @@ The versions are in tools/fwversions.py and nowhere else. After building it
 
 The same sources give the same bytes with the same compilers, so running it
 twice changes nothing. Builds run side by side, each in build/<keyboard>/.
+With ccache installed (apt install ccache) it is several times faster.
 """
 
 from __future__ import annotations
@@ -40,7 +41,7 @@ import sys
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,7 +66,6 @@ class File:
     what: str
     keys: int | None = None  # soul-v1: the build for this many keys
     raw: bool = False        # the image without a wrapper: firmware.bin
-    info: dict = field(default_factory=dict)
 
     @property
     def build(self) -> str:
@@ -113,7 +113,7 @@ FILES = [
     File("soul-ch32v-96k", "ch32v/Soul-CH32V-96K-v{v}.bin", "WCH CH32V30x, 96 KB RAM"),
     File("soul-hpm", "hpm/Soul-HPM-v{v}.bin", "HPMicro HPM5300, chip's own loader"),
     File("soul-hpm-sparklink", "hpm/Soul-HPM-SparkLink-v{v}.bin", "HPMicro HPM5300, SparkLink loader"),
-    File("soul-m480", "m480/Soul-M480-v{v}.bin", "Nuvoton M480"),
+    File("soul-m480", "m480/Soul-M480-v{v}.bin", "Nuvoton M480", raw=True),
     File("soul-n32h", "nations/Soul-N32H-v{v}.bin", "Nations N32H48x"),
 ]
 # app/firmware/any (docs/ANY-CHIP.md): build.py names these itself
@@ -143,17 +143,23 @@ def build(kb: str, keys: int | None, deps: Path, jobs: int, env: dict) -> tuple[
     return name, took, None if not r.returncode else "\n".join(text.splitlines()[-15:])
 
 
+def stack_room(name: str) -> int:
+    """Bytes between the variables and the top of the stack"""
+    elf = BUILD / name / "firmware.elf"
+    nm = "riscv-none-elf-nm" if elf.read_bytes()[18] == 243 else "arm-none-eabi-nm"
+    out = subprocess.run([nm, str(elf)], capture_output=True, text=True, check=True).stdout
+    at = {p[2]: int(p[0], 16) for line in out.splitlines() if len(p := line.split()) == 3}
+    return at.get("_estack", at.get("_stack")) - at.get("_ebss", at.get("__bss_end__"))
+
+
 def room(name: str) -> dict:
-    """Bytes left in flash and RAM, from the linker's own table"""
-    flash = ram = used = None
+    """Bytes left in flash, from the linker's own table, and in RAM"""
+    flash = None
     n = {"B": 1, "KB": 1024, "MB": 1 << 20}
     for m in re.finditer(r"^\s*(\w+):\s+(\d+) (B|KB|MB)\s+(\d+) (B|KB|MB)", (BUILD / "logs" / f"{name}.log").read_text(), re.M):
-        have, size = int(m[2]) * n[m[3]], int(m[4]) * n[m[5]]
         if m[1] in ("FLASH", "FLASH_A", "FLASH_B"):
-            flash = (flash or 0) + size - have
-        elif m[1] in ("RAM", "DLM"):  # what is left takes the stack too
-            ram, used = size - have, have
-    return {"flash_free": flash, "ram_free": ram, "ram_used": used}
+            flash = (flash or 0) + int(m[4]) * n[m[5]] - int(m[2]) * n[m[3]]
+    return {"flash_free": flash, "ram_free": stack_room(name)}
 
 
 # --- checking -----------------------------------------------------------------
@@ -174,7 +180,7 @@ def soul_crc(data: bytes) -> int:
     return crc
 
 
-MIN_STACK = 2048  # less than this left in RAM after a build stops the release
+MIN_STACK = 2048  # less than this left in RAM for the stack stops the release (each linker script asks for its own, at least 1 KB)
 
 
 def need(ok: bool, what: str) -> None:
@@ -189,7 +195,7 @@ def check(f: File) -> dict:
     j = json.loads((ROOT / "fw" / "keyboards" / f.build / "keyboard.json").read_text())
     soul = j.get("_soul", {})
     r = room(f.build)
-    need(r["flash_free"] is not None and r["ram_free"] is not None, "the linker's table is not in the log")
+    need(r["flash_free"] is not None, "the linker's table is not in the log")
     need(r["flash_free"] >= 0, "too big for the flash")
     need(r["ram_free"] >= MIN_STACK, f"only {r['ram_free']} bytes of RAM left for the stack")
     side = BUILD / f.build / f"{f.build}.json"
@@ -228,16 +234,15 @@ def check_any() -> list[dict]:
         data, info = (ANY / f"{chip}.bin").read_bytes(), json.loads((ANY / f"{chip}.json").read_text())
         need(hashlib.sha256(data).hexdigest() == info["sha256"] and len(data) == info["size"], f"any/{chip}: list and file differ")
         need(info["version"] == fwversions.AT32 and len(info["proof"]) >= 2, f"any/{chip}: version or proof missing")
-        used = subprocess.run(["arm-none-eabi-size", str(BUILD / kb / "firmware.elf")], capture_output=True, text=True, check=True)
-        _, d, b = map(int, used.stdout.splitlines()[1].split()[:3])
-        ram = info["ram_kb"] * 1024 - d - b
+        ram = stack_room(kb)
         need(ram >= MIN_STACK, f"any/{chip}: only {ram} bytes of RAM left")
         rows.append({"path": f"any/{chip}.bin", "version": info["version"], "what": info["name"] + ", any start address",
                      "size": len(data), "flash_free": None, "ram_free": ram, "sha256": info["sha256"]})
     for kb in FIXED:
         data = (ANY / f"{kb}.bin").read_bytes()
         need(fixed[kb]["sha256"] == hashlib.sha256(data).hexdigest(), f"any/{kb}: list and file differ")
-        need(data == (BUILD / kb / f"{kb}.bin").read_bytes(), f"any/{kb}: not the build of {kb}")
+        own = BUILD / kb / f"{kb}.bin"
+        need(data == (own if own.exists() else BUILD / kb / "firmware.bin").read_bytes(), f"any/{kb}: not the build of {kb}")
         rows.append({"path": f"any/{kb}.bin", "version": fwversions.AT32, "what": f"{fixed[kb]['chip']}, starts at {fixed[kb]['app']}",
                      "size": len(data), **room(kb), "sha256": fixed[kb]["sha256"]})
     return rows
@@ -268,6 +273,7 @@ TEXTS = [
     ("app/tests/probe_check.mjs", rf"Soul 68 HE (?P<v>{VER}) image", S),
     ("app/tests/features_208_ui.cjs", r"ok\(/(?P<v>2\\\.\d+)/\.test\(await page\.textContent\(\"#devfw\"\)\), \"pretend", S),
     ("app/tests/features_208_ui.cjs", rf"pretend keyboard says firmware (?P<v>{VER})", S),
+    ("README.md", rf"mad68he-limited-v(?P<v>{VER})\.bin", S),
     ("app/tests/*autobuild_ui.cjs", rf"Soul-[A-Z0-9][\w-]*-1\d{{3}}-v(?P<v>{VER})\.bin", S),
 ]
 # History stays as it is
@@ -449,9 +455,6 @@ def main() -> None:
         (FW / n).parent.mkdir(parents=True, exist_ok=True)
         (FW / n).write_bytes(want[n])
         (FW / n).chmod(0o644)
-    for p in copy.glob("Soul68HE-v*.bin"):
-        if p.stem != single:
-            p.unlink()  # (its .sha256 stays: it tells what an old file was)
     (copy / f"{single}.bin").write_bytes(want[f"{single}.bin"])
     (copy / f"{single}.sha256").write_text(f"{hashlib.sha256(want[f'{single}.bin']).hexdigest()}  {single}.bin\n")
     text = references()

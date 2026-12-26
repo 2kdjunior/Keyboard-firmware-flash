@@ -5,6 +5,7 @@
 # version. See <https://www.gnu.org/licenses/>.
 
 """Build every Keychron / Lemokey HE target and report flash and RAM.
+(The files in the program come from tools/build_all.py.)
 
     python3 tools/build_keychron.py --deps /home/claude/deps [targets...]
 

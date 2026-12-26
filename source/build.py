@@ -8,7 +8,8 @@
 
 The same sources give the same bytes, in any folder: versions come from
 tools/fwversions.py, and each build writes only into its own build/<keyboard>/,
-so several can run at once (not two of the same keyboard).
+so several can run at once (not two of the same keyboard). ccache is used if
+it is installed: many builds of the same chip then go twice as fast.
 
 It runs the firmware's own PlatformIO helper scripts (validate, make, metadata)
 with a stand-in for PlatformIO's `env`, then compiles with arm-none-eabi-gcc.
@@ -702,8 +703,14 @@ def main() -> None:
         cdev = deps / "cmsis-device-f4"
         conf = obj_dir / "conf"
         conf.mkdir()
-        shutil.copy(hal / "Inc" / "stm32f4xx_hal_conf_template.h", conf / "stm32f4xx_hal_conf.h")
-        inc += [f"-I{conf}", f"-I{hal / 'Inc'}", f"-I{cdev / 'Include'}", f"-I{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}"]
+        # (one copy for every build, so ccache sees the same library each time)
+        hal_conf = (hal / "Inc" / "stm32f4xx_hal_conf_template.h").read_bytes()
+        shared = ROOT / "build" / "shared" / hashlib.sha256(hal_conf).hexdigest()[:16]
+        shared.mkdir(parents=True, exist_ok=True)
+        if not (shared / "stm32f4xx_hal_conf.h").exists():
+            (conf / "stm32f4xx_hal_conf.h").write_bytes(hal_conf)
+            os.replace(conf / "stm32f4xx_hal_conf.h", shared / "stm32f4xx_hal_conf.h")
+        inc += [f"-I{shared}", f"-I{hal / 'Inc'}", f"-I{cdev / 'Include'}", f"-I{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}"]
         defs = [f"-D{dev}", "-DUSE_HAL_DRIVER", f"-DF_CPU={f_cpu}L"]
         sdk_srcs += [p for p in sorted((hal / "Src").glob("*.c")) if "template" not in p.name]
         # The template forces VECT_TAB_OFFSET to 0, which would leave the
@@ -863,12 +870,15 @@ def main() -> None:
     for s in asm:
         jobs.append((Path(s), mcu + ["-x", "assembler-with-cpp"]))
 
+    # ccache, where it is installed: the chip library compiles once for all the
+    # boards with that chip
+    cc = ([shutil.which("ccache")] if shutil.which("ccache") else []) + [tool("gcc")]
     objs = []
     procs = []
     for i, (src, cflags) in enumerate(jobs):
         o = obj_dir / f"{i:03d}_{src.stem}.o"
         objs.append(o)
-        procs.append(subprocess.Popen([tool("gcc")] + cflags + ["-c", str(src), "-o", str(o)]))
+        procs.append(subprocess.Popen(cc + cflags + ["-c", str(src), "-o", str(o)]))
         if len(procs) >= args.jobs:
             if procs.pop(0).wait():
                 sys.exit("compile failed")

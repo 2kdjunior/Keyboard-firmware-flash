@@ -124,7 +124,7 @@ OTG_FS VBUS.
 ## Installing, and going back (for the installer in the program)
 
 **Images**
-- Path: `build/keychron/<target>.bin`, built by `tools/build_keychron.py`.
+- Path: `build/keychron/<target>.bin`, built by `tools/build_keychron.py` (sizes and tests; the files in the program come from `tools/build_all.py`).
 - Format: raw binary for address **0x08000000**. No container and no header.
 - Size: 67-70 KB each.
 
