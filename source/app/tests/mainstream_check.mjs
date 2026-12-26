@@ -50,7 +50,7 @@ ok(id(0x046d, 0xc364).status === "no" && id(0x046d, 0xabdb).updater && id(0x046d
 
 // 5. Akko TAC75 HE (BY) on 38EE:0016 is the Bytech board, not RongYuan; 38EE:0001 stays RongYuan
 ok(/Bytech/.test(id(0x38ee, 0x0016).name) && id(0x38ee, 0x0016).status === "research" && /APM32F405/.test(id(0x38ee, 0x0016).chip), "38EE:0016 Akko TAC75 HE (BY): Bytech, research");
-ok(/RongYuan/.test(id(0x38ee, 0x0001).name) && id(0x38ee, 0x0001).status === "recovery", "38EE:0001 (Akko 5075 V5 HE, FUN87 HE): still RongYuan");
+ok(/RongYuan/.test(id(0x38ee, 0x0001).name) && id(0x38ee, 0x0001).status === "casefree" && id(0x38ee, 0x0001).ryCheck, "38EE:0001 (Akko 5075 V5 HE, FUN87 HE): still RongYuan");
 
 // 6. Razer: still listed, still never sent anything
 ok(["02a6", "02a7", "02b0", "02cf", "02e4", "02ea", "110e"].every((p) => id(0x1532, parseInt(p, 16)).status === "no"), "Razer V3 Pro / HE family: no");

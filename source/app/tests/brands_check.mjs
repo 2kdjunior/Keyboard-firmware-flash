@@ -88,7 +88,9 @@ ok(id(0x1038, 0x1628).status === "research" && /GG/.test(id(0x1038, 0x1628).note
 ok(id(0x1038, 0x1642).status === "research", "SteelSeries Apex Pro TKL Gen 3: research");
 ok(id(0x1038, 0x161e).status === "no" && /read-protected/.test(id(0x1038, 0x161e).note), "SteelSeries Apex Pro Mini: not possible without losing stock");
 ok(["02a6", "02a7", "02b0", "02cf"].every((p) => id(0x1532, parseInt(p, 16)).status === "no") && id(0x1532, 0x110e).updater, "Razer Huntsman V3 Pro family: not possible yet");
-ok([[0x046d, 0xc35b], [0x0b05, 0x1b7e], [0x03f0, 0x0cc2]].every(([v, p]) => id(v, p).status === "no"), "Logitech / ASUS / HyperX: not known or locked");
+ok(id(0x046d, 0xc35b).status === "no", "Logitech RAPID: locked");
+ok([[0x0b05, 0x1b7e], [0x03f0, 0x0cc2]].every(([v, p]) => id(v, p).status === "research" && /watches/.test(id(v, p).note)), "ASUS Falchion Ace HFX, HyperX Origins 2: nobody looked inside, so watching the maker's updater is the way to find out");
+ok([0x0266, 0x0282, 0x02e4, 0x02ea].every((p) => id(0x1532, p).status === "no" && !/watches/.test(id(0x1532, p).note)), "Razer: still no, and no recording either");
 ok(id(0x342d, 0xe3e0).status === "no" && /YiChip/.test(id(0x342d, 0xe3e0).chip), "Glorious GMMK 3 HE: YiChip, not possible");
 ok([0x0110, 0x0112, 0x0114].every((p) => id(0x0416, p).status === "opencase" && /HPMicro RISC-V/.test(id(0x0416, p).chip) && /not a Nuvoton/.test(id(0x0416, p).note) && /Soul HPM/.test(id(0x0416, p).note) && /lock/.test(id(0x0416, p).note) && !/ARM chips only/.test(id(0x0416, p).note)), "MelGeek: HPMicro RISC-V (not Nuvoton), open the case once (beta, round 5): Soul HPM if not locked");
 ok(id(0x34b7, 0x0005).updater && id(0x34b7, 0x0005).status === "opencase" && /whole chip twice/.test(id(0x34b7, 0x0005).note), "HPMicro ROM recovery mode 34B7:0005: open-the-case box (beta), whole chip read twice first");

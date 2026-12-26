@@ -58,6 +58,9 @@ export const SONIX_MODELS = [
   { vid: 0x0c45, pids: [0x8092], name: "Epomaker HE80" },
   { vid: 0x0c45, pids: [0x80b5], name: "Langtu BOOM68" },
   { vid: 0x0c45, pids: [0x80ac], name: "Red Square Alumix 104 Yotei" },
+  { vid: 0x0c45, pids: [0x80f4], name: "Dark Project Frame 83 Grim / Fable" },
+  { vid: 0x0c45, pids: [0x0256], name: "IO Type 68 Magnetic" },
+  { vid: 0x0c45, pids: [0x80d6], name: "IO Type 84 Magnetic" },
   { vid: 0x30fa, pids: [0x1440], name: "Fantech ATOM HE68 / HE68 Pro [ID likely]" },
 ];
 export const sonixModel = (vid, pid) => SONIX_MODELS.find((m) => m.vid === vid && m.pids.includes(pid)) || null;

@@ -200,7 +200,7 @@ const W669_NOTE = "Made on Witmod's W669 board, an Artery AT32F405 chip (confirm
 const MELGEEK_NOTE = "An HPMicro RISC-V chip (HPM5300 family), not a Nuvoton one. MelGeek's updater only takes MelGeek's own files, so the case is opened once. " + HPM_OPENCASE_NOTE + " If the chip in recovery mode is not an HPM5300, nothing is sent.";
 const MELGEEK_GUESS = " Only the MADE68 Pro's file has been checked; this model is most likely the same chip.";
 const RAZER_NOTE = "Not possible yet: an NXP LPC55 chip Soul doesn't run on, and the keys are read by a second chip with encrypted firmware. This program never sends Razer keyboards anything (one Razer update command is known to wipe a keyboard's start-up code).";
-const NOT_KNOWN_NOTE = (maker) => `Not known: ${maker} doesn't say which chip it uses and nobody has looked inside its update files, so treat it as locked. Its own software keeps working as before.`;
+const NOT_KNOWN_NOTE = (maker) => `Not known: ${maker} doesn't say which chip it uses and nobody has looked inside its update files, so Soul HE can't promise anything. Run ${maker}'s updater once while Soul HE watches: it then says if the updates are locked and which chip is inside. Until then nothing is sent to it.`;
 const WOOT_60HEP_NOTE = "No case opening (beta): Soul goes on through Wooting's own bootloader, which is never written, so Fn + Backspace held at plug-in always gets back to Wooting's update mode. The stock firmware cannot be copied off a Wooting; the way back is Wootility's own update. The Wooting card has the steps. This route was used on a real 60HE+ to write a changed stock image and put stock back (wooting-spoof); Soul has not yet run on one.";
 const WOOT_80HE_NOTE = "No case opening (beta): Soul goes on through Wooting's own bootloader, which is never written, so Pause + Right arrow held at plug-in always gets back to Wooting's update mode. The stock firmware cannot be copied off a Wooting; the way back is Wootility's own update. The Wooting card has the steps. Open firmware (openwoot) runs this way on real 80HEs; Soul has not yet run on one.";
 const NUPHY_NOTE = "Beta, no case opening: Soul goes on through NuPhy's own update mode (19F5:6F10), the way the open-air75he project installs its firmware. NuPhy's update mode sits in a part of the chip this program never writes, so NuPhy's own updater (nuphy.io) with the stock firmware file always puts the stock firmware back; every stock file is archived at github.com/LOVECHEN/nuphy-firmware. Use the NuPhy Air75 HE box below. The wiring comes from a fixed board profile (two SPI converters), not the key finder. Not yet run on a real Air75 HE.";
@@ -240,9 +240,9 @@ export const OTHER_BOARDS = [
   { vid: 0x39ab, pids: [0x9016], name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X68 HE V2, X68 MAX, X83 HE, Womier M68 HE Pro)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_NEWID_NOTE },
   { vid: 0x39ab, pids: [0x9007, 0x9008], name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X83 Pro / Air / Ultra, ...)", chip: "Artery AT32F405, or a WCH CH584M (marked RY6602) / ry6609 (the model number tells)", status: "casefree", ryCheck: true, note: RY_NEWID_NOTE },
   { vid: 0x39ab, pids: null, name: "RongYuan Hall effect keyboard, newer ID", chip: "probably Artery AT32F405 (RongYuan board); the model number tells", status: "casefree", ryCheck: true, note: RY_NEWID_NOTE },
-  { vid: 0x38ee, pids: null, name: "MonsGeek keyboard (RongYuan board)", chip: RY_CHIP, status: "recovery", note: RY_NOTE },
-  { vid: 0x374a, pids: null, name: "VKMS keyboard (RongYuan board)", chip: RY_CHIP, status: "recovery", note: RY_NOTE },
-  { vid: 0x379a, pids: null, name: "Hator keyboard (RongYuan board)", chip: RY_CHIP, status: "recovery", note: RY_NOTE },
+  { vid: 0x38ee, pids: null, name: "MonsGeek or Akko keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("MonsGeek and Akko") },
+  { vid: 0x374a, pids: null, name: "VKMS keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("VKMS") },
+  { vid: 0x379a, pids: null, name: "Hator keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("Hator") },
   // RongYuan-made boards under their brand's own USB ID: exact product IDs
   // only (these vendor IDs also cover mice and motherboards).
   // research/any-keyboard-r2/other-brands.md table A and B
@@ -368,18 +368,18 @@ export const OTHER_BOARDS = [
   ...[[[0x02a6, 0x02cf], "Huntsman V3 Pro"], [[0x02a7], "Huntsman V3 Pro TKL"], [[0x02b0], "Huntsman V3 Pro Mini"]]
     .map(([pids, name]) => ({ vid: 0x1532, pids, name: `Razer ${name}`, chip: "NXP LPC5528 + an encrypted key-reading chip", status: "no", note: RAZER_NOTE })),
   { vid: 0x1532, pids: [0x110e], updater: true, name: "Razer keyboard in update mode", chip: "NXP LPC55", status: "no", note: RAZER_NOTE },
-  { vid: 0x1532, pids: [0x0266, 0x0282, 0x02e4, 0x02ea], name: "Razer Huntsman analog / HE Magnetic (V2 Analog, Mini Analog, V3 HE Magnetic)", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("Razer") + " This program never sends Razer keyboards anything." },
+  { vid: 0x1532, pids: [0x0266, 0x0282, 0x02e4, 0x02ea], name: "Razer Huntsman analog / HE Magnetic (V2 Analog, Mini Analog, V3 HE Magnetic)", chip: "not known", status: "no", note: "Not known: Razer doesn't say which chip it uses. This program never sends Razer keyboards anything." },
   // Corsair and Logitech (round 5, app/routes_mainstream.mjs)
   ...CORSAIR_ROWS,
   ...LOGITECH_ROWS,
   { vid: 0x342d, pids: Array.from({ length: 0xe3f4 - 0xe3d7 + 1 }, (_, i) => 0xe3d7 + i), name: "Glorious GMMK 3 HE / Pro HE", chip: "YiChip YC3121-L (+ Nordic radio)", status: "no", note: YICHIP_NOTE },
   { vid: 0x3794, pids: Array.from({ length: 0xb33b - 0xb300 + 1 }, (_, i) => 0xb300 + i), name: "Glorious GMMK 3 HE / Pro HE", chip: "YiChip YC3121-L (+ Nordic radio)", status: "no", note: YICHIP_NOTE },
-  { vid: 0x0b05, pids: [0x1b7e], name: "ASUS ROG Falchion Ace HFX", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("ASUS") },
+  { vid: 0x0b05, pids: [0x1b7e], name: "ASUS ROG Falchion Ace HFX", chip: "not known", status: "research", note: NOT_KNOWN_NOTE("ASUS") },
   { vid: 0x0b05, pids: [0x1c10, 0x1c12], name: "ASUS ROG Azoth 96 HE", chip: "Nordic nRF54H20", status: "no", note: NORDIC_NOTE },
   { vid: 0x0b05, pids: [0x1c11], updater: true, name: "ASUS ROG Azoth 96 HE in update mode", chip: "Nordic nRF54H20", status: "no", note: NORDIC_NOTE },
   { vid: 0x0b05, pids: [0x1c2f, 0x1c31], name: "ASUS ROG Falcata", chip: "Nordic nRF54H class (likely)", status: "no", note: NORDIC_NOTE },
   { vid: 0x0b05, pids: [0x1c30], updater: true, name: "ASUS ROG Falcata in update mode", chip: "Nordic nRF54H class (likely)", status: "no", note: NORDIC_NOTE },
-  { vid: 0x03f0, pids: [0x0cc2], name: "HyperX Origins 2 65", chip: "not known", status: "no", note: NOT_KNOWN_NOTE("HyperX") },
+  { vid: 0x03f0, pids: [0x0cc2], name: "HyperX Origins 2 65", chip: "not known", status: "research", note: NOT_KNOWN_NOTE("HyperX") },
   // Akko TAC75 HE (BY revision): a Bytech board on Akko's own 38EE:0016 (round 5; HallJoy AKKO_TAC75_HE_BY,
   // the MonsGeek/Akko driver lists 38EE:0016 for Akko). Without this row the 38EE catch-all called it RongYuan.
   { vid: 0x38ee, pids: [0x0016], name: "Akko TAC75 HE (BY revision, Bytech board)", chip: BYTECH_CHIP, status: "research", note: BYTECH_NOTE },

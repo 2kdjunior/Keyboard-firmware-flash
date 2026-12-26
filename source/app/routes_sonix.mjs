@@ -25,5 +25,10 @@ export const SONIX_ROWS = [
   { vid: 0x0c45, pids: [0x80b5], name: "Langtu BOOM68", chip: "Sonix SN34F280", status: "beta", note: SONIX_RECIPE_NOTE },
   { vid: 0x0c45, pids: [0x80ac], name: "Red Square Alumix 104 Yotei", chip: "Sonix SN34F280 (most likely)", status: "beta", note: SONIX_RECIPE_NOTE },
   { vid: 0x30fa, pids: [0x1440], name: "Fantech ATOM HE68 / HE68 Pro", chip: "Sonix SN34F280", status: "beta", note: SONIX_RECIPE_NOTE },
+  // 3.0: SONiX SN34F280 by the vendor's own index, public stock 1.19 / 1.21 (PashOK7/HallJoy docs/current/DARK_PROJECT_FRAME83)
+  { vid: 0x0c45, pids: [0x80f4], name: "Dark Project Frame 83 Grim / Fable", chip: "Sonix SN34F280", status: "beta", note: SONIX_RECIPE_NOTE },
+  // Public stock 1.37 / 1.17 with the family's 0xAA/0x55 commands (HallJoy docs/current/IO_CATALOG_FIRMWARE); the chip mark was not read, the stock file has to prove it
+  { vid: 0x0c45, pids: [0x0256], name: "IO Type 68 Magnetic", chip: "Sonix SN34F280 (most likely)", status: "beta", note: SONIX_RECIPE_NOTE },
+  { vid: 0x0c45, pids: [0x80d6], name: "IO Type 84 Magnetic", chip: "Sonix SN34F280 (most likely)", status: "beta", note: SONIX_RECIPE_NOTE },
   { vid: 0x0c45, pids: [0x7210], updater: true, name: "Sonix keyboard in update mode", chip: "Sonix SN34F280", status: "beta", note: "The chip's own update mode, shown after an update was cut off. The kept stock file (or Soul features) can be put on from here; the maker's tool can too." },
 ];
