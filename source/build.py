@@ -558,6 +558,14 @@ def main() -> None:
         flags += [f"-Wl,--defsym,APP_ORIGIN={app_origin:#x}", f"-Wl,--defsym,VENDOR_HDR_SIZE={hdr:#x}",
                   f"-DVECT_TAB_OFFSET={app_origin - 0x08000000:#x}"]
 
+    # A movable image (fw/scripts/movable.py): the flash layout comes from
+    # linker symbols (include/soul_any_link.h), not from the compiler
+    any_cfg = soul_cfg.get("any")
+    link_header: list[str] = []
+    if any_cfg:
+        flags = [f for f in flags if not re.match(r"-D(FLASH_SIZE|FLASH_NUM_SECTORS|WL_BASE_ADDRESS)=", f)]
+        link_header = ["-include", str(FW / "include" / any_cfg.get("link_header", "soul_any_link.h"))]
+
     out = ROOT / "build" / kb
     obj_dir = out / "obj"
     if out.exists():
@@ -766,7 +774,7 @@ def main() -> None:
 
     jobs = []
     for s in srcs:
-        jobs.append((Path(s), opt(Path(s), common + warn_src)))
+        jobs.append((Path(s), opt(Path(s), common + warn_src + link_header)))
     for s in tusb_srcs + sdk_srcs:
         jobs.append((Path(s), opt(Path(s), common + ["-w"])))
     for s in asm:
@@ -804,6 +812,35 @@ def main() -> None:
         # sector at 0x08010000 (fw/linker/at32f405-soul-w669.ld)
         link += ["-Wl,--enable-non-contiguous-regions"]
     link += [str(o) for o in objs] + ["-o", str(elf), "-lm"]
+    if any_cfg:
+        import movable
+        flash0 = int(any_cfg["flash_base"], 16)
+        wl = kb_json["wear_leveling"]
+        wl_size = wl["virtual_size"] + wl["write_log_size"]
+
+        def link_at(app: int, pages: int):
+            # The settings come after the pages in front of them (the last
+            # one, the lights', after the settings)
+            wl_off = pages - flash0 + int(any_cfg.get("wl_at", 4096))
+            cmd = [f for f in link if not re.search(
+                r"--defsym,(APP_ORIGIN|FLASH_SIZE|WL_BASE_ADDRESS)=|print-memory-usage", f)]
+            cmd[1:1] = [f"-Wl,--defsym,APP_ORIGIN={app:#x}", f"-Wl,--defsym,WL_BASE_ADDRESS={wl_off:#x}",
+                        f"-Wl,--defsym,FLASH_SIZE={wl_off + wl_size:#x}"]
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode:
+                sys.exit(f"linking at {app:#x} / {pages:#x} failed:\n" + "\n".join(
+                    x for x in r.stderr.splitlines() if "newlib" not in x and "libc_nano" not in x and x.strip()))
+            to = out / "link.bin"
+            subprocess.run([tool("objcopy"), "-O", "binary", str(elf), str(to)], check=True)
+            return to.read_bytes(), elf
+
+        header = (FW / "include" / "soul_at32.h").read_text()
+        ver = re.search(r"define SA_VERSION_STRING \"([^\"]+)\"", header)
+        movable.build(kb, any_cfg, link_at, symbols, out, ROOT / "app" / "firmware" / "any",
+                      ver.group(1) if ver else "")
+        subprocess.run([tool("size"), str(elf)], check=True)
+        print(f"built {elf}")
+        return
     subprocess.run(link, check=True)
     raw = out / "firmware.bin"
     subprocess.run([tool("objcopy"), "-O", "binary", str(elf), str(raw)], check=True)
