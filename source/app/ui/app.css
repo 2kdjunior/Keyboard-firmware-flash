@@ -524,3 +524,7 @@ th { color:var(--faint); font-weight:500; font-size:12px; vertical-align:bottom;
   .bar i { transition-duration:.3s !important; }
   [popover], #status { transform:none; } #status, #status.gone { transform:translateX(-50%); }
 }
+/* The light finder's three steps (at32ui.mjs) */
+.lsteps { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 4px; color: var(--dim); max-width: 64ch; }
+.lsteps li.now { color: var(--text); font-weight: 600; }
+.lsteps li.done { color: var(--ok); }

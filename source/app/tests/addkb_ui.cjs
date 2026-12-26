@@ -226,7 +226,7 @@ const world = (opt) => {
     p = await open({ web: true, none: true }, p); await scr(p, "wait"); await main(p); ok(await p.evaluate(() => W.asked === 1), "in a browser: asks for the keyboard with the browser's own list");
     ok(!p.errs.length, "no page errors " + p.errs);
     // A5. keyboards that can't
-    for (const [vid, pid, name, re, set] of [[0x352d, 0x2382, "A75", /scrambles/], [0x1532, 0x02a6, "Huntsman", /never sends them anything/], [0x31e3, 0x1300, "60HE", /too small/], [0x3151, 0x4015, "K86", /no version for the chip/, true]]) {
+    for (const [vid, pid, name, re, set] of [[0x352d, 0x2382, "A75", /scrambles/, true], [0x1532, 0x02a6, "Huntsman", /never sends them anything/], [0x31e3, 0x1300, "60HE", /too small/], [0x3151, 0x4015, "K86", /no version for the chip/, true]]) {
       p = await open({ none: true }, p); await p.evaluate(([v, q, m]) => { const d = W.maker(); Object.assign(d, { vendorId: v, productId: q, productName: m }); W.add(d); }, [vid, pid, name]); await scr(p, "never");
       ok(re.test(await txt(p)) && !!(await p.$(".akb-go")) === !!set, `${name}: can't, said plainly${set ? ", settings still offered" : ""}`); if (pid === 0x2382 || set) await shot(p, `1-never-${name}`);
     }

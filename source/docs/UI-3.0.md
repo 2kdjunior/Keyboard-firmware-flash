@@ -76,12 +76,23 @@ Height in px / words / controls showing. Keycaps are not counted.
 | Test: What fired | 860 / 54 / 5 | 860 / 31 / 5 |
 | Settings | 1210 / 200 / 16 | 860 / 151 / 16, Firmware 860 / 45 / 5 |
 
+After the polish round, Keys, Lowest point, Watch keys and Check keys are 860 px high too. The Lights
+and Test rows above were counted before their new parts. In a small window (1000 x 700, 1366 x 768)
+some pages still scroll a little.
+
 ## For the code
 
 - `app/index.html`: the page and its script. `app/ui/app.css`: every look. `app/ui/shell.mjs`: toast,
   profile buttons, notes, the wizard's place. `app/ui/layout.mjs`: `placeKeys(layout)`, the one
   place that says where a key sits (x, y, w, h, knob). `app/ui/boards.mjs`: pictures for the
   Keychron, Lemokey and Wooting builds by USB name, made by `tools/gen_ui_boards.py`.
+- `app/lightsui.mjs`: the Lights page. `app/rgbfx.mjs`: the firmware's light effects again in the
+  program, for the picture. A change in `fw/src/rgb.c` must be made there too:
+  `tests/rgbfx_check.mjs` compares the two light by light.
+- `app/testreport.mjs`: the report for a support person. It holds counts per key, never the order
+  of what was typed.
+- The page scrolls inside `.app`, not the window. `ctx.mark(fn, who)` colours keys on the big
+  picture (good, some, bad, done, part, ask); `ctx.page()` is the page now showing.
 - `PAGES`, `GROUPS`, `KB_PAGES` (has the picture) and `goPage(leaf)` in `index.html`. Leaves are
   as before: `home keys keymap socd extras bygame print lowest practice light live check fired board`.
 - A box for a maker goes in `#kbboxes` with its own id. The wizard may move it out and back.
