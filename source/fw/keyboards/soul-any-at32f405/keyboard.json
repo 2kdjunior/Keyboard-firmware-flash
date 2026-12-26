@@ -878,7 +878,12 @@
       "board",
       "usbd_control",
       "soul_board",
-      "at32f402_405_usb"
+      "at32f402_405_usb",
+      "wear_leveling",
+      "crc32",
+      "soul_events",
+      "soul_live",
+      "soul_light"
     ],
     "ldscript": "at32f405-soul-any.ld",
     "flash_kb": 238,

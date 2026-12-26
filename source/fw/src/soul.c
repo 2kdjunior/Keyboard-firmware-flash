@@ -50,6 +50,11 @@ soul_echo_t soul_echo;
 #define SOUL_COLD
 #endif
 
+#if !defined(SOUL_INFO_REV)
+// Host tests, which build.py does not build
+#define SOUL_INFO_REV 8
+#endif
+
 #define SOUL_WRITE(field, value, len)                                          \
   wear_leveling_write(SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, field), \
                       value, len)
@@ -1743,8 +1748,9 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // build without it: see [27]); 5 = 2.12 or newer (counter-strafe fields in PAIRS, Auto optimise that keeps the Intent
     // speed at the default or stricter); 6 = 2.13 or newer (the actuation and
     // Rapid Trigger keys, 0xB5 answer byte [7]; STATS bytes [22] and [23]);
-    // 7 = 2.14 or newer (no Tournament mode)
-    out[24] = 7;
+    // 7 = 2.14 or newer (no Tournament mode); 8 = 2.15. build.py gives it from
+    // the version (tools/fwversions.py), so nothing to change here
+    out[24] = SOUL_INFO_REV;
 #if defined(SOUL_AT32_VENDOR) && !defined(SOUL_AT32_UNIVERSAL)
     // [25] a fixed board behind a maker's updater: which one
     // (include/soul_vendor.h: 3 = NuPhy); LEAVE 0xD7 takes it back there.

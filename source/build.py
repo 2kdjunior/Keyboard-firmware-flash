@@ -4,6 +4,11 @@
     python build.py                    # default keyboard (mad68he-limited)
     python build.py -k mad60he         # any folder under fw/keyboards/
     python build.py --deps DIR         # where the SDKs live (default ../deps)
+    python tools/build_all.py --deps DIR   # every bundled file, named and checked
+
+The same sources give the same bytes, in any folder: versions come from
+tools/fwversions.py, and each build writes only into its own build/<keyboard>/,
+so several can run at once (not two of the same keyboard).
 
 It runs the firmware's own PlatformIO helper scripts (validate, make, metadata)
 with a stand-in for PlatformIO's `env`, then compiles with arm-none-eabi-gcc.
@@ -39,17 +44,25 @@ import subprocess
 import sys
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # Windows: one build at a time
+    fcntl = None
+
 ROOT = Path(__file__).resolve().parent
 FW = ROOT / "fw"
 sys.path.insert(0, str(ROOT / "tools"))
 import fwfile  # noqa: E402
+import fwversions  # noqa: E402
 
 
 class FakeEnv(dict):
     """Just enough of SCons' env for the libhmk helper scripts."""
 
     def __init__(self, keyboard: str):
-        super().__init__(PIOENV=keyboard, PYTHONEXE=sys.executable)
+        super().__init__(PIOENV=keyboard, PYTHONEXE=sys.executable,
+                         SOUL_VERSION=fwversions.version_of(keyboard),
+                         SOUL_GEN_DIR=str(ROOT / "build" / keyboard / "gen"))
         self.build_flags: list[str] = []
         self.src_filter: list[str] = []
 
@@ -525,6 +538,10 @@ ANY_FIXED = {
 }
 
 
+# Where the images for any keyboard go (build_all.py takes them from build/any)
+ANY_DEST = Path(os.environ.get("SOUL_ANY_DEST") or ROOT / "app" / "firmware" / "any")
+
+
 def copy_fixed(kb: str) -> None:
     """After a build that worked: its file into app/firmware/any, and its
     entry in fixed.json"""
@@ -535,10 +552,14 @@ def copy_fixed(kb: str) -> None:
     if not file.exists():
         return
     chip, app, base, flash_kb, ram_kb = ANY_FIXED[kb]
-    dest = ROOT / "app" / "firmware" / "any"
+    dest = ANY_DEST
     data = file.read_bytes()
+    dest.mkdir(parents=True, exist_ok=True)
     (dest / f"{kb}.bin").write_bytes(data)
     index = dest / "fixed.json"
+    lock = open(ROOT / "build" / "fixed.lock", "w")
+    if fcntl:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # several builds may finish at once
     have = json.loads(index.read_text()) if index.exists() else {}
     have[kb] = {"chip": chip, "app": f"{app:#010x}", "base": f"{base:#010x}", "flashKB": flash_kb, "ramKB": ram_kb,
                 "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
@@ -561,12 +582,20 @@ def main() -> None:
     kb_json = json.loads((FW / "keyboards" / kb / "keyboard.json").read_text())
     driver = kb_json["hardware"]["driver"]
 
+    out = ROOT / "build" / kb
+    obj_dir = out / "obj"
+    if out.exists():
+        shutil.rmtree(out)
+    obj_dir.mkdir(parents=True)
+
     os.chdir(FW)
     sys.path.insert(0, str(FW / "scripts"))
     env = FakeEnv(kb)
     for s in ("validate.py", "make.py", "metadata.py"):
         run_helper(s, env)
-    flags = [unquote(f) for f in env.build_flags]
+    # The generated metadata.h first, and no folder name of this PC in the image
+    flags = [f"-I{out / 'gen'}", f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={deps}=deps",
+             f"-DSOUL_INFO_REV={fwversions.info_revision()}"] + [unquote(f) for f in env.build_flags]
     # Defines every file must see alike (core/ structure sizes): config.h is
     # not included by core/soul_core.h
     for name, value in kb_json.get("_soul", {}).get("defines", {}).items():
@@ -610,12 +639,6 @@ def main() -> None:
         flags = [f for f in flags if not re.match(r"-D(FLASH_SIZE|FLASH_NUM_SECTORS|WL_BASE_ADDRESS)=", f)]
         link_header = ["-include", str(FW / "include" / any_cfg.get("link_header", "soul_any_link.h"))]
 
-    out = ROOT / "build" / kb
-    obj_dir = out / "obj"
-    if out.exists():
-        shutil.rmtree(out)
-    obj_dir.mkdir(parents=True)
-
     tusb = deps / "tinyusb" / "src"
     srcs = sorted(glob.glob(str(FW / "src" / "*.c")))
     srcs += sorted(glob.glob(str(FW / "src" / "hardware" / driver / "*.c")))
@@ -636,7 +659,7 @@ def main() -> None:
     if soul_cfg.get("container"):
         # bcdDevice = the firmware version, so Windows reads each release's
         # descriptors afresh (its per-device USB data is keyed on it)
-        major, minor = (int(x, 16) for x in soul_cfg["container"]["version"].split("."))
+        major, minor = (int(x, 16) for x in fwversions.version_of(kb).split("."))
         flags.append(f"-DSOUL_BCD_DEVICE={major << 8 | minor:#06x}")
     if drv.tinyusb.dwc2_port_header:
         fixes = []
@@ -896,10 +919,7 @@ def main() -> None:
             subprocess.run([tool("objcopy"), "-O", "binary", str(elf), str(to)], check=True)
             return to.read_bytes(), elf
 
-        header = (FW / "include" / "soul_at32.h").read_text()
-        ver = re.search(r"define SA_VERSION_STRING \"([^\"]+)\"", header)
-        movable.build(kb, any_cfg, link_at, symbols, out, ROOT / "app" / "firmware" / "any",
-                      ver.group(1) if ver else "")
+        movable.build(kb, any_cfg, link_at, symbols, out, ANY_DEST, fwversions.version_of(kb))
         subprocess.run([tool("size"), str(elf)], check=True)
         print(f"built {elf}")
         return
@@ -933,10 +953,11 @@ def main() -> None:
         c = soul["container"]
         image = raw.read_bytes()
         fwfile.check_image(image, int(c["app_base"], 16), int(c["max_image"], 16))
-        ver = tuple(int(x, 16) for x in c["version"].split("."))
+        version = fwversions.version_of(kb)
+        ver = tuple(int(x, 16) for x in version.split("."))
         blob = fwfile.pack(image, (int(c["app_vid"], 16), int(c["app_pid"], 16)),
                            (int(c["boot_vid"], 16), int(c["boot_pid"], 16)), ver)
-        name = out / f"{kb}-v{c['version']}.bin"
+        name = out / f"{kb}-v{version}.bin"
         name.write_bytes(blob)
         print(f"updater file: {name} ({len(blob)} bytes)")
         if not soul.get("pins_verified"):
