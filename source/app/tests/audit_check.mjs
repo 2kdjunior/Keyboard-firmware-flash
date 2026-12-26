@@ -65,5 +65,19 @@ const put = (k, bytes, from, more = {}) => caught(async () => { await engine(k).
 t = clone(template); t.sections.unshift({ kind: "loop", count: 8, items: [{ k: "o", ch: { k: "out", r: 0 }, gap: 0, tp: { L: 64, p: 64, S: 0, R: 0, mode: "A", base: "09" + "00".repeat(63), sums: [], dsums: [], echo: [], fields: [{ at: 1, w: 4, be: false, alts: [{ v: "k", m: 2048, a: 0x08000000 }] }] } }] }); is(t, "pages of the maker's updater, erased one by one");
   t = clone(template); t.image.size = 1e9; is(t, "a size no keyboard has");
 }
+// 5. The checks every box shares (app/safewrite.mjs)
+{
+  const { kept, onlyOne, oneKeyboard, sameChip } = await import("../safewrite.mjs");
+  const copy = Uint8Array.from({ length: 262144 }, (_, i) => (i * 31 + (i >> 9)) & 255), soul = new Uint8Array(262144).fill(0xff); soul.fill(0x5a, 0, 90000);
+  const half = copy.slice(); half.set(soul.subarray(0, 40960)); half.fill(0xff, 40960, 61440);
+  const other = copy.slice(); other[200001] ^= 1;
+  ok(sameChip(copy.slice(), copy, soul) && sameChip(half, copy, soul) && sameChip(soul.slice(), copy, soul), "the saved chip, also one where the install was cut off");
+  ok(!sameChip(other, copy, soul) && !sameChip(copy.subarray(0, 131072), copy, soul) && !sameChip(null, copy, soul), "another chip of the same model (its own calibration) is not");
+  const no = async (o) => !!(await caught(() => kept(o)));
+  ok(await no({ desktop: true }) && !(await no({ desktop: true, where: "a" })) && !(await no({ desktop: true, inProgram: true })), "a copy that is nowhere does not count as saved");
+  ok(await no({ where: "a", ask: () => false }) && !(await no({ where: "a", ask: () => true })), "a browser's download counts once the owner has seen it");
+  const part = (u) => ({ collections: [{ usagePage: 0xff00, usage: u }] });
+  ok(await caught(() => onlyOne([1, 2], "x")) && onlyOne([], "x") === null && await caught(() => oneKeyboard([part(1), part(1)], "x")) && oneKeyboard([part(1), part(2)], "x"), "two keyboards are not two parts of one");
+}
 console.log(bad ? `${bad} of ${n} checks FAILED` : `all ${n} checks passed`);
 process.exit(bad ? 1 : 0);

@@ -4,6 +4,7 @@
 //   onlyOne(list, what)   two of the same keyboard on this PC: USB cannot say
 //                         which is which, so nothing is written
 //   sameTwice(devices)    two keyboards that look the same on USB
+//   sameChip(now, copy)   is this the chip that copy was made of
 //   kept({...})           a copy of the stock firmware has to be somewhere
 //                         before anything is erased
 //   watchWrites()         while a box writes: no sleep, and closing or
@@ -31,6 +32,21 @@ export function sameTwice(devices, normal = []) {
   for (const d of devices) { const k = looks(d); if (!k) continue; n.set(k, (n.get(k) || 0) + 1); }
   for (const d of devices) if (looks(d) && n.get(looks(d)) > 1 && !uses(d).every((u) => (usual.get(u) || 0) >= n.get(looks(d)))) return true;
   return false;
+}
+
+// The same for a list that may hold the parts of one keyboard
+export const oneKeyboard = (list, what, rest) => onlyOne(sameTwice(list) ? list : list.slice(0, 1), what, rest);
+
+// The chip in front of us against a copy of a whole chip: the same one, or one
+// where a write was cut off (each page is the copy's, empty, or Soul's)
+export function sameChip(now, copy, ours = new Uint8Array(0), page = 2048) {
+  if (!now?.length || now.length !== copy?.length) return false;
+  for (let at = 0; at < now.length; at += page) {
+    let mine = true, empty = true, soul = true;
+    for (let i = at; i < Math.min(at + page, now.length); i++) { const b = now[i]; if (b !== copy[i]) mine = false; if (b !== 0xff) empty = false; if (b !== (ours[i] ?? 0xff)) soul = false; }
+    if (!mine && !empty && !soul) return false;
+  }
+  return true;
 }
 
 // where: the file the program wrote and read back ("" when it could not).

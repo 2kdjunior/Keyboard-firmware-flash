@@ -10,6 +10,7 @@
 // session goes to the Soul AT32 keyboard that comes up after the install
 // (claimCopy). Putting it back on a chip that came from another keyboard is
 // refused; when the program can't tell which keyboard the chip is, it asks.
+import { kept, sameChip } from "./safewrite.mjs";
 import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
 import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError, keyLimitOf, keyLimitText } from "./at32finder.mjs";
@@ -75,7 +76,8 @@ export function createAt32UI(ctx) {
     try {
       localStorage.setItem(STOCK_KEY, b64(c.bytes));
       localStorage.setItem(STOCK_META, JSON.stringify({ name: c.name, size: c.size, kind: c.kind, sha: c.sha, when: c.when, kb: c.kb, kbName: c.kbName }));
-    } catch { /* full: the Documents copy still exists */ }
+      return !!savedCopy()?.sha;
+    } catch { return false; /* full: the Documents copy still exists */ }
   }
 
   // A Soul AT32 keyboard connected: the copy saved in this session is its own
@@ -196,10 +198,11 @@ export function createAt32UI(ctx) {
     let where = "";
     if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", name, bytes).catch(() => "");
     else download(name, bytes);
-    session = { bytes, size: bytes.length, kind: what.kind, kindText: what.text, sha, name };
-    keepCopy({ ...session, when });
+    const copy = { bytes, size: bytes.length, kind: what.kind, kindText: what.text, sha, name };
+    kept({ where: desktop ? where : name, inProgram: keepCopy({ ...copy, when }), desktop: !!desktop, name });   // throws: then there is nothing to install from
+    session = copy;
     dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
-    status(`Saved the whole chip (${bytes.length / 1024} KB, read twice and matched). ${what.text}${where ? ` Kept in ${where}.` : " Kept in your downloads."} Now press Install Soul AT32.`, "ok");
+    status(`Saved the whole chip (${bytes.length / 1024} KB, read twice and matched). ${what.text}${where ? ` Kept in ${where}.` : desktop ? " Kept in this program." : " Kept in your downloads."} Now press Install Soul AT32.`, "ok");
     render();
   }
 
@@ -228,6 +231,10 @@ export function createAt32UI(ctx) {
     // Soul, then blank up to 128 KB: the wiring page and settings area start empty
     const image = new Uint8Array(size).fill(0xff);
     image.set(fw.subarray(0, size));
+    // The copy is the way back for one chip: is this still that one?
+    const full = new Uint8Array(session.bytes.length).fill(0xff); full.set(image.subarray(0, full.length));
+    const now = dfu.layout.size === session.bytes.length ? await dfu.read(0x08000000, session.bytes.length, (f) => ctx.flashShow(true, "Checking the chip", f * 0.1, `Is it the one you saved? ${Math.round(f * 100)}%`)) : null;
+    if (!sameChip(now, session.bytes, full)) throw new Error("This is not the chip you saved: its contents are different. Save the whole chip again first, so this keyboard has its own way back. Nothing was written.");
     await writeVerify(dfu, image, `Installing Soul AT32 ${FIRMWARE_AT32.version}`);
     ctx.flashShow(true, `Installing Soul AT32 ${FIRMWARE_AT32.version}`, 1, "Starting Soul");
     await dfu.leave();

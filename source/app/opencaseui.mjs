@@ -12,6 +12,7 @@
 // page's own key finder takes over (ctx.connectSoul).
 // Steps and checks: app/opencase.mjs, app/probe/m480.mjs, app/nuvoton.mjs.
 // Built and checked against pretend chips only; not yet run on a keyboard.
+import { kept } from "./safewrite.mjs";
 import { WCH_ISP_USB, isWchIsp, webUsbIo } from "./wchisp.mjs";
 import { HPM_FILTERS } from "./hpmisp.mjs";
 import { flashNuvoton, hidIo, isIspLoader, checkStock as m480CheckStock, NUVOTON_VID, ISP_PIDS } from "./nuvoton.mjs";
@@ -206,11 +207,12 @@ export function createOpenCaseUI(ctx = {}) {
   async function hpmSave() {
     progress("hpm", true, 0, "Reading the whole chip (twice)");
     const backup = await hpmBackup(await hpmIsp(), { onProgress: (f) => progress("hpm", true, f, "Reading the whole chip (twice)") });
-    H.backup = backup;
     const name = `hpm5300-whole-chip-${backup.sha256.slice(0, 8)}.bin`;
     const where = await saveFile(name, backup.flash);
-    if (!backup.ok) { say("hpm", `Saved a copy (${where || name}), but Soul can't go on this chip: ${backup.refuse[0]}`, "bad"); return; }
+    if (!backup.ok) { H.backup = backup; say("hpm", `Saved a copy (${where || name}), but Soul can't go on this chip: ${backup.refuse[0]}`, "bad"); return; }
     const inPc = keep(KEY.hpm, { sha256: backup.sha256, name, at: Date.now() }, backup.flash);
+    kept({ where, inProgram: inPc, desktop: !!desktop(), name });   // throws: then there is nothing to install from
+    H.backup = backup;
     say("hpm", `The whole chip (1 MB) was read twice, both reads match, and the copy is kept${where ? ` (${where})` : ""}${inPc ? "" : " (on disk only: this PC's browser storage is full)"}.`, "ok");
   }
   async function hpmGo() {
@@ -273,6 +275,7 @@ export function createOpenCaseUI(ctx = {}) {
     const copy = await M.s.save((f, t) => progress("m480", true, f, t));
     const where = await saveFile(copy.name, copy.bytes);
     const inPc = keep(KEY.m480, { uid: copy.uid, name: copy.name, part: copy.part, sha256: copy.sha, config0: copy.config0, config1: copy.config1, at: Date.now() }, copy.bytes);
+    try { kept({ where, inProgram: inPc, desktop: !!desktop(), name: copy.name }); } catch (e) { M.s.copy = null; throw e; }
     const dk = desktop();
     if (dk?.saveFirmware) await dk.saveFirmware("stock", copy.name.replace(/\.bin$/, "-ldrom.bin"), copy.ldrom).catch(() => {});
     say("m480", `The whole chip (${copy.apromKB} KB) was read twice, both reads match, and the copy is kept${where ? ` (${where})` : ""}${inPc ? "" : " (on disk only: this PC's browser storage is full)"}.`, "ok");

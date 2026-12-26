@@ -30,6 +30,7 @@ import {
   ml2StartVerdict, RY_VID, RY_OWN_VIDS, RY_BOOT_PID, RY_NORMAL_USAGE, RY_BOOT_USAGE, ryGetInfor, ryIspPrepare, ryEnterUpdater,
   ryParseInfor, ryBootIdIn, rySlice, ryUnpack, ryWrite, ryVerdict, sha256hex,
 } from "./casefree.mjs";
+import { onlyOne } from "./safewrite.mjs";
 import { readRyPackage, matchRyPackage, MAX_FILE } from "./rypackage.mjs";
 import { ryModel } from "./ry_models.mjs";
 import { READY_MAPS } from "./at32maps.mjs";
@@ -59,7 +60,9 @@ export async function keepStock(vendor, id, bytes, meta, desktop = null) {
   let where = "";
   if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", name, bytes).catch(() => "");
   const v = { ...meta, name, size: bytes.length, sha: await sha256hex(bytes), when: new Date().toISOString(), b64: b64(bytes) };
-  try { localStorage.setItem(KEY(vendor, id), JSON.stringify(v)); } catch { /* full: the Documents copy is there */ }
+  // The install and the way back read it from here: not kept here is not saved
+  try { localStorage.setItem(KEY(vendor, id), JSON.stringify(v)); if (localStorage.getItem(KEY(vendor, id)) !== JSON.stringify(v)) throw new Error("no"); }
+  catch { throw Object.assign(new Error(`The stock firmware could not be kept in this program: its storage on this PC is full.${where ? ` A copy is in ${where}.` : ""} Nothing was sent to the keyboard.`), { full: true }); }
   return where;
 }
 
@@ -160,7 +163,7 @@ export function createCaseFreeUI(ctx) {
         const where = await keep(VENDOR.madlions, k.productId, bytes, { version: s.version, from: "MadLions' server" });
         noStock.delete(k.productId);
         return status(`Saved the stock firmware ${s.version} for the ${k.name}${where ? ` (${where})` : ""}. Now press Install Soul AT32.`, "ok");
-      } catch (e) { if (e.message === NOT_AT32) notAt32 = true; /* try the next one */ }
+      } catch (e) { if (e.full) throw e; if (e.message === NOT_AT32) notAt32 = true; /* try the next one */ }
     }
     // No usable stock file means no way back: no case-free install
     const why = notAt32 ? NOT_AT32
@@ -180,7 +183,13 @@ export function createCaseFreeUI(ctx) {
     status(`That file is the stock firmware ${s.version} for this keyboard, and it is saved${where ? ` (${where})` : ""}.`, "ok");
   }
 
+  // Before a keyboard is sent to its update mode: no other one may wait there
+  // already, or that one would get the firmware
+  async function noneWaiting(is) {
+    if ((await ctx.hidDevices()).some(is)) { ctx.flashShow(false); throw new Error("Another keyboard is plugged in and in update mode. Unplug it first, so the right one gets the firmware. Nothing was sent."); }
+  }
   async function ml2ToUpdater(k) {
+    await noneWaiting(isUpdaterOf(VENDOR.madlions));
     const d = k.devices.find((x) => ctx.hasPage(x, STOCK_RAW.usagePage));
     if (!d) throw new Error("Could not reach the keyboard's settings channel. Close the MadLions web page or other keyboard apps and try again.");
     if (!d.opened) await d.open();
@@ -207,6 +216,7 @@ export function createCaseFreeUI(ctx) {
       try { [up] = await navigator.hid.requestDevice({ filters: boots.map((p) => ({ vendorId: 0x373b, productId: p })) }); } catch { up = null; }
     }
     if (!up) throw new Error("The keyboard did not switch to update mode. Nothing was written. Unplug it, plug it back in, and try again.");
+    onlyOne((await ctx.hidDevices()).filter((d) => d.vendorId === 0x373b && boots.includes(d.productId) && ctx.hasPage(d, UPDATER_USAGE.usagePage)), "in update mode");
     log.push(`updater 373B:${hex4(up.productId)} "${up.productName || ""}", collections ${up.collections.map((c) => `${c.usagePage.toString(16)}/${c.usage.toString(16)} in ${(c.inputReports || []).map((r) => r.reportId).join(",")} out ${(c.outputReports || []).map((r) => r.reportId).join(",")}`).join("; ")}`);
     onUpdater?.(up);
     if (!up.opened) await up.open();
@@ -430,6 +440,7 @@ export function createCaseFreeUI(ctx) {
       try { [up] = await navigator.hid.requestDevice({ filters: [{ vendorId: boot.vid, productId: boot.pid }] }); } catch { up = null; }
     }
     if (!up) throw new Error("The keyboard did not come back in RongYuan's update mode. Unplug it and plug it back in: it stays in update mode until a firmware is installed.");
+    onlyOne((await ctx.hidDevices()).filter(match), "in update mode");
     if (!match(up)) throw new Error("That is not the keyboard in its update mode. Nothing was written.");
     if (!up.opened) await up.open();
     return up;
@@ -470,6 +481,10 @@ export function createCaseFreeUI(ctx) {
     if (!isBoot(k, boot)) {
       if ((await ctx.hidDevices()).some((d) => isBoot(d, boot))) throw new Error("Another keyboard is plugged in and in update mode. Unplug it first, so the right one gets Soul. Nothing was sent.");
       ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
+      // Two models can share one USB number, and another one may have been
+      // plugged in since the card asked: the keyboard says again which it is
+      const now = await ryInfo(k, true);
+      if (now.devId !== devId) throw new Error(now.devId ? `This is another model now (${now.devId}, not ${devId}). Look at its card again first. Nothing was sent.` : `The keyboard did not say which model it is (${now.error}). Unplug it, plug it back in and try again. Nothing was sent.`);
       const d = ryNormal(k);
       if (!d.opened) await d.open();
       await d.sendFeatureReport(0, ryIspPrepare());
@@ -574,6 +589,8 @@ export function createCaseFreeUI(ctx) {
     const stock = saved(vendor, inst.id);
     if (!stock) throw new Error("The saved stock firmware is missing from this program. Press Restart in update mode, then Install a firmware file there.");
     if (!confirm("Put the stock firmware back?\n\nSoul's wiring and settings are wiped first, so the stock firmware starts clean.")) return;
+    await noneWaiting(vendor === VENDOR.madlions ? isUpdaterOf(vendor) : (d) => isBoot(d, bootOf(stock.boot ? stock : inst)));
+    onlyOne((await ctx.hidDevices()).filter(isSoul), "running Soul", "Nothing was sent.");
     ctx.flashShow(true, "Putting the stock firmware back", 0, "Restarting in update mode");
     await soulLeave(kb, 1);
     if (vendor === VENDOR.madlions) {
