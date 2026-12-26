@@ -35,6 +35,10 @@
 // ...; MadLions V2; SOUL_AT32_VENDOR) have the room and get all of 2.10.
 #if !defined(SOUL_AT32_VENDOR)
 #define SOUL_LEAN 1
+// The scan runs by itself (3.0, src/soul_at32.c "The chain")
+#if !defined(SA_NO_CHAIN)
+#define SA_CHAIN 1
+#endif
 #endif
 #include "soul_at32.h"
 
@@ -132,4 +136,31 @@
 // Soul AT32 settings have only ever had this version (the migrations
 // describe older layouts with the lighting in the middle)
 #define EECONFIG_NO_MIGRATION 1
+#endif
+
+#if defined(SA_CHAIN)
+// The scan that runs by itself (src/soul_at32.c "The chain"), and what it
+// makes possible
+// Work while it settles (r6): the matrix gets the keys a column at a time
+// (hardware/at32f405xx/board_def.h)
+#define SA_SETTLE_WORK 1
+// The wait after the select lines change until the keyboard has learnt a
+// shorter one (us, "Learnt settle"), wirings the key finder saved without
+// their own times
+#define SA_PLAY_SETTLE_US 20
+#if !defined(SA_MADLIGHT_SETTLE_US)
+#define SA_MADLIGHT_SETTLE_US SA_PLAY_SETTLE_US
+#endif
+// The chain counts its frames (ANALOG_HAS_FRAME_COUNT); the key filter stays
+// what it was without (MATRIX_EMA_ALPHA_EXPONENT, MATRIX_LOOP_FAST_DELTA)
+#define MATRIX_FRAME_EMA_EXPONENT 3
+#define MATRIX_FRAME_EMA_FAST_DELTA 64
+// The matrix tells the layout when a key changed and runs it after each
+// column: a change goes to USB in the middle of the scan (src/layout.c)
+#define MATRIX_CHANGE_HOOK 1
+#if defined(MATRIX_QUIET_KEYS) && defined(MATRIX_FILTER2) && defined(MATRIX_COMMON_MODE)
+// (round 8) Keys that move or are held are read between the addresses of the
+// scan (src/matrix.c "Live read")
+#define MATRIX_LIVE 1
+#endif
 #endif

@@ -15,6 +15,8 @@
 
 // Before soul_vendor.h, which declares the vendor-only calls
 #define SOUL_AT32_VENDOR SOUL_VENDOR_W669
+// The scan runs by itself (3.0, src/soul_at32.c "The chain")
+#define SA_CHAIN 1
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 

@@ -231,6 +231,15 @@ bool analog_stalled(void);
 uint32_t analog_fault_count(void);
 #endif
 
+#if defined(ANALOG_HAS_SCAN_US)
+/**
+ * @brief How long a scan of every key takes now
+ *
+ * @return Microseconds, 0 = not known
+ */
+uint32_t analog_scan_us(void);
+#endif
+
 #if defined(ANALOG_HAS_COLUMN_SEQ)
 /**
  * @brief Number of multiplexer columns the matrix can work on one at a time

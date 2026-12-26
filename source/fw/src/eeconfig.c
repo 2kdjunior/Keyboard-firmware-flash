@@ -47,10 +47,9 @@ static const macro_node_t default_macro = {
     .delay = 0,
     .next = MACRO_NODE_NONE,
 };
-static eeconfig_profile_t default_profile = {
-    .gamepad_options = DEFAULT_GAMEPAD_OPTIONS,
-    .tick_rate = DEFAULT_TICK_RATE,
-};
+// (Filled in by eeconfig_default_profile: with values here, all of it, nearly
+// 2 KB of zeros, would sit in flash as well)
+static eeconfig_profile_t default_profile;
 
 // Optional default macros and advanced keys from keyboard.json (scripts/make.py)
 #if defined(DEFAULT_MACRO_NODES)
@@ -65,6 +64,9 @@ _Static_assert(M_ARRAY_SIZE(default_advanced_keys) <= NUM_ADVANCED_KEYS,
 #endif
 
 const eeconfig_profile_t *eeconfig_default_profile(uint8_t profile) {
+  default_profile.gamepad_options =
+      (gamepad_options_t)DEFAULT_GAMEPAD_OPTIONS;
+  default_profile.tick_rate = DEFAULT_TICK_RATE;
 #if defined(SOUL_AT32_UNIVERSAL)
   (void)profile;
   {

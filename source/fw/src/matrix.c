@@ -78,7 +78,14 @@ static bitmap_t rapid_trigger_disabled[] = MAKE_BITMAP(NUM_KEYS);
 #if defined(MATRIX_FILTER2)
 // Key filter 2 (matrix_filter2.h): the constants for this many us a scan
 static mf2_key_t mf2_key[NUM_KEYS];
+#if defined(ANALOG_HAS_SCAN_US)
+// ... or, where the board and what it has learnt decide that, for the scan
+// that runs (matrix_pace)
+static uint8_t mf2_thr = 32;
+#define MF2_NOW ((mf2_cfg_t){8, 56, mf2_thr, 3, 16})
+#else
 #define MF2_NOW MF2_CFG(MATRIX_FILTER2)
+#endif
 #define EMA_FRAC(i) (mf2_key[i].frac)
 // Added to every key's level this frame: half of how far the common shift
 // moved in the last one (a lighting step is not a finger)
@@ -109,6 +116,14 @@ static uint8_t still_windows[NUM_KEYS];
 #define MATRIX_REST_PAUSE 1
 static bitmap_t window_active[] = MAKE_BITMAP(NUM_KEYS);
 static uint8_t windows_since_press[NUM_KEYS];
+#endif
+// Scans in a row that make a bottom-out reading a settled one: about 6 ms
+// (at least 8 scans)
+#if defined(ANALOG_HAS_SCAN_US)
+static uint8_t settle_frames = 8;
+#define SETTLE_FRAMES settle_frames
+#else
+#define SETTLE_FRAMES MATRIX_BOTTOM_OUT_SETTLE_FRAMES
 #endif
 // Frames in a row a key has read settled past its bottom-out value
 static uint8_t bottom_settle[NUM_KEYS];
@@ -379,9 +394,28 @@ static bool matrix_take_frame(void) {
 #else
 #define MATRIX_COLD
 #endif
+
 #else
 #define MATRIX_FILTER_INLINE
 #define MATRIX_COLD
+#endif
+
+#if defined(ANALOG_HAS_SCAN_US)
+// What depends on the time a scan takes. (Called at every calibration and
+// rest tracking window: the settle may have been learnt meanwhile)
+static void matrix_pace(void) {
+  uint32_t us = analog_scan_us();
+#if defined(MATRIX_FILTER2)
+  if (!us)
+    us = MATRIX_FILTER2;
+  mf2_thr = MF2_CFG(us).thr;
+#else
+  if (!us)
+    us = 1000;
+#endif
+  const uint32_t n = 5600u / us;
+  settle_frames = (uint8_t)(n < 8u ? 8u : n > 100u ? 100u : n);
+}
 #endif
 
 /**
@@ -568,7 +602,7 @@ static void matrix_learn_bottom_out(uint32_t key, int32_t err) {
     bottom_settle[key] = 0;
     return;
   }
-  if (bottom_settle[key] < MATRIX_BOTTOM_OUT_SETTLE_FRAMES) {
+  if (bottom_settle[key] < SETTLE_FRAMES) {
     bottom_settle[key]++;
     return;
   }
@@ -896,7 +930,7 @@ static void matrix_capture_bottom(uint32_t key, int32_t err) {
     capture_settle[key] = 0;
     return;
   }
-  if (capture_settle[key] < MATRIX_BOTTOM_OUT_SETTLE_FRAMES) {
+  if (capture_settle[key] < SETTLE_FRAMES) {
     capture_settle[key]++;
     return;
   }
@@ -1071,6 +1105,9 @@ static void matrix_track(uint32_t now) {
   const uint32_t keys = matrix_keys();
   if (track_next >= keys && now - window_start >= MATRIX_REST_TRACK_INTERVAL) {
     window_start = now;
+#if defined(ANALOG_HAS_SCAN_US)
+    matrix_pace();
+#endif
     track_next = 0;
   }
   for (uint32_t n = 0; n < TRACK_KEYS_PER_FRAME && track_next < keys; n++) {
@@ -1263,6 +1300,9 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
   // there). The bottom-out value will be updated during the scan process.
   uint32_t frames = 0;
   matrix_take_frame();
+#if defined(ANALOG_HAS_SCAN_US)
+  matrix_pace();
+#endif
   const uint32_t calibration_start = timer_read();
   while (timer_elapsed(calibration_start) < MATRIX_CALIBRATION_DURATION) {
     // Run the analog task to possibly update the ADC values
@@ -1301,6 +1341,9 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
     frames++;
   }
 
+#if defined(ANALOG_HAS_SCAN_US)
+  matrix_pace();
+#endif
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
 #if defined(MATRIX_NOISE_FLOOR)
     const uint32_t band =
@@ -2437,7 +2480,9 @@ static bool matrix_scan_columns(void) {
 #if defined(ANALOG_HAS_COLUMN_HOOK)
 // The STATS pass was counted in this main-loop pass already (by the first
 // matrix_column_hook in analog_task, before any key of the pass)
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_STATS
 static bool pass_counted;
+#endif
 
 void matrix_column_hook(void) {
   // (0 while calibrating: matrix_recalibrate)
