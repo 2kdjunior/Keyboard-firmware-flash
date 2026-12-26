@@ -40,7 +40,8 @@ ENTRY(Reset_Handler)
 /* Highest address of the user mode stack */
 _estack = ORIGIN(RAM) + LENGTH(RAM); /* end of "RAM" Ram type memory */
 /* Top of RAM, above the stack and never cleared by startup (board.c):
-   0x2001FFE0 USB high-speed try (2 words, usb_hs.c; 2 spare),
+   0x2001FFE0 USB high-speed try (2 words, usb_hs.c), 0x2001FFE8 the first
+   try of the three ADCs (2 words, analog.c),
    0x2001FFF0 rescue magic, 0x2001FFF4 failed boots, 0x2001FFF8 boot count,
    0x2001FFFC bootloader flag, read by the vendor bootloader after a reset.
    The stack starts at _estack and grows down, so it never writes these. */

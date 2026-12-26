@@ -1840,6 +1840,11 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     put16(&out[28], st_out.live_avg);
     put16(&out[30], st_out.live_n);
 #endif
+#if defined(ANALOG_HAS_SCAN_STATE)
+    // [32..39] how the keys are read (3.0, analog_api.h; bit 3 of [23])
+    out[23] |= 8;
+    analog_scan_state(&out[32]);
+#endif
     return true;
   }
 #endif

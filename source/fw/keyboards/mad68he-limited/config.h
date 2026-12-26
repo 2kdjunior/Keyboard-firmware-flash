@@ -64,18 +64,14 @@
 // MAD60 HE V1, which uses the same column drive)
 #define ADC_SAMPLE_DELAY 10
 
-// Three ADCs at once (r7 W6): about 290 us a scan instead of 611, with the
-// same sample time, settle time and 3 readings averaged per key. Never run on
-// a real board yet, so OFF: set it to 1 for a test build. The keyboard checks
-// it against the one-ADC scan at every start and goes back to that one by
-// itself (tests/check_r7_parallel_emu.py).
+// Three ADCs at once: about 290 us a scan instead of 611, with the same
+// sample time, settle time and 3 readings averaged per key. Never run on a
+// real board yet. So the keyboard proves it: at every start every key must
+// read the same as with one ADC, and while it plays one column every 3 ms is
+// read both ways and compared; if they differ it goes back to one ADC by
+// itself (analog.c, tests/check_r7_parallel_emu.py).
 #if !defined(ADC_PARALLEL)
-#define ADC_PARALLEL 0
-#endif
-#if ADC_PARALLEL
-// Counted in scans, which are twice as short now: a bottomed-out key has to
-// be settled for the same 5 ms as before (a slam's overshoot is not its bottom)
-#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 17
+#define ADC_PARALLEL 1
 #endif
 
 // Sensor noise (2.10, research/swarm-2026-12-19/sensors.md #1), as on the
@@ -94,6 +90,22 @@
 // many ADC counts (more on a noisier key): a key held mid-travel cannot flip
 // on noise or finger tremor (2.10, sensors.md #3)
 #define MATRIX_RT_GUARD 5
+// A key at rest costs a tenth of a moving one, the key filter 2 made for this
+// scan time, and a key change goes out in the middle of a scan (3.0; as on
+// the MAD Light 60 HE since 2.27). Without the common-shift removal that
+// board has, see above.
+#if !defined(MATRIX_NO_QUIET_KEYS)
+#define MATRIX_QUIET_KEYS 1
+#endif
+#define MATRIX_CHANGE_HOOK 1
+#if ADC_PARALLEL
+#define MATRIX_FILTER2 292
+// Counted in scans, which are twice as short now: a bottomed-out key has to
+// be settled for the same 5 ms as before (a slam's overshoot is not its bottom)
+#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 17
+#else
+#define MATRIX_FILTER2 608
+#endif
 // "Check my keys" sets each key's bottom from its deepest settled press in
 // this time after it starts, also lower than before (2.10, sensors.md #7)
 #define MATRIX_BOTTOM_CAPTURE_MS 180000

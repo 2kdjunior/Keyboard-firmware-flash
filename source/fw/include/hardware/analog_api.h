@@ -105,6 +105,37 @@ _Static_assert((F_CPU / 1000000) * ADC_SAMPLE_DELAY < 65536,
 // Analog API
 //--------------------------------------------------------------------+
 
+#if defined(ANALOG_HAS_SCAN_STATE)
+// How the keys are being read, for the program (3.0, STATS 0xB3 [32..39],
+// docs/PROTOCOL.md). A driver with a fast scan that proves itself on the
+// board and goes back to a plain one says so here.
+enum {
+  ANALOG_SCAN_ONE = 1,      // one conversion after the other
+  ANALOG_SCAN_PARALLEL = 2, // several ADCs at once
+  ANALOG_SCAN_CHAIN = 3,    // runs by itself (timer, ADC, DMA)
+};
+// Why the plain scan runs although the build has a faster one
+enum {
+  ANALOG_SCAN_OK = 0,      // it doesn't
+  ANALOG_SCAN_REFUSED = 1, // the check at the start said no
+  ANALOG_SCAN_STOPPED = 2, // it stopped or failed while playing
+  ANALOG_SCAN_DIFFERS = 3, // the check while playing said no
+  ANALOG_SCAN_CRASHED = 4, // the last start did not get through its try
+  ANALOG_SCAN_WIRING = 5,  // not possible with this board's wiring
+};
+
+/**
+ * @brief How the keys are being read
+ *
+ * @param out 8 bytes: [0] the scan now (ANALOG_SCAN_ONE ..) [1] the fastest
+ * this build has [2] why not that one (ANALOG_SCAN_OK ..) [3] times the check
+ * while playing went over all keys and passed since power-up (up to 255) [4] the largest
+ * average difference of a key the last time, 1/4 counts [5] settle time
+ * after a select change, us [6] ADCs in use [7] 0
+ */
+void analog_scan_state(uint8_t *out);
+#endif
+
 /**
  * @brief Initialize the analog module
  *

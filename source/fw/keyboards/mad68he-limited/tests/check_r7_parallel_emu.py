@@ -2,7 +2,7 @@
 real build, with a model of the ADCs, their DMA streams, the settle timer and
 the interrupt controller.
 
-usage: python check_r7_parallel_emu.py firmware.elf [cpi=1.25]
+usage: python check_r7_parallel_emu.py firmware.elf [cpi=1.25] [only=1,5,6]
        (raw.bin next to it; a build with ADC_PARALLEL 1. A build without it
        is timed only: the one-ADC chain on the same model.)
 
@@ -21,6 +21,12 @@ column driven, no pin sampled by two ADCs at once, ADC3 only on pins it has.
 3 broken while playing: each ADC or DMA stream stops, an overrun, a DMA error:
   ADC1 alone from then on, right readings, no restart loop
 4 one key moving during the start check costs a try, not the fast scan
+5 the real matrix_scan on top: rest right, one key down reads alone
+6 the check while playing (3.0): every key read both ways again and again,
+  good for as long as the ADCs agree, whatever the keys do; an ADC that
+  drifts off or turns wild is caught and ADC1 goes on alone; STATS [32..39]
+7 a crash or a watchdog reset in the first try: the next start leaves the
+  three ADCs alone, a new power-up tries again
 It says nothing about the analog side (noise, crosstalk) of a real board.
 """
 import random
@@ -36,6 +42,7 @@ from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK,
 
 ELF = Path(sys.argv[1])
 CPI = float(next((a[4:] for a in sys.argv[2:] if a.startswith("cpi=")), 1.25))
+ONLY = {int(x) for a in sys.argv[2:] if a.startswith("only=") for x in a[5:].split(",")} or set(range(1, 8))
 MHZ = 168
 ADC_CLK = 8                                        # CPU cycles per ADC clock (84 MHz / 4)
 ADCS = {0x40012000: 1, 0x40012100: 2, 0x40012200: 3}
@@ -91,6 +98,7 @@ class Chip:
             uc.mmio_map(b, n, lambda u, o, s, d, b=b: self._rd(b + o, s), None,
                         lambda u, o, s, v, d, b=b: self._wr(b + o, s, v), None)
         self.t = 0.0                               # CPU cycles
+        self.counting = {}                         # what loop() counts calls of
         self.n = 0                                 # instructions of the slice so far (ISRs only)
         self.seq = {}                              # ADC number -> running sequence
         self.req = {1: False, 2: False, 3: False}  # DMA requests let through
@@ -103,6 +111,14 @@ class Chip:
         self.settles = []
         self.problems = []
         uc.reg_write(UC_ARM_REG_SP, SNAP_SP)
+        # One hook for good: Unicorn 2.1.1 crashes when hooks come and go
+        # between the slices of a run
+        uc.hook_add(UC_HOOK_CODE, self._tick)
+
+    def _tick(self, uc, addr, size, d):
+        self.n += 1
+        if addr in self.counting:
+            self.counting[addr] += 1
 
     # registers
 
@@ -311,31 +327,29 @@ class Chip:
         uc.reg_write(UC_ARM_REG_LR, RET | 1)
         self.n = 0
 
-        def tick(u, addr, size, d):
-            self.n += 1
-        h = uc.hook_add(UC_HOOK_CODE, tick)
         uc.emu_start(S[name] | 1, RET, count=2_000_000)
         assert uc.reg_read(UC_ARM_REG_PC) & ~1 == RET, (name, hex(uc.reg_read(UC_ARM_REG_PC)))
-        uc.hook_del(h)
         self.isr.setdefault(name, []).append(self.n)
         self.t += self.n * CPI
         self.n = 0
 
     def main(self, start, until=RET, limit_us=200_000):
         """Main-loop code (analog_init) with the interrupts coming in between.
-        It only waits, so 400 instructions stand for the time to the next event."""
+        It only waits, so 100 instructions stand for the time to the next event."""
         uc = self.uc
         uc.reg_write(UC_ARM_REG_LR, RET | 1)
         pc, t0 = start | 1, self.t
         while True:
             self.ram32(S["uwTick"], int(self.t / MHZ / 1000))
-            uc.emu_start(pc, until, count=400)
+            self.n = 0
+            uc.emu_start(pc, until, count=100)
+            self.t += self.n * CPI
+            self.n = 0
             pc = uc.reg_read(UC_ARM_REG_PC)
             if pc & ~1 == until:
-                self.t += 100
                 return True
             ev = self.next_event()
-            self.t = max(self.t + 100, min(ev, self.t + 100 * MHZ) if ev else self.t + 100 * MHZ)
+            self.t = max(self.t, min(ev, self.t + 100 * MHZ) if ev else self.t + 100 * MHZ)
             self.due()
             self.irqs()
             pc = uc.reg_read(UC_ARM_REG_PC) | 1
@@ -362,13 +376,10 @@ class Chip:
         """analog_task + matrix_scan over and over, every instruction timed, the
         interrupts coming in where they fall. Returns the passes and frames worked."""
         uc, end = self.uc, self.t + us * MHZ
-        entries = {S["soul_bump_end"]: 0} if "soul_bump_end" in S else {}
+        entries = {S["soul_stats_frame"]: 0}
         self.passes = 0
 
-        def tick(u, addr, size, d):
-            self.n += 1
-            if addr in entries:
-                entries[addr] += 1
+        self.counting = entries
         while self.t < end:
             self.passes += 1
             self.ram32(S["uwTick"], int(self.t / MHZ / 1000))
@@ -378,10 +389,8 @@ class Chip:
                 while True:
                     ev = self.next_event()
                     room = max(1, int((ev - self.t) / CPI)) if ev else 1000
-                    h = uc.hook_add(UC_HOOK_CODE, tick)
                     self.n = 0
                     uc.emu_start(pc, RET, count=room)
-                    uc.hook_del(h)
                     self.t += self.n * CPI
                     self.n = 0
                     done = uc.reg_read(UC_ARM_REG_PC) & ~1 == RET
@@ -464,12 +473,13 @@ seq1 = [c.r32(S["adc_column_seq"] + 4 * i) for i in range(15)]
 adv = [b - a for a, b in zip(seq0, seq1)]
 check(max(adv) - min(adv) <= 1, f"1 columns not read evenly {adv}")
 check(not c.problems, f"1 {c.problems[:3]}")
-# every key: three samples of its own pin in each of its columns
+# every key: three samples of its own pin in each of its columns (the column being
+# checked, 3.0, gets some more)
 count = {}
 for t0, t1, n, ch, col in c.samples:
     count[(col, ch)] = count.get((col, ch), 0) + 1
 live = {(col, ch): m for (col, ch), m in count.items() if KEYMAP[PIN_CH[ch]][col]}
-check(len(live) == N_KEYS and max(live.values()) - min(live.values()) <= 3, f"1 samples per key {live}")
+check(len(live) == N_KEYS and max(live.values()) - min(live.values()) <= 15, f"1 samples per key {live}")
 mean = lambda v: sum(v) / len(v)                                          # noqa: E731
 tim, dma = mean(c.isr["TIM1_UP_TIM10_IRQHandler"]), mean(c.isr["DMA2_Stream0_IRQHandler"])
 print(f"1 good chip: {'three ADCs' if c.par() else 'ADC1 alone'}, start {boot_ms:.0f} ms (sensors), every key right, "
@@ -479,112 +489,194 @@ print(f"  one scan {frame:.1f} us at CPI {CPI} = {1e6 / frame:.0f} scans a secon
       f"readings a second of 68 keys ({75e6 / frame / 1000:.0f}k counting the 75 slots)")
 if not PARALLEL:
     raise SystemExit(1 if FAILS else 0)
-good_frame = frame
+good_frame, old_frame = frame, None
 
-# 2. broken from the start
-old_frame = None
-BAD = {
-    "ADC2 not there": dict(absent=[2]), "ADC3 not there": dict(absent=[3]),
-    "ADC2 never converts": dict(dead=["adc2"]), "ADC3 never converts": dict(dead=["adc3"]),
-    "DMA stream 1 dead": dict(dead=["dma1"]), "DMA stream 2 dead": dict(dead=["dma2"]),
-    "ADC2 reads 200 high": dict(offset={2: 200}), "ADC3 reads 0": dict(offset={3: -4095}),
-    "ADC3 noisy (sigma 40)": dict(noise={3: 40.0}),
-}
-for name, kw in BAD.items():
-    c = start(**kw)
-    ms = c.t / MHZ / 1000
-    check(not c.par(), f"2 {name}: still on three ADCs")
-    check(not c.wrong(), f"2 {name}: wrong keys at the end of analog_init {c.wrong()[:8]}")
-    f = c.faults()
-    new_levels(c)
-    c.play(3000)
-    check(not c.wrong(), f"2 {name}: wrong keys {c.wrong()[:8]}")
-    old_frame = c.frame_us()
-    check(560 < old_frame < 680, f"2 {name}: frame {old_frame:.0f} us")
-    check(c.faults() == f, f"2 {name}: faults go on {f} -> {c.faults()}")
-    check(not c.problems, f"2 {name}: {c.problems[:3]}")
-    print(f"2 {name}: ADC1 alone, every key right, start took {ms:.0f} ms, {old_frame:.0f} us a scan, faults {f}")
+if 2 in ONLY:
+    # 2. broken from the start
+    BAD = {
+        "ADC2 not there": dict(absent=[2]), "ADC3 not there": dict(absent=[3]),
+        "ADC2 never converts": dict(dead=["adc2"]), "ADC3 never converts": dict(dead=["adc3"]),
+        "DMA stream 1 dead": dict(dead=["dma1"]), "DMA stream 2 dead": dict(dead=["dma2"]),
+        "ADC2 reads 200 high": dict(offset={2: 200}), "ADC3 reads 0": dict(offset={3: -4095}),
+        "ADC3 noisy (sigma 40)": dict(noise={3: 40.0}),
+    }
+    for name, kw in BAD.items():
+        c = start(**kw)
+        ms = c.t / MHZ / 1000
+        check(not c.par(), f"2 {name}: still on three ADCs")
+        check(not c.wrong(), f"2 {name}: wrong keys at the end of analog_init {c.wrong()[:8]}")
+        f = c.faults()
+        new_levels(c)
+        c.play(3000)
+        check(not c.wrong(), f"2 {name}: wrong keys {c.wrong()[:8]}")
+        old_frame = c.frame_us()
+        check(560 < old_frame < 680, f"2 {name}: frame {old_frame:.0f} us")
+        check(c.faults() == f, f"2 {name}: faults go on {f} -> {c.faults()}")
+        check(not c.problems, f"2 {name}: {c.problems[:3]}")
+        print(f"2 {name}: ADC1 alone, every key right, start took {ms:.0f} ms, {old_frame:.0f} us a scan, faults {f}")
 
-# 3. broken while playing
-for name, hit in {
-    "ADC1 stops": "adc1", "ADC2 stops": "adc2", "ADC3 stops": "adc3", "DMA stream 1 stops": "dma1",
-    "DMA stream 2 stops": "dma2", "a DMA error": "err", "an overrun": "ovr", "the timer misses once": "tim",
-    "DMA stream 0 misses once": "dma0",
-}.items():
-    c = start()
-    c.play(1500 + 137)
-    check(c.par(), f"3 {name}: not on three ADCs before")
-    if hit == "err":
-        c.r[DMA2] = c.r.get(DMA2, 0) | 1 << 9      # TEIF1
-        c.pending.add(56)
-    elif hit == "ovr":
-        c.r[0x40012200] |= 1 << 5
-        c.pending.add(18)
-    else:
-        c.dead.add(hit)
+if 3 in ONLY:
+    # 3. broken while playing
+    for name, hit in {
+        "ADC1 stops": "adc1", "ADC2 stops": "adc2", "ADC3 stops": "adc3", "DMA stream 1 stops": "dma1",
+        "DMA stream 2 stops": "dma2", "a DMA error": "err", "an overrun": "ovr", "the timer misses once": "tim",
+        "DMA stream 0 misses once": "dma0",
+    }.items():
+        c = start()
+        c.play(1500 + 137)
+        check(c.par(), f"3 {name}: not on three ADCs before")
+        if hit == "err":
+            c.r[DMA2] = c.r.get(DMA2, 0) | 1 << 9      # TEIF1
+            c.pending.add(56)
+        elif hit == "ovr":
+            c.r[0x40012200] |= 1 << 5
+            c.pending.add(18)
+        else:
+            c.dead.add(hit)
+        t0 = c.t
+        if hit in ("adc1", "tim", "dma0"):
+            # Once: the old chain needs these too
+            for _ in range(20):
+                c.play(5)
+                if not c.par():
+                    break
+            c.dead.discard(hit)
+        fr = c.r32(S["adc_frame_count"])
+        while c.r32(S["adc_frame_count"]) < fr + 2 and c.t - t0 < 100_000 * MHZ:
+            c.play(200)
+        gap = (c.t - t0) / MHZ / 1000
+        new_levels(c)
+        c.play(3000)
+        check(not c.par(), f"3 {name}: still on three ADCs")
+        check(not c.wrong(), f"3 {name}: wrong keys {c.wrong()[:8]}")
+        check(560 < c.frame_us() < 680, f"3 {name}: frame time")
+        check(c.faults() == 1, f"3 {name}: faults {c.faults()}")
+        check(gap < 50, f"3 {name}: {gap:.0f} ms without a frame")
+        check(not c.problems, f"3 {name}: {c.problems[:3]}")
+        print(f"3 {name}: ADC1 alone, every key right, fresh frames after {gap:.1f} ms, faults {c.faults()}")
+
+
+if 4 in ONLY:
+    # 4. a key pressed during the start check
+    class Moving(Chip):
+        def due(self):
+            ms = self.t / MHZ / 1000
+            self.level[20] = 2140 + int(min(800, max(0, (ms - 11) * 160)))
+            super().due()
+
+
+    c = Moving()
+    assert c.main(S["analog_init"])
+    check(c.par() and c.faults() == 0, "4 a key pressed at the start: not on three ADCs")
+    print(f"4 a key pressed (5 ms, 800 counts) during the check: three ADCs {c.par()}, start {c.t / MHZ / 1000:.0f} ms, "
+          f"faults {c.faults()}")
+
+if 5 in ONLY:
+    # 5. the real matrix on top (main loop: analog_task + matrix_scan, nothing else)
+    c = start(noise={1: 1.0, 2: 1.0, 3: 1.0})
+    assert c.main(S["matrix_init"], limit_us=2_000_000), "matrix_init never came back"
+    c.main(S["matrix_scan"])
+
+
+    def key(k, off, fmt):
+        return struct.unpack_from(fmt, bytes(c.uc.mem_read(S["key_matrix"] + 10 * k, 10)), off)[0]
+
+
+    rests = [key(k, 2, "<H") - c.level[k] for k in range(N_KEYS)]
+    check(all(-8 <= r <= 2 for r in rests), f"5 rest values off {min(rests)} .. {max(rests)}")
+    c.loop(20_000)                                 # (the keys' speed windows fill up: then they are quiet)
+    t0, rest17 = c.t, c.level[17]
+    c.busy = 0
+    worked = c.loop(12_000)
+    n_work = sum(worked.values())
+    us = (c.t - t0) / MHZ
+    check(not any(key(k, 6, "<B") for k in range(N_KEYS)), "5 a key moved at rest")
+    c.level[17] = rest17 + 790                         # W to the bottom at once
+    c.loop(3_000)
+    deep = [k for k in range(N_KEYS) if key(k, 6, "<B") > 40]
+    check(deep == [17], f"5 W down: keys {deep} read deep")
+    check(c.par() and not c.problems, f"5 {c.problems[:3]}")
+    print(f"5 with the real matrix_scan: rest right on every key, W down reads W alone ({key(17, 6, '<B')} of 255); "
+          f"{n_work} frames worked in {us / 1000:.1f} ms = one every {us / max(1, n_work):.0f} us (keys read every "
+          f"{good_frame:.0f} us)")
+
+
+def state(c):
+    """STATS [32..39] as the program gets them."""
+    ctx = c.uc.context_save()
+    c.uc.reg_write(UC_ARM_REG_R0, RAM + 0x18000)
+    c.call("analog_scan_state")
+    c.uc.context_restore(ctx)
+    return list(c.uc.mem_read(RAM + 0x18000, 8))
+
+
+if 6 in ONLY:
+    WHY = {0: "ok", 1: "refused at the start", 2: "stopped", 3: "differs", 4: "crashed", 5: "wiring"}
+    r = random.Random(9)
+
+    def hammer(c, ms):
+        """Keys going up and down (250 mm/s is 45 counts a scan) while it plays."""
+        for _ in range(int(ms / 2)):
+            for k in range(N_KEYS):
+                c.level[k] = max(1200, min(3200, c.level[k] + r.randrange(-300, 301)))
+            c.play(2000, task_us=300)
+
+    c = start(offset={1: 0, 2: 6, 3: -7}, noise={1: 2.0, 2: 2.0, 3: 2.0})
     t0 = c.t
-    if hit in ("adc1", "tim", "dma0"):
-        # Once: the old chain needs these too
-        for _ in range(20):
-            c.play(5)
-            if not c.par():
-                break
-        c.dead.discard(hit)
-    fr = c.r32(S["adc_frame_count"])
-    while c.r32(S["adc_frame_count"]) < fr + 2 and c.t - t0 < 100_000 * MHZ:
-        c.play(200)
-    gap = (c.t - t0) / MHZ / 1000
-    new_levels(c)
-    c.play(3000)
-    check(not c.par(), f"3 {name}: still on three ADCs")
-    check(not c.wrong(), f"3 {name}: wrong keys {c.wrong()[:8]}")
-    check(560 < c.frame_us() < 680, f"3 {name}: frame time")
-    check(c.faults() == 1, f"3 {name}: faults {c.faults()}")
-    check(gap < 50, f"3 {name}: {gap:.0f} ms without a frame")
-    check(not c.problems, f"3 {name}: {c.problems[:3]}")
-    print(f"3 {name}: ADC1 alone, every key right, fresh frames after {gap:.1f} ms, faults {c.faults()}")
+    hammer(c, 2000)
+    st = state(c)
+    print(f"6 two seconds of keys moving, ADCs 13 counts apart: {st}")
+    check(c.par() and c.faults() == 0 and not c.problems, f"6 good ADCs: {c.par()} {c.faults()} {c.problems[:3]}")
+    check(st[0] == st[1] == 2 and st[2] == 0 and st[3] >= 2 and st[4] <= 16 * 4 and st[5] == 10 and st[6] == 3,
+          f"6 state {st}")
+    for name, off, noise, most in (("ADC2 60 off", {2: 60}, {}, 1000), ("ADC3 400 off", {3: -400}, {}, 200),
+                                   ("ADC2 wild (sigma 250)", {}, {2: 250.0}, 1000)):
+        c = start(noise={1: 2.0, 2: 2.0, 3: 2.0})
+        c.play(200_000, task_us=300)
+        check(c.par(), f"6 {name}: not on three ADCs before")
+        c.offset.update(off)
+        c.noise.update(noise)
+        t0 = c.t
+        while c.par() and (c.t - t0) / MHZ / 1000 < most:
+            c.play(20_000, task_us=300)
+        ms = (c.t - t0) / MHZ / 1000
+        st = state(c)
+        check(not c.par() and st[0] == 1 and st[2] == 3 and st[6] == 1, f"6 {name}: {c.par()} {st}")
+        c.noise.clear()
+        new_levels(c)
+        c.play(3000)
+        check(not c.wrong(), f"6 {name}: wrong keys {c.wrong()[:8]}")
+        check(not c.problems, f"6 {name}: {c.problems[:3]}")
+        print(f"6 {name}: one ADC after {ms:.0f} ms ({WHY[st[2]]}, worst {st[4] / 4:g} counts), every key right")
 
+if 7 in ONLY:
+    TRY, CRASHED = 0x50415254, 0x50415243
+    GUARD = 0x2001FFE8
+    word = lambda c, v: (c.ram32(GUARD, v), c.ram32(GUARD + 4, ~v & 0xFFFFFFFF))   # noqa: E731
+    c = start()
+    check(c.r32(GUARD) == 0, "7 the guard word is left set after a good try")
+    for name, v in (("a watchdog reset in the try", TRY), ("a crash in the try", CRASHED)):
+        c = Chip()
+        word(c, v)
+        assert c.main(S["analog_init"])
+        c.play(3000)
+        st = state(c)
+        check(not c.par() and st[2] == 4 and c.r32(GUARD) == CRASHED and not c.wrong(), f"7 {name}: {st}")
+        print(f"7 {name}: the next start is on one ADC ({st})")
+    # the fault handler: in the try a plain restart, else the updater as ever
+    for v, flag in ((TRY, False), (0, True)):
+        c = Chip()
+        word(c, v)
+        c.ram32(0x2001FFFC, 0)
+        resets = []
+        old_wr = c._wr
+        c._wr = lambda a, sz, val: (resets.append(val), c.uc.emu_stop()) if a == 0xE000ED0C else old_wr(a, sz, val)
+        c.uc.emu_start(S["HardFault_Handler"] | 1, RET, count=2000)
+        check(bool(resets), "7 the fault handler does not reset")
+        check((c.r32(0x2001FFFC) != 0) == flag, f"7 fault with guard {v:#x}: updater {c.r32(0x2001FFFC):#x}")
+    print("7 a fault in the try restarts the keyboard, any other one opens the updater as before")
 
-# 4. a key pressed during the start check
-class Moving(Chip):
-    def due(self):
-        ms = self.t / MHZ / 1000
-        self.level[20] = 2140 + int(min(800, max(0, (ms - 11) * 160)))
-        super().due()
-
-
-c = Moving()
-assert c.main(S["analog_init"])
-check(c.par() and c.faults() == 0, "4 a key pressed at the start: not on three ADCs")
-print(f"4 a key pressed (5 ms, 800 counts) during the check: three ADCs {c.par()}, start {c.t / MHZ / 1000:.0f} ms, "
-      f"faults {c.faults()}")
-
-# 5. the real matrix on top (main loop: analog_task + matrix_scan, nothing else)
-c = start(noise={1: 1.0, 2: 1.0, 3: 1.0})
-assert c.main(S["matrix_init"], limit_us=2_000_000), "matrix_init never came back"
-c.main(S["matrix_scan"])
-
-
-def key(k, off, fmt):
-    return struct.unpack_from(fmt, bytes(c.uc.mem_read(S["key_matrix"] + 10 * k, 10)), off)[0]
-
-
-rests = [key(k, 2, "<H") - c.level[k] for k in range(N_KEYS)]
-check(all(-8 <= r <= 2 for r in rests), f"5 rest values off {min(rests)} .. {max(rests)}")
-t0, rest17 = c.t, c.level[17]
-worked = c.loop(12_000)
-n_work = sum(worked.values())
-us = (c.t - t0) / MHZ
-check(not any(key(k, 6, "<B") for k in range(N_KEYS)), "5 a key moved at rest")
-c.level[17] = rest17 + 790                         # W to the bottom at once
-c.loop(3_000)
-deep = [k for k in range(N_KEYS) if key(k, 6, "<B") > 40]
-check(deep == [17], f"5 W down: keys {deep} read deep")
-check(c.par() and not c.problems, f"5 {c.problems[:3]}")
-print(f"5 with the real matrix_scan: rest right on every key, W down reads W alone ({key(17, 6, '<B')} of 255); "
-      f"{n_work} frames worked in {us / 1000:.1f} ms = one every {us / max(1, n_work):.0f} us (keys read every "
-      f"{good_frame:.0f} us)")
 if FAILS:
     print(f"FAILED: {len(FAILS)}")
     raise SystemExit(1)
-print(f"all ok: {old_frame:.0f} -> {good_frame:.0f} us a scan")
+print(f"all ok: {old_frame or 0:.0f} -> {good_frame:.0f} us a scan")

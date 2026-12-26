@@ -31,6 +31,9 @@
 // Words at the top of RAM that survive a reset, see `linker/stm32f405xg.ld`
 extern uint32_t _board_rescue[];
 extern uint32_t _board_bootloader_flag[];
+#if ADC_PARALLEL
+extern uint32_t _board_usb[];
+#endif
 #define BOARD_RESCUE_MAGIC_WORD _board_rescue[0]
 #define BOARD_FAILED_BOOTS _board_rescue[1]
 #define BOARD_BOOT_COUNT _board_rescue[2]
@@ -134,6 +137,10 @@ static void board_rescue_init(void) {
   const bool counters_valid =
       !power_on && BOARD_RESCUE_MAGIC_WORD == BOARD_RESCUE_MAGIC;
   if (!counters_valid) {
+#if ADC_PARALLEL
+    // (A new power-up: the three ADCs may be tried again, analog.c)
+    _board_usb[2] = 0;
+#endif
     BOARD_RESCUE_MAGIC_WORD = BOARD_RESCUE_MAGIC;
     BOARD_FAILED_BOOTS = 0;
     BOARD_BOOT_COUNT = 0;
@@ -147,16 +154,23 @@ static void board_rescue_init(void) {
 #else
   const bool usb_hs_cut = false;
 #endif
+#if ADC_PARALLEL
+  // The same for the first try of the three ADCs (analog.c)
+  const bool scan_cut = analog_par_fault();
+#else
+  const bool scan_cut = false;
+#endif
 #if BOARD_RESCUE_ON_WATCHDOG
   // RCC_CSR flags are sticky until cleared, and the stock firmware never clears
   // them, so only trust IWDGRSTF when our own previous boot armed the watchdog.
   // Without that check the first boot after flashing went to the bootloader
   // because of a watchdog reset from earlier stock testing.
-  if (counters_valid && !usb_hs_cut &&
+  if (counters_valid && !usb_hs_cut && !scan_cut &&
       (board_reset_flags & (RCC_CSR_IWDGRSTF >> 24)))
     board_rescue();
 #else
   (void)usb_hs_cut;
+  (void)scan_cut;
 #endif
   if (BOARD_FAILED_BOOTS >= BOARD_RESCUE_MAX_FAILED_BOOTS)
     board_rescue();
@@ -459,6 +473,11 @@ void HardFault_Handler(void) {
 #if defined(BOARD_USB_HS_OPT)
   // During a high-speed USB try: start again at full speed, not the updater
   if (board_usb_hs_fault())
+    NVIC_SystemReset();
+#endif
+#if ADC_PARALLEL
+  // During the first try of the three ADCs: start again without them
+  if (analog_par_fault())
     NVIC_SystemReset();
 #endif
   board_rescue();

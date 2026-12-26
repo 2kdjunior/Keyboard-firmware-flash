@@ -35,6 +35,10 @@
 // again, and while it stays stopped the matrix lets go of every key
 // (`analog_stalled`, `analog_fault_count`)
 #define ANALOG_HAS_HEALTH 1
+// How the keys are read, for the program (`analog_scan_state`, STATS 0xB3)
+#define ANALOG_HAS_SCAN_STATE 1
+// As many keys as the build has slots (`analog_num_keys`; quiet keys)
+#define ANALOG_HAS_KEY_COUNT 1
 #endif
 
 #if !defined(ADC_OVERSAMPLE)
@@ -46,8 +50,14 @@
 #if !defined(ADC_PARALLEL)
 // 1: ADC1, ADC2 and ADC3 convert a column together (analog.c, r7 W6): the same
 // conversions with the same sample time and settle time in a third of the
-// time. Off until it has run on a real keyboard.
+// time. The keyboard proves it at every start and goes on checking it while
+// it plays; what differs goes back to ADC1 alone.
 #define ADC_PARALLEL 0
+#endif
+#if ADC_PARALLEL
+// The fault handler: true if the crash came during the first try of the
+// three ADCs since the power came on (the next start leaves them alone)
+bool analog_par_fault(void);
 #endif
 
 // ADC resolution in bits, set by `scripts/make.py`
