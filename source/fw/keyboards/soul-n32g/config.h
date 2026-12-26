@@ -48,3 +48,9 @@
 #define DEFAULT_RT_DOWN 11
 #define DEFAULT_RT_UP 11
 #define SOUL_DEFAULT_FLAGS (SOUL_KEY_INTENT)
+
+// 3.0: the Rapid Trigger guard, quiet keys and key filter 2 of the other
+// universal builds. (The scan itself still waits for each reading: this chip
+// has one ADC without a sequence of inputs, or no RAM left for more.)
+#define MATRIX_NO_QUIET_KEYS 1
+#include "soul_chain_config.h"

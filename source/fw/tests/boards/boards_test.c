@@ -139,6 +139,15 @@ uint32_t analog_column_seq(uint32_t c) { return seq[c]; }
 uint32_t analog_column_cycles(uint32_t c) { return board_cycle_count(); }
 uint16_t analog_rest_hint(uint8_t key) { return 0; }
 void analog_scan_state(uint8_t *out) { memset(out, 0, 8); }
+#if defined(SOUL_AT32_UNIVERSAL)
+// (The universal builds: no wiring block, the scan's own time is known)
+#include "soul_at32.h"
+uint32_t analog_scan_us(void) { return SCAN_US; }
+const sa_block_t *sa_block(void) { return NULL; }
+const sa_block_t *sa_block_written(void) { return NULL; }
+uint8_t sa_key(uint8_t which) { return which; }
+bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) { return *handled = false; }
+#endif
 
 //--------------------------------------------------------------------+
 // Fingers, and what the PC would see

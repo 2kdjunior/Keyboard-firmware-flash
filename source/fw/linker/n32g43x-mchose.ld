@@ -26,7 +26,7 @@ _board_bootloader_flag = _estack + 12;
 
 /* Generate a link error if heap and stack don't fit into RAM */
 _Min_Heap_Size = 0;      /* required amount of heap  */
-_Min_Stack_Size = 0x800; /* required amount of stack */
+_Min_Stack_Size = 0x740; /* required amount of stack */
 
 N32G_PAGE = 2048;
 APP_BASE = 0x08004000;

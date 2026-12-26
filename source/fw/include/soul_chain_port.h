@@ -64,6 +64,9 @@ static void sa_port_irq_go(void);
 // The same address once more (a live one next to its own turn): no wait, only
 // time for the registers
 #define SA_SAME_CYCLES (3u * SA_HW_CYCLES_PER_US)
+// A board with every sensor on its own pin has one address only: 10,000 scans
+// a second are enough, more would leave the CPU nothing but interrupts
+#define SA_ALONE_CYCLES (100u * SA_HW_CYCLES_PER_US)
 
 static sa_chain_t *sa_ch;
 static volatile bool sa_ch_on;
@@ -132,6 +135,7 @@ static void sa_chain_kick(sa_chain_t *h, const sa_visit_t *v,
   // no column is ever half written, `cur` stays 0xFF)
   if (!settle)
     settle = v->bank != h->bank                             ? h->settle_bank
+             : h->visits == 1                               ? SA_ALONE_CYCLES
              : v->op == h->op_out && v->step == h->step_out ? SA_SAME_CYCLES
                                                             : h->settle;
   h->bank = v->bank;

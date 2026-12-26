@@ -26,3 +26,6 @@
 #define CH58X_RY_APP 0x5000u
 #define CH58X_RY_APP_END 0x60000u
 #define CH58X_RY_LABEL_AT 0x5300u
+
+// What the universal builds' scan gives the matrix
+#include "hardware/sa_chain_def.h"
