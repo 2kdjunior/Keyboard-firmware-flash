@@ -705,7 +705,11 @@ static void sa_wire_float(const sw_wiring_t *w) {
 static uint16_t sa_order_site[SA_MAX_KEYS]; // committed keys, sorted by site
 static uint8_t sa_order_key[SA_MAX_KEYS];
 static uint16_t sa_order_val[SA_MAX_KEYS];
+#if defined(SA_CHAIN)
+uint16_t sa_values[SA_MAX_KEYS]; // (src/matrix.c reads it directly)
+#else
 static uint16_t sa_values[SA_MAX_KEYS];
+#endif
 static uint8_t sa_order_n;
 
 #if defined(ANALOG_HAS_COLUMN_HOOK)

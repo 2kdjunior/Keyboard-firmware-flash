@@ -512,13 +512,19 @@ static uint32_t sa_page_sector(const uint8_t *page) {
 }
 
 static bool sa_write_page(const uint8_t *page, const void *data, uint32_t len) {
-  static uint32_t words[SA_PAGE_SIZE / 4];
-  if (len > SA_PAGE_SIZE)
+  if (len > SA_PAGE_SIZE || !flash_erase(sa_page_sector(page)))
     return false;
-  memset(words, 0xFF, sizeof(words));
-  memcpy(words, data, len);
-  return flash_erase(sa_page_sector(page)) &&
-         flash_write((uint32_t)page - FLASH_BASE, words, (len + 3) / 4);
+  // (In small pieces: a page of RAM for it would be 2 KB. What is not
+  // written stays 0xFF)
+  for (uint32_t at = 0; at < len; at += 64) {
+    uint32_t words[16];
+    const uint32_t n = len - at < sizeof(words) ? len - at : sizeof(words);
+    memset(words, 0xFF, sizeof(words));
+    memcpy(words, (const uint8_t *)data + at, n);
+    if (!flash_write((uint32_t)page - FLASH_BASE + at, words, (n + 3) / 4))
+      return false;
+  }
+  return true;
 }
 
 bool sa_hw_page_erase(void) { return flash_erase(sa_page_sector(_sa_page)); }

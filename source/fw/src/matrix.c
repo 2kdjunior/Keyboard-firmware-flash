@@ -33,7 +33,11 @@
 
 __attribute__((always_inline)) static inline uint16_t
 matrix_analog_read(uint8_t key) {
-#if defined(MATRIX_INVERT_ADC_VALUES)
+#if defined(SA_CHAIN)
+  // (analog_read without its call: it is in the loop over every key)
+  extern uint16_t sa_values[];
+  return sa_values[key];
+#elif defined(MATRIX_INVERT_ADC_VALUES)
   return ADC_MAX_VALUE - analog_read(key);
 #else
   return analog_read(key);
