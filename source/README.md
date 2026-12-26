@@ -13,6 +13,7 @@ updater 373B:2027). Never run on real hardware yet: read `docs/NOT-TESTED.md`.
 | `docs/CHANGES-2.15.md` | what Soul HE 2.15 added: get any keyboard's firmware file, Soul AT32 1.6-1.10.1, Wooting 80HE USB fixes |
 | `docs/CHANGES-2.16.md` | what Soul HE 2.16.0 added: Wooting 60HE+ and AULA MINI 60 HE PRO (beta), new research ports (WCH CH32V, HPMicro, Nuvoton), every brand's card brought up to date |
 | `docs/CHANGES-2.26.md` | what Soul HE 2.26.0 removed: Tournament mode (program and firmware source), and what happens to keyboards that had it on |
+| `docs/CHANGES-2.29.md` | what Soul HE 2.29.0 added: loading and updating the self-built Soul Instant 68 (four processors, one cable) |
 | `docs/CHANGES-2.07.md` | what firmware 2.07 fixed and added |
 | `app/` | the control app: double-click `run.bat`, use Chrome or Edge |
 | `docs/FLASHING.md` | how to put it on, and how to go back to stock |

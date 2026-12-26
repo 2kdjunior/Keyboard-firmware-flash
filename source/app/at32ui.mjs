@@ -151,7 +151,20 @@ export function createAt32UI(ctx) {
     // only that one while a load of it is not finished
     if (ctx.instant?.unfinished) { row.innerHTML = ""; div.querySelector("ol")?.remove(); $q(div, ".st").textContent = "The chip's own recovery mode is waiting."; }
     if (desktop?.installRecoveryDriver) add("Install the recovery driver", installDriver);
-    if (ctx.instant && !updating) div.appendChild(ctx.instant.section(dev));
+    if (ctx.instant && !updating) {
+      // Above the two steps, which are for keyboards somebody bought; below
+      // them once the chip was saved, as then it is one of those
+      const own = ctx.instant.section(dev), steps = div.querySelector("ol");
+      if (steps && !session) {
+        own.style.marginBottom = "16px";
+        own.querySelector("button").className = "primary";
+        steps.before(own);
+        const bought = document.createElement("div");
+        bought.className = "instantload";
+        bought.innerHTML = "<b>Did you buy this keyboard?</b><small>Then these two steps are for it. They are not for a Soul Instant 68.</small>";
+        steps.before(bought);
+      } else div.appendChild(own);
+    }
     return div;
   }
 

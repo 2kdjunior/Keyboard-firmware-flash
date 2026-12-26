@@ -148,6 +148,8 @@ const mock = (o) => {
     await p.waitForSelector(LOAD);
     const card = await p.txt(".dev.recovery");
     ok(/Did you build this keyboard yourself/.test(card) && /Never use it on a keyboard you bought/.test(card), "empty chip: one button, and who it is for");
+    ok(card.indexOf("Load Soul Instant 68") < card.indexOf("Did you buy this keyboard?") && card.indexOf("Did you buy this keyboard?") < card.indexOf("1. Save the whole chip"),
+      "it comes before the steps for keyboards that were bought, and those say so");
     await p.shot("a1-loader");
     await p.click(LOAD);
     await p.waitForSelector("#flashbox:not(.hidden)");
