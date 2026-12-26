@@ -193,6 +193,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await page.waitForFunction(() => /It is on Fn \+ Bksp/.test(document.querySelector("#mcwhere")?.innerText || ""));
   ok(!(await page.$("#mcput")), "misclick key on Fn + Backspace out of the box (2.10 Fn layer)");
   await tab(page, "keymap");
+  await page.click('#kcpaltabs button:text-is("Special")');
   ok(await page.$('[data-kcv="249"]') !== null && await page.$('[data-kcv="248"]') === null, "keymap picker offers MISCLICK, no Tournament key");
   await page.click("#guardbox #mckeymap").catch(() => {});
 

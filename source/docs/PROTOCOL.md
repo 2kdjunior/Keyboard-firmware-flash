@@ -555,3 +555,19 @@ Host regression from source/core, with no keyboard attached
 For 1,000 groups of A followed by four D taps, a7b5148 counted 4,000
 changes and 280,000 total gap ms. The corrected result is 1,000 and 10,000.
 This validates the counters, with no claim of reduced input latency.
+
+## Keys and Game keys (3.0, 0xBE)
+
+- 0xBE, no arguments. Reply [1] = 1. Older firmware refuses it (0xFF): the program then says a
+  macro key has to be held until the macro is done. What 1 means, no other command changes:
+  - A macro (advanced key type 5) plays to its end after a tap. What it still holds then goes up,
+    or, with the key still down, when the key is let go. Pressing the key again starts it over. A
+    profile change stops it. Before 3.0 letting go stopped it at once.
+  - A key that is transparent (keycode 1) on the layer in use has the advanced key of the layer
+    below, as it has its keycode: a SOCD pair on Main also works with Fn held.
+  - SOCD "deeper key wins": the last pressed key wins once it is as deep as the other, and keeps
+    winning until the other is more than 4 units (0.06 mm of 4 mm) deeper. Before, two keys held at
+    one depth swapped with the sensors' noise.
+- The program writes a double tap as a Tap Dance (type 6) with one press step per action, and a
+  recorded macro as press and release steps with the time to the next step in ms (13 bits). It uses
+  only the 128 steps of the profile that no other macro or Tap Dance reaches.

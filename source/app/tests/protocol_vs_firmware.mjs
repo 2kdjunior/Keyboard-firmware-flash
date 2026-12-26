@@ -244,6 +244,7 @@ else {
   ok((await kb.socdSet(2, 30, 32, SOCD.LAST)).result === 2, "SOCD on a tap-hold key: refused (another advanced key)");
   let badT = false; try { await kb.setAdvancedKey(2, 7, encodeToggle({ layer: 9, key: 1, keycode: 4 })); } catch { badT = true; }
   ok(badT, "a toggle on a layer that doesn't exist: refused");
+  ok((await kb.keysVersion()) === 1, "3.0: 0xBE says macros play to the end");
   const m = await kb.macros(2);
   ok(m.length === 512 && m[3] === 255 && m[0] === 0, "macros: 128 nodes, empty (next = none)");
   m.set([4, 2, 0, 1, 5, 2, 0, 255], 4 * 10);

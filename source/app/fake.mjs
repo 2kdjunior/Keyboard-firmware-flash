@@ -34,6 +34,7 @@ export function fakeKeyboard(opts = {}) {
   // 2.25: the actuation and Rapid Trigger keys (0xB5 byte 7 bit 0; opts.fw
   // "2.12" = a build from before them)
   const onboard = strafe && opts.fw !== "2.12";
+  const keys30 = onboard && opts.fw !== "2.28"; // 3.0: 0xBE
   const blk = opts.block ? parseBlock(opts.block) : null;
   const a32 = opts.at32 || null, keysOf = a32 || opts.board; // opts.board: { numKeys, keymap, pairs } of a Keychron or Wooting build
   const N = blk ? blk.numKeys : keysOf?.numKeys || BOARD.numKeys;
@@ -585,6 +586,7 @@ export function fakeKeyboard(opts = {}) {
         st.macros[p].set(out.slice(5, 5 + len), off);
         break;
       }
+      case CMD.KEYS: if (!keys30) return refuse(); r[1] = 1; break;
       case CMD.GET_TICK_RATE: if (out[1] >= P) return refuse(); r[1] = st.tick[out[1]]; break;
       case CMD.SET_TICK_RATE: if (out[1] >= P) return refuse(); st.tick[out[1]] = out[2]; break;
       case CMD.GET_GAMEPAD_BUTTONS: {

@@ -28,6 +28,8 @@ export const CMD = {
   // 2.11
   ECHO: 0xB8,
   PROOF: 0xB9,
+  // 3.0
+  KEYS: 0xBE,
 };
 // libhmk advanced keys (12 bytes each: layer, key, type, then the type's data)
 export const AK = { NONE: 0, NULL_BIND: 1, DKS: 2, TAP_HOLD: 3, TOGGLE: 4, MACRO: 5, TAP_DANCE: 6 };
@@ -49,12 +51,37 @@ export function encodeToggle({ layer = 0, key, keycode, termMs = 200 }) {
   b.set([layer, key, AK.TOGGLE, keycode, t & 255, t >> 8]);
   return b;
 }
+// A macro key starts at node `head`; a tap dance has a node per action (255 =
+// none): tap, hold, double tap, tap then hold (tap_dance_t)
+export const NO_NODE = 255;
+export function encodeMacro({ layer = 0, key, head }) {
+  const b = new Uint8Array(AK_SIZE);
+  b.set([layer, key, AK.MACRO, head]);
+  return b;
+}
+export function encodeTapDance({ layer = 0, key, tap = NO_NODE, hold = NO_NODE, double = NO_NODE, tapHold = NO_NODE, termMs = 200 }) {
+  const b = new Uint8Array(AK_SIZE), t = Math.max(0, Math.min(65535, Math.round(termMs)));
+  b.set([layer, key, AK.TAP_DANCE, tap, hold, double, tapHold, t & 255, t >> 8]);
+  return b;
+}
+export const MACRO = { NONE: 0, PRESS: 1, TAP: 2, RELEASE: 3 };
+export const MACRO_DELAY_MAX = 8191; // 13 bits, ms
+export function encodeNode({ keycode, action, delayMs = 0, next = NO_NODE }) {
+  const v = action | (Math.max(0, Math.min(MACRO_DELAY_MAX, Math.round(delayMs))) << 3);
+  return [keycode, v & 255, v >> 8, next];
+}
+export function decodeNode(b, i) {
+  const o = i * MACRO_NODE_SIZE, v = b[o + 1] | (b[o + 2] << 8);
+  return { keycode: b[o], action: v & 7, delayMs: v >> 3, next: b[o + 3] };
+}
 // One advanced key as words the app uses (type-specific fields)
 export function decodeAk(b) {
   const o = { layer: b[0], key: b[1], type: b[2] };
   if (b[2] === AK.TAP_HOLD) Object.assign(o, { tap: b[3], hold: b[4], termMs: b[5] | (b[6] << 8), holdOnOther: !!b[7] });
   else if (b[2] === AK.TOGGLE) Object.assign(o, { keycode: b[3], termMs: b[4] | (b[5] << 8) });
   else if (b[2] === AK.NULL_BIND) Object.assign(o, { other: b[3], behavior: b[4], bottom: b[5] });
+  else if (b[2] === AK.MACRO) o.head = b[3];
+  else if (b[2] === AK.TAP_DANCE) Object.assign(o, { tap: b[3], hold: b[4], double: b[5], tapHold: b[6], termMs: b[7] | (b[8] << 8) });
   else if (b[2] === AK.DKS) Object.assign(o, { keycodes: [...b.slice(3, 7)], bits: [...b.slice(7, 11)], bottom: b[11] });
   return o;
 }
@@ -345,6 +372,10 @@ export class Keyboard {
     }
     return out;
   }
+
+  // 3.0: what this build's keys can do. 0: an older one (it refuses): a macro
+  // stops when its key is let go
+  async keysVersion() { try { return (await this.cmd(CMD.KEYS))[1]; } catch { return 0; } }
 
   // libhmk advanced keys of a profile, raw (12 bytes each)
   async advancedKeys(profile, count = 32) {

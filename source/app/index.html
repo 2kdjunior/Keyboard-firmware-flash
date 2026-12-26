@@ -261,22 +261,25 @@
   <!-- SOCD -->
   <section data-panel="socd" class="hidden">
     <h3 class="sr">SOCD (two keys pressed at once)</h3>
-    <p class="note">When both keys of a pair are down, SOCD decides which one the game gets. <b>CS2 and FACEIT ban it;</b> Valorant allows it.</p>
+    <p class="note">When both keys of a pair are down, SOCD decides which one the game gets. <b>CS2 kicks you for it;</b> Valorant allows it.</p>
     <div class="pickhint" id="socdpick">Click two keys on the keyboard above (for example A and D).</div>
+    <div id="socdquick" class="hidden"></div>
     <div id="socdprio" class="hidden">
       <h2>Who wins when both are down?</h2>
       <div class="prio">
-        <label class="mode"><input type="radio" name="prio" value="1" checked><b>Last key pressed</b><small>The key you pressed most recently wins. The usual choice for A/D.</small></label>
-        <label class="mode"><input type="radio" name="prio" value="2"><b>Deeper key</b><small>Whichever key is pressed further down wins.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="1" checked><b>Last key pressed</b><small>The key you pressed most recently wins. The usual choice for A/D. Elsewhere called Snap Tap.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="2"><b>Deeper key</b><small>Whichever key is pressed further down wins. Elsewhere called Rappy Snappy.</small></label>
         <label class="mode"><input type="radio" name="prio" value="3"><b id="prioa">First key</b><small>This key always wins while it is down.</small></label>
         <label class="mode"><input type="radio" name="prio" value="4"><b id="priob">Second key</b><small>This key always wins while it is down.</small></label>
         <label class="mode"><input type="radio" name="prio" value="5"><b>Neither</b><small>Both pressed = neither counts (you stop).</small></label>
       </div>
+      <div id="socdtry" class="hidden"></div>
       <div class="row"><button id="socdsave" class="primary" disabled>Save this pair</button><button id="socdoff" class="ghost" disabled>Remove SOCD from this pair</button></div>
     </div>
     <h2 style="margin-top:24px;margin-bottom:12px">Your SOCD pairs (profile <span id="socdprof">1</span>)</h2>
     <div class="socdlist" id="socdlist"><p class="note">None yet.</p></div>
-    <details class="tuck" style="margin-top:16px"><summary>Key Print's advice for A/D, W/S and two pairs you choose</summary>
+    <details class="tuck" id="socdgames" style="margin-top:16px"></details>
+    <details class="tuck"><summary>Key Print's advice for A/D, W/S and two pairs you choose</summary>
       <div id="pairs" style="margin-top:12px"></div>
       <div class="row"><button id="pairsread" disabled>Read Key Print's advice</button><button id="pairssave" disabled>Save the pairs</button></div>
     </details>
@@ -296,7 +299,7 @@
         <div class="row"><label for="mtgap">Time between</label><input type="range" id="mtgap" min="5" max="50" value="15"><span class="val" id="mtgapv">15 ms</span></div>
         <div class="row cardfoot"><button class="small primary" id="mtadd" disabled>Add for the picked key</button></div><div id="mtlist"></div></div>
       <div class="card" id="cardfp"><h4>Full press adds a key</h4><p>Push a key all the way down and a second key joins in, for example Shift on W to sprint.</p>
-        <div class="row"><label for="fpkc">Adds</label><select id="fpkc"><option value="124">Shift (sprint)</option><option value="123">Ctrl (crouch)</option><option value="126">Alt</option><option value="44">Space (jump)</option></select></div>
+        <div class="row"><label for="fpkc">Adds</label><select id="fpkc"><option value="124">Shift (sprint)</option><option value="123">Ctrl (crouch)</option><option value="125">Alt</option><option value="42">Space (jump)</option></select></div>
         <div class="row"><label for="fpdepth">From</label><input type="range" id="fpdepth" min="64" max="250" value="191"><span class="val" id="fpdepthv"></span></div>
         <div class="row cardfoot"><button class="small primary" id="fpadd" disabled>Add for the picked key</button></div><div id="fplist"></div>
         <details class="tuck"><summary>How it works</summary><p class="note">This uses the keyboard's own Dynamic Keystroke. While a key has it, that key's Rapid Trigger rests (Intent Trigger and Lowest point mode still decide when it fires), and it can't be in a SOCD pair.</p></details></div>
@@ -420,7 +423,9 @@
     <h2 class="sr">Keys</h2>
     <div class="kmbar"><span class="note" id="layerlabel">Layer</span><span class="seg" id="layerseg" role="group" aria-labelledby="layerlabel"></span><select id="layer" class="hidden"></select><button class="q" type="button" popovertarget="h-layer" aria-label="What layers are">?</button>
       <div class="pop" id="h-layer" popover><p>Hold Fn and every key does what the Fn layer says. Pick a layer, click a key on the picture, then click what it should do.</p></div>
-      <span class="spacer"></span><input id="kcsearch" type="search" aria-label="Find a key" placeholder="Find a key, like f5 or volume"><button class="small" id="kcclear" disabled>Clear key</button><button class="small danger" id="kcreset" disabled>Reset layer</button></div>
+      <button class="small" id="kmpress" aria-pressed="false" disabled>Change by pressing</button><span class="spacer"></span><input id="kcsearch" type="search" aria-label="Find a key" placeholder="Find a key, like f5 or volume"><button class="small" id="kcclear" disabled>Clear key</button><button class="small danger" id="kcreset" disabled>Reset layer</button></div>
+    <div id="remapbar" aria-live="polite"></div>
+    <div class="seg" id="kcpaltabs" role="group" aria-label="Kinds of keys"></div>
     <div class="palette" id="kcpal"></div>
     <details class="tuck"><summary>Every key in one list</summary><div class="row"><select id="kc" class="wide" aria-label="Every key"></select><button id="kcset" disabled>Set for the picked key</button></div></details>
     <div class="auto f8-box" id="jobbox"></div><!-- two jobs on one key: tap-hold and toggle (keyjobs.mjs) -->
@@ -707,6 +712,7 @@ function paintKeys() {
     if (m !== "normal") d.classList.add("m-" + m);
     if (rtOf(k)) d.classList.add("m-rt");
     d.classList.toggle("m-socd", socdAll.some((x) => x.a === k || x.b === k));
+    d.classList.toggle("chg", page === "keymap" && BOARD.defaultKeymap[L]?.[k] !== undefined && keymap[L] !== undefined && keymap[L][k] !== BOARD.defaultKeymap[L][k]);
     d.title = keyTitle(k);
     const lab = d.querySelector(".lab"); lab.textContent = label(km[k]) || (km[k] === 42 ? "Space" : ""); lab.classList.toggle("long", lab.textContent.length > 4 && parseFloat(d.style.width) < 60);
     let sub = "";
@@ -737,6 +743,7 @@ function paintKeys() {
 }
 
 function pick(k, range) {
+  if (remap.on) { sel.delete(k) || sel.clear(); range = false; }   // one key at a time
   if (range && lastClick !== null) {
     const [a, b] = [Math.min(lastClick, k), Math.max(lastClick, k)];
     for (let i = a; i <= b; i++) sel.add(i);
@@ -1033,13 +1040,14 @@ function socdPair() {
   // The two picked keys, in the order they were clicked
   return sel.size === 2 ? [...sel] : null;
 }
-let lastSocdPair = "", shownSocd = "";
+let lastSocdPair = "", shownSocd = "", socdUi = null;
 function drawSocd() {
+  socdUi?.draw();
   $("socdprof").textContent = profile + 1;
   const pr = socdPair();
   $("socdprio").classList.toggle("hidden", !pr);
   if (!pr) {
-    $("socdpick").textContent = sel.size > 2 ? `${sel.size} keys are picked. Press None, then click just two keys on the keyboard above.`
+    $("socdpick").textContent = sel.size > 2 ? `${sel.size} keys are picked. Press Clear, then click just two keys on the keyboard above.`
       : sel.size === 1 ? `${keyName([...sel][0])} picked. Click one more key on the keyboard above.`
       : "Click two keys on the keyboard above (for example A and D).";
   } else {
@@ -1309,10 +1317,7 @@ $("kc").innerHTML = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >
 $("layer").addEventListener("change", async () => { if (kb) { keymap[+$("layer").value] = await kb.keymap(profile, +$("layer").value); } paintKeys(); });
 $("kcset").addEventListener("click", async () => {
   if (sel.size !== 1) { status("Pick exactly one key for the keymap.", "bad"); return; }
-  const k = [...sel][0], l = +$("layer").value, v = +$("kc").value;
-  await kb.setKey(profile, l, k, v);
-  keymap[l] = await kb.keymap(profile, l);
-  paintKeys(); status(`${keyName(k)} on layer ${l} now does ${label(v) || kcName.get(v)}.`, "ok");
+  await setKeycode(+$("kc").value);
 });
 
 // Lighting
@@ -2211,7 +2216,7 @@ $("fpadd").addEventListener("click", async () => {
   if (socdAll.some((x) => x.a === k || x.b === k)) return status(`${keyName(k)} is in a SOCD pair. A key can't have both: remove the pair on Game keys, SOCD first.`, "bad");
   const own = (keymap[0] || BOARD.defaultKeymap[0])[k];
   let i = aks.findIndex((b) => b[0] === 0 && b[1] === k && b[2] !== AK.NONE);
-  if (i >= 0 && aks[i][2] !== AK.DKS) return status(`${keyName(k)} already has ${aks[i][2] === AK.TAP_HOLD || aks[i][2] === AK.TOGGLE ? "two jobs (Keys, Two jobs on one key)" : "a macro or another advanced key"}. A key can have one of them: remove it first.`, "bad");
+  if (i >= 0 && aks[i][2] !== AK.DKS) return status(`${keyName(k)} already has ${aks[i][2] === AK.TAP_HOLD || aks[i][2] === AK.TOGGLE ? "two jobs (Keys, Two jobs on one key)" : "a double tap or a macro (Keys, Two jobs on one key)"}. A key can have one of them: remove it first.`, "bad");
   if (i < 0) i = aks.findIndex((b) => b[2] === AK.NONE);
   if (i < 0) return status("Every advanced key slot is in use (32). Remove one first.", "bad");
   const b = new Uint8Array(12);
@@ -2308,26 +2313,25 @@ document.querySelectorAll("[data-layer]").forEach((b) => b.addEventListener("cli
   document.querySelectorAll("[data-layer]").forEach((x) => x.setAttribute("aria-pressed", x === b));
   $("layer").value = b.dataset.layer; $("layer").dispatchEvent(new Event("change"));
 }));
-const KC_COMMON = ["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J", "K", "L", "Z", "X", "C", "V", "B", "N", "M",
-  "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "ESCAPE", "TAB", "CAPS_LOCK", "LEFT_SHIFT", "LEFT_CTRL", "LEFT_ALT", "RIGHT_ALT", "LEFT_GUI", "SPACE", "ENTER", "BACKSPACE",
-  "UP", "LEFT", "DOWN", "RIGHT", "INSERT", "DELETE", "HOME", "END", "PAGE_UP", "PAGE_DOWN", "MISCLICK"];
+import { createRemap, paletteFor } from "./remap.mjs";
+let palTab = 0;
+const codeText = (v) => (v === 0 ? "nothing" : v === 1 ? "same as Main" : v === 42 ? "Space" : v >= BOARD.moMin && v < BOARD.moMin + 8 ? `hold for ${LAYER_NAMES[v - BOARD.moMin]}` : label(v) || kcName.get(v) || `code ${v}`);
 function drawPalette() {
   const q = $("kcsearch").value.trim().toLowerCase().replace(/\s+/g, "_");
   const all = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => [v, n.replace(/^KC_|^SP_/, "")]);
-  const list = q ? all.filter(([, n]) => n.toLowerCase().includes(q)).slice(0, 120) : KC_COMMON.map((n) => all.find(([, m]) => m === n)).filter(Boolean);
   const plain = (n) => { const t = n.replace(/_/g, " ").toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
-  const chip = ([v, n]) => `<button data-kcv="${v}" title="${n}">${label(v) || plain(n)}</button>`;
-  $("kcpal").classList.toggle("found", !!q);
-  if (q) { $("kcpal").innerHTML = list.map(chip).join("") || `<p class="note" style="margin:0">No key matches "${$("kcsearch").value.replace(/[<>&"]/g, "")}".</p>`; }
-  else {
-    // The common keys, grouped so they are quick to find
-    const groups = [["Letters", /^[A-Z]$/], ["Numbers", /^[0-9]$/], ["Modifiers", /^(ESCAPE|TAB|CAPS_LOCK|LEFT_SHIFT|LEFT_CTRL|LEFT_ALT|RIGHT_ALT|LEFT_GUI|SPACE|ENTER|BACKSPACE)$/], ["Navigation", /./]];
-    const used = new Set();
-    $("kcpal").innerHTML = groups.map(([t, re]) => {
-      const g = list.filter(([v, n]) => !used.has(v) && re.test(n));
-      g.forEach(([v]) => used.add(v));
-      return `<div class="palgrp"><span class="eyebrow">${t}</span><div class="palrow">${g.map(chip).join("")}</div></div>`;
-    }).join("") + `<div class="palgrp"><span class="eyebrow">Layers</span><div class="palrow">${[1, 2, 3].map((l) => `<button data-kcv="${BOARD.moMin + l}">Hold: ${LAYER_NAMES[l]}</button>`).join("")}</div></div>`;
+  const chip = ([v, n]) => `<button data-kcv="${v}" title="${KC_PLAIN[v] || plain(n)}">${label(v) || plain(n)}</button>`;
+  $("kcpal").classList.toggle("found", !!q); $("kcpaltabs").classList.toggle("hidden", !!q);
+  if (q) {
+    const list = all.filter(([v, n]) => n.toLowerCase().includes(q) || (KC_PLAIN[v] || "").toLowerCase().replace(/\s+/g, "_").includes(q) || label(v).toLowerCase() === q);
+    $("kcpal").innerHTML = list.map(chip).join("") || `<p class="note" style="margin:0">No key matches "${esc($("kcsearch").value)}".</p>`;
+  } else {
+    const tabs = paletteFor(all);
+    $("kcpaltabs").innerHTML = tabs.map((t, i) => `<button data-paltab="${i}" aria-pressed="${i === palTab}">${t.tab}</button>`).join("");
+    document.querySelectorAll("[data-paltab]").forEach((b) => b.addEventListener("click", () => { palTab = +b.dataset.paltab; drawPalette(); }));
+    const layers = [...Array(BOARD.numLayers).keys()].slice(1).map((l) => `<button data-kcv="${BOARD.moMin + l}">Hold: ${LAYER_NAMES[l]}</button>`).join("");
+    $("kcpal").innerHTML = tabs[palTab].groups.map(([t, g]) => `<div class="palgrp"><span class="eyebrow">${t}</span><div class="palrow">${g.map(chip).join("")}</div></div>`).join("")
+      + (palTab === 0 && layers ? `<div class="palgrp"><span class="eyebrow">Layers</span><div class="palrow">${layers}</div></div>` : "");
   }
   document.querySelectorAll("[data-kcv]").forEach((b) => b.addEventListener("click", () => setKeycode(+b.dataset.kcv)));
 }
@@ -2335,10 +2339,17 @@ $("kcsearch").addEventListener("input", drawPalette);
 async function setKeycode(v) {
   if (!kb) return;
   if (!sel.size) return status("Pick a key on the keyboard above first.", "bad");
+  const l = +$("layer").value, names = [...sel].map((k) => remap.plain(k)).join(", ");
+  await setKeys([...sel].map((k) => [k, v]), `${names} on ${LAYER_NAMES[l]} now ${v === 0 ? "does nothing" : "does " + (label(v) || kcName.get(v))}.`);
+}
+// Write [[key, code]] on the layer shown
+async function setKeys(list, done) {
   const l = +$("layer").value;
-  for (const k of sel) await kb.setKey(profile, l, k, v);
+  let bad = null;
+  try { for (const [k, v] of list) await kb.setKey(profile, l, k, v); } catch (e) { bad = e.message; }
   keymap[l] = await kb.keymap(profile, l);
-  paintKeys(); status(`${[...sel].map(keyName).join(", ")} on ${LAYER_NAMES[l]} now ${v === 0 ? "does nothing" : "does " + (label(v) || kcName.get(v))}.`, "ok");
+  if (remap.on) sel = new Set();   // "Change by pressing" goes on to the next key
+  paintKeys(); drawSocd(); drawGame(); status(bad || done, bad ? "bad" : "ok");
 }
 $("kcclear").addEventListener("click", () => setKeycode(0));
 $("kcreset").addEventListener("click", async () => {
@@ -2450,6 +2461,17 @@ const keyJobs = createKeyJobs(Object.create(ctx208, {
     .concat([1, 2, 3].map((l) => [BOARD.moMin + l, `Hold for layer ${l} (MO(${l}))`])) },
 }));
 f208.push(keyJobs); paintHooks.push(() => keyJobs.picked());
+// The Keys page: change by pressing, what differs, swap (remap.mjs)
+// SOCD: one-click pairs, the try-out, which games allow it (socdui.mjs)
+import { createSocdUi } from "./socdui.mjs";
+socdUi = createSocdUi(Object.create(ctx208, { page: { get: () => page },
+  pickPair: { value: (a, b) => { sel = new Set([a, b]); lastClick = b; paintKeys(); fillKeyPanel(); drawSocd(); } } }));
+pageWatchers.push((name) => { if (name === "socd") socdUi.draw(); if (name !== "keymap") keyJobs.left(); });
+const remap = createRemap(Object.create(ctx208, {
+  layer: { value: () => +$("layer").value || 0 }, codeText: { value: codeText }, setKeys: { value: setKeys },
+  pickOnly: { value: (k) => { sel = new Set(k === null ? [] : [k]); lastClick = k; paintKeys(); } },
+}));
+paintHooks.push(() => { if (page === "keymap") remap.render(); else remap.stop(); });
 // Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
 import { createStrafe } from "./strafe.mjs";
 f208.push(createStrafe(Object.assign(Object.create(ctx208), { kpInfo: () => kpInfo() })));
@@ -2652,7 +2674,8 @@ function otherSoul(k) {
 async function loadProfile() {
   act = await kb.actuations(profile);
   soul = await kb.soulKeys(profile);
-  keymap[0] = await kb.keymap(profile, 0);
+  // every layer: the one shown on Keys must not stay the last profile's
+  for (let l = 0; l < BOARD.numLayers; l++) keymap[l] = await kb.keymap(profile, l);
   socdNow = await kb.socdState(profile);
   socdAll = await kb.socdList(profile);
   if (gameKeys) {
