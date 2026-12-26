@@ -1344,8 +1344,9 @@ static struct {
 
 // The order everything is read in (under sa_hw_chain_hold). Every address
 // comes once a scan. With live addresses:
-// - selects on pins can jump anywhere: after every `every` addresses (up to
-//   16 on the board, else as many times more) one live address, in turn
+// - selects on pins can jump anywhere: after every `every` addresses (8 on
+//   the board, with more as many times more: the other keys must not wait
+//   longer than they did with the old walk) one live address, in turn
 // - a counter or shift register only goes forward: the scan is made in `k`
 //   sweeps over it, each with every k-th step, and each sweep reads all the
 //   live addresses on its way
@@ -1359,7 +1360,7 @@ SA_COLD static void sa_chain_order(uint32_t every) {
       at = at + 1u < h->sched_n ? at + 1u : 0;
     due = h->sched[at];
   }
-  const uint32_t gap = every * ((h->visits + 15u) / 16u);
+  const uint32_t gap = every * ((h->visits + 7u) / 8u);
   if (h->step.clock == SA_NONE || !live) {
     for (uint32_t i = 0, g = 0; i < h->visits; i++) {
       h->sched[n++] = (uint8_t)i;
