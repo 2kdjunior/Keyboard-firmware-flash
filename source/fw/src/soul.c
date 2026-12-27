@@ -22,6 +22,7 @@
 #include "soul_lanes.h"
 #include "soul_usb.h"
 #include "usb_poll.h"
+#include "soul_small.h"
 
 #include <string.h>
 
@@ -376,7 +377,8 @@ static void soul_load_neighbours(void) {
 #else
 static void soul_load_neighbours(void) {}
 #endif
-#elif defined(SOUL_BOARD_BLOCK) || defined(SOUL_AT32_UNIVERSAL)
+#elif (defined(SOUL_BOARD_BLOCK) || defined(SOUL_AT32_UNIVERSAL)) &&            \
+    !defined(SOUL_NO_NEIGHBOURS)
 static soul_nb_t soul_nb_table[NUM_KEYS];
 static const soul_nb_t *soul_nb;
 #if SOUL_ECHO_ON
@@ -627,6 +629,9 @@ SOUL_COLD uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
                       uint8_t *value) {
   *kind = 0;
   *value = 0;
+#if defined(SOUL_NO_EXTRAS)
+  return 255;
+#endif
   bool lowest = soul_lowest_on();
 #if SOUL_ECHO_ON
   if (key == 255) {
@@ -706,6 +711,11 @@ SOUL_COLD uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
   if (soul_lp_frozen())
     return 255;
   const soul_key_t *k = SOUL_KEY(key);
+#if defined(SOUL_NO_LOWEST)
+  // (nothing to teach a key without Intent Trigger)
+  if (!soul_intent_on(k))
+    return 255;
+#endif
   if (lowest || !soul_intent_on(k)) {
     // Lowest point mode: one step up the speed ladder (saved with what it
     // learns)
@@ -1073,6 +1083,10 @@ SOUL_COLD static void soul_repair(void) {
  * @return true when the settings were updated
  */
 static bool soul_migrate(void) {
+#if defined(EECONFIG_NO_MIGRATION) && defined(SOUL_ANY)
+  // (there is no older version of these builds)
+  return false;
+#endif
   if (soul_settings->magic != SOUL_MAGIC)
     return false;
   const uint16_t version = soul_settings->version, size = soul_settings->size;
@@ -1142,6 +1156,9 @@ SOUL_COLD void soul_init(void) {
 //--------------------------------------------------------------------+
 
 bool soul_lowest_on(void) {
+#if defined(SOUL_NO_LOWEST)
+  return false;
+#endif
   return soul_settings->lowest[eeconfig->current_profile] == 1;
 }
 
@@ -1180,6 +1197,9 @@ static bool soul_lp_save_from(uint8_t *next, uint32_t most) {
 #endif
 
 bool soul_lp_save(void) {
+#if defined(SOUL_NO_LOWEST)
+  return true;
+#endif
 #if defined(SOUL_LEAN)
   bool ok = true;
   for (uint32_t i = 0; i < NUM_KEYS; i++)
@@ -1241,6 +1261,7 @@ void soul_lp_task(uint32_t now_us, bool active) {
   soul_lp_save_from(&save_next, LP_SAVE_KEYS_PER_FRAME);
 #endif
 }
+#if !defined(SOUL_NO_EXTRAS)
 //--------------------------------------------------------------------+
 // Quick Stop: let go of one key of a pair (A of A/D) after holding it, with
 // the other one up, and the keyboard taps the other key for a moment, which
@@ -1437,6 +1458,12 @@ bool soul_layout_reset(void) {
   changed |= soul_multi_reset();
   return changed;
 }
+#else
+bool soul_layout_reset(void) { return false; }
+#define soul_qstop_reset() false
+#define soul_qstop_task() false
+#define soul_multi_task() false
+#endif
 
 // A profile switch from the program (0xB0) that came while a key was down:
 // done once every key is up, or after SOUL_PENDING_MS (255 = none). A game
@@ -1740,7 +1767,11 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[20] = 0;
 #endif
     // [21] 1 = Lowest point mode (0xCF..0xD1)
+#if defined(SOUL_NO_LOWEST)
+    out[21] = 0;
+#else
     out[21] = 1;
+#endif
     // [22] 1 = firmware 2.07 or newer [23] 0 (was the Tournament mode
     // flags, removed)
     out[22] = 1;
@@ -1774,6 +1805,7 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[28] = SOUL_EVENTS ? 1 : 0;
     // [29] 1 = the switches can be picked (0xBD)
     out[29] = 1;
+    soul_left_out(out);
     return true;
   }
   case SOUL_CMD_TRAVEL:
@@ -1863,6 +1895,7 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     return true;
   }
 #endif
+#if !defined(SOUL_NO_EXTRAS)
   case SOUL_CMD_MISCLICK: {
     // in [1] key, or 255 = the last key that fired early in the last 2 s;
     // out [1] key changed (255 = none) [2] what: 0 nothing, 1 Lowest point
@@ -1874,6 +1907,7 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[1] = soul_misclick(in[1], 255, &out[2], &out[3]);
     return true;
   }
+#endif
   case SOUL_CMD_LEARN:
     return soul_live_command(in, out);
 #if SOUL_EVENTS
@@ -1901,6 +1935,7 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     return soul_proof_command(get, out);
   }
 #endif
+#if !defined(SOUL_NO_NEIGHBOURS)
   case SOUL_CMD_SHADOW: {
     // in [1] profile [2] 0 get / 1 set [3] 0 off / 1 on; out [1] bit per
     // profile where it is on [2..3] early fires held back since power-up
@@ -1919,6 +1954,7 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[4] = soul_nb != NULL;
     return true;
   }
+#endif
   case SOUL_CMD_NOISE: {
     // in [1] 0 = read from key [2], 1 = start a new idle measurement;
     // out [1] keys in packet (up to 7), then per key: rest (u16), bottom-out
@@ -2215,6 +2251,7 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     }
     return true;
   }
+#if !defined(SOUL_NO_LOWEST)
   case SOUL_CMD_LP_GET: {
     // in: [1] offset; out: [1] Lowest point mode on, bit per profile
     // [2] current profile [3] keys in this packet, then up to 8 x 7 bytes:
@@ -2277,6 +2314,8 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     soul_lp_dirty = false;
     return soul_lp_save();
   }
+#endif
+#if !defined(SOUL_NO_EXTRAS)
   case SOUL_CMD_QSTOP: {
     // in: [1] profile [2] 0 get, 1 set [3] bit per Key Print pair slot
     // [4] tap length ms (1-150); out: [1] bits [2] ms [3..4] stops done
@@ -2335,6 +2374,7 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
                  (kp_unfired_t *)&out[1 + i * sizeof(kp_unfired_t)]);
     return true;
   }
+#endif
   case SOUL_CMD_BOARD: {
     // in[1..2] offset -> [1..2] block size, [3] bytes sent, [4..] the bytes
     // of the board block (include/soul_board.h). Size 0 = no block.

@@ -389,7 +389,8 @@ class Chain(Prof):
         self._ms()
         for name in ("board_task", "hid_task", "command_task", "analog_task", "matrix_scan",
                      "layout_task", "xinput_task", "main_settings_task"):
-            self.call(name)
+            if name in S or name != "xinput_task":   # (a small image has no gamepad)
+                self.call(name)
 
     def run_us(self, us):
         end = self.cyc + us * US

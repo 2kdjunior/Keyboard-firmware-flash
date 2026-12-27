@@ -20,10 +20,10 @@ sys.path.insert(0, str(HERE.parents[3] / "scripts"))
 import any_emu as E  # noqa: E402
 from any_emu import RESCUE_MAGIC, REQ_ROM, VTOR, ok  # noqa: E402
 
-ELF = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parents[3] / "build/soul-any-at32f405/firmware.elf"
+ELF = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parents[3] / "build" / E.names("at32f405")[0] / "firmware.elf"
 if not ELF.exists():
-    ELF = E.ROOT / "build/soul-any-at32f405/firmware.elf"
-INFO = json.loads((E.ROOT / "app/firmware/any/at32f405.json").read_text())
+    ELF = E.ROOT / "build" / E.names("at32f405")[0] / "firmware.elf"
+INFO = json.loads((E.ROOT / "app/firmware/any" / E.names("at32f405")[1]).read_text())
 LINK = int(INFO["app"], 16)
 SYMS = E.symbols(ELF)
 TMP = Path(tempfile.mkdtemp())
@@ -151,11 +151,12 @@ for app in (0x08005200, 0x08010000):
     usable = int.from_bytes(out[9:19], "little")
     ok(usable and not usable >> 13 & 1 and not usable >> 30 & 3, "finder: SWD and the USB pair are off limits")
     r, out, handled = f.ask(0xD9, 3, 0, 1, 13)
-    ok(handled and r and out[1] == 3 and out[4] == 0x80, "finder: looks at pins, leaves SWD alone")
+    ok(E.SMALL and not r or handled and r and out[1] == 3 and out[4] == 0x80, "finder: looks at pins, leaves SWD alone")
     r, out, handled = f.ask(0xDB, 2, 4, 0, 1)
-    ok(handled and r and struct.unpack_from("<H", out, 1)[0] == 2048, "finder: reads the ADC")
+    ok(E.SMALL and not r or handled and r and struct.unpack_from("<H", out, 1)[0] == 2048, "finder: reads the ADC")
     r, out, handled = f.ask(0xDE, 6)
     ok(handled, "finder: tells how far it is")
+    ok(f.left() == (0x3F if E.SMALL else 0), "INFO: what this image leaves out")
 
     # Silent port: the other one after 2 s, kept over the reset
     e.uc.mem_write(e.syms["_usbd_dev"], b"\0\0")
@@ -170,13 +171,13 @@ for app in (0x08005200, 0x08010000):
     n.low = {}                                          # nobody pulls: the try decides
     n.stop_at("soul_leave_now", "board_task")
     n.boot()
-    ok(n.stopped_at == "board_task" and n.call("sa_hw_usb_port") & 0xFF == 1, "next start: the full-speed port")
+    ok(n.stopped_at == "board_task" and E.port(n) == 1, "next start: the full-speed port")
 
     # Back to the updater: the way that was put in
     e = chip(app, img); e.stop_at("board_task"); e.boot()
     e.uc.reg_write(E.UC_ARM_REG_SP, 0x20017000)
     e.log.clear()
-    e.call("sa_hw_leave", 0)
+    E.leave(e, 0)
     ok(e.reset and e.r32(0x20017FFC) == 0x96969696, "asked for the updater: magic word in RAM, restart")
     ok(e.boot_kept() and not any(x[0] in ("erase", "program") and x[1] < pages for x in e.log), "and nothing else touched")
 

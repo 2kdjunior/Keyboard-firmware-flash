@@ -257,6 +257,7 @@ export function fakeKeyboard(opts = {}) {
     const id = out[0];
     r[0] = id;
     const refuse = () => { r[0] = 0xff; return r; };
+    if (opts.fw === "small" && ([0xcf, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xb1, 0xb9].includes(id) || (id >= 136 && id <= 141))) return refuse();
     switch (id) {
       case CMD.FIRMWARE_VERSION: r[1] = 0x01; r[2] = 0x02; break;
       case CMD.GET_PROFILE: r[1] = st.profile; break;
@@ -309,6 +310,8 @@ export function fakeKeyboard(opts = {}) {
         if (v211) { r[27] = 1; r[28] = 1; }
         // 3.0: the switches can be picked (0xBD, fake210.mjs)
         if (onboard && fx) { r[29] = 1; const um = (st.sw.t20 || 200) * 20; r[18] = um & 255; r[19] = um >> 8; }
+        // ?pretend=small: a small Soul image (small.mjs), which refuses what it leaves out
+        if (opts.fw === "small") { r[21] = 0; r[28] = 0; r[58] = 0x53; r[59] = 0x4c; r[60] = 63; }
         break;
       }
       case 0xce: { // board block

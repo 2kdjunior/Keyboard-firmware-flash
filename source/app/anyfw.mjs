@@ -9,7 +9,7 @@
 //
 //   listChips()                         what there is
 //   await soulFor({chip, appOrigin, flashKB, ramKB, stock, ...})
-//     -> {ok, why, bytes, base, app, entry, back, pages, notes}
+//     -> {ok, why, bytes, base, app, entry, back, pages, small, notes}
 //   findBootEntry(stock, base, chip)    from bootentry.mjs
 //
 // Nothing here writes to a keyboard.
@@ -24,11 +24,11 @@ const DIR = "firmware/any/";
 // or the addresses there is a file for (RISC-V: addresses are built into the
 // instructions, so there is one file per start address).
 export const CHIPS = {
-  at32f405: { name: "Artery AT32F402 / AT32F405", file: "at32f405", starts: "any", rom: 0x1fffa400 },
-  stm32f405: { name: "STM32F405 / F407, Geehy APM32F405 / F407", file: "stm32f405", starts: "any", rom: 0x1fff0000 },
-  stm32f401: { name: "STM32F401 / F411", file: "stm32f401", starts: "any", rom: 0x1fff0000 },
-  gd32f303: { name: "GigaDevice GD32F303", file: "gd32f303", starts: "any", rom: 0 },
-  n32g43x: { name: "Nations N32G432 / N32G435", file: "n32g43x", starts: "any", rom: 0 },
+  at32f405: { name: "Artery AT32F402 / AT32F405", file: "at32f405", small: true, starts: "any", rom: 0x1fffa400 },
+  stm32f405: { name: "STM32F405 / F407, Geehy APM32F405 / F407", file: "stm32f405", small: true, starts: "any", rom: 0x1fff0000 },
+  stm32f401: { name: "STM32F401 / F411", file: "stm32f401", small: true, starts: "any", rom: 0x1fff0000 },
+  gd32f303: { name: "GigaDevice GD32F303", file: "gd32f303", small: true, starts: "any", rom: 0 },
+  n32g43x: { name: "Nations N32G432 / N32G435", file: "n32g43x", small: true, starts: "any", rom: 0 },
   // One file per start address (build.py ANY_FIXED -> firmware/any/fixed.json).
   // via: what installs it; the program's own box for that chip knows the rest
   n32h48x: { name: "Nations N32H487 / N32H488", starts: [0x08008000], via: "Nations box", note: "Tied to the bootloader of these boards: only at 0x08008000." },
@@ -76,18 +76,21 @@ async function read(path) {
   return new Uint8Array(await r.arrayBuffer());
 }
 
-export async function loadImage(id) {
-  if (!cache.has(id)) {
-    cache.set(id, (async () => {
-      const c = CHIPS[id];
-      const info = JSON.parse(new TextDecoder().decode(await read(`${DIR}${c.file}.json`)));
-      const bytes = await read(`${DIR}${c.file}.bin`);
-      if (bytes.length !== info.size) throw new Error(`${id}: the bundled image is damaged (size)`);
+// small: the short one (fw/include/soul_small.h says what it leaves out)
+export async function loadImage(id, { small = false } = {}) {
+  const key = small ? `${id}-small` : id;
+  if (!cache.has(key)) {
+    cache.set(key, (async () => {
+      const file = CHIPS[id].file + (small ? "-small" : "");
+      const info = JSON.parse(new TextDecoder().decode(await read(`${DIR}${file}.json`)));
+      const bytes = await read(`${DIR}${file}.bin`);
+      if (bytes.length !== info.size) throw new Error(`${key}: the bundled image is damaged (size)`);
       return { info, bytes };
-    })().catch((e) => { cache.delete(id); throw e; }));
+    })().catch((e) => { cache.delete(key); throw e; }));
   }
-  return cache.get(id);
+  return cache.get(key);
 }
+export const LEFT_OUT = "lights, the gamepad, macros, Dynamic Keystroke, Tap Dance, Quick Stop, Multi-tap and Lowest point mode";
 
 async function fixedList(id) {
   if (!cache.has("fixed")) cache.set("fixed", read(`${DIR}fixed.json`).then((b) => JSON.parse(new TextDecoder().decode(b))).catch((e) => { cache.delete("fixed"); throw e; }));
@@ -178,6 +181,29 @@ export function stockData(stock, base, flashEnd) {
   return [...out].sort((a, b) => a - b);
 }
 
+/** KB of flash to count on when nobody read the chip's own size. The AT32F402
+ * / F405 is sold with 128 or 256 KB: 256 only when the stock firmware proves
+ * it (it is that long, or its code uses pages up there). Too little only means
+ * the small Soul; too much would put Soul's settings where nothing is. */
+export function flashSize(id, info, stock, base) {
+  const flash = Number(info.flash_base);
+  if (id !== "at32f405") return info.min_flash_kb;
+  const half = flash + 0x20000, end = flash + 0x40000;
+  if (!stock) return 128;
+  if (base + stock.length > half) return 256;
+  // whole pages above 128 KB that an instruction loads: its settings, its calibration
+  const v = view(stock), pages = new Set();
+  for (let o = 0; o + 2 <= stock.length - (stock.length & 1); o += 2) {
+    const op = v.getUint16(o, true);
+    if (op >> 11 !== 9) continue;                                   // LDR Rt, [PC, #n]
+    const at = (((base + o + 4) & ~3) >>> 0) + (op & 255) * 4 - base;
+    if (at + 4 > stock.length) continue;
+    const w = v.getUint32(at, true);
+    if (w >= half && w < end && !(w & 1023)) pages.add(w);
+  }
+  return pages.size >= 1 ? 256 : 128;
+}
+
 // Start of the page or sector that holds `a`
 export function firstPage(info, a) {
   if (info.layout === "pages") return a - (a % info.page);
@@ -256,8 +282,9 @@ export function readWrapper(stock, head) {
   return found;
 }
 
-function wrap(stock, head, image, found) {
-  const tail = found.find((f) => f.tail), n = tail ? 4 : 0, out = new Uint8Array(head + image.length + n).fill(0xff);
+const wrapLen = (head, image, found) => head + image.length + (found.some((f) => f.tail) ? 4 : 0);
+function wrap(stock, head, image, found, size) {
+  const out = new Uint8Array(size).fill(0xff);
   out.set(stock.subarray(0, head));
   out.set(image, head);
   const v = view(out), L = out.length;
@@ -286,17 +313,35 @@ const no = (why, more = {}) => ({ ok: false, why, bytes: null, notes: [], ...mor
  * selfErase  the owner agreed to the one-way fallback (see notes)
  * keep       [[start, end]] flash nobody may write
  * hseHz, usbPort ("fs" | "hs")   when known
+ * room       {most, sizeFor} how long a file the maker's updater takes
+ *            (learn.mjs room()); most: bytes, sizeFor(n): the length to make it
+ *
+ * The biggest Soul that fits is taken: the full one, else the small one
+ * (small: true, and a note says what it leaves out). o.small true or false: only that one.
  */
 export async function soulFor(o) {
   const id = chipId(o.chip);
   if (!id) return no(`There is no Soul for this chip yet (${o.chip || "chip not known"}).`);
   const chip = CHIPS[id];
+  if (chip.starts !== "any") return fixedFor(id, o.appOrigin >>> 0, o);
+  if (o.small === true && chip.small) return soulOne(o, id, true);
+  const full = await soulOne(o, id, false);
+  if (!chip.small || o.small === false) return full;
+  // Not told how long a file may be: longer than the stock one only when the small one is, too
+  const same = !o.room && (o.route || "updater") === "updater" && full.ok && o.stock && full.bytes.length > (o.stock.bytes || o.stock).length;
+  if (full.ok ? !same : !full.fit) return full;
+  const small = await soulOne(o, id, true);
+  if (same) return small.ok && small.bytes.length <= (o.stock.bytes || o.stock).length ? small : full;
+  return small.ok || small.need || !small.fit ? small : { ...small, why: small.why.replace(/^Soul /, "Even the small Soul ") };
+}
+
+async function soulOne(o, id, small) {
+  const chip = CHIPS[id];
   const app = o.appOrigin >>> 0, route = o.route || "updater";
   const notes = [];
-  if (chip.starts !== "any") return fixedFor(id, app, o);
-  const { info, bytes } = await loadImage(id);
+  const { info, bytes } = await loadImage(id, { small });
   const flash = Number(info.flash_base);
-  const flashKB = o.flashKB || info.min_flash_kb, flashEnd = flash + flashKB * 1024;
+  const flashKB = o.flashKB || flashSize(id, info, o.stock ? o.stock.bytes || o.stock : null, o.stock?.bytes && o.stock.base !== undefined ? o.stock.base >>> 0 : app), flashEnd = flash + flashKB * 1024;
   if (o.ramKB && o.ramKB < info.ram_kb) return no(`This chip has ${o.ramKB} KB of memory; Soul for it needs ${info.ram_kb} KB.`);
   if (app < flash || app >= flashEnd) return no(`The start address ${hex(app)} is not in this chip's flash.`);
   if (app % info.vtor_align) return no(`The start address ${hex(app)} does not fit this chip (it must be a multiple of ${info.vtor_align}).`);
@@ -318,10 +363,21 @@ export async function soulFor(o) {
   }
   if (route === "updater" && !stock) return no("Soul HE needs the stock firmware first: it is the way back.");
 
-  const appEnd = app + bytes.length;
+  const tight = (why) => no(why, { fit: true });
+  // the file around it, as long as this keyboard's updater wants it
+  const fields = stock ? readWrapper(stock, head) : [];
+  let size = stock ? wrapLen(head, bytes, fields) : bytes.length;
+  if (o.room && size > stock?.length) {
+    // Past the end of the maker's firmware only when its bootloader is in front
+    // of the program: then nothing of the maker's but settings can be there
+    if (app === flash) return tight("Soul does not fit: it is longer than the maker's firmware, and Soul HE does not know what comes after that on this keyboard.");
+    size = o.room.sizeFor ? o.room.sizeFor(size) : size;
+  }
+  if (o.room && size > o.room.most) return tight(`Soul does not fit: it is ${Math.ceil(size / 1024)} KB, and this keyboard's updater takes at most ${Math.floor(o.room.most / 1024)} KB.`);
+  const appEnd = Math.max(app + bytes.length, size > stock?.length ? base + size : 0);
   const keep = (o.keep || []).map(([a, b]) => [a >>> 0, b >>> 0]);
   const place = placePages(info, appEnd, flashEnd, keep, stock ? stockData(stock, base, flashEnd) : []);
-  if (!place) return no(`Soul does not fit: it needs ${Math.ceil((bytes.length + info.pages_size) / 1024)} KB of flash after ${hex(app)}, and this chip has ${Math.max(0, Math.floor((flashEnd - app) / 1024))} KB there.`);
+  if (!place) return tight(`Soul does not fit: it needs ${Math.ceil((bytes.length + info.pages_size) / 1024)} KB of flash after ${hex(app)}, and this chip has ${Math.max(0, Math.floor((flashEnd - app) / 1024))} KB there.`);
   if (place.soft) notes.push("Soul's settings take the place of the stock firmware's settings. If you go back, set up and calibrate the stock firmware again.");
 
   // The way back
@@ -337,16 +393,17 @@ export async function soulFor(o) {
   for (const w of ways) {
     if (!KINDS[w.kind]) return no(`Unknown way back (${w.kind}).`);
     // (the firmware checks the same again)
-    if (w.kind === "erase" && w.addr >= base && w.addr < appEnd) return no("The way back would erase part of Soul.");
+    if (w.kind === "erase" && w.addr >= base && w.addr < appEnd) return tight("Soul does not fit: the way back would erase part of it.");
+    if (w.kind === "flash" && w.addr >= base && w.addr < appEnd) return tight("Soul does not fit: the maker's update flag would be in the middle of it.");
     if (w.kind === "erase" && w.addr < base) return no("The way back would erase the maker's bootloader. Soul HE does not do that.");
     if ((w.kind === "flash" || w.kind === "erase") && w.addr >= place.start && w.addr < place.end) {
       const again = placePages(info, appEnd, flashEnd, [...keep, [w.addr - (w.addr % (info.page || 0x20000)), w.addr + 4]], []);
-      if (!again) return no("The maker's update flag sits where Soul's settings must go.");
+      if (!again) return tight("Soul does not fit: the maker's update flag sits where Soul's settings must go.");
       Object.assign(place, again);
     }
   }
   if (!ways.length && route !== "updater" && chip.rom) { ways = [{ kind: "jump", addr: chip.rom, value: 0 }]; back = "rom"; }
-  if (!ways.length && route === "updater") {
+  if (!ways.length && (route === "updater" || o.selfErase)) {
     if (!o.selfErase) return no("Soul HE could not find how this keyboard goes back to its own updater.", { need: "selfErase",
       notes: ["Soul can still be put on, with a last resort for the way back: when you ask for the updater, Soul deletes its own first page, and the maker's bootloader finds no program and waits for one. Most bootloaders do that, but not all. If this one does not, the keyboard stays off until its case is opened."] });
     // What would go is the whole page: in front of Soul only stock's own header may be in it
@@ -360,18 +417,18 @@ export async function soulFor(o) {
     pages: place.start, pagesEnd: place.end, ways, hseHz: o.hseHz || 0, usbPort: { fs: 1, hs: 2 }[o.usbPort] || 0,
   });
 
-  let file = out, fields = [];
+  let file = out;
   if (stock) {
-    fields = readWrapper(stock, head);
     if (fields.some((f) => f.what === "length" && f.less === head + 4) && !fields.some((f) => f.tail))
       return no("The maker's firmware file ends with a check that Soul HE does not know, so its updater would refuse Soul.");
-    if (head || fields.length) file = wrap(stock, head, out, fields);
+    if (head || fields.length || size > out.length) file = wrap(stock, head, out, fields, size);
     if (head && stock.subarray(0, head).some((x) => x && x !== 0xff) && !fields.length)
       notes.push("The maker puts a header in front of its program. Soul keeps it as it was.");
     if (file.length > stock.length) notes.push(`Soul is ${Math.ceil((file.length - stock.length) / 1024)} KB longer than the stock firmware: the maker's updater has to accept that.`);
   }
+  if (small) notes.unshift(`This is the small Soul, because the full one does not fit. It leaves out ${LEFT_OUT}.`);
   notes.push("Not tried on a real keyboard with this chip and address yet.");
-  return { ok: true, why: "", chip: id, bytes: file, base, app, image: out, pages: { start: place.start, end: place.end }, ways, entry, back, fields, version: info.version, notes };
+  return { ok: true, why: "", chip: id, small, bytes: file, base, app, flashKB, image: out, pages: { start: place.start, end: place.end }, ways, entry, back, fields, version: info.version, notes };
 }
 
 // One file per start address (RISC-V, and builds tied to their bootloader)

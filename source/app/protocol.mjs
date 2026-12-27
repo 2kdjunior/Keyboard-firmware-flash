@@ -221,6 +221,9 @@ export class Keyboard {
       proof: r[24] >= 4 && r[28] === 1,
       // 3.0: the switch type can be picked (0xBD, switchpick.mjs)
       switches: r[29] === 1,
+      // 3.0: the small images say what they leave out (small.mjs LEFT), after
+      // the letters "SL" (older firmware leaves old bytes there)
+      leftOut: r[24] >= 7 && r[58] === 0x53 && r[59] === 0x4c ? r[60] : 0,
     };
   }
 

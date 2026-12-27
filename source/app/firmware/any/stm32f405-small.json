@@ -1,0 +1,73 @@
+{
+ "format": "soul-any",
+ "v": 1,
+ "chip": "stm32f405",
+ "name": "STM32F405 / F407, Geehy APM32F405 / F407",
+ "keyboard": "soul-any-stm32f405-small",
+ "version": "",
+ "size": 61084,
+ "sha256": "5a48be0287b3bc7498157acc19120e1a3d6f25244420c8a6ee03c4f1d827cd2d",
+ "app": "0x08008000",
+ "pages": "0x08040000",
+ "image_at": 408,
+ "cfg_at": 424,
+ "vtor_align": 512,
+ "flash_base": "0x08000000",
+ "ram_kb": 128,
+ "min_flash_kb": 512,
+ "layout": "sectors",
+ "pages_size": 81920,
+ "sectors": [
+  16,
+  16,
+  16,
+  16,
+  64,
+  128,
+  128,
+  128,
+  128,
+  128,
+  128,
+  128
+ ],
+ "store_kb": 80,
+ "needs_kb": [
+  64,
+  16
+ ],
+ "relocs": {
+  "app": "AQAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCoHEAAAAKIFrAGkBHH4AQAEYQEAAqkDBdkBDjUJEAmjAgDTAV6iAwABCh2mAoICM+ICxQF0W74BtwEd6AIxwAXfAj+EAgFBlwEeAAAAAAAAAACYBH4AAAAAAAAAAAA7AgDiAQsAAAAAAADUAQEDlAEDnwHEBQADAB6pAcACrwIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIgCugHAAcMCqQHCAQuVAQCjAgED/gLNBrsBAQABAnwAAAAAAJ4EAAAAAACiBAATBA==",
+  "pages": ""
+ },
+ "odd": {
+  "app": [],
+  "pages": []
+ },
+ "reloc_count": {
+  "app": 268,
+  "pages": 0
+ },
+ "proof": [
+  {
+   "app": "0x08004000",
+   "pages": "0x08040000",
+   "sha256": "563e82448d101a287d4fb68f26aee44b0b9c5f3c4c1e56aa243d1a2121c4a083"
+  },
+  {
+   "app": "0x08010000",
+   "pages": "0x08040000",
+   "sha256": "526a0fc2d530c8b6749fa35308c8437703813ff88e1a91d9e0d5bb6ab43efd19"
+  },
+  {
+   "app": "0x08020000",
+   "pages": "0x08040000",
+   "sha256": "58f2341404ae0c5eed6326d21420030d713e9e2b27dbf57d8bda9c332d778889"
+  },
+  {
+   "app": "0x08000000",
+   "pages": "0x08020000",
+   "sha256": "df0750e927f921322955b2bbd80fe4b1105b15b9ae186ca84cb89442b5312ca0"
+  }
+ ]
+}

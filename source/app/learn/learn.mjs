@@ -22,6 +22,7 @@ import { entropy } from "../chipid.mjs";
 import { covered, findSum, sayVar } from "./frames.mjs";
 import { findProgram, headOk, noisy, randomLooking, sha256, studyImage, wrapProgram } from "./image.mjs";
 import { blindCandidates, imageOf, locateFile, passes } from "./locate.mjs";
+import { eraseLoops, longerSize, followSizes, markSizes, whyNotLonger } from "./grow.mjs";
 import { PlayError, ProofError, expand, makePlan, play, ranges, recordingLink, wholePart } from "./play.mjs";
 import { lastAttempt, note, saidSum, shape, takeNotes, tidy } from "./shape.mjs";
 import { allSums, evalSum, fnOf, getN, mod, putN, sumName } from "./sums.mjs";
@@ -230,6 +231,22 @@ async function fromPlaces(T, main, enterStep, loc0, file, blind) {
   wholeNumbers(ctx);
   timing(ctx);
   template.sections = sh.sections.map((s) => (s.kind === "once" ? { kind: "once", s: s.s } : s));
+  // a longer file than this one: does the recording show how it would go?
+  template.sections = eraseLoops(template.sections, img.length, template.image.base, ctx.plainStep) || template.sections;
+  markSizes(template.sections, img.length, template.image.base, ctx.ownSum);
+  followSizes(template.sections, ctx.rawOf);
+  {
+    let no = whyNotLonger(template);
+    // really try it, longer and longer: a counter may run over at some length
+    let most = 0;
+    if (!no) {
+      const goes = (n) => { try { const big = new Uint8Array(longerSize(template, n)).fill(0xff); big.set(img); makePlan(template, big, { grow: true }); most = Math.max(most, big.length); return true; } catch (e) { if (!(e instanceof LearnError)) throw e; if (!most) no = e.message.replace(/\.$/, ""); return false; } };
+      let ok = 0, bad = 0;
+      for (const more of [1, 0x8000, 0x10000, 0x20000, 0x40000]) if (goes(img.length + more)) ok = more; else { bad = more; break; }
+      while (ok && bad - ok > 512) { const mid = (ok + bad) >> 1; if (goes(img.length + mid)) ok = mid; else bad = mid; }
+    }
+    template.image.longer = no ? { ok: false, why: no } : { ok: true, most };
+  }
 
   // the proof: the stock image through the same code gives the recording again
   const raw = X.flatMap((x) => x.seen);
@@ -308,6 +325,16 @@ function finishOnce(ctx) {
     }
     s.what = i < passAt ? "before the data" : i > lastPass ? "finishing" : "between";
   });
+  // a step told as one of those between the data, by itself again
+  ctx.plainStep = (s) => {
+    const x = secs.find((q) => q.s === s)?.x;
+    if (!x) return s;
+    const q = { k: x.k, ch: x.ch, what: s.what };
+    if (x.k === "o") { q.tp = plainTp(x.b); q.gap = s.gap; if (s.retry) q.retry = s.retry; }
+    else { q.wait = s.wait; if (x.k === "r") Object.assign(q, { req: plainTp(x.b), m: x.m || 1, busy: s.busy || [], gap: s.gap }); q.ans = { tp: plainTp(x.a || new Uint8Array(0)), echo: [], free: structuredClone(s.ans?.free || []) }; }
+    return q;
+  };
+  ctx.rawOf = (s) => secs.find((q) => q.s === s)?.x;
   // the keyboard may restart before it has answered the last message
   if (ctx.main.ended != null) for (let i = secs.length - 1; i > lastPass; i--) {
     const s = secs[i].s;
@@ -404,6 +431,7 @@ function wholeNumbers(ctx) {
 
   const ownSum0 = groupSums(ctx, outs, steps), own = new Map();
   const ownSum = (x) => { if (!own.has(x)) own.set(x, ownSum0(x)); return own.get(x); };
+  ctx.ownSum = (s) => { const q = outs.find((o) => o.s === s); return q ? ownSum(q.x) : null; };
   // a running number, the way the data messages have it
   const counts = (x, o, n) => steps.some((s) => s.tp && s.ch.k === x.ch.k && s.tp.fields.some((f) => f.at <= o && f.at + f.w >= o + n && f.at < s.tp.p && f.alts.some((a) => a.v === "g" && getN(x.b, f.at, f.w, f.be) === mod(a.a + a.m * x.g, f.w))));
 
@@ -710,35 +738,54 @@ export async function enter(template, link, { log = () => {} } = {}) {
 // Another image
 //--------------------------------------------------------------------+
 const kb = (n) => `${Math.floor(n / 1024)} KB`;
-// The bytes that would really go over: the image, filled up to the recorded size
-function fitted(t, bytes) {
+// The bytes that would really go over: the image, filled up to the recorded
+// size (or, for a longer one, to the next size that ends like the recorded one)
+function fitted(t, bytes, grow = false) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   if (b.length === t.image.size) return b;
   const U = t.image.used;
   if (U && b.length > U.size) throw new LearnError(`This file is ${kb(b.length)}, and the recording only shows how ${kb(U.size)} go over.`, "size");
-  if (b.length > t.image.size) throw new LearnError(`This file is ${kb(b.length)}, and the recording only shows how ${kb(t.image.size)} go over.`, "size");
+  if (b.length > t.image.size) {
+    const L = t.image.longer;
+    if (!grow || !L?.ok) throw new LearnError(`This file is ${kb(b.length)}, and the recording only shows how ${kb(t.image.size)} go over.${L?.why ? ` ${L.why}.` : ""}`, "size");
+    if (whyNotLonger(t)) throw new LearnError(`${whyNotLonger(t)}.`, "size");   // (whatever a shared file claims)
+    const n = longerSize(t, b.length);
+    if (n > L.most) throw new LearnError(`This file is ${kb(b.length)}, and the recording only shows how up to ${kb(L.most)} go over.`, "size");
+    if (n === b.length) return b;
+    const out = new Uint8Array(n).fill(0xff);
+    out.set(b);
+    return out;
+  }
   const out = new Uint8Array(t.image.size).fill(0xff);
   if (U) out.fill(U.fill, U.size);
   out.set(b);
   return out;
 }
-export function canCarry(template, bytes) {
+// grow: true = a file longer than the recorded one may go too, when the
+// recording shows how (template.image.longer, grow.mjs)
+export function canCarry(template, bytes, { grow = false } = {}) {
   try {
     checkTemplate(template);
     if (!bytes || !bytes.length) return { ok: false, why: "The file is empty.", code: "size" };
-    const img = fitted(template, bytes), I = template.image.info;
+    const img = fitted(template, bytes, grow), I = template.image.info;
     const prog = findProgram(img.subarray(I.at), { base: template.image.base != null && template.image.base >= 0x08000000 ? template.image.base + I.at : null, deep: false });
     if (I.arch === "arm") {
       if (!prog || prog.arch !== "arm" || prog.at !== 0) return { ok: false, why: "This file has no program where this keyboard looks for one.", code: "not-program" };
       if (I.base != null && prog.base != null && !(prog.reset >= I.base + I.at && prog.reset < I.base + img.length)) return { ok: false, why: "This program was made for another place in the chip's memory.", code: "not-program" };
     }
     if (!headOk(I, img)) return { ok: false, why: "The numbers in front of the program do not fit the program. Make the file with prepare().", code: "head" };
-    makePlan(template, img);
-    return { ok: true, why: "", code: "ok", padded: img.length - bytes.length };
+    makePlan(template, img, { grow: grow && img.length > template.image.size });
+    return { ok: true, why: "", code: "ok", padded: img.length - bytes.length, longer: Math.max(0, img.length - template.image.size) };
   } catch (e) {
     if (!(e instanceof LearnError)) throw e;
     return { ok: false, why: e.message, code: e.code };
   }
+}
+// How long a file can be: the recorded size (or its used part), and whether a
+// longer one may go. sizeFor(n): the length to make the file for n bytes.
+export function room(template) {
+  const t = checkTemplate(template), most = t.image.used?.size || t.image.size;
+  return { recorded: most, longer: !!t.image.longer?.ok, most: t.image.longer?.ok ? t.image.longer.most : most, why: t.image.longer?.why || "", sizeFor: (n) => longerSize(t, n) };
 }
 // A program (Soul) in the shape of this keyboard's own firmware file
 export function prepare(template, stock, program, opts = {}) {
@@ -746,10 +793,11 @@ export function prepare(template, stock, program, opts = {}) {
   return wrapProgram(template.image.info, stock, program, opts);
 }
 
-export async function replay(template, bytes, link, { onProgress, log, otherUnit = false } = {}) {
-  const c = canCarry(template, bytes);
+export async function replay(template, bytes, link, { onProgress, log, otherUnit = false, grow = false } = {}) {
+  const c = canCarry(template, bytes, { grow });
   if (!c.ok) throw new PlayError(c.why, { wrote: false, sent: 0 });
-  const ops = makePlan(template, fitted(template, bytes));
+  const img = fitted(template, bytes, grow);
+  const ops = makePlan(template, img, { grow: img.length > template.image.size });
   return play(ops, link, template, { onProgress, log, otherUnit });
 }
 

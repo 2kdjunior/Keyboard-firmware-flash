@@ -16,9 +16,9 @@ CSR = RCC + 0x74
 
 
 def main(chip: str, ram_kb: int, hs: bool):
-    kb = f"soul-any-{chip}"
+    kb, js = E.names(chip)
     elf = E.ROOT / "build" / kb / "firmware.elf"
-    info = json.loads((E.ROOT / "app/firmware/any" / f"{chip}.json").read_text())
+    info = json.loads((E.ROOT / "app/firmware/any" / js).read_text())
     link, syms = int(info["app"], 16), E.symbols(elf)
     tmp = Path(tempfile.mkdtemp())
 
@@ -70,22 +70,23 @@ def main(chip: str, ram_kb: int, hs: bool):
            f"finder: no wiring yet, port {out[3]}, finder v{out[22]}")
         ok(struct.unpack_from("<H", out, 7)[0] == 512, "finder: 512 KB of flash")
         r, out, h = f.ask(0xD9, 3, 0, 1, 13)
-        ok(h and r and out[1] == 3 and out[4] == 0x80, "finder: looks at pins, leaves the debug pads alone")
+        ok(E.SMALL and not r or h and r and out[1] == 3 and out[4] == 0x80, "finder: looks at pins, leaves the debug pads alone")
         e.adc = lambda ch, _: 1000 + ch * 10
         r, out, h = f.ask(0xDB, 2, 4, 0, 15)
-        ok(h and r and struct.unpack_from("<H", out, 1)[0] == 1000 and struct.unpack_from("<H", out, 5)[0] == 1150, "finder: reads the ADC")
+        ok(E.SMALL and not r or h and r and struct.unpack_from("<H", out, 1)[0] == 1000 and struct.unpack_from("<H", out, 5)[0] == 1150, "finder: reads the ADC")
         r, out, h = f.ask(0xDE, 6)
         ok(h, "finder: tells how far it is")
+        ok(f.left() == (0x3F if E.SMALL else 0), "INFO: what this image leaves out")
 
         # The wiring blocks: 20 saves, kept side by side with the other one
         good = True
-        for i in range(20):
+        for i in range(0 if E.SMALL else 20):
             a = 0x20000000 + ram_kb * 1024 - 0x1400
             e.uc.mem_write(a, bytes([i + 1]) * 880)
             good &= e.call("sa_hw_page_write" if i % 3 else "sa_hw_wire_write", a, 880) & 1 == 1
             p = e.call("sa_hw_page") if i % 3 else e.call("sa_hw_wire_page")
             good &= e.mem(p, 880) == bytes([i + 1]) * 880
-        good &= e.mem(e.call("sa_hw_wire_page"), 4) == bytes([19]) * 4
+        good &= E.SMALL or e.mem(e.call("sa_hw_wire_page"), 4) == bytes([19]) * 4
         wrote = [x[1] for x in e.log if x[0] in ("erase", "program", "over")]
         ok(good and all(pages <= x < end for x in wrote) and not any(x[0] == "over" for x in e.log), "20 saves of the wiring blocks read back")
 
@@ -118,7 +119,7 @@ def main(chip: str, ram_kb: int, hs: bool):
                     e.call("board_task", ms=3)
                     ok(e.reset == (ms > 2000), f"no PC for {ms - 10} ms: {'the other port' if e.reset else 'waits'}")
             x = start(app, img, {CSR: 0, **{BKP + 4 * i: v for i, v in enumerate(e.keep())}}, low=hs_pins)
-            ok(x.stopped_at == "board_task" and x.call("sa_hw_usb_port") & 0xFF == 1, "next start: the full-speed port")
+            ok(x.stopped_at == "board_task" and E.port(x) == 1, "next start: the full-speed port")
 
         # Ways back
         top = 0x20000000 + ram_kb * 1024 - 4
@@ -126,11 +127,11 @@ def main(chip: str, ram_kb: int, hs: bool):
         e = start(app, img)
         e.uc.reg_write(E.UC_ARM_REG_SP, top - 0x700)
         e.log.clear()
-        e.call("sa_hw_leave", 0)
+        E.leave(e, 0)
         ok(e.reset and e.r32(top) == 0x96969696 and not any(x[0] in ("erase",) for x in e.log), "asked for the updater: magic word in RAM, restart")
         e = start(app, img)
         e.uc.reg_write(E.UC_ARM_REG_SP, top - 0x700)
-        e.call("sa_hw_leave", 1)
+        E.leave(e, 1)
         ok(e.reset and e.mem(pages, 64) == b"\xff" * 64 and e.boot_kept() and e.mem(app, len(img)) == img, "back to stock: only Soul's settings are gone")
         bad = bytearray(img)
         bad[len(bad) // 2] ^= 4

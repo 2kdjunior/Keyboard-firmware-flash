@@ -18,12 +18,13 @@ const u32 = (b, o) => new DataView(b.buffer, b.byteOffset).getUint32(o, true);
 // 1. Moved by the program = linked by the compiler
 for (const { chip, starts } of listChips()) {
   if (starts !== "any") continue;
-  const { info, bytes } = await loadImage(chip);
+  for (const small of [false, true]) {
+  const { info, bytes } = await loadImage(chip, { small });
   assert(info.proof.length >= 3, chip + " has proof addresses");
-  ok(`${chip}: the bundled file is the one the .json is about`, sha(bytes) === info.sha256);
+  ok(`${chip}${small ? " small" : ""}: the bundled file is the one the .json is about`, sha(bytes) === info.sha256);
   for (const p of info.proof) {
     const pages = Number(p.pages), img = finishImage(moveImage(bytes, info, Number(p.app), pages), info, { pages });
-    ok(`${chip} at ${p.app}, settings at ${p.pages}: same file as a real link`, sha(img) === p.sha256);
+    ok(`${chip}${small ? " small" : ""} at ${p.app}, settings at ${p.pages}: same file as a real link`, sha(img) === p.sha256);
   }
   // One address left out of the table must show
   const less = { ...info, relocs: { ...info.relocs } };
@@ -31,6 +32,8 @@ for (const { chip, starts } of listChips()) {
   const bad = moveImage(bytes, info, Number(p.app), Number(p.pages));
   new DataView(bad.buffer).setUint32(list[40], u32(bytes, list[40]), true);
   ok(`${chip}: one word not moved is noticed`, sha(finishImage(bad, less, { pages: Number(p.pages) })) !== p.sha256);
+  if (small) ok(`${chip}: the small one is smaller`, bytes.length < (await loadImage(chip)).bytes.length && info.size <= 65536);
+  }
 }
 
 // 2. A made-up stock program: our own sample code, moved nowhere (0x08008000)
@@ -81,7 +84,7 @@ const at = { chip: "AT32F405RCT7", appOrigin: 0x08008000, flashKB: 256, ramKB: 9
 // Refusals
 for (const [what, o, re] of [
   ["a chip there is no Soul for", { ...at, chip: "BK3633" }, /no Soul for this chip/],
-  ["too little flash", { ...at, flashKB: 128, stock: sample(1, 0x4000) }, /does not fit/],
+  ["too little flash", { ...at, flashKB: 96, stock: sample(1, 0x4000) }, /does not fit/],
   ["too little memory", { ...at, ramKB: 64, stock: sample(1) }, /memory/],
   ["a start address the chip cannot use", { ...at, appOrigin: 0x08008100, stock: sample(1) }, /multiple/],
   ["outside the flash", { ...at, appOrigin: 0x08080000, stock: sample(1) }, /not in this chip/],
@@ -92,6 +95,29 @@ for (const [what, o, re] of [
 ]) {
   const r = await soulFor(o);
   ok("refused: " + what, !r.ok && r.bytes === null && re.test(r.why));
+}
+// The biggest Soul that fits, and what is said about the small one
+{
+  const kb = (n) => n * 1024, at0 = { ...at, flashKB: 256 }, longer = (most) => ({ most, sizeFor: (n) => Math.ceil(n / 1024) * 1024 });
+  const big = await soulFor({ ...at0, stock: sample(1, kb(140)), room: longer(kb(140)) });
+  ok("a long stock firmware: the full Soul", big.ok && !big.small && !big.notes.some((x) => /small Soul/.test(x)));
+  const mid = await soulFor({ ...at0, stock: sample(1, kb(66)), room: longer(kb(66)) });
+  ok("a short one: the small Soul, and what it leaves out in one line", mid.ok && mid.small && mid.notes.filter((x) => /small Soul/.test(x)).length === 1 && /gamepad/.test(mid.notes[0]) && mid.bytes.length <= kb(66));
+  const none = await soulFor({ ...at0, stock: sample(1, kb(48)), room: longer(kb(48)) });
+  ok("too short for both: refused, with the two numbers", !none.ok && !none.bytes && /^Even the small Soul .*64 KB.*48 KB/.test(none.why));
+  const up = await soulFor({ ...at0, stock: sample(1, kb(48)), room: longer(kb(200)) });
+  ok("its updater takes longer files: the full Soul, in a length it takes", up.ok && !up.small && up.bytes.length % 1024 === 0 && up.bytes.length > kb(48) && up.pages.start >= up.base + up.bytes.length);
+  const z = sample(1, kb(48)); new DataView(z.buffer).setUint32(4, u32(z, 4) - 0x8000, true);
+  const zero = await soulFor({ ...at0, appOrigin: 0x08000000, stock: { bytes: z, base: 0x08000000 }, room: longer(kb(200)) });
+  ok("never past the maker's firmware when the bootloader may be behind it", !zero.ok && /what comes after/.test(zero.why));
+  ok("not told how long a file may be: the small one when only that is no longer than stock", (await soulFor({ ...at0, stock: sample(1, kb(66)) })).small === true);
+  // Flash nobody read the size of
+  const s = sample(1, kb(90)), v = new DataView(s.buffer);
+  const a = await soulFor({ ...at, flashKB: 0, stock: s, room: longer(kb(200)) });
+  ok("AT32F405 of unknown size: 128 KB, so the small Soul", a.ok && a.small && a.flashKB === 128 && a.pages.end <= 0x08020000);
+  v.setUint16(kb(80), 0x4800, true); v.setUint32(kb(80) + 4, 0x08031000, true);
+  const c = await soulFor({ ...at, flashKB: 0, stock: s, room: longer(kb(200)) });
+  ok("its code uses a page above 128 KB: 256 KB, so the full Soul", c.ok && !c.small && c.flashKB === 256 && !(c.pages.start <= 0x08031000 && c.pages.end > 0x08031000));
 }
 // The chip's own ROM loader
 {

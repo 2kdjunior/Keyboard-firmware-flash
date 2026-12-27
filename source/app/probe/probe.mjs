@@ -165,7 +165,8 @@ export class ProbeSession {
     let end = img.length;
     while (end > off && img[end - 1] === 0xff) end--;
     const r = await soulFor({ chip: c.any, appOrigin: 0x08000000 + off, flashKB: Math.min(c.flashKB, c.writableKB), stock: { bytes: img.slice(off, Math.min(img.length, (end + 3) & ~3)), base: 0x08000000 + off }, route: "probe", selfErase });
-    if (!r.ok) throw new Error(`${r.why} Nothing was written.`);
+    // (need "selfErase": only with the owner's word, see r.notes)
+    if (!r.ok) throw Object.assign(new Error(`${r.why} Nothing was written.`), { need: r.need || "", notes: r.notes });
     const list = c.sectors.filter((s) => s.addr < r.base + r.bytes.length && s.addr + s.size > r.base);
     const start = list[0].addr, stop = list.at(-1).addr + list.at(-1).size;
     const image = new Uint8Array(stop - start).fill(0xff);

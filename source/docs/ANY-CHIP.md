@@ -13,11 +13,11 @@ USB with unknown wiring and answered the key finder.
 
 | Chip | Image | Start address | Limits | How it gets on | Checked | Not proven |
 |---|---|---|---|---|---|---|
-| Artery AT32F402 / F405 | `any/at32f405` 126 KB | any, in steps of 512 bytes | 192 KB flash, 96 KB RAM, 110 keys | maker's updater, chip's ROM recovery, probe | emulator at 0x08005200 and 0x08010000 | each maker's bootloader |
-| STM32F405 / F407, Geehy APM32F405 / F407 | `any/stm32f405` 98 KB | any sector start | 512 KB flash, 128 KB RAM, 110 keys | the same | emulator at 0x08004000 and 0x08020000 | Geehy's fast USB part is not used: 1000 Hz only |
-| STM32F401 / F411 | `any/stm32f401` 97 KB | any sector start | 512 KB flash (not the 256 KB ones), 110 keys | the same | emulator at 0x08004000 and 0x08020000 | - |
-| GigaDevice GD32F303 | `any/gd32f303` 87 KB | any 2 KB page | 256 KB flash, 48 KB RAM, 110 keys, 1 profile, 2 layers | maker's updater, probe (first 512 KB) | emulator at 0x08004000 and 0x0800A000 | the search for the USB pull-up pin, and USB on the inner oscillator |
-| Nations N32G432 / G435 | `any/n32g43x` 86 KB | any 2 KB page | 128 KB flash, 32 KB RAM, **61 keys**, 1 profile, 2 layers | maker's updater, probe | emulator at 0x08002000 and 0x08004000 | USB on the inner oscillator |
+| Artery AT32F402 / F405 | `any/at32f405` 128 KB, small 64 KB | any, in steps of 512 bytes | 192 KB flash (small: 128 KB), 96 KB RAM, 110 keys | maker's updater, chip's ROM recovery, probe | emulator at 0x08005200 and 0x08010000 | each maker's bootloader |
+| STM32F405 / F407, Geehy APM32F405 / F407 | `any/stm32f405` 96 KB, small 60 KB | any sector start | 512 KB flash, 128 KB RAM, 110 keys | the same | emulator at 0x08004000 and 0x08020000 | Geehy's fast USB part is not used: 1000 Hz only |
+| STM32F401 / F411 | `any/stm32f401` 96 KB, small 59 KB | any sector start | 512 KB flash (not the 256 KB ones), 110 keys | the same | emulator at 0x08004000 and 0x08020000 | - |
+| GigaDevice GD32F303 | `any/gd32f303` 85 KB, small 54 KB | any 2 KB page | 256 KB flash, 48 KB RAM, 110 keys, 1 profile, 2 layers | maker's updater, probe (first 512 KB) | emulator at 0x08004000 and 0x0800A000 | the search for the USB pull-up pin, and USB on the inner oscillator |
+| Nations N32G432 / G435 | `any/n32g43x` 85 KB, small 53 KB | any 2 KB page | 128 KB flash, 32 KB RAM, **61 keys**, 1 profile, 2 layers | maker's updater, probe | emulator at 0x08002000 and 0x08004000 | USB on the inner oscillator |
 | Nations N32H487 / H488 | `any/soul-n32h` | only 0x08008000 | 512 KB flash | Nations box; the probe can save it and put the save back | that build's own emulator test | how the probe recognises it: no ID word is published |
 | Nuvoton M480 | `any/soul-m480` | only 0 | 512 KB flash | "Open the case once" box | own emulator test | see `NUVOTON.md` |
 | WCH CH32V303 / V305 / V307 | `any/soul-ch32v*` (4 files) | 0x08000000, 0x08004000, 0x08005000 | 192 KB flash, 64 or 96 KB RAM | "Open the case once" box | own emulator test | see `CH32V.md` |
@@ -30,6 +30,70 @@ The last five rows are not movable. On RISC-V an address is split over two
 instructions, so there is one file per start address. The N32H48x build
 shares its clock set-up and its start flag with the bootloader at
 0x08008000, so another address needs another look at that bootloader.
+
+## The small images
+
+A maker's updater often takes a file no longer than the maker's own. So each
+movable chip also has a small image, `any/<chip>-small`, built from the same
+sources (`fw/keyboards/soul-any-<chip>-small`). Sizes in bytes:
+
+| Chip | Full | Small |
+|---|---|---|
+| AT32F402 / F405 | 131120 | 65348 |
+| STM32F405 / F407 | 98516 | 61084 |
+| STM32F401 / F411 | 97924 | 60484 |
+| GD32F303 | 87312 | 55468 |
+| N32G43x | 86604 | 54564 |
+
+**It keeps** Intent Trigger, Rapid Trigger, Key Print, SOCD, remapping,
+Tap-Hold, Toggle, the key finder on the keyboard, the self-running scan and
+the polling rate (8000 Hz on the AT32F405).
+
+**It leaves out** lights, the gamepad, macros, Dynamic Keystroke, Tap Dance,
+Quick Stop, Multi-tap, the misclick key, Lowest point mode, the neighbour
+shadow, the event log, live learning, the learnt select-line wait (the default
+wait stays) and the first key finder, which the program drove pin by pin. The
+AT32 and STM32F4 ones have 2 profiles and 3 layers.
+
+`fw/include/soul_small.h` lists the switches (`keyboard.json` `_soul.defines`).
+`_soul.lto` compiles the whole program as one piece. INFO (0xC0) tells the
+program what is left out (`PROTOCOL.md`), and `app/small.mjs` hides it.
+
+`soulFor()` takes the biggest image that fits and says in one line what the
+small one leaves out. It looks at:
+
+- `room`: how long a file the updater takes. The learner tells it
+  (`learn.mjs room()`). Without it, the small image is used when only that one
+  is no longer than the stock file.
+- the flash: program, then Soul's own pages.
+- the maker's flags: never inside Soul.
+
+A file longer than the stock one goes on only when the recording shows that
+the updater makes room for it (`app/learn/grow.mjs`) **and** the maker's
+bootloader is in front of the program. If the program starts at the start of
+flash, the bootloader may be behind it, so nothing longer is sent.
+
+### How much flash the chip has
+
+The probe reads it. Else the smallest chip that is sold counts. The
+AT32F402 / F405 comes with 128 or 256 KB: 256 only if the stock file goes past
+128 KB, or its code loads the address of a page up there. Assuming too little
+only means the small image.
+
+### What fits (calculated, not tried)
+
+Stock files of 32, 48, 64, 96 and 128 KB behind a usual bootloader:
+
+| Chip | Before | Now, stock length | Now, longer allowed |
+|---|---|---|---|
+| AT32F405, 128 KB | none | 64, 96 small | 32 to 96 small |
+| AT32F405, 256 KB | none | 64, 96, 128 small | all five full |
+| STM32F405 | 128 | 64, 96 small, 128 full | all five full |
+| STM32F401, GD32F303 | 96, 128 | 64 small, 96, 128 full | all five full |
+| N32G43x, 128 KB | 96 | 64 small, 96 full | 32 to 96 full |
+
+32 and 48 KB stock files with an updater that takes nothing longer stay out of
+reach. A tiny loader that brings the rest of Soul over USB would be the way.
 
 ## How an image moves
 
@@ -130,8 +194,11 @@ been read twice and both reads match.
     node app/tests/anyfw_check.mjs          # moving, checksums, refusals
     node app/tests/probe_more_check.mjs     # pretend chips on the probe
     python3 app/tests/n32h_stub_check.py    # the N32H48x routine, really run
-    python3 fw/keyboards/soul-any-<chip>/tests/check_any_emu.py
+    python3 fw/keyboards/soul-any-<chip>/tests/check_any_emu.py           # the full image
+    python3 fw/keyboards/soul-any-<chip>/tests/check_any_emu.py --small   # the small one
+    node app/tests/learn_grow_check.mjs     # files longer than the recorded one
+    PORT=<port> node app/tests/small_ui.cjs # what the page hides, install by probe
 
-`build.py --deps <SDKs> -k soul-any-<chip>` makes the movable images
-again. The fixed files are copied from the normal build of each keyboard. The
+`build.py --deps <SDKs> -k soul-any-<chip>` and `-k soul-any-<chip>-small`
+make the movable images again (.bin and .json in `app/firmware/any`). The fixed files are copied from the normal build of each keyboard. The
 N32G43x build needs the N32G43x SDK in `<SDKs>/n32g43x-sdk`.

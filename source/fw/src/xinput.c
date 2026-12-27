@@ -13,6 +13,7 @@
  * this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#if !defined(SOUL_NO_GAMEPAD)
 #include "xinput.h"
 
 #include "device/usbd_pvt.h"
@@ -340,3 +341,4 @@ const usbd_class_driver_t *usbd_app_driver_get_cb(uint8_t *driver_count) {
 
   return &xinput_driver;
 }
+#endif

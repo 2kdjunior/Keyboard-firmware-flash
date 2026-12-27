@@ -5,6 +5,8 @@
 // The pretend keyboard refuses anything its updater would refuse.
 //   node source/app/tests/addkb_whole_check.mjs
 import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { createEngine } from "../addkb/engine.mjs";
 import { exportLearned, readLearned } from "../addkb/share.mjs";
 import { sha256 } from "../addkb/store.mjs";
@@ -96,7 +98,8 @@ for (const sameId of [false, true]) {
   let e = await put(stock, "stock");
   ok(!e && same(K.flash, stock) && K.list[0].productId === 0x5678 && K.list[0].collections[0].usagePage === 0xff00, `${who}: the stock firmware goes on first and the keyboard is back ${e}`);
   const s = await eng.soulFor({ chip: "at32f405", stock: { bytes: r.stock.bytes, base: BASE }, template });
-  ok(s.ok && s.bytes.length <= SIZE, `${who}: Soul for this address, ${s.bytes?.length} bytes ${s.why || ""}`);
+  const long = learn.room(template).longer;   // (this updater is told the size, so a longer file may go)
+  ok(s.ok && (s.bytes.length <= SIZE || (long && s.longer > 0)) && s.bytes.length > 60000 && s.small === (SIZE < 100000), `${who}: Soul for this address, ${s.bytes?.length} bytes, stock ${SIZE} ${s.why || ""}`);
   if (!s.ok) continue;
   const held = await sha256(s.bytes);
   e = await put(s.bytes, "stock");
@@ -111,7 +114,7 @@ for (const sameId of [false, true]) {
   // nothing goes to another keyboard, and nothing too long is started
   K.plug(); K.log.length = 0; const before = K.flash;
   e = await eng.write({ template, bytes: stock, vid: 0x1234, pid: 0x9999 }).then(() => "", (x) => x); ok(/another keyboard/.test(e.message) && !K.log.length, `${who}: not for another keyboard`);
-  e = await put(new Uint8Array(SIZE + 4096), "stock"); ok(e.message && !K.log.length && K.flash === before, `${who}: too long a file is refused before a byte is sent`);
+  e = await put(new Uint8Array(learn.room(template).most + 4096), "stock"); ok(e.message && !K.log.length && K.flash === before, `${who}: too long a file is refused before a byte is sent`);
   K.list.length = 0; e = await put(stock, "stock"); ok(/not plugged in/.test(e.message) && !e.written, `${who}: not plugged in, said plainly`);
   // the same knowledge through a shared file
   const text = exportLearned({ ...id, name: "Mystery 65 HE", chip: "at32f405", template, stock: { bytes: stock, sha256: await sha256(stock), size: SIZE, base: BASE }, wiring: null });
@@ -119,5 +122,7 @@ for (const sameId of [false, true]) {
   ok(back.ok && learn.canCarry(back.data.template, stock).ok, `${who}: shared file, ${text.length} bytes ${back.why || ""}`);
   if (back.ok) { K.plug(); K.flash = null; e = await eng.write({ template: back.data.template, bytes: stock, ...id, from: "stock", other: true }).then(() => nap(60).then(() => ""), (x) => x); ok(!e && same(K.flash, stock), `${who}: and it works from the shared file ${e}`); }
 }
+// The same with a short stock firmware: Soul is longer than it, and the small one (nothing says the chip has more than 128 KB)
+if (!process.env.STOCK) { const r = spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { env: { ...process.env, STOCK: "49000" }, encoding: "utf8" }); ok(r.status === 0, `a stock firmware of 49000 bytes: ${r.stdout.trim().split("\n").filter((l) => /FAIL|passed/.test(l)).join("; ")}`); }
 console.log(bad ? `${bad} of ${n} checks FAILED` : `all ${n} checks passed`);
 process.exit(bad ? 1 : 0);
