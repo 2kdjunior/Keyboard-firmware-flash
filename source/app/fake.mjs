@@ -703,6 +703,8 @@ export function fakeKeyboard(opts = {}) {
     st.act[st.profile] = st.act[st.profile].map(([p, d, u, c]) => [sh(p, ap, 4, 250), d ? sh(d, rt, 1, 60) : 0, d && u ? sh(u, rt, 1, 60) : u, c]);
     return true;
   };
+  // everything it holds, to look at or to put back (settings_storm_check.mjs)
+  transport.st = st;
   // its saved options as they are now (the Windows key lock is bit 4, OPT.GUI_LOCK)
   transport.options = () => st.options;
   transport.hand = { hold: (k) => { hand.add(k); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
