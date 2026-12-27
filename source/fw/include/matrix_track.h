@@ -33,8 +33,9 @@ typedef struct {
   bool over;
 } track_t;
 
-// Readings further apart than this are too few to go by: us
-#define MT_GAP_US 160u
+// Readings further apart than this are too few to go by: us (three addresses
+// with live keys: each is read every 161 us)
+#define MT_GAP_US 180u
 // A reading is at most this much deeper than expected: lights that come on
 // are no finger. 1/256 counts
 #define MT_JUMP 768
@@ -69,9 +70,9 @@ static inline void mt_step(track_t *k, int32_t z, uint32_t dt) {
  * Over its limit for long enough? (Call it on every reading that is over it,
  * and clear `over` on one that is not.)
  *
- * @param speed, limit In the same unit, any
- * @param us How long a speed right at the limit takes. At twice the limit: no
- * time, in between in proportion
+ * @param speed, limit In the same unit, a fine one: well over 2^12, under 2^29
+ * @param us How long a speed right at the limit takes, up to about 1000. At
+ * twice the limit: no time, in between in proportion
  */
 static inline bool mt_sure(track_t *k, uint32_t speed, uint32_t limit,
                            uint32_t us, uint32_t now_us) {
@@ -79,7 +80,6 @@ static inline bool mt_sure(track_t *k, uint32_t speed, uint32_t limit,
     k->over = true;
     k->over_us = now_us;
   }
-  return speed >= 2 * limit ||
-         (uint64_t)(now_us - k->over_us) * limit >=
-             (uint64_t)us * (2 * limit - speed);
+  return (int32_t)((now_us - k->over_us) * (limit >> 12)) >=
+         (int32_t)us * ((int32_t)(2 * limit - speed) >> 12);
 }

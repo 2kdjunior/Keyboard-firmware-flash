@@ -11,7 +11,8 @@
  * true crossing: mean, half, 95 of 100, worst; in between, when the filtered
  * reading was there. `early`: decided before the crossing (noise). `wrong`:
  * missing or one too many. ON=0: without live readings. JSON=1: one line of
- * JSON a row. LEARN=n: Lowest point mode plays n strokes a key first.
+ * JSON a row. LEARN=n: Lowest point mode plays n strokes a key first. HELD=1:
+ * W, A and D are held all the while (the live readings are then further apart).
  */
 #if !defined(SA_LIVE_MAIN)
 #define SA_LIVE_MAIN live_main
@@ -117,8 +118,13 @@ static void learn_strokes(const settings_t *s) {
              soul_lp_learned[learners[j]].speed, lp_point(&soul_lp_learned[learners[j]]),
              soul_lp_learned[learners[j]].firm, soul_lp_learned[learners[j]].rest);
 }
+static bool wad_held;
 static int a_key(const settings_t *s) {
-  return s->lowest ? learners[rn(sizeof(learners))] : (int)rn(NKEYS);
+  for (;;) {
+    const int k = s->lowest ? learners[rn(sizeof(learners))] : (int)rn(NKEYS);
+    if (!wad_held || (k != K_W && k != K_A && k != K_D))
+      return k;
+  }
 }
 
 #define MOST 4000
@@ -199,6 +205,11 @@ int main(int argc, char **argv) {
     const settings_t *s = &kinds[i];
     start(s, seed);
     learn_strokes(s);
+    wad_held = getenv("HELD");
+    if (wad_held) {
+      go(K_W, 3, 200), go(K_A, 3.2, 200), go(K_D, 2.9, 200);
+      run_ms(80);
+    }
     const int up = s->rt_up ? s->rt_up : s->rt_down;
     const bool early = s->flags & (SOUL_KEY_INTENT | SOUL_KEY_ULTRA);
     for (size_t q = 0; q < sizeof(speeds) / sizeof(speeds[0]); q++) {

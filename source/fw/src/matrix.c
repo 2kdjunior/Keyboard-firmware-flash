@@ -362,8 +362,6 @@ static uint8_t live_n;
 static bool live_changed;
 // matrix_scan_key is working on a live reading
 bool matrix_live_pass;
-// The slot of the live key it works on, live reading or turn
-static live_t *live_now;
 #if defined(MATRIX_REPORT_FIRST)
 // In matrix_scan_live
 static bool matrix_live_work;
@@ -1693,7 +1691,7 @@ matrix_quiet_set(uint32_t i, int32_t d, uint32_t now_us, const soul_key_t *k,
 
 #if defined(MATRIX_LIVE)
 #define MATRIX_LIVE_PASS matrix_live_pass
-static uint32_t matrix_live_index(uint32_t key) {
+MATRIX_COLD static uint32_t matrix_live_index(uint32_t key) {
   uint32_t j = 0;
   while (j < live_n && live_key[j] != key)
     j++;
@@ -1747,20 +1745,19 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
  * @brief Live read: a live key's new reading for the early press
  *
  * @param v Its slot, still with the time of the reading before
- * @param at The reading, 1/16 counts over its rest
+ * @param at The reading, 1/16 counts
  */
-static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
+MATRIX_COLD static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
                                uint32_t now_us) {
   const uint32_t dt = now_us - v->us;
   const key_state_t *const km = &key_matrix[i];
+  const int32_t rest16 = km->adc_rest_value * 16;
   if (km->is_pressed || dt > MT_GAP_US)
     v->track.on = false;
   else if (v->track.on)
-    mt_step(&v->track, at * 16, dt);
+    mt_step(&v->track, (at - rest16) * 16, dt);
   else
-    mt_start(&v->track,
-             ((int32_t)km->adc_filtered - km->adc_rest_value) * 16 +
-                 EMA_FRAC(i),
+    mt_start(&v->track, km->adc_filtered * 16 + EMA_FRAC(i) - rest16,
              mf2_key[i].trend);
 }
 
@@ -1770,31 +1767,42 @@ static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
  *
  * If so the filter goes on from where the key is.
  *
- * @param us How long a speed at the limit itself takes
+ * @param us How long a fast press must stay fast by the filter's rule
+ *
+ * @return `us`, or UINT32_MAX: this key goes by intent_state[i].sure instead
  */
-static bool matrix_live_sure(uint32_t i, live_t *v, const soul_key_t *k,
-                             uint32_t us, uint32_t now_us) {
+MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
+                                             uint32_t us, uint32_t now_us) {
   key_state_t *const km = &key_matrix[i];
-  const int32_t x = (v->track.x - 64) >> 8, w = v->track.w;
-  if (x > noise_floor[i] && w > 0) {
+  const uint32_t j = matrix_live_index(i);
+  track_t *const t = &live[j].track;
+  intent_state[i].sure = false;
+  if (j == live_n || !t->on || !soul_intent_on(k) ||
+      intent_state[i].phase != INTENT_IDLE)
+    return us;
+  const int32_t x = (t->x - 64) >> 8;
+  if (x > noise_floor[i] && t->w > 0) {
     // The speed in travel units: how steep the curve is where the key is
-    // (255 k / log(1 + k) / (span + k x))
+    // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
     const uint32_t speed =
-        (uint32_t)w * ((curve.scale >> 4) * (curve.k >> 8) / 1455u);
-    const uint32_t span = (uint32_t)km->adc_bottom_out_value - km->adc_rest_value;
-    const uint32_t limit = (k->it_speed ? k->it_speed : 1u) * 32u *
-                           (span + curve.k * (uint32_t)x / 16400u);
+        (uint32_t)t->w * ((curve.scale >> 4) * (curve.k >> 8) >> 9);
+    const uint32_t span =
+        (uint32_t)km->adc_bottom_out_value - km->adc_rest_value;
+    const uint32_t limit = (k->it_speed ? k->it_speed : 1u) * 91u *
+                           (span + (curve.k * (uint32_t)x >> 14));
     const uint16_t adc = (uint16_t)(km->adc_rest_value + x);
     if (speed >= limit && matrix_distance(i, adc) >= soul_intent_point(k)) {
-      if (!mt_sure(&v->track, speed, limit, us, now_us))
-        return false;
-      if (adc > km->adc_filtered)
-        km->adc_filtered = adc;
-      return true;
+      // (At the limit itself: half as long as by the filter)
+      if (mt_sure(t, speed, limit, us / 2, now_us)) {
+        intent_state[i].sure = true;
+        if (adc > km->adc_filtered)
+          km->adc_filtered = adc;
+      }
+      return UINT32_MAX;
     }
   }
-  v->track.over = false;
-  return false;
+  t->over = false;
+  return UINT32_MAX;
 }
 
 /**
@@ -1985,13 +1993,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   uint32_t confirm_us = lp ? lp_confirm_us(&lp_l) : INTENT_CONFIRM_US;
 #if defined(MATRIX_LIVE)
   // A key that is always read: from where it is, not from the filter
-  intent_state[i].sure = false;
-  if (live_now && live_now->track.on && soul_intent_on(soul) &&
-      intent_state[i].phase == INTENT_IDLE) {
-    intent_state[i].sure = matrix_live_sure(
-        i, live_now, soul, confirm_us / 2, now_us);
-    confirm_us = UINT32_MAX;
-  }
+  confirm_us = matrix_live_sure(i, soul, confirm_us, now_us);
 #endif
   const uint8_t raw_distance = matrix_distance(i, key_matrix[i].adc_filtered);
   // Key Print reads the travel before the dead zones (it learns the rest
@@ -2542,18 +2544,13 @@ __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
           i, (uint32_t)M_MAX(0, M_MIN((int32_t)r.raw16[k] - live16,
                                       ADC_MAX_VALUE * 16)));
       mf2_shift = shift;
-      matrix_live_follow(i, v,
-                         (int32_t)r.raw16[k] - live16 -
-                             key_matrix[i].adc_rest_value * 16,
-                         now_us);
+      matrix_live_follow(i, v, (int32_t)r.raw16[k] - live16, now_us);
       v->us = now_us;
       if (v->fresh < 255)
         v->fresh++;
-      live_now = v;
       matrix_live_pass = true;
       matrix_scan_key(i, now_us, lowest, v->err);
       matrix_live_pass = false;
-      live_now = NULL;
     }
     layout_column_task();
   }
@@ -2594,9 +2591,7 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
     const uint16_t f = key_matrix[i].adc_filtered;
     WINDOW_MIN(i) = M_MIN(WINDOW_MIN(i), f);
     WINDOW_MAX(i) = M_MAX(WINDOW_MAX(i), f);
-    live_now = &live[j];
     matrix_scan_key(i, live[j].us, lowest, live[j].err);
-    live_now = NULL;
   }
   matrix_live_shift(keys, n);
 }
