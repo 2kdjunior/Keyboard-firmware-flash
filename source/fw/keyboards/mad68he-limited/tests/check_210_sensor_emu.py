@@ -356,7 +356,8 @@ print(f"4 rebound after a fast let-go (0.11-0.30 mm, 1.5-3 ms, then a 40 % secon
       f"after the top-out (filter lag included); a re-tap 10 / 15 ms after the top-out fired at: "
       + ", ".join(f"{nm} {at if n == 2 else f'({n} presses)'} / {at15 if n15 == 2 else f'({n15} presses)'} "
                   f"(from rest {first})" for nm, n, at, n15, at15, first in retaps))
-if NEW:
+if REBOUND:
+    checked.append(4)
     assert not ghosts, ghosts
     # 10 ms: fires, at worst at the guard's 0.3 mm (the filtered reading came
     # back to rest only after the bounce, and the 8 ms count from there)
@@ -400,7 +401,8 @@ print(f"5 a key with 600 counts of travel: outside the check it reads {d_before}
       f"{span_before2}; in the check a 300 press changes nothing ({short_span}), a full press sets {span1} "
       f"(reads {d1} at the bottom), a shorter press after it keeps {span2}; saved {thr} after 30 s idle; "
       f"after the check a 500 press keeps {span3}")
-if NEW:
+if CAPTURE:
+    checked.append(5)
     assert short_span == INIT and abs(span1 - 600) <= 3 and d1 == 255 and span2 == span1, \
         (short_span, span1, d1, span2)
     assert thr == span1 and span3 == span1, (thr, span3)
@@ -416,4 +418,8 @@ rest1 = ks(X)[1]
 print(f"6 boot value 100 under the rest: after 2 s at rest the rest is {rest1 - rest0:+d} from where it was, "
       f"{'pressed' if fired else 'nothing pressed'}")
 assert abs(rest1 - rest0) <= 1 and not fired, (rest0, rest1, fired)
+checked.append(6)
+print("checked:", *checked)
+# (Part 6 is every build's: on its own it is not a check of a guard)
+assert len(checked) > 1, "nothing of this build was checked"
 print("all ok")

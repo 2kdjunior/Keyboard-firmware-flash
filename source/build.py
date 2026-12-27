@@ -879,7 +879,8 @@ def main() -> None:
 
     def opt(src: Path, flags: list[str]) -> list[str]:
         if any(fnmatch.fnmatch(src.stem, pat) for pat in size_opt):
-            return [("-Os" if f == "-O2" else f) for f in flags]
+            # (Without the last two gcc makes it longer, to save a cycle)
+            return [("-Os" if f == "-O2" else f) for f in flags] + ["-fno-move-loop-invariants", "-fno-schedule-insns2"]
         return flags
 
     jobs = []

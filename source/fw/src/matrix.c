@@ -79,7 +79,9 @@ static uint8_t curve_is;
 // What runs once a key every 100 ms, or only at power-up: small, not fast
 // (the room pays for the rest)
 #if defined(MATRIX_QUIET_KEYS) && defined(__arm__)
-#define MATRIX_COLD __attribute__((noinline, optimize("Os")))
+#define MATRIX_COLD                                                            \
+  __attribute__((noinline, optimize("Os", "no-move-loop-invariants",           \
+                                    "no-schedule-insns2")))
 #else
 #define MATRIX_COLD
 #endif
@@ -474,22 +476,26 @@ static int16_t col_usual[ANALOG_MAX_COLUMNS];
 #define SHIFT_WILD (20 * 16)
 // Scans without, after one that was none
 #define SHIFT_NOT 32
-// Scans left (0 = nothing moves), and scans so far
-static uint8_t shift_left, shift_n;
-// An address of this scan had it go on, one of the scan before
-static bool shift_moved, shift_moved_last;
-// It has stopped, whatever single addresses say
-static bool shift_stood;
-// The common movement (x16): before it, as far as is known now, and what a key
-// may take differently of what came in the last scan
-static int32_t shift_from, shift_at, shift_room;
-// Per key (x16): how far its own sensor has moved, in all
-static int16_t shift_key[NUM_KEYS];
-// Keys under a finger that moves (+2: read since the last movement of all)
-static uint8_t shift_free[NUM_KEYS];
+static struct {
+  // Scans left (0 = nothing moves), and scans so far
+  uint8_t left, n;
+  // An address of this scan had it go on, one of the scan before
+  bool moved, moved_last;
+  // It has stopped, whatever single addresses say
+  bool stood;
+  // The common movement (x16): before it, as far as is known now, and what a
+  // key may take differently of what came in the last scan
+  int32_t from, at, room;
+  // Per key (x16): how far its own sensor has moved, in all
+  int16_t key[NUM_KEYS];
+  // Keys under a finger that moves (+2: read since the last movement of all)
+  uint8_t free[NUM_KEYS];
+} sh;
 static bool matrix_shift_step(uint32_t i, uint32_t *raw16);
 #define ABS(v) ((v) < 0 ? -(v) : (v))
-#define CLAMP(v, most) M_MAX(-(most), M_MIN(v, most))
+MATRIX_COLD static int32_t matrix_within(int32_t v, int32_t most) {
+  return M_MAX(-most, M_MIN(v, most));
+}
 #endif
 #endif
 
@@ -616,7 +622,7 @@ __attribute__((noinline)) MATRIX_COLD static int32_t
 matrix_filter2(uint32_t i, uint32_t raw16, bool live) {
   mf2_key_t *const k = &mf2_key[i];
 #if defined(MATRIX_SHIFTS)
-  if (__builtin_expect(shift_left, 0) && matrix_shift_step(i, &raw16))
+  if (__builtin_expect(sh.left, 0) && matrix_shift_step(i, &raw16))
     return 0;
 #endif
   const uint32_t calm = live ? mf2_calm_live(k->calm) : k->calm;
@@ -1474,13 +1480,13 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
   // (A shift is through, matrix_shift_frame: only what each key took more or
   // less than the others)
   const bool through = !by && !lost;
-  const int32_t most = ABS(cm16 - shift_from) / 64;
-  shift_left = shift_n = 0;
+  const int32_t most = ABS(cm16 - sh.from) / 64;
+  sh.left = sh.n = 0;
 #endif
   if (!lost)
     cm16 -= by * 16;
 #if defined(MATRIX_SHIFTS)
-  shift_from = cm16;
+  sh.from = cm16;
 #endif
   // (To matrix_track_rest it is as if the common movement had just jumped)
   cm_ref = cm16 - MATRIX_REBASE_LEFT * 16;
@@ -1503,12 +1509,12 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
 #if defined(MATRIX_SHIFTS)
     int32_t more = 0;
     if (through) {
-      by = (shift_key[i] - cm16 + 8) >> 4;
+      by = (sh.key[i] - cm16 + 8) >> 4;
       // Under a finger that may as well be the finger's. A rest that is too
       // high is found as soon as the key is up, one that is too low is a key
       // that looks pressed: so it goes up as far as a key may be off, and that
       // of a key that has not moved at least not down
-      const bool moves = shift_free[i];
+      const bool moves = sh.free[i];
       if (km->is_pressed && !(moves && mf2_key[i].trend < 0)
               ? km->adc_filtered + by >
                     km->adc_rest_value + 2 * MATRIX_REBASE_LEFT
@@ -1567,12 +1573,12 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
 MATRIX_COLD static void matrix_shift_begin(void) {
   // (4 counts: what the noise has made of its rest in the shifts before. And
   // what it has got of the movement that came too slowly for this)
-  const int32_t most = 4 + ABS(cm16 - shift_from) / 16 * 3 / 8;
-  shift_left = SHIFT_SCANS;
-  shift_n = 0;
-  shift_at = cm16;
-  shift_room = 0;
-  shift_moved_last = shift_stood = false;
+  const int32_t most = 4 + ABS(cm16 - sh.from) / 16 * 3 / 8;
+  sh.left = SHIFT_SCANS;
+  sh.n = 0;
+  sh.at = cm16;
+  sh.room = 0;
+  sh.moved_last = sh.stood = false;
   // (The readings go to matrix_shift_step as they are)
   live16 = live_shift = 0;
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
@@ -1584,11 +1590,11 @@ MATRIX_COLD static void matrix_shift_begin(void) {
     if (!km->is_pressed) {
       own = km->adc_filtered - km->adc_rest_value;
       moves &= own > noise_floor[i];
-      own = moves ? 0 : CLAMP(own - MATRIX_REST_TRACK_MARGIN, most);
+      own = moves ? 0 : matrix_within(own - MATRIX_REST_TRACK_MARGIN, most);
       km->adc_filtered = (uint16_t)(km->adc_filtered - own);
     }
-    shift_free[i] = moves;
-    shift_key[i] = (int16_t)(cm16 + own * 16);
+    sh.free[i] = moves;
+    sh.key[i] = (int16_t)(cm16 + own * 16);
   }
 }
 
@@ -1600,24 +1606,24 @@ MATRIX_COLD static void matrix_shift_begin(void) {
  */
 MATRIX_COLD static bool matrix_shift_step(uint32_t i, uint32_t *raw16) {
   const uint32_t last = mf2_key[i].last;
-  const int32_t trend = mf2_key[i].trend, all = ABS(shift_at - shift_from);
-  const bool moves = shift_free[i];
+  const int32_t trend = mf2_key[i].trend, all = ABS(sh.at - sh.from);
+  const bool moves = sh.free[i];
   int32_t at = key_matrix[i].adc_filtered * 16;
   if (moves && (trend > 32 || trend < -32))
     // (Under a finger: where its last two readings say it is by now)
     at = 2 * (int32_t)(last & 0xFFFF) - (int32_t)(last >> 16);
-  int32_t e = (int32_t)*raw16 - shift_key[i] - at;
-  int32_t own = CLAMP(e, shift_free[i] & 2 ? 0 : shift_room);
+  int32_t e = (int32_t)*raw16 - sh.key[i] - at;
+  int32_t own = matrix_within(e, sh.free[i] & 2 ? 0 : sh.room);
   e -= own;
   const bool still = !moves && ABS(e) <= SHIFT_NEAR + all / 8;
   if (still)
     // (The noise of that one reading: a count a scan, a finger is faster)
-    own += CLAMP(e / 4, 16);
+    own += matrix_within(e / 4, 16);
   else
-    shift_free[i] = 3;
-  own += shift_key[i] - shift_at;
-  shift_key[i] = (int16_t)(shift_at + CLAMP(own, all * 3 / 8 + 32));
-  *raw16 = (uint32_t)M_MAX(0, (int32_t)*raw16 - shift_key[i]);
+    sh.free[i] = 3;
+  own += sh.key[i] - sh.at;
+  sh.key[i] = (int16_t)(sh.at + matrix_within(own, all * 3 / 8 + 32));
+  *raw16 = (uint32_t)M_MAX(0, (int32_t)*raw16 - sh.key[i]);
   return still;
 }
 
@@ -1640,17 +1646,17 @@ MATRIX_COLD static bool matrix_shift_all(const int32_t *dev, uint32_t m,
  */
 MATRIX_COLD static void matrix_shift_more(const uint8_t *keys, uint32_t n,
                                           int32_t by) {
-  if (ABS(by) > SHIFT_MORE + shift_room / 2 && !shift_stood) {
-    shift_at += by;
-    shift_room = M_MAX(shift_room, ABS(by) / 2);
-    shift_moved = true;
+  if (ABS(by) > SHIFT_MORE + sh.room / 2 && !sh.stood) {
+    sh.at += by;
+    sh.room = M_MAX(sh.room, ABS(by) / 2);
+    sh.moved = true;
     n = NUM_KEYS;
   }
   for (uint32_t k = 0; k < n; k++) {
     const uint32_t i = n == NUM_KEYS ? k : keys[k];
-    shift_key[i] = (int16_t)(shift_key[i] + by);
+    sh.key[i] = (int16_t)(sh.key[i] + by);
     if (n == NUM_KEYS)
-      shift_free[i] &= 1;
+      sh.free[i] &= 1;
   }
 }
 #endif
@@ -1683,7 +1689,7 @@ MATRIX_COLD static void matrix_track(uint32_t now) {
     cm_step = (uint32_t)(step < 0 ? -step : step);
     if ((cm16 < MATRIX_REBASE_AT * 16 && cm16 > -MATRIX_REBASE_AT * 16)
 #if defined(MATRIX_SHIFTS)
-        || shift_left
+        || sh.left
 #endif
     )
       cm_far = 0;
@@ -1921,8 +1927,8 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
 #if defined(MATRIX_LIVE)
   memset(col_usual, 0, sizeof(col_usual));
 #if defined(MATRIX_SHIFTS)
-  shift_left = shift_n = 0;
-  shift_from = 0;
+  sh.left = sh.n = 0;
+  sh.from = 0;
 #endif
   live_n = 0;
   analog_live_set(live_key, 0, 1);
@@ -2133,33 +2139,33 @@ MATRIX_COLD static void matrix_common_lost(void) {
  * @param cm_by How far the common movement went in it (x16)
  */
 MATRIX_COLD static void matrix_shift_frame(int32_t cm_by) {
-  if (!shift_left) {
-    shift_n += shift_n != 0;
-    if (ABS(cm16 - shift_from) > SHIFT_SLOW)
+  if (!sh.left) {
+    sh.n += sh.n != 0;
+    if (ABS(cm16 - sh.from) > SHIFT_SLOW)
       matrix_shift_begin();
     return;
   }
   mf2_shift = 0;
   // (Its first scan shows in the common movement only once every address has
   // been read since)
-  shift_stood = shift_moved_last && cm_by <= LIVE_SHIFT_MIN;
-  if (shift_n && lost_by)
+  sh.stood = sh.moved_last && cm_by <= LIVE_SHIFT_MIN;
+  if (sh.n && lost_by)
     // (Too far for it: matrix_common_lost would take MATRIX_LOST_MS)
-    cm16 = CLAMP(shift_at, MATRIX_COMMON_MOST * 16);
-  if (!shift_moved || shift_stood)
-    shift_at = cm16;
-  if (shift_moved || cm_by > LIVE_SHIFT_MIN)
-    shift_left = SHIFT_SCANS + 1;
-  if (!shift_moved)
-    shift_room = 0;
-  shift_moved_last = shift_moved;
-  shift_moved = false;
-  shift_left--;
-  if (++shift_n == 2 && ABS(cm16 - shift_from) < SHIFT_FROM * 3 / 4) {
+    cm16 = matrix_within(sh.at, MATRIX_COMMON_MOST * 16);
+  if (!sh.moved || sh.stood)
+    sh.at = cm16;
+  if (sh.moved || cm_by > LIVE_SHIFT_MIN)
+    sh.left = SHIFT_SCANS + 1;
+  if (!sh.moved)
+    sh.room = 0;
+  sh.moved_last = sh.moved;
+  sh.moved = false;
+  sh.left--;
+  if (++sh.n == 2 && ABS(cm16 - sh.from) < SHIFT_FROM * 3 / 4) {
     // Not the others: a hand on the keys of one address
-    shift_left = 0;
-    shift_n = (uint8_t)-SHIFT_NOT;
-  } else if (!shift_left) {
+    sh.left = 0;
+    sh.n = (uint8_t)-SHIFT_NOT;
+  } else if (!sh.left) {
     matrix_rebase(0, false);
   }
 }
@@ -2240,7 +2246,7 @@ static void matrix_frame_end(void) {
 #endif
 #if defined(MATRIX_SHIFTS)
   matrix_shift_frame(cm_was);
-  if (!shift_left)
+  if (!sh.left)
 #endif
 #if defined(MATRIX_LIVE) && defined(MATRIX_COMMON_MODE)
     live16 += (cm16 - live16) / 2;
@@ -2478,7 +2484,7 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     } else {
 #if defined(MATRIX_COMMON_MODE)
 #if defined(MATRIX_SHIFTS)
-      if (!live_n && !shift_left)
+      if (!live_n && !sh.left)
 #else
       if (!live_n)
 #endif
@@ -2555,7 +2561,7 @@ MATRIX_COLD static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
   at -= km->adc_rest_value * 16;
   if (km->is_pressed || dt > MT_GAP_US
 #if defined(MATRIX_SHIFTS)
-      || shift_left
+      || sh.left
 #endif
   )
     v->track.on = false;
@@ -2657,11 +2663,11 @@ MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
     int32_t at = km->adc_rest_value * 16 + base;
     if (at < 64 * 16 + base)
       continue;
-    if (shift_left) {
+    if (sh.left) {
       // (From where each one stood, pressed or not)
-      if (shift_free[i])
+      if (sh.free[i])
         continue;
-      at = km->adc_filtered * 16 + shift_key[i];
+      at = km->adc_filtered * 16 + sh.key[i];
     } else if (km->is_pressed ||
                km->adc_filtered > km->adc_rest_value + noise_floor[i])
       continue;
@@ -2674,8 +2680,8 @@ MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
   // (Few keys at rest: they may be fingers)
   // (In a shift nothing is taken off but in matrix_shift_step)
   if (m < 3 || m * 2 < n)
-    return shift_left ? -base : 0;
-  if (shift_left) {
+    return sh.left ? -base : 0;
+  if (sh.left) {
     if (matrix_shift_all(dev, m, 0))
       matrix_shift_more(keys, n, dev[m / 2]);
     return -base;
@@ -2693,7 +2699,7 @@ MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
   }
   // All of them, that far: it is every sensor, or a hand on this address. The
   // others will tell
-  if (!shift_n && ABS(mid) > SHIFT_FROM && matrix_shift_all(dev, m, *usual)) {
+  if (!sh.n && ABS(mid) > SHIFT_FROM && matrix_shift_all(dev, m, *usual)) {
     matrix_shift_begin();
     matrix_shift_more(keys, n, mid);
     return -base;
@@ -2710,7 +2716,7 @@ MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
 // Live read: the common movement for live readings, from the address just read
 static void matrix_live_shift(const uint8_t *keys, uint32_t n) {
 #if defined(MATRIX_SHIFTS)
-  if (shift_left)
+  if (sh.left)
     return; // (matrix_scan_keys has done it)
 #endif
   const int32_t was = live16;
@@ -3178,7 +3184,7 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
   const int32_t step = matrix_col_step(keys, n, cm16);
   const int32_t shift = mf2_shift;
 #if defined(MATRIX_SHIFTS)
-  if (!shift_left)
+  if (!sh.left)
 #endif
     mf2_shift += (step < 0 ? -step : step) / 4;
 #else
@@ -3368,7 +3374,7 @@ matrix_scan_wake(uint32_t i, uint32_t raw16, uint32_t now_us, bool lowest) {
   woke_any = true;
   const int32_t v = (int32_t)raw16 - (live_n
 #if defined(MATRIX_SHIFTS)
-                                              || shift_left
+                                              || sh.left
 #endif
                                           ? live16
                                           : cm16);
@@ -3434,7 +3440,7 @@ __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
       const uint32_t last = mf2_key[i].last;
       const int32_t off = (int32_t)r.raw16[k] - live16 -
                           2 * (int32_t)(last & 0xFFFF) + (int32_t)(last >> 16);
-      v->wild = !v->wild && !shift_left && ABS(off) > SHIFT_WILD;
+      v->wild = !v->wild && !sh.left && ABS(off) > SHIFT_WILD;
       if (v->wild)
         continue;
 #endif

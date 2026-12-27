@@ -213,7 +213,8 @@ int main(int argc, char **argv) {
   int all = 0, all_bad = 0;
   for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
     for (int cold = 0; cold < 2; cold++) {
-      if (kind && atoi(kind) != (int)i)
+      // (Quick: the plain settings and the keenest)
+      if (kind ? atoi(kind) != (int)i : !full && i != 0 && i != 4)
         continue;
       int out[2];
       fflush(stdout);

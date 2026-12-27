@@ -268,6 +268,12 @@ def find_tests() -> list[Test]:
         add(Test("host/guard " + args, "host", ["python3", f"{T}/sa_guard.py", *args.split()], f"{T}/sa_guard.py",
                  env={"OUT": out + "o"}, tree=own, lock="metadata" if own else "", quick=quick))
 
+    # Every edge while every sensor moves at once: all the settings and shifts
+    # (host/sa_edges is the quick set of it)
+    for w in ("x68", "ml2"):
+        add(Test(f"host/edges full {w}", "slow", ["sh", f"{T}/sa_edges_run.sh", "full"], f"{T}/sa_edges_run.sh",
+                 env={"OUT": out + "o", "WIRING": w}, timeout=7200))
+
     # Soul Instant 68: the frames, the loader's debug wires, the readers' program
     # in their chip, the talker's in its own, and all of it together
     I = "fw/keyboards/soul-instant/tests"
