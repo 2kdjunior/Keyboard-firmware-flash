@@ -159,6 +159,12 @@ const mock = () => {
       // Stop while it is still watching the board
       await p.click("#fstart"); await p.waitForTimeout(150); await p.click("#fstop");
       ok(await p.waitForFunction(() => /Key finder stopped/.test(document.querySelector("#status").textContent), null, { timeout: 8000 }).then(() => true, () => false), "Stop works while it watches the board");
+      // One is set up and on its Actuation page; then the other one, not set up yet, is plugged in instead
+      await d.start("60", "", "One"); for (let i = 0; i < 18; i++) await d.press(i);
+      await d.finish("One"); await p.click('.tabs button[data-tab="keys"]');
+      await p.evaluate(() => window.__unplug()); await d.br.line("M ry"); await d.br.line("B"); await p.evaluate(() => window.__plug("50524554454E440000000003"));
+      await p.waitForFunction(() => /not set up/.test(document.querySelector("#devname").textContent)); await p.waitForTimeout(400);
+      ok(await p.isVisible("#finderbox #fstart") && await p.isHidden("#kb") && await p.isDisabled('.tabs button[data-tab="keys"]'), "a keyboard that is not set up, plugged in for one that is: its key finder shows, not the last one's keys");
       await d.end();
     }
     // ---- The others, straight through

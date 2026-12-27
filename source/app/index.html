@@ -2990,6 +2990,13 @@ async function woke() {
 // The connected keyboard went away. A restart (install, key finder) comes
 // back by itself within a moment; otherwise the page says so and waits.
 let unplugTimer = null;
+// No settings to show: the other pages still have the last keyboard's
+function onlyHome(why) {
+  document.body.classList.remove("connected");
+  document.querySelectorAll("[data-tab]").forEach((b) => { if (b.dataset.tab !== "home") { b.disabled = true; b.title = why; } });
+  $("profile").disabled = true;
+  goPage("home");
+}
 function unplugged() {
   const name = kbName || "The keyboard", open = lost();
   if (liveOn) toggleLive();
@@ -3004,11 +3011,8 @@ function unplugged() {
     if (kb || busy || attaching) return;
     if (other) return autoAttach(other);
     $("settings").classList.add("hidden"); $("importbox").classList.add("hidden"); $("kbswap").classList.add("hidden");
-    document.body.classList.remove("connected");
     $("devpill").className = "devpill"; $("devname").textContent = "No keyboard"; $("devname").title = ""; $("devfw").textContent = `${name} was unplugged`;
-    document.querySelectorAll("[data-tab]").forEach((b) => { if (b.dataset.tab !== "home") { b.disabled = true; b.title = "Connect a keyboard first"; } });
-    $("profile").disabled = true;
-    goPage("home");
+    onlyHome("Connect a keyboard first");
     if (!desktop) $("connect").classList.remove("hidden");
     const gone = lost() || open; clean();   // said once
     status(`${name} was unplugged. ${gone || "Its settings are on the keyboard, and show again when you plug it in."}`);
@@ -3084,6 +3088,7 @@ async function connected(transport, isPretend, device = null) {
       $("devpill").className = "devpill on";
       $("devname").textContent = "Soul AT32 (not set up)";
       $("devfw").textContent = "Run the key finder";
+      onlyHome("Find its keys first");
       $("connect").classList.add("hidden"); $("pretend").classList.add("hidden");
       await readSoulUpdate(info, ""); showUpdate();
       return;
