@@ -40,6 +40,7 @@ const MS = { poll: 250, back: 25000, soul: 25000, tick: 400, attach: 4000, settl
 const NAMED = ["settings", "save", "install", "record", "learned", "proof", "ready", "writing", "cut", "nosoul", "back", "backing", "backfail"];   // these say which keyboard, small, above the title
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const soulKind = (f) => identify(f.vid, f.pid)?.kind === "soul";
 const isSoul = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId;
 
 // A device nobody listed that may be a keyboard: it has a channel of its own
@@ -82,8 +83,9 @@ export function mountAddKb(el, env = {}) {
       f.name ||= d.productName || "";
       f.collections.push(...(d.collections || []));
     }
-    const list = [...seen.values()];
-    return list.some((f) => f.listed) ? list.filter((f) => f.listed) : list;
+    const list = [...seen.values()], known = list.filter((f) => f.listed);
+    // (while another one is added, the Soul ones that are there don't hide one nobody listed)
+    return known.length && !(S.others && known.every(soulKind)) ? known : list;
   }
   // (while another keyboard is added, the Soul ones that were there already don't count)
   const newSoul = async () => (await hidList()).find((d) => isSoul(d) && !S.others?.has(d));
@@ -122,7 +124,7 @@ export function mountAddKb(el, env = {}) {
     if (S.screen && STEP_OF[S.screen] !== 1) return false;
     let h = null;
     for (const d of [...await hidList(), ...await usbList()]) { const k = keyOf(d.vendorId, d.productId), x = st.get(`soulhe-addkb-half-${k}`); if (x && !(x.done && x.key === k)) h = x; }
-    if (!h || !st.learned(h.key)?.template || list.some((f) => f.key === h.key || identify(f.vid, f.pid)?.kind === "soul")) return false;
+    if (!h || !st.learned(h.key)?.template || list.some((f) => f.key === h.key || (!S.others && soulKind(f)))) return false;
     await takeUp(h);
     return true;
   }
@@ -134,7 +136,8 @@ export function mountAddKb(el, env = {}) {
   async function goOn(h) {
     S.wrote = true;
     if (h.done) return go("backfail", { why: "This keyboard waits for a firmware." });
-    if (h.to === "cut") { await prepare(); if (S.screen !== "ready") return; }
+    // (no Soul for it any more: what is on it is half a firmware, so its own has to go back)
+    if (h.to === "cut") { await prepare(); if (S.screen === "cantfit") return go("backfail", { why: S.why }); if (S.screen !== "ready") return; }
     go(h.to, { why: "The last try was not finished." });
   }
 
@@ -145,14 +148,14 @@ export function mountAddKb(el, env = {}) {
     const list = await look(), soulIn = await soulHere();
     if (run !== S.run) return;
     S.list = list;
-    if (S.others && !list.some((f) => identify(f.vid, f.pid)?.kind === "soul")) S.others = null;   // all unplugged: the next one is just a keyboard
+    if (S.others && !list.some(soulKind)) S.others = null;   // all unplugged: the next one is just a keyboard
     if (await halfWay(list)) return;
     if (soulIn && !["finder", "keys", "done", "back", "backing", "backfail", "start"].includes(S.screen)) {
-      if (["writing", "proof", "reading"].includes(S.screen)) return;   // that step waits for it by itself
+      if (["writing", "proof", "reading", "nosoul"].includes(S.screen)) return;   // that step waits for it by itself
       const last = st.last();
       if (last?.vid != null) { S.key = last.key; S.facts = factsFor({ key: last.key, vid: last.vid, pid: last.pid, name: last.name }); S.info = describe(S.facts); S.ways = waysFor(S.facts); S.way = S.ways.find((w) => w.id === last.way) || null; S.learned = st.learned(S.key); }
       else { S.key = null; S.facts = null; S.way = null; S.learned = null; S.info = { name: "Your keyboard" }; }
-      return go("start");
+      return go("start", { from: S.screen });
     }
     if (S.screen === "back" && S.key && list.some((f) => f.key === S.key)) return go("backdone");
     const step = STEP_OF[S.screen] ?? 1;
@@ -160,12 +163,13 @@ export function mountAddKb(el, env = {}) {
       if (["finder", "keys", "done"].includes(S.screen) && !list.length) go("wait");
       return;
     }
-    const rest = list.filter((f) => identify(f.vid, f.pid)?.kind !== "soul");
+    const rest = list.filter((f) => !soulKind(f));
     if (!rest.length) return S.screen === "wait" ? undefined : go("wait");
     if (["found", "never"].includes(S.screen) && rest.some((f) => f.key === S.key && f.two === S.facts.two)) return;
     const same = ["found", "never"].includes(S.screen) && rest.find((f) => f.key === S.key);
     if (same) return choose({ ...same, devId: S.facts.devId });
     if (rest.length === 1 && (rest[0].listed || st.learned(rest[0].key))) return choose(rest[0]);   // one we know, or learned before
+    S.list = rest;
     go("pick");
   }
 
@@ -212,7 +216,7 @@ export function mountAddKb(el, env = {}) {
   }
   function go(screen, extra = {}) {
     S.moved = !!S.screen;
-    S.screen = screen; S.canHelp = false; Object.assign(S, extra);
+    S.screen = screen; S.canHelp = false; S.from = ""; Object.assign(S, extra);
     if (S.key && S.way && STEP_OF[screen] >= 2 && !["backdone"].includes(screen))
       st.note(S.key, { vid: S.facts?.vid ?? null, pid: S.facts?.pid ?? null, name: S.info?.name || "", devId: S.facts?.devId ?? null, way: S.way.id, screen });
     draw(SCREENS[screen]());
@@ -444,7 +448,7 @@ export function mountAddKb(el, env = {}) {
     nosoul: () => ({
       html: `<div><h2>Soul did not start</h2><p>Soul was written, but the keyboard has not come back yet. Unplug it, wait five seconds, plug it back in.</p></div><span class="akb-wait">Watching for it</span>`,
       main: ["Put my stock firmware back", () => backLearned("updater")], more: [["Try the install again", () => install(true)]],
-      ready() { tick = setInterval(async () => { if (S.screen === "nosoul" && await soulHere()) go("start"); }, ms.tick); },
+      ready() { tick = setInterval(async () => { if (S.screen === "nosoul" && await soulHere()) { whole(); S.fresh = true; go("start"); } }, ms.tick); },
     }),
 
     // Step 4
@@ -454,12 +458,19 @@ export function mountAddKb(el, env = {}) {
         const t0 = Date.now();
         let same = 0, last;
         page.scan?.();
-        tick = setInterval(() => {
+        tick = setInterval(async () => {
           const s = soulState();
           same = s && s.setUp === last ? same + 1 : 0; last = s?.setUp;
-          if (same >= 2) remember();
-          if (same >= 2) go(s.setUp ? "keys" : "finder");   // the page may still be connecting: only a steady answer counts
-          else if (Date.now() - t0 > ms.attach) go(finderBox() || page.soul ? "finder" : "keys");
+          if (same >= 2) {   // the page may still be connecting: only a steady answer counts
+            clearInterval(tick);
+            const other = await another();
+            if (S.screen !== "start") return;
+            if (other) return notThisOne();
+            // (its write was not finished as far as we knew, and yet Soul runs: it is on)
+            const h = half();
+            if (h) { st.set(HALF(), { ...h, to: "cut", done: true }); S.fresh = true; }
+            remember(); go(s.setUp ? "keys" : "finder");
+          } else if (Date.now() - t0 > ms.attach) go(finderBox() || page.soul ? "finder" : "keys");
         }, ms.tick / 2);
       },
     }),
@@ -700,7 +711,7 @@ export function mountAddKb(el, env = {}) {
   async function where() {
     const t = S.learned.template, apart = !t.enter?.sameId;
     if (apart && t.device?.vid != null && await here(keyOf(t.device.vid, t.device.pid)) && !(await here(S.key))) return "updater";
-    return await here(S.key) ? "stock" : await soulHere() ? "soul" : "updater";
+    return await here(S.key) ? "stock" : await soulHere() && !(await another()) ? "soul" : "updater";
   }
   // Is it back with the maker's firmware? Where its update mode has the same USB number, the parts it has tell
   async function isBack() {
@@ -712,9 +723,10 @@ export function mountAddKb(el, env = {}) {
 
   // The proof: the owner's own firmware, written by Soul HE, comes back alive
   async function proof(again = false) {
-    const s = await check(again === true);
+    again = again === true || !!half();   // it may wait for a firmware already
+    const s = await check(again);
     go("proof");
-    try { await write(s.bytes, again === true ? await where() : "stock", "Writing your firmware", "prooffail"); }
+    try { await write(s.bytes, again ? await where() : "stock", "Writing your firmware", "prooffail"); }
     catch (e) { return go("prooffail", { why: e.message }); }
     bar(1, "Waiting for the keyboard to come back");
     await sleep(ms.settle);
@@ -774,10 +786,27 @@ export function mountAddKb(el, env = {}) {
     const l = S.learned, key = S.key, id = await serial();
     if (id) { l.soul = id; st.keepLearned(key, l); }
   }
+  // Is the Soul keyboard on the page another one than the one we work on? The
+  // chip's own number says so. Before that is known: one that has its own
+  // firmware, or half of one, does not run Soul with its keys set up
+  async function another() {
+    if (S.fresh || !S.learned?.template) return false;
+    const id = await serial(), h = HALF() && st.get(HALF());
+    if (id && S.learned.soul) return id !== S.learned.soul;
+    if (h?.key !== S.key) return false;
+    return h.done ? h.to !== "cut" : h.to === "prooffail" || (h.to === "cut" && soulState()?.setUp === true);
+  }
+  // Back to where we were: from here on that Soul keyboard doesn't count
+  async function notThisOne() {
+    const from = S.from;
+    if (from && STEP_OF[from] !== 1) { S.others = new Set((await hidList()).filter(isSoul)); return go(from); }
+    S.key = null; S.facts = null; S.way = null; S.learned = null; S.info = { name: "Your keyboard" };
+    go(soulState()?.setUp === false ? "finder" : "keys");
+  }
   const goBack = () => go("back", { why: "" });
   async function backLearned(from) {
-    const s = await check(true), id = from === "soul" && S.learned?.soul ? await serial() : "";
-    if (id && id !== S.learned.soul) throw new Error(`This is another keyboard with Soul on it, not the ${S.info.name}. Nothing was written.`);
+    const s = await check(true);
+    if (from === "soul" && await another()) throw new Error(`This is another keyboard with Soul on it, not the ${S.info.name}. Nothing was written.`);
     if (from === "soul" && await soulHere() && await here(S.key)) throw new Error(`Another ${S.info.name} is plugged in. Unplug the other one, so it is clear which one is meant. Nothing was written.`);
     go("backing");
     try { await write(s.bytes, from === "soul" && await soulHere() ? "soul" : await where(), "Writing your firmware", "backfail"); }

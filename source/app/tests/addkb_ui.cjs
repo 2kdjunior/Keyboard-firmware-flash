@@ -250,6 +250,25 @@ const world = (opt) => {
     await board("FFFF456789ABCDEF01234567"); await p.waitForTimeout(150); await more(p, "Some keys are wrong"); await scr(p, "back"); await main(p); await p.waitForSelector(".akb-say.akb-bad");
     ok(/another keyboard with Soul/.test(await txt(p)) && !/cmd:d7/.test(await log(p)), "another Soul keyboard: the stock firmware does not go on it");
     await board("0123456789ABCDEF01234567"); await p.waitForTimeout(150); await main(p); await scr(p, "backdone"); ok(true, "its own: goes back");
+    // A4f. another Soul keyboard comes in while the half written one is out: it is
+    // never taken for it, and the maker's firmware of the one never goes to the other
+    const soulPage = (setUp) => p.evaluate((u) => W.ui.setPage({ soul: () => (W.all().some((d) => d.productId === 1) ? { setUp: u } : null), link: () => null }), setUp);
+    const cutOff = async (setUp) => { p = await open({}, p); await start(p); await toReady(p); await soulPage(setUp); await p.evaluate(() => { W.opt.cut = true; }); await main(p); await scr(p, "cut"); await p.evaluate(() => W.add(W.soul())); };
+    await cutOff(true); await p.waitForTimeout(700); ok(await p.$('.akb[data-screen="cut"]'), "another Soul keyboard, with its keys set up: still on the one that was cut off");
+    await more(p, "Put my stock firmware back"); await scr(p, "backfail"); ok(!/cmd:d7|replay:updater/.test(await log(p)), "nothing is asked of the other one");
+    await p.evaluate(() => W.add(W.updater())); await main(p); await scr(p, "backdone"); ok(/replay:updater:stock$/.test(await log(p)), "the cut off one back in: it gets its firmware");
+    await cutOff(false); await scr(p, "finder"); await soulPage(true); await scr(p, "keys"); await more(p, "Some keys are wrong"); await scr(p, "back"); await main(p); await scr(p, "backdone");
+    ok(/cmd:d7 replay:updater:stock$/.test(await log(p)), "Soul did get on it before it broke off: on to its keys, and its way back works");
+    // A4g. "Add another keyboard" next to a Soul one: one nobody listed is seen too, and one that waits for a firmware
+    p = await open({ start: "soul" }, p); await scr(p, "keys"); await p.evaluate(() => W.ui.add()); await scr(p, "wait"); await p.evaluate(() => W.add(W.maker())); await scr(p, "pick");
+    ok((await p.$$("[data-pick]")).length === 1 && /Mystery 65 HE/.test(await txt(p)), "add another: a keyboard nobody listed shows up next to the Soul one, and only that");
+    const closed = async (opt) => { p = await open({}, p); await start(p); await toReady(p); await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "writing"); await p.waitForTimeout(150); p = await open({ stay: true, none: true, ...opt }, p); await scr(p, "wait"); };
+    await closed({}); await soulPage(true); await p.evaluate(() => W.add(W.soul())); await scr(p, "keys"); ok(await p.evaluate(() => W.ui.state.key === null), "started again with only the other Soul keyboard: it is not called the half written one");
+    await p.evaluate(() => { W.add(W.updater()); W.ui.add(); }); await scr(p, "cut"); await main(p); await scr(p, "keys"); ok(/^replay:updater:soul$/.test(await log(p)), "add another: the one that waits for a firmware is known, and finished");
+    // A4h. half written, and this version has no Soul for it, or the copy is damaged: never "works as before"
+    await closed({ nofit: true }); await p.evaluate(() => W.add(W.updater())); await scr(p, "backfail"); ok(!/works as before/.test(await txt(p)), "half written and no Soul for it: says so"); await main(p); await scr(p, "backdone"); ok(true, "and its own firmware goes back");
+    await closed({}); await p.evaluate(() => { localStorage.setItem("soulhe-addkb-stock-1234-5678", "null"); W.add(W.updater()); }); await scr(p, "needstock");
+    await give(() => main(p), { name: "stock.bin", mimeType: "application/octet-stream", buffer: stockBuf }); await scr(p, "learned"); await main(p); await scr(p, "proofgood"); ok(/replay:updater:stock$/.test(await log(p)), "half written and the copy damaged: the file you bring goes on the waiting keyboard");
     // A4e. a shared file that is not safe
     p = await open({ vet: true }, p); await start(p); await scr(p, "found"); await p.click(".akb-fold summary"); await give(() => p.click("[data-open-learned]"), file("x.json", shared)); await p.waitForSelector(".akb-say.akb-bad");
     ok(/not safe/.test(await txt(p)) && !(await p.evaluate(() => localStorage.getItem("soulhe-addkb-learned-1234-5678"))), "a file that would harm: refused, nothing kept");
