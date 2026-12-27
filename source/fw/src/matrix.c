@@ -970,13 +970,15 @@ matrix_in_noise(uint32_t key, bool in_noise) {
            (int32_t)mean16[key] + gate16[key];
 #endif
   uint32_t floor = noise_floor[key];
-#if defined(MATRIX_LIVE)
+#if defined(MATRIX_FILTER2)
   // One that goes down for sure (matrix_live_sure) is over what noise there is
   if (intent_state[key].sure)
     return false;
   // A pressed key: a quarter less. One that fired right over its noise and
   // dipped a count back in let go at once and pressed again, the more often
-  // the more often it is read (sa_live_test.c). (The floor is twice the noise
+  // the more often it is read (sa_live_test.c), and on a noisy board without
+  // live readings too now that the filter keeps up with the key
+  // (fw/tests/boards: 1 of 400 presses). (The floor is twice the noise
   // and 2 counts, so a key at rest stays well under this too)
   // Gone into its noise on the way up: a quarter more to come out again. One
   // that was let go and flickered out was a press at a very shallow point
