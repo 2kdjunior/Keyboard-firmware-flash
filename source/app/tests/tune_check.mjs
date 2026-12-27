@@ -4,7 +4,7 @@
 // puts everything back (undo.mjs), what Key Print has and still needs
 // (printplan.mjs), and the presets against the firmware's limits.
 // usage: node tune_check.mjs
-import { Keyboard, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, SOCD, toUnits, toMm } from "../protocol.mjs";
+import { Keyboard, webHidTransport, AK, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, SOCD, toUnits, toMm } from "../protocol.mjs";
 import { fakeKeyboard } from "../fake.mjs";
 import { mmText, snap, nudge, readNumber, speedText } from "../tune.mjs";
 import { readAll, putAll, createUndo, stopped } from "../undo.mjs";
@@ -96,6 +96,32 @@ ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
   ok(/did not go back/.test(e) && u.of("quick"), "not all of it went back: it says so and Undo is still there");
   kb.setActuations = set; await u.undo("quick");
   ok(JSON.stringify(await readAll(kb, 0, ctx)) === first && !u.of("quick"), "pressed again: everything is back");
+}
+// A macro key's steps were recorded over since: Undo brings the old steps back too
+{
+  const kb = new Keyboard(fakeKeyboard()), ctx = { kb, kbId: "a", profile: 0, gameKeys: true, v208: true }, u = createUndo(ctx);
+  const key = new Uint8Array(12), steps = (kc) => Uint8Array.from([kc, 1, 0, 0, kc, 0, 0, 0]); key.set([0, 40, AK.MACRO, 0]);
+  await kb.setMacros(0, steps(4)); await kb.setAdvancedKey(0, 2, key);
+  const was = [...(await kb.macros(0))].join(), all = JSON.stringify(await readAll(kb, 0, ctx));
+  await u.begin("quick", "Typing"); u.done();
+  await kb.setAdvancedKey(0, 2, new Uint8Array(12)); await kb.setMacros(0, steps(9));
+  await u.undo("quick");
+  ok([...(await kb.macros(0))].join() === was && JSON.stringify(await readAll(kb, 0, ctx)) === all, "a macro recorded over since: the key plays its old steps again");
+}
+// An answer that comes after the program gave up is not the next command's
+{
+  const ls = [], fake = fakeKeyboard(); let slow = 0, line = Promise.resolve();   // answers come in the order asked
+  const device = { opened: true, addEventListener: (t, f) => ls.push(f), async sendReport(id, out) { const q = new Uint8Array(out), ms = slow; slow = 0;
+    line = line.then(async () => { const r = await fake(q); await sleep(ms); ls.forEach((f) => f({ data: new DataView(r.buffer) })); }); } };
+  const kb = new Keyboard(await webHidTransport(device));
+  await kb.setActuations(0, 0, [...Array(68)].map((_, i) => ({ point: 10 + i, rtDown: 1, rtUp: 1, continuous: false })));
+  const right = JSON.stringify(await kb.actuations(0));
+  slow = 1600; let e = "";
+  try { await kb.actuations(0); } catch (x) { e = x.message; }
+  const late = await kb.actuations(0).catch((x) => x.message);
+  ok(/did not answer/.test(e) && JSON.stringify(late) === right, "a late answer is thrown away: every key keeps its own numbers");
+  await kb.setActuations(0, 0, [{ point: 77, rtDown: 1, rtUp: 1, continuous: false }]);
+  ok((await kb.actuations(0))[0].point === 77, "and the next commands get their own answers");
 }
 // The cable comes out half way: Undo works once it is back
 {
