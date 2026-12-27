@@ -1432,7 +1432,7 @@ static uint8_t sa_live_bad;
 
 // May live address `s` be read early right after row `c`? (Only then is it
 // known what is left there: every key of it has one before it)
-SA_COLD static bool sa_early_ok(uint32_t s, uint32_t c) {
+SA_LIVE static bool sa_early_ok(uint32_t s, uint32_t c) {
   const sa_chain_ram_t *const r = &sa_ram.chain;
   const uint32_t keys = r->hw.live_keys[s];
   for (uint32_t k = 0; k < keys >> 24; k++) {
