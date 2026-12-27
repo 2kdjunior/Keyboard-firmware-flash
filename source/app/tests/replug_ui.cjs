@@ -64,12 +64,17 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
 
   await p.evaluate(() => plug("B")); await p.waitForTimeout(800);
   ok((await name()) === "Soul 68 HE", "a second one plugged in: the page stays on the first");
-  await p.evaluate(() => unplug("A"));
+  await p.evaluate(() => { localStorage.setItem("soulhe-madlions-settings", JSON.stringify({ pid: 0x105c, name: "MAD68 HE", at: new Date().toISOString(), raw: {}, applied: false })); unplug("A"); });
   ok(await p.waitForFunction(() => document.querySelector("#kb").children.length === 104 && document.body.classList.contains("connected"), null, { timeout: 9000 }).then(() => true, () => false), "the first unplugged: the other one takes over, no empty page");
+  ok(await is("Keychron K10 HE ANSI"), "and it goes by its own name", await name());
+  ok(await p.evaluate(() => { const v = JSON.parse(localStorage.getItem("soulhe-madlions-settings")); localStorage.removeItem("soulhe-madlions-settings"); return !v.kb; }) && !(await p.isVisible("#importbox")), "a MadLions keyboard's own settings are not taken by, or offered to, a Keychron");
   await p.waitForFunction(() => Object.keys(files).length === 3, null, { timeout: 8000 });
   await p.click('.tabs [data-tab="board"]');
   ok((await p.locator("#shkept > ul [data-kept]").count()) === 1 && (await p.locator('[data-fold="keptother"] [data-kept]').count()) === 1, "it shows its own copies, and the other keyboard's newest apart");
   await p.click('[data-fold="keptother"] summary'); await p.click('[data-fold="keptother"] [data-kept]');
+  await p.waitForSelector("#shgo"); const first = await p.textContent("#shpreview");
+  ok(/Saved on Soul 68 HE, which has other keys/.test(first) && /keys here aren't in it and stay as they are/.test(first) && !/Restored|are back/.test(await p.textContent("#status")), "a copy of a keyboard with other keys: what goes where is shown first, nothing is written yet", first);
+  await p.click("#shgo");
   const w = await says(/Your settings are back on the keyboard/, 30000); ok(w && /Typing/.test(await p.textContent("#devprof")) === false, "the 68-key copy goes onto the 104-key keyboard", await p.innerText("#status"));
   const depth = await p.evaluate(() => { const at = (t) => [...document.querySelectorAll("#kb .k")].find((e) => e.querySelector(".lab").textContent === t)?.querySelector(".sub").textContent; return [at("A"), at("Num 7")]; });
   ok(depth[0] === "1.5" && depth[1] !== "1.5", "A has its 1.50 mm, the number pad keeps its own", depth.join());

@@ -20,3 +20,13 @@ export function placeKeys(layout) {
   if (top < 0) { for (const k of keys) k.y -= top; height -= top; }
   return { keys, width, height };
 }
+
+// A keyboard there is no picture of: its keys in plain rows, in their own
+// order, named by what they send. keymap: its layers as they are now; codes:
+// BOARD.keycodes. The number of keys never picks a picture by itself.
+export function plainBoard(name, keymap, codes) {
+  const main = keymap[0], at = (n) => main.indexOf(codes.find(([x]) => x === n)[1]), layout = [];
+  main.forEach((_, key) => (layout[Math.floor(key / 15)] ||= []).push({ key }));
+  return { name, numKeys: main.length, numLayers: keymap.length, layout, defaultKeymap: keymap, named: true,
+    pairs: [["KC_A", "KC_D"], ["KC_W", "KC_S"]].map((p) => p.map(at)).filter((p) => !p.includes(-1)) };
+}

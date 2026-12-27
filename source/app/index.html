@@ -52,7 +52,7 @@
         <span>Numbers: how deep, in mm</span>
       </div>
       <span class="spacer"></span>
-      <button class="small" data-sel="wasd">W A S D</button>
+      <button class="small" data-sel="wasd" data-caps>W A S D</button>
       <button class="small" data-sel="all">All keys</button>
       <button class="small" data-sel="none">Clear</button>
       <button class="small toggle" id="presspick" aria-pressed="false" title="Press keys on your keyboard to pick them here">Pick by pressing</button>
@@ -204,7 +204,7 @@
       <b id="presettitle">Quick setup</b><button class="q" type="button" popovertarget="h-quick" aria-label="What the quick setups do">?</button>
       <div class="pop" id="h-quick" popover>
         <p><b>Competitive</b>: fast on every key. Resting fingers don't fire.</p>
-        <p><b>Movement keys</b>: fastest on W A S D, with SOCD. Valorant only: CS2 and FACEIT ban SOCD.</p>
+        <p><b>Movement keys</b>: fastest on <span data-caps>W A S D</span>, with SOCD. Valorant only: CS2 and FACEIT ban SOCD.</p>
         <p><b>Lowest point</b>: fires at 0.10 mm and learns your misclicks as you play.</p>
         <p><b>Typing</b>: every key fires at 1.50 mm. Calm and predictable.</p>
         <p>Each one sets every key in this profile. You can undo it.</p></div>
@@ -267,12 +267,12 @@
   <section data-panel="socd" class="hidden">
     <h3 class="sr">SOCD (two keys pressed at once)</h3>
     <p class="note">When both keys of a pair are down, SOCD decides which one the game gets. <b>CS2 kicks you for it;</b> Valorant allows it.</p>
-    <div class="pickhint" id="socdpick">Click two keys on the keyboard above (for example A and D).</div>
+    <div class="pickhint" id="socdpick" data-caps>Click two keys on the keyboard above (for example A and D).</div>
     <div id="socdquick" class="hidden"></div>
     <div id="socdprio" class="hidden">
       <h2>Who wins when both are down?</h2>
       <div class="prio">
-        <label class="mode"><input type="radio" name="prio" value="1" checked><b>Last key pressed</b><small>The key you pressed most recently wins. The usual choice for A/D. Elsewhere called Snap Tap.</small></label>
+        <label class="mode"><input type="radio" name="prio" value="1" checked><b>Last key pressed</b><small>The key you pressed most recently wins. The usual choice for <span data-caps>A/D</span>. Elsewhere called Snap Tap.</small></label>
         <label class="mode"><input type="radio" name="prio" value="2"><b>Deeper key</b><small>Whichever key is pressed further down wins. Elsewhere called Rappy Snappy.</small></label>
         <label class="mode"><input type="radio" name="prio" value="3"><b id="prioa">First key</b><small>This key always wins while it is down.</small></label>
         <label class="mode"><input type="radio" name="prio" value="4"><b id="priob">Second key</b><small>This key always wins while it is down.</small></label>
@@ -284,7 +284,7 @@
     <h2 style="margin-top:24px;margin-bottom:12px">Your SOCD pairs (profile <span id="socdprof">1</span>)</h2>
     <div class="socdlist" id="socdlist"><p class="note">None yet.</p></div>
     <details class="tuck" id="socdgames" style="margin-top:16px"></details>
-    <details class="tuck"><summary>Key Print's advice for A/D, W/S and two pairs you choose</summary>
+    <details class="tuck"><summary><span data-caps>Key Print's advice for A/D, W/S and two pairs you choose</span></summary>
       <div id="pairs" style="margin-top:12px"></div>
       <div class="row"><button id="pairsread" disabled>Read Key Print's advice</button><button id="pairssave" disabled>Save the pairs</button></div>
     </details>
@@ -529,7 +529,8 @@ import { createGuard } from "./guard.mjs";
 import { createShare, collectKeyboard, toJson } from "./share.mjs";
 import { createWatcher } from "./watcher.mjs";
 import { createWinLock } from "./winlock.mjs";
-import { placeKeys } from "./ui/layout.mjs";       // where each key sits on the picture
+import { placeKeys, plainBoard } from "./ui/layout.mjs";       // where each key sits on the picture
+import { keycodeOf, pcKeys, pcText, readPcKeys } from "./keycode.mjs";   // what the PC's own layout has on a key
 import { createShell } from "./ui/shell.mjs";     // the frame: toast, profile buttons, "?" popovers, add a keyboard
 import { esc, miniBoard, fitMini } from "./ui208.mjs";
 import { mmText, snap, speedText, editNumbers } from "./tune.mjs";   // typing, arrow keys and wheel on the numbers
@@ -580,6 +581,8 @@ const mmms = (u) => speedText(u, travelUm);
 
 function label(kc) {
   if (kc >= BOARD.moMin && kc < BOARD.moMin + 8) return "Fn" + (kc - BOARD.moMin);
+  if (kc >= BOARD.moMin + 8 && kc < BOARD.moMin + 16) return "Profile " + (kc - BOARD.moMin - 7);   // Wooting builds have a key for each profile
+  if (pcKeys.has(kc)) return pcKeys.get(kc);
   let n = kcName.get(kc) || "?";
   n = n.replace(/^KC_|^SP_/, "").replace(/_/g, " ").toLowerCase();
   const short = { "escape": "Esc", "backspace": "Bksp", "enter": "Enter", "space": "", "left shift": "Shift", "right shift": "Shift",
@@ -590,7 +593,9 @@ function label(kc) {
     // 2.25: the keyboard-only actuation and Rapid Trigger keys
     "actuation deeper": "Fire later", "actuation higher": "Fire sooner", "rapid trigger less": "RT less", "rapid trigger more": "RT more",
     // what a bigger, ISO or JIS keyboard has more, short enough for a cap
-    "print screen": "PrtSc", "scroll lock": "ScrLk", "num lock": "Num", "application": "Menu", "audio mute": "Mute", "nonus hash": "#", "nonus backslash": "\\",
+    "print screen": "PrtSc", "scroll lock": "ScrLk", "num lock": "Num", "application": "Menu", "audio mute": "Mute", "nonus hash": "#",
+    // JIS: what is printed on them
+    "international 1": "ろ", "international 2": "かな", "international 3": "¥", "international 4": "変換", "international 5": "無変換", "nonus backslash": "\\",
     "kp slash": "Num /", "kp asterisk": "Num *", "kp minus": "Num -", "kp plus": "Num +", "kp enter": "Num ↵", "kp dot": "Num ." };
   if (n in short) return short[n];
   n = n.replace(/^kp /, "Num ").replace(/^international /, "Int ");
@@ -816,8 +821,10 @@ function pick(k, range) {
   if (!PICK_PAGES.has(page) && page !== "live" && !lights?.painting()) return;   // nothing to pick for here
   if (remap.on || page === "pad") { sel.delete(k) || sel.clear(); range = false; }   // one key at a time
   if (range && lastClick !== null) {
-    const [a, b] = [Math.min(lastClick, k), Math.max(lastClick, k)];
-    for (let i = a; i <= b; i++) sel.add(i);
+    // the keys you see between the two, in the order they are drawn: a key's
+    // own number can be from another row (ISO Enter, a tall number pad key)
+    const row = placeKeys(BOARD.layout).keys.map((x) => x.key), [a, b] = [row.indexOf(lastClick), row.indexOf(k)].sort((x, y) => x - y);
+    for (const i of row.slice(Math.max(a, 0), b + 1)) sel.add(i);
   } else if (sel.has(k)) sel.delete(k);
   else sel.add(k);
   lastClick = k;
@@ -1024,13 +1031,14 @@ $("savekeys").addEventListener("click", () => save(async () => {
       i = j + 1;
     }
     // Read everything back, so the picture shows what the keyboard really has
+    $("savebar").classList.remove("dirty");   // (written: not a change that is lost)
     await loadProfile();
     clean("Saved");
     const other = keys.filter((k) => JSON.stringify([act[k], soul[k]]) !== JSON.stringify([acts[k], souls[k]])).length;
     if (other) status(`Saved, but the keyboard kept its own number on ${other} key${other > 1 ? "s" : ""}. The picture shows what it has now.`);
     else status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.`, "ok");
   } catch (e) {
-    status(`Not saved: ${goneWords(e)}.`, "bad");
+    status(`Not saved: ${goneWords(e)}.`, "bad"); $("savebar").classList.add("dirty");
     // Part of it may be on the keyboard: read what it has, and leave the change open to save again
     try { const a = await kb.actuations(profile), s = await kb.soulKeys(profile); act = a; soul = s; paintKeys(); } catch { /* gone: read again when it is back */ }
   }
@@ -1120,7 +1128,7 @@ function drawSocd() {
   if (!pr) {
     $("socdpick").textContent = sel.size > 2 ? `${sel.size} keys are picked. Press Clear, then click just two keys on the keyboard above.`
       : sel.size === 1 ? `${keyName([...sel][0])} picked. Click one more key on the keyboard above.`
-      : "Click two keys on the keyboard above (for example A and D).";
+      : pcText("Click two keys on the keyboard above (for example A and D).");
   } else {
     const [a, b] = pr;
     const cur = socdAll.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
@@ -1428,8 +1436,13 @@ const KC_PLAIN = { 0: "None (does nothing)", 1: "Transparent (uses the layer bel
   // 2.25 (fw/src/soul_live.c): every key of the profile one step, from the keyboard
   0xe2: "Fire later (actuation 0.1 mm deeper)", 0xe3: "Fire sooner (actuation 0.1 mm higher)",
   0xe4: "Rapid Trigger less sensitive (0.05 mm)", 0xe5: "Rapid Trigger more sensitive (0.05 mm)" };
-$("kc").innerHTML = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => `<option value="${v}">${KC_PLAIN[v] || n.replace(/^KC_|^SP_/, "")}</option>`).join("")
-  + [1, 2, 3].map((l) => `<option value="${BOARD.moMin + l}">Hold for layer ${l} (MO(${l}))</option>`).join("");
+function fillKc() {
+  const v0 = $("kc").value;
+  $("kc").innerHTML = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => `<option value="${v}">${esc(KC_PLAIN[v] || pcKeys.get(v) || n.replace(/^KC_|^SP_/, ""))}</option>`).join("")
+    + [1, 2, 3].map((l) => `<option value="${BOARD.moMin + l}">Hold for layer ${l} (MO(${l}))</option>`).join("");
+  if (v0) $("kc").value = v0;
+}
+fillKc();
 $("layer").addEventListener("change", () => inTurn(async () => { const l = +$("layer").value; if (kb) keymap[l] = await kb.keymap(profile, l); paintKeys(); }));
 $("kcset").addEventListener("click", async () => {
   if (sel.size !== 1) { status("Pick exactly one key for the keymap.", "bad"); return; }
@@ -1897,8 +1910,8 @@ const stockDev = (k) => k.devices.find((x) => hasPage(x, STOCK_HID.usagePage)) |
 const xchgs = new WeakMap();
 const savedStock = (pid) => { try { const v = JSON.parse(localStorage.getItem(STOCK_KEY) || "null"); return v && (pid === undefined || v.pid === pid) ? v : null; } catch { return null; } };
 // The MadLions model under the Soul keyboard connected now (its stock
-// firmware's product ID); Soul AT32 boards have none
-const stockPidOf = () => (BOARD.at32 ? null : BOARD.generic ? BOARD.stockPid : 0x105c);
+// firmware's product ID); Soul AT32 boards, a Keychron, a Wooting and a self-built one have none
+const stockPidOf = () => (BOARD.at32 || BOARD.named || BOARD.instant ? null : BOARD.generic ? BOARD.stockPid : 0x105c);
 // The MadLions settings that belong to the keyboard connected now, or null.
 // They are only ever offered to the one keyboard they were read from: same
 // model, and either already this keyboard's or nobody's yet (they are kept
@@ -2033,7 +2046,7 @@ function useBoard(raw, at32Board = null) {
   }
   N = BOARD.numKeys;
   keymap = [];
-  sel = new Set();
+  sel = new Set(); lastClick = null;
   drawKeyboard();
   if ($("stockname")) $("stockname").textContent = BOARD.generic ? "the stock file Soul HE kept when it built Soul for this keyboard" : "MAD68HE-Limited-105C-stock-v1.01.bin";
 }
@@ -2442,10 +2455,11 @@ function drawPalette() {
   const q = $("kcsearch").value.trim().toLowerCase().replace(/\s+/g, "_");
   const all = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => [v, n.replace(/^KC_|^SP_/, "")]);
   const plain = (n) => { const t = n.replace(/_/g, " ").toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
-  const chip = ([v, n]) => `<button data-kcv="${v}" title="${KC_PLAIN[v] || plain(n)}">${label(v) || plain(n)}</button>`;
+  const chip = ([v, n]) => `<button data-kcv="${v}" title="${esc(KC_PLAIN[v] || pcKeys.get(v) || plain(n))}">${esc(label(v) || plain(n))}</button>`;
   $("kcpal").classList.toggle("found", !!q); $("kcpaltabs").classList.toggle("hidden", !!q);
   if (q) {
-    const list = all.filter(([v, n]) => n.toLowerCase().includes(q) || (KC_PLAIN[v] || "").toLowerCase().replace(/\s+/g, "_").includes(q) || label(v).toLowerCase() === q);
+    const list = all.filter(([v, n]) => n.toLowerCase().includes(q) || (KC_PLAIN[v] || "").toLowerCase().replace(/\s+/g, "_").includes(q) || label(v).toLowerCase() === q)
+      .sort(([a], [b]) => (label(b).toLowerCase() === q) - (label(a).toLowerCase() === q));   // the key that types it first
     $("kcpal").innerHTML = list.map(chip).join("") || `<p class="note" style="margin:0">No key matches "${esc($("kcsearch").value)}".</p>`;
   } else {
     const tabs = paletteFor(all);
@@ -2484,6 +2498,15 @@ $("kcreset").addEventListener("click", () => press(async () => {
   await writeKeys(back, `${LAYER_NAMES[l]} reset (${back.length} key${back.length === 1 ? "" : "s"} changed back).`);
 }));
 drawPalette();
+// The names on the keys follow the PC's own layout (AZERTY, QWERTZ, ...), also
+// when it changes while the program is open
+async function pcNames() {
+  if (!(await readPcKeys(BOARD.keycodes))) return;
+  document.querySelectorAll("[data-caps]").forEach((e) => { e.dataset.caps ||= e.textContent; e.textContent = pcText(e.dataset.caps); });
+  fillKc(); drawPalette();
+  if (kb) { paintKeys(); fillKeyPanel(); drawSocd(); drawGame(); drawPairs(); }
+}
+pcNames(); addEventListener("focus", pcNames);
 
 // Soul AT32 (any Artery AT32F405 board): recovery mode + key finder
 let at32Kb = null;
@@ -2640,7 +2663,7 @@ import { createKeyJobs } from "./keyjobs.mjs";
 const keyJobs = createKeyJobs(Object.create(ctx208, {
   layer: { value: () => +$("layer").value || 0 },
   kcList: { value: () => [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8)
-    .map(([v, n]) => [v, KC_PLAIN[v] || ((t) => t[0].toUpperCase() + t.slice(1))(n.replace(/^KC_|^SP_/, "").replace(/_/g, " ").toLowerCase())])
+    .map(([v, n]) => [v, KC_PLAIN[v] || pcKeys.get(v) || ((t) => t[0].toUpperCase() + t.slice(1))(n.replace(/^KC_|^SP_/, "").replace(/_/g, " ").toLowerCase())])
     .concat([1, 2, 3].map((l) => [BOARD.moMin + l, `Hold for layer ${l} (MO(${l}))`])) },
 }));
 f208.push(keyJobs); paintHooks.push(() => keyJobs.picked());
@@ -2728,6 +2751,8 @@ f208.push(createUsbSpeed(ctx208, { sleepMs, hidDevices, device: () => kbDevice, 
 // than last time is said plainly, and nothing the page still holds from the
 // other one (undo buttons, Key Print's table, results) can reach it.
 const keyboards = createRegistry((() => { try { return window.localStorage; } catch { return { getItem: () => null, setItem() {}, removeItem() {} }; } })());
+// (named: a Keychron, Lemokey or Wooting build. It is no "Soul 68 HE", and not generic either: that one decides which firmware goes on)
+const boardName = () => (BOARD.generic || BOARD.named ? BOARD.name : "Soul 68 HE");
 function meetKeyboard(info, serial, name) {
   const ident = pretend ? { id: "pretend", via: "pretend", serial: "" } : identityOf({ serial, model: modelKey(info), layout: layoutOf(BOARD) });
   const was = kbId;
@@ -2966,6 +2991,7 @@ async function connected(transport, isPretend, device = null) {
   echoGuardOn = !!info.echoGuard;
   proofOn = !!info.proof;
   leftOut = info.leftOut || 0; showSmall(leftOut);
+  let noPicture = false;
   if (info.at32) {
     // Soul AT32: the wiring comes from the key finder; until it has run,
     // only the finder is shown
@@ -2987,10 +3013,18 @@ async function connected(transport, isPretend, device = null) {
     // Keychron, Lemokey and Wooting builds: the picture by the USB name (ui/boards.mjs)
     const { UI_BOARDS } = await import("./ui/boards.mjs");
     const b = UI_BOARDS[device?.productName || pretendAs];
-    useBoard(null, b?.numKeys === info.numKeys ? b : null);
+    noPicture = b?.numKeys !== info.numKeys;
+    useBoard(null, noPicture ? null : { ...b, named: true });
   } else useBoard(info.boardBlock ? await kb.boardBlock() : null);
+  if (info.numKeys && (noPicture || info.numKeys !== BOARD.numKeys)) {
+    // Another keyboard's picture would put every setting on the wrong key, also one with as many keys
+    kb.n = info.numKeys;
+    const p = await kb.profile(), maps = [];
+    for (let l = 0; l < BASE_BOARD.numLayers; l++) maps.push(await kb.keymap(p, l));
+    useBoard(null, plainBoard((device?.productName || "Your keyboard").replace(/ \(Soul\)$/, ""), maps, BOARD.keycodes));
+  }
   $("mlgroup").classList.toggle("hidden", !!BOARD.instant);   // no maker's updater on a self-built keyboard
-  meetKeyboard(info, serial, pretend ? "Pretend keyboard" : BOARD.generic ? BOARD.name : "Soul 68 HE");
+  meetKeyboard(info, serial, pretend ? "Pretend keyboard" : boardName());
   kb.n = N;
   learnsBottomOn = learnsBottom(info, { vendor: at32ui.info?.vendor, mad68: isPretend ? !pretendAs : (device?.productName || "Soul 68 HE") === "Soul 68 HE" });
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
@@ -3033,7 +3067,7 @@ async function connected(transport, isPretend, device = null) {
   $("presetlow").disabled = !gameKeys;
   $("presetlow").querySelector("small").textContent = gameKeys ? "" : "Needs firmware 2.07";
   $("devpill").className = "devpill " + (pretend ? "fake" : "on");
-  $("devname").textContent = pretend ? "Pretend keyboard" : (BOARD.generic ? BOARD.name : "Soul 68 HE");
+  $("devname").textContent = pretend ? "Pretend keyboard" : boardName();
   // The firmware reports libhmk's version; Soul's own shows in what it can do
   $("devfw").textContent = `Soul firmware ${soulVer}${pretend ? " (pretend)" : ""}`;
   $("connect").classList.add("hidden"); $("pretend").classList.add("hidden");
@@ -3050,7 +3084,7 @@ async function connected(transport, isPretend, device = null) {
   else goPage(page);
   justInstalled = false;
   if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true, true);
-  status(pretend ? "Connected to the pretend keyboard." : `Connected to ${BOARD.instant ? BOARD.name : BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
+  status(pretend ? "Connected to the pretend keyboard." : `Connected to ${BOARD.instant ? BOARD.name : BOARD.generic || BOARD.named ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
   // the 2.08 modules draw themselves after start() has finished
   setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });
 }
@@ -3063,7 +3097,7 @@ $("profile").addEventListener("change", async () => { const p = +$("profile").va
 $("pretend").addEventListener("click", async () => { const q = new URLSearchParams(location.search);
   // ?board=Keychron Q6 HE ANSI (Soul): the pretend keyboard has that keyboard's keys
   const as = q.has("board") ? (await import("./ui/boards.mjs")).UI_BOARDS[q.get("board")] : null;
-  pretendAs = as ? q.get("board") : "";
+  pretendAs = as ? q.get("board") + (q.has("nopicture") ? " 2" : "") : "";   // &nopicture: a name this program does not know
   // ?options=0x1044: the pretend keyboard's saved options (tests read them back with window.pretendOptions())
   pretendKb = fakeKeyboard({ ...(as && { board: { numKeys: as.numKeys, keymap: as.defaultKeymap, pairs: as.pairs } }), fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined });
   window.pretendKeyboard = pretendKb; // page tests press its keyboard-only keys (fnKey)
@@ -3073,9 +3107,9 @@ $("pretend").addEventListener("click", async () => { const q = new URLSearchPara
 // A/D and W/S switch timing (PAIRS) follows your own presses (fake.mjs typed)
 let pretendKb = null, pretendAs = "";
 for (const type of ["keydown", "keyup"]) window.addEventListener(type, (e) => {
-  const m = pretend && pretendKb?.typed && !e.repeat && /^Key([A-Z])$/.exec(e.code);
-  if (!m) return;
-  for (let k = 0; k < N; k++) if (keyName(k) === m[1]) { pretendKb.typed(k, type === "keydown"); break; }
+  if (!pretend || !pretendKb?.typed || e.repeat || !/^Key[A-Z]$/.test(e.code)) return;
+  const c = keycodeOf(e.code, BOARD.keycodes), k = (keymap[0] || BOARD.defaultKeymap[0]).indexOf(c);
+  if (k >= 0) pretendKb.typed(k, type === "keydown");
 }, true);
 $("connect").addEventListener("click", async () => {
   if (!("hid" in navigator)) { status("This browser cannot talk to USB keyboards. Use Chrome or Edge, and open the page with run.bat.", "bad"); return; }

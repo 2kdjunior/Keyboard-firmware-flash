@@ -253,7 +253,9 @@ const movePairs = (pairs, map) => pairs.map((p) => (p && map[p[0]] >= 0 && map[p
 // another travel. to: { N, layers, caps, travelUm }; cur: what is on the
 // profile now (keys the backup doesn't know keep it). Answers { next, lost }:
 // lost = how many of its keys this keyboard doesn't have.
-export function moveKeys(p, theirs, to, cur, travelUm = 4000) {
+// def / to.def: what every layer of the two came with, when known. A key above
+// Main that nobody changed there does here what this keyboard came with.
+export function moveKeys(p, theirs, to, cur, travelUm = 4000, def = null) {
   // Another switch type: its curve says where the points go, not the travel too
   if ((p.sw || 0) !== (cur.sw || 0)) { p = toCurve(p, cur.sw); travelUm = to.travelUm; }
   const map = matchKeys(theirs, to.caps), r = travelUm / to.travelUm;
@@ -262,7 +264,7 @@ export function moveKeys(p, theirs, to, cur, travelUm = 4000) {
   const n = { ...p, keys: to.N, layers: to.layers };
   n.act = per((i) => ({ ...p.act[i], point: u(p.act[i].point, 4, 250), rtDown: u(p.act[i].rtDown), rtUp: u(p.act[i].rtUp) }), cur.act);
   n.soul = per((i) => { const s = p.soul[i], topDz = u(s.topDz, 0, 200); return { ...s, topDz, bottomDz: Math.min(u(s.bottomDz, 0, 200), 200 - topDz), itSpeed: u(s.itSpeed, 3), itPoint: u(s.itPoint, 4), itLift: u(s.itLift) }; }, cur.soul);
-  n.keymap = [...Array(to.layers).keys()].map((l) => (p.keymap[l] ? per((i) => p.keymap[l][i], cur.keymap[l]) : cur.keymap[l]));
+  n.keymap = [...Array(to.layers).keys()].map((l) => (p.keymap[l] ? per((i) => (l && def?.[l]?.[i] === p.keymap[l][i] && to.def?.[l] ? to.def[l][map[i]] : p.keymap[l][i]), cur.keymap[l]) : cur.keymap[l]));
   const on = (k) => k < map.length && map[k] >= 0;
   n.socd = p.socd.filter((x) => on(x.a) && on(x.b)).map((x) => ({ ...x, a: map[x.a], b: map[x.b] }));
   n.multi = p.multi.filter((m) => on(m.key)).map((m) => ({ ...m, key: map[m.key] }));
@@ -281,11 +283,23 @@ export function moveKeys(p, theirs, to, cur, travelUm = 4000) {
   // Quick Stop goes with its pair. An older file doesn't name them: then it is
   // the keyboard's own A/D and W/S, in the same slots on both
   if (p.qs?.pairs) n.qs = { ...p.qs, pairs: movePairs(p.qs.pairs, map) };
-  return { next: n, lost: map.filter((k, i) => k < 0 && theirs[i] > 1).length };
+  return { next: n, lost: leftKeys(p, theirs, map).length };
+}
+// Its keys that have no place here. One that came without a job counts once
+// it was given one.
+const leftKeys = (p, theirs, map) => map.map((k, i) => (k < 0 && (theirs[i] > 1 || p.keymap[0][i] > 1) ? i : -1)).filter((i) => i >= 0);
+// What to say about a move: codes of the keys left out (0: a key that came
+// without a job), of the keys here it says nothing about, and of the ones that
+// can't be told apart in it (two keys that did the same when it was saved)
+export function moveNotes(next, theirs, caps, guess = false) {
+  const p = next.profiles?.[0] || next, map = matchKeys(theirs, caps), used = new Set(map);
+  const many = (c, l) => l.filter((x) => x === c).length;
+  return { out: leftKeys(p, theirs, map).map((i) => (theirs[i] > 1 ? theirs[i] : 0)), stay: caps.filter((c, k) => c > 1 && !used.has(k)),
+    twice: [...new Set(theirs.filter((c) => c > 1 && many(c, theirs) > 1 && (guess || many(c, theirs) !== many(c, caps))))] };
 }
 // A whole-keyboard backup for a keyboard with other keys
-export function moveKeyboard(b, theirs, to, cur, travelUm) {
-  const profiles = b.profiles.slice(0, cur.profiles.length).map((p, i) => moveKeys(p, theirs, to, cur.profiles[i], travelUm));
+export function moveKeyboard(b, theirs, to, cur, travelUm, def = null) {
+  const profiles = b.profiles.slice(0, cur.profiles.length).map((p, i) => moveKeys(p, theirs, to, cur.profiles[i], travelUm, def));
   const light = b.light && { ...b.light, keyColors: b.light.keyColors && cur.light?.keyColors
     ? (() => { const out = cur.light.keyColors.slice(); matchKeys(theirs, to.caps).forEach((k, i) => { if (k >= 0 && k < out.length && b.light.keyColors[i]) out[k] = b.light.keyColors[i]; }); return out; })() : null };
   // The pairs go on as they are only when this keyboard has all their keys
@@ -294,11 +308,17 @@ export function moveKeyboard(b, theirs, to, cur, travelUm) {
 }
 // What is printed on the keys of the keyboard a backup came from: said in it
 // (3.0), known by its layout's number, or read off its own keymap (guess).
+// def: every layer as it came, when it is a keyboard this program knows.
 // boards: () => Promise of { name: { numKeys, defaultKeymap } }
 export async function capsFor(next, boards) {
-  if (next.from?.caps) return { caps: next.from.caps, guess: false };
-  if (next.from?.layout) for (const b of Object.values(await boards())) if (b.numKeys === next.keys && layoutOf(b) === next.from.layout) return { caps: b.defaultKeymap[0], guess: false };
-  return { caps: (next.profiles?.[0] || next).keymap[0], guess: true };
+  const { caps, layout } = next.from || {}, maps = (next.profiles?.[0] || next).keymap;
+  if (caps || layout) {
+    // Two of them can have the same keys and another Fn layer: the one most like it
+    const far = (b) => maps.reduce((t, l, i) => t + l.filter((c, k) => c !== b.defaultKeymap[i]?.[k]).length, 0);
+    const [b] = Object.values(await boards()).filter((x) => x.numKeys === next.keys && (caps ? same(x.defaultKeymap[0], caps) : layoutOf(x) === layout)).sort((x, y) => far(x) - far(y));
+    if (caps || b) return { caps: caps || b.defaultKeymap[0], guess: false, ...(b && { def: b.defaultKeymap }) };
+  }
+  return { caps: maps[0], guess: true };
 }
 // The same keys in the same places? (then nothing has to move)
 const sameOrder = (next, kb) => {
@@ -306,9 +326,13 @@ const sameOrder = (next, kb) => {
   if (next.from?.layout && kb.layout) return next.from.layout === kb.layout;
   if (!kb.caps) return true;
   // An old code, or a file from before they said it: its keymap tells. A few
-  // keys elsewhere were remapped; most of them elsewhere is another keyboard
-  const theirs = (next.profiles?.[0] || next).keymap[0], known = matchKeys(theirs, kb.caps).filter((k) => k >= 0).length;
-  return theirs.filter((c, k) => c > 1 && c === kb.caps[k]).length * 2 >= known;
+  // keys elsewhere were remapped; most of them elsewhere is another keyboard,
+  // and so is a whole row that sits one or more places further (one key more
+  // or less before it)
+  const theirs = (next.profiles?.[0] || next).keymap[0], map = matchKeys(theirs, kb.caps), known = map.filter((k) => k >= 0).length;
+  let row = 0, long = 0, was = 0;
+  map.forEach((k, i) => { const by = k < 0 ? 0 : k - i; row = !by ? 0 : by === was ? row + 1 : 1; was = by; long = Math.max(long, row); });
+  return long < 8 && theirs.filter((c, k) => c > 1 && c === kb.caps[k]).length * 2 >= known;
 };
 const saysKeys = (next) => !!(next.from?.caps || next.from?.layout);
 export const sameKeys = (next, kb) => next.keys === kb.N && sameOrder(next, kb)
@@ -653,7 +677,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
   // One at a time with the page's saves and profile changes (index.html)
   const inTurn = ctx.inTurn || ((f) => f());
   const caps = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, gameKeys: ctx.gameKeys, v207: ctx.v207, v208: ctx.v208, echoGuard: ctx.echoGuard, proof: ctx.proof, numProfiles: ctx.numProfiles || 1 });
-  const here = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, numProfiles: ctx.numProfiles || 1, layout: layoutOf(ctx.BOARD), name: ctx.kbName, caps: ctx.BOARD.defaultKeymap[0].slice(0, ctx.N), travelUm: ctx.travelUm });
+  const here = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, numProfiles: ctx.numProfiles || 1, layout: layoutOf(ctx.BOARD), name: ctx.kbName, caps: ctx.BOARD.defaultKeymap[0].slice(0, ctx.N), def: ctx.BOARD.defaultKeymap, travelUm: ctx.travelUm });
   const words = () => ({ keyName: ctx.keyName, label: (c) => ctx.label(c) || (c === 42 ? "Space" : ""), mm: (u) => ctx.toMm(u, ctx.travelUm).toFixed(2) + " mm" });
   const meta = (extra = {}) => ({ board: ctx.kbName || ctx.BOARD.name, layout: layoutOf(ctx.BOARD), caps: here().caps, travel: ctx.travelUm, ...extra, saved: new Date().toISOString() });
   const profOpts = () => [...Array(ctx.numProfiles || 1).keys()].map((p) => `<option value="${p}">${p + 1}</option>`).join("");
@@ -717,26 +741,34 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       const make = (cur) => fitted(next, cur), cur = await collectKeyboard(kb, caps()), fit = await make(cur);
       if (!describeKeyboard(cur, fit.next, words()).length) return ctx.status("The keyboard already has these settings.", "ok");
       if (kb !== ctx.kb) throw swapped();
-      pending = { kind: "keyboard", kb, make, lost: fit.lost, back: true };
+      // Other keys than here: where they went is shown first
+      if (fit.moved) {
+        ctx.goPage?.("board");
+        await preview(async () => next, "this copy");
+        if (pending) pending.back = true;
+        return $("shpreview")?.scrollIntoView({ block: "nearest" });
+      }
+      pending = { kind: "keyboard", kb, make, back: true };
       await doImport();
     } catch (e) { ctx.status(e.message, "bad"); } finally { paintKept(); }
   }
   // Ready to go on this keyboard: as it is, or every setting moved to its key
   async function fitted(next, cur) {
     const kb = here();
-    let lost = 0, guess = false, moved = false;
+    let guess = false, moved = false, notes = null;
     if (!sameKeys(next, kb)) {
       const from = await capsFor(next, boards), theirs = from.caps, travel = next.from?.travelUm || kb.travelUm;
       if (matchKeys(theirs, kb.caps).filter((k) => k >= 0).length < 8) throw new Error(`${next.from?.board ? `This was saved on ${next.from.board}. Its` : "Its"} keys don't match ${kb.name || "this keyboard"}'s, so it can't go on.`);
-      const got = next.kind === "keyboard" ? moveKeyboard(next, theirs, kb, cur, travel) : moveKeys(next, theirs, kb, cur, travel);
-      next = { ...got.next, from: { ...next.from, layout: "" } }; lost = got.lost; guess = from.guess; moved = true;
+      const got = next.kind === "keyboard" ? moveKeyboard(next, theirs, kb, cur, travel, from.def) : moveKeys(next, theirs, kb, cur, travel, from.def);
+      notes = moveNotes(next, theirs, kb.caps, from.guess);
+      next = { ...got.next, from: { ...next.from, layout: "" } }; guess = from.guess; moved = true;
     }
     // a keyboard without a controller keeps its own switch (on a Keychron it must never go on: padui.mjs)
     if (!ctx.padOk && next.kind === "keyboard" && next.options !== null && cur.options !== null)
       next = { ...next, options: withOption(next.options, OPT.XINPUT, !!(cur.options & OPT.XINPUT)) };
     const problem = fitProblem(next, kb);
     if (problem) throw new Error(problem);
-    return { next, lost, guess, moved };
+    return { next, guess, moved, notes };
   }
 
   function download(text, name) {
@@ -791,14 +823,26 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
     $("shcancel").addEventListener("click", () => { pending = null; $("shpreview").innerHTML = ""; });
   }
 
+  // Where the settings of a keyboard with other keys go, and what stays behind
+  function movedLines(name, { out, stay, twice }, guess) {
+    const said = (codes) => { const n = [...new Set(codes)].map((c) => keyCap(c)); return n.slice(0, 8).join(" ") + (n.length > 8 ? ` and ${n.length - 8} more` : ""); };
+    const keys = (n) => `${n} key${n === 1 ? "" : "s"}`;
+    return [`${name ? `Saved on ${esc(name)}, which` : "It comes from a keyboard that"} has other keys. Each setting goes to the same key here.`,
+      out.length && `Left out, this keyboard doesn't have ${out.length === 1 ? "it" : "them"}: ${esc(said(out))}.`,
+      stay.length && `${keys(stay.length)} here ${stay.length === 1 ? "isn't" : "aren't"} in it and ${stay.length === 1 ? "stays" : "stay"} as ${stay.length === 1 ? "it is" : "they are"}: ${esc(said(stay))}.`,
+      twice.length && `<b>Check ${esc(said(twice))}</b>: more than one key does that, so the settings may be on the wrong one.`,
+      guess && "It is an older one that doesn't name its keys, so check the list."].filter(Boolean);
+  }
+  const keyCap = (c) => ({ 123: "Left Ctrl", 124: "Left Shift", 125: "Left Alt", 126: "Left Win", 127: "Right Ctrl", 128: "Right Shift", 129: "Right Alt", 130: "Right Win", 0: "a key without a job", 98: "the key next to Left Shift" })[c] || words().label(c);
+
   async function preview(read, from) {
     try {
       const raw = await read(), whole = raw.kind === "keyboard", kb = ctx.kb, to = ctx.profile;   // where it goes: said in the title, and kept
       if (whole) ctx.status("Reading every profile…");
       const cur = whole ? await collectKeyboard(kb, caps()) : await collect(kb, to, caps());
-      const { next, lost, guess, moved } = await fitted(raw, cur);
+      const { next, moved, guess, notes } = await fitted(raw, cur);
       const line = (t) => `<p class="note" style="margin:0 0 6px">${t}</p>`, name = raw.from?.board;
-      const other = moved ? line(`${name ? `Saved on ${esc(name)}, which` : "It comes from a keyboard that"} has other keys. Each setting goes to the same key here${lost ? `; ${lost} key${lost === 1 ? "" : "s"} this one doesn't have ${lost === 1 ? "is" : "are"} left out` : ""}.${guess ? " It is an older one that doesn't name its keys, so check the list." : ""}`)
+      const other = moved ? movedLines(name, notes, guess).map(line).join("")
         : !saysKeys(raw) ? line("It is an older one that doesn't say which key is which. The keys look the same as here, but check the list.")
         : name && name !== (ctx.kbName || ctx.BOARD.name) ? line(`Saved on ${esc(name)}. Same key order as this keyboard.`) : "";
       let less = leftWords(leftOut(cur, next), words()).map((t) => line(esc(t))).join("");
@@ -871,7 +915,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       await inTurn(async () => { if (flip) await ctx.afterRestore?.(); await ctx.loadProfile(); });
       pending = null; undo.half = false;
       render();
-      const what = p.back ? `Your settings are back on the keyboard.${p.lost ? ` ${p.lost} keys this keyboard doesn't have were left out.` : ""}` : p.kind === "keyboard" ? "Backup restored onto the whole keyboard." : p.copy !== undefined ? `Profile ${p.copy + 1} copied onto profile ${p.profile + 1}.` : `Loaded onto profile ${p.profile + 1}.`;
+      const what = p.back ? "Your settings are back on the keyboard." : p.kind === "keyboard" ? "Backup restored onto the whole keyboard." : p.copy !== undefined ? `Profile ${p.copy + 1} copied onto profile ${p.profile + 1}.` : `Loaded onto profile ${p.profile + 1}.`;
       ctx.status(`${what}${leftWords(skipped, words()).map((t) => " " + t).join("")} Press Undo to go back.`, "ok");
     } catch (e) {
       // half of it may be on: Undo is there for that

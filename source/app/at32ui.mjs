@@ -27,6 +27,7 @@ import {
   buildChipLights, lightReason, STATE, ANSWERED, CHIP_VERSION, Q_LIGHTS,
 } from "./at32light.mjs";
 import { BOARD } from "./board.js";
+import { pcKeys } from "./keycode.mjs";
 
 // Soul AT32 (recovery-mode build): its program ends here, and the key setup,
 // settings and lights follow (up to 128 KB). The same place since 1.5; before
@@ -592,6 +593,10 @@ export function createAt32UI(ctx) {
     for (const id of ["fstart", "fmap"]) if ($(id)) $(id).disabled = !on;
   }
 
+  // A key by what this PC types with it: on AZERTY the owner is asked for the A
+  // that is printed on the cap in that place, not for the US keyboard's Q
+  const say = (k) => (k.code > 1 && pcKeys.get(k.code)) || k.label;
+
   function drawPic() {
     const el = $("fpic"), U = 34;
     if (!el || !fs) return;
@@ -600,7 +605,7 @@ export function createAt32UI(ctx) {
       const done = fs.keys.find((f) => f.index === i), skipped = fs.skipped.has(i);
       maxX = Math.max(maxX, (k.x + k.w) * U); maxY = Math.max(maxY, (k.y + 1) * U);
       const bg = i === fs.i ? "var(--accent)" : done ? "#2f5a41" : skipped ? "#2a2d35" : "#171a21";
-      return `<div title="${esc(k.label)}" style="position:absolute;left:${k.x * U}px;top:${k.y * U}px;width:${k.w * U - 3}px;height:${U - 3}px;border:1px solid var(--line);border-radius:5px;background:${bg};font-size:10px;display:flex;align-items:center;justify-content:center;color:${skipped ? "var(--dim)" : "var(--text)"}">${esc(k.label)}</div>`;
+      return `<div title="${esc(say(k))}" style="position:absolute;left:${k.x * U}px;top:${k.y * U}px;width:${k.w * U - 3}px;height:${U - 3}px;border:1px solid var(--line);border-radius:5px;background:${bg};font-size:10px;display:flex;align-items:center;justify-content:center;color:${skipped ? "var(--dim)" : "var(--text)"}">${esc(say(k))}</div>`;
     }).join("");
     el.style.height = maxY + "px"; el.style.width = maxX + "px";
   }
@@ -627,20 +632,20 @@ export function createAt32UI(ctx) {
       fs.i = k.index;
       drawPic();
       $("fbar").style.width = Math.round(20 + (70 * i) / wanted.length) + "%";
-      $("fask").innerHTML = `Press <b>${esc(k.label)}</b> all the way down, then let go.`;
+      $("fask").innerHTML = `Press <b>${esc(say(k))}</b> all the way down, then let go.`;
       fs.abort = new AbortController();
       fs.stop = false;
       const got = await fs.finder.waitForKey({ signal: fs.abort.signal, only });
       if (got.site === k.site) {
         fs.keys.push(k);
         deltas.push(got.delta);
-        $("fnote").textContent = `${k.label}: right where the map has it.`;
+        $("fnote").textContent = `${say(k)}: right where the map has it.`;
         i++;
         continue;
       }
       const seen = all.find((x) => x.site === got.site);
       if (++wrong >= 4) throw new FinderError(`The keys are not where the ${map.name} has them. Nothing was written. Use the key finder below instead.`);
-      $("fnote").textContent = `Soul saw ${seen.label}, not ${k.label}. Press ${k.label} again. If it keeps saying this, your keyboard is wired differently: press Stop and use the key finder.`;
+      $("fnote").textContent = `Soul saw ${say(seen)}, not ${say(k)}. Press ${say(k)} again. If it keeps saying this, your keyboard is wired differently: press Stop and use the key finder.`;
     }
     const lower = deltas.filter((d) => d < 0).length;
     if (lower && lower !== deltas.length) throw new FinderError("Some keys read higher when pressed and some lower. Nothing was written.");
@@ -698,7 +703,7 @@ export function createAt32UI(ctx) {
         $("ffinish").classList.remove("hidden");
       } else {
         const k = fs.list[fs.i];
-        $("fask").innerHTML = `Press <b>${esc(k.label)}</b> all the way down, then let go.`;
+        $("fask").innerHTML = `Press <b>${esc(say(k))}</b> all the way down, then let go.`;
         if (fs.keys.length >= 1) $("ffinish").classList.remove("hidden");
       }
       $("fbar").style.width = Math.round((Math.min(fs.i, total) / total) * 100) + "%";
@@ -725,14 +730,14 @@ export function createAt32UI(ctx) {
       }
       const taken = fs.keys.find((x) => x.site === got.site);
       if (taken) {
-        $("fnote").textContent = `That was ${taken.label} again (already found). ${fs.i < total ? `Press ${fs.list[fs.i].label}.` : ""}`;
+        $("fnote").textContent = `That was ${say(taken)} again (already found). ${fs.i < total ? `Press ${say(fs.list[fs.i])}.` : ""}`;
         continue;
       }
       if (fs.i < total) {
         const k = fs.list[fs.i];
         fs.keys.push({ ...k, site: got.site, delta: got.delta, pos: keyPos(k) });
         const place = fs.finder.wire ? `${got.site}` : `${siteStep(got.site)}.${siteAddr(got.site)}.${siteInput(got.site)}`;
-        $("fnote").textContent = `${k.label}: found (place ${place}).`;
+        $("fnote").textContent = `${say(k)}: found (place ${place}).`;
         fs.i++;
       } else {
         fs.extras++;
@@ -949,7 +954,7 @@ export function createAt32UI(ctx) {
   const kcName = new Map();
   for (const id of SHAPE_IDS) for (const k of shapeKeys(id)) if (!kcName.has(k.code)) kcName.set(k.code, k.label);
   for (const [n, v] of BOARD.keycodes || []) if (!kcName.has(v) && /^(KC|SP)_/.test(n)) kcName.set(v, n.replace(/^(KC|SP)_/, "").replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase()));
-  const keyLabel = (k) => { const c = lt?.blk.keymap[0][k]; return c >= 192 && c < 208 ? "Fn" : kcName.get(c) || `key ${k + 1}`; };
+  const keyLabel = (k) => { const c = lt?.blk.keymap[0][k]; return c >= 192 && c < 208 ? "Fn" : pcKeys.get(c) || kcName.get(c) || `key ${k + 1}`; };
 
   function drawLightPic(ledKey = [], now = -1) {
     const el = $("lpic"), U = 34;
