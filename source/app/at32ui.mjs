@@ -227,9 +227,9 @@ export function createAt32UI(ctx) {
     return dfu;
   }
 
-  async function installDriver() {
-    status("Installing the recovery driver. Windows asks for permission once.");
-    const r = await desktop.installRecoveryDriver();
+  async function installDriver(dev) {
+    status("Installing the recovery driver. Windows asks for permission once. It is only for this chip's recovery mode (USB 2E3C:DF11). If another program put its own driver there, this one replaces it.");
+    const r = await desktop.installRecoveryDriver(dev.vendorId, dev.productId);
     status(r.ok ? "Recovery driver installed. Unplug the keyboard and plug it back in with the BOOT pad held." : `The driver installer stopped (code ${r.code}).`, r.ok ? "ok" : "bad");
   }
 

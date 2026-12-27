@@ -52,6 +52,27 @@ function bridge(bin = bridgeBin) {
   return { line, tx, close: () => p.stdin.end() };
 }
 
+// One press and what the finder makes of it. Held until the finder has looked
+// three times, then let go: by a clock (it was 15 ms) a busy PC let go before
+// the second look, and the finder waited for good for a press that was over.
+async function tap(f, b, key, more = {}) {
+  const stop = new AbortController(), look = f.top;
+  let looks = 0, seen = () => {};
+  f.top = async (...a) => {
+    const r = await look.apply(f, a);
+    if (++looks > 500) stop.abort();       // never found: say so instead of waiting for good
+    seen(); return r;
+  };
+  try {
+    const got = f.waitForKey({ poll: 1, signal: stop.signal, ...more }).catch((e) => { console.log(`  ${key}: ${e.message}`); return { site: -1, delta: 0 }; });
+    await b.line(`${key} 100`);
+    const from = looks;
+    await Promise.race([got, new Promise((res) => { seen = () => { if (looks >= from + 3) res(); }; })]);
+    await b.line(`${key} 0`);
+    return await got;
+  } finally { f.top = look; }
+}
+
 async function run(model, shape, siteOf, expect, planSiteOf = siteOf) {
   const b = bridge();
   await b.line(`M ${model}`);
@@ -79,11 +100,7 @@ async function run(model, shape, siteOf, expect, planSiteOf = siteOf) {
   const found = [];
   for (let i = 0; i < keys.length; i++) {
     const s = siteOf(i);
-    const wait = f.waitForKey({ poll: 1 });
-    await b.line(`P ${s} 100`);
-    await new Promise((r) => setTimeout(r, 15));
-    await b.line(`P ${s} 0`);
-    const got = await wait;
+    const got = await tap(f, b, `P ${s}`);
     if (got.site !== planSiteOf(i)) { ok(false, `${model}: key ${keys[i].label} found at ${got.site}, pressed ${s}`); break; }
     found.push({ ...keys[i], site: got.site, delta: got.delta, pos: keyPos(keys[i]) });
   }
@@ -167,11 +184,7 @@ await run("ml60", MAP.shape, (i) => MKEYS[i].site,
   const only = new Set(keys.map((k) => k.site));
   let hits = 0, delta = 0;
   for (const k of keys) {
-    const wait = f.waitForKey({ poll: 1, only });
-    await b.line(`P ${k.site} 100`);
-    await new Promise((r) => setTimeout(r, 15));
-    await b.line(`P ${k.site} 0`);
-    const got = await wait;
+    const got = await tap(f, b, `P ${k.site}`, { only });
     if (got.site === k.site) hits++;
     delta = got.delta;
   }
@@ -253,11 +266,7 @@ async function runWire(model, expect) {
   const shape = shapeKeys("60");
   const found = [];
   for (let i = 0; i < nk; i++) {
-    const wait = f.waitForKey({ poll: 1 });
-    await b.line(`K ${i} 100`);
-    await new Promise((r) => setTimeout(r, 15));
-    await b.line(`K ${i} 0`);
-    const got = await wait;
+    const got = await tap(f, b, `K ${i}`);
     if (found.some((k) => k.site === got.site)) { ok(false, `${model}: key ${i} found where key ${found.find((k) => k.site === got.site).i} was`); break; }
     const k = i < shape.length ? shape[i] : { label: `Extra ${i}`, code: 0, fn: 1, x: i - shape.length, w: 1, y: 5 };
     found.push({ ...k, i, site: got.site, delta: got.delta, pos: keyPos(k) });

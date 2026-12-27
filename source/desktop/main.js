@@ -17,6 +17,7 @@ const docs = () => docsAt || (docsAt = docsOf(app));
 const { createBackups } = require("./backups");
 const { createNewVersion } = require("./newver");
 const { isIssueUrl } = require("./issueurl");
+const { driverFor } = require("./driver");
 
 // One copy at a time (2.25): a second copy would fight the first for the
 // keyboard. Opening it again shows the copy that runs (perhaps in the tray).
@@ -156,7 +157,8 @@ function createWindow() {
   wc.on("console-message", (e) => { if (e.level === "error") log.write("page error", `${e.message} (${String(e.sourceId).split("/").pop()}:${e.lineNumber})`); });
   wc.on("did-fail-load", (e, code, why, url, main) => { if (main) log.write("page did not open", `${why} ${code}`); });
   wc.on("did-finish-load", () => writing.set(false));
-  wc.on("will-prevent-unload", (e) => { if (writing.mayLeave()) e.preventDefault(); });   // reload or close: this lets it go
+  // The page is writing and does not want to go. Reload or close: preventDefault lets it go
+  wc.on("will-prevent-unload", (e) => { if (writing.mayLeave(true)) e.preventDefault(); else bg.quitting = false; });
   wc.on("unresponsive", () => log.write("page", "not answering"));
   // A page that crashed comes back by itself, once a minute at most
   let again = 0;
@@ -227,7 +229,7 @@ app.whenReady().then(() => {
   powerMonitor.on("resume", () => { log.write("power", "awake again"); if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("woke"); });
 });
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", (e) => { if (!writing.mayLeave()) { e.preventDefault(); return; } bg.quitting = true; recording.quit(); });
+app.on("before-quit", (e) => { if (!writing.mayLeave()) { e.preventDefault(); bg.quitting = false; return; } bg.quitting = true; recording.quit(); });
 // Opened again: show the copy that runs. Not when Windows' sign-in entry did it.
 app.on("second-instance", (e, argv) => { if (!startsHidden(argv)) bg.show(); });
 
@@ -444,19 +446,23 @@ ipcMain.handle("ry-cloud", async (e, devId) => {
 });
 
 // Windows needs a driver (its own WinUSB) on the chip's recovery mode before
-// WebUSB can reach it: QMK's driver installer, for the RECOVERY IDs only
-// (drivers/drivers.txt). It asks
-// for administrator rights; resolves when it has finished.
-ipcMain.handle("install-recovery-driver", async () => {
+// WebUSB can reach it: QMK's driver installer, for the chip in front of us only
+// (its line of drivers/drivers.txt): it replaces what other programs put there.
+// It asks for administrator rights; resolves when it has finished.
+ipcMain.handle("install-recovery-driver", async (e, vid, pid) => {
   if (process.platform !== "win32") return { ok: true, note: "Only Windows needs a driver." };
   const dir = app.isPackaged ? path.join(process.resourcesPath, "drivers") : path.join(__dirname, "drivers");
-  const exe = path.join(dir, "qmk_driver_installer.exe"), list = path.join(dir, "drivers.txt");
-  if (!fs.existsSync(exe) || !fs.existsSync(list)) throw new Error("The driver installer is missing from this program.");
+  const exe = path.join(dir, "qmk_driver_installer.exe"), all = path.join(dir, "drivers.txt");
+  if (!fs.existsSync(exe) || !fs.existsSync(all)) throw new Error("The driver installer is missing from this program.");
+  const one = driverFor(fs.readFileSync(all, "utf8"), vid, pid);
+  if (!one) throw new Error("This program has no driver for that chip.");
+  const tmp = fs.mkdtempSync(path.join(app.getPath("temp"), "soul-he-driver-")), list = path.join(tmp, "driver.txt");
+  fs.writeFileSync(list, one);
   const { spawn } = require("node:child_process");
   const ps = `$p = Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--all','--force','"${list.replace(/'/g, "''")}"' -Verb RunAs -Wait -PassThru; exit $p.ExitCode`;
   return await new Promise((resolve) => {
     const c = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps], { windowsHide: true });
     c.on("exit", (code) => resolve({ ok: code === 0, code }));
     c.on("error", (e) => resolve({ ok: false, error: e.message }));
-  });
+  }).finally(() => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* Windows clears it */ } });
 });

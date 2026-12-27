@@ -79,7 +79,7 @@ const mock = () => {
       return new Uint8Array(await (await fetch("/" + rel)).arrayBuffer());
     },
     saveFirmware: async (kind, name, bytes) => { (window.__saved ||= []).push({ kind, name, bytes }); return "C:\\Users\\you\\Documents\\Soul HE\\stock-backup"; },
-    installRecoveryDriver: async () => ({ ok: true, code: 0 }),
+    installRecoveryDriver: async (...ids) => { window.__driver = { ids, said: document.querySelector("#kcstatus").textContent }; return { ok: true, code: 0 }; },
     saveInfo: async () => "C:\\x", saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
   };
   window.confirm = (t) => { (window.__asked ||= []).push(t); return true; };
@@ -137,6 +137,9 @@ const mock = () => {
     ok(await p.evaluate(() => document.querySelector("#kcdet").open), "the Keychron box opens by itself when a chip is in update mode");
     ok(await p.isVisible(card), "and its card shows (the fold around it opens too)");
     await (await p.$("#keychronbox")).screenshot({ path: "/tmp/ui-keychron-nopick.png" });
+    await click(p, "Install the update-mode driver"); await waitStatus(p, /Driver installed/);
+    const drv = await p.evaluate(() => window.__driver);
+    ok(drv.ids.join() === `${0x0483},${0xdf11}` && /replaces/.test(drv.said) && /ST's own driver/.test(drv.said), `the driver is for this chip only, and what it replaces is said before Windows asks (${drv.said})`);
     await p.close();
   }
   // 2. Model picked, but the chip's layout is a 512 KB STM32F4: refused before any read

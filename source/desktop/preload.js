@@ -49,7 +49,7 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   onPcScan: (cb) => ipcRenderer.on("pcscan", (e, msg) => cb(msg)),
   readSaved: (file) => ipcRenderer.invoke("read-saved", file),
   showFolder: (folder) => ipcRenderer.invoke("show-folder", folder),
-  installRecoveryDriver: () => ipcRenderer.invoke("install-recovery-driver"),
+  installRecoveryDriver: (vid, pid) => ipcRenderer.invoke("install-recovery-driver", vid, pid),
   ryCloud: (devId) => ipcRenderer.invoke("ry-cloud", devId),
   watchGames: (on, games) => ipcRenderer.invoke("watch-games", !!on, games),
   onForeground: (cb) => ipcRenderer.on("foreground", (e, name) => cb(String(name))),

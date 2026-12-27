@@ -3,8 +3,12 @@
 # The .exe is bigger than GitHub's 100 MB file limit, so it is committed in
 # parts: upload/<name>.exe.part1, .part2, ... plus upload/<name>.exe.sha256 and
 # upload/<name>.md (the release notes; its first line is the title).
-# This joins the parts, checks the sha256, and makes release v<version>
-# with the whole .exe attached. A release that already exists is left alone.
+# This joins the parts, checks the sha256, and makes release v<version> with
+# the whole .exe attached, on the commit that brought that .exe. Only the
+# newest version: an older release that is gone stays gone, unless its version
+# is typed in under "Run workflow". A release that is there is checked: a
+# missing .exe is added, another .exe than the one in upload/ is an error.
+# source/tools/tests/test_release.py runs the script below with a pretend gh.
 name: Release
 
 on:
@@ -12,6 +16,10 @@ on:
     branches: [main]
     paths: ["upload/**"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "To repair an older release: its version, like 3.0.0. Empty: the newest"
+        required: false
 
 permissions:
   contents: write
@@ -24,26 +32,42 @@ jobs:
       - name: Join, check and publish
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          for sum in upload/*.exe.sha256; do
-            exe="${sum%.sha256}"
-            name="$(basename "$exe")"
-            version="$(echo "$name" | sed -E 's/.*-([0-9]+\.[0-9]+\.[0-9]+)\.exe$/\1/')"
-            tag="v$version"
-            if gh release view "$tag" >/dev/null 2>&1; then
-              echo "$tag already released"; continue
-            fi
-            parts=$(ls "$exe".part* | sort -V)
-            cat $parts > "/tmp/$name"
-            want="$(cut -d' ' -f1 "$sum")"
-            got="$(sha256sum "/tmp/$name" | cut -d' ' -f1)"
-            if [ "$want" != "$got" ]; then
-              echo "::error::$name sha256 is $got, expected $want"; exit 1
-            fi
-            notes="${exe%.exe}.md"
-            title="$(head -n1 "$notes" | sed 's/^# *//')"
-            tail -n +2 "$notes" > /tmp/notes.md
-            gh release create "$tag" "/tmp/$name" --title "$title" --notes-file /tmp/notes.md --target "$GITHUB_SHA"
-          done
+          newest="$(ls upload | sed -nE 's/^Soul-HE-([0-9]+\.[0-9]+\.[0-9]+)\.exe\.sha256$/\1/p' | sort -V | tail -n1)"
+          version="${VERSION:-$newest}"
+          name="Soul-HE-$version.exe"
+          exe="upload/$name"
+          sum="$exe.sha256"
+          tag="v$version"
+          if [ ! -f "$sum" ]; then
+            echo "::error::no $sum"; exit 1
+          fi
+          want="$(cut -d' ' -f1 "$sum")"
+          # What is there now: "" (no release), "none" (no .exe in it), or the .exe's digest
+          has=""
+          if gh release view "$tag" >/dev/null 2>&1; then
+            has="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq "[.assets[] | select(.name == \"$name\" and .state == \"uploaded\") | .digest // \"unknown\"][0] // \"none\"")"
+          fi
+          case "$has" in
+            "sha256:$want") echo "$tag already released"; exit 0 ;;
+            ""|none) ;;
+            *) echo "::error::$tag has another $name ($has) than upload/ (sha256:$want). Give it a new version."; exit 1 ;;
+          esac
+          cat $(ls "$exe".part* | sort -V) > "/tmp/$name"
+          got="$(sha256sum "/tmp/$name" | cut -d' ' -f1)"
+          if [ "$want" != "$got" ]; then
+            echo "::error::$name sha256 is $got, expected $want"; exit 1
+          fi
+          if [ "$has" = none ]; then
+            echo "$tag had no $name: adding it"
+            gh release upload "$tag" "/tmp/$name" --clobber; exit 0
+          fi
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=$sum&sha=$GITHUB_SHA&per_page=1" --jq '.[0].sha')"
+          notes="${exe%.exe}.md"
+          title="$(head -n1 "$notes" | sed 's/^# *//')"
+          tail -n +2 "$notes" > /tmp/notes.md
+          latest=true
+          if [ "$version" != "$newest" ]; then latest=false; fi
+          gh release create "$tag" "/tmp/$name" --title "$title" --notes-file /tmp/notes.md --target "$commit" --latest="$latest"

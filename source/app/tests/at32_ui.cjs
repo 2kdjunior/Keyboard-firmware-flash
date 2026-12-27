@@ -105,7 +105,7 @@ const mock = () => {
   window.soulDesktop = {
     readBundled: async (rel) => new Uint8Array(await (await fetch("/" + rel)).arrayBuffer()),
     saveFirmware: async (kind, name, bytes) => { window.__saved = { kind, name, bytes }; return "C:\\Users\\you\\Documents\\Soul HE\\stock-backup"; },
-    installRecoveryDriver: async () => ({ ok: true, code: 0 }),
+    installRecoveryDriver: async (...ids) => { window.__driver = { ids, said: document.querySelector("#status").textContent }; return { ok: true, code: 0 }; },
     saveInfo: async (name, text) => { window.__report = { name, text }; return "C:\\x"; }, saveSettings: async () => "C:\\x", onCatcher() {}, openCatcher: async () => {},
   };
   window.confirm = () => true;
@@ -138,6 +138,11 @@ const mock = () => {
   ok(await p.isDisabled(".dev.recovery >> text=2. Install Soul AT32"), "Install is locked until the chip is saved");
   await (await p.$("#home")).screenshot({ path: "/tmp/ui-at32-recovery.png" });
   await shot(".dev.recovery", "23-recovery-mode.png", ".dev.recovery button");
+
+  await p.click(".dev.recovery >> text=Install the recovery driver");
+  await p.waitForFunction(() => /Recovery driver installed/.test(document.querySelector("#status").textContent));
+  const drv = await p.evaluate(() => window.__driver);
+  ok(drv.ids.join() === `${0x2e3c},${0xdf11}` && /replaces/.test(drv.said), `the driver is for this chip only, and what it replaces is said before Windows asks (${drv.said})`);
 
   // 1. Save the whole chip
   await p.click(".dev.recovery >> text=1. Save the whole chip");

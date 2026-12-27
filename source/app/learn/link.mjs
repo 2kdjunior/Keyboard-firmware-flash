@@ -13,7 +13,9 @@
 // the terms of the GNU General Public License as published by the Free Software
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
-const u8 = (d) => (d instanceof Uint8Array ? d : ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d || 0));
+// (.buffer, not ArrayBuffer.isView: V8 13.6, in Node 24 and Chrome 136, sometimes says no to a DataView once
+// the code is compiled, and a whole report became one of 0 bytes)
+const u8 = (d) => (d instanceof Uint8Array ? d : d?.buffer ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d || 0));
 
 function inbox() {
   const q = [], wait = [];

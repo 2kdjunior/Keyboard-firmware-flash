@@ -9,7 +9,7 @@ name: Checks
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: ["source/**", ".github/workflows/checks.yml"]
+    paths: ["source/**", ".github/workflows/checks.yml", ".github/workflows/release.yml"]
 
 permissions:
   contents: read
