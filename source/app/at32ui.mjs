@@ -8,9 +8,11 @@
 //
 // The whole-chip copy belongs to one keyboard: the copy saved in this
 // session goes to the Soul AT32 keyboard that comes up after the install
-// (claimCopy). Putting it back on a chip that came from another keyboard is
-// refused; when the program can't tell which keyboard the chip is, it asks.
-import { kept, sameChip } from "./safewrite.mjs";
+// (claimCopy). A chip in recovery mode has no name of its own, so before
+// anything is erased its contents are read: Soul writes only the first 128 KB,
+// what is after that is still the keyboard's own (fit). When the contents
+// can't tell which keyboard it is, the program asks.
+import { kept, onlyOne, sameChip } from "./safewrite.mjs";
 import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
 import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError, keyLimitOf, keyLimitText } from "./at32finder.mjs";
@@ -19,7 +21,7 @@ import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
 import { readyMapFor, readyLights } from "./at32maps.mjs";
 import { shapeKeys, SHAPE_IDS, shapeName, keyPos, withLiveFn } from "./at32layouts.mjs";
 import { FIRMWARE_AT32 } from "./devices.mjs";
-import { readFlash } from "./at32version.mjs";
+import { readFlash, buildOnKeyboard, buildOfFile, buildVersion } from "./at32version.mjs";
 import {
   At32Lights, LightError, mapLights, buildLights, wiringPins, readWiring, lightsReport, lightingAvailable, decodeLight, LIGHT_OPS,
   buildChipLights, lightReason, STATE, ANSWERED, CHIP_VERSION, Q_LIGHTS,
@@ -29,10 +31,11 @@ import { BOARD } from "./board.js";
 // Soul AT32 (recovery-mode build): its program ends here, and the key setup,
 // settings and lights follow (up to 128 KB). The same place since 1.5; before
 // that the key setup sat a little lower, inside what the program takes now.
-const PROGRAM_KB = 86, SETUP_AT = 0x08000000 + PROGRAM_KB * 1024;
-const STOCK_KEY = "soulhe-at32-stock";        // the newest whole-chip copy (base64)
-const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when, kb, kbName }
-const UPDATING_KEY = "soulhe-at32-updating";  // { id, name, setUp } while an update is not finished
+const PROGRAM_KB = 86, SETUP_AT = 0x08000000 + PROGRAM_KB * 1024, PAGE = 2048;
+const STOCK_KEY = "soulhe-at32-stock";        // the newest whole-chip copy of a stock firmware (base64)
+const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when, file, kb, kbName }; file: it is in Documents too
+const OTHERS_KEY = "soulhe-at32-stock-others"; // [{ ...the same, data }]: stock copies with no file, and the last copy of a chip with Soul on it
+const UPDATING_KEY = "soulhe-at32-updating";  // { id, name, setUp, setup, build } while an update is not finished
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -44,13 +47,43 @@ async function sha256(bytes) {
   return [...h].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// Soul's own image, or half of one, is no way back to stock
+const isStock = (c) => !["soul", "part", "instant"].includes(c.kind);
+// The first page is empty or Soul's (soul: its image), whole or cut off
+const startsCut = (chip, soul) => chip.subarray(0, PAGE).every((v, i) => v === 0xff || v === soul[i]);
+
+// Is this the chip the copy was made of?
+//   "same"   all of it is the copy's, empty or Soul's, and some only the copy has
+//   "blank"  nothing on it can tell
+//   "mixed"  some of it is the copy's, some is not (another one of the same model?)
+//   "other"  none of it is the copy's
+function fit(now, copy, soul) {
+  const cut = startsCut(now, soul), soulOn = cut || describeDump(now).kind === "soul", began = now.subarray(0, PAGE).some((v) => v !== 0xff);
+  let mine = 0, not = 0;
+  for (let at = 0; at < now.length; at += PAGE) {
+    let empty = true, bare = true, own = true, ours = true;
+    for (let i = at; i < at + PAGE; i++) {
+      const b = now[i];
+      if (copy[i] !== 0xff) bare = false;
+      if (b === 0xff) continue;
+      empty = false;
+      if (b !== copy[i]) own = false;
+      if (b !== soul[i]) ours = false;
+    }
+    const past = at >= FIRMWARE_AT32.kb * 1024;   // Soul never writes here
+    if (empty) { if (past && soulOn && began && !bare) not++; } else if (ours) continue; else if (own) mine++; else if (past || !soulOn) not++;
+  }
+  return not ? (mine ? "mixed" : "other") : mine ? "same" : "blank";
+}
+
 export function createAt32UI(ctx) {
   const { $, status, desktop } = ctx;
   // The whole-chip copy read in THIS session: Soul only goes on after one
-  let session = null; // { bytes, size, kind, sha, name, kb, kbName }
+  let session = null; // { bytes, size, kind, sha, name, installed, kb, kbName }
   let dfuBusy = false;
-  // { id, name, setUp }: sent to recovery mode for a newer Soul AT32, not
-  // finished yet. Kept, so it can be finished after the program was closed
+  // { id, name, setUp, setup, build }: sent to recovery mode for a newer Soul
+  // AT32, not finished yet. Kept, so it can be finished after the program was
+  // closed. setup, build: its key setup page and its program, to know it again
   let updating = null;
   try { updating = JSON.parse(localStorage.getItem(UPDATING_KEY) || "null"); } catch { /* unreadable */ }
   function setUpdating(v) {
@@ -73,18 +106,33 @@ export function createAt32UI(ctx) {
       return t ? { bytes: unb64(t), ...JSON.parse(localStorage.getItem(STOCK_META) || "{}") } : null;
     } catch { return null; }
   }
+  function otherCopies() {
+    try { return JSON.parse(localStorage.getItem(OTHERS_KEY) || "[]").map(({ data, ...c }) => ({ ...c, bytes: unb64(data) })); } catch { return []; }
+  }
+  const savedCopies = () => [savedCopy(), ...otherCopies()].filter(Boolean);
+  const metaOf = (c) => ({ name: c.name, size: c.size, kind: c.kind, sha: c.sha, when: c.when, file: c.file, kb: c.kb, kbName: c.kbName });
+  // A stock copy that is nowhere else is never thrown away, and a copy of a
+  // chip with Soul on it does not take the place of one
   function keepCopy(c) {
+    const old = savedCopy(), others = otherCopies().filter((o) => o.sha !== c.sha);
+    const keepOthers = (list) => localStorage.setItem(OTHERS_KEY, JSON.stringify(list.map((o) => ({ ...metaOf(o), data: b64(o.bytes) }))));
     try {
-      localStorage.setItem(STOCK_KEY, b64(c.bytes));
-      localStorage.setItem(STOCK_META, JSON.stringify({ name: c.name, size: c.size, kind: c.kind, sha: c.sha, when: c.when, kb: c.kb, kbName: c.kbName }));
-      return !!savedCopy()?.sha;
+      if (old && isStock(old) && !isStock(c)) keepOthers([c, ...others.filter(isStock)]);
+      else {
+        if (old && isStock(old) && !old.file && old.sha !== c.sha) keepOthers([old, ...others]);
+        localStorage.setItem(STOCK_KEY, b64(c.bytes));
+        localStorage.setItem(STOCK_META, JSON.stringify(metaOf(c)));
+      }
+      return savedCopies().some((o) => o.sha === c.sha);
     } catch { return false; /* full: the Documents copy still exists */ }
   }
 
-  // A Soul AT32 keyboard connected: the copy saved in this session is its own
+  // A Soul AT32 keyboard connected: after an install, the copy saved in this
+  // session is its own
   function claimCopy(id, name) {
     if (updating && (!updating.id || updating.id === id)) setUpdating(null);   // it runs Soul: nothing half done
-    if (!session || session.kb) return;
+    if (recoveryFrom?.id === id) recoveryFrom = null;   // out of recovery mode again
+    if (!session?.installed || session.kb) return;
     session.kb = id; session.kbName = name;
     try {
       const meta = JSON.parse(localStorage.getItem(STOCK_META) || "null");
@@ -139,9 +187,7 @@ export function createAt32UI(ctx) {
       const st = div.querySelector(".st");
       st.textContent = `The update of ${name} is not finished. Finish it here: its keys and settings are still on it.`;
       div.querySelector("ol").remove();
-      add(`Finish the update to Soul AT32 ${FIRMWARE_AT32.version}`, async (d) => {
-        if (confirm(`Finish the update to Soul AT32 ${FIRMWARE_AT32.version}?\n\nOnly if this is ${name}. On another keyboard it would replace the firmware without a copy of it.`)) await finishUpdate(d);
-      }, true);
+      add(`Finish the update to Soul AT32 ${FIRMWARE_AT32.version}`, finishUpdate, true);
       add("This is another keyboard", async () => { setUpdating(null); render(); });
     } else {
       add("1. Save the whole chip", saveChip, !session);
@@ -205,7 +251,9 @@ export function createAt32UI(ctx) {
     dfuBusy = true; ctx.setBusy(true);
     const dfu = await openDfu(dev);
     const bytes = await readAll(dfu, "Saving the whole chip");
-    const what = describeDump(bytes);
+    let what = describeDump(bytes);
+    if (what.kind !== "empty" && what.kind !== "instant" && what.kind !== "soul" && startsCut(bytes, await soulImage().catch(() => new Uint8Array(0))))
+      what = { kind: "part", text: "Its start is empty or half written, so this is not a copy of the stock firmware." };
     if (what.kind === "empty") {
       dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
       throw new Error(`${what.text} Nothing was saved, and Soul AT32 will not be installed from here.${bytes[0] === 0xff ? " If this is the Soul Instant 68 you built yourself, press Load Soul Instant 68: an empty chip is right for that." : ""}`);
@@ -217,10 +265,10 @@ export function createAt32UI(ctx) {
     if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", name, bytes).catch(() => "");
     else download(name, bytes);
     const copy = { bytes, size: bytes.length, kind: what.kind, kindText: what.text, sha, name };
-    kept({ where: desktop ? where : name, inProgram: keepCopy({ ...copy, when }), desktop: !!desktop, name });   // throws: then there is nothing to install from
+    kept({ where: desktop ? where : name, inProgram: keepCopy({ ...copy, when, file: !!(desktop && where) }), desktop: !!desktop, name });   // throws: then there is nothing to install from
     session = copy;
     dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
-    status(`Saved the whole chip (${bytes.length / 1024} KB, read twice and matched). ${what.text}${where ? ` Kept in ${where}.` : desktop ? " Kept in this program." : " Kept in your downloads."} Now press Install Soul AT32.`, "ok");
+    status(`Saved the whole chip (${bytes.length / 1024} KB, read twice and matched). ${what.text}${where ? ` Kept in ${where}.` : desktop ? " Kept in this program." : " Kept in your downloads."}${!isStock(copy) && savedCopies().some(isStock) ? " The stock copy from before is still kept." : ""} Now press Install Soul AT32.`, "ok");
     render();
   }
 
@@ -253,8 +301,9 @@ export function createAt32UI(ctx) {
     // The copy is the way back for one chip: is this still that one?
     const full = new Uint8Array(session.bytes.length).fill(0xff); full.set(image.subarray(0, full.length));
     const now = dfu.layout.size === session.bytes.length ? await dfu.read(0x08000000, session.bytes.length, (f) => ctx.flashShow(true, "Checking the chip", f * 0.1, `Is it the one you saved? ${Math.round(f * 100)}%`)) : null;
-    if (!sameChip(now, session.bytes, full)) throw new Error("This is not the chip you saved: its contents are different. Save the whole chip again first, so this keyboard has its own way back. Nothing was written.");
+    if (!sameChip(now, session.bytes, full, 1)) throw new Error("This is not the chip you saved: its contents are different. Save the whole chip again first, so this keyboard has its own way back. Nothing was written.");
     await writeVerify(dfu, image, `Installing Soul AT32 ${FIRMWARE_AT32.version}`);
+    session.installed = true;
     ctx.flashShow(true, `Installing Soul AT32 ${FIRMWARE_AT32.version}`, 1, "Starting Soul");
     await dfu.leave();
     dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
@@ -266,6 +315,13 @@ export function createAt32UI(ctx) {
 
   const bundled = async () => (desktop ? desktop.readBundled(FIRMWARE_AT32.file) : new Uint8Array(await (await fetch(FIRMWARE_AT32.file)).arrayBuffer()));
 
+  // The first 128 KB of a chip with Soul AT32 freshly on it
+  async function soulImage() {
+    const image = new Uint8Array(FIRMWARE_AT32.kb * 1024).fill(0xff);
+    image.set((await bundled()).subarray(0, image.length));
+    return image;
+  }
+
   // A newer Soul AT32 on a keyboard that already runs it: Soul restarts in the
   // chip's recovery mode by itself (no BOOT pad), and only the program part is
   // written, so the key setup and settings after it stay.
@@ -274,9 +330,10 @@ export function createAt32UI(ctx) {
     const fw = await bundled();
     if (fw.length > PROGRAM_KB * 1024) throw new Error("This Soul AT32 file is too big to go on by itself. Nothing was changed.");
     const setUp = lastInfo?.state === 1;
-    if (setUp && new TextDecoder().decode(await readFlash(kb, SETUP_AT, 8)) !== "SOULAT32"
+    const page = await readFlash(kb, SETUP_AT, PAGE).catch((e) => { if (setUp) throw e; return null; });
+    if (setUp && new TextDecoder().decode(page.subarray(0, 8)) !== "SOULAT32"
       && !confirm(`This keyboard's Soul AT32 is very old and keeps its key setup in another place, so the keys have to be set up again after the update.\n\nUpdate to ${FIRMWARE_AT32.version} anyway?`)) return;
-    setUpdating({ ...(ctx.keyboard?.() || {}), setUp });
+    setUpdating({ ...(ctx.keyboard?.() || {}), setUp, setup: page && await sha256(page), build: await buildOnKeyboard(kb, 0) });
     recoveryFrom = ctx.keyboard?.() || null;
     ctx.flashShow(true, `Updating to Soul AT32 ${FIRMWARE_AT32.version}`, 0, "Restarting the keyboard in recovery mode");
     try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER
@@ -286,14 +343,35 @@ export function createAt32UI(ctx) {
     if (!dev) throw new Error("The keyboard did not show up in recovery mode, so nothing was written. Unplug it and plug it back in: Soul starts again as before.");
     try { await finishUpdate(dev); } finally { dfuBusy = false; }
   }
+  // Is this chip the one being updated? Its key setup page is never written by
+  // an update, and its start is the old Soul, empty or the new Soul. true: go
+  // on. Another firmware: an error. Can't tell: asks.
+  async function isUpdating(dfu, soul) {
+    const name = updating.name || "the keyboard Soul was being updated on";
+    const chip = await dfu.read(0x08000000, 0x8000 + PAGE);
+    if (describeDump(chip).kind === "instant") throw new Error("The keyboard in recovery mode is a Soul Instant 68, not the one being updated. Nothing was written.");
+    const build = buildOfFile(chip, 0), begun = startsCut(chip, soul);
+    if (!begun && build !== updating.build && !buildVersion(build)) {
+      const what = describeDump(await dfu.read(0x08000000, PROGRAM_KB * 1024));
+      if (what.kind !== "soul") throw new Error(`This is not ${name}: its chip holds another firmware. Nothing was written. Unplug it and plug in ${name}. To do something else with this keyboard, press This is another keyboard.`);
+    }
+    if ((begun || build === updating.build) && updating.setup && updating.setup === await sha256(await dfu.read(SETUP_AT, PAGE))) return true;
+    onlyOne(await recoveryDevices(), "in recovery mode");
+    return confirm(`Is this ${name}?\n\nThe program can't tell from what is on its chip. Press OK only if you are sure: the update is finished then. On another keyboard it would replace the firmware without a copy of it.`);
+  }
   async function finishUpdate(dev) {
     const title = `Updating to Soul AT32 ${FIRMWARE_AT32.version}`, { setUp } = updating;
     dfuBusy = true; ctx.setBusy(true);
     const fw = await bundled();
     const dfu = await openDfu(dev);
-    if (describeDump(await dfu.read(0x08000000, 4096)).kind === "instant") throw new Error("The keyboard in recovery mode is a Soul Instant 68, not the one being updated. Nothing was written.");
     const image = new Uint8Array(PROGRAM_KB * 1024).fill(0xff);
     image.set(fw);
+    ctx.flashShow(true, title, 0, "Checking that it is the right keyboard");
+    if (!(await isUpdating(dfu, image))) {
+      dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
+      status("Nothing was written. Unplug this keyboard and plug in the one being updated, or press This is another keyboard.");
+      return render();
+    }
     await dfu.write(0x08000000, image, (f) => ctx.flashShow(true, title, f * 0.8, `Writing ${Math.round(f * 100)}%`));
     const back = await dfu.read(0x08000000, image.length, (f) => ctx.flashShow(true, title, 0.8 + f * 0.2, `Checking ${Math.round(f * 100)}%`));
     if (!same(back, image)) throw new Error("The chip does not hold what was written. Leave the keyboard plugged in and press Finish the update to try again.");
@@ -311,22 +389,45 @@ export function createAt32UI(ctx) {
     render();
   }
 
-  async function putBack(dev, pick = false) {
-    let copy = !pick ? session || savedCopy() : null;
-    if (copy) {
-      // the saved copy is one keyboard's: never put on another by itself
-      const from = recoveryFrom;
-      if (copy.kb && from && copy.kb !== from.id)
-        throw new Error(`The saved copy is from ${copy.kbName || "another keyboard"}, not from ${from.name}. Nothing was written. Press Put another copy back… and pick ${from.name}'s own copy (Documents\\Soul HE\\stock-backup).`);
-      if (!(copy.kb && from && copy.kb === from.id) && copy !== session
-        && !confirm(`This copy was saved ${copy.kb ? `from ${copy.kbName || "another keyboard"}` : "before the program told keyboards apart"}${copy.when ? ` (${copy.when})` : ""}.\n\nPut it back only if this chip is that same keyboard. Is it?`)) return;
+  // The copy to put back on the chip in front of us, or null (said no)
+  async function chooseCopy(dfu, picked) {
+    const size = dfu.layout.size, all = picked ? [picked] : [session, ...savedCopies().filter((c) => !session || c.sha !== session.sha)].filter(Boolean);
+    const right = all.filter((c) => c.bytes.length === size);
+    if (!right.length) throw new Error(`That copy is ${all[0].bytes.length / 1024} KB but this chip holds ${size / 1024} KB: it is from a different keyboard. Nothing was written.`);
+    const now = await dfu.read(0x08000000, size, (f) => ctx.flashShow(true, "Checking the chip", f, `Is it the keyboard this copy is from? ${Math.round(f * 100)}%`));
+    ctx.flashShow(false);
+    const soul = await soulImage().catch(() => new Uint8Array(0)), from = recoveryFrom, onChip = describeDump(now), here = (c) => same(c.bytes, now);
+    const order = ["same", "blank", "mixed", "other"], own = (c) => !!(c.kb && from && c.kb === from.id);
+    const rated = right.map((c) => ({ c, is: fit(now, c.bytes, soul) }))
+      .sort((a, b) => order.indexOf(a.is) - order.indexOf(b.is) || own(b.c) - own(a.c));
+    // What is on the chip already is only put back when there is nothing else
+    let list = rated.filter((r) => !here(r.c));
+    if (!list.length) list = rated;
+    const known = list.filter(({ c, is }) => is === "same" || !(c.kb && from) || own(c));
+    if (!known.length)
+      throw new Error(`The saved copy is from ${list[0].c.kbName || "another keyboard"}, not from ${from.name}. Nothing was written. Press Put another copy back… and pick ${from.name}'s own copy (Documents\\Soul HE\\stock-backup).`);
+    for (const { c, is } of known.filter((r) => r.is === known[0].is)) {
+      const doubt = is === "mixed" ? "Only part of this chip matches the copy. It may be another keyboard of the same model.\n\n"
+        : is === "other" ? "Nothing on this chip matches this copy, so it looks like another keyboard.\n\n" : "";
+      if (!doubt && (picked || c === session || own(c))) return c;
+      if (is !== "same") onlyOne(await recoveryDevices(), "in recovery mode");
+      if (is === "other" && isStock(onChip) && !startsCut(now, soul) && ![session, ...savedCopies()].some((k) => k && here(k)))
+        throw new Error("This chip holds another firmware, and nothing on it matches the copy, so it looks like another keyboard. Nothing was written. Unplug it and plug in the right one. If this is the right one, press Save the whole chip first, then try again.");
+      if (confirm(`${doubt}${picked ? `This copy is the file you picked (${c.name}).` : `${c.kb ? `This copy was saved from ${c.kbName || "another keyboard"}` : "The program doesn't know which keyboard this copy was saved from"}${c.when ? ` (${c.when})` : ""}.`}\n\nPut it back only if this chip is that same keyboard. Is it?`)) return c;
     }
-    if (!copy) copy = await pickCopy();
+    return null;
+  }
+
+  async function putBack(dev, pick = false) {
+    pick ||= !session && !savedCopy();
+    const picked = pick ? await pickCopy() : null;
+    if (pick && !picked) return;
+    const dfu = await openDfu(dev);
+    dfuBusy = true; ctx.setBusy(true);
+    const copy = await chooseCopy(dfu, picked);
+    dfuBusy = false; ctx.setBusy(false);
     if (!copy) return;
     const bytes = copy.bytes;
-    const dfu = await openDfu(dev);
-    if (bytes.length !== dfu.layout.size)
-      throw new Error(`That copy is ${bytes.length / 1024} KB but this chip holds ${dfu.layout.size / 1024} KB: it is from a different keyboard. Nothing was written.`);
     const what = describeDump(bytes);
     if (!confirm(`Put this copy back on the chip?\n\n${copy.name || "chosen file"}\n${what.text}\n\nEverything on the chip now is replaced.`)) return;
     dfuBusy = true; ctx.setBusy(true);
