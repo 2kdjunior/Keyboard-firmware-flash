@@ -35,7 +35,7 @@
 
 // It runs once per keyboard: small beats fast on a chip
 #if defined(__arm__) && !defined(__clang__)
-#pragma GCC optimize("Os")
+#pragma GCC optimize("Os", "no-move-loop-invariants", "no-tree-loop-im")
 #endif
 
 #define F_MAX_CH 32
