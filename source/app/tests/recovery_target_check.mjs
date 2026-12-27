@@ -213,5 +213,55 @@ const fresh = () => { store.clear(); room.left = Infinity; plugged = []; asks = 
   ok(same(e.mem, A) && asks.length === 1, "an update an older Soul HE left half done: asks once, as that version did");
 }
 
+// 4. Soul Instant 68: a wipe that is owed belongs to one board
+{
+  const file = await read(FIRMWARE_INSTANT.file), END = Math.ceil(file.length / 2048) * 2048;
+  const settle = async (p) => { for (let i = 0; i < 20000 && !/written and checked|Nothing was written|stopped half way|does not hold/.test(p.last); i++) await new Promise((r) => slow(r, 1)); };
+  const instant = () => { const c = new Uint8Array(256 * 1024).fill(0xff); c.set(file); for (let i = 0x33800; i < c.length; i++) c[i] = (i * 11) & 255; return c; };
+  const run = async (dev, { note, copy, answer = true, button = "Finish loading" }) => {
+    fresh(); say = answer;
+    if (copy) { plugged = [chip(copy)]; await program().press("1. Save the whole chip"); }
+    if (note) store.set("soulhe-instant-loading", JSON.stringify(note));
+    plugged = [dev]; const p = program();
+    await p.press(button); await settle(p);
+    return p;
+  };
+  const kept = (d, was) => same(d.mem.subarray(END), was.subarray(END)) && same(d.mem.subarray(0, file.length), file);
+  const A = stock(1), owed = { update: false, wipe: true };
+  const halfA = A.slice(); halfA.fill(0xff, 0, 0x12000); halfA.set(file.subarray(0, 2048));   // cut while it was erased
+  let d = chip(instant());
+  await run(d, { note: owed, copy: A });
+  ok(kept(d, instant()), "a wipe owed on board A, then a whole Soul Instant 68: its settings stay");
+  const cutB = instant(); cutB.fill(0xff, 2048, 0x20000); d = chip(cutB);
+  await run(d, { note: owed, copy: A, answer: (t) => !/Did this keyboard hold/.test(t) });
+  ok(kept(d, instant()) && asks.length === 1, "the same with its own update cut short: asks, and Cancel leaves its settings");
+  d = chip(cutB);
+  await run(d, { note: { update: true, wipe: false }, copy: A });
+  ok(kept(d, instant()) && !asks.length, "its own update cut short: finished, settings stay, no question");
+  d = chip(cutB);
+  await run(d, { note: { update: true, wipe: false }, copy: instant() });
+  ok(kept(d, instant()) && !asks.length, "also when its own chip was saved before");
+  d = chip(halfA);
+  await run(d, { note: owed, copy: A });
+  ok(d.mem.subarray(file.length).every((v) => v === 0xff) && !asks.length, "board A itself: the wipe is finished, no question");
+  const halfStub = A.slice(); halfStub.fill(0xff, 0, 2048); halfStub.set(file.subarray(0, 1024)); d = chip(halfStub);
+  await run(d, { note: owed, copy: A });
+  ok(d.mem.subarray(file.length).every((v) => v === 0xff), "board A cut in its first 2 KB: finished too");
+  d = chip(halfA);
+  await run(d, { note: owed, copy: null });
+  ok(d.mem.subarray(file.length).every((v) => v === 0xff) && asks.length === 1, "board A and its copy is gone: one question, then finished");
+  // the one-press update of a running keyboard
+  const upd = async (comes) => {
+    fresh(); store.set("soulhe-instant-loading", JSON.stringify(owed));
+    const p = program();
+    return p.ctx.instant.update({ cmd: async () => { plugged = comes; return null; } }).then(() => p.last, (e) => e.message);
+  };
+  d = chip(instant());
+  await upd([d]);
+  ok(kept(d, instant()), "an update of a running board while board A's wipe is owed: settings stay");
+  d = chip(instant()); const two = chip(new Uint8Array(256 * 1024).fill(0xff));
+  const m = await upd([two, d]);
+  ok(!wrote(d) && !wrote(two) && /Two keyboards/.test(m), "two loaders show up during an update: nothing written");
+}
 console.log(bad ? `${bad} FAILED` : "ALL OK");
 process.exit(bad ? 1 : 0);
