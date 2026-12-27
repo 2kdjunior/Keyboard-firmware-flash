@@ -109,7 +109,9 @@ EMU = {
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--learn", "--boards", "shift,direct"], "_learn")],
     "soul-at32/tests/lanes_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
     "soul-at32/tests/usb_chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2", "--check"]),
-                                         ("soul-at32-ml2", [E % "soul-at32-ml2", "hold=1", "--check"], "_held")],
+                                         ("soul-at32-ml2", [E % "soul-at32-ml2", "hold=1", "--check"], "_held"),
+                                         ("soul-at32-ry", [E % "soul-at32-ry", "--check"]),
+                                         ("w669-at32", [E % "w669-at32", "--check"])],
     "mad68he-limited/tests/check_31_live_emu.py": [("mad68he-limited", [E % "mad68he-limited", "--short"]),
                                                    ("mad68he-limited", [E % "mad68he-limited"], "_long")],
     "soul-ch32v/tests/check_ch32v_emu.py": [(k, ["{b:%s}" % k]) for k in
