@@ -115,7 +115,8 @@ hundreds.
   the same gain without a new way of reading.
 - **HPM with switched row power.** The pins can't be driven weakly by the fast scan; it stays plain.
 - **Live read** (reading a moving key again in between, `soul-at32-ml2`) needs more than a new
-  driver, so it stays on the AT32.
+  driver, so it stays on the AT32. (3.2 has it on the MAD68, soul-v1 and most Keychron builds:
+  `CHANGES-3.2.md`.)
 
 ## Memory (bytes, now)
 
