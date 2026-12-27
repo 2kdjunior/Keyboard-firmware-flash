@@ -360,9 +360,9 @@ static uint8_t live_key[LIVE_MAX];
 static uint8_t live_n;
 // The list changed: tell the driver
 static bool live_changed;
-// The last live reading came soon enough after the one before to follow the key
-// (MT_GAP_US): a key that may be starting to move is then read again sooner
-static bool live_near;
+// How much of a quiet key's noise its trend must be over to be read again soon,
+// in eighths: less where live readings are close enough to follow a key by them
+static uint8_t live_wake = 8;
 // matrix_scan_key is working on a live reading
 bool matrix_live_pass;
 #if defined(MATRIX_REPORT_FIRST)
@@ -1751,17 +1751,17 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
  * @param at The reading, 1/16 counts
  */
 MATRIX_COLD static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
-                               uint32_t now_us) {
+                                           uint32_t now_us) {
   const uint32_t dt = now_us - v->us;
   const key_state_t *const km = &key_matrix[i];
-  const int32_t rest16 = km->adc_rest_value * 16;
-  live_near = dt <= MT_GAP_US;
-  if (km->is_pressed || !live_near)
+  at -= km->adc_rest_value * 16;
+  live_wake = dt > MT_GAP_US ? 8 : 5;
+  if (km->is_pressed || dt > MT_GAP_US)
     v->track.on = false;
   else if (v->track.on)
-    mt_step(&v->track, (at - rest16) * 16, dt);
+    mt_step(&v->track, at * 16, dt);
   else
-    mt_start(&v->track, km->adc_filtered * 16 + EMA_FRAC(i) - rest16,
+    mt_start(&v->track, (km->adc_filtered - km->adc_rest_value) * 16 + EMA_FRAC(i),
              mf2_key[i].trend);
 }
 
@@ -1785,9 +1785,12 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
       intent_state[i].phase != INTENT_IDLE)
     return us;
   const int32_t x = (t->x - 64) >> 8;
-  // (The filter must see it go down too: on a noisy sensor that warms up, or
-  // under a finger that shakes at the point, the readings alone say so at times)
-  if (x > noise_floor[i] && t->w > 0 && mf2_key[i].trend * 2 > mf2_key[i].calm) {
+  const int32_t floor_ = noise_floor[i], over = x - floor_;
+  // (Only a key that has really come down since it set off, and that the filter
+  // sees go down, or is well past its noise: a noisy sensor that has warmed up
+  // or a finger that shakes at the point is neither)
+  if (over > 0 && t->w > 0 && t->x - t->low > floor_ * 192 &&
+      mf2_key[i].trend * 2 + over * 4 > mf2_key[i].calm) {
     // The speed in travel units: how steep the curve is where the key is
     // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
     const uint32_t speed =
@@ -2385,7 +2388,7 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
         // not its whole address): read it again soon, not in a scan's time.
         // What it takes to be a press stays the same
         if (err * 16 > 3 * mf2_key[i].calm ||
-            mf2_key[i].trend * 8 > (live_near ? 5 : 8) * mf2_key[i].calm)
+            mf2_key[i].trend * 8 > live_wake * mf2_key[i].calm)
           matrix_live_note(i, true, true, now_us, err);
 #endif
         continue;

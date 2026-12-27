@@ -28,6 +28,7 @@
 typedef struct {
   int32_t x;        // where it is, 1/256 counts over its rest
   int32_t w;        // how far it goes in 256 us, 1/256 counts
+  int32_t low;      // the highest up it was since it set off, 1/256 counts
   uint32_t over_us; // since when it is over its limit at its point
   bool on;          // followed (false: starts afresh at the next reading)
   bool over;
@@ -48,6 +49,7 @@ typedef struct {
 static inline void mt_start(track_t *k, int32_t at, int32_t trend) {
   k->x = (at + trend) * 16;
   k->w = trend * 4;
+  k->low = at * 16;
   k->over = false;
   k->on = true;
 }
@@ -61,9 +63,11 @@ static inline void mt_step(track_t *k, int32_t z, uint32_t dt) {
   int32_t e = z - was;
   if (e > MT_JUMP)
     e = MT_JUMP;
-  e = e * (2 * p - (3 * p * p >> 9)) >> 8;
+  e = e * (p * (1024 - 3 * p) >> 9) >> 8;
   k->x = was + e;
   k->w += e >> 1;
+  if (k->x < k->low)
+    k->low = k->x;
 }
 
 /**
