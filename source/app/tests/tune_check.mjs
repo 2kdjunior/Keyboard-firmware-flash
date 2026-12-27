@@ -87,6 +87,16 @@ ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
   await u.undo("cost"); ok(await state() === second, "undone once: the setup before it");
   await u.undo("quick"); ok(await state() === first && !u.of("quick"), "undone twice: how it all began");
 }
+// A write that did not take: Undo is not let go of
+{
+  const kb = new Keyboard(fakeKeyboard()), ctx = { kb, kbId: "a", profile: 0, gameKeys: true, v208: true }, u = createUndo(ctx), set = kb.setActuations, first = JSON.stringify(await readAll(kb, 0, ctx));
+  await u.begin("quick", "Typing"); await kb.setActuations(0, 3, [{ point: 20, rtDown: 5, rtUp: 9, continuous: true }]); u.done();
+  kb.setActuations = async () => {};
+  let e = ""; try { await u.undo("quick"); } catch (x) { e = x.message; }
+  ok(/did not go back/.test(e) && u.of("quick"), "not all of it went back: it says so and Undo is still there");
+  kb.setActuations = set; await u.undo("quick");
+  ok(JSON.stringify(await readAll(kb, 0, ctx)) === first && !u.of("quick"), "pressed again: everything is back");
+}
 // The cable comes out half way: Undo works once it is back
 {
   const dev = fakeKeyboard(); let left = Infinity;
