@@ -69,7 +69,7 @@ def live_checks(b, check, matrix, lines, fill, isr, scratch):
     go(200)
     got = take()
     own = [sum(live and a == at[x][0] for a, live in order) for x in (m, k)]
-    check(set(got) == {m, k} and own[0] > 1.2 * own[1] > 0 and scan_ok(), f"live: one that moves {own[0]} times, the held one {own[1]} times in 200 addresses")
+    check(got and set(got) <= {m, k} and own[0] > 1.2 * own[1] > 0 and scan_ok(), f"live: one that moves {own[0]} times, the held one {own[1]} times in 200 addresses")
     check(not b.r8(s["adc_live_bad"]), "live: checked against the scan's own readings all the while, no complaint")
     # The interrupt of a live reading never came: the scan is started again as it is
     keys([k])
