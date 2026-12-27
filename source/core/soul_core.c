@@ -244,7 +244,7 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
   }
   // Over the limit on INTENT_RUN samples in a row and for confirm_us
   const bool confirmed =
-      st->run >= INTENT_RUN && now_us - st->run_us >= confirm_us;
+      st->sure || (st->run >= INTENT_RUN && now_us - st->run_us >= confirm_us);
   st->fast = false;
   st->held_back = false;
   st->echo_held = false;
@@ -273,7 +273,7 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
       // stroke as a press it dropped, so it counts as held back)
       st->echo_held = firm_ok;
       st->held_back = firm_ok;
-      if (distance > point / 2 && st->run > 0) {
+      if (distance > point / 2 && (st->run > 0 || st->sure)) {
         st->fast = true;
         st->held_back |= block;
         const bool early_ok = !block && distance >= point &&

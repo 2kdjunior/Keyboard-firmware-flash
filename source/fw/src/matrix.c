@@ -26,6 +26,7 @@
 #include "lib/bitmap.h"
 #if defined(MATRIX_FILTER2)
 #include "matrix_filter2.h"
+#include "matrix_track.h"
 #endif
 #include "soul.h"
 #include "soul_live.h"
@@ -352,6 +353,7 @@ typedef struct {
   int16_t err;   // ... that reading minus the filtered value
   uint8_t fresh; // live readings since its last turn (up to 255)
   bool moving;
+  track_t track; // where it is and how fast it goes (matrix_track.h)
 } live_t;
 static live_t live[LIVE_MAX];
 static uint8_t live_key[LIVE_MAX];
@@ -360,6 +362,8 @@ static uint8_t live_n;
 static bool live_changed;
 // matrix_scan_key is working on a live reading
 bool matrix_live_pass;
+// The slot of the live key it works on, live reading or turn
+static live_t *live_now;
 #if defined(MATRIX_REPORT_FIRST)
 // In matrix_scan_live
 static bool matrix_live_work;
@@ -1728,6 +1732,7 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     }
     live_key[j] = (uint8_t)key;
     live[j].fresh = 0;
+    live[j].track.on = false;
     live[j].moving = !moving;
   }
   if (live[j].moving != moving) {
@@ -1736,6 +1741,60 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
   }
   live[j].us = now_us;
   live[j].err = (int16_t)err;
+}
+
+/**
+ * @brief Live read: a live key's new reading for the early press
+ *
+ * @param v Its slot, still with the time of the reading before
+ * @param at The reading, 1/16 counts over its rest
+ */
+static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
+                               uint32_t now_us) {
+  const uint32_t dt = now_us - v->us;
+  const key_state_t *const km = &key_matrix[i];
+  if (km->is_pressed || dt > MT_GAP_US)
+    v->track.on = false;
+  else if (v->track.on)
+    mt_step(&v->track, at * 16, dt);
+  else
+    mt_start(&v->track,
+             ((int32_t)km->adc_filtered - km->adc_rest_value) * 16 +
+                 EMA_FRAC(i),
+             mf2_key[i].trend);
+}
+
+/**
+ * @brief Live read: is this key past its early point (and out of its noise),
+ * and over its speed limit for long enough?
+ *
+ * If so the filter goes on from where the key is.
+ *
+ * @param us How long a speed at the limit itself takes
+ */
+static bool matrix_live_sure(uint32_t i, live_t *v, const soul_key_t *k,
+                             uint32_t us, uint32_t now_us) {
+  key_state_t *const km = &key_matrix[i];
+  const int32_t x = (v->track.x - 64) >> 8, w = v->track.w;
+  if (x > noise_floor[i] && w > 0) {
+    // The speed in travel units: how steep the curve is where the key is
+    // (255 k / log(1 + k) / (span + k x))
+    const uint32_t speed =
+        (uint32_t)w * ((curve.scale >> 4) * (curve.k >> 8) / 1455u);
+    const uint32_t span = (uint32_t)km->adc_bottom_out_value - km->adc_rest_value;
+    const uint32_t limit = (k->it_speed ? k->it_speed : 1u) * 32u *
+                           (span + curve.k * (uint32_t)x / 16400u);
+    const uint16_t adc = (uint16_t)(km->adc_rest_value + x);
+    if (speed >= limit && matrix_distance(i, adc) >= soul_intent_point(k)) {
+      if (!mt_sure(&v->track, speed, limit, us, now_us))
+        return false;
+      if (adc > km->adc_filtered)
+        km->adc_filtered = adc;
+      return true;
+    }
+  }
+  v->track.over = false;
+  return false;
 }
 
 /**
@@ -1885,12 +1944,11 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
 #if defined(MATRIX_NOISE_FLOOR)
   const bool in_noise = key_matrix[i].distance == 0;
 #endif
+#if !defined(SOUL_SETTINGS_OFFSET)
   key_matrix[i].distance = matrix_distance(i, key_matrix[i].adc_filtered);
-
-#if defined(SOUL_SETTINGS_OFFSET)
+#else
   const soul_key_t *soul = SOUL_KEY(i);
   const bool was_pressed = key_matrix[i].is_pressed;
-  const uint8_t raw_distance = key_matrix[i].distance;
   // The firm point: the key's actuation point, or in Lowest point mode the
   // learned one (never later than the actuation point)
   uint8_t firm = actuation->actuation_point;
@@ -1922,11 +1980,25 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
 #endif
     soul = &lp_key;
   }
+  // How long a fast press must stay fast: Lowest point mode's strict steps
+  // confirm it for longer
+  uint32_t confirm_us = lp ? lp_confirm_us(&lp_l) : INTENT_CONFIRM_US;
+#if defined(MATRIX_LIVE)
+  // A key that is always read: from where it is, not from the filter
+  intent_state[i].sure = false;
+  if (live_now && live_now->track.on && soul_intent_on(soul) &&
+      intent_state[i].phase == INTENT_IDLE) {
+    intent_state[i].sure = matrix_live_sure(
+        i, live_now, soul, confirm_us / 2, now_us);
+    confirm_us = UINT32_MAX;
+  }
+#endif
+  const uint8_t raw_distance = matrix_distance(i, key_matrix[i].adc_filtered);
   // Key Print reads the travel before the dead zones (it learns the rest
   // wobble from it)
   if (soul_kp.running && (soul->flags & SOUL_KEY_PRINT))
     kp_feed(&soul_kp, (uint8_t)i, raw_distance, now_us);
-  key_matrix[i].distance = soul_dead_zone(soul, key_matrix[i].distance);
+  key_matrix[i].distance = soul_dead_zone(soul, raw_distance);
 #if defined(MATRIX_NOISE_FLOOR)
   if (matrix_in_noise(i, in_noise))
     key_matrix[i].distance = 0;
@@ -1954,8 +2026,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     // Bind), Key Print and everything after it see it like any other.
     key_matrix[i].key_dir = KEY_DIR_INACTIVE;
     // Only the firm point counts while the bump guard is on or a
-    // neighbour much faster and deeper shadows this key (2.08); Lowest
-    // point mode's strict steps confirm a fast press for longer
+    // neighbour much faster and deeper shadows this key (2.08)
     const bool shadowed = soul_shadow_on(i);
 #if defined(MATRIX_RT_GUARD)
     intent_state[i].adc = key_matrix[i].adc_filtered;
@@ -1973,8 +2044,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
         // at (a slow press fires at the learned firm point; rising back over
         // it while held gently is no let-go)
         lp || actuation->continuous, key_matrix[i].distance,
-        raw_distance, now_us, soul_bump.active || shadowed,
-        lp ? lp_confirm_us(&lp_l) : INTENT_CONFIRM_US);
+        raw_distance, now_us, soul_bump.active || shadowed, confirm_us);
     // Proof Recorder (2.11): would the trial rule have fired this press?
     soul_trial_note(i, key_matrix[i].distance, firm);
     if (!shadowed && !MATRIX_LIVE_PASS)
@@ -2306,7 +2376,8 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
         // It may be starting to move (well over its noise, the way down, and
         // not its whole address): read it again soon, not in a scan's time.
         // What it takes to be a press stays the same
-        if (err * 16 > 3 * mf2_key[i].calm || mf2_key[i].trend > mf2_key[i].calm)
+        if (err * 16 > 3 * mf2_key[i].calm ||
+            mf2_key[i].trend * 8 > 5 * mf2_key[i].calm)
           matrix_live_note(i, true, true, now_us, err);
 #endif
         continue;
@@ -2471,12 +2542,18 @@ __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
           i, (uint32_t)M_MAX(0, M_MIN((int32_t)r.raw16[k] - live16,
                                       ADC_MAX_VALUE * 16)));
       mf2_shift = shift;
+      matrix_live_follow(i, v,
+                         (int32_t)r.raw16[k] - live16 -
+                             key_matrix[i].adc_rest_value * 16,
+                         now_us);
       v->us = now_us;
       if (v->fresh < 255)
         v->fresh++;
+      live_now = v;
       matrix_live_pass = true;
       matrix_scan_key(i, now_us, lowest, v->err);
       matrix_live_pass = false;
+      live_now = NULL;
     }
     layout_column_task();
   }
@@ -2517,7 +2594,9 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
     const uint16_t f = key_matrix[i].adc_filtered;
     WINDOW_MIN(i) = M_MIN(WINDOW_MIN(i), f);
     WINDOW_MAX(i) = M_MAX(WINDOW_MAX(i), f);
+    live_now = &live[j];
     matrix_scan_key(i, live[j].us, lowest, live[j].err);
+    live_now = NULL;
   }
   matrix_live_shift(keys, n);
 }
