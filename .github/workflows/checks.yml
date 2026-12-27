@@ -21,7 +21,7 @@ concurrency:
 
 env:
   PLAYWRIGHT: "1.63.0"
-  TINYUSB: "0.20.0"
+  TINYUSB_VERSION: "0.20.0"
 
 jobs:
   quick:
@@ -42,7 +42,7 @@ jobs:
             ~/.npm
             ~/.cache/ms-playwright
             ~/deps
-          key: checks-${{ runner.os }}-${{ env.PLAYWRIGHT }}-${{ env.TINYUSB }}
+          key: checks-${{ runner.os }}-${{ env.PLAYWRIGHT }}-${{ env.TINYUSB_VERSION }}
       - name: Playwright, Unicorn, TinyUSB's headers
         run: |
           set -eu
@@ -50,7 +50,7 @@ jobs:
           ~/node/node_modules/.bin/playwright install --only-shell chromium
           python3 -m pip install --quiet --user --break-system-packages unicorn==2.1.1
           [ -d ~/deps/tinyusb/src ] || {
-            git clone --quiet --depth 1 --branch "$TINYUSB" --filter=blob:none --sparse https://github.com/hathach/tinyusb ~/deps/tinyusb
+            git clone --quiet --depth 1 --branch "$TINYUSB_VERSION" --filter=blob:none --sparse https://github.com/hathach/tinyusb ~/deps/tinyusb
             git -C ~/deps/tinyusb sparse-checkout set src
           }
           echo "NODE_PATH=$HOME/node/node_modules" >> "$GITHUB_ENV"

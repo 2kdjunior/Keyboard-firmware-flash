@@ -70,7 +70,7 @@
 
   <div class="pagebar" id="pagebar">
     <div class="pagehead"><b id="pagetitle">Soul HE</b><span id="pagedesc"></span></div>
-    <div class="subtabs hidden" data-group="socd" role="tablist" aria-label="Game keys"><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Quick Stop and more</button><button role="tab" data-tab="bygame" aria-selected="false" title="Connect a keyboard first" disabled>Switch by game</button></div>
+    <div class="subtabs hidden" data-group="socd" role="tablist" aria-label="Game keys"><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Quick Stop and more</button><button role="tab" data-tab="bygame" aria-selected="false" title="Connect a keyboard first" disabled>Switch by game</button><button role="tab" data-tab="pad" class="hidden" aria-selected="false" title="Connect a keyboard first" disabled>Controller</button></div>
     <div class="subtabs hidden" data-group="print" role="tablist" aria-label="Key Print"><button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled>Record and tune</button><button role="tab" data-tab="lowest" aria-selected="false" title="Connect a keyboard first" disabled>Lowest point mode</button><button role="tab" data-tab="practice" aria-selected="false" title="Connect a keyboard first" disabled>Practice</button></div>
     <div class="subtabs hidden" data-group="live" role="tablist" aria-label="Test"><button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled>Watch keys</button><button role="tab" data-tab="check" aria-selected="false" title="Connect a keyboard first" disabled>Check keys</button><button role="tab" data-tab="fired" aria-selected="false" title="Connect a keyboard first" disabled>What fired</button></div>
     <div class="subtabs hidden" data-group="board" role="tablist" aria-label="Settings"><button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled>General</button><button role="tab" data-tab="home" aria-selected="false">Firmware</button></div>
@@ -157,7 +157,7 @@
     <div id="instantbox"></div>
     <details id="moreways"><summary>Other keyboards and other ways in</summary>
     <div class="homemore">
-      <div class="row" id="whichkb"><button type="button" data-kbcheck="">Which keyboards work?</button><button type="button" class="ghost" data-report>Save a report</button></div>
+      <div class="row" id="whichkb"><button type="button" data-kbcheck="">Which keyboards work?</button><button type="button" class="ghost" data-tell>Tell us how it went</button><button type="button" class="ghost" data-report>Save a report</button></div>
       <details id="otherways"><summary>Other ways in</summary>
         <div class="row" id="otherrow">
           <button id="scan">Check again</button>
@@ -317,6 +317,12 @@
     <div class="auto f8-box" id="winlockbox"></div><!-- 2.25: Windows key lock (winlock.mjs) -->
   </section>
 
+  <!-- Games: controller -->
+  <section data-panel="pad" class="hidden">
+    <h3 class="sr">Controller</h3>
+    <div id="padbox"></div><!-- gamepad page (padui.mjs) -->
+  </section>
+
   <!-- Key Print -->
   <section data-panel="print" class="hidden">
     <h3 class="sr">Key Print</h3>
@@ -413,8 +419,9 @@
     <div class="f8-box" id="calibbox"></div><!-- is any key noisy or weak (calib.mjs) -->
     <div class="f8-box" id="ghostbox"></div><!-- ghost check (ghostcheck.mjs) -->
     <div id="switchbox" class="hidden"></div><!-- 3.0: your switches (switchpick.mjs) -->
-    <div class="lrow"><div><b>Did you move, clean or change a switch?</b><small>Take your hands off first. The keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
-    <div class="lrow"><div><b>Asking someone for help?</b><small>A text file with what these checks found. Never what you typed.</small></div><button id="testreport">Save a report</button></div>
+    <div class="lrow"><div><b>Did you move, clean or change a switch?</b><small>Take your hands off first. The keys read their resting level again.</small></div><button id="deskgo" disabled>A key presses by itself?</button><button id="recal" disabled>Recalibrate the keys</button></div>
+    <div id="deskbox"></div><!-- a key presses by itself, desk check (deskcheck.mjs) -->
+    <div class="lrow"><div><b>Asking someone for help?</b><small>A text file with what these checks found. Never what you typed.</small></div><span><button data-tell>Tell us how it went</button> <button id="testreport">Save a report</button></span></div>
   </section>
 
   <!-- Test: what fired and why -->
@@ -470,7 +477,7 @@
     <div class="lgroup hidden" id="procgroup"><h2>Processors</h2><div id="procbox"></div></div><!-- Soul Instant 68 (instantui.mjs) -->
     <div class="lgroup"><h2>Soul HE</h2>
       <div class="lrow hidden" id="newverrow"><div><b>Tell me about new versions</b><small id="newvernote"></small></div><div class="pollctl"><button id="newvergo" class="hidden">Open the download page</button><input type="checkbox" class="sw" id="newveron" aria-label="Tell me about new versions"></div></div>
-      <div class="lrow"><div><b>Something not working?</b><small>Saves one text file to send with your question. Your name, folders and serial numbers stay out of it.</small></div><button id="report">Save a report</button></div>
+      <div class="lrow"><div><b>Something not working?</b><small>Saves one text file to send with your question. Your name, folders and serial numbers stay out of it.</small></div><span><button data-tell>Tell us how it went</button> <button id="report">Save a report</button></span></div>
     </div>
     <div class="lgroup">
       <div class="danger-zone">
@@ -511,6 +518,7 @@ import { loadBoxes } from "./lazyboxes.mjs";   // every maker's own box, loaded 
 import { createAutoBackup } from "./autobackup.mjs";   // copies of the settings, kept by itself
 import { createProgram, noSerial } from "./program.mjs";   // new versions, report, waking up
 import { wireKeyboardCheck } from "./kbcheck.mjs";   // "Which keyboards work?"
+import { wireFeedback, openFeedback } from "./feedback.mjs";   // "Tell us how it went"
 // Soul 2.08 features, each in its own module
 import { createTravelGraph } from "./travel.mjs";
 import { createCalib, useCurve } from "./calib.mjs";
@@ -785,13 +793,13 @@ function paintSelInfo() {
     : sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
     : page === "keys" ? `<span class="picked">Changing all ${N} keys.</span> Click keys to change only those.`
     : page === "keymap" ? "Click a key, then choose what it does."
-    : page === "extras" ? "Click the key you want to set up." : "Click two keys to pair them.";
+    : page === "extras" ? "Click the key you want to set up." : page === "pad" ? "Click a key to give it a controller job." : "Click two keys to pair them.";
 }
 
 function pick(k, range) {
   if (page === "fired") return eventLog.pickKey?.(k);
   if (!PICK_PAGES.has(page) && page !== "live" && !lights?.painting()) return;   // nothing to pick for here
-  if (remap.on) { sel.delete(k) || sel.clear(); range = false; }   // one key at a time
+  if (remap.on || page === "pad") { sel.delete(k) || sel.clear(); range = false; }   // one key at a time
   if (range && lastClick !== null) {
     const [a, b] = [Math.min(lastClick, k), Math.max(lastClick, k)];
     for (let i = a; i <= b; i++) sel.add(i);
@@ -811,14 +819,14 @@ document.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click
 // "home" is the plug-in screen, and Settings, Firmware once connected.
 let liveOn = false, page = "home";
 const PAGES = {
-  home: "Settings", keys: "Actuation", keymap: "Keys", socd: "Game keys", extras: "Game keys", bygame: "Game keys",
+  home: "Settings", keys: "Actuation", keymap: "Keys", socd: "Game keys", extras: "Game keys", bygame: "Game keys", pad: "Game keys",
   print: "Key Print", lowest: "Key Print", practice: "Key Print", light: "Lights", live: "Test", check: "Test", fired: "Test", board: "Settings",
 };
 // Pages with small tabs: the rail button opens the first one
-const GROUPS = { socd: ["socd", "extras", "bygame"], print: ["print", "lowest", "practice"], live: ["live", "check", "fired"], board: ["board", "home"] };
+const GROUPS = { socd: ["socd", "extras", "bygame", "pad"], print: ["print", "lowest", "practice"], live: ["live", "check", "fired"], board: ["board", "home"] };
 const groupOf = (name) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(name)) || name;
-const KB_PAGES = new Set(["keys", "keymap", "socd", "extras", "bygame", "light", "live", "check", "fired"]);
-const PICK_PAGES = new Set(["keys", "keymap", "socd", "extras"]);   // where a click on a key does something
+const KB_PAGES = new Set(["keys", "keymap", "socd", "extras", "bygame", "pad", "light", "live", "check", "fired"]);
+const PICK_PAGES = new Set(["keys", "keymap", "socd", "extras", "pad"]);   // where a click on a key does something
 function showKb() {
   const pic = KB_PAGES.has(page), b = document.body.classList;
   $("kbsec").classList.toggle("hidden", !pic);
@@ -1559,6 +1567,7 @@ async function scan() {
     if (k.kind === "unknown") state = "Not on this program's list yet.";
     if (k.kind === "other" && k.updater) state = "It is in update mode. " + state;
     actions.push(["Save keyboard info", () => saveInfo(k)]);
+    if (k.kind === "unknown") actions.push(["Tell us how it went", () => openFeedback({ keyboard: k.name, usb: `${hex4(k.vendorId)}:${hex4(k.productId)}` })]);
     const safe = !cf && k.kind === "stock" && (k.status === "ready" || k.status === "family");
     div.innerHTML = `<h4>${title}</h4><div class="st">${state}</div>
       <small>USB ${hex4(k.vendorId)}:${hex4(k.productId)}${k.chip ? ` · chip: ${k.chip}` : ""}</small>
@@ -2413,24 +2422,23 @@ async function setKeycode(v) {
   const l = +$("layer").value, names = [...sel].map((k) => remap.plain(k)).join(", ");
   await setKeys([...sel].map((k) => [k, v]), `${names} on ${LAYER_NAMES[l]} now ${v === 0 ? "does nothing" : "does " + (label(v) || kcName.get(v))}.`);
 }
-// Write [[key, code]] on the layer shown
-async function setKeys(list, done) {
+// Write [[key, code]] on the layer shown (on every profile: everyprofile.mjs);
+// together: a swap, which a profile takes whole or not at all
+async function setKeys(list, done, together = false) {
   const l = +$("layer").value;
-  let bad = null;
-  try { for (const [k, v] of list) await kb.setKey(profile, l, k, v); } catch (e) { bad = e.message; }
+  let bad = null, more = "";
+  try { more = await everyProfile.write(l, list, together); } catch (e) { bad = e.message; }
   keymap[l] = await kb.keymap(profile, l);
   if (remap.on) sel = new Set();   // "Change by pressing" goes on to the next key
-  paintKeys(); drawSocd(); drawGame(); status(bad || done, bad ? "bad" : "ok");
+  paintKeys(); drawSocd(); drawGame(); status(bad || done + more, bad ? "bad" : "ok");
 }
 $("kcclear").addEventListener("click", () => setKeycode(0));
 $("kcreset").addEventListener("click", async () => {
   const l = +$("layer").value;
-  if (!confirm(`Put every key on ${LAYER_NAMES[l]} back to how it came?`)) return;
+  if (!confirm(`Put every key on ${LAYER_NAMES[l]} back to how it came?${everyProfile.on ? " On every profile where it is the same as here." : ""}`)) return;
   const def = BOARD.defaultKeymap[l] || [], cur = await kb.keymap(profile, l);
-  let n = 0;
-  for (let k = 0; k < N; k++) if (def[k] !== undefined && cur[k] !== def[k]) { await kb.setKey(profile, l, k, def[k]); n++; }
-  keymap[l] = await kb.keymap(profile, l); paintKeys();
-  status(`${LAYER_NAMES[l]} reset (${n} key${n === 1 ? "" : "s"} changed back).`, "ok");
+  const back = [...Array(N).keys()].filter((k) => def[k] !== undefined && cur[k] !== def[k]).map((k) => [k, def[k]]);
+  await setKeys(back, `${LAYER_NAMES[l]} reset (${back.length} key${back.length === 1 ? "" : "s"} changed back).`);
 });
 drawPalette();
 
@@ -2596,11 +2604,19 @@ import { createSocdUi } from "./socdui.mjs";
 socdUi = createSocdUi(Object.create(ctx208, { page: { value: () => page },
   pickPair: { value: (a, b) => { sel = new Set([a, b]); lastClick = b; paintKeys(); fillKeyPanel(); drawSocd(); } } }));
 pageWatchers.push((name) => { if (name === "socd") socdUi.draw(); if (name !== "keymap") keyJobs.left(); });
+import { createEveryProfile } from "./everyprofile.mjs"; // 3.1: "On every profile"
+const everyProfile = createEveryProfile(Object.create(ctx208, { plain: { value: (k) => remap.plain(k) },
+  reread: { value: async () => { for (let l = 0; l < BOARD.numLayers; l++) keymap[l] = await kb.keymap(profile, l); paintKeys(); drawSocd(); drawGame(); } } }));
+paintHooks.push(() => everyProfile.render());
 const remap = createRemap(Object.create(ctx208, {
   layer: { value: () => +$("layer").value || 0 }, codeText: { value: codeText }, setKeys: { value: setKeys },
   pickOnly: { value: (k) => { sel = new Set(k === null ? [] : [k]); lastClick = k; paintKeys(); } },
 }));
 paintHooks.push(() => { if (page === "keymap") remap.render(); else remap.stop(); });
+// Status lights (Lights page), Mac keyboard and Caps Word (Settings): statuslights.mjs
+import { createStatusLights } from "./statuslights.mjs";
+const statusLights = createStatusLights(Object.create(ctx208, { layerName: { value: (l) => LAYER_NAMES[l] } }));
+f208.push(statusLights); pageWatchers.push((name) => statusLights.page(name));
 // Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
 import { createStrafe } from "./strafe.mjs";
 f208.push(createStrafe(Object.assign(Object.create(ctx208), { kpInfo: () => kpInfo() })));
@@ -2628,6 +2644,10 @@ f208.push(createSettingsCost(Object.create(ctx208, { kpInfo: { value: () => kpIn
 import { createGhostCheck } from "./ghostcheck.mjs";
 const ghost = createGhostCheck(ctx208);
 f208.push(ghost); checks.push(calib, ghost); pageWatchers.push((name) => { calib.page(name); ghost.page(name); });
+// 3.1: a key presses by itself? Hands off, then slide it over the desk (deskcheck.mjs)
+import { createDeskCheck } from "./deskcheck.mjs";
+const desk = createDeskCheck(ctx208, { recalibrated: () => calib.offer("recal") });
+f208.push(desk); checks.push(desk); pageWatchers.push((name) => desk.page(name));
 // 3.0: which switches are in the keyboard, for real mm (switchpick.mjs, Test page)
 import { createSwitchPick } from "./switchpick.mjs";
 f208.push(createSwitchPick(Object.create(ctx208, { useCurve: { value: useCurve }, setTravel: { value: async (s) => {
@@ -2635,6 +2655,12 @@ f208.push(createSwitchPick(Object.create(ctx208, { useCurve: { value: useCurve }
   useCurve(s.k8); ({ travelUm, ultraPoint } = await kb.soulInfo()); await loadProfile();
   for (const b of $("facts").querySelectorAll("b")) if (b.textContent === was) b.textContent = `${(travelUm / 1000).toFixed(1)} mm`;
 } } })));
+// Controller page: the keyboard as an Xbox pad (padui.mjs, Game keys)
+import { createPad } from "./padui.mjs";
+const pad = createPad(Object.create(ctx208, { usbName: { value: () => kbDevice?.productName || pretendAs || "" }, repaint: { value: () => paintKeys() },
+  sleepMs: { value: sleepMs }, hidDevices: { value: hidDevices }, device: { value: () => kbDevice }, reconnect: { value: () => connectSoul() }, setBusy: { value: (on) => { busy = on; } } }));
+Object.defineProperties(ctx208, { padOk: { get: () => pad.ok }, restartPad: { value: () => pad.restart() } });   // share.mjs
+f208.push(pad); paintHooks.push(() => pad.painted()); pageWatchers.push((name) => pad.page(name));
 // Soul 2.10 tools: what fired and why, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
 const [eventLog, ...tools210] = createTools210(ctx208);
@@ -2642,7 +2668,7 @@ f208.push(eventLog, ...tools210); pageWatchers.push((name) => eventLog.page(name
 import { testReport, saveText } from "./testreport.mjs";
 $("testreport").addEventListener("click", async () => {
   try {
-    const text = testReport(ctx208, { keyTest: keyTestResult, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() === "Custom" ? "own setup" : setupName() });
+    const text = testReport(ctx208, { keyTest: keyTestResult, calib, ghost, desk, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() === "Custom" ? "own setup" : setupName() });
     status(await saveText(ctx208, `keyboard-report-${new Date().toISOString().slice(0, 10)}.txt`, text), "ok");
   } catch (e) { status("The report was not saved: " + e.message, "bad"); }
 });
@@ -3008,7 +3034,7 @@ if (desktop) {
 wireKeyboardCheck();
 document.addEventListener("click", (e) => { if (e.target.closest("[data-report]")) $("report").click(); });
 let liveWas = false;
-createProgram({ $, desktop, status, woke,
+const program = createProgram({ $, desktop, status, woke,
   // out of sight (tray, minimized): the live view stops asking the keyboard, and goes on when you look again
   seen(on) { if (!on && liveOn) { liveWas = true; toggleLive(); } else if (on && liveWas) { liveWas = false; if (page === "live" && kb && !liveOn) toggleLive(); } },
   async info() {
@@ -3027,6 +3053,9 @@ createProgram({ $, desktop, status, woke,
     return { devices: list.map((d) => ({ vendorId: d.vendorId, productId: d.productId, productName: d.productName, collections: d.collections.map((c) => ({ usagePage: c.usagePage, usage: c.usage })) })),
       usb: usb.map((d) => ({ vendorId: d.vendorId, productId: d.productId, productName: d.productName })), notes: L.join("\n") };
   } });
+// "Tell us how it went": the keyboard on the page now (the wizard says its own)
+wireFeedback({ desktop, info: program.info, details: async () => (kb ? testReport(ctx208, { keyTest: keyTestResult, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() }) : ""),
+  about: () => ({ keyboard: kb || at32Kb ? `${kbName || kbDevice?.productName || ""}${pretend ? " (pretend)" : ""}` : "", version: kb || at32Kb ? $("devfw").textContent : "", step: ["live", "check", "fired"].includes(page) ? "Test page" : "" }) });
 // The wizard for any other keyboard, when this program has it (app/addkb)
 shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true } : null),
   findAgain: () => at32ui.forget(kb || at32Kb), done: () => goPage("keys") });

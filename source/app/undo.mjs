@@ -7,13 +7,16 @@
 // change can be undone: an older one would take the newer one with it. It
 // belongs to one keyboard (its id) and one profile, and is still there after
 // that keyboard was unplugged half way and is back.
+// A change that is not one profile's numbers brings its own way back (note()).
 // No browser APIs, so the tests can run it in Node.
 
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 // has: { gameKeys, v208 } what this firmware can do (older: that part is left out)
-export async function readAll(kb, profile, { gameKeys = false, v208 = false } = {}) {
+export async function readAll(kb, profile, { gameKeys = false, v208 = false } = {}, pad = false) {
   return {
+    // the Controller page's changes (padui.mjs): the profile's gamepad settings
+    pad: pad ? { buttons: await kb.gamepadButtons(profile), options: await kb.gamepadOptions(profile) } : null,
     profile, act: await kb.actuations(profile), soul: await kb.soulKeys(profile), aks: await kb.advancedKeys(profile),
     lowest: gameKeys ? !!((await kb.lowest()).bits & (1 << profile)) : null,
     qs: gameKeys ? await kb.quickStop(profile) : null,
@@ -28,6 +31,7 @@ export async function putAll(kb, s) {
   if (s.lowest !== null) await kb.setLowest(s.profile, s.lowest);
   if (s.qs) await kb.setQuickStop(s.profile, s.qs.mask, s.qs.ms || 40);
   if (s.guard !== null) await kb.setNeighbourGuard(s.profile, s.guard);
+  if (s.pad) { await kb.setGamepadButtons(s.profile, s.pad.buttons); await kb.setGamepadOptions(s.profile, s.pad.options); }
 }
 
 // ctx: kb, kbId, profile, gameKeys, v208 as they are now (ctx208 of the page)
@@ -41,18 +45,25 @@ export function createUndo(ctx) {
     // Is the last change this part's, and on this keyboard?
     of: (owner) => (last && last.owner === owner && last.id === ctx.kbId ? last : null),
     async begin(owner, name) {
-      const id = ctx.kbId, all = await readAll(ctx.kb, ctx.profile, ctx);
+      const id = ctx.kbId, all = await readAll(ctx.kb, ctx.profile, ctx, owner === "pad");
       if (last) older = [...older, last].slice(-4);
       last = { owner, name, id, half: true, ...all };
       return last;
     },
     // The change is whole (until then a stop half way is told as one)
     done() { if (last) last.half = false; tell(); },
+    // A change that puts itself back, in the same one list (keys on several
+    // profiles: everyprofile.mjs). Call done() when it is written.
+    note(owner, name, back) {
+      if (last) older = [...older, last].slice(-4);
+      last = { owner, name, id: ctx.kbId, half: true, back };
+      return last;
+    },
     // Puts it back, then reload() reads the page's copy. Answers what was undone, or null
     async undo(owner, reload = null) {
       const s = u.of(owner);
       if (!s) return null;
-      await putAll(ctx.kb, s);
+      await (s.back ? s.back() : putAll(ctx.kb, s));
       if (last === s) last = older.pop() || null;
       if (reload) await reload();
       tell();

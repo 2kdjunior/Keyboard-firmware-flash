@@ -247,6 +247,9 @@ async function pages() {
   await one(["33-socd"], async (p) => { await at(p, "socd"); await (await cap(p, "A")).asElement().click(); await (await cap(p, "D")).asElement().click(); await snap(p, "33-socd"); });
   await one(["34-quick-stop"], async (p) => { await at(p, "socd", "extras"); await snap(p, "34-quick-stop", "#gamecards"); });
   await one(["35-switch-by-game"], async (p) => { await at(p, "socd", "bygame"); await p.evaluate(() => document.querySelectorAll("#watchbox details").forEach((d) => { d.open = true; })); await snap(p, "35-switch-by-game", "#watchbox"); });
+  await one(["43-controller"], async (p) => {
+    await at(p, "socd", "pad"); await p.click(".switch:has(#padon)"); await p.waitForTimeout(2500); await p.click('[data-pad="drive"]'); await p.waitForTimeout(600); await snap(p, "43-controller");
+  });
   await one(["36-key-print", "37-your-print"], async (p) => {
     await at(p, "print"); await snap(p, "36-key-print", ["#pagebar", '[data-panel="print"] .stepline', "#recbar", '[data-panel="print"] .auto:not(.hidden)']);
     await p.click("#kpstart"); await p.waitForTimeout(1500); await p.click("#kpstop"); await p.waitForTimeout(700);

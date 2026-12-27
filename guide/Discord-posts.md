@@ -2,19 +2,19 @@
 
 Post them in this order: paste the text, then add the pictures (from the `images` folder). Discord takes 2,000 characters a post, and every post fits.
 
-For Soul HE 3.0.0.
+For Soul HE 3.1.0.
 
 ---
 
-## Post 1 (1036 characters)
+## Post 1 (1054 characters)
 
 Pictures: none
 
 ```
-# Soul HE 3.0: the guide
+# Soul HE 3.1: the guide
 Soul HE is a Windows program for **Hall effect keyboards**. It puts the **Soul firmware** on, and then you set your keys: Rapid Trigger, how early they fire, SOCD, lights and more.
 
-**New in 3.0:** one way in for almost any keyboard, 694 models on the list, a simpler layout, faster key reading.
+**New in 3.1:** change a key on every profile at once, controller mode for racing games, a check for keys that press by themselves.
 
 **Read this first**
 - Almost every keyboard says **Not tried on a real one yet**. It works in our tests on a PC with a pretend keyboard. It can still go wrong. Need your keyboard tonight? Wait.
@@ -22,7 +22,7 @@ Soul HE is a Windows program for **Hall effect keyboards**. It puts the **Soul f
 - Use the **cable**. Keep a mouse at hand. **Never unplug while a bar is moving.**
 
 **1. Get it**
-1. Download **Soul-HE-3.0.0.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
+1. Download **Soul-HE-3.1.0.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
 2. Double-click it. Nothing is installed.
 3. **Windows protected your PC**? Press **More info**, then **Run anyway**. The program is not signed.
 4. Plug in your keyboard. Soul HE finds it.

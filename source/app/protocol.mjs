@@ -98,7 +98,9 @@ export const USB = { vendorId: 0x1209, productId: 0x0001, usagePage: 0xffab };
 // eeconfig_options_t; app/tests/winlock_check.mjs reads the bit order from
 // there). GUI_LOCK: the Windows keys send nothing (hid.c), for the whole
 // keyboard, every profile; the SP_GUI_LOCK key (Fn + Win) flips it too.
-export const OPT = { XINPUT: 1 << 0, HIGH_POLL: 1 << 2, WASD_SWAP: 1 << 3, GUI_LOCK: 1 << 4, NKRO_OFF: 1 << 5, MAC: 1 << 6 };
+export const OPT = { XINPUT: 1 << 0, HIGH_POLL: 1 << 2, WASD_SWAP: 1 << 3, GUI_LOCK: 1 << 4, NKRO_OFF: 1 << 5, MAC: 1 << 6,
+  // 3.1 (statuslights.mjs): the two lights are stored as "off", the mode is 2 bits
+  CAPS_LIGHT_OFF: 1 << 7, LAYER_LIGHT_OFF: 1 << 8, LAYER_MODE: 3 << 9, SHIFT_CAPS_WORD: 1 << 11 };
 // The saved options with one bit set or cleared, every other bit kept
 export const withOption = (raw, bit, on) => (on ? raw | bit : raw & ~bit) & 0xffff;
 
@@ -187,6 +189,13 @@ export class Keyboard {
     const want = withOption(raw, OPT.GUI_LOCK, on);
     if (want !== raw) await this.setOptions(want);
     return this.winLock();
+  }
+
+  // The bits of `mask` become `bits`, every other bit kept (read, change, write)
+  async setOptionBits(mask, bits) {
+    const raw = await this.options();
+    const want = ((raw & ~mask) | (bits & mask)) & 0xffff;
+    if (want !== raw) await this.setOptions(want);
   }
 
   async soulInfo() {
