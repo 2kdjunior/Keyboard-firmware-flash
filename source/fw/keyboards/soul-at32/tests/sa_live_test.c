@@ -26,6 +26,9 @@
 #define main holds_main
 #include "sa_holds_test.c"
 #undef main
+#if defined(SA_LIVE_MAIN) // (sa_delay_test.c has its own)
+#define main SA_LIVE_MAIN
+#endif
 
 #include <math.h>
 #include <sys/wait.h>
