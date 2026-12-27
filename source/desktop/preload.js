@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   allowDevice: (vid, pid) => ipcRenderer.invoke("allow-device", vid, pid),
   // One text file for support: { devices, usb, notes } from the page
   saveReport: (info) => ipcRenderer.invoke("save-report", info),
+  // "Tell us how it went": names and folders out of the text; open the filled-in GitHub issue
+  forIssue: (texts) => ipcRenderer.invoke("for-issue", texts),
+  openIssue: (url) => ipcRenderer.invoke("open-issue", url),
   // Copies of the keyboard's settings, in Documents\Soul HE\backups (3.0)
   keepBackup: (name, text) => ipcRenderer.invoke("backup-keep", name, text),
   keptBackups: () => ipcRenderer.invoke("backup-list"),

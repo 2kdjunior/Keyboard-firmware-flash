@@ -476,6 +476,6 @@ export function identify(vendorId, productId) {
   if (other) return { kind: "other", vid: vendorId, pid: productId, ...other };
   if (vendorId === MADLIONS_VID)
     return { kind: "unknown", vid: vendorId, pid: productId, status: "no", name: "MadLions keyboard (not on this program's list)",
-      note: "Press Save keyboard info and send the file: it has what is needed to look into this keyboard." };
+      note: "Press Save keyboard info, then Tell us how it went and drag the file in: it has what is needed to look into this keyboard." };
   return null;
 }

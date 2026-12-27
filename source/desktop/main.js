@@ -16,6 +16,7 @@ let docsAt = "";
 const docs = () => docsAt || (docsAt = docsOf(app));
 const { createBackups } = require("./backups");
 const { createNewVersion } = require("./newver");
+const { isIssueUrl } = require("./issueurl");
 
 // One copy at a time (2.25): a second copy would fight the first for the
 // keyboard. Opening it again shows the copy that runs (perhaps in the tray).
@@ -362,6 +363,12 @@ ipcMain.handle("backup-read", (e, name) => backups.read(name));
 const newVersion = createNewVersion({ dir: app.getPath("userData"), version: app.getVersion(), fetch: (u, o) => net.fetch(u, o) });
 ipcMain.handle("new-version", (e, on) => (typeof on === "boolean" ? newVersion.set(on) : newVersion.check()));
 ipcMain.handle("open-new-version", async () => { const l = (await newVersion.check()).latest; if (l) shell.openExternal(l.url); return !!l; });
+
+// "Tell us how it went" (app/feedback.mjs): the user's and PC's name and their
+// folders out of the text, and only this repository's new-issue address opens,
+// in the normal browser. The person presses Submit there.
+ipcMain.handle("for-issue", (e, texts) => ({ version: app.getVersion(), texts: (Array.isArray(texts) ? texts : []).slice(0, 20).map((t) => scrub(String(t).slice(0, 4000))) }));
+ipcMain.handle("open-issue", async (e, url) => { if (!isIssueUrl(url)) return false; await shell.openExternal(url); return true; });
 
 // Firmware files the auto-build used and made: the keyboard's stock file in
 // Documents\Soul HE\stock-backup, the Soul file built for it in ...\built

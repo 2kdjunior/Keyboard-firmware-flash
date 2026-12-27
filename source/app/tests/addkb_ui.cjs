@@ -168,6 +168,8 @@ const world = (opt) => {
     for (const k of ["a", "b", "Escape", "Shift", "1"]) await p.keyboard.press(k);
     ok(/5 keys seen/.test(await txt(p)) && (await p.evaluate(() => [...document.querySelectorAll(".akb-hit")].map((x) => x.textContent).sort().join())) === "1,A,B,Esc,Shift", "the pressed keys turn green, and only those"); await tidy(p, "keys"); await shot(p, "4-keys");
     await main(p); await scr(p, "done"); await tidy(p, "done"); await shot(p, "4-done");
+    await more(p, "Tell us how it went"); await p.waitForFunction(() => /Step reached/.test(document.querySelector("#tellbox[open] #telltext")?.textContent || ""));
+    const told = await p.$eval("#telltext", (e) => e.textContent); ok(/^Worked: Mystery 65 HE/.test(told) && /USB ID: 1234:5678/.test(told) && /Chip: at32f405/.test(told), "done: tells how it went, filled in"); await shot(p, "4-tell"); await p.click("#tellbox [data-close]");
     await more(p, "Share what I learned"); await p.waitForSelector(".akb-say.akb-good");
     const shared = await p.evaluate(() => W.shared); ok(JSON.parse(shared).format === "soulhe-learned" && !shared.includes("b64"), "the shared file is made, without the maker's firmware");
     await more(p, "Put my stock firmware back"); await scr(p, "back"); await tidy(p, "back"); await shot(p, "4-back"); await main(p); await scr(p, "backdone");
@@ -193,6 +195,8 @@ const world = (opt) => {
     // A4. what can go wrong
     p = await open({ refuse: "The update is encrypted, so nobody else's firmware can go on." }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await toLearned(p); await scr(p, "refused");
     ok(/encrypted/.test(await txt(p)) && /Nothing was changed/.test(await txt(p)), "refused: says why"); await tidy(p, "refused"); await shot(p, "x-refused");
+    await more(p, "Tell us how it went"); await p.waitForFunction(() => /What it said/.test(document.querySelector("#tellbox[open] #telltext")?.textContent || ""));
+    ok(/^Did not work: [\s\S]*encrypted/.test(await p.$eval("#telltext", (e) => e.textContent)), "a failure screen: did not work, with what it said"); await p.click("#tellbox [data-close]");
     ok(!(await log(p)).includes("replay") && !(await p.evaluate(() => localStorage.getItem("soulhe-addkb-learned-1234-5678"))), "and nothing is written or kept");
     p = await open({ explained: 419 }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await toLearned(p); await scr(p, "refused"); ok(/could not rebuild every message/.test(await txt(p)), "one message not explained: not trusted");
     p = await open({ traceVid: 0x9999 }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await toLearned(p); await scr(p, "refused"); ok(/another keyboard/.test(await txt(p)), "a recording of another keyboard is refused");

@@ -226,7 +226,7 @@ export function createCaseFreeUI(ctx) {
       res = await writeImage(hidExchange(up, 64, 2000, { accept: updaterReply, log }), image, (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs, V2);
     } catch (e) {
       const where = await saveUpdaterLog(log, `FAILED: ${e.message}`);
-      throw new Error(e.message + (where ? ` A log of what the keyboard answered is saved in ${where}: send it to Soul.` : ""));
+      throw new Error(e.message + (where ? ` A log of what the keyboard answered is saved in ${where}. To send it, drag it into Tell us how it went.` : ""));
     }
     try { await up.close(); } catch { /* it restarts */ }
     // What came back, and when: the firmware (Soul, or any 373B device that
@@ -286,7 +286,7 @@ export function createCaseFreeUI(ctx) {
     let mode = null;
     const { back, log } = await ml2Write(pid, soul.bytes, title, { onUpdater: (up) => { mode = up.productId; } });
     if (back && back.vendorId === 0x373b && ML2_BOOT_PIDS.includes(back.productId))
-      throw new Error(`Soul AT32 was written, but the keyboard came back in MadLions' update mode, so its updater did not start it. Put the stock firmware back from here.${log.where ? ` A log is saved in ${log.where}: send it to Soul.` : ""}`);
+      throw new Error(`Soul AT32 was written, but the keyboard came back in MadLions' update mode, so its updater did not start it. Put the stock firmware back from here.${log.where ? ` A log is saved in ${log.where}. To send it, drag it into Tell us how it went.` : ""}`);
     setInstalled({ vendor: VENDOR.madlions, id: pid });
     if (back && isSoul(back)) noteSoulMode(mode);
     ctx.flashShow(true, title, 1, "Waiting for Soul to start");
@@ -305,7 +305,7 @@ export function createCaseFreeUI(ctx) {
     const soul = await soulFile(VENDOR.madlions, FIRMWARE_ML2_TEST);
     if (!confirm(`Run the start-up test on the ${k.name}?\n\n` +
       `It installs a test copy of Soul AT32 ${soul.version} through MadLions' own updater, like the normal install, then times what the keyboard does for up to a minute and a half. Leave it plugged in until it says it is done.\n\n` +
-      `If Soul starts, it stays on (the test copy is a whole Soul AT32) and the key finder comes next. If the keyboard goes back to update mode, the time it took says why: put the stock firmware back with the button, and send Soul the log it saves.`)) return;
+      `If Soul starts, it stays on (the test copy is a whole Soul AT32) and the key finder comes next. If the keyboard goes back to update mode, the time it took says why: put the stock firmware back with the button, and drag the log it saves into Tell us how it went.`)) return;
     const title = "Start-up test";
     ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
     if (k.kind !== "updater") await ml2ToUpdater(k);
@@ -314,7 +314,7 @@ export function createCaseFreeUI(ctx) {
     const v = ml2StartVerdict(timing);
     log.push(`start-up test: ${v.code}: ${v.text}`);
     const where = await saveUpdaterLog(log, `Start-up test (Soul-AT32-ML2-test ${soul.version}): ${v.text}`);
-    const saved_ = where ? ` The log is saved in ${where}: send it to Soul.` : "";
+    const saved_ = where ? ` The log is saved in ${where}. To send it, drag it into Tell us how it went.` : "";
     if (v.code === "ok") {
       setInstalled({ vendor: VENDOR.madlions, id: pid });
       status(`Start-up test: ${v.text}${saved_}`, "ok");
@@ -332,7 +332,7 @@ export function createCaseFreeUI(ctx) {
     const { back, log } = await ml2Write(pid, image, title, { onUpdater: (up) => noteSoulMode(up.productId, false) });
     if (back && back.vendorId === 0x373b && !ML2_BOOT_PIDS.includes(back.productId))
       return status("The stock MadLions firmware is back on the keyboard.", "ok");
-    status(`Written, but the keyboard came back in update mode instead of starting the firmware. Unplug it for 10 seconds and plug it back in.${log.where ? ` A log is saved in ${log.where}: send it to Soul.` : ""}`, "bad");
+    status(`Written, but the keyboard came back in update mode instead of starting the firmware. Unplug it for 10 seconds and plug it back in.${log.where ? ` A log is saved in ${log.where}. To send it, drag it into Tell us how it went.` : ""}`, "bad");
   }
 
   //--------------------------------------------------------------------
@@ -562,7 +562,7 @@ export function createCaseFreeUI(ctx) {
     if (vendor === VENDOR.madlions) {
       const { back, log } = await ml2Write(null, soul.bytes, title, { onUpdater: (up) => noteSoulMode(up.productId), ...(kb ? {} : { boots: [k.productId] }) });
       if (back && isUpdaterOf(vendor)(back))
-        throw new Error(`Soul AT32 ${soul.version} was written, but the keyboard came back in MadLions' update mode instead of starting it. ${again}${log.where ? ` A log is saved in ${log.where}: send it to Soul.` : ""}`);
+        throw new Error(`Soul AT32 ${soul.version} was written, but the keyboard came back in MadLions' update mode instead of starting it. ${again}${log.where ? ` A log is saved in ${log.where}. To send it, drag it into Tell us how it went.` : ""}`);
     } else {
       const up = await ryOpenUpdater(title, k ? { vid: k.vendorId, pid: k.productId } : bootOf(leftFrom ? installedFor(leftFrom.id) : null)).catch((e) => { throw new Error(`${e.message} Then press Install Soul AT32 ${soul.version} on its card.`); });
       try { await ryWriteTo(up, rySlice(soul.bytes), title); } catch (e) { throw new Error(`${e.message} ${again}`); }

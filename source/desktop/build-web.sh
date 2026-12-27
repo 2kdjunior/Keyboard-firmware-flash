@@ -6,6 +6,7 @@ rm -rf web && mkdir -p web/firmware
 # Every page module (app/*.mjs: each brand's install card, the chip fingerprint,
 # the send guard, ...) so a new module can't be left out of the program
 cp ../app/index.html ../app/icon.svg ../app/icon.png ../app/board.js ../app/*.mjs web/
+cp ../app/tried.json web/   # "Worked for 2 people" (app/feedback.mjs)
 # and every module folder with its own folders (app/probe/: debug probe route,
 # app/stockcfg/: stock settings, and any new one)
 # (with the style sheets and pictures of app/ui/, app/addkb/, ...)

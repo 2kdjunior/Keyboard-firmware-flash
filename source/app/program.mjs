@@ -35,7 +35,7 @@ export function createProgram({ $, desktop, status, info, woke, seen }) {
     $("report").disabled = true;
     try {
       const r = await info();
-      if (desktop?.saveReport) status(`Report saved in ${await desktop.saveReport(r)}. Send that file with your question.`, "ok");
+      if (desktop?.saveReport) status(`Report saved in ${await desktop.saveReport(r)}. To ask about it, press Tell us how it went and drag the file in.`, "ok");
       else {
         const a = document.createElement("a");
         a.href = URL.createObjectURL(new Blob([`Soul HE report\n\n${r.notes}\n`], { type: "text/plain" })); a.download = "soul-he-report.txt"; a.click();
@@ -47,6 +47,7 @@ export function createProgram({ $, desktop, status, info, woke, seen }) {
 
   desktop?.onWoke?.(() => setTimeout(woke, 2500));   // USB needs a moment
   desktop?.onSeen?.((on) => { document.documentElement.classList.toggle("unseen", !on); seen(on); });
+  return { info };
 }
 
 // A number that tells one keyboard from another stays out of a report
