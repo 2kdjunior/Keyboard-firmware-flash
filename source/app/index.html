@@ -521,7 +521,7 @@ import { wireKeyboardCheck } from "./kbcheck.mjs";   // "Which keyboards work?"
 import { wireFeedback, openFeedback } from "./feedback.mjs";   // "Tell us how it went"
 // Soul 2.08 features, each in its own module
 import { createTravelGraph } from "./travel.mjs";
-import { createCalib, useCurve } from "./calib.mjs";
+import { createCalib, useCurve, learnsBottom } from "./calib.mjs";
 import { createFirstRun } from "./firstrun.mjs";
 import { createPresets } from "./presets.mjs";
 import { createGuard } from "./guard.mjs";
@@ -564,6 +564,7 @@ const paintHooks = [];
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
 let echoGuardOn = false; // 2.11: this build has Echo Guard (0xB8)
 let leftOut = 0; // 3.0: what this keyboard's small Soul leaves out (small.mjs)
+let learnsBottomOn = false; // Check my keys makes this keyboard learn its bottoms (calib.mjs)
 let proofOn = false; // 2.11: this build has the Proof Recorder (0xB9)
 let gameKeys = false, v207 = false, v208 = false, lp = { bits: 0, keys: [] }, qs = { mask: 0, ms: 40, count: 0 }, multi = [], aks = [];
 const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
@@ -2582,7 +2583,7 @@ const ctx208 = {
     const rgb = await kb.rgb().catch(() => null);
     if (rgb && rgb.count) { await lights.show(rgb); paintRanges(); }
   },
-  showProfile, save,
+  showProfile, save, get learnsBottom() { return learnsBottomOn; },
 };
 lights = createLights(Object.create(ctx208, { repaint: { value: () => { showKb(); if (page === "light") paintSelInfo(); } } }));
 pageWatchers.push((name) => lights.page(name));
@@ -2940,6 +2941,7 @@ async function start(transport, isPretend, device = null) {
   $("mlgroup").classList.toggle("hidden", !!BOARD.instant);   // no maker's updater on a self-built keyboard
   meetKeyboard(info, serial, pretend ? "Pretend keyboard" : BOARD.generic ? BOARD.name : "Soul 68 HE");
   kb.n = N;
+  learnsBottomOn = learnsBottom(info, { vendor: at32ui.info?.vendor, mad68: isPretend ? !pretendAs : (device?.productName || "Soul 68 HE") === "Soul 68 HE" });
   travelUm = info.travelUm || 4000; ultraPoint = info.ultraPoint;
   // Tournament mode is gone: off on a keyboard an older program left it on
   $("techsmall")?.remove();
