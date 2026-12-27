@@ -1302,9 +1302,12 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
     } else if (((is & REST_GOES) && !jump) || (!is && lo > rest + share + 8)) {
       stuck_at[key] = hi;
       is = matrix_own_press(key, lo, (is & ~REST_GOES) | REST_OWN);
-    } else if ((uint32_t)(hi - lo) > MATRIX_STUCK_RANGE + cm_step / 16 &&
+    } else if ((uint32_t)(hi - lo) > MATRIX_STUCK_RANGE + cm_step / 8 &&
                key_matrix[key].adc_filtered * 2 > lo + hi) {
-      // Further than what the others did, or may have left of it
+      // Further than what the others did, or may have left of it (up to twice
+      // cm_step, which is measured from a mark that comes after. Hands lifted
+      // off most of the keys at once: a key that nobody touched looked pressed
+      // by a finger, for good)
       is |= REST_GOES;
     }
     rest_is[key] = is;
@@ -2078,6 +2081,7 @@ MATRIX_COLD static void matrix_shift_frame(void) {
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     const key_state_t *const km = &key_matrix[i];
     const int32_t rest = km->adc_rest_value;
+    own[i] = 0;
     if (rest < 64)
       continue;
     const int32_t raw = matrix_analog_read((uint8_t)i);

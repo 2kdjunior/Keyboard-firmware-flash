@@ -50,7 +50,7 @@ COMMON = "cm16" in S                      # 1 (MATRIX_COMMON_MODE)
 MEAN = "gate16" in S                      # 2 (MATRIX_MEAN_REST)
 GUARD = "rt_ext_adc" in S                 # 3 (MATRIX_RT_GUARD)
 REBOUND = "rebound" in S                  # 4 (SOUL_REBOUND)
-CAPTURE = "capture_on" in S               # 5 (MATRIX_BOTTOM_CAPTURE_MS)
+CAPTURE = "capture_deep" in S             # 5 (MATRIX_BOTTOM_CAPTURE_MS)
 checked = []
 _lut_src = (_here.parents[3] / "core" / "bench" / "distance_lut.h").read_text()
 LUT = [int(x) for x in re.findall(r"\d+", _lut_src[_lut_src.index("distance_lut[] = {"):].split("}")[0])]
