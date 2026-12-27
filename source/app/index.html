@@ -2885,13 +2885,13 @@ async function readSoulUpdate(info, soulVer) {
   const vendor = info.at32 ? at32ui.info?.vendor || 0 : 0;
   if (BOARD.instant) {
     const v = await instantVersion(link);
-    soulUpd = { name: BOARD.name, from: v.from, to: FIRMWARE_INSTANT.version, state: v.state, go: () => instantui.update(kb) };
+    soulUpd = { name: BOARD.name, from: v.from, to: FIRMWARE_INSTANT.version, state: v.state, keeps: v.state === "newer" ? "check" : undefined, go: () => instantui.update(kb) };
   } else if (info.at32) {
     const fw = vendor ? FIRMWARE_CASEFREE[vendor] : FIRMWARE_AT32;
     if (!fw) return;
     const from = buildVersion(await buildOnKeyboard(link, vendor));
     const d = from ? compareVersions(from, fw.version) : 0;
-    soulUpd = { name: "Soul AT32", from, to: fw.version, keeps: settingsKept(vendor, from), state: !from ? "unknown" : d < 0 ? "older" : d > 0 ? "newer" : "same",
+    soulUpd = { name: "Soul AT32", from, to: fw.version, keeps: from && d <= 0 ? settingsKept(vendor, from) : "check", state: !from ? "unknown" : d < 0 ? "older" : d > 0 ? "newer" : "same",
       go: () => (vendor ? cfui.soulUpdate(kb || at32Kb, vendor) : at32ui.update(kb || at32Kb)) };
   } else {
     // Without a board block only the MAD68 HE Limited's own build, by its USB
@@ -2901,7 +2901,7 @@ async function readSoulUpdate(info, soulVer) {
     const fw = BOARD.generic ? FIRMWARE_V1 : FIRMWARE[0x105c];
     const from = /^[\d.]+$/.test(soulVer) ? soulVer : null;   // "2.04 or older" is older than anything here
     const d = from ? compareVersions(from, fw.version) : -1;
-    soulUpd = { name: "Soul firmware", from: from || soulVer, to: fw.version, state: d < 0 ? "older" : d > 0 ? "newer" : "same",
+    soulUpd = { name: "Soul firmware", from: from || soulVer, to: fw.version, state: d < 0 ? "older" : d > 0 ? "newer" : "same", keeps: d > 0 ? "check" : undefined,
       go: BOARD.generic ? updateV1 : async () => install(await soulCard(), null, true) };
   }
 }
@@ -2951,7 +2951,8 @@ async function runSoulUpdate() {
   await scan();
   showUpdate();
 }
-// keeps: at32version.mjs settingsKept (none: always kept)
+// keeps: at32version.mjs settingsKept (none: always kept). An older Soul over a
+// newer one starts its settings over when the newer one saves them another way
 const staysWords = (keeps, all) => (keeps === false ? "keys stay set up" : keeps === "check" ? "keys stay set up, but check your settings after" : all);
 function showUpdate() {
   const on = soulUpd?.state === "older" && !!(kb || at32Kb) && updHidden !== `${kbId} ${soulUpd.to}`;
@@ -2964,7 +2965,7 @@ $("updlater").addEventListener("click", () => { updHidden = `${kbId} ${soulUpd?.
 const updateLine = () => (!soulUpd ? "" : soulUpd.state === "older" ? ` It has ${soulUpd.name} ${soulUpd.from}; ${soulUpd.to} is ready to go on.`
   : soulUpd.state === "same" ? ` It has the newest one this program has (${soulUpd.to}).`
   : soulUpd.state === "newer" ? ` It has ${soulUpd.name} ${soulUpd.from}, newer than this program's ${soulUpd.to}: get the newest Soul HE.`
-  : ` This program can't tell which ${soulUpd.name} it has; it comes with ${soulUpd.to}.`);
+  : ` This program can't tell which ${soulUpd.name} it has, maybe a newer one; it comes with ${soulUpd.to}.`);
 const updateAction = () => [soulUpd.state === "older" ? `Update to ${soulUpd.name} ${soulUpd.to}` : `${soulUpd.state === "same" ? "Reinstall" : "Install"} ${soulUpd.name} ${soulUpd.to}`,
   async () => { if (!soulUpd) return; if (soulUpd.state === "older" || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${staysWords(soulUpd.keeps, "keys and settings stay on it")}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
 const isSoulDev = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && hasPage(d, SOUL_USB.usagePage);

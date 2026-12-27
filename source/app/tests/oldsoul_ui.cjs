@@ -51,6 +51,17 @@ const mock = ({ version, left, name }) => {
       ok((await text("#devfw")) === `Soul firmware ${shown}` && (await text("#devname")) === "Soul 68 HE", `${version}: it is taken for what it is`, `${await text("#devname")}, ${await text("#devfw")}`);
       const older = v < minor(NOW), bar = await p.isVisible("#updbar");
       ok(bar === older && (!older || (await text("#updtext")).includes(`${NOW} (it has ${shown})`)), `${version}: ${older ? "the update is offered" : "no update is offered"}`, await text("#updtext"));
+      if (version === "2.19") {   // going back can lose settings (soul_init starts over at a settings version it doesn't know): never a promise
+        const asked = await p.evaluate(async () => {
+          const was = window.confirm; let said = "";
+          window.confirm = (t) => { said = t; return false; };
+          document.querySelector("#scan").click();
+          for (let i = 0, b; i < 100 && !said; i++) { await new Promise((r) => setTimeout(r, 50)); b = [...document.querySelectorAll("#devs .dev button")].find((x) => /^Install Soul firmware/.test(x.textContent.trim())); if (b) b.click(); }
+          window.confirm = was;
+          return `${document.querySelector("#devs .dev .st").textContent} ${said}`;
+        });
+        ok(/newer than this program's/.test(asked) && /over the newer 2\.19\?/.test(asked) && /check your settings after/.test(asked), `${version}: it is called newer, and going back is no promise about the settings`, asked);
+      }
 
       // every page
       await p.evaluate(() => { window.__kb.log.length = 0; });
