@@ -714,11 +714,12 @@ def check_behind():
     kb = board()
     # The main loop away for several scans, over and over, a key going down
     kb.press = {W: 0.9}
-    seq = kb.r32(S["sa_col_seq"])
+    # (Two columns: the one being read at that moment waits for the next pass)
+    seq = [kb.r32(S["sa_col_seq"] + i) for i in (0, 4)]
     for _ in range(3):
         kb.call("crc32_compute", 0x08010000, 60000, 0)
     kb.one()
-    d = kb.r32(S["sa_col_seq"]) - seq
+    d = max(kb.r32(S["sa_col_seq"] + i) - q for i, q in zip((0, 4), seq))
     ok(d >= 3 and near(kb), f"main loop {d} scans behind: it gets the newest readings")
     kb.run_us(2000)
     kb.reports_t.clear()
