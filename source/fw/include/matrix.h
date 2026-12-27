@@ -221,6 +221,11 @@ extern uint32_t matrix_pressed[(NUM_KEYS + 31) / 32];
 // "Live read" in matrix.c), not on its turn
 extern bool matrix_live_pass;
 #endif
+#if defined(MATRIX_LIVE_POLL)
+// From the main loop, in the middle of something long: the live readings that
+// have come in are worked on, and a key that changed goes to the PC
+void matrix_live_poll(void);
+#endif
 #if defined(SA_CHAIN)
 // No key is pressed or on its way (soul_at32.c measures its settle then)
 bool matrix_still(void);

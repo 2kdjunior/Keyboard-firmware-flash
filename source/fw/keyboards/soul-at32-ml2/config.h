@@ -22,6 +22,11 @@
 // "16,000 Hz": a second keyboard on USB, off until it is asked for
 // (include/soul_lanes.h)
 #define SOUL_TWO_LANES 1
+// The report of a key that changed goes out before what is written down about
+// it (src/matrix.c)
+#define MATRIX_REPORT_FIRST 1
+// ... and does not wait for a frame of the lights (src/rgb.c)
+#define MATRIX_LIVE_POLL 1
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 

@@ -2218,6 +2218,10 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
 }
 
 #if defined(MATRIX_QUIET_KEYS)
+#if defined(MATRIX_LIVE_POLL)
+static void matrix_scan_live(bool lowest);
+#endif
+
 /**
  * @brief Work on some keys: keys[0..n-1]
  *
@@ -2250,6 +2254,12 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
   const uint32_t frame = soul_ev_frame;
 #endif
   for (uint32_t j = 0; j < n; j++) {
+#if defined(MATRIX_LIVE_POLL)
+    // Ten keys take 20 us: a live reading that comes in meanwhile would miss
+    // the PC's next question for them
+    if ((j & 3u) == 3u && live_n)
+      matrix_scan_live(lowest);
+#endif
     const uint32_t i = keys[j];
     const key_state_t *km = &key_matrix[i];
     int32_t raw = matrix_analog_read((uint8_t)i);
@@ -2485,6 +2495,13 @@ __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
 #endif
 }
 
+#if defined(MATRIX_LIVE_POLL)
+void matrix_live_poll(void) {
+  if (live_n)
+    matrix_scan_live(soul_lowest_on());
+}
+#endif
+
 /**
  * @brief Live read: a column's turn. Live keys go on with their newest live
  * reading (the column's own is older or no newer), without another filter
@@ -2495,6 +2512,9 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
                  bool lowest) {
   uint8_t other[NUM_KEYS], again[LIVE_MAX];
   uint32_t m = 0, a = 0;
+#if defined(MATRIX_LIVE_POLL)
+  uint32_t l = 0;
+#endif
   for (uint32_t k = 0; k < n; k++) {
     const uint32_t j = matrix_live_index(keys[k]);
     if (j < live_n && live[j].fresh) {
@@ -2506,6 +2526,13 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
 #endif
     } else {
       other[m++] = keys[k];
+#if defined(MATRIX_LIVE_POLL)
+      if (j < live_n) {
+        // (First, before matrix_scan_keys looks for a newer reading of it)
+        other[m - 1u] = other[l];
+        other[l++] = keys[k];
+      }
+#endif
     }
   }
   if (m)
