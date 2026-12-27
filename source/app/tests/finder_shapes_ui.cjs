@@ -181,7 +181,14 @@ const mock = () => {
       }
       if (tag === "full") ok(asked.includes("Press 7 (on the number pad)") && asked.includes("Press Shift (on the right)"), "keys there are two of are asked for by their place");
       ok(/^All keys done/.test(await d.ask()), `${tag}: all ${keys.length} keys asked for`);
-      if (tag === "knob75") { ok(/a knob is no key/.test(await d.ask()), "the knob: said that it is no key"); await d.press(100); await d.press(101); await p.click("#fback"); await p.waitForFunction(() => document.querySelectorAll("#fpic > div").length === 83); ok(true, "an extra key by mistake can be taken out again"); }
+      if (tag === "knob75") { ok(/a knob is no key/.test(await d.ask()), "the knob: said that it is no key"); await d.press(100); await d.press(101); await p.click("#fback"); await p.waitForFunction(() => document.querySelectorAll("#fpic > div").length === 83); ok(true, "an extra key by mistake can be taken out again");
+        // the other one again: said, and a click takes it out, as it says
+        await d.press(101); const n = await d.press(100); await p.click("#fpic > div:nth-child(83)");
+        ok(/Was Extra 1 wrong\? Click it on the picture to take it out/.test(n) && await p.waitForFunction(() => document.querySelectorAll("#fpic > div").length === 83 && document.querySelector("#fpic > div:last-child").textContent === "Extra 1", null, { timeout: 3000 }).then(() => true, () => false), "a click on an extra key takes that one out: " + n);
+        // the key that was skipped, found as an extra one: asked for again, it is that key
+        await d.press(skip[0]); await p.click(`#fpic [data-i='${skip[0]}']`); await p.waitForFunction(() => /^Press Del/.test(document.querySelector("#fask").textContent)); await d.press(skip[0]);
+        ok(/^All keys done/.test(await d.ask()) && (await p.$$("#fpic > div")).length === 83, "an extra key that is really a key of the picture: one click and one press, " + await d.note());
+        await p.click(`#fpic [data-i='${skip[0]}']`); await p.waitForFunction(() => /^Press Del/.test(document.querySelector("#fask").textContent)); await p.click("#fskip"); await p.waitForFunction(() => /^All keys done/.test(document.querySelector("#fask").textContent)); }
       await d.shot(tag + "-done"); await d.finish(name); await p.waitForTimeout(300); await d.shot(tag + "-page");
       const pic = await d.picture();
       if (tag !== "knob75") ok(await right(d, keys), `${tag}: every place types its own key`);

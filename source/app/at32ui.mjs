@@ -770,6 +770,16 @@ export function createAt32UI(ctx) {
     const has = (i) => fs.keys.some((x) => x.index === i);
     // The next key nobody pressed or skipped yet, going round once
     const next = (from) => { for (let n = 0; n < total; n++) { const i = (from + n) % total; if (!has(i) && !fs.skipped.has(i)) return i; } return total; };
+    const addExtra = ({ site, delta }) => {
+      const n = ++fs.extras, k = { label: `Extra ${n}`, code: 0, fn: 1, x: n - 1, w: 1, y: Math.max(...fs.list.slice(0, total).map((x) => x.y)) + 1, index: total + n };
+      fs.list.push(k); fs.keys.push({ ...k, site, delta, pos: keyPos(k) });
+    };
+    // Take one extra key out; those after it move up
+    const dropExtra = (index) => {
+      const rest = fs.keys.filter((x) => x.index >= total && x.index !== index);
+      fs.keys = fs.keys.filter((x) => x.index < total); fs.list.length = total; fs.extras = 0;
+      rest.forEach(addExtra);
+    };
     // (the slow hint: a key that isn't there, or that doesn't answer)
     const HINT = "Nothing yet. Press it all the way down. If your keyboard doesn't have this key, or it doesn't answer, press Skip this key.";
     for (;;) {
@@ -799,7 +809,8 @@ export function createAt32UI(ctx) {
       if (fs.back || fs.to !== null) {
         $("fnote").textContent = "";
         if (fs.to !== null && fs.to < total) fs.i = fs.to;
-        else if (fs.back && fs.i >= total && fs.extras) { fs.list.pop(); fs.keys = fs.keys.filter((x) => x.index !== total + fs.extras); fs.extras--; }
+        else if (fs.to !== null) { dropExtra(fs.list[fs.to].index); continue; }
+        else if (fs.back && fs.i >= total && fs.extras) dropExtra(total + fs.extras);
         else if (fs.back && fs.i > 0) fs.i--;
         fs.skipped.delete(fs.i);
         continue;
@@ -818,14 +829,17 @@ export function createAt32UI(ctx) {
       }
       if (pair) fs.echo = true;
       fs.pair = "";
-      const limit = fs.info?.keyLimit || 999, taken = fs.keys.find((x) => x.site === got.site);
+      const limit = fs.info?.keyLimit || 999;
+      let taken = fs.keys.find((x) => x.site === got.site);
+      // An extra key that turns out to be the one asked for (skipped before): it is that one now
+      if (taken?.index >= total && fs.i < total) { dropExtra(taken.index); taken = null; }
       if (fs.keys.length >= limit && !taken && !has(fs.i)) {
         $("fnote").textContent = `This Soul firmware holds ${limit} keys and all ${limit} are found. Press Finish and save; a key past ${limit} would do nothing.`;
         $("ffinish").classList.remove("hidden");
         continue;
       }
       if (taken && taken.index !== fs.i) {
-        $("fnote").textContent = `That was ${sayWhere(taken)} again (already found). ${fs.i < total ? `Press ${sayWhere(fs.list[fs.i])}.` : ""} Was ${say(taken)} wrong? Click it on the picture to do it again.`;
+        $("fnote").textContent = `That was ${sayWhere(taken)} again (already found). ${fs.i < total ? `Press ${sayWhere(fs.list[fs.i])}.` : ""} Was ${say(taken)} wrong? Click it on the picture to ${taken.index < total ? "do it again" : "take it out"}.`;
         continue;
       }
       if (fs.i < total) {
@@ -836,11 +850,7 @@ export function createAt32UI(ctx) {
         $("fnote").textContent = `${say(k)}: found (place ${place}).`;
         fs.i = next(fs.i + 1);
       } else {
-        fs.extras++;
-        const maxY = Math.max(...fs.list.slice(0, total).map((k) => k.y)) + 1;
-        const k = { label: `Extra ${fs.extras}`, code: 0, fn: 1, x: fs.extras - 1, w: 1, y: maxY, index: total + fs.extras };
-        fs.list.push(k);
-        fs.keys.push({ ...k, site: got.site, delta: got.delta, pos: keyPos(k) });
+        addExtra(got);
         $("fnote").textContent = `Extra key ${fs.extras} added. Set what it types under Keys afterwards.`;
       }
     }
