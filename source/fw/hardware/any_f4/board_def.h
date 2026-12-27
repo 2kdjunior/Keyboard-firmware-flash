@@ -14,8 +14,8 @@
 #error "Unsupported ADC resolution"
 #endif
 
-// The wiring block says how many keys there are
-#define ANALOG_HAS_KEY_COUNT 1
+// What the universal builds' scan gives the matrix
+#include "hardware/sa_chain_def.h"
 
 #if !defined(__ASSEMBLER__)
 #include <stdint.h>

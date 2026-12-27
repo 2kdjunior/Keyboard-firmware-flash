@@ -69,7 +69,12 @@ static uint16_t mux_matrix[CHAIN_ADDRESSES][ADC_NUM_MUX_INPUTS];
 static double b_settle = 20, b_conv = 26 / 12.0, b_irq = 1.2;
 #elif defined(SA_CHAIN) // (soul-hpm: one ADC, 31 clocks of 40 MHz)
 #define B_ADCS 1
-static double b_settle = 20, b_conv = 31 / 40.0, b_irq = 0.5;
+// (The movable images, any_chain_emu.py: B_CONV and B_IRQ from sa_live_run.sh)
+#if !defined(B_CONV)
+#define B_CONV 31 / 40.0
+#define B_IRQ 0.5
+#endif
+static double b_settle = 20, b_conv = B_CONV, b_irq = B_IRQ;
 #else // (soul-ch58x: one reading after the other)
 #define B_ADCS 1
 static double b_settle = B_SETTLE, b_conv = B_CONV, b_irq = 1;
@@ -98,6 +103,17 @@ static double b_settle = ADC_SAMPLE_DELAY, b_conv = 40 / 21.0, b_irq = 1.1;
 #endif
 #define B_LIVE_TIMES 2
 static double b_settle = 12, b_conv = 40 / 18.0, b_irq = B_IRQ;
+#elif defined(ANALOG_FOLD_LEVEL) || defined(ADC_REFERENCE_CHANNEL)
+// The two Wooting boards: a live reading is a whole address (B_ADDRESS us),
+// here with the ADC's own oversampling as conversions
+#define B_ADCS 1
+#if defined(ADC_REFERENCE_CHANNEL) // (60HE+: five inputs, 4 x 20 clocks of 30 MHz)
+#define B_ADDRESS 19.4
+#define ADC_OVERSAMPLE 4
+#else // (80HE: six inputs twice)
+#define B_ADDRESS 13.6
+#endif
+static double b_settle = ADC_SAMPLE_DELAY, b_conv = 0.67, b_irq = 1.5;
 #else
 #define B_ADCS 1
 static double b_settle = ADC_SAMPLE_DELAY, b_conv = 40 / 21.0, b_irq = 2;
@@ -481,6 +497,9 @@ static uint8_t fast_slots, held_turn, held_wait;
 #endif
 // Settle and read some keys of a column; the sum of each one's conversions
 static void b_read(const uint8_t *keys, int n, uint32_t *sum, int over) {
+#if defined(B_ADDRESS)
+  const double from = t_now;
+#endif
   const int most = n * over, per = B_ADCS;
   t_now += b_settle;
   for (int j = 0; j < n; j++)
@@ -500,6 +519,9 @@ static void b_read(const uint8_t *keys, int n, uint32_t *sum, int over) {
   }
 #endif
   t_now += slots_used * b_conv + b_irq;
+#if defined(B_ADDRESS)
+  t_now = from + B_ADDRESS;
+#endif
   now_us = (uint32_t)t_now;
 }
 static void visit(void) {
@@ -540,7 +562,10 @@ static void visit(void) {
   // (src/soul_at32.c sa_order_even)
   if (slots) {
     const int moves = every_ == 1 ? fast_slots : 0, n = COLS;
-    const int times = (moves || slots > 2) && n > 2 ? 2 : 1, own = col_of(slot_key[0][0]);
+    const bool few = n < 7;
+    const int times = (moves || slots > 2) && !few ? 2 : 1, own = col_of(slot_key[0][0]);
+    if (few && !moves && (frames & 1))
+      return;
     bool due = false;
     for (int j = 0; j < times; j++)
       due |= was_col == (slots == 1 ? own + (j + 1) * n / (times + 1)

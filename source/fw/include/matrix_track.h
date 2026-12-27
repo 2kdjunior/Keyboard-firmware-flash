@@ -54,7 +54,11 @@ typedef struct {
 // as 12 is here)
 static bool mt_slow = true;
 #define MT_GAP_US 1600u
-#define MT_HOLD(keys) (mt_slow ? 7u : 6u)
+// (`keys`: those that are not down. With more than two on their way each is
+// read so seldom that one that slows down still looks fast: of five or six keys
+// knocked together one in 30 pressed)
+#define MT_HOLD(keys)                                                          \
+  ((mt_slow ? 7u : 6u) + ((keys) > 2 ? ((keys) - 2) * 16u : 0u))
 #define MT_OTHERS (mt_slow ? 4 : 2)
 #else
 #define MT_GAP_US 800u

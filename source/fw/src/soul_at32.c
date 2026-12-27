@@ -18,6 +18,7 @@
 #if defined(SOUL_AT32_UNIVERSAL) || defined(SA_HOST_TEST)
 
 #if !defined(SA_HOST_TEST)
+#include "eeconfig.h"
 #include "hardware/hardware.h"
 #endif
 
@@ -527,8 +528,27 @@ static bool sa_ahead_ok(const sa_scan_t *s, const uint16_t *sites, uint32_t n) {
 // read (the MAD68 HE's column path in src/matrix.c).
 static uint8_t sa_col_n; // columns of the playing walk, 0 = whole frames
 static uint8_t sa_col_start[ANALOG_MAX_COLUMNS + 1]; // into sa_order_*
+#if defined(SA_RAM_SHARED)
+// A chip short of RAM: what only the playing scan uses (sa_state 1) and the
+// finder's wiring, which it does not touch then (sa_finder_free), share it
+static union {
+  sw_wiring_t work;
+  struct {
+    uint32_t seq[ANALOG_MAX_COLUMNS], cyc[ANALOG_MAX_COLUMNS];
+    uint16_t site[SA_MAX_KEYS], val[SA_MAX_KEYS];
+    uint8_t key[SA_MAX_KEYS];
+  } play;
+} sa_two;
+#define sa_col_seq sa_two.play.seq
+#define sa_col_cyc sa_two.play.cyc
+#define sa_order_site sa_two.play.site // committed keys, sorted by site
+#define sa_order_val sa_two.play.val
+#define sa_order_key sa_two.play.key
+#define sw_work sa_two.work
+#else
 static uint32_t sa_col_seq[ANALOG_MAX_COLUMNS];
 static uint32_t sa_col_cyc[ANALOG_MAX_COLUMNS];
+#endif
 static void sa_column_in(uint32_t c);
 #if defined(SA_WALK_LIVE)
 static bool swl_visit(const sa_scan_t *s, uint32_t c);
@@ -745,9 +765,11 @@ SA_SETUP static void sa_wire_float(const sw_wiring_t *w) {
     sw_hw_pin_mode(pins[i], SW_MODE_FLOAT);
 }
 
+#if !defined(SA_RAM_SHARED)
 static uint16_t sa_order_site[SA_MAX_KEYS]; // committed keys, sorted by site
 static uint8_t sa_order_key[SA_MAX_KEYS];
 static uint16_t sa_order_val[SA_MAX_KEYS];
+#endif
 #if defined(SA_CHAIN)
 uint16_t sa_values[SA_MAX_KEYS]; // (src/matrix.c reads it directly)
 #else
@@ -1109,10 +1131,21 @@ static union {
     uint32_t acc[SA_MAX_SITES];
   } plan;
 #if defined(SA_CHAIN)
+#if defined(SA_RAM_SHARED)
+  struct {
+    sa_chain_ram_t chain;
+    eeconfig_profile_t scratch; // (src/eeconfig.c: a profile as it was new)
+  };
+#else
   sa_chain_ram_t chain; // (only while the keys are scanned: sa_state 1)
+#endif
 #endif
   uint32_t finder[SW_FIND_RAM_BYTES / 4];
 } sa_ram;
+#if defined(SA_RAM_SHARED)
+_Static_assert(sizeof(sa_ram) == SW_FIND_RAM_BYTES, "the scan needs too much");
+void *sa_scratch(void) { return &sa_ram.scratch; }
+#endif
 #if defined(SA_CHAIN)
 //--------------------------------------------------------------------+
 // The chain (r7; 3.0: any wiring): the scan runs by itself
@@ -1545,16 +1578,18 @@ SA_LIVE static uint32_t sa_order_even(uint32_t every) {
   const uint32_t live = h->live_n, n = h->visits;
   const uint32_t moves = every == 1 ? sa_live_moves : 0;
   const uint32_t all = (1u << live) - 1u;
-  uint32_t times = moves || live > 2 ? 2 : 1;
-  if (times >= n)
-    times = 1; // (few and slow addresses)
+  // (Few and slow addresses, rows with switched power: one, and while keys are
+  // only held one every other scan)
+  const bool few = n < 7;
+  const uint32_t times = (moves || live > 2) && !few ? 2 : 1;
+  const uint32_t skip = few && !moves;
   // One address: its live readings and its own turn as far apart as they go
   uint32_t own = 0;
   if (live == 1)
     while (h->visit[own].to != h->live[0].to)
       own++;
   // As many scans as it takes for each to have had its turn
-  uint32_t scans = live == 1 ? 1 : 2u * live;
+  uint32_t scans = (live == 1 ? 1 : 2u * live) << skip;
   while (scans > 1 && scans * (n + times) > SA_SCHED_MAX)
     scans--;
   // After these addresses
@@ -1569,7 +1604,7 @@ SA_LIVE static uint32_t sa_order_even(uint32_t every) {
   for (uint32_t p = 0; p < scans; p++)
     for (uint32_t i = 0; i < n; i++) {
       h->sched[at++] = (uint8_t)i;
-      if (i != after[0] && (times == 1 || i != after[1]))
+      if ((p & skip) || (i != after[0] && (times == 1 || i != after[1])))
         continue;
       // Whose turn: one that moves, or every third time one that is held
       const uint32_t rest = all & ~moves;
@@ -2676,7 +2711,9 @@ void *sw_hw_find_ram(void) { return sa_ram.finder; }
 
 // The universal finder: its result (then the wiring the program stages, with
 // keys) and whether the scan commands walk it instead of sa_plan
+#if !defined(SA_RAM_SHARED)
 static sw_wiring_t sw_work;
+#endif
 static sw_find_report_t sw_rep;
 static sw_walk_t sw_work_walk;
 static bool sa_use_wire;
@@ -2902,6 +2939,10 @@ SA_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
     put16(&out[1], (uint16_t)size);
     out[3] = (uint8_t)n;
     memcpy(&out[4], (const uint8_t *)&sw_work + off, n);
+#if defined(SA_RAM_SHARED)
+    if (sa_state == 1) // (there is none while the keys are scanned)
+      memset(&out[4], 0, n);
+#endif
     return true;
   }
   case 8: {
@@ -3404,6 +3445,9 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
       sa_wire = NULL;
       sa_state = 0;
       sa_order_n = 0;
+#if defined(SA_RAM_SHARED)
+      memset(&sa_two, 0, sizeof(sa_two));
+#endif
 #if defined(ANALOG_HAS_COLUMN_HOOK)
       // (The matrix goes back to whole frames: analog_num_columns() is 0)
       sa_col_n = 0;

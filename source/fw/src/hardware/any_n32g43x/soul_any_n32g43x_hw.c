@@ -26,6 +26,16 @@
 #include "soul_wiring.h"
 #include "tusb.h"
 
+#if SA_HW_TIMED
+// Pin mode and level changes so far (soul_at32_hw.h)
+static uint32_t sa_pin_epoch;
+uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
+uint32_t sa_hw_cycles(void) { return DWT->CYCCNT; }
+#define PIN_TOUCHED() (sa_pin_epoch++)
+#else
+#define PIN_TOUCHED() ((void)0)
+#endif
+
 static GPIO_Module *n32_port(uint8_t pin) {
   return pin < 4 * 16 ? (GPIO_Module *)(GPIOA_BASE + 0x400u * (pin / 16)) : 0;
 }
@@ -34,6 +44,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   GPIO_Module *const g = n32_port(pin);
   if (!g)
     return;
+  PIN_TOUCHED();
   const uint32_t n = pin % 16;
   // Level first, so an output never starts at the wrong level
   if (mode == SA_MODE_HIGH)
@@ -51,6 +62,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
 
 void sa_hw_pin_write(uint8_t pin, bool level) {
   GPIO_Module *const g = n32_port(pin);
+  PIN_TOUCHED();
   if (g && level)
     g->PBSC = 1u << (pin % 16);
   else if (g)
@@ -119,5 +131,93 @@ uint16_t sa_hw_adc(uint8_t channel) {
   ADC->STS = ~(uint32_t)(N32G_ADC_ENDCA | N32G_ADC_STR) & 0x7Fu;
   return (uint16_t)(ADC->DAT & 0xFFFu);
 }
+
+#if defined(SA_CHAIN)
+//--------------------------------------------------------------------+
+// The chain (soul_chain_dma.h, src/soul_at32.c "The chain"): the ADC's
+// regular sequence, DMA channel 1
+//--------------------------------------------------------------------+
+
+#define SD_IRQ DMA_Channel1_IRQn
+#include "soul_chain_dma.h"
+
+#define N32G_DMA_FLAGS 0xFu // channel 1's
+// All-in interrupt, memory counts up, halfwords, highest priority
+#define N32G_DMA_CFG                                                           \
+  (DMA_CHCFG1_TXCIE | DMA_CHCFG1_MINC | DMA_CHCFG1_PSIZE_0 |                   \
+   DMA_CHCFG1_MSIZE_0 | DMA_CHCFG1_PRIOLVL)
+#define N32G_ADC_ENDMA 0x100u // CTRL2
+#define N32G_ADC_SCAN 0x100u  // CTRL1
+
+volatile uint32_t *sa_hw_chain_port(uint8_t pin) {
+  GPIO_Module *const g = n32_port(pin);
+  return g ? &g->PBSC : NULL;
+}
+volatile uint32_t *sa_hw_chain_pull(uint8_t pin) {
+  GPIO_Module *const g = n32_port(pin);
+  return g ? &g->PUPD : NULL;
+}
+
+static void sd_load(const sa_visit_t *v, uint16_t *to) {
+  DMA_CH1->CHCFG = N32G_DMA_CFG;
+  DMA->INTCLR = N32G_DMA_FLAGS;
+  // (AT32 channel n = N32G43x channel n + 1, in every place)
+  ADC->RSEQ3 = v->osq3 + 0x02108421u;
+  ADC->RSEQ2 = v->osq2 + 0x02108421u;
+  ADC->RSEQ1 = v->osq1 + 0x00008421u;
+  DMA_CH1->TXNUM = v->n;
+  DMA_CH1->MADDR = (uint32_t)to;
+  DMA_CH1->CHCFG = N32G_DMA_CFG | DMA_CHCFG1_CHEN;
+}
+
+static void sd_go(void) {
+  ADC->STS = 0;
+  ADC->CTRL2 |= N32G_ADC_SWSTART;
+}
+
+static bool sd_in(void) {
+  if (!(DMA->INTSTS & 2u))
+    return false;
+  DMA->INTCLR = N32G_DMA_FLAGS;
+  return true;
+}
+
+static void sa_port_off(void) {
+  sa_tick_off();
+  DMA_CH1->CHCFG = 0;
+  // (Off, so that a conversion under way ends; the next sa_hw_adc sets it up)
+  ADC->CTRL2 = 0;
+  ADC->CTRL1 &= ~N32G_ADC_SCAN;
+  n32g_adc_ready = false;
+}
+
+static bool sa_port_setup(sa_chain_t *h) {
+  for (uint32_t i = sa_chain_ops(h); i-- > 0;)
+    if (!h->op[i].reg) // (not a pin of this chip)
+      return false;
+  (void)sa_hw_adc(0);
+  // 13.5 cycles at 12 MHz, 1.1 us (the plain scan takes 28.5), those for keys
+  // behind row power switches
+  const uint32_t spt = h->spt >= SA_SPT_71_5 ? 3u : 2u;
+  ADC->SAMPT1 = (ADC->SAMPT1 & ~0x00FFFFFFu) | spt * 0x00249249u;
+  ADC->SAMPT2 = spt * 0x09249249u;
+  ADC->CTRL1 |= N32G_ADC_SCAN;
+  ADC->CTRL2 |= N32G_ADC_ENDMA;
+  RCC->AHBPCLKEN |= RCC_AHBPCLKEN_DMAEN;
+  (void)RCC->AHBPCLKEN;
+  DMA_CH1->CHCFG = 0;
+  DMA_CH1->PADDR = (uint32_t)&ADC->DAT;
+  DMA_CH1->CHSEL = 0; // the ADC
+  // Before USB, whose interrupt runs for longer
+  NVIC_SetPriority(SysTick_IRQn, 0);
+  NVIC_SetPriority(SD_IRQ, 0);
+  NVIC_SetPriority(USB_HP_IRQn, 8);
+  NVIC_SetPriority(USB_LP_IRQn, 8);
+  NVIC_SetPriority(USBWakeUp_IRQn, 8);
+  return true;
+}
+
+void DMA_Channel1_IRQHandler(void) { sa_chain_isr(); }
+#endif
 
 bool sa_hw_lext(void) { return false; }

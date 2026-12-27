@@ -50,6 +50,7 @@ void SysTick_Handler(void) WEAK;
 void USB_HP_IRQHandler(void) WEAK;
 void USB_LP_IRQHandler(void) WEAK;
 void USBWakeUp_IRQHandler(void) WEAK;
+void DMA_Channel1_IRQHandler(void) WEAK; // (builds with SA_CHAIN)
 
 #define N32G43X_IRQS 66
 #define IRQ(n) [16 + (n)]
@@ -75,6 +76,7 @@ __attribute__((section(".isr_vector"), used)) void (*const g_pfnVectors[16 + N32
     [13] = 0,
     [14] = PendSV_Handler,
     [15] = SysTick_Handler,
+    IRQ(DMA_Channel1_IRQn) = DMA_Channel1_IRQHandler,
     IRQ(USB_HP_IRQn) = USB_HP_IRQHandler,
     IRQ(USB_LP_IRQn) = USB_LP_IRQHandler,
     IRQ(USBWakeUp_IRQn) = USBWakeUp_IRQHandler,

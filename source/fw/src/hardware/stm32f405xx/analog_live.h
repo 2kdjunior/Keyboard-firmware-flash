@@ -158,10 +158,17 @@ static void analog_live_out(const uint32_t *sum, uint32_t now) {
   }
   adc_live_head = adc_live_head + 1;
   // The check goes round: another key after each round
+  // (Not one that has just left the list, whose reading was under way: it would
+  // be waited for until the list changes again)
   if (adc_live_key == 0xFF) {
-    adc_live_key = p->key[adc_live_next++ % p->keys];
-    adc_live_own_column = adc_live_run.column;
-    adc_live_got = false;
+    const uint8_t key = p->key[adc_live_next++ % p->keys];
+    for (uint32_t i = 0; i < adc_live_count; i++)
+      if (adc_live_keys[i] == key) {
+        adc_live_key = key;
+        adc_live_own_column = adc_live_run.column;
+        adc_live_got = false;
+        break;
+      }
   }
   for (uint32_t i = 0; i < p->keys; i++)
     if (p->key[i] == adc_live_key) {

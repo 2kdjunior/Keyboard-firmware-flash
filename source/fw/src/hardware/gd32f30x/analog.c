@@ -372,6 +372,27 @@ uint32_t analog_column_cycles(uint32_t column) {
 #endif
 }
 
+/**
+ * @brief The level with no magnet, from the sequence that is in
+ */
+static inline uint32_t analog_level(void) {
+#if defined(ADC_REFERENCE_CHANNEL)
+  const uint32_t ref = adc_buffer[ADC_REFERENCE_RANK];
+  return ref ? ref : ANALOG_REFERENCE_FALLBACK;
+#elif defined(ANALOG_FOLD_LEVEL)
+  return ANALOG_FOLD_LEVEL;
+#else
+  return 0;
+#endif
+}
+
+#if defined(ANALOG_HAS_LIVE)
+static inline uint32_t analog_input_value(uint32_t i) {
+  return analog_fold_at(adc_buffer[i], analog_level());
+}
+#include "analog_live_gd.h"
+#endif
+
 static inline void analog_frame_done(void) {
   adc_frame_cycles = board_cycle_count();
   adc_frame_count = adc_frame_count + 1;
@@ -388,14 +409,16 @@ void DMA0_Channel0_IRQHandler(void) {
     // Only a transfer error can get here; analog_task restarts the scan
     return;
 
-#if defined(ADC_REFERENCE_CHANNEL)
-  const uint32_t ref = adc_buffer[ADC_REFERENCE_RANK];
-  const uint32_t level = ref ? ref : ANALOG_REFERENCE_FALLBACK;
-#elif defined(ANALOG_FOLD_LEVEL)
-  const uint32_t level = ANALOG_FOLD_LEVEL;
-#else
-  const uint32_t level = 0;
+#if defined(ANALOG_HAS_LIVE)
+  if (adc_live_now) {
+    // (The column that waited for it goes on)
+    analog_mux_select(current_mux_channel);
+    analog_settle_then_start();
+    analog_live_done();
+    return;
+  }
 #endif
+  const uint32_t level = analog_level();
   (void)level;
 
 #if ADC_NUM_MUX_INPUTS > 0
@@ -420,12 +443,22 @@ void DMA0_Channel0_IRQHandler(void) {
     adc_column_cycles[column] = board_cycle_count();
     adc_column_seq[column] = adc_column_seq[column] + 1;
   }
+#if defined(ANALOG_HAS_LIVE)
+  if (column == adc_live_own_column)
+    analog_live_own(column);
+#endif
   const uint8_t next = (uint8_t)((column + 1) % MUX_STATES);
   current_mux_channel = next;
   adc_initialized |= (next == 0);
   if (next == 0)
     analog_frame_done();
-  analog_mux_select(next);
+#if defined(ANALOG_HAS_LIVE)
+  if (adc_live_n && analog_live_due(column, next)) {
+    adc_live_now = true;
+    analog_mux_select(adc_live_run.column);
+  } else
+#endif
+    analog_mux_select(next);
   analog_settle_then_start();
 #else
   adc_initialized = true;

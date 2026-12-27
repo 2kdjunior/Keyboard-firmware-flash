@@ -18,6 +18,9 @@
 #include "hardware/hardware.h"
 #include "keycodes.h"
 #include "migration.h"
+#if defined(EECONFIG_SCRATCH_NOISE)
+#include "soul.h"
+#endif
 
 const eeconfig_t *eeconfig;
 
@@ -49,7 +52,18 @@ static const macro_node_t default_macro = {
 };
 // (Filled in by eeconfig_default_profile: with values here, all of it, nearly
 // 2 KB of zeros, would sit in flash as well)
+#if defined(SA_RAM_SHARED)
+// (Short of RAM: in memory the scan does not need, src/soul_at32.c. Made anew
+// each time it is asked for)
+#define default_profile (*(eeconfig_profile_t *)sa_scratch())
+#elif defined(EECONFIG_SCRATCH_NOISE)
+// (Short of RAM: in the memory of the measured noise, which starts again after
+// it. Made anew each time it is asked for, only from the main loop)
+_Static_assert(sizeof(soul_noise) >= sizeof(eeconfig_profile_t), "too small");
+#define default_profile (*(eeconfig_profile_t *)(void *)soul_noise)
+#else
 static eeconfig_profile_t default_profile;
+#endif
 
 // Optional default macros and advanced keys from keyboard.json (scripts/make.py)
 #if defined(DEFAULT_MACRO_NODES)
@@ -63,7 +77,33 @@ _Static_assert(M_ARRAY_SIZE(default_advanced_keys) <= NUM_ADVANCED_KEYS,
                "Too many default advanced keys");
 #endif
 
+static void eeconfig_default_actuations(void) {
+  // Update default profile with its default values
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    default_profile.actuation_map[i].actuation_point = DEFAULT_ACTUATION_POINT;
+#if defined(DEFAULT_RT_DOWN)
+    // Rapid Trigger on every key out of the box
+    default_profile.actuation_map[i].rt_down = DEFAULT_RT_DOWN;
+    default_profile.actuation_map[i].rt_up = DEFAULT_RT_UP;
+#endif
+  }
+#if defined(DEFAULT_KEY_ACTUATIONS)
+  // Per-key actuation and Rapid Trigger from keyboard.json (scripts/make.py)
+  static const struct {
+    uint8_t key;
+    actuation_t actuation;
+  } key_actuations[] = DEFAULT_KEY_ACTUATIONS;
+  for (uint32_t i = 0; i < M_ARRAY_SIZE(key_actuations); i++)
+    default_profile.actuation_map[key_actuations[i].key] =
+        key_actuations[i].actuation;
+#endif
+}
+
 const eeconfig_profile_t *eeconfig_default_profile(uint8_t profile) {
+#if defined(SA_RAM_SHARED) || defined(EECONFIG_SCRATCH_NOISE)
+  memset(&default_profile, 0, sizeof(default_profile));
+  eeconfig_default_actuations();
+#endif
   default_profile.gamepad_options =
       (gamepad_options_t)DEFAULT_GAMEPAD_OPTIONS;
   default_profile.tick_rate = DEFAULT_TICK_RATE;
@@ -108,7 +148,15 @@ static bool eeconfig_write_default_profile(uint8_t profile) {
   if (profile >= NUM_PROFILES)
     return false;
 
+#if defined(EECONFIG_SCRATCH_NOISE)
+  const bool ok =
+      EECONFIG_WRITE(profiles[profile], eeconfig_default_profile(profile));
+  for (uint32_t i = 0; i < SOUL_NOISE_KEYS; i++)
+    soul_noise_reset(&soul_noise[i]);
+  return ok;
+#else
   return EECONFIG_WRITE(profiles[profile], eeconfig_default_profile(profile));
+#endif
 }
 
 static bool eeconfig_is_latest_version(void) {
@@ -182,7 +230,11 @@ static void eeconfig_repair(void) {
       if (continuous > 1)
         // Nothing writes anything but 0 or 1 there: the entry is damaged (all
         // 0xFF when its last bytes never reached the flash)
+#if defined(EECONFIG_SCRATCH_NOISE)
+        a = eeconfig_default_profile(p)->actuation_map[i]; // (made anew)
+#else
         a = default_profile.actuation_map[i];
+#endif
       eeconfig_actuation_fix(&a);
       if (memcmp(&a, now, sizeof(a)) != 0)
         EECONFIG_WRITE(profiles[p].actuation_map[i], &a);
@@ -190,25 +242,7 @@ static void eeconfig_repair(void) {
 }
 
 void eeconfig_init(void) {
-  // Update default profile with its default values
-  for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    default_profile.actuation_map[i].actuation_point = DEFAULT_ACTUATION_POINT;
-#if defined(DEFAULT_RT_DOWN)
-    // Rapid Trigger on every key out of the box
-    default_profile.actuation_map[i].rt_down = DEFAULT_RT_DOWN;
-    default_profile.actuation_map[i].rt_up = DEFAULT_RT_UP;
-#endif
-  }
-#if defined(DEFAULT_KEY_ACTUATIONS)
-  // Per-key actuation and Rapid Trigger from keyboard.json (scripts/make.py)
-  static const struct {
-    uint8_t key;
-    actuation_t actuation;
-  } key_actuations[] = DEFAULT_KEY_ACTUATIONS;
-  for (uint32_t i = 0; i < M_ARRAY_SIZE(key_actuations); i++)
-    default_profile.actuation_map[key_actuations[i].key] =
-        key_actuations[i].actuation;
-#endif
+  eeconfig_default_actuations();
 
   eeconfig = (const eeconfig_t *)wl_cache;
   if (eeconfig->magic_start == EECONFIG_MAGIC_START &&

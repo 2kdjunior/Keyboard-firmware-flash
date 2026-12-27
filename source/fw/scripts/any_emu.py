@@ -216,6 +216,11 @@ class Emu:
         a = self.syms.get("counter")
         if a:
             self.uc.mem_write(a, struct.pack("<I", self.ms))
+        elif a := self.syms.get("sa_ms"):
+            # (The scan runs by itself: milliseconds come from the cycle counter,
+            # which here only says how often it was read. By hand as well)
+            self.uc.mem_write(a, struct.pack("<I", self.ms))
+            self.uc.mem_write(self.syms["sa_ms_at"], struct.pack("<I", self.cycles()))
 
     def boot(self, ms=3000):
         sp, reset = struct.unpack_from("<II", self.image)

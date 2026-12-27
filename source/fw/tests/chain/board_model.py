@@ -122,12 +122,12 @@ class Board:
     """The keyboard's electronics. `level(pin)`: the output level, `pull(pin)`:
     1 up, 0 down, None driven or none; both are set by the chip's test."""
 
-    def __init__(self, name, us, seed=1, noise=0.0, tau=None):
+    def __init__(self, name, us, seed=1, noise=0.0, tau=None, most=110):
         self.stages, self.ch, n, t = BOARDS[name]
         states = 1
         for s in self.stages:
             states *= s["states"]
-        self.sites = some(states * len(self.ch), n)
+        self.sites = some(states * len(self.ch), min(n, most))   # (`most`: keys this build has room for)
         self.nk = len(self.sites)
         self.key_of = {s: k for k, s in enumerate(self.sites)}
         self.us = us                     # cycles a us
@@ -398,12 +398,14 @@ def live_checks(start, name, ms=1.0, slower=0.15, noise=1.5):
     kb.run_us(4000 * ms)
     still, live, gaps = _scan(kb, 12_000 * ms)
     # (a wild reading of a key at rest may be the start of a stroke: a look)
-    few = max(1, 0.7 + 0.03 * len({s // len(b.ch) for s in b.sites}))
+    visits = len({s // len(b.ch) for s in b.sites})
+    few = max(1, 0.7 + 0.03 * visits)
+    rare = visits < 7                       # (slow addresses: one live reading in two scans, sa_order_even)
     ok(live < few, f"{name}, always reading: {live:.2f} live readings a scan while no key is down, {still:.0f} us a scan")
     k = b.nk // 2
     hold(kb, [k])
     us, live, gaps = _scan(kb, 12_000 * ms)
-    ok(_pressed(kb, k) and live > 0.8, f"  one key held: {live:.1f} live readings a scan, it is read every {gaps[k]:.0f} us")
+    ok(_pressed(kb, k) and live > (0.4 if rare else 0.8), f"  one key held: {live:.1f} live readings a scan, it is read every {gaps[k]:.0f} us")
     ok(us <= still * (1 + slower), f"  the others' scan {us:.0f} us (+{(us / still - 1) * 100:.0f} %)")
     # Up and down for a while: the readings a moving key gets
     n, r, t0 = 0, 0, kb.now()
@@ -413,7 +415,7 @@ def live_checks(start, name, ms=1.0, slower=0.15, noise=1.5):
             b.press[k] = 0.7 - 0.05 * (j if i % 2 == 0 else 11 - j)
             kb.run_us(400)
     took = (kb.now() - t0) / kb.us
-    ok(len(b.reads[k]) * still > 1.8 * took and not bad(kb),
+    ok(len(b.reads[k]) * still > (1.3 if rare else 1.8) * took and not bad(kb),
        f"  moving: read every {took / len(b.reads[k]):.0f} us")
     # Six keys, on as many addresses as they come
     hold(kb, [2 + 7 * i for i in range(6)])
@@ -430,7 +432,7 @@ def live_checks(start, name, ms=1.0, slower=0.15, noise=1.5):
         hold(kb, [k])
         b.live_off = f
         t = kb.now()
-        while not bad(kb) and kb.now() - t < max(60_000 * ms, 70 * still) * kb.us:
+        while not bad(kb) and kb.now() - t < max(60_000 * ms, (150 if rare else 70) * still) * kb.us:
             kb.run_us(500)
         took = (kb.now() - t) / kb.us / 1000
         ok(bool(bad(kb)) == wrong and kb.chain_on(),

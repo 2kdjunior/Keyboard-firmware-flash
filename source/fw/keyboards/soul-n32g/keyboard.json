@@ -371,6 +371,7 @@
   "_soul": {
     "pins_verified": false,
     "at32_universal": true,
+    "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "soul_rescue", "wear_leveling", "flash", "crc32", "usb_descriptors", "xinput", "advanced_keys", "soul_live", "deferred_actions", "usbd_control", "keycodes", "board", "usbd", "tusb*", "hid_device", "hid", "tusb_fifo", "timer"],
     "ldscript": "n32g43x-mchose.ld",
     "defines": {
       "SOUL_KP_KEYS": 1,

@@ -25,6 +25,16 @@
 #include "soul_wiring.h"
 #include "tusb.h"
 
+#if SA_HW_TIMED
+// Pin mode and level changes so far (soul_at32_hw.h)
+static uint32_t sa_pin_epoch;
+uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
+uint32_t sa_hw_cycles(void) { return DWT->CYCCNT; }
+#define PIN_TOUCHED() (sa_pin_epoch++)
+#else
+#define PIN_TOUCHED() ((void)0)
+#endif
+
 // Port of a pin id, 0: not on this chip
 static GPIO_TypeDef *f4_port(uint8_t pin) {
   if (pin >= 4 * 16)
@@ -40,6 +50,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   GPIO_TypeDef *const g = f4_port(pin);
   if (!g)
     return;
+  PIN_TOUCHED();
   const uint32_t n = pin % 16;
   // Level first, so an output never starts at the wrong level
   if (mode == SA_MODE_HIGH)
@@ -57,6 +68,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
 
 void sa_hw_pin_write(uint8_t pin, bool level) {
   GPIO_TypeDef *const g = f4_port(pin);
+  PIN_TOUCHED();
   if (g)
     g->BSRR = 1u << (pin % 16 + (level ? 0 : 16));
 }
@@ -95,6 +107,93 @@ uint16_t sa_hw_adc(uint8_t channel) {
     ;
   return (uint16_t)ADC1->DR;
 }
+
+#if defined(SA_CHAIN)
+//--------------------------------------------------------------------+
+// The chain (soul_chain_dma.h, src/soul_at32.c "The chain"): ADC1's regular
+// sequence, DMA2 stream 0 channel 0. Its registers, and the ports' (BSRR,
+// PUPDR), are what sa_visit_t and sa_op_t hold.
+//--------------------------------------------------------------------+
+
+#define SD_IRQ DMA2_Stream0_IRQn
+#include "soul_chain_dma.h"
+
+#define F4_DMA_FLAGS 0x3Du // stream 0's
+// Channel 0, halfwords, memory counts up, very high priority, all-in interrupt
+#define F4_DMA_CR                                                              \
+  (DMA_SxCR_PL | DMA_SxCR_MSIZE_0 | DMA_SxCR_PSIZE_0 | DMA_SxCR_MINC |         \
+   DMA_SxCR_TCIE)
+
+volatile uint32_t *sa_hw_chain_port(uint8_t pin) { return &f4_port(pin)->BSRR; }
+volatile uint32_t *sa_hw_chain_pull(uint8_t pin) { return &f4_port(pin)->PUPDR; }
+
+static void sd_load(const sa_visit_t *v, uint16_t *to) {
+  DMA_Stream_TypeDef *const d = DMA2_Stream0;
+  d->CR = F4_DMA_CR;
+  for (uint32_t w = 0; (d->CR & DMA_SxCR_EN) && w < 100; w++)
+    ; // (it is off already: it stops by itself after the last reading)
+  DMA2->LIFCR = F4_DMA_FLAGS;
+  ADC1->SQR3 = v->osq3;
+  ADC1->SQR2 = v->osq2;
+  ADC1->SQR1 = v->osq1;
+  d->M0AR = (uint32_t)to;
+  d->NDTR = v->n;
+  d->CR = F4_DMA_CR | DMA_SxCR_EN;
+}
+
+// (DMA off and on again between two sequences: its requests stop after the last
+// one of each)
+static void sd_go(void) {
+  ADC1->CR2 = ADC_CR2_ADON | ADC_CR2_DMA | ADC_CR2_SWSTART;
+}
+
+static bool sd_in(void) {
+  if (!(DMA2->LISR & DMA_LISR_TCIF0))
+    return false;
+  DMA2->LIFCR = F4_DMA_FLAGS;
+  ADC1->CR2 = ADC_CR2_ADON;
+  ADC1->SR = 0;
+  return true;
+}
+
+static void sa_port_off(void) {
+  sa_tick_off();
+  DMA2_Stream0->CR = 0;
+  // (Off, so that a conversion under way ends; the next sa_hw_adc sets it up)
+  ADC1->CR2 = 0;
+  f4_adc_on = false;
+}
+
+static bool sa_port_setup(sa_chain_t *h) {
+  // (Every pin is one of this chip's)
+  for (uint32_t i = sa_chain_ops(h); i-- > 0;)
+    if ((uint32_t)h->op[i].reg < GPIOA_BASE)
+      return false;
+  (void)sa_hw_adc(0);
+  // 28 cycles at 21 MHz, 1.3 us, as in the plain scan; 56 for keys behind row
+  // power switches
+  const uint32_t spt = h->spt >= SA_SPT_71_5 ? 3u : 2u;
+  ADC1->SMPR1 = spt * 0x01249249u;
+  ADC1->SMPR2 = spt * 0x09249249u;
+  ADC1->CR2 = ADC_CR2_ADON;
+  ADC1->CR1 = ADC_CR1_SCAN;
+  RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
+  (void)RCC->AHB1ENR;
+  DMA2_Stream0->CR = 0;
+  DMA2_Stream0->FCR = 0; // no FIFO
+  DMA2_Stream0->PAR = (uint32_t)&ADC1->DR;
+  // Before USB, whose interrupt runs for longer
+  NVIC_SetPriority(SysTick_IRQn, 0);
+  NVIC_SetPriority(SD_IRQ, 0);
+  NVIC_SetPriority(OTG_FS_IRQn, 8);
+#if defined(USB_OTG_HS_PERIPH_BASE)
+  NVIC_SetPriority(OTG_HS_IRQn, 8);
+#endif
+  return true;
+}
+
+void DMA2_Stream0_IRQHandler(void) { sa_chain_isr(); }
+#endif
 
 //--------------------------------------------------------------------+
 // The wiring block and the SOULWIRE block: both in the sector behind the

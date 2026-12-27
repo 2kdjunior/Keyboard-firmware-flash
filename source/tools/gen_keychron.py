@@ -439,17 +439,23 @@ def config_h(t: dict, commit: str) -> str:
     return "\n".join(L)
 
 
-# "Always reading" (3.1) needs about 390 bytes of RAM more: no room on two of
-# the Q6. The Q0's five columns are read in 140 us as it is.
-NO_LIVE = {"keychron-q6he-jis": "no room in the RAM for it",
-           "keychron-q6he-iso": "no room in the RAM for it",
-           "keychron-q0he-encoder": "five columns are read in 140 us as it is"}
+# "Always reading" (3.1): the Q0's five columns are read in 140 us as it is.
+NO_LIVE = {"keychron-q0he-encoder": "five columns are read in 140 us as it is"}
+
+
+# Boards with too little RAM for it unless the default profile shares its memory
+SCRATCH_NOISE = ("keychron-q6he-iso", "keychron-q6he-jis")
 
 
 def live_lines(t: dict) -> list[str]:
     if t["target"] in NO_LIVE:
         return [f"// (not \"always reading\", MATRIX_LIVE: {NO_LIVE[t['target']]})"]
-    return [
+    scratch = [
+        "// (Short of RAM: the default profile, only needed while one is reset, is made",
+        "// in the memory of the measured noise, src/eeconfig.c)",
+        "#define EECONFIG_SCRATCH_NOISE 1",
+    ] if t["target"] in SCRATCH_NOISE else []
+    return scratch + [
         "// \"Always reading\" (3.1): a key that moves or is held is read again between",
         "// the columns, with the whole settle time (analog_quick.h), as on the MAD68 HE",
         "// Limited (its config.h says why these numbers)",

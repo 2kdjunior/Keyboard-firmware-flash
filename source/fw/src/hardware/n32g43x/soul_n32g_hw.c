@@ -65,6 +65,16 @@ static uint8_t n32g_pin(uint8_t pin) {
 }
 // N32G_PIN_MAP end
 
+#if SA_HW_TIMED
+// Pin mode and level changes so far (soul_at32_hw.h)
+static uint32_t sa_pin_epoch;
+uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
+uint32_t sa_hw_cycles(void) { return DWT->CYCCNT; }
+#define PIN_TOUCHED() (sa_pin_epoch++)
+#else
+#define PIN_TOUCHED() ((void)0)
+#endif
+
 static GPIO_Module *n32g_port(uint8_t p) {
   return (GPIO_Module *)(GPIOA_BASE + 0x400u * (p / 16));
 }
@@ -73,6 +83,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   const uint8_t p = n32g_pin(pin);
   if (p == N32G_NONE)
     return;
+  PIN_TOUCHED();
   GPIO_Module *const g = n32g_port(p);
   const uint32_t n = p % 16;
   // Level first, so an output never starts at the wrong level
@@ -108,6 +119,7 @@ void sa_hw_pin_write(uint8_t pin, bool level) {
   const uint8_t p = n32g_pin(pin);
   if (p == N32G_NONE)
     return;
+  PIN_TOUCHED();
   if (level)
     n32g_port(p)->PBSC = 1u << (p % 16);
   else
@@ -237,6 +249,102 @@ uint16_t sa_hw_adc(uint8_t channel) {
   ADC->STS = ~(uint32_t)(N32G_ADC_ENDCA | N32G_ADC_STR) & 0x7Fu;
   return (uint16_t)(ADC->DAT & 0xFFFu);
 }
+
+#if defined(SA_CHAIN)
+//--------------------------------------------------------------------+
+// The chain (soul_chain_dma.h, src/soul_at32.c "The chain"): the ADC's
+// regular sequence, DMA channel 1
+//--------------------------------------------------------------------+
+
+#define SD_IRQ DMA_Channel1_IRQn
+#define SA_PORT_MAPPED 1
+#include "soul_chain_dma.h"
+
+#define N32G_DMA_FLAGS 0xFu // channel 1's
+// All-in interrupt, memory counts up, halfwords, highest priority
+#define N32G_DMA_CFG                                                           \
+  (DMA_CHCFG1_TXCIE | DMA_CHCFG1_MINC | DMA_CHCFG1_PSIZE_0 |                   \
+   DMA_CHCFG1_MSIZE_0 | DMA_CHCFG1_PRIOLVL)
+#define N32G_ADC_ENDMA 0x100u // CTRL2
+#define N32G_ADC_SCAN 0x100u  // CTRL1
+
+static uint32_t sa_port_pin(uint8_t pin) {
+  const uint8_t p = n32g_pin(pin);
+  return p == N32G_NONE ? 0xFFFFu : p / 16u * 32u + p % 16u;
+}
+static volatile uint32_t *sa_port_reg(uint32_t port, bool weak) {
+  GPIO_Module *const g = n32g_port((uint8_t)(port * 16u));
+  return weak ? &g->PUPD : &g->PBSC;
+}
+
+static void sd_load(const sa_visit_t *v, uint16_t *to) {
+  DMA_CH1->CHCFG = N32G_DMA_CFG;
+  DMA->INTCLR = N32G_DMA_FLAGS;
+  // (AT32 channel n = N32G43x channel n + 1, in every place)
+  ADC->RSEQ3 = v->osq3 + 0x02108421u;
+  ADC->RSEQ2 = v->osq2 + 0x02108421u;
+  ADC->RSEQ1 = v->osq1 + 0x00008421u;
+  DMA_CH1->TXNUM = v->n;
+  DMA_CH1->MADDR = (uint32_t)to;
+  DMA_CH1->CHCFG = N32G_DMA_CFG | DMA_CHCFG1_CHEN;
+}
+
+static void sd_go(void) {
+  ADC->STS = 0;
+  ADC->CTRL2 |= N32G_ADC_SWSTART;
+}
+
+static bool sd_in(void) {
+  if (!(DMA->INTSTS & 2u))
+    return false;
+  DMA->INTCLR = N32G_DMA_FLAGS;
+  return true;
+}
+
+static void sa_port_off(void) {
+  sa_tick_off();
+  DMA_CH1->CHCFG = 0;
+  // (Off, so that a conversion under way ends; the next sa_hw_adc sets it up)
+  ADC->CTRL2 = 0;
+  ADC->CTRL1 &= ~N32G_ADC_SCAN;
+  n32g_adc_ready = false;
+}
+
+static bool sa_port_setup(sa_chain_t *h) {
+  if (!sa_port_map(h))
+    return false;
+  // Outputs: one set / clear word (PBSC), pulls stay read, change, write
+  for (uint32_t i = sa_chain_ops(h); i-- > 0;) {
+    sa_op_t *const o = &h->op[i];
+    if (((uint32_t)o->reg & 0x3FFu) == offsetof(GPIO_Module, PBSC)) {
+      o->set |= o->clr << 16;
+      o->clr = 0;
+    }
+  }
+  (void)sa_hw_adc(0);
+  // 13.5 cycles at 12 MHz, 1.1 us (the plain scan takes 28.5), those for keys
+  // behind row power switches
+  const uint32_t spt = h->spt >= SA_SPT_71_5 ? 3u : 2u;
+  ADC->SAMPT1 = (ADC->SAMPT1 & ~0x00FFFFFFu) | spt * 0x00249249u;
+  ADC->SAMPT2 = spt * 0x09249249u;
+  ADC->CTRL1 |= N32G_ADC_SCAN;
+  ADC->CTRL2 |= N32G_ADC_ENDMA;
+  RCC->AHBPCLKEN |= RCC_AHBPCLKEN_DMAEN;
+  (void)RCC->AHBPCLKEN;
+  DMA_CH1->CHCFG = 0;
+  DMA_CH1->PADDR = (uint32_t)&ADC->DAT;
+  DMA_CH1->CHSEL = 0; // the ADC
+  // Before USB, whose interrupt runs for longer
+  NVIC_SetPriority(SysTick_IRQn, 0);
+  NVIC_SetPriority(SD_IRQ, 0);
+  NVIC_SetPriority(USB_HP_IRQn, 8);
+  NVIC_SetPriority(USB_LP_IRQn, 8);
+  NVIC_SetPriority(USBWakeUp_IRQn, 8);
+  return true;
+}
+
+void DMA_Channel1_IRQHandler(void) { sa_chain_isr(); }
+#endif
 
 //--------------------------------------------------------------------+
 // The wiring block page and the SOULWIRE page: 2 KB each (one page each),

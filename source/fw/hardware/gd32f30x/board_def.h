@@ -46,6 +46,14 @@
 #define ANALOG_HAS_COLUMN_SEQ 1
 // As many keys as the build has slots (`analog_num_keys`; quiet keys)
 #define ANALOG_HAS_KEY_COUNT 1
+#if defined(MATRIX_LIVE)
+// Keys that matter now are read again between the columns (`analog_live_set`),
+// every third time one that is only held (`analog_live_fast`)
+#define ANALOG_HAS_LIVE 1
+#define ANALOG_LIVE_FAST 3
+// How the keys are read, for the program (`analog_scan_state`)
+#define ANALOG_HAS_SCAN_STATE 1
+#endif
 
 #if ADC_RESOLUTION != 12
 #error "gd32f30x: 12-bit ADC only"

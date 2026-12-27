@@ -193,7 +193,7 @@ class Chip:
         self.cyc = 0
         self.usb = Usb()
         self.calls = {}
-        if "timer_read" in self.syms and "counter" in self.syms:
+        if "timer_read" in self.syms and ("counter" in self.syms or "sa_ms" in self.syms):
             self.calls[self.syms["timer_read"] & ~1] = self._tick
             a = self.syms["timer_read"] & ~1
             uc.hook_add(UC_HOOK_CODE, self._on_code, begin=a, end=a)
@@ -208,8 +208,13 @@ class Chip:
         self.uc.mem_write(a, struct.pack("<I", v & 0xFFFFFFFF))
 
     def _tick(self):
-        a = self.syms["counter"]
-        self.w32(a, self.r32(a) + 1)
+        # A millisecond each time it is asked for. (The scan runs by itself:
+        # milliseconds come from the cycle counter, soul_chain_port.h)
+        a = self.syms.get("counter")
+        if a:
+            self.w32(a, self.r32(a) + 1)
+        else:
+            self.cyc = (self.cyc + 96000) & 0xFFFFFFFF
 
     def _on_code(self, uc, addr, size, _):
         fn = self.calls.get(addr)

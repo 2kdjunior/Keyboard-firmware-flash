@@ -2536,6 +2536,18 @@ MATRIX_COLD static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
              mf2_key[i].trend);
 }
 
+#if defined(SA_LIVE_EVEN)
+// How many live keys are not down (matrix_track.h MT_HOLD)
+MATRIX_COLD static uint32_t live_up(void) {
+  uint32_t n = 0;
+  for (uint32_t j = 0; j < live_n; j++)
+    n += !key_matrix[live_key[j]].is_pressed;
+  return n;
+}
+#else
+#define live_up() live_n
+#endif
+
 /**
  * @brief Live read: is this key past its early point (and out of its noise),
  * and over its speed limit for long enough?
@@ -2592,7 +2604,7 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
     // (At the limit itself, by the key's noise and how many keys share the
     // readings: an eighth as long as by the filter for one quiet key)
     if (mt_sure(t, (uint32_t)speed, (uint32_t)limit,
-                us * (uint32_t)calm * MT_HOLD(live_n) >> 8, now_us)) {
+                us * (uint32_t)calm * MT_HOLD(live_up()) >> 8, now_us)) {
       intent_state[i].sure = true;
       if (adc > km->adc_filtered)
         km->adc_filtered = (uint16_t)adc;
