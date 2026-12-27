@@ -416,7 +416,9 @@ static int32_t live16, live_shift;
 // the common movement (x16): their rests may all be a few counts off the
 // same way
 static uint8_t col_now;
+#if defined(MATRIX_COMMON_MODE)
 static int16_t col_usual[ANALOG_MAX_COLUMNS];
+#endif
 #define COL_USUAL_NEW INT16_MIN
 #define COL_USUAL_NEAR 32
 #endif
@@ -1603,7 +1605,9 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
   memset(matrix_pressed, 0, sizeof(matrix_pressed));
 #endif
 #if defined(MATRIX_LIVE)
+#if defined(MATRIX_COMMON_MODE)
   memset(col_usual, 0, sizeof(col_usual));
+#endif
   live_n = 0;
   analog_live_set(live_key, 0, 1);
 #endif

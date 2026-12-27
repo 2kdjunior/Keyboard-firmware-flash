@@ -19,6 +19,9 @@
 #if defined(SA_CHAIN)
 #define ANALOG_HAS_FRAME_COUNT 1
 #define ANALOG_HAS_LIVE 1
+#if defined(SA_LIVE_EVEN)
+#define ANALOG_LIVE_FAST 3 // (every third live reading goes to a held key)
+#endif
 #define ANALOG_HAS_SCAN_US 1
 #endif
 #endif
