@@ -474,6 +474,8 @@ static int16_t col_usual[ANALOG_MAX_COLUMNS];
 #define SHIFT_MORE 40
 // A key stands still within this, and an eighth of the movement
 #define SHIFT_NEAR (10 * 16)
+// ... and its own share of the movement is none if within this of the others'
+#define SHIFT_SAME (2 * 16)
 // One key further than this from where its last two live readings lead
 #define SHIFT_WILD (20 * 16)
 // Scans without, after one that was none
@@ -1490,6 +1492,15 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
   if (!lost)
     cm16 -= by * 16;
 #if defined(MATRIX_SHIFTS)
+  if (through) {
+    // What they all have more or less than it is the common movement's own
+    // error: it takes that, their rests stay
+    int32_t mean = 0, still = 1;
+    for (uint32_t i = 0; i < NUM_KEYS; i++)
+      if (key_matrix[i].adc_rest_value >= 64 && !sh.free[i])
+        mean += sh.key[i] - cm16, still++;
+    cm16 += mean / still;
+  }
   sh.from = cm16;
 #endif
   // (To matrix_track_rest it is as if the common movement had just jumped)
@@ -1513,7 +1524,12 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
 #if defined(MATRIX_SHIFTS)
     int32_t more = 0;
     if (through) {
-      by = (sh.key[i] - cm16 + 8) >> 4;
+      by = sh.key[i] - cm16;
+      // (A little is noise: after a hundred light changes its rest would be
+      // anywhere, and its noise look large)
+      if (ABS(by) <= (sh.free[i] ? 2 * SHIFT_SAME : SHIFT_SAME))
+        by = 0;
+      by = (by + 8) >> 4;
       // Under a finger that may as well be the finger's. A rest that is too
       // high is found as soon as the key is up, one that is too low is a key
       // that looks pressed: so it goes up as far as a key may be off, and that
@@ -1559,7 +1575,11 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
     // (and not at all while the finger that pressed it is on it)
     stuck_at[i] = matrix_plus(by, stuck_at[i]);
     // (Its noise is measured from there: this is none)
-    soul_noise[i].ref = matrix_plus(by, soul_noise[i].ref);
+#if defined(MATRIX_SHIFTS)
+    // (What a finger has added is no part of it)
+    if (!through || !sh.free[i])
+#endif
+      soul_noise[i].ref = matrix_plus(by, soul_noise[i].ref);
     rest_is[i] = matrix_own_press(i, f, (rest_is[i] & REST_OWN) | REST_GOES) |
                  REST_MOVED;
 #if defined(MATRIX_SHIFTS)
