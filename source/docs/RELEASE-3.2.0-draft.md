@@ -27,7 +27,14 @@ Someone went through 3.1.1 looking for faults and found real ones. They are fixe
 
 ## Firmware
 
-*To be filled in: which keyboards get a new firmware, what it fixes, and whether they need to press Update.*
+Every keyboard gets a new firmware (Soul 2.16, Soul AT32 1.19.0). Press **Update** when Soul HE offers it. Your settings stay.
+
+- Two keys with the same job: letting go of one no longer lets go of both.
+- **Profile Swap** works again after you used one profile for a while.
+- A One Shot key no longer goes along to the next profile.
+- A save or a factory reset that fails says so, and leaves your old settings whole.
+
+**Known, not fixed yet:** in the first minute after you plug in, some keyboards (Soul AT32) can let go of a key you hold perfectly still and not deep.
 
 ## Try this
 

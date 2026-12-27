@@ -76,26 +76,26 @@ that says it is another model was written, and every keyboard could be finished 
 - **Keyboard list**: 704 models, each one with a USB ID checked against what the program offers. No install for boards
   that only look like a known one, such as RongYuan boards without Hall sensors (`near_miss_check`, `he_coverage_check`).
 
-## Firmware (to be filled in)
+## Firmware: Soul 2.16 and Soul AT32 1.19.0
 
-<!-- For the lead. The firmware was not joined when this page was written. Nothing in this part is checked here. -->
+Every keyboard gets new files (93 builds, sizes and checksums: `FIRMWARE-3.0.md`). They hold the repairs marked "in" below and
+nothing else: how a press is read is the same as in 3.1.1. Run in the emulators only.
 
-| | What was wrong | What it does now | Check |
+| | What was wrong | Now | Check |
 |---|---|---|---|
-| S1 | to be filled in | | |
-| S2 | to be filled in | | |
-| C1 | Program side: Cancel said "nothing changed" while the keyboard could go on learning how deep keys go for 3 minutes. It says that now (`calib_check`). The firmware's command: to be filled in | | |
-| C3 | to be filled in | | |
-| F1 | A save that failed said "saved" at the next try | to be confirmed (branch audit/g, f40d63c) | `fw/tests/keys` |
-| F2 | Two keys with the same job: letting go of one let go of both | to be confirmed (81e6edc) | `fw/tests/keys` |
-| F4 | Profile Swap did nothing after a time with one profile | to be confirmed (a6b9186) | `fw/tests/keys` |
-| F5 | A One Shot modifier went along to the next profile | to be confirmed (a2f7368) | `fw/tests/keys` |
-| F6 | A factory reset that failed could leave half old, half new settings | to be confirmed (f40d63c) | `fw/tests/keys` |
-| F7 | to be filled in | | |
-| R2 | to be filled in | | |
+| F1 | A save that failed said "saved" at the next try | In: it goes on saying no until it is saved | `fw/tests/keys` |
+| F2 | Two keys with the same job: letting go of one let go of both | In: the job ends with the last one | `fw/tests/keys` |
+| F4 | Profile Swap did nothing after a time with one profile | In | `fw/tests/keys` |
+| F5 | A One Shot modifier went along to the next profile | In: it is let go at the change | `fw/tests/keys` |
+| F6 | A factory reset that failed could leave half old, half new settings | In: the old ones stay whole | `fw/tests/keys` |
+| S1 | In the first minute after plugging in, a key held perfectly still, less than about two thirds down, can let go by itself after 25 to 33 seconds (Soul AT32) | **Not in.** Same as 3.1.1 | |
+| S2 | When all sensors shift at once, keys can go on and off a few times before it settles (Soul AT32) | **Not in.** Same as 3.1.1 | |
+| C1 | Cancel in Check my keys can't stop the learning of how deep keys go | **Not in.** The program asks for it and says so when the firmware can't | `calib_check` |
+| C3 | A short disturbance while the keyboard starts can hide a shallow press | **Not in.** Same as 3.1.1 | |
+| F7 | A very short tap can be missed in the BIOS or boot menu when the PC is slow to ask | **Not in.** Same as 3.1.1 | |
+| R2 | Some firmware checks were passed over without saying so | **Not in.** | |
 
 F3 was repaired before this version.
 
-- **Speed, before and after:** to be filled in
-- **Versions and sizes, room left:** to be filled in
-- **Which keyboards get new firmware:** to be filled in
+- **Speed:** the same as 3.1.1.
+- **Room left:** MAD Light 60 HE (ML2) 96 bytes, Soul AT32 for the chip's recovery mode 196 bytes. The next firmware change must save room first.
