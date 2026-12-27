@@ -93,6 +93,7 @@ function focused() {
     const page = await open(size), at = size.join("x"), bad = { names: new Set(), wide: new Set(), pale: new Set() };
     const add = async (where) => { const r = await page.evaluate(look); for (const n in r) for (const x of r[n]) bad[n].add(`${where}: ${x}`); };
     await add("first");
+    await unfold(page); await page.waitForTimeout(60); await add("first open");
     await connect(page);
     for (const p of PAGES) {
       const name = p[1] || p[0];
