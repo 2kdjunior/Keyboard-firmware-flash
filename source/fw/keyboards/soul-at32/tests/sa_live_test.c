@@ -18,7 +18,7 @@
  *           after the finger starts to move the press and the let-go come
  * SLOWEST=, FASTEST=: the strokes' speeds, mm/s (40, 400).
  *
- * WIRING=ml2 (the MAD Light), fun60 or x68: the times of those wirings
+ * WIRING=ml2 (the MAD Light), fun60, x68, or slow (1.9 ms a scan): the times of those wirings
  * (chain_wiring_emu.py --speed). SENSOR=k: the magnet's curve (distance.h),
  * 8.488 unless said; SENSOR=old: the bent-the-wrong-way one this test had up
  * to 3.0, on which every key is far too keen near the top.
@@ -50,6 +50,8 @@ static void wiring(void) {
     COLS = 15, SETTLE = 0, CONV = 26, live_settle = 21, live_gap = 4;
   } else if (w && !strcmp(w, "x68")) {
     COLS = 5, SETTLE = 220, live_settle = 80;
+  } else if (w && !strcmp(w, "slow")) {
+    COLS = 5, SETTLE = 360; // 1.9 ms a scan (the Keychron boards' order)
   }
 }
 static bool live_on;
@@ -286,6 +288,9 @@ static void start(const settings_t *s, uint32_t seed) {
   playing = false;
   t_now = now_us;
   boot(s, 1);
+  // ("Always reading" in the program: the key filter asks for it too)
+  wl_cache[SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, live_off)] =
+      !live_on;
   if (getenv("PICK")) { // the switch picked in the program (0xBD), feel kept
     const uint8_t in[8] = {0xBD, 1, (uint8_t)atoi(getenv("PICK")), 0, 1};
     uint8_t out[8];

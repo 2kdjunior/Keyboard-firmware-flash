@@ -43,7 +43,7 @@ typedef struct {
 } mf2_key_t;
 
 // The spike gate, 1/16 counts: a lone wild reading that passes moves the trend
-// by a quarter of it, so to just past the level at most. (16 counts at most)
+// by a quarter of it, so to just past the level at most. (At most 16 counts)
 #define MF2_SPIKE(calm) (4 * ((calm) > 56 ? 56 : (calm)) + 32)
 // The lead starts at 3/4 of the level: it comes in softly from there, and it
 // is given back as softly when the finger stops
@@ -66,7 +66,7 @@ typedef struct {
  * scan of delay. There a finger's steps are large, and the level is higher.
  */
 #define MF2_LEAST_FAST 32
-#define MF2_LEAST_SLOW 48
+#define MF2_LEAST_SLOW 56
 #define MF2_LEAST(us) ((us) <= 550 ? MF2_LEAST_FAST : MF2_LEAST_SLOW)
 
 // A key's own level (`calm`, one byte a key) at this or anything over 127: the
@@ -87,7 +87,9 @@ typedef struct {
  */
 static inline uint8_t mf2_calm_boot(uint32_t peak, int32_t least) {
   const uint32_t v = peak + peak / 2;
-  return (uint8_t)(v < (uint32_t)least ? (uint32_t)least : v > MF2_CALM_MOST ? MF2_CALM_OFF : v);
+  return (uint8_t)(v < (uint32_t)least ? (uint32_t)least
+                   : v > MF2_CALM_MOST ? MF2_CALM_OFF
+                                       : v);
 }
 
 /**
@@ -97,7 +99,9 @@ static inline uint8_t mf2_calm_boot(uint32_t peak, int32_t least) {
  */
 static inline uint8_t mf2_calm_noise(uint32_t sd10, int32_t least) {
   const uint32_t v = 3 * sd10;
-  return (uint8_t)(v < (uint32_t)least ? (uint32_t)least : v > MF2_CALM_MOST ? MF2_CALM_OFF : v);
+  return (uint8_t)(v < (uint32_t)least ? (uint32_t)least
+                   : v > MF2_CALM_MOST ? MF2_CALM_OFF
+                                       : v);
 }
 
 /** The level for a reading that is the average of 4: half the noise */

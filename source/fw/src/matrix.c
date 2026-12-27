@@ -111,12 +111,12 @@ static bitmap_t rapid_trigger_disabled[] = MAKE_BITMAP(NUM_KEYS);
 #if defined(MATRIX_FILTER2)
 // Key filter 2 (matrix_filter2.h): for this many us a scan
 static mf2_key_t mf2_key[NUM_KEYS];
-#if defined(MATRIX_LIVE) && !defined(NO_OFTEN)
-// (config.h: every keyboard of this build is read often)
+#if defined(MATRIX_LIVE) && MATRIX_FILTER2 <= 550
+// (a key that moves is read often, live readings or not)
 #define MF2_NOW MF2_LEAST_FAST
 #elif defined(ANALOG_HAS_SCAN_US)
 // ... or, where the board and what it has learnt decide that, for the scan
-// that runs (matrix_pace)
+// that runs, and whether there are live readings between (matrix_pace)
 static uint8_t mf2_least = MF2_LEAST_FAST;
 #define MF2_NOW mf2_least
 #else
@@ -451,7 +451,9 @@ static void matrix_pace(void) {
 #if defined(MATRIX_FILTER2)
   if (!us)
     us = MATRIX_FILTER2;
-#if !defined(MATRIX_LIVE) || defined(NO_OFTEN)
+#if defined(MATRIX_LIVE) && MATRIX_FILTER2 > 550
+  mf2_least = soul_settings->live_off ? MF2_LEAST(us) : MF2_LEAST_FAST;
+#elif !defined(MATRIX_LIVE)
   mf2_least = MF2_LEAST(us);
 #endif
 #else
