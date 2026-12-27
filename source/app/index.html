@@ -413,7 +413,8 @@
     <div class="f8-box" id="calibbox"></div><!-- is any key noisy or weak (calib.mjs) -->
     <div class="f8-box" id="ghostbox"></div><!-- ghost check (ghostcheck.mjs) -->
     <div id="switchbox" class="hidden"></div><!-- 3.0: your switches (switchpick.mjs) -->
-    <div class="lrow"><div><b>Did you move, clean or change a switch?</b><small>Take your hands off first. The keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
+    <div class="lrow"><div><b>Did you move, clean or change a switch?</b><small>Take your hands off first. The keys read their resting level again.</small></div><button id="deskgo" disabled>A key presses by itself?</button><button id="recal" disabled>Recalibrate the keys</button></div>
+    <div id="deskbox"></div><!-- a key presses by itself, desk check (deskcheck.mjs) -->
     <div class="lrow"><div><b>Asking someone for help?</b><small>A text file with what these checks found. Never what you typed.</small></div><button id="testreport">Save a report</button></div>
   </section>
 
@@ -2628,6 +2629,10 @@ f208.push(createSettingsCost(Object.create(ctx208, { kpInfo: { value: () => kpIn
 import { createGhostCheck } from "./ghostcheck.mjs";
 const ghost = createGhostCheck(ctx208);
 f208.push(ghost); checks.push(calib, ghost); pageWatchers.push((name) => { calib.page(name); ghost.page(name); });
+// 3.1: a key presses by itself? Hands off, then slide it over the desk (deskcheck.mjs)
+import { createDeskCheck } from "./deskcheck.mjs";
+const desk = createDeskCheck(ctx208, { recalibrated: () => calib.offer("recal") });
+f208.push(desk); checks.push(desk); pageWatchers.push((name) => desk.page(name));
 // 3.0: which switches are in the keyboard, for real mm (switchpick.mjs, Test page)
 import { createSwitchPick } from "./switchpick.mjs";
 f208.push(createSwitchPick(Object.create(ctx208, { useCurve: { value: useCurve }, setTravel: { value: async (s) => {
@@ -2642,7 +2647,7 @@ f208.push(eventLog, ...tools210); pageWatchers.push((name) => eventLog.page(name
 import { testReport, saveText } from "./testreport.mjs";
 $("testreport").addEventListener("click", async () => {
   try {
-    const text = testReport(ctx208, { keyTest: keyTestResult, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() === "Custom" ? "own setup" : setupName() });
+    const text = testReport(ctx208, { keyTest: keyTestResult, calib, ghost, desk, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() === "Custom" ? "own setup" : setupName() });
     status(await saveText(ctx208, `keyboard-report-${new Date().toISOString().slice(0, 10)}.txt`, text), "ok");
   } catch (e) { status("The report was not saved: " + e.message, "bad"); }
 });
