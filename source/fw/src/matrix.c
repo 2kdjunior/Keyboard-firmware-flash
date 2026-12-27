@@ -496,6 +496,8 @@ static struct {
 #define SHIFT_NOT 32
 // Up to this many counts more or less than the others are noise
 #define SHIFT_SAME 2
+// Less than this is what lights do (about 25 counts)
+#define SHIFT_LIGHTS 32
 // A pressed key that came up more than this meanwhile is being let go
 #define SHIFT_UP 5
 #endif
@@ -2141,10 +2143,13 @@ MATRIX_COLD static void matrix_shift_frame(void) {
       // too low is a key that looks pressed
       o = 0;
       more = up ? (uint32_t)all / 4 : 0;
-    } else if (o < 0 && (own[i] & 1)) {
+    } else if (o < 0 && (own[i] & 1) &&
+               (all < SHIFT_LIGHTS || mf2_key[i].trend < 16)) {
       // It came up a little: its sensor or the finger. The rest stays: taken
       // down with a finger that let go, it was up to 11 counts too low, and a key
-      // with a very shallow point pressed by itself until the rest was found
+      // with a very shallow point pressed by itself until the rest was found.
+      // (In a large one a key that was going down goes by its sensor: with 60
+      // counts less it would be let go and press again)
       more = (uint32_t)-o;
     }
     if (o > SHIFT_SAME || o < -SHIFT_SAME || more)
