@@ -152,8 +152,8 @@ def noise(board):
 
 
 def fuzz(board):
-    # (seeds that hold: about 1 in 100 presses a key nobody touches, when the
-    # lights go off at once. More: OUT=.. TEST=sa_fuzz_test sh sa_live_run.sh 20 200 80)
+    # (seeds that hold: with `20 200 80` on the ml2, seeds 209 and 249 press a key
+    # nobody touches, as the lights go off at once; 3.1.1 did not in those)
     n = 5
     lines = run("sa_fuzz_test", 4, 1, n, WIRING=board).splitlines()
     seeds = [x for x in lines if x.startswith("seed ")]

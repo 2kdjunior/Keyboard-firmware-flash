@@ -228,6 +228,8 @@ int main(int argc, char **argv) {
           const double until = t_now + rf(200, 40e3);
           while (t_now < until)
             visit();
+          for (int k = 0; k < NKEYS; k++)
+            w[k].down_at = t_now; // (nothing was looked at meanwhile)
           break;
         }
         case 3: { // some keys' settings
