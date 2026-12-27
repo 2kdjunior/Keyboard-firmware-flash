@@ -63,8 +63,8 @@ What 3.2.0 changed: [`source/docs/CHANGES-3.2.0.md`](source/docs/CHANGES-3.2.0.m
 - `guide/`: the guide with pictures, the same as a PDF, and short Discord posts.
 - `firmware/`: the Soul 68 HE file on its own, for the MadLions web updater, with its `.sha256`.
 - `upload/`: each program version in parts under 100 MB, its sha256 and its release notes. On every
-  push to main, `.github/workflows/release.yml` joins the parts, checks the sha256 and publishes the
-  `.exe` on the Releases page. You never need the parts yourself.
+  push to main, `.github/workflows/release.yml` joins the parts, checks the sha256 and, once
+  the quick checks passed on that commit, publishes the `.exe` on the Releases page. You never need the parts yourself.
 
 MadLions' and other makers' stock firmware is not in here. The program keeps what your keyboard needs on
 your PC (`Documents\Soul HE\stock-backup`).

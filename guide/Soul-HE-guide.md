@@ -32,7 +32,7 @@ This guide is for **Soul HE 3.2**.
 | **Luminkey Magger60 HE** | The whole chip, with your settings | One button |
 | **AULA and other Sonix boards, Witmod boards, Everglide** | The maker's file. You bring it | One button |
 | **Wooting, NuPhy** | Not the firmware | Wooting's or NuPhy's own updater |
-| **You let Soul HE watch the updater** (way B) | The maker's file, out of the recording | One button. It is tried once before Soul goes on |
+| **You let Soul HE watch the updater** (way B) | The maker's file, out of the recording | One button, if Soul can get back into the maker's updater. If not, Soul HE says so first and you have to agree. Your own firmware is put on once before Soul, to test it |
 | **You opened the case** (way C) | The whole chip, or the maker's whole-chip file | The same way as Soul went on |
 | **Settings only** (way D) | Nothing is installed | **Undo**. Older DrunkDeers can't be read, so there it gives DrunkDeer's own defaults |
 
@@ -58,7 +58,7 @@ Only want to look? Press **Look around with a pretend keyboard**.
 
 The program has four steps, and they are at the top: **Plug in**, **Save the way back**, **Install**, **Check your keys**. There is one big button on each screen.
 
-First you see what was found, the best way for your keyboard, whether the case stays shut, and whether it was tried on a real one. Then press **Start**.
+First you see what was found, the best way for your keyboard, whether the case stays shut, and whether it was tried on a real one. Then press **Start**. Did you stop half way last time? Plug the same keyboard in and the button says **Carry on**.
 
 ![What Soul HE found](images/02-found.webp)
 
@@ -78,11 +78,20 @@ There are four ways. Soul HE picks the best one. The rest are under **Other ways
 
 ![Installing](images/03-install.webp)
 
-3. **Show Soul your keys**, if it asks. Pick your keyboard's shape, press **Start**, keep your hands off for about a minute, then press each key it asks for, all the way down. Your keyboard has no such key? Press **My keyboard has no such key**. The MAD Light 60 HE needs only 4 key presses: **Use the ready-made key map**.
+3. **Show Soul your keys**, if it asks. The MAD Light 60 HE needs only 4 key presses: **Use the ready-made key map**. On any other keyboard:
+   - Pick your **Keyboard shape** and your **Enter key**: wide on one row (US), tall over two rows (Europe), or tall with Japanese keys.
+   - Press **Start** and keep your hands off for about a minute. Then press each key it asks for, all the way down.
+   - You don't have that key, or it doesn't answer? Press **Skip this key**.
+   - Pressed the wrong one? Click that key on the picture and press the right one.
+   - At the end, press **Finish and save**.
+   - Stopped, or the cable came out? The keys you did are kept. Plug the same keyboard in and press **Carry on**. It watches the board again first, so hands off for a minute.
 
 ![The key finder](images/04-key-finder.webp)
 
-4. **Press every key once.** Each one turns green. A wrong or dead key? Press **Some keys are wrong**.
+4. **Press every key once.** Each one turns green. Fn never does, that is normal. All good? Press **All my keys work**. A wrong or dead key? Press **Some keys are wrong**:
+   - **Find my keys again** is there if you did step 3. It asks first, because your Soul settings are reset and no key works until you are done. Then press **Carry on**, click only the wrong key on the picture, press it on your keyboard, and press **Finish and save**. No **Carry on**? Press **Start** and do them all again.
+   - Not there? Press **Keep Soul** and try **Recalibrate the keys** (**Test**, then **Check keys**).
+   - Still wrong? Press **Put my stock firmware back**.
 
 ![Press every key](images/05-press-every-key.webp)
 
@@ -103,22 +112,36 @@ You put your maker's own firmware on once, the way your maker tells you to. Soul
 
 ![A keyboard Soul HE has not seen before](images/10-not-seen-before.webp)
 
-1. Press **Start**, then choose **Open my keyboard's website**. Does your maker use a program (.exe) instead? Choose **I use a Windows program**. That needs a small free tool, USBPcap, and the screen links to it.
+1. Unplug every other keyboard. Press **Start**, then **Open my keyboard's website**, pick your maker and press **Open and record**. Does your maker use a program (.exe) instead? Choose **I use a Windows program**. That needs a small free tool, USBPcap. The screen links to it, and you restart your PC once.
 
 ![Pick how your maker updates](images/11-watch-the-updater.webp)
 
-2. In the window that opens, connect your keyboard and start its firmware update. If it says you are up to date, pick the same version again. Then press **Stop**.
+2. In the window that opens, connect your keyboard and start its firmware update. If it says you are up to date, pick the same version again. Wait until the keyboard works again, then press **Stop and save**.
 
 ![Watching the update](images/12-watching.webp)
 
-3. Soul HE works out the update. It only trusts itself if it can rebuild every single message. If it can't, it says why, and nothing is changed.
-4. **Put my firmware back.** Soul HE first puts your own stock firmware on, to prove the way back works on your keyboard. Type a few letters. Only then can Soul go on.
+3. Soul HE works out the update. It only trusts itself if it can rebuild every single message. If it can't, it says **That recording was not enough** and why. Nothing was changed. See [the list below](#that-recording-was-not-enough).
+4. **Put my firmware back.** Soul HE first puts your own stock firmware on, to prove that it can. Type a few letters and press **It types, go on**. Only then can Soul go on.
 
 ![Your own firmware first](images/13-own-firmware-first.webp)
 
-5. **Install Soul**, show it your keys, and press every key once, as in A.
+5. **Install Soul**, show it your keys, and press every key once, as in A. Is there a box to tick first? Then Soul HE is not sure about the chip or the way back. Read it. Not sure either? Don't go on.
 
-If your keyboard has a locked or scrambled update, Soul HE says so and stops. Did it work? Press **Share what I learned** at the end. The next owner of the same keyboard can open that file and skip the watching. The maker's firmware is not in it.
+Did it work? Press **Share what I learned** at the end. It saves a file. The next owner of the same keyboard opens it with **Open the file**, under **Other ways for this keyboard**, and skips the watching. The maker's firmware is not in it, so they bring that file themselves.
+
+#### That recording was not enough
+
+| It says something like | What to do |
+|---|---|
+| The recording starts in the middle, or stops too soon | Press **Record again**. Start the recording first, then the update. Press **Stop and save** only when the keyboard works again. |
+| The update went to another keyboard, or the recording is of another one | Unplug every other keyboard, then **Record again**. |
+| It is encrypted, or signed by its maker | Your maker locked it. Soul can't go on this way. |
+| Anything else | Try **Record again** once. Is there a button **Add the maker's firmware file**? That file can help. |
+
+#### It stopped while writing
+
+- **Two keyboards are plugged in that look the same:** unplug the other keyboard of the same kind and try again.
+- **The last try was not finished:** the cable came out, or the program was closed, in the middle. Plug the keyboard in. It may not type yet. Press the big button: **Try again** or **Finish the install**.
 
 ### C. Open the case once
 
@@ -126,10 +149,10 @@ Under **Other ways for this keyboard**, press **Use this way** next to **Open th
 
 ![Other ways](images/07-other-ways.webp)
 
-- **Artery chips** (most RongYuan boards): touch one pad on the board while you plug in.
+- **Artery, HPMicro and WCH chips:** touch one pad on the board to 3.3 V while you plug in. Most RongYuan boards have an Artery chip. The screen says which pad and how.
 - **Other chips:** you need a small USB debug probe. A Raspberry Pi Pico works.
 
-Soul HE reads the whole chip and saves it before it writes. If the chip is locked, it stops and changes nothing. WCH chips can't be read, so there you need the maker's whole-chip file first. No pad marked BOOT, or not sure? Stop there.
+Soul HE reads the whole chip and saves it before it writes. If the chip is locked, it stops and changes nothing. WCH chips can't be read, so there you need the maker's whole-chip file first. Can't find the pad, or not sure? Stop there.
 
 ![Open the case once](images/14-open-once.webp)
 
@@ -206,7 +229,7 @@ Turn on **On every profile** to change a key on all four profiles at once. A pro
 
 The keyboard learns how you press. It never keeps what you type.
 
-- **Record and tune:** press **Start a new recording**, play 5 to 10 minutes, press **Stop**. Then **Auto optimise** sets your keys to how you play. Open **What changes on each key, and why** to see it before you press. You can undo it.
+- **Record and tune:** press **Start a new recording**, play 5 to 10 minutes, press **Stop**. Then **Auto optimise** sets your keys to how you play. Open **What changes on each key, and why** to see it before you press. You can undo it. A key you press deep often has to go down a bit more before it presses again, so a bouncing finger doesn't press twice. Too slow for you? Set a smaller number on **Actuation**, **Rapid Trigger**.
 
 ![Record and tune](images/36-key-print.webp)
 
@@ -232,7 +255,10 @@ Pick an effect and watch it on the picture before you save. You can also give ev
 ### Test
 
 - **Watch keys:** see how deep each key goes, live. A key fires too easily? Press **Make this key stricter** on the graph.
-- **Check keys:** **Check my keys** finds how low each key can safely fire. **Recalibrate** if keys feel off. Pick your switches there, so every depth in mm is the real one.
+- **Check keys**, **Check my keys:** finds how low each key can safely fire. Hands off for 5 seconds, then press every key all the way down once. Your settings only change if you press **Use these points**, and there is an **Undo**.
+  - **Cancel** stops it. Your settings stay as they were. With an older Soul, the keyboard can go on learning for up to 3 minutes how deep each key goes. Soul HE says so then: just press your keys all the way down.
+  - A key gets no number? It moved while your hands were off, or it could not be measured. It stays as it is. Check again.
+- **Keys feel off?** (in Check keys): hands off, then **Recalibrate the keys**. Pick your switches there too, so every depth in mm is the real one.
 - **A key presses by itself?** (in Check keys): hands off for 5 seconds, then slide the keyboard over your desk. It says if a key or your desk looks like the cause. Metal and magnets in a desk can move the readings.
 - **What fired:** says why each press fired.
 
@@ -281,10 +307,11 @@ Go to **Settings**, then **Firmware**, and press **Put the stock firmware back**
 | What you see | What to do |
 |---|---|
 | Soul HE doesn't find the keyboard | Other cable, other USB port, no hub, no wireless. Close the maker's app and its web page. |
-| The cable came out in the middle | Plug it back in. It waits for firmware, so it doesn't type. Press **Finish the install** or **Install Soul** again. |
+| The cable came out in the middle | Plug it back in. It waits for firmware, so it doesn't type. Press **Finish the install**, **Try again** or **Install Soul** again, whichever is there. |
+| The cable came out while you showed Soul your keys | Plug it back in and press **Carry on**. |
 | Soul did not start | Unplug, wait five seconds, plug in. Still nothing? Press **Put my stock firmware back**, if your keyboard has a way back. |
 | Nothing at all happens | Unplug and plug in a few times. After failed starts Soul goes back to the maker's updater by itself on most keyboards. Then use Soul HE or the maker's updater. |
-| A wrong or dead key | **Test**, **Check keys**, **Recalibrate**, hands off. Still wrong? On **Settings**, **Firmware** you can find the keys again (if it is there), or put stock back. |
+| A wrong or dead key | **Test**, **Check keys**, **Recalibrate the keys**, hands off. Still wrong? On **Settings**, **Firmware**, press **Forget the wiring and find the keys again** (if it is there), or put stock back. |
 | A key fires when I only brush it | **Test**, **Watch keys**, **Make this key stricter**. |
 | My settings are gone | Look at the profile number at the top. Each profile has its own. |
 | A key has the wrong letter on the picture | The names follow Windows. Pick your keyboard language there. |
