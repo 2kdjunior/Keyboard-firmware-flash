@@ -502,7 +502,7 @@ import { createLights } from "./lightsui.mjs";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
 import { checkFirmwareFile } from "./fwcheck.mjs";
 import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
-import { onlyOne } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
+import { onlyOne, kept as keptCopy } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
 import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
 import { FIRMWARE_V1, FIRMWARE_AT32, FIRMWARE_CASEFREE } from "./devices.mjs";
@@ -1572,7 +1572,7 @@ async function scan() {
     div.innerHTML = `<h4>${title}</h4><div class="st">${state}</div>
       <small>USB ${hex4(k.vendorId)}:${hex4(k.productId)}${k.chip ? ` · chip: ${k.chip}` : ""}</small>
       ${k.note ? `<small>${k.note}</small>` : ""}${k.kind === "stock" && k.status === "ready" ? `<div class="stockset">${stockCardText(k)}</div>` : ""}
-      ${safe ? `<p class="reassure">Your stock firmware is saved first. One button puts it back.</p>` : ""}<div class="row" style="margin-top:8px"></div>`;
+      ${safe ? `<p class="reassure">${k.status === "family" ? "Your stock firmware is saved first. One button puts it back." : desktop ? "The stock firmware can go back on. Keep its file on this PC first, with the button below." : "The stock firmware can go back on. The MadLions updater has the file."}</p>` : ""}<div class="row" style="margin-top:8px"></div>`;
     const row = div.querySelector(".row");
     actions.forEach(([t, f], i) => {
       const b = document.createElement("button");
@@ -2012,7 +2012,8 @@ for (const e of KEYBOARDS) if (e.boot == null) { const b = Number(localStorage.g
 const KEYTEST_KEY = "soulhe-keytest";
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
-function saveStockFile(pid, bytes) { try { localStorage.setItem(STOCKFILE_KEY(pid), b64(bytes)); } catch { /* full: the Documents copy still exists */ } }
+// true: it is there, read back (an older copy may still be when there is no room)
+function saveStockFile(pid, bytes) { try { localStorage.setItem(STOCKFILE_KEY(pid), b64(bytes)); } catch { /* full */ } try { return localStorage.getItem(STOCKFILE_KEY(pid)) === b64(bytes); } catch { return false; } }
 function loadStockFile(pid) { try { const t = localStorage.getItem(STOCKFILE_KEY(pid)); return t ? unb64(t) : null; } catch { return null; } }
 async function putStockBack(k) {
   const pid = k.kind === "soul" ? BOARD.stockPid : k.pid;
@@ -2100,9 +2101,14 @@ async function autoInstall() {
   const { block, notes } = blockFromRead(read, BASE_BOARD, name);
   const built = patchFirmware(generic, block);
   if (entry.boot == null) learnBoot(entry, read.ids.boot);
-  saveStockFile(pid, bytes);
+  const inProgram = saveStockFile(pid, bytes), stockName = `${name.replace(/\W+/g, "-")}-${hex4(pid)}-stock-v${read.version}.bin`;
+  let where = desktop?.saveFirmware ? await desktop.saveFirmware("stock", stockName, bytes).catch(() => "") : "";
+  if (!desktop && !inProgram) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([bytes])); a.download = where = stockName; a.click();
+  }
+  keptCopy({ where, inProgram, desktop: !!desktop, name: stockName });   // throws: no way back, so nothing goes on
   if (desktop?.saveFirmware) {
-    await desktop.saveFirmware("stock", `${name.replace(/\W+/g, "-")}-${hex4(pid)}-stock-v${read.version}.bin`, bytes).catch(() => {});
     await desktop.saveFirmware("built", `Soul-${name.replace(/\W+/g, "-")}-${hex4(pid)}-v${FIRMWARE_V1.version}.bin`, built).catch(() => {});
   }
   if (notes.length) status(notes.join(" "), "bad");
