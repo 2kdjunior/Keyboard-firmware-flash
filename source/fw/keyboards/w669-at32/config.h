@@ -20,8 +20,6 @@
 // Key filter 2 (matrix_filter2.h): the constants for this many us a scan
 // until the scan's own time is known
 #define MATRIX_FILTER2 600
-// (a noisy key keeps the filter it had: no new false presses there)
-#define MF2_CALM_MOST 90
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 

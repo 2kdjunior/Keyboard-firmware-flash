@@ -18,7 +18,7 @@
  *           after the finger starts to move the press and the let-go come
  * SLOWEST=, FASTEST=: the strokes' speeds, mm/s (40, 400).
  *
- * WIRING=ml2 (the MAD Light), fun60 or x68: the times of those wirings
+ * WIRING=ml2 (the MAD Light), fun60, x68, or slow (1.9 ms a scan): the times of those wirings
  * (chain_wiring_emu.py --speed). SENSOR=k: the magnet's curve (distance.h),
  * 8.488 unless said; SENSOR=old: the bent-the-wrong-way one this test had up
  * to 3.0, on which every key is far too keen near the top.
@@ -50,6 +50,8 @@ static void wiring(void) {
     COLS = 15, SETTLE = 0, CONV = 26, live_settle = 21, live_gap = 4;
   } else if (w && !strcmp(w, "x68")) {
     COLS = 5, SETTLE = 220, live_settle = 80;
+  } else if (w && !strcmp(w, "slow")) {
+    COLS = 5, SETTLE = 360; // 1.9 ms a scan (the Keychron boards' order)
   }
 }
 static bool live_on;
@@ -290,6 +292,9 @@ static void start(const settings_t *s, uint32_t seed) {
   playing = false;
   t_now = now_us;
   boot(s, 1);
+  // ("Always reading" in the program: the key filter asks for it too)
+  wl_cache[SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, live_off)] =
+      !live_on;
   if (getenv("PICK")) { // the switch picked in the program (0xBD), feel kept
     const uint8_t in[8] = {0xBD, 1, (uint8_t)atoi(getenv("PICK")), 0, 1};
     uint8_t out[8];
@@ -317,7 +322,8 @@ static void start(const settings_t *s, uint32_t seed) {
 int main(int argc, char **argv) {
   const double secs = argc > 1 ? atof(argv[1]) : 60;
   const uint32_t seed = argc > 2 ? (uint32_t)atoi(argv[2]) : 1;
-  // ONLY=rest|hold|strokes|edge|touch|taps|warm, KIND=number of the settings, SHOW=1
+  // ONLY=rest|hold|strokes|edge|shallow|touch|taps|warm, KIND=number of the settings, SHOW=1,
+  // ON=0|1: without or with live readings only
   const char *only = getenv("ONLY"), *kind = getenv("KIND");
   const double slowest = getenv("SLOWEST") ? atof(getenv("SLOWEST")) : 40;
   const double fastest = getenv("FASTEST") ? atof(getenv("FASTEST")) : 400;
@@ -330,7 +336,7 @@ int main(int argc, char **argv) {
          "press ms (worst), let-go ms (worst) | visits/s scans/s\n", "");
   for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
     for (int on = 0; on < 2; on++) {
-      if (kind && atoi(kind) != (int)i)
+      if ((kind && atoi(kind) != (int)i) || (getenv("ON") && atoi(getenv("ON")) != on))
         continue;
       fflush(stdout);
       const pid_t pid = fork();
@@ -428,6 +434,38 @@ int main(int argc, char **argv) {
         printf("%-13s %s edge: %.2f changes a second at the point\n", s->name,
                on ? "on " : "off", flips / (runs * 1.5));
       }
+      if (PART("shallow") && only) {
+        // A finger that stops anywhere on the way, going down or coming back
+        // up, and shakes a little (0.01 mm): what changes after that is noise
+        int flips = 0;
+        double held_s = 0;
+        for (double end = t_now + secs * 1e6; t_now < end; held_s += 4 * 0.6) {
+          const bool up = rn(2);
+          const int first = (int)rn(4);
+          for (int k = first; k < 68; k += 17) {
+            hand[k].trem = 0.01, hand[k].ph = rf(0, 6.28);
+            go(k, up ? 3 : rf(0.25, 2.2), 150);
+          }
+          run_ms(60);
+          for (int k = first; up && k < 68; k += 17)
+            go(k, rf(0.25, 2.2), rf(30, 300));
+          if (up)
+            run_ms(200);
+          memset(changes, 0, sizeof(changes));
+          run_ms(600);
+          for (int k = first; k < 68; k += 17) {
+            flips += changes[k];
+            if (changes[k] && getenv("SHOW"))
+              printf("  key %d at %.2f mm: %d changes, the last at %.1f ms\n", k,
+                     hand[k].to, changes[k], changed_at[k] / 1000);
+            hand[k].trem = 0;
+            go(k, 0, 150);
+          }
+          run_ms(80);
+        }
+        printf("%-13s %s shallow: %.2f changes a minute held still\n", s->name,
+               on ? "on " : "off", flips * 60 / held_s);
+      }
       if (PART("touch") && only) {
         // Fingers that rest on keys and shift now and then: no press
         for (int k = 0; k < 8; k++)
@@ -495,7 +533,7 @@ int main(int argc, char **argv) {
         down = 0;
       }
       const double t = (t_now - t0) / 1e6;
-      if (!only || !strchr("etw", only[0]))
+      if (!only || (!strchr("etw", only[0]) && strcmp(only, "shallow")))
       printf("%-13s %s  | %6d | %8.1f | %5d %3d  %7.3f (%6.1f) %7.3f (%6.1f) | %6.0f %5.0f\n",
              s->name, on ? "on " : "off", rest, held > 0 ? letgo * 3600 / held : 0, n, wrong,
              n ? down / (n - wrong) : 0, dw, n ? up / (n - wrong) : 0, uw,

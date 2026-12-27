@@ -109,15 +109,18 @@ static bitmap_t rapid_trigger_disabled[] = MAKE_BITMAP(NUM_KEYS);
 // `adc_filtered * 16 + ema_frac` (-8..7), so `adc_filtered` stays the rounded
 // 12-bit value and the filter still settles exactly on its input
 #if defined(MATRIX_FILTER2)
-// Key filter 2 (matrix_filter2.h): the constants for this many us a scan
+// Key filter 2 (matrix_filter2.h): for this many us a scan
 static mf2_key_t mf2_key[NUM_KEYS];
-#if defined(ANALOG_HAS_SCAN_US)
+#if defined(MATRIX_LIVE) && MATRIX_FILTER2 <= 550
+// (a key that moves is read often, live readings or not)
+#define MF2_NOW MF2_LEAST_FAST
+#elif defined(ANALOG_HAS_SCAN_US)
 // ... or, where the board and what it has learnt decide that, for the scan
-// that runs (matrix_pace)
-static uint8_t mf2_thr = 32;
-#define MF2_NOW ((mf2_cfg_t){8, 56, mf2_thr, 3, 16})
+// that runs, and whether there are live readings between (matrix_pace)
+static uint8_t mf2_least = MF2_LEAST_FAST;
+#define MF2_NOW mf2_least
 #else
-#define MF2_NOW MF2_CFG(MATRIX_FILTER2)
+#define MF2_NOW MF2_LEAST(MATRIX_FILTER2)
 #endif
 #define EMA_FRAC(i) (mf2_key[i].frac)
 // Added to every key's level this frame: half of how far the common shift
@@ -467,7 +470,11 @@ static void matrix_pace(void) {
 #if defined(MATRIX_FILTER2)
   if (!us)
     us = MATRIX_FILTER2;
-  mf2_thr = MF2_CFG(us).thr;
+#if defined(MATRIX_LIVE) && MATRIX_FILTER2 > 550
+  mf2_least = soul_settings->live_off ? MF2_LEAST(us) : MF2_LEAST_FAST;
+#elif !defined(MATRIX_LIVE)
+  mf2_least = MF2_LEAST(us);
+#endif
 #else
   if (!us)
     us = 1000;
@@ -483,9 +490,8 @@ static void matrix_pace(void) {
 static void matrix_filter_seed(uint32_t key, uint16_t raw) {
 #if defined(MATRIX_FILTER2)
   mf2_seed(&mf2_key[key], &key_matrix[key].adc_filtered, raw);
-  // Slow gain only, and the largest trend from 0, until the calibration ends
+  // Slow gain only until the calibration ends
   mf2_key[key].calm = MF2_CALM_OFF;
-  mf2_key[key].spare = 0;
 #else
   key_matrix[key].adc_filtered = raw;
   ema_frac[key] = 0;
@@ -495,17 +501,40 @@ static void matrix_filter_seed(uint32_t key, uint16_t raw) {
 
 #if defined(MATRIX_FILTER2)
 /**
+ * @brief A key's level for key filter 2, from its noise (counts x10)
+ */
+MATRIX_COLD static void matrix_level(uint32_t key, uint32_t sd10) {
+  mf2_key[key].calm = mf2_calm_noise(sd10, MF2_NOW);
+}
+
+/**
+ * @brief One new reading of one key through key filter 2, whatever it does
+ */
+MATRIX_COLD static int32_t matrix_filter2_step(uint32_t i, uint32_t raw16,
+                                               uint32_t calm, bool live) {
+  key_state_t *const km = &key_matrix[i];
+  return mf2_step(&mf2_key[i], &km->adc_filtered, raw16, (int32_t)calm,
+                  mf2_shift, &km->adc_rest_value, &noise_floor[i],
+                  live ? MF2_LEAST_FAST : MF2_NOW);
+}
+
+/**
  * @brief One new reading of one key (1/16 counts) through key filter 2
  *
- * Its own function: built into the big key loop it costs more (registers)
+ * Its own function: built into the big key loop it costs more (registers).
+ * (Small is as fast here: 59 instructions for a key at rest)
+ *
+ * @param live A live reading: the average of 4, so half the noise
  */
-__attribute__((noinline)) static int32_t
-matrix_filter2(uint32_t i, uint32_t raw16) {
+__attribute__((noinline)) MATRIX_COLD static int32_t
+matrix_filter2(uint32_t i, uint32_t raw16, bool live) {
   mf2_key_t *const k = &mf2_key[i];
-  key_state_t *const km = &key_matrix[i];
-  return mf2_step(k, &km->adc_filtered, raw16, k->calm + mf2_shift,
-                  km->adc_filtered <= km->adc_rest_value + noise_floor[i],
-                  MF2_NOW);
+  const uint32_t calm = live ? mf2_calm_live(k->calm) : k->calm;
+  int32_t off;
+  if (mf2_rest(k, &key_matrix[i].adc_filtered, raw16, (int32_t)calm, mf2_shift,
+               &off))
+    return off;
+  return matrix_filter2_step(i, raw16, calm, live);
 }
 #else
 /**
@@ -925,7 +954,10 @@ static bool matrix_in_noise(uint32_t key, bool in_noise) {
   // and 2 counts, so a key at rest stays well under this too)
   // Gone into its noise on the way up: a quarter more to come out again. One
   // that was let go and flickered out was a press at a very shallow point
-  if (in_noise && intent_state[key].speed.last <= -16)
+  // (Going up is its speed, or the way its readings still point: the filter is
+  // so close behind now that it can stand still for a moment right there)
+  if (in_noise &&
+      (mf2_key[key].trend < 0 || intent_state[key].speed.last <= -16))
     floor += (floor + 2) / 4;
   else if (key_matrix[key].is_pressed)
     floor -= (floor + 2) / 4;
@@ -944,9 +976,20 @@ static bool matrix_in_noise(uint32_t key, bool in_noise) {
  * there was inside the noise: a key let go and held at 0.3 mm flipped on
  * noise and finger tremor. Deeper a count is a fraction of a unit and Rapid
  * Trigger decides as before.
+ *
+ * All of that is for a key that is held. While the key filter sees it move
+ * (its lead, matrix_filter2.h) the way that would let go or press again, the
+ * noise is known not to be what moves it, and the least change and one count
+ * are enough. (By half a count of lead or more: with less, and without the
+ * one count, a finger stopped near the top made changes more often)
  */
 static uint8_t matrix_rt_guard(uint32_t key) {
   uint32_t g = MATRIX_RT_GUARD;
+#if defined(MATRIX_FILTER2)
+  const int32_t lead = mf2_key[key].lead;
+  if (key_matrix[key].is_pressed ? lead < -8 : lead > 8)
+    return MATRIX_RT_GUARD + 1;
+#endif
 #if defined(MATRIX_MEAN_REST)
   if (gate16[key]) {
     const uint32_t pp = ((uint32_t)gate16[key] * 2u + 15u) >> 4;
@@ -1321,7 +1364,7 @@ static void matrix_track(uint32_t now) {
 #if defined(MATRIX_FILTER2)
     // (and with it how far a trend counts as a finger, matrix_filter2.h)
     if (sd10 && soul_noise[i].n >= 200)
-      mf2_key[i].calm = mf2_calm_noise(sd10, MF2_NOW);
+      matrix_level(i, sd10);
 #endif
     if (f > noise_floor[i])
       noise_floor[i] = (uint8_t)M_MIN(f, MATRIX_NOISE_FLOOR_MAX);
@@ -1396,7 +1439,7 @@ static void matrix_track(uint32_t now) {
       const uint32_t f = sd10 * 12u / 100u + MATRIX_NOISE_FLOOR;
 #if defined(MATRIX_FILTER2)
       if (sd10 && soul_noise[i].n >= 200)
-        mf2_key[i].calm = mf2_calm_noise(sd10, MF2_NOW);
+        matrix_level(i, sd10);
 #endif
       if (f > noise_floor[i])
         noise_floor[i] = (uint8_t)M_MIN(f, MATRIX_NOISE_FLOOR_MAX);
@@ -1524,12 +1567,14 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
       else
 #if defined(MATRIX_FILTER2)
       {
-        mf2_key_t *const k = &mf2_key[i];
-        mf2_step(k, &key_matrix[i].adc_filtered, (uint32_t)raw << 4, k->calm, 0,
-                 MF2_NOW);
-        const uint8_t t = (uint8_t)(k->trend < 0 ? -k->trend : k->trend);
-        if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES && t > k->spare)
-          k->spare = t;
+        matrix_filter2(i, (uint32_t)raw << 4, false);
+        // (the largest trend waits in noise_floor, which is worked out below)
+        const int32_t trend = mf2_key[i].trend;
+        const uint8_t t = (uint8_t)(trend < 0 ? -trend : trend);
+        if (frames < MATRIX_CALIBRATION_WARMUP_FRAMES)
+          noise_floor[i] = 0;
+        else if (t > noise_floor[i])
+          noise_floor[i] = t;
       }
 #else
         matrix_filter(i, matrix_spike_gate(i, raw));
@@ -1551,6 +1596,18 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
   matrix_pace();
 #endif
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
+#if defined(MATRIX_FILTER2)
+    // Half the largest trend stands for the noise x10 (mf2_calm_boot)
+    uint32_t sd10 = (noise_floor[i] + 1u) / 2u;
+#if defined(MATRIX_NOISE_FLOOR) && defined(SOUL_SETTINGS_OFFSET)
+    // At least 3.2 counts until its noise has been measured, 1 to 2 seconds
+    // from now: it may have been quieter just now than it is (lights that are
+    // still off), and a level that is too low makes presses of noise
+    if (SOUL_NOISE_MEASURED(i) && sd10 < 32u)
+      sd10 = 32;
+#endif
+    matrix_level(i, sd10);
+#endif
 #if defined(MATRIX_NOISE_FLOOR)
     const uint32_t band =
         WINDOW_MAX(i) > key_matrix[i].adc_rest_value
@@ -1559,9 +1616,6 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
     noise_floor[i] =
         (uint8_t)M_MIN(band * 2 + MATRIX_NOISE_FLOOR, MATRIX_NOISE_FLOOR_MAX);
     WINDOW_MAX(i) = 0;
-#endif
-#if defined(MATRIX_FILTER2)
-    mf2_key[i].calm = mf2_calm_boot(mf2_key[i].spare, MF2_NOW);
 #endif
     boot_rest[i] = key_matrix[i].adc_rest_value;
     key_matrix[i].adc_bottom_out_value =
@@ -1684,8 +1738,8 @@ static void matrix_frame_end(void) {
   soul_stats_frame();
 #endif
 #if defined(MATRIX_COMMON_MODE)
-  // Half way to the median each frame, with half of the keys in use or
-  // more at rest (a hand on the board is not the supply)
+  // To the median each frame (half way if it is near), with half of the keys
+  // in use or more at rest (a hand on the board is not the supply)
   // (Keys past the board's own read 0 and rest at 0: never counted)
 #if defined(MATRIX_QUIET_KEYS)
   if (!cm_used) {
@@ -1704,7 +1758,7 @@ static void matrix_frame_end(void) {
       under -= cm_count[--at];
     while (under + cm_count[at] <= rank)
       under += cm_count[at++];
-    cm16 += ((int32_t)at - MATRIX_COMMON_MODE) * 8;
+    const int32_t off = (int32_t)at - MATRIX_COMMON_MODE;
 #else
   uint32_t used = 0;
   const uint32_t keys = matrix_keys();
@@ -1719,8 +1773,11 @@ static void matrix_frame_end(void) {
         cm_dev[b] = cm_dev[b - 1];
       cm_dev[b] = v;
     }
-    cm16 += cm_dev[cm_n / 2] * 8;
+    const int32_t off = cm_dev[cm_n / 2];
 #endif
+    // (All the way when it is more than noise, round 9: lights that change
+    // took 5 scans to be taken off, and all that time looked like a finger)
+    cm16 += off * (off > 2 || off < -2 ? 16 : 8);
     if (cm16 > MATRIX_COMMON_MOST * 16)
       cm16 = MATRIX_COMMON_MOST * 16;
     if (cm16 < -MATRIX_COMMON_MOST * 16)
@@ -1931,6 +1988,11 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
         live16 = cm16, live_shift = 0;
       live_n++;
     }
+    // (Its level is half as high from now on, and so is what the noise of
+    // single readings has put in the trend: that alone was past it. Not if
+    // "always reading" is off: then nothing changes for it)
+    if (!soul_settings->live_off)
+      mf2_key[key].trend >>= 1;
     live_key[j] = (uint8_t)key;
     live[j].fresh = 0;
     live[j].moving = !moving;
@@ -2072,12 +2134,13 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
       dev < MATRIX_COMMON_MODE && dev > -MATRIX_COMMON_MODE)
     cm_dev[cm_n++] = (int16_t)dev;
 #if defined(MATRIX_FILTER2)
-  const int32_t err = matrix_filter2(i, (uint32_t)raw16);
+  const int32_t err = matrix_filter2(i, (uint32_t)raw16, false);
 #else
   const int32_t err = matrix_filter(i, matrix_spike_gate(i, (uint16_t)raw_cm));
 #endif
 #elif defined(MATRIX_FILTER2)
-  const int32_t err = matrix_filter2(i, (uint32_t)matrix_analog_read(i) << 4);
+  const int32_t err =
+      matrix_filter2(i, (uint32_t)matrix_analog_read(i) << 4, false);
 #else
   const int32_t err =
       matrix_filter(i, matrix_spike_gate(i, matrix_analog_read(i)));
@@ -2488,7 +2551,7 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
 #if !defined(MATRIX_COMMON_MODE)
     const int32_t raw16 = raw * 16;
 #endif
-    const int32_t err = matrix_filter2(i, (uint32_t)raw16);
+    const int32_t err = matrix_filter2(i, (uint32_t)raw16, false);
 #else
     const int32_t err = matrix_filter(i, matrix_spike_gate(i, (uint16_t)raw));
 #endif
@@ -2516,7 +2579,8 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
         // It may be starting to move (well over its noise, the way down, and
         // not its whole address): read it again soon, not in a scan's time.
         // What it takes to be a press stays the same
-        if (err * 16 > 3 * mf2_key[i].calm || mf2_key[i].trend > mf2_key[i].calm)
+        if (err * 8 > mf2_key[i].calm ||
+            mf2_key[i].trend * 3 > mf2_key[i].calm * 2)
           matrix_live_note(i, true, true, now_us, err);
 #endif
         continue;
@@ -2627,7 +2691,7 @@ matrix_scan_wake(uint32_t i, uint32_t raw16, uint32_t now_us, bool lowest) {
   woke_any = true;
   const int32_t v = (int32_t)raw16 - (live_n ? live16 : cm16);
   const int32_t err = matrix_filter2(
-      i, (uint32_t)M_MAX(0, M_MIN(v, ADC_MAX_VALUE * 16)));
+      i, (uint32_t)M_MAX(0, M_MIN(v, ADC_MAX_VALUE * 16)), true);
   const key_state_t *const km = &key_matrix[i];
   const uint32_t f = km->adc_filtered;
   WINDOW_MIN(i) = (uint16_t)M_MIN(WINDOW_MIN(i), f);
@@ -2679,7 +2743,8 @@ __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
       mf2_shift = live_shift;
       v->err = (int16_t)matrix_filter2(
           i, (uint32_t)M_MAX(0, M_MIN((int32_t)r.raw16[k] - live16,
-                                      ADC_MAX_VALUE * 16)));
+                                      ADC_MAX_VALUE * 16)),
+          true);
       mf2_shift = shift;
       v->us = now_us;
       if (v->fresh < 255)

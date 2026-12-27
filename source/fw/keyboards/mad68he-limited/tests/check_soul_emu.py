@@ -171,7 +171,7 @@ def filter_settled(k, adc):
     for gate in GATE:                       # (2.08) and the spike gate on the same line
         b.uc.mem_write(gate + 2 * k, struct.pack("<H", adc))
     if MF2:
-        b.uc.mem_write(MF2 + 8 * k, struct.pack("<IH", adc << 20 | adc << 4, 0))
+        b.uc.mem_write(MF2 + 8 * k, struct.pack("<IHB", adc << 20 | adc << 4, 0, 0))
 
 
 def step(travel: dict, dt_us=250):
