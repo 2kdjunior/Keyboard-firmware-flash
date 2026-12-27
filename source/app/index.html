@@ -3071,7 +3071,8 @@ async function connected(transport, isPretend, device = null) {
     noPicture = b?.numKeys !== info.numKeys;
     useBoard(null, noPicture ? null : { ...b, named: true });
   } else useBoard(info.boardBlock ? await kb.boardBlock() : null);
-  if (info.numKeys && (noPicture || info.numKeys !== BOARD.numKeys)) {
+  // (A keyboard that tells its own wiring is right about it: numKeys is then only what its build has room for)
+  if (info.numKeys && !info.at32 && !info.boardBlock && (noPicture || info.numKeys !== BOARD.numKeys)) {
     // Another keyboard's picture would put every setting on the wrong key, also one with as many keys
     kb.n = info.numKeys;
     const p = await kb.profile(), maps = [];
