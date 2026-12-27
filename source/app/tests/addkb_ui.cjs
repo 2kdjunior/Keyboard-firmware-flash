@@ -191,6 +191,12 @@ const world = (opt) => {
     await main(p); await scr(p, "ready"); ok(await p.isDisabled(".akb-go"), "and it is where it was, not agreed to yet"); await p.check("#akb-oneway");
     p = await open({ stay: true, start: "soul" }, p); await scr(p, "keys"); ok(await p.evaluate(() => W.ui.state.key === "1234-5678"), "restarted with Soul on it: straight to the keys, still knows which keyboard it is");
     await more(p, "Some keys are wrong"); await scr(p, "back"); ok(/Some keys are wrong/.test(await txt(p)), "wrong keys: a way on");
+    ok(!/Find my keys again/.test(await txt(p)), "no key search to run again: not offered");
+    for (const finds of [false, true]) {   // Soul with its keys built in (MAD68 HE), or found by the key finder
+      await more(p, "Keep Soul"); await scr(p, "keys"); await p.evaluate((finds) => W.ui.setPage({ soul: () => ({ setUp: true, finds }), findAgain: async () => { W.asked = true; } }), finds); await p.waitForTimeout(150);
+      await more(p, "Some keys are wrong"); await scr(p, "back"); const t = await txt(p);
+      ok(/Find my keys again/.test(t) === finds && /key search/.test(t) === finds && /Recalibrate/.test(t) !== finds, finds ? "keys found by the key finder: Find my keys again" : "keys built in: no key search offered, Recalibrate named");
+    }
 
     // A4. what can go wrong
     p = await open({ refuse: "The update is encrypted, so nobody else's firmware can go on." }, p); await scr(p, "pick"); await p.click("[data-pick='0']"); await toLearned(p); await scr(p, "refused");

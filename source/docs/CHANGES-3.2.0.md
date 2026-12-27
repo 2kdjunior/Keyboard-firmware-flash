@@ -22,6 +22,9 @@ With one keyboard plugged in, installing goes as before, with no extra question.
 | I9 | Soul Instant 68: a wipe that was still owed to one board could hit the next one | It stays with the board it was for | `recovery_target_check` |
 | I10 | A learned update began its wait again at every report, so a keyboard that kept talking could hold it for good | One deadline for each answer | `learn_refuse_check` |
 
+| | A recording that started or stopped in the middle, or held another keyboard, could be learned from | It is refused, says why, and asks to record again | `learn_refuse_check`, `learn_random_check` |
+| | A learned write that broke off was forgotten when the program closed | "The last try was not finished", with one button to finish it. Two of the same kind plugged in: nothing is written | `addkb_ui`, `learn_random_check` |
+
 `install_swap_check` plays installs with two keyboards at random: swapped, pulled out, cut off, program closed. No chip
 that says it is another model was written, and every keyboard could be finished afterwards.
 
@@ -35,10 +38,10 @@ that says it is another model was written, and every keyboard could be finished 
 | A4 | Nothing to repair: Tournament mode is gone since 2.26 | The warning for keyboards that had it on stays | `tournoff_ui` |
 | A5 | SOCD the other way round was not in the preview. A swap on every profile changed profiles with their own keys | The preview shows it. A swap leaves such a profile alone | `backup_check`, `everyprofile_check` |
 | A6 | Repaired before this version | Nothing changed | |
-| A7 | Changing profile during a save split it over two profiles | Saves and profile changes take turns | `saveprofile_ui` |
+| A7 | Changing profile during a save split it over two profiles | Saves and profile changes take turns, and so does Undo after your MadLions settings were brought across | `saveprofile_ui`, `install_ui` |
 | A8 | Switch by game showed the new profile and asked for the Windows lock before the keyboard had switched | Only once it switched. It tries again a few times, then says so | `winlock_check` |
 | A9 | A read that got no answer passed for "this keyboard doesn't have it", so a backup could miss its macros | No answer: no backup. A macro key without its steps is left out and told | `backup_check` |
-| C2 | Check my keys could advise a point inside a key's own movement, and gave a key that was not measured another key's range | No advice for such a key, and it is not changed. A key that was not pressed all the way is only ever set deeper | `calib_check` |
+| C2 | Check my keys could advise a point inside a key's own movement, and gave a key that was not measured another key's range | No advice for such a key, and it is not changed. A key that was not pressed all the way is only ever set deeper. Cancel stops the measuring where the firmware can; an older Soul goes on learning how deep keys go for up to 3 minutes, and it says so | `calib_check` |
 
 `settings_storm_check` plays restore, undo, codes, every profile and Switch by game at random, with lost answers.
 
@@ -49,13 +52,19 @@ that says it is another model was written, and every keyboard could be finished 
 | R1 | A Soul AT32 whose version could not be read still promised that your settings stay | No promise then: it says to check your settings after the update. Still open: the MAD68 HE's Soul only tells its feature level, not its exact build | `at32version_check`, `soul_update_ui` |
 | R3 | The guide and the front page promised a saved copy of your own firmware on every route | The guide has one table: what is kept, how you go back, and when you can't | read against the code |
 | R4 | The driver button changed the drivers of six chips | Only the chip that is plugged in. It says what it replaces | `driver_electron_check` |
-| R5 | Every missing release was made again, on whatever was pushed last. A release without its .exe passed for done | Only the newest version, on its own commit. A missing .exe is added. Still open: it does not wait for the checks to pass | `test_release.py` |
+| R5 | Every missing release was made again, on whatever was pushed last. A release without its .exe passed for done | Only the newest version, on its own commit. A missing .exe is added. The newest version goes out only after the quick checks passed on that same commit. An older version typed in by hand is a repair and is not checked | `test_release.py` (the scripts, with a pretend GitHub; the real one has not run yet) |
 | R6 | Two checks failed on a slow PC or on Node 24 | They wait for the pretend keyboard, not for the clock | `addkb_whole_check`, `at32_finder_check` |
 
 ## New, and nicer
 
 - **Blind test** (Key Print, Practice): which of two profiles is better for you. `BLIND-TEST.md`.
-- **What changes on each key, and why**, under Auto optimise, before anything is written.
+- **What changes on each key, and why**, under Auto optimise, before anything is written. It also says why a key you
+  press deep needs more movement to press again: that distance is an eighth of how deep you press, on purpose
+  (`kp_suggest`), at least the resting wobble plus 0.03 mm. Not a fault (`tune_check`, `auto_optimise_ui`).
+- **Key finder**: a choice of **Enter key** (US, tall, tall Japanese), **Skip this key**, a click on the picture to do one
+  key again, and **Carry on** after a stop or a pulled cable (`finder_shapes_ui`).
+- **Some keys are wrong** offers **Find my keys again** where the key finder found the keys, and starts from the ones it
+  had. A keyboard whose Soul knows its keys by itself is told to Recalibrate (`addkb_ui`).
 - **Try it** says in words what a fast press, a slow one and a second press do.
 - **Every page works without a mouse**, and fits a small or scaled window (`a11y_ui`).
 - **Letters on the picture follow Windows**: AZERTY, QWERTZ, JIS. A keyboard Soul HE has no picture of gets plain rows

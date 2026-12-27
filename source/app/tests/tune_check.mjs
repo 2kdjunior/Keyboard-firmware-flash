@@ -184,6 +184,8 @@ ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
   ok(/fired early on 4 light touches/.test(w(a, { ...g, stricter: true, ultraOk: false, itSpeed: 10 }, true, { ...s, shallowFires: 4 }).why), "stricter: says why");
   const off = w({ act: { ...a.act, rtDown: 0 }, soul: { ...a.soul, intent: false } }, g, false);
   ok(/fast press off \u2192 0\.13 mm/.test(off.changes[0]) && /presses again after off \u2192 0\.17 mm/.test(off.changes.join()), "something that was off: " + off.changes.join(", "));
+  const more = w(a, { ...g, rtDown: 22 }, true);
+  ok(more.again && !one.again && !off.again && /presses again after 0\.17 \u2192 0\.35 mm/.test(more.changes.join()) && /more movement to press again/.test(more.why), "a longer way to press again is told: " + more.why);
   ok(!planWords(plannedKey(a.act, a.soul, g, true), plannedKey(a.act, a.soul, g, true), s, g, 4000).changes.length, "already so: nothing to say");
 }
 

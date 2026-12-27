@@ -11,12 +11,14 @@ Someone went through 3.1.1 looking for faults and found real ones. They are fixe
 - **Closing too early.** Soul HE asks from the first moment of an update, also when Windows signs out.
 - **Settings.** Changing profile while saving could mix up two profiles. A backup could miss your macros and not say so. Undo now checks that everything is back.
 - **Switch by game** shows the new profile only when your keyboard really switched.
-- **Check my keys** no longer gives a number for a key it couldn't measure.
+- **Check my keys** no longer gives a number for a key it couldn't measure. **Cancel** changes none of your settings, and says so if an older Soul goes on learning how deep your keys go for up to 3 minutes.
+- **Keyboards Soul HE learns from the maker's updater.** A recording that isn't whole, or is of another keyboard, is refused and you record again. Did the last try stop half way? It says so and finishes it. Two of the same kind plugged in? Unplug the other one.
 
 ## What's new
 
 - **Blind test.** Which of your two profiles is really better for you? The keyboard switches between them without telling you while you do a 5 minute drill. Then you get the answer. It is on **Key Print**, **Practice**.
 - **See it before you press.** Auto optimise lists what changes on each key, and why.
+- **Easier key finder.** Pick your **Enter key** (US, tall or Japanese). No such key? **Skip this key**. Cable came out? **Carry on** where you were. One key wrong afterwards? **Find my keys again**, and do only that one.
 - **Try it** tells you in words what a fast press and a slow press do.
 - **AZERTY and QWERTZ.** The picture shows your own letters.
 - **No mouse needed**, and it fits small screens.
