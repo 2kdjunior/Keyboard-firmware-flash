@@ -990,6 +990,18 @@ matrix_in_noise(uint32_t key, bool in_noise) {
 }
 #endif
 
+#if defined(MATRIX_RT_GUARD_SLOW)
+/**
+ * @brief Whether a key hardly moves: under 16 mm/s, or under what the noise
+ * alone makes of a noisy sensor's speed (twice its floor)
+ */
+static bool matrix_hardly_moves(uint32_t key) {
+  const int32_t v = intent_state[key].speed.last;
+  const int32_t most = M_MAX(16, 2 * (int32_t)noise_floor[key]);
+  return v < most && v > -most;
+}
+#endif
+
 #if defined(MATRIX_RT_GUARD)
 /**
  * @brief Least change of a key's filtered reading (ADC counts) that a Rapid
@@ -1012,8 +1024,7 @@ static uint8_t matrix_rt_guard(uint32_t key) {
 #if defined(MATRIX_RT_GUARD_SLOW)
   // (Read more often, a finger that shakes at the point and the noise on top
   // meet the distance more often: a key that hardly moves needs more)
-  const int32_t v = intent_state[key].speed.last;
-  if (v < 16 && v > -16)
+  if (matrix_hardly_moves(key))
     g = MATRIX_RT_GUARD_SLOW + noise_floor[key];
 #endif
 #if defined(MATRIX_FILTER2)
@@ -1042,8 +1053,7 @@ static uint8_t matrix_rt_guard(uint32_t key) {
 static inline uint32_t matrix_hysteresis(uint32_t key, uint32_t ap) {
   uint32_t h = 6;
 #if defined(MATRIX_RT_GUARD_SLOW)
-  const int32_t v = intent_state[key].speed.last;
-  if (v < 16 && v > -16)
+  if (matrix_hardly_moves(key))
     h = 9;
 #else
   (void)key;
