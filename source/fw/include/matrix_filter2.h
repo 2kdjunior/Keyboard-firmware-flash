@@ -53,6 +53,9 @@ typedef struct {
 // A key with a level over this (more than about 2 counts of noise) is not
 // followed all the way: what it then does at a stop is its noise
 #define MF2_NOISY 64
+// ... and from this level on (about 1.7 counts) a stopped finger's noise alone
+// looks like small movements (matrix.c)
+#define MF2_LOUD 52
 // Gain of a key at rest, 1/64; the trend moves 1/4 of the way a reading
 #define MF2_SLOW 8
 #define MF2_TREND_SHIFT 2

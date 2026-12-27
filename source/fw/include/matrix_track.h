@@ -71,6 +71,9 @@ typedef struct {
 // A key with a level over this keeps the whole floor (matrix.c matrix_live_sure)
 #define MT_QUIET MF2_NOISY
 #endif
+// What matrix_live_sure returns for a key that is over its limit right now: as
+// good as for ever, for how long a speed has to stay
+#define MT_OVER (UINT32_MAX - 1u)
 // A reading is at most this much deeper than expected: lights that come on
 // are no finger. 1/256 counts
 #define MT_JUMP 768

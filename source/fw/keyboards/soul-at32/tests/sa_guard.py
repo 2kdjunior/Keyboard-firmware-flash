@@ -4,7 +4,7 @@ fail when a later change makes it clearly worse; the limits are wide, so a
 change that only moves the numbers about does not.
 
     python3 sa_guard.py delay [ml2 | x68l | mad68 | keychron-q1he-ansi]
-    python3 sa_guard.py brush
+    python3 sa_guard.py brush [x68l | mad68]
     python3 sa_guard.py live mad68      # no wrong press at rest, held or typing
 
 A change that is meant to give up some delay changes the numbers here and says
@@ -53,6 +53,11 @@ BRUSH = {"defaults": (60, 80, 60, 70, 110), "keen": (30, 30, 30, 30, 30), "keen,
 # ... of those that never were at the point, or never fast enough there
 NEVER, SLOW = 4, 24
 WAYS = ("brush", "dead stop", "drag", "shift", "knock")
+# The keen settings on other boards, all five ways together, of 1,000 those that
+# never were at the point, or never fast enough there: round 9 before a very
+# shallow point asked for a count more 21 and 66, after that 4 and 29 (3.1.1: 7
+# and 56)
+KEEN = {"x68l": 12, "mad68": 48}
 
 bad = 0
 
@@ -73,7 +78,7 @@ def run(test, *args, **env):
 
 def delay(board):
     want = DELAY[board]
-    env = {} if len(want) > 1 else {"KIND": "2"}
+    env = {"SPEEDS": "50,150,350"} | ({} if len(want) > 1 else {"KIND": "2"})
     if board != "ml2":
         env["WIRING"] = board
     got, name = {}, ""
@@ -116,6 +121,20 @@ def brush():
     ok(seen == 15, f"all 15 lines are there ({seen})")
 
 
+def keen(board):
+    n, rows, bad_ones, other = 500, 0, 0, 0
+    for line in run("sa_brush_test", n, 1, WIRING=board, KIND="4").splitlines():
+        m = re.match(r"keen +(?:brush|dead stop|drag|shift|knock) +\|(.*)\| all", line)
+        if m:
+            rows += 1
+            bad_ones += sum(int(x.split(" of ")[0]) for x in m[1].split("|")[:2])
+            other += "OTHER" in line
+    ok(rows == 5 and not other, f"{board}: all 5 lines are there ({rows}), no other key pressed")
+    of_1000 = bad_ones * 1000 / (n * max(rows, 1))
+    ok(of_1000 <= KEEN[board], f"{board}, keen: {of_1000:.1f} of 1,000 that stop short of the point, or are too slow for "
+                               f"the early one, press (at most {KEEN[board]})")
+
+
 def live(board):
     seen = 0
     for line in run("sa_live_test", 10, 1, WIRING=board, ON="1").splitlines():
@@ -133,7 +152,7 @@ if __name__ == "__main__":
     if what == "delay":
         delay(sys.argv[2] if len(sys.argv) > 2 else "ml2")
     elif what == "brush":
-        brush()
+        keen(sys.argv[2]) if len(sys.argv) > 2 else brush()
     elif what == "live":
         live(sys.argv[2])
     else:
