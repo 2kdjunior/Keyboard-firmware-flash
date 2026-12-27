@@ -2554,10 +2554,15 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
  */
 MATRIX_COLD static void matrix_live_send(void) {
   live_changed = false;
-  bool moving = false;
+  uint32_t moving = 0;
   for (uint32_t j = 0; j < live_n; j++)
-    moving |= live[j].moving;
+    moving |= (uint32_t)live[j].moving << j;
+#if defined(SA_USB_LOCK)
+  // (Which ones too: the driver reads those in step with the PC)
+  analog_live_set(live_key, live_n, (moving ? 1 : 2) | moving << 8);
+#else
   analog_live_set(live_key, live_n, moving ? 1 : 2);
+#endif
 }
 #endif
 

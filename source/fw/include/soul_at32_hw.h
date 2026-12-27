@@ -123,6 +123,9 @@ typedef struct {
   uint8_t sched_n, sched_at; // entries, the next one
   volatile uint8_t live_n;   // addresses in live[]
   uint8_t live_next;
+#if defined(SA_USB_LOCK)
+  uint8_t lock; // the one of them read in step with the PC, or SA_NONE
+#endif
   bool live_now; // the address out now is a live one
   volatile uint32_t seq[SA_CHAIN_COLS]; // times read since the start
   volatile uint32_t cyc[SA_CHAIN_COLS]; // sa_hw_cycles() when last read
@@ -144,6 +147,36 @@ typedef struct {
   // address, or a test)
   volatile uint8_t cur;
 } sa_chain_t;
+#if defined(SA_USB_LOCK)
+// In step with the PC (src/hardware/at32f405xx/soul_at32_hw.c), all in cycles
+typedef struct {
+  uint32_t poll;    // from one question of the PC to the next
+  uint32_t frames;  // microframes in it, minus 1
+  uint32_t sof;     // when a poll's first microframe began
+  uint32_t off;     // from there to the PC having the report
+  int32_t work;     // from a reading to its report in the endpoint, over the
+                    // usual SA_LOCK_WORK
+  uint32_t read;    // when the live reading worked on last was in
+  uint32_t at;      // when the next reading should be in
+  uint32_t post[2]; // what a visit takes after its settle (1: a live one)
+  uint8_t turn;     // polls until one with an extra live reading
+  bool more;        // that one is still to come in this poll
+  bool left;        // the reading in step is still to come in this poll
+  bool known, on;
+} sa_lock_t;
+extern sa_lock_t sa_lock;
+#define SA_LOCK_MICROFRAME (125u * SA_HW_CYCLES_PER_US)
+#define SA_LOCK_STALE (20000u * SA_HW_CYCLES_PER_US)
+#define SA_LOCK_SKIP 0x100u
+#define SA_LOCK_LIVE 0x101u
+#define SA_LOCK_MANY 0x102u
+void sa_lock_loaded(void);
+// From the USB interrupt: a microframe began / the PC took the report
+void sa_lock_sof(uint32_t now, uint32_t frame);
+void sa_lock_taken(uint32_t now);
+// board.c: the next microframe's start, please
+void sa_lock_ask(void);
+#endif
 // The port's set / clear register of a pin, and its pull register
 volatile uint32_t *sa_hw_chain_port(uint8_t pin);
 volatile uint32_t *sa_hw_chain_pull(uint8_t pin);

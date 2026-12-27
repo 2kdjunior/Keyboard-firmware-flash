@@ -46,6 +46,9 @@
 #include "eeconfig.h"
 #include "soul_at32.h"
 #include "usb_poll.h"
+#if defined(SA_USB_LOCK)
+#include "soul_at32_hw.h"
+#endif
 
 // Soul AT32 does not know the board's crystal (there may be none), so the
 // core always runs from the internal 48 MHz oscillator: HICK 8 MHz x 108 / 4
@@ -646,9 +649,37 @@ static void board_usb_kb_irq(otg_global_type *g) {
     soul_lanes_irq(what, board_cycle_count());
   }
 #endif
-  if ((OTG_DEVICE(g)->daint & (1u << ep)) && (USB_INEPT(g, ep)->diepint & 1u))
+#if defined(SA_USB_LOCK)
+  // (TinyUSB clears the flag and takes the interrupt off again)
+  if (g->gintmsk & g->gintsts & USB_OTG_SOF_INT)
+    sa_lock_sof(DWT->CYCCNT, OTG_DEVICE(g)->dsts >> 8);
+#endif
+  if ((OTG_DEVICE(g)->daint & (1u << ep)) && (USB_INEPT(g, ep)->diepint & 1u)) {
+#if defined(SA_USB_LOCK)
+    sa_lock_taken(DWT->CYCCNT);
+#endif
     soul_stats_kb_taken_irq();
+  }
 }
+#if defined(SA_USB_LOCK)
+void sa_lock_ask(void) {
+  // (At full speed a report is 25 us on its way before "taken": not worth it
+  // at one question a millisecond)
+  if (tud_suspended() || !soul_usb_high_speed()) {
+    sa_lock.on = sa_lock.known = false;
+    return;
+  }
+  const uint32_t khz = soul_usb_poll_khz();
+  sa_lock.poll = F_CPU / 1000u / khz;
+  sa_lock.frames = 8u / khz - 1u;
+  otg_global_type *const g = otg_global;
+  // (One read-modify-write with the USB interrupt out of the way)
+  __disable_irq();
+  g->gintsts = USB_OTG_SOF_FLAG;
+  g->gintmsk |= USB_OTG_SOF_INT;
+  __enable_irq();
+}
+#endif
 #define BOARD_USB_KB_IRQ(g) board_usb_kb_irq(g)
 #else
 #define BOARD_USB_KB_IRQ(g)

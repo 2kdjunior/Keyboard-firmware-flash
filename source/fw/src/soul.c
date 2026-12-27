@@ -23,6 +23,9 @@
 #include "soul_usb.h"
 #include "usb_poll.h"
 #include "soul_small.h"
+#if defined(SA_USB_LOCK)
+#include "soul_at32_hw.h"
+#endif
 
 #include <string.h>
 
@@ -201,6 +204,9 @@ void soul_stats_kb_arm(void) {
   // soul_stats_kb_loaded runs
   st_irq_taken = false;
   st_load_cyc = board_cycle_count();
+#if defined(SA_USB_LOCK)
+  sa_lock_loaded();
+#endif
 }
 
 void soul_stats_kb_taken_irq(void) {
