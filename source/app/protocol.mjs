@@ -192,6 +192,8 @@ export class Keyboard {
       echoGuard: r[24] >= 4 && r[27] === 1,
       // 2.11: the Proof Recorder (0xB9) and the depth floor, byte 28
       proof: r[24] >= 4 && r[28] === 1,
+      // 3.0: the switch type can be picked (0xBD, switchpick.mjs)
+      switches: r[29] === 1,
     };
   }
 

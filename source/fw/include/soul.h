@@ -67,7 +67,12 @@ typedef struct __attribute__((packed)) {
   // SCAN op 21): bits 0-5 microseconds, bits 6-7 ADC sample time; 0 = default
   uint8_t scan_settle;
   // Kept 0 for later versions
-  uint8_t reserved5[15];
+  uint8_t reserved5[13];
+  // The switches the owner picked (3.0, command 0xBD): their curve
+  // (distance.h k, in eighths) and full travel (20 um), 0 = the standard ones
+  // (4.0 mm)
+  uint8_t switch_curve;
+  uint8_t switch_travel;
   // Settle the keyboard worked out by itself (3.0, Soul AT32, SCAN op 23,
   // src/soul_at32.c "Learnt settle"): 1 = don't (0, the default, = do); what
   // it found, in us (row power switches: 10 us), 0 = nothing yet, 255 = the
@@ -166,6 +171,14 @@ bool soul_layout_reset(void);
 // pairs and what Lowest point mode learned are for every profile and stay.
 bool soul_profile_copy(uint8_t from, uint8_t to);
 bool soul_profile_reset(uint8_t profile);
+
+// Command 0xBD: the switches' curve and travel (src/matrix.c)
+bool matrix_travel_command(const uint8_t *in, uint8_t *out);
+// Full travel shown as mm, um
+static inline uint32_t soul_travel_um(void) {
+  return soul_settings->switch_travel ? soul_settings->switch_travel * 20u
+                                      : SOUL_TRAVEL_UM;
+}
 
 void soul_init(void);
 #if defined(SOUL_AT32_UNIVERSAL)

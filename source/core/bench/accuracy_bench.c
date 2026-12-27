@@ -38,7 +38,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* distance_lut[] cut out of fw/include/distance.h by the Makefile */
+/* distance_lut[] bench/distance_lut.h, put here by the Makefile */
 #include "accuracy_lut.h"
 #include "../../fw/include/matrix_filter2.h"
 

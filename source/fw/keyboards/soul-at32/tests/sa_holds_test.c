@@ -662,7 +662,7 @@ static int ramp_lag(const settings_t *s, int pct_ms, int *at_pct) {
     scans++;
     const uint8_t raw = adc_to_distance(analog_read(K_W),
                                         key_matrix[K_W].adc_rest_value,
-                                        key_matrix[K_W].adc_bottom_out_value);
+                                        key_matrix[K_W].adc_bottom_out_value, distance_curve(0));
     if (cross < 0 && raw >= s->actuation)
       cross = scans;
   }
@@ -771,6 +771,59 @@ static void test_misclick_frozen(void) {
         ss()->keys[0][K_W].it_speed);
   CHECK(soul_learn_set(0, false, 0), "unlock learning");
 #endif
+}
+
+// Command 0xBD: a picked switch keeps every key's points where the finger
+// knows them (the same sensor reading, to one step), and refuses nonsense
+static uint32_t travel_reading(distance_curve_t c, uint32_t v) {
+  uint32_t n = 0;
+  while (n < 1023 && distance_at(c, n) < v)
+    n++;
+  return n;
+}
+static void test_travel_command(void) {
+  memset(&fake_real, 0, sizeof(fake_real));
+  led_counts = 0;
+  boot(&set_default, 20);
+  uint8_t in[64] = {0xBD, 0}, out[64] = {0};
+  CHECK(matrix_travel_command(in, out) && !out[1] && !out[2] && out[3] == 1,
+        "switch: %u %u at the start", out[1], out[2]);
+  static const uint8_t bad[][3] = {{7, 0, 0}, {0, 99, 0}, {0, 251, 1}};
+  for (size_t i = 0; i < 3; i++) {
+    memcpy(&in[2], bad[i], 3);
+    in[1] = 1;
+    CHECK(!matrix_travel_command(in, out) && !ss()->switch_curve &&
+              !ss()->switch_travel, "switch: %u %u taken", bad[i][0], bad[i][1]);
+  }
+  static const uint8_t pick[] = {51, 75, 85, 140, 255};
+  for (size_t i = 0; i < sizeof(pick); i++) {
+    const distance_curve_t c0 = distance_curve(0), c1 = distance_curve(pick[i]);
+    int off = 0, moved = 0;
+    for (uint32_t v = 1; v < 256; v++) {
+      actuation_t a = eeconfig->profiles[1].actuation_map[K_W];
+      a.actuation_point = (uint8_t)v;
+      a.rt_down = 6;
+      EECONFIG_WRITE(profiles[1].actuation_map[K_W], &a);
+      memcpy(in, (uint8_t[]){0xBD, 1, pick[i], 170, 1}, 5);
+      CHECK(matrix_travel_command(in, out) && out[1] == pick[i] &&
+                out[2] == 170 && soul_travel_um() == 3400, "switch: not taken");
+      a = eeconfig->profiles[1].actuation_map[K_W];
+      const uint32_t n0 = travel_reading(c0, v),
+                     n1 = travel_reading(c1, a.actuation_point);
+      // One step on either curve is as near as a whole number can be
+      if (abs((int)distance_at(c1, n0) - (int)distance_at(c1, n1)) > 1 ||
+          abs((int)distance_at(c0, n1) - (int)distance_at(c0, n0)) > 2)
+        off++;
+      moved += a.actuation_point != v;
+      CHECK(a.rt_down == 6, "switch: Rapid Trigger changed to %u", a.rt_down);
+      memcpy(in, (uint8_t[]){0xBD, 1, 0, 0, 0}, 5);
+      matrix_travel_command(in, out);
+      CHECK(eeconfig->profiles[1].actuation_map[K_W].actuation_point ==
+                a.actuation_point, "switch: keep the numbers changed one");
+    }
+    CHECK(!off && moved > 100, "switch %u: %d of 255 points moved, %d wrong",
+          pick[i], moved, off);
+  }
 }
 
 //--------------------------------------------------------------------+
@@ -1096,6 +1149,7 @@ int main(int argc, char **argv) {
   }
   // (last: the cases above keep the times they had)
   test_r6();
+  test_travel_command();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

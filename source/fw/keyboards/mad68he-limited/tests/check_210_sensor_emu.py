@@ -41,7 +41,7 @@ exec(compile(_src[: _src.index("# 1. filter")], str(_here / "check_207_matrix_em
 
 KEY_STATS = 0xD6
 NEW = "gate16" in S                       # the 2.10 build (the checks below also run on 2.09 for numbers)
-_lut_src = (_here.parents[2] / "include" / "distance.h").read_text()
+_lut_src = (_here.parents[3] / "core" / "bench" / "distance_lut.h").read_text()
 LUT = [int(x) for x in re.findall(r"\d+", _lut_src[_lut_src.index("distance_lut[] = {"):].split("}")[0])]
 assert len(LUT) == 1024, len(LUT)
 

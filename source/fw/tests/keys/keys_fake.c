@@ -60,6 +60,10 @@ bool wear_leveling_busy(void) { return fake_busy; }
 key_state_t key_matrix[NUM_KEYS];
 intent_state_t intent_state[NUM_KEYS];
 void matrix_disable_rapid_trigger(uint8_t k, bool d) { (void)k, (void)d; }
+bool matrix_travel_command(const uint8_t *in, uint8_t *out) {
+  (void)in, (void)out;
+  return false;
+}
 void matrix_recalibrate(bool r) { (void)r; }
 void matrix_bottom_capture_start(void) {}
 bool migration_try_migrate(void) { return false; }

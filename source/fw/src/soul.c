@@ -782,7 +782,7 @@ static bool soul_shadow_defaults(void) {
 
 // Version 5 fields: learning on and untrimmed, full speed USB
 static bool soul_v5_defaults(void) {
-  // learn, reserved5a, usb_speed, reserved5 and two_lanes sit together: all 0
+  // learn, reserved5a, usb_speed, reserved5, the switches and two_lanes sit together: all 0
   static const uint8_t zero[sizeof(soul_settings_t) -
                             offsetof(soul_settings_t, learn)];
   _Static_assert(offsetof(soul_settings_t, two_lanes) + 1 ==
@@ -1524,6 +1524,7 @@ enum {
 #define SOUL_CMD_USB_SPEED 0xB7
 // (0xBA and 0xBB are free)
 #define SOUL_CMD_LANES 0xBC // (round 8, src/soul_lanes.c)
+#define SOUL_CMD_TRAVEL 0xBD // (3.0, src/matrix.c)
 #define NOISE_PER_PACKET 7
 
 #define UNFIRED_PER_PACKET 15
@@ -1723,8 +1724,8 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     memcpy(&out[10], &secs, 4);
     put16(&out[14], soul_bump.trips);
     out[16] = soul_bump.active;
-    out[17] = SOUL_ULTRA_POINT;
-    put16(&out[18], SOUL_TRAVEL_UM);
+    out[17] = soul_points.ultra;
+    put16(&out[18], soul_travel_um());
     // [20] 1 = generic V1 build whose keys come from the board block (0xCE),
     // 2 = Soul AT32, wiring from the key finder (0xD8..0xDF)
 #if defined(SOUL_AT32_UNIVERSAL)
@@ -1767,8 +1768,12 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // [28] 1 = the Proof Recorder (0xB9, the trial bit in 0xB4 events) and
     // the depth floor in this build (2.11; builds with the event log)
     out[28] = SOUL_EVENTS ? 1 : 0;
+    // [29] 1 = the switches can be picked (0xBD)
+    out[29] = 1;
     return true;
   }
+  case SOUL_CMD_TRAVEL:
+    return matrix_travel_command(in, out);
 #if SOUL_ECHO_ON
   case SOUL_CMD_ECHO: {
     // in [1] profile [2] 0 get / 1 set / 2 forget what the misclick and

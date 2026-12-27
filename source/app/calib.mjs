@@ -16,9 +16,12 @@ export const BOTTOM = 235; // live travel (0-255) that counts as all the way dow
 // libhmk's distance curve (fw/include/distance.h, fitted to GEON switches):
 // travel 0-255 from the share of the rest-to-bottom span, x in 0..1023
 export const CURVE_A = 0.0083;
+let curveA = CURVE_A;
+// The switch picked in switchpick.mjs: k in eighths, 0 = the standard curve
+export const useCurve = (k8) => { curveA = k8 ? k8 / 8 / 1023 : CURVE_A; };
 export function countsToUnits(counts, span) {
   const x = Math.max(0, Math.min(1023, (counts * 1023) / Math.max(1, span)));
-  return (255 * Math.log(1 + CURVE_A * x)) / Math.log(1 + CURVE_A * 1023);
+  return (255 * Math.log(1 + curveA * x)) / Math.log(1 + curveA * 1023);
 }
 
 // A key's safe lowest point in travel units: its long-run peak-to-peak

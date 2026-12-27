@@ -35,6 +35,13 @@
 // ...; MadLions V2; SOUL_AT32_VENDOR) have the room and get all of 2.10.
 #if !defined(SOUL_AT32_VENDOR)
 #define SOUL_LEAN 1
+// Key filter 2 (matrix_filter2.h): the constants for this many us a scan
+// until the scan's own time is known
+#if !defined(MATRIX_OLD_FILTER)
+#define MATRIX_FILTER2 600
+// (a noisy key keeps the filter it had: no new false presses there)
+#define MF2_CALM_MOST 90
+#endif
 // The scan runs by itself (3.0, src/soul_at32.c "The chain")
 #if !defined(SA_NO_CHAIN)
 #define SA_CHAIN 1
