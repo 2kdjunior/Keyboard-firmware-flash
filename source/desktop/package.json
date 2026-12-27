@@ -27,6 +27,7 @@
       "backups.js",
       "newver.js",
       "issueurl.js",
+      "driver.js",
       "watcher.js",
       "tray.js",
       "wincheck.js",

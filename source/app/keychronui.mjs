@@ -404,9 +404,9 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     });
   }
 
-  async function installDriver() {
-    status("Installing the update-mode driver. Windows asks for permission once.");
-    const r = await desktop.installRecoveryDriver();
+  async function installDriver(dev) {
+    status("Installing the update-mode driver. Windows asks for permission once. It is only for STM32 chips in update mode (USB 0483:DF11). If you have ST's own driver there, this one replaces it.");
+    const r = await desktop.installRecoveryDriver(dev.vendorId, dev.productId);
     status(r.ok ? "Driver installed. Unplug the keyboard and enter the update mode again." : `The driver installer stopped (code ${r.code}).`, r.ok ? "ok" : "bad");
   }
 
