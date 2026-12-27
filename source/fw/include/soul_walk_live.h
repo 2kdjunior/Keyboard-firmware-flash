@@ -30,8 +30,10 @@ static struct {
   uint8_t fast;     // ... as the matrix said last
   uint8_t turn, held, k;
   uint8_t after[2], times;
-  bool bad; // did not agree: none until the next power-up
 } swl;
+// Live readings that did not agree with the scan's own: 2 = none until the next
+// power-up
+static uint8_t sa_live_bad;
 static analog_live_t swl_ring[SWL_RING];
 static uint32_t swl_head, swl_tail;
 static live_check_t swl_check = {.key = LC_NONE};
@@ -55,7 +57,7 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
                                      sa_wire->stage[0].kind == SW_STAGE_SHIFT) &&
                     sa_wire->stage[0].states > 16
               : sa_active && sa_active->scan.num_steps > 1;
-  if (sa_state != 1 || swl.bad || !swl_on() || sa_col_n < 2 || far)
+  if (sa_state != 1 || sa_live_bad || !swl_on() || sa_col_n < 2 || far)
     n = 0;
   const uint32_t moves = every == 1 ? swl.fast : 0;
   if (n == swl.n && (!n || (moves == swl.moves && !memcmp(keys, swl.key, n))))
@@ -106,7 +108,7 @@ bool analog_live_take(analog_live_t *out) {
 
 // Column `c` of the walk is in: a live reading now? `s`: the plain scan, NULL =
 // the key finder's wiring. @return true: the live key's address is out
-static bool swl_visit(const sa_scan_t *s, uint32_t c) {
+__attribute__((noinline)) static bool swl_visit(const sa_scan_t *s, uint32_t c) {
   if (!swl.n || (c != swl.after[0] && (swl.times == 1 || c != swl.after[1])))
     return false;
   // Whose turn: a key that moves, every third time one that is only held
@@ -160,7 +162,7 @@ static bool swl_visit(const sa_scan_t *s, uint32_t c) {
     if (live_check(&swl_check, r.key[k], sa_col_seq[col],
                    (int32_t)sa_to_value((uint32_t)sa_order_val[j] * 16u, 16),
                    r.raw16[k])) {
-      swl.bad = true;
+      sa_live_bad = 2;
       swl.n = 0;
       return true;
     }
@@ -182,6 +184,6 @@ SA_COLD static bool swl_command(const uint8_t *in, uint8_t *out) {
     out[1] = 4;
   out[2] = swl_on();
   out[3] = sa_state == 1;
-  out[6] = swl.bad ? 2 : 0;
+  out[6] = sa_live_bad;
   return true;
 }
