@@ -92,7 +92,7 @@ const mock = () => {
   });
   await p.addInitScript(mock);
   await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
-  await p.waitForSelector(".dev");
+  await p.waitForSelector("#devs .dev");
   const card = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/MAD68 HE/.test(card) && /Build Soul for this keyboard/.test(card), "a MAD68 HE (family board) offers Build Soul for this keyboard");
 

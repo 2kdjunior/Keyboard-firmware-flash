@@ -127,7 +127,8 @@ const mock = ({ opts, imgB64, desktop }) => {
     // G. Soul is running: its card puts it in Wooting's update mode through
     // Soul's own command, and a replug starts Soul again
     ok(/Put it in Wooting's update mode/.test(c) && new RegExp(`Soul ${SOUL_V} is running`).test(c) && /USB 1209:0001 "Soul 80HE"/.test(c), "G: Soul card: running, update-mode button, found by its USB name");
-    const before = (await fakeLog(p)).length;   // the main program has already asked Soul for its details
+    await p.waitForFunction(() => window.__fake.log.includes("soul:0:0"));   // the main program asks Soul for its version when it shows up: that first
+    const before = (await fakeLog(p)).length;
     await p.click(`${card} button:has-text("Put it in Wooting's update mode")`);
     await waitStatus(p, /The Wooting 80HE is in Wooting's update mode\..*Wootility/, 20000);
     const lg = (await fakeLog(p)).slice(before);
@@ -170,7 +171,7 @@ const mock = ({ opts, imgB64, desktop }) => {
     await waitStatus(p, /does not match the file.*stays in update mode/);
     const log = await fakeLog(p);
     ok(log.includes("bl:4") && !log.includes("bl:5:1") && !log.some((l) => l.startsWith("boot:")), "CRC-24 mismatch: no reboot(1), the new firmware is not allowed to start");
-    await p.waitForFunction(() => /update mode/.test(document.querySelector("#wootingbox").textContent));
+    await p.waitForFunction(() => /It is in Wooting's update mode/.test(document.querySelector("#wootingbox").textContent));   // (the card before it speaks of update mode too)
     ok(/in Wooting's update mode/.test(await text(p, card)), "the card shows it waiting in Wooting's update mode (install again, or Wootility)");
     ok(p.errs.length === 0, "C: no page errors " + JSON.stringify(p.errs));
     await p.close();

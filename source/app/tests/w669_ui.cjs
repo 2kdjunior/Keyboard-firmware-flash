@@ -93,6 +93,7 @@ const mock = () => {
     const card = await text(p, "#w669card");
     ok(/The way back, first/.test(card) && /S \+ G \+ C|maker's manual/.test(card) && /never runs it/.test(card), "the way back first: boot keys, the updater is only read");
     ok(/not built yet/.test(card) && await p.isDisabled('#w669card button:has-text("2. Install")'), "Soul build missing: not built yet, Install off");
+    await p.waitForSelector("#devs .dev");   // the box and the list are drawn each on their own
     const dev = await text(p, "#devs");
     ok(/AULA WIN 60 \/ 68 HE/.test(dev) && /Witmod's own update mode/.test(dev), "the keyboard card: W669, Witmod's update mode");
     await choose(p, "1. Keep the stock file", "GD278CKB_W669KBSI_SI2828HEARGB_V31430.exe", exe);

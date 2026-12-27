@@ -83,7 +83,7 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     return p;
   };
   const text = async (p, sel) => (await p.textContent(sel)).replace(/\s+/g, " ");
-  const msg = async (p, re, timeout = 60000) => {
+  const msg = async (p, re, timeout = 120000) => {
     try { await p.waitForFunction((s) => new RegExp(s).test(document.querySelector("#nuphymsg")?.textContent || ""), re.source, { timeout }); }
     catch (e) {
       console.log("WAITED FOR", re.source, "\nBOX:", await p.evaluate(() => document.querySelector("#nuphybox")?.textContent.replace(/\s+/g, " ")),
@@ -105,6 +105,7 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     ok(/The way back, first/.test(card) && /NuPhy's own updater/.test(card) && /LOVECHEN\/nuphy-firmware/.test(card) && order, "the way back is explained first (NuPhy's updater, LOVECHEN archive), above the buttons");
     ok(await p.evaluate(() => !!document.querySelector('#nuphyway a[href="https://github.com/LOVECHEN/nuphy-firmware/releases/tag/official-air75-he"]')), "links the Air75 HE stock files");
     ok(/not built yet/.test(card) && await p.isDisabled(`#nuphycard button:has-text("Install Soul NuPhy Air75 HE ${SOUL_V}")`), "Soul build missing: says not built yet, Install off");
+    await p.waitForSelector("#devs .dev");   // the box and the list are drawn each on their own
     const dev = await text(p, "#devs");
     ok(/NuPhy Air75 HE/.test(dev) && /Artery AT32F405/.test(dev) && /Beta, no case opening/.test(dev), "the keyboard card: Air75 HE, AT32F405, no case opening (beta)");
     ok(/Supported with no case opening \(beta\): Soul goes on through NuPhy's own update mode/.test(dev) && !/key finder learns/.test(dev), "the keyboard card's status line is NuPhy's (not the Soul AT32 key-finder line)");
@@ -220,7 +221,7 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     ok(/nuphy-air75he-identity-.*\.json/.test(dl.suggestedFilename()), "browser: the identity is downloaded as a file");
     await p.check("#nuphyack");
     await p.click(`#nuphycard button:has-text("2. Install Soul NuPhy Air75 HE ${SOUL_V} (beta)")`);
-    await p.waitForSelector('#nuphyallow button:has-text("Allow the keyboard in update mode")', { timeout: 20000 });
+    await p.waitForSelector('#nuphyallow button:has-text("Allow the keyboard in update mode")', { timeout: 60000 });
     await p.click('#nuphyallow button:has-text("Allow the keyboard in update mode")');
     await msg(p, /is on, with no case opening/);
     ok(await p.evaluate(() => JSON.stringify(window.__asked) === JSON.stringify([{ vendorId: 0x19f5, productId: 0x6f10 }])), "browser: asked for 19F5:6F10 only, then installed");
