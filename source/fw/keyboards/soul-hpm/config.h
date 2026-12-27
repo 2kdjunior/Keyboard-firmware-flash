@@ -52,4 +52,6 @@
 // 3.0: the scan runs by itself (machine timer, ADC0's sequence mode;
 // soul_hpm_hw.c)
 #define SA_CHAIN 1
+// Keys that move or are held are read between the addresses ("always reading")
+#define SA_CHAIN_LIVE 1
 #include "soul_chain_config.h"

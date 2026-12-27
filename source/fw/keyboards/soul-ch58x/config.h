@@ -44,4 +44,7 @@
 // has one ADC without a sequence of inputs.)
 // The keys are worked on while the next ones settle
 #define SA_SETTLE_WORK 1
+// Keys that move or are held are read between the columns ("always reading",
+// soul_walk_live.h), and a change goes out in the middle of the scan
+#define SA_WALK_LIVE 1
 #include "soul_chain_config.h"

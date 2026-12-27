@@ -29,6 +29,11 @@
  *                                      meanwhile is not lost)
  *   SA_PORT_OP(h, o)                   one write of a select (default below)
  *
+ * SA_CHAIN_PACK (in the chip's board_def.h): the chip works a visit's sequence
+ * out beforehand, in sa_hw_chain_pack(v, own). `own`: the scan's visit of the
+ * same address when v is a live one, else NULL. sa_port_setup does it for the
+ * scan's.
+ *
  * and calls sa_chain_isr() from the interrupt.
  *
  * SA_PORT_MAPPED: the finder's pin ids stand for other pins on the chip. It
@@ -272,6 +277,9 @@ bool sa_hw_chain_shot(const sa_visit_t *v, uint32_t settle_us, uint16_t *to) {
   sa_visit_t one = *v;
   one.osq1 = 0;
   one.n = 1;
+#if defined(SA_CHAIN_PACK)
+  sa_hw_chain_pack(&one, NULL);
+#endif
   h->live_now = false;
   for (uint32_t i = 0; i < v->n; i++) {
     sa_chain_kick(h, &one, &to[i],

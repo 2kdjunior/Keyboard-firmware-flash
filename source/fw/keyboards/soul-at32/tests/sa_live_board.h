@@ -3,6 +3,8 @@
  * MAD68 HE Limited, the MadLions V1 boards, Keychron's): the stand-ins and
  * the start-up sa_holds_test.c has for those, without their wiring blocks.
  * The build has the keyboard's own config.h (fw/tests/boards/flags.py).
+ * A universal build on another chip (soul-ch32v, soul-hpm ..) gets a 64-key board
+ * with eight addresses and eight inputs, or CHAIN_ADDRESSES of them.
  */
 #include "common.h"
 #include "distance.h"
@@ -17,7 +19,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#if defined(SOUL_AT32_UNIVERSAL)
+#include "soul_at32.h"
+#if !defined(CHAIN_ADDRESSES)
+#define CHAIN_ADDRESSES 8
+#endif
+#define NKEYS 64
+#undef ADC_NUM_MUX_INPUTS
+#define ADC_NUM_MUX_INPUTS ((NKEYS + CHAIN_ADDRESSES - 1) / CHAIN_ADDRESSES)
+#undef ADC_OVERSAMPLE
+#define ADC_OVERSAMPLE 1
+#else
 #define NKEYS LIVE_BOARD_KEYS
+#endif
 static uint32_t now_us;
 static int failures;
 
@@ -62,6 +76,16 @@ bool soul_vendor_command(const uint8_t *in, uint8_t *out, bool *handled) {
 const soul_board_t soul_board = {.num_keys = NUM_KEYS,
                                  .bootmagic_key = SOUL_BOARD_NONE};
 bool soul_board_ok(void) { return false; }
+#endif
+
+#if defined(SOUL_AT32_UNIVERSAL)
+const sa_block_t *sa_block(void) { return NULL; }
+const sa_block_t *sa_block_written(void) { return NULL; }
+uint8_t sa_key(uint8_t which) { return which; }
+bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
+  return (void)in, (void)out, *handled = false;
+}
+uint16_t analog_rest_hint(uint8_t key) { return (void)key, 0; }
 #endif
 
 // The rest of the driver (the readings are sa_live_test.c's)

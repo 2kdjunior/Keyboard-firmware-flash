@@ -458,6 +458,15 @@ input that is not measured surely enough keeps the whole wait. A live reading of
 still is compared with the scan's own: when 16 of them are more than 4 counts apart on average there is
 no early one until the next power-up, and when whole-wait ones are more than 8 apart, no live read.
 
+**The CH32V, HPM and CH58x builds** (`soul-ch32v`, `soul-hpm`, `soul-ch58x` and their variants; none has
+run on a keyboard): one live reading a scan while keys are held, two while one moves or keys on more than two
+addresses are down, none with more than 12 keys down, as far as it goes from the key's own turn. On CH58x, whose
+scan does not run by itself, they are made in the scan's own loop (`include/soul_walk_live.h`), not behind a
+counter or shift register of more than 16 steps. HPM boards with row power switches use the plain scan and have
+none. A live reading must lie between the scan's own before and after it: more than 8 counts off on average over
+16, twice in a row (or 40 once), and there are none until the next power-up ([6] = 2,
+`include/soul_live_check.h`).
+
 `DE 16 set on`: [2] 0 read, 1 set; [3] 1 on, 0 off. Reply: [1] 0 ok, 4 not saved (up to 3.1.1 an ok
 left the byte of the reply before there: go by [2]); [2] on now;
 [3] 1 = the scan runs by itself (without that there is no live read either). Saved in the

@@ -557,7 +557,7 @@ static void sw_step_to(sw_walk_t *k, const sw_stage_t *s, uint8_t target) {
   }
 }
 
-static void sw_set_state(sw_walk_t *k, uint8_t stage, uint8_t state) {
+static void sw_drive_state(sw_walk_t *k, uint8_t stage, uint8_t state) {
   const sw_stage_t *s = &k->w->stage[stage];
   switch (s->kind) {
   case SW_STAGE_BINARY:
@@ -578,7 +578,31 @@ static void sw_set_state(sw_walk_t *k, uint8_t stage, uint8_t state) {
     sw_step_to(k, s, state);
     break;
   }
-  sw_hw_delay_us(sw_settle_us(k->w, s));
+}
+
+static void sw_set_state(sw_walk_t *k, uint8_t stage, uint8_t state) {
+  sw_drive_state(k, stage, state);
+  sw_hw_delay_us(sw_settle_us(k->w, &k->w->stage[stage]));
+}
+
+// Go to a site for the next sw_read. @return how long to wait before that (us)
+uint32_t sw_goto(sw_walk_t *k, uint16_t site) {
+  const sw_wiring_t *w = k->w;
+  uint8_t st[SW_MAX_STAGES], input;
+  sw_site_split(w, site, st, &input);
+  bool changed = !k->cur_valid;
+  for (uint8_t s = 0; s < w->nstages; s++) {
+    changed |= st[s] != k->cur[s];
+    if (!changed)
+      continue;
+    k->cur[s] = st[s];
+    if (s + 1 == w->nstages)
+      sw_drive_state(k, s, st[s]);
+    else
+      sw_set_state(k, s, st[s]);
+  }
+  k->cur_valid = true;
+  return changed && w->nstages ? sw_settle_us(w, &w->stage[w->nstages - 1]) : 0;
 }
 
 static uint16_t sw_sample(const sw_walk_t *k, uint8_t input) {

@@ -12,6 +12,7 @@ interrupt, the interrupt controller for ADC0, sequences and single readings
 that take their time (31 clocks of 40 MHz each).
 
     python3 check_hpm_chain_emu.py build/soul-hpm/firmware.elf [boards=mux] [speed=1] [learnt=us]
+                                   [live=mux]
 """
 import re
 import subprocess
@@ -182,6 +183,7 @@ class Kb(core.Core):
             if A + 0x400 <= a < A + 0x440:
                 ch = (a - A - 0x400) // 4
                 self.cycles += 31 * 12
+                self.board.live = False
                 return 1 << 16 | self.board.read(ch, self.cycles - 21 * 12) << 4
             return old(uc, off, size, u)
         return f
@@ -221,6 +223,7 @@ class Kb(core.Core):
             return
         t = self.cycles
         self.settles.append((t - self.board.at) / US)
+        self.board.sequence([[get(A + 0x810 + 4 * i, 0) & 31 for i in range(n)]], t)
         words = b""
         for i in range(n):
             ch = get(A + 0x810 + 4 * i, 0) & 31
@@ -245,6 +248,11 @@ def main():
             print(f"{n:8} {'by itself' if kb.chain_on() else 'plain'}: {us:.0f} us, {kb.board.nk * 1e6 / us:,.0f} readings/s, "
                   f"the matrix takes one every {seen:.0f} us", flush=True)
         return
+    if "live" in OPT:
+        for n in OPT["live"].split(","):
+            bm.live_checks(Kb, n, ms=0.3)
+        print(f"\n{len(bm.FAILS)} failed" if bm.FAILS else "\nall checks passed")
+        sys.exit(1 if bm.FAILS else 0)
     bm.checks(Kb, names, ms=0.3)
     print(f"\n{len(bm.FAILS)} failed" if bm.FAILS else "\nall checks passed")
     sys.exit(1 if bm.FAILS else 0)
