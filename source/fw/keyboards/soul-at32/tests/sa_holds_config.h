@@ -48,3 +48,6 @@
 #define MATRIX_COMMON_MODE 120
 #define SOUL_AT32_VENDOR 2 // SOUL_VENDOR_RONGYUAN
 #endif
+#if defined(SA_USB_LOCK)
+void sa_lock_loaded(void); // (sa_live_test.c: include/soul_at32_hw.h)
+#endif

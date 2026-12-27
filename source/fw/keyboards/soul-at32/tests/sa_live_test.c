@@ -166,7 +166,64 @@ uint32_t analog_column_cycles(uint32_t c) { return cyc[c]; }
 uint32_t analog_frame_count(void) { return frames; }
 uint16_t __wrap_analog_read(uint8_t key) { return key < NKEYS ? value[key] : 0; }
 
+#if defined(SA_USB_LOCK)
+// In step with the PC: the order sa_lock_pick makes of it (src/hardware/
+// at32f405xx/soul_at32_hw.c), for a PC that asks every 125 us and 40 ppm
+static uint32_t lock_keys;
+static int lock_slot = -1, lock_third, last_out = -1;
+static bool lock_left, lock_more;
+static double lock_at, again_settle;
+void sa_lock_loaded(void) {}
+static void lock_pick(void) {
+  const double post = 4 * 41 / 27.0 + 1, other = SETTLE + 10 * CONV + 1;
+  const double live = live_settle + post, again = 3 + post;
+  again_settle = 0;
+  if (lock_slot < 0)
+    return;
+  if (t_now > lock_at) {
+    while (t_now > lock_at)
+      lock_at += 125.005;
+    lock_left = true;
+    lock_third = lock_third ? lock_third - 1 : 2;
+    lock_more = slots > 1 || !lock_third;
+  }
+  if (!lock_left) {
+    if (slots == 1)
+      out_live = -1;
+    return;
+  }
+  const double t = lock_at - t_now;
+  const bool same = last_out == lock_slot;
+  const double over = t - (same ? again : live);
+  if (over < -2)
+    return;
+  if (t >= other + live + again) {
+    if (out_live < 0)
+      return;
+    if (!lock_more || (slots == 1 && t < other + 2 * live)) {
+      out_live = -1;
+      return;
+    }
+    lock_more = false;
+    if (slots > 1 && out_live == lock_slot)
+      out_live = (lock_slot + 1) % slots, turn = (uint8_t)(out_live + 1);
+    return;
+  }
+  again_settle = same ? 3 : live_settle;
+  if (same || over < again) {
+    if (over > 0)
+      again_settle = t - post;
+    lock_left = false;
+  }
+  out_live = lock_slot;
+}
+#endif
+
 void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
+#if defined(SA_USB_LOCK)
+  lock_keys = every >> 8;
+  lock_slot = -1;
+#endif
   slots = 0;
   every_ = (uint8_t)every;
   if (!live_on)
@@ -183,7 +240,15 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
     }
     if (slot_n[s] < 3)
       slot_key[s][slot_n[s]++] = keys[j];
+#if defined(SA_USB_LOCK)
+    if (lock_keys >> j & 1u)
+      lock_slot = lock_slot == -1 || lock_slot == s ? s : -2;
+#endif
   }
+#if defined(SA_USB_LOCK)
+  if (slots == 1)
+    lock_slot = 0;
+#endif
 }
 bool analog_live_take(analog_live_t *out) {
   if (head == tail)
@@ -196,7 +261,13 @@ bool analog_live_take(analog_live_t *out) {
 
 // The next address, start to end: its readings are in at t_now
 static void visit(void) {
+#if defined(SA_USB_LOCK)
+  lock_pick();
+  last_out = out_live;
+  t_now += out_live < 0 ? SETTLE : again_settle > 0 ? again_settle : live_settle;
+#else
   t_now += out_live >= 0 ? live_settle : SETTLE;
+#endif
   if (out_live >= 0) {
     analog_live_t *r = &ring[head % 4];
     const int s = out_live;
