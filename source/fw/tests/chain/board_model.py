@@ -326,6 +326,9 @@ def live_checks(start, name, ms=1.0, slower=0.15, noise=1.5):
 
     kb = start(name, noise=noise)
     b = kb.board
+    # (Its calibration at the start comes first)
+    while int.from_bytes(kb.uc.mem_read(kb.S["key_matrix"] + 4, 2), "little") == 4095:
+        kb.run_us(5000)
     kb.run_us(4000 * ms)
     still, live, gaps = _scan(kb, 12_000 * ms)
     # (a wild reading of a key at rest may be the start of a stroke: a look)

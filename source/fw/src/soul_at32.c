@@ -38,7 +38,7 @@
 #include <stddef.h>
 #include <string.h>
 
-#if defined(SA_CHAIN)
+#if defined(SA_CHAIN) || defined(SA_WALK_LIVE)
 #include "matrix.h"
 #include "soul.h"
 #include "wear_leveling.h"
@@ -530,6 +530,9 @@ static uint8_t sa_col_start[ANALOG_MAX_COLUMNS + 1]; // into sa_order_*
 static uint32_t sa_col_seq[ANALOG_MAX_COLUMNS];
 static uint32_t sa_col_cyc[ANALOG_MAX_COLUMNS];
 static void sa_column_in(uint32_t c);
+#if defined(SA_WALK_LIVE)
+static bool swl_visit(const sa_scan_t *s, uint32_t c);
+#endif
 #if defined(SA_HOST_TEST)
 uint32_t board_cycle_count(void);
 void matrix_column_hook(void);
@@ -578,8 +581,12 @@ SA_WALK static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t 
     if (cols && addr != cur_addr) {
       // The addresses of a column read: it goes to the matrix. The next
       // address goes out, its settle time is spent working on what is in
-      if (i && i == sa_col_start[col + 1])
+      if (i && i == sa_col_start[col + 1]) {
         sa_column_in(col++);
+#if defined(SA_WALK_LIVE)
+        swl_visit(s, col - 1u);
+#endif
+      }
       sa_set_addr(s, (uint32_t)addr);
       const uint32_t at = sa_hw_cycles();
       matrix_column_hook();
@@ -610,8 +617,13 @@ SA_WALK static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t 
 #if defined(ANALOG_HAS_COLUMN_HOOK)
   // The last address: the main loop's matrix_scan works on it (while the
   // head start below lets the first address settle)
-  if (cols && n && col < sa_col_n)
+  if (cols && n && col < sa_col_n) {
     sa_column_in(col);
+#if defined(SA_WALK_LIVE)
+    if (swl_visit(s, col))
+      cur_addr = -1; // (another one is out)
+#endif
+  }
 #endif
   if (play && sa_ahead_ok(s, sites, n)) {
     const uint8_t first = SA_SITE_ADDR(sites[0]);
@@ -827,6 +839,15 @@ uint32_t analog_column_cycles(uint32_t column) {
 }
 #endif
 
+#if defined(SA_WALK_LIVE)
+#include "soul_walk_live.h"
+static uint32_t swl_scan_us;
+uint32_t analog_scan_us(void) {
+  // (A walk after a long stop is none)
+  return swl_scan_us < 20000u ? swl_scan_us : 0;
+}
+#endif
+
 SA_SETUP static void sa_load(void) {
   sa_active = sa_hw_page();
   sa_order_n = 0;
@@ -920,7 +941,28 @@ void analog_task(void) {
   const sa_block_t *b = sa_block();
   if (!b)
     return;
+#if defined(SA_WALK_LIVE)
+  // How long a scan takes, live readings and all
+  static uint32_t began;
+  const uint32_t now = board_cycle_count();
+  swl_scan_us = (now - began) / (F_CPU / 1000000u);
+  began = now;
+#endif
   if (sa_wire) {
+#if defined(SA_WALK_LIVE)
+    // A column at a time: the matrix has it, and its changes go out, before the
+    // next one
+    for (uint32_t c = 0; c < sa_col_n; c++) {
+      const uint32_t j = sa_col_start[c];
+      sw_read(&sa_wire_walk, &sa_order_site[j], sa_col_start[c + 1] - j,
+              &sa_order_val[j]);
+      sa_column_in(c);
+      swl_visit(NULL, c);
+      if (c + 1u < sa_col_n)
+        matrix_column_hook();
+    }
+    return;
+#endif
     sw_read(&sa_wire_walk, sa_order_site, sa_order_n, sa_order_val);
 #if defined(ANALOG_HAS_COLUMN_HOOK)
     for (uint32_t c = 0; c < sa_col_n; c++)
@@ -1743,52 +1785,16 @@ SA_LIVE static void sa_live_agree(uint32_t k, int32_t raw16, bool early) {
   sa_agree[k].was = raw16;
 }
 #elif defined(SA_LIVE_PROVED)
-// Does a live reading say the same as the scan's own of that key? One key after
-// the other: the scan's must lie between the live ones before and after it. Off
-// by SA_AGREE_MOST counts on average over 16 of them, twice in a row, or by far
-// more once: no more live readings until the next power-up. (A key too fast for
-// the main loop is off by a few counts too, but never 32 times)
-#define SA_AGREE_N 16
-#define SA_AGREE_MOST 8 // counts
-#define SA_AGREE_FAR 40
-static struct {
-  uint32_t seq, sum; // 1/16 counts
-  int32_t was;
-  uint8_t key, n; // (key 0xFF: the next one read)
-  bool again;
-} sa_agree = {.key = 0xFF};
+#include "soul_live_check.h"
+static live_check_t sa_agree = {.key = LC_NONE};
 
 static void sa_live_agree(uint32_t k, int32_t raw16) {
-  const uint8_t key = sa_live_set.key[k];
-  if (sa_agree.key == 0xFF)
-    memset(&sa_agree, 0, sizeof(sa_agree)), sa_agree.key = key;
-  if (key != sa_agree.key)
-    return;
-  const uint32_t j = sa_live_set.at[k];
-  const uint32_t seq = sa_ram.chain.hw.seq[sa_live_set.col[k]];
-  const int32_t was = sa_agree.was;
-  if (sa_agree.seq && seq != sa_agree.seq) {
-    const int32_t own = (int32_t)sa_order_val[j] * 16;
-    const int32_t lo = raw16 < was ? raw16 : was, hi = raw16 < was ? was : raw16;
-    sa_agree.sum += (uint32_t)(own < lo ? lo - own : own > hi ? own - hi : 0);
-    if (++sa_agree.n == SA_AGREE_N) {
-      const uint32_t sum = sa_agree.sum;
-      const bool off = sum > SA_AGREE_MOST * 16 * SA_AGREE_N;
-      if (off && (sa_agree.again || sum > SA_AGREE_FAR * 16 * SA_AGREE_N)) {
-        sa_live_bad = 2;
-        sa_live_set.n = 0xFF; // (the order is made again)
-      }
-      sa_agree.again = off;
-      sa_agree.n = 0;
-      sa_agree.sum = 0;
-      if (!off) {
-        sa_agree.key = 0xFF;
-        return;
-      }
-    }
+  if (live_check(&sa_agree, sa_live_set.key[k],
+                 sa_ram.chain.hw.seq[sa_live_set.col[k]],
+                 (int32_t)sa_order_val[sa_live_set.at[k]] * 16, raw16)) {
+    sa_live_bad = 2;
+    sa_live_set.n = 0xFF; // (the order is made again)
   }
-  sa_agree.seq = seq;
-  sa_agree.was = raw16;
 }
 #endif
 
@@ -1842,9 +1848,7 @@ SA_LIVE void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
 #if defined(SA_EARLY_LIVE)
   memset(sa_agree, 0, sizeof(sa_agree));
 #elif defined(SA_LIVE_PROVED)
-  // (Goes on with its key when others come and go)
-  if (sa_agree.key != 0xFF && !memchr(keys, sa_agree.key, n))
-    sa_agree.key = 0xFF;
+  live_check_keys(&sa_agree, keys, n);
 #endif
 #if defined(SA_LIVE_EVEN)
   uint32_t moves = 0, cols = 0; // (bits of addresses, and of columns)
@@ -3203,6 +3207,9 @@ SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
 #endif
     if (op >= 20)
       return sa_settle_command(in, out);
+#elif defined(SA_WALK_LIVE)
+    if (op == 22)
+      return swl_command(in, out);
 #endif
     if (op >= 5)
       return sa_wire_command(in, out);

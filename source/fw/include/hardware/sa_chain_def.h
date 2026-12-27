@@ -16,6 +16,11 @@
 #define ANALOG_HAS_COLUMN_SEQ 1
 #define ANALOG_HAS_COLUMN_HOOK 1
 #endif
+#if defined(SA_WALK_LIVE)
+#define ANALOG_HAS_LIVE 1
+#define ANALOG_LIVE_FAST 3 // (every third live reading goes to a held key)
+#define ANALOG_HAS_SCAN_US 1
+#endif
 #if defined(SA_CHAIN)
 #define ANALOG_HAS_FRAME_COUNT 1
 #define ANALOG_HAS_LIVE 1

@@ -3126,6 +3126,16 @@ MATRIX_COLD static void matrix_live_send(void) {
   const uint8_t *const keys = live_key;
   const uint32_t n = live_n;
 #endif
+#if defined(SA_LIVE_EVEN)
+  // (More keys down than fingers: a hand or the desk. The main loop of the
+  // slower chips has enough to do with them)
+  uint32_t down = 0;
+  for (uint32_t w = 0; w < M_ARRAY_SIZE(matrix_pressed); w++)
+    for (uint32_t bits = matrix_pressed[w]; bits; bits &= bits - 1)
+      down++;
+  if (down > 12)
+    n = 0;
+#endif
   analog_live_set(keys,
 #if defined(MATRIX_LIVE_SWITCH)
                   // ("Always reading" turned off in the program)

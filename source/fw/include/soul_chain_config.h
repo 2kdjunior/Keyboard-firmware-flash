@@ -16,6 +16,8 @@
 #define SA_PLAY_SETTLE_US 20
 #define SA_MADLIGHT_SETTLE_US SA_PLAY_SETTLE_US
 #define MATRIX_CHANGE_HOOK 1
+#elif defined(SA_WALK_LIVE)
+#define MATRIX_CHANGE_HOOK 1
 #endif
 
 // Rapid Trigger noise guard, quiet keys, key filter 2 (src/matrix.c): the
@@ -26,7 +28,7 @@
 #endif
 #define MATRIX_FILTER2 600
 
-#if defined(SA_CHAIN_LIVE) && !defined(SA_NO_LIVE)
+#if (defined(SA_CHAIN_LIVE) || defined(SA_WALK_LIVE)) && !defined(SA_NO_LIVE)
 // "Always reading" (3.1.2, src/matrix.c "Live read"): a key that moves or is
 // held is read again between the addresses of the scan, one or two a scan, and
 // checked against the scan's own readings all the time
