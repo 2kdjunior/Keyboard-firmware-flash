@@ -390,11 +390,13 @@ export function createAt32UI(ctx) {
     const chip = await dfu.read(0x08000000, 0x8000 + PAGE);
     if (describeDump(chip).kind === "instant") throw new Error("The keyboard in recovery mode is a Soul Instant 68, not the one being updated. Nothing was written.");
     const build = buildOfFile(chip, 0), begun = startsCut(chip, soul);
-    if (!begun && build !== updating.build && !buildVersion(build)) {
+    const page = await dfu.read(SETUP_AT, PAGE);
+    // (a key setup there: half of a Soul this program doesn't carry, from an update an older one began)
+    if (!begun && build !== updating.build && !buildVersion(build) && new TextDecoder().decode(page.subarray(0, 8)) !== "SOULAT32") {
       const what = describeDump(await dfu.read(0x08000000, PROGRAM_KB * 1024));
       if (what.kind !== "soul") throw new Error(`This is not ${name}: its chip holds another firmware. Nothing was written. Unplug it and plug in ${name}. To do something else with this keyboard, press This is another keyboard.`);
     }
-    if ((begun || build === updating.build) && updating.setup && updating.setup === await sha256(await dfu.read(SETUP_AT, PAGE))) return true;
+    if ((begun || build === updating.build) && updating.setup && updating.setup === await sha256(page)) return true;
     onlyOne(await recoveryDevices(), "in recovery mode");
     return confirm(`Is this ${name}?\n\nThe program can't tell from what is on its chip. Press OK only if you are sure: the update is finished then. On another keyboard it would replace the firmware without a copy of it.`);
   }

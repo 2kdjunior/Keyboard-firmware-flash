@@ -508,7 +508,7 @@ import { checkFirmwareFile } from "./fwcheck.mjs";
 import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
 import { newcomer, onlyOne, isWriting, kept as keptCopy } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
 import { readStockBoard } from "./boardread.mjs";
-import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
+import { blockFromRead, patchFirmware, parseBlock, boardFromBlock, blockOf } from "./boardpatch.mjs";
 import { FIRMWARE_V1, FIRMWARE_AT32, FIRMWARE_CASEFREE } from "./devices.mjs";
 import { buildOnKeyboard, buildVersion, compareVersions, settingsKept } from "./at32version.mjs";
 import { createAt32UI } from "./at32ui.mjs";
@@ -573,6 +573,11 @@ function showProfile(p) {
 let kbId = null, kbName = "";
 let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend = false;
 let kcName = new Map();
+// The keys Soul brought later, by the 2.x they came with: they do nothing on an
+// older one, so they are not offered there (one that is on a key keeps its name)
+const KC_SINCE = { 0xf9: 8, 0xe1: 10, 0xfa: 10, 0xfb: 10, 0xfc: 10, 0xfd: 10, 0xfe: 10, 0xe2: 13, 0xe3: 13, 0xe4: 13, 0xe5: 13 };
+let soulMinor = 99;
+const kcOffered = () => [...kcName.entries()].filter(([v]) => (v < BOARD.moMin || v >= BOARD.moMin + 8) && soulMinor >= (KC_SINCE[v] || 0));
 // called after the key picture is painted (selection or layer changed)
 const paintHooks = [];
 // 2.06 game keys: Lowest point mode, Quick Stop, Multi-tap, full-press keys
@@ -1492,7 +1497,7 @@ const KC_PLAIN = { 0: "None (does nothing)", 1: "Transparent (uses the layer bel
   0xe4: "Rapid Trigger less sensitive (0.05 mm)", 0xe5: "Rapid Trigger more sensitive (0.05 mm)" };
 function fillKc() {
   const v0 = $("kc").value;
-  $("kc").innerHTML = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => `<option value="${v}">${esc(KC_PLAIN[v] || pcKeys.get(v) || n.replace(/^KC_|^SP_/, ""))}</option>`).join("")
+  $("kc").innerHTML = kcOffered().map(([v, n]) => `<option value="${v}">${esc(KC_PLAIN[v] || pcKeys.get(v) || n.replace(/^KC_|^SP_/, ""))}</option>`).join("")
     + [1, 2, 3].map((l) => `<option value="${BOARD.moMin + l}">Hold for layer ${l} (MO(${l}))</option>`).join("");
   if (v0) $("kc").value = v0;
 }
@@ -1654,7 +1659,7 @@ async function drawScan(my) {
       state = "It is in update mode (the MadLions updater is waiting for a file). " + (k.status === "ready" ? "" : STATUS_TEXT[k.status] + ".");
       if (k.status === "ready" && fw) actions.push([`Install ${fw.name} ${fw.version}`, () => install(k, null)]);
       const built = k.status === "family" ? loadBuilt(k.productId) : null;
-      if (built) actions.push([`Install Soul ${FIRMWARE_V1.version}`, async () => { if (await install(k, built)) keepBuilt(k.productId, null); }]);
+      if (built) actions.push([`Install Soul ${FIRMWARE_V1.version}`, async () => { if (await install(k, await builtNow(built))) keepBuilt(k.productId, null); }]);
       if (k.status === "family" && loadStockFile(k.pid)) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
       if (k.status === "ready" || k.status === "family") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
     } else state = STATUS_TEXT[k.status] + ".";
@@ -2529,7 +2534,7 @@ let palTab = 0;
 const codeText = (v) => (v === 0 ? "nothing" : v === 1 ? "same as Main" : v === 42 ? "Space" : v >= BOARD.moMin && v < BOARD.moMin + 8 ? `hold for ${LAYER_NAMES[v - BOARD.moMin]}` : label(v) || kcName.get(v) || `code ${v}`);
 function drawPalette() {
   const q = $("kcsearch").value.trim().toLowerCase().replace(/\s+/g, "_");
-  const all = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => [v, n.replace(/^KC_|^SP_/, "")]);
+  const all = kcOffered().map(([v, n]) => [v, n.replace(/^KC_|^SP_/, "")]);
   const plain = (n) => { const t = n.replace(/_/g, " ").toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
   const chip = ([v, n]) => `<button data-kcv="${v}" title="${esc(KC_PLAIN[v] || pcKeys.get(v) || plain(n))}">${esc(label(v) || plain(n))}</button>`;
   $("kcpal").classList.toggle("found", !!q); $("kcpaltabs").classList.toggle("hidden", !!q);
@@ -2741,7 +2746,7 @@ import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10:
 import { createKeyJobs } from "./keyjobs.mjs";
 const keyJobs = createKeyJobs(Object.create(ctx208, {
   layer: { value: () => +$("layer").value || 0 },
-  kcList: { value: () => [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8)
+  kcList: { value: () => kcOffered()
     .map(([v, n]) => [v, KC_PLAIN[v] || pcKeys.get(v) || ((t) => t[0].toUpperCase() + t.slice(1))(n.replace(/^KC_|^SP_/, "").replace(/_/g, " ").toLowerCase())])
     .concat([1, 2, 3].map((l) => [BOARD.moMin + l, `Hold for layer ${l} (MO(${l}))`])) },
 }));
@@ -2882,13 +2887,13 @@ async function readSoulUpdate(info, soulVer) {
   const vendor = info.at32 ? at32ui.info?.vendor || 0 : 0;
   if (BOARD.instant) {
     const v = await instantVersion(link);
-    soulUpd = { name: BOARD.name, from: v.from, to: FIRMWARE_INSTANT.version, state: v.state, go: () => instantui.update(kb) };
+    soulUpd = { name: BOARD.name, from: v.from, to: FIRMWARE_INSTANT.version, state: v.state, keeps: v.state === "newer" ? "check" : undefined, go: () => instantui.update(kb) };
   } else if (info.at32) {
     const fw = vendor ? FIRMWARE_CASEFREE[vendor] : FIRMWARE_AT32;
     if (!fw) return;
     const from = buildVersion(await buildOnKeyboard(link, vendor));
     const d = from ? compareVersions(from, fw.version) : 0;
-    soulUpd = { name: "Soul AT32", from, to: fw.version, keeps: settingsKept(vendor, from), state: !from ? "unknown" : d < 0 ? "older" : d > 0 ? "newer" : "same",
+    soulUpd = { name: "Soul AT32", from, to: fw.version, keeps: from && d <= 0 ? settingsKept(vendor, from) : "check", state: !from ? "unknown" : d < 0 ? "older" : d > 0 ? "newer" : "same",
       go: () => (vendor ? cfui.soulUpdate(kb || at32Kb, vendor) : at32ui.update(kb || at32Kb)) };
   } else {
     // Without a board block only the MAD68 HE Limited's own build, by its USB
@@ -2898,7 +2903,7 @@ async function readSoulUpdate(info, soulVer) {
     const fw = BOARD.generic ? FIRMWARE_V1 : FIRMWARE[0x105c];
     const from = /^[\d.]+$/.test(soulVer) ? soulVer : null;   // "2.04 or older" is older than anything here
     const d = from ? compareVersions(from, fw.version) : -1;
-    soulUpd = { name: "Soul firmware", from: from || soulVer, to: fw.version, state: d < 0 ? "older" : d > 0 ? "newer" : "same",
+    soulUpd = { name: "Soul firmware", from: from || soulVer, to: fw.version, state: d < 0 ? "older" : d > 0 ? "newer" : "same", keeps: d > 0 ? "check" : undefined,
       go: BOARD.generic ? updateV1 : async () => install(await soulCard(), null, true) };
   }
 }
@@ -2911,13 +2916,22 @@ async function updateV1() {
   if (!blk?.ok) throw new Error("The keyboard's Soul board settings could not be read, so nothing was changed. Use Rebuild Soul from the stock firmware (Settings, Firmware).");
   const entry = targetFor(k);   // its update mode, when this PC has not learnt it yet
   if (entry && entry.boot == null) learnBoot(entry, blk.stockBoot);
-  const file = FIRMWARE_V1.file(blk.numKeys);
-  const generic = desktop ? await desktop.readBundled(file) : new Uint8Array(await (await fetch(file)).arrayBuffer());
-  const built = patchFirmware(generic, block);
+  const built = patchFirmware(await genericV1(blk.numKeys), block);
   // Kept until Soul runs again: stopped half way, the update-mode card can
   // put the same file on without the stock firmware
   keepBuilt(blk.stockBoot, built);
   if (await install(k, built, true)) keepBuilt(blk.stockBoot, null);
+}
+async function genericV1(numKeys) {
+  const file = FIRMWARE_V1.file(numKeys);
+  return desktop ? desktop.readBundled(file) : new Uint8Array(await (await fetch(file)).arrayBuffer());
+}
+// The file an older program kept for an update that stopped half way: the same
+// board in the Soul of now
+async function builtNow(kept) {
+  if (parseFirmware(kept).version === FIRMWARE_V1.version) return kept;
+  const block = blockOf(kept), blk = block && parseBlock(block);
+  try { return blk?.ok ? patchFirmware(await genericV1(blk.numKeys), block) : kept; } catch { return kept; }   // (another block layout: what it kept goes on, the update is offered after)
 }
 const BUILT_KEY = (boot) => `soulhe-built-${boot}`;
 function keepBuilt(boot, bytes) { try { if (bytes) localStorage.setItem(BUILT_KEY(boot), b64(bytes)); else localStorage.removeItem(BUILT_KEY(boot)); } catch { /* full */ } }
@@ -2939,7 +2953,8 @@ async function runSoulUpdate() {
   await scan();
   showUpdate();
 }
-// keeps: at32version.mjs settingsKept (none: always kept)
+// keeps: at32version.mjs settingsKept (none: always kept). An older Soul over a
+// newer one starts its settings over when the newer one saves them another way
 const staysWords = (keeps, all) => (keeps === false ? "keys stay set up" : keeps === "check" ? "keys stay set up, but check your settings after" : all);
 function showUpdate() {
   const on = soulUpd?.state === "older" && !!(kb || at32Kb) && updHidden !== `${kbId} ${soulUpd.to}`;
@@ -2952,7 +2967,7 @@ $("updlater").addEventListener("click", () => { updHidden = `${kbId} ${soulUpd?.
 const updateLine = () => (!soulUpd ? "" : soulUpd.state === "older" ? ` It has ${soulUpd.name} ${soulUpd.from}; ${soulUpd.to} is ready to go on.`
   : soulUpd.state === "same" ? ` It has the newest one this program has (${soulUpd.to}).`
   : soulUpd.state === "newer" ? ` It has ${soulUpd.name} ${soulUpd.from}, newer than this program's ${soulUpd.to}: get the newest Soul HE.`
-  : ` This program can't tell which ${soulUpd.name} it has; it comes with ${soulUpd.to}.`);
+  : ` This program can't tell which ${soulUpd.name} it has, maybe a newer one; it comes with ${soulUpd.to}.`);
 const updateAction = () => [soulUpd.state === "older" ? `Update to ${soulUpd.name} ${soulUpd.to}` : `${soulUpd.state === "same" ? "Reinstall" : "Install"} ${soulUpd.name} ${soulUpd.to}`,
   async () => { if (!soulUpd) return; if (soulUpd.state === "older" || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${staysWords(soulUpd.keeps, "keys and settings stay on it")}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
 const isSoulDev = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && hasPage(d, SOUL_USB.usagePage);
@@ -3078,6 +3093,8 @@ async function connected(transport, isPretend, device = null) {
   v207 = !!info.v207; v208 = !!info.v208;
   echoGuardOn = !!info.echoGuard;
   proofOn = !!info.proof;
+  const minor = info.soul ? +info.soul.split(".")[1] : v207 ? 7 : gameKeys ? 6 : 4;
+  if (minor !== soulMinor) { soulMinor = minor; fillKc(); drawPalette(); }
   leftOut = info.leftOut || 0; showSmall(leftOut);
   let noPicture = false;
   if (info.at32) {
@@ -3147,7 +3164,8 @@ async function connected(transport, isPretend, device = null) {
     .map(([t, v]) => `<span>${t}</span><b>${v}</b>`).join("");
   for (const id of ["kpstart", "kpread", "pairsread", "pairssave", "livebtn", "kcset", "rgbsave", "recal", "updater", "freset", "keytestopen", "kcclear", "kcreset"]) $(id).disabled = false;
   for (const id of ["lpon", "lpshow", "lpreset", "qssave"]) $(id).disabled = !gameKeys;
-  if (!gameKeys && !leftOut) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" style="color:var(--warn)">This keyboard runs older Soul firmware. Install 2.07 to get Lowest point mode, Quick Stop and Multi-tap.</p>`);
+  $("lpold")?.remove();   // (the last keyboard's, or this one's before its update)
+  if (!gameKeys && !leftOut) $("lpbox").insertAdjacentHTML("beforeend", `<p class="note" id="lpold" style="color:var(--warn)">Lowest point mode, Quick Stop and Multi-tap need Soul firmware 2.06 or newer. Update it under Settings, Firmware; your settings stay.</p>`);
   showImport();
   document.querySelectorAll("[data-tab]").forEach((b) => { b.disabled = false; b.title = b.textContent.trim(); });
   await at32LightTab();
@@ -3157,7 +3175,7 @@ async function connected(transport, isPretend, device = null) {
   $("presettype").disabled = false;
   document.querySelector('[data-sel="wasd"]').classList.toggle("hidden", !BOARD.pairs.flat().some((k) => k < N));
   $("presetlow").disabled = !gameKeys;
-  $("presetlow").querySelector("small").textContent = gameKeys ? "" : "Needs firmware 2.07";
+  $("presetlow").querySelector("small").textContent = gameKeys ? "" : "Needs Soul 2.06 or newer";
   $("devpill").className = "devpill " + (pretend ? "fake" : "on");
   $("devname").textContent = pretend ? "Pretend keyboard" : boardName();
   // The firmware reports libhmk's version; Soul's own shows in what it can do
