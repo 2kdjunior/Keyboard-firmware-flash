@@ -65,4 +65,7 @@
 #define SA_CHAIN_PACK 1
 // Keys that move or are held are read between the addresses ("always reading")
 #define SA_CHAIN_LIVE 1
+// (Short of RAM: the default profile, only needed while one is reset, is made
+// in the memory of the measured noise, src/eeconfig.c)
+#define EECONFIG_SCRATCH_NOISE 1
 #include "soul_chain_config.h"

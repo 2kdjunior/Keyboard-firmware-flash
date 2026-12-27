@@ -26,7 +26,7 @@
 import { WchIsp, checkImage, wayBackRecord } from "./wchisp.mjs";
 import { HpmIsp, Refused, MEM, FLASH_SIZE, backupStock, installSoul as hpmInstallSoul, restoreStock as hpmRestoreStock, checkStock as hpmCheckStock, checkSoulImage } from "./hpmisp.mjs";
 
-export const SOUL_VERSION = "1.18.1";
+export const SOUL_VERSION = "1.19.0";
 const hex = (v, n = 8) => "0x" + (v >>> 0).toString(16).toUpperCase().padStart(n, "0");
 const le16 = (b, o) => b[o] | (b[o + 1] << 8);
 const le32 = (b, o) => (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0;

@@ -460,7 +460,7 @@ static int16_t col_usual[ANALOG_MAX_COLUMNS];
 #endif
 
 #if defined(MATRIX_LIVE) && defined(MATRIX_COMMON_MODE) &&                     \
-    !defined(MATRIX_NO_COL_STEP)
+    !defined(MATRIX_NO_COL_STEP) && !defined(MATRIX_NO_SHIFTS)
 #define MATRIX_SHIFTS 1
 //--------------------------------------------------------------------+
 // Every sensor moves at once

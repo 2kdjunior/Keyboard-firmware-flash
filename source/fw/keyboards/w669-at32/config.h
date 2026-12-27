@@ -30,6 +30,8 @@
 #define SA_LIVE_GAP_HELD 8
 // Live readings are checked against the scan's own (240 bytes of flash)
 #define SA_LIVE_CHECK 1
+// (No room in the flash for what holds the keys while every sensor moves at once)
+#define MATRIX_NO_SHIFTS 1
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
