@@ -409,7 +409,6 @@ export function mountAddKb(el, env = {}) {
       html: `<div><h2>Ready to install Soul</h2><p>Soul is made for the chip in your keyboard, and your stock firmware just proved the way back. This takes about a minute.</p></div>
         <ul class="akb-tags">${badge(S.way)}</ul><p class="akb-small">${BADGE.pretend.why}</p>
         ${S.soul.small ? `<p class="akb-small" id="akb-smallsoul">${esc(S.soul.notes?.find((n) => /small Soul/.test(n)) || "")}</p>` : ""}
-        ${S.soul.longer ? `<p class="akb-small">Soul is ${Math.ceil(S.soul.longer / 1024)} KB longer than your stock firmware. The recording shows that the maker's updater makes room for that.</p>` : ""}
         ${S.soul.back ? `<p class="akb-small">${BACK.saved}</p>` : ""}
         ${needsTick() ? `<label class="akb-tick"><input type="checkbox" id="akb-oneway"><span>${S.soul.back
           ? "I know this can go wrong. Soul HE worked out the chip from the firmware. If that is wrong, the keyboard stays off until its case is opened."

@@ -70,18 +70,19 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
     const m = await part("anyfw"), l = await part("learn");
     const info = template.image?.info, base = stock.base >>> 0;
     const appOrigin = template.app ?? (info ? base + (info.at || 0) : startOf(stock.bytes, base));
-    // How long a file the maker's updater takes: as recorded, or longer where
-    // the recording shows how. (Flash size: anyfw's flashSize, from the stock file)
-    const room = l.room?.(template);
+    // Never longer than what was recorded: what lies behind it (the maker's settings,
+    // the factory calibration) is not in the recording, so it could not be put back.
+    // (Flash size: anyfw's flashSize, from the stock file)
+    const has = l.room?.(template), room = has && { recorded: has.recorded, most: has.recorded, longer: false, sizeFor: (n) => n };
     const D = template.device, romUpdater = D?.pid === 0xdf11 && [0x0483, 0x2e3c].includes(D.vid);   // the chip's own recovery mode
     const ask = { chip, appOrigin, romUpdater, stock: { bytes: stock.bytes, base }, flashKB: template.flashKB, ramKB: template.ramKB, room };
     let s = await m.soulFor(ask);
     if (!s?.ok && s?.need === "selfErase") s = await m.soulFor({ ...ask, selfErase: true });
     if (!s?.ok) return { ok: false, why: s?.why || "Soul does not fit this keyboard." };
-    let bytes = s.bytes, c = await l.canCarry(template, bytes, { grow: true });
-    if (!c.ok && c.code === "head" && s.image && l.prepare) { bytes = l.prepare(template, stock.bytes, s.image); c = await l.canCarry(template, bytes, { grow: true }); }
+    let bytes = s.bytes, c = await l.canCarry(template, bytes);
+    if (!c.ok && c.code === "head" && s.image && l.prepare) { bytes = l.prepare(template, stock.bytes, s.image); c = await l.canCarry(template, bytes); }
     if (!c.ok) return { ok: false, why: c.why || "The maker's updater would not take a firmware of this size." };
-    return { ok: true, bytes, small: !!s.small, longer: c.longer || 0, notes: s.notes, back: s.back === "maker" || s.back === "rom" };
+    return { ok: true, bytes, small: !!s.small, notes: s.notes, back: s.back === "maker" || s.back === "rom" };
   }
 
   //------------------------------------------------------------------+
@@ -173,11 +174,11 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
   // An error has .written = true when something had already gone over.
   async function write({ template, bytes, vid, pid, from = "stock", other = false, onProgress = () => {}, log = () => {} }) {
     const l = await part("learn"), k = await part("link");
-    const c = await l.canCarry(template, bytes, { grow: true });   // before the keyboard is asked for anything
+    const c = await l.canCarry(template, bytes);   // before the keyboard is asked for anything
     if (!c.ok) throw new Error(c.why);
     if (from === "soul") await leaveSoul();
     const link = await ready(l, k, { template, vid, pid, from, log });
-    try { return await l.replay(template, bytes, link, { onProgress: (f) => onProgress(f), log, otherUnit: other, grow: true }); }
+    try { return await l.replay(template, bytes, link, { onProgress: (f) => onProgress(f), log, otherUnit: other }); }
     catch (e) { if (e.wrote) e.written = true; throw e; }
     finally { await link.close().catch(() => {}); /* it restarted */ }
   }
