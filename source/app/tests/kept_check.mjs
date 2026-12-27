@@ -86,6 +86,37 @@ const cB = { N: big.numKeys, layers: 4, gameKeys: true, v208: true, echoGuard: t
   ok(same(S.matchKeys([44, 44, 4], [4, 44, 44, 44]), [1, 2, 0]), "two keys with the same print pair up in order");
 }
 
+// ---- what is not sure is said (3.1.1): old codes from a keyboard whose rows sit one key further, the Fn layer, keys left out
+{
+  const U = (n) => UI_BOARDS[`${n} (Soul)`], to = (b) => ({ N: b.numKeys, layers: 4, numProfiles: 4, layout: layoutOf(b), name: b.name, caps: b.defaultKeymap[0], def: b.defaultKeymap, travelUm: 4000 });
+  const bare = (b, change = (k) => k) => ({ kind: "profile", keys: b.numKeys, keymap: b.defaultKeymap.map((l, i) => (i ? l : change(l.slice()))), from: { board: "" } });
+  const wrong = [];
+  for (const a of Object.values(UI_BOARDS)) for (const b of Object.values(UI_BOARDS)) {
+    if (a === b || a.numKeys !== b.numKeys) continue;
+    const off = a.defaultKeymap[0].filter((c, k) => c > 1 && c !== b.defaultKeymap[0][k] && b.defaultKeymap[0].includes(c)).length;
+    if (off > 8 && S.sameKeys(bare(a), to(b))) wrong.push(`${a.name} on ${b.name} (${off} keys)`);
+  }
+  ok(!wrong.length, "an old code of another keyboard with as many keys never lands one key further without a word", wrong.join("; "));
+  const q1 = U("Keychron Q1 HE ISO"), at = (c) => q1.defaultKeymap[0].indexOf(kc(c)), swap = (l) => { for (const [x, y] of [["KC_CAPS_LOCK", "KC_LEFT_CTRL"], ["KC_Y", "KC_Z"], ["KC_Q", "KC_A"], ["KC_W", "KC_Z"]]) [l[at(x)], l[at(y)]] = [l[at(y)], l[at(x)]]; return l; };
+  ok(S.sameKeys(bare(q1, swap), to(q1)), "its own old code with AZERTY and Caps remaps still goes on as it is");
+
+  const kbOf = (b) => new Keyboard(fakeKeyboard({ board: { numKeys: b.numKeys, keymap: b.defaultKeymap, pairs: b.pairs } }), b.numKeys), c = (b) => ({ N: b.numKeys, layers: 4, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 });
+  const k68 = new Keyboard(fakeKeyboard(), 68), o = await S.collect(k68, 0, c(BOARD)), w = q1.defaultKeymap[0].indexOf(kc("KC_W"));
+  o.keymap[1][17] = kc("KC_UP");
+  const f = S.fromJson(S.toJson(o, { board: "Soul 68 HE", layout: layoutOf(BOARD), caps: caps68, travel: 4000 })), g = await S.capsFor(f, boards), now = await S.collect(kbOf(q1), 0, c(q1));
+  const m = S.moveKeys(f, g.caps, to(q1), now, 4000, g.def).next, moved = m.keymap[1].map((v, k) => (v !== q1.defaultKeymap[1][k] ? k : -1)).filter((k) => k >= 0);
+  ok(same(moved, [w]) && m.keymap[1][w] === kc("KC_UP"), "Fn layer: only the key you changed goes along, the rest stays what this keyboard came with", JSON.stringify(moved));
+  const n = S.moveNotes(f, g.caps, q1.defaultKeymap[0]);
+  ok(same(n.out, caps68.filter((x) => x > 1 && !q1.defaultKeymap[0].includes(x))) && n.stay.includes(kc("KC_F5")) && !n.stay.includes(kc("KC_A")) && !n.twice.length, "it names the keys left out and the keys here that stay as they are", JSON.stringify(n));
+  // Caps set to Ctrl in a code that doesn't name its keys: which Ctrl is which?
+  const two = bare(BOARD, (l) => { l[CAPS] = kc("KC_LEFT_CTRL"); return l; }), gt = await S.capsFor(two, boards);
+  ok(gt.guess && same(S.moveNotes(two, gt.caps, q1.defaultKeymap[0], true).twice, [kc("KC_LEFT_CTRL")]), "two keys that did the same can't be told apart: named, not guessed in silence");
+  ok(same(S.moveNotes(bare(BOARD), [...caps68.slice(0, 67), 42], caps68).twice, [42]), "two space bars onto one: named too");
+  // a key that came without a job but was given one is not lost in silence
+  const q6 = U("Keychron Q6 HE ANSI"), blank = q6.defaultKeymap[0].findIndex((x) => x <= 1), used = bare(q6, (l) => { l[blank] = kc("KC_F13"); return l; });
+  ok(S.moveNotes(used, q6.defaultKeymap[0], caps68).out.includes(0) && !S.moveNotes(bare(q6), q6.defaultKeymap[0], caps68).out.includes(0), "a blank key you gave a job is counted when it is left out");
+}
+
 // ---- which copies, which changes
 const n = fileName("MAD60 HE (RGB)", "at32-3A00", "update", new Date(2026, 11, 26, 14, 2, 10)), rd = readName(n);
 ok(/^MAD60-HE-RGB_[0-9a-f]{8}_2026-12-26_140210_update\.json$/.test(n) && rd.why === "update" && rd.board === "MAD60 HE RGB" && !n.includes("3A00"), "file name: board, day, time, why, no chip number: " + n);
