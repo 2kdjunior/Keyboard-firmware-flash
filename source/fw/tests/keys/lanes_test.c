@@ -69,7 +69,8 @@ static void pc_report(int lane, const uint8_t *r, int len) {
   reports[lane]++;
   for (int c = 0; c < CODES; c++) {
     const bool d = c >= 160 ? r[0] >> (c - 160) & 1
-                            : len > 8 && (r[8 + c / 8] >> (c % 8) & 1);
+                : len > 8 ? r[8 + c / 8] >> (c % 8) & 1
+                          : c && memchr(&r[2], c, 6) != NULL; // boot protocol
     if (d == lane_down[lane][c])
       continue;
     lane_down[lane][c] = d;
@@ -395,6 +396,32 @@ int main(void) {
   run(2000);
   CHECK(fake_host_kb[3] == S && reports[1] == l2_reports,
         "boot protocol: S on lane 1 only");
+  // ... and a PC that asks late: a tap that is over by then still arrives
+  poll1 = false;
+  key(KC_A, true), hid_send_reports();
+  run(500);
+  counts_clear();
+  key(KC_W, true), hid_send_reports(), run(200);
+  key(KC_W, false), hid_send_reports(), run(200);
+  key(KC_D, false), hid_send_reports(), key(KC_D, true), hid_send_reports();
+  poll1 = true;
+  run(2000);
+  const int up_w = code_of(KC_W);
+  CHECK(presses[up_w] == 1 && releases[up_w] == 1, "boot protocol, late: W %d down %d up", presses[up_w],
+        releases[up_w]);
+  CHECK(presses[D] == 1 && releases[D] == 1 && !stuck(), "... D again, %d wrong", stuck());
+  for (int round = 0; round < 20; round++) {
+    counts_clear();
+    for (int i = 0; i < 40; i++) {
+      poll1 = !rnd(3);
+      const uint8_t kc = keys[rnd(5)];
+      key(kc, !finger[code_of(kc)]), hid_send_reports();
+      run(rnd(300));
+    }
+    poll1 = true;
+    run(2000);
+    CHECK(!stuck(), "boot protocol, now and then: %d keys wrong", stuck());
+  }
   fake_protocol = 1;
   tud_hid_set_protocol_cb(USB_ITF_KEYBOARD, 1);
   run(2000);
