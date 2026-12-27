@@ -154,6 +154,11 @@ static bitmap_t covered[] = MAKE_BITMAP(RGB_NUM_LEDS);
 static void led_set(uint8_t led, uint8_t r, uint8_t g, uint8_t b) {
   if (led >= RGB_LEDS)
     return;
+#if defined(MATRIX_LIVE_POLL)
+  // A frame of an effect takes up to half a millisecond: a key that is moving
+  // does not wait for it
+  matrix_live_poll();
+#endif
   frame[led] = (rgb_t){r, g, b};
   if (!bitmap_get(covered, led))
     led_write(led, frame[led]);

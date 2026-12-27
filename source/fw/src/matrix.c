@@ -374,6 +374,9 @@ typedef struct {
   uint8_t fresh; // live readings since its last turn (up to 255)
   bool moving;
   track_t track; // where it is and how fast it goes (matrix_track.h)
+#if defined(SA_USB_LOCK)
+  bool fast; // matrix_live_fast
+#endif
 } live_t;
 static live_t live[LIVE_MAX];
 static uint8_t live_key[LIVE_MAX];
@@ -1999,6 +2002,9 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     live[j].fresh = 0;
     live[j].track.on = false;
     live[j].moving = !moving;
+#if defined(SA_USB_LOCK)
+    live[j].fast = false;
+#endif
   }
   if (live[j].moving != moving) {
     live[j].moving = moving;
@@ -2007,6 +2013,28 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
   live[j].us = now_us;
   live[j].err = (int16_t)err;
 }
+
+#if defined(SA_USB_LOCK)
+/**
+ * @brief Whether a live key is worth a reading in step with the PC: from about
+ * 110 mm/s on until under about 80
+ *
+ * It costs readings (two a poll instead of 2.3) and the filter goes by them: a
+ * slow press would be decided on later than the step saves (sa_delay_test.c).
+ * So would the next slow press after a key that is only held.
+ */
+static void matrix_live_fast(uint32_t key, int32_t speed) {
+  const uint32_t j = matrix_live_index(key);
+  if (j == live_n)
+    return;
+  speed = speed < 0 ? -speed : speed;
+  const bool fast = live[j].moving && speed >= (live[j].fast ? 80 : 112);
+  if (live[j].fast != fast) {
+    live[j].fast = fast;
+    live_changed = true;
+  }
+}
+#endif
 
 /**
  * @brief Live read: a live key's new reading for the early press
@@ -2569,11 +2597,18 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
                           (key_matrix[i].is_pressed || raw_distance),
                    st->run || st->speed.last >= 16 || st->speed.last <= -16,
                    now_us, err);
+#if defined(SA_USB_LOCK)
+  matrix_live_fast(i, st->speed.last);
+#endif
 #endif
 #endif
 }
 
 #if defined(MATRIX_QUIET_KEYS)
+#if defined(MATRIX_LIVE_POLL)
+static void matrix_scan_live(bool lowest);
+#endif
+
 /**
  * @brief Work on some keys: keys[0..n-1]
  *
@@ -2606,6 +2641,12 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
   const uint32_t frame = soul_ev_frame;
 #endif
   for (uint32_t j = 0; j < n; j++) {
+#if defined(MATRIX_LIVE_POLL)
+    // Ten keys take 20 us: a live reading that comes in meanwhile would miss
+    // the PC's next question for them
+    if ((j & 3u) == 3u && live_n)
+      matrix_scan_live(lowest);
+#endif
     const uint32_t i = keys[j];
     const key_state_t *km = &key_matrix[i];
     int32_t raw = matrix_analog_read((uint8_t)i);
@@ -2844,6 +2885,13 @@ __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
 #endif
 }
 
+#if defined(MATRIX_LIVE_POLL)
+void matrix_live_poll(void) {
+  if (live_n)
+    matrix_scan_live(soul_lowest_on());
+}
+#endif
+
 /**
  * @brief Live read: a column's turn. Live keys go on with their newest live
  * reading (the column's own is older or no newer), without another filter
@@ -2854,6 +2902,9 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
                  bool lowest) {
   uint8_t other[NUM_KEYS], again[LIVE_MAX];
   uint32_t m = 0, a = 0;
+#if defined(MATRIX_LIVE_POLL)
+  uint32_t l = 0;
+#endif
   for (uint32_t k = 0; k < n; k++) {
     const uint32_t j = matrix_live_index(keys[k]);
     if (j < live_n && live[j].fresh) {
@@ -2865,6 +2916,13 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
 #endif
     } else {
       other[m++] = keys[k];
+#if defined(MATRIX_LIVE_POLL)
+      if (j < live_n) {
+        // (First, before matrix_scan_keys looks for a newer reading of it)
+        other[m - 1u] = other[l];
+        other[l++] = keys[k];
+      }
+#endif
     }
   }
   if (m)
@@ -2887,9 +2945,22 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
 MATRIX_COLD static void matrix_live_send(void) {
   live_changed = false;
   bool moving = false;
+#if defined(SA_USB_LOCK)
+  // The fast ones, a bit each from bit 8 on: the driver reads them in step with
+  // the PC. None with another one on its way, which would be read less often
+  uint32_t fast = 0;
+  bool slow = false;
+  for (uint32_t j = 0; j < live_n; j++) {
+    moving |= live[j].moving;
+    slow |= live[j].moving && !live[j].fast;
+    fast |= (uint32_t)live[j].fast << (8 + j);
+  }
+  analog_live_set(live_key, live_n, (moving ? 1u : 2u) | (slow ? 0 : fast));
+#else
   for (uint32_t j = 0; j < live_n; j++)
     moving |= live[j].moving;
   analog_live_set(live_key, live_n, moving ? 1 : 2);
+#endif
 }
 #endif
 

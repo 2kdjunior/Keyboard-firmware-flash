@@ -183,7 +183,62 @@ uint32_t analog_column_cycles(uint32_t c) { return cyc[c]; }
 uint32_t analog_frame_count(void) { return frames; }
 uint16_t __wrap_analog_read(uint8_t key) { return key < NKEYS ? value[key] : 0; }
 
+#define POLL_US 125.005 // (a PC that asks every 125 us, and 40 ppm)
+#if defined(SA_USB_LOCK)
+// In step with the PC: the order sa_lock_pick makes of it (src/hardware/
+// at32f405xx/soul_at32_hw.c), for a PC that asks every POLL_US
+static uint32_t lock_keys;
+static int lock_slot = -1;
+static bool lock_left, was_live;
+static double lock_at, last_settle;
+void sa_lock_loaded(void) {}
+static void lock_pick(void) {
+  const double post = 4 * 41 / 27.0 + 1, other = SETTLE + 10 * CONV + 1;
+  const double live = live_settle + post;
+  last_settle = 0;
+  if (lock_slot < 0)
+    return;
+  if (t_now > lock_at) {
+    while (t_now > lock_at)
+      lock_at += POLL_US;
+    lock_left = true;
+  }
+  const double t = lock_at - t_now;
+  if (!lock_left) {
+    if (slots == 1)
+      out_live = -1;
+    return;
+  }
+  if (t < live - 2)
+    return;
+  if (slots > 1) {
+    if (t >= other + 2 * live) {
+      out_live = -1;
+      return;
+    }
+    if (t >= 2 * live && !was_live) {
+      const int s = turn < slots ? turn : 0;
+      out_live = s == lock_slot ? (s + 1) % slots : s;
+      turn = (uint8_t)(out_live + 1);
+      return;
+    }
+  } else if (t >= other + live) {
+    if (out_live >= 0 && t < other + 2 * live)
+      out_live = -1;
+    return;
+  }
+  if (t > live)
+    last_settle = t - post;
+  lock_left = false;
+  out_live = lock_slot;
+}
+#endif
+
 void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
+#if defined(SA_USB_LOCK)
+  lock_keys = every >> 8;
+  lock_slot = -1;
+#endif
   slots = 0;
   every_ = (uint8_t)every;
   if (!live_on)
@@ -200,6 +255,10 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
     }
     if (slot_n[s] < 3)
       slot_key[s][slot_n[s]++] = keys[j];
+#if defined(SA_USB_LOCK)
+    if (lock_keys >> j & 1u)
+      lock_slot = lock_slot == -1 || lock_slot == s ? s : -2;
+#endif
   }
 }
 bool analog_live_take(analog_live_t *out) {
@@ -213,7 +272,13 @@ bool analog_live_take(analog_live_t *out) {
 
 // The next address, start to end: its readings are in at t_now
 static void visit(void) {
+#if defined(SA_USB_LOCK)
+  lock_pick();
+  was_live = out_live >= 0;
+  t_now += out_live < 0 ? SETTLE : last_settle > 0 ? last_settle : live_settle;
+#else
   t_now += out_live >= 0 ? live_settle : SETTLE;
+#endif
   if (out_live >= 0) {
     analog_live_t *r = &ring[head % 4];
     const int s = out_live;
@@ -272,7 +337,11 @@ static void look(void) {
 bool layout_key_changed;
 void layout_column_task(void) {}
 
+// (sa_delay_test.c: a key that never stops, up and down)
+static int busy_key = -1;
 static void step_scan(void) {
+  if (busy_key >= 0 && t_now > hand[busy_key].t0 + hand[busy_key].move)
+    go(busy_key, hand[busy_key].to > 1 ? 0.3 : 3, 250);
   if (led_step > 0 && t_now >= led_next) {
     led = -led_step * rf(0, 1) * (rn(3) != 0);
     led_next = t_now + rf(20e3, 600e3);
