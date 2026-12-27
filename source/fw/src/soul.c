@@ -329,7 +329,7 @@ static const uint8_t default_pairs[SOUL_NUM_PAIRS][2] = {
 // 255 = none. The neighbour shadow never acts between two of them.
 static uint8_t soul_move[4] = {255, 255, 255, 255};
 
-static void soul_load_move(void) {
+SOUL_COLD static void soul_load_move(void) {
   soul_fill_default_pairs();
   for (uint32_t p = 0; p < 2; p++)
     for (uint32_t i = 0; i < 2; i++)
@@ -784,7 +784,7 @@ SOUL_COLD_AT32 static bool soul_lp_defaults(void) {
   return ok;
 }
 
-static void soul_lp_load(void) {
+SOUL_COLD static void soul_lp_load(void) {
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     lp_learned_t l;
     // (sets the key's start step: home or reach)
@@ -845,7 +845,7 @@ SOUL_COLD_AT32 bool soul_reset(void) {
 
 // Quick Stop and Multi-tap of the current profile start over before its
 // tables change
-static void soul_profile_changing(uint8_t profile) {
+SOUL_COLD static void soul_profile_changing(uint8_t profile) {
   if (profile == eeconfig->current_profile && soul_layout_reset())
     hid_send_reports();
 }
@@ -1195,7 +1195,7 @@ _Static_assert(NUM_KEYS < 255, "the save counts keys in a byte");
  * @return Whether every write went well
  */
 #if !defined(SOUL_LEAN)
-static bool soul_lp_save_from(uint8_t *next, uint32_t most) {
+SOUL_COLD static bool soul_lp_save_from(uint8_t *next, uint32_t most) {
   bool ok = true;
   for (uint32_t n = 0; *next < NUM_KEYS && n < most; (*next)++) {
     const uint32_t i = *next;
@@ -1226,14 +1226,14 @@ bool soul_lp_save(void) {
 #endif
 }
 
-void soul_lp_reset(uint8_t key) {
+SOUL_COLD void soul_lp_reset(uint8_t key) {
   for (uint32_t i = 0; i < NUM_KEYS; i++)
     if (key == 255 || key == i)
       lp_reset_key_as(&soul_lp_keys[i], &soul_lp_learned[i], !soul_is_home(i));
   soul_lp_dirty = true;
 }
 
-void soul_lp_task(uint32_t now_us, bool active) {
+SOUL_COLD void soul_lp_task(uint32_t now_us, bool active) {
   static uint32_t last_active_us, last_save_us;
   // Latched once each wait is over, so a long wait cannot look short again
   // when the 32-bit microsecond clock wraps (every 71.6 min)
@@ -1466,7 +1466,7 @@ static bool soul_multi_task(void) {
   return changed;
 }
 
-bool soul_layout_reset(void) {
+SOUL_COLD bool soul_layout_reset(void) {
   bool changed = soul_qstop_reset();
   changed |= soul_multi_reset();
   return changed;
