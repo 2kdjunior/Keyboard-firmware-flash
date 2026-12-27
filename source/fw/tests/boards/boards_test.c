@@ -145,8 +145,8 @@ uint32_t analog_column_seq(uint32_t c) { return seq[c]; }
 void analog_column_worked(uint32_t column) { (void)column; }
 #endif
 #if defined(ANALOG_HAS_LIVE)
-// (As when the live readings are off: only the scan. With them:
-// keyboards/soul-at32/tests/sa_live_test.c)
+// (The live readings are off, and the firmware knows: only the scan. With
+// them: keyboards/soul-at32/tests/sa_live_test.c)
 void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   (void)keys, (void)n, (void)every;
 }
@@ -288,6 +288,9 @@ static const set_t sets[] = {
 static void apply(const set_t *s) {
   eeconfig_t *e = (eeconfig_t *)wl_cache;
   soul_settings_t *ss = (soul_settings_t *)&wl_cache[SOUL_SETTINGS_OFFSET];
+#if defined(ANALOG_HAS_LIVE)
+  ss->live_off = 1;
+#endif
   for (int p = 0; p < NUM_PROFILES; p++)
     for (int k = 0; k < NUM_KEYS; k++) {
       actuation_t *a = &e->profiles[p].actuation_map[k];

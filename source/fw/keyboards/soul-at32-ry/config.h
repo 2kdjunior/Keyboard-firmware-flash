@@ -23,6 +23,11 @@
 // (these boards' counter and row-switch wirings take about a millisecond)
 // until the scan's own time is known
 #define MATRIX_FILTER2 1200
+// A key that is hardly moving (under 16 mm/s) needs this many counts and its
+// noise floor for a Rapid Trigger let-go or press: read as often as it is now,
+// a finger that trembles right at the point changed the key more often
+// (matrix.c matrix_rt_guard, round 9)
+#define MATRIX_RT_GUARD_SLOW 6
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 

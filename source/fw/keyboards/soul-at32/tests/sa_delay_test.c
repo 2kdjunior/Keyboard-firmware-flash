@@ -220,7 +220,14 @@ int main(int argc, char **argv) {
     sd = atof(getenv("SD"));
   live_on = !getenv("ON") || atoi(getenv("ON"));
   wiring();
-  static const double speeds[] = {50, 150, 350};
+  // (SPEEDS=50,150,350: others than these)
+  double speeds[12] = {50, 150, 200, 250, 350, 500};
+  size_t many = 6;
+  if (getenv("SPEEDS")) {
+    char *at = getenv("SPEEDS");
+    for (many = 0; *at && many < 12; at += *at == ',')
+      speeds[many++] = strtod(at, &at);
+  }
   for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
     if (kind && atoi(kind) != (int)i)
       continue;
@@ -254,7 +261,7 @@ int main(int argc, char **argv) {
       run_ms(200);
     const int up = s->rt_up ? s->rt_up : s->rt_down;
     const bool early = s->flags & (SOUL_KEY_INTENT | SOUL_KEY_ULTRA);
-    for (size_t q = 0; q < sizeof(speeds) / sizeof(speeds[0]); q++) {
+    for (size_t q = 0; q < many; q++) {
       static set_t press, letgo, again;
       memset(&press, 0, sizeof press), memset(&letgo, 0, sizeof letgo);
       memset(&again, 0, sizeof again);

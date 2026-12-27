@@ -15,8 +15,9 @@
  * Each touch is judged by where the finger really was: never at the early
  * point; there but never over the speed limit; there and fast enough (the
  * settings ask for a press, meant or not); down to the firm point. The first
- * two are false presses, the third are brushes the keyboard can still tell
- * from a press only by waiting to see them stop.
+ * two are false presses (`wrong` at the end), the third are brushes the
+ * keyboard can still tell from a press only by waiting to see them stop.
+ * VMIN=, VMAX=: at other speeds than 20 to 150 mm/s.
  */
 #define SA_LIVE_MAIN live_main
 #define SA_DELAY_MAIN delay_main
@@ -35,6 +36,8 @@ int main(int argc, char **argv) {
   if (getenv("SD"))
     sd = atof(getenv("SD"));
   live_on = !getenv("ON") || atoi(getenv("ON"));
+  const double vmin = getenv("VMIN") ? atof(getenv("VMIN")) : 20;
+  const double vmax = getenv("VMAX") ? atof(getenv("VMAX")) : 150;
   wiring();
   printf("pressed of touches: never at the point | there, too slow | there and "
          "fast | firm point\n");
@@ -63,7 +66,7 @@ int main(int argc, char **argv) {
         memcpy(soul_lp_learned, learned, sizeof(learned));
         const int nb = k % 15 ? k - 1 : k + 1;
         // (as many slow ones as fast ones)
-        const double v = exp(rf(log(20), log(150)));
+        const double v = exp(rf(log(vmin), log(vmax)));
         double to = rf(0.05, 0.3);
         if (w == SHIFT) {
           go(k, rf(0.02, 0.08), 5);
@@ -117,8 +120,9 @@ int main(int argc, char **argv) {
       printf("%-13s %-9s", s.name, ways[w]);
       for (int c = 0; c < CLASSES; c++)
         printf(" | %4d of %4d", hit[c], n[c]);
-      printf(" | all %5.1f per 1,000", (hit[SHORT] + hit[SLOW] + hit[FAST]) *
-                                           1000.0 / touches);
+      printf(" | all %5.1f, wrong %5.1f per 1,000",
+             (hit[SHORT] + hit[SLOW] + hit[FAST]) * 1000.0 / touches,
+             (hit[SHORT] + hit[SLOW]) * 1000.0 / touches);
       printf(other ? ", %d OTHER KEYS\n" : "\n", other);
       fflush(stdout);
     }
