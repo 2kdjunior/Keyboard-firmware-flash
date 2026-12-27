@@ -71,6 +71,9 @@ static void sa_port_irq_go(void);
 static sa_chain_t *sa_ch;
 static volatile bool sa_ch_on;
 static uint16_t *sa_ch_to;
+// Conversions of the address out now. (Not `out->n`: a live address may be
+// another one by the time its readings are in, or none, with any number there)
+static uint8_t sa_ch_n;
 
 bool sa_hw_chain_on(void) { return sa_ch_on; }
 
@@ -152,6 +155,7 @@ static void sa_chain_kick(sa_chain_t *h, const sa_visit_t *v,
   h->waited = settle;
   h->cur = 0xFF;
   sa_ch_to = to;
+  sa_ch_n = v->n;
   sa_port_send(v, to, settle, at);
 }
 
@@ -193,10 +197,11 @@ static void sa_chain_isr(void) {
   // The next one out at once, then the books for what is in
   const sa_visit_t *const was = h->out;
   uint16_t *const to = sa_ch_to;
+  const uint32_t n = sa_ch_n;
   const bool live = h->live_now;
   const uint32_t head = h->live_head, in = head + live;
   sa_chain_next(h, in);
-  sa_port_take(to, was->n, true);
+  sa_port_take(to, n, true);
   if (live) {
     h->ring[head % SA_LIVE_RING].cyc = now;
     h->live_head = in;
@@ -247,7 +252,7 @@ static bool sa_chain_wait(void) {
   while (!sa_port_in())
     if (sa_port_now() - from > sa_ch->waited + 300u * SA_HW_CYCLES_PER_US)
       return false;
-  sa_port_take(sa_ch_to, sa_ch->out->n, false);
+  sa_port_take(sa_ch_to, sa_ch_n, false);
   return true;
 }
 
