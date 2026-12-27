@@ -381,6 +381,9 @@ typedef struct {
   uint8_t fresh; // live readings since its last turn (up to 255)
   bool moving;
   track_t track; // where it is and how fast it goes (matrix_track.h)
+#if defined(MATRIX_LIVE_TURN_US)
+  uint32_t track_us; // the last reading that went into it
+#endif
 #if defined(SA_USB_LOCK)
   bool fast; // matrix_live_fast
 #endif
@@ -2103,6 +2106,9 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     live_key[j] = (uint8_t)key;
     live[j].fresh = 0;
     live[j].track.on = false;
+#if defined(MATRIX_LIVE_TURN_US)
+    live[j].track_us = now_us;
+#endif
     live[j].moving = !moving;
 #if defined(SA_USB_LOCK)
     live[j].fast = false;
@@ -2141,12 +2147,19 @@ static void matrix_live_fast(uint32_t key, int32_t speed) {
 /**
  * @brief Live read: a live key's new reading for the early press
  *
- * @param v Its slot, still with the time of the reading before
+ * @param v Its slot, still with the time of the reading before. (Not where
+ * some of those are its column's own, MATRIX_LIVE_TURN_US: `track` does not see
+ * them, and with the time from there on every key looked 8 % too fast)
  * @param at The reading, 1/16 counts
  */
 MATRIX_COLD static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
                                            uint32_t now_us) {
+#if defined(MATRIX_LIVE_TURN_US)
+  const uint32_t dt = now_us - v->track_us;
+  v->track_us = now_us;
+#else
   const uint32_t dt = now_us - v->us;
+#endif
   const key_state_t *const km = &key_matrix[i];
   at -= km->adc_rest_value * 16;
   if (km->is_pressed || dt > MT_GAP_US)
@@ -2183,9 +2196,10 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
   const int32_t x = (t->x - 64) >> 8;
   distance_curve_t c = curve;
 #if defined(DISTANCE_LUT_HEADER)
-  // (The board's own table, distance_lut_keychron.h: k = 3 is about as steep)
+  // (The board's own table, distance_lut_keychron.h: k = 3 and 8 % more is as
+  // steep, within 3 % down to 1.2 mm)
   if (!c.k)
-    c = (distance_curve_t){49200, 32640};
+    c = (distance_curve_t){49200, 35250};
 #endif
   const int32_t speed =
       t->w * (int32_t)((c.scale >> 4) * (c.k >> 8) >> 9);
