@@ -853,8 +853,10 @@ void layout_register(uint8_t key, uint8_t keycode) {
 
   case SP_PROFILE_SWAP:
     soul_profile_cancel_pending();
-    layout_set_profile(
-        eeconfig->current_profile ? 0 : eeconfig->last_non_default_profile);
+    // (0 is stored after a time with one profile in use: then profile 1)
+    layout_set_profile(eeconfig->current_profile
+                           ? 0
+                           : M_MAX(eeconfig->last_non_default_profile, 1));
     break;
 
   case SP_PROFILE_NEXT:

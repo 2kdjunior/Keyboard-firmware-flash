@@ -240,6 +240,27 @@ static void tests_30(void) {
 // The audit of 3.1.1
 //--------------------------------------------------------------------+
 
+// F4: down to one profile and back up: the Profile Swap key has a profile to
+// go to, after a restart too (0 may be stored from before)
+static void test_swap_after_one_profile(void) {
+  for (int restart = 0; restart < 2; restart++) {
+    boot();
+    setkm(0, 4, SP_PROFILE_SWAP), setkm(1, 4, SP_PROFILE_SWAP);
+    CMD(COMMAND_SET_IN_USE, 1, 4);
+    press(4, 1), press(4, 0);
+    CHECK(eeconfig->current_profile == 0, "F4 one profile: Profile Swap stays");
+    CMD(COMMAND_SET_IN_USE, 4, 4);
+    setkm(1, 4, SP_PROFILE_SWAP);
+    if (restart)
+      wear_leveling_init(), eeconfig_init();
+    press(4, 1), press(4, 0);
+    CHECK(eeconfig->current_profile == 1, "F4 4 -> 1 -> 4 profiles, then Profile Swap: on %u (1)",
+          eeconfig->current_profile);
+    press(4, 1), press(4, 0);
+    CHECK(eeconfig->current_profile == 0, "F4 and back: on %u (0)", eeconfig->current_profile);
+  }
+}
+
 // What the next start reads
 static void power_cycle(void) {
   fake_flash_fail = fake_flash_off = fake_flash_ops = 0;
@@ -335,6 +356,7 @@ static void test_failed_reset(void) {
 }
 
 static void tests_audit(void) {
+  test_swap_after_one_profile();
   test_failed_save();
   test_failed_reset();
 }
