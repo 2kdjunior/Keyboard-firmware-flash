@@ -398,6 +398,7 @@
   <!-- Key Print: practice -->
   <section data-panel="practice" class="hidden">
     <h3 class="sr">Practice</h3>
+    <div class="auto hidden" id="blindbox"></div><!-- Blind test: which of two profiles is better for you (blindtest.mjs) -->
     <div class="auto hidden" id="strafebox"></div><!-- counter-strafe practice (strafe.mjs) -->
     <div class="auto hidden" id="shotbox"></div><!-- Stop-and-Shoot practice (shotdrill.mjs) -->
     <div class="auto hidden" id="costbox"></div><!-- Settings cost: fingers or settings? (settingscost.mjs) -->
@@ -2647,6 +2648,10 @@ paintHooks.push(() => { if (page === "keymap") remap.render(); else remap.stop()
 import { createStatusLights } from "./statuslights.mjs";
 const statusLights = createStatusLights(Object.create(ctx208, { layerName: { value: (l) => LAYER_NAMES[l] } }));
 f208.push(statusLights); pageWatchers.push((name) => statusLights.page(name));
+// Blind test: which of two profiles is better for you, without knowing which is on (blindtest.mjs)
+import { createBlindTest } from "./blindtest.mjs";
+const blindTest = createBlindTest(ctx208);
+f208.push(blindTest); pageWatchers.push((name) => blindTest.page(name));
 // Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
 import { createStrafe } from "./strafe.mjs";
 f208.push(createStrafe(Object.assign(Object.create(ctx208), { kpInfo: () => kpInfo() })));
