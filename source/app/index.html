@@ -502,7 +502,7 @@ import { createLights } from "./lightsui.mjs";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
 import { checkFirmwareFile } from "./fwcheck.mjs";
 import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
-import { onlyOne } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
+import { onlyOne, kept as keptCopy } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
 import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
 import { FIRMWARE_V1, FIRMWARE_AT32, FIRMWARE_CASEFREE } from "./devices.mjs";
@@ -1572,7 +1572,7 @@ async function scan() {
     div.innerHTML = `<h4>${title}</h4><div class="st">${state}</div>
       <small>USB ${hex4(k.vendorId)}:${hex4(k.productId)}${k.chip ? ` · chip: ${k.chip}` : ""}</small>
       ${k.note ? `<small>${k.note}</small>` : ""}${k.kind === "stock" && k.status === "ready" ? `<div class="stockset">${stockCardText(k)}</div>` : ""}
-      ${safe ? `<p class="reassure">Your stock firmware is saved first. One button puts it back.</p>` : ""}<div class="row" style="margin-top:8px"></div>`;
+      ${safe ? `<p class="reassure">${k.status === "family" ? "Your stock firmware is saved first. One button puts it back." : desktop ? "The stock firmware can go back on. Keep its file on this PC first, with the button below." : "The stock firmware can go back on. The MadLions updater has the file."}</p>` : ""}<div class="row" style="margin-top:8px"></div>`;
     const row = div.querySelector(".row");
     actions.forEach(([t, f], i) => {
       const b = document.createElement("button");
@@ -1586,8 +1586,8 @@ async function scan() {
     if (cf?.recovery) div.querySelector(".st").textContent = cf.state + " " + bootSteps;
     else if (!cf && k.status === "recovery" && k.kind !== "soul") div.querySelector(".st").textContent = STATUS_TEXT.recovery + ". " + bootSteps;
     box.appendChild(div);
-    if (k.kind === "stock" && k.status === "ready" && !stockTried.has(k.productId)) {
-      stockTried.add(k.productId);
+    if (k.kind === "stock" && k.status === "ready" && !stockTried.has(stockDev(k))) {
+      stockTried.add(stockDev(k));
       readStockSettings(k).then(scan).catch(() => scan());
     }
   }
@@ -1671,31 +1671,33 @@ async function install(k, bytes, update = false) {
     else if (waiting.length) throw new Error("Another keyboard is plugged in and in update mode. Unplug it first, so the right one gets the firmware. Nothing was written.");
     else onlyOne(all.filter((d) => d.vendorId === k.vendorId && d.productId === k.productId && hasPage(d, k.kind === "soul" ? SOUL_USB.usagePage : STOCK_RAW.usagePage)), "plugged in that look the same on USB");
   } catch (e) { busy = false; flashShow(false); throw e; }
+  let sent = null;   // the keyboard asked to switch: it goes away before its updater shows up
   if (k.kind !== "updater") {
     if (k.kind === "soul") {
-      const d = kbDevice || k.devices.find((x) => hasPage(x, SOUL_USB.usagePage));
+      const d = sent = kbDevice || k.devices.find((x) => hasPage(x, SOUL_USB.usagePage));
       if (!d.opened) await d.open();
       const p = new Uint8Array(64); p[0] = 2;               // libhmk COMMAND_BOOTLOADER
       await d.sendReport(0, p).catch(() => {});
     } else {
-      if (!freshStock.has(k.productId)) {
-        // Settings read on an earlier day may be another keyboard's of this
-        // model: never offered to this one, whatever happens next
-        const old = savedStock(k.productId);
-        if (old && !old.kb) { old.kb = "unknown"; try { localStorage.setItem(STOCK_KEY, JSON.stringify(old)); } catch { /* full */ } }
-        flashShow(true, `Installing ${file.version}`, 0, "Reading your MadLions settings so Soul can start with them");
-        try { await readStockSettings(k, false, auto && auto.pid === k.productId ? auto.read.slots : BOARD.stockSlot); }
-        catch (e) { if (!confirm(`Your MadLions settings could not be read (${e.message}).\n\nInstall anyway? You would set actuation, Rapid Trigger and the rest again in Soul.`)) { busy = false; flashShow(false); return; } }
-        flashShow(true, `Installing ${file.version}`, 0, "Switching the keyboard to update mode");
-      }
-      const d = k.devices.find((x) => hasPage(x, STOCK_RAW.usagePage));
+      // Settings kept on an earlier day may be another keyboard's of this
+      // model: never offered to this one, whatever happens next
+      const old = savedStock(k.productId);
+      if (old && !old.kb) { old.kb = "unknown"; try { localStorage.setItem(STOCK_KEY, JSON.stringify(old)); } catch { /* full */ } }
+      flashShow(true, `Installing ${file.version}`, 0, "Reading your MadLions settings so Soul can start with them");
+      try {
+        const v = stockRead.get(stockDev(k)) || await readStockSettings(k, false, auto && auto.pid === k.productId ? auto.read.slots : BOARD.stockSlot);
+        // not: the Soul keyboard that is plugged in as well, so not this one
+        localStorage.setItem(STOCK_KEY, JSON.stringify({ ...v, ...(kb && !pretend ? { not: kbId } : {}) }));
+      } catch (e) { if (!confirm(`Your MadLions settings could not be read (${e.message}).\n\nInstall anyway? You would set actuation, Rapid Trigger and the rest again in Soul.`)) { busy = false; flashShow(false); return; } }
+      flashShow(true, `Installing ${file.version}`, 0, "Switching the keyboard to update mode");
+      const d = sent = k.devices.find((x) => hasPage(x, STOCK_RAW.usagePage));
       if (!d) throw new Error("Could not reach the keyboard's settings channel. Close the MadLions web page or other keyboard apps and try again.");
       if (!d.opened) await d.open();
       await d.sendReport(0, stockToUpdaterPacket()).catch(() => {});
     }
     kb = null; kbDevice = null;
   }
-  let up = await waitFor(isUpdater, 20000);
+  let up = await waitFor((d, i, all) => isUpdater(d) && !all.includes(sent), 20000);
   if (!up && !desktop) {
     flashShow(true, `Installing ${file.version}`, 0, "Pick the keyboard's updater in Chrome's list to carry on");
     try { [up] = await navigator.hid.requestDevice({ filters: [{ vendorId: target.vid, productId: target.boot }] }); } catch { up = null; }
@@ -1703,10 +1705,12 @@ async function install(k, bytes, update = false) {
   if (!up) throw new Error("The keyboard did not switch to update mode. Nothing was written. Unplug it, plug it back in, and try again.");
   rememberSeen([{ ...identify(up.vendorId, up.productId), vendorId: up.vendorId, productId: up.productId, devices: [up] }]);
   if (!up.opened) await up.open();
+  const before = await hidDevices();   // what is plugged in now is not the keyboard coming back
+  onlyOne(before.filter(isUpdater), "in update mode");
   await writeImage(hidExchange(up), file.image, (f, t) => flashShow(true, `Installing ${file.version}`, f, `${t} ${Math.round(f * 100)}%`));
   try { await up.close(); } catch { /* it restarts */ }
   flashShow(true, `Installing ${file.version}`, 1, "Waiting for the keyboard to start");
-  const back = await waitFor((d) => isSoulDev(d) || (d.vendorId === target.vid && d.productId === target.pid), 15000);
+  const back = await waitFor((d) => !before.includes(d) && (isSoulDev(d) || (d.vendorId === target.vid && d.productId === target.pid)), 15000);
   justInstalled = !!back && isSoulDev(back);
   if (update && back && isSoulDev(back)) {
     kb = null; kbDevice = null;
@@ -1771,7 +1775,7 @@ async function infoText(k) {
   L.push("", "HID interfaces (usage page / usage):", "  " + [...new Set(k.devices.flatMap((d) => d.collections.map((c) => `${hex4(c.usagePage)}/${hex4(c.usage)}`)))].join(", "));
   L.push(`USB name: ${k.devices[0]?.productName || "(none given)"}`);
   if (k.kind === "stock" && k.vid === MADLIONS_VID) {
-    let v = savedStock(k.productId);
+    let v = stockRead.get(stockDev(k));
     if (!v && k.devices.some((d) => hasPage(d, STOCK_HID.usagePage))) { try { v = await readStockSettings(k); } catch (e) { L.push("", `Settings: could not be read (${e.message})`); } }
     if (v) {
       L.push("", `Stock firmware: settings format ${v.raw.protocol}${v.raw.firmware != null ? `, firmware version 0x${v.raw.firmware.toString(16).toUpperCase()}` : ""}`);
@@ -1858,22 +1862,25 @@ async function backupStock(k) {
 // MadLions settings: read from the stock firmware before Soul goes on, then
 // brought across once Soul is running, so nothing has to be typed in again
 const STOCK_KEY = "soulhe-madlions-settings";
-const stockTried = new Set(), stockErr = new Map();
+// Read from which keyboard: by its USB device, so another one of the same
+// model (or the same one plugged in again) is read again
+const stockTried = new WeakSet(), stockErr = new WeakMap(), stockRead = new WeakMap();
+const stockDev = (k) => k.devices.find((x) => hasPage(x, STOCK_HID.usagePage)) || k.devices[0];
 const xchgs = new WeakMap();
 const savedStock = (pid) => { try { const v = JSON.parse(localStorage.getItem(STOCK_KEY) || "null"); return v && (pid === undefined || v.pid === pid) ? v : null; } catch { return null; } };
-const freshStock = new Set();   // MadLions models whose settings were read in this session
 // The MadLions model under the Soul keyboard connected now (its stock
 // firmware's product ID); Soul AT32 boards have none
 const stockPidOf = () => (BOARD.at32 ? null : BOARD.generic ? BOARD.stockPid : 0x105c);
 // The MadLions settings that belong to the keyboard connected now, or null.
 // They are only ever offered to the one keyboard they were read from: same
-// model, and either already this keyboard's or nobody's yet (Soul goes on
-// right after the read, so the first Soul keyboard of that model to connect
-// is the one). Saved before keyboards had ids: the same rule.
+// model, and either already this keyboard's or nobody's yet (they are kept
+// when Soul goes on, so the first Soul keyboard of that model to connect
+// is the one, but never one that was already there: v.not). Saved before
+// keyboards had ids: the same rule.
 function stockForThis() {
   const v = savedStock();
   if (!v || !kb || pretend || !kbId || v.pid !== stockPidOf()) return null;
-  if (v.kb && v.kb !== kbId) return null;
+  if ((v.kb && v.kb !== kbId) || (!v.kb && v.not === kbId)) return null;
   if (!v.kb) { v.kb = kbId; v.kbName = kbName; try { localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } catch { /* full */ } }
   return v;
 }
@@ -1889,13 +1896,14 @@ async function readStockSettings(k, again = false, slots = BOARD.stockSlot) {
     const raw = await readStock(xchgs.get(d));
     if (!looksRight(raw, slots)) throw new Error("the numbers it sent don't look like settings this program understands");
     const v = { pid: k.productId, name: k.name, at: new Date().toISOString(), raw, applied: false };
-    localStorage.setItem(STOCK_KEY, JSON.stringify(v));
-    freshStock.add(k.productId);
-    stockErr.delete(k.productId);
-    if (desktop?.saveSettings) desktop.saveSettings(`madlions-settings-${v.at.slice(0, 10)}.json`, JSON.stringify(v, null, 2)).catch(() => {});
+    stockRead.set(d, v);
+    stockErr.delete(d);
+    // Only the day in it, so the same settings read twice make one file
+    const day = v.at.slice(0, 10);
+    if (desktop?.saveSettings) desktop.saveSettings(`madlions-settings-${hex4(v.pid)}-${day}.json`, JSON.stringify({ ...v, at: day }, null, 2)).catch(() => {});
     if (again) status("Read your MadLions settings again.", "ok");
     return v;
-  } catch (e) { stockErr.set(k.productId, e.message); throw e; }
+  } catch (e) { stockErr.set(d, e.message); throw e; }
 }
 
 // Plain-words list of what was read (mm as the stock firmware keeps them)
@@ -1916,8 +1924,8 @@ function describeStock(raw) {
 }
 
 function stockCardText(k) {
-  const v = savedStock(k.productId);
-  if (stockErr.has(k.productId)) return `<small style="color:var(--warn)">Could not read its settings: ${stockErr.get(k.productId)}. Install still works; you would set them again in Soul.</small>`;
+  const v = stockRead.get(stockDev(k)), err = stockErr.get(stockDev(k));
+  if (err) return `<small style="color:var(--warn)">Could not read its settings: ${err}. Install still works; you would set them again in Soul.</small>`;
   if (!v) return `<small>Reading its settings…</small>`;
   const d = describeStock(v.raw);
   return `<p class="note" style="margin:8px 0 0"><b style="color:var(--text)">Its settings now</b> (Soul starts with these after the install):</p><ul class="note" style="margin:4px 0 0;padding-left:18px">${d.lines.map((l) => `<li>${l}</li>`).join("")}</ul>`;
@@ -2012,7 +2020,8 @@ for (const e of KEYBOARDS) if (e.boot == null) { const b = Number(localStorage.g
 const KEYTEST_KEY = "soulhe-keytest";
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
-function saveStockFile(pid, bytes) { try { localStorage.setItem(STOCKFILE_KEY(pid), b64(bytes)); } catch { /* full: the Documents copy still exists */ } }
+// true: it is there, read back (an older copy may still be when there is no room)
+function saveStockFile(pid, bytes) { try { localStorage.setItem(STOCKFILE_KEY(pid), b64(bytes)); } catch { /* full */ } try { return localStorage.getItem(STOCKFILE_KEY(pid)) === b64(bytes); } catch { return false; } }
 function loadStockFile(pid) { try { const t = localStorage.getItem(STOCKFILE_KEY(pid)); return t ? unb64(t) : null; } catch { return null; } }
 async function putStockBack(k) {
   const pid = k.kind === "soul" ? BOARD.stockPid : k.pid;
@@ -2100,9 +2109,14 @@ async function autoInstall() {
   const { block, notes } = blockFromRead(read, BASE_BOARD, name);
   const built = patchFirmware(generic, block);
   if (entry.boot == null) learnBoot(entry, read.ids.boot);
-  saveStockFile(pid, bytes);
+  const inProgram = saveStockFile(pid, bytes), stockName = `${name.replace(/\W+/g, "-")}-${hex4(pid)}-stock-v${read.version}.bin`;
+  let where = desktop?.saveFirmware ? await desktop.saveFirmware("stock", stockName, bytes).catch(() => "") : "";
+  if (!desktop && !inProgram) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([bytes])); a.download = where = stockName; a.click();
+  }
+  keptCopy({ where, inProgram, desktop: !!desktop, name: stockName });   // throws: no way back, so nothing goes on
   if (desktop?.saveFirmware) {
-    await desktop.saveFirmware("stock", `${name.replace(/\W+/g, "-")}-${hex4(pid)}-stock-v${read.version}.bin`, bytes).catch(() => {});
     await desktop.saveFirmware("built", `Soul-${name.replace(/\W+/g, "-")}-${hex4(pid)}-v${FIRMWARE_V1.version}.bin`, built).catch(() => {});
   }
   if (notes.length) status(notes.join(" "), "bad");
@@ -2444,11 +2458,11 @@ drawPalette();
 
 // Soul AT32 (any Artery AT32F405 board): recovery mode + key finder
 let at32Kb = null;
-async function connectSoul() {
+async function connectSoul(back = null) {   // back: the one that just came back, when that is known
   // after an install or the key finder: what is next is on this page (said
   // before the wait: autoAttach may be the one that connects it)
   justInstalled = page === "home";
-  const d = await waitFor((x) => x.vendorId === SOUL_USB.vendorId && x.productId === SOUL_USB.productId && hasPage(x, SOUL_USB.usagePage), 15000);
+  const d = back || await waitFor((x) => x.vendorId === SOUL_USB.vendorId && x.productId === SOUL_USB.productId && hasPage(x, SOUL_USB.usagePage), 15000);
   if (!d) { justInstalled = false; status("Soul did not show up. Unplug the keyboard and plug it back in.", "bad"); return scan(); }
   if (!(kb && kbDevice === d)) { kb = null; at32Kb = null; }
   await attach(d);
@@ -2513,7 +2527,7 @@ const cfui = createCaseFreeUI({
   keyboard: () => (kb && kbId && !pretend ? { id: kbId, name: kbName } : null),
   link: () => kb || at32Kb,
   setBusy: (on) => { busy = on; },
-  connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
+  connectSoul: (d) => connectSoul(d).catch((e) => status(e.message, "bad")),
   scan: () => scan(),
   dropKeyboard: () => { kb = null; kbDevice = null; at32Kb = null; },
 });
@@ -2789,10 +2803,12 @@ async function runSoulUpdate() {
   await scan();
   showUpdate();
 }
+// keeps: at32version.mjs settingsKept (none: always kept)
+const staysWords = (keeps, all) => (keeps === false ? "keys stay set up" : keeps === "check" ? "keys stay set up, but check your settings after" : all);
 function showUpdate() {
   const on = soulUpd?.state === "older" && !!(kb || at32Kb) && updHidden !== `${kbId} ${soulUpd.to}`;
   $("updbar").classList.toggle("hidden", !on);
-  if (on) $("updtext").textContent = `A newer Soul is ready for this keyboard: ${soulUpd.to} (it has ${soulUpd.from}). It goes straight on, and your ${soulUpd.keeps === false ? "keys stay set up" : "keys and settings stay"}. Keep it plugged in while it does.`;
+  if (on) $("updtext").textContent = `A newer Soul is ready for this keyboard: ${soulUpd.to} (it has ${soulUpd.from}). It goes straight on, and your ${staysWords(soulUpd.keeps, "keys and settings stay")}. Keep it plugged in while it does.`;
 }
 $("updgo").addEventListener("click", runSoulUpdate);
 $("updlater").addEventListener("click", () => { updHidden = `${kbId} ${soulUpd?.to}`; showUpdate(); });
@@ -2802,7 +2818,7 @@ const updateLine = () => (!soulUpd ? "" : soulUpd.state === "older" ? ` It has $
   : soulUpd.state === "newer" ? ` It has ${soulUpd.name} ${soulUpd.from}, newer than this program's ${soulUpd.to}: get the newest Soul HE.`
   : ` This program can't tell which ${soulUpd.name} it has; it comes with ${soulUpd.to}.`);
 const updateAction = () => [soulUpd.state === "older" ? `Update to ${soulUpd.name} ${soulUpd.to}` : `${soulUpd.state === "same" ? "Reinstall" : "Install"} ${soulUpd.name} ${soulUpd.to}`,
-  async () => { if (!soulUpd) return; if (soulUpd.state === "older" || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${soulUpd.keeps === false ? "keys stay set up" : "keys and settings stay on it"}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
+  async () => { if (!soulUpd) return; if (soulUpd.state === "older" || confirm(`Put ${soulUpd.name} ${soulUpd.to} on the keyboard${soulUpd.state === "newer" ? `, over the newer ${soulUpd.from}` : ""}?\n\nYour ${staysWords(soulUpd.keeps, "keys and settings stay on it")}. It takes under a minute; keep it plugged in.`)) await runSoulUpdate(); }];
 const isSoulDev = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && hasPage(d, SOUL_USB.usagePage);
 // Connect to this Soul keyboard (once: several ways in may ask at the same time)
 let justInstalled = false;

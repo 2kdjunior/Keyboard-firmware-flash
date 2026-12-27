@@ -94,10 +94,10 @@ const run = (fn) => async () => {
 };
 
 // Wait for Witmod's update mode; in a browser tab the new device needs a click
-async function updateDevice(ms, text) {
+async function updateDevice(ms, text, sent = null) {
   const match = (d) => w669Kind(d) === "update";
   progress(true, 0, text);
-  let up = await waitFor(match, ms);
+  let up = await waitFor((d, i, all) => match(d) && !all.includes(sent), ms);   // sent: the keyboard that was asked to switch, it goes away first
   if (!up && !desktop() && navigator.hid?.requestDevice) {
     const slot = box.querySelector("#w669allow");
     up = await new Promise((resolve) => {
@@ -154,11 +154,12 @@ async function install(fromUpdate, updates) {
     "Not yet run on a real keyboard. The stock settings and lighting are replaced; the key finder learns the wiring next. Don't unplug the keyboard until it says it is done.")) return;
   const up = fromUpdate ? oneKeyboard(updates, "in update mode") : await updateDevice(60000, `Unplug the keyboard, hold ${bootKeysText(stock)}, plug it back in, then let go`);
   if (!up.opened) await up.open();
+  const before = await hidDevices();   // what is plugged in now is not the keyboard coming back
   await flashW669(hidIo(up), p, { progress: (f, t) => progress(true, f, `Installing Soul: ${t}`) });
   try { await up.close(); } catch { /* it restarts */ }
   set(KEY.inst, { version: FIRMWARE_W669.version, model: stock.model, when: new Date().toISOString() });
   progress(true, 1, "Waiting for Soul to start");
-  const back = await waitFor((d) => isSoul(d) || (w669Kind(d) === "update" && d !== up), 20000);
+  const back = await waitFor((d) => !before.includes(d) && (isSoul(d) || w669Kind(d) === "update"), 20000);
   if (back && isSoul(back)) say(`${FIRMWARE_W669.name} is on, with no case opening. Press Connect the keyboard at the top: the Soul AT32 card's key finder learns the wiring next.`, "ok");
   else if (back) say("Written, but the keyboard stayed in Witmod's update mode, so Soul did not start. It is safe there: put the stock firmware back (below).", "bad");
   else say("Written. If Soul does not show up, unplug the keyboard and plug it back in. If it comes back in update mode, put the stock firmware back from there.", "bad");
@@ -174,6 +175,7 @@ async function soulLeave(mode) {
   if (r && r[0] === 0xd8 && r[21] && r[21] !== 0x69) throw new Error("The Soul keyboard that is plugged in is not the W669 one. Nothing was sent.");
   const out = new Uint8Array(64); out[0] = 0xd7; out[1] = mode;
   try { await d.sendReport(0, out); } catch { /* it restarts */ }
+  return d;
 }
 
 async function putStock(fromUpdate, updates) {
@@ -184,14 +186,15 @@ async function putStock(fromUpdate, updates) {
   let up = fromUpdate ? oneKeyboard(updates, "in update mode") : null;
   if (!up) {
     progress(true, 0, "Restarting Soul in Witmod's update mode (Soul's own pages wiped)");
-    await soulLeave(1);
-    up = await updateDevice(20000, "Waiting for Witmod's update mode");
+    const sent = await soulLeave(1);
+    up = await updateDevice(20000, "Waiting for Witmod's update mode", sent);
   }
   if (!up.opened) await up.open();
+  const before = await hidDevices();   // what is plugged in now is not the keyboard coming back
   await flashW669(hidIo(up), p, { progress: (f, t) => progress(true, f, `Putting the stock firmware back: ${t}`) });
   try { await up.close(); } catch { /* it restarts */ }
   progress(true, 1, "Waiting for the stock firmware to start");
-  const back = await waitFor((d) => d.vendorId === W669_VID && d.productId === PID_APP, 20000);
+  const back = await waitFor((d) => !before.includes(d) && d.vendorId === W669_VID && d.productId === PID_APP, 20000);
   if (back) { localStorage.removeItem(KEY.inst); say("The stock firmware is back on the keyboard.", "ok"); }
   else say("Written. If the keyboard does not start by itself, unplug it and plug it back in.", "bad");
 }

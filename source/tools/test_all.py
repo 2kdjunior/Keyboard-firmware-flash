@@ -75,6 +75,7 @@ ARGS = {
     "flasher_check": ["{soul68}", "{stock}"],
     "autobuild_ui": ["{fake}", "{rows}", "{stock}"],
     "atk_autobuild_ui": ["{fake}", "{stock}"],
+    "two_boards_ui": ["{fake}"],
     "soul_update_ui": ["{fake}"],
     "casefree_check": ["{b:soul-at32-ml2}/soul-at32-ml2.bin", "{b:soul-at32-ry}/soul-at32-ry.bin"],
 }

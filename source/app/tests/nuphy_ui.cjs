@@ -11,6 +11,7 @@
 //     0x08005000, marker sector, identity block, ERASE with settings).
 //  D. A DrunkDeer on 19F5 (FB3E) and an Air60 HE (FEE0) are not taken for an
 //     Air75 HE: nothing sent, no install.
+//  F. Another Soul keyboard next to it is not "Soul is on".
 //  E. A browser tab (no Windows program): the update-mode device needs an OK.
 // usage: PORT=8768 node nuphy_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
 const SOUL_V = /SOUL_KEYCHRON_VERSION = "([\d.]+)"/.exec(require("fs").readFileSync(require("path").join(__dirname, "../keychron_models.mjs"), "utf8"))[1];   // the version on the buttons
@@ -46,7 +47,7 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     const kb = F.fakeNuphy({
       plug: add, unplug: drop, soulImage,
       onApp: async (kind) => {
-        if (kind !== "soul") return null;
+        if (kind !== "soul" || extra === "gone") return null;
         const fk = fakeKeyboard();
         return new F.FakeHid(0x1209, 0x0001, "Soul NuPhy", [[0xffab, 1]], async (d, q) => d.reply(await fk(q)));
       },
@@ -56,6 +57,8 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     else if (extra === "air60") add(new F.FakeHid(0x19f5, 0xfee0, "NuPhy Air60 HE", [[1, 0]], (d, p) => { (window.__dd ||= []).push([...p.subarray(0, 4)]); }));
     else if (extra === "update") kb.plugUpdate();
     else kb.plugNormal();
+    // another Soul keyboard, there all along; the Air75 HE never starts
+    if (extra === "gone") add(new F.FakeHid(0x1209, 0x0001, "Soul 68 HE", [[0xffab, 1]], () => {}));
   })();
 };
 
@@ -223,6 +226,19 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     ok(await p.evaluate(() => JSON.stringify(window.__asked) === JSON.stringify([{ vendorId: 0x19f5, productId: 0x6f10 }])), "browser: asked for 19F5:6F10 only, then installed");
     ok(await p.evaluate(() => window.__kb.bad.length === 0 && window.__kb.untouched()), "browser: protected areas untouched");
     ok(p.errs.length === 0, "E: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // F. Another Soul keyboard is plugged in, and the Air75 HE does not start
+  {
+    const p = await page({ extra: "gone" }, soulImg);
+    await p.waitForSelector("#nuphycard");
+    await p.click('#nuphycard button:has-text("1. Save what can be read")');
+    await msg(p, /Saved what can be read/);
+    await p.check("#nuphyack");
+    await p.click('#nuphycard button:has-text("2. Install")');
+    await msg(p, /is on, with no case opening|If Soul does not show up/);
+    ok(/If Soul does not show up/.test(await text(p, "#nuphymsg")), "the other Soul keyboard is not taken for the one that was written");
     await p.close();
   }
   await b.close();
