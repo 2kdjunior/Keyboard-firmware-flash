@@ -76,7 +76,14 @@ static uint8_t curve_is;
 #endif
 #define SOUL_ULTRA_READING 7    // of 1023, 0.10 mm on the standard curve
 #define SOUL_REBOUND_READING 24 // 0.3 mm
-__attribute__((noinline)) static void matrix_curve_load(void) {
+// What runs once a key every 100 ms, or only at power-up: small, not fast
+// (the room pays for the rest)
+#if defined(MATRIX_QUIET_KEYS) && defined(__arm__)
+#define MATRIX_COLD __attribute__((noinline, optimize("Os")))
+#else
+#define MATRIX_COLD
+#endif
+MATRIX_COLD __attribute__((noinline)) static void matrix_curve_load(void) {
 #if defined(SOUL_SETTINGS_OFFSET)
   curve_is = soul_settings->switch_curve;
   curve = distance_curve(curve_is);
@@ -178,7 +185,7 @@ static uint8_t rest_is[NUM_KEYS];
 // explains. Its rest stays until it is let go, however still it is
 #define REST_OWN 4
 // ... it went down like that in the last window: so, unless it turns out now
-// that every key did
+// that every key did. With REST_OWN: it was back up in the last window
 #define REST_GOES 8
 // Spike gate: the raw readings of the last two frames
 #if !defined(MATRIX_FILTER2)
@@ -536,17 +543,9 @@ static bool matrix_take_frame(void) {
 // The filter runs in the loop of matrix_scan_keys (two calls a key are a
 // fifth of a quiet key)
 #define MATRIX_FILTER_INLINE __attribute__((always_inline)) inline
-// What runs once a key every 100 ms, or only at power-up: small, not fast
-// (the room pays for the rest)
-#if defined(__arm__)
-#define MATRIX_COLD __attribute__((noinline, optimize("Os")))
-#else
-#define MATRIX_COLD
-#endif
 
 #else
 #define MATRIX_FILTER_INLINE
-#define MATRIX_COLD
 #endif
 
 #if defined(ANALOG_HAS_SCAN_US)
@@ -844,6 +843,13 @@ MATRIX_COLD static void matrix_find_held_keys(void) {
   if (n < 4)
     return;
   const matrix_rest_d_t median = sorted[n / 2];
+#if defined(ANALOG_HAS_REST_HINT)
+  // (All of them far under what they were at set-up: that is no measure of a
+  // single key any more. Up to round 9 the key slots a board does not have saw
+  // to it: they counted as held, and those are more than a few)
+  if (median < -MATRIX_BOOT_HELD_MARGIN)
+    return;
+#endif
 
   // How many there are, then (if it is a few) each one
   for (uint32_t held = 0, pass = 0; pass < 2; pass++) {
@@ -1215,9 +1221,11 @@ MATRIX_COLD static uint8_t matrix_own_press(uint32_t key, uint32_t at,
   const int32_t rest = key_matrix[key].adc_rest_value;
   if (at > stuck_at[key])
     stuck_at[key] = (uint16_t)at;
-  if (((int32_t)at - rest) * 2 < stuck_at[key] - rest)
-    is &= ~REST_OWN;
-  return (uint8_t)is;
+  if (((int32_t)at - rest) * 2 >= stuck_at[key] - rest)
+    return (uint8_t)(is & ~REST_GOES);
+  // (Twice in a row: the first may be the start of a shift)
+  return (uint8_t)(is & REST_GOES ? is & ~(REST_OWN | REST_GOES)
+                                  : is | REST_GOES);
 }
 #endif
 
@@ -1260,7 +1268,7 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
         is = matrix_own_press(key, lo, is);
     } else if (((is & REST_GOES) && !jump) || (!is && lo > rest + share + 8)) {
       stuck_at[key] = hi;
-      is = matrix_own_press(key, lo, REST_OWN);
+      is = matrix_own_press(key, lo, (is & ~REST_GOES) | REST_OWN);
     } else if ((uint32_t)(hi - lo) > MATRIX_STUCK_RANGE + cm_step / 16 &&
                key_matrix[key].adc_filtered * 2 > lo + hi) {
       // Further than what the others did, or may have left of it
@@ -1268,6 +1276,8 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
     }
     rest_is[key] = is;
   }
+  if (is & REST_OWN)
+    return;
 #else
   if (near)
     // Let go: from now on an ordinary key
@@ -1299,8 +1309,6 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
     // (Round 9: up to 3.1.1 any key, in the minute after a start or a shift. A
     // W held steady was let go at 25 s)
     const int32_t mid = (lo + hi) / 2, off = mid - stuck_at[key];
-    if (is & REST_OWN)
-      return;
     if (hi - lo > MATRIX_STUCK_RANGE || !shallow ||
         !(is || hi < rest + share)) {
       still_windows[key] = 0;
@@ -1312,6 +1320,9 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
       matrix_move_rest(key, (uint16_t)mid);
       boot_rest[key] = (uint16_t)mid;
       still_windows[key] = 0;
+    } else {
+      // (The common movement goes on settling for a while)
+      stuck_at[key] = (uint16_t)(stuck_at[key] + (off > 0) - (off < 0));
     }
     return;
   }
@@ -1537,9 +1548,10 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
     // plug-in: only after 3 s without moving, unless they all looked pressed
     // (and not at all while the finger that pressed it is on it)
     stuck_at[i] = matrix_plus(by, stuck_at[i]);
-    rest_is[i] = matrix_own_press(i, f, rest_is[i] & REST_OWN) | REST_MOVED;
-    if (!km->is_pressed ||
-        (!(rest_is[i] & REST_OWN) &&
+    rest_is[i] = matrix_own_press(i, f, (rest_is[i] & REST_OWN) | REST_GOES) |
+                 REST_MOVED;
+    if (!(rest_is[i] & REST_OWN) &&
+        (!km->is_pressed ||
          (int32_t)f < (int32_t)km->adc_rest_value + MATRIX_REBASE_LEFT)) {
       rest_is[i] = REST_HELD | REST_MOVED;
       still_windows[i] = 0;
@@ -3854,7 +3866,7 @@ bool matrix_scan(void) {
 }
 
 #if defined(BOOTMAGIC_KEY)
-void matrix_bootmagic(void) {
+MATRIX_COLD void matrix_bootmagic(void) {
   // (On a board-block build the key comes from the block)
   if (BOOTMAGIC_KEY >= NUM_KEYS)
     return;
