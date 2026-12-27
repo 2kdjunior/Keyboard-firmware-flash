@@ -39,6 +39,8 @@ export function createUsbLink(ctx) {
   let extras = {};     // the learnt settle and the USB speed setting (speedinfo.mjs)
   let testing = false;
   let stats = null, supported = false, busy = false, measured = false, numsOpen = false;
+  let report = "";     // the report's text, where it could not go on the clipboard: a redraw keeps it
+  let turn = 0;        // one up when something changed: what was read before that is not drawn any more
 
   function render() {
     if (!box) return;
@@ -80,7 +82,7 @@ export function createUsbLink(ctx) {
         ${how ? `<p class="note" id="scanhow">How it reads the keys: ${esc(how)}.</p>` : ""}
         ${wait ? `<p class="note" id="settlesaid">${esc(wait)}</p>` : ""}
         <div class="row"><button class="small" id="speedcopy">Copy speed report</button>${extras.settle?.runs && !extras.settle.ownerUs && extras.settle.state >= 2 ? `<button class="small" id="settleforget" ${busy ? "disabled" : ""}>Learn the wait again</button>` : ""}</div>
-        <textarea id="speedtext" class="hidden" rows="8" readonly aria-label="Speed report"></textarea></details>`;
+        <textarea id="speedtext" class="${report ? "" : "hidden"}" rows="8" readonly aria-label="Speed report">${esc(report)}</textarea></details>`;
     }
     box.innerHTML = head + body;
     $("liveon")?.addEventListener("change", (e) => switchLive(e.target.checked));
@@ -91,6 +93,7 @@ export function createUsbLink(ctx) {
       try {
         const t = await forgetSettle(kb);
         if (ctx.kb !== kb) return;
+        turn++;
         extras = { ...extras, settle: t };
         ctx.status("It learns the wait again. Leave the keys alone for a few minutes.", "ok");
       } catch (e) { ctx.status(e.message, "bad"); }
@@ -109,6 +112,8 @@ export function createUsbLink(ctx) {
     const text = speedReport(about, stats, extras, raw);
     try { await navigator.clipboard.writeText(text); ctx.status("The speed report is copied. Paste it where you ask for help.", "ok"); }
     catch {
+      if (ctx.kb !== kb) return;
+      report = text;
       const t = $("speedtext");
       if (!t) return;
       t.value = text; t.classList.remove("hidden"); t.select();
@@ -122,7 +127,7 @@ export function createUsbLink(ctx) {
     try {
       const now = await setLive(kb, on);
       if (ctx.kb !== kb) return;
-      live = now; measured = false;
+      turn++; live = now; measured = false;
       // (What was measured was with it the other way)
       if (stats) stats = { ...stats, liveUs: 0, changes: 0 };
       ctx.status(live ? "Always reading is on." : "Always reading is off.", "ok");
@@ -135,9 +140,10 @@ export function createUsbLink(ctx) {
   async function reread() {
     const kb = ctx.kb;
     if (!kb || !supported || busy) return;
+    const my = turn;
     try {
       const s = await usbStats(kb), x = await readSpeedExtras(kb);
-      if (ctx.kb !== kb || busy) return;
+      if (ctx.kb !== kb || my !== turn) return;
       if (!measured) stats = s;
       extras = x;
       render();
@@ -148,6 +154,7 @@ export function createUsbLink(ctx) {
   async function measure() {
     const kb = ctx.kb;
     if (busy || !kb) return;
+    turn++; report = "";
     busy = true; testing = !!lanes; render();
     const seconds = [];
     try {
@@ -172,6 +179,7 @@ export function createUsbLink(ctx) {
   return {
     async connect() {
       const kb = ctx.kb;
+      turn++; report = "";
       stats = null; measured = false; lanes = null; live = null; extras = {};
       const got = { stats: null, lanes: null, live: null, extras: {} };
       if (kb) {
