@@ -2612,6 +2612,7 @@ const at32ui = createAt32UI({
   link: () => kb || at32Kb,
   setBusy: (on) => { busy = on; },
   connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")),
+  onFound: () => shell.stay(),
   onLights: () => at32LightTab(true).catch((e) => status(e.message, "bad")),
 });
 // Soul AT32: the Lights page has the light finder (#lightbox) on it, and the

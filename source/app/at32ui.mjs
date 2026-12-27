@@ -3,6 +3,7 @@
 //
 // ctx: { $, status(text, kind), desktop, flashShow(on, title, frac, text),
 //        setBusy(on), connectSoul(), sleepMs(ms), onLights(),
+//        onFound() (the keys are saved, the keyboard restarts),
 //        keyboard() -> { id, name } of the Soul keyboard connected, or null,
 //        link() -> the connection to that keyboard, or null }
 //
@@ -545,12 +546,12 @@ export function createAt32UI(ctx) {
       <p class="note" style="margin:0 0 4px"><b>Any other keyboard:</b> use the key finder.</p>` : ""}
       <p class="note" style="margin:0">Soul AT32 is running, but it does not know this keyboard's wiring yet, so no key works. The finder learns it: first it watches the board for a minute (don't touch it), then you press each key once, all the way down.</p>
       <div class="row" id="fsetup" style="margin-top:8px">
-        <label for="fshape" style="width:auto">Keyboard shape</label>
-        <select id="fshape" style="width:auto;min-width:190px"></select>
-        <label for="fenter" style="width:auto">Enter key</label>
-        <select id="fenter" style="width:auto">${ENTER_KINDS.map(([id, t]) => `<option value="${id}"${id === enter ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>
-        <label for="fname" style="width:auto">Name</label>
-        <input id="fname" value="${esc(was?.name || "My keyboard")}" maxlength="31" style="width:180px">
+        <span style="display:inline-flex;align-items:center;gap:12px"><label for="fshape" style="width:auto">Keyboard shape</label>
+        <select id="fshape" style="width:auto;min-width:190px"></select></span>
+        <span style="display:inline-flex;align-items:center;gap:12px"><label for="fenter" style="width:auto">Enter key</label>
+        <select id="fenter" style="width:auto">${ENTER_KINDS.map(([id, t]) => `<option value="${id}"${id === enter ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></span>
+        <span style="display:inline-flex;align-items:center;gap:12px"><label for="fname" style="width:auto">Name</label>
+        <input id="fname" value="${esc(was?.name || "My keyboard")}" maxlength="31" style="width:180px"></span>
       </div>
       <div class="row" id="fgo" style="margin-top:8px">
         <button id="fresume" class="primary hidden"></button>
@@ -651,7 +652,7 @@ export function createAt32UI(ctx) {
     el.innerHTML = fs.list.map((k, i) => {
       const done = fs.keys.find((f) => f.index === k.index), skipped = fs.skipped.has(i);
       const bg = i === fs.i ? "var(--accent)" : done ? "#2f5a41" : skipped ? "#2a2d35" : "#171a21";
-      return `<div data-i="${i}" title="${esc(say(k))}" style="position:absolute;left:${pc(k.x, W)};top:${pc(k.y, H)};width:calc(${pc(k.w, W)} - 3px);height:calc(${pc(k.h || 1, H)} - 3px);border:1px solid var(--line);border-radius:5px;background:${bg};font-size:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:${i === fs.i ? "var(--accent-ink)" : skipped ? "var(--dim)" : "var(--text)"}">${esc(say(k))}</div>`;
+      return `<div data-i="${i}" title="${esc(say(k))}" style="position:absolute;left:${pc(k.x, W)};top:${pc(k.y, H)};width:calc(${pc(k.w, W)} - 3px);height:calc(${pc(k.h || 1, H)} - 3px);border:1px solid var(--line);border-radius:5px;background:${bg};font-size:10px;overflow:hidden;white-space:nowrap;display:flex;align-items:center;justify-content:center;color:${i === fs.i ? "var(--accent-ink)" : skipped ? "var(--dim)" : "var(--text)"}">${esc(say(k))}</div>`;
     }).join("");
     el.style.width = W * U + "px"; el.style.aspectRatio = `${W} / ${H}`;
   }
@@ -854,6 +855,7 @@ export function createAt32UI(ctx) {
     const block = fs.finder.buildBlock(fs.keys, { name: $("fname").value || "My keyboard", timing });
     await fs.finder.commit(block);
     drop();
+    ctx.onFound?.();
     try { await fs.finder.kb.cmd(1); } catch { /* restarting */ }   // libhmk COMMAND_REBOOT
     $("fask").textContent = "Saved. The keyboard restarts with its keys working.";
     status(`Key finder done: ${fs.keys.length} keys saved on the keyboard. Reconnecting…`, "ok");

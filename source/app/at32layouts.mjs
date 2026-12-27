@@ -34,8 +34,8 @@ const ROWS = {
   },
   jis: {
     ...ROW,
-    num: ROW.num.replace("`:", "\u534a/\u5168:").replace("=:KC_EQUAL Backspace:KC_BACKSPACE:2", "^:KC_EQUAL \u00a5:KC_INTERNATIONAL_3 Backspace:KC_BACKSPACE"),
-    num60: ROW.num60.replace("=:KC_EQUAL Backspace:KC_BACKSPACE:2", "^:KC_EQUAL \u00a5:KC_INTERNATIONAL_3 Backspace:KC_BACKSPACE"),
+    num: ROW.num.replace("`:", "\u534a/\u5168:").replace("=:KC_EQUAL Backspace:KC_BACKSPACE:2", "^:KC_EQUAL \u00a5:KC_INTERNATIONAL_3 Bksp:KC_BACKSPACE"),
+    num60: ROW.num60.replace("=:KC_EQUAL Backspace:KC_BACKSPACE:2", "^:KC_EQUAL \u00a5:KC_INTERNATIONAL_3 Bksp:KC_BACKSPACE"),
     tab: `Tab:KC_TAB:1.5 ${LETTERS} @:KC_LEFT_BRACKET [:KC_RIGHT_BRACKET _0.25 Enter:KC_ENTER:1.25`,
     caps: `Caps:KC_CAPS_LOCK:1.75 ${HOME} ;:KC_SEMICOLON ::KC_QUOTE ]:KC_BACKSLASH _1.25`,
     shift: `${ROW.shift} \u308d:KC_INTERNATIONAL_1`,

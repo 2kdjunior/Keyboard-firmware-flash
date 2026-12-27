@@ -134,6 +134,9 @@ export function createShell({ $, goPage }) {
   const addKb = (hooks) => (wizard ??= load({ ...hooks, leave, done: () => { leave(); hooks.done(); } }));
   // The wizard is at work: what it saves on the way is not for the owner to look at
   const guiding = () => { const a = $("addkb"); return !!a.offsetParent && !!a.querySelector('[data-screen="save"], [data-screen="install"]'); };
+  // The key finder just ended in the wizard: its last step, press every key, comes
+  // next, also when Soul was put on another day
+  function stay() { if ($("addkb").offsetParent) busy = true; }
   // A Soul keyboard connected: true when the wizard put it there and still has steps to show
   function wizardStays() { document.body.classList.toggle("adding", busy); return busy; }
   $("addother").addEventListener("click", async () => {
@@ -145,5 +148,5 @@ export function createShell({ $, goPage }) {
     el.scrollIntoView({ block: "start" });
   });
 
-  return { status, profiles, addKb, wizardStays, guiding };
+  return { status, profiles, addKb, stay, wizardStays, guiding };
 }
