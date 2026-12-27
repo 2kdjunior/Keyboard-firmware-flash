@@ -30,6 +30,7 @@ export function fakeKeyboard(opts = {}) {
   const v209 = v208 && opts.fw !== "2.08";
   const v210 = v209 && opts.fw !== "2.09"; // 2.10: 0xB5 live learning, 0xB7 USB speed
   const v211 = v210 && opts.fw !== "2.10"; // 2.11: 0xB8 Echo Guard
+  const v216 = !opts.fw || +opts.fw.split(".")[1] >= 16; // 2.16: 0xD6 [1] = 2 ends the bottom capture
   // Counter-strafe practice: PAIRS also tells the last switch per pair
   // (opts.fw "2.11" = a 2.11 build from before it)
   const strafe = v211 && opts.fw !== "2.11";
@@ -316,7 +317,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.GET_RGB: if (opts.instant) return refuse(); r.set([...st.rgb.slice(0, 5), BOARD.effects.length, 255, st.rgb[5]], 1); break;
       case CMD.SET_RGB: if (out[1] >= BOARD.effects.length) return refuse(); st.rgb = [...out.slice(1, 7)]; break;
       case CMD.SOUL_INFO: {
-        r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
+        r.set([83, 79, 85, 76, 3, a32 ? 110 : N, P, 4, st.rec ? 1 : 0], 1);   // (Soul AT32 has room for 110 keys, whatever its wiring says)
         const s = Math.floor(recSeconds());
         r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? (opts.fw && opts.fw < "2.15" ? 7 : opts.fw ? 8 : 9) : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }
@@ -544,7 +545,8 @@ export function fakeKeyboard(opts = {}) {
         break;
       }
       case CMD.KEY_STATS: {
-        if (!v208 || out[1] > 1) return refuse();
+        if (!v208 || out[1] > (v216 ? 2 : 1)) return refuse();
+        if (out[1] === 2) break;   // stop the bottom capture (2.16)
         if (out[1] === 1) { st.statsT0 = now(); break; }
         const off = out[2];
         if (off >= N) return refuse();
@@ -709,6 +711,8 @@ export function fakeKeyboard(opts = {}) {
     st.act[st.profile] = st.act[st.profile].map(([p, d, u, c]) => [sh(p, ap, 4, 250), d ? sh(d, rt, 1, 60) : 0, d && u ? sh(u, rt, 1, 60) : u, c]);
     return true;
   };
+  // everything it holds, to look at or to put back (settings_storm_check.mjs)
+  transport.st = st;
   // its saved options as they are now (the Windows key lock is bit 4, OPT.GUI_LOCK)
   transport.options = () => st.options;
   transport.hand = { hold: (k) => { hand.add(k); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };

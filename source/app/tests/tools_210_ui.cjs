@@ -102,9 +102,16 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(/8 times as often.*Pick 8000 Hz/s.test(await text(page, "#speedverdict")), "a MAD68 at 1000 Hz: the verdict says what would be faster");
   ok(/Your keyboard is answering every poll\./.test(await speed(page)) && /0\.43 ms/.test(await speed(page)), "USB link: healthy port in words, with the wait");
   await page.click("#speedcopy");
+  await page.waitForFunction(() => /speed report is copied|Copy the text in the box/.test(document.querySelector("#status").innerText));   // it asks the keyboard first
   const report = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
   const box = await page.$eval("#speedtext", (e) => e.value);
   ok(/Soul HE speed report[\s\S]*Scans a second: 2924[\s\S]*STATS: b3/.test(report || box) && !/undefined|NaN|5052455/.test(report || box), "Copy speed report: the numbers as text, no chip ID");
+  // where the clipboard is not allowed the text is in a box: a new look at the keyboard draws the card again and leaves it there
+  await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error("not allowed"); }; document.querySelector("#speedcopy").click(); });
+  await page.waitForFunction(() => /STATS: b3/.test(document.querySelector("#speedtext").value));
+  await page.evaluate(() => { window.__card = document.querySelector("#speedfacts"); document.querySelector('.tabs button[data-tab="board"]').click(); });
+  await page.waitForFunction(() => window.__card !== document.querySelector("#speedfacts"));
+  ok(await page.$eval("#speedtext", (e) => /STATS: b3/.test(e.value) && !e.classList.contains("hidden")), "Copy speed report: the text stays when the card is drawn again");
   await page.waitForSelector("#wcgo");
   await page.click("#wcgo");
   await page.waitForSelector("#wincheckbox [data-wcfix]");
@@ -163,7 +170,10 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(sp.includes((4200 * N).toLocaleString("en-GB")), `Keyboard speed: ${4200 * N} key readings a second (4,200 scans x ${N} keys)`);
   ok(/8,000 Hz/.test(sp) && /0\.11 ms\s+From a key's reading to the PC/.test(sp), "Keyboard speed: polling rate, reading to PC");
   if (process.env.SHOT) await (await fast.$("#usbbox")).screenshot({ path: process.env.SHOT + "-fast.png" });
-  await fast.click("#usbgo");
+  // opened, and drawn again in the same moment: it stays open
+  await fast.click("#usbnums summary"); await fast.waitForTimeout(200);
+  await fast.evaluate(() => { document.querySelector("#usbnums").open = true; document.querySelector("#usbgo").click(); });
+  ok(await fast.$eval("#usbnums", (e) => e.open), "All the numbers stays open when the card is drawn again");
   await fast.waitForFunction(() => /Type for 4 seconds/.test(document.querySelector("#usbbox").innerText));
   ok(await fast.isDisabled("#usbgo"), "Measure: says to type, the button waits");
   await fast.waitForFunction(() => /Measure again/.test(document.querySelector("#usbbox").innerText), null, { timeout: 15000 });
@@ -195,6 +205,22 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await learnt.click("#settleforget");
   await learnt.waitForFunction(() => /Learning how short/.test(document.querySelector("#settlesaid").innerText));
   ok(!(await learnt.$("#settleforget")), "forget it: it learns again, the button is gone meanwhile");
+  // pressed while the card is being read again: what was read before the press is not drawn after it
+  await learnt.evaluate(() => {
+    const t = window.__soulFakeSettle;
+    Object.assign(t, { state: 3, now: 11 });
+    document.querySelector('.tabs button[data-tab="board"]').click();
+  });
+  await learnt.waitForSelector("#settleforget");
+  await learnt.evaluate(() => {
+    const t = window.__soulFakeSettle;
+    let runs = () => { runs = () => true; document.querySelector("#settleforget").click(); return true; };   // (the keyboard is just answering that look)
+    Object.defineProperty(t, "runs", { get: () => runs() });
+    document.querySelector('.tabs button[data-tab="board"]').click();
+  });
+  await learnt.waitForFunction(() => window.__soulFakeSettle.state === 1 && /Learning how short/.test(document.querySelector("#settlesaid").textContent));
+  await learnt.waitForTimeout(500);
+  ok(/Learning how short/.test(await learnt.textContent("#settlesaid")) && !(await learnt.$("#settleforget")), "forget it during a new look: the old wait does not come back");
   ok(!learnt.errors.length, "no page errors: " + learnt.errors.join(" | "));
   await learnt.close();
 

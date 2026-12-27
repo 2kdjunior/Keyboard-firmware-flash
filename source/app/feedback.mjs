@@ -129,7 +129,7 @@ function build() {
     <div class="seg" role="group" aria-label="How it went">${Object.entries(RESULTS).map(([k, t]) => `<button type="button" data-result="${k}">${t}</button>`).join("")}</div>
     <label>Keyboard<input type="text" id="tellkb" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Its brand and model"></label>
     <label>In your own words, if you like<input type="text" id="tellsaid" maxlength="300" autocomplete="off" placeholder="One line"></label>
-    <label for="telltext">Exactly what would be sent</label><pre id="telltext" tabindex="0"></pre>
+    <label for="telltext">Exactly what would be sent</label><pre id="telltext" tabindex="0" role="region" aria-label="Exactly what would be sent"></pre>
     <p class="note">GitHub issues are public and need a free account. Soul HE sends nothing: you press Submit there.</p>
     <div class="row"><button type="button" class="primary" id="tellopen">Open on GitHub</button><button type="button" id="tellcopy">Copy the text</button><button type="button" class="ghost" id="tellfile">Save a details file</button></div>
     <p class="note" id="tellsay" role="status">More to show? Save the file, read it, and drag it into the issue.</p>`;

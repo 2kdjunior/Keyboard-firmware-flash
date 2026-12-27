@@ -202,5 +202,6 @@ export function recordUpdate(CapWriter, variant, image, { uuid = image.subarray(
     }
     if (i % 400 === 0) w.noise(1);
   }
+  if (!drop) w.enumerate(1, 14, 0x372e, 0x103e);   // the keyboard is back
   return { capture: w.bytes(), device: dev };
 }

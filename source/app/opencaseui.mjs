@@ -12,7 +12,7 @@
 // page's own key finder takes over (ctx.connectSoul).
 // Steps and checks: app/opencase.mjs, app/probe/m480.mjs, app/nuvoton.mjs.
 // Built and checked against pretend chips only; not yet run on a keyboard.
-import { kept } from "./safewrite.mjs";
+import { kept, oneKeyboard } from "./safewrite.mjs";
 import { WCH_ISP_USB, isWchIsp, webUsbIo } from "./wchisp.mjs";
 import { HPM_FILTERS } from "./hpmisp.mjs";
 import { flashNuvoton, hidIo, isIspLoader, checkStock as m480CheckStock, NUVOTON_VID, ISP_PIDS } from "./nuvoton.mjs";
@@ -25,6 +25,7 @@ const KEY = { wch: "soulhe-opencase-wch-stock", hpm: "soulhe-opencase-hpm-copy",
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
+const HPM_FILE = KEY.hpm + "-file";   // the copy saved last did not fit in this program: its file name. The one kept here is older
 const read = (k) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v && v.b64 ? { ...v, bytes: unb64(v.b64) } : v; } catch { return null; } };
 const sha256 = async (b) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -212,6 +213,7 @@ export function createOpenCaseUI(ctx = {}) {
     if (!backup.ok) { H.backup = backup; say("hpm", `Saved a copy (${where || name}), but Soul can't go on this chip: ${backup.refuse[0]}`, "bad"); return; }
     const inPc = keep(KEY.hpm, { sha256: backup.sha256, name, at: Date.now() }, backup.flash);
     kept({ where, inProgram: inPc, desktop: !!desktop(), name });   // throws: then there is nothing to install from
+    try { inPc ? localStorage.removeItem(HPM_FILE) : localStorage.setItem(HPM_FILE, name); } catch { /* full: the question before a write still says it */ }
     H.backup = backup;
     say("hpm", `The whole chip (1 MB) was read twice, both reads match, and the copy is kept${where ? ` (${where})` : ""}${inPc ? "" : " (on disk only: this PC's browser storage is full)"}.`, "ok");
   }
@@ -223,16 +225,20 @@ export function createOpenCaseUI(ctx = {}) {
     await hpmInstall(await hpmIsp(), soul, H.backup, { onProgress: (f) => progress("hpm", true, f, "Writing Soul HPM") });
     await handOver("hpm", "Soul HPM is written and read back. Unplug the keyboard, take the wire off the BOOT pin, and plug it back in: Soul starts and the key finder opens on this page.");
   }
+  const isHpm = (x) => HPM_FILTERS.some((f) => f.vendorId === x.vendorId && f.productId === x.productId);
   async function hpmBack() {
+    oneKeyboard((await navigator.hid.getDevices()).filter(isHpm), "in recovery mode");
     const isp = await hpmIsp();
     let copy = H.backup?.ok ? H.backup : null;
     if (!copy) {
       const kept = read(KEY.hpm);
-      let bytes = kept?.bytes;
+      let bytes = kept?.bytes, last = null;
+      try { last = localStorage.getItem(HPM_FILE); } catch { /* none */ }
+      if (last) { bytes = null; say("hpm", `The copy saved last is only on disk. Pick the file ${last}.`); }
       if (!bytes) { const f = await pickFile(); if (!f) return; bytes = f.bytes; }
       copy = await hpmCheckCopy(isp, bytes);
     }
-    if (!window.confirm("Put the saved copy back?\n\nThe whole 1 MB is written and read back.")) return;
+    if (!window.confirm("Put the saved copy back?\n\nOnly on the keyboard it was read from: the chip can't say which one it is in. The whole 1 MB is written and read back.")) return;
     progress("hpm", true, 0, "Putting the saved copy back");
     await hpmRestore(isp, copy, { onProgress: (f) => progress("hpm", true, f, "Writing the saved copy") });
     say("hpm", "The saved copy is back on and read back. Unplug the keyboard, take the wire off the BOOT pin, and plug it back in.", "ok");
@@ -317,13 +323,16 @@ export function createOpenCaseUI(ctx = {}) {
     const c = m480CheckStock(f.bytes);
     if (!c.ok) throw new Error(`That file can't be the way back: ${c.errors[0]} Nothing was kept.`);
     const sha = await sha256(f.bytes);
-    const inPc = keep(KEY.nuvo, { name: f.name, size: f.bytes.length, sha256: sha, identity: c.identity, at: Date.now() }, f.bytes);
     const where = await saveFile(`m480-loader-stock-${sha.slice(0, 8)}.bin`, f.bytes);
-    say("m480", `Stock file checked and kept${where ? ` (${where})` : ""}${inPc ? "" : " (on disk only)"}${c.identity ? `: ${c.identity}` : ""}.`, "ok");
+    // only this one is read when something is written: an older one would go on in its place
+    if (!keep(KEY.nuvo, { name: f.name, size: f.bytes.length, sha256: sha, identity: c.identity, at: Date.now() }, f.bytes))
+      throw new Error("There was no room to keep this stock file in the program, so it can't be used yet. Nothing was written. Make some room and load it again.");
+    say("m480", `Stock file checked and kept${where ? ` (${where})` : ""}${c.identity ? `: ${c.identity}` : ""}.`, "ok");
   }
   async function nuvoWrite(which) {
     const st = read(KEY.nuvo);
     if (!st) throw new Error("Load the maker's stock file first.");
+    oneKeyboard((await navigator.hid.getDevices()).filter(isIspLoader), "in Nuvoton's loader");
     const soul = await bundled(M480_SOUL.file);
     if (!soul) throw new Error("The Soul M480 file is missing from this program. Nothing was written.");
     if (!window.confirm(which === "soul" ? `Install Soul M480 ${SOUL_VERSION} through Nuvoton's loader?\n\nThe kept stock file (${st.name}) is the only way back.` : `Put the stock file (${st.name}) back through Nuvoton's loader?`)) return;
@@ -375,7 +384,7 @@ SWCLK ─────────  ICE_CLK</div><p class="note">Keep the keyboar
         if (d) { W.dev = d; await wchLook().catch((e) => say("wch", e.message, "bad")); drawWch(); }
       }
       if (!H.dev && !S.hpm.busy && navigator.hid?.getDevices) {
-        const d = (await navigator.hid.getDevices()).find((x) => HPM_FILTERS.some((f) => f.vendorId === x.vendorId && f.productId === x.productId));
+        const d = (await navigator.hid.getDevices()).find(isHpm);
         if (d) { H.dev = d; H.isp = null; H.backup = null; drawHpm(); }
       }
       if (!M.isp && !S.m480.busy && navigator.hid?.getDevices) {

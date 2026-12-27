@@ -35,7 +35,7 @@ function checkLadder(who, w) {
     ok(x.needs.every((k) => NEED[k]), `${t}: needs ${x.needs}`);
     ok(BACK[x.back], `${t}: back ${x.back}`);
     // the safety rule: whatever puts a firmware on names its way back, or asks first
-    if (["known", "learn", "open"].includes(x.kind)) ok(["saved", "maker"].includes(x.back) || (x.back === "oneway" && x.needs.includes("tick")), `${t}: no way back and no yes from the owner`);
+    if (["known", "learn", "open"].includes(x.kind)) ok(["saved", "again", "file", "maker"].includes(x.back) || (x.back === "oneway" && x.needs.includes("tick")), `${t}: no way back and no yes from the owner`);
     ok(x.kind === "never" ? !x.go && !x.box : true, `${t}: "can't" must have nothing to press`);
     ok((x.kind === "open") === x.caseOpen, `${t}: case ${x.caseOpen}`);
     let got = null; x.open({ open: (y) => { got = y; } }); ok(got === x, `${t}: open()`);
@@ -166,7 +166,9 @@ ls.max = 1000; mem.clear(); threw = ""; try { await store.keepStock(key, stock, 
 ok(/could not be kept/.test(threw), "a full PC: refuses instead of going on");
 ls.max = 1e9; store.note(key, { vid: 0x1234, pid: 0x5678, name: "Mystery 65", way: "learn" });
 ok(store.last().name === "Mystery 65" && store.last().key === key, "the last keyboard is remembered"); store.forget(key); ok(store.last() === null, "and forgotten");
-mem.set("soulhe-cf-stock-1-4387", "{}"); ok(savedCopy(ls, { vid: 0x373b, pid: 0x1123, box: "devs" }) && !savedCopy(ls, { vid: 0x373b, pid: 0x1124, box: "devs" }), "a copy the older box kept is found, for that keyboard only");
+mem.set("soulhe-cf-stock-1-4387", "{}"); mem.set("soulhe-sonix-stock", JSON.stringify({ vid: 0x0c45, pid: 0x80a1 })); mem.set("soulhe-sonix-stock-0C45-80A2", JSON.stringify({ vid: 0x0c45, pid: 0x80a2 }));
+ok(savedCopy(ls, { vid: 0x0c45, pid: 0x80a2, box: "sonix" }) && savedCopy(ls, { vid: 0x0c45, pid: 0x80a1, box: "sonix" }) && !savedCopy(ls, { vid: 0x0c45, pid: 0x80a3, box: "sonix" }), "a second Sonix keyboard's stock file is found too, not only the one kept last");
+ok(savedCopy(ls, { vid: 0x373b, pid: 0x1123, box: "devs" }) && !savedCopy(ls, { vid: 0x373b, pid: 0x1124, box: "devs" }), "a copy the older box kept is found, for that keyboard only");
 ok(shapeOf("MAD Light 60 HE") === "60" && shapeOf("X68 HE") === "65" && shapeOf("Q1 HE") === "65" && shapeOf("NuPhy Air75 HE") === "75" && shapeOf("Wooting 80HE") === "tkl" && shapeOf("K98") === "full", "keyboard shapes");
 { // every browser key name lights the key with that label
   const by = (l, s = "full") => shapeKeys(s).filter((k) => k.label === l).map((k) => k.code);

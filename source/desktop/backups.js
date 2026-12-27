@@ -25,8 +25,8 @@ function createBackups({ folder, fs = nodeFs }) {
       if (typeof text !== "string" || text.length > MOST || !Number.isInteger(JSON.parse(text)?.soulhe)) throw new Error("not a backup");
       fs.mkdirSync(folder(), { recursive: true });
       // written whole or not at all: a full disk or a crash leaves the old ones
-      fs.writeFileSync(file + ".part", text);
-      fs.renameSync(file + ".part", file);
+      try { fs.writeFileSync(file + ".part", text); fs.renameSync(file + ".part", file); }
+      catch (e) { try { fs.unlinkSync(file + ".part"); } catch { /* not there */ } throw e; }
       for (const old of tooMany(list())) try { fs.unlinkSync(path.join(folder(), old)); } catch { /* open somewhere: next time */ }
       return file;
     },

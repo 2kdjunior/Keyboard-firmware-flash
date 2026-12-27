@@ -7,7 +7,7 @@
 // recorder with your own times (macrorec.mjs).
 import { AK, AK_SIZE, NO_NODE, encodeTapHold, encodeToggle, encodeMacro, encodeTapDance, decodeAk, decodeNode } from "./protocol.mjs";
 import { createRecorder, evenly, lengthMs, without, readSteps, freeNodes, placeSteps, STEPS_MAX } from "./macrorec.mjs";
-import { catchKeys } from "./keycode.mjs";
+import { catchKeys, pcText } from "./keycode.mjs";
 import { esc, addStyle } from "./ui208.mjs";
 
 export const TERM_DEFAULT = 200, TERM_MIN = 100, TERM_MAX = 1000;
@@ -97,11 +97,11 @@ export function createKeyJobs(ctx) {
         <p class="note"><b>Toggle:</b> a tap keeps the key held down (for example Shift to keep walking, or Ctrl to stay crouched) until you tap it again. Held longer than the hold time, it is a normal key.</p>
         <p class="note"><b>Double tap:</b> one tap sends the first key, two quick taps the second. The first waits for the double tap time, so keep it off keys you need at once.</p>
         <p class="note"><b>Macro:</b> press Record, type, press Stop. One tap plays it with your own times. Nearly every game bans macros: keep them for typing and work, or give the game a profile without them.</p>
-        <p class="note">Tap-hold and toggle send one key a press. Not on movement keys: a tap-hold key only sends its tap when you let go, so W A S D would move late.
+        <p class="note">Tap-hold and toggle send one key a press. Not on movement keys: a tap-hold key only sends its tap when you let go, so ${pcText("W A S D")} would move late.
         A key can have one of these, a SOCD pair or a full press, not two. This is per profile and per layer: pick the layer above first.</p></details>`;
     $("jobnew").addEventListener("click", () => { if (ctx.sel.size === 1) openForm(ctx.layer(), [...ctx.sel][0]); });
     box.querySelectorAll("[data-jobedit]").forEach((b) => b.addEventListener("click", () => { const a = decodeAk(aks[+b.dataset.jobedit]); openForm(a.layer, a.key); }));
-    box.querySelectorAll("[data-jobdel]").forEach((b) => b.addEventListener("click", () => remove(+b.dataset.jobdel)));
+    box.querySelectorAll("[data-jobdel]").forEach((b) => b.addEventListener("click", () => ctx.save(() => remove(+b.dataset.jobdel))));
     drawForm();
   }
 
@@ -160,7 +160,7 @@ export function createKeyJobs(ctx) {
     el.querySelectorAll("[data-jstep]").forEach((b) => b.addEventListener("click", () => { form.steps = without(form.steps, +b.dataset.jstep); drawForm(); }));
     el.querySelectorAll("[data-jk]").forEach((b) => b.addEventListener("click", () => { stopRec(); keep(); form.kind = b.dataset.jk; drawForm(); }));
     $("jobterm")?.addEventListener("input", () => { $("jobtermv").textContent = `${$("jobterm").value} ms`; });
-    $("jobsave").addEventListener("click", save);
+    $("jobsave").addEventListener("click", () => ctx.save(save));
     $("jobcancel").addEventListener("click", () => { stopRec(); form = null; drawForm(); });
   }
 

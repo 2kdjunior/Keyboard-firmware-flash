@@ -5,6 +5,20 @@ Attack Shark X68 HE. **No firmware from 3.0 to 3.2 is known to have run right on
 (TODO-LEAD: check with the owner), and every other keyboard in the list is untried. What changed and how it was checked: `CHANGES-3.0.md`, `CHANGES-3.2.md`. The rest of
 this page is about the first keyboard, the MAD68 HE Limited: what was checked and what was not.
 
+## 3.2.0: only pretend keyboards
+
+What 3.2.0 changed in the program (`CHANGES-3.2.0.md`) was checked with pretend keyboards and pretend chips, in a browser
+and in Electron on Linux. Nobody has done these for real:
+
+| What | Why it's unknown | If it's wrong |
+|---|---|---|
+| Two keyboards plugged in while one is written | The pretend ones come and go in a fixed way; a real hub can be slower or list them in another order | The program stops and asks you to unplug the other one, also when it didn't have to |
+| Finishing a write that was cut off, per maker | The cut is made up, block by block | The keyboard stays in its update mode. The maker's own updater can finish it too, where there is one |
+| Closing, quitting and signing out of Windows during a write | The question was checked in Electron on Linux, not on Windows | Windows could end the program in the middle of a write. Don't sign out while a bar is moving |
+| The driver button for one chip | The installer was a stand-in | The driver isn't there: plug in again, press it again, or see `desktop/drivers/README.txt` |
+| Letters from the PC's own layout | Made-up layouts in Chrome | Wrong letters on the picture. The keys themselves are not touched |
+| The Blind test | Made-up players only | See the end of `BLIND-TEST.md` |
+
 ## Checked
 
 - **Board wiring:** read out of your own stock firmware file (v1.01, sha256 ffb37b3d...).

@@ -35,8 +35,22 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   ok(/Dead zones top \/ bottom/.test(await page.$eval("#kptable", (e) => e.textContent)), "Key Print table shows the dead-zone suggestions");
   ok(/keys are ready to tune\. You press \d\.\d mm deep at \d+ mm\/s/.test(await page.textContent("#autosay")), "the recording in one sentence: " + (await page.textContent("#autosay")));
   ok(/^Auto optimise \d+ keys$/.test(await page.textContent("#autoopt")), "one button: " + (await page.textContent("#autoopt")));
+  ok(!(await page.textContent("#autoresult")).trim(), "the old \"Nothing to optimise yet\" is gone");
+  // Before anything is written: each key, from what to what, and why
+  ok((await onnow()) === before && /Nothing has changed yet/.test(await page.textContent("#autosay")), "nothing written yet, and it says so");
+  await page.click("#autoplan > summary");
+  const plan = await page.$$eval("#autoplanlist li", (e) => e.map((x) => [x.childNodes[0].textContent + x.childNodes[1].textContent, x.querySelector("small").textContent]));
+  console.log(plan.map((p) => "     | " + p.join(" / ")).join("\n"));
+  ok(plan.length === +(await page.textContent("#kpkeys")) && plan.slice(0, 4).map((p) => p[0][0]).sort().join("") === "ADSW" && plan.every(([a, b]) => /\d \u2192 \d/.test(a) && b.length > 20), "the plan names every key, movement keys first");
+  ok(plan.some(([a]) => { const m = /presses again after ([\d.]+) \u2192 ([\d.]+)/.exec(a); return m && +m[2] > +m[1]; }) && await page.isVisible("#autoagain"), "a key that needs more movement to press again: says why, and where to make it less");
+  await page.uncheck("#autoall", { force: true }).catch(() => page.$eval("#autoall", (e) => { e.checked = false; e.dispatchEvent(new Event("change")); }));
+  ok((await page.$$("#autoplanlist li")).length === 4, "the other keys left out: the plan too");
+  await page.$eval("#autoall", (e) => { e.checked = true; e.dispatchEvent(new Event("change")); });
+  const willBe = await page.evaluate(() => [...document.querySelectorAll("#autoplanlist li")].map((e) => [e.querySelector("b").textContent, (/slow press [\d.]+ \u2192 ([\d.]+)/.exec(e.textContent) || [])[1]]));
+  if (process.env.SHOT) await (await page.$("#autobox2")).screenshot({ path: process.env.SHOT.replace(".png", "-plan.png") });
   await page.click("#autoopt");
   await page.waitForFunction(() => /Done:/.test(document.querySelector("#autoresult").innerText));
+  ok(await page.isHidden("#autoplan"), "done: nothing is left on the plan");
   const says = await page.$$eval(".autosays li", (e) => e.map((x) => x.textContent));
   ok(/^[WASD ]+: .*because/.test(says[0]) && says.length <= 3, "one line per group, with why: " + says.join(" | "));
   await page.click("#autoeach > summary");
@@ -44,6 +58,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   console.log(res.split("\n").map((l) => "     | " + l).join("\n"));
   ok(/^Done: \d+ keys optimised in profile 1/.test(res), "result says how many keys");
   ok(["W", "A", "S", "D"].every((k) => new RegExp(`^${k}: (Ultra Click|Intent Trigger)`, "m").test(res)), "W A S D each listed with their new numbers");
+  ok(willBe.every(([k, v]) => !v || res.includes(`${k}: `) && new RegExp(`^${k.replace(/[^\w ]/g, "\\$&")}: .*firm point ${v} mm`, "m").test(res)), "and each key got what the plan said");
   ok(!(await page.$eval("#autosocd", (e) => e.checked)), "the SOCD box is off out of the box");
   ok(/banned in CS2 \(Valve servers kick you\) and on FACEIT.*only OK in Valorant/s.test(await page.$eval("#autosocd", (e) => e.parentElement.textContent)), "the box says SOCD is banned in CS2 and FACEIT, only OK in Valorant");
   ok(/SOCD: not touched \(CS2 and FACEIT ban it\)/.test(res) && !/A \+ D: SOCD/.test(res), "SOCD left alone without the box");
@@ -59,6 +74,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await page.click("#autoundo");
   await page.waitForFunction(() => /Undone/.test(document.querySelector("#autoresult").innerText));
   ok(await page.isHidden("#autoundo"), "Undo gone once used");
+  ok(await page.isVisible("#autoplan"), "and the plan is back");
   // The ticked keys have the same Undo
   await page.click("#kpdetails > summary");
   await page.click("#kpapply");
@@ -75,7 +91,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   ok(/A \+ D: SOCD (last input wins|deeper key wins)/.test(res2), "box ticked: A + D got SOCD from the recording");
   ok(/W \+ S: /.test(res2), "W + S reported");
   ok(/SOCD\s*A\/D/.test(await onnow()), "SOCD A/D shows on the keyboard summary");
-  if (process.env.SHOT) await (await page.$(".auto")).screenshot({ path: process.env.SHOT });
+  if (process.env.SHOT) await (await page.$("#autobox2")).screenshot({ path: process.env.SHOT });
   await page.click("#autoundo");
   await page.waitForFunction(() => /Undone/.test(document.querySelector("#autoresult").innerText));
   const undone = await onnow();

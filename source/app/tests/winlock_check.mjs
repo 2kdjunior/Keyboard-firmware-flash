@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import { Keyboard, OPT, withOption, CMD } from "../protocol.mjs";
 import { fakeKeyboard } from "../fake.mjs";
-import { defaultRules, loadRules, pick, gameNames } from "../watcher.mjs";
+import { defaultRules, loadRules, pick, gameNames, createWatcher } from "../watcher.mjs";
 import { GAMES, MORE_GAMES, gameForExe, ruledGames, SOCD_WORD } from "../games.mjs";
 import { createWinLock } from "../winlock.mjs";
 
@@ -95,6 +95,64 @@ ok(withOption(0xffff, OPT.GUI_LOCK, false) === 0xffef && withOption(0, OPT.GUI_L
     await Promise.all(order === "auto first" ? [a(), y()] : [y(), a()]);
     ok(wl.locked && wl.byGame === null && (fake.options() & OPT.GUI_LOCK), `${order}: your lock stays on`);
   }
+}
+
+// 6. Switch by game follows the keyboard: a switch that did not happen shows
+// no other profile and locks nothing, and is tried again
+{
+  const real = globalThis.setTimeout, waits = [];
+  globalThis.setTimeout = (f, ms, ...a) => { waits.push(ms); return real(f, Math.min(ms, 1), ...a); };   // no real waiting
+  const RULES = { on: true, rules: [{ exe: "game.exe", profile: 1, win: true }, { exe: "other.exe", profile: 2, win: false }], other: -1 };
+  globalThis.window = { localStorage: { getItem: () => JSON.stringify(RULES), setItem() {} } };
+  const rig = (over = {}) => {
+    const s = { at: 0, asks: 0, shown: [], locks: [], said: [], deaf: Infinity, late: 0, foreground: null };
+    const kb = { profile: async () => { if (s.want !== undefined && s.late-- <= 0) { s.at = s.want; s.want = undefined; } s.onRead?.(); return s.at; },
+      setProfile: async (p) => { if (++s.asks > s.deaf) s.want = p; return s.at; } };
+    const ctx = { $: () => null, kbId: "x", v208: true, kb, profile: 0, BOARD: { numProfiles: 4 }, status: (t, c) => s.said.push([t, c]),
+      showProfile: async (p) => { s.shown.push(p); }, winLock: { auto: async (v) => { s.locks.push(v); return v ? "on" : null; } },
+      desktop: { watchGames: async () => ({ ok: true, current: "game.exe" }), onForeground: (f) => { s.foreground = f; } }, ...over };
+    return { s, ctx, w: createWatcher(ctx) };
+  };
+  const calm = () => new Promise((r) => real(r, 700));   // every try and its waits, at 1 ms each
+  {
+    const { s, w } = rig();
+    await w.connect(); await calm();
+    ok(!s.shown.length && !s.locks.includes(true), "the keyboard never switched: no other profile shown, no Windows key lock");
+    ok(s.asks === 4 && waits.includes(3000), `asked again a few times, then not for ever (${s.asks})`);
+    ok(s.said.length === 1 && s.said[0][1] === "bad" && /stayed on profile 1/.test(s.said[0][0]), "and says it: " + s.said.map((x) => x[0]).join(" / "));
+    s.deaf = 0;
+    s.foreground("other.exe"); await calm();
+    ok(s.shown.at(-1) === 2 && s.at === 2, "the next program in front: tried again");
+  }
+  {
+    const { s, w } = rig();
+    s.deaf = 1;
+    await w.connect(); await calm();
+    ok(s.at === 1 && s.shown.join() === "1" && s.locks.join() === "true" && s.said.length === 1 && s.said[0][1] === "ok", "refused once: the second try shows it and locks, with nothing said in between");
+  }
+  {
+    const { s, w } = rig();
+    s.deaf = 0; s.late = 5;
+    await w.connect(); await w.follow();
+    ok(s.asks === 1 && s.shown.join() === "1" && s.locks.join() === "true", "a switch that waits for the keys to come up is waited for");
+  }
+  {
+    const { s, w } = rig();
+    s.deaf = 0; s.late = 5;
+    let n = 0;
+    s.onRead = () => { if (++n === 3) s.foreground("other.exe"); };
+    await w.connect(); await calm();
+    ok(!s.locks.includes(true) && s.at === 2 && s.shown.at(-1) === 2, "another program came to the front meanwhile: the first one's lock is never set");
+  }
+  {
+    const { s, ctx, w } = rig();
+    s.deaf = 0; s.late = 5;
+    let n = 0;
+    s.onRead = () => { if (++n === 3) { ctx.kbId = "y"; ctx.kb = { ...ctx.kb }; } };
+    await w.connect(); await calm();
+    ok(!s.shown.length && !s.locks.length, "another keyboard meanwhile: nothing shown or locked on that one");
+  }
+  globalThis.setTimeout = real;
 }
 
 console.log(fails ? `${fails} failed` : "all ok");

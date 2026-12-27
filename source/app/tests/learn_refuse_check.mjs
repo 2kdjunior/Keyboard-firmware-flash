@@ -203,6 +203,39 @@ test("the browser's own links", async () => {
   }
 });
 
+test("reports that are not the answer never hold up the wait for it", async () => {
+  const { play } = await import("../learn/play.mjs");
+  const IN = { k: "in", r: 1 }, OTHER = { k: "in", r: 2 }, OUT = { k: "out", r: 0 };
+  const answer = { ch: IN, ans: { tp: { mode: "B", L: 2, S: 0, p: 2, R: 0, base: "8100" }, echo: [], free: [] }, c: { n: 0 } };
+  // every: another part of the keyboard talks this often. at: when the answer comes after a message (null: never)
+  const run = async ({ every = 0, at = null, retry = null, ignore = [], noise = { ch: OTHER, bytes: Uint8Array.of(2) }, queued = [], stall = 0 }) => {
+    let t = 0, sent = 0, due = null, tick = every, heard = 0;
+    const q = [...queued];
+    const link = { now: () => t, sleep: async (ms) => { t += ms; }, send: async () => { sent++; t += stall; stall = 0; const w = Array.isArray(at) ? at[sent - 1] : at; due = w == null ? null : t + w; },
+      next: async (ms) => {
+        if (++heard > 5000) throw new Error("it waits for good");
+        if (q.length) return q.shift();
+        const end = t + ms, n = every ? tick : Infinity, d = due ?? Infinity;
+        if (d <= end && d <= n) { t = Math.max(t, d); due = null; return { ch: IN, bytes: Uint8Array.of(0x81, 0) }; }
+        if (n <= end || (every && !ms)) { t = Math.max(t, n); tick = t + every; return noise; }
+        t = end; return null;
+      } };
+    let e = null;
+    const ops = [{ k: "o", ch: OUT, bytes: Uint8Array.of(1), retry }, { k: "i", ...answer, wait: 50, img: new Uint8Array(1), t: { image: { size: 1 } }, fill: () => {} }];
+    try { await play(ops, link, { ignore }); } catch (x) { e = x; }
+    return { e, t, sent };
+  };
+  const quiet = await run({}); ok(/did not answer/.test(quiet.e?.message) && quiet.t === 50, `quiet: ${quiet.t} ms, ${quiet.e?.message}`);
+  for (const every of [1, 10, 49]) { const r = await run({ every }); ok(/did not answer/.test(r.e?.message) && r.e.wrote === true && r.t <= 150, `another part talks every ${every} ms: gave up after ${r.t} ms, ${r.e?.message}`); }
+  const skip = await run({ every: 10, ignore: [{ key: "in:1", len: 1, first: 9 }], noise: { ch: IN, bytes: Uint8Array.of(9) } });
+  ok(/did not answer/.test(skip.e?.message) && skip.t <= 150, `the kind the recording says to skip: ${skip.t} ms, ${skip.e?.message}`);
+  const just = await run({ every: 10, at: 49 }); ok(!just.e, `an answer just in time counts: ${just.e?.message}`);
+  // the PC was busy: more than the wait went by, and the answer is behind other reports
+  const late = await run({ stall: 500, queued: [...Array(300).fill({ ch: OTHER, bytes: Uint8Array.of(2) }), { ch: IN, bytes: Uint8Array.of(0x81, 0) }] }); ok(!late.e, `one that already came in counts: ${late.e?.message}`);
+  const again = await run({ every: 10, at: [null, null, 40], retry: { max: 2, nak: [], silence: true } }); ok(!again.e && again.sent === 3, `sent again as the maker's program did, each with its own wait: ${again.sent}, ${again.e?.message}`);
+  const enough = await run({ every: 10, retry: { max: 2, nak: [], silence: true } }); ok(enough.e && enough.sent === 3 && enough.t <= 450, `and no more often than that: ${enough.sent} in ${enough.t} ms`);
+});
+
 for (const [name, f] of tests) {
   if (only && !name.includes(only)) continue;
   const before = fails, t0 = performance.now();

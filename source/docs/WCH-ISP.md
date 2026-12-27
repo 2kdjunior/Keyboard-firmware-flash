@@ -57,9 +57,10 @@ stock firmware back** (`restoreStock`) or WCH's own tool, with BOOT0 held high.
 ## Windows driver
 
 Windows needs its own WinUSB driver on 4348:55E0 before a browser or Soul HE
-can reach the loader. Soul HE's existing driver button (QMK's driver
-installer, `desktop/drivers/drivers.txt`) now lists 4348:55E0 and 1A86:55E0
-too. If WCH's WCHISPTool put its own CH375 driver there, WinUSB replaces it.
+can reach the loader. `desktop/drivers/drivers.txt` (for QMK's driver
+installer) lists 4348:55E0 and 1A86:55E0 too, but the program's driver button
+installs only the line of the chip it stands next to, and no card for these
+has one yet. If WCH's WCHISPTool put its own CH375 driver there, WinUSB replaces it.
 
 ## What is still needed
 

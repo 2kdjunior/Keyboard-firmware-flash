@@ -13,7 +13,7 @@
 // Not yet run on a real keyboard.
 import {
   BOARDS, L, backupChip, checkDump, planInstall, writeImage, hidIo, pickStockHid, pickBootHid, isBootloader, isMagger60,
-  ENTER_UPDATE, LUMINKEY_VID, MAGGER60_BOOT_PID,
+  stockRead, sameSettings, CMD_READ, ENTER_UPDATE, LUMINKEY_VID, MAGGER60_BOOT_PID,
 } from "./nations.mjs";
 
 export const SOUL_N32H_FILE = "firmware/nations/Soul-N32H-v1.19.0.bin";
@@ -61,7 +61,7 @@ async function keep(dump, info) {
   const sha = await sha256(dump);
   const name = `Magger60HE-whole-chip-${sha.slice(0, 8)}.bin`;
   try { localStorage.setItem(KEY, JSON.stringify({ sha256: sha, b64: b64(dump), version: info?.version || "", build: info?.build || "", saved: Date.now() })); }
-  catch { throw new Error("This PC's browser storage is full; the copy was not kept. Nothing was changed on the keyboard."); }
+  catch { throw new Error("This PC's browser storage is full; the copy was not kept. Nothing was changed on the keyboard. Make some room on this PC, then try again."); }
   const dk = desktop();
   if (dk?.saveFirmware) return dk.saveFirmware("stock", name, dump).catch(() => "the program's own storage");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([dump])); a.download = name; a.click();
@@ -122,12 +122,24 @@ async function write(which, ask) {
     : "The stock firmware is back, with your settings, byte for byte as saved (every byte checked).", "ok");
 }
 
+// Before a keyboard is restarted in update mode: another one that waits there
+// already could be written instead of it
+async function noneWaiting() {
+  if (pickBootHid(await devices())) throw new Error("Another keyboard is already in update mode. Unplug the other one and try again. Nothing was written.");
+}
+
 async function install(dev) {
-  if (!load()) throw new Error("Save the whole chip first. Nothing was sent.");
+  const st = load();
+  if (!st) throw new Error("Save the whole chip first. Nothing was sent.");
   if (isMagger60(dev)) {
     if (!window.confirm("Install Soul N32H HE?\n\nThe keyboard restarts in Luminkey's update mode and stops typing until Soul is on. Your saved copy puts the stock firmware back at any time.")) return;
+    await noneWaiting();
     if (!dev.opened) await dev.open();
-    await hidIo(dev, "stock").request(ENTER_UPDATE, 300);
+    const io = hidIo(dev, "stock"), check = "Checking it is the saved keyboard";
+    progress(true, 0, check);
+    if (!(await sameSettings((o, n) => stockRead(io, CMD_READ, o, n), st.dump, (f) => progress(true, f, check))))
+      throw new Error("The saved copy does not match this keyboard: its settings changed since, or the copy is from another keyboard. Press Save again, then install. Nothing was written.");
+    await io.request(ENTER_UPDATE, 300);
     progress(true, 0, "Waiting for the update mode");
     if (!(await waitBoot())) { pending = "soul"; say("The keyboard did not show up in update mode by itself. Unplug it, hold Esc + left Ctrl, plug it back in, then press Continue.", ""); return; }
   }
@@ -139,8 +151,13 @@ export function nationsSoulActions(link, { scan = () => {} } = {}) {
   const leave = async (mode) => { try { await link.cmd(0xd7, mode); } catch { /* restarting */ } await sleep(2500); scan(); };
   return [
     ["Put the stock Luminkey firmware back", run(async () => {
-      if (!load()) throw new Error("This program has no whole-chip copy of this keyboard. Load the copy you saved (Luminkey box), then try again.");
+      const st = load();
+      if (!st) throw new Error("This program has no whole-chip copy of this keyboard. Load the copy you saved (Luminkey box), then try again.");
       if (!window.confirm("Put the stock firmware back?\n\nSoul's own pages are wiped first; your stock settings come back from the saved copy.")) return;
+      await noneWaiting();
+      // Soul reads its flash (0xE4); one that will not is left to the owner's word, as in update mode
+      const read = async (o, n) => { const at = L.base + o; return (await link.cmd(0xe4, at & 255, (at >> 8) & 255, (at >> 16) & 255, at >>> 24, n)).slice(1, 1 + n); };
+      if (!(await sameSettings(read, st.dump).catch(() => true))) throw new Error("The saved copy is from another keyboard, so it was not put back. Press \"Restart in Luminkey's update mode\", then load the copy you saved from this one. Nothing was written.");
       await leave(1);
       if (await waitBoot()) await write("stock", false); else pending = "stock";
       render();
@@ -152,9 +169,12 @@ export function nationsSoulActions(link, { scan = () => {} } = {}) {
   ];
 }
 
+let drawing = 0;
 async function render() {
   if (!box) return;
+  const my = ++drawing;
   const list = await devices();
+  if (my !== drawing || busy) return;   // a newer redraw, or a job that draws when it ends
   const stock = pickStockHid(list) || list.find(isMagger60) || null, boot = list.find(isBootloader) || null;
   if (!stock && !boot && !pending && !msg.text) { box.innerHTML = ""; return; }
   const st = load();

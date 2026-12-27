@@ -97,6 +97,29 @@ for (const [what, opts, re] of [
   ok(d.mem.every((x, i) => x === stock[i]) && forbidden(d).length === 0, "the saved file goes back: the chip holds the stock copy again");
 }
 
+// 5. another model with the same first 4 KB on the chip: its own firmware stays
+{
+  const stock = makeStockFlash(), other = stock.slice();
+  other[0x1014] ^= 0x40;   // its program table is its own, and so is its program
+  for (let i = 0x3000; i < 0x40000; i++) if (stock[i] !== 0xff) other[i] = stock[i] ^ 0x15;
+  const d = fakeHpmIsp({ flash: other }), isp = await hpmOpen(d);
+  await rejects(hpmCheckCopy(isp, stock), /another firmware than the copy/, "the copy of another model with the same set-up block: refused");
+  ok(flashWrites(d).length === 0, "  ... nothing written");
+  const soulOn = buildInstallImage(SOUL, stock);
+  for (const n of [0x1800, 0x2000, 0x10000, 0x24000]) for (const [rest, what] of [[stock, "over the stock firmware"], [soulOn, "over Soul"], [null, "on a blank chip"]]) {
+    const chip = rest ? rest.slice() : new Uint8Array(1 << 20).fill(0xff); chip.set(soulOn.subarray(0, n));
+    const h = fakeHpmIsp({ flash: chip });
+    let ok1 = false; try { ok1 = (await hpmCheckCopy(await hpmOpen(h), stock)).ok; } catch (e) { ok1 = false; }
+    ok(ok1, `Soul cut off after ${n / 1024} KB ${what}: the copy still goes back`);
+  }
+  // a way back that was cut off after 6 KB, or in that very sector
+  for (const [n, what] of [[0x1800, "the program table"], [0x2000, "the first 8 KB"], [0x1000, "the set-up block"]]) {
+    const half = new Uint8Array(1 << 20).fill(0xff); half.set(stock.subarray(0, n));
+    const h = fakeHpmIsp({ flash: half });
+    ok((await hpmCheckCopy(await hpmOpen(h), stock)).ok, `cut off in ${what}: the copy still goes back`);
+  }
+}
+
 ok(FLASH_SIZE === 1 << 20, "whole flash is 1 MB");
 console.log(`${n} checks`);
 console.log(fails ? `${fails} FAILED` : "all ok");

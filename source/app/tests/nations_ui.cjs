@@ -7,6 +7,10 @@
 //  D. The way back from Soul's card (nationsSoulActions): Soul leaves, the
 //     stock firmware goes back byte for byte.
 //  E. A read that differs: nothing kept, no install offered.
+//  F. Two keyboards: with another one already in update mode nothing restarts
+//     and nothing is written, from the box or from Soul's card.
+//  G. The saved copy of one Magger60 does not go on another one, from the
+//     stock firmware or from Soul.
 // usage: PORT=8741 node app/tests/nations_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
@@ -26,8 +30,9 @@ const mock = (flaky) => {
         if (r) Promise.resolve().then(() => on.slice().forEach((f) => f({ data: new DataView(r.buffer) })));
       } };
   };
+  const now = (kb) => (kb.mode === "stock" ? [devs.stock] : kb.mode === "boot" ? [devs.boot] : []);
   Object.defineProperty(navigator, "hid", { value: {
-    getDevices: async () => { const kb = window.__kb; if (!kb) return []; return kb.mode === "stock" ? [devs.stock] : kb.mode === "boot" ? [devs.boot] : []; },
+    getDevices: async () => { const kb = window.__kb; if (!kb) return []; const l = now(kb); return !window.__other ? l : window.__other === "first" ? [devs.other, ...l] : [...l, devs.other]; },
     requestDevice: async () => [],
     addEventListener: (t, f) => L[t] && L[t].push(f),
   } });
@@ -46,6 +51,9 @@ const mock = (flaky) => {
     const kb = new F.FakeMagger60(F.makeChip(), flaky ? { flakyAt: 0x30000 } : {});
     devs.stock = hidDev(kb, 0x19f5, 0xfb49, [{ usagePage: 1, usage: 6 }, { usagePage: 1, usage: 0 }]);
     devs.boot = hidDev(kb, 0x19f5, 0xaf1f, [{ usagePage: 0xff00, usage: 1 }]);
+    // another Magger60, in update mode: plugged in when window.__other is set
+    window.__kb2 = new F.FakeMagger60(F.makeChip({ seed: 9 }), { mode: "boot" });
+    devs.other = hidDev(window.__kb2, 0x19f5, 0xaf1f, [{ usagePage: 0xff00, usage: 1 }]);
     Object.assign(window, { __F: F, __kb: kb, __chip: chip });
   })();
 };
@@ -108,5 +116,49 @@ const mock = (flaky) => {
   await msg(q, "differ|saved");
   ok(/differ/.test(await q.textContent("#nxmsg")) && !(await q.$("#nxinstall")) && !(await q.evaluate(() => localStorage.getItem("soulhe-nations-chip"))), "E: two reads that differ: nothing kept, no install offered");
   await q.close();
+  // F
+  const save = async (w) => { await w.click("#nxsave"); await msg(w, "both reads matched"); };
+  const soulLink = `(kb) => ({ cmd: async (id, ...a) => { const o = new Uint8Array(64); o[0] = id; o.set(a, 1); const r = await kb.request(o); if (!r) throw new Error("restarting"); return r; } })`;
+  const act = (w, js, text) => w.evaluate(async ([js, link, text]) => { const m = await import("/nationsui.mjs"); await m.nationsSoulActions(eval(link)(eval(js))).find(([t]) => t.includes(text))[1](); }, [js, soulLink, text]);
+  const said = (w) => w.evaluate(() => document.querySelector("#nxmsg")?.textContent || window.__alerts.join(" "));
+  const wrote = (w) => w.evaluate(() => [window.__kb, window.__kb2].map((k) => k.ops.length));
+  for (const order of ["first", "last"]) {
+    const w = await page();
+    await save(w);
+    await w.evaluate((o) => { window.__other = o; }, order);
+    await w.click("#nxinstall");
+    await msg(w, "Unplug the other|is on|problem");
+    ok(/Unplug the other one/.test(await said(w)) && (await wrote(w)).join() === "0,0" && await w.evaluate(() => window.__kb.mode === "stock"), `F: another one in update mode, listed ${order}: install does not start, nothing restarted: ` + (await said(w)));
+    // Soul's card: the same
+    await w.evaluate(() => { const s = window.__chip.slice(); window.__kb.flash.set(s); window.__kb.mode = "soul"; window.__alerts = []; });
+    await act(w, "window.__kb", "stock Luminkey firmware back");
+    ok(/Unplug the other one/.test(await said(w)) && (await wrote(w)).join() === "0,0" && await w.evaluate(() => window.__kb.mode === "soul"), `F: and from Soul's card, listed ${order}: Soul keeps running`);
+    // both in update mode already
+    await w.evaluate(() => { window.__kb.mode = "boot"; document.querySelector("#nxmsg") && (document.querySelector("#nxmsg").textContent = ""); });
+    await w.evaluate(() => import("/nationsui.mjs").then((m) => m.renderNations()));
+    await w.waitForSelector("#nxstock");
+    await w.click("#nxstock");
+    await msg(w, "in update mode. Unplug|back, with");
+    ok(/Unplug the other one/.test(await said(w)) && (await wrote(w)).join() === "0,0", `F: two in update mode, listed ${order}: nothing is erased`);
+    ok(w.errs.length === 0, "F: no page errors " + w.errs.join(" | "));
+    await w.close();
+  }
+  // G
+  {
+    const w = await page();
+    await save(w);
+    await w.evaluate(() => { window.__kb.flash.set(window.__F.makeChip({ seed: 9 })); });   // the other keyboard, plugged in instead
+    await w.click("#nxinstall");
+    await msg(w, "Save again|is on|problem");
+    ok(/Save again/.test(await said(w)) && (await wrote(w)).join() === "0,0" && await w.evaluate(() => window.__kb.mode === "stock"), "G: another Magger60 than the saved one: install does not start: " + (await said(w)));
+    await w.evaluate(() => { window.__kb.mode = "soul"; window.__alerts = []; });
+    await act(w, "window.__kb", "stock Luminkey firmware back");
+    ok(/another keyboard/.test(await said(w)) && (await wrote(w)).join() === "0,0" && await w.evaluate(() => window.__kb.mode === "soul"), "G: Soul on another Magger60: the saved copy does not go on it: " + (await said(w)));
+    await w.evaluate(() => { window.__kb.flash.set(window.__chip); });
+    await act(w, "window.__kb", "stock Luminkey firmware back");
+    ok(await w.evaluate(() => window.__kb.mode === "stock" && window.__kb.flash.subarray(0x8000).every((v, i) => v === window.__chip[0x8000 + i])), "G: on its own keyboard it does: " + (await said(w)));
+    ok(w.errs.length === 0, "G: no page errors " + w.errs.join(" | "));
+    await w.close();
+  }
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

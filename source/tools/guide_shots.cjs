@@ -19,7 +19,7 @@ const { execFileSync, spawn } = require("node:child_process");
 
 const ROOT = path.resolve(process.env.SRC || path.join(__dirname, "..")), APP = path.join(ROOT, "app"), GUIDE = path.resolve(__dirname, "../../guide");
 const OUT = path.resolve(process.env.OUT || path.join(GUIDE, "images")), PORT = +(process.env.PORT || 8818);
-const only = process.argv.slice(2), QUALITY = 0.82, SIZE = { width: 1280, height: 860 };
+const only = process.argv.slice(2), QUALITY = 0.82, SIZE = { width: 1280, height: 860 }, TALL = { width: 1280, height: 1300 };   // TALL: for what is longer than the window
 const URL0 = `http://127.0.0.1:${PORT}/`;
 
 const TYPES = { ".mjs": "text/javascript", ".js": "text/javascript", ".html": "text/html", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json", ".png": "image/png" };
@@ -124,8 +124,8 @@ async function group(names, fn) {
 //--------------------------------------------------------------- the wizard
 const scr = (p, id) => p.waitForSelector(`.akb[data-screen="${id}"]`);
 const main = (p) => p.click(".akb-go:not([disabled])");
-async function unknown(keep, opt = {}) {
-  const p = keep(await newPage());
+async function unknown(keep, opt = {}, size) {
+  const p = keep(await newPage(size));
   await p.addInitScript(program);
   await p.addInitScript({ content: `(${world()})(${JSON.stringify(opt)}); (${(o) => {
     // the wizard's own parts are the test's stand-ins, except the recording card: that one is the real one
@@ -141,8 +141,8 @@ async function unknown(keep, opt = {}) {
   await p.goto(URL0);
   return p;
 }
-async function known(keep, board, scenario, m) {
-  const p = keep(await newPage());
+async function known(keep, board, scenario, m, size) {
+  const p = keep(await newPage(size));
   p.setDefaultTimeout(40000);
   await p.exposeFunction("__bridge", board.line);
   await p.addInitScript(m.mock, { scenario, ryZipB64: m.ryZip.toString("base64"), ryStockB64: m.ryStock.toString("base64"), pkgSliceB64: "" });
@@ -159,7 +159,7 @@ async function wizard() {
     const m = makers(), board = finderBoard();
     try {
       await board.line("M ry");
-      const p = await known(keep, board, "ml2", m);
+      const p = await known(keep, board, "ml2", m, TALL);
       await snap(p, "02-found", WIZ);
       await main(p); await scr(p, "save");
       await p.waitForSelector(".akb-go:has-text('Save my stock firmware'):not([disabled])");
@@ -176,7 +176,7 @@ async function wizard() {
           await board.line(`P ${((i % 14) * 64 + Math.floor(i / 14)) * 16} 100`); await p.waitForTimeout(160); await board.line(`P ${((i % 14) * 64 + Math.floor(i / 14)) * 16} 0`);
           await p.waitForFunction((b) => document.querySelector("#fnote").textContent !== b, before, { timeout: 5000 });
         }
-        await snap(p, "04-key-finder", WIZ);
+        await snap(p, "04-key-finder", [".akb-steps", "#fnote"], { pad: 20 });
       }
       await p.click('.akb-do .ghost:has-text("Put my stock firmware back")'); await scr(p, "back"); await p.waitForSelector(".akb-go:not([disabled])"); await snap(p, "16-stock-back", WIZ);
     } finally { board.close(); }
@@ -201,7 +201,7 @@ async function wizard() {
     await main(p); await scr(p, "done"); await snap(p, "06-ready", WIZ);
   });
   await group(["07-other-ways"], async (keep) => {
-    const p = await unknown(keep);
+    const p = await unknown(keep, {}, TALL);
     await scr(p, "pick"); await p.click("[data-pick='0']"); await scr(p, "found"); await p.click(".akb-fold > summary"); await snap(p, "07-other-ways", [".akb-way", ".akb-fold"]);
   });
   // 3. Open once, settings only
@@ -224,37 +224,45 @@ async function wizard() {
 async function pages() {
   const at = async (p, tab, sub) => { await p.click(`.tabs button[data-tab="${tab}"]`); if (sub) await p.click(`.subtabs button[data-tab="${sub}"]`); await p.waitForTimeout(250); };
   const cap = (p, n) => p.evaluateHandle((x) => [...document.querySelectorAll("#kb .k")].find((d) => d.querySelector(".lab")?.textContent === x), n);
-  const open = async (keep) => {
-    const p = keep(await newPage());
+  const open = async (keep, size) => {
+    const p = keep(await newPage(size));
     await p.addInitScript(program);
     await p.addInitScript(() => { localStorage.setItem("soulhe-guide", "1"); localStorage.setItem("soulhe-keep-rate", '["pretend"]'); });   // (no 8000 Hz bar in the way)
     await p.goto(URL0); await p.waitForSelector("#pretend", { state: "attached" });
     await p.evaluate(() => document.getElementById("pretend").click());
     await p.waitForFunction(() => document.body.classList.contains("connected")); await p.waitForTimeout(500);
     // a guide is about a real keyboard: the "pretend" notes would only confuse
-    await p.addStyleTag({ content: "#pretendbar{display:none!important}" });
+    await p.addStyleTag({ content: "#pretendbar,#tinext{display:none!important}" });
     await p.evaluate(() => { document.getElementById("devname").textContent = "Soul 68 HE"; document.getElementById("devpill").className = "devpill on"; });
     return p;
   };
   // each page on its own, so one that changed costs one picture
-  const one = (names, fn) => group(names, async (keep) => fn(await open(keep)));
+  const one = (names, fn, size) => group(names, async (keep) => fn(await open(keep, size)));
   const slide = (p, id, v) => p.$eval(id, (e, x) => { e.value = x; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); }, v);
   await one(["30-actuation", "31-save"], async (p) => {
-    await at(p, "keys"); await snap(p, "30-actuation");
+    await at(p, "keys");
+    await p.waitForFunction(() => /fast press, fired/.test(document.getElementById("tisay").textContent) && document.getElementById("tryit").classList.contains("down"));   // Try it with a key down
+    await snap(p, "30-actuation");
     await p.click('[data-sel="wasd"]'); await slide(p, "#rtd", 10); await snap(p, "31-save");
   });
   await one(["32-keys"], async (p) => { await at(p, "keymap"); await (await cap(p, "Caps")).asElement()?.click(); await snap(p, "32-keys"); });
   await one(["33-socd"], async (p) => { await at(p, "socd"); await (await cap(p, "A")).asElement().click(); await (await cap(p, "D")).asElement().click(); await snap(p, "33-socd"); });
-  await one(["34-quick-stop"], async (p) => { await at(p, "socd", "extras"); await snap(p, "34-quick-stop", "#gamecards"); });
-  await one(["35-switch-by-game"], async (p) => { await at(p, "socd", "bygame"); await p.evaluate(() => document.querySelectorAll("#watchbox details").forEach((d) => { d.open = true; })); await snap(p, "35-switch-by-game", "#watchbox"); });
+  await one(["34-quick-stop"], async (p) => { await at(p, "socd", "extras"); await snap(p, "34-quick-stop", "#gamecards"); }, TALL);
+  await one(["35-switch-by-game"], async (p) => { await at(p, "socd", "bygame"); await p.evaluate(() => document.querySelectorAll("#watchbox details").forEach((d) => { d.open = true; })); await snap(p, "35-switch-by-game", "#watchbox"); }, TALL);
   await one(["43-controller"], async (p) => {
     await at(p, "socd", "pad"); await p.click(".switch:has(#padon)"); await p.waitForTimeout(2500); await p.click('[data-pad="drive"]'); await p.waitForTimeout(600); await snap(p, "43-controller");
   });
-  await one(["36-key-print", "37-your-print"], async (p) => {
+  await one(["36-key-print", "37-your-print", "44-what-changes"], async (p) => {
     await at(p, "print"); await snap(p, "36-key-print", ["#pagebar", '[data-panel="print"] .stepline', "#recbar", '[data-panel="print"] .auto:not(.hidden)']);
     await p.click("#kpstart"); await p.waitForTimeout(1500); await p.click("#kpstop"); await p.waitForTimeout(700);
     if (await p.isEnabled("#kpread")) await p.click("#kpread").catch(() => {});
     await p.waitForSelector("#dnabox:not(.hidden)"); await snap(p, "37-your-print", "#dnabox");
+    await p.click("#autoplan > summary"); await p.waitForSelector("#autoplanlist li"); await snap(p, "44-what-changes", "#autoplan");
+  });
+  await one(["45-blind-test"], async (p) => {   // two profiles that differ, or it has nothing to compare
+    await p.click("#profseg button:nth-of-type(2)"); await p.waitForTimeout(500);
+    await at(p, "keys"); await slide(p, "#rtd", 10); await p.click("#savekeys"); await p.waitForTimeout(700);
+    await at(p, "print", "practice"); await snap(p, "45-blind-test", "#blindbox");
   });
   await one(["38-lowest-point"], async (p) => { await at(p, "print", "lowest"); if (!(await p.isChecked("#lpon"))) await p.click("#lpon", { force: true }); await p.waitForTimeout(600); await snap(p, "38-lowest-point", ["#lpbox", "#livebox", "#guardbox"]); });
   await one(["39-lights"], async (p) => { await at(p, "light"); await snap(p, "39-lights"); });

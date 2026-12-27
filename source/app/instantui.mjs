@@ -10,9 +10,10 @@
 //        null, waitSoul(ms) -> its USB device or null, connect(device),
 //        soulCount() -> Soul keyboards plugged in, savedCopy() -> the
 //        whole-chip copy at32ui keeps ({ bytes }) or null, rescan() }
+import { sameChip } from "./safewrite.mjs";
 import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
 import {
-  FIRMWARE_INSTANT, CHIP_SIZE, FLASH, SIDES, checkFile, whatIsOn, loadPlan, readProcessors, summary,
+  FIRMWARE_INSTANT, CHIP_SIZE, FLASH, PAGE, SIDES, checkFile, readHeader, whatIsOn, loadPlan, readProcessors, summary,
 } from "./instant.mjs";
 
 const LOADING_KEY = "soulhe-instant-loading";   // { update, wipe } while a load is not finished
@@ -110,16 +111,24 @@ export function createInstantUI(ctx) {
         throw e.locked ? new Error("This chip is locked, so it is not a new one. Nothing was written.") : e;
       }
     };
-    let chip = await read(4096, 0, 0.02, "Looking at the chip"), kind = whatIsOn(chip, file), wipe = !!loading?.wipe;   // a wipe that stopped half way is still owed
-    if (kind !== "ours") {
+    let chip = await read(4096, 0, 0.02, "Looking at the chip"), kind = whatIsOn(chip, file), wipe = false;
+    const begun = !!readHeader(chip);   // everything a load erases is erased before this is written
+    if (kind !== "ours" || (!update && !begun)) {
       if (update) throw new Error(`The keyboard in recovery mode is not a ${NAME}. Nothing was written.`);
       chip = await read(CHIP_SIZE, 0.02, 0.15, "Checking that the chip is empty");
       kind = whatIsOn(chip, file);
     }
+    // All that is on the chip is in the saved copy of another firmware (or is this file already)
+    const inCopy = () => { const saved = ctx.savedCopy(); return !!saved && !readHeader(saved.bytes) && sameChip(chip, saved.bytes, file, 1); };
+    // The start-up check and no program: a load that stopped. What is after the
+    // program: another firmware's rest (that wipe is still owed), or a Soul
+    // Instant 68's settings. The note of a wipe can be about another board
+    if (kind === "ours" && !begun && !update && chip.subarray(Math.ceil(file.length / PAGE) * PAGE).some((v) => v !== 0xff))
+      wipe = inCopy() || (!!loading?.wipe && confirm(`Did this keyboard hold another firmware before ${NAME}?\n\nOK: everything on it is erased and ${NAME} goes on.\nCancel: ${NAME} goes on and the settings on it stay.`));
     if (kind === "locked") throw new Error("This chip hides its memory, so it is not a new one. Nothing was written.");
     if (kind === "other") {
-      const saved = ctx.savedCopy(), text = describeDump(chip).text;
-      if (!saved || saved.bytes.length !== chip.length || !saved.bytes.every((v, i) => v === chip[i]))
+      const text = describeDump(chip).text;
+      if (!inCopy())
         throw new Error(`This chip already holds another firmware (${text.replace(/\.$/, "")}), so it is not a new ${NAME}. Nothing was written. If it really is yours, press Save the whole chip first, then load again.`);
       if (!confirm(`This chip holds another firmware:\n${text}\n\nThe copy you saved can put it back. Replace everything on the chip with ${NAME}?`)) throw new Error("Nothing was written.");
       wipe = true;
@@ -173,7 +182,12 @@ export function createInstantUI(ctx) {
       ctx.flashShow(true, title, 0, "Restarting the keyboard for the update");
       try { await kb.cmd(2); } catch { /* restarting */ }   // libhmk COMMAND_BOOTLOADER; settings are saved first
       let dev = null;
-      for (let t = 0; t < 15000 && !dev; t += 250) { await ctx.sleepMs(250); [dev] = await loaders(); }
+      for (let t = 0; t < 15000 && !dev; t += 250) {
+        await ctx.sleepMs(250);
+        const all = await loaders();
+        if (all.length > 1) throw new Error("Two keyboards are in recovery mode now. Nothing was written. Unplug both, then plug this one back in: it starts again as before.");
+        [dev] = all;
+      }
       if (!dev) throw new Error("The keyboard did not show up for the update, so nothing was written. Unplug it and plug it back in: it starts again as before.");
       await write(await open(dev), file, title, true);
       await comeBack(title);

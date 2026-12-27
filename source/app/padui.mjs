@@ -31,6 +31,7 @@
 // version. See <https://www.gnu.org/licenses/>.
 import { CMD, OPT, withOption } from "./protocol.mjs";
 import { esc, addStyle } from "./ui208.mjs";
+import { pcText } from "./keycode.mjs";
 import { stopped, goneWords } from "./undo.mjs";
 
 export const OPTION = { TYPE: 1, OVERRIDE: 2, SQUARE: 4, SNAPPY: 8 };
@@ -166,7 +167,7 @@ export function createPad(ctx) {
         <div>
           <div class="padline"><span class="seg" role="group" aria-label="Which keys move the controller">${preset("drive", "Driving")}${preset("walk", "Walking")}${preset("custom", "Custom")}</span>
             <span class="note">Profile ${ctx.profile + 1}</span></div>
-          <p class="note" id="padwhat">${cur === "drive" ? "A and D steer, W is gas, S is brake." : cur === "walk" ? "W A S D are the left stick: press lightly to walk." : cur === "custom" ? "Click a key on the picture, then pick its job." : "Pick how your keys move the controller."}</p>
+          <p class="note" id="padwhat">${cur === "drive" ? pcText("A and D steer, W is gas, S is brake.") : cur === "walk" ? pcText("W A S D are the left stick: press lightly to walk.") : cur === "custom" ? "Click a key on the picture, then pick its job." : "Pick how your keys move the controller."}</p>
           <div class="padline ${cur === "custom" ? "" : "hidden"}" id="padpick"></div>
           <div class="padline"><label class="note"><input type="checkbox" id="padtype" ${stillType ? "checked" : ""} ${working ? "disabled" : ""}> Keys still type too</label></div>
           <details class="tuck"><summary>What changes when it is on</summary><p class="note">A key with a job moves the controller and, unless you tick the box, stops typing. Other keys type as before, and holding Fn gives the normal Fn keys.
@@ -229,10 +230,12 @@ export function createPad(ctx) {
     working = true;
     try {
       const last = ctx.undoAll.of("pad");
-      // a run of slider moves is one change to undo
-      if (!(name === "the curve" && last?.name === name && last.profile === ctx.profile)) await ctx.undoAll.begin("pad", name);
-      await f();
-      ctx.undoAll.done();
+      await ctx.save(async () => {
+        // a run of slider moves is one change to undo
+        if (!(name === "the curve" && last?.name === name && last.profile === ctx.profile)) await ctx.undoAll.begin("pad", name);
+        await f();
+        ctx.undoAll.done();
+      });
     } catch (e) { ctx.undoAll.done(); ctx.status(stopped(name, e), "bad"); }
     working = false;
     await refresh();

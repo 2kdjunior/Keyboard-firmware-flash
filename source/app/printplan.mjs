@@ -55,3 +55,36 @@ export function resultLine(rows, travelUm) {
   const w = ready.reduce((t, r) => t + r.s.strokes, 0), f = (g) => ready.reduce((t, r) => t + g(r) * r.s.strokes, 0) / w;
   return `${ready.length} key${ready.length === 1 ? " is" : "s are"} ready to tune. You press ${toMm(f((r) => r.s.depth), travelUm).toFixed(1)} mm deep at ${Math.round(toMm(f((r) => r.s.downSpeed), travelUm) * 1000)} mm/s.`;
 }
+
+// ---- Before anything is written: what Auto optimise would make of one key
+// What the keyboard writes for it (KP_APPLY in fw/src/soul.c, all three flags
+// for a movement key, no Ultra Click for the others)
+export function plannedKey(act, soul, g, moves) {
+  const fits = g.topDz + g.bottomDz <= 200;
+  return {
+    act: { ...act, point: Math.max(4, Math.min(250, g.point)), rtDown: g.rtDown, rtUp: g.rtUp },
+    soul: { ...soul, intent: true, ultra: moves ? g.ultraOk : soul.ultra, itSpeed: g.itSpeed, itPoint: g.itPoint, itLift: g.itLift, topDz: fits ? g.topDz : soul.topDz, bottomDz: fits ? g.bottomDz : soul.bottomDz },
+  };
+}
+// -> { changes: ["slow press 1.80 \u2192 1.00 mm", ...], why, again } in words; no changes: it is that already.
+// again: it takes more movement to press again than now
+// a, b: { act, soul } now and planned; s: the recording's numbers for the key
+export function planWords(a, b, s, g, travelUm, ultraPoint = 6) {
+  const mm = (u) => mmText(u, travelUm), out = [], step = (name, x, y, unit = " mm") => { if (x !== y) out.push(`${name} ${x} \u2192 ${y}${/^\D+$/.test(y) ? "" : unit}`); };
+  const fast = (x) => (x.soul.ultra ? mm(ultraPoint) : x.soul.intent ? mm(x.soul.itPoint) : "off"), rt = (u) => (u ? mm(u) : "off");
+  step("fast press", fast(a), fast(b));
+  step("slow press", mm(a.act.point), mm(b.act.point));
+  step("presses again after", rt(a.act.rtDown), rt(b.act.rtDown));
+  step("lets go after", rt(a.act.rtDown && (a.act.rtUp || a.act.rtDown)), rt(b.act.rtUp || b.act.rtDown));
+  const speed = (x) => String(Math.round(toMm(x.soul.itSpeed, travelUm) * 1000));
+  if (a.soul.intent || a.soul.ultra) step("counts as fast from", speed(a), speed(b), " mm/s");
+  step("ignored at the top", mm(a.soul.topDz), mm(b.soul.topDz));
+  step("ignored at the bottom", mm(a.soul.bottomDz), mm(b.soul.bottomDz));
+  const rest = `it moves ${mm(s.restWobble)} mm while your finger rests on it`, top = b.soul.ultra && !a.soul.ultra, slow = b.act.point - a.act.point, again = b.act.rtDown - (a.act.rtDown || b.act.rtDown);
+  // (the slow point is about a third of the depth, the way to press again an eighth: kp_suggest)
+  const so = [top && "a fast press can fire at the very top", slow && `a slow press ${slow < 0 ? "can fire sooner" : "fires deeper"}`, again && `it takes ${again > 0 ? "more" : "less"} movement to press again`].filter(Boolean);
+  const why = g.stricter ? `It fired early on ${s.shallowFires} light touches, so it now asks for a faster press.`
+    : a.soul.ultra && !b.soul.ultra ? `${rest[0].toUpperCase()}${rest.slice(1)}, too much to fire at ${mm(ultraPoint)} mm.`
+    : `You press it about ${toMm(s.depth, travelUm).toFixed(1)} mm deep and ${top ? "it sits still under your finger" : rest}${so.length ? `, so ${so.length > 1 ? `${so.slice(0, -1).join(", ")} and ${so.at(-1)}` : so[0]}` : ""}.`;
+  return { changes: out, why, again: again > 0 };
+}

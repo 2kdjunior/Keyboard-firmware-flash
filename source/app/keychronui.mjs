@@ -13,7 +13,7 @@
 // Self-contained: index.html has only <div id="keychronbox"> and the import.
 // Optional, read-only: a board in normal mode is asked which chip it has
 // (Keychron raw HID A7 02, DFU_INFO_GET).
-import { kept } from "./safewrite.mjs";
+import { kept, onlyOne, sameChip } from "./safewrite.mjs";
 import { Dfu, STM32_DFU, describeDump } from "./dfu.mjs";
 import {
   KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID, LEMOKEY_VID, SOUL_KEYCHRON_VERSION,
@@ -25,6 +25,7 @@ const CHIP_SIZE = 256 * 1024;
 const FW_MAX = 128 * 1024;                  // Soul lives in sectors 0-4; sector 5 (128 KB) is its settings
 const PICK_KEY = "soulhe-keychron-pick";
 const STOCK_KEY = (id) => `soulhe-keychron-stock-${id}`;
+const WRITING_KEY = (id) => `soulhe-keychron-writing-${id}`;   // set while a chip is written: still there = it was cut off
 const RAW_USAGE_PAGE = 0xff60;
 
 const hex4 = (v) => v.toString(16).toUpperCase().padStart(4, "0");
@@ -47,6 +48,9 @@ export function recogniseKeychronDump(bytes) {
   if (what.kind === "keychron") {
     out.variant = keychronVariantByUsb(what.vid, what.pid);
     out.research = out.variant ? null : (keychronResearchByUsb(what.vid, what.pid) || { name: `${what.vid === KEYCHRON_VID ? "Keychron" : "Lemokey"} product ${hex4(what.pid)}` });
+  } else if (what.kind === "soul") {   // Soul's builds carry their keyboard's name: "Keychron Q1 HE ISO (Soul)"
+    const text = new TextDecoder("latin1").decode(bytes.subarray(0, FW_MAX));
+    out.variant = KEYCHRON_VARIANTS.find((v) => text.includes(`${v.name} (Soul)`)) || null;
   }
   return out;
 }
@@ -64,11 +68,14 @@ export function checkSoulKeychronImage(fw) {
   return null;
 }
 
+const NO_STOCK = "This program has no copy of Keychron's own firmware for this keyboard, so it can't be put back from here.";
+
 export function createKeychronUI({ root, desktop = null, usb = null, hid = null, storage = null, ask = (t) => confirm(t), fetchFile = (f) => fetch(f) }) {
   const store = storage || { getItem: () => null, setItem: () => {}, removeItem: () => {} };
   let pickId = store.getItem(PICK_KEY) || "";
   let session = null;   // the whole-chip copy read this page load: { bytes, sha, name, kind, variant, research, installable, why }
   let busy = false;
+  const cutOff = new Set();   // variant ids whose last write did not finish
   const fwCache = new Map();   // variant id -> bytes | null (not built yet)
 
   const picked = () => KEYCHRON_VARIANTS.find((v) => v.id === pickId) || null;
@@ -90,6 +97,17 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
       return true;
     } catch { return false; /* storage full: the file copy still exists */ }
   }
+
+  const writing = (id, on) => {
+    if (on) cutOff.add(id); else cutOff.delete(id);
+    try { on ? store.setItem(WRITING_KEY(id), "1") : store.removeItem(WRITING_KEY(id)); } catch { /* storage full: known until the program closes */ }
+  };
+  const wasCutOff = (id) => { try { return cutOff.has(id) || !!store.getItem(WRITING_KEY(id)); } catch { return cutOff.has(id); } };
+
+  const ownIds = (now, copy) => (now.usb || []).every((u) => (copy?.usb || []).some((k) => k.vid === u.vid && k.pid === u.pid) || (u.vid === 0x1209 && u.pid === 0x0001));
+  // The chip starts like a write of ours that stopped: empty, or what Soul or
+  // the copy starts with. For when the note of it (WRITING_KEY) is gone
+  const begun = (now, copy, fw) => now.subarray(0, 2048).every((b, i) => b === 0xff || b === copy[i] || b === fw?.[i]) && !KEYCHRON_VARIANTS.some((x) => x.id !== pickId && wasCutOff(x.id));
 
   //--------------------------------------------------------------------
   // Page parts
@@ -291,7 +309,16 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     const dfu = await openF401(dev);
     const bytes = await readTwice(dfu, "Saving the whole chip");
     if (bytes.length !== CHIP_SIZE) throw new Error("The copy is not the chip's full 256 KB. Nothing was kept.");
-    const rec = recogniseKeychronDump(bytes);
+    let rec = recogniseKeychronDump(bytes);
+    // Half of a write of ours is no copy of the stock firmware, also when it
+    // already says which model it is
+    const id = rec.variant?.id || pickId, old = savedCopy(id), program = (b) => b.subarray(0, FW_MAX);
+    const half = rec.kind === "keychron" ? !!rec.variant && (old ? !same(program(bytes), program(old.bytes)) && sameChip(bytes, old.bytes, await firmwareFor(rec.variant) || undefined, 1) : wasCutOff(id))
+      : rec.kind !== "soul" && bytes[0] !== 0 && !old && wasCutOff(id) && ownIds(rec.what);
+    if (half) {
+      if (!rec.variant) onlyOne(await df11Devices(), "in update mode");
+      rec = { ...rec, kind: "part", what: { ...rec.what, kind: "part", text: "Only part of the firmware is on it: the last write stopped half way." } };
+    }
     if (rec.kind === "empty") {
       const zeros = bytes[0] === 0;
       throw new Error(zeros
@@ -299,18 +326,18 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
         : "The chip is empty (erased): there is no stock firmware to save. If an install stopped half way, use Back to stock.");
     }
     let note = "", installable = false, why = "";
-    if (rec.kind === "keychron" && rec.variant) {
+    if (rec.variant) {
       installable = true;
       if (rec.variant.id !== pickId) { note = ` The chip says it is a ${rec.variant.name}, so that model is picked now.`; pickId = rec.variant.id; try { store.setItem(PICK_KEY, pickId); } catch { /* ignore */ } }
     } else if (rec.kind === "keychron") {
       why = `It is a ${rec.research.name}: a revision whose wiring is not public, so Soul is not offered for it.`;
-    } else if (rec.kind === "soul") {
+    } else if (rec.kind === "soul" || half) {
       installable = true;
-      note = " Soul is on it already (its Keychron copy is the one saved before).";
     } else {
       why = "It does not hold a Keychron or Lemokey firmware, so Soul is not offered for it.";
     }
     const v = picked();
+    if (rec.kind === "soul") note += savedCopy(v.id) ? " Soul is on it already. Its Keychron copy is the one saved before." : ` Soul is on it already. ${NO_STOCK}`;
     const sha = await sha256(bytes);
     const when = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-");
     const name = `${rec.variant ? rec.variant.name.replace(/ /g, "-") : "STM32F401"}-${rec.kind}-256KB-${when}.bin`;
@@ -319,7 +346,7 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     else download(name, bytes);
     const copy = { bytes, sha, name, when, kind: rec.kind, what: rec.what, variant: rec.variant, installable, why };
     const inProgram = rec.kind === "keychron" && rec.variant ? keepCopy(rec.variant.id, copy) : false;
-    if (installable && rec.kind !== "soul") kept({ where: desktop ? where : name, inProgram, desktop: !!desktop, name });   // throws: then there is nothing to install from
+    if (installable && rec.kind === "keychron") kept({ where: desktop ? where : name, inProgram, desktop: !!desktop, name });   // throws: then there is nothing to install from
     session = copy;
     if ($("kcmodel")) $("kcmodel").value = pickId;
     status(`Saved the whole chip (256 KB, read twice and matched). ${rec.what.text}${note}${where ? ` Kept in ${where}.` : desktop ? " Kept in this program." : " Kept in your downloads."}${installable ? (v ? ` Now press Install Soul for ${v.name}.` : "") : " " + why}`, installable ? "ok" : "bad");
@@ -334,10 +361,12 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     } catch { /* the program's own copy is still kept */ }
   }
 
-  async function writeVerify(dfu, image, title) {
+  async function writeVerify(dfu, image, title, id) {
+    writing(id, true);
     await dfu.write(0x08000000, image, (f) => progress(true, title, f * 0.8, `Writing ${Math.round(f * 100)}%`));
     const back = await dfu.read(0x08000000, image.length, (f) => progress(true, title, 0.8 + f * 0.2, `Checking ${Math.round(f * 100)}%`));
     if (!same(back, image)) throw new Error("The chip does not hold what was written. It is still in update mode: press Back to stock.");
+    writing(id, false);
   }
 
   async function installSoul(dev) {
@@ -349,18 +378,21 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     if (!fw) throw new Error(`Soul for the ${v.name} is not built yet. Nothing was written.`);
     const bad = checkSoulKeychronImage(fw);
     if (bad) throw new Error(`${bad} Nothing was written.`);
-    if (!ask(`Install Soul ${SOUL_KEYCHRON_VERSION} on the ${v.name}?\n\nKeychron's firmware and settings are replaced. The copy you just saved (${session.name}) puts them back with Back to stock, from this same update mode. The key calibration lives in a separate chip and is not touched.`)) return;
+    const stock = session.kind === "keychron" ? session : savedCopy(v.id);
+    const back = !stock ? NO_STOCK : stock === session ? `The copy you just saved (${session.name}) puts them back with Back to stock, from this same update mode.`
+      : `The Keychron copy saved before (${stock.name || v.name}) goes back with Back to stock, from this same update mode.`;
+    if (!ask(`Install Soul ${SOUL_KEYCHRON_VERSION} on the ${v.name}?\n\n${session.kind === "keychron" ? "Keychron's firmware" : session.kind === "part" ? "The half written firmware" : "The Soul on it now"} and settings are replaced. ${back} The key calibration lives in a separate chip and is not touched.`)) return;
     const dfu = await openF401(dev);
-    // the same chip that was saved: its first sector still matches the copy
-    const head = await dfu.read(0x08000000, 0x4000, (f) => progress(true, "Checking it is the same keyboard", f, ""));
-    if (!same(head, session.bytes.subarray(0, 0x4000))) throw new Error("This is not the chip that was saved this time (its contents differ). Save the whole chip again first. Nothing was written.");
+    // the same chip that was saved: all of it still matches the copy (models share their first sectors)
+    const now = await dfu.read(0x08000000, CHIP_SIZE, (f) => progress(true, "Checking it is the same keyboard", f, ""));
+    if (!same(now, session.bytes)) throw new Error("This is not the chip that was saved this time (its contents differ). Save the whole chip again first. Nothing was written.");
     const image = new Uint8Array(CHIP_SIZE).fill(0xff);
     image.set(fw);
     const title = `Installing Soul ${SOUL_KEYCHRON_VERSION} for ${v.name}`;
-    await writeVerify(dfu, image, title);
+    await writeVerify(dfu, image, title, v.id);
     progress(true, title, 1, "Starting Soul");
     await dfu.leave();
-    status(`Soul ${SOUL_KEYCHRON_VERSION} is on the ${v.name}. If it does not show up within a few seconds, unplug it and plug it back in. To go back: enter the update mode again (reset button under the spacebar) and press Back to stock.`, "ok");
+    status(`Soul ${SOUL_KEYCHRON_VERSION} is on the ${v.name}. If it does not show up within a few seconds, unplug it and plug it back in.${stock ? " To go back: enter the update mode again (reset button under the spacebar) and press Back to stock." : ""}`, "ok");
   }
 
   async function backToStock(dev, fromFile) {
@@ -376,18 +408,21 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     if (!rec.variant || rec.variant.id !== v.id) throw new Error(`That copy is from a ${rec.variant ? rec.variant.name : rec.research.name}, not the ${v.name} picked. Nothing was written.`);
     const dfu = await openF401(dev);
     // What is on the chip now: only Soul, an empty chip, the same model's stock
-    // firmware, or the chip saved this session may be overwritten
+    // firmware, or a write of ours that was cut off may be overwritten. A chip
+    // that says it is another model never is.
     let now;
     try { now = await dfu.read(0x08000000, CHIP_SIZE, (f) => progress(true, "Checking what is on the chip", f, "")); } catch (e) {
       throw new Error(e.locked ? "The chip refuses to be read (locked). Nothing was written." : `Reading the chip failed (${e.message}). Nothing was written.`);
     }
     if (same(now, copy.bytes)) { status("That copy is already on the chip. Unplug the keyboard and plug it back in.", "ok"); await dfu.leave(); return; }
     const cur = recogniseKeychronDump(now);
-    const savedHere = session != null && (session.kind === "soul" || session.variant?.id === v.id);
-    const okNow = savedHere || cur.kind === "soul" || cur.kind === "empty" || (cur.kind === "keychron" && cur.variant?.id === v.id);
+    const is = cur.variant || cur.research;
+    if (is && is.id !== v.id) throw new Error(`This chip is a ${is.name}, not the ${v.name} the copy is from. Two keyboards plugged in? Unplug the other one and try again. Nothing was written.`);
+    const okNow = is || cur.kind === "soul" || cur.kind === "empty" || ((wasCutOff(v.id) || begun(now, copy.bytes, await firmwareFor(v))) && ownIds(cur.what, rec.what));
     if (!okNow) throw new Error(`The chip holds something else (${cur.what.text}), so Soul HE will not overwrite it with a ${v.name} copy. Nothing was written.`);
+    if (!is) onlyOne(await df11Devices(), "in update mode");   // it does not say which keyboard it is
     if (!ask(`Put this copy back on the ${v.name}?\n\n${copy.name || "chosen file"}\n${rec.what.text}\n\nEverything on the chip now is replaced.`)) return;
-    await writeVerify(dfu, copy.bytes, "Putting the saved copy back");
+    await writeVerify(dfu, copy.bytes, "Putting the saved copy back", v.id);
     await dfu.leave();
     status(`Done: the ${v.name} has its saved Keychron firmware back. Unplug it and plug it back in.`, "ok");
   }
@@ -404,9 +439,9 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     });
   }
 
-  async function installDriver() {
-    status("Installing the update-mode driver. Windows asks for permission once.");
-    const r = await desktop.installRecoveryDriver();
+  async function installDriver(dev) {
+    status("Installing the update-mode driver. Windows asks for permission once. It is only for STM32 chips in update mode (USB 0483:DF11). If you have ST's own driver there, this one replaces it.");
+    const r = await desktop.installRecoveryDriver(dev.vendorId, dev.productId);
     status(r.ok ? "Driver installed. Unplug the keyboard and enter the update mode again." : `The driver installer stopped (code ${r.code}).`, r.ok ? "ok" : "bad");
   }
 

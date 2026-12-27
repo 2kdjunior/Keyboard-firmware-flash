@@ -10,9 +10,10 @@ const PORT = process.env.PORT || 8817, URL0 = `http://127.0.0.1:${PORT}/index.ht
 (async () => {
   const browser = await chromium.launch(), ctx = await browser.newContext({ viewport: { width: 1180, height: 860 } });
   const errors = [], asked = [];
+  let no = null;   // a question to say no to
   const open = async (q, desk = null) => {
     const page = await ctx.newPage();
-    page.on("pageerror", (e) => errors.push(e.message)); page.on("dialog", (d) => { asked.push(d.message()); d.accept(); });
+    page.on("pageerror", (e) => errors.push(e.message)); page.on("dialog", (d) => { asked.push(d.message()); if (no?.test(d.message())) d.dismiss(); else d.accept(); });
     page.loaded = []; page.on("request", (r) => page.loaded.push(r.url().split("/").pop()));
     if (desk) await page.addInitScript(desk);
     await page.goto(URL0 + q);
@@ -40,6 +41,7 @@ const PORT = process.env.PORT || 8817, URL0 = `http://127.0.0.1:${PORT}/index.ht
   ok(/Typing/.test(await setup()), "Put back: one press, and the setup is there again");
   await p.click("#shundo"); await says(p, /Restore undone/);
   ok(!/Typing/.test(await setup()), "and Undo works");
+  ok(!asked.some((t) => /could not be saved/.test(t)), "all of that without a question about copies");
   // back from a trip to stock: the newest copy has a setup, the keyboard is at its defaults
   await p.click("#shkept li:first-child [data-kept]").catch(() => {});
   await p.waitForTimeout(1200);
@@ -51,6 +53,32 @@ const PORT = process.env.PORT || 8817, URL0 = `http://127.0.0.1:${PORT}/index.ht
   ok(/back at its defaults\. Your settings from today .* are kept\. Put them back\?/.test(await text(p, "#backtext")), "a keyboard back at its defaults: asked once, in plain words", await text(p, "#backtext"));
   await p.click("#backgo"); await says(p, /Your settings are back/);
   ok(/Typing/.test(await p.evaluate(() => document.querySelector("#devprof").textContent)), "and one press puts them back");
+  await p.close();
+
+  // ---- When a copy can't be made
+  p = await open("?keptquiet=300"); await pretend(p);
+  // the keyboard doesn't answer for its macros: no copy, so it asks first
+  const mute = (on) => p.evaluate(async (on) => { const K = (await import("./protocol.mjs")).Keyboard.prototype; K.real = K.real || K.macros; K.macros = on ? async () => { throw new Error("The keyboard did not answer"); } : K.real; }, on);
+  await p.click('.tabs [data-tab="keys"]'); await p.click("#presettype"); await says(p, /Typing setup/);
+  await mute(true); no = /could not be saved/; asked.length = 0;
+  await p.click('.tabs [data-tab="board"]'); await p.click("#freset");
+  for (let i = 0; i < 100 && asked.length < 2; i++) await p.waitForTimeout(50);
+  await p.waitForFunction(() => /newest copy could not be made\. Soul HE tries again/.test(document.querySelector("#shkept").innerText));
+  ok(asked.length === 2 && /no way back/.test(asked[1]) && /Typing/.test(await setup()), "no copy before a factory reset: asked, and No changes nothing");
+  await mute(false); no = null;
+  // Undo reads back: a write that did not take keeps it
+  const mine = () => p.evaluate(() => [...document.querySelectorAll("#shkept li")].find((l) => /before the factory reset/.test(l.textContent)).querySelector("[data-kept]").click());   // may be under Older copies
+  await p.click("#freset"); await says(p, /Factory reset done\. Your old settings are kept/);
+  await mine(); await says(p, /Your settings are back/);
+  const lame = (on) => p.evaluate(async (on) => { const K = (await import("./protocol.mjs")).Keyboard.prototype; K.realA = K.realA || K.setActuations; K.setActuations = on ? async () => {} : K.realA; }, on);
+  await lame(true); await p.click("#shundo"); await says(p, /Undo failed: not everything went back/);
+  ok(await p.isVisible("#shundo"), "Undo that did not put all of it back says so and stays");
+  await lame(false); await p.click("#shundo"); await says(p, /Restore undone/);
+  // storage full: a restore asks first too
+  await p.evaluate(() => { const S = Storage.prototype; S.real = S.setItem; S.setItem = function (k, v) { if (k.startsWith("soulhe-kept-")) throw new Error("full"); return this.real(k, v); }; });
+  no = /could not be saved/; asked.length = 0; await mine(); await says(p, /Nothing was changed/);
+  ok(asked.length === 1 && /Undo works until you close the program/.test(asked[0]), "no room for a copy: a restore asks first");
+  no = null; await p.evaluate(() => { Storage.prototype.setItem = Storage.prototype.real; });
   await p.close();
 
   // ---- Which keyboards work, from the first screen

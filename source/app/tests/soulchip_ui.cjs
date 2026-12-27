@@ -71,7 +71,7 @@ const URL = `http://127.0.0.1:${PORT}/`;
   // E: the card title in the program
   const p = await b.newPage();
   const html = await (await p.request.get(URL)).text();
-  ok(/at32ui\.toRecovery\(link, k\.devices\?\.\[0\]\?\.productName\)/.test(html) && /SOUL_CHIPS\[soulChipOf\(k\.devices/.test(html), "E: the program passes the keyboard's USB name to the recovery step and the card title");
+  ok(/at32ui\.toRecovery\(link, soulOf\(k\)\?\.productName\)/.test(html) && /SOUL_CHIPS\[soulChipOf\(soulOf\(k\)\?\.productName\)/.test(html), "E: the program passes the keyboard's USB name to the recovery step and the card title");
   ok(pure.SOUL_CHIPS.at32.chip.split(" ")[0] === "Artery" && pure.SOUL_CHIPS.ch32v.chip.split(" ")[0] === "WCH", "E: titles: \"Soul AT32 (Artery chip ...)\" stays, \"Soul CH32V (WCH chip ...)\"");
   await b.close();
 })().catch((e) => { console.error(e); process.exit(1); });

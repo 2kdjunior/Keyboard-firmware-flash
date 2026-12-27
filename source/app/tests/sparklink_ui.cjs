@@ -22,6 +22,7 @@ const mock = () => {
     requestDevice: async () => hid.slice(),
     addEventListener: (t, f) => L[t] && L[t].push(f),
   } });
+  window.__hid = hid;
   window.confirm = () => true;
   window.__saved = [];
   window.soulDesktop = {
@@ -54,6 +55,8 @@ const mock = () => {
   await p.addInitScript(mock);
   await p.goto(URL);
   await p.evaluate(() => window.__ready);
+  // the page's own boxes first: the box made last has the place
+  await p.evaluate(async () => { const m = await import("/lazyboxes.mjs"); while (!m.boxesLoaded()) await new Promise((r) => setTimeout(r, 20)); await m.loadBoxes(); });
   // the page's Soul connection, stood in for: kb.cmd(0xE4 read, 2 update mode) on the pretend Soul
   const ui = await p.evaluateHandle(async () => {
     const m = await import("/sparklinkui.mjs");
@@ -63,7 +66,7 @@ const mock = () => {
       if (c === 2) { await s.enterUpdater(); return new Uint8Array(64); }
       throw new Error("unknown " + c);
     } };
-    return m.createSparkLinkUI({ kb: () => (window.__soul ? kb : null), vendor: () => (window.__soul ? 16 : 0) });
+    return window.__ui = m.createSparkLinkUI({ kb: () => (window.__soul ? kb : null), vendor: () => (window.__soul ? 16 : 0) });
   });
   await p.waitForSelector("#sparklinkcard");
   const choose = async (sel, buf, name) => {
@@ -83,12 +86,31 @@ const mock = () => {
   await choose("#slkeep", stock, "ae64.bin");
   await p.waitForSelector("#slsoul");
   ok(/kept/.test(await msg()) && (await p.evaluate(() => window.__saved.length)) === 1, "B: the right stock file is checked, kept and saved to the stock-backup folder");
+  // a redraw from before the file was kept, still waiting for the keyboard, does not take the Install button away again
+  await p.evaluate(async () => {
+    const kept = localStorage.getItem("soulhe-sparklink-stock"), d = window.__kb.device, open = d.open;
+    localStorage.removeItem("soulhe-sparklink-stock");
+    let asked, go; const was = new Promise((r) => { asked = r; }), hold = new Promise((r) => { go = r; });
+    d.opened = false; d.open = async () => { asked(); await hold; };
+    const slow = window.__ui.render(); await was;
+    d.opened = true; d.open = open;
+    localStorage.setItem("soulhe-sparklink-stock", kept);
+    await window.__ui.render(); go(); await slow;
+  });
+  ok(await p.$("#slinstall"), "B: an older redraw that comes late leaves the Install button there");
   // C
   await choose("#slsoul", soul, "soul-hpm-sparklink.bin");
   await p.waitForSelector("#slinstall");
   ok(/08 01|backup bank/.test(await msg()), "C: choosing Soul shows the plan");
+  // the same model twice: the one waiting in its loader could be written instead
+  await p.evaluate(async () => { const F = window.__F; let d; F.fakeSparklink({ stock: window.__stock, plug: (x) => { d = x; }, unplug() {} }).start(); await new Promise((r) => setTimeout(r, 50)); window.__hid.push(d); window.__twin = d; });
   await p.click("#slinstall");
-  await p.waitForFunction(() => /Soul is written|bad/.test(document.querySelector("#slmsg")?.textContent + document.querySelector("#slmsg")?.className), null, { timeout: 90000 });
+  await p.waitForFunction(() => /Unplug the other|Soul is written/.test(document.querySelector("#slmsg")?.textContent), null, { timeout: 90000 });
+  const twin = await msg();
+  ok(/Unplug the other one/.test(twin) && await p.evaluate(() => window.__kb.mode === "app"), "C: two of the same model: nothing restarted, nothing written: " + twin);
+  await p.evaluate(() => { window.__hid.splice(window.__hid.indexOf(window.__twin), 1); });
+  await p.click("#slinstall");
+  await p.waitForFunction((was) => { const m = document.querySelector("#slmsg"); return m && m.textContent !== was && /\b(ok|bad)\b/.test(m.className); }, twin, { timeout: 90000 });
   ok(/Soul is written/.test(await msg()), "C: install reports success: " + (await msg()).slice(0, 90));
   await p.waitForTimeout(100);
   const after = await p.evaluate(() => ({ mode: window.__kb.mode, soul: window.__kb.activeIsSoul(), backup: window.__kb.backupIs(window.__stock), bad: window.__kb.bad.length, untouched: window.__kb.untouched() }));

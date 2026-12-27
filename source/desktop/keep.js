@@ -33,11 +33,12 @@ function createWriting({ powerSaveBlocker, ask }) {
   return {
     get on() { return id !== null; },
     set(v) {
-      if (v && id === null) { id = powerSaveBlocker.start("prevent-app-suspension"); sure = false; }
-      if (!v && id !== null) { powerSaveBlocker.stop(id); id = null; }
+      if (v && id === null) id = powerSaveBlocker.start("prevent-app-suspension");
+      if (!v) { if (id !== null) powerSaveBlocker.stop(id); id = null; sure = false; }
     },
-    // May the page go away now? Asked once
-    mayLeave() { if (id === null || sure) return true; sure = ask() === true; return sure; },
+    // May the page go away now? Asked once. pageSaysNo: the page itself holds
+    // on; it knows first that a write began, its word above comes a moment later
+    mayLeave(pageSaysNo = false) { if ((id === null && !pageSaysNo) || sure) return true; sure = ask() === true; return sure; },
   };
 }
 module.exports = { docsOf, keepFile, createWriting };

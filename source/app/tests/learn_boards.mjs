@@ -226,7 +226,7 @@ export const boards = [
     stock: () => hpmStock(), other: () => hpm.buildInstallImage(fhpm.makeSoulImage(), hpmStock()),
     async record(stock) {
       const R = new Rec(), f = fhpm.fakeHpmIsp({ flash: fhpm.makeStockFlash() }), d = R.dev(0x34b7, 5, f.collections), i = await new hpm.HpmIsp(recHid(f, R, d)).open();
-      await i.setupFlash(); await i.writeFlash(stock); if (!eq(await i.readMemory(hpm.MEM.XPI0, 0, 65536), stock.slice(0, 65536))) throw new Error("fake hpm");
+      await i.setupFlash(); await i.writeFlash(stock); if (!eq(await i.readMemory(hpm.MEM.XPI0, 0, 65536), stock.slice(0, 65536))) throw new Error("fake hpm"); R.gone(d);   // (the owner pulls the cable)
       return R.trace;
     },
     fresh() { const f = fhpm.fakeHpmIsp({ flash: fhpm.makeStockFlash() }); return { async link() { await f.open(); return hidLink(f); }, good: (img) => inside(f.mem, 0, img), bad: () => f.log.filter((x) => /forbidden|order|stray|nak/.test(x[0])) }; },

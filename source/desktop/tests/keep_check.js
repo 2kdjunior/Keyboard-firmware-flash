@@ -26,6 +26,10 @@ W.set(true); W.set(true); ok(log.join() === "prevent-app-suspension" && W.on, "w
 ok(!W.mayLeave() && log.at(-1) === "ask", "closing in the middle asks, and stays open");
 answer = true; ok(W.mayLeave() && W.mayLeave() && log.filter((x) => x === "ask").length === 2, "Close anyway is asked once");
 W.set(false); W.set(false); ok(log.filter((x) => x === "stop0").length === 1 && !W.on, "done: the PC may sleep again");
+const asks = () => log.filter((x) => x === "ask").length; let had = asks(); answer = false;
+ok(!W.mayLeave(true) && asks() === ++had, "the page says it writes before its word came here: asks too");
+W.set(true); answer = true; ok(W.mayLeave(true) && W.mayLeave() && asks() === ++had, "Close anyway is asked once there as well");
+W.set(false); answer = false; ok(!W.mayLeave(true) && asks() === ++had && W.mayLeave(), "the next write asks again, and nothing written still closes");
 fs.rmSync(dir, { recursive: true });
 console.log(fails ? `${fails} FAILED` : "all ok");
 process.exit(fails ? 1 : 0);

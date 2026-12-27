@@ -72,6 +72,7 @@ export function makePlan(t, img, { grow = false, turns = null } = {}) {
   // check numbers over the whole image, inside a finished message
   const fillWhole = (tp, b, n) => {
     for (const p of tp.whole || []) {
+      if (p.stock && !p.stock.every((x) => value(x) === x.v)) throw new LearnError(p.say, "ambiguous");   // only known for the recorded file
       let got = null;
       for (const a of p.alts) {
         const c = b.slice(p.at, p.at + p.w);
@@ -257,25 +258,43 @@ export async function play(ops, link, t, { onProgress = () => {}, log = () => {}
     log(`-> ${hx(b)}`);
     return b;
   };
+  // What came in before a message is sent is not the answer to it: something
+  // came twice, or too late. After messages in a row, whose answers come
+  // together, it is kept for as long as it may be one of those.
+  let early = [];
+  const before = (i) => {
+    if (!i || ops[i - 1].k !== "o") early = [];
+    const got = link.drop?.() || [];
+    if (i && ops[i - 1].k === "o") early.push(...got); else for (const x of got) log(`<- ${hx(x.bytes)} (late or twice, skipped)`);
+  };
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i];
     if (op.k === "o") {
       await rest(op.gap || 0);
+      before(i);
       sent = await send(op, i); sentOp = op; last = now(); n++;
       if (op.f != null) { done++; if (done % 32 === 0 || done === total) onProgress(done / total, op.f); }
       continue;
     }
     if (op.k === "i") {
-      let tries = 0;
+      // One wait for the answer, whatever else the keyboard says meanwhile.
+      // After it, only what had already come in is looked at (the PC was busy)
+      let tries = 0, until = now() + (op.wait || 0), end = null;
       for (;;) {
-        const x = await link.next(op.wait, op.ch);
-        if (x && !used.has(chKey(x.ch))) continue;                           // another part of the keyboard talking
-        if (x && t.ignore?.some((q) => q.key === chKey(x.ch) && q.len === x.bytes.length && x.bytes[0] === q.first) && misfit(op, x.bytes, sent, hist, { otherUnit })) continue;
+        const left = until - now();
+        if (left <= 0) end ??= now() + 50;
+        const e = early.findIndex((q) => chKey(q.ch) === chKey(op.ch) && !misfit(op, q.bytes, sent, hist, { otherUnit }));
+        let x = e >= 0 ? early.splice(e, 1)[0] : await link.next(Math.max(0, left), op.ch);
+        if (x && (!used.has(chKey(x.ch))                                     // another part of the keyboard talking
+          || (t.ignore?.some((q) => q.key === chKey(x.ch) && q.len === x.bytes.length && x.bytes[0] === q.first) && misfit(op, x.bytes, sent, hist, { otherUnit })))) {
+          if (end === null || now() < end) continue;
+          x = null;
+        }
         const bad = x ? (chKey(x.ch) !== chKey(op.ch) ? "it came another way" : misfit(op, x.bytes, sent, hist, { otherUnit })) : "nothing came";
         if (!bad) { log(`<- ${hx(x.bytes)}`); hist.push(x.bytes); answers++; last = now(); break; }
         // the recording showed the maker's program sending again here: do the same
         const R = sentOp?.retry;
-        if (R && tries < R.max && (x ? R.nak.some((q) => q === hx(x.bytes)) : R.silence)) { tries++; log("   (sent again, as the maker's program did)"); await rest(sentOp.gap || 0); await send(sentOp, i); last = now(); continue; }
+        if (R && tries < R.max && (x ? R.nak.some((q) => q === hx(x.bytes)) : R.silence)) { tries++; log("   (sent again, as the maker's program did)"); await rest(sentOp.gap || 0); await send(sentOp, i); last = now(); until = last + (op.wait || 0); end = null; continue; }
         if (op.tail && !x) break;                                            // it restarted before it answered
         if (x) log(`<- ${hx(x.bytes)} (not expected)`);
         stop(i, x ? `The keyboard gave an answer the recording does not have: ${bad}` : "The keyboard did not answer", { got: x ? hx(x.bytes) : null });

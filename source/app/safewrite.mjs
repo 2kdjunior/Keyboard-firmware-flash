@@ -15,17 +15,41 @@
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
 
-// list: the devices (or parts of devices) a write could go to, one entry each
+// One keyboard is several HID devices to the PC, and some systems split one
+// part up again. Parts with nothing in common are one keyboard's: a second one
+// like it has the same part once more.
+const partsOf = (d) => new Set((d?.collections || []).map((c) => `${c.usagePage}:${c.usage}`));
+export function apart(list) {
+  const seen = new Set(), id = (d) => `${d?.vendorId}:${d?.productId}`;
+  return list.every((d) => { const p = [...partsOf(d)]; if (!p.length || id(d) !== id(list[0]) || p.some((u) => seen.has(u))) return false; p.forEach((u) => seen.add(u)); return true; });
+}
+
+export const two = (what, rest = "Nothing was written.") => new Error(`Two keyboards are ${what}. Unplug the other one, so it is clear which one is meant. ${rest}`);
+
+// list: the devices (or parts of devices) a write could go to
 export function onlyOne(list, what, rest = "Nothing was written.") {
-  if (list.length > 1) throw new Error(`Two keyboards are ${what}. Unplug the other one, so it is clear which one is meant. ${rest}`);
+  if (list.length > 1 && !apart(list)) throw two(what, rest);
   return list[0] || null;
+}
+
+// newcomer(before)(device): not plugged in when a write began, or gone in
+// between: it can be the keyboard coming back. (A PC may hand back the very
+// same device after it restarts.) Works as waitFor's match.
+export function newcomer(before) {
+  const there = new Set(before);
+  try { globalThis.navigator?.hid?.addEventListener?.("disconnect", (e) => there.delete(e.device)); } catch { /* the look below sees it too */ }
+  return (d, i, all) => { if (all) for (const x of there) if (!all.includes(x)) there.delete(x); return !there.has(d); };
 }
 
 const ids = (l) => (l || []).map((r) => r.reportId || 0).join(".");
 const looks = (d) => (d.collections || []).map((c) => `${c.usagePage}:${c.usage}:${ids(c.inputReports)}:${ids(c.outputReports)}:${ids(c.featureReports)}`).sort().join("|");
 // Parts of one keyboard differ from each other. normal: the parts it had when
-// it was learned (a keyboard may really have the same part twice)
+// it was learned (a keyboard may really have the same part twice). The parts
+// that type or turn the volume say nothing: many keyboards have two of those.
+const typing = (d) => !!d.collections?.length && d.collections.every((c) => c.usagePage === 0x01 || c.usagePage === 0x0c);
+export const makersParts = (devices) => { const own = devices.filter((d) => !typing(d)); return own.length ? own : devices; };
 export function sameTwice(devices, normal = []) {
+  devices = makersParts(devices);
   const n = new Map(), usual = new Map();
   const uses = (d) => (Array.isArray(d) ? d : d.collections || []).map((c) => `${c.usagePage}:${c.usage}`);
   for (const u of uses(normal)) usual.set(u, (usual.get(u) || 0) + 1);
@@ -35,7 +59,10 @@ export function sameTwice(devices, normal = []) {
 }
 
 // The same for a list that may hold the parts of one keyboard
-export const oneKeyboard = (list, what, rest) => onlyOne(sameTwice(list) ? list : list.slice(0, 1), what, rest);
+export function oneKeyboard(list, what, rest = "Nothing was written.") {
+  if (sameTwice(list)) throw two(what, rest);
+  return list[0] || null;
+}
 
 // The chip in front of us against a copy of a whole chip: the same one, or one
 // where a write was cut off (each page is the copy's, empty, or Soul's)
@@ -71,7 +98,11 @@ export function watchWrites({ doc = document, win = window, desktop = win.soulDe
     if (desktop?.writing) return void desktop.writing(v).catch(() => {});
     try { if (v) lock = await win.navigator.wakeLock?.request("screen"); else { await lock?.release(); lock = null; } } catch { /* not allowed here */ }
   };
-  win.setInterval(() => { const now = isWriting(doc); if (now !== on) { on = now; awake(now); } }, every);
+  const look = () => { const now = isWriting(doc); if (now !== on) { on = now; awake(now); } };
+  win.setInterval(look, every);
+  // The start of a write is told at once: Windows may sign out right then, and
+  // only the program can say that it is busy
+  if (win.MutationObserver && doc.documentElement) new win.MutationObserver(look).observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "data-screen"] });
   win.addEventListener("beforeunload", (e) => { if (isWriting(doc)) { e.preventDefault(); e.returnValue = "A keyboard is being written."; } });
 }
 if (typeof window !== "undefined" && typeof document !== "undefined") watchWrites();

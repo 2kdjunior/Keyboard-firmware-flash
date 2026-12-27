@@ -68,10 +68,11 @@ small one leaves out. It looks at:
 - the flash: program, then Soul's own pages.
 - the maker's flags: never inside Soul.
 
-A file longer than the stock one goes on only when the recording shows that
-the updater makes room for it (`app/learn/grow.mjs`) **and** the maker's
-bootloader is in front of the program. If the program starts at the start of
-flash, the bootloader may be behind it, so nothing longer is sent.
+A file longer than the recorded one never goes on. What lies behind the
+recorded range (the maker's settings, the factory calibration, or the
+bootloader) is not in the recording, so it could not be put back.
+`app/learn/grow.mjs` can read from a recording how an updater makes room, and
+its test runs, but the wizard does not use it (`addkb/engine.mjs soulFor()`).
 
 ### How much flash the chip has
 
@@ -84,7 +85,7 @@ only means the small image.
 
 Stock files of 32, 48, 64, 96 and 128 KB behind a usual bootloader:
 
-| Chip | Before | Now, stock length | Now, longer allowed |
+| Chip | Before | Now | If longer were allowed (off) |
 |---|---|---|---|
 | AT32F405, 128 KB | none | 64, 96 small | 32 to 96 small |
 | AT32F405, 256 KB | none | 64, 96, 128 small | all five full |
@@ -92,8 +93,7 @@ Stock files of 32, 48, 64, 96 and 128 KB behind a usual bootloader:
 | STM32F401, GD32F303 | 96, 128 | 64 small, 96, 128 full | all five full |
 | N32G43x, 128 KB | 96 | 64 small, 96 full | 32 to 96 full |
 
-32 and 48 KB stock files with an updater that takes nothing longer stay out of
-reach. A tiny loader that brings the rest of Soul over USB would be the way.
+32 and 48 KB stock files stay out of reach. A tiny loader that brings the rest of Soul over USB would be the way.
 
 ## How an image moves
 
@@ -183,8 +183,6 @@ been read twice and both reads match.
 - A maker's bootloader may check more than the file shows, and then not start
   Soul. By the updater: send the stock file again. By the probe: put the save
   back. An updater that stays closed needs the case opened.
-- An updater may refuse a file longer than its own. `soulFor()` says when Soul
-  is longer.
 - The models of the chips were written from the makers' manuals and headers.
   A mistake there would be in the model and in Soul alike.
 

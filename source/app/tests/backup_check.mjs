@@ -164,5 +164,72 @@ ok(decodeAk((await k2.advancedKeys(0))[0]).termMs === 200, "tap-hold default hol
   ok((await k.soulInfo()).tournamentFlags === 0 && (await k.cmd(0xd5, 2))[1] === 0, "...and restoring it does not turn Tournament mode on");
 }
 
+// A part missing from a file is damage, never "nothing on it"
+{
+  const cut = (f) => { const o = structuredClone(file); f(o); return o; };
+  bad(cut((o) => delete o.keymap), /damaged \(keymap\)/, "no keymap in it");
+  bad(cut((o) => o.keymap.pop()), /damaged \(keymap\)/, "a layer missing");
+  bad(cut((o) => o.keymap[1].pop()), /damaged \(keymap\)/, "a layer cut short");
+  bad(cut((o) => { o.keymap[0][5] = null; }), /damaged \(keymap\)/, "a key without a code");
+  bad(cut((o) => { o.act[5] = {}; }), /damaged \(key settings\)/, "a key without its numbers");
+  bad(cut((o) => delete o.multi), /damaged \(SOCD and game keys\)/, "no game keys in it");
+}
+
+// Macros: a keyboard that doesn't answer is not one that has none
+{
+  const src = new Keyboard(fakeKeyboard(), N), dst = new Keyboard(fakeKeyboard(), N);
+  await src.setMacros(0, [A, 2, 0, 255], 5); await dst.setMacros(0, [D, 2, 0, 255], 5);
+  await src.setAdvancedKey(0, 7, [0, E, AK.MACRO, 5, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const whole = await collect(src, 0, caps), tx = src.tx;
+  for (let at = 0; at < 9; at++) {
+    let n = 0; src.tx = async (o) => { if (o[0] === 140 && n++ === at) throw new Error("The keyboard did not answer"); return tx(o); };
+    let e = ""; try { await collect(src, 0, caps); } catch (x) { e = x.message; }
+    ok(/did not answer/.test(e), `no answer at macro packet ${at + 1}: no backup`);
+  }
+  src.tx = async (o) => (o[0] === 140 ? new Uint8Array(64).fill(255) : tx(o));
+  const none = await collect(src, 0, caps);
+  ok(none.macros === null && none.ak && none.act.length === N, "firmware that refuses the command: a good backup without that part");
+  src.tx = tx;
+  // a file an older program made after such a read: the key has no steps in it
+  for (const [m, o] of [["no steps at all", { ...JSON.parse(toJson(whole)), macros: null }], ["steps cut off", { ...JSON.parse(toJson(whole)), macros: "000000ff" }]]) {
+    const f = fromJson(JSON.stringify(o)), now = await collect(dst, 0, caps), k = new Keyboard(fakeKeyboard(), N);
+    await k.setMacros(0, [D, 2, 0, 255], 5);
+    const left = await applyProfile(k, 0, f, now, caps);
+    ok(same(left, [{ macro: E }]) && (await k.advancedKeys(0)).every((b) => b[2] !== AK.MACRO) && !describeChanges(now, f, words).some((l) => /a macro/.test(l)), `a file with ${m}: the macro key is left out and told, not tied to other steps`);
+  }
+  const f = fromJson(JSON.stringify({ ...JSON.parse(toJson(whole)), macros: null }));
+  ok((await applyProfile(src, 0, f, await collect(src, 0, caps), caps)).length === 0 && (await src.advancedKeys(0))[7][2] === AK.MACRO, "...but on its own keyboard, where that key is the same, it stays");
+}
+
+// Quick Stop goes with its pairs, the depth floor with its depth
+{
+  const a = new Keyboard(fakeKeyboard(), N), b = new Keyboard(fakeKeyboard(), N), S = 32, Z = [[W, S], [A, D], null, null];
+  await a.setQuickStop(0, 1, 40); await a.setDepthFloor(0, true, 20); await b.pairs(Z); await b.setQuickStop(2, 1, 40); await b.setDepthFloor(3, true, 40);
+  const one = fromJson(toJson(await collect(a, 0, caps))), was = await collectKeyboard(b, caps), cur = await collect(b, 0, caps);
+  ok(describeChanges(cur, one, words).some((l) => l === "Quick Stop on (40 ms) for #31 + #33") && describeChanges(await collect(a, 1, caps), one, words).some((l) => l === "Depth floor off → on (20u)"), "the preview names the keys and the depth");
+  await applyProfile(b, 0, one, cur, caps);
+  ok((await b.quickStop(0)).mask === 2 && (await b.quickStop(2)).mask === 1 && (await b.proof()).floorUnits === 40, "one profile onto a keyboard with the pairs in another order: A + D again, the other profiles as they were");
+  const code = await fromCode(await toCode(one, { caps: BOARD.defaultKeymap[0], travelUm: 4000 }));
+  ok(same(code.qs, one.qs), "a share code carries the pairs");
+  await b.pairs([[W, S], null, null, null]);
+  const c2 = await collect(b, 1, caps); ok(same(await applyProfile(b, 1, one, c2, caps), [{ quickStop: [A, D] }]) && (await b.quickStop(1)).mask === 0, "a keyboard without that pair: off, and told");
+  await b.pairs(Z);
+  const all = fromJson(toJson(await collectKeyboard(a, caps))), now = await collectKeyboard(b, caps);
+  ok(describeKeyboard(now, all, words).at(-1).lines.some((l) => /pairs/.test(l)), "whole keyboard: the preview says the pairs change");
+  await applyKeyboard(b, all, now, caps);
+  const x = await collectKeyboard(b, caps), y = await collectKeyboard(a, caps);
+  ok(same(x.pairs, y.pairs) && same(x.profiles.map((p) => [p.qs, p.floor]), y.profiles.map((p) => [p.qs, p.floor])) && (await b.proof()).floorUnits === 20, "whole keyboard: pairs, Quick Stop and the floor's depth go on");
+  await applyKeyboard(b, now, x, caps);
+  ok(same(await collectKeyboard(b, caps), now) && was.profiles[3].floorUnits === 40, "and Undo puts them back");
+}
+
+// The key that always wins is a setting too
+{
+  const x = await collect(new Keyboard(fakeKeyboard(), N), 0, caps), y = structuredClone(x);
+  x.socd = [{ a: A, b: D, mode: SOCD.FIRST }]; y.ak = null;
+  y.socd = [{ a: D, b: A, mode: SOCD.FIRST }]; ok(same(describeChanges(x, y, words), ["SOCD set on #33 + #31 (#33 wins)"]), "SOCD the other way round: the preview shows it");
+  y.socd = [{ a: D, b: A, mode: SOCD.SECOND }]; ok(!describeChanges(x, y, words).length, "the same winner written the other way: no change");
+}
+
 console.log(fails ? `${fails} of ${checks} FAILED` : `all ${checks} ok`);
 process.exitCode = fails ? 1 : 0;

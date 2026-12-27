@@ -73,8 +73,10 @@ export function createWinLock(ctx) {
     const now = await ctx.kb.winLock();
     let did = null;
     if (want && !now) {
+      // noted first: a lock whose answer got lost must still go after the game
+      byGame = String(why || "a game"); saveAuto(byGame);
       locked = await ctx.kb.setWinLock(true);
-      if (locked) { byGame = String(why || "a game"); saveAuto(byGame); did = "on"; }
+      if (locked) did = "on"; else { byGame = null; saveAuto(null); }
     } else if (!want && now && byGame) {
       locked = await ctx.kb.setWinLock(false);
       if (!locked) { byGame = null; saveAuto(null); did = "off"; }

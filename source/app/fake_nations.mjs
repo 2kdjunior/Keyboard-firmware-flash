@@ -137,6 +137,12 @@ export class FakeMagger60 {
   // Soul N32H: LEAVE (0xD7) mode 0 keeps Soul's pages, mode 1 erases them
   // (src/hardware/n32h48x/startup.c n32h_leave_now), then the flag and a restart
   soul(p) {
+    if (p[0] === 0xe4) {   // read memory: u32 address, u8 length
+      const at = le32(p, 1) - L.base, r = new Uint8Array(REPORT);
+      r[0] = at >= 0 && at + p[5] <= L.size ? 0xe4 : 0xff;
+      if (r[0] === 0xe4) r.set(this.flash.subarray(at, at + p[5]), 1);
+      return r;
+    }
     if (p[0] !== 0xd7 || p[1] > 2) { const r = new Uint8Array(REPORT); r[0] = p[0]; return r; }
     if (p[1] === 1) for (let o = L.soulOwn; o < L.size; o += L.sector) if (this.flash.subarray(o, o + L.sector).some((v) => v !== 0xff)) this.erase(o);
     this.setFlag(); this.powerCycle();

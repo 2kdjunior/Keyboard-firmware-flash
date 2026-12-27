@@ -20,7 +20,7 @@ import {
   NUPHY_VID, PID_AIR75HE, PID_UPDATE, NUPHY_MODELS, FIRMWARE_NUPHY, STOCK_ARCHIVE, STOCK_ARCHIVE_AIR75HE, NUPHY_UPDATER,
   nuphyKind, identityRecord, checkImage, flashNuphy, hidIo, enterUpdateMode,
 } from "./nuphy.mjs";
-import { oneKeyboard } from "./safewrite.mjs";
+import { newcomer, oneKeyboard } from "./safewrite.mjs";
 import { SOUL_USB } from "./devices.mjs";
 
 const KEY = { ack: "soulhe-nuphy-wayback", id: "soulhe-nuphy-identity", stock: "soulhe-nuphy-stock", inst: "soulhe-nuphy-installed" };
@@ -85,9 +85,9 @@ const run = (fn) => async () => {
 
 // In a browser tab the update-mode device is new and needs the user's OK
 // (a click); the Windows program allows 19F5 by itself
-async function updateDevice(ms = 10000) {
+async function updateDevice(sent, ms = 10000) {
   const match = (d) => nuphyKind(d) === "update";
-  let up = await waitFor(match, ms);
+  let up = await waitFor((d, i, all) => match(d) && !all.includes(sent), ms);   // sent: the keyboard that was asked to switch, it goes away first
   if (!up && !desktop() && navigator.hid?.requestDevice) {
     const slot = box.querySelector("#nuphyallow");
     up = await new Promise((resolve) => {
@@ -111,11 +111,15 @@ async function toUpdateMode(normals) {
   if ((await hidDevices()).some((x) => nuphyKind(x) === "update")) throw new Error("Another keyboard is plugged in and in update mode. Unplug it first, so the right one gets the firmware. Nothing was sent.");
   progress(true, 0, "Switching the keyboard to NuPhy's update mode");
   await enterUpdateMode(d);
+  return d;
 }
 
+// Gives fresh(device): not plugged in while it wrote, so it can be the keyboard coming back
 async function write(up, check, title) {
+  const fresh = newcomer(await hidDevices());
   await flashNuphy(hidIo(up), check, { progress: (f, t) => progress(true, f, `${title}: ${t}`) });
   try { await up.close(); } catch { /* it restarts */ }
+  return fresh;
 }
 
 //--------------------------------------------------------------------+
@@ -167,15 +171,15 @@ async function install(devices, fromUpdate) {
     "It goes on through NuPhy's own update mode, which stays on the keyboard and is never written. The way back is NuPhy's updater (nuphy.io) with the stock file, or Put the stock firmware back in this box.\n\n" +
     "Not yet run on a real Air75 HE. NuPhy's settings for this keyboard (keymap, actuation, lighting) are replaced; the stock firmware brings NuPhy's defaults back.\n\nDon't unplug the keyboard until it says it is done.")) return;
   const title = `Installing ${FIRMWARE_NUPHY.name} ${FIRMWARE_NUPHY.version}`;
-  if (!fromUpdate) await toUpdateMode(devices);
+  const sent = fromUpdate ? null : await toUpdateMode(devices);
   progress(true, 0, "Waiting for NuPhy's update mode");
-  const up = fromUpdate ? oneKeyboard(devices.filter((d) => nuphyKind(d) === "update"), "in update mode") : await updateDevice();
+  const up = fromUpdate ? oneKeyboard(devices.filter((d) => nuphyKind(d) === "update"), "in update mode") : await updateDevice(sent);
   if (!up.opened) await up.open();
-  await write(up, check, title);
+  const fresh = await write(up, check, title);
   set(KEY.inst, { version: FIRMWARE_NUPHY.version, when: new Date().toISOString() });
   progress(true, 1, "Waiting for Soul to start");
   // (the update-mode device that took the file drops off USB first: a new one means the bootloader stayed)
-  const back = await waitFor((d) => isSoul(d) || (nuphyKind(d) === "update" && d !== up), 20000);
+  const back = await waitFor((d, i, all) => fresh(d, i, all) && (isSoul(d) || nuphyKind(d) === "update"), 20000);
   if (back && isSoul(back)) say(`${FIRMWARE_NUPHY.name} ${FIRMWARE_NUPHY.version} is on, with no case opening. Press Connect the keyboard at the top for its settings. The way back stays the same: NuPhy's updater with the stock file.`, "ok");
   else if (back) say("Written and checked, but NuPhy's bootloader stayed in update mode, so Soul did not start. The keyboard is safe there: put the stock firmware back (below, or NuPhy's updater).", "bad");
   else say("Written and checked. If Soul does not show up, unplug the keyboard and plug it back in. If it comes back in NuPhy's update mode, put the stock firmware back from there.", "bad");
@@ -188,13 +192,13 @@ async function putStock(devices, fromUpdate, file) {
   if (!check.ok) throw new Error(`That file can't go on this keyboard, so nothing was written: ${check.errors.join(" ")}`);
   if (!confirm(`Put the NuPhy stock firmware ${f.name} back on the Air75 HE?\n\nIt goes on through NuPhy's own update mode, as NuPhy's updater does.`)) return;
   const title = "Putting the stock firmware back";
-  if (!fromUpdate) await toUpdateMode(devices);
+  const sent = fromUpdate ? null : await toUpdateMode(devices);
   progress(true, 0, "Waiting for NuPhy's update mode");
-  const up = fromUpdate ? oneKeyboard(devices.filter((d) => nuphyKind(d) === "update"), "in update mode") : await updateDevice();
+  const up = fromUpdate ? oneKeyboard(devices.filter((d) => nuphyKind(d) === "update"), "in update mode") : await updateDevice(sent);
   if (!up.opened) await up.open();
-  await write(up, check, title);
+  const fresh = await write(up, check, title);
   progress(true, 1, "Waiting for the stock firmware to start");
-  const back = await waitFor((d) => d.vendorId === NUPHY_VID && d.productId === PID_AIR75HE, 20000);
+  const back = await waitFor((d, i, all) => fresh(d, i, all) && d.vendorId === NUPHY_VID && d.productId === PID_AIR75HE, 20000);
   if (back) { localStorage.removeItem(KEY.inst); say("The stock NuPhy firmware is back on the keyboard.", "ok"); }
   else say("Written and checked. If the keyboard does not start by itself, unplug it and plug it back in.", "bad");
 }
@@ -221,13 +225,15 @@ const wayBack = (soulOn) => `<div class="nuphyway" id="nuphyway">
   <p>${soulOn ? "From Soul: restart the keyboard in NuPhy's update mode (Soul's Restart in update mode button), then use NuPhy's updater or this box. " : ""}If Soul ever fails to start, unplug the keyboard and plug it back in: Soul's safety net sends it back to NuPhy's update mode (19F5:6F10), where both ways work.</p>
 </div>`;
 
+let drawing = 0;
 async function render() {
   if (!box || busy) return;
+  const my = ++drawing;   // a newer redraw counts, not this one
   if (!document.getElementById("nuphystyle")) {
     const s = document.createElement("style"); s.id = "nuphystyle"; s.textContent = STYLE; document.head.appendChild(s);
   }
   const all = await hidDevices();
-  if (busy) return;
+  if (busy || my !== drawing) return;
   const normals = all.filter((d) => d.vendorId === NUPHY_VID && d.productId === PID_AIR75HE);
   const updates = all.filter((d) => nuphyKind(d) === "update");
   const inst = get(KEY.inst);
@@ -236,7 +242,7 @@ async function render() {
 
   const ack = !!get(KEY.ack), ident = get(KEY.id), stock = savedStock();
   const file = await soulFile();
-  if (busy) return;
+  if (busy || my !== drawing) return;
   const fileTxt = `${FIRMWARE_NUPHY.name} ${FIRMWARE_NUPHY.version}`;
   const notBuilt = file ? "" : ": not built yet";
   const A = [];   // [label, fn | null, cls]

@@ -10,6 +10,10 @@
 //  E. Soul AT32 behind the chip's recovery mode: program part only.
 //  F. MAD68 HE Limited on 2.10, and an auto-build board on 2.09 (its board
 //     block goes into the new file, no stock file needed).
+//  I. an update of a recovery-mode keyboard that 3.1.1 began and did not finish.
+//  J. an auto-build board whose update 2.28 began and did not finish.
+//  K. every Soul AT32 since 1.10, as it was released.
+//  H. the settings can't be kept first: asked, No writes nothing, Yes goes on.
 //  G. nothing to update, a build the program doesn't know, two keyboards.
 // usage: node soul_update_ui.cjs STOCK_66_KEYS.bin   (a pretend stock file from
 //   make_fake_stock.py; app served on 127.0.0.1:$PORT by app/run.py)
@@ -26,7 +30,7 @@ const FW = path.join(__dirname, "../firmware");
 // An older released file, out of this repository's history
 const old = (commit, name) => execFileSync("git", ["-C", __dirname, "show", `${commit}:source/app/firmware/soul-at32/${name}`], { maxBuffer: 1 << 24 });
 
-const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, unknown = false, usbName = kind === "v1" ? (blockB64 ? "Soul V1 HE" : "Soul 68 HE") : "Soul AT32 HE" }) => {
+const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, unknown = false, noSetup = false, soulWas = "", usbName = kind === "v1" ? (blockB64 ? "Soul V1 HE" : "Soul 68 HE") : "Soul AT32 HE" }) => {
   const L = { connect: [], disconnect: [] }, U = { connect: [], disconnect: [] }, hid = [], usb = [];
   const unb = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
   const log = window.__log = [], later = (ms, f) => setTimeout(f, ms);
@@ -50,7 +54,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
   for (let i = 0; i < chip.length; i++) chip[i] = (i * 7 + 3) & 255;
   chip.fill(0xff, at, end);
   if (oldB64) chip.set(unb(oldB64), at);
-  if (kind === "rec") chip.set(new TextEncoder().encode("SOULAT32"), end);
+  if (kind === "rec" && !noSetup) chip.set(new TextEncoder().encode("SOULAT32"), end);
   if (unknown) chip[at + 0x1e8] ^= 1;
   const before = window.__before = chip.slice();
   window.__outside = () => chip.every((v, i) => (i >= at && i < end) || v === before[i]);
@@ -69,7 +73,10 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
       const { decodeBlock } = await import("/at32block.mjs");
       const m = await import("/tests/at32_lights_mock.mjs");
       const pk = m.pretendKeyboard({ board: "ml60" }), blk = decodeBlock(m.ml60Wiring()), trns = new Array(blk.numKeys).fill(1);
-      const fk = fakeKeyboard({ at32: { numKeys: blk.numKeys, keymap: [blk.keymap[0], blk.keymap[1], trns, trns], pairs: [[blk.keys.a, blk.keys.d], [blk.keys.w, blk.keys.s]],
+      // soulWas: the Soul its older build is made from, with the bytes that one leaves in its answers (oldsoul.mjs)
+      const make = soulWas && !tries ? (o) => window.oldSoul(soulWas, { ...o, left: new Array(64).fill(5) }) : fakeKeyboard;
+      if (soulWas) window.oldSoul = (await import("/tests/oldsoul.mjs")).oldSoul;
+      const fk = make({ at32: { numKeys: blk.numKeys, keymap: [blk.keymap[0], blk.keymap[1], trns, trns], pairs: [[blk.keys.a, blk.keys.d], [blk.keys.w, blk.keys.s]],
         extra: async (q) => { const r = await pk.tx(q); if (q[0] === 0xd8) r[21] = vendor; return r; } } });
       answer = async (q) => {
         if (q[0] === 0xe4) { const a = ((q[1] | (q[2] << 8) | (q[3] << 16) | (q[4] << 24)) >>> 0) - 0x08000000, r = new Uint8Array(64); r[0] = 0xe4; r.set(chip.subarray(a, a + q[5]), 1); return r; }
@@ -252,6 +259,48 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     ok((await p.evaluate(() => localStorage.getItem("soulhe-at32-updating"))) === null, "nothing left over");
     await clean(p, "recovery mode, stopped half way");
   };
+  // Stopped half way by 3.1.1 (its note says less), and then this program was
+  // put on the PC: what is on the chip is half of a Soul this one doesn't carry
+  parts.I = async () => {
+    for (const setUp of [true, false]) {
+      const half = old("v2.28.0", "Soul-AT32-v1.17.0.bin").subarray(0, 20 * 1024);
+      const p = await b.newPage();
+      p.errs = [];
+      p.on("pageerror", (e) => p.errs.push(String(e)));
+      await p.addInitScript(() => { sessionStorage.setItem("inUpdater", "1"); if (!sessionStorage.getItem("put")) { sessionStorage.setItem("put", "1"); localStorage.setItem("soulhe-at32-updating", JSON.stringify({ id: "at32-50524554454E440000000001", name: "MAD 60", setUp: true })); } });
+      await p.addInitScript(mock, { kind: "rec", oldB64: b64(half), noSetup: !setUp });
+      await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
+      await p.click("#at32rec >> text=Finish the update to Soul AT32", { timeout: 20000 });
+      if (setUp) {
+        await said(p, V(/Done: Soul AT32 AT32V is on the keyboard\. Your keys/));
+        ok((await asks(p)) === 1 && /Is this MAD 60\?/.test(await p.evaluate(() => window.__asks[0])), "half of an older Soul, 3.1.1's note: asks if it is that keyboard, then finishes it");
+        ok(await p.evaluate(() => window.__outside()), "its key setup and settings are untouched");
+      } else {
+        await said(p, /its chip holds another firmware\. Nothing was written/);
+        ok((await asks(p)) === 0, "no Soul key setup on the chip: still taken for another keyboard");
+      }
+      await clean(p, "3.1.1's note");
+    }
+  };
+  // The same for an auto-build board: the file 2.28 kept for it is its Soul
+  parts.J = async () => {
+    const { readStockBoard } = await import("../boardread.mjs"), { blockFromRead, patchFirmware } = await import("../boardpatch.mjs"), { BOARD } = await import("../board.js");
+    const { parseFirmware } = await import("../flasher.mjs");
+    const { block } = blockFromRead(readStockBoard(new Uint8Array(fs.readFileSync(process.argv[2]))), BOARD, "MAD68 HE"), n = block.numKeys || 66;
+    const then = patchFirmware(new Uint8Array(execFileSync("git", ["-C", __dirname, "show", `v2.28.0:source/app/firmware/soul-v1/soul-v1-k${n}.bin`], { maxBuffer: 1 << 24 })), block);
+    const want = parseFirmware(patchFirmware(new Uint8Array(fs.readFileSync(path.join(FW, `soul-v1/soul-v1-k${n}.bin`))), block)).image;
+    const p = await b.newPage();
+    p.errs = [];
+    p.on("pageerror", (e) => p.errs.push(String(e)));
+    await p.addInitScript((f) => { sessionStorage.setItem("inUpdater", "1"); if (!sessionStorage.getItem("put")) { sessionStorage.setItem("put", "1"); localStorage.setItem("soulhe-built-" + 0x2023, f); } }, b64(Buffer.from(then)));
+    await p.addInitScript(mock, { kind: "v1", fw: "2.09", blockB64: b64(Buffer.from(block)) });
+    await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
+    await p.click(`#devs .dev >> text=Install Soul ${SOULV.replace(/\\/g, "")}`, { timeout: 20000 });
+    await said(p, V(/Done: (Soul )?firmware SOULV is on the MADLIONS MAD68 HE/));
+    const on = await p.evaluate((w) => { const t = atob(w); for (let i = 0; i < t.length; i++) if (window.__chip[0x20000 + i] !== t.charCodeAt(i)) return i + ":" + [...window.__chip.slice(0x20000 + i, 0x20008 + i)] + "|" + [...t.slice(i, i + 8)].map((c) => c.charCodeAt(0)); return true; }, b64(Buffer.from(want)));
+    ok(parseFirmware(then).version !== SOULV.replace(/\\/g, "") && on === true, "a file 2.28 kept for a half done update: the button puts on the version it says, for the same board: " + on);
+    await clean(p, "2.28's file");
+  };
   parts.F = async () => {
     let p = await open({ kind: "v1", fw: "2.10" });
     await shown(p);
@@ -296,11 +345,20 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     await p.waitForSelector("body.connected", { timeout: 20000 }); await fw(p); await p.waitForSelector("#devs .dev >> text=Install Soul AT32 1.19.0", { timeout: 20000 });
     ok(await p.isHidden("#updbar") && /can't tell which/.test(await text(p, "#devs .dev .st")), "a build the program doesn't know (maybe newer): no bar, the card says so");
     await clean(p, "unknown build");
-    for (const usbName of ["Soul 80HE", "Keychron Q1 HE ANSI (Soul)"]) {
+    for (const usbName of ["Soul 80HE", "Keychron Q1 HE ANSI (Soul)", "Soul Tester 68", ""]) {
       p = await open({ kind: "v1", fw: "2.09", usbName });
       await p.waitForSelector("body.connected");
       await p.waitForTimeout(500);
-      ok(await p.isHidden("#updbar") && !/Update to|Reinstall|Install Soul/.test(await text(p, "#devs")), `${usbName}: the MAD68's firmware is not offered`);
+      await p.evaluate(() => document.querySelector("#scan").click()); await p.waitForSelector("#devs .dev", { state: "attached" });
+      const card = await p.evaluate(() => document.querySelector("#devs").textContent);
+      ok(await p.isHidden("#updbar") && !/Update to|Reinstall|Install (Soul|2)|stock MadLions/.test(card), `${usbName || "no USB name"}: the MAD68's firmware and stock file are not offered`, card);
+      ok(await p.evaluate(() => document.querySelector("#mlgroup").classList.contains("hidden")) || !usbName, `${usbName || "no USB name"}: no MadLions updater button`);
+      // the one way left, Install a firmware file, with the MAD68's own file
+      await p.setInputFiles("#fwfile", []);
+      await p.evaluate(() => document.querySelector("#fwpick").click()); await p.waitForTimeout(200);
+      await p.setInputFiles("#fwfile", path.join(__dirname, "../firmware/Soul68HE-v2.16.bin"));
+      await said(p, /can't go on this keyboard from here/);
+      ok((await log(p)) === "" && (await asks(p)) === 0, `${usbName || "no USB name"}: nothing was sent to it`);
       await clean(p, usbName);
     }
     p = await open({ kind: "ml2", oldB64: b64(old("21cb97d", "Soul-AT32-ML2-v1.4.bin")) });
@@ -317,6 +375,48 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     await p.click("#updlater");
     ok(await p.isHidden("#updbar"), "Later puts the bar away");
     await clean(p, "two keyboards");
+  };
+  parts.H = async () => {
+    const p = await open({ kind: "v1", fw: "2.10" });
+    await shown(p);
+    await p.evaluate(() => { const real = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k.startsWith("soulhe-kept-")) throw new Error("full"); return real.call(this, k, v); }; window.__no = true; });
+    await p.click("#updgo");
+    await p.waitForFunction(() => window.__asks.length === 1, null, { timeout: 20000 });
+    await shown(p);
+    await p.waitForTimeout(500);
+    ok(/could not be saved first[\s\S]*Update anyway\?/.test(await p.evaluate(() => window.__asks[0])), "the settings could not be kept: asked before the update");
+    ok((await log(p)) === "" && await p.evaluate(() => window.__outside() && window.__chip.every((v, i) => v === window.__before[i])), "No: nothing was sent, nothing written, and the bar is back");
+    await p.evaluate(() => { window.__no = false; });
+    await p.click("#updgo");
+    await said(p, V(/Done: Soul firmware SOULV is on the MADLIONS MAD68 HE Limited/));
+    ok((await asks(p)) === 2 && (await log(p)) === "bootloader,updater,soul", "Yes: asked once, then it updates");
+    await clean(p, "no copy");
+  };
+  // Every Soul AT32 since 1.10, as released: taken for what it is, every page
+  // opens, a change is saved, and the update goes on (parts A to F do its troubles)
+  parts.K = async () => {
+    for (const [v, at, soulWas] of [["1.10", "80f37be", "2.09"], ["1.10.1", "bb76d9f", "2.09"], ["1.10.2", "41c5be4", "2.09"], ["1.11.0", "v2.17.0", "2.10"], ["1.11.1", "v2.17.7", "2.11"], ["1.12.0", "v2.18.1", "2.11"], ["1.13.0", "v2.20.0", "2.11"], ["1.14.0", "v2.22.0", "2.12"],
+      ["1.15.0", "v2.25.1", "2.13"], ["1.16.0", "v2.27.0", "2.14"], ["1.17.0", "v2.28.0", "2.14"], ["1.18.0", "v3.0.0", "2.15"]]) {
+      const p = await open({ kind: "ml2", oldB64: b64(old(at, `Soul-AT32-ML2-v${v}.bin`)), soulWas });
+      await shown(p);
+      const bar = await text(p, "#updtext");
+      ok(V(/AT32V \(it has/).test(bar) && bar.includes(`(it has ${v})`), `${v}: ${bar}`);
+      let n = 0; const odd = [];
+      for (const t of await p.$$eval(".tabs [data-tab], .subtabs [data-tab]", (l) => l.map((x) => [x.closest(".subtabs")?.dataset.group || "", x.dataset.tab]))) {
+        await p.evaluate(([g, t]) => { if (g) document.querySelector(`.tabs [data-tab="${g}"]`)?.click(); document.querySelector(`${g ? `.subtabs[data-group="${g}"]` : ".tabs"} [data-tab="${t}"]`).click(); }, t);
+        await p.waitForTimeout(120); n++;
+        const bad = /undefined|NaN|\[object|null mm/.exec(await p.evaluate(() => [...document.querySelectorAll("[data-panel]")].filter((e) => e.offsetParent).map((e) => e.innerText).join(" "))); if (bad) odd.push(`${t[1]}: ${bad[0]}`);
+      }
+      ok(!odd.length, `${v}: ${n} pages open ${odd}`);
+      await p.evaluate(() => { document.querySelector('[data-sel="none"]').click(); document.querySelectorAll("#kb .k")[20].click(); const e = document.getElementById("ap"); e.dataset.exact = "1"; e.value = 60; e.dispatchEvent(new Event("input", { bubbles: true })); document.getElementById("savekeys").click(); });
+      await said(p, /^Saved/, 15000);
+      ok(true, `${v}: a change is saved`);
+      if (!["1.10", "1.13.0", "1.18.0"].includes(v)) { await clean(p, v); continue; }   // the same way for all: three of them go the whole way
+      await p.click("#updgo");
+      await said(p, V(/Done: Soul AT32 AT32V is on the keyboard/));
+      ok((await log(p)).endsWith("updater,soul") && await p.evaluate((f) => window.__holds(f), ML2) && await p.evaluate(() => window.__outside()), `${v}: the update goes on, and only the program changed`);
+      await clean(p, v);
+    }
   };
   for (const [n, f] of Object.entries(parts)) if (!only || only.includes(n)) { try { await f(); } catch (e) { ok(false, `${n}: ${e.message}`); } }
   await b.close();
