@@ -1615,6 +1615,45 @@ static uint8_t col_count; // (below, with the column work)
 
 void matrix_init(void) { matrix_recalibrate(false); }
 
+#if defined(MATRIX_NOISE_FLOOR)
+// The calibration goes by this many parts of its time
+#define MATRIX_CALIBRATION_PARTS 4
+
+/**
+ * @brief The end of a part of the calibration: each key's lowest and highest
+ * reading so far (adc_rest_value and boot_rest until it is over)
+ *
+ * One part that was far noisier than the others is left out: a knock on the
+ * desk is not the key's noise (round 9: 3 readings 16 counts up made a floor of
+ * 1 one of 11, for as long as the keyboard was on, and light presses were not
+ * seen). Only one: what comes again is noise
+ */
+MATRIX_COLD static void matrix_calibration_part(void) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    int32_t lo = WINDOW_MIN(i), hi = WINDOW_MAX(i);
+    const int32_t rest = key_matrix[i].adc_rest_value, top = boot_rest[i];
+    const int32_t band = hi - lo, was = top - rest;
+    if (band < 0)
+      continue;
+    WINDOW_MIN(i) = UINT16_MAX;
+    WINDOW_MAX(i) = 0;
+    if (was >= 0) {
+      const bool noisier = band > was * 2 + 3;
+      if (!deep_now[i] && (noisier || was > band * 2 + 3)) {
+        deep_now[i] = 1; // (one was left out)
+        if (noisier)
+          lo = rest, hi = top;
+      } else {
+        lo = M_MIN(lo, rest);
+        hi = M_MAX(hi, top);
+      }
+    }
+    key_matrix[i].adc_rest_value = (uint16_t)lo;
+    boot_rest[i] = (uint16_t)hi;
+  }
+}
+#endif
+
 MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
 #if defined(ANALOG_HAS_COLUMN_HOOK)
   // The calibration calls analog_task: no column work from its walks
@@ -1651,6 +1690,9 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
     rest_is[i] = 0;
     bitmap_set(deep_press, i, false);
     deep_now[i] = deep_last[i] = 0;
+#if defined(MATRIX_NOISE_FLOOR)
+    boot_rest[i] = 0;
+#endif
 #if defined(MATRIX_QUIET_KEYS)
     quiet[i].adc = QUIET_AWAKE;
 #endif
@@ -1696,6 +1738,9 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
   matrix_pace();
 #endif
   const uint32_t calibration_start = timer_read();
+#if defined(MATRIX_NOISE_FLOOR)
+  uint32_t part = MATRIX_CALIBRATION_DURATION / MATRIX_CALIBRATION_PARTS;
+#endif
   while (timer_elapsed(calibration_start) < MATRIX_CALIBRATION_DURATION) {
     // Run the analog task to possibly update the ADC values
     analog_task();
@@ -1723,17 +1768,30 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
         matrix_filter(i, matrix_spike_gate(i, raw));
 #endif
 
-      if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES &&
-          key_matrix[i].adc_filtered < key_matrix[i].adc_rest_value)
-        key_matrix[i].adc_rest_value = key_matrix[i].adc_filtered;
+      if (frames < MATRIX_CALIBRATION_WARMUP_FRAMES)
+        continue;
+      const uint16_t f = key_matrix[i].adc_filtered;
 #if defined(MATRIX_NOISE_FLOOR)
-      if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES &&
-          key_matrix[i].adc_filtered > WINDOW_MAX(i))
-        WINDOW_MAX(i) = key_matrix[i].adc_filtered;
+      if (f < WINDOW_MIN(i))
+        WINDOW_MIN(i) = f;
+      if (f > WINDOW_MAX(i))
+        WINDOW_MAX(i) = f;
+#else
+      if (f < key_matrix[i].adc_rest_value)
+        key_matrix[i].adc_rest_value = f;
 #endif
     }
     frames++;
+#if defined(MATRIX_NOISE_FLOOR)
+    if (timer_elapsed(calibration_start) >= part) {
+      part += MATRIX_CALIBRATION_DURATION / MATRIX_CALIBRATION_PARTS;
+      matrix_calibration_part();
+    }
+#endif
   }
+#if defined(MATRIX_NOISE_FLOOR)
+  matrix_calibration_part();
+#endif
 
 #if defined(ANALOG_HAS_SCAN_US)
   matrix_pace();
@@ -1752,13 +1810,14 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
     matrix_level(i, sd10);
 #endif
 #if defined(MATRIX_NOISE_FLOOR)
-    const uint32_t band =
-        WINDOW_MAX(i) > key_matrix[i].adc_rest_value
-            ? WINDOW_MAX(i) - key_matrix[i].adc_rest_value
-            : 0;
+    // (Where it stands now counts, whatever was left out)
+    const uint16_t f = key_matrix[i].adc_filtered;
+    if (f < key_matrix[i].adc_rest_value)
+      key_matrix[i].adc_rest_value = f;
+    const uint32_t band = M_MAX(f, boot_rest[i]) - key_matrix[i].adc_rest_value;
     noise_floor[i] =
         (uint8_t)M_MIN(band * 2 + MATRIX_NOISE_FLOOR, MATRIX_NOISE_FLOOR_MAX);
-    WINDOW_MAX(i) = 0;
+    deep_now[i] = 0;
 #endif
     boot_rest[i] = key_matrix[i].adc_rest_value;
     key_matrix[i].adc_bottom_out_value =

@@ -214,12 +214,14 @@ static double warmth(int k, double t) {
 }
 static double reading_err; // (of the reading being taken)
 static double rest_at[NKEYS]; // where a key's sensor rests (0: as below)
+static double knock, knock_t0, knock_us; // counts on every key, from .. for
 static uint32_t convert(int k, double t) {
   const double d = depth_mm(k, t);
   const double x = d <= 0       ? 0
                    : sensor > 0 ? expm1(log1p(sensor) * d / 4) / sensor
                                 : log1p(2.1 * d / 4) / log1p(2.1);
   const double v = (rest_at[k] > 0 ? rest_at[k] : 1300 + (k * 37) % 97) + 700 * x * (1 + reading_err * (k % 3 - 1)) +
+                   (knock && t >= knock_t0 && t < knock_t0 + knock_us ? knock : 0) +
                    led * (1 + led_uneven * ((k * 29) % 17 - 8) / 8) + warmth(k, t) +
                    slow_noise(k, t) + sd * gauss[dice()];
   return (uint32_t)lround(v < 0 ? 0 : v);
