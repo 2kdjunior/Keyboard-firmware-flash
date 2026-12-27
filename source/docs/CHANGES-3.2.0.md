@@ -76,26 +76,24 @@ that says it is another model was written, and every keyboard could be finished 
 - **Keyboard list**: 704 models, each one with a USB ID checked against what the program offers. No install for boards
   that only look like a known one, such as RongYuan boards without Hall sensors (`near_miss_check`, `he_coverage_check`).
 
-## Firmware (to be filled in)
+## Firmware: Soul 2.16 and Soul AT32 1.19.0
 
-<!-- For the lead. The firmware was not joined when this page was written. Nothing in this part is checked here. -->
+Every keyboard gets new files (sizes, room left and checksums: `FIRMWARE-3.0.md`). They are built from this source. Run in
+emulators and PC models only. What makes keys react sooner is in `CHANGES-3.2.md`.
 
 | | What was wrong | What it does now | Check |
 |---|---|---|---|
-| S1 | to be filled in | | |
-| S2 | to be filled in | | |
-| C1 | Program side: Cancel said "nothing changed" while the keyboard could go on learning how deep keys go for 3 minutes. It says that now (`calib_check`). The firmware's command: to be filled in | | |
-| C3 | to be filled in | | |
-| F1 | A save that failed said "saved" at the next try | to be confirmed (branch audit/g, f40d63c) | `fw/tests/keys` |
-| F2 | Two keys with the same job: letting go of one let go of both | to be confirmed (81e6edc) | `fw/tests/keys` |
-| F4 | Profile Swap did nothing after a time with one profile | to be confirmed (a6b9186) | `fw/tests/keys` |
-| F5 | A One Shot modifier went along to the next profile | to be confirmed (a2f7368) | `fw/tests/keys` |
-| F6 | A factory reset that failed could leave half old, half new settings | to be confirmed (f40d63c) | `fw/tests/keys` |
-| F7 | to be filled in | | |
-| R2 | to be filled in | | |
+| S1 | A key held perfectly still, not deep, in the first minute after plugging in let go by itself after 25 to 33 seconds | A key a finger pressed keeps its own rest until it is let go. One held down while you plug in stays pressed for 25 s | `soul-at32/tests/sa_shift_test.c`, `fw/tests/keys` |
+| S2 | When every sensor shifted at once, keys went on and off until it settled | Every key is held as it is until the readings stand still, then the common part is taken out. Not while hands lie on the keys | `soul-at32/tests/sa_shift_run.sh` |
+| C1 | Cancel in Check my keys left the keyboard learning how deep keys go for 3 minutes | It stops at once, and every key's travel is as it was (0xD6 with 2). The program sends it on Cancel and when you leave | `fw/tests/keys`, `calib_check` |
+| C3 | A knock while the keyboard starts made a key deaf to light presses | It no longer does | `soul-at32/tests` |
+| F1 | A save that failed said "saved" at the next try | It is saved, or it says no again | `fw/tests/keys` |
+| F2 | Two keys with the same job: letting go of one let go of both | The job goes on until the last one is let go | `fw/tests/keys` |
+| F4 | Profile Swap did nothing after a time with one profile | It works again | `fw/tests/keys` |
+| F5 | A One Shot modifier went along to the next profile | It ends with the profile change | `fw/tests/keys` |
+| F6 | A factory reset that failed could leave half old, half new settings | Never half | `fw/tests/keys` |
+| F7 | A very short tap could be missed in the BIOS or boot menu | It is in the list the BIOS reads too | `fw/tests/keys` |
+| R2 | Some firmware checks were passed over without saying so | Those guards run again, and new ones count every edge in a shift | `test_all.py` |
 
-F3 was repaired before this version.
-
-- **Speed, before and after:** to be filled in
-- **Versions and sizes, room left:** to be filled in
-- **Which keyboards get new firmware:** to be filled in
+F3 was repaired before this version. Also new: an answer starts empty (no bytes of the answer before), and a profile change by the
+program can leave the number light off (0xB0 with 1), which the Blind test needs.

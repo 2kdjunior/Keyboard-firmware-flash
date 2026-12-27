@@ -61,9 +61,9 @@ with how much could still be hiding. That is an answer too: the safer one costs 
 
 ## Limits
 
-- **Key lights give the profile away.** Soul firmware lights the number of the new profile for a second after a change. On
-  keyboards with lights the program says to cover the 1 to 4 keys. It sends one extra byte with 0xB0 (`in[2] = 1`: no light);
-  firmware up to 3.1.1 takes no notice of it.
+- **Key lights gave the profile away.** Soul lights the number of the new profile for a second after a change. From Soul 2.16
+  and Soul AT32 1.19.0 it stays dark in this test (`in[2] = 1` with 0xB0). On older firmware with lights the program says to
+  cover the 1 to 4 keys.
 - Very different profiles can be felt, so the last question asks if you could tell. If so, the result says the pick was not blind.
 - Both profiles must send the same two keys for left and right.
 - It measures this drill, not a match. Lowest point mode goes on learning during the test, as in any other use.

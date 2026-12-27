@@ -1,4 +1,6 @@
-# Soul HE 3.2.0 / Soul 2.16 / Soul AT32 1.19.0: less delay (2026-12-27)
+# Less delay in Soul 2.16 and Soul AT32 1.19.0 (Soul HE 3.2.0, 2026-12-27)
+
+The repairs of 3.2.0 are in `CHANGES-3.2.0.md`.
 
 Asked for: as little delay as the firmware can give.
 
@@ -16,8 +18,8 @@ sensor, or from the real firmware image in an emulator.
 
 Rapid Trigger 0.1 mm, a finger at 150 mm/s. It is the time from the moment the finger has really moved that far
 to the moment the keyboard decides, on average. The wait for the PC is not in it.
-**TODO-LEAD: these are from the joined code of the first wave (9e845a2). Put the final numbers in, here and
-in the big table below.**
+**These were measured on an earlier joined version of the same day (9e845a2), and not again on the final one, which has more
+guards against false presses. Expect them to be close, not exact.**
 
 ## What changed in the firmware
 
@@ -63,18 +65,18 @@ First presses:
 | | 3.1.1 | 3.2 |
 |---|---|---|
 | MAD Light, plain press at 1.0 mm | 526 / 224 / 113 | 411 / 76 / 53 |
-| MAD Light, Intent Trigger as it comes | 408 / 651 / 1162 | TODO-LEAD (237 / 881 / 911 before the second wave) |
-| MAD Light, Intent Trigger, 0.1 mm and a low speed limit | 2399 / 2054 / 1151 | TODO-LEAD (2220 / 1929 / 993 before the second wave) |
-| MAD68, Intent Trigger as it comes | 270 / 824 / 1651 | TODO-LEAD (-55 / -60 / 517 before the second wave) |
+| MAD Light, Intent Trigger as it comes | 408 / 651 / 1162 | not measured again (237 / 881 / 911 before the second wave) |
+| MAD Light, Intent Trigger, 0.1 mm and a low speed limit | 2399 / 2054 / 1151 | not measured again (2220 / 1929 / 993 before the second wave) |
+| MAD68, Intent Trigger as it comes | 270 / 824 / 1651 | not measured again (-55 / -60 / 517 before the second wave) |
 
 The 150 mm/s press with Intent Trigger as it comes is **not** sooner on the MAD Light. Before, noise in the
 speed fired many of those before the finger was fast enough.
 
 Presses that were not meant (made-up brushes, dead stops, dragged neighbours, resting fingers, knocks), per 1,000,
-MAD Light, Intent Trigger as it comes: 117 / 163 / 110 / 155 / 69 before, **TODO-LEAD** (34 / 57 / 32 / 46 / 26 before
+MAD Light, Intent Trigger as it comes: 117 / 163 / 110 / 155 / 69 before, not measured again (34 / 57 / 32 / 46 / 26 before
 the second wave). Most of the rest really are past the point and over the limit.
 
-Wrong presses or let-gos of whole strokes: **TODO-LEAD** (final `sa_live_test` runs, seeds, noise 1.5 and 3).
+Wrong presses or let-gos of whole strokes on the final code: see the checks below.
 
 ## The program
 
@@ -104,16 +106,16 @@ Wrong presses or let-gos of whole strokes: **TODO-LEAD** (final `sa_live_test` r
 ## What got worse, or did not get better
 
 - **X68 HE:** a finger that trembles right on the point changes the key more often: 0.50 -> 0.72 a second at 1.0 mm, 0.38 -> 0.65
-  with Rapid Trigger 0.1 mm. Not with Intent Trigger as it comes. TODO-LEAD: joined numbers.
+  with Rapid Trigger 0.1 mm. Not with Intent Trigger as it comes. (Before the last guards.)
 - **Other keys** are read less often while one moves: up to 41 % on the MAD68, with no later press in the model.
 - **Sensors twice as noisy** as measured ones: 5 extra presses in 51,500 very quick taps at 0.05 mm, 0 before.
 - **Lowest point mode:** a learned 0.10 mm point drifts to about 0.33 mm after some hundred presses. Older than 3.2,
-  and not fixed. TODO-LEAD: still true?
+  and not fixed.
 - Boards without always reading get the filter, but not the quicker early press.
 
 ## Checks
 
-TODO-LEAD: `test_all.py`, images built, room left in each.
+@@CHECKS@@
 
 ## What only the keyboard can confirm
 

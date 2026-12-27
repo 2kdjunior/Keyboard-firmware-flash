@@ -27,7 +27,20 @@ Someone went through 3.1.1 looking for faults and found real ones. They are fixe
 
 ## Firmware
 
-*To be filled in: which keyboards get a new firmware, what it fixes, and whether they need to press Update.*
+Every keyboard gets a new firmware (Soul 2.16, Soul AT32 1.19.0). Press **Update now** when Soul HE offers it. Your settings stay.
+
+**Fixed**
+- A key you hold still no longer lets go by itself in the first minute after you plug in.
+- Keys no longer flicker when all the sensors shift at once, for example when the lights change.
+- Two keys with the same job: letting go of one no longer lets go of both.
+- **Profile Swap** works again after you used one profile for a while. A One Shot key no longer goes along to the next profile.
+- A save or a factory reset that fails no longer leaves half of your settings.
+- A very quick tap counts in the BIOS too.
+
+**Faster**
+- **Keys let go and press again sooner.** With Rapid Trigger at 0.1 mm, on average, in a simulation: MAD Light 60 HE 0.14 to about 0.03 ms for a second press, MAD68 HE Limited 0.52 to about 0.02 ms, Attack Shark X68 HE 0.91 to about 0.19 ms, Keychron Q1 HE 0.73 to about 0.02 ms. The wait for your PC comes on top.
+- **Always reading on nearly every keyboard.** A key you press is read again and again. Does a key press by itself? Turn it off in **Settings**, **Keyboard speed**, and tell us which keyboard you have.
+- **8000 Hz in one press.** The MAD68 HE Limited starts at 1000 Hz. Press **Use 8000 Hz** and keep your hands off the keys until it is back. It goes back by itself if your PC can't keep up.
 
 ## Try this
 

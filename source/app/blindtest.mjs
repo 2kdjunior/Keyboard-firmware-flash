@@ -441,7 +441,8 @@ export function createBlindTest(ctx) {
       if (a === b) throw new Error(`${nameOf(profiles[0])} and ${nameOf(profiles[1]).toLowerCase()} have the same settings. Change one of them first`);
       if (again && again.print !== a + b) throw new Error("the settings changed since the first set. Start a new test");
       r.print = a + b;
-      r.lit = await kb.rgb().then((l) => l.count > 0, () => false);
+      // (from 2.16 the number stays dark: the 1 behind the profile in 0xB0)
+      r.lit = !(await kb.soulInfo()).v216 && await kb.rgb().then((l) => l.count > 0, () => false);
       // Gone to another page, unplugged or edited while that was read
       if (ctx.page() !== "practice" || ctx.kb !== kb) return draw();
       if (dirty()) { note = UNSAVED; return draw(); }
