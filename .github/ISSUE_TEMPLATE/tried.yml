@@ -1,0 +1,54 @@
+name: Tell us how it went
+description: Did Soul HE work on your keyboard? Public, like every issue.
+title: "Report: "
+body:
+  - type: markdown
+    attributes:
+      value: The button "Tell us how it went" in Soul HE fills this in. Issues are public, so leave out names and anything private.
+  - type: input
+    id: result
+    attributes:
+      label: Result
+      placeholder: Worked, or Did not work
+    validations:
+      required: true
+  - type: input
+    id: keyboard
+    attributes:
+      label: Keyboard
+      placeholder: Brand and model
+    validations:
+      required: true
+  - type: input
+    id: usb
+    attributes:
+      label: USB ID
+  - type: input
+    id: chip
+    attributes:
+      label: Chip
+  - type: input
+    id: way
+    attributes:
+      label: Way
+  - type: input
+    id: step
+    attributes:
+      label: Step reached
+  - type: input
+    id: version
+    attributes:
+      label: Version
+  - type: textarea
+    id: said
+    attributes:
+      label: In my words
+  - type: textarea
+    id: error
+    attributes:
+      label: What it said
+  - type: textarea
+    id: file
+    attributes:
+      label: Details file
+      description: Saved a file in Soul HE? Read it, then drag it in here.

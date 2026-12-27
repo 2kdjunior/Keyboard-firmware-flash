@@ -2,6 +2,7 @@
 // over any page, from the first screen, the add-a-keyboard steps and Settings,
 // with or without a keyboard. The list is kblist.mjs, loaded when it opens.
 import { esc, addStyle } from "./ui208.mjs";
+import { loadTried, triedForRow } from "./feedback.mjs";   // "Worked for 2 people" (tried.json)
 
 const TONE = { known: "yes", open: "yes", learn: "try", settings: "part", never: "no" };
 
@@ -24,9 +25,10 @@ addStyle("f30-kbcheck", `
   #kbcheck .one p { margin:4px 0 0; color:var(--dim); font-size:14px; max-width:62ch; }
 `);
 
-let dlg = null, list = null;
+let dlg = null, list = null, tried = [];
 export async function openKeyboardCheck(text = "") {
   const lib = list ??= await import("./kblist.mjs");
+  tried = await loadTried();
   if (!dlg) {
     dlg = document.createElement("dialog");
     dlg.id = "kbcheck";
@@ -49,7 +51,7 @@ function paint({ findKeyboards: search, countKeyboards }) {
   const hits = search(q, MOST + 1);
   box.innerHTML = !q ? `<p>${n.all} Hall effect keyboards from ${n.brands} brands are on the list.</p><p>Not on it, or not sure of the name? Plug it in with its cable: Soul HE looks at the keyboard itself.</p>`
     : !hits.length ? `<p>"${esc(q)}" is not on the list. It may still work: plug it in with its cable and Soul HE looks at the keyboard itself.</p><p>Only Hall effect (magnetic switch) keyboards can work.</p>`
-    : hits.slice(0, MOST).map((k) => `<div class="one" data-tone="${TONE[k.way]}"><span class="tag">${esc(k.short)}</span><b>${esc(k.brand)} ${esc(k.model)}</b><p>${esc(k.verdict)}</p></div>`).join("")
+    : hits.slice(0, MOST).map((k) => { const t = triedForRow(tried, k); return `<div class="one" data-tone="${TONE[k.way]}"><span class="tag">${esc(k.short)}</span><b>${esc(k.brand)} ${esc(k.model)}</b><p>${esc(t.some((x) => x.includes("Worked")) ? k.verdict.replace(" Not tried on a real one yet.", "") : k.verdict)}</p>${t.map((x) => `<p class="tried">${esc(x)}</p>`).join("")}</div>`; }).join("")
       + (hits.length > MOST ? "<p>There are more. Type a bit more of the name.</p>" : "");
   box.scrollTop = 0;
 }

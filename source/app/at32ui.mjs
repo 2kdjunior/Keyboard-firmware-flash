@@ -436,7 +436,7 @@ export function createAt32UI(ctx) {
       ${keyLimitText(info.keyLimit || 999) ? `<p class="note" id="flimit" style="margin:6px 0 0">${esc(keyLimitText(info.keyLimit))}</p>` : ""}
       <div class="row" style="margin-top:8px">
         <button id="freport" class="ghost">Save a finder report</button>
-        <span class="note">If the finder can't work this board out: a file that shows how every pin and sensor input behaves (weak pulls only, nothing written). Send it in, so the finder can learn this board.</span>
+        <span class="note">If the finder can't work this board out: a file that shows how every pin and sensor input behaves (weak pulls only, nothing written). Drag it into Tell us how it went, so the finder can learn this board.</span><button class="ghost" data-tell>Tell us how it went</button>
       </div>`;
     $("fstart").addEventListener("click", () => startFinder().catch(finderFail));
     $("fmap")?.addEventListener("click", () => useReadyMap(map).catch(finderFail));
@@ -459,11 +459,11 @@ export function createAt32UI(ctx) {
     const name = `soul-at32-finder-report-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.txt`;
     if (desktop?.saveInfo) {
       const file = await desktop.saveInfo(name, text);
-      status(`Saved the finder report in ${file} and opened it. Send that file in.`, "ok");
+      status(`Saved the finder report in ${file} and opened it. To send it, press Tell us how it went and drag the file in.`, "ok");
     } else {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name; a.click();
-      status(`Saved the finder report as ${name}. Send that file in.`, "ok");
+      status(`Saved the finder report as ${name}. To send it, press Tell us how it went and drag the file in.`, "ok");
     }
     return text;
   }
@@ -748,7 +748,7 @@ export function createAt32UI(ctx) {
       </div>
       <div class="row hidden" id="lrepbox" style="margin-top:8px">
         <button id="lreport" class="ghost">Save a lights report</button>
-        <span class="note">A file that says what Soul tried. Send it in, so Soul can learn this keyboard's lights.</span>
+        <span class="note">A file that says what Soul tried. Drag it into Tell us how it went, so Soul can learn this keyboard's lights.</span><button class="ghost" data-tell>Tell us how it went</button>
       </div>`;
     $("lstart").addEventListener("click", () => findLights().catch(lightsFail));
     $("lforget")?.addEventListener("click", () => forgetLights().catch(lightsFail));
@@ -780,7 +780,7 @@ export function createAt32UI(ctx) {
       </div>
       <div class="row${saved ? "" : " hidden"}" id="lrepbox" style="margin-top:8px">
         <button id="lreport" class="ghost">Save a lights report</button>
-        <span class="note">If the lights don't work: a file that says what the keyboard answered. Send it in.</span>
+        <span class="note">If the lights don't work: a file that says what the keyboard answered. Drag it into Tell us how it went.</span><button class="ghost" data-tell>Tell us how it went</button>
       </div>` : ""}`;
     $("lstart")?.addEventListener("click", () => turnOnLights().catch(lightsFail));
     $("lforget")?.addEventListener("click", () => forgetLights().catch(lightsFail));
@@ -819,7 +819,7 @@ export function createAt32UI(ctx) {
     $("lstage").classList.remove("hidden");
     $("lask").textContent = "The lights are saved, but you don't see them.";
     $("lnote").textContent = `${lt.info.answered === ANSWERED.YES ? "The keyboard's light chip answers Soul, so Soul is talking to it. " : lt.info.answered === ANSWERED.NO ? "The keyboard's light chip did not answer Soul. " : ""}Look at the controls above first: an effect has to be picked and the brightness turned up. Still dark? Press Save a lights report and send it in.`;
-    status("The lights are saved but did not come on. Save a lights report and send it in.", "bad");
+    status("The lights are saved but did not come on. Save a lights report, then drag it into Tell us how it went.", "bad");
   }
 
   function lightsFail(e) {
@@ -906,7 +906,7 @@ export function createAt32UI(ctx) {
       $("lrepbox").classList.remove("hidden");
       $("lstart").disabled = false;
       $("lforget")?.removeAttribute("disabled");
-      status("Soul couldn't find the lights on this keyboard. Save a lights report and send it in.", "bad");
+      status("Soul couldn't find the lights on this keyboard. Save a lights report, then drag it into Tell us how it went.", "bad");
       return;
     }
     $("lbar").style.width = "35%";
@@ -983,11 +983,11 @@ export function createAt32UI(ctx) {
     const name = `soul-at32-lights-report-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.txt`;
     if (desktop?.saveInfo) {
       const file = await desktop.saveInfo(name, text);
-      status(`Saved the lights report in ${file} and opened it. Send that file in.`, "ok");
+      status(`Saved the lights report in ${file} and opened it. To send it, press Tell us how it went and drag the file in.`, "ok");
     } else {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = name; a.click();
-      status(`Saved the lights report as ${name}. Send that file in.`, "ok");
+      status(`Saved the lights report as ${name}. To send it, press Tell us how it went and drag the file in.`, "ok");
     }
     return text;
   }

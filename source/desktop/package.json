@@ -26,6 +26,7 @@
       "keep.js",
       "backups.js",
       "newver.js",
+      "issueurl.js",
       "watcher.js",
       "tray.js",
       "wincheck.js",

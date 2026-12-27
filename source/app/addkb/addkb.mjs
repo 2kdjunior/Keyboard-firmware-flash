@@ -19,6 +19,7 @@ import { waysFor, bestWay, describe, NEED, BADGE, BACK, partOf } from "../route.
 import { SOUL_USB, identify, KNOWN_VIDS } from "../devices.mjs";
 import { cleanSerial } from "../kbid.mjs";
 import { fingerprint } from "../chipid.mjs";
+import { openFeedback, loadTried, triedFor, triedLine } from "../feedback.mjs";
 import { createStore, keyOf, savedCopy } from "./store.mjs";
 import { exportLearned, readLearned } from "./share.mjs";
 import { createEngine, Missing } from "./engine.mjs";
@@ -29,6 +30,8 @@ import { CSS } from "./style.mjs";
 const STEPS = ["Plug in", "Save the way back", "Install", "Check your keys"];
 const STEP_OF = { settings: 0, wait: 1, pick: 1, found: 1, never: 1, save: 2, record: 2, reading: 2, refused: 2, needstock: 2, learned: 2, proof: 2, proofgood: 2, prooffail: 2,
   install: 3, ready: 3, cantfit: 3, writing: 3, cut: 3, nosoul: 3, start: 4, finder: 4, keys: 4, done: 4, back: 4, backing: 4, backdone: 4, backfail: 4 };
+// Screens that end a try, well or badly: each gets "Tell us how it went"
+const TELL = { done: "worked", back: "failed", install: "", refused: "failed", prooffail: "failed", cantfit: "failed", cut: "failed", nosoul: "failed", backfail: "failed" };
 const MS = { poll: 250, back: 25000, soul: 25000, tick: 400, attach: 4000, settle: 400 };
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -153,6 +156,8 @@ export function mountAddKb(el, env = {}) {
     const step = STEP_OF[S.screen];
     const act = (list) => list.filter(Boolean).map(([t], i) => `<button type="button" class="ghost" data-more="${i}">${esc(t)}</button>`).join("");
     const more = (v.more || []).filter(Boolean);
+    // (the way back from Settings is no failure: only "Some keys are wrong")
+    if (S.screen in TELL && (S.screen !== "back" || S.why === "keys")) more.push(["Tell us how it went", tell]);
     const buttons = v.main || more.length ? `<div class="akb-do">${v.main ? `<button type="button" class="primary akb-go" ${v.main[2] ? "disabled" : ""}>${esc(v.main[0])}</button>` : ""}${act(more)}</div>` : "";
     el.innerHTML = `<div class="akb" data-screen="${S.screen}">
       <ol class="akb-steps${step && !["back", "backing", "backdone", "backfail"].includes(S.screen) ? "" : " hidden"}">${STEPS.map((t, i) => `<li class="${i + 1 < step ? "akb-past" : i + 1 === step ? "akb-now" : ""}${S.screen === "never" && i ? " akb-off" : ""}" ${i + 1 === step ? 'aria-current="step"' : ""}>${i + 1}. ${t}</li>`).join("")}</ol>
@@ -169,6 +174,11 @@ export function mountAddKb(el, env = {}) {
     v.ready?.($(".akb-box"));
     const h = $("h2");
     if (h && S.moved) { h.tabIndex = -1; h.focus({ preventScroll: true }); if (el.getBoundingClientRect().top < 0) el.scrollIntoView({ block: "start" }); }
+  }
+  function tell() {
+    const failed = TELL[S.screen] === "failed", said = $(".akb-say")?.textContent;
+    openFeedback({ result: TELL[S.screen], keyboard: S.info?.name, usb: S.info?.usb, chip: S.learned?.chip || S.info?.chip, way: S.way?.title, step: `${STEPS[(STEP_OF[S.screen] ?? 1) - 1]} (${S.screen})`,
+      error: S.screen === "back" ? "Some keys are wrong" : failed || $(".akb-say.akb-bad") ? [failed ? S.why : "", said].filter(Boolean).join(" ") : "" });
   }
   const say = (text = "", kind = "") => { const s = $(".akb-say"); if (s) { s.textContent = text; s.className = `akb-say${kind === "bad" ? " akb-bad" : kind === "ok" ? " akb-good" : ""}`; } };
   async function run(fn) {
@@ -260,7 +270,12 @@ export function mountAddKb(el, env = {}) {
           <div class="akb-way"><h3>${esc(w.title)}</h3><p>${esc(w.line)} ${BACK[w.back]}</p>
             <ul class="akb-tags">${badge(w)}<li class="akb-tag">${w.caseOpen ? "Case opened once" : "Case stays shut"}</li></ul>
             <p class="akb-small">${BADGE[w.tested].why}${w.needs.length > 1 ? ` You need: ${w.needs.filter((n) => n !== "tick" && n !== "case").map((n) => NEED[n].replace(/^(The|A)/, (m) => m.toLowerCase())).join(", ")}.` : ""}</p></div>`,
-        main: [S.began ? "Carry on" : "Start", () => begin(w)], fold: otherWays(), ready: wireFold,
+        main: [S.began ? "Carry on" : "Start", () => begin(w)], fold: otherWays(),
+        ready() {
+          wireFold();
+          const tags = $(".akb-pair .akb-tags");
+          loadTried().then((list) => { const t = triedFor(list, i.name); if (t && tags?.isConnected) tags.insertAdjacentHTML("beforeend", `<li class="akb-tag akb-tried">${esc(triedLine(t))}</li>`); });
+        },
       };
     },
     never: () => {
@@ -702,9 +717,9 @@ export function mountAddKb(el, env = {}) {
     }
     const text = exportLearned({ vid: S.facts.vid, pid: S.facts.pid, name: S.info.name, chip: S.learned.chip, template: S.learned.template, stock: await st.stock(S.key), wiring });
     const name = `${S.info.name.replace(/[^\w-]+/g, "-").slice(0, 40)}-learned.json`;
-    if (desktop?.saveInfo) { say(`Saved as ${await desktop.saveInfo(name, text)}. It holds none of the maker's firmware.`, "ok"); return; }
+    if (desktop?.saveInfo) { say(`Saved as ${await desktop.saveInfo(name, text)}. It holds none of the maker's firmware. To share it, press Tell us how it went and drag it in.`, "ok"); return; }
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = name; a.click();
-    say(`Saved as ${name}. It holds none of the maker's firmware.`, "ok");
+    say(`Saved as ${name}. It holds none of the maker's firmware. To share it, press Tell us how it went and drag it in.`, "ok");
   }
 
   let soon = null;

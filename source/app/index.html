@@ -157,7 +157,7 @@
     <div id="instantbox"></div>
     <details id="moreways"><summary>Other keyboards and other ways in</summary>
     <div class="homemore">
-      <div class="row" id="whichkb"><button type="button" data-kbcheck="">Which keyboards work?</button><button type="button" class="ghost" data-report>Save a report</button></div>
+      <div class="row" id="whichkb"><button type="button" data-kbcheck="">Which keyboards work?</button><button type="button" class="ghost" data-tell>Tell us how it went</button><button type="button" class="ghost" data-report>Save a report</button></div>
       <details id="otherways"><summary>Other ways in</summary>
         <div class="row" id="otherrow">
           <button id="scan">Check again</button>
@@ -414,7 +414,7 @@
     <div class="f8-box" id="ghostbox"></div><!-- ghost check (ghostcheck.mjs) -->
     <div id="switchbox" class="hidden"></div><!-- 3.0: your switches (switchpick.mjs) -->
     <div class="lrow"><div><b>Did you move, clean or change a switch?</b><small>Take your hands off first. The keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
-    <div class="lrow"><div><b>Asking someone for help?</b><small>A text file with what these checks found. Never what you typed.</small></div><button id="testreport">Save a report</button></div>
+    <div class="lrow"><div><b>Asking someone for help?</b><small>A text file with what these checks found. Never what you typed.</small></div><span><button data-tell>Tell us how it went</button> <button id="testreport">Save a report</button></span></div>
   </section>
 
   <!-- Test: what fired and why -->
@@ -470,7 +470,7 @@
     <div class="lgroup hidden" id="procgroup"><h2>Processors</h2><div id="procbox"></div></div><!-- Soul Instant 68 (instantui.mjs) -->
     <div class="lgroup"><h2>Soul HE</h2>
       <div class="lrow hidden" id="newverrow"><div><b>Tell me about new versions</b><small id="newvernote"></small></div><div class="pollctl"><button id="newvergo" class="hidden">Open the download page</button><input type="checkbox" class="sw" id="newveron" aria-label="Tell me about new versions"></div></div>
-      <div class="lrow"><div><b>Something not working?</b><small>Saves one text file to send with your question. Your name, folders and serial numbers stay out of it.</small></div><button id="report">Save a report</button></div>
+      <div class="lrow"><div><b>Something not working?</b><small>Saves one text file to send with your question. Your name, folders and serial numbers stay out of it.</small></div><span><button data-tell>Tell us how it went</button> <button id="report">Save a report</button></span></div>
     </div>
     <div class="lgroup">
       <div class="danger-zone">
@@ -511,6 +511,7 @@ import { loadBoxes } from "./lazyboxes.mjs";   // every maker's own box, loaded 
 import { createAutoBackup } from "./autobackup.mjs";   // copies of the settings, kept by itself
 import { createProgram, noSerial } from "./program.mjs";   // new versions, report, waking up
 import { wireKeyboardCheck } from "./kbcheck.mjs";   // "Which keyboards work?"
+import { wireFeedback, openFeedback } from "./feedback.mjs";   // "Tell us how it went"
 // Soul 2.08 features, each in its own module
 import { createTravelGraph } from "./travel.mjs";
 import { createCalib, useCurve } from "./calib.mjs";
@@ -1559,6 +1560,7 @@ async function scan() {
     if (k.kind === "unknown") state = "Not on this program's list yet.";
     if (k.kind === "other" && k.updater) state = "It is in update mode. " + state;
     actions.push(["Save keyboard info", () => saveInfo(k)]);
+    if (k.kind === "unknown") actions.push(["Tell us how it went", () => openFeedback({ keyboard: k.name, usb: `${hex4(k.vendorId)}:${hex4(k.productId)}` })]);
     const safe = !cf && k.kind === "stock" && (k.status === "ready" || k.status === "family");
     div.innerHTML = `<h4>${title}</h4><div class="st">${state}</div>
       <small>USB ${hex4(k.vendorId)}:${hex4(k.productId)}${k.chip ? ` · chip: ${k.chip}` : ""}</small>
@@ -3008,7 +3010,7 @@ if (desktop) {
 wireKeyboardCheck();
 document.addEventListener("click", (e) => { if (e.target.closest("[data-report]")) $("report").click(); });
 let liveWas = false;
-createProgram({ $, desktop, status, woke,
+const program = createProgram({ $, desktop, status, woke,
   // out of sight (tray, minimized): the live view stops asking the keyboard, and goes on when you look again
   seen(on) { if (!on && liveOn) { liveWas = true; toggleLive(); } else if (on && liveWas) { liveWas = false; if (page === "live" && kb && !liveOn) toggleLive(); } },
   async info() {
@@ -3027,6 +3029,9 @@ createProgram({ $, desktop, status, woke,
     return { devices: list.map((d) => ({ vendorId: d.vendorId, productId: d.productId, productName: d.productName, collections: d.collections.map((c) => ({ usagePage: c.usagePage, usage: c.usage })) })),
       usb: usb.map((d) => ({ vendorId: d.vendorId, productId: d.productId, productName: d.productName })), notes: L.join("\n") };
   } });
+// "Tell us how it went": the keyboard on the page now (the wizard says its own)
+wireFeedback({ desktop, info: program.info, details: async () => (kb ? testReport(ctx208, { keyTest: keyTestResult, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() }) : ""),
+  about: () => ({ keyboard: kb || at32Kb ? `${kbName || kbDevice?.productName || ""}${pretend ? " (pretend)" : ""}` : "", version: kb || at32Kb ? $("devfw").textContent : "", step: ["live", "check", "fired"].includes(page) ? "Test page" : "" }) });
 // The wizard for any other keyboard, when this program has it (app/addkb)
 shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true } : null),
   findAgain: () => at32ui.forget(kb || at32Kb), done: () => goPage("keys") });
