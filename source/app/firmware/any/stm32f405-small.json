@@ -4,7 +4,7 @@
  "chip": "stm32f405",
  "name": "STM32F405 / F407, Geehy APM32F405 / F407",
  "keyboard": "soul-any-stm32f405-small",
- "version": "1.18.0",
+ "version": "1.18.1",
  "size": 60628,
  "sha256": "f0964202fb898b8d4a32078b1c0b45f50b236615d00bc67164c75df85369b9c7",
  "app": "0x08008000",

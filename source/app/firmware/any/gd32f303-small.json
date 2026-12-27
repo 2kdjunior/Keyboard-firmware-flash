@@ -4,7 +4,7 @@
  "chip": "gd32f303",
  "name": "GD32F303",
  "keyboard": "soul-any-gd32f303-small",
- "version": "1.18.0",
+ "version": "1.18.1",
  "size": 54972,
  "sha256": "f6642307f517126eba469cd8d892714c5e1649bf1b7478158229abc5af6dfdbe",
  "app": "0x08008000",
