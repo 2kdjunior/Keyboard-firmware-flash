@@ -71,7 +71,11 @@ export function watchWrites({ doc = document, win = window, desktop = win.soulDe
     if (desktop?.writing) return void desktop.writing(v).catch(() => {});
     try { if (v) lock = await win.navigator.wakeLock?.request("screen"); else { await lock?.release(); lock = null; } } catch { /* not allowed here */ }
   };
-  win.setInterval(() => { const now = isWriting(doc); if (now !== on) { on = now; awake(now); } }, every);
+  const look = () => { const now = isWriting(doc); if (now !== on) { on = now; awake(now); } };
+  win.setInterval(look, every);
+  // The start of a write is told at once: Windows may sign out right then, and
+  // only the program can say that it is busy
+  if (win.MutationObserver && doc.documentElement) new win.MutationObserver(look).observe(doc.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "data-screen"] });
   win.addEventListener("beforeunload", (e) => { if (isWriting(doc)) { e.preventDefault(); e.returnValue = "A keyboard is being written."; } });
 }
 if (typeof window !== "undefined" && typeof document !== "undefined") watchWrites();
