@@ -1,7 +1,7 @@
 // Soul HE desktop program: the Soul 68 HE app in its own window, with USB
 // (WebHID) access to keyboards, the bundled firmware, and a stock backup.
 const T0 = Date.now();
-const { app, BrowserWindow, protocol, net, ipcMain: ipc, session, shell, dialog, Tray, Menu, powerMonitor, powerSaveBlocker } = require("electron");
+const { app, BrowserWindow, protocol, net, ipcMain: ipc, session, shell, dialog, Tray, Menu, powerMonitor, powerSaveBlocker, screen } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { openCatcher } = require("./catcher");
@@ -143,8 +143,11 @@ let mainWin = null;
 const writing = createWriting({ powerSaveBlocker, ask: () => dialog.showMessageBoxSync(mainWin, { type: "warning", buttons: ["Keep going", "Close anyway"], defaultId: 0, cancelId: 0, title: "Your keyboard is being written", message: "Soul HE is still writing to your keyboard.", detail: "If you close it now, the keyboard does not type until this is finished. It would wait for a firmware, and Soul HE can finish it later." }) === 1 });
 ipcMain.handle("writing", (e, on) => writing.set(on === true));
 function createWindow() {
+  // never bigger than the screen has room for (a laptop at 150 or 200 %)
+  const room = screen.getPrimaryDisplay().workAreaSize, fit = (w, h) => [Math.min(w, room.width), Math.min(h, room.height)];
+  const [width, height] = fit(1180, 900), [minWidth, minHeight] = fit(900, 640);
   const win = mainWin = new BrowserWindow({
-    width: 1180, height: 900, minWidth: 900, minHeight: 640,
+    width, height, minWidth, minHeight,
     backgroundColor: "#0f1115", title: "Soul HE", autoHideMenuBar: true,
     icon: path.join(__dirname, "web", "icon.png"),
     // started by Windows sign-in (--hidden): in the tray, no window

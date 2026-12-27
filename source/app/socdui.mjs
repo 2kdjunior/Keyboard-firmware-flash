@@ -39,7 +39,7 @@ addStyle("f8-socd", `
   #socdtry .tk span { position:relative; } #socdtry .tk.lost i { background:#4b5061; } #socdtry .tk.lost span { text-decoration:line-through; }
   #socdtry p { margin:0; color:var(--dim); font-size:13.5px; } #socdtry p b { color:var(--text); font-size:17px; display:block; }
   #socdgames table { width:100%; margin:8px 0; } #socdgames td { font:inherit; font-size:13.5px; padding:6px 10px 6px 0; vertical-align:top; text-align:left; }
-  #socdgames td:nth-child(2) { white-space:nowrap; font-weight:600; } #socdgames .no { color:var(--bad, #ff8080); } #socdgames .risky { color:var(--warn, #f1c466); } #socdgames .yes { color:var(--ok, #5fd08a); }
+  #socdgames td.note { white-space:normal; } #socdgames td:nth-child(2) { white-space:nowrap; font-weight:600; } #socdgames .no { color:var(--bad, #ff8080); } #socdgames .risky { color:var(--warn, #f1c466); } #socdgames .yes { color:var(--ok, #5fd08a); }
 `);
 
 export function createSocdUi(ctx) {

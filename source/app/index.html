@@ -42,7 +42,7 @@
   <div id="pages">
 
   <section id="kbsec" class="hidden" aria-label="Your keyboard">
-    <div class="kbscroll"><div id="kb" class="kb"></div></div>
+    <div class="kbscroll"><div id="kb" class="kb" role="group" aria-label="Your keyboard. The arrow keys move, Enter picks a key."></div></div>
     <div class="selbar">
       <span id="selinfo"></span>
       <div class="legend" id="livelegend">
@@ -345,6 +345,7 @@
         <button id="autoopt">Auto optimise</button>
         <button id="autoundo" class="hidden">Undo auto optimise</button>
       </div>
+      <details class="tuck hidden" id="autoplan"><summary>What changes on each key, and why</summary><ul id="autoplanlist"></ul></details>
       <details class="tuck"><summary>Options and what it changes</summary>
       <label class="optline"><input type="checkbox" id="autoall" checked><span>Also tune the other keys it watched</span></label>
       <label class="optline"><input type="checkbox" id="autosocd">
@@ -531,11 +532,11 @@ import { createWatcher } from "./watcher.mjs";
 import { createWinLock } from "./winlock.mjs";
 import { placeKeys, plainBoard } from "./ui/layout.mjs";       // where each key sits on the picture
 import { keycodeOf, pcKeys, pcText, readPcKeys } from "./keycode.mjs";   // what the PC's own layout has on a key
-import { createShell } from "./ui/shell.mjs";     // the frame: toast, profile buttons, "?" popovers, add a keyboard
+import { createShell, pictureStop } from "./ui/shell.mjs";     // the frame: toast, profile buttons, "?" popovers, add a keyboard
 import { esc, miniBoard, fitMini } from "./ui208.mjs";
 import { mmText, snap, speedText, editNumbers } from "./tune.mjs";   // typing, arrow keys and wheel on the numbers
 import { createUndo, stopped, goneWords } from "./undo.mjs";   // one Undo for every setup
-import { progress, progressLine, resultLine, groupsOf, groupLine } from "./printplan.mjs";   // Key Print in words
+import { progress, progressLine, resultLine, groupsOf, groupLine, plannedKey, planWords } from "./printplan.mjs";   // Key Print in words
 import { createTryIt } from "./tryit.mjs";                       // the key you press, next to the sliders
 import { createRegistry, identityOf, modelKey, layoutOf, cleanSerial, shortId } from "./kbid.mjs";
 
@@ -603,6 +604,9 @@ function label(kc) {
 }
 const keyName = (k) => { const c = (keymap[0] || BOARD.defaultKeymap[0])[k]; return label(c) || (c === 42 ? "Space" : "#" + (k + 1)); };
 
+// The same key in words, for a screen reader: "Comma", "Right shift"
+const sayKey = (k) => { const c = (keymap[0] || BOARD.defaultKeymap[0])[k], t = (kcName.get(c) || "").replace(/^KC_|^SP_/, "").replace(/_/g, " ").toLowerCase(); return c > 1 && t ? t[0].toUpperCase() + t.slice(1) : keyName(k); };
+
 // Keyboard drawing (app/ui/layout.mjs says where each key sits)
 const keyEls = [];
 let kbW = 0, kbH = 0;
@@ -615,12 +619,13 @@ function drawKeyboard() {
     d.style.left = k.x * U + "px"; d.style.top = k.y * U + "px";
     d.style.width = k.w * U - 4 + "px"; d.style.height = k.h * U - 4 + "px";
     d.innerHTML = `<div class="fill"></div><span class="marks"><i class="d-it"></i><i class="d-so"></i></span><span class="lab"></span><span class="sub"></span><span class="sub2"></span>`;
-    d.tabIndex = 0; d.setAttribute("role", "button");
+    d.tabIndex = -1; d.setAttribute("role", "button");   // one Tab stop, the arrow keys go on from there (shell.mjs)
     d.addEventListener("click", (e) => pick(k.key, e.shiftKey));
     d.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(k.key, e.shiftKey); } });
     el.appendChild(d);
     keyEls[k.key] = d;
   }
+  pictureStop(el);
   kbW = width * U - 4; kbH = height * U - 4;
   el.style.width = kbW + "px"; el.style.height = kbH + "px";
   fitKb();
@@ -789,7 +794,7 @@ function paintKeys() {
     if (rtOf(k)) d.classList.add("m-rt");
     d.classList.toggle("m-socd", socdAll.some((x) => x.a === k || x.b === k));
     d.classList.toggle("chg", page === "keymap" && BOARD.defaultKeymap[L]?.[k] !== undefined && keymap[L] !== undefined && keymap[L][k] !== BOARD.defaultKeymap[L][k]);
-    d.title = keyTitle(k);
+    d.title = keyTitle(k); d.setAttribute("aria-label", sayKey(k));
     const lab = d.querySelector(".lab"); lab.textContent = label(km[k]) || (km[k] === 42 ? "Space" : ""); lab.classList.toggle("long", lab.textContent.length > 4 && parseFloat(d.style.width) < 60);
     let sub = "";
     if (act[k] && soul[k]) sub = keyNumbers(k, act[k], soul[k]).sub;
@@ -855,6 +860,7 @@ function showKb() {
   b.toggle("nopic", !pic); b.toggle("nopick", !PICK_PAGES.has(page) && !(page === "light" && lights?.painting())); b.toggle("nobar", pic && !GROUPS[groupOf(page)]);
   const small = pic && document.querySelector(".subtabs:not(.hidden)");   // these share the line under the picture
   $("kbsec").style.setProperty("--subw", small ? `${small.offsetWidth + 20}px` : "0px");
+  pictureStop($("kb"), pic && (!b.contains("nopick") || page === "live" || page === "fired"));
   b.toggle("plaincaps", ["keymap", "light", "check", "fired", "bygame"].includes(page));
 }
 // Called with the new page's name on every page change (cards that stop when you leave)
@@ -887,12 +893,29 @@ document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click
 // Enter would otherwise press the focused button).
 let pressPick = false;
 const checks = [];   // the checks on the Test page that ask for key presses (busy while they do)
-const swallowKeys = (e) => { if (pressPick || (keyTestOn && keyTestLeft().length) || checks.some((c) => c.busy)) { e.preventDefault(); e.stopPropagation(); } };
+// Without a mouse there would be no way on: Esc held for a second gives the
+// keys back to this window and goes to the button that ends it.
+let escTimer = 0, escDone = false;
+const swallowKeys = (e) => {
+  if (!(pressPick || (keyTestOn && keyTestLeft().length) || checks.some((c) => c.busy))) { escDone = false; return; }
+  if (escDone) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.type !== "keydown" || e.repeat) return;
+  if (e.key === "Tab") status("Hold Esc for a second to use the buttons.");
+  if (e.key === "Escape") { const had = sel.has(escKey()); clearTimeout(escTimer); escTimer = setTimeout(() => {
+    if (pressPick) { togglePressPick(); if (sel.has(escKey()) !== had) pick(escKey(), false);   // Esc itself was not meant
+      $("presspick").focus({ focusVisible: true }); return; }
+    escDone = true;
+    [...document.querySelectorAll("#keytestdone, #caldone, #calcancel, #gccancel, #deskcancel")].find((b) => b.checkVisibility())?.focus({ focusVisible: true });
+  }, 900); }
+};
+const keyWith = (name) => (keymap[0] || BOARD.defaultKeymap[0]).findIndex((c, k) => k < N && kcName.get(c) === name), escKey = () => keyWith("KC_ESCAPE");
 window.addEventListener("keydown", swallowKeys, true); window.addEventListener("keypress", swallowKeys, true);
+window.addEventListener("keyup", (e) => { if (e.key === "Escape") clearTimeout(escTimer); }, true);
 function togglePressPick() {
   pressPick = !pressPick && !!kb;
   $("presspick").setAttribute("aria-pressed", pressPick);
-  $("presspick").textContent = pressPick ? "Press keys now. Click to stop" : "Pick by pressing";
+  $("presspick").textContent = pressPick ? "Press keys now. Click or hold Esc to stop" : "Pick by pressing";
   if (!pressPick) return;
   document.activeElement?.blur?.();
   const down = new Set();
@@ -1235,24 +1258,37 @@ pageWatchers.push((name) => { if (name === "print") kpTick(); });
 const asked = (id, what, f) => $(id).addEventListener("click", async () => { try { await f(); } catch (e) { status(`${what}: ${goneWords(e)}.`, "bad"); } });
 asked("kpstart", "The recording did not start", async () => {
   if ((kpState.recording || kpState.recordSeconds > 0) && !confirm("Start a new recording? The last one's numbers are cleared.")) return;
-  await kb.keyPrint(true); kpRows = []; showResults(); await kpInfo(); await kpLive(); status("Key Print is recording. Play or type normally.", "ok");
+  await kb.keyPrint(true); kpRows = []; $("autoresult").innerHTML = ""; showResults(); drawPlan(); await kpInfo(); await kpLive(); status("Key Print is recording. Play or type normally.", "ok");
 });
 asked("kpstop", "The recording did not stop", async () => { await kb.keyPrint(false); await kpRead(); status(kpRows.some((r) => r.g.ok) ? "Recording stopped. Press Auto optimise to use it." : "Recording stopped.", "ok"); });
 asked("kpread", "The results could not be read", kpRead);
 // What the last recording gave, in one sentence with one button
 function showResults() {
   const ready = kpRows.filter((r) => r.g.ok).length;
-  $("autosay").textContent = kpRows.length ? `${resultLine(kpRows, travelUm)}${ready ? " One press sets them to how you play. You can undo it." : ""}`
+  $("autosay").textContent = kpRows.length ? `${resultLine(kpRows, travelUm)}${ready ? " Nothing has changed yet: one press sets them to how you play, and Undo puts them back." : ""}`
     : "After a recording, one press tunes your keys to how you play. You can undo it.";
   $("autoopt").textContent = ready ? `Auto optimise ${ready} key${ready === 1 ? "" : "s"}` : "Auto optimise";
   $("autoopt").classList.toggle("primary", ready > 0);
   if (!kpRows.length) { $("kptable").innerHTML = `<p class="note">Nothing recorded yet.</p>`; $("kpapplyrow").classList.add("hidden"); $("dnabox").classList.add("hidden"); }
 }
+// Key by key, from what to what and why, before anything is written
+function drawPlan() {
+  const moves = new Set(moveKeys()), rows = kpRows.filter((r) => r.g.ok && act[r.k] && soul[r.k] && (moves.has(r.k) || $("autoall").checked))
+    .sort((x, y) => moves.has(y.k) - moves.has(x.k))
+    .map(({ k, s, g }) => { const now = { act: act[k], soul: soul[k] }; return { k, ...planWords(now, plannedKey(now.act, now.soul, g, moves.has(k)), s, g, travelUm, ultraPoint) }; }).filter((r) => r.changes.length);
+  const socdOn = $("autosocd").checked ? pairData.filter((p) => p.a < N && p.b < N && (p.socd === SOCD.LAST || p.socd === SOCD.DEEPER)) : [];
+  $("autoplan").classList.toggle("hidden", !rows.length && !socdOn.length);
+  $("autoplanlist").innerHTML = rows.map((r) => `<li><b>${esc(keyName(r.k))}</b>: ${r.changes.join(", ")}<small>${r.why}</small></li>`).join("")
+    + socdOn.map((p) => `<li><b>${esc(keyName(p.a))} + ${esc(keyName(p.b))}</b>: SOCD, ${p.socd === SOCD.LAST ? "last key pressed wins" : "deeper key wins"}<small>From how you change direction.</small></li>`).join("")
+    + (lowestOn() ? `<li>Lowest point mode is on: when a key fires early stays what it learns by itself.</li>` : "");
+}
+for (const id of ["autoall", "autosocd"]) $(id).addEventListener("change", drawPlan);
 async function kpRead() {
   const [stats, sug] = [await kb.kpStats(), await kb.kpSuggestions()];
   kpRows = stats.map((s, k) => ({ k, s, g: sug[k] })).filter((r) => r.s.strokes > 0).sort((a, b) => b.s.strokes - a.s.strokes);
   $("kpkeys").textContent = kpRows.filter((r) => r.g.ok).length;
-  showResults();
+  pairData = await kb.pairs(); drawPairs();
+  showResults(); drawPlan();
   await kpInfo();
   if (!kpRows.length) return;
   drawDna(gameKeys ? await kb.unfired() : null);
@@ -1260,7 +1296,7 @@ async function kpRead() {
   const ms = (u) => mmText(u, travelUm);
   $("kptable").innerHTML = `<table><thead><tr><th></th><th>Key</th><th>Presses</th><th>Depth</th><th>Down speed</th><th>Rest wobble</th><th>Hold</th><th>Intent fires</th>
     <th>Suggested actuation</th><th>Rapid Trigger</th><th>Intent point / speed</th><th>Dead zones top / bottom</th><th></th></tr></thead><tbody>${kpRows.map(({ k, s, g }) => `
-    <tr><td><input type="checkbox" data-k="${k}" ${g.ok ? "checked" : "disabled"}></td><td>${keyName(k)}</td><td>${s.strokes}</td>
+    <tr><td><input type="checkbox" data-k="${k}" aria-label="Use the suggestion for ${esc(keyName(k))}" ${g.ok ? "checked" : "disabled"}></td><td>${keyName(k)}</td><td>${s.strokes}</td>
     <td>${ms(s.depth)} mm</td><td>${mmms(s.downSpeed)}</td><td>${ms(s.restWobble)} mm</td><td>${s.holdMs} ms</td>
     <td>${s.intentFires}${s.shallowFires ? ` (${s.shallowFires} shallow)` : ""}</td>
     <td>${g.ok ? ms(g.point) + " mm" : "needs 8 presses"}</td><td>${g.ok ? ms(g.rtDown) + " / " + ms(g.rtUp) : ""}</td>
@@ -1296,7 +1332,6 @@ $("autoopt").addEventListener("click", () => save(async () => {
   const box = $("autoresult");
   try {
     await kpRead();
-    pairData = await kb.pairs(); drawPairs();
     const ready = kpRows.filter((r) => r.g.ok);
     if (!ready.length) {
       box.innerHTML = `<p class="note" style="color:var(--warn)">Nothing to optimise yet. Start a recording, play for 5 to 10 minutes, stop it, then press Auto optimise. A key needs at least 8 presses.</p>`;
@@ -1373,7 +1408,7 @@ function keyOptions(v) {
 }
 function drawPairs() {
   $("pairs").innerHTML = pairData.map((p, i) => `<div class="pair"><div class="row">
-    <select data-pa="${i}">${keyOptions(p.a)}</select> and <select data-pb="${i}">${keyOptions(p.b)}</select>
+    <select data-pa="${i}" aria-label="Pair ${i + 1}, first key">${keyOptions(p.a)}</select> and <select data-pb="${i}" aria-label="Pair ${i + 1}, second key">${keyOptions(p.b)}</select>
     <span style="color:var(--dim)">${p.changes ? `${p.changes} direction changes, ${p.overlaps} with both down${p.overlaps ? ` (about ${p.overlapMs} ms)` : ""}` : ""}</span></div>
     <div class="row"><b>Key Print's advice:</b> ${SOCD_TEXT[p.socd] ?? ""}</div>
     <div class="row">${p.a < N && p.b < N ? `
@@ -2416,11 +2451,13 @@ function drawDna(unf) {
   const stricter = rows.filter((r) => r.g.stricter).map((r) => r.k);
   if (stricter.length) sugg.push({ kind: "stricter", keys: stricter, rows: rows.filter((r) => r.g.stricter) });
   const names = (ks) => ks.map(keyName).join(", ");
+  // what the keys have now, one number or from the least to the most
+  const now = (ks, f, unit = "mm") => { const v = ks.map(f).sort((x, y) => x - y), t = (u) => (unit === "mm" ? mmText(u, travelUm) : String(Math.round(toMm(u, travelUm) * 1000))); return `${t(v[0])}${v[0] === v.at(-1) ? "" : ` to ${t(v.at(-1))}`} ${unit}`; };
   $("dnasugg").innerHTML = sugg.length ? sugg.map((g, i) => {
-    const [t, why] = g.kind === "protect" ? [`Protect ${names(g.keys)} from misclicks (${g.mm.toFixed(2)} mm)`, `Your fingers brushed ${g.keys.length > 1 ? "these keys" : "this key"} as deep as ${g.deep.toFixed(2)} mm without a full press.`]
-      : g.kind === "lower" ? [`Lower ${names(g.keys)} actuation to ${g.mm.toFixed(2)} mm`, `Your lighter taps peaked around ${g.av.toFixed(2)} mm, short of the actuation point.`]
-      : g.kind === "ultra" ? [`Ultra Click on ${names(g.keys)}`, "These movement keys sit still under your fingers, so 0.10 mm is safe on them."]
-      : [`Stricter Intent Trigger on ${names(g.keys)}`, "Intent Trigger fired on shallow presses you probably did not mean."];
+    const [t, why] = g.kind === "protect" ? [`Protect ${names(g.keys)} from misclicks (${g.mm.toFixed(2)} mm)`, `Now ${now(g.keys, (k) => act[k].point)}. Your fingers brushed ${g.keys.length > 1 ? "these keys" : "this key"} as deep as ${g.deep.toFixed(2)} mm without a full press.`]
+      : g.kind === "lower" ? [`Lower ${names(g.keys)} actuation to ${g.mm.toFixed(2)} mm`, `Now ${now(g.keys, (k) => act[k].point)}. Your lighter taps peaked around ${g.av.toFixed(2)} mm, short of the actuation point.`]
+      : g.kind === "ultra" ? [`Ultra Click on ${names(g.keys)}`, `A fast press fires at 0.10 mm${g.keys.every((k) => soul[k]?.intent) ? `, now ${now(g.keys, (k) => soul[k].itPoint)}` : ""}. These movement keys sit still under your fingers, so that is safe on them.`]
+      : [`Stricter Intent Trigger on ${names(g.keys)}`, `A press counts as fast from ${now(g.keys, (k) => rows.find((r) => r.k === k).g.itSpeed, "mm/s")}, now ${now(g.keys, (k) => soul[k].itSpeed, "mm/s")}. Intent Trigger fired on shallow presses you probably did not mean.`];
     return `<div class="sugg"><div><b>${t}</b><small>${why}</small></div><button class="small" data-sugg="${i}">Apply</button></div>`;
   }).join("") : `<p class="note">Nothing to change: no brushes, short taps or shaky keys in this recording.</p>`;
   document.querySelectorAll("[data-sugg]").forEach((b) => b.addEventListener("click", async () => {
@@ -2627,6 +2664,7 @@ const ctx208 = {
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   keyName, label, lowestOn, lpPoint, loadProfile, goPage, undoAll, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
   page: () => page, keyEls: () => keyEls, mark: markKeys,
+  exampleKey: () => Math.max(0, keyWith("KC_W")),
   // Actuation with this one key picked
   openKey(k) { sel = new Set([k]); goPage("keys"); paintKeys(); fillKeyPanel(); },
   get numProfiles() { return $("profile").options.length || 1; },
@@ -2966,6 +3004,7 @@ async function loadProfile(to = null) {
   paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
   shell.profiles();
   if (kpRows.length && dnaProfile !== profile) { dnaProfile = profile; drawDna(lastUnfired); }
+  drawPlan();
   // Two jobs on one key works from its own list: read before anything says done
   for (const f of f208) if (f !== keyJobs) f.refresh();
   await keyJobs.refresh();
