@@ -140,7 +140,7 @@ export function createAt32UI(ctx) {
   function claimCopy(id, name) {
     if (updating && (!updating.id || updating.id === id)) setUpdating(null);   // it runs Soul: nothing half done
     if (recoveryFrom?.id === id) recoveryFrom = null;   // out of recovery mode again
-    if (!session?.installed || session.kb) return;
+    if (!session?.installed || session.kb || session.not === id) return;
     session.kb = id; session.kbName = name;
     try {
       const meta = JSON.parse(localStorage.getItem(STOCK_META) || "null");
@@ -312,6 +312,7 @@ export function createAt32UI(ctx) {
     if (!sameChip(now, session.bytes, full, 1)) throw new Error("This is not the chip you saved: its contents are different. Save the whole chip again first, so this keyboard has its own way back. Nothing was written.");
     await writeVerify(dfu, image, `Installing Soul AT32 ${FIRMWARE_AT32.version}`);
     session.installed = true;
+    session.not = ctx.keyboard?.()?.id;   // a Soul keyboard that was there all along: not this one
     ctx.flashShow(true, `Installing Soul AT32 ${FIRMWARE_AT32.version}`, 1, "Starting Soul");
     await dfu.leave();
     dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
@@ -409,9 +410,7 @@ export function createAt32UI(ctx) {
     const rated = right.map((c) => ({ c, is: otherModel(now, c.bytes) ? "other" : fit(now, c.bytes, soul) }))
       .sort((a, b) => order.indexOf(a.is) - order.indexOf(b.is) || own(b.c) - own(a.c));
     // What is on the chip already is only put back when there is nothing else
-    // that could be this keyboard's
     let list = rated.filter((r) => !here(r.c));
-    if (list.every((r) => r.is === "other") && list.length < rated.length) list = rated.filter((r) => here(r.c));
     if (!list.length) list = rated;
     const known = list.filter(({ c, is }) => is === "same" || !(c.kb && from) || own(c));
     if (!known.length)

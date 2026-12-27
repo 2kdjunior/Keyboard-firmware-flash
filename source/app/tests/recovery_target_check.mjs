@@ -110,6 +110,14 @@ const fresh = () => { store.clear(); room.left = Infinity; plugged = []; asks = 
 
 // 2. Put back
 {
+  // a second Soul keyboard was connected during the install, and is the one the program sees first
+  fresh();
+  const C = stock(4), c = chip(C), t = program({ disk: false });
+  await t.press("1. Save the whole chip", c);
+  t.ctx.keyboard = () => ({ id: "other", name: "Other Board" });
+  await t.press("2. Install Soul AT32", c);
+  t.at32.claimCopy("other", "Other Board"); ok(!t.at32.session.kb, "the copy is not given to a Soul keyboard that was there before the install");
+  t.at32.claimCopy("C", "Board C"); ok(t.at32.session.kb === "C", "but to the one that came up after it");
   fresh();
   const A = stock(1), a = chip(A), p = program({ disk: false });
   await p.press("1. Save the whole chip", a);

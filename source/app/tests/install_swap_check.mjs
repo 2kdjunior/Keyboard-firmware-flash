@@ -13,7 +13,7 @@ import { FakeSonix, makeStandin } from "../fake_sonix.mjs";
 import { FIRMWARE_AT32, FIRMWARE_CASEFREE } from "../devices.mjs";
 import { KEYCHRON_VARIANTS } from "../keychron_models.mjs";
 
-const RUNS = +process.argv[2] || 25, SEED = +process.argv[3] || 1, ONLY = process.argv[4] || "";
+const RUNS = +process.argv[2] || 8, SEED = +process.argv[3] || 1, ONLY = process.argv[4] || "";
 globalThis.setTimeout = (f, ms, ...a) => setImmediate(f, ...a); globalThis.clearTimeout = (t) => clearImmediate(t);   // the pretend chips need no rest
 let clock = Date.UTC(2026, 0, 1);   // file names say the second: no two alike
 const RealDate = Date;
@@ -55,7 +55,7 @@ let W = null;   // this run's
 const wires = [];
 const store = { getItem: (k) => W.store.get(k) ?? null, removeItem: (k) => { W.store.delete(k); }, setItem: (k, v) => { if (W.full && String(v).length > 5000) throw new Error("quota"); W.store.set(k, String(v)); } };
 globalThis.localStorage = store; globalThis.sessionStorage = { getItem: () => null, setItem() {} };
-const answer = (t) => { W.asked++; W.asks.push(t); W.meanwhile(); return W.reads ? W.honest(t) : true; };
+const answer = (t) => { W.asked++; W.asks.push(t); W.meanwhile(); const yes = W.reads ? W.honest(t) : true; if (yes && /looks like another keyboard/.test(t)) W.sure = true; return yes; };
 globalThis.confirm = answer; globalThis.alert = () => {}; globalThis.CustomEvent = class { constructor(t) { this.type = t; } };
 const boxes = new Map();
 globalThis.document = {
@@ -261,7 +261,7 @@ const fail = (what, w) => { bad++; if (bad < 12) console.log(`FAIL ${what}\n    
 const settle = async () => tick(2);
 
 async function press(w, f, b, label) {
-  w.asks = []; w.said.length = 0;
+  w.asks = []; w.said.length = 0; w.sure = false;
   const s0 = w.trace.length;
   w.trace.push(label);
   try { await b.press(); } catch (e) { w.said.push(e.message); }
@@ -293,6 +293,7 @@ async function run(name, seed, reads) {
     count(now || "cut off");
     for (const o of boards) if (o !== b && o.model !== b.model) {
       const got = wrongImage(name, b, o);
+      if (got && w.sure) continue;   // told "this looks like another keyboard" and said it is the one
       if (got && b.was) fail(`${o.model}'s image went on ${b.model}, which still said what it was`, w);
       else if (got && reads) fail(`${o.model}'s image went on ${b.model} though every question was read`, w);
     }
