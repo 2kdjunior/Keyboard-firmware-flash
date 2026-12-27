@@ -156,6 +156,14 @@ def symbols(elf: Path) -> dict[str, tuple[int, int]]:
     return syms
 
 
+def no_constructors(elf: Path, driver: str) -> None:
+    """AT32F405 builds start without running constructors (small_libc.c)"""
+    if driver == "at32f405xx":
+        out = subprocess.run([tool("objdump"), "-h", str(elf)], check=True, capture_output=True, text=True).stdout
+        if any(int(size, 16) for size in re.findall(r"^\s*\d+ \.(?:pre)?init_array\s+([0-9a-f]+)", out, re.M)):
+            sys.exit("a constructor is linked in (.init_array), and nothing would run it")
+
+
 def soul_crc(words: list[int]) -> int:
     """STM32-style CRC-32 (fw/src/soul_rescue.c soul_image_crc_sw)."""
     crc = 0xFFFFFFFF
@@ -930,6 +938,10 @@ def main() -> None:
         link += ["-Wl,--enable-non-contiguous-regions"]
     if lto:
         link += ["-flto=2", "-flto-partition=one", "-fuse-linker-plugin", "-Os", "-ffunction-sections", "-fdata-sections"]
+    if driver == "at32f405xx":
+        # No crti / crtbegin: they hold a constructor that does nothing here,
+        # and the start-up's walk over them is an empty function (small_libc.c)
+        link += ["-nostartfiles"]
     link += [str(o) for o in objs] + ["-o", str(elf), "-lm"]
     if any_cfg:
         import movable
@@ -952,6 +964,7 @@ def main() -> None:
                 sys.exit(f"linking at {app:#x} / {pages:#x} failed:\n" + "\n".join(
                     x for x in r.stderr.splitlines() if "newlib" not in x and "libc_nano" not in x and x.strip()))
             to = out / "link.bin"
+            no_constructors(elf, driver)
             subprocess.run([tool("objcopy"), "-O", "binary", str(elf), str(to)], check=True)
             return to.read_bytes(), elf
 
@@ -960,6 +973,7 @@ def main() -> None:
         print(f"built {elf}")
         return
     subprocess.run(link, check=True)
+    no_constructors(elf, driver)
     raw = out / "firmware.bin"
     subprocess.run([tool("objcopy"), "-O", "binary", str(elf), str(raw)], check=True)
     subprocess.run([tool("size"), str(elf)], check=True)
