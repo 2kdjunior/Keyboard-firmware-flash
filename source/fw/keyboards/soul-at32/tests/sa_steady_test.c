@@ -44,6 +44,7 @@ static void hold(const settings_t *s, uint32_t seed, const hold_t *h) {
            h->shift ? h->shift : h->before, h->shift_ms,
            h->before ? " just before it" : "");
   const int keys[2] = {K_W, K_2}, n = h->two ? 2 : 1;
+  bool lifted[2] = {false, false};
   sd = h->noise;
   led_step = 0, led = 0, led_uneven = h->uneven;
   for (int j = 0; j < n; j++) {
@@ -86,15 +87,20 @@ static void hold(const settings_t *s, uint32_t seed, const hold_t *h) {
     run_ms(200); // (what happens during it: sa_shift_test.c)
     memset(changes, 0, sizeof(changes));
     for (int j = 0; j < n; j++) {
-      // (A shift upwards may let go of a light hold itself: not this test's)
-      if (!was[keys[j]] && h->shift < 0 && h->mm < 2)
-        return;
-      changes[keys[j]] = 1;
+      // (The shift itself may let go of a light hold when it goes upwards, and
+      // of a keen one where this sensor went less far than the others: not
+      // this test's. The key then stays up, and its rest is still right)
+      const double own = h->shift * h->uneven * ((keys[j] * 29) % 17 - 8) / 8;
+      lifted[j] = !was[keys[j]] && ((h->shift < 0 && h->mm < 2) ||
+                                    (own < -30 && s->rt_up && s->rt_up <= 4));
+      if (lifted[j])
+        printf("  (%s: key %d let go by the shift itself)\n", what, keys[j]);
+      changes[keys[j]] = 1 + lifted[j];
     }
   }
   run_ms(h->hold_s * 500);
   for (int j = 0; j < n; j++) {
-    count(keys[j], 1, true, "at the end");
+    count(keys[j], 1 + lifted[j], !lifted[j], "at the end");
     go(keys[j], 0, 150);
   }
   run_ms(h->boot ? 3000 : h->shift || h->before ? 27000 : 400);
