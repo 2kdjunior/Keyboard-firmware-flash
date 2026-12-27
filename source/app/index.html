@@ -559,7 +559,9 @@ const save = (job) => (switching || meeting ? Promise.resolve(status("Not done: 
 const press = (job) => save(job).catch((e) => status(`Not saved: ${goneWords(e)}.${kb ? " Try again." : ""}`, "bad"));
 function showProfile(p) {
   switching++;
-  return inTurn(async () => { $("profile").value = p; try { await loadProfile(p); } finally { $("profile").value = profile; shell.profiles(); } }).finally(() => { switching--; });
+  let on = false;   // on: it is on the page, so a press from then on is meant for it (and waits its turn)
+  const shown = () => { if (!on) { on = true; switching--; } };
+  return inTurn(async () => { $("profile").value = p; try { await loadProfile(p, shown); } finally { $("profile").value = profile; shell.profiles(); } }).finally(shown);
 }
 // Which keyboard is connected (app/kbid.mjs): its id, and its name as shown
 let kbId = null, kbName = "";
@@ -3011,7 +3013,7 @@ function otherSoul(k) {
 // Connecting
 // Whole or not at all: a read that stops half way must not leave one profile's
 // keys under another's number, for the next save to write there
-async function loadProfile(to = null) {
+async function loadProfile(to = null, shown = null) {
   const from = kb, was = profile, p = to ?? profile, map = [];
   const a = await from.actuations(p), s = await from.soulKeys(p);
   // every layer: the one shown on Keys must not stay the last profile's
@@ -3027,6 +3029,7 @@ async function loadProfile(to = null) {
   shell.profiles();
   if (kpRows.length && dnaProfile !== profile) { dnaProfile = profile; drawDna(lastUnfired); }
   drawPlan();
+  shown?.();
   // Two jobs on one key works from its own list: read before anything says done
   for (const f of f208) if (f !== keyJobs) f.refresh();
   await keyJobs.refresh();
