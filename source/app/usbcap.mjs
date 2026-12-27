@@ -138,13 +138,15 @@ export function readCapture(bytes) {
   const pending = new Map();       // "bus:dev:irp" -> setup bytes
   const configs = new Map();       // "vid:pid" -> [config descriptor bytes]
   const transfers = [];
-  let t0 = null, usb = 0;
+  const came = [];                 // [{ bus, dev, vid, pid, t, live }]: devices that said who they are; live: not at the very start (USBPcap asks those that are there already)
+  let t0 = null, usb = 0, talk = false;
   for (const pk of all) {
     if (pk.link !== LINKTYPE_USBPCAP) continue;
     const u = usbpcap(pk.data);
     if (!u) continue;
     usb++;
     if (t0 === null) t0 = pk.t;
+    if (u.xfer !== XFER.control) talk = true;
     const key = `${u.bus}:${u.dev}`;
     const d = u.data;
     const id = map.get(key);
@@ -166,6 +168,7 @@ export function readCapture(bytes) {
         const setup = pending.get(pkey);
         if (!setup || (setup.req === 6 && setup.value >> 8 === 1)) {
           map.set(key, [le16(d, 8), le16(d, 10)]);
+          came.push({ bus: u.bus, dev: u.dev, vid: le16(d, 8), pid: le16(d, 10), t: pk.t - t0, live: talk });
           pending.delete(pkey);
           continue;
         }
@@ -188,7 +191,7 @@ export function readCapture(bytes) {
     }
   }
   if (!usb) throw new BadCapture("This recording has no USB packets in it (it was not made with USBPcap).");
-  return { transfers, configs, devices: deviceList(transfers, map) };
+  return { transfers, configs, came, devices: deviceList(transfers, map) };
 }
 
 // What a VID:PID is to this file: which protocol it would speak

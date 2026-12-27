@@ -257,10 +257,20 @@ export async function play(ops, link, t, { onProgress = () => {}, log = () => {}
     log(`-> ${hx(b)}`);
     return b;
   };
+  // What came in before a message is sent is not the answer to it: something
+  // came twice, or too late. After messages in a row, whose answers come
+  // together, it is kept for as long as it may be one of those.
+  let early = [];
+  const before = (i) => {
+    if (!i || ops[i - 1].k !== "o") early = [];
+    const got = link.drop?.() || [];
+    if (i && ops[i - 1].k === "o") early.push(...got); else for (const x of got) log(`<- ${hx(x.bytes)} (late or twice, skipped)`);
+  };
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i];
     if (op.k === "o") {
       await rest(op.gap || 0);
+      before(i);
       sent = await send(op, i); sentOp = op; last = now(); n++;
       if (op.f != null) { done++; if (done % 32 === 0 || done === total) onProgress(done / total, op.f); }
       continue;
@@ -272,7 +282,8 @@ export async function play(ops, link, t, { onProgress = () => {}, log = () => {}
       for (;;) {
         const left = until - now();
         if (left <= 0) end ??= now() + 50;
-        let x = await link.next(Math.max(0, left), op.ch);
+        const e = early.findIndex((q) => chKey(q.ch) === chKey(op.ch) && !misfit(op, q.bytes, sent, hist, { otherUnit }));
+        let x = e >= 0 ? early.splice(e, 1)[0] : await link.next(Math.max(0, left), op.ch);
         if (x && (!used.has(chKey(x.ch))                                     // another part of the keyboard talking
           || (t.ignore?.some((q) => q.key === chKey(x.ch) && q.len === x.bytes.length && x.bytes[0] === q.first) && misfit(op, x.bytes, sent, hist, { otherUnit })))) {
           if (end === null || now() < end) continue;

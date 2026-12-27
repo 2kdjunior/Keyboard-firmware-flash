@@ -158,6 +158,15 @@ export function traceFromCapture(cap) {
     mates[0].first = Math.min(mates[0].first, d.first); mates[0].last = Math.max(mates[0].last, d.last);
     devices.delete(d.id);
   }
+  // A recording says when a device showed up (Windows asks who it is), but not
+  // when it left: it did when nothing more comes from it and another one shows up
+  const last = new Map(), first = new Map(), addr = (t) => `${t.bus}:${t.dev}:${id4(t.vid)}${id4(t.pid)}`, ms = (t) => Math.round(t * 1e6) / 1e3;
+  for (const t of cap.transfers) { const k = addr(t); last.set(k, t.t); if (!first.has(k) && (t.type !== "control" || t.setup.rt & 0x60)) first.set(k, t.t); }
+  for (const d of devices.values()) {
+    const k = d.id.split("/")[0], c = cap.came.find((x) => addr(x) === k), next = cap.came.find((x) => x.live && x.t > last.get(k));
+    if (c && (c.live || first.get(k) - c.t > 0.3)) events.unshift({ t: ms(c.t), d: d.id, k: "back" });
+    if (next) events.push({ t: ms(next.t), d: d.id, k: "gone" });
+  }
   return {
     format: FORMAT, v: 1, source: "usbpcap", site: "", when: "",
     devices: [...devices.values()].map(({ first, last, ...d }) => ({ ...d, seen: [Math.round(first * 1e3), Math.round(last * 1e3)] })),
@@ -185,20 +194,21 @@ function step(e, ei) {
 }
 export const chKey = (c) => `${c.k}:${c.r ?? c.ep ?? `${c.bm}.${c.req}`}`;
 
-// [{ d, dev, from, to, start, end, ended, steps, outBytes }] in order of time
+// [{ d, dev, from, to, start, end, ended, seen, steps, outBytes }] in order of time
+// seen: the recording was running when it was plugged in or opened, so nothing before it is missing
 export function sessions(trace) {
   const devs = new Map(trace.devices.map((d) => [d.id, d]));
   const open = new Map(), all = [];
   const get = (d, t) => {
     let s = open.get(d);
-    if (!s) { s = { d, dev: devs.get(d) || { id: d, vid: 0, pid: 0, collections: [] }, start: t, end: t, ended: null, steps: [], outBytes: 0 }; open.set(d, s); all.push(s); }
+    if (!s) { s = { d, dev: devs.get(d) || { id: d, vid: 0, pid: 0, collections: [] }, start: t, end: t, ended: null, seen: false, steps: [], outBytes: 0 }; open.set(d, s); all.push(s); }
     return s;
   };
   const ev = trace.events.map((e, i) => [e, i]).sort((a, b) => (a[0].t - b[0].t) || (a[1] - b[1]));
   for (const [e, i] of ev) {
     if (e.k === "busreset" || e.k === "close") continue;
     if (e.k === "gone") { const s = open.get(e.d); if (s) { s.ended = +e.t; open.delete(e.d); } else for (const x of all) if (x.d === e.d && x.ended == null) x.ended = +e.t; continue; }
-    if (e.k === "back" || e.k === "open") { const s = open.get(e.d); if (e.k === "back" && s && s.steps.length) open.delete(e.d); get(e.d, +e.t); continue; }
+    if (e.k === "back" || e.k === "open") { const s = open.get(e.d); if (e.k === "back" && s && s.steps.length) open.delete(e.d); const n = get(e.d, +e.t); if (!n.steps.length) n.seen = true; continue; }
     if ((e.k === "ctlin" || e.k === "ctlout") && (e.bm & 0x60) === 0 && !(e.bm === 1 && e.req === 11)) continue;   // descriptors and the like
     const st = step(e, i);
     if (!st) continue;

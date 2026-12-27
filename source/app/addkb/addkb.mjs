@@ -579,6 +579,8 @@ export function mountAddKb(el, env = {}) {
     // It must explain everything it saw, or it is not believed
     if (!(r.proof?.packets > 0) || r.proof.explained !== r.proof.packets)
       return go("refused", { why: "Soul HE could not rebuild every message in it, so it does not trust what it learned." });
+    const no = strange(r.template);
+    if (no) { S.learnResult = { key: S.key, ok: false, why: no }; rethink(); return go("refused", { why: no }); }
     if (!r.stock?.bytes?.length) return go("refused", { why: "The recording does not hold the whole firmware. Let the maker's updater run to the end, even if the keyboard is already up to date." });
     // Where in the chip it belongs: the program itself knows it better than the messages, which may count from zero
     const name = S.info.name, base = ([r.template.image?.info?.base, r.stock.base].find((b) => b >= 0x08000000) ?? r.stock.base ?? 0) >>> 0;
@@ -591,6 +593,15 @@ export function mountAddKb(el, env = {}) {
     S.learnResult = null; rethink();
     S.way = S.ways.find((w) => w.id === "learned") || S.way;
     go("learned", { where: kept.where, packets: r.proof.packets });
+  }
+  // Is what was learned about the keyboard in front of us? More than one may be in a recording
+  function strange(t) {
+    const from = t.enter?.from, to = t.device, mine = (x) => x && x.vid === S.facts.vid && x.pid === S.facts.pid;
+    if (S.facts.vid == null || (!from && !to)) return "";
+    if (!mine(from) && !mine(to)) return from ? "The update in this recording went to another keyboard. Unplug every other keyboard, then record again."
+      : "The recording does not show how your keyboard gets into its update mode, or the update went to another one. Unplug every other keyboard. Start recording while yours still types, then update it.";
+    const was = (mine(from) ? from.name : "")?.trim(), now = S.facts.name?.trim();
+    return was && now && was.toLowerCase() !== now.toLowerCase() ? `That recording is of a "${was}", and this keyboard is a "${now}". Record this one's own update.` : "";
   }
   // The page's word on the Soul keyboard; an open key finder always means "not set up yet"
   function finderBox() { return document.getElementById("finderbox"); }

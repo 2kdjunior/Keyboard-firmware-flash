@@ -70,6 +70,10 @@ async function learnIt(T, file) {
   const outOf = (s) => s.steps.reduce((n, x) => n + (x.k === "o" ? x.b.length : 0), 0);
   const main = [...all].sort((a, b) => outOf(b) - outOf(a))[0];
   if (!main || outOf(main) < 1024) throw new LearnError("There is no firmware update in this recording.", "no-update");
+  // Without its start the part that clears the chip may be missing, without its
+  // end the part that starts the firmware: what is left would look complete
+  if (!main.seen) throw new LearnError("The recording starts in the middle of the update. Start recording first, then start the update from the beginning.", "truncated");
+  if (main.ended == null && !all.some((s) => s.start > main.end)) throw new LearnError("The recording stops before the keyboard came back. Record the update again, and press Stop only when the keyboard works again.", "truncated");
   const enterStep = findEnter(all, main);
   const both = all.filter((s) => s !== main && s.dev.vid === main.dev.vid && s.dev.pid === main.dev.pid && s.start < main.end && s.end > main.start && s.steps.some((x) => x.k !== "i"));
   if (both.length) throw new LearnError("The maker's program talks to the keyboard on two channels at once. Soul HE can't follow that yet.", "layout", { enter: enterStep });
@@ -698,9 +702,10 @@ function timing(ctx) {
 // Into update mode
 //--------------------------------------------------------------------+
 function findEnter(all, main) {
-  const before = all.filter((s) => s !== main && s.start < main.start && s.steps.some((x) => x.k !== "i") && s.end <= main.start + 1);
+  // the keyboard left before it came back in update mode; one that stayed is another one
+  const before = all.filter((s) => s !== main && s.start < main.start && s.steps.some((x) => x.k !== "i") && s.end <= main.start + 1 && s.ended != null && s.ended <= main.start + 1);
   if (!before.length) return null;
-  const from = before.reduce((a, b) => (b.end >= a.end ? b : a));
+  const from = before.reduce((a, b) => (b.ended >= a.ended ? b : a));
   const host = from.steps.filter((x) => x.k !== "i");
   const last = host[host.length - 1];
   let steps = from.steps.filter((x) => x.t >= last.t - 2000);

@@ -4,6 +4,7 @@
 //   send(ch, bytes)          the PC sends
 //   read(ch, bytes, length)  the PC asks (feature report, control read) -> bytes, or null when refused
 //   next(ms, ch)             what the keyboard sends by itself -> { ch, bytes } or null after ms
+//   drop()                   throws away what has come in and nobody asked for yet -> [{ ch, bytes }]
 //   close()
 //
 // ch and bytes are as in trace.mjs: control transfers carry wValue and wIndex
@@ -29,7 +30,7 @@ function inbox() {
         wait.push(w);
       });
     },
-    get size() { return q.length; },
+    clear() { return q.splice(0); },
   };
 }
 
@@ -75,6 +76,7 @@ export function hidLink(devices, { collections = null } = {}) {
       if (ch && !ch.r && x.r && pick("in", 0).inside) { const b = new Uint8Array(x.b.length + 1); b[0] = x.r; b.set(x.b, 1); return { ch: { k: "in", r: 0 }, bytes: b }; }
       return { ch: { k: "in", r: x.r }, bytes: x.b };
     },
+    drop() { return box.clear().map((x) => ({ ch: { k: "in", r: x.r }, bytes: x.b })); },
     close() { for (const f of on) f(); },
   };
 }
@@ -101,7 +103,7 @@ export function usbLink(dev, { packet = 512 } = {}) {
     async next(ms, ch) {
       if (!ch || ch.k !== "bulkin") return null;
       let p = pend.get(ch.ep);                                    // a read that ran out of time is still there: keep it
-      if (!p) { p = dev.transferIn(ch.ep, packet).then((r) => ({ r }), (e) => ({ e })); pend.set(ch.ep, p); }
+      if (!p) { const read = { got: null }; p = read.p = dev.transferIn(ch.ep, packet).then((r) => (read.got = { r }), (e) => (read.got = { e })); pend.set(ch.ep, read); } else p = p.p;
       let t; const late = new Promise((res) => { t = setTimeout(() => res(null), ms); });
       const x = await Promise.race([p, late]);
       clearTimeout(t);
@@ -110,6 +112,11 @@ export function usbLink(dev, { packet = 512 } = {}) {
       if (x.e) throw x.e;
       ok(x.r, "a read");
       return { ch, bytes: Uint8Array.from(u8(x.r.data)) };
+    },
+    drop() {
+      const out = [];
+      for (const [ep, x] of [...pend]) if (x.got?.r?.data) { pend.delete(ep); out.push({ ch: { k: "bulkin", ep }, bytes: Uint8Array.from(u8(x.got.r.data)) }); }
+      return out;
     },
     close() {},
   };
@@ -125,6 +132,7 @@ export function pretendLink(device) {
     now: () => t, sleep: async (ms) => { t += ms; device.tick?.(ms, say); },
     async send(ch, b) { t += 0.1; await device.send(ch, Uint8Array.from(b), say); },
     async read(ch, b) { t += 0.1; const a = await device.read(ch, Uint8Array.from(b)); return a ? Uint8Array.from(a) : null; },
+    drop: () => q.splice(0),
     async next(ms) { if (q.length) return q.shift(); t += ms; device.tick?.(ms, say); return q.shift() || null; },
     close() {},
   };

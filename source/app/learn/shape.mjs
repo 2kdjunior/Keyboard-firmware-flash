@@ -147,6 +147,10 @@ function betweenRules(X, row, from, noise) {
   let rules = [...by.values()].map((g) => ({ P: g.reduce((a, s) => gcd(a, s.rb), 0), g }));
   const choose = (s, R) => { let r = null; for (const x of R) if (x.at === s.rb) return x; else if (x.P && s.rb % x.P === 0 && (!r || x.P > r.P)) r = x; return r; };
   const wrong = (R) => slots.filter((s) => { const r = choose(s, R); return !r || r.g[0].sig !== s.sig; }).length;
+  // one or two places with nothing new in them, only something once more or once less than
+  // everywhere else: lost, late or twice in the recording. Chance, not a rule
+  const asked = (s) => s.items.filter((x) => x.k !== "i").map(sigOf), often = rules.filter((r) => r.g.length > 2);
+  if (rules.some((r) => r.g.length <= 2 && r.g.some((s) => { const q = choose(s, often), usual = q && asked(q.g[0]); return q && asked(s).every((m) => usual.includes(m)); }))) return null;
   if (wrong(rules)) {
     // a few places that are different: remembered by their place
     const odd = rules.filter((r) => r.g.length <= 2), rest = rules.filter((r) => r.g.length > 2);
@@ -167,6 +171,9 @@ function unpipe(X, row) {
   const ins = part.filter((x) => x.k === "i" && !x.car);
   const per = Math.floor(ins.length / L.length);
   if (!per || per > 2) return null;
+  // (never before its question: then something came twice)
+  let asked = 0, said = 0;
+  for (const x of part) if (x.car) asked++; else if (++said > per * asked) return null;
   const extra = ins.slice(per * L.length), out = [];
   L.forEach((x, i) => { out.push(x, ...ins.slice(i * per, (i + 1) * per)); });
   return [...X.slice(0, a), ...out, ...extra, ...X.slice(z)];
