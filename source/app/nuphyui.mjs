@@ -85,9 +85,9 @@ const run = (fn) => async () => {
 
 // In a browser tab the update-mode device is new and needs the user's OK
 // (a click); the Windows program allows 19F5 by itself
-async function updateDevice(ms = 10000) {
+async function updateDevice(sent, ms = 10000) {
   const match = (d) => nuphyKind(d) === "update";
-  let up = await waitFor(match, ms);
+  let up = await waitFor((d, i, all) => match(d) && !all.includes(sent), ms);   // sent: the keyboard that was asked to switch, it goes away first
   if (!up && !desktop() && navigator.hid?.requestDevice) {
     const slot = box.querySelector("#nuphyallow");
     up = await new Promise((resolve) => {
@@ -111,11 +111,15 @@ async function toUpdateMode(normals) {
   if ((await hidDevices()).some((x) => nuphyKind(x) === "update")) throw new Error("Another keyboard is plugged in and in update mode. Unplug it first, so the right one gets the firmware. Nothing was sent.");
   progress(true, 0, "Switching the keyboard to NuPhy's update mode");
   await enterUpdateMode(d);
+  return d;
 }
 
+// Gives what was plugged in while it wrote: that is not the keyboard coming back
 async function write(up, check, title) {
+  const before = await hidDevices();
   await flashNuphy(hidIo(up), check, { progress: (f, t) => progress(true, f, `${title}: ${t}`) });
   try { await up.close(); } catch { /* it restarts */ }
+  return before;
 }
 
 //--------------------------------------------------------------------+
@@ -167,15 +171,15 @@ async function install(devices, fromUpdate) {
     "It goes on through NuPhy's own update mode, which stays on the keyboard and is never written. The way back is NuPhy's updater (nuphy.io) with the stock file, or Put the stock firmware back in this box.\n\n" +
     "Not yet run on a real Air75 HE. NuPhy's settings for this keyboard (keymap, actuation, lighting) are replaced; the stock firmware brings NuPhy's defaults back.\n\nDon't unplug the keyboard until it says it is done.")) return;
   const title = `Installing ${FIRMWARE_NUPHY.name} ${FIRMWARE_NUPHY.version}`;
-  if (!fromUpdate) await toUpdateMode(devices);
+  const sent = fromUpdate ? null : await toUpdateMode(devices);
   progress(true, 0, "Waiting for NuPhy's update mode");
-  const up = fromUpdate ? oneKeyboard(devices.filter((d) => nuphyKind(d) === "update"), "in update mode") : await updateDevice();
+  const up = fromUpdate ? oneKeyboard(devices.filter((d) => nuphyKind(d) === "update"), "in update mode") : await updateDevice(sent);
   if (!up.opened) await up.open();
-  await write(up, check, title);
+  const before = await write(up, check, title);
   set(KEY.inst, { version: FIRMWARE_NUPHY.version, when: new Date().toISOString() });
   progress(true, 1, "Waiting for Soul to start");
   // (the update-mode device that took the file drops off USB first: a new one means the bootloader stayed)
-  const back = await waitFor((d) => isSoul(d) || (nuphyKind(d) === "update" && d !== up), 20000);
+  const back = await waitFor((d) => !before.includes(d) && (isSoul(d) || nuphyKind(d) === "update"), 20000);
   if (back && isSoul(back)) say(`${FIRMWARE_NUPHY.name} ${FIRMWARE_NUPHY.version} is on, with no case opening. Press Connect the keyboard at the top for its settings. The way back stays the same: NuPhy's updater with the stock file.`, "ok");
   else if (back) say("Written and checked, but NuPhy's bootloader stayed in update mode, so Soul did not start. The keyboard is safe there: put the stock firmware back (below, or NuPhy's updater).", "bad");
   else say("Written and checked. If Soul does not show up, unplug the keyboard and plug it back in. If it comes back in NuPhy's update mode, put the stock firmware back from there.", "bad");
@@ -188,13 +192,13 @@ async function putStock(devices, fromUpdate, file) {
   if (!check.ok) throw new Error(`That file can't go on this keyboard, so nothing was written: ${check.errors.join(" ")}`);
   if (!confirm(`Put the NuPhy stock firmware ${f.name} back on the Air75 HE?\n\nIt goes on through NuPhy's own update mode, as NuPhy's updater does.`)) return;
   const title = "Putting the stock firmware back";
-  if (!fromUpdate) await toUpdateMode(devices);
+  const sent = fromUpdate ? null : await toUpdateMode(devices);
   progress(true, 0, "Waiting for NuPhy's update mode");
-  const up = fromUpdate ? oneKeyboard(devices.filter((d) => nuphyKind(d) === "update"), "in update mode") : await updateDevice();
+  const up = fromUpdate ? oneKeyboard(devices.filter((d) => nuphyKind(d) === "update"), "in update mode") : await updateDevice(sent);
   if (!up.opened) await up.open();
-  await write(up, check, title);
+  const before = await write(up, check, title);
   progress(true, 1, "Waiting for the stock firmware to start");
-  const back = await waitFor((d) => d.vendorId === NUPHY_VID && d.productId === PID_AIR75HE, 20000);
+  const back = await waitFor((d) => !before.includes(d) && d.vendorId === NUPHY_VID && d.productId === PID_AIR75HE, 20000);
   if (back) { localStorage.removeItem(KEY.inst); say("The stock NuPhy firmware is back on the keyboard.", "ok"); }
   else say("Written and checked. If the keyboard does not start by itself, unplug it and plug it back in.", "bad");
 }

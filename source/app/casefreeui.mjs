@@ -194,6 +194,7 @@ export function createCaseFreeUI(ctx) {
     if (!d) throw new Error("Could not reach the keyboard's settings channel. Close the MadLions web page or other keyboard apps and try again.");
     if (!d.opened) await d.open();
     await d.sendReport(0, stockToUpdaterPacket()).catch(() => {});
+    return d;
   }
   // Every MadLions write keeps a log of what was sent and every answer, and
   // what the keyboard came back as. It is saved to Documents\Soul HE\
@@ -207,20 +208,25 @@ export function createCaseFreeUI(ctx) {
   // pid: the keyboard's normal product ID, or null for a keyboard Soul runs on
   // (boots: its update mode; by default any MadLions updater, when the caller
   // made sure no other one is plugged in).
+  // sent: the device that was asked to switch; it goes away before its updater shows up.
   // onUpdater(device): called once its updater is there, before anything is written.
-  async function ml2Write(pid, image, title, { watchMs = 15000, saveLog = true, onUpdater = null, boots = pid != null ? ML2_BOOT[pid] : ML2_BOOT_PIDS } = {}) {
+  async function ml2Write(pid, image, title, { watchMs = 15000, saveLog = true, onUpdater = null, sent = null, boots = pid != null ? ML2_BOOT[pid] : ML2_BOOT_PIDS } = {}) {
     const log = [`keyboard ${pid != null ? "373B:" + hex4(pid) : "running Soul"}, image ${image.length} bytes, first words ${[0, 4].map((o) => (image[o] | (image[o + 1] << 8) | (image[o + 2] << 16) | (image[o + 3] << 24)) >>> 0).map((v) => v.toString(16).padStart(8, "0")).join(" ")}`];
     ctx.flashShow(true, title, 0, "Waiting for the MadLions updater");
-    let up = await ctx.waitFor((d) => d.vendorId === 0x373b && boots.includes(d.productId) && ctx.hasPage(d, UPDATER_USAGE.usagePage), 20000);
+    const isUp = (d) => d.vendorId === 0x373b && boots.includes(d.productId) && ctx.hasPage(d, UPDATER_USAGE.usagePage);
+    let up = await ctx.waitFor((d, i, all) => isUp(d) && !all.includes(sent), 20000);
     if (!up && !desktop) {
       try { [up] = await navigator.hid.requestDevice({ filters: boots.map((p) => ({ vendorId: 0x373b, productId: p })) }); } catch { up = null; }
     }
     if (!up) throw new Error("The keyboard did not switch to update mode. Nothing was written. Unplug it, plug it back in, and try again.");
-    onlyOne((await ctx.hidDevices()).filter((d) => d.vendorId === 0x373b && boots.includes(d.productId) && ctx.hasPage(d, UPDATER_USAGE.usagePage)), "in update mode");
+    onlyOne((await ctx.hidDevices()).filter(isUp), "in update mode");
     log.push(`updater 373B:${hex4(up.productId)} "${up.productName || ""}", collections ${up.collections.map((c) => `${c.usagePage.toString(16)}/${c.usage.toString(16)} in ${(c.inputReports || []).map((r) => r.reportId).join(",")} out ${(c.outputReports || []).map((r) => r.reportId).join(",")}`).join("; ")}`);
     onUpdater?.(up);
     if (!up.opened) await up.open();
     await ctx.sleepMs(2000);   // MadLions' own page waits 2 s after it opens the updater
+    const before = await ctx.hidDevices();   // what is plugged in now is not the keyboard coming back
+    onlyOne(before.filter(isUp), "in update mode");
+    const fresh = (d) => !before.includes(d);
     let res;
     try {
       res = await writeImage(hidExchange(up, 64, 2000, { accept: updaterReply, log }), image, (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs, V2);
@@ -241,6 +247,7 @@ export function createCaseFreeUI(ctx) {
     for (;;) {
       await ctx.sleepMs(100);
       let devs; try { devs = await ctx.hidDevices(); } catch { devs = []; }
+      devs = devs.filter((d) => fresh(d) || isBoot(d));
       const now = devs.some(isSoul) ? "soul" : devs.some(isApp) ? "app" : devs.some(isBoot) ? "updater" : "none";
       const t = at();
       if (now !== state) {
@@ -265,7 +272,7 @@ export function createCaseFreeUI(ctx) {
       const where = await saveUpdaterLog(log, "The write finished but the keyboard came back in update mode (or not at all).");
       log.where = where;
     }
-    return { back, log, timing };
+    return { back, log, timing, fresh };
   }
 
   async function ml2Install(k) {
@@ -281,16 +288,16 @@ export function createCaseFreeUI(ctx) {
       `After it restarts, ${ready ? `Soul sets up its keys with the ready-made key map (${ready.check.length} keys to press)` : "the key finder asks you to press every key once"}, unless Soul has set them up on it before.`)) return;
     const title = `Installing Soul AT32 ${soul.version}`;
     ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
-    if (k.kind !== "updater") await ml2ToUpdater(k);
+    const sent = k.kind !== "updater" ? await ml2ToUpdater(k) : null;
     ctx.dropKeyboard();
     let mode = null;
-    const { back, log } = await ml2Write(pid, soul.bytes, title, { onUpdater: (up) => { mode = up.productId; } });
+    const { back, log, fresh } = await ml2Write(pid, soul.bytes, title, { sent, onUpdater: (up) => { mode = up.productId; } });
     if (back && back.vendorId === 0x373b && ML2_BOOT_PIDS.includes(back.productId))
       throw new Error(`Soul AT32 was written, but the keyboard came back in MadLions' update mode, so its updater did not start it. Put the stock firmware back from here.${log.where ? ` A log is saved in ${log.where}. To send it, drag it into Tell us how it went.` : ""}`);
     setInstalled({ vendor: VENDOR.madlions, id: pid });
     if (back && isSoul(back)) noteSoulMode(mode);
     ctx.flashShow(true, title, 1, "Waiting for Soul to start");
-    await afterSoul();
+    await afterSoul(fresh);
   }
 
   // The start-up test: Soul AT32's test build (FIRMWARE_ML2_TEST) goes on
@@ -308,9 +315,9 @@ export function createCaseFreeUI(ctx) {
       `If Soul starts, it stays on (the test copy is a whole Soul AT32) and the key finder comes next. If the keyboard goes back to update mode, the time it took says why: put the stock firmware back with the button, and drag the log it saves into Tell us how it went.`)) return;
     const title = "Start-up test";
     ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
-    if (k.kind !== "updater") await ml2ToUpdater(k);
+    const sent = k.kind !== "updater" ? await ml2ToUpdater(k) : null;
     ctx.dropKeyboard();
-    const { log, timing } = await ml2Write(pid, soul.bytes, title, { watchMs: 90000, saveLog: false });
+    const { log, timing, fresh } = await ml2Write(pid, soul.bytes, title, { sent, watchMs: 90000, saveLog: false });
     const v = ml2StartVerdict(timing);
     log.push(`start-up test: ${v.code}: ${v.text}`);
     const where = await saveUpdaterLog(log, `Start-up test (Soul-AT32-ML2-test ${soul.version}): ${v.text}`);
@@ -319,7 +326,7 @@ export function createCaseFreeUI(ctx) {
       setInstalled({ vendor: VENDOR.madlions, id: pid });
       status(`Start-up test: ${v.text}${saved_}`, "ok");
       ctx.flashShow(true, title, 1, "Waiting for Soul to start");
-      await afterSoul();
+      await afterSoul(fresh);
       return;
     }
     status(`Start-up test: ${v.text}${saved_} Put the stock firmware back with the button.`, "bad");
@@ -431,11 +438,11 @@ export function createCaseFreeUI(ctx) {
     status(`Found the stock firmware${pkg.version ? " " + pkg.version : ""} for the ${ryLabel(v)} in ${f.name}. It is for this model (going by ${how}), and it is saved${where ? ` (${where})` : ""}. Nothing in the file was run. Now press Install Soul AT32.`, "ok");
   }
 
-  async function ryOpenUpdater(title, boot = bootOf(null)) {
+  async function ryOpenUpdater(title, boot = bootOf(null), sent = null) {
     ctx.flashShow(true, title, 0, "Waiting for RongYuan's updater");
     // exactly the update mode the stock copy names, nothing that only looks like it
     const match = (d) => isBoot(d, boot) && ctx.hasPage(d, RY_BOOT_USAGE.usagePage);
-    let up = await ctx.waitFor(match, 20000);
+    let up = await ctx.waitFor((d, i, all) => match(d) && !all.includes(sent), 20000);
     if (!up && !desktop) {
       try { [up] = await navigator.hid.requestDevice({ filters: [{ vendorId: boot.vid, productId: boot.pid }] }); } catch { up = null; }
     }
@@ -445,10 +452,13 @@ export function createCaseFreeUI(ctx) {
     if (!up.opened) await up.open();
     return up;
   }
+  // Gives fresh(device): not plugged in while it wrote, so it can be the keyboard coming back
   async function ryWriteTo(up, slice, title) {
+    const before = await ctx.hidDevices();
     await ryWrite((f) => up.sendFeatureReport(0, f), async () => view(await up.receiveFeatureReport(0)), slice,
       (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs);
     try { await up.close(); } catch { /* it restarts */ }
+    return (d) => !before.includes(d);
   }
 
   async function ryInstall(k, devId, { oneWay = false } = {}) {
@@ -478,6 +488,7 @@ export function createCaseFreeUI(ctx) {
     }
     const title = `Installing Soul AT32 ${soul.version}`;
     const boot = v.boot;
+    let sent = null;
     if (!isBoot(k, boot)) {
       if ((await ctx.hidDevices()).some((d) => isBoot(d, boot))) throw new Error("Another keyboard is plugged in and in update mode. Unplug it first, so the right one gets Soul. Nothing was sent.");
       ctx.flashShow(true, title, 0, "Switching the keyboard to update mode");
@@ -485,18 +496,18 @@ export function createCaseFreeUI(ctx) {
       // plugged in since the card asked: the keyboard says again which it is
       const now = await ryInfo(k, true);
       if (now.devId !== devId) throw new Error(now.devId ? `This is another model now (${now.devId}, not ${devId}). Look at its card again first. Nothing was sent.` : `The keyboard did not say which model it is (${now.error}). Unplug it, plug it back in and try again. Nothing was sent.`);
-      const d = ryNormal(k);
+      const d = sent = ryNormal(k);
       if (!d.opened) await d.open();
       await d.sendFeatureReport(0, ryIspPrepare());
       await ctx.sleepMs(100);
       await d.sendFeatureReport(0, ryEnterUpdater()).catch(() => {});   // it restarts at once
       ctx.dropKeyboard();
     }
-    const up = await ryOpenUpdater(title, boot);
-    await ryWriteTo(up, rySlice(soul.bytes), title);
+    const up = await ryOpenUpdater(title, boot, sent);
+    const fresh = await ryWriteTo(up, rySlice(soul.bytes), title);
     setInstalled({ vendor: VENDOR.rongyuan, id: devId, boot, ...(oneWay ? { oneWay: true } : {}) });
     ctx.flashShow(true, title, 1, "Waiting for Soul to start");
-    await afterSoul();
+    await afterSoul(fresh);
   }
 
   async function ryPutBack(stock, title = "Putting the stock firmware back") {
@@ -504,22 +515,22 @@ export function createCaseFreeUI(ctx) {
     const boot = bootOf(stock);
     const up = await ryOpenUpdater(title, boot);
     noteSoulMode(RY_BOOT_PID, false);
-    await ryWriteTo(up, rySlice(stock.bytes), title);
-    const back = await ctx.waitFor((d) => isRyStock(d, boot), 20000);
+    const fresh = await ryWriteTo(up, rySlice(stock.bytes), title);
+    const back = await ctx.waitFor((d) => fresh(d) && isRyStock(d, boot), 20000);
     status(back ? "The stock firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
   }
 
   const isRyStock = (d, boot) => (d.vendorId === RY_VID || RY_OWN_VIDS.includes(d.vendorId)) && !isBoot(d, boot) && !isBoot(d, bootOf(null));
 
-  async function afterSoul() {
-    const back = await ctx.waitFor(isSoul, 20000);
+  async function afterSoul(fresh) {
+    const back = await ctx.waitFor((d) => fresh(d) && isSoul(d), 20000);
     ctx.flashShow(false);
     if (!back) {
       status("Written. If Soul does not show up, unplug the keyboard and plug it back in. If it still doesn't, it went back to the maker's update mode by itself (its safety net): put the stock firmware back, or install Soul again, from there.", "bad");
       return ctx.scan();
     }
     status("Soul AT32 is on, with no case opening.", "ok");
-    await ctx.connectSoul();
+    await ctx.connectSoul(back);
   }
 
   //--------------------------------------------------------------------
@@ -549,7 +560,8 @@ export function createCaseFreeUI(ctx) {
     const wasSetUp = kb ? (await kb.cmd(0xd8))[2] === 1 : null;
     const kept = kb ? settingsKept(vendor, buildVersion(await buildOnKeyboard(kb, vendor))) : true;
     if (wasSetUp && !kept && !confirm(`This keyboard's Soul AT32 is an early one that kept its settings in another place.\n\nThe keys stay set up, but actuation, Rapid Trigger, key changes and the rest start fresh.\n\nUpdate to ${soul.version}?`)) return;
-    const plugged = await ctx.hidDevices();
+    const plugged = await ctx.hidDevices(), sent = kb ? plugged.find(isSoul) : null;
+    let fresh;
     if (plugged.filter(isSoul).length > (kb ? 1 : 0)) throw new Error("Another Soul keyboard is plugged in. Unplug it first, so it is clear which one gets the update. Nothing was changed.");
     if (kb && plugged.some(isUpdaterOf(vendor)))
       throw new Error(`Another keyboard is plugged in and in ${makerOf(vendor)}'s update mode. Unplug it first, so the update goes to the right keyboard. Nothing was changed.`);
@@ -560,18 +572,20 @@ export function createCaseFreeUI(ctx) {
     if (kb && vendor === VENDOR.rongyuan) noteSoulMode(RY_BOOT_PID);
     if (kb) await soulLeave(kb, 0);
     if (vendor === VENDOR.madlions) {
-      const { back, log } = await ml2Write(null, soul.bytes, title, { onUpdater: (up) => noteSoulMode(up.productId), ...(kb ? {} : { boots: [k.productId] }) });
+      const { back, log, fresh: f } = await ml2Write(null, soul.bytes, title, { sent, onUpdater: (up) => noteSoulMode(up.productId), ...(kb ? {} : { boots: [k.productId] }) });
+      fresh = f;
       if (back && isUpdaterOf(vendor)(back))
         throw new Error(`Soul AT32 ${soul.version} was written, but the keyboard came back in MadLions' update mode instead of starting it. ${again}${log.where ? ` A log is saved in ${log.where}. To send it, drag it into Tell us how it went.` : ""}`);
     } else {
-      const up = await ryOpenUpdater(title, k ? { vid: k.vendorId, pid: k.productId } : bootOf(leftFrom ? installedFor(leftFrom.id) : null)).catch((e) => { throw new Error(`${e.message} Then press Install Soul AT32 ${soul.version} on its card.`); });
-      try { await ryWriteTo(up, rySlice(soul.bytes), title); } catch (e) { throw new Error(`${e.message} ${again}`); }
+      const up = await ryOpenUpdater(title, k ? { vid: k.vendorId, pid: k.productId } : bootOf(leftFrom ? installedFor(leftFrom.id) : null), sent).catch((e) => { throw new Error(`${e.message} Then press Install Soul AT32 ${soul.version} on its card.`); });
+      try { fresh = await ryWriteTo(up, rySlice(soul.bytes), title); } catch (e) { throw new Error(`${e.message} ${again}`); }
     }
     ctx.flashShow(true, title, 1, "Waiting for Soul to start");
-    if (!(await ctx.waitFor(isSoul, 20000)))
+    const soulBack = await ctx.waitFor((d) => fresh(d) && isSoul(d), 20000);
+    if (!soulBack)
       throw new Error(`Soul AT32 ${soul.version} was written, but Soul has not shown up yet. Unplug the keyboard and plug it back in. If it comes back in update mode, press Install Soul AT32 ${soul.version} on its card.`);
     ctx.flashShow(false);   // before it connects: that sets which buttons work
-    await ctx.connectSoul();
+    await ctx.connectSoul(soulBack);
     const now = ctx.link?.();
     const key = now ? await buildOnKeyboard(now, vendor) : null;
     if (key && key !== buildOfFile(soul.bytes, vendor))
@@ -590,20 +604,20 @@ export function createCaseFreeUI(ctx) {
     if (!stock) throw new Error("The saved stock firmware is missing from this program. Press Restart in update mode, then Install a firmware file there.");
     if (!confirm("Put the stock firmware back?\n\nSoul's wiring and settings are wiped first, so the stock firmware starts clean.")) return;
     await noneWaiting(vendor === VENDOR.madlions ? isUpdaterOf(vendor) : (d) => isBoot(d, bootOf(stock.boot ? stock : inst)));
-    onlyOne((await ctx.hidDevices()).filter(isSoul), "running Soul", "Nothing was sent.");
+    const sent = onlyOne((await ctx.hidDevices()).filter(isSoul), "running Soul", "Nothing was sent.");
     ctx.flashShow(true, "Putting the stock firmware back", 0, "Restarting in update mode");
     await soulLeave(kb, 1);
     if (vendor === VENDOR.madlions) {
       const title = "Putting the stock firmware back";
-      await ml2Write(inst.id, parseStockV2(stock.bytes, inst.id).image, title, { onUpdater: (up) => noteSoulMode(up.productId, false) });
-      const back = await ctx.waitFor((d) => d.vendorId === 0x373b && d.productId === inst.id, 15000);
+      const { fresh } = await ml2Write(inst.id, parseStockV2(stock.bytes, inst.id).image, title, { sent, onUpdater: (up) => noteSoulMode(up.productId, false) });
+      const back = await ctx.waitFor((d) => fresh(d) && d.vendorId === 0x373b && d.productId === inst.id, 15000);
       status(back ? "The stock MadLions firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
     } else {
       const boot = bootOf(stock.boot ? stock : inst);
-      const up = await ryOpenUpdater("Putting the stock firmware back", boot);
+      const up = await ryOpenUpdater("Putting the stock firmware back", boot, sent);
       noteSoulMode(RY_BOOT_PID, false);
-      await ryWriteTo(up, rySlice(stock.bytes), "Putting the stock firmware back");
-      const back = await ctx.waitFor((d) => isRyStock(d, boot), 20000);
+      const fresh = await ryWriteTo(up, rySlice(stock.bytes), "Putting the stock firmware back");
+      const back = await ctx.waitFor((d) => fresh(d) && isRyStock(d, boot), 20000);
       status(back ? "The stock firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
     }
     ctx.scan();

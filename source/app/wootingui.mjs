@@ -154,7 +154,7 @@ export function mountWooting(box, env = {}) {
     ].filter((x) => x != null).join("\r\n");
     let where = "";
     const d = desktop();
-    if (d?.saveInfo) where = await d.saveInfo(`Wooting-${m.name.replace(/\W+/g, "-")}-before-Soul-${info.read.slice(0, 10)}.txt`, text).catch(() => "");
+    if (d?.saveInfo) where = await d.saveInfo(`Wooting-${m.name.replace(/\W+/g, "-")}-before-Soul-${info.read.slice(0, 19).replace(/[:T]/g, "-")}.txt`, text).catch(() => "");
     try { localStorage.setItem(SAVED(base), JSON.stringify({ ...info, plan: true, where })); } catch { /* full */ }
     status(`Saved what the ${m.name} reports${info.version ? ` (stock firmware ${info.version})` : ""}${where ? ` in ${where}` : ""}, and the way back is Wootility. Now Install Soul can be used.`, "ok");
   }
@@ -219,8 +219,9 @@ export function mountWooting(box, env = {}) {
       } finally { bl.close(); }
       try { localStorage.setItem(INSTALLED, JSON.stringify({ base, version: im.version, when: new Date().toISOString() })); } catch { /* full */ }
       progress(true, title, 1, "Waiting for Soul to start");
-      const back = await waitFor((d) => (d.vendorId === SOUL.vendorId && d.productId === SOUL.productId)
-        || (d.vendorId === WOOTING_VID && baseOf(d.productId) === base && !isUpdateMode(d.productId)), 20000);
+      // (list: what was plugged in before the write is not the keyboard coming back)
+      const back = await waitFor((d) => !list.includes(d) && ((d.vendorId === SOUL.vendorId && d.productId === SOUL.productId)
+        || (d.vendorId === WOOTING_VID && baseOf(d.productId) === base && !isUpdateMode(d.productId))), 20000);
       const still = !back && (await devices()).some(match);
       status(back ? `Soul ${im.version} is on the ${m.name}, written and checked through Wooting's own bootloader. To go back to stock, use Wootility (Back to stock on the card).`
         : still ? `Written and checked, but the ${m.name} is still in Wooting's update mode. Unplug it and plug it back in. If it stays there, Install again, or let Wootility restore the stock firmware.`

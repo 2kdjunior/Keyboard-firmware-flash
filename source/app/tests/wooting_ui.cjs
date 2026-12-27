@@ -15,6 +15,7 @@
 //  G. (inside A) Soul running: "Put it in Wooting's update mode" sends Soul's
 //     own command (64-byte report, byte 0 = 2), the bootloader shows up; a
 //     replug starts Soul again, and its card is found by USB name alone.
+//  H. Another Soul keyboard next to it is not "Soul is on".
 //  F. 60HE+ (31E3:1320, bootloader 2.0, 64-byte reports, no LastBlock) with
 //     the real Soul 60HE+ build: installed, Fn + Backspace and Wootility as
 //     the way back (more in app/tests/wooting60_check.mjs).
@@ -42,7 +43,7 @@ const mock = ({ opts, imgB64, desktop }) => {
     return window.__fake;
   });
   Object.defineProperty(navigator, "hid", { value: {
-    getDevices: async () => (await ready).hid.getDevices(),
+    getDevices: async () => [...await (await ready).hid.getDevices(), ...(window.__others || [])],
     requestDevice: async (o) => (await ready).hid.requestDevice(o),
     addEventListener: (t, f) => { ready.then((fk) => fk.hid.addEventListener(t, f)); },
     removeEventListener() {},
@@ -240,6 +241,19 @@ const mock = ({ opts, imgB64, desktop }) => {
     ok(/Open Wootility/.test(back) && /Fn \+ Backspace/.test(back), "F: back to stock is Wootility, with Fn + Backspace");
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-wooting60-done.png" });
     ok(p.errs.length === 0, "F: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // H. Another Soul keyboard is plugged in, and the 80HE does not start
+  {
+    const p = await page({ soulIsImage: false });
+    await p.waitForSelector(card);
+    await p.click(`${card} >> text=1. Save its details and the way back`);
+    await waitStatus(p, /Saved what the Wooting 80HE reports/);
+    await p.evaluate(() => { window.__others = [{ vendorId: 0x1209, productId: 1, productName: "Soul 68 HE", collections: [{ usagePage: 0xffab, usage: 1 }], opened: false, open: async () => { throw new Error("busy"); }, close: async () => {}, addEventListener() {} }]; });
+    await p.click(`${card} >> text=Install Soul ${SOUL_V} (no case opening, beta)`);
+    await waitStatus(p, /is on the Wooting 80HE|Written and checked/);
+    ok(/^Written and checked, but|^Written and checked\. If Soul/.test(await p.textContent("#status")), "H: the other Soul keyboard is not taken for the one that was written");
     await p.close();
   }
 

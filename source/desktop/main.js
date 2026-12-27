@@ -345,11 +345,7 @@ ipcMain.handle("show-folder", (e, folder) => {
 // Documents\Soul HE\settings-backup (plain JSON, a name the page picks)
 ipcMain.handle("save-settings", (e, name, text) => {
   if (!/^[\w.-]{1,80}\.json$/.test(name) || typeof text !== "string" || text.length > 1e6) throw new Error("bad settings file");
-  const folder = path.join(docs(), "Soul HE", "settings-backup");
-  fs.mkdirSync(folder, { recursive: true });
-  const file = path.join(folder, name);
-  fs.writeFileSync(file, text);
-  return file;
+  return keepFile(path.join(docs(), "Soul HE", "settings-backup"), name, Buffer.from(text));   // another keyboard's file with that name stays
 });
 
 // The keyboard's settings, kept by itself (backups.js, app/autobackup.mjs)

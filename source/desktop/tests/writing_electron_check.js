@@ -30,6 +30,8 @@ app.whenReady().then(async () => {
   ok(!win.isDestroyed() && asked === 3, "so does Quit");
   const two = await js(`(async () => { const a = await soulDesktop.saveFirmware("stock", "t-stock.bin", new Uint8Array(9000).fill(1)); return [a, await soulDesktop.saveFirmware("stock", "t-stock.bin", new Uint8Array(9000).fill(2)), await soulDesktop.saveInfo("t-learned.json", "{}")]; })()`);
   ok(two[0] !== two[1] && fs.readFileSync(two[0])[5] === 1 && fs.readFileSync(two[1])[5] === 2 && fs.existsSync(two[2]), "copies never replace an older one, and a shared file can be saved");
+  const set = await js(`(async () => [await soulDesktop.saveSettings("t-set.json", "A"), await soulDesktop.saveSettings("t-set.json", "B"), await soulDesktop.saveSettings("t-set.json", "A")])()`);
+  ok(set[0] !== set[1] && set[2] === set[0] && fs.readFileSync(set[0], "utf8") === "A" && fs.readFileSync(set[1], "utf8") === "B", "settings of a second keyboard on the same day don't take the first one's file");
   await js('document.body.classList.remove("flashing"); 0'); await sleep(900);
   ok(!powerSaveBlocker.isStarted(0), "written: the PC may sleep again");
   await js('document.body.classList.add("flashing"); 0'); await sleep(900);

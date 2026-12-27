@@ -20,6 +20,7 @@
 //     anything else, nothing is written.
 //  G. A keyboard already in RongYuan's update mode (3151:502A, program
 //     erased): Install a firmware file takes the maker's update file too.
+//  H. Other keyboards plugged in next to the one that is written.
 // The Soul AT32 that starts is the real finder code (sa_bridge).
 // usage: node casefree_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py)
 const { chromium } = require("playwright");
@@ -150,7 +151,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     window.__ml2Stock = img;
     let soulBytes = null, testBytes = null;
     const stock = () => new Dev(0x373b, pid, name, [[1, 6], [0xff60, 0x61]], { report: async (d, p) => {
-      if (p[0] === 0x96 && p[1] === 0x96 && p[2] === 0x96 && p[3] === 0x98) { window.__log.push("to-updater"); later(300, () => { drop(d); add(updater()); }); }
+      if (p[0] === 0x96 && p[1] === 0x96 && p[2] === 0x96 && p[3] === 0x98) { window.__log.push("to-updater"); later(300, () => { drop(d); if (ml.second) add(new Dev(0x373b, boot, "MadLions updater", [[0xff, 1]], { report: () => { window.__log.push("second"); } })); add(updater()); }); }
     } });
     const updater = () => {
       let pages = 0;
@@ -168,6 +169,7 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
         if (p[1] === 0x02) setTimeout(() => d.reply(r), 33.5 * pages); else d.reply(r);
         if (p[1] === 0x96) later(200, async () => {
           drop(d);
+          if (ml.gone) return void window.__log.push("gone");
           soulBytes ??= new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-ML2-v1.18.1.bin")).arrayBuffer());
           if (same(chip.subarray(0x10000), soulBytes)) soulBoots(1, () => add(updater()));
           else if (same(chip.subarray(0x10000), img)) { window.__log.push("stock-back"); add(stock()); }
@@ -181,6 +183,8 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
       } });
     };
     add(stock());
+    // keyboards that were there all along: a Soul one, and a MadLions one on its stock firmware
+    if (ml.gone) { add(new Dev(0x1209, 0x0001, "Soul 68 HE", [[0xffab, 1]])); add(new Dev(0x373b, 0x1057, "MAD68 HE", [[1, 6]])); }
     window.soulDesktop = {
       downloadStock: async (vid, b, n, marks) => {
         window.__log.push(`download:${vid.toString(16)}:${b.toString(16)}`, "marks:" + JSON.stringify(marks));
@@ -598,6 +602,18 @@ const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
     ok((await p.evaluate(() => window.__log)).includes("stock-back"), "the maker's update file went on from update mode");
     ok(await p.evaluate(() => { const s = window.__ryStock, c = window.__chip; for (let i = 0; i < s.length; i++) if (c[0x5000 + i] !== s[i]) return false; for (let i = 0; i < 0x5000; i++) if (c[i] !== (i < 0x4000 ? (i * 7) & 255 : 0xff)) return false; return true; }), "its program part at 0x08005000 byte for byte, the bootloader area untouched");
     ok(p.errs.length === 0, "update mode: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+  // H. Other keyboards next to it
+  for (const [ml, re, what] of [[{ gone: true }, /Written\. If Soul does not show up/, "a Soul and a MadLions keyboard were there all along, this one never starts: not called done"],
+    [{ second: true }, /Two keyboards are in update mode\. Unplug the other one/, "two updaters turn up: nothing is written to either"]]) {
+    const p = await page("ml2", ml);
+    await p.click(".dev.casefree >> text=1. Save the stock firmware");
+    await waitStatus(p, /Saved the stock firmware 1\.03/);
+    await p.locator(".dev.casefree button:not([disabled])", { hasText: "Install Soul AT32 (no case opening)" }).click();
+    await waitStatus(p, new RegExp(`${re.source}|Soul AT32 is on|came back`), 90000).catch(() => {});
+    const log = await p.evaluate(() => window.__log);
+    ok(re.test(await text(p, "#status")) && !log.includes("second") && log.some((l) => /^erase/.test(l)) === !!ml.gone, `H: ${what} ${await text(p, "#status")}`);
     await p.close();
   }
   fs.rmSync(pkgDir, { recursive: true, force: true });

@@ -8,6 +8,7 @@
 //     stock info block; back to stock from Soul (LEAVE 1 -> update mode ->
 //     the kept stock program), byte for byte; only the one write packet sent.
 //  C. An updater with no W669 program: refused, nothing kept, nothing sent.
+//  D. Another Soul keyboard next to it is not "Soul is on".
 // usage: PORT=8743 node w669_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
@@ -39,6 +40,7 @@ const mock = () => {
       plug: add, unplug: drop, stockApp,
       onApp: async (kind) => {
         if (kind === "soul") {
+          if (window.__gone) return null;
           const d = new F.FakeHid(0x1209, 0x0001, "Soul AT32", [{ usagePage: 0xffab, usage: 1 }], async (dev, q) => {
             (window.__soulCmds ||= []).push([...q.subarray(0, 2)]);
             if (q[0] === 0xd7) { drop(dev); if (q[1] === 1) window.__kb.mem.fill(0xff, 0x10000, 0x10800); window.__kb.plugUpdate(); }
@@ -142,6 +144,22 @@ const mock = () => {
     await msg(p, /No stock firmware for this keyboard in other\.exe/);
     ok(await p.isDisabled('#w669card button:has-text("2. Install")') && (await p.evaluate(() => window.__kb.sent.length)) === 0, "refused: nothing kept, Install off, nothing sent");
     ok(p.errs.length === 0, "C: no page errors " + JSON.stringify(p.errs));
+    await p.close();
+  }
+
+  // D. Another Soul keyboard is plugged in, and this one does not start
+  {
+    const p = await page(soulImg);
+    await p.waitForSelector("#w669card");
+    await choose(p, "1. Keep the stock file", "updater.exe", exe);
+    await msg(p, /Kept: /);
+    await p.check("#w669ack");
+    await p.evaluate(() => { window.__gone = true; window.__add(new window.__F.FakeHid(0x1209, 0x0001, "Soul 68 HE", [{ usagePage: 0xffab, usage: 1 }], async () => {})); });
+    await p.click('#w669card button:has-text("2. Install")');
+    await p.waitForTimeout(600);
+    await p.evaluate(() => window.__kb.plugUpdate());
+    await msg(p, /is on, with no case opening|If Soul does not show up/);
+    ok(/If Soul does not show up/.test(await p.textContent("#w669msg")), "the other Soul keyboard is not taken for the one that was written");
     await p.close();
   }
   await b.close();
