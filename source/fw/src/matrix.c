@@ -1388,12 +1388,17 @@ MATRIX_COLD static void matrix_autosave(uint32_t now) {
  */
 MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
 #if defined(MATRIX_SHIFTS)
-  shift_left = 0;
-  if (!lost)
-    shift_from -= by * 16;
+  // (A shift is through, matrix_shift_frame: only what each key took more or
+  // less than the others)
+  const bool through = shift_n && !lost;
+  const int32_t most = ABS(cm16 - shift_from) / 64;
+  shift_left = shift_n = 0;
 #endif
   if (!lost)
     cm16 -= by * 16;
+#if defined(MATRIX_SHIFTS)
+  shift_from = cm16;
+#endif
 #if defined(MATRIX_LIVE)
   live16 = cm16;
 #if !defined(MATRIX_NO_COL_STEP)
@@ -1411,11 +1416,30 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
     intent_state_t *const st = &intent_state[i];
     if (km->adc_rest_value < 64)
       continue;
-    matrix_move_rest(i, REBASED(km->adc_rest_value));
+#if defined(MATRIX_SHIFTS)
+    int32_t more = 0;
+    if (through) {
+      by = (shift_key[i] - cm16 + 8) >> 4;
+      // Under a finger that may as well be the finger's. A rest that is too
+      // high is found as soon as the key is up, one that is too low is a key
+      // that looks pressed: so it goes up as far as a key may be off, and that
+      // of a key that has not moved at least not down
+      const bool moves = bitmap_get(shift_free, i);
+      if (km->is_pressed && !(moves && mf2_key[i].trend < 0)
+              ? km->adc_filtered + by >
+                    km->adc_rest_value + 2 * MATRIX_REBASE_LEFT
+              : moves)
+        more = M_MAX(0, (moves ? most : 0) - by);
+    }
+#else
+    const int32_t more = 0;
+#endif
+    matrix_move_rest(i, (uint16_t)(REBASED(km->adc_rest_value) + more));
     boot_rest[i] = km->adc_rest_value;
     uint32_t f = REBASED(km->adc_filtered);
-    if (lost) {
+    if (lost)
       f = (uint32_t)M_MAX(0, (int32_t)matrix_analog_read((uint8_t)i) - cm16 / 16);
+    if (lost || more) {
       rt_ext_adc[i] = st->ext_adc = (uint16_t)f;
       const uint8_t d =
           soul_dead_zone(SOUL_KEY(i), matrix_distance(i, (uint16_t)f));
@@ -1477,46 +1501,6 @@ MATRIX_COLD static void matrix_shift_begin(void) {
     }
     bitmap_set(shift_free, i, moves);
     shift_key[i] = (int16_t)(cm16 + own * 16);
-  }
-}
-
-/**
- * @brief ... and is through: what each key took differently goes into its rest
- */
-MATRIX_COLD static void matrix_shift_end(void) {
-  const int32_t all = ABS(cm16 - shift_from) / 64;
-  shift_left = 0;
-  shift_from = live16 = cm16;
-  for (uint32_t c = 0; c < ANALOG_MAX_COLUMNS; c++)
-    col_usual[c] = COL_USUAL_NEW;
-  for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    key_state_t *const km = &key_matrix[i];
-    intent_state_t *const st = &intent_state[i];
-    const int32_t rest = km->adc_rest_value;
-    if (rest < 64)
-      continue;
-    const int32_t own = (shift_key[i] - cm16 + 8) >> 4;
-    int32_t to = own;
-    const uint32_t f = (uint32_t)(km->adc_filtered + own);
-    // Under a finger that may as well be the finger's. A rest that is too high
-    // is found as soon as the key is up, one that is too low is a key that
-    // looks pressed: so it goes up as far as a key may be off, and that of a
-    // key that has not moved at least not down
-    const bool moves = bitmap_get(shift_free, i);
-    if (km->is_pressed ? f > (uint32_t)rest + 2 * MATRIX_REBASE_LEFT : moves)
-      to = M_MAX(own, moves ? all : 0);
-    matrix_move_rest(i, (uint16_t)(rest + to));
-    boot_rest[i] = (uint16_t)(rest + to);
-    km->adc_filtered = (uint16_t)f;
-    mf2_key[i].last = f << 20 | f << 4;
-    rt_ext_adc[i] = (uint16_t)(rt_ext_adc[i] + own);
-    st->ext_adc = (uint16_t)(st->ext_adc + own);
-    if (to != own)
-      km->extremum = st->extremum =
-          soul_dead_zone(SOUL_KEY(i), matrix_distance(i, (uint16_t)f));
-    WINDOW_MIN(i) = UINT16_MAX;
-    WINDOW_MAX(i) = 0;
-    quiet[i].adc = M_MAX(quiet[i].adc, QUIET_TURN);
   }
 }
 
@@ -2014,8 +1998,7 @@ MATRIX_COLD static void matrix_shift_frame(int32_t cm_by) {
     shift_left = 0;
     shift_n = (uint8_t)-SHIFT_NOT;
   } else if (!shift_left) {
-    matrix_shift_end();
-    shift_n = 0;
+    matrix_rebase(0, false);
   }
 }
 #endif
