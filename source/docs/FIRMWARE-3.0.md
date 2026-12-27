@@ -87,11 +87,11 @@ The same sources and compilers give the same bytes: `python3 tools/build_all.py 
 | `any/stm32f401.bin` | STM32F401 / F411, any start address | 1.19.0 | 97876 | depends on the keyboard | 13720 | `4a6b4f6c590d596539a164076a6825130803e16e0ac921e973a3388cb63633f2` |
 | `any/gd32f303.bin` | GD32F303, any start address | 1.19.0 | 87452 | depends on the keyboard | 2680 | `d6c7b9791ed9463202abcb5959c43396cdf8912a1b188e0b6d8d7a28c3a8e961` |
 | `any/n32g43x.bin` | N32G43x (N32G432 / N32G435), any start address | 1.19.0 | 86720 | depends on the keyboard | 2252 | `76de4d699db91fb2bfa22ed413a8a932e2f3847476e412489c034ebd58ea22be` |
-| `any/at32f405-small.bin` | Artery AT32F402 / AT32F405, any start address | 1.19.0 | 65632 | depends on the keyboard | 29368 | `66819458b381f6cd95c8c1b331fc71ba17e8de8832f9910f61b76f04a2ca31aa` |
-| `any/stm32f405-small.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.19.0 | 60836 | depends on the keyboard | 51448 | `ebbeda42914bcca73496dfd1cf8211ddea3dfaf59ab585074f26ccbb2a705e4f` |
-| `any/stm32f401-small.bin` | STM32F401 / F411, any start address | 1.19.0 | 60256 | depends on the keyboard | 18744 | `4c5eb17aa6323428704a18181d8d891453809bc581c677d1fb44f6c6324d70ce` |
-| `any/gd32f303-small.bin` | GD32F303, any start address | 1.19.0 | 55164 | depends on the keyboard | 4092 | `83d4dc7b1980b0ff681bba5302f2ffe050b107ba76601d4c72a260e6ec61d98d` |
-| `any/n32g43x-small.bin` | N32G43x (N32G432 / N32G435), any start address | 1.19.0 | 54212 | depends on the keyboard | 3232 | `3ab7ff5a2e0b482b2c53fad86d9943ae36f2698074cb3bd8a374f760890bbd11` |
+| `any/at32f405-small.bin` | Artery AT32F402 / AT32F405, any start address | 1.19.0 | 65500 | depends on the keyboard | 29368 | `e490fb55d4e1c28bd671e16a78aded5ef832749b75acdfabca8a953890c381ec` |
+| `any/stm32f405-small.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.19.0 | 60816 | depends on the keyboard | 51444 | `bef81a8cd51c1c976ab0d9455aff098b1a064422313d530e271b6936d6fa9952` |
+| `any/stm32f401-small.bin` | STM32F401 / F411, any start address | 1.19.0 | 60228 | depends on the keyboard | 18740 | `fd4b90f19c49cd4754bd9ca2df7d41f5613ceac3f4f7fdcbbcbb74dd5a441661` |
+| `any/gd32f303-small.bin` | GD32F303, any start address | 1.19.0 | 55092 | depends on the keyboard | 4092 | `3b12ce94dd17875067c97bbb3530565af47545d7f22fa36c0f898f012ccb5d56` |
+| `any/n32g43x-small.bin` | N32G43x (N32G432 / N32G435), any start address | 1.19.0 | 54188 | depends on the keyboard | 3232 | `a12941d6e10843348369926fb0ce7efd83efcaf8f5e85f5c6a92424d60e8ad0d` |
 | `any/soul-ch32v.bin` | ch32v30x, starts at 0x08000000 | 1.19.0 | 130348 | 25300 | 3120 | `c8dcb7bea4ca79d6a2d89ecb30b3cb62cc5c087c0ef72167af133908f6dfadcf` |
 | `any/soul-ch32v-96k.bin` | ch32v30x, starts at 0x08000000 | 1.19.0 | 131160 | 16296 | 18656 | `8823c5758f8cd5b31a6226ef45a1bbbde252711a3488e0ab12af9c0d51a28dbc` |
 | `any/soul-ch32v-xsyd.bin` | ch32v30x, starts at 0x08004000 | 1.19.0 | 130396 | 8868 | 3120 | `a5140582cc7561fad34ab4c8fcc1b723040c11ff7ca0e3778646759139a5913b` |
