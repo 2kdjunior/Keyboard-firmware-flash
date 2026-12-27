@@ -19,6 +19,8 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   const text = (s) => page.textContent(s), nav = (t) => page.click(`.tabs [data-tab="${t}"]`);
   const until = (f, arg, ms = 8000) => page.waitForFunction(f, arg, { timeout: ms });
   await until(() => !document.querySelector("#ap").disabled);
+  // (the 8000 Hz bar moves the page down once: the wheel test needs it to stay)
+  await page.waitForSelector("#usbspeedrow[data-ready]", { state: "attached" });
 
   // Numbers
   const wOnPicture = () => page.$$eval("#kb .k", (ks) => ks.map((e) => e.textContent.replace(/\s+/g, " ").trim()).find((t) => /^W\s?\d/.test(t)));
