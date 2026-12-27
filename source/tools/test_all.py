@@ -102,7 +102,8 @@ E = "{b:%s}/firmware.elf"
 EMU = {
     "soul-at32/tests/check_vendor_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"]), ("soul-at32-ry", [E % "soul-at32-ry"])],
     "soul-at32/tests/kp_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"])],
-    "soul-at32/tests/chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
+    "soul-at32/tests/chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"]),
+                                     ("soul-at32", [E % "soul-at32", "--only", "faults,timing,live,behind"], "_plain")],
     "soul-at32/tests/chain_wiring_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"]),
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--early"], "_early"),
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--learn", "--boards", "shift,direct"], "_learn")],

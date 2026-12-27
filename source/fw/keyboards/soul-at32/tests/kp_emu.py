@@ -55,7 +55,12 @@ NOISE = int(os.environ.get("NOISE", 0))
 
 def symbols(elf):
     out = subprocess.run(["arm-none-eabi-nm", str(elf)], capture_output=True, text=True, check=True).stdout
-    return {p[2]: int(p[0], 16) for p in (l.split() for l in out.splitlines()) if len(p) == 3}
+    s = {p[2]: int(p[0], 16) for p in (l.split() for l in out.splitlines()) if len(p) == 3}
+    # A build seen as a whole (keyboard.json "lto") names a function it trimmed
+    # name.isra.0 or name.constprop.0: an unused result or a fixed argument less
+    for n in [n for n in s if ".isra." in n or ".constprop." in n]:
+        s.setdefault(n.split(".")[0], s[n])
+    return s
 
 
 S = symbols(ELF)

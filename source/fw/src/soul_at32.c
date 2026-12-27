@@ -1792,9 +1792,13 @@ SA_LIVE void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   // (Not with a counter that steps through the addresses, nor where one
   // reading takes longer than the PC's 125 us)
   h->lock = SA_NONE;
-  for (uint32_t i = 0; i < used && h->step.clock == SA_NONE &&
-                       h->settle_bank < SA_LOCK_MICROFRAME / 2u;
-       i++)
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_MADLIONS_V2
+  // (No board of this build has one)
+#define SA_LOCK_FITS true
+#else
+#define SA_LOCK_FITS (h->settle_bank < SA_LOCK_MICROFRAME / 2u)
+#endif
+  for (uint32_t i = 0; i < used && h->step.clock == SA_NONE && SA_LOCK_FITS; i++)
     if (at[i] == lock)
       h->lock = (uint8_t)i;
   if (!same)
