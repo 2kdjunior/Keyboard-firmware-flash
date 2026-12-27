@@ -344,6 +344,7 @@
         <button id="autoopt">Auto optimise</button>
         <button id="autoundo" class="hidden">Undo auto optimise</button>
       </div>
+      <details class="tuck hidden" id="autoplan"><summary>What changes on each key, and why</summary><ul id="autoplanlist"></ul></details>
       <details class="tuck"><summary>Options and what it changes</summary>
       <label class="optline"><input type="checkbox" id="autoall" checked><span>Also tune the other keys it watched</span></label>
       <label class="optline"><input type="checkbox" id="autosocd">
@@ -533,7 +534,7 @@ import { createShell, pictureStop } from "./ui/shell.mjs";     // the frame: toa
 import { esc, miniBoard, fitMini } from "./ui208.mjs";
 import { mmText, snap, speedText, editNumbers } from "./tune.mjs";   // typing, arrow keys and wheel on the numbers
 import { createUndo, stopped, goneWords } from "./undo.mjs";   // one Undo for every setup
-import { progress, progressLine, resultLine, groupsOf, groupLine } from "./printplan.mjs";   // Key Print in words
+import { progress, progressLine, resultLine, groupsOf, groupLine, plannedKey, planWords } from "./printplan.mjs";   // Key Print in words
 import { createTryIt } from "./tryit.mjs";                       // the key you press, next to the sliders
 import { createRegistry, identityOf, modelKey, layoutOf, cleanSerial, shortId } from "./kbid.mjs";
 
@@ -1235,24 +1236,37 @@ pageWatchers.push((name) => { if (name === "print") kpTick(); });
 const asked = (id, what, f) => $(id).addEventListener("click", async () => { try { await f(); } catch (e) { status(`${what}: ${goneWords(e)}.`, "bad"); } });
 asked("kpstart", "The recording did not start", async () => {
   if ((kpState.recording || kpState.recordSeconds > 0) && !confirm("Start a new recording? The last one's numbers are cleared.")) return;
-  await kb.keyPrint(true); kpRows = []; showResults(); await kpInfo(); await kpLive(); status("Key Print is recording. Play or type normally.", "ok");
+  await kb.keyPrint(true); kpRows = []; $("autoresult").innerHTML = ""; showResults(); drawPlan(); await kpInfo(); await kpLive(); status("Key Print is recording. Play or type normally.", "ok");
 });
 asked("kpstop", "The recording did not stop", async () => { await kb.keyPrint(false); await kpRead(); status(kpRows.some((r) => r.g.ok) ? "Recording stopped. Press Auto optimise to use it." : "Recording stopped.", "ok"); });
 asked("kpread", "The results could not be read", kpRead);
 // What the last recording gave, in one sentence with one button
 function showResults() {
   const ready = kpRows.filter((r) => r.g.ok).length;
-  $("autosay").textContent = kpRows.length ? `${resultLine(kpRows, travelUm)}${ready ? " One press sets them to how you play. You can undo it." : ""}`
+  $("autosay").textContent = kpRows.length ? `${resultLine(kpRows, travelUm)}${ready ? " Nothing has changed yet: one press sets them to how you play, and Undo puts them back." : ""}`
     : "After a recording, one press tunes your keys to how you play. You can undo it.";
   $("autoopt").textContent = ready ? `Auto optimise ${ready} key${ready === 1 ? "" : "s"}` : "Auto optimise";
   $("autoopt").classList.toggle("primary", ready > 0);
   if (!kpRows.length) { $("kptable").innerHTML = `<p class="note">Nothing recorded yet.</p>`; $("kpapplyrow").classList.add("hidden"); $("dnabox").classList.add("hidden"); }
 }
+// Key by key, from what to what and why, before anything is written
+function drawPlan() {
+  const moves = new Set(moveKeys()), rows = kpRows.filter((r) => r.g.ok && act[r.k] && soul[r.k] && (moves.has(r.k) || $("autoall").checked))
+    .sort((x, y) => moves.has(y.k) - moves.has(x.k))
+    .map(({ k, s, g }) => { const now = { act: act[k], soul: soul[k] }; return { k, ...planWords(now, plannedKey(now.act, now.soul, g, moves.has(k)), s, g, travelUm, ultraPoint) }; }).filter((r) => r.changes.length);
+  const socdOn = $("autosocd").checked ? pairData.filter((p) => p.a < N && p.b < N && (p.socd === SOCD.LAST || p.socd === SOCD.DEEPER)) : [];
+  $("autoplan").classList.toggle("hidden", !rows.length && !socdOn.length);
+  $("autoplanlist").innerHTML = rows.map((r) => `<li><b>${esc(keyName(r.k))}</b>: ${r.changes.join(", ")}<small>${r.why}</small></li>`).join("")
+    + socdOn.map((p) => `<li><b>${esc(keyName(p.a))} + ${esc(keyName(p.b))}</b>: SOCD, ${p.socd === SOCD.LAST ? "last key pressed wins" : "deeper key wins"}<small>From how you change direction.</small></li>`).join("")
+    + (lowestOn() ? `<li>Lowest point mode is on: when a key fires early stays what it learns by itself.</li>` : "");
+}
+for (const id of ["autoall", "autosocd"]) $(id).addEventListener("change", drawPlan);
 async function kpRead() {
   const [stats, sug] = [await kb.kpStats(), await kb.kpSuggestions()];
   kpRows = stats.map((s, k) => ({ k, s, g: sug[k] })).filter((r) => r.s.strokes > 0).sort((a, b) => b.s.strokes - a.s.strokes);
   $("kpkeys").textContent = kpRows.filter((r) => r.g.ok).length;
-  showResults();
+  pairData = await kb.pairs(); drawPairs();
+  showResults(); drawPlan();
   await kpInfo();
   if (!kpRows.length) return;
   drawDna(gameKeys ? await kb.unfired() : null);
@@ -1296,7 +1310,6 @@ $("autoopt").addEventListener("click", () => save(async () => {
   const box = $("autoresult");
   try {
     await kpRead();
-    pairData = await kb.pairs(); drawPairs();
     const ready = kpRows.filter((r) => r.g.ok);
     if (!ready.length) {
       box.innerHTML = `<p class="note" style="color:var(--warn)">Nothing to optimise yet. Start a recording, play for 5 to 10 minutes, stop it, then press Auto optimise. A key needs at least 8 presses.</p>`;
@@ -2410,11 +2423,13 @@ function drawDna(unf) {
   const stricter = rows.filter((r) => r.g.stricter).map((r) => r.k);
   if (stricter.length) sugg.push({ kind: "stricter", keys: stricter, rows: rows.filter((r) => r.g.stricter) });
   const names = (ks) => ks.map(keyName).join(", ");
+  // what the keys have now, one number or from the least to the most
+  const now = (ks, f, unit = "mm") => { const v = ks.map(f).sort((x, y) => x - y), t = (u) => (unit === "mm" ? mmText(u, travelUm) : String(Math.round(toMm(u, travelUm) * 1000))); return `${t(v[0])}${v[0] === v.at(-1) ? "" : ` to ${t(v.at(-1))}`} ${unit}`; };
   $("dnasugg").innerHTML = sugg.length ? sugg.map((g, i) => {
-    const [t, why] = g.kind === "protect" ? [`Protect ${names(g.keys)} from misclicks (${g.mm.toFixed(2)} mm)`, `Your fingers brushed ${g.keys.length > 1 ? "these keys" : "this key"} as deep as ${g.deep.toFixed(2)} mm without a full press.`]
-      : g.kind === "lower" ? [`Lower ${names(g.keys)} actuation to ${g.mm.toFixed(2)} mm`, `Your lighter taps peaked around ${g.av.toFixed(2)} mm, short of the actuation point.`]
-      : g.kind === "ultra" ? [`Ultra Click on ${names(g.keys)}`, "These movement keys sit still under your fingers, so 0.10 mm is safe on them."]
-      : [`Stricter Intent Trigger on ${names(g.keys)}`, "Intent Trigger fired on shallow presses you probably did not mean."];
+    const [t, why] = g.kind === "protect" ? [`Protect ${names(g.keys)} from misclicks (${g.mm.toFixed(2)} mm)`, `Now ${now(g.keys, (k) => act[k].point)}. Your fingers brushed ${g.keys.length > 1 ? "these keys" : "this key"} as deep as ${g.deep.toFixed(2)} mm without a full press.`]
+      : g.kind === "lower" ? [`Lower ${names(g.keys)} actuation to ${g.mm.toFixed(2)} mm`, `Now ${now(g.keys, (k) => act[k].point)}. Your lighter taps peaked around ${g.av.toFixed(2)} mm, short of the actuation point.`]
+      : g.kind === "ultra" ? [`Ultra Click on ${names(g.keys)}`, `A fast press fires at 0.10 mm${g.keys.every((k) => soul[k]?.intent) ? `, now ${now(g.keys, (k) => soul[k].itPoint)}` : ""}. These movement keys sit still under your fingers, so that is safe on them.`]
+      : [`Stricter Intent Trigger on ${names(g.keys)}`, `A press counts as fast from ${now(g.keys, (k) => rows.find((r) => r.k === k).g.itSpeed, "mm/s")}, now ${now(g.keys, (k) => soul[k].itSpeed, "mm/s")}. Intent Trigger fired on shallow presses you probably did not mean.`];
     return `<div class="sugg"><div><b>${t}</b><small>${why}</small></div><button class="small" data-sugg="${i}">Apply</button></div>`;
   }).join("") : `<p class="note">Nothing to change: no brushes, short taps or shaky keys in this recording.</p>`;
   document.querySelectorAll("[data-sugg]").forEach((b) => b.addEventListener("click", async () => {
@@ -2935,6 +2950,7 @@ async function loadProfile() {
   paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
   shell.profiles();
   if (kpRows.length && dnaProfile !== profile) { dnaProfile = profile; drawDna(lastUnfired); }
+  drawPlan();
   for (const f of f208) f.refresh();
 }
 async function start(transport, isPretend, device = null) {

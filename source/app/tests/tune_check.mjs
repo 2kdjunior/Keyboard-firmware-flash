@@ -4,11 +4,12 @@
 // puts everything back (undo.mjs), what Key Print has and still needs
 // (printplan.mjs), and the presets against the firmware's limits.
 // usage: node tune_check.mjs
+import assert from "node:assert";
 import { Keyboard, KP_APPLY_INTENT, KP_APPLY_DEAD_ZONES, KP_APPLY_ULTRA, SOCD, toUnits, toMm } from "../protocol.mjs";
 import { fakeKeyboard } from "../fake.mjs";
 import { mmText, snap, nudge, readNumber, speedText } from "../tune.mjs";
 import { readAll, putAll, createUndo, stopped } from "../undo.mjs";
-import { progress, progressLine, groupLine, groupsOf, resultLine } from "../printplan.mjs";
+import { progress, progressLine, groupLine, groupsOf, resultLine, plannedKey, planWords } from "../printplan.mjs";
 import { pointsOf } from "../tryit.mjs";
 import { GAMES } from "../games.mjs";
 let checks = 0, fails = 0;
@@ -137,6 +138,27 @@ ok(speedText(6, 4000) === "94 mm/s", "speed in mm a second");
   ok(/already right/.test(groupLine("Others", [40], { act, soul }, { act, soul }, st, [], 4000)), "nothing changed: says so");
   ok(groupsOf([17, 40], move).map(([g, k]) => g + k).join() === "move17,other40", "groups");
   ok(/^2 keys are ready to tune\. You press 2\.8 mm deep at 627 mm\/s/.test(resultLine([{ g: { ok: true }, s: st[17] }, { g: { ok: true }, s: st[40] }, { g: { ok: false }, s: st[0] }], 4000)), "the result in one sentence");
+}
+
+// ---- What Auto optimise would do, told before: the same numbers it then writes
+{
+  const kb = new Keyboard(fakeKeyboard({ strokes: (k, t) => (t > 0 && k < 40 ? 20 : 0) })), move = [31, 33, 17, 32];
+  await kb.keyPrint(true); await sleep(20); await kb.keyPrint(false);
+  const st = await kb.kpStats(), sug = await kb.kpSuggestions(), act = await kb.actuations(0), soul = await kb.soulKeys(0);
+  const ready = st.map((_, k) => k).filter((k) => sug[k].ok), m = ready.filter((k) => move.includes(k)), o = ready.filter((k) => !move.includes(k));
+  const plan = new Map(ready.map((k) => [k, plannedKey(act[k], soul[k], sug[k], move.includes(k))]));
+  await kb.kpApply(0, m, 7); await kb.kpApply(0, o, 3);
+  const act2 = await kb.actuations(0), soul2 = await kb.soulKeys(0);
+  ok(ready.length > 4 && ready.every((k) => { try { assert.deepEqual(plan.get(k), { act: act2[k], soul: soul2[k] }); return true; } catch (e) { console.log(e.message); return false; } }), `the plan is what gets written (${ready.length} keys)`);
+  const a = { act: { point: 116, rtDown: 11, rtUp: 11 }, soul: { intent: true, ultra: false, itPoint: 8, itSpeed: 6, itLift: 9, topDz: 0, bottomDz: 0 } };
+  const s = { depth: 180, restWobble: 3, shallowFires: 0 }, g = { point: 64, rtDown: 11, rtUp: 8, itSpeed: 6, itPoint: 8, itLift: 8, topDz: 4, bottomDz: 0, ultraOk: true, stricter: false };
+  const w = (x, gg, moves, ss = s) => planWords(x, plannedKey(x.act, x.soul, gg, moves), ss, gg, 4000);
+  const one = w(a, g, true);
+  ok(one.changes.join(", ") === "fast press 0.13 \u2192 0.10 mm, slow press 1.82 \u2192 1.00 mm, lets go after 0.17 \u2192 0.13 mm, ignored at the top 0.00 \u2192 0.06 mm" && /2\.8 mm deep and it sits still/.test(one.why), "one key: from what to what, and why: " + one.changes.join(", ") + ". " + one.why);
+  ok(/fired early on 4 light touches/.test(w(a, { ...g, stricter: true, ultraOk: false, itSpeed: 10 }, true, { ...s, shallowFires: 4 }).why), "stricter: says why");
+  const off = w({ act: { ...a.act, rtDown: 0 }, soul: { ...a.soul, intent: false } }, g, false);
+  ok(/fast press off \u2192 0\.13 mm/.test(off.changes[0]) && /presses again after off \u2192 0\.17 mm/.test(off.changes.join()), "something that was off: " + off.changes.join(", "));
+  ok(!planWords(plannedKey(a.act, a.soul, g, true), plannedKey(a.act, a.soul, g, true), s, g, 4000).changes.length, "already so: nothing to say");
 }
 
 // ---- Every setup's numbers are ones the firmware keeps as they are (docs/PROTOCOL.md, Value checks)
