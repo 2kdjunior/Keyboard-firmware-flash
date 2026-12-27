@@ -20,6 +20,14 @@
 // Key filter 2 (matrix_filter2.h): the constants for this many us a scan
 // until the scan's own time is known
 #define MATRIX_FILTER2 600
+// As keyboards/soul-at32-ml2: the report of a key read live goes out first,
+// and the last live reading comes in just before the PC asks (round 9)
+#define MATRIX_REPORT_FIRST 1
+#define MATRIX_LIVE_POLL 1
+#define SA_USB_LOCK 1
+// Keys that are only held: one live reading a scan, so that the other keys come
+// round 10 % later, not 40 (src/soul_at32.c)
+#define SA_LIVE_GAP_HELD 8
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
@@ -28,10 +36,8 @@
 #define SOUL_AT32_USB_PORT 1
 
 // Flash: the image must end before the stock IAP's last page (0x08021800),
-// so no event log and no actuation / Rapid Trigger keys (2.25)
+// so no event log and no actuation / Rapid Trigger keys (2.25). (Quiet keys and
+// live readings since round 9 made the room)
 #undef SOUL_EVENTS
 #define SOUL_EVENTS 0
-// Quiet keys (r7) are only tried together with the event log
-#undef MATRIX_QUIET_KEYS
-#undef MATRIX_LIVE
 #define SOUL_ONBOARD 0

@@ -63,3 +63,22 @@
 // soul_n32h_hw.c)
 #define SA_CHAIN 1
 #include "soul_chain_config.h"
+
+// "Always reading" (round 9, src/matrix.c "Live read"): a key that moves or is
+// held is read again between the addresses of the scan. A live reading takes as
+// long as an address, so with keys only held there is one in eight addresses:
+// the other keys come round about 12 % later, not 40. The live readings are
+// compared with the scan's own while you play (sa_live_agree): if they don't
+// agree there are none until the next power-up. No lights here that could pull
+// at the sensors, so nothing is taken off the readings (MATRIX_COMMON_MODE)
+#define MATRIX_LIVE 1
+#define MATRIX_REPORT_FIRST 1
+#define MATRIX_LIVE_POLL 1
+#define SA_LIVE_CHECK 1
+#if !defined(SA_LIVE_GAP_MOVING)
+#define SA_LIVE_GAP_MOVING 2
+#define SA_LIVE_GAP_HELD 8
+#endif
+// As the other boards whose live keys are read this far apart
+// (keyboards/soul-at32-ry)
+#define MATRIX_RT_GUARD_SLOW 6

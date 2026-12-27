@@ -142,7 +142,7 @@ class Board:
         self.sel = None
         self.both = 0
         self.gains = {}                  # ADC number: a gain error
-        self.read_from = []              # (time, us since the change, site address)
+        self.reads = None                # {key: [cycle of each reading]} while it is a dict
 
     def blocks(self, settle=None):
         rest = [round(self.rest(k)) for k in range(self.nk)]
@@ -214,11 +214,21 @@ class Board:
         """What an ADC gives for input ch whose sample ends at t"""
         if ch not in self.ch:
             return 3000
+        if self.reads is not None and self.sel is not None:
+            self.reads.setdefault(self.key_of.get(self.sel * len(self.ch) + self.ch.index(ch)), []).append(t)
         v = self._at(ch, t)
         if self.noise:
             v += self.rand.gauss(0, self.noise)
         v *= self.gains.get(adc, 1.0)
         return max(0, min(4095, round(v)))
+
+
+    def every(self, k, apart=8):
+        """us between two readings of key k since reads was emptied (conversions
+        right after each other are one reading): mean and longest"""
+        t = self.reads.get(k, [])
+        g = [(b - a) / self.us for a, b in zip(t, t[1:]) if b - a > apart * self.us]
+        return (sum(g) / len(g), max(g)) if g else (1e9, 1e9)
 
 
 FAILS = []

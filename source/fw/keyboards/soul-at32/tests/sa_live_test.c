@@ -18,7 +18,9 @@
  *           after the finger starts to move the press and the let-go come
  * SLOWEST=, FASTEST=: the strokes' speeds, mm/s (40, 400).
  *
- * WIRING=ml2 (the MAD Light), fun60, x68, or slow (1.9 ms a scan): the times of
+ * WIRING=ml2 (the MAD Light), fun60, x68, m1v5 (the RongYuan boards with
+ * 8,000 Hz and multiplexers), w669, n32h, m480 (those builds), or slow (1.9 ms
+ * a scan): the times of
  * those wirings (chain_wiring_emu.py --speed), fun60l and x68l once they have
  * learnt theirs; mad68, soul-v1 or a keychron-... folder: that keyboard's own
  * build, its columns and the times of its scan. SENSOR=k: the magnet's curve
@@ -86,6 +88,9 @@ static double live_err;
 // Round 9: rows with switched power (the X68) are followed by a live address
 // each, a held key is read as often as a moving one
 static bool rows_live, held_too;
+// Addresses between two live readings, a key moving / keys only held
+// (src/soul_at32.c SA_LIVE_GAP_*; 0: as the matrix asks)
+static int gap_moving, gap_held;
 static void wiring(void) {
   const char *w = getenv("WIRING"), *c = getenv("SENSOR");
   if (c)
@@ -112,7 +117,18 @@ static void wiring(void) {
     rows_live = held_too = true;
   } else if (w && !strcmp(w, "slow")) {
     COLS = 5, SETTLE = 360; // 1.9 ms a scan (the Keychron boards' order)
+  } else if (w && !strcmp(w, "m1v5")) {
+    // Eight addresses, up to 15 readings each (290 us a scan)
+    SETTLE = live_settle = 20.5, CONV = 1.8;
+  } else if (w && !strcmp(w, "w669")) {
+    SETTLE = live_settle = 20.5;
+  } else if (w && (!strcmp(w, "n32h") || !strcmp(w, "m480"))) {
+    // 252 us a scan, a live reading takes 26 (check_n32h_chain_emu.py)
+    SETTLE = live_settle = 20.5, CONV = 1.3, live_conv = 1.4;
+    gap_moving = 2, gap_held = 8, led_usual = 0;
   }
+  if (getenv("GAPS")) // (MOVING,HELD: others)
+    sscanf(getenv("GAPS"), "%d,%d", &gap_moving, &gap_held);
   if (getenv("OLD"))
     rows_live = held_too = false, live_err = 0, live_settle = w && w[0] == 'x' ? SETTLE : live_settle;
   if (getenv("SETTLE"))
@@ -324,6 +340,12 @@ static void lock_pick(void) {
 }
 #endif
 
+#if defined(ANALOG_HAS_SCAN_US) && !defined(LIVE_BOARD)
+uint32_t analog_scan_us(void) {
+  return (uint32_t)(COLS * (SETTLE + NKEYS * CONV / COLS));
+}
+#endif
+
 #if defined(ANALOG_LIVE_FAST)
 // Of the keys handed over next, the first n move (ANALOG_LIVE_FAST)
 static uint32_t fast_n;
@@ -344,6 +366,8 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
 #endif
   slots = 0;
   every_ = (uint8_t)(held_too && (!rows_live || live_settle < SETTLE) ? 1 : every);
+  if (gap_moving)
+    every_ = (uint8_t)(every_ == 1 ? gap_moving : gap_held);
   if (!live_on)
     return;
   for (uint32_t j = 0; j < n; j++) {
