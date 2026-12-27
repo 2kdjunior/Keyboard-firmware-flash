@@ -24,7 +24,7 @@
 // Foundation, either version 3 of the License, or (at your option) any later
 // version. See <https://www.gnu.org/licenses/>.
 import { WchIsp, checkImage, wayBackRecord } from "./wchisp.mjs";
-import { HpmIsp, Refused, MEM, FLASH_SIZE, backupStock, installSoul as hpmInstallSoul, restoreStock as hpmRestoreStock, checkStock as hpmCheckStock, checkSoulImage } from "./hpmisp.mjs";
+import { HpmIsp, Refused, MEM, FLASH_SIZE, backupStock, installSoul as hpmInstallSoul, restoreStock as hpmRestoreStock, checkStock as hpmCheckStock, checkSoulImage, parseImage } from "./hpmisp.mjs";
 
 export const SOUL_VERSION = "1.18.1";
 const hex = (v, n = 8) => "0x" + (v >>> 0).toString(16).toUpperCase().padStart(n, "0");
@@ -204,6 +204,17 @@ export async function hpmCheckCopy(isp, bytes) {
   if (!isp.configured) await isp.setupFlash();
   const head = await isp.readMemory(MEM.XPI0, 0, 0x1000);
   if (!sameBytes(head, b.subarray(0, 0x1000))) throw new Refused("That copy's flash set-up block is not the one on this chip: it is from another keyboard. Nothing was written.");
+  // Models can share that block, so the program behind it is looked at too: a
+  // whole one that is neither the copy's nor Soul's is another keyboard's. Of
+  // a write that was cut off, the end is blank or still what was there before.
+  const table = await isp.readMemory(MEM.XPI0, 0x1000, 0x1000), at = new Uint8Array(0x2000).fill(0xff);
+  at.set(table, 0x1000);
+  const { header: h, fw } = parseImage(at), end = 0x1000 + fw.offset + fw.size;
+  if (h.tag === 0xbf && !table.every((x, i) => x === 0xff || x === b[0x1000 + i]) && fw.size > 0 && end <= FLASH_SIZE) {
+    const now = await isp.readMemory(MEM.XPI0, 0x2000, end - 0x2000), tail = now.subarray(-256);
+    if (!hasText(now, "Soul HPM") && !tail.every((x) => x === 0xff) && !sameBytes(tail, b.subarray(end - tail.length, end)))
+      throw new Refused("This chip holds another firmware than the copy, so it is another keyboard, or the maker's update was put on after the copy was made. Nothing was written. Save the whole chip first: that copy fits it.");
+  }
   return { flash: b, ok: true };
 }
 
