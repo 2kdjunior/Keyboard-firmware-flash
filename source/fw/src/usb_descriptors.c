@@ -267,20 +267,6 @@ _Static_assert(M_ARRAY_SIZE(desc_ms_os_20) == MS_OS_20_DESC_LEN,
  * @return None
  */
 static void generate_desc_configuration(uint8_t *dst, bool high_speed) {
-  uint8_t num_interfaces = USB_ITF_COUNT;
-  uint16_t total_length = CONFIG_TOTAL_LEN;
-#if defined(SOUL_NO_GAMEPAD)
-  const bool gamepad = false;
-#else
-  const bool gamepad = eeconfig->options.xinput_enabled;
-#endif
-  if (!gamepad) {
-    // If XInput is not enabled, subtract the XInput descriptor length
-    // from the total configuration length.
-    num_interfaces--;
-    total_length -= XINPUT_DESC_LEN;
-  }
-
 #if defined(BOARD_USB_HS)
   // The saved rate on a high-speed link (8000 Hz down to 1000 Hz); 1000 Hz
   // on a full-speed one, where bInterval counts 1 ms frames (Soul AT32 picks
@@ -296,48 +282,69 @@ static void generate_desc_configuration(uint8_t *dst, bool high_speed) {
   const uint8_t polling_interval = 1;
 #endif
 
-  const uint8_t src[] = {
+  // One fixed copy, and what depends on the settings is written into it below
+  // (made up on the stack it takes 290 bytes of flash more)
+  static const uint8_t src[] = {
       // Configuration descriptor header. Request maximum 500mA for the device
-      TUD_CONFIG_DESCRIPTOR(1, num_interfaces, 0, total_length,
+      TUD_CONFIG_DESCRIPTOR(1, USB_ITF_COUNT, 0, CONFIG_TOTAL_LEN,
                             TUSB_DESC_CONFIG_ATT_REMOTE_WAKEUP, 500),
       // Keyboard interface descriptor
       TUD_HID_DESCRIPTOR(USB_ITF_KEYBOARD, 0, HID_ITF_PROTOCOL_KEYBOARD,
                          sizeof(desc_keyboard_report), EP_IN_ADDR_KEYBOARD,
-                         CFG_TUD_HID_EP_BUFSIZE, polling_interval),
+                         CFG_TUD_HID_EP_BUFSIZE, 1),
       // HID interface descriptor
       TUD_HID_DESCRIPTOR(USB_ITF_HID, 0, HID_ITF_PROTOCOL_NONE,
                          sizeof(desc_hid_report), EP_IN_ADDR_HID,
-                         CFG_TUD_HID_EP_BUFSIZE, polling_interval),
+                         CFG_TUD_HID_EP_BUFSIZE, 1),
       // Raw HID interface descriptor
       TUD_HID_INOUT_DESCRIPTOR(USB_ITF_RAW_HID, 0, HID_ITF_PROTOCOL_NONE,
                                sizeof(desc_raw_hid_report), EP_OUT_ADDR_RAW_HID,
                                EP_IN_ADDR_RAW_HID, RAW_HID_EP_SIZE,
-                               polling_interval),
+                               1),
       // XInput interface descriptor
       XINPUT_DESCRIPTOR(USB_ITF_XINPUT, 0, EP_OUT_ADDR_XINPUT,
-                        EP_IN_ADDR_XINPUT, polling_interval),
+                        EP_IN_ADDR_XINPUT, 1),
   };
 
   _Static_assert(sizeof(src) == CONFIG_TOTAL_LEN,
                  "Invalid configuration descriptor size");
 
   memcpy(dst, src, sizeof(src));
+  for (uint32_t i = 0; i < sizeof(src); i += src[i]) {
+    if (src[i + 1] == TUSB_DESC_ENDPOINT)
+      dst[i + 6] = polling_interval; // bInterval
+  }
+
+  uint8_t num_interfaces = USB_ITF_COUNT;
+  uint8_t total_length = CONFIG_TOTAL_LEN;
+#if defined(SOUL_NO_GAMEPAD)
+  const bool gamepad = false;
+#else
+  const bool gamepad = eeconfig->options.xinput_enabled;
+#endif
+  if (!gamepad) {
+    // Without XInput its interface, the last one, is left out
+    num_interfaces--;
+    total_length -= XINPUT_DESC_LEN;
+  }
 
 #if SOUL_TWO_LANES
   // The second keyboard, after everything else. No boot protocol: a BIOS
   // finds one keyboard, the first
   if (high_speed && polling_interval == 1 && soul_lanes_wanted()) {
-    const uint8_t lane2[] = {TUD_HID_DESCRIPTOR(
+    static const uint8_t lane2[] = {TUD_HID_DESCRIPTOR(
         USB_ITF_LANE2, 0, HID_ITF_PROTOCOL_NONE, sizeof(desc_keyboard_report),
-        EP_IN_ADDR_LANE2, CFG_TUD_HID_EP_BUFSIZE, polling_interval)};
+        EP_IN_ADDR_LANE2, CFG_TUD_HID_EP_BUFSIZE, 1)};
     _Static_assert(sizeof(lane2) == TUD_HID_DESC_LEN, "one HID interface");
     memcpy(dst + total_length, lane2, sizeof(lane2));
     total_length += TUD_HID_DESC_LEN;
-    dst[2] = (uint8_t)total_length; // wTotalLength
-    dst[3] = (uint8_t)(total_length >> 8);
-    dst[4]++; // bNumInterfaces
+    num_interfaces++;
   }
 #endif
+  _Static_assert(CONFIG_TOTAL_LEN + TUD_HID_DESC_LEN < 256,
+                 "wTotalLength's high byte is 0");
+  dst[2] = total_length; // wTotalLength
+  dst[4] = num_interfaces;
 }
 
 const uint8_t *tud_descriptor_device_cb(void) {
