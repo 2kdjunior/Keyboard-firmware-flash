@@ -140,6 +140,33 @@
 #define MATRIX_REST_TRACK_UP_LIMIT 10
 #endif
 
+#if !defined(MATRIX_LOST_MS)
+// (MATRIX_COMMON_MODE) Three quarters of all keys off their rest by the same
+// amount for this long: the sensors' supply, not fingers
+#define MATRIX_LOST_MS 40
+#endif
+
+#if !defined(MATRIX_REBASE_AT)
+// (MATRIX_COMMON_MODE) A common movement of this many counts or more for this
+// many rest tracking windows goes into the keys' rest values
+#define MATRIX_REBASE_AT 48
+#define MATRIX_REBASE_WINDOWS 10
+// ... and for this many windows after, a still key up to this many counts off
+// takes its reading as its rest
+#define MATRIX_REBASE_SETTLE 6
+#define MATRIX_REBASE_LEFT 96
+#endif
+
+#if !defined(MATRIX_STUCK_WINDOWS)
+// (MATRIX_COMMON_MODE) Rest tracking windows a key stands in one place part of
+// the way down before that is taken as its rest: its readings within
+// MATRIX_STUCK_RANGE counts, their middle within MATRIX_STUCK_NEAR
+#define MATRIX_STUCK_WINDOWS 250
+#define MATRIX_STUCK_RANGE 40
+#define MATRIX_STUCK_NEAR 16
+#define MATRIX_STUCK_UNTIL_MS 60000
+#endif
+
 //--------------------------------------------------------------------+
 // Bottom-out calibration
 //--------------------------------------------------------------------+

@@ -4,9 +4,9 @@
  "chip": "gd32f303",
  "name": "GD32F303",
  "keyboard": "soul-any-gd32f303",
- "version": "1.18.0",
+ "version": "1.18.1",
  "size": 87340,
- "sha256": "1619fcc399617ea9db637d6fb385f6fba7dbe55799755548afdb2281fb3b8502",
+ "sha256": "7b7215d07fd5fcacbc29bd58e715b1613b939450c6635cfb9141b7e575347ee9",
  "app": "0x08008000",
  "pages": "0x08030000",
  "image_at": 304,
@@ -48,22 +48,22 @@
   {
    "app": "0x08004000",
    "pages": "0x08030000",
-   "sha256": "d0bbebd57e784424b8ea006a764fe9c8812e646585a492deba5efa6833a8572e"
+   "sha256": "b781c83c31633bc06fb85b7995e3a79813924c5dd26098f4a80966d0bb70f192"
   },
   {
    "app": "0x08007000",
    "pages": "0x08038000",
-   "sha256": "6643cd5af425ecefa95f2a2afb9c876e3b44e5ffac50024d2969375d03e899a0"
+   "sha256": "82f32bdae03151341a6bd2e8c74517c7d5a4793992716774a0467fc893225fef"
   },
   {
    "app": "0x08002000",
    "pages": "0x08020000",
-   "sha256": "97c38e4ffc0fc8e908b66d20ae546db848d6d9070732eea1ee31e638293de5a7"
+   "sha256": "4f5ee7bfa4d88897126e0c5c122e30141e46781d4986d7ced362db3a523ebbda"
   },
   {
    "app": "0x08010000",
    "pages": "0x0803a800",
-   "sha256": "8ed556d71d7a5da560ad78490de8575c922f956124ec249decc63f16134d9ec2"
+   "sha256": "891ad895654ab41456c1c5822c50574ed410d49a23d6057cfc73fc8c226cb8ba"
   }
  ]
 }

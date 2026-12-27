@@ -4,7 +4,7 @@
  "chip": "n32g43x",
  "name": "N32G43x (N32G432 / N32G435)",
  "keyboard": "soul-any-n32g43x-small",
- "version": "1.18.0",
+ "version": "1.18.1",
  "size": 54020,
  "sha256": "a8f9e9382cd0aa718cb17c49498146eb881e96f24dcd11c66f02f71912139712",
  "app": "0x08004000",

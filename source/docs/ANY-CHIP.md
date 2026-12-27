@@ -13,7 +13,7 @@ USB with unknown wiring and answered the key finder.
 
 | Chip | Image | Start address | Limits | How it gets on | Checked | Not proven |
 |---|---|---|---|---|---|---|
-| Artery AT32F402 / F405 | `any/at32f405` 126 KB, small 64 KB | any, in steps of 512 bytes | 192 KB flash (small: 128 KB), 96 KB RAM, 110 keys | maker's updater, chip's ROM recovery, probe | emulator at 0x08005200 and 0x08010000 | each maker's bootloader |
+| Artery AT32F402 / F405 | `any/at32f405` 127 KB, small 64 KB | any, in steps of 512 bytes | 192 KB flash (small: 128 KB), 96 KB RAM, 110 keys | maker's updater, chip's ROM recovery, probe | emulator at 0x08005200 and 0x08010000 | each maker's bootloader |
 | STM32F405 / F407, Geehy APM32F405 / F407 | `any/stm32f405` 96 KB, small 59 KB | any sector start | 512 KB flash, 128 KB RAM, 110 keys | the same | emulator at 0x08004000 and 0x08020000 | Geehy's fast USB part is not used: 1000 Hz only |
 | STM32F401 / F411 | `any/stm32f401` 96 KB, small 59 KB | any sector start | 512 KB flash (not the 256 KB ones), 110 keys | the same | emulator at 0x08004000 and 0x08020000 | - |
 | GigaDevice GD32F303 | `any/gd32f303` 85 KB, small 54 KB | any 2 KB page | 256 KB flash, 48 KB RAM, 110 keys, 1 profile, 2 layers | maker's updater, probe (first 512 KB) | emulator at 0x08004000 and 0x0800A000 | the search for the USB pull-up pin, and USB on the inner oscillator |
@@ -39,7 +39,7 @@ sources (`fw/keyboards/soul-any-<chip>-small`). Sizes in bytes:
 
 | Chip | Full | Small |
 |---|---|---|
-| AT32F402 / F405 | 129316 | 65408 |
+| AT32F402 / F405 | 130484 | 65408 |
 | STM32F405 / F407 | 98476 | 60628 |
 | STM32F401 / F411 | 97876 | 60048 |
 | GD32F303 | 87340 | 54972 |

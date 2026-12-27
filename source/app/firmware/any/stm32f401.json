@@ -4,9 +4,9 @@
  "chip": "stm32f401",
  "name": "STM32F401 / F411",
  "keyboard": "soul-any-stm32f401",
- "version": "1.18.0",
+ "version": "1.18.1",
  "size": 97876,
- "sha256": "a4fbed072f44889a85a8240ffecd0614784fff5bc0e58b77a4044510d6110e61",
+ "sha256": "143fe6264064e37f83950996f44f21e700ea6bbc0211a073a1cbe15fecce9b77",
  "app": "0x08008000",
  "pages": "0x08040000",
  "image_at": 408,
@@ -61,22 +61,22 @@
   {
    "app": "0x08004000",
    "pages": "0x08040000",
-   "sha256": "ad010d89225c254d66466cc555b45b62e721a113e7f52151b8c2a48beb263998"
+   "sha256": "9c6c009b076e6f52d14f100479c17fa4fc733f12bd9e90a7f842e9165a3dc94f"
   },
   {
    "app": "0x08010000",
    "pages": "0x08040000",
-   "sha256": "3e9e51ec0a976654226e1cffd36c2e8be5808593a48c5b5b8721fea87964ec34"
+   "sha256": "3bfd3b0c60b890b25486f4b428c1ce4bb02946912a5469dffcc66c96aac70327"
   },
   {
    "app": "0x08020000",
    "pages": "0x08040000",
-   "sha256": "e069b8d4f7fef2496b33ce66c9e8e4dea6a0b19fa94a1619b9bc3db6b09670ec"
+   "sha256": "8ed7d248657b43c947ce224c94a1cbddedd94843d839496dac0829e2f1a6089f"
   },
   {
    "app": "0x08000000",
    "pages": "0x08020000",
-   "sha256": "34808cf9c7393b49d45ae28e27732550c55b17f4ab5bd808e1d4b9c2c1f42baa"
+   "sha256": "c345e69254636e47eb2455ec41842ddcb00b3ab2a19449261bb547901268ba37"
   }
  ]
 }
