@@ -28,6 +28,7 @@ What a test may need, else it is skipped and says why:
   --deps DIR    the SDKs for build.py (default ../deps, $DEPS, /home/claude/deps)
   --stock FILE  the MAD68 HE Limited stock file ($STOCK_105C); only ever read
   ELECTRON      an Electron 45 binary (else desktop/node_modules, DEPS/electron)
+  UNICORN214    a folder with Python's unicorn 2.1.4, for Soul Instant's whole board
 A test that is skipped is never counted as passed. Exit code 1 = one failed.
 """
 from __future__ import annotations
@@ -95,16 +96,20 @@ RUNS = {
     "at32_wire_ui": [(b, {"BOARD": b}) for b in ("keychron", "rypower", "rydrive", "rydriveadc", "ryrows")],
     "at32_lights_ui": [("bridge", {}), ("js", {"MOCK": "js"})],
 }
-# Emulator checks: file -> [(build, arguments)]; the rest get their own
-# folder's build and its firmware.elf
+# Emulator checks: file -> [(build, arguments, what its name ends in)]; the
+# rest get their own folder's build and its firmware.elf
 E = "{b:%s}/firmware.elf"
 EMU = {
     "soul-at32/tests/check_vendor_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"]), ("soul-at32-ry", [E % "soul-at32-ry"])],
     "soul-at32/tests/kp_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"])],
     "soul-at32/tests/chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
     "soul-at32/tests/chain_wiring_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"]),
-                                            ("soul-at32-ry", [E % "soul-at32-ry", "--early"])],
+                                            ("soul-at32-ry", [E % "soul-at32-ry", "--early"], "_early")],
     "soul-at32/tests/lanes_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
+    "soul-at32/tests/usb_chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2", "--check"]),
+                                         ("soul-at32-ml2", [E % "soul-at32-ml2", "hold=1", "--check"], "_held")],
+    "mad68he-limited/tests/check_31_live_emu.py": [("mad68he-limited", [E % "mad68he-limited", "--short"]),
+                                                   ("mad68he-limited", [E % "mad68he-limited"], "_long")],
     "soul-ch32v/tests/check_ch32v_emu.py": [(k, ["{b:%s}" % k]) for k in
                                             ("soul-ch32v", "soul-ch32v-96k", "soul-ch32v-xsyd", "soul-ch32v-mchose")],
     "soul-ch32v/tests/check_ch32v_image.py": [(k, ["{b:%s}/%s.bin" % (k, k)]) for k in
@@ -118,7 +123,8 @@ EMU = {
     "wooting-80he/tests/check_80he_emu.py": [("wooting-80he", ["{b:wooting-80he}"])],
     "soul-v1/tests/check_autobuild_emu.py": [],      # made up below: needs autobuild_prep.mjs first
 }
-EMU_FILES = ("check_*.py", "kp_emu.py", "chain_emu.py", "chain_wiring_emu.py", "lanes_emu.py")
+EMU_FILES = ("check_*.py", "kp_emu.py", "chain_emu.py", "chain_wiring_emu.py", "lanes_emu.py",
+             "usb_chain_emu.py")
 # fw/tests/boards/run.sh: build, a scan in us, keys, columns (docs/SPEED-3.0-other-chips.md)
 BOARDS = [("mad68he-limited", 296, 68, 15), ("keychron-q1he-ansi", 444, 81, 16), ("soul-hpm", 215, 64, 8),
           ("soul-ch32v", 252, 64, 8), ("wooting-80he", 218, 84, 14), ("wooting-60he-plus", 310, 61, 14)]
@@ -129,7 +135,7 @@ GUARDS = [("delay ml2", True), ("delay x68l", False), ("delay mad68", False), ("
           ("brush", False), ("live mad68", False), ("live " + KEYCHRON_ONE, False)]
 # Names (whole, or their start) that go in the group "slow"
 SLOW: tuple[str, ...] = ("host/sa_holds", "host/sa_live", "host/sa_learn", "host/sa_shift", "soul-at32-ml2/chain", "soul-at32-ry/chain_wiring",
-                         "soul-ch32v/ch32v_chain")
+                         "soul-ch32v/ch32v_chain", "mad68he-limited/31_live_long")
 # Page tests in --quick: the first screen, the layout, an install, the wizard
 QUICK_PAGES: tuple[str, ...] = ("layout_300_ui", "friendly_ui", "addkb_ui", "record_ui", "brands_ui")
 SLOW_QUICK: tuple[str, ...] = ()                       # left out of --quick only
@@ -261,6 +267,21 @@ def find_tests() -> list[Test]:
         add(Test("host/guard " + args, "host", ["python3", f"{T}/sa_guard.py", *args.split()], f"{T}/sa_guard.py",
                  env={"OUT": out + "o"}, tree=own, lock="metadata" if own else "", quick=quick))
 
+    # Soul Instant 68: the frames, the loader's debug wires, the readers' program
+    # in their chip, the talker's in its own, and all of it together
+    I = "fw/keyboards/soul-instant/tests"
+    add(Test("host/instant_core", "host", ["sh", "-c", f'cc -O2 -Wall -Wextra -Werror -fsanitize=undefined -Ifw/include {I}/core_test.c -o "$TMPDIR/t" && "$TMPDIR/t"'],
+             f"{I}/core_test.c", quick=True))
+    add(Test("host/instant_loader", "slow", ["make", "-C", "instant/loader/test", "test"], "instant/loader/test/test_loader.c", tree=True, timeout=1500))
+    add(Test("instant/reader", "slow", ["make", "-C", "instant/reader", "build/reader.elf", "test"], "instant/reader/tests/test_chip.py",
+             needs=["gcc", "py:unicorn"], tree=True, lock="instant", timeout=1500))
+    add(Test("soul-instant/instant", "slow", ["python3", f"{I}/instant_emu.py", E % "soul-instant", "--quick"], f"{I}/instant_emu.py",
+             builds=["soul-instant"], needs=["py:unicorn"], tree=True, timeout=3000))
+    add(Test("soul-instant/whole_board", "slow", ["sh", "-c", 'make -C instant/reader build/reader.elf && exec python3 instant/tests/whole_board.py "$0" --quick',
+                                                  E % "soul-instant"], "instant/tests/whole_board.py",
+             builds=["soul-instant"], needs=["gcc", "unicorn214"], env={"PYTHONPATH": os.environ.get("UNICORN214", "")}, tree=True,
+             lock="instant", timeout=3600))
+
     # The firmware in the emulator
     for f in sorted({p for g in EMU_FILES for p in KEYBOARDS.glob("*/tests/" + g)}):
         r, kb = rel(f), f.parents[1].name
@@ -270,8 +291,8 @@ def find_tests() -> list[Test]:
         if runs is None:
             runs = [(kb, [E % kb])]
         base = f.stem.removeprefix("check_").removesuffix("_emu")
-        for build, args in runs:
-            more = "_" + args[-1][2:] if args[-1].startswith("--") else ""
+        for build, args, *end in runs:
+            more = end[0] if end else ""
             add(Test(f"{build}/{base}{more}", "emu", ["python3", r, *args], r, builds=[build], needs=["py:unicorn"], tree=True, timeout=600))
     add(Test("soul-v1/autobuild", "emu", ["sh", "-c",
              'node app/tests/autobuild_prep.mjs "$TMPDIR/cases" build "$0" "$1" && python3 fw/keyboards/soul-v1/tests/check_autobuild_emu.py "$TMPDIR/cases"',
@@ -339,9 +360,10 @@ def mirror(src: Path, dst: Path, parts: list[str]) -> None:
 
 
 def source_sum() -> str:
-    """What a firmware build is made of: fw/ without its tests, core/, build.py, tools/fw*.py"""
+    """What a firmware build is made of: fw/ without its tests, core/, instant/, build.py, tools/fw*.py"""
     h = hashlib.sha256()
-    files = [ROOT / "build.py", *(ROOT / "tools").glob("fw*.py"), *(ROOT / "core").glob("*.[ch]")]
+    files = [ROOT / "build.py", *(ROOT / "tools").glob("fw*.py"), *(ROOT / "core").glob("*.[ch]"),
+             *(ROOT / "instant").glob("[clr]*/*.[ch]")]
     for d, dirs, names in os.walk(ROOT / "fw"):
         dirs[:] = [x for x in dirs if x not in ("tests", "__pycache__", ".github") and not x.startswith("soul-v1-k")]
         files += [Path(d) / n for n in names if not n.endswith((".md", ".pyc")) and n != "metadata.h"]
@@ -387,6 +409,12 @@ class Runner:
                 why = ""
         elif need == "git":
             why = "" if sh(["git", "-C", str(ROOT), "cat-file", "-e", self.old_commit()]).returncode == 0 else "no git history (shallow copy)"
+        elif need == "unicorn214":
+            # (The Python part of 2.1.0, the usual one, cannot flush its translated code)
+            t = sh([sys.executable, "-c", "import unicorn;print(unicorn.__version__)"],
+                   env={**os.environ, "PYTHONPATH": os.environ.get("UNICORN214", "")}).stdout.strip()
+            why = "" if t and [int(x) for x in t.split(".")[:3]] >= [2, 1, 4] else \
+                "no Python unicorn 2.1.4 (pip install --target DIR unicorn==2.1.4, then UNICORN214=DIR)"
         elif need.startswith("py:"):
             why = "" if sh([sys.executable, "-c", "import " + need[3:]]).returncode == 0 else f"no Python {need[3:]} (pip install {need[3:]})"
         elif need.startswith("bin:"):
@@ -445,7 +473,7 @@ class Runner:
                 else:
                     print("make_fake_stock.py failed:\n" + r.stderr[-800:])
         if any(t.tree or t.builds or t.group == "build" or t.name.startswith("build/") for t in tests):
-            mirror(ROOT, TREE, ["fw", "core", "tools", "app", "desktop", "build.py"])
+            mirror(ROOT, TREE, ["fw", "core", "tools", "app", "desktop", "instant", "build.py"])
             link, nm = TREE / "desktop/node_modules", ROOT / "desktop/node_modules"
             if nm.exists() and not link.exists():
                 link.symlink_to(nm.resolve())
@@ -509,7 +537,7 @@ class Runner:
         # app/firmware/any and, for soul-v1, a keyboard folder
         own = WORK / "bt" / kb
         shutil.rmtree(own, ignore_errors=True)
-        for d in ("fw", "core", "tools"):
+        for d in ("fw", "core", "tools", "instant"):    # (instant: soul-instant's loader and reader)
             shutil.copytree(TREE / d, own / d, ignore=shutil.ignore_patterns("tests", "__pycache__", "bench"))
         shutil.copytree(TREE / "app/firmware/any", own / "app/firmware/any")
         shutil.copy2(TREE / "build.py", own / "build.py")

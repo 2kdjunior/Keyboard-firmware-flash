@@ -191,7 +191,7 @@ class Keyboard:
         # one reading for all of it, a sensor that is off by up to 12 counts was
         # taken for a silent one that rests where that reading happened to be)
         self._values()
-        self.calibrating = not self.silent
+        self.calibrating = bool(self.noise) and not self.silent
         self.call("matrix_init")
         self.calibrating = False
         self.tick = False
