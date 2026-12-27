@@ -172,7 +172,7 @@ uint16_t __wrap_analog_read(uint8_t key) { return key < NKEYS ? value[key] : 0; 
 // at32f405xx/soul_at32_hw.c), for a PC that asks every POLL_US
 static uint32_t lock_keys;
 static int lock_slot = -1;
-static bool lock_left;
+static bool lock_left, was_live;
 static double lock_at, last_settle;
 void sa_lock_loaded(void) {}
 static void lock_pick(void) {
@@ -194,11 +194,20 @@ static void lock_pick(void) {
   }
   if (t < live - 2)
     return;
-  if (t >= other + live) {
+  if (slots > 1) {
+    if (t >= other + 2 * live) {
+      out_live = -1;
+      return;
+    }
+    if (t >= 2 * live && !was_live) {
+      const int s = turn < slots ? turn : 0;
+      out_live = s == lock_slot ? (s + 1) % slots : s;
+      turn = (uint8_t)(out_live + 1);
+      return;
+    }
+  } else if (t >= other + live) {
     if (out_live >= 0 && t < other + 2 * live)
       out_live = -1;
-    else if (slots > 1 && out_live == lock_slot)
-      out_live = (lock_slot + 1) % slots, turn = (uint8_t)(out_live + 1);
     return;
   }
   if (t > live)
@@ -214,7 +223,7 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   lock_slot = -1;
 #endif
   slots = 0;
-  every_ = (uint8_t)(every & 0x7Fu);
+  every_ = (uint8_t)every;
   if (!live_on)
     return;
   for (uint32_t j = 0; j < n; j++) {
@@ -234,10 +243,6 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
       lock_slot = lock_slot == -1 || lock_slot == s ? s : -2;
 #endif
   }
-#if defined(SA_USB_LOCK)
-  if (slots == 1 && every & 0x80u)
-    lock_slot = 0;
-#endif
 }
 bool analog_live_take(analog_live_t *out) {
   if (head == tail)
@@ -252,6 +257,7 @@ bool analog_live_take(analog_live_t *out) {
 static void visit(void) {
 #if defined(SA_USB_LOCK)
   lock_pick();
+  was_live = out_live >= 0;
   t_now += out_live < 0 ? SETTLE : last_settle > 0 ? last_settle : live_settle;
 #else
   t_now += out_live >= 0 ? live_settle : SETTLE;

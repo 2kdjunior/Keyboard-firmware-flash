@@ -353,11 +353,9 @@ typedef struct {
   uint8_t fresh; // live readings since its last turn (up to 255)
   bool moving;
 #if defined(SA_USB_LOCK)
-  uint8_t step; // LIVE_FAST, LIVE_DOWN
+  bool fast; // matrix_live_fast
 #endif
 } live_t;
-#define LIVE_FAST 1u
-#define LIVE_DOWN 2u
 static live_t live[LIVE_MAX];
 static uint8_t live_key[LIVE_MAX];
 static uint8_t live_n;
@@ -1735,7 +1733,7 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     live[j].fresh = 0;
     live[j].moving = !moving;
 #if defined(SA_USB_LOCK)
-    live[j].step = 0;
+    live[j].fast = false;
 #endif
   }
   if (live[j].moving != moving) {
@@ -1748,24 +1746,21 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
 
 #if defined(SA_USB_LOCK)
 /**
- * @brief Whether a live key is worth a reading in step with the PC: fast (from
- * about 80 mm/s on until under about 40), or down
+ * @brief Whether a live key is worth a reading in step with the PC: from about
+ * 110 mm/s on until under about 80
  *
  * It costs readings (two a poll instead of 2.3) and the filter goes by them: a
- * slow press would be decided on later than the step saves.
+ * slow press would be decided on later than the step saves (sa_delay_test.c).
+ * So would the next slow press after a key that is only held.
  */
-static void matrix_live_step(uint32_t key, int32_t speed) {
+static void matrix_live_fast(uint32_t key, int32_t speed) {
   const uint32_t j = matrix_live_index(key);
   if (j == live_n)
     return;
   speed = speed < 0 ? -speed : speed;
-  const uint32_t step =
-      (live[j].moving && speed >= (live[j].step & LIVE_FAST ? 40 : 80)
-           ? LIVE_FAST
-           : 0) |
-      (key_matrix[key].is_pressed ? LIVE_DOWN : 0);
-  if (live[j].step != step) {
-    live[j].step = (uint8_t)step;
+  const bool fast = live[j].moving && speed >= (live[j].fast ? 80 : 112);
+  if (live[j].fast != fast) {
+    live[j].fast = fast;
     live_changed = true;
   }
 }
@@ -2247,7 +2242,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
                    st->run || st->speed.last >= 16 || st->speed.last <= -16,
                    now_us, err);
 #if defined(SA_USB_LOCK)
-  matrix_live_step(i, st->speed.last);
+  matrix_live_fast(i, st->speed.last);
 #endif
 #endif
 #endif
@@ -2591,25 +2586,22 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
 MATRIX_COLD static void matrix_live_send(void) {
   live_changed = false;
   bool moving = false;
-  uint32_t step = 0;
 #if defined(SA_USB_LOCK)
-  // Which the driver may read in step with the PC. On an address of its own: a
-  // fast key (a bit each, from bit 8 on), and none with another one on its way,
-  // which would be read less often. With all on one address: that one (bit 7),
-  // if a key is down and none on a slow way there
-  bool slow = false, down = false, coming = false;
+  // The fast ones, a bit each from bit 8 on: the driver reads them in step with
+  // the PC. None with another one on its way, which would be read less often
+  uint32_t fast = 0;
+  bool slow = false;
   for (uint32_t j = 0; j < live_n; j++) {
-    const bool fast = live[j].step & LIVE_FAST;
-    step |= (uint32_t)fast << (8 + j);
-    down |= (live[j].step & LIVE_DOWN) != 0;
-    slow |= live[j].moving && !fast;
-    coming |= live[j].moving && !live[j].step;
+    moving |= live[j].moving;
+    slow |= live[j].moving && !live[j].fast;
+    fast |= (uint32_t)live[j].fast << (8 + j);
   }
-  step = (slow ? 0 : step) | (down && !coming ? 0x80u : 0);
-#endif
+  analog_live_set(live_key, live_n, (moving ? 1u : 2u) | (slow ? 0 : fast));
+#else
   for (uint32_t j = 0; j < live_n; j++)
     moving |= live[j].moving;
-  analog_live_set(live_key, live_n, (moving ? 1u : 2u) | step);
+  analog_live_set(live_key, live_n, moving ? 1 : 2);
+#endif
 }
 #endif
 

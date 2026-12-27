@@ -453,18 +453,22 @@ sa_lock_pick(sa_chain_t *h, uint32_t e, uint32_t *settle) {
   const int32_t live = (int32_t)h->settle_bank + post;
   if (t < live - (int32_t)SA_LOCK_LATE)
     return e; // (this poll is gone)
-  if (t >= other + live) {
+  const bool any = e >= SA_SCHED_LIVE;
+  if (h->live_n > 1u) {
+    // The other live address goes just before it (so that its keys are in time
+    // too), after as many of the scan's as fit
+    if (t >= other + 2 * live)
+      return any ? SA_LOCK_SKIP : e;
+    if (t >= 2 * live && !h->live_now) {
+      if ((h->live_next < h->live_n ? h->live_next : 0u) == slot)
+        h->live_next = (uint8_t)(slot + 1u);
+      return SA_SCHED_TURN;
+    }
+  } else if (t >= other + live) {
     // An address still fits before it: as ever. But never the live one twice
     // with nothing in between: two readings that close look to the filter like
     // a key that stopped (one stroke in 300 had a let-go too many)
-    if (e < SA_SCHED_LIVE)
-      return e;
-    if (t < other + 2 * live)
-      return SA_LOCK_SKIP;
-    // Another live address has its turn instead of the one that is read in step
-    if (h->live_n > 1u && (h->live_next < h->live_n ? h->live_next : 0u) == slot)
-      h->live_next = (uint8_t)(slot + 1u);
-    return e;
+    return any && t < other + 2 * live ? SA_LOCK_SKIP : e;
   }
   // This is it, with all the time there is for its select lines
   if (t > live)
@@ -497,10 +501,13 @@ sa_chain_next(sa_chain_t *h, uint32_t in, bool lock) {
     at = at + 1u < h->sched_n ? at + 1u : 0;
     e = h->sched[at];
   }
+  if (lock && pick == SA_SCHED_TURN && e != SA_SCHED_TURN)
+    e = pick; // (out of turn too)
+  else
 #else
   (void)lock;
 #endif
-  h->sched_at = (uint8_t)(at + 1u < h->sched_n ? at + 1u : 0);
+    h->sched_at = (uint8_t)(at + 1u < h->sched_n ? at + 1u : 0);
   if (e < SA_SCHED_LIVE) {
     const sa_visit_t *const v = &h->visit[e];
     h->live_now = false;
