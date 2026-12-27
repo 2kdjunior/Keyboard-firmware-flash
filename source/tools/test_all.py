@@ -299,6 +299,16 @@ def find_tests() -> list[Test]:
              'node app/tests/autobuild_prep.mjs "$TMPDIR/cases" build "$0" "$1" && python3 fw/keyboards/soul-v1/tests/check_autobuild_emu.py "$TMPDIR/cases"',
              "{stock}", "{fake}"], "fw/keyboards/soul-v1/tests/check_autobuild_emu.py", builds=["soul-v1-k66", "soul-v1-k68"],
              needs=["py:unicorn", "stock", "fake"], tree=True, timeout=600))
+    # The movable images' scan that runs by itself, with always reading
+    for chip in ("stm32f405", "stm32f401", "gd32f303", "n32g43x"):
+        for wires in ("mux", "power"):
+            add(Test(f"soul-any-{chip}/chain_{wires}", "emu" if wires == "mux" else "slow",
+                     ["python3", "fw/scripts/any_chain_emu.py", chip, "boards=" + wires], "fw/scripts/any_chain_emu.py",
+                     builds=["soul-any-" + chip], needs=["py:unicorn"], tree=True, timeout=900))
+        if chip in ("gd32f303", "n32g43x"): # (the small STM32F4 images have no room for it)
+            add(Test(f"soul-any-{chip}-small/chain", "slow",
+                     ["python3", "fw/scripts/any_chain_emu.py", chip, "--small", "boards=mux,power", "live=0"],
+                     "fw/scripts/any_chain_emu.py", builds=[f"soul-any-{chip}-small"], needs=["py:unicorn"], tree=True, timeout=900))
     for kb in sorted(p.name for p in KEYBOARDS.glob("keychron-*")):
         for f in ("check_keychron_emu", "check_keychron_quick_emu"):
             if f == "check_keychron_quick_emu" and kb != KEYCHRON_ONE:

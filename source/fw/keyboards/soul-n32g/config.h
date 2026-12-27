@@ -49,8 +49,10 @@
 #define DEFAULT_RT_UP 11
 #define SOUL_DEFAULT_FLAGS (SOUL_KEY_INTENT)
 
-// 3.0: the Rapid Trigger guard and key filter 2 of the other universal
-// builds. No RAM is left on this chip (32 KB) for quiet keys or for working
-// on the keys while the next ones settle.
-#define MATRIX_NO_QUIET_KEYS 1
+// 3.0 / 3.1: the scan runs by itself, with always reading, quiet keys, the
+// Rapid Trigger guard and key filter 2, as in the movable N32G43x build
+#define SA_CHAIN 1
+#define SA_VISITS_LEAN 1
+#define SA_RAM_SHARED 1 // (32 KB: src/soul_at32.c)
+#define SA_CHAIN_LIVE 1
 #include "soul_chain_config.h"

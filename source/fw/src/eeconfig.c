@@ -18,6 +18,9 @@
 #include "hardware/hardware.h"
 #include "keycodes.h"
 #include "migration.h"
+#if defined(EECONFIG_SCRATCH_NOISE)
+#include "soul.h"
+#endif
 
 const eeconfig_t *eeconfig;
 
@@ -53,6 +56,11 @@ static const macro_node_t default_macro = {
 // (Short of RAM: in memory the scan does not need, src/soul_at32.c. Made anew
 // each time it is asked for)
 #define default_profile (*(eeconfig_profile_t *)sa_scratch())
+#elif defined(EECONFIG_SCRATCH_NOISE)
+// (Short of RAM: in the memory of the measured noise, which starts again after
+// it. Made anew each time it is asked for, only from the main loop)
+_Static_assert(sizeof(soul_noise) >= sizeof(eeconfig_profile_t), "too small");
+#define default_profile (*(eeconfig_profile_t *)(void *)soul_noise)
 #else
 static eeconfig_profile_t default_profile;
 #endif
@@ -92,7 +100,7 @@ static void eeconfig_default_actuations(void) {
 }
 
 const eeconfig_profile_t *eeconfig_default_profile(uint8_t profile) {
-#if defined(SA_RAM_SHARED)
+#if defined(SA_RAM_SHARED) || defined(EECONFIG_SCRATCH_NOISE)
   memset(&default_profile, 0, sizeof(default_profile));
   eeconfig_default_actuations();
 #endif
@@ -140,7 +148,15 @@ static bool eeconfig_write_default_profile(uint8_t profile) {
   if (profile >= NUM_PROFILES)
     return false;
 
+#if defined(EECONFIG_SCRATCH_NOISE)
+  const bool ok =
+      EECONFIG_WRITE(profiles[profile], eeconfig_default_profile(profile));
+  for (uint32_t i = 0; i < SOUL_NOISE_KEYS; i++)
+    soul_noise_reset(&soul_noise[i]);
+  return ok;
+#else
   return EECONFIG_WRITE(profiles[profile], eeconfig_default_profile(profile));
+#endif
 }
 
 static bool eeconfig_is_latest_version(void) {
@@ -214,7 +230,11 @@ static void eeconfig_repair(void) {
       if (continuous > 1)
         // Nothing writes anything but 0 or 1 there: the entry is damaged (all
         // 0xFF when its last bytes never reached the flash)
+#if defined(EECONFIG_SCRATCH_NOISE)
+        a = eeconfig_default_profile(p)->actuation_map[i]; // (made anew)
+#else
         a = default_profile.actuation_map[i];
+#endif
       eeconfig_actuation_fix(&a);
       if (memcmp(&a, now, sizeof(a)) != 0)
         EECONFIG_WRITE(profiles[p].actuation_map[i], &a);
