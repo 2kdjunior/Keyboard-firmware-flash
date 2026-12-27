@@ -8,6 +8,10 @@
 
 extern uint32_t fake_us;      // the clock (board_cycle_count, timer_read)
 extern uint8_t flashmem[];    // the flash
+// Writes and erases since fake_flash_ops was set to 0; the one numbered
+// fake_flash_fail fails (half its word goes in), and from fake_flash_off on
+// the power is off: nothing goes in any more (0 = never, both)
+extern int fake_flash_ops, fake_flash_fail, fake_flash_off;
 extern int fake_boots;        // board_enter_bootloader calls
 extern bool fake_busy;        // wear_leveling_busy: playing
 extern bool fake_high_speed;  // tud_speed_get

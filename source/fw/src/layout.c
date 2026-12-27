@@ -31,6 +31,10 @@
 #include "wear_leveling.h"
 #include "xinput.h"
 
+// Never while a key is on its way to the PC: small rather than fast (the
+// MadLions V2 build has next to no flash left)
+#define LAYOUT_COLD __attribute__((noinline, optimize("Os")))
+
 // Layer mask. Each bit represents whether a layer is active or not.
 static uint16_t layer_mask;
 static uint8_t default_layer;
@@ -125,7 +129,7 @@ static void layout_oneshot_consume(uint8_t key) {
     oneshot_trigger_key = key;
 }
 
-static void layout_oneshot_release_mods(void) {
+LAYOUT_COLD static void layout_oneshot_release_mods(void) {
   for (uint32_t m = 0; m < 8; m++)
     if ((oneshot_mods >> m) & 1)
       hid_keycode_remove(KC_LEFT_CTRL + m);
@@ -335,7 +339,7 @@ uint8_t layout_active_keycode(uint8_t key) {
   return key < NUM_KEYS ? active_keycodes[key] : KC_NO;
 }
 
-bool layout_keycode_held(uint8_t keycode) {
+__attribute__((noinline)) bool layout_keycode_held(uint8_t keycode) {
   if (keycode == KC_NO)
     return false;
   for (uint32_t i = 0; i < NUM_KEYS; i++)
@@ -708,7 +712,7 @@ void layout_task(void) {
  *
  * @return true if successful, false otherwise
  */
-static bool layout_set_profile(uint8_t profile) {
+LAYOUT_COLD static bool layout_set_profile(uint8_t profile) {
   if (profile >= eeconfig->active_profiles)
     return false;
   if (profile == eeconfig->current_profile)
@@ -718,6 +722,10 @@ static bool layout_set_profile(uint8_t profile) {
   // and Multi-tap are sending. Held keys work again once pressed again.
   advanced_key_clear();
   layout_release_active_normal_keys();
+  // One Shot modifiers and layers armed for the next key too
+  layer_mask &= ~oneshot_layers;
+  oneshot_layers = 0;
+  layout_oneshot_release_mods();
 #if defined(SOUL_SETTINGS_OFFSET)
   if (soul_layout_reset())
     should_send_reports = true;
@@ -734,7 +742,7 @@ bool layout_select_profile(uint8_t profile) {
   return layout_set_profile(profile);
 }
 
-bool layout_set_in_use(uint8_t profiles, uint8_t layers) {
+LAYOUT_COLD bool layout_set_in_use(uint8_t profiles, uint8_t layers) {
   if (profiles < 1 || profiles > NUM_PROFILES || layers < 1 ||
       layers > NUM_LAYERS)
     return false;
@@ -853,8 +861,10 @@ void layout_register(uint8_t key, uint8_t keycode) {
 
   case SP_PROFILE_SWAP:
     soul_profile_cancel_pending();
-    layout_set_profile(
-        eeconfig->current_profile ? 0 : eeconfig->last_non_default_profile);
+    // (0 is stored after a time with one profile in use: then profile 1)
+    layout_set_profile(eeconfig->current_profile
+                           ? 0
+                           : M_MAX(eeconfig->last_non_default_profile, 1));
     break;
 
   case SP_PROFILE_NEXT:
@@ -930,6 +940,22 @@ void layout_unregister(uint8_t key, uint8_t keycode) {
   if (keycode == KC_NO)
     return;
 
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE_MENU
+  // The menu keys' hold is each key's own (any other keycode: nothing)
+  soul_live_release(key, keycode);
+#endif
+  if (SP_OSL_MIN <= keycode && keycode <= SP_OSM_MAX) {
+    if (oneshot_held)
+      oneshot_held--;
+    if (!oneshot_interrupted)
+      // Tapped: stays on for the next key
+      return;
+  }
+  // Another key held down does the same (two Fn keys, two Shifts): it goes on
+  // until the last of them is let go
+  if (layout_keycode_held(keycode))
+    return;
+
   switch (keycode) {
   case HID_KEYCODE_RANGE:
     hid_keycode_remove(keycode);
@@ -950,34 +976,17 @@ void layout_unregister(uint8_t key, uint8_t keycode) {
     layout_layer_off(MO_GET_LAYER(keycode));
     break;
 
-#if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE_MENU
-  case SP_LEARN ... SP_NOISE_CHECK:
-#if SOUL_ONBOARD
-  case SP_ACTUATION_DEEPER ... SP_RAPID_TRIGGER_MORE:
-#endif
-    soul_live_release(key, keycode);
-    break;
-#endif
-
   case ONE_SHOT_LAYER_RANGE:
-    if (oneshot_held)
-      oneshot_held--;
-    if (oneshot_interrupted) {
-      // Used like MO: off with the key
-      layout_layer_off(LAYER_KEY_GET_LAYER(keycode));
-      oneshot_layers &= ~(1 << LAYER_KEY_GET_LAYER(keycode));
-    }
+    // Used like MO: off with the key
+    layout_layer_off(LAYER_KEY_GET_LAYER(keycode));
+    oneshot_layers &= ~(1 << LAYER_KEY_GET_LAYER(keycode));
     break;
 
   case ONE_SHOT_MOD_RANGE:
-    if (oneshot_held)
-      oneshot_held--;
-    if (oneshot_interrupted) {
-      // Used like the plain modifier: released with the key
-      hid_keycode_remove(OSM_GET_MODIFIER(keycode));
-      oneshot_mods &= ~(1 << (keycode & 0x07));
-      should_send_reports = true;
-    }
+    // Used like the plain modifier: released with the key
+    hid_keycode_remove(OSM_GET_MODIFIER(keycode));
+    oneshot_mods &= ~(1 << (keycode & 0x07));
+    should_send_reports = true;
     break;
 
   case SP_TRI_LAYER_LOWER:

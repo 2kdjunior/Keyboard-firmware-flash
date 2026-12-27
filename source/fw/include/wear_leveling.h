@@ -155,11 +155,13 @@ bool wear_leveling_busy(void);
  * If power is lost before the commit, the next start leaves them all out
  * (the cache is what it was before `wear_leveling_begin()`). Makes room in
  * the write log first, consolidating if needed, so nothing in the
- * transaction triggers a consolidation.
+ * transaction triggers a consolidation. A write to the flash that fails in
+ * between keeps the rest in the cache, and the commit saves all of it.
  *
  * @param len Bytes the transaction writes at most
  *
- * @return true if the transaction started, false otherwise
+ * @return true if the transaction started, false if it is too long for the
+ * write log
  */
 bool wear_leveling_begin(uint32_t len);
 

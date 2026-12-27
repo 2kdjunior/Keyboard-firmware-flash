@@ -245,11 +245,12 @@ bool advanced_key_tap_hold_waiting(void);
 void advanced_key_tap_hold_interrupt(void);
 
 /**
- * @brief Whether a Null Bind (SOCD) has a keycode registered right now
+ * @brief Whether a Null Bind (SOCD), or the hold of a Tap-Hold, has a keycode
+ * registered right now
  *
  * @param keycode Keycode
  *
- * @return true if a Null Bind of the current profile sends the keycode
+ * @return true if one of the current profile sends the keycode
  */
 bool advanced_key_null_bind_holds(uint8_t keycode);
 

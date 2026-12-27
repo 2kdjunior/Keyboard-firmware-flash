@@ -107,7 +107,8 @@ uint8_t layout_advanced_key_type(uint8_t layer, uint8_t key);
 uint8_t layout_active_keycode(uint8_t key);
 
 /**
- * @brief Whether a held plain key or a Null Bind (SOCD) sends the keycode
+ * @brief Whether a held plain key, a Null Bind (SOCD) or the hold of a
+ * Tap-Hold sends the keycode (or keeps the layer of an MO keycode on)
  *
  * @param keycode Keycode
  *
