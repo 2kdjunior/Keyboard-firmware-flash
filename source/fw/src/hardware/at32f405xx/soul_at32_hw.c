@@ -439,17 +439,18 @@ sa_lock_pick(sa_chain_t *h, uint32_t e, uint32_t *settle) {
   const uint32_t slot = h->lock;
   if (!sa_lock.on)
     return e;
-  // Until the last reading of this poll should be in
+  // Until the last reading of this poll should be in. (Divided, not counted
+  // on poll by poll: after seconds without a key that kept this interrupt for
+  // up to 2 ms)
+  const uint32_t poll = sa_lock.poll;
   int32_t t = (int32_t)(sa_lock.at - DWT->CYCCNT);
   if (t < 0) {
-    do {
-      sa_lock.at += sa_lock.poll;
-      t += (int32_t)sa_lock.poll;
-    } while (t < 0);
+    const uint32_t on = ((uint32_t)-t + poll - 1u) / poll * poll;
+    sa_lock.at += on;
+    t += (int32_t)on;
     sa_lock.left = true;
   }
-  while (t >= (int32_t)sa_lock.poll)
-    t -= (int32_t)sa_lock.poll;
+  t = (int32_t)((uint32_t)t % poll);
   // (A slower poll: as ever until its last 125 us)
   if (t >= (int32_t)SA_LOCK_MICROFRAME)
     return e;
