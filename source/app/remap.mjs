@@ -56,8 +56,8 @@ addStyle("f8-remap", `
   #kcpal .eyebrow { white-space:nowrap; }
 `);
 
-// ctx (ctx208) and: layer(), layerName(l), setKeys([[key, code]], what) (writes
-// them on the layer shown, reads it back and paints), codeText(code)
+// ctx (ctx208) and: layer(), layerName(l), setKeys([[key, code]], what, together)
+// (writes them on the layer shown (and other profiles: everyprofile.mjs), reads it back and paints), codeText(code)
 export function createRemap(ctx) {
   const { $ } = ctx;
   let on = false, uncatch = null, poll = null, heldFrom = null;
@@ -97,7 +97,7 @@ export function createRemap(ctx) {
     }));
     $("rmswap")?.addEventListener("click", () => {
       const [a, b] = picked, m = ctx.keymap[L];
-      ctx.setKeys([[a, m[b]], [b, m[a]]], `${plain(a)} and ${plain(b)} have swapped places.`);
+      ctx.setKeys([[a, m[b]], [b, m[a]]], `${plain(a)} and ${plain(b)} have swapped places.`, true);
     });
   }
 

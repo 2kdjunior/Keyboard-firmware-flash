@@ -7,6 +7,7 @@
 // change can be undone: an older one would take the newer one with it. It
 // belongs to one keyboard (its id) and one profile, and is still there after
 // that keyboard was unplugged half way and is back.
+// A change that is not one profile's numbers brings its own way back (note()).
 // No browser APIs, so the tests can run it in Node.
 
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -48,11 +49,18 @@ export function createUndo(ctx) {
     },
     // The change is whole (until then a stop half way is told as one)
     done() { if (last) last.half = false; tell(); },
+    // A change that puts itself back, in the same one list (keys on several
+    // profiles: everyprofile.mjs). Call done() when it is written.
+    note(owner, name, back) {
+      if (last) older = [...older, last].slice(-4);
+      last = { owner, name, id: ctx.kbId, half: true, back };
+      return last;
+    },
     // Puts it back, then reload() reads the page's copy. Answers what was undone, or null
     async undo(owner, reload = null) {
       const s = u.of(owner);
       if (!s) return null;
-      await putAll(ctx.kb, s);
+      await (s.back ? s.back() : putAll(ctx.kb, s));
       if (last === s) last = older.pop() || null;
       if (reload) await reload();
       tell();
