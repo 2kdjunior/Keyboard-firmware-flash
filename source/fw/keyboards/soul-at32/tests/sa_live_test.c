@@ -480,7 +480,7 @@ static void visit(void) {
   // (src/soul_at32.c sa_order_even)
   if (slots) {
     const int moves = every_ == 1 ? fast_slots : 0, n = COLS;
-    const int times = moves && n > 2 ? 2 : 1, own = col_of(slot_key[0][0]);
+    const int times = (moves || slots > 2) && n > 2 ? 2 : 1, own = col_of(slot_key[0][0]);
     bool due = false;
     for (int j = 0; j < times; j++)
       due |= was_col == (slots == 1 ? own + (j + 1) * n / (times + 1)

@@ -1511,8 +1511,8 @@ SA_LIVE static bool sa_early_ok(uint32_t s, uint32_t c) {
 //
 // SA_LIVE_EVEN (the chips whose addresses take about as long as a live
 // reading): so many live readings a scan, spread evenly, so that the other keys
-// never wait much longer. One while keys are only held, two while one moves; of
-// those every third goes to a held key.
+// never wait much longer. One while one or two addresses have a held key, two with
+// more or while a key moves; of those every third goes to one that is held.
 #if defined(SA_LIVE_EVEN)
 SA_LIVE static uint32_t sa_order_even(uint32_t every) {
   sa_chain_t *const h = &sa_ram.chain.hw;
@@ -1522,7 +1522,8 @@ SA_LIVE static uint32_t sa_order_even(uint32_t every) {
   // (Few and slow addresses, rows with switched power: one, and while keys are
   // only held one every other scan)
   const bool few = n < 7;
-  const uint32_t times = moves && !few ? 2 : 1, skip = few && !moves;
+  const uint32_t times = (moves || live > 2) && !few ? 2 : 1;
+  const uint32_t skip = few && !moves;
   // One address: its live readings and its own turn as far apart as they go
   uint32_t own = 0;
   if (live == 1)
@@ -1628,6 +1629,11 @@ SA_LIVE static void sa_chain_order(uint32_t every) {
       k = 3u - every;
 #if defined(SA_EARLY_LIVE)
     k += every - 1u;
+#endif
+#if defined(SA_LIVE_EVEN)
+    // (Every sweep reads them all: with more of them the others would wait)
+    if (k > 2 && live > 2)
+      k = 2;
 #endif
     if (k > 8)
       k = 8;
@@ -1783,12 +1789,15 @@ SA_LIVE static void sa_live_agree(uint32_t k, int32_t raw16, bool early) {
 static struct {
   uint32_t seq, sum; // 1/16 counts
   int32_t was;
-  uint8_t k, n, key;
+  uint8_t key, n; // (key 0xFF: the next one read)
   bool again;
-} sa_agree;
+} sa_agree = {.key = 0xFF};
 
 static void sa_live_agree(uint32_t k, int32_t raw16) {
-  if (k != sa_agree.k)
+  const uint8_t key = sa_live_set.key[k];
+  if (sa_agree.key == 0xFF)
+    memset(&sa_agree, 0, sizeof(sa_agree)), sa_agree.key = key;
+  if (key != sa_agree.key)
     return;
   const uint32_t j = sa_live_set.at[k];
   const uint32_t seq = sa_ram.chain.hw.seq[sa_live_set.col[k]];
@@ -1808,13 +1817,11 @@ static void sa_live_agree(uint32_t k, int32_t raw16) {
       sa_agree.n = 0;
       sa_agree.sum = 0;
       if (!off) {
-        sa_agree.k = (uint8_t)(k + 1u < sa_live_set.n ? k + 1u : 0);
-        sa_agree.seq = 0;
+        sa_agree.key = 0xFF;
         return;
       }
     }
   }
-  sa_agree.key = sa_live_set.key[k];
   sa_agree.seq = seq;
   sa_agree.was = raw16;
 }
@@ -1870,18 +1877,9 @@ SA_LIVE void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
 #if defined(SA_EARLY_LIVE)
   memset(sa_agree, 0, sizeof(sa_agree));
 #elif defined(SA_LIVE_PROVED)
-  // (The key that is being checked may only have another place in the list. If
-  // it is off it, another one goes on with the count: with readings that are
-  // wrong the list changes all the time)
-  uint8_t now = 0;
-  while (now < n && keys[now] != sa_agree.key)
-    now++;
-  if (now == n) {
-    // (The last ones on the list are the held ones)
-    now = (uint8_t)(n ? n - 1u : 0);
-    sa_agree.seq = 0;
-  }
-  sa_agree.k = now;
+  // (Goes on with its key when others come and go)
+  if (sa_agree.key != 0xFF && !memchr(keys, sa_agree.key, n))
+    sa_agree.key = 0xFF;
 #endif
 #if defined(SA_LIVE_EVEN)
   uint32_t moves = 0, cols = 0; // (bits of addresses, and of columns)

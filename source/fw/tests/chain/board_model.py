@@ -143,6 +143,11 @@ class Board:
         self.both = 0
         self.gains = {}                  # ADC number: a gain error
         self.read_from = []              # (time, us since the change, site address)
+        # The sequences told apart (sequence()): the scan's and the live readings
+        self.scans = self.lives = 0
+        self.live = False
+        self.live_off = lambda t: 0      # what a fault adds to a live reading
+        self.reads = {}                  # key: the times it was read
 
     def blocks(self, settle=None):
         rest = [round(self.rest(k)) for k in range(self.nk)]
@@ -210,6 +215,17 @@ class Board:
         to = self._target(ch)
         return to + (self.v0.get(ch, to) - to) * math.exp(-max(0.0, t - self.at) / max(1e-9, self.tau))
 
+    def sequence(self, lists, t):
+        """One sequence starts: the inputs of each ADC. A key is converted four
+        times for a live reading"""
+        self.live = any(c.count(x) >= 4 for c in lists for x in c)
+        self.scans += not self.live
+        self.lives += self.live
+        if self.sel is not None:
+            for ch in {c for c in sum(map(list, lists), []) if c in self.ch}:
+                k = self.key_of.get(self.sel * len(self.ch) + self.ch.index(ch))
+                self.reads.setdefault(k, []).append(t)
+
     def read(self, ch, t, adc=0):
         """What an ADC gives for input ch whose sample ends at t"""
         if ch not in self.ch:
@@ -218,6 +234,8 @@ class Board:
         if self.noise:
             v += self.rand.gauss(0, self.noise)
         v *= self.gains.get(adc, 1.0)
+        if self.live:
+            v += self.live_off(t)
         return max(0, min(4095, round(v)))
 
 
@@ -276,3 +294,93 @@ def checks(start, names, most=3, ms=1.0):
         kb.run_us(30_000 + 50_000 * ms)
         ok(walk <= most and kb.chain_on() and off() <= most, "  no more readings: the plain scan reads the keys, then this one does again")
         ok(b.both == 0, "  never two lines on at once")
+
+
+def _pressed(kb, k):
+    at = kb.S["key_matrix"] + k * 10
+    return bool(kb.uc.mem_read(at + 9, 1)[0])
+
+
+def _scan(kb, us):
+    """us a scan, live readings a scan, and how often each key was read"""
+    b = kb.board
+    visits = len({s // len(b.ch) for s in b.sites})
+    b.reads.clear()
+    n, live, t = b.scans, b.lives, kb.now()
+    kb.run_us(us)
+    us = (kb.now() - t) / kb.us
+    scans = (b.scans - n) / visits
+    gaps = {k: (max(v) - min(v)) / kb.us / (len(v) - 1) for k, v in b.reads.items() if len(v) > 1}
+    return us / scans, (b.lives - live) / scans, gaps
+
+
+def live_checks(start, name, ms=1.0, slower=0.15, noise=1.5):
+    """"Always reading" (src/soul_at32.c "Live read", SA_LIVE_EVEN): a held and a
+    moving key are read more often, the others hardly less, and a live reading
+    that is wrong ends them, never the scan"""
+    def bad(kb): return kb.uc.mem_read(kb.S["sa_live_bad"], 1)[0]
+
+    def hold(kb, keys, far=0.7):
+        kb.board.press.update({k: far for k in keys})
+        kb.run_us(6000)
+
+    kb = start(name, noise=noise)
+    b = kb.board
+    kb.run_us(4000 * ms)
+    still, live, gaps = _scan(kb, 12_000 * ms)
+    # (a wild reading of a key at rest may be the start of a stroke: a look)
+    visits = len({s // len(b.ch) for s in b.sites})
+    few = 0.7 + 0.03 * visits
+    rare = visits < 7                       # (slow addresses: one live reading in two scans, sa_order_even)
+    ok(live < few, f"{name}, always reading: {live:.2f} live readings a scan while no key is down, {still:.0f} us a scan")
+    k = b.nk // 2
+    hold(kb, [k])
+    us, live, gaps = _scan(kb, 12_000 * ms)
+    ok(_pressed(kb, k) and live > (0.4 if rare else 0.8), f"  one key held: {live:.1f} live readings a scan, it is read every {gaps[k]:.0f} us")
+    ok(us <= still * (1 + slower), f"  the others' scan {us:.0f} us (+{(us / still - 1) * 100:.0f} %)")
+    # Up and down for a while: the readings a moving key gets
+    n, r, t0 = 0, 0, kb.now()
+    b.reads.clear()
+    for i in range(3):
+        for j in range(12):
+            b.press[k] = 0.7 - 0.05 * (j if i % 2 == 0 else 11 - j)
+            kb.run_us(400)
+    took = (kb.now() - t0) / kb.us
+    ok(len(b.reads[k]) * still > (1.3 if rare else 1.8) * took and not bad(kb),
+       f"  moving: read every {took / len(b.reads[k]):.0f} us")
+    # Six keys, on as many addresses as they come
+    hold(kb, [2 + 7 * i for i in range(6)])
+    us, live, gaps = _scan(kb, 12_000 * ms)
+    ok(all(_pressed(kb, 2 + 7 * i) for i in range(6)) and not bad(kb),
+       f"  seven keys held: {us:.0f} us a scan, {live:.1f} live readings, still trusted")
+    b.press = {}
+    kb.run_us(25_000)
+    us, live, gaps = _scan(kb, 8000 * ms)
+    ok(live < few and not any(_pressed(kb, i) for i in range(b.nk)), f"  all up: {live:.2f} live readings a scan again")
+    # Live readings that are wrong: by a few counts nothing happens
+    for what, f, wrong in (("3 counts off", lambda t: 3, False), ("20 counts off", lambda t: 20, True),
+                           ("wild", lambda t: -900 if int(t) * 7919 % 1000 < 400 else 300, True)):
+        hold(kb, [k])
+        b.live_off = f
+        t = kb.now()
+        while not bad(kb) and kb.now() - t < max(60_000 * ms, (150 if rare else 45) * still) * kb.us:
+            kb.run_us(500)
+        took = (kb.now() - t) / kb.us / 1000
+        ok(bool(bad(kb)) == wrong and kb.chain_on(),
+           f"  live readings {what}: " + (f"no more of them after {took:.0f} ms, the scan goes on" if wrong else "let through"))
+        if wrong:
+            kb.run_us(20_000)
+            us, live, gaps = _scan(kb, 8000 * ms)
+            ok(live == 0 and _pressed(kb, k) and us < 1.05 * still,
+               f"    the key is held by the scan alone, {us:.0f} us")
+        b.live_off = lambda t: 0
+        kb.uc.mem_write(kb.S["sa_live_bad"], b"\0")     # (as a new power-up)
+        b.press = {}
+        kb.run_us(20_000)
+    # The switch in the program (soul_settings_t.live_off)
+    at = int.from_bytes(kb.uc.mem_read(kb.S["soul_settings"], 4), "little")
+    size = int.from_bytes(kb.uc.mem_read(at + 6, 2), "little")
+    kb.uc.mem_write(at + size - 2, b"\1")
+    hold(kb, [k])
+    us, live, gaps = _scan(kb, 8000 * ms)
+    ok(live == 0 and _pressed(kb, k), "  switched off in the program: the scan alone")
