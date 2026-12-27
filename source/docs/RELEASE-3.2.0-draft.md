@@ -32,7 +32,7 @@ Every keyboard gets a new firmware (Soul 2.16, Soul AT32 1.19.0). Press **Update
 - Two keys with the same job: letting go of one no longer lets go of both.
 - **Profile Swap** works again after you used one profile for a while.
 - A One Shot key no longer goes along to the next profile.
-- A save or a factory reset that fails says so, and leaves your old settings whole.
+- A save or a factory reset that fails no longer leaves half of your settings.
 
 **Known, not fixed yet:** in the first minute after you plug in, some keyboards (Soul AT32) can let go of a key you hold perfectly still and not deep.
 

@@ -83,11 +83,11 @@ nothing else: how a press is read is the same as in 3.1.1. Run in the emulators 
 
 | | What was wrong | Now | Check |
 |---|---|---|---|
-| F1 | A save that failed said "saved" at the next try | In: it goes on saying no until it is saved | `fw/tests/keys` |
+| F1 | A save that failed said "saved" at the next try | In: it is saved at the next try, or it says no again | `fw/tests/keys` |
 | F2 | Two keys with the same job: letting go of one let go of both | In: the job ends with the last one | `fw/tests/keys` |
 | F4 | Profile Swap did nothing after a time with one profile | In | `fw/tests/keys` |
 | F5 | A One Shot modifier went along to the next profile | In: it is let go at the change | `fw/tests/keys` |
-| F6 | A factory reset that failed could leave half old, half new settings | In: the old ones stay whole | `fw/tests/keys` |
+| F6 | A factory reset that failed could leave half old, half new settings | In: never half of each | `fw/tests/keys` |
 | S1 | In the first minute after plugging in, a key held perfectly still, less than about two thirds down, can let go by itself after 25 to 33 seconds (Soul AT32) | **Not in.** Same as 3.1.1 | |
 | S2 | When all sensors shift at once, keys can go on and off a few times before it settles (Soul AT32) | **Not in.** Same as 3.1.1 | |
 | C1 | Cancel in Check my keys can't stop the learning of how deep keys go | **Not in.** The program asks for it and says so when the firmware can't | `calib_check` |
