@@ -2190,7 +2190,7 @@ MATRIX_COLD static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
  * @param us How long a fast press must stay fast by the filter's rule
  *
  * @return `us`, or UINT32_MAX: this key goes by intent_state[i].sure instead
- * (MT_OVER, never either: it is past its point and over its limit)
+ * (MT_OVER, never either: it is past its point and over its limit, or close)
  */
 MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
                                              uint32_t us, uint32_t now_us) {
@@ -2245,6 +2245,12 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
     return MT_OVER;
   }
   t->over = false;
+#if !defined(MATRIX_RT_GUARD_SLOW)
+  // (Read this often, its speed is known well enough for the firm point from
+  // three quarters of the limit on)
+  if (speed >= limit - limit / 4)
+    return MT_OVER;
+#endif
   return UINT32_MAX;
 }
 
