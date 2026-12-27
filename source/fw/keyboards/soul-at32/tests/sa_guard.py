@@ -7,6 +7,7 @@ change that only moves the numbers about does not.
     python3 sa_guard.py brush
     python3 sa_guard.py live mad68      # no wrong press at rest, held or typing
     python3 sa_guard.py two x68l        # two keys at once, default settings
+    python3 sa_guard.py fuzz x68l       # random fingers, settings and faults
 
 A change that is meant to give up some delay changes the numbers here and says
 why. Better numbers: write them down here too, or the guard is too wide.
@@ -138,6 +139,18 @@ def two(board):
     ok(not r.ghost and not r.stuck, f"{board}: no key that nobody touched, none left down")
 
 
+def fuzz(board):
+    # (seeds that hold: about 1 in 100 presses a key nobody touches, when the
+    # lights go off at once. More: OUT=.. TEST=sa_fuzz_test sh sa_live_run.sh 20 200 80)
+    n = 5
+    lines = run("sa_fuzz_test", 4, 1, n, WIRING=board).splitlines()
+    seeds = [x for x in lines if x.startswith("seed ")]
+    for x in seeds:
+        ok("FAULT" not in x, f"{board}, {x}")
+    ok(len(seeds) == n, f"{board}: all {n} are there")
+    print("\n".join(x for x in lines if x.startswith("  ") and "held:" not in x))
+
+
 def live(board):
     seen = 0
     for line in run("sa_live_test", 10, 1, WIRING=board, ON="1").splitlines():
@@ -158,6 +171,8 @@ if __name__ == "__main__":
         brush()
     elif what == "two":
         two(sys.argv[2])
+    elif what == "fuzz":
+        fuzz(sys.argv[2])
     elif what == "live":
         live(sys.argv[2])
     else:
