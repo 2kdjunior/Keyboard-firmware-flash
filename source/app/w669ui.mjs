@@ -138,7 +138,7 @@ async function keepStock() {
   const rec = stockRecord(s);
   const where = dk?.saveFirmware ? await dk.saveFirmware("stock", name, s.bytes).catch(() => "") : "";
   if (dk?.saveSettings) await dk.saveSettings(name.replace(/\.bin$/, ".json"), JSON.stringify(rec, null, 2)).catch(() => "");
-  if (!set(KEY.stock, { name, from: f.name, length: s.length, sha256: s.sha256, known: s.known, modelName: s.modelName, install: s.install, when: rec.when, b64: b64(s.bytes) }) && !where)
+  if (!set(KEY.stock, { name, from: f.name, length: s.length, sha256: s.sha256, known: s.known, modelName: s.modelName, install: s.install, when: rec.when, b64: b64(s.bytes) }))   // only this one is read later
     throw new Error("There was no room to keep the stock file in this program, so nothing else will be written.");
   say(`Kept: ${s.modelName}, stock firmware ${s.version || ""} (${s.length} bytes, sha256 ${s.sha256.slice(0, 12)}…${s.known ? ", the same file a public project put back on a real keyboard" : ", a file no public project has checked yet"})${where ? ` in ${where}` : ""}. Update-mode keys: ${bootKeysText(s)}.`, "ok");
 }

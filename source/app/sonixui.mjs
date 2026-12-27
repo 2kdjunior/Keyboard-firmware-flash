@@ -203,6 +203,7 @@ async function render() {
   box.innerHTML = `<div class="card" id="sonixcard">
     <h3>${esc(name)}: Soul features, case shut <span class="tag">beta, not yet run on a real keyboard</span></h3>
     <p class="note">This chip's flash can't be read back. The way back is the maker's own stock file, so it is kept first. Settings you made in the maker's app go back to the file's defaults after any install: write them down first.</p>
+    ${dev.kind === "loader" && backs.length > 1 ? '<p class="note">Update mode does not say which keyboard this is. Press the button with this keyboard\'s name.</p>' : ""}
     <p><b>1.</b> ${st ? `Stock file kept for ${esc(nameOf(st))} (SHA-256 ${esc(st.sha256.slice(0, 12))}...).` : "Keep the maker's stock file: its updater (.exe) or the stock .bin."} <button id="sxkeep" ${dev.kind === "loader" ? 'data-off="1"' : ""}>${st ? "Keep another" : "Choose the stock file"}</button></p>
     ${st && dev.kind === "keyboard" ? (recipeFor ? `<p><b>2.</b> Soul features for ${esc(recipeFor.name)}:${recipeFor.auto ? " Soul found its way in your stock file by itself, and every check passed. Not tried on a real one yet." : ""}</p>
       <p><label><input type="checkbox" id="sxad" checked> Quick Stop A/D</label> <label><input type="checkbox" id="sxws" checked> Quick Stop W/S</label>
