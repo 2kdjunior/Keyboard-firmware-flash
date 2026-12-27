@@ -434,7 +434,7 @@ class Runner:
                 else:
                     print("make_fake_stock.py failed:\n" + r.stderr[-800:])
         if any(t.tree or t.builds or t.group == "build" or t.name.startswith("build/") for t in tests):
-            mirror(ROOT, TREE, ["fw", "core", "tools", "app", "desktop", "build.py"])
+            mirror(ROOT, TREE, ["fw", "core", "tools", "instant", "app", "desktop", "build.py"])
             link, nm = TREE / "desktop/node_modules", ROOT / "desktop/node_modules"
             if nm.exists() and not link.exists():
                 link.symlink_to(nm.resolve())
@@ -498,7 +498,7 @@ class Runner:
         # app/firmware/any and, for soul-v1, a keyboard folder
         own = WORK / "bt" / kb
         shutil.rmtree(own, ignore_errors=True)
-        for d in ("fw", "core", "tools"):
+        for d in ("fw", "core", "tools", "instant"):  # instant: soul-instant carries the readers' program
             shutil.copytree(TREE / d, own / d, ignore=shutil.ignore_patterns("tests", "__pycache__", "bench"))
         shutil.copytree(TREE / "app/firmware/any", own / "app/firmware/any")
         shutil.copy2(TREE / "build.py", own / "build.py")
