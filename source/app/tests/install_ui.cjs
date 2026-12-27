@@ -125,6 +125,7 @@ const mock = () => {
   ok(/Mad60_list_v1.02.bin/.test(c2) && /Usable: same chip/.test(c2) && /MAD60 HE/.test(c2), "a caught MAD60 HE file gets the verdict Usable: " + c2.slice(0, 140));
   for (const [pid, page, what] of [[0x2027, 0xff, "another keyboard waiting in update mode"], [0x105c, 0xff60, "two of the same keyboard"]]) {
     await p.evaluate(([a, b]) => { window.__gone = window.__twin(a, b); }, [pid, page]); await p.waitForTimeout(500);
+    await p.evaluate(() => { document.querySelector("#status").textContent = ""; });   // not the last round's words
     await p.locator("text=Install Soul 68 HE 2.15").first().click();
     await p.waitForFunction(() => /Unplug (it|the other one)/.test(document.querySelector("#status").textContent));
     ok(await p.evaluate(() => !window.__log.length), `${what}: nothing is sent to either`);

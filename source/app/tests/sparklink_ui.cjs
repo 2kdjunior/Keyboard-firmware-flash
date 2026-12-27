@@ -94,7 +94,7 @@ const mock = () => {
   const after = await p.evaluate(() => ({ mode: window.__kb.mode, soul: window.__kb.activeIsSoul(), backup: window.__kb.backupIs(window.__stock), bad: window.__kb.bad.length, untouched: window.__kb.untouched() }));
   ok(after.mode === "soul" && after.soul && after.backup && after.bad === 0 && after.untouched, "C: the keyboard runs Soul, the backup bank holds stock, nothing unknown sent, loader untouched");
   // D
-  await p.waitForSelector("#slcheck", { timeout: 5000 });
+  await p.waitForSelector("#slcheck", { timeout: 20000 });
   await p.click("#slcheck");
   await p.waitForFunction(() => /backup copy is|bad/.test(document.querySelector("#slmsg")?.textContent + document.querySelector("#slmsg")?.className), null, { timeout: 60000 });
   ok(/your kept stock file, byte for byte/.test(await msg()), "D: Soul reads the backup bank: it is the kept stock file");

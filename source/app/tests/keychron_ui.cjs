@@ -10,6 +10,7 @@
 //  - "not built yet" when the model's Soul file is missing
 //  - the raw-HID chip question (read-only)
 // usage: node keychron_ui.cjs   (app served on 127.0.0.1:$PORT, default 8768)
+const SOUL_V = /SOUL_KEYCHRON_VERSION = "([\d.]+)"/.exec(require("fs").readFileSync(require("path").join(__dirname, "../keychron_models.mjs"), "utf8"))[1];   // the version on the buttons
 const { chromium } = require("playwright");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -191,10 +192,10 @@ const mock = () => {
     const saved = await p.evaluate(() => { const s = window.__saved[0], st0 = window.__stockChip(); return { name: s.name, same: s.bytes.length === st0.length && s.bytes.every((v, i) => v === st0[i]) }; });
     ok(saved.same && /^Keychron-Q1-HE-ISO-keychron-256KB-/.test(saved.name), `whole chip saved byte for byte as ${saved.name}`);
     ok(await p.evaluate(() => !!localStorage.getItem("soulhe-keychron-stock-Q1-HE-ISO")), "a copy is kept in the program too");
-    await p.waitForSelector(`${card} button:has-text("2. Install Soul 2.10 for Keychron Q1 HE ISO"):not([disabled])`);
+    await p.waitForSelector(`${card} button:has-text("2. Install Soul ${SOUL_V} for Keychron Q1 HE ISO"):not([disabled])`);
     await (await p.$("#keychronbox")).screenshot({ path: "/tmp/ui-keychron-saved.png" });
-    await click(p, "2. Install Soul 2.10");
-    await waitStatus(p, /Soul 2.10 is on the Keychron Q1 HE ISO/);
+    await click(p, `2. Install Soul ${SOUL_V}`);
+    await waitStatus(p, new RegExp(`Soul ${SOUL_V} is on the Keychron Q1 HE ISO`));
     const chip = await p.evaluate(() => {
       const m = window.__chip, fw = window.__soulFw();
       let fwOk = true, blank = true;
@@ -216,9 +217,9 @@ const mock = () => {
     // Install again, then reload the program: the kept copy still puts the stock back
     await gone(p);
     await p.evaluate(() => window.__addDfu());
-    await p.waitForSelector(`${card} button:has-text("2. Install Soul 2.10"):not([disabled])`);
-    await click(p, "2. Install Soul 2.10");
-    await waitStatus(p, /Soul 2.10 is on/);
+    await p.waitForSelector(`${card} button:has-text("2. Install Soul ${SOUL_V}"):not([disabled])`);
+    await click(p, `2. Install Soul ${SOUL_V}`);
+    await waitStatus(p, new RegExp(`Soul ${SOUL_V} is on`));
     await gone(p);
     await p.evaluate(() => { const c = window.__chip.subarray(0, 0x18000); let t = ""; for (let i = 0; i < c.length; i += 0x4000) t += String.fromCharCode(...c.subarray(i, i + 0x4000)); sessionStorage.setItem("chip", btoa(t)); });
     await p.reload();

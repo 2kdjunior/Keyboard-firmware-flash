@@ -76,14 +76,14 @@ export function createSwitchPick(ctx) {
     box.classList.toggle("hidden", !now);
     if (!now) { box.innerHTML = ""; return; }
     const cur = findSwitch(now);
-    box.innerHTML = `<div class="lrow"><div><b>Your switches</b><small>So the depths in mm are the real ones.</small></div>
+    box.innerHTML = `<div class="lrow"><div><b>Which switches are in it? <button class="q" type="button" popovertarget="h-switch" aria-label="How picking your switches works" aria-expanded="false">?</button></b><small>So the depths in mm are the real ones.</small></div>
       <select id="swpick" style="width:auto;max-width:300px" aria-label="Your switches">${cur ? "" : `<option value="" selected>Another switch</option>`}${SWITCHES.map((s) =>
         `<option value="${s.id}"${s === cur ? " selected" : ""}>${s.name}</option>`).join("")}</select></div>
-      <details class="tuck"><summary>How it works</summary>
-        <p class="note">Every key keeps firing at the same place. Only the numbers change, for example from 1.00 to ${realMm(SWITCHES[1], 1).toFixed(2)} mm on a GEON Raw HE. Rapid Trigger distances keep their setting, so check them after you pick.</p>
-        <p class="note">Not sure, or not in the list? Leave it on Standard. The keyboard can't tell which switch it has: pressing a key slowly shows it the top and the bottom, not what lies between.</p>
-        <p class="note">${cur?.src ? `Worked out from published numbers (${cur.src}). ` : ""}Not measured on a keyboard. Expect about 0.1 mm either way.</p>
-      </details>`;
+      <div class="pop" id="h-switch" popover>
+        <p>Every key keeps firing at the same place. Only the numbers change, for example from 1.00 to ${realMm(SWITCHES[1], 1).toFixed(2)} mm on a GEON Raw HE. Rapid Trigger distances keep their setting, so check them after you pick.</p>
+        <p>Not sure, or not in the list? Leave it on Standard. The keyboard can't tell which switch it has: pressing a key slowly shows it the top and the bottom, not what lies between.</p>
+        <p>${cur?.src ? `Worked out from published numbers (${cur.src}). ` : ""}Not measured on a keyboard. Expect about 0.1 mm either way.</p>
+      </div>`;
     $("swpick").disabled = busy;
     $("swpick").addEventListener("change", pick);
   }

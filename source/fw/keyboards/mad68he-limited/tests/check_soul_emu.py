@@ -126,6 +126,9 @@ def set_plain(profile=0):
         set_keys(profile, off, [[F_PRINT, 0, 0, 6, 8, 8]] * n)
 
 
+# matrix_init is skipped above: the travel curve it loads (3.0) is still needed
+if "matrix_curve_load" in S:
+    b.run(S["matrix_curve_load"], count=200_000)
 snap_defaults = b.snapshot()
 # The tests below start from plain keys and turn on only what each one tests
 set_plain()

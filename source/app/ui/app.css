@@ -490,6 +490,7 @@ body.nolights .lightgrid { display:none; }
 .lrow > div { flex:1; min-width:240px; } .lrow > div b { display:block; font-size:14px; } .lrow > div small { display:block; color:var(--dim); font-size:13px; }
 .lrow > div.pollctl { flex:0 0 auto; min-width:0; display:flex; gap:8px; align-items:center; } #pollreads { margin-top:4px; } #pollrate { min-width:216px; }
 .lrow > button { min-width:200px; }
+[data-panel=check] .lrow { padding:10px 0; }   /* six rows, and no scrolling at 860 */
 body:not(.connected) #mlgroup { display:none; } #mlgroup { padding-top:8px; }
 details.tech { margin:0; padding-top:16px; border-top:1px solid var(--line); } details.tech > .facts { margin:12px 0; }
 details.tech > #techfacts { margin-top:10px; display:grid; grid-template-columns:auto 1fr; gap:4px 20px; font-size:13px; color:var(--dim); max-width:520px; } details.tech > #techfacts b { font-family:var(--mono); color:var(--text); font-weight:500; }
