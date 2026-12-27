@@ -123,6 +123,32 @@ const SET_ACT = 131, GET_ACT = 130, SET_MACROS = 141, GET_AK = 132;
   ok(!early && await has(/full press \(from/), "a full press: done is said once the Keys page has it too");
   await page.click('.tabs [data-tab="keymap"]'); await page.click("#jobnew");
   ok(await has(/has a full press key\. A key can't have both/) && !(await page.$("#jobtap")), "and a second job on that key is refused straight away");
+
+  // 10. Changed again while it is being saved: the first is saved, the second stays open
+  await page.click('.tabs [data-tab="keys"]');
+  await edit(60, 25); await page.evaluate((c) => window.__hold(c), SET_ACT); await page.click("#savekeys"); await held();
+  await slide("ap", 70); await page.evaluate(() => window.__go());
+  ok(await has(/Saved 1 key in profile 3\..*after that is not saved yet/) && (await act(2, 31))[0] === 60, "what was there when Save was pressed is saved, and it says the rest is not");
+  ok((await page.inputValue("#ap")) === "70" && !(await page.isDisabled("#savekeys")), "the later change is still open");
+  await page.click("#savekeys");
+  ok(await has(/^\s*Saved 1 key in profile 3\.\s*$/) && (await act(2, 31))[0] === 70 && await page.isDisabled("#savekeys"), "and Save puts it on");
+
+  // 11. Other keys picked while it is being saved: not called lost
+  await edit(61, 25); await page.evaluate(() => { window.__said = []; new MutationObserver(() => window.__said.push(document.querySelector("#status").textContent)).observe(document.querySelector("#status"), { childList: true, characterData: true, subtree: true }); });
+  await page.evaluate((c) => window.__hold(c), SET_ACT); await page.click("#savekeys"); await held();
+  await page.locator("#kb .k").nth(20).click(); await page.evaluate(() => window.__go());
+  ok(await has(/^\s*Saved 1 key/) && (await act(2, 31))[0] === 61 && !(await page.evaluate(() => window.__said.some((t) => /is gone/.test(t)))), "picking other keys during a save does not say it is lost");
+
+  // 12. Written, but the keyboard does not answer the check: never "Saved"
+  await edit(62, 25); await bad(GET_ACT); await page.click("#savekeys");
+  ok(await has(/Sent, but not checked/) && !(await page.isDisabled("#savekeys")), "not read back: not called saved, and Save can be pressed again");
+  await bad(null); await page.click("#savekeys"); ok(await has(/^\s*Saved 1 key/), "and then it is");
+
+  // 13. Another page's button reads the keys again: the open change stays
+  await edit(63, 25); await page.click('.tabs [data-tab="socd"]'); await page.click('.subtabs [data-tab="extras"]');
+  await page.evaluate(() => { const c = document.querySelector("#lpon"); c.checked = !c.checked; c.dispatchEvent(new Event("change")); });
+  await has(/Lowest point mode is/); await page.click('.tabs [data-tab="keys"]');
+  ok((await page.inputValue("#ap")) === "63" && !(await page.isDisabled("#savekeys")) && (await act(2, 31))[0] === 62, "a change not saved yet is still there after another page's save");
   ok(!errors.length, "no page errors " + errors.join(" / "));
   await browser.close();
   console.log(fails ? `${fails} FAILED` : "all passed");

@@ -297,11 +297,20 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     await p.waitForSelector("body.connected", { timeout: 20000 }); await fw(p); await p.waitForSelector("#devs .dev >> text=Install Soul AT32 1.18.1", { timeout: 20000 });
     ok(await p.isHidden("#updbar") && /can't tell which/.test(await text(p, "#devs .dev .st")), "a build the program doesn't know (maybe newer): no bar, the card says so");
     await clean(p, "unknown build");
-    for (const usbName of ["Soul 80HE", "Keychron Q1 HE ANSI (Soul)"]) {
+    for (const usbName of ["Soul 80HE", "Keychron Q1 HE ANSI (Soul)", "Keychron K6 HE ANSI (Soul)", "Soul Tester 68", ""]) {
       p = await open({ kind: "v1", fw: "2.09", usbName });
       await p.waitForSelector("body.connected");
       await p.waitForTimeout(500);
-      ok(await p.isHidden("#updbar") && !/Update to|Reinstall|Install Soul/.test(await text(p, "#devs")), `${usbName}: the MAD68's firmware is not offered`);
+      await p.evaluate(() => document.querySelector("#scan").click()); await p.waitForSelector("#devs .dev");
+      const card = await text(p, "#devs");
+      ok(await p.isHidden("#updbar") && !/Update to|Reinstall|Install (Soul|2)|stock MadLions/.test(card), `${usbName || "no USB name"}: the MAD68's firmware and stock file are not offered`, card);
+      ok(await p.evaluate(() => document.querySelector("#mlgroup").classList.contains("hidden")) || !usbName, `${usbName || "no USB name"}: no MadLions updater button`);
+      // the one way left, Install a firmware file, with the MAD68's own file
+      await p.setInputFiles("#fwfile", []);
+      await p.evaluate(() => document.querySelector("#fwpick").click()); await p.waitForTimeout(200);
+      await p.setInputFiles("#fwfile", path.join(__dirname, "../firmware/Soul68HE-v2.15.bin"));
+      await said(p, /can't go on this keyboard from here/);
+      ok((await log(p)) === "" && (await asks(p)) === 0, `${usbName || "no USB name"}: nothing was sent to it`);
       await clean(p, usbName);
     }
     p = await open({ kind: "ml2", oldB64: b64(old("21cb97d", "Soul-AT32-ML2-v1.4.bin")) });
