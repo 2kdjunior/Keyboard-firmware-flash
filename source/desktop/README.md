@@ -22,6 +22,14 @@ writes the file in 64-byte packets, checks every reply, and starts the new firmw
 for a different keyboard is refused before anything is written. If writing stops half way,
 the keyboard stays in update mode and the program can install again (Soul or stock).
 
+## Settings kept by itself, and new versions (3.0)
+
+- `backups.js`: copies of the keyboard's settings in `Documents\Soul HE\backups`: on connecting, 12 s after your
+  last change, and before an update, a restore, a factory reset or other firmware. For each keyboard the newest
+  6 plain ones and the newest 6 "before" ones stay. The file name has a short number made from the chip ID, never the ID.
+- `newver.js`: at most once a day asks GitHub which Soul HE is the latest. Nothing about you or the keyboard is
+  sent. It only shows a line with a button to the release page. Off in Settings.
+
 ## Record my keyboard's own update (3.0)
 
 For a keyboard whose update Soul HE does not know yet: the owner puts the maker's own

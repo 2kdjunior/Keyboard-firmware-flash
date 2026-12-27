@@ -105,6 +105,10 @@ class GameWatcher {
       child = this.spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
     } catch (e) { this.retry(); return; }
     this.child = child;
+    // ran for a minute: an old crash no longer counts towards giving up
+    clearTimeout(this.steady);
+    this.steady = setTimeout(() => { if (this.child === child) this.restarts = 0; }, 60000);
+    this.steady.unref?.();
     let buf = "";
     child.stdout.setEncoding?.("utf8");
     child.stdout.on("data", (d) => {
@@ -131,6 +135,7 @@ class GameWatcher {
   stop() {
     this.on = false;
     clearTimeout(this.timer);
+    clearTimeout(this.steady);
     clearTimeout(this.settle);
     this.settle = null;
     const c = this.child;

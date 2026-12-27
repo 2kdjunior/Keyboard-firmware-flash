@@ -117,9 +117,9 @@ export function createWatcher(ctx) {
     const used = new Set(cfg.rules.map((r) => gameForExe(r.exe)?.id));
     const old = legacy();
     box.innerHTML = head + (old ? legacyBox(old) : "") + `<p class="note f8-now" id="wgnow" style="margin:8px 0 0">${nowText()}</p>
-      ${desktop.startWithWindows && cfg.on ? `<label class="f8-boot"><input type="checkbox" id="wgboot" ${boot ? "checked" : ""}> Start with Windows (in the tray)</label>
+      ${desktop.startWithWindows && (cfg.on || boot) ? `<label class="f8-boot"><input type="checkbox" id="wgboot" ${boot ? "checked" : ""}> Start with Windows (in the tray)</label>
       <details class="tuck" id="wgtray"><summary>Closing the window</summary><p class="note">While Switch by game is on, closing the window leaves Soul HE in the tray (the small icons by the clock), so the keyboard keeps following your games.
-        Right-click its icon to open it, turn Switch by game off or quit. Start with Windows opens it there when you sign in, with no window. If you move the Soul HE file, tick it again.</p></details>` : ""}
+        Right-click its icon to open it, turn Switch by game off or quit. Start with Windows opens it there when you sign in, with no window. If you move or update Soul HE, open the new file once: Windows starts that one from then on.</p></details>` : ""}
       <details class="tuck" id="wglist" ${listOpen ?? cfg.on ? "open" : ""}><summary>Pick a profile for each game</summary><div><table><thead><tr><th>When this is in front</th><th>Profile</th><th>Windows key</th><th></th></tr></thead><tbody>
       ${cfg.rules.map((r, i) => `<tr><td>${esc(nameOf(r.exe))}<br><small class="note">${esc(r.exe)}</small></td>
         <td><select data-wgp="${i}" aria-label="Profile for ${esc(nameOf(r.exe))}">${profOpts(r.profile, false)}</select></td>
@@ -247,6 +247,8 @@ export function createWatcher(ctx) {
         note = "";
       }
       lastKey = ""; render();
+      // on without Switch by game: its tick must still be there to turn it off
+      if (boot === null && !cfg.on) desktop?.startWithWindows?.(null).then((r) => { boot = !!r?.on; if (boot) render(); }).catch(() => {});
       if (cfg.on && desktop?.watchGames && ctx.v208) {
         const r = await desktop.watchGames(true, gameNames(cfg)).catch(() => ({ ok: false }));
         if (r.ok) { running = true; if (r.current != null) front = r.current; follow(); } else { cfg.on = false; running = false; render(); }
@@ -258,6 +260,7 @@ export function createWatcher(ctx) {
       }
     },
     refresh() { if (!box?.contains(document.activeElement)) render(); else paintNow(); },
+    woke() { lastKey = ""; follow(); },   // the PC slept: put the keyboard where the game in front wants it again
     follow, // for tests
   };
 }

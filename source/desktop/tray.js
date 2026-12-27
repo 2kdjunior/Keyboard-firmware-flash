@@ -67,6 +67,20 @@ function createBackground(deps) {
       return !!app.getLoginItemSettings({ path: it.path, args: it.args }).openAtLogin;
     } catch { return false; }
   }
+  // The sign-in entry names one file, and every version is a new file
+  // (Soul-HE-3.0.0.exe): it would go on starting the old one, or nothing once
+  // that is deleted. Opened by hand from another file, the entry follows.
+  function moved() {
+    if (!win32 || hidden) return false;
+    try {
+      const me = loginItem(true, { env, execPath }).path, low = (p) => String(p || "").replace(/"/g, "").toLowerCase();
+      const old = (app.getLoginItemSettings({ path: me, args: [HIDDEN_ARG] }).launchItems || [])
+        .find((x) => (x.args || []).includes(HIDDEN_ARG) && /[\\/]soul[- ]?he[^\\/]*\.exe$/.test(low(x.path)) && low(x.path) !== low(me));
+      if (!old) return false;
+      app.setLoginItemSettings(loginItem(true, { env, execPath }));
+      return true;
+    } catch { return false; }
+  }
   const watching = () => { try { return !!deps.isWatching(); } catch { return false; } };
 
   function show() {
@@ -98,7 +112,10 @@ function createBackground(deps) {
       }
       tray.setToolTip(watching() ? "Soul HE: Switch by game is on" : "Soul HE");
       tray.setContextMenu(Menu.buildFromTemplate(menuTemplate({ watching: watching(), open: show, toggleWatch, quit })));
-    } catch { tray = null; /* no tray on this desktop: closing quits */ }
+    } catch {
+      tray = null;   // no tray on this desktop: closing quits, and nothing stays out of reach
+      if (w && !w.isDestroyed() && !w.isVisible()) w.show();
+    }
   }
 
   // win.on("close", e => bg.onClose(e, win))
@@ -110,7 +127,7 @@ function createBackground(deps) {
     update();
     if (!hinted && tray?.displayBalloon) {
       hinted = true;
-      try { tray.displayBalloon({ title: "Soul HE is still running", content: "Switch by game keeps working. Right-click the Soul HE icon here to quit.", iconType: "info" }); } catch { /* fine */ }
+      try { tray.displayBalloon({ title: "Soul HE is still running", content: `${watching() ? "Switch by game keeps working. " : ""}Right-click the Soul HE icon here to quit.`, iconType: "info" }); } catch { /* fine */ }
     }
     return "hide";
   }
@@ -125,7 +142,7 @@ function createBackground(deps) {
   }
 
   return {
-    hidden, show, quit, update, onClose, startWithWindows,
+    hidden, show, quit, update, onClose, startWithWindows, moved,
     get quitting() { return quitting; },
     set quitting(v) { quitting = !!v; },
     get tray() { return tray; },

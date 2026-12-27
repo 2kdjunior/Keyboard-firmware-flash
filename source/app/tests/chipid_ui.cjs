@@ -55,9 +55,10 @@ function riscvFile() {
   ok(guard === "none" || guard === "true", `send guard installed on HIDDevice (${guard})`);
   // Which keyboards work
   await p.click("#moreways > summary");
-  await p.click("text=Which keyboards work?");
-  const sup = (await p.textContent("#supported")).replace(/\s+/g, " ");
-  ok(/MelGeek/.test(sup) && /Razer/.test(sup) && /SteelSeries Apex Pro TKL/.test(sup) && /Redragon K673/.test(sup) && /DrunkDeer A75 Ultra/.test(sup) && /Pulsar/.test(sup), "Which keyboards work lists the new brands");
+  await p.click("#whichkb [data-kbcheck]");
+  await p.fill("#kbq", "Huntsman");
+  ok(/never sends a Razer keyboard anything/.test(await p.innerText("#kbcheck .res")), "Which keyboards work answers for Razer");
+  await p.click("#kbcheck [data-close]");
   // Check a firmware file: a RISC-V update file
   await p.evaluate(() => { document.getElementById("moreways").open = true; document.getElementById("otherways").open = true; document.getElementById("getfw").open = true; });
   await p.setInputFiles("#checkfile", { name: "Halo65HE_V119.bin", mimeType: "application/octet-stream", buffer: riscvFile() });

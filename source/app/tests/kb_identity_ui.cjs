@@ -10,8 +10,8 @@
 //  - back to A: A's settings and rules are back, the rules switch A again;
 //  - both plugged in: the page shows one, and switches on request;
 //  - keyboard C on firmware without GET_SERIAL: told apart by model only;
-//  - a profile file saved on a keyboard whose keys are in another order is
-//    refused.
+//  - a profile file saved on a keyboard whose keys are in another order goes
+//    key for key; an old one that doesn't name its keys says to check.
 // usage: PORT=8768 node kb_identity_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const fs = require("node:fs");
@@ -217,10 +217,19 @@ const mock = () => {
   await (await dl).saveAs(file);
   const json = JSON.parse(fs.readFileSync(file, "utf8"));
   ok(/^[0-9a-f]{8}$/.test(json.layout) && json.board === "Soul 68 HE", "a saved profile says which keyboard and key order it is from");
-  fs.writeFileSync(file, JSON.stringify({ ...json, board: "Attack Shark X68 HE", layout: "00000000" }));
+  // 3.0: a file that names its keys goes onto the same keys here; an old one that doesn't is read off its own keymap, and says so
+  await p.evaluate(() => { document.querySelector("#shpreview").innerHTML = ""; });
+  fs.writeFileSync(file, JSON.stringify({ ...json, board: "Attack Shark X68 HE", layout: "00000000", caps: undefined }));
   await p.setInputFiles("#shfile", file);
-  await p.waitForFunction(() => /different order/.test(document.querySelector("#shpreview").innerText));
-  ok(/saved on Attack Shark X68 HE, whose keys are in a different order/.test(await text("#shpreview")) && !(await p.$("#shgo")), "a profile from a keyboard with another key order is refused");
+  await p.waitForFunction(() => /check the list/.test(document.querySelector("#shpreview").innerText));
+  ok(/doesn't name its keys, so check the list/.test(await text("#shpreview")), "an old profile file from an unknown key order: read off its keymap, and it says to check");
+  await p.evaluate(() => { document.querySelector("#shpreview").innerHTML = ""; });
+  const file3 = file.replace(".json", "-3.json");
+  fs.writeFileSync(file3, JSON.stringify({ ...json, board: "Attack Shark X68 HE", layout: "00000000", caps: [...json.caps.slice(1), json.caps[0]] }));
+  await p.setInputFiles("#shfile", file3);
+  await p.waitForSelector("#shgo");
+  ok(/Saved on Attack Shark X68 HE, which has other keys\. Each setting goes to the same key here/.test(await text("#shpreview")), "one that names its keys: each setting goes to the same key");
+  await p.evaluate(() => { document.querySelector("#shpreview").innerHTML = ""; });
   const file2 = file.replace(".json", "-2.json");
   fs.writeFileSync(file2, JSON.stringify({ ...json, board: "My other Soul 68 HE" }));
   await p.setInputFiles("#shfile", file2);
