@@ -958,7 +958,8 @@ static void matrix_mean_noisy_window(uint32_t key) {
  *
  * @param in_noise It was at its last reading
  */
-static bool matrix_in_noise(uint32_t key, bool in_noise) {
+__attribute__((noinline)) MATRIX_COLD static bool
+matrix_in_noise(uint32_t key, bool in_noise) {
   (void)in_noise;
 #if defined(MATRIX_MEAN_REST)
   if (gate16[key])
@@ -967,6 +968,9 @@ static bool matrix_in_noise(uint32_t key, bool in_noise) {
 #endif
   uint32_t floor = noise_floor[key];
 #if defined(MATRIX_LIVE)
+  // One that goes down for sure (matrix_live_sure) is over what noise there is
+  if (intent_state[key].sure)
+    return false;
   // A pressed key: a quarter less. One that fired right over its noise and
   // dipped a count back in let go at once and pressed again, the more often
   // the more often it is read (sa_live_test.c). (The floor is twice the noise
@@ -978,8 +982,9 @@ static bool matrix_in_noise(uint32_t key, bool in_noise) {
   if (in_noise &&
       (mf2_key[key].trend < 0 || intent_state[key].speed.last <= -16))
     floor += (floor + 2) / 4;
+  // (One that fired for sure inside it: half, as long as it goes down)
   else if (key_matrix[key].is_pressed)
-    floor -= (floor + 2) / 4;
+    floor -= mf2_key[key].trend > 8 ? floor / 2 : (floor + 2) / 4;
 #endif
   return key_matrix[key].adc_filtered <= key_matrix[key].adc_rest_value + floor;
 }
@@ -1028,6 +1033,23 @@ static uint8_t matrix_rt_guard(uint32_t key) {
   return (uint8_t)M_MIN(g, 255u);
 }
 #endif
+
+/**
+ * @brief How far back over its actuation point a pressed key lets go: 6 units,
+ * at most half the point. (As in matrix_rt_guard, a key that hardly moves
+ * needs a little more on a board with MATRIX_RT_GUARD_SLOW: 9)
+ */
+static inline uint32_t matrix_hysteresis(uint32_t key, uint32_t ap) {
+  uint32_t h = 6;
+#if defined(MATRIX_RT_GUARD_SLOW)
+  const int32_t v = intent_state[key].speed.last;
+  if (v < 16 && v > -16)
+    h = 9;
+#else
+  (void)key;
+#endif
+  return M_MIN(h, ap / 2);
+}
 
 #if defined(MATRIX_BOTTOM_CAPTURE_MS)
 MATRIX_COLD void matrix_bottom_capture_start(void) {
@@ -2139,45 +2161,54 @@ MATRIX_COLD static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
 MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
                                              uint32_t us, uint32_t now_us) {
   key_state_t *const km = &key_matrix[i];
+  const mf2_key_t *const f = &mf2_key[i];
   const uint32_t j = matrix_live_index(i);
   track_t *const t = &live[j].track;
   intent_state[i].sure = false;
   if (j == live_n || !t->on || !soul_intent_on(k) ||
       intent_state[i].phase != INTENT_IDLE)
-    return us;
+    return f->trend < MT_MOVING ? UINT32_MAX : us * MT_OTHERS;
+  // The speed in travel units: how steep the curve is where the key is
+  // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
   const int32_t x = (t->x - 64) >> 8;
-  const int32_t floor_ = noise_floor[i], over = x - floor_;
-  // (Only a key that has really come down since it set off, and that the filter
-  // sees go down, or is well past its noise: a noisy sensor that has warmed up
-  // or a finger that shakes at the point is neither)
-  if (over > 0 && t->w > 0 && t->x - t->low > floor_ * 192 &&
-      mf2_key[i].trend * 2 + over * 4 > mf2_key[i].calm) {
-    // The speed in travel units: how steep the curve is where the key is
-    // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
-    distance_curve_t c = curve;
+  distance_curve_t c = curve;
 #if defined(DISTANCE_LUT_HEADER)
-    // (The board's own table, distance_lut_keychron.h: k = 3 is about as
-    // steep)
-    if (!c.k)
-      c = (distance_curve_t){49200, 32640};
+  // (The board's own table, distance_lut_keychron.h: k = 3 is about as steep)
+  if (!c.k)
+    c = (distance_curve_t){49200, 32640};
 #endif
-    const uint32_t speed = (uint32_t)t->w * ((c.scale >> 4) * (c.k >> 8) >> 9);
-    const uint32_t span =
-        (uint32_t)km->adc_bottom_out_value - km->adc_rest_value;
-    const uint32_t limit = (k->it_speed ? k->it_speed : 1u) * 91u *
-                           (span + (c.k * (uint32_t)x >> 14));
-    const uint16_t adc = (uint16_t)(km->adc_rest_value + x);
-    if (speed >= limit && matrix_distance(i, adc) >= soul_intent_point(k)) {
-      // (At the limit itself: half as long as by the filter)
-      if (mt_sure(t, speed, limit, us / 2, now_us)) {
-        intent_state[i].sure = true;
-        if (adc > km->adc_filtered)
-          km->adc_filtered = adc;
-      }
-      return UINT32_MAX;
+  const int32_t speed =
+      t->w * (int32_t)((c.scale >> 4) * (c.k >> 8) >> 9);
+  const int32_t unit =
+      91 * (km->adc_bottom_out_value - km->adc_rest_value +
+            (int32_t)(c.k * (uint32_t)x >> 14));
+  const int32_t limit = k->it_speed * unit; // (3 at least: soul_key_fix)
+  // The floor is the noise and as much again for a finger that brushes the
+  // key. One that is really fast is hardly that: half (all of the noise). From
+  // 8 units/ms on (125 mm/s) with the default limit of 6, later with a lower
+  // limit. Not on a noisy sensor, whose speed is noise too
+  int32_t floor_ = noise_floor[i];
+  const int32_t calm = f->calm;
+  if (calm <= MF2_NOISY && speed >> 1 >= unit * 10 - limit)
+    floor_ >>= 1;
+  const int32_t over = x - floor_;
+  const uint32_t adc = km->adc_rest_value + (uint32_t)x;
+  // (Only a key that has really come down since it set off, and that the filter
+  // sees go down, or is past its noise: a noisy sensor that has warmed up or a
+  // finger that shakes at the point is neither)
+  if (over > 0 && speed >= limit && t->x - t->low > floor_ * 128 &&
+      f->trend * 2 + over * 16 > calm &&
+      matrix_distance(i, (uint16_t)adc) >= soul_intent_point(k)) {
+    // (At the limit itself, by the key's noise and how many keys share the
+    // readings: an eighth as long as by the filter for one quiet key)
+    if (mt_sure(t, (uint32_t)speed, (uint32_t)limit,
+                us * (uint32_t)calm * MT_HOLD(live_n) >> 8, now_us)) {
+      intent_state[i].sure = true;
+      if (adc > km->adc_filtered)
+        km->adc_filtered = (uint16_t)adc;
     }
-  }
-  t->over = false;
+  } else
+    t->over = false;
   return UINT32_MAX;
 }
 
@@ -2380,6 +2411,9 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
 #if defined(MATRIX_LIVE)
   // A key that is always read: from where it is, not from the filter
   confirm_us = matrix_live_sure(i, soul, confirm_us, now_us);
+#elif defined(MATRIX_FILTER2)
+  if (mf2_key[i].trend < MT_MOVING)
+    confirm_us = UINT32_MAX;
 #endif
   const uint8_t raw_distance = matrix_distance(i, key_matrix[i].adc_filtered);
   // Key Print reads the travel before the dead zones (it learns the rest
@@ -2470,7 +2504,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     if (plain && ap < SOUL_PLAIN_POINT)
       ap = SOUL_PLAIN_POINT;
 #endif
-    const uint8_t hysteresis = (uint8_t)M_MIN(6, ap / 2);
+    const uint8_t hysteresis = (uint8_t)matrix_hysteresis(i, ap);
     key_matrix[i].key_dir = KEY_DIR_INACTIVE;
     key_matrix[i].is_pressed = key_matrix[i].is_pressed && hysteresis
                                    ? key_matrix[i].distance > ap - hysteresis
@@ -2499,7 +2533,7 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     // units, at most half the point): a finger sitting on the actuation
     // point no longer chatters between press and reset (2.10)
     const bool at_reset_down =
-        at_reset && (actuation->continuous || d + M_MIN(6, ap / 2) <= ap);
+        at_reset && (actuation->continuous || d + matrix_hysteresis(i, ap) <= ap);
     const uint8_t rt_up =
         actuation->rt_up == 0 ? actuation->rt_down : actuation->rt_up;
 #if defined(SOUL_SETTINGS_OFFSET)

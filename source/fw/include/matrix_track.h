@@ -34,21 +34,43 @@ typedef struct {
   bool over;
 } track_t;
 
-// Readings further apart than this are too few to go by: us (three addresses
-// with live keys: each is read every 161 us)
+// Readings further apart than this are too few to go by, us; how long a speed
+// right at the limit takes is the filter's rule for that times the key's noise
+// level (`calm`) / 256 times this, for so many live keys; and the filter's rule
+// for a key that is not followed is MT_OTHERS times as long. That rule is only
+// for a key that the filter sees go down: one that had stopped was still fast
+// for 1.5 ms, by its speed over that time. Its trend is at least MT_MOVING, 1/16
+// counts
+#if defined(MATRIX_FILTER2) && MATRIX_FILTER2 > 550
+// (A slow scan, 250 to 800 us between two readings of a moving key: longer,
+// or a finger that brushed two or three keys pressed one)
+#define MT_GAP_US 800u
+#define MT_HOLD(keys) 8u
+#define MT_OTHERS 2
+#define MT_MOVING 40
+#else
+// (Three addresses with live keys: each is read every 161 us)
 #define MT_GAP_US 180u
+#define MT_HOLD(keys) (keys)
+#define MT_OTHERS 1
+#define MT_MOVING 24
+#endif
 // A reading is at most this much deeper than expected: lights that come on
 // are no finger. 1/256 counts
 #define MT_JUMP 768
+// The most trend a key starts with, 1/16 counts: about 45 mm/s
+#define MT_START 16
 
 /**
  * Start from the filter: its value and its trend (matrix_filter2.h), 1/16
- * counts over rest. A key that sets off goes about half the trend further every
- * 256 us; a quarter here, as part of the trend that woke it is noise
+ * counts over rest. The trend was halved when the key went live: a key that
+ * sets off goes about half of that further every 256 us. (Not more than
+ * MT_START for a start: a key next to one that is struck, read again after a
+ * gap, was taken for a fast one by the trend it still had)
  */
 static inline void mt_start(track_t *k, int32_t at, int32_t trend) {
   k->x = (at + trend) * 16;
-  k->w = trend * 4;
+  k->w = (trend > MT_START ? MT_START : trend) * 8;
   k->low = at * 16;
   k->over = false;
   k->on = true;
@@ -63,7 +85,9 @@ static inline void mt_step(track_t *k, int32_t z, uint32_t dt) {
   int32_t e = z - was;
   if (e > MT_JUMP)
     e = MT_JUMP;
-  e = e * (p * (1024 - 3 * p) >> 9) >> 8;
+  // (180: about where that is most, for one that was read late)
+  const int32_t c = p > 180 ? 180 : p;
+  e = e * (c * (1024 - 3 * c) >> 9) >> 8;
   k->x = was + e;
   k->w += e >> 1;
   if (k->x < k->low)
