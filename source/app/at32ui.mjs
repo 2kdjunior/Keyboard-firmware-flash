@@ -13,7 +13,7 @@
 // what is after that is still the keyboard's own (fit). When the contents
 // can't tell which keyboard it is, the program asks.
 import { kept, onlyOne, sameChip } from "./safewrite.mjs";
-import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
+import { Dfu, ARTERY_DFU, describeDump, usbDescriptorsIn } from "./dfu.mjs";
 import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError, keyLimitOf, keyLimitText } from "./at32finder.mjs";
 import { recoveryPlan } from "./soulchip.mjs";
@@ -51,6 +51,14 @@ async function sha256(bytes) {
 const isStock = (c) => !["soul", "part", "instant"].includes(c.kind);
 // The first page is empty or Soul's (soul: its image), whole or cut off
 const startsCut = (chip, soul) => chip.subarray(0, PAGE).every((v, i) => v === 0xff || v === soul[i]);
+
+// Both say which keyboard they are for (USB ID), and it is not the same one.
+// The maker's own start program is the same on all of these.
+function otherModel(now, copy) {
+  const ids = (b) => new Set(usbDescriptorsIn(b).filter((u) => !(u.vid === 0x1209 && u.pid === 0x0001)).map((u) => `${u.vid}:${u.pid}`));
+  const a = ids(now), b = ids(copy);
+  return [...a].some((x) => !b.has(x)) && [...b].some((x) => !a.has(x));
+}
 
 // Is this the chip the copy was made of?
 //   "same"   all of it is the copy's, empty or Soul's, and some only the copy has
@@ -398,21 +406,23 @@ export function createAt32UI(ctx) {
     ctx.flashShow(false);
     const soul = await soulImage().catch(() => new Uint8Array(0)), from = recoveryFrom, onChip = describeDump(now), here = (c) => same(c.bytes, now);
     const order = ["same", "blank", "mixed", "other"], own = (c) => !!(c.kb && from && c.kb === from.id);
-    const rated = right.map((c) => ({ c, is: fit(now, c.bytes, soul) }))
+    const rated = right.map((c) => ({ c, is: otherModel(now, c.bytes) ? "other" : fit(now, c.bytes, soul) }))
       .sort((a, b) => order.indexOf(a.is) - order.indexOf(b.is) || own(b.c) - own(a.c));
     // What is on the chip already is only put back when there is nothing else
+    // that could be this keyboard's
     let list = rated.filter((r) => !here(r.c));
+    if (list.every((r) => r.is === "other") && list.length < rated.length) list = rated.filter((r) => here(r.c));
     if (!list.length) list = rated;
     const known = list.filter(({ c, is }) => is === "same" || !(c.kb && from) || own(c));
     if (!known.length)
       throw new Error(`The saved copy is from ${list[0].c.kbName || "another keyboard"}, not from ${from.name}. Nothing was written. Press Put another copy back… and pick ${from.name}'s own copy (Documents\\Soul HE\\stock-backup).`);
     for (const { c, is } of known.filter((r) => r.is === known[0].is)) {
       const doubt = is === "mixed" ? "Only part of this chip matches the copy. It may be another keyboard of the same model.\n\n"
-        : is === "other" ? "Nothing on this chip matches this copy, so it looks like another keyboard.\n\n" : "";
+        : is === "other" ? "This chip does not match this copy, so it looks like another keyboard.\n\n" : "";
+      if (is !== "same") onlyOne(await recoveryDevices(), "in recovery mode");   // it can't say which one it is
       if (!doubt && (picked || c === session || own(c))) return c;
-      if (is !== "same") onlyOne(await recoveryDevices(), "in recovery mode");
       if (is === "other" && isStock(onChip) && !startsCut(now, soul) && ![session, ...savedCopies()].some((k) => k && here(k)))
-        throw new Error("This chip holds another firmware, and nothing on it matches the copy, so it looks like another keyboard. Nothing was written. Unplug it and plug in the right one. If this is the right one, press Save the whole chip first, then try again.");
+        throw new Error("This chip holds another firmware than the copy, so it looks like another keyboard. Nothing was written. Unplug it and plug in the right one. If this is the right one, press Save the whole chip first, then try again.");
       if (confirm(`${doubt}${picked ? `This copy is the file you picked (${c.name}).` : `${c.kb ? `This copy was saved from ${c.kbName || "another keyboard"}` : "The program doesn't know which keyboard this copy was saved from"}${c.when ? ` (${c.when})` : ""}.`}\n\nPut it back only if this chip is that same keyboard. Is it?`)) return c;
     }
     return null;

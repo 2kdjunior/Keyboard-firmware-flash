@@ -124,7 +124,7 @@ const F = {};
     async program() { const { createKeychronUI } = await import("../keychronui.mjs"); const root = new El(); this.root = root; this.ui = createKeychronUI({ root, desktop: globalThis.soulDesktop, usb, storage: store, ask: answer }); },
     async buttons() { await this.ui.render(); return this.root.querySelector("#kcdevs").buttons(); },
     before(board) { this.ui.setPick(board.v.id); },   // the owner picks the model of the keyboard in hand
-    skip: /driver/,
+    skip: /driver/, steps: 12,
   };
 }
 {
@@ -144,7 +144,7 @@ const F = {};
       ctx.instant = createInstantUI(ctx); ui = this.ui = createAt32UI(ctx);
     },
     async buttons() { await this.ui.render(); return this.box.buttons(); },
-    skip: /driver|Soul Instant 68/,
+    skip: /driver|Soul Instant 68/, steps: 10,
   };
 }
 {
@@ -310,7 +310,7 @@ async function run(name, seed, reads) {
       f.before?.(w.target);
       const list = (await f.buttons()).filter((b) => !f.skip?.test(b.text) && !(reads && names(b.text, b.of)));
       if (!list.length) continue;
-      const real = list.filter((b) => /Install (Soul|the|a )|back/i.test(b.text)), b = real.length && r(3) ? real[r(real.length)] : list[r(list.length)];
+      const go = list.filter((b) => /Install (Soul|the|a )|back|Finish/i.test(b.text) && !/…$/.test(b.text)), real = go.length ? go : list.filter((b) => /save|keep|choose|check/i.test(b.text)), b = real.length && r(4) ? real[r(real.length)] : list[r(list.length)];
       if (b.of) w.target = b.of;   // its card
       if (r(3) === 0) { for (const x of boards) x.cut = 1 + r([40, 400, 3000][r(3)]); w.trace.push("(the cable will come out)"); }
       if (r(4) === 0) { const nth = w.asked + 1 + r(2), swap = r(2); w.meanwhile = () => { if (w.asked === nth) { const o = boards.find((x) => x !== w.target); if (swap) w.pull(w.target); plug(o); } }; }
@@ -350,6 +350,44 @@ function wrongImage(name, b, o) {
   if (!mem) return false;
   const eq = (x) => starts(mem.subarray(at[0], at[1]), x.subarray(at[0], at[1]));
   return eq(o.stock) || (name === "keychron" && eq(read(o.v.file)));
+}
+
+//--------------------------------------------------------------------+
+// Ways back the runs above seldom reach
+//--------------------------------------------------------------------+
+async function story(name, title, tell) {
+  const f = F[name], boards = f.boards();
+  const w = W = { id: 5e6 + story.n++, store: new Map(), disk: [], plugged: [], boards, asks: [], asked: 0, said: [], reads: false, full: false, noDisk: false, trace: [title], target: boards[0], meanwhile() {}, file: () => w.pick || null };
+  w.pull = (b) => { w.plugged = w.plugged.filter((x) => x !== b); };
+  const plug = (b) => { w.pull(b); b.plug(); w.plugged.push(b); };
+  const click = async (b, re, cut = -1) => {
+    if (!w.plugged.includes(b)) plug(b);
+    f.before?.(b); b.cut = cut;
+    const x = (await f.buttons()).find((y) => re.test(y.text));
+    if (x) await press(w, f, x, `press ${b.name}: ${x.text}`); else w.trace.push(`no button ${re}`);
+    b.cut = -1;
+  };
+  await f.program();
+  const right = await tell({ w, a: boards[0], b: boards[1], plug, click, restart: () => f.program() });
+  console.log(`${right ? "ok  " : "FAIL"} ${name}: ${title}`);
+  if (!right) { bad++; console.log("     " + w.trace.join("\n     ")); }
+}
+story.n = 0;
+const SAVE = /^1\. Save/, SOUL = /^2\. Install Soul/, BACK = /^(Back to stock|Put the saved copy back)$/;
+if ("keychron".includes(ONLY)) {
+  await story("keychron", "Back to stock cut off, then Save pressed: the half chip does not replace the good copy", async ({ a, click, restart }) => {
+    await click(a, SAVE); await click(a, SOUL); await click(a, BACK, 66); await restart();
+    await click(a, SAVE); await click(a, BACK); return a.whole() === "stock";
+  });
+  for (const cut of [3, 8, 40]) await story("keychron", `an install cut off at step ${cut} and nothing of it known any more (storage was full): Back to stock goes on`, async ({ w, a, click, restart }) => {
+    await click(a, SAVE); await click(a, SOUL, cut); for (const k of [...w.store.keys()]) if (/writing/.test(k)) w.store.delete(k); await restart();
+    await click(a, BACK); return a.whole() === "stock";
+  });
+  for (const cut of [3, 8, 40]) await story("keychron", `Soul again with no stock copy, cut off at step ${cut}: Save and Install go on`, async ({ w, a, click, restart }) => {
+    await click(a, SAVE); await click(a, SOUL); w.store.clear(); w.disk.length = 0; await restart();
+    await click(a, SAVE); await click(a, SOUL, cut); await restart();
+    await click(a, SAVE); await click(a, SOUL); return a.whole() === "soul";
+  });
 }
 
 for (const name of Object.keys(F).filter((n) => n.includes(ONLY))) {
