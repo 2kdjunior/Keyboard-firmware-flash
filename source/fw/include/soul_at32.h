@@ -132,6 +132,8 @@ uint8_t sa_scan_validate(const sa_scan_t *s, uint32_t *num_sites);
 // The block in flash if it is complete and undamaged (also right after a
 // commit, before the reboot that starts scanning with it)
 const sa_block_t *sa_block_written(void);
+// SA_RAM_SHARED: room for one profile, not kept (src/eeconfig.c)
+void *sa_scratch(void);
 // Movement and Esc keys of the block in flash (SA_NONE without one)
 uint8_t sa_key(uint8_t which); // 0 esc 1 caps 2 a 3 d 4 w 5 s
 

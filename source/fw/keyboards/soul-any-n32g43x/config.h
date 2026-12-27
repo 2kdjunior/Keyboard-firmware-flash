@@ -51,6 +51,8 @@
 // and the keys that move or are held are read between its addresses
 // (src/matrix.c "Live read")
 #define SA_CHAIN 1
+#define SA_VISITS_LEAN 1
+#define SA_RAM_SHARED 1 // (32 KB: src/soul_at32.c)
 #if !defined(MATRIX_NO_QUIET_KEYS) // (the small image)
 #define SA_CHAIN_LIVE 1
 #endif

@@ -63,7 +63,8 @@ static inline uint32_t sa_hw_pin_epoch(void) { return 0; }
 // keys, in the order they are read. A visit is register words worked out
 // once at the start: which select pins move, which inputs the ADC converts,
 // where DMA puts them. The interrupt only copies them into registers.
-#if defined(SA_CHAIN_PACK) && NUM_KEYS < SA_MAX_KEYS
+#if (defined(SA_CHAIN_PACK) || defined(SA_VISITS_LEAN)) &&                     \
+    NUM_KEYS < SA_MAX_KEYS
 // (Less RAM; with more addresses than that the old walk reads them)
 #define SA_VISITS NUM_KEYS
 #else

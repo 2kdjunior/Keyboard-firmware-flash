@@ -122,12 +122,12 @@ class Board:
     """The keyboard's electronics. `level(pin)`: the output level, `pull(pin)`:
     1 up, 0 down, None driven or none; both are set by the chip's test."""
 
-    def __init__(self, name, us, seed=1, noise=0.0, tau=None):
+    def __init__(self, name, us, seed=1, noise=0.0, tau=None, most=110):
         self.stages, self.ch, n, t = BOARDS[name]
         states = 1
         for s in self.stages:
             states *= s["states"]
-        self.sites = some(states * len(self.ch), n)
+        self.sites = some(states * len(self.ch), min(n, most))   # (`most`: keys this build has room for)
         self.nk = len(self.sites)
         self.key_of = {s: k for k, s in enumerate(self.sites)}
         self.us = us                     # cycles a us

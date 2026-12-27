@@ -899,6 +899,7 @@
       "SOUL_ANY": 1,
       "SOUL_ANY_START": 1
     },
+    "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "soul_rescue", "soul_any", "soul_any_start", "wear_leveling", "flash", "crc32", "usb_descriptors", "xinput", "advanced_keys", "soul_live", "deferred_actions", "usbd_control", "keycodes", "board", "tusb*", "hid_device"],
     "ldscript": "soul-any-cm.ld"
   }
 }

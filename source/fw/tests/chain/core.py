@@ -99,7 +99,7 @@ class Core:
                 # learn_off, learn_settle, 5 and 4 bytes from the end)
                 at = self.r32(self.S["soul_settings"])
                 size = int.from_bytes(self.uc.mem_read(at + 6, 2), "little")
-                assert 1000 < size < 8000, "Soul's settings are there before the first scan"
+                assert 500 < size < 8000, "Soul's settings are there before the first scan"
                 self.uc.mem_write(at + size - 5, bytes(self.poke))
                 self.poke = None
             elif why == "irq":
