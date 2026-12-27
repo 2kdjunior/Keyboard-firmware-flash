@@ -202,7 +202,8 @@ const mock = () => {
   await p.evaluate(() => { window.__unplug("A"); window.__unplug("B"); });
 
   // ---- C: firmware without GET_SERIAL
-  await p.waitForTimeout(3000);
+  // the page lets go of the last one first (2.5 s, more on a busy computer)
+  await p.waitForFunction(() => !document.body.classList.contains("connected"), null, { timeout: 15000 });
   await p.evaluate(() => window.__plug("C", { serial: null }));
   await p.waitForFunction(() => document.body.classList.contains("connected"), null, { timeout: 15000 });
   const reg2 = await p.evaluate(() => JSON.parse(localStorage.getItem("soulhe-keyboards-v1")));
