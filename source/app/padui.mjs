@@ -321,7 +321,8 @@ export function createPad(ctx) {
     get ok() { return ok; },
     restart,
     async connect() { custom = false; await refresh(); },
-    refresh() { refresh().catch(() => {}); },
+    // after every profile load; other pages don't wait for this one's reads (page() reads on the way in)
+    refresh() { if (ctx.page() === "pad") refresh().catch(() => {}); },
     page(name) { if (name === "pad") refresh().catch(() => {}); else gen++; },
     // after the picture was painted: each key shows its job; Custom follows the pick
     painted() {
