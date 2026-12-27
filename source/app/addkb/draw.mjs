@@ -1,6 +1,7 @@
 // A small drawing of a keyboard: the picture in step 1 and the "press every
 // key" check in step 4. Shapes are the key finder's (app/at32layouts.mjs).
 import { shapeKeys, KEYCODE } from "../at32layouts.mjs";
+import { pcKeys } from "../keycode.mjs";
 
 // Which shape a keyboard most likely has, from the number in its name
 export function shapeOf(name = "") {
@@ -29,7 +30,7 @@ export function board(shape, { labels = false } = {}) {
   const keys = shapeKeys(shape);
   const W = Math.max(...keys.map((k) => k.x + k.w)), H = Math.max(...keys.map((k) => k.y)) + 1;
   return `<div class="akb-kb${labels ? " akb-kb-labels" : ""}" style="aspect-ratio:${W}/${H}" ${labels ? "" : 'aria-hidden="true"'}>${keys.map((k) =>
-    `<i data-code="${k.code}" style="left:${(k.x / W) * 100}%;top:${(k.y / H) * 100}%;width:${(k.w / W) * 100}%;height:${100 / H}%"><b>${labels ? esc(k.label) : ""}</b></i>`).join("")}</div>`;
+    `<i data-code="${k.code}" style="left:${(k.x / W) * 100}%;top:${(k.y / H) * 100}%;width:${(k.w / W) * 100}%;height:${100 / H}%"><b>${labels ? esc(pcKeys.get(k.code) || k.label) : ""}</b></i>`).join("")}</div>`;
 }
 // Keys the PC can see at all (Fn never reaches it)
 export const countable = (shape) => shapeKeys(shape).filter((k) => Object.values(CODE).includes(k.code)).length;

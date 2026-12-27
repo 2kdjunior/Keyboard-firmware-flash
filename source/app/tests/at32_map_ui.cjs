@@ -108,9 +108,14 @@ const mock = () => {
     }
   };
 
-  // Stop part way: nothing written, both ways on are open again
+  // Stop part way: nothing written, both ways on are open again. On a PC with
+  // AZERTY it asks for the key by the letter on its cap: this place is Q there
+  const pc = (m) => p.evaluate((l) => { Object.defineProperty(navigator, "keyboard", { configurable: true, value: { getLayoutMap: async () => new Map(l) } }); window.dispatchEvent(new Event("focus")); }, m);
+  await pc([["KeyQ", "a"], ["KeyA", "q"], ["KeyW", "z"], ["KeyZ", "w"]]);
   await p.click("#fmap");
-  await asks("A");
+  await asks("Q");
+  ok((await p.$$eval("#fpic > div", (d) => d.slice(14, 18).map((e) => e.textContent).join(" "))) === "Tab A Z E", "AZERTY: asked by the letter on the cap, and the picture reads A Z E");
+  await pc([]);
   await p.click("#fstop");
   await p.waitForFunction(() => /Nothing was written/.test(document.querySelector("#status").textContent));
   ok(!(await p.isDisabled("#fmap")) && !(await p.isDisabled("#fstart")), "Stop: the map and the finder can both be started again");

@@ -5,6 +5,7 @@
 // how long neither key was down (a gap), or how long both were (both held).
 // It only reads: it sends nothing to the game and changes no setting.
 import { addStyle, esc } from "./ui208.mjs";
+import { pcText } from "./keycode.mjs";
 
 export const POLL_MS = 50;
 export const BANDS = [10, 20, 40]; // target: within this many ms either way
@@ -156,7 +157,7 @@ export function createStrafe(ctx) {
     const started = running || reps.length > 0;
     const open = box.querySelector("details")?.open;
     box.innerHTML = `<h4>Counter-strafe practice${started ? ` <span class="chip ${running ? "ok" : ""}" id="sfchip">${running ? "watching" : "stopped"}</span>` : ""}</h4>
-      <p class="note">Switch between A and D like in a game and see how clean each switch is.</p>
+      <p class="note">Switch between ${pcText("A and D")} like in a game and see how clean each switch is.</p>
       <div class="row"><button class="small ${running ? "" : "primary"}" id="sfgo">${running ? "Stop practice" : "Start practice"}</button>
         ${started ? `<button class="small" id="sfclear" ${reps.length ? "" : "disabled"}>Start counting again</button>
         <label style="width:auto;display:inline-flex;gap:8px;align-items:center;font-size:13.5px">Target: within <select id="sfband">${BANDS.map((b) => `<option value="${b}" ${b === band ? "selected" : ""}>${b} ms</option>`).join("")}</select></label>` : ""}</div>
@@ -172,7 +173,7 @@ export function createStrafe(ctx) {
       ${s.rows.map((r) => `<tr><td>${name(r.from)} to ${name(r.to)}</td><td>${r.count}</td><td>${describeMs(r.last)}</td><td>${describeMs(r.median)}</td><td>${r.spread[0] === r.spread[1] ? describeMs(r.spread[0]) : `${describeMs(r.spread[0])} and ${describeMs(r.spread[1])}`}</td><td>${pct(r.share)}</td></tr>`).join("")}
       </tbody></table>` : ""}
       <details class="tuck"><summary>What this measures</summary>
-        <p class="note">It only watches: it presses nothing and changes no setting. Hold A, then switch to D, then back to A; W and S work the same way. Every switch shows how long <b>neither</b> key was down (a gap), or how long <b>both</b> were down. The aim is a quick, clean switch: within ${band} ms either way. A switch counts when the other key goes down within a quarter of a second.</p>
+        <p class="note">It only watches: it presses nothing and changes no setting. Hold ${pcText("A")}, then switch to D, then back to ${pcText("A")}; ${pcText("W and S")} work the same way. Every switch shows how long <b>neither</b> key was down (a gap), or how long <b>both</b> were down. The aim is a quick, clean switch: within ${band} ms either way. A switch counts when the other key goes down within a quarter of a second.</p>
         <p class="note">The keyboard itself times each switch, to the millisecond, while Key Print records. It times your fingers, not how fast you stop in the game: the game only looks at your keys about 64 times a second. If SOCD is on for these keys, the game never sees both keys held, because the keyboard lets one go for you. The ${band} ms target is a sensible aim, not a number taken from the game.</p></details>`;
     if (open) box.querySelector("details").open = true;
     $("sfgo").addEventListener("click", () => (running ? stop(true) : start()));
@@ -188,7 +189,7 @@ export function createStrafe(ctx) {
       startedKp = kp.started;
       running = true; ticks = 0; away = false;
       tracker.rebase();
-      ctx.status(startedKp ? "Practice is on: Key Print is recording. Switch between A and D." : "Practice is on. Switch between A and D.", "ok");
+      ctx.status(pcText(startedKp ? "Practice is on: Key Print is recording. Switch between A and D." : "Practice is on. Switch between A and D."), "ok");
       draw();
       poll();
     } catch (err) { ctx.status(err.message, "bad"); }

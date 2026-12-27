@@ -2,6 +2,7 @@
 // row each for the neighbour guard and the misclick key (2.08), Echo Guard and
 // the Proof Recorder (2.11), with the long explanation folded under each row.
 import { addStyle, needs208 } from "./ui208.mjs";
+import { pcText } from "./keycode.mjs";
 
 export const SP_MISCLICK = 0xf9;
 const KC_BACKSPACE = 40;
@@ -69,7 +70,7 @@ export function createGuard(ctx) {
         <p class="gd-line" id="echostats">Stops a finger dragged along by its neighbour. <b>${echo.caught}</b> finger dips stopped${echo.passed ? `, ${echo.passed} of them pressed on through` : ""} since you plugged it in.</p>
         ${echo.positions ? "" : `<p class="gd-line">This build doesn't know where its keys sit, so Echo Guard can't act on it.</p>`}</div>
         <label class="switch"><span class="sr">Echo Guard</span><input type="checkbox" id="eguard" ${eon ? "checked" : ""}></label>
-        ${fold("echo", `<p class="note">Your fingers are linked: when one finger hits a key hard, the fingers next to it dip a little too. Echo Guard spots that dip and doesn't let it press the key. Hit W and the finger resting on A or D no longer fires it. A real press still goes through: a fast one at once, a slow one once it's ${ctx.toMm(echo.depth, ctx.travelUm).toFixed(1)} mm deep. It also works between W, A, S and D, but never between A and D or W and S, so counter-strafing is never touched. On out of the box.</p>
+        ${fold("echo", `<p class="note">Your fingers are linked: when one finger hits a key hard, the fingers next to it dip a little too. Echo Guard spots that dip and doesn't let it press the key. Hit ${pcText("W")} and the finger resting on ${pcText("A")} or D no longer fires it. A real press still goes through: a fast one at once, a slow one once it's ${ctx.toMm(echo.depth, ctx.travelUm).toFixed(1)} mm deep. It also works between W, A, S and D, but never between A and D or W and S, so counter-strafing is never touched. On out of the box.</p>
         ${echo.changed ? `<div class="row"><button class="small" id="eforget">Undo what the misclick keys taught it</button><span class="note">Your misclick and missed-it keys have adjusted ${echo.changed} key${echo.changed === 1 ? "" : "s"}.</span></div>` : ""}`)}</div>`;
     let proof = null;
     if (ctx.proof) { try { proof = await ctx.kb.proof(); } catch { proof = null; } }
