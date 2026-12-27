@@ -79,6 +79,7 @@ const file = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   await page.evaluate(() => { const s = document.querySelector("#profile"); s.value = "1"; s.dispatchEvent(new Event("change")); });
   ok(await page.waitForFunction(() => !/F13/.test(document.querySelectorAll("#kb .k .sub")[17].textContent), null, { timeout: 4000 }).then(() => true, () => false), "profile 2: its own Fn layer is on the picture, not profile 1's");
   await page.evaluate(() => { const s = document.querySelector("#profile"); s.value = "0"; s.dispatchEvent(new Event("change")); });
+  await has("#status", /Showing profile 1\./);   // a save while the profile is still changing is refused
   await page.click('[data-layer="0"]'); await page.click('[data-sel="none"]');
 
   // ---- double tap
