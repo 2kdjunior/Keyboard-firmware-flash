@@ -7,7 +7,7 @@
 DMA1, soul_ch32v_hw.c), in Unicorn with the keyboard modelled
 (fw/tests/chain/board_model.py).
 
-    python3 check_ch32v_chain_emu.py build/soul-ch32v [boards=mux,power] [speed=1]
+    python3 check_ch32v_chain_emu.py build/soul-ch32v [boards=mux,power] [speed=1] [live=mux]
 
 What the model has: TIM3 once to its overflow, both ADCs' sequences at 12 MHz
 with their sample times, the two results in one word, DMA1 channel 1 with its
@@ -17,7 +17,8 @@ instruction a cycle. It is a model: a real chip will differ in detail.
 Checks: every wiring reads right with the scan running by itself, two ADCs that
 disagree or a chip without the second one falls back to ADC1 alone, a scan that
 stops is replaced by the plain one, forgotten wiring stops it, the learnt
-settle is used and right.
+settle is used and right. live=: the readings between the addresses ("always
+reading") on these boards.
 """
 import sys
 from pathlib import Path
@@ -44,6 +45,7 @@ ok = bm.ok
 
 class Kb(base.Run):
     us = US
+    S = S
     used = None
 
     def __init__(self, name, *, gains=None, no_adc2=False, noise=0.0, tau=None, chip=None, settle=None, learn=False, learnt=0, ms=60):
@@ -221,6 +223,7 @@ class Kb(base.Run):
             assert c & 1 and c & 1 << 20 and c >> 17 & 7 == 7, "ADC2 waits for ADC1"
         assert self.dma and self.dma[1] == len(a), "DMA takes the whole sequence"
         self.settles.append((t - self.board.at) / US)
+        self.board.sequence([[c for c, _ in q] for q in (a, b or [])], t)
         words = b""
         for i, (ch, smp) in enumerate(a):
             end = t + smp * 8
@@ -258,6 +261,7 @@ class Kb(base.Run):
         gpio = GPIOA <= a < GPIOA + 5 * 0x400
         if a == ADC + 8 and value & 1 << 22 and value >> 17 & 7 == 7:
             ch, smp = self.seq(ADC)[0]
+            self.board.live = False
             self.swval = self.board.read(ch, self.cycles + smp * 8, 1)
             self.swdone = self.cycles + (smp + 12.5) * 8
         elif a == TIM3 and not value & 1:
@@ -302,6 +306,11 @@ def main():
                   f"the matrix takes one every {seen:.0f} us, "
                   f"stack used {S['_estack'] - kb.stack}", flush=True)
         return
+    if "live" in OPT:
+        for n in OPT["live"].split(","):
+            bm.live_checks(start, n)
+        print(f"\n{len(bm.FAILS)} failed" if bm.FAILS else "\nall checks passed")
+        sys.exit(1 if bm.FAILS else 0)
     bm.checks(start, names)
     print("  stack: at most", S["_estack"] - start(names[0]).stack, "bytes")
     kb = start("mux")
