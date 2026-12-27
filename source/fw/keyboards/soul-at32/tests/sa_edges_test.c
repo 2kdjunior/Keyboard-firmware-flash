@@ -189,6 +189,27 @@ static int lights(const try_t *c) {
   return all_changes();
 }
 
+// ... and keys that go down and up in the middle of them
+static int typing(const try_t *c) {
+  ready(c);
+  int e = 0;
+  for (int s = 0; s < 12; s++) {
+    memset(changes, 0, sizeof(changes));
+    const int k = at(c, s % c->n);
+    go(k, 3.2, 80 + 30 * (s % 6));
+    for (int up = 0; up < 2; up++) {
+      for (int j = 0; j < 8; j++) {
+        shift(c->by * rf(0, 1), rn(3) ? c->ms : 0);
+        run_shift(rf(5, 25));
+      }
+      if (!up)
+        go(k, 0, 80 + 30 * (s % 6));
+    }
+    e += abs(changes[k] - 2) + all_changes() - changes[k];
+  }
+  return e;
+}
+
 static void totals(const char *name) {
   printf("  %-24s %5d cases, %4d with a fault, %5d faults\n", name, tries, bad,
          edges_all);
@@ -277,6 +298,9 @@ int main(int argc, char **argv) {
       PARTS('l', "lights that change",
             for (size_t b = 0; b < nms; b++) for (int u = 0; u < 2; u++)
                 job(lights, &(try_t){60, ms[b], u * 0.25, 0, 0}));
+      PARTS('l', "typing while they change",
+            for (size_t b = 0; b < nms; b++) for (int u = 0; u < 2; u++)
+                job(typing, &(try_t){60, ms[b], u * 0.25, 5, 0}));
       // (Every finger at once, a palm: what looks most like a shift is none)
       PARTS('c', "no shift at all",
             for (int n = 0; n < 6; n++) for (int up = 0; up < 2; up++) {

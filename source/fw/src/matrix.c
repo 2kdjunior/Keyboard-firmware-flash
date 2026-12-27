@@ -468,6 +468,8 @@ static int16_t col_usual[ANALOG_MAX_COLUMNS];
 #define SHIFT_FROM (6 * 16)
 // ... or of the common movement since the last time
 #define SHIFT_SLOW (12 * 16)
+// ... which counts from this much a scan
+#define SHIFT_BREATHE 2
 // ... and goes on with this much
 #define SHIFT_MORE 40
 // A key stands still within this, and an eighth of the movement
@@ -862,12 +864,14 @@ MATRIX_COLD static void matrix_find_held_keys(void) {
     for (uint32_t i = 0; i < NUM_KEYS; i++) {
       const uint16_t rest = key_matrix[i].adc_rest_value;
       const int32_t to = MATRIX_REST_HINT(i) + median;
-      if (rest > ADC_MAX_VALUE - 64 || (int32_t)rest <= to + MATRIX_BOOT_HELD_MARGIN)
+      if (rest > ADC_MAX_VALUE - 64 ||
+          (int32_t)rest <= to + MATRIX_BOOT_HELD_MARGIN)
         continue;
       held++;
       if (pass) {
         key_matrix[i].adc_rest_value = (uint16_t)to;
-        key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, (uint16_t)to);
+        key_matrix[i].adc_bottom_out_value =
+            matrix_bottom_out_value(i, (uint16_t)to);
         boot_rest[i] = (uint16_t)to;
         rest_is[i] = REST_HELD | REST_MOVED;
       }
@@ -1554,8 +1558,15 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
     // plug-in: only after 3 s without moving, unless they all looked pressed
     // (and not at all while the finger that pressed it is on it)
     stuck_at[i] = matrix_plus(by, stuck_at[i]);
+    // (Its noise is measured from there: this is none)
+    soul_noise[i].ref = matrix_plus(by, soul_noise[i].ref);
     rest_is[i] = matrix_own_press(i, f, (rest_is[i] & REST_OWN) | REST_GOES) |
                  REST_MOVED;
+#if defined(MATRIX_SHIFTS)
+    // (One that has stood still through it is where it was)
+    if (through && !sh.free[i])
+      continue;
+#endif
     if (!(rest_is[i] & REST_OWN) &&
         (!km->is_pressed ||
          (int32_t)f < (int32_t)km->adc_rest_value + MATRIX_REBASE_LEFT)) {
@@ -1579,6 +1590,7 @@ MATRIX_COLD static void matrix_shift_begin(void) {
   sh.at = cm16;
   sh.room = 0;
   sh.moved_last = sh.stood = false;
+  const uint32_t now_us = soul_now_us();
   // (The readings go to matrix_shift_step as they are)
   live16 = live_shift = 0;
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
@@ -1595,6 +1607,8 @@ MATRIX_COLD static void matrix_shift_begin(void) {
     }
     sh.free[i] = moves;
     sh.key[i] = (int16_t)(cm16 + own * 16);
+    // (Not its noise: as after a stroke, soul_noise_feed)
+    soul_noise_feed_ex(&soul_noise[i], 0, 0, true, now_us, false);
   }
 }
 
@@ -2142,6 +2156,8 @@ MATRIX_COLD static void matrix_common_lost(void) {
 MATRIX_COLD static void matrix_shift_frame(int32_t cm_by) {
   if (!sh.left) {
     sh.n += sh.n != 0;
+    // (Lights that breathe are followed as they were: not a shift)
+    sh.from += matrix_within(cm16 - sh.from, SHIFT_BREATHE);
     if (ABS(cm16 - sh.from) > SHIFT_SLOW)
       matrix_shift_begin();
     return;
@@ -2162,7 +2178,7 @@ MATRIX_COLD static void matrix_shift_frame(int32_t cm_by) {
   sh.moved_last = sh.moved;
   sh.moved = false;
   sh.left--;
-  if (++sh.n == 2 && ABS(cm16 - sh.from) < SHIFT_FROM * 3 / 4) {
+  if (sh.n < 3 && ++sh.n == 2 && ABS(cm16 - sh.from) < SHIFT_FROM * 3 / 4) {
     // Not the others: a hand on the keys of one address
     sh.left = 0;
     sh.n = (uint8_t)-SHIFT_NOT;
