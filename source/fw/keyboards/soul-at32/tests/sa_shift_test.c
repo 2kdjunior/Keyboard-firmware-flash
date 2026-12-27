@@ -142,16 +142,12 @@ static void creep(double noise) {
   CHECK(most < MATRIX_REBASE_AT + 12, "noise %.1f: rest %d counts off", noise, most);
 }
 
-int main(void) {
-  live_on = true;
-  wiring();
-  static const int by[] = {40, 80, 115, 130, 170, 250, -80, -130, -170, -250};
-  int jobs = 0, bad = 0, st;
-  // (a process each: the pipeline has no way to start afresh)
+// (a process each: the pipeline has no way to start afresh)
+static int at_once = 4; // JOBS=
 #define RUN(call)                                                              \
   do {                                                                         \
     fflush(stdout);                                                            \
-    if (jobs++ >= 4)                                                           \
+    if (jobs++ >= at_once)                                                         \
       bad += wait(&st) < 0 || st != 0;                                         \
     if (!fork()) {                                                             \
       call;                                                                    \
@@ -159,6 +155,14 @@ int main(void) {
       _exit(failures != 0);                                                    \
     }                                                                          \
   } while (0)
+
+#if !defined(SA_SHIFT_NO_MAIN) // (sa_steady_test.c has its own)
+int main(void) {
+  live_on = true;
+  wiring();
+  static const int by[] = {40, 80, 115, 130, 170, 250, -80, -130, -170, -250};
+  int jobs = 0, bad = 0, st;
+  at_once = getenv("JOBS") ? atoi(getenv("JOBS")) : 4;
   for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++) {
     for (size_t j = 0; j < sizeof(by) / sizeof(by[0]); j++) {
       RUN(shifts(&kinds[i], by[j], 0, 0));
@@ -174,3 +178,4 @@ int main(void) {
   printf("shifts of every sensor: %d runs, %d with a fault\n", jobs, bad);
   return bad != 0;
 }
+#endif

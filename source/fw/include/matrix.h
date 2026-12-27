@@ -99,6 +99,12 @@
 #define MATRIX_BOOT_HELD_CONFIRM_MS 3000
 #endif
 
+#if !defined(MATRIX_BOOT_HELD_FAR)
+// ... one this many counts down or more is most likely a finger that does not
+// move: only after MATRIX_STUCK_WINDOWS
+#define MATRIX_BOOT_HELD_FAR 150
+#endif
+
 #if !defined(MATRIX_REST_TRACK_INTERVAL)
 // Rest tracking: every this many milliseconds, a key that has been still near
 // its rest (not pressed, distance below `MATRIX_REST_TRACK_MAX_DISTANCE`, the
@@ -155,6 +161,9 @@
 // takes its reading as its rest
 #define MATRIX_REBASE_SETTLE 6
 #define MATRIX_REBASE_LEFT 96
+// ... and one that went this many counts within a window or two is a jump: a
+// key may have been left with some of it
+#define MATRIX_JUMP 24
 #endif
 
 #if !defined(MATRIX_STUCK_WINDOWS)
@@ -164,7 +173,6 @@
 #define MATRIX_STUCK_WINDOWS 250
 #define MATRIX_STUCK_RANGE 40
 #define MATRIX_STUCK_NEAR 16
-#define MATRIX_STUCK_UNTIL_MS 60000
 #endif
 
 //--------------------------------------------------------------------+

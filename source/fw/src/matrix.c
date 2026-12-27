@@ -76,7 +76,14 @@ static uint8_t curve_is;
 #endif
 #define SOUL_ULTRA_READING 7    // of 1023, 0.10 mm on the standard curve
 #define SOUL_REBOUND_READING 24 // 0.3 mm
-__attribute__((noinline)) static void matrix_curve_load(void) {
+// What runs once a key every 100 ms, or only at power-up: small, not fast
+// (the room pays for the rest)
+#if defined(MATRIX_QUIET_KEYS) && defined(__arm__)
+#define MATRIX_COLD __attribute__((noinline, optimize("Os")))
+#else
+#define MATRIX_COLD
+#endif
+MATRIX_COLD __attribute__((noinline)) static void matrix_curve_load(void) {
 #if defined(SOUL_SETTINGS_OFFSET)
   curve_is = soul_settings->switch_curve;
   curve = distance_curve(curve_is);
@@ -166,8 +173,20 @@ static uint8_t settle_frames = 8;
 static uint8_t bottom_settle[NUM_KEYS];
 // Keys whose bottom-out value has grown since the boot calibration
 static bitmap_t bottom_learned[] = MAKE_BITMAP(NUM_KEYS);
-// Keys taken as held at plug-in (rest set to the median of all keys)
-static bitmap_t boot_held[] = MAKE_BITMAP(NUM_KEYS);
+// What is known of a key's rest
+static uint8_t rest_is[NUM_KEYS];
+// ... it may be off: the common movement jumped or the rests moved together,
+// and the key has not been seen at rest since
+#define REST_MOVED 1
+// ... and it is found as soon as the key is still: held at plug-in (rest set to
+// the median of all keys), or off after the rests moved
+#define REST_HELD 2
+// ... a finger pressed the key: it was seen to go down further than any shift
+// explains. Its rest stays until it is let go, however still it is
+#define REST_OWN 4
+// ... it went down like that in the last window: so, unless it turns out now
+// that every key did. With REST_OWN: it was back up in the last window
+#define REST_GOES 8
 // Spike gate: the raw readings of the last two frames
 #if !defined(MATRIX_FILTER2)
 static uint16_t raw_prev[NUM_KEYS];
@@ -219,10 +238,13 @@ static uint32_t lost_ms;
 static uint8_t cm_far, cm_settle;
 // ... and it was matrix_common_lost that found it: keys looked pressed
 static bool cm_was_lost;
-// When the rests last moved together, or were calibrated (ms)
-static uint32_t rebase_ms;
-// Where a key stood when still_windows began to count it as stuck
+// Where a key stood when still_windows began to count it as stuck (REST_OWN:
+// the deepest it was)
 static uint16_t stuck_at[NUM_KEYS];
+// How far the common movement went lately (x16): what it was, a window or two
+// behind
+static int32_t cm_ref;
+static uint32_t cm_step;
 // Most the common movement may be, counts (it goes into the keys' rests long
 // before, matrix_rebase)
 #define MATRIX_COMMON_MOST 1000
@@ -471,17 +493,9 @@ static bool matrix_take_frame(void) {
 // The filter runs in the loop of matrix_scan_keys (two calls a key are a
 // fifth of a quiet key)
 #define MATRIX_FILTER_INLINE __attribute__((always_inline)) inline
-// What runs once a key every 100 ms, or only at power-up: small, not fast
-// (the room pays for the rest)
-#if defined(__arm__)
-#define MATRIX_COLD __attribute__((noinline, optimize("Os")))
-#else
-#define MATRIX_COLD
-#endif
 
 #else
 #define MATRIX_FILTER_INLINE
-#define MATRIX_COLD
 #endif
 
 #if defined(ANALOG_HAS_SCAN_US)
@@ -775,27 +789,31 @@ MATRIX_COLD static void matrix_find_held_keys(void) {
   if (n < 4)
     return;
   const matrix_rest_d_t median = sorted[n / 2];
-
-  uint32_t held = 0;
-  for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    const uint16_t rest = key_matrix[i].adc_rest_value;
-    if (rest <= ADC_MAX_VALUE - 64 &&
-        rest - MATRIX_REST_HINT(i) > median + MATRIX_BOOT_HELD_MARGIN)
-      held++;
-  }
-  if (held == 0 || held > MATRIX_BOOT_HELD_MAX_KEYS)
+#if defined(ANALOG_HAS_REST_HINT)
+  // (All of them far under what they were at set-up: that is no measure of a
+  // single key any more. Up to round 9 the key slots a board does not have saw
+  // to it: they counted as held, and those are more than a few)
+  if (median < -MATRIX_BOOT_HELD_MARGIN)
     return;
+#endif
 
-  for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    const uint16_t rest = key_matrix[i].adc_rest_value;
-    if (rest <= ADC_MAX_VALUE - 64 &&
-        rest - MATRIX_REST_HINT(i) > median + MATRIX_BOOT_HELD_MARGIN) {
+  // How many there are, then (if it is a few) each one
+  for (uint32_t held = 0, pass = 0; pass < 2; pass++) {
+    for (uint32_t i = 0; i < NUM_KEYS; i++) {
+      const uint16_t rest = key_matrix[i].adc_rest_value;
       const uint16_t to = (uint16_t)(MATRIX_REST_HINT(i) + median);
-      key_matrix[i].adc_rest_value = to;
-      key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, to);
-      boot_rest[i] = to;
-      bitmap_set(boot_held, i, true);
+      if (rest > ADC_MAX_VALUE - 64 || rest <= to + MATRIX_BOOT_HELD_MARGIN)
+        continue;
+      held++;
+      if (pass) {
+        key_matrix[i].adc_rest_value = to;
+        key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, to);
+        boot_rest[i] = to;
+        rest_is[i] = REST_HELD | REST_MOVED;
+      }
     }
+    if (held > MATRIX_BOOT_HELD_MAX_KEYS)
+      return;
   }
 }
 
@@ -890,7 +908,7 @@ static void matrix_mean_gate(uint32_t key) {
  * @return Whether the key is ready (its rest is the mean now)
  */
 static bool matrix_mean_window(uint32_t key) {
-  if (bitmap_get(boot_held, key) || win_n == 0) {
+  if ((rest_is[key] & REST_HELD) || win_n == 0) {
     // Held at plug-in: starts again once let go
     mean_n[key] = 0;
     gate16[key] = 0;
@@ -1098,7 +1116,7 @@ static void matrix_capture_bottom(uint32_t key, int32_t err) {
   const uint16_t rest = key_matrix[key].adc_rest_value;
   const uint16_t f = key_matrix[key].adc_filtered;
   const uint32_t d = f > rest ? (uint32_t)(f - rest) : 0;
-  if (bitmap_get(boot_held, key) || d < capture_lo[key] ||
+  if ((rest_is[key] & REST_HELD) || d < capture_lo[key] ||
       d > capture_hi[key] || err > MATRIX_BOTTOM_OUT_SETTLE_DELTA ||
       err < -MATRIX_BOTTOM_OUT_SETTLE_DELTA) {
     capture_settle[key] = 0;
@@ -1136,6 +1154,27 @@ static inline uint32_t matrix_keys(void) {
 #endif
 }
 
+#if defined(MATRIX_COMMON_MODE) && defined(MATRIX_QUIET_KEYS)
+/**
+ * @brief A key that a finger pressed is back up more than half way from the
+ * deepest it was: let go, all but what a shift may have left
+ *
+ * @param is rest_is[key]
+ * @return ... from now on
+ */
+MATRIX_COLD static uint8_t matrix_own_press(uint32_t key, uint32_t at,
+                                            uint32_t is) {
+  const int32_t rest = key_matrix[key].adc_rest_value;
+  if (at > stuck_at[key])
+    stuck_at[key] = (uint16_t)at;
+  if (((int32_t)at - rest) * 2 >= stuck_at[key] - rest)
+    return (uint8_t)(is & ~REST_GOES);
+  // (Twice in a row: the first may be the start of a shift)
+  return (uint8_t)(is & REST_GOES ? is & ~(REST_OWN | REST_GOES)
+                                  : is | REST_GOES);
+}
+#endif
+
 /**
  * @brief Rest tracking for one key at the end of a window
  */
@@ -1151,37 +1190,73 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
     windows_since_press[key]++;
 #endif
   const uint16_t rest = key_matrix[key].adc_rest_value;
-  const bool held = bitmap_get(boot_held, key);
+  const bool down = bitmap_get(window_pressed, key);
+  const bool near = !down && matrix_distance(key, hi) <
+                                 MATRIX_REST_TRACK_MAX_DISTANCE;
+#if defined(MATRIX_COMMON_MODE) && defined(MATRIX_QUIET_KEYS)
+  // What a shared movement may have done to this key alone: half of it
+  const int32_t share = (cm16 < 0 ? -cm16 : cm16) / 32;
+  uint8_t is = rest_is[key];
+  // (While most keys are off: wait for matrix_common_lost)
+  if (!lost_by) {
+    const bool jump = cm_step > MATRIX_JUMP * 16;
+    if (jump)
+      is |= REST_MOVED;
+    if (!down) {
+      if (!jump) {
+        is &= ~(REST_OWN | REST_GOES);
+        // Seen at its rest: an ordinary key
+        if (near && !cm_settle)
+          is = 0;
+      }
+    } else if (is & REST_OWN) {
+      if (!jump)
+        is = matrix_own_press(key, lo, is);
+    } else if (((is & REST_GOES) && !jump) || (!is && lo > rest + share + 8)) {
+      stuck_at[key] = hi;
+      is = matrix_own_press(key, lo, (is & ~REST_GOES) | REST_OWN);
+    } else if ((uint32_t)(hi - lo) > MATRIX_STUCK_RANGE + cm_step / 16 &&
+               key_matrix[key].adc_filtered * 2 > lo + hi) {
+      // Further than what the others did, or may have left of it
+      is |= REST_GOES;
+    }
+    rest_is[key] = is;
+  }
+  if (is & REST_OWN)
+    return;
+#else
+  if (near)
+    // Let go: from now on an ordinary key
+    rest_is[key] = 0;
+  const uint8_t is = rest_is[key];
+#endif
+  const bool held = is & REST_HELD;
   // A key held at plug-in counts as still while it does not move, pressed or
   // not: it may be resting there after all
 #if defined(MATRIX_COMMON_MODE) && defined(MATRIX_QUIET_KEYS)
   // (Less than half way by its reading. A key off its rest is read more often
   // and followed faster: its noise is wider)
   const bool shallow =
-      (int32_t)(hi - rest) * 2 < (int32_t)matrix_bottom_out_threshold(key);
+      (int32_t)(hi - rest) * 2 < key_matrix[key].adc_bottom_out_value - rest;
   const int32_t range =
-      shallow && matrix_distance(key, hi) >= MATRIX_REST_TRACK_MAX_DISTANCE
-          ? 2 * MATRIX_REST_STILL_RANGE
-          : MATRIX_REST_STILL_RANGE;
+      shallow && !near ? 2 * MATRIX_REST_STILL_RANGE : MATRIX_REST_STILL_RANGE;
 #else
   const int32_t range = MATRIX_REST_STILL_RANGE;
 #endif
-  const bool still =
-      hi - lo <= range &&
-      (held ||
-       (!bitmap_get(window_pressed, key) &&
-        matrix_distance(key, hi) < MATRIX_REST_TRACK_MAX_DISTANCE));
+  const bool still = hi - lo <= range && (held || near);
 #if defined(MATRIX_COMMON_MODE) && defined(MATRIX_QUIET_KEYS)
   if (!still) {
-    // In the minute after the rests moved, or were calibrated: a key that
-    // stands part of the way down in one place for MATRIX_STUCK_WINDOWS rests
-    // there. Its share of the shift was not the others' (or came with a hand
-    // on it). One place, not one reading: a key that looks pressed is read all
-    // the time and followed fast, and its noise is a few times that of a key
-    // at rest. No finger holds a key within 0.2 mm that long
+    // After the rests moved, or with a shared movement now: a key that no
+    // finger was seen to press, and that stands part of the way down in one
+    // place for MATRIX_STUCK_WINDOWS, rests there. Its share of the shift was
+    // not the others' (or came with a hand on it). One place, not one reading:
+    // a key that looks pressed is read all the time and followed fast, and its
+    // noise is a few times that of a key at rest
+    // (Round 9: up to 3.1.1 any key, in the minute after a start or a shift. A
+    // W held steady was let go at 25 s)
     const int32_t mid = (lo + hi) / 2, off = mid - stuck_at[key];
     if (hi - lo > MATRIX_STUCK_RANGE || !shallow ||
-        timer_elapsed(rebase_ms) >= MATRIX_STUCK_UNTIL_MS) {
+        !(is || hi < rest + share)) {
       still_windows[key] = 0;
     } else if (!still_windows[key] || off > MATRIX_STUCK_NEAR ||
                off < -MATRIX_STUCK_NEAR) {
@@ -1191,11 +1266,14 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
       matrix_move_rest(key, (uint16_t)mid);
       boot_rest[key] = (uint16_t)mid;
       still_windows[key] = 0;
+    } else {
+      // (The common movement goes on settling for a while)
+      stuck_at[key] = (uint16_t)(stuck_at[key] + (off > 0) - (off < 0));
     }
     return;
   }
   // (The time at rest before it does not count for that)
-  if (still_windows[key] < 50)
+  if (still_windows[key] < (held ? 255 : 50))
     still_windows[key]++;
 #else
   if (!still) {
@@ -1216,18 +1294,18 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
 #else
     const bool settle = false;
 #endif
-    if ((settle || still_windows[key] >= MATRIX_BOOT_HELD_CONFIRM_WINDOWS) &&
+    // (One that is far down is a finger: Del or F2 held while the PC starts.
+    // Up to 3.1.1 it was let go after 3 s too)
+    if ((settle || still_windows[key] >= (lo < rest + MATRIX_BOOT_HELD_FAR
+                                              ? MATRIX_BOOT_HELD_CONFIRM_WINDOWS
+                                              : MATRIX_STUCK_WINDOWS)) &&
         lo > rest + MATRIX_REST_TRACK_MARGIN) {
       // Still there after all this time: that is where this key rests
       matrix_move_rest(key, lo);
       boot_rest[key] = lo;
-      bitmap_set(boot_held, key, false);
+      rest_is[key] = is & REST_MOVED;
       return;
     }
-    if (still_windows[key] >= MATRIX_REST_STILL_WINDOWS &&
-        lo <= rest + MATRIX_REST_TRACK_MARGIN)
-      // Let go: from now on an ordinary key
-      bitmap_set(boot_held, key, false);
   }
   if (still_windows[key] < MATRIX_REST_STILL_WINDOWS)
     return;
@@ -1318,6 +1396,11 @@ MATRIX_COLD static void matrix_autosave(uint32_t now) {
 
 #if defined(MATRIX_QUIET_KEYS)
 #if defined(MATRIX_COMMON_MODE)
+__attribute__((noinline)) static uint16_t matrix_plus(int32_t by, uint32_t v) {
+  by += (int32_t)v;
+  return (uint16_t)(by < 0 ? 0 : by > ADC_MAX_VALUE ? ADC_MAX_VALUE : by);
+}
+
 /**
  * @brief Every key's rest moves by `by` counts
  *
@@ -1335,6 +1418,8 @@ MATRIX_COLD static void matrix_autosave(uint32_t now) {
 MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
   if (!lost)
     cm16 -= by * 16;
+  // (To matrix_track_rest it is as if the common movement had just jumped)
+  cm_ref = cm16 - MATRIX_REBASE_LEFT * 16;
 #if defined(MATRIX_LIVE)
   live16 = cm16;
 #if !defined(MATRIX_NO_COL_STEP)
@@ -1343,18 +1428,17 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
 #endif
 #endif
   cm_far = 0;
-  rebase_ms = timer_read();
+  lost_by = 0;
   cm_was_lost = lost;
   cm_settle = MATRIX_REBASE_SETTLE;
-#define REBASED(v) ((uint16_t)M_MAX(0, M_MIN((int32_t)(v) + by, ADC_MAX_VALUE)))
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     key_state_t *const km = &key_matrix[i];
     intent_state_t *const st = &intent_state[i];
     if (km->adc_rest_value < 64)
       continue;
-    matrix_move_rest(i, REBASED(km->adc_rest_value));
+    matrix_move_rest(i, matrix_plus(by, km->adc_rest_value));
     boot_rest[i] = km->adc_rest_value;
-    uint32_t f = REBASED(km->adc_filtered);
+    uint32_t f = matrix_plus(by, km->adc_filtered);
     if (lost) {
       f = (uint32_t)M_MAX(0, (int32_t)matrix_analog_read((uint8_t)i) - cm16 / 16);
       rt_ext_adc[i] = st->ext_adc = (uint16_t)f;
@@ -1363,8 +1447,8 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
       km->extremum = d;
       st->extremum = d;
     } else {
-      rt_ext_adc[i] = REBASED(rt_ext_adc[i]);
-      st->ext_adc = REBASED(st->ext_adc);
+      rt_ext_adc[i] = matrix_plus(by, rt_ext_adc[i]);
+      st->ext_adc = matrix_plus(by, st->ext_adc);
     }
     km->adc_filtered = (uint16_t)f;
 #if defined(MATRIX_FILTER2)
@@ -1379,13 +1463,17 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
     // its rest as soon as it is still (a finger resting on it: back down once
     // it has gone). One that is pressed that little is as a key held at
     // plug-in: only after 3 s without moving, unless they all looked pressed
-    if (!km->is_pressed ||
-        (int32_t)f < (int32_t)km->adc_rest_value + MATRIX_REBASE_LEFT) {
-      bitmap_set(boot_held, i, true);
+    // (and not at all while the finger that pressed it is on it)
+    stuck_at[i] = matrix_plus(by, stuck_at[i]);
+    rest_is[i] = matrix_own_press(i, f, (rest_is[i] & REST_OWN) | REST_GOES) |
+                 REST_MOVED;
+    if (!(rest_is[i] & REST_OWN) &&
+        (!km->is_pressed ||
+         (int32_t)f < (int32_t)km->adc_rest_value + MATRIX_REBASE_LEFT)) {
+      rest_is[i] = REST_HELD | REST_MOVED;
       still_windows[i] = 0;
     }
   }
-#undef REBASED
 }
 #endif
 
@@ -1394,7 +1482,7 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
  *
  * The windows' lowest and highest readings are kept in matrix_scan_keys
  */
-static void matrix_track(uint32_t now) {
+MATRIX_COLD static void matrix_track(uint32_t now) {
   matrix_curve_check();
   if (frame_pressed)
     last_active = now;
@@ -1412,6 +1500,9 @@ static void matrix_track(uint32_t now) {
     track_next = 0;
 #if defined(MATRIX_COMMON_MODE)
     cm_settle -= cm_settle != 0;
+    const int32_t step = cm16 - cm_ref;
+    cm_ref += step / 2;
+    cm_step = (uint32_t)(step < 0 ? -step : step);
     if (cm16 < MATRIX_REBASE_AT * 16 && cm16 > -MATRIX_REBASE_AT * 16)
       cm_far = 0;
     else if (++cm_far >= MATRIX_REBASE_WINDOWS)
@@ -1537,6 +1628,46 @@ static uint8_t col_count; // (below, with the column work)
 
 void matrix_init(void) { matrix_recalibrate(false); }
 
+#if defined(MATRIX_NOISE_FLOOR)
+// The calibration goes by this many parts of its time
+#define MATRIX_CALIBRATION_PARTS 4
+
+/**
+ * @brief The end of a part of the calibration: each key's lowest and highest
+ * reading so far (adc_rest_value and boot_rest until it is over)
+ *
+ * One part that was far noisier than the others is left out: a knock on the
+ * desk is not the key's noise (round 9: 3 readings 16 counts up made a floor of
+ * 1 one of 11, for as long as the keyboard was on, and light presses were not
+ * seen). Only one (deep_now, which has nothing to do yet): what comes again is
+ * noise
+ */
+MATRIX_COLD static void matrix_calibration_part(void) {
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
+    int32_t lo = WINDOW_MIN(i), hi = WINDOW_MAX(i);
+    const int32_t rest = key_matrix[i].adc_rest_value, top = boot_rest[i];
+    const int32_t band = hi - lo, was = top - rest;
+    if (band < 0)
+      continue;
+    WINDOW_MIN(i) = UINT16_MAX;
+    WINDOW_MAX(i) = 0;
+    if (was >= 0) {
+      const bool noisier = band > was * 2 + 3;
+      if (!deep_now[i] && (noisier || was > band * 2 + 3)) {
+        deep_now[i] = 1; // (one was left out)
+        if (noisier)
+          lo = rest, hi = top;
+      } else {
+        lo = M_MIN(lo, rest);
+        hi = M_MAX(hi, top);
+      }
+    }
+    key_matrix[i].adc_rest_value = (uint16_t)lo;
+    boot_rest[i] = (uint16_t)hi;
+  }
+}
+#endif
+
 MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
 #if defined(ANALOG_HAS_COLUMN_HOOK)
   // The calibration calls analog_task: no column work from its walks
@@ -1549,6 +1680,13 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
     EECONFIG_WRITE(bottom_out_threshold, bottom_out_threshold);
   }
 
+  memset(key_matrix, 0, sizeof(key_matrix));
+  memset(window_pressed, 0, sizeof(window_pressed));
+  memset(bottom_learned, 0, sizeof(bottom_learned));
+  memset(deep_press, 0, sizeof(deep_press));
+#if defined(MATRIX_REST_PAUSE)
+  memset(window_active, 0, sizeof(window_active));
+#endif
   // Every rest value starts at the top of the ADC range and only comes down,
   // so a sensor resting higher than a fixed guess can never look pressed
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
@@ -1556,23 +1694,18 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
     EMA_FRAC(i) = 0;
     key_matrix[i].adc_rest_value = ADC_MAX_VALUE;
     key_matrix[i].adc_bottom_out_value = ADC_MAX_VALUE;
-    key_matrix[i].distance = 0;
-    key_matrix[i].extremum = 0;
-    key_matrix[i].key_dir = KEY_DIR_INACTIVE;
-    key_matrix[i].is_pressed = false;
     WINDOW_MIN(i) = UINT16_MAX;
     WINDOW_MAX(i) = 0;
     still_windows[i] = 0;
     bottom_settle[i] = 0;
-    bitmap_set(window_pressed, i, false);
 #if defined(MATRIX_REST_PAUSE)
-    bitmap_set(window_active, i, false);
     windows_since_press[i] = 0;
 #endif
-    bitmap_set(bottom_learned, i, false);
-    bitmap_set(boot_held, i, false);
-    bitmap_set(deep_press, i, false);
+    rest_is[i] = 0;
     deep_now[i] = deep_last[i] = 0;
+#if defined(MATRIX_NOISE_FLOOR)
+    boot_rest[i] = 0;
+#endif
 #if defined(MATRIX_QUIET_KEYS)
     quiet[i].adc = QUIET_AWAKE;
 #endif
@@ -1595,7 +1728,9 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
 #if defined(MATRIX_QUIET_KEYS)
 #if defined(MATRIX_COMMON_MODE)
   cm_far = cm_settle = 0;
-  rebase_ms = lost_ms = timer_read();
+  cm_ref = cm_step = 0;
+  lost_ms = timer_read();
+  lost_by = 0;
   memset(cm_count, 0, sizeof(cm_count));
   cm_under = cm_used = 0;
 #endif
@@ -1616,6 +1751,9 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
   matrix_pace();
 #endif
   const uint32_t calibration_start = timer_read();
+#if defined(MATRIX_NOISE_FLOOR)
+  uint32_t part = MATRIX_CALIBRATION_DURATION / MATRIX_CALIBRATION_PARTS;
+#endif
   while (timer_elapsed(calibration_start) < MATRIX_CALIBRATION_DURATION) {
     // Run the analog task to possibly update the ADC values
     analog_task();
@@ -1643,17 +1781,30 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
         matrix_filter(i, matrix_spike_gate(i, raw));
 #endif
 
-      if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES &&
-          key_matrix[i].adc_filtered < key_matrix[i].adc_rest_value)
-        key_matrix[i].adc_rest_value = key_matrix[i].adc_filtered;
+      if (frames < MATRIX_CALIBRATION_WARMUP_FRAMES)
+        continue;
+      const uint16_t f = key_matrix[i].adc_filtered;
 #if defined(MATRIX_NOISE_FLOOR)
-      if (frames >= MATRIX_CALIBRATION_WARMUP_FRAMES &&
-          key_matrix[i].adc_filtered > WINDOW_MAX(i))
-        WINDOW_MAX(i) = key_matrix[i].adc_filtered;
+      if (f < WINDOW_MIN(i))
+        WINDOW_MIN(i) = f;
+      if (f > WINDOW_MAX(i))
+        WINDOW_MAX(i) = f;
+#else
+      if (f < key_matrix[i].adc_rest_value)
+        key_matrix[i].adc_rest_value = f;
 #endif
     }
     frames++;
+#if defined(MATRIX_NOISE_FLOOR)
+    if (timer_elapsed(calibration_start) >= part) {
+      part += MATRIX_CALIBRATION_DURATION / MATRIX_CALIBRATION_PARTS;
+      matrix_calibration_part();
+    }
+#endif
   }
+#if defined(MATRIX_NOISE_FLOOR)
+  matrix_calibration_part();
+#endif
 
 #if defined(ANALOG_HAS_SCAN_US)
   matrix_pace();
@@ -1672,13 +1823,14 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
     matrix_level(i, sd10);
 #endif
 #if defined(MATRIX_NOISE_FLOOR)
-    const uint32_t band =
-        WINDOW_MAX(i) > key_matrix[i].adc_rest_value
-            ? WINDOW_MAX(i) - key_matrix[i].adc_rest_value
-            : 0;
+    // (Where it stands now counts, whatever was left out)
+    const uint16_t f = key_matrix[i].adc_filtered;
+    if (f < key_matrix[i].adc_rest_value)
+      key_matrix[i].adc_rest_value = f;
+    const uint32_t band = M_MAX(f, boot_rest[i]) - key_matrix[i].adc_rest_value;
     noise_floor[i] =
         (uint8_t)M_MIN(band * 2 + MATRIX_NOISE_FLOOR, MATRIX_NOISE_FLOOR_MAX);
-    WINDOW_MAX(i) = 0;
+    deep_now[i] = 0;
 #endif
     boot_rest[i] = key_matrix[i].adc_rest_value;
     key_matrix[i].adc_bottom_out_value =
@@ -1847,6 +1999,7 @@ static void matrix_frame_end(void) {
       cm16 = -MATRIX_COMMON_MOST * 16;
 #if defined(MATRIX_QUIET_KEYS)
     lost_ms = timer_read();
+    lost_by = 0;
   } else if (cm_n * 2u < used) {
     matrix_common_lost();
 #endif
@@ -3320,7 +3473,7 @@ void matrix_release_key(uint8_t key) {
 
 void matrix_rest_here(uint8_t key, uint16_t rest) {
   boot_rest[key] = rest;
-  bitmap_set(boot_held, key, false);
+  rest_is[key] = 0;
   matrix_key_at_rest(key, rest);
 }
 
@@ -3439,7 +3592,7 @@ bool matrix_scan(void) {
 }
 
 #if defined(BOOTMAGIC_KEY)
-void matrix_bootmagic(void) {
+MATRIX_COLD void matrix_bootmagic(void) {
   // (On a board-block build the key comes from the block)
   if (BOOTMAGIC_KEY >= NUM_KEYS)
     return;
