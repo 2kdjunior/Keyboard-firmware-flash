@@ -165,6 +165,7 @@ def main():
         "macros": {},
         "actuation": {"actuation_point": 116, "keys": []},
         "_soul": {
+            "defines": {"SOUL_SPEED_MIN_DT_US": "290u"},
             "pins_verified": False,
             "pins_source": "openwoot 0a2e4d0 boards/wooting-60he-plus (MIT, Copyright (c) 2026 Mewski), ANSI sensor map",
             "esc_key": esc,

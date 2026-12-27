@@ -800,6 +800,9 @@
     "keys": []
   },
   "_soul": {
+    "defines": {
+      "SOUL_SPEED_MIN_DT_US": "290u"
+    },
     "pins_verified": false,
     "pins_source": "openwoot 0a2e4d0 boards/wooting-80he (MIT, Copyright (c) 2026 Mewski), ANSI sensor map",
     "esc_key": 0,

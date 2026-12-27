@@ -37,7 +37,8 @@ class Core:
         self.stack = 1 << 32
         self.thumb = thumb
         self.block = 0
-        self.at_scan = syms.get("matrix_scan", 0) & ~1
+        # (the small images have it inside main)
+        self.at_scan = syms.get("matrix_scan", syms.get("board_task", 0)) & ~1
         self.at_start = syms.get("sa_chain_start", -2) & ~1
         uc.hook_add(UC_HOOK_BLOCK, self.on_block)
 

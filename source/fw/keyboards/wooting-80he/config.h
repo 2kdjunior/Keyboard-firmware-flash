@@ -53,6 +53,20 @@
 #endif
 #define MATRIX_CHANGE_HOOK 1
 #define MATRIX_FILTER2 218
+#if !defined(MATRIX_NO_QUIET_KEYS)
+// "Always reading" (3.2): a key that moves or is held is read again between
+// the multiplexer addresses, with the whole settle time (analog_live_gd.h), as
+// on the MAD68 HE Limited (its config.h says why these numbers). After so many
+// addresses, each of which makes a scan a sixteenth longer.
+#define MATRIX_LIVE 1
+#define MATRIX_LIVE_SWITCH 1
+#if !defined(MATRIX_LIVE_EVERY_MOVING)
+#define MATRIX_LIVE_EVERY_MOVING 3
+#define MATRIX_LIVE_EVERY_HELD 7
+#endif
+#define MATRIX_LIVE_TURN_US 10
+#define MATRIX_RT_GUARD_SLOW 6
+#endif
 // 5 ms, counted in scans
 #define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 23
 

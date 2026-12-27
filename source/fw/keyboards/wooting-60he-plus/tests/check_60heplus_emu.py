@@ -21,7 +21,7 @@ Checks:
   3. The multiplexer scan: each DMA-complete interrupt stores the 4 readings
      of one address in the right keys, folded around the reference (PA4)
      reading, and moves the address lines on; a reference of 0 falls back
-     to 2482.
+     to 2482. Then "always reading" (scripts/wooting_live.py).
   4. flash_erase / flash_write refuse everything below the settings area
      (and so the bootloader, the app and Wooting's pages in bank 1).
   5. board_enter_bootloader writes 0x504 to BKP_DATA0, 0 to BKP_DATA2 and
@@ -39,6 +39,8 @@ from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_MCLASS
 from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_SP
 
 ROOT = Path(__file__).resolve().parents[4]
+sys.path.insert(0, str(ROOT / "fw" / "scripts"))
+from wooting_live import live_checks  # noqa: E402
 BASE = 0x08007000
 RET = 0x08000000  # bootloader area, used as a return address that ends a run
 RAM, RAM_SIZE = 0x20000000, 0x18000
@@ -72,6 +74,8 @@ def symbols(elf: Path) -> dict[str, int]:
 
 
 class Board:
+    step = 0x1000    # cycles from one look at the cycle counter to the next
+
     def __init__(self, out: Path):
         self.syms = symbols(out / "firmware.elf")
         self.img = (out / "firmware.bin").read_bytes()
@@ -111,7 +115,7 @@ class Board:
         elif a == FWDGT_CTL + 0x0C:
             v = 0                                            # FWDGT_STAT: not busy
         elif a == 0xE0001004:
-            self.shadow[a] = (v + 0x1000) & 0xFFFFFFFF       # DWT_CYCCNT
+            self.shadow[a] = (v + self.step) & 0xFFFFFFFF       # DWT_CYCCNT
         return (v >> (8 * (a & 3))) & ((1 << (8 * sz)) - 1)
 
     def _wr(self, a, sz, v):
@@ -303,6 +307,19 @@ def main():
     b.shadow[DMA0_INTF] = 1 << 3  # ERR
     b.run(start=s["DMA0_Channel0_IRQHandler"], count=20000)
     check(b.r8(cur) == 3, "DMA transfer error: no keys stored, address unchanged")
+
+    # 3b. "Always reading"
+    def lines():
+        o = b.shadow.get(GPIOB + 0x0C, 0)
+        return (o & 3) | (o >> 10 & 3) << 2
+
+    def fill(v):
+        for i, x in enumerate(v):
+            b.w16(adc_buf + 2 * i, ref + x - 2048)
+        b.w16(adc_buf + 2 * n_in, ref)
+        b.shadow[DMA0_INTF] = 1 << 1
+
+    live_checks(b, check, matrix, lines, fill, "DMA0_Channel0_IRQHandler", RAM + 0x12000)
 
     # 4. Flash rules (sector = 2 KB page index from 0x08000000)
     b.log.clear()
