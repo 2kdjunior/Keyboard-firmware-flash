@@ -40,6 +40,7 @@ import { POLL_BITS } from "./polling.mjs";
 import { esc, addStyle } from "./ui208.mjs";
 import { layoutOf } from "./kbid.mjs";
 import { CMD_TRAVEL, onCurve, movePoint } from "./switchpick.mjs";
+import { goneWords } from "./undo.mjs";
 
 export const CODE_PREFIX = "SOUL1-";
 export const FORMAT = 2;
@@ -731,7 +732,8 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
     $("shkept").querySelectorAll("details").forEach((d) => { d.open = open.has(d.dataset.fold); });
     $("shkept").querySelectorAll("[data-kept]").forEach((b) => b.addEventListener("click", () => putBack(b.dataset.kept)));
   }
-  const swapped = () => new Error("The keyboard was unplugged meanwhile");
+  const swapped = () => new Error("The keyboard was unplugged meanwhile. Do it again when it is back");
+  const say = (e) => { const t = goneWords(e); return t[0].toUpperCase() + t.slice(1) + (/^the keyboard went away$/.test(t) ? ". Plug it back in and try again." : /is damaged/.test(t) ? ". Use another copy." : "."); };
   async function putBack(name) {
     $("shkept")?.querySelectorAll("button").forEach((b) => { b.disabled = true; });
     $("shpreview") && ($("shpreview").innerHTML = "");
@@ -750,7 +752,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       }
       pending = { kind: "keyboard", kb, make, back: true };
       await doImport();
-    } catch (e) { ctx.status(e.message, "bad"); } finally { paintKept(); }
+    } catch (e) { ctx.status(say(e), "bad"); } finally { paintKept(); }
   }
   // Ready to go on this keyboard: as it is, or every setting moved to its key
   async function fitted(next, cur) {
@@ -862,7 +864,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
         pending = { kind: "profile", kb, make: (now) => fitted(raw, now), profile: to };
         showPreview(`Load ${from} onto profile ${to + 1}?`, [{ lines: describeChanges(cur, stays ? { ...next, floorUnits: null } : next, words()) }], `Put it on profile ${to + 1}`, other + old + less);
       }
-    } catch (e) { pending = null; $("shpreview").innerHTML = `<p class="note f8-old">${esc(e.message)}</p>`; }
+    } catch (e) { pending = null; ctx.status(""); $("shpreview").innerHTML = `<p class="note f8-old">${esc(say(e))}</p>`; }
   }
 
   async function copyPreview() {
@@ -874,7 +876,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       pending = { kind: "profile", kb, make: async () => ({ next: await collect(kb, from, caps()) }), profile: to, copy: from };
       showPreview(`Copy profile ${from + 1} onto profile ${to + 1}?`, [{ lines: describeChanges(cur, next, words()) }], `Copy onto profile ${to + 1}`,
         `<p class="note" style="margin:0 0 6px">Profile ${to + 1} becomes the same as profile ${from + 1}. Profile ${from + 1} doesn't change.</p>`);
-    } catch (e) { pending = null; $("shpreview").innerHTML = `<p class="note f8-old">${esc(e.message)}</p>`; }
+    } catch (e) { pending = null; ctx.status(""); $("shpreview").innerHTML = `<p class="note f8-old">${esc(say(e))}</p>`; }
   }
 
   async function doImport() {
@@ -919,8 +921,8 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       ctx.status(`${what}${leftWords(skipped, words()).map((t) => " " + t).join("")} Press Undo to go back.`, "ok");
     } catch (e) {
       // half of it may be on: Undo is there for that
-      if (!began) ctx.status(`Not loaded: ${e.message.replace(/\.$/, "")}. Nothing was changed.`, "bad");
-      else ctx.status(`Loading stopped: ${e.message.replace(/\.$/, "")}. ${ctx.kb ? "Press Undo" : "Plug the keyboard back in, then press Undo"} to go back to how it was.${safe ? " If you close the program first, the copy from before is in this list." : ""}`, "bad");
+      if (!began) ctx.status(`Not loaded: ${say(e)} Nothing was changed.`, "bad");
+      else ctx.status(`Loading stopped: ${goneWords(e)}. ${ctx.kb ? "Press Undo" : "Plug the keyboard back in, then press Undo"} to go back to how it was.${safe ? " If you close the program first, the copy from before is in this list." : ""}`, "bad");
       if (ctx.kb) { pending = null; await inTurn(ctx.loadProfile).catch(() => {}); render(); }
     }
   }
@@ -950,7 +952,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       });
       render();
       ctx.status(whole ? "Restore undone. The keyboard is back to how it was." : `Undone. Profile ${u.profile + 1} is back to how it was.`, "ok");
-    } catch (e) { ctx.status("Undo failed: " + e.message, "bad"); }
+    } catch (e) { ctx.status(`Undo failed: ${goneWords(e)}.${/Press Undo/.test(e.message) ? "" : ctx.kb ? " Press Undo again." : " Plug the keyboard back in, then press Undo again."}`, "bad"); }
   }
 
   return {

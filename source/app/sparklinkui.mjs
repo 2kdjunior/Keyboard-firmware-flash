@@ -103,7 +103,7 @@ export function createSparkLinkUI(ctx = {}) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes])); a.download = name; a.click(); return name;
   }
   async function keep(rec, bytes) {
-    try { localStorage.setItem(KEY, JSON.stringify({ ...rec, b64: b64(bytes) })); } catch { throw new Error("This PC's browser storage is full; the stock file was not kept."); }
+    try { localStorage.setItem(KEY, JSON.stringify({ ...rec, b64: b64(bytes) })); } catch { throw new Error("This PC's browser storage is full; the stock file was not kept. Make some room on this PC, then try again."); }
     return saveFile(`sparklink-${hex(rec.vid)}-${hex(rec.pid)}-board-${hex(rec.board, 8)}-stock-${rec.sha256.slice(0, 8)}.bin`, bytes);
   }
 

@@ -403,7 +403,7 @@ export function createAt32UI(ctx) {
   async function chooseCopy(dfu, picked) {
     const size = dfu.layout.size, all = picked ? [picked] : [session, ...savedCopies().filter((c) => !session || c.sha !== session.sha)].filter(Boolean);
     const right = all.filter((c) => c.bytes.length === size);
-    if (!right.length) throw new Error(`That copy is ${all[0].bytes.length / 1024} KB but this chip holds ${size / 1024} KB: it is from a different keyboard. Nothing was written.`);
+    if (!right.length) throw new Error(`That copy is ${all[0].bytes.length / 1024} KB but this chip holds ${size / 1024} KB: it is from a different keyboard. Nothing was written. Pick the copy you saved from this one.`);
     const now = await dfu.read(0x08000000, size, (f) => ctx.flashShow(true, "Checking the chip", f, `Is it the keyboard this copy is from? ${Math.round(f * 100)}%`));
     ctx.flashShow(false);
     const soul = await soulImage().catch(() => new Uint8Array(0)), from = recoveryFrom, onChip = describeDump(now), here = (c) => same(c.bytes, now);

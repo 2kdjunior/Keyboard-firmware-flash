@@ -556,7 +556,7 @@ let turn = Promise.resolve(), switching = 0, meeting = false;   // meeting: a ke
 const inTurn = (job) => { const p = turn.then(() => job()); turn = p.catch(() => {}); return p; };
 const save = (job) => (switching || meeting ? Promise.resolve(status("Not done: the profile was just changing. Press it again.", "bad")) : inTurn(job));
 // For a button that says nothing itself when it goes wrong
-const press = (job) => save(job).catch((e) => status(`Not saved: ${goneWords(e)}.`, "bad"));
+const press = (job) => save(job).catch((e) => status(`Not saved: ${goneWords(e)}.${kb ? " Try again." : ""}`, "bad"));
 function showProfile(p) {
   switching++;
   return inTurn(async () => { $("profile").value = p; try { await loadProfile(p); } finally { $("profile").value = profile; shell.profiles(); } }).finally(() => { switching--; });
@@ -1070,7 +1070,7 @@ $("savekeys").addEventListener("click", () => save(async () => {
     if (other) status(`Saved, but the keyboard kept its own number on ${other} key${other > 1 ? "s" : ""}. The picture shows what it has now.`);
     else status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.${newer() ? " What you changed after that is not saved yet: press Save again." : ""}`, newer() ? "" : "ok");
   } catch (e) {
-    status(wrote ? `Sent, but not checked: ${goneWords(e)}. Look at the keys, or press Save again.` : `Not saved: ${goneWords(e)}.`, "bad");
+    status(wrote ? `Sent, but not checked: ${goneWords(e)}. Look at the keys, or press Save again.` : `Not saved: ${goneWords(e)}.${kb && touched.size ? " Your change is still here: press Save again." : ""}`, "bad");
     if (touched.size && (kb || !wrote)) { editNo--; dirty(); $("savebar").classList.add("dirty"); }   // (nothing touched: other keys were picked meanwhile)
     // Part of it may be on the keyboard: read what it has, and leave the change open to save again
     try { const a = await kb.actuations(profile), s = await kb.soulKeys(profile); act = a; soul = s; paintKeys(); } catch { /* gone: read again when it is back */ }
@@ -1508,7 +1508,7 @@ $("freset").addEventListener("click", async () => {
   if (!confirm("Reset every profile, key setting and the keymap to default?")) return;
   const safe = await kept.before("reset");
   if (!safe && !confirm("Your settings could not be saved first, so there is no way back to them.\n\nReset anyway?")) return;
-  try { await inTurn(async () => { await kb.cmd(3); await loadProfile(); await ctx208.afterRestore(); }); } catch (e) { return status("The reset stopped: " + e.message, "bad"); }
+  try { await inTurn(async () => { await kb.cmd(3); await loadProfile(); await ctx208.afterRestore(); }); } catch (e) { return status(`The reset stopped: ${goneWords(e)}. ${kb ? "Press" : "Plug the keyboard back in, then press"} Factory reset again.`, "bad"); }
   status(`Factory reset done.${safe ? " Your old settings are kept: Settings, Back up and share." : ""}`, "ok");
 });
 
@@ -2026,7 +2026,7 @@ function stockCardText(k) {
   return `<p class="note" style="margin:8px 0 0"><b style="color:var(--text)">Its settings now</b> (Soul starts with these after the install):</p><ul class="note" style="margin:4px 0 0;padding-left:18px">${d.lines.map((l) => `<li>${l}</li>`).join("")}</ul>`;
 }
 
-let importUndo = null, importHidden = false;
+let importUndo = null, importHidden = false, importHalf = null;   // half: one that stopped half way, so Undo still goes back to before it
 function showImport() {
   const v = stockForThis();
   $("importagain").disabled = !v || !kb; $("importrow").classList.toggle("hidden", !v);
@@ -2044,7 +2044,8 @@ async function applyStock() {
   const keymaps = [];
   for (let l = 0; l < BOARD.numLayers; l++) keymaps.push(await kb.keymap(profile, l));
   const conv = stockToSoul(v.raw, BOARD, travelUm, keymaps);
-  const before = { id: kbId, profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
+  const again = importHalf?.id === kbId && importHalf.profile === profile ? importHalf : null;
+  const before = importHalf = again || { id: kbId, profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
     socd: await kb.socdList(profile), keymaps, added: [] };
   await kb.setActuations(profile, 0, conv.act);
   const dz = conv.deadZones;
@@ -2057,7 +2058,7 @@ async function applyStock() {
     const r = await kb.socdSet(profile, p.a, p.b, p.mode, true);
     if (r.result === 0) { before.added.push(p); socdOut.push(`${keyName(p.a)} + ${keyName(p.b)} (${SOCD_NAMES[p.mode]})`); }
   }
-  importUndo = before;
+  importUndo = before; importHalf = null;
   v.applied = true; localStorage.setItem(STOCK_KEY, JSON.stringify(v));
   await loadProfile();
   $("importresult").innerHTML = `<p style="color:var(--ok);margin:10px 0 0"><b>Done: profile ${profile + 1} now has your MadLions settings.</b> Actuation and Rapid Trigger on all ${N} keys, dead zones, ${socdOut.length ? "SOCD " + socdOut.join(", ") : "no SOCD"}, ${remapped} keymap change${remapped === 1 ? "" : "s"}. Undo puts back what was there.</p>`;
@@ -2065,7 +2066,7 @@ async function applyStock() {
   $("importbox").classList.remove("hidden");
   status(`Your MadLions settings are on profile ${profile + 1}.`, "ok");
 }
-$("importgo").addEventListener("click", () => save(applyStock).catch((e) => status("Could not bring the settings across: " + e.message, "bad")));
+$("importgo").addEventListener("click", () => save(applyStock).catch((e) => status(`Could not bring the settings across: ${goneWords(e)}. Press Bring them across again.`, "bad")));
 $("importlater").addEventListener("click", () => { importHidden = true; $("importbox").classList.add("hidden"); if (document.body.classList.contains("fresh")) $("nextgo").click(); status("You can bring them across later from the Settings page."); });
 $("importagain").addEventListener("click", () => { importHidden = false; importUndo = null; $("importresult").innerHTML = ""; $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
   const v = stockForThis(); if (v) { v.applied = false; localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } showImport(); $("importbox").scrollIntoView({ behavior: "smooth" }); });
@@ -2084,7 +2085,7 @@ $("importundo").addEventListener("click", async () => {
     $("importresult").innerHTML = `<p class="note">Undone: profile ${u.profile + 1} is back to how it was.</p>`;
     $("importundo").classList.add("hidden");
     status("MadLions settings taken back off.", "ok");
-  } catch (e) { status("Undo failed: " + e.message, "bad"); }
+  } catch (e) { status(`Undo failed: ${goneWords(e)}. ${kb ? "Press" : "Plug the keyboard back in, then press"} Undo again.`, "bad"); }
 });
 
 // Soul V1 boards: the keys, picture and keymap come from the board block the
@@ -3150,7 +3151,7 @@ async function connected(transport, isPretend, device = null) {
   setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });
 }
 $("profile").addEventListener("change", async () => { const p = +$("profile").value, lost = $("savebar").classList.contains("dirty");
-  try { await showProfile(p); } catch (e) { return status(`Profile ${p + 1} could not be read: ${goneWords(e)}.`, "bad"); }
+  try { await showProfile(p); } catch (e) { return status(`Profile ${p + 1} could not be read: ${goneWords(e)}.${kb ? ` Still on profile ${profile + 1}: try again.` : ""}`, "bad"); }
   status(lost && !$("savebar").classList.contains("dirty") ? `Showing profile ${p + 1}. The change you had not saved is gone.` : `Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend

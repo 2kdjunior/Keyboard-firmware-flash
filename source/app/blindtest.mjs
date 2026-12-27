@@ -257,9 +257,9 @@ export function createBlindTest(ctx) {
   // every key to be up). The last byte asks for no light on the number row:
   // firmware that doesn't know it takes no notice.
   async function select(kb, p) {
-    await kb.cmd(CMD.SET_PROFILE, p, 1).catch((e) => { throw /refused/.test(e.message) ? new Error(`${nameOf(p).toLowerCase()} is not in use on this keyboard`) : e; });
+    await kb.cmd(CMD.SET_PROFILE, p, 1).catch((e) => { throw /refused/.test(e.message) ? new Error(`${nameOf(p).toLowerCase()} is not in use on this keyboard. Pick another one`) : e; });
     for (let i = 0; i < 30; i++) { if (await kb.profile() === p) return; await wait(100); }
-    throw new Error(`the keyboard did not change to ${nameOf(p).toLowerCase()}`);
+    throw new Error(`the keyboard did not change to ${nameOf(p).toLowerCase()}. Let go of every key, then try again`);
   }
 
   // What a profile does on the keys, to see if two are the same
@@ -371,7 +371,7 @@ export function createBlindTest(ctx) {
       }
       r.hear = null;
       if (rd.phase === "done" && !r.lost) {
-        if (await r.kb.profile() !== p) throw new Error("the keyboard changed profile by itself (Switch by game, or a profile key), so this test can't be used");
+        if (await r.kb.profile() !== p) throw new Error("the keyboard changed profile by itself (Switch by game, or a profile key), so this test can't be used. Turn that off, then start again");
         live(r);
         r.quiets = 0;
         return rd.result();
@@ -379,7 +379,7 @@ export function createBlindTest(ctx) {
       // A pause can be long, and a game may be in front: your own profile meanwhile
       await select(r.kb, r.home); live(r);
       const quiet = rd.phase === "void";
-      if (quiet && ++r.quiets >= 3) throw new Error(`${keyName(r.keys[0])} and ${keyName(r.keys[1])} don't both arrive. One of the two profiles may send something else for them`);
+      if (quiet && ++r.quiets >= 3) throw new Error(`${keyName(r.keys[0])} and ${keyName(r.keys[1])} don't both arrive. One of the two profiles may send something else for them. Give both the same two keys, then start again`);
       await screen("Paused", quiet ? "Nothing came for a while. This round starts again and does not count." : "Another window came in front. This round starts again and does not count.", { ask: [["go", "Go on", true]] });
       live(r);
     }

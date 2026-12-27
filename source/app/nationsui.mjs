@@ -61,7 +61,7 @@ async function keep(dump, info) {
   const sha = await sha256(dump);
   const name = `Magger60HE-whole-chip-${sha.slice(0, 8)}.bin`;
   try { localStorage.setItem(KEY, JSON.stringify({ sha256: sha, b64: b64(dump), version: info?.version || "", build: info?.build || "", saved: Date.now() })); }
-  catch { throw new Error("This PC's browser storage is full; the copy was not kept. Nothing was changed on the keyboard."); }
+  catch { throw new Error("This PC's browser storage is full; the copy was not kept. Nothing was changed on the keyboard. Make some room on this PC, then try again."); }
   const dk = desktop();
   if (dk?.saveFirmware) return dk.saveFirmware("stock", name, dump).catch(() => "the program's own storage");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([dump])); a.download = name; a.click();

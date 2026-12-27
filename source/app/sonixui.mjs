@@ -134,7 +134,7 @@ async function keepStock(dev) {
     const last = read(KEY);   // another keyboard's file stays: it may be that one's only way back
     if (last && !isFor(last, dev.vid, dev.pid)) localStorage.setItem(keyFor(last.vid, last.pid), localStorage.getItem(KEY));
     localStorage.setItem(KEY, JSON.stringify(rec));
-  } catch { throw new Error("This PC's browser storage is full; the stock file was not kept."); }
+  } catch { throw new Error("This PC's browser storage is full; the stock file was not kept. Make some room on this PC, then try again."); }
   let where = "";
   const dk = desktop();
   const name = `sonix-${hex4(dev.vid)}-${hex4(dev.pid)}-stock-${r.sha256.slice(0, 8)}.bin`;
