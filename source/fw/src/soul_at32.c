@@ -201,7 +201,7 @@ SA_SETUP static uint8_t sa_probe(uint8_t pin) {
 }
 
 // The one gate every mode change from the key finder goes through
-static bool sa_mode_allowed(uint8_t pin, uint8_t mode) {
+SA_SETUP static bool sa_mode_allowed(uint8_t pin, uint8_t mode) {
   if (!sa_pin_usable(pin))
     return false;
   switch (mode) {
@@ -223,7 +223,7 @@ static bool sa_mode_allowed(uint8_t pin, uint8_t mode) {
 // Block
 //--------------------------------------------------------------------+
 
-uint32_t sa_fnv1a(const void *data, uint32_t len) {
+SA_SETUP uint32_t sa_fnv1a(const void *data, uint32_t len) {
   const uint8_t *p = data;
   uint32_t h = 2166136261u;
   for (uint32_t i = 0; i < len; i++) {
@@ -240,7 +240,7 @@ static uint32_t sa_addr_states(const sa_scan_t *s) {
 }
 
 // Every pin the scan drives, in one list
-static uint32_t sa_control_pins(const sa_scan_t *s, uint8_t *out) {
+SA_SETUP static uint32_t sa_control_pins(const sa_scan_t *s, uint8_t *out) {
   uint32_t n = 0;
   for (uint32_t i = 0; i < s->num_addr && i < SA_MAX_ADDR; i++)
     out[n++] = s->addr[i];
@@ -365,7 +365,7 @@ static const sa_block_t *sa_active;
 const sa_block_t *sa_block(void) { return sa_state == 1 ? sa_active : NULL; }
 uint8_t sa_block_state(void) { return sa_state; }
 
-const sa_block_t *sa_block_written(void) {
+SA_SETUP const sa_block_t *sa_block_written(void) {
   const sa_block_t *b = sa_hw_page();
   if (sa_block_validate(b) != SA_OK ||
       sa_fnv1a(b, offsetof(sa_block_t, check)) != b->check)
@@ -387,7 +387,7 @@ uint8_t sa_key(uint8_t which) {
   return which < 6 ? keys[which] : SA_NONE;
 }
 
-static bool sa_block_blank(const sa_block_t *b) {
+SA_SETUP static bool sa_block_blank(const sa_block_t *b) {
   const uint8_t *p = (const uint8_t *)b;
   for (uint32_t i = 0; i < sizeof(sa_block_t); i++)
     if (p[i] != 0xFF)
@@ -711,7 +711,7 @@ static const sw_wiring_t *sa_wire_page(void) {
 }
 
 // The two blocks belong together: same keys at the same sites
-static bool sa_wire_matches(const sa_block_t *b, const sw_wiring_t *w) {
+SA_SETUP static bool sa_wire_matches(const sa_block_t *b, const sw_wiring_t *w) {
   if (w->nkeys != b->num_keys)
     return false;
   for (uint32_t k = 0; k < b->num_keys; k++)
@@ -720,7 +720,7 @@ static bool sa_wire_matches(const sa_block_t *b, const sw_wiring_t *w) {
   return true;
 }
 
-static void sa_wire_float(const sw_wiring_t *w) {
+SA_SETUP static void sa_wire_float(const sw_wiring_t *w) {
   uint8_t pins[SW_MAX_CONTROL];
   const uint32_t n = sw_control_pins(w, pins);
   for (uint32_t i = 0; i < n; i++)
@@ -803,7 +803,7 @@ static void sa_column_in(uint32_t c) {
 
 uint32_t analog_num_columns(void) { return sa_state == 1 ? sa_col_n : 0; }
 
-uint32_t analog_column_keys(uint32_t column, uint8_t *keys) {
+SA_SETUP uint32_t analog_column_keys(uint32_t column, uint8_t *keys) {
   if (column >= analog_num_columns())
     return 0;
   uint32_t n = 0;
@@ -2565,7 +2565,7 @@ bool sa_finder_busy(void) {
 
 // A control or input pin of the saved key wiring (the wiring block, and the
 // SOULWIRE block it points at), whether or not it is scanning now
-bool sa_wiring_has_pin(uint8_t pin) {
+SA_SETUP bool sa_wiring_has_pin(uint8_t pin) {
   const sa_block_t *b = sa_block_written();
   if (!b)
     return false;
