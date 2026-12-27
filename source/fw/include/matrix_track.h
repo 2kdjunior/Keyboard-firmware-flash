@@ -63,7 +63,7 @@ typedef struct {
 #define MT_QUIET 0
 #else
 #define MT_HOLD(keys) (keys)
-#define MT_OTHERS 1
+#define MT_OTHERS 2
 #define MT_MOVING 24
 #endif
 #endif
