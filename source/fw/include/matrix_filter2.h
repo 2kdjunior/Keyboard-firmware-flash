@@ -50,6 +50,9 @@ typedef struct {
 // The lead starts at 3/4 of the level: it comes in softly from there, and it
 // is given back as softly when the finger stops
 #define MF2_LEAD_FROM(calm) ((calm) - ((calm) >> 2))
+// A key with a level over this (more than about 2 counts of noise) is not
+// followed all the way: what it then does at a stop is its noise
+#define MF2_NOISY 64
 // Gain of a key at rest, 1/64; the trend moves 1/4 of the way a reading
 #define MF2_SLOW 8
 #define MF2_TREND_SHIFT 2
@@ -227,10 +230,10 @@ mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
     // step of the lights during a stroke is not followed at once
     const bool one = least != MF2_LEAST_FAST && *filtered > *rest + *floor;
     const int32_t past = (one || before > size ? size : before) - calm;
+    const int32_t most = calm > MF2_NOISY ? 48 : 64;
     if (past > 0 && (err ^ t) >= 0) {
       gain += 2 * past;
-      if (gain > 64)
-        gain = 64;
+      gain = gain > most ? most : gain;
     }
     if (before > from && size > from)
       lead = 2 * (size - from) < size ? 2 * (size - from) : size;
@@ -243,11 +246,12 @@ mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
   int32_t out = acc + ((err * gain + (63 & ~(err >> 31))) >> 6);
   if (__builtin_expect(lead, 0)) {
     // The lead: what is still missing after this step, up to the further of
-    // the last two readings (one alone is as often short of the key as past it)
+    // the last two readings (one alone is as often short of the key as past
+    // it), or on a noisy key the nearer
     const int32_t back = t >> 31;
     const int32_t to_r = ((r - out) ^ back) - back;
     const int32_t to_p = ((p1 - out) ^ back) - back;
-    const int32_t room = to_r > to_p ? to_r : to_p;
+    const int32_t room = (calm > MF2_NOISY) == (to_r > to_p) ? to_p : to_r;
     lead = (lead * (64 - gain)) >> 6;
     lead = lead > room ? room : lead;
     lead = lead < 0 ? 0 : lead;

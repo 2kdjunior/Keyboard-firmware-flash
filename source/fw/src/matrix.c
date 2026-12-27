@@ -482,6 +482,13 @@ static void matrix_filter_seed(uint32_t key, uint16_t raw) {
 
 #if defined(MATRIX_FILTER2)
 /**
+ * @brief A key's level for key filter 2, from its noise (counts x10)
+ */
+MATRIX_COLD static void matrix_level(uint32_t key, uint32_t sd10) {
+  mf2_key[key].calm = mf2_calm_noise(sd10, MF2_NOW);
+}
+
+/**
  * @brief One new reading of one key through key filter 2, whatever it does
  */
 MATRIX_COLD static int32_t matrix_filter2_step(uint32_t i, uint32_t raw16,
@@ -499,7 +506,7 @@ MATRIX_COLD static int32_t matrix_filter2_step(uint32_t i, uint32_t raw16,
  *
  * @param live A live reading: the average of 4, so half the noise
  */
-__attribute__((noinline)) static int32_t
+MATRIX_COLD static int32_t
 matrix_filter2(uint32_t i, uint32_t raw16, bool live) {
   mf2_key_t *const k = &mf2_key[i];
   const uint32_t calm = live ? mf2_calm_live(k->calm) : k->calm;
@@ -927,7 +934,10 @@ static bool matrix_in_noise(uint32_t key, bool in_noise) {
   // and 2 counts, so a key at rest stays well under this too)
   // Gone into its noise on the way up: a quarter more to come out again. One
   // that was let go and flickered out was a press at a very shallow point
-  if (in_noise && intent_state[key].speed.last <= -16)
+  // (Going up is its speed, or the way its readings still point: the filter is
+  // so close behind now that it can stand still for a moment right there)
+  if (in_noise &&
+      (mf2_key[key].trend < 0 || intent_state[key].speed.last <= -16))
     floor += (floor + 2) / 4;
   else if (key_matrix[key].is_pressed)
     floor -= (floor + 2) / 4;
@@ -954,22 +964,22 @@ static bool matrix_in_noise(uint32_t key, bool in_noise) {
  * one count, a finger stopped near the top made changes more often)
  */
 static uint8_t matrix_rt_guard(uint32_t key) {
-  uint32_t g = MATRIX_RT_GUARD, most = 255u;
+  uint32_t g = MATRIX_RT_GUARD;
 #if defined(MATRIX_FILTER2)
   const int32_t lead = mf2_key[key].lead;
   if (key_matrix[key].is_pressed ? lead < -8 : lead > 8)
-    most = MATRIX_RT_GUARD + 1;
+    return MATRIX_RT_GUARD + 1;
 #endif
 #if defined(MATRIX_MEAN_REST)
   if (gate16[key]) {
     const uint32_t pp = ((uint32_t)gate16[key] * 2u + 15u) >> 4;
-    return (uint8_t)M_MIN(M_MAX(g, pp), most);
+    return (uint8_t)M_MIN(M_MAX(g, pp), 255u);
   }
 #endif
 #if defined(MATRIX_NOISE_FLOOR)
   g = M_MAX(g, noise_floor[key]);
 #endif
-  return (uint8_t)M_MIN(g, most);
+  return (uint8_t)M_MIN(g, 255u);
 }
 #endif
 
@@ -1200,7 +1210,7 @@ static void matrix_track(uint32_t now) {
 #if defined(MATRIX_FILTER2)
     // (and with it how far a trend counts as a finger, matrix_filter2.h)
     if (sd10 && soul_noise[i].n >= 200)
-      mf2_key[i].calm = mf2_calm_noise(sd10, MF2_NOW);
+      matrix_level(i, sd10);
 #endif
     if (f > noise_floor[i])
       noise_floor[i] = (uint8_t)M_MIN(f, MATRIX_NOISE_FLOOR_MAX);
@@ -1275,7 +1285,7 @@ static void matrix_track(uint32_t now) {
       const uint32_t f = sd10 * 12u / 100u + MATRIX_NOISE_FLOOR;
 #if defined(MATRIX_FILTER2)
       if (sd10 && soul_noise[i].n >= 200)
-        mf2_key[i].calm = mf2_calm_noise(sd10, MF2_NOW);
+        matrix_level(i, sd10);
 #endif
       if (f > noise_floor[i])
         noise_floor[i] = (uint8_t)M_MIN(f, MATRIX_NOISE_FLOOR_MAX);
@@ -1431,7 +1441,8 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
 #endif
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
 #if defined(MATRIX_FILTER2)
-    mf2_key[i].calm = mf2_calm_boot(noise_floor[i], MF2_NOW);
+    // (Half the largest trend stands for the noise x10: mf2_calm_boot)
+    matrix_level(i, (noise_floor[i] + 1u) / 2u);
 #endif
 #if defined(MATRIX_NOISE_FLOOR)
     const uint32_t band =
@@ -1767,7 +1778,7 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     // single readings has put in the trend: that alone was past it. Not if
     // "always reading" is off: then nothing changes for it)
     if (!soul_settings->live_off)
-      mf2_key[key].trend /= 2;
+      mf2_key[key].trend >>= 1;
     live_key[j] = (uint8_t)key;
     live[j].fresh = 0;
     live[j].moving = !moving;

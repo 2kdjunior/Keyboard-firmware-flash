@@ -8,7 +8,8 @@
  *
  * Finger, sensor curve, travel table: accuracy_bench.c (included). New here:
  *  - a key past its noise floor is read every LIVE us, all others every 223 us
- *    (the common-shift removal still works once a 223 us scan)
+ *    (the common shift is measured again with every live reading, from the
+ *    other keys of that address: matrix.c live16)
  *  - 1/f noise is a function of time, not of the number of readings
  *  - Rapid Trigger as matrix.c does it, with the real soul_letgo and
  *    soul_speed_feed
@@ -23,8 +24,9 @@
  * Env: MODE=ahead (default) or filter, LIVE (50),
  * AVG=readings averaged (4: the live key's level is half), READY (52), SD,
  * PINK, LED, SPAN, TRIALS (1000), DB=dead band of F, 1/16 counts (32),
- * CMP=us between two updates of the common shift (223), CMN=noise of the
- * median it goes by, x SD (0.15 = 60 keys, 0.56 = the 5 of one address),
+ * CMP=us between two updates of the common shift (50; 223 = once a scan),
+ * CMN=noise of the median it goes by, x SD (0.56 = the 5 keys of one address,
+ * 0.15 = 60 keys),
  * CMG=how much of the way it goes (2; over 1: all of it if it is more than
  * that many counts, else 1/4).
  * RH=units (0, as matrix.c 2.14), see the variable; HOLDS=hold runs of 0.33 s
@@ -39,7 +41,7 @@
 #define FRAME 223.0
 #define DTG 4.0 /* the truth's grid, us */
 #define NG 90000
-static double LIVE = 50, READY = 52, POLL = 125, CMP = 223, CMN = 0.15, CMG = 2; static int AVG = 4, DB = 32;
+static double LIVE = 50, READY = 52, POLL = 125, CMP = 50, CMN = 0.56, CMG = 2; static int AVG = 4, DB = 32;
 static int RH; /* units a key let go must be back over its point before it can press there again */
 static int nf_ = 7; /* the noise floor and Rapid Trigger guard this noise gives, counts */
 
