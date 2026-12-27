@@ -131,6 +131,10 @@ bool soul_live_capture(uint8_t key);
 // true and its colour, or false = leave the key to the effect
 bool soul_live_lit(void);
 bool soul_live_paint(uint8_t key, uint8_t rgb[3]);
+// Right after a profile switch: its number does not light up
+void soul_live_quiet(void);
+#else
+static inline void soul_live_quiet(void) {}
 #endif
 
 #endif

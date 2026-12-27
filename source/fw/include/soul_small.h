@@ -31,9 +31,9 @@
 #define SOUL_LEFT_EXTRAS 0x10u
 #define SOUL_LEFT_OLD_FINDER 0x20u
 
-// INFO [58] [59] "SL", then [60] what is left out. (The answer buffer keeps
-// old bytes, so an older build may have anything here: the two letters say
-// the byte is meant.)
+// INFO [58] [59] "SL", then [60] what is left out. (Up to 3.1.1 the
+// answer buffer kept old bytes, so an older build may have anything here: the
+// two letters say the byte is meant.)
 static inline void soul_left_out(uint8_t *out) {
   uint8_t bits = 0;
 #if defined(SOUL_NO_GAMEPAD)

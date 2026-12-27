@@ -334,14 +334,24 @@ bool matrix_scan(void);
 void matrix_disable_rapid_trigger(uint8_t key, bool disable);
 
 #if defined(MATRIX_BOTTOM_CAPTURE_MS)
+// As command 0xD6's in [1]
+enum { MATRIX_CAPTURE_READ, MATRIX_CAPTURE_START, MATRIX_CAPTURE_STOP };
 /**
- * @brief "Check my keys" (2.10): for MATRIX_BOTTOM_CAPTURE_MS from now each
- * key's bottom-out value is its deepest settled reading, lower than before or
- * higher (within 60-200 % of its travel now), saved like a learned one
+ * @brief "Check my keys" (2.10): for MATRIX_BOTTOM_CAPTURE_MS from its start
+ * each key's bottom-out value is its deepest settled reading, lower than
+ * before or higher (within 60-200 % of its travel at the start)
+ *
+ * READ (r9): the program reads the numbers of every key. The second time after
+ * a start is its result: what the check changed stays, is saved like a
+ * learned one (once no key has been pressed for 30 s), and the check is over.
+ * STOP (r9; the same at its end, when USB goes and at a new start): every key
+ * it changed gets back the travel it had, and nothing is saved.
+ *
+ * @param op What to do
  *
  * @return None
  */
-void matrix_bottom_capture_start(void);
+void matrix_bottom_capture(uint32_t op);
 #endif
 
 #if defined(BOOTMAGIC_KEY)

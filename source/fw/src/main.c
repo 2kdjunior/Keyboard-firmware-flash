@@ -89,6 +89,11 @@ __attribute__((noinline)) void main_settings_task(void) {
   last_ms = now;
 #endif
   const bool pressed = main_key_pressed();
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+  // "Check my keys" ends with the program's connection
+  if (!tud_mounted() || tud_suspended())
+    matrix_bottom_capture(MATRIX_CAPTURE_STOP);
+#endif
   wear_leveling_task(tud_suspended() ||
                      (tud_mounted() && !pressed &&
                       timer_elapsed(last_pressed_ms) >= MAIN_SETTINGS_IDLE_MS));

@@ -25,8 +25,9 @@ average the ADC delivers) and a finger tremor.
   (by 0.3 mm), one 15 ms after where the same press from rest does
 5 "Check my keys" (sensors.md #7): after the key stats reset (0xD6 op 1) each
   key's bottom is its deepest settled press, lower than before too; a press
-  short of 60 % changes nothing; saved after 30 s idle; outside the check the
-  travel still only grows
+  short of 60 % changes nothing; saved after 30 s idle once the program has
+  read the result (r9, check_r9_capture_emu.py); outside the check the travel
+  still only grows
 6 a key whose rest was taken some other way (well over its boot value plus
   the 10-count tracking limit) keeps it: the mean never pulls it down to the
   limit (the limit only stops a rise)
@@ -367,10 +368,13 @@ plain(C, 116)
 d_before, span_before = full_press(C, 600)
 d_before2, span_before2 = full_press(C, 600)
 assert span_before2 == INIT, span_before2               # outside the check: only grows
+CAPTURE = "capture_span" in S                            # (r9: kept once the program has read it)
 command(KEY_STATS, 1)                                    # "Check my keys" starts
+command(KEY_STATS, 0, 0)                                 # ... and reads the idle numbers
 short_d, short_span = full_press(C, 300)                 # under 60 % of 740: nothing
 d1, span1 = full_press(C, 600)
 d2, span2 = full_press(C, 560)                           # stops short after a full one: stays
+command(KEY_STATS, 0, 0)                                 # the program reads the result
 b.flash_writes.clear()
 t_rel = T_US[0]
 while T_US[0] - t_rel < 31_000_000:
@@ -384,7 +388,7 @@ print(f"5 a key with 600 counts of travel: outside the check it reads {d_before}
       f"{span_before2}; in the check a 300 press changes nothing ({short_span}), a full press sets {span1} "
       f"(reads {d1} at the bottom), a shorter press after it keeps {span2}; saved {thr} after 30 s idle; "
       f"after the check a 500 press keeps {span3}")
-if NEW:
+if CAPTURE:
     assert short_span == INIT and abs(span1 - 600) <= 3 and d1 == 255 and span2 == span1, \
         (short_span, span1, d1, span2)
     assert thr == span1 and span3 == span1, (thr, span3)
