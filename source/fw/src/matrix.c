@@ -360,6 +360,9 @@ static uint8_t live_key[LIVE_MAX];
 static uint8_t live_n;
 // The list changed: tell the driver
 static bool live_changed;
+// The last live reading came soon enough after the one before to follow the key
+// (MT_GAP_US): a key that may be starting to move is then read again sooner
+static bool live_near;
 // matrix_scan_key is working on a live reading
 bool matrix_live_pass;
 #if defined(MATRIX_REPORT_FIRST)
@@ -1752,7 +1755,8 @@ MATRIX_COLD static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
   const uint32_t dt = now_us - v->us;
   const key_state_t *const km = &key_matrix[i];
   const int32_t rest16 = km->adc_rest_value * 16;
-  if (km->is_pressed || dt > MT_GAP_US)
+  live_near = dt <= MT_GAP_US;
+  if (km->is_pressed || !live_near)
     v->track.on = false;
   else if (v->track.on)
     mt_step(&v->track, (at - rest16) * 16, dt);
@@ -2381,7 +2385,7 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
         // not its whole address): read it again soon, not in a scan's time.
         // What it takes to be a press stays the same
         if (err * 16 > 3 * mf2_key[i].calm ||
-            mf2_key[i].trend * 8 > 5 * mf2_key[i].calm)
+            mf2_key[i].trend * 8 > (live_near ? 5 : 8) * mf2_key[i].calm)
           matrix_live_note(i, true, true, now_us, err);
 #endif
         continue;
