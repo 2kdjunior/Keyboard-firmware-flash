@@ -111,6 +111,36 @@ static void hold(const settings_t *s, uint32_t seed, const hold_t *h) {
         all_changes() - 4 * n);
 }
 
+// Someone knocks on the desk while the keyboard starts (the audit's C3): `ms`
+// after it began to measure its rests, every sensor goes `by` up for `us`. A
+// light press afterwards still presses, and nothing does by itself
+static void knocked(uint32_t seed, double noise, double by, double ms, double us) {
+  sd = noise, led_step = 0, led = 0;
+  rs = seed * 2654435761u | 1;
+  gauss_init();
+  t_now = now_us;
+  // (keen: fires at 0.19 mm)
+  knock = by, knock_t0 = t_now + ms * 1000, knock_us = us;
+  boot(&kinds[4], 1);
+  wl_cache[SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, live_off)] = 0;
+  t_now = now_us;
+  playing = true;
+  run_ms(3000);
+  int missed = 0;
+  CHECK(!all_changes(), "knock %.0f at %.0f ms, noise %.1f: %d changes with nobody there",
+        by, ms, noise, all_changes());
+  for (int k = 0; k < NKEYS; k += 4) {
+    go(k, 0.42, 20);
+    run_ms(120);
+    missed += !was[k];
+    go(k, 0, 20);
+    run_ms(150);
+    CHECK(!was[k], "knock: key %d not let go", k);
+  }
+  CHECK(!missed, "knock %.0f at %.0f ms, noise %.1f: %d light presses of %d not seen", by,
+        ms, noise, missed, (NKEYS + 3) / 4);
+}
+
 // How much each kind may shake without a let-go being right, +-mm
 static const double most[] = {0.03, 0.005, 0.03, 0.03, 0.01, 0.01};
 
@@ -154,6 +184,13 @@ int main(void) {
   for (int k = 0; k < 6; k += 3)
     for (int m = 1; m < 4; m++)
       HOLD(k, 40, .mm = mm[m], .hold_s = 20, .noise = 1.5, .trem = 0.02, .boot = true);
+  for (int n = 0; n < 2; n++) {
+    const double noise = n ? 1.5 : 0.8;
+    RUN(knocked(50, noise, 0, 200, 0));
+    RUN(knocked(51, noise, 40, 190, 4000));
+    RUN(knocked(52, noise, 60, 300, 15000));
+    RUN(knocked(53, noise, -40, 420, 4000));
+  }
   if (all)
     for (unsigned seed = 11; seed < 14; seed++)
       for (int k = 0; k < 6; k++)

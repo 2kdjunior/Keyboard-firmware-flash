@@ -76,7 +76,14 @@ static uint8_t curve_is;
 #endif
 #define SOUL_ULTRA_READING 7    // of 1023, 0.10 mm on the standard curve
 #define SOUL_REBOUND_READING 24 // 0.3 mm
-__attribute__((noinline)) static void matrix_curve_load(void) {
+// What runs once a key every 100 ms, or only at power-up: small, not fast
+// (the room pays for the rest)
+#if defined(MATRIX_QUIET_KEYS) && defined(__arm__)
+#define MATRIX_COLD __attribute__((noinline, optimize("Os")))
+#else
+#define MATRIX_COLD
+#endif
+MATRIX_COLD __attribute__((noinline)) static void matrix_curve_load(void) {
 #if defined(SOUL_SETTINGS_OFFSET)
   curve_is = soul_settings->switch_curve;
   curve = distance_curve(curve_is);
@@ -486,17 +493,9 @@ static bool matrix_take_frame(void) {
 // The filter runs in the loop of matrix_scan_keys (two calls a key are a
 // fifth of a quiet key)
 #define MATRIX_FILTER_INLINE __attribute__((always_inline)) inline
-// What runs once a key every 100 ms, or only at power-up: small, not fast
-// (the room pays for the rest)
-#if defined(__arm__)
-#define MATRIX_COLD __attribute__((noinline, optimize("Os")))
-#else
-#define MATRIX_COLD
-#endif
 
 #else
 #define MATRIX_FILTER_INLINE
-#define MATRIX_COLD
 #endif
 
 #if defined(ANALOG_HAS_SCAN_US)
@@ -790,6 +789,13 @@ MATRIX_COLD static void matrix_find_held_keys(void) {
   if (n < 4)
     return;
   const matrix_rest_d_t median = sorted[n / 2];
+#if defined(ANALOG_HAS_REST_HINT)
+  // (All of them far under what they were at set-up: that is no measure of a
+  // single key any more. Up to round 9 the key slots a board does not have saw
+  // to it: they counted as held, and those are more than a few)
+  if (median < -MATRIX_BOOT_HELD_MARGIN)
+    return;
+#endif
 
   // How many there are, then (if it is a few) each one
   for (uint32_t held = 0, pass = 0; pass < 2; pass++) {
@@ -3585,7 +3591,7 @@ bool matrix_scan(void) {
 }
 
 #if defined(BOOTMAGIC_KEY)
-void matrix_bootmagic(void) {
+MATRIX_COLD void matrix_bootmagic(void) {
   // (On a board-block build the key comes from the block)
   if (BOOTMAGIC_KEY >= NUM_KEYS)
     return;
