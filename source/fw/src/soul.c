@@ -1525,6 +1525,10 @@ enum {
 // (0xBA and 0xBB are free)
 #define SOUL_CMD_LANES 0xBC // (round 8, src/soul_lanes.c)
 #define SOUL_CMD_TRAVEL 0xBD // (3.0, src/matrix.c)
+// What the keys on the Keys page can do in this build (3.0): byte 1 = 1,
+// macros play to their end after a tap, and a transparent key keeps the
+// SOCD pair, tap-hold and so on of the layer below
+#define SOUL_CMD_KEYS 0xBE
 #define NOISE_PER_PACKET 7
 
 #define UNFIRED_PER_PACKET 15
@@ -2351,6 +2355,9 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   case SOUL_CMD_USB_SPEED:
     return board_usb_speed_command(in, out);
 #endif
+  case SOUL_CMD_KEYS:
+    out[1] = 1;
+    return true;
 #if SOUL_TWO_LANES
   case SOUL_CMD_LANES:
     return soul_lanes_command(in, out);

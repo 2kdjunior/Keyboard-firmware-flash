@@ -500,3 +500,5 @@ th { color:var(--faint); font-weight:500; font-size:12px; vertical-align:bottom;
   .bar i { transition-duration:.3s !important; }
   [popover], #status { transform:none; } #status, #status.gone { transform:translateX(-50%); }
 }
+/* Keys: a key that no longer is what it came as */
+#kb .k.chg::after { content:""; position:absolute; right:5px; bottom:5px; width:6px; height:6px; border-radius:50%; background:var(--accent); }

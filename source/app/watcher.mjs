@@ -7,10 +7,11 @@
 // 2.25: each game can also lock the Windows key while it is in front
 // (rule.win, winlock.mjs), and in the Windows program it keeps working in the
 // tray with the window closed (desktop/tray.js).
-import { GAMES, gameForExe } from "./games.mjs";
+import { GAMES, MORE_GAMES, gameForExe } from "./games.mjs";
 import { esc, addStyle, needs208 } from "./ui208.mjs";
 import { kbKey } from "./kbid.mjs";
 
+const SELF = "soul he.exe";
 const STORE = "soulhe-watch-v1";            // before keyboards had ids: nobody's yet
 const DECLINED = "soulhe-watch-v1-not";     // keyboards that said those rules are not theirs
 export const watchKey = (id) => kbKey(id, "watch");
@@ -32,11 +33,19 @@ export function loadRules(storage, key = STORE) {
 // Switch by game set, winlock.mjs)
 export function pick(cfg, exe) {
   const n = String(exe || "").toLowerCase();
-  const r = cfg.rules.find((x) => x.exe.toLowerCase() === n);
+  // our own window: you came to change something, so the keyboard stays on
+  // the game's profile (a Windows key lock still goes)
+  if (n === SELF) return null;
+  // the game's other program names count too (Apex runs as r5apex_dx12.exe)
+  const g = gameForExe(n);
+  const r = cfg.rules.find((x) => x.exe.toLowerCase() === n) || (g && cfg.rules.find((x) => gameForExe(x.exe) === g));
   if (r) return { profile: r.profile, win: r.win === true, why: gameForExe(n)?.name || n };
   if (cfg.other >= 0) return { profile: cfg.other, win: false, why: "anything else" };
   return null;
 }
+
+// Every program name the rules stand for (the program switches to these at once)
+export const gameNames = (cfg) => [...new Set(cfg.rules.flatMap((r) => [r.exe.toLowerCase(), ...(gameForExe(r.exe)?.exe || [])]))];
 
 addStyle("f8-watch", `
   #watchbox h4 .switch { margin-left:auto; }
@@ -105,7 +114,7 @@ export function createWatcher(ctx) {
     if (!desktop?.watchGames) { box.innerHTML = head; return; }
     if (!ctx.kb) { box.innerHTML = head; return; }
     if (!ctx.v208) { box.innerHTML = head + needs208("Switch by game"); return; }
-    const used = new Set(cfg.rules.map((r) => r.exe));
+    const used = new Set(cfg.rules.map((r) => gameForExe(r.exe)?.id));
     const old = legacy();
     box.innerHTML = head + (old ? legacyBox(old) : "") + `<p class="note f8-now" id="wgnow" style="margin:8px 0 0">${nowText()}</p>
       ${desktop.startWithWindows && cfg.on ? `<label class="f8-boot"><input type="checkbox" id="wgboot" ${boot ? "checked" : ""}> Start with Windows (in the tray)</label>
@@ -117,7 +126,7 @@ export function createWatcher(ctx) {
         <td><label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-wgw="${i}" ${r.win ? "checked" : ""} aria-label="Lock the Windows key in ${esc(nameOf(r.exe))}">Lock</label></td>
         <td><button class="small ghost" data-wgdel="${i}">Remove</button></td></tr>`).join("")}
       <tr><td>Anything else</td><td colspan="3"><select id="wgother" aria-label="Profile for anything else">${profOpts(cfg.other, true)}</select></td></tr></tbody></table>
-      <div class="row"><select id="wgadd" style="width:auto">${GAMES.filter((g) => g.exe.length && !used.has(g.exe[0])).map((g) => `<option value="${esc(g.exe[0])}">${esc(g.name)}</option>`).join("")}<option value="">Another program…</option></select>
+      <div class="row"><select id="wgadd" style="width:auto">${[...GAMES, ...MORE_GAMES].filter((g) => g.exe.length && !used.has(g.id)).map((g) => `<option value="${esc(g.exe[0])}">${esc(g.name)}</option>`).join("")}<option value="">Another program…</option></select>
         <input type="text" id="wgexe" class="hidden" placeholder="program.exe" aria-label="Program name"><button class="small" id="wgaddbtn">Add</button></div>
       <p class="note" style="margin:4px 0 0">"Lock" turns the Windows key lock on while that game is in front and off when you leave it.</p>
       <p class="note" style="margin:4px 0 0">CS2 kicks players for SOCD and Quick Stop: give it a profile without them.</p></div></details>`;
@@ -160,8 +169,9 @@ export function createWatcher(ctx) {
       let exe = $("wgadd").value || $("wgexe").value.trim().toLowerCase();
       if (!exe) return ctx.status("Type the program's name, for example game.exe.", "bad");
       if (!exe.endsWith(".exe")) exe += ".exe";
-      if (!/^[\w .()+-]{1,100}\.exe$/.test(exe)) return ctx.status("That doesn't look like a program name (for example game.exe).", "bad");
-      if (cfg.rules.some((r) => r.exe === exe)) return ctx.status(`${exe} is already on the list.`, "bad");
+      if (!/^[^\\/:*?"<>|]{1,100}\.exe$/.test(exe)) return ctx.status("That doesn't look like a program name (for example game.exe).", "bad");
+      const twin = gameForExe(exe);
+      if (cfg.rules.some((r) => r.exe === exe || (twin && gameForExe(r.exe) === twin))) return ctx.status(`${nameOf(exe)} is already on the list.`, "bad");
       cfg.rules.push({ exe, profile: ctx.profile, win: true });
       changed(); render();
     });
@@ -174,11 +184,15 @@ export function createWatcher(ctx) {
     return `In front now: <b>${esc(front || "nothing")}</b>${t ? ` → profile ${t.profile + 1}${t.win ? ", Windows key locked" : ""}` : " (not on the list: the keyboard stays as it is)"}${note ? ` · ${esc(note)}` : ""}`;
   }
   const paintNow = () => { if ($("wgnow")) $("wgnow").innerHTML = nowText(); };
-  function changed() { save(); lastKey = ""; follow(); }
+  function changed() {
+    save(); lastKey = "";
+    if (cfg.on && running) desktop.watchGames(true, gameNames(cfg)).catch(() => {}); // the list it is quick for
+    follow();
+  }
 
   async function turn(on) {
     try {
-      const r = await desktop.watchGames(on);
+      const r = await desktop.watchGames(on, gameNames(cfg));
       if (on && !r.ok) { cfg.on = false; running = false; save(); render(); return ctx.status(r.note || "The game watcher could not start.", "bad"); }
       cfg.on = on; running = on; lastKey = ""; front = on ? r.current ?? front : null; save(); render();
       // off: a Windows key lock that Switch by game set goes too
@@ -234,7 +248,7 @@ export function createWatcher(ctx) {
       }
       lastKey = ""; render();
       if (cfg.on && desktop?.watchGames && ctx.v208) {
-        const r = await desktop.watchGames(true).catch(() => ({ ok: false }));
+        const r = await desktop.watchGames(true, gameNames(cfg)).catch(() => ({ ok: false }));
         if (r.ok) { running = true; if (r.current != null) front = r.current; follow(); } else { cfg.on = false; running = false; render(); }
       } else if (running && desktop?.watchGames) {
         // the last keyboard's rules were on, this one's are off

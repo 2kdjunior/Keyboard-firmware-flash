@@ -268,6 +268,8 @@ bool advanced_key_tap_dance_busy(void);
  *
  * Called when another key is pressed during a dance, like QMK.
  *
+ * @param except Advanced key that is left alone (`UINT8_MAX`: none)
+ *
  * @return None
  */
-void advanced_key_tap_dance_interrupt(void);
+void advanced_key_tap_dance_interrupt(uint8_t except);

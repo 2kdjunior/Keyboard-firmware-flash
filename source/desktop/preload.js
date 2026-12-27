@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld("soulDesktop", {
   showFolder: (folder) => ipcRenderer.invoke("show-folder", folder),
   installRecoveryDriver: () => ipcRenderer.invoke("install-recovery-driver"),
   ryCloud: (devId) => ipcRenderer.invoke("ry-cloud", devId),
-  watchGames: (on) => ipcRenderer.invoke("watch-games", !!on),
+  watchGames: (on, games) => ipcRenderer.invoke("watch-games", !!on, games),
   onForeground: (cb) => ipcRenderer.on("foreground", (e, name) => cb(String(name))),
   // 2.25: in the tray. The tray menu's Switch by game on/off comes as "tray-watch";
   // Start with Windows (in the tray): null reads it, true/false sets it

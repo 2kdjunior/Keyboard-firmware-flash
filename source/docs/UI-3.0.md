@@ -92,6 +92,15 @@ Height in px / words / controls showing. Keycaps are not counted.
 - One surface: a panel on the page. Inside it, lines, not boxes. One accent; green, yellow and red
   only say good, careful, wrong.
 
+## Keys and Game keys, second round
+
+- **Keys:** "Change by pressing": press the key, then what it should be, and on to the next. The line
+  above the palette lists what is no longer as it came, each with a Put back; two keys picked can
+  swap. The palette has tabs, so every key can be found by looking.
+- **Two jobs on one key, or a macro:** also double tap, and a macro recorder with your own times.
+- **SOCD:** A + D and W + S are one click. A try-out follows the real keys and shows what the game
+  would get with the rule picked, before it is saved. Which games allow it: `docs/GAME-RULES.md`.
+
 ## Checked
 
 `tests/layout_300_ui.cjs` and `tests/ui_layout_check.mjs`, and every older page test moved to the new
