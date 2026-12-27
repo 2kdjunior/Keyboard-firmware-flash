@@ -70,7 +70,7 @@
 
   <div class="pagebar" id="pagebar">
     <div class="pagehead"><b id="pagetitle">Soul HE</b><span id="pagedesc"></span></div>
-    <div class="subtabs hidden" data-group="socd" role="tablist" aria-label="Game keys"><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Quick Stop and more</button><button role="tab" data-tab="bygame" aria-selected="false" title="Connect a keyboard first" disabled>Switch by game</button></div>
+    <div class="subtabs hidden" data-group="socd" role="tablist" aria-label="Game keys"><button role="tab" data-tab="socd" aria-selected="false" title="Connect a keyboard first" disabled>SOCD</button><button role="tab" data-tab="extras" aria-selected="false" title="Connect a keyboard first" disabled>Quick Stop and more</button><button role="tab" data-tab="bygame" aria-selected="false" title="Connect a keyboard first" disabled>Switch by game</button><button role="tab" data-tab="pad" class="hidden" aria-selected="false" title="Connect a keyboard first" disabled>Controller</button></div>
     <div class="subtabs hidden" data-group="print" role="tablist" aria-label="Key Print"><button role="tab" data-tab="print" aria-selected="false" title="Connect a keyboard first" disabled>Record and tune</button><button role="tab" data-tab="lowest" aria-selected="false" title="Connect a keyboard first" disabled>Lowest point mode</button><button role="tab" data-tab="practice" aria-selected="false" title="Connect a keyboard first" disabled>Practice</button></div>
     <div class="subtabs hidden" data-group="live" role="tablist" aria-label="Test"><button role="tab" data-tab="live" aria-selected="false" title="Connect a keyboard first" disabled>Watch keys</button><button role="tab" data-tab="check" aria-selected="false" title="Connect a keyboard first" disabled>Check keys</button><button role="tab" data-tab="fired" aria-selected="false" title="Connect a keyboard first" disabled>What fired</button></div>
     <div class="subtabs hidden" data-group="board" role="tablist" aria-label="Settings"><button role="tab" data-tab="board" aria-selected="false" title="Connect a keyboard first" disabled>General</button><button role="tab" data-tab="home" aria-selected="false">Firmware</button></div>
@@ -315,6 +315,12 @@
     <h3 class="sr">Switch by game</h3>
     <div class="auto f8-box" id="watchbox"></div><!-- switch by game (watcher.mjs) -->
     <div class="auto f8-box" id="winlockbox"></div><!-- 2.25: Windows key lock (winlock.mjs) -->
+  </section>
+
+  <!-- Games: controller -->
+  <section data-panel="pad" class="hidden">
+    <h3 class="sr">Controller</h3>
+    <div id="padbox"></div><!-- gamepad page (padui.mjs) -->
   </section>
 
   <!-- Key Print -->
@@ -786,13 +792,13 @@ function paintSelInfo() {
     : sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
     : page === "keys" ? `<span class="picked">Changing all ${N} keys.</span> Click keys to change only those.`
     : page === "keymap" ? "Click a key, then choose what it does."
-    : page === "extras" ? "Click the key you want to set up." : "Click two keys to pair them.";
+    : page === "extras" ? "Click the key you want to set up." : page === "pad" ? "Click a key to give it a controller job." : "Click two keys to pair them.";
 }
 
 function pick(k, range) {
   if (page === "fired") return eventLog.pickKey?.(k);
   if (!PICK_PAGES.has(page) && page !== "live" && !lights?.painting()) return;   // nothing to pick for here
-  if (remap.on) { sel.delete(k) || sel.clear(); range = false; }   // one key at a time
+  if (remap.on || page === "pad") { sel.delete(k) || sel.clear(); range = false; }   // one key at a time
   if (range && lastClick !== null) {
     const [a, b] = [Math.min(lastClick, k), Math.max(lastClick, k)];
     for (let i = a; i <= b; i++) sel.add(i);
@@ -812,14 +818,14 @@ document.querySelectorAll("[data-sel]").forEach((b) => b.addEventListener("click
 // "home" is the plug-in screen, and Settings, Firmware once connected.
 let liveOn = false, page = "home";
 const PAGES = {
-  home: "Settings", keys: "Actuation", keymap: "Keys", socd: "Game keys", extras: "Game keys", bygame: "Game keys",
+  home: "Settings", keys: "Actuation", keymap: "Keys", socd: "Game keys", extras: "Game keys", bygame: "Game keys", pad: "Game keys",
   print: "Key Print", lowest: "Key Print", practice: "Key Print", light: "Lights", live: "Test", check: "Test", fired: "Test", board: "Settings",
 };
 // Pages with small tabs: the rail button opens the first one
-const GROUPS = { socd: ["socd", "extras", "bygame"], print: ["print", "lowest", "practice"], live: ["live", "check", "fired"], board: ["board", "home"] };
+const GROUPS = { socd: ["socd", "extras", "bygame", "pad"], print: ["print", "lowest", "practice"], live: ["live", "check", "fired"], board: ["board", "home"] };
 const groupOf = (name) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(name)) || name;
-const KB_PAGES = new Set(["keys", "keymap", "socd", "extras", "bygame", "light", "live", "check", "fired"]);
-const PICK_PAGES = new Set(["keys", "keymap", "socd", "extras"]);   // where a click on a key does something
+const KB_PAGES = new Set(["keys", "keymap", "socd", "extras", "bygame", "pad", "light", "live", "check", "fired"]);
+const PICK_PAGES = new Set(["keys", "keymap", "socd", "extras", "pad"]);   // where a click on a key does something
 function showKb() {
   const pic = KB_PAGES.has(page), b = document.body.classList;
   $("kbsec").classList.toggle("hidden", !pic);
@@ -2647,6 +2653,12 @@ f208.push(createSwitchPick(Object.create(ctx208, { useCurve: { value: useCurve }
   useCurve(s.k8); ({ travelUm, ultraPoint } = await kb.soulInfo()); await loadProfile();
   for (const b of $("facts").querySelectorAll("b")) if (b.textContent === was) b.textContent = `${(travelUm / 1000).toFixed(1)} mm`;
 } } })));
+// Controller page: the keyboard as an Xbox pad (padui.mjs, Game keys)
+import { createPad } from "./padui.mjs";
+const pad = createPad(Object.create(ctx208, { usbName: { value: () => kbDevice?.productName || pretendAs || "" }, repaint: { value: () => paintKeys() },
+  sleepMs: { value: sleepMs }, hidDevices: { value: hidDevices }, device: { value: () => kbDevice }, reconnect: { value: () => connectSoul() }, setBusy: { value: (on) => { busy = on; } } }));
+Object.defineProperties(ctx208, { padOk: { get: () => pad.ok }, restartPad: { value: () => pad.restart() } });   // share.mjs
+f208.push(pad); paintHooks.push(() => pad.painted()); pageWatchers.push((name) => pad.page(name));
 // Soul 2.10 tools: what fired and why, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
 const [eventLog, ...tools210] = createTools210(ctx208);

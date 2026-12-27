@@ -29,7 +29,7 @@
 // look, so codes go both ways between 2.x and 3.0. Older files have only the
 // layout's number, which names the keyboards this program has a picture for;
 // for the rest the keymap itself says which key is which.
-import { AK, DKS, dksBits, encodeSoulKey, decodeSoulKey, decodeAk, AK_SIZE, NUM_AK, NUM_MACRO_NODES, MACRO_NODE_SIZE, GAMEPAD_OPTIONS_SIZE } from "./protocol.mjs";
+import { AK, DKS, dksBits, encodeSoulKey, decodeSoulKey, decodeAk, AK_SIZE, NUM_AK, NUM_MACRO_NODES, MACRO_NODE_SIZE, GAMEPAD_OPTIONS_SIZE, OPT, withOption } from "./protocol.mjs";
 import { withoutRetiredKey } from "./tournoff.mjs";
 import { POLL_BITS } from "./polling.mjs";
 import { esc, addStyle } from "./ui208.mjs";
@@ -431,7 +431,8 @@ export function describeKeyboard(cur, next, words) {
     if (L.layerColors && C.layerColors && !same(L.layerColors.slice(0, C.layerColors.length), C.layerColors.slice(0, L.layerColors.length))) lines.push("Layer light colours");
     if (L.idle !== null && C.idle !== null && L.idle !== C.idle) lines.push(`Lights off after ${L.idle ? L.idle + " min" : "never"}`);
   }
-  if (next.options !== null && cur.options !== null && ((next.options ^ cur.options) & ~POLL_BITS & 0xffff)) lines.push("Keyboard options (Windows key lock, Mac keyboard, Caps Word, status lights). The polling rate stays as it is");
+  if (next.options !== null && cur.options !== null && ((next.options ^ cur.options) & OPT.XINPUT)) lines.push(`Controller ${next.options & OPT.XINPUT ? "on" : "off"} (the keyboard restarts once)`);
+  if (next.options !== null && cur.options !== null && ((next.options ^ cur.options) & ~(POLL_BITS | OPT.XINPUT) & 0xffff)) lines.push("Keyboard options (Windows key lock, Mac keyboard, Caps Word, status lights). The polling rate stays as it is");
   groups.push({ title: "Whole keyboard", lines });
   return groups.filter((g) => g.lines.length);
 }
@@ -612,6 +613,9 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       const got = next.kind === "keyboard" ? moveKeyboard(next, theirs, kb, cur, travel) : moveKeys(next, theirs, kb, cur, travel);
       next = { ...got.next, from: { ...next.from, layout: "" } }; lost = got.lost; guess = from.guess; moved = true;
     }
+    // a keyboard without a controller keeps its own switch (on a Keychron it must never go on: padui.mjs)
+    if (!ctx.padOk && next.kind === "keyboard" && next.options !== null && cur.options !== null)
+      next = { ...next, options: withOption(next.options, OPT.XINPUT, !!(cur.options & OPT.XINPUT)) };
     const problem = fitProblem(next, kb);
     if (problem) throw new Error(problem);
     return { next, lost, guess, moved };
@@ -710,11 +714,12 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       if (p.kind === "keyboard") {
         ctx.status("Restoring every profile…");
         if (!p.back) await kept?.before("restore");
-        undo = { kind: "keyboard", data: p.cur, what: "Puts the whole keyboard back to how it was before the restore." };
+        undo = { id: ctx.kbId, kind: "keyboard", data: p.cur, what: "Puts the whole keyboard back to how it was before the restore." };
         skipped = await applyKeyboard(ctx.kb, p.next, p.cur, caps());
+        await restartIfSwitched(p.next.options, p.cur.options);
         await ctx.afterRestore?.();
       } else {
-        undo = { kind: "profile", profile: p.profile, data: p.cur, what: `Puts profile ${p.profile + 1} back to how it was.` };
+        undo = { id: ctx.kbId, kind: "profile", profile: p.profile, data: p.cur, what: `Puts profile ${p.profile + 1} back to how it was.` };
         skipped = await applyProfile(ctx.kb, p.profile, p.next, p.cur, caps());
       }
       pending = null;
@@ -728,12 +733,20 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       if (ctx.kb) { pending = null; await ctx.loadProfile().catch(() => {}); render(); }
     }
   }
+  // The controller switched on or off: it takes effect after a restart
+  async function restartIfSwitched(a, b) {
+    if (a === null || b === null || !((a ^ b) & OPT.XINPUT) || !ctx.restartPad) return;
+    ctx.status("Restarting the keyboard…");
+    if (!(await ctx.restartPad())) throw new Error("The keyboard hasn't come back. Unplug it and plug it back in.");
+  }
   async function doUndo() {
     const u = undo;
     if (!u) return;
     try {
       if (u.kind === "keyboard") {
-        await applyKeyboard(ctx.kb, u.data, await collectKeyboard(ctx.kb, caps()), caps());
+        const now = await collectKeyboard(ctx.kb, caps());
+        await applyKeyboard(ctx.kb, u.data, now, caps());
+        await restartIfSwitched(u.data.options, now.options);
         await ctx.afterRestore?.();
       } else await applyProfile(ctx.kb, u.profile, u.data, await collect(ctx.kb, u.profile, caps()), caps());
       undo = null;
@@ -745,7 +758,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
 
   return {
     paintKept, putBack,
-    connect() { pending = null; undo = null; render(); },
+    connect() { pending = null; if (undo && undo.id !== ctx.kbId) undo = null; render(); },
     refresh() {
       if (!box) return;
       if (!box.firstChild) return render();
