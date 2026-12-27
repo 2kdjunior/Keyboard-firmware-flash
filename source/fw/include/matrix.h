@@ -99,6 +99,12 @@
 #define MATRIX_BOOT_HELD_CONFIRM_MS 3000
 #endif
 
+#if !defined(MATRIX_BOOT_HELD_FAR)
+// ... one this many counts down or more is most likely a finger that does not
+// move: only after MATRIX_STUCK_WINDOWS
+#define MATRIX_BOOT_HELD_FAR 150
+#endif
+
 #if !defined(MATRIX_REST_TRACK_INTERVAL)
 // Rest tracking: every this many milliseconds, a key that has been still near
 // its rest (not pressed, distance below `MATRIX_REST_TRACK_MAX_DISTANCE`, the
