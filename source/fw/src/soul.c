@@ -49,7 +49,7 @@ soul_echo_t soul_echo;
 #if defined(MATRIX_QUIET_KEYS) && defined(__arm__)
 // Runs once a command or once a power-up: small, not fast (the room pays for
 // the quiet keys in matrix.c)
-#define SOUL_COLD __attribute__((optimize("Os")))
+#define SOUL_COLD __attribute__((optimize("Os", "no-move-loop-invariants")))
 #else
 #define SOUL_COLD
 #endif

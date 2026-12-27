@@ -46,7 +46,7 @@
 
 // Command handling runs once per HID request: small beats fast
 #if defined(__arm__) && !defined(__clang__)
-#define SA_COLD __attribute__((optimize("Os")))
+#define SA_COLD __attribute__((optimize("Os", "no-move-loop-invariants")))
 #else
 #define SA_COLD
 #endif
