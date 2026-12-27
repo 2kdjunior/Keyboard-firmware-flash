@@ -258,6 +258,11 @@ static uint32_t cm_step;
 // Most the common movement may be, counts (it goes into the keys' rests long
 // before, matrix_rebase)
 #define MATRIX_COMMON_MOST 1000
+// A fifth of the keys this far under the others (and a quarter of what they
+// all moved): hands, not a shared movement
+#if !defined(HANDS_FROM)
+#define HANDS_FROM 16
+#endif
 #else
 static int16_t cm_dev[NUM_KEYS];
 #define MATRIX_COMMON_MOST MATRIX_COMMON_MODE
@@ -2179,6 +2184,17 @@ static void matrix_frame_end(void) {
       under -= cm_count[--at];
     while (under + cm_count[at] <= rank)
       under += cm_count[at++];
+    // A finger only presses down: when a fifth of the keys stay well under
+    // the middle one it is hands on the others, and those that stay are what
+    // the common movement is (45 keys under two hands took it 150 counts along,
+    // and the untouched ones read as pressed for good once the hands had gone)
+    uint32_t low = at;
+    while (under * 5u > cm_n)
+      under -= cm_count[--low];
+    const int32_t all =
+        (int32_t)at - MATRIX_COMMON_MODE + ((cm16 < 0 ? -cm16 : cm16) >> 4);
+    if ((int32_t)(at - low) > HANDS_FROM + all / 4)
+      at = low;
     const int32_t off = (int32_t)at - MATRIX_COMMON_MODE;
 #else
   uint32_t used = 0;
