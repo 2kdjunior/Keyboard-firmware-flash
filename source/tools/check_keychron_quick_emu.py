@@ -20,6 +20,14 @@ time constant, and the ADC keeps a part of the conversion before.
 3 while it plays: keys moving for 3 s keep the quick scan; a board that goes
   slow with a key held is caught; a lost interrupt or overrun starts it again
   with the maker's times
+4 "always reading" (MATRIX_LIVE, analog_live.h): how often a held and a moving
+  key are read and how long a scan takes then, every live reading its own key,
+  the 1 of the 74HC164 back where the scan goes on; strokes for 1.5 s without a
+  fault; live readings that are wrong (and only those) are given up and the
+  scan goes on; a lost interrupt or reading during one
+5 the pace (analog_quick_pace): with the real matrix_scan, a key held and read
+  live, how long a column waits for the main loop, also on a chip that needs
+  half as long again for each instruction: it must not fall a scan behind
 
 It says nothing about what a real board needs. That is what the keyboard's
 own check is for.
@@ -39,12 +47,12 @@ import hmk_emu  # noqa: E402
 hmk_emu.BASE = 0x08000000
 from hmk_emu import RAM, RAM_SIZE  # noqa: E402
 from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_MCLASS, UC_MODE_THUMB, Uc  # noqa: E402
-from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK, UC_ARM_REG_R0,  # noqa: E402
+from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_PRIMASK, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R1,  # noqa: E402
                                UC_ARM_REG_SP)
 
 RET = 0x080FFFF0
 ELF = Path(sys.argv[1])
-ONLY = {int(x) for a in sys.argv[2:] if a.startswith("only=") for x in a[5:].split(",")} or {1, 2, 3}
+ONLY = {int(x) for a in sys.argv[2:] if a.startswith("only=") for x in a[5:].split(",")} or {1, 2, 3, 4, 5}
 CPI, MHZ = 1.25, 72
 ADC1, CCR, DMA2, TIM10 = 0x40012000, 0x40012304, 0x40026400, 0x40014400
 S0CR = DMA2 + 0x10
@@ -61,6 +69,11 @@ KNOB = [d["key"] for d in (kj["analog"].get("digital") or {}).get("keys", [])]
 N_KEYS = kj["keyboard"]["num_keys"]
 line = lambda p: (0x40020000 + 0x400 * "ABCDE".index(p[0]), int(p[1:]))
 DS, CP, MR = line(SR["ds"]), line(SR["cp"]), line(SR["mr"])
+# (the knob's button is not pressed: its pin is pulled up)
+KNOB_UP = {}
+for d in (kj["analog"].get("digital") or {}).get("keys", []):
+    if d.get("active_low", True):
+        KNOB_UP[line(d["pin"])[0] + 0x10] = KNOB_UP.get(line(d["pin"])[0] + 0x10, 0) | 1 << line(d["pin"])[1]
 KEYS = [k for k in range(N_KEYS) if k not in KNOB]
 
 if not (ELF.parent / "raw.bin").exists():
@@ -75,11 +88,11 @@ SNAP = (bytes(boot.uc.mem_read(RAM, RAM_SIZE)), dict(boot.shadow), boot.reg(UC_A
 
 
 class Chip:
-    def __init__(self, tau=1.0, carry=0.0, zero=False, noise=1.0, quick_noise=1.0, seed=1):
+    def __init__(self, tau=1.0, carry=0.0, zero=False, noise=1.0, quick_noise=1.0, seed=1, spread=60):
         self.tau, self.carry, self.zero = tau, carry, zero       # us, part, columns come up from 0 V
         self.noise, self.quick_noise = noise, quick_noise
         self.rng = random.Random(seed)
-        self.level = [2100 + self.rng.randrange(-60, 61) for _ in range(N_KEYS)]
+        self.level = [2100 + self.rng.randrange(-spread, spread + 1) for _ in range(N_KEYS)]
         ram, shadow, sp, flash = SNAP
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         uc.mem_map(0x08000000, 0x100000)
@@ -100,6 +113,8 @@ class Chip:
         self.last, self.dead, self.counting = 2100.0, set(), {}
         self.isr, self.problems, self.settles = {}, [], []
         self.passes = 0
+        self.live_heads, self.live_now = 0, False
+        self.live_wrong, self.live_seen, self.live_dead = 0.0, [], None
         uc.hook_add(UC_HOOK_CODE, self._tick)
 
     def _tick(self, uc, addr, size, d):
@@ -147,6 +162,7 @@ class Chip:
     def _rd(self, a, sz):
         w = a & ~3
         v = int(self.now()) & 0xFFFFFFFF if w == 0xE0001004 else self.r.get(w, 0)
+        v |= KNOB_UP.get(w, 0)
         if w == ADC1 + 0x4C:
             self.r[ADC1] = self.r.get(ADC1, 0) & ~2
         return (v >> 8 * (a & 3)) & ((1 << 8 * sz) - 1)
@@ -211,6 +227,10 @@ class Chip:
         t, self.seq = self.now(), []
         self.settles.append((t - self.col_t) / MHZ)
         self.quick_now = div == 4
+        self.live_now = "adc_live_now" in S and self.uc.mem_read(S["adc_live_now"], 1)[0] == 1
+        if self.live_now and self.live_dead == "dma":
+            self.live_dead = None
+            self.dead.add("dma")
         for i in range(n):
             ch = self.r.get(ADC1 + (0x34 if i < 6 else 0x30), 0) >> 5 * (i % 6) & 31
             smp = SMP[self.r.get(ADC1 + 0x10, 0) >> 3 * ch & 7] if ch < 10 else \
@@ -221,6 +241,8 @@ class Chip:
     def _converted(self):
         at, _, ch = self.seq.pop(0)
         v = self.wire(ROW_OF[ch], at)
+        if self.live_now:
+            v += self.live_wrong
         v += (self.last - v) * self.carry * (3.0 if self.quick_now else 0.1)
         self.last = v
         v += self.rng.gauss(0, self.quick_noise if self.quick_now else self.noise)
@@ -271,6 +293,8 @@ class Chip:
             self.call(IRQ[irq], keep_sp=True)
             self.t += 12
             self.uc.context_restore(ctx)
+            if irq == 56 and "adc_live_head" in S and self.r32(S["adc_live_head"]) != self.live_heads:
+                self.live_in()
             if irq == 25 and self.r.get(TIM10 + 0x10, 0) & self.r.get(TIM10 + 0x0C, 0) & 1:
                 self.pending.add(25)
 
@@ -291,6 +315,29 @@ class Chip:
 
     def r32(self, a):
         return struct.unpack("<I", bytes(self.uc.mem_read(a, 4)))[0]
+
+    def live_in(self):
+        """A live reading is out: (when, key, counts from its real level)."""
+        at = S["adc_live_ring"] + 16 * (self.live_heads % 4)
+        self.live_heads += 1
+        n = self.uc.mem_read(at + 4, 1)[0]
+        keys = self.uc.mem_read(at + 5, 3)
+        raw = struct.unpack("<3H", bytes(self.uc.mem_read(at + 8, 6)))
+        for i in range(n):
+            self.live_seen.append((self.t / MHZ, keys[i], (65520 - raw[i]) / 16 - self.level[keys[i]]))
+
+    def live(self, keys, fast=0, every=2):
+        a = RAM + 0x18000
+        self.uc.mem_write(a, bytes(keys) + bytes(8))
+        ctx = self.uc.context_save()
+        self.uc.reg_write(UC_ARM_REG_R0, fast)
+        self.call("analog_live_fast", keep_sp=True)
+        self.uc.reg_write(UC_ARM_REG_R0, a)
+        self.uc.reg_write(UC_ARM_REG_R1, len(keys))
+        self.uc.reg_write(UC_ARM_REG_R2, every)
+        self.call("analog_live_set", keep_sp=True)
+        self.uc.context_restore(ctx)
+        self.live_seen = []
 
     def tick(self):
         self.ram32(S["uwTick"], int(self.t / MHZ / 1000))
@@ -362,6 +409,22 @@ class Chip:
         self.counting = {}
         return n
 
+    def waits(self, ms):
+        """loop(), and how long each column waited for the matrix, us."""
+        out, last = [], [None]
+
+        def look(uc, addr, size, d):
+            seen = [self.r32(S["col_seen"] + 4 * i) for i in range(N_COLS)]
+            for i in range(N_COLS):
+                if last[0] and seen[i] != last[0][i]:
+                    out.append((int(self.now()) - self.r32(S["adc_column_cycles"] + 4 * i) & 0xFFFFFFFF) / MHZ)
+            last[0] = seen
+
+        h = self.uc.hook_add(UC_HOOK_CODE, look, begin=S["matrix_scan_keys"] & ~1, end=S["matrix_scan_keys"] & ~1)
+        self.loop(ms)
+        self.uc.hook_del(h)
+        return sorted(out)
+
     def state(self):
         a = RAM + 0x18000                                        # past the chip's 64 KB: free
         self.uc.mem_write(a, bytes(8))
@@ -424,9 +487,8 @@ if 1 in ONLY:
 
 if 2 in ONLY:
     for what, kw, want in (
-            ("wires settle with 3.5 us", dict(tau=3.5), 20),
-            ("wires settle with 5 us", dict(tau=5.0), 30),
-            ("wires settle with 8 us", dict(tau=8.0), 40),
+            ("wires settle with 4.2 us", dict(tau=4.2), 20),
+            ("wires settle with 6.5 us", dict(tau=6.5), 30),
             # (no better and no worse than the maker's own 40 us)
             ("wires settle with 12 us", dict(tau=12.0), 40),
             ("wires settle with 60 us", dict(tau=60.0), 0),
@@ -483,4 +545,101 @@ if 3 in ONLY:
         c.play(20)
         assert st[0] == 1 and st[2] == 2 and c.frames() - f0 > 5 and c.off() <= 6, (what, st, c.off())
         print(f"3 {'a settle interrupt' if what == 'tim' else 'a reading'} lost: goes on with the maker's times, every key right")
+if 4 in ONLY and "adc_live_n" not in S:
+    print("4 (no live readings in this build)")
+elif 4 in ONLY:
+    at = lambda r, c: MATRIX[r][c] and MATRIX[r][c] - 1
+    full = [c for c in range(N_COLS) if all(MATRIX[r][c] and MATRIX[r][c] - 1 not in KNOB for r in (0, 1, 2))]
+    first, mid, late = full[0], full[len(full) // 2], full[-1]
+    c = start(tau=1.0, zero=True)
+    idle = scan_us(c)
+
+    def reads(what, keys, fast, every, ms=30):
+        c.live(keys, fast, every)
+        c.settles = []
+        us = scan_us(c, ms)
+        seen = {k: [x for x in c.live_seen if x[1] == k] for k in keys}
+        for k in keys:
+            assert seen[k], (what, k, "never read")
+            assert max(abs(x[2]) for x in seen[k]) <= 5, (what, k, seen[k][:5])
+        assert c.off() <= 6 and not c.problems, (what, c.off(), c.problems[:4])
+        assert min(c.settles) >= 12, (what, min(c.settles))
+        gap = [ms * 1000 / len(seen[k]) for k in keys]
+        print(f"4 {what}: read every {min(gap):.0f}{f' to {max(gap):.0f}' if max(gap) > min(gap) + 1 else ''} us, "
+              f"a scan {us:.0f} us (nothing live: {idle:.0f}), settled {min(c.settles):.1f} us or more")
+
+    reads("one key held", [at(1, mid)], 0, 8)
+    reads("one key moving", [at(1, mid)], 1, 2)
+    reads("the first column", [at(1, first)], 1, 2)
+    reads("the last full column", [at(1, late)], 1, 2)
+    reads("three held in a column", [at(0, mid), at(1, mid), at(2, mid)], 0, 8)
+    reads("one moving, two held elsewhere", [at(2, mid), at(1, first), at(2, late)], 1, 2)
+    assert c.state()[7] == 0, c.state()
+    c.live([])
+    assert abs(scan_us(c, 60) - idle) < 6
+
+    # strokes: 0.25 mm/ms at most, a live key read against its own column
+    path = {}
+
+    def play_live(c):
+        for k in list(path):
+            path[k] -= 1
+            c.level[k] += 60 if 30 <= path[k] < 45 else -60 if path[k] < 15 else 0
+            if not path[k]:
+                del path[k]
+        if len(path) < 2 and c.rng.random() < 0.2:
+            path.setdefault(c.rng.choice([at(1, first), at(2, mid), at(1, late), at(0, mid)]), 45)
+        c.live(sorted(path), len(path), 2)
+
+    c = start(tau=1.0, noise=2.0, quick_noise=2.0)
+    c.play(1500, play_live)
+    st = c.state()
+    assert st[0] == 4 and st[7] == 0, st
+    print(f"4 strokes of 900 counts in 15 ms for 1.5 s: live readings stay, quick scan stays")
+    path.clear()
+    for wrong in (20.0, 60.0):
+        c = start(tau=1.0)
+        c.live([at(1, mid)], 0, 8)
+        c.live_wrong = wrong
+        t0 = c.t
+        while not c.state()[7] and c.t - t0 < 200000 * MHZ:
+            c.play(1)
+        st, took = c.state(), (c.t - t0) / MHZ / 1000
+        c.play(5)
+        c.live_seen = []
+        c.live([at(1, mid)], 0, 8)
+        c.play(10)
+        assert st[7] == 3 and st[0] == 4 and not c.live_seen and c.off() <= 6 and not c.problems, (st, c.off())
+        print(f"4 live readings {wrong:.0f} counts off: given up after {took:.0f} ms, the scan goes on, every key right")
+    for what in ("dma", "tim"):
+        c = start(tau=1.0)
+        c.live([at(1, late)], 1, 2)
+        c.play(10)
+        if what == "dma":
+            c.live_dead = "dma"
+        else:
+            while not c.uc.mem_read(S["adc_live_now"], 1)[0]:
+                c.play(0.005)
+            c.tim_at = None
+        c.play(60)
+        st = c.state()
+        f0 = c.frames()
+        c.live([at(1, late)], 1, 2)
+        c.play(20)
+        assert st[0] == 1 and st[2] == 2 and c.frames() - f0 > 5 and c.off() <= 6 and not c.live_seen, (what, st, c.off())
+        print(f"4 {'a reading' if what == 'dma' else 'a settle interrupt'} lost in a live reading: "
+              f"the maker's times, no live readings, every key right")
+if 5 in ONLY and "analog_column_worked" in S:
+    for CPI in (1.25, 1.9):
+        c = start(tau=1.0, spread=30)
+        c.main("matrix_init")
+        c.loop(20)
+        c.level[MATRIX[2][N_COLS // 2] - 1] -= 900
+        c.loop(10)
+        f0, t0 = c.frames(), c.t
+        w = c.waits(12)
+        us = (c.t - t0) / MHZ / (c.frames() - f0)
+        print(f"5 {CPI} cycles an instruction, a key held: a column waits {sum(w) / len(w):.0f} us, 95 % under "
+              f"{w[len(w) * 95 // 100]:.0f}, {w[-1]:.0f} at most; a scan {us:.0f} us")
+        assert w[len(w) * 95 // 100] < 150 and w[-1] < us / 2 and not c.problems, (w[-5:], us)
 print("all ok")

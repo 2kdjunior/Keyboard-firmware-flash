@@ -406,6 +406,7 @@ def config_h(t: dict, commit: str) -> str:
         "#define MATRIX_QUIET_KEYS 1",
         "#endif",
         "#define MATRIX_CHANGE_HOOK 1",
+        *live_lines(t),
         "#define MATRIX_FILTER2                                                         \\",
         "  (ADC_MUX_SHIFT_COLUMNS * (14 + ADC_NUM_MUX_INPUTS * 40 / 18))",
         "#define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 12",
@@ -436,6 +437,39 @@ def config_h(t: dict, commit: str) -> str:
         "",
     ]
     return "\n".join(L)
+
+
+# "Always reading" (3.1) needs about 390 bytes of RAM more: no room on two of
+# the Q6. The Q0's five columns are read in 140 us as it is.
+NO_LIVE = {"keychron-q6he-jis": "no room in the RAM for it",
+           "keychron-q6he-iso": "no room in the RAM for it",
+           "keychron-q0he-encoder": "five columns are read in 140 us as it is"}
+
+
+def live_lines(t: dict) -> list[str]:
+    if t["target"] in NO_LIVE:
+        return [f"// (not \"always reading\", MATRIX_LIVE: {NO_LIVE[t['target']]})"]
+    return [
+        "// \"Always reading\" (3.1): a key that moves or is held is read again between",
+        "// the columns, with the whole settle time (analog_quick.h), as on the MAD68 HE",
+        "// Limited (its config.h says why these numbers)",
+        "#define MATRIX_LIVE 1",
+        "#define MATRIX_LIVE_SWITCH 1",
+        "#if !defined(MATRIX_LIVE_EVERY_MOVING)",
+        "#define MATRIX_LIVE_EVERY_MOVING 3",
+        "#define MATRIX_LIVE_EVERY_HELD 8",
+        "#endif",
+        "#define MATRIX_LIVE_TURN_US 10",
+        "#define MATRIX_RT_GUARD_SLOW 6",
+    ]
+
+
+def speed_defines(t: dict) -> dict:
+    slow = frame_us(t) >= 600
+    d: dict = {"SOUL_SPEED_WINDOW": 4} if slow else {}
+    if t["target"] not in NO_LIVE:
+        d["SOUL_SPEED_MIN_DT_US"] = "500u" if slow else "290u"
+    return d
 
 
 def keyboard_json(t: dict, commit: str) -> dict:
@@ -473,7 +507,9 @@ def keyboard_json(t: dict, commit: str) -> dict:
             },
             # Same speeds in less RAM when frames are 0.5 ms or longer
             # (core/soul_core.h SOUL_SPEED_WINDOW): every board but the Q0
-            "defines": {"SOUL_SPEED_WINDOW": 4} if frame_us(t) >= 600 else {},
+            # (with "always reading" samples come faster than frames: those four
+            # still have to span the 1.5 ms the speed is taken over)
+            "defines": speed_defines(t),
             "pins_verified": False,
             "pins_source": f"Keychron GPL QMK source, commit {commit}; not run on a keyboard",
         },

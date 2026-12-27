@@ -169,6 +169,14 @@ void analog_task(void);
  */
 uint16_t analog_read(uint8_t key);
 
+#if defined(ANALOG_HAS_PACE)
+/**
+ * @brief The matrix has worked on this column: the driver sees how far behind
+ * it is, and slows down a little rather than run away from it
+ */
+void analog_column_worked(uint32_t column);
+#endif
+
 #if defined(ANALOG_HAS_LIVE)
 /**
  * @brief Live read (round 8): keys to read again and again between the
@@ -187,6 +195,10 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every);
  * the driver reads those more often than the ones that are only held
  */
 void analog_live_fast(uint32_t n);
+/**
+ * @brief Bit c: column c has a key that is read live now
+ */
+uint32_t analog_live_columns(void);
 #endif
 
 // One live visit: when it was read (`board_cycle_count`) and the average

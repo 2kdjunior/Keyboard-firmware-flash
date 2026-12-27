@@ -132,9 +132,23 @@ _Static_assert(M_ARRAY_SIZE(mux_input_matrix) == ADC_MUX_NUM_STATES,
 #define ADC_MUX_SHIFT_EDGE_NOPS 16
 #endif
 
+#if defined(ADC_QUICK_SETTLE)
+// The loop below really takes 1 us an edge, 3 us a column. The shorter scan
+// (analog_quick.h) waits 8 cycles, 95-110 ns, still over what the 74HC164
+// needs; its check at every start reads every key with these edges against
+// the slow ones.
+static bool mux_shift_quick;
+#endif
+
 static inline __attribute__((always_inline)) void
 analog_shift_pin(GPIO_TypeDef *port, uint16_t pin, bool high) {
   port->BSRR = high ? (uint32_t)pin : (uint32_t)pin << 16;
+#if defined(ADC_QUICK_SETTLE)
+  if (mux_shift_quick) {
+    __asm volatile("nop\n nop\n nop\n nop\n nop\n nop\n nop\n nop");
+    return;
+  }
+#endif
   for (uint32_t i = 0; i < ADC_MUX_SHIFT_EDGE_NOPS; i++)
     __NOP();
 }
@@ -653,46 +667,14 @@ static uint16_t par_apart[ADC_NUM_MUX_INPUTS];
 static uint8_t par_why, par_rounds_ok, par_worst4, par_worst4_now;
 
 #if defined(ANALOG_HAS_LIVE)
-// "Always reading" (3.1, src/matrix.c "Live read"): a key that moves or is
-// held is read again between the columns. A live reading is a column like any
-// other: its lines selected, the whole settle time, the three ADCs with the
-// same 3 conversions a key, only for the one to three keys of it that matter.
-//
-// It is checked all the time, on one key after the other: the key's own
-// column has to read what the live readings before and after it say it should
-// at that moment (analog_live_check). If it does not, there are no more live
-// readings until the keyboard is plugged in again; the scan goes on as ever.
-#define PAR_LIVE_COLUMNS 3
-#define PAR_LIVE_RING 4u
-typedef struct {
-  par_column_t plan;
-  uint8_t column;
-} par_live_t;
-// The columns with live keys (two sets: the one in use and the next), how
-// many, and of those the ones with a key that moves (they come first)
-static par_live_t par_live[2][PAR_LIVE_COLUMNS];
-static volatile uint8_t par_live_set, par_live_n, par_live_fast;
-// A live reading after every so many columns; since the last one; whose turn
-// it is; since the last held one
-static uint8_t par_live_every, par_live_since, par_live_turn, par_live_held;
-static uint8_t par_live_wait;
-// One is being read, and what (a copy: the main loop may change the set)
-static volatile bool par_live_now;
-static par_live_t par_live_run;
-// What came in (`analog_live_take`)
-static analog_live_t par_live_ring[PAR_LIVE_RING];
-static volatile uint32_t par_live_head;
-static uint32_t par_live_tail;
-// The keys as handed over last
-static uint8_t par_live_keys[ANALOG_LIVE_KEYS], par_live_count, par_live_first;
-// The check: the key (0xFF = the next one read), its live reading and its
-// column's, when, and how far they were apart so far (sums of 3 conversions)
-static volatile uint8_t par_live_key = 0xFF, par_live_own_column = 0xFF;
-static uint8_t par_live_pairs, par_live_next;
-static bool par_live_got, par_live_seen, par_live_bad_once;
-static volatile bool par_live_bad;
-static int32_t par_live_was, par_live_own, par_live_diff;
-static uint32_t par_live_was_at, par_live_own_at, par_live_apart;
+// (for analog_live.h)
+typedef par_column_t live_plan_t;
+#define LIVE_RUNS par_on
+#define LIVE_CONVERSIONS ADC_OVERSAMPLE
+#define LIVE_CHECK_DIFF PAR_PROOF_DIFF
+#define LIVE_CHECK_GROSS PAR_PROOF_GROSS
+#define LIVE_CHECK_ROUGH PAR_PROOF_ROUGH
+#include "analog_live.h"
 #endif
 
 // Two words at the top of RAM that a reset leaves alone (linker script, next
@@ -820,6 +802,13 @@ static bool analog_par_plan(par_column_t *p, uint32_t column,
   return true;
 }
 
+#if defined(ANALOG_HAS_LIVE)
+static bool analog_live_plan(live_plan_t *p, uint32_t column,
+                             uint32_t inputs) {
+  return analog_par_plan(p, column, inputs);
+}
+#endif
+
 /**
  * @brief Get the three ADCs and their DMA streams ready for a column
  *
@@ -891,9 +880,9 @@ static void analog_par_leave(void) {
   if (!par_why)
     par_why = ANALOG_SCAN_STOPPED;
 #if defined(ANALOG_HAS_LIVE)
-  par_live_n = 0;
-  if (par_live_now) {
-    par_live_now = false;
+  adc_live_n = 0;
+  if (adc_live_now) {
+    adc_live_now = false;
     analog_mux_select(current_mux_channel);
   }
 #endif
@@ -1089,7 +1078,7 @@ void analog_scan_state(uint8_t *out) {
   out[5] = 0;
 #endif
 #if defined(ANALOG_HAS_LIVE)
-  out[7] = par_live_bad ? ANALOG_SCAN_DIFFERS : 0;
+  out[7] = adc_live_bad ? ANALOG_SCAN_DIFFERS : 0;
 #else
   out[7] = 0;
 #endif
@@ -1292,97 +1281,6 @@ static bool analog_par_try(void) {
 }
 #endif
 
-#if defined(ANALOG_HAS_LIVE)
-void analog_live_fast(uint32_t n) { par_live_first = (uint8_t)n; }
-
-void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
-  static uint8_t fast_was;
-  if (!par_on || par_live_bad)
-    n = 0;
-  n = M_MIN(n, ANALOG_LIVE_KEYS);
-  bool same = n == par_live_count && par_live_first == fast_was &&
-              every == par_live_every && (!n || par_live_n);
-  for (uint32_t i = 0; same && i < n; i++)
-    same = keys[i] == par_live_keys[i];
-  if (same)
-    return;
-  // Columns, and which of their inputs, in the order of the keys
-  uint8_t column[PAR_LIVE_COLUMNS], inputs[PAR_LIVE_COLUMNS];
-  uint8_t in_column[PAR_LIVE_COLUMNS];
-  uint32_t used = 0, fast = 0;
-  for (uint32_t i = 0; i < n; i++) {
-    par_live_keys[i] = keys[i];
-    for (uint32_t at = 0; at < MUX_STATES * ADC_NUM_MUX_INPUTS; at++) {
-      const uint32_t c = at / ADC_NUM_MUX_INPUTS, k = at % ADC_NUM_MUX_INPUTS;
-      if (MUX_KEY(c, k) != keys[i] + 1u)
-        continue;
-      uint32_t s = 0;
-      while (s < used && column[s] != c)
-        s++;
-      if (s == PAR_LIVE_COLUMNS)
-        break;
-      if (s == used) {
-        used++;
-        column[s] = (uint8_t)c;
-        inputs[s] = in_column[s] = 0;
-      }
-      if (in_column[s] < 3) {
-        in_column[s]++;
-        inputs[s] |= (uint8_t)(1u << k);
-      }
-      break;
-    }
-    if (i + 1 == par_live_first)
-      fast = used;
-  }
-  par_live_count = (uint8_t)n;
-  fast_was = par_live_first;
-  // Into the set that is not in use (a reading under way has its own copy)
-  const uint32_t set = par_live_set ^ 1u;
-  for (uint32_t s = 0; s < used; s++) {
-    par_live[set][s].column = column[s];
-    if (!analog_par_plan(&par_live[set][s].plan, column[s], inputs[s]))
-      used = 0; // (never: a whole column of these inputs could be planned)
-  }
-  const uint32_t primask = __get_PRIMASK();
-  __disable_irq();
-  par_live_set = (uint8_t)set;
-  par_live_fast = (uint8_t)M_MIN(fast, used);
-  par_live_every = (uint8_t)every;
-  par_live_n = (uint8_t)(par_on && !par_live_bad ? used : 0);
-  bool checked = false;
-  for (uint32_t s = 0; s < used; s++)
-    for (uint32_t i = 0; i < par_live[set][s].plan.keys; i++)
-      checked |= par_live[set][s].plan.key[i] == par_live_key;
-  if (!checked) {
-    // (Its key is not read live any more)
-    par_live_key = par_live_own_column = 0xFF;
-    par_live_pairs = 0;
-    par_live_diff = 0;
-    par_live_apart = 0;
-    par_live_bad_once = false;
-  }
-  __set_PRIMASK(primask);
-}
-
-bool analog_live_take(analog_live_t *out) {
-  for (;;) {
-    const uint32_t head = par_live_head;
-    if (head == par_live_tail)
-      return false;
-    // (Behind: only the newest is of use)
-    if (head - par_live_tail > PAR_LIVE_RING - 1u)
-      par_live_tail = head - 1u;
-    *out = par_live_ring[par_live_tail % PAR_LIVE_RING];
-    __DMB();
-    par_live_tail++;
-    // (Written over meanwhile: the next one)
-    if (par_live_head - par_live_tail < PAR_LIVE_RING - 1u)
-      return true;
-  }
-}
-#endif
-
 //--------------------------------------------------------------------+
 // Interrupt Handlers
 //--------------------------------------------------------------------+
@@ -1475,94 +1373,16 @@ static void analog_par_proved(void) {
 
 #if defined(ANALOG_HAS_LIVE)
 /**
- * @brief The column after `column` can wait: a live reading first?
- *
- * One with a key that moves, and every ANALOG_LIVE_FASTth time one that is
- * only held. Not a column that was just read or comes next.
- */
-static __attribute__((noinline)) bool analog_live_due(uint32_t column,
-                                                      uint32_t next) {
-  const uint32_t n = par_live_n, fast = par_live_fast;
-  if (++par_live_since < par_live_every)
-    return false;
-  const bool held = fast && fast < n && ++par_live_wait >= ANALOG_LIVE_FAST;
-  const uint32_t first = held ? fast : 0;
-  const uint32_t many = held ? n - fast : fast ? fast : n;
-  uint8_t *const turn = held ? &par_live_held : &par_live_turn;
-  for (uint32_t i = 0; i < many; i++) {
-    if (*turn >= many)
-      *turn = 0;
-    const par_live_t *const l = &par_live[par_live_set][first + (*turn)++];
-    if (l->column == column || l->column == next)
-      continue;
-    par_live_run = *l;
-    par_live_since = 0;
-    if (held)
-      par_live_wait = 0;
-    return true;
-  }
-  return false;
-}
-
-/**
- * @brief The check of the live readings: this key has just been read live
- *
- * Its column was read between this reading and the one before: on the line
- * through the two, or one of them is wrong. (The noise and the way a finger
- * speeds up are a few counts, both ways; the limits are those of the check
- * of the three ADCs.)
- */
-static void analog_live_check(int32_t sum, uint32_t now) {
-  if (par_live_got && par_live_seen) {
-    const uint32_t span = now - par_live_was_at;
-    // (Under 0.8 ms: the product fits, 14 + 17 bits)
-    if (span < 1u << 17) {
-      const int32_t due =
-          par_live_was + (sum - par_live_was) *
-                             (int32_t)(par_live_own_at - par_live_was_at) /
-                             (int32_t)span;
-      const int32_t d = par_live_own - due;
-      par_live_diff += d;
-      par_live_apart += (uint32_t)(d < 0 ? -d : d);
-      if (++par_live_pairs == PAR_PROOF_VISITS) {
-        const uint32_t worst =
-            (uint32_t)(par_live_diff < 0 ? -par_live_diff : par_live_diff);
-        const uint32_t limit = PAR_PROOF_VISITS * ADC_OVERSAMPLE;
-        if (worst > PAR_PROOF_DIFF * limit ||
-            par_live_apart > PAR_PROOF_ROUGH * limit) {
-          if (par_live_bad_once || worst > PAR_PROOF_GROSS * limit) {
-            par_live_bad = true;
-            par_live_n = 0;
-          }
-          // The same key once more
-          par_live_bad_once = true;
-        } else {
-          par_live_bad_once = false;
-          par_live_key = par_live_own_column = 0xFF;
-        }
-        par_live_pairs = 0;
-        par_live_diff = 0;
-        par_live_apart = 0;
-      }
-    }
-  }
-  par_live_got = true;
-  par_live_seen = false;
-  par_live_was = sum;
-  par_live_was_at = now;
-}
-
-/**
  * @brief ... and this is what its column just read
  */
 static __attribute__((noinline)) void analog_live_own(const par_column_t *p) {
   for (uint32_t i = 0; i < p->keys; i++)
-    if (p->key[i] == par_live_key) {
+    if (p->key[i] == adc_live_key) {
       const uint8_t *const from = p->from[i];
-      par_live_own = (int32_t)((uint32_t)par_buffer[from[0]] +
+      adc_live_own = (int32_t)((uint32_t)par_buffer[from[0]] +
                                par_buffer[from[1]] + par_buffer[from[2]]);
-      par_live_own_at = board_cycle_count();
-      par_live_seen = true;
+      adc_live_own_at = board_cycle_count();
+      adc_live_seen = true;
     }
 }
 
@@ -1571,11 +1391,10 @@ static __attribute__((noinline)) void analog_live_own(const par_column_t *p) {
  */
 static __attribute__((noinline)) void analog_live_done(void) {
   const uint32_t next = current_mux_channel;
-  par_live_now = false;
+  adc_live_now = false;
   analog_par_next(next);
   const uint32_t now = board_cycle_count();
-  const par_column_t *const p = &par_live_run.plan;
-  analog_live_t *const out = &par_live_ring[par_live_head % PAR_LIVE_RING];
+  const par_column_t *const p = &adc_live_run.plan;
   uint32_t sum[3];
   for (uint32_t i = 0; i < p->keys; i++) {
     const uint8_t *const from = p->from[i];
@@ -1586,29 +1405,7 @@ static __attribute__((noinline)) void analog_live_done(void) {
     analog_restart();
     return;
   }
-  out->cycles = now;
-  out->n = p->keys;
-  for (uint32_t i = 0; i < p->keys; i++) {
-    const uint32_t v = sum[i] * 16u / ADC_OVERSAMPLE;
-    out->key[i] = p->key[i];
-#if defined(MATRIX_INVERT_ADC_VALUES)
-    out->raw16[i] = (uint16_t)(ADC_MAX_VALUE * 16u - v);
-#else
-    out->raw16[i] = (uint16_t)v;
-#endif
-  }
-  par_live_head = par_live_head + 1;
-  // The check goes round: another key after each round
-  if (par_live_key == 0xFF) {
-    par_live_key = p->key[par_live_next++ % p->keys];
-    par_live_own_column = par_live_run.column;
-    par_live_got = false;
-  }
-  for (uint32_t i = 0; i < p->keys; i++)
-    if (p->key[i] == par_live_key) {
-      analog_live_check((int32_t)sum[i], now);
-      break;
-    }
+  analog_live_out(sum, now);
 }
 #endif
 
@@ -1631,7 +1428,7 @@ static void analog_par_done(void) {
     return;
   }
 #if defined(ANALOG_HAS_LIVE)
-  if (par_live_now) {
+  if (adc_live_now) {
     analog_live_done();
     return;
   }
@@ -1648,13 +1445,13 @@ static void analog_par_done(void) {
                          F_CPU / 1000 * PAR_PROOF_MS &&
                      analog_par_prove();
 #if defined(ANALOG_HAS_LIVE)
-  const bool live = par_live_n && !prove && analog_live_due(column, next);
+  const bool live = adc_live_n && !prove && analog_live_due(column, next);
   if (live) {
-    par_live_now = true;
-    analog_par_next(par_live_run.column);
+    adc_live_now = true;
+    analog_par_next(adc_live_run.column);
   } else if (!prove)
     analog_par_next(next);
-#define PAR_AFTER (live ? &par_live_run.plan : &par_columns[next])
+#define PAR_AFTER (live ? &adc_live_run.plan : &par_columns[next])
 #else
   if (!prove)
     analog_par_next(next);
@@ -1670,7 +1467,7 @@ static void analog_par_done(void) {
         (uint16_t)((sum + ADC_OVERSAMPLE / 2) / ADC_OVERSAMPLE);
   }
 #if defined(ANALOG_HAS_LIVE)
-  if (column == par_live_own_column)
+  if (column == adc_live_own_column)
     analog_live_own(p);
 #endif
   if (!prove && !analog_par_arm(PAR_AFTER)) {

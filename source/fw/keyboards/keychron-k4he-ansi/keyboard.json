@@ -936,6 +936,7 @@
       ]
     },
     "defines": {
+      "SOUL_SPEED_MIN_DT_US": "500u",
       "SOUL_SPEED_WINDOW": 4,
       "SOUL_ECHO": "0"
     },

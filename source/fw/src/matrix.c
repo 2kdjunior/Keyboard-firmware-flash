@@ -2511,6 +2511,12 @@ matrix_scan_wake(uint32_t i, uint32_t raw16, uint32_t now_us, bool lowest) {
 #define LIVE_LOOK live_n
 #endif
 
+#if defined(ANALOG_LIVE_FAST) && !defined(MATRIX_COMMON_MODE)
+// Only the columns with keys that are read live take the long way (0 = the
+// driver reads none: a live key goes with its column)
+#define MATRIX_LIVE_COLUMNS 1
+#endif
+
 /**
  * @brief Live read: work on the live readings that have come in
  */
@@ -2724,7 +2730,11 @@ static bool matrix_scan_columns(void) {
 #endif
 #if defined(MATRIX_LIVE)
     col_now = (uint8_t)c;
+#if defined(MATRIX_LIVE_COLUMNS)
+    if (live_n && analog_live_columns() >> c & 1u)
+#else
     if (TURN_LOOK)
+#endif
       matrix_scan_turn(&col_keys[col_start[c]],
                        (uint32_t)(col_start[c + 1] - col_start[c]), now_us,
                        lowest);
@@ -2748,6 +2758,9 @@ static bool matrix_scan_columns(void) {
 #endif
     if (c == col_count - 1u)
       matrix_frame_end();
+#if defined(ANALOG_HAS_PACE)
+    analog_column_worked(c);
+#endif
 #if defined(MATRIX_LIVE)
     // (Once a scan in any case: the driver may have started afresh)
     if (live_changed || c == 0)

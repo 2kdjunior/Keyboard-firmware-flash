@@ -26,7 +26,7 @@ from pathlib import Path
 _here = Path(__file__).resolve().parent
 _src = (_here / "check_r7_parallel_emu.py").read_text()
 exec(compile(_src[: _src.index("# 1. a good chip")], str(_here / "check_r7_parallel_emu.py"), "exec"))
-if "par_live_n" not in S:
+if "adc_live_n" not in S:
     print("(no live readings in this build)")
     raise SystemExit(0)
 
@@ -47,7 +47,7 @@ class Live(Chip):
         return self.uc.mem_read(S[name], 1)[0]
 
     def _convert(self, n, conv):
-        live = self.flag("par_live_now")
+        live = self.flag("adc_live_now")
         if live and self.kill:
             self.dead.add(self.kill)
             self.kill = None
@@ -67,7 +67,7 @@ class Live(Chip):
         """The live readings there are: (cycles, {key: raw16})."""
         out = []
         for i in range(4):
-            cyc, n, *k = struct.unpack("<IB3B3H2x", bytes(self.uc.mem_read(S["par_live_ring"] + 16 * i, 16)))
+            cyc, n, *k = struct.unpack("<IB3B3H2x", bytes(self.uc.mem_read(S["adc_live_ring"] + 16 * i, 16)))
             out.append((cyc, dict(zip(k[:n], k[3:]))))
         return out
 
@@ -105,11 +105,11 @@ def state(c):
 
 def visits(c, us=6000):
     """Live readings a second of each column, and the scan's time."""
-    h0 = c.r32(S["par_live_head"])
+    h0 = c.r32(S["adc_live_head"])
     c.hits = {}
     t = c.t
     s = scan_us(c, us)
-    h = c.r32(S["par_live_head"]) - h0
+    h = c.r32(S["adc_live_head"]) - h0
     return h, (c.t - t) / MHZ, s
 
 
@@ -146,12 +146,12 @@ for name, held in (("one key moves", []), ("one key moves, W held", [17])):
     for k in held:
         c.down(k)
     c.loop(8_000)
-    h0, t0, f0 = c.r32(S["par_live_head"]), c.t, c.r32(S["adc_frame_count"])
+    h0, t0, f0 = c.r32(S["adc_live_head"]), c.t, c.r32(S["adc_frame_count"])
     c.hits = {}
     while c.t < t0 + 10_000 * MHZ:
         c.level[36] = c.rest[36] + int(760 * (.4 - .2 * math.cos((c.t - t0) / MHZ / 5000 * 3.14)))
         c.loop(20)
-    us, h = (c.t - t0) / MHZ, c.r32(S["par_live_head"]) - h0
+    us, h = (c.t - t0) / MHZ, c.r32(S["adc_live_head"]) - h0
     s = us / (c.r32(S["adc_frame_count"]) - f0)
     m = c.hits.get(COL[36], 0) / 9                 # (3 ADCs x 3)
     print(f"2 {name}: it is read every {us / (m + us / s):.0f} us, a scan {s:.0f} us")
@@ -161,7 +161,7 @@ for name, held in (("one key moves", []), ("one key moves, W held", [17])):
         c.down(k, False)
     c.loop(8_000)
 check(c.par() and c.faults() == 0 and not c.problems, f"2 {c.faults()} {c.problems[:3]}")
-check(not c.flag("par_live_bad"), "2 the check said no")
+check(not c.flag("adc_live_bad"), "2 the check said no")
 
 # 3
 c = play(offset={1: 0, 2: 6, 3: -7}, noise={1: 2.0, 2: 2.0, 3: 2.0})
@@ -179,8 +179,8 @@ while c.t < t0 + (700_000 if FULL else 60_000) * MHZ:
             x = a + (b - a) * x * x * x * (10 - 15 * x + 6 * x * x)
             c.level[k] = c.rest[k] + int(760 * x * (.4 + .6 * x))
         c.loop(40)
-n = c.r32(S["par_live_head"])
-check(not c.flag("par_live_bad") and c.par() and not c.problems and state(c)[7] == 0, f"3 {state(c)} {c.problems[:3]}")
+n = c.r32(S["adc_live_head"])
+check(not c.flag("adc_live_bad") and c.par() and not c.problems and state(c)[7] == 0, f"3 {state(c)} {c.problems[:3]}")
 print(f"3 {(c.t - t0) / MHZ / 1000:.0f} ms of fast strokes, ADCs 13 counts apart: {n} live readings, nothing wrong with them")
 
 # 4
@@ -197,10 +197,10 @@ for name, kw, caught in (("40 off", dict(live_off={17: 40}), True), ("40 the oth
     for a, b in kw.items():
         setattr(c, a, b)
     t0 = c.t
-    while not c.flag("par_live_bad") and c.t < t0 + (100_000 if caught else 30_000) * MHZ:
+    while not c.flag("adc_live_bad") and c.t < t0 + (100_000 if caught else 30_000) * MHZ:
         c.loop(1000)
     ms = (c.t - t0) / MHZ / 1000
-    check(bool(c.flag("par_live_bad")) == caught, f"4 {name}: caught {bool(c.flag('par_live_bad'))}")
+    check(bool(c.flag("adc_live_bad")) == caught, f"4 {name}: caught {bool(c.flag('adc_live_bad'))}")
     if caught:
         c.loop(5000)
         c.own_off = {}
@@ -234,7 +234,7 @@ for name, what in (("ADC2 stops", "adc2"), ("ADC3 stops", "adc3"), ("ADC1 stops"
             c.dead.discard(what)
     c.dead.discard(what) if what in ("adc1", "tim") else None
     c.loop(10_000)
-    check(not c.par() and not c.wrong() and c.flag("par_live_n") == 0, f"5 {name}: {c.par()} {c.wrong()[:5]}")
+    check(not c.par() and not c.wrong() and c.flag("adc_live_n") == 0, f"5 {name}: {c.par()} {c.wrong()[:5]}")
     check(c.isp(17), f"5 {name}: W let go")
     c.down(17, False)
     c.loop(8_000)

@@ -51,13 +51,25 @@ static const uint16_t mux_matrix[][ADC_NUM_MUX_INPUTS] = ADC_MUX_INPUT_MATRIX;
 static double b_settle = ADC_SAMPLE_DELAY, b_conv = 40 / 21.0, b_irq = 1.1;
 #elif defined(ADC_QUICK_SETTLE)
 #define B_ADCS 1
-static double b_settle = 12, b_conv = 40 / 18.0, b_irq = 1.5;
+// (2.5 us: with the short edges of the shift register; 4.3 before. A live
+// reading takes each key twice, and 8 us to go there and back)
+#if !defined(B_IRQ)
+#define B_IRQ 2.5
+#endif
+#if !defined(B_LIVE_EXTRA)
+#define B_LIVE_EXTRA 8
+#endif
+#define B_LIVE_TIMES 2
+static double b_settle = 12, b_conv = 40 / 18.0, b_irq = B_IRQ;
 #else
 #define B_ADCS 1
 static double b_settle = ADC_SAMPLE_DELAY, b_conv = 40 / 21.0, b_irq = 2;
 #endif
 #if !defined(B_LIVE_EXTRA)
 #define B_LIVE_EXTRA 0 // (a shift register has to go there and back)
+#endif
+#if !defined(B_LIVE_TIMES)
+#define B_LIVE_TIMES ADC_OVERSAMPLE
 #endif
 #else
 #define MAX_COLS 16
@@ -189,6 +201,13 @@ static int col_keys_of(int c, uint8_t *keys) {
   for (int i = 0; i < ADC_NUM_MUX_INPUTS; i++)
     if (mux_matrix[c][i])
       keys[n++] = (uint8_t)(mux_matrix[c][i] - 1);
+#if defined(ANALOG_NUM_DIGITAL_KEYS)
+  // (The keys on plain pins come with the last column; a sensor here too)
+  static const uint8_t plain[] = ANALOG_DIGITAL_KEYS;
+  if (c == COLS - 1)
+    for (int i = 0; i < ANALOG_NUM_DIGITAL_KEYS; i++)
+      keys[n++] = plain[i];
+#endif
 #else
   for (int k = c; k < NKEYS; k += COLS)
     keys[n++] = (uint8_t)k;
@@ -218,6 +237,13 @@ uint16_t __wrap_analog_read(uint8_t key) { return key < NKEYS ? value[key] : 0; 
 static uint32_t fast_n;
 static uint8_t fast_slots, held_turn, held_wait;
 void analog_live_fast(uint32_t n) { fast_n = n; }
+uint32_t analog_live_columns(void) {
+  uint32_t mask = 0;
+  for (int s = 0; s < slots; s++)
+    mask |= 1u << col_of(slot_key[s][0]);
+  return mask;
+}
+void analog_column_worked(uint32_t column) { (void)column; }
 #endif
 void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   slots = 0;
@@ -261,8 +287,7 @@ bool analog_live_take(analog_live_t *out) {
 static uint8_t fast_slots, held_turn, held_wait;
 #endif
 // Settle and read some keys of a column; the sum of each one's conversions
-static void b_read(const uint8_t *keys, int n, uint32_t *sum) {
-  const int over = ADC_OVERSAMPLE;
+static void b_read(const uint8_t *keys, int n, uint32_t *sum, int over) {
   const int most = n * over, per = B_ADCS > 1 ? 3 : 1;
   t_now += b_settle;
   for (int j = 0; j < n; j++)
@@ -282,10 +307,10 @@ static void visit(void) {
     analog_live_t *r = &ring[head % 4];
     const int s = out_live;
     t_now += B_LIVE_EXTRA;
-    b_read(slot_key[s], r->n = slot_n[s], sum);
+    b_read(slot_key[s], r->n = slot_n[s], sum, B_LIVE_TIMES);
     for (int j = 0; j < r->n; j++) {
       r->key[j] = slot_key[s][j];
-      r->raw16[j] = (uint16_t)(sum[j] * 16 / ADC_OVERSAMPLE);
+      r->raw16[j] = (uint16_t)(sum[j] * 16 / B_LIVE_TIMES);
     }
     r->cycles = now_us * (uint32_t)(F_CPU / 1000000);
     head++;
@@ -294,7 +319,7 @@ static void visit(void) {
     return;
   }
   const int n = col_keys_of(cur, keys);
-  b_read(keys, n, sum);
+  b_read(keys, n, sum, ADC_OVERSAMPLE);
   for (int j = 0; j < n; j++) {
     const uint32_t v = (sum[j] + ADC_OVERSAMPLE / 2) / ADC_OVERSAMPLE;
 #if defined(MATRIX_INVERT_ADC_VALUES)

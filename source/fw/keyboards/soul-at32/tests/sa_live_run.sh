@@ -11,6 +11,7 @@ set -e
 cd "$(dirname "$0")/../../../.."
 OUT=${OUT:-/tmp/${TEST:-sa_live}}
 mkdir -p "$OUT/p"
+rm -f "$OUT"/p/*.o # (another TEST='s)
 T=fw/keyboards/soul-at32/tests
 case "${WIRING:-ml2}" in ml2 | fun60 | x68) ;; *)
   # Another board: its config.h and what scripts/make.py gives it
