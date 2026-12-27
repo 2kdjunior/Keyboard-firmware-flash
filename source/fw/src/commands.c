@@ -258,6 +258,9 @@ static void command_process(void) {
     board_enter_bootloader();
 #endif
 
+  // Every reply starts empty: a command that leaves a byte out, or is refused,
+  // sends 0 there and not what the last reply had
+  memset(out_buf, 0, sizeof(out_buf));
   bool success = true;
   switch (in->command_id) {
   case COMMAND_FIRMWARE_VERSION: {
@@ -393,7 +396,6 @@ static void command_process(void) {
     break;
   }
   case COMMAND_GET_SERIAL: {
-    memset(out->serial, 0, sizeof(out->serial));
     board_serial(out->serial);
     break;
   }

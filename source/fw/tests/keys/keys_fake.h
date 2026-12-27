@@ -18,6 +18,7 @@ extern bool fake_high_speed;  // tud_speed_get
 // The keyboard endpoint: the report in it (fake_kb_len 0 = free) and the
 // last one the host took
 extern uint8_t fake_kb[64], fake_host_kb[64];
+extern uint8_t fake_raw[64]; // the last reply to a command
 extern uint16_t fake_kb_len;
 // The host takes every report at once (its callback in the next
 // fake_usb_task)

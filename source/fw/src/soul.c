@@ -1804,7 +1804,6 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // [22] 1 = firmware 2.07 or newer [23] 0 (was the Tournament mode
     // flags, removed)
     out[22] = 1;
-    out[23] = 0;
     // [24] 1 = firmware 2.08 or newer: neighbour shadow (0xB2), misclick key
     // and 0xB1, per-key noise (0xD6), the speed ladder in 0xCF; 2 = 2.09 or
     // newer (the hold guard); 3 = 2.10 or newer (live learning 0xB5, STATS
@@ -2019,8 +2018,7 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   }
   case SOUL_CMD_WAS_TOURNAMENT:
     // Was Tournament mode (removed): older programs still ask, and always
-    // hear that it is off. in [1] 0-3 as before.
-    out[1] = out[2] = out[3] = 0; // (the answer buffer keeps old bytes)
+    // hear that it is off (out [1..3] 0). in [1] 0-3 as before.
     return in[1] <= 3;
   case SOUL_CMD_SET_PROFILE: {
     // in [1] profile: switches to it like the profile keys do (everything
@@ -2299,7 +2297,6 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     out[3] = (uint8_t)n;
     // [60] bit per key in this packet: confirmation 1 ms or longer (2.08
     // speed ladder) [61] 1.5 ms [62] a reach key (starts stricter)
-    out[60] = out[61] = out[62] = 0;
     for (uint32_t i = 0; i < n; i++) {
       const uint32_t k = offset + i;
       uint8_t *o = &out[4 + i * 7];

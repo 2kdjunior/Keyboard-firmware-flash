@@ -19,7 +19,7 @@ uint32_t fake_us = 100000000u;
 int fake_boots;
 bool fake_busy;
 bool fake_high_speed = true;
-uint8_t fake_kb[64], fake_host_kb[64];
+uint8_t fake_kb[64], fake_host_kb[64], fake_raw[64];
 uint16_t fake_kb_len;
 bool fake_kb_instant = true;
 bool fake_irq_stamp = true;
@@ -149,6 +149,8 @@ bool tud_hid_n_report(uint8_t i, uint8_t id, const void *r, uint16_t l) {
     return true;
   }
 #endif
+  if (i == 2)
+    memcpy(fake_raw, r, sizeof(fake_raw)); // USB_ITF_RAW_HID: a reply
   if (i != 0)
     return true;
   if (fake_kb_len || kb_done)
