@@ -12,6 +12,7 @@ import { esc, addStyle, needs208 } from "./ui208.mjs";
 import { kbKey } from "./kbid.mjs";
 
 const SELF = "soul he.exe";
+const RETRIES = 3, RETRY_MS = 3000;
 const STORE = "soulhe-watch-v1";            // before keyboards had ids: nobody's yet
 const DECLINED = "soulhe-watch-v1-not";     // keyboards that said those rules are not theirs
 export const watchKey = (id) => kbKey(id, "watch");
@@ -68,6 +69,7 @@ export function createWatcher(ctx) {
   let cfg = blank(), owner = null, running = false;
   let front = null, lastKey = "", note = "", chain = Promise.resolve(), privOpen = false;
   let listOpen = null; // the games fold: open while it is on, until you open or close it yourself
+  let tries = 0, again = null;   // a switch that failed is tried a few times more
   let boot = null;     // Start with Windows (in the tray), as the program says (null: not asked yet)
   const save = () => { if (owner) try { store?.setItem(watchKey(owner), JSON.stringify(cfg)); } catch { /* private mode */ } };
   // The rules from before keyboards had ids, while they are nobody's and
@@ -89,7 +91,7 @@ export function createWatcher(ctx) {
 
   // (2.10: the program never sends "" (nothing in front); ignored anyway, a
   // blip must not switch the profile)
-  if (desktop?.onForeground) desktop.onForeground((name) => { if (!name) return; front = name; follow(); });
+  if (desktop?.onForeground) desktop.onForeground((name) => { if (!name) return; front = name; tries = 0; follow(); });
   // 2.25: the tray menu's Switch by game (the window may be hidden)
   if (desktop?.onTrayWatch) desktop.onTrayWatch((on) => {
     if (on && !(desktop.watchGames && ctx.v208 && ctx.kb && owner)) {
@@ -185,7 +187,7 @@ export function createWatcher(ctx) {
   }
   const paintNow = () => { if ($("wgnow")) $("wgnow").innerHTML = nowText(); };
   function changed() {
-    save(); lastKey = "";
+    save(); lastKey = ""; tries = 0;
     if (cfg.on && running) desktop.watchGames(true, gameNames(cfg)).catch(() => {}); // the list it is quick for
     follow();
   }
@@ -194,7 +196,7 @@ export function createWatcher(ctx) {
     try {
       const r = await desktop.watchGames(on, gameNames(cfg));
       if (on && !r.ok) { cfg.on = false; running = false; save(); render(); return ctx.status(r.note || "The game watcher could not start.", "bad"); }
-      cfg.on = on; running = on; lastKey = ""; front = on ? r.current ?? front : null; save(); render();
+      cfg.on = on; running = on; lastKey = ""; tries = 0; front = on ? r.current ?? front : null; save(); render();
       // off: a Windows key lock that Switch by game set goes too
       const unlocked = !on && ctx.winLock?.byGame && ctx.kb ? await ctx.winLock.auto(false).catch(() => null) : null;
       ctx.status(on ? "Switch by game is on. The keyboard follows the game in front." : `Switch by game is off. The keyboard stays on the profile it is on${unlocked === "off" ? "; the Windows key works again" : ""}.`, "ok");
@@ -202,12 +204,20 @@ export function createWatcher(ctx) {
     } catch (e) { ctx.status(e.message, "bad"); }
   }
 
+  // It did not work: once more in a moment, RETRIES times, then say so
+  function failed(why) {
+    note = why; lastKey = "";
+    clearTimeout(again);
+    if (++tries <= RETRIES) again = setTimeout(follow, RETRY_MS);
+    else ctx.status(`Switch by game: ${why}. It tries again when another program comes to the front.`, "bad");
+  }
   // Put the keyboard where the program in front wants it (one at a time)
   function follow() {
     chain = chain.then(async () => {
       // only ever the keyboard these rules belong to
       if (!cfg.on || !ctx.kb || !ctx.v208 || front === null || !owner || owner !== ctx.kbId) return paintNow();
       const t = pick(cfg, front);
+      const seen = front, id = owner;
       const key = t ? `${t.profile}:${t.win}` : "none";
       if (key === lastKey) return paintNow();
       lastKey = key;
@@ -222,17 +232,25 @@ export function createWatcher(ctx) {
       try {
         const kb = ctx.kb;
         const now = await kb.profile();
-        if (now !== t.profile) {
+        // (tries: the one before may have switched after we stopped looking)
+        if (now !== t.profile || tries) {
           // 2.10 keeps the switch until every key is up (at most 2 s), so a
           // held W is not dropped on alt-tab: wait for it
-          let got = await kb.setProfile(t.profile);
+          let got = now === t.profile ? now : await kb.setProfile(t.profile);
           for (let i = 0; got !== t.profile && i < 26; i++) { await new Promise((r) => setTimeout(r, 100)); got = await kb.profile(); }
-          await ctx.showProfile(t.profile);
+          // the page and the Windows key only follow a switch that happened
+          if (got !== t.profile) {
+            if (!t.win) await ctx.winLock?.auto(false);   // a lock from the last game still goes
+            throw new Error(`the keyboard stayed on profile ${got + 1}`);
+          }
+          if (ctx.kb === kb && id === ctx.kbId) await ctx.showProfile(t.profile);
         }
+        // another program or keyboard meanwhile: the next look sees to that one
+        if (!cfg.on || front !== seen || ctx.kb !== kb || id !== ctx.kbId) { lastKey = ""; return paintNow(); }
         const lock = ctx.winLock ? await ctx.winLock.auto(t.win, t.why) : null;
-        note = "";
+        note = ""; tries = 0;
         ctx.status(`${t.why === "anything else" ? front || "Desktop" : t.why} is in front: profile ${t.profile + 1}${lock === "on" ? ", Windows key locked" : lock === "off" ? ", Windows key works again" : ""}.`, "ok");
-      } catch (e) { note = "could not switch: " + e.message; lastKey = ""; }
+      } catch (e) { failed("could not switch: " + e.message); }
       paintNow();
     }).catch(() => {});
     return chain;
@@ -246,7 +264,7 @@ export function createWatcher(ctx) {
         cfg = owner && store ? loadRules(store, watchKey(owner)) : blank();
         note = "";
       }
-      lastKey = ""; render();
+      lastKey = ""; tries = 0; clearTimeout(again); render();
       // on without Switch by game: its tick must still be there to turn it off
       if (boot === null && !cfg.on) desktop?.startWithWindows?.(null).then((r) => { boot = !!r?.on; if (boot) render(); }).catch(() => {});
       if (cfg.on && desktop?.watchGames && ctx.v208) {
@@ -260,7 +278,7 @@ export function createWatcher(ctx) {
       }
     },
     refresh() { if (!box?.contains(document.activeElement)) render(); else paintNow(); },
-    woke() { lastKey = ""; follow(); },   // the PC slept: put the keyboard where the game in front wants it again
+    woke() { lastKey = ""; tries = 0; follow(); },   // the PC slept: put the keyboard where the game in front wants it again
     follow, // for tests
   };
 }
