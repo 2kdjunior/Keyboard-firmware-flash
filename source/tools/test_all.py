@@ -457,7 +457,14 @@ class Runner:
                 def handle_error(self, *a):               # a page that closes half way
                     pass
 
-            srv = S(("127.0.0.1", self.a.port), functools.partial(H, directory=app))
+            for again in range(20):                           # (a run that just ended may still hold it)
+                try:
+                    srv = S(("127.0.0.1", self.a.port), functools.partial(H, directory=app))
+                    break
+                except OSError:
+                    if again == 19:
+                        raise
+                    time.sleep(0.5)
             self.port = srv.server_address[1]
             threading.Thread(target=srv.serve_forever, daemon=True).start()
 

@@ -174,7 +174,12 @@ A release, in two commands (versions: `tools/fwversions.py` and `desktop/package
 `build_all.py --check` says whether the files in the program are what the sources build now
 (the same sources give the same bytes). `docs/FIRMWARE-3.0.md` lists them all.
 
-One keyboard, and the checks:
+Every check in one command (`--quick` two minutes, `--list` what there is, `--failed` only what failed last;
+`.github/workflows/checks.yml` runs `--quick` on every ready pull request):
+
+    python3 tools/test_all.py --deps ~/deps
+
+One keyboard, and its checks by hand:
 
     sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
     # dependencies in ~/deps: tinyusb 0.20.0, stm32f4xx-hal-driver, cmsis-device-f4 v2.6.8, cmsis-core
