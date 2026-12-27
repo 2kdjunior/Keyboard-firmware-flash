@@ -55,7 +55,7 @@ export function createPresets(ctx) {
       ${g ? panel(g, on) : ""}
       <div class="f8-undo ${undo ? "" : "hidden"}" id="gpundorow"><button id="gpundo">Undo ${esc(undo?.name || "")}</button><span class="note">Puts back every key and switch it changed.</span></div>`;
     box.querySelectorAll("[data-gpick]").forEach((b) => b.addEventListener("click", () => { open = open === b.dataset.gpick ? "" : b.dataset.gpick; b.focus(); render(); }));
-    box.querySelectorAll("[data-gp]").forEach((b) => b.addEventListener("click", () => apply(gameById(b.dataset.gp))));
+    box.querySelectorAll("[data-gp]").forEach((b) => b.addEventListener("click", () => ctx.save(() => apply(gameById(b.dataset.gp)))));
     box.querySelector("[data-gpclose]")?.addEventListener("click", () => { open = ""; render(); });
     $("gpundo")?.addEventListener("click", doUndo);
     if (focus) (box.querySelector("[data-gp], #gpundo") || $("gamebtn")).focus();

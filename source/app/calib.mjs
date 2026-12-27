@@ -208,7 +208,7 @@ export function createCalib(ctx) {
         <p class="note">Noise is how far the reading moves with nobody touching the key. The safe point leaves room for that, a neighbour's magnet and slow drift (about 3 counts more). Speed-gated presses (Intent Trigger, Ultra Click, Lowest point mode) can still fire above it on a fast press.</p></details>`;
     picture();
     $("calclose").addEventListener("click", () => { state = "idle"; render(); });
-    $("caluse").addEventListener("click", () => use(document.querySelector("input[name=calmode]:checked").value));
+    $("caluse").addEventListener("click", () => ctx.save(() => use(document.querySelector("input[name=calmode]:checked").value)));
     $("calagain").addEventListener("click", start);
     $("calundo")?.addEventListener("click", doUndo);
   }

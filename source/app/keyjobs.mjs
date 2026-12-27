@@ -101,7 +101,7 @@ export function createKeyJobs(ctx) {
         A key can have one of these, a SOCD pair or a full press, not two. This is per profile and per layer: pick the layer above first.</p></details>`;
     $("jobnew").addEventListener("click", () => { if (ctx.sel.size === 1) openForm(ctx.layer(), [...ctx.sel][0]); });
     box.querySelectorAll("[data-jobedit]").forEach((b) => b.addEventListener("click", () => { const a = decodeAk(aks[+b.dataset.jobedit]); openForm(a.layer, a.key); }));
-    box.querySelectorAll("[data-jobdel]").forEach((b) => b.addEventListener("click", () => remove(+b.dataset.jobdel)));
+    box.querySelectorAll("[data-jobdel]").forEach((b) => b.addEventListener("click", () => ctx.save(() => remove(+b.dataset.jobdel))));
     drawForm();
   }
 
@@ -160,7 +160,7 @@ export function createKeyJobs(ctx) {
     el.querySelectorAll("[data-jstep]").forEach((b) => b.addEventListener("click", () => { form.steps = without(form.steps, +b.dataset.jstep); drawForm(); }));
     el.querySelectorAll("[data-jk]").forEach((b) => b.addEventListener("click", () => { stopRec(); keep(); form.kind = b.dataset.jk; drawForm(); }));
     $("jobterm")?.addEventListener("input", () => { $("jobtermv").textContent = `${$("jobterm").value} ms`; });
-    $("jobsave").addEventListener("click", save);
+    $("jobsave").addEventListener("click", () => ctx.save(save));
     $("jobcancel").addEventListener("click", () => { stopRec(); form = null; drawForm(); });
   }
 

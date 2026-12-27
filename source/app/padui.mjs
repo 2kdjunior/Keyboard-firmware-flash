@@ -229,10 +229,12 @@ export function createPad(ctx) {
     working = true;
     try {
       const last = ctx.undoAll.of("pad");
-      // a run of slider moves is one change to undo
-      if (!(name === "the curve" && last?.name === name && last.profile === ctx.profile)) await ctx.undoAll.begin("pad", name);
-      await f();
-      ctx.undoAll.done();
+      await ctx.save(async () => {
+        // a run of slider moves is one change to undo
+        if (!(name === "the curve" && last?.name === name && last.profile === ctx.profile)) await ctx.undoAll.begin("pad", name);
+        await f();
+        ctx.undoAll.done();
+      });
     } catch (e) { ctx.undoAll.done(); ctx.status(stopped(name, e), "bad"); }
     working = false;
     await refresh();

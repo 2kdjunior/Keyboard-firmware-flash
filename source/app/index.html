@@ -544,6 +544,17 @@ let N = BOARD.numKeys;
 // to go back to when a Soul 68 HE is connected after a Soul V1 board
 const BASE_BOARD = JSON.parse(JSON.stringify(BOARD));
 let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
+// A save reads `profile` and the page's copy of it (act, soul, ...) more than
+// once with the keyboard's answers in between, so the profile shown never
+// changes half way: saves and profile changes take turns. A press while a
+// changed profile is still being read was meant for the last one: not done.
+let turn = Promise.resolve(), switching = 0;
+const inTurn = (job) => { const p = turn.then(job); turn = p.catch(() => {}); return p; };
+const save = (job) => (switching ? Promise.resolve(status("Not done: the profile was just changing. Press it again.", "bad")) : inTurn(job));
+function showProfile(p) {
+  switching++;
+  return inTurn(async () => { profile = p; $("profile").value = p; await loadProfile(); }).finally(() => { switching--; });
+}
 // Which keyboard is connected (app/kbid.mjs): its id, and its name as shown
 let kbId = null, kbName = "";
 let act = [], soul = [], keymap = [], sel = new Set(), lastClick = null, pretend = false;
@@ -986,7 +997,7 @@ function edits(k) {
     soul: { intent: mode === "intent", ultra: mode === "ultra", keyPrint: touched.has("kp") ? $("kp").checked : s.keyPrint, topDz: at("tdz", s.topDz),
       bottomDz: at("bdz", s.bottomDz), itSpeed: at("its", s.itSpeed), itPoint: at("itp", s.itPoint), itLift: at("itl", s.itLift) } };
 }
-$("savekeys").addEventListener("click", async () => {
+$("savekeys").addEventListener("click", () => save(async () => {
   const keys = targets();
   try {
     // worked out first, so nothing is written when a number can't be right
@@ -1009,7 +1020,7 @@ $("savekeys").addEventListener("click", async () => {
     await loadProfile();
     status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.`, "ok");
   } catch (e) { status(`Not saved: ${goneWords(e)}.`, "bad"); }
-});
+}));
 
 // One click: Rapid Trigger and Intent Trigger together on every key. Keeps
 // each key's own numbers where it has them; Ultra Click keys stay Ultra Click,
@@ -1031,7 +1042,7 @@ undoAll.onChange(() => {
   $("presetundo").textContent = `Undo ${u?.name || ""}`;
   $("presetundonote").textContent = "Puts back every key, SOCD pair and switch it changed.";
 });
-async function quick(id, name, change) {
+const quick = (id, name, change) => save(async () => {
   try {
     await undoAll.begin("quick", name);
     const text = await change();
@@ -1043,7 +1054,7 @@ async function quick(id, name, change) {
     undoAll.done(); if (kb) await loadProfile().catch(() => {});
     status(undoAll.of("quick")?.name === name ? stopped(name, e) : `${name} was not set: ${goneWords(e)}.`, "bad");
   }
-}
+});
 async function writeAll(acts, souls) {
   await kb.setActuations(profile, 0, acts);
   await kb.setSoulKeys(profile, 0, souls);
@@ -1124,15 +1135,15 @@ function drawSocd() {
     const x = socdAll[+bt.dataset.socdpick];
     sel = new Set([x.a, x.b]); lastClick = x.b; paintKeys(); fillKeyPanel(); drawSocd();
   }));
-  document.querySelectorAll("[data-socddel]").forEach((bt) => bt.addEventListener("click", async () => {
+  document.querySelectorAll("[data-socddel]").forEach((bt) => bt.addEventListener("click", () => save(async () => {
     const x = socdAll[+bt.dataset.socddel];
     await kb.socdSet(profile, x.a, x.b, SOCD.NONE);
     await loadProfile();
     status(`SOCD removed from ${keyName(x.a)} + ${keyName(x.b)}.`, "ok");
-  }));
+  })));
 }
 document.querySelectorAll("input[name=prio]").forEach((r) => r.addEventListener("change", drawSocd));
-$("socdsave").addEventListener("click", async () => {
+$("socdsave").addEventListener("click", () => save(async () => {
   const [a, b] = socdPair();
   const mode = +document.querySelector("input[name=prio]:checked").value;
   let r = await kb.socdSet(profile, a, b, mode);
@@ -1147,13 +1158,13 @@ $("socdsave").addEventListener("click", async () => {
   await loadProfile();
   const now = socdAll.find((x) => x.a === a && x.b === b);
   status(`Saved: ${keyName(a)} + ${keyName(b)}, ${now ? socdText(now) : ""} (profile ${profile + 1}).`, "ok");
-});
-$("socdoff").addEventListener("click", async () => {
+}));
+$("socdoff").addEventListener("click", () => save(async () => {
   const [a, b] = socdPair();
   await kb.socdSet(profile, a, b, SOCD.NONE);
   await loadProfile();
   status(`SOCD removed from ${keyName(a)} + ${keyName(b)}.`, "ok");
-});
+}));
 
 // Key Print
 let kpRows = [];
@@ -1242,14 +1253,15 @@ undoAll.onChange(() => {
   $("autoundo").classList.toggle("hidden", !u);
   $("autoundo").textContent = `Undo ${u?.name || ""}`;
 });
-async function printChange(name, change) {
+// (null: nothing was done)
+const printChange = async (name, change) => (await save(async () => {
   try { await undoAll.begin("print", name); const r = await change(); await loadProfile(); undoAll.done(); return r; }
   catch (e) {
     undoAll.done(); if (kb) await loadProfile().catch(() => {});
     status(undoAll.of("print")?.name === name ? stopped(name[0].toUpperCase() + name.slice(1), e) : `Nothing was changed: ${goneWords(e)}.`, "bad");
     return null;
   }
-}
+})) ?? null;
 $("kpapply").addEventListener("click", async () => {
   const keys = [...document.querySelectorAll("#kptable input[data-k]:checked")].map((c) => +c.dataset.k);
   if (!keys.length) return;
@@ -1258,7 +1270,7 @@ $("kpapply").addEventListener("click", async () => {
 });
 
 // Auto optimise: everything Key Print learned, in one press, with an undo
-$("autoopt").addEventListener("click", async () => {
+$("autoopt").addEventListener("click", () => save(async () => {
   const box = $("autoresult");
   try {
     await kpRead();
@@ -1319,7 +1331,7 @@ $("autoopt").addEventListener("click", async () => {
     undoAll.done(); if (kb) await loadProfile().catch(() => {});
     status(undoAll.of("print") ? stopped("Auto optimise", e) : `Nothing was changed: ${goneWords(e)}.`, "bad");
   }
-});
+}));
 $("autoundo").addEventListener("click", async () => {
   try {
     const u = await undoAll.undo("print", loadProfile);
@@ -1347,14 +1359,14 @@ function drawPairs() {
       <button class="small" data-socd="${i}:1">Last input wins</button>
       <button class="small" data-socd="${i}:2">Deeper key wins</button>
       <button class="small" data-socd="${i}:0">Off</button>` : ""}</div></div>`).join("");
-  document.querySelectorAll("[data-socd]").forEach((b) => b.addEventListener("click", async () => {
+  document.querySelectorAll("[data-socd]").forEach((b) => b.addEventListener("click", () => save(async () => {
     const [i, mode] = b.dataset.socd.split(":").map(Number);
     try {
       const w = await kb.applySocd(profile, i, mode);
       await loadProfile();
       status(`${keyName(pairData[i].a)} and ${keyName(pairData[i].b)}: ${["SOCD off", "last input wins", "deeper key wins"][w]} (profile ${profile + 1}).`, "ok");
     } catch { status("Save the pairs first, and check that there is a free advanced key slot.", "bad"); }
-  }));
+  })));
   document.querySelectorAll("[data-pa],[data-pb]").forEach((s) => s.addEventListener("change", () => {
     const i = +(s.dataset.pa ?? s.dataset.pb);
     pairData[i][s.dataset.pa !== undefined ? "a" : "b"] = +s.value;
@@ -1404,7 +1416,7 @@ const KC_PLAIN = { 0: "None (does nothing)", 1: "Transparent (uses the layer bel
   0xe4: "Rapid Trigger less sensitive (0.05 mm)", 0xe5: "Rapid Trigger more sensitive (0.05 mm)" };
 $("kc").innerHTML = [...kcName.entries()].filter(([v]) => v < BOARD.moMin || v >= BOARD.moMin + 8).map(([v, n]) => `<option value="${v}">${KC_PLAIN[v] || n.replace(/^KC_|^SP_/, "")}</option>`).join("")
   + [1, 2, 3].map((l) => `<option value="${BOARD.moMin + l}">Hold for layer ${l} (MO(${l}))</option>`).join("");
-$("layer").addEventListener("change", async () => { if (kb) { keymap[+$("layer").value] = await kb.keymap(profile, +$("layer").value); } paintKeys(); });
+$("layer").addEventListener("change", () => inTurn(async () => { const l = +$("layer").value; if (kb) keymap[l] = await kb.keymap(profile, l); paintKeys(); }));
 $("kcset").addEventListener("click", async () => {
   if (sel.size !== 1) { status("Pick exactly one key for the keymap.", "bad"); return; }
   await setKeycode(+$("kc").value);
@@ -1962,7 +1974,7 @@ async function applyStock() {
   $("importbox").classList.remove("hidden");
   status(`Your MadLions settings are on profile ${profile + 1}.`, "ok");
 }
-$("importgo").addEventListener("click", () => applyStock().catch((e) => status("Could not bring the settings across: " + e.message, "bad")));
+$("importgo").addEventListener("click", () => save(applyStock).catch((e) => status("Could not bring the settings across: " + e.message, "bad")));
 $("importlater").addEventListener("click", () => { importHidden = true; $("importbox").classList.add("hidden"); status("You can bring them across later from the Settings page."); });
 $("importagain").addEventListener("click", () => { importHidden = false; importUndo = null; $("importresult").innerHTML = ""; $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
   const v = stockForThis(); if (v) { v.applied = false; localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } showImport(); $("importbox").scrollIntoView({ behavior: "smooth" }); });
@@ -2209,14 +2221,14 @@ function drawLowestTable() {
     status(`${keyName(+b.dataset.lpreset)} starts learning again.`, "ok");
   }));
 }
-$("lpon").addEventListener("change", async () => {
+$("lpon").addEventListener("change", () => save(async () => {
   try {
     lp.bits = await kb.setLowest(profile, $("lpon").checked);
     await loadProfile();
     status($("lpon").checked ? `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`
       : `Lowest point mode is off in profile ${profile + 1}. Keys use their own settings again.`, "ok");
   } catch (e) { $("lpon").checked = lowestOn(); status(e.message, "bad"); }
-});
+}));
 // The counts follow what you type while this page is open
 let lpBusy = false;
 setInterval(async () => {
@@ -2260,35 +2272,35 @@ function drawGame() {
   $("fpadd").disabled = !one;
   if (one) { $("mtadd").textContent = `Add for ${keyName([...sel][0])}`; $("fpadd").textContent = `Add for ${keyName([...sel][0])}`; }
   else { $("mtadd").textContent = "Pick one key on the picture"; $("fpadd").textContent = "Pick one key on the picture"; }
-  document.querySelectorAll("[data-mtdel]").forEach((b) => b.addEventListener("click", async () => {
+  document.querySelectorAll("[data-mtdel]").forEach((b) => b.addEventListener("click", () => save(async () => {
     const k = multi[+b.dataset.mtdel].key;
     multi = await kb.setMultiTap(profile, multi.filter((_, i) => i !== +b.dataset.mtdel)); drawGame(); paintKeys();
     status(`Multi-tap removed from ${keyName(k)}.`, "ok");
-  }));
-  document.querySelectorAll("[data-fpdel]").forEach((b) => b.addEventListener("click", async () => {
+  })));
+  document.querySelectorAll("[data-fpdel]").forEach((b) => b.addEventListener("click", () => save(async () => {
     const i = +b.dataset.fpdel, k = aks[i][1];
     await kb.setAdvancedKey(profile, i, new Uint8Array(12)); await loadProfile();
     status(`${keyName(k)} is a normal key again (full press removed).`, "ok");
-  }));
+  })));
   document.querySelectorAll("[data-qs]").forEach((c) => c.addEventListener("change", () => { $("qssave").disabled = !gameKeys; }));
 }
 for (const [id, vid, f] of [["qsms", "qsmsv", (v) => `${v} ms`], ["mtcount", "mtcountv", (v) => `${v}`], ["mtgap", "mtgapv", (v) => `${v} ms`], ["fpdepth", "fpdepthv", (v) => mm(v)]])
   $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); if (id === "qsms") $("qssave").disabled = !gameKeys; });
-$("qssave").addEventListener("click", async () => {
+$("qssave").addEventListener("click", () => save(async () => {
   const mask = [...document.querySelectorAll("[data-qs]:checked")].reduce((m, c) => m | (1 << +c.dataset.qs), 0);
   try {
     qs = await kb.setQuickStop(profile, mask, +$("qsms").value);
     drawGame(); paintOnNow(); $("qssave").disabled = true;
     status(mask ? `Quick Stop on in profile ${profile + 1}: ${+$("qsms").value} ms tap.` : `Quick Stop off in profile ${profile + 1}.`, "ok");
   } catch (e) { status(e.message, "bad"); }
-});
-$("mtadd").addEventListener("click", async () => {
+}));
+$("mtadd").addEventListener("click", () => save(async () => {
   const k = [...sel][0];
   const list = multi.filter((m) => m.key !== k).concat([{ key: k, count: +$("mtcount").value, gapMs: +$("mtgap").value }]);
   try { multi = await kb.setMultiTap(profile, list); drawGame(); paintKeys(); status(`${keyName(k)}: one press now sends it ${$("mtcount").value} times.`, "ok"); }
   catch (e) { status(e.message, "bad"); }
-});
-$("fpadd").addEventListener("click", async () => {
+}));
+$("fpadd").addEventListener("click", () => save(async () => {
   const k = [...sel][0], adds = +$("fpkc").value, depth = +$("fpdepth").value;
   if (socdAll.some((x) => x.a === k || x.b === k)) return status(`${keyName(k)} is in a SOCD pair. A key can't have both: remove the pair on Game keys, SOCD first.`, "bad");
   const own = (keymap[0] || BOARD.defaultKeymap[0])[k];
@@ -2300,7 +2312,7 @@ $("fpadd").addEventListener("click", async () => {
   b.set([0, k, AK.DKS, own, adds, 0, 0, dksBits(DKS.PRESS, 0, 0, DKS.RELEASE), dksBits(0, DKS.PRESS, DKS.RELEASE, DKS.RELEASE), 0, 0, depth]);
   try { await kb.setAdvancedKey(profile, i, b); await loadProfile(); status(`${keyName(k)}: full press (from ${mm(depth)}) adds ${label(adds)}.`, "ok"); }
   catch (e) { status(e.message, "bad"); }
-});
+}));
 
 // Your print: Key Print's picture of how you press, and one-click suggestions
 const round05 = (mmv, up) => (up ? Math.ceil(mmv * 20 - 1e-6) : Math.floor(mmv * 20 + 1e-6)) / 20;
@@ -2424,7 +2436,8 @@ async function setKeycode(v) {
 }
 // Write [[key, code]] on the layer shown (on every profile: everyprofile.mjs);
 // together: a swap, which a profile takes whole or not at all
-async function setKeys(list, done, together = false) {
+const setKeys = (list, done, together = false) => save(() => writeKeys(list, done, together));
+async function writeKeys(list, done, together = false) {
   const l = +$("layer").value;
   let bad = null, more = "";
   try { more = await everyProfile.write(l, list, together); } catch (e) { bad = e.message; }
@@ -2433,13 +2446,13 @@ async function setKeys(list, done, together = false) {
   paintKeys(); drawSocd(); drawGame(); status(bad || done + more, bad ? "bad" : "ok");
 }
 $("kcclear").addEventListener("click", () => setKeycode(0));
-$("kcreset").addEventListener("click", async () => {
+$("kcreset").addEventListener("click", () => save(async () => {
   const l = +$("layer").value;
   if (!confirm(`Put every key on ${LAYER_NAMES[l]} back to how it came?${everyProfile.on ? " On every profile where it is the same as here." : ""}`)) return;
   const def = BOARD.defaultKeymap[l] || [], cur = await kb.keymap(profile, l);
   const back = [...Array(N).keys()].filter((k) => def[k] !== undefined && cur[k] !== def[k]).map((k) => [k, def[k]]);
-  await setKeys(back, `${LAYER_NAMES[l]} reset (${back.length} key${back.length === 1 ? "" : "s"} changed back).`);
-});
+  await writeKeys(back, `${LAYER_NAMES[l]} reset (${back.length} key${back.length === 1 ? "" : "s"} changed back).`);
+}));
 drawPalette();
 
 // Soul AT32 (any Artery AT32F405 board): recovery mode + key finder
@@ -2569,7 +2582,7 @@ const ctx208 = {
     const rgb = await kb.rgb().catch(() => null);
     if (rgb && rgb.count) { await lights.show(rgb); paintRanges(); }
   },
-  async showProfile(p) { profile = p; $("profile").value = p; await loadProfile(); },
+  showProfile, save,
 };
 lights = createLights(Object.create(ctx208, { repaint: { value: () => { showKb(); if (page === "light") paintSelInfo(); } } }));
 pageWatchers.push((name) => lights.page(name));
@@ -2627,7 +2640,7 @@ f208.push(shotDrill);
 pageWatchers.push((name) => { if (name === "practice") shotDrill.refresh(); else if (shotDrill.running) shotDrill.stop(false); });
 // 2.25: Fn + , . ; ' change actuation and Rapid Trigger on the keyboard
 // itself: read them again when Performance is shown (unsaved edits stay)
-pageWatchers.push(async (name) => {
+pageWatchers.push((name) => inTurn(async () => {
   if (name !== "keys" || !kb) return;
   try {
     const now = await kb.actuations(profile);
@@ -2636,7 +2649,7 @@ pageWatchers.push(async (name) => {
     paintKeys();
     if (!$("savebar").classList.contains("dirty")) fillKeyPanel();
   } catch { /* unplugged: the next connect reads it */ }
-});
+}));
 // Settings cost: what each movement-key setting costs in ms on your own presses, one safe change with Undo (settingscost.mjs)
 import { createSettingsCost } from "./settingscost.mjs";
 f208.push(createSettingsCost(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } })));
@@ -2885,6 +2898,7 @@ async function loadProfile() {
   for (const f of f208) f.refresh();
 }
 async function start(transport, isPretend, device = null) {
+  await turn;   // a save still going on belongs to the last keyboard
   kbDevice = device;
   soulUpd = null; showUpdate();   // read again for this keyboard below
   clearTimeout(unplugTimer);
@@ -2986,7 +3000,7 @@ async function start(transport, isPretend, device = null) {
   // the 2.08 modules draw themselves after start() has finished
   setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });
 }
-$("profile").addEventListener("change", async () => { profile = +$("profile").value; await loadProfile(); status(`Showing profile ${profile + 1}. Switch the active profile on the keyboard with your profile key.`); });
+$("profile").addEventListener("change", async () => { const p = +$("profile").value; await showProfile(p); status(`Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
