@@ -123,6 +123,10 @@ EMU_FILES = ("check_*.py", "kp_emu.py", "chain_emu.py", "chain_wiring_emu.py", "
 BOARDS = [("mad68he-limited", 296, 68, 15), ("keychron-q1he-ansi", 444, 81, 16), ("soul-hpm", 215, 64, 8),
           ("soul-ch32v", 252, 64, 8), ("wooting-80he", 218, 84, 14), ("wooting-60he-plus", 310, 61, 14)]
 KEYCHRON_ONE = "keychron-q1he-ansi"
+# sa_guard.py: round 9's delays and touches that were not meant, with limits.
+# (arguments, in --quick too)
+GUARDS = [("delay ml2", True), ("delay x68l", False), ("delay mad68", False), ("delay " + KEYCHRON_ONE, False),
+          ("brush", False), ("live mad68", False), ("live " + KEYCHRON_ONE, False)]
 # Names (whole, or their start) that go in the group "slow"
 SLOW: tuple[str, ...] = ("host/sa_holds", "host/sa_live", "host/sa_learn", "host/sa_shift", "soul-at32-ml2/chain", "soul-at32-ry/chain_wiring",
                          "soul-ch32v/ch32v_chain")
@@ -246,8 +250,16 @@ def find_tests() -> list[Test]:
                 add(Test(f"{n}:{kb}", "host", ["sh", rel(f), kb, str(us), str(keys), str(cols)], rel(f), env={"OUT": out + "o"},
                          tree=True, lock="metadata"))      # flags.py writes fw/include/metadata.h
             continue
-        add(Test(n, "host", ["bash", rel(f)], rel(f), env={"OUT": out + "o", "DEPS": "{deps}"},
+        # (EXACT: without it the quiet key test shows, but never fails)
+        more = {"EXACT": "1"} if n == "host/sa_quiet" else {}
+        add(Test(n, "host", ["bash", rel(f)], rel(f), env={"OUT": out + "o", "DEPS": "{deps}", **more},
                  needs=["tinyusb"] if "TINYUSB" in f.read_text() else [], quick=True))
+
+    for args, quick in GUARDS:
+        # (flags.py writes fw/include/metadata.h for the boards that are not Soul AT32)
+        own = args.split()[-1] in ("mad68", KEYCHRON_ONE)
+        add(Test("host/guard " + args, "host", ["python3", f"{T}/sa_guard.py", *args.split()], f"{T}/sa_guard.py",
+                 env={"OUT": out + "o"}, tree=own, lock="metadata" if own else "", quick=quick))
 
     # The firmware in the emulator
     for f in sorted({p for g in EMU_FILES for p in KEYBOARDS.glob("*/tests/" + g)}):
