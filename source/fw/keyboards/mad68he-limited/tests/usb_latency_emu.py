@@ -109,7 +109,7 @@ class Pc(Chip):
             k = KEYMAP[PIN_CH[ch]][cols[0]] - 1
             if k in self.move:
                 a, b, t0, dur = self.move[k]
-                self.level[k] = self.rest[k] + SPAN * self.curve(a + (b - a) * mj((conv[1] - t0) / dur if dur else 1e9))
+                self.level[k] = self.rest[k] + SPAN * self.curve(a + (b - a) * mj((conv[1] - t0) / (dur or 1)))
             if k >= 0:
                 self.read_at[k] = conv[2]
         return super()._convert(n, conv)

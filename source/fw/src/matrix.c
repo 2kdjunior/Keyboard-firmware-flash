@@ -1717,6 +1717,49 @@ static uint32_t matrix_live_index(uint32_t key) {
   return j;
 }
 
+#if !defined(MATRIX_COMMON_MODE)
+/**
+ * @brief Live read without the common-shift removal: another key that is up
+ * wants on the list at now_us. True: too many at once
+ *
+ * More than LIVE_FLOOD_KEYS in one scan are no fingers but the sensors'
+ * supply (lights, USB): read more often, such a step would look like a fast
+ * finger. Keys that are up are then read with their columns only for a while,
+ * as without live reading.
+ */
+#define LIVE_FLOOD_KEYS 3
+#define LIVE_FLOOD_SCAN_US 450
+#define LIVE_FLOOD_US 5000
+MATRIX_COLD static bool matrix_live_flood(uint32_t now_us) {
+  static uint32_t since_us, flood_us;
+  static uint8_t n;
+  static bool flood;
+  if (flood) {
+    if (now_us - flood_us < LIVE_FLOOD_US)
+      return true;
+    flood = false;
+    n = 0;
+  }
+  if (!n || now_us - since_us > LIVE_FLOOD_SCAN_US) {
+    since_us = now_us;
+    n = 0;
+  }
+  if (++n <= LIVE_FLOOD_KEYS)
+    return false;
+  flood = true;
+  flood_us = now_us;
+  // The ones before it too
+  for (uint32_t j = live_n; j-- > 0;)
+    if (!key_matrix[live_key[j]].is_pressed) {
+      live_n--;
+      live[j] = live[live_n];
+      live_key[j] = live_key[live_n];
+      live_changed = true;
+    }
+  return true;
+}
+#endif
+
 /**
  * @brief Live read: after a key's turn in the scan, on or off the list
  *
@@ -1735,6 +1778,10 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     return;
   }
   if (j == live_n) {
+#if !defined(MATRIX_COMMON_MODE)
+    if (!key_matrix[key].is_pressed && matrix_live_flood(now_us))
+      return; // (j may be past the end now)
+#endif
     if (j == LIVE_MAX) {
       if (!moving)
         return;
