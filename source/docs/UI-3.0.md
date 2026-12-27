@@ -37,15 +37,20 @@ keys right under the drawing, profiles at the top.**
   move are written; where keys differ it says "Keys differ" and leaves them alone.
 - **Changes** show one bar at the bottom: how many keys, Discard, Save.
 - **Numbers** can be typed (click them), and take the arrow keys and the mouse wheel. A change shows
-  on the picture before it is saved, and **Try it** shows the pressed key against its points.
+  on the picture before it is saved, and **Try it** shows the pressed key against its points and says in words what it did (3.2).
 - **Undo** (undo.mjs) is one list for setups, games, Key Print, Check my keys and Settings cost: the
   newest change shows its Undo, and it puts back everything that change could touch.
 - **Key Print** says while it records which keys need more presses; after Stop it is one sentence
-  and one button. **Settings, Keyboard speed** is one number and one verdict, the rest is folded.
+  and one button, with a fold that lists what changes on each key and why (3.2). Practice has the Blind test
+  (3.2, `docs/BLIND-TEST.md`). **Settings, Keyboard speed** is one number and one verdict, the rest is folded.
 - **While adding a keyboard** each step names it, and shows only what is next: after the install the
   key check, then the old settings, then Actuation. "Add another keyboard" asks for the other one.
 - **Not saved is never shown as saved:** a save that failed leaves the change open, the picture reads
   the keyboard again, and a change lost to other keys, another profile or the cable is said.
+- **Two Soul keyboards** plugged in: the menu under the name has "Show the other Soul keyboard" (3.2).
+- **Without a mouse** (3.2): the picture is one Tab stop, the arrow keys move in it, Enter picks. Esc held for a second
+  gets out of the parts that take every key press. `tests/a11y_ui.cjs`, also at 125 to 200 %.
+- **Letters** on the caps follow the PC's layout (3.2, `keycode.mjs`); the number row stays as it is.
 - **After an install** Actuation starts with two steps: pick a setup, Check my keys (firstrun.mjs).
 - **Words:** what a thing does is one line or a "?" note. The long reasons are in folds.
 
