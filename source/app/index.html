@@ -2927,7 +2927,9 @@ async function loadProfile(to = null) {
   paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
   shell.profiles();
   if (kpRows.length && dnaProfile !== profile) { dnaProfile = profile; drawDna(lastUnfired); }
-  for (const f of f208) f.refresh();
+  // Two jobs on one key works from its own list: read before anything says done
+  for (const f of f208) if (f !== keyJobs) f.refresh();
+  await keyJobs.refresh();
 }
 async function start(...how) {
   await turn;   // a save still going on belongs to the last keyboard
