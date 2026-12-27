@@ -7,6 +7,8 @@
  * before and after it. Off by LC_MOST counts on average over 16 of them, twice in
  * a row, or by far more once: no more live readings until the next power-up. (A
  * key too fast for the main loop is off by a few counts too, but never 32 times)
+ * What is that far off counts on with the next key: a key whose readings jump
+ * comes and goes, and starting again each time took up to 190 ms (round 9).
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
@@ -46,7 +48,9 @@ static inline void live_check_keys(live_check_t *c, const uint8_t *keys,
 static bool live_check(live_check_t *c, uint8_t key, uint32_t seq,
                        int32_t own16, int32_t raw16) {
   if (c->key == LC_NONE) {
-    memset(c, 0, sizeof(*c));
+    if (c->sum <= LC_FAR * 16 * c->n)
+      memset(c, 0, sizeof(*c));
+    c->seq = 0;
     c->key = key;
   }
   if (key != c->key)
@@ -57,11 +61,13 @@ static bool live_check(live_check_t *c, uint8_t key, uint32_t seq,
     c->sum += (uint32_t)(own16 < lo ? lo - own16 : own16 > hi ? own16 - hi : 0);
     if (++c->n == LC_READINGS) {
       const bool off = c->sum > LC_MOST * 16 * LC_READINGS;
-      if (off && (c->again || c->sum > LC_FAR * 16 * LC_READINGS))
-        return true;
+      const bool bad =
+          off && (c->again || c->sum > LC_FAR * 16 * LC_READINGS);
       c->again = off;
       c->n = 0;
       c->sum = 0;
+      if (bad)
+        return true;
       if (!off) {
         c->key = LC_NONE;
         return false;

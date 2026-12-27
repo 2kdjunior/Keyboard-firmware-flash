@@ -146,7 +146,7 @@ def main():
     if "live" not in OPT:                   # (live=1: only the live readings)
         bm.checks(Kb, names, ms=0.4)
     if "mux" in names:
-        bm.live_checks(Kb)
+        bm.held_checks(Kb)
     print(f"\n{len(bm.FAILS)} failed" if bm.FAILS else "\nall checks passed")
     sys.exit(1 if bm.FAILS else 0)
 
