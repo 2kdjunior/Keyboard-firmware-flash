@@ -1442,8 +1442,16 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
 #endif
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
 #if defined(MATRIX_FILTER2)
-    // (Half the largest trend stands for the noise x10: mf2_calm_boot)
-    matrix_level(i, (noise_floor[i] + 1u) / 2u);
+    // Half the largest trend stands for the noise x10 (mf2_calm_boot)
+    uint32_t sd10 = (noise_floor[i] + 1u) / 2u;
+#if defined(MATRIX_NOISE_FLOOR) && defined(SOUL_SETTINGS_OFFSET)
+    // At least 3.2 counts until its noise has been measured, 1 to 2 seconds
+    // from now: it may have been quieter just now than it is (lights that are
+    // still off), and a level that is too low makes presses of noise
+    if (SOUL_NOISE_MEASURED(i) && sd10 < 32u)
+      sd10 = 32;
+#endif
+    matrix_level(i, sd10);
 #endif
 #if defined(MATRIX_NOISE_FLOOR)
     const uint32_t band =
