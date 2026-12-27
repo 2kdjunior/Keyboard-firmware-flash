@@ -109,7 +109,7 @@ for (const [what, o, re] of [
   ok("its updater takes longer files: the full Soul, in a length it takes", up.ok && !up.small && up.bytes.length % 1024 === 0 && up.bytes.length > kb(48) && up.pages.start >= up.base + up.bytes.length);
   const z = sample(1, kb(48)); new DataView(z.buffer).setUint32(4, u32(z, 4) - 0x8000, true);
   const zero = await soulFor({ ...at0, appOrigin: 0x08000000, stock: { bytes: z, base: 0x08000000 }, room: longer(kb(200)) });
-  ok("never past the maker's firmware when the bootloader may be behind it", !zero.ok && /what comes after/.test(zero.why));
+  ok("never past the maker's firmware when the bootloader may be behind it", !zero.ok && /very start of the chip/.test(zero.why));
   ok("not told how long a file may be: the small one when only that is no longer than stock", (await soulFor({ ...at0, stock: sample(1, kb(66)) })).small === true);
   // Flash nobody read the size of
   const s = sample(1, kb(90)), v = new DataView(s.buffer);

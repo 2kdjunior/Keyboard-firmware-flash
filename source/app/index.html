@@ -2429,10 +2429,12 @@ drawPalette();
 // Soul AT32 (any Artery AT32F405 board): recovery mode + key finder
 let at32Kb = null;
 async function connectSoul() {
+  // after an install or the key finder: what is next is on this page (said
+  // before the wait: autoAttach may be the one that connects it)
+  justInstalled = page === "home";
   const d = await waitFor((x) => x.vendorId === SOUL_USB.vendorId && x.productId === SOUL_USB.productId && hasPage(x, SOUL_USB.usagePage), 15000);
-  if (!d) { status("Soul did not show up. Unplug the keyboard and plug it back in.", "bad"); return scan(); }
+  if (!d) { justInstalled = false; status("Soul did not show up. Unplug the keyboard and plug it back in.", "bad"); return scan(); }
   if (!(kb && kbDevice === d)) { kb = null; at32Kb = null; }
-  justInstalled = page === "home";   // after an install or the key finder: what is next is on this page
   await attach(d);
   await scan();
 }
@@ -2494,7 +2496,6 @@ const boxes = () => loadBoxes({
   sparklink: () => ({ kb: () => (pretend ? null : kb), vendor: () => at32ui.info?.vendor || 0, status, desktop }),
   opencase: () => ({ connectSoul: () => connectSoul().catch((e) => status(e.message, "bad")), status, desktop }),
 });
-if (new URLSearchParams(location.search).has("boxes")) await boxes();   // page tests
 $("moreways").addEventListener("toggle", boxes);
 $("addother").addEventListener("click", boxes);
 navigator.usb?.addEventListener("connect", boxes);
@@ -3003,6 +3004,7 @@ createProgram({ $, desktop, status, woke,
 shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true } : null),
   findAgain: () => at32ui.forget(kb || at32Kb), done: () => goPage("keys") });
 paintKeys(); drawPairs(); showMode(); drawSocd(); drawGame();
+if (new URLSearchParams(location.search).has("boxes")) await boxes();   // page tests (last: every button works before this waits)
 </script>
 </body>
 </html>

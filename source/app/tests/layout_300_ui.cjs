@@ -94,7 +94,7 @@ const WITH_PICTURE = ["keys", "keymap", "socd", "extras", "bygame", "light", "li
   ok(true, "and back with the keyboard");
 
   // ---- "?" notes and the keyboard menu
-  await page.click('[popovertarget="h-rt"]');
+  await page.click('[popovertarget="h-rt"]'); await page.waitForTimeout(100);
   ok(await page.isVisible("#h-rt") && (await page.getAttribute('[popovertarget="h-rt"]', "aria-expanded")) === "true", "? opens its note");
   await page.keyboard.press("Escape"); await page.waitForTimeout(250);
   ok(!(await page.isVisible("#h-rt")), "Esc closes it");

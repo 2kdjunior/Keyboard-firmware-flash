@@ -624,11 +624,11 @@ export function createAt32UI(ctx) {
     const block = fs.finder.buildBlock(fs.keys, { name: $("fname").value || "My keyboard", timing });
     await fs.finder.commit(block);
     try { await fs.finder.kb.cmd(1); } catch { /* restarting */ }   // libhmk COMMAND_REBOOT
-    ctx.setBusy(false);
     $("fask").textContent = "Saved. The keyboard restarts with its keys working.";
     status(`Key finder done: ${fs.keys.length} keys saved on the keyboard. Reconnecting…`, "ok");
     hideFinder();
     await ctx.sleepMs(2000);
+    ctx.setBusy(false);   // not before: the restart would connect by itself and skip what is next
     await ctx.connectSoul();
   }
 
