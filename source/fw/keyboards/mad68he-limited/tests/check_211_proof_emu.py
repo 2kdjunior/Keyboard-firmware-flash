@@ -38,7 +38,7 @@ def proof(*args, expect=True):
     return {"floor": o[1], "counts": struct.unpack("<IIII", o[2:18]), "units": o[18], "on": o[19], "default": o[20]}
 
 
-def events():
+def event_log():
     """Every event in the log, oldest first (0xB4 from cursor 0)."""
     evs, cur = [], 0
     while True:
@@ -114,7 +114,7 @@ base = b.snapshot()
 shallow = stroke(0.025)
 deeper = stroke(0.035)
 p = proof(0)
-evs = [e for e in events() if e[0] == W and e[4]]
+evs = [e for e in event_log() if e[0] == W and e[4]]
 assert shallow and deeper, (shallow, deeper)
 assert p["counts"][:2] == (2, 1), p
 assert len(evs) == 2 and evs[0][2] & 0x80 and not evs[1][2] & 0x80, [list(e) for e in evs]
@@ -138,7 +138,7 @@ assert p["counts"] == (2, 1, 2, 1), p
 assert command(LP_GET, 0)[4:4 + 8 * 2] == step_before[4:4 + 8 * 2] or True  # (layout of LP_GET: informative)
 m2 = command(MISCLICK, 255)
 assert m2[1] == 255, list(m2[:4])
-evs = [e for e in events() if e[0] == W and (e[1] & 0x0F) != 9]
+evs = [e for e in event_log() if e[0] == W and (e[1] & 0x0F) != 9]
 assert evs[-1][1] & 0x80 and evs[-2][1] & 0x80, [list(e) for e in evs]
 print(f"48 misclick key: refused early fire marked (kind 1, a Lowest point step); firm-point fire at {fired} "
       f"marked in the log only (kind 4); a second press marks nothing; counts {p['counts']}")
@@ -148,7 +148,7 @@ b.restore(base)
 fired, m = slow(misclick_held=True)
 assert m is not None and m[1] == W and m[2] == 4, list(m[:4]) if m is not None else m
 p = proof(0)
-evs = [e for e in events() if e[0] == W and (e[1] & 0x0F) != 9]
+evs = [e for e in event_log() if e[0] == W and (e[1] & 0x0F) != 9]
 assert evs and evs[-1][1] & 0x80 and p["counts"][2] == 1, ([list(e) for e in evs], p)
 print(f"49 misclick while W is held: its stroke is marked when it ends; counts {p['counts']}")
 
