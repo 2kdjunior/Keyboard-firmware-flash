@@ -3248,7 +3248,7 @@ const program = createProgram({ $, desktop, status, woke,
 wireFeedback({ desktop, info: program.info, details: async () => (kb ? testReport(ctx208, { keyTest: keyTestResult, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() }) : ""),
   about: () => ({ keyboard: kb || at32Kb ? `${kbName || kbDevice?.productName || ""}${pretend ? " (pretend)" : ""}` : "", version: kb || at32Kb ? $("devfw").textContent : "", step: ["live", "check", "fired"].includes(page) ? "Test page" : "" }) });
 // The wizard for any other keyboard, when this program has it (app/addkb)
-shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true } : null),
+shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true, finds: !!BOARD.at32 } : null),
   // Finished: the old settings first when they wait to be brought across, else the first steps on Actuation
   picture: () => (kb && !pretend ? { layout: BOARD.layout, codes: keymap[0] || BOARD.defaultKeymap[0], name: keyName } : null),
   findAgain: () => at32ui.forget(kb || at32Kb), done: () => { $("nextstep").classList.remove("hidden"); $("caliboffer").innerHTML = "";

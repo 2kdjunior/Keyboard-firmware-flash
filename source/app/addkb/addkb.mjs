@@ -12,7 +12,8 @@
 // The page may hand over hooks (setAddKbPage), all optional:
 //   scan()          look at the keyboards again
 //   connectSoul()   connect to a keyboard that runs Soul
-//   soul()          null, or { setUp } for the Soul keyboard connected now
+//   soul()          null, or { setUp, finds } for the Soul keyboard connected now
+//                   (finds: its keys come from the key finder, not from its firmware)
 //   link()          the connection to it (app/protocol.mjs Keyboard)
 //   picture()       the keyboard on the page: { layout, codes, name(k) }
 //   done()          the owner is finished: go to the settings
@@ -512,11 +513,11 @@ export function mountAddKb(el, env = {}) {
     back: () => {
       const learnt = S.way?.kind === "learn", id = learnt ? null : S.way?.caseOpen || !BOXES[S.way?.box]?.drive ? S.way?.box || "soul" : S.way.box;
       const b = id ? BOXES[id] : null;
-      const again = S.why === "keys";
+      const again = S.why === "keys", finds = again && page.findAgain && soulState()?.finds !== false;   // (keys built into its Soul: there is nothing to search)
       return {
-        html: `<div><h2>${again ? "Some keys are wrong" : "Put the stock firmware back"}</h2><p>${again ? "Run the key search again to find them, or go back to the maker's firmware." : learnt ? "Soul comes off and the firmware you saved goes back on. Your keyboard stops typing for up to a minute." : "Soul comes off and the maker's firmware goes back on, the same way it went off."}</p></div>${b?.drive ? details() : ""}`,
+        html: `<div><h2>${again ? "Some keys are wrong" : "Put the stock firmware back"}</h2><p>${finds ? "Run the key search again to find them, or go back to the maker's firmware." : again ? "Keep Soul and try Recalibrate first (Test, then Check keys). Still wrong? Go back to the maker's firmware." : learnt ? "Soul comes off and the firmware you saved goes back on. Your keyboard stops typing for up to a minute." : "Soul comes off and the maker's firmware goes back on, the same way it went off."}</p></div>${b?.drive ? details() : ""}`,
         main: learnt ? ["Put my stock firmware back", () => backLearned("soul")] : b?.drive ? ["Put my stock firmware back", null, true] : null,
-        more: [again && page.findAgain ? ["Find my keys again", async () => { await page.findAgain(); go("finder"); }] : null, ["Keep Soul", () => go("keys")]],
+        more: [finds ? ["Find my keys again", async () => { await page.findAgain(); go("finder"); }] : null, ["Keep Soul", () => go("keys")]],
         ready(box) {
           if (learnt) return;
           useBox(id, b?.drive ? $(".akb-in") : box);
