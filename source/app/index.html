@@ -505,7 +505,7 @@ import { createLights } from "./lightsui.mjs";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
 import { checkFirmwareFile } from "./fwcheck.mjs";
 import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
-import { onlyOne, kept as keptCopy } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
+import { newcomer, onlyOne, kept as keptCopy } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
 import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
 import { FIRMWARE_V1, FIRMWARE_AT32, FIRMWARE_CASEFREE } from "./devices.mjs";
@@ -1799,12 +1799,12 @@ async function install(k, bytes, update = false) {
   if (!up) throw new Error("The keyboard did not switch to update mode. Nothing was written. Unplug it, plug it back in, and try again.");
   rememberSeen([{ ...identify(up.vendorId, up.productId), vendorId: up.vendorId, productId: up.productId, devices: [up] }]);
   if (!up.opened) await up.open();
-  const before = await hidDevices();   // what is plugged in now is not the keyboard coming back
+  const before = await hidDevices(), fresh = newcomer(before);   // what is plugged in now is not the keyboard coming back
   onlyOne(before.filter(isUpdater), "in update mode");
   await writeImage(hidExchange(up), file.image, (f, t) => flashShow(true, `Installing ${file.version}`, f, `${t} ${Math.round(f * 100)}%`));
   try { await up.close(); } catch { /* it restarts */ }
   flashShow(true, `Installing ${file.version}`, 1, "Waiting for the keyboard to start");
-  const back = await waitFor((d) => !before.includes(d) && (isSoulDev(d) || (d.vendorId === target.vid && d.productId === target.pid)), 15000);
+  const back = await waitFor((d, i, all) => fresh(d, i, all) && (isSoulDev(d) || (d.vendorId === target.vid && d.productId === target.pid)), 15000);
   justInstalled = !!back && isSoulDev(back);
   if (update && back && isSoulDev(back)) {
     kb = null; kbDevice = null;
@@ -2746,7 +2746,7 @@ const statusLights = createStatusLights(Object.create(ctx208, { layerName: { val
 f208.push(statusLights); pageWatchers.push((name) => statusLights.page(name));
 // Blind test: which of two profiles is better for you, without knowing which is on (blindtest.mjs)
 import { createBlindTest } from "./blindtest.mjs";
-const blindTest = createBlindTest(Object.create(ctx208, { byGame: { get: () => watcher.on } }));
+const blindTest = createBlindTest(Object.create(ctx208, { byGame: { get: () => watcher.on }, followGame: { value: () => watcher.woke() } }));
 f208.push(blindTest); pageWatchers.push((name) => blindTest.page(name));
 // Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
 import { createStrafe } from "./strafe.mjs";
