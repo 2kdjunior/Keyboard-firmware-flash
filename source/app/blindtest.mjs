@@ -271,6 +271,10 @@ export function createBlindTest(ctx) {
     return JSON.stringify(parts);
   }
 
+  // The program closed or reloaded in the middle: your own profile back on. What
+  // is kept (KEEP) sees to it at the next start when this came too late
+  globalThis.addEventListener?.("pagehide", () => { if (run) run.kb.cmd(CMD.SET_PROFILE, run.home, 1).catch(() => {}); });
+
   // ---------- the window ----------
   function build() {
     dlg = document.createElement("dialog");
@@ -465,7 +469,9 @@ export function createBlindTest(ctx) {
     listen(false); r.hear = null; asked = null;
     if (dlg?.open) dlg.close();
     if (r.kb !== ctx.kb) return;
-    if (!(await home(r))) note = `${note ? note + " " : ""}The keyboard may still be on another profile. Pick ${nameOf(r.home).toLowerCase()} at the top.`;
+    const back = await home(r);
+    if (ctx.byGame) ctx.followGame?.();   // turned on meanwhile (the tray): now it is its turn
+    if (!back) note = `${note ? note + " " : ""}The keyboard may still be on another profile. Pick ${nameOf(r.home).toLowerCase()} at the top.`;
   }
   async function stop(why) {
     const r = run;
@@ -553,10 +559,11 @@ export function createBlindTest(ctx) {
         try { left = JSON.parse(store()?.getItem(key) || "null"); } catch { store()?.removeItem(key); }
         if (left) {
           const now = await kb.profile().catch(() => null);
-          if (ctx.byGame || now === left.home || (now !== null && !left.test?.includes(now))) store()?.removeItem(key);
+          if (now === left.home || (now !== null && !left.test?.includes(now))) store()?.removeItem(key);
           else if (now !== null) {
             try {
               await select(kb, left.home); store()?.removeItem(key);
+              if (ctx.byGame) ctx.followGame?.();
               await ctx.showProfile(left.home);
               ctx.status(`Back on ${nameOf(left.home).toLowerCase()}: a blind test was cut off.`, "ok");
             } catch { note = `A blind test was cut off. Pick ${nameOf(left.home).toLowerCase()} at the top to go back.`; }

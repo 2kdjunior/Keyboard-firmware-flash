@@ -275,7 +275,7 @@ const usbMock = () => {
   window.askKb = async (f) => f(new (await import("/protocol.mjs")).Keyboard(async (o) => Uint8Array.from(await fk(o))));
   Object.defineProperty(navigator, "hid", { value: { getDevices: async () => [...hid], requestDevice: async () => [...hid], addEventListener: (t, f) => L[t]?.push(f), removeEventListener() {} } });
   Object.defineProperty(navigator, "usb", { value: { getDevices: async () => [], requestDevice: async () => { throw new Error("none"); }, addEventListener() {} } });
-  window.soulDesktop = { onCatcher() {}, readBundled: async () => new Uint8Array(8), watchGames: async () => ({ ok: true, current: null }), onForeground() {}, keepBackup: async () => {}, keptBackups: async () => [] };
+  window.soulDesktop = { onCatcher() {}, readBundled: async () => new Uint8Array(8), watchGames: async () => ({ ok: true, current: null }), onForeground: (f) => { window.front = f; }, onTrayWatch: (f) => { window.tray = f; }, keepBackup: async () => {}, keptBackups: async () => [] };
 };
 async function usb(browser) {
   const page = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage(), errors = [];
@@ -328,6 +328,34 @@ async function usb(browser) {
   await page.evaluate(() => plug());
   await page.clock.runFor(9000);
   ok(await page.evaluate(() => document.body.classList.contains("connected")), "and the keyboard connects again");
+
+  // Closed in the middle: your own profile is asked for on the way out
+  await practice(page);
+  await player(page, same, { seed: 23 });
+  await go();
+  for (let i = 0; i < 160 && (await active(page)) !== 1; i++) await page.clock.runFor(500);
+  ok((await active(page)) === 1, "on profile 2 in the middle");
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  await page.clock.runFor(1600);
+  ok((await active(page)) === 0, "the program closes: the keyboard goes back to profile 1");
+  await stopPlayer(page); if (!(await page.evaluate(closed))) await page.keyboard.press("Escape");
+  await page.clock.runFor(8000);
+
+  // Switch by game turned on from the tray in the middle of one, with a game in front
+  await page.evaluate(() => { const e = document.querySelector("#profile"); e.value = "2"; e.dispatchEvent(new Event("change")); return window.askKb((k) => k.setProfile(2)); });
+  await page.clock.runFor(3000);
+  await player(page, same, { seed: 24 });
+  await go();
+  for (let i = 0; i < 160 && (await active(page)) !== 1; i++) await page.clock.runFor(500);
+  await stopPlayer(page);
+  await page.evaluate(() => { window.tray(true); });
+  await page.clock.runFor(300);
+  await page.evaluate(() => window.front("cs2.exe"));
+  await page.clock.runFor(9000);
+  if (!(await page.evaluate(closed))) await page.evaluate(() => document.querySelector("#btstop").click());
+  await page.clock.runFor(12000);
+  ok(await page.evaluate(closed) && (await active(page)) === 0 && (await page.$eval("#profile", (e) => e.value)) === "0", "Switch by game turned on in the middle: page and keyboard end on the same profile, the game's");
+  await page.evaluate(() => window.tray(false)); await page.clock.runFor(1000);
 
   // Switch by game
   await page.click('.tabs button[data-tab="socd"]'); await page.click('.subtabs button[data-tab="bygame"]');
