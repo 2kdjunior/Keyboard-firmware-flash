@@ -115,7 +115,7 @@ def brush():
     n = 500
     seen = 0
     for line in run("sa_brush_test", n, 1).splitlines():
-        m = re.match(r"(.+?)  +(brush|dead stop|drag|shift|knock) +\|(.*)\| all +([\d.]+) per 1,000(.*)", line)
+        m = re.match(r"(.+?)  +(brush|dead stop|drag|shift|knock) +\|(.*)\| all +([\d.]+), wrong +[\d.]+ per 1,000(.*)", line)
         if not m:
             continue
         seen += 1
