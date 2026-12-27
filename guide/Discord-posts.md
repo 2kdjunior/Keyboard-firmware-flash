@@ -2,27 +2,27 @@
 
 Post them in this order: paste the text, then add the pictures (from the `images` folder). Discord takes 2,000 characters a post, and every post fits.
 
-For Soul HE 3.1.0.
+For Soul HE 3.2.0.
 
 ---
 
-## Post 1 (1054 characters)
+## Post 1 (1082 characters)
 
 Pictures: none
 
 ```
-# Soul HE 3.1: the guide
+# Soul HE 3.2: the guide
 Soul HE is a Windows program for **Hall effect keyboards**. It puts the **Soul firmware** on, and then you set your keys: Rapid Trigger, how early they fire, SOCD, lights and more.
 
-**New in 3.1:** change a key on every profile at once, controller mode for racing games, a check for keys that press by themselves.
+**New in 3.2:** many fixes in installing, going back and saving, and a blind test that finds out which of two profiles is better for you.
 
 **Read this first**
 - Almost every keyboard says **Not tried on a real one yet**. It works in our tests on a PC with a pretend keyboard. It can still go wrong. Need your keyboard tonight? Wait.
 - Tried for real so far: MadLions **MAD68 HE Limited**, MadLions **MAD Light 60 HE**, Attack Shark **X68 HE** (case opened once).
-- Use the **cable**. Keep a mouse at hand. **Never unplug while a bar is moving.**
+- Use the **cable**. Plug in one keyboard. Keep a mouse at hand. **Never unplug while a bar is moving.**
 
 **1. Get it**
-1. Download **Soul-HE-3.1.0.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
+1. Download **Soul-HE-3.2.0.exe**: https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest
 2. Double-click it. Nothing is installed.
 3. **Windows protected your PC**? Press **More info**, then **Run anyway**. The program is not signed.
 4. Plug in your keyboard. Soul HE finds it.
@@ -30,18 +30,18 @@ Soul HE is a Windows program for **Hall effect keyboards**. It puts the **Soul f
 
 ---
 
-## Post 2 (671 characters)
+## Post 2 (705 characters)
 
 Pictures: images/02-found.webp, images/03-install.webp, images/05-press-every-key.webp
 
 ```
 **2. Put Soul on a keyboard Soul HE knows**
 Press **Start**. One big button on each screen:
-1. **Save my stock firmware**: your way back, kept on your PC.
+1. **Save my stock firmware**: the maker's file, your way back, kept on your PC.
 2. **Install Soul**: about a minute. Leave the cable in.
 3. **Show Soul your keys**, if it asks: pick the shape, hands off for a minute, then press each key it asks for.
 4. **Press every key once**: they turn green.
-5. **Pick a quick setup** and play.
+5. **Set up my keys**: pick a quick setup and play.
 
 Keychron: plug in with a button held. Wooting and NuPhy: the maker's own updater is your way back.
 :warning: Some RongYuan boards (Attack Shark, Akko, Ajazz, ...) have no stock file to save. Then there is **no way back**, and Soul HE asks first. Not sure? Say no.
@@ -67,13 +67,13 @@ Did it work? Press **Share what I learned**. The next owner of the same keyboard
 
 ---
 
-## Post 4 (548 characters)
+## Post 4 (590 characters)
 
 Pictures: images/07-other-ways.webp, images/14-open-once.webp, images/15-settings-only.webp
 
 ```
 **4. The other ways**
-- **Open the case once**: for when the first two don't work. The whole chip is saved first. Some keyboards need one pad touched while you plug in, others a small USB probe (a Raspberry Pi Pico works). A locked chip is left alone.
+- **Open the case once**: for when the first two don't work. The whole chip is saved first (on WCH chips you bring the maker's file). Some keyboards need one pad touched while you plug in, others a small USB probe (a Raspberry Pi Pico works). A locked chip is left alone.
 - **Settings only**: some keyboards can't take Soul, like DrunkDeer. Soul HE can still change press depth and Rapid Trigger in the maker's own firmware.
 - **Can't**: Razer, Logitech G, most SteelSeries and others with locked updates or a chip Soul has no version for. Soul HE says so in one line.
 ```
@@ -99,7 +99,7 @@ Rules change. Check your game's rules yourself.
 
 ---
 
-## Post 6 (563 characters)
+## Post 6 (635 characters)
 
 Pictures: images/33-socd.webp, images/38-lowest-point.webp, images/40-watch-keys.webp, images/42-settings.webp
 
@@ -107,7 +107,7 @@ Pictures: images/33-socd.webp, images/38-lowest-point.webp, images/40-watch-keys
 **6. The other pages**
 - **Keys**: what each key does, Fn layer, two jobs on one key.
 - **Game keys**: SOCD, Quick Stop, Multi-tap, switch profile by game. CS2 kicks for SOCD and Quick Stop.
-- **Key Print**: record 5 to 10 minutes of play, then **Auto optimise**. Also Lowest point mode, misclick protection and drills. It never keeps what you type.
+- **Key Print**: record 5 to 10 minutes of play, then **Auto optimise**. Also Lowest point mode, misclick protection and drills. **Blind test** (Practice) says which of two profiles is better for you. It never keeps what you type.
 - **Lights**: effect, colour, brightness.
 - **Test**: watch keys live, check them, and see why a key fired.
 - **Settings**: polling rate, backup and share, keyboard speed, firmware.
@@ -116,15 +116,16 @@ Profiles 1 to 4 are at the top.
 
 ---
 
-## Post 7 (789 characters)
+## Post 7 (979 characters)
 
 Pictures: images/16-stock-back.webp
 
 ```
 **7. Going back, and when something goes wrong**
-**Stock firmware back:** Settings > Firmware > **Put the stock firmware back**. Your copy is also in `Documents\Soul HE\stock-backup`. Keep that folder.
+**Stock firmware back:** Settings > Firmware > **Put the stock firmware back**. Keychron: plug in with the button held, then **Back to stock**. Wooting, NuPhy: the maker's updater. Your files are in `Documents\Soul HE\stock-backup`. Keep that folder.
 - **Not found?** Other cable, other USB port, no hub. Close the maker's app and web page.
-- **Cable came out?** Plug it back in and press **Finish the install**.
+- **Cable came out?** Plug it back in and press **Finish the install** or **Install Soul** again.
+- **Two keyboards, it says?** Unplug the other one and try again.
 - **Soul did not start?** Unplug, wait five seconds, plug in. Then **Put my stock firmware back**.
 - **A key fires when you brush it?** Test > Watch keys > **Make this key stricter**.
 - **Settings gone?** Look at the profile number at the top.
