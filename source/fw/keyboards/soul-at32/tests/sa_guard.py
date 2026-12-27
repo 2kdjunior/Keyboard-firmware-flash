@@ -55,9 +55,9 @@ NEVER, SLOW = 4, 24
 WAYS = ("brush", "dead stop", "drag", "shift", "knock")
 # The keen settings on other boards, all five ways together, of 1,000 those that
 # never were at the point, or never fast enough there: round 9 before a very
-# shallow point asked for a count more 21 and 66, after that 5 and 49 (3.1.1: 7
+# shallow point asked for a count more 21 and 66, after that 4 and 29 (3.1.1: 7
 # and 56)
-KEEN = {"x68l": 12, "mad68": 60}
+KEEN = {"x68l": 12, "mad68": 48}
 
 bad = 0
 

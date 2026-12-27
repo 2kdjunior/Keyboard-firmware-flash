@@ -2506,11 +2506,11 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     // edge of the noise, and the filter is right behind the finger: one that
     // stopped a few hundredths of a millimetre short of a very shallow point
     // (up to half a millimetre) pressed the key. The first press there takes
-    // three quarters of a count more, or a whole one on a noisy key. (Not one
-    // that comes down over its speed limit: that is no finger that stops)
+    // a unit more, which is a count there. (Not one that comes down over its
+    // speed limit: that is no finger that stops)
     if (intent_state[i].phase == INTENT_IDLE && confirm_us != MT_OVER &&
         firm - 1u < 32u) {
-      first = (uint8_t)(firm + (EMA_FRAC(i) < mf2_key[i].calm / 4 - 4));
+      first = (uint8_t)(firm + 1u);
 #if defined(MATRIX_RT_GUARD_SLOW)
       // (Not read as often as on the 8000 Hz boards: also a count over its
       // noise, two on a noisy key)
