@@ -140,10 +140,12 @@ const mock = () => {
   // (SOCD only with its box ticked: CS2 and FACEIT ban it)
   await p.click("details.tuck:has(#autosocd) > summary");
   await p.check("#autosocd");
+  ok((await p.$$("#autoplanlist li")).length >= 8, "what changes on each key, before it is written: " + (await p.textContent("#autoplanlist li")));
   await p.click("#autoopt");
   await p.waitForFunction(() => /Done: \d+ keys? optimised|Nothing|stopped/.test(document.querySelector("#autoresult").textContent), null, { timeout: 30000 });
   const res = await p.textContent("#autoresult");
   ok(/Done: \d+ keys optimised/.test(res) && +res.match(/Done: (\d+)/)[1] >= 8, "Auto optimise: " + res.slice(0, 120));
+  ok(!(await p.$$eval("#autoplanlist li", (e) => e.filter((x) => /\u2192/.test(x.textContent)).length)), "every key has the numbers the plan said (this is the real firmware)");
   ok(/A \+ D: SOCD (last input wins|deeper key wins)/.test(res), "Auto optimise writes SOCD on A + D");
   await p.click("#autoundo");
   await p.waitForFunction(() => /Undone/.test(document.querySelector("#autoresult").textContent), null, { timeout: 30000 });

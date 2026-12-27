@@ -10,7 +10,7 @@ import { fakeKeyboard } from "../fake.mjs";
 import { mmText, snap, nudge, readNumber, speedText } from "../tune.mjs";
 import { readAll, putAll, createUndo, stopped } from "../undo.mjs";
 import { progress, progressLine, groupLine, groupsOf, resultLine, plannedKey, planWords } from "../printplan.mjs";
-import { pointsOf } from "../tryit.mjs";
+import { pointsOf, createStory, createExample } from "../tryit.mjs";
 import { GAMES } from "../games.mjs";
 let checks = 0, fails = 0;
 const ok = (c, m) => { checks++; if (!c) { fails++; console.log("FAIL", m); } };
@@ -178,6 +178,28 @@ for (const g of GAMES) for (const travel of [3200, 4000]) {
   ok(p({ point: 5 }, { ultra: true }, { ultraPoint: 6 }, 9) === '{"fast":null,"slow":5,"letgo":1}', "a slow point above the fast one: only the one that counts");
   ok(p({ rtDown: 0 }, { intent: true }, {}, 100) === '{"fast":8,"slow":116,"letgo":91}', "Intent Trigger alone: its own let-go distance");
   ok(p({}, {}, { lowest: { point: 6, firm: 38 } }, 50) === '{"fast":6,"slow":38,"letgo":42}', "Lowest point mode: what it learnt decides");
+}
+// ---- Try it in words: slow, fast, not deep enough, and pressed again without coming up
+{
+  const mm = (u) => mmText(u, 4000), act = { point: 116, rtDown: 11, rtUp: 11 }, soul = { intent: true, ultra: false, itPoint: 8, itLift: 9 };
+  const run = (story, p, rt, list) => { let t = 0; const out = []; for (const [travel, pressed, byIntent] of list) { const x = story.step({ travel, pressed: !!pressed, byIntent: !!byIntent }, p, rt, t += 40, mm); if (x !== out.at(-1)) out.push(x); } return out; };
+  const p = pointsOf({ act, soul }), s = createStory();
+  ok(/slowly/.test(s.next(p, true)), "first: press slowly");
+  ok(run(s, p, true, [[0], [10], [40], [80], [100], [120, 1], [200, 1], [0]]).join(" | ") === " | going down, not fired yet | slow, so it waits for 1.82 mm | slow press, fired at 1.82 mm", "a slow press");
+  ok(/fast/.test(s.next(p, true)), "then: press fast");
+  ok(run(s, p, true, [[90, 1, 1], [230, 1, 1], [0]]).join(" | ") === "fast press, fired at 0.13 mm", "a fast press");
+  ok(/lift it a little/.test(s.next(p, true)) && s.next(p, false) === "", "then: lift and push, only with Rapid Trigger on");
+  ok(run(s, p, true, [[230, 1, 1], [150], [150], [180, 1], [230, 1], [0]]).join(" | ") === "fast press, fired at 0.13 mm | let go, and still half down | pressed again, without coming up | fast press, fired at 0.13 mm, and pressed again" && s.next(p, true) === "", "pressed again half way, and nothing left to try");
+  ok(run(s, p, true, [[20], [40], [60], [60], [40], [20], [0]]).at(-1) === "not deep enough, did not fire", "a slow press that stops short");
+  ok(run(s, p, true, [[60], [0]]).at(-1) === "let go", "a tap between two readings is not called a press that did not fire");
+  const n = pointsOf({ act: { ...act, rtDown: 0 }, soul: { ...soul, intent: false } }), o = createStory();
+  ok(o.next(n, false) === "" && run(o, n, false, [[60], [120, 1], [0]]).at(-1) === "fired at 1.82 mm", "Normal: one point, no fast or slow");
+  // the pretend keyboard's example does each of them, with every kind of setting
+  for (const [a, x, want] of [[act, soul, "again,fast,slow"], [{ ...act, rtDown: 0, rtUp: 0 }, soul, "fast,slow"], [act, { ...soul, intent: false }, "again,slow"]]) {
+    const q = pointsOf({ act: a, soul: x }), st = createStory(), ex = createExample(), rt = { down: a.rtDown, up: a.rtUp };
+    for (let t = 0; t < 22000; t += 33) st.step(ex(t, q, rt), q, !!a.rtDown, t, mm);
+    ok([...st.did].sort().join() === want, "the example: " + [...st.did].sort().join());
+  }
 }
 console.log(`${checks} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);

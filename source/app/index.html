@@ -893,12 +893,13 @@ const swallowKeys = (e) => {
   if (e.type !== "keydown" || e.repeat) return;
   if (e.key === "Tab") status("Hold Esc for a second to use the buttons.");
   if (e.key === "Escape") { const had = sel.has(escKey()); clearTimeout(escTimer); escTimer = setTimeout(() => {
-    if (pressPick) { togglePressPick(); if (sel.has(escKey()) !== had) pick(escKey(), false); $("presspick").focus({ focusVisible: true }); return; }
+    if (pressPick) { togglePressPick(); if (sel.has(escKey()) !== had) pick(escKey(), false);   // Esc itself was not meant
+      $("presspick").focus({ focusVisible: true }); return; }
     escDone = true;
     [...document.querySelectorAll("#keytestdone, #caldone, #calcancel, #gccancel, #deskcancel")].find((b) => b.checkVisibility())?.focus({ focusVisible: true });
   }, 900); }
 };
-const escKey = () => keyEls.findIndex((d, k) => (keymap[0] || BOARD.defaultKeymap[0])[k] === 41);
+const keyWith = (name) => (keymap[0] || BOARD.defaultKeymap[0]).findIndex((c, k) => k < N && kcName.get(c) === name), escKey = () => keyWith("KC_ESCAPE");
 window.addEventListener("keydown", swallowKeys, true); window.addEventListener("keypress", swallowKeys, true);
 window.addEventListener("keyup", (e) => { if (e.key === "Escape") clearTimeout(escTimer); }, true);
 function togglePressPick() {
@@ -2626,6 +2627,7 @@ const ctx208 = {
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
   keyName, label, lowestOn, lpPoint, loadProfile, goPage, undoAll, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
   page: () => page, keyEls: () => keyEls, mark: markKeys,
+  exampleKey: () => Math.max(0, keyWith("KC_W")),
   // Actuation with this one key picked
   openKey(k) { sel = new Set([k]); goPage("keys"); paintKeys(); fillKeyPanel(); },
   get numProfiles() { return $("profile").options.length || 1; },
