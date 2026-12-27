@@ -69,7 +69,7 @@ static uint16_t mux_matrix[CHAIN_ADDRESSES][ADC_NUM_MUX_INPUTS];
 static double b_settle = 20, b_conv = 26 / 12.0, b_irq = 1.2;
 #elif defined(SA_CHAIN) // (soul-hpm: one ADC, 31 clocks of 40 MHz)
 #define B_ADCS 1
-// (The movable images, any_chain_emu.py: B_CONV and B_IRQ from sa_live_run.sh)
+// (The movable images, any_chain_emu.py: CFLAGS="-DB_CONV=.. -DB_IRQ=..")
 #if !defined(B_CONV)
 #define B_CONV 31 / 40.0
 #define B_IRQ 0.5
@@ -77,6 +77,10 @@ static double b_settle = 20, b_conv = 26 / 12.0, b_irq = 1.2;
 static double b_settle = 20, b_conv = B_CONV, b_irq = B_IRQ;
 #else // (soul-ch58x: one reading after the other)
 #define B_ADCS 1
+#if !defined(B_SETTLE) // (4.5 us a conversion, 780 a scan: check_ch58x_walk_emu.py)
+#define B_SETTLE 60
+#define B_CONV 4.5
+#endif
 static double b_settle = B_SETTLE, b_conv = B_CONV, b_irq = 1;
 #endif
 // The scan's own time decides its constants (matrix_pace)

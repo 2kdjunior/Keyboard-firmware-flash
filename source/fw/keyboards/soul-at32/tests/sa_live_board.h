@@ -86,6 +86,12 @@ bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
   return (void)in, (void)out, *handled = false;
 }
 uint16_t analog_rest_hint(uint8_t key) { return (void)key, 0; }
+#if defined(SA_RAM_SHARED)
+void *sa_scratch(void) {
+  static eeconfig_profile_t scratch;
+  return &scratch;
+}
+#endif
 #endif
 
 // The rest of the driver (the readings are sa_live_test.c's)
