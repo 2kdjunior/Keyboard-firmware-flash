@@ -51,9 +51,23 @@ typedef struct {
 #else
 // (Three addresses with live keys: each is read every 161 us)
 #define MT_GAP_US 180u
+#if defined(MATRIX_LIVE_TURN_US)
+// (The MAD68 HE and Keychron boards: a key is read less often than on the 8000
+// Hz ones, and their filter is closer to the finger near the top: as long as on
+// a slow scan, nearly, and the whole floor)
+#define MT_HOLD(keys) 6u
+#define MT_OTHERS 2
+#define MT_MOVING 40
+#define MT_QUIET 0
+#else
 #define MT_HOLD(keys) (keys)
 #define MT_OTHERS 1
 #define MT_MOVING 24
+#endif
+#endif
+#if !defined(MT_QUIET)
+// A key with a level over this keeps the whole floor (matrix.c matrix_live_sure)
+#define MT_QUIET MF2_NOISY
 #endif
 // A reading is at most this much deeper than expected: lights that come on
 // are no finger. 1/256 counts
