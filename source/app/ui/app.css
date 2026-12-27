@@ -311,6 +311,7 @@ body.wizard:not(.connected) #home > :is(#devs, #at32rec:not(:has(> .recovery)), 
 body.wizard:not(.connected) #home:has(> #at32rec > .recovery) > #addkb { display:none; }
 body.wizard:not(.connected) #home { display:flex; flex-direction:column; } body.wizard #hero { order:1; padding:0 0 24px; } body.wizard #kbboxes { order:2; }
 body.wizard.connected.adding #home > :is(#devs, #at32rec, #mlgroup, #nextstep), body.wizard.connected.adding [data-panel=home] > #settings { display:none; }
+body.fresh #home > :is(#devs, #at32rec, #mlgroup, #kbboxes), body.fresh:has(#importbox:not(.hidden) #importgo:not(.hidden)) #nextstep { display:none; }
 body.wizard #home:not(:has(> #addkb > [data-screen=wait])) > #hero { display:none; }
 #kbboxes { margin-top:12px; } #kbboxes > div:empty { display:none; }
 #home.empty #moreways { text-align:center; } #home.empty:not(:has(> #addkb > [data-screen=wait])) #moreways, #home.empty #moreways[open] { text-align:left; }

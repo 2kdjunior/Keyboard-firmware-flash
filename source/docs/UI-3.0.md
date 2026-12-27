@@ -42,6 +42,10 @@ keys right under the drawing, profiles at the top.**
   newest change shows its Undo, and it puts back everything that change could touch.
 - **Key Print** says while it records which keys need more presses; after Stop it is one sentence
   and one button. **Settings, Keyboard speed** is one number and one verdict, the rest is folded.
+- **While adding a keyboard** each step names it, and shows only what is next: after the install the
+  key check, then the old settings, then Actuation. "Add another keyboard" asks for the other one.
+- **Not saved is never shown as saved:** a save that failed leaves the change open, the picture reads
+  the keyboard again, and a change lost to other keys, another profile or the cable is said.
 - **After an install** Actuation starts with two steps: pick a setup, Check my keys (firstrun.mjs).
 - **Words:** what a thing does is one line or a "?" note. The long reasons are in folds.
 

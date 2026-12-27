@@ -72,6 +72,8 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
     ok((await primaries(p)).join() === "All my keys work", "installed: one thing to do", (await primaries(p)).join());
     await main(p); await scr(p, "done"); await main(p); await p.waitForTimeout(400);
     ok(await p.isVisible("#importbox") && !(await p.isVisible("#addkb")), "then the maker's settings that wait to be brought across");
+    ok((await primaries(p)).join() === "Bring them across to profile 1", "and nothing else", (await primaries(p)).join());
+    await p.click('.tabs [data-tab="keys"]'); await p.click('.tabs [data-tab="board"]'); await p.click('.subtabs [data-tab="home"]'); ok(await p.isVisible("#devs"), "the Firmware page is whole again on the next visit");
     await p.click("#importlater"); await p.click("#nextgo"); ok(await p.isVisible("#firstrun .stepline"), "then the first steps on Actuation");
     await p.context().close();
   }
@@ -86,6 +88,10 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
     ok(!/knows this keyboard/.test(t) && /asks it which model it is/.test(t), "shared USB number: does not claim to know the model", t);
     await main(p); await p.waitForSelector(".akb-go:has-text('Check which model it is')"); ok(/which model it is first/.test(await txt(p)), "and the next step says why it asks", await txt(p));
     await p.context().close();
+  }
+  { // left in its update mode by an install that never finished
+    const p = await open(); await p.evaluate(() => { const T = window.__t, d = T.stock("A", {}); T.remove(d); T.add(new d.constructor(0x373b, 0x2027, "MadLions updater", [0xff], async () => {})); }); await scr(p, "found");
+    ok(/does not type until it gets one/.test(await txt(p)), "waiting in its update mode: says why it does not type"); await p.context().close();
   }
   { // the maker has no stock file
     const p = await open(); await p.evaluate(() => { window.__t.noStock = true; }); await stock(p, "V2", { pid: 0x1123, boot: 0x210e }); await scr(p, "found"); await main(p); await scr(p, "save");
@@ -102,6 +108,13 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
     await main(p); await scr(p, "save"); await p.waitForTimeout(1200); ok(await p.$('.akb[data-screen="save"]') && /MAD68 HE Limited/.test(await txt(p)), "the other one is added while this one stays plugged in");
     await main(p); await scr(p, "install"); await p.waitForTimeout(900); await main(p); await scr(p, "keys"); await p.waitForFunction((s) => document.querySelector("#devname").title === `Chip ID ${s}`, B).catch(() => {});
     ok((await p.getAttribute("#devname", "title")) === `Chip ID ${B}`, "and Soul on the other one is what the last step checks", await p.getAttribute("#devname", "title"));
+    await main(p); await scr(p, "done"); await main(p); await p.waitForTimeout(300); await p.click("#importlater"); ok(await p.isVisible("#firstrun .stepline"), "Not now to the old settings: straight on to the first steps");
+    await p.context().close();
+  }
+  { // two with Soul: the menu under the name switches
+    const p = await open(); await soul(p); await p.click("#devbtn"); ok(!(await p.isVisible("#devother")), "one Soul keyboard: no switch in the menu"); await p.keyboard.press("Escape");
+    await p.evaluate(async (s) => { window.__d.S2 = await window.__t.soul(s); }, B); await p.waitForTimeout(600); await p.click("#devbtn"); await p.click("#devother");
+    ok(await p.waitForFunction((s) => document.querySelector("#devname").title === `Chip ID ${s}`, B).then(() => true, () => false), "two: one click shows the other one");
     await p.context().close();
   }
   { // saved, not saved, and what the keyboard has
@@ -119,7 +132,8 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
     await slide(p, 180); await p.click("#savekeys"); ok(await says(p, /kept its own number/, "#status"), "it answers yes but keeps another number: said, not called saved", await status(p));
     await p.evaluate(() => { const d = window.__d.S; d.onReport = d.was; });
     await slide(p, 190); await p.click("#savekeys"); ok(await says(p, /^Saved 68 keys/, "#status"), "and a real save is just Saved", await status(p));
-    // the cable
+    // the cable, also while it is reading another profile
+    await p.click('[data-prof="2"]'); await unplug(p, "S"); await p.waitForTimeout(300); await soul(p); await says(p, /Connected/, "#status");
     await slide(p, 120); await unplug(p, "S"); await p.waitForTimeout(150);
     ok(/Not connected/.test(await p.innerText("header.top")) && !/Saved/.test(await p.innerText("#glsaved")), "unplugged: the top bar says so at once", await p.innerText("header.top"));
     ok(await says(p, /was unplugged.*not saved/i, "#status"), "and that the change was not saved", await status(p));

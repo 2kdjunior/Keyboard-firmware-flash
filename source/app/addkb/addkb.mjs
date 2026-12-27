@@ -299,7 +299,7 @@ export function mountAddKb(el, env = {}) {
       const w = S.way, i = S.info;
       const chips = [i.chip && `Chip: ${esc(i.chip)}`, `USB ${i.usb}`, S.facts.copy && "Stock firmware saved"].filter(Boolean);
       return {
-        html: `<div class="akb-pair"><div><h2>${esc(i.name)}</h2><p>${askFirst() ? "Many models share this USB number. Soul HE asks it which model it is." : esc(i.line)}</p><ul class="akb-tags">${chips.map((t) => `<li class="akb-tag">${t}</li>`).join("")}</ul></div>${board(shapeOf(i.name))}</div>
+        html: `<div class="akb-pair"><div><h2>${esc(i.name)}</h2><p>${askFirst() ? "Many models share this USB number. Soul HE asks it which model it is." : i.updating ? "It is waiting for a firmware. It does not type until it gets one." : esc(i.line)}</p><ul class="akb-tags">${chips.map((t) => `<li class="akb-tag">${t}</li>`).join("")}</ul></div>${board(shapeOf(i.name))}</div>
           ${twoLine()}<div class="akb-way"><h3>${esc(w.title)}</h3><p>${esc(w.line)} ${w.installs === false || w.kind === "settings" || w.box === "sonix" ? "" : "Soul takes the place of the maker's firmware and app. "}${BACK[w.back]}</p>
             <ul class="akb-tags">${badge(w)}<li class="akb-tag">${w.caseOpen ? "Case opened once" : "Case stays shut"}</li></ul>
             <p class="akb-small">${BADGE[w.tested].why}${w.needs.length > 1 ? ` You need: ${w.needs.filter((n) => n !== "tick" && n !== "case").map((n) => NEED[n].replace(/^(The|A)/, (m) => m.toLowerCase())).join(", ")}.` : ""}</p></div>`,

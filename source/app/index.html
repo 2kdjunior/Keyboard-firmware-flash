@@ -13,6 +13,7 @@
   <div class="devpill" id="devpill"><button class="devbtn" id="devbtn" type="button" popovertarget="devmenu"><span class="dot"></span><b id="devname">No keyboard</b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div class="menu" id="devmenu" popover><small id="devfw">Plug it in to start</small><small id="devprof"></small>
       <button type="button" data-go="home">Firmware and the way back</button>
+      <button type="button" id="devother" class="hidden">Show the other Soul keyboard</button>
       <button type="button" id="addother">Add another keyboard</button>
       <button type="button" data-go="board">Settings</button></div></div>
   <span class="hidden" id="pretendbar">Nothing here reaches a real keyboard</span>
@@ -1552,7 +1553,7 @@ async function scan() {
       if (stockFile) actions.push([`Rebuild Soul ${FIRMWARE_V1.version} from the stock firmware`, () => autoStart(k, stockFile, true)]);
     } else if (k.kind === "soul") {
       state = kb ? "The Soul firmware is on it. Its settings are in the pages on the left." : "Soul firmware found.";
-      if (kb && soulUpd) { state += updateLine(); actions.push(updateAction()); }
+      if (kb && soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = soulUpd.state !== "older"; }
       else if (fw && !kb) actions.push([`Reinstall Soul firmware ${fw.version}`, () => install(k, null)]);
       actions.push(["Put the stock MadLions firmware back…", () => pickFile(k)]);
     } else if (k.kind === "stock" && k.status === "family") {
@@ -1579,7 +1580,7 @@ async function scan() {
       const other = (kb || at32Kb) ? otherSoul(k) : null, first = k.devices.find(isSoulDev);
       if (other) {
         state += ` Two Soul keyboards are plugged in: the pages show ${kbName || "one of them"}.`;
-        actions.unshift(["Show the other Soul keyboard", async () => { kb = null; at32Kb = null; await attach(other); await scan(); }]);
+        actions.unshift(["Show the other Soul keyboard", () => showOther(other)]);
         noPrimary = false;
       } else if (!kb && !at32Kb && first && !busy) actions.unshift(["Show its settings", async () => { await attach(first); await scan(); }]);
     }
@@ -1996,7 +1997,7 @@ async function applyStock() {
   status(`Your MadLions settings are on profile ${profile + 1}.`, "ok");
 }
 $("importgo").addEventListener("click", () => save(applyStock).catch((e) => status("Could not bring the settings across: " + e.message, "bad")));
-$("importlater").addEventListener("click", () => { importHidden = true; $("importbox").classList.add("hidden"); status("You can bring them across later from the Settings page."); });
+$("importlater").addEventListener("click", () => { importHidden = true; $("importbox").classList.add("hidden"); if (document.body.classList.contains("fresh")) $("nextgo").click(); status("You can bring them across later from the Settings page."); });
 $("importagain").addEventListener("click", () => { importHidden = false; importUndo = null; $("importresult").innerHTML = ""; $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
   const v = stockForThis(); if (v) { v.applied = false; localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } showImport(); $("importbox").scrollIntoView({ behavior: "smooth" }); });
 $("importundo").addEventListener("click", async () => {
@@ -2627,7 +2628,7 @@ $("backno").addEventListener("click", () => { $("backbar").classList.add("hidden
 const tryIt = createTryIt(ctx208);
 pageWatchers.push(() => tryIt.look());
 const firstRun = createFirstRun(ctx208);
-pageWatchers.push(() => firstRun.page());
+pageWatchers.push((name) => { firstRun.page(); if (name !== "home") document.body.classList.remove("fresh"); });   // fresh: right after the wizard, only what is next
 const f208 = [firstRun, tryIt, travel, calib, createPresets(ctx208), createGuard(ctx208), share, winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
 // Two jobs on one key: tap-hold and toggle on the Keymap page (keyjobs.mjs)
@@ -2907,6 +2908,12 @@ function unplugged() {
   }, 2500);
 }
 // Two Soul keyboards plugged in: the page shows one at a time
+async function showOther(d) { kb = null; at32Kb = null; await attach(d); await scan(); }
+$("devmenu").addEventListener("beforetoggle", async (e) => {
+  const other = e.newState === "open" && (kb || at32Kb) && !pretend ? (await hidDevices()).filter(isSoulDev).find((d) => d !== kbDevice) : null;
+  $("devother").classList.toggle("hidden", !other);
+  $("devother").onclick = () => showOther(other).catch((x) => status(x.message, "bad"));
+});
 function otherSoul(k) {
   const all = k.devices.filter(isSoulDev);
   return all.length > 1 ? all.find((d) => d !== kbDevice) || null : null;
@@ -3032,7 +3039,9 @@ async function start(transport, isPretend, device = null) {
   // the 2.08 modules draw themselves after start() has finished
   setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });
 }
-$("profile").addEventListener("change", async () => { const p = +$("profile").value, gone = lost(); await showProfile(p); status(`Showing profile ${p + 1}. ${gone || "Switch the active profile on the keyboard with your profile key."}`); });
+$("profile").addEventListener("change", async () => { const p = +$("profile").value, gone = lost();
+  try { await showProfile(p); } catch (e) { return status(`Not done: ${goneWords(e)}.`, "bad"); }
+  status(`Showing profile ${p + 1}. ${gone || "Switch the active profile on the keyboard with your profile key."}`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
@@ -3106,7 +3115,7 @@ wireFeedback({ desktop, info: program.info, details: async () => (kb ? testRepor
 shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true } : null),
   // Finished: the old settings first when they wait to be brought across, else the first steps on Actuation
   findAgain: () => at32ui.forget(kb || at32Kb), done: () => { $("nextstep").classList.remove("hidden"); $("caliboffer").innerHTML = "";
-    if (!kb || $("importbox").classList.contains("hidden")) $("nextgo").click(); else { goPage("home"); document.querySelector(".app").scrollTop = 0; } } });
+    if (!kb || $("importbox").classList.contains("hidden")) $("nextgo").click(); else { goPage("home"); document.body.classList.add("fresh"); document.querySelector(".app").scrollTop = 0; } } });
 paintKeys(); drawPairs(); showMode(); drawSocd(); drawGame();
 if (new URLSearchParams(location.search).has("boxes")) await boxes();   // page tests (last: every button works before this waits)
 </script>
