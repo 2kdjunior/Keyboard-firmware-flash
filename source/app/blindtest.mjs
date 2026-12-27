@@ -159,8 +159,9 @@ export function judge(rounds, feels) {
   const feel = { picks, same: feels.filter((f) => f === null).length, p: fp, clear: fp <= ALPHA ? (picks[0] > picks[1] ? 0 : 1) : null };
   const won = [speed, slips, feel].map((x) => x.clear).filter((x) => x !== null);
   // Clear on one thing but leaning the other way on another is no win
-  const leans = [speed, slips].filter((x) => x.clear === null && x.p < 0.05).map((x) => (x.mean < 0 ? 0 : 1));
-  const kind = !won.length ? "same" : [...won, ...leans].every((w) => w === won[0]) ? "winner" : "trade";
+  const lean = (x) => (x.clear === null && x.p < 0.05 ? (x.mean < 0 ? 0 : 1) : null);
+  speed.lean = lean(speed); slips.lean = lean(slips);
+  const kind = !won.length ? "same" : [...won, speed.lean, slips.lean].every((w) => w === null || w === won[0]) ? "winner" : "trade";
   return { pairs: pairs.length, speed, slips, feel, kind, winner: kind === "winner" ? won[0] : null,
     close: kind === "same" && Math.min(speed.p, slips.p, feel.p) < 0.2 };
 }
@@ -179,7 +180,7 @@ export function madeUp(who, pairs = PAIRS, seed = 1, order = null) {
 
 // ---------- words ----------
 const about = (ms) => (ms < 9.5 ? Math.max(0.1, ms).toFixed(1) : Math.round(ms)) + " ms";
-export function resultWords(j, names) {
+export function resultWords(j, names, knew = "no") {
   const [a, b] = names, better = (w) => names[w], n = j.pairs;
   const worst = Math.max(Math.abs(j.speed.lo), Math.abs(j.speed.hi)), worstSlip = Math.max(Math.abs(j.slips.lo), Math.abs(j.slips.hi));
   const head = j.kind === "winner" ? (j.speed.clear === null && j.slips.clear === null ? `You prefer ${better(j.winner).toLowerCase()}` : `${better(j.winner)} is better for you`) : j.kind === "trade" ? "It is a trade" : "No clear difference";
@@ -187,21 +188,23 @@ export function resultWords(j, names) {
   if (j.speed.clear !== null) got.push(`${better(j.speed.clear)} was quicker`);
   if (j.slips.clear !== null) got.push(`${better(j.slips.clear)} slipped less`);
   if (j.feel.clear !== null) got.push(`you liked ${better(j.feel.clear)} better`);
-  const said = got.length ? got.join(", ") + (j.kind !== "trade" ? "." : new Set([j.speed.clear, j.slips.clear, j.feel.clear].filter((x) => x !== null)).size > 1 ? ". Pick what matters more to you."
-      : j.speed.clear === null ? ", but may have been slower." : j.slips.clear === null ? ", but may have slipped more." : ".")
+  // Not all one way: what else is clear, or only leaning
+  const split = new Set([j.speed.clear, j.slips.clear, j.feel.clear].filter((x) => x !== null)).size > 1;
+  const but = [[j.speed.lean, "quicker"], [j.slips.lean, "the one with fewer slips"]].filter(([w]) => w !== null).map(([w, t]) => `${better(w)} may be ${t}`);
+  const said = got.length ? `${[got.slice(0, -1).join(", "), got.at(-1)].filter(Boolean).join(" and ")}${j.kind !== "trade" ? "" : split ? ". Pick what matters more to you" : `, but ${but.join(" and ")}`}.`
     : j.close ? "One of them may be a little better, but this could still be luck. Another set would tell."
-      : "In this drill you did as well with one as with the other. Keep the one you like.";
+      : "This drill showed no difference between them. Keep the one you like.";
   return {
     head, said: said[0].toUpperCase() + said.slice(1),
     rows: [
       { id: "speed", name: "Speed", vals: j.speed.avg.map((x) => `${Math.round(x)} ms`), unit: "per switch",
         text: j.speed.clear !== null ? `${better(j.speed.clear)} was about ${about(Math.abs(j.speed.mean))} quicker per switch.`
-          : Number.isFinite(worst) ? `No clear difference. If there is one, it is under ${Math.ceil(worst)} ms per switch.` : "Too few rounds to say." },
+          : Number.isFinite(worst) ? `No clear difference. If there is one, it is most likely under ${Math.ceil(worst)} ms per switch.` : "Too few rounds to say." },
       { id: "slips", name: "Slips", vals: j.slips.total.map(String), unit: `in ${n} rounds`,
-        text: j.slips.clear !== null ? `${better(j.slips.clear)} slipped less: presses you didn't make, doubled presses, holds that dropped.`
-          : j.slips.total[0] + j.slips.total[1] === 0 ? "None with either." : Number.isFinite(worstSlip) ? `No clear difference. If there is one, it is under ${worstSlip.toFixed(1)} a round.` : "Too few rounds to say." },
+        text: j.slips.clear !== null ? `${better(j.slips.clear)} slipped less: stray presses while resting, missed or doubled presses, holds that dropped.`
+          : j.slips.total[0] + j.slips.total[1] === 0 ? "None with either." : Number.isFinite(worstSlip) ? `No clear difference. If there is one, it is most likely under ${worstSlip.toFixed(1)} a round.` : "Too few rounds to say." },
       { id: "feel", name: "Your pick", vals: j.feel.picks.map(String), unit: `of ${n} pairs`,
-        text: j.feel.clear !== null ? `You kept picking ${better(j.feel.clear)} without knowing which it was.`
+        text: j.feel.clear !== null ? `You kept picking ${better(j.feel.clear)}${knew === "no" ? " without knowing which it was" : ""}.`
           : j.feel.picks[0] + j.feel.picks[1] === 0 ? "They felt the same to you every time." : `Not more often than luck would give.` },
     ],
     a, b,
@@ -218,7 +221,7 @@ addStyle("blind-test", `
   #blindbox select { width:auto; }
   #blindbox .btpick { display:flex; gap:8px 14px; align-items:center; flex-wrap:wrap; margin:10px 0; }
   #blindbox .btpick label { width:auto; display:inline-flex; gap:8px; align-items:center; font-size:13.5px; }
-  #blindbox .bthead { font-size:22px; font-weight:650; margin:14px 0 2px; }
+  #blindbox .bthead { outline:none; font-size:22px; font-weight:650; margin:14px 0 2px; }
   #blindbox table { width:100%; border-collapse:collapse; margin:10px 0 4px; font-size:13.5px; }
   #blindbox th, #blindbox td { font-family:inherit; text-align:left; vertical-align:top; padding:9px 14px 9px 0; border-top:1px solid var(--line, #292b30); }
   #blindbox thead th { border-top:0; color:var(--dim, #aeb1ba); font-weight:500; }
@@ -227,7 +230,9 @@ addStyle("blind-test", `
   #blindbox td.n.won { color:var(--ok, #5fd08a); font-weight:650; }
   #blindbox td small { display:block; color:var(--faint, #8b8f9a); font-size:12px; font-weight:400; }
   dialog#blinddlg { width:100vw; height:100vh; max-width:none; max-height:none; margin:0; padding:0; border:0; background:var(--bg, #111214); color:var(--text, #efeff1); }
-  #blinddlg .bt { height:100%; box-sizing:border-box; padding:24px 28px; display:grid; grid-template-rows:auto 1fr auto; }
+  #blinddlg .bt { height:100%; box-sizing:border-box; padding:24px 28px; display:grid; grid-template-rows:auto 1fr auto; grid-template-areas:"top" "mid" "end"; }
+  #blinddlg .bttop { grid-area:top; } #blinddlg .btmid { grid-area:mid; } #blinddlg .btend { grid-area:end; }
+  #blinddlg .btask:focus { outline:none; }
   #blinddlg .bttop, #blinddlg .btend { display:flex; justify-content:space-between; align-items:center; gap:16px; color:var(--dim, #aeb1ba); font-size:13.5px; }
   #blinddlg .btmid { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:10px; }
   #blinddlg .btsay { font-size:34px; font-weight:650; line-height:1.2; }
@@ -252,7 +257,7 @@ export function createBlindTest(ctx) {
   // every key to be up). The last byte asks for no light on the number row:
   // firmware that doesn't know it takes no notice.
   async function select(kb, p) {
-    await kb.cmd(CMD.SET_PROFILE, p, 1);
+    await kb.cmd(CMD.SET_PROFILE, p, 1).catch((e) => { throw /refused/.test(e.message) ? new Error(`${nameOf(p).toLowerCase()} is not in use on this keyboard`) : e; });
     for (let i = 0; i < 30; i++) { if (await kb.profile() === p) return; await wait(100); }
     throw new Error(`the keyboard did not change to ${nameOf(p).toLowerCase()}`);
   }
@@ -271,20 +276,27 @@ export function createBlindTest(ctx) {
     dlg = document.createElement("dialog");
     dlg.id = "blinddlg"; dlg.setAttribute("aria-label", "Blind test");
     document.body.appendChild(dlg);
+    dlg.innerHTML = `<div class="sr" id="btlive" role="status"></div><div class="bt"></div>`;
     dlg.addEventListener("cancel", (e) => { e.preventDefault(); stop("Blind test stopped."); });
   }
   function screen(say, sub, { keys = null, bar = false, ask = null } = {}) {
     const r = run;
-    dlg.innerHTML = `<div class="bt"><div class="bttop"><span id="btwhere">${esc(r.where)}</span><button class="small" id="btstop">Stop (Esc)</button></div>
-      <div class="btmid"><div class="btsay" id="btsay" role="status">${esc(say)}</div><div class="btsub" id="btsub">${esc(sub)}</div>
+    dlg.querySelector(".bt").innerHTML = `<div class="btmid"><div class="btsay" id="btsay">${esc(say)}</div><div class="btsub" id="btsub">${esc(sub)}</div>
         ${keys ? `<div class="btkeys" aria-hidden="true">${keys.map((k) => `<b data-code="${esc(k)}">${esc(keyName(k))}</b>`).join("")}</div>` : ""}
         ${bar ? `<div class="btbar"><i id="btbar"></i></div>` : ""}
-        ${ask ? `<div class="btask">${ask.map(([id, text, main]) => `<button class="big ${main ? "primary" : ""}" data-ask="${id}">${esc(text)}</button>`).join("")}</div>` : ""}</div>
-      <div class="btend"><span>Eyes on the screen: on some keyboards the 1 to 4 keys light up when the profile changes.</span></div></div>`;
+        ${ask ? `<div class="btask" tabindex="-1" role="group" aria-label="${esc(say)}">${ask.map(([id, text, main]) => `<button class="big ${main ? "primary" : ""}" data-ask="${id}">${esc(text)}</button>`).join("")}</div>` : ""}</div>
+      <div class="bttop"><span id="btwhere">${esc(r.where)}</span><button class="small" id="btstop">Stop (Esc)</button></div>
+      <div class="btend"><span>${r.lit ? "Keep the 1 to 4 keys covered: they light up when the profile changes." : ""}</span></div>`;
+    aloud();
     dlg.querySelector("#btstop").addEventListener("click", () => stop("Blind test stopped."));
-    if (ask) return new Promise((res) => { asked = res; dlg.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => { asked = null; res(b.dataset.ask); })); });
+    // Tab goes to the answers first. None of them has the focus yet, so a
+    // finger still drumming on Space or Enter answers nothing
+    if (ask) return new Promise((res) => {
+      dlg.querySelector(".btask").focus(); asked = res; dlg.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => { asked = null; res(b.dataset.ask); })); });
   }
-  const say = (id, text) => { const e = dlg.querySelector(id); if (e.textContent !== text) e.textContent = text; };
+  const say = (id, text) => { const e = dlg.querySelector(id); if (e.textContent !== text) { e.textContent = text; aloud(); } };
+  // For a screen reader: one line that stays on the page and only changes its words
+  const aloud = () => { dlg.querySelector("#btlive").textContent = [dlg.querySelector("#btsay"), dlg.querySelector("#btsub")].map((e) => e.textContent).filter(Boolean).join(". "); };
 
   // Every key goes to the test while its window is up. On a question the
   // buttons work as usual (Tab, Enter, Space).
@@ -332,9 +344,10 @@ export function createBlindTest(ctx) {
         await frame(); live(r);
         if (performance.now() - t0 > 4000) say("#btsub", `Let go of every key. ${[...r.down].map(keyName).join(", ")} still reads as pressed.`);
       }
-      await select(r.kb, p); live(r);
+      if (!r.lost) await select(r.kb, p);
+      live(r);
       // The same wait whether the profile changed or not
-      while (performance.now() - t0 < 1300 || r.down.size) { await frame(); live(r); }
+      while (!r.lost && (performance.now() - t0 < 1300 || r.down.size)) { await frame(); live(r); }
       const rd = createRound(r.keys, performance.now());
       r.hear = (t, code, d) => rd.key(t, code, d);
       let shown = "";
@@ -356,8 +369,11 @@ export function createBlindTest(ctx) {
       if (rd.phase === "done" && !r.lost) {
         if (await r.kb.profile() !== p) throw new Error("the keyboard changed profile by itself (Switch by game, or a profile key), so this test can't be used");
         live(r);
+        r.quiets = 0;
         return rd.result();
       }
+      // A pause can be long, and a game may be in front: your own profile meanwhile
+      await select(r.kb, r.home); live(r);
       const quiet = rd.phase === "void";
       if (quiet && ++r.quiets >= 3) throw new Error(`${keyName(r.keys[0])} and ${keyName(r.keys[1])} don't both arrive. One of the two profiles may send something else for them`);
       await screen("Paused", quiet ? "Nothing came for a while. This round starts again and does not count." : "Another window came in front. This round starts again and does not count.", { ask: [["go", "Go on", true]] });
@@ -368,10 +384,10 @@ export function createBlindTest(ctx) {
   async function set(r, first) {
     if (first) {
       await learnKeys(r);
-      await screen("How it goes", `Rest on ${keyName(r.keys[0])} and ${keyName(r.keys[1])}, switch between them as fast as you can, hold the last one. Two rounds to warm up, then ${PAIRS} pairs. About 5 minutes.`, { ask: [["go", "Start", true]] });
+      await screen("How it goes", `Rest on ${keyName(r.keys[0])} and ${keyName(r.keys[1])}, switch between them as fast as you can, hold the last one. Two rounds to warm up, then ${PAIRS} pairs. About 5 minutes.${r.lit ? " Cover the 1 to 4 keys first, with a strip of paper or tape: this keyboard lights them up when the profile changes." : ""}`, { ask: [["go", "Start", true]] });
       live(r);
       const warm = makeOrder(1);
-      for (const [i, o] of warm.entries()) { r.where = `Warm-up ${i + 1} of 2`; await round(r, r.profiles[o.which]); r.quiets = 0; }
+      for (const [i, o] of warm.entries()) { r.where = `Warm-up ${i + 1} of 2`; await round(r, r.profiles[o.which]); }
     }
     const base = r.feels.length, order = makeOrder(PAIRS), total = PAIRS * 2;
     for (let i = 0; i < order.length; i += 2) {
@@ -401,36 +417,47 @@ export function createBlindTest(ctx) {
   async function start(more) {
     if (run || starting || !ctx.kb) return;
     starting = true;
-    try { await begin(more); } finally { starting = false; }
+    // In turn with saves and profile changes on the page: those wait
+    try { await (ctx.save ? ctx.save(() => begin(more)) : begin(more)); } finally { starting = false; }
   }
   async function begin(more) {
     const kb = ctx.kb, go = $("btgo"); note = "";
-    if (document.querySelector("#savebar.dirty")) { note = "You have changes that are not saved. Save or discard them first."; return draw(); }
+    if (dirty()) { note = UNSAVED; return draw(); }
+    if (ctx.byGame) { note = "Switch by game is on and would change the profile in the middle. Turn it off first (Game keys, Switch by game)."; return draw(); }
     const again = more && last && !last.example && last.kb === kb && last.sets < MAX_SETS ? last : null;
     const profiles = again ? again.profiles : [...pick];
     if (go) go.disabled = true;
     const r = { kb, id: ctx.kbId || "", profiles, home: 0, rounds: again ? [...again.rounds] : [], feels: again ? [...again.feels] : [], keys: again?.keys || [], sets: again?.sets || 0,
-      down: new Set(), hear: null, quit: null, quiets: 0, lost: false, where: "", print: null };
+      down: new Set(), hear: null, quit: null, quiets: 0, lost: false, where: "", print: null, lit: false };
     try {
       r.home = await kb.profile();
       const [a, b] = [await read(kb, profiles[0]), await read(kb, profiles[1])];
       if (a === b) throw new Error(`${nameOf(profiles[0])} and ${nameOf(profiles[1]).toLowerCase()} have the same settings. Change one of them first`);
       if (again && again.print !== a + b) throw new Error("the settings changed since the first set. Start a new test");
       r.print = a + b;
+      r.lit = await kb.rgb().then((l) => l.count > 0, () => false);
+      // Gone to another page, unplugged or edited while that was read
+      if (ctx.page() !== "practice" || ctx.kb !== kb) return draw();
+      if (dirty()) { note = UNSAVED; return draw(); }
       store()?.setItem(KEEP + r.id, JSON.stringify({ home: r.home, test: profiles }));
     } catch (e) { note = say1(e); return draw(); }
     if (!dlg) build();
     run = r; r.where = "Blind test";
-    dlg.innerHTML = ""; dlg.showModal(); listen(true);
+    dlg.querySelector(".bt").innerHTML = ""; dlg.showModal(); listen(true);
+    // Unplugged on a question, where nothing is asked of the keyboard
+    const watch = setInterval(() => { if (run === r && ctx.kb !== kb) stop("The keyboard was unplugged, so the blind test stopped."); }, 500);
     let end = null;
     try { await set(r, !again); end = { ...r, judged: judge(r.rounds, r.feels) }; } catch (e) {
       // Stopped, or the round was still waiting on the keyboard when it was
       if (run === r) { note = say1(e); await finish(r); }
     }
+    clearInterval(watch);
     if (end && run === r) { await finish(r); last = end; }
     draw();
+    (end && last === end ? $("bthead") : $("btgo"))?.focus();
     if (last === end && end) $("bthead")?.scrollIntoView({ block: "nearest" });
   }
+  const dirty = () => !!document.querySelector("#savebar.dirty"), UNSAVED = "You have changes that are not saved. Save or discard them first.";
   const say1 = (e) => { const t = String(e?.message || e); return t[0].toUpperCase() + t.slice(1) + "."; };
 
   async function finish(r) {
@@ -445,10 +472,10 @@ export function createBlindTest(ctx) {
     if (!r) return;
     run = null;                         // every wait in start() ends on this
     r.quit?.();
-    if (why) note = `${why} Nothing was changed.`;
+    if (why) note = `${why} No setting was changed.`;
     const free = asked; asked = null; free?.("no");
     await finish(r);
-    draw();
+    draw(); $("btgo")?.focus();
   }
 
   // ---------- the card ----------
@@ -458,9 +485,9 @@ export function createBlindTest(ctx) {
       ${w.rows.map((row) => `<tr data-row="${row.id}"><th scope="row">${row.name}</th>${cell(row, 0)}${cell(row, 1)}<td>${row.text}</td></tr>`).join("")}</tbody></table>`;
   }
   function resultHtml() {
-    const j = last.judged, names = last.profiles.map(nameOf), w = resultWords(j, names), mine = !last.example;
+    const j = last.judged, names = last.profiles.map(nameOf), w = resultWords(j, names, last.knew), mine = !last.example;
     const can = mine && ctx.kb === last.kb;
-    return `<div class="bthead" id="bthead">${w.head}</div><p id="btsaid">${w.said}</p>
+    return `<div class="bthead" id="bthead" tabindex="-1">${w.head}</div><p id="btsaid">${w.said}</p>
       ${last.example ? `<p class="note warn" id="btexample">An example with a made-up player, not your result.</p>` : ""}
       ${table(j, w, names)}
       ${mine && last.knew !== "no" ? `<p class="note" id="btknew">You could ${last.knew === "yes" ? "" : "sometimes "}tell which profile was on, so your pick was not ${last.knew === "yes" ? "blind" : "fully blind"}. Speed and slips were still counted the same way for both.</p>` : ""}
@@ -472,6 +499,11 @@ export function createBlindTest(ctx) {
   }
   function draw() {
     if (!box) return;
+    const at = box.contains(document.activeElement) ? document.activeElement.id : "";
+    paint();
+    if (at) $(at)?.focus();   // drawing it again doesn't lose your place
+  }
+  function paint() {
     box.classList.toggle("hidden", !ctx.kb);
     if (!ctx.kb) { box.innerHTML = ""; return; }
     if (!ctx.v208) { box.innerHTML = `<h4>Blind test</h4>${needs208("Finding out which of two profiles is better for you")}`; return; }
@@ -499,6 +531,7 @@ export function createBlindTest(ctx) {
     });
     box.querySelectorAll("[data-use]").forEach((b) => b.addEventListener("click", async () => {
       const p = +b.dataset.use;
+      if (dirty()) { note = UNSAVED; return draw(); }
       try { await select(ctx.kb, p); await ctx.showProfile(p); ctx.status(`${nameOf(p)} is on.`, "ok"); } catch (e) { note = say1(e); draw(); }
     }));
   }
@@ -520,7 +553,7 @@ export function createBlindTest(ctx) {
         try { left = JSON.parse(store()?.getItem(key) || "null"); } catch { store()?.removeItem(key); }
         if (left) {
           const now = await kb.profile().catch(() => null);
-          if (now === left.home || (now !== null && !left.test?.includes(now))) store()?.removeItem(key);
+          if (ctx.byGame || now === left.home || (now !== null && !left.test?.includes(now))) store()?.removeItem(key);
           else if (now !== null) {
             try {
               await select(kb, left.home); store()?.removeItem(key);

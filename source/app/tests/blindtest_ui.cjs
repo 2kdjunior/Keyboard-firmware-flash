@@ -4,10 +4,14 @@
 // is on (they are quicker on profile 2). Checked: the card, the example, a whole
 // test finds profile 2 and never says which one is on, the keyboard is back on
 // its own profile, no setting was written, Use puts the winner on, a second set
-// adds to the first; same settings, unsaved changes, Esc, another window in
-// front, keys that don't arrive, a profile that changes by itself, an unplug in
-// the middle, older firmware and one profile; no page errors.
-// usage: node blindtest_ui.cjs [whole] [corners] [older]   (app served on 127.0.0.1:8768 by app/run.py, or PORT)
+// adds to the first. Refused with the reason: same settings, unsaved changes,
+// Switch by game, one profile, older firmware. In the middle: Esc, another
+// window in front (your own profile meanwhile), single quiet rounds, keys that
+// never arrive, a profile that changes by itself, a pulled cable (pretend USB,
+// with a keyboard that takes 1.5 s to change profile). Focus and the line for a
+// screen reader. The pretend keyboard has no lights to look at: whether real
+// key lights give the profile away can only be seen on a keyboard.
+// usage: node blindtest_ui.cjs [whole] [corners] [usb] [older]   (app served on 127.0.0.1:8768 by app/run.py, or PORT)
 const { chromium } = require("playwright");
 let fails = 0;
 const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++; };
@@ -52,7 +56,7 @@ async function player(page, fingers, opts = {}) {
     const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code, key: code.slice(3).toLowerCase(), bubbles: true, cancelable: true }));
     const later = (f, ms) => setTimeout(f, ms);
-    const now = { stop: false, screens: new Set(), pairs: [] };
+    const now = { stop: false, screens: new Set(), pairs: [], goes: 0, quieted: 0 };
     window.bot = now;
     let was = "", prof = 0;
     const press = (code, len) => { key("keydown", code); later(() => key("keyup", code), len); };
@@ -68,6 +72,7 @@ async function player(page, fingers, opts = {}) {
         if (say === "Press your key for left") later(() => press("KeyA", 60), 200);
         else if (say === "Now your key for right") later(() => press("KeyD", 60), 200);
         else if (say === "Rest") { if (rand() < f.slip) later(() => press("KeyA", 30), 700); }
+        else if (say === "Go!" && opts.quiet?.includes(++now.goes)) now.quieted++;
         else if (say === "Go!" && !opts.mute) {
           let t = 250;
           const jump = 12 * (rand() - 0.5);
@@ -130,10 +135,11 @@ async function whole(browser) {
   ok((await active(page)) === 0, "the keyboard is back on profile 1");
   const sent = await page.evaluate(() => window.sent);
   ok(sent.length > 40, `${sent.length} commands seen`);
-  // Reads, and 0xB0 (select profile); SET commands of protocol.mjs: none
-  const writes = await page.evaluate(async () => { const { CMD } = await import("./protocol.mjs"); const name = Object.fromEntries(Object.entries(CMD).map(([k, v]) => [v, k]));
-    return [...new Set(window.sent.map(([b, x, y]) => (name[b] || "0x" + b.toString(16)) + (["QSTOP", "MULTI", "NEIGHBOUR"].includes(name[b]) && y || name[b] === "LEARN" && x ? " that writes" : "")))]; });
-  ok(!writes.some((w) => /SET_(?!PROFILE$)|RESET|DUPLICATE|LP_SET|writes/.test(w)), "only reads and Select profile were sent: " + writes.join(", "));
+  // Only these, and the ones that can also write only to read
+  const odd = await page.evaluate(async () => { const { CMD } = await import("./protocol.mjs"), name = Object.fromEntries(Object.entries(CMD).map(([k, v]) => [v, k]));
+    const reads = /^(GET_|SOUL_GET_KEYS$|SOUL_INFO$|LIVE$|FIRMWARE_VERSION$|LP_GET$|SET_PROFILE$)/, asks = { QSTOP: 1, MULTI: 1, NEIGHBOUR: 1, LEARN: 0 };
+    return [...new Set(window.sent.filter(([b, ...a]) => !(reads.test(name[b]) || (name[b] in asks && !a[asks[name[b]]]))).map(([b, ...a]) => (name[b] || b) + " " + a))]; });
+  ok(!odd.length, "only reads and Select profile were sent " + odd.join("; "));
   const after = await page.evaluate(() => window.askKb(async (k) => JSON.stringify([await k.actuations(0), await k.soulKeys(0), await k.soulKeys(1)])));
   const b = JSON.parse(before);
   ok(after === JSON.stringify([b[0], b[2], b[3]]), "settings as they were");
@@ -161,6 +167,18 @@ async function corners(browser) {
   await page.evaluate(() => window.askKb((k) => k.setActuations(1, 0, Array.from({ length: 68 }, () => ({ point: 8, rtDown: 6, rtUp: 6, continuous: false })))));
   const same = [{ gap: 150, slip: 0 }, { gap: 150, slip: 0 }];
 
+  // Unsaved changes on Actuation
+  await page.evaluate(() => document.querySelector("#savebar").classList.add("dirty"));
+  await page.click("#btgo");
+  await page.waitForSelector("#btnote");
+  ok(/not saved/.test(await text(page, "#btnote")) && await page.evaluate(closed), "unsaved changes: refused");
+  await page.evaluate(() => document.querySelector("#savebar").classList.remove("dirty"));
+  // Another page while it is still reading the two profiles
+  await page.evaluate(() => { document.querySelector("#btgo").click(); document.querySelector('.tabs [data-tab="keys"]').click(); });
+  await page.clock.runFor(3000);
+  ok(await page.evaluate(closed) && (await page.evaluate(() => document.body.dataset.page)) === "keys", "another page picked right after Start: no window opens over it");
+  await practice(page);
+
   // Esc in the middle of a round on the other profile
   await player(page, same);
   await begin(page);
@@ -171,7 +189,7 @@ async function corners(browser) {
   await stopPlayer(page);
   await page.keyboard.press("Escape");
   ok(await until(page, () => !document.querySelector("#blinddlg").open && !!document.querySelector("#btnote"), 20), "Esc closes it");
-  ok(/Blind test stopped. Nothing was changed./.test(await text(page, "#btnote")) && (await active(page)) === 0 && !(await page.$("#bttable")), "stopped, back on profile 1, no result from half a test");
+  ok(/Blind test stopped. No setting was changed./.test(await text(page, "#btnote")) && (await active(page)) === 0 && !(await page.$("#bttable")), "stopped, back on profile 1, no result from half a test");
   // Nothing of the stopped test goes on
   await page.clock.runFor(15000);
   ok((await active(page)) === 0 && await page.evaluate(closed), "and it stays that way");
@@ -182,6 +200,13 @@ async function corners(browser) {
   await until(page, () => /Pair 1 /.test(document.querySelector("#btwhere")?.textContent || "") && document.querySelector("#btsay").textContent === "Rest", 90, 0.5);
   await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   ok(await until(page, () => document.querySelector("#btsay")?.textContent === "Paused", 10) && /Another window came in front/.test(await seen(page)), "another window in front: paused, the round does not count");
+  await page.clock.runFor(4000);
+  ok((await active(page)) === 0, "paused: your own profile is on");
+  const focus = () => page.evaluate(() => document.activeElement.dataset.ask || document.activeElement.className || document.activeElement.id);
+  ok((await focus()) === "btask", "no answer has the focus yet: a drumming Space answers nothing");
+  ok(/^Paused\. Another window came in front/.test(await page.$eval("#btlive", (e) => e.textContent)), "a screen reader hears it");
+  await page.keyboard.press("Tab");
+  ok((await focus()) === "go", "Tab goes to the answer first, not to Stop");
   // A profile that changes by itself
   await page.click("#blinddlg [data-ask=go]");
   await until(page, () => document.querySelector("#btsay")?.textContent === "Go!", 20, 0.5);
@@ -189,6 +214,15 @@ async function corners(browser) {
   ok(await until(page, () => !document.querySelector("#blinddlg").open && !!document.querySelector("#btnote"), 30) && /changed profile by itself/.test(await text(page, "#btnote")), "a profile that changes by itself ends the test and says why");
   ok((await active(page)) === 0, "back on profile 1");
   await stopPlayer(page);
+
+  // One quiet round now and then is only played again
+  await player(page, same, { seed: 11, quiet: [2, 6, 10, 14] });
+  await begin(page);
+  ok(await until(page, () => /Pair 7 /.test(document.querySelector("#btwhere")?.textContent || ""), 300) && await page.evaluate(() => window.bot.quieted >= 4), "four quiet rounds spread over the test: it goes on");
+  await stopPlayer(page);
+  await page.click("#btstop");
+  await page.clock.runFor(1500);
+  ok((await page.evaluate(() => document.activeElement.id)) === "btgo", "Stop: the focus is back on the button");
 
   // Keys that never arrive
   await player(page, same, { mute: true, seed: 5 });
@@ -212,8 +246,100 @@ async function corners(browser) {
   // Changed by hand since: left alone
   const p3 = await open(browser, "", { before: [kept[0], JSON.stringify({ home: 2, test: [1, 2] })] });
   ok((await active(p3)) === 0 && (await p3.evaluate((k) => localStorage.getItem(k), kept[0])) === null, "on a profile the test never used: left alone");
+  // One profile in use
+  await practice(p3);
+  await p3.evaluate(() => { while (document.querySelector("#profile").options.length > 1) document.querySelector("#profile").options[1].remove(); document.querySelector("#btshow").click(); });
+  ok(/has one in use/.test(await text(p3, "#btone")) && !(await p3.$("#btgo")), "one profile: says so, no button");
   ok(!page.errors.length && !p2.errors.length && !p3.errors.length, "no page errors " + [...page.errors, ...p2.errors, ...p3.errors].join("; "));
   await p3.context().close();
+}
+
+// A pretend USB keyboard that takes 1.5 s to change profile, as one with a key
+// held does, and can be pulled out
+const usbMock = () => {
+  const L = { connect: [], disconnect: [] }, hid = [];
+  let fk = null;
+  const dev = { vendorId: 0x1209, productId: 1, productName: "Soul 68 HE", opened: false, ls: [], collections: [{ usagePage: 0xffab, usage: 1 }],
+    async open() { this.opened = true; }, async close() { this.opened = false; this.ls = []; },
+    addEventListener(t, f) { if (t === "inputreport") this.ls.push(f); }, removeEventListener() {},
+    async sendReport(id, data) {
+      if (!this.opened || !hid.includes(this)) throw new Error("not open");
+      const out = new Uint8Array(data);
+      let r;
+      if (out[0] === 0xb0) { clearTimeout(window.late); window.late = setTimeout(() => fk(out), 1500); r = new Uint8Array(64); r[0] = 0xb0; r[1] = (await fk(Uint8Array.from({ length: 64 }, (_, i) => (i ? 0 : 8))))[1]; r[2] = 1; } else r = await fk(out);
+      const dv = new DataView(Uint8Array.from(r).buffer);
+      setTimeout(() => this.ls.forEach((f) => f({ data: dv, reportId: 0 })), 0);
+    } };
+  window.plug = async () => { fk ??= (await import("/fake.mjs")).fakeKeyboard({ serial: "AAAA00001111222233334444" }); dev.opened = false; dev.ls = []; hid.push(dev); L.connect.forEach((f) => f({ device: dev })); };
+  window.unplug = () => { hid.length = 0; dev.opened = false; L.disconnect.forEach((f) => f({ device: dev })); };
+  window.askKb = async (f) => f(new (await import("/protocol.mjs")).Keyboard(async (o) => Uint8Array.from(await fk(o))));
+  Object.defineProperty(navigator, "hid", { value: { getDevices: async () => [...hid], requestDevice: async () => [...hid], addEventListener: (t, f) => L[t]?.push(f), removeEventListener() {} } });
+  Object.defineProperty(navigator, "usb", { value: { getDevices: async () => [], requestDevice: async () => { throw new Error("none"); }, addEventListener() {} } });
+  window.soulDesktop = { onCatcher() {}, readBundled: async () => new Uint8Array(8), watchGames: async () => ({ ok: true, current: null }), onForeground() {}, keepBackup: async () => {}, keptBackups: async () => [] };
+};
+async function usb(browser) {
+  const page = await (await browser.newContext({ viewport: { width: 1000, height: 700 } })).newPage(), errors = [];
+  page.on("pageerror", (e) => errors.push(e.message)); page.on("dialog", (d) => d.accept());
+  await page.clock.install();
+  await page.addInitScript(() => { window.requestAnimationFrame = (f) => setTimeout(() => f(performance.now()), 100); window.cancelAnimationFrame = clearTimeout; });
+  await page.addInitScript(usbMock);
+  await page.goto(URL);
+  await page.evaluate(() => plug());
+  ok(await until(page, () => document.body.classList.contains("connected"), 30), "pretend USB keyboard connected");
+  await page.clock.runFor(3000);
+  await page.evaluate(() => window.askKb((k) => k.setActuations(1, 0, Array.from({ length: 68 }, () => ({ point: 8, rtDown: 6, rtUp: 6, continuous: false })))));
+  await practice(page);
+  const same = [{ gap: 150, slip: 0 }, { gap: 150, slip: 0 }];
+  await player(page, same);
+  const go = async () => { await page.click("#btgo"); ok(await until(page, () => !!document.querySelector("#blinddlg")?.open, 20, 0.5), "the window opens"); };
+  await go();
+  ok(await until(page, () => /Pair 2 /.test(document.querySelector("#btwhere")?.textContent || ""), 120), "a keyboard that is slow to change profile: the rounds run");
+  const fits = await page.evaluate(() => { const b = document.querySelector("#blinddlg .bt"); return b.scrollHeight <= b.clientHeight && b.scrollWidth <= b.clientWidth; });
+  ok(fits, "a small window (1000 x 700) needs no scrolling");
+  // Stop while a change is still on its way
+  await stopPlayer(page);
+  await until(page, () => /second round/.test(document.querySelector("#btwhere").textContent) && document.querySelector("#btsay").textContent === "Get ready", 60, 0.25);
+  await page.click("#btstop");
+  await page.clock.runFor(8000);
+  ok((await active(page)) === 0 && await page.evaluate(closed), "Stop while a change is on its way: back on profile 1 all the same");
+
+  // Pulled out while the other profile is on, plugged in again
+  await player(page, same, { seed: 21 });
+  await go();
+  for (let i = 0; i < 160 && (await active(page)) !== 1; i++) await page.clock.runFor(500);
+  await stopPlayer(page);
+  await page.evaluate(() => unplug());
+  await page.clock.runFor(6000);
+  ok(await page.evaluate(closed) && (await active(page)) === 1, "cable out: the window closes, the keyboard is still on profile 2");
+  await page.evaluate(() => plug());
+  await page.clock.runFor(9000);
+  ok((await active(page)) === 0 && await page.evaluate(() => document.querySelector("#profile").value === "0" && document.body.classList.contains("connected")), "back in: on profile 1 again");
+  // And on a question, where nothing is being asked of the keyboard
+  await practice(page);
+  await player(page, same, { seed: 22 });
+  await go();
+  await stopPlayer(page);
+  await until(page, () => document.querySelector("#btsay")?.textContent === "How it goes", 20);
+  if ((await text(page, "#btsay")) !== "How it goes") { for (const k of ["a", "d"]) await page.keyboard.press(k); await page.clock.runFor(500); }
+  ok((await text(page, "#btsay")) === "How it goes", "waiting on a question");
+  await page.evaluate(() => unplug());
+  await page.clock.runFor(2000);
+  ok(await page.evaluate(closed), "cable out there: it closes too");
+  await page.evaluate(() => plug());
+  await page.clock.runFor(9000);
+  ok(await page.evaluate(() => document.body.classList.contains("connected")), "and the keyboard connects again");
+
+  // Switch by game
+  await page.click('.tabs button[data-tab="socd"]'); await page.click('.subtabs button[data-tab="bygame"]');
+  await page.clock.runFor(500);
+  await page.$eval("#wgon", (e) => e.click());
+  await page.clock.runFor(1000);
+  await practice(page);
+  await page.click("#btgo");
+  await page.clock.runFor(500);
+  ok(/Switch by game is on/.test(await text(page, "#btnote").catch(() => "")) && await page.evaluate(closed), "Switch by game on: refused, says where to turn it off");
+  ok(errors.length === 0, "no page errors " + errors.join("; "));
+  await page.context().close();
 }
 
 async function older(browser) {
@@ -226,7 +352,7 @@ async function older(browser) {
 
 (async () => {
   const browser = await chromium.launch();
-  const parts = { whole, corners, older }, pick = process.argv.slice(2);
+  const parts = { whole, corners, usb, older }, pick = process.argv.slice(2);
   for (const [name, f] of Object.entries(parts)) if (!pick.length || pick.includes(name)) await f(browser);
   await browser.close();
   console.log(fails ? `${fails} FAILED` : "ALL OK");

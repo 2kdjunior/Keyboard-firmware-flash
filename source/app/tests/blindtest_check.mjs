@@ -134,15 +134,18 @@ const limit = (p) => p + 3 * Math.sqrt(p * (1 - p) / RUNS);   // 3 standard erro
   let j = J({ ...base, ms: [150, 110] }), w = resultWords(j, N);
   ok(j.kind === "winner" && j.winner === 1 && w.head === "Profile 2 is better for you" && /Profile 2 was about \d+ ms quicker per switch/.test(w.rows[0].text), w.head + ": " + w.rows[0].text);
   j = J(base); w = resultWords(j, N);
-  ok(j.kind === "same" && w.head === "No clear difference" && /under \d+ ms per switch/.test(w.rows[0].text), w.head + ": " + w.rows[0].text);
+  ok(j.kind === "same" && w.head === "No clear difference" && /most likely under \d+ ms per switch/.test(w.rows[0].text), w.head + ": " + w.rows[0].text);
   j = J({ ...base, ms: [110, 150], slips: [2.5, 0] }); w = resultWords(j, N);
-  ok(j.kind === "trade" && w.head === "It is a trade" && /Profile 1 was quicker, Profile 2 slipped less. Pick/.test(w.said), w.head + ": " + w.said);
+  ok(j.kind === "trade" && w.head === "It is a trade" && /Profile 1 was quicker and Profile 2 slipped less. Pick/.test(w.said), w.head + ": " + w.said);
   j = J({ ...base, slips: [0, 0], like: [0, 1] }); w = resultWords(j, N);
   ok(j.kind === "winner" && w.head === "You prefer profile 2" && w.rows[1].text === "None with either.", w.head + ": " + w.said);
   // Quicker, and leaning towards more slips without being clear: no winner
   const rounds = Array.from({ length: PAIRS * 2 }, (_, i) => ({ pair: i >> 1, which: i & 1, ms: i & 1 ? 120 : 150 + (i % 5), slips: i & 1 && i < 12 ? 1 : 0 }));
   j = judge(rounds, Array(PAIRS).fill(null)); w = resultWords(j, N);
-  ok(j.speed.clear === 1 && j.slips.clear === null && j.kind === "trade" && /but may have slipped more\.$/.test(w.said), w.head + ": " + w.said);
+  ok(j.speed.clear === 1 && j.slips.clear === null && j.kind === "trade" && /^Profile 2 was quicker, but Profile 1 may be the one with fewer slips\.$/.test(w.said), w.head + ": " + w.said);
+  // Liked one better while the slips lean to the other: names the slips, not the speed
+  j = judge(rounds.map((r) => ({ ...r, ms: 140 })), Array(PAIRS).fill(1)); w = resultWords(j, N);
+  ok(j.kind === "trade" && w.said === "You liked Profile 2 better, but Profile 1 may be the one with fewer slips.", w.said);
   const e = judge(...Object.values(madeUp(EXAMPLE, PAIRS, 4)));
   ok(e.kind === "trade" && e.speed.clear === 0 && e.slips.clear === 1, "the example shows a trade: " + resultWords(e, N).said);
   ok(resultWords(judge([], []), N).rows.every((r) => !/NaN|Infinity/.test(r.text + r.vals)), "no rounds: no NaN");
