@@ -345,7 +345,8 @@
         <button id="autoopt">Auto optimise</button>
         <button id="autoundo" class="hidden">Undo auto optimise</button>
       </div>
-      <details class="tuck hidden" id="autoplan"><summary>What changes on each key, and why</summary><ul id="autoplanlist"></ul></details>
+      <details class="tuck hidden" id="autoplan"><summary>What changes on each key, and why</summary><ul id="autoplanlist"></ul>
+        <p class="note hidden" id="autoagain">The deeper you press a key, the more it must go down again before Rapid Trigger presses it again: a finger that bounces then doesn't press twice. Too slow for you? Set a smaller number on <b>Actuation</b>, <b>Rapid Trigger</b>.</p></details>
       <details class="tuck"><summary>Options and what it changes</summary>
       <label class="optline"><input type="checkbox" id="autoall" checked><span>Also tune the other keys it watched</span></label>
       <label class="optline"><input type="checkbox" id="autosocd">
@@ -1295,6 +1296,7 @@ function drawPlan() {
     .map(({ k, s, g }) => { const now = { act: act[k], soul: soul[k] }; return { k, ...planWords(now, plannedKey(now.act, now.soul, g, moves.has(k)), s, g, travelUm, ultraPoint) }; }).filter((r) => r.changes.length);
   const socdOn = $("autosocd").checked ? pairData.filter((p) => p.a < N && p.b < N && (p.socd === SOCD.LAST || p.socd === SOCD.DEEPER)) : [];
   $("autoplan").classList.toggle("hidden", !rows.length && !socdOn.length);
+  $("autoagain").classList.toggle("hidden", !rows.some((r) => r.again));   // an eighth of the depth (kp_suggest), so often more than out of the box
   $("autoplanlist").innerHTML = rows.map((r) => `<li><b>${esc(keyName(r.k))}</b>: ${r.changes.join(", ")}<small>${r.why}</small></li>`).join("")
     + socdOn.map((p) => `<li><b>${esc(keyName(p.a))} + ${esc(keyName(p.b))}</b>: SOCD, ${p.socd === SOCD.LAST ? "last key pressed wins" : "deeper key wins"}<small>From how you change direction.</small></li>`).join("")
     + (lowestOn() ? `<li>Lowest point mode is on: when a key fires early stays what it learns by itself.</li>` : "");

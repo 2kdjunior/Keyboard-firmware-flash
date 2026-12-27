@@ -42,6 +42,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   const plan = await page.$$eval("#autoplanlist li", (e) => e.map((x) => [x.childNodes[0].textContent + x.childNodes[1].textContent, x.querySelector("small").textContent]));
   console.log(plan.map((p) => "     | " + p.join(" / ")).join("\n"));
   ok(plan.length === +(await page.textContent("#kpkeys")) && plan.slice(0, 4).map((p) => p[0][0]).sort().join("") === "ADSW" && plan.every(([a, b]) => /\d \u2192 \d/.test(a) && b.length > 20), "the plan names every key, movement keys first");
+  ok(plan.some(([a]) => { const m = /presses again after ([\d.]+) \u2192 ([\d.]+)/.exec(a); return m && +m[2] > +m[1]; }) && await page.isVisible("#autoagain"), "a key that needs more movement to press again: says why, and where to make it less");
   await page.uncheck("#autoall", { force: true }).catch(() => page.$eval("#autoall", (e) => { e.checked = false; e.dispatchEvent(new Event("change")); }));
   ok((await page.$$("#autoplanlist li")).length === 4, "the other keys left out: the plan too");
   await page.$eval("#autoall", (e) => { e.checked = true; e.dispatchEvent(new Event("change")); });

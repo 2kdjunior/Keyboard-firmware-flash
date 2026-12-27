@@ -66,7 +66,8 @@ export function plannedKey(act, soul, g, moves) {
     soul: { ...soul, intent: true, ultra: moves ? g.ultraOk : soul.ultra, itSpeed: g.itSpeed, itPoint: g.itPoint, itLift: g.itLift, topDz: fits ? g.topDz : soul.topDz, bottomDz: fits ? g.bottomDz : soul.bottomDz },
   };
 }
-// -> { changes: ["slow press 1.80 \u2192 1.00 mm", ...], why } in words; no changes: it is that already.
+// -> { changes: ["slow press 1.80 \u2192 1.00 mm", ...], why, again } in words; no changes: it is that already.
+// again: it takes more movement to press again than now
 // a, b: { act, soul } now and planned; s: the recording's numbers for the key
 export function planWords(a, b, s, g, travelUm, ultraPoint = 6) {
   const mm = (u) => mmText(u, travelUm), out = [], step = (name, x, y, unit = " mm") => { if (x !== y) out.push(`${name} ${x} \u2192 ${y}${/^\D+$/.test(y) ? "" : unit}`); };
@@ -85,5 +86,5 @@ export function planWords(a, b, s, g, travelUm, ultraPoint = 6) {
   const why = g.stricter ? `It fired early on ${s.shallowFires} light touches, so it now asks for a faster press.`
     : a.soul.ultra && !b.soul.ultra ? `${rest[0].toUpperCase()}${rest.slice(1)}, too much to fire at ${mm(ultraPoint)} mm.`
     : `You press it about ${toMm(s.depth, travelUm).toFixed(1)} mm deep and ${top ? "it sits still under your finger" : rest}${so.length ? `, so ${so.length > 1 ? `${so.slice(0, -1).join(", ")} and ${so.at(-1)}` : so[0]}` : ""}.`;
-  return { changes: out, why };
+  return { changes: out, why, again: again > 0 };
 }
