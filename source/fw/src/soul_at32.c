@@ -47,8 +47,8 @@
 // Command handling runs once per HID request: small beats fast
 #if defined(__arm__) && !defined(__clang__)
 #define SA_COLD __attribute__((optimize("Os", "no-move-loop-invariants")))
-// Small too, but it runs while you play (moving a loop's constants out of it
-// is worth its few bytes)
+// Small too, but it runs while you play, the settle learner once a scan too:
+// moving a loop's constants out of it is worth its few bytes
 #define SA_LIVE __attribute__((optimize("Os")))
 #else
 #define SA_COLD
@@ -1883,7 +1883,7 @@ static uint32_t sa_learnt_us(void) {
   return v * sa_learn_unit();
 }
 
-SA_COLD static bool sa_learn_save(uint8_t settle, uint8_t info) {
+SA_LIVE static bool sa_learn_save(uint8_t settle, uint8_t info) {
   const uint8_t was[2] = {soul_settings->learn_settle,
                           soul_settings->learn_info};
   const uint8_t v[2] = {settle, info};
@@ -1910,14 +1910,14 @@ static uint32_t sa_learn_level(uint32_t level) {
   return level < sizeof(part) ? sa_ram.chain.bank_us * part[level] / 32u : 0;
 }
 
-SA_COLD static void sa_learn_test(uint32_t us) {
+SA_LIVE static void sa_learn_test(uint32_t us) {
   sa_chain_ram_t *const r = &sa_ram.chain;
   memset(r->learn.set, 0, sizeof(r->learn.set));
   r->learn.shots = 0;
   r->learn.testing = (uint16_t)us;
 }
 
-SA_COLD static void sa_learn_start(bool forget) {
+SA_LIVE static void sa_learn_start(bool forget) {
   sa_chain_ram_t *const r = &sa_ram.chain;
 #if defined(SOUL_NO_LEARN_SETTLE)
   // (a compact build: the wiring's own time, or the owner's)
@@ -1983,7 +1983,7 @@ static void sa_learn_add(sa_learn_set_t *a, float x, float e, float w) {
 // A set's result: 1 clean, -1 not (twice as sure: it is asked every round), 0
 // more readings needed, 2 too close to the limit to be worth more. *var: the
 // noise
-SA_COLD static int32_t sa_learn_set(const sa_learn_set_t *a, bool alone,
+SA_LIVE static int32_t sa_learn_set(const sa_learn_set_t *a, bool alone,
                                     float *var, float *left) {
   if (a->n < SA_LEARN_LEAST)
     return 0;
@@ -2013,7 +2013,7 @@ SA_COLD static int32_t sa_learn_set(const sa_learn_set_t *a, bool alone,
 }
 
 // The time under test has its answer: 1 clean, 0 not, -1 clearly not
-SA_COLD static void sa_learn_done(int32_t clean, float noise, float left) {
+SA_LIVE static void sa_learn_done(int32_t clean, float noise, float left) {
   sa_chain_ram_t *const r = &sa_ram.chain;
   r->learn.idle = timer_read();
   if (r->learn.state == SA_LEARN_CHECKS) {
@@ -2092,7 +2092,7 @@ static void sa_early_test(uint32_t level) {
       (uint16_t)(r->hw.settle / SA_HW_CYCLES_PER_US * part[level] / 8u);
 }
 
-SA_COLD static void sa_early_start(void) {
+SA_LIVE static void sa_early_start(void) {
   sa_chain_ram_t *const r = &sa_ram.chain;
   r->early.good = 0;
   sa_live_set.n = 0xFF; // (the order is made again)
@@ -2117,7 +2117,7 @@ static uint32_t sa_early_fix(uint32_t row, uint32_t j, uint32_t k,
 }
 
 // A round of shots is over: are the shares known?
-SA_COLD static void sa_early_round(void) {
+SA_LIVE static void sa_early_round(void) {
   sa_chain_ram_t *const r = &sa_ram.chain;
   // The noise an average of 4 less one of 6 should have
   const float noise = r->early.noise / (float)r->early.shots * (5.0f / 12.0f);
@@ -2187,7 +2187,7 @@ SA_COLD static void sa_early_round(void) {
 // at most every third scan and only while nothing moves. One key a time: the
 // first conversion after the wait has the least time of all in a scan, and a
 // live read starts with any of them
-SA_COLD static void sa_learn_task(void) {
+SA_LIVE static void sa_learn_task(void) {
 #if defined(SOUL_NO_LEARN_SETTLE)
   return;
 #endif

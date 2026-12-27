@@ -823,7 +823,7 @@ uint8_t soul_noise_p2p(const soul_noise_t *z) {
 
 static uint32_t isqrt(uint32_t v);
 
-KP_SMALL uint8_t soul_noise_sd10(const soul_noise_t *z) {
+uint8_t soul_noise_sd10(const soul_noise_t *z) {
   if (z->n < 2)
     return 0;
   // Variance x100 = (n * sum_sq - sum^2) * 100 / n^2
@@ -1125,7 +1125,7 @@ KP_SMALL void kp_logical(key_print_t *kp, uint8_t key, bool pressed,
     kp->release_us[key] = now_us;
 }
 
-KP_SMALL static uint32_t isqrt(uint32_t v) {
+static uint32_t isqrt(uint32_t v) {
   uint32_t r = 0, bit = 1u << 30;
   while (bit > v)
     bit >>= 2;
