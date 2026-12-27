@@ -114,6 +114,12 @@ for (const sameId of [false, true]) {
   ok(e.written === true, `${who}: cable out half way is told as "something was written" (${e.message})`);
   K.plug("updater"); e = await put(s.bytes, "updater");
   ok(!e && K.list[0]?.vendorId === 0x1209, `${who}: finished from the update mode ${e}`);
+  // another model waits in the same maker's updater: only its name tells
+  if (!sameId) {
+    const t = structuredClone(template); t.enter.to.name = "Mystery update"; K.plug("updater"); K.list[0].productName = "Other update"; K.log.length = 0;
+    e = await put(stock, "updater", { template: t }); ok(/another one with the same USB number/.test(e.message) && !K.log.length, `${who}: another model waiting there gets nothing (${e.message})`);
+    K.list[0].productName = "Mystery update"; e = await put(stock, "updater", { template: t }); ok(!e, `${who}: its own does ${e}`);
+  }
   // nothing goes to another keyboard, and nothing too long is started
   K.plug(); K.log.length = 0; const before = K.flash;
   e = await eng.write({ template, bytes: stock, vid: 0x1234, pid: 0x9999 }).then(() => "", (x) => x); ok(/another keyboard/.test(e.message) && !K.log.length, `${who}: not for another keyboard`);

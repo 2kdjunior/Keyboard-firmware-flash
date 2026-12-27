@@ -73,7 +73,7 @@ const world = (opt) => {
       canCarry: (t, b) => ({ ok: b.length < 0x20000, why: "too big" }),
       enter: async (t, link) => {
         if (W.opt.noenter) throw new Error("The keyboard did not go into its update mode.");
-        if (link.of[0].productId !== 0x5678) throw new Error("wrong channel"); W.entered = true;
+        if (link.of[0].productId !== (W.opt.second ? 0x1111 : 0x5678)) throw new Error("wrong channel"); W.entered = true;
         for (const d of [...hid]) W.drop(d); setTimeout(() => W.add(W.updater()), 40);
       },
       replay: async (t, bytes, link, { onProgress }) => {
@@ -85,7 +85,7 @@ const world = (opt) => {
           if (i === 5 && W.opt.cut) { W.opt.cut = false; W.clear(); throw new Error("The keyboard stopped answering half way."); }
         }
         W.writes.push(bytes.length); W.clear(); await wait(40);
-        if (same(bytes, stock)) { if (!W.opt.dead) W.add(W.maker()); } else if (!W.opt.nosoul) W.add(W.soul());
+        if (same(bytes, stock)) { if (!W.opt.dead) W.add(W.opt.second ? W.other() : W.maker()); } else if (!W.opt.nosoul) W.add(W.soul());
       },
     }),
     link: async () => ({ hidLink: (of) => ({ of, close() {} }) }),
@@ -244,12 +244,13 @@ const world = (opt) => {
     p = await open({ stay: true, none: true }, p); await p.evaluate(() => { const d = W.maker(); d.productName = "Mystery 75 Pro"; W.add(d); }); await scr(p, "found"); await main(p); await scr(p, "record");
     ok(/Mystery 75 Pro/.test(await txt(p)) && !/replay/.test(await log(p)), "another model with the same USB number: learned on its own, nothing written");
     // A4d. two keyboards with Soul: the learned firmware only goes back on its own
-    const board = (id) => p.evaluate((x) => { const k = { serial: async () => x }; W.ui.setPage({ link: () => k, soul: () => ({ setUp: true }) }); }, id);
+    const board = (id) => p.evaluate((x) => { const k = { serial: async () => x, cmd: async () => { W.keysRead = true; throw new Error("no"); } }; W.ui.setPage({ link: () => k, soul: () => ({ setUp: true }) }); }, id);
     p = await open({}, p); await start(p); await board("0123456789ABCDEF01234567"); await start(p).catch(() => {}); await toReady(p); await main(p); await scr(p, "keys");
     ok(await p.evaluate(() => JSON.parse(localStorage.getItem("soulhe-addkb-learned-1234-5678")).soul === "0123456789ABCDEF01234567"), "the chip's own number is remembered");
     await board("FFFF456789ABCDEF01234567"); await p.waitForTimeout(150); await more(p, "Some keys are wrong"); await scr(p, "back"); await main(p); await p.waitForSelector(".akb-say.akb-bad");
     ok(/another keyboard with Soul/.test(await txt(p)) && !/cmd:d7/.test(await log(p)), "another Soul keyboard: the stock firmware does not go on it");
-    await board("0123456789ABCDEF01234567"); await p.waitForTimeout(150); await main(p); await scr(p, "backdone"); ok(true, "its own: goes back");
+    await more(p, "Keep Soul"); await scr(p, "keys"); await main(p); await scr(p, "done"); await more(p, "Share what I learned"); await p.waitForSelector(".akb-say.akb-good"); ok(!(await p.evaluate(() => W.keysRead)), "nor is its key map shared as this one's");
+    await board("0123456789ABCDEF01234567"); await p.waitForTimeout(150); await more(p, "Share what I learned"); await p.waitForFunction(() => W.keysRead); await more(p, "Put my stock firmware back"); await scr(p, "back"); await main(p); await scr(p, "backdone"); ok(true, "its own: goes back");
     // A4f. another Soul keyboard comes in while the half written one is out: it is
     // never taken for it, and the maker's firmware of the one never goes to the other
     const soulPage = (setUp) => p.evaluate((u) => W.ui.setPage({ soul: () => (W.all().some((d) => d.productId === 1) ? { setUp: u } : null), link: () => null }), setUp);
@@ -269,6 +270,13 @@ const world = (opt) => {
     const closed = async (opt) => { p = await open({}, p); await start(p); await toReady(p); await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "writing"); await p.waitForTimeout(150); p = await open({ stay: true, none: true, ...opt }, p); await scr(p, "wait"); };
     await closed({}); await soulPage(true); await p.evaluate(() => W.add(W.soul())); await scr(p, "keys"); ok(await p.evaluate(() => W.ui.state.key === null), "started again with only the other Soul keyboard: it is not called the half written one");
     await p.evaluate(() => { W.add(W.updater()); W.ui.add(); }); await scr(p, "cut"); await main(p); await scr(p, "keys"); ok(/^replay:updater:soul$/.test(await log(p)), "add another: the one that waits for a firmware is known, and finished");
+    // Two models with the same maker's updater: one done meanwhile doesn't make the program forget the one that still waits
+    await closed({ second: true });
+    await p.evaluate(() => { const l = JSON.parse(localStorage.getItem("soulhe-addkb-learned-1234-5678")), from = { vid: 0x4321, pid: 0x1111, name: "Other 75 HE", collections: [{ usagePage: 1, usage: 6 }, { usagePage: 0xff00, usage: 1 }] };
+      l.name = l.usbName = "Other 75 HE"; l.proven = false; l.template.enter = { ...l.template.enter, from }; localStorage.setItem("soulhe-addkb-learned-4321-1111", JSON.stringify(l)); localStorage.setItem("soulhe-addkb-stock-4321-1111", localStorage.getItem("soulhe-addkb-stock-1234-5678")); W.add(W.other()); });
+    await scr(p, "found"); await main(p); await scr(p, "learned"); await main(p); await scr(p, "proofgood");
+    await p.evaluate(() => W.clear()); p = await open({ stay: true, none: true }, p); await scr(p, "wait"); await p.evaluate(() => W.add(W.updater())); await scr(p, "cut");
+    ok(/Mystery 65 HE/.test(await txt(p)) && !/Other 75/.test(await txt(p)), "two models with one updater: the one that waits is still the one that was cut off");
     // A4h. half written, and this version has no Soul for it, or the copy is damaged: never "works as before"
     await closed({ nofit: true }); await p.evaluate(() => W.add(W.updater())); await scr(p, "backfail"); ok(!/works as before/.test(await txt(p)), "half written and no Soul for it: says so"); await main(p); await scr(p, "backdone"); ok(true, "and its own firmware goes back");
     await closed({}); await p.evaluate(() => { localStorage.setItem("soulhe-addkb-stock-1234-5678", "null"); W.add(W.updater()); }); await scr(p, "needstock");

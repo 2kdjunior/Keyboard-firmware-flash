@@ -111,13 +111,15 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
   }
 
   // Its channels as one link. not: devices that were there before it restarted
-  async function open(k, id, viaUsb, wait, not = new Set()) {
+  // was: what it called itself there when it was learned (makers share these USB numbers)
+  async function open(k, id, viaUsb, wait, not = new Set(), was = null) {
     const until = Date.now() + wait;
     let refused = false;
     for (;;) {
       const list = (await parts(id, viaUsb)).filter((d) => !not.has(d)), on = [];
       if (viaUsb && list.length > 1) throw two("plugged in that look the same to the PC");   // here a keyboard is one entry, never two
       oneKeyboard(list, id.collections);
+      if (was) sameModel(list, was);
       for (const d of list) try { if (viaUsb) await claim(d, id.eps || []); else if (!d.opened) await d.open(); on.push(d); } catch { refused = true; /* a part Windows keeps, or not ready yet */ }
       if (on.length) {
         const link = viaUsb ? k.usbLink(on[0]) : k.hidLink(on, { collections: id.collections });
@@ -179,7 +181,7 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
         return up;
       }
     }
-    const up = await open(k, to, viaUsb, from === "soul" ? ms.leave : ms.first, at.old);
+    const up = await open(k, to, viaUsb, from === "soul" ? ms.leave : ms.first, at.old, e && !e.sameId ? e.to : null);
     if (!up) throw lost();
     return up;
   }

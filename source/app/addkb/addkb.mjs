@@ -135,7 +135,7 @@ export function mountAddKb(el, env = {}) {
   }
   async function goOn(h) {
     S.wrote = true;
-    if (h.done) return go("backfail", { why: "This keyboard waits for a firmware." });
+    if (h.done) return go("backfail", { why: `A keyboard waits for a firmware. Soul HE takes it for your ${S.info.name}. If it is another one, unplug it.` });
     // (no Soul for it any more: what is on it is half a firmware, so its own has to go back)
     if (h.to === "cut") { await prepare(); if (S.screen === "cantfit") return go("backfail", { why: S.why }); if (S.screen !== "ready") return; }
     go(h.to, { why: "The last try was not finished." });
@@ -467,8 +467,7 @@ export function mountAddKb(el, env = {}) {
             if (S.screen !== "start") return;
             if (other) return notThisOne();
             // (its write was not finished as far as we knew, and yet Soul runs: it is on)
-            const h = half();
-            if (h) { st.set(HALF(), { ...h, to: "cut", done: true }); S.fresh = true; }
+            if (half()) { whole({ to: "cut" }); S.fresh = true; }
             remember(); go(s.setUp ? "keys" : "finder");
           } else if (Date.now() - t0 > ms.attach) go(finderBox() || page.soul ? "finder" : "keys");
         }, ms.tick / 2);
@@ -693,7 +692,9 @@ export function mountAddKb(el, env = {}) {
   async function write(bytes, from, doing, to) {
     S.wrote = false;
     const was = st.get(HALF()), broke = !!half();
-    st.set(HALF(), { key: S.key, vid: S.facts.vid, pid: S.facts.pid, name: S.info.name, to });
+    // (another model may use the same updater, and still wait there itself: that is not forgotten)
+    const other = was?.key === S.key ? was.other : was && !was.done ? was : null;
+    st.set(HALF(), { key: S.key, vid: S.facts.vid, pid: S.facts.pid, name: S.info.name, to, ...(other && { other }) });
     try {
       await eng.write({ template: S.learned.template, bytes, vid: S.facts.vid, pid: S.facts.pid, from, half: broke, other: S.learned.from === "file",
         onProgress: (f) => { if (f > 0) S.wrote = true; bar(f, doing); }, log: (t) => console.debug("[addkb]", t) });
@@ -706,7 +707,7 @@ export function mountAddKb(el, env = {}) {
     }
   }
   // (kept as done: one that waits there later is still known by its updater's USB number)
-  const whole = () => { const h = st.get(HALF()); if (h) st.set(HALF(), { ...h, done: true }); };
+  const whole = (more) => { const h = st.get(HALF()); if (h) st.set(HALF(), h.other || { ...h, ...more, done: true }); };
   // How to get at a keyboard whose write broke off: it waits, or it still runs what it had
   async function where() {
     const t = S.learned.template, apart = !t.enter?.sameId;
@@ -821,6 +822,7 @@ export function mountAddKb(el, env = {}) {
     const { At32Finder } = await import("../at32finder.mjs");
     const kb = page.link?.();
     if (!kb) return say("Soul is not connected yet. Give it a moment and try again.", "bad");
+    if (await another()) return say(`This is another keyboard with Soul on it, not the ${S.info.name}. Nothing was written.`, "bad");
     const block = Uint8Array.from(S.learned.wiring.block);
     if (S.learned.wiring.wire) block.wire = Uint8Array.from(S.learned.wiring.wire);
     await new At32Finder(kb).commit(block);
@@ -831,7 +833,7 @@ export function mountAddKb(el, env = {}) {
   }
   async function share() {
     let wiring = null;
-    const kb = page.link?.();
+    const kb = (await another()) ? null : page.link?.();   // (another one's keys are somewhere else)
     if (kb) {
       const { At32Finder } = await import("../at32finder.mjs");
       const f = new At32Finder(kb);
