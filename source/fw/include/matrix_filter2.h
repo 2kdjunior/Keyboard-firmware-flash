@@ -194,7 +194,14 @@ mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
   // speeds up does that as well, and came a whole scan late: not on a key that
   // is known to move that way. (Read often, a finger hardly does, but lights
   // that change do)
+#if defined(SA_LIVE_EVEN)
+  // (A live reading on a slow board, calm half of k->calm, comes 300 us and more
+  // after the one before: as far off the line is no spike there either)
+  const int32_t gate =
+      MF2_SPIKE(least == MF2_LEAST_FAST || k->calm == MF2_CALM_OFF ? calm : k->calm);
+#else
   const int32_t gate = MF2_SPIKE(calm);
+#endif
   if (__builtin_expect(
           (uint32_t)(r - 2 * p1 + p2 + gate) > 2u * (uint32_t)gate, 0) &&
       (least == MF2_LEAST_FAST ||

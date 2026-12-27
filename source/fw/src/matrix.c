@@ -120,8 +120,16 @@ static mf2_key_t mf2_key[NUM_KEYS];
 // that runs, and whether there are live readings between (matrix_pace)
 static uint8_t mf2_least = MF2_LEAST_FAST;
 #define MF2_NOW mf2_least
+#if defined(SA_LIVE_EVEN)
+// (... and for the live readings: on a slow scan those are 300 us and more
+// apart as well, and to wait for a second one that agrees is late)
+#define MF2_LIVE mf2_least
+#endif
 #else
 #define MF2_NOW MF2_LEAST(MATRIX_FILTER2)
+#endif
+#if !defined(MF2_LIVE)
+#define MF2_LIVE MF2_LEAST_FAST
 #endif
 #define EMA_FRAC(i) (mf2_key[i].frac)
 // Added to every key's level this frame: half of how far the common shift
@@ -495,9 +503,11 @@ static void matrix_pace(void) {
   if (!us)
     us = MATRIX_FILTER2;
 #if defined(MATRIX_LIVE) && MATRIX_FILTER2 > 550
-  mf2_least = soul_settings->live_off ? MF2_LEAST(us) : MF2_LEAST_FAST;
 #if defined(SA_LIVE_EVEN)
   mt_slow = us > 550;
+  mf2_least = MF2_LEAST(us);
+#else
+  mf2_least = soul_settings->live_off ? MF2_LEAST(us) : MF2_LEAST_FAST;
 #endif
 #elif !defined(MATRIX_LIVE)
   mf2_least = MF2_LEAST(us);
@@ -542,7 +552,7 @@ MATRIX_COLD static int32_t matrix_filter2_step(uint32_t i, uint32_t raw16,
   key_state_t *const km = &key_matrix[i];
   return mf2_step(&mf2_key[i], &km->adc_filtered, raw16, (int32_t)calm,
                   mf2_shift, &km->adc_rest_value, &noise_floor[i],
-                  live ? MF2_LEAST_FAST : MF2_NOW);
+                  live ? MF2_LIVE : MF2_NOW);
 }
 
 /**

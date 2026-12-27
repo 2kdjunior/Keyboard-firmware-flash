@@ -46,15 +46,18 @@ typedef struct {
 // or a finger that brushed two or three keys pressed one; and four times as long
 // for a key that is not followed: next to a struck one, with six keys up, some
 // pressed)
-#define MT_GAP_US 800u
 #if defined(SA_LIVE_EVEN)
-// (The universal builds on the other chips do not know how slow they are until
-// the wiring is learnt: matrix_pace. With a scan of up to 550 us a moving key is
-// read every 100 us or so, as on the Keychron boards)
+// (The universal builds on the other chips: a scan of up to 550 us, a moving key
+// is read every 100 us or so, as on the Keychron boards. How slow one is they do
+// not know until the wiring is learnt, matrix_pace. On a slower one, 300 to 700
+// us between two readings, a key's level is higher as well, so 7 is as long there
+// as 12 is here)
 static bool mt_slow = true;
-#define MT_HOLD(keys) (mt_slow ? 8u : 6u)
+#define MT_GAP_US 1600u
+#define MT_HOLD(keys) (mt_slow ? 7u : 6u)
 #define MT_OTHERS (mt_slow ? 4 : 2)
 #else
+#define MT_GAP_US 800u
 #define MT_HOLD(keys) 8u
 #define MT_OTHERS 4
 #endif
