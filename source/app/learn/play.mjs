@@ -266,16 +266,23 @@ export async function play(ops, link, t, { onProgress = () => {}, log = () => {}
       continue;
     }
     if (op.k === "i") {
-      let tries = 0;
+      // One wait for the answer, whatever else the keyboard says meanwhile.
+      // After it, only what had already come in is looked at (the PC was busy)
+      let tries = 0, until = now() + (op.wait || 0), end = null;
       for (;;) {
-        const x = await link.next(op.wait, op.ch);
-        if (x && !used.has(chKey(x.ch))) continue;                           // another part of the keyboard talking
-        if (x && t.ignore?.some((q) => q.key === chKey(x.ch) && q.len === x.bytes.length && x.bytes[0] === q.first) && misfit(op, x.bytes, sent, hist, { otherUnit })) continue;
+        const left = until - now();
+        if (left <= 0) end ??= now() + 50;
+        let x = await link.next(Math.max(0, left), op.ch);
+        if (x && (!used.has(chKey(x.ch))                                     // another part of the keyboard talking
+          || (t.ignore?.some((q) => q.key === chKey(x.ch) && q.len === x.bytes.length && x.bytes[0] === q.first) && misfit(op, x.bytes, sent, hist, { otherUnit })))) {
+          if (end === null || now() < end) continue;
+          x = null;
+        }
         const bad = x ? (chKey(x.ch) !== chKey(op.ch) ? "it came another way" : misfit(op, x.bytes, sent, hist, { otherUnit })) : "nothing came";
         if (!bad) { log(`<- ${hx(x.bytes)}`); hist.push(x.bytes); answers++; last = now(); break; }
         // the recording showed the maker's program sending again here: do the same
         const R = sentOp?.retry;
-        if (R && tries < R.max && (x ? R.nak.some((q) => q === hx(x.bytes)) : R.silence)) { tries++; log("   (sent again, as the maker's program did)"); await rest(sentOp.gap || 0); await send(sentOp, i); last = now(); continue; }
+        if (R && tries < R.max && (x ? R.nak.some((q) => q === hx(x.bytes)) : R.silence)) { tries++; log("   (sent again, as the maker's program did)"); await rest(sentOp.gap || 0); await send(sentOp, i); last = now(); until = last + (op.wait || 0); end = null; continue; }
         if (op.tail && !x) break;                                            // it restarted before it answered
         if (x) log(`<- ${hx(x.bytes)} (not expected)`);
         stop(i, x ? `The keyboard gave an answer the recording does not have: ${bad}` : "The keyboard did not answer", { got: x ? hx(x.bytes) : null });
