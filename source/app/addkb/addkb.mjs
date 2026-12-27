@@ -99,6 +99,9 @@ export function mountAddKb(el, env = {}) {
     return { ...f, ...(devId != null ? { devId } : {}), template: learned?.template || null, copy: savedCopy(ls, { ...f, devId, box: "devs" }), learned: S.learnResult?.key === f.key ? S.learnResult : null };
   }
   function choose(f) {
+    // Picked from the list under its updater's USB number, while another one like it is plugged in
+    const h = st.get(`soulhe-addkb-half-${f.key}`);
+    if (h && h.key !== f.key && st.learned(h.key)?.template) return void run(() => takeUp(h));
     S.facts = factsFor(f); S.key = f.key; S.learned = st.learned(f.key);
     S.ways = waysFor(S.facts); S.info = describe(S.facts);
     S.way = bestWay(S.ways);
@@ -111,16 +114,26 @@ export function mountAddKb(el, env = {}) {
 
   // The program was closed, or the PC went off, while this keyboard was being
   // written: it waits in its updater, with another USB number and no keys
-  const MID = { proof: "prooffail", prooffail: "prooffail", writing: "cut", cut: "cut", nosoul: "cut", backing: "backfail", backfail: "backfail" };
+  // Kept from the first message of a write until the keyboard is seen working again
+  const HALF = () => { const to = S.learned?.template?.device; return to?.vid != null ? `soulhe-addkb-half-${keyOf(to.vid, to.pid)}` : null; };
+  const half = () => { const h = HALF() && st.get(HALF()); return h?.key === S.key ? h : null; };
   async function halfWay(list) {
-    const last = st.last(), to = MID[last?.screen] && st.learned(last.key)?.template?.device;
     if (S.screen && STEP_OF[S.screen] !== 1) return false;
-    if (!to || last.vid == null || keyOf(to.vid, to.pid) === last.key || list.some((f) => f.key === last.key || identify(f.vid, f.pid)?.kind === "soul") || !(await here(keyOf(to.vid, to.pid)))) return false;
-    choose({ key: last.key, vid: last.vid, pid: last.pid, name: last.name, collections: [], listed: false });
-    S.way = S.ways.find((w) => w.id === "learned") || S.way; S.wrote = true;
-    if (MID[last.screen] === "cut") { await prepare(); if (S.screen !== "ready") return true; }
-    go(MID[last.screen], { why: "Soul HE was closed before this was finished." });
+    let h = null;
+    for (const d of [...await hidList(), ...await usbList()]) { const k = keyOf(d.vendorId, d.productId), x = st.get(`soulhe-addkb-half-${k}`); if (x) h = x; }
+    if (!h || !st.learned(h.key)?.template || list.some((f) => f.key === h.key || identify(f.vid, f.pid)?.kind === "soul")) return false;
+    await takeUp(h);
     return true;
+  }
+  async function takeUp(h) {
+    choose({ key: h.key, vid: h.vid, pid: h.pid, name: h.name, collections: [], listed: false });
+    S.way = S.ways.find((w) => w.id === "learned") || S.way;
+    await goOn(h);
+  }
+  async function goOn(h) {
+    S.wrote = true;
+    if (h.to === "cut") { await prepare(); if (S.screen !== "ready") return; }
+    go(h.to, { why: "The last try was not finished." });
   }
 
   // Look around and show the right first screen. Never pulls the owner out of
@@ -401,7 +414,7 @@ export function mountAddKb(el, env = {}) {
       html: `<div><h2>Your keyboard did not come back right</h2><p>${esc(S.why)}</p></div>
         ${S.wrote ? `<ol class="akb-num"><li>Unplug it, wait five seconds, plug it back in.</li><li>If it still does not work, press Try again.</li><li>The maker's own updater can also finish it. It waits for that.</li></ol>` : "<p>Nothing was written, so your keyboard is as it was.</p>"}
         <p>Soul will not go on this way until this step works.</p>`,
-      main: ["Try again", () => proof(S.wrote)], more: [["Back", home]], fold: otherWays(), ready: wireFold,
+      main: ["Try again", () => proof(S.wrote || !!half())], more: [["Back", home]], fold: otherWays(), ready: wireFold,
     }),
 
     // Step 3, watching the maker's updater
@@ -539,7 +552,8 @@ export function mountAddKb(el, env = {}) {
     S.way = w; S.stay = false;
     if (w.kind === "settings") return go("settings");
     if (w.kind !== "learn") return go(saved() ? "install" : "save");
-    const l = S.learned = st.learned(S.key), was = (l?.usbName || l?.template?.enter?.from?.name)?.trim(), now = S.facts.name?.trim();
+    const l = S.learned = st.learned(S.key), was = (l?.usbName || l?.template?.enter?.from?.name)?.trim(), now = S.facts.name?.trim(), to = l?.template?.device;
+    if (half() && !l.template.enter?.sameId && await here(keyOf(to.vid, to.pid))) return goOn(half());   // it waits for a firmware, whatever else is plugged in
     if (was && now && was.toLowerCase() !== now.toLowerCase() && !l.template.enter?.sameId) {
       go("record");   // another model with the same USB number: nothing learned or saved for the other one counts here
       return say(`Soul HE knows a "${was}" with this USB number, and this one is a "${now}". It learns this one by itself, to be safe.`);
@@ -548,6 +562,7 @@ export function mountAddKb(el, env = {}) {
     const s = await st.stock(S.key);
     if (!s) return go("needstock");
     S.where = s.where; S.packets = l.packets || 0;
+    if (half() && l.template.enter?.sameId) return goOn(half());   // USB does not say that it waits for a firmware
     return l.proven ? prepare() : go("learned");
   }
 
@@ -578,7 +593,7 @@ export function mountAddKb(el, env = {}) {
     // It must explain everything it saw, or it is not believed
     if (!(r.proof?.packets > 0) || r.proof.explained !== r.proof.packets)
       return go("refused", { why: "Soul HE could not rebuild every message in it, so it does not trust what it learned." });
-    const no = strange(r.template);
+    const no = await strange(r);
     if (no) { S.learnResult = { key: S.key, ok: false, why: no }; rethink(); return go("refused", { why: no }); }
     if (!r.stock?.bytes?.length) return go("refused", { why: "The recording does not hold the whole firmware. Let the maker's updater run to the end, even if the keyboard is already up to date." });
     // Where in the chip it belongs: the program itself knows it better than the messages, which may count from zero
@@ -594,13 +609,16 @@ export function mountAddKb(el, env = {}) {
     go("learned", { where: kept.where, packets: r.proof.packets });
   }
   // Is what was learned about the keyboard in front of us? More than one may be in a recording
-  function strange(t) {
+  async function strange({ template: t, noEnter }) {
     const from = t.enter?.from, to = t.device, mine = (x) => x && x.vid === S.facts.vid && x.pid === S.facts.pid;
     if (S.facts.vid == null || (!from && !to)) return "";
-    if (!mine(from) && !mine(to)) return from ? "The update in this recording went to another keyboard. Unplug every other keyboard, then record again."
+    if (noEnter || (!mine(from) && !mine(to))) return from ? "The update in this recording went to another keyboard. Unplug every other keyboard, then record again."
       : "The recording does not show how your keyboard gets into its update mode, or the update went to another one. Unplug every other keyboard. Start recording while yours still types, then update it.";
-    const was = (mine(from) ? from.name : "")?.trim(), now = S.facts.name?.trim();
-    return was && now && was.toLowerCase() !== now.toLowerCase() ? `That recording is of a "${was}", and this keyboard is a "${now}". Record this one's own update.` : "";
+    const was = (mine(from) ? from.name : "")?.trim(), low = (n) => String(n || "").trim().toLowerCase();
+    // (the one that is plugged in now, not the one that was there when this page opened)
+    const on = (await hidList()).filter((d) => keyOf(d.vendorId, d.productId) === S.key && d.productName?.trim());
+    const now = (on.find((d) => low(d.productName) === low(S.facts.name)) || on[0])?.productName.trim() || S.facts.name?.trim();
+    return was && now && low(was) !== low(now) ? `That recording is of a "${was}", and this keyboard is a "${now}". Record this one's own update.` : "";
   }
   // The page's word on the Soul keyboard; an open key finder always means "not set up yet"
   function finderBox() { return document.getElementById("finderbox"); }
@@ -654,26 +672,48 @@ export function mountAddKb(el, env = {}) {
     }
     return s;
   }
-  async function write(bytes, from, doing) {
+  // to: where to go on when this breaks off
+  async function write(bytes, from, doing, to) {
     S.wrote = false;
+    const was = half();
+    st.set(HALF(), { key: S.key, vid: S.facts.vid, pid: S.facts.pid, name: S.info.name, to });
     try {
-      await eng.write({ template: S.learned.template, bytes, vid: S.facts.vid, pid: S.facts.pid, from, other: S.learned.from === "file",
+      await eng.write({ template: S.learned.template, bytes, vid: S.facts.vid, pid: S.facts.pid, from, half: !!was, other: S.learned.from === "file",
         onProgress: (f) => { if (f > 0) S.wrote = true; bar(f, doing); }, log: (t) => console.debug("[addkb]", t) });
       S.wrote = true;
-    } catch (e) { if (e.written) S.wrote = true; throw e; }
+    } catch (e) {
+      if (e.written) S.wrote = true;
+      e.touched = S.wrote || !!e.entered;
+      if (!e.touched) { if (was) st.set(HALF(), was); else st.del(HALF()); }
+      throw e;
+    }
+  }
+  const whole = () => st.del(HALF());
+  // How to get at a keyboard whose write broke off: it waits, or it still runs what it had
+  async function where() {
+    const t = S.learned.template, apart = !t.enter?.sameId;
+    if (apart && t.device?.vid != null && await here(keyOf(t.device.vid, t.device.pid)) && !(await here(S.key))) return "updater";
+    return await here(S.key) ? "stock" : await soulHere() ? "soul" : "updater";
+  }
+  // Is it back with the maker's firmware? Where its update mode has the same USB number, the parts it has tell
+  async function isBack() {
+    const e = S.learned.template.enter, uses = (c) => (c || []).map((x) => `${x.usagePage}:${x.usage}`).sort().join();
+    if (!e?.sameId || uses(e.from.collections) === uses(e.to.collections)) return here(S.key);
+    const now = (await hidList()).filter((d) => keyOf(d.vendorId, d.productId) === S.key);
+    return now.length > 0 && !now.some((d) => uses(d.collections) === uses(e.to.collections));
   }
 
   // The proof: the owner's own firmware, written by Soul HE, comes back alive
   async function proof(again = false) {
     const s = await check(again === true);
     go("proof");
-    try { await write(s.bytes, again === true && !(await here(S.key)) ? "updater" : "stock", "Writing your firmware"); }
+    try { await write(s.bytes, again === true ? await where() : "stock", "Writing your firmware", "prooffail"); }
     catch (e) { return go("prooffail", { why: e.message }); }
     bar(1, "Waiting for the keyboard to come back");
     await sleep(ms.settle);
-    if (!(await waitFor(() => here(S.key), ms.back))) return go("prooffail", { why: "It did not show up again after its firmware was written." });
+    if (!(await waitFor(isBack, ms.back))) return go("prooffail", { why: "It did not show up again after its firmware was written." });
     if (!(await answers())) return go("prooffail", { why: "It is back on USB but does not answer." });
-    S.learned.proven = true; st.keepLearned(S.key, S.learned);
+    whole(); S.learned.proven = true; st.keepLearned(S.key, S.learned);
     go("proofgood");
   }
   async function answers() {
@@ -706,14 +746,15 @@ export function mountAddKb(el, env = {}) {
     if (needsTick() && !again && !$("#akb-oneway")?.checked) return;
     await check(again === true);
     go("writing");
-    try { await write(S.soul.bytes, again === true && !(await here(S.key)) ? "updater" : "stock", "Writing Soul"); }
+    try { await write(S.soul.bytes, again === true ? await where() : "stock", "Writing Soul", "cut"); }
     catch (e) {
-      if (S.wrote) return go("cut", { why: e.message });
-      return go("cantfit", { why: `${e.message} Nothing was written.` });
+      if (e.touched || again === true) return go("cut", { why: e.message });
+      go("ready");
+      return say(/Nothing was written/.test(e.message) ? e.message : `${e.message} Nothing was written.`, "bad");
     }
     bar(1, "Waiting for Soul to start");
     if (!(await waitFor(soulHere, ms.soul))) return go("nosoul");
-    S.fresh = true;   // the Soul keyboard that shows up now is this one
+    whole(); S.fresh = true;   // the Soul keyboard that shows up now is this one
     if (S.others) await page.connectSoul?.(await newSoul());   // the page still shows the other one
     go("start");
     if (!S.others) page.connectSoul?.();
@@ -730,12 +771,13 @@ export function mountAddKb(el, env = {}) {
   async function backLearned(from) {
     const s = await check(true), id = from === "soul" && S.learned?.soul ? await serial() : "";
     if (id && id !== S.learned.soul) throw new Error(`This is another keyboard with Soul on it, not the ${S.info.name}. Nothing was written.`);
+    if (from === "soul" && await soulHere() && await here(S.key)) throw new Error(`Another ${S.info.name} is plugged in. Unplug the other one, so it is clear which one is meant. Nothing was written.`);
     go("backing");
-    try { await write(s.bytes, from, "Writing your firmware"); }
+    try { await write(s.bytes, from === "soul" && await soulHere() ? "soul" : await where(), "Writing your firmware", "backfail"); }
     catch (e) { return go("backfail", { why: e.message }); }
     bar(1, "Waiting for the keyboard to come back");
-    if (!(await waitFor(() => here(S.key), ms.back))) return go("backfail", { why: "It did not show up again after its firmware was written." });
-    go("backdone");
+    if (!(await waitFor(isBack, ms.back))) return go("backfail", { why: "It did not show up again after its firmware was written." });
+    whole(); go("backdone");
   }
 
   // Another owner's key map: the keyboard checks every pin of it before it scans

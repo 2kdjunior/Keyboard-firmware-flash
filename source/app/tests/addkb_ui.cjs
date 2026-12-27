@@ -236,7 +236,7 @@ const world = (opt) => {
     const start = async (q) => { await scr(q, "pick"); await q.click("[data-pick='0']"); };
     p = await open({}, p); await start(p); await toReady(p); await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "writing"); await p.waitForTimeout(150);
     p = await open({ stay: true, none: true }, p); await scr(p, "wait"); await p.evaluate(() => W.add(W.updater())); await scr(p, "cut");
-    ok(/was closed before this was finished/.test(await txt(p)), "closed while Soul went on: it knows the waiting keyboard"); await tidy(p, "closed half way");
+    ok(/The last try was not finished/.test(await txt(p)), "closed while Soul went on: it knows the waiting keyboard"); await tidy(p, "closed half way");
     await main(p); await scr(p, "keys"); ok(/replay:updater:soul$/.test(await log(p)), "and finishes it");
     p = await open({}, p); await start(p); await toLearned(p); await scr(p, "learned"); await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "proof"); await p.waitForTimeout(150);
     p = await open({ stay: true, none: true }, p); await p.evaluate(() => W.add(W.updater())); await scr(p, "prooffail"); await main(p); await scr(p, "proofgood"); ok(/replay:updater:stock$/.test(await log(p)), "closed during the proof: Try again finishes it");

@@ -286,7 +286,8 @@ async function fromPlaces(T, main, enterStep, loc0, file, blind) {
   if (sh.ignore.length) notes.push("Some messages from the keyboard have nothing to do with the update and are skipped");
   if (!enterStep) notes.push("The recording starts with the keyboard already in update mode, so how it gets there is not known");
   saved.notes = notes;
-  const done = { ok: true, why: "", code: "ok", template: saved, stock: { bytes: img, base: saved.image.base }, proof: { packets: raw.length, explained: raw.length }, enter: enterStep, chip: { arch: info.arch, base: info.base, at: info.at }, notes };
+  const done = { ok: true, why: "", code: "ok", template: saved, stock: { bytes: img, base: saved.image.base }, proof: { packets: raw.length, explained: raw.length }, enter: enterStep, chip: { arch: info.arch, base: info.base, at: info.at }, notes,
+    noEnter: !enterStep && main.seen === "back" };   // it had just come back on USB: what sent it there is not in the recording
   return Object.defineProperty(done, "raw", { value: raw, enumerable: false });
 }
 

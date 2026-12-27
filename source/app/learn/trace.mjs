@@ -195,7 +195,7 @@ function step(e, ei) {
 export const chKey = (c) => `${c.k}:${c.r ?? c.ep ?? `${c.bm}.${c.req}`}`;
 
 // [{ d, dev, from, to, start, end, ended, seen, steps, outBytes }] in order of time
-// seen: the recording was running when it was plugged in or opened, so nothing before it is missing
+// seen: the recording was running when it was plugged in ("back") or opened ("open"), so nothing before it is missing
 export function sessions(trace) {
   const devs = new Map(trace.devices.map((d) => [d.id, d]));
   const open = new Map(), all = [];
@@ -208,7 +208,7 @@ export function sessions(trace) {
   for (const [e, i] of ev) {
     if (e.k === "busreset" || e.k === "close") continue;
     if (e.k === "gone") { const s = open.get(e.d); if (s) { s.ended = +e.t; open.delete(e.d); } else for (const x of all) if (x.d === e.d && x.ended == null) x.ended = +e.t; continue; }
-    if (e.k === "back" || e.k === "open") { const s = open.get(e.d); if (e.k === "back" && s && s.steps.length) open.delete(e.d); const n = get(e.d, +e.t); if (!n.steps.length) n.seen = true; continue; }
+    if (e.k === "back" || e.k === "open") { const s = open.get(e.d); if (e.k === "back" && s && s.steps.length) open.delete(e.d); const n = get(e.d, +e.t); if (!n.steps.length) n.seen = n.seen === "back" ? "back" : e.k; continue; }
     if ((e.k === "ctlin" || e.k === "ctlout") && (e.bm & 0x60) === 0 && !(e.bm === 1 && e.req === 11)) continue;   // descriptors and the like
     const st = step(e, i);
     if (!st) continue;
