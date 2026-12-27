@@ -17,7 +17,7 @@
  *          curve is for a real switch: travel_curve.py)
  *  noise   white (SD) + 1/f (PINK x SD) + LED current steps that every key
  *          sees at once, taken off by a copy of matrix.c's MATRIX_COMMON_MODE
- *          (half way per scan, whole counts) + leftover of the address read
+ *          (half way per scan, all of it over 2 counts, whole counts) + leftover of the address read
  *          before (LEAK counts, moving: a neighbour being pressed)
  *  ADC     12 bits, whole counts
  *
@@ -26,8 +26,7 @@
  * floor it measured at plug-in (matrix.c MATRIX_NOISE_FLOOR).
  *
  * Env: SD=counts (1.2), PINK=share of SD (0.3), LED=counts per step (6),
- * LEAK=counts (0), SPAN (700), TRIALS (1500), HOURS (0.5), P1..P4 (constants
- * of the new filter: slow, fast, thr, shift), SCAN=us (one scan
+ * LEAK=counts (0), SPAN (700), TRIALS (1500), HOURS (0.5), SCAN=us (one scan
  * rate only), ONLY=filter name, BRIEF=1 (one line per filter).
  * Build and run: make -C core bench-accuracy
  */
@@ -100,7 +99,8 @@ static double noise_step(noise_t *z, double t_ms) {
     if (t_ms >= z->next_led) { z->led = U(-LED, LED); z->next_led = t_ms + U(10, 60); }
     v += z->led - floor(z->cm + 0.5);
     cm_moved = (uint32_t)(fabs(z->cm - z->was) * 16); z->was = z->cm;
-    z->cm += (z->led + 0.15 * SD * gauss() - z->cm) / 2; /* median of ~60 keys: 1.25 sd / sqrt(60) */
+    const double off = z->led + 0.15 * SD * gauss() - z->cm; /* median of ~60 keys: 1.25 sd / sqrt(60) */
+    z->cm += fabs(off) > 2 ? off : off / 2;
   }
   if (LEAK > 0) v += LEAK * (0.5 + 0.5 * sin(2 * M_PI * t_ms / 90.0));
   return v;
@@ -189,11 +189,12 @@ static int32_t f_window(fs_t *s, int32_t r) { /* mean of the last 1..16 readings
   s->wn = n;
   return (int32_t)lround(sum / n * 16);
 }
-static mf2_cfg_t cfg2;
+static int32_t least2; /* MF2_LEAST at this scan */
 static uint32_t calm;
 static double calm_mean;
 static int32_t f_new(fs_t *s, int32_t r) {
-  (void)mf2_step(&s->k, &s->f, (uint32_t)r * 16u, (int32_t)(calm + cm_moved / 2), s->f <= REST + 12, cfg2);
+  const uint16_t rest = (uint16_t)REST; const uint8_t nf = 12;
+  (void)mf2_step(&s->k, &s->f, (uint32_t)r * 16u, (int32_t)calm, (int32_t)(cm_moved / 2), &rest, &nf, least2);
   return (int32_t)s->f * 16 + s->k.frac;
 }
 typedef struct { const char *name; int32_t (*f)(fs_t *, int32_t); int fine; } filt_t;
@@ -290,7 +291,7 @@ static void noise_floor_of(int fi, int k) { /* matrix_recalibrate: 500 ms */
     if (i >= 16) { lo = f < lo ? f : lo; hi = f > hi ? f : hi; peak = abs(s.k.trend) > peak ? abs(s.k.trend) : peak; }
   }
   nf_cal[fi][k] = (hi - lo) * 2 + 2; R[fi].nfloor += nf_cal[fi][k] / NCAL;
-  if (FILT[fi].f == f_new) calm_cal[k] = mf2_calm_boot((uint32_t)peak, cfg2);
+  if (FILT[fi].f == f_new) calm_cal[k] = mf2_calm_boot((uint32_t)peak, least2);
 }
 
 /* matrix_rt_guard: at least 5 counts, or the noise floor */
@@ -498,8 +499,7 @@ int main(void) {
   for (int si = 0; si < 4; si++) {
     T_US = scans[si]; if (one > 0) { if (si) break; T_US = one; }
     rs = 88172645463325252ull; memset(R, 0, sizeof R);
-    cfg2 = MF2_CFG(T_US);
-    if (PAR[1] >= 0) cfg2 = (mf2_cfg_t){(uint8_t)PAR[1], (uint8_t)PAR[2], (uint8_t)PAR[3], (uint8_t)PAR[4], cfg2.spike};
+    least2 = MF2_LEAST(T_US);
     bench_scan(hours, trials);
     if (!brief) printf("\nkey level after calibration (mean): %.0f / 16 counts", calm_mean);
     printf("\n=== %.0f scans/s (%.1f us) ===\n", 1e6 / T_US, T_US);

@@ -949,25 +949,27 @@ static bool matrix_in_noise(uint32_t key, bool in_noise) {
  *
  * All of that is for a key that is held. While the key filter sees it move
  * (its lead, matrix_filter2.h) the way that would let go or press again, the
- * noise is known not to be what moves it, and the least change is enough.
+ * noise is known not to be what moves it, and the least change and one count
+ * are enough. (By half a count of lead or more: with less, and without the
+ * one count, a finger stopped near the top made changes more often)
  */
 static uint8_t matrix_rt_guard(uint32_t key) {
-  uint32_t g = MATRIX_RT_GUARD;
+  uint32_t g = MATRIX_RT_GUARD, most = 255u;
 #if defined(MATRIX_FILTER2)
   const int32_t lead = mf2_key[key].lead;
-  if (key_matrix[key].is_pressed ? lead < 0 : lead > 0)
-    return MATRIX_RT_GUARD;
+  if (key_matrix[key].is_pressed ? lead < -8 : lead > 8)
+    most = MATRIX_RT_GUARD + 1;
 #endif
 #if defined(MATRIX_MEAN_REST)
   if (gate16[key]) {
     const uint32_t pp = ((uint32_t)gate16[key] * 2u + 15u) >> 4;
-    return (uint8_t)M_MIN(M_MAX(g, pp), 255u);
+    return (uint8_t)M_MIN(M_MAX(g, pp), most);
   }
 #endif
 #if defined(MATRIX_NOISE_FLOOR)
   g = M_MAX(g, noise_floor[key]);
 #endif
-  return (uint8_t)M_MIN(g, 255u);
+  return (uint8_t)M_MIN(g, most);
 }
 #endif
 
@@ -1762,8 +1764,10 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
       live_n++;
     }
     // (Its level is half as high from now on, and so is what the noise of
-    // single readings has put in the trend: that alone was past it)
-    mf2_key[key].trend /= 2;
+    // single readings has put in the trend: that alone was past it. Not if
+    // "always reading" is off: then nothing changes for it)
+    if (!soul_settings->live_off)
+      mf2_key[key].trend /= 2;
     live_key[j] = (uint8_t)key;
     live[j].fresh = 0;
     live[j].moving = !moving;
