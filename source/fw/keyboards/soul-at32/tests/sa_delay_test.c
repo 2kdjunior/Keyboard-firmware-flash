@@ -9,9 +9,12 @@
  *
  * For each kind of settings and speed: press, let-go and re-press, us after the
  * true crossing: mean, half, 95 of 100, worst; in between, when the filtered
- * reading was there. `early`: decided before the crossing (noise). `wrong`:
+ * reading was there, and `PC`: when a PC that asks every 125 us has it (its
+ * report is in the endpoint 17 us after the reading; the asking is the one
+ * sa_live_test.c's reading in step goes by). `early`: decided before the crossing (noise). `wrong`:
  * missing or one too many. ON=0: without live readings. JSON=1: one line of
- * JSON a row.
+ * JSON a row. OTHER=1: another key is held down meanwhile, OTHER=2: goes up and
+ * down all the time at 250 mm/s.
  */
 #define SA_LIVE_MAIN live_main
 #include "sa_live_test.c"
@@ -64,14 +67,18 @@ static double cross_press(int k, double t, const settings_t *s, bool early) {
 
 #define MOST 4000
 typedef struct {
-  double v[MOST], f[MOST];
+  double v[MOST], f[MOST], pc;
   int n, fn, early, wrong;
 } set_t;
 static int cmp(const void *a, const void *b) {
   const double d = *(const double *)a - *(const double *)b;
   return (d > 0) - (d < 0);
 }
-static void add(set_t *s, double us, double filt) {
+static double to_pc(double t) { // (sa_live_test.c: lock_at + 28 us)
+  return ceil((t + 17 - 28) / POLL_US) * POLL_US + 28 - t;
+}
+static void add(set_t *s, double us, double filt, double t) {
+  s->pc += us + to_pc(t);
   if (s->n < MOST)
     s->v[s->n++] = us;
   if (filt > -1e8 && s->fn < MOST)
@@ -89,15 +96,16 @@ static void show(const char *what, set_t *s) {
   const int n = s->n;
   if (getenv("JSON"))
     printf("{\"what\":\"%s\",\"n\":%d,\"mean\":%.1f,\"p50\":%.1f,\"p95\":%.1f,"
-           "\"max\":%.1f,\"early\":%d,\"wrong\":%d,\"filter\":%.1f}\n",
+           "\"max\":%.1f,\"pc\":%.1f,\"early\":%d,\"wrong\":%d,\"filter\":%.1f}\n",
            what, n, mean(s->v, n), n ? s->v[n / 2] : 0, n ? s->v[n * 95 / 100] : 0,
-           n ? s->v[n - 1] : 0, s->early, s->wrong, mean(s->f, s->fn));
+           n ? s->v[n - 1] : 0, n ? s->pc / n : 0, s->early, s->wrong,
+           mean(s->f, s->fn));
   else
-    printf("  %-8s %6.0f (half %5.0f, 95%% %5.0f, worst %6.0f) | filter there %5.0f | "
+    printf("  %-8s %6.0f (half %5.0f, 95%% %5.0f, worst %6.0f) | filter there %5.0f | PC %6.1f | "
            "early %3d wrong %3d of %d\n",
            what, mean(s->v, n), n ? s->v[n / 2] : 0, n ? s->v[n * 95 / 100] : 0,
-           n ? s->v[n - 1] : 0, mean(s->f, s->fn), s->early, s->wrong,
-           n + s->wrong);
+           n ? s->v[n - 1] : 0, mean(s->f, s->fn), n ? s->pc / n : 0,
+           s->early, s->wrong, n + s->wrong);
 }
 
 // Runs until key k's state changed or `ms` have passed. *filt: when the
@@ -139,6 +147,12 @@ int main(int argc, char **argv) {
     }
     const settings_t *s = &kinds[i];
     start(s, seed);
+    const int other = getenv("OTHER") ? atoi(getenv("OTHER")) : 0;
+    if (other) {
+      go(1, 3, 150);
+      run_ms(60);
+      busy_key = other == 2 ? 1 : -1;
+    }
     const int up = s->rt_up ? s->rt_up : s->rt_down;
     const bool early = s->flags & (SOUL_KEY_INTENT | SOUL_KEY_ULTRA);
     for (size_t q = 0; q < sizeof(speeds) / sizeof(speeds[0]); q++) {
@@ -147,7 +161,9 @@ int main(int argc, char **argv) {
       memset(&again, 0, sizeof again);
       const double v = speeds[q];
       for (int n = 0; n < strokes; n++) {
-        const int k = (int)rn(NKEYS);
+        int k = (int)rn(NKEYS);
+        while (other && k % COLS == 1) // (its address)
+          k = (int)rn(NKEYS);
         double filt;
         run_ms(rf(5, 30));
         // Down
@@ -159,7 +175,7 @@ int main(int argc, char **argv) {
         if (c < 0 || x < 0)
           press.wrong++;
         else
-          add(&press, c - x, filt > 0 ? filt - x : -1e9);
+          add(&press, c - x, filt > 0 ? filt - x : -1e9, c);
         while (t_now < hand[k].t0 + hand[k].move)
           step_scan();
         run_ms(rf(3, 20));
@@ -171,7 +187,7 @@ int main(int argc, char **argv) {
           if (e < 0)
             letgo.wrong++;
           else
-            add(&letgo, e - b, filt > 0 ? filt - b : -1e9);
+            add(&letgo, e - b, filt > 0 ? filt - b : -1e9, e);
           run_ms(hand[k].move / 1000);
           continue;
         }
@@ -184,7 +200,7 @@ int main(int argc, char **argv) {
         if (e < 0 || changes[k] != 1)
           letgo.wrong++;
         else
-          add(&letgo, e - b, filt > 0 ? filt - b : -1e9);
+          add(&letgo, e - b, filt > 0 ? filt - b : -1e9, e);
         while (t_now < hand[k].t0 + hand[k].move)
           step_scan();
         const int high = true_d(k, t_now);
@@ -195,7 +211,7 @@ int main(int argc, char **argv) {
         if (e < 0 || changes[k] != 1)
           again.wrong++;
         else
-          add(&again, e - g, filt > 0 ? filt - g : -1e9);
+          add(&again, e - g, filt > 0 ? filt - g : -1e9, e);
         run_ms(hand[k].move / 1000 + 3);
         go(k, 0, v);
         run_ms(hand[k].move / 1000 + 40);

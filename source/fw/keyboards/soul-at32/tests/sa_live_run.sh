@@ -22,9 +22,8 @@ D="-DHOLDS_LIT -DSOUL_SPEED_MIN_DT_US=200u -DMATRIX_FILTER2=$F2 \
   -DMATRIX_CHANGE_HOOK=1 -DMATRIX_BOTTOM_OUT_SETTLE_FRAMES=$SF -DMATRIX_LIVE=1 \
   -DMATRIX_FRAME_EMA_EXPONENT=3 -DMATRIX_FRAME_EMA_FAST_DELTA=64 \
   -DANALOG_HAS_COLUMN_SEQ=1 -DANALOG_HAS_FRAME_COUNT=1 -DANALOG_HAS_LIVE=1"
-# (A pretend PC that asks every 125 us; only sa_live_test.c has it)
-if [ "${WIRING:-ml2}" = ml2 ] && [ "${TEST:-sa_live_test}" = sa_live_test ] &&
-   [ "${LOCK:-1}" = 1 ]; then
+# (A pretend PC that asks every 125 us)
+if [ "${WIRING:-ml2}" = ml2 ] && [ "${LOCK:-1}" = 1 ]; then
   D="$D -DMATRIX_REPORT_FIRST=1 -DMATRIX_LIVE_POLL=1 -DSA_USB_LOCK=1"
 fi
 for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c core/soul_core.c fw/src/eeconfig.c \

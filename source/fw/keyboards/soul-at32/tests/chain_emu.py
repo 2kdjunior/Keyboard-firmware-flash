@@ -623,7 +623,7 @@ def check_timing():
             kb.settles.clear()
             n, t = kb.isrs, kb.cyc
             kb.press = {k: (k * 7 % 11) / 11 for k in range(NK)}
-            kb.run_us(4000)
+            kb.run_us(16_000)
             scan = (kb.cyc - t) / US / (kb.isrs - n) * 8
             lo, hi = min(s for _a, s in kb.settles), max(s for _a, s in kb.settles)
             model = 8 * us + NK * (CONV[code] + 12.5) / 27

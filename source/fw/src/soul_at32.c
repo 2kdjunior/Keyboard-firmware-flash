@@ -1531,18 +1531,19 @@ SA_COLD void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   // (Only another of them that moves: the order goes on as it is. Started
   // afresh each time, it would pass over a live key's turn again and again)
   const bool same = n == sa_live_set.n &&
-                    (every & 0xFFu) == (sa_live_set.every & 0xFFu) &&
+                    ((every ^ sa_live_set.every) & 0x7Fu) == 0 &&
                     !memcmp(keys, sa_live_set.key, n);
 #endif
   memcpy(sa_live_set.key, keys, n);
   sa_live_set.n = (uint8_t)n;
   sa_live_set.every = every;
 #if defined(SA_USB_LOCK)
-  // The keys that move, a bit each from bit 8 on. All on one address: it is
-  // read in step with the PC. (More would leave the scan no time)
-  const uint32_t moving = every >> 8;
+  // The address read in step with the PC: that of the keys with a bit from 8
+  // on, if it is only one, or (bit 7) the one address there is
+  const uint32_t fast = every >> 8;
+  const bool one = every & 0x80u;
   uint32_t lock = SA_NONE;
-  every &= 0xFFu;
+  every &= 0x7Fu;
 #endif
 
   // Keys on the same address share a visit. (Few keys on an address: more
@@ -1559,7 +1560,7 @@ SA_COLD void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
       continue;
     c = sa_visit_of(j);
 #if defined(SA_USB_LOCK)
-    if (moving >> k & 1u)
+    if (fast >> k & 1u)
       lock = lock == SA_NONE || lock == c ? c : SA_LOCK_MANY;
 #endif
     // In the order of the addresses (a counter meets them so)
@@ -1595,7 +1596,7 @@ SA_COLD void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   // (Not with a counter that steps through the addresses)
   h->lock = SA_NONE;
   for (uint32_t i = 0; i < used && h->step.clock == SA_NONE; i++)
-    if (used == 1 || at[i] == lock)
+    if ((used == 1 && one) || at[i] == lock)
       h->lock = (uint8_t)i;
   if (!same)
 #endif

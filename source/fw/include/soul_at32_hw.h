@@ -159,8 +159,6 @@ typedef struct {
   uint32_t read;    // when the live reading worked on last was in
   uint32_t at;      // when the next reading should be in
   uint32_t post[2]; // what a visit takes after its settle (1: a live one)
-  uint8_t turn;     // polls until one with an extra live reading
-  bool more;        // that one is still to come in this poll
   bool left;        // the reading in step is still to come in this poll
   bool known, on;
 } sa_lock_t;
