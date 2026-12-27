@@ -249,13 +249,17 @@ export function fakeKeyboard(opts = {}) {
   const analog = (k) => {
     const [rest, span, pp] = restSpan(k);
     const carry = k > 0 && hand.has(k - 1) ? ghost * restSpan(k - 1)[1] : 0;
-    const adc = Math.round(rest - (hand.has(k) ? span : 0) - carry + (rnd() - 0.5) * pp);
+    // (tests: a stuck key, a desk or a finger as counts toward "pressed" on
+    // key k, extra noise, or the cable pulled; deskcheck.mjs)
+    const d = opts.desk || globalThis.pretendDesk;
+    const adc = Math.round(rest - (hand.has(k) ? span : 0) - carry - (d?.shift?.[k] || 0) + (rnd() - 0.5) * (pp + (d?.noise?.[k] || 0)));
     const f = (rest - adc) / span;
     return [adc & 255, adc >> 8, f < 0.02 ? 0 : Math.min(255, Math.round(f * 255))];
   };
 
   const transport = async (out) => {
     await new Promise((r) => setTimeout(r, 2));
+    if ((opts.desk || globalThis.pretendDesk)?.gone) throw new Error("the keyboard did not answer");
     const r = new Uint8Array(64);
     const id = out[0];
     r[0] = id;

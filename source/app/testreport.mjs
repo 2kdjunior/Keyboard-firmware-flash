@@ -2,7 +2,7 @@
 // keyboard, what is set, and what the checks on this page found. It counts
 // presses per key; the order keys were pressed in is never in it (that could
 // be a password).
-export function testReport(ctx, { keyTest, calib, ghost, events, firmware, program, settings }) {
+export function testReport(ctx, { keyTest, calib, ghost, desk, events, firmware, program, settings }) {
   const L = [], line = (...a) => L.push(...a), name = (k) => ctx.keyName(k), mm = (u) => `${ctx.toMm(u, ctx.travelUm).toFixed(2)} mm`;
   const list = (ks) => ks.map(name).join(", ");
   line("Soul HE: keyboard report", `When: ${new Date().toLocaleString()}`, `Keyboard: ${ctx.kbName || "?"}${ctx.pretend ? " (pretend: nothing real was measured)" : ""}`, `Firmware: ${firmware || "?"}`, `Program: ${program || "?"}`, `Profile ${ctx.profile + 1}: ${settings || "?"}`, "");
@@ -27,6 +27,9 @@ export function testReport(ctx, { keyTest, calib, ghost, events, firmware, progr
     line(`   ${v ? `${v.text} ${v.next}`.trim() : "No presses yet."}`, "   Counts per key, not the order they were pressed in:");
     for (const s of sc.slice(0, 30)) line(`   ${name(s.key).padEnd(8)} ${s.presses} presses, ${s.early} early, ${s.caught + s.marked} by mistake, ${s.dropped} missed, ${s.held} held back, ${s.brushes} brushes${s.depth === null ? "" : `, usually fires at ${mm(s.depth)}`}`);
   }
+  line("", "5. Does a key press by itself? Does the desk change it?");
+  if (!desk?.report) line("   Not checked. (Test, Check keys, A key presses by itself?)");
+  else line(...desk.report.map((t) => `   ${t}`));
   if (ghost?.report) line("", "---- Ghost check in full", ghost.report);
   return L.join("\n") + "\n";
 }
