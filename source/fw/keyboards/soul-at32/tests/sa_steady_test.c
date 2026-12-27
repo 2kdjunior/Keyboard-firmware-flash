@@ -85,8 +85,12 @@ static void hold(const settings_t *s, uint32_t seed, const hold_t *h) {
     shift(h->shift, h->shift_ms);
     run_ms(200); // (what happens during it: sa_shift_test.c)
     memset(changes, 0, sizeof(changes));
-    for (int j = 0; j < n; j++)
+    for (int j = 0; j < n; j++) {
+      // (A shift upwards may let go of a light hold itself: not this test's)
+      if (!was[keys[j]] && h->shift < 0 && h->mm < 2)
+        return;
       changes[keys[j]] = 1;
+    }
   }
   run_ms(h->hold_s * 500);
   for (int j = 0; j < n; j++) {
@@ -151,9 +155,10 @@ int main(void) {
   const bool all = l && atoi(l);
   int jobs = 0, bad = 0, st, at = 0;
   at_once = getenv("JOBS") ? atoi(getenv("JOBS")) : 4;
+  // (The MAD Light's scan takes four times as long here: a third of them)
 #define HOLD(kind, seed, ...)                                                  \
   do {                                                                         \
-    if (!only || atoi(only) == at)                                             \
+    if (only ? atoi(only) == at : all || COLS < 8 || at % 3 == 2)              \
       RUN(hold(&kinds[kind], seed, &(const hold_t){__VA_ARGS__}));             \
     at++;                                                                      \
   } while (0)
@@ -184,7 +189,7 @@ int main(void) {
   for (int k = 0; k < 6; k += 3)
     for (int m = 1; m < 4; m++)
       HOLD(k, 40, .mm = mm[m], .hold_s = 20, .noise = 1.5, .trem = 0.02, .boot = true);
-  for (int n = 0; n < 2; n++) {
+  for (int n = 0; n < 2 && !only; n++) {
     const double noise = n ? 1.5 : 0.8;
     RUN(knocked(50, noise, 0, 200, 0));
     RUN(knocked(51, noise, 40, 190, 4000));

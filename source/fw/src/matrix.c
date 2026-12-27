@@ -1354,9 +1354,9 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
 #else
     const bool settle = false;
 #endif
-    // (One that far down is a finger: Del or F2 held while the PC starts. It
-    // was let go after 3 s too, up to 3.1.1)
-    if ((settle || still_windows[key] >= (lo < rest + MATRIX_REBASE_LEFT
+    // (One that is far down is a finger: Del or F2 held while the PC starts.
+    // Up to 3.1.1 it was let go after 3 s too)
+    if ((settle || still_windows[key] >= (lo < rest + MATRIX_BOOT_HELD_FAR
                                               ? MATRIX_BOOT_HELD_CONFIRM_WINDOWS
                                               : MATRIX_STUCK_WINDOWS)) &&
         lo > rest + MATRIX_REST_TRACK_MARGIN) {
@@ -1827,7 +1827,8 @@ void matrix_init(void) { matrix_recalibrate(false); }
  * One part that was far noisier than the others is left out: a knock on the
  * desk is not the key's noise (round 9: 3 readings 16 counts up made a floor of
  * 1 one of 11, for as long as the keyboard was on, and light presses were not
- * seen). Only one: what comes again is noise
+ * seen). Only one (deep_now, which has nothing to do yet): what comes again is
+ * noise
  */
 MATRIX_COLD static void matrix_calibration_part(void) {
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
