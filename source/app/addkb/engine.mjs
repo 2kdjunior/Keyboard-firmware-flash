@@ -158,10 +158,10 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
     const lost = () => new Error(from === "stock" && e ? "The keyboard went into its update mode, but it did not show up again. Unplug it, plug it back in and try again." : "The keyboard is not in its update mode. Unplug it, plug it back in and try again.");
     if (from === "stock" && e) {
       const now = await parts(e.from, onUsb(e.steps)), wait = await parts(to, viaUsb);
-      // One in its normal mode and one that waits for a firmware: which one broke off?
+      // One in its normal mode and one that waits for a firmware: which one is meant?
       const isHid = (d) => (d.configuration?.interfaces || []).some((i) => (i.alternates || [i.alternate]).some((a) => a?.interfaceClass === 3));
       const idle = !e.sameId ? wait : viaUsb && !onUsb(e.steps) ? wait.filter((d) => !isHid(d)) : [];
-      if (half && now.length && idle.length) throw two("plugged in, and one of them waits for a firmware");
+      if (now.length && idle.length) throw two("plugged in, and one of them waits for a firmware");
       if (!e.sameId) sameModel(now, e.from);
       const has = (x) => now.some((d) => uses(d.collections) === uses(x.collections)), differ = uses(e.to.collections) !== uses(e.from.collections);
       if (e.sameId && differ && has(e.from) && has(e.to)) throw two("plugged in, and one of them waits for a firmware");

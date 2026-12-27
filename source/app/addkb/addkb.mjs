@@ -116,11 +116,11 @@ export function mountAddKb(el, env = {}) {
   // written: it waits in its updater, with another USB number and no keys
   // Kept from the first message of a write until the keyboard is seen working again
   const HALF = () => { const to = S.learned?.template?.device; return to?.vid != null ? `soulhe-addkb-half-${keyOf(to.vid, to.pid)}` : null; };
-  const half = () => { const h = HALF() && st.get(HALF()); return h?.key === S.key ? h : null; };
+  const half = () => { const h = HALF() && st.get(HALF()); return h?.key === S.key && !h.done ? h : null; };
   async function halfWay(list) {
     if (S.screen && STEP_OF[S.screen] !== 1) return false;
     let h = null;
-    for (const d of [...await hidList(), ...await usbList()]) { const k = keyOf(d.vendorId, d.productId), x = st.get(`soulhe-addkb-half-${k}`); if (x) h = x; }
+    for (const d of [...await hidList(), ...await usbList()]) { const k = keyOf(d.vendorId, d.productId), x = st.get(`soulhe-addkb-half-${k}`); if (x && !(x.done && x.key === k)) h = x; }
     if (!h || !st.learned(h.key)?.template || list.some((f) => f.key === h.key || identify(f.vid, f.pid)?.kind === "soul")) return false;
     await takeUp(h);
     return true;
@@ -132,6 +132,7 @@ export function mountAddKb(el, env = {}) {
   }
   async function goOn(h) {
     S.wrote = true;
+    if (h.done) return go("backfail", { why: "This keyboard waits for a firmware." });
     if (h.to === "cut") { await prepare(); if (S.screen !== "ready") return; }
     go(h.to, { why: "The last try was not finished." });
   }
@@ -675,10 +676,10 @@ export function mountAddKb(el, env = {}) {
   // to: where to go on when this breaks off
   async function write(bytes, from, doing, to) {
     S.wrote = false;
-    const was = half();
+    const was = st.get(HALF()), broke = !!half();
     st.set(HALF(), { key: S.key, vid: S.facts.vid, pid: S.facts.pid, name: S.info.name, to });
     try {
-      await eng.write({ template: S.learned.template, bytes, vid: S.facts.vid, pid: S.facts.pid, from, half: !!was, other: S.learned.from === "file",
+      await eng.write({ template: S.learned.template, bytes, vid: S.facts.vid, pid: S.facts.pid, from, half: broke, other: S.learned.from === "file",
         onProgress: (f) => { if (f > 0) S.wrote = true; bar(f, doing); }, log: (t) => console.debug("[addkb]", t) });
       S.wrote = true;
     } catch (e) {
@@ -688,7 +689,8 @@ export function mountAddKb(el, env = {}) {
       throw e;
     }
   }
-  const whole = () => st.del(HALF());
+  // (kept as done: one that waits there later is still known by its updater's USB number)
+  const whole = () => { const h = st.get(HALF()); if (h) st.set(HALF(), { ...h, done: true }); };
   // How to get at a keyboard whose write broke off: it waits, or it still runs what it had
   async function where() {
     const t = S.learned.template, apart = !t.enter?.sameId;
