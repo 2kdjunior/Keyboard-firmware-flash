@@ -143,7 +143,10 @@ def main():
             print(f"{n:8} {'by itself' if kb.chain_on() else 'plain'}: {us:.0f} us, {kb.board.nk * 1e6 / us:,.0f} readings/s, "
                   f"the matrix takes one every {seen:.0f} us", flush=True)
         return
-    bm.checks(Kb, names, ms=0.4)
+    if "live" not in OPT:                   # (live=1: only the live readings)
+        bm.checks(Kb, names, ms=0.4)
+    if "mux" in names:
+        bm.live_checks(Kb)
     print(f"\n{len(bm.FAILS)} failed" if bm.FAILS else "\nall checks passed")
     sys.exit(1 if bm.FAILS else 0)
 

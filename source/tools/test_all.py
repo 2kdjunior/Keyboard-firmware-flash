@@ -136,7 +136,7 @@ KEYCHRON_ONE = "keychron-q1he-ansi"
 GUARDS = [("delay ml2", True), ("delay x68l", False), ("delay mad68", False), ("delay " + KEYCHRON_ONE, False),
           ("brush", False), ("live mad68", False), ("live " + KEYCHRON_ONE, False)]
 # Names (whole, or their start) that go in the group "slow"
-SLOW: tuple[str, ...] = ("host/sa_holds", "host/sa_live", "host/sa_learn", "host/sa_shift", "soul-at32-ml2/chain", "soul-at32-ry/chain_wiring",
+SLOW: tuple[str, ...] = ("host/sa_holds", "host/sa_live", "host/sa_learn", "host/sa_shift", "soul-at32-ml2/chain", "soul-at32/chain", "soul-at32-ry/chain_wiring",
                          "soul-ch32v/ch32v_chain", "mad68he-limited/31_live_long")
 # Page tests in --quick: the first screen, the layout, an install, the wizard
 QUICK_PAGES: tuple[str, ...] = ("layout_300_ui", "friendly_ui", "addkb_ui", "record_ui", "brands_ui")
