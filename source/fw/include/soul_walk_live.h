@@ -106,6 +106,29 @@ bool analog_live_take(analog_live_t *out) {
   return true;
 }
 
+// The key finder's wiring: go to a site, and later wait for what is left of its
+// settle (all of it if a pin was moved in between)
+static struct {
+  uint32_t at, us, epoch;
+} swl_out;
+
+static void swl_wire_goto(uint16_t site) {
+  swl_out.us = sw_goto(&sa_wire_walk, site);
+  swl_out.at = sa_hw_cycles();
+  swl_out.epoch = sa_hw_pin_epoch();
+}
+
+static void swl_wire_wait(void) {
+  const uint32_t need = swl_out.us * SA_HW_CYCLES_PER_US;
+  uint32_t gone = sa_hw_cycles() - swl_out.at;
+  if (swl_out.epoch != sa_hw_pin_epoch())
+    gone = 0;
+  if (gone < need)
+    sa_hw_delay_us((need - gone + SA_HW_CYCLES_PER_US - 1) /
+                   SA_HW_CYCLES_PER_US);
+  swl_out.us = 0;
+}
+
 // Column `c` of the walk is in: a live reading now? `s`: the plain scan, NULL =
 // the key finder's wiring. @return true: the live key's address is out
 __attribute__((noinline)) static bool swl_visit(const sa_scan_t *s, uint32_t c) {
@@ -136,6 +159,10 @@ __attribute__((noinline)) static bool swl_visit(const sa_scan_t *s, uint32_t c) 
     const uint32_t gone = sa_hw_cycles();
     matrix_column_hook();
     sa_settle_from(s, gone);
+  } else {
+    swl_wire_goto(sa_order_site[at[0]]);
+    matrix_column_hook();
+    swl_wire_wait();
   }
   analog_live_t r;
   r.n = (uint8_t)n;
@@ -149,7 +176,7 @@ __attribute__((noinline)) static bool swl_visit(const sa_scan_t *s, uint32_t c) 
         v = sa_hw_adc(s->input_ch[SA_SITE_INPUT(site)]);
       else if (t && sa_wire->src.kind == SW_SRC_ADC)
         v = sa_hw_adc(sa_wire->src.ch[site % sa_wire->src.ninputs]);
-      else // (goes there, waits, and throws away what the ADC still holds)
+      else // (throws away what the ADC still holds first)
         sw_read(&sa_wire_walk, &site, 1, &v);
       sum += v;
     }

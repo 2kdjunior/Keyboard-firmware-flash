@@ -954,10 +954,13 @@ void analog_task(void) {
     // next one
     for (uint32_t c = 0; c < sa_col_n; c++) {
       const uint32_t j = sa_col_start[c];
+      swl_wire_wait();
       sw_read(&sa_wire_walk, &sa_order_site[j], sa_col_start[c + 1] - j,
               &sa_order_val[j]);
       sa_column_in(c);
       swl_visit(NULL, c);
+      // (The first one again: it settles while the main loop goes round)
+      swl_wire_goto(sa_order_site[c + 1u < sa_col_n ? sa_col_start[c + 1] : 0]);
       if (c + 1u < sa_col_n)
         matrix_column_hook();
     }
