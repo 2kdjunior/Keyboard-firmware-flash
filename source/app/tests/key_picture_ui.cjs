@@ -54,6 +54,9 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
   page = await open("Keychron Q6 HE ISO (Soul)", null, "&nopicture");
   const plain = await labels(page), q6 = UI_BOARDS["Keychron Q6 HE ISO (Soul)"];
   ok(plain.length === 110 && plain[q6.pairs[0][0]] === "A" && plain[q6.pairs[1][0]] === "W", "no picture of this keyboard: all its 110 keys in plain rows, each with its own name", plain.length + " " + plain.slice(0, 20));
+  page.close(); page = await open("Keychron K6 HE ANSI (Soul)", null, "&nopicture");
+  ok((await page.$eval("#kb", (e) => e.children[13].offsetWidth)) < 60 && (await labels(page)).length === 68, "one with 68 keys doesn't get the MAD68 HE's picture either");
+  page.close(); page = await open("Keychron Q6 HE ISO (Soul)", null, "&nopicture");
   await page.click('[data-sel="wasd"]'); ok((await picked(page)).join() === q6.pairs.flat().sort((a, b) => a - b).join(), "and W A S D are the right ones");
   await page.close();
 

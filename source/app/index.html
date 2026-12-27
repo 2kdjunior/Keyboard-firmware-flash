@@ -2957,6 +2957,7 @@ async function start(transport, isPretend, device = null) {
   echoGuardOn = !!info.echoGuard;
   proofOn = !!info.proof;
   leftOut = info.leftOut || 0; showSmall(leftOut);
+  let noPicture = false;
   if (info.at32) {
     // Soul AT32: the wiring comes from the key finder; until it has run,
     // only the finder is shown
@@ -2978,14 +2979,15 @@ async function start(transport, isPretend, device = null) {
     // Keychron, Lemokey and Wooting builds: the picture by the USB name (ui/boards.mjs)
     const { UI_BOARDS } = await import("./ui/boards.mjs");
     const b = UI_BOARDS[device?.productName || pretendAs];
-    useBoard(null, b?.numKeys === info.numKeys ? { ...b, named: true } : null);
+    noPicture = b?.numKeys !== info.numKeys;
+    useBoard(null, noPicture ? null : { ...b, named: true });
   } else useBoard(info.boardBlock ? await kb.boardBlock() : null);
-  if (info.numKeys && info.numKeys !== BOARD.numKeys) {
-    // Another keyboard's picture would put every setting on the wrong key
+  if (info.numKeys && (noPicture || info.numKeys !== BOARD.numKeys)) {
+    // Another keyboard's picture would put every setting on the wrong key, also one with as many keys
     kb.n = info.numKeys;
     const p = await kb.profile(), maps = [];
     for (let l = 0; l < BASE_BOARD.numLayers; l++) maps.push(await kb.keymap(p, l));
-    useBoard(null, plainBoard(device?.productName || "Your keyboard", maps, BOARD.keycodes));
+    useBoard(null, plainBoard((device?.productName || "Your keyboard").replace(/ \(Soul\)$/, ""), maps, BOARD.keycodes));
   }
   $("mlgroup").classList.toggle("hidden", !!BOARD.instant);   // no maker's updater on a self-built keyboard
   meetKeyboard(info, serial, pretend ? "Pretend keyboard" : boardName());
