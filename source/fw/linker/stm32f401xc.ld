@@ -45,11 +45,12 @@ _board_bootloader_flag = _estack;
 /* Nothing calls malloc (no heap in the linked image): none kept */
 _Min_Heap_Size = 0; /* required amount of heap */
 /* 64 KB of RAM is tight on the 100+ key boards: the link fails unless at
-   least 4 KB stay free for the stack. The largest stack frames (gcc
-   -fstack-usage) are about 300 bytes; the settings migration, which needs two
-   copies of the settings on the stack, is left out of these builds
-   (EECONFIG_NO_MIGRATION). */
-_Min_Stack_Size = 0x1000; /* required amount of stack */
+   least 3 KB stay free for the stack. The deepest the firmware goes is
+   about 1.5 KB, once, while the scan times are tried at the start; after that
+   500 bytes plus the interrupts (3.0, measured in the emulator). The settings
+   migration, which needs two copies of the settings on the stack, is left out
+   of these builds (EECONFIG_NO_MIGRATION). */
+_Min_Stack_Size = 0xC00; /* required amount of stack */
 
 /* Memories definition */
 BASE_ADDR = 0x8000000;

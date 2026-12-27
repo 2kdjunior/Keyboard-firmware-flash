@@ -1,0 +1,58 @@
+# The quick checks (source/tools/test_all.py --quick) on every pull request
+# that is ready for review: the program's own code, the press logic and the
+# firmware's files on the PC, and a few pages in Chromium. No firmware is
+# built and no emulator runs here: do that with
+#   python3 source/tools/test_all.py --all
+# before a release. Needs no secrets.
+name: Checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ["source/**", ".github/workflows/checks.yml"]
+
+permissions:
+  contents: read
+
+# A new push stops the run before it
+concurrency:
+  group: checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PLAYWRIGHT: "1.63.0"
+  TINYUSB: "0.20.0"
+
+jobs:
+  quick:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.npm
+            ~/.cache/ms-playwright
+            ~/deps
+          key: checks-${{ runner.os }}-${{ env.PLAYWRIGHT }}-${{ env.TINYUSB }}
+      - name: Playwright, Unicorn, TinyUSB's headers
+        run: |
+          set -eu
+          npm install --prefix ~/node --prefer-offline --no-audit --no-fund --no-save "playwright@$PLAYWRIGHT"
+          ~/node/node_modules/.bin/playwright install --only-shell chromium
+          python3 -m pip install --quiet --user --break-system-packages unicorn==2.1.1
+          [ -d ~/deps/tinyusb/src ] || {
+            git clone --quiet --depth 1 --branch "$TINYUSB" --filter=blob:none --sparse https://github.com/hathach/tinyusb ~/deps/tinyusb
+            git -C ~/deps/tinyusb sparse-checkout set src
+          }
+          echo "NODE_PATH=$HOME/node/node_modules" >> "$GITHUB_ENV"
+      - name: Checks
+        run: python3 source/tools/test_all.py --quick --deps ~/deps

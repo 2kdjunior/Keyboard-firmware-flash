@@ -293,6 +293,8 @@ export class At32Finder {
   // which already refused this board, is skipped.
   async discover(progress = () => {}, { engine = this.engine, drive = false } = {}) {
     this.wire = null;
+    // The small Soul images only have the finder that runs on the keyboard (small.mjs OLD_FINDER)
+    if (typeof this.kb.soulInfo === "function" && (await this.kb.soulInfo().catch(() => null))?.leftOut & 32) return this.discoverWire(progress, { drive });
     if (engine === "wire" || (drive && engine !== "old")) return this.discoverWire(progress, { drive });
     try {
       return await this.discoverSimple(progress);

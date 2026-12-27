@@ -16,6 +16,12 @@
  *  hold     keys held at some depth with a small tremor: let-gos an hour
  *  strokes  presses and let-gos that are missing or too many, and how long
  *           after the finger starts to move the press and the let-go come
+ * SLOWEST=, FASTEST=: the strokes' speeds, mm/s (40, 400).
+ *
+ * WIRING=ml2 (the MAD Light), fun60 or x68: the times of those wirings
+ * (chain_wiring_emu.py --speed). SENSOR=k: the magnet's curve (distance.h),
+ * 8.488 unless said; SENSOR=old: the bent-the-wrong-way one this test had up
+ * to 3.0, on which every key is far too keen near the top.
  */
 #define main holds_main
 #include "sa_holds_test.c"
@@ -25,10 +31,24 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define COLS 8
-#define IN 9
+#define MAX_COLS 16
+#define IN 16
 #define CYC 216.0
+static int COLS = 8, live_gap = 1; // (columns between two live reads)
 static double SETTLE = 16.5, CONV = 41 / 27.0; // us
+static double live_settle = 16.5, sensor = 8.488;
+static void wiring(void) {
+  const char *w = getenv("WIRING"), *c = getenv("SENSOR");
+  if (c)
+    sensor = strcmp(c, "old") ? atof(c) : 0;
+  if (w && !strcmp(w, "fun60")) {
+    // An address a key, 26 us each, four keys a column; a live key is met in
+    // each of four sweeps
+    COLS = 15, SETTLE = 0, CONV = 26, live_settle = 21, live_gap = 4;
+  } else if (w && !strcmp(w, "x68")) {
+    COLS = 5, SETTLE = 220, live_settle = 80;
+  }
+}
 static bool live_on;
 
 static uint32_t rs = 1;
@@ -101,10 +121,18 @@ static double slow_noise(int k, double t) {
     s += oct[k][i];
   return pink * sd * s / sqrt(8);
 }
+// Temperature: from warm_t0 on, for warm_us
+static double warm_t0, warm_us;
+static double warmth(int k, double t) {
+  const double x = warm_us > 0 ? fmin(1, (t - warm_t0) / warm_us) : 0;
+  return x * (40 + (k * 53) % 31 - 15);
+}
 static uint32_t convert(int k, double t) {
   const double d = depth_mm(k, t);
-  const double v = 1300 + (k * 37) % 97 +
-                   700 * (d > 0 ? log1p(2.1 * d / 4) / log1p(2.1) : 0) + led +
+  const double x = d <= 0       ? 0
+                   : sensor > 0 ? expm1(log1p(sensor) * d / 4) / sensor
+                                : log1p(2.1 * d / 4) / log1p(2.1);
+  const double v = 1300 + (k * 37) % 97 + 700 * x + led + warmth(k, t) +
                    slow_noise(k, t) + sd * gauss[dice()];
   return (uint32_t)lround(v < 0 ? 0 : v);
 }
@@ -114,7 +142,7 @@ static uint32_t convert(int k, double t) {
 //--------------------------------------------------------------------+
 
 static uint16_t value[NKEYS];
-static uint32_t seq[COLS], cyc[COLS], frames, live_visits;
+static uint32_t seq[MAX_COLS], cyc[MAX_COLS], frames, live_visits;
 static uint8_t slot_key[3][3], slot_n[3], slots, every_, since, turn;
 static int cur, out_live = -1;
 static analog_live_t ring[4];
@@ -126,7 +154,7 @@ static int col_keys_of(int c, uint8_t *keys) {
     keys[n++] = (uint8_t)k;
   return n;
 }
-uint32_t analog_num_columns(void) { return COLS; }
+uint32_t analog_num_columns(void) { return (uint32_t)COLS; }
 uint32_t analog_column_keys(uint32_t c, uint8_t *keys) {
   return (uint32_t)col_keys_of((int)c, keys);
 }
@@ -165,14 +193,14 @@ bool analog_live_take(analog_live_t *out) {
 
 // The next address, start to end: its readings are in at t_now
 static void visit(void) {
-  t_now += SETTLE;
+  t_now += out_live >= 0 ? live_settle : SETTLE;
   if (out_live >= 0) {
     analog_live_t *r = &ring[head % 4];
     const int s = out_live;
     r->n = slot_n[s];
     for (int j = 0; j < r->n; j++) {
       uint32_t sum = 0;
-      for (int i = 0; i < 4; i++, t_now += CONV)
+      for (int i = 0; i < 4; i++, t_now += 41 / 27.0)
         sum += convert(slot_key[s][j], t_now);
       r->key[j] = slot_key[s][j];
       r->raw16[j] = (uint16_t)(sum * 4);
@@ -194,7 +222,7 @@ static void visit(void) {
   cur = (cur + 1) % COLS;
   if (!cur)
     frames++;
-  if (slots && ++since >= every_) {
+  if (slots && ++since >= every_ * live_gap) {
     since = 0;
     if (turn >= slots)
       turn = 0;
@@ -255,6 +283,12 @@ static void start(const settings_t *s, uint32_t seed) {
   playing = false;
   t_now = now_us;
   boot(s, 1);
+  if (getenv("PICK")) { // the switch picked in the program (0xBD), feel kept
+    const uint8_t in[8] = {0xBD, 1, (uint8_t)atoi(getenv("PICK")), 0, 1};
+    uint8_t out[8];
+    if (!matrix_travel_command(in, out))
+      abort();
+  }
   t_now = now_us;
   playing = true;
   // Each key's bottom learned, and the noise, as after some minutes' play
@@ -275,11 +309,14 @@ static void start(const settings_t *s, uint32_t seed) {
 int main(int argc, char **argv) {
   const double secs = argc > 1 ? atof(argv[1]) : 60;
   const uint32_t seed = argc > 2 ? (uint32_t)atoi(argv[2]) : 1;
-  // ONLY=rest|hold|strokes, KIND=number of the settings, SHOW=1
+  // ONLY=rest|hold|strokes|edge|touch|taps|warm, KIND=number of the settings, SHOW=1
   const char *only = getenv("ONLY"), *kind = getenv("KIND");
+  const double slowest = getenv("SLOWEST") ? atof(getenv("SLOWEST")) : 40;
+  const double fastest = getenv("FASTEST") ? atof(getenv("FASTEST")) : 400;
 #define PART(name) (!only || !strcmp(only, name))
   if (getenv("SD"))
     sd = atof(getenv("SD"));
+  wiring();
   printf("seed %u, noise %.1f counts, %.0f s a run\n", seed, sd, secs);
   printf("%-13s live | rest: presses | hold: let-gos/h | strokes: n wrong, "
          "press ms (worst), let-go ms (worst) | visits/s scans/s\n", "");
@@ -334,7 +371,7 @@ int main(int argc, char **argv) {
       const double t0 = t_now;
       for (double end = t_now + secs * 1e6; PART("strokes") && t_now < end;) {
         const int k = (int)rn(NKEYS);
-        const double v = exp(rf(log(40), log(400)));
+        const double v = exp(rf(log(slowest), log(fastest)));
         run_ms(rf(5, 60));
         memset(changes, 0, sizeof(changes));
         double a = t_now;
@@ -363,7 +400,94 @@ int main(int argc, char **argv) {
           dw = fmax(dw, d), uw = fmax(uw, u);
         }
       }
+      // Only when asked for: a finger that stops at the point and shakes, two
+      // quick taps, an hour's warming up in a minute, a rest of the finger
+      if (PART("edge") && only) {
+        int flips = 0, runs = 0;
+        const double at = s->actuation * 4.0 / 255;
+        for (double end = t_now + secs * 1e6; t_now < end; runs++) {
+          const int k = (int)rn(NKEYS);
+          hand[k].trem = rf(0.01, 0.04), hand[k].ph = rf(0, 6.28);
+          go(k, at + rf(-0.03, 0.03), 60);
+          run_ms(hand[k].move / 1000 + 20);
+          memset(changes, 0, sizeof(changes));
+          run_ms(1500);
+          flips += changes[k];
+          hand[k].trem = 0;
+          go(k, 0, 60);
+          run_ms(hand[k].move / 1000 + 60);
+        }
+        printf("%-13s %s edge: %.2f changes a second at the point\n", s->name,
+               on ? "on " : "off", flips / (runs * 1.5));
+      }
+      if (PART("touch") && only) {
+        // Fingers that rest on keys and shift now and then: no press
+        for (int k = 0; k < 8; k++)
+          hand[20 + k].trem = 0.015, hand[20 + k].ph = rf(0, 6.28);
+        memset(changes, 0, sizeof(changes));
+        for (double end = t_now + secs * 1e6; t_now < end;) {
+          go(20 + (int)rn(8), rf(0.02, 0.11), rf(1, 12));
+          run_ms(rf(20, 120));
+        }
+        int n1 = 0;
+        for (int k = 0; k < NKEYS; k++)
+          n1 += (changes[k] + 1) / 2;
+        printf("%-13s %s touch: %.1f presses a minute under resting fingers\n",
+               s->name, on ? "on " : "off", n1 * 60 / secs);
+      }
+      if (PART("taps") && only)
+        for (int m = 0; m < 4; m++) {
+          // Up by `lift` and down again
+          const double lift = (const double[]){0.12, 0.2, 0.5, 4}[m];
+          int miss = 0, extra = 0, runs = 0;
+          for (double end = t_now + secs * 0.25e6; t_now < end; runs++) {
+            const int k = (int)rn(NKEYS);
+            const double v = rf(80, 250), d = rf(2, 4);
+            go(k, d, v);
+            run_ms(hand[k].move / 1000 + rf(5, 30));
+            memset(changes, 0, sizeof(changes));
+            go(k, d - lift > 0 ? d - lift : 0, v);
+            run_ms(hand[k].move / 1000 + rf(0, 8));
+            go(k, d, v);
+            run_ms(hand[k].move / 1000 + 10);
+            miss += changes[k] < 2 || !was[k];
+            extra += changes[k] > 2;
+            go(k, 0, v);
+            run_ms(hand[k].move / 1000 + 60);
+          }
+          printf("%-13s %s taps, lift %.2f mm: %d of %d missed, %d with one too many\n",
+                 s->name, on ? "on " : "off", lift, miss, runs, extra);
+        }
+      if (PART("warm") && only) {
+        // Every sensor 40 counts up over the run, each up to 15 more or less
+        int phantom = 0, late = 0, taps = 0;
+        double worst = 0;
+        memset(changes, 0, sizeof(changes));
+        warm_t0 = t_now, warm_us = secs * 1e6;
+        for (double end = t_now + secs * 1e6; t_now < end;)
+          run_ms(100);
+        for (int k = 0; k < NKEYS; k++)
+          phantom += changes[k];
+        for (int k = 0; k < NKEYS; k++) {
+          const double a = t_now;
+          memset(changes, 0, sizeof(changes));
+          go(k, 3.5, 150);
+          run_ms(60);
+          late += !was[k];
+          worst = fmax(worst, (changed_at[k] - a) / 1000);
+          down += (changed_at[k] - a) / 1000, taps++;
+          go(k, 0, 150);
+          run_ms(100);
+          for (int j = 0; j < NKEYS; j++)
+            phantom += j != k && changes[j];
+          late += was[k];
+        }
+        printf("%-13s %s warm: %d false, first press %.2f ms (worst %.1f), %d wrong\n",
+               s->name, on ? "on " : "off", phantom, down / taps, worst, late);
+        down = 0;
+      }
       const double t = (t_now - t0) / 1e6;
+      if (!only || !strchr("etw", only[0]))
       printf("%-13s %s  | %6d | %8.1f | %5d %3d  %7.3f (%6.1f) %7.3f (%6.1f) | %6.0f %5.0f\n",
              s->name, on ? "on " : "off", rest, held > 0 ? letgo * 3600 / held : 0, n, wrong,
              n ? down / (n - wrong) : 0, dw, n ? up / (n - wrong) : 0, uw,

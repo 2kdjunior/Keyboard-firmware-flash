@@ -116,6 +116,16 @@ static const uint8_t n32h_composite[4][3] = {
 static uint8_t n32h_map[96];
 static bool n32h_map_ready, n32h_magger60;
 
+#if SA_HW_TIMED
+// Pin mode and level changes so far (soul_at32_hw.h)
+static uint32_t sa_pin_epoch;
+uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
+uint32_t sa_hw_cycles(void) { return DWT->CYCCNT; }
+#define PIN_TOUCHED() (sa_pin_epoch++)
+#else
+#define PIN_TOUCHED() ((void)0)
+#endif
+
 static bool n32h_is_locked(uint8_t p) {
   for (uint32_t i = 0; i < M_ARRAY_SIZE(n32h_locked); i++)
     if (n32h_locked[i] == p)
@@ -138,6 +148,7 @@ static uint8_t n32h_pin(uint8_t pin) {
 }
 
 static void n32h_mode(uint8_t p, uint32_t mode, uint32_t pull) {
+  PIN_TOUCHED();
   const uint32_t port = p / 16, n = p % 16;
   N32H_GPIO_POTYPE(port) &= ~(1u << n);
   N32H_GPIO_PUPD(port) = (N32H_GPIO_PUPD(port) & ~(3u << (n * 2))) | (pull << (n * 2));
@@ -145,6 +156,7 @@ static void n32h_mode(uint8_t p, uint32_t mode, uint32_t pull) {
 }
 
 static void n32h_level(uint8_t p, bool level) {
+  PIN_TOUCHED();
   if (level)
     N32H_GPIO_PBSC(p / 16) = 1u << (p % 16);
   else
@@ -341,6 +353,15 @@ static bool n32h_mux_state2(void) {
   return (N32H_GPIO_POD(1) & 0x18u) == 0x10u;
 }
 
+// The ADC (1..4) and input of a finder channel, for the selects as they are
+static const uint8_t *n32h_adc_input(uint8_t channel) {
+  if (n32h_magger60 && n32h_mux_state2())
+    for (uint32_t i = 0; i < M_ARRAY_SIZE(n32h_composite); i++)
+      if (n32h_composite[i][0] == channel)
+        return &n32h_composite[i][1];
+  return n32h_adc_inputs[channel];
+}
+
 static bool n32h_adc_ready;
 
 uint16_t sa_hw_adc(uint8_t channel) {
@@ -351,13 +372,144 @@ uint16_t sa_hw_adc(uint8_t channel) {
   }
   if (channel >= 16)
     return 0;
-  if (n32h_magger60 && n32h_mux_state2()) {
-    for (uint32_t i = 0; i < M_ARRAY_SIZE(n32h_composite); i++)
-      if (n32h_composite[i][0] == channel)
-        return n32h_convert(n32h_composite[i][1], n32h_composite[i][2]);
-  }
-  return n32h_convert(n32h_adc_inputs[channel][0], n32h_adc_inputs[channel][1]);
+  const uint8_t *const in = n32h_adc_input(channel);
+  return n32h_convert(in[0], in[1]);
 }
+
+#if defined(SA_CHAIN)
+//--------------------------------------------------------------------+
+// The chain (soul_chain_port.h, src/soul_at32.c "The chain")
+//
+// Only the ADC's single conversions are known for this chip (n32h48x.h), not
+// its sequences or its DMA. So SysTick's interrupt, once the selects have
+// settled, does the readings itself: one on each of the four ADCs at the same
+// time, a quarter of the time they took one by one. The wait before them is
+// the matrix's now.
+//--------------------------------------------------------------------+
+
+#define SA_PORT_OP(h, o)                                                       \
+  (*(o)->reg = (o)->clr ? (*(o)->reg & ~(o)->clr) | (o)->set : (o)->set)
+#define SA_PORT_MAPPED 1
+#define SA_PORT_SYSTICK 1
+#include "soul_chain_port.h"
+
+static uint8_t nc_n, nc_in[16][2]; // conversions of the address out: ADC, input
+static uint16_t nc_val[16];
+static bool nc_done, nc_poll;
+
+static uint32_t sa_port_pin(uint8_t pin) {
+  const uint8_t p = n32h_pin(pin);
+  return p == N32H_NONE || n32h_is_locked(p) ? 0xFFFFu
+                                             : p / 16u * 32u + p % 16u;
+}
+static volatile uint32_t *sa_port_reg(uint32_t port, bool weak) {
+  return weak ? &N32H_GPIO_PUPD(port) : &N32H_GPIO_PBSC(port);
+}
+
+static uint32_t sa_port_now(void) { return DWT->CYCCNT; }
+
+static void sa_port_irq_hold(void) {
+  sa_tick_go(false);
+  __DSB();
+  __ISB();
+}
+static void sa_port_irq_go(void) { sa_tick_go(true); }
+
+// All readings of an address, up to four at a time
+static void nc_read(void) {
+  uint32_t left = (1u << nc_n) - 1u;
+  while (left) {
+    uint8_t at[5];
+    uint32_t busy = 0;
+    for (uint32_t i = 0; i < nc_n; i++) {
+      const uint32_t n = nc_in[i][0];
+      if (!(left >> i & 1u) || (busy >> n & 1u))
+        continue;
+      left &= ~(1u << i);
+      if (!(n32h_adc_ok & (1u << (n - 1u)))) {
+        nc_val[i] = 0;
+        continue;
+      }
+      N32H_ADC_STS(n) = 1u;
+      N32H_ADC_RSEQ(n, 0) = (N32H_ADC_RSEQ(n, 0) & ~0x1Fu) | nc_in[i][1];
+      N32H_ADC_CTRL2(n) |= N32H_ADC_CTRL2_SWSTRT;
+      at[n] = (uint8_t)i;
+      busy |= 1u << n;
+    }
+    for (uint32_t n = 1; n <= 4; n++) {
+      if (!(busy >> n & 1u))
+        continue;
+      const bool ok = n32h_adc_wait(n, 0x00, N32H_ADC_STS_EOC, true, 50);
+      nc_val[at[n]] = ok ? (uint16_t)(N32H_ADC_DAT(n) & 0xFFFu) : 0;
+      N32H_ADC_STS(n) = 1u;
+      N32H_ADC_STS(n) = 0x400u;
+    }
+  }
+}
+
+static bool sa_port_in(void) {
+  if (nc_poll) // (held: no interrupt does it)
+    if (sa_tick_due()) {
+      sa_tick_armed = false;
+      nc_read();
+      nc_done = true;
+    }
+  const bool in = nc_done;
+  nc_done = false;
+  return in;
+}
+
+static void sa_port_convert(void) {
+  nc_read();
+  nc_done = true;
+  sa_chain_isr();
+}
+
+static void sa_port_take(uint16_t *to, uint32_t n, bool sent) {
+  (void)sent;
+  for (uint32_t i = 0; i < n; i++)
+    to[i] = nc_val[i];
+}
+
+static void sa_port_send(const sa_visit_t *v, uint16_t *to, uint32_t settle,
+                         uint32_t at) {
+  (void)to;
+  nc_n = v->n;
+  for (uint32_t i = 0; i < v->n; i++) {
+    // (Which input it is depends on the selects on one board)
+    const uint8_t *const in = n32h_adc_input((uint8_t)sa_visit_ch(v, i));
+    nc_in[i][0] = in[0];
+    nc_in[i][1] = in[1];
+  }
+  nc_done = false;
+  nc_poll = !sa_tick_int;
+  sa_tick_arm(settle, at);
+}
+
+static void sa_port_off(void) { sa_tick_off(); }
+
+static bool sa_port_setup(sa_chain_t *h) {
+  if (!sa_port_map(h))
+    return false;
+  // Outputs: one set / clear word (PBSC), pulls stay read, change, write
+  const uint32_t nops = sa_chain_ops(h);
+  for (uint32_t i = 0; i < nops; i++) {
+    sa_op_t *const o = &h->op[i];
+    if (((uint32_t)o->reg & 0x3FFu) == 0x24u) {
+      o->set |= o->clr << 16;
+      o->clr = 0;
+    }
+  }
+  (void)sa_hw_adc(0); // (set up, and the sample time as n32h_convert has it)
+  for (uint32_t n = 1; n <= 4; n++)
+    for (uint32_t i = 0; i < 3; i++)
+      N32H_ADC_SAMPT(n, i) = 0xCCCCCCCCu;
+  // Before USB, whose interrupt runs for longer
+  NVIC_SetPriority(SysTick_IRQn, 0);
+  NVIC_SetPriority(USB_HS_IRQn, 8);
+  return true;
+}
+#endif
 
 //--------------------------------------------------------------------+
 // The wiring block page and the SOULWIRE page: 8 KB each (one sector each,

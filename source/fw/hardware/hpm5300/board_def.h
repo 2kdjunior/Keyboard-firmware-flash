@@ -53,3 +53,6 @@
 // CPU clock after board_init (PLL0 960 MHz / 2). F_CPU comes from build.py.
 // The machine timer runs from the 24 MHz crystal oscillator.
 #define HPM_MCHTMR_HZ 24000000u
+
+// What the universal builds' scan gives the matrix
+#include "hardware/sa_chain_def.h"

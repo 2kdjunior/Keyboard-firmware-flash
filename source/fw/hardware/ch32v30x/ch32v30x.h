@@ -34,6 +34,7 @@ typedef enum {
   HardFault_IRQn = 3,
   SysTick_IRQn = 12,
   Software_IRQn = 14,
+  DMA1_Channel1_IRQn = 27,
   USBFS_IRQn = 83,
   USBHSWakeup_IRQn = 84,
   USBHS_IRQn = 85,
@@ -234,6 +235,12 @@ typedef struct {
   __IO uint32_t RDATAR;
 } ADC_TypeDef;
 #define ADC1 ((ADC_TypeDef *)ADC1_BASE)
+#define ADC2 ((ADC_TypeDef *)(ADC1_BASE + 0x400u))
+#define ADC_CTLR1_SCAN (1u << 8)
+// Dual mode, regular sequences of both ADCs at the same time
+#define ADC_CTLR1_DUAL_REGULAR (6u << 16)
+#define ADC_CTLR2_DMA (1u << 8)
+#define ADC_CTLR2_EXTSEL_TIM3 (4u << 17) // TIM3 TRGO
 #define ADC_STATR_EOC (1u << 1)
 #define ADC_CTLR2_ADON (1u << 0)
 #define ADC_CTLR2_CAL (1u << 2)
@@ -241,6 +248,40 @@ typedef struct {
 #define ADC_CTLR2_EXTSEL_SW (7u << 17)
 #define ADC_CTLR2_EXTTRIG (1u << 20)
 #define ADC_CTLR2_SWSTART (1u << 22)
+
+//--------------------------------------------------------------------+
+// DMA1, TIM3 (the scan that runs by itself, soul_ch32v_hw.c)
+//--------------------------------------------------------------------+
+typedef struct {
+  __IO uint32_t INTFR;
+  __IO uint32_t INTFCR;
+  struct {
+    __IO uint32_t CFGR;
+    __IO uint32_t CNTR;
+    __IO uint32_t PADDR;
+    __IO uint32_t MADDR;
+    uint32_t RESERVED;
+  } CH[7];
+} DMA_TypeDef;
+#define DMA1 ((DMA_TypeDef *)0x40020000u)
+#define RCC_AHB_DMA1 (1u << 0)
+
+typedef struct {
+  __IO uint32_t CTLR1;
+  __IO uint32_t CTLR2;
+  __IO uint32_t SMCFGR;
+  __IO uint32_t DMAINTENR;
+  __IO uint32_t INTFR;
+  __IO uint32_t SWEVGR;
+  __IO uint32_t CHCTLR1;
+  __IO uint32_t CHCTLR2;
+  __IO uint32_t CCER;
+  __IO uint32_t CNT;
+  __IO uint32_t PSC;
+  __IO uint32_t ATRLR;
+} TIM_TypeDef;
+#define TIM3 ((TIM_TypeDef *)0x40000400u)
+#define RCC_APB1_TIM3 (1u << 1)
 
 //--------------------------------------------------------------------+
 // IWDG, CRC

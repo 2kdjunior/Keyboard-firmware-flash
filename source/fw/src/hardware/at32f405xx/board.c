@@ -15,6 +15,13 @@
 
 #include "hardware/hardware.h"
 
+// The scan's interrupt goes before USB's (half a microsecond, soul_at32_hw.c)
+#if defined(SA_CHAIN)
+#define BOARD_USB_PRIORITY 1
+#else
+#define BOARD_USB_PRIORITY 0
+#endif
+
 #include "at32f402_405.h"
 #include "soul_lanes.h"
 #include "soul_vendor.h"
@@ -78,7 +85,9 @@ static void board_clock_init(void) {
   while (crm_sysclk_switch_status_get() != CRM_SCLK_PLL)
     ;
   crm_auto_step_mode_enable(FALSE);
-  system_core_clock_update();
+  // (The switch to it was waited for. Working it out again from the registers
+  // takes a 64-bit division: 0.9 KB)
+  system_core_clock = F_CPU;
 
   // Is there a crystal?
   CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -138,7 +147,9 @@ static void board_clock_init(void) {
   // Disable auto step mode after switching system clock source
   crm_auto_step_mode_enable(FALSE);
   // Update system core clock variable
-  system_core_clock_update();
+  // (The switch to it was waited for. Working it out again from the registers
+  // takes a 64-bit division: 0.9 KB)
+  system_core_clock = F_CPU;
 }
 #endif
 
@@ -344,7 +355,7 @@ static void board_usb_init(void) {
     acc_calibration_mode_enable(ACC_CAL_HICKTRIM, TRUE);
     otg_global = OTG1_GLOBAL;
     otg_global->gccfg_bit.vbusig = TRUE;
-    NVIC_SetPriority(OTGFS1_IRQn, 0);
+    NVIC_SetPriority(OTGFS1_IRQn, BOARD_USB_PRIORITY);
   } else {
 #if defined(SOUL_AT32_VENDOR)
     // Without its 12 MHz the USB core never finishes its reset (TinyUSB waits
@@ -361,7 +372,7 @@ static void board_usb_init(void) {
     crm_usb_clock_source_select(CRM_USB_CLOCK_SOURCE_PLLU);
     otg_global = OTG2_GLOBAL;
     otg_global->gccfg_bit.vbusig = TRUE;
-    NVIC_SetPriority(OTGHS_IRQn, 0);
+    NVIC_SetPriority(OTGHS_IRQn, BOARD_USB_PRIORITY);
   }
 }
 
@@ -432,10 +443,10 @@ static void board_usb_init(void) {
   otg_global->gccfg_bit.vbusig = TRUE;
 #if defined(BOARD_USB_FS)
   // Set NVIC priority for USB FS interrupt
-  NVIC_SetPriority(OTGFS1_IRQn, 0);
+  NVIC_SetPriority(OTGFS1_IRQn, BOARD_USB_PRIORITY);
 #elif defined(BOARD_USB_HS)
   // Set NVIC priority for USB HS interrupt
-  NVIC_SetPriority(OTGHS_IRQn, 0);
+  NVIC_SetPriority(OTGHS_IRQn, BOARD_USB_PRIORITY);
 #endif
 }
 #endif

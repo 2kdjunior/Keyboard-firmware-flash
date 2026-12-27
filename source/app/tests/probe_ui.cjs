@@ -40,7 +40,7 @@ const mock = () => {
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
-    await p.goto(`http://127.0.0.1:${PORT}/?${q}`);
+    await p.goto(`http://127.0.0.1:${PORT}/?boxes&${q}`);
     await p.waitForSelector("#probeui", { state: "attached" });
     await p.click("#moreways > summary");
     await p.click("#probeui > summary");
@@ -79,7 +79,7 @@ const mock = () => {
   await p.click("#probeinstall");
   await waitStatus(p, /Soul is on/);
   const v1 = await p.evaluate(async () => {
-    const f = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.14.bin")).arrayBuffer());
+    const f = new Uint8Array(await (await fetch("/firmware/Soul68HE-v2.15.bin")).arrayBuffer());
     const img = f.subarray(14, f.length - 4), m = window.__dev.chip.mem, s = window.__stock;
     let boot = true, app = true, rest = true;
     for (let i = 0; i < 0x20000; i++) if (m[i] !== s[i]) boot = false;
@@ -123,7 +123,7 @@ const mock = () => {
   await p.click("#probeinstall");
   await waitStatus(p, /Soul AT32 is on/);
   const at = await p.evaluate(async () => {
-    const f = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.17.0.bin")).arrayBuffer());
+    const f = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.18.0.bin")).arrayBuffer());
     const m = window.__dev.chip.mem, s = window.__stock;
     return f.every((v, i) => m[i] === v) && m.subarray(f.length, 0x20000).every((v) => v === 0xff) && m.subarray(0x20000).every((v, i) => v === s[0x20000 + i]);
   });

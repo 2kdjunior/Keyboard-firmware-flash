@@ -261,7 +261,14 @@ assert b5.var("write_address") > END - SOON
 b5.mounted = 1
 K = 20
 kaddr = S["key_matrix"] + K * 10 + 9                         # key_state_t.is_pressed
+PRESSED = S.get("matrix_pressed")                            # 3.0: and a bit per pressed key
 t = [10_000]
+
+
+def hold(down):
+    b5.uc.mem_write(kaddr, bytes([down]))
+    if PRESSED:
+        b5.w32(PRESSED + K // 32 * 4, down << K % 32)
 
 
 def tick(ms):
@@ -270,11 +277,11 @@ def tick(ms):
     b5.run(S["main_settings_task"], count=2_000_000)
 
 
-b5.uc.mem_write(kaddr, b"\1")
+hold(1)
 for _ in range(12):
     tick(500)
 assert len(b5.erases) == n_erase, "consolidated while a key was held"
-b5.uc.mem_write(kaddr, b"\0")
+hold(0)
 tick(29000)                                                  # 2.08: 30 s, was 2 s
 assert len(b5.erases) == n_erase, "consolidated less than 30 s after the last key"
 tick(1100)
@@ -289,7 +296,7 @@ assert check.soul_key(1, 9) == [2, 4, 0, 7, 9, 8]
 # USB suspended: clean-up even with a key down
 b5.w32(S["write_address"], END - 4000)
 b5.wl_write(12000, [9, 9, 9, 9, 9])
-b5.uc.mem_write(kaddr, b"\1")
+hold(1)
 tick(100)
 assert len(b5.erases) == n_erase + 1
 b5.suspended = 1
@@ -300,7 +307,7 @@ b5.suspended = 0
 # the cache (a power cut loses them all together), and go in at the idle
 # clean-up
 assert b5.var("consolidate_pending", 1) == 0 and len(b5.erases) == n_erase + 2
-b5.uc.mem_write(kaddr, b"\1")
+hold(1)
 tick(100)
 old_cache = b5.cache()
 b5.w32(S["write_address"], END - 4)
@@ -323,7 +330,7 @@ assert list(new_cache[12000:12005]) == [1, 2, 3, 4, 5] and list(new_cache[12020:
     and list(new_cache[12024:12027]) == [2, 2, 2], list(new_cache[12000:12030])
 cut = boot(held_sector)                                     # the power goes now
 assert cut.cache() == old_cache, "a power cut kept part of the deferred writes"
-b5.uc.mem_write(kaddr, b"\0")
+hold(0)
 tick(2000)
 b5.wl_write(12030, [3, 3, 3])                               # 2 s after the key: still busy
 assert len(b5.erases) == n_erase + 2, "consolidated within 3 s of the last key"

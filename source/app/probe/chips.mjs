@@ -50,7 +50,21 @@ export const MAP = {
     // FLASH_CTRL after reset: OPLK (bit 7) set, bit 31 clear
     ctrlLocked: (v) => (v & 0x80) !== 0 && (v & 0x80000000) === 0,
   },
+  // GigaDevice GD32F303 (GD32F30x firmware library; the IDCODE is ST's
+  // STM32F103 one on a Cortex-M4 [from reports of OpenOCD users])
+  gd32f3: { name: "GD32F303 map", flashBase: 0x08000000, flashRegs: 0x40022000, sizeAddr: 0x1FFFF7E0, uidAddr: 0x1FFFF7E8, obAddr: 0x4002201c },
+  // Nations N32G43x (N32G43x SDK: n32g43x.h, n32g43x_dbg.c)
+  n32g43: { name: "Nations N32G43x map", flashBase: 0x08000000, flashRegs: 0x40022000, uidAddr: 0x1FFFF7F0, obAddr: 0x4002201c },
+  // Nations N32H48x (fw/hardware/n32h48x/n32h48x.h)
+  n32h48: { name: "Nations N32H48x map", flashBase: 0x08000000, flashRegs: 0x40022000, uidAddr: 0x1FFFC740, kb: 512 },
 };
+
+// Nations' IDCODE: device number in bits 15:8 and 23:20, flash in 32 KB
+// steps in 19:16, RAM in 8 KB steps in 31:28 (n32g43x_dbg.c)
+export function decodeNations(v) {
+  const dev = ((v & 0xff00) >>> 4) | ((v >>> 20) & 15);
+  return dev === 0x432 || dev === 0x435 ? { dev, part: `Nations N32G${dev.toString(16)}`, kb: ((v >>> 16) & 15) * 32, ramKB: ((v >>> 28) + 1) * 8 } : null;
+}
 
 // STMicroelectronics DBGMCU_IDCODE DEV_ID (bits 11:0)
 export const ST_DEV = {
@@ -91,6 +105,8 @@ for (const [series, text] of Object.entries(ARTERY_PARTS_TEXT))
 // ST: REV_ID in bits 31:16 (0x1000, 0x1001, 0x1007, 0x2000 ...), DEV_ID in 11:0
 // (an STM32F405 reads 0x10076413). Artery: 0x7xxxxxxx / 0x5xxxxxxx.
 export const isStIdcode = (v) => (v >>> 28) >= 1 && (v >>> 28) <= 3 && (v & 0xfff) !== 0;
+// GD32F303 answers with ST's high density / XL density IDs, but has a Cortex-M4
+export const GD32F3_DEV = { 0x414: "GD32F303 (up to 512 KB)", 0x430: "GD32F303 (over 512 KB)" };
 export const isArteryIdcode = (v) => (v >>> 28) === 7 || (v >>> 28) === 5;
 
 // ROM bootloader text: the chip's own ROM names its maker [guess that clones
@@ -124,6 +140,15 @@ export function arterySectors(kb, pageKB = 2) {
   return out;
 }
 
+// Families the "any keyboard" images run on (app/anyfw.mjs), by flash map and
+// ST device ID. null: no image
+export function anyChip(card) {
+  if (card.family === "gd32f3") return "gd32f303";
+  if (card.family === "n32g43") return "n32g43x";
+  if (card.family === "artery") return card.otherArtery ? null : "at32f405";
+  if (card.family === "stf4") return card.devId === 0x413 ? "stm32f405" : [0x423, 0x433, 0x431].includes(card.devId) ? "stm32f401" : null;
+  return null;
+}
 // Chips Soul already runs on, and where Soul goes on each
 export const SOUL_TARGETS = {
   // MadLions V1: Geehy APM32F405 (ST STM32F405 compatible), maker's

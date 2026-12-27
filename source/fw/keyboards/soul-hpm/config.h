@@ -48,3 +48,8 @@
 #define DEFAULT_RT_DOWN 11
 #define DEFAULT_RT_UP 11
 #define SOUL_DEFAULT_FLAGS (SOUL_KEY_INTENT | SOUL_KEY_PRINT)
+
+// 3.0: the scan runs by itself (machine timer, ADC0's sequence mode;
+// soul_hpm_hw.c)
+#define SA_CHAIN 1
+#include "soul_chain_config.h"

@@ -13,6 +13,7 @@
  * this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include "soul_small.h"
 #include "advanced_keys.h"
 
 #include "deferred_actions.h"
@@ -24,11 +25,9 @@
 
 static advanced_key_state_t ak_states[NUM_ADVANCED_KEYS];
 
-static void advanced_key_null_bind_reset_state(ak_state_null_bind_t *state) {
-  state->is_pressed[0] = state->is_pressed[1] = false;
-  state->keycodes[0] = state->keycodes[1] = KC_NO;
-  state->last_pressed = 0;
-}
+// "Deeper key wins": how much deeper the other key must be to take over from
+// the last pressed one (units of 1/255 travel: 0.06 mm of 4 mm)
+#define NB_DISTANCE_KEEP 4
 
 static void advanced_key_null_bind(const advanced_key_event_t *event) {
   const null_bind_t *null_bind =
@@ -78,19 +77,15 @@ static void advanced_key_null_bind(const advanced_key_event_t *event) {
       // we register both keys.
       is_pressed[0] = is_pressed[1] = true;
     } else if (null_bind->behavior == NB_BEHAVIOR_DISTANCE) {
-      // Always compare the distance, regardless of the event type. If there is
-      // a tie between the travel distances (both bottomed out in a
-      // counter-strafe), the last pressed key is prioritized, whichever key's
-      // event this is.
-      const uint8_t d0 = key_matrix[keys[0]].distance;
-      const uint8_t d1 = key_matrix[keys[1]].distance;
-      if (d0 != d1) {
-        is_pressed[0] = d0 > d1;
-        is_pressed[1] = d1 > d0;
-      } else {
-        is_pressed[last] = true;
-        is_pressed[last ^ 1] = false;
-      }
+      // Always compare the distance, regardless of the event type. The last
+      // pressed key wins once it is as deep as the other (both bottomed out
+      // in a counter-strafe), and keeps winning until the other is clearly
+      // deeper: two keys held at one depth do not take turns with the
+      // sensors' noise (3.0).
+      const uint32_t keep = state->is_pressed[last] ? NB_DISTANCE_KEEP : 0;
+      is_pressed[last] = key_matrix[keys[last]].distance + keep >=
+                         key_matrix[keys[last ^ 1]].distance;
+      is_pressed[last ^ 1] = !is_pressed[last];
     } else {
       // Every event applies the behavior, so lifting one key above the
       // bottom out point while holding both goes back to one key.
@@ -146,13 +141,6 @@ bool advanced_key_null_bind_holds(uint8_t keycode) {
         return true;
   }
   return false;
-}
-
-static void advanced_key_dynamic_keystroke_reset_state(
-    ak_state_dynamic_keystroke_t *state) {
-  for (uint32_t i = 0; i < NUM_DYNAMIC_KEYSTROKE_MAX_BINDINGS; i++)
-    state->is_pressed[i] = false;
-  state->is_bottomed_out = false;
 }
 
 /**
@@ -247,11 +235,6 @@ static void advanced_key_dynamic_keystroke(const advanced_key_event_t *event) {
         dks, state, event->key, AK_EVENT_TYPE_RELEASE_FROM_BOTTOM_OUT);
 }
 
-static void advanced_key_tap_hold_reset_state(ak_state_tap_hold_t *state) {
-  state->since = 0;
-  state->stage = TAP_HOLD_STAGE_NONE;
-}
-
 static void advanced_key_tap_hold(const advanced_key_event_t *event) {
   const tap_hold_t *tap_hold =
       &CURRENT_PROFILE.advanced_keys[event->ak_index].tap_hold;
@@ -282,12 +265,6 @@ static void advanced_key_tap_hold(const advanced_key_event_t *event) {
   default:
     break;
   }
-}
-
-static void advanced_key_toggle_reset_state(ak_state_toggle_t *state) {
-  state->since = 0;
-  state->stage = TOGGLE_STAGE_NONE;
-  state->is_toggled = false;
 }
 
 static void advanced_key_toggle(const advanced_key_event_t *event) {
@@ -462,11 +439,9 @@ static void advanced_key_macro(const advanced_key_event_t *event) {
     advanced_key_macro_run_step(state, event->key, macro->head);
     break;
 
-  case AK_EVENT_TYPE_RELEASE:
-    advanced_key_macro_stop(state, event->key);
-    break;
-
   default:
+    // The release needs nothing here: a tapped macro plays to its end, then
+    // `advanced_key_tick` lets go of what it still holds (3.0)
     break;
   }
 }
@@ -588,19 +563,27 @@ static void advanced_key_tap_dance_finish(const advanced_key_t *ak,
   advanced_key_tap_dance_next(ak->key, state);
 }
 
+void advanced_key_tap_dance_interrupt(uint8_t except) {
+#if defined(SOUL_NO_TRICKS)
+  (void)except;
+  return;
+#endif
+  for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
+    if (i != except &&
+        CURRENT_PROFILE.advanced_keys[i].type == AK_TYPE_TAP_DANCE &&
+        ak_states[i].tap_dance.stage == TAP_DANCE_STAGE_PENDING)
+      advanced_key_tap_dance_finish(&CURRENT_PROFILE.advanced_keys[i],
+                                    &ak_states[i].tap_dance, true);
+  }
+}
+
 static void advanced_key_tap_dance(const advanced_key_event_t *event) {
   ak_state_tap_dance_t *state = &ak_states[event->ak_index].tap_dance;
 
   switch (event->type) {
   case AK_EVENT_TYPE_PRESS:
     // Pressing a Tap Dance key interrupts every other undecided dance
-    for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
-      if (i != event->ak_index &&
-          CURRENT_PROFILE.advanced_keys[i].type == AK_TYPE_TAP_DANCE &&
-          ak_states[i].tap_dance.stage == TAP_DANCE_STAGE_PENDING)
-        advanced_key_tap_dance_finish(&CURRENT_PROFILE.advanced_keys[i],
-                                      &ak_states[i].tap_dance, true);
-    }
+    advanced_key_tap_dance_interrupt(event->ak_index);
 
     switch (state->stage) {
     case TAP_DANCE_STAGE_NONE:
@@ -691,6 +674,9 @@ static void advanced_key_tap_dance_tick(const advanced_key_t *ak,
 }
 
 bool advanced_key_tap_dance_busy(void) {
+#if defined(SOUL_NO_TRICKS)
+  return false;
+#endif
   for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
     if (CURRENT_PROFILE.advanced_keys[i].type == AK_TYPE_TAP_DANCE &&
         (ak_states[i].tap_dance.stage == TAP_DANCE_STAGE_PENDING ||
@@ -700,48 +686,16 @@ bool advanced_key_tap_dance_busy(void) {
   return false;
 }
 
-void advanced_key_tap_dance_interrupt(void) {
-  for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
-    if (CURRENT_PROFILE.advanced_keys[i].type == AK_TYPE_TAP_DANCE &&
-        ak_states[i].tap_dance.stage == TAP_DANCE_STAGE_PENDING)
-      advanced_key_tap_dance_finish(&CURRENT_PROFILE.advanced_keys[i],
-                                    &ak_states[i].tap_dance, true);
-  }
-}
-
 static void advanced_key_reset_states(void) {
+  // Zero is "nothing going on" for every kind but a macro's current step
+  memset(ak_states, 0, sizeof(ak_states));
+  _Static_assert(offsetof(advanced_key_state_t, macro) ==
+                     offsetof(advanced_key_state_t, tap_dance.macro),
+                 "a Tap Dance's macro is where a macro key's is");
   for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
-    const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
-    advanced_key_state_t *state = &ak_states[i];
-
-    switch (ak->type) {
-    case AK_TYPE_NULL_BIND:
-      advanced_key_null_bind_reset_state(&state->null_bind);
-      break;
-
-    case AK_TYPE_DYNAMIC_KEYSTROKE:
-      advanced_key_dynamic_keystroke_reset_state(&state->dynamic_keystroke);
-      break;
-
-    case AK_TYPE_TAP_HOLD:
-      advanced_key_tap_hold_reset_state(&state->tap_hold);
-      break;
-
-    case AK_TYPE_TOGGLE:
-      advanced_key_toggle_reset_state(&state->toggle);
-      break;
-
-    case AK_TYPE_MACRO:
-      advanced_key_macro_reset_state(&state->macro);
-      break;
-
-    case AK_TYPE_TAP_DANCE:
-      advanced_key_tap_dance_reset_state(&state->tap_dance);
-      break;
-
-    default:
-      break;
-    }
+    const uint8_t type = CURRENT_PROFILE.advanced_keys[i].type;
+    if (type == AK_TYPE_MACRO || type == AK_TYPE_TAP_DANCE)
+      ak_states[i].macro.current_node = MACRO_NODE_NONE;
   }
 }
 
@@ -753,7 +707,7 @@ void advanced_key_clear(void) {
     const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
     advanced_key_state_t *state = &ak_states[i];
 
-    switch (ak->type) {
+    switch (SOUL_AK_KIND(ak->type)) {
     case AK_TYPE_NULL_BIND:
       if (state->null_bind.is_pressed[0])
         layout_unregister(ak->key, state->null_bind.keycodes[0]);
@@ -810,7 +764,7 @@ void advanced_key_process(const advanced_key_event_t *event) {
   if (event->ak_index >= NUM_ADVANCED_KEYS)
     return;
 
-  switch (CURRENT_PROFILE.advanced_keys[event->ak_index].type) {
+  switch (SOUL_AK_KIND(CURRENT_PROFILE.advanced_keys[event->ak_index].type)) {
   case AK_TYPE_NULL_BIND:
     advanced_key_null_bind(event);
     break;
@@ -869,7 +823,7 @@ void advanced_key_tick(bool has_non_tap_hold_press) {
     const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
     advanced_key_state_t *state = &ak_states[i];
 
-    switch (ak->type) {
+    switch (SOUL_AK_KIND(ak->type)) {
     case AK_TYPE_TAP_HOLD:
       if (state->tap_hold.stage == TAP_HOLD_STAGE_TAP &&
           // If hold on other key press is enabled, immediately register the
@@ -897,6 +851,9 @@ void advanced_key_tick(bool has_non_tap_hold_press) {
 
     case AK_TYPE_MACRO:
       advanced_key_macro_advance(&state->macro, ak->key);
+      if (state->macro.current_node == MACRO_NODE_NONE &&
+          !key_matrix[ak->key].is_pressed)
+        advanced_key_macro_stop(&state->macro, ak->key);
       break;
 
     case AK_TYPE_TAP_DANCE:

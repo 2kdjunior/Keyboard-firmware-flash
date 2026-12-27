@@ -293,6 +293,15 @@ def build_one(recipe: dict) -> dict:
             "sha256": hashlib.sha256(data).hexdigest(), "bytes": data}
 
 
+def source_sum() -> str:
+    """What the overlay is built from, but the compiler: kept in the .json, so
+    a check without the same compiler can tell that the file is up to date"""
+    h = hashlib.sha256()
+    for f in ("sonix_hook.S", "sonix_overlay.c", "sonix_overlay.ld"):
+        h.update((SRC / f).read_bytes())
+    return h.hexdigest()
+
+
 def build(out_json: Path = OUT_JSON, recipes=None) -> dict:
     """One overlay build per recipe. The top-level blob is the first recipe's
     (MINI 60 HE PRO v1.53), kept where older readers look for it; each recipe
@@ -311,6 +320,7 @@ def build(out_json: Path = OUT_JSON, recipes=None) -> dict:
         "size": first["size"], "sha256": first["sha256"],
         "blob": base64.b64encode(first["bytes"]).decode(),
         "recipes": out_recipes,
+        "source": source_sum(),
     }
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(out, indent=1) + "\n")

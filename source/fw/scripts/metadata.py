@@ -16,7 +16,7 @@ import json
 import os
 import utils
 from schema.keyboard import KeyboardUSBPort
-from uuid import NAMESPACE_DNS, uuid4, uuid5
+from uuid import NAMESPACE_URL, uuid5
 
 METADATA_TEMPLATE = """#pragma once
 
@@ -41,8 +41,9 @@ driver = utils.get_driver(keyboard)
 
 
 def ms_os_20_guid_def():
-    # (Soul Instant 68: always the same one, so the same source makes the same file)
-    uuid = (uuid5(NAMESPACE_DNS, keyboard) if keyboard == "soul-instant" else uuid4()).hex.upper()
+    # Always the same for the same keyboard and version, so that the same
+    # sources give the same file
+    uuid = uuid5(NAMESPACE_URL, f"soul-he/{keyboard}/{env.get('SOUL_VERSION') or ''}").hex.upper()
     guid = f"{{{uuid[:8]}-{uuid[8:12]}-{uuid[12:16]}-{uuid[16:20]}-{uuid[20:]}}}"
     guid_array = [f"U16_TO_U8S_LE('{x}')" for x in guid] + ["U16_TO_U8S_LE('\\0')"] * 2
 
@@ -67,15 +68,19 @@ def keyboard_metadata_def():
     }
 
     uncompressed = json.dumps(metadata).encode("utf-8")
-    # (No time stamp: the same source makes the same file)
-    compressed = gzip.compress(uncompressed, mtime=0)
+    # No time in the header, and "unknown" as the system that packed it
+    compressed = bytearray(gzip.compress(uncompressed, mtime=0))
+    compressed[9] = 0xFF
     print(f"Uncompressed metadata size: {len(uncompressed)} bytes")
     print(f"Compressed metadata size: {len(compressed)} bytes")
 
     return utils.to_slice_def("KEYBOARD_METADATA", compressed)
 
 
-with open(os.path.join("include", "metadata.h"), "w") as f:
+# build.py: into the build's own folder, so builds can run side by side
+gen = env.get("SOUL_GEN_DIR") or "include"
+os.makedirs(gen, exist_ok=True)
+with open(os.path.join(gen, "metadata.h"), "w") as f:
     f.write(
         METADATA_TEMPLATE.format(
             ms_os_20_guid=ms_os_20_guid_def(),

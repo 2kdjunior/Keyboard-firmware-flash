@@ -1,7 +1,7 @@
 # Keyboard firmware flasher (Soul HE)
 
-Soul HE is a Windows program that checks which keyboard is plugged in, says whether the
-Soul firmware can go on it, and installs it (or puts the stock firmware back) by itself.
+Soul HE is a Windows program for Hall effect keyboards. It says whether the Soul firmware can go on
+yours, saves the way back, installs it, and then sets your keys: Rapid Trigger, actuation, SOCD, lights.
 
 ## Download
 
@@ -16,43 +16,62 @@ the first time: **More info -> Run anyway**.
 
 ## What it works on
 
-| Keyboard | USB ID | Status |
-|---|---|---|
-| MADLIONS MAD68 HE Limited | 373B:105C | Soul 68 HE firmware included (2.10 from 2.17.0: live learning from Fn keys, 8000 Hz opt-in, per-key noise gate; 2.09: hold guard; 2.08: neighbour guard, new learner) |
-| Other MadLions V1 boards (MAD68 HE / RGB / Ultra, MAD60 HE family) | 373B:1053-105D, 1202 | Auto-build (2.6.0): Soul is set up from the keyboard's own stock firmware (Soul V1 2.10 from 2.17.0) |
-| ATK68 V2 Pro (ATK / VXE, MadLions controller) | 373B:1048 | Auto-build (2.9.0); update-mode ID read from its own stock file |
-| MadLions V2 and 33 more Artery MadLions boards (MAD68 R, MAD60/68 Pro, Light, MAG68, Z60/Z68, MAD63 HE, MAD60 HE RGB ISO, ...) | 373B:1120-1125, 11C2, 10A7, ... | Soul AT32 with **no case opening** (2.11.0, more boards in 2.14.0): through MadLions' own updater after the stock firmware is saved and checked; the key finder learns the wiring. Not yet tried on a real keyboard |
-| RongYuan boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, ...) | 3151:* | **No case opening** for the models whose stock firmware RongYuan's server has, or (2.14.0) any Artery model when you have the maker's update file (2.15.0: the program can also ask RongYuan's server for models not on its list (2.15.1), search your PC, the maker's updater or a USB recording for it; RongYuan boards pick their own USB port, 8000 Hz on the high-speed one; 2.15.2: with no stock copy anywhere, a one-way install if you accept losing the stock firmware; 2.17.0: Soul AT32 1.11.0 with all of firmware 2.10, live learning from Fn keys included); the rest through the chip's own recovery mode (open the case once). Boards on other chips are refused by model number. Not yet tried on a real keyboard |
-| Wooting 80HE | 31E3:1400 | **No case opening, beta** (2.14.0): through Wooting's own bootloader; way back = Wootility. Not yet tried on a real keyboard |
-| NuPhy Air75 HE | 19F5:6120 | **No case opening, beta** (2.14.0): through NuPhy's own update mode; way back = NuPhy's updater. Not yet tried on a real keyboard |
-| Keychron Q0-Q6, Q12, K2-K10 HE; Lemokey L1, P1-P3 HE | 3434:*, 362D:* | **No case opening, beta** (2.14.0): through the chip's own update mode, whole chip saved first. Not yet tried on a real keyboard |
-| Other Artery AT32F405 boards | 39AB:*, ... | Soul AT32 through the chip's own recovery mode (open the case once); the key finder (2.14.0: also shift-register and one-hot boards; 2.17.0: Soul AT32 1.11.0 with the 2.10 fixes, no live learning on this build). Not yet tried on a real keyboard |
-| ATK RS7 RGB, MelGeek, Bytech (AULA HERO, RK68 HE), SteelSeries, ... | various | Recognised: the program says what each one needs or why it can't (about 160 entries) |
+Any Hall effect keyboard can be plugged in: Soul HE says what is possible and picks the best way.
+The list has **694 models from 182 brands** ([`source/docs/COVERAGE.md`](source/docs/COVERAGE.md)).
 
-Getting a keyboard's stock firmware when the maker doesn't post it (2.15.0): [`source/docs/GET-STOCK-FIRMWARE.md`](source/docs/GET-STOCK-FIRMWARE.md).
+| Way | What happens | Case | Models |
+|---|---|---|---|
+| Known | Soul HE speaks this maker's updater and installs by itself | shut | 326 |
+| Learn | you run the maker's own updater once, Soul HE watches, learns it, and proves the way back first | shut | 195 can be tried |
+| Open once | the chip's own loader, or a small USB probe; the whole chip is saved first | opened once | 94 |
+| Settings only | the maker's firmware stays, Soul HE changes its settings | shut | 31 |
+| Can't | locked or scrambled updates, or no Soul for the chip | | 48 |
 
-Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md), for Soul AT32 [`source/docs/AT32-KEY-FINDER.md`](source/docs/AT32-KEY-FINDER.md), and for the no-case-opening route [`source/docs/CASE-FREE.md`](source/docs/CASE-FREE.md).
+Soul has run on **three real keyboards**: MadLions MAD68 HE Limited, MadLions MAD Light 60 HE and
+Attack Shark X68 HE (case opened once). All others were tested with pretend keyboards and emulators,
+and the program marks them **Not tried on a real one yet**.
+
+| Known way, case shut | Way back to stock |
+|---|---|
+| MadLions MAD68 HE Limited, MAD68 HE / RGB / Ultra, MAD60 HE family | saved first |
+| MadLions MAD Light 60 HE, V2 boards and the other Artery MadLions boards | saved first |
+| ATK68 V2 Pro | the maker's file, kept by Soul HE |
+| RongYuan boards: most Attack Shark, MonsGeek, Akko, Ajazz, Epomaker and about 100 more labels | saved first when a stock copy exists; else one way, if you agree |
+| Keychron Q0-Q6, Q12, K2-K10 HE; Lemokey L1, P1-P3 HE | the whole chip is saved first |
+| Wooting 80HE, 60HE+ | Wootility |
+| NuPhy Air75 HE | NuPhy's updater |
+| Sonix boards: AULA F75 HE and MINI 60 HE, Epomaker HE80, Fantech ATOM HE68, ... | the maker's file, kept by Soul HE |
+| Witmod W669 boards: AULA WIN 60 / 68 HE, Redragon K617 / K673 HE, ... | the maker's file, kept by Soul HE |
+| Luminkey Magger60 HE | the whole chip is saved first |
+| Everglide AE64 Pro, SU75 Pro (V1) | the maker's file, kept by Soul HE |
+
+How learning works and which chips Soul runs on: [`source/docs/CHANGES-3.0.md`](source/docs/CHANGES-3.0.md),
+[`source/docs/ANY-CHIP.md`](source/docs/ANY-CHIP.md). Getting a stock file by hand:
+[`source/docs/GET-STOCK-FIRMWARE.md`](source/docs/GET-STOCK-FIRMWARE.md).
 
 ## What's in this repository
 
-- `source/`: the whole source code, with its history: the Soul firmware (`source/fw`, a
-  libhmk fork, GPL-3), the shared key logic and its tests (`source/core`), the program's
-  pages (`source/app`) and the Windows program (`source/desktop`). `source/README.md`
-  explains how to build and check each part. MadLions' own stock firmware files are not in
-  here; the program saves those on your PC (`Documents\Soul HE`).
+- `source/`: the whole source code. [`source/README.md`](source/README.md) says how to build and check it.
+  - `source/app`: the program's pages (`addkb` the wizard, `learn` the updates learned from a
+    recording, `ui` the look, `firmware` the built files it carries)
+  - `source/desktop`: the Windows program (Electron)
+  - `source/fw`: the Soul firmware, a libhmk fork (GPL-3); `source/core`: its press logic, with tests
+  - `source/tools`: helpers, `test_all.py` (every check), the guide's pictures and PDF
+  - `source/docs`: one page per chip, brand and version
+- `guide/`: the guide with pictures, the same as a PDF, and short Discord posts.
+- `firmware/`: the Soul 68 HE file on its own, for the MadLions web updater, with its `.sha256`.
+- `upload/`: each program version in parts under 100 MB, its sha256 and its release notes. On every
+  push to main, `.github/workflows/release.yml` joins the parts, checks the sha256 and publishes the
+  `.exe` on the Releases page. You never need the parts yourself.
 
-- `firmware/Soul68HE-v2.14.bin`: the Soul 68 HE firmware file on its own, for the MadLions
-  web updater (`.sha256` next to it). Older versions are kept next to it.
-- `upload/`: each program version in parts under 100 MB (`.part1`, `.part2`), its sha256 and
-  its release notes. On every push, `.github/workflows/release.yml` joins the parts, checks
-  the sha256 and publishes the whole `.exe` on the Releases page. You never need the parts
-  yourself; if you ever do, `copy /b Soul-HE-2.28.0.exe.part1 + Soul-HE-2.28.0.exe.part2 Soul-HE-2.28.0.exe`
-  on Windows joins them.
+MadLions' and other makers' stock firmware is not in here. The program saves yours on your PC
+(`Documents\Soul HE`).
 
 ## Releases
 
 | Version | sha256 of the .exe |
 |---|---|
+| 3.0.0 | `bb79f7b734cdc13e1f72bfac783d94b6353f7423668be16a6bf8b1ca68627fd8` |
 | 2.28.0 | `ef07080cf401cc54f539eb356f414f540eebbe5ac6c17639b738d128a3991b2f` |
 | 2.27.0 | `51c976275822fcb45be031b4a56e603926f6ad09bbd6349af7e538797664872e` |
 | 2.26.0 | `0cd284d91a07e1e87dae5033781dca5428d8ac5ff5a1e7e997c93dbd4ac15268` |
@@ -101,5 +120,6 @@ Details and sources: [`source/docs/OTHER-BRANDS.md`](source/docs/OTHER-BRANDS.md
 
 ## Not checked
 
-Never run on Windows or on a real keyboard yet. Checked in a Linux container with pretend
-USB devices and an emulator of the keyboard's chip.
+Apart from the three keyboards above, nothing was run on a real keyboard. The checks run on Linux,
+with pretend USB devices and emulators of the keyboards' chips. More in
+[`source/docs/NOT-TESTED.md`](source/docs/NOT-TESTED.md).

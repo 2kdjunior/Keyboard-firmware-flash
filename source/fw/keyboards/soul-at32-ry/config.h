@@ -12,8 +12,11 @@
 
 // Before soul_vendor.h, which declares the vendor-only calls
 #define SOUL_AT32_VENDOR SOUL_VENDOR_RONGYUAN
+// The scan runs by itself (3.0, src/soul_at32.c "The chain")
+#define SA_CHAIN 1
 // Key filter 2 (r7, matrix_filter2.h): the constants for this many us a scan
 // (these boards' counter and row-switch wirings take about a millisecond)
+// until the scan's own time is known
 #define MATRIX_FILTER2 1200
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"

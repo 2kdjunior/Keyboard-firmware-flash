@@ -4,6 +4,12 @@
     python build.py                    # default keyboard (mad68he-limited)
     python build.py -k mad60he         # any folder under fw/keyboards/
     python build.py --deps DIR         # where the SDKs live (default ../deps)
+    python tools/build_all.py --deps DIR   # every bundled file, named and checked
+
+The same sources give the same bytes, in any folder: versions come from
+tools/fwversions.py, and each build writes only into its own build/<keyboard>/,
+so several can run at once (not two of the same keyboard). ccache is used if
+it is installed: many builds of the same chip then go twice as fast.
 
 It runs the firmware's own PlatformIO helper scripts (validate, make, metadata)
 with a stand-in for PlatformIO's `env`, then compiles with arm-none-eabi-gcc.
@@ -30,6 +36,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import glob
+import hashlib
 import json
 import os
 import re
@@ -38,17 +45,25 @@ import subprocess
 import sys
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # Windows: one build at a time
+    fcntl = None
+
 ROOT = Path(__file__).resolve().parent
 FW = ROOT / "fw"
 sys.path.insert(0, str(ROOT / "tools"))
 import fwfile  # noqa: E402
+import fwversions  # noqa: E402
 
 
 class FakeEnv(dict):
     """Just enough of SCons' env for the libhmk helper scripts."""
 
     def __init__(self, keyboard: str):
-        super().__init__(PIOENV=keyboard, PYTHONEXE=sys.executable)
+        super().__init__(PIOENV=keyboard, PYTHONEXE=sys.executable,
+                         SOUL_VERSION=fwversions.version_of(keyboard),
+                         SOUL_GEN_DIR=str(ROOT / "build" / keyboard / "gen"))
         self.build_flags: list[str] = []
         self.src_filter: list[str] = []
 
@@ -515,6 +530,53 @@ def patch_fsdev(tusb: Path, out: Path, port_header: str) -> list[Path]:
     return [out / "dcd_stm32_fsdev.c"]
 
 
+# Images with a fixed start for app/anyfw.mjs (docs/ANY-CHIP.md): RISC-V code
+# holds addresses inside its instructions, and the N32H48x and M480 builds are
+# tied to what sits in front of them. One file per start address.
+# keyboard: (chip, start address, address of the file's first byte, flash KB
+# it needs, RAM KB)
+ANY_FIXED = {
+    "soul-ch32v": ("ch32v30x", 0x08000000, 0x08000000, 192, 64),
+    "soul-ch32v-96k": ("ch32v30x", 0x08000000, 0x08000000, 192, 96),
+    "soul-ch32v-xsyd": ("ch32v30x", 0x08004000, 0x08004000, 192, 64),
+    "soul-ch32v-mchose": ("ch32v30x", 0x08005000, 0x08005000, 192, 64),
+    "soul-hpm": ("hpm5300", 0x80003000, 0x80000000, 1024, 128),
+    "soul-hpm-sparklink": ("hpm5300", 0x80021000, 0x80021000, 1024, 128),
+    "soul-n32h": ("n32h48x", 0x08008000, 0x08008000, 512, 160),
+    "soul-m480": ("m480", 0x00000000, 0x00000000, 512, 160),
+    "soul-ch58x": ("ch584", 0x00005000, 0x00005000, 448, 96),
+    "soul-ch58x-hs": ("ch585", 0x00005000, 0x00005000, 448, 96),
+}
+
+
+# Where the images for any keyboard go (build_all.py takes them from build/any)
+ANY_DEST = Path(os.environ.get("SOUL_ANY_DEST") or ROOT / "app" / "firmware" / "any")
+
+
+def copy_fixed(kb: str) -> None:
+    """After a build that worked: its file into app/firmware/any, and its
+    entry in fixed.json"""
+    out = ROOT / "build" / kb
+    file = out / f"{kb}.bin"
+    if not file.exists():
+        file = out / "firmware.bin"
+    if not file.exists():
+        return
+    chip, app, base, flash_kb, ram_kb = ANY_FIXED[kb]
+    dest = ANY_DEST
+    data = file.read_bytes()
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / f"{kb}.bin").write_bytes(data)
+    index = dest / "fixed.json"
+    lock = open(ROOT / "build" / "fixed.lock", "w")
+    if fcntl:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # several builds may finish at once
+    have = json.loads(index.read_text()) if index.exists() else {}
+    have[kb] = {"chip": chip, "app": f"{app:#010x}", "base": f"{base:#010x}", "flashKB": flash_kb, "ramKB": ram_kb,
+                "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    index.write_text(json.dumps({k: have[k] for k in ANY_FIXED if k in have}, indent=1) + "\n")
+
+
 def main() -> None:
     global TOOL_PREFIX
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -531,12 +593,20 @@ def main() -> None:
     kb_json = json.loads((FW / "keyboards" / kb / "keyboard.json").read_text())
     driver = kb_json["hardware"]["driver"]
 
+    out = ROOT / "build" / kb
+    obj_dir = out / "obj"
+    if out.exists():
+        shutil.rmtree(out)
+    obj_dir.mkdir(parents=True)
+
     os.chdir(FW)
     sys.path.insert(0, str(FW / "scripts"))
     env = FakeEnv(kb)
     for s in ("validate.py", "make.py", "metadata.py"):
         run_helper(s, env)
-    flags = [unquote(f) for f in env.build_flags]
+    # The generated metadata.h first, and no folder name of this PC in the image
+    flags = [f"-I{out / 'gen'}", f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={deps}=deps",
+             f"-DSOUL_INFO_REV={fwversions.info_revision()}"] + [unquote(f) for f in env.build_flags]
     # Defines every file must see alike (core/ structure sizes): config.h is
     # not included by core/soul_core.h
     for name, value in kb_json.get("_soul", {}).get("defines", {}).items():
@@ -568,11 +638,17 @@ def main() -> None:
         flags += [f"-Wl,--defsym,APP_ORIGIN={app_origin:#x}", f"-Wl,--defsym,VENDOR_HDR_SIZE={hdr:#x}",
                   f"-DVECT_TAB_OFFSET={app_origin - 0x08000000:#x}"]
 
-    out = ROOT / "build" / kb
-    obj_dir = out / "obj"
-    if out.exists():
-        shutil.rmtree(out)
-    obj_dir.mkdir(parents=True)
+    if kb in ANY_FIXED:
+        import atexit
+        atexit.register(copy_fixed, kb)
+
+    # A movable image (fw/scripts/movable.py): the flash layout comes from
+    # linker symbols (include/soul_any_link.h), not from the compiler
+    any_cfg = soul_cfg.get("any")
+    link_header: list[str] = []
+    if any_cfg:
+        flags = [f for f in flags if not re.match(r"-D(FLASH_SIZE|FLASH_NUM_SECTORS|WL_BASE_ADDRESS)=", f)]
+        link_header = ["-include", str(FW / "include" / any_cfg.get("link_header", "soul_any_link.h"))]
 
     tusb = deps / "tinyusb" / "src"
     srcs = sorted(glob.glob(str(FW / "src" / "*.c")))
@@ -594,7 +670,7 @@ def main() -> None:
     if soul_cfg.get("container"):
         # bcdDevice = the firmware version, so Windows reads each release's
         # descriptors afresh (its per-device USB data is keyed on it)
-        major, minor = (int(x, 16) for x in soul_cfg["container"]["version"].split("."))
+        major, minor = (int(x, 16) for x in fwversions.version_of(kb).split("."))
         flags.append(f"-DSOUL_BCD_DEVICE={major << 8 | minor:#06x}")
     if drv.tinyusb.dwc2_port_header:
         fixes = []
@@ -639,8 +715,14 @@ def main() -> None:
         cdev = deps / "cmsis-device-f4"
         conf = obj_dir / "conf"
         conf.mkdir()
-        shutil.copy(hal / "Inc" / "stm32f4xx_hal_conf_template.h", conf / "stm32f4xx_hal_conf.h")
-        inc += [f"-I{conf}", f"-I{hal / 'Inc'}", f"-I{cdev / 'Include'}", f"-I{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}"]
+        # (one copy for every build, so ccache sees the same library each time)
+        hal_conf = (hal / "Inc" / "stm32f4xx_hal_conf_template.h").read_bytes()
+        shared = ROOT / "build" / "shared" / hashlib.sha256(hal_conf).hexdigest()[:16]
+        shared.mkdir(parents=True, exist_ok=True)
+        if not (shared / "stm32f4xx_hal_conf.h").exists():
+            (conf / "stm32f4xx_hal_conf.h").write_bytes(hal_conf)
+            os.replace(conf / "stm32f4xx_hal_conf.h", shared / "stm32f4xx_hal_conf.h")
+        inc += [f"-I{shared}", f"-I{hal / 'Inc'}", f"-I{cdev / 'Include'}", f"-I{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}"]
         defs = [f"-D{dev}", "-DUSE_HAL_DRIVER", f"-DF_CPU={f_cpu}L"]
         sdk_srcs += [p for p in sorted((hal / "Src").glob("*.c")) if "template" not in p.name]
         # The template forces VECT_TAB_OFFSET to 0, which would leave the
@@ -734,7 +816,23 @@ def main() -> None:
                 f"-I{FW / 'hardware' / driver}"]
         defs = ["-DF_CPU=192000000L"]
         sdk_srcs += [FW / "hardware" / driver / "dcd_m480_hsusbd.c"]
-    elif driver == "n32g43x":
+    elif driver == "any_f4":
+        # The movable STM32F4-class image (docs/ANY-CHIP.md): ST's CMSIS
+        # device header only (Apache-2.0), no HAL, no ST start-up file
+        chips = {"stm32f405": ("STM32F405xx", 168000000), "stm32f401": ("STM32F401xE", 84000000)}
+        dev, f_cpu = chips[hw["chip"]]
+        inc += [f"-isystem{deps / 'cmsis-device-f4' / 'Include'}",
+                f"-isystem{deps / 'cmsis-core' / 'CMSIS' / 'Core' / 'Include'}",
+                f"-I{FW / 'hardware' / driver}"]
+        defs = [f"-D{dev}", f"-DF_CPU={f_cpu}L"]
+    elif driver == "any_gd32f303":
+        # The movable GD32F303 image (docs/ANY-CHIP.md): GigaDevice's device
+        # and register headers only (BSD-3), none of their code
+        gd = deps / "gd32firmware" / "GD32F30x"
+        inc += [f"-isystem{gd / 'CMSIS'}", f"-isystem{gd / 'CMSIS' / 'GD' / 'GD32F30x' / 'Include'}",
+                f"-isystem{gd / 'GD32F30x_standard_peripheral' / 'Include'}", f"-isystem{FW / 'hardware' / 'gd32f30x'}"]
+        defs = ["-DGD32F30X_HD", "-DUSE_STDPERIPH_DRIVER", "-DF_CPU=120000000L", "-DSTM32F103xE"]
+    elif driver in ("n32g43x", "any_n32g43x"):
         # Nations N32G43x (docs/MCHOSE.md): Nations' N32G43x SDK device header
         # (BSD-style licence, deps/n32g43x-sdk, register definitions only) as a
         # system header. Start-up, clocks, flash, ADC are Soul's own
@@ -778,7 +876,7 @@ def main() -> None:
 
     jobs = []
     for s in srcs:
-        jobs.append((Path(s), opt(Path(s), common + warn_src)))
+        jobs.append((Path(s), opt(Path(s), common + warn_src + link_header)))
     for s in tusb_srcs + sdk_srcs:
         jobs.append((Path(s), opt(Path(s), common + ["-w"])))
     for s in asm:
@@ -790,12 +888,21 @@ def main() -> None:
         inst = ROOT / "instant"
         for s in sorted((inst / "loader").glob("*.c")):
             jobs.append((s, common + warn_src))
+    # ccache, where it is installed: the chip library compiles once for all the
+    # boards with that chip
+    cc = ([shutil.which("ccache")] if shutil.which("ccache") else []) + [tool("gcc")]
+    # The compact images (_soul.lto): the compiler sees the whole program at once.
+    # Without SRA the AT32F405 one is 164 bytes shorter: it has to stay under 64 KB
+    lto = ["-flto", "-fno-fat-lto-objects", "-fno-tree-sra"] if soul_cfg.get("lto") else []
+    if lto:
+        jobs = [(s, f + lto if s.suffix == ".c" else f) for s, f in jobs]
+
     objs = []
     procs = []
     for i, (src, cflags) in enumerate(jobs):
         o = obj_dir / f"{i:03d}_{src.stem}.o"
         objs.append(o)
-        procs.append(subprocess.Popen([tool("gcc")] + cflags + ["-c", str(src), "-o", str(o)]))
+        procs.append(subprocess.Popen(cc + cflags + ["-c", str(src), "-o", str(o)]))
         if len(procs) >= args.jobs:
             if procs.pop(0).wait():
                 sys.exit("compile failed")
@@ -821,7 +928,37 @@ def main() -> None:
         # Witmod W669: the code goes on both sides of the bootloader's header
         # sector at 0x08010000 (fw/linker/at32f405-soul-w669.ld)
         link += ["-Wl,--enable-non-contiguous-regions"]
+    if lto:
+        link += ["-flto=2", "-flto-partition=one", "-fuse-linker-plugin", "-Os", "-ffunction-sections", "-fdata-sections"]
     link += [str(o) for o in objs] + ["-o", str(elf), "-lm"]
+    if any_cfg:
+        import movable
+        flash0 = int(any_cfg["flash_base"], 16)
+        wl = kb_json["wear_leveling"]
+        wl_size = wl["virtual_size"] + wl["write_log_size"]
+
+        def link_at(app: int, pages: int):
+            # The settings come after the pages in front of them (the last
+            # one, the lights', after the settings)
+            wl_off = pages - flash0 + int(any_cfg.get("wl_at", 4096))
+            cmd = [f for f in link if not re.search(
+                r"--defsym,(APP_ORIGIN|FLASH_SIZE|WL_BASE_ADDRESS)=|print-memory-usage", f)]
+            if any_cfg.get("max_kb"):
+                cmd[1:1] = [f"-Wl,--defsym,ANY_RAM_KB={any_cfg['ram_kb']}", f"-Wl,--defsym,ANY_MAX_KB={any_cfg['max_kb']}"]
+            cmd[1:1] = [f"-Wl,--defsym,APP_ORIGIN={app:#x}", f"-Wl,--defsym,WL_BASE_ADDRESS={wl_off:#x}",
+                        f"-Wl,--defsym,FLASH_SIZE={wl_off + wl_size:#x}"]
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            if r.returncode:
+                sys.exit(f"linking at {app:#x} / {pages:#x} failed:\n" + "\n".join(
+                    x for x in r.stderr.splitlines() if "newlib" not in x and "libc_nano" not in x and x.strip()))
+            to = out / "link.bin"
+            subprocess.run([tool("objcopy"), "-O", "binary", str(elf), str(to)], check=True)
+            return to.read_bytes(), elf
+
+        movable.build(kb, any_cfg, link_at, symbols, out, ANY_DEST, fwversions.version_of(kb))
+        subprocess.run([tool("size"), str(elf)], check=True)
+        print(f"built {elf}")
+        return
     subprocess.run(link, check=True)
     raw = out / "firmware.bin"
     subprocess.run([tool("objcopy"), "-O", "binary", str(elf), str(raw)], check=True)
@@ -852,10 +989,11 @@ def main() -> None:
         c = soul["container"]
         image = raw.read_bytes()
         fwfile.check_image(image, int(c["app_base"], 16), int(c["max_image"], 16))
-        ver = tuple(int(x, 16) for x in c["version"].split("."))
+        version = fwversions.version_of(kb)
+        ver = tuple(int(x, 16) for x in version.split("."))
         blob = fwfile.pack(image, (int(c["app_vid"], 16), int(c["app_pid"], 16)),
                            (int(c["boot_vid"], 16), int(c["boot_pid"], 16)), ver)
-        name = out / f"{kb}-v{c['version']}.bin"
+        name = out / f"{kb}-v{version}.bin"
         name.write_bytes(blob)
         print(f"updater file: {name} ({len(blob)} bytes)")
         if not soul.get("pins_verified"):

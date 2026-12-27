@@ -20,6 +20,8 @@
 // - Main flash: only inside the range of the operation in progress
 //   (allowFlash), and only once a whole-chip copy of THIS chip exists.
 // - Debug registers: halt / resume / reset values only.
+import { STUB, STUB_AT, DATA_AT, DATA_MAX, FLASH_REGS } from "./flash/n32h.mjs";
+
 export const LOST_SENTENCE = "the stock firmware is lost forever";
 
 export class GuardError extends Error {
@@ -29,6 +31,9 @@ export class GuardError extends Error {
 const ST = { KEYR: 0x40023c04, OPTKEYR: 0x40023c08, SR: 0x40023c0c, CR: 0x40023c10, OPTCR: 0x40023c14, OPTCR1: 0x40023c18 };
 const AR = { UNLOCK: 0x40023c04, USD_UNLOCK: 0x40023c08, STS: 0x40023c0c, CTRL: 0x40023c10, ADDR: 0x40023c14, USD: 0x40023c1c, EPPS: 0x40023c20 };
 const KEY1 = 0x45670123, KEY2 = 0xcdef89ab, OPTKEY1 = 0x08192a3b, OPTKEY2 = 0x4c5d6e7f;
+// ST F1-type controller (GD32F303, N32G43x) and Nations N32H48x, both at 0x40022000
+const F1 = { KEY: 0x40022004, OPTKEY: 0x40022008, STAT: 0x4002200c, CTL: 0x40022010, ADDR: 0x40022014, OB: 0x4002201c };
+const NH = { CTRL: 0x40022004, STS: 0x40022008, ADD: 0x4002200c, KEY: 0x40022010, OPTKEY: 0x40022014 };
 const DEBUG = { DHCSR: 0xe000edf0, DEMCR: 0xe000edfc, AIRCR: 0xe000ed0c, DBG_CR: 0xe0042004, DBG_APB1: 0xe0042008 };
 
 export function createGuard() {
@@ -37,6 +42,8 @@ export function createGuard() {
   let sentence = false;
   let op = null;             // { start, end, what }
   let lastAddr = null;       // Artery FLASH_ADDR as last written
+  let regs = {};             // core registers set for the N32H48x write routine
+  let dcrdr = null;
   const log = [];
 
   const refuse = (text) => { log.push(["refused", text]); throw new GuardError(text); };
@@ -107,6 +114,54 @@ export function createGuard() {
     return false;
   }
 
+  // a page or sector erase: its address is checked when it is given and again at START
+  const eraseAt = (v) => {
+    const s = chip.sectors.find((x) => x.addr === v);
+    if (!s || !inOp(s.addr, s.size)) refuse(`Refused: erasing at 0x${(v >>> 0).toString(16)}, outside ${op ? op.what : "any operation"}.`);
+    lastAddr = v; return true;
+  };
+  const eraseGo = () => (lastAddr !== null && inOp(lastAddr, chip.sectors.find((x) => x.addr === lastAddr)?.size ?? 1 << 30)) || refuse("Refused: a page erase with no checked address.");
+  function checkF1(addr, v) {
+    switch (addr) {
+      case F1.KEY: return v === KEY1 || v === KEY2 || refuse("Only the flash unlock keys go to the key register.");
+      case F1.OPTKEY: return optionBytes("unlocking the option bytes", false);
+      case F1.OB: refuse("That flash register is never written.");
+      case F1.STAT: return (v & ~0x7c) === 0 || refuse("Only status flags are cleared.");
+      case F1.ADDR: return eraseAt(v);
+      case F1.CTL:
+        if (v & 4) return massErase("a mass erase (MER)");
+        if (v & 0x230) return optionBytes("erasing or writing the option bytes", false);
+        if (v & ~0xc3) refuse("A flash control bit this program never uses.");
+        if (v & 0x43 && !op) refuse("Refused: a flash write or erase outside any operation.");
+        return !((v & 2) && (v & 0x40)) || eraseGo();
+    }
+    return false;
+  }
+  function checkN32h(addr, v) {
+    switch (addr) {
+      case NH.KEY: return v === KEY1 || v === KEY2 || refuse("Only the flash unlock keys go to the key register.");
+      case NH.OPTKEY: return optionBytes("unlocking the option bytes", false);
+      case NH.STS: return (v & ~0x1003d) === 0 || refuse("Only status flags are cleared.");
+      case NH.ADD: return eraseAt(v);
+      case NH.CTRL:
+        if (v & ~0x17) refuse("A flash control bit this program never uses (mass erase and the option bytes are among them).");
+        if (v & 0x16 && !op) refuse("Refused: a flash write or erase outside any operation.");
+        return !((v & 4) && (v & 0x10)) || eraseGo();
+      // the write routine's registers
+      case 0xe000edf8: if (!op) refuse("Core registers are only set during a write."); dcrdr = v; return true;
+      case 0xe000edf4: {
+        const n = v & 0x7f, x = dcrdr;
+        if (!op || v >>> 16 !== 1 || x === null) refuse("Core registers are only set during a write.");
+        const ok = { 0: x % 8 === 0 && inOp(x, 8), 1: x === DATA_AT, 2: x > 0 && x * 8 <= DATA_MAX && regs[0] !== undefined && inOp(regs[0], x * 8), 3: x === FLASH_REGS, 15: x === STUB_AT && [0, 1, 2, 3].every((k) => regs[k] !== undefined), 16: x === 0x01000000 }[n];
+        if (!ok) refuse(`Refused: core register ${n} = 0x${x.toString(16)}, outside ${op.what}.`);
+        if (n === 0) regs = {};   // a new round: the length is checked against this address
+        regs[n] = x; dcrdr = null;
+        return true;
+      }
+    }
+    return false;
+  }
+
   function check(addr, words) {
     addr >>>= 0;
     if (!chip) refuse("Nothing is written before the chip has been identified.");
@@ -117,9 +172,17 @@ export function createGuard() {
     const end = addr + 4 * words.length;
     // flash memory itself
     if (addr >= 0x08000000 && addr < 0x08000000 + 0x400000) {
+      if (chip.family === "n32h48") refuse("This chip's flash is only written by the routine in its RAM.");
       if (!copies.has(chip.uid)) refuse("Nothing is written to flash before a whole-chip copy of this chip is saved.");
       if (end > flashEnd() || !inOp(addr, end - addr)) refuse(`Refused: writing 0x${addr.toString(16)}-0x${(end - 1).toString(16)}, outside ${op ? op.what : "any operation"}.`);
       return;
+    }
+    // N32H48x: the write routine and its data, nothing else in RAM
+    if (chip.family === "n32h48" && addr >= 0x20000000 && addr < 0x20028000) {
+      if (!op) refuse("RAM is only written during a write.");
+      if (addr === STUB_AT && words.length === STUB.length && words.every((w, i) => w >>> 0 === STUB[i])) return;
+      if (addr >= DATA_AT && end <= DATA_AT + DATA_MAX) return;
+      refuse("Only this program's own write routine and its data go into the chip's RAM.");
     }
     // OTP, system memory, option bytes, USD: never through plain writes
     if (addr >= 0x1fff0000 && addr < 0x20000000) {
@@ -131,6 +194,8 @@ export function createGuard() {
     const v = words[0] >>> 0;
     if (chip.family === "stf4" && checkStf4(addr, v)) return;
     if (chip.family === "artery" && checkArtery(addr, v)) return;
+    if ((chip.family === "gd32f3" || chip.family === "n32g43") && checkF1(addr, v)) return;
+    if (chip.family === "n32h48" && checkN32h(addr, v)) return;
     refuse(`Refused: a write to 0x${addr.toString(16).toUpperCase()}, which no part of this program needs.`);
   }
 
@@ -151,9 +216,9 @@ export function createGuard() {
       if (!chip) refuse("No chip.");
       if (!copies.has(chip.uid) && !((optionBytes || massErase) && sentence)) refuse("Nothing is written before a whole-chip copy of this chip is saved.");
       if (start < 0x08000000 || end > flashEnd() || start >= end) refuse("That range is outside the chip's flash.");
-      op = { start, end, what, optionBytes, massErase }; lastAddr = null;
+      op = { start, end, what, optionBytes, massErase }; lastAddr = null; regs = {}; dcrdr = null;
     },
-    end() { op = null; lastAddr = null; },
+    end() { op = null; lastAddr = null; regs = {}; dcrdr = null; },
     get op() { return op; },
   };
 }

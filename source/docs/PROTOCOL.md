@@ -12,7 +12,7 @@ unless noted.
 
 | ID | Name | In | Out |
 |---|---|---|---|
-| C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16) |
+| C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16). 3.0, small images: [58] 0x53 "S" [59] 0x4C "L" [60] what this build leaves out, a bit each: 1 gamepad, 2 Dynamic Keystroke, macros and Tap Dance, 4 Lowest point mode, 8 neighbour shadow, 16 Quick Stop, Multi-tap, the misclick key and D3, 32 the first key finder (D9 to DD, DE ops 10 and 11). Their commands are refused. Without the two letters [60] means nothing (the reply buffer is not cleared) |
 | C1 | Get keys | profile, offset | up to 10 x key (6 bytes) |
 | C2 | Set keys | profile, offset, len <= 10, keys | - (refused if top + bottom dead zone > 200; intent speed and point clamped, see Value checks) |
 | C3 | Key Print | 0 stop / 1 start new | recording |
@@ -39,13 +39,14 @@ unless noted.
 | D6 | Per-key noise (2.08) | 0 read + key offset, or 1 = start a new measurement | read: keys in packet (up to 7), then per key 8 bytes: rest ADC (u16 LE), bottom-out ADC (u16 LE), idle peak-to-peak in ADC counts (cap 255), idle standard deviation x10 (cap 255), deepest travel of a movement that went back up without pressing, 0. Start: out[1] = 0 |
 | B1 | Misclick (2.08) | key, or 255 = the last key that fired early (Intent Trigger, Ultra Click, Lowest point) in the last 2 s | key changed (255 = none), what (0 nothing, 1 Lowest point ladder step, 2 the key's own Intent speed), its new value |
 | B2 | Neighbour shadow (2.08) | profile, 0 get / 1 set, 0 off / 1 on | bit per profile where it is on, early fires held back since power-up (u16 LE), 1 = this build knows its key positions (0 = the shadow never acts) |
-| B3 | Stats (2.10), read only | - | the last whole 1 s window (all 0 until the first ends), little-endian: [1..4] main-loop passes per second (u32), [5..8] full matrix scans per second (u32), [9..10] columns worked on per pass, average x10 (u16; a whole frame counts all its columns, 1 on a driver without columns), [11..12] host wait, average us (keyboard report in the endpoint until the host took it; u16: timed in the USB interrupt when [23] bit 0 is set, else when the main loop sees it, up to one main-loop pass late), [13..14] host wait, most us (u16), [15..16] reports that waited more than 1.5 poll intervals of the rate in effect ([22]; before r6 125 us on any high-speed link) (u16), [17..18] scan to report, average us (the column read that saw a key change until its report went into the endpoint; u16), [19] 1 = high-speed USB (r6: Soul AT32 too; before, 0 on Soul AT32 at any speed), [20..21] times the key scan stopped and was started again since power-up (u16; 0 on boards without the check), [22] r6: the polling rate in effect, in thousands of reports a second (1, 2, 4 or 8; 0 on older firmware: then 8 on a high-speed link, 1 on full speed, and on Soul AT32 the INFO 0xD8 bytes [40] link and [41] rate), [23] r6 flags: bit 0 = the host wait is timed in the USB interrupt (Soul AT32; older Soul AT32 timed it a whole blocking key scan late, so [11..16] read as the scan time and every report as late: the app shows no wait or verdict for it), bit 1 (r7) = [24..27] are there, [24..25] scan to report, most us (u16), [26..27] key changes [17..18] and [24..25] are from (u16; 0 = no key changed in that second, and every time is 0), bit 2 (Soul AT32 1.17, `soul-at32-ml2`) = [28..31] are there, [28..29] live read: time between two readings of a key that moves or is held, average us (u16; 0 = none was), [30..31] such readings in that second (u16). Key readings a second = [5..8] x the board's keys |
+| B3 | Stats (2.10), read only | - | the last whole 1 s window (all 0 until the first ends), little-endian: [1..4] main-loop passes per second (u32), [5..8] full matrix scans per second (u32), [9..10] columns worked on per pass, average x10 (u16; a whole frame counts all its columns, 1 on a driver without columns), [11..12] host wait, average us (keyboard report in the endpoint until the host took it; u16: timed in the USB interrupt when [23] bit 0 is set, else when the main loop sees it, up to one main-loop pass late), [13..14] host wait, most us (u16), [15..16] reports that waited more than 1.5 poll intervals of the rate in effect ([22]; before r6 125 us on any high-speed link) (u16), [17..18] scan to report, average us (the column read that saw a key change until its report went into the endpoint; u16), [19] 1 = high-speed USB (r6: Soul AT32 too; before, 0 on Soul AT32 at any speed), [20..21] times the key scan stopped and was started again since power-up (u16; 0 on boards without the check), [22] r6: the polling rate in effect, in thousands of reports a second (1, 2, 4 or 8; 0 on older firmware: then 8 on a high-speed link, 1 on full speed, and on Soul AT32 the INFO 0xD8 bytes [40] link and [41] rate), [23] r6 flags: bit 0 = the host wait is timed in the USB interrupt (Soul AT32; older Soul AT32 timed it a whole blocking key scan late, so [11..16] read as the scan time and every report as late: the app shows no wait or verdict for it), bit 1 (r7) = [24..27] are there, [24..25] scan to report, most us (u16), [26..27] key changes [17..18] and [24..25] are from (u16; 0 = no key changed in that second, and every time is 0), bit 2 (Soul AT32 1.17, `soul-at32-ml2`) = [28..31] are there, [28..29] live read: time between two readings of a key that moves or is held, average us (u16; 0 = none was), [30..31] such readings in that second (u16)., bit 3 (3.0: the MAD68 HE Limited, soul-v1 and Keychron / Lemokey builds) = [32..39] are there, how the keys are read: [32] now, [33] the fastest way this build has (1 = one reading after the other, 2 = three ADCs at once, 3 = the scan runs by itself, 4 = one ADC with shorter times than the maker's), [34] why it is not the fastest (0 it is, 1 the check at the start said no, 2 it stopped or failed while playing, 3 the check while playing said no, 4 the start before did not get through it, 5 not possible with this board's wiring), [35] times the check while playing has gone all the way round without a fault, [36] the largest difference it saw, quarter counts, [37] settle time in use, us, [38] ADCs in use, [39] 0. Key readings a second = [5..8] x the board's keys |
 | B5 | Live learning (2.10) | [1] 0 read, 1 set: [2] profile [3] flags (bit 0 locked; other bits refused) [4] trim, signed -4 (looser) .. +4 (stricter), 2 missed it (as SP_MISSED) | read and set: [1] bit per profile where Lowest point mode is on [2] bit per profile where it is locked [3] current profile [4] 1 = nothing is learned now (locked) [5] 1 = this build has the keyboard-only keys (SOUL_LIVE_MENU) [6] profiles [7] bit 0: this build has the actuation and Rapid Trigger keys 0xE2-0xE5 (2.25, SOUL_ONBOARD; 0 before 2.25) [8..] trim per profile (signed). Missed it: [1] the key made looser (255 = none) [2] its new ladder step. Lock and trim are the settings v5 byte learn[p] (bit 0, bits 4-7); saved at once. Locked: the keys keep what they learned (Lowest point mode stays on); the misclick key, missed it and B1 change nothing. Trim moves every key's ladder step (0-8, past 8 = firm only) by that much on top of what it learned, clamped |
 | B8 | Echo Guard (2.11) | [1] profile 0..3, [2] 0 get / 1 set / 2 forget learned depths, [3] (set) 0 off / 1 on | [1] bit per profile where it is on (settings v5 byte `echo_off` holds the off bits, 0 = on everywhere), [2..5] echoes held back since power-up (u32 LE), [6..9] of those, strokes that pressed on and fired (u32 LE), [10..11] held strokes that went back up and were pressed again within 250 ms (u16 LE), [12] 1 = this build knows its key positions (0 = Echo Guard never acts), [13] the starting echo depth (64 = 1.0 mm), [14] keys whose depth the misclick or missed-it keys changed, [15] window ms, [16] lag ms. Refused for profile 4 or more, sub-op 3 or more, or on/off above 1. Learned depths are in RAM only |
 | B9 | Proof Recorder (2.11) | [1] 0 get, 1 set the trial floor [2] (units, 0 = no trial, at most 128; also starts the counts again), 2 start the counts again, 3 the depth floor switch: [2] profile [3] 0 off / 1 on [4] units (0 = the default, at most 128; saved) | [1] trial floor [2..5] fires [6..9] of those, refused by the trial [10..13] fires marked with the misclick key [14..17] of those, refused by the trial (u32 LE, since power-up or the last start again) [18] depth floor units in the settings (0 = default) [19] bit per profile where the depth floor is on [20] the default floor (26 = 0.41 mm). The trial never changes what the keyboard sends: a press is refused when it fired early and never got to the floor while still moving fast (and never reached the firm point). The depth floor raises Lowest point mode's early point to the floor (never past the firm point) in the profiles where it is on. Builds with the event log only (INFO byte 28) |
 | BC | Two keyboard lanes, "16,000 Hz" (`soul-at32-ml2` only, fw/include/soul_lanes.h; refused elsewhere) | [1] 0 read; 1 set: [2] 0 / 1 two lanes, [3] halvings below 8000 Hz 0..3 (0 with two lanes); 2 start the 2 s try-out (not while USB is not set up). Anything else is refused | see "Soul AT32: two keyboard lanes" below |
+| BD | Switch type (3.0; INFO byte 29 = 1) | [1] 0 read; 1 set: [2] curve, k in eighths (8..255, 0 = the standard curve) [3] full travel in 20 um (100..250, 0 = 4.0 mm) [4] 1 = keep every key firing at the same place (its numbers change), 0 = keep the numbers. Anything else is refused | [1] curve [2] full travel [3] 1. See "Travel curve" below |
 
-INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = 0 (was the Tournament mode flags up to 2.13); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 (the hold guard; no new commands), 3 on 2.10 (B3, B4, B5, B6, B7), 4 on 2.11 or newer (B8), 5 on 2.12 or newer (PAIRS bytes 45-58, Auto optimise keeps the Intent speed at the default or stricter), 6 on 2.13 or newer (B5 reply byte [7], B3 bytes [22] and [23]), 7 on 2.14 or newer (no Tournament mode). Byte 27 = 1 when the build has Echo Guard (2.11; 0 on lean builds). Byte 28 = 1 when it has the Proof Recorder and the depth floor (B9; builds with the event log). 0xB4 events, 2.11: byte [2] bit 7 = the Proof Recorder's trial would have refused this fire. B1 reply kind 3 = an Echo Guard depth changed, 4 = a firm-point fire marked in the event log only (nothing learned).
+INFO (C0) byte 5 is the settings version (3 from 2.07, 4 from 2.08); byte 22 = 1 on 2.07 or newer, byte 23 = 0 (was the Tournament mode flags up to 2.13); byte 24 = 1 on 2.08 (B1, B2, D6, the speed ladder in CF), 2 on 2.09 (the hold guard; no new commands), 3 on 2.10 (B3, B4, B5, B6, B7), 4 on 2.11 or newer (B8), 5 on 2.12 or newer (PAIRS bytes 45-58, Auto optimise keeps the Intent speed at the default or stricter), 6 on 2.13 or newer (B5 reply byte [7], B3 bytes [22] and [23]), 7 on 2.14 or newer (no Tournament mode), 8 on 2.15: always the version's last part minus 7, set by `build.py` from `tools/fwversions.py`. Byte 27 = 1 when the build has Echo Guard (2.11; 0 on lean builds). Byte 28 = 1 when it has the Proof Recorder and the depth floor (B9; builds with the event log). Bytes 18-19 = the full travel in um (4000 until a switch is picked with BD). Byte 29 = 1 on 3.0 or newer: BD works. 0xB4 events, 2.11: byte [2] bit 7 = the Proof Recorder's trial would have refused this fire. B1 reply kind 3 = an Echo Guard depth changed, 4 = a firm-point fire marked in the event log only (nothing learned).
 Keycode 0xF8 was the Tournament mode key (2.07 to 2.13). It is reserved (SP_RESERVED_F8): it may still be on a saved keymap, and sends and does nothing.
 
 The misclick key is keycode 0xF9 (SP_MISCLICK, 2.08): it marks the last key that fired early
@@ -158,6 +159,28 @@ bottom dead zone, intent speed (units/ms), intent point, intent lift.
 
 Settings are stored in the wear-levelled settings block at offset 12288: magic "SOUL",
 version 1, size, keys[4 profiles][68], pairs[4][2].
+
+## Travel curve (0xBD, 3.0)
+
+A key's reading runs from rest (n = 0) to bottom (n = 1023); its travel is
+255 log(1 + k n / 1023) / log(1 + k), with one k a switch type (`fw/include/distance.h`).
+0 is k = 8.49, the table every build had before (libhmk's fit to GEON Raw HE), number for number.
+Kept in the settings as `switch_curve` and `switch_travel`, both 0 after an update: nothing changes until
+a switch is picked. The curve and travel are for the whole keyboard, not per key or profile.
+
+Set with [4] = 1 moves, in all profiles, the actuation point, the Intent point and speed, the top dead zone
+and Lowest point mode's learned points onto the new curve. The two fixed depths (Ultra Click's point, INFO byte 17, and the 0.3 mm a
+bounce at the top must pass) sit at the same readings too. Not moved: Rapid Trigger distances, the Intent
+lift, full-press depths, the bottom dead zone and the depth floor. The program always sends 1.
+
+Why the keyboard doesn't find k by itself: it knows a key's reading at rest and at the bottom and nothing
+in between. The same readings fit any k, because the sensor's zero is not known (30 counts of zero error
+move the middle by up to 0.66 mm) and neither is the finger's speed on the way. A slow press shows only the two ends again.
+The values in `app/switchpick.mjs` come from published magnet strengths (`core/bench/switch_curves.py`);
+none was measured on a keyboard.
+
+Backups carry the curve they were made on (`sw`); the program moves their points when the keyboard is on
+another one (`onCurve`). Share codes are always on the standard curve.
 
 ## Value checks (2.07)
 
@@ -344,46 +367,61 @@ and no key has to be pressed. The times are those of the USB interrupt, a few us
 STATS (B3) keeps its layout: reading to report counts both lanes, the wait for the PC and the
 missed polls are lane 1's.
 
-## Soul AT32: settle self-test and playing settle (SCAN 20-21, `soul-at32-ml2` only)
+## Soul AT32: learnt settle and the owner's settle (SCAN 20-21)
 
-INFO (0xD8) out[29] = 1: the build scans by itself ("The chain", `src/soul_at32.c`: timer,
-ADC sequence, DMA, interrupt) and has these two ops. Elsewhere they are refused (0xFF).
+INFO (0xD8) out[29] = 2: the build scans by itself ("The chain", `src/soul_at32.c`: timer, ADC
+sequence, DMA, interrupt) and has these two ops: `soul-at32`, `soul-at32-ry`, `soul-at32-ml2` and
+`w669-at32` from 3.0. (1 = Soul AT32 1.15 to 1.17, MadLions V2 only: op 20 was then a test with keys
+held down, and its reply had another layout. 0: neither op, refused with 0xFF.)
+
+**Learnt settle.** After the select lines change, the keyboard waits before it reads. How long is
+enough depends on the board, so the keyboard measures it: between scans, while no key moves (none
+for 0.5 s), it reads one key a short time after another key of the same multiplexer, and once more
+much later. The difference is what was left of the other key. Over many pairs it works out which share
+of the step between two keys stays, for every multiplexer (on boards with a counter: with and
+without a counter step in between), and how sure that is.
+
+- It starts with the default and tries shorter waits as long as no multiplexer keeps more than
+  0.6 % of a step (2 deviations sure) or is more than 4 counts off by itself.
+- It then uses the shortest proved time + a quarter + 1 us (+ 10 us with row power switches), at
+  least 8 us (60 us with row power switches), at most the default. Below that 0.13 % of a step was
+  left at most in the PC test (`tests/sa_learn_run.sh`).
+- Is the default itself clearly too short, half as much again and twice as much are tried and used.
+- It is saved and used at once at the next power-up, checked then, and again every 30 minutes. If a
+  check clearly fails, the default is back at once and it learns afresh; after the third time the
+  default stays (state 4) until the owner has it forget (op 20, 2).
+- The first time takes about 10 seconds to some minutes without a key moving (calculated).
 
 | ID | op | in | out |
 | --- | --- | --- | --- |
-| DE | 20 self-test | [2] 0 start afresh, 1 test one select address (about 2.5 ms, no key is read meanwhile), 2 only the result; [4] with 0: sample time of the readings under test (0 = 28.5 ADC cycles, 1 = 13.5, 2 = 7.5) | [1] reason, then the result as below |
-| DE | 21 playing settle | [2] 0 read, 1 set: [3] us (6..60; 0 = the default again), [4] sample time code | [1] reason, then the result |
+| DE | 20 learnt settle | [2] 0 read; 1 switch: [3] 1 on, 0 off (the default again); 2 forget and learn again | [1] reason, then the state |
+| DE | 21 the owner's settle | [2] 0 read; 1 set: [3] us (6..60; 0 = the keyboard's own again) | [1] reason, then the state |
 
-- Reasons, op 20: 0 ok, 1 the scan does not run by itself now (no wiring, or the old
-  walk), 2 the ADC did not answer. Op 21: 0 ok, 1 as before, 2 out of range, 3 shorter
-  than proved, 4 not saved. The default can be set at any time.
-- Result: [2] the shortest time proved, us (0 = none) [3] ADC inputs with enough readings
-  [4] inputs in use [5] sample time code tested [6..7] largest step seen between two
-  addresses (counts, u16) [8] settle in use, us [9] sample time code in use [10] the
-  saved byte (bits 0..5 us, bits 6..7 sample time; 0 = default) [11] failed starts of the
-  chain (3 = it stays on the old walk until the next power-up) [16..47] for 4, 6, 8, 10,
-  12, 16, 20 and 60 us after the select change: worst input's error, mean of all inputs'
-  (u16 each, 1/16 count). 60 us is only the noise. With reason 1 only [10] and [11] count.
-- The test reads each key of an address long (60 us), at the time under test, and long
-  again, each time coming from the address before it (read long as well). A reading counts
-  only if the two long ones agree within 12 counts and the same input stood at least 200
-  counts away on the address before: **somebody must hold keys down**, at least one on
-  each ADC input, still, for about a second. The error is what is left of the address
-  before (its mean; noise averages out).
-- Proved = from this time on no input is more than 3 counts off, each with 48 readings or
-  more. A settle under 20 us, or a shorter sample time, is taken only when it is at least
-  the proved time + a quarter + 1 us (8 proved: 11), tested with that sample time.
-- The setting is one byte of the settings (`scan_settle`, version 5, taken from the
-  reserved bytes): it stays over a power cycle, and goes back to 0 with a settings reset
-  or a new wiring.
+- Reasons: 0 ok, 1 the scan does not run by itself now (no wiring, or the old walk), 2 out of range,
+  3 shorter than the default and not proved, 4 not saved. The owner's settle goes before the learnt
+  one.
+- State: [2] 0 off (or nothing to learn on this wiring), 1 learning, the default in use, 2 a saved one in
+  use, being checked, 3 done, 4 no clean result, the default stays [3] step of the learning (2 = the
+  default, 0 and 1 longer, 3 and on shorter) [4..5] wait in use, us [6..7] the default, us [8] the
+  owner's, us (0 = none) [9] failed starts of the scan (3 = it stays on the old walk until the next
+  power-up) [10..11] the shortest time proved, us (0 = none) [12] the largest share of a step left at it,
+  1/100 % (255 = more) [13] learnt settle on [14] failed checks so far [16..17] time under test, us
+  [18..21] pairs read at it [22..23] wait in use after a change of an outer select stage, us [24] select
+  addresses a scan [25] 1 = a counter or shift register is in front. With reason 1 only [8], [9], [13]
+  and [14] count. All numbers of two or more bytes are little endian.
+- In the settings: `scan_settle` (the owner's), `learn_off`, `learn_settle`, `learn_info`; 0 in older
+  settings means on, nothing learnt. A settings reset or a new wiring forgets them.
 
-## Soul AT32: live read (SCAN 22, `soul-at32-ml2` only)
+## Soul AT32: live read (SCAN 22, `soul-at32-ml2` and `soul-at32-ry`)
 
 "Always reading" in the program. A key that moves, is pressed or was just let go is read again
 between the select addresses of the scan ("Live read" in `src/matrix.c`; the visits are in the
 chain's interrupt, `src/hardware/at32f405xx/soul_at32_hw.c`): after every address while one
-moves, after every second one while keys are only held. Up to 3 addresses with up to 3 keys
-each, 6 keys in all; each reading is the average of 4 conversions. Every address keeps its whole
+moves, after every second one while keys are only held (boards with more than 16 addresses: that
+many times as rarely as they have 16 of them; up to 6 addresses, not 3). Behind a counter or shift
+register, which only goes forward, the scan is made in 2 to 8 sweeps, each reading some of the steps
+and every live key on its way. At most 6 keys, 3 of an address; each reading is the average of 4
+conversions. Every address keeps its whole
 settle time, so a scan of the other keys takes longer meanwhile.
 
 `DE 16 set on`: [2] 0 read, 1 set; [3] 1 on, 0 off. Reply: [1] 0 ok, 4 not saved; [2] on now;
@@ -540,6 +578,22 @@ Host regression from source/core, with no keyboard attached
 For 1,000 groups of A followed by four D taps, a7b5148 counted 4,000
 changes and 280,000 total gap ms. The corrected result is 1,000 and 10,000.
 This validates the counters, with no claim of reduced input latency.
+
+## Keys and Game keys (3.0, 0xBE)
+
+- 0xBE, no arguments. Reply [1] = 1. Older firmware refuses it (0xFF): the program then says a
+  macro key has to be held until the macro is done. What 1 means, no other command changes:
+  - A macro (advanced key type 5) plays to its end after a tap. What it still holds then goes up,
+    or, with the key still down, when the key is let go. Pressing the key again starts it over. A
+    profile change stops it. Before 3.0 letting go stopped it at once.
+  - A key that is transparent (keycode 1) on the layer in use has the advanced key of the layer
+    below, as it has its keycode: a SOCD pair on Main also works with Fn held.
+  - SOCD "deeper key wins": the last pressed key wins once it is as deep as the other, and keeps
+    winning until the other is more than 4 units (0.06 mm of 4 mm) deeper. Before, two keys held at
+    one depth swapped with the sensors' noise.
+- The program writes a double tap as a Tap Dance (type 6) with one press step per action, and a
+  recorded macro as press and release steps with the time to the next step in ms (13 bits). It uses
+  only the 128 steps of the profile that no other macro or Tap Dance reaches.
 
 ## Soul Instant 68: the three readers (0xBA, `soul-instant` only)
 

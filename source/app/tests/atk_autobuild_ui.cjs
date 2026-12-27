@@ -8,7 +8,7 @@
 const { chromium } = require("playwright");
 const fs = require("fs");
 const [good0, s105c] = process.argv.slice(2);
-const good = "/tmp/atk68v2pro-fake-stock.bin";
+const good = require("node:path").join(require("node:os").tmpdir(), "atk68v2pro-fake-stock.bin");
 { const b = fs.readFileSync(good0); b.writeUInt16BE(0x1048, 2); b.writeUInt16BE(0x2002, 6); fs.writeFileSync(good, b); }
 const broken = good;
 
@@ -94,7 +94,7 @@ const mock = () => {
     r.fulfill({ body: fs.readFileSync(f), contentType: "application/octet-stream" });
   });
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForSelector(".dev");
   const card = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/ATK68 V2 Pro/.test(card) && /Build Soul for this keyboard/.test(card) && /Get its stock firmware file \(ATK hub\)/.test(card), "an ATK68 V2 Pro offers Build Soul and getting its file from the ATK hub");
@@ -118,10 +118,10 @@ const mock = () => {
   // 4. install
   await p.click("#autoinstall");
   await p.waitForSelector("#flashbox:not(.hidden)");
-  await p.waitForSelector("#settings:not(.hidden)", { timeout: 60000 });
+  await p.waitForSelector("#settings:not(.hidden)", { state: "attached", timeout: 60000 });
   await p.waitForSelector("#keytest:not(.hidden)", { timeout: 20000 });
   const saved = await p.evaluate(() => window.__saved);
-  ok(saved.some(([k]) => k === "stock") && saved.some(([k, n]) => k === "built" && /^Soul-ATK68-V2-Pro-1048-v2.10.bin$/.test(n)), "the stock file and the built file are saved: " + JSON.stringify(saved));
+  ok(saved.some(([k]) => k === "stock") && saved.some(([k, n]) => k === "built" && /^Soul-ATK68-V2-Pro-1048-v2.15.bin$/.test(n)), "the stock file and the built file are saved: " + JSON.stringify(saved));
   const flashOk = await p.evaluate(async () => {
     const m = new TextEncoder().encode("SOULBRD1");
     const f = window.__flash;
@@ -129,7 +129,7 @@ const mock = () => {
     return null;
   });
   ok(flashOk && flashOk.pid === 0x1048 && flashOk.keys === 66, "the keyboard got Soul V1 with its board block filled in: " + JSON.stringify(flashOk));
-  const title = await p.textContent("h1");
+  const title = await p.textContent("#devname");
   ok(/ATK68 V2 Pro/.test(title), "the program shows the board it was built for: " + title);
   ok(await p.evaluate(() => document.querySelectorAll("#kb .k").length) === 66, "the keyboard picture has the board's 66 keys");
   const devs = (await p.textContent("#devs")).replace(/\s+/g, " ");

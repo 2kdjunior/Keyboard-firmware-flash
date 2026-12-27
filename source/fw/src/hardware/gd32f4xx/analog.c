@@ -309,6 +309,8 @@ void analog_task(void) {
 
 uint16_t analog_read(uint8_t key) { return adc_values[key]; }
 
+uint32_t analog_num_keys(void) { return NUM_KEYS; }
+
 uint32_t analog_frame_count(void) { return adc_frame_count; }
 
 uint32_t analog_frame_cycles(void) { return adc_frame_cycles; }

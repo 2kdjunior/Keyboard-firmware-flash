@@ -34,3 +34,6 @@
 // the board's crystal (if any) is not known in advance. The crystal is only
 // used for the high-speed USB PHY (board.c).
 #define CH32_HSI_HZ 8000000u
+
+// What the universal builds' scan gives the matrix
+#include "hardware/sa_chain_def.h"

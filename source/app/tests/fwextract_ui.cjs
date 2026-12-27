@@ -46,7 +46,7 @@ const mock = ({ desktop, plugged }) => {
     p.errs = [];
     p.on("pageerror", (e) => p.errs.push(String(e)));
     await p.addInitScript(mock, opts);
-    await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+    await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
     await p.click("#moreways > summary");
     await p.click("#otherways > summary");
     await p.click("#getfw > summary");
@@ -63,7 +63,7 @@ const mock = ({ desktop, plugged }) => {
   // A. desktop program, MAD68 R plugged in
   {
     const p = await page({ desktop: true, plugged: true });
-    ok(/Find the firmware in the maker's updater/.test(await p.textContent("#fxcard")) && /Nothing in it is run/.test(await p.textContent("#fxcard")), "card on the Home page, says nothing is run");
+    ok(/Find the firmware in the maker's updater/.test(await p.textContent("#fxcard")) && /Nothing in it is run/.test(await p.textContent("#fxcard")), "card on the first page, says nothing is run");
     await p.waitForFunction(() => document.querySelector("#fxkb").value === "usb:373B:10A7");
     ok(true, "the plugged-in keyboard is picked by itself (373B:10A7)");
     await p.waitForTimeout(500);

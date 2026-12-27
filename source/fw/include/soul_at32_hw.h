@@ -38,7 +38,10 @@ void sa_hw_delay_us(uint32_t us);
 // count of every sa_hw_pin_mode / sa_hw_pin_write (any pin, any caller): the
 // same count later = no pin has been touched since. Only the AT32F405 port
 // has them; without them the scan keeps its plain wait (SA_HEAD_START 0).
-#if defined(AT32F405RCT7) || defined(SA_HOST_TEST)
+// (3.0: the other chips have them in the builds with SA_CHAIN or
+// SA_SETTLE_WORK)
+#if defined(AT32F405RCT7) || defined(SA_HOST_TEST) || defined(SA_CHAIN) ||  \
+    defined(SA_SETTLE_WORK)
 #define SA_HW_TIMED 1
 uint32_t sa_hw_cycles(void);
 uint32_t sa_hw_pin_epoch(void);
@@ -53,25 +56,49 @@ static inline uint32_t sa_hw_pin_epoch(void) { return 0; }
 #define SA_HW_CYCLES_PER_US ((uint32_t)(F_CPU / 1000000u))
 #endif
 
-#if defined(SA_CHAIN)
-// The scan that runs by itself (r7, src/soul_at32.c "The chain"). One entry
-// per select address, in the order they are read; the interrupt only copies
-// these words into registers.
-#define SA_CHAIN_COLS 8
-#define SA_CHAIN_INPUTS 12 // most keys on one address
+// (hardware/hardware.h goes before this file where the scan is used)
+#if defined(SA_CHAIN) && defined(ANALOG_MAX_COLUMNS)
+// The scan that runs by itself (r7, src/soul_at32.c "The chain"; 3.0: any
+// wiring the key finder can save). One "visit" per select address that has
+// keys, in the order they are read. A visit is register words worked out
+// once at the start: which select pins move, which inputs the ADC converts,
+// where DMA puts them. The interrupt only copies them into registers.
+#define SA_VISITS SA_MAX_KEYS // at worst every key has an address of its own
+#define SA_CHAIN_COLS ANALOG_MAX_COLUMNS
+#define SA_CHAIN_INPUTS 16 // most keys on one address (the ADC's sequence)
+#define SA_CHAIN_OPS 192
+// One write to a port: `set` as it is (clr 0: the port's set / clear word),
+// or the bits of `clr` replaced by `set` (row power switches: the pull
+// register, they are never driven)
 typedef struct {
-  uint32_t select; // the select port's set/clear word (all pins at once)
+  volatile uint32_t *reg;
+  uint32_t set, clr;
+} sa_op_t;
+typedef struct {
   uint32_t osq3;   // ADC sequence, places 1..6
   uint32_t osq2;   // places 7..12
+  uint32_t osq1;   // places 13..16 and their number
   uint16_t *to;    // where DMA puts the readings
-  uint32_t n;
-} sa_chain_col_t;
+  uint8_t op, ops; // its writes: op[op] .. op[op + ops - 1]
+  uint8_t step;    // where the counter / shift register must be (SA_NONE: none)
+  uint8_t bank;    // state of every stage but the last (they settle longer)
+  uint8_t n;       // conversions
+  uint8_t col;     // the matrix's column its keys belong to
+  bool last;       // the last visit of that column
+} sa_visit_t;
+// A counter or shift register, as in soul_wiring.h
+typedef struct {
+  uint8_t clock, reset, data, latch; // SA_NONE = none
+  bool falling, reset_low, data_low, shift;
+  uint8_t skip, flush; // (counter without reset: flush = its period)
+  int16_t pos;         // where it is, -1 = not known
+} sa_stepper_t;
 // Live read (round 8, "always reading"): keys that move or are held are read
 // again between the addresses of the scan. Up to this many addresses, this
 // many keys of each, every key converted SA_LIVE_READS times a visit (the
 // matrix gets the average: a key read this often gives the noise as many more
 // chances, research/round8-2026-12-24/R3)
-#define SA_LIVE_SLOTS 3
+#define SA_LIVE_SLOTS 6
 #define SA_LIVE_KEYS 3
 #define SA_LIVE_READS 4
 #define SA_LIVE_RING 4
@@ -80,39 +107,67 @@ typedef struct {
   uint32_t keys; // a key a byte, their number in the top one
   uint16_t v[SA_LIVE_KEYS * SA_LIVE_READS];
 } sa_live_t;
+// The order everything is read in: a visit, a live slot (SA_SCHED_LIVE + k),
+// or the next live slot in turn (SA_SCHED_TURN)
+#define SA_SCHED_LIVE 0xF0
+#define SA_SCHED_TURN 0xFF
+#define SA_SCHED_MAX 224
 typedef struct {
-  sa_chain_col_t col[SA_CHAIN_COLS];
-  sa_chain_col_t live[SA_LIVE_SLOTS]; // (.to unused: they read into ring[])
-  uint32_t live_keys[SA_LIVE_SLOTS];  // as sa_live_t.keys
+  sa_visit_t visit[SA_VISITS];
+  sa_visit_t live[SA_LIVE_SLOTS]; // (.to unused: they read into ring[])
+  sa_op_t op[SA_CHAIN_OPS];
+  uint32_t live_keys[SA_LIVE_SLOTS]; // as sa_live_t.keys
   sa_live_t ring[SA_LIVE_RING];
   volatile uint32_t live_head; // visits read; ring[live_head % ..] is next
-  volatile uint8_t live_n;     // addresses in live[], 0 = the plain scan
-  uint8_t live_every;          // one visit after this many scan addresses
-  uint8_t live_next, live_since;
+  uint8_t sched[SA_SCHED_MAX];
+  uint8_t sched_n, sched_at; // entries, the next one
+  volatile uint8_t live_n;   // addresses in live[]
+  uint8_t live_next;
   bool live_now; // the address out now is a live one
-  uint8_t next;  // the scan's next address
   volatile uint32_t seq[SA_CHAIN_COLS]; // times read since the start
   volatile uint32_t cyc[SA_CHAIN_COLS]; // sa_hw_cycles() when last read
-  volatile uint32_t *port;
-  uint32_t settle; // cycles from the select change to the first sample
-  uint32_t at;     // when the select lines last changed
+  // Cycles from the select change to the first sample: only the last stage
+  // moved / another one did
+  uint32_t settle, settle_bank;
+  uint32_t waited; // ... of the address out now
+  uint32_t at;     // when its select lines changed
+  const sa_visit_t *out; // the address out now
+  sa_stepper_t step;
+  uint8_t bank;   // ... that is out (SA_NONE: not known)
+  uint8_t op_out; // ... and its writes: the same address again is settled
+  uint8_t step_out;
+  uint8_t visits; // in visit[]
   uint8_t cols;
-  uint8_t sample;       // SA_PLAY_SAMPLE code
-  // the address out now: its readings may be changing (0xFF = a live one)
+  uint8_t spt;    // sample time (the ADC's own code)
+  uint8_t tshift; // the settle timer counts 1 << tshift cycles
+  // the column being read now: its readings may be changing (0xFF = a live
+  // address, or a test)
   volatile uint8_t cur;
 } sa_chain_t;
-// The port's set/clear register of a pin
+// The port's set / clear register of a pin, and its pull register
 volatile uint32_t *sa_hw_chain_port(uint8_t pin);
+volatile uint32_t *sa_hw_chain_pull(uint8_t pin);
 void sa_hw_chain_start(sa_chain_t *h);
 void sa_hw_chain_stop(void);
 // Between two of these the interrupt waits (a settle gets longer): the live
-// addresses may be changed
+// addresses and the order may be changed
 void sa_hw_chain_hold(bool hold);
 bool sa_hw_chain_on(void);
-// Self-test: hold the chain, read single addresses with any settle, go on
+// Between a pause and a resume: read a single visit into `to` with any settle
+// (us from the select change)
 void sa_hw_chain_pause(void);
-bool sa_hw_chain_shot(uint32_t c, uint32_t settle_us, uint8_t sample);
+bool sa_hw_chain_shot(const sa_visit_t *v, uint32_t settle_us, uint16_t *to);
 void sa_hw_chain_resume(void);
+// The ADC's codes for its sample times (ADC_SAMPLETIME_*)
+enum {
+  SA_SPT_7_5 = 1,
+  SA_SPT_13_5,
+  SA_SPT_28_5,
+  SA_SPT_41_5,
+  SA_SPT_55_5,
+  SA_SPT_71_5,
+  SA_SPT_239_5,
+};
 #endif
 
 // The block page in flash

@@ -44,6 +44,8 @@
 // The DMA interrupt counts finished frames and multiplexer columns
 #define ANALOG_HAS_FRAME_COUNT 1
 #define ANALOG_HAS_COLUMN_SEQ 1
+// As many keys as the build has slots (`analog_num_keys`; quiet keys)
+#define ANALOG_HAS_KEY_COUNT 1
 
 #if ADC_RESOLUTION != 12
 #error "gd32f30x: 12-bit ADC only"

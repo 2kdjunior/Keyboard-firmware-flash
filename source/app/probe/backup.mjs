@@ -17,7 +17,7 @@ export function copyName(card, when = new Date()) {
   return `probe-${card.family}-${card.uid}-${card.flashKB}KB-${d}.bin`;
 }
 export function parseCopyName(name) {
-  const m = /^probe-(stf4|artery)-([0-9A-F]{24})-(\d+)KB-/.exec(String(name || ""));
+  const m = /^probe-(stf4|artery|gd32f3|n32g43|n32h48)-([0-9A-F]{24})-(\d+)KB-/.exec(String(name || ""));
   return m ? { family: m[1], uid: m[2], kb: +m[3] } : null;
 }
 
@@ -40,10 +40,25 @@ export function describeCopy(card, img) {
   if (img.every((b) => b === img[0])) return { kind: "empty", text: img[0] === 0xff ? "The chip's flash is empty (erased)." : "The chip sent only zeros: its memory is locked." };
   if (card.family === "stf4") {
     if (vectorsAt(img, 0) && vectorsAt(img, 0x20000)) return { kind: "madlions-v1", text: "A 128 KB bootloader with its program at 0x08020000 (the MadLions V1 layout)." };
-    if (vectorsAt(img, 0)) return { kind: "program", text: "A program starting at the beginning of flash." };
-    return { kind: "unknown", text: "Contents this program does not recognise." };
+    if (vectorsAt(img, 0) && findPrograms(img).length < 2) return { kind: "program", text: "A program starting at the beginning of flash." };
   }
-  return describeDump(img);
+  if (card.family === "artery") return describeDump(img);
+  const at = findPrograms(img);
+  return at.length ? { kind: "program", text: `A program at ${at.map((o) => "0x" + (0x08000000 + o).toString(16).padStart(8, "0")).join(" and at ")}.` } : { kind: "unknown", text: "Contents this program does not recognise." };
+}
+
+// Where programs start in a whole-chip copy: vector tables whose fault
+// handlers point into flash too. The first at 0 is the maker's bootloader when
+// there is a second one.
+export function findPrograms(img, base = 0x08000000) {
+  const out = [];
+  for (let o = 0; o + 0x40 <= img.length && o <= 0x40000; o += 0x200) {
+    if (!vectorsAt(img, o, base)) continue;
+    let good = true;
+    for (const i of [2, 3, 4, 5, 6]) { const v = le32(img, o + 4 * i); if (v && (!(v & 1) || v < base + o || v >= base + img.length)) good = false; }
+    if (good && le32(img, o + 12)) out.push(o);
+  }
+  return out;
 }
 
 // Refuse a read that cannot be a real copy

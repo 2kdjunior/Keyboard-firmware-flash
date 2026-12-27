@@ -118,6 +118,8 @@ bool soul_letgo(uint8_t extremum, uint8_t distance, uint32_t need,
   return !min_speed && extremum - distance >= SOUL_HOLD_LIFT;
 }
 
+soul_points_t soul_points = {SOUL_ULTRA_POINT, SOUL_REBOUND_POINT};
+
 #if SOUL_REBOUND
 void soul_rebound_arm(soul_rebound_t *r, uint8_t distance, uint32_t now_us) {
   r->armed = true;
@@ -138,7 +140,7 @@ uint8_t soul_rebound_need(soul_rebound_t *r, uint8_t distance,
     r->armed = false;
     return 0;
   }
-  return SOUL_REBOUND_POINT;
+  return soul_points.rebound;
 }
 #endif
 
@@ -165,7 +167,7 @@ bool soul_intent_on(const soul_key_t *k) {
 
 uint8_t soul_intent_point(const soul_key_t *k) {
   if (k->flags & SOUL_KEY_ULTRA)
-    return SOUL_ULTRA_POINT;
+    return soul_points.ultra;
   return k->it_point ? k->it_point : 1;
 }
 
@@ -829,9 +831,14 @@ uint8_t soul_noise_sd10(const soul_noise_t *z) {
   const int64_t num = n * (int64_t)z->sum_sq - (int64_t)z->sum * z->sum;
   if (num <= 0)
     return 0;
-  const uint64_t var100 = (uint64_t)num * 100u / (uint64_t)(n * n);
-  const uint32_t sd = isqrt(var100 > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)var100);
-  return (uint8_t)(sd > 255 ? 255 : sd);
+  // Its root, up to 255, bit by bit: no 64-bit division (0.7 KB of code)
+  uint32_t sd = 0;
+  for (uint32_t bit = 128; bit; bit >>= 1) {
+    const uint32_t s = sd | bit;
+    if ((uint64_t)(s * s) * (uint64_t)(n * n) <= (uint64_t)num * 100u)
+      sd = s;
+  }
+  return (uint8_t)sd;
 }
 
 //--------------------------------------------------------------------+
@@ -1248,15 +1255,15 @@ KP_SMALL bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *ou
   }
   // Ultra Click fixes the point at 0.10 mm: only for a key that sits still
   // at rest and is not firing by accident
-  if (!noisy && s.rest_wobble + 2 <= SOUL_ULTRA_POINT)
+  if (!noisy && s.rest_wobble + 2 <= soul_points.ultra)
     out->flags |= KP_SUGGEST_ULTRA_OK;
 
   // Dead zones. Top: just over the wobble of a resting finger, so it reads 0
   // and can never look like a press; always below the points that fire (and
   // below 0.10 mm when Ultra Click suits the key).
   int32_t top = s.rest_wobble + 1;
-  if (out->flags & KP_SUGGEST_ULTRA_OK && top > SOUL_ULTRA_POINT - 1)
-    top = SOUL_ULTRA_POINT - 1;
+  if (out->flags & KP_SUGGEST_ULTRA_OK && top > soul_points.ultra - 1)
+    top = soul_points.ultra - 1;
   // Kept KP_TOP_GAP clear of the intent point (it only bites at the clamps:
   // the point is the wobble + 6)
   if (top > out->it_point - KP_TOP_GAP)
@@ -1312,7 +1319,7 @@ uint8_t lp_step_from_limit(uint8_t limit) {
 
 uint8_t lp_point(const lp_learned_t *l) {
   const uint32_t rest = l->rest > LP_REST_MAX ? LP_REST_MAX : l->rest;
-  return (uint8_t)(rest + 2 > SOUL_ULTRA_POINT ? rest + 2 : SOUL_ULTRA_POINT);
+  return (uint8_t)(rest + 2 > soul_points.ultra ? rest + 2 : soul_points.ultra);
 }
 
 // The firm point a key plays with: the learned one, always a little past the

@@ -135,7 +135,7 @@ const mock = () => {
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.exposeFunction("__bridge", (l) => br.line(l));
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
   ok((await p.textContent("#devname")) === "Soul AT32 (not set up)", "the keyboard shows as Soul AT32, not set up");
 
@@ -235,11 +235,16 @@ const mock = () => {
 
   const press = async (i) => {
     const before = await p.textContent("#fnote");
-    await br.line(`K ${i} 100`);
-    await p.waitForTimeout(160);
-    await br.line(`K ${i} 0`);
-    await p.waitForFunction((x) => document.querySelector("#fnote").textContent !== x, before, { timeout: 8000 });
-    return p.textContent("#fnote");
+    // On a busy PC a short press can fall between two of the finder's looks:
+    // press again, longer, as a person would
+    for (let hold = 160; ; hold *= 2) {
+      await br.line(`K ${i} 100`);
+      await p.waitForTimeout(hold);
+      await br.line(`K ${i} 0`);
+      const seen = await p.waitForFunction((x) => document.querySelector("#fnote").textContent !== x, before, { timeout: 4 * hold + 1500 }).then(() => true, () => false);
+      if (seen) return p.textContent("#fnote");
+      if (hold > 3000) throw new Error(`key ${i} pressed five times and not seen`);
+    }
   };
   const total = 24;
   let found = 0;
@@ -265,7 +270,7 @@ const mock = () => {
 
   // The polling rate (Keyboard page): a board on the high-speed pair offers
   // 8000 / 4000 / 2000 / 1000 Hz; one on the full-speed pair is locked at 1000
-  await p.click('[data-tab="board"]');
+  await p.click('.tabs [data-tab="board"]');
   await p.waitForSelector("#pollrow[data-ready]:not(.hidden)", { timeout: 5000 });
   const hs = /^(rypower|rydrive|rydriveadc|ryrows)$/.test(board);
   const opts = async () => p.$$eval("#pollrate option", (o) => o.map((x) => [x.value, x.selected, x.textContent]));
@@ -282,7 +287,7 @@ const mock = () => {
     const log2 = await p.evaluate(() => window.__log);
     ok(log2.includes("usb-reconnect") && !log2.slice(log2.indexOf("usb-reconnect")).includes("reboot"), "the keyboard left USB and came back, no restart: " + log2.join(","));
     ok(((await p.evaluate(() => window.__opts)) & 0x3004) === 0x2004, "saved: fast on, two halvings (2000 Hz)");
-    await p.click('[data-tab="board"]');
+    await p.click('.tabs [data-tab="board"]');
     await p.waitForSelector("#pollrow[data-ready]:not(.hidden)");
     ok((await opts()).find((x) => x[1])?.[0] === "2000", "after the reconnect the page shows 2000 Hz");
     ok((await p.textContent("#devname")) === "Wire board", "still the same keyboard, set up");

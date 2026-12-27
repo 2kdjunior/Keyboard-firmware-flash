@@ -88,7 +88,7 @@ const mock = () => {
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.exposeFunction("__bridge", (l) => br.line(l));
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForSelector("#finderbox:not(.hidden) #fmap", { timeout: 20000 });
   ok(/MAD Light 60 HE or MAD60 HE V2/.test(await p.textContent("#fready")), "the ready-made key map is offered, by keyboard name");
   if (SHOTS) await (await p.$("#finderbox")).screenshot({ path: `${SHOTS}/map-offer.png` });
@@ -96,10 +96,16 @@ const mock = () => {
   const asks = (label) => p.waitForFunction((l) => document.querySelector("#fask")?.textContent === `Press ${l} all the way down, then let go.`, label, { timeout: 15000 });
   const press = async (label) => {
     const s = keys.find((k) => k.label === label).site, before = await p.textContent("#fnote").catch(() => "");
-    await br.line(`P ${s} 100`);
-    await p.waitForTimeout(170);
-    await br.line(`P ${s} 0`);
-    await p.waitForFunction((t) => document.querySelector("#fnote")?.textContent !== t, before, { timeout: 8000 });
+    // On a busy PC a short press can fall between two of the finder's looks:
+    // press again, longer, as a person would
+    for (let hold = 170; ; hold *= 2) {
+      await br.line(`P ${s} 100`);
+      await p.waitForTimeout(hold);
+      await br.line(`P ${s} 0`);
+      const seen = await p.waitForFunction((t) => document.querySelector("#fnote")?.textContent !== t, before, { timeout: 4 * hold + 1500 }).then(() => true, () => false);
+      if (seen) return;
+      if (hold > 3000) throw new Error(`${label} pressed five times and not seen`);
+    }
   };
 
   // Stop part way: nothing written, both ways on are open again

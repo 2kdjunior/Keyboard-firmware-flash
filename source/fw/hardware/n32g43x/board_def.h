@@ -65,3 +65,6 @@
 // COMMAND_READ_MEMORY: the maker's bootloader, the maker's settings pages
 // and the chip IDs can be read (backed up) by the program
 #define BOARD_HAS_READ_MEMORY
+
+// What the universal builds' scan gives the matrix
+#include "hardware/sa_chain_def.h"

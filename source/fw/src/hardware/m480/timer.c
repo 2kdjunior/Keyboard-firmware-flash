@@ -17,6 +17,7 @@
 
 #include "NuMicro.h"
 
+#if !defined(SA_CHAIN) // (else SysTick times the scan: soul_chain_port.h)
 // 1 ms SysTick on the 192 MHz core clock (board.c)
 static volatile uint32_t counter;
 
@@ -29,3 +30,4 @@ uint32_t timer_read(void) { return counter; }
 //--------------------------------------------------------------------+
 
 void SysTick_Handler(void) { counter++; }
+#endif

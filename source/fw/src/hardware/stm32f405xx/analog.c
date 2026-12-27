@@ -330,6 +330,10 @@ static void analog_digital_read(void) {
 #if ADC_PARALLEL
 static void analog_par_boot(void);
 #endif
+#if defined(ADC_QUICK_SETTLE)
+static void analog_quick_boot(void);
+static void analog_quick_leave(void);
+#endif
 
 void analog_init(void) {
   ADC_ChannelConfTypeDef channel_config = {0};
@@ -509,6 +513,9 @@ void analog_init(void) {
 #if ADC_PARALLEL
   analog_par_boot();
 #endif
+#if defined(ADC_QUICK_SETTLE)
+  analog_quick_boot();
+#endif
 }
 
 #if !defined(ANALOG_STALL_MS)
@@ -549,6 +556,13 @@ static uint8_t current_mux_channel = 0;
 // one: every key must read the same on both (analog_par_boot). If it does
 // not, or if it fails at any time later, the one-ADC chain runs until the
 // keyboard is plugged in again.
+//
+// While it plays (3.0) every PAR_PROOF_MS one column is read a second time
+// by ADC1 alone, right after the three, with nothing moved in between, and
+// the two readings of every key are compared (analog_par_judge): an ADC that
+// drifts, or starts to give wrong but believable readings in the middle of a
+// game, is caught too. A start that crashed during the first try is not
+// tried again until the power has been off (analog_par_fault).
 
 _Static_assert(ADC_NUM_MUX_INPUTS >= 3 && ADC_NUM_RAW_INPUTS == 0 &&
                    ADC_OVERSAMPLE == 3 && ADC_FIRST_OVERSAMPLE == 0,
@@ -560,7 +574,7 @@ _Static_assert(ADC_NUM_MUX_INPUTS >= 3 && ADC_NUM_RAW_INPUTS == 0 &&
 
 #define PAR_ADCS 3
 // Conversions of each ADC in a column: one for each key in it (3 ADCs x n =
-// n keys x 3); at most 6, what SQR3 holds
+// n keys x 3), 3 for a column with fewer keys; at most 6, what SQR3 holds
 #define PAR_MAX_SLOTS 6
 // analog_par_boot: frames averaged on each chain, frames left out before
 // them, the most a key's average may differ between the two (ADC counts;
@@ -575,11 +589,25 @@ _Static_assert(ADC_NUM_MUX_INPUTS >= 3 && ADC_NUM_RAW_INPUTS == 0 &&
 #endif
 #define PAR_CHECK_TRIES 3
 #define PAR_CHECK_TIMEOUT_MS 20
+// The check while playing: one column this often (30 us of 3 ms: 1 % of the
+// time), this many times running (about 50 ms, then the next column: 0.8 s
+// for all 15), the most the average difference of a key may be (counts)
+// twice running, the most once, and the most the readings may be apart one by
+// one, on average
+#if !defined(PAR_PROOF_MS)
+#define PAR_PROOF_MS 3
+#endif
+#define PAR_PROOF_VISITS 16
+#if !defined(PAR_PROOF_DIFF)
+#define PAR_PROOF_DIFF 16
+#endif
+#define PAR_PROOF_GROSS 60
+#define PAR_PROOF_ROUGH 60
 
 typedef struct {
   uint32_t sqr3[PAR_ADCS];
   uint32_t sqr1;
-  uint8_t keys;
+  uint8_t keys, slots;
   // Key index and where its 3 conversions land in par_buffer
   uint8_t key[ADC_NUM_MUX_INPUTS];
   uint8_t from[ADC_NUM_MUX_INPUTS][ADC_OVERSAMPLE];
@@ -612,6 +640,43 @@ static volatile uint16_t par_buffer[PAR_ADCS * PAR_MAX_SLOTS];
 static volatile bool par_on, par_wanted;
 // ADC1's registers for the one-ADC chain, and CR2 of the three while they scan
 static uint32_t par_old_cr1, par_old_sqr[3], par_old_dma_cr, par_cr2;
+// The check while playing: a column is being read again (ADC1 alone), which
+// one is on, when it was read last, how many times it was, that is enough
+// for the main loop to look at it, the differences of each input
+static volatile bool par_proving, par_round_in;
+static uint8_t par_proof_column, par_proof_visits;
+static bool par_bad_once;
+static uint32_t par_proof_at;
+static int16_t par_diff[ADC_NUM_MUX_INPUTS];
+static uint16_t par_apart[ADC_NUM_MUX_INPUTS];
+// For the program (analog_scan_state)
+static uint8_t par_why, par_rounds_ok, par_worst4, par_worst4_now;
+
+// Two words at the top of RAM that a reset leaves alone (linker script, next
+// to the USB speed's): the three ADCs are being tried for the first time
+// since the power came on / that start never got through
+extern uint32_t _board_usb[];
+#define PAR_GUARD _board_usb[2]
+#define PAR_GUARD_CHECK _board_usb[3] // ~PAR_GUARD
+#define PAR_GUARD_TRYING 0x50415254u  // "PART"
+#define PAR_GUARD_CRASHED 0x50415243u // "PARC"
+
+static void par_guard_set(uint32_t v) {
+  PAR_GUARD = v;
+  PAR_GUARD_CHECK = ~v;
+  __DSB();
+}
+
+static bool par_guard_is(uint32_t v) {
+  return PAR_GUARD == v && PAR_GUARD_CHECK == ~v;
+}
+
+bool analog_par_fault(void) {
+  if (!par_guard_is(PAR_GUARD_TRYING))
+    return false;
+  par_guard_set(PAR_GUARD_CRASHED);
+  return true;
+}
 
 /**
  * @brief Whether ADC3 has this channel on the same pin as ADC1 and ADC2
@@ -628,7 +693,8 @@ static bool analog_par_on_adc3(uint32_t channel) {
  * As many slots as keys; in each slot the three ADCs convert three different
  * inputs. Of the inputs with the most conversions left, the one that waited
  * longest goes first, so the 3 conversions of a key are spread over the
- * column as far as they can be.
+ * column as far as they can be. An ADC with nothing to do (a column with one
+ * or two keys) converts an input that is thrown away.
  */
 static bool analog_par_plan(uint32_t column) {
   par_column_t *const p = &par_columns[column];
@@ -648,14 +714,17 @@ static bool analog_par_plan(uint32_t column) {
       last[n] = -1;
       n++;
     }
-  if (n < PAR_ADCS || n > PAR_MAX_SLOTS)
+  const uint32_t slots = M_MAX(n, ADC_OVERSAMPLE);
+  if (slots > PAR_MAX_SLOTS)
     return false;
   p->keys = (uint8_t)n;
-  p->sqr1 = (n - 1) << ADC_SQR1_L_Pos;
+  p->slots = (uint8_t)slots;
+  p->sqr1 = (slots - 1) << ADC_SQR1_L_Pos;
   for (uint32_t a = 0; a < PAR_ADCS; a++)
     p->sqr3[a] = 0;
-  for (uint32_t slot = 0; slot < n; slot++) {
-    uint32_t used_inputs = 0, used_adcs = 0;
+  for (uint32_t slot = 0; slot < slots; slot++) {
+    // (used_channels: the ADC channels converted in this slot)
+    uint32_t used_inputs = 0, used_adcs = 0, used_channels = 0;
     for (uint32_t pick = 0; pick < PAR_ADCS; pick++) {
       uint32_t best = n;
       for (uint32_t i = 0; i < n; i++)
@@ -664,7 +733,7 @@ static bool analog_par_plan(uint32_t column) {
              (left[i] == left[best] && last[i] < last[best])))
           best = i;
       if (best == n)
-        return false;
+        break;
       // ADC3 first where it has the pin: ADC1 and ADC2 are for the others
       uint32_t adc = PAR_ADCS;
       for (uint32_t a = PAR_ADCS; a-- > 0;)
@@ -677,13 +746,30 @@ static bool analog_par_plan(uint32_t column) {
         return false;
       used_inputs |= 1u << best;
       used_adcs |= 1u << adc;
+      used_channels |= 1u << channel[best];
       p->sqr3[adc] |= (uint32_t)channel[best] << (5 * slot);
       p->from[best][ADC_OVERSAMPLE - left[best]] =
           (uint8_t)(adc * PAR_MAX_SLOTS + slot);
       left[best]--;
       last[best] = (int8_t)slot;
     }
+    for (uint32_t adc = 0; adc < PAR_ADCS; adc++) {
+      if (used_adcs & 1u << adc)
+        continue;
+      uint32_t i = 0;
+      while (i < ADC_NUM_MUX_INPUTS &&
+             ((used_channels & 1u << MUX_CH(i)) ||
+              (adc == 2 && !analog_par_on_adc3(MUX_CH(i)))))
+        i++;
+      if (i == ADC_NUM_MUX_INPUTS)
+        return false;
+      used_channels |= 1u << MUX_CH(i);
+      p->sqr3[adc] |= (uint32_t)MUX_CH(i) << (5 * slot);
+    }
   }
+  for (uint32_t i = 0; i < n; i++)
+    if (left[i])
+      return false;
   return true;
 }
 
@@ -706,7 +792,7 @@ static bool analog_par_arm(uint32_t column) {
     adc->SR = 0;
     adc->SQR1 = p->sqr1;
     adc->SQR3 = p->sqr3[a];
-    par_dma[a]->NDTR = p->keys;
+    par_dma[a]->NDTR = p->slots;
     par_dma[a]->CR = par_dma_cr[a] | DMA_SxCR_EN;
     adc->CR2 = par_cr2 | ADC_CR2_DMA;
   }
@@ -756,6 +842,14 @@ static void analog_par_leave(void) {
   if (!par_on)
     return;
   par_on = false;
+  if (!par_why)
+    par_why = ANALOG_SCAN_STOPPED;
+  if (par_proving) {
+    // The column being checked is still selected, not the one that is next
+    par_proving = false;
+    analog_mux_select(current_mux_channel);
+  }
+  DMA2_Stream0->M0AR = (uint32_t)adc_buffer;
   for (uint32_t a = 0; a < PAR_ADCS; a++) {
     // Off: a conversion that is still running stops
     par_adc[a]->CR2 = 0;
@@ -797,6 +891,9 @@ static void analog_restart(void) {
 #if ADC_PARALLEL
   analog_par_leave();
 #endif
+#if defined(ADC_QUICK_SETTLE)
+  analog_quick_leave();
+#endif
   CLEAR_BIT(adc_handle.Instance->CR2, ADC_CR2_DMA);
   __HAL_DMA_DISABLE(&dma_handle);
   for (uint32_t n = 0; n < 10000 && (dma_handle.Instance->CR & DMA_SxCR_EN);
@@ -822,7 +919,65 @@ static void analog_restart(void) {
   __set_PRIMASK(primask);
 }
 
+#if ADC_PARALLEL
+/**
+ * @brief The check while playing has read a column PAR_PROOF_VISITS times
+ * with the three ADCs and with ADC1 alone
+ *
+ * The average difference of a key is the ADCs' own (a few counts), whatever
+ * the key does: the two readings are 30 us apart. More than PAR_PROOF_DIFF
+ * twice running, or a gross one, and ADC1 goes on alone.
+ */
+static void analog_par_judge(void) {
+  uint32_t worst = 0, apart = 0;
+  for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++) {
+    const uint32_t d = (uint32_t)(par_diff[i] < 0 ? -par_diff[i] : par_diff[i]);
+    worst = M_MAX(worst, d);
+    apart = M_MAX(apart, par_apart[i]);
+    par_diff[i] = 0;
+    par_apart[i] = 0;
+  }
+  par_worst4_now = (uint8_t)M_MAX(par_worst4_now,
+                                  M_MIN(worst * 4u / PAR_PROOF_VISITS, 255u));
+  if (worst > PAR_PROOF_DIFF * PAR_PROOF_VISITS ||
+      apart > PAR_PROOF_ROUGH * PAR_PROOF_VISITS) {
+    if (par_bad_once || worst > PAR_PROOF_GROSS * PAR_PROOF_VISITS) {
+      par_worst4 = par_worst4_now;
+      par_why = ANALOG_SCAN_DIFFERS;
+      analog_restart();
+      return;
+    }
+    // Once more before the next column
+    par_bad_once = true;
+  } else {
+    par_bad_once = false;
+    if (++par_proof_column == MUX_STATES) {
+      par_proof_column = 0;
+      par_worst4 = par_worst4_now;
+      par_worst4_now = 0;
+      if (par_rounds_ok < 255)
+        par_rounds_ok++;
+    }
+  }
+  par_proof_visits = 0;
+  // (Last: the interrupt goes on now)
+  par_round_in = false;
+}
+#endif
+
+#if defined(ADC_QUICK_SETTLE)
+#include "analog_quick.h"
+#endif
+
 void analog_task(void) {
+#if ADC_PARALLEL
+  if (par_on && par_round_in)
+    analog_par_judge();
+#endif
+#if defined(ADC_QUICK_SETTLE)
+  if (quick_on && quick_round_in)
+    analog_quick_judge();
+#endif
   // The conversion chain is a loop of interrupts (ADC done -> select the next
   // column -> settle timer -> ADC start). If one link fails without an error
   // interrupt, nothing ever comes again and every key keeps its last state:
@@ -852,7 +1007,43 @@ bool analog_stalled(void) { return analog_stuck; }
 
 uint32_t analog_fault_count(void) { return analog_faults; }
 
+#if defined(ANALOG_HAS_SCAN_STATE)
+void analog_scan_state(uint8_t *out) {
+#if ADC_PARALLEL
+  out[0] = par_on ? ANALOG_SCAN_PARALLEL : ANALOG_SCAN_ONE;
+  out[1] = ANALOG_SCAN_PARALLEL;
+  out[2] = par_why;
+  out[3] = par_rounds_ok;
+  out[4] = par_worst4;
+  out[6] = par_on ? PAR_ADCS : 1;
+#elif defined(ADC_QUICK_SETTLE)
+  out[0] = quick_on ? ANALOG_SCAN_QUICK : ANALOG_SCAN_ONE;
+  out[1] = ANALOG_SCAN_QUICK;
+  out[2] = quick_why;
+  out[3] = quick_rounds;
+  out[4] = quick_worst4;
+  out[6] = 1;
+#else
+  out[0] = out[1] = ANALOG_SCAN_ONE;
+  out[2] = out[3] = out[4] = 0;
+  out[6] = 1;
+#endif
+#if defined(ADC_QUICK_SETTLE)
+  out[5] = quick_on ? quick_settle[quick_on - 1] : ADC_SAMPLE_DELAY;
+#elif ADC_NUM_MUX_INPUTS > 0
+  out[5] = ADC_SAMPLE_DELAY;
+#else
+  out[5] = 0;
+#endif
+  out[7] = 0;
+}
+#endif
+
 uint16_t analog_read(uint8_t key) { return adc_values[key]; }
+
+#if defined(ANALOG_HAS_KEY_COUNT)
+uint32_t analog_num_keys(void) { return NUM_KEYS; }
+#endif
 
 uint32_t analog_frame_count(void) { return adc_frame_count; }
 
@@ -973,11 +1164,25 @@ static bool analog_par_measure(uint32_t *sum, uint32_t *rough) {
  * at that moment only costs another try. 10 to 45 ms; rest and travel are
  * calibrated afterwards, on the chain that stays.
  */
+static bool analog_par_try(void);
+
 static void analog_par_boot(void) {
+  par_why = ANALOG_SCAN_WIRING;
   for (uint32_t c = 0; c < MUX_STATES; c++)
     if (c >= ADC_MAX_COLUMNS || !analog_par_plan(c))
       return;
+  if (par_guard_is(PAR_GUARD_TRYING) || par_guard_is(PAR_GUARD_CRASHED)) {
+    // The last start got no further than this
+    par_guard_set(PAR_GUARD_CRASHED);
+    par_why = ANALOG_SCAN_CRASHED;
+    return;
+  }
+  par_guard_set(PAR_GUARD_TRYING);
+  par_why = analog_par_try() ? ANALOG_SCAN_OK : ANALOG_SCAN_REFUSED;
+  par_guard_set(0);
+}
 
+static bool analog_par_try(void) {
   __HAL_RCC_ADC2_CLK_ENABLE();
   __HAL_RCC_ADC3_CLK_ENABLE();
   for (uint32_t a = 1; a < PAR_ADCS; a++) {
@@ -988,14 +1193,14 @@ static void analog_par_boot(void) {
     par_adc[a]->CR2 = ADC_CR2_ADON;
     if (par_adc[a]->SMPR2 != ADC1->SMPR2 || par_adc[a]->SMPR1 != ADC1->SMPR1)
       // No such ADC
-      return;
+      return false;
   }
 
   for (uint32_t t = 0; t < PAR_CHECK_TRIES; t++) {
     uint32_t one[NUM_KEYS], one_rough[NUM_KEYS];
     uint32_t three[NUM_KEYS], three_rough[NUM_KEYS];
     if (!analog_par_measure(one, one_rough))
-      return;
+      return false;
     par_wanted = true;
     if (!analog_par_measure(three, three_rough) || !par_on)
       break;
@@ -1010,7 +1215,8 @@ static void analog_par_boot(void) {
     if (same) {
       // (tries before this one are not faults)
       analog_faults = 0;
-      return;
+      par_proof_at = board_cycle_count();
+      return true;
     }
     analog_restart();
   }
@@ -1025,6 +1231,7 @@ static void analog_par_boot(void) {
     analog_restart();
   uint32_t sum[NUM_KEYS], rough[NUM_KEYS];
   (void)analog_par_measure(sum, rough);
+  return false;
 }
 #endif
 
@@ -1052,9 +1259,80 @@ static void analog_par_start(void) {
 }
 
 /**
+ * @brief The next column out, settling, with the three ADCs ready for it
+ */
+static void analog_par_next(uint32_t next) {
+  analog_mux_select(next);
+  TIM10->CNT = 0;
+  TIM10->CR1 = TIM_CR1_CEN;
+}
+
+/**
+ * @brief The check while playing: the column just read once more, by ADC1
+ * alone, as the one-ADC chain reads it (nothing has moved: no settle time)
+ *
+ * @return false when ADC1's stream is not free
+ */
+static bool analog_par_prove(void) {
+  if (DMA2_Stream0->CR & DMA_SxCR_EN)
+    return false;
+  par_proving = true;
+  DMA2->LIFCR = PAR_DMA_CLEAR;
+  ADC1->CR2 = par_cr2;
+  ADC1->SR = 0;
+  ADC1->SQR1 = par_old_sqr[0];
+  ADC1->SQR2 = par_old_sqr[1];
+  ADC1->SQR3 = par_old_sqr[2];
+  DMA2_Stream0->M0AR = (uint32_t)adc_buffer;
+  DMA2_Stream0->NDTR = ADC_NUM_CONVERSIONS;
+  DMA2_Stream0->CR = par_dma_cr[0] | DMA_SxCR_EN;
+  ADC1->CR2 = par_cr2 | ADC_CR2_DMA | ADC_CR2_SWSTART;
+  return true;
+}
+
+/**
+ * @brief ... and compared
+ */
+static void analog_par_proved(void) {
+  if ((DMA2->LISR & (DMA_LISR_TCIF0 | DMA_LISR_TEIF0 | DMA_LISR_DMEIF0)) !=
+      DMA_LISR_TCIF0) {
+    analog_restart();
+    return;
+  }
+  const uint32_t column = par_proof_column;
+  par_proving = false;
+  par_proof_at = board_cycle_count();
+  DMA2_Stream0->M0AR = (uint32_t)par_buffer;
+  analog_par_next(current_mux_channel);
+  if (!analog_par_arm(current_mux_channel)) {
+    analog_restart();
+    return;
+  }
+  for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++) {
+    const uint16_t key = MUX_KEY(column, i);
+    if (!key || key > NUM_KEYS)
+      continue;
+    uint32_t sum = 0;
+    for (uint32_t s = 0; s < ADC_OVERSAMPLE; s++)
+      sum += adc_buffer[s * ADC_NUM_MUX_INPUTS + i];
+    // (adc_values: what the three ADCs gave a moment ago)
+    const int32_t d = (int32_t)((sum + ADC_OVERSAMPLE / 2) / ADC_OVERSAMPLE) -
+                      adc_values[key - 1];
+    par_diff[i] = (int16_t)(par_diff[i] + M_MIN(M_MAX(d, -2047), 2047));
+    par_apart[i] = (uint16_t)(par_apart[i] + (d < 0 ? -d : d));
+  }
+  if (++par_proof_visits == PAR_PROOF_VISITS)
+    par_round_in = true;
+}
+
+/**
  * @brief The three ADCs have finished a column
  */
 static void analog_par_done(void) {
+  if (par_proving) {
+    analog_par_proved();
+    return;
+  }
   uint32_t flags, n = 0;
   do
     flags = DMA2->LISR;
@@ -1071,9 +1349,13 @@ static void analog_par_done(void) {
   const uint32_t column = current_mux_channel;
   const uint32_t next = column + 1 == MUX_STATES ? 0 : column + 1;
   current_mux_channel = (uint8_t)next;
-  analog_mux_select(next);
-  TIM10->CNT = 0;
-  TIM10->CR1 = TIM_CR1_CEN;
+  // (Every PAR_PROOF_MS the column stays for the check)
+  const bool prove = column == par_proof_column && !par_round_in &&
+                     board_cycle_count() - par_proof_at >=
+                         F_CPU / 1000 * PAR_PROOF_MS &&
+                     analog_par_prove();
+  if (!prove)
+    analog_par_next(next);
 
   const par_column_t *const p = &par_columns[column];
   for (uint32_t i = 0; i < p->keys; i++) {
@@ -1083,7 +1365,7 @@ static void analog_par_done(void) {
     adc_values[p->key[i]] =
         (uint16_t)((sum + ADC_OVERSAMPLE / 2) / ADC_OVERSAMPLE);
   }
-  if (!analog_par_arm(next)) {
+  if (!prove && !analog_par_arm(next)) {
     analog_restart();
     return;
   }
@@ -1109,6 +1391,28 @@ void DMA2_Stream0_IRQHandler(void) {
 void TIM1_UP_TIM10_IRQHandler(void) {
   if (par_on)
     analog_par_start();
+  else
+    HAL_TIM_IRQHandler(&tim_handle);
+}
+#elif defined(ADC_QUICK_SETTLE)
+void ADC_IRQHandler(void) {
+  if (quick_on)
+    // An overrun: a reading was lost
+    analog_restart();
+  else
+    HAL_ADC_IRQHandler(&adc_handle);
+}
+
+void DMA2_Stream0_IRQHandler(void) {
+  if (quick_on)
+    analog_quick_done();
+  else
+    HAL_DMA_IRQHandler(&dma_handle);
+}
+
+void TIM1_UP_TIM10_IRQHandler(void) {
+  if (quick_on)
+    analog_quick_start();
   else
     HAL_TIM_IRQHandler(&tim_handle);
 }
@@ -1195,6 +1499,10 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc) {
 #if ADC_PARALLEL
     if (par_wanted)
       analog_par_enter(current_mux_channel);
+#endif
+#if defined(ADC_QUICK_SETTLE)
+    if (quick_wanted && !quick_on && adc_initialized)
+      analog_quick_enter();
 #endif
 #else
 #if defined(ANALOG_NUM_DIGITAL_KEYS)

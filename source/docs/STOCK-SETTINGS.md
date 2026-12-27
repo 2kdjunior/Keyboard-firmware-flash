@@ -9,7 +9,7 @@ firmware: actuation point, Rapid Trigger, Snap Tap, polling rate, profiles. Soul
 those settings directly, the same way the maker's app does. Nothing is flashed. The keyboard keeps
 its own firmware.
 
-You find it on the Home page in the box **"Settings for your keyboard (no flashing)"**. The keyboard
+You find it on the first screen in the box **"Change its settings, no flashing"**. The keyboard
 card also says "Soul HE can change its settings without flashing" when your board is one of them.
 Whether Soul can be installed on that board does not change.
 
@@ -26,6 +26,13 @@ first and looks it up in a list of 835 known models.
 | YiChip YC3121 board with firmware 2.00 or newer (about 25 models) | read and change settings |
 | other boards that speak the same language (YC3123, WCH CH58x "RY6602", PAN1086 and a few more) | read only: Soul HE shows the settings but does not change them, because nobody has checked the writes on these boards |
 | a model not in the list, an older YiChip firmware, or a board whose language is not known | refused: nothing but the model-number question is sent |
+
+**DrunkDeer** (A75, G60, G65, G75 and others, new in 3.0): per-key actuation and Rapid Trigger. Newer models are read first,
+like the rest. Older models can't say what they are set to, so Soul HE asks you before it writes
+anything there, and Undo sends what this program sent last, or DrunkDeer's own defaults.
+
+**MadLions on the stock firmware** (new in 3.0): per-key actuation and Rapid Trigger, for models whose
+settings channel says version 9.
 
 **AULA MINI 60 HE PRO** (Sonix, 0C45:80A2 / 80B2, also the Red Square Alumix 68 Yotei on 80A2):
 per-key actuation and Rapid Trigger, polling rate, top and bottom dead zones.
@@ -61,7 +68,8 @@ those in the maker's app.
 
 ## How it stays safe
 
-- **Read first.** Soul HE only offers changes after a full read, so it can always put things back.
+- **Read first.** Soul HE only offers changes after a full read, so it can always put things back
+  (older DrunkDeer models can't be read: see above).
 - **Only known setting commands.** Each brand has a short allow list of commands whose meaning is
   public. Everything else is blocked before it leaves the program, including every update, boot,
   erase, calibration and factory-reset command we know of (for RongYuan: the boot entry 0x7F, chip
@@ -74,8 +82,6 @@ those in the maker's app.
 
 ## What is not supported (yet)
 
-- **DrunkDeer** (A75, G65, G75): its public protocol can set actuation but can't read the per-key
-  values back, so Soul HE could not undo a change. Left out on purpose.
 - **AULA HERO HE and other ByteTech, XSYD and Witmod boards:** a public description exists (OpenAula,
   Apache-2.0). Possible next step; not built.
 - **Other Sonix boards** (AULA F75 HE, AJAZZ AK820 MAX HE and others): their settings commands have
@@ -91,6 +97,7 @@ the model list come from:
   (turned into `app/stockcfg/ry_registry.mjs` by `tools/gen_ry_registry.py`); also
   **monsgeek-akko-linux** (GPL-3) and **ry5088-flasher** (MIT) for the dangerous commands to block.
 - AULA MINI 60 HE PRO: **OpenAula** by cvanelteren (GPL-3).
+- DrunkDeer: **RoadSobriety** by duneshell (GPL-3.0-or-later). MadLions: **OpenMAD** by acciaw (GPL-3.0).
 - Researched, not used: OpenAula by shizunavn (Apache-2.0), DrunkDeer-Control (MIT), cli-drunkdeer
   (Apache-2.0), DrunkDeerSDK (MIT).
 

@@ -7,6 +7,8 @@
 // once it has stayed in front for settleMs (1.5 s), and "no window in front"
 // never is: a focus blip (a notification, a launcher popping up, the moment
 // between two windows) does not switch the keyboard's profile mid-match.
+// A game the page has a rule for counts after quickMs (0.3 s) instead: coming
+// back to it must not leave you on the desktop's profile for 1.5 s.
 // Elsewhere (Linux, macOS) it does nothing and says so.
 const PS_SCRIPT = `
 $ErrorActionPreference = 'SilentlyContinue'
@@ -43,7 +45,7 @@ function parseLine(line) {
   if (!m) return null;
   const n = m[1].trim();
   if (!n) return "";
-  if (!/^[\w .()+-]{1,100}$/.test(n)) return null;
+  if (!/^[^\\/:*?"<>|\x00-\x1f]{1,100}$/.test(n)) return null; // what a file name can't have ("osu!" is fine)
   return n.toLowerCase().endsWith(".exe") ? n.toLowerCase() : n.toLowerCase() + ".exe";
 }
 
@@ -55,6 +57,8 @@ class GameWatcher {
     this.spawn = opts.spawn || require("node:child_process").spawn;
     this.restartMs = opts.restartMs ?? 5000;
     this.settleMs = opts.settleMs ?? 1500;
+    this.quickMs = Math.min(opts.quickMs ?? 300, this.settleMs);
+    this.games = new Set(); // names that count after quickMs (lower case, .exe)
     this.child = null;
     this.on = false;
     this.current = null;
@@ -77,13 +81,15 @@ class GameWatcher {
       this.current = name;
       try { this.listener?.(name); } catch { /* the page went away */ }
     };
-    if (this.settleMs <= 0) go();
-    else this.settle = setTimeout(go, this.settleMs);
+    const wait = this.games.has(name) ? this.quickMs : this.settleMs;
+    if (wait <= 0) go();
+    else this.settle = setTimeout(go, wait);
   }
   get supported() { return this.platform === "win32"; }
 
-  start(listener) {
+  start(listener, games) {
     this.listener = listener;
+    if (Array.isArray(games)) this.games = new Set(games.slice(0, 200).map((g) => String(g).toLowerCase()));
     if (!this.supported) return { ok: false, note: "The game watcher works in the Windows program only." };
     if (this.on) return { ok: true, current: this.current };
     this.on = true;
@@ -99,6 +105,10 @@ class GameWatcher {
       child = this.spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], { windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
     } catch (e) { this.retry(); return; }
     this.child = child;
+    // ran for a minute: an old crash no longer counts towards giving up
+    clearTimeout(this.steady);
+    this.steady = setTimeout(() => { if (this.child === child) this.restarts = 0; }, 60000);
+    this.steady.unref?.();
     let buf = "";
     child.stdout.setEncoding?.("utf8");
     child.stdout.on("data", (d) => {
@@ -125,6 +135,7 @@ class GameWatcher {
   stop() {
     this.on = false;
     clearTimeout(this.timer);
+    clearTimeout(this.steady);
     clearTimeout(this.settle);
     this.settle = null;
     const c = this.child;
@@ -136,7 +147,8 @@ class GameWatcher {
   }
 }
 
-// The page asks for it over IPC: "watch-games" (true/false) answers
+// The page asks for it over IPC: "watch-games" (true/false, and the program
+// names that have a rule) answers
 // { ok, note?, current? }; each change of the program in front is sent to the
 // window as "foreground" with the name, once it has stayed in front 1.5 s
 // (never "": nothing in front leaves the keyboard as it is). The window may
@@ -144,11 +156,11 @@ class GameWatcher {
 // opts.onChange(on): after each turn on or off (the tray follows it)
 function registerWatcherIpc(ipcMain, getWin, opts = {}) {
   const w = new GameWatcher(opts);
-  ipcMain.handle("watch-games", (e, on) => {
+  ipcMain.handle("watch-games", (e, on, games) => {
     const r = on ? w.start((name) => {
       const win = getWin();
       if (win && !win.isDestroyed()) win.webContents.send("foreground", name);
-    }) : w.stop();
+    }, games) : w.stop();
     try { opts.onChange?.(w.on); } catch { /* the tray is optional */ }
     return r;
   });

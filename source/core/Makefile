@@ -33,12 +33,12 @@ bench: soul_core.c soul_core.h bench/echo_bench.c
 
 # "Fingers or settings?" (round 5 P1): how much of each counter-strafe the
 # settings add, per profile and player model, and what the advice saves.
-# The distance table is cut out of fw/include/distance.h. Results in the
+# The distance table is bench/distance_lut.h. Results in the
 # research notes (flagship-round5 P1-settings-cost.md). STRAFE_TMP is where the program goes.
 STRAFE_TMP ?= /tmp/soul_strafe_bench
-bench-strafe: soul_core.c soul_core.h bench/strafe_cost_bench.c ../fw/include/distance.h
+bench-strafe: soul_core.c soul_core.h bench/strafe_cost_bench.c bench/distance_lut.h
 	mkdir -p $(STRAFE_TMP).d
-	sed -n '/^static const uint8_t distance_lut\[\] = {/,/^};/p' ../fw/include/distance.h > $(STRAFE_TMP).d/strafe_lut.h
+	cp bench/distance_lut.h $(STRAFE_TMP).d/strafe_lut.h
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I$(STRAFE_TMP).d -o $(STRAFE_TMP) bench/strafe_cost_bench.c soul_core.c -lm
 	$(STRAFE_TMP)
 .PHONY: bench-strafe
@@ -47,9 +47,9 @@ bench-strafe: soul_core.c soul_core.h bench/strafe_cost_bench.c ../fw/include/di
 # model, old and new (fw/include/matrix_filter2.h). A few minutes; TRIALS=200
 # HOURS=0.05 for a quick look. ACC_TMP is where the program goes.
 ACC_TMP ?= /tmp/soul_accuracy
-$(ACC_TMP).d/accuracy_lut.h: ../fw/include/distance.h
+$(ACC_TMP).d/accuracy_lut.h: bench/distance_lut.h
 	mkdir -p $(ACC_TMP).d
-	sed -n '/^static const uint8_t distance_lut\[\] = {/,/^};/p' ../fw/include/distance.h > $@
+	cp bench/distance_lut.h $@
 bench-accuracy: bench/accuracy_bench.c ../fw/include/matrix_filter2.h $(ACC_TMP).d/accuracy_lut.h
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -I$(ACC_TMP).d -o $(ACC_TMP) bench/accuracy_bench.c -lm
 	$(ACC_TMP)
@@ -69,3 +69,12 @@ bench-ahead: bench/ahead_bench.c bench/accuracy_bench.c soul_core.c soul_core.h 
 	$(CC) -std=gnu11 -O2 -Wall -Wextra -Wno-misleading-indentation -DSOUL_SPEED_MIN_DT_US=200u -I$(ACC_TMP).d -o $(AHEAD_TMP) bench/ahead_bench.c soul_core.c -lm
 	$(AHEAD_TMP)
 .PHONY: bench-ahead
+
+# The travel curve (fw/include/distance.h): as before with no switch picked
+TRAVEL_D = -DNUM_PROFILES=4 -DNUM_LAYERS=4 -DNUM_KEYS=68 -DNUM_ADVANCED_KEYS=32 \
+  -DNUM_MACRO_NODES=8 -DNUM_DYNAMIC_KEYSTROKE_MAX_BINDINGS=4
+TRAVEL_TMP ?= /tmp/soul_travel
+test-travel: test_travel.c ../fw/include/distance.h bench/distance_lut.h
+	$(CC) -std=gnu17 -O2 -Wall -Wextra $(TRAVEL_D) -I../fw/include -o $(TRAVEL_TMP) test_travel.c -lm
+	$(TRAVEL_TMP)
+.PHONY: test-travel

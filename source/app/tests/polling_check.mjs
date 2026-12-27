@@ -85,5 +85,27 @@ ok(/930 times a second \(every 1\.08 ms\)/.test(l) && /within about 1\.2 ms at 8
 ok(/within about 2\.08 ms at 1,000 Hz\.$/.test(readsLine(930, 1000, false)), "locked: no talk of other rates");
 ok(!/Most of that/.test(readsLine(8000, 8000)), "a scan as fast as the polling: no 'mostly reading' line");
 
+// The options are read again when the rate is saved: a Windows key lock put on
+// meanwhile (Fn + Win, Switch by game) stays on
+{
+  const { createPolling } = await import("../polling.mjs");
+  const el = () => ({ classList: { toggle() {} }, dataset: {}, addEventListener() {}, value: "", textContent: "", innerHTML: "" }), els = {};
+  const $ = (id) => (els[id] ||= el());
+  let options = 0x0004, refuse = false;
+  const tx = async (o) => { const r = new Uint8Array(64); r[0] = o[0];
+    if (o[0] === 0xd8) { r[3] = 2; r[40] = 2; r[41] = 8; r[42] = 100; }
+    else if (o[0] === 9) { if (refuse) r[0] = 255; r[1] = options & 255; r[2] = options >> 8; }
+    else if (o[0] === 10) options = o[1] | (o[2] << 8);
+    else r[0] = 255;
+    return r; };
+  const kb = new Keyboard(tx), said = [];
+  const p = createPolling({ $, status: (t, c) => said.push([t, c]), getKb: () => kb, setBusy() {}, reconnect: async () => {}, hidGone: async () => {} });
+  await p.refresh();
+  await kb.setWinLock(true);
+  $("pollrate").value = "4000";
+  await p.apply();
+  ok(rateFromOptions(options) === 4000 && (options & 16), `a rate change keeps the Windows key lock turned on meanwhile (${options.toString(16)})`);
+}
+
 console.log(`${checks} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);

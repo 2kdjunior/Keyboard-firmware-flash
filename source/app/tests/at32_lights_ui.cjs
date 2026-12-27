@@ -207,7 +207,7 @@ const mock = ({ mode, variant }) => {
     ok(/^OK /.test(m), "pretend board: " + m);
   }
   const { p, errs } = await openPage();
-  await p.goto(`http://127.0.0.1:${port}/`);
+  await p.goto(`http://127.0.0.1:${port}/?boxes`);
 
   if (MODE === "bridge") {
     // The key finder first: shape 65%, every key in order
@@ -234,12 +234,14 @@ const mock = ({ mode, variant }) => {
     await watchLights(p);
   }
 
-  // The Lights card on Home
+  // The Lights card on the Lights page
+  await p.waitForFunction(() => document.body.classList.contains("connected"), null, { timeout: 30000 });
+  await p.click('.tabs [data-tab="light"]');
   await p.waitForSelector("#lightbox:not(.hidden)", { timeout: 30000 });
   ok(/lights are off/.test(await p.textContent("#lightbox")), "Lights card: the lights are off, Soul doesn't know them yet");
-  const tab = await p.$('[data-tab="light"]');
+  const controls = () => p.isVisible("#rgbsave");
   await p.waitForFunction(() => document.body.classList.contains("connected"), null, { timeout: 20000 });
-  ok(await tab.isDisabled() && /Find the lights/.test(await tab.getAttribute("title")), "Lighting page not there before the lights are found");
+  ok(!(await controls()) && await p.isVisible("#lstart"), "Lights page: only Find the lights, no controls before the lights are found");
   ok(!/P[A-F]\d+|0x/.test(await p.textContent("#lightbox")), "no pin names or codes on the card");
 
   // Find them: the probe first (no questions, "Checking pin i of n"), then
@@ -327,16 +329,16 @@ const mock = ({ mode, variant }) => {
   ok(info.flags[68] === 2 && info.flags[69] === 2 && info.flags.slice(0, 68).every((f) => f === 1 || f === 4), "flags: key lights 1 / 4, underglow 2");
 
   // The Lighting page is there now and its controls save
-  ok(!(await tab.isDisabled()), "Lighting page there once the lights are saved");
+  ok(await controls(), "the controls are there once the lights are saved");
   await p.click('.tabs [data-tab="keymap"]');
-  await tab.click();
+  await p.click('.tabs [data-tab="light"]');
   await p.selectOption("#eff", "2");
   await p.fill("#hue", "170");
   await p.fill("#val", "120");
   const L0 = br ? parseL(await br.line("L")) : null;
   await p.click("#rgbsave");
-  await p.waitForFunction(() => /Lighting saved/.test(document.querySelector("#status").textContent), null, { timeout: 10000 });
-  ok(true, "Lighting saved");
+  await p.waitForFunction(() => /Lights saved/.test(document.querySelector("#status").textContent), null, { timeout: 10000 });
+  ok(true, "Lights saved");
   if (br) {
     const viaBridge = (await p.evaluate(() => window.__log)).includes("rgb-bridge");
     if (viaBridge) {
@@ -345,20 +347,22 @@ const mock = ({ mode, variant }) => {
       ok(JSON.stringify(L1.colours.slice(0, 4)) !== JSON.stringify(L0.colours.slice(0, 4)), "the keyboard's lights changed with the new effect and colour");
     } else console.log("note: the bridge does not answer the lighting commands (0xE0/0xE1): checked in the program only");
   }
-  await p.click('[data-tab="home"]').catch(() => {});
+
 
   // Forget the lights
   await p.click("#lforget");
   await p.waitForFunction(() => /lights are off/.test(document.querySelector("#lightbox").textContent), null, { timeout: 10000 });
-  ok(await tab.isDisabled(), "Forget the lights: Lighting page gone again");
+  ok(!(await controls()), "Forget the lights: the controls are gone again");
   ok((await p.evaluate(() => window.__confirms)).some((t) => /^Forget the lights\?/.test(t)), "asked before forgetting");
-  await (await p.$("#home")).screenshot({ path: `/tmp/ui-at32-lights-${MODE}.png` });
+  await (await p.$("#lightbox")).screenshot({ path: `/tmp/ui-at32-lights-${MODE}.png` });
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
 
   // Lights not found (JS keyboard only): the light wire is held by another chip
   if (MODE === "js") {
     const q = await openPage("held");
-    await q.p.goto(`http://127.0.0.1:${port}/`);
+    await q.p.goto(`http://127.0.0.1:${port}/?boxes`);
+    await q.p.waitForFunction(() => document.body.classList.contains("connected"), null, { timeout: 30000 });
+    await q.p.click('.tabs [data-tab="light"]');
     await q.p.waitForSelector("#lightbox:not(.hidden)", { timeout: 30000 });
     await q.p.click("#lstart");
     await q.p.waitForFunction(() => /couldn't find/.test(document.querySelector("#lask")?.textContent || ""), null, { timeout: 20000 });

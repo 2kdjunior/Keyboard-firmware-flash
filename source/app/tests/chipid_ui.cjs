@@ -37,13 +37,13 @@ function riscvFile() {
   const errs = [];
   p.on("pageerror", (e) => errs.push(String(e)));
   await p.addInitScript(mock);
-  await p.goto(`http://127.0.0.1:${PORT}/`);
+  await p.goto(`http://127.0.0.1:${PORT}/?boxes`);
   await p.waitForFunction(() => document.querySelectorAll(".dev").length >= 4);
   const cards = await p.$$eval(".dev:not(#w669card)", (ds) => ds.map((d) => d.textContent.replace(/\s+/g, " ")));
   ok(/Witmod W669/.test((await p.textContent("#w669card")) || ""), "the W669 case-free box is offered beside the cards (w669_ui.cjs tests it)");
   ok(cards.length === 4, `4 cards: ${cards.length}`);
   ok(cards.some((c) => /Razer Huntsman V3 Pro/.test(c) && /Not possible yet/.test(c) && /never sends Razer keyboards anything/.test(c)), "Razer Huntsman V3 Pro: not possible yet, nothing is ever sent to it");
-  ok(cards.some((c) => /SteelSeries Apex Pro TKL \(2023\)/.test(c) && /SteelSeries GG's own updater/.test(c) && /closer look/.test(c)), "SteelSeries Apex Pro TKL 2023: maybe through SteelSeries GG's updater");
+  ok(cards.some((c) => /SteelSeries Apex Pro TKL \(2023\)/.test(c) && /SteelSeries GG/.test(c) && /Not tried on a real one yet: Soul HE can learn the way/.test(c)), "SteelSeries Apex Pro TKL 2023: maybe through SteelSeries GG's updater");
   ok(cards.some((c) => /AULA WIN 60 \/ 68 HE \(standard\)/.test(c) && /Artery AT32F405/.test(c) && /BOOT pad/.test(c)), "AULA WIN 68 HE (W669): Artery AT32F405, recovery mode with the BOOT pad");
   ok(cards.some((c) => /MelGeek MADE68 Pro/.test(c) && /HPMicro RISC-V/.test(c) && /open the case once/.test(c) && /Soul HPM/.test(c) && /open-the-case box/.test(c)), "MelGeek MADE68 Pro: HPMicro RISC-V, open the case once (beta, Soul HPM in the open-the-case box)");
   ok(!cards.some((c) => /Install|Build Soul/.test(c)), "no install or build button on any of them");
@@ -55,9 +55,10 @@ function riscvFile() {
   ok(guard === "none" || guard === "true", `send guard installed on HIDDevice (${guard})`);
   // Which keyboards work
   await p.click("#moreways > summary");
-  await p.click("text=Which keyboards work?");
-  const sup = (await p.textContent("#supported")).replace(/\s+/g, " ");
-  ok(/MelGeek/.test(sup) && /Razer/.test(sup) && /SteelSeries Apex Pro TKL/.test(sup) && /Redragon K673/.test(sup) && /DrunkDeer A75 Ultra/.test(sup) && /Pulsar/.test(sup), "Which keyboards work lists the new brands");
+  await p.click("#whichkb [data-kbcheck]");
+  await p.fill("#kbq", "Huntsman");
+  ok(/never sends a Razer keyboard anything/.test(await p.innerText("#kbcheck .res")), "Which keyboards work answers for Razer");
+  await p.click("#kbcheck [data-close]");
   // Check a firmware file: a RISC-V update file
   await p.evaluate(() => { document.getElementById("moreways").open = true; document.getElementById("otherways").open = true; document.getElementById("getfw").open = true; });
   await p.setInputFiles("#checkfile", { name: "Halo65HE_V119.bin", mimeType: "application/octet-stream", buffer: riscvFile() });

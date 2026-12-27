@@ -118,6 +118,17 @@ function standIns({ platform = "win32", argv = ["soul.exe"], env = {} } = {}) {
     const r2 = lin.bg.startWithWindows(true);
     ok(!r2.ok && /Windows program only/.test(r2.note) && !lin.log.length, "Linux: says Windows only, sets nothing");
   }
+  // Each version is a new file: the entry follows the one opened by hand
+  {
+    const old = "D:\\Soul-HE-2.28.0.exe", now = "D:\\Soul-HE-3.0.0.exe";
+    const mk = (argv, items) => { const s = standIns({ argv, env: { PORTABLE_EXECUTABLE_FILE: now } }); const get = s.app.getLoginItemSettings; s.app.getLoginItemSettings = (o) => ({ ...get(o), launchItems: items }); return s; };
+    const item = (p, args = ["--hidden"]) => ({ name: "x", path: p, args });
+    let s = mk(["x"], [item("C:\\Other\\Steam.exe", ["-silent"]), item(old)]);
+    ok(s.bg.moved() && s.login.path === now && s.login.openAtLogin, "a new version opened by hand: Windows starts that one from now on");
+    s = mk(["x", "--hidden"], [item(old)]); ok(!s.bg.moved() && !s.log.length, "started by Windows itself: the entry stays");
+    s = mk(["x"], [item(now)]); ok(!s.bg.moved() && !s.log.length, "the same file: nothing to change");
+    s = mk(["x"], [item("C:\\Other\\Steam.exe", ["--hidden"])]); ok(!s.bg.moved() && !s.log.length, "never on, or only other programs: nothing is added");
+  }
   // Started by the sign-in entry
   {
     const s = standIns({ argv: ["Soul HE.exe", "--hidden"] });
@@ -134,6 +145,8 @@ function standIns({ platform = "win32", argv = ["soul.exe"], env = {} } = {}) {
       platform: "win32", env: {}, argv: [], getWin: () => s.win, isWatching: () => true, sendToPage: () => {},
     });
     const c = (() => { let p = false; const r = bad.onClose({ preventDefault: () => { p = true; } }, s.win); return { r, p }; })();
+    s.win.visible = false; bad.update();
+    ok(s.win.visible, "no tray possible and started hidden: the window shows");
     ok(c.r === "close" && !c.p, "no tray possible: closing quits instead of leaving an invisible program");
   }
   // The game watcher tells the tray when it turns on or off
@@ -149,8 +162,10 @@ function standIns({ platform = "win32", argv = ["soul.exe"], env = {} } = {}) {
   {
     const main = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
     ok(/requestSingleInstanceLock\(\)/.test(main) && /second-instance/.test(main), "main.js: one copy at a time; a second start shows the first");
+    ok(/second-instance", \(e, argv\) => \{ if \(!startsHidden\(argv\)\) bg\.show/.test(main), "main.js: Windows' own second start does not pull the window up");
+    ok(/powerMonitor\.on\("resume"/.test(main) && /bg\.moved\(\)/.test(main), "main.js: tells the page when the PC wakes up");
     ok(/backgroundThrottling:\s*false/.test(main), "main.js: the hidden page is not slowed down");
-    ok(/show:\s*!bg\.hidden/.test(main) && /win\.on\("close", \(e\) => bg\.onClose\(e, win\)\)/.test(main), "main.js: --hidden start, close goes through the tray");
+    ok(/show:\s*!bg\.hidden/.test(main) && /win\.on\("close", \(e\) => \{[\s\S]{0,1200}?\n    bg\.onClose\(e, win\);\n  \}\);/.test(main), "main.js: --hidden start, close goes through the tray");
     ok(/before-quit/.test(main) && /session-end/.test(main), "main.js: Quit and Windows shutting down really quit");
     const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "package.json"), "utf8"));
     ok(pkg.build.files.includes("tray.js"), "package.json ships tray.js");

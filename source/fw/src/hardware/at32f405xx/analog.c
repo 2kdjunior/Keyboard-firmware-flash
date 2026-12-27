@@ -123,8 +123,11 @@ void analog_init(void) {
 #endif
 
   // Initialize the ADC peripheral
-  adc_clock_div_set(ADC_DIV_8);
   adc_reset(ADC1);
+  // After the reset, which clears it with every other ADC register: before,
+  // the ADC ran at 216 / 2 = 108 MHz (its limit is 28) with a quarter of the
+  // sample time meant to be used (soul_at32_hw.c has had this since r7)
+  adc_clock_div_set(ADC_DIV_8);
   adc_base_default_para_init(&adc_base_struct);
   adc_base_struct.sequence_mode = TRUE;
   adc_base_struct.repeat_mode = FALSE;

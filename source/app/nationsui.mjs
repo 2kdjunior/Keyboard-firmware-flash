@@ -16,7 +16,7 @@ import {
   ENTER_UPDATE, LUMINKEY_VID, MAGGER60_BOOT_PID,
 } from "./nations.mjs";
 
-export const SOUL_N32H_FILE = "firmware/nations/Soul-N32H-v1.14.0.bin";
+export const SOUL_N32H_FILE = "firmware/nations/Soul-N32H-v1.18.0.bin";
 const KEY = "soulhe-nations-chip";   // { sha256, b64, version, build, saved }
 const box = document.getElementById("nationsbox");
 const M60 = BOARDS[0];
@@ -63,7 +63,7 @@ async function keep(dump, info) {
   try { localStorage.setItem(KEY, JSON.stringify({ sha256: sha, b64: b64(dump), version: info?.version || "", build: info?.build || "", saved: Date.now() })); }
   catch { throw new Error("This PC's browser storage is full; the copy was not kept. Nothing was changed on the keyboard."); }
   const dk = desktop();
-  if (dk?.saveFirmware) return dk.saveFirmware("stock", name, dump).catch(() => name);
+  if (dk?.saveFirmware) return dk.saveFirmware("stock", name, dump).catch(() => "the program's own storage");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([dump])); a.download = name; a.click();
   return name;
 }

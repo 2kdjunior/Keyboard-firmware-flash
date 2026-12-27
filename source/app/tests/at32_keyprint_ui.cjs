@@ -99,7 +99,7 @@ const mock = () => {
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.exposeFunction("__bridge", (l) => br.line(l));
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForFunction(() => document.querySelector("#devname").textContent === "Attack Shark X68", null, { timeout: 60000 });
   ok(true, "connected: the program shows the X68 from its wiring block");
   await p.click('.tabs [data-tab="print"]');

@@ -52,7 +52,9 @@ H = next(k for k in range(N_KEYS) if LEVEL[k] < med - 3)
 level[H] = LEVEL[H] + 800
 set_time(20_000_000)
 recalibrate()
-frames(400, 10_000)                                 # 4 s held still
+# (With quiet keys, 3.0, a key's windows end when its turn comes, once in 68
+# scans: 20 ms on the board, 680 ms with this check's 10 ms scans. So 12 s here)
+frames(1200, 10_000)                                # held still
 held_rest = ks(H)[1]
 level[H] = LEVEL[H]
 frames(1000, 10_000)                                # 10 s let go
@@ -74,7 +76,7 @@ for k in HIGH:
 frames(1000, 10_000)
 assert all(abs(ks(k)[1] - LEVEL[k]) <= 3 for k in HIGH), [ks(k)[1] - LEVEL[k] for k in HIGH]
 assert probe(HIGH[0]) == [True, True, True]
-print(f"28 held at plug-in for 4 s (+800, rest taken as {held_rest - LEVEL[H]:+d}), let go: rest back "
+print(f"28 held at plug-in (+800, rest taken as {held_rest - LEVEL[H]:+d}), let go: rest back "
       f"to {rest_a - LEVEL[H]:+d} within 10 s, presses at 200/400/600 counts; 10 keys held "
       "(+600): all back to their rest, press at 200")
 

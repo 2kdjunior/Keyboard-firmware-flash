@@ -10,6 +10,7 @@
 // session goes to the Soul AT32 keyboard that comes up after the install
 // (claimCopy). Putting it back on a chip that came from another keyboard is
 // refused; when the program can't tell which keyboard the chip is, it asks.
+import { kept, sameChip } from "./safewrite.mjs";
 import { Dfu, ARTERY_DFU, describeDump } from "./dfu.mjs";
 import { finderReport } from "./at32report.mjs";
 import { At32Finder, FinderError, keyLimitOf, keyLimitText } from "./at32finder.mjs";
@@ -76,7 +77,8 @@ export function createAt32UI(ctx) {
     try {
       localStorage.setItem(STOCK_KEY, b64(c.bytes));
       localStorage.setItem(STOCK_META, JSON.stringify({ name: c.name, size: c.size, kind: c.kind, sha: c.sha, when: c.when, kb: c.kb, kbName: c.kbName }));
-    } catch { /* full: the Documents copy still exists */ }
+      return !!savedCopy()?.sha;
+    } catch { return false; /* full: the Documents copy still exists */ }
   }
 
   // A Soul AT32 keyboard connected: the copy saved in this session is its own
@@ -214,10 +216,11 @@ export function createAt32UI(ctx) {
     let where = "";
     if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", name, bytes).catch(() => "");
     else download(name, bytes);
-    session = { bytes, size: bytes.length, kind: what.kind, kindText: what.text, sha, name };
-    keepCopy({ ...session, when });
+    const copy = { bytes, size: bytes.length, kind: what.kind, kindText: what.text, sha, name };
+    kept({ where: desktop ? where : name, inProgram: keepCopy({ ...copy, when }), desktop: !!desktop, name });   // throws: then there is nothing to install from
+    session = copy;
     dfuBusy = false; ctx.setBusy(false); ctx.flashShow(false);
-    status(`Saved the whole chip (${bytes.length / 1024} KB, read twice and matched). ${what.text}${where ? ` Kept in ${where}.` : " Kept in your downloads."} Now press Install Soul AT32.`, "ok");
+    status(`Saved the whole chip (${bytes.length / 1024} KB, read twice and matched). ${what.text}${where ? ` Kept in ${where}.` : desktop ? " Kept in this program." : " Kept in your downloads."} Now press Install Soul AT32.`, "ok");
     render();
   }
 
@@ -247,6 +250,10 @@ export function createAt32UI(ctx) {
     // Soul, then blank up to 128 KB: the wiring page and settings area start empty
     const image = new Uint8Array(size).fill(0xff);
     image.set(fw.subarray(0, size));
+    // The copy is the way back for one chip: is this still that one?
+    const full = new Uint8Array(session.bytes.length).fill(0xff); full.set(image.subarray(0, full.length));
+    const now = dfu.layout.size === session.bytes.length ? await dfu.read(0x08000000, session.bytes.length, (f) => ctx.flashShow(true, "Checking the chip", f * 0.1, `Is it the one you saved? ${Math.round(f * 100)}%`)) : null;
+    if (!sameChip(now, session.bytes, full)) throw new Error("This is not the chip you saved: its contents are different. Save the whole chip again first, so this keyboard has its own way back. Nothing was written.");
     await writeVerify(dfu, image, `Installing Soul AT32 ${FIRMWARE_AT32.version}`);
     ctx.flashShow(true, `Installing Soul AT32 ${FIRMWARE_AT32.version}`, 1, "Starting Soul");
     await dfu.leave();
@@ -623,7 +630,7 @@ export function createAt32UI(ctx) {
         const k = { label: `Extra ${fs.extras}`, code: 0, fn: 1, x: fs.extras - 1, w: 1, y: maxY, index: total + fs.extras };
         fs.list.push(k);
         fs.keys.push({ ...k, site: got.site, delta: got.delta, pos: keyPos(k) });
-        $("fnote").textContent = `Extra key ${fs.extras} added. Set what it types under Keymap & lights afterwards.`;
+        $("fnote").textContent = `Extra key ${fs.extras} added. Set what it types under Keys afterwards.`;
       }
     }
   }
@@ -637,11 +644,11 @@ export function createAt32UI(ctx) {
     const block = fs.finder.buildBlock(fs.keys, { name: $("fname").value || "My keyboard", timing });
     await fs.finder.commit(block);
     try { await fs.finder.kb.cmd(1); } catch { /* restarting */ }   // libhmk COMMAND_REBOOT
-    ctx.setBusy(false);
     $("fask").textContent = "Saved. The keyboard restarts with its keys working.";
     status(`Key finder done: ${fs.keys.length} keys saved on the keyboard. Reconnecting…`, "ok");
     hideFinder();
     await ctx.sleepMs(2000);
+    ctx.setBusy(false);   // not before: the restart would connect by itself and skip what is next
     await ctx.connectSoul();
   }
 
@@ -716,15 +723,20 @@ export function createAt32UI(ctx) {
     const saved = lt.info.saved;
     box.innerHTML = `<h4>Lights</h4>
       <p class="note" style="margin:0" id="lwhat">${saved
-        ? `The lights are set up: ${lt.info.count} light${lt.info.count === 1 ? "" : "s"}. Pick the effect and colour under Keymap & lights.`
-        : "This keyboard's lights are off: Soul doesn't know how they are wired yet. Finding them takes a few minutes. Soul turns the lights on and asks what you see, then lights one light at a time and you press the key under it. The keys still type while you do this, so keep this window in front."}</p>
+        ? `The lights are set up: ${lt.info.count} light${lt.info.count === 1 ? "" : "s"}. Pick a light effect above.`
+        : "This keyboard's lights are off: Soul doesn't know how they are wired yet. Finding them takes a few minutes and has three steps:"}</p>
+      <ol class="lsteps${saved ? " hidden" : ""}" id="lsteps">
+        <li>Soul turns the lights on. You say if you see them.</li>
+        <li>You say which colour you see.</li>
+        <li>One light comes on at a time. Press the key under it. The keys still type, so keep this window in front.</li>
+      </ol>
       <div class="row" style="margin-top:8px">
         <button id="lstart" class="${saved ? "" : "primary"}">${saved ? "Find the lights again" : "Find the lights"}</button>
         ${saved ? `<button id="lforget">Forget the lights</button>` : ""}
       </div>
       <div id="lstage" class="hidden" style="margin-top:10px">
         <div class="bar"><i id="lbar"></i></div>
-        <p id="lask" style="font-size:18px;margin:6px 0"></p>
+        <p id="lask" role="status" style="font-size:18px;margin:6px 0"></p>
         <div id="lpic" style="position:relative;margin:8px 0"></div>
         <div class="row hidden" id="lbtns">
           <button id="lnokey">No key under this light</button>
@@ -755,7 +767,7 @@ export function createAt32UI(ctx) {
     const what = !able ? `Soul can light this keyboard, but it needs a newer Soul AT32 on it (${CHIP_VERSION} or later). To put it on: press Update on this page. Its keys stay set up.`
       : !saved ? "This keyboard's lights are off. Soul already knows where they all are, so there is nothing to find."
       : lt.info.state === STATE.UNUSED ? `The lights are saved on the keyboard, but they are not on: ${lightReason(lt.info.reason)}.`
-      : `The lights are set up: ${lt.info.count} lights. Pick the effect and colour under Keymap & lights.`;
+      : `The lights are set up: ${lt.info.count} lights. Pick a light effect above.`;
     box.innerHTML = `<h4>Lights</h4>
       <p class="note" style="margin:0" id="lwhat">${esc(what)}</p>
       ${able ? `<div class="row" style="margin-top:8px">
@@ -763,7 +775,7 @@ export function createAt32UI(ctx) {
         ${saved ? `<button id="lforget">Turn the lights off for good</button>` : ""}
       </div>
       <div id="lstage" class="hidden" style="margin-top:10px">
-        <p id="lask" style="font-size:18px;margin:6px 0"></p>
+        <p id="lask" role="status" style="font-size:18px;margin:6px 0"></p>
         <p class="note" id="lnote"></p>
       </div>
       <div class="row${saved ? "" : " hidden"}" id="lrepbox" style="margin-top:8px">
@@ -801,12 +813,12 @@ export function createAt32UI(ctx) {
     showLights();
     await ctx.onLights?.();
     if (seen) {
-      status(`The lights are on: ${count} lights, ${matched} keys lit. Pick the effect and colour under Keymap & lights.`, "ok");
+      status(`The lights are on: ${count} lights, ${matched} keys lit. Pick a light effect above.`, "ok");
       return;
     }
     $("lstage").classList.remove("hidden");
     $("lask").textContent = "The lights are saved, but you don't see them.";
-    $("lnote").textContent = `${lt.info.answered === ANSWERED.YES ? "The keyboard's light chip answers Soul, so Soul is talking to it. " : lt.info.answered === ANSWERED.NO ? "The keyboard's light chip did not answer Soul. " : ""}Look at Lighting (under Keymap & lights) first: an effect has to be picked and the brightness turned up. Still dark? Press Save a lights report and send it in.`;
+    $("lnote").textContent = `${lt.info.answered === ANSWERED.YES ? "The keyboard's light chip answers Soul, so Soul is talking to it. " : lt.info.answered === ANSWERED.NO ? "The keyboard's light chip did not answer Soul. " : ""}Look at the controls above first: an effect has to be picked and the brightness turned up. Still dark? Press Save a lights report and send it in.`;
     status("The lights are saved but did not come on. Save a lights report and send it in.", "bad");
   }
 
@@ -844,8 +856,18 @@ export function createAt32UI(ctx) {
     el.style.height = maxY + "px"; el.style.width = maxX + "px";
   }
 
+  // Which of the three steps the search is at (3: past the last one)
+  const lightStep = (n) => {
+    $("lsteps")?.classList.remove("hidden");
+    $("lsteps")?.querySelectorAll("li").forEach((li, i) => {
+      li.classList.toggle("now", i === n); li.classList.toggle("done", i < n);
+      if (i === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+    });
+  };
+
   async function findLights() {
     if (!lt) return;
+    lightStep(0);
     const { lights } = lt;
     $("lstart").disabled = true;
     $("lforget")?.setAttribute("disabled", "");
@@ -889,8 +911,10 @@ export function createAt32UI(ctx) {
     }
     $("lbar").style.width = "35%";
     $("lask").textContent = "Found the lights. Now the colours.";
+    lightStep(1);
     const order = await lights.findOrder(pin, ask);
     // One light at a time: press the key under it
+    lightStep(2);
     $("lbtns").classList.remove("hidden");
     const numKeys = lt.blk.numKeys;
     const max = lights.max;
@@ -899,6 +923,8 @@ export function createAt32UI(ctx) {
       $("lask").innerHTML = `Light ${i + 1} is on. Press the key under it, all the way down, then let go.`;
       $("lnote").textContent = why.taken !== undefined ? `${keyLabel(why.taken)} already has a light. Press the key under light ${i + 1}, or press No key under this light.`
         : i > 0 && ledKey[i - 1] !== undefined ? (ledKey[i - 1] >= 0 ? `Light ${i}: under ${keyLabel(ledKey[i - 1])}.` : `Light ${i}: no key.`) : "";
+      const left = numKeys - new Set(ledKey.slice(0, i).filter((k) => k >= 0)).size;
+      if (why.taken === undefined) $("lnote").textContent += `${i > 0 ? " " : ""}${left > 0 ? `${left} key${left === 1 ? "" : "s"} without a light yet.` : "Every key has a light. If no light is on now, press There's no light on now."}`;
       drawLightPic(ledKey, i);
       $("lback").disabled = i === 0;
       if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
@@ -931,7 +957,7 @@ export function createAt32UI(ctx) {
     if (!lt.info.saved || !back?.checkOk) throw new LightError("The keyboard did not keep the lights. Try again.");
     const under = mapped.ledKey.filter((k) => k >= 0).length;
     $("lbar").style.width = "100%";
-    status(`Lights saved: ${mapped.count} light${mapped.count === 1 ? "" : "s"}, ${under} under keys. Pick the effect and colour under Keymap & lights.`, "ok");
+    status(`Lights saved: ${mapped.count} light${mapped.count === 1 ? "" : "s"}, ${under} under keys. Pick a light effect above.`, "ok");
     showLights();
     await ctx.onLights?.();
   }

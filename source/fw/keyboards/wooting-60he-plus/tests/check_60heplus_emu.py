@@ -241,8 +241,8 @@ def main():
           "all four multiplexer enables on (low), 2 MHz outputs")
     check(all(gpio_cfg(b, GPIOA, n) == 0 for n in range(5)), "PA0-PA4 analog inputs")
     ovs = b.shadow.get(ADC0_OVSAMPCTL, 0)
-    check(ovs & 1 and (ovs >> 2) & 7 == 2 and (ovs >> 5) & 0xF == 3,
-          f"ADC oversampling on: 8x, shift 3 (OVSAMPCTL {ovs:#x})")
+    check(ovs & 1 and (ovs >> 2) & 7 == 1 and (ovs >> 5) & 0xF == 2,
+          f"ADC oversampling on: 4x, shift 2 (OVSAMPCTL {ovs:#x})")
     check(b.shadow.get(TIMER6_CAR) == 120 * 4 - 1, "settle timer: 4 us at 120 MHz")
     check(0xCCCC in b.writes(FWDGT_CTL) and b.shadow.get(FWDGT_RLD) == 2000
           and b.shadow.get(FWDGT_PSC) == 3, "watchdog armed, 2000 counts at /32")

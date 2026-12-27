@@ -51,9 +51,10 @@ const mock = ({ opts, seen }) => {
     p.on("pageerror", (e) => errs.push(String(e)));
     p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
     await p.addInitScript(mock, { opts, seen });
-    await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/`);
-    await p.waitForSelector("#lightbox:not(.hidden)", { timeout: 30000 });
-    await p.waitForFunction(() => document.body.classList.contains("connected"), null, { timeout: 20000 });
+    await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
+    await p.waitForFunction(() => document.body.classList.contains("connected"), null, { timeout: 30000 });
+    await p.click('.tabs [data-tab="light"]');
+    await p.waitForSelector("#lightbox:not(.hidden)", { timeout: 20000 });
     return { p, errs, box: () => p.textContent("#lightbox"), status: () => p.textContent("#status"), asked: () => p.evaluate(() => window.__confirms),
       statusIs: (re) => p.waitForFunction((r) => new RegExp(r).test(document.querySelector("#status").textContent), re.source, { timeout: 15000 }),
       shot: async (n) => { if (SHOTS) await (await p.$("#lightbox")).screenshot({ path: `${SHOTS}/${n}.png` }); } };
@@ -61,22 +62,23 @@ const mock = ({ opts, seen }) => {
 
   {
     const t = await open();
-    const tab = await t.p.$('[data-tab="light"]');
+    await t.p.click('.tabs [data-tab="light"]');
+    const controls = () => t.p.isVisible("#rgbsave");
     ok(/nothing to find/.test(await t.box()) && (await t.p.textContent("#lstart")) === "Turn on the lights", "the lights are off: one button, Turn on the lights");
     ok(!/Find the lights/.test(await t.box()), "no light finder on this keyboard");
-    ok(await tab.isDisabled(), "Lighting page not there yet");
+    ok(!(await controls()), "Lights page: only the way to turn them on, no controls yet");
     await t.shot("chip-off");
     await t.p.click("#lstart");
     await t.statusIs(/The lights are on/);
     ok(/65 lights, 61 keys lit/.test(await t.status()), "status: " + await t.status());
     ok((await t.asked()).length === 1 && /lights come on/.test((await t.asked())[0]), "asked one thing: did they come on");
-    ok(/set up: 65 lights/.test(await t.box()) && !(await tab.isDisabled()), "saved: the card says so and the Lighting page is there");
+    ok(/set up: 65 lights/.test(await t.box()) && await controls(), "saved: the card says so and the controls are there");
     const st = await t.p.evaluate(() => ({ n: window.__pk.st.savedBytes.length, order: window.__pk.st.savedBytes[8], tests: window.__pk.st.tests }));
     ok(st.n === 909 && st.order === 4 && st.tests === 0, `the keyboard has the 909-byte light chip block, no test frames (${JSON.stringify(st)})`);
     await t.shot("chip-on");
     await t.p.click("#lforget");
     await t.statusIs(/The lights are off\. Press Turn on the lights/);
-    ok(await tab.isDisabled() && (await t.p.textContent("#lstart")) === "Turn on the lights", "off for good: back to the one button");
+    ok(!(await controls()) && (await t.p.textContent("#lstart")) === "Turn on the lights", "off for good: back to the one button");
     ok(/^Turn the lights off for good\?/.test((await t.asked())[1]), "asked first");
     await t.p.click("#lstart");
     await t.statusIs(/The lights are on/);
@@ -90,7 +92,7 @@ const mock = ({ opts, seen }) => {
     const t = await open({ answered }, false);
     await t.p.click("#lstart");
     await t.statusIs(/did not come on/);
-    ok(re.test(await t.p.textContent("#lnote")) && /under Keymap & lights\) first/.test(await t.p.textContent("#lnote")), `dark (chip answered ${answered}): ${await t.p.textContent("#lnote")}`);
+    ok(re.test(await t.p.textContent("#lnote")) && /Look at the controls above first/.test(await t.p.textContent("#lnote")), `dark (chip answered ${answered}): ${await t.p.textContent("#lnote")}`);
     ok(await t.p.evaluate(() => !!window.__pk.st.saved), "the lights stay saved");
     if (!answered) await t.shot("chip-dark");
     await t.p.click("#lreport");

@@ -28,7 +28,7 @@ ENTRY(_ch32_vectors)
 
 PAGE_4K = 4096;
 OWN_PAGES = 2 * PAGE_4K;
-STACK_MIN = 3072;
+STACK_MIN = 2816; /* the deepest path is about 2.5 KB (key finder) */
 
 MEMORY
 {

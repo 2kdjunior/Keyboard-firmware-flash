@@ -1,7 +1,7 @@
 {
   "name": "soul-he",
   "productName": "Soul HE",
-  "version": "2.29.0",
+  "version": "3.0.0",
   "description": "Soul HE: checks your Hall effect keyboard, installs the Soul firmware and sets it up",
   "main": "main.js",
   "license": "GPL-3.0-only",
@@ -17,6 +17,15 @@
       "main.js",
       "preload.js",
       "catcher.js",
+      "record.js",
+      "recorder.js",
+      "recpreload.js",
+      "usbrec.js",
+      "pcapfilter.js",
+      "logbook.js",
+      "keep.js",
+      "backups.js",
+      "newver.js",
       "watcher.js",
       "tray.js",
       "wincheck.js",
@@ -24,6 +33,9 @@
       "pcscan.js",
       "web/**/*",
       "package.json"
+    ],
+    "electronLanguages": [
+      "en-US"
     ],
     "win": {
       "target": "portable",

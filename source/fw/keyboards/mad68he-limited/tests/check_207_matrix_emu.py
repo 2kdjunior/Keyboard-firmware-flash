@@ -239,11 +239,13 @@ set_time(20_000_000)
 recalibrate()
 assert ks(H)[1] == med
 t0 = T_US[0]
+# (3.0: with quiet keys a key's windows end when its turn comes, once in 68
+# scans: 20 ms on the board, 68 ms here)
 while ks(H)[1] != LEVEL[H] + 100 and T_US[0] - t0 < 5_000_000:
-    frame(10_000)
+    frame(1_000)
 took = (T_US[0] - t0) / 1e6
 frames(5, 10_000)
-assert ks(H)[1] == LEVEL[H] + 100 and not ks(H)[4] and 2.9 <= took <= 3.5, (ks(H), took)
+assert ks(H)[1] == LEVEL[H] + 100 and not ks(H)[4] and 2.9 <= took <= 4.6, (ks(H), took)
 print(f"3b a key resting 100 above the others: median at first, its own level after {took:.1f} s still, not pressed")
 
 b.restore(fresh)

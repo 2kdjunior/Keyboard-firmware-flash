@@ -164,7 +164,10 @@ class Board:
         self.uc.mem_write(a, struct.pack("<I", v & 0xFFFFFFFF))
 
     def _on_code(self, u, addr, size, d):
-        if addr == self.tick_at:
+        if addr == self.tick_at and "counter" not in self.syms:
+            # (milliseconds from the cycle counter)
+            self.sh[CYCCNT] = (self.sh.get(CYCCNT, 0) + 240_000) & 0xFFFFFFFF
+        elif addr == self.tick_at:
             c = self.syms["counter"]
             self.w32(c, self.r32(c) + 1)
         if addr in self.stops:

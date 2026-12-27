@@ -95,7 +95,7 @@ export function createLive(ctx) {
     let st;
     try { st = await ctx.kb.learn(); } catch {
       box.innerHTML = `<div class="auto"><h4>Tune how it learns</h4><p class="note">Lock what Lowest point mode learned, make every key stricter or looser, and do it all from the keyboard with this program closed.</p>
-        <p class="note f8-old">This needs Soul firmware 2.10. Install it from the Home page; your settings stay.</p></div>`;
+        <p class="note f8-old">This needs Soul firmware 2.10. Install it under Settings, Firmware; your settings stay.</p></div>`;
       return;
     }
     const p = ctx.profile, on = !!(st.on >> p & 1), locked = !!(st.locked >> p & 1), trim = st.trim[p] ?? 0;
@@ -123,7 +123,7 @@ export function createLive(ctx) {
       <details class="tuck" data-fold="how"><summary>How it works</summary>
         <p class="note">Lowest point mode learns each key while you play. Change how it learns here, or from the keyboard with this program closed. The key lights show what changed.</p>
         <p class="note">Looser and Stricter move every key in this profile together, on top of what each key learned, and the keyboard keeps learning under it. While it is locked, every key keeps what it learned and nothing changes while you play.</p>
-        ${st.onboard ? `<p class="note">Fire sooner, Fire later and the Rapid Trigger keys change the actuation point and Rapid Trigger of every key in this profile, as the Performance page does. The keyboard saves them 2 seconds after your last press, once no key is down; this program shows them the next time you open Performance. In Lowest point mode or with Intent Trigger, the actuation point is where a slow press fires. They are refused (the key flashes red) while learning is locked.</p>` : ""}</details></div>`;
+        ${st.onboard ? `<p class="note">Fire sooner, Fire later and the Rapid Trigger keys change the actuation point and Rapid Trigger of every key in this profile, as the Actuation page does. The keyboard saves them 2 seconds after your last press, once no key is down; this program shows them the next time you open Actuation. In Lowest point mode or with Intent Trigger, the actuation point is where a slow press fires. They are refused (the key flashes red) while learning is locked.</p>` : ""}</details></div>`;
     box.querySelectorAll("details[data-fold]").forEach((d) => { d.open = open.has(d.dataset.fold); });
 
     $("lvlock").addEventListener("change", async (e) => {

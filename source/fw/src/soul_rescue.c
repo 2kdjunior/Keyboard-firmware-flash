@@ -13,8 +13,14 @@
 #endif
 
 #if defined(SOUL_AT32_VENDOR) || defined(SOUL_BYTECH) || defined(SA_HOST_TEST) || \
-    defined(SOUL_N32H)
+    defined(SOUL_N32H) || defined(SOUL_ANY)
 #include "soul_vendor.h"
+
+// The watchdog's "still alive" register: the same place on the AT32F405,
+// STM32F4, APM32F4, GD32F30x and N32G43x. Harmless when it does not run.
+#if !defined(SA_HOST_TEST) && (defined(SOUL_AT32_VENDOR) || defined(SOUL_ANY) || defined(SOUL_BYTECH))
+#define SOUL_WDT_KEY (*(volatile uint32_t *)0x40003000u)
+#endif
 
 soul_rescue_action_t soul_rescue_boot(soul_rescue_t *r, bool power_on, bool wdt,
                                       uint32_t max_failed) {
@@ -88,6 +94,13 @@ uint32_t soul_image_crc_sw(const uint32_t *words, uint32_t n_words,
                            uint32_t length_word, uint32_t crc_word) {
   uint32_t crc = 0xFFFFFFFFu;
   for (uint32_t i = 0; i < n_words; i++) {
+#if defined(SOUL_WDT_KEY)
+    // The maker's bootloader may have left its watchdog running: the check of
+    // a whole image takes about a second at a chip's reset clock (calculated),
+    // and a reset in the middle of it would start it all over for ever
+    if ((i & 1023u) == 0)
+      SOUL_WDT_KEY = 0xAAAAu;
+#endif
     uint32_t w = (i == length_word || i == crc_word) ? 0 : words[i];
     crc ^= w;
     for (int b = 0; b < 32; b++)

@@ -14,7 +14,7 @@
 // usage: PORT=8721 node app/tests/opencase_wch_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
 
 const mock = () => {
   const L = { connect: [], disconnect: [] };
@@ -47,7 +47,7 @@ const mock = () => {
   const appOnly = Buffer.from(F.makeRiscvImage({ size: 0x9000, linkAt: 0x5000 }));
   const flash = new Uint8Array(256 * 1024).fill(0xe3); flash.set(stock); for (let i = 0; i < 0x400; i++) flash[0x2e000 + i] = i & 255;
   const fs = require("node:fs"), path = require("node:path");
-  const soul96 = fs.readFileSync(path.join(__dirname, "../firmware/ch32v/Soul-CH32V-96K-v1.14.0.bin"));
+  const soul96 = fs.readFileSync(path.join(__dirname, "../firmware/ch32v/Soul-CH32V-96K-v1.18.0.bin"));
 
   const b = await chromium.launch();
   const p = await b.newPage({ viewport: { width: 1180, height: 1100 } });
@@ -55,7 +55,7 @@ const mock = () => {
   p.on("pageerror", (e) => p.errs.push(String(e.stack || e)));
   await p.addInitScript(mock);
   await p.goto(URL);
-  await p.evaluate(() => { const d = document.getElementById("moreways"); if (d) d.open = true; });   // 2.22 layout: the box sits in the closed fold
+  await p.evaluate(() => { for (const id of ["moreways", "opencasefold"]) { const d = document.getElementById(id); if (d) d.open = true; } });   // the box sits in closed folds
   await p.waitForSelector("#ocwch h4");
   // A
   const a = await p.evaluate(() => { const c = document.querySelector("#ocwch"); return { h: c.querySelector("h4").textContent, line: c.querySelector("p.note").textContent, buttons: [...c.querySelectorAll(":scope > .row button")].length, tucks: c.querySelectorAll("details.tuck").length, open: [...c.querySelectorAll("details")].some((d) => d.open), inHome: !!c.closest("#home") }; });

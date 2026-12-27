@@ -221,6 +221,10 @@ extern uint32_t matrix_pressed[(NUM_KEYS + 31) / 32];
 // "Live read" in matrix.c), not on its turn
 extern bool matrix_live_pass;
 #endif
+#if defined(SA_CHAIN)
+// No key is pressed or on its way (soul_at32.c measures its settle then)
+bool matrix_still(void);
+#endif
 
 //--------------------------------------------------------------------+
 // Key Matrix API

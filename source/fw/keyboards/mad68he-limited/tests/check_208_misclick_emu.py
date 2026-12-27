@@ -230,7 +230,9 @@ ramp([T_KEY], 0.05, 30)                              # about 0.6 mm, slow: no pr
 ramp([T_KEY], 0.0, 30, frm=0.05)
 idle(80)
 _, keys = noise(14)
-assert 36 <= keys[T_KEY - 14][4] <= 44 and keys[T_KEY - 14][2] == 4, keys[T_KEY - 14]
+# (3.0: a quiet key's noise is taken every 8th scan, so the first counts of so
+# slow a finger still get in: at most a quarter of its 40)
+assert 36 <= keys[T_KEY - 14][4] <= 44 and 4 <= keys[T_KEY - 14][2] <= 10, keys[T_KEY - 14]
 deep_t = keys[T_KEY - 14][4]
 assert noise(63)[0] == N_KEYS - 63
 command(NOISE, 1)

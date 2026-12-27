@@ -15,6 +15,14 @@
 
 #include "usb_descriptors.h"
 
+// (The BOS descriptor is only for the gamepad's Windows driver: a build
+// without one says USB 2.0, so nobody asks for it)
+#if defined(SOUL_NO_GAMEPAD)
+#define SOUL_BCD_USB 0x0200
+#else
+#define SOUL_BCD_USB USB_BCD_VERSION
+#endif
+
 #include "eeconfig.h"
 #include "hardware/hardware.h"
 #include "metadata.h"
@@ -37,7 +45,7 @@
 static const tusb_desc_device_t desc_device = {
     .bLength = sizeof(tusb_desc_device_t),
     .bDescriptorType = TUSB_DESC_DEVICE,
-    .bcdUSB = USB_BCD_VERSION,
+    .bcdUSB = SOUL_BCD_USB,
 
     .bDeviceClass = 0x00,
     .bDeviceSubClass = 0x00,
@@ -134,7 +142,7 @@ static uint8_t desc_configuration[CONFIG_BUF_LEN];
 static const tusb_desc_device_qualifier_t desc_device_qualifier = {
     .bLength = sizeof(tusb_desc_device_qualifier_t),
     .bDescriptorType = TUSB_DESC_DEVICE_QUALIFIER,
-    .bcdUSB = USB_BCD_VERSION,
+    .bcdUSB = SOUL_BCD_USB,
 
     .bDeviceClass = 0x00,
     .bDeviceSubClass = 0x00,
@@ -165,6 +173,7 @@ static const char *desc_strings[] = {
 _Static_assert(M_ARRAY_SIZE(desc_strings) == STR_ID_COUNT,
                "Invalid string descriptor size");
 
+#if !defined(SOUL_NO_GAMEPAD)
 #define BOS_TOTAL_LEN (TUD_BOS_DESC_LEN + TUD_BOS_MICROSOFT_OS_DESC_LEN)
 
 // BOS descriptor
@@ -242,6 +251,7 @@ static const uint8_t desc_ms_os_20[] = {
 
 _Static_assert(M_ARRAY_SIZE(desc_ms_os_20) == MS_OS_20_DESC_LEN,
                "Invalid Microsoft OS 2.0 descriptor size");
+#endif
 
 //--------------------------------------------------------------------+
 // TinyUSB Callbacks
@@ -259,7 +269,12 @@ _Static_assert(M_ARRAY_SIZE(desc_ms_os_20) == MS_OS_20_DESC_LEN,
 static void generate_desc_configuration(uint8_t *dst, bool high_speed) {
   uint8_t num_interfaces = USB_ITF_COUNT;
   uint16_t total_length = CONFIG_TOTAL_LEN;
-  if (!eeconfig->options.xinput_enabled) {
+#if defined(SOUL_NO_GAMEPAD)
+  const bool gamepad = false;
+#else
+  const bool gamepad = eeconfig->options.xinput_enabled;
+#endif
+  if (!gamepad) {
     // If XInput is not enabled, subtract the XInput descriptor length
     // from the total configuration length.
     num_interfaces--;
@@ -426,6 +441,7 @@ const uint16_t *tud_descriptor_string_cb(uint8_t index, uint16_t langid) {
   return desc_str;
 }
 
+#if !defined(SOUL_NO_GAMEPAD)
 const uint8_t *tud_descriptor_bos_cb(void) { return desc_bos; }
 
 bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
@@ -450,3 +466,4 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage,
 
   return false;
 }
+#endif

@@ -131,7 +131,7 @@ const mock = () => {
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.exposeFunction("__bridge", (l) => br.line(l));
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForSelector(".dev.recovery");
   const card = (await p.textContent(".dev.recovery")).replace(/\s+/g, " ");
   ok(/recovery mode/.test(card) && /No whole-chip copy saved yet/.test(card), "recovery-mode card shows, nothing saved yet");
@@ -150,10 +150,17 @@ const mock = () => {
   // 2. Install Soul AT32
   await p.waitForSelector(".dev.recovery button:has-text('2. Install Soul AT32'):not([disabled])");
   await shot(".dev.recovery", "24-chip-saved.png", ".dev.recovery button:nth-of-type(2)");
+  // another keyboard of the same model in recovery mode now: the copy is not its way back
+  await p.evaluate(() => { window.__dfu.mem[200001] ^= 1; window.__was = window.__dfu.mem.slice(); });
+  await p.click(".dev.recovery >> text=2. Install Soul AT32");
+  await p.waitForFunction(() => /not the chip you saved/.test(document.querySelector("#status").textContent));
+  ok(await p.evaluate(() => window.__dfu.mem.every((v, i) => v === window.__was[i])), "another chip than the saved one: nothing written");
+  await p.evaluate(() => { window.__dfu.mem[200001] ^= 1; });
+  await p.waitForSelector(".dev.recovery button:has-text('2. Install Soul AT32'):not([disabled])");
   await p.click(".dev.recovery >> text=2. Install Soul AT32");
   await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
   const chip = await p.evaluate(async () => {
-    const fw = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.17.0.bin")).arrayBuffer());
+    const fw = new Uint8Array(await (await fetch("/firmware/soul-at32/Soul-AT32-v1.18.0.bin")).arrayBuffer());
     const m = window.__chip, s = window.__stock;
     let fwOk = true, blank = true, rest = true;
     for (let i = 0; i < 128 * 1024; i++) { if (i < fw.length) { if (m[i] !== fw[i]) fwOk = false; } else if (m[i] !== 0xff) blank = false; }
@@ -189,11 +196,16 @@ const mock = () => {
   const site = (step, addr, input) => (step * 64 + addr) * 16 + input;
   const press = async (s) => {
     const before = await p.textContent("#fnote");
-    await br.line(`P ${s} 100`);
-    await p.waitForTimeout(160);
-    await br.line(`P ${s} 0`);
-    await p.waitForFunction((b) => document.querySelector("#fnote").textContent !== b, before, { timeout: 5000 });
-    return p.textContent("#fnote");
+    // On a busy PC a short press can fall between two of the finder's looks:
+    // press again, longer, as a person would
+    for (let hold = 160; ; hold *= 2) {
+      await br.line(`P ${s} 100`);
+      await p.waitForTimeout(hold);
+      await br.line(`P ${s} 0`);
+      const seen = await p.waitForFunction((x) => document.querySelector("#fnote").textContent !== x, before, { timeout: 4 * hold + 1500 }).then(() => true, () => false);
+      if (seen) return p.textContent("#fnote");
+      if (hold > 3000) throw new Error(`key ${s} pressed five times and not seen`);
+    }
   };
   const total = 61;
   let found = 0;

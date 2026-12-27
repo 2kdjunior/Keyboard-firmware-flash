@@ -35,6 +35,17 @@
 // ...; MadLions V2; SOUL_AT32_VENDOR) have the room and get all of 2.10.
 #if !defined(SOUL_AT32_VENDOR)
 #define SOUL_LEAN 1
+// Key filter 2 (matrix_filter2.h): the constants for this many us a scan
+// until the scan's own time is known
+#if !defined(MATRIX_OLD_FILTER)
+#define MATRIX_FILTER2 600
+// (a noisy key keeps the filter it had: no new false presses there)
+#define MF2_CALM_MOST 90
+#endif
+// The scan runs by itself (3.0, src/soul_at32.c "The chain")
+#if !defined(SA_NO_CHAIN)
+#define SA_CHAIN 1
+#endif
 #endif
 #include "soul_at32.h"
 
@@ -42,15 +53,21 @@
 // descriptors, and full speed is used when the board is wired that way
 #define BOARD_TUD_RHPORT (board_usb_rhport())
 
+#if !defined(DEFAULT_ACTIVE_PROFILES)
 #define DEFAULT_ACTIVE_PROFILES 4
+#endif
+#if !defined(DEFAULT_ACTIVE_LAYERS)
 #define DEFAULT_ACTIVE_LAYERS 4
+#endif
 
 // Bootmagic: hold Esc while plugging in -> the chip's recovery mode
 #define BOOTMAGIC_KEY (sa_key(0))
 #define BOOTMAGIC_REL_MARGIN 400
 #define BOOTMAGIC_MIN_ADC 0
 
+#if !defined(SOUL_SETTINGS_OFFSET)
 #define SOUL_SETTINGS_OFFSET 12288
+#endif
 #if !defined(SOUL_AT32_VENDOR)
 // The generic build has almost no flash left (2.10): no main-loop speed
 // counters (STATS 0xB3 is refused) and no live learning
@@ -86,7 +103,9 @@
 #define MATRIX_RT_GUARD 5
 #define MATRIX_BOTTOM_CAPTURE_MS 180000
 // The event log (0xB4 / 0xB6) with 64 events, not 256: RAM (96 KB here)
+#if !defined(SOUL_EVENTS)
 #define SOUL_EVENTS 64
+#endif
 // A key at rest or under a resting finger costs a tenth of a moving one (r7,
 // src/matrix.c "Quiet keys"). -DMATRIX_NO_QUIET_KEYS: every key costs the
 // same, as before (tests/sa_quiet_run.sh compares the two)
@@ -132,4 +151,31 @@
 // Soul AT32 settings have only ever had this version (the migrations
 // describe older layouts with the lighting in the middle)
 #define EECONFIG_NO_MIGRATION 1
+#endif
+
+#if defined(SA_CHAIN)
+// The scan that runs by itself (src/soul_at32.c "The chain"), and what it
+// makes possible
+// Work while it settles (r6): the matrix gets the keys a column at a time
+// (hardware/at32f405xx/board_def.h)
+#define SA_SETTLE_WORK 1
+// The wait after the select lines change until the keyboard has learnt a
+// shorter one (us, "Learnt settle"), wirings the key finder saved without
+// their own times
+#define SA_PLAY_SETTLE_US 20
+#if !defined(SA_MADLIGHT_SETTLE_US)
+#define SA_MADLIGHT_SETTLE_US SA_PLAY_SETTLE_US
+#endif
+// The chain counts its frames (ANALOG_HAS_FRAME_COUNT); the key filter stays
+// what it was without (MATRIX_EMA_ALPHA_EXPONENT, MATRIX_LOOP_FAST_DELTA)
+#define MATRIX_FRAME_EMA_EXPONENT 3
+#define MATRIX_FRAME_EMA_FAST_DELTA 64
+// The matrix tells the layout when a key changed and runs it after each
+// column: a change goes to USB in the middle of the scan (src/layout.c)
+#define MATRIX_CHANGE_HOOK 1
+#if defined(MATRIX_QUIET_KEYS) && defined(MATRIX_FILTER2) && defined(MATRIX_COMMON_MODE)
+// (round 8) Keys that move or are held are read between the addresses of the
+// scan (src/matrix.c "Live read")
+#define MATRIX_LIVE 1
+#endif
 #endif

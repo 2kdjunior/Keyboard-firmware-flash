@@ -1,14 +1,21 @@
 // Soul HE desktop program: the Soul 68 HE app in its own window, with USB
 // (WebHID) access to keyboards, the bundled firmware, and a stock backup.
-const { app, BrowserWindow, protocol, net, ipcMain, session, shell, dialog, Tray, Menu } = require("electron");
+const T0 = Date.now();
+const { app, BrowserWindow, protocol, net, ipcMain: ipc, session, shell, dialog, Tray, Menu, powerMonitor, powerSaveBlocker } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
-const { pathToFileURL } = require("node:url");
 const { openCatcher } = require("./catcher");
 const { registerWatcherIpc } = require("./watcher");
 const { registerUpdWatchIpc } = require("./updwatch");
 const { registerPcScanIpc } = require("./pcscan");
-const { createBackground } = require("./tray");
+const { createBackground, startsHidden } = require("./tray");
+const { registerRecordIpc } = require("./record");
+const { createLog, scrubber, reportText } = require("./logbook");
+const { docsOf, keepFile, createWriting } = require("./keep");
+let docsAt = "";
+const docs = () => docsAt || (docsAt = docsOf(app));
+const { createBackups } = require("./backups");
+const { createNewVersion } = require("./newver");
 
 // One copy at a time (2.25): a second copy would fight the first for the
 // keyboard. Opening it again shows the copy that runs (perhaps in the tray).
@@ -16,6 +23,26 @@ if (!app.requestSingleInstanceLock()) app.exit(0);
 
 const WEB = path.join(__dirname, "web");
 const ORIGIN = "app://soul";
+
+// The program's own log (3.0): what went wrong, for "Save a report". It stays
+// on this PC, with names and folders taken out as it is written.
+const scrub = scrubber({ more: [app.getPath("userData"), docs(), process.env.PORTABLE_EXECUTABLE_DIR] });
+const log = createLog({ dir: path.join(app.getPath("userData"), "logs"), scrub });
+log.write("start", `Soul HE ${app.getVersion()}`);
+process.on("uncaughtException", (e) => log.write("program error", e));
+process.on("unhandledRejection", (e) => log.write("program error", e));
+app.on("child-process-gone", (e, d) => { if (d.reason !== "clean-exit") log.write("part stopped", `${d.type} ${d.name || ""} ${d.reason} ${d.exitCode}`); });
+
+// Only Soul HE's own page may ask the program for anything: a maker's page
+// (recording window) has no way in, and is refused here even if it found one
+const ours = (e) => { try { return new URL(e.senderFrame.url).protocol === "app:"; } catch { return false; } };
+const ipcMain = {
+  handle: (channel, fn) => ipc.handle(channel, async (e, ...a) => {
+    if (!ours(e)) throw new Error("not allowed");
+    try { return await fn(e, ...a); } catch (err) { log.write(channel, err.message); throw err; }
+  }),
+  on: (channel, fn) => ipc.on(channel, (e, ...a) => { if (ours(e)) fn(e, ...a); }),
+};
 // Keyboards this program may see: MadLions/ATK, the Soul firmware (pid.codes
 // 1209:0001), and other brands' Hall effect boards (only to say what each one
 // needs; nothing is sent to them). NuPhy's 19F5 is shared with some DrunkDeer
@@ -72,6 +99,7 @@ const SONIX_USB = [
   { vendorId: 0x0c45, productId: 0x80b1 }, { vendorId: 0x0c45, productId: 0x8043 },   // AJAZZ AK820 / AK980 MAX HE (Sonix)
   { vendorId: 0x0c45, productId: 0x8092 },   // Epomaker HE80
   { vendorId: 0x0c45, productId: 0x80b5 },   // Langtu BOOM68
+  { vendorId: 0x0c45, productId: 0x80f4 }, { vendorId: 0x0c45, productId: 0x0256 }, { vendorId: 0x0c45, productId: 0x80d6 },   // Dark Project Frame 83, IO Type 68 / 84
   { vendorId: 0x0c45, productId: 0x80ac },   // Red Square Alumix 104 Yotei
   { vendorId: 0x30fa, productId: 0x1440 },   // Fantech ATOM HE68
 ];
@@ -79,11 +107,39 @@ const isRecovery = (d) => RECOVERY.some((r) => r.vendorId === d.vendorId && r.pr
   || WCH_ISP.some((r) => r.vendorId === d.vendorId && r.productId === d.productId)
   || SONIX_USB.some((r) => r.vendorId === d.vendorId && r.productId === d.productId);
 
+// Any keyboard (3.0): besides the makers above, the page may see any HID device
+// that has a part of its maker's own (usage page FF00 and up: where settings
+// and updates go), and so nearly every Hall effect keyboard and its update
+// mode. The page lists only what app/devices.mjs or app/route.mjs knows how to
+// treat, and app/sendguard.mjs still checks every report it sends. A plain
+// keyboard or mouse with no such part stays invisible.
+const hasMakerPart = (d) => (d.collections || []).some((c) => c.usagePage >= 0xff00);
+// USB devices the page named (allow-device): the update mode in a recording
+const named = new Set();
+const isNamed = (d) => named.has(`${d.vendorId}:${d.productId}`);
+const mayHid = (d) => VENDORS.has(d.vendorId) || isProbeHid(d) || hasMakerPart(d) || isNamed(d);
+
 protocol.registerSchemesAsPrivileged([
-  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
+  { scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } },
 ]);
 
+// Besides USB (asked through the handlers below), the page may only copy text
+const PAGE_MAY = new Set(["hid", "usb", "clipboard-sanitized-write"]);
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json",
+  ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
+
+// The page loads only its own files: no scripts, frames or calls to the web
+const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
+
+// Nothing here checks spelling, yet Chromium fetches a dictionary from Google
+// at every start as long as a language is set
+app.on("session-created", (s) => { try { s.setSpellCheckerLanguages([]); s.setSpellCheckerEnabled(false); } catch { /* the system's own checker: nothing to fetch */ } });
+
 let mainWin = null;
+// A box in the page is writing to a keyboard: awake, and closing asks first
+const writing = createWriting({ powerSaveBlocker, ask: () => dialog.showMessageBoxSync(mainWin, { type: "warning", buttons: ["Keep going", "Close anyway"], defaultId: 0, cancelId: 0, title: "Your keyboard is being written", message: "Soul HE is still writing to your keyboard.", detail: "If you close it now, the keyboard does not type until this is finished. It would wait for a firmware, and Soul HE can finish it later." }) === 1 });
+ipcMain.handle("writing", (e, on) => writing.set(on === true));
 function createWindow() {
   const win = mainWin = new BrowserWindow({
     width: 1180, height: 900, minWidth: 900, minHeight: 640,
@@ -92,50 +148,87 @@ function createWindow() {
     // started by Windows sign-in (--hidden): in the tray, no window
     show: !bg.hidden,
     // hidden in the tray, the page still switches profiles on time
-    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, backgroundThrottling: false },
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true, backgroundThrottling: false, spellcheck: false },
+  });
+  const wc = win.webContents;
+  wc.once("did-finish-load", () => log.write("start", `page ready after ${Date.now() - T0} ms`));
+  wc.on("console-message", (e) => { if (e.level === "error") log.write("page error", `${e.message} (${String(e.sourceId).split("/").pop()}:${e.lineNumber})`); });
+  wc.on("did-fail-load", (e, code, why, url, main) => { if (main) log.write("page did not open", `${why} ${code}`); });
+  wc.on("did-finish-load", () => writing.set(false));
+  wc.on("will-prevent-unload", (e) => { if (writing.mayLeave()) e.preventDefault(); });   // reload or close: this lets it go
+  wc.on("unresponsive", () => log.write("page", "not answering"));
+  // A page that crashed comes back by itself, once a minute at most
+  let again = 0;
+  wc.on("render-process-gone", (e, d) => {
+    log.write("page crashed", `${d.reason} ${d.exitCode}`);
+    if (d.reason === "clean-exit" || bg.quitting || Date.now() - again < 60000) return;
+    again = Date.now();
+    setTimeout(() => { if (!win.isDestroyed()) wc.reload(); }, 500);
   });
   win.loadURL(`${ORIGIN}/index.html`);
   // Closing hides to the tray while Switch by game is on (tray.js)
-  win.on("close", (e) => bg.onClose(e, win));
+  win.on("close", (e) => {
+    // a keyboard half way through its maker's update has no firmware on it
+    if (recording.updating && !bg.quitting) {
+      const n = dialog.showMessageBoxSync(win, { type: "warning", buttons: ["Keep going", "Close anyway"], defaultId: 0, cancelId: 0, title: "The update is still running", message: "Your keyboard's update is still running.", detail: "Closing Soul HE now closes the maker's page too, and can leave the keyboard without firmware." });
+      if (n === 0) { e.preventDefault(); return; }
+    }
+    if (!writing.mayLeave()) { e.preventDefault(); return; }
+    bg.onClose(e, win);
+  });
+  win.on("closed", () => app.quit());        // a maker's window left open does not keep the program running
+  win.on("query-session-end", (e) => { if (writing.on) e.preventDefault(); });   // Windows says that this program is busy
   win.on("session-end", () => { bg.quitting = true; });   // Windows signing out or shutting down
-  win.on("show", () => bg.update());
-  win.on("hide", () => bg.update());
+  // The page stops drawing and reading live views while nobody can see it
+  const seen = () => { bg.update(); if (!win.isDestroyed()) win.webContents.send("window-seen", win.isVisible() && !win.isMinimized()); };
+  for (const ev of ["show", "hide", "minimize", "restore"]) win.on(ev, seen);
+  wc.on("did-finish-load", seen);
   // Links to the web open in the normal browser
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith(ORIGIN)) e.preventDefault(); });
 }
 
 app.whenReady().then(() => {
-  protocol.handle("app", (req) => {
+  protocol.handle("app", async (req) => {
     const rel = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, "");
     const file = path.normalize(path.join(WEB, rel));
-    if (!file.startsWith(WEB)) return new Response("no", { status: 403 });
-    return net.fetch(pathToFileURL(file).toString());
+    if (!file.startsWith(WEB + path.sep)) return new Response("no", { status: 403 });
+    // read here instead of through net.fetch: over a hundred small files at each start
+    let body;
+    try { body = await fs.promises.readFile(file); } catch { return new Response("no", { status: 404 }); }
+    const headers = { "content-type": TYPES[path.extname(file)] || "application/octet-stream" };
+    if (file.endsWith(".html")) headers["content-security-policy"] = CSP;
+    return new Response(body, { headers });
   });
+  Menu.setApplicationMenu(menu());
   const ses = session.defaultSession;
-  // Only our own pages get USB, and only for the keyboards above
+  // Only our own page gets USB, and only for the devices above
   ses.setPermissionCheckHandler((wc, permission, origin) => (permission === "hid" || permission === "usb") && origin === ORIGIN);
-  // WebUSB only for the chip recovery modes this program writes in, and debug probes
-  ses.setDevicePermissionHandler((d) => d.origin === ORIGIN && (d.deviceType === "hid" ? VENDORS.has(d.device.vendorId) || isProbeHid(d.device)
-    : d.deviceType === "usb" && (isRecovery(d.device) || isProbe(d.device))));
+  ses.setPermissionRequestHandler((wc, permission, cb, d) => cb(PAGE_MAY.has(permission) && String(d.requestingUrl || "").startsWith(ORIGIN + "/")));
+  // WebUSB only for the chip recovery modes this program writes in, debug probes, and an update mode the page named
+  ses.setDevicePermissionHandler((d) => d.origin === ORIGIN && (d.deviceType === "hid" ? mayHid(d.device) : d.deviceType === "usb" && (isRecovery(d.device) || isProbe(d.device) || isNamed(d.device))));
   ses.on("select-usb-device", (event, details, callback) => {
     event.preventDefault();
-    const pick = details.deviceList.find(isRecovery) || details.deviceList.find(isProbe);
+    const pick = details.deviceList.find(isNamed) || details.deviceList.find(isRecovery) || details.deviceList.find(isProbe);
     callback(pick ? pick.deviceId : "");
   });
   ses.on("select-hid-device", (event, details, callback) => {
     event.preventDefault();
     // a keyboard request lists only keyboards (it filters by their vendor IDs);
     // a probe request may also list keyboards with a vendor page, so a probe wins
-    const pick = details.deviceList.find(isProbeHid) || details.deviceList.find((d) => VENDORS.has(d.vendorId));
+    const pick = details.deviceList.find(isNamed) || details.deviceList.find(isProbeHid) || details.deviceList.find((d) => VENDORS.has(d.vendorId)) || details.deviceList.find(hasMakerPart);
     callback(pick ? pick.deviceId : "");
   });
+  bg.moved();
   createWindow();
   bg.update();
+  // Awake again: the keyboard may have come back without saying so
+  powerMonitor.on("resume", () => { log.write("power", "awake again"); if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("woke"); });
 });
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", () => { bg.quitting = true; });
-app.on("second-instance", () => bg.show());
+app.on("before-quit", (e) => { if (!writing.mayLeave()) { e.preventDefault(); return; } bg.quitting = true; recording.quit(); });
+// Opened again: show the copy that runs. Not when Windows' sign-in entry did it.
+app.on("second-instance", (e, argv) => { if (!startsHidden(argv)) bg.show(); });
 
 // Game watcher (off until the page turns it on): the name of the program in
 // front, so the page can switch profile per game. The
@@ -158,7 +251,7 @@ require("./wincheck").registerWinCheckIpc(ipcMain);
 // The bundled firmware file (path inside web/, checked to stay inside it)
 ipcMain.handle("read-bundled", (e, rel) => {
   const file = path.normalize(path.join(WEB, rel));
-  if (!file.startsWith(path.join(WEB, "firmware"))) throw new Error("not a bundled firmware file");
+  if (!file.startsWith(path.join(WEB, "firmware") + path.sep)) throw new Error("not a bundled firmware file");
   return new Uint8Array(fs.readFileSync(file));
 });
 
@@ -169,6 +262,56 @@ ipcMain.handle("open-catcher", (e, url) => openCatcher(String(url), (msg) => {
   if (msg.type === "caught") msg.item.bytes = new Uint8Array(fs.readFileSync(msg.item.file));
   mainWin.webContents.send("catcher", msg);
 }));
+
+// Record my keyboard's own update (3.0): the maker's page in the same kind of
+// window, with every packet between it and the keyboard written down, or a
+// maker's Windows program through USBPcap (see record.js)
+const recording = registerRecordIpc(ipcMain, () => mainWin, { app, log: log.write });
+
+// The update mode in a recording (app/learn): the page names it by its IDs, so
+// it can be opened when it shows up. Only while the program runs.
+ipcMain.handle("allow-device", (e, vid, pid) => {
+  if (![vid, pid].every((v) => Number.isInteger(v) && v >= 0 && v <= 0xffff) || !vid || named.size > 100) throw new Error("not a USB device");
+  named.add(`${vid}:${pid}`);
+  return true;
+});
+
+// "Save a report": one text file to send when something is wrong (logbook.js).
+// info: { devices, usb, notes } from the page; from the menu, the page is
+// asked for what it sees.
+function saveReport(info = {}) {
+  const list = (v) => (Array.isArray(v) ? v : []);
+  const text = reportText({ version: app.getVersion(), devices: list(info.devices), usb: list(info.usb), notes: info.notes || "", log: log.tail(200), scrub });
+  const folder = path.join(docs(), "Soul HE", "reports");
+  fs.mkdirSync(folder, { recursive: true });
+  const file = path.join(folder, `soul-he-report-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.txt`);
+  fs.writeFileSync(file, text);
+  return file;
+}
+ipcMain.handle("save-report", (e, info) => { const file = saveReport(info || {}); shell.showItemInFolder(file); return file; });
+const SEEN = `Promise.all([navigator.hid?.getDevices() ?? [], navigator.usb?.getDevices() ?? []]).then(([h, u]) => ({
+  devices: h.map((d) => ({ vendorId: d.vendorId, productId: d.productId, productName: d.productName, collections: d.collections.map((c) => ({ usagePage: c.usagePage, usage: c.usage })) })),
+  usb: u.map((d) => ({ vendorId: d.vendorId, productId: d.productId, productName: d.productName })) }))`;
+async function reportFromMenu() {
+  let info = {};
+  try { info = await Promise.race([mainWin.webContents.executeJavaScript(SEEN), new Promise((r) => setTimeout(() => r({}), 3000))]); } catch { /* the page is gone: the log says why */ }
+  shell.showItemInFolder(saveReport(info));
+}
+const openDocs = (sub) => { const f = path.join(docs(), "Soul HE", sub); fs.mkdirSync(f, { recursive: true }); shell.openPath(f); };
+ipcMain.handle("open-folder", (e, sub) => { if (!["backups", "reports", "recordings"].includes(sub)) throw new Error("not a folder of this program"); openDocs(sub); });
+// The menu (press Alt). The usual copy and paste keys come with "Edit".
+const menu = () => Menu.buildFromTemplate([
+  { label: "Soul HE", submenu: [
+    { label: "Save a report…", click: reportFromMenu },
+    { label: "Open the backups folder", click: () => openDocs("backups") },
+    { label: "Open the recordings folder", click: () => openDocs("recordings") },
+    { type: "separator" },
+    { label: "Reload the page", accelerator: "CmdOrCtrl+R", click: () => mainWin?.webContents.reload() },
+    { label: "Quit", accelerator: "CmdOrCtrl+Q", click: () => app.quit() },
+  ] },
+  { role: "editMenu", label: "Edit" },
+  { label: "View", submenu: [{ role: "zoomIn" }, { role: "zoomOut" }, { role: "resetZoom" }, { role: "togglefullscreen" }] },
+]);
 
 // Updater watcher (off until the page turns it on, stops by itself after 15
 // minutes): copies firmware-looking files a maker's updater program puts in
@@ -186,13 +329,13 @@ app.on("will-quit", () => pcScan.stop());
 
 // Read back a file this program saved (stock downloads), to check it
 ipcMain.handle("read-saved", (e, file) => {
-  const root = path.join(app.getPath("documents"), "Soul HE");
+  const root = path.join(docs(), "Soul HE");
   const p = path.normalize(String(file));
   if (!p.startsWith(root + path.sep)) throw new Error("not a file this program saved");
   return new Uint8Array(fs.readFileSync(p));
 });
 ipcMain.handle("show-folder", (e, folder) => {
-  const root = path.join(app.getPath("documents"), "Soul HE");
+  const root = path.join(docs(), "Soul HE");
   const p = path.normalize(String(folder));
   if (p === root || p.startsWith(root + path.sep)) shell.openPath(p);
 });
@@ -201,34 +344,43 @@ ipcMain.handle("show-folder", (e, folder) => {
 // Documents\Soul HE\settings-backup (plain JSON, a name the page picks)
 ipcMain.handle("save-settings", (e, name, text) => {
   if (!/^[\w.-]{1,80}\.json$/.test(name) || typeof text !== "string" || text.length > 1e6) throw new Error("bad settings file");
-  const folder = path.join(app.getPath("documents"), "Soul HE", "settings-backup");
+  const folder = path.join(docs(), "Soul HE", "settings-backup");
   fs.mkdirSync(folder, { recursive: true });
   const file = path.join(folder, name);
   fs.writeFileSync(file, text);
   return file;
 });
 
+// The keyboard's settings, kept by itself (backups.js, app/autobackup.mjs)
+const backups = createBackups({ folder: () => path.join(docs(), "Soul HE", "backups") });
+ipcMain.handle("backup-keep", (e, name, text) => backups.keep(name, text));
+ipcMain.handle("backup-list", () => backups.list());
+ipcMain.handle("backup-read", (e, name) => backups.read(name));
+
+// "Soul HE 3.0.1 is out" (newver.js): null asks (once a day at most), true or
+// false turns it on or off. The page only gets a version and a link.
+const newVersion = createNewVersion({ dir: app.getPath("userData"), version: app.getVersion(), fetch: (u, o) => net.fetch(u, o) });
+ipcMain.handle("new-version", (e, on) => (typeof on === "boolean" ? newVersion.set(on) : newVersion.check()));
+ipcMain.handle("open-new-version", async () => { const l = (await newVersion.check()).latest; if (l) shell.openExternal(l.url); return !!l; });
+
 // Firmware files the auto-build used and made: the keyboard's stock file in
 // Documents\Soul HE\stock-backup, the Soul file built for it in ...\built
 ipcMain.handle("save-firmware", (e, kind, name, bytes) => {
   const sub = { stock: "stock-backup", built: "built" }[kind];
-  if (!sub || !/^[\w.-]{1,100}\.bin$/.test(String(name)) || !(bytes instanceof Uint8Array) || bytes.length > 1 << 20) throw new Error("bad firmware file");
-  const folder = path.join(app.getPath("documents"), "Soul HE", sub);
-  fs.mkdirSync(folder, { recursive: true });
-  const file = path.join(folder, name);
-  fs.writeFileSync(file, bytes);
-  return file;
+  if (!sub || !/^[\w.-]{1,100}\.bin$/.test(String(name)) || !(bytes instanceof Uint8Array) || bytes.length > 4 << 20) throw new Error("bad firmware file");
+  const folder = path.join(docs(), "Soul HE", sub);
+  return keepFile(folder, name, bytes, { replace: kind === "built" });   // read back from the disk
 });
 
 // Keyboard info as a text file in Documents\Soul HE\keyboard-info, opened in
 // Notepad (or whatever opens .txt files) so it can be read or sent on
 ipcMain.handle("save-info", async (e, name, text) => {
-  if (!/^[\w.-]{1,80}\.txt$/.test(name) || typeof text !== "string" || text.length > 1e6) throw new Error("bad info file");
-  const folder = path.join(app.getPath("documents"), "Soul HE", "keyboard-info");
+  if (!/^[\w.-]{1,80}\.(txt|json)$/.test(name) || typeof text !== "string" || text.length > 1e6) throw new Error("bad info file");
+  const folder = path.join(docs(), "Soul HE", "keyboard-info");
   fs.mkdirSync(folder, { recursive: true });
   const file = path.join(folder, name);
   fs.writeFileSync(file, text.replace(/\r?\n/g, "\r\n"));
-  shell.openPath(file);
+  if (/txt$/.test(name)) shell.openPath(file); else shell.showItemInFolder(file);   // .json: to pass on
   return file;
 });
 
@@ -242,7 +394,7 @@ ipcMain.handle("download-stock", async (e, vid, boot, name = "", given = []) => 
   if (vid !== 0x373b || !Number.isInteger(boot) || boot < 0 || boot > 0xffff) throw new Error("not a MadLions keyboard");
   const ok = Array.isArray(given) && given.length <= 6 && given.every((m) => typeof m === "string" && /^[A-Za-z0-9-]{1,32}$/.test(m));
   const marks = ok && given.length ? given : /60|63/.test(String(name)) ? ["Mad60", "Mad68"] : ["Mad68", "Mad60"];
-  const folder = path.join(app.getPath("documents"), "Soul HE", "stock-backup");
+  const folder = path.join(docs(), "Soul HE", "stock-backup");
   fs.mkdirSync(folder, { recursive: true });
   const files = [];
   const model = String(name).replace(/^MADLIONS /, "").replace(/[^\w]+/g, "-");
@@ -259,8 +411,7 @@ ipcMain.handle("download-stock", async (e, vid, boot, name = "", given = []) => 
         const bin = await net.fetch(entry.file);
         if (!bin.ok) continue;
         const dest = path.join(folder, `${model || mark}_${suffix.replace(/[/-]/g, "")}_v${String(entry.version).replace(/[^\w.]/g, "")}.bin`);
-        fs.writeFileSync(dest, Buffer.from(await bin.arrayBuffer()));
-        files.push(dest);
+        files.push(keepFile(folder, path.basename(dest), Buffer.from(await bin.arrayBuffer())));
       }
     }
     if (files.length) break;

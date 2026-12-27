@@ -1,0 +1,51 @@
+{
+ "format": "soul-any",
+ "v": 1,
+ "chip": "n32g43x",
+ "name": "N32G43x (N32G432 / N32G435)",
+ "keyboard": "soul-any-n32g43x-small",
+ "version": "1.18.0",
+ "size": 54020,
+ "sha256": "a8f9e9382cd0aa718cb17c49498146eb881e96f24dcd11c66f02f71912139712",
+ "app": "0x08004000",
+ "pages": "0x0801c000",
+ "image_at": 328,
+ "cfg_at": 344,
+ "vtor_align": 512,
+ "flash_base": "0x08000000",
+ "ram_kb": 32,
+ "min_flash_kb": 128,
+ "layout": "pages",
+ "pages_size": 14336,
+ "page": 2048,
+ "store_kb": 14,
+ "relocs": {
+  "app": "AQAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAguBxAAAADQA6wBjgTJAgBbAQIAhggADY0GHb0CY70CGDUmcNoCvgPeBb4BPgvnAQFClwEeAAAAAAAAAACNBBpyAAAAAAAAAAAAMQJQAAAAAAAAbQABjAHdAYYFAAMAHqQBxgKwAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcbIBrAEFAPYD1wECAtQBAL4BC2TWDAEAAgJ8AAAAAAAaAAAAAACVAgAT",
+  "pages": ""
+ },
+ "odd": {
+  "app": [],
+  "pages": []
+ },
+ "reloc_count": {
+  "app": 229,
+  "pages": 0
+ },
+ "proof": [
+  {
+   "app": "0x08002000",
+   "pages": "0x0801c000",
+   "sha256": "9273db7d92d6cd677bdb7c0b03ce5aca04049c520f63973798428e141d1565ad"
+  },
+  {
+   "app": "0x08005000",
+   "pages": "0x0801c800",
+   "sha256": "3e3c92ad12451175731e748b32fc7cd060bbed39b67f4f8937a74e2cfc9ad3d0"
+  },
+  {
+   "app": "0x08003000",
+   "pages": "0x0801a000",
+   "sha256": "1a4337c1c3e3d12a9cba74012517f733fc160a8ab4d16626c121d64206041f9e"
+  }
+ ]
+}

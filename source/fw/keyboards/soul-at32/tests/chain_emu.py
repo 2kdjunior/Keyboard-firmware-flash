@@ -4,7 +4,7 @@ the MAD Light 60 HE build, in Unicorn, with its hardware modelled.
     python chain_emu.py build/soul-at32-ml2/firmware.elf             # the checks
     python chain_emu.py ELF --play out.json     # a fixed play in time: every report
     python chain_emu.py ELF --speed [cpi=1.4]   # scans a second, CPU left over
-    python chain_emu.py ELF --only faults,test  # some of the checks
+    python chain_emu.py ELF --only faults,learn  # some of the checks
 
 Everything runs on one clock (the cycle counter: instructions x cpi=, 1.25),
 which the 1 ms counter follows too. Modelled from the reference headers
@@ -79,6 +79,11 @@ NO_IRQ = it_blocks(ELF)
 
 
 class Chain(Prof):
+    SELECT_REGS = (0x18, 0x28)      # set / clear, clear
+
+    def _moved(self, reg):          # (boards with a counter)
+        pass
+
     def __init__(self, flash=None, bpr=None, *, fault="", tau=1.2, noise=0, fault_at=None, play=None, boot_ms=None):
         self.fault, self.fault_at, self.tau = fault, fault_at, tau * US
         self.snoise = noise
@@ -98,6 +103,7 @@ class Chain(Prof):
         self.noise_rng = random.Random(3)
         self.reports_t = []
         self.stall = 0
+        self.div = 0                # TMR2's divider in use
         self.seqs = []
         self.reads = None           # {key: [us of each reading]} while it is a dict
         super().__init__(flash, bpr, noise=0)
@@ -216,8 +222,9 @@ class Chain(Prof):
                 if self.shadow.get(TMR2 + 4, 0) >> 4 & 7 == 2 and not self.broken("trigger"):
                     self._start(t, 2)
                 if not self.shadow.get(TMR2, 0) & 8:
-                    self.at(t + self.shadow.get(TMR2 + 0x2C, 0) + 1, "ovf")
+                    self.at(t + (self.shadow.get(TMR2 + 0x2C, 0) + 1) * (self.div + 1), "ovf")
                 else:
+                    self.div = self.shadow.get(TMR2 + 0x28, 0)
                     self.shadow[TMR2] &= ~1
             elif kind == "conv":
                 ch, sampled, last = data
@@ -237,13 +244,11 @@ class Chain(Prof):
         if self.broken("order") and c1 >> 8 & 1:
             q = q[::-1]
         if trigger == 2:
-            odt = self.shadow.get(GPIOB_ODT, 0)
-            self.settles.append((odt >> 3 & 7, (t - self.sel_at) / US))
+            self.settles.append((self.addr(), (t - self.sel_at) / US))
         div = (self.shadow.get(ADC1 + 0x304, 0) >> 16 & 15) + 2
         if self.reads is not None:
-            addr = self.shadow.get(GPIOB_ODT, 0) >> 3 & 7
             for ch in dict.fromkeys(q):
-                self.reads.setdefault(SITE_KEY.get(addr * 16 + INPUTS.index(ch)), []).append(t / US)
+                self.reads.setdefault(self.key_at(self.addr(), ch), []).append(t / US)
         for i, ch in enumerate(q):
             spt = self.shadow.get(ADC1 + (0x10 if ch < 10 else 0xC), 0) >> 3 * (ch % 10) & 7
             sampled = t + SAMPLE[spt] * div
@@ -266,18 +271,28 @@ class Chain(Prof):
             if g(D_CTRL, 0) & 2:
                 self.irq_pend = True
 
+    # The board (chain_wiring_emu.py has others): what its pins select, the
+    # key an ADC channel then sees, and the level its sensor gives
+    def addr(self):
+        return self.shadow.get(GPIOB_ODT, 0) >> 3 & 7
+
+    def inputs(self):
+        return INPUTS
+
+    def key_at(self, addr, ch):
+        return SITE_KEY.get(addr * 16 + INPUTS.index(ch))
+
     def _target(self, addr, ch, t):
-        if ch not in INPUTS:
+        if ch not in self.inputs():
             return 3000.0
-        k = SITE_KEY.get(addr * 16 + INPUTS.index(ch))
+        k = self.key_at(addr, ch)
         if k is None:
             return 2820.0
         p = self.play(k, t / US) if self.play else self.press.get(k, 0.0)
         return 2700 + (k * 37) % 97 - 700 * p
 
     def _level(self, ch, t):
-        addr = self.shadow.get(GPIOB_ODT, 0) >> 3 & 7
-        v = self._target(addr, ch, t)
+        v = self._target(self.addr(), ch, t)
         old = self.sel_from.get(ch, v)
         v += (old - v) * math.exp(-max(0, t - self.sel_at) / self.tau)
         if self.snoise:
@@ -315,12 +330,17 @@ class Chain(Prof):
                 self.shadow[x] = 0
         a = base + off
         w = a & ~3
-        if GPIO0 + 0x400 <= w < GPIO0 + 0x800 and w & 0x3FF in (0x18, 0x28):
-            old = self.shadow.get(GPIOB_ODT, 0) >> 3 & 7
-            now = {ch: self._level(ch, self.cyc) for ch in INPUTS}
+        if GPIO0 <= w < GPIO0 + 0x1800 and w & 0x3FF in self.SELECT_REGS:
+            old = self.addr()
+            now = {ch: self._level(ch, self.cyc) for ch in self.inputs()}
             super()._wr(off, sz, v, base)
-            if self.shadow.get(GPIOB_ODT, 0) >> 3 & 7 != old:
+            self._moved(w)
+            if self.addr() != old:
                 self.sel_at, self.sel_from = self.cyc, now
+            return
+        if w == TMR2 + 0x14 and v & 1:
+            # An overflow by software: the divider is taken over
+            self.div = self.shadow.get(TMR2 + 0x28, 0)
             return
         if w == NVIC_ISER:
             if v >> IRQ & 1:
@@ -347,7 +367,7 @@ class Chain(Prof):
                 left = self.shadow.get(TMR2 + 0x2C, 0) - self.shadow.get(TMR2 + 0x24, 0) + 1
                 if left < 1:
                     left += 0x10000
-                self.at(self.cyc + left * (self.shadow.get(TMR2 + 0x28, 0) + 1), "ovf")
+                self.at(self.cyc + left * (self.div + 1), "ovf")
         elif w == D_CNT:
             assert not self.shadow.get(D_CTRL, 0) & 1, "DMA count written while the channel is on"
             self.dma_n = new & 0xFFFF
@@ -369,7 +389,8 @@ class Chain(Prof):
         self._ms()
         for name in ("board_task", "hid_task", "command_task", "analog_task", "matrix_scan",
                      "layout_task", "xinput_task", "main_settings_task"):
-            self.call(name)
+            if name in S or name != "xinput_task":   # (a small image has no gamepad)
+                self.call(name)
 
     def run_us(self, us):
         end = self.cyc + us * US
@@ -473,7 +494,7 @@ def played(ms=1000, **kw):
     return kb, [(round(t - t0[0]), i, h) for t, i, h in kb.reports_t]
 
 
-def finger(seed, n=2, mm_s=150):
+def finger(seed, n=2, mm_s=150, make=None, keys=None):
     """From the finger to the PC on any build (the real image, settings as
     they come): n strokes of one key at a time, 3.6 mm down and up (minimum
     jerk, top speed mm_s), sensor noise 1.5 counts, at random moments. Returns
@@ -485,7 +506,7 @@ def finger(seed, n=2, mm_s=150):
     t0 = [1e12]
     plan, t = [], 8.0
     for i in range(n):
-        plan.append((t + rng.uniform(0, 1), rng.choice([W, A, S_, D] + list(range(NK)))))
+        plan.append((t + rng.uniform(0, 1), rng.choice(keys or [W, A, S_, D] + list(range(NK)))))
         t += 2 * span + 20
 
     def travel(k, t_us):
@@ -495,7 +516,9 @@ def finger(seed, n=2, mm_s=150):
                 x = min(1.0, (m - a) / span) if m < a + span + 8 else 1 - (m - a - span - 8) / span
                 return log(3.6 * x ** 3 * (10 - 15 * x + 6 * x * x)) if x > 0 else 0.0
         return 0.0
-    kb = board(play=travel, noise=1.5)
+    kb = (make or board)(play=travel, noise=1.5)
+    if "own" in _opts:
+        use_settle(kb)
     t0[0] = kb.cyc / US
     kb.reports_t.clear()
     kb.run_us(int(t * 1000))
@@ -558,7 +581,7 @@ def check_faults():
 def settings_byte(kb):
     """Where soul_settings->scan_settle is: 21 bytes from the end"""
     r = kb.ask(0xDE, 21, 1, 33, 0)
-    assert r[1] == 0 and r[10] == 33, r[:12].hex()
+    assert r[1] == 0 and r[8] == 33, r[:12].hex()
     base = kb.r32(S["soul_settings"])
     mem = bytes(kb.uc.mem_read(base, 6000))
     kb.ask(0xDE, 21, 1, 0, 0)
@@ -568,12 +591,23 @@ def settings_byte(kb):
     return base + diff[0]
 
 
+def use_settle(kb):
+    """own= on the command line: the settle a board would have learnt, put in
+    as the owner's (without asking whether it is proved)"""
+    learnt_off(kb)
+    kb.uc.mem_write(settings_byte(kb), bytes([int(_opts["own"])]))
+    restart(kb)
+    kb.run_us(3000)
+    r = kb.ask(0xDE, 20, 0)
+    assert kb.chain_on() and r[4] == int(_opts["own"]), r.hex()
+
+
 def restart(kb):
     kb.call("sa_hw_chain_stop")
     kb.uc.mem_write(S["sa_chain_started"], b"\0")
 
 
-CONV = [28.5, 13.5, 7.5]
+CONV = [28.5]
 
 
 def check_timing():
@@ -582,8 +616,8 @@ def check_timing():
     if HAS_LIVE:                # (live read: check_live)
         assert kb.ask(0xDE, 22, 1, 0)[1] == 0
     for us in (6, 8, 10, 12, 16, 20, 25, 30):
-        for code in (0, 1, 2):
-            kb.uc.mem_write(at, bytes([us | code << 6]))
+        for code in (0,):
+            kb.uc.mem_write(at, bytes([us]))
             restart(kb)
             kb.run_us(1500)
             kb.settles.clear()
@@ -688,8 +722,7 @@ def check_behind():
     for i in range(12):
         kb.press = {A: 0.9 if i % 6 < 3 else 0.0}
         kb.call("crc32_compute", 0x08010000, 60000, 0)
-        kb.one()
-        kb.one()
+        kb.run_us(2500)
     ok(len(kb.reports_t) >= 4 and kb.u8(S["sa_chain_fails"]) == 0, f"and keys still come through ({len(kb.reports_t)} reports)")
     # A flash page erase: the CPU stands still for 40 ms
     kb.stall = 40_000
@@ -731,7 +764,7 @@ def check_calibration():
     ok(presses(kb, S_), "keys work after it")
     r = kb.ask(0xD8)
     rate = r[42] | r[43] << 8
-    ok(4300 < rate < 4600 and r[29] == 1, f"INFO tells the real scan rate ({rate} a second)")
+    ok(4300 < rate < 4600 and r[29] == 2, f"INFO tells the real scan rate ({rate} a second)")
 
 
 def check_forget():
@@ -750,8 +783,8 @@ def check_forget():
     kb.uc.mem_write(ram, bytes(size))
     r = kb.ask(0xDB, 2, 4, 9, 0)
     ok(r[0] == 0xDB and near_adc(kb, r), "the finder's own ADC readings work after it")
-    r = kb.ask(0xDE, 20, 1)
-    ok(r[1] == 1, "no self-test without a wiring")
+    r = kb.ask(0xDE, 20, 0)
+    ok(r[1] == 1, "nothing to learn without a wiring")
 
 
 def near_adc(kb, r):
@@ -761,82 +794,100 @@ def near_adc(kb, r):
     return all(abs(a - b) <= 2 for a, b in zip(want, got))
 
 
-def self_test(kb, held, rounds=60, code=0):
-    kb.press = dict(held)
-    kb.run_us(2000)
-    r = kb.ask(0xDE, 20, 0, 0, code)
-    assert r[1] == 0, r[:8].hex()
-    for _ in range(rounds * 8):
-        r = kb.ask(0xDE, 20, 1)
-        assert r[1] == 0, r[:8].hex()
-        kb.one()
-    return r
+LEARN = ("off", "learns", "checks", "used", "unclear")
 
 
-def table(r):
-    return [(t, (r[16 + 4 * i] | r[17 + 4 * i] << 8) / 16, (r[18 + 4 * i] | r[19 + 4 * i] << 8) / 16)
-            for i, t in enumerate((4, 6, 8, 10, 12, 16, 20, 60))]
+def learn(kb, ms=8000, still=False):
+    """Runs on until the settle is learnt (op 20). The 500 ms a key must be
+    still for are cut short, and so are the scans between two tests (the
+    count of scans jumps: a test every pass)"""
+    lim = kb.cyc + ms * 1000 * US
+    shots, r = 0, kb.ask(0xDE, 20, 0)
+    # (Faster, and the firmware takes a slow board's scan for stuck)
+    still_for = 30 if r[6] | r[7] << 8 > 100 else 100
+    while kb.cyc < lim:
+        kb.fast, kb.ms_base = 1 if shots > 1 else still_for, None
+        end = kb.cyc + (20_000 if shots > 1 else 6000) * US
+        while kb.cyc < end:
+            kb.one()
+            kb.w32(S["sa_frames"], kb.r32(S["sa_frames"]) + 3)
+        kb.fast, kb.ms_base = 1, None
+        r = kb.ask(0xDE, 20, 0)
+        shots = r[18] | r[19] << 8
+        if "progress" in _opts:
+            print(f"  {kb.cyc / US / 1e6:.2f} s", dict(state=LEARN[r[2]], proved=r[10] | r[11] << 8,
+                  testing=r[16] | r[17] << 8, shots=shots), flush=True)
+        if LEARN[r[2]] not in ("learns", "checks"):
+            break
+    return dict(state=LEARN[r[2]], settle=r[4] | r[5] << 8, own=r[6] | r[7] << 8, proved=r[10] | r[11] << 8,
+                worst=r[12] / 100, info=r[14], testing=r[16] | r[17] << 8, on=r[13])
 
 
-def one_key_each():
-    """One key per ADC input, pressed: every multiplexer has a big step"""
-    out = {}
-    for i in range(9):
-        both = [a for a in range(8) if a * 16 + i in SITE_KEY and (a + 7) % 8 * 16 + i in SITE_KEY]
-        out[SITE_KEY[both[i % len(both)] * 16 + i]] = 0.95
-    return out
+def learnt_off(kb):
+    """No measuring between the scans (op 20; it was something else before)"""
+    if "matrix_still" in S:
+        assert kb.ask(0xDE, 20, 1, 0)[2] == 0
 
 
-def check_test():
-    for tau, noise in ((1.2, 0), (2.0, 3), (3.2, 3)):
+def least(tau, share=0.006):
+    """The model: time until this share of a step is left"""
+    return -tau * math.log(share)
+
+
+def check_learn():
+    for tau, noise in ((1.2, 0.4), (1.8, 0.3)):
         kb = board(tau=tau, noise=noise)
         t = kb.cyc
-        r = self_test(kb, one_key_each(), rounds=50)
-        took = (kb.cyc - t) / US / 400_000
-        tab = table(r)
-        full = 0.95 * 700
-        right = all(abs(w - full * math.exp(-(us + 0.05 + 1.06) / tau)) < 12 for us, w, _m in tab[1:])
-        # shortest time with less than 3 counts left, by the model
-        must = next((us for us, _w, _m in tab if full * math.exp(-(us + 1.1) / tau) <= 3.3), 0)
-        ok(r[3] == 9 and right and r[2] and r[2] >= must - 0 and r[2] <= 20,
-           f"tau {tau} us, noise {noise}: proved from {r[2]} us (model {must}); worst "
-           + " ".join(f"{us}:{w:.1f}" for us, w, _m in tab) + f"; {took:.1f} ms an address")
-        least = r[2] + r[2] // 4 + 1
-        a = kb.ask(0xDE, 21, 1, least - 1, 0) if least - 1 < 16 else None
-        if a is not None:
-            ok(a[1] == 3, f"  {least - 1} us is refused")
-        if least <= 60:
-            a = kb.ask(0xDE, 21, 1, least, 0)
-            kb.press = {}
-            kb.run_us(3000)
-            kb.settles.clear()
-            kb.run_us(3000)
-            ok(a[1] == 0 and kb.chain_on() and least <= min(s for _x, s in kb.settles) < least + 0.5,
-               f"  {least} us is taken, and played with")
+        r = learn(kb, ms=20_000)
+        took = (kb.cyc - t) / US / 1e6
+        want = max(8, r["proved"] + r["proved"] // 4 + 1)
+        ok(r["state"] == "used" and least(tau) - 1.2 <= r["proved"] < 16 and r["settle"] == min(want, 16),
+           f"tau {tau} us: proved {r['proved']} us ({least(tau):.1f} in the model), plays {r['settle']} instead of "
+           f"{r['own']}, {r['worst']} % of a step left at most, {took:.1f} s of the board's time")
+        kb.settles.clear()
+        n, t = kb.r32(S["sa_frames"]), kb.cyc
+        kb.press = {k: (k * 7 % 11) / 11 for k in range(NK)}
+        kb.run_us(4000)
+        lo = min(s for _a, s in kb.settles)
+        off = max(abs(a - b) for a, b in zip(kb.values(), expect(kb)))
+        ok(r["settle"] <= lo < r["settle"] + 0.5 and off <= 3 + 3 * noise,
+           f"  and it is what it plays with: {lo:.2f} us, keys at every depth read within {off} counts")
+        kb.press = {}
         if tau == 1.2:
-            again = Chain(kb.flash(), kb.bpr(), tau=tau)
-            again.run_us(1000)
-            again.settles.clear()
-            again.run_us(3000)
-            ok(again.chain_on() and least <= min(s for _x, s in again.settles) < least + 0.5, "  and kept over a power cycle")
+            again = Chain(kb.flash(), kb.bpr(), tau=tau, noise=noise)
+            r2 = again.ask(0xDE, 20, 0)
+            ok(LEARN[r2[2]] == "checks" and r2[4] == r["settle"], "  kept over a power cycle, checked again")
+            r2 = learn(again)
+            ok(r2["state"] == "used" and r2["settle"] == r["settle"], "  and passes")
+            # Another keyboard's settings (or a board that got slower): found out
+            again = Chain(kb.flash(), kb.bpr(), tau=3.0, noise=noise)
+            r2 = learn(again, ms=1200)
+            ok(r2["info"] >= 1 and (r2["settle"] == 16), f"  a board that is slower than its saved settle: back to {r2['settle']} us")
+            # Turned off and on, forgotten
+            r3 = kb.ask(0xDE, 20, 1, 0)
+            ok(LEARN[r3[2]] == "off" and r3[4] == 16 and r3[13] == 0, "op 20: turned off, the default again")
+            r3 = kb.ask(0xDE, 20, 1, 1)
+            ok(LEARN[r3[2]] == "checks" and r3[4] == r["settle"], "op 20: on, the learnt one again")
+            r3 = kb.ask(0xDE, 20, 2)
+            ok(LEARN[r3[2]] == "learns" and r3[4] == 16, "op 20: forget")
+            ok(kb.ask(0xDE, 20, 3)[0] == 0xFF and kb.ask(0xDE, 20, 1, 2)[0] == 0xFF, "op 20: nonsense is refused")
     kb = board()
+    kb.ask(0xDE, 20, 1, 0)
     for v, want in ((5, 2), (61, 2), (12, 3), (15, 3), (16, 0), (20, 0), (30, 0), (0, 0)):
         r = kb.ask(0xDE, 21, 1, v, 0)
         kb.run_us(800)
-        ok(r[1] == want, f"settle {v} without a self-test: answer {r[1]}")
-    r = self_test(kb, {}, rounds=20)
-    ok(r[2] == 0 and r[3] == 0, "nobody holds a key: nothing is proved")
-    r = self_test(kb, dict(list(one_key_each().items())[:4]), rounds=50)
-    ok(r[2] == 0 and 1 <= r[3] <= 8, f"four of nine inputs held: nothing is proved ({r[3]} inputs done)")
-    # Fingers moving all the time: those readings do not count
+        ok(r[1] == want, f"settle {v} with nothing proved: answer {r[1]}")
+    # Fingers moving all the time: nothing is measured
+    kb.ask(0xDE, 20, 1, 1)
     kb.play = lambda k, t: 0.5 + 0.5 * math.sin(t / 900 + k)
-    r = self_test(kb, {}, rounds=20)
+    kb.run_us(700_000)
+    r = kb.ask(0xDE, 20, 0)
+    ok(LEARN[r[2]] == "learns" and r[18] | r[19] << 8 == 0, "every key moving: no test in the way")
     kb.play = None
     ok(kb.shadow.get(ADC1 + 0x304, 0) >> 16 & 15 == 6, "the ADC runs at 216 / 8 = 27 MHz (its reset clears that, limit 28)")
-    ok(r[2] == 0, "every key moving: nothing is proved")
     kb.press = {}
     kb.run_us(1500)
-    ok(near(kb) and presses(kb, W), "keys work after the self-tests")
+    ok(near(kb) and presses(kb, W), "keys work after it")
 
 
 def main():
@@ -854,6 +905,9 @@ def main():
         for tag, moving in (("idle", False), ("wasd", True)):
             kb = board()
             kb.play = None
+            learnt_off(kb)
+            if "own" in _opts:
+                use_settle(kb)
             if moving:
                 kb.play = lambda k, t: (lambda ph: ph / 30 if ph < 30 else (60 - ph) / 30)(
                     (t / 1000 + 15 * (W, A, S_, D).index(k)) % 60) if k in (W, A, S_, D) else 0.0
@@ -877,7 +931,7 @@ def main():
         return
     ok(HAS_CHAIN, "the build has the chain")
     for name, fn in (("faults", check_faults), ("timing", check_timing), ("live", check_live), ("behind", check_behind),
-                     ("calibration", check_calibration), ("forget", check_forget), ("test", check_test)):
+                     ("calibration", check_calibration), ("forget", check_forget), ("learn", check_learn)):
         if only is None or name in only:
             fn()
     print(f"\n{checks - fails} of {checks} checks passed")

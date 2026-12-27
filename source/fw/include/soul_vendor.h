@@ -76,6 +76,9 @@
 // Witmod W669 (fw/keyboards/w669-at32). 0x69, not 5: other boards may take
 // the small numbers; this one only has to differ from them
 #define SOUL_VENDOR_W669 0x69
+// The movable image (include/soul_any.h): the maker is not known here, the
+// way back comes from the block the PC filled in
+#define SOUL_VENDOR_ANY 0x41
 
 // Right after the vector table. build.py fills in length and crc: STM32-style
 // CRC-32 (poly 0x04C11DB7, init 0xFFFFFFFF, 32-bit words, no reflection, the

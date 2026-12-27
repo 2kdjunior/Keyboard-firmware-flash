@@ -11,8 +11,8 @@
 // usage: PORT=8743 node w669_ui.cjs   (app served on 127.0.0.1:$PORT by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
-const SOUL = "firmware/soul-at32/Soul-AT32-W669-v1.14.0.bin";
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
+const SOUL = "firmware/soul-at32/Soul-AT32-W669-v1.18.0.bin";
 
 const mock = () => {
   const L = { connect: [], disconnect: [] };
@@ -111,7 +111,7 @@ const mock = () => {
     await msg(p, /Kept:/);
     ok(await p.isDisabled('#w669card button:has-text("2. Install")'), "still locked until the way back is ticked");
     await p.check("#w669ack");
-    await p.waitForSelector('#w669card button:has-text("2. Install Soul AT32 (W669) 1.14.0 (beta)"):not([disabled])');
+    await p.waitForSelector('#w669card button:has-text("2. Install Soul AT32 (W669) 1.18.0 (beta)"):not([disabled])');
     await p.click('#w669card button:has-text("2. Install")');
     await p.waitForFunction(() => /hold S \+ G \+ C/.test(document.querySelector("#w669prog span")?.textContent || ""));
     ok(true, "install asks the owner to replug holding S + G + C");
@@ -126,7 +126,7 @@ const mock = () => {
     await p.click('#w669card button:has-text("Put the stock firmware back")');
     await msg(p, /stock firmware is back/);
     const kb2 = await p.evaluate(() => ({ log: window.__kb.log, bad: window.__kb.bad, untouched: window.__kb.untouched(), cmds: window.__soulCmds }));
-    ok(JSON.stringify(kb2.cmds.filter((c) => c[0] === 0xd7)) === "[[215,1]]" && kb2.cmds.every((c) => c[0] === 0xd7 || c[0] === 0) && kb2.log.slice(-4).join() === "update-mode,erase,end,app:stock" && kb2.bad.length === 0 && kb2.untouched,
+    ok(JSON.stringify(kb2.cmds.filter((c) => c[0] === 0xd7)) === "[[215,1]]" && kb2.cmds.every((c) => [0, 0xd7, 0xd8].includes(c[0])) && kb2.log.slice(-4).join() === "update-mode,erase,end,app:stock" && kb2.bad.length === 0 && kb2.untouched,
       "Soul LEAVE 1 -> update mode -> the kept stock program -> the stock keyboard: " + kb2.log.join() + " cmds=" + JSON.stringify(kb2.cmds) + " bad=" + JSON.stringify(kb2.bad) + " untouched=" + kb2.untouched);
     ok(await p.evaluate(() => { const m = window.__kb.mem, s = window.__stock; for (let i = 0; i < s.length; i++) { const a = 0x4000 + i; if (a >= 0x21800 && a < 0x22000) continue; if (m[a] !== s[i]) return false; } return true; }), "the stock program is back at 0x08004000, byte for byte");
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-w669.png" });

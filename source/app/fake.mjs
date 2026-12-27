@@ -36,21 +36,22 @@ export function fakeKeyboard(opts = {}) {
   // 2.25: the actuation and Rapid Trigger keys (0xB5 byte 7 bit 0; opts.fw
   // "2.12" = a build from before them)
   const onboard = strafe && opts.fw !== "2.12";
+  const keys30 = onboard && opts.fw !== "2.28"; // 3.0: 0xBE
   const blk = opts.block ? parseBlock(opts.block) : null;
-  const a32 = opts.at32 || null;
-  const N = blk ? blk.numKeys : a32?.numKeys || BOARD.numKeys;
+  const a32 = opts.at32 || null, keysOf = a32 || opts.board; // opts.board: { numKeys, keymap, pairs } of a Keychron or Wooting build
+  const N = blk ? blk.numKeys : keysOf?.numKeys || BOARD.numKeys;
   const P = BOARD.numProfiles;
   const okKey = (a, b) => (a < N && b < N ? [a, b] : [255, 255]);
   const st = {
     profile: 0,
     act: [...Array(P)].map(() => [...Array(N)].map(() => [116, 11, 11, 0])),
     soul: [...Array(P)].map(() => [...Array(N)].map(() => [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8])),
-    keymap: [...Array(P)].map(() => (blk ? blk.keymap : a32?.keymap || BOARD.defaultKeymap).map((l) => [...l])),
-    pairs: a32?.pairs ? [...a32.pairs, [255, 255], [255, 255]].slice(0, 4) : blk ? [okKey(blk.keys.a, blk.keys.d), okKey(blk.keys.w, blk.keys.s), [255, 255], [255, 255]]
+    keymap: [...Array(P)].map(() => (blk ? blk.keymap : keysOf?.keymap || BOARD.defaultKeymap).map((l) => [...l])),
+    pairs: keysOf?.pairs ? [...keysOf.pairs, [255, 255], [255, 255], [255, 255], [255, 255]].slice(0, 4) : blk ? [okKey(blk.keys.a, blk.keys.d), okKey(blk.keys.w, blk.keys.s), [255, 255], [255, 255]]
       : [[31, 33], [17, 32], [255, 255], [255, 255]],
     options: opts.options ?? 0x0004, // libhmk default: 8000 Hz on high speed
     rec: false, recStart: 0, recMs: 0,
-    rgb: [13, 0, 255, 210, 70, 0],
+    rgb: [13, 0, 255, 210, 70, 255],
     bumpTrips: 0,
     lowest: 0, // bit per profile
     tournament: opts.tournament || 0, // left on by an older program (tournoff.mjs): flags (1 on, 2 keep SOCD)
@@ -121,6 +122,7 @@ export function fakeKeyboard(opts = {}) {
   const recSeconds = () => (st.rec ? (now() - st.recStart) / 1000 : st.recMs / 1000);
   // Made-up typing: the movement keys get the most strokes
   const strokesFor = (k) => {
+    if (opts.strokes) return Math.floor(opts.strokes(k, recSeconds())); // tests
     const busy = { 17: 6, 31: 9, 32: 4, 33: 9, 61: 3, 44: 2, 30: 1 }[k] || (k % 7 === 0 ? 1 : 0);
     return Math.floor(recSeconds() * busy * 0.8);
   };
@@ -230,7 +232,7 @@ export function fakeKeyboard(opts = {}) {
   // lighting effect), Caps a little, key 23 (I) has a weak magnet
   const keyStat = (k) => {
     const rest = 1980 + ((k * 37) % 70), span = k === 23 ? 470 : 820 + ((k * 53) % 90) - 45;
-    const bottomRow = k >= 58 && N === 68;
+    const bottomRow = k >= 58 && N === 68 && st.rgb[0] > 5 && st.rgb[3] > 60;
     const pp = bottomRow ? 14 + (k % 6) : k === 30 ? 8 : 3 + (k % 3);
     const sd = bottomRow ? 22 + (k % 5) : k === 30 ? 12 : 4 + (k % 3);
     return [rest & 255, rest >> 8, (rest - span) & 255, (rest - span) >> 8, pp, sd, Math.round(pp * 1.1), 0];
@@ -258,6 +260,7 @@ export function fakeKeyboard(opts = {}) {
     const id = out[0];
     r[0] = id;
     const refuse = () => { r[0] = 0xff; return r; };
+    if (opts.fw === "small" && ([0xcf, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xb1, 0xb9].includes(id) || (id >= 136 && id <= 141))) return refuse();
     switch (id) {
       case CMD.FIRMWARE_VERSION: r[1] = 0x01; r[2] = 0x02; break;
       case CMD.GET_PROFILE: r[1] = st.profile; break;
@@ -306,8 +309,12 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? 7 : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? (opts.fw && opts.fw < "2.15" ? 7 : 8) : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }
+        // 3.0: the switches can be picked (0xBD, fake210.mjs)
+        if (onboard && fx) { r[29] = 1; const um = (st.sw.t20 || 200) * 20; r[18] = um & 255; r[19] = um >> 8; }
+        // ?pretend=small: a small Soul image (small.mjs), which refuses what it leaves out
+        if (opts.fw === "small") { r[21] = 0; r[28] = 0; r[58] = 0x53; r[59] = 0x4c; r[60] = 63; }
         if (opts.instant) r[25] = 5;
         break;
       }
@@ -351,7 +358,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.KP_APPLY: {
         const p = out[1];
         let n = 0;
-        for (let k = 0; k < N; k++) {
+        for (let k = 0; k < Math.min(N, 72); k++) { // (the bitmap has 9 bytes, as fw/src/soul.c)
           if (!(out[2 + (k >> 3)] & (1 << (k & 7)))) continue;
           const g = suggest(k);
           if (!g[0]) continue;
@@ -588,6 +595,7 @@ export function fakeKeyboard(opts = {}) {
         st.macros[p].set(out.slice(5, 5 + len), off);
         break;
       }
+      case CMD.KEYS: if (!keys30) return refuse(); r[1] = 1; break;
       case CMD.GET_TICK_RATE: if (out[1] >= P) return refuse(); r[1] = st.tick[out[1]]; break;
       case CMD.SET_TICK_RATE: if (out[1] >= P) return refuse(); st.tick[out[1]] = out[2]; break;
       case CMD.GET_GAMEPAD_BUTTONS: {

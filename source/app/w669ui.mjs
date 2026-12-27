@@ -22,6 +22,8 @@ import {
   W669_VID, PID_APP, PID_UPDATE, FIRMWARE_W669, W669_MODELS,
   w669Kind, stockFromFile, planInstall, flashW669, hidIo, stockRecord, checkApp, infoOf,
 } from "./w669.mjs";
+import { oneKeyboard, onlyOne } from "./safewrite.mjs";
+import { Keyboard, webHidTransport } from "./protocol.mjs";
 import { SOUL_USB } from "./devices.mjs";
 
 const KEY = { ack: "soulhe-w669-wayback", stock: "soulhe-w669-stock", inst: "soulhe-w669-installed" };
@@ -106,6 +108,7 @@ async function updateDevice(ms, text) {
     });
     slot.innerHTML = "";
   }
+  oneKeyboard((await hidDevices()).filter(match), "in update mode");
   if (!up) throw new Error("The keyboard did not show up in Witmod's update mode (2E3C:2F00). Nothing was written.");
   if (!up.opened) await up.open();
   return up;
@@ -149,7 +152,7 @@ async function install(fromUpdate, updates) {
   if (!confirm(`Install ${FIRMWARE_W669.name} ${FIRMWARE_W669.version} (beta) on the ${stock.modelName}, without opening the case?\n\n` +
     "It goes on through Witmod's own update mode, which stays on the keyboard and is never written. The way back is the stock file you kept, through the same update mode (this box).\n\n" +
     "Not yet run on a real keyboard. The stock settings and lighting are replaced; the key finder learns the wiring next. Don't unplug the keyboard until it says it is done.")) return;
-  const up = fromUpdate ? updates[0] : await updateDevice(60000, `Unplug the keyboard, hold ${bootKeysText(stock)}, plug it back in, then let go`);
+  const up = fromUpdate ? oneKeyboard(updates, "in update mode") : await updateDevice(60000, `Unplug the keyboard, hold ${bootKeysText(stock)}, plug it back in, then let go`);
   if (!up.opened) await up.open();
   await flashW669(hidIo(up), p, { progress: (f, t) => progress(true, f, `Installing Soul: ${t}`) });
   try { await up.close(); } catch { /* it restarts */ }
@@ -162,9 +165,13 @@ async function install(fromUpdate, updates) {
 }
 
 async function soulLeave(mode) {
-  const d = (await hidDevices()).find(soulPage);
+  const all = await hidDevices(), d = onlyOne(all.filter(soulPage), "running Soul", "Nothing was sent.");
+  if (all.some((x) => w669Kind(x) === "update")) throw new Error("Another keyboard is plugged in and in update mode. Unplug it first, so the right one gets the firmware. Nothing was sent.");
   if (!d) throw new Error("This program can't reach the Soul keyboard. Plug it in and try again. Nothing was sent.");
   if (!d.opened) await d.open();
+  // Another maker's keyboard with Soul on it: its setup is not wiped from here
+  const r = await webHidTransport(d).then((t) => new Keyboard(t).cmd(0xd8)).catch(() => null);
+  if (r && r[0] === 0xd8 && r[21] && r[21] !== 0x69) throw new Error("The Soul keyboard that is plugged in is not the W669 one. Nothing was sent.");
   const out = new Uint8Array(64); out[0] = 0xd7; out[1] = mode;
   try { await d.sendReport(0, out); } catch { /* it restarts */ }
 }
@@ -174,7 +181,7 @@ async function putStock(fromUpdate, updates) {
   const p = planInstall({ kind: "stock", stock });
   if (!p.ok) throw new Error(p.errors.join(" ") + " Keep the stock file first (pick the maker's updater).");
   if (!confirm(`Put the stock firmware back on the ${stock.modelName} (${stock.name})?\n\nIt goes on through Witmod's own update mode, as the maker's updater does.`)) return;
-  let up = fromUpdate ? updates[0] : null;
+  let up = fromUpdate ? oneKeyboard(updates, "in update mode") : null;
   if (!up) {
     progress(true, 0, "Restarting Soul in Witmod's update mode (Soul's own pages wiped)");
     await soulLeave(1);

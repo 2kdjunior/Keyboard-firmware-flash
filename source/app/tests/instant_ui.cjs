@@ -207,6 +207,7 @@ const mock = (o) => {
     await p.waitForFunction(() => /Connected|Soul Instant/.test(document.querySelector("#devname").textContent + document.querySelector("#status").textContent));
     await p.waitForTimeout(2500);
     await p.shot("c1-update");
+    await p.evaluate(() => document.querySelector('[data-go="home"]').click());   // Settings, Firmware (3.0)
     const card = await p.evaluate(() => document.querySelector("#home").innerText);
     ok(/Soul Instant 68/.test(card) && !/MadLions|Soul AT32/.test(card), "running board: shown by name, no other firmware offered");
     const btn = p.locator("button:visible", { hasText: /Update now|Put Soul Instant 68 .* on|Update to/ }).first();

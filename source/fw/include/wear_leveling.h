@@ -32,8 +32,10 @@ _Static_assert(WL_WRITE_LOG_SIZE % 4 == 0,
 // Flash space in bytes used by the wear leveling module
 #define WL_BACKING_STORE_SIZE (WL_VIRTUAL_SIZE + WL_WRITE_LOG_SIZE)
 
+#if !defined(SOUL_ANY) // (there the end of the flash is known at run time)
 _Static_assert(WL_BACKING_STORE_SIZE <= FLASH_SIZE,
                "The wear leveling backing store must fit in flash.");
+#endif
 
 //--------------------------------------------------------------------+
 // Wear Leveling Write Log Entry

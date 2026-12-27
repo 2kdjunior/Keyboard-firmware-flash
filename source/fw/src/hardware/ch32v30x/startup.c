@@ -38,6 +38,7 @@ void ch32_start(void);
 void ch32_ram_too_small(void);
 
 __attribute__((interrupt, weak)) void SysTick_Handler(void) {}
+__attribute__((interrupt, weak)) void DMA1_Channel1_IRQHandler(void) {}
 __attribute__((interrupt, weak)) void USBFS_IRQHandler(void) {}
 __attribute__((interrupt, weak)) void USBHS_IRQHandler(void) {}
 
@@ -73,7 +74,9 @@ __asm__(".section .vectors, \"ax\", @progbits\n"
         "  .word ch32_fault\n"                     // 3 hard fault
         "  .rept 8\n  .word ch32_fault\n  .endr\n" // 4..11
         "  .word SysTick_Handler\n"                // 12
-        "  .rept 70\n  .word ch32_fault\n  .endr\n" // 13..82
+        "  .rept 14\n  .word ch32_fault\n  .endr\n" // 13..26
+        "  .word DMA1_Channel1_IRQHandler\n"        // 27
+        "  .rept 55\n  .word ch32_fault\n  .endr\n" // 28..82
         "  .word USBFS_IRQHandler\n"               // 83
         "  .word ch32_fault\n"                     // 84 USBHS wake-up
         "  .word USBHS_IRQHandler\n"               // 85

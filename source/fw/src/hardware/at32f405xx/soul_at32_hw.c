@@ -93,7 +93,11 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
     break;
   }
   gpio->omode &= ~(uint32_t)bit; // push-pull
+  // (The scan's interrupt switches row power with the same register)
+  const uint32_t primask = __get_PRIMASK();
+  __disable_irq();
   gpio->pull = (gpio->pull & ~(3u << (n * 2))) | (pull << (n * 2));
+  __set_PRIMASK(primask);
   gpio->cfgr = (gpio->cfgr & ~(3u << (n * 2))) | (iomc << (n * 2));
 }
 
@@ -247,42 +251,142 @@ uint16_t sa_hw_adc(uint8_t channel) {
 #define SA_DMA_CTRL ((1u << 1) | (1u << 7) | (1u << 8) | (1u << 10) | (2u << 12))
 #define SA_DMA_FLAGS (0xFu << 4)
 
+// The same address once more (a live one next to its own turn): no wait, only
+// time for the registers
+#define SA_SAME_CYCLES (3u * SA_HW_CYCLES_PER_US)
+
 static sa_chain_t *sa_ch;
 static volatile bool sa_ch_on;
 
+_Static_assert((int)SA_SPT_28_5 == (int)ADC_SAMPLETIME_28_5 &&
+                   (int)SA_SPT_239_5 == (int)ADC_SAMPLETIME_239_5,
+               "sample time codes");
+
 volatile uint32_t *sa_hw_chain_port(uint8_t pin) { return &sa_port(pin)->scr; }
+volatile uint32_t *sa_hw_chain_pull(uint8_t pin) { return &sa_port(pin)->pull; }
 
 bool sa_hw_chain_on(void) { return sa_ch_on; }
 
-// An address out (cur: its place in the scan, 0xFF = a live one), its
-// sequence and DMA set up, the timer started
+static void sa_edge(uint8_t pin, bool level) {
+  sa_hw_pin_write(pin, level);
+  const uint32_t from = DWT->CYCCNT;
+  while (DWT->CYCCNT - from < SA_HW_CYCLES_PER_US)
+    ;
+}
+
+static void sa_chain_clock(const sa_stepper_t *s, uint32_t n) {
+  while (n--) {
+    sa_edge(s->clock, !s->falling);
+    sa_edge(s->clock, s->falling);
+    if (s->latch != SA_NONE) {
+      sa_edge(s->latch, true);
+      sa_hw_pin_write(s->latch, false);
+    }
+  }
+}
+
+// The counter or shift register to a position, as sw_step_to and sa_walk do
+// (1 us an edge). Its own function: only boards that have one pay for it
+__attribute__((noinline)) static void sa_chain_step(sa_stepper_t *s,
+                                                    uint32_t to) {
+  int32_t pos = s->pos;
+  if (s->reset == SA_NONE && !s->shift) {
+    // Only forward, round its period
+    const uint32_t n =
+        to >= (uint32_t)pos ? to - (uint32_t)pos : to + s->flush - (uint32_t)pos;
+    sa_chain_clock(s, n);
+  } else {
+    if (pos < 0 || (int32_t)to < pos) {
+      if (s->reset != SA_NONE) {
+        sa_edge(s->reset, !s->reset_low);
+        sa_edge(s->reset, s->reset_low);
+      }
+      if (s->shift) {
+        if (s->reset == SA_NONE) {
+          // Enough zeros to push the one out of the far end (`flush` places;
+          // it is known to be `skip + pos` places in)
+          const int32_t in = pos < 0 ? 0 : s->skip + pos;
+          sa_chain_clock(s, (uint32_t)(s->flush > in ? s->flush - in : 0));
+        }
+        sa_hw_pin_write(s->data, !s->data_low);
+        sa_chain_clock(s, 1);
+        sa_hw_pin_write(s->data, s->data_low);
+        sa_chain_clock(s, s->skip);
+      }
+      pos = 0;
+    }
+    sa_chain_clock(s, to - (uint32_t)pos);
+  }
+  s->pos = (int16_t)to;
+}
+
+// A visit out (cur: its column, 0xFF = a live one), its sequence and DMA set
+// up, the timer started. settle 0: the board's own
 __attribute__((noinline)) static void
-sa_chain_kick(sa_chain_t *h, const sa_chain_col_t *col, uint32_t cur,
-              uint16_t *to, uint32_t settle) {
-  *h->port = col->select;
+sa_chain_kick(sa_chain_t *h, const sa_visit_t *v, uint32_t cur, uint16_t *to,
+              uint32_t settle) {
+  if (!settle)
+    settle = v->bank != h->bank                                 ? h->settle_bank
+             : v->op == h->op_out && v->step == h->step_out     ? SA_SAME_CYCLES
+                                                                : h->settle;
+  h->bank = v->bank;
+  h->op_out = v->op;
+  h->step_out = v->step;
+  if (v->step != SA_NONE && h->step.pos != v->step)
+    sa_chain_step(&h->step, v->step);
+  const sa_op_t *o = &h->op[v->op];
+  for (const sa_op_t *const end = o + v->ops; o != end; o++)
+    *o->reg = o->clr ? (*o->reg & ~o->clr) | o->set : o->set;
   const uint32_t at = DWT->CYCCNT;
   h->at = at;
+  h->out = v;
+  h->waited = settle;
   h->cur = (uint8_t)cur;
   SA_DMA->ctrl = SA_DMA_CTRL;
-  SA_DMA->dtcnt = col->n;
+  SA_DMA->dtcnt = v->n;
   SA_DMA->maddr = (uint32_t)to;
-  ADC1->osq3 = col->osq3;
-  ADC1->osq2 = col->osq2;
-  ADC1->osq1 = (col->n - 1u) << 20;
+  ADC1->osq3 = v->osq3;
+  ADC1->osq2 = v->osq2;
+  ADC1->osq1 = v->osq1;
   SA_DMA->ctrl = SA_DMA_CTRL | 1u;
-  // The timer starts at what has gone by already (TMR2's clock = the CPU's)
+  // The timer starts at what has gone by already (TMR2's clock = the CPU's,
+  // divided for row power switches, whose settle does not fit its 16 bits)
+  const uint32_t sh = h->tshift, all = settle >> sh;
   TMR2->ctrl1 = 0;
-  TMR2->pr = settle - 1u;
-  const uint32_t gone = DWT->CYCCNT - at;
-  TMR2->cval = gone < settle - 2u ? gone : settle - 2u;
+  TMR2->pr = all - 1u;
+  const uint32_t gone = (DWT->CYCCNT - at) >> sh;
+  TMR2->cval = gone < all - 2u ? gone : all - 2u;
   TMR2->ctrl1 = (1u << 3) | 1u; // one cycle, on
 }
 
-static inline void sa_chain_sample(uint8_t code) {
-  static const uint8_t spt[3] = {ADC_SAMPLETIME_28_5, ADC_SAMPLETIME_13_5,
-                                 ADC_SAMPLETIME_7_5};
-  ADC1->spt2 = spt[code] * 0x09249249u; // channels 0..9
-  ADC1->spt1 = spt[code] * 0x00249249u; // 10..17
+// The next in the order goes out. `in`: where the next live visit's readings
+// go in the ring
+static inline __attribute__((always_inline)) void sa_chain_next(sa_chain_t *h,
+                                                                uint32_t in) {
+  const uint32_t at = h->sched_at, e = h->sched[at];
+  h->sched_at = (uint8_t)(at + 1u < h->sched_n ? at + 1u : 0);
+  if (e < SA_SCHED_LIVE) {
+    const sa_visit_t *const v = &h->visit[e];
+    h->live_now = false;
+    sa_chain_kick(h, v, v->col, v->to, 0);
+    return;
+  }
+  uint32_t s = e - SA_SCHED_LIVE;
+  if (e == SA_SCHED_TURN) {
+    s = h->live_next;
+    if (s >= h->live_n)
+      s = 0;
+    h->live_next = (uint8_t)(s + 1u);
+  }
+  sa_live_t *const to = &h->ring[in % SA_LIVE_RING];
+  h->live_now = true;
+  sa_chain_kick(h, &h->live[s], 0xFF, to->v, 0);
+  to->keys = h->live_keys[s];
+}
+
+static inline void sa_chain_sample(uint8_t spt) {
+  ADC1->spt2 = spt * 0x09249249u; // channels 0..9
+  ADC1->spt1 = spt * 0x00249249u; // 10..17
 }
 
 void DMA1_Channel2_IRQHandler(void) {
@@ -292,46 +396,24 @@ void DMA1_Channel2_IRQHandler(void) {
   DMA1->clr = SA_DMA_FLAGS;
   if (!(sts & DMA1_FDT2_FLAG))
     return;
-  if (now - h->at < h->settle) {
+  if (now - h->at < h->waited) {
     // Sooner than the timer allows: a flag that will not clear. It must not
     // eat the CPU; the watchdog in analog_task sees the rest.
     sa_hw_chain_stop();
     return;
   }
-  // What is in, then the next one out at once, then the books
-  const uint32_t c = h->cur, head = h->live_head;
-  uint32_t next;
-  bool live = false;
-  if (h->live_now) {
-    next = h->next;
-  } else {
-    next = c + 1u < h->cols ? c + 1u : 0;
-    h->next = (uint8_t)next;
-    if (h->live_n && ++h->live_since >= h->live_every)
-      live = true;
-  }
-  const uint32_t in = head + h->live_now;
+  // The next one out at once, then the books for what is in
+  const sa_visit_t *const was = h->out;
+  const bool live = h->live_now;
+  const uint32_t head = h->live_head, in = head + live;
+  sa_chain_next(h, in);
   if (live) {
-    // Live read: the next of the moving keys' addresses goes in between
-    h->live_since = 0;
-    uint32_t s = h->live_next;
-    if (s >= h->live_n)
-      s = 0;
-    h->live_next = (uint8_t)(s + 1u);
-    sa_live_t *const to = &h->ring[in % SA_LIVE_RING];
-    sa_chain_kick(h, &h->live[s], 0xFF, to->v, h->settle);
-    to->keys = h->live_keys[s];
-  } else {
-    sa_chain_kick(h, &h->col[next], next, h->col[next].to, h->settle);
-  }
-  if (h->live_now) {
     h->ring[head % SA_LIVE_RING].cyc = now;
     h->live_head = in;
-  } else {
-    h->cyc[c] = now;
-    h->seq[c]++;
+  } else if (was->last) {
+    h->cyc[was->col] = now;
+    h->seq[was->col]++;
   }
-  h->live_now = live;
 }
 
 void sa_hw_chain_hold(bool hold) {
@@ -352,16 +434,12 @@ void sa_hw_chain_stop(void) {
   sa_adc_ready = false;
 }
 
-SA_SMALL static void sa_chain_send(uint32_t c, uint32_t settle, uint8_t code) {
-  sa_chain_sample(code);
-  sa_ch->live_now = false;
-  sa_chain_kick(sa_ch, &sa_ch->col[c], c, sa_ch->col[c].to, settle);
-}
-
 SA_SMALL void sa_hw_chain_resume(void) {
+  sa_chain_t *const h = sa_ch;
   DMA1->clr = SA_DMA_FLAGS;
   NVIC_ClearPendingIRQ(DMA1_Channel2_IRQn);
-  sa_chain_send(0, sa_ch->settle, sa_ch->sample);
+  sa_chain_sample(h->spt);
+  sa_chain_next(h, h->live_head);
   NVIC_EnableIRQ(DMA1_Channel2_IRQn);
 }
 
@@ -373,15 +451,20 @@ SA_SMALL void sa_hw_chain_start(sa_chain_t *h) {
   crm_periph_clock_enable(CRM_TMR2_PERIPH_CLOCK, TRUE);
   ADC1->ctrl1_bit.sqen = TRUE;
   adc_dma_mode_enable(ADC1, TRUE);
-  adc_ordinary_conversion_trigger_set(ADC1, ADC12_ORDINARY_TRIG_TMR2TRGOUT,
-                                      TRUE);
   dmamux_enable(DMA1, TRUE);
   DMA1MUX_CHANNEL2->muxctrl = DMAMUX_DMAREQ_ID_ADC1;
   SA_DMA->paddr = (uint32_t)&ADC1->odt;
-  TMR2->div = 0;
+  // (The divider is taken over at an overflow: one by software, before the
+  // ADC listens to it)
+  TMR2->div = (1u << h->tshift) - 1u;
+  TMR2->swevt = 1u;
+  TMR2->ists = 0;
   TMR2->ctrl2 = 2u << 4; // TRGOUT = overflow
+  adc_ordinary_conversion_trigger_set(ADC1, ADC12_ORDINARY_TRIG_TMR2TRGOUT,
+                                      TRUE);
   // Before USB, whose interrupt runs for several microseconds
   NVIC_SetPriority(OTGHS_IRQn, 1);
+  NVIC_SetPriority(OTGFS1_IRQn, 1);
   NVIC_SetPriority(DMA1_Channel2_IRQn, 0);
   // The select pins move without sa_hw_pin_write from here on
   sa_pin_epoch++;
@@ -389,23 +472,30 @@ SA_SMALL void sa_hw_chain_start(sa_chain_t *h) {
   sa_hw_chain_resume();
 }
 
-// The address being read is in (up to 200 us + the longest settle)
+// The address being read is in (its settle, up to 200 us for the readings)
 SA_SMALL static bool sa_chain_wait(void) {
   const uint32_t from = DWT->CYCCNT;
   while (!(DMA1->sts & DMA1_FDT2_FLAG))
-    if (DWT->CYCCNT - from > 300u * SA_HW_CYCLES_PER_US)
+    if (DWT->CYCCNT - from > sa_ch->waited + 300u * SA_HW_CYCLES_PER_US)
       return false;
   DMA1->clr = SA_DMA_FLAGS;
   return true;
 }
 
 SA_SMALL void sa_hw_chain_pause(void) {
+  sa_chain_t *const h = sa_ch;
   NVIC_DisableIRQ(DMA1_Channel2_IRQn);
-  sa_chain_wait();
+  if (sa_chain_wait() && !h->live_now && h->out->last) {
+    h->cyc[h->out->col] = DWT->CYCCNT;
+    h->seq[h->out->col]++;
+  }
 }
 
-SA_SMALL bool sa_hw_chain_shot(uint32_t c, uint32_t settle_us, uint8_t sample) {
-  sa_chain_send(c, settle_us * SA_HW_CYCLES_PER_US, sample);
+SA_SMALL bool sa_hw_chain_shot(const sa_visit_t *v, uint32_t settle_us,
+                              uint16_t *to) {
+  sa_chain_t *const h = sa_ch;
+  h->live_now = false;
+  sa_chain_kick(h, v, 0xFF, to, settle_us * SA_HW_CYCLES_PER_US);
   return sa_chain_wait();
 }
 #endif
@@ -422,13 +512,19 @@ static uint32_t sa_page_sector(const uint8_t *page) {
 }
 
 static bool sa_write_page(const uint8_t *page, const void *data, uint32_t len) {
-  static uint32_t words[SA_PAGE_SIZE / 4];
-  if (len > SA_PAGE_SIZE)
+  if (len > SA_PAGE_SIZE || !flash_erase(sa_page_sector(page)))
     return false;
-  memset(words, 0xFF, sizeof(words));
-  memcpy(words, data, len);
-  return flash_erase(sa_page_sector(page)) &&
-         flash_write((uint32_t)page - FLASH_BASE, words, (len + 3) / 4);
+  // (In small pieces: a page of RAM for it would be 2 KB. What is not
+  // written stays 0xFF)
+  for (uint32_t at = 0; at < len; at += 64) {
+    uint32_t words[16];
+    const uint32_t n = len - at < sizeof(words) ? len - at : sizeof(words);
+    memset(words, 0xFF, sizeof(words));
+    memcpy(words, (const uint8_t *)data + at, n);
+    if (!flash_write((uint32_t)page - FLASH_BASE + at, words, (n + 3) / 4))
+      return false;
+  }
+  return true;
 }
 
 bool sa_hw_page_erase(void) { return flash_erase(sa_page_sector(_sa_page)); }

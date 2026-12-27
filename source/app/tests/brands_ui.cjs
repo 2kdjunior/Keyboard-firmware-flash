@@ -24,7 +24,7 @@ const mock = () => {
   const errs = [];
   p.on("pageerror", (e) => errs.push(String(e)));
   await p.addInitScript(mock);
-  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/");
+  await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
   await p.waitForFunction(() => document.querySelectorAll(".dev").length >= 6);
   const cards = await p.$$eval(".dev", (ds) => ds.map((d) => d.textContent.replace(/\s+/g, " ")));
   ok(cards.length === 6, `6 cards (the webcam and the mouse are left out): ${cards.length}`);
@@ -33,7 +33,7 @@ const mock = () => {
   ok(cards.some((c) => /AULA HERO/.test(c) && /closer look/.test(c) && /APM32F405/.test(c) && /one recording of the maker's updater/.test(c)), "AULA HERO 68 HE: needs a closer look (APM32F405 class, one recording of the updater)");
   ok(cards.some((c) => /GravaStar Mercury V75/.test(c) && /SparkLink/.test(c) && /closer look/.test(c)), "GravaStar Mercury V75: SparkLink ARM board, needs a closer look");
   ok(cards.some((c) => /MCHOSE Ace 68 GT/.test(c) && /RISC-V/.test(c) && /Not supported/.test(c)), "MCHOSE Ace 68 GT: WCH RISC-V, not supported");
-  ok(cards.some((c) => /FuryCube M30HE/.test(c) && /RISC-V/.test(c) && /closer look/.test(c) && /Soul CH32V/.test(c) && /not offered yet/.test(c)) && !cards.some((c) => /FuryCube/.test(c) && /NuPhy Air75 HE box/.test(c)), "FuryCube M30HE on NuPhy's ID: WCH RISC-V, research (Soul CH32V, not offered), no NuPhy install");
+  ok(cards.some((c) => /FuryCube M30HE/.test(c) && /RISC-V/.test(c) && /Not tried on a real one yet: Soul HE can learn the way/.test(c) && /Soul CH32V/.test(c) && /not offered yet/.test(c)) && !cards.some((c) => /FuryCube/.test(c) && /NuPhy Air75 HE box/.test(c)), "FuryCube M30HE on NuPhy's ID: WCH RISC-V, research (Soul CH32V, not offered), no NuPhy install");
   ok(!cards.some((c) => /Install|Build Soul/.test(c)), "no install or build button on any of them");
   await p.click(".dev:has-text('Attack Shark') >> text=Save keyboard info");
   await p.waitForFunction(() => window.__info);
@@ -41,11 +41,12 @@ const mock = () => {
   ok(/VID_3151&PID_5030/.test(info) && /What this program knows/.test(info) && /photo of the chip/.test(info), "keyboard info file names the IDs, what is known and what to send");
   ok((await p.evaluate(() => window.__sent)).length === 0, "nothing was opened or sent to any of these keyboards");
   await p.evaluate(() => { document.getElementById("moreways").open = true; });
-  await p.click("text=Which keyboards work?");
-  const sup = (await p.textContent("#supported")).replace(/\s+/g, " ");
-  ok(/ATK68 V2 Pro/.test(sup) && /Attack Shark/.test(sup) && /Keychron Q0-Q6/.test(sup) && /AULA HERO/.test(sup) && /Sonix/.test(sup), "Which keyboards work lists ATK, Attack Shark, Keychron and AULA");
-  ok(/MelGeek MADE68 Pro[^:]*an HPMicro chip: Soul HPM through the chip.s recovery mode/.test(sup) && /Soul CH32V/.test(sup) && /AULA MINI 60 HE PRO with stock firmware V1\.53/.test(sup) && /Nations N32/.test(sup) && /SparkLink boards/.test(sup) && /MCHOSE Mix 87 III/.test(sup) && /Witmod/.test(sup) && /Langtu BOOM68/.test(sup) && /Azoth 96 HE/.test(sup) && /Corsair K70 MAX \(most likely an NXP LPC55/.test(sup) && /Redragon K709PLB/.test(sup), "Which keyboards work has the round-2 brands (MelGeek open case once, SparkLink, MCHOSE, Witmod, Sonix, Nordic, Corsair, Bytech)");
-  ok(!/MelGeek \(encrypted updates\)/.test(sup), "MelGeek is no longer listed as not possible");
+  await p.click("#whichkb [data-kbcheck]");
+  await p.waitForSelector("#kbcheck[open]");
+  const ask = async (q) => { await p.fill("#kbq", q); return (await p.innerText("#kbcheck .res")).replace(/\s+/g, " "); };
+  ok(/ATK ATK68 V2 Pro/.test(await ask("ATK68 V2 Pro")) && /Soul goes on with the case shut/.test(await ask("Keychron Q1 HE")) && /open the case once/.test(await ask("MADE68 Pro")) && /Not possible/.test(await ask("Azoth")) && /Settings only/.test(await ask("DrunkDeer A75")), "Which keyboards work: one plain answer each");
+  ok(/not on the list. It may still work/.test(await ask("qqqq")), "a name nobody knows: plug it in");
+  await p.click("#kbcheck [data-close]");
   await (await p.$("#home")).screenshot({ path: "/tmp/ui-brands.png" });
   ok(errs.length === 0, "no page errors " + JSON.stringify(errs));
   await b.close();

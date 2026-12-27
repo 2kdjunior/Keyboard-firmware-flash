@@ -18,6 +18,7 @@ Run: python3 tools/tests/test_sonix_overlay.py   (needs: pip install unicorn;
 import hashlib
 import os
 import struct
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -461,8 +462,14 @@ class Builder(unittest.TestCase):
         if not (shutil.which("arm-none-eabi-gcc") or so.TOOLCHAIN.exists()):
             self.skipTest("no compiler")
         with tempfile.TemporaryDirectory() as td:
-            o = so.build(Path(td) / "o.json")
-        self.assertEqual(o["sha256"], self.ov["sha256"], "app/firmware/sonix/soul-sonix-overlay.json is stale: run build")
+            o, again = so.build(Path(td) / "o.json"), so.build(Path(td) / "o2.json")
+        self.assertEqual(o, again, "two builds differ")
+        stale = "app/firmware/sonix/soul-sonix-overlay.json is stale: run build"
+        self.assertEqual(o["source"], self.ov["source"], stale)
+        # Another compiler makes other bytes from the same source
+        ver = subprocess.run([so.tool("arm-none-eabi-gcc"), "-dumpfullversion"], capture_output=True, text=True).stdout.strip()
+        if ver == "14.2.1":
+            self.assertEqual(o["sha256"], self.ov["sha256"], stale)
 
 
 def make_pe(resources):

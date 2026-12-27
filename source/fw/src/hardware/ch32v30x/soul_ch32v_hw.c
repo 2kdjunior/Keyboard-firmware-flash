@@ -40,6 +40,16 @@
 
 #define CH32_US (F_CPU / 1000000)
 
+#if SA_HW_TIMED
+// Pin mode and level changes so far (soul_at32_hw.h)
+static uint32_t sa_pin_epoch;
+uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
+uint32_t sa_hw_cycles(void) { return ch32_cycles(); }
+#define PIN_TOUCHED() (sa_pin_epoch++)
+#else
+#define PIN_TOUCHED() ((void)0)
+#endif
+
 static GPIO_TypeDef *ch32_port(uint8_t pin) {
   return pin / 16 < CH32_GPIO_PORTS ? GPIO_PORT(pin / 16) : NULL;
 }
@@ -60,6 +70,7 @@ static bool ch32_pin_reserved(uint8_t pin) {
 void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   if (ch32_pin_reserved(pin))
     return;
+  PIN_TOUCHED();
   GPIO_TypeDef *gpio = ch32_port(pin);
   // Every port clocked on first use (A..E, bits 2..6)
   static bool ch32_ports_on;
@@ -101,6 +112,7 @@ void sa_hw_pin_write(uint8_t pin, bool level) {
   GPIO_TypeDef *gpio = ch32_port(pin);
   if (!gpio || ch32_pin_reserved(pin))
     return;
+  PIN_TOUCHED();
   if (level)
     gpio->BSHR = 1u << (pin % 16);
   else
@@ -210,6 +222,207 @@ uint16_t sa_hw_adc(uint8_t channel) {
     ;
   return (uint16_t)(ADC1->RDATAR & 0xFFF);
 }
+
+#if defined(SA_CHAIN)
+//--------------------------------------------------------------------+
+// The chain (soul_chain_port.h, src/soul_at32.c "The chain")
+//
+// TIM3 runs once from the select change to its overflow, which starts a
+// sequence on ADC1 and ADC2 together (dual mode, regular sequences at the
+// same time: every other input each, so a column takes half the time); DMA1
+// channel 1 takes both results as one word, and its "all in" interrupt puts
+// the next address out. The readings are compared with ADC1's own one by one
+// before the chain is trusted (sa_chain_start). When that fails with two ADCs
+// (another chip of the family, two that disagree) the next try uses ADC1
+// alone.
+//--------------------------------------------------------------------+
+
+#include "soul_chain_port.h"
+
+#define CH_DMA DMA1->CH[0]
+#define CH_DMA_FLAGS 0xFu
+#define CH_DMA_ALL_IN (1u << 1)
+// All-in interrupt, memory counts up, word to word, highest priority
+#define CH_DMA_CFGR                                                            \
+  ((1u << 1) | (1u << 7) | (2u << 8) | (2u << 10) | (3u << 12))
+// A dual chain that ends this soon after its start is not tried again
+#define CH_DUAL_TRIAL_US 60000u
+
+static bool ch_dual, ch_dual_bad;
+static uint32_t ch_started;
+// Two sequences' words: the one being filled and the one before
+static uint32_t ch_buf[2][16];
+static uint8_t ch_fill;
+
+volatile uint32_t *sa_hw_chain_port(uint8_t pin) {
+  return &ch32_port(pin)->BSHR;
+}
+// Row power switches: which way the pull goes is the output register here,
+// so the set / clear word does that too. (The lock register only marks such
+// writes until sa_port_setup has translated them)
+volatile uint32_t *sa_hw_chain_pull(uint8_t pin) {
+  return &ch32_port(pin)->LCKR;
+}
+
+static uint32_t sa_port_now(void) { return SysTick->CNTL; }
+
+static void sa_port_irq_hold(void) {
+  NVIC_DisableIRQ(DMA1_Channel1_IRQn);
+  __asm volatile("fence" ::: "memory"); // (off before anything else happens)
+}
+static void sa_port_irq_go(void) { NVIC_EnableIRQ(DMA1_Channel1_IRQn); }
+
+static bool sa_port_in(void) {
+  const uint32_t f = DMA1->INTFR;
+  DMA1->INTFCR = CH_DMA_FLAGS;
+  return f & CH_DMA_ALL_IN;
+}
+
+static void sa_port_take(uint16_t *to, uint32_t n, bool sent) {
+  const uint32_t *from = ch_buf[sent ? ch_fill ^ 1u : ch_fill];
+  if (!ch_dual) {
+    for (uint32_t i = 0; i < n; i++)
+      to[i] = (uint16_t)(from[i] & 0xFFFu);
+    return;
+  }
+  for (uint32_t i = 0; i < n; i += 2) {
+    const uint32_t two = *from++;
+    to[i] = (uint16_t)(two & 0xFFFu);
+    if (i + 1u < n)
+      to[i + 1] = (uint16_t)(two >> 16 & 0xFFFu);
+  }
+}
+
+static void sa_port_send(const sa_visit_t *v, uint16_t *to,
+                                uint32_t settle, uint32_t at) {
+  (void)to;
+  uint32_t n = v->n;
+  ch_fill ^= 1u;
+  CH_DMA.CFGR = CH_DMA_CFGR;
+  if (ch_dual) {
+    // Places 0, 2, 4 .. on ADC1, 1, 3, 5 .. on ADC2. The same length on both:
+    // the last one alone is paired with any other input
+    uint32_t a[2] = {0, 0}, b[2] = {0, 0};
+    const uint32_t pairs = (n + 1u) / 2u;
+    for (uint32_t p = 0; p < pairs; p++) {
+      const uint32_t one = sa_visit_ch(v, 2 * p);
+      const uint32_t two =
+          2 * p + 1u < n ? sa_visit_ch(v, 2 * p + 1u) : one ^ 1u;
+      const uint32_t w = p >= 6, sh = 5 * (p - 6 * w);
+      a[w] |= one << sh;
+      b[w] |= two << sh;
+    }
+    n = pairs;
+    ADC1->RSQR3 = a[0];
+    ADC2->RSQR3 = b[0];
+    ADC1->RSQR2 = a[1];
+    ADC2->RSQR2 = b[1];
+    ADC1->RSQR1 = ADC2->RSQR1 = (n - 1u) << 20;
+  } else {
+    ADC1->RSQR3 = v->osq3;
+    ADC1->RSQR2 = v->osq2;
+    ADC1->RSQR1 = v->osq1;
+  }
+  CH_DMA.CNTR = n;
+  CH_DMA.MADDR = (uint32_t)ch_buf[ch_fill];
+  CH_DMA.CFGR = CH_DMA_CFGR | 1u;
+  // The timer starts at what has gone by already (its clock is the core's:
+  // APB1 at half, doubled for timers)
+  const uint32_t sh = sa_ch->tshift, all = settle >> sh;
+  TIM3->CTLR1 = 0;
+  TIM3->ATRLR = all - 1u;
+  const uint32_t gone = (sa_port_now() - at) >> sh;
+  TIM3->CNT = gone < all - 2u ? gone : all - 2u;
+  TIM3->CTLR1 = (1u << 3) | 1u; // once, on
+}
+
+static void sa_port_off(void) {
+  if (ch_dual && ch32_cycles() - ch_started < CH_DUAL_TRIAL_US * CH32_US)
+    ch_dual_bad = true;
+  TIM3->CTLR1 = 0;
+  CH_DMA.CFGR = 0;
+  // (sa_hw_adc sets ADC1 up afresh; ADC2 is only used here)
+  ADC2->CTLR2 = 0;
+  ch32_adc_ready = false;
+}
+
+static void ch32_adc2_init(void) {
+  RCC->APB2PCENR |= RCC_APB2_ADC1 << 1;
+  RCC->APB2PRSTR |= RCC_APB2_ADC1 << 1;
+  RCC->APB2PRSTR &= ~(RCC_APB2_ADC1 << 1);
+  // It starts with ADC1; on its own only on a software start
+  ADC2->CTLR1 = ADC_CTLR1_SCAN;
+  ADC2->CTLR2 = ADC_CTLR2_EXTSEL_SW | ADC_CTLR2_EXTTRIG;
+  ADC2->CTLR2 |= ADC_CTLR2_ADON;
+  ch32_spin_cycles(10 * CH32_US);
+  ADC2->CTLR2 |= ADC_CTLR2_RSTCAL;
+  for (uint32_t g = 100000; (ADC2->CTLR2 & ADC_CTLR2_RSTCAL) && g; g--)
+    ;
+  ADC2->CTLR2 |= ADC_CTLR2_CAL;
+  for (uint32_t g = 100000; (ADC2->CTLR2 & ADC_CTLR2_CAL) && g; g--)
+    ;
+}
+
+static bool sa_port_setup(sa_chain_t *h) {
+  ch32_adc_init();
+  ch_dual = !ch_dual_bad;
+  // The sample times soul_at32.c asks for are cycles of the AT32F405's 27 MHz
+  // ADC clock. Here it is 12 MHz: 13.5 cycles (1.1 us; the plain scan takes
+  // 0.6), and 28.5 (2.4 us) for keys behind row power switches
+  const uint32_t spt = h->spt >= SA_SPT_71_5 ? SA_SPT_28_5 : SA_SPT_13_5;
+  ADC1->SAMPTR2 = spt * 0x09249249u; // channels 0..9
+  ADC1->SAMPTR1 = spt * 0x00249249u; // 10..17
+  if (ch_dual) {
+    ch32_adc2_init();
+    ADC2->SAMPTR2 = ADC1->SAMPTR2;
+    ADC2->SAMPTR1 = ADC1->SAMPTR1;
+  }
+  // Pull writes (sa_hw_chain_pull) into set / clear words
+  const uint32_t nops = sa_chain_ops(h);
+  for (uint32_t i = 0; i < nops; i++) {
+    sa_op_t *const o = &h->op[i];
+    if (!o->clr)
+      continue;
+    uint32_t w = 0;
+    for (uint32_t b = 0; b < 16; b++)
+      if (o->clr >> (2 * b) & 3u)
+        w |= 1u << ((o->set >> (2 * b) & 3u) == 1u ? b : b + 16);
+    o->reg = (volatile uint32_t *)((uint32_t)o->reg -
+                                   offsetof(GPIO_TypeDef, LCKR) +
+                                   offsetof(GPIO_TypeDef, BSHR));
+    o->set = w;
+    o->clr = 0;
+  }
+  RCC->AHBPCENR |= RCC_AHB_DMA1;
+  RCC->APB1PCENR |= RCC_APB1_TIM3;
+  CH_DMA.CFGR = 0;
+  CH_DMA.PADDR = (uint32_t)&ADC1->RDATAR;
+  DMA1->INTFCR = CH_DMA_FLAGS;
+  TIM3->CTLR1 = 0;
+  TIM3->DMAINTENR = 0;
+  // (The divider is taken over at an update: one by software, before the ADC
+  // listens to it)
+  TIM3->PSC = (1u << h->tshift) - 1u;
+  TIM3->SWEVGR = 1u;
+  TIM3->INTFR = 0;
+  TIM3->CTLR2 = 2u << 4; // TRGO = update
+  ADC1->CTLR1 = ADC_CTLR1_SCAN | (ch_dual ? ADC_CTLR1_DUAL_REGULAR : 0);
+  // (ADON alone would start a conversion when it is on already and nothing
+  // else in the register changes: other bits do)
+  ADC1->CTLR2 = ADC_CTLR2_ADON | ADC_CTLR2_DMA | ADC_CTLR2_EXTSEL_TIM3 |
+                ADC_CTLR2_EXTTRIG;
+  // Before USB, whose interrupt runs for several microseconds
+  NVIC_SetPriority(DMA1_Channel1_IRQn, 0x00);
+  NVIC_SetPriority(USBFS_IRQn, 0x80);
+  NVIC_SetPriority(USBHS_IRQn, 0x80);
+  ch_started = ch32_cycles();
+  return true;
+}
+
+__attribute__((interrupt)) void DMA1_Channel1_IRQHandler(void) {
+  sa_chain_isr();
+}
+#endif
 
 //--------------------------------------------------------------------+
 // The wiring block page and the SOULWIRE page (4 KB flash pages each)

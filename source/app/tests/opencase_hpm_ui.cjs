@@ -11,7 +11,7 @@
 // usage: PORT=8721 node app/tests/opencase_hpm_ui.cjs   (app served by app/run.py)
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
 
 const mock = () => {
   const L = { connect: [], disconnect: [] };
@@ -45,7 +45,7 @@ const mock = () => {
   p.on("pageerror", (e) => p.errs.push(String(e.stack || e)));
   await p.addInitScript(mock);
   await p.goto(URL);
-  await p.evaluate(() => { const d = document.getElementById("moreways"); if (d) d.open = true; });   // 2.22 layout: the box sits in the closed fold
+  await p.evaluate(() => { for (const id of ["moreways", "opencasefold"]) { const d = document.getElementById(id); if (d) d.open = true; } });   // the box sits in closed folds
   await p.waitForSelector("#ochpm h4");
   await p.evaluate(async () => { const m = await import("/opencaseui.mjs"); window.__ui = m.createOpenCaseUI({ connectSoul: async () => { window.__handover++; } }); });
   const msg = () => p.textContent("#ochpm .ocmsg");
@@ -75,7 +75,7 @@ const mock = () => {
   await p.waitForFunction(() => window.__handover === 1, null, { timeout: 5000 }).catch(() => {});
   const st = await p.evaluate(async () => {
     const H = await import("/hpmisp.mjs");
-    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.14.0.bin")).arrayBuffer());
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.18.0.bin")).arrayBuffer());
     const want = H.buildInstallImage(soul, window.__stock);
     const d = window.__dev;
     return { same: d.mem.every((x, i) => x === want[i]), bad: d.log.filter((l) => l[0] === "forbidden").length, hand: window.__handover };
@@ -88,7 +88,7 @@ const mock = () => {
   // D
   await p.evaluate(async () => {
     const H = await import("/hpmisp.mjs");
-    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.14.0.bin")).arrayBuffer());
+    const soul = new Uint8Array(await (await fetch("/firmware/hpm/Soul-HPM-v1.18.0.bin")).arrayBuffer());
     return window.__plug({ flash: H.buildInstallImage(soul, window.__stock) });
   });
   await p.evaluate(() => window.__ui.notice());

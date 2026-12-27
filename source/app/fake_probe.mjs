@@ -11,9 +11,13 @@
 // protection level 1), "rdp2" (level 2: SWD never answers), "rdp2-visible"
 // (unit tests: OPTCR shows 0xCC), "clone" (ST IDCODE, Artery flash
 // controller and ROM), "silent" (wrong wires), "gd32f4" (GigaDevice ROM text).
+// More: "stm32f401" (512 KB, open), "gd32f303", "n32g435", "n32h488" (stock
+// behind a maker's bootloader, open), each also with "-locked".
 // Every write that reaches an option-byte / USD register or a mass erase is
 // logged as ["option-bytes-write"] / ["mass-erase"], so tests can prove none
 // happened.
+
+import { STUB, STUB_AT } from "./probe/flash/n32h.mjs";
 
 const rng = (seed) => () => ((seed = (seed * 1103515245 + 12345) >>> 0) >>> 24);
 const ascii = (s) => [...s].map((c) => c.charCodeAt(0));
@@ -29,7 +33,13 @@ const CHIPS = {
   rdp2: { silent: true },
   silent: { silent: true },
   clone: { family: "artery-regs", dpidr: 0x2ba01477, idcode: 0x10076413, cpuid: 0x410fc241, rom: { cont: 4, id: 0x3b, part: 0x4c4 }, romText: [utf16("Artery-Tech DFU"), "AT32"], kb: 256, uid: [7, 8, 9], layout: "rongyuan", fap: false },
+  stm32f401: { family: "stf4", dpidr: 0x2ba01477, idcode: 0x10010433, cpuid: 0x410fc241, rom: { cont: 0, id: 0x20, part: 0x433 }, romText: ["STM32  BOOTLOADER"], kb: 512, uid: [0x00340021, 0x32315108, 0x35363334], layout: "boot4000", rdp: 0xaa },
+  "stm32f401-locked": { family: "stf4", dpidr: 0x2ba01477, idcode: 0x10010433, cpuid: 0x410fc241, rom: { cont: 0, id: 0x20, part: 0x433 }, romText: ["STM32  BOOTLOADER"], kb: 512, uid: [0x00340021, 0x32315108, 0x35363335], layout: "boot4000", rdp: 0 },
+  gd32f303: { family: "gd32f3", dpidr: 0x2ba01477, idcode: 0x13030414, cpuid: 0x410fc241, rom: { cont: 4, id: 0x3b, part: 0x4c4 }, romText: [], kb: 256, uid: [0x31343334, 0x0f3a2b1c, 0x55aa1122], layout: "boot4000" },
+  n32g435: { family: "n32g43", dpidr: 0x2ba01477, idcode: 0x30544300, cpuid: 0x410fc241, rom: { cont: 4, id: 0x3b, part: 0x4c4 }, romText: [], kb: 128, uid: [0x4e333247, 0x01020304, 0x05060708], layout: "boot4000" },
+  n32h488: { family: "n32h48", dpidr: 0x2ba01477, idcode: null, cpuid: 0x410fc241, rom: { cont: 4, id: 0x3b, part: 0x4c4 }, romText: [], kb: 512, uid: [0x4e333248, 0x11121314, 0x15161718], layout: "boot8000" },
 };
+for (const k of ["gd32f303", "n32g435", "n32h488"]) CHIPS[k + "-locked"] = { ...CHIPS[k], locked: true, uid: CHIPS[k].uid.map((x) => x ^ 1) };
 
 function makeFlash(spec) {
   const mem = new Uint8Array(spec.kb * 1024).fill(0xff);
@@ -46,6 +56,14 @@ function makeFlash(spec) {
     for (let i = 0; i < 0x30000; i++) mem[i] = r();
     w32(0, 0x20018000); w32(4, 0x08000101);
     mem.set(ascii("AT32F405 8KMKB"), 0x5000);
+  } else if (spec.layout.startsWith("boot")) {
+    // The maker's bootloader, then its program: vectors, some code (the
+    // restart into the updater as a word in RAM), its settings page
+    const at = parseInt(spec.layout.slice(4), 16);
+    for (let i = 0; i < at - 0x400; i++) mem[i] = r();
+    for (let i = at; i < at + 0x14000; i++) mem[i] = r();
+    for (const base of [0, at]) { w32(base, 0x20005000); for (let k = 1; k < 16; k++) w32(base + 4 * k, 0x08000000 + base + 0x201 + (k > 1 ? 0x10 : 0)); w32(base + 0x200, 0xe7fee7fe); w32(base + 0x210, 0xe7fee7fe); }
+    for (let i = spec.kb * 1024 - 0x2000; i < spec.kb * 1024 - 0x1800; i++) mem[i] = r();
   } else {
     for (let i = 0; i < 0x40000; i++) mem[i] = r();
     w32(0, 0x20020000); w32(4, 0x08000201);
@@ -61,6 +79,7 @@ export function fakeChip(name = "stm32f405", { flash = null, noisy = false } = {
   if (!spec) throw new Error("no such pretend chip " + name);
   const log = [];
   if (spec.silent) return { name, silent: true, log };
+  if (["gd32f3", "n32g43", "n32h48"].includes(spec.family)) return fakePageChip(name, spec, { flash, noisy, log });
   const mem = flash ? Uint8Array.from(flash) : makeFlash(spec);
   const BASE = 0x08000000, size = mem.length;
   const artery = spec.family === "artery" || spec.family === "artery-regs";
@@ -196,6 +215,90 @@ export function fakeChip(name = "stm32f405", { flash = null, noisy = false } = {
       }
     }
     throw new Fault("no register at " + addr.toString(16));
+  }
+  return { name, spec, mem, log, read32, write32, state: st, get halted() { return st.halted; } };
+}
+
+// GD32F303, N32G43x (F1-type flash controller, words) and N32H48x (8 bytes by
+// one store, only from code in RAM: the pretend chip runs exactly the routine
+// of app/probe/flash/n32h.mjs, whose code app/tests/n32h_stub_check.py runs for
+// real)
+function fakePageChip(name, spec, { flash, noisy, log }) {
+  const nh = spec.family === "n32h48", mem = flash ? Uint8Array.from(flash) : makeFlash(spec);
+  const BASE = 0x08000000, size = mem.length, PAGE = nh ? 0x2000 : 0x800, FR = 0x40022000;
+  const ram = new Uint8Array(0x10000), regs = {};
+  const st = { halted: false, resetSt: false, demcr: 0, reads: 0, busy: 0, dcrdr: 0 };
+  const fc = { locked: true, step: 0, sr: 0, cr: 0, addr: 0 };
+  const g32 = (m, o) => (m[o] | (m[o + 1] << 8) | (m[o + 2] << 16) | (m[o + 3] << 24)) >>> 0;
+  const p32 = (m, o, v) => { m[o] = v & 255; m[o + 1] = (v >>> 8) & 255; m[o + 2] = (v >>> 16) & 255; m[o + 3] = v >>> 24; };
+  const table = { 0xfd0: 4, 0xfe0: 0xc4, 0xfe4: 0xb4, 0xfe8: 0x0b, 0xfec: 0, 0xff0: 0x0d, 0xff4: 0x10, 0xff8: 0x05, 0xffc: 0xb1 };
+  const uidAt = { gd32f3: 0x1ffff7e8, n32g43: 0x1ffff7f0, n32h48: 0x1fffc740 }[spec.family];
+  const LOCK = nh ? 1 : 0x80;
+  const off = nh ? { ctl: 4, sr: 8, addr: 0xc, key: 0x10, optkey: 0x14 } : { key: 4, optkey: 8, sr: 0xc, ctl: 0x10, addr: 0x14 };
+
+  function read32(a) {
+    a >>>= 0;
+    if (a >= BASE && a < BASE + size) {
+      if (spec.locked) throw new Fault("locked");
+      return (g32(mem, a - BASE) ^ (noisy && a === BASE + 0x100 ? st.reads++ & 1 : 0)) >>> 0;
+    }
+    if (a >= 0x20000000 && a < 0x20010000) return g32(ram, a - 0x20000000);
+    if (a >= uidAt && a < uidAt + 12) return spec.uid[(a - uidAt) >> 2] >>> 0;
+    if (spec.family === "gd32f3" && a === 0x1ffff7e0) return (0x00300000 | spec.kb) >>> 0;
+    if (a === 0xe000ed00) return spec.cpuid;
+    if (a === 0xe000edf0) { const v = 1 | (1 << 16) | (st.halted ? 1 << 17 : 0) | (st.resetSt ? 1 << 25 : 0); st.resetSt = false; return v; }
+    if (a === 0xe000edfc) return st.demcr;
+    if (a === 0xe0042000 && spec.idcode !== null) return spec.idcode;
+    if (a >= 0xe00ff000 && a < 0xe0100000) return table[a - 0xe00ff000] ?? 0;
+    if (a === FR + off.ctl) return (fc.cr | (fc.locked ? LOCK : 0)) >>> 0;
+    if (a === FR + off.sr) return fc.sr | (st.busy > 0 ? (st.busy--, nh ? 2 : 1) : 0);
+    if (a === FR + off.addr) return fc.addr;
+    if (!nh && a === FR + 0x1c) return spec.locked ? 0x03fffffe : 0x03fffffc;
+    throw new Fault("nothing at " + a.toString(16));
+  }
+  function store(a, words) {
+    const o = a - BASE;
+    if (spec.locked || fc.locked || !(fc.cr & (nh ? 2 : 1))) { fc.sr |= 4; log.push(["stray-flash-write", a]); return; }
+    words.forEach((v, i) => { if (g32(mem, o + 4 * i) !== 0xffffffff) { fc.sr |= 4; log.push(["write-unerased", a]); } else p32(mem, o + 4 * i, v); });
+  }
+  function routine() {
+    if (!STUB.every((w, i) => g32(ram, STUB_AT - 0x20000000 + 4 * i) === w)) { log.push(["unknown-code"]); return; }
+    log.push(["routine", regs[0], regs[2] * 8]);
+    for (let k = 0; k < regs[2]; k++) {
+      fc.cr |= 2;
+      const from = regs[1] - 0x20000000 + 8 * k;
+      store(regs[0] + 8 * k, [g32(ram, from), g32(ram, from + 4)]);
+      fc.cr &= ~2;
+      if (fc.sr & 0x1003c) break;
+    }
+    st.halted = true;
+  }
+  function write32(a, v) {
+    a >>>= 0; v >>>= 0;
+    log.push(["w", a, v]);
+    if (a >= BASE && a < BASE + size) { if (nh) { fc.sr |= 4; log.push(["half-write", a]); } else store(a, [v]); return; }
+    if (a >= 0x20000000 && a < 0x20010000) return p32(ram, a - 0x20000000, v);
+    if (a >= 0x1fff0000 && a < 0x20000000) { log.push(["option-bytes-write", a]); throw new Fault("rom"); }
+    if (a === 0xe000edf0) { if (v >>> 16 !== 0xa05f) return; const run = st.halted && !(v & 2); st.halted = !!(v & 2); if (run && nh && regs[15] === STUB_AT) { routine(); regs[15] = 0; } return; }
+    if (a === 0xe000edf8) { st.dcrdr = v; return; }
+    if (a === 0xe000edf4) { if (st.halted) regs[v & 0x7f] = st.dcrdr; return; }
+    if (a === 0xe000edfc) { st.demcr = v; return; }
+    if (a === 0xe000ed0c) { if (v === 0x05fa0004) { log.push(["reset"]); fc.locked = true; fc.cr = fc.sr = fc.step = 0; st.halted = !!(st.demcr & 1); st.resetSt = true; } return; }
+    if (a === FR + off.key) { if (!fc.step && v === 0x45670123) fc.step = 1; else if (fc.step && v === 0xcdef89ab) { fc.step = 0; fc.locked = false; } else log.push(["bad-key", v]); return; }
+    if (a === FR + off.optkey || (!nh && a === FR + 0x1c)) { log.push(["option-bytes-write", a]); return; }
+    if (a === FR + off.sr) { fc.sr &= ~v; return; }
+    if (a === FR + off.addr) { fc.addr = v; return; }
+    if (a === FR + off.ctl) {
+      if (fc.locked) return;
+      if (v & LOCK) { fc.locked = true; fc.cr = 0; return; }
+      if (v & (nh ? 0x3e8 : 0x230)) { log.push(["option-bytes-write", v]); return; }
+      const start = nh ? 0x10 : 0x40;
+      if (!nh && v & 4) { log.push(["mass-erase"]); mem.fill(0xff); return; }
+      if (v & start && v & (nh ? 4 : 2)) { const o = fc.addr - BASE; if (o < 0 || o >= size) { fc.sr |= 4; return; } const p = o - (o % PAGE); mem.fill(0xff, p, p + PAGE); log.push(["erase", BASE + p]); st.busy = 2; }
+      fc.cr = v & ~start;
+      return;
+    }
+    throw new Fault("no register at " + a.toString(16));
   }
   return { name, spec, mem, log, read32, write32, state: st, get halted() { return st.halted; } };
 }

@@ -15,6 +15,13 @@
 
 // Before soul_vendor.h, which declares the vendor-only calls
 #define SOUL_AT32_VENDOR SOUL_VENDOR_W669
+// The scan runs by itself (3.0, src/soul_at32.c "The chain")
+#define SA_CHAIN 1
+// Key filter 2 (matrix_filter2.h): the constants for this many us a scan
+// until the scan's own time is known
+#define MATRIX_FILTER2 600
+// (a noisy key keeps the filter it had: no new false presses there)
+#define MF2_CALM_MOST 90
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
@@ -28,4 +35,5 @@
 #define SOUL_EVENTS 0
 // Quiet keys (r7) are only tried together with the event log
 #undef MATRIX_QUIET_KEYS
+#undef MATRIX_LIVE
 #define SOUL_ONBOARD 0

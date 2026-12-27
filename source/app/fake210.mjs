@@ -25,6 +25,7 @@ export function fake210({ N, P, now, st, setRate }) {
   const traces = [];      // up to 8: { key, flags, id, pre, d, step, ms }
   let traceId = 0;
   st.tourProfiles = st.tourProfiles || 0;
+  st.sw = st.sw || { k8: 0, t20: 0 };
   const push = (ev) => {
     ring.push(ev);
     head = (head + 1) & 0xffff;
@@ -119,9 +120,21 @@ export function fake210({ N, P, now, st, setRate }) {
             if (live) { r[23] |= 4; put(28, n && live.on ? 47 : 0, 2); put(30, n && live.on ? 8600 : 0, 2); }
             put(11, n ? 62 : 0, 2); put(13, n ? 121 : 0, 2); put(15, 0, 2); put(17, n ? 48 : 0, 2); put(24, n ? 71 : 0, 2); put(26, n, 2);
           }
+          // 3.0: how the keys are read ([32..39], speedinfo.mjs), with
+          // globalThis.__soulFakeScan = [now, best, why, checks, worst, us, ADCs]
+          if (globalThis.__soulFakeScan) { r[23] |= 8; r.set(globalThis.__soulFakeScan, 32); }
           return true;
         }
         case 0xde: {
+          // 3.0: the learnt settle (op 20), with globalThis.__soulFakeSettle =
+          // { runs, state, now, def, fails }
+          const t = globalThis.__soulFakeSettle;
+          if (t && out[1] === 20) {
+            if (out[2] === 2 && t.runs) { t.state = 1; t.now = t.def; }
+            r[1] = t.runs ? 0 : 1; r[9] = t.fails || 0; r[13] = 1;
+            if (t.runs) { r[2] = t.state; r[4] = t.now; r[6] = t.def; r[10] = t.state === 3 ? t.now - 3 : 0; }
+            return true;
+          }
           const live = globalThis.__soulFakeLive;
           if (!live || out[1] !== 22) return null; // the finder's and the lights' ops: not this file's
           if (out[2] > 1 || out[3] > 1) return false;
@@ -133,6 +146,7 @@ export function fake210({ N, P, now, st, setRate }) {
           // Soul AT32 INFO in the USB link tests: only what the card reads
           // ([40] high speed, [41] the rate). Otherwise not this file's (a
           // pretend Soul AT32 answers it itself, a MAD68 refuses it)
+          if (globalThis.__soulFakeSettle) { r[29] = 2; r[40] = 2; r[41] = 8; return true; }
           if (!/^at32/.test(globalThis.__soulFakeUsb || "")) return null;
           r[40] = 2; r[41] = globalThis.__soulFakeUsb === "at32" ? 4 : 8;
           return true;
@@ -157,6 +171,22 @@ export function fake210({ N, P, now, st, setRate }) {
             [2000, 15992, k, 0, k && gap - 100, k && gap + 700, gap * k, k, 800, 1500, 864 * 15992, 15992]
               .forEach((v, i) => { for (let b = 0; b < 4; b++) r[8 + i * 4 + b] = (v >>> (8 * b)) & 255; });
           }
+          return true;
+        }
+        case 0xbd: {
+          // Which switches (switchpick.mjs): the numbers, and every key's
+          // point moved to the same place on the new curve
+          if (out[1] > 1 || (out[1] && ((out[2] && out[2] < 8) || (out[3] && (out[3] < 100 || out[3] > 250))))) return false;
+          if (out[1]) {
+            const k = (k8) => (k8 ? k8 / 8 : 8.49), a = k(st.sw.k8), b = k(out[2]);
+            const move = (u) => (u ? Math.max(1, Math.round(255 * Math.log1p(b * Math.expm1((u / 255) * Math.log1p(a)) / a) / Math.log1p(b))) : 0);
+            if (out[4] && a !== b) for (let p = 0; p < P; p++) for (let i = 0; i < N; i++) {
+              st.act[p][i][0] = move(st.act[p][i][0]);
+              st.soul[p][i][4] = move(st.soul[p][i][4]); st.soul[p][i][1] = move(st.soul[p][i][1]);
+            }
+            st.sw = { k8: out[2], t20: out[3] };
+          }
+          r[1] = st.sw.k8; r[2] = st.sw.t20; r[3] = 1;
           return true;
         }
         case 0xb4: {

@@ -1,0 +1,69 @@
+{
+ "format": "soul-any",
+ "v": 1,
+ "chip": "gd32f303",
+ "name": "GD32F303",
+ "keyboard": "soul-any-gd32f303",
+ "version": "1.18.0",
+ "size": 87340,
+ "sha256": "1619fcc399617ea9db637d6fb385f6fba7dbe55799755548afdb2281fb3b8502",
+ "app": "0x08008000",
+ "pages": "0x08030000",
+ "image_at": 304,
+ "cfg_at": 320,
+ "vtor_align": 512,
+ "flash_base": "0x08000000",
+ "ram_kb": 48,
+ "min_flash_kb": 256,
+ "layout": "pages",
+ "pages_size": 20480,
+ "page": 2048,
+ "store_kb": 20,
+ "relocs": {
+  "app": "AQAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAg0BxAAAADCDa8JLU/MCI0BMiSgCtgC2AK9AaUCA0S1AQAAqwGEBcsBjwMyAAAAAAAWAAANHp4CAAIAAiCgAbUCaYECHRsAAAAAAJYBhgGrArQDAAAAAAAOAIELAAAAAI4D/wcAAAC/AcgBugIEdQIMugStAQK/AqwBAvACAAwADgAMKQAsPlQDBwcECOkD2wkGDy8V0QNmqwEAAUAAAAAAAAAAAAAAAAAAAGwAZpIEAAAAAAAAAAAAAMAKAAcABwAHAAcABwAHAE4AADYAAEUBAAAAHQAAAAAABAAr",
+  "pages": ""
+ },
+ "odd": {
+  "app": [
+   85926,
+   85930,
+   85962,
+   85966,
+   85998,
+   86002,
+   86034,
+   86038,
+   86070,
+   86074,
+   86106,
+   86110
+  ],
+  "pages": []
+ },
+ "reloc_count": {
+  "app": 264,
+  "pages": 0
+ },
+ "proof": [
+  {
+   "app": "0x08004000",
+   "pages": "0x08030000",
+   "sha256": "d0bbebd57e784424b8ea006a764fe9c8812e646585a492deba5efa6833a8572e"
+  },
+  {
+   "app": "0x08007000",
+   "pages": "0x08038000",
+   "sha256": "6643cd5af425ecefa95f2a2afb9c876e3b44e5ffac50024d2969375d03e899a0"
+  },
+  {
+   "app": "0x08002000",
+   "pages": "0x08020000",
+   "sha256": "97c38e4ffc0fc8e908b66d20ae546db848d6d9070732eea1ee31e638293de5a7"
+  },
+  {
+   "app": "0x08010000",
+   "pages": "0x0803a800",
+   "sha256": "8ed556d71d7a5da560ad78490de8575c922f956124ec249decc63f16134d9ec2"
+  }
+ ]
+}

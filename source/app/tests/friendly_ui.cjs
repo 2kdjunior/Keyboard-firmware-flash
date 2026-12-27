@@ -10,12 +10,12 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
-  await page.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html");
+  await page.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html?boxes");
   const navOff = await page.$$eval(".tabs button", (bs) => bs.filter((b) => b.disabled).map((b) => b.dataset.tab));
-  ok(navOff.length === 6 && !navOff.includes("home"), "before a keyboard: every page but Home is greyed out");
-  ok(await page.isVisible("#startsteps") && !(await page.isVisible("#kbsec")), "start steps shown, no keyboard picture on Home");
+  ok(navOff.length === 7 && !(await page.isVisible(".tabs")), "before a keyboard: no page is open and the rail is hidden");
+  ok(await page.isVisible("#startsteps") && !(await page.isVisible("#kbsec")), "start steps shown, no keyboard picture yet");
   await page.click("#pretend");
-  await page.waitForSelector("#onnow .onbox", { state: "attached" });
+  await page.waitForFunction(() => document.body.classList.contains("connected"));
   ok(!(await page.$$eval(".tabs button", (bs) => bs.some((b) => b.disabled))), "connected: every page opens");
   ok(/Pretend keyboard/.test(await page.textContent("#devpill")) && /Soul firmware 2\.\d\d/.test(await page.textContent("#devfw")), "sidebar shows the keyboard and its Soul firmware");
   ok(!(await page.isVisible("#startsteps")) && !(await page.isVisible("#pretend")), "start steps and connect buttons go away");
@@ -35,12 +35,12 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await page.waitForSelector("#presetundorow:not(.hidden)");
   t = await onnow();
   ok(/Rapid Trigger\s*0 of 68/.test(t) && /Intent Trigger\s*0 of 68/.test(t), "Typing: Rapid Trigger and Intent Trigger off everywhere");
-  await page.click('.tabs button[data-tab="keys"]');
-  ok(await page.isVisible("#kbsec"), "Performance shows the keyboard picture");
+  ok(await page.isVisible("#kbsec") && await page.isVisible("#ap"), "connected: Actuation is open, with the keyboard picture");
   const w = await page.$$eval("#kb .k", (els) => els.findIndex((e) => e.querySelector(".lab").textContent === "W"));
   await page.locator("#kb .k").nth(w).click();
   ok((await page.locator("#kb .k").nth(w).locator(".sub").innerText()) === "1.5", "W's cap shows 1.5 mm after Typing");
-  await page.click('.tabs button[data-tab="home"]');
+  await page.click('.tabs button[data-tab="keymap"]');
+  await page.click('.tabs button[data-tab="keys"]');
   await page.click("#presetundo");
   await page.waitForFunction(() => document.querySelector("#presetundorow").classList.contains("hidden"));
   ok((await onnow()) === before, "Undo Typing: everything as before");
@@ -53,16 +53,16 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
 
   // Save bar
   await page.click('.tabs button[data-tab="keys"]');
-  ok(/W/.test(await page.textContent("#selinfo")), "the picked key is named above the picture");
+  ok(/W/.test(await page.textContent("#selinfo")), "the picked key is named under the picture");
   const ap0 = await page.$eval("#ap", (e) => e.value);
   await page.$eval("#ap", (e) => { e.value = 60; e.dispatchEvent(new Event("input")); });
   ok(await page.$eval("#savebar", (e) => e.classList.contains("dirty")) && await page.isVisible("#discard"), "a change lights up the save bar with Discard");
   await page.click("#discard");
   ok(!(await page.$eval("#savebar", (e) => e.classList.contains("dirty"))) && (await page.$eval("#ap", (e) => e.value)) === ap0, "Discard puts the slider back");
-  await page.$eval("#ap", (e) => { e.value = 60; e.dispatchEvent(new Event("input")); });
+  await page.$eval("#ap", (e) => { e.value = 60; e.dispatchEvent(new Event("input")); });   // 0.94 mm: lands on 0.90
   await page.keyboard.press("Control+s");
   await page.waitForFunction(() => /Saved 1 key/.test(document.querySelector("#status").textContent));
-  const wt = await page.locator("#kb .k").nth(w).getAttribute("title"); ok(/Slow press fires at 0\.94 mm/.test(wt) && /fast press fires at 0\.13 mm/.test(wt), "Ctrl+S saved W: " + wt.split("\n").slice(1, 3).join(" / "));
+  const wt = await page.locator("#kb .k").nth(w).getAttribute("title"); ok(/Slow press fires at 0\.90 mm/.test(wt) && /fast press fires at 0\.13 mm/.test(wt), "Ctrl+S saved W: " + wt.split("\n").slice(1, 3).join(" / "));
 
   // Pick by pressing: the pretend keys move now and then
   await page.click('[data-sel="none"]');
@@ -74,9 +74,10 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   const n1 = await page.$$eval("#kb .k.sel", (e) => e.length);
   await page.keyboard.press("Space");
   ok((await page.$$eval("#kb .k.sel", (e) => e.length)) < 68 || n1 === 68, "while picking, Space on the keyboard doesn't press the focused button");
-  await page.click('.tabs button[data-tab="keymap"]');
-  await page.click('.subtabs button[data-tab="light"]');
-  ok((await page.getAttribute("#presspick", "aria-pressed")) === "false" && !(await page.isVisible("#kbsec")), "leaving the key pages stops picking and hides the picture");
+  await page.click('.tabs button[data-tab="light"]');
+  ok((await page.getAttribute("#presspick", "aria-pressed")) === "false" && !(await page.isVisible("#presspick")), "leaving the key pages stops picking");
+  await page.click('.tabs button[data-tab="print"]');
+  ok(!(await page.isVisible("#kbsec")), "Key Print needs no picture: hidden there");
 
   // A narrow window: the picture shrinks instead of scrolling
   await page.click('.tabs button[data-tab="keys"]');

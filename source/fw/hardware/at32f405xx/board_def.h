@@ -49,14 +49,16 @@
 #if defined(SA_SETTLE_WORK)
 // r6 (MAD Light 60 HE build): the walk hands the matrix one column per
 // select address and lets it work while the next address settles
-// (src/soul_at32.c sa_walk, src/matrix.c matrix_column_hook). Not in the
-// generic build (no flash left there).
+// (src/soul_at32.c sa_walk, src/matrix.c matrix_column_hook).
 #define ANALOG_HAS_COLUMN_SEQ 1
 #define ANALOG_HAS_COLUMN_HOOK 1
 #endif
 #if defined(SA_CHAIN)
 // r7: readings come in by themselves, so a main-loop pass is no new frame
 #define ANALOG_HAS_FRAME_COUNT 1
+// 3.0: how long a scan takes depends on the wiring and on the settle the
+// keyboard has learnt (analog_scan_us)
+#define ANALOG_HAS_SCAN_US 1
 // round 8: and moving keys can be read between its addresses
 #define ANALOG_HAS_LIVE 1
 #endif

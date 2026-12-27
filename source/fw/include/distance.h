@@ -18,97 +18,81 @@
 #include "common.h"
 
 //--------------------------------------------------------------------+
-// Distance Lookup Table
+// The travel curve
 //--------------------------------------------------------------------+
+//
+// Every magnet's field grows faster the closer it comes, so the reading is
+// not the travel. Between a key's rest (n = 0) and its bottom (n = 1023)
+//
+//   distance = 255 log(1 + k n / 1023) / log(1 + k)
+//
+// with one number k a switch type (0.03-0.09 mm off for every magnet tried,
+// core/bench/switch_curves.py). k = 8.488 is libhmk's fit to GEON Raw HE
+// switches: the table every build had up to 3.0, number for number
+// (core/test_travel.c). Another k comes from the owner's pick (command 0xBD).
+// It is worked out, not looked up: a table a curve is 1 KB of flash.
 
-// Distance lookup table size
 #define DISTANCE_LUT_SIZE 1024
 
-// Distance lookup table obtained from running `tools/distance_lut.py`
-// The table represents 255 * log(1 + ax) / log(1 + (LUT_SIZE - 1)x), where x is
-// the ADC values normalized to the range [0, LUT_SIZE - 1] and a is a constant
-// obtained through fitting the curve to the samples from GEON Raw HE switches
-// and OH49E-S Hall sensors. The table values are board-specific and should be
-// recalculated for each board. See https://www.desmos.com/calculator/nzl6twp6ui
 #if defined(DISTANCE_LUT_HEADER)
-// A board-specific table (keyboard config.h)
+// A board-specific table (keyboard config.h), used until a switch is picked
 #include DISTANCE_LUT_HEADER
-#else
-static const uint8_t distance_lut[] = {
-    0,   1,   2,   3,   4,   5,   6,   6,   7,   8,   9,   10,  11,  12,  12,
-    13,  14,  15,  16,  17,  17,  18,  19,  20,  21,  21,  22,  23,  24,  24,
-    25,  26,  27,  27,  28,  29,  30,  30,  31,  32,  32,  33,  34,  35,  35,
-    36,  37,  37,  38,  39,  39,  40,  41,  41,  42,  43,  43,  44,  45,  45,
-    46,  46,  47,  48,  48,  49,  49,  50,  51,  51,  52,  52,  53,  54,  54,
-    55,  55,  56,  57,  57,  58,  58,  59,  59,  60,  60,  61,  62,  62,  63,
-    63,  64,  64,  65,  65,  66,  66,  67,  67,  68,  68,  69,  69,  70,  70,
-    71,  71,  72,  72,  73,  73,  74,  74,  75,  75,  76,  76,  77,  77,  78,
-    78,  79,  79,  80,  80,  81,  81,  82,  82,  82,  83,  83,  84,  84,  85,
-    85,  86,  86,  86,  87,  87,  88,  88,  89,  89,  89,  90,  90,  91,  91,
-    92,  92,  92,  93,  93,  94,  94,  94,  95,  95,  96,  96,  97,  97,  97,
-    98,  98,  98,  99,  99,  100, 100, 100, 101, 101, 102, 102, 102, 103, 103,
-    104, 104, 104, 105, 105, 105, 106, 106, 106, 107, 107, 108, 108, 108, 109,
-    109, 109, 110, 110, 110, 111, 111, 112, 112, 112, 113, 113, 113, 114, 114,
-    114, 115, 115, 115, 116, 116, 116, 117, 117, 117, 118, 118, 118, 119, 119,
-    119, 120, 120, 120, 121, 121, 121, 122, 122, 122, 123, 123, 123, 124, 124,
-    124, 124, 125, 125, 125, 126, 126, 126, 127, 127, 127, 128, 128, 128, 128,
-    129, 129, 129, 130, 130, 130, 131, 131, 131, 131, 132, 132, 132, 133, 133,
-    133, 133, 134, 134, 134, 135, 135, 135, 135, 136, 136, 136, 137, 137, 137,
-    137, 138, 138, 138, 139, 139, 139, 139, 140, 140, 140, 140, 141, 141, 141,
-    142, 142, 142, 142, 143, 143, 143, 143, 144, 144, 144, 144, 145, 145, 145,
-    146, 146, 146, 146, 147, 147, 147, 147, 148, 148, 148, 148, 149, 149, 149,
-    149, 150, 150, 150, 150, 151, 151, 151, 151, 152, 152, 152, 152, 153, 153,
-    153, 153, 154, 154, 154, 154, 155, 155, 155, 155, 155, 156, 156, 156, 156,
-    157, 157, 157, 157, 158, 158, 158, 158, 159, 159, 159, 159, 159, 160, 160,
-    160, 160, 161, 161, 161, 161, 162, 162, 162, 162, 162, 163, 163, 163, 163,
-    164, 164, 164, 164, 164, 165, 165, 165, 165, 166, 166, 166, 166, 166, 167,
-    167, 167, 167, 167, 168, 168, 168, 168, 169, 169, 169, 169, 169, 170, 170,
-    170, 170, 170, 171, 171, 171, 171, 171, 172, 172, 172, 172, 172, 173, 173,
-    173, 173, 174, 174, 174, 174, 174, 175, 175, 175, 175, 175, 176, 176, 176,
-    176, 176, 177, 177, 177, 177, 177, 178, 178, 178, 178, 178, 178, 179, 179,
-    179, 179, 179, 180, 180, 180, 180, 180, 181, 181, 181, 181, 181, 182, 182,
-    182, 182, 182, 183, 183, 183, 183, 183, 183, 184, 184, 184, 184, 184, 185,
-    185, 185, 185, 185, 185, 186, 186, 186, 186, 186, 187, 187, 187, 187, 187,
-    187, 188, 188, 188, 188, 188, 189, 189, 189, 189, 189, 189, 190, 190, 190,
-    190, 190, 190, 191, 191, 191, 191, 191, 192, 192, 192, 192, 192, 192, 193,
-    193, 193, 193, 193, 193, 194, 194, 194, 194, 194, 194, 195, 195, 195, 195,
-    195, 195, 196, 196, 196, 196, 196, 196, 197, 197, 197, 197, 197, 197, 198,
-    198, 198, 198, 198, 198, 199, 199, 199, 199, 199, 199, 200, 200, 200, 200,
-    200, 200, 201, 201, 201, 201, 201, 201, 201, 202, 202, 202, 202, 202, 202,
-    203, 203, 203, 203, 203, 203, 204, 204, 204, 204, 204, 204, 204, 205, 205,
-    205, 205, 205, 205, 206, 206, 206, 206, 206, 206, 206, 207, 207, 207, 207,
-    207, 207, 207, 208, 208, 208, 208, 208, 208, 209, 209, 209, 209, 209, 209,
-    209, 210, 210, 210, 210, 210, 210, 210, 211, 211, 211, 211, 211, 211, 211,
-    212, 212, 212, 212, 212, 212, 213, 213, 213, 213, 213, 213, 213, 214, 214,
-    214, 214, 214, 214, 214, 215, 215, 215, 215, 215, 215, 215, 215, 216, 216,
-    216, 216, 216, 216, 216, 217, 217, 217, 217, 217, 217, 217, 218, 218, 218,
-    218, 218, 218, 218, 219, 219, 219, 219, 219, 219, 219, 219, 220, 220, 220,
-    220, 220, 220, 220, 221, 221, 221, 221, 221, 221, 221, 221, 222, 222, 222,
-    222, 222, 222, 222, 223, 223, 223, 223, 223, 223, 223, 223, 224, 224, 224,
-    224, 224, 224, 224, 225, 225, 225, 225, 225, 225, 225, 225, 226, 226, 226,
-    226, 226, 226, 226, 226, 227, 227, 227, 227, 227, 227, 227, 227, 228, 228,
-    228, 228, 228, 228, 228, 228, 229, 229, 229, 229, 229, 229, 229, 229, 230,
-    230, 230, 230, 230, 230, 230, 230, 231, 231, 231, 231, 231, 231, 231, 231,
-    232, 232, 232, 232, 232, 232, 232, 232, 233, 233, 233, 233, 233, 233, 233,
-    233, 233, 234, 234, 234, 234, 234, 234, 234, 234, 235, 235, 235, 235, 235,
-    235, 235, 235, 235, 236, 236, 236, 236, 236, 236, 236, 236, 237, 237, 237,
-    237, 237, 237, 237, 237, 237, 238, 238, 238, 238, 238, 238, 238, 238, 239,
-    239, 239, 239, 239, 239, 239, 239, 239, 240, 240, 240, 240, 240, 240, 240,
-    240, 240, 241, 241, 241, 241, 241, 241, 241, 241, 241, 242, 242, 242, 242,
-    242, 242, 242, 242, 242, 243, 243, 243, 243, 243, 243, 243, 243, 243, 244,
-    244, 244, 244, 244, 244, 244, 244, 244, 245, 245, 245, 245, 245, 245, 245,
-    245, 245, 246, 246, 246, 246, 246, 246, 246, 246, 246, 246, 247, 247, 247,
-    247, 247, 247, 247, 247, 247, 248, 248, 248, 248, 248, 248, 248, 248, 248,
-    248, 249, 249, 249, 249, 249, 249, 249, 249, 249, 250, 250, 250, 250, 250,
-    250, 250, 250, 250, 250, 251, 251, 251, 251, 251, 251, 251, 251, 251, 251,
-    252, 252, 252, 252, 252, 252, 252, 252, 252, 252, 253, 253, 253, 253, 253,
-    253, 253, 253, 253, 254, 254, 254, 254, 254, 254, 254, 254, 254, 254, 255,
-    255, 255, 255, 255,
-};
-#endif
-
 _Static_assert(M_ARRAY_SIZE(distance_lut) == DISTANCE_LUT_SIZE,
                "Invalid distance lookup table size");
+#endif
+
+typedef struct {
+  uint32_t k;     // k / 1023, 2^24 = 1 (0 = the board's own table)
+  uint32_t scale; // 255 / log2(1 + k), 2^23 for the log2's 2^-15
+} distance_curve_t;
+
+// 32768 log2(1 + i / 64)
+static const uint16_t distance_log2[65] = {
+    0, 733, 1455, 2166, 2866, 3556, 4236, 4907, 5568, 6220,
+    6863, 7498, 8124, 8742, 9352, 9954, 10549, 11136, 11716, 12289,
+    12855, 13415, 13968, 14514, 15055, 15589, 16117, 16639, 17156, 17667,
+    18173, 18673, 19168, 19658, 20143, 20623, 21098, 21568, 22034, 22495,
+    22952, 23404, 23852, 24296, 24736, 25172, 25604, 26031, 26455, 26876,
+    27292, 27705, 28114, 28520, 28922, 29321, 29717, 30109, 30498, 30884,
+    31267, 31647, 32024, 32397, 32768,
+};
+
+__attribute__((always_inline)) static inline uint32_t
+distance_log(uint32_t v) {
+  // v = 2^24 and more
+  const uint32_t z = (uint32_t)__builtin_clz(v), m = v << (z + 1);
+  const uint16_t *const t = &distance_log2[m >> 26];
+  return ((7u - z) << 15) + t[0] +
+         (((uint32_t)(t[1] - t[0]) * ((m >> 10) & 0xFFFFu)) >> 16);
+}
+
+/**
+ * @brief Set up a curve
+ *
+ * @param k8 k in eighths, 0 = the standard one
+ */
+__attribute__((noinline, unused)) static distance_curve_t
+distance_curve(uint32_t k8) {
+  distance_curve_t c;
+#if defined(DISTANCE_LUT_HEADER)
+  if (!k8)
+    return (distance_curve_t){0, 0};
+#endif
+  // (libhmk's table ends at 1024, not 1023)
+  c.k = k8 ? k8 * 2050u : 139213u;
+  c.scale = (255u << 23) / distance_log((1u << 24) + c.k * (k8 ? 1023u : 1024u));
+  return c;
+}
+
+__attribute__((always_inline)) static inline uint8_t
+distance_at(distance_curve_t c, uint32_t n) {
+#if defined(DISTANCE_LUT_HEADER)
+  if (!c.k)
+    return distance_lut[n];
+#endif
+  return (uint8_t)((distance_log((1u << 24) + c.k * n) * c.scale +
+                    (1u << 22)) >> 23);
+}
 
 /**
  * @brief Convert ADC value to distance in the range [0, 255]
@@ -118,12 +102,13 @@ _Static_assert(M_ARRAY_SIZE(distance_lut) == DISTANCE_LUT_SIZE,
  * @param adc ADC value
  * @param adc_rest_value ADC value when the key is fully released
  * @param adc_bottom_out_value ADC value when the key is fully pressed
+ * @param c The switches' curve
  *
  * @return Distance in the range [0, 255]
  */
 __attribute__((always_inline)) static inline uint8_t
 adc_to_distance(uint16_t adc, uint16_t adc_rest_value,
-                uint16_t adc_bottom_out_value) {
+                uint16_t adc_bottom_out_value, distance_curve_t c) {
   // Handle edge cases. This is necessary since we no longer update the rest
   // value during the runtime and the bottom-out value can be lower than the
   // ADC value if their difference is less than the calibration epsilon.
@@ -137,5 +122,5 @@ adc_to_distance(uint16_t adc, uint16_t adc_rest_value,
                               (uint32_t)(DISTANCE_LUT_SIZE - 1) /
                               (uint32_t)(adc_bottom_out_value - adc_rest_value);
 
-  return distance_lut[normalized];
+  return distance_at(c, normalized);
 }

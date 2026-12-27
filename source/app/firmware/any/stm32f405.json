@@ -1,0 +1,86 @@
+{
+ "format": "soul-any",
+ "v": 1,
+ "chip": "stm32f405",
+ "name": "STM32F405 / F407, Geehy APM32F405 / F407",
+ "keyboard": "soul-any-stm32f405",
+ "version": "1.18.0",
+ "size": 98476,
+ "sha256": "3085e29738490f9b7eeb5f6c438c46b7f220c0ff1b29bb459bc5c7a1939b0140",
+ "app": "0x08008000",
+ "pages": "0x08040000",
+ "image_at": 408,
+ "cfg_at": 424,
+ "vtor_align": 512,
+ "flash_base": "0x08000000",
+ "ram_kb": 128,
+ "min_flash_kb": 512,
+ "layout": "sectors",
+ "pages_size": 81920,
+ "sectors": [
+  16,
+  16,
+  16,
+  16,
+  64,
+  128,
+  128,
+  128,
+  128,
+  128,
+  128,
+  128
+ ],
+ "store_kb": 80,
+ "needs_kb": [
+  64,
+  16
+ ],
+ "relocs": {
+  "app": "AQAAAAAABAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACCoHzAEAAADTDZ0JAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8SKQJngEyJOsK8gKaA84BGosDA4kBO8YBAJYBmQajAwluLwAAAAAAFgAADR6nAgACAAIgoAG1AmmBAh0bAAAAAACWAYYBqwK0AwAAAAAADgCBCwAAAACOA9YJAAAAvwHIAboCBHUCDOkErQEC8gINAbABuAMdABkADC0BU1kCAACZAgUGBtgCqAwGDy8VwQVmrAEAAUAAAAAAAAAAAAAAAAAAAGwAZqYEAAAAAAAAAAAAAMoBESc4KjVmLgsMGhYJDDgjEIsBnQL4AgAHAAcABwAHAAcABwBPAAA2AABFAQAAAJkEAAAAAAAUAC4D",
+  "pages": ""
+ },
+ "odd": {
+  "app": [
+   94942,
+   94946,
+   94978,
+   94982,
+   95014,
+   95018,
+   95050,
+   95054,
+   95086,
+   95090,
+   95122,
+   95126
+  ],
+  "pages": []
+ },
+ "reloc_count": {
+  "app": 354,
+  "pages": 0
+ },
+ "proof": [
+  {
+   "app": "0x08004000",
+   "pages": "0x08040000",
+   "sha256": "5a0660456af5601441380e4e8ffc90f6c6f5ba54bb0b4bbf9b253bb023c82397"
+  },
+  {
+   "app": "0x08010000",
+   "pages": "0x08040000",
+   "sha256": "90d22b7f6501c3a6d26e5755fe5f9ee415abfe3ea1868806e73d0c4545f02b38"
+  },
+  {
+   "app": "0x08020000",
+   "pages": "0x08040000",
+   "sha256": "9d199be20897bb56a67270fde7e337f79a6a06f2d84fefee8ab7f66659d022b5"
+  },
+  {
+   "app": "0x08000000",
+   "pages": "0x08020000",
+   "sha256": "271b1d3ed9b4ed4dbe2ecd286f3ede93640f32833a7241a5116d4ad84f8108db"
+  }
+ ]
+}

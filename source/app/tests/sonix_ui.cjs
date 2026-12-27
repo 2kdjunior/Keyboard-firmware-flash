@@ -16,7 +16,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const PORT = process.env.PORT || 8768;
-const URL = `http://127.0.0.1:${PORT}/`;
+const URL = `http://127.0.0.1:${PORT}/?boxes`;
 const OVERLAY = "firmware/sonix/soul-sonix-overlay.json";
 
 const mock = (arg) => {
@@ -117,7 +117,7 @@ const mock = (arg) => {
   const q = await page();
   await choose(q, unknownVersion, "mini60-other-version.bin");
   await q.waitForSelector("#sxstock");
-  ok(!(await q.$("#sxinstall")) && /no recipe/.test(await q.textContent("#sonixcard")), "D: an unknown stock version gets no Soul features, but the way back is offered");
+  ok(!(await q.$("#sxinstall")) && /could not find its way in this stock version/.test(await q.textContent("#sonixcard")), "D: an unknown stock version gets no Soul features, but the way back is offered");
   await q.close();
   // E
   const m = await page({ pid: 0x80a1, name: "MINI60HE MAX", max: maxR, noConfirm: true });

@@ -663,6 +663,7 @@
   },
   "_soul": {
     "pins_verified": false,
+    "usb_hs_phy": true,
     "board_block": true,
     "note": "Generic MadLions V1 build. The keys, pins and lights come from the board block the Soul HE program fills in from the keyboard's own stock firmware (app/boardread.mjs + app/boardpatch.mjs). Built per key count with build.py -k soul-v1 --keys N. An unfilled image goes straight back to the MadLions updater.",
     "container": {
@@ -670,7 +671,6 @@
       "app_pid": "0x0000",
       "boot_vid": "0x373B",
       "boot_pid": "0x0000",
-      "version": "2.11",
       "app_base": "0x08020000",
       "max_image": "0x60000"
     }

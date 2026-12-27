@@ -6,6 +6,8 @@ import { readStockBoard } from "../boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, BLOCK_SIZE } from "../boardpatch.mjs";
 import { BOARD } from "../board.js";
 
+const VERSION = /^SOUL = "(.+)"/m.exec(readFileSync(new URL("../../tools/fwversions.py", import.meta.url), "utf8"))[1];
+
 const [outDir, build, stock105c, fake] = process.argv.slice(2);
 const cases = {};
 function make(name, stockFile, n) {
@@ -14,7 +16,7 @@ function make(name, stockFile, n) {
   const read = readStockBoard(new Uint8Array(readFileSync(stockFile)));
   if (!read.ok) throw new Error(name + ": " + read.problems.join(" "));
   const { block } = blockFromRead(read, BOARD, name);
-  const file = patchFirmware(new Uint8Array(readFileSync(`${build}/soul-v1-k${n}/soul-v1-k${n}-v2.10.bin`)), block);
+  const file = patchFirmware(new Uint8Array(readFileSync(`${build}/soul-v1-k${n}/soul-v1-k${n}-v${VERSION}.bin`)), block);
   copyFileSync(`${build}/soul-v1-k${n}/firmware.elf`, `${dir}/firmware.elf`);
   writeFileSync(`${dir}/raw.bin`, file.subarray(14, file.length - 4));
   const blk = parseBlock(block);

@@ -89,7 +89,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   ok(/Soul firmware 2\.(0[789]|[1-9]\d)/.test(await page.$eval("#devfw", (e) => e.textContent)), "device pill says firmware 2.07 or newer");
   ok(!/tournament/i.test(await onnow()), "On the keyboard now: no Tournament mode");
   await tab("socd");
-  ok((await page.$$eval('.subtabs[data-group="socd"] [data-tab]', (b) => b.map((x) => x.textContent).join())) === "SOCD,Extra keys,Switch by game" && await page.isVisible('[data-panel="socd"]'), "Games opens on SOCD: SOCD, Extra keys, Switch by game");
+  ok((await page.$$eval('.subtabs[data-group="socd"] [data-tab]', (b) => b.map((x) => x.textContent).join())) === "SOCD,Quick Stop and more,Switch by game" && await page.isVisible('[data-panel="socd"]'), "Games opens on SOCD: SOCD, Quick Stop and more, Switch by game");
   ok(!(await page.evaluate(() => /tournament mode/i.test(document.querySelector("main").textContent))) && await page.isHidden("#tmgone"), "no Tournament mode anywhere on the page, no note about it");
   await tab("keys");
   ok((await page.$eval("#its", (e) => e.min)) === "3" && (await page.$eval("#itp", (e) => e.min)) === "4", "Intent sliders start at 3 (speed) and 4 (point)");
@@ -118,8 +118,10 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   // Precision and caps
   await tab("keys");
   await page.click("details.more:has(#precision) > summary");
+  const drag = (v) => page.$eval("#ap", (e, v) => { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); return e.value; }, v);
+  ok((await drag(100)) === "102" && (await page.textContent("#apv")) === "1.60 mm", "Standard: a drag lands on a round 0.1 mm");
   await page.click('[data-prec="1"]');
-  ok((await page.$eval("#ap", (e) => e.step)) === "1" && /0\.016/.test(await page.$eval("#precnote", (e) => e.textContent)), "Ultra precision = one sensor step");
+  ok((await drag(100)) === "100" && /0\.016/.test(await page.$eval("#precnote", (e) => e.textContent)), "Ultra precision = one sensor step");
   const sub2 = await (await keyByLabel("A")).locator(".sub2").innerText();
   ok(/^0\.\d\d$/.test(sub2), `A's cap shows Rapid Trigger too (${sub2})`);
   ok(errors.length === 0, "no page errors " + errors.join(" | "));

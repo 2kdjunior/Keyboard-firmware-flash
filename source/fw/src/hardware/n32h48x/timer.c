@@ -9,6 +9,7 @@
 
 #include "n32h48x.h"
 
+#if !defined(SA_CHAIN) // (else SysTick times the scan: soul_chain_port.h)
 // 1 ms SysTick on the 240 MHz core clock the maker's bootloader sets up
 static volatile uint32_t counter;
 
@@ -21,3 +22,4 @@ uint32_t timer_read(void) { return counter; }
 //--------------------------------------------------------------------+
 
 void SysTick_Handler(void) { counter++; }
+#endif

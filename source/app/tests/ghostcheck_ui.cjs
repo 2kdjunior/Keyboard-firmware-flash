@@ -23,10 +23,10 @@ async function open(context, query = "") {
   return page;
 }
 // Pages sit in groups: the sidebar opens the group, the inner tab the page
-const GROUP = { extras: "socd", bygame: "socd", lowest: "print", practice: "print", light: "keymap", check: "live", fired: "live" };
+const GROUP = { extras: "socd", bygame: "socd", lowest: "print", practice: "print", home: "board", check: "live", fired: "live" };
 const tab = async (page, t) => {
   await page.click(`.tabs button[data-tab="${GROUP[t] || t}"]`);
-  if (["socd", "print", "keymap", "live"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
+  if (["socd", "print", "live", "board"].includes(GROUP[t] || t)) await page.click(`.subtabs button[data-tab="${t}"]`);
 };
 const fold = (page, sel) => page.$eval(sel + " details", (e) => e.textContent);
 const text = (page, sel) => page.$eval(sel, (e) => e.innerText);
@@ -40,8 +40,8 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const page = await open(context, "?ghost=5");
   await tab(page, "check");
   await page.waitForSelector("#gcgo");
-  ok(/reads only and changes nothing/.test(await fold(page, "#ghostbox")), "card says it reads only");
-  ok(/pretend finger/.test(await fold(page, "#ghostbox")), "pretend keyboard: a pretend finger presses the keys");
+  ok(/reads only and changes nothing/.test(await page.textContent("#h-ghost")), "card says it reads only");
+  ok(/pretend finger/.test(await page.textContent("#h-ghost")), "pretend keyboard: a pretend finger presses the keys");
   await page.click("#gcgo");
   ok(/Take your hands off the keyboard/.test(await text(page, "#ghostbox")), "step 1: hands off");
   await page.waitForFunction(() => /Press and hold A all the way down/.test(document.querySelector("#ghostbox").innerText), null, { timeout: 15000 });
@@ -60,10 +60,10 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const m = res.match(/Holding A moves (\S+) by ([\d.]+) mm \(([\d.]+)% of A's press\)/);
   ok(!!m && Math.abs(parseFloat(m[3]) - 5) <= 0.3, `result in plain words: ${m ? m[0] : res.slice(0, 200)}`);
   ok(/Update the firmware/.test(res) && /Clean Read/.test(res), "says to update the firmware and check again");
-  ok(/most keys can safely go to about this/.test(res), "how low the keys can go");
-  const bad = await page.$$eval("#gcmini .mk.bad", (es) => es.map((e) => e.querySelector("b").textContent));
+  ok(/Most keys can safely go to about \d\.\d\d mm/.test(res), "how low the keys can go");
+  const bad = await page.$$eval("#kb .k.mk-bad", (es) => es.map((e) => e.querySelector(".lab").textContent));
   ok(bad.length >= 1 && m && bad.includes(m[1]), `picture marks the ghost key (${bad.join(", ")})`);
-  ok((await page.$$("#gcmini .mk")).length === 68, "picture: 68 keys with a lowest point");
+  ok((await page.$$eval("#kb .k .sub", (es) => es.filter((e) => /^\d\.\d\d$/.test(e.textContent)).length)) === 68, "picture: 68 keys with a lowest point");
   await statusIs(page, /Ghost check: \d+ keys? showed a ghost/);
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#gcsave")]);
   const file = await dl.path();
@@ -81,7 +81,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await p2.waitForSelector("#gcsave", { timeout: 60000 });
   const r2 = await text(p2, "#ghostbox");
   ok(/No ghosting\./.test(r2) && !/Ghosting found/.test(r2), "no carry-over: No ghosting");
-  ok((await p2.$$("#gcmini .mk.bad")).length === 0, "no key marked");
+  ok((await p2.$$("#kb .k.mk-bad")).length === 0, "no key marked");
   await statusIs(p2, /no ghosting found/);
 
   // Cancel

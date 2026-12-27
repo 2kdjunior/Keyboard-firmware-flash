@@ -1,0 +1,91 @@
+// 3.0 backups: files and share codes that Soul HE 2.22 and 2.28 made
+// themselves (fixtures/backup_2x.json) load; codes made now carry which key is
+// which where 2.x doesn't look; a backup goes onto a keyboard of another size
+// or order with every setting on the same key; which copies are kept and
+// which commands count as a change. usage: node kept_check.mjs [2.28's share.mjs]
+import { readFileSync } from "node:fs";
+import { Keyboard, AK, SOCD, CMD } from "../protocol.mjs";
+import { fakeKeyboard } from "../fake.mjs";
+import { BOARD } from "../board.js";
+import { UI_BOARDS } from "../ui/boards.mjs";
+import { layoutOf } from "../kbid.mjs";
+import * as S from "../share.mjs";
+import { fileName, readName, tooMany, isWrite, sameSettings, untouched } from "../autobackup.mjs";
+import { createRequire } from "node:module";
+
+let fails = 0;
+const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ? "" : "  " + more)); if (!c) fails++; };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const old = JSON.parse(readFileSync(new URL("./fixtures/backup_2x.json", import.meta.url), "utf8"));
+const caps68 = BOARD.defaultKeymap[0], A = 31, D = 33, CAPS = 30, SPACE = 61, SHIFT = 44;
+const kc = (n) => BOARD.keycodes.find(([x]) => x === n)[1];
+const boards = async () => ({ ...UI_BOARDS, own: BOARD });
+
+// ---- made by 2.x
+const f2 = S.fromJson(JSON.stringify(old.file2)), p2 = S.fromJson(JSON.stringify(old.prof2)), f1 = S.fromJson(JSON.stringify(old.file1));
+const c2 = await S.fromCode(old.code), c1 = await S.fromCode(old.code222);
+const here68 = { N: 68, layers: 4, numProfiles: 4, layout: layoutOf(BOARD), name: "Soul 68 HE", caps: caps68, travelUm: 4000 };
+for (const [n, o] of [["2.28 whole keyboard", f2], ["2.28 profile", p2], ["2.22 profile (format 1)", f1], ["2.28 code", c2], ["2.22 code", c1]]) {
+  const p = o.profiles?.[0] || o;
+  ok(S.sameKeys(o, here68) && S.fitProblem(o, here68) === "" && p.act[A].point === 25 && p.keymap[0][CAPS] === 39 && p.socd[0].a === A && p.multi[0].key === SPACE, `${n}: loads as it was`, JSON.stringify([S.fitProblem(o, here68), p.act[A], p.socd]));
+}
+{ // onto the pretend keyboard and back: nothing left to change
+  const kb = new Keyboard(fakeKeyboard(), 68), caps = { N: 68, layers: 4, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 };
+  await S.applyKeyboard(kb, f2, await S.collectKeyboard(kb, caps), caps);
+  ok(sameSettings(await S.collectKeyboard(kb, caps), f2), "2.28 whole keyboard: goes on exactly");
+}
+
+// ---- codes made now
+const code = await S.toCode(p2, here68), back = await S.fromCode(code);
+ok(same(back.from?.caps, caps68) && back.from.travelUm === 4000 && same(back.act, c2.act) && same(back.keymap, c2.keymap), `a new code says which key is which, remapped ones too (${code.length} characters, was ${old.code.length})`);
+if (process.argv[2]) { const O = await import(process.argv[2]), o = await O.fromCode(code), q = await O.fromCode(old.code); ok(same(o, q), "2.28 itself reads the new code the same as its own"); }
+
+// ---- another size: a Keychron K10 HE (104 keys, 4.0 mm) and back
+const big = UI_BOARDS["Keychron K10 HE ANSI (Soul)"], capsB = big.defaultKeymap[0], at = (c, l = capsB) => l.indexOf(c);
+const toB = { N: big.numKeys, layers: big.numLayers, numProfiles: 4, layout: layoutOf(big), name: big.name, caps: capsB, travelUm: 3400 };
+const mkB = () => new Keyboard(fakeKeyboard({ board: { numKeys: big.numKeys, keymap: big.defaultKeymap, pairs: big.pairs } }), big.numKeys);
+const cB = { N: big.numKeys, layers: 4, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 };
+{
+  const kb = mkB(), cur = await S.collectKeyboard(kb, cB);
+  ok(!S.sameKeys(f2, toB), "another keyboard is seen as one");
+  const got = await S.capsFor(f2, boards);
+  ok(same(got.caps, caps68) && !got.guess, "an older file's keys are known by its layout");
+  const m = S.moveKeyboard(f2, got.caps, toB, cur, 4000), p = m.next.profiles[0];
+  ok(S.fitProblem({ ...m.next, from: { layout: "" } }, toB) === "", "it fits", S.fitProblem({ ...m.next, from: { layout: "" } }, toB));
+  ok(p.act[at(kc("KC_A"))].point === Math.round(25 * 4000 / 3400) && p.act[at(kc("KC_KP_7"))].point === cur.profiles[0].act[at(kc("KC_KP_7"))].point, "A keeps its depth in mm, a number pad key it doesn't know stays");
+  ok(p.keymap[0][at(kc("KC_CAPS_LOCK"))] === 39 && p.keymap[0][at(kc("KC_KP_7"))] === kc("KC_KP_7"), "Caps still does Esc, the number pad is not blanked");
+  ok(p.socd.length === 1 && p.socd[0].a === at(kc("KC_A")) && p.socd[0].b === at(kc("KC_D")) && p.multi[0].key === at(kc("KC_SPACE")), "SOCD on A and D, Multi-tap on Space");
+  ok(p.ak.some((b) => b[2] === AK.TAP_HOLD && b[1] === at(kc("KC_LEFT_SHIFT"))) && m.next.light.keyColors.length === cur.light.keyColors.length, "tap-hold on Shift, a colour for every key it has");
+  await S.applyKeyboard(kb, m.next, cur, cB);
+  const now = await S.collectKeyboard(kb, cB);
+  ok(now.profiles[0].act[at(kc("KC_A"))].point === 29 && now.profiles[0].socd.length === 1 && now.profiles[0].socd[0].mode === SOCD.LAST, "and it goes on");
+  // the other way: keys this one doesn't have are left out
+  const f = S.fromJson(S.toJson(now, { board: big.name, layout: layoutOf(big), caps: capsB, travel: 3400 })), kb68 = new Keyboard(fakeKeyboard(), 68), c68 = { ...cB, N: 68 };
+  const g = await S.capsFor(f, async () => ({})), r = S.moveKeyboard(f, g.caps, here68, await S.collectKeyboard(kb68, c68), f.from.travelUm);
+  ok(same(g, { caps: capsB, guess: false }) && r.lost > 30 && r.next.profiles[0].act[A].point === 25 && S.fitProblem({ ...r.next, from: { layout: "" } }, here68) === "", `back to 68 keys: ${r.lost} keys left out, A at 25 again`, JSON.stringify([r.lost, r.next.profiles[0].act[A]]));
+  // a pair with a missing key does not go on half
+  const h = S.moveKeys({ ...f.profiles[0], ak: [[0, at(kc("KC_KP_7")), AK.NULL_BIND, at(kc("KC_A")), 0, 0, 0, 0, 0, 0, 0, 0]], socd: [{ a: at(kc("KC_KP_7")), b: at(kc("KC_A")), mode: 1 }] }, capsB, here68, await S.collect(kb68, 0, c68), 4000);
+  ok(h.next.ak[0].every((v) => v === 0) && !h.next.socd.length, "a pair with a key it doesn't have is left out whole");
+}
+{ // an old code (no key names) onto the big one: its own keymap tells
+  const g = await S.capsFor(c2, boards);
+  ok(g.guess && same(S.matchKeys(g.caps, capsB).filter((k) => k >= 0).length > 55, true), "an old code: matched by its keymap, and says it is a guess");
+  ok(same(S.matchKeys([44, 44, 4], [4, 44, 44, 44]), [1, 2, 0]), "two keys with the same print pair up in order");
+}
+
+// ---- which copies, which changes
+const n = fileName("MAD60 HE (RGB)", "at32-3A00", "update", new Date(2026, 11, 26, 14, 2, 10)), rd = readName(n);
+ok(/^MAD60-HE-RGB_[0-9a-f]{8}_2026-12-26_140210_update\.json$/.test(n) && rd.why === "update" && rd.board === "MAD60 HE RGB" && !n.includes("3A00"), "file name: board, day, time, why, no chip number: " + n);
+const many = [...Array(9).keys()].map((i) => fileName("K", "x", "auto", new Date(2026, 0, 1 + i))), upd = [fileName("K", "x", "update", new Date(2025, 0, 1)), fileName("L", "y", "auto", new Date(2025, 0, 1))];
+ok(same(tooMany([...many, ...upd]).sort(), many.slice(0, 3)), "the newest six stay for each keyboard, a copy from before an update is not pushed out by plain ones");
+ok(createRequire(import.meta.url)("../../desktop/backups.js").tooMany([...many, ...upd]).sort().join() === many.slice(0, 3).join(), "desktop/backups.js keeps the same ones");
+ok(isWrite(CMD.SET_ACTUATION_MAP, [0]) && isWrite(CMD.QSTOP, [0, 1, 3, 40]) && !isWrite(CMD.QSTOP, [0, 0]) && !isWrite(CMD.GET_KEYMAP, [0]) && !isWrite(CMD.LIVE, []) && !isWrite(CMD.PROOF, [0]) && isWrite(CMD.PROOF, [3, 0, 1, 0]), "reads are no change, writes are");
+{
+  const kb = new Keyboard(fakeKeyboard(), 68), c = { N: 68, layers: 4, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 }, a = await S.collectKeyboard(kb, c);
+  ok(untouched(a, caps68) && !untouched(f2, caps68), "a keyboard as it comes is told from one that is set up");
+  await kb.setLearn(0, true, 2); const b = await S.collectKeyboard(kb, c);
+  ok(sameSettings(a, b), "learning by itself makes no new copy");
+  await kb.setKey(1, 0, 3, 5); ok(!sameSettings(b, await S.collectKeyboard(kb, c)), "one key does");
+}
+console.log(fails ? `${fails} FAILED` : "all ok");
+process.exitCode = fails ? 1 : 0;

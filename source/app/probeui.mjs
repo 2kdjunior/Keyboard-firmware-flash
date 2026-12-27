@@ -5,6 +5,7 @@
 // chips Soul runs on, only after a save), put a saved copy back (same chip
 // only). The protocol and the safety rules live in probe/ (see
 // probe/guard.mjs); this file is only the screens.
+import { kept } from "./safewrite.mjs";
 import { ProbeSession, reportText } from "./probe/probe.mjs";
 import { PROBE_USB, isProbeUsb, isProbeHid } from "./probe/transport.mjs";
 import { parseCopyName, sha256 } from "./probe/backup.mjs";
@@ -103,7 +104,7 @@ NRST (Pico GP1, optional) ───  NRST
   function keep(c, where) {
     const list = copies().filter((x) => x.uid !== c.uid);
     list.push({ uid: c.uid, name: c.name, sha: c.sha, kb: c.kb, kind: c.kind, text: c.text, family: c.family, when: new Date().toISOString(), where });
-    try { localStorage.setItem(copyKey(c.uid), b64(c.bytes)); localStorage.setItem(COPIES, JSON.stringify(list)); } catch { /* full: the Documents copy still exists */ }
+    try { localStorage.setItem(copyKey(c.uid), b64(c.bytes)); localStorage.setItem(COPIES, JSON.stringify(list)); return true; } catch { return false; /* full: the Documents copy still exists */ }
   }
   function stored(uid) {
     const meta = copies().find((x) => x.uid === uid);
@@ -143,7 +144,7 @@ NRST (Pico GP1, optional) ───  NRST
       ["IDCODE", c.idcode != null && "0x" + (c.idcode >>> 0).toString(16).toUpperCase().padStart(8, "0")],
     ].filter(([, v]) => v);
     $("probecard").innerHTML = `<div class="pcard ${kind}" id="probeverdict" data-verdict="${esc(c.verdict)}">
-      <b>${esc({ soul: "Soul can go on this chip", backup: "This chip can be saved (Soul needs a port for it)", identify: "Identified, read-only", conflict: "The chip's ID numbers disagree", locked: "Locked: the stock firmware cannot be saved", permanent: "Permanently locked: this chip can never be changed", silent: "No answer from the chip", unknown: "Unknown chip" }[c.verdict] || c.verdict)}</b>
+      <b>${esc({ soul: "Soul can go on this chip", backup: c.any ? "Soul fits this chip. Not tried on a real one yet" : "This chip can be saved (Soul needs a port for it)", identify: "Identified, read-only", conflict: "The chip's ID numbers disagree", locked: "Locked: the stock firmware cannot be saved", permanent: "Permanently locked: this chip can never be changed", silent: "No answer from the chip", unknown: "Unknown chip" }[c.verdict] || c.verdict)}</b>
       <p class="note" style="margin:6px 0 8px">${esc(c.verdictText)}</p>
       ${rows.length ? `<div class="pid">${rows.map(([k, v]) => `<span>${esc(k)}</span><b>${esc(v)}</b>`).join("")}</div>` : ""}
       ${c.signals?.length ? `<details class="tuck"><summary>How it was identified</summary><ul class="note">${c.signals.map((s) => `<li>${esc(s.signal)}: ${esc(s.says)}</li>`).join("")}${c.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}
@@ -167,12 +168,14 @@ NRST (Pico GP1, optional) ───  NRST
     if (can) {
       add("probesave", "1. Save the whole chip", save, { primary: !session.copy });
       if (c.verdict === "soul") add("probeinstall", `2. Install ${c.soul === "v1" ? `Soul 68 HE ${V1_FILE.version}` : `Soul AT32 ${FIRMWARE_AT32.version}`}`, install, { primary: !!session.copy, enabled: !!session.copy });
+      else if (c.any) add("probeany", "2. Install Soul (not tried on a real one yet)", () => installAny(), { primary: !!session.copy, enabled: !!session.copy });
       const back = session.copy || stored(c.uid);
       add("proberestore", "Put the saved copy back", () => restore(null), { enabled: !!back });
       add("probefile", "Put a copy from a file back…", () => restore("file"));
     }
     add("probereport", "Save the report", saveReport);
     row.classList.remove("hidden");
+    $("probelast")?.remove();
   }
 
   async function identify() {
@@ -188,9 +191,10 @@ NRST (Pico GP1, optional) ───  NRST
     let where = "";
     if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", copy.name, copy.bytes).catch(() => "");
     else download(copy.name, copy.bytes);
-    keep(copy, where);
+    try { kept({ where: desktop ? where : copy.name, inProgram: keep(copy, where), desktop: !!desktop, name: copy.name }); }
+    catch (e) { session.copy = null; actions(); throw e; }
     actions();
-    say(`Saved the whole chip (${copy.bytes.length / 1024} KB, read twice and matched, SHA-256 ${copy.sha.slice(0, 16)}…). ${copy.text}${where ? ` Kept in ${where}.` : " Kept in your downloads."}${session.card.verdict === "soul" ? " Now you can install Soul." : ""}`, "ok");
+    say(`Saved the whole chip (${copy.bytes.length / 1024} KB, read twice and matched, SHA-256 ${copy.sha.slice(0, 16)}…). ${copy.text}${where ? ` Kept in ${where}.` : desktop ? " Kept in this program." : " Kept in your downloads."}${session.card.verdict === "soul" || session.card.any ? " Now you can install Soul." : ""}`, "ok");
   }
 
   async function install() {
@@ -201,8 +205,36 @@ NRST (Pico GP1, optional) ───  NRST
     if (!confirm(`Install Soul on this chip?\n\nWrites: ${plan.what}.\n\nThe copy you just saved (${session.copy.name}) puts the stock firmware back with one button, from this screen.`)) return;
     await session.install(fw, (f, what) => { bar(f); say(`${what}: ${Math.round(f * 100)}%`); });
     say(c.soul === "v1"
-      ? "Soul is on, checked byte for byte, and the chip was restarted. Unplug the keyboard and plug it back in; it shows up as Soul on the Home page. If the MadLions update mode shows instead, use Install there, or put the saved copy back from here."
+      ? "Soul is on, checked byte for byte, and the chip was restarted. Unplug the keyboard and plug it back in; it shows up as Soul by itself. If the MadLions update mode shows instead, use Install there, or put the saved copy back from here."
       : "Soul AT32 is on, checked byte for byte, and the chip was restarted. Unplug the keyboard and plug it back in; the key finder then learns its wiring.", "ok");
+  }
+
+  // Soul for any keyboard with this chip (app/anyfw.mjs), behind the maker's own
+  // bootloader. How Soul goes back to the maker's updater later is said first;
+  // the last resort (selfErase) only when the owner ticks it.
+  async function installAny(answer = null) {
+    const selfErase = answer?.selfErase === true;
+    const plan = await session.planAny({ selfErase });
+    if (plan.soul.back === "none" && !answer) {
+      lastResort();
+      say("Read the box below first. Nothing was written.");
+      return;
+    }
+    if (!confirm(`Install Soul on this chip?\n\nWrites: ${plan.what}.\n\n${plan.notes.join("\n\n")}\n\nThe copy you just saved (${session.copy.name}) puts the stock firmware back with one button, from this screen.`)) return;
+    await session.installAny({ selfErase }, (f, what) => { bar(f); say(`${what}: ${Math.round(f * 100)}%`); });
+    $("probelast")?.remove();
+    say("Soul is on, checked byte for byte, and the chip was restarted. Unplug the keyboard and plug it back in; the key finder then learns its wiring. Keep the probe at hand: if the keyboard stays dark, put the saved copy back from here.", "ok");
+  }
+  function lastResort() {
+    $("probelast")?.remove();
+    const box = document.createElement("div");
+    box.id = "probelast"; box.className = "pcard warn";
+    box.innerHTML = `<b>Soul found no way back to this keyboard's own updater</b>
+      <p class="note" style="margin:6px 0 8px">You can always put the saved copy back with this probe. Without the probe there is only a last resort.</p>
+      <label class="note"><input type="checkbox" id="probeselftick"> Add the last resort: when I ask for the updater, Soul deletes its own first page. Most updaters then wait for a file, but not all. If this one does not, the keyboard stays off until I use the probe again.</label>
+      <div style="margin-top:8px"><button id="probeselfgo" class="primary">Install Soul</button></div>`;
+    $("probeacts").after(box);
+    $("probeselfgo").addEventListener("click", guarded(() => installAny({ selfErase: $("probeselftick").checked })));
   }
 
   async function restore(from) {
