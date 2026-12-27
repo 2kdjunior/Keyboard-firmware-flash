@@ -105,6 +105,7 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     ok(/The way back, first/.test(card) && /NuPhy's own updater/.test(card) && /LOVECHEN\/nuphy-firmware/.test(card) && order, "the way back is explained first (NuPhy's updater, LOVECHEN archive), above the buttons");
     ok(await p.evaluate(() => !!document.querySelector('#nuphyway a[href="https://github.com/LOVECHEN/nuphy-firmware/releases/tag/official-air75-he"]')), "links the Air75 HE stock files");
     ok(/not built yet/.test(card) && await p.isDisabled(`#nuphycard button:has-text("Install Soul NuPhy Air75 HE ${SOUL_V}")`), "Soul build missing: says not built yet, Install off");
+    await p.waitForSelector("#devs .dev", { state: "attached" });
     const dev = await text(p, "#devs");
     ok(/NuPhy Air75 HE/.test(dev) && /Artery AT32F405/.test(dev) && /Beta, no case opening/.test(dev), "the keyboard card: Air75 HE, AT32F405, no case opening (beta)");
     ok(/Supported with no case opening \(beta\): Soul goes on through NuPhy's own update mode/.test(dev) && !/key finder learns/.test(dev), "the keyboard card's status line is NuPhy's (not the Soul AT32 key-finder line)");
