@@ -78,7 +78,7 @@ that says it is another model was written, and every keyboard could be finished 
 
 ## Firmware: Soul 2.16 and Soul AT32 1.19.0
 
-Every keyboard gets new files (93 builds, sizes and checksums: `FIRMWARE-3.0.md`). They hold the repairs marked "in" below and
+Every keyboard gets new files (90 files, sizes and checksums: `FIRMWARE-3.0.md`). They hold the repairs marked "in" below and
 nothing else: how a press is read is the same as in 3.1.1. Run in the emulators only.
 
 | | What was wrong | Now | Check |

@@ -39,11 +39,11 @@ sources (`fw/keyboards/soul-any-<chip>-small`). Sizes in bytes:
 
 | Chip | Full | Small |
 |---|---|---|
-| AT32F402 / F405 | 130460 | 65632 |
-| STM32F405 / F407 | 98476 | 60836 |
-| STM32F401 / F411 | 97876 | 60256 |
-| GD32F303 | 87452 | 55164 |
-| N32G43x | 86720 | 54212 |
+| AT32F402 / F405 | 130460 | 65500 |
+| STM32F405 / F407 | 98476 | 60816 |
+| STM32F401 / F411 | 97876 | 60228 |
+| GD32F303 | 87452 | 55092 |
+| N32G43x | 86720 | 54188 |
 
 **It keeps** Intent Trigger, Rapid Trigger, Key Print, SOCD, remapping,
 Tap-Hold, Toggle, the key finder on the keyboard, the self-running scan and
