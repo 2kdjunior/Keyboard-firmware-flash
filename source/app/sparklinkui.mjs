@@ -15,6 +15,7 @@ import {
   SPARKLINK_MODELS, sparklinkModel, isUpdateChannel, hidIo, deviceInfo, checkStock, checkSoul, installSoul, restoreStock,
   restoreBackup, checkBackupBank, plan, USAGE, RUN,
 } from "./sparklink.mjs";
+import { oneKeyboard } from "./safewrite.mjs";
 
 const KEY = "soulhe-sparklink-stock";     // { model, vid, pid, board, sha256, knownVersion, b64 }
 const BACKUP = "soulhe-sparklink-backup"; // { board, size, crc, isStock, sameAsStock, at }
@@ -56,6 +57,9 @@ export function createSparkLinkUI(ctx = {}) {
     try { await navigator.hid.requestDevice({ filters: [{ vendorId: vid, productId: pid, usagePage: USAGE.page }] }); } catch { /* closed */ }
     return found();
   }
+
+  // The same model twice looks the same on USB, in its loader too
+  const alone = async (k) => oneKeyboard((await devices()).filter((d) => d.vendorId === k.vid && d.productId === k.pid && isUpdateChannel(d)), "plugged in that look the same on USB");
 
   // After 08 01 the keyboard comes back as its loader (same IDs, run mode 255)
   async function reconnect({ info }) {
@@ -140,6 +144,7 @@ export function createSparkLinkUI(ctx = {}) {
     const st = read(KEY);
     if (!st) throw new Error("Keep the stock file first.");
     if (!soulFile) soulFile = await builtInSoul(st);
+    await alone(k);
     cur = k;
     progress(true, 0, "Installing Soul");
     const r = await installSoul(await open(k.dev), {
@@ -154,6 +159,7 @@ export function createSparkLinkUI(ctx = {}) {
   async function putStockBack(k) {
     const st = read(KEY);
     if (!st) throw new Error("No stock file is kept on this PC.");
+    await alone(k);
     cur = k;
     progress(true, 0, "Putting the stock firmware back");
     await restoreStock(await open(k.dev), { stock: st.bytes, vid: k.vid, pid: k.pid, progress: (p) => progress(true, p, "Writing the stock firmware") });
@@ -163,6 +169,7 @@ export function createSparkLinkUI(ctx = {}) {
   async function useBackup(k) {
     const b = read(BACKUP);
     if (!b?.ok) throw new Error("The backup copy was not checked. Use the stock file.");
+    await alone(k);
     await restoreBackup(await open(k.dev), { backup: b });
     say("The loader restarts and copies its backup (the stock firmware) back.", "ok");
   }

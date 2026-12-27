@@ -22,6 +22,7 @@ const mock = () => {
     requestDevice: async () => hid.slice(),
     addEventListener: (t, f) => L[t] && L[t].push(f),
   } });
+  window.__hid = hid;
   window.confirm = () => true;
   window.__saved = [];
   window.soulDesktop = {
@@ -87,6 +88,12 @@ const mock = () => {
   await choose("#slsoul", soul, "soul-hpm-sparklink.bin");
   await p.waitForSelector("#slinstall");
   ok(/08 01|backup bank/.test(await msg()), "C: choosing Soul shows the plan");
+  // the same model twice: the one waiting in its loader could be written instead
+  await p.evaluate(async () => { const F = window.__F; let d; F.fakeSparklink({ stock: window.__stock, plug: (x) => { d = x; }, unplug() {} }).start(); await new Promise((r) => setTimeout(r, 50)); window.__hid.push(d); window.__twin = d; });
+  await p.click("#slinstall");
+  await p.waitForFunction(() => /Unplug the other|Soul is written/.test(document.querySelector("#slmsg")?.textContent), null, { timeout: 90000 });
+  ok(/Unplug the other one/.test(await msg()) && await p.evaluate(() => window.__kb.mode === "app"), "C: two of the same model: nothing restarted, nothing written: " + (await msg()));
+  await p.evaluate(() => { window.__hid.splice(window.__hid.indexOf(window.__twin), 1); document.querySelector("#slmsg").className = "note"; });
   await p.click("#slinstall");
   await p.waitForFunction(() => /Soul is written|bad/.test(document.querySelector("#slmsg")?.textContent + document.querySelector("#slmsg")?.className), null, { timeout: 90000 });
   ok(/Soul is written/.test(await msg()), "C: install reports success: " + (await msg()).slice(0, 90));

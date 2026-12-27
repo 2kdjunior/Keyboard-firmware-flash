@@ -116,6 +116,12 @@ const mock = () => {
   await p.evaluate(() => { document.querySelector("#ocm480 details:last-of-type").open = true; });
   await p.click("#ocnuvofind");
   await p.waitForSelector("#ocnuvoback");
+  // another keyboard in the same loader: nothing is written
+  await p.evaluate(() => { const l = navigator.hid.getDevices; window.__two = l; navigator.hid.getDevices = async () => { const a = await l(); return [...a, { ...a[0], vendorId: a[0].vendorId, productId: a[0].productId, collections: a[0].collections }]; }; });
+  await p.click("#ocnuvoback");
+  await waitMsg("Unplug the other|back on");
+  ok(/Unplug the other one/.test(await msg()), "D: two keyboards in Nuvoton's loader: nothing is written: " + (await msg()));
+  await p.evaluate(() => { navigator.hid.getDevices = window.__two; document.querySelector("#ocm480 .ocmsg").className = "note ocmsg"; });
   await p.click("#ocnuvoback");
   await waitMsg("back on|bad");
   ok(/stock file is back on/.test(await msg()), "D: the stock file goes back through the loader");

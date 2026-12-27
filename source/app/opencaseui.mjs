@@ -12,7 +12,7 @@
 // page's own key finder takes over (ctx.connectSoul).
 // Steps and checks: app/opencase.mjs, app/probe/m480.mjs, app/nuvoton.mjs.
 // Built and checked against pretend chips only; not yet run on a keyboard.
-import { kept } from "./safewrite.mjs";
+import { kept, oneKeyboard } from "./safewrite.mjs";
 import { WCH_ISP_USB, isWchIsp, webUsbIo } from "./wchisp.mjs";
 import { HPM_FILTERS } from "./hpmisp.mjs";
 import { flashNuvoton, hidIo, isIspLoader, checkStock as m480CheckStock, NUVOTON_VID, ISP_PIDS } from "./nuvoton.mjs";
@@ -223,7 +223,9 @@ export function createOpenCaseUI(ctx = {}) {
     await hpmInstall(await hpmIsp(), soul, H.backup, { onProgress: (f) => progress("hpm", true, f, "Writing Soul HPM") });
     await handOver("hpm", "Soul HPM is written and read back. Unplug the keyboard, take the wire off the BOOT pin, and plug it back in: Soul starts and the key finder opens on this page.");
   }
+  const isHpm = (x) => HPM_FILTERS.some((f) => f.vendorId === x.vendorId && f.productId === x.productId);
   async function hpmBack() {
+    oneKeyboard((await navigator.hid.getDevices()).filter(isHpm), "in recovery mode");
     const isp = await hpmIsp();
     let copy = H.backup?.ok ? H.backup : null;
     if (!copy) {
@@ -232,7 +234,7 @@ export function createOpenCaseUI(ctx = {}) {
       if (!bytes) { const f = await pickFile(); if (!f) return; bytes = f.bytes; }
       copy = await hpmCheckCopy(isp, bytes);
     }
-    if (!window.confirm("Put the saved copy back?\n\nThe whole 1 MB is written and read back.")) return;
+    if (!window.confirm("Put the saved copy back?\n\nOnly on the keyboard it was read from: the chip can't say which one it is in. The whole 1 MB is written and read back.")) return;
     progress("hpm", true, 0, "Putting the saved copy back");
     await hpmRestore(isp, copy, { onProgress: (f) => progress("hpm", true, f, "Writing the saved copy") });
     say("hpm", "The saved copy is back on and read back. Unplug the keyboard, take the wire off the BOOT pin, and plug it back in.", "ok");
@@ -324,6 +326,7 @@ export function createOpenCaseUI(ctx = {}) {
   async function nuvoWrite(which) {
     const st = read(KEY.nuvo);
     if (!st) throw new Error("Load the maker's stock file first.");
+    oneKeyboard((await navigator.hid.getDevices()).filter(isIspLoader), "in Nuvoton's loader");
     const soul = await bundled(M480_SOUL.file);
     if (!soul) throw new Error("The Soul M480 file is missing from this program. Nothing was written.");
     if (!window.confirm(which === "soul" ? `Install Soul M480 ${SOUL_VERSION} through Nuvoton's loader?\n\nThe kept stock file (${st.name}) is the only way back.` : `Put the stock file (${st.name}) back through Nuvoton's loader?`)) return;
@@ -375,7 +378,7 @@ SWCLK ─────────  ICE_CLK</div><p class="note">Keep the keyboar
         if (d) { W.dev = d; await wchLook().catch((e) => say("wch", e.message, "bad")); drawWch(); }
       }
       if (!H.dev && !S.hpm.busy && navigator.hid?.getDevices) {
-        const d = (await navigator.hid.getDevices()).find((x) => HPM_FILTERS.some((f) => f.vendorId === x.vendorId && f.productId === x.productId));
+        const d = (await navigator.hid.getDevices()).find(isHpm);
         if (d) { H.dev = d; H.isp = null; H.backup = null; drawHpm(); }
       }
       if (!M.isp && !S.m480.busy && navigator.hid?.getDevices) {
