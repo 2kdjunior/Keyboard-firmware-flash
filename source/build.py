@@ -892,8 +892,9 @@ def main() -> None:
     # boards with that chip
     cc = ([shutil.which("ccache")] if shutil.which("ccache") else []) + [tool("gcc")]
     # The compact images (_soul.lto): the compiler sees the whole program at once.
-    # Without SRA the AT32F405 one is 164 bytes shorter: it has to stay under 64 KB
-    lto = ["-flto", "-fno-fat-lto-objects", "-fno-tree-sra"] if soul_cfg.get("lto") else []
+    # Without SRA the AT32F405 one is 164 bytes shorter, without moving blocks
+    # about another 84: it has to stay under 64 KB
+    lto = ["-flto", "-fno-fat-lto-objects", "-fno-tree-sra", "-fno-reorder-blocks", "-DSOUL_LTO"] if soul_cfg.get("lto") else []
     if lto:
         jobs = [(s, f + lto if s.suffix == ".c" else f) for s, f in jobs]
 
@@ -928,6 +929,7 @@ def main() -> None:
         # Witmod W669: the code goes on both sides of the bootloader's header
         # sector at 0x08010000 (fw/linker/at32f405-soul-w669.ld)
         link += ["-Wl,--enable-non-contiguous-regions"]
+
     if lto:
         link += ["-flto=2", "-flto-partition=one", "-fuse-linker-plugin", "-Os", "-ffunction-sections", "-fdata-sections"]
     link += [str(o) for o in objs] + ["-o", str(elf), "-lm"]
