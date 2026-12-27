@@ -14,6 +14,11 @@
 #define SOUL_AT32_VENDOR SOUL_VENDOR_RONGYUAN
 // The scan runs by itself (3.0, src/soul_at32.c "The chain")
 #define SA_CHAIN 1
+// Live readings of boards that switch the power of their rows (Attack Shark
+// X68 HE) don't wait until the row has settled: what is left of the row
+// before is measured and taken off (round 9, src/soul_at32.c "Early live
+// reading")
+#define SA_EARLY_LIVE 1
 // Key filter 2 (r7, matrix_filter2.h): the constants for this many us a scan
 // (these boards' counter and row-switch wirings take about a millisecond)
 // until the scan's own time is known

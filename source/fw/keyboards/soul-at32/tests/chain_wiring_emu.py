@@ -7,6 +7,7 @@ modelled. The same parts as chain_emu.py, which has the MAD Light 60 HE.
     python chain_wiring_emu.py ELF --boards fun60,x68                    # some boards
     python chain_wiring_emu.py ELF --speed [--boards ..] [tau=] [settle=] # time a scan
     python chain_wiring_emu.py ELF --learn [--boards ..]                 # learnt settle
+    python chain_wiring_emu.py ELF --early                               # live readings of the X68's rows
     python chain_wiring_emu.py ELF --finger [--boards ..] [own=10]        # ms from a finger's start to the PC
 
 --speed runs on older builds too (their blocking walk): the numbers before.
@@ -380,6 +381,107 @@ def check_learnt(name):
        f"({(kb.cyc - t) / US / 1e6:.1f} s of the board's time)")
 
 
+def early_learn(kb, ms=8000):
+    """The settle learnt, then what an early live reading has left of the row
+    before. Returns op 20's words and (wait in use, being measured, disagreed)"""
+    r = learn(kb, ms=ms)
+    lim = kb.cyc + ms * 1000 * US
+    while kb.cyc < lim and r["state"] == "used":
+        # (the half second a key must be still for goes by faster)
+        kb.fast, kb.ms_base = 30, None
+        for _ in range(3):
+            kb.one()
+        kb.fast, kb.ms_base = 1, None
+        end = kb.cyc + 20_000 * US
+        while kb.cyc < end:
+            kb.one()
+            kb.w32(S["sa_frames"], kb.r32(S["sa_frames"]) + 3)
+        if not kb.ask(0xDE, 22, 0)[5]:
+            break
+    q = kb.ask(0xDE, 22, 0)
+    return r, (q[4], q[5], q[6])
+
+
+def check_early(name="x68"):
+    """Rows with switched power (the X68 HE): live readings that don't wait
+    until the row has settled, on the built image"""
+    size = DATA["key_matrix"][1] // 110
+    filtered = lambda k: struct.unpack("<H", bytes(kb.uc.mem_read(S["key_matrix"] + size * k, 2)))[0]  # noqa: E731
+    kb = start(name, noise=0.4)
+
+    def rate(keys, moving=False):
+        """Each key's gaps, a scan, the shortest wait, the most a key is off"""
+        kb.play = (lambda k, t: 0.5 + 0.4 * math.sin(t / 2500 + k) if k in keys else 0.0) if moving else None
+        kb.press = {} if moving else {k: 0.5 + 0.1 * i for i, k in enumerate(keys)}
+        kb.run_us(40_000)
+        kb.reads, n, c = {}, kb.r32(S["sa_col_seq"]), kb.r32(S["sa_col_cyc"])
+        kb.settles.clear()
+        kb.run_us(40_000)
+        scan = (kb.r32(S["sa_col_cyc"]) - c & 0xFFFFFFFF) / US / (kb.r32(S["sa_col_seq"]) - n)
+        g = [x for k in keys for x in gaps(kb.reads.get(k, [])) if x > 0]
+        off = 0 if moving else max(abs(filtered(k) - kb.want()[k]) for k in keys)
+        kb.reads = kb.play = None
+        kb.press = {}
+        kb.run_us(80_000)
+        return sum(g) / len(g), scan, off
+    # A key with one over and under it in every row and the next of its row,
+    # one two rows up; and one that has gaps in its column
+    n = len(kb.ch)
+    column = lambda s: sum(s % n + n * r in kb.sites for r in range(5))  # noqa: E731
+    a = next(s for s in kb.sites if s >= 2 * n and column(s) == 5 and column(s + 1) == 5 and s % n < n - 1)
+    sets = {"1": (a,), "3 on 2 rows": (a, a + 1, a - 2 * n), "gaps": (next(s for s in kb.sites if column(s) < 5),)}
+    sets = {t: tuple(kb.key_of[s] for s in v) for t, v in sets.items()}
+    was = {t: rate(v) for t, v in sets.items()}
+    was["1 moving"] = rate(sets["1"], True)
+    r, (us, _t, bad) = early_learn(kb, ms=20_000)
+    rows = r["settle"]
+    ok(r["state"] == "used" and 0 < us < rows // 2 and not bad,
+       f"{name}: a row settles in {rows} us, a live reading is taken after {us} us")
+    kb.scan_lo = 1e9
+    for t, (g0, s0, _o) in was.items():
+        g, s, off = rate(sets[t.split(" m")[0]], "moving" in t)
+        ok(off <= 2 and s <= 1.05 * s0 and g < g0,
+           f"  {t}: read every {g0:.0f} -> {g:.0f} us, the whole board every {s0:.0f} -> {s:.0f}, off by {off} at most")
+    kb.settles.clear()
+    kb.press = {k: (k * 7 % 11) / 11 for k in range(kb.nk)}
+    kb.run_us(60_000)
+    ok(kb.off() <= 4 and min(s for _a, s in kb.settles) >= us and kb.scan_lo >= rows and kb.ask(0xDE, 22, 0)[6] == 0,
+       f"  every key somewhere, six of them live: within {kb.off()} counts; "
+       f"no wait of the scan under {kb.scan_lo:.1f} us")
+    kb.press = {}
+    kb.run_us(100_000)
+    ok(all(presses(kb, k, ms=60) for k in sets["3 on 2 rows"]), "  keys press and let go")
+    # The rows get slower than they were measured (another tau): a held key
+    # shows it, and live readings wait as long as any from then on
+    kb.tau = 32 * US
+    k = sets["1"][0]
+    kb.press = {k: 0.9}
+    kb.run_us(120_000)
+    r = kb.ask(0xDE, 22, 0)
+    ok(r[6] == 1 and r[4] == 0 and abs(filtered(k) - kb.want()[k]) <= 6,
+       f"  slower rows (32 us): early readings no longer agree with the scan's and stop ({filtered(k)} of {kb.want()[k]})")
+    kb.settles.clear()
+    kb.run_us(20_000)
+    ok(min(s for _a, s in kb.settles) >= rows, f"  no wait under {rows} us from then on")
+    kb.press = {}
+    kb.run_us(60_000)
+    ok(presses(kb, k, ms=60), "  the key works on")
+    # Those go wrong too: an ADC that reads a key otherwise the second time
+    kb.fault = "again"
+    kb.press = {k: 0.9}
+    kb.run_us(150_000)
+    r = kb.ask(0xDE, 22, 0)
+    kb.reads = {}
+    s = scan_us(kb, 40_000)
+    g = gaps(kb.reads[k])
+    kb.reads = None
+    ok(r[6] == 2 and sum(g) / len(g) > 0.9 * s and abs(filtered(k) - kb.want()[k]) <= 6,
+       f"  live readings that never agree: none at all, the key is read once a scan ({sum(g) / len(g):.0f} us)")
+    kb.press = {}
+    kb.run_us(60_000)
+    ok(presses(kb, k, ms=60) and presses(kb, 3, ms=60) and kb.u8(S["sa_chain_fails"]) == 0, "  keys work with the scan alone")
+
+
 def main():
     names = _argv[_argv.index("--boards") + 1].split(",") if "--boards" in _argv else \
         list(BOARDS) + ["fun60/block", "m1v5/block"]
@@ -389,6 +491,9 @@ def main():
         for name in names:
             fingers_on(name)
         return
+    if "--early" in _argv:
+        check_early()
+        names = []
     for name in names:
         (check_learnt if "--learn" in _argv else check)(name)
     print(f"\n{checks - fails} of {checks} checks passed")

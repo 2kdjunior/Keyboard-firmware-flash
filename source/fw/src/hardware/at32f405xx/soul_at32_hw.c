@@ -329,6 +329,14 @@ sa_chain_kick(sa_chain_t *h, const sa_visit_t *v, uint32_t cur, uint16_t *to,
     settle = v->bank != h->bank                                 ? h->settle_bank
              : v->op == h->op_out && v->step == h->step_out     ? SA_SAME_CYCLES
                                                                 : h->settle;
+#if defined(SA_EARLY_LIVE)
+  // (After an early live reading of the same address: the rest of its settle)
+  if (settle == SA_SAME_CYCLES) {
+    const uint32_t ago = DWT->CYCCNT - h->at;
+    if (ago + SA_SAME_CYCLES < h->settle)
+      settle = h->settle - ago;
+  }
+#endif
   h->bank = v->bank;
   h->op_out = v->op;
   h->step_out = v->step;
@@ -523,7 +531,15 @@ sa_chain_next(sa_chain_t *h, uint32_t in, bool lock) {
   }
   sa_live_t *const to = &h->ring[in % SA_LIVE_RING];
   h->live_now = true;
+#if defined(SA_EARLY_LIVE)
+  const bool early = e != SA_SCHED_TURN && (s & SA_SCHED_EARLY);
+  to->before = early ? h->out : NULL;
+  sa_chain_kick(h, &h->live[s % SA_SCHED_EARLY], 0xFF, to->v,
+                early ? h->settle_live : settle);
+  s %= SA_SCHED_EARLY;
+#else
   sa_chain_kick(h, &h->live[s], 0xFF, to->v, settle);
+#endif
   to->keys = h->live_keys[s];
 }
 

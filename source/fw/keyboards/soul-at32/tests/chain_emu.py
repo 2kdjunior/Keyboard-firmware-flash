@@ -98,6 +98,7 @@ class Chain(Prof):
         self.sel_at, self.sel_from = 0, {}
         self.busy_until = 0
         self.settles = []           # (address, us from select change to the first sample)
+        self.scan_lo = 1e9          # the shortest of the scan's own
         self.ms_base = None
         self.fast = 1               # ms counter speed (the calibration: faster)
         self.noise_rng = random.Random(3)
@@ -227,8 +228,8 @@ class Chain(Prof):
                     self.div = self.shadow.get(TMR2 + 0x28, 0)
                     self.shadow[TMR2] &= ~1
             elif kind == "conv":
-                ch, sampled, last = data
-                self.shadow[ADC1 + 0x4C] = self._level(ch, sampled)
+                ch, sampled, again = data
+                self.shadow[ADC1 + 0x4C] = self._level(ch, sampled) + (20 if again and self.broken("again") else 0)
                 self.cce = True
                 if self.shadow.get(ADC1 + 8, 0) >> 8 & 1:
                     self._dma(ADC1 + 0x4C)
@@ -245,6 +246,8 @@ class Chain(Prof):
             q = q[::-1]
         if trigger == 2:
             self.settles.append((self.addr(), (t - self.sel_at) / US))
+            if len(set(q)) == len(q):   # (a live reading converts a key several times)
+                self.scan_lo = min(self.scan_lo, (t - self.sel_at) / US)
         div = (self.shadow.get(ADC1 + 0x304, 0) >> 16 & 15) + 2
         if self.reads is not None:
             for ch in dict.fromkeys(q):
@@ -253,7 +256,7 @@ class Chain(Prof):
             spt = self.shadow.get(ADC1 + (0x10 if ch < 10 else 0xC), 0) >> 3 * (ch % 10) & 7
             sampled = t + SAMPLE[spt] * div
             t = t + (SAMPLE[spt] + 12.5) * div
-            self.at(t, "conv", (ch, sampled, i == len(q) - 1))
+            self.at(t, "conv", (ch, sampled, i and q[i - 1] == ch))
         self.busy_until = t
 
     def _dma(self, paddr):

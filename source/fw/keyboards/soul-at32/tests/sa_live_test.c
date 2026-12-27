@@ -18,8 +18,9 @@
  *           after the finger starts to move the press and the let-go come
  * SLOWEST=, FASTEST=: the strokes' speeds, mm/s (40, 400).
  *
- * WIRING=ml2 (the MAD Light), fun60, x68, or slow (1.9 ms a scan): the times of those wirings
- * (chain_wiring_emu.py --speed). SENSOR=k: the magnet's curve (distance.h),
+ * WIRING=ml2 (the MAD Light), fun60, x68, or slow (1.9 ms a scan): the times of
+ * those wirings (chain_wiring_emu.py --speed), fun60l and x68l once they have
+ * learnt theirs. SENSOR=k: the magnet's curve (distance.h),
  * 8.488 unless said; SENSOR=old: the bent-the-wrong-way one this test had up
  * to 3.0, on which every key is far too keen near the top.
  */
@@ -40,19 +41,40 @@
 static int COLS = 8, live_gap = 1; // (columns between two live reads)
 static double SETTLE = 16.5, CONV = 41 / 27.0; // us
 static double live_settle = 16.5, sensor = 8.488;
+static double live_conv = 41 / 27.0;
+// An early live reading (the X68, soul_at32.c "Early live reading") is off by
+// up to this share of the key's travel (sa_learn_test.c: 2.5 counts of 700)
+static double live_err;
+// Round 9: rows with switched power (the X68) are followed by a live address
+// each, a held key is read as often as a moving one
+static bool rows_live, held_too;
 static void wiring(void) {
   const char *w = getenv("WIRING"), *c = getenv("SENSOR");
   if (c)
     sensor = strcmp(c, "old") ? atof(c) : 0;
-  if (w && !strcmp(w, "fun60")) {
+  // fun60, x68: as they start. fun60l, x68l: once they have learnt their settle
+  // (chain_wiring_emu.py --learn, --early). OLD=1: with the live readings of
+  // 1.18.0. LIVE=, SETTLE=: other times
+  const bool learnt = w && *w && w[strlen(w) - 1] == 'l' && w[0] != 'm';
+  if (w && !strncmp(w, "fun60", 5)) {
     // An address a key, 26 us each, four keys a column; a live key is met in
     // each of four sweeps
-    COLS = 15, SETTLE = 0, CONV = 26, live_settle = 21, live_gap = 4;
-  } else if (w && !strcmp(w, "x68")) {
-    COLS = 5, SETTLE = 220, live_settle = 80;
+    COLS = 15, SETTLE = 0, CONV = learnt ? 17.7 : 26, live_settle = learnt ? 11 : 21, live_gap = 4;
+    held_too = true;
+  } else if (w && !strncmp(w, "x68", 3)) {
+    COLS = 5, SETTLE = learnt ? 174 : 200, CONV = live_conv = 84 / 27.0;
+    live_settle = learnt ? 65 : SETTLE;
+    live_err = learnt ? 0.004 : 0;
+    rows_live = held_too = true;
   } else if (w && !strcmp(w, "slow")) {
     COLS = 5, SETTLE = 360; // 1.9 ms a scan (the Keychron boards' order)
   }
+  if (getenv("OLD"))
+    rows_live = held_too = false, live_err = 0, live_settle = w && w[0] == 'x' ? SETTLE : live_settle;
+  if (getenv("SETTLE"))
+    live_settle = SETTLE = atof(getenv("SETTLE"));
+  if (getenv("LIVE"))
+    live_settle = atof(getenv("LIVE"));
 }
 static bool live_on;
 
@@ -146,12 +168,13 @@ static double warmth(int k, double t) {
   const double x = warm_us > 0 ? fmin(1, (t - warm_t0) / warm_us) : 0;
   return x * (40 + (k * 53) % 31 - 15);
 }
+static double reading_err; // (of the reading being taken)
 static uint32_t convert(int k, double t) {
   const double d = depth_mm(k, t);
   const double x = d <= 0       ? 0
                    : sensor > 0 ? expm1(log1p(sensor) * d / 4) / sensor
                                 : log1p(2.1 * d / 4) / log1p(2.1);
-  const double v = 1300 + (k * 37) % 97 + 700 * x +
+  const double v = 1300 + (k * 37) % 97 + 700 * x * (1 + reading_err * (k % 3 - 1)) +
                    led * (1 + led_uneven * ((k * 29) % 17 - 8) / 8) + warmth(k, t) +
                    slow_noise(k, t) + sd * gauss[dice()];
   return (uint32_t)lround(v < 0 ? 0 : v);
@@ -164,7 +187,8 @@ static uint32_t convert(int k, double t) {
 static uint16_t value[NKEYS];
 static uint32_t seq[MAX_COLS], cyc[MAX_COLS], frames, live_visits;
 static uint8_t slot_key[3][3], slot_n[3], slots, every_, since, turn;
-static int cur, out_live = -1;
+static int cur, out_live = -1, last_at = -1;
+static double since_at; // when its select lines changed
 static analog_live_t ring[4];
 static uint32_t head, tail;
 
@@ -240,7 +264,7 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   lock_slot = -1;
 #endif
   slots = 0;
-  every_ = (uint8_t)every;
+  every_ = (uint8_t)(held_too && (!rows_live || live_settle < SETTLE) ? 1 : every);
   if (!live_on)
     return;
   for (uint32_t j = 0; j < n; j++) {
@@ -275,21 +299,33 @@ static void visit(void) {
 #if defined(SA_USB_LOCK)
   lock_pick();
   was_live = out_live >= 0;
-  t_now += out_live < 0 ? SETTLE : last_settle > 0 ? last_settle : live_settle;
-#else
-  t_now += out_live >= 0 ? live_settle : SETTLE;
 #endif
+  const int at = out_live >= 0 ? slot_key[out_live][0] % COLS : cur;
+  // (The same address again: only the registers' time)
+  // (or what is left of the row's settle after an early live reading)
+  const double wait =
+#if defined(SA_USB_LOCK)
+      was_live && last_settle > 0 ? last_settle :
+#endif
+      at == last_at ? fmax(3, since_at + SETTLE - t_now)
+      : out_live >= 0 ? live_settle : SETTLE;
+  if (at != last_at)
+    since_at = t_now;
+  t_now += wait;
+  last_at = at;
   if (out_live >= 0) {
     analog_live_t *r = &ring[head % 4];
     const int s = out_live;
     r->n = slot_n[s];
     for (int j = 0; j < r->n; j++) {
       uint32_t sum = 0;
-      for (int i = 0; i < 4; i++, t_now += 41 / 27.0)
+      reading_err = live_err;
+      for (int i = 0; i < 4; i++, t_now += live_conv)
         sum += convert(slot_key[s][j], t_now);
       r->key[j] = slot_key[s][j];
       r->raw16[j] = (uint16_t)(sum * 4);
     }
+    reading_err = 0;
     now_us = (uint32_t)t_now;
     r->cycles = now_us * 216u;
     head++;
@@ -307,6 +343,19 @@ static void visit(void) {
   cur = (cur + 1) % COLS;
   if (!cur)
     frames++;
+  if (rows_live && live_settle < SETTLE && slots) {
+    int s = turn >= slots ? 0 : turn;
+    for (int i = 0; i < slots; i++, s = (s + 1) % slots)
+      if (slot_key[s][0] % COLS != at) {
+        if (++since >= every_) {
+          since = 0;
+          out_live = s;
+          turn = (uint8_t)(s + 1);
+        }
+        break;
+      }
+    return;
+  }
   if (slots && ++since >= every_ * live_gap) {
     since = 0;
     if (turn >= slots)

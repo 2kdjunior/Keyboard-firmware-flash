@@ -6,7 +6,9 @@
 # TEST=sa_delay_test: where the delay is, sa_brush_test: touches that were not
 # meant (their own arguments);
 # LOCK=0 without the live reading in step with the PC (round 9);
-# WIRING=fun60 / x68 the RongYuan boards' scans; MATRIX=another matrix.c
+# WIRING=fun60 / x68 the RongYuan boards' scans (fun60l, x68l: their settle
+# learnt; OLD=1 the live readings of 1.18.0); MATRIX=another matrix.c;
+# BUILD_ONLY=1
 set -e
 cd "$(dirname "$0")/../../../.."
 OUT=${OUT:-/tmp/${TEST:-sa_live}}
@@ -35,4 +37,4 @@ for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c core/soul_core.c fw/src/eeconf
 done
 cc "$OUT"/*.o "$OUT"/p/*.o -Wl,--wrap=analog_read,--wrap=analog_task -lm \
   -o "$OUT/${TEST:-sa_live_test}"
-"$OUT/${TEST:-sa_live_test}" "$@"
+[ -n "${BUILD_ONLY:-}" ] || "$OUT/${TEST:-sa_live_test}" "$@"
