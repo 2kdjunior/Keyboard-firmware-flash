@@ -261,9 +261,10 @@ export function usbTransport(dev, iface = ISP_IFACE) {
 // (0C / 01-80) or the settings channel (FF68). [guess: its usage page is not
 // published; it is the only collection of the keyboard that has a feature
 // report, because the maker's tool can send feature reports to it.]
+export const ispHids = (devices, vid, pid) => devices.filter((d) => d.vendorId === vid && d.productId === pid && (d.collections || []).some((x) =>
+  (x.featureReports || []).length && ![0x0001, 0x000c, 0xff68, 0xff60].includes(x.usagePage)));
 export function pickIspHid(devices, vid, pid) {
-  const c = devices.filter((d) => d.vendorId === vid && d.productId === pid && (d.collections || []).some((x) =>
-    (x.featureReports || []).length && ![0x0001, 0x000c, 0xff68, 0xff60].includes(x.usagePage)));
+  const c = ispHids(devices, vid, pid);
   return c.length === 1 ? c[0] : null;
 }
 

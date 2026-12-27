@@ -16,32 +16,43 @@
 // Not yet run on a real keyboard.
 import {
   SONIX_MODELS, LOADER, sonixModel, stockFromFile, imageFits, findRecipe, applyOverlay, installImage, putStockBack,
-  hidTransport, usbTransport, pickIspHid, decodeOverlay, ISP_IFACE,
+  hidTransport, usbTransport, pickIspHid, ispHids, decodeOverlay, ISP_IFACE,
 } from "./sonix.mjs";
+import { oneKeyboard } from "./safewrite.mjs";
 import { autoRecipe, idsInFile } from "./sonixauto.mjs";
 
 const OVERLAY_FILE = "firmware/sonix/soul-sonix-overlay.json";
-const KEY = "soulhe-sonix-stock";   // { model, vid, pid, sha256, b64, confirmed }
+const KEY = "soulhe-sonix-stock";   // { model, vid, pid, sha256, b64, confirmed }: the file kept last
+const keyFor = (vid, pid) => `${KEY}-${hex4(vid)}-${hex4(pid)}`;   // the ones kept before it, for other keyboards
 const box = document.getElementById("sonixbox");
 const desktop = () => window.soulDesktop || null;
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const hex4 = (n) => n.toString(16).toUpperCase().padStart(4, "0");
-const load = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); return v ? { ...v, bytes: unb64(v.b64) } : null; } catch { return null; } };
+const read = (key) => { try { const v = JSON.parse(localStorage.getItem(key) || "null"); return v ? { ...v, bytes: unb64(v.b64) } : null; } catch { return null; } };
+const isFor = (st, vid, pid) => st.vid === vid && st.pid === pid;
+// Every stock file kept on this PC, one per keyboard model, the last one first
+function loadAll() {
+  const out = [];
+  for (const key of [KEY, ...SONIX_MODELS.flatMap((m) => m.pids.map((pid) => keyFor(m.vid, pid)))]) {
+    const st = read(key);
+    if (st && !out.some((x) => isFor(x, st.vid, st.pid))) out.push(st);
+  }
+  return out;
+}
 
 let busy = false, msg = { text: "", kind: "" }, overlay = null, recipeFor = null;
 
 async function devices() {
   try { return navigator.hid ? await navigator.hid.getDevices() : []; } catch { return []; }
 }
+// A keyboard left in the chip's loader comes first: it can't type until it is put right
+const isLoader = (d) => d.vendorId === LOADER.vendorId && d.productId === LOADER.productId;
 function found(list) {
-  for (const d of list) {
-    const m = sonixModel(d.vendorId, d.productId);
-    if (m) return { kind: "keyboard", model: m, vid: d.vendorId, pid: d.productId };
-    if (d.vendorId === LOADER.vendorId && d.productId === LOADER.productId) return { kind: "loader", vid: d.vendorId, pid: d.productId };
-  }
-  return null;
+  if (list.some(isLoader)) return { kind: "loader", vid: LOADER.vendorId, pid: LOADER.productId };
+  const d = list.find((x) => sonixModel(x.vendorId, x.productId));
+  return d ? { kind: "keyboard", model: sonixModel(d.vendorId, d.productId), vid: d.vendorId, pid: d.productId } : null;
 }
 
 async function getOverlay() {
@@ -119,7 +130,11 @@ async function keepStock(dev) {
   if (!r.recipe && ov) r.recipe = (await recipeOf(c.bytes, r.sha256, dev)).recipe;
   if (fit === "unknown" && !window.confirm("This file does not say which keyboard it is for. Is it the maker's file for exactly this keyboard and this version?")) return;
   const rec = { model: dev.model?.name || "", vid: dev.vid, pid: dev.pid, sha256: r.sha256, confirmed: fit === "unknown" || fit === "recipe", b64: b64(c.bytes) };
-  try { localStorage.setItem(KEY, JSON.stringify(rec)); } catch { throw new Error("This PC's browser storage is full; the stock file was not kept."); }
+  try {
+    const last = read(KEY);   // another keyboard's file stays: it may be that one's only way back
+    if (last && !isFor(last, dev.vid, dev.pid)) localStorage.setItem(keyFor(last.vid, last.pid), localStorage.getItem(KEY));
+    localStorage.setItem(KEY, JSON.stringify(rec));
+  } catch { throw new Error("This PC's browser storage is full; the stock file was not kept."); }
   let where = "";
   const dk = desktop();
   const name = `sonix-${hex4(dev.vid)}-${hex4(dev.pid)}-stock-${r.sha256.slice(0, 8)}.bin`;
@@ -131,11 +146,15 @@ async function keepStock(dev) {
 // The update channel: WebHID (Windows) first, then WebUSB (Linux / macOS)
 async function channel(dev) {
   const vid = dev.vid, pid = dev.pid, iface = dev.kind === "loader" ? LOADER.iface : ISP_IFACE;
-  let h = dev.kind === "loader" ? (await devices()).find((d) => d.vendorId === vid && d.productId === pid) : pickIspHid(await devices(), vid, pid);
+  const pick = (list) => {
+    if (dev.kind === "loader") return oneKeyboard(list.filter(isLoader), "in update mode");
+    oneKeyboard(ispHids(list, vid, pid), "plugged in that look the same on USB");
+    return pickIspHid(list, vid, pid);
+  };
+  let h = pick(await devices());
   if (!h && navigator.hid?.requestDevice) {
     try { await navigator.hid.requestDevice({ filters: [{ vendorId: vid, productId: pid }] }); } catch { /* closed */ }
-    const list = await devices();
-    h = dev.kind === "loader" ? list.find((d) => d.vendorId === vid && d.productId === pid) : pickIspHid(list, vid, pid);
+    h = pick(await devices());
   }
   if (h) { if (!h.opened) await h.open(); return hidTransport(h); }
   if (navigator.usb?.requestDevice) {
@@ -145,8 +164,9 @@ async function channel(dev) {
   throw new Error("This program can't reach the keyboard's update channel. Close the maker's app and try again. Nothing was sent.");
 }
 
-async function install(dev, soul) {
-  const st = load();
+// st: the kept stock file. For a keyboard it is always this keyboard's own; the
+// chip's loader does not say which keyboard it is in, so the button names it
+async function install(dev, soul, st) {
   if (!st) throw new Error("Keep the stock file first.");
   const t = await channel(dev);
   const opts = { stock: st.bytes, vid: st.vid, pid: st.pid, confirmUnknownModel: st.confirmed, onProgress: (p) => progress(true, p, soul ? "Installing Soul features" : "Putting the stock firmware back") };
@@ -173,15 +193,17 @@ async function render() {
   if (!box) return;
   const dev = found(await devices());
   if (!dev) { box.innerHTML = ""; return; }
-  const st = load();
-  if (st && dev.kind === "loader") { dev.vid = st.vid; dev.pid = st.pid; }
+  const all = loadAll();
+  const st = dev.kind === "loader" ? all[0] : all.find((x) => isFor(x, dev.vid, dev.pid));
+  const backs = dev.kind === "loader" ? all : st ? [st] : [];
+  const nameOf = (x) => x.model || `${hex4(x.vid)}:${hex4(x.pid)}`;
   const rec = st ? await recipeOf(st.bytes, st.sha256, st) : { recipe: null, why: "" };
   recipeFor = rec.recipe;
   const name = dev.kind === "loader" ? "Sonix keyboard in update mode (0C45:7210)" : dev.model.name;
   box.innerHTML = `<div class="card" id="sonixcard">
     <h3>${esc(name)}: Soul features, case shut <span class="tag">beta, not yet run on a real keyboard</span></h3>
     <p class="note">This chip's flash can't be read back. The way back is the maker's own stock file, so it is kept first. Settings you made in the maker's app go back to the file's defaults after any install: write them down first.</p>
-    <p><b>1.</b> ${st ? `Stock file kept for ${esc(st.model || hex4(st.vid) + ":" + hex4(st.pid))} (SHA-256 ${esc(st.sha256.slice(0, 12))}...).` : "Keep the maker's stock file: its updater (.exe) or the stock .bin."} <button id="sxkeep" ${dev.kind === "loader" ? 'data-off="1"' : ""}>${st ? "Keep another" : "Choose the stock file"}</button></p>
+    <p><b>1.</b> ${st ? `Stock file kept for ${esc(nameOf(st))} (SHA-256 ${esc(st.sha256.slice(0, 12))}...).` : "Keep the maker's stock file: its updater (.exe) or the stock .bin."} <button id="sxkeep" ${dev.kind === "loader" ? 'data-off="1"' : ""}>${st ? "Keep another" : "Choose the stock file"}</button></p>
     ${st && dev.kind === "keyboard" ? (recipeFor ? `<p><b>2.</b> Soul features for ${esc(recipeFor.name)}:${recipeFor.auto ? " Soul found its way in your stock file by itself, and every check passed. Not tried on a real one yet." : ""}</p>
       <p><label><input type="checkbox" id="sxad" checked> Quick Stop A/D</label> <label><input type="checkbox" id="sxws" checked> Quick Stop W/S</label>
       <label>tap <input id="sxms" type="number" min="1" max="150" value="40" style="width:4em"> ms</label></p>
@@ -189,13 +211,13 @@ async function render() {
       <label>presses <input id="sxmn" type="number" min="2" max="8" value="3" style="width:3em"></label> <label>gap <input id="sxmg" type="number" min="5" max="50" value="20" style="width:3em"> ms</label></p>
       <p><button class="primary" id="sxinstall">Install Soul features</button></p>`
       : `<p><b>2.</b> ${esc(rec.why || "Soul has no recipe for this stock version yet.")} The way back below still works.</p>`) : ""}
-    ${st ? `<p><b>${dev.kind === "loader" ? "" : "3. "}</b><button id="sxstock">Put the stock firmware back</button></p>` : ""}
+    ${backs.map((x, i) => `<p><b>${dev.kind === "loader" ? "" : "3. "}</b><button class="sxback" id="sxstock${i || ""}">Put the stock firmware back${dev.kind === "loader" ? ` (${esc(nameOf(x))})` : ""}</button></p>`).join("")}
     <div id="sonixprog" class="hidden"><div class="bar"><i></i></div><span></span></div>
     <p id="sonixmsg" class="note ${msg.kind}">${esc(msg.text)}</p></div>`;
   const q = (id) => box.querySelector(id);
   if (q("#sxkeep")) q("#sxkeep").onclick = run(() => keepStock(dev));
-  if (q("#sxinstall")) q("#sxinstall").onclick = run(() => install(dev, true));
-  if (q("#sxstock")) q("#sxstock").onclick = run(() => install(dev, false));
+  if (q("#sxinstall")) q("#sxinstall").onclick = run(() => install(dev, true, st));
+  backs.forEach((x, i) => { q(`#sxstock${i || ""}`).onclick = run(() => install(dev, false, x)); });
 }
 
 if (box && navigator.hid?.addEventListener) {
