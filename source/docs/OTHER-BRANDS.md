@@ -48,7 +48,8 @@ nothing has run on a keyboard.
 | ATK EDGE / RS6 / RS7 V2 / 68 RX / Hex80 | 373B:10xx-13xx | ATK BITYUAN: 480 MHz main chip + 12-15 helper chips | Not possible: Soul can't drive a dozen helper chips | [chip-families](research/any-keyboard/chip-families.md) §5 |
 | ATK68 V2 | 373B:105E, 10C2 (update 2029) | ATK ARBITER (reported WCH CH32V305/307) | **Research (Soul CH32V)**, same route as the MadLions Fire boards | `CH32V.md`, `WCH-ISP.md` |
 | ATK68 / ATK75 first versions, ATK68 Air | 1A81:207E/2083/2075/2082, 373B:1005 | ATK GTECH (two chips) | Not possible | [chip-families](research/any-keyboard/chip-families.md) §6 |
-| RongYuan "RY5088" boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS, Hator, ...) | 3151:5029/502D/502F/5030, update 502A; 39AB; 38EE, 374A, 379A | Artery AT32F405 | Soul AT32: no case opening (34 models) or recovery mode | `CASE-FREE.md`, `AT32-KEY-FINDER.md` |
+| RongYuan "RY5088" boards (most Attack Shark HE, MonsGeek, Akko, Ajazz, Epomaker, Gamakay, VKMS, Hator, ...) | 3151:5029/502D/502F/5030, update 502A; 39AB; 38EE, 374A, 379A | Artery AT32F405 | Soul AT32: no case opening (32 models) or recovery mode | `CASE-FREE.md`, `AT32-KEY-FINDER.md` |
+| RongYuan boards without Hall sensors: GVSTONE GV8M-8K / GV10M-8K, FF101 (mechanical), KF109 (optical) | 3151:5033, 39AB:9005; the model number tells | Artery AT32F405 or not known | Never: nothing for Soul to read. RongYuan's own registry says they have no magnetic switches | `app/ry_platforms.mjs` |
 | Older RongYuan boards; MonsGeek MG75S HE, M1W HE; Akko MOD007B V3 HE; Attack Shark K86 HE (first), X85 Pro; Yunzii RT68 | 3151:4010/4015/4035/5002/502C | YiChip YC3121 / YC3123 (ARM Cortex-M0) | Not possible for now: no public USB documents for the chip | `ODD-CHIPS.md` §1 |
 | Newer RongYuan boards: Attack Shark K86 HE (dev 4094), X85, M86, R86 / R96 Ultra, X87 Ultra, AK029 | 3151:5056/504C (the model number tells) | **WCH CH584M marked "RY6602"**; ry6609 most likely a CH585 [guess] | Possible later: RongYuan's updater takes any program with the right chip label (case shut), but Soul needs a CH58x port first; stock file kept first | `ODD-CHIPS.md` §2 |
 | **AULA WIN 60/68 HE (standard) / KP-TE153, Redragon K673 HE / K686 HE / K617 HE / K552-M** | 2E3C:C365 | **Artery AT32F405** (confirmed on the WIN 68 HE by an open firmware that runs on it). Witmod W669 board | **No case opening, beta**: Soul AT32 (W669 build) + the key finder through Witmod's update mode 2E3C:2F00 (boot keys S + G + C on the WIN 68 HE); the stock program from the maker's updater is kept first and is the way back (Witmod W669 box). The BOOT-pad recovery mode may not reach the PC on this board | `W669.md`, research `any-keyboard-r3/armids.md` §2.1 |
@@ -85,8 +86,8 @@ nothing has run on a keyboard.
 | **MCHOSE ARM group**: Mix 87 III, Ace 68 III / Air III / Air 2 / V2 III / Turbo 8K, Ace 75 8K; Ace 60 | 3837:300D/3003/300A/3024/3028/303C, 41E4:2132 (Ace 68 Air III); 41E4:2101 (update 2102) | **Nations N32H48x class [likely]**; Ace 60 Nations N32G43x [likely] | Needs a closer look: no Nations port yet. M HUB's bootloader checks no signature and stock files are public, so case shut is possible once a port exists | research `any-keyboard-r3/armids.md` |
 | Luminkey Magger60 HE | 19F5:FB49 | Nations N32H48x (confirmed by open-magger60) | Needs a port (open firmware already goes on through Luminkey's own updater) | research `any-keyboard-r3/armids.md` |
 | MCHOSE WCH RISC-V first versions: Jet 75 I/II, Zero75X, Ace 68 I / Pro / Air II, Ace 60 Pro / X, Mix 87 I | 41E4:2103/2112/2114/2116/2118/211A/211C/2120/2122/2126, 3837:3002 | WCH RISC-V (app at 0x5000) | **Research (Soul CH32V)**, as the MadLions Fire boards | `CH32V.md` |
-| MCHOSE Ace 68 GT, Ace 68 Turbo 16K | 3837:3007/3026 | newer WCH RISC-V, two programs | Not possible for now | [other-brands](research/any-keyboard-r2/other-brands.md) G |
-| MCHOSE Ace 60 Pro ISO FR, Ace 75 16K, GOD 60, Jet 75 III, GT75 | 3837:3040/301D/3020/3008/302D | not known (no image checked) | Needs a closer look | [other-brands](research/any-keyboard-r2/other-brands.md) G |
+| MCHOSE Ace 68 GT, Ace 68 Turbo 16K, GT75 | 3837:3007/3026/302D | newer WCH RISC-V, two programs | Not possible for now | [other-brands](research/any-keyboard-r2/other-brands.md) G |
+| MCHOSE Ace 60 Pro ISO FR, Ace 75 16K, GOD 60, Jet 75 III | 3837:3040/301D/3020/3008 | not known (no image checked) | Needs a closer look | [other-brands](research/any-keyboard-r2/other-brands.md) G |
 | FuryCube M30HE (29-key pad); NuPhy Halo65 HE / Field75 HE | 19F5:FB28 (update FF8B); 19F5:6112/6113, FE70/FE71 | WCH RISC-V, CH32V30x class | **Research (Soul CH32V)**: case opened once, whole-chip stock file first (NuPhy's own files start after its bootloader, so they can't be the way back) | `CH32V.md`, `WCH-ISP.md` |
 | Dareu COOL 68 | 372E:1083 | Geehy APM32F4 class (Bytech board) | Needs a closer look (as the other Bytech boards) | `BYTECH.md` |
 | Dareu EK60 HE / COOL 60 | 260D:0117-0229 (8 IDs) | ARM, part not known | Needs a closer look | research `any-keyboard-r3/armids.md` |
@@ -99,7 +100,7 @@ nothing has run on a keyboard.
 | Board | What the reports say | Source |
 |---|---|---|
 | Redragon K709PLB (and the OEM "M68Pro", "FR_7446", "KB901", "KG18+") | Bytech board on 372E, product ID not published; same verdict as the other Bytech rows | [bytech-w669](research/any-keyboard-r2/bytech-w669.md) |
-| Akko TAC75 HE (BY revision) | Bytech board on **38EE:0016**, Akko's (RongYuan-shared) vendor ID. Not added here: the 38EE rows belong to the RongYuan catalogue | [bytech-w669](research/any-keyboard-r2/bytech-w669.md) |
+| Akko TAC75 HE (BY revision) | Bytech board on **38EE:0016**, Akko's (RongYuan-shared) vendor ID. On the list with that exact ID, as a Bytech board | [bytech-w669](research/any-keyboard-r2/bytech-w669.md) |
 | MelGeek MADE68 Ultra / V2, Cyber01, MADE90 / 84 | HPMicro most likely, like the MADE68 Pro; exact IDs not public | [melgeek-hpm](research/any-keyboard-r2/melgeek-hpm.md) |
 | Meletrix Zoom65 V3 HE, BOOG75 / Zoom75 HE | GTECH "KG…_MCU1" two-chip family [likely], like the first ATK68: not possible | [other-brands](research/any-keyboard-r2/other-brands.md) J |
 | IROK MG75 Pro | ARM Cortex-M on SparkLink V1 / JingTai (image base 0x08040000); IDs only as "1CA5/1C4F family". (The MG75 V2 is now listed: 2F81:3007, round 3) | [other-brands](research/any-keyboard-r2/other-brands.md) F |
@@ -208,7 +209,7 @@ and three AT32 layouts), NuPhy Air60 HE (AT32 at 0x08005000), NuPhy Halo65 HE
 
 ## No case opening (Soul HE 2.11.0)
 
-MadLions V2 boards and the 34 RongYuan models whose stock firmware is on
+MadLions V2 boards and the 32 RongYuan models whose stock firmware is on
 RongYuan's server now get Soul AT32 through the maker's own updater, with no
 case opening: see `CASE-FREE.md`. Other RongYuan models keep the
 recovery-mode route (BOOT pad), because there is no way back to stock

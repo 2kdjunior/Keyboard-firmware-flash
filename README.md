@@ -17,15 +17,15 @@ the first time: **More info -> Run anyway**.
 ## What it works on
 
 Any Hall effect keyboard can be plugged in: Soul HE says what is possible and picks the best way.
-The list has **694 models from 182 brands** ([`source/docs/COVERAGE.md`](source/docs/COVERAGE.md)).
+The list has **704 models from 182 brands** ([`source/docs/COVERAGE.md`](source/docs/COVERAGE.md)).
 
 | Way | What happens | Case | Models |
 |---|---|---|---|
-| Known | Soul HE speaks this maker's updater and installs by itself | shut | 326 |
-| Learn | you run the maker's own updater once, Soul HE watches, learns it, and proves the way back first | shut | 195 can be tried |
-| Open once | the chip's own loader, or a small USB probe; the whole chip is saved first | opened once | 94 |
+| Known | Soul HE speaks this maker's updater and installs by itself | shut | 358 |
+| Learn | you run the maker's own updater once, Soul HE watches, learns it, and proves the way back first | shut | 194 can be tried |
+| Open once | the chip's own loader, or a small USB probe; the whole chip is saved first | opened once | 69 |
 | Settings only | the maker's firmware stays, Soul HE changes its settings | shut | 31 |
-| Can't | locked or scrambled updates, or no Soul for the chip | | 48 |
+| Can't | locked or scrambled updates, or no Soul for the chip | | 52 |
 
 Soul has run on **three real keyboards**: MadLions MAD68 HE Limited, MadLions MAD Light 60 HE and
 Attack Shark X68 HE (case opened once). All others were tested with pretend keyboards and emulators,

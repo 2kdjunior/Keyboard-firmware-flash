@@ -127,6 +127,50 @@ for (const r of body) {
   }
 }
 
+// What an owner really gets: every row with a USB ID through the program's own
+// detection and ladder, with nothing from the CSV handed over. A RongYuan ID is
+// shared, so there the model number the keyboard answers with decides: the ones
+// named in the row's note, or else the models RongYuan's registry has on that ID.
+if (route) {
+  const { RY_REGISTRY_ROWS } = await import("../stockcfg/ry_registry.mjs");
+  const { RY_OWN_VIDS } = await import("../casefree.mjs");
+  const { KEYBOARDS, OTHER_BOARDS } = await import("../devices.mjs");
+  const { ryPlatform } = await import("../ry_platforms.mjs");
+  const onRecord = new Set(RY_REGISTRY_ROWS.map((r) => r[0]));
+  const hex = (v) => v.toString(16).toUpperCase().padStart(4, "0");
+  const models = new Map();
+  for (const r of RY_REGISTRY_ROWS) { const id = `${hex(r[8])}:${hex(r[9])}`; models.set(id, [...(models.get(id) || []), r[0]]); }
+  const inList = new Set();
+  let walked = 0;
+  for (const r of body) {
+    const g = (k) => r[col[k]] ?? "", who = `${g("brand")} ${g("model")}`, way = g("way");
+    const named = (/RongYuan model ([\d ]+)/.exec(g("note"))?.[1].trim().split(/\s+/) || []).map(Number);
+    for (const id of g("usb").toUpperCase().split(/\s+/).filter((x) => /^[0-9A-F]{4}:[0-9A-F]{4}$/.test(x))) {
+      walked++; inList.add(id);
+      const [vid, pid] = id.split(":").map((x) => parseInt(x, 16));
+      const get = (devId) => {
+        const w = route.waysFor({ vid, pid, name: who, ...(devId ? { devId } : {}) }), b = route.bestWay(w);
+        return { best: b.go ? b.kind : "never", all: w.filter((x) => x.go).map((x) => x.kind) };
+      };
+      const here = models.get(id) || [], ask = named.filter((n) => here.includes(n) || (!onRecord.has(n) && ryPlatform(n)));
+      if (named.length && !ask.length) bad(`${who}: none of the RongYuan models ${named.join(" ")} is on ${id}`);
+      const got = (ask.length ? ask : here.length ? here : [0]).map(get);
+      // A model with a USB ID of RongYuan's and one of its own: the second is only "open" until there is a copy
+      const want = way === "known" && RY_OWN_VIDS.includes(vid) && /^3151:/m.test(g("usb").replace(/\s+/g, "\n")) ? "open" : way;
+      // "Open" may come second, after a try with the case shut
+      const same = (o) => o.best === want || (want === "open" && o.best === "learn" && o.all.includes("open"));
+      if (!(ask.length ? got.every(same) : got.some(same))) bad(`${who}: ${want} here, but with ${id} plugged in the program offers ${[...new Set(got.map((o) => o.best))].join(" / ")}`);
+    }
+  }
+  // ... and back: a keyboard the program offers an install for is on the list. 5027 and 5028
+  // are RongYuan's own IDs with no model on record: the model number decides there.
+  const spare = new Set(["3151:5027", "3151:5028"]);
+  const offered = [...KEYBOARDS.map((k) => ({ ...k, pids: [k.pid] })), ...OTHER_BOARDS.filter((b) => b.pids && !b.updater)];
+  for (const k of offered) if (A_CLASS.has(k.status) || B_CLASS.has(k.status))
+    for (const p of k.pids) { const id = `${hex(k.vid)}:${hex(p)}`; if (!inList.has(id) && !spare.has(id)) bad(`${id} (${k.name}) is offered an install, but no row of the CSV has it`); }
+  console.log(`walked ${walked} USB IDs of ${body.filter((r) => /[0-9A-F]{4}:[0-9A-F]{4}/i.test(r[col.usb])).length} rows through detection and route`);
+}
+
 // Search: what people type
 const top = (q) => findKeyboards(q)[0];
 const ok = (c, m) => { if (!c) bad(m); };

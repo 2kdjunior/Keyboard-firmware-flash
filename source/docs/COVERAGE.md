@@ -5,7 +5,7 @@ This page is the honest scoreboard. It lists every Hall effect, magnetic and TMR
 on sale in 2024 to 2026 that we could find, says how far Soul is with each one, and what
 is still missing.
 
-Last full pass: 2026-12-26 (Soul HE 3.0). The list itself lives in `tools/he_coverage.csv`.
+Last full pass: 2026-12-27 (Soul HE 3.0). The list itself lives in `tools/he_coverage.csv`.
 The tables at the bottom of this page, and the list people search in Soul HE
 (`app/kblist.mjs`), are made from it.
 
@@ -39,12 +39,22 @@ updater**, or the **case** opened.
 ## Where we stand
 
 <!-- coverage:counts -->
-**694 models from 182 brands.** A (case shut): **326**. B (open the case once): **94**. L (learn from the maker's updater): **195**. S (settings only): **31**. X (can't): **48**.
+**704 models from 182 brands.** A (case shut): **358**. B (open the case once): **69**. L (learn from the maker's updater): **194**. S (settings only): **31**. X (can't): **52**.
 <!-- /coverage:counts -->
 
 Before 3.0 the same page had 572 models: 83 case shut, 220 open once, 96 "built but not
-offered" and 173 with no route. Those same 572 are now 285 A, 32 B, 178 L, 30 S and 47 X.
-The other models are new on the list.
+offered" and 173 with no route. The first 3.0 list had 694: 326 A, 94 B, 195 L, 31 S, 48 X.
+
+Checked again on 2026-12-27: `app/tests/he_coverage_check.mjs` now puts every USB ID on this
+list through the program itself and compares what it offers. That moved these:
+
+- **28 models from B to A.** They are on RongYuan's own USB ID in RongYuan's registry, so the
+  case can stay shut. The list had no USB ID for them. Same checks as the other RongYuan boards.
+- **3 from A to X**: GVSTONE GV8M-8K and GV10M-8K, and FF101. Same RongYuan board, but
+  mechanical keys. The program used to offer an install. The KF109 (optical) is refused too.
+- **1 from L to X**: the Apex Pro Mini Gen 3 is the Mini (2024), which was already X.
+- **10 more rows**: 5 B rows held two kinds of board and were split (5 A, 5 B), and 5 models
+  came from the registry (2 A, 3 B).
 
 In plain words:
 
@@ -56,7 +66,7 @@ In plain words:
   box (RongYuan's own USB ID only). 3.0 also takes about 360 more RongYuan model numbers,
   from RongYuan's own registry, that the program used to turn away.
 - **RongYuan boards under a brand's own USB ID** (Hator, VKMS, MonsGeek and Akko on 38EE,
-  39AB, Cherry, MSI, VGN) are A when RongYuan's server has the stock image. Otherwise they
+  39AB, Cherry, MSI, VGN, FL Esports, AKETE, strayfe) are A when RongYuan's server has the stock image. Otherwise they
   are B until one whole stock copy of the model exists. The copy names the update mode, and
   nothing is written if the keyboard shows up any other way.
 - **Sonix SN34F280 boards** (AULA, AJAZZ, Epomaker HE80, Dark Project Frame 83, IO, ...) are
@@ -90,6 +100,8 @@ Kept (safety):
 - XS117 SparkLink boards, MCHOSE Ace 60 and N32H boards, RY6602 / ry6609: the way into update
   mode or the exact chip was never seen on a real one, so no fixed route (L).
 - Signed, scrambled and read-out locked keyboards are refused. Razer is never sent anything.
+- A keyboard is only offered an install on a USB ID that is on record. An unknown product of a
+  listed brand, a mouse or a wireless receiver gets none (`app/tests/near_miss_check.mjs`).
 - ikbc CZ-206 (2314, 2534) is "ry5008" in RongYuan's own registry, not RY5088. The program
   used to accept it. It is refused now.
 
@@ -144,16 +156,16 @@ registry and HallJoy's public notes.
 <!-- coverage:owed -->
 | Status | What's owed | Models |
 |---|---|---|
-| A | hardware test | 320 |
+| A | hardware test | 352 |
 | A | stock file | 4 |
 | A | nothing | 2 |
-| B | stock file | 83 |
+| B | stock file | 58 |
 | B | hardware test | 11 |
-| L | recording | 195 |
+| L | recording | 194 |
 | S | port | 26 |
 | S | impossible | 5 |
-| X | impossible | 37 |
-| X | port | 11 |
+| X | impossible | 42 |
+| X | port | 10 |
 <!-- /coverage:owed -->
 
 ## Keeping this list current
@@ -171,7 +183,7 @@ registry and HallJoy's public notes.
 Grouped by status, then brand. Models of one brand that share chip and next step are on one line.
 
 <!-- coverage:tables -->
-### A. Case shut (326)
+### A. Case shut (358)
 
 Soul HE knows how these keyboards update and offers it on screen. Only the MAD68 HE Limited, the MAD Light 60 HE and (after opening the case once) the Attack Shark X68 HE have run Soul on a real one. All others pass in the emulator and in tests on a PC, and are marked "Not tried on a real one yet". "Needs" says what the owner must have. "stock copy or one-way" means: a stock file from the maker or from another owner of the same model, or a tick that says stock firmware can't come back.
 
@@ -179,19 +191,20 @@ Soul HE knows how these keyboards update and offers it on screen. Only the MAD68
 |---|---|---|---|---|---|
 | ABKO | NX108 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Acrox | KM9 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| AIM1 | MATATAKI (US) | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| AIM1 | A75 JIS, MATATAKI (JIS), MATATAKI (US) | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | AJAZZ | AK680 MAX, AK680 MC, ALUX60, ALUX68 AIR, ALUX68 PRO, NS67, NS67 PRO, NS87 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | AJAZZ | AK820 MAX HE (Sonix version), AK980 MAX HE | Sonix SN34F280 | stock file | hardware test | first run on a real one |
 | Akko | MOD007S V3 HE (UK), TAC75 HE | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
-| Akko | 5075 V3 HE, 5075 V5 HE, 5075 V5 TMR, 5075B V2 HE, 5075S HE, 5087 V3 HE, 5087 V5 TMR, 5087B V2 HE, 5087S V2 HE, Gem 01 / Gem 02, Mineral 01 / Mineral 02, MOD007 V5 HE, MOD007B V3 HE (RY5088 version), MOD007S V3 HE, MOD68 HE, RAY68 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Akko | 5075 V3 HE, 5075 V5 HE, 5075 V5 TMR, 5075B V2 HE, 5075S HE, 5087 V3 HE, 5087 V5 TMR, 5087B V2 HE, 5087S V2 HE, Armor Alice HE, FUN60 / FUN87 KizunaAI, Gem 01 / Gem 02, Mineral 01 / Mineral 02, MOD007 V5 HE, MOD007B V3 HE (RY5088 version), MOD007S V3 HE, MOD68 HE, RAY68, TAC87 HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Angry Shark | Final 75 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | AntGamer | AGK75 U2 | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
 | AntGamer | AGK75 PRO, AGK87 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| Ardor Gaming | Radiant | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Ardor Gaming | Radiant, Viper (RY5088 version) | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Astromeda | AMGK80 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | ATK | ATK68 V2 Pro | Geehy APM32F405 (DUCKBREAD) | stock file | hardware test | first run (auto-build checks its stock file) |
 | Attack Shark | X65 HE, X68 MAX | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
-| Attack Shark | Beat75, K85, K85 Pro HE, R68 HE, R75 Pro HE, R82 HE, R82 Pro HE, R85 HE, R85 Ultra, R86 Pro HE, R98 HE / Pro / GT / Ultra, X60, X65, X65 Pro, X68 HE, X68 Pro HE, X68 Ultra, X82 HE, X82 Pro HE, X820 Pro (RY5088 version), X85 Ultra, X87 Ultra, X96 HE, X98 HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Attack Shark | Beat75, K85, K85 Pro HE, R68 HE, R75 Pro HE, R82 HE, R82 Pro HE, R85 HE, R85 Ultra, R86 HE / R86 Pro, R86 Pro HE, R98 HE / Pro / GT / Ultra, X60, X63 HE, X65, X65 Pro, X65 Ultra, X68 HE, X68 HE BR, X68 Pro HE, X68 Ultra, X82 HE, X82 Pro HE, X820 Pro (RY5088 version), X85 Ultra, X87 Ultra, X96 HE, X98 HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Attack Shark x AJAZZ | AK029 V2 (RY5088 version) | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | ATWO | GK7 MX | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | AULA | KP-TE153, WIN 60 HE (standard), WIN 68 HE (standard) | Artery AT32F405 (W669) | stock file | hardware test | first run (stock comes from AULA's updater .exe) |
 | AULA | F75 HE, MINI 60 HE, MINI 60 HE MAX, MINI 60 HE PRO | Sonix SN34F280 | stock file | hardware test | first run on a real one |
@@ -199,34 +212,38 @@ Soul HE knows how these keyboards update and offers it on screen. Only the MAD68
 | BOYI | H60Pro | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Cherry Xtrfy | MX 8.2 Pro TMR | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
 | Colorful | QY98 Ultra | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Commandion | Aertactil | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Dark Project | Frame 83 Grim / Fable | Sonix SN34F280 | stock file | hardware test | first run on a real one |
 | Darkforce | Fib(68) | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Darmoshark | TOP75 (JIS) | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Deadly Input | K1 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Delux | RTS1 V2 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Devo | MS75 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | DNS | GP87HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | DSPIXEL | DS KEY / Magic 80 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | E7 | E7 68 PRO V2 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Eden Jade | Eden Jade keyboard | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Edra | EK368RT | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| Epomaker | 65 (Epomaker 65), G84 HE, HE108, HE60, HE65 Mag, HE65 V2 / HE65 V2 TMR, HE68 Lite, HE68 Mag, HE75 Mag, HE75 V2, HE75 V2 TMR, M65 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Epomaker | 65 (Epomaker 65), G84 HE, G84 HE PRO, H60, HE108, HE60, HE65 Mag, HE65 V2 / HE65 V2 TMR, HE68 Lite, HE68 Mag, HE75 Mag, HE75 V2, HE75 V2 TMR, M65 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Epomaker | HE80 | Sonix SN34F280 | stock file | hardware test | first run on a real one |
 | Everglide | AE64 Pro, SU75 Pro (V1 board) | HPMicro HPM5300 (XS117) | stock file | hardware test | first run on a real one |
 | EvoFox | Ronin HS65 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | EWEADN | DEEP68, DEEP80, K68, SEEK75, SMART 875, ZAP68, ZAP68 Ultra, ZAP87 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Fantech | ATOM HE68 / HE68 Pro | Sonix SN34F280 | stock file | hardware test | first run on a real one |
-| FL Esports | Blend HE, GP75HE, K239, K268, MK870 HE, NX108, NX68 Pro, X80HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| FL Esports | Blend HE, GP75HE, K239, K268, MK870 HE, NX108, NX68 Pro, Orion75, X80HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Freewolf | F68, F68 PRO | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Fuego | GKB904 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Funbey (纷贝) | AST V68 / Coke V68 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | G-Tune (Mouse Computer) | GMK-82 | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
-| GamaKay | LK75, NS68, NS75, TK75 HE, TK75 HE V2, TK75 TMR | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| GamaKay | LK75, NS68, NS75, TK75 HE, TK75 HE V2, TK75 TMR, TK84-V1 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | GameBooster | Rapid HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| GamePower | TIRUS HE80 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| GamePower | Nera HE65, TIRUS HE80 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Gamepro | MK160B MAX | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| Genesis | Magni 330 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Genesis | Magni 330, Magni XV | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | GKX | GKX68 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | GT60 | GT60 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| GVSTONE | GV10M-8K, GV8M-8K | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
 | Hator | Skyfall 65 MAG Ultima 8K, Skyfall 65 MAG Ultra 8K, Skyfall 80 MAG Ultima 8K | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
+| Hator | T87 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Havit | KB900L / KB904L | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Hawk Gaming | HK610S | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Hudie (蝴蝶) | B75, B87, B98 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
@@ -241,6 +258,7 @@ Soul HE knows how these keyboards update and offers it on screen. Only the MAD68
 | Keychron | K10 HE, K2 HE, K4 HE, K6 HE, K8 HE, Q0 HE, Q1 HE, Q12 HE, Q2 HE, Q3 HE, Q4 HE, Q5 HE, Q6 HE | ST STM32F401 |  | hardware test | first run on a real one |
 | Keydous | NJ81-CP | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
 | Keydous | NJ68 Pro-CP, NJ80-CP V3, NJ98-CP, NJ98-CP V4 / V4S | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Keyz | Elite 300 HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | KiiBoom | 68C, Cybrix29 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Koda | A68 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Kysona | KM82 HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
@@ -259,26 +277,28 @@ Soul HE knows how these keyboards update and offers it on screen. Only the MAD68
 | Mambasnake | M82HE, X60HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | MechLands | M75 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Meetion | Magic A68 / A75 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| Micropack | K-68M | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Micropack | GK-68M, K-68M | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Mixingren (咪星人) | C84 / K84-CZ, H60, H60 Pro / H64 Pro / Mi60 / MI68 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | MonsGeek | FUN60, FUN60 MAX, FUN60 Pro, FUN60 Ultra, Verve68 | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
 | MonsGeek | FUN68, FUN75, M1 V5 HE, M1 V5 TMR, M2 V5 HE, M3 V5 HE, Verve68T | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| NDIY | N98 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Ninjadog | Varna Atlas | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| NOS | C800 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| NOS | C800, Tigo Muninn | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | NuPhy | Air75 HE | Artery AT32F405 |  | hardware test | first run on a real one |
 | Nyfter | Nyf HE 82K | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
 | Nyfter | Nyf HE 61K | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Oniverse | Maegnus | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| Ousaid | HG68 HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| PIIFOX | DEFENDER 68, Defender 75, ER75 Pro | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Ousaid | CN61T, DK82HE / DK968, HE61 / HE68 Pro, HE986 / HE968, HG68 HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| PIIFOX | DEFENDER 68, Defender 75, ER75 Pro, Swift68 HE Lite | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | PSYCommu | P1 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Rakk | Hanan | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Rampage | Fushi / Fushi 75, Kaisel, ZENITH PRO | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Red Square | Alumix 104 Yotei, Alumix 68 Yotei | Sonix SN34F280 | stock file | hardware test | first run on a real one |
 | Redragon | K556RGB-M | Artery AT32F405 (W669) | stock file | hardware test |  |
 | Redragon | EISA K686 HE, K552-M / Kumara RT Magnetic, K617 HE, K673 HE | Artery AT32F405 (W669) | stock file | stock file | Redragon's updater .exe (the stock file Soul HE needs before erasing) |
-| RongYuan (white label) | CNC60 / G1011 / Z68A, CX68-2, DK82 HE, FF101, FK51D2, FK51H0-B, GK06-61, GM870Pro, IK75 / IRIS 75 / GK75, K67, KF068, MAG-68 HE, MK-23, MK129, Phantom X68PG, Phantom X68RB, SG8905, SG8992, TK35, X107, X68 Pro | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| RongYuan (white label) | CNC60 / G1011 / Z68A, CX68-2, DK82 HE, FK51D2, FK51H0-B, GK06-61, GM870Pro, IK75 / IRIS 75 / GK75, K67, KF068, MAG-68 HE, MK-23, MK129, mono60 HE / mono68 HE, Phantom X68PG, Phantom X68RB, SG8905, SG8992, TK35, X107, X68 Pro | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Royal Axe | X68 | Artery AT32F405 (RY5088) |  | hardware test | first run on a real one |
+| Royal Axe | VK63 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Royal Kludge | A72 HE 8K | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | SARU | KX69HE / KX78HE | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Savio | Astral | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
@@ -303,70 +323,56 @@ Soul HE knows how these keyboards update and offers it on screen. Only the MAD68
 | Wooting | 60HE+ | GigaDevice GD32F303 |  | hardware test | first run on a real one |
 | Wooting | 80HE | GigaDevice GD32F425 |  | hardware test | first run on a real one (openwoot runs this way) |
 | XC-1 | XC-1 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
-| XinMeng | Beat65, Beat68, Beat75, K980, K982D, X87 / X98 V3 / Zero 68 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| Xeron | MAX K68 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
+| XinMeng | Beat65, Beat68, Beat75, K68 / Zero75, K980, K982D, X87 / X98 V3 / Zero 68 | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 | Yunzii | B75 Pro, RT75 Pro | Artery AT32F405 (RY5088) | stock copy or one-way | hardware test | first run on a real one |
 
-### B. Open the case once (94)
+### B. Open the case once (69)
 
 The chip's own loader or a small USB probe puts Soul on, and the whole chip is saved first. RongYuan boards in this group go case shut as soon as a whole stock copy of the model is at hand.
 
 | Brand | Models | Chip | Needs | What's owed | Next step |
 |---|---|---|---|---|---|
-| AIM1 | A75 JIS, MATATAKI (JIS) | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | AJAZZ | ALUX68 PLUS (RY5088 version) | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | AJAZZ | AK820 MAX HE (wired 8K, Witmod) | Nuvoton M484 (Cortex-M4F, HS USB) | case | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | AKETE | GT60 / GT64, K808 / K810 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Akko | 5087 V5 HE, 5098 V5 HE / TMR, 5108 V5 HE, Armor Alice HE, FUN60 / FUN87 KizunaAI, KF105 TMR / KF106 TMR, LUX75 HE, MOD007 PC HE, RAID 75 HE, TAC87 HE | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Ardor Gaming | Viper (RY5088 version) | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
+| Akko | 5087 V5 HE, 5098 V5 HE / TMR, 5108 V5 HE, KF105 TMR / KF106 TMR, LUX75 HE, MOD007 PC HE, RAID 75 HE | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Ardor Gaming | Viper (Witmod version) | Nuvoton M484 (Cortex-M4F, HS USB) | case | hardware test |  |
-| Attack Shark | R86 HE / R86 Pro, X63 HE, X65 Ultra, X68 HE BR, X68 HE V2, X83 HE, X83 Pro (RY5088 version) | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Attack Shark x AJAZZ | AK029 V2 (RY5088 version) | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
+| Attack Shark | X68 HE V2, X83 HE, X83 Pro (RY5088 version) | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Aurora | Aurora 80 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Cherry Xtrfy | K5 Pro TMR | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Chilkey | Slice75 HE | HPMicro HPM5300 (XS117) | case | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | CIDOO | C75 | Nuvoton M484 (Cortex-M4F, HS USB) | case | hardware test |  |
-| Commandion | Aertactil | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Darmoshark | TOP75 (JIS) | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Devo | MS75 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | E-YOOSO | HZ-94 | Nuvoton M484 (Cortex-M4F, HS USB) | case | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
-| Eden Jade | Eden Jade keyboard | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Epomaker | G84 HE PRO, H60 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| FL Esports | Alpha75 / Orion75 / GEO75HE / APEX75 PRO, D75 HE / D98 HE / Flame65S, Q75HE / T80HE / APEX75 / CMK75 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
+| FL Esports | Alpha75 / GEO75HE / APEX75 PRO, D75 HE / D98 HE / Flame65S, Q75HE / T80HE / APEX75 / CMK75 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Fury | Kanabo K6 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| GamaKay | TK84-V1 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| GamePower | Lunor HE75, Nera HE65 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Genesis | Magni XV | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
+| GamePower | Lunor HE75 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Hammerwolf | Hammerwolf keyboard | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Hator | GEO65HE, HTK4800 / HTK4880 (model code), K2405, K2506, Skyfall 80 MAG Ultra 8K, T87 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
+| Hator | GEO65HE, HTK4800 / HTK4880 (model code), K2405, K2506, Skyfall 80 MAG Ultra 8K | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Hawk Gaming | HK560 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | IROK | MU68 / NA87 (Witmod), ND75 HE | Nuvoton M484 (Cortex-M4F, HS USB) | case | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | Keydous | NJ81-MAX CP | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Keyz | Elite 300 HE / 400 HE | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
+| Keyz | Elite 400 HE | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | KiiBoom | Cybrix30 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Krux | Morr | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Kysona | KM82 HE Master | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Lomz | MVP | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | MelGeek | MADE68 Air, MADE68 Pro, Real67 | HPMicro HPM5300 family | case | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
-| Micropack | GK-68M / GK-A68MW | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
+| Micropack | GK-A68MW | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | MonsGeek | FUN68 ISO, FUN87 HE, Shine68 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | MSI | STRIKE 700 HE / STRIKE 700 Wireless 8K HE | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| NDIY | N98 / YM75 HE | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| NOS | Tigo Muninn | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Ousaid | DK82HE / DK968, HE61 / HE68 Pro / HE75 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| PIIFOX | Swift68 HE Lite | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
+| NDIY | YM75 HE | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
+| Ousaid | HE75 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | Qwertykeys | Neo75 (HE) / Neo98 HE | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| RongYuan (white label) | mono60 HE / mono68 HE, RXD 60 Pro HE, Vanta X1 / Vanta X3 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Royal Axe | VK63 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
+| RongYuan (white label) | GK8140G, K1 (68 keys), K114R, RXD 60 Pro HE, Vanta X1 / Vanta X3 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | strayfe | x PietSmiet 100 HE | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | URX | Core 68HE Pro | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | VGN | Neon HE / 8670 / GK8640GW PRO, Neon68 Turbo / Neon75 Air | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | VKMS | Cyber 68 / Pro, NB68, NB68 Max, VK MAG68, VK MAG68 Max, VK99 Gaming | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 | WLMOUSE | Ying75 | HPMicro HPM5300 (XS117) | case | hardware test | first run on a real one (open the case once: the program saves the whole chip first; a locked chip is refused) |
 | Womier | K75 TMR, M68 HE Pro | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| Xeron | MAX K68 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
-| XinMeng | K68 / Zero75 | Artery AT32F405 (RY5088) | case | stock file | a whole stock copy (the maker's file, or one saved by an owner who opened the case) makes it case shut |
 
-### L. Learn it from the maker's updater (195)
+### L. Learn it from the maker's updater (194)
 
 Soul HE has no fixed route for these. The owner runs the maker's own updater once while Soul HE watches. The recording shows the stock firmware, the chip and how updates are sent. Soul is offered only if the chip fits and the stock firmware could be put back first. For keyboards whose chip nobody knows yet, the answer can still be no.
 
@@ -426,8 +432,9 @@ Soul HE has no fixed route for these. The owner runs the maker's own updater onc
 | IQUNIX | EC75, EV63, EZ60, EZ63, EZ75, EZ80 | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | IROK | MG75 Pro, MG75 V2 | ARM Cortex-M, part not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | IROK | NA87 Pro / ND63 / MU68 Pro / Mercury68 / Mars68 / Mars75 | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
+| Keychron | Q1 HE 8K, Q2 HE 8K, Q3 HE 8K, Q5 HE 8K, Q6 HE 8K | HPMicro HPM5321 (RISC-V) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Keychron | K3 HE (slim) | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
-| Keychron | Carbon 60 HE 8K, F4 HE 8K keypad, J2 HE 8K, J8 HE 8K, Q1 HE 8K, Q16 HE 8K, Q19 HE 8K, Q2 HE 8K, Q3 HE 8K, Q5 HE 8K, Q6 HE 8K, V6 Ultra 8K (magnetic + mechanical) | not public (Artery AT32F405 [guess], some TMR) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
+| Keychron | Carbon 60 HE 8K, F4 HE 8K keypad, J2 HE 8K, J8 HE 8K, Q16 HE 8K, Q19 HE 8K, V6 Ultra 8K (magnetic + mechanical) | not public (Artery AT32F405 [guess], some TMR) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Keychron | K2 HE / K4 HE / K10 HE / Q1 / Q3 / Q5 / Q6 HE (newer revisions), Q11 HE (split) | probably ST STM32F401 | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Keychron | K2 HE Special Editions (Wood / Resin / Concrete) | probably as K2 HE | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Lamzu | Atlantis Pro (HE keyboard) | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
@@ -461,7 +468,6 @@ Soul HE has no fixed route for these. The owner runs the maker's own updater onc
 | Sikakeyb | Castle HM80 HE, FNP75 HE | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Sony | INZONE KBD-H75 | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | SPAWN | HE keyboard (0C45:8A01) | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
-| SteelSeries | Apex Pro Mini Gen 3 | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Thunderobot | VIC68 | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Turtle Beach | Vulcan II TKL Pro | ARM Cortex-M3 (spec sheet) | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
 | Varmilo | Minilo75 HE, Muse65 HE, Muse75 HE | not known | maker's updater | recording | run the maker's updater once while Soul HE watches (it shows the chip and how updates work) |
@@ -498,7 +504,7 @@ Soul can't go on (no Soul for the chip, or scrambled updates), but Soul HE can c
 | Salpido | SHOT209 | YiChip YC3121 / YC3123 |  | port | settings only: Rapid Trigger, press depth (nothing is installed) |
 | Yunzii | RT68, RT75, RT80 | YiChip YC3121 / YC3123 |  | port | settings only: Rapid Trigger, press depth (nothing is installed) |
 
-### X. Can't (48)
+### X. Can't (52)
 
 Signed or scrambled updates, several chips, an 8-bit chip, no way back, or a chip Soul has no version for.
 
@@ -514,6 +520,7 @@ Signed or scrambled updates, several chips, an 8-bit chip, no way back, or a chi
 | Everglide | SU75 Ultra / SU75 Pro V2 board | XS125 Gemini: main chip + helper chips |  | impossible: multi-chip | none |
 | Glorious | GMMK 3 HE (65 / 75 / 100) | YiChip YC3121-L + Nordic nRF52820 |  | port | a Soul version for that chip |
 | Glorious | GMMK 3 Pro HE (65 / 75 / 100) | YiChip YC3121-L + Nordic radio |  | port | a Soul version for that chip |
+| GVSTONE | GV10M-8K, GV8M-8K | Artery AT32F405 (RY5088, mechanical keys) |  | impossible: not Hall effect | none |
 | IPI | Flash75 Pro (Gemini tri-chip) | XS125 Gemini: main chip + helper chips |  | impossible: multi-chip | none |
 | Logitech G | PRO X TKL RAPID | Nordic nRF52833 + Hall chip per key |  | impossible: signed | none (signed + encrypted) |
 | Logitech G | G515 RAPID TKL | Nordic nRF52833 [likely] |  | impossible: signed | none |
@@ -523,10 +530,11 @@ Signed or scrambled updates, several chips, an 8-bit chip, no way back, or a chi
 | Meletrix | BOOG75 / Zoom75 HE, Zoom65 V3 HE | GTECH two-MCU [likely] |  | impossible: multi-chip | none [likely] |
 | Razer | Huntsman V3 Pro / TKL / Mini (analog optical) | NXP LPC5528 + encrypted key chip |  | impossible: not Hall | none (analog optical switches, encrypted helper) |
 | Razer | Huntsman V3 HE Magnetic 8KHz Mini 65%, Huntsman V3 HE Magnetic 8KHz TKL | not known |  | impossible: Razer | none: Soul HE never sends a Razer keyboard anything |
-| SteelSeries | Apex Pro Gen 3 (full size), Apex Pro Gen 3 TKL, Apex Pro Gen 3 TKL Cyber / Steel, Apex Pro TKL (2023), Apex Pro TKL Gen 3 White | ST STM32 (STM32L4 class [guess]) |  | port | name the chip, then a Soul version for it |
-| SteelSeries | Apex Pro Mini / Mini (2024) | ST STM32L412RB (read-out protected) |  | impossible: no way back | none (stock can't be read back) |
+| RongYuan (white label) | FF101 | Artery AT32F405 (RY5088, mechanical keys) |  | impossible: not Hall effect | none |
+| SteelSeries | Apex Pro Gen 3 TKL, Apex Pro Gen 3 TKL Cyber / Steel, Apex Pro TKL (2023), Apex Pro TKL Gen 3 White | ST STM32 (STM32L4 class [guess]) |  | port | name the chip, then a Soul version for it |
+| SteelSeries | Apex Pro Mini / Mini (2024), Apex Pro Mini Gen 3 | ST STM32L412RB (read-out protected) |  | impossible: no way back | none (stock can't be read back) |
 | SteelSeries | Apex Pro TKL Wireless (2023 / Gen 3) | radio chip + ST STM32 |  | impossible: multi-chip | none |
-| SteelSeries | Apex Pro (2024) | two ST STM32F103 |  | impossible: multi-chip | none |
+| SteelSeries | Apex Pro (2024), Apex Pro Gen 3 (full size) | two ST STM32F103 |  | impossible: multi-chip | none |
 | VGN | Lightning 68 / Neon75 Turbo | 512 MHz + 2x 240 MHz chips |  | impossible: multi-chip | none |
 | Wooting | 60HE (AVR, 2022), Two HE (AVR), Two Lekker | Atmel ATxmega128A4U (8-bit) |  | impossible: 8-bit chip | none |
 | Wooting | 60HE v2, 80HE+ | not published |  | impossible: signed | none (signed updates) |

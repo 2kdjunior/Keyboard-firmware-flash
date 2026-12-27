@@ -41,7 +41,9 @@ ok(id(0x3151, 0x9999).status === "no" && id(0x3151, 0x9999).kind === "other", "u
 // RongYuan: every listed model's USB ID is known; the chip is told by model number, not by these IDs
 {
   const { RY_MODELS } = await import("../ry_models.mjs");
-  const miss = RY_MODELS.filter((m) => !["casefree", "recovery"].includes(id(m[1], m[2]).status) || id(m[1], m[2]).kind !== "other");
+  const { RY_NOT_HALL } = await import("../ry_platforms.mjs");
+  const miss = RY_MODELS.filter((m) => !RY_NOT_HALL.has(m[0]) && (!["casefree", "recovery"].includes(id(m[1], m[2]).status) || id(m[1], m[2]).kind !== "other"));
+  ok(id(0x3151, 0x5033).status === "no" && /mechanical/.test(id(0x3151, 0x5033).name), "RongYuan 3151:5033 (GVSTONE GV8M / GV10M, FF101): mechanical keys, no install");
   ok(miss.length === 0, `all ${RY_MODELS.length} RongYuan RY5088 models' USB IDs are on the list (${miss.map((m) => m[0]).join(",")})`);
 }
 ok(id(0x3151, 0x502e).casefree && id(0x3151, 0x5025).casefree && id(0x3151, 0x5054).casefree, "RongYuan 3151:502E / 5025 / 5054 (FUN60 2299, Ajazz, VGN): checked by model number");

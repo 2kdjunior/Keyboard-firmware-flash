@@ -295,6 +295,19 @@ const world = (opt) => {
         ok(!p.errs.length, `${name}: no page errors ${p.errs}`);
         await p.close();
       }
+      // The same USB number, but the keyboard answers with a model on another chip:
+      // nothing is saved or written, and the wizard goes to the way that is left
+      {
+        const p = await b.newPage({ viewport: { width: 1100, height: 900 } });
+        await p.addInitScript(mock, { scenario: "ry-other", ryZipB64: "", ryStockB64: "", pkgSliceB64: "" });
+        await p.goto(URL + "/"); await scr(p, "found"); await main(p); await scr(p, "save");
+        await p.waitForSelector(".akb-go:has-text('Check which model it is'):not([disabled])"); await main(p);
+        await p.waitForFunction(() => document.querySelector(".akb")?.dataset.screen !== "save", null, { timeout: 8000 }).catch(() => {});
+        const s = await p.evaluate(() => ({ screen: document.querySelector(".akb")?.dataset.screen, go: document.querySelector(".akb-go")?.innerText || "", log: window.__log.join() }));
+        ok(s.screen === "found" && !/stock|install/i.test(s.go) && s.log === "infor", `another chip behind the same USB number: on to the way that is left, nothing written (${JSON.stringify(s)})`);
+        await tidy(p, "another chip: found"); await shot(p, "b-ry-other");
+        await p.close();
+      }
       br.stdin.end();
     }
   } catch (e) {

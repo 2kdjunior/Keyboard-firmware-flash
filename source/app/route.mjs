@@ -26,6 +26,7 @@
 // back "none" is only for ways that put no firmware on the keyboard.
 import { identify } from "./devices.mjs";
 import { ryPlatform } from "./ry_platforms.mjs";
+import { ryModel } from "./ry_models.mjs";
 import { fingerprint } from "./chipid.mjs";
 
 // What the owner must have in hand, in plain words
@@ -191,17 +192,23 @@ export function waysFor(facts = {}) {
   const out = [];
   const updating = !!row?.updater || row?.kind === "updater";
   // A RongYuan board that says it is not an Artery one: its own updater box has nothing for it
-  const known = plat && !plat.at32 ? null : row && chip && chip !== chipOf(row.chip) && row.status === "casefree" && !row.w669 && !row.nuphy ? null : knownWay(row, f);
-  if (known) out.push(known);
+  // ... and neither has one that names a model nobody has on a list
+  const isRy = row && !row.updater && (row.ryCheck || (row.casefree && row.vid === 0x3151));
+  const known = (plat && !plat.at32) || (isRy && f.devId != null && !plat) ? null : row && chip && chip !== chipOf(row.chip) && row.status === "casefree" && !row.w669 && !row.nuphy ? null : knownWay(row, f);
+  // A RongYuan board under its brand's own USB ID, with no stock copy on RongYuan's
+  // server or on this PC: the case shut way waits for a copy, so it goes last
+  const later = known && isRy && row.ryCheck && plat && !f.copy && !ryModel(f.devId)?.cloud;
+  if (known && !later) out.push(known);
   if (row?.sonix && !known) out.push(way({ id: "sonix-keep", kind: "known", box: "sonix", title: "Keep its stock file safe", line: "Soul features for it are still to come. They start from this file.", needs: ["cable", "stock"], installs: false }));
   // The chip itself is waiting in its built-in loader: nothing of the maker's is running
   const inRom = updating && /built-in|own ROM|ISP loader/i.test(row.name);
   // MelGeek's updater turns down any file but MelGeek's own
   const closed = /only takes [^.]*own files/i.test(row?.note || "");
   const canLearn = !inRom && !closed && !row?.keychron && !row?.sonix && chip !== "sonix";
-  if (canLearn) out.push(learnWay(f, { updating: updating && !known }));
+  if (canLearn && !later) out.push(learnWay(f, { updating: updating && !known }));
   const open = openWay(chip);
   if (open && !(row && ["wooting", "keychron", "nuphy", "sonix"].some((k) => row[k]))) out.push(open);
+  if (later) out.push(learnWay(f), { ...known, needs: ["cable", "stock"], line: "The case can stay shut once you have a whole stock copy of this model. An owner who opened theirs can save one." });
   if (settings) out.push(settings);
   // A recording that said no goes under the ways still untried
   if (f.learned?.ok === false) out.sort((a, b) => (a.refused != null) - (b.refused != null));

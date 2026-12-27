@@ -20,7 +20,7 @@ import { FakeAula } from "../stockcfg/fake_aula.mjs";
 import * as ML from "../stockcfg/madlions.mjs";
 import { FakeDrunkDeer } from "../stockcfg/fake_drunkdeer.mjs";
 import { FakeMadLions } from "../stockcfg/fake_madlions.mjs";
-import { ML2_BOOT_PIDS } from "../casefree.mjs";
+import { ML2_BOOT_PIDS, RY_OWN_VIDS } from "../casefree.mjs";
 import { openStock, driverFor, snapshot, clone, applyPreset, setSnapPair, STOCK_PRESETS, USAGE, REGISTRY_SIZE } from "../stockcfg/index.mjs";
 import { identify, OTHER_BOARDS } from "../devices.mjs";
 
@@ -267,7 +267,7 @@ ok(RY.columns("gen2", 0x0507).unit === 0.005 && RY.columns("gen2", 0x0209).unit 
 // ---------------------------------------------------------------- catalogue
 {
   const ry = OTHER_BOARDS.filter((b) => b.stockcfg?.startsWith("rongyuan")), au = OTHER_BOARDS.filter((b) => b.stockcfg === "aula");
-  ok(ry.length >= 10 && ry.every((b) => [0x3151, 0x39ab, 0x38ee, 0x374a, 0x379a, 0x046a, 0x0db0, 0x391d].includes(b.vid)), `catalogue: ${ry.length} RongYuan rows say settings can change without flashing`);
+  ok(ry.length >= 10 && ry.every((b) => [0x3151, ...RY_OWN_VIDS].includes(b.vid)), `catalogue: ${ry.length} RongYuan rows say settings can change without flashing`);
   ok(au.length === 1 && au[0].pids.join() === [0x80a2, 0x80b2].join(), "catalogue: the AULA MINI 60 HE PRO row says so too");
   ok(identify(0x3151, 0x5030).status === "casefree" && identify(0x3151, 0x5030).stockcfg === "rongyuan", "catalogue: 3151:5030 keeps its install status (casefree) and gains the settings route");
   ok(identify(0x3151, 0x4035).stockcfg === "rongyuan-check" && identify(0x3151, 0x4035).status === "no", "catalogue: a YiChip RongYuan board stays 'no' for installs, settings by model number");

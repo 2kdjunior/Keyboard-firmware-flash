@@ -59,10 +59,11 @@ ok(cf.ryVerdict(2307).casefree && ryModel(2307).name === "FUN60 Ultra", "FUN60 U
 ok(!cf.ryVerdict(1933).casefree && !cf.ryVerdict(2247).casefree, "M1 V5 (no stock image on the server): not case-free");
 ok(!cf.ryVerdict(1).casefree && cf.ryVerdict(1).model === null, "unknown model: not case-free");
 
+const { RY_NOT_HALL } = await import("../ry_platforms.mjs");
 // --- the platform gate: by model number (dev_id), never by product ID
 {
   const { ryPlatform, RY_PLATFORM_IDS, RY_PLATFORMS } = await import("../ry_platforms.mjs");
-  ok(RY_MODELS.every((m) => ryPlatform(m[0])?.at32), "every model in the RY5088 list is an Artery AT32 board");
+  ok(RY_MODELS.every((m) => RY_NOT_HALL.has(m[0]) || ryPlatform(m[0])?.at32) && [...RY_NOT_HALL].every((i) => !ryPlatform(i).at32), "every model in the RY5088 list is an Artery AT32 board, but for the ones without Hall sensors");
   ok(RY_PLATFORM_IDS.every((i) => RY_PLATFORMS[ryPlatform(i).platform]), `${RY_PLATFORM_IDS.length} dev_ids in the platform table, each with a known platform`);
   for (const [dev, plat] of [[4039, "ry6602"], [3477, "ry6609"], [1466, "yc3121"], [2730, "yc3123"], [1025, "yc500"], [2408, "pan1086"], [4244, "ry6602"], [3733, "yc3123"]]) {
     const v = cf.ryVerdict(dev);
@@ -70,7 +71,7 @@ ok(!cf.ryVerdict(1).casefree && cf.ryVerdict(1).model === null, "unknown model: 
   }
   // 3.0: every Artery board in RongYuan's own registry can be installed on, no other board can
   const { RY_REGISTRY_ROWS } = await import("../stockcfg/ry_registry.mjs");
-  const wrong = RY_REGISTRY_ROWS.filter((r) => { const v = cf.ryVerdict(r[0]); return r[2] === "ry5088" ? !v.oneWay && !v.casefree : v.oneWay || v.casefree || (/^(ry|yc|pan)\d/.test(r[2]) && !v.refuse); }).map((r) => r[0]);
+  const wrong = RY_REGISTRY_ROWS.filter((r) => { const v = cf.ryVerdict(r[0]); return r[2] === "ry5088" && !RY_NOT_HALL.has(r[0]) ? !v.oneWay && !v.casefree : v.oneWay || v.casefree || (/^(ry|yc|pan)\d/.test(r[2]) && !v.refuse); }).map((r) => r[0]);
   ok(!wrong.length && RY_REGISTRY_ROWS.filter((r) => r[2] === "ry5088").length > 700, `RongYuan's registry: all Artery boards offered, all others refused${wrong.length ? `: wrong ${wrong.slice(0, 8)}` : ""}`);
   ok(cf.ryVerdict(3773).oneWay && cf.ryVerdict(3773).model.name === "5108 V5 HE" && cf.ryVerdict(2314).refuse, "Akko 5108 V5 HE 3773 offered; ikbc CZ-206 2314 (ry5008) refused");
   const m1 = cf.ryVerdict(2949);
@@ -86,9 +87,9 @@ ok(!cf.ryVerdict(1).casefree && cf.ryVerdict(1).model === null, "unknown model: 
   ok(!cf.ryVerdict(4298, { vid: 0x39ab, stock: { boot: { vid: 0x374a, pid: 0x1234 } } }).casefree, "a copy whose update mode is on another brand's ID: no");
   ok(cf.ryVerdict(2949).oneWay && !cf.ryVerdict(2949, { stock: {} }).oneWay && cf.ryVerdict(2949).boot.pid === 0x502a, "3151 with no copy: the owner's no-way-back choice stays; with a copy it is gone");
   ok(!cf.ryVerdict(99999).importable && !cf.ryVerdict(99999).casefree, "unknown model number: no case-free, no update file");
-  const onServer = RY_MODELS.filter((m) => m.length > 5);
-  ok(onServer.filter((m) => cf.ryVerdict(m[0], { vid: m[1] }).casefree && cf.ryVerdict(m[0], { vid: m[1] }).boot).length === 25 && onServer.filter((m) => m[1] !== cf.RY_VID).every((m) => { const v = cf.ryVerdict(m[0], { vid: m[1] }); return v.casefree && !v.boot && !cf.ryVerdict(m[0], { vid: m[1], stock: {} }).casefree; }),
-    "of the 34 models on RongYuan's server, the 25 on USB ID 3151 are case-free; the VKMS / Hator / Cherry ones on their own IDs only once the copy names the update mode");
+  const onServer = RY_MODELS.filter((m) => m.length > 5 && !RY_NOT_HALL.has(m[0]));
+  ok(onServer.filter((m) => cf.ryVerdict(m[0], { vid: m[1] }).casefree && cf.ryVerdict(m[0], { vid: m[1] }).boot).length === 23 && onServer.filter((m) => m[1] !== cf.RY_VID).every((m) => { const v = cf.ryVerdict(m[0], { vid: m[1] }); return v.casefree && !v.boot && !cf.ryVerdict(m[0], { vid: m[1], stock: {} }).casefree; }),
+    "of the 32 Hall effect models on RongYuan's server, the 23 on USB ID 3151 are case-free; the VKMS / Hator / Cherry ones on their own IDs only once the copy names the update mode");
 }
 
 // --- the Soul AT32 vendor files
