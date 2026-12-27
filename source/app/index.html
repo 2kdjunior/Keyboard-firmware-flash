@@ -935,7 +935,7 @@ function dirty() {
   paintGlance(); paintPreview();
 }
 function clean(note = "") { touched.clear(); $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); paintPreview(); }
-$("discard").addEventListener("click", () => { fillKeyPanel(); status("Changes thrown away. The keys keep what the keyboard has."); });
+$("discard").addEventListener("click", () => { clean(); fillKeyPanel(); status("Changes thrown away. The keys keep what the keyboard has."); });
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !pressPick) {
     e.preventDefault();
@@ -968,7 +968,10 @@ function commonKey(keys) {
   for (const k of keys) { const v = [ownMode(k), rtOf(k), ...Object.values(FIELDS).map((f) => f(k))].join(); n.set(v, [...(n.get(v) || []), k]); }
   return [...n.values()].sort((a, b) => b.length - a.length)[0]?.[0];
 }
+// A change that was never saved is about to go: other keys, another profile
+const lost = () => ($("savebar").classList.contains("dirty") ? "Your last change was not saved, so it is gone." : "");
 function fillKeyPanel() {
+  if (lost()) status(`${lost()} Press Save first next time.`);
   $("lpkeynote").classList.toggle("hidden", !lowestOn());
   const keys = targets().filter((k) => act[k] && soul[k]), k = sel.size ? [...sel].find((x) => act[x]) : commonKey(keys);
   $("keystitle").textContent = !sel.size ? "Actuation, every key" : sel.size === 1 ? `Actuation, ${keyName(k)}` : `Actuation, ${sel.size} keys`;
@@ -1007,20 +1010,27 @@ $("savekeys").addEventListener("click", () => save(async () => {
       if (n.soul.topDz + n.soul.bottomDz > 200) throw new Error("The two dead zones together cover too much of the key");
       return n;
     });
-    keys.forEach((k, i) => { act[k] = next[i].act; soul[k] = { ...soul[k], ...next[i].soul }; });
+    const acts = [...act], souls = [...soul];   // (the page keeps what the keyboard has until it says yes)
+    keys.forEach((k, i) => { acts[k] = next[i].act; souls[k] = { ...soul[k], ...next[i].soul }; });
     // write runs of neighbouring keys together
     for (let i = 0; i < keys.length;) {
       let j = i;
       while (j + 1 < keys.length && keys[j + 1] === keys[j] + 1) j++;
-      await kb.setActuations(profile, keys[i], act.slice(keys[i], keys[j] + 1));
-      await kb.setSoulKeys(profile, keys[i], soul.slice(keys[i], keys[j] + 1));
+      await kb.setActuations(profile, keys[i], acts.slice(keys[i], keys[j] + 1));
+      await kb.setSoulKeys(profile, keys[i], souls.slice(keys[i], keys[j] + 1));
       i = j + 1;
     }
     clean("Saved");
     // Read everything back, so the picture shows what the keyboard really has
     await loadProfile();
-    status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.`, "ok");
-  } catch (e) { status(`Not saved: ${goneWords(e)}.`, "bad"); }
+    const other = keys.filter((k) => JSON.stringify([act[k], soul[k]]) !== JSON.stringify([acts[k], souls[k]])).length;
+    if (other) status(`Saved, but the keyboard kept its own number on ${other} key${other > 1 ? "s" : ""}. The picture shows what it has now.`);
+    else status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.`, "ok");
+  } catch (e) {
+    status(`Not saved: ${goneWords(e)}.`, "bad");
+    // Part of it may be on the keyboard: read what it has, and leave the change open to save again
+    try { const a = await kb.actuations(profile), s = await kb.soulKeys(profile); act = a; soul = s; paintKeys(); } catch { /* gone: read again when it is back */ }
+  }
 }));
 
 // One click: Rapid Trigger and Intent Trigger together on every key. Keeps
@@ -2873,9 +2883,10 @@ async function woke() {
 // back by itself within a moment; otherwise the page says so and waits.
 let unplugTimer = null;
 function unplugged() {
-  const name = kbName || "The keyboard";
+  const name = kbName || "The keyboard", gone = lost();
   if (liveOn) toggleLive();
   kb = null; kbDevice = null; at32Kb = null;
+  $("devpill").className = "devpill"; $("glsaved").textContent = "Not connected"; $("glsaved").title = ""; $("glsaved").classList.add("not");
   soulUpd = null; showUpdate(); instantui.connected().catch(() => {});
   clearTimeout(unplugTimer);
   unplugTimer = setTimeout(async () => {
@@ -2891,7 +2902,7 @@ function unplugged() {
     $("profile").disabled = true;
     goPage("home");
     if (!desktop) $("connect").classList.remove("hidden");
-    status(`${name} was unplugged. Plug a keyboard in: the program shows that keyboard's own settings.`);
+    status(`${name} was unplugged. ${gone || "Its settings are on the keyboard, and show again when you plug it in."}`);
   }, 2500);
 }
 // Two Soul keyboards plugged in: the page shows one at a time
@@ -3020,7 +3031,7 @@ async function start(transport, isPretend, device = null) {
   // the 2.08 modules draw themselves after start() has finished
   setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });
 }
-$("profile").addEventListener("change", async () => { const p = +$("profile").value; await showProfile(p); status(`Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
+$("profile").addEventListener("change", async () => { const p = +$("profile").value, gone = lost(); await showProfile(p); status(`Showing profile ${p + 1}. ${gone || "Switch the active profile on the keyboard with your profile key."}`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)
