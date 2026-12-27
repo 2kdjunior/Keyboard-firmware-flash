@@ -9,7 +9,8 @@
  *
  *   sa_edges_test quick|full [seed]
  *   KIND=n one kind of settings, PART=letters (o hands off, w held keys,
- *   m moving keys, l lights, c the same strokes with no shift), SHOW=1 every case with a fault, LIVE=0
+ *   m moving keys, l lights, c the same strokes with no shift, p half the
+ *   keys at once), SHOW=1 every case with a fault, LIVE=0
  *   "always reading" off, SD=noise
  *
  * Quick: no edge at all with the hands off, nor when nothing shifts. What a
@@ -309,10 +310,14 @@ int main(int argc, char **argv) {
                 job(typing, &(try_t){60, ms[b], u * 0.25, 5, 0}));
       // (Every finger at once, a palm: what looks most like a shift is none)
       PARTS('c', "no shift at all",
-            for (int n = 0; n < 6; n++) for (int up = 0; up < 2; up++) {
-              static const int keys[] = {1, 6, 10, 20, 30, 34};
+            for (int n = 0; n < 5; n++) for (int up = 0; up < 2; up++) {
+              static const int keys[] = {1, 6, 10, 20, 30};
               job(up ? let_go_in_it : pressed_in_it, &(try_t){0, 0, 0, keys[n], 0});
             });
+      // (Half of them in one moment: once in some hundred a key too many)
+      PARTS('p', "half the keys at once",
+            for (int up = 0; up < 2; up++)
+              job(up ? let_go_in_it : pressed_in_it, &(try_t){0, 0, 0, 34, 0}));
       PARTS('w', "a palm through it",
             for (size_t a = 0; a < nby; a++)
                 job(held, &(try_t){by[a], 0, 0.25, 20, 0}));
