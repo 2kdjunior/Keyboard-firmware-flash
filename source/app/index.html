@@ -36,6 +36,7 @@
   <div class="ribbon kbswap hidden" id="updbar" role="status"><span id="updtext"></span><button class="small primary" id="updgo">Update now</button><button class="small ghost" id="updlater">Later</button></div>
   <div class="ribbon kbswap hidden" id="backbar" role="status"><span id="backtext"></span><button class="small primary" id="backgo">Put them back</button><button class="small ghost" id="backno">Keep the defaults</button></div>
   <div class="ribbon kbswap hidden" id="newbar" role="status"><span id="newtext"></span><button class="small" id="newgo">Open the download page</button><button class="small ghost" id="newlater">Not now</button></div>
+  <div class="ribbon hidden" id="fastbar" role="region" aria-label="A faster polling rate"><span id="fasttext"></span><button class="small primary" id="fastgo">Use 8000 Hz</button><button class="small ghost" id="fastno">Don't ask again</button></div><!-- usbspeed.mjs -->
   <p id="status" role="status" aria-live="polite"></p>
 
   <div id="pages">
@@ -2663,19 +2664,21 @@ Object.defineProperties(ctx208, { padOk: { get: () => pad.ok }, restartPad: { va
 f208.push(pad); paintHooks.push(() => pad.painted()); pageWatchers.push((name) => pad.page(name));
 // Soul 2.10 tools: what fired and why, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
-const [eventLog, ...tools210] = createTools210(ctx208);
+const [eventLog, ...tools210] = createTools210(ctx208), usbLink = tools210[0];
 f208.push(eventLog, ...tools210); pageWatchers.push((name) => eventLog.page(name));
 import { testReport, saveText } from "./testreport.mjs";
 $("testreport").addEventListener("click", async () => {
   try {
-    const text = testReport(ctx208, { keyTest: keyTestResult, calib, ghost, desk, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() === "Custom" ? "own setup" : setupName() });
+    const text = testReport(ctx208, { keyTest: keyTestResult, speed: usbLink.words, calib, ghost, desk, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() === "Custom" ? "own setup" : setupName() });
     status(await saveText(ctx208, `keyboard-report-${new Date().toISOString().slice(0, 10)}.txt`, text), "ok");
   } catch (e) { status("The report was not saved: " + e.message, "bad"); }
 });
 f208.push({ connect: () => { kept.connect(); }, refresh() {} });
 // 2.10: 8000 Hz on the MAD68 HE Limited (usbspeed.mjs, command 0xB7)
 import { createUsbSpeed } from "./usbspeed.mjs";
-f208.push(createUsbSpeed(ctx208, { sleepMs, hidDevices, device: () => kbDevice, reconnect: () => connectSoul(), setBusy: (on) => { busy = on; } }));
+const usbSpeed = createUsbSpeed(ctx208, { sleepMs, hidDevices, device: () => kbDevice, reconnect: () => connectSoul(), setBusy: (on) => { busy = on; }, changed: () => usbLink.reread() });
+Object.defineProperties(ctx208, { usbSpeed: { value: usbSpeed } });   // usblink.mjs
+f208.push(usbSpeed); pageWatchers.push(() => usbSpeed.page());
 
 // Which keyboard is this (app/kbid.mjs)? Every Soul keyboard is 1209:0001 on
 // USB, so the program asks the chip for its own ID. A different keyboard
@@ -2995,7 +2998,7 @@ $("pretend").addEventListener("click", async () => { const q = new URLSearchPara
   const as = q.has("board") ? (await import("./ui/boards.mjs")).UI_BOARDS[q.get("board")] : null;
   pretendAs = as ? q.get("board") : "";
   // ?options=0x1044: the pretend keyboard's saved options (tests read them back with window.pretendOptions())
-  pretendKb = fakeKeyboard({ ...(as && { board: { numKeys: as.numKeys, keymap: as.defaultKeymap, pairs: as.pairs } }), fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined });
+  pretendKb = fakeKeyboard({ ...(as && { board: { name: pretendAs, numKeys: as.numKeys, keymap: as.defaultKeymap, pairs: as.pairs } }), fw: q.get("pretend") || "", ghost: (+q.get("ghost") || 0) / 100, tournament: +q.get("tournament") || 0, tourProfiles: +q.get("tourprofiles") || 0, options: q.has("options") ? parseInt(q.get("options")) & 0xffff : undefined });
   window.pretendKeyboard = pretendKb; // page tests press its keyboard-only keys (fnKey)
   window.pretendOptions = () => pretendKb.options();
   start(pretendKb, true).catch((e) => status(e.message, "bad")); });
@@ -3054,7 +3057,7 @@ const program = createProgram({ $, desktop, status, woke,
       usb: usb.map((d) => ({ vendorId: d.vendorId, productId: d.productId, productName: d.productName })), notes: L.join("\n") };
   } });
 // "Tell us how it went": the keyboard on the page now (the wizard says its own)
-wireFeedback({ desktop, info: program.info, details: async () => (kb ? testReport(ctx208, { keyTest: keyTestResult, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() }) : ""),
+wireFeedback({ desktop, info: program.info, details: async () => (kb ? testReport(ctx208, { keyTest: keyTestResult, speed: usbLink.words, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() }) : ""),
   about: () => ({ keyboard: kb || at32Kb ? `${kbName || kbDevice?.productName || ""}${pretend ? " (pretend)" : ""}` : "", version: kb || at32Kb ? $("devfw").textContent : "", step: ["live", "check", "fired"].includes(page) ? "Test page" : "" }) });
 // The wizard for any other keyboard, when this program has it (app/addkb)
 shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true } : null),

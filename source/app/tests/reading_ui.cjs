@@ -1,6 +1,7 @@
 // "Always reading" on the pretend keyboard (STATS [28..31], SCAN op 22): the
-// switch and the number in the Keyboard speed card, and neither on a keyboard
-// that can't.
+// switch and the number in the Keyboard speed card, neither on a keyboard that
+// can't, and one plain line when it stopped by itself. Which keyboards have it
+// is what they answer: a Soul AT32 here, a MAD68 and a Keychron.
 // usage: node reading_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py, or
 // PORT=... ; SHOT=/tmp/x saves pictures)
 const { chromium } = require("playwright");
@@ -11,12 +12,12 @@ const URL = "http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html";
 (async () => {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1300, height: 900 }, deviceScaleFactor: process.env.SHOT ? 2 : 1 });
-  const open = async (live) => {
+  const open = async (live, { usb = "fast", query = "", scan = null } = {}) => {
     const page = await context.newPage();
     page.errors = [];
     page.on("pageerror", (e) => page.errors.push(e.message));
-    await page.addInitScript((l) => { window.__soulFakeUsb = "fast"; if (l) window.__soulFakeLive = l; }, live);
-    await page.goto(URL);
+    await page.addInitScript(([l, u, s]) => { window.__soulFakeUsb = u; if (l) window.__soulFakeLive = l; if (s) window.__soulFakeScan = s; }, [live, usb, scan]);
+    await page.goto(URL + query);
     await page.click("#pretend");
     await page.waitForFunction(() => /Soul firmware/.test(document.querySelector("#devfw").textContent));
     await page.click('.tabs button[data-tab="board"]');
@@ -50,6 +51,39 @@ const URL = "http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html";
   const old = await open(null);
   ok(!(await old.$("#liverow")) && !/Always reading/.test(await card(old)), "a keyboard that can't: no switch");
   ok(!old.errors.length, "no page errors: " + old.errors.join(" | "));
+
+  const line = (p) => p.textContent("#speedverdict");
+  for (const [name, o] of [["MAD68", { usb: "" }], ["Keychron", { usb: "", query: "?board=" + encodeURIComponent("Keychron Q1 HE ANSI (Soul)") }]]) {
+    const p = await open(null, o);
+    await p.waitForSelector("#liverow");
+    ok(await p.isChecked("#liveon") && /a key you press every 0\.\d\d ms/.test(await card(p)), `${name}: has the switch, on, and a pressed key's own number`);
+    await p.click("#liveon");
+    await p.waitForFunction(() => /Always reading is off/.test(document.querySelector("#status").innerText));
+    ok(!(await p.isChecked("#liveon")), `${name}: can be turned off`);
+    ok(!p.errors.length, "no page errors: " + p.errors.join(" | "));
+    await p.close();
+  }
+  for (const q of ["Keychron Q6 HE ISO (Soul)"]) {
+    const p = await open(null, { usb: "", query: "?board=" + encodeURIComponent(q) });
+    ok(!(await p.$("#liverow")), `${q}: can't, so no switch`);
+    await p.close();
+  }
+  const off = await open({ on: true }, {});
+  await off.click("#liveon");
+  await off.waitForFunction(() => /Always reading is off\./.test(document.querySelector("#speedverdict").innerText));
+  ok(true, "off: the verdict says it");
+  await off.close();
+  const mad = await open(null, { usb: "", scan: [2, 2, 0, 9, 3, 10, 3, 3] });
+  ok(/^Always reading stopped by itself\. .*plug it back in/.test(await line(mad)), "MAD68: it stopped by itself, in one plain line: " + await line(mad));
+  if (process.env.SHOT) await (await mad.$("#usbbox")).screenshot({ path: `${process.env.SHOT}-stopped.png` });
+  await mad.close();
+  const ry = await open({ on: true, bad: 2 });
+  ok(/^Always reading stopped by itself\./.test(await line(ry)), "a RongYuan board: the same line");
+  await ry.close();
+  const early = await open({ on: true, bad: 0, early: 65 });
+  ok(/As fast as/.test(await line(early)) && /read after 65 us instead of the full wait/.test(await card(early)), "a RongYuan board with its own wait: in the folded numbers");
+  if (process.env.SHOT) await (await early.$("#usbbox")).screenshot({ path: `${process.env.SHOT}-early.png` });
+  await early.close();
 
   await browser.close();
   console.log(fails ? `${fails} failed` : "all ok");
