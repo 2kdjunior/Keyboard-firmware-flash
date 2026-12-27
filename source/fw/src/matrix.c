@@ -1038,7 +1038,7 @@ static uint8_t matrix_rt_guard(uint32_t key) {
 #if defined(MATRIX_RT_GUARD_SLOW)
   // (A noisy sensor's own noise makes that much: a finger that stopped let go
   // and pressed again, sa_live_test.c with 3 counts of noise)
-  if (mf2_key[key].calm > 52)
+  if (mf2_key[key].calm > MF2_LOUD)
     least = 26;
 #endif
   if (g == MATRIX_RT_GUARD &&
@@ -2513,9 +2513,10 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
       first = (uint8_t)(firm + (EMA_FRAC(i) < mf2_key[i].calm / 4 - 4));
 #if defined(MATRIX_RT_GUARD_SLOW)
       // (Not read as often as on the 8000 Hz boards: also a count over its
-      // noise)
-      if (key_matrix[i].adc_filtered <=
-          key_matrix[i].adc_rest_value + noise_floor[i] + 1u)
+      // noise, two on a noisy key)
+      if (key_matrix[i].adc_filtered <= key_matrix[i].adc_rest_value +
+                                            noise_floor[i] + 1u +
+                                            (mf2_key[i].calm > MF2_LOUD))
         first = UINT8_MAX;
 #endif
     }
