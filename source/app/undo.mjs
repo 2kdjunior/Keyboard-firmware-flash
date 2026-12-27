@@ -32,6 +32,9 @@ export async function putAll(kb, s) {
   if (s.qs) await kb.setQuickStop(s.profile, s.qs.mask, s.qs.ms || 40);
   if (s.guard !== null) await kb.setNeighbourGuard(s.profile, s.guard);
   if (s.pad) { await kb.setGamepadButtons(s.profile, s.pad.buttons); await kb.setGamepadOptions(s.profile, s.pad.options); }
+  // Read back: the snapshot is not let go of until all of it is there
+  const is = await readAll(kb, s.profile, { gameKeys: s.lowest !== null, v208: s.guard !== null }, !!s.pad), plain = ({ pad, act, soul, aks, lowest, qs, guard }) => JSON.stringify([pad, act, soul, aks.map((b) => [...b]), lowest, qs && [qs.mask, qs.ms || 40], guard]);
+  if (plain(is) !== plain(s)) throw new Error("some settings did not go back");
 }
 
 // ctx: kb, kbId, profile, gameKeys, v208 as they are now (ctx208 of the page)

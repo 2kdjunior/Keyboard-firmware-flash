@@ -1422,9 +1422,10 @@ $("updater").addEventListener("click", async () => {
 });
 $("freset").addEventListener("click", async () => {
   if (!confirm("Reset every profile, key setting and the keymap to default?")) return;
-  if (!(await kept.before("reset")) && !confirm("Your settings could not be saved first, so there is no way back to them.\n\nReset anyway?")) return;
+  const safe = await kept.before("reset");
+  if (!safe && !confirm("Your settings could not be saved first, so there is no way back to them.\n\nReset anyway?")) return;
   try { await kb.cmd(3); await loadProfile(); await ctx208.afterRestore(); } catch (e) { return status("The reset stopped: " + e.message, "bad"); }
-  status("Factory reset done. Your old settings are kept: Settings, Back up and share.", "ok");
+  status(`Factory reset done.${safe ? " Your old settings are kept: Settings, Back up and share." : ""}`, "ok");
 });
 
 // Your keyboard: find it, say what it can take, install firmware
@@ -1661,7 +1662,7 @@ async function install(k, bytes, update = false) {
   if (!update && !confirm(`Install firmware ${file.version} on the ${target.name}?\n\n` +
     `Keep the keyboard plugged in until it says it is done (under a minute). ` +
     `If anything goes wrong, the keyboard stays in update mode and you can install again, or put the stock firmware back.`)) return;
-  if (k.kind === "soul" && !update) await kept.before("stock");
+  if (k.kind === "soul" && !update && (await kept.before("stock")) === false && !confirm("Your settings could not be saved first, so there is no way back to them.\n\nInstall anyway?")) return;
   busy = true;
   flashShow(true, `Installing ${file.version}`, 0, "Switching the keyboard to update mode");
   const isUpdater = (d) => d.vendorId === target.vid && d.productId === target.boot && hasPage(d, UPDATER_USAGE.usagePage);
@@ -2582,6 +2583,7 @@ const ctx208 = {
   async afterRestore() {
     const rgb = await kb.rgb().catch(() => null);
     if (rgb && rgb.count) { await lights.show(rgb); paintRanges(); }
+    pairData = await kb.pairs().catch(() => pairData); drawPairs();   // and the pairs
   },
   async showProfile(p) { profile = p; $("profile").value = p; await loadProfile(); },
 };
@@ -2796,7 +2798,7 @@ async function runSoulUpdate() {
   if (souls > 1) return status("Two Soul keyboards are plugged in. Unplug the other one first, so it is clear which one gets the update.", "bad");
   $("updbar").classList.add("hidden");
   goPage("home");
-  await kept.before("update");
+  if ((await kept.before("update")) === false && !confirm("Your settings could not be saved first. The update leaves them on the keyboard, but there is no copy if something goes wrong.\n\nUpdate anyway?")) { busy = false; return showUpdate(); }
   busy = true;
   try { await u.go(); } catch (e) { status(e.message, "bad"); }
   busy = false; flashShow(false);

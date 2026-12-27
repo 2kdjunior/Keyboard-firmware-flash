@@ -76,12 +76,12 @@ export function createGuard(ctx) {
     const proofHtml = !proof ? "" : (() => {
       const v = proofVerdict(proof);
       const mm = ctx.toMm(proof.trialFloor || proof.defaultFloor, ctx.travelUm).toFixed(2);
-      const fon = !!(proof.floorBits & (1 << ctx.profile));
+      const fon = !!(proof.floorBits & (1 << ctx.profile)), floorMm = ctx.toMm(proof.floorUnits, ctx.travelUm).toFixed(2);   // as it is now, not the trial
       const pct = (x) => (x * 100).toFixed(x < 0.01 && x > 0 ? 2 : 0) + "%";
       const said = proof.marked
         ? `You marked <b>${proof.marked}</b> misclick${proof.marked === 1 ? "" : "s"}; a ${mm} mm floor would have stopped <b>${proof.markedRefused}</b> of them (${pct(v.caught)}). Of your other ${v.others} presses it would have blocked <b>${v.blocked}</b> (${pct(v.cost)}).`
         : `No misclicks marked yet. ${proof.fires} presses judged so far.`;
-      const verdict = fon ? `<b>The ${mm} mm floor is on in profile ${ctx.profile + 1}.</b> Lowest point mode won't fire a key early before it's ${mm} mm deep.`
+      const verdict = fon ? `<b>The ${floorMm} mm floor is on in profile ${ctx.profile + 1}.</b> Lowest point mode won't fire a key early before it's ${floorMm} mm deep.`
         : v.state === "collecting" ? `After ${PROOF_MIN_MARKS} marks with your misclick key, it tells you whether a stricter rule is worth it (${PROOF_MIN_MARKS - proof.marked} to go).`
         : v.state === "earned" ? `<b>Proven on your hands:</b> a ${mm} mm floor would have stopped ${pct(v.caught)} of your misclicks and blocked only ${pct(v.cost)} of your real presses.`
         : `<b>Not worth it for you yet:</b> a stricter rule would stop too few of your misclicks, or block too many real presses. Keep the lowest point as it is.`;
