@@ -374,7 +374,12 @@ const sa_block_t *sa_block_written(void) {
 }
 
 uint8_t sa_key(uint8_t which) {
-  const sa_block_t *b = sa_block_written();
+  // The block being played was checked when it was loaded. (Checking the
+  // page again took 130 us, two or three times in every frame of the lights, and
+  // no key was looked at meanwhile)
+  const sa_block_t *b = sa_block();
+  if (!b)
+    b = sa_block_written();
   if (!b)
     return SA_NONE;
   const uint8_t keys[6] = {b->esc_key, b->caps_key, b->key_a,
