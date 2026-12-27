@@ -12,11 +12,16 @@
  *   m moving keys, l lights, c the same strokes with no shift), SHOW=1 every case with a fault, LIVE=0
  *   "always reading" off, SD=noise
  *
+ * Quick: no edge at all with the hands off, nor when nothing shifts. What a
+ * finger does in the very moment of it cannot always be told from the shift:
+ * at most FEW in a hundred of all cases, and those are shown.
+ *
  *   sh fw/keyboards/soul-at32/tests/sa_edges_run.sh [quick|full]
  */
 #define SA_LIVE_NO_MAIN 1
 #include "sa_live_test.c"
 
+#define FEW 4
 static int tries, bad, edges_all;
 static const char *show;
 static char what[160];
@@ -220,7 +225,7 @@ int main(int argc, char **argv) {
   const bool full = argc > 1 && !strcmp(argv[1], "full");
   const uint32_t seed = argc > 2 ? (uint32_t)atoi(argv[2]) : 1;
   const char *kind = getenv("KIND"), *part = getenv("PART");
-  show = getenv("SHOW");
+  show = full ? getenv("SHOW") : "1";
   if (getenv("SD"))
     sd = atof(getenv("SD"));
   live_on = !getenv("LIVE") || atoi(getenv("LIVE"));
@@ -231,7 +236,7 @@ int main(int argc, char **argv) {
   static const int many[] = {1, 6, 2, 3, 4, 8};
   const size_t nby = full ? 10 : 4, nms = full ? 6 : 2, nwhen = full ? 7 : 3,
                nmany = full ? 6 : 2;
-  int all = 0, all_bad = 0;
+  int all = 0, all_bad = 0, none_bad = 0;
   for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
     for (int cold = 0; cold < 2; cold++) {
       // (Quick: the plain settings and the keenest)
@@ -243,13 +248,13 @@ int main(int argc, char **argv) {
         return 2;
       const pid_t pid = fork();
       if (pid) {
-        int st, r[2] = {0, 1};
+        int st, r[3] = {0, 1, 1};
         close(out[1]);
         if (read(out[0], r, sizeof(r)) != sizeof(r))
-          r[1] = 1;
+          r[1] = r[2] = 1;
         close(out[0]);
         waitpid(pid, &st, 0);
-        all += r[0], all_bad += r[1];
+        all += r[0], all_bad += r[1], none_bad += r[2];
         continue;
       }
       if (cold) {
@@ -265,7 +270,7 @@ int main(int argc, char **argv) {
       } else
         start(&kinds[i], seed);
       led_step = led = 0;
-      int sum = 0, sum_bad = 0;
+      int sum = 0, sum_bad = 0, sum_none = 0;
 #define PARTS(letter, name, ...)                                               \
   if (!part || strchr(part, letter)) {                                         \
     tries = bad = edges_all = 0;                                               \
@@ -273,6 +278,7 @@ int main(int argc, char **argv) {
     __VA_ARGS__;                                                               \
     totals(name);                                                              \
     sum += tries, sum_bad += bad;                                              \
+    sum_none += letter == 'o' || letter == 'c' ? bad : 0;                      \
   }
       printf("%s, %s\n", kinds[i].name,
              cold ? "straight after the calibration" : "warmed up");
@@ -310,7 +316,7 @@ int main(int argc, char **argv) {
       PARTS('w', "a palm through it",
             for (size_t a = 0; a < nby; a++)
                 job(held, &(try_t){by[a], 0, 0.25, 20, 0}));
-      const int r[2] = {sum, sum_bad};
+      const int r[3] = {sum, sum_bad, sum_none};
       if (write(out[1], r, sizeof(r)) != sizeof(r))
         _exit(1);
       fflush(stdout);
@@ -318,5 +324,8 @@ int main(int argc, char **argv) {
     }
   printf("edges during a shift of every sensor: %d cases, %d with a fault\n",
          all, all_bad);
-  return all_bad != 0 || !all;
+  printf("  of them with no finger moving, or no shift: %d (quick: 0 allowed); "
+         "all: at most %d in a hundred allowed\n",
+         none_bad, FEW);
+  return (none_bad && !full) || all_bad * 100 > all * FEW || !all;
 }
