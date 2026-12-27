@@ -123,7 +123,8 @@ BOARDS = [("mad68he-limited", 296, 68, 15), ("keychron-q1he-ansi", 444, 81, 16),
           ("soul-ch32v", 252, 64, 8), ("wooting-80he", 218, 84, 14), ("wooting-60he-plus", 310, 61, 14)]
 KEYCHRON_ONE = "keychron-q1he-ansi"
 # Names (whole, or their start) that go in the group "slow"
-SLOW: tuple[str, ...] = ("host/sa_holds", "host/sa_live", "host/sa_learn")
+SLOW: tuple[str, ...] = ("host/sa_holds", "host/sa_live", "host/sa_learn", "soul-at32-ml2/chain", "soul-at32-ry/chain_wiring",
+                         "soul-ch32v/ch32v_chain")
 # Page tests in --quick: the first screen, the layout, an install, the wizard
 QUICK_PAGES: tuple[str, ...] = ("layout_300_ui", "friendly_ui", "addkb_ui", "record_ui", "brands_ui")
 SLOW_QUICK: tuple[str, ...] = ()                       # left out of --quick only

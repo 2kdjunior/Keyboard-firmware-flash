@@ -263,7 +263,9 @@ def checks(start, names, most=3, ms=1.0):
         kb.fault = "dead"
         b.press = {0: 0.9, b.nk // 2: 0.6}
         t = kb.now()
-        while kb.chain_on() and kb.now() - t < 200_000 * kb.us:
+        # (or its first try counted: a small board's plain scan is over, and the next
+        # try on, before we look. Still dead for all three, it rightly gives up)
+        while kb.chain_on() and not kb.fails() and kb.now() - t < 200_000 * kb.us:
             kb.run_us(500)
         walk = 9999                         # (one plain scan, then it tries itself again)
         t = kb.now()

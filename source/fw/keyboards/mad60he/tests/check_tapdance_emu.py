@@ -128,10 +128,17 @@ for layer, key, kc in KEYMAP:
 
 now = [0]
 events: list[tuple[int, str, str]] = []
-b.calls[S["layout_register"]] = lambda bd: events.append(
-    (now[0], "+", names.get(bd.reg(UC_ARM_REG_R1), hex(bd.reg(UC_ARM_REG_R1)))))
-b.calls[S["layout_unregister"]] = lambda bd: events.append(
-    (now[0], "-", names.get(bd.reg(UC_ARM_REG_R1), hex(bd.reg(UC_ARM_REG_R1)))))
+# GCC may split a function: its callers then go to the .part.0 straight away,
+# which may have lost the arguments it does not use (the key's number)
+def keycode(bd):
+    r1 = bd.reg(UC_ARM_REG_R1)
+    return r1 if r1 < 256 else bd.reg(UC_ARM_REG_R0)
+
+
+b.calls[S.get("layout_register.part.0", S["layout_register"])] = lambda bd: events.append(
+    (now[0], "+", names.get(keycode(bd), hex(keycode(bd)))))
+b.calls[S.get("layout_unregister.part.0", S["layout_unregister"])] = lambda bd: events.append(
+    (now[0], "-", names.get(keycode(bd), hex(keycode(bd)))))
 snap = b.snapshot()
 T0 = 5000
 
