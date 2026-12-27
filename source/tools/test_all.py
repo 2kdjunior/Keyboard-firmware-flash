@@ -270,7 +270,7 @@ def find_tests() -> list[Test]:
     # Soul Instant 68: the frames, the loader's debug wires, the readers' program
     # in their chip, the talker's in its own, and all of it together
     I = "fw/keyboards/soul-instant/tests"
-    add(Test("host/instant_core", "host", ["sh", "-c", f'cc -O2 -Wall -Wextra -Werror -fsanitize=undefined -Ifw/include {I}/core_test.c -o "$TMPDIR/t" && "$TMPDIR/t"'],
+    add(Test("host/instant_core", "host", ["sh", "-c", f'cc -O2 -Wall -Wextra -Werror -fsanitize=undefined -Ifw/include {I}/core_test.c -o "$TMPDIR/t" && "$TMPDIR/t" {I}/../keys.csv'],
              f"{I}/core_test.c", quick=True))
     add(Test("host/instant_loader", "slow", ["make", "-C", "instant/loader/test", "test"], "instant/loader/test/test_loader.c", tree=True, timeout=1500))
     add(Test("instant/reader", "slow", ["make", "-C", "instant/reader", "build/reader.elf", "test"], "instant/reader/tests/test_chip.py",
