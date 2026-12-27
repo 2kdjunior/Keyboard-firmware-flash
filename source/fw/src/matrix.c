@@ -2188,11 +2188,11 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
   key_state_t *const km = &key_matrix[i];
   const mf2_key_t *const f = &mf2_key[i];
   const uint32_t j = matrix_live_index(i);
-  track_t *const t = &live[j].track;
   intent_state[i].sure = false;
-  if (j == live_n || !t->on || !soul_intent_on(k) ||
+  if (j == live_n || !live[j].track.on || !soul_intent_on(k) ||
       intent_state[i].phase != INTENT_IDLE)
     return f->trend < MT_MOVING ? UINT32_MAX : us * MT_OTHERS;
+  track_t *const t = &live[j].track;
   // The speed in travel units: how steep the curve is where the key is
   // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
   const int32_t x = (t->x - 64) >> 8;
