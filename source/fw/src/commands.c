@@ -402,6 +402,10 @@ static void command_process(void) {
   case COMMAND_SAVE_CALIBRATION_THRESHOLD: {
     uint16_t bottom_out_threshold[NUM_KEYS];
 
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+    // (what "Check my keys" is only trying is not saved)
+    matrix_bottom_capture(MATRIX_CAPTURE_STOP);
+#endif
     for (uint32_t i = 0; i < NUM_KEYS; i++) {
       if (key_matrix[i].adc_bottom_out_value < key_matrix[i].adc_rest_value)
         bottom_out_threshold[i] = 0;

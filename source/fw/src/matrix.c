@@ -288,13 +288,17 @@ static soul_rebound_t rebound[SOUL_REBOUND ? NUM_KEYS : 1];
 #if defined(MATRIX_BOTTOM_CAPTURE_MS)
 // "Check my keys" (2.10, sensors.md #7): for MATRIX_BOTTOM_CAPTURE_MS after
 // the key stats are reset, each key's bottom-out value is its deepest settled
-// reading of that time, lower than before or higher
-static bool capture_on;
+// reading of that time, lower than before or higher. Only a try (r9): what it
+// changed is learned and saved once the program has read the result, and goes
+// back when the check is stopped or just ends (matrix_bottom_capture)
+static enum {
+  CAPTURE_OFF,
+  CAPTURE_ON,   // the program reads the idle numbers next
+  CAPTURE_READ, // ... and the result after that
+} capture;
 static uint32_t capture_start;
-// The least and most a captured travel may be (60 % / 200 % of the travel
-// at the start), the deepest settled one so far, frames settled
-static uint16_t capture_lo[NUM_KEYS];
-static uint16_t capture_hi[NUM_KEYS];
+// The travel at the start, the deepest settled one so far, frames settled
+static uint16_t capture_span[NUM_KEYS];
 static uint16_t capture_deep[NUM_KEYS];
 static uint8_t capture_settle[NUM_KEYS];
 #endif
@@ -1067,19 +1071,41 @@ static inline uint32_t matrix_hysteresis(uint32_t key, uint32_t ap) {
 }
 
 #if defined(MATRIX_BOTTOM_CAPTURE_MS)
-MATRIX_COLD void matrix_bottom_capture_start(void) {
-  capture_on = true;
+MATRIX_COLD void matrix_bottom_capture(uint32_t op) {
+  if (op == MATRIX_CAPTURE_READ && capture == CAPTURE_ON) {
+    capture = CAPTURE_READ;
+    return;
+  }
+  if (capture != CAPTURE_OFF) {
+    // (read again before any key was pressed: the check goes on)
+    bool on = op == MATRIX_CAPTURE_READ;
+    for (uint32_t i = 0; i < NUM_KEYS; i++) {
+      const uint32_t was =
+          M_MIN((uint32_t)key_matrix[i].adc_rest_value + capture_span[i],
+                (uint32_t)ADC_MAX_VALUE);
+      if (key_matrix[i].adc_bottom_out_value == was)
+        continue;
+      if (op == MATRIX_CAPTURE_READ) {
+        bottom_learned[i / 32] |= 1u << (i % 32);
+        save_pending = true;
+        on = false;
+        // The learner starts again from the new value
+        deep_last[i] = 0;
+      } else
+        key_matrix[i].adc_bottom_out_value = (uint16_t)was;
+    }
+    if (!on)
+      capture = CAPTURE_OFF;
+  }
+  if (op != MATRIX_CAPTURE_START)
+    return;
+  capture = CAPTURE_ON;
   capture_start = timer_read();
+  memset(capture_deep, 0, sizeof(capture_deep));
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     const uint16_t rest = key_matrix[i].adc_rest_value;
     const uint16_t bottom = key_matrix[i].adc_bottom_out_value;
-    const uint32_t span = bottom > rest ? (uint32_t)(bottom - rest)
-                                        : matrix_bottom_out_threshold(i);
-    capture_lo[i] = (uint16_t)M_MAX(span * 6u / 10u,
-                                    (uint32_t)MATRIX_MIN_SAVED_THRESHOLD);
-    capture_hi[i] = (uint16_t)M_MIN(span * 2u, (uint32_t)ADC_MAX_VALUE);
-    capture_deep[i] = 0;
-    capture_settle[i] = 0;
+    capture_span[i] = bottom > rest ? (uint16_t)(bottom - rest) : 0;
   }
 }
 
@@ -1091,15 +1117,16 @@ MATRIX_COLD void matrix_bottom_capture_start(void) {
  * filtered one for MATRIX_BOTTOM_OUT_SETTLE_FRAMES frames (a slam's short
  * overshoot never is), and between 60 % and 200 % of the travel the key had
  * when the check started. The deepest of the check counts, so a press that
- * stops short after a full one changes nothing. Saved like a learned one
- * (once no key has been pressed for 30 s).
+ * stops short after a full one changes nothing.
  */
 static void matrix_capture_bottom(uint32_t key, int32_t err) {
   const uint16_t rest = key_matrix[key].adc_rest_value;
   const uint16_t f = key_matrix[key].adc_filtered;
   const uint32_t d = f > rest ? (uint32_t)(f - rest) : 0;
-  if (bitmap_get(boot_held, key) || d < capture_lo[key] ||
-      d > capture_hi[key] || err > MATRIX_BOTTOM_OUT_SETTLE_DELTA ||
+  const uint32_t span = capture_span[key];
+  if (bitmap_get(boot_held, key) || d < MATRIX_MIN_SAVED_THRESHOLD ||
+      d < span * 6u / 10u || d > span * 2u ||
+      err > MATRIX_BOTTOM_OUT_SETTLE_DELTA ||
       err < -MATRIX_BOTTOM_OUT_SETTLE_DELTA) {
     capture_settle[key] = 0;
     return;
@@ -1111,14 +1138,8 @@ static void matrix_capture_bottom(uint32_t key, int32_t err) {
   if (d <= capture_deep[key])
     return;
   capture_deep[key] = (uint16_t)d;
-  if ((uint32_t)rest + d > ADC_MAX_VALUE ||
-      key_matrix[key].adc_bottom_out_value == rest + d)
-    return;
-  key_matrix[key].adc_bottom_out_value = (uint16_t)(rest + d);
-  // The learner starts again from the new value
-  deep_last[key] = 0;
-  bitmap_set(bottom_learned, key, true);
-  save_pending = true;
+  // (rest + d is the filtered reading: never past the ADC's range)
+  key_matrix[key].adc_bottom_out_value = f;
 }
 #endif
 
@@ -1289,6 +1310,10 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
  * `MATRIX_SAVE_MIN_CHANGE`.
  */
 MATRIX_COLD static void matrix_autosave(uint32_t now) {
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+  if (capture)
+    return;
+#endif
   if (!save_pending || now - last_active < MATRIX_INACTIVITY_TIMEOUT ||
       (saved_once && now - last_save < MATRIX_SAVE_MIN_INTERVAL))
     return;
@@ -1400,8 +1425,8 @@ static void matrix_track(uint32_t now) {
     last_active = now;
   frame_pressed = false;
 #if defined(MATRIX_BOTTOM_CAPTURE_MS)
-  if (capture_on && now - capture_start >= MATRIX_BOTTOM_CAPTURE_MS)
-    capture_on = false;
+  if (capture && now - capture_start >= MATRIX_BOTTOM_CAPTURE_MS)
+    matrix_bottom_capture(MATRIX_CAPTURE_STOP);
 #endif
   const uint32_t keys = matrix_keys();
   if (track_next >= keys && now - window_start >= MATRIX_REST_TRACK_INTERVAL) {
@@ -1485,8 +1510,8 @@ static void matrix_track(uint32_t now) {
   matrix_mean_frame();
 #endif
 #if defined(MATRIX_BOTTOM_CAPTURE_MS)
-  if (capture_on && now - capture_start >= MATRIX_BOTTOM_CAPTURE_MS)
-    capture_on = false;
+  if (capture && now - capture_start >= MATRIX_BOTTOM_CAPTURE_MS)
+    matrix_bottom_capture(MATRIX_CAPTURE_STOP);
 #endif
 
   if (now - window_start >= MATRIX_REST_TRACK_INTERVAL) {
@@ -1544,6 +1569,10 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
   col_count = 0;
 #endif
   matrix_curve_load();
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+  // (every bottom starts again from the saved ones below)
+  capture = CAPTURE_OFF;
+#endif
   if (reset_bottom_out_threshold) {
     uint16_t bottom_out_threshold[NUM_KEYS] = {0};
     EECONFIG_WRITE(bottom_out_threshold, bottom_out_threshold);
@@ -2385,12 +2414,15 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   const actuation_t *actuation = &CURRENT_PROFILE.actuation_map[i];
 
   // (These count scans)
-  if (!MATRIX_LIVE_PASS)
-    matrix_learn_bottom_out(i, err);
 #if defined(MATRIX_BOTTOM_CAPTURE_MS)
-  if (capture_on && !MATRIX_LIVE_PASS)
-    matrix_capture_bottom(i, err);
+  // (during the check nothing is learned the other way)
+  if (capture) {
+    if (!MATRIX_LIVE_PASS)
+      matrix_capture_bottom(i, err);
+  } else
 #endif
+      if (!MATRIX_LIVE_PASS)
+    matrix_learn_bottom_out(i, err);
 
 #if defined(MATRIX_NOISE_FLOOR)
   const bool in_noise = key_matrix[i].distance == 0;

@@ -33,6 +33,11 @@ static void test_r9_reply_empty(void) {
     ask(after[i][0], after[i][1], after[i][2]);
     CHECK(!filled(1), "r9 reply: %02X %u after it has %d old bytes", after[i][0], after[i][1], filled(1));
   }
+  // Stop: known, and OK though nothing runs; 3 and up are refused
+  ask(0xD6, 2, 0);
+  CHECK(reply[0] == 0xD6, "r9 0xD6 stop is OK with nothing to stop");
+  ask(0xD6, 3, 0);
+  CHECK(reply[0] == COMMAND_UNKNOWN, "r9 0xD6 3 refused");
   boot();
 }
 

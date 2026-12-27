@@ -1984,23 +1984,25 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   }
 #endif
   case SOUL_CMD_NOISE: {
-    // in [1] 0 = read from key [2], 1 = start a new idle measurement;
+    // in [1] 0 = read from key [2], 1 = start a new idle measurement, 2 =
+    // stop "Check my keys" (r9; OK also when it does not run);
     // out [1] keys in packet (up to 7), then per key: rest (u16), bottom-out
     // (u16), idle peak-to-peak (ADC counts), idle standard deviation x10,
     // deepest travel of a movement that did not press the key, 0
-    if (in[1] == 1) {
+    if (in[1] > 2 || (!in[1] && in[2] >= NUM_KEYS))
+      return false;
+#if defined(MATRIX_BOTTOM_CAPTURE_MS)
+    // "Check my keys" starts with 1: its press step then sets every key's
+    // bottom, also lower than before (2.10). It reads the numbers twice, the
+    // idle ones and the result: that keeps them. 2 puts them back.
+    if (in[1] || !in[2])
+      matrix_bottom_capture(in[1]);
+#endif
+    if (in[1] == 1)
       for (uint32_t i = 0; i < SOUL_NOISE_KEYS; i++)
         soul_noise_reset(&soul_noise[i]);
-#if defined(MATRIX_BOTTOM_CAPTURE_MS)
-      // "Check my keys" starts with this: its press step then sets every
-      // key's bottom, also lower than before (2.10)
-      matrix_bottom_capture_start();
-#endif
-      out[1] = 0;
+    if (in[1])
       return true;
-    }
-    if (in[1] != 0 || in[2] >= NUM_KEYS)
-      return false;
     const uint32_t n = M_MIN(NOISE_PER_PACKET, NUM_KEYS - in[2]);
     out[1] = (uint8_t)n;
     for (uint32_t i = 0; i < n; i++) {

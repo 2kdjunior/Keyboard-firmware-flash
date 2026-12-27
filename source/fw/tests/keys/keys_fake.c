@@ -90,7 +90,7 @@ bool matrix_travel_command(const uint8_t *in, uint8_t *out) {
   return false;
 }
 void matrix_recalibrate(bool r) { (void)r; }
-void matrix_bottom_capture_start(void) {}
+void matrix_bottom_capture(uint32_t op) { (void)op; }
 bool migration_try_migrate(void) { return false; }
 bool xinput_is_active(void) { return false; }
 void xinput_process(uint8_t k) { (void)k; }
