@@ -125,7 +125,7 @@ static inline void mf2_seed(mf2_key_t *k, uint16_t *filtered, uint32_t raw) {
 
 /**
  * One new reading of a key at rest: mf2_step for nearly every key in every
- * scan, in half the time
+ * scan, in a third of the time
  *
  * @param off What mf2_step returns
  * @return false: it is more than that (it moves, a spike, lights), nothing is

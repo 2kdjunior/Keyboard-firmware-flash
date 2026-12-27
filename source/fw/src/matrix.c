@@ -502,11 +502,12 @@ MATRIX_COLD static int32_t matrix_filter2_step(uint32_t i, uint32_t raw16,
 /**
  * @brief One new reading of one key (1/16 counts) through key filter 2
  *
- * Its own function: built into the big key loop it costs more (registers)
+ * Its own function: built into the big key loop it costs more (registers).
+ * (Small is as fast here: 59 instructions for a key at rest)
  *
  * @param live A live reading: the average of 4, so half the noise
  */
-MATRIX_COLD static int32_t
+__attribute__((noinline)) MATRIX_COLD static int32_t
 matrix_filter2(uint32_t i, uint32_t raw16, bool live) {
   mf2_key_t *const k = &mf2_key[i];
   const uint32_t calm = live ? mf2_calm_live(k->calm) : k->calm;
