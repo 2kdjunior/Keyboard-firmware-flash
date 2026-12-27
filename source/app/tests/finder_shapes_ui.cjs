@@ -167,6 +167,12 @@ const mock = () => {
       await p.waitForFunction(() => /not set up/.test(document.querySelector("#devname").textContent)); await p.waitForTimeout(400);
       ok(await p.isVisible("#finderbox #fstart") && await p.isHidden("#kb") && await p.isDisabled('.tabs button[data-tab="keys"]'), "a keyboard that is not set up, plugged in for one that is: its key finder shows, not the last one's keys");
       ok(/not saved, so it is gone/.test(await p.textContent("#status")), "and the change not saved on the last one is not dropped without a word: " + await p.textContent("#status"));
+      // Its own firmware goes back on: Soul leaves for it, so its settings are not "on the keyboard"
+      const said = async () => { await p.evaluate(() => { document.querySelector("#status").textContent = ""; window.__unplug(); }); await p.waitForFunction(() => /was unplugged/.test(document.querySelector("#devfw").textContent), null, { timeout: 6000 }); await p.waitForTimeout(200); return p.textContent("#status"); };
+      await p.evaluate(() => { const e = document.createElement("div"); e.id = "tback"; e.className = "akb"; e.dataset.screen = "backing"; document.body.append(e); });
+      let t = await said(); ok(!/unplugged/.test(t), "while firmware is written, nothing says that its settings are on it: " + t);
+      await p.evaluate(() => { document.querySelector("#tback").remove(); window.__plug("50524554454E440000000003"); }); await p.waitForFunction(() => /not set up/.test(document.querySelector("#devname").textContent)); await p.waitForTimeout(400);
+      t = await said(); ok(/show again when you plug it in/.test(t), "and a cable pulled out is still said: " + t);
       await d.end();
     }
     // ---- The others, straight through

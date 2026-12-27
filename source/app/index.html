@@ -505,7 +505,7 @@ import { createLights } from "./lightsui.mjs";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
 import { checkFirmwareFile } from "./fwcheck.mjs";
 import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
-import { newcomer, onlyOne, kept as keptCopy } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
+import { newcomer, onlyOne, isWriting, kept as keptCopy } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
 import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
 import { FIRMWARE_V1, FIRMWARE_AT32, FIRMWARE_CASEFREE } from "./devices.mjs";
@@ -3015,7 +3015,8 @@ function unplugged() {
     onlyHome("Connect a keyboard first");
     if (!desktop) $("connect").classList.remove("hidden");
     const gone = lost() || open; clean();   // said once
-    status(`${name} was unplugged. ${gone || "Its settings are on the keyboard, and show again when you plug it in."}`);
+    // (it left to get another firmware: the box that writes says how that goes)
+    if (gone || !isWriting()) status(`${name} was unplugged. ${gone || "Its settings are on the keyboard, and show again when you plug it in."}`);
   }, 2500);
 }
 // Two Soul keyboards plugged in: the page shows one at a time
