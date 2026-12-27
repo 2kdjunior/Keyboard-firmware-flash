@@ -13,10 +13,12 @@
  * report is in the endpoint 17 us after the reading; the asking is the one
  * sa_live_test.c's reading in step goes by). `early`: decided before the crossing (noise). `wrong`:
  * missing or one too many. ON=0: without live readings. JSON=1: one line of
- * JSON a row. LEARN=n: Lowest point mode plays n strokes a key first. HELD=1:
+ * JSON a row. LEARN=n: Lowest point mode plays n strokes a key first. WAD=1:
  * W, A and D are held all the while (the live readings are then further apart).
  * OTHER=1: another key is held down meanwhile, OTHER=2: goes up and down all
  * the time at 250 mm/s.
+ * HELD=n: n other keys are held down meanwhile; BUSY=1: another key is tapped
+ * all the time.
  */
 #if !defined(SA_LIVE_MAIN)
 #define SA_LIVE_MAIN live_main
@@ -174,12 +176,29 @@ static void show(const char *what, set_t *s) {
            s->early, s->wrong, n + s->wrong);
 }
 
+// The others: held, or one that goes up and down
+#define HELD_MOST 4
+static const uint8_t others[HELD_MOST] = {17, 31, 45, 60};
+static int held;
+static bool busy;
+static void others_move(void) {
+  if (busy && t_now > hand[30].t0 + hand[30].move + 20e3)
+    go(30, hand[30].to > 1 ? 0.2 : 3, 120);
+}
+static bool taken(int k) {
+  bool other = busy && k == 30;
+  for (int i = 0; i < held; i++)
+    other |= k == others[i];
+  return other;
+}
+
 // Runs until key k's state changed or `ms` have passed. *filt: when the
 // filtered travel was first at `d`
 static double until_change(int k, double ms, int d, bool down, double *filt) {
   *filt = -1e9;
   memset(changes, 0, sizeof(changes));
   for (const double end = t_now + ms * 1000; t_now < end;) {
+    others_move();
     step_scan();
     const int f = adc_to_distance(key_matrix[k].adc_filtered,
                                   key_matrix[k].adc_rest_value,
@@ -214,7 +233,7 @@ int main(int argc, char **argv) {
     const settings_t *s = &kinds[i];
     start(s, seed);
     learn_strokes(s);
-    wad_held = getenv("HELD");
+    wad_held = getenv("WAD");
     if (wad_held) {
       go(K_W, 3, 200), go(K_A, 3.2, 200), go(K_D, 2.9, 200);
       run_ms(80);
@@ -225,6 +244,14 @@ int main(int argc, char **argv) {
       run_ms(60);
       busy_key = other == 2 ? 1 : -1;
     }
+    held = getenv("HELD") ? atoi(getenv("HELD")) : 0;
+    busy = getenv("BUSY") != NULL;
+    for (int j = 0; j < held && j < HELD_MOST; j++) {
+      hand[others[j]].trem = 0.01;
+      go(others[j], 3, 100);
+    }
+    if (held)
+      run_ms(200);
     const int up = s->rt_up ? s->rt_up : s->rt_down;
     const bool early = s->flags & (SOUL_KEY_INTENT | SOUL_KEY_ULTRA);
     for (size_t q = 0; q < sizeof(speeds) / sizeof(speeds[0]); q++) {
@@ -234,7 +261,7 @@ int main(int argc, char **argv) {
       const double v = speeds[q];
       for (int n = 0; n < strokes; n++) {
         int k = a_key(s);
-        while (other && k % COLS == 1) // (its address)
+        while ((other && k % COLS == 1) || taken(k)) // (its address)
           k = a_key(s);
         double filt;
         run_ms(rf(5, 30));

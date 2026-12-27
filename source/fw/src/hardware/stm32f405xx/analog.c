@@ -132,9 +132,23 @@ _Static_assert(M_ARRAY_SIZE(mux_input_matrix) == ADC_MUX_NUM_STATES,
 #define ADC_MUX_SHIFT_EDGE_NOPS 16
 #endif
 
+#if defined(ADC_QUICK_SETTLE)
+// The loop below really takes 1 us an edge, 3 us a column. The shorter scan
+// (analog_quick.h) waits 8 cycles, 95-110 ns, still over what the 74HC164
+// needs; its check at every start reads every key with these edges against
+// the slow ones.
+static bool mux_shift_quick;
+#endif
+
 static inline __attribute__((always_inline)) void
 analog_shift_pin(GPIO_TypeDef *port, uint16_t pin, bool high) {
   port->BSRR = high ? (uint32_t)pin : (uint32_t)pin << 16;
+#if defined(ADC_QUICK_SETTLE)
+  if (mux_shift_quick) {
+    __asm volatile("nop\n nop\n nop\n nop\n nop\n nop\n nop\n nop");
+    return;
+  }
+#endif
   for (uint32_t i = 0; i < ADC_MUX_SHIFT_EDGE_NOPS; i++)
     __NOP();
 }
@@ -652,6 +666,17 @@ static uint16_t par_apart[ADC_NUM_MUX_INPUTS];
 // For the program (analog_scan_state)
 static uint8_t par_why, par_rounds_ok, par_worst4, par_worst4_now;
 
+#if defined(ANALOG_HAS_LIVE)
+// (for analog_live.h)
+typedef par_column_t live_plan_t;
+#define LIVE_RUNS par_on
+#define LIVE_CONVERSIONS ADC_OVERSAMPLE
+#define LIVE_CHECK_DIFF PAR_PROOF_DIFF
+#define LIVE_CHECK_GROSS PAR_PROOF_GROSS
+#define LIVE_CHECK_ROUGH PAR_PROOF_ROUGH
+#include "analog_live.h"
+#endif
+
 // Two words at the top of RAM that a reset leaves alone (linker script, next
 // to the USB speed's): the three ADCs are being tried for the first time
 // since the power came on / that start never got through
@@ -695,9 +720,12 @@ static bool analog_par_on_adc3(uint32_t channel) {
  * longest goes first, so the 3 conversions of a key are spread over the
  * column as far as they can be. An ADC with nothing to do (a column with one
  * or two keys) converts an input that is thrown away.
+ *
+ * @param inputs The multiplexer inputs to read, a bit each (all of them, or a
+ * live reading's)
  */
-static bool analog_par_plan(uint32_t column) {
-  par_column_t *const p = &par_columns[column];
+static bool analog_par_plan(par_column_t *p, uint32_t column,
+                            uint32_t inputs) {
   uint8_t channel[ADC_NUM_MUX_INPUTS], left[ADC_NUM_MUX_INPUTS];
   int8_t last[ADC_NUM_MUX_INPUTS];
   uint32_t n = 0;
@@ -706,7 +734,8 @@ static bool analog_par_plan(uint32_t column) {
   for (uint32_t pass = 0; pass < 2; pass++)
     for (uint32_t i = 0; i < ADC_NUM_MUX_INPUTS; i++) {
       const uint16_t key = MUX_KEY(column, i);
-      if (!key || key > NUM_KEYS || analog_par_on_adc3(MUX_CH(i)) != (pass == 1))
+      if (!key || key > NUM_KEYS || !(inputs & 1u << i) ||
+          analog_par_on_adc3(MUX_CH(i)) != (pass == 1))
         continue;
       channel[n] = MUX_CH(i);
       p->key[n] = (uint8_t)(key - 1);
@@ -773,14 +802,20 @@ static bool analog_par_plan(uint32_t column) {
   return true;
 }
 
+#if defined(ANALOG_HAS_LIVE)
+static bool analog_live_plan(live_plan_t *p, uint32_t column,
+                             uint32_t inputs) {
+  return analog_par_plan(p, column, inputs);
+}
+#endif
+
 /**
  * @brief Get the three ADCs and their DMA streams ready for a column
  *
  * Every column starts from cleared flags and full counters, so a reading can
  * never slip into the place of another. Runs during the settle time.
  */
-static bool analog_par_arm(uint32_t column) {
-  const par_column_t *const p = &par_columns[column];
+static bool analog_par_arm(const par_column_t *p) {
   if ((DMA2_Stream0->CR | DMA2_Stream1->CR | DMA2_Stream2->CR) & DMA_SxCR_EN)
     // A stream that did not stop at its last conversion
     return false;
@@ -829,7 +864,7 @@ static void analog_par_enter(uint32_t column) {
   }
   // (Not armed: the settle timer's interrupt starts nothing the ADCs
   // answer, no frame comes and analog_par_boot gives up)
-  (void)analog_par_arm(column);
+  (void)analog_par_arm(&par_columns[column]);
   par_on = true;
 }
 
@@ -844,6 +879,13 @@ static void analog_par_leave(void) {
   par_on = false;
   if (!par_why)
     par_why = ANALOG_SCAN_STOPPED;
+#if defined(ANALOG_HAS_LIVE)
+  adc_live_n = 0;
+  if (adc_live_now) {
+    adc_live_now = false;
+    analog_mux_select(current_mux_channel);
+  }
+#endif
   if (par_proving) {
     // The column being checked is still selected, not the one that is next
     par_proving = false;
@@ -1035,7 +1077,11 @@ void analog_scan_state(uint8_t *out) {
 #else
   out[5] = 0;
 #endif
+#if defined(ANALOG_HAS_LIVE)
+  out[7] = adc_live_bad ? ANALOG_SCAN_DIFFERS : 0;
+#else
   out[7] = 0;
+#endif
 }
 #endif
 
@@ -1169,7 +1215,7 @@ static bool analog_par_try(void);
 static void analog_par_boot(void) {
   par_why = ANALOG_SCAN_WIRING;
   for (uint32_t c = 0; c < MUX_STATES; c++)
-    if (c >= ADC_MAX_COLUMNS || !analog_par_plan(c))
+    if (c >= ADC_MAX_COLUMNS || !analog_par_plan(&par_columns[c], c, ~0u))
       return;
   if (par_guard_is(PAR_GUARD_TRYING) || par_guard_is(PAR_GUARD_CRASHED)) {
     // The last start got no further than this
@@ -1304,7 +1350,7 @@ static void analog_par_proved(void) {
   par_proof_at = board_cycle_count();
   DMA2_Stream0->M0AR = (uint32_t)par_buffer;
   analog_par_next(current_mux_channel);
-  if (!analog_par_arm(current_mux_channel)) {
+  if (!analog_par_arm(&par_columns[current_mux_channel])) {
     analog_restart();
     return;
   }
@@ -1325,6 +1371,44 @@ static void analog_par_proved(void) {
     par_round_in = true;
 }
 
+#if defined(ANALOG_HAS_LIVE)
+/**
+ * @brief ... and this is what its column just read
+ */
+static __attribute__((noinline)) void analog_live_own(const par_column_t *p) {
+  for (uint32_t i = 0; i < p->keys; i++)
+    if (p->key[i] == adc_live_key) {
+      const uint8_t *const from = p->from[i];
+      adc_live_own = (int32_t)((uint32_t)par_buffer[from[0]] +
+                               par_buffer[from[1]] + par_buffer[from[2]]);
+      adc_live_own_at = board_cycle_count();
+      adc_live_seen = true;
+    }
+}
+
+/**
+ * @brief A live reading is in: the scan goes on, and the reading out
+ */
+static __attribute__((noinline)) void analog_live_done(void) {
+  const uint32_t next = current_mux_channel;
+  adc_live_now = false;
+  analog_par_next(next);
+  const uint32_t now = board_cycle_count();
+  const par_column_t *const p = &adc_live_run.plan;
+  uint32_t sum[3];
+  for (uint32_t i = 0; i < p->keys; i++) {
+    const uint8_t *const from = p->from[i];
+    sum[i] = (uint32_t)par_buffer[from[0]] + par_buffer[from[1]] +
+             par_buffer[from[2]];
+  }
+  if (!analog_par_arm(&par_columns[next])) {
+    analog_restart();
+    return;
+  }
+  analog_live_out(sum, now);
+}
+#endif
+
 /**
  * @brief The three ADCs have finished a column
  */
@@ -1343,6 +1427,12 @@ static void analog_par_done(void) {
     analog_restart();
     return;
   }
+#if defined(ANALOG_HAS_LIVE)
+  if (adc_live_now) {
+    analog_live_done();
+    return;
+  }
+#endif
   // The next column first, so it settles while this one is worked on (as
   // HAL_ADC_ConvCpltCallback). The timer counts the whole settle time from
   // here: the ADCs never start sooner after the select lines moved.
@@ -1354,8 +1444,19 @@ static void analog_par_done(void) {
                      board_cycle_count() - par_proof_at >=
                          F_CPU / 1000 * PAR_PROOF_MS &&
                      analog_par_prove();
+#if defined(ANALOG_HAS_LIVE)
+  const bool live = adc_live_n && !prove && analog_live_due(column, next);
+  if (live) {
+    adc_live_now = true;
+    analog_par_next(adc_live_run.column);
+  } else if (!prove)
+    analog_par_next(next);
+#define PAR_AFTER (live ? &adc_live_run.plan : &par_columns[next])
+#else
   if (!prove)
     analog_par_next(next);
+#define PAR_AFTER (&par_columns[next])
+#endif
 
   const par_column_t *const p = &par_columns[column];
   for (uint32_t i = 0; i < p->keys; i++) {
@@ -1365,7 +1466,11 @@ static void analog_par_done(void) {
     adc_values[p->key[i]] =
         (uint16_t)((sum + ADC_OVERSAMPLE / 2) / ADC_OVERSAMPLE);
   }
-  if (!prove && !analog_par_arm(next)) {
+#if defined(ANALOG_HAS_LIVE)
+  if (column == adc_live_own_column)
+    analog_live_own(p);
+#endif
+  if (!prove && !analog_par_arm(PAR_AFTER)) {
     analog_restart();
     return;
   }

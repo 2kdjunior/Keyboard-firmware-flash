@@ -41,6 +41,19 @@
 #define ANALOG_HAS_SCAN_STATE 1
 // As many keys as the build has slots (`analog_num_keys`; quiet keys)
 #define ANALOG_HAS_KEY_COUNT 1
+#if defined(ADC_QUICK_SETTLE)
+// The quick scan waits a little for a main loop that falls behind
+// (`analog_column_worked`)
+#define ANALOG_HAS_PACE 1
+#endif
+#if defined(MATRIX_LIVE) && defined(ADC_QUICK_SETTLE)
+// Keys that matter now are read again between the columns (`analog_live_set`),
+// as long as the shorter times run
+#define ANALOG_HAS_LIVE 1
+// ... those that move more often than those that are held (`analog_live_fast`):
+// every third live reading is of a held one
+#define ANALOG_LIVE_FAST 3
+#endif
 
 #if !defined(ADC_OVERSAMPLE)
 // Conversions per multiplexer input per select state, averaged. The regular

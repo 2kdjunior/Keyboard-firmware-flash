@@ -60,9 +60,13 @@ for _ in range(6):                                   # the usual depth
     ramp([K], 0.0, 8, hold_ms=10, frm=0.8)
 _, learned0, presses0, _ = lp_get(K)
 brush_fires = []
+# (r9: this part at the scan's real 300 us: speeds are taken from readings 290 us
+# or more apart now, at 250 us steps every second one would be left out. ramp
+# counts four steps a ms: 2.5 = 3 ms)
+step.__defaults__ = (300,)
 for _ in range(16):                                  # a finger brushing the key
-    hit = ramp([K], 0.03, 3)                         # to about 0.4 mm
-    ramp([K], 0.0, 6, hold_ms=30, frm=0.03)
+    hit = ramp([K], 0.03, 2.5)                       # to about 0.4 mm
+    ramp([K], 0.0, 5, hold_ms=25, frm=0.03)
     brush_fires.append(K in hit)
 bits, learned, presses, misclicks = lp_get(K)
 # (the key tightens one step per two misclicks, so a few more brushes fire
@@ -70,6 +74,7 @@ bits, learned, presses, misclicks = lp_get(K)
 assert 2 <= sum(brush_fires) <= 10 and not any(brush_fires[-4:]), brush_fires
 assert misclicks == sum(brush_fires) and presses == presses0 + misclicks, (presses, misclicks)
 assert learned[0] > learned0[0], (learned0, learned)
+step.__defaults__ = (250,)
 real = ramp([K], 0.8, 60)
 # (2.08: a key that learned brushes sits on a stricter ladder step, which
 # also confirms for longer (up to 1.5 ms), so this slow-ish real press (60 ms

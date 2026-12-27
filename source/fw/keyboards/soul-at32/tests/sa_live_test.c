@@ -20,13 +20,18 @@
  *
  * WIRING=ml2 (the MAD Light), fun60, x68, or slow (1.9 ms a scan): the times of
  * those wirings (chain_wiring_emu.py --speed), fun60l and x68l once they have
- * learnt theirs. SENSOR=k: the magnet's curve (distance.h),
- * 8.488 unless said; SENSOR=old: the bent-the-wrong-way one this test had up
+ * learnt theirs; mad68, soul-v1 or a keychron-... folder: that keyboard's own
+ * build, its columns and the times of its scan. SENSOR=k: the magnet's curve
+ * (distance.h), 8.488 unless said; SENSOR=old: the bent-the-wrong-way one this test had up
  * to 3.0, on which every key is far too keen near the top.
  */
+#if defined(LIVE_BOARD) // (another keyboard's build: sa_live_run.sh WIRING=)
+#include "sa_live_board.h"
+#else
 #define main holds_main
 #include "sa_holds_test.c"
 #undef main
+#endif
 #if defined(SA_LIVE_MAIN) // (sa_delay_test.c has its own)
 #define main SA_LIVE_MAIN
 #endif
@@ -35,12 +40,45 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define MAX_COLS 16
 #define IN 16
+#if defined(LIVE_BOARD)
+#define MAX_COLS ANALOG_MAX_COLUMNS
+// The STM32F405 driver's scan (src/hardware/stm32f405xx/analog.c): the
+// board's own columns; settle, one conversion, what the interrupts add to a
+// column (check_r7_parallel_emu.py, tools/check_keychron_quick_emu.py), us
+static const uint16_t mux_matrix[][ADC_NUM_MUX_INPUTS] = ADC_MUX_INPUT_MATRIX;
+#if ADC_PARALLEL
+#define B_ADCS 3
+static double b_settle = ADC_SAMPLE_DELAY, b_conv = 40 / 21.0, b_irq = 1.1;
+#elif defined(ADC_QUICK_SETTLE)
+#define B_ADCS 1
+// (2.5 us: with the short edges of the shift register; 4.3 before. A live
+// reading takes each key twice, and 8 us to go there and back)
+#if !defined(B_IRQ)
+#define B_IRQ 2.5
+#endif
+#if !defined(B_LIVE_EXTRA)
+#define B_LIVE_EXTRA 8
+#endif
+#define B_LIVE_TIMES 2
+static double b_settle = 12, b_conv = 40 / 18.0, b_irq = B_IRQ;
+#else
+#define B_ADCS 1
+static double b_settle = ADC_SAMPLE_DELAY, b_conv = 40 / 21.0, b_irq = 2;
+#endif
+#if !defined(B_LIVE_EXTRA)
+#define B_LIVE_EXTRA 0 // (a shift register has to go there and back)
+#endif
+#if !defined(B_LIVE_TIMES)
+#define B_LIVE_TIMES ADC_OVERSAMPLE
+#endif
+#else
+#define MAX_COLS 16
+#endif
 #define CYC 216.0
 static int COLS = 8, live_gap = 1; // (columns between two live reads)
 static double SETTLE = 16.5, CONV = 41 / 27.0; // us
-static double live_settle = 16.5, sensor = 8.488;
+static double live_settle = 16.5, sensor = 8.488, led_usual = 25;
 static double live_conv = 41 / 27.0;
 // An early live reading (the X68, soul_at32.c "Early live reading") is off by
 // up to this share of the key's travel (sa_learn_test.c: 2.5 counts of 700)
@@ -52,6 +90,12 @@ static void wiring(void) {
   const char *w = getenv("WIRING"), *c = getenv("SENSOR");
   if (c)
     sensor = strcmp(c, "old") ? atof(c) : 0;
+#if defined(LIVE_BOARD)
+  // (No common-movement removal here: these boards' lights don't pull the
+  // sensors, or there are none. LED= to see what they would do)
+  COLS = sizeof(mux_matrix) / sizeof(mux_matrix[0]), led_usual = 0;
+  return;
+#endif
   // fun60, x68: as they start. fun60l, x68l: once they have learnt their settle
   // (chain_wiring_emu.py --learn, --early). OLD=1: with the live readings of
   // 1.18.0. LIVE=, SETTLE=: other times
@@ -194,9 +238,31 @@ static uint32_t head, tail;
 
 static int col_keys_of(int c, uint8_t *keys) {
   int n = 0;
+#if defined(LIVE_BOARD)
+  for (int i = 0; i < ADC_NUM_MUX_INPUTS; i++)
+    if (mux_matrix[c][i])
+      keys[n++] = (uint8_t)(mux_matrix[c][i] - 1);
+#if defined(ANALOG_NUM_DIGITAL_KEYS)
+  // (The keys on plain pins come with the last column; a sensor here too)
+  static const uint8_t plain[] = ANALOG_DIGITAL_KEYS;
+  if (c == COLS - 1)
+    for (int i = 0; i < ANALOG_NUM_DIGITAL_KEYS; i++)
+      keys[n++] = plain[i];
+#endif
+#else
   for (int k = c; k < NKEYS; k += COLS)
     keys[n++] = (uint8_t)k;
+#endif
   return n;
+}
+static int col_of(int k) {
+#if defined(LIVE_BOARD)
+  for (int c = 0; c < COLS; c++)
+    for (int i = 0; i < ADC_NUM_MUX_INPUTS; i++)
+      if (mux_matrix[c][i] == k + 1)
+        return c;
+#endif
+  return k % COLS;
 }
 uint32_t analog_num_columns(void) { return (uint32_t)COLS; }
 uint32_t analog_column_keys(uint32_t c, uint8_t *keys) {
@@ -258,6 +324,19 @@ static void lock_pick(void) {
 }
 #endif
 
+#if defined(ANALOG_LIVE_FAST)
+// Of the keys handed over next, the first n move (ANALOG_LIVE_FAST)
+static uint32_t fast_n;
+static uint8_t fast_slots, held_turn, held_wait;
+void analog_live_fast(uint32_t n) { fast_n = n; }
+uint32_t analog_live_columns(void) {
+  uint32_t mask = 0;
+  for (int s = 0; s < slots; s++)
+    mask |= 1u << col_of(slot_key[s][0]);
+  return mask;
+}
+void analog_column_worked(uint32_t column) { (void)column; }
+#endif
 void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
 #if defined(SA_USB_LOCK)
   lock_keys = every >> 8;
@@ -269,7 +348,7 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
     return;
   for (uint32_t j = 0; j < n; j++) {
     int s = 0;
-    while (s < slots && slot_key[s][0] % COLS != keys[j] % COLS)
+    while (s < slots && col_of(slot_key[s][0]) != col_of(keys[j]))
       s++;
     if (s == slots) {
       if (slots == 3)
@@ -283,7 +362,15 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
     if (lock_keys >> j & 1u)
       lock_slot = lock_slot == -1 || lock_slot == s ? s : -2;
 #endif
+#if defined(ANALOG_LIVE_FAST)
+    if (j + 1 == fast_n)
+      fast_slots = slots;
+#endif
   }
+#if defined(ANALOG_LIVE_FAST)
+  if (!fast_n)
+    fast_slots = 0;
+#endif
 }
 bool analog_live_take(analog_live_t *out) {
   if (head == tail)
@@ -294,6 +381,80 @@ bool analog_live_take(analog_live_t *out) {
   return true;
 }
 
+#if defined(LIVE_BOARD)
+#if !defined(ANALOG_LIVE_FAST)
+#define ANALOG_LIVE_FAST 1
+static uint8_t fast_slots, held_turn, held_wait;
+#endif
+// Settle and read some keys of a column; the sum of each one's conversions
+static void b_read(const uint8_t *keys, int n, uint32_t *sum, int over) {
+  const int most = n * over, per = B_ADCS > 1 ? 3 : 1;
+  t_now += b_settle;
+  for (int j = 0; j < n; j++)
+    sum[j] = 0;
+  for (int m = 0; m < most; m++)
+    sum[m % n] += convert(keys[m % n], t_now + (m / per + 0.7) * b_conv);
+  int slots_used = (most + per - 1) / per;
+  if (B_ADCS > 1 && slots_used < over)
+    slots_used = over;
+  t_now += slots_used * b_conv + b_irq;
+  now_us = (uint32_t)t_now;
+}
+static void visit(void) {
+  uint8_t keys[IN];
+  uint32_t sum[IN];
+  if (out_live >= 0) {
+    analog_live_t *r = &ring[head % 4];
+    const int s = out_live;
+    t_now += B_LIVE_EXTRA;
+    b_read(slot_key[s], r->n = slot_n[s], sum, B_LIVE_TIMES);
+    for (int j = 0; j < r->n; j++) {
+      r->key[j] = slot_key[s][j];
+      r->raw16[j] = (uint16_t)(sum[j] * 16 / B_LIVE_TIMES);
+    }
+    r->cycles = now_us * (uint32_t)(F_CPU / 1000000);
+    head++;
+    live_visits++;
+    out_live = -1;
+    return;
+  }
+  const int n = col_keys_of(cur, keys);
+  b_read(keys, n, sum, ADC_OVERSAMPLE);
+  for (int j = 0; j < n; j++) {
+    const uint32_t v = (sum[j] + ADC_OVERSAMPLE / 2) / ADC_OVERSAMPLE;
+#if defined(MATRIX_INVERT_ADC_VALUES)
+    value[keys[j]] = (uint16_t)(ADC_MAX_VALUE - v);
+#else
+    value[keys[j]] = (uint16_t)v;
+#endif
+  }
+  cyc[cur] = now_us * (uint32_t)(F_CPU / 1000000);
+  seq[cur]++;
+  const int was_col = cur;
+  cur = (cur + 1) % COLS;
+  if (!cur)
+    frames++;
+  if (!slots || ++since < every_)
+    return;
+  // The next live column in turn that is not the one just read or the next:
+  // one with a moving key, every ANALOG_LIVE_FASTth time a held one
+  const bool hold = fast_slots && fast_slots < slots && ++held_wait >= ANALOG_LIVE_FAST;
+  const int first = hold ? fast_slots : 0;
+  const int many = hold ? slots - fast_slots : fast_slots ? fast_slots : slots;
+  uint8_t *const at = hold ? &held_turn : &turn;
+  for (int i = 0; i < many; i++) {
+    if (*at >= many)
+      *at = 0;
+    const int s = first + (*at)++, c = col_of(slot_key[s][0]);
+    if (c != was_col && c != cur) {
+      out_live = s, since = 0;
+      if (hold)
+        held_wait = 0;
+      return;
+    }
+  }
+}
+#else
 // The next address, start to end: its readings are in at t_now
 static void visit(void) {
 #if defined(SA_USB_LOCK)
@@ -363,6 +524,7 @@ static void visit(void) {
     out_live = turn++;
   }
 }
+#endif
 // (what waits for the ADC in the calibration: a whole scan a call)
 static bool playing;
 void __wrap_analog_task(void) {
@@ -419,7 +581,14 @@ static void start(const settings_t *s, uint32_t seed) {
   rs = seed * 2654435761u | 1;
   gauss_init();
   playing = false;
+#if defined(LIVE_BOARD)
+  // (analog_init waits for the first whole scan; 0 is a pressed key here)
+  now_us = 1000000;
+#endif
   t_now = now_us;
+#if defined(LIVE_BOARD)
+  __wrap_analog_task();
+#endif
   boot(s, 1);
   // ("Always reading" in the program: the key filter asks for it too)
   wl_cache[SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, live_off)] =
@@ -443,7 +612,7 @@ static void start(const settings_t *s, uint32_t seed) {
       run_ms(130);
     }
   run_ms(3000);
-  led_step = getenv("LED") ? atof(getenv("LED")) : 25;
+  led_step = getenv("LED") ? atof(getenv("LED")) : led_usual;
   memset(changes, 0, sizeof(changes));
 }
 
@@ -454,6 +623,7 @@ int main(int argc, char **argv) {
   // ONLY=rest|hold|strokes|edge|shallow|touch|taps|warm, KIND=number of the settings, SHOW=1,
   // ON=0|1: without or with live readings only
   const char *only = getenv("ONLY"), *kind = getenv("KIND");
+  const char *only_on = getenv("ON"); // ON=0 / 1: only without / with
   const double slowest = getenv("SLOWEST") ? atof(getenv("SLOWEST")) : 40;
   const double fastest = getenv("FASTEST") ? atof(getenv("FASTEST")) : 400;
 #define PART(name) (!only || !strcmp(only, name))
@@ -465,7 +635,7 @@ int main(int argc, char **argv) {
          "press ms (worst), let-go ms (worst) | visits/s scans/s\n", "");
   for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
     for (int on = 0; on < 2; on++) {
-      if ((kind && atoi(kind) != (int)i) || (getenv("ON") && atoi(getenv("ON")) != on))
+      if ((kind && atoi(kind) != (int)i) || (only_on && atoi(only_on) != on))
         continue;
       fflush(stdout);
       const pid_t pid = fork();

@@ -2432,6 +2432,27 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
   case SOUL_CMD_LANES:
     return soul_lanes_command(in, out);
 #endif
+#if defined(MATRIX_LIVE_SWITCH)
+  case 0xDE: {
+    // SCAN op 22, "Always reading" (docs/PROTOCOL.md), as on the Soul AT32
+    // builds: [2] 1 = set it, [3] on; out [1] 4 = not saved [2] on now
+    // [3] 1 = the scan that can is running
+    if (in[1] != 22 || in[2] > 1 || in[3] > 1)
+      return false;
+    const uint8_t off = !in[3];
+    out[1] = 0;
+    if (in[2] && off != soul_settings->live_off &&
+        !wear_leveling_write(SOUL_SETTINGS_OFFSET +
+                                 offsetof(soul_settings_t, live_off),
+                             &off, 1))
+      out[1] = 4;
+    uint8_t scan[8];
+    analog_scan_state(scan);
+    out[2] = !soul_settings->live_off;
+    out[3] = scan[0] == scan[1] && !scan[7];
+    return true;
+  }
+#endif
   default:
 #if defined(SOUL_AT32_UNIVERSAL)
     return sa_command(in, out, handled);

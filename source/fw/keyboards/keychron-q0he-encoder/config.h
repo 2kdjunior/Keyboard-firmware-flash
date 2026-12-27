@@ -63,6 +63,7 @@
 #define MATRIX_QUIET_KEYS 1
 #endif
 #define MATRIX_CHANGE_HOOK 1
+// (not "always reading", MATRIX_LIVE: five columns are read in 140 us as it is)
 #define MATRIX_FILTER2                                                         \
   (ADC_MUX_SHIFT_COLUMNS * (14 + ADC_NUM_MUX_INPUTS * 40 / 18))
 #define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 12
