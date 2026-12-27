@@ -27,7 +27,7 @@
 // the usual wiring block.
 import {
   CMD, FLAG, MODE, SA, REASON, USB_PORT, ADC_PIN, adcChannelOf, addrStates, encodeBlock, encodeScan,
-  planSites, siteAddr, siteCount, siteInput, siteStep, pinName, WIRE_SCAN,
+  planSites, site as siteAt, siteAddr, siteCount, siteInput, siteStep, pinName, WIRE_SCAN,
 } from "./at32block.mjs";
 import { decodeWire, describeWire, hasRows, numSites, valueModeOf, withKeys, PHASE, SW, SW_REASON } from "./at32wire.mjs";
 import { keyPos, KEYCODE } from "./at32layouts.mjs";
@@ -454,7 +454,7 @@ export class At32Finder {
       const [phase, pin, done, of] = [st[2], st[3], st[4], st[5]];
       if (span[phase]) frac = span[phase][0] + (span[phase][1] * done) / Math.max(1, of);
       const which = pin !== SW.NONE && phase >= 2 && phase <= 4 ? ` (pin ${pinName(pin)})` : "";
-      progress((PHASE[phase] || "Watching the board") + which, frac);
+      progress((PHASE[phase] || "Watching the board") + which, frac, true);
       await sleep(this.pollMs);
     }
     const why = new TextDecoder().decode(st.slice(15, 63)).replace(/\0.*$/s, "");
@@ -606,14 +606,40 @@ export class At32Finder {
     return near.find((t) => !at.has((siteAddr(t.site) + states - 1) % states)) || null;
   }
 
+  // Can one key show at both places (the echo above, or a counter that wraps
+  // round)? Then they are on one input and read the same with no key pressed.
+  oneKey(a, b) {
+    const n = this.wire ? this.wire.src.ninputs : 16, rest = (s) => this.reference[this.sites.indexOf(s)];
+    return a % n === b % n && Math.abs(rest(a) - rest(b)) <= 12;
+  }
+
+  //--------------------------------------------------------------------
+  // The keys found so far, kept while a run is not finished (at32ui.mjs)
+  //--------------------------------------------------------------------
+  // The wiring this run learnt, and one place in it, in words that still hold
+  // when the next run lists its inputs differently
+  wiring() {
+    if (this.wire) return `wire ${[...this.wireRaw].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+    const p = this.plan;
+    return `plan ${[p.addr, p.clock, p.reset, p.flags].join(" ")}`;
+  }
+  placeOf(site) { return this.wire ? [site] : [siteStep(site), siteAddr(site), this.plan.inputs[siteInput(site)]]; }
+  // null: this run doesn't read that place
+  siteOf(place) {
+    if (this.wire) return this.sites.includes(place[0]) ? place[0] : null;
+    const input = this.plan.inputs.indexOf(place[2]), s = input < 0 ? -1 : siteAt(place[0], place[1], input);
+    return this.sites.includes(s) ? s : null;
+  }
+
   //--------------------------------------------------------------------
   // 3: one key press
   //--------------------------------------------------------------------
   // Resolves when a key has gone down and come back up:
   // { site, delta } (delta signed: negative = pressed reads lower)
+  // two: the other place that went down with it, as far: two keys at once
   // only: a Set of sites that count (a known board's keys)
   async waitForKey({ minDelta = 250, signal, poll = 40, only = null } = {}) {
-    let cand = null, down = 0, peak = 0;
+    let cand = null, down = 0, peak = 0, others = new Map();
     for (;;) {
       if (signal?.aborted) throw new FinderError("stopped");
       const top = await this.top(2, 6);
@@ -627,16 +653,22 @@ export class At32Finder {
           cand = this.firstOfEcho(near) || near[0];
           down = 1;
           peak = cand.delta;
+          others = new Map();
         }
       } else {
         const now = top.find((t) => t.site === cand.site);
         const d = now ? now.delta : 0;
+        // Down together with it (one that comes later is the next key, pressed early)
+        for (const t of top) if (t.site !== cand.site && (others.has(t.site) || (down < 2 && Math.abs(t.delta) >= minDelta))) others.set(t.site, Math.max(others.get(t.site) || 0, Math.abs(t.delta)));
         if (Math.abs(d) >= minDelta / 3) {
           down++;
           if (Math.abs(d) > Math.abs(peak)) peak = d;
         } else {
-          if (down >= 2) return { site: cand.site, delta: peak };
-          cand = null;
+          const two = [...others.keys()].find((s) => others.get(s) >= 0.6 * Math.abs(peak) && !this.oneKey(cand.site, s));
+          if (down >= 2 && two === undefined) return { site: cand.site, delta: peak };
+          // (both up first, or the one still down is taken for the next answer)
+          if (down >= 2 && !top.some((t) => t.site === two && Math.abs(t.delta) >= minDelta / 3)) return { site: cand.site, delta: peak, two };
+          if (down < 2) cand = null;
         }
       }
       await sleep(poll);

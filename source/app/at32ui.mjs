@@ -19,7 +19,7 @@ import { At32Finder, FinderError, keyLimitOf, keyLimitText } from "./at32finder.
 import { recoveryPlan } from "./soulchip.mjs";
 import { decodeBlock, siteStep, siteAddr, siteInput } from "./at32block.mjs";
 import { readyMapFor, readyLights } from "./at32maps.mjs";
-import { shapeKeys, SHAPE_IDS, shapeName, keyPos, withLiveFn } from "./at32layouts.mjs";
+import { shapeKeys, SHAPE_IDS, ENTER_KINDS, shapeId, shapeName, likelyEnter, keyPos, withHeights, withLiveFn } from "./at32layouts.mjs";
 import { FIRMWARE_AT32 } from "./devices.mjs";
 import { readFlash, buildOnKeyboard, buildOfFile, buildVersion } from "./at32version.mjs";
 import {
@@ -28,6 +28,7 @@ import {
 } from "./at32light.mjs";
 import { BOARD } from "./board.js";
 import { pcKeys } from "./keycode.mjs";
+import { cleanSerial } from "./kbid.mjs";
 
 // Soul AT32 (recovery-mode build): its program ends here, and the key setup,
 // settings and lights follow (up to 128 KB). The same place since 1.5; before
@@ -36,12 +37,39 @@ const PROGRAM_KB = 86, SETUP_AT = 0x08000000 + PROGRAM_KB * 1024, PAGE = 2048;
 const STOCK_KEY = "soulhe-at32-stock";        // the newest whole-chip copy of a stock firmware (base64)
 const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when, file, kb, kbName }; file: it is in Documents too
 const OTHERS_KEY = "soulhe-at32-stock-others"; // [{ ...the same, data }]: stock copies with no file, and the last copy of a chip with Soul on it
+const FOUND_KEY = (serial) => `soulhe-finder-${serial}`; // a key finder run that is not finished: { wiring, shape, enter, name, i, extras, skipped, keys: [{ index, place, delta }] }
 const UPDATING_KEY = "soulhe-at32-updating";  // { id, name, setUp, setup, build } while an update is not finished
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const $q = (el, sel) => el.querySelector(sel);
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+// The board on the page (board.js's shape) from the saved wiring block
+export function boardFromAt32(blk) {
+  const rows = [];
+  withHeights(blk.keyPos.map((p, k) => ({ k, code: blk.keymap[0][k], x: p[0] / 4, w: p[1] / 4, y: p[2] })))
+    .forEach((p) => { (rows[p.y] ||= []).push(p); });
+  const layout = rows.filter(Boolean).map((row) => {
+    row.sort((a, b) => a.x - b.x);
+    let x = 0;
+    return row.map((p) => {
+      const e = { key: p.k };
+      const gap = Math.round((p.x - x) * 100) / 100;
+      if (gap > 0) e.x = gap;
+      if (p.w !== 1) e.w = p.w;
+      if (p.h !== 1) e.h = p.h;
+      x = p.x + p.w;
+      return e;
+    });
+  });
+  const pairs = [[blk.keys.a, blk.keys.d], [blk.keys.w, blk.keys.s]].filter(([a, b]) => a < blk.numKeys && b < blk.numKeys);
+  const trns = new Array(blk.numKeys).fill(1);
+  return {
+    name: blk.name || "Soul AT32", numKeys: blk.numKeys, layout, pairs, generic: true, at32: true,
+    defaultKeymap: [blk.keymap[0], withLiveFn(blk.keymap[0], blk.keymap[1]), trns, trns], stockSlot: null, stockPid: blk.stockPid,
+  };
+}
 
 async function sha256(bytes) {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -467,6 +495,7 @@ export function createAt32UI(ctx) {
   let fs = null; // finder state
 
   let lastInfo = null;
+  const SLOW_MS = 12000;   // no key for this long: say what to do
   const finderLines = [];
   let lastFail = "";
   async function onSoul(kb) {
@@ -483,38 +512,28 @@ export function createAt32UI(ctx) {
     hideLights();
     // the most keys this build holds (Soul CH32V on 64 KB RAM: 88, not 110)
     info.keyLimit = await finder.keyLimit().catch(() => keyLimitOf(info.maxKeys, 0));
-    showFinder(finder, info);
+    await showFinder(finder, info);
     return { setUp: false, info, finder };
-  }
-
-  function boardFromAt32(blk) {
-    const rows = [];
-    blk.keyPos.forEach((p, k) => { (rows[p[2]] ||= []).push({ k, x: p[0] / 4, w: p[1] / 4 }); });
-    const layout = rows.filter(Boolean).map((row) => {
-      row.sort((a, b) => a.x - b.x);
-      let x = 0;
-      return row.map((p) => {
-        const e = { key: p.k };
-        const gap = Math.round((p.x - x) * 100) / 100;
-        if (gap > 0) e.x = gap;
-        if (p.w !== 1) e.w = p.w;
-        x = p.x + p.w;
-        return e;
-      });
-    });
-    const pairs = [[blk.keys.a, blk.keys.d], [blk.keys.w, blk.keys.s]].filter(([a, b]) => a < blk.numKeys && b < blk.numKeys);
-    const trns = new Array(blk.numKeys).fill(1);
-    return {
-      name: blk.name || "Soul AT32", numKeys: blk.numKeys, layout, pairs, generic: true, at32: true,
-      defaultKeymap: [blk.keymap[0], withLiveFn(blk.keymap[0], blk.keymap[1]), trns, trns], stockSlot: null, stockPid: blk.stockPid,
-    };
   }
 
   function hideFinder() { $("finderbox")?.classList.add("hidden"); fs = null; }
 
-  function showFinder(finder, info) {
+  // What was found before the cable came out, Stop or the program closed. Only
+  // for the same chip: another keyboard has its keys elsewhere.
+  const unfinished = () => { try { const v = fs?.store && JSON.parse(localStorage.getItem(fs.store)); return v?.v === 1 && v.keys?.length ? v : null; } catch { return null; } };
+  function keep() {
+    if (!fs?.store || !fs.keys.length) return;
+    const { finder, shape, enter, i, extras } = fs;
+    try { localStorage.setItem(fs.store, JSON.stringify({ v: 1, wiring: finder.wiring(), shape, enter, i, extras, name: $("fname")?.value || "", skipped: [...fs.skipped], keys: fs.keys.map((k) => ({ index: k.index, place: finder.placeOf(k.site), delta: k.delta })) })); } catch { /* full: not kept */ }
+  }
+  function drop() { if (fs?.store) try { localStorage.removeItem(fs.store); } catch { /* none */ } }
+
+  async function showFinder(finder, info) {
     const box = $("finderbox");
-    fs = { finder, info, keys: [], shape: null, list: [], i: 0, extras: 0, abort: null };
+    let serial = "";
+    try { serial = cleanSerial(await finder.kb.serial()); } catch { /* it doesn't say: nothing is kept */ }
+    fs = { finder, info, keys: [], skipped: new Set(), shape: null, enter: "", list: [], i: 0, extras: 0, abort: null, store: serial && FOUND_KEY(serial) };
+    const was = unfinished(), enter = was?.enter ?? likelyEnter(pcKeys);
     box.classList.remove("hidden");
     const map = readyMapFor(info);
     fs.map = map;
@@ -525,21 +544,26 @@ export function createAt32UI(ctx) {
       </div>
       <p class="note" style="margin:0 0 4px"><b>Any other keyboard:</b> use the key finder.</p>` : ""}
       <p class="note" style="margin:0">Soul AT32 is running, but it does not know this keyboard's wiring yet, so no key works. The finder learns it: first it watches the board for a minute (don't touch it), then you press each key once, all the way down.</p>
-      <div class="row" style="margin-top:8px">
+      <div class="row" id="fsetup" style="margin-top:8px">
         <label for="fshape" style="width:auto">Keyboard shape</label>
-        <select id="fshape" style="width:auto;min-width:190px">${SHAPE_IDS.map((id) => `<option value="${id}">${esc(shapeName(id))}</option>`).join("")}</select>
+        <select id="fshape" style="width:auto;min-width:190px"></select>
+        <label for="fenter" style="width:auto">Enter key</label>
+        <select id="fenter" style="width:auto">${ENTER_KINDS.map(([id, t]) => `<option value="${id}"${id === enter ? " selected" : ""}>${esc(t)}</option>`).join("")}</select>
         <label for="fname" style="width:auto">Name</label>
-        <input id="fname" value="My keyboard" maxlength="31" style="width:180px">
-        <button id="fstart" class="${map ? "" : "primary"}">Start</button>
+        <input id="fname" value="${esc(was?.name || "My keyboard")}" maxlength="31" style="width:180px">
       </div>
-      <div id="fstage" class="hidden" style="margin-top:10px">
+      <div class="row" id="fgo" style="margin-top:8px">
+        <button id="fresume" class="primary hidden"></button>
+        <button id="fstart">Start</button>
+      </div>
+      <div id="fstage" class="hidden" style="margin-top:10px;scroll-margin-top:12px">
         <div class="bar"><i id="fbar"></i></div>
-        <p id="fask" style="font-size:18px;margin:6px 0"></p>
-        <div id="fpic" style="position:relative;margin:8px 0"></div>
-        <div class="row">
-          <button id="fskip">My keyboard has no such key</button>
+        <p id="fask" role="status" tabindex="-1" style="font-size:18px;margin:6px 0;outline:none"></p>
+        <div id="fpic" style="position:relative;margin:8px 0;max-width:100%"></div>
+        <div class="row" id="fbtns">
+          <button id="fskip">Skip this key</button>
           <button id="fback">Back one key</button>
-          <button id="ffinish" class="primary hidden">Finish and save</button>
+          <button id="ffinish" class="hidden">Finish and save</button>
           <button id="fstop">Stop</button>
         </div>
         <p class="note" id="fnote"></p>
@@ -549,8 +573,15 @@ export function createAt32UI(ctx) {
         <button id="freport" class="ghost">Save a finder report</button>
         <span class="note">If the finder can't work this board out: a file that shows how every pin and sensor input behaves (weak pulls only, nothing written). Drag it into Tell us how it went, so the finder can learn this board.</span><button class="ghost" data-tell>Tell us how it went</button>
       </div>`;
-    $("fstart").addEventListener("click", () => startFinder().catch(finderFail));
-    $("fmap")?.addEventListener("click", () => useReadyMap(map).catch(finderFail));
+    const shapes = () => { const now = $("fshape").value || was?.shape || SHAPE_IDS[0]; $("fshape").innerHTML = SHAPE_IDS.map((id) => `<option value="${id}"${id === now ? " selected" : ""}>${esc(shapeName(shapeId(id, $("fenter").value)))}</option>`).join(""); };
+    shapes(); $("fenter").addEventListener("change", shapes);
+    startButtons(true);
+    // (a run that ends after the keyboard came back has nothing to say any more)
+    const me = fs, fail = (e) => { if (!fs || fs === me) finderFail(e); };
+    $("fstart").addEventListener("click", () => startFinder().catch(fail));
+    $("fresume").addEventListener("click", () => startFinder(unfinished()).catch(fail));
+    $("fpic").addEventListener("click", (e) => { const d = e.target.closest("[data-i]"); if (d && fs?.abort && fs.picking) { fs.to = +d.dataset.i; fs.abort.abort(); } });
+    $("fmap")?.addEventListener("click", () => useReadyMap(map).catch(fail));
     $("fskip").addEventListener("click", () => { if (fs) { fs.skip = true; fs.abort?.abort(); } });
     $("fback").addEventListener("click", () => { if (fs) { fs.back = true; fs.abort?.abort(); } });
     $("ffinish").addEventListener("click", () => { if (fs) { fs.finish = true; fs.abort?.abort(); } });
@@ -583,14 +614,30 @@ export function createAt32UI(ctx) {
     lastFail = e.message;
     ctx.setBusy(false);
     $("fbar") && ($("fbar").style.width = "0");
-    if (e instanceof FinderError && e.message === "stopped") { status("Key finder stopped. Nothing was written.", ""); $("fstage")?.classList.add("hidden"); startButtons(true); return; }
-    status(`${e.message}`, "bad");
-    if ($("fask")) $("fask").textContent = e instanceof FinderError ? "The finder stopped: " + e.message : "Something went wrong: " + e.message;
+    if (fs) fs.abort = null;
+    const was = unfinished(), n = was ? ` The ${was.keys.length} ${was.keys.length === 1 ? "key" : "keys"} you did ${was.keys.length === 1 ? "is" : "are"} kept.` : "";
     startButtons(true);
+    if (e instanceof FinderError && e.message === "stopped") { status(`Key finder stopped. Nothing was written.${n}`, ""); $("fstage")?.classList.add("hidden"); $(was ? "fresume" : "fstart")?.focus(); return; }
+    // (the cable came out: what the browser says about it helps nobody)
+    const away = !(e instanceof FinderError) && /not open|disconnected|Failed to/i.test(e.message);
+    const text = e instanceof FinderError ? e.message : away ? "The keyboard went away. Plug it back in to go on." : `Something went wrong: ${e.message}`;
+    status(`${text}${n}`, "bad");
+    if ($("fask")) $("fask").textContent = (e instanceof FinderError ? "The finder stopped: " : "") + text + n;
+    if ($("fnote")) $("fnote").textContent = "";
+    $("fbtns")?.classList.add("hidden");
+    if (away) startButtons(false);   // this card is drawn again once it is back
   }
 
   function startButtons(on) {
-    for (const id of ["fstart", "fmap"]) if ($(id)) $(id).disabled = !on;
+    for (const id of ["fstart", "fmap", "fresume", "fshape", "fenter"]) if ($(id)) $(id).disabled = !on;
+    for (const id of ["fready", "fsetup", "fgo"]) $(id)?.classList.toggle("hidden", !on && !$("fstage").classList.contains("hidden"));   // (while it asks, only the question)
+    const go = $("fresume"), was = unfinished();
+    if (!go) return;
+    go.textContent = was ? `Carry on (${was.keys.length} ${was.keys.length === 1 ? "key" : "keys"} done)` : "";
+    go.classList.toggle("hidden", !was);
+    $("fstart").textContent = was ? "Start again" : "Start";
+    $("fstart").classList.toggle("primary", !was && !$("fmap"));
+    $("fmap")?.classList.toggle("primary", !was);
   }
 
   // A key by what this PC types with it: on AZERTY the owner is asked for the A
@@ -600,24 +647,24 @@ export function createAt32UI(ctx) {
   function drawPic() {
     const el = $("fpic"), U = 34;
     if (!el || !fs) return;
-    let maxX = 0, maxY = 0;
+    const W = Math.max(...fs.list.map((k) => k.x + k.w)), H = Math.max(...fs.list.map((k) => k.y + (k.h || 1))), pc = (v, of) => `${(v / of) * 100}%`;
     el.innerHTML = fs.list.map((k, i) => {
-      const done = fs.keys.find((f) => f.index === i), skipped = fs.skipped.has(i);
-      maxX = Math.max(maxX, (k.x + k.w) * U); maxY = Math.max(maxY, (k.y + 1) * U);
+      const done = fs.keys.find((f) => f.index === k.index), skipped = fs.skipped.has(i);
       const bg = i === fs.i ? "var(--accent)" : done ? "#2f5a41" : skipped ? "#2a2d35" : "#171a21";
-      return `<div title="${esc(say(k))}" style="position:absolute;left:${k.x * U}px;top:${k.y * U}px;width:${k.w * U - 3}px;height:${U - 3}px;border:1px solid var(--line);border-radius:5px;background:${bg};font-size:10px;display:flex;align-items:center;justify-content:center;color:${skipped ? "var(--dim)" : "var(--text)"}">${esc(say(k))}</div>`;
+      return `<div data-i="${i}" title="${esc(say(k))}" style="position:absolute;left:${pc(k.x, W)};top:${pc(k.y, H)};width:calc(${pc(k.w, W)} - 3px);height:calc(${pc(k.h || 1, H)} - 3px);border:1px solid var(--line);border-radius:5px;background:${bg};font-size:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;color:${i === fs.i ? "var(--accent-ink)" : skipped ? "var(--dim)" : "var(--text)"}">${esc(say(k))}</div>`;
     }).join("");
-    el.style.height = maxY + "px"; el.style.width = maxX + "px";
+    el.style.width = W * U + "px"; el.style.aspectRatio = `${W} / ${H}`;
   }
 
   // A board Soul already knows (app/at32maps.mjs): look at it, have a few
   // keys pressed (are they where the map says, and how far do they move?),
   // then save the whole map. Nothing is written before those keys match.
   async function useReadyMap(map) {
-    startButtons(false);
     $("fstage").classList.remove("hidden");
+    startButtons(false); $("fbtns").classList.remove("hidden");
     for (const id of ["fskip", "fback", "ffinish"]) $(id).classList.add("hidden");
-    fs.shape = map.shape;
+    fs.shape = map.shape; fs.enter = ""; fs.abort = null; fs.picking = false;
+    $("fask").focus();
     fs.keys = []; fs.skipped = new Set(); fs.list = shapeKeys(map.shape);
     $("fbar").style.width = "10%";
     $("fask").textContent = "Checking the keyboard. Don't touch the keys.";
@@ -657,16 +704,22 @@ export function createAt32UI(ctx) {
     if (lt?.map && canChip() && !lt.info.saved) await turnOnLights().catch(lightsFail);
   }
 
-  async function startFinder() {
-    startButtons(false);
+  // was: an unfinished run to go on with (unfinished)
+  async function startFinder(was = null) {
+    status("");
     $("fstage").classList.remove("hidden");
+    startButtons(false); $("fbtns").classList.remove("hidden");
     $("fskip").classList.remove("hidden"); $("fback").classList.remove("hidden");
-    fs.shape = $("fshape").value;
-    fs.list = shapeKeys(fs.shape);
-    fs.keys = []; fs.skipped = new Set(); fs.i = 0;
+    if (was) { $("fenter").value = was.enter; $("fenter").dispatchEvent(new Event("change")); $("fshape").value = was.shape; }
+    fs.shape = $("fshape").value; fs.enter = $("fenter").value;
+    fs.list = shapeKeys(shapeId(fs.shape, fs.enter));
+    fs.keys = []; fs.skipped = new Set(); fs.i = fs.extras = 0; fs.abort = null; fs.stop = false; fs.pair = ""; fs.echo = false;
     drawPic();
+    $("ffinish").classList.add("hidden");
+    $("fask").focus({ preventScroll: true }); $("fstage").scrollIntoView({ block: "start" });
     $("fask").textContent = "Watching the board. Don't touch the keys.";
-    const progress = (text, frac) => { $("fbar").style.width = Math.round(frac * 100) + "%"; $("fnote").textContent = text; };
+    // (busy: the keyboard works by itself and can't be stopped half way)
+    const progress = (text, frac, busy) => { if (fs.stop && !busy) throw new FinderError("stopped"); $("fbar").style.width = Math.round(frac * 100) + "%"; $("fnote").textContent = fs.stop ? "Stopping in a moment." : text; };
     // The universal finder only uses the weak pulls. Select pins held down by
     // resistors beat those, so it can end up with too few places for the
     // keys (or none at all): offer to let Soul drive the pins that pass its
@@ -689,59 +742,100 @@ export function createAt32UI(ctx) {
       $("fask").textContent = "Looking again, with Soul driving the pins that pass the check. Don't touch the keys.";
       res = await fs.finder.discover(progress, { drive: true });
     }
+    if (fs.stop) throw new FinderError("stopped");
     $("fnote").textContent = res.engine === "wire"
       ? `This board is wired in a way the quick finder does not know, so the keyboard worked it out itself. Found ${res.text}.`
       : `Found ${res.text}.`;
+    if (was) $("fnote").textContent = goOn(was) ? "Carrying on where you stopped." : "Soul reads this keyboard another way than last time, so the keys start again from the first one.";
     await keyLoop();
   }
 
+  // The keys of an unfinished run, when this run learnt the same wiring
+  function goOn(was) {
+    const f = fs.finder, total = fs.list.length;
+    if (was.wiring !== f.wiring()) return false;
+    const extra = (n) => ({ label: `Extra ${n}`, code: 0, fn: 1, x: n - 1, w: 1, y: Math.max(...fs.list.slice(0, total).map((k) => k.y)) + 1, index: total + n });
+    const keys = was.keys.map((k) => { const at = k.index < total ? fs.list[k.index] : extra(k.index - total), site = f.siteOf(k.place); return at && site !== null ? { ...at, site, delta: k.delta, pos: keyPos(at) } : null; });
+    if (keys.includes(null)) return false;
+    fs.keys = keys; fs.skipped = new Set(was.skipped); fs.extras = was.extras; fs.i = Math.min(was.i, total);
+    for (let n = 1; n <= was.extras; n++) fs.list.push(extra(n));
+    return true;
+  }
+
   async function keyLoop() {
-    const total = fs.list.length;
+    const total = fs.list.length - fs.extras;
+    fs.picking = true;
+    const has = (i) => fs.keys.some((x) => x.index === i);
+    // The next key nobody pressed or skipped yet, going round once
+    const next = (from) => { for (let n = 0; n < total; n++) { const i = (from + n) % total; if (!has(i) && !fs.skipped.has(i)) return i; } return total; };
+    // (the slow hint: a key that isn't there, or that doesn't answer)
+    const HINT = "Nothing yet. Press it all the way down. If your keyboard doesn't have this key, or it doesn't answer, press Skip this key.";
     for (;;) {
       if (fs.i >= total) {
-        $("fask").innerHTML = `All keys done. Press any key the picture did not have (it is added at the bottom), or press <b>Finish and save</b>.`;
+        $("fask").innerHTML = `All keys done. Press any key the picture did not have (it is added at the bottom; a knob is no key), or press <b>Finish and save</b>.`;
         $("ffinish").classList.remove("hidden");
       } else {
         const k = fs.list[fs.i];
-        $("fask").innerHTML = `Press <b>${esc(say(k))}</b> all the way down, then let go.`;
+        $("fask").innerHTML = `Press <b>${esc(say(k))}</b>${k.where ? ` (${esc(k.where)})` : ""} all the way down, then let go.`;
         if (fs.keys.length >= 1) $("ffinish").classList.remove("hidden");
       }
-      $("fbar").style.width = Math.round((Math.min(fs.i, total) / total) * 100) + "%";
+      if (fs.i >= total && document.activeElement === $("fskip")) $("ffinish").focus();
+      $("fskip").disabled = fs.i >= total; $("ffinish").classList.toggle("primary", fs.i >= total);
+      $("fback").textContent = fs.i >= total && fs.extras ? "Take the last extra key out" : "Back one key";
+      $("fbar").style.width = Math.round((fs.keys.filter((k) => k.index < total).length + fs.skipped.size) / total * 100) + "%";
       drawPic();
+      keep();
       fs.abort = new AbortController();
-      fs.skip = fs.back = fs.finish = fs.stop = false;
+      fs.skip = fs.back = fs.finish = fs.stop = false; fs.to = null;
+      const slow = fs.i < total && setTimeout(() => { if ($("fnote")) $("fnote").textContent = HINT; }, SLOW_MS);
       let got = null;
       try { got = await fs.finder.waitForKey({ signal: fs.abort.signal }); } catch (e) {
         if (!(e instanceof FinderError) || e.message !== "stopped") throw e;
-      }
+      } finally { clearTimeout(slow); }
       if (fs.stop) throw new FinderError("stopped");
       if (fs.finish) return finish();
-      if (fs.back) {
-        if (fs.i > 0) { fs.i--; fs.skipped.delete(fs.i); fs.keys = fs.keys.filter((x) => x.index !== fs.i); }
+      if (fs.back || fs.to !== null) {
+        $("fnote").textContent = "";
+        if (fs.to !== null && fs.to < total) fs.i = fs.to;
+        else if (fs.back && fs.i >= total && fs.extras) { fs.list.pop(); fs.keys = fs.keys.filter((x) => x.index !== total + fs.extras); fs.extras--; }
+        else if (fs.back && fs.i > 0) fs.i--;
+        fs.skipped.delete(fs.i);
         continue;
       }
-      if (fs.skip) { if (fs.i < total) { fs.skipped.add(fs.i); fs.i++; } continue; }
+      if (fs.skip) {
+        if (fs.i < total) { $("fnote").textContent = `${say(fs.list[fs.i])}: skipped.`; fs.keys = fs.keys.filter((x) => x.index !== fs.i); fs.skipped.add(fs.i); fs.i = next(fs.i + 1); }
+        continue;
+      }
       if (!got) continue;
-      const limit = fs.info?.keyLimit || 999;
-      if (fs.keys.length >= limit && !fs.keys.some((x) => x.site === got.site)) {
+      // Two places at once: two keys, or one that is read in two places (then it does it again)
+      const pair = got.two === undefined ? "" : [got.site, got.two].sort((a, b) => a - b).join();
+      if (pair && !fs.echo && pair !== fs.pair) {
+        fs.pair = pair;
+        $("fnote").textContent = `Two keys went down at once. ${fs.i < total ? `Press only ${say(fs.list[fs.i])}.` : "Press one at a time."}`;
+        continue;
+      }
+      if (pair) fs.echo = true;
+      fs.pair = "";
+      const limit = fs.info?.keyLimit || 999, taken = fs.keys.find((x) => x.site === got.site);
+      if (fs.keys.length >= limit && !taken && !has(fs.i)) {
         $("fnote").textContent = `This Soul firmware holds ${limit} keys and all ${limit} are found. Press Finish and save; a key past ${limit} would do nothing.`;
         $("ffinish").classList.remove("hidden");
         continue;
       }
-      const taken = fs.keys.find((x) => x.site === got.site);
-      if (taken) {
-        $("fnote").textContent = `That was ${say(taken)} again (already found). ${fs.i < total ? `Press ${say(fs.list[fs.i])}.` : ""}`;
+      if (taken && taken.index !== fs.i) {
+        $("fnote").textContent = `That was ${say(taken)} again (already found). ${fs.i < total ? `Press ${say(fs.list[fs.i])}.` : ""} Was ${say(taken)} wrong? Click it on the picture to do it again.`;
         continue;
       }
       if (fs.i < total) {
         const k = fs.list[fs.i];
+        fs.keys = fs.keys.filter((x) => x.index !== fs.i);
         fs.keys.push({ ...k, site: got.site, delta: got.delta, pos: keyPos(k) });
         const place = fs.finder.wire ? `${got.site}` : `${siteStep(got.site)}.${siteAddr(got.site)}.${siteInput(got.site)}`;
         $("fnote").textContent = `${say(k)}: found (place ${place}).`;
-        fs.i++;
+        fs.i = next(fs.i + 1);
       } else {
         fs.extras++;
-        const maxY = Math.max(...fs.list.map((k) => k.y)) + 1;
+        const maxY = Math.max(...fs.list.slice(0, total).map((k) => k.y)) + 1;
         const k = { label: `Extra ${fs.extras}`, code: 0, fn: 1, x: fs.extras - 1, w: 1, y: maxY, index: total + fs.extras };
         fs.list.push(k);
         fs.keys.push({ ...k, site: got.site, delta: got.delta, pos: keyPos(k) });
@@ -752,12 +846,14 @@ export function createAt32UI(ctx) {
 
   async function finish() {
     if (!fs.keys.length) throw new FinderError("No keys were found.");
+    fs.keys.sort((a, b) => a.index - b.index); fs.abort = null;
     ctx.setBusy(true);
     $("fask").textContent = "Checking the fastest safe scan speed and saving.";
     const travel = Math.min(...fs.keys.map((k) => Math.abs(k.delta)));
     const timing = await fs.finder.tuneTiming(fs.keys.map((k) => k.site), travel, fs.keys);
     const block = fs.finder.buildBlock(fs.keys, { name: $("fname").value || "My keyboard", timing });
     await fs.finder.commit(block);
+    drop();
     try { await fs.finder.kb.cmd(1); } catch { /* restarting */ }   // libhmk COMMAND_REBOOT
     $("fask").textContent = "Saved. The keyboard restarts with its keys working.";
     status(`Key finder done: ${fs.keys.length} keys saved on the keyboard. Reconnecting…`, "ok");
@@ -772,7 +868,7 @@ export function createAt32UI(ctx) {
     if (!confirm("Forget this keyboard's wiring and set up its keys again?\n\nNo key works until that is done. Your Soul settings are reset.")) return;
     const f = new At32Finder(kb);
     await f.forget();
-    showFinder(f, await f.info());
+    await showFinder(f, await f.info());
   }
 
   // productName: the keyboard's USB product name, which says which chip the
