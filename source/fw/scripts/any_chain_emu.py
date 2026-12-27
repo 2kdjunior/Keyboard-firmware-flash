@@ -172,13 +172,9 @@ class F405(Common, F4):
         assert self.reg(DMA2 + 0x10) & 1 and self.reg(DMA2 + 0x14) == n, "the DMA is ready for them"
         assert not self.reg(DMA2) & 0x20
         self.settles.append((self.cycles - self.board.at) / self.us)
-        if self.fault == "wild" and self.is_live():
+        if self.fault == "wild" and n % 4 == 0 and all(len(set(ch[i:i + 4])) == 1 for i in range(0, n, 4)):
             v = [x ^ 0x155 for x in v]
         self.after(t, self.done, struct.pack(f"<{n}H", *v))
-
-    def is_live(self):
-        """What is out now is a live reading"""
-        return self.reg(DMA2 + 0x14) != sum(1 for s in self.board.sites if s // len(self.board.ch) == self.board.sel)
 
     def done(self, t, data):
         self.shadow[DMA2 + 0x10] &= ~1      # (it stops by itself)
@@ -195,6 +191,76 @@ class F401(F405):
 CHIPS = {"stm32f405": F405, "stm32f401": F401}
 
 
+def times_read(kb, us):
+    """How often each key is read (us between its turns), seen at the ADC"""
+    b, was, at, last = kb.board, kb.board.read, {}, {}
+
+    def read(ch, t, adc=0):
+        k = b.key_of.get(b.sel * len(b.ch) + b.ch.index(ch)) if b.sel is not None and ch in b.ch else None
+        if k is not None:
+            if t - last.get(k, -9999) > 5 * kb.us:  # (four conversions are one turn)
+                at.setdefault(k, []).append(t)
+            last[k] = t
+        return was(ch, t, adc)
+
+    b.read = read
+    kb.run_us(us)
+    b.read = was
+    return {k: (t[-1] - t[0]) / kb.us / (len(t) - 1) for k, t in at.items() if len(t) > 1}
+
+
+def skip_ms(kb, ms):
+    """Time goes by for the firmware (calibration, a key that has to be still)"""
+    for _ in range(ms // 15 + 1):           # (by more at once the scan would seem to stand still)
+        kb.uc.mem_write(kb.S["sa_ms"], struct.pack("<I", kb.r32(kb.S["sa_ms"]) + 15 & 0xFFFFFFFF))
+        kb.run_us(300)
+
+
+def live(Kb, names, every=1):
+    for name in names:
+        if name == "direct":                # (every sensor on an input of its own: nothing to come back to)
+            continue
+        kb = Kb(name, ms=25)
+        b, live_n = kb.board, lambda: kb.u8(kb.S["sa_live_set"] + 6)
+        us = max(300, bm.scan_us(kb, 4000)[0])
+        kb.run_us(35 * us)                  # (calibration: the filters settle for so many scans)
+        skip_ms(kb, 700)
+        kb.run_us(25 * us)
+        rest = times_read(kb, 8 * us)
+        plain = sum(rest.values()) / len(rest)
+        k, far = b.nk // 2, b.nk - 1
+        ok(live_n() in (0, 0xFF), f"{name}: nobody plays, the plain scan ({plain:.0f} us)")
+        b.press = {k: 0.6}                  # held
+        kb.run_us(12 * us)
+        n, t = live_n(), times_read(kb, 12 * us)
+        other = sum(v for i, v in t.items() if i != k) / (len(t) - 1)
+        ok(n == 1 and t[k] < 0.8 * plain and other <= 1.16 * plain,
+           f"  a held key is read every {t[k]:.0f} us, the others every {other:.0f} ({100 * other / plain - 100:+.0f} %)")
+        step = max(250, plain / 2)
+        for i in range(24):                 # one more moves
+            b.press = {k: 0.6, far: 0.1 + i * 0.02}
+            kb.run_us(step)
+        t = {}
+        for i in range(12):
+            b.press = {k: 0.6, far: 0.58 - i * 0.04}
+            for q, v in times_read(kb, 3 * step).items():
+                t.setdefault(q, []).append(v)
+        t = {q: sum(v) / len(v) for q, v in t.items()}
+        other = [v for i, v in t.items() if i not in (k, far)]
+        ok(t[far] < 0.75 * plain, f"  one that moves meanwhile every {t[far]:.0f} us, the held one every {t.get(k, 0):.0f}"
+           + (f", the others every {sum(other) / len(other):.0f}" if other else ""))
+        off = max(abs(x - y) for x, y in zip(kb.values(), b.want()))
+        kb.run_us(4 * us)
+        off = max(abs(x - y) for x, y in zip(kb.values(), b.want()))
+        ok(off <= 3 and kb.chain_on() and not kb.fails(), f"  every key right meanwhile (within {off} counts)")
+        # Live readings that are wrong: none any more, and the scan goes on
+        kb.fault = "wild"
+        kb.run_us(120 * us)
+        off = max(abs(x - y) for x, y in zip(kb.values(), b.want()))
+        ok(kb.u8(kb.S["sa_live_bad"]) == 2 and not live_n() and off <= 3 and kb.chain_on(),
+           "  live readings that never agree with the scan's: no more of them, the scan goes on")
+
+
 def main():
     chip = [a for a in sys.argv[1:] if "=" not in a][0]
     Kb = CHIPS[chip]
@@ -206,7 +272,10 @@ def main():
             print(f"{n:8} {'by itself' if kb.chain_on() else 'plain'}: {us:.0f} us, {kb.board.nk * 1e6 / us:,.0f} readings/s, "
                   f"the matrix takes one every {seen:.0f} us", flush=True)
         return
-    bm.checks(Kb, names, ms=0.4)
+    if OPT.get("live") != "only":
+        bm.checks(lambda n: Kb(n, ms=25), names, ms=0.4)
+    if OPT.get("live") != "0":
+        live(Kb, names)
     print(f"\n{len(bm.FAILS)} failed" if bm.FAILS else "\nall checks passed")
     sys.exit(1 if bm.FAILS else 0)
 

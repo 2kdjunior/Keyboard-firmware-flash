@@ -1486,16 +1486,17 @@ SA_LIVE static uint32_t sa_order_even(uint32_t every) {
   const uint32_t live = h->live_n, n = h->visits;
   const uint32_t moves = every == 1 ? sa_live_moves : 0;
   const uint32_t all = (1u << live) - 1u;
-  uint32_t times = moves ? 2 : 1;
-  if (times >= n)
-    times = 1; // (few and slow addresses)
+  // (Few and slow addresses, rows with switched power: one, and while keys are
+  // only held one every other scan)
+  const bool few = n < 7;
+  const uint32_t times = moves && !few ? 2 : 1, skip = few && !moves;
   // One address: its live readings and its own turn as far apart as they go
   uint32_t own = 0;
   if (live == 1)
     while (h->visit[own].to != h->live[0].to)
       own++;
   // As many scans as it takes for each to have had its turn
-  uint32_t scans = live == 1 ? 1 : 2u * live;
+  uint32_t scans = (live == 1 ? 1 : 2u * live) << skip;
   while (scans > 1 && scans * (n + times) > SA_SCHED_MAX)
     scans--;
   // After these addresses
@@ -1510,7 +1511,7 @@ SA_LIVE static uint32_t sa_order_even(uint32_t every) {
   for (uint32_t p = 0; p < scans; p++)
     for (uint32_t i = 0; i < n; i++) {
       h->sched[at++] = (uint8_t)i;
-      if (i != after[0] && (times == 1 || i != after[1]))
+      if ((p & skip) || (i != after[0] && (times == 1 || i != after[1])))
         continue;
       // Whose turn: one that moves, or every third time one that is held
       const uint32_t rest = all & ~moves;
@@ -1749,7 +1750,7 @@ SA_LIVE static void sa_live_agree(uint32_t k, int32_t raw16, bool early) {
 static struct {
   uint32_t seq, sum; // 1/16 counts
   int32_t was;
-  uint8_t k, n;
+  uint8_t k, n, key;
   bool again;
 } sa_agree;
 
@@ -1784,6 +1785,7 @@ static void sa_live_agree(uint32_t k, int32_t raw16) {
       }
     }
   }
+  sa_agree.key = sa_live_set.key[k];
   sa_agree.seq = seq;
   sa_agree.was = raw16;
 }
@@ -1839,7 +1841,15 @@ SA_LIVE void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
 #if defined(SA_EARLY_LIVE)
   memset(sa_agree, 0, sizeof(sa_agree));
 #elif defined(SA_LIVE_PROVED)
-  memset(&sa_agree, 0, sizeof(sa_agree));
+  // (The key that is being checked may only have another place in the list: with
+  // readings that are wrong the list changes all the time)
+  uint8_t now = 0;
+  while (now < n && keys[now] != sa_agree.key)
+    now++;
+  if (now == n)
+    memset(&sa_agree, 0, sizeof(sa_agree));
+  else
+    sa_agree.k = now;
 #endif
 #if defined(SA_LIVE_EVEN)
   uint32_t moves = 0, cols = 0; // (bits of addresses, and of columns)
