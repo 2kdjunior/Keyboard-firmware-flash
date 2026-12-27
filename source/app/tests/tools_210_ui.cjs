@@ -164,7 +164,10 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(sp.includes((4200 * N).toLocaleString("en-GB")), `Keyboard speed: ${4200 * N} key readings a second (4,200 scans x ${N} keys)`);
   ok(/8,000 Hz/.test(sp) && /0\.11 ms\s+From a key's reading to the PC/.test(sp), "Keyboard speed: polling rate, reading to PC");
   if (process.env.SHOT) await (await fast.$("#usbbox")).screenshot({ path: process.env.SHOT + "-fast.png" });
-  await fast.click("#usbgo");
+  // opened, and drawn again in the same moment: it stays open
+  await fast.click("#usbnums summary"); await fast.waitForTimeout(200);
+  await fast.evaluate(() => { document.querySelector("#usbnums").open = true; document.querySelector("#usbgo").click(); });
+  ok(await fast.$eval("#usbnums", (e) => e.open), "All the numbers stays open when the card is drawn again");
   await fast.waitForFunction(() => /Type for 4 seconds/.test(document.querySelector("#usbbox").innerText));
   ok(await fast.isDisabled("#usbgo"), "Measure: says to type, the button waits");
   await fast.waitForFunction(() => /Measure again/.test(document.querySelector("#usbbox").innerText), null, { timeout: 15000 });
