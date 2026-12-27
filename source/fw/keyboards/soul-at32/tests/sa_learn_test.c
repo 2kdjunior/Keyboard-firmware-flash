@@ -396,9 +396,9 @@ static uint32_t agree(double early_off, double late_off, uint32_t scans) {
       const uint32_t e = h->sched[i];
       if (e < SA_SCHED_LIVE)
         continue;
-      const bool early = e & SA_SCHED_EARLY;
+      const bool early = e != SA_SCHED_TURN && (e & SA_SCHED_EARLY);
       const uint32_t row = h->sched[i - 1];
-      if (row == c)
+      if (row == c && e != SA_SCHED_TURN)
         ok(false, "a live reading right after its own row");
       sa_live_t *const to = &h->ring[h->live_head % SA_LIVE_RING];
       to->before = early ? &h->visit[row] : NULL;

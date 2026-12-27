@@ -102,7 +102,8 @@ EMU = {
     "soul-at32/tests/check_vendor_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"]), ("soul-at32-ry", [E % "soul-at32-ry"])],
     "soul-at32/tests/kp_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"])],
     "soul-at32/tests/chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
-    "soul-at32/tests/chain_wiring_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"])],
+    "soul-at32/tests/chain_wiring_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"]),
+                                            ("soul-at32-ry", [E % "soul-at32-ry", "--early"])],
     "soul-at32/tests/lanes_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
     "soul-ch32v/tests/check_ch32v_emu.py": [(k, ["{b:%s}" % k]) for k in
                                             ("soul-ch32v", "soul-ch32v-96k", "soul-ch32v-xsyd", "soul-ch32v-mchose")],
@@ -258,7 +259,8 @@ def find_tests() -> list[Test]:
             runs = [(kb, [E % kb])]
         base = f.stem.removeprefix("check_").removesuffix("_emu")
         for build, args in runs:
-            add(Test(f"{build}/{base}", "emu", ["python3", r, *args], r, builds=[build], needs=["py:unicorn"], tree=True, timeout=600))
+            more = "_" + args[-1][2:] if args[-1].startswith("--") else ""
+            add(Test(f"{build}/{base}{more}", "emu", ["python3", r, *args], r, builds=[build], needs=["py:unicorn"], tree=True, timeout=600))
     add(Test("soul-v1/autobuild", "emu", ["sh", "-c",
              'node app/tests/autobuild_prep.mjs "$TMPDIR/cases" build "$0" "$1" && python3 fw/keyboards/soul-v1/tests/check_autobuild_emu.py "$TMPDIR/cases"',
              "{stock}", "{fake}"], "fw/keyboards/soul-v1/tests/check_autobuild_emu.py", builds=["soul-v1-k66", "soul-v1-k68"],

@@ -424,9 +424,21 @@ and every live key on its way. At most 6 keys, 3 of an address; each reading is 
 conversions. Every address keeps its whole
 settle time, so a scan of the other keys takes longer meanwhile.
 
+**Early live reading** (`soul-at32-ry` with row power switches, X68 HE). A row there needs most of
+0.2 ms. The keyboard measures by itself, while nobody types (none moves for 0.5 s; under a minute in
+the PC test), what share of the row before and of the key itself is there after 3/8 of the wait in
+use (else after 1/2, else 3/4), for each input and place in the visit, and then reads a live key that
+early and takes the rest of the row before off. The scan's own readings keep their whole wait. Nothing
+is saved: it is measured anew after each power-up, and live readings take the whole wait until then. An
+input that is not measured surely enough keeps the whole wait. A live reading of a key that stands
+still is compared with the scan's own: when 16 of them are more than 4 counts apart on average there is
+no early one until the next power-up, and when whole-wait ones are more than 8 apart, no live read.
+
 `DE 16 set on`: [2] 0 read, 1 set; [3] 1 on, 0 off. Reply: [1] 0 ok, 4 not saved; [2] on now;
 [3] 1 = the scan runs by itself (without that there is no live read either). Saved in the
-settings as `live_off` (0 = on, as older settings read). STATS (B3) [23] bit 2 says a build has
+settings as `live_off` (0 = on, as older settings read). [4] early live reading: the wait, us (0 = none now); [5] the wait being measured (0 =
+none); [6] 0 fine, 1 early readings did not agree, 2 live readings did not agree at all (both until the
+next power-up). STATS (B3) [23] bit 2 says a build has
 it. Elsewhere the op is refused (0xFF).
 
 ## Soul AT32: lighting (SCAN 13-19)
