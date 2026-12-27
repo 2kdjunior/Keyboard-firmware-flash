@@ -37,7 +37,10 @@ const mock = () => {
       remove(updater);
       const { fakeKeyboard } = await import("/fake.mjs");
       const fk = fakeKeyboard();
-      add(new Dev(0x1209, 0x0001, "Soul 68 HE", [0xffab], async (dd, q) => dd.reply(await fk(q))));
+      add(new Dev(0x1209, 0x0001, "Soul 68 HE", [0xffab], async (dd, q) => {
+        if (q[0] === window.__hold) { window.__hold = null; window.__held = true; await new Promise((r) => { window.__go = r; }); }   // this one's answer waits for __go()
+        dd.reply(await fk(q));
+      }));
     }, 300);
   });
   let fs = null;
@@ -174,6 +177,38 @@ const mock = () => {
   await p.click("#importundo");
   await p.waitForFunction(() => /Undone/.test(document.querySelector("#importresult").textContent));
   ok((await onnow()) === before, "Undo puts every setting back");
+  // Undo takes its turn: a save or another profile pressed while it writes comes after it, whole
+  const SET_ACT = 131, prof = async (n) => { await p.click(`#profseg [data-prof="${n - 1}"]`); await p.waitForFunction((n) => new RegExp(`Showing profile ${n}`).test(document.querySelector("#status").textContent), n); };
+  const says = (re) => p.waitForFunction((re) => new RegExp(re).test(document.querySelector("#status").textContent), re.source, { timeout: 8000 }).catch(async () => console.log("     status: " + await p.textContent("#status")));
+  const undoAnd = async (press) => {
+    await p.evaluate(() => document.querySelector("#importagain").click());
+    await p.evaluate(() => document.querySelector("#importgo").click());
+    await p.waitForFunction(() => /Done: profile 1/.test(document.querySelector("#importresult").textContent));
+    await p.evaluate((c) => { window.__held = false; window.__hold = c; document.querySelector("#importundo").click(); }, SET_ACT);
+    await p.waitForFunction(() => window.__held);
+    await p.evaluate((s) => document.querySelector(s).click(), press);
+    await p.waitForTimeout(200);
+    await p.evaluate(() => window.__go());
+    await p.waitForFunction(() => /Undone/.test(document.querySelector("#importresult").textContent));
+  };
+  await prof(2); const two = await onnow(); await prof(1);
+  await p.evaluate(() => document.querySelector("#presettype").click());
+  await says(/Typing setup in profile 1/);
+  const typing = await onnow();
+  await p.evaluate(() => document.querySelector("#presetundo").click());
+  await says(/undone/);
+  await undoAnd("#presettype");
+  await says(/Typing setup in profile 1/);
+  await prof(2); await prof(1);   // read again from the keyboard
+  ok(typing !== before && (await onnow()) === typing, "a quick setup pressed while Undo writes: whole, after it");
+  await p.evaluate(() => document.querySelector("#presetundo").click());
+  await says(/undone/);
+  ok((await onnow()) === before, "and its own Undo goes back to what the first Undo had put back");
+  await undoAnd('#profseg [data-prof="1"]');
+  await says(/Showing profile 2/);
+  ok((await onnow()) === two && (await p.$eval("#profile", (e) => e.value)) === "1", "another profile pressed while Undo writes: shown, with its own settings");
+  await prof(1);
+  ok((await onnow()) === before, "and Undo is whole on the first one");
   await p.screenshot({ path: "/tmp/ui-done.png", fullPage: false });
   ok(!errs.length, "no page errors " + JSON.stringify(errs));
   await b.close();

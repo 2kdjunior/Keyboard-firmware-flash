@@ -2087,7 +2087,7 @@ $("importgo").addEventListener("click", () => save(applyStock).catch((e) => stat
 $("importlater").addEventListener("click", () => { importHidden = true; $("importbox").classList.add("hidden"); if (document.body.classList.contains("fresh")) $("nextgo").click(); status("You can bring them across later from the Settings page."); });
 $("importagain").addEventListener("click", () => { importHidden = false; importUndo = null; $("importresult").innerHTML = ""; $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
   const v = stockForThis(); if (v) { v.applied = false; localStorage.setItem(STOCK_KEY, JSON.stringify(v)); } showImport(); $("importbox").scrollIntoView({ behavior: "smooth" }); });
-$("importundo").addEventListener("click", async () => {
+$("importundo").addEventListener("click", () => inTurn(async () => {   // for the profile it was brought to, whatever is shown by then
   const u = importUndo; if (!u || u.id !== kbId) return;
   try {
     await kb.setActuations(u.profile, 0, u.act);
@@ -2103,7 +2103,7 @@ $("importundo").addEventListener("click", async () => {
     $("importundo").classList.add("hidden");
     status("MadLions settings taken back off.", "ok");
   } catch (e) { status(`Undo failed: ${goneWords(e)}. ${kb ? "Press" : "Plug the keyboard back in, then press"} Undo again.`, "bad"); }
-});
+}));
 
 // Soul V1 boards: the keys, picture and keymap come from the board block the
 // program filled in when it built the firmware (read back over 0xCE)
