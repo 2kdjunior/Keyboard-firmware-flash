@@ -553,12 +553,17 @@ let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
 // changes half way: saves and profile changes take turns. A press while a
 // changed profile is still being read was meant for the last one: not done.
 let turn = Promise.resolve(), switching = 0, meeting = false;   // meeting: a keyboard just connected and is being read
+let missed = false;   // something was pressed meanwhile: said again when the profile is there
 const inTurn = (job) => { const p = turn.then(() => job()); turn = p.catch(() => {}); return p; };
-const save = (job) => (switching || meeting ? Promise.resolve(status("Not done: the profile was just changing. Press it again.", "bad")) : inTurn(job));
+const save = (job) => {
+  if (!switching && !meeting) return inTurn(job);
+  missed = true;
+  return Promise.resolve(status("Not done: the profile was just changing. Press it again.", "bad"));
+};
 // For a button that says nothing itself when it goes wrong
 const press = (job) => save(job).catch((e) => status(`Not saved: ${goneWords(e)}.${kb ? " Try again." : ""}`, "bad"));
 function showProfile(p) {
-  switching++;
+  if (!switching++) missed = false;
   let on = false;   // on: it is on the page, so a press from then on is meant for it (and waits its turn)
   const shown = () => { if (!on) { on = true; switching--; } };
   return inTurn(async () => { $("profile").value = p; try { await loadProfile(p, shown); } finally { $("profile").value = profile; shell.profiles(); } }).finally(shown);
@@ -1546,16 +1551,22 @@ function setSteps(list) {
   st("step1", found, !found); st("step2", soulOn, found && !soulOn); st("step3", false, soulOn);
   $("startsteps").classList.toggle("hidden", !!kb);
 }
-async function scan() {
-  if (busy) return;
+// The last look counts: an older one still waiting for a keyboard would put its
+// cards back, or add every card twice. Who waits for that one waits for the last.
+let scanTurn = 0, scanLast = null;
+function scan() { return busy ? Promise.resolve() : (scanLast = drawScan(++scanTurn)); }
+async function drawScan(my) {
   $("at32find")?.remove();
   const inRecovery = await at32ui.render();
+  if (my !== scanTurn) return scanLast;
   // The recovery-mode finder button lives under Other ways in
   const find = $("at32find");
   if (find) { find.textContent = "Find a keyboard in recovery (update) mode…"; $("otherrow").appendChild(find); $("at32rec").innerHTML = ""; }
   const list = await findKeyboards();
+  if (my !== scanTurn) return scanLast;
   if (inRecovery || !list.some((k) => k.kind === "soul") || list.some((k) => k.kind !== "soul")) boxes();
   await cfui.prepare(list).catch(() => {});
+  if (my !== scanTurn) return scanLast;
   setSteps(list);
   // Nothing found and nothing connected: the first-run picture with one button
   $("home").classList.toggle("empty", !kb && !at32Kb && !list.length && !inRecovery);
@@ -1602,7 +1613,11 @@ async function scan() {
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
       if (soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = soulUpd.state !== "older"; }
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
-      if (vendor === 0x20) actions.push(...(await import("./nationsui.mjs")).nationsSoulActions(link, { scan }));
+      if (vendor === 0x20) {
+        const N32H = await import("./nationsui.mjs");
+        if (my !== scanTurn) return scanLast;
+        actions.push(...N32H.nationsSoulActions(link, { scan }));
+      }
       else if (vendor) actions.push(...cfui.soulActions(link, vendor));
       else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link, soulOf(k)?.productName)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {
@@ -3081,7 +3096,8 @@ async function connected(transport, isPretend, device = null) {
     noPicture = b?.numKeys !== info.numKeys;
     useBoard(null, noPicture ? null : { ...b, named: true });
   } else useBoard(info.boardBlock ? await kb.boardBlock() : null);
-  if (info.numKeys && (noPicture || info.numKeys !== BOARD.numKeys)) {
+  // (A keyboard that tells its own wiring is right about it: numKeys is then only what its build has room for)
+  if (info.numKeys && !info.at32 && !info.boardBlock && (noPicture || info.numKeys !== BOARD.numKeys)) {
     // Another keyboard's picture would put every setting on the wrong key, also one with as many keys
     kb.n = info.numKeys;
     const p = await kb.profile(), maps = [];
@@ -3155,7 +3171,9 @@ async function connected(transport, isPretend, device = null) {
 }
 $("profile").addEventListener("change", async () => { const p = +$("profile").value, lost = $("savebar").classList.contains("dirty");
   try { await showProfile(p); } catch (e) { return status(`Profile ${p + 1} could not be read: ${goneWords(e)}.${kb ? ` Still on profile ${profile + 1}: try again.` : ""}`, "bad"); }
-  status(lost && !$("savebar").classList.contains("dirty") ? `Showing profile ${p + 1}. The change you had not saved is gone.` : `Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
+  const gone = lost && !$("savebar").classList.contains("dirty") ? " The change you had not saved is gone." : "";
+  if (missed) return status(`Showing profile ${p + 1}. What you pressed while it was changing was not done. Press it again.${gone}`, "bad");
+  status(gone ? `Showing profile ${p + 1}.${gone}` : `Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)

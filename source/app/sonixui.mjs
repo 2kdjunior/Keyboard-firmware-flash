@@ -189,15 +189,19 @@ async function install(dev, soul, st) {
   }
 }
 
+let drawing = 0;
 async function render() {
   if (!box) return;
+  const my = ++drawing;
   const dev = found(await devices());
+  if (my !== drawing || busy) return;   // a newer redraw, or a job that draws when it ends
   if (!dev) { box.innerHTML = ""; return; }
   const all = loadAll();
   const st = dev.kind === "loader" ? all[0] : all.find((x) => isFor(x, dev.vid, dev.pid));
   const backs = dev.kind === "loader" ? all : st ? [st] : [];
   const nameOf = (x) => x.model || `${hex4(x.vid)}:${hex4(x.pid)}`;
   const rec = st ? await recipeOf(st.bytes, st.sha256, st) : { recipe: null, why: "" };
+  if (my !== drawing || busy) return;
   recipeFor = rec.recipe;
   const name = dev.kind === "loader" ? "Sonix keyboard in update mode (0C45:7210)" : dev.model.name;
   box.innerHTML = `<div class="card" id="sonixcard">

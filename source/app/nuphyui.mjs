@@ -225,13 +225,15 @@ const wayBack = (soulOn) => `<div class="nuphyway" id="nuphyway">
   <p>${soulOn ? "From Soul: restart the keyboard in NuPhy's update mode (Soul's Restart in update mode button), then use NuPhy's updater or this box. " : ""}If Soul ever fails to start, unplug the keyboard and plug it back in: Soul's safety net sends it back to NuPhy's update mode (19F5:6F10), where both ways work.</p>
 </div>`;
 
+let drawing = 0;
 async function render() {
   if (!box || busy) return;
+  const my = ++drawing;   // a newer redraw counts, not this one
   if (!document.getElementById("nuphystyle")) {
     const s = document.createElement("style"); s.id = "nuphystyle"; s.textContent = STYLE; document.head.appendChild(s);
   }
   const all = await hidDevices();
-  if (busy) return;
+  if (busy || my !== drawing) return;
   const normals = all.filter((d) => d.vendorId === NUPHY_VID && d.productId === PID_AIR75HE);
   const updates = all.filter((d) => nuphyKind(d) === "update");
   const inst = get(KEY.inst);
@@ -240,7 +242,7 @@ async function render() {
 
   const ack = !!get(KEY.ack), ident = get(KEY.id), stock = savedStock();
   const file = await soulFile();
-  if (busy) return;
+  if (busy || my !== drawing) return;
   const fileTxt = `${FIRMWARE_NUPHY.name} ${FIRMWARE_NUPHY.version}`;
   const notBuilt = file ? "" : ": not built yet";
   const A = [];   // [label, fn | null, cls]

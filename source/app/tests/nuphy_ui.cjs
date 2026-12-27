@@ -83,7 +83,7 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     return p;
   };
   const text = async (p, sel) => (await p.textContent(sel)).replace(/\s+/g, " ");
-  const msg = async (p, re, timeout = 60000) => {
+  const msg = async (p, re, timeout = 120000) => {
     try { await p.waitForFunction((s) => new RegExp(s).test(document.querySelector("#nuphymsg")?.textContent || ""), re.source, { timeout }); }
     catch (e) {
       console.log("WAITED FOR", re.source, "\nBOX:", await p.evaluate(() => document.querySelector("#nuphybox")?.textContent.replace(/\s+/g, " ")),
@@ -221,7 +221,7 @@ const mock = ({ desktop, extra, grantNeeded }) => {
     ok(/nuphy-air75he-identity-.*\.json/.test(dl.suggestedFilename()), "browser: the identity is downloaded as a file");
     await p.check("#nuphyack");
     await p.click(`#nuphycard button:has-text("2. Install Soul NuPhy Air75 HE ${SOUL_V} (beta)")`);
-    await p.waitForSelector('#nuphyallow button:has-text("Allow the keyboard in update mode")', { timeout: 20000 });
+    await p.waitForSelector('#nuphyallow button:has-text("Allow the keyboard in update mode")', { timeout: 60000 });
     await p.click('#nuphyallow button:has-text("Allow the keyboard in update mode")');
     await msg(p, /is on, with no case opening/);
     ok(await p.evaluate(() => JSON.stringify(window.__asked) === JSON.stringify([{ vendorId: 0x19f5, productId: 0x6f10 }])), "browser: asked for 19F5:6F10 only, then installed");

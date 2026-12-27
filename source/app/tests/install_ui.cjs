@@ -81,7 +81,7 @@ const mock = () => {
   p.on("console", (m) => { if (m.type() === "error") errs.push(m.text()); });
   await p.addInitScript(mock);
   await p.goto("http://127.0.0.1:" + (process.env.PORT || 8768) + "/?boxes");
-  await p.waitForSelector(".dev");
+  await p.waitForSelector("#devs .dev");
   const devs = (await p.textContent("#devs")).replace(/\s+/g, " ");
   ok(/MAD68 HE Limited/.test(devs) && /Supported/.test(devs) && !/mouse/i.test(devs), "finds the stock MAD68 HE Limited, says it is supported, ignores the mouse");
   ok(await p.isHidden("#settings"), "settings stay hidden until a Soul keyboard is connected");

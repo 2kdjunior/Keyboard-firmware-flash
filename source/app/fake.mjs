@@ -311,7 +311,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.GET_RGB: if (opts.instant) return refuse(); r.set([...st.rgb.slice(0, 5), BOARD.effects.length, 255, st.rgb[5]], 1); break;
       case CMD.SET_RGB: if (out[1] >= BOARD.effects.length) return refuse(); st.rgb = [...out.slice(1, 7)]; break;
       case CMD.SOUL_INFO: {
-        r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
+        r.set([83, 79, 85, 76, 3, a32 ? 110 : N, P, 4, st.rec ? 1 : 0], 1);   // (Soul AT32 has room for 110 keys, whatever its wiring says)
         const s = Math.floor(recSeconds());
         r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? (opts.fw && opts.fw < "2.15" ? 7 : 8) : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }

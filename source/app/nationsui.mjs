@@ -169,9 +169,12 @@ export function nationsSoulActions(link, { scan = () => {} } = {}) {
   ];
 }
 
+let drawing = 0;
 async function render() {
   if (!box) return;
+  const my = ++drawing;
   const list = await devices();
+  if (my !== drawing || busy) return;   // a newer redraw, or a job that draws when it ends
   const stock = pickStockHid(list) || list.find(isMagger60) || null, boot = list.find(isBootloader) || null;
   if (!stock && !boot && !pending && !msg.text) { box.innerHTML = ""; return; }
   const st = load();
