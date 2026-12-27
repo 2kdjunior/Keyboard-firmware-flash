@@ -439,7 +439,7 @@ export function createSettingsCost(ctx) {
     $("csgo").addEventListener("click", () => (running ? stop(true) : start()));
     $("csclear")?.addEventListener("click", () => { data = new Map(); results = new Map(); done = ""; lost = false; draw(); });
     $("csundo")?.addEventListener("click", doUndo);
-    box.querySelectorAll("[data-csuse]").forEach((b) => b.addEventListener("click", () => useThis(+b.dataset.csuse)));
+    box.querySelectorAll("[data-csuse]").forEach((b) => b.addEventListener("click", () => ctx.save(() => useThis(+b.dataset.csuse))));
   }
   function keyBlock(k) {
     const r = results.get(k), d = data.get(k) || { presses: [], unfired: [] };

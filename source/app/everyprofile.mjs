@@ -13,27 +13,32 @@ export const STORE = "soul-keys-every-profile";
 // maps[p]: profile p's codes on one layer; from: the profile shown; list:
 // [[key, code]] to write; together: all or nothing per profile (a swap).
 // -> { writes: [[profile, key, was, code]], changed: profiles that get it,
-//      skipped: profiles with their own key there }
+//      already: profiles where it was so before, skipped: profiles with their
+//      own key there }
 export function planProfiles(maps, from, list, together = false) {
-  const writes = [], changed = [], skipped = [];
+  const writes = [], changed = [], already = [], skipped = [];
   maps.forEach((m, p) => {
     // a profile that has the new code already is not one with its own key
-    const fits = list.map(([k, v]) => p === from || m[k] === maps[from][k] || m[k] === v);
-    const none = together && !fits.every(Boolean);
-    if (none || !fits.every(Boolean)) skipped.push(p);
-    const take = none ? [] : list.filter((x, i) => fits[i]);
-    if (take.length) changed.push(p);
-    for (const [k, v] of take) if (m[k] !== v) writes.push([p, k, m[k], v]);
+    if (list.every(([k, v]) => m[k] === v)) { already.push(p); return; }
+    const old = ([k]) => p === from || m[k] === maps[from][k];
+    // a swap looks at the keys together: a profile with one of the two codes
+    // on both keys has its own there
+    const take = together ? (list.every(old) ? list : []) : list.filter((x) => old(x) || m[x[0]] === x[1]);
+    if (take.length < list.length) skipped.push(p);
+    const mine = take.filter(([k, v]) => m[k] !== v);
+    if (mine.length) changed.push(p);
+    for (const [k, v] of mine) writes.push([p, k, m[k], v]);
   });
-  return { writes, changed, skipped };
+  return { writes, changed, already, skipped };
 }
 
 const profiles = (list) => {
   const n = list.map((p) => p + 1);
   return n.length === 1 ? `profile ${n[0]} has its own key there` : `profiles ${n.slice(0, -1).join(", ")} and ${n.at(-1)} have their own keys there`;
 };
-export const planWords = ({ changed, skipped }, total) => (!skipped.length ? `Changed on all ${total} profiles.`
-  : `Changed on ${changed.length} profile${changed.length === 1 ? "" : "s"}; ${profiles(skipped)}.`);
+export const planWords = ({ changed, already = [], skipped }, total) => (changed.length === total ? `Changed on all ${total} profiles.`
+  : already.length === total ? `It was so on all ${total} profiles already.`
+  : [`Changed on ${changed.length} profile${changed.length === 1 ? "" : "s"}`, already.length && `${already.length} had it already`, skipped.length && profiles(skipped)].filter(Boolean).join("; ") + ".");
 
 addStyle("f31-everyprofile", `
   #kmline { display:flex; align-items:center; gap:8px 16px; flex-wrap:wrap; margin:-4px 0 12px; }

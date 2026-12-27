@@ -14,7 +14,7 @@ export function testReport(ctx, { keyTest, calib, ghost, desk, events, firmware,
   else {
     line(`   ${calib.verdict.text}`);
     for (const r of calib.result.keys) if (r.grade !== "quiet" || !r.reached || r.odd)
-      line(`   ${name(r.k)}: ${[r.grade === "noisy" ? "noisy" : r.grade === "some" ? "a little noisy" : "", !r.reached ? "not pressed all the way" : "", r.odd ? `reads ${Math.round(r.ratio * 100)}% of the usual range` : ""].filter(Boolean).join(", ")}. Safe from ${r.mm.toFixed(2)} mm, fires at ${mm(ctx.act[r.k]?.point ?? 0)}. Noise ${r.pp} counts, range ${r.span}.`);
+      line(`   ${name(r.k)}: ${[r.grade === "noisy" ? "noisy" : r.grade === "some" ? "a little noisy" : r.none === "moved" ? "moved with nobody touching it" : r.none ? "range not measured" : "", !r.reached ? "not pressed all the way" : "", r.odd ? `reads ${Math.round(r.ratio * 100)}% of the usual range` : ""].filter(Boolean).join(", ")}. ${r.none ? "No safe point" : `Safe from ${r.mm.toFixed(2)} mm`}, fires at ${mm(ctx.act[r.k]?.point ?? 0)}. Noise ${r.pp} counts, range ${r.span}.`);
   }
   line("", "3. Does one key set off its neighbour?");
   if (!ghost?.report) line("   Not checked. (Test, Check keys, Check for ghosts)");
