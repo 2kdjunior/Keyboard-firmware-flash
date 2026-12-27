@@ -52,9 +52,10 @@ static void advanced_key_null_bind(const advanced_key_event_t *event) {
 
   case AK_EVENT_TYPE_RELEASE:
     if (state->is_pressed[index]) {
-      // Also release the key if it is registered
-      layout_unregister(keys[index], state->keycodes[index]);
+      // Also release the key if it is registered. No longer pressed first:
+      // `layout_unregister` keeps a keycode a Null Bind still holds
       state->is_pressed[index] = false;
+      layout_unregister(keys[index], state->keycodes[index]);
     }
     state->keycodes[index] = KC_NO;
     break;
@@ -117,8 +118,8 @@ static void advanced_key_null_bind(const advanced_key_event_t *event) {
   // Bind resolution. Releases go first so the report never has both keys.
   for (uint32_t i = 0; i < 2; i++) {
     if (!is_pressed[i] & state->is_pressed[i]) {
-      layout_unregister(keys[i], state->keycodes[i]);
       state->is_pressed[i] = false;
+      layout_unregister(keys[i], state->keycodes[i]);
     }
   }
   for (uint32_t i = 0; i < 2; i++) {
@@ -133,7 +134,11 @@ bool advanced_key_null_bind_holds(uint8_t keycode) {
   if (keycode == KC_NO)
     return false;
   for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
-    if (CURRENT_PROFILE.advanced_keys[i].type != AK_TYPE_NULL_BIND)
+    const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];
+    if (ak->type == AK_TYPE_TAP_HOLD && ak->tap_hold.hold_keycode == keycode &&
+        ak_states[i].tap_hold.stage == TAP_HOLD_STAGE_HOLD)
+      return true;
+    if (ak->type != AK_TYPE_NULL_BIND)
       continue;
     const ak_state_null_bind_t *state = &ak_states[i].null_bind;
     for (uint32_t j = 0; j < 2; j++)
@@ -257,8 +262,11 @@ static void advanced_key_tap_hold(const advanced_key_event_t *event) {
         // We only perform the tap action if the release action was
         // successfully.
         layout_register(event->key, tap_hold->tap_keycode);
-    } else if (state->stage == TAP_HOLD_STAGE_HOLD)
+    } else if (state->stage == TAP_HOLD_STAGE_HOLD) {
+      // (no longer held first: see `advanced_key_null_bind_holds`)
+      state->stage = TAP_HOLD_STAGE_NONE;
       layout_unregister(event->key, tap_hold->hold_keycode);
+    }
     state->stage = TAP_HOLD_STAGE_NONE;
     break;
 
@@ -709,11 +717,13 @@ void advanced_key_clear(void) {
 
     switch (SOUL_AK_KIND(ak->type)) {
     case AK_TYPE_NULL_BIND:
-      if (state->null_bind.is_pressed[0])
-        layout_unregister(ak->key, state->null_bind.keycodes[0]);
-      if (state->null_bind.is_pressed[1])
-        layout_unregister(ak->null_bind.secondary_key,
-                          state->null_bind.keycodes[1]);
+      // (no longer pressed first, as above)
+      for (uint32_t j = 0; j < 2; j++)
+        if (state->null_bind.is_pressed[j]) {
+          state->null_bind.is_pressed[j] = false;
+          layout_unregister(j ? ak->null_bind.secondary_key : ak->key,
+                            state->null_bind.keycodes[j]);
+        }
       break;
 
     case AK_TYPE_DYNAMIC_KEYSTROKE:
@@ -731,8 +741,10 @@ void advanced_key_clear(void) {
       break;
 
     case AK_TYPE_TAP_HOLD:
-      if (state->tap_hold.stage == TAP_HOLD_STAGE_HOLD)
+      if (state->tap_hold.stage == TAP_HOLD_STAGE_HOLD) {
+        state->tap_hold.stage = TAP_HOLD_STAGE_NONE;
         layout_unregister(ak->key, ak->tap_hold.hold_keycode);
+      }
       break;
 
     case AK_TYPE_TOGGLE:
