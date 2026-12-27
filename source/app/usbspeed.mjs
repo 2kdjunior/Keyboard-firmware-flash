@@ -141,6 +141,7 @@ export function createUsbSpeed(ctx, more) {
       ctx.status(`The polling rate was not changed: ${e.message}`, "bad");
       return draw();
     }
+    now = null;   // (answered: the bar goes now, draw() asks the keyboard again)
     if (!s.restart || ctx.pretend) {
       setBusy(false);
       ctx.status(`Polling rate ${rate.toLocaleString("en-US")} Hz saved.`, "ok");
