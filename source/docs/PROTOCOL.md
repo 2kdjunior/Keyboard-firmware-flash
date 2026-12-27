@@ -54,8 +54,8 @@ Keycode 0xF8 was the Tournament mode key (2.07 to 2.13). It is reserved (SP_RESE
 The misclick key is keycode 0xF9 (SP_MISCLICK, 2.08): it marks the last key that fired early
 in the last 2 s (never itself) one step stricter, like B1 with 255, and sends nothing.
 
-"Check my keys" (D6; MAD68 HE Limited, `soul-at32-ml2`, `soul-at32-ry`, Soul Instant 68; elsewhere D6
-only measures). For 3 minutes from a start (1) each key's bottom-out value is its deepest settled
+"Check my keys" (D6; MAD68 HE Limited, Soul Instant 68, `soul-at32-ml2`, `soul-at32-ry`, `w669-at32`,
+`soul-any-at32f405`; elsewhere D6 only measures, and 2 is OK and does nothing). For 3 minutes from a start (1) each key's bottom-out value is its deepest settled
 reading, lower than before or higher (60 to 200 % of its travel at the start). Since r9 that is only a
 try. The program sends:
 1. `D6 1`, waits with the hands off, and reads the idle numbers once (`D6 0` from key 0 to the last);
