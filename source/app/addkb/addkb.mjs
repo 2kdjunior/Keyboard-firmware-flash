@@ -15,6 +15,7 @@
 //   soul()          null, or { setUp } for the Soul keyboard connected now
 //   link()          the connection to it (app/protocol.mjs Keyboard)
 //   done()          the owner is finished: go to the settings
+//   leave()         the owner does not want to add a keyboard after all
 import { waysFor, bestWay, describe, NEED, BADGE, BACK, partOf } from "../route.mjs";
 import { SOUL_USB, identify, KNOWN_VIDS } from "../devices.mjs";
 import { cleanSerial } from "../kbid.mjs";
@@ -30,9 +31,12 @@ import { CSS } from "./style.mjs";
 const STEPS = ["Plug in", "Save the way back", "Install", "Check your keys"];
 const STEP_OF = { settings: 0, wait: 1, pick: 1, found: 1, never: 1, save: 2, record: 2, reading: 2, refused: 2, needstock: 2, learned: 2, proof: 2, proofgood: 2, prooffail: 2,
   install: 3, ready: 3, cantfit: 3, writing: 3, cut: 3, nosoul: 3, start: 4, finder: 4, keys: 4, done: 4, back: 4, backing: 4, backdone: 4, backfail: 4 };
+// What a browser says when the cable comes out
+const GONE = /Failed to (?:execute|write|read|open|send|receive)|not open|disconnected|went away|did not answer|stopped answering/i;
 // Screens that end a try, well or badly: each gets "Tell us how it went"
 const TELL = { done: "worked", back: "failed", install: "", refused: "failed", prooffail: "failed", cantfit: "failed", cut: "failed", nosoul: "failed", backfail: "failed" };
 const MS = { poll: 250, back: 25000, soul: 25000, tick: 400, attach: 4000, settle: 400 };
+const NAMED = ["settings", "save", "install", "record", "learned", "proof", "ready", "writing", "cut", "nosoul", "back", "backing", "backfail"];   // these say which keyboard, small, above the title
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const isSoul = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId;
@@ -70,15 +74,20 @@ export function mountAddKb(el, env = {}) {
       const id = identify(d.vendorId, d.productId);
       if (!id && !maybeKeyboard(d)) continue;
       const k = keyOf(d.vendorId, d.productId);
-      if (!seen.has(k)) seen.set(k, { key: k, vid: d.vendorId, pid: d.productId, name: d.productName || "", collections: [], listed: !!id });
+      if (!seen.has(k)) seen.set(k, { key: k, vid: d.vendorId, pid: d.productId, name: d.productName || "", collections: [], listed: !!id, two: false });
       const f = seen.get(k);
+      // The same maker's channel twice: two of these keyboards
+      const own = (d.collections || []).some((c) => c.usagePage >= 0xff00) && d.collections.map((c) => `${c.usagePage}/${c.usage}`).join();
+      if (own) { f.own ||= new Set(); f.two ||= f.own.has(own); f.own.add(own); }
       f.name ||= d.productName || "";
       f.collections.push(...(d.collections || []));
     }
     const list = [...seen.values()];
     return list.some((f) => f.listed) ? list.filter((f) => f.listed) : list;
   }
-  const soulHere = async () => (await hidList()).some(isSoul);
+  // (while another keyboard is added, the Soul ones that were there already don't count)
+  const newSoul = async () => (await hidList()).find((d) => isSoul(d) && !S.others?.has(d));
+  const soulHere = async () => !!(await newSoul());
   const here = async (key) => [...await hidList(), ...await usbList()].some((d) => keyOf(d.vendorId, d.productId) === key);
   async function waitFor(test, limit) {
     for (let t = 0; t <= limit; t += ms.poll) { if (await test()) return true; await sleep(ms.poll); }
@@ -119,11 +128,12 @@ export function mountAddKb(el, env = {}) {
   // a step that expects the keyboard to come and go.
   async function refresh() {
     const run = ++S.run;
-    const list = await look();
+    const list = await look(), soulIn = await soulHere();
     if (run !== S.run) return;
     S.list = list;
+    if (S.others && !list.some((f) => identify(f.vid, f.pid)?.kind === "soul")) S.others = null;   // all unplugged: the next one is just a keyboard
     if (await halfWay(list)) return;
-    if (list.some((f) => identify(f.vid, f.pid)?.kind === "soul") && !["finder", "keys", "done", "back", "backing", "backfail", "start"].includes(S.screen)) {
+    if (soulIn && !["finder", "keys", "done", "back", "backing", "backfail", "start"].includes(S.screen)) {
       if (["writing", "proof", "reading"].includes(S.screen)) return;   // that step waits for it by itself
       const last = st.last();
       if (last?.vid != null) { S.key = last.key; S.facts = factsFor({ key: last.key, vid: last.vid, pid: last.pid, name: last.name }); S.info = describe(S.facts); S.ways = waysFor(S.facts); S.way = S.ways.find((w) => w.id === last.way) || null; S.learned = st.learned(S.key); }
@@ -138,7 +148,9 @@ export function mountAddKb(el, env = {}) {
     }
     const rest = list.filter((f) => identify(f.vid, f.pid)?.kind !== "soul");
     if (!rest.length) return S.screen === "wait" ? undefined : go("wait");
-    if (["found", "never"].includes(S.screen) && rest.some((f) => f.key === S.key)) return;
+    if (["found", "never"].includes(S.screen) && rest.some((f) => f.key === S.key && f.two === S.facts.two)) return;
+    const same = ["found", "never"].includes(S.screen) && rest.find((f) => f.key === S.key);
+    if (same) return choose({ ...same, devId: S.facts.devId });
     if (rest.length === 1 && (rest[0].listed || st.learned(rest[0].key))) return choose(rest[0]);   // one we know, or learned before
     go("pick");
   }
@@ -161,7 +173,7 @@ export function mountAddKb(el, env = {}) {
     const buttons = v.main || more.length ? `<div class="akb-do">${v.main ? `<button type="button" class="primary akb-go" ${v.main[2] ? "disabled" : ""}>${esc(v.main[0])}</button>` : ""}${act(more)}</div>` : "";
     el.innerHTML = `<div class="akb" data-screen="${S.screen}">
       <ol class="akb-steps${step && !["back", "backing", "backdone", "backfail"].includes(S.screen) ? "" : " hidden"}">${STEPS.map((t, i) => `<li class="${i + 1 < step ? "akb-past" : i + 1 === step ? "akb-now" : ""}${S.screen === "never" && i ? " akb-off" : ""}" ${i + 1 === step ? 'aria-current="step"' : ""}>${i + 1}. ${t}</li>`).join("")}</ol>
-      <div class="akb-main${v.mid ? " akb-mid" : ""}">${v.html}
+      <div class="akb-main${v.mid ? " akb-mid" : ""}">${NAMED.includes(S.screen) && S.info?.name ? `<p class="akb-who">${esc(S.info.name)}</p>` : ""}${v.html}
         <div class="akb-flash"></div>
         <div class="akb-box"></div>
         <div class="akb-say" role="status" aria-live="polite"></div>
@@ -180,7 +192,7 @@ export function mountAddKb(el, env = {}) {
     openFeedback({ result: TELL[S.screen], keyboard: S.info?.name, usb: S.info?.usb, chip: S.learned?.chip || S.info?.chip, way: S.way?.title, step: `${STEPS[(STEP_OF[S.screen] ?? 1) - 1]} (${S.screen})`,
       error: S.screen === "back" ? "Some keys are wrong" : failed || $(".akb-say.akb-bad") ? [failed ? S.why : "", said].filter(Boolean).join(" ") : "" });
   }
-  const say = (text = "", kind = "") => { const s = $(".akb-say"); if (s) { s.textContent = text; s.className = `akb-say${kind === "bad" ? " akb-bad" : kind === "ok" ? " akb-good" : ""}`; } };
+  const say = (text = "", kind = "") => { const s = $(".akb-say"); if (s) { delete s.dataset.away; s.textContent = text; s.className = `akb-say${kind === "bad" ? " akb-bad" : kind === "ok" ? " akb-good" : ""}`; } };
   async function run(fn) {
     try { await fn(); } catch (e) { console.debug("[addkb]", e); say(e.message, "bad"); }
   }
@@ -196,7 +208,7 @@ export function mountAddKb(el, env = {}) {
   function otherWays() {
     const rest = S.ways.filter((w) => w !== S.way && w.id !== S.way?.id);
     const one = (w) => `<div class="akb-alt"><div><b>${esc(w.title)}</b><p>${esc(w.line)}${w.refused ? ` ${esc(w.refused)}` : ""}</p></div>${w.go ? `<button type="button" class="small" data-way="${w.id}">Use this way</button>` : ""}</div>`;
-    return `<details class="akb-fold"><summary>Other ways</summary><div class="akb-foldin">${rest.map(one).join("")}
+    return `<details class="akb-fold"><summary>Other ways for this keyboard</summary><div class="akb-foldin">${rest.map(one).join("")}
       <div class="akb-alt"><div><b>Got a file from another owner?</b><p>If somebody shared what they learned about this keyboard, open it here. It tells Soul HE what to send to your keyboard, so only use one from a person you trust.</p></div><button type="button" class="small" data-open-learned>Open the file</button></div></div></details>`;
   }
   const wireFold = () => { const b = $("[data-open-learned]"); if (b) b.onclick = () => run(importLearned); };
@@ -211,6 +223,7 @@ export function mountAddKb(el, env = {}) {
   }
 
   //-------------------------------------------------------------- box screens
+  const CUT = "The keyboard went away before it was done. Plug it back in, then press Install Soul again. It may not type until then.";
   // Bring a brand box in; watch the page's own messages while it works
   function useBox(id, into, job) {
     const any = host.show(id, into);
@@ -219,7 +232,7 @@ export function mountAddKb(el, env = {}) {
     const s = document.getElementById("status");
     if (s) {
       const was = s.textContent;
-      statusWatch = new MutationObserver(() => { if (s.textContent && s.textContent !== was) { say(s.textContent, s.className); S.statusOk = s.classList.contains("ok") && !!S.pressed; } });
+      statusWatch = new MutationObserver(() => { if (s.textContent && s.textContent !== was && !s.classList.contains("gone")) { const bad = s.classList.contains("bad"); say(bad && S.screen === "install" && S.pressed && GONE.test(s.textContent) && !/Nothing was/.test(s.textContent) ? CUT : s.textContent, bad ? "bad" : s.className); S.statusOk = s.classList.contains("ok") && !!S.pressed; if (bad) s.classList.add("gone"); } });   // said here: not a second time at the bottom
       statusWatch.observe(s, { childList: true, characterData: true, subtree: true, attributes: true });
     }
     if (!any) say("This part is not on this page. Use another way.", "bad");
@@ -227,19 +240,32 @@ export function mountAddKb(el, env = {}) {
   }
   const isFlashing = () => document.body.classList.contains("flashing");
   // The big button presses the box's own button. jobs: tried in this order
-  function drive(id, jobs, labels, { onSaved } = {}) {
+  function drive(id, jobs, labels, { onSaved, lead = {} } = {}) {
     S.pressed = null; S.statusOk = false;
-    const b = $(".akb-go");
+    const b = $(".akb-go"), p = $(".akb-lead"), words = p?.textContent;
+    let away = 0;
     const find = () => { for (const j of jobs) { const x = host.button(id, j); if (x) return [j, x]; } return [null, null]; };
     const upd = () => {
       if (!b.isConnected) return;
       if (onSaved?.()) return;
-      const [job] = find();
+      const [job, x] = find();
       b.disabled = !job || isFlashing();
-      if (job) b.textContent = labels[job];
+      // The maker has no file to save: the box's button asks for one instead
+      const as = job === "save" && /Choose|I have/.test(x.textContent) ? "file" : job;
+      if (job && b.textContent !== labels[as]) b.textContent = labels[as];
+      if (p && job) { const t = lead[as] || words; if (p.textContent !== t) p.textContent = t; }
+      gone(!job && !isFlashing());
       const d = $(".akb-details");
       if (d && !job && !isFlashing() && !S.opened && S.waited++ > 6) { d.open = true; S.opened = true; }
     };
+    // Nothing to press because the keyboard is not there: say so, and take it back when it is
+    async function gone(maybe) {
+      const out = maybe && !(await here(S.key)) && !(await soulHere());
+      away = out ? away + 1 : 0;
+      const s = $(".akb-say");
+      if (away === 2 && s && !s.textContent) { say(`The ${S.info.name} is not plugged in. Plug it back in to go on.`); s.dataset.away = 1; }
+      else if (!away && s?.dataset.away) say("");
+    }
     S.waited = 0; S.opened = false;
     b.onclick = () => { const [job, x] = find(); if (x) { S.pressed = job; S.statusOk = false; say(""); x.click(); setTimeout(upd, 50); } };
     upd(); tick = setInterval(upd, ms.tick);
@@ -249,8 +275,15 @@ export function mountAddKb(el, env = {}) {
   const saved = () => savedCopy(ls, { ...S.facts, box: S.way.box });
 
   //------------------------------------------------------------------ screens
+  const notNow = () => (S.others ? ["Not now", leave] : null);
+  // The same model twice: nothing here could tell which one is meant
+  const twoLine = () => (S.facts?.two ? `<p class="akb-two">It looks like two of these are plugged in. Unplug the other one first.</p>` : "");
+  // One USB number for many models: only the keyboard itself can say which
+  const askFirst = () => S.way?.box === "devs" && S.facts?.vid !== 0x373b && S.facts?.devId == null;
   const SCREENS = {
     wait: () => {
+      if (S.others) return { mid: true, html: `${board("65")}<div><h2>Plug in the other keyboard</h2><p>Use its cable. The one you have now can stay plugged in.</p></div>${desktop ? `<span class="akb-wait">Watching for it</span>` : ""}`,
+        main: desktop ? null : ["Choose your keyboard", askBrowser], more: [notNow()] };
       const last = st.last();
       const carry = last?.name && last.screen !== "done" ? `Plug the ${last.name} back in to carry on.` : "Use the cable, not wireless. Soul HE finds it by itself.";
       return { mid: true, html: `${board("65")}<div><h2>Plug in your keyboard</h2><p>${esc(carry)}</p></div>${desktop ? `<span class="akb-wait">Watching for your keyboard</span>` : ""}`,
@@ -259,18 +292,18 @@ export function mountAddKb(el, env = {}) {
     pick: () => ({
       html: `<div><h2>${S.list.length > 1 ? "Which one is your keyboard?" : "Is this your keyboard?"}</h2><p>${S.list.some((f) => f.listed) ? "More than one is plugged in." : "Soul HE has not seen it before. That is fine, pick it to go on."}</p></div>
         <div class="akb-list">${S.list.map((f, i) => `<button type="button" data-pick="${i}"><span>${esc(describe(f).name)}</span><small>USB ${f.key.replace("-", ":")}</small></button>`).join("")}</div>`,
-      more: [desktop ? null : ["It's not in the list", askBrowser], ["Which keyboards work?", openCheck]],
+      more: [desktop ? null : ["It's not in the list", askBrowser], ["Which keyboards work?", openCheck], notNow()],
       ready() { el.querySelectorAll("[data-pick]").forEach((b) => { b.onclick = () => run(() => choose(S.list[+b.dataset.pick])); }); },
     }),
     found: () => {
       const w = S.way, i = S.info;
       const chips = [i.chip && `Chip: ${esc(i.chip)}`, `USB ${i.usb}`, S.facts.copy && "Stock firmware saved"].filter(Boolean);
       return {
-        html: `<div class="akb-pair"><div><h2>${esc(i.name)}</h2><p>${esc(i.line)}</p><ul class="akb-tags">${chips.map((t) => `<li class="akb-tag">${t}</li>`).join("")}</ul></div>${board(shapeOf(i.name))}</div>
-          <div class="akb-way"><h3>${esc(w.title)}</h3><p>${esc(w.line)} ${BACK[w.back]}</p>
+        html: `<div class="akb-pair"><div><h2>${esc(i.name)}</h2><p>${askFirst() ? "Many models share this USB number. Soul HE asks it which model it is." : esc(i.line)}</p><ul class="akb-tags">${chips.map((t) => `<li class="akb-tag">${t}</li>`).join("")}</ul></div>${board(shapeOf(i.name))}</div>
+          ${twoLine()}<div class="akb-way"><h3>${esc(w.title)}</h3><p>${esc(w.line)} ${w.installs === false || w.kind === "settings" || w.box === "sonix" ? "" : "Soul takes the place of the maker's firmware and app. "}${BACK[w.back]}</p>
             <ul class="akb-tags">${badge(w)}<li class="akb-tag">${w.caseOpen ? "Case opened once" : "Case stays shut"}</li></ul>
             <p class="akb-small">${BADGE[w.tested].why}${w.needs.length > 1 ? ` You need: ${w.needs.filter((n) => n !== "tick" && n !== "case").map((n) => NEED[n].replace(/^(The|A)/, (m) => m.toLowerCase())).join(", ")}.` : ""}</p></div>`,
-        main: [S.began ? "Carry on" : "Start", () => begin(w)], fold: otherWays(),
+        main: [S.began ? "Carry on" : "Start", () => begin(w)], more: [notNow()], fold: otherWays(),
         ready() {
           wireFold();
           const tags = $(".akb-pair .akb-tags");
@@ -282,13 +315,13 @@ export function mountAddKb(el, env = {}) {
       const w = S.ways.find((x) => x.id === "never") || S.way, set = S.ways.find((x) => x.kind === "settings" && x.go);
       return {
         html: `<div class="akb-pair"><div><h2>${esc(S.info.name)}</h2><p><b>${esc(w.title)}.</b> ${esc(w.line)}</p></div>${board(shapeOf(S.info.name))}</div>
-          ${set ? `<div class="akb-way"><h3>${esc(set.title)}</h3><p>${esc(set.line)}</p></div>` : `<p>Its maker's app keeps working as before. Soul HE changed nothing.</p>`}`,
-        main: set ? ["Change its settings", () => begin(set)] : null, more: [["Which keyboards work?", openCheck]],
+          ${twoLine()}${set ? `<div class="akb-way"><h3>${esc(set.title)}</h3><p>${esc(set.line)}</p></div>` : `<p>Its maker's app keeps working as before. Soul HE changed nothing.</p>`}`,
+        main: set ? ["Change its settings", () => begin(set)] : null, more: [["Which keyboards work?", openCheck], notNow()],
       };
     },
 
     settings: () => ({
-      html: `<div><h2>Change its settings</h2><p>The maker's firmware stays on. The card below reads what the keyboard has now.</p></div>`,
+      html: `<div><h2>Change its settings</h2><p>The maker's firmware stays on. Nothing is installed.</p></div>`,
       more: [["Back", home]], ready(box) { useBox(S.way.box, box); },
     }),
 
@@ -296,7 +329,7 @@ export function mountAddKb(el, env = {}) {
     save: () => {
       const b = BOXES[S.way.box] || {}, driven = !!b.drive;
       return {
-        html: `<div><h2>Save the way back</h2><p>${driven ? "Soul HE keeps your keyboard's own firmware on this PC, so you can put it back later." : "Follow the card below up to where your stock firmware is saved. Then go on to install."}</p></div>${steps(b.how)}${b.wait ? `<span class="akb-wait">${b.wait}</span>` : ""}${driven ? details() : ""}`,
+        html: `<div><h2>Save the way back</h2><p class="akb-lead">${driven ? "Soul HE keeps your keyboard's own firmware on this PC, so you can put it back later." : "Follow the card below up to where your stock firmware is saved. Then go on to install."}</p></div>${steps(b.how)}${b.wait ? `<span class="akb-wait">${b.wait}</span>` : ""}${driven ? details() : ""}`,
         main: driven ? ["Save my stock firmware", null, true] : null,
         more: [driven ? null : ["It is saved, go on", () => go("install")], ["Back", home]],
         ready(box) {
@@ -304,7 +337,8 @@ export function mountAddKb(el, env = {}) {
           page.scan?.();
           const next = () => { if (saved()) { go("install"); return true; } return false; };
           if (!driven) { if (!S.stay && saved()) return void queueMicrotask(next); tick = setInterval(next, ms.tick); return; }
-          drive(S.way.box, ["ask", "save"], { ask: "Check which model it is", save: "Save my stock firmware" }, { onSaved() {
+          drive(S.way.box, ["ask", "save"], { ask: "Check which model it is", save: "Save my stock firmware", file: "Choose the stock firmware file" }, {
+            lead: { ask: "Soul HE has to know which model it is first. It only asks, nothing is changed.", file: "Pick the maker's firmware file for this keyboard. Soul HE keeps it, so you can put it back later." }, onSaved() {
             if (next()) return true;
             // Nothing to save here first (it is part of the install), or just saved to the Documents folder
             const quiet = !isFlashing() && !host.button(S.way.box, "ask");
@@ -456,8 +490,8 @@ export function mountAddKb(el, env = {}) {
       };
     },
     done: () => ({
-      mid: true, html: `${board(shapeOf(S.info?.name)).replace("akb-kb", "akb-kb akb-lit")}<div><h2>Your keyboard is ready</h2><p>Soul is on it and your keys work. Pick a quick setup and play.</p></div>`,
-      main: page.done ? ["Pick a quick setup", () => page.done()] : null,
+      mid: true, html: `${board(shapeOf(S.info?.name)).replace("akb-kb", "akb-kb akb-lit")}<div><h2>Your keyboard is ready</h2><p>Soul is on it and your keys work.</p></div>`,
+      main: page.done ? ["Set up my keys", () => { S.others = null; page.done(); }] : null,
       more: [S.learned?.template && S.learned.from !== "file" ? ["Share what I learned", share] : null, ["Put my stock firmware back", () => goBack()]],
     }),
     back: () => {
@@ -671,8 +705,9 @@ export function mountAddKb(el, env = {}) {
     bar(1, "Waiting for Soul to start");
     if (!(await waitFor(soulHere, ms.soul))) return go("nosoul");
     S.fresh = true;   // the Soul keyboard that shows up now is this one
+    if (S.others) await page.connectSoul?.(await newSoul());   // the page still shows the other one
     go("start");
-    page.connectSoul?.();
+    if (!S.others) page.connectSoul?.();
   }
   // The chip's own number: Soul keyboards all look the same on USB
   async function serial() { try { return cleanSerial(await page.link?.()?.serial?.()); } catch { return ""; } }
@@ -722,11 +757,15 @@ export function mountAddKb(el, env = {}) {
     say(`Saved as ${name}. It holds none of the maker's firmware. To share it, press Tell us how it went and drag it in.`, "ok");
   }
 
+  // "Add another keyboard" while one with Soul is connected
+  async function add() { if (isFlashing() || ["writing", "proof", "backing"].includes(S.screen)) return; S.others = new Set((await hidList()).filter(isSoul)); S.screen = ""; S.key = null; go("wait"); await refresh(); }
+  function leave() { S.others = null; S.screen = ""; S.key = null; page.leave?.(); refresh(); }
+
   let soon = null;
   const later = () => { clearTimeout(soon); soon = setTimeout(() => refresh().catch(() => {}), ms.settle); };
   for (const bus of [hid, usb]) { bus?.addEventListener?.("connect", later); bus?.addEventListener?.("disconnect", later); }
   refresh();
-  return { refresh, setPage(p) { page = p || {}; later(); }, get screen() { return S.screen; }, get state() { return S; }, store: st };
+  return { refresh, add, setPage(p) { page = p || {}; later(); }, get screen() { return S.screen; }, get state() { return S; }, store: st };
 }
 
 let app = null, waiting = null;

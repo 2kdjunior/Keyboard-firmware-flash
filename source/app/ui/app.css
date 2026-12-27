@@ -310,9 +310,10 @@ body.connected #home > h2 { display:none; }
 body.wizard:not(.connected) #home > :is(#devs, #at32rec:not(:has(> .recovery)), #hometitle, #startsteps), body.wizard #kbboxes > div, body.wizard:not(.connected) #hero > :not(.heroalt) { display:none; }
 body.wizard:not(.connected) #home:has(> #at32rec > .recovery) > #addkb { display:none; }
 body.wizard:not(.connected) #home { display:flex; flex-direction:column; } body.wizard #hero { order:1; padding:0 0 24px; } body.wizard #kbboxes { order:2; }
-body.wizard.connected.adding #home > :is(#devs, #at32rec, #mlgroup) { display:none; }
+body.wizard.connected.adding #home > :is(#devs, #at32rec, #mlgroup, #nextstep), body.wizard.connected.adding [data-panel=home] > #settings { display:none; }
+body.wizard #home:not(:has(> #addkb > [data-screen=wait])) > #hero { display:none; }
 #kbboxes { margin-top:12px; } #kbboxes > div:empty { display:none; }
-#home.empty #moreways { text-align:center; } #home.empty #moreways[open] { text-align:left; }
+#home.empty #moreways { text-align:center; } #home.empty:not(:has(> #addkb > [data-screen=wait])) #moreways, #home.empty #moreways[open] { text-align:left; }
 .homemore { display:flex; flex-direction:column; gap:12px; margin-top:14px; text-align:left; }
 .homemore > div:empty { display:none; } .homemore > div > * { margin:0; } .homemore > details > :not(summary) { margin-top:12px; }
 #otherways .row { margin-bottom:12px; }

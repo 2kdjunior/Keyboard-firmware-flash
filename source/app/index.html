@@ -1574,6 +1574,7 @@ async function scan() {
       if (k.status === "family" && loadStockFile(k.pid)) actions.push(["Put the stock MadLions firmware back", () => putStockBack(k)]);
       if (k.status === "ready" || k.status === "family") actions.push(["Install the stock firmware file…", () => pickFile(k)]);
     } else state = STATUS_TEXT[k.status] + ".";
+    if (k.kind === "soul" && kb && title === k.name) title = `${kbName} with the Soul firmware`;
     if (k.kind === "soul" && !cf) {
       const other = (kb || at32Kb) ? otherSoul(k) : null, first = k.devices.find(isSoulDev);
       if (other) {
@@ -1587,7 +1588,7 @@ async function scan() {
     if (k.kind === "other" && k.nations && k.status === "beta") state = "No case opening (beta): Soul N32H HE goes on through Luminkey's own update mode, in the Luminkey box on this page, after the whole chip is saved; not yet run on a real keyboard.";
     if (k.kind === "other" && k.sparklink && k.status === "beta") state = "No case opening (beta): Soul HPM goes on through SparkLink's own loader, in the SparkLink box on this page, after its stock file is kept; not yet run on a real keyboard.";
     if (k.kind === "other" && k.sonix && k.status === "beta") state = "No case opening (beta): Soul features go on through the keyboard's own update channel, in the Sonix box on this page, after its stock file is kept; not yet run on a real keyboard.";
-    if (k.stockcfgText && !k.updater) state += " " + k.stockcfgText;
+    if (k.stockcfgText && !k.updater && k.kind !== "updater") state += " " + k.stockcfgText;
     if (k.kind === "unknown") state = "Not on this program's list yet.";
     if (k.kind === "other" && k.updater) state = "It is in update mode. " + state;
     actions.push(["Save keyboard info", () => saveInfo(k)]);
@@ -1849,7 +1850,7 @@ function showCheck(name, bytes, extra = "") {
   div.querySelector(".st").textContent = r.verdict;
   div.querySelectorAll("li").forEach((li, i) => { li.textContent = r.lines[i]; });
   $("caught").prepend(div);
-  $("moreways").open = true; $("otherways").open = true; $("getfw").open = true;
+  if (!shell.guiding()) { $("moreways").open = true; $("otherways").open = true; $("getfw").open = true; }
   return r;
 }
 if (desktop?.openCatcher) {
@@ -2885,8 +2886,8 @@ let unplugTimer = null;
 function unplugged() {
   const name = kbName || "The keyboard", gone = lost();
   if (liveOn) toggleLive();
-  kb = null; kbDevice = null; at32Kb = null;
   $("devpill").className = "devpill"; $("glsaved").textContent = "Not connected"; $("glsaved").title = ""; $("glsaved").classList.add("not");
+  kb = null; kbDevice = null; at32Kb = null;
   soulUpd = null; showUpdate(); instantui.connected().catch(() => {});
   clearTimeout(unplugTimer);
   unplugTimer = setTimeout(async () => {
@@ -3103,7 +3104,9 @@ wireFeedback({ desktop, info: program.info, details: async () => (kb ? testRepor
   about: () => ({ keyboard: kb || at32Kb ? `${kbName || kbDevice?.productName || ""}${pretend ? " (pretend)" : ""}` : "", version: kb || at32Kb ? $("devfw").textContent : "", step: ["live", "check", "fired"].includes(page) ? "Test page" : "" }) });
 // The wizard for any other keyboard, when this program has it (app/addkb)
 shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true } : null),
-  findAgain: () => at32ui.forget(kb || at32Kb), done: () => goPage("keys") });
+  // Finished: the old settings first when they wait to be brought across, else the first steps on Actuation
+  findAgain: () => at32ui.forget(kb || at32Kb), done: () => { $("nextstep").classList.remove("hidden"); $("caliboffer").innerHTML = "";
+    if (!kb || $("importbox").classList.contains("hidden")) $("nextgo").click(); else { goPage("home"); document.querySelector(".app").scrollTop = 0; } } });
 paintKeys(); drawPairs(); showMode(); drawSocd(); drawGame();
 if (new URLSearchParams(location.search).has("boxes")) await boxes();   // page tests (last: every button works before this waits)
 </script>

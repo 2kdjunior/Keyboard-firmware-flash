@@ -13,7 +13,7 @@ export function createShell({ $, goPage }) {
   function status(text, kind = "") {
     const s = $("status");
     clearTimeout(timer);
-    if (kind === "bad" && /null \(reading|undefined \(reading/.test(text)) text = "The keyboard went away. Plug it in and try again.";   // a click after the cable came out
+    if (kind === "bad" && /null \(reading|undefined \(reading|Failed to (?:write|read|execute '\w+' on 'HIDDevice')/.test(text)) text = "The keyboard went away. Plug it in and try again.";   // a click after the cable came out
     s.textContent = text; s.className = kind;
     if (text && kind !== "bad") timer = setTimeout(() => s.classList.add("gone"), Math.max(4000, text.length * 65));
   }
@@ -55,13 +55,13 @@ export function createShell({ $, goPage }) {
 
   // The wizard, loaded once. hooks: what it may ask of the page (scan,
   // connectSoul, link, soul, findAgain, done)
-  let wizard = null, busy = false;
+  let wizard = null, wiz = null, busy = false;
   async function load(hooks) {
     if (new URLSearchParams(location.search).has("boxes")) return false;
     for (const get of [() => import("../addkb/addkb.mjs")]) {
       let m = null;
       try { m = await get(); } catch (e) { if (!/fetch|resolve|import/i.test(e?.message || "")) console.error(e); continue; }
-      if (m.setAddKbPage) m.setAddKbPage(hooks); else await m.mountAddKb($("addkb"), { page: hooks });
+      if (m.setAddKbPage) wiz = m.setAddKbPage(hooks); else await m.mountAddKb($("addkb"), { page: hooks });
       document.body.classList.add("wizard");
       // Busy: past the point where the owner chose to put Soul on something
       const look = () => { const s = $("addkb").querySelector("[data-screen]")?.dataset.screen; if (s && !/^(wait|pick|found|never|settings|start|finder|keys|done)$/.test(s)) busy = true; };
@@ -70,16 +70,20 @@ export function createShell({ $, goPage }) {
     }
     return false;
   }
-  const addKb = (hooks) => (wizard ??= load({ ...hooks, done: () => { busy = false; document.body.classList.remove("adding"); hooks.done(); } }));
+  const leave = () => { busy = false; document.body.classList.remove("adding"); };
+  const addKb = (hooks) => (wizard ??= load({ ...hooks, leave, done: () => { leave(); hooks.done(); } }));
+  // The wizard is at work: what it saves on the way is not for the owner to look at
+  const guiding = () => { const a = $("addkb"); return !!a.offsetParent && !!a.querySelector('[data-screen="save"], [data-screen="install"]'); };
   // A Soul keyboard connected: true when the wizard put it there and still has steps to show
   function wizardStays() { document.body.classList.toggle("adding", busy); return busy; }
   $("addother").addEventListener("click", async () => {
     document.body.classList.add("adding");
     goPage("home");
     const el = (await wizard) ? $("addkb") : $("moreways");
+    await wiz?.add?.();
     $("moreways").open = el === $("moreways");
     el.scrollIntoView({ block: "start" });
   });
 
-  return { status, profiles, addKb, wizardStays };
+  return { status, profiles, addKb, wizardStays, guiding };
 }
