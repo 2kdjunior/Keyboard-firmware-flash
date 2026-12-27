@@ -117,7 +117,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
       if (p[1] === 3) chip.set(p.subarray(9, 9 + p[7]), ((p[2] << 24) | (p[3] << 16) | (p[4] << 8) | p[5]) - base);
       const r = new Uint8Array(64); r[0] = 0xaa; r[1] = p[1]; r[63] = p[63];
       d.reply(r);
-      if (p[1] === 0x96) later(200, () => { drop(d); if (bad === "start") later(500, () => add(updater())); else { window.__v1fw = "2.12x"; if (v1 && blockB64) window.__v1fw = "2.10"; soul(); } });
+      if (p[1] === 0x96) later(200, () => { drop(d); if (bad === "start") later(500, () => add(updater())); else { window.__v1fw = "newest"; soul(); } });
     } });
   };
   const ready = (async () => {
@@ -267,19 +267,19 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     for (const fail of ["", "write"]) {
       p = await open({ kind: "v1", fw: "2.09", blockB64: b64(Buffer.from(block)), fail });
       await shown(p);
-      ok(/2\.10 \(it has 2\.09\)/.test(await text(p, "#updtext")), "auto-build board bar: " + await text(p, "#updtext"));
+      ok(V(/SOULV \(it has 2\.09\)/).test(await text(p, "#updtext")), "auto-build board bar: " + await text(p, "#updtext"));
       await p.click("#updgo");
       if (fail) {
-        await fw(p); await p.waitForSelector("#devs .dev >> text=Install Soul 2.10", { timeout: 60000 });
+        await fw(p); await p.waitForSelector(`#devs .dev >> text=Install Soul ${SOULV.replace(/\\/g, "")}`, { timeout: 60000 });
         ok(true, "auto-build board, stopped half way: Soul can go on again without the stock file");
         await p.evaluate(() => { window.__no = true; });
-        await fw(p); await p.click("#devs .dev >> text=Install Soul 2.10");
+        await fw(p); await p.click(`#devs .dev >> text=Install Soul ${SOULV.replace(/\\/g, "")}`);
         await p.waitForFunction(() => window.__asks.length === 1);
         ok(await p.evaluate(() => Object.keys(localStorage).some((k) => /soulhe-built/.test(k))), "Cancel keeps the file for it");
         await p.evaluate(() => { window.__no = false; });
-        await fw(p); await p.click("#devs .dev >> text=Install Soul 2.10");
+        await fw(p); await p.click(`#devs .dev >> text=Install Soul ${SOULV.replace(/\\/g, "")}`);
       }
-      await said(p, /Done: (Soul )?firmware 2\.10 is on the MADLIONS MAD68 HE/);
+      await said(p, V(/Done: (Soul )?firmware SOULV is on the MADLIONS MAD68 HE/));
       ok(await p.evaluate((want) => { const w = atob(want), c = window.__chip; let hit = 0;
         for (let i = 0x20000; i < 0x40000 - w.length; i++) if (c[i] === w.charCodeAt(0) && c[i + 1] === w.charCodeAt(1)) { let j = 0; while (j < w.length && c[i + j] === w.charCodeAt(j)) j++; if (j === w.length) hit++; } return hit; }, b64(Buffer.from(block))) === 1,
       "the board block from the keyboard is in the new firmware, no stock file used");

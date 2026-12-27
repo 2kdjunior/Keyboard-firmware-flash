@@ -9,7 +9,7 @@
 # 4. the packed program: its files are the ones from step 2, and it starts,
 #    records, hides in the tray and quits (Electron on Linux, under xvfb-run)
 # 5. the .exe in parts under 100 MB with its sha256, as .github/workflows/release.yml
-#    joins them, and the README's table and join command
+#    joins them, and the README's table
 #
 # --out DIR: a rehearsal. Step 5 writes into DIR instead of upload/ and leaves
 # the README alone. The release notes upload/Soul-HE-<version>.md are yours to
@@ -101,22 +101,19 @@ GOT=$(cat $(ls "$OUT/$EXE".part* | sort -V) | sha256sum | cut -d' ' -f1)
 for f in "$OUT/$EXE".part*; do [ "$(wc -c < "$f")" -lt 100000000 ]; done
 ls -l "$OUT/$EXE"*
 if [ -z "$REHEARSAL" ]; then
-  python3 - "$REPO/README.md" "$V" "$WANT" $(ls "$OUT/$EXE".part* | wc -l) <<'PY'
+  python3 - "$REPO/README.md" "$V" "$WANT" <<'PY'
 import re
 import sys
-path, v, sha, parts = sys.argv[1:]
+path, v, sha = sys.argv[1:]
 s = open(path, encoding="utf-8").read()
 row = f"| {v} | `{sha}` |\n"
 s = re.sub(rf"^\| {re.escape(v)} \| `[0-9a-f]{{64}}` \|\n", "", s, flags=re.M)
 head = "| Version | sha256 of the .exe |\n|---|---|\n"
 assert s.count(head) == 1, "README.md: the table of releases is not where it was"
 s = s.replace(head, head + row)
-joined = " + ".join(f"Soul-HE-{v}.exe.part{i + 1}" for i in range(int(parts)))
-s, n = re.subn(r"copy /b [^`]+", f"copy /b {joined} Soul-HE-{v}.exe", s)
-assert n == 1, "README.md: the join command is not where it was"
 open(path, "w", encoding="utf-8").write(s)
 PY
-  echo "README.md: the row for $V and the join command"
+  echo "README.md: the row for $V"
 fi
 step "done: $WANT  $EXE"
 echo "Commit upload/$EXE.part*, .sha256, .md and README.md; the push to main publishes it."
