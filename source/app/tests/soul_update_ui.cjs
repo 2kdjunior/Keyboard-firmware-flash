@@ -10,6 +10,8 @@
 //  E. Soul AT32 behind the chip's recovery mode: program part only.
 //  F. MAD68 HE Limited on 2.10, and an auto-build board on 2.09 (its board
 //     block goes into the new file, no stock file needed).
+//  I. an update of a recovery-mode keyboard that 3.1.1 began and did not finish.
+//  J. an auto-build board whose update 2.28 began and did not finish.
 //  H. the settings can't be kept first: asked, No writes nothing, Yes goes on.
 //  G. nothing to update, a build the program doesn't know, two keyboards.
 // usage: node soul_update_ui.cjs STOCK_66_KEYS.bin   (a pretend stock file from
@@ -27,7 +29,7 @@ const FW = path.join(__dirname, "../firmware");
 // An older released file, out of this repository's history
 const old = (commit, name) => execFileSync("git", ["-C", __dirname, "show", `${commit}:source/app/firmware/soul-at32/${name}`], { maxBuffer: 1 << 24 });
 
-const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, unknown = false, usbName = kind === "v1" ? (blockB64 ? "Soul V1 HE" : "Soul 68 HE") : "Soul AT32 HE" }) => {
+const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, unknown = false, noSetup = false, usbName = kind === "v1" ? (blockB64 ? "Soul V1 HE" : "Soul 68 HE") : "Soul AT32 HE" }) => {
   const L = { connect: [], disconnect: [] }, U = { connect: [], disconnect: [] }, hid = [], usb = [];
   const unb = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
   const log = window.__log = [], later = (ms, f) => setTimeout(f, ms);
@@ -51,7 +53,7 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
   for (let i = 0; i < chip.length; i++) chip[i] = (i * 7 + 3) & 255;
   chip.fill(0xff, at, end);
   if (oldB64) chip.set(unb(oldB64), at);
-  if (kind === "rec") chip.set(new TextEncoder().encode("SOULAT32"), end);
+  if (kind === "rec" && !noSetup) chip.set(new TextEncoder().encode("SOULAT32"), end);
   if (unknown) chip[at + 0x1e8] ^= 1;
   const before = window.__before = chip.slice();
   window.__outside = () => chip.every((v, i) => (i >= at && i < end) || v === before[i]);
@@ -252,6 +254,48 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     ok(await p.evaluate((f) => window.__holds(f), "soul-at32/Soul-AT32-v1.18.1.bin") && await p.evaluate(() => window.__outside()), "finished after a restart: keys and settings untouched");
     ok((await p.evaluate(() => localStorage.getItem("soulhe-at32-updating"))) === null, "nothing left over");
     await clean(p, "recovery mode, stopped half way");
+  };
+  // Stopped half way by 3.1.1 (its note says less), and then this program was
+  // put on the PC: what is on the chip is half of a Soul this one doesn't carry
+  parts.I = async () => {
+    for (const setUp of [true, false]) {
+      const half = old("v2.28.0", "Soul-AT32-v1.17.0.bin").subarray(0, 20 * 1024);
+      const p = await b.newPage();
+      p.errs = [];
+      p.on("pageerror", (e) => p.errs.push(String(e)));
+      await p.addInitScript(() => { sessionStorage.setItem("inUpdater", "1"); if (!sessionStorage.getItem("put")) { sessionStorage.setItem("put", "1"); localStorage.setItem("soulhe-at32-updating", JSON.stringify({ id: "at32-50524554454E440000000001", name: "MAD 60", setUp: true })); } });
+      await p.addInitScript(mock, { kind: "rec", oldB64: b64(half), noSetup: !setUp });
+      await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
+      await p.click("#at32rec >> text=Finish the update to Soul AT32", { timeout: 20000 });
+      if (setUp) {
+        await said(p, V(/Done: Soul AT32 AT32V is on the keyboard\. Your keys/));
+        ok((await asks(p)) === 1 && /Is this MAD 60\?/.test(await p.evaluate(() => window.__asks[0])), "half of an older Soul, 3.1.1's note: asks if it is that keyboard, then finishes it");
+        ok(await p.evaluate(() => window.__outside()), "its key setup and settings are untouched");
+      } else {
+        await said(p, /its chip holds another firmware\. Nothing was written/);
+        ok((await asks(p)) === 0, "no Soul key setup on the chip: still taken for another keyboard");
+      }
+      await clean(p, "3.1.1's note");
+    }
+  };
+  // The same for an auto-build board: the file 2.28 kept for it is its Soul
+  parts.J = async () => {
+    const { readStockBoard } = await import("../boardread.mjs"), { blockFromRead, patchFirmware } = await import("../boardpatch.mjs"), { BOARD } = await import("../board.js");
+    const { parseFirmware } = await import("../flasher.mjs");
+    const { block } = blockFromRead(readStockBoard(new Uint8Array(fs.readFileSync(process.argv[2]))), BOARD, "MAD68 HE"), n = block.numKeys || 66;
+    const then = patchFirmware(new Uint8Array(execFileSync("git", ["-C", __dirname, "show", `v2.28.0:source/app/firmware/soul-v1/soul-v1-k${n}.bin`], { maxBuffer: 1 << 24 })), block);
+    const want = parseFirmware(patchFirmware(new Uint8Array(fs.readFileSync(path.join(FW, `soul-v1/soul-v1-k${n}.bin`))), block)).image;
+    const p = await b.newPage();
+    p.errs = [];
+    p.on("pageerror", (e) => p.errs.push(String(e)));
+    await p.addInitScript((f) => { sessionStorage.setItem("inUpdater", "1"); if (!sessionStorage.getItem("put")) { sessionStorage.setItem("put", "1"); localStorage.setItem("soulhe-built-" + 0x2023, f); } }, b64(Buffer.from(then)));
+    await p.addInitScript(mock, { kind: "v1", fw: "2.09", blockB64: b64(Buffer.from(block)) });
+    await p.goto(`http://127.0.0.1:${process.env.PORT || 8768}/?boxes`);
+    await p.click(`#devs .dev >> text=Install Soul ${SOULV.replace(/\\/g, "")}`, { timeout: 20000 });
+    await said(p, V(/Done: (Soul )?firmware SOULV is on the MADLIONS MAD68 HE/));
+    const on = await p.evaluate((w) => { const t = atob(w); for (let i = 0; i < t.length; i++) if (window.__chip[0x20000 + i] !== t.charCodeAt(i)) return i + ":" + [...window.__chip.slice(0x20000 + i, 0x20008 + i)] + "|" + [...t.slice(i, i + 8)].map((c) => c.charCodeAt(0)); return true; }, b64(Buffer.from(want)));
+    ok(parseFirmware(then).version !== SOULV.replace(/\\/g, "") && on === true, "a file 2.28 kept for a half done update: the button puts on the version it says, for the same board: " + on);
+    await clean(p, "2.28's file");
   };
   parts.F = async () => {
     let p = await open({ kind: "v1", fw: "2.10" });

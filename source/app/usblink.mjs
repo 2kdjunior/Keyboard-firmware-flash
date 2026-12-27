@@ -48,7 +48,7 @@ export function createUsbLink(ctx) {
     numsOpen = $("usbnums")?.open ?? numsOpen;
     if (!ctx.kb) { box.innerHTML = ""; return; }
     const head = `<h4><span>Keyboard speed</span>${supported ? `<button class="small" id="usbgo" ${busy ? "disabled" : ""}>${busy ? "Measuring…" : measured ? "Measure again" : "Measure"}</button>` : ""}</h4>`;
-    if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it under Settings, Firmware; your settings stay.</p>`; return; }
+    if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10 or newer. Update it under Settings, Firmware; your settings stay.</p>`; return; }
     let body = "";
     if (stats) {
       const hz = pollHz(stats), f = speedFacts(stats, ctx.N), v = speedVerdict(stats, extras);

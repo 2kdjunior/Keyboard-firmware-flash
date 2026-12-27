@@ -161,6 +161,12 @@ export function patchFirmware(genericFile, block) {
   return out;
 }
 
+// The block a Soul file was filled in with, or null
+export function blockOf(file) {
+  const { image } = parseFirmware(file), at = findBlock(image);
+  return at.length === 1 ? image.slice(at[0], at[0] + BLOCK_SIZE) : null;
+}
+
 // Read a block back (from a patched image or from the keyboard) and check it
 // the way the firmware does (soul_board_ok)
 export function parseBlock(bytes) {

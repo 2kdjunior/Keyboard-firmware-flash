@@ -95,7 +95,7 @@ export function createLive(ctx) {
     let st;
     try { st = await ctx.kb.learn(); } catch {
       box.innerHTML = `<div class="auto"><h4>Tune how it learns</h4><p class="note">Lock what Lowest point mode learned, make every key stricter or looser, and do it all from the keyboard with this program closed.</p>
-        <p class="note f8-old">This needs Soul firmware 2.10. Install it under Settings, Firmware; your settings stay.</p></div>`;
+        <p class="note f8-old">This needs Soul firmware 2.10 or newer. Update it under Settings, Firmware; your settings stay.</p></div>`;
       return;
     }
     const p = ctx.profile, on = !!(st.on >> p & 1), locked = !!(st.locked >> p & 1), trim = st.trim[p] ?? 0;
