@@ -3,7 +3,8 @@
 # build has it, with and without live readings (sa_live_test.c).
 # Arguments: [seconds per run] [seed]; SD=noise of a conversion, counts;
 # SENSOR=k the switch's own curve, PICK=the one picked in the program (k x 8);
-# TEST=sa_delay_test: where the delay is (its own arguments);
+# TEST=sa_delay_test: where the delay is, sa_brush_test: touches that were not
+# meant (their own arguments);
 # WIRING=fun60 / x68 the RongYuan boards' scans; MATRIX=another matrix.c
 set -e
 cd "$(dirname "$0")/../../../.."

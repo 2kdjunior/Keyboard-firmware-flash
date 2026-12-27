@@ -11,11 +11,17 @@
  * true crossing: mean, half, 95 of 100, worst; in between, when the filtered
  * reading was there. `early`: decided before the crossing (noise). `wrong`:
  * missing or one too many. ON=0: without live readings. JSON=1: one line of
- * JSON a row.
+ * JSON a row. LEARN=n: Lowest point mode plays n strokes a key first. HELD=1:
+ * W, A and D are held all the while (the live readings are then further apart).
  */
+#if !defined(SA_LIVE_MAIN)
 #define SA_LIVE_MAIN live_main
+#endif
 #include "sa_live_test.c"
 #undef main
+#if defined(SA_DELAY_MAIN) // (sa_brush_test.c has its own)
+#define main SA_DELAY_MAIN
+#endif
 
 #include "distance.h"
 
@@ -48,18 +54,77 @@ static double cross(int k, double t, int d, bool down) {
   return -1;
 }
 
+// Where a key fires: the settings' points and speed limit, or in Lowest point
+// mode the key's own as it has learnt them (the point sits just past the
+// movement at rest)
+typedef struct {
+  int point, firm;
+  double speed;
+} early_t;
+static early_t early_of(int k, const settings_t *s) {
+  if (!s->lowest)
+    return (early_t){s->it_point, s->actuation, s->it_speed};
+  soul_key_t lk;
+  uint8_t firm;
+  lp_effective(SOUL_KEY(k), &soul_lp_learned[k], s->actuation, &lk, &firm);
+  return (early_t){lk.it_point, firm, lk.it_speed};
+}
+
 // A press: at the point if the finger is over the speed limit there, at the
 // firm point otherwise
 static double cross_press(int k, double t, const settings_t *s, bool early) {
+  const early_t e = early_of(k, s);
   for (const double end = t + 400e3; t < end; t += 2) {
     const int d = true_d(k, t);
-    if (d >= s->actuation)
+    if (d >= e.firm)
       return t;
-    if (early && d >= s->it_point &&
-        (depth_mm(k, t + 50) - depth_mm(k, t - 50)) * 255 / 4 / 0.1 >= s->it_speed)
+    if (early && d >= e.point &&
+        (depth_mm(k, t + 50) - depth_mm(k, t - 50)) * 255 / 4 / 0.1 >= e.speed)
       return t;
   }
   return -1;
+}
+
+// Lowest point mode is strict until it has learnt: LEARN strokes (0, as new)
+// on each of these keys first, home keys and others, 60 to 350 mm/s to 2 to 4
+// mm deep, a brush after BRUSHES (5) of 100. Only these are played then.
+// STEP: at this step of the speed ladder
+static const uint8_t learners[] = {K_W, K_A, K_S, K_D, K_Q, K_E, K_F, 40};
+static void learn_strokes(const settings_t *s) {
+  const int each = getenv("LEARN") ? atoi(getenv("LEARN")) : 0;
+  const uint32_t brushes = getenv("BRUSHES") ? (uint32_t)atoi(getenv("BRUSHES")) : 5;
+  if (!s->lowest)
+    return;
+  const int all = (int)sizeof(learners);
+  for (int n = 0; n < each * all; n++) {
+    const int k = learners[n % all];
+    const double v = exp(rf(log(60), log(350)));
+    go(k, rf(2, 4), v);
+    run_ms(hand[k].move / 1000 + rf(5, 40));
+    go(k, 0, v);
+    run_ms(hand[k].move / 1000 + 5);
+    if (rn(100) < brushes) {
+      go(k, rf(0.05, 0.2), rf(20, 100));
+      run_ms(hand[k].move / 1000 + 5);
+      go(k, 0, 60);
+      run_ms(hand[k].move / 1000 + 5);
+    }
+  }
+  for (int j = 0; j < all && getenv("STEP"); j++)
+    soul_lp_learned[learners[j]].speed = (uint8_t)atoi(getenv("STEP"));
+  if (getenv("SHOW"))
+    for (int j = 0; j < all; j++)
+      printf("  key %d: step %d, point %d, firm %d, rest %d\n", learners[j],
+             soul_lp_learned[learners[j]].speed, lp_point(&soul_lp_learned[learners[j]]),
+             soul_lp_learned[learners[j]].firm, soul_lp_learned[learners[j]].rest);
+}
+static bool wad_held;
+static int a_key(const settings_t *s) {
+  for (;;) {
+    const int k = s->lowest ? learners[rn(sizeof(learners))] : (int)rn(NKEYS);
+    if (!wad_held || (k != K_W && k != K_A && k != K_D))
+      return k;
+  }
 }
 
 #define MOST 4000
@@ -139,6 +204,12 @@ int main(int argc, char **argv) {
     }
     const settings_t *s = &kinds[i];
     start(s, seed);
+    learn_strokes(s);
+    wad_held = getenv("HELD");
+    if (wad_held) {
+      go(K_W, 3, 200), go(K_A, 3.2, 200), go(K_D, 2.9, 200);
+      run_ms(80);
+    }
     const int up = s->rt_up ? s->rt_up : s->rt_down;
     const bool early = s->flags & (SOUL_KEY_INTENT | SOUL_KEY_ULTRA);
     for (size_t q = 0; q < sizeof(speeds) / sizeof(speeds[0]); q++) {
@@ -147,7 +218,7 @@ int main(int argc, char **argv) {
       memset(&again, 0, sizeof again);
       const double v = speeds[q];
       for (int n = 0; n < strokes; n++) {
-        const int k = (int)rn(NKEYS);
+        const int k = a_key(s);
         double filt;
         run_ms(rf(5, 30));
         // Down

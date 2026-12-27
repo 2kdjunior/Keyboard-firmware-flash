@@ -93,6 +93,7 @@ static double led_uneven;
 
 typedef struct {
   double from, to, t0, move, until, trem, ph;
+  double even; // at this speed all the way and stopped dead (sa_brush_test.c)
 } hand_t;
 static hand_t hand[NKEYS];
 
@@ -102,6 +103,15 @@ static double mj(double x) {
 static double depth_mm(int k, double t) {
   const hand_t *h = &hand[k];
   double d = h->from + (h->to - h->from) * mj((t - h->t0) / h->move);
+  if (h->even > 0) {
+    // Up to speed in 0.5 ms, stopped within 0.3 ms
+    const double u = t - h->t0, v = h->even * 1e-6, all = h->to - h->from;
+    const double end = all / v + 100; // (us: where the stop starts)
+    d = u <= 0 ? 0 : u < 500 && u < end ? v * u * u / 1000 : v * (u - 250);
+    if (u > end)
+      d = u > end + 300 ? all : v * (end - 250) + v * (u - end) * (1 - (u - end) / 600);
+    d = h->from + (d > all ? all : d);
+  }
   if (h->trem > 0 && d > 0.05)
     d += h->trem * sin(t * 6.2831853e-6 * 9 + h->ph);
   return d < 0 ? 0 : d > 4 ? 4 : d;
@@ -112,6 +122,7 @@ static void go(int k, double to, double mm_s) {
   h->to = to;
   h->t0 = t_now;
   h->move = 1.875 * fabs(h->to - h->from) / mm_s * 1e6 + 1;
+  h->even = 0;
 }
 
 static float oct[NKEYS][8];
