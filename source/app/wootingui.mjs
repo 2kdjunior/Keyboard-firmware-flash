@@ -307,8 +307,10 @@ export function mountWooting(box, env = {}) {
     }
   }
 
+  let drawing = 0;
   async function render() {
     if (busy) return;
+    const my = ++drawing;
     const list = await devices();
     const w = wootings(list);
     const bases = [...new Set(w.map((d) => baseOf(d.productId)))].filter((b) => MODELS[b]);
@@ -332,7 +334,7 @@ export function mountWooting(box, env = {}) {
         state: `Soul${rec ? ` ${rec.version}` : ""} is running on this ${m.name}${rec ? ", installed through Wooting's bootloader" : ""}. To go back to the stock firmware: press "Put it in Wooting's update mode" (or unplug it, hold ${m.combo}, plug it in and let go), then use Wootility (Back to stock, below).`,
         actions });
     }
-    if (!busy) draw(cards);
+    if (!busy && my === drawing) draw(cards);   // a newer redraw counts, not this one
   }
 
   if (hid?.addEventListener) {

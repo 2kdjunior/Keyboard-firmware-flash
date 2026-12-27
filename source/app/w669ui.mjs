@@ -218,13 +218,15 @@ const wayBack = (stock) => `<div class="w669way">
   <p>Update mode: unplug the keyboard, hold ${esc(bootKeysText(stock))}, plug it in, let go. The keyboard reads those keys itself, whatever firmware is on it. From update mode this box puts the kept stock firmware back. If Soul ever fails to start, it sends itself to update mode too.</p>
 </div>`;
 
+let drawing = 0;
 async function render() {
   if (!box || busy) return;
+  const my = ++drawing;   // a newer redraw counts, not this one
   if (!document.getElementById("w669style")) {
     const s = document.createElement("style"); s.id = "w669style"; s.textContent = STYLE; document.head.appendChild(s);
   }
   const all = await hidDevices();
-  if (busy) return;
+  if (busy || my !== drawing) return;
   const normals = all.filter((d) => w669Kind(d) === "normal");
   const updates = all.filter((d) => w669Kind(d) === "update");
   const inst = get(KEY.inst);
@@ -232,7 +234,7 @@ async function render() {
   if (!normals.length && !updates.length && !soulOn) { box.innerHTML = ""; return; }
   const ack = !!get(KEY.ack), stock = savedStock();
   const file = await soulFile();
-  if (busy) return;
+  if (busy || my !== drawing) return;
   const fileTxt = `${FIRMWARE_W669.name} ${FIRMWARE_W669.version}`;
   const notBuilt = file ? "" : ": not built yet";
   const A = [];

@@ -1535,16 +1535,22 @@ function setSteps(list) {
   st("step1", found, !found); st("step2", soulOn, found && !soulOn); st("step3", false, soulOn);
   $("startsteps").classList.toggle("hidden", !!kb);
 }
-async function scan() {
-  if (busy) return;
+// The last look counts: an older one still waiting for a keyboard would put its
+// cards back, or add every card twice. Who waits for that one waits for the last.
+let scanTurn = 0, scanLast = null;
+function scan() { return busy ? Promise.resolve() : (scanLast = drawScan(++scanTurn)); }
+async function drawScan(my) {
   $("at32find")?.remove();
   const inRecovery = await at32ui.render();
+  if (my !== scanTurn) return scanLast;
   // The recovery-mode finder button lives under Other ways in
   const find = $("at32find");
   if (find) { find.textContent = "Find a keyboard in recovery (update) mode…"; $("otherrow").appendChild(find); $("at32rec").innerHTML = ""; }
   const list = await findKeyboards();
+  if (my !== scanTurn) return scanLast;
   if (inRecovery || !list.some((k) => k.kind === "soul") || list.some((k) => k.kind !== "soul")) boxes();
   await cfui.prepare(list).catch(() => {});
+  if (my !== scanTurn) return scanLast;
   setSteps(list);
   // Nothing found and nothing connected: the first-run picture with one button
   $("home").classList.toggle("empty", !kb && !at32Kb && !list.length && !inRecovery);
@@ -1591,7 +1597,11 @@ async function scan() {
         : "Soul AT32 is on it, but the key finder has not run yet: no key works until it has (below).";
       if (soulUpd) { state += updateLine(); actions.push(updateAction()); noPrimary = soulUpd.state !== "older"; }
       if (BOARD.at32) actions.push(["Forget the wiring and find the keys again", () => at32ui.forget(link)]);
-      if (vendor === 0x20) actions.push(...(await import("./nationsui.mjs")).nationsSoulActions(link, { scan }));
+      if (vendor === 0x20) {
+        const N32H = await import("./nationsui.mjs");
+        if (my !== scanTurn) return scanLast;
+        actions.push(...N32H.nationsSoulActions(link, { scan }));
+      }
       else if (vendor) actions.push(...cfui.soulActions(link, vendor));
       else actions.push(["Restart in recovery mode (to put the stock firmware back)", () => at32ui.toRecovery(link, k.devices?.[0]?.productName)]);
     } else if (k.kind === "soul" && BOARD.generic && kb) {

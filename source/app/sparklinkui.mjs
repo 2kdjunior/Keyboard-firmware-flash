@@ -198,14 +198,19 @@ export function createSparkLinkUI(ctx = {}) {
     say("Soul restarted into SparkLink's loader. Put the stock firmware back, or install a new Soul.", "ok");
   }
 
+  // The last redraw counts: an older one that still waits for the keyboard
+  // would draw what is no longer so, or over a job's progress
+  let drawing = 0;
   async function render() {
     if (!box || me !== owner) return;
+    const my = ++drawing;
     const k = await found();
+    let mode = null;
+    if (k?.dev) { try { mode = (await deviceInfo(await open(k.dev))).runMode; } catch { mode = null; } }
+    if (my !== drawing || busy || me !== owner) return;
     const soulHere = ctx.kb?.() && ctx.vendor?.() === 16;
     if (!k && !soulHere) { box.innerHTML = ""; return; }
     const st = read(KEY), bk = read(BACKUP);
-    let mode = null;
-    if (k?.dev) { try { mode = (await deviceInfo(await open(k.dev))).runMode; } catch { mode = null; } }
     const name = k ? k.model.name : "Soul (SparkLink XS117 board)";
     const where = mode === RUN.LOADER ? " (in its SparkLink loader)" : "";
     box.innerHTML = `<div class="card" id="sparklinkcard">

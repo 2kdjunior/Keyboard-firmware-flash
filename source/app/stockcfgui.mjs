@@ -151,9 +151,12 @@ function editor() {
 }
 
 const folds = new Set();   // open ones stay open
+let drawing = 0;
 async function render() {
   if (!box) return;
+  const my = ++drawing;
   const list = await hidList();
+  if (my !== drawing || busy) return;   // a newer redraw, or a job that draws when it ends
   const d = list.find((x) => driverFor(x));
   if (!d) { box.innerHTML = ""; sess = null; cur = null; device = null; return; }
   if (device && d !== device && !list.includes(device)) { sess = null; cur = null; }
