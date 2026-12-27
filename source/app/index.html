@@ -548,12 +548,14 @@ let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
 // once with the keyboard's answers in between, so the profile shown never
 // changes half way: saves and profile changes take turns. A press while a
 // changed profile is still being read was meant for the last one: not done.
-let turn = Promise.resolve(), switching = 0;
-const inTurn = (job) => { const p = turn.then(job); turn = p.catch(() => {}); return p; };
-const save = (job) => (switching ? Promise.resolve(status("Not done: the profile was just changing. Press it again.", "bad")) : inTurn(job));
+let turn = Promise.resolve(), switching = 0, meeting = false;   // meeting: a keyboard just connected and is being read
+const inTurn = (job) => { const p = turn.then(() => job()); turn = p.catch(() => {}); return p; };
+const save = (job) => (switching || meeting ? Promise.resolve(status("Not done: the profile was just changing. Press it again.", "bad")) : inTurn(job));
+// For a button that says nothing itself when it goes wrong
+const press = (job) => save(job).catch((e) => status(`Not saved: ${goneWords(e)}.`, "bad"));
 function showProfile(p) {
   switching++;
-  return inTurn(async () => { profile = p; $("profile").value = p; await loadProfile(); }).finally(() => { switching--; });
+  return inTurn(async () => { $("profile").value = p; try { await loadProfile(p); } finally { $("profile").value = profile; shell.profiles(); } }).finally(() => { switching--; });
 }
 // Which keyboard is connected (app/kbid.mjs): its id, and its name as shown
 let kbId = null, kbName = "";
@@ -1007,20 +1009,25 @@ $("savekeys").addEventListener("click", () => save(async () => {
       if (n.soul.topDz + n.soul.bottomDz > 200) throw new Error("The two dead zones together cover too much of the key");
       return n;
     });
-    keys.forEach((k, i) => { act[k] = next[i].act; soul[k] = { ...soul[k], ...next[i].soul }; });
+    const acts = act.slice(), souls = soul.slice();   // the page's own only once the keyboard has them
+    keys.forEach((k, i) => { acts[k] = next[i].act; souls[k] = { ...soul[k], ...next[i].soul }; });
     // write runs of neighbouring keys together
     for (let i = 0; i < keys.length;) {
       let j = i;
       while (j + 1 < keys.length && keys[j + 1] === keys[j] + 1) j++;
-      await kb.setActuations(profile, keys[i], act.slice(keys[i], keys[j] + 1));
-      await kb.setSoulKeys(profile, keys[i], soul.slice(keys[i], keys[j] + 1));
+      await kb.setActuations(profile, keys[i], acts.slice(keys[i], keys[j] + 1));
+      await kb.setSoulKeys(profile, keys[i], souls.slice(keys[i], keys[j] + 1));
       i = j + 1;
     }
-    clean("Saved");
     // Read everything back, so the picture shows what the keyboard really has
     await loadProfile();
+    clean("Saved");
     status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.`, "ok");
-  } catch (e) { status(`Not saved: ${goneWords(e)}.`, "bad"); }
+  } catch (e) {
+    status(`Not saved: ${goneWords(e)}.`, "bad");
+    // some keys may have it: the picture shows those, and your change waits for another Save
+    try { const a = await kb.actuations(profile), s = await kb.soulKeys(profile); act = a; soul = s; paintKeys(); } catch { /* gone */ }
+  }
 }));
 
 // One click: Rapid Trigger and Intent Trigger together on every key. Keeps
@@ -1036,7 +1043,7 @@ $("bothall").addEventListener("click", () => quick("pr-comp", "Competitive", asy
 }));
 
 // Quick setups (one click for the whole profile, each with Undo: undo.mjs)
-const undoAll = createUndo({ get kb() { return kb; }, get kbId() { return kbId; }, get profile() { return profile; }, get gameKeys() { return gameKeys; }, get v208() { return v208; } });
+const undoAll = createUndo({ get kb() { return kb; }, get kbId() { return kbId; }, get profile() { return profile; }, get gameKeys() { return gameKeys; }, get v208() { return v208; }, inTurn });
 undoAll.onChange(() => {
   const u = undoAll.of("quick");
   $("presetundorow").classList.toggle("hidden", !u);
@@ -1136,7 +1143,7 @@ function drawSocd() {
     const x = socdAll[+bt.dataset.socdpick];
     sel = new Set([x.a, x.b]); lastClick = x.b; paintKeys(); fillKeyPanel(); drawSocd();
   }));
-  document.querySelectorAll("[data-socddel]").forEach((bt) => bt.addEventListener("click", () => save(async () => {
+  document.querySelectorAll("[data-socddel]").forEach((bt) => bt.addEventListener("click", () => press(async () => {
     const x = socdAll[+bt.dataset.socddel];
     await kb.socdSet(profile, x.a, x.b, SOCD.NONE);
     await loadProfile();
@@ -1144,7 +1151,7 @@ function drawSocd() {
   })));
 }
 document.querySelectorAll("input[name=prio]").forEach((r) => r.addEventListener("change", drawSocd));
-$("socdsave").addEventListener("click", () => save(async () => {
+$("socdsave").addEventListener("click", () => press(async () => {
   const [a, b] = socdPair();
   const mode = +document.querySelector("input[name=prio]:checked").value;
   let r = await kb.socdSet(profile, a, b, mode);
@@ -1160,7 +1167,7 @@ $("socdsave").addEventListener("click", () => save(async () => {
   const now = socdAll.find((x) => x.a === a && x.b === b);
   status(`Saved: ${keyName(a)} + ${keyName(b)}, ${now ? socdText(now) : ""} (profile ${profile + 1}).`, "ok");
 }));
-$("socdoff").addEventListener("click", () => save(async () => {
+$("socdoff").addEventListener("click", () => press(async () => {
   const [a, b] = socdPair();
   await kb.socdSet(profile, a, b, SOCD.NONE);
   await loadProfile();
@@ -1437,7 +1444,7 @@ $("freset").addEventListener("click", async () => {
   if (!confirm("Reset every profile, key setting and the keymap to default?")) return;
   const safe = await kept.before("reset");
   if (!safe && !confirm("Your settings could not be saved first, so there is no way back to them.\n\nReset anyway?")) return;
-  try { await kb.cmd(3); await loadProfile(); await ctx208.afterRestore(); } catch (e) { return status("The reset stopped: " + e.message, "bad"); }
+  try { await inTurn(async () => { await kb.cmd(3); await loadProfile(); await ctx208.afterRestore(); }); } catch (e) { return status("The reset stopped: " + e.message, "bad"); }
   status(`Factory reset done.${safe ? " Your old settings are kept: Settings, Back up and share." : ""}`, "ok");
 });
 
@@ -2288,12 +2295,12 @@ function drawGame() {
   $("fpadd").disabled = !one;
   if (one) { $("mtadd").textContent = `Add for ${keyName([...sel][0])}`; $("fpadd").textContent = `Add for ${keyName([...sel][0])}`; }
   else { $("mtadd").textContent = "Pick one key on the picture"; $("fpadd").textContent = "Pick one key on the picture"; }
-  document.querySelectorAll("[data-mtdel]").forEach((b) => b.addEventListener("click", () => save(async () => {
+  document.querySelectorAll("[data-mtdel]").forEach((b) => b.addEventListener("click", () => press(async () => {
     const k = multi[+b.dataset.mtdel].key;
     multi = await kb.setMultiTap(profile, multi.filter((_, i) => i !== +b.dataset.mtdel)); drawGame(); paintKeys();
     status(`Multi-tap removed from ${keyName(k)}.`, "ok");
   })));
-  document.querySelectorAll("[data-fpdel]").forEach((b) => b.addEventListener("click", () => save(async () => {
+  document.querySelectorAll("[data-fpdel]").forEach((b) => b.addEventListener("click", () => press(async () => {
     const i = +b.dataset.fpdel, k = aks[i][1];
     await kb.setAdvancedKey(profile, i, new Uint8Array(12)); await loadProfile();
     status(`${keyName(k)} is a normal key again (full press removed).`, "ok");
@@ -2452,17 +2459,17 @@ async function setKeycode(v) {
 }
 // Write [[key, code]] on the layer shown (on every profile: everyprofile.mjs);
 // together: a swap, which a profile takes whole or not at all
-const setKeys = (list, done, together = false) => save(() => writeKeys(list, done, together));
+const setKeys = (list, done, together = false) => press(() => writeKeys(list, done, together));
 async function writeKeys(list, done, together = false) {
   const l = +$("layer").value;
   let bad = null, more = "";
-  try { more = await everyProfile.write(l, list, together); } catch (e) { bad = e.message; }
+  try { more = await everyProfile.write(l, list, together); } catch (e) { bad = `Not saved on every key: ${goneWords(e)}.`; }
   keymap[l] = await kb.keymap(profile, l);
   if (remap.on) sel = new Set();   // "Change by pressing" goes on to the next key
   paintKeys(); drawSocd(); drawGame(); status(bad || done + more, bad ? "bad" : "ok");
 }
 $("kcclear").addEventListener("click", () => setKeycode(0));
-$("kcreset").addEventListener("click", () => save(async () => {
+$("kcreset").addEventListener("click", () => press(async () => {
   const l = +$("layer").value;
   if (!confirm(`Put every key on ${LAYER_NAMES[l]} back to how it came?${everyProfile.on ? " On every profile where it is the same as here." : ""}`)) return;
   const def = BOARD.defaultKeymap[l] || [], cur = await kb.keymap(profile, l);
@@ -2599,7 +2606,9 @@ const ctx208 = {
     if (rgb && rgb.count) { await lights.show(rgb); paintRanges(); }
     pairData = await kb.pairs().catch(() => pairData); drawPairs();   // and the pairs
   },
-  showProfile, save, get learnsBottom() { return learnsBottomOn; },
+  // Switch by game: a change you have not saved stays in front of you, on its profile
+  async showProfile(p) { if (p !== profile && $("savebar").classList.contains("dirty")) return false; await showProfile(p); return true; },
+  save, inTurn, get learnsBottom() { return learnsBottomOn; },
 };
 lights = createLights(Object.create(ctx208, { repaint: { value: () => { showKb(); if (page === "light") paintSelInfo(); } } }));
 pageWatchers.push((name) => lights.page(name));
@@ -2658,7 +2667,7 @@ pageWatchers.push((name) => { if (name === "practice") shotDrill.refresh(); else
 // 2.25: Fn + , . ; ' change actuation and Rapid Trigger on the keyboard
 // itself: read them again when Performance is shown (unsaved edits stay)
 pageWatchers.push((name) => inTurn(async () => {
-  if (name !== "keys" || !kb) return;
+  if (name !== "keys" || !kb || switching || meeting) return;   // (read whole in a moment)
   try {
     const now = await kb.actuations(profile);
     if (JSON.stringify(now) === JSON.stringify(act)) return;
@@ -2901,23 +2910,33 @@ function otherSoul(k) {
 }
 
 // Connecting
-async function loadProfile() {
-  act = await kb.actuations(profile);
-  soul = await kb.soulKeys(profile);
+// Whole or not at all: a read that stops half way must not leave one profile's
+// keys under another's number, for the next save to write there
+async function loadProfile(to = null) {
+  const from = kb, was = profile, p = to ?? profile, map = [];
+  const a = await from.actuations(p), s = await from.soulKeys(p);
   // every layer: the one shown on Keys must not stay the last profile's
-  for (let l = 0; l < BOARD.numLayers; l++) keymap[l] = await kb.keymap(profile, l);
-  socdNow = await kb.socdState(profile);
-  socdAll = await kb.socdList(profile);
-  if (gameKeys) {
-    lp = await kb.lowest(); qs = await kb.quickStop(profile); multi = await kb.multiTap(profile); aks = await kb.advancedKeys(profile);
-  } else if (leftOut) aks = await kb.advancedKeys(profile);
+  for (let l = 0; l < BOARD.numLayers; l++) map.push(await from.keymap(p, l));
+  const now = await from.socdState(p), list = await from.socdList(p);
+  const g = gameKeys ? [await from.lowest(), await from.quickStop(p), await from.multiTap(p), await from.advancedKeys(p)] : null;
+  const own = !g && leftOut ? await from.advancedKeys(p) : aks;
+  if (from !== kb) throw new Error("The keyboard was unplugged.");
+  if (to === null && profile !== was) return;   // another profile was shown meanwhile, and read
+  profile = p; act = a; soul = s; map.forEach((m, l) => { keymap[l] = m; }); socdNow = now; socdAll = list;
+  if (g) [lp, qs, multi, aks] = g; else aks = own;
   paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
   shell.profiles();
   if (kpRows.length && dnaProfile !== profile) { dnaProfile = profile; drawDna(lastUnfired); }
-  for (const f of f208) f.refresh();
+  // Two jobs on one key works from its own list: read before anything says done
+  for (const f of f208) if (f !== keyJobs) f.refresh();
+  await keyJobs.refresh();
 }
-async function start(transport, isPretend, device = null) {
+async function start(...how) {
   await turn;   // a save still going on belongs to the last keyboard
+  meeting = true;   // and none until this one is read: the page still has the last one's keys
+  try { return await connected(...how); } finally { meeting = false; }
+}
+async function connected(transport, isPretend, device = null) {
   kbDevice = device;
   soulUpd = null; showUpdate();   // read again for this keyboard below
   clearTimeout(unplugTimer);
@@ -2971,6 +2990,7 @@ async function start(transport, isPretend, device = null) {
   $("profile").innerHTML = [...Array(info.numProfiles).keys()].map((p) => `<option value="${p}">${p + 1}</option>`).join("");
   $("profile").value = profile; $("profile").disabled = false; shell.profiles();
   await loadProfile();
+  meeting = false;
   // Soul AT32: lighting once the lights are found (at32LightTab)
   const rgb = await kb.rgb().catch(() => ({ effect: 0, max: 0, val: 0, speed: 0, hue: 0, sat: 0, range: 0, none: true }));
   await lights.show(rgb);
@@ -3020,7 +3040,9 @@ async function start(transport, isPretend, device = null) {
   // the 2.08 modules draw themselves after start() has finished
   setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });
 }
-$("profile").addEventListener("change", async () => { const p = +$("profile").value; await showProfile(p); status(`Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
+$("profile").addEventListener("change", async () => { const p = +$("profile").value, lost = $("savebar").classList.contains("dirty");
+  try { await showProfile(p); } catch (e) { return status(`Profile ${p + 1} could not be read: ${goneWords(e)}.`, "bad"); }
+  status(lost ? `Showing profile ${p + 1}. The change you had not saved is gone.` : `Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)

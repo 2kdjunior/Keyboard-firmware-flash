@@ -6,21 +6,22 @@ const fs = require("node:fs"), path = require("node:path");
 let fails = 0;
 const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++; };
 const file = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
-const SET_ACT = 131, GET_ACT = 130, SET_MACROS = 141;
+const SET_ACT = 131, GET_ACT = 130, SET_MACROS = 141, GET_AK = 132;
 (async () => {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", (d) => d.accept());
-  // __hold(cmd): the keyboard's next answer to that command waits for __go()
+  // __hold(cmd): the keyboard's next answer to that command (after skip others) waits for __go()
+  // __bad: it refuses that command
   await page.route("**/fake.mjs", (r) => { const was = file("fake.mjs"), s = was
     .replace("transport.typed = typed;", "transport.typed = typed; globalThis.__st = st;")
-    .replace("const transport = async (out) => {", "const transport = async (out) => { if (globalThis.__cmd === out[0]) { globalThis.__cmd = null; globalThis.__held = true; await globalThis.__gate; globalThis.__held = false; }");
+    .replace("const transport = async (out) => {", "const transport = async (out) => { if (globalThis.__bad === out[0]) return new Uint8Array(64).fill(255); if (globalThis.__cmd === out[0] && !(globalThis.__skip-- > 0)) { globalThis.__cmd = null; globalThis.__held = true; await globalThis.__gate; globalThis.__held = false; }");
     if (s.length < was.length + 100) throw new Error("fake.mjs changed");
     return r.fulfill({ contentType: "text/javascript", body: s }); });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 8818}/index.html`);
-  await page.evaluate(() => { window.__hold = (c) => { window.__cmd = c; window.__gate = new Promise((r) => { window.__go = r; }); }; });
+  await page.evaluate(() => { window.__hold = (c, skip = 0) => { window.__skip = skip; window.__cmd = c; window.__gate = new Promise((r) => { window.__go = r; }); }; });
   await page.click("#pretend");
   await page.waitForSelector("#onnow .onbox", { state: "attached" });
   await page.click('.tabs [data-tab="keys"]');
@@ -89,6 +90,39 @@ const SET_ACT = 131, GET_ACT = 130, SET_MACROS = 141;
   await page.waitForTimeout(100);
   await page.evaluate(() => window.__go());
   ok(await has(/Showing profile 2/) && (await all(1)) === two && (await page.evaluate(() => window.__st.ak[0].some((b) => b[2] === 6 && b[1] === 30))), "a double tap: whole on profile 1");
+
+  // 6. A save the keyboard refuses: said, and the change stays to be saved
+  const bad = (c) => page.evaluate((c) => { window.__bad = c; }, c);
+  await page.click('.tabs [data-tab="keys"]');
+  let was = await all(1);
+  await edit(40, 25); await bad(SET_ACT); await page.click("#savekeys");
+  ok(await has(/Not saved/i) && (await all(1)) === was, "a refused save says so");
+  ok(!(await page.isDisabled("#savekeys")) && (await page.inputValue("#ap")) === "40", "and the change is still there");
+  await bad(null); await page.click("#savekeys");
+  ok(await has(/^\s*Saved/) && (await act(1, 31))[0] === 40 && (await soul(1, 31))[4] === 25, "pressed again: saved");
+
+  // 7. A profile that can't be read: the page stays on the one it shows
+  await bad(GET_ACT); await prof(2);
+  ok(await has(/Profile 3 could not be read/), "a profile that can't be read is said");
+  await bad(null);
+  ok((await page.$eval("#profile", (e) => e.value)) === "1" && (await page.getAttribute('#profseg [data-prof="1"]', "aria-pressed")) === "true", "and profile 2 is still the one shown");
+  was = await all(2); await edit(44, 25); await page.click("#savekeys");
+  ok(await has(/^\s*Saved/) && (await act(1, 31))[0] === 44 && (await all(2)) === was, "a save after that goes on profile 2 only");
+
+  // 8. An unsaved change and another profile: said, never silent
+  await edit(50, 25); await prof(2);
+  ok(await has(/Showing profile 3\. The change you had not saved is gone/), "a change left behind is said");
+
+  // 9. The Keys page knows a new full press by the time it says done
+  await page.click('[data-sel="none"]'); await page.locator("#kb .k").nth(36).click();
+  await page.click('.tabs [data-tab="socd"]'); await page.click('.subtabs [data-tab="extras"]');
+  await page.evaluate((c) => window.__hold(c, 7), GET_AK);   // the page's own read is 7 packets, the next one is the Keys page's
+  await page.click("#fpadd"); await held();
+  const early = await page.evaluate(() => /full press/.test(document.querySelector("#status").textContent));
+  await page.evaluate(() => window.__go());
+  ok(!early && await has(/full press \(from/), "a full press: done is said once the Keys page has it too");
+  await page.click('.tabs [data-tab="keymap"]'); await page.click("#jobnew");
+  ok(await has(/has a full press key\. A key can't have both/) && !(await page.$("#jobtap")), "and a second job on that key is refused straight away");
   ok(!errors.length, "no page errors " + errors.join(" / "));
   await browser.close();
   console.log(fails ? `${fails} FAILED` : "all passed");

@@ -10,6 +10,7 @@
 //  E. Soul AT32 behind the chip's recovery mode: program part only.
 //  F. MAD68 HE Limited on 2.10, and an auto-build board on 2.09 (its board
 //     block goes into the new file, no stock file needed).
+//  H. the settings can't be kept first: asked, No writes nothing, Yes goes on.
 //  G. nothing to update, a build the program doesn't know, two keyboards.
 // usage: node soul_update_ui.cjs STOCK_66_KEYS.bin   (a pretend stock file from
 //   make_fake_stock.py; app served on 127.0.0.1:$PORT by app/run.py)
@@ -317,6 +318,22 @@ const mock = ({ kind, oldB64, fail = "", fw = "", blockB64 = "", two = false, un
     await p.click("#updlater");
     ok(await p.isHidden("#updbar"), "Later puts the bar away");
     await clean(p, "two keyboards");
+  };
+  parts.H = async () => {
+    const p = await open({ kind: "v1", fw: "2.10" });
+    await shown(p);
+    await p.evaluate(() => { const real = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k.startsWith("soulhe-kept-")) throw new Error("full"); return real.call(this, k, v); }; window.__no = true; });
+    await p.click("#updgo");
+    await p.waitForFunction(() => window.__asks.length === 1, null, { timeout: 20000 });
+    await shown(p);
+    await p.waitForTimeout(500);
+    ok(/could not be saved first[\s\S]*Update anyway\?/.test(await p.evaluate(() => window.__asks[0])), "the settings could not be kept: asked before the update");
+    ok((await log(p)) === "" && await p.evaluate(() => window.__outside() && window.__chip.every((v, i) => v === window.__before[i])), "No: nothing was sent, nothing written, and the bar is back");
+    await p.evaluate(() => { window.__no = false; });
+    await p.click("#updgo");
+    await said(p, V(/Done: Soul firmware SOULV is on the MADLIONS MAD68 HE Limited/));
+    ok((await asks(p)) === 2 && (await log(p)) === "bootloader,updater,soul", "Yes: asked once, then it updates");
+    await clean(p, "no copy");
   };
   for (const [n, f] of Object.entries(parts)) if (!only || only.includes(n)) { try { await f(); } catch (e) { ok(false, `${n}: ${e.message}`); } }
   await b.close();

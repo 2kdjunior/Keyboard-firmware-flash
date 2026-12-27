@@ -102,6 +102,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(/8 times as often.*Pick 8000 Hz/s.test(await text(page, "#speedverdict")), "a MAD68 at 1000 Hz: the verdict says what would be faster");
   ok(/Your keyboard is answering every poll\./.test(await speed(page)) && /0\.48 ms/.test(await speed(page)), "USB link: healthy port in words, with the wait");
   await page.click("#speedcopy");
+  await page.waitForFunction(() => /speed report is copied|Copy the text in the box/.test(document.querySelector("#status").innerText));   // it asks the keyboard first
   const report = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
   const box = await page.$eval("#speedtext", (e) => e.value);
   ok(/Soul HE speed report[\s\S]*Scans a second: 1540[\s\S]*STATS: b3/.test(report || box) && !/undefined|NaN|5052455/.test(report || box), "Copy speed report: the numbers as text, no chip ID");
@@ -163,7 +164,10 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(sp.includes((4200 * N).toLocaleString("en-GB")), `Keyboard speed: ${4200 * N} key readings a second (4,200 scans x ${N} keys)`);
   ok(/8,000 Hz/.test(sp) && /0\.11 ms\s+From a key's reading to the PC/.test(sp), "Keyboard speed: polling rate, reading to PC");
   if (process.env.SHOT) await (await fast.$("#usbbox")).screenshot({ path: process.env.SHOT + "-fast.png" });
-  await fast.click("#usbgo");
+  // opened, and drawn again in the same moment: it stays open
+  await fast.click("#usbnums summary"); await fast.waitForTimeout(200);
+  await fast.evaluate(() => { document.querySelector("#usbnums").open = true; document.querySelector("#usbgo").click(); });
+  ok(await fast.$eval("#usbnums", (e) => e.open), "All the numbers stays open when the card is drawn again");
   await fast.waitForFunction(() => /Type for 4 seconds/.test(document.querySelector("#usbbox").innerText));
   ok(await fast.isDisabled("#usbgo"), "Measure: says to type, the button waits");
   await fast.waitForFunction(() => /Measure again/.test(document.querySelector("#usbbox").innerText), null, { timeout: 15000 });

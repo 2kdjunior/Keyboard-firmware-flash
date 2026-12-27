@@ -57,6 +57,19 @@ const at = (span) => ({ rest: 2000, bottom: 2000 + span });
   ctx.learnsBottom = false; said.length = 0;
   await c.start();
   ok(said[0] === "Check my keys cancelled. Nothing was changed.", "Cancel, firmware that doesn't: as before");
+  // Another page in the middle of it: says so, and what the keyboard still learns
+  ctx.learnsBottom = true; said.length = 0;
+  ctx.kb.live = async () => { c.page("keys"); return []; };
+  await c.start();
+  ok(said.length === 1 && /stopped: you left the page.*up to 3 minutes/.test(said[0]), "left for another page: " + said[0]);
+  // the check that was left fails afterwards: the new one goes on
+  let no; said.length = 0; reads = 0;
+  ctx.kb.live = () => new Promise((_, r) => { no = r; });
+  const first = c.start(); while (!no) await new Promise((r) => setTimeout(r));
+  c.page("keys"); said.length = 0;
+  ctx.kb.live = async () => keyDown.map(() => ({ travel: 255 })); reads = 0;
+  const second = c.start(); no(new Error("The keyboard did not answer")); await first; await second;
+  ok(!said.some((m) => /stopped/.test(m)) && c.result, "an old check that fails does not end the new one: " + said.join(" / "));
   performance.now = now;
 }
 

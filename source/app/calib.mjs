@@ -117,7 +117,7 @@ export function createCalib(ctx) {
     if (state === "still") {
       box.innerHTML = `<p class="f8-step" role="status">1. Take your hands off the keyboard</p><p class="note" style="margin:0">Don't touch it or the desk for a moment. The keyboard is measuring how much each key wobbles on its own.</p>
         <div class="bar"><i id="calbar"></i></div><div class="row"><span id="calleft" class="note" style="margin:0"></span><span class="spacer"></span><button id="calcancel">Cancel</button></div>`;
-      $("calcancel").addEventListener("click", cancel);
+      $("calcancel").addEventListener("click", () => cancel());
       picture();
       return;
     }
@@ -126,7 +126,7 @@ export function createCalib(ctx) {
         <p class="note" style="margin:0">Each key turns green on the picture when it reaches the bottom. <b id="calcount"></b> <span id="calleftkeys"></span></p>
         <div class="row" style="margin-top:14px"><button class="primary" id="caldone">I've pressed them all</button><button id="calcancel">Cancel</button></div>`;
       $("caldone").addEventListener("click", finish);
-      $("calcancel").addEventListener("click", cancel);
+      $("calcancel").addEventListener("click", () => cancel());
       paintPress();
       return;
     }
@@ -167,9 +167,9 @@ export function createCalib(ctx) {
         if (deepest.every((d) => d >= BOTTOM)) { await finish(); return; }
         await new Promise((r) => setTimeout(r, 30));
       }
-    } catch (e) { state = "idle"; render(); ctx.status(`Check my keys stopped: ${goneWords(e)}. ${asItWas(ctx.kb && ctx.learnsBottom)}`, "bad"); }
+    } catch (e) { if (my !== run) return; state = "idle"; render(); ctx.status(`Check my keys stopped: ${goneWords(e)}. ${asItWas(ctx.kb && ctx.learnsBottom)}`, "bad"); }
   }
-  function cancel() { run++; state = "idle"; render(); ctx.status(`Check my keys cancelled. ${asItWas(ctx.learnsBottom)}`); }
+  function cancel(how = "cancelled") { run++; state = "idle"; render(); ctx.status(`Check my keys ${how}. ${asItWas(ctx.learnsBottom)}`); }
 
   async function finish() {
     if (state !== "press") return;
@@ -182,7 +182,7 @@ export function createCalib(ctx) {
       state = "result"; render();
       const c = summary();
       ctx.status(`Checked ${ctx.N} keys: ${c.quiet} quiet, ${c.some} a little noisy, ${c.noisy} noisy${c.none.length ? `, ${c.none.length} without a safe point` : ""}.`, "ok");
-    } catch (e) { state = "idle"; render(); ctx.status(`Check my keys stopped: ${goneWords(e)}. ${asItWas(ctx.kb && ctx.learnsBottom)}`, "bad"); }
+    } catch (e) { if (my !== run) return; state = "idle"; render(); ctx.status(`Check my keys stopped: ${goneWords(e)}. ${asItWas(ctx.kb && ctx.learnsBottom)}`, "bad"); }
   }
 
   function summary() {
@@ -294,7 +294,7 @@ export function createCalib(ctx) {
   return {
     // On the result, in words, for the report; busy: keys are being pressed for the check
     get verdict() { return verdict(); }, get result() { return result; }, get busy() { return state === "press"; },
-    page(name) { if (name === "check") picture(); else if (/still|press/.test(state)) { run++; state = "idle"; render(); } },
+    page(name) { if (name === "check") picture(); else if (/still|press/.test(state)) cancel("stopped: you left the page"); },
     connect() { run++; state = "idle"; result = null; render(); },
     refresh() { if (state === "idle" || state === "result") render(); },
     offer, start,

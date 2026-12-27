@@ -231,6 +231,7 @@ export function createWatcher(ctx) {
       }
       try {
         const kb = ctx.kb;
+        let kept = false;   // the page stayed where a change is not saved yet
         const now = await kb.profile();
         // (tries: the one before may have switched after we stopped looking)
         if (now !== t.profile || tries) {
@@ -243,13 +244,13 @@ export function createWatcher(ctx) {
             if (!t.win) await ctx.winLock?.auto(false);   // a lock from the last game still goes
             throw new Error(`the keyboard stayed on profile ${got + 1}`);
           }
-          if (ctx.kb === kb && id === ctx.kbId) await ctx.showProfile(t.profile);
+          if (ctx.kb === kb && id === ctx.kbId) kept = (await ctx.showProfile(t.profile)) === false;
         }
         // another program or keyboard meanwhile: the next look sees to that one
         if (!cfg.on || front !== seen || ctx.kb !== kb || id !== ctx.kbId) { lastKey = ""; return paintNow(); }
         const lock = ctx.winLock ? await ctx.winLock.auto(t.win, t.why) : null;
         note = ""; tries = 0;
-        ctx.status(`${t.why === "anything else" ? front || "Desktop" : t.why} is in front: profile ${t.profile + 1}${lock === "on" ? ", Windows key locked" : lock === "off" ? ", Windows key works again" : ""}.`, "ok");
+        ctx.status(`${t.why === "anything else" ? front || "Desktop" : t.why} is in front: profile ${t.profile + 1}${lock === "on" ? ", Windows key locked" : lock === "off" ? ", Windows key works again" : ""}.${kept ? ` This page stays on profile ${ctx.profile + 1}: a change there is not saved yet.` : ""}`, "ok");
       } catch (e) { failed("could not switch: " + e.message); }
       paintNow();
     }).catch(() => {});

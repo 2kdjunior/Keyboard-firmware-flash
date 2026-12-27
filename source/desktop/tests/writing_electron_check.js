@@ -47,6 +47,16 @@ app.whenReady().then(async () => {
   ok(!win.isDestroyed() && await js("window.mark === 1") && asked === 3, "and Quit");
   await js('document.body.classList.remove("flashing"); 0'); await sleep(400);
   ipcMain.removeHandler("writing"); ipcMain.handle("writing", told); asked = 0;
+  // Windows may sign out in the first moment of a write: the program knows at
+  // once, whenever it starts between two looks of the page
+  let told1 = 0, early = 0;
+  ipcMain.removeHandler("writing"); ipcMain.handle("writing", (e, on) => { if (on) told1 = Date.now(); });
+  for (let i = 0; i < 6; i++) {
+    told1 = 0; await js('document.body.classList.add("flashing"); 0'); await sleep(60); if (told1) early++;
+    await js('document.body.classList.remove("flashing"); 0'); await sleep(350 + i * 47);
+  }
+  ok(early === 6, `the program knows of a write at once (${early} of 6)`);
+  ipcMain.removeHandler("writing"); ipcMain.handle("writing", told); asked = 0;
   await js('window.mark = 1; document.body.classList.add("flashing"); 0'); await sleep(900);
   ok(powerSaveBlocker.isStarted(0), "while a keyboard is written the PC stays awake");
   wc.reload(); await sleep(900);

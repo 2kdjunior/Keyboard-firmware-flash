@@ -42,6 +42,8 @@ export function createUsbLink(ctx) {
 
   function render() {
     if (!box) return;
+    // as it is now: its toggle event comes later than a redraw in the same moment
+    numsOpen = $("usbnums")?.open ?? numsOpen;
     if (!ctx.kb) { box.innerHTML = ""; return; }
     const head = `<h4><span>Keyboard speed</span>${supported ? `<button class="small" id="usbgo" ${busy ? "disabled" : ""}>${busy ? "Measuring…" : measured ? "Measure again" : "Measure"}</button>` : ""}</h4>`;
     if (!supported) { box.innerHTML = head + `<p class="note f8-old">This needs Soul firmware 2.10. Install it under Settings, Firmware; your settings stay.</p>`; return; }
@@ -83,7 +85,6 @@ export function createUsbLink(ctx) {
     box.innerHTML = head + body;
     $("liveon")?.addEventListener("change", (e) => switchLive(e.target.checked));
     $("usbgo").addEventListener("click", measure);
-    $("usbnums")?.addEventListener("toggle", (e) => { numsOpen = e.target.open; });
     $("speedcopy")?.addEventListener("click", copyReport);
     $("settleforget")?.addEventListener("click", async () => {
       const kb = ctx.kb;
