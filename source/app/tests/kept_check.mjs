@@ -10,7 +10,7 @@ import { BOARD } from "../board.js";
 import { UI_BOARDS } from "../ui/boards.mjs";
 import { layoutOf } from "../kbid.mjs";
 import * as S from "../share.mjs";
-import { fileName, readName, tooMany, isWrite, sameSettings, untouched } from "../autobackup.mjs";
+import { createAutoBackup, fileName, readName, tooMany, isWrite, sameSettings, untouched } from "../autobackup.mjs";
 import { createRequire } from "node:module";
 
 let fails = 0;
@@ -32,13 +32,26 @@ for (const [n, o] of [["2.28 whole keyboard", f2], ["2.28 profile", p2], ["2.22 
 { // onto the pretend keyboard and back: nothing left to change
   const kb = new Keyboard(fakeKeyboard(), 68), caps = { N: 68, layers: 4, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 };
   await S.applyKeyboard(kb, f2, await S.collectKeyboard(kb, caps), caps);
-  ok(sameSettings(await S.collectKeyboard(kb, caps), f2), "2.28 whole keyboard: goes on exactly");
+  // (it has no pairs and no floor depth in it: those stay as they are)
+  const now = await S.collectKeyboard(kb, caps); now.pairs = null; now.profiles.forEach((p) => { p.floorUnits = null; });
+  ok(sameSettings(now, f2), "2.28 whole keyboard: goes on exactly");
 }
 
 // ---- codes made now
 const code = await S.toCode(p2, here68), back = await S.fromCode(code);
 ok(same(back.from?.caps, caps68) && back.from.travelUm === 4000 && same(back.act, c2.act) && same(back.keymap, c2.keymap), `a new code says which key is which, remapped ones too (${code.length} characters, was ${old.code.length})`);
 if (process.argv[2]) { const O = await import(process.argv[2]), o = await O.fromCode(code), q = await O.fromCode(old.code); ok(same(o, q), "2.28 itself reads the new code the same as its own"); }
+
+// ---- the same number of keys, but A and D changed places
+{
+  const other = caps68.slice(); [other[A], other[D]] = [other[D], other[A]];
+  const there = { ...here68, caps: other, layout: "other" }, kb = new Keyboard(fakeKeyboard(), 68), c = { N: 68, layers: 4, gameKeys: true, v208: true };
+  ok(!S.sameKeys(back, there) && S.sameKeys(back, here68), "a new code: another key order is seen, on its own keyboard nothing moves");
+  const m = S.moveKeys(back, back.from.caps, there, await S.collect(kb, 0, c), 4000).next;
+  ok(m.act[D].point === 25 && m.keymap[0][D] === caps68[A] && m.socd[0].a === D && m.socd[0].b === A, "each setting goes to its own key");
+  const mixed = caps68.map((_, k) => caps68[(k + 7) % 68]);
+  ok(!S.sameKeys(c2, { ...here68, caps: mixed, layout: "mixed" }), "an old code without key names: its keymap tells another keyboard");
+}
 
 // ---- another size: a Keychron K10 HE (104 keys, 4.0 mm) and back
 const big = UI_BOARDS["Keychron K10 HE ANSI (Soul)"], capsB = big.defaultKeymap[0], at = (c, l = capsB) => l.indexOf(c);
@@ -79,13 +92,33 @@ ok(/^MAD60-HE-RGB_[0-9a-f]{8}_2026-12-26_140210_update\.json$/.test(n) && rd.why
 const many = [...Array(9).keys()].map((i) => fileName("K", "x", "auto", new Date(2026, 0, 1 + i))), upd = [fileName("K", "x", "update", new Date(2025, 0, 1)), fileName("L", "y", "auto", new Date(2025, 0, 1))];
 ok(same(tooMany([...many, ...upd]).sort(), many.slice(0, 3)), "the newest six stay for each keyboard, a copy from before an update is not pushed out by plain ones");
 ok(createRequire(import.meta.url)("../../desktop/backups.js").tooMany([...many, ...upd]).sort().join() === many.slice(0, 3).join(), "desktop/backups.js keeps the same ones");
-ok(isWrite(CMD.SET_ACTUATION_MAP, [0]) && isWrite(CMD.QSTOP, [0, 1, 3, 40]) && !isWrite(CMD.QSTOP, [0, 0]) && !isWrite(CMD.GET_KEYMAP, [0]) && !isWrite(CMD.LIVE, []) && !isWrite(CMD.PROOF, [0]) && isWrite(CMD.PROOF, [3, 0, 1, 0]), "reads are no change, writes are");
+ok(isWrite(CMD.SET_ACTUATION_MAP, [0]) && isWrite(CMD.QSTOP, [0, 1, 3, 40]) && !isWrite(CMD.QSTOP, [0, 0]) && !isWrite(CMD.GET_KEYMAP, [0]) && !isWrite(CMD.LIVE, []) && !isWrite(CMD.PROOF, [0]) && isWrite(CMD.PROOF, [3, 0, 1, 0])
+  && isWrite(CMD.LEARN, [1, 0, 1, 2]) && !isWrite(CMD.LEARN, [0]) && !isWrite(CMD.LEARN, [2]) && isWrite(CMD.PAIRS, [1, []]) && !isWrite(CMD.PAIRS, [0]) && isWrite(0xbd, [1, 75, 175, 1]) && !isWrite(0xbd, [0]), "reads are no change, writes are");
 {
   const kb = new Keyboard(fakeKeyboard(), 68), c = { N: 68, layers: 4, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 }, a = await S.collectKeyboard(kb, c);
   ok(untouched(a, caps68) && !untouched(f2, caps68), "a keyboard as it comes is told from one that is set up");
   await kb.setLearn(0, true, 2); const b = await S.collectKeyboard(kb, c);
-  ok(sameSettings(a, b), "learning by itself makes no new copy");
+  ok(!sameSettings(a, b), "locking what it learned, or its trim, is a change of yours");
+  ok(sameSettings(b, await S.collectKeyboard(kb, c)), "nothing changed: the same");
   await kb.setKey(1, 0, 3, 5); ok(!sameSettings(b, await S.collectKeyboard(kb, c)), "one key does");
 }
+{ // a copy that could not be saved is tried again, and Settings says so
+  const kb = new Keyboard(fakeKeyboard(), 68), box = { classList: { add() {}, remove() {} }, dataset: {} };
+  let full = true, tries = 0, painted = 0;
+  const files = {}, desktop = { keptBackups: async () => Object.keys(files), readBackup: async (n) => files[n], keepBackup: async (n, t) => { tries++; if (full) throw new Error("disk full"); files[n] = t; } };
+  const ctx = { $: () => box, desktop, kb, kbId: "x", kbName: "K", BOARD, N: 68, travelUm: 4000, gameKeys: true, v208: true, echoGuard: true, proof: true, numProfiles: 4 };
+  const kept = createAutoBackup(ctx, { wait: { quiet: 20, first: 5, again: 40 }, onChange: () => painted++ });
+  const wait = async (f) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); return f(); };
+  ok((await kept.before("update")) === false && /could not be made/.test(kept.html()) && painted > 0, "a full disk: not kept, and Settings says so");
+  full = false;
+  ok(await wait(() => Object.keys(files).length === 1) && tries === 2 && !/could not be made/.test(kept.html()), "it tries again by itself, with the same settings");
+  await kept.keepDefaults(); ok(tries === 2, "saved: no second copy of the same");
+  await kept.connect(); await kb.setLearn(0, true, 3);
+  ok(await wait(() => Object.keys(files).length >= 1 && tries === 3), "the learning lock alone makes a new copy");
+  const macros = kb.macros; kb.macros = async () => { throw new Error("The keyboard did not answer"); };
+  const had = tries; ok((await kept.before("reset")) === false && tries === had, "no answer for the macros: not kept, and no half copy is saved");
+  kb.macros = macros; ok((await kept.before("reset")) === true, "it answers again: kept");
+  ctx.kb = null; ok((await kept.before("update")) === null, "no keyboard open: nothing to keep, which is not a failure");
+}
 console.log(fails ? `${fails} FAILED` : "all ok");
-process.exitCode = fails ? 1 : 0;
+process.exit(fails ? 1 : 0);
