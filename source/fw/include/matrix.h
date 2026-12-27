@@ -155,6 +155,9 @@
 // takes its reading as its rest
 #define MATRIX_REBASE_SETTLE 6
 #define MATRIX_REBASE_LEFT 96
+// ... and one that went this many counts within a window or two is a jump: a
+// key may have been left with some of it
+#define MATRIX_JUMP 24
 #endif
 
 #if !defined(MATRIX_STUCK_WINDOWS)
@@ -164,7 +167,6 @@
 #define MATRIX_STUCK_WINDOWS 250
 #define MATRIX_STUCK_RANGE 40
 #define MATRIX_STUCK_NEAR 16
-#define MATRIX_STUCK_UNTIL_MS 60000
 #endif
 
 //--------------------------------------------------------------------+
