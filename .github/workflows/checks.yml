@@ -3,20 +3,27 @@
 # firmware's files on the PC, and a few pages in Chromium. No firmware is
 # built and no emulator runs here: do that with
 #   python3 source/tools/test_all.py --all
-# before a release. Needs no secrets.
+# before a release. release.yml runs the same checks on the commit it is about
+# to release (workflow_call). Needs no secrets.
 name: Checks
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths: ["source/**", ".github/workflows/checks.yml", ".github/workflows/release.yml"]
+  workflow_call:
+    inputs:
+      ref:
+        description: "The commit to check"
+        type: string
+        required: true
 
 permissions:
   contents: read
 
-# A new push stops the run before it
+# A new push stops the run before it (never the checks of a release)
 concurrency:
-  group: checks-${{ github.event.pull_request.number }}
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -25,13 +32,14 @@ env:
 
 jobs:
   quick:
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ !github.event.pull_request.draft }}   # (a release has no pull request: never skipped)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          ref: ${{ inputs.ref }}   # empty on a pull request: its own
           # .github: feedback_check compares the page with the issue form
           sparse-checkout: |
             source

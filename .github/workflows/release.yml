@@ -8,7 +8,13 @@
 # newest version: an older release that is gone stays gone, unless its version
 # is typed in under "Run workflow". A release that is there is checked: a
 # missing .exe is added, another .exe than the one in upload/ is an error.
-# source/tools/tests/test_release.py runs the script below with a pretend gh.
+#
+# The newest version is only published once checks.yml passed on the commit it
+# is released on, run right here: a pull request's own checks (skipped while it
+# is a draft) don't count and don't block. Failed for no good reason? "Re-run
+# failed jobs". An older version typed in was released before: not checked, as
+# today's checks may not know a commit that old.
+# source/tools/tests/test_release.py runs the scripts below with a pretend gh.
 name: Release
 
 on:
@@ -22,17 +28,64 @@ on:
         required: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  which:
     runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.which.outputs.commit }}
+      check: ${{ steps.which.outputs.check }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: upload/*.sha256
+          sparse-checkout-cone-mode: false
+      - name: Which version, on which commit
+        id: which
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          newest="$(ls upload | sed -nE 's/^Soul-HE-([0-9]+\.[0-9]+\.[0-9]+)\.exe\.sha256$/\1/p' | sort -V | tail -n1)"
+          version="${VERSION:-$newest}"
+          sum="upload/Soul-HE-$version.exe.sha256"
+          if [ ! -f "$sum" ]; then
+            echo "::error::no $sum"; exit 1
+          fi
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=$sum&sha=$GITHUB_SHA&per_page=1" --jq '.[0].sha // ""')"
+          if [ -z "$commit" ]; then
+            echo "::error::no commit brought $sum"; exit 1
+          fi
+          check=true
+          if [ "$version" != "$newest" ]; then check=false; fi
+          echo "v$version on $commit, checks first: $check"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "check=$check" >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: which
+    if: ${{ needs.which.outputs.check == 'true' }}
+    uses: ./.github/workflows/checks.yml
+    with:
+      ref: ${{ needs.which.outputs.commit }}
+
+  release:
+    needs: [which, checks]
+    # Also after checks that did not pass or were not needed: the script decides
+    if: ${{ !cancelled() && needs.which.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Join, check and publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          COMMIT: ${{ needs.which.outputs.commit }}
+          CHECKS: ${{ needs.checks.result }}
         run: |
           set -euo pipefail
           newest="$(ls upload | sed -nE 's/^Soul-HE-([0-9]+\.[0-9]+\.[0-9]+)\.exe\.sha256$/\1/p' | sort -V | tail -n1)"
@@ -55,6 +108,9 @@ jobs:
             ""|none) ;;
             *) echo "::error::$tag has another $name ($has) than upload/ (sha256:$want). Give it a new version."; exit 1 ;;
           esac
+          if [ "$version" = "$newest" ] && [ "$CHECKS" != success ]; then
+            echo "::error::$tag is not released: the checks on $COMMIT did not pass ($CHECKS)"; exit 1
+          fi
           cat $(ls "$exe".part* | sort -V) > "/tmp/$name"
           got="$(sha256sum "/tmp/$name" | cut -d' ' -f1)"
           if [ "$want" != "$got" ]; then
@@ -64,10 +120,9 @@ jobs:
             echo "$tag had no $name: adding it"
             gh release upload "$tag" "/tmp/$name" --clobber; exit 0
           fi
-          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits?path=$sum&sha=$GITHUB_SHA&per_page=1" --jq '.[0].sha')"
           notes="${exe%.exe}.md"
           title="$(head -n1 "$notes" | sed 's/^# *//')"
           tail -n +2 "$notes" > /tmp/notes.md
           latest=true
           if [ "$version" != "$newest" ]; then latest=false; fi
-          gh release create "$tag" "/tmp/$name" --title "$title" --notes-file /tmp/notes.md --target "$commit" --latest="$latest"
+          gh release create "$tag" "/tmp/$name" --title "$title" --notes-file /tmp/notes.md --target "$COMMIT" --latest="$latest"
