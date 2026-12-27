@@ -3037,7 +3037,12 @@ function unplugged() {
   }, 2500);
 }
 // Two Soul keyboards plugged in: the page shows one at a time
-async function showOther(d) { kb = null; at32Kb = null; await attach(d); await scan(); }
+async function showOther(d) {
+  const was = kbDevice; kb = null; at32Kb = null;
+  // It doesn't answer: back to the one that did
+  try { await attach(d); } catch (e) { if (was && !kb && !at32Kb) await attach(was).catch(() => {}); throw new Error(`The other keyboard doesn't answer. Unplug it and plug it in again. (${e.message})`); }
+  await scan();
+}
 $("devmenu").addEventListener("beforetoggle", async (e) => {
   const other = e.newState === "open" && (kb || at32Kb) && !pretend ? (await hidDevices()).filter(isSoulDev).find((d) => d !== kbDevice) : null;
   $("devother").classList.toggle("hidden", !other);

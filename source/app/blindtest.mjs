@@ -23,6 +23,7 @@
 //     two) share a 5% chance of a false "clear": ALPHA = 0.05 / 6 each.
 import { addStyle, esc, needs208 } from "./ui208.mjs";
 import { CMD } from "./protocol.mjs";
+import { isWriting } from "./safewrite.mjs";
 
 export const PAIRS = 16;            // pairs of rounds in a set
 export const MAX_SETS = 2;
@@ -426,6 +427,7 @@ export function createBlindTest(ctx) {
   }
   async function begin(more) {
     const kb = ctx.kb, go = $("btgo"); note = "";
+    if (isWriting()) { note = "A keyboard is getting its firmware. Start when that is done."; return draw(); }
     if (dirty()) { note = UNSAVED; return draw(); }
     if (ctx.byGame) { note = "Switch by game is on and would change the profile in the middle. Turn it off first (Game keys, Switch by game)."; return draw(); }
     const again = more && last && !last.example && last.kb === kb && last.sets < MAX_SETS ? last : null;

@@ -115,6 +115,10 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
     const p = await open(); await soul(p); await p.click("#devbtn"); ok(!(await p.isVisible("#devother")), "one Soul keyboard: no switch in the menu"); await p.keyboard.press("Escape");
     await p.evaluate(async (s) => { window.__d.S2 = await window.__t.soul(s); }, B); await p.waitForTimeout(600); await p.click("#devbtn"); await p.click("#devother");
     ok(await p.waitForFunction((s) => document.querySelector("#devname").title === `Chip ID ${s}`, B).then(() => true, () => false), "two: one click shows the other one");
+    // and the other way round, with one that says nothing: the page goes back to the one it had
+    await p.evaluate(() => { const d = window.__d.S; d.onReport = async () => { throw new Error("no answer"); }; }); await p.click("#devbtn"); await p.click("#devother");
+    ok(await says(p, /other keyboard doesn't answer/, "#status", 20000), "the other one doesn't answer: it says so", await status(p));
+    ok(await p.waitForFunction((s) => document.querySelector("#devname").title === `Chip ID ${s}`, B, { timeout: 5000 }).then(() => true, () => false) && (await p.innerText("#devname")) !== "No keyboard", "and the page is back on the one that did");
     await p.context().close();
   }
   { // saved, not saved, and what the keyboard has
