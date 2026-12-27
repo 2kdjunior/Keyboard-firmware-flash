@@ -13,7 +13,7 @@ from fnmatch import fnmatch
 # Limited and Soul V1 builds have it as their USB device version.
 SOUL = "2.15"
 # Soul AT32 and its sisters on other chips: the key finder learns the wiring
-AT32 = "1.18.0"
+AT32 = "1.18.1"
 
 SOUL_BUILDS = ("mad68he-limited", "soul-v1", "soul-v1-k*", "keychron-*", "wooting-*", "soul-at32-nuphy")
 

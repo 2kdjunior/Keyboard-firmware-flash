@@ -3,7 +3,7 @@
 Made by `tools/build_all.py`; don't edit. The versions come from `tools/fwversions.py`.
 
 - Soul 2.15: boards whose wiring is built in or read from their stock firmware.
-- Soul AT32 1.18.0: the key finder learns the wiring. The same version number on every chip.
+- Soul AT32 1.18.1: the key finder learns the wiring. The same version number on every chip.
 - Checksums, start addresses and the room left are checked for each file. That says the file is whole, not that a keyboard has run it: see `NOT-TESTED.md`.
 - "Free" is what is left for the program in flash, and in RAM for the stack.
 
@@ -33,11 +33,11 @@ The same sources and compilers give the same bytes: `python3 tools/build_all.py 
 | `soul-v1/soul-v1-k73.bin` | MadLions V1 boards, 73 keys | 2.15 | 109158 | 677292 | 65716 | `7f1c00b35f81e2ba4092dae5d4a789ed1744da9d48db7414ac78e4999127621a` |
 | `soul-v1/soul-v1-k74.bin` | MadLions V1 boards, 74 keys | 2.15 | 108882 | 677568 | 65228 | `dbd676a93bdef12bf65ca4e95737284627c86827ac1b95ab110ad9c9d17e6df5` |
 | `soul-v1/soul-v1-k75.bin` | MadLions V1 boards, 75 keys | 2.15 | 109154 | 677296 | 64684 | `591a2d8959f7a921338533253a1699e17ed18325c1a29470b1e28e9faa97141c` |
-| `soul-at32/Soul-AT32-v1.18.0.bin` | Any AT32F405, chip's recovery mode | 1.18.0 | 87800 | 264 | 26312 | `0d855ff67013de5f7afdc307065281a93cebdc9b53caf7f2ee4d967ff8b8ef25` |
-| `soul-at32/Soul-AT32-ML2-v1.18.0.bin` | MadLions V2 updater | 1.18.0 | 128152 | 872 | 3912 | `37f1b5fcc20f97a59502177a6c835b7648ca047bad0dac81d19d3c63c7ffb479` |
-| `soul-at32/Soul-AT32-ML2-test-v1.18.0.bin` | MadLions V2 updater, start-up test | 1.18.0 | 123364 | 5660 | 5176 | `a8483c2e013a8f9f126411fc43593ea9946adeb12451b23740ee11f6445499fb` |
-| `soul-at32/Soul-AT32-RY-v1.18.0.bin` | RongYuan updater | 1.18.0 | 136128 | 7232 | 4608 | `a10c3eb4d4251f6fe27f5e73efad3aaba34ca910f09956bc35e3a7941225349d` |
-| `soul-at32/Soul-AT32-W669-v1.18.0.bin` | Witmod W669 updater | 1.18.0 | 119492 | 1580 | 9416 | `ba930fbd7dcd5b98fc451e0c63deb567ae8ecb24edfd25c01f935b9940dc40a4` |
+| `soul-at32/Soul-AT32-v1.18.1.bin` | Any AT32F405, chip's recovery mode | 1.18.1 | 87800 | 264 | 26312 | `d51e47d6931e850d8d3389e5d47de54c0a26987389e025f7195984f23f2f6381` |
+| `soul-at32/Soul-AT32-ML2-v1.18.1.bin` | MadLions V2 updater | 1.18.1 | 128944 | 80 | 3672 | `cd3130e9a1a054199ff1d2ebfde033fcebadd8a6f85b8325c068d9e3322ac247` |
+| `soul-at32/Soul-AT32-ML2-test-v1.18.1.bin` | MadLions V2 updater, start-up test | 1.18.1 | 124460 | 4564 | 4936 | `cd10d9ea3c27bde6736ac5103f540ea5d6cc2d67db4d257ba3c1bdb0d2e4eb76` |
+| `soul-at32/Soul-AT32-RY-v1.18.1.bin` | RongYuan updater | 1.18.1 | 137232 | 6128 | 4376 | `b5c7a7be950d47957a440ae324134c29eff550fc27be5426c619763688389043` |
+| `soul-at32/Soul-AT32-W669-v1.18.1.bin` | Witmod W669 updater | 1.18.1 | 119492 | 1580 | 9416 | `2fda158bec7ed74864dd73302824f92b1548be44693aec3fcc874492467d9620` |
 | `nuphy/Soul-NuPhy-Air75HE-v2.15.bin` | NuPhy Air75 HE | 2.15 | 112704 | 126256 | 35856 | `584c7859cc4f414c97c9429657538175b585647a12b02b0abdff9591d67ec925` |
 | `keychron/Soul-Keychron-K10-HE-ANSI-v2.15.bin` | Keychron K10 HE ANSI | 2.15 | 79952 | 51120 | 5548 | `d72478662f5b57746833577b3e386f32ff8a00dbb63b3b0b8b65020c6b63a4f1` |
 | `keychron/Soul-Keychron-K10-HE-ISO-v2.15.bin` | Keychron K10 HE ISO | 2.15 | 79992 | 51080 | 5164 | `6cf92d3d4deefe064295e8ed064e64a606a349a4d550a9d3a3b3037b636a8b11` |
@@ -76,29 +76,29 @@ The same sources and compilers give the same bytes: `python3 tools/build_all.py 
 | `keychron/Soul-Keychron-P3-HE-ANSI-v2.15.bin` | Lemokey P3 HE ANSI | 2.15 | 81128 | 49944 | 10964 | `7635fee72815e2a0f00d0d8c47290c24be425bcaf22262d06598662ff8ff4871` |
 | `wooting/Soul-Wooting-80HE-v2.15.bin` | Wooting 80HE | 2.15 | 78080 | 413564 | 134272 | `5e4b140cab74e27e341ba94db9af3afad20dc525192270a362442ead8dc9cd25` |
 | `wooting/Soul-Wooting-60HEplus-v2.15.bin` | Wooting 60HE+ | 2.15 | 75776 | 157944 | 13376 | `a33bd7e92a94a8dfa7f86da410d54d2fcf274c1ed17fc5b4371016f745933711` |
-| `ch32v/Soul-CH32V-v1.18.0.bin` | WCH CH32V30x, 64 KB RAM | 1.18.0 | 130188 | 25460 | 3120 | `71e2a379d84357026f0e3f6b550f4df618f41064bd9db72e9e09c471370691a0` |
-| `ch32v/Soul-CH32V-96K-v1.18.0.bin` | WCH CH32V30x, 96 KB RAM | 1.18.0 | 130996 | 16460 | 18656 | `002ffc15c2d6726e2ecf2055b9b9e001ff5956e8ccaf37b5189f3cb4431e7719` |
-| `hpm/Soul-HPM-v1.18.0.bin` | HPMicro HPM5300, chip's own loader | 1.18.0 | 154624 | 845552 | 9224 | `4812bb78a2364452271ec1e639b69e9ebdf5769866da9cd5ad1967582471ae9f` |
-| `hpm/Soul-HPM-SparkLink-v1.18.0.bin` | HPMicro HPM5300, SparkLink loader | 1.18.0 | 143336 | 115400 | 9224 | `1a4602b9dbb80f73270567887bd0dfa82c43a9ae451c54865e3748c478461152` |
-| `m480/Soul-M480-v1.18.0.bin` | Nuvoton M480 | 1.18.0 | 98608 | 114384 | 46968 | `72d15d88ef78bb49a050233a577d2bbfd43b99432892ba62a14e3cbc8e2d7331` |
-| `nations/Soul-N32H-v1.18.0.bin` | Nations N32H48x | 1.18.0 | 103356 | 27716 | 62872 | `f383c8c0df119f17c2507392f5cc02e0296de9f8ae335554fe5805ca477faa51` |
-| `any/at32f405.bin` | Artery AT32F402 / AT32F405, any start address | 1.18.0 | 129316 | depends on the keyboard | 3808 | `02691ea93eb8a0122e445624ed2b8b3fd8f646f04aac7ae16457346693be075e` |
-| `any/stm32f405.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.18.0 | 98476 | depends on the keyboard | 46424 | `3085e29738490f9b7eeb5f6c438c46b7f220c0ff1b29bb459bc5c7a1939b0140` |
-| `any/stm32f401.bin` | STM32F401 / F411, any start address | 1.18.0 | 97876 | depends on the keyboard | 13720 | `a4fbed072f44889a85a8240ffecd0614784fff5bc0e58b77a4044510d6110e61` |
-| `any/gd32f303.bin` | GD32F303, any start address | 1.18.0 | 87340 | depends on the keyboard | 2680 | `1619fcc399617ea9db637d6fb385f6fba7dbe55799755548afdb2281fb3b8502` |
-| `any/n32g43x.bin` | N32G43x (N32G432 / N32G435), any start address | 1.18.0 | 86616 | depends on the keyboard | 2252 | `8d384cfa11a90992618dd501a3a0d08a5603cd47a6c3ebb884580458bcbae259` |
-| `any/at32f405-small.bin` | Artery AT32F402 / AT32F405, any start address | 1.18.0 | 65408 | depends on the keyboard | 29368 | `5fbc5a2ac15fce476d39d69d5133246d649998d73baa8b79ad38f6e51ed1ab88` |
-| `any/stm32f405-small.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.18.0 | 60628 | depends on the keyboard | 51448 | `f0964202fb898b8d4a32078b1c0b45f50b236615d00bc67164c75df85369b9c7` |
-| `any/stm32f401-small.bin` | STM32F401 / F411, any start address | 1.18.0 | 60048 | depends on the keyboard | 18744 | `0a2f54c209d45176d97162fc7ae4866d22f30ef94ef36f5744f0c16358834989` |
-| `any/gd32f303-small.bin` | GD32F303, any start address | 1.18.0 | 54972 | depends on the keyboard | 4096 | `f6642307f517126eba469cd8d892714c5e1649bf1b7478158229abc5af6dfdbe` |
-| `any/n32g43x-small.bin` | N32G43x (N32G432 / N32G435), any start address | 1.18.0 | 54020 | depends on the keyboard | 3236 | `a8f9e9382cd0aa718cb17c49498146eb881e96f24dcd11c66f02f71912139712` |
-| `any/soul-ch32v.bin` | ch32v30x, starts at 0x08000000 | 1.18.0 | 130188 | 25460 | 3120 | `71e2a379d84357026f0e3f6b550f4df618f41064bd9db72e9e09c471370691a0` |
-| `any/soul-ch32v-96k.bin` | ch32v30x, starts at 0x08000000 | 1.18.0 | 130996 | 16460 | 18656 | `002ffc15c2d6726e2ecf2055b9b9e001ff5956e8ccaf37b5189f3cb4431e7719` |
-| `any/soul-ch32v-xsyd.bin` | ch32v30x, starts at 0x08004000 | 1.18.0 | 130236 | 9028 | 3120 | `1883f7b7ce174515d0fc7029f4395f915f33d9ec78f756147cdfd829b7f8fc49` |
-| `any/soul-ch32v-mchose.bin` | ch32v30x, starts at 0x08005000 | 1.18.0 | 130240 | 4928 | 3120 | `9f4f28f7ed7b5aa79c4ad1b0aace9fbcf860bddeda521aef27df28b94aac118d` |
-| `any/soul-hpm.bin` | hpm5300, starts at 0x80003000 | 1.18.0 | 154624 | 845552 | 9224 | `4812bb78a2364452271ec1e639b69e9ebdf5769866da9cd5ad1967582471ae9f` |
-| `any/soul-hpm-sparklink.bin` | hpm5300, starts at 0x80021000 | 1.18.0 | 143336 | 115400 | 9224 | `1a4602b9dbb80f73270567887bd0dfa82c43a9ae451c54865e3748c478461152` |
-| `any/soul-n32h.bin` | n32h48x, starts at 0x08008000 | 1.18.0 | 103356 | 27716 | 62872 | `f383c8c0df119f17c2507392f5cc02e0296de9f8ae335554fe5805ca477faa51` |
-| `any/soul-m480.bin` | m480, starts at 0x00000000 | 1.18.0 | 98608 | 114384 | 46968 | `72d15d88ef78bb49a050233a577d2bbfd43b99432892ba62a14e3cbc8e2d7331` |
-| `any/soul-ch58x.bin` | ch584, starts at 0x00005000 | 1.18.0 | 114164 | 209420 | 5552 | `f51ca12af76dc86c6ff1a28f69bba03e300ae510728a081b4c865e1f4ff42eaa` |
-| `any/soul-ch58x-hs.bin` | ch585, starts at 0x00005000 | 1.18.0 | 118352 | 205232 | 4024 | `231ad0f3436d34ec8f82ea3e54d9b64a1f1f6369a2a0fdcbd449a4e10660ffe2` |
+| `ch32v/Soul-CH32V-v1.18.1.bin` | WCH CH32V30x, 64 KB RAM | 1.18.1 | 130188 | 25460 | 3120 | `843d33f60e7a0e4d673bb8b45c51b6529675fdf8c9cf16f3477bb2bec78e1a7f` |
+| `ch32v/Soul-CH32V-96K-v1.18.1.bin` | WCH CH32V30x, 96 KB RAM | 1.18.1 | 130996 | 16460 | 18656 | `1276ca1e09b9244d8d3eaf6c2b4665afc5e722dfabe1127dd21f0b068dd69871` |
+| `hpm/Soul-HPM-v1.18.1.bin` | HPMicro HPM5300, chip's own loader | 1.18.1 | 154624 | 845552 | 9224 | `73b40919b9b43ca42209d53dc5a43aceba63ba747080d1d911135b0386f89054` |
+| `hpm/Soul-HPM-SparkLink-v1.18.1.bin` | HPMicro HPM5300, SparkLink loader | 1.18.1 | 143336 | 115400 | 9224 | `6ca2f35be2cc68a19e9b2a1534e1a5c8edddd01cecf1703e0e313e7299d5eddd` |
+| `m480/Soul-M480-v1.18.1.bin` | Nuvoton M480 | 1.18.1 | 98608 | 114384 | 46968 | `971997d4644d6fc6770e36d20642afdb85fdd6f59c17528a26669373a0666a43` |
+| `nations/Soul-N32H-v1.18.1.bin` | Nations N32H48x | 1.18.1 | 103356 | 27716 | 62872 | `d03fea83b4b739fe604f4bfd41ea89465248225c07c76c1d749033f2495f7685` |
+| `any/at32f405.bin` | Artery AT32F402 / AT32F405, any start address | 1.18.1 | 130484 | depends on the keyboard | 3568 | `e637599ba5360ec19b27b1b93853ca1c13f908038178507f6446fa1185826cef` |
+| `any/stm32f405.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.18.1 | 98476 | depends on the keyboard | 46424 | `0bc454eac0b50eaec26e5455fb1c3db5b518ad71ea77876d6cad391394adad9e` |
+| `any/stm32f401.bin` | STM32F401 / F411, any start address | 1.18.1 | 97876 | depends on the keyboard | 13720 | `143fe6264064e37f83950996f44f21e700ea6bbc0211a073a1cbe15fecce9b77` |
+| `any/gd32f303.bin` | GD32F303, any start address | 1.18.1 | 87340 | depends on the keyboard | 2680 | `7b7215d07fd5fcacbc29bd58e715b1613b939450c6635cfb9141b7e575347ee9` |
+| `any/n32g43x.bin` | N32G43x (N32G432 / N32G435), any start address | 1.18.1 | 86616 | depends on the keyboard | 2252 | `f854c865a7941e65c1bef51085c43dfdbeba2059c9d8544c105f15589ea267df` |
+| `any/at32f405-small.bin` | Artery AT32F402 / AT32F405, any start address | 1.18.1 | 65408 | depends on the keyboard | 29368 | `5fbc5a2ac15fce476d39d69d5133246d649998d73baa8b79ad38f6e51ed1ab88` |
+| `any/stm32f405-small.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.18.1 | 60628 | depends on the keyboard | 51448 | `f0964202fb898b8d4a32078b1c0b45f50b236615d00bc67164c75df85369b9c7` |
+| `any/stm32f401-small.bin` | STM32F401 / F411, any start address | 1.18.1 | 60048 | depends on the keyboard | 18744 | `0a2f54c209d45176d97162fc7ae4866d22f30ef94ef36f5744f0c16358834989` |
+| `any/gd32f303-small.bin` | GD32F303, any start address | 1.18.1 | 54972 | depends on the keyboard | 4096 | `f6642307f517126eba469cd8d892714c5e1649bf1b7478158229abc5af6dfdbe` |
+| `any/n32g43x-small.bin` | N32G43x (N32G432 / N32G435), any start address | 1.18.1 | 54020 | depends on the keyboard | 3236 | `a8f9e9382cd0aa718cb17c49498146eb881e96f24dcd11c66f02f71912139712` |
+| `any/soul-ch32v.bin` | ch32v30x, starts at 0x08000000 | 1.18.1 | 130188 | 25460 | 3120 | `843d33f60e7a0e4d673bb8b45c51b6529675fdf8c9cf16f3477bb2bec78e1a7f` |
+| `any/soul-ch32v-96k.bin` | ch32v30x, starts at 0x08000000 | 1.18.1 | 130996 | 16460 | 18656 | `1276ca1e09b9244d8d3eaf6c2b4665afc5e722dfabe1127dd21f0b068dd69871` |
+| `any/soul-ch32v-xsyd.bin` | ch32v30x, starts at 0x08004000 | 1.18.1 | 130236 | 9028 | 3120 | `4ecfdb691d0bf36c24aaee11a3ac8c96b049e9960b00baf5138ba176859c6108` |
+| `any/soul-ch32v-mchose.bin` | ch32v30x, starts at 0x08005000 | 1.18.1 | 130240 | 4928 | 3120 | `2865953d835b5fef7c57ac689ac243d762fa1494dcd65ba2c8c51f455d94072c` |
+| `any/soul-hpm.bin` | hpm5300, starts at 0x80003000 | 1.18.1 | 154624 | 845552 | 9224 | `73b40919b9b43ca42209d53dc5a43aceba63ba747080d1d911135b0386f89054` |
+| `any/soul-hpm-sparklink.bin` | hpm5300, starts at 0x80021000 | 1.18.1 | 143336 | 115400 | 9224 | `6ca2f35be2cc68a19e9b2a1534e1a5c8edddd01cecf1703e0e313e7299d5eddd` |
+| `any/soul-n32h.bin` | n32h48x, starts at 0x08008000 | 1.18.1 | 103356 | 27716 | 62872 | `d03fea83b4b739fe604f4bfd41ea89465248225c07c76c1d749033f2495f7685` |
+| `any/soul-m480.bin` | m480, starts at 0x00000000 | 1.18.1 | 98608 | 114384 | 46968 | `971997d4644d6fc6770e36d20642afdb85fdd6f59c17528a26669373a0666a43` |
+| `any/soul-ch58x.bin` | ch584, starts at 0x00005000 | 1.18.1 | 114164 | 209420 | 5552 | `3cab27d9d2ef52c7f276af5b882d1008387044a266bdf691fbf02d2e3530c1b7` |
+| `any/soul-ch58x-hs.bin` | ch585, starts at 0x00005000 | 1.18.1 | 118352 | 205232 | 4024 | `dab95862eb8ce1d074294b827654bc27ff89aca1026973e4f0994f8f764412d2` |

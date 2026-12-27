@@ -50,6 +50,13 @@ soul_echo_t soul_echo;
 #else
 #define SOUL_COLD
 #endif
+// More of the same, only where the room is needed: the MadLions V2 build has
+// 80 bytes of flash left (3.1.1)
+#if defined(SOUL_AT32_VENDOR)
+#define SOUL_COLD_AT32 SOUL_COLD
+#else
+#define SOUL_COLD_AT32
+#endif
 
 #if !defined(SOUL_INFO_REV)
 // Host tests, which build.py does not build
@@ -752,7 +759,7 @@ static void soul_load_pairs(void) {
 #define SOUL_QSTOP_HELD_US 80000u
 
 // Lowest point mode and Quick Stop off everywhere, nothing learned yet
-static bool soul_lp_defaults(void) {
+SOUL_COLD_AT32 static bool soul_lp_defaults(void) {
   bool ok = true;
   const uint8_t off[NUM_PROFILES] = {0};
   ok &= SOUL_WRITE(lowest, off, sizeof(off));
@@ -801,7 +808,7 @@ static bool soul_v5_defaults(void) {
   return SOUL_WRITE(learn, zero, sizeof(zero));
 }
 
-bool soul_reset(void) {
+SOUL_COLD_AT32 bool soul_reset(void) {
   static const soul_key_t def = SOUL_KEY_DEFAULT;
   bool ok = true;
   // All of it or nothing: a reset cut short by a power loss is left out at
@@ -875,7 +882,7 @@ SOUL_COLD bool soul_profile_copy(uint8_t from, uint8_t to) {
   return ok;
 }
 
-bool soul_profile_reset(uint8_t profile) {
+SOUL_COLD_AT32 bool soul_profile_reset(uint8_t profile) {
   static const soul_key_t def = SOUL_KEY_DEFAULT;
   if (profile >= NUM_PROFILES)
     return false;
@@ -1082,7 +1089,7 @@ SOUL_COLD static void soul_repair(void) {
  *
  * @return true when the settings were updated
  */
-static bool soul_migrate(void) {
+SOUL_COLD_AT32 static bool soul_migrate(void) {
 #if defined(EECONFIG_NO_MIGRATION) && defined(SOUL_ANY)
   // (there is no older version of these builds)
   return false;

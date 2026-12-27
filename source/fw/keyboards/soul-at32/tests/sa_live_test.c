@@ -82,6 +82,9 @@ static void gauss_init(void) {
 static double t_now; // us, finer than now_us
 static double sd = 1.5, pink = 0.3, led_step;
 static double led, led_next;
+// How much more or less than the others a key's sensor takes of it (0.25: from
+// 3/4 to 5/4)
+static double led_uneven;
 
 typedef struct {
   double from, to, t0, move, until, trem, ph;
@@ -132,7 +135,8 @@ static uint32_t convert(int k, double t) {
   const double x = d <= 0       ? 0
                    : sensor > 0 ? expm1(log1p(sensor) * d / 4) / sensor
                                 : log1p(2.1 * d / 4) / log1p(2.1);
-  const double v = 1300 + (k * 37) % 97 + 700 * x + led + warmth(k, t) +
+  const double v = 1300 + (k * 37) % 97 + 700 * x +
+                   led * (1 + led_uneven * ((k * 29) % 17 - 8) / 8) + warmth(k, t) +
                    slow_noise(k, t) + sd * gauss[dice()];
   return (uint32_t)lround(v < 0 ? 0 : v);
 }
@@ -306,6 +310,7 @@ static void start(const settings_t *s, uint32_t seed) {
   memset(changes, 0, sizeof(changes));
 }
 
+#if !defined(SA_LIVE_NO_MAIN) // (sa_shift_test.c has its own)
 int main(int argc, char **argv) {
   const double secs = argc > 1 ? atof(argv[1]) : 60;
   const uint32_t seed = argc > 2 ? (uint32_t)atoi(argv[2]) : 1;
@@ -499,3 +504,4 @@ int main(int argc, char **argv) {
   printf(failures ? "%d runs with a fault\n" : "%d faults\n", failures);
   return failures ? 1 : 0;
 }
+#endif

@@ -4,7 +4,7 @@
  "chip": "at32f405",
  "name": "Artery AT32F402 / AT32F405",
  "keyboard": "soul-any-at32f405-small",
- "version": "1.18.0",
+ "version": "1.18.1",
  "size": 65408,
  "sha256": "5fbc5a2ac15fce476d39d69d5133246d649998d73baa8b79ad38f6e51ed1ab88",
  "app": "0x08008000",

@@ -8,6 +8,7 @@ in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 | | |
 |---|---|
 | `../firmware/` | the Soul 68 HE file for the MadLions web updater |
+| `docs/CHANGES-3.1.1.md` | keys that read as held after a start: the cause, the fix, the checks |
 | `docs/CHANGES-3.0.md` | **what 3.0 changed**: the wizard, learning a maker's updater, one Soul per chip, faster scans, the new layout |
 | `docs/ANY-CHIP.md` | one Soul image per chip, put at any start address; the USB probe |
 | `docs/SPEED-3.0-other-chips.md` | scan speed on every chip except the AT32, before and after |

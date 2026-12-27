@@ -4,7 +4,7 @@
  "chip": "stm32f401",
  "name": "STM32F401 / F411",
  "keyboard": "soul-any-stm32f401-small",
- "version": "1.18.0",
+ "version": "1.18.1",
  "size": 60048,
  "sha256": "0a2f54c209d45176d97162fc7ae4866d22f30ef94ef36f5744f0c16358834989",
  "app": "0x08008000",

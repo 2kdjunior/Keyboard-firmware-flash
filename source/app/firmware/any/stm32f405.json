@@ -4,9 +4,9 @@
  "chip": "stm32f405",
  "name": "STM32F405 / F407, Geehy APM32F405 / F407",
  "keyboard": "soul-any-stm32f405",
- "version": "1.18.0",
+ "version": "1.18.1",
  "size": 98476,
- "sha256": "3085e29738490f9b7eeb5f6c438c46b7f220c0ff1b29bb459bc5c7a1939b0140",
+ "sha256": "0bc454eac0b50eaec26e5455fb1c3db5b518ad71ea77876d6cad391394adad9e",
  "app": "0x08008000",
  "pages": "0x08040000",
  "image_at": 408,
@@ -65,22 +65,22 @@
   {
    "app": "0x08004000",
    "pages": "0x08040000",
-   "sha256": "5a0660456af5601441380e4e8ffc90f6c6f5ba54bb0b4bbf9b253bb023c82397"
+   "sha256": "c591dbbe00dc719a3ec95228c567759a8a89b62e8ce697afbdf7db5a72f63ef1"
   },
   {
    "app": "0x08010000",
    "pages": "0x08040000",
-   "sha256": "90d22b7f6501c3a6d26e5755fe5f9ee415abfe3ea1868806e73d0c4545f02b38"
+   "sha256": "3c633aa2e110f30188b78ce08995877d5299e4d250bd330fa83c8ffb08de36e8"
   },
   {
    "app": "0x08020000",
    "pages": "0x08040000",
-   "sha256": "9d199be20897bb56a67270fde7e337f79a6a06f2d84fefee8ab7f66659d022b5"
+   "sha256": "4bad7fa15587bb17533b49473ad40a87efb3d97ee2e6bdd8ab3b1d4f6e4cd7e9"
   },
   {
    "app": "0x08000000",
    "pages": "0x08020000",
-   "sha256": "271b1d3ed9b4ed4dbe2ecd286f3ede93640f32833a7241a5116d4ad84f8108db"
+   "sha256": "44652c38ec4771925198a33c04cbf288d801eb4e1d17da26b042f904ce0febb3"
   }
  ]
 }
