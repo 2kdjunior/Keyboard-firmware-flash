@@ -50,6 +50,13 @@ uint8_t layout_current_keycode(uint8_t key) { return (void)key, 0; }
 bool layout_keycode_held(uint8_t keycode) { return (void)keycode, false; }
 bool layout_select_profile(uint8_t profile) { return (void)profile, true; }
 
+#if defined(SOUL_AT32_VENDOR)
+bool soul_nuphy_armed(void) { return false; }
+bool soul_vendor_command(const uint8_t *in, uint8_t *out, bool *handled) {
+  return (void)in, (void)out, *handled = false;
+}
+#endif
+
 #if defined(SOUL_BOARD_BLOCK)
 #include "soul_board.h"
 const soul_board_t soul_board = {.num_keys = NUM_KEYS,

@@ -1421,14 +1421,16 @@ static struct {
   uint8_t key[ANALOG_LIVE_KEYS];
   uint8_t n;
   uint32_t every;
-#if defined(SA_EARLY_LIVE)
+#if defined(SA_LIVE_CHECK)
   uint8_t at[ANALOG_LIVE_KEYS]; // its place in the scan
 #endif
 } sa_live_set;
-#if defined(SA_EARLY_LIVE)
+#if defined(SA_LIVE_CHECK)
 // Live readings that did not agree with the scan's own (sa_live_agree): 1 = no
 // more early ones, 2 = none at all, until the next power-up
 static uint8_t sa_live_bad;
+#endif
+#if defined(SA_EARLY_LIVE)
 
 // May live address `s` be read early right after row `c`? (Only then is it
 // known what is left there: every key of it has one before it)
@@ -1447,11 +1449,25 @@ SA_LIVE static bool sa_early_ok(uint32_t s, uint32_t c) {
 }
 #endif
 
+// A live address after so many of the scan's (on boards with up to 8, with more
+// as many times more), while a key moves / while they are only held. A build
+// that sets SA_LIVE_GAP_HELD keeps the other keys from waiting: then it is one
+// live address in that many while keys are only held, each half a scan away from
+// its own turn (right next to it, it would tell nothing new)
+#if !defined(SA_LIVE_GAP_MOVING)
+#define SA_LIVE_GAP_MOVING 1u
+#endif
+#if defined(SA_LIVE_GAP_HELD)
+#define SA_LIVE_SPARE 1
+#else
+#define SA_LIVE_GAP_HELD 2u
+#endif
+
 // The order everything is read in (under sa_hw_chain_hold). Every address
 // comes once a scan. With live addresses:
-// - selects on pins can jump anywhere: after every `every` addresses (8 on
-//   the board, with more as many times more: the other keys must not wait
-//   longer than they did with the old walk) one live address, in turn
+// - selects on pins can jump anywhere: after every `every` addresses (above;
+//   the other keys must not wait longer than they did with the old walk) one
+//   live address, in turn
 // - where live readings may be early (below) the addresses are few and slow: a
 //   live one after each but its own (every `every`th time if not early)
 // - a counter or shift register only goes forward: the scan is made in `k`
@@ -1475,7 +1491,14 @@ SA_LIVE static void sa_chain_order(uint32_t every) {
   if (h->step.clock != SA_NONE && live <= 2)
     every = 1;
 #endif
+#if defined(SA_LIVE_SPARE)
+  // (Many addresses, a key or two on each: a live one costs as much as they do)
+  const uint32_t gap = every > 1          ? SA_LIVE_GAP_HELD
+                       : h->visits <= 16u ? SA_LIVE_GAP_MOVING
+                                          : 2u * SA_LIVE_GAP_MOVING;
+#else
   const uint32_t gap = every * ((h->visits + 7u) / 8u);
+#endif
 #if defined(SA_EARLY_LIVE)
   if (rows) {
     uint32_t s = 0, g = 0;
@@ -1498,6 +1521,20 @@ SA_LIVE static void sa_chain_order(uint32_t every) {
           continue;
         h->sched[n++] = (uint8_t)(SA_SCHED_LIVE + pick + code);
         s = pick + 1u;
+      }
+  } else
+#endif
+#if defined(SA_LIVE_SPARE)
+  if (h->step.clock == SA_NONE && live && every > 1 && h->visits <= 16) {
+    // (Few addresses: one live one in several scans)
+    const uint32_t some = (SA_LIVE_GAP_HELD + h->visits - 1u) / h->visits;
+    for (uint32_t p = 0; p < live * some; p++)
+      for (uint32_t i = 0; i < h->visits; i++) {
+        h->sched[n++] = (uint8_t)i;
+        if (p % some == 0 &&
+            h->live[p / some].to ==
+                h->visit[(i + (h->visits + 1u) / 2u) % h->visits].to)
+          h->sched[n++] = (uint8_t)(SA_SCHED_LIVE + p / some);
       }
   } else
 #endif
@@ -1621,7 +1658,7 @@ SA_LIVE static uint32_t sa_visit_of(uint32_t j) {
 #if defined(MATRIX_LIVE)
 static bool sa_live_on(void) { return !soul_settings->live_off; }
 
-#if defined(SA_EARLY_LIVE)
+#if defined(SA_LIVE_CHECK)
 // Does a live reading say the same as the scan's own of that key? While the
 // key stands still the scan's reading is compared with the live ones before
 // and after it. Off by SA_AGREE_MOST counts on average (twice that where
@@ -1648,7 +1685,9 @@ SA_LIVE static void sa_live_agree(uint32_t k, int32_t raw16, bool early) {
       const int32_t sum = sa_agree[k].sum < 0 ? -sa_agree[k].sum : sa_agree[k].sum;
       if (sum > (early ? most : 2 * most)) {
         sa_live_bad = early ? 1 : 2;
+#if defined(SA_EARLY_LIVE)
         sa_ram.chain.early.good = 0;
+#endif
         sa_live_set.n = 0xFF; // (the order is made again)
       }
       sa_agree[k].n = 0;
@@ -1664,7 +1703,7 @@ SA_LIVE void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   sa_chain_t *const h = &sa_ram.chain.hw;
   if (sa_state != 1 || !sa_chain_started)
     return;
-#if defined(SA_EARLY_LIVE)
+#if defined(SA_LIVE_CHECK)
   if (sa_live_bad > 1)
     n = 0;
 #endif
@@ -1696,7 +1735,7 @@ SA_LIVE void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   uint32_t lock = SA_NONE;
   every &= 0xFFu;
 #endif
-#if defined(SA_EARLY_LIVE)
+#if defined(SA_LIVE_CHECK)
   memset(sa_agree, 0, sizeof(sa_agree));
 #endif
 
@@ -1712,7 +1751,7 @@ SA_LIVE void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
       j++;
     if (j == sa_order_n)
       continue;
-#if defined(SA_EARLY_LIVE)
+#if defined(SA_LIVE_CHECK)
     sa_live_set.at[k] = (uint8_t)j;
 #endif
     c = sa_visit_of(j);
@@ -1750,9 +1789,16 @@ SA_LIVE void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   memcpy(h->live_keys, slot_keys, sizeof(slot_keys));
   h->live_n = (uint8_t)used;
 #if defined(SA_USB_LOCK)
-  // (Not with a counter that steps through the addresses)
+  // (Not with a counter that steps through the addresses, nor where one
+  // reading takes longer than the PC's 125 us)
   h->lock = SA_NONE;
-  for (uint32_t i = 0; i < used && h->step.clock == SA_NONE; i++)
+#if SOUL_AT32_VENDOR == SOUL_VENDOR_MADLIONS_V2
+  // (No board of this build has one)
+#define SA_LOCK_FITS true
+#else
+#define SA_LOCK_FITS (h->settle_bank < SA_LOCK_MICROFRAME / 2u)
+#endif
+  for (uint32_t i = 0; i < used && h->step.clock == SA_NONE && SA_LOCK_FITS; i++)
     if (at[i] == lock)
       h->lock = (uint8_t)i;
   if (!same)
@@ -1788,20 +1834,26 @@ bool analog_live_take(analog_live_t *out) {
         sum += r->v[k * SA_LIVE_READS + i];
       out->key[k] = (uint8_t)(r->keys >> (8 * k));
       sum = sum * 16u / SA_LIVE_READS;
-#if defined(SA_EARLY_LIVE)
+#if defined(SA_LIVE_CHECK)
       uint32_t s = 0;
       while (s < sa_live_set.n && s < ANALOG_LIVE_KEYS &&
              sa_live_set.key[s] != out->key[k])
         s++;
       if (s >= sa_live_set.n || s == ANALOG_LIVE_KEYS)
         out->n = 0; // (off the list since)
+#if defined(SA_EARLY_LIVE)
       else if (before)
         sum = sa_early_fix(row, sa_live_set.at[s], k, sum);
       if (!sum) // (not known what was there before)
         out->n = 0;
+#endif
       if (!out->n)
         break;
+#if defined(SA_EARLY_LIVE)
       sa_live_agree(s, (int32_t)sum, before != NULL);
+#else
+      sa_live_agree(s, (int32_t)sum, false);
+#endif
 #endif
       out->raw16[k] = (uint16_t)sa_to_value(sum, 16);
     }
@@ -1832,6 +1884,8 @@ SA_COLD static bool sa_live_command(const uint8_t *in, uint8_t *out) {
     out[4] = r->early.good ? (uint8_t)(r->hw.settle_live / SA_HW_CYCLES_PER_US) : 0;
     out[5] = r->early.due ? (uint8_t)r->early.testing : 0;
   }
+#endif
+#if defined(SA_LIVE_CHECK)
   out[6] = sa_live_bad;
 #endif
   return true;

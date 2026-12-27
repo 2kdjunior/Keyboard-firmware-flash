@@ -102,13 +102,16 @@ E = "{b:%s}/firmware.elf"
 EMU = {
     "soul-at32/tests/check_vendor_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"]), ("soul-at32-ry", [E % "soul-at32-ry"])],
     "soul-at32/tests/kp_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"])],
-    "soul-at32/tests/chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
+    "soul-at32/tests/chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"]),
+                                     ("soul-at32", [E % "soul-at32", "--only", "faults,timing,live,behind"], "_plain")],
     "soul-at32/tests/chain_wiring_emu.py": [("soul-at32-ry", [E % "soul-at32-ry"]),
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--early"], "_early"),
                                             ("soul-at32-ry", [E % "soul-at32-ry", "--learn", "--boards", "shift,direct"], "_learn")],
     "soul-at32/tests/lanes_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2"])],
     "soul-at32/tests/usb_chain_emu.py": [("soul-at32-ml2", [E % "soul-at32-ml2", "--check"]),
-                                         ("soul-at32-ml2", [E % "soul-at32-ml2", "hold=1", "--check"], "_held")],
+                                         ("soul-at32-ml2", [E % "soul-at32-ml2", "hold=1", "--check"], "_held"),
+                                         ("soul-at32-ry", [E % "soul-at32-ry", "--check"]),
+                                         ("w669-at32", [E % "w669-at32", "--check"])],
     "mad68he-limited/tests/check_31_live_emu.py": [("mad68he-limited", [E % "mad68he-limited", "--short"]),
                                                    ("mad68he-limited", [E % "mad68he-limited"], "_long")],
     "soul-ch32v/tests/check_ch32v_emu.py": [(k, ["{b:%s}" % k]) for k in
@@ -137,7 +140,7 @@ GUARDS = [("delay ml2", True), ("delay x68l", False), ("delay mad68", False), ("
           ("fuzz ml2", False), ("fuzz x68l", False), ("fuzz mad68", False), ("fuzz " + KEYCHRON_ONE, False),
           ("live mad68", False), ("live " + KEYCHRON_ONE, False)]
 # Names (whole, or their start) that go in the group "slow"
-SLOW: tuple[str, ...] = ("host/sa_holds", "host/sa_live", "host/sa_learn", "host/sa_shift", "soul-at32-ml2/chain", "soul-at32-ry/chain_wiring",
+SLOW: tuple[str, ...] = ("host/sa_holds", "host/sa_live", "host/sa_learn", "host/sa_shift", "soul-at32-ml2/chain", "soul-at32/chain", "soul-at32-ry/chain_wiring",
                          "soul-ch32v/ch32v_chain", "mad68he-limited/31_live_long")
 # Page tests in --quick: the first screen, the layout, an install, the wizard
 QUICK_PAGES: tuple[str, ...] = ("layout_300_ui", "friendly_ui", "addkb_ui", "record_ui", "brands_ui")

@@ -50,7 +50,10 @@ def ok(c, m):
         fails += 1
 
 
-HAS_LIVE = "analog_live_take" in S
+HAS_LIVE = "analog_live_take" in S or "sa_live_set" in S   # (a build seen as a whole folds the first one in)
+# The plain soul-at32 (recovery mode) keeps 20 us a settle here, and reads held
+# keys less often than the MadLions build, for the others' sake (SA_LIVE_GAP_HELD)
+PLAIN = ELF.name == "firmware.elf" and ELF.parent.name == "soul-at32"
 HAS_CHAIN = "DMA1_Channel2_IRQHandler" in S and "sa_chain_fails" in S
 REGS = [UC_ARM_REG_R0 + i for i in range(4)] + [UC_ARM_REG_R4 + i for i in range(8)] + [UC_ARM_REG_R12, UC_ARM_REG_LR]
 
@@ -659,8 +662,11 @@ def check_live():
         return {k: sum(g) / len(g) for k, g in out.items()}, scan, min(s for _a, s in kb.settles)
     one = [a for a, k in SITE_KEY.items() if k == W]
     ok(len(one) == 1 and kb.u8(S["sa_live_set"] + 6) in (0, 0xFF), "at rest the chain is the plain scan")
-    for keys, moving, most, slow in (((W,), True, 54, 420), ((A, D), True, 60, 460), ((W, A, S_, D), True, 125, 440),
-                                     ((W,), False, 90, 330), ((W, A, S_, D), False, 185, 340)):
+    limits = ((54, 420), (60, 460), (125, 440), (90, 330), (185, 340))
+    if PLAIN:                   # (258 us at rest: with keys held no other waits more than 15 % longer)
+        limits = ((85, 360), (88, 385), (180, 370), (155, 297), (230, 297))
+    for (keys, moving), (most, slow) in zip((((W,), True), ((A, D), True), ((W, A, S_, D), True),
+                                             ((W,), False), ((W, A, S_, D), False)), limits):
         g, scan, settle = rate(keys, moving)
         ok(max(g.values()) <= most and scan <= slow and settle >= 16,
            f"{len(keys)} key(s) {'moving' if moving else 'held'}: each read every {min(g.values()):.0f}..{max(g.values()):.0f} us, "
@@ -682,7 +688,7 @@ def check_live():
     r = kb.ask(0xDE, 22, 1, 0)
     ok(r[1] == 0 and r[2] == 0, "op 22: turned off")
     g, scan, _ = rate((W,), True)
-    ok(200 < g[W] < 240 and scan < 240, f"off: the key is read once a scan ({g[W]:.0f} us)")
+    ok((240 < g[W] < 280 and scan < 280) if PLAIN else (200 < g[W] < 240 and scan < 240), f"off: the key is read once a scan ({g[W]:.0f} us)")
     again = Chain(kb.flash(), kb.bpr())
     ok(again.ask(0xDE, 22, 0)[2] == 0, "and off after a power cycle")
     kb.ask(0xDE, 22, 1, 1)
@@ -702,7 +708,7 @@ def check_live():
     kb.run_us(20_000)
     g = gaps(kb.reads[W])
     kb.reads = None
-    ok(kb.chain_on() and sum(g) / len(g) < 90 and near(kb), "a chain that died with a live key starts again with it")
+    ok(kb.chain_on() and sum(g) / len(g) < (160 if PLAIN else 90) and near(kb), "a chain that died with a live key starts again with it")
     # The main loop away while a key is live
     for _ in range(3):
         kb.call("crc32_compute", 0x08010000, 60000, 0)
@@ -716,7 +722,7 @@ def check_behind():
     kb.press = {W: 0.9}
     # (Two columns: the one being read at that moment waits for the next pass)
     seq = [kb.r32(S["sa_col_seq"] + i) for i in (0, 4)]
-    for _ in range(3):
+    for _ in range(9 if PLAIN else 3):
         kb.call("crc32_compute", 0x08010000, 60000, 0)
     kb.one()
     d = max(kb.r32(S["sa_col_seq"] + i) - q for i, q in zip((0, 4), seq))
@@ -733,7 +739,7 @@ def check_behind():
     kb.settles.clear()
     t = kb.cyc
     r = kb.ask(0xDE, 21, 1, 25, 0)
-    kb.call("flash_erase", 0x3B000 // 2048)
+    kb.call("flash_erase", (S["WL_BASE_ADDRESS"] & 0xFFFFFF if PLAIN else 0x3B000) // 2048)
     ok((kb.cyc - t) / US > 40_000, "a flash page erase holds the CPU for 40 ms")
     kb.stall = 0
     kb.run_us(10_000)
@@ -768,7 +774,7 @@ def check_calibration():
     ok(presses(kb, S_), "keys work after it")
     r = kb.ask(0xD8)
     rate = r[42] | r[43] << 8
-    ok(4300 < rate < 4600 and r[29] == 2, f"INFO tells the real scan rate ({rate} a second)")
+    ok((3800 < rate < 3950 if PLAIN else 4300 < rate < 4600) and r[29] == 2, f"INFO tells the real scan rate ({rate} a second)")
 
 
 def check_forget():

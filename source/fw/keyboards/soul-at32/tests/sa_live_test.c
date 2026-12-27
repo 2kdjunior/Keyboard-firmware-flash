@@ -18,7 +18,9 @@
  *           after the finger starts to move the press and the let-go come
  * SLOWEST=, FASTEST=: the strokes' speeds, mm/s (40, 400).
  *
- * WIRING=ml2 (the MAD Light), fun60, x68, or slow (1.9 ms a scan): the times of
+ * WIRING=ml2 (the MAD Light), fun60, x68, m1v5 (the RongYuan boards with
+ * 8,000 Hz and multiplexers), w669, n32h, m480 (those builds), or slow (1.9 ms
+ * a scan): the times of
  * those wirings (chain_wiring_emu.py --speed), fun60l and x68l once they have
  * learnt theirs; mad68, soul-v1 or a keychron-... folder: that keyboard's own
  * build, its columns and the times of its scan. SENSOR=k: the magnet's curve
@@ -40,14 +42,29 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define IN 16
+#define IN 24 // (keys of a column at most)
 #if defined(LIVE_BOARD)
 #define MAX_COLS ANALOG_MAX_COLUMNS
 // The STM32F405 driver's scan (src/hardware/stm32f405xx/analog.c): the
 // board's own columns; settle, one conversion, what the interrupts add to a
 // column (check_r7_parallel_emu.py, tools/check_keychron_quick_emu.py), us
+#if defined(SPI_ADC_COLUMNS)
+// (soul-at32-nuphy: spi_adc_scan.c, two ADCs outside the chip and four
+// positions; the scan waits for them and the matrix works in between, so its
+// time is part of a position's: check_nuphy_emu.py, 178 us a scan)
+static const struct {
+  uint8_t adc, pos, ch;
+} b_sites[] = SPI_ADC_KEYS;
+#undef ADC_OVERSAMPLE
+#define ADC_OVERSAMPLE 1
+#define B_ADCS 2
+#define B_LIVE_TIMES 4
+static double b_settle = 3, b_conv = 1.3, b_irq = 24;
+#else
 static const uint16_t mux_matrix[][ADC_NUM_MUX_INPUTS] = ADC_MUX_INPUT_MATRIX;
-#if ADC_PARALLEL
+#endif
+#if defined(SPI_ADC_COLUMNS)
+#elif ADC_PARALLEL
 #define B_ADCS 3
 static double b_settle = ADC_SAMPLE_DELAY, b_conv = 40 / 21.0, b_irq = 1.1;
 #elif defined(ADC_QUICK_SETTLE)
@@ -86,6 +103,9 @@ static double live_err;
 // Round 9: rows with switched power (the X68) are followed by a live address
 // each, a held key is read as often as a moving one
 static bool rows_live, held_too;
+// Addresses between two live readings, a key moving / keys only held
+// (src/soul_at32.c SA_LIVE_GAP_*; 0: as the matrix asks)
+static int gap_moving, gap_held;
 static void wiring(void) {
   const char *w = getenv("WIRING"), *c = getenv("SENSOR");
   if (c)
@@ -93,7 +113,12 @@ static void wiring(void) {
 #if defined(LIVE_BOARD)
   // (No common-movement removal here: these boards' lights don't pull the
   // sensors, or there are none. LED= to see what they would do)
-  COLS = sizeof(mux_matrix) / sizeof(mux_matrix[0]), led_usual = 0;
+#if defined(SPI_ADC_COLUMNS)
+  COLS = SPI_ADC_NUM_POSITIONS;
+#else
+  COLS = sizeof(mux_matrix) / sizeof(mux_matrix[0]);
+#endif
+  led_usual = 0;
   return;
 #endif
   // fun60, x68: as they start. fun60l, x68l: once they have learnt their settle
@@ -112,7 +137,18 @@ static void wiring(void) {
     rows_live = held_too = true;
   } else if (w && !strcmp(w, "slow")) {
     COLS = 5, SETTLE = 360; // 1.9 ms a scan (the Keychron boards' order)
+  } else if (w && !strcmp(w, "m1v5")) {
+    // Eight addresses, up to 15 readings each (290 us a scan)
+    SETTLE = live_settle = 20.5, CONV = 1.8;
+  } else if (w && !strcmp(w, "w669")) {
+    SETTLE = live_settle = 20.5;
+  } else if (w && (!strcmp(w, "n32h") || !strcmp(w, "m480"))) {
+    // 252 us a scan, a live reading takes 26 (check_n32h_chain_emu.py)
+    SETTLE = live_settle = 20.5, CONV = 1.3, live_conv = 1.4;
+    gap_moving = 2, gap_held = 8, led_usual = 0;
   }
+  if (getenv("GAPS")) // (MOVING,HELD: others)
+    sscanf(getenv("GAPS"), "%d,%d", &gap_moving, &gap_held);
   if (getenv("OLD"))
     rows_live = held_too = false, live_err = 0, live_settle = w && w[0] == 'x' ? SETTLE : live_settle;
   if (getenv("SETTLE"))
@@ -249,7 +285,11 @@ static uint32_t head, tail;
 
 static int col_keys_of(int c, uint8_t *keys) {
   int n = 0;
-#if defined(LIVE_BOARD)
+#if defined(SPI_ADC_COLUMNS)
+  for (int k = 0; k < NKEYS; k++)
+    if (b_sites[k].pos == c)
+      keys[n++] = (uint8_t)k;
+#elif defined(LIVE_BOARD)
   for (int i = 0; i < ADC_NUM_MUX_INPUTS; i++)
     if (mux_matrix[c][i])
       keys[n++] = (uint8_t)(mux_matrix[c][i] - 1);
@@ -267,7 +307,9 @@ static int col_keys_of(int c, uint8_t *keys) {
   return n;
 }
 static int col_of(int k) {
-#if defined(LIVE_BOARD)
+#if defined(SPI_ADC_COLUMNS)
+  return b_sites[k].pos;
+#elif defined(LIVE_BOARD)
   for (int c = 0; c < COLS; c++)
     for (int i = 0; i < ADC_NUM_MUX_INPUTS; i++)
       if (mux_matrix[c][i] == k + 1)
@@ -335,6 +377,14 @@ static void lock_pick(void) {
 }
 #endif
 
+#if defined(SPI_ADC_COLUMNS)
+uint32_t analog_scan_us(void) { return 178; }
+#elif defined(ANALOG_HAS_SCAN_US) && !defined(LIVE_BOARD)
+uint32_t analog_scan_us(void) {
+  return (uint32_t)(COLS * (SETTLE + NKEYS * CONV / COLS));
+}
+#endif
+
 #if defined(ANALOG_LIVE_FAST)
 // Of the keys handed over next, the first n move (ANALOG_LIVE_FAST)
 static uint32_t fast_n;
@@ -355,6 +405,8 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
 #endif
   slots = 0;
   every_ = (uint8_t)(held_too && (!rows_live || live_settle < SETTLE) ? 1 : every);
+  if (gap_moving)
+    every_ = (uint8_t)(every_ == 1 ? gap_moving : gap_held);
   if (!live_on)
     return;
   for (uint32_t j = 0; j < n; j++) {
@@ -399,7 +451,7 @@ static uint8_t fast_slots, held_turn, held_wait;
 #endif
 // Settle and read some keys of a column; the sum of each one's conversions
 static void b_read(const uint8_t *keys, int n, uint32_t *sum, int over) {
-  const int most = n * over, per = B_ADCS > 1 ? 3 : 1;
+  const int most = n * over, per = B_ADCS;
   t_now += b_settle;
   for (int j = 0; j < n; j++)
     sum[j] = 0;

@@ -99,6 +99,10 @@ typedef struct {
 // matrix gets the average: a key read this often gives the noise as many more
 // chances, research/round8-2026-12-24/R3)
 #define SA_LIVE_SLOTS 6
+#if defined(SA_EARLY_LIVE) && !defined(SA_LIVE_CHECK)
+// (Live readings are compared with the scan's own while you play)
+#define SA_LIVE_CHECK 1
+#endif
 #define SA_LIVE_KEYS 3
 #define SA_LIVE_READS 4
 #define SA_LIVE_RING 4

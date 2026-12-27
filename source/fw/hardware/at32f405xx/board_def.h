@@ -29,6 +29,18 @@
 // AT32 scan (src/soul_at32.c) reads every key in `analog_task` instead, so
 // there every `matrix_scan` call is a new frame.
 #define ANALOG_HAS_FRAME_COUNT 1
+#if defined(SPI_ADC_COLUMNS)
+// Two ADCs outside the chip (src/hardware/at32f405xx/spi_adc_scan.c), round 9:
+// each multiplexer position is a column, worked on while the next one settles,
+// and the keys that matter are read again between them
+#define ANALOG_HAS_KEY_COUNT 1
+#define ANALOG_HAS_COLUMN_SEQ 1
+#define ANALOG_HAS_COLUMN_HOOK 1
+#define ANALOG_HAS_SCAN_US 1
+#define ANALOG_HAS_SCAN_STATE 1
+#define ANALOG_HAS_LIVE 1
+#define ANALOG_LIVE_FAST 1 // (only positions with live keys take longer)
+#endif
 #if defined(SOUL_INSTANT)
 // The readings come from three reader processors (instant_link.c): columns by
 // the clock, moving keys as soon as their frame is in, also keys that were at

@@ -142,7 +142,8 @@ class Board:
         self.sel = None
         self.both = 0
         self.gains = {}                  # ADC number: a gain error
-        self.read_from = []              # (time, us since the change, site address)
+        self.lie, self.last = 0, (None, 0)   # counts a live reading is off (one channel, over and over)
+        self.reads = None                # {key: [cycle of each reading]} while it is a dict
 
     def blocks(self, settle=None):
         rest = [round(self.rest(k)) for k in range(self.nk)]
@@ -214,11 +215,25 @@ class Board:
         """What an ADC gives for input ch whose sample ends at t"""
         if ch not in self.ch:
             return 3000
+        if self.reads is not None and self.sel is not None:
+            self.reads.setdefault(self.key_of.get(self.sel * len(self.ch) + self.ch.index(ch)), []).append(t)
         v = self._at(ch, t)
+        if self.lie:
+            if self.last[0] == (self.sel, ch) and t - self.last[1] < 8 * self.us:
+                v += self.lie
+            self.last = (self.sel, ch), t
         if self.noise:
             v += self.rand.gauss(0, self.noise)
         v *= self.gains.get(adc, 1.0)
         return max(0, min(4095, round(v)))
+
+
+    def every(self, k, apart=8):
+        """us between two readings of key k since reads was emptied (conversions
+        right after each other are one reading): mean and longest"""
+        t = self.reads.get(k, [])
+        g = [(b - a) / self.us for a, b in zip(t, t[1:]) if b - a > apart * self.us]
+        return (sum(g) / len(g), max(g)) if g else (1e9, 1e9)
 
 
 FAILS = []
@@ -240,6 +255,56 @@ def scan_us(kb, us=20_000):
     us = (kb.now() - t) / kb.us
     seen = us / max(1, kb.frames() - n)
     return (us * visits / (kb.isrs - i) if kb.chain_on() else seen), seen
+
+
+def live_checks(start, name="mux", slower=1.17):
+    """Keys that are held are read again between the addresses (matrix.c "Live
+    read"): each its own, more often than once a scan, the others at most `slower`
+    times as rarely. (Presses of 3 times the usual travel: these keyboards have
+    not learned theirs)"""
+    kb = start(name, slow=3)
+    b = kb.board
+    kb.run_us(560_000)                      # the start's half second of rest readings
+    kb.slow = 1
+
+    def scan(us=15_000):
+        n, t, b.reads = kb.frames(), kb.now(), {}
+        kb.run_us(us)
+        return (kb.now() - t) / kb.us / max(1, kb.frames() - n)
+
+    def filtered(k, size=0):
+        return int.from_bytes(kb.uc.mem_read(kb.S["key_matrix"] + (size or stride) * k, 2), "little")
+    rest = scan()
+    # (key_state_t: 10 or 12 bytes, as the build has it)
+    stride = min((10, 12), key=lambda z: sum(abs(filtered(k, z) - b.want()[k]) for k in range(b.nk)))
+    ok(kb.u8(kb.S["live_n"]) == 0, f"{name}: nobody types: every key once in {rest:.0f} us, none read live")
+    for keys in ((5,), (5, 17, 30, 44)):
+        b.press = {k: 3 + 0.1 * i for i, k in enumerate(keys)}
+        kb.run_us(20_000)
+        us = scan()
+        every = [b.every(k)[0] for k in keys]
+        off = max(abs(filtered(k) - b.want()[k]) for k in keys)
+        ok(kb.u8(kb.S["live_n"]) == len(keys) and off <= 3 and us < slower * rest
+           and max(every) < (0.62 if len(keys) == 1 else 1.12) * rest,
+           f"  {len(keys)} held: each read every {min(every):.0f} to {max(every):.0f} us (within {off} counts), the others every {us:.0f}")
+        b.press = {}
+        kb.run_us(20_000)
+    # (Round 9: a list of live keys replaced while one was being read sent the
+    # interrupt through the RAM behind it, up to 0.2 s later)
+    kb.slow = 2
+    kb.run_us(200_000)
+    kb.slow = 1
+    us = scan()
+    ok(kb.chain_on() and kb.fails() == 0 and us < 1.05 * rest and kb.u8(kb.S["live_n"]) == 0
+       and max(abs(x - y) for x, y in zip(kb.values(), b.want())) <= 3, f"  all let go, 0.2 s later: every key once in {us:.0f} us, none live")
+    b.lie = 60                              # live readings that are not the key's
+    b.press = {5: 3}
+    kb.run_us(60_000)
+    b.reads = {}
+    kb.run_us(15_000)
+    ok(kb.u8(kb.S["sa_live_bad"]) == 2 and abs(b.every(5)[0] - b.every(40)[0]) < 5 and kb.chain_on()
+       and abs(filtered(5) - b.want()[5]) <= 3, f"  live readings that are off: found out, the scan alone reads the keys ({filtered(5)}, {b.want()[5]:.0f})")
+    b.lie, b.reads = 0, None
 
 
 def checks(start, names, most=3, ms=1.0):

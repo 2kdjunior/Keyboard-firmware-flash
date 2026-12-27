@@ -846,11 +846,13 @@
   "_soul": {
     "pins_verified": false,
     "at32_universal": true,
-    "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "soul_rescue", "soul_board", "soul_bytech", "wear_leveling", "crc32", "usb_descriptors", "xinput", "advanced_keys", "soul_live", "at32f402_405_*", "deferred_actions", "usbd_control", "soul_at32_hw", "layout", "hid", "board", "usbd", "tusb*", "dcd_dwc2", "dwc2_common", "hid_device", "soul", "soul_core", "timer", "main", "system_at32f402_405"],
+    "lto": true,
+    "size_opt": ["matrix", "soul_at32", "keycodes", "flash", "analog", "soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "soul_rescue", "soul_board", "soul_bytech", "wear_leveling", "crc32", "usb_descriptors", "xinput", "advanced_keys", "soul_live", "at32f402_405_*", "deferred_actions", "usbd_control", "soul_at32_hw", "layout", "hid", "board", "usbd", "tusb*", "dcd_dwc2", "dwc2_common", "hid_device", "soul", "soul_core", "timer", "main", "system_at32f402_405"],
     "ldscript": "at32f405-soul.ld",
     "flash_kb": 128,
     "defines": {
-      "SOUL_REBOUND": "0"
+      "SOUL_REBOUND": "0",
+      "SOUL_KEEP_CALLS": "1"
     },
     "note": "Any AT32F405 Hall effect keyboard. Nothing about the board is compiled in: the wiring block (include/soul_at32.h) is written on the keyboard by the Soul HE key finder. Installed through the chip's own ROM recovery mode (2E3C:DF11) at 0x08000000, uses only the first 128 KB so it fits 128 KB and 256 KB parts. The placeholder analog input, layout and keymap here never reach a keyboard."
   }
