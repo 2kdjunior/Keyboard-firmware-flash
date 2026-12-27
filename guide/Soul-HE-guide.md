@@ -144,19 +144,21 @@ Nothing picked means every key changes. To change some keys, click them on the p
 - **Press:** *Normal* fires at one depth. *Intent Trigger* fires a fast press early, and a slow or resting finger has to go deeper. *Ultra Click* is the same with the early point at 0.10 mm.
 - **Rapid Trigger:** the key lets go the moment it rises. A smaller number is quicker. Too small and it can double press.
 
-Changed something? Press **Save to the keyboard** (or Ctrl+S).
+- **Try it:** press a key and see where it fires and where it lets go.
+
+You can type any number, or use the arrow keys. Changed something? Press **Save to the keyboard** (or Ctrl+S).
 
 ![Save bar](images/31-save.webp)
 
 ### Keys
 
-Click a key on the picture, then what it should do. **Fn** and the other layers are at the top. **Two jobs on one key** gives a key one job for a tap and one for a hold.
+Click a key on the picture, then what it should do. **Fn** and the other layers are at the top. **Change by pressing** is quicker: press the key you want to change, then the key it should be. **Two jobs on one key** gives a key one job for a tap and one for a hold or a double tap, or plays keys you recorded.
 
 ![Keys](images/32-keys.webp)
 
 ### Game keys
 
-- **SOCD:** click two keys, such as A and D, and choose who wins when both are down. CS2 and FACEIT ban it.
+- **SOCD:** click two keys, such as A and D, and choose who wins when both are down. Hold both to try it before you save. CS2 and FACEIT ban it.
 
 ![SOCD](images/33-socd.webp)
 
@@ -186,14 +188,14 @@ The keyboard learns how you press. It never keeps what you type.
 
 ### Lights
 
-Effect, colour, brightness and speed. If Soul doesn't know your keyboard's lights yet, this page helps to find them. On some keyboards the lights stay off with Soul.
+Pick an effect and watch it on the picture before you save. You can also give every key its own colour. If Soul doesn't know your keyboard's lights yet, this page helps to find them. On some keyboards the lights stay off with Soul.
 
 ![Lights](images/39-lights.webp)
 
 ### Test
 
 - **Watch keys:** see how deep each key goes, live. A key fires too easily? Press **Make this key stricter** on the graph.
-- **Check keys:** **Check my keys** finds how low each key can safely fire. **Recalibrate** if keys feel off.
+- **Check keys:** **Check my keys** finds how low each key can safely fire. **Recalibrate** if keys feel off. Pick your switches there, so every depth in mm is the real one.
 - **What fired:** says why each press fired.
 
 ![Watch keys](images/40-watch-keys.webp)
@@ -203,7 +205,7 @@ Effect, colour, brightness and speed. If Soul doesn't know your keyboard's light
 ### Settings
 
 - **Polling rate:** shows only what your keyboard can do. If your PC can't keep up with 8000 Hz, it goes back to 1000 Hz by itself.
-- **Back up and share:** keep all your settings in a file, or send a friend a short code.
+- **Back up and share:** Soul HE keeps copies of your settings by itself, and one press puts them back. You can also save a file, or send a friend a short code.
 - **Keyboard speed:** how often your keys are read.
 - **Windows check:** finds Windows settings that slow a keyboard down.
 - **Firmware** (second tab): a newer Soul, and the way back to stock.

@@ -1,4 +1,4 @@
-# Soul HE 3.0.0: one way in for almost any keyboard (2026-12-26)
+# Soul HE 3.0.0: one way in for almost any keyboard (2026-12-27)
 
 Abel asked for: as many keyboards as possible, one method that works for almost every keyboard,
 faster firmware, and a layout that is simple and looks like other keyboard programs.
