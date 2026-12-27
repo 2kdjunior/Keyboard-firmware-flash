@@ -111,6 +111,7 @@ static double tap(int k, double t, double v, double dwell) {
   expect_up(k, t + dn + dwell, deep);
   const double end = t + dn + dwell + up;
   window(k, t, end + 8e3);
+  printf("V %d %d %d %.1f\n", scene, trial, k, v);
   return end;
 }
 

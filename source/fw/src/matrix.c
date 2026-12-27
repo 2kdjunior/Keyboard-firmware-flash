@@ -2444,8 +2444,15 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   const uint8_t raw_distance = matrix_distance(i, key_matrix[i].adc_filtered);
 #if defined(MT_DEEP)
   // Deeper than a brush goes, and still over the limit: it waits no longer
-  if (raw_distance >= MT_DEEP && !lp)
+  if (raw_distance >= MT_DEEP && !lp) {
     confirm_us = 0;
+#if defined(MT_DEEPER) && defined(MATRIX_LIVE)
+    // (.. and at half a millimetre 7/8 of the limit will do: matrix_track.h)
+    if (raw_distance >= MT_DEEPER &&
+        intent_state[i].speed.last >= soul->it_speed * 14)
+      intent_state[i].sure = true;
+#endif
+  }
 #endif
   // Key Print reads the travel before the dead zones (it learns the rest
   // wobble from it)

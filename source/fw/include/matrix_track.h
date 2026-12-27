@@ -50,6 +50,7 @@ typedef struct {
 #define MT_HOLD(keys) 8u
 #define MT_OTHERS 4
 #define MT_MOVING 40
+#define MT_DEEPER 32
 #else
 // (Three addresses with live keys: each is read every 161 us)
 #define MT_GAP_US 180u
@@ -60,6 +61,7 @@ typedef struct {
 #define MT_HOLD(keys) 6u
 #define MT_OTHERS 2
 #define MT_MOVING 40
+#define MT_DEEPER 32
 #define MT_QUIET 0
 #else
 #define MT_HOLD(keys) (keys)
@@ -73,6 +75,10 @@ typedef struct {
 // real stroke waited 1 to 8 ms longer than in 3.1.1 wherever the wait had been
 // made longer, two keys at once above all: sa_tails.py)
 #define MT_DEEP 24
+// ... and from MT_DEEPER on (0.5 mm, only where it is set above: a slow scan,
+// the MAD68 HE and Keychron), 7/8 of the limit is over it. 3.1.1 pressed a
+// stroke of 94 to 150 mm/s there up to 4 ms before the finger was at the limit;
+// after waiting for the limit itself they came that much later than before
 #if !defined(MT_QUIET)
 // A key with a level over this keeps the whole floor (matrix.c matrix_live_sure)
 #define MT_QUIET MF2_NOISY

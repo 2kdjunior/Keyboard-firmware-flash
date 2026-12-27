@@ -69,7 +69,7 @@ class Run:
     """One run: per scene and stroke, each expected change with its delay"""
 
     def __init__(self, text):
-        self.scenes, self.ms, self.want, self.win = {}, {}, {}, []
+        self.scenes, self.ms, self.want, self.win, self.speed = {}, {}, {}, [], {}
         came, self.stuck, self.name = {}, 0, "?"
         for line in text.splitlines():
             w = line.split(" ", 2)
@@ -90,6 +90,8 @@ class Run:
                     self.win.append((int(f[1]), int(f[2]), int(f[3]), float(f[4]), float(f[5])))
                 elif w[0] == "A":
                     came.setdefault(int(f[1]), []).append((float(f[3]), int(f[2])))
+                elif w[0] == "V":
+                    self.speed[(int(f[1]), int(f[2]), int(f[3]))] = float(f[4])
                 elif w[0] == "Z":
                     self.t0 = float(f[1])
         # (scene, stroke, key, number of the change, down) -> delay or None
@@ -277,15 +279,18 @@ def report(board, pairs, a):
 
 
 def slow(old, new):
-    """The strokes of 60 to 150 mm/s: how many press later than before"""
+    """The strokes of 60 to 150 mm/s: how many press later than before, by speed
+    (the default settings press early from 94 mm/s on, soul_core.h)"""
     k = [k for k in old.delay if k[0] == 1 and k[4] and None not in (old.delay[k], new.delay[k])]
-    d = np.array([new.delay[x] - old.delay[x] for x in k])
-    late = d[d > 1000]
-    soon = d[d < -1000]
-    print(f"{old.name:<13} 60 to 150 mm/s, {len(d)} strokes: on average {d.mean():+.0f} us "
-          f"(+-{1.96 * d.std() / len(d) ** .5:.0f}); over 1 ms later {100 * len(late) / len(d):.1f} % "
-          f"(by {late.mean() if len(late) else 0:.0f}), sooner {100 * len(soon) / len(d):.1f} % "
-          f"(by {-soon.mean() if len(soon) else 0:.0f})")
+    for a, b in ((60, 80), (80, 94), (94, 110), (110, 150)):
+        d = np.array([new.delay[x] - old.delay[x] for x in k if a <= old.speed[x[:3]] < b])
+        if not len(d):
+            continue
+        late, soon = d[d > 1000], d[d < -1000]
+        print(f"{old.name:<13} {a} to {b} mm/s, {len(d)} strokes: on average {d.mean():+.0f} us "
+              f"(+-{1.96 * d.std() / len(d) ** 0.5:.0f}); over 1 ms later {100 * len(late) / len(d):.1f} % "
+              f"(by {late.mean() if len(late) else 0:.0f}), sooner {100 * len(soon) / len(d):.1f} % "
+              f"(by {-soon.mean() if len(soon) else 0:.0f})")
 
 
 if __name__ == "__main__":
