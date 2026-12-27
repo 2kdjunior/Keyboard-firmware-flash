@@ -503,6 +503,9 @@ sa_chain_next(sa_chain_t *h, uint32_t in, bool lock) {
     sa_live_t *const to = &h->ring[in % SA_LIVE_RING];
     const uint32_t s = h->lock;
     h->live_now = true;
+#if defined(SA_EARLY_LIVE)
+    to->before = NULL;
+#endif
     sa_chain_kick(h, &h->live[s], 0xFF, to->v, settle);
     to->keys = h->live_keys[s];
     return;

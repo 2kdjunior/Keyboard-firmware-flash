@@ -32,6 +32,9 @@
 #define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 25
 #define SOUL_TWO_LANES 1
 #define MATRIX_LIVE 1
+#define MATRIX_REPORT_FIRST 1
+#define MATRIX_LIVE_POLL 1
+#define SA_USB_LOCK 1
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 #include "soul_any.h"

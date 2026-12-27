@@ -275,6 +275,11 @@ class UsbChain(Chain):
         # (the saved options: high_polling_rate_enabled and poll_slower)
         uc.mem_write(self.r32(S["eeconfig"]) + 230, struct.pack("<H", 4 | self.slower << 12))
         self.real = True            # (TinyUSB answers for itself from here on)
+        # (A build that finds its port at start-up, soul-at32-ry: it found the
+        # high-speed one)
+        if "board_rhport" in S:
+            uc.mem_write(S["otg_global"], struct.pack("<I", B))
+            uc.mem_write(S["board_rhport"], b"\1")
         scratch = S["staged_buffer"]
         uc.mem_write(scratch, bytes([1, 2, 0, 0]))
         self.call("tud_rhport_init", 1, scratch)

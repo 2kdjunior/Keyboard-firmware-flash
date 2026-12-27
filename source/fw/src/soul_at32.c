@@ -1750,9 +1750,12 @@ SA_LIVE void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   memcpy(h->live_keys, slot_keys, sizeof(slot_keys));
   h->live_n = (uint8_t)used;
 #if defined(SA_USB_LOCK)
-  // (Not with a counter that steps through the addresses)
+  // (Not with a counter that steps through the addresses, nor where one
+  // reading takes longer than the PC's 125 us)
   h->lock = SA_NONE;
-  for (uint32_t i = 0; i < used && h->step.clock == SA_NONE; i++)
+  for (uint32_t i = 0; i < used && h->step.clock == SA_NONE &&
+                       h->settle_bank < SA_LOCK_MICROFRAME / 2u;
+       i++)
     if (at[i] == lock)
       h->lock = (uint8_t)i;
   if (!same)
