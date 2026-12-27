@@ -27,6 +27,16 @@
 
 bool gd_usb_pull_pin(uint8_t pin); // board.c: this pin holds USB up
 
+#if SA_HW_TIMED
+// Pin mode and level changes so far (soul_at32_hw.h)
+static uint32_t sa_pin_epoch;
+uint32_t sa_hw_pin_epoch(void) { return sa_pin_epoch; }
+uint32_t sa_hw_cycles(void) { return DWT->CYCCNT; }
+#define PIN_TOUCHED() (sa_pin_epoch++)
+#else
+#define PIN_TOUCHED() ((void)0)
+#endif
+
 // Port of a pin id, 0: not on this chip, or not ours to touch
 static uint32_t gd_port(uint8_t pin) {
   if (pin >= 4 * 16 || gd_usb_pull_pin(pin))
@@ -38,6 +48,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
   const uint32_t g = gd_port(pin);
   if (!g)
     return;
+  PIN_TOUCHED();
   const uint32_t n = pin % 16;
   // Level first, so an output never starts at the wrong level; for an input
   // with a pull the same bit says which way
@@ -55,6 +66,7 @@ void sa_hw_pin_mode(uint8_t pin, uint8_t mode) {
 
 void sa_hw_pin_write(uint8_t pin, bool level) {
   const uint32_t g = gd_port(pin);
+  PIN_TOUCHED();
   if (g)
     GPIO_BOP(g) = 1u << (pin % 16 + (level ? 0 : 16));
 }
@@ -101,5 +113,103 @@ uint16_t sa_hw_adc(uint8_t channel) {
     ;
   return (uint16_t)ADC_RDATA(ADC0);
 }
+
+#if defined(SA_CHAIN)
+//--------------------------------------------------------------------+
+// The chain (soul_chain_dma.h, src/soul_at32.c "The chain"): ADC0's regular
+// sequence, DMA0 channel 0. The sequence registers and BOP are what sa_visit_t
+// and sa_op_t hold; which way a pull goes is the output register's bit here.
+//--------------------------------------------------------------------+
+
+#define SD_IRQ DMA0_Channel0_IRQn
+#include "soul_chain_dma.h"
+
+#define GD_DMA_FLAGS 0xFu // channel 0's
+// All-in interrupt, memory counts up, halfwords, highest priority
+#define GD_DMA_CTL                                                             \
+  (DMA_CHXCTL_FTFIE | DMA_CHXCTL_MNAGA | (1u << 8) | (1u << 10) | (3u << 12))
+// On, started by software
+#define GD_ADC_CTL1 (ADC_CTL1_ADCON | ADC_CTL1_ETERC | (7u << 17))
+
+volatile uint32_t *sa_hw_chain_port(uint8_t pin) {
+  const uint32_t g = gd_port(pin);
+  return g ? &GPIO_BOP(g) : NULL;
+}
+// (The lock register only marks such writes until sa_port_setup has translated
+// them)
+volatile uint32_t *sa_hw_chain_pull(uint8_t pin) {
+  const uint32_t g = gd_port(pin);
+  return g ? &GPIO_LOCK(g) : NULL;
+}
+
+static void sd_load(const sa_visit_t *v, uint16_t *to) {
+  DMA_CH0CTL(DMA0) = GD_DMA_CTL;
+  DMA_INTC(DMA0) = GD_DMA_FLAGS;
+  ADC_RSQ2(ADC0) = v->osq3;
+  ADC_RSQ1(ADC0) = v->osq2;
+  ADC_RSQ0(ADC0) = v->osq1;
+  DMA_CH0CNT(DMA0) = v->n;
+  DMA_CH0MADDR(DMA0) = (uint32_t)to;
+  DMA_CH0CTL(DMA0) = GD_DMA_CTL | DMA_CHXCTL_CHEN;
+}
+
+static void sd_go(void) {
+  ADC_CTL1(ADC0) = GD_ADC_CTL1 | ADC_CTL1_DMA | ADC_CTL1_SWRCST;
+}
+
+static bool sd_in(void) {
+  if (!(DMA_INTF(DMA0) & DMA_INTF_FTFIF))
+    return false;
+  DMA_INTC(DMA0) = GD_DMA_FLAGS;
+  return true;
+}
+
+static void sa_port_off(void) {
+  sa_tick_off();
+  DMA_CH0CTL(DMA0) = 0;
+  // (Off, so that a conversion under way ends; the next sa_hw_adc sets it up)
+  ADC_CTL1(ADC0) = 0;
+  gd_adc_on = false;
+}
+
+static bool sa_port_setup(sa_chain_t *h) {
+  const uint32_t nops = sa_chain_ops(h);
+  for (uint32_t i = 0; i < nops; i++) {
+    sa_op_t *const o = &h->op[i];
+    if (!o->reg) // (not a pin of this chip, or the one that holds USB up)
+      return false;
+    if (!o->clr)
+      continue;
+    // A pull write into a set / clear word
+    uint32_t w = 0;
+    for (uint32_t b = 0; b < 16; b++)
+      if (o->clr >> (2 * b) & 3u)
+        w |= 1u << ((o->set >> (2 * b) & 3u) == 1u ? b : b + 16);
+    o->reg = &GPIO_BOP((uint32_t)o->reg & ~0x3FFu);
+    o->set = w;
+    o->clr = 0;
+  }
+  (void)sa_hw_adc(0);
+  // 28.5 cycles at 30 MHz, 1 us, as in the plain scan; 71.5 for keys behind row
+  // power switches
+  const uint32_t spt = h->spt >= SA_SPT_71_5 ? 6u : 3u;
+  ADC_SAMPT0(ADC0) = spt * 0x00249249u;
+  ADC_SAMPT1(ADC0) = spt * 0x09249249u;
+  ADC_CTL0(ADC0) = ADC_CTL0_SM;
+  RCU_AHBEN |= RCU_AHBEN_DMA0EN;
+  (void)RCU_AHBEN;
+  DMA_CH0CTL(DMA0) = 0;
+  DMA_CH0PADDR(DMA0) = (uint32_t)&ADC_RDATA(ADC0);
+  // Before USB, whose interrupt runs for longer
+  NVIC_SetPriority(SysTick_IRQn, 0);
+  NVIC_SetPriority(SD_IRQ, 0);
+  NVIC_SetPriority(USBD_HP_CAN0_TX_IRQn, 8);
+  NVIC_SetPriority(USBD_LP_CAN0_RX0_IRQn, 8);
+  NVIC_SetPriority(USBD_WKUP_IRQn, 8);
+  return true;
+}
+
+void DMA0_Channel0_IRQHandler(void) { sa_chain_isr(); }
+#endif
 
 bool sa_hw_lext(void) { return (RCU_BDCTL & RCU_BDCTL_LXTALEN) != 0; }

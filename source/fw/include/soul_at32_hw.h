@@ -199,6 +199,8 @@ bool sa_hw_chain_on(void);
 void sa_hw_chain_pause(void);
 bool sa_hw_chain_shot(const sa_visit_t *v, uint32_t settle_us, uint16_t *to);
 void sa_hw_chain_resume(void);
+// (soul_chain_dma.h) The core stood still this long: flash was erased
+void sa_port_stood_still(uint32_t cycles);
 // The ADC's codes for its sample times (ADC_SAMPLETIME_*)
 enum {
   SA_SPT_7_5 = 1,

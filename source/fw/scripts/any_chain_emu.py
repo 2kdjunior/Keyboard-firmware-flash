@@ -1,0 +1,215 @@
+# This program is free software: you can redistribute it and/or modify it under
+# the terms of the GNU General Public License as published by the Free Software
+# Foundation, either version 3 of the License, or (at your option) any later
+# version. See <https://www.gnu.org/licenses/>.
+"""The scan that runs by itself on the movable images (fw/include/
+soul_chain_dma.h: SysTick, the ADC's own sequence, one DMA channel), in Unicorn
+with the keyboard modelled (fw/tests/chain/board_model.py), and "always
+reading" on it. The image is made by app/anyfw.mjs, for a start address it was
+not linked for, as the program would.
+
+    python3 any_chain_emu.py stm32f405|stm32f401|gd32f303|n32g43x [--small]
+        [boards=mux,power] [speed=1] [live=0]
+
+It is a model (one or two cycles an instruction): a real chip differs in detail.
+"""
+import json
+import struct
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / "tests" / "chain")]
+import any_emu as E                         # noqa: E402
+import board_model as bm                    # noqa: E402
+import core                                 # noqa: E402
+from any_emu_f4 import ADC1, F4, FLC, GPIOA, RCC  # noqa: E402
+
+E.Uc = core.QuickUc
+OPT = dict(a.split("=", 1) for a in sys.argv[1:] if "=" in a)
+ok = bm.ok
+
+
+class Common(core.CortexM):
+    """What the chips here have in common. A chip gives: chip, app, flash_kb,
+    ram_kb, us, irqs, first_regs, places(), start_adc(), and its registers"""
+    used = {}
+    image = None
+
+    def __init__(self, name, *, noise=0.0, learnt=0, ms=5, slow=2, seed=1):
+        cls = type(self)
+        if cls.image is None:
+            ans, img = E.build_at(Path(tempfile.mkdtemp()) / "img.bin", chip=self.chip, appOrigin=self.app,
+                                  flashKB=self.flash_kb, ramKB=self.ram_kb,
+                                  entry=[{"kind": "ram", "addr": 0x20000000 + self.ram_kb * 1024 - 4, "value": 0x96969696}])
+            if not ans["ok"]:
+                raise SystemExit(ans["why"])
+            kb, js = E.names(self.chip)
+            info = json.loads((E.ROOT / "app/firmware/any" / js).read_text())
+            cls.image = img, ans["pages"]["start"], int(info["app"], 16), E.symbols(E.ROOT / "build" / kb / "firmware.elf")
+        img, self.pages, link, syms = cls.image
+        self.slow = slow
+        b = self.board = bm.Board(name, self.us, noise=noise, seed=seed)
+        b.level, b.pull = self.level, self.pull
+        self.sys, self.lines, self.nvic = {}, set(), set()
+        self.cycles, self.adc_done, self.adc_val = 0, 0, 0
+        super(core.CortexM, self).__init__(img, self.app, syms, link, len(img), regs=dict(self.first_regs))
+        uc = self.uc
+        self.vectors = self.app
+        for a, n in self.RAM:               # (chain_on() is asked before the start has cleared it)
+            uc.mem_write(a, bytes(n))
+        self.begin_arm(uc, self.syms, self.us)
+        key = cls.__name__
+        if key not in Common.used:          # a first start: the settings are written
+            Common.used[key] = bytes(uc.mem_read(self.FLASH, self.FLASH_KB * 1024))
+            self.loop(3)
+            Common.used[key] = bytes(uc.mem_read(self.FLASH, self.FLASH_KB * 1024))
+            self.__init__(name, noise=noise, learnt=learnt, ms=ms, slow=slow, seed=seed)
+            return
+        uc.mem_write(self.FLASH, Common.used[key])
+        for at, data in self.places(*b.blocks()):
+            uc.mem_write(at, data)
+        self.poke = (0 if learnt else 1, learnt)
+        self.wait_scan()
+        self.run_us(ms * 1000)
+
+    def may_stop(self, pc): return True     # (flash written: Unicorn stops by itself)
+
+    def _flash_write(self, *a):
+        E.Emu._flash_write(self, *a)
+        self.__dict__.pop("after", None)    # (any_emu.py keeps its last write under this name)
+
+    def ppb(self, a): return 0xE0000000 <= a < 0xE0100000
+
+    def _rd(self, a, sz):
+        w = a & ~3
+        if self.ppb(a):
+            v = self.ppb_rd(w - 0xE0000000)
+            return v >> 8 * (a & 3) & (1 << 8 * sz) - 1
+        return E.Emu._rd(self, a, sz)
+
+    def _wr(self, a, sz, v):
+        if self.ppb(a):
+            if a & ~3 == E.AIRCR and v & 4:
+                raise SystemExit("reset")
+            if sz == 4:
+                self.ppb_wr(a - 0xE0000000, v)
+            return
+        E.Emu._wr(self, a, sz, v)
+        if GPIOS[self.chip] <= a < GPIOS[self.chip] + 0x1400:
+            self.board.moved(self.cycles)
+
+    def ask(self, irq, on):
+        (self.lines.add if on else self.lines.discard)(irq)
+
+    def sequence(self, chans, times, clk):
+        """Conversions one after the other: each input as it was when its
+        sampling ended -> the readings, when the last one is there"""
+        t, v = self.cycles, []
+        for ch, s in zip(chans, times):
+            v.append(self.board.read(ch, t + int(s * clk)))
+            t += int((s + self.HOLD) * clk)
+        return v, t
+
+
+GPIOS = {"stm32f405": 0x40020000, "stm32f401": 0x40020000, "gd32f303": 0x40010800, "n32g43x": 0x40010800}
+DMA2 = 0x40026400
+
+
+class F405(Common, F4):
+    chip, app, flash_kb, ram_kb, us = "stm32f405", 0x08010000, 512, 128, 168
+    RAM = [(0x20000000, 0x20000)]
+    irqs = {56: "DMA2_Stream0_IRQHandler"}
+    first_regs = {RCC + 0x74: 1 << 27, FLC + 0x10: 1 << 31}
+    HOLD = 12                               # cycles of the ADC's clock a conversion takes after its sampling
+
+    def places(self, at32, wire):
+        a = self.pages + self.sector_of(self.pages)
+        return [(a, at32), (a + 2048, wire), (a + 4096, b"MARK")]
+
+    @staticmethod
+    def sector_of(a):
+        o = a - 0x08000000
+        return 0x4000 if o < 0x10000 else 0x10000 if o < 0x20000 else 0x20000
+
+    def reg(self, a): return self.shadow.get(a, 0)
+    def level(self, p): return self.reg(GPIOA + p // 16 * 0x400 + 0x14) >> p % 16 & 1
+
+    def pull(self, p):
+        g, n = GPIOA + p // 16 * 0x400, p % 16
+        assert self.reg(g) >> 2 * n & 3 != 1 or not self.chain_on(), "a row power pin is driven"
+        return {1: 1, 2: 0}.get(self.reg(g + 0xC) >> 2 * n & 3)
+
+    def rd(self, a, v):
+        if a == ADC1:
+            return v & ~2 | (2 if self.cycles >= self.adc_done else 0)
+        if a == ADC1 + 0x4C:
+            return self.adc_val
+        return F4.rd(self, a, v)
+
+    def wr(self, a, new, old):
+        if a == ADC1 + 8 and new >> 30 & 1:
+            self.start(new)
+            new &= ~(1 << 30)
+        if a == DMA2 + 8:                   # LIFCR
+            self.shadow[DMA2] = self.reg(DMA2) & ~new
+            self.ask(56, self.reg(DMA2) >> 5 & 1)
+        return F4.wr(self, a, new, old)
+
+    def start(self, cr2):
+        dma = cr2 >> 8 & 1
+        n = (self.reg(ADC1 + 0x2C) >> 20 & 15) + 1 if dma else 1
+        ch = [self.reg(ADC1 + 0x34 - 4 * (i // 6)) >> 5 * (i % 6) & 31 for i in range(n)]
+        smp = [(self.reg(ADC1 + 0x10) if c < 10 else self.reg(ADC1 + 0xC)) >> 3 * (c % 10) & 7 for c in ch]
+        clk = self.us / 84 * 2 * ((self.reg(0x40012304) >> 16 & 3) + 1)
+        v, t = self.sequence(ch, [(3, 15, 28, 56, 84, 112, 144, 480)[s] for s in smp], clk)
+        if not dma:
+            self.adc_val, self.adc_done = v[0], t
+            return
+        if self.fault == "dead":
+            return
+        assert self.reg(DMA2 + 0x10) & 1 and self.reg(DMA2 + 0x14) == n, "the DMA is ready for them"
+        assert not self.reg(DMA2) & 0x20
+        self.settles.append((self.cycles - self.board.at) / self.us)
+        if self.fault == "wild" and self.is_live():
+            v = [x ^ 0x155 for x in v]
+        self.after(t, self.done, struct.pack(f"<{n}H", *v))
+
+    def is_live(self):
+        """What is out now is a live reading"""
+        return self.reg(DMA2 + 0x14) != sum(1 for s in self.board.sites if s // len(self.board.ch) == self.board.sel)
+
+    def done(self, t, data):
+        self.shadow[DMA2 + 0x10] &= ~1      # (it stops by itself)
+        self.shadow[DMA2] = self.reg(DMA2) | 0x20
+        self.ask(56, True)
+        self.memory(self.reg(DMA2 + 0x1C), data)
+
+
+class F401(F405):
+    chip, us, ram_kb, max_core = "stm32f401", 84, 96, 84e6
+    RAM = [(0x20000000, 0x18000)]
+
+
+CHIPS = {"stm32f405": F405, "stm32f401": F401}
+
+
+def main():
+    chip = [a for a in sys.argv[1:] if "=" not in a][0]
+    Kb = CHIPS[chip]
+    names = OPT.get("boards", ",".join(bm.BOARDS)).split(",")
+    if "speed" in OPT:
+        for n in names:
+            kb = Kb(n, learnt=int(OPT.get("learnt", 0)), slow=int(OPT.get("slow", 1)))
+            us, seen = bm.scan_us(kb, 6000)
+            print(f"{n:8} {'by itself' if kb.chain_on() else 'plain'}: {us:.0f} us, {kb.board.nk * 1e6 / us:,.0f} readings/s, "
+                  f"the matrix takes one every {seen:.0f} us", flush=True)
+        return
+    bm.checks(Kb, names, ms=0.4)
+    print(f"\n{len(bm.FAILS)} failed" if bm.FAILS else "\nall checks passed")
+    sys.exit(1 if bm.FAILS else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -29,6 +29,7 @@
 #include "hardware/hardware.h"
 
 #include "n32g43x.h"
+#include "soul_at32_hw.h"
 
 _Static_assert(FLASH_SECTOR_SIZE == N32G_PAGE_SIZE, "N32G43x pages are 2 KB");
 
@@ -77,8 +78,14 @@ static bool n32g_erase_page(uint32_t offset) {
   if (ok) {
     FLASH->CTRL = (FLASH->CTRL & ~N32G_CTRL_PG) | N32G_CTRL_PER;
     FLASH->ADD = N32G_FLASH_BASE + offset;
+#if defined(SA_CHAIN)
+    const uint32_t from = DWT->CYCCNT;
+#endif
     FLASH->CTRL |= N32G_CTRL_START;
     ok = n32g_flash_wait();
+#if defined(SA_CHAIN)
+    sa_port_stood_still(DWT->CYCCNT - from);
+#endif
   }
   n32g_flash_lock();
   IWDG->KEY = 0xAAAA;

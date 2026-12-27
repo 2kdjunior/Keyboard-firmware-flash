@@ -41,3 +41,12 @@
 #define DEFAULT_RT_DOWN 11
 #define DEFAULT_RT_UP 11
 #define SOUL_DEFAULT_FLAGS (SOUL_KEY_INTENT | SOUL_KEY_PRINT)
+
+// 3.2: the scan runs by itself (SysTick, ADC1, DMA2; soul_any_f4_hw.c), and
+// the keys that move or are held are read between its addresses (src/matrix.c
+// "Live read")
+#define SA_CHAIN 1
+#if !defined(MATRIX_NO_QUIET_KEYS) // (the small image)
+#define SA_CHAIN_LIVE 1
+#endif
+#include "soul_chain_config.h"

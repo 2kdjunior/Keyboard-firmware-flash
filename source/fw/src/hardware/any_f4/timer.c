@@ -8,6 +8,7 @@
 
 #include "any_chip.h"
 
+#if !defined(SA_CHAIN) // (else SysTick times the scan: soul_chain_port.h)
 static volatile uint32_t counter;
 
 void timer_init(void) { SysTick_Config(F_CPU / 1000); }
@@ -15,3 +16,4 @@ void timer_init(void) { SysTick_Config(F_CPU / 1000); }
 uint32_t timer_read(void) { return counter; }
 
 void SysTick_Handler(void) { counter++; }
+#endif
