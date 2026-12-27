@@ -43,8 +43,11 @@ typedef struct {
 } mf2_key_t;
 
 // The spike gate, 1/16 counts: a lone wild reading that passes moves the trend
-// by a quarter of it, so not past the level. (At most 16 counts, as before)
-#define MF2_SPIKE(calm) (4 * ((calm) > 64 ? 64 : (calm)))
+// by a quarter of it, so to just past the level at most. (16 counts at most)
+#define MF2_SPIKE(calm) (4 * ((calm) > 56 ? 56 : (calm)) + 32)
+// The lead starts at 3/4 of the level: it comes in softly from there, and it
+// is given back as softly when the finger stops
+#define MF2_LEAD_FROM(calm) ((calm) - ((calm) >> 2))
 // Gain of a key at rest, 1/64; the trend moves 1/4 of the way a reading
 #define MF2_SLOW 8
 #define MF2_TREND_SHIFT 2
@@ -97,9 +100,10 @@ static inline uint8_t mf2_calm_noise(uint32_t sd10, int32_t least) {
   return (uint8_t)(v < (uint32_t)least ? (uint32_t)least : v > MF2_CALM_MOST ? MF2_CALM_OFF : v);
 }
 
-/** The level for a reading that is the average of 4: half the noise. (Off
- * stays off: 128) */
-static inline uint32_t mf2_calm_live(uint32_t calm) { return (calm + 1) / 2; }
+/** The level for a reading that is the average of 4: half the noise */
+static inline uint32_t mf2_calm_live(uint32_t calm) {
+  return calm == MF2_CALM_OFF ? calm : calm / 2;
+}
 
 /** Start a key at a reading (whole counts). `calm` is left as it is */
 static inline void mf2_seed(mf2_key_t *k, uint16_t *filtered, uint32_t raw) {
@@ -131,7 +135,8 @@ mf2_rest(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
   int32_t t = k->trend;
   t += (err - t) >> MF2_TREND_SHIFT;
   // (while the common shift moves the level is higher: mf2_step knows)
-  if (__builtin_expect((uint32_t)(t + calm) > 2u * (uint32_t)calm, 0) ||
+  const int32_t from = MF2_LEAD_FROM(calm);
+  if (__builtin_expect((uint32_t)(t + from) > 2u * (uint32_t)from, 0) ||
       __builtin_expect(((int32_t)k->lead | (shift & ~7)) != 0, 0) ||
       __builtin_expect((uint32_t)(err + MF2_FAR - 1) > 2u * (MF2_FAR - 1), 0))
     return false;
@@ -158,9 +163,9 @@ mf2_rest(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
  * the common shift moved since the last scan. The level is that much higher,
  * and after a count of it what the trend has seen is forgotten (a
  * lighting step is not a finger)
- * @param still The key has not left its rest (filtered within its noise floor).
- * Then the trend must have been past the level in the last reading too, on a
- * slow board as well (sa_holds_test.c: a 3 ms press on 2 of 80 keys when
+ * @param rest, floor The key's rest and its noise floor. A key that has not
+ * left it must have had its trend past the level in the last reading too, on
+ * a slow board as well (sa_holds_test.c: a 3 ms press on 2 of 80 keys when
  * lights came on without this)
  * @param least MF2_LEAST: how often the key is read
  *
@@ -168,22 +173,23 @@ mf2_rest(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
  */
 __attribute__((always_inline)) static inline int32_t
 mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
-         int32_t shift, uint32_t still, int32_t least) {
+         int32_t shift, const uint16_t *rest, const uint8_t *floor,
+         int32_t least) {
   const uint32_t last = k->last;
   const int32_t p1 = (int32_t)(last & 0xFFFF), p2 = (int32_t)(last >> 16);
   int32_t r = (int32_t)raw16;
   k->last = last << 16 | raw16;
-  const int32_t was = k->trend, level = calm + shift;
-  const bool often = least == MF2_LEAST_FAST;
+  const int32_t was = k->trend;
   // Spike gate, as before: off the straight line through the last two by more
   // than this -> the median of the last three. On a slow board a finger that
   // speeds up does that as well, and came a whole scan late: not on a key that
-  // is known to move that way, and a little wider. (Read often, a finger never
-  // does, but lights that change do)
-  const int32_t gate = MF2_SPIKE(calm) + (often ? 0 : 32);
-  if ((uint32_t)(r - 2 * p1 + p2 + gate) > 2u * (uint32_t)gate &&
-      (often ||
-       !(r > p1 ? was > level && p1 >= p2 : -was > level && p1 <= p2))) {
+  // is known to move that way. (Read often, a finger hardly does, but lights
+  // that change do)
+  const int32_t gate = MF2_SPIKE(calm);
+  if (__builtin_expect(
+          (uint32_t)(r - 2 * p1 + p2 + gate) > 2u * (uint32_t)gate, 0) &&
+      (least == MF2_LEAST_FAST ||
+       !(r > p1 ? was > calm && p1 >= p2 : -was > calm && p1 <= p2))) {
     const int32_t lo = p1 < p2 ? p1 : p2, hi = p1 < p2 ? p2 : p1;
     r = r < lo ? lo : r > hi ? hi : r;
   }
@@ -195,41 +201,48 @@ mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
   int32_t t = was + ((err - was) >> MF2_TREND_SHIFT);
   t = t > 127 ? 127 : t;
   t = t < -128 ? -128 : t;
-  if (shift > 7)
+  if (__builtin_expect(shift > 7, 0))
     t = 0;
   k->trend = (int8_t)t;
 
   int32_t gain = MF2_SLOW, lead = 0;
-  const int32_t down = err >> 31, back = t >> 31; // 0 or -1
-  const int32_t size = (t ^ back) - back, past = size - level;
-  if (past > 0) {
+  const int32_t from = MF2_LEAD_FROM(calm);
+  if (__builtin_expect((uint32_t)(t + from) > 2u * (uint32_t)from, 0)) {
+    const int32_t back = t >> 31; // 0 or -1
+    const int32_t size = ((t ^ back) - back) - shift;
+    const bool twice = (was ^ back) - back > from + shift;
     // Moving: 1/32 more for every 1/16 count past the level, if this error
     // points the same way (a key that stops is not pushed past its stop)
-    const bool twice = (was ^ back) - back > level;
-    if (down == back && (twice || !(still || often))) {
+    const int32_t past = size - calm;
+    if (past > 0 && (err ^ t) >= 0 &&
+        (twice || (least != MF2_LEAST_FAST && *filtered > *rest + *floor))) {
       gain += 2 * past;
       if (gain > 64)
         gain = 64;
     }
-    if (twice)
-      lead = 2 * past < size ? 2 * past : size;
+    if (twice && size > from)
+      lead = 2 * (size - from) < size ? 2 * (size - from) : size;
   }
-  if ((uint32_t)(err + MF2_FAR - 1) > 2u * (MF2_FAR - 1) && gain < MF2_FAR_GAIN)
+  if (__builtin_expect((uint32_t)(err + MF2_FAR - 1) > 2u * (MF2_FAR - 1), 0) &&
+      gain < MF2_FAR_GAIN)
     gain = MF2_FAR_GAIN;
   // Rounded away from zero, as before: it always arrives at its input (>> of
   // a negative number rounds down on every compiler used here)
-  const int32_t now = acc + ((err * gain + (63 & ~down)) >> 6);
-  // The lead: what is still missing after this step, up to the further of the
-  // last two readings (one alone is as often short of the key as past it)
-  const int32_t to_r = ((r - now) ^ back) - back;
-  const int32_t to_p = ((p1 - now) ^ back) - back;
-  const int32_t room = to_r > to_p ? to_r : to_p;
-  lead = (lead * (64 - gain)) >> 6;
-  lead = lead > room ? room : lead;
-  lead = lead < 0 ? 0 : lead;
-  lead = (lead ^ back) - back;
+  int32_t out = acc + ((err * gain + (63 & ~(err >> 31))) >> 6);
+  if (__builtin_expect(lead, 0)) {
+    // The lead: what is still missing after this step, up to the further of
+    // the last two readings (one alone is as often short of the key as past it)
+    const int32_t back = t >> 31;
+    const int32_t to_r = ((r - out) ^ back) - back;
+    const int32_t to_p = ((p1 - out) ^ back) - back;
+    const int32_t room = to_r > to_p ? to_r : to_p;
+    lead = (lead * (64 - gain)) >> 6;
+    lead = lead > room ? room : lead;
+    lead = lead < 0 ? 0 : lead;
+    lead = (lead ^ back) - back;
+    out += lead;
+  }
   k->lead = (int8_t)lead;
-  const int32_t out = now + lead;
   const int32_t f = (out + 8) >> 4;
   *filtered = (uint16_t)f;
   k->frac = (int8_t)(out - f * 16);

@@ -111,7 +111,10 @@ static bitmap_t rapid_trigger_disabled[] = MAKE_BITMAP(NUM_KEYS);
 #if defined(MATRIX_FILTER2)
 // Key filter 2 (matrix_filter2.h): for this many us a scan
 static mf2_key_t mf2_key[NUM_KEYS];
-#if defined(ANALOG_HAS_SCAN_US)
+#if defined(MATRIX_LIVE) && !defined(NO_OFTEN)
+// (config.h: every keyboard of this build is read often)
+#define MF2_NOW MF2_LEAST_FAST
+#elif defined(ANALOG_HAS_SCAN_US)
 // ... or, where the board and what it has learnt decide that, for the scan
 // that runs (matrix_pace)
 static uint8_t mf2_least = MF2_LEAST_FAST;
@@ -448,7 +451,9 @@ static void matrix_pace(void) {
 #if defined(MATRIX_FILTER2)
   if (!us)
     us = MATRIX_FILTER2;
+#if !defined(MATRIX_LIVE) || defined(NO_OFTEN)
   mf2_least = MF2_LEAST(us);
+#endif
 #else
   if (!us)
     us = 1000;
@@ -481,8 +486,7 @@ MATRIX_COLD static int32_t matrix_filter2_step(uint32_t i, uint32_t raw16,
                                                uint32_t calm, bool live) {
   key_state_t *const km = &key_matrix[i];
   return mf2_step(&mf2_key[i], &km->adc_filtered, raw16, (int32_t)calm,
-                  mf2_shift,
-                  km->adc_filtered <= km->adc_rest_value + noise_floor[i],
+                  mf2_shift, &km->adc_rest_value, &noise_floor[i],
                   live ? MF2_LEAST_FAST : MF2_NOW);
 }
 
