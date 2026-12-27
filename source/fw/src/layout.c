@@ -31,6 +31,10 @@
 #include "wear_leveling.h"
 #include "xinput.h"
 
+// Never while a key is on its way to the PC: small rather than fast (the
+// MadLions V2 build has next to no flash left)
+#define LAYOUT_COLD __attribute__((noinline, optimize("Os")))
+
 // Layer mask. Each bit represents whether a layer is active or not.
 static uint16_t layer_mask;
 static uint8_t default_layer;
@@ -125,7 +129,7 @@ static void layout_oneshot_consume(uint8_t key) {
     oneshot_trigger_key = key;
 }
 
-static void layout_oneshot_release_mods(void) {
+LAYOUT_COLD static void layout_oneshot_release_mods(void) {
   for (uint32_t m = 0; m < 8; m++)
     if ((oneshot_mods >> m) & 1)
       hid_keycode_remove(KC_LEFT_CTRL + m);
@@ -708,7 +712,7 @@ void layout_task(void) {
  *
  * @return true if successful, false otherwise
  */
-static bool layout_set_profile(uint8_t profile) {
+LAYOUT_COLD static bool layout_set_profile(uint8_t profile) {
   if (profile >= eeconfig->active_profiles)
     return false;
   if (profile == eeconfig->current_profile)
@@ -718,6 +722,10 @@ static bool layout_set_profile(uint8_t profile) {
   // and Multi-tap are sending. Held keys work again once pressed again.
   advanced_key_clear();
   layout_release_active_normal_keys();
+  // One Shot modifiers and layers armed for the next key too
+  layer_mask &= ~oneshot_layers;
+  oneshot_layers = 0;
+  layout_oneshot_release_mods();
 #if defined(SOUL_SETTINGS_OFFSET)
   if (soul_layout_reset())
     should_send_reports = true;
@@ -734,7 +742,7 @@ bool layout_select_profile(uint8_t profile) {
   return layout_set_profile(profile);
 }
 
-bool layout_set_in_use(uint8_t profiles, uint8_t layers) {
+LAYOUT_COLD bool layout_set_in_use(uint8_t profiles, uint8_t layers) {
   if (profiles < 1 || profiles > NUM_PROFILES || layers < 1 ||
       layers > NUM_LAYERS)
     return false;

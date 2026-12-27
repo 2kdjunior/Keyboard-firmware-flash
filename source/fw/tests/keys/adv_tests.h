@@ -261,6 +261,44 @@ static void test_swap_after_one_profile(void) {
   }
 }
 
+// F5: a One Shot key tapped before the program switches profile does not
+// reach the new profile's next key
+static void test_oneshot_profile_switch(void) {
+  boot();
+  setkm(0, 1, OSM(0)), setkm(0, 3, OSL(1)), setkm(1, 2, KC_A);
+  const uint8_t b = KC_B;
+  EECONFIG_WRITE_N(profiles[1].keymap[1][2], &b, 1);
+  press(1, 1), press(1, 0);
+  CHECK(pc_has(KC_LEFT_CTRL), "F5 One Shot Ctrl armed");
+  CMD(0xB0, 1);
+  tick(5);
+  CHECK(eeconfig->current_profile == 1 && !host_any(), "F5 profile switch: Ctrl let go");
+  press(2, 1);
+  CHECK(pc_has(KC_A) && !pc_has(KC_LEFT_CTRL), "F5 then A alone");
+  press(2, 0);
+  CMD(0xB0, 0);
+  tick(5);
+  press(3, 1), press(3, 0);
+  CHECK(layout_current_layer() == 1, "F5 One Shot layer armed");
+  CMD(0xB0, 1);
+  tick(5);
+  press(2, 1);
+  CHECK(layout_current_layer() == 0 && pc_has(KC_A) && !pc_has(KC_B), "F5 One Shot layer gone too");
+  press(2, 0);
+  // Held over the switch: nothing stays either, and it works again after
+  CMD(0xB0, 0);
+  tick(5);
+  hold(1, true, 200), tick(5);
+  layout_select_profile(1), tick(5);
+  CHECK(!host_any(), "F5 One Shot Ctrl held over a switch: let go");
+  hold(1, false, 0), tick(5);
+  layout_select_profile(0), tick(5);
+  press(1, 1), press(1, 0), setkm(0, 2, KC_A), press(2, 1);
+  CHECK(pc_has(KC_A) && pc_has(KC_LEFT_CTRL), "F5 One Shot Ctrl + A still works");
+  press(2, 0);
+  CHECK(!host_any(), "F5 all let go");
+}
+
 // What the next start reads
 static void power_cycle(void) {
   fake_flash_fail = fake_flash_off = fake_flash_ops = 0;
@@ -357,6 +395,7 @@ static void test_failed_reset(void) {
 
 static void tests_audit(void) {
   test_swap_after_one_profile();
+  test_oneshot_profile_switch();
   test_failed_save();
   test_failed_reset();
 }
