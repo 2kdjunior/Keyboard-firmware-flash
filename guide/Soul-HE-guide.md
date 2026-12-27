@@ -268,9 +268,10 @@ Pick an effect and watch it on the picture before you save. You can also give ev
 
 ### Settings
 
-- **Polling rate:** shows only what your keyboard can do. If your PC can't keep up with 8000 Hz, it goes back to 1000 Hz by itself.
+- **Polling rate:** shows only what your keyboard can do. The MAD68 HE Limited and other older MadLions boards start at 1000 Hz. Soul HE offers them 8000 Hz: press **Use 8000 Hz** and keep your hands off the keys until the keyboard is back. A press then waits up to 0.13 ms for your PC, not up to 1 ms. If your PC can't keep up, it goes back to 1000 Hz by itself.
 - **Back up and share:** while Soul HE is open and your keyboard runs Soul, it keeps copies of your settings: when you plug in, a moment after a change, and before an update or a reset. **Put back** loads one. The last ones of each keyboard stay, in **Documents\Soul HE\backups**. If a copy fails, it says so and tries again. You can also save a file, or send a friend a short code. These are your settings, not the firmware.
-- **Keyboard speed:** how often your keys are read.
+- **Keyboard speed:** how often your keys are read, and one line that says if it could be faster. Press **Measure** and type to see your own numbers.
+- **Always reading** (in Keyboard speed): a key you press is read again and again. It is on by itself, and shows only on keyboards that can do it. If a key presses by itself, turn it off and see if that stops it.
 - **Mac keyboard** swaps Alt and Windows. **Both Shifts = Caps Word** types one word in capitals.
 - **Windows check:** finds Windows settings that slow a keyboard down.
 - **Firmware** (second tab): a newer Soul, and the way back to stock.

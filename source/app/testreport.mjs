@@ -2,10 +2,10 @@
 // keyboard, what is set, and what the checks on this page found. It counts
 // presses per key; the order keys were pressed in is never in it (that could
 // be a password).
-export function testReport(ctx, { keyTest, calib, ghost, desk, events, firmware, program, settings }) {
+export function testReport(ctx, { keyTest, speed, calib, ghost, desk, events, firmware, program, settings }) {
   const L = [], line = (...a) => L.push(...a), name = (k) => ctx.keyName(k), mm = (u) => `${ctx.toMm(u, ctx.travelUm).toFixed(2)} mm`;
   const list = (ks) => ks.map(name).join(", ");
-  line("Soul HE: keyboard report", `When: ${new Date().toLocaleString()}`, `Keyboard: ${ctx.kbName || "?"}${ctx.pretend ? " (pretend: nothing real was measured)" : ""}`, `Firmware: ${firmware || "?"}`, `Program: ${program || "?"}`, `Profile ${ctx.profile + 1}: ${settings || "?"}`, "");
+  line("Soul HE: keyboard report", `When: ${new Date().toLocaleString()}`, `Keyboard: ${ctx.kbName || "?"}${ctx.pretend ? " (pretend: nothing real was measured)" : ""}`, `Firmware: ${firmware || "?"}`, `Program: ${program || "?"}`, `Profile ${ctx.profile + 1}: ${settings || "?"}`, ...(speed ? [`Keyboard speed: ${speed}`] : []), "");
   line("1. Does every key work?");
   if (!keyTest) line("   Not tested. (Test, Check keys, Test every key)");
   else line(keyTest.missing.length ? `   ${keyTest.missing.length} of ${ctx.N} keys did not answer: ${list(keyTest.missing)}` : `   Yes, all ${ctx.N} keys answered.`);

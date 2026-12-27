@@ -98,14 +98,14 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await tab(page, "board");
   await page.waitForSelector("#usbbox .usb-v");
   const speed = async (p) => { await p.$eval("#usbnums", (e) => { e.open = true; }); return text(p, "#usbbox"); };   // the numbers are folded
-  ok(/1,540\s*scans a second/.test(await text(page, "#usbbox")) && !/0\.48 ms/.test(await text(page, "#usbbox")), "Keyboard speed: one big number, the rest folded");
+  ok(/2,924\s*scans a second/.test(await text(page, "#usbbox")) && !/0\.43 ms/.test(await text(page, "#usbbox")), "Keyboard speed: one big number, the rest folded");
   ok(/8 times as often.*Pick 8000 Hz/s.test(await text(page, "#speedverdict")), "a MAD68 at 1000 Hz: the verdict says what would be faster");
-  ok(/Your keyboard is answering every poll\./.test(await speed(page)) && /0\.48 ms/.test(await speed(page)), "USB link: healthy port in words, with the wait");
+  ok(/Your keyboard is answering every poll\./.test(await speed(page)) && /0\.43 ms/.test(await speed(page)), "USB link: healthy port in words, with the wait");
   await page.click("#speedcopy");
   await page.waitForFunction(() => /speed report is copied|Copy the text in the box/.test(document.querySelector("#status").innerText));   // it asks the keyboard first
   const report = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
   const box = await page.$eval("#speedtext", (e) => e.value);
-  ok(/Soul HE speed report[\s\S]*Scans a second: 1540[\s\S]*STATS: b3/.test(report || box) && !/undefined|NaN|5052455/.test(report || box), "Copy speed report: the numbers as text, no chip ID");
+  ok(/Soul HE speed report[\s\S]*Scans a second: 2924[\s\S]*STATS: b3/.test(report || box) && !/undefined|NaN|5052455/.test(report || box), "Copy speed report: the numbers as text, no chip ID");
   // where the clipboard is not allowed the text is in a box: a new look at the keyboard draws the card again and leaves it there
   await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error("not allowed"); }; document.querySelector("#speedcopy").click(); });
   await page.waitForFunction(() => /STATS: b3/.test(document.querySelector("#speedtext").value));

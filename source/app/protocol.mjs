@@ -233,6 +233,7 @@ export class Keyboard {
       v212: r[24] >= 5,
       v213: r[24] >= 6,
       v214: r[24] >= 7,
+      v216: r[24] >= 9,   // the quicker early press (settingscost.mjs)
       // The version itself from 2.08 on (tools/fwversions.py)
       soul: r[24] ? `2.${String(r[24] + 7).padStart(2, "0")}` : v < 2 && r[20] < 2 ? "2.05" : null,   // (2.04 and older leave a letter of the chip ID in 20)
       echoGuard: r[24] >= 4 && r[27] === 1,

@@ -227,7 +227,7 @@ async function pages() {
   const open = async (keep, size) => {
     const p = keep(await newPage(size));
     await p.addInitScript(program);
-    await p.addInitScript(() => localStorage.setItem("soulhe-guide", "1"));
+    await p.addInitScript(() => { localStorage.setItem("soulhe-guide", "1"); localStorage.setItem("soulhe-keep-rate", '["pretend"]'); });   // (no 8000 Hz bar in the way)
     await p.goto(URL0); await p.waitForSelector("#pretend", { state: "attached" });
     await p.evaluate(() => document.getElementById("pretend").click());
     await p.waitForFunction(() => document.body.classList.contains("connected")); await p.waitForTimeout(500);
@@ -268,7 +268,7 @@ async function pages() {
   await one(["39-lights"], async (p) => { await at(p, "light"); await snap(p, "39-lights"); });
   await one(["40-watch-keys"], async (p) => { await at(p, "live"); await p.waitForTimeout(3500); await snap(p, "40-watch-keys"); });
   await one(["41-check-keys"], async (p) => { await at(p, "live", "check"); await snap(p, "41-check-keys", '[data-panel="check"]'); });
-  await one(["42-settings"], async (p) => { await at(p, "board"); await snap(p, "42-settings"); });
+  await one(["42-settings"], async (p) => { await p.evaluate(() => localStorage.removeItem("soulhe-keep-rate")); await at(p, "board"); await snap(p, "42-settings"); });
 }
 
 // What the texts ask for against what is there
