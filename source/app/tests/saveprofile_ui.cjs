@@ -138,7 +138,9 @@ const SET_ACT = 131, GET_ACT = 130, SET_MACROS = 141, GET_AK = 132;
   await edit(61, 25); await page.evaluate(() => { window.__said = []; new MutationObserver(() => window.__said.push(document.querySelector("#status").textContent)).observe(document.querySelector("#status"), { childList: true, characterData: true, subtree: true }); });
   await page.evaluate((c) => window.__hold(c), SET_ACT); await page.click("#savekeys"); await held();
   await page.locator("#kb .k").nth(20).click(); await page.evaluate(() => window.__go());
-  ok(await has(/^\s*Saved 1 key/) && (await act(2, 31))[0] === 61 && !(await page.evaluate(() => window.__said.some((t) => /is gone/.test(t)))), "picking other keys during a save does not say it is lost");
+  // the words of the save before may still stand there: wait for this one's own
+  const said = await page.waitForFunction(() => window.__said.some((t) => /^\s*Saved 1 key/.test(t)), null, { timeout: 6000 }).then(() => true, () => false);
+  ok(said && (await act(2, 31))[0] === 61 && !(await page.evaluate(() => window.__said.some((t) => /is gone/.test(t)))), "picking other keys during a save does not say it is lost");
 
   // 12. Written, but the keyboard does not answer the check: never "Saved"
   await edit(62, 25); await bad(GET_ACT); await page.click("#savekeys");
