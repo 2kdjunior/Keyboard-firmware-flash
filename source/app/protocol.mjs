@@ -350,6 +350,10 @@ export class Keyboard {
     return all;
   }
   async resetKeyStats() { await this.cmd(CMD.KEY_STATS, 1); }
+  // Ends the bottom capture resetKeyStats() started and puts every key's old
+  // bottom back (2.16 and newer; true too when none was going on). false: this
+  // firmware can't, the capture runs out by itself.
+  async stopBottomCapture() { try { await this.cmd(CMD.KEY_STATS, 2); return true; } catch { return false; } }
 
   // libhmk ANALOG_INFO (command 5, every Soul build): each key's filtered
   // ADC reading now and its travel 0-255, 21 keys a reply. Reads only.

@@ -30,6 +30,7 @@ export function fakeKeyboard(opts = {}) {
   const v209 = v208 && opts.fw !== "2.08";
   const v210 = v209 && opts.fw !== "2.09"; // 2.10: 0xB5 live learning, 0xB7 USB speed
   const v211 = v210 && opts.fw !== "2.10"; // 2.11: 0xB8 Echo Guard
+  const v216 = !opts.fw || +opts.fw.split(".")[1] >= 16; // 2.16: 0xD6 [1] = 2 ends the bottom capture
   // Counter-strafe practice: PAIRS also tells the last switch per pair
   // (opts.fw "2.11" = a 2.11 build from before it)
   const strafe = v211 && opts.fw !== "2.11";
@@ -539,7 +540,8 @@ export function fakeKeyboard(opts = {}) {
         break;
       }
       case CMD.KEY_STATS: {
-        if (!v208 || out[1] > 1) return refuse();
+        if (!v208 || out[1] > (v216 ? 2 : 1)) return refuse();
+        if (out[1] === 2) break;   // stop the bottom capture (2.16)
         if (out[1] === 1) { st.statsT0 = now(); break; }
         const off = out[2];
         if (off >= N) return refuse();

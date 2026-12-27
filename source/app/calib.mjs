@@ -63,7 +63,7 @@ export function analyse(idle, after, deepest, travelUm) {
 
 // Does this keyboard's firmware learn the bottoms while it is checked, and go
 // on for up to 3 minutes whatever the page does (MATRIX_BOTTOM_CAPTURE_MS,
-// 2.10 and newer)? Nothing stops it but the time. info: soulInfo(); vendor:
+// 2.10 and newer)? Before 2.16 nothing stops it but the time. info: soulInfo(); vendor:
 // which maker's updater a Soul AT32 sits behind; mad68: Soul 68 HE's own build
 const CAPTURE_VENDORS = [1, 2, 0x41, 0x69];   // fw/include/soul_vendor.h
 export const learnsBottom = (info, { vendor = 0, mad68 = false } = {}) => !!info.v210
@@ -167,9 +167,15 @@ export function createCalib(ctx) {
         if (deepest.every((d) => d >= BOTTOM)) { await finish(); return; }
         await new Promise((r) => setTimeout(r, 30));
       }
-    } catch (e) { if (my !== run) return; state = "idle"; render(); ctx.status(`Check my keys stopped: ${goneWords(e)}. ${asItWas(ctx.kb && ctx.learnsBottom)}`, "bad"); }
+    } catch (e) { if (my !== run) return; state = "idle"; render(); await over(`stopped: ${goneWords(e)}`, "bad"); }
   }
-  function cancel(how = "cancelled") { run++; state = "idle"; render(); ctx.status(`Check my keys ${how}. ${asItWas(ctx.learnsBottom)}`); }
+  // Ended before its result: what the keyboard learnt meanwhile goes too (2.16)
+  async function cancel(how = "cancelled") { run++; state = "idle"; render(); await over(how); }
+  async function over(how, bad = "") {
+    const kb = ctx.kb, my = run, learns = kb && ctx.learnsBottom && !(await kb.stopBottomCapture());
+    if (my === run) ctx.status(`Check my keys ${how}. ${asItWas(learns)}`, bad);
+  }
+  globalThis.addEventListener?.("pagehide", () => { if (ctx.kb && ctx.learnsBottom && /still|press/.test(state)) ctx.kb.stopBottomCapture(); });
 
   async function finish() {
     if (state !== "press") return;
@@ -182,7 +188,7 @@ export function createCalib(ctx) {
       state = "result"; render();
       const c = summary();
       ctx.status(`Checked ${ctx.N} keys: ${c.quiet} quiet, ${c.some} a little noisy, ${c.noisy} noisy${c.none.length ? `, ${c.none.length} without a safe point` : ""}.`, "ok");
-    } catch (e) { if (my !== run) return; state = "idle"; render(); ctx.status(`Check my keys stopped: ${goneWords(e)}. ${asItWas(ctx.kb && ctx.learnsBottom)}`, "bad"); }
+    } catch (e) { if (my !== run) return; state = "idle"; render(); await over(`stopped: ${goneWords(e)}`, "bad"); }
   }
 
   function summary() {

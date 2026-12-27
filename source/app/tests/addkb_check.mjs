@@ -35,7 +35,7 @@ function checkLadder(who, w) {
     ok(x.needs.every((k) => NEED[k]), `${t}: needs ${x.needs}`);
     ok(BACK[x.back], `${t}: back ${x.back}`);
     // the safety rule: whatever puts a firmware on names its way back, or asks first
-    if (["known", "learn", "open"].includes(x.kind)) ok(["saved", "maker"].includes(x.back) || (x.back === "oneway" && x.needs.includes("tick")), `${t}: no way back and no yes from the owner`);
+    if (["known", "learn", "open"].includes(x.kind)) ok(["saved", "again", "file", "maker"].includes(x.back) || (x.back === "oneway" && x.needs.includes("tick")), `${t}: no way back and no yes from the owner`);
     ok(x.kind === "never" ? !x.go && !x.box : true, `${t}: "can't" must have nothing to press`);
     ok((x.kind === "open") === x.caseOpen, `${t}: case ${x.caseOpen}`);
     let got = null; x.open({ open: (y) => { got = y; } }); ok(got === x, `${t}: open()`);

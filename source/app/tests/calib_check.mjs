@@ -39,7 +39,7 @@ const at = (span) => ({ rest: 2000, bottom: 2000 + span });
   const ctx = { $: el, N, kbId: "x", v208: true, profile: 0, travelUm: 4000, BOARD: { layout: [[]] }, act, soul: act.map(() => ({ itPoint: 8, topDz: 0, bottomDz: 0, itSpeed: 6 })),
     keyName: (k) => "ABCDE"[k], toMm: (u) => u * 4 / 255, mark() {}, status: (m) => said.push(m), save: (f) => f(), loadProfile: async () => {}, learnsBottom: true,
     undoAll: { of: () => null, begin: async () => {}, done() {} },
-    kb: { resetKeyStats: async () => {}, keyStats: async () => (reads++ % 2 ? spans.map(at) : idle), live: async () => { on.caldone && setTimeout(on.caldone); return keyDown.map((travel) => ({ travel })); },
+    kb: { stopBottomCapture: async () => false, resetKeyStats: async () => {}, keyStats: async () => (reads++ % 2 ? spans.map(at) : idle), live: async () => { on.caldone && setTimeout(on.caldone); return keyDown.map((travel) => ({ travel })); },
       setActuations: async (_p, _o, l) => { wrote = l.map((a) => a.point); }, setSoulKeys: async () => {} } };
   const c = createCalib(ctx);
   await c.start();
@@ -54,6 +54,16 @@ const at = (span) => ({ rest: 2000, bottom: 2000 + span });
   ctx.kb.live = async () => { on.calcancel(); return []; };
   await c.start();
   ok(said.length === 1 && /up to 3 minutes/.test(said[0]) && !/Nothing was changed/.test(said[0]), "Cancel, firmware that learns: " + said[0]);
+  // 2.16: the keyboard stops at once and has its old bottoms back; a check that ran to its result keeps the new ones
+  let stops = 0; said.length = 0;
+  ctx.kb.stopBottomCapture = async () => (stops++, true);
+  await c.start();
+  ok(stops === 1 && said.at(-1) === "Check my keys cancelled. Nothing was changed.", "Cancel, firmware that can stop it: " + said.at(-1));
+  said.length = 0; ctx.kb.keyStats = async () => { throw new Error("The keyboard did not answer"); };
+  await c.start();
+  ok(stops === 2 && /stopped: .*Nothing was changed/.test(said.at(-1)), "the check fails: stopped too: " + said.at(-1));
+  ctx.kb.keyStats = async () => (reads++ % 2 ? spans.map(at) : idle);
+  ctx.kb.stopBottomCapture = async () => false;
   ctx.learnsBottom = false; said.length = 0;
   await c.start();
   ok(said[0] === "Check my keys cancelled. Nothing was changed.", "Cancel, firmware that doesn't: as before");
