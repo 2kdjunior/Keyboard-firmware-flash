@@ -283,7 +283,7 @@
     <h2 style="margin-top:24px;margin-bottom:12px">Your SOCD pairs (profile <span id="socdprof">1</span>)</h2>
     <div class="socdlist" id="socdlist"><p class="note">None yet.</p></div>
     <details class="tuck" id="socdgames" style="margin-top:16px"></details>
-    <details class="tuck"><summary>Key Print's advice for <span data-caps>A/D, W/S</span> and two pairs you choose</summary>
+    <details class="tuck"><summary><span data-caps>Key Print's advice for A/D, W/S and two pairs you choose</span></summary>
       <div id="pairs" style="margin-top:12px"></div>
       <div class="row"><button id="pairsread" disabled>Read Key Print's advice</button><button id="pairssave" disabled>Save the pairs</button></div>
     </details>
@@ -590,7 +590,9 @@ function label(kc) {
     // 2.25: the keyboard-only actuation and Rapid Trigger keys
     "actuation deeper": "Fire later", "actuation higher": "Fire sooner", "rapid trigger less": "RT less", "rapid trigger more": "RT more",
     // what a bigger, ISO or JIS keyboard has more, short enough for a cap
-    "print screen": "PrtSc", "scroll lock": "ScrLk", "num lock": "Num", "application": "Menu", "audio mute": "Mute", "nonus hash": "#", "nonus backslash": "\\",
+    "print screen": "PrtSc", "scroll lock": "ScrLk", "num lock": "Num", "application": "Menu", "audio mute": "Mute", "nonus hash": "#",
+    // JIS: what is printed on them
+    "international 1": "ろ", "international 2": "かな", "international 3": "¥", "international 4": "変換", "international 5": "無変換", "nonus backslash": "\\",
     "kp slash": "Num /", "kp asterisk": "Num *", "kp minus": "Num -", "kp plus": "Num +", "kp enter": "Num ↵", "kp dot": "Num ." };
   if (n in short) return short[n];
   n = n.replace(/^kp /, "Num ").replace(/^international /, "Int ");
@@ -1893,8 +1895,8 @@ const stockDev = (k) => k.devices.find((x) => hasPage(x, STOCK_HID.usagePage)) |
 const xchgs = new WeakMap();
 const savedStock = (pid) => { try { const v = JSON.parse(localStorage.getItem(STOCK_KEY) || "null"); return v && (pid === undefined || v.pid === pid) ? v : null; } catch { return null; } };
 // The MadLions model under the Soul keyboard connected now (its stock
-// firmware's product ID); Soul AT32 boards have none
-const stockPidOf = () => (BOARD.at32 ? null : BOARD.generic ? BOARD.stockPid : 0x105c);
+// firmware's product ID); Soul AT32 boards, a Keychron, a Wooting and a self-built one have none
+const stockPidOf = () => (BOARD.at32 || BOARD.named || BOARD.instant ? null : BOARD.generic ? BOARD.stockPid : 0x105c);
 // The MadLions settings that belong to the keyboard connected now, or null.
 // They are only ever offered to the one keyboard they were read from: same
 // model, and either already this keyboard's or nobody's yet (they are kept

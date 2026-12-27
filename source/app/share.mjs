@@ -826,7 +826,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       twice.length && `<b>Check ${esc(said(twice))}</b>: more than one key does that, so the settings may be on the wrong one.`,
       guess && "It is an older one that doesn't name its keys, so check the list."].filter(Boolean);
   }
-  const keyCap = (c) => ({ 123: "Left Ctrl", 124: "Left Shift", 125: "Left Alt", 126: "Left Win", 127: "Right Ctrl", 128: "Right Shift", 129: "Right Alt", 130: "Right Win", 0: "a key without a job" })[c] || words().label(c);
+  const keyCap = (c) => ({ 123: "Left Ctrl", 124: "Left Shift", 125: "Left Alt", 126: "Left Win", 127: "Right Ctrl", 128: "Right Shift", 129: "Right Alt", 130: "Right Win", 0: "a key without a job", 98: "the key next to Left Shift" })[c] || words().label(c);
 
   async function preview(read, from) {
     try {

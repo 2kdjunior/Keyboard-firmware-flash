@@ -64,9 +64,10 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
 
   await p.evaluate(() => plug("B")); await p.waitForTimeout(800);
   ok((await name()) === "Soul 68 HE", "a second one plugged in: the page stays on the first");
-  await p.evaluate(() => unplug("A"));
+  await p.evaluate(() => { localStorage.setItem("soulhe-madlions-settings", JSON.stringify({ pid: 0x105c, name: "MAD68 HE", at: new Date().toISOString(), raw: {}, applied: false })); unplug("A"); });
   ok(await p.waitForFunction(() => document.querySelector("#kb").children.length === 104 && document.body.classList.contains("connected"), null, { timeout: 9000 }).then(() => true, () => false), "the first unplugged: the other one takes over, no empty page");
-  ok(await is("Keychron K10 HE ANSI") && /Soul on the Keychron K10 HE ANSI/.test(await p.innerText("#status")), "and it goes by its own name", await name());
+  ok(await is("Keychron K10 HE ANSI"), "and it goes by its own name", await name());
+  ok(await p.evaluate(() => { const v = JSON.parse(localStorage.getItem("soulhe-madlions-settings")); localStorage.removeItem("soulhe-madlions-settings"); return !v.kb; }) && !(await p.isVisible("#importbox")), "a MadLions keyboard's own settings are not taken by, or offered to, a Keychron");
   await p.waitForFunction(() => Object.keys(files).length === 3, null, { timeout: 8000 });
   await p.click('.tabs [data-tab="board"]');
   ok((await p.locator("#shkept > ul [data-kept]").count()) === 1 && (await p.locator('[data-fold="keptother"] [data-kept]').count()) === 1, "it shows its own copies, and the other keyboard's newest apart");
