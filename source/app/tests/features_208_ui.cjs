@@ -83,6 +83,8 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok((await page.$$("#calmini .mk")).length === 68, "result picture: 68 keys");
   const row = async (name) => page.$$eval("#calibbox tbody tr", (rs, n) => rs.map((r) => [...r.cells].map((c) => c.textContent)).find((c) => c[0] === n), name);
   ok((await row("Space"))[5] === "1.82 mm", "nothing changed before Use these points");
+  ok(await page.isChecked('input[name=calmode][value="raise"]'), "keeps the keys that are fine unless you ask for all of them");
+  await page.check('input[name=calmode][value="all"]');
   await page.click("#caluse");
   await statusIs(page, /Safe lowest points set on 68 keys in profile 1; noisy keys start stricter/);
   const sp = await row("Space");

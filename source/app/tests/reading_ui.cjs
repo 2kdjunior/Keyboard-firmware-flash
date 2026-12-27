@@ -23,7 +23,8 @@ const URL = "http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html";
     await page.waitForSelector("#speedfacts");
     return page;
   };
-  const card = (page) => page.$eval("#usbbox", (e) => e.innerText);
+  // (the numbers are folded: open them)
+  const card = (page) => page.$eval("#usbbox", (e) => { const d = e.querySelector("#usbnums"); if (d) d.open = true; return e.innerText; });
   const measured = async (page) => {
     await page.click("#usbgo");
     await page.waitForFunction(() => /Measure again/.test(document.querySelector("#usbbox").innerText), null, { timeout: 15000 });

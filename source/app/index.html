@@ -198,6 +198,7 @@
   <!-- Actuation -->
   <section data-panel="keys" class="hidden">
     <h2 class="sr" id="keystitle">Actuation</h2>
+    <div id="firstrun" class="hidden" role="group" aria-label="First steps"></div><!-- after an install (firstrun.mjs) -->
     <div class="quick" role="group" aria-labelledby="presettitle">
       <b id="presettitle">Quick setup</b><button class="q" type="button" popovertarget="h-quick" aria-label="What the quick setups do">?</button>
       <div class="pop" id="h-quick" popover>
@@ -228,7 +229,7 @@
       </div>
       <p id="modehint"></p>
       <div class="row" id="itpointrow"><label for="itp">Fast press fires at</label><input type="range" id="itp" min="4" max="80"><span class="val" id="itpv"></span></div>
-      <div class="row"><label for="ap" id="aplabel">Fires at</label><span class="rng"><input type="range" id="ap" min="1" max="250"><span class="ends" aria-hidden="true"><span>Light touch</span><span>Deep press</span></span></span><span class="val" id="apv"></span></div>
+      <div class="row"><label for="ap" id="aplabel">Fires at</label><span class="rng"><input type="range" id="ap" min="4" max="250"><span class="ends" aria-hidden="true"><span>Light touch</span><span>Deep press</span></span></span><span class="val" id="apv"></span></div>
       <div class="grp" id="itgrp">
         <div class="row"><label for="its">Counts as fast</label><span class="rng"><input type="range" id="its" min="3" max="60"><span class="ends" aria-hidden="true"><span>Easily</span><span>Only a flick</span></span></span><span class="val" id="itsv"></span></div>
         <div class="row" id="itlrow"><label for="itl">Lets go after rising</label><input type="range" id="itl" min="1" max="60"><span class="val" id="itlv"></span></div>
@@ -239,11 +240,12 @@
         <div class="pop" id="h-rt" popover><p>The key lets go the moment it rises and presses again the moment it goes down, wherever it is.</p><p>A smaller number is quicker. Too small, and a shaky finger can double press.</p></div>
         <label id="rtmode"><span class="sr">Rapid Trigger</span><input type="checkbox" id="rton" class="sw"></label></div>
       <div class="grp" id="rtgrp">
-        <div class="row"><label for="rtd" id="rtdlabel">Movement needed</label><input type="range" id="rtd" min="1" max="60"><span class="val" id="rtdv"></span></div>
-        <div class="row" id="rturow"><label for="rtu">Let go after rising</label><input type="range" id="rtu" min="1" max="60"><span class="val" id="rtuv"></span></div>
+        <div class="row"><label for="rtd" id="rtdlabel">Movement needed</label><input type="range" id="rtd" min="1" max="60" data-typemax="160"><span class="val" id="rtdv"></span></div>
+        <div class="row" id="rturow"><label for="rtu">Let go after rising</label><input type="range" id="rtu" min="1" max="60" data-typemax="160"><span class="val" id="rtuv"></span></div>
         <label class="linkline"><input type="checkbox" id="rtsplit">Separate numbers for press and let go</label>
       </div>
       <p class="note hidden" id="rtoff" style="margin:0">Off: a key lets go when it rises past the point where it fired.</p>
+      <div id="tryit"></div><!-- the key you press, live (tryit.mjs) -->
     </div>
     </div>
     <div class="under" id="moregrp">
@@ -318,24 +320,20 @@
   <!-- Key Print -->
   <section data-panel="print" class="hidden">
     <h3 class="sr">Key Print</h3>
-    <div class="stepline" aria-label="How a recording works"><span><i>1</i>Start a recording</span><span><i>2</i>Play 5 to 10 minutes</span><span><i>3</i>Stop and read</span><span><i>4</i>Apply what it learned</span></div>
+    <div class="stepline" id="kpsteps" aria-label="How a recording works"><span><i>1</i>Start a recording</span><span><i>2</i>Play until it says enough</span><span><i>3</i>Stop</span><span><i>4</i>Auto optimise</span></div>
     <div class="recbar" id="recbar">
       <span class="recdot" aria-hidden="true"></span>
       <div class="recinfo"><b id="kpstate">Stopped</b><span><span id="kptime" class="mono">0:00</span> recorded</span><span><span id="kpkeys" class="mono">0</span> keys have enough presses</span></div>
       <button id="kpstart" class="primary" disabled>Start a new recording</button>
       <button id="kpstop" disabled>Stop</button>
       <button id="kpread" class="ghost" disabled>Read the results</button>
+      <span id="kpneed" role="status"></span>
     </div>
     <div class="banner" id="kpbanner">Not recording. Your keys work exactly as set; Key Print is not watching.</div>
-    <div class="auto hidden" id="dnabox">
-      <h4>Your print: <span id="dnatype"></span></h4>
-      <div class="dna"><div><svg id="dnasvg" viewBox="0 0 400 140" role="img" aria-label="How your presses move"></svg>
-        <div class="stats" id="dnastats"></div></div>
-        <div><div style="display:flex;justify-content:space-between;color:var(--faint);font-size:12px"><span>Suggestions</span><span>from this recording</span></div><div id="dnasugg"></div></div></div>
-    </div>
-    <div class="auto">
+    <div id="kpmini" class="hidden" aria-label="Presses each key still needs"></div>
+    <div class="auto" id="autobox2">
       <h4>Auto optimise</h4>
-      <p class="note" style="margin:0">After a recording, one press tunes your keys to how you play. You can undo it.</p>
+      <p class="note" style="margin:0" id="autosay">After a recording, one press tunes your keys to how you play. You can undo it.</p>
       <div class="row" style="margin-top:14px">
         <button id="autoopt">Auto optimise</button>
         <button id="autoundo" class="hidden">Undo auto optimise</button>
@@ -353,6 +351,12 @@
       </ul></details>
       <div id="autoresult"></div>
     </div>
+    <div class="auto hidden" id="dnabox">
+      <h4>Your print: <span id="dnatype"></span></h4>
+      <div class="dna"><div><svg id="dnasvg" viewBox="0 0 400 140" role="img" aria-label="How your presses move"></svg>
+        <div class="stats" id="dnastats"></div></div>
+        <div><div style="display:flex;justify-content:space-between;color:var(--faint);font-size:12px"><span>Suggestions</span><span>from this recording</span></div><div id="dnasugg"></div></div></div>
+    </div>
     <details class="tuck" id="kpdetails" style="margin:0 0 16px"><summary>Show every key's numbers</summary>
       <div id="kptable" class="tablewrap"><p class="note">Record first: each key's numbers show here.</p></div>
       <div class="row hidden" id="kpapplyrow" style="margin-top:12px">
@@ -363,7 +367,7 @@
     </details>
     <details class="tuck" style="margin:0 0 20px"><summary>What a recording measures</summary>
       <p class="note" style="margin-top:8px">Your keys work exactly as set while it records. Nothing changes until you press <i>Auto optimise</i> or <i>Use the suggestions</i>.</p>
-      <p class="note">Play or type normally for 5 to 10 minutes, then stop and read the results. A key needs at least 8 presses to get its own suggestion.</p>
+      <p class="note">Play or type normally until it says enough, usually 5 to 10 minutes, then stop. A key needs at least 8 presses to get its own suggestion.</p>
       <p class="note">The keyboard watches how you press each key: how deep, how fast down and up, how much the key moves while you rest on it, how long you hold, how often Intent Trigger fired and whether those presses went deep, and how A and D (and W and S) overlap when you change direction. From that it works out settings for each key, on the keyboard itself. It keeps no record of what you type, only these numbers, and they are gone when you unplug it.</p>
     </details>
   </section>
@@ -501,6 +505,7 @@ import { wireKeyboardCheck } from "./kbcheck.mjs";   // "Which keyboards work?"
 // Soul 2.08 features, each in its own module
 import { createTravelGraph } from "./travel.mjs";
 import { createCalib, useCurve } from "./calib.mjs";
+import { createFirstRun } from "./firstrun.mjs";
 import { createPresets } from "./presets.mjs";
 import { createGuard } from "./guard.mjs";
 import { createShare, collectKeyboard, toJson } from "./share.mjs";
@@ -508,7 +513,11 @@ import { createWatcher } from "./watcher.mjs";
 import { createWinLock } from "./winlock.mjs";
 import { placeKeys } from "./ui/layout.mjs";       // where each key sits on the picture
 import { createShell } from "./ui/shell.mjs";     // the frame: toast, profile buttons, "?" popovers, add a keyboard
-import { esc } from "./ui208.mjs";
+import { esc, miniBoard, fitMini } from "./ui208.mjs";
+import { mmText, snap, speedText, editNumbers } from "./tune.mjs";   // typing, arrow keys and wheel on the numbers
+import { createUndo, stopped, goneWords } from "./undo.mjs";   // one Undo for every setup
+import { progress, progressLine, resultLine, groupsOf, groupLine } from "./printplan.mjs";   // Key Print in words
+import { createTryIt } from "./tryit.mjs";                       // the key you press, next to the sliders
 import { createRegistry, identityOf, modelKey, layoutOf, cleanSerial, shortId } from "./kbid.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -534,8 +543,8 @@ const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
 // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
 const lpMm = (k) => (lpPoint(k) === ultraPoint && ultraPoint === 6 && travelUm === 4000 ? "0.10" : toMm(lpPoint(k), travelUm).toFixed(2));
 for (const [n, v] of BOARD.keycodes) if (!kcName.has(v)) kcName.set(v, n);
-const mm = (u) => toMm(u, travelUm).toFixed(2) + " mm";
-const mmms = (u) => toMm(u, travelUm).toFixed(3) + " mm/ms";
+const mm = (u) => mmText(u, travelUm) + " mm";
+const mmms = (u) => speedText(u, travelUm);
 
 function label(kc) {
   if (kc >= BOARD.moMin && kc < BOARD.moMin + 8) return "Fn" + (kc - BOARD.moMin);
@@ -698,6 +707,35 @@ function paintGlance() {
   }
 }
 
+// The two numbers on a key; with unsaved changes the picture shows those
+function keyNumbers(k, a, s) {
+  const m = lowestOn() ? "lp" : s.ultra ? "ultra" : s.intent ? "intent" : "normal";
+  // Intent keys show where a fast press fires; the firm point is in the panel
+  return { m, rt: !!a.rtDown, sub: m === "lp" ? lpMm(k) : m === "ultra" ? "0.10" : m === "intent" ? mmText(s.itPoint, travelUm) : toMm(a.point, travelUm).toFixed(1),
+    sub2: a.rtDown ? mmText(a.rtDown, travelUm) : "" };
+}
+let previewDue = false;
+function paintPreview() {
+  if (previewDue) return;
+  previewDue = true;
+  requestAnimationFrame(() => {
+    previewDue = false;
+    if (page !== "keys") return;
+    const edited = $("savebar").classList.contains("dirty") ? new Set(targets()) : new Set();
+    for (let k = 0; k < act.length; k++) {
+      const d = keyEls[k];
+      if (!d || !soul[k] || (!edited.has(k) && !d.classList.contains("unsaved"))) continue;
+      const now = keyNumbers(k, act[k], soul[k]), next = edited.has(k) ? edits(k) : null, w = next ? keyNumbers(k, next.act, next.soul) : now;
+      for (const m of ["intent", "ultra", "lp"]) d.classList.toggle("m-" + m, w.m === m);
+      d.classList.toggle("m-rt", w.rt);
+      // The slow point isn't on the cap of an Intent key: show it while you move it
+      if (next && w.sub === now.sub && next.act.point !== act[k].point) w.sub = mmText(next.act.point, travelUm);
+      d.classList.toggle("unsaved", w.sub !== now.sub || w.sub2 !== now.sub2 || w.m !== now.m);
+      d.querySelector(".sub").textContent = w.sub; d.querySelector(".sub2").textContent = w.sub2;
+    }
+  });
+}
+
 function paintKeys() {
   const km = keymap[0] || BOARD.defaultKeymap[0];
   // On Keymap, a layer other than Main shows what each key does there
@@ -708,7 +746,7 @@ function paintKeys() {
     if (!d) continue;
     d.classList.toggle("sel", sel.has(k));
     d.setAttribute("aria-pressed", sel.has(k));
-    d.classList.remove("m-intent", "m-ultra", "m-rt", "m-lp");
+    d.classList.remove("m-intent", "m-ultra", "m-rt", "m-lp", "unsaved");
     const m = pressOf(k);
     if (m !== "normal") d.classList.add("m-" + m);
     if (rtOf(k)) d.classList.add("m-rt");
@@ -717,19 +755,14 @@ function paintKeys() {
     d.title = keyTitle(k);
     const lab = d.querySelector(".lab"); lab.textContent = label(km[k]) || (km[k] === 42 ? "Space" : ""); lab.classList.toggle("long", lab.textContent.length > 4 && parseFloat(d.style.width) < 60);
     let sub = "";
-    if (act[k]) {
-      sub = toMm(act[k].point, travelUm).toFixed(1);
-      // Intent keys show where a fast press fires; the firm point is in the panel
-      if (m === "intent") sub = toMm(soul[k].itPoint, travelUm).toFixed(2);
-      if (m === "ultra") sub = "0.10";
-      if (m === "lp") sub = lpMm(k);
-    }
+    if (act[k] && soul[k]) sub = keyNumbers(k, act[k], soul[k]).sub;
     if (kmL && kmL[k] !== undefined) sub = kmL[k] === 1 ? "▽" : (label(kmL[k]) || (kmL[k] === 42 ? "Space" : kmL[k] ? "?" : ""));
     d.querySelector(".sub").textContent = sub;
     d.classList.toggle("layered", !!kmL);
     d.classList.toggle("same", !!kmL && kmL[k] === 1);
-    d.querySelector(".sub2").textContent = rtOf(k) ? toMm(act[k].rtDown, travelUm).toFixed(2) : "";
+    d.querySelector(".sub2").textContent = rtOf(k) ? mmText(act[k].rtDown, travelUm) : "";
   }
+  if ($("savebar").classList.contains("dirty")) paintPreview();
   // The legend names only what is on the picture
   document.querySelectorAll("[data-leg]").forEach((e) => e.classList.toggle("hidden", !document.querySelector("#kb ." + e.dataset.leg)));
   paintOnNow();
@@ -835,9 +868,12 @@ const shell = createShell({ $, goPage });
 const status = shell.status;
 
 // Key settings panel
+const stepMm = () => ({ 6: 0.1, 3: 0.05 })[precStep] || 0;
 const sliders = [["ap", "apv", mm], ["rtd", "rtdv", mm], ["rtu", "rtuv", mm], ["itp", "itpv", mm], ["its", "itsv", mmms],
   ["itl", "itlv", mm], ["tdz", "tdzv", mm], ["bdz", "bdzv", mm]];
-for (const [id, vid, f] of sliders) $(id).addEventListener("input", () => { $(vid).textContent = f(+$(id).value); if (filling) return; touched.add(id); $(id).closest(".row").classList.remove("mixed"); dirty(); });
+for (const [id, vid, f] of sliders) $(id).addEventListener("input", () => {
+  if (!filling && id !== "its" && !$(id).dataset.exact) $(id).value = snap(+$(id).value, stepMm(), travelUm);
+  $(vid).textContent = f(+$(id).value); if (filling) return; touched.add(id); $(id).closest(".row").classList.remove("mixed"); dirty(); });
 // Sliders show their filled part (set from code too, so repaint after loads)
 const fillRange = (r) => { const lo = +r.min || 0, hi = +r.max || 100; r.style.setProperty("--fill", `${((+r.value - lo) / ((hi - lo) || 1)) * 100}%`); };
 const paintRanges = () => document.querySelectorAll("input[type=range]").forEach(fillRange);
@@ -847,6 +883,7 @@ document.addEventListener("input", (e) => { if (e.target.type === "range") fillR
 const touched = new Set();
 let filling = false;
 const targets = () => (sel.size ? [...sel] : [...Array(act.length).keys()]).sort((a, b) => a - b);
+editNumbers(sliders.map(([id, vid]) => { $(id).dataset.max = $(id).max; return { slider: $(id), val: $(vid), speed: id === "its" }; }), { travelUm: () => travelUm, stepMm });
 for (const id of ["cont", "rton", "kp"]) $(id).addEventListener("change", () => { touched.add(id); showMode(); dirty(); });
 document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", () => { touched.add("mode"); showMode(); dirty(); }));
 // One number for both ways of Rapid Trigger, unless you ask for two
@@ -857,9 +894,9 @@ function dirty() {
   $("savekeys").disabled = !d;
   $("savenote").innerHTML = d ? `<b>${sel.size ? `${n} key${n > 1 ? "s" : ""}` : `All ${n} keys`} changed</b> <span>not saved yet</span>` : "";
   $("savebar").classList.toggle("dirty", d); $("discard").classList.toggle("hidden", !d);
-  paintGlance();
+  paintGlance(); paintPreview();
 }
-function clean(note = "") { touched.clear(); $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); }
+function clean(note = "") { touched.clear(); $("savekeys").disabled = true; $("savenote").textContent = note; $("savebar").classList.remove("dirty"); $("discard").classList.add("hidden"); paintGlance(); paintPreview(); }
 $("discard").addEventListener("click", () => { fillKeyPanel(); status("Changes thrown away. The keys keep what the keyboard has."); });
 window.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !pressPick) {
@@ -904,7 +941,7 @@ function fillKeyPanel() {
   for (const [id, f] of Object.entries(FIELDS)) {
     const v = f(k), same = keys.every((x) => f(x) === v || ((id === "rtd" || id === "rtu") && !rtOf(x)));
     if (typeof v === "boolean") $(id).checked = v;
-    else { $(id).step = 1; $(id).value = v; $(id).dispatchEvent(new Event("input")); }
+    else { $(id).max = Math.max(+$(id).dataset.max, v); $(id).value = v; $(id).dispatchEvent(new Event("input")); }
     $(id).closest(".row").classList.toggle("mixed", !same);
   }
   filling = false;
@@ -914,17 +951,21 @@ function fillKeyPanel() {
   clean();
   paintRanges();
 }
+// Key k's settings with what you changed on the page, not saved yet
+function edits(k) {
+  const at = (id, old) => (touched.has(id) ? +$(id).value : old), a = act[k], s = soul[k];
+  const mode = touched.has("mode") ? document.querySelector("input[name=mode]:checked").value : ownMode(k), rt = touched.has("rton") ? $("rton").checked : rtOf(k);
+  return { act: { point: at("ap", a.point), rtDown: rt ? at("rtd", a.rtDown || +$("rtd").value) : 0, rtUp: rt ? at("rtu", a.rtUp || a.rtDown || +$("rtu").value) : 0,
+      continuous: rt && mode === "normal" && (touched.has("cont") ? $("cont").checked : !!a.continuous) },
+    soul: { intent: mode === "intent", ultra: mode === "ultra", keyPrint: touched.has("kp") ? $("kp").checked : s.keyPrint, topDz: at("tdz", s.topDz),
+      bottomDz: at("bdz", s.bottomDz), itSpeed: at("its", s.itSpeed), itPoint: at("itp", s.itPoint), itLift: at("itl", s.itLift) } };
+}
 $("savekeys").addEventListener("click", async () => {
-  const m = document.querySelector("input[name=mode]:checked").value;
-  const keys = targets(), t = new Set(touched), at = (id, old) => (t.has(id) ? +$(id).value : old);
+  const keys = targets();
   try {
     // worked out first, so nothing is written when a number can't be right
     const next = keys.map((k) => {
-      const a = act[k], s = soul[k], mode = t.has("mode") ? m : ownMode(k), rt = t.has("rton") ? $("rton").checked : rtOf(k);
-      const n = { act: { point: at("ap", a.point), rtDown: rt ? at("rtd", a.rtDown || +$("rtd").value) : 0, rtUp: rt ? at("rtu", a.rtUp || a.rtDown || +$("rtu").value) : 0,
-        continuous: rt && mode === "normal" && (t.has("cont") ? $("cont").checked : !!a.continuous) },
-      soul: { intent: mode === "intent", ultra: mode === "ultra", keyPrint: t.has("kp") ? $("kp").checked : s.keyPrint, topDz: at("tdz", s.topDz),
-        bottomDz: at("bdz", s.bottomDz), itSpeed: at("its", s.itSpeed), itPoint: at("itp", s.itPoint), itLift: at("itl", s.itLift) } };
+      const n = edits(k);
       if (n.soul.topDz + n.soul.bottomDz > 200) throw new Error("The two dead zones together cover too much of the key");
       return n;
     });
@@ -941,99 +982,77 @@ $("savekeys").addEventListener("click", async () => {
     // Read everything back, so the picture shows what the keyboard really has
     await loadProfile();
     status(`Saved ${keys.length} key${keys.length > 1 ? "s" : ""} in profile ${profile + 1}.`, "ok");
-  } catch (e) { status(e.message, "bad"); }
+  } catch (e) { status(`Not saved: ${goneWords(e)}.`, "bad"); }
 });
 
 // One click: Rapid Trigger and Intent Trigger together on every key. Keeps
 // each key's own numbers where it has them; Ultra Click keys stay Ultra Click,
 // unless they are there because Movement keys is on. Lowest point mode goes off.
-$("bothall").addEventListener("click", async () => {
-  try {
-    await snapshot("Competitive");
-    const acts = act.map((a) => ({ ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false }));
-    const moving = setupName() === "Movement keys";
-    const souls = soul.map((x) => ({ ...x, intent: moving || !x.ultra, ultra: !moving && x.ultra }));
-    await kb.setActuations(profile, 0, acts);
-    await kb.setSoulKeys(profile, 0, souls);
-    if (lowestOn()) await kb.setLowest(profile, false);
-    await loadProfile();
-    presetDone("pr-comp", "Competitive", `Rapid Trigger and Intent Trigger are on for every key in profile ${profile + 1}.${socdAll.length ? " Your SOCD pairs stay." : ""}`);
-  } catch (e) { status(e.message, "bad"); }
-});
+$("bothall").addEventListener("click", () => quick("pr-comp", "Competitive", async () => {
+  const acts = act.map((a) => ({ ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false }));
+  const moving = setupName() === "Movement keys";
+  const souls = soul.map((x) => ({ ...x, intent: moving || !x.ultra, ultra: !moving && x.ultra }));
+  await writeAll(acts, souls);
+  if (lowestOn()) await kb.setLowest(profile, false);
+  return `Rapid Trigger and Intent Trigger are on for every key in profile ${profile + 1}.${socdAll.length ? " Your SOCD pairs stay." : ""}`;
+}));
 
-// Quick setups (one click for the whole profile, each with Undo)
-let presetUndo = null;
-async function snapshot(name) {
-  presetUndo = { id: kbId, name, profile, act: act.map((a) => ({ ...a })), soul: soul.map((x) => ({ ...x })), socd: socdAll.map((x) => ({ ...x })),
-    lowest: lowestOn() };
-}
-function presetDone(id, name, text) {
-  document.querySelectorAll(".preset").forEach((e) => e.classList.toggle("used", e.id === id));
-  $("presetundorow").classList.remove("hidden");
-  $("presetundo").textContent = `Undo ${name}`;
+// Quick setups (one click for the whole profile, each with Undo: undo.mjs)
+const undoAll = createUndo({ get kb() { return kb; }, get kbId() { return kbId; }, get profile() { return profile; }, get gameKeys() { return gameKeys; }, get v208() { return v208; } });
+undoAll.onChange(() => {
+  const u = undoAll.of("quick");
+  $("presetundorow").classList.toggle("hidden", !u);
+  $("presetundo").textContent = `Undo ${u?.name || ""}`;
   $("presetundonote").textContent = "Puts back every key, SOCD pair and switch it changed.";
-  status(text, "ok");
+});
+async function quick(id, name, change) {
+  try {
+    await undoAll.begin("quick", name);
+    const text = await change();
+    await loadProfile();
+    undoAll.done();
+    document.querySelectorAll(".preset").forEach((e) => e.classList.toggle("used", e.id === id));
+    status(text, "ok");
+  } catch (e) {
+    undoAll.done(); if (kb) await loadProfile().catch(() => {});
+    status(undoAll.of("quick")?.name === name ? stopped(name, e) : `${name} was not set: ${goneWords(e)}.`, "bad");
+  }
 }
 async function writeAll(acts, souls) {
   await kb.setActuations(profile, 0, acts);
   await kb.setSoulKeys(profile, 0, souls);
 }
-$("presetmove").addEventListener("click", async () => {
-  try {
-    await snapshot("Movement keys");
-    const keys = BOARD.pairs.flat().filter((k) => k < N);
-    const acts = act.map((a, k) => keys.includes(k) ? { ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false } : a);
-    const souls = soul.map((x, k) => keys.includes(k) ? { ...x, intent: false, ultra: true } : x);
-    await writeAll(acts, souls);
-    const skipped = [];
-    for (const [a, b] of BOARD.pairs) {
-      if (a >= N || b >= N) continue;
-      const r = await kb.socdSet(profile, a, b, SOCD.LAST, true);
-      if (r.result !== SOCD_RESULT.OK) skipped.push(`${keyName(a)} + ${keyName(b)}`);
-    }
-    await loadProfile();
-    presetDone("pr-move", "Movement keys", `Movement keys set in profile ${profile + 1}: Ultra Click + Rapid Trigger on ${keys.map(keyName).join(" ")}`
-      + (skipped.length ? `. SOCD not set on ${skipped.join(", ")}: a key there has a full-press or another advanced key.` : ", last key pressed wins on both pairs."));
-  } catch (e) { status(e.message, "bad"); }
-});
-$("presetlow").addEventListener("click", async () => {
-  try {
-    await snapshot("Lowest point");
-    lp.bits = await kb.setLowest(profile, true); lp = await kb.lowest();
-    await loadProfile();
-    presetDone("pr-low", "Lowest point", `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`);
-  } catch (e) { status(e.message, "bad"); }
-});
-$("presettype").addEventListener("click", async () => {
-  try {
-    await snapshot("Typing");
-    const point = toUnits(1.5, travelUm);
-    await writeAll(act.map((a) => ({ ...a, point, rtDown: 0, rtUp: 0, continuous: false })), soul.map((x) => ({ ...x, intent: false, ultra: false })));
-    if (lowestOn()) await kb.setLowest(profile, false);
-    await loadProfile();
-    presetDone("pr-type", "Typing", `Typing setup in profile ${profile + 1}: every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off.`);
-  } catch (e) { status(e.message, "bad"); }
-});
+$("presetmove").addEventListener("click", () => quick("pr-move", "Movement keys", async () => {
+  const keys = BOARD.pairs.flat().filter((k) => k < N);
+  const acts = act.map((a, k) => keys.includes(k) ? { ...a, rtDown: a.rtDown || 11, rtUp: a.rtDown ? a.rtUp : 11, continuous: false } : a);
+  const souls = soul.map((x, k) => keys.includes(k) ? { ...x, intent: false, ultra: true } : x);
+  await writeAll(acts, souls);
+  const skipped = [];
+  for (const [a, b] of BOARD.pairs) {
+    if (a >= N || b >= N) continue;
+    const r = await kb.socdSet(profile, a, b, SOCD.LAST, true);
+    if (r.result !== SOCD_RESULT.OK) skipped.push(`${keyName(a)} + ${keyName(b)}`);
+  }
+  return `Movement keys set in profile ${profile + 1}: Ultra Click + Rapid Trigger on ${keys.map(keyName).join(" ")}`
+    + (skipped.length ? `. SOCD not set on ${skipped.join(", ")}: a key there has a full-press or another advanced key.` : ", last key pressed wins on both pairs.");
+}));
+$("presetlow").addEventListener("click", () => quick("pr-low", "Lowest point", async () => {
+  await kb.setLowest(profile, true);
+  return `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`;
+}));
+$("presettype").addEventListener("click", () => quick("pr-type", "Typing", async () => {
+  const point = toUnits(1.5, travelUm);
+  await writeAll(act.map((a) => ({ ...a, point, rtDown: 0, rtUp: 0, continuous: false })), soul.map((x) => ({ ...x, intent: false, ultra: false })));
+  if (lowestOn()) await kb.setLowest(profile, false);
+  return `Typing setup in profile ${profile + 1}: every key presses at 1.50 mm, Rapid Trigger and Intent Trigger off.`;
+}));
 $("presetundo").addEventListener("click", async () => {
-  const u = presetUndo; if (!u || u.id !== kbId) return;
   try {
-    const p = profile; profile = u.profile;
-    await writeAll(u.act, u.soul);
-    for (const [a, b] of BOARD.pairs) {
-      if (a >= N || b >= N) continue;
-      const old = u.socd.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
-      if (old && old.mode === SOCD.OTHER) continue;
-      await kb.socdSet(profile, old ? old.a : a, old ? old.b : b, old ? old.mode : SOCD.NONE, true);
-    }
-    if (gameKeys && lowestOn() !== u.lowest) await kb.setLowest(profile, u.lowest);
-    if (gameKeys) lp = await kb.lowest();
-    profile = p;
-    await loadProfile();
-    presetUndo = null;
-    $("presetundorow").classList.add("hidden");
+    const u = await undoAll.undo("quick", loadProfile);
+    if (!u) return;
     document.querySelectorAll(".preset").forEach((e) => e.classList.remove("used"));
     status(`${u.name} undone. Profile ${u.profile + 1} is back to how it was.`, "ok");
-  } catch (e) { status("Undo failed: " + e.message, "bad"); }
+  } catch (e) { status(`Undo stopped: ${goneWords(e)}. Press Undo again.`, "bad"); }
 });
 
 // SOCD: pick two keys on the picture, choose who wins
@@ -1124,48 +1143,95 @@ async function kpInfo() {
   $("kpbanner").innerHTML = i.recording
     ? `<b>Recording now</b> (${$("kptime").textContent}), watching ${watched} keys. Your keys keep working exactly as set: Rapid Trigger, Intent Trigger, Ultra Click, SOCD and dead zones all stay on while it records.`
     : "";   // the bar above says Stopped
+  $("kpstart").classList.toggle("primary", !i.recording && !kpRows.some((r) => r.g.ok)); $("kpstop").classList.toggle("primary", i.recording);
+  const at = i.recording ? 1 : kpRows.some((r) => r.g.ok) ? 3 : 0;
+  document.querySelectorAll("#kpsteps span").forEach((e, n) => e.classList.toggle("now", n === at));
+  if (!i.recording) { $("kpneed").textContent = ""; $("kpmini").classList.add("hidden"); }
   paintOnNow();
   return i;
 }
+const moveKeys = () => [...new Set(pairData.filter((p) => p.a < N && p.b < N).flatMap((p) => [p.a, p.b]))].sort((a, b) => a - b);
+// While it records: which keys have enough presses and what is still missing
+async function kpLive() {
+  const p = progress(await kb.kpStats(), moveKeys()), box = $("kpmini");
+  if (!kpState.recording) return;
+  $("kpkeys").textContent = p.ready.length;
+  $("kpneed").textContent = progressLine(p, moveKeys(), keyName);
+  $("kpneed").classList.toggle("ok", !p.missing.length && p.ready.length > 0);
+  box.classList.remove("hidden");
+  const cell = (k) => ({ cls: p.cls(k), title: `${keyName(k)}: ${p.left(k) ? `${p.left(k)} more presses` : "enough"}` });
+  if (box.childElementCount && box.dataset.kb === `${kbId} ${N}`) for (const e of box.querySelectorAll("[data-mk]")) { const c = cell(+e.dataset.mk); e.className = "mk " + c.cls; e.title = c.title; }
+  else { box.dataset.kb = `${kbId} ${N}`; box.innerHTML = miniBoard(BOARD.layout, (k) => ({ ...cell(k), html: `<b>${esc(keyName(k))}</b>` }), 30); fitMini(box); }
+}
 // Keep the Key Print status fresh (recording time) while connected
-setInterval(() => { if (kb && !liveOn && kpState.recording) kpInfo().catch(() => {}); }, 2000);
-$("kpstart").addEventListener("click", async () => {
-  if (!confirm("Start a new recording? The last one's numbers are cleared.")) return;
-  await kb.keyPrint(true); await kpInfo(); status("Key Print is recording. Play or type normally.", "ok");
+let kpBusy = false;
+async function kpTick() {
+  if (!kb || liveOn || kpBusy || !kpState.recording) return;
+  kpBusy = true;
+  try { await kpInfo(); if (kpState.recording && page === "print") await kpLive(); } catch { /* unplugged */ } finally { kpBusy = false; }
+}
+setInterval(kpTick, 1500);
+pageWatchers.push((name) => { if (name === "print") kpTick(); });
+// A button that talks to the keyboard: says plainly when it went away
+const asked = (id, what, f) => $(id).addEventListener("click", async () => { try { await f(); } catch (e) { status(`${what}: ${goneWords(e)}.`, "bad"); } });
+asked("kpstart", "The recording did not start", async () => {
+  if ((kpState.recording || kpState.recordSeconds > 0) && !confirm("Start a new recording? The last one's numbers are cleared.")) return;
+  await kb.keyPrint(true); kpRows = []; showResults(); await kpInfo(); await kpLive(); status("Key Print is recording. Play or type normally.", "ok");
 });
-$("kpstop").addEventListener("click", async () => { await kb.keyPrint(false); await kpInfo(); await kpRead(); status("Recording stopped. What it learned is below.", "ok"); });
-$("kpread").addEventListener("click", kpRead);
+asked("kpstop", "The recording did not stop", async () => { await kb.keyPrint(false); await kpRead(); status(kpRows.some((r) => r.g.ok) ? "Recording stopped. Press Auto optimise to use it." : "Recording stopped.", "ok"); });
+asked("kpread", "The results could not be read", kpRead);
+// What the last recording gave, in one sentence with one button
+function showResults() {
+  const ready = kpRows.filter((r) => r.g.ok).length;
+  $("autosay").textContent = kpRows.length ? `${resultLine(kpRows, travelUm)}${ready ? " One press sets them to how you play. You can undo it." : ""}`
+    : "After a recording, one press tunes your keys to how you play. You can undo it.";
+  $("autoopt").textContent = ready ? `Auto optimise ${ready} key${ready === 1 ? "" : "s"}` : "Auto optimise";
+  $("autoopt").classList.toggle("primary", ready > 0);
+  if (!kpRows.length) { $("kptable").innerHTML = `<p class="note">Nothing recorded yet.</p>`; $("kpapplyrow").classList.add("hidden"); $("dnabox").classList.add("hidden"); }
+}
 async function kpRead() {
-  await kpInfo();
   const [stats, sug] = [await kb.kpStats(), await kb.kpSuggestions()];
   kpRows = stats.map((s, k) => ({ k, s, g: sug[k] })).filter((r) => r.s.strokes > 0).sort((a, b) => b.s.strokes - a.s.strokes);
   $("kpkeys").textContent = kpRows.filter((r) => r.g.ok).length;
-  // Auto optimise is the main button only once there is something to use
-  $("autoopt").classList.toggle("primary", kpRows.some((r) => r.g.ok));
-  if (!kpRows.length) { $("kptable").innerHTML = `<p class="note">Nothing recorded yet.</p>`; $("kpapplyrow").classList.add("hidden"); $("dnabox").classList.add("hidden"); return; }
+  showResults();
+  await kpInfo();
+  if (!kpRows.length) return;
   drawDna(gameKeys ? await kb.unfired() : null);
-  const ms = (u) => toMm(u, travelUm).toFixed(2);
+  dnaProfile = profile;
+  const ms = (u) => mmText(u, travelUm);
   $("kptable").innerHTML = `<table><thead><tr><th></th><th>Key</th><th>Presses</th><th>Depth</th><th>Down speed</th><th>Rest wobble</th><th>Hold</th><th>Intent fires</th>
     <th>Suggested actuation</th><th>Rapid Trigger</th><th>Intent point / speed</th><th>Dead zones top / bottom</th><th></th></tr></thead><tbody>${kpRows.map(({ k, s, g }) => `
     <tr><td><input type="checkbox" data-k="${k}" ${g.ok ? "checked" : "disabled"}></td><td>${keyName(k)}</td><td>${s.strokes}</td>
-    <td>${ms(s.depth)} mm</td><td>${(toMm(s.downSpeed, travelUm)).toFixed(2)} mm/ms</td><td>${ms(s.restWobble)} mm</td><td>${s.holdMs} ms</td>
+    <td>${ms(s.depth)} mm</td><td>${mmms(s.downSpeed)}</td><td>${ms(s.restWobble)} mm</td><td>${s.holdMs} ms</td>
     <td>${s.intentFires}${s.shallowFires ? ` (${s.shallowFires} shallow)` : ""}</td>
     <td>${g.ok ? ms(g.point) + " mm" : "needs 8 presses"}</td><td>${g.ok ? ms(g.rtDown) + " / " + ms(g.rtUp) : ""}</td>
-    <td>${g.ok ? ms(g.itPoint) + " mm / " + toMm(g.itSpeed, travelUm).toFixed(2) : ""}</td>
+    <td>${g.ok ? ms(g.itPoint) + " mm / " + mmms(g.itSpeed) : ""}</td>
     <td>${g.ok ? ms(g.topDz) + " / " + ms(g.bottomDz) + " mm" : ""}</td>
     <td>${g.ultraOk ? '<span class="chip ultra">Ultra Click suits it</span>' : ""}${g.stricter ? '<span class="chip warn" title="Intent Trigger fired on shallow presses you probably did not mean, so it asks for a faster press">stricter</span>' : ""}</td></tr>`).join("")}</tbody></table>`;
   $("kpapplyrow").classList.remove("hidden");
 }
+// One Undo for this page: Auto optimise, the ticked keys and each suggestion
+undoAll.onChange(() => {
+  const u = undoAll.of("print");
+  $("autoundo").classList.toggle("hidden", !u);
+  $("autoundo").textContent = `Undo ${u?.name || ""}`;
+});
+async function printChange(name, change) {
+  try { await undoAll.begin("print", name); const r = await change(); await loadProfile(); undoAll.done(); return r; }
+  catch (e) {
+    undoAll.done(); if (kb) await loadProfile().catch(() => {});
+    status(undoAll.of("print")?.name === name ? stopped(name[0].toUpperCase() + name.slice(1), e) : `Nothing was changed: ${goneWords(e)}.`, "bad");
+    return null;
+  }
+}
 $("kpapply").addEventListener("click", async () => {
   const keys = [...document.querySelectorAll("#kptable input[data-k]:checked")].map((c) => +c.dataset.k);
   if (!keys.length) return;
-  const n = await kb.kpApply(profile, keys, ($("kpintent").checked ? KP_APPLY_INTENT : 0) | ($("kpdz").checked ? KP_APPLY_DEAD_ZONES : 0));
-  await loadProfile();
-  status(`Key Print's settings are now on ${n} key${n === 1 ? "" : "s"} in profile ${profile + 1}.`, "ok");
+  const n = await printChange("the suggestions", () => kb.kpApply(profile, keys, ($("kpintent").checked ? KP_APPLY_INTENT : 0) | ($("kpdz").checked ? KP_APPLY_DEAD_ZONES : 0)));
+  if (n !== null) { $("autoresult").innerHTML = ""; status(`Key Print's settings are now on ${n} key${n === 1 ? "" : "s"} in profile ${profile + 1}. Undo is under Auto optimise.`, "ok"); }
 });
 
 // Auto optimise: everything Key Print learned, in one press, with an undo
-let autoUndo = null;
 $("autoopt").addEventListener("click", async () => {
   const box = $("autoresult");
   try {
@@ -1184,9 +1250,7 @@ $("autoopt").addEventListener("click", async () => {
       box.innerHTML = `<p class="note" style="color:var(--warn)">Your movement keys (${[...moveKeys].map(keyName).join(" ")}) don't have 8 presses yet. Record a bit longer, or tick "Also tune the other keys it watched" under Options.</p>`;
       return;
     }
-    // what is on the keyboard now, for the undo
-    const before = { id: kbId, profile, act: (await kb.actuations(profile)).map((x) => ({ ...x })), soul: (await kb.soulKeys(profile)).map((x) => ({ ...x })),
-      socd: await kb.socdList(profile), pairs: [] };
+    const before = await undoAll.begin("print", "auto optimise");
     let n = 0;
     if (moving.length) n += await kb.kpApply(profile, moving, KP_APPLY_INTENT | KP_APPLY_DEAD_ZONES | KP_APPLY_ULTRA);
     if (others.length) n += await kb.kpApply(profile, others, KP_APPLY_INTENT | KP_APPLY_DEAD_ZONES);
@@ -1200,46 +1264,44 @@ $("autoopt").addEventListener("click", async () => {
       if (p.socd === SOCD.LAST || p.socd === SOCD.DEEPER) {
         const r = await kb.socdSet(profile, p.a, p.b, p.socd, false);
         if (r.result === 0) {
-          before.pairs.push({ a: p.a, b: p.b });
           socdLines.push(`<b>${name}</b>: SOCD ${p.socd === SOCD.LAST ? "last input wins" : "deeper key wins"}`);
         } else if (r.result === 1) socdLines.push(`<b>${name}</b>: kept your own SOCD on ${keyName(r.clash[0])} + ${keyName(r.clash[1])} (change it on Game keys, SOCD)`);
         else socdLines.push(`<b>${name}</b>: no SOCD written (${r.result === 3 ? "no free slot" : "one of the keys has another advanced key"})`);
       } else if (p.socd === SOCD.NONE) socdLines.push(`<b>${name}</b>: you rarely hold both, so SOCD was left as it is`);
       else socdLines.push(`<b>${name}</b>: not enough direction changes recorded to judge SOCD, left as it is`);
     }
-    autoUndo = before;
     await loadProfile();
+    undoAll.done();
     const after = new Map(ready.map((r) => [r.k, r.g]));
-    const mm = (u) => toMm(u, travelUm).toFixed(2);
+    const mm = (u) => mmText(u, travelUm);
     const ultraOff = moving.filter((k) => !soul[k]?.ultra);
     const dzText = (g) => `top dead zone ${mm(g.topDz)} mm, ${g.bottomDz ? `bottom ${mm(g.bottomDz)} mm` : "no bottom zone"}`;
     const keyLine = (k) => { const g = after.get(k); return `<b>${keyName(k)}</b>: ${soul[k]?.ultra ? `Ultra Click (fires at about ${toMm(ultraPoint, travelUm).toFixed(1)} mm on a fast press)` : `Intent Trigger at ${mm(g.itPoint)} mm`}, firm point ${mm(g.point)} mm, Rapid Trigger ${mm(g.rtDown)} / ${mm(g.rtUp)} mm, ${dzText(g)}`; };
-    box.innerHTML = `<p style="color:var(--ok);margin:10px 0 0"><b>Done: ${n} key${n === 1 ? "" : "s"} optimised in profile ${profile + 1}.</b> Press Undo to go back to how they were.</p><ul>
-      ${moving.map((k) => `<li>${keyLine(k)}</li>`).join("")}
-      ${others.length ? `<li><b>${others.length} other key${others.length === 1 ? "" : "s"}</b> (${others.map(keyName).join(" ")}): their own actuation, Rapid Trigger, Intent and dead zones</li>` : ""}
+    const stats = [], sug = [];
+    for (const r of ready) { stats[r.k] = r.s; sug[r.k] = r.g; }
+    const says = groupsOf([...moving, ...others], moving).map(([g, ks]) => groupLine(g === "move" ? ks.map(keyName).join(" ") : `${ks.length} other key${ks.length === 1 ? "" : "s"}`, ks, before, { act, soul }, stats, sug, travelUm));
+    box.innerHTML = `<p style="color:var(--ok);margin:10px 0 0"><b>Done: ${n} key${n === 1 ? "" : "s"} optimised in profile ${profile + 1}.</b> Press Undo to go back to how they were.</p><ul class="autosays">
+      ${says.map((t) => `<li>${esc(t)}</li>`).join("")}
+      ${lowestOn() ? `<li>Lowest point mode is on, so when a key fires early is still what it learns by itself.</li>` : ""}
+      ${wantSocd ? socdLines.map((l) => `<li>${l}</li>`).join("") : ""}</ul>
+      <details class="tuck" id="autoeach"><summary>Every key</summary><ul>
+      ${[...moving, ...others].map((k) => `<li>${keyLine(k)}</li>`).join("")}
       ${ultraOff.length ? `<li>Ultra Click off for ${ultraOff.map(keyName).join(" ")}: their presses aren't steady enough for 0.1 mm, so they use Intent Trigger</li>` : ""}
-      ${socdLines.map((l) => `<li>${l}</li>`).join("")}</ul>`;
-    $("autoundo").classList.remove("hidden");
+      ${wantSocd ? "" : socdLines.map((l) => `<li>${l}</li>`).join("")}</ul></details>`;
     status(`Auto optimise: ${n} key${n === 1 ? "" : "s"} tuned in profile ${profile + 1}.`, "ok");
-  } catch (e) { status("Auto optimise stopped: " + e.message, "bad"); }
+  } catch (e) {
+    undoAll.done(); if (kb) await loadProfile().catch(() => {});
+    status(undoAll.of("print") ? stopped("Auto optimise", e) : `Nothing was changed: ${goneWords(e)}.`, "bad");
+  }
 });
 $("autoundo").addEventListener("click", async () => {
-  if (!autoUndo || autoUndo.id !== kbId) return;
-  const u = autoUndo;
   try {
-    await kb.setActuations(u.profile, 0, u.act);
-    await kb.setSoulKeys(u.profile, 0, u.soul);
-    for (const p of u.pairs) {
-      const old = u.socd.find((x) => (x.a === p.a && x.b === p.b) || (x.a === p.b && x.b === p.a));
-      if (old && old.mode === SOCD.OTHER) continue;
-      await kb.socdSet(u.profile, old ? old.a : p.a, old ? old.b : p.b, old ? old.mode : SOCD.NONE, false);
-    }
-    autoUndo = null;
-    if (u.profile === profile) await loadProfile();
-    $("autoundo").classList.add("hidden");
-    $("autoresult").innerHTML = `<p class="note">Undone: profile ${u.profile + 1} is back to how it was before Auto optimise.</p>`;
-    status("Auto optimise undone.", "ok");
-  } catch (e) { status("Undo failed: " + e.message, "bad"); }
+    const u = await undoAll.undo("print", loadProfile);
+    if (!u) return;
+    $("autoresult").innerHTML = `<p class="note">Undone: profile ${u.profile + 1} is back to how it was before ${u.name}.</p>`;
+    drawDna(lastUnfired);
+    status(`${u.name[0].toUpperCase() + u.name.slice(1)} undone.`, "ok");
+  } catch (e) { status(`Undo stopped: ${goneWords(e)}. Press Undo again.`, "bad"); }
 });
 
 // SOCD
@@ -2068,12 +2130,9 @@ $("keytestback").addEventListener("click", async () => {
 const PREC_NOTE = { 6: "0.1 mm steps", 3: "0.05 mm steps", 1: "finest: one sensor step, about 0.016 mm" };
 // The coarse step only applies once you take hold of a slider: a value read
 // from the keyboard that is between steps stays exactly as it is until then.
-const PREC_IDS = ["ap", "rtd", "rtu", "itp", "tdz", "bdz"];
 let precStep = 6;
-for (const id of PREC_IDS) for (const ev of ["pointerdown", "keydown", "focus"]) $(id).addEventListener(ev, () => { $(id).step = precStep; });
 function setPrecision(step) {
   precStep = step;
-  for (const id of PREC_IDS) $(id).step = step;
   document.querySelectorAll("#precision button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.prec === String(step)));
   $("precnote").textContent = PREC_NOTE[step];
   try { localStorage.setItem("soulhe-precision", String(step)); } catch { /* private mode */ }
@@ -2117,8 +2176,15 @@ $("lpon").addEventListener("change", async () => {
     await loadProfile();
     status($("lpon").checked ? `Lowest point mode is on in profile ${profile + 1}. Every key fires at 0.10 mm on purpose and learns as you play.`
       : `Lowest point mode is off in profile ${profile + 1}. Keys use their own settings again.`, "ok");
-  } catch (e) { status(e.message, "bad"); }
+  } catch (e) { $("lpon").checked = lowestOn(); status(e.message, "bad"); }
 });
+// The counts follow what you type while this page is open
+let lpBusy = false;
+setInterval(async () => {
+  if (!kb || !gameKeys || liveOn || lpBusy || document.hidden || page !== $("lpfacts").closest("[data-panel]").dataset.panel || !lowestOn()) return;
+  lpBusy = true;
+  try { const x = await kb.lowest(); if (JSON.stringify(x) !== JSON.stringify(lp)) { lp = x; drawLowest(); } } catch { /* unplugged */ } finally { lpBusy = false; }
+}, 3000);
 $("lpshow").addEventListener("click", async () => { lp = await kb.lowest(); drawLowest(); drawLowestTable(); });
 $("lpreset").addEventListener("click", async () => {
   if (!confirm("Forget what Lowest point mode learned on every key? They start again from the defaults.")) return;
@@ -2199,7 +2265,9 @@ $("fpadd").addEventListener("click", async () => {
 
 // Your print: Key Print's picture of how you press, and one-click suggestions
 const round05 = (mmv, up) => (up ? Math.ceil(mmv * 20 - 1e-6) : Math.floor(mmv * 20 + 1e-6)) / 20;
+let lastUnfired = null, dnaProfile = -1;   // the suggestions compare with the profile on screen: drawn again for another one
 function drawDna(unf) {
+  lastUnfired = unf;
   const rows = kpRows.filter((r) => r.s.strokes >= 8);
   if (!rows.length) { $("dnabox").classList.add("hidden"); return; }
   $("dnabox").classList.remove("hidden");
@@ -2263,7 +2331,7 @@ function drawDna(unf) {
   }).join("") : `<p class="note">Nothing to change: no brushes, short taps or shaky keys in this recording.</p>`;
   document.querySelectorAll("[data-sugg]").forEach((b) => b.addEventListener("click", async () => {
     const g = sugg[+b.dataset.sugg];
-    try {
+    const did = await printChange("this suggestion", async () => {
       if (g.kind === "protect" || g.kind === "lower") {
         for (const k of g.keys) await kb.setActuations(profile, k, [{ ...act[k], point: toUnits(g.mm, travelUm) }]);
       } else if (g.kind === "ultra") {
@@ -2271,10 +2339,11 @@ function drawDna(unf) {
       } else {
         for (const r of g.rows) await kb.setSoulKeys(profile, r.k, [{ ...soul[r.k], itSpeed: r.g.itSpeed, itPoint: r.g.itPoint, intent: !soul[r.k].ultra }]);
       }
-      await loadProfile();
-      b.textContent = "Applied"; b.disabled = true;
-      status(`Applied: ${b.parentElement.querySelector("b").textContent} (profile ${profile + 1}).`, "ok");
-    } catch (e) { status(e.message, "bad"); }
+      return true;
+    });
+    if (!did) return;
+    b.textContent = "Applied"; b.disabled = true;
+    status(`Applied: ${b.parentElement.querySelector("b").textContent} (profile ${profile + 1}). Undo is under Auto optimise.`, "ok");
   }));
 }
 
@@ -2417,7 +2486,7 @@ const ctx208 = {
   get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
   get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get socdAll() { return socdAll; }, get multi() { return multi; }, get aks() { return aks; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
-  keyName, label, lowestOn, lpPoint, loadProfile, goPage,
+  keyName, label, lowestOn, lpPoint, loadProfile, goPage, undoAll, get page() { return page; }, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
   get numProfiles() { return $("profile").options.length || 1; },
   // after a whole-keyboard restore: lighting as the keyboard has it now
   async afterRestore() {
@@ -2436,7 +2505,11 @@ let share = null;
 share = createShare(ctx208, { kept, boards: async () => ({ ...(await import("./ui/boards.mjs")).UI_BOARDS, own: BASE_BOARD }) });
 $("backgo").addEventListener("click", () => { $("backbar").classList.add("hidden"); share.putBack($("backgo").dataset.name); });
 $("backno").addEventListener("click", () => { $("backbar").classList.add("hidden"); kept.keepDefaults(); status("The defaults stay. Your old settings are kept in Settings, Back up and share.", "ok"); });
-const f208 = [travel, calib, createPresets(ctx208), createGuard(ctx208), share, winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
+const tryIt = createTryIt(ctx208);
+pageWatchers.push(() => tryIt.look());
+const firstRun = createFirstRun(ctx208);
+pageWatchers.push(() => firstRun.page());
+const f208 = [firstRun, tryIt, travel, calib, createPresets(ctx208), createGuard(ctx208), share, winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
 // Two jobs on one key: tap-hold and toggle on the Keymap page (keyjobs.mjs)
 import { createKeyJobs } from "./keyjobs.mjs";
@@ -2524,13 +2597,13 @@ $("kbswapok").addEventListener("click", () => $("kbswap").classList.add("hidden"
 $("tmgoneok").addEventListener("click", () => $("tmgone").classList.add("hidden"));
 // What the page holds about the keyboard that was connected before
 function forgetKeyboardState() {
-  autoUndo = null; $("autoundo").classList.add("hidden"); $("autoresult").innerHTML = ""; $("autosocd").checked = false;
-  presetUndo = null; $("presetundorow").classList.add("hidden"); document.querySelectorAll(".preset").forEach((e) => e.classList.remove("used"));
+  $("autoresult").innerHTML = ""; $("autosocd").checked = false;
+  undoAll.forget(); document.querySelectorAll(".preset").forEach((e) => e.classList.remove("used"));
   importUndo = null; importHidden = false; $("importresult").innerHTML = "";
   $("importgo").classList.remove("hidden"); $("importlater").classList.remove("hidden"); $("importundo").classList.add("hidden");
-  kpRows = []; $("kpkeys").textContent = "0"; $("autoopt").classList.remove("primary");
+  firstRun.stop();
+  kpRows = []; lastUnfired = null; $("kpkeys").textContent = "0"; showResults(); $("kpmini").innerHTML = "";
   $("kptable").innerHTML = `<p class="note">Record first: each key's numbers show here.</p>`;
-  $("kpapplyrow").classList.add("hidden"); $("dnabox").classList.add("hidden");
   lp = { bits: 0, keys: [] }; qs = { mask: 0, ms: 40, count: 0 }; multi = []; aks = []; socdNow = []; socdAll = [];
 }
 
@@ -2624,7 +2697,7 @@ const updateAction = () => [soulUpd.state === "older" ? `Update to ${soulUpd.nam
 const isSoulDev = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId && hasPage(d, SOUL_USB.usagePage);
 // Connect to this Soul keyboard (once: several ways in may ask at the same time)
 let justInstalled = false;
-$("nextgo").addEventListener("click", () => { $("nextstep").classList.add("hidden"); goPage("keys"); });
+$("nextgo").addEventListener("click", () => { $("nextstep").classList.add("hidden"); $("caliboffer").innerHTML = ""; goPage("keys"); firstRun.start(); });
 function attach(d) {
   if (kb && kbDevice === d) return Promise.resolve();
   if (attaching && attaching.device === d) return attaching.p;
@@ -2699,6 +2772,7 @@ async function loadProfile() {
   } else if (leftOut) aks = await kb.advancedKeys(profile);
   paintKeys(); fillKeyPanel(); drawSocd(); drawLowest(); drawGame();
   shell.profiles();
+  if (kpRows.length && dnaProfile !== profile) { dnaProfile = profile; drawDna(lastUnfired); }
   for (const f of f208) f.refresh();
 }
 async function start(transport, isPretend, device = null) {

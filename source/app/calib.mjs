@@ -9,6 +9,7 @@
 // changes until "Use these points" is pressed, and that has an Undo.
 import { toMm } from "./protocol.mjs";
 import { esc, addStyle, needs208, miniBoard, fitMini } from "./ui208.mjs";
+import { stopped, goneWords } from "./undo.mjs";
 
 export const HANDS_OFF_MS = 5000;
 export const BOTTOM = 235; // live travel (0-255) that counts as all the way down
@@ -69,7 +70,7 @@ addStyle("f8-calib", `
 export function createCalib(ctx) {
   const { $ } = ctx;
   const box = $("calibbox"), offerBox = $("caliboffer");
-  let state = "idle", run = 0, result = null, undo = null, offered = "", idle = null;
+  let state = "idle", run = 0, result = null, offered = "", idle = null;
   const deepest = [];
 
   const bottomRow = () => new Set((ctx.BOARD.layout.at(-1) || []).map((k) => k.key));
@@ -78,6 +79,7 @@ export function createCalib(ctx) {
 
   function render() {
     if (!box) return;
+    box.toggleAttribute("data-busy", state === "still" || state === "press");   // Try it waits meanwhile
     box.classList.toggle("offered", !!offered && state === "idle");
     if (!ctx.kb) { box.innerHTML = ""; return; }
     const head = `<h4>Check my keys</h4>`;
@@ -152,7 +154,7 @@ export function createCalib(ctx) {
         if (deepest.every((d) => d >= BOTTOM)) { await finish(); return; }
         await new Promise((r) => setTimeout(r, 30));
       }
-    } catch (e) { state = "idle"; render(); ctx.status("Check my keys stopped: " + e.message, "bad"); }
+    } catch (e) { state = "idle"; render(); ctx.status(`Check my keys stopped: ${goneWords(e)}. Nothing was changed.`, "bad"); }
   }
   function cancel() { run++; state = "idle"; render(); ctx.status("Check my keys cancelled. Nothing was changed."); }
 
@@ -167,7 +169,7 @@ export function createCalib(ctx) {
       state = "result"; render();
       const c = summary();
       ctx.status(`Checked ${ctx.N} keys: ${c.quiet} quiet, ${c.some} a little noisy, ${c.noisy} noisy.`, "ok");
-    } catch (e) { state = "idle"; render(); ctx.status("Check my keys stopped: " + e.message, "bad"); }
+    } catch (e) { state = "idle"; render(); ctx.status(`Check my keys stopped: ${goneWords(e)}. Nothing was changed.`, "bad"); }
   }
 
   function summary() {
@@ -198,10 +200,10 @@ export function createCalib(ctx) {
       <ul class="f8-list">${tips.join("")}</ul>
       <div class="grp" style="margin-top:12px">
         <b>Use these points on profile ${ctx.profile + 1}?</b>
-        <label class="f8-opt"><input type="radio" name="calmode" value="all" checked><span>Every key at its safe lowest point<small>The lowest each key can go without firing on its own. Noisy keys also get a stricter Intent Trigger.</small></span></label>
-        <label class="f8-opt"><input type="radio" name="calmode" value="raise"><span>Only fix keys set lower than that (${tooLow} key${tooLow === 1 ? "" : "s"})<small>Keeps every other key as it is.</small></span></label>
+        <label class="f8-opt"><input type="radio" name="calmode" value="raise" checked><span>Only fix keys set lower than that (${tooLow} key${tooLow === 1 ? "" : "s"})<small>Keeps every other key as it is. Noisy keys also get a stricter Intent Trigger.</small></span></label>
+        <label class="f8-opt"><input type="radio" name="calmode" value="all"><span>Every key at its safe lowest point<small>The lowest each key can go without firing on its own. A finger resting on a key can fire it.</small></span></label>
         <div class="row" style="margin-top:8px"><button class="primary" id="caluse">Use these points</button><button id="calagain">Check again</button></div>
-        <div class="f8-undo ${undo ? "" : "hidden"}" id="calundorow"><button id="calundo">Undo</button><span class="note">Puts back every key as it was before.</span></div>
+        <div class="f8-undo ${ctx.undoAll.of("calib") ? "" : "hidden"}" id="calundorow"><button id="calundo">Undo</button><span class="note">Puts back every key as it was before.</span></div>
       </div>
       <details style="margin-top:10px"><summary>Every key's numbers</summary><table style="margin-top:8px"><thead><tr><th>Key</th><th>Noise</th><th>Wobble (counts)</th><th>Range (counts)</th><th>Safe lowest point</th><th>Fires now at</th></tr></thead><tbody>
         ${ks.map((r) => `<tr><td>${esc(ctx.keyName(r.k))}</td><td>${r.grade === "quiet" ? "quiet" : r.grade === "some" ? "a little" : "noisy"}</td><td>${r.pp} (sd ${r.sd.toFixed(1)})</td><td>${r.span}${r.odd ? " (odd)" : ""}</td><td>${r.mm.toFixed(2)} mm</td><td>${mmText(cur(r.k))} mm</td></tr>`).join("")}</tbody></table>
@@ -213,9 +215,8 @@ export function createCalib(ctx) {
   }
 
   async function use(mode) {
-    if (!result) return;
-    const p = ctx.profile;
-    undo = { profile: p, act: ctx.act.map((a) => ({ ...a })), soul: ctx.soul.map((x) => ({ ...x })) };
+    if (!result || !ctx.kb) return;
+    const p = ctx.profile, before = ctx.act;
     const ks = result.keys;
     const acts = ctx.act.map((a, k) => {
       const r = ks[k];
@@ -231,26 +232,29 @@ export function createCalib(ctx) {
       return { ...x, itPoint, itSpeed: Math.max(x.itSpeed, 8), topDz };
     });
     try {
+      await ctx.undoAll.begin("calib", "Check my keys");
       await ctx.kb.setActuations(p, 0, acts);
       await ctx.kb.setSoulKeys(p, 0, souls);
       await ctx.loadProfile();
-      const changed = acts.filter((a, k) => a.point !== undo.act[k].point).length;
+      ctx.undoAll.done();
+      const changed = acts.filter((a, k) => a.point !== before[k].point).length;
       renderResult();
-      ctx.status(`Safe lowest points set on ${changed} key${changed === 1 ? "" : "s"} in profile ${p + 1}${ks.some((r) => r.grade === "noisy") ? "; noisy keys start stricter" : ""}. Press Undo to go back.`, "ok");
-    } catch (e) { undo = null; ctx.status(e.message, "bad"); }
+      box.dispatchEvent(new CustomEvent("calibused"));
+      ctx.status(`${changed ? `Safe lowest points set on ${changed} key${changed === 1 ? "" : "s"}` : "No key was set too low"} in profile ${p + 1}${ks.some((r) => r.grade === "noisy") ? "; noisy keys start stricter" : ""}. Press Undo to go back.`, "ok");
+    } catch (e) {
+      ctx.undoAll.done();
+      ctx.status(ctx.undoAll.of("calib") ? stopped("Setting the points", e) : `Nothing was changed: ${goneWords(e)}.`, "bad");
+      if (state === "result" && ctx.kb) renderResult();
+    }
   }
 
   async function doUndo() {
-    const u = undo;
-    if (!u) return;
     try {
-      await ctx.kb.setActuations(u.profile, 0, u.act);
-      await ctx.kb.setSoulKeys(u.profile, 0, u.soul);
-      undo = null;
-      await ctx.loadProfile();
+      const u = await ctx.undoAll.undo("calib", ctx.loadProfile);
+      if (!u) return;
       renderResult();
       ctx.status(`Undone: profile ${u.profile + 1} is back to how it was.`, "ok");
-    } catch (e) { ctx.status("Undo failed: " + e.message, "bad"); }
+    } catch (e) { ctx.status(`Undo stopped: ${goneWords(e)}. Press Undo again.`, "bad"); }
   }
 
   // After an install or Recalibrate: suggest running it
@@ -267,7 +271,7 @@ export function createCalib(ctx) {
   }
 
   return {
-    connect() { run++; state = "idle"; result = null; undo = null; render(); },
+    connect() { run++; state = "idle"; result = null; render(); },
     refresh() { if (state === "idle" || state === "result") render(); },
     offer, start,
   };

@@ -544,9 +544,25 @@ export class Keyboard {
   async kpApply(profile, keys, flags) {
     if (flags === true) flags = KP_APPLY_INTENT;
     if (!flags) flags = 0;
-    const bitmap = new Uint8Array(9);
-    for (const k of keys) bitmap[k >> 3] |= 1 << (k & 7);
-    return (await this.cmd(CMD.KP_APPLY, profile, bitmap, flags))[1];
+    // The command names keys 0 to 71; a bigger keyboard's other keys get the
+    // same numbers written one by one, the way the firmware does it
+    const bitmap = new Uint8Array(9), rest = keys.filter((k) => k >= 72 && k < this.n);
+    for (const k of keys) if (k < 72) bitmap[k >> 3] |= 1 << (k & 7);
+    let n = (await this.cmd(CMD.KP_APPLY, profile, bitmap, flags))[1];
+    if (!rest.length) return n;
+    const sug = await this.kpSuggestions(), act = await this.actuations(profile), soul = await this.soulKeys(profile);
+    for (const k of rest) {
+      const g = sug[k];
+      if (!g.ok) continue;
+      const s = { ...soul[k], itSpeed: g.itSpeed, itPoint: g.itPoint, itLift: g.itLift };
+      if (flags & KP_APPLY_INTENT) s.intent = true;
+      if (flags & KP_APPLY_DEAD_ZONES && g.topDz + g.bottomDz <= 200) Object.assign(s, { topDz: g.topDz, bottomDz: g.bottomDz });
+      if (flags & KP_APPLY_ULTRA) s.ultra = g.ultraOk;
+      await this.setActuations(profile, k, [{ ...act[k], point: g.point, rtDown: g.rtDown, rtUp: g.rtUp }]);
+      await this.setSoulKeys(profile, k, [s]);
+      n++;
+    }
+    return n;
   }
 
   async pairs(setTo) {

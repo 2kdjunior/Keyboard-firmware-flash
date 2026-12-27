@@ -99,7 +99,14 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   // USB link and Windows check
   await tab(page, "board");
   await page.waitForSelector("#usbbox .usb-v");
-  ok(/Your keyboard is answering every poll\./.test(await text(page, "#usbbox")) && /0\.48 ms/.test(await text(page, "#usbbox")), "USB link: healthy port in words, with the wait");
+  const speed = async (p) => { await p.$eval("#usbnums", (e) => { e.open = true; }); return text(p, "#usbbox"); };   // the numbers are folded
+  ok(/1,540\s*scans a second/.test(await text(page, "#usbbox")) && !/0\.48 ms/.test(await text(page, "#usbbox")), "Keyboard speed: one big number, the rest folded");
+  ok(/8 times as often.*Pick 8000 Hz/s.test(await text(page, "#speedverdict")), "a MAD68 at 1000 Hz: the verdict says what would be faster");
+  ok(/Your keyboard is answering every poll\./.test(await speed(page)) && /0\.48 ms/.test(await speed(page)), "USB link: healthy port in words, with the wait");
+  await page.click("#speedcopy");
+  const report = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
+  const box = await page.$eval("#speedtext", (e) => e.value);
+  ok(/Soul HE speed report[\s\S]*Scans a second: 1540[\s\S]*STATS: b3/.test(report || box) && !/undefined|NaN|5052455/.test(report || box), "Copy speed report: the numbers as text, no chip ID");
   await page.waitForSelector("#wcgo");
   await page.click("#wcgo");
   await page.waitForSelector("#wincheckbox [data-wcfix]");
@@ -120,7 +127,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const slow = await open(context, "", () => { window.__soulFakeUsb = "slow"; });
   await tab(slow, "board");
   await slow.waitForSelector("#usbbox .usb-v");
-  ok(/Something on this USB port is slowing it down: try a port on the back of the PC, not a hub\./.test(await text(slow, "#usbbox")), "USB link: slow port in words");
+  ok(/Something on this USB port is slowing it down: try a port on the back of the PC, not a hub\./.test(await speed(slow)), "USB link: slow port in words");
   ok(await slow.$eval("#wincheckbox", (e) => e.classList.contains("hidden")), "browser: no Windows check card");
   ok(!slow.errors.length, "no page errors: " + slow.errors.join(" | "));
   await slow.close();
@@ -130,20 +137,19 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const a32old = await open(context, "", () => { window.__soulFakeUsb = "at32old"; });
   await tab(a32old, "board");
   await a32old.waitForSelector("#usbbox .usb-v");
-  const oldText = await text(a32old, "#usbbox");
-  ok(/The PC asks every 0\.125 ms \(8000 Hz\)\. Update Soul/.test(oldText), "older Soul AT32: the rate from INFO, an update for the wait");
-  ok(!/answering every poll|slowing it down|average wait|didn't ask/.test(oldText) && !/0\.76 ms/.test(oldText), "older Soul AT32: no verdict, no wait, no missed polls");
   ok(await a32old.$eval("#usbnums", (e) => !e.open), "older Soul AT32: the why is folded away");
+  const oldText = await speed(a32old);
+  ok(/8,000 Hz\s*How often the PC asks the keyboard \(every 0\.125 ms\)/.test(oldText) && /can't time the wait[^.]*\. Update Soul/.test(oldText), "older Soul AT32: the rate from INFO, an update for the wait");
+  ok(!/answering every poll|slowing it down|average wait|didn't ask/.test(oldText) && !/0\.76 ms/.test(oldText), "older Soul AT32: no verdict, no wait, no missed polls");
   ok(!a32old.errors.length, "no page errors: " + a32old.errors.join(" | "));
   await a32old.close();
   // Soul AT32 from r6 at 4000 Hz: the wait timed in the USB interrupt
   const a32 = await open(context, "", () => { window.__soulFakeUsb = "at32"; });
   await tab(a32, "board");
   await a32.waitForSelector("#usbbox .usb-v");
-  const newText = await text(a32, "#usbbox");
+  const newText = await speed(a32);
   ok(/Your keyboard is answering every poll\./.test(newText) && /0\.14 ms/.test(newText), "Soul AT32 (r6): verdict and wait");
-  await a32.click("#usbnums summary");
-  ok(/asks every 0\.25 ms \(4000 Hz\)/.test(await text(a32, "#usbbox")), "Soul AT32 (r6): the rate in effect (4000 Hz), not 8000");
+  ok(/4,000 Hz\s*How often the PC asks the keyboard \(every 0\.25 ms\)/.test(newText) && /only 4,000 times/.test(newText), "Soul AT32 (r6): the rate in effect (4000 Hz), not 8000");
   ok(!a32.errors.length, "no page errors: " + a32.errors.join(" | "));
   await a32.close();
 
@@ -153,16 +159,17 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await tab(fast, "board");
   await fast.waitForSelector("#speedfacts");
   const N = 68;   // the pretend MAD68
-  const sp = await text(fast, "#usbbox");
+  ok(/4,200\s*scans a second/.test(await text(fast, "#speedfacts")) && /once every 0\.24 ms/.test(await text(fast, "#speedfacts")), "the big number and one round");
+  ok(/As fast as this keyboard can be/.test(await text(fast, "#speedverdict")) || /8 times/.test(await text(fast, "#speedverdict")), "a verdict");
+  const sp = await speed(fast);
   ok(sp.includes((4200 * N).toLocaleString("en-GB")), `Keyboard speed: ${4200 * N} key readings a second (4,200 scans x ${N} keys)`);
-  ok(/0\.24 ms\s+To read all 68 keys once/.test(sp) && /8,000 Hz/.test(sp) && /0\.11 ms\s+From a key's reading to the PC/.test(sp), "Keyboard speed: one round, polling rate, reading to PC");
+  ok(/8,000 Hz/.test(sp) && /0\.11 ms\s+From a key's reading to the PC/.test(sp), "Keyboard speed: polling rate, reading to PC");
   if (process.env.SHOT) await (await fast.$("#usbbox")).screenshot({ path: process.env.SHOT + "-fast.png" });
   await fast.click("#usbgo");
   await fast.waitForFunction(() => /Type for 4 seconds/.test(document.querySelector("#usbbox").innerText));
   ok(await fast.isDisabled("#usbgo"), "Measure: says to type, the button waits");
   await fast.waitForFunction(() => /Measure again/.test(document.querySelector("#usbbox").innerText), null, { timeout: 15000 });
-  ok(/answering every poll/.test(await text(fast, "#usbbox")), "Measure: 4 seconds added up, the verdict");
-  await fast.click("#usbnums summary");
+  ok(/answering every poll/.test(await text(fast, "#usbbox")), "Measure: 4 seconds added up, the verdict (the fold stays open)");
   ok(/0\.07 ms\s+The slowest of those/.test(await text(fast, "#usbbox")), "the slowest reading-to-report time in the numbers");
   if (process.env.SHOT) await fast.screenshot({ path: process.env.SHOT + "-page.png", fullPage: true });
   ok(!fast.errors.length, "no page errors: " + fast.errors.join(" | "));
@@ -171,11 +178,27 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   const idle = await open(context, "", () => { window.__soulFakeUsb = "idle"; });
   await tab(idle, "board");
   await idle.waitForSelector("#speedfacts");
-  const it = await text(idle, "#usbbox");
+  const it = await speed(idle);
   ok(/285,600/.test(it) && !/answering every poll|to the PC, on average|0\.00 ms/.test(it) && /type for 4 seconds/.test(it), "nothing pressed: no times, no verdict, says how to measure");
   if (process.env.SHOT) await (await idle.$("#usbbox")).screenshot({ path: process.env.SHOT + "-idle.png" });
   ok(!idle.errors.length, "no page errors: " + idle.errors.join(" | "));
   await idle.close();
+
+  // 3.0: three ADCs, fell back, and the learnt wait
+  const how = async (init) => { const p = await open(context, "", init); await tab(p, "board"); await p.waitForSelector("#speedverdict"); return p; };
+  const fell = await how(() => { window.__soulFakeUsb = "fast"; window.__soulFakeScan = [1, 2, 2, 0, 0, 12, 1]; });
+  ok(/fell back.*plug it back in/s.test(await text(fell, "#speedverdict")), "MAD68: the fast way stopped, says so and what to do");
+  if (process.env.SHOT) await fell.screenshot({ path: process.env.SHOT + "-fell.png" });
+  ok(!fell.errors.length, "no page errors: " + fell.errors.join(" | "));
+  await fell.close();
+  const learnt = await how(() => { window.__soulFakeUsb = "fast"; window.__soulFakeSettle = { runs: true, state: 3, now: 11, def: 20 }; });
+  ok(/learnt to wait 11 us .* instead of 20 us/.test(await speed(learnt)) && /by itself/.test(await speed(learnt)), "Soul AT32: the learnt wait and how it reads, in words");
+  if (process.env.SHOT) await learnt.screenshot({ path: process.env.SHOT + "-learnt.png" });
+  await learnt.click("#settleforget");
+  await learnt.waitForFunction(() => /Learning how short/.test(document.querySelector("#settlesaid").innerText));
+  ok(!(await learnt.$("#settleforget")), "forget it: it learns again, the button is gone meanwhile");
+  ok(!learnt.errors.length, "no page errors: " + learnt.errors.join(" | "));
+  await learnt.close();
 
   // A 2.09 keyboard: says what it needs, nothing breaks
   const old = await open(context, "?pretend=2.09");

@@ -120,6 +120,7 @@ export function fakeKeyboard(opts = {}) {
   const recSeconds = () => (st.rec ? (now() - st.recStart) / 1000 : st.recMs / 1000);
   // Made-up typing: the movement keys get the most strokes
   const strokesFor = (k) => {
+    if (opts.strokes) return Math.floor(opts.strokes(k, recSeconds())); // tests
     const busy = { 17: 6, 31: 9, 32: 4, 33: 9, 61: 3, 44: 2, 30: 1 }[k] || (k % 7 === 0 ? 1 : 0);
     return Math.floor(recSeconds() * busy * 0.8);
   };
@@ -354,7 +355,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.KP_APPLY: {
         const p = out[1];
         let n = 0;
-        for (let k = 0; k < N; k++) {
+        for (let k = 0; k < Math.min(N, 72); k++) { // (the bitmap has 9 bytes, as fw/src/soul.c)
           if (!(out[2 + (k >> 3)] & (1 << (k & 7)))) continue;
           const g = suggest(k);
           if (!g[0]) continue;

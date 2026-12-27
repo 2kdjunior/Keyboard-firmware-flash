@@ -36,6 +36,13 @@ keys right under the drawing, profiles at the top.**
 - **Nothing picked means every key.** The line under the picture says so. Only the numbers you
   move are written; where keys differ it says "Keys differ" and leaves them alone.
 - **Changes** show one bar at the bottom: how many keys, Discard, Save.
+- **Numbers** can be typed (click them), and take the arrow keys and the mouse wheel. A change shows
+  on the picture before it is saved, and **Try it** shows the pressed key against its points.
+- **Undo** (undo.mjs) is one list for setups, games, Key Print, Check my keys and Settings cost: the
+  newest change shows its Undo, and it puts back everything that change could touch.
+- **Key Print** says while it records which keys need more presses; after Stop it is one sentence
+  and one button. **Settings, Keyboard speed** is one number and one verdict, the rest is folded.
+- **After an install** Actuation starts with two steps: pick a setup, Check my keys (firstrun.mjs).
 - **Words:** what a thing does is one line or a "?" note. The long reasons are in folds.
 
 ## Where things went

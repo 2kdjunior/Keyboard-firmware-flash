@@ -13,6 +13,7 @@ export function createShell({ $, goPage }) {
   function status(text, kind = "") {
     const s = $("status");
     clearTimeout(timer);
+    if (kind === "bad" && /null \(reading|undefined \(reading/.test(text)) text = "The keyboard went away. Plug it in and try again.";   // a click after the cable came out
     s.textContent = text; s.className = kind;
     if (text && kind !== "bad") timer = setTimeout(() => s.classList.add("gone"), Math.max(4000, text.length * 65));
   }
