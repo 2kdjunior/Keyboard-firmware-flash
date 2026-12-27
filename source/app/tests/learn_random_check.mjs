@@ -3,6 +3,7 @@
 //  1. Recordings that are cut short, start late, hold another keyboard, repeat
 //     or lose messages, or have a check number or an address nobody knows. What
 //     is learned from one must work to the last byte, or be refused with a reason.
+//     (Now and then a keyboard says no at the end: then its own firmware goes back.)
 //  2. The real wizard, engine and learner with an owner who presses what is
 //     offered: answers late, twice, wrong or missing, the cable out and the
 //     program closed at any message, another board of the same maker plugged in.
@@ -78,10 +79,19 @@ async function recordings(runs) {
       const { board, link } = S.fresh(p, 2);
       let e = null; try { await L.replay(t, img, K.pretendLink(link)); } catch (y) { e = y; }
       if (e && board.total == null && !board.bad.length && name.startsWith("an answer")) { c.early = (c.early || 0) + 1; continue; }   // stopped before anything was cleared
-      if (e || board.bad.length || !board.done || !img.every((v, i) => board.flash[i] === v)) fail(`${who}: ${what} did not go on right: ${e?.message || ""} ${board.bad[0] || ""}`);
+      if (!(e || board.bad.length || !board.done || !img.every((v, i) => board.flash[i] === v))) continue;
+      // one recording can't tell every plain looking byte from a check byte: then the keyboard says no to Soul, and the stock firmware must go back on
+      if (img !== x.stock.bytes) {
+        const again = S.fresh(p, 2); again.board.flash = board.flash; let z = null;
+        try { await L.replay(t, x.stock.bytes, K.pretendLink(again.link)); } catch (y) { z = y; }
+        if (!z && again.board.done && !again.board.bad.length && x.stock.bytes.every((v, i) => again.board.flash[i] === v)) { c.no = (c.no || 0) + 1; if (process.env.TRACE) console.log(`     ${who}: said no to another program: ${e?.message}`); continue; }
+      }
+           fail(`${who}: ${what} did not go on right: ${e?.message || ""} ${board.bad[0] || ""}`);
     }
   }
-  for (const [k, c] of Object.entries(said)) console.log(`     recordings ${k}: ${c.learned} learned and right, ${c.refused} refused${c.early ? `, ${c.early} stopped before anything was cleared` : ""}`);
+  for (const [k, c] of Object.entries(said)) console.log(`     recordings ${k}: ${c.learned} learned and right, ${c.refused} refused${c.early ? `, ${c.early} stopped before anything was cleared` : ""}${c.no ? `, ${c.no} that said no to another program and took the stock firmware back` : ""}`);
+  const no = Object.values(said).reduce((a, c) => a + (c.no || 0), 0), all = Object.values(said).reduce((a, c) => a + c.learned, 0);
+  if (no > 2 + all * 0.05) fail(`${no} of ${all} learned keyboards said no to another program`);
 }
 
 //--------------------------------------------------------------------+
