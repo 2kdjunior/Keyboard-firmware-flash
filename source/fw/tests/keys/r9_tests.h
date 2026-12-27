@@ -204,7 +204,52 @@ static void test_r9_boot_taps(void) {
   boot();
 }
 
+// 0xB0 with in [2] = 1: the switch without the number's light
+static bool number_lit(void) {
+  uint8_t rgb[3];
+  bool lit = false;
+  for (int k = 0; k < NUM_KEYS; k++)
+    lit |= soul_live_paint((uint8_t)k, rgb);
+  return lit && soul_live_lit();
+}
+static void test_r9_quiet_profile(void) {
+  boot();
+  soul_live_init();
+  for (int k = 0; k < 4; k++)
+    setkm(0, 20 + k, (uint8_t)(KC_1 + k)), setkm(1, 20 + k, (uint8_t)(KC_1 + k)),
+        setkm(2, 20 + k, (uint8_t)(KC_1 + k));
+  tick(1500);
+  CHECK(!number_lit(), "r9 quiet: dark before");
+  CMD(0xB0, 1, 0);
+  tick(5);
+  CHECK(eeconfig->current_profile == 1 && number_lit(), "r9 quiet: a plain switch lights the number");
+  CMD(0xB0, 2, 1);
+  tick(5);
+  CHECK(eeconfig->current_profile == 2 && !number_lit(), "r9 quiet: this one does not, and ends the one before");
+  // Waiting for a key to come up: still quiet, and still said so
+  key_matrix[1].is_pressed = true;
+  tick(5);
+  ask(0xB0, 1, 1);
+  CHECK(reply[1] == 2 && reply[2] == 1, "r9 quiet: waits (%u %u)", reply[1], reply[2]);
+  tick(1900);
+  CHECK(eeconfig->current_profile == 2, "r9 quiet: ... up to 2 s");
+  tick(200);
+  CHECK(eeconfig->current_profile == 1 && !number_lit(), "r9 quiet: then switches, dark");
+  key_matrix[1].is_pressed = false;
+  tick(5);
+  // The profile it is on already: a light that is on stays on
+  CMD(0xB0, 0, 0);
+  tick(5);
+  CMD(0xB0, 0, 1);
+  tick(5);
+  CHECK(number_lit(), "r9 quiet: no switch, nothing goes dark");
+  tick(1000);
+  CHECK(!number_lit(), "r9 quiet: 1 s");
+  boot();
+}
+
 static void tests_r9(void) {
   test_r9_reply_empty();
   test_r9_boot_taps();
+  test_r9_quiet_profile();
 }

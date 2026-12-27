@@ -1477,11 +1477,23 @@ bool soul_layout_reset(void) { return false; }
 #define soul_multi_task() false
 #endif
 
+// 0xB0's switch; quiet: the new profile's number key does not light up
+static bool soul_select_profile(uint8_t profile, bool quiet) {
+  const uint8_t was = eeconfig->current_profile;
+  if (!layout_select_profile(profile))
+    return false;
+  if (quiet && profile != was)
+    soul_live_quiet();
+  return true;
+}
+
 // A profile switch from the program (0xB0) that came while a key was down:
 // done once every key is up, or after SOUL_PENDING_MS (255 = none). A game
 // watcher switching on alt-tab then never drops the W you hold (2.10).
+// + SOUL_PENDING_QUIET: a quiet one (r9).
 #if SOUL_PROFILE_WAIT
 #define SOUL_PENDING_MS 2000u
+#define SOUL_PENDING_QUIET 0x80u
 static uint8_t soul_pending_profile = 255;
 static uint32_t soul_pending_since;
 
@@ -1504,7 +1516,7 @@ static bool soul_pending_task(void) {
     return false;
   const uint8_t p = soul_pending_profile;
   soul_pending_profile = 255;
-  layout_select_profile(p);
+  soul_select_profile(p & (uint8_t)~SOUL_PENDING_QUIET, p & SOUL_PENDING_QUIET);
   return true;
 }
 #else
@@ -2029,19 +2041,21 @@ SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
     // (2.10) While a key is down the switch waits until every key is up (at
     // most 2 s): out [1] is then still the old profile and out [2] = 1. A
     // newer switch replaces a waiting one.
+    // (r9) in [2] = 1: quiet, the new profile's number key does not light
+    // up (older firmware lights it whatever [2] is)
 #if SOUL_PROFILE_WAIT
     if (in[1] >= NUM_PROFILES || in[1] >= eeconfig->active_profiles)
       return false;
     soul_pending_profile = 255;
-    out[2] = 0;
     if (in[1] != eeconfig->current_profile && soul_any_key_down()) {
-      soul_pending_profile = in[1];
+      soul_pending_profile =
+          (uint8_t)(in[1] | (in[2] == 1 ? SOUL_PENDING_QUIET : 0u));
       soul_pending_since = timer_read();
       out[2] = 1;
-    } else if (!layout_select_profile(in[1]))
+    } else if (!soul_select_profile(in[1], in[2] == 1))
       return false;
 #else
-    if (in[1] >= NUM_PROFILES || !layout_select_profile(in[1]))
+    if (in[1] >= NUM_PROFILES || !soul_select_profile(in[1], in[2] == 1))
       return false;
 #endif
     out[1] = eeconfig->current_profile;
