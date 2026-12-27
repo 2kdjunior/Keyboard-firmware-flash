@@ -141,6 +141,24 @@ uint32_t analog_column_keys(uint32_t c, uint8_t *keys) {
   return n;
 }
 uint32_t analog_column_seq(uint32_t c) { return seq[c]; }
+#if defined(ANALOG_HAS_PACE)
+void analog_column_worked(uint32_t column) { (void)column; }
+#endif
+#if defined(ANALOG_HAS_LIVE)
+// (As when the live readings are off: only the scan. With them:
+// keyboards/soul-at32/tests/sa_live_test.c)
+void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
+  (void)keys, (void)n, (void)every;
+}
+bool analog_live_take(analog_live_t *out) {
+  (void)out;
+  return false;
+}
+#if defined(ANALOG_LIVE_FAST)
+void analog_live_fast(uint32_t n) { (void)n; }
+uint32_t analog_live_columns(void) { return 0; }
+#endif
+#endif
 uint32_t analog_column_cycles(uint32_t c) { return board_cycle_count(); }
 uint16_t analog_rest_hint(uint8_t key) { return 0; }
 void analog_scan_state(uint8_t *out) { memset(out, 0, 8); }

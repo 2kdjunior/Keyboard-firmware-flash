@@ -46,7 +46,8 @@ static uint8_t adc_live_keys[ANALOG_LIVE_KEYS], adc_live_count, adc_live_first;
 // ... and where each is on the multiplexer: column * inputs + input
 static uint8_t adc_live_at[ANALOG_LIVE_KEYS];
 #define LIVE_NOWHERE 0xFF
-_Static_assert(MUX_STATES * ADC_NUM_MUX_INPUTS < LIVE_NOWHERE, "adc_live_at");
+_Static_assert(ANALOG_MAX_COLUMNS * ADC_NUM_MUX_INPUTS < LIVE_NOWHERE,
+               "adc_live_at");
 static uint32_t adc_live_columns;
 // The check: the key (0xFF = the next one read), its live reading and its
 // column's, when, and how far they were apart so far (sums of 3 conversions)

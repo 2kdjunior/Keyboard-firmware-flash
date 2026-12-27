@@ -468,7 +468,7 @@ def speed_defines(t: dict) -> dict:
     slow = frame_us(t) >= 600
     d: dict = {"SOUL_SPEED_WINDOW": 4} if slow else {}
     if t["target"] not in NO_LIVE:
-        d["SOUL_SPEED_MIN_DT_US"] = "500u" if slow else "290u"
+        d["SOUL_SPEED_MIN_DT_US"] = "350u" if slow else "290u"
     return d
 
 
@@ -508,7 +508,8 @@ def keyboard_json(t: dict, commit: str) -> dict:
             # Same speeds in less RAM when frames are 0.5 ms or longer
             # (core/soul_core.h SOUL_SPEED_WINDOW): every board but the Q0
             # (with "always reading" samples come faster than frames: those four
-            # still have to span the 1.5 ms the speed is taken over)
+            # still have to span about the 1.5 ms the speed is taken over; and no
+            # reading of the quick scan itself, 360 us or more, is left out)
             "defines": speed_defines(t),
             "pins_verified": False,
             "pins_source": f"Keychron GPL QMK source, commit {commit}; not run on a keyboard",
