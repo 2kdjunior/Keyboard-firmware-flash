@@ -57,6 +57,10 @@ static void hold(const settings_t *s, uint32_t seed, const hold_t *h) {
     hand[K_W].move = hand[K_2].move = 1;
     t_now = now_us;
     boot(s, 1);
+    // (once more, with the sensors where the key finder's reading had them)
+    for (int k = 0; k < NKEYS; k++)
+      rest_at[k] = analog_rest_hint((uint8_t)k);
+    matrix_init();
     wl_cache[SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, live_off)] = 0;
     t_now = now_us;
     playing = true;
@@ -102,7 +106,8 @@ static void hold(const settings_t *s, uint32_t seed, const hold_t *h) {
   run_ms(300);
   for (int j = 0; j < n; j++)
     count(keys[j], 4, false, "let go again");
-  CHECK(all_changes() == 4 * n, "%s: %d changes of other keys", what,
+  // (Sensors that don't move alike: the other keys are sa_shift_test.c's)
+  CHECK(h->uneven > 0 || all_changes() == 4 * n, "%s: %d changes of other keys", what,
         all_changes() - 4 * n);
 }
 
@@ -135,6 +140,20 @@ int main(void) {
          .trem = most[k], .two = true);
   HOLD(3, 9, .mm = 2.2, .hold_s = 40, .noise = 3, .trem = 0.005);
   HOLD(3, 9, .mm = 2.2, .hold_s = 40, .noise = 0.8);
+  // Every sensor moves while it is held, or just before
+  static const double by[] = {170, -170, 80, 40};
+  for (int k = 0; k < 6; k += k == 0 ? 3 : 1)
+    for (int b = 0; b < 4; b++)
+      HOLD(k, 20 + (unsigned)b, .mm = b & 1 ? 1.6 : 2.3, .hold_s = 60, .noise = 1.5,
+           .trem = most[k] / 2, .shift = by[b], .shift_ms = b == 2 ? 300 : 0,
+           .uneven = b == 3 ? 0 : 0.25);
+  for (int b = 0; b < 4; b++)
+    HOLD(3, 30 + (unsigned)b, .mm = b & 1 ? 1.6 : 2.3, .hold_s = 35, .noise = 1.5,
+         .before = by[b], .before_ms = b < 2 ? 1500 : 200, .shift_ms = 300);
+  // Down while the keyboard starts
+  for (int k = 0; k < 6; k += 3)
+    for (int m = 1; m < 4; m++)
+      HOLD(k, 40, .mm = mm[m], .hold_s = 20, .noise = 1.5, .trem = 0.02, .boot = true);
   if (all)
     for (unsigned seed = 11; seed < 14; seed++)
       for (int k = 0; k < 6; k++)
