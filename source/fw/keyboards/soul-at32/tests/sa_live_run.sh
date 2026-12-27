@@ -9,13 +9,15 @@
 # WIRING=fun60 / x68 the RongYuan boards' scans (fun60l, x68l: their settle
 # learnt; OLD=1 the live readings of 1.18.0); mad68, soul-v1 or a keyboard's
 # folder (keychron-q1he-ansi): that build's own settings, scan and driver;
-# MATRIX=another matrix.c; BUILD_ONLY=1
+# MATRIX=another matrix.c; BUILD_ONLY=1; SRC=the source folder of another
+# version: its firmware with the tests from here
 set -e
 cd "$(dirname "$0")/../../../.."
 OUT=${OUT:-/tmp/${TEST:-sa_live}}
 mkdir -p "$OUT/p"
 rm -f "$OUT"/p/*.o # (another TEST='s)
-T=fw/keyboards/soul-at32/tests
+T=$(pwd)/fw/keyboards/soul-at32/tests
+cd "${SRC:-.}"
 case "${WIRING:-ml2}" in ml2 | fun60* | x68* | slow) ;; *)
   # Another board: its config.h and what scripts/make.py gives it
   KB=$WIRING
@@ -31,7 +33,7 @@ case "${WIRING:-ml2}" in ml2 | fun60* | x68* | slow) ;; *)
       -include "$OUT/config.h" -I fw/hardware/$DRIVER -I fw/keyboards/$KB \
       -I fw/include -I core -I $T -c "$f" -o "$OUT/p/$(basename "$f" .c).o"
   done
-  cc "$OUT"/p/*.o -Wl,--wrap=analog_read,--wrap=analog_task -lm \
+  cc ${CFLAGS:-} "$OUT"/p/*.o -Wl,--wrap=analog_read,--wrap=analog_task -lm \
     -o "$OUT/${TEST:-sa_live_test}"
   [ -z "${BUILD_ONLY:-}" ] || exit 0
   exec "$OUT/${TEST:-sa_live_test}" "$@"
@@ -60,6 +62,6 @@ for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c core/soul_core.c fw/src/eeconf
     -I fw/hardware/at32f405xx -I fw/keyboards/soul-at32 -I fw/include \
     -I core -I $T -c "$f" -o "$OUT/p/$(basename "$f" .c).o"
 done
-cc "$OUT"/*.o "$OUT"/p/*.o -Wl,--wrap=analog_read,--wrap=analog_task -lm \
+cc ${CFLAGS:-} "$OUT"/*.o "$OUT"/p/*.o -Wl,--wrap=analog_read,--wrap=analog_task -lm \
   -o "$OUT/${TEST:-sa_live_test}"
 [ -n "${BUILD_ONLY:-}" ] || "$OUT/${TEST:-sa_live_test}" "$@"

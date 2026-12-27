@@ -166,7 +166,15 @@ static hand_t hand[NKEYS];
 static double mj(double x) {
   return x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (10 - 15 * x + 6 * x * x);
 }
+#if defined(SA_TRACE) // (sa_tails_test.c: fingers that were set down before)
+static bool trace_on;
+static double trace_mm(int k, double t);
+#endif
 static double depth_mm(int k, double t) {
+#if defined(SA_TRACE)
+  if (trace_on)
+    return trace_mm(k, t);
+#endif
   const hand_t *h = &hand[k];
   double d = h->from + (h->to - h->from) * mj((t - h->t0) / h->move);
   if (h->even > 0) {
