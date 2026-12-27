@@ -412,7 +412,7 @@ without a counter step in between), and how sure that is.
 - In the settings: `scan_settle` (the owner's), `learn_off`, `learn_settle`, `learn_info`; 0 in older
   settings means on, nothing learnt. A settings reset or a new wiring forgets them.
 
-## Soul AT32: live read (SCAN 22, `soul-at32-ml2` and `soul-at32-ry`)
+## Soul AT32: live read (SCAN 22, `soul-at32-ml2` and `soul-at32-ry`; CH32V, HPM and CH58x too)
 
 "Always reading" in the program. A key that moves, is pressed or was just let go is read again
 between the select addresses of the scan ("Live read" in `src/matrix.c`; the visits are in the
@@ -433,6 +433,15 @@ is saved: it is measured anew after each power-up, and live readings take the wh
 input that is not measured surely enough keeps the whole wait. A live reading of a key that stands
 still is compared with the scan's own: when 16 of them are more than 4 counts apart on average there is
 no early one until the next power-up, and when whole-wait ones are more than 8 apart, no live read.
+
+**The CH32V, HPM and CH58x builds** (`soul-ch32v`, `soul-hpm`, `soul-ch58x` and their variants; none has
+run on a keyboard): one live reading a scan while keys are held, two while one moves or keys on more than two
+addresses are down, none with more than 12 keys down, as far as it goes from the key's own turn. On CH58x, whose
+scan does not run by itself, they are made in the scan's own loop (`include/soul_walk_live.h`), not behind a
+counter or shift register of more than 16 steps. HPM boards with row power switches use the plain scan and have
+none. A live reading must lie between the scan's own before and after it: more than 8 counts off on average over
+16, twice in a row (or 40 once), and there are none until the next power-up ([6] = 2,
+`include/soul_live_check.h`).
 
 `DE 16 set on`: [2] 0 read, 1 set; [3] 1 on, 0 off. Reply: [1] 0 ok, 4 not saved; [2] on now;
 [3] 1 = the scan runs by itself (without that there is no live read either). Saved in the
