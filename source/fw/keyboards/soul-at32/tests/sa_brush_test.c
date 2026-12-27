@@ -64,7 +64,7 @@ int main(int argc, char **argv) {
       for (int m = 0; m < touches; m++) {
         const int k = a_key(&s);
         memcpy(soul_lp_learned, learned, sizeof(learned));
-        const int nb = k % 15 ? k - 1 : k + 1;
+        const int nb = k % 15 || k + 1 == NKEYS ? k - 1 : k + 1;
         // (as many slow ones as fast ones)
         const double v = exp(rf(log(vmin), log(vmax)));
         double to = rf(0.05, 0.3);
