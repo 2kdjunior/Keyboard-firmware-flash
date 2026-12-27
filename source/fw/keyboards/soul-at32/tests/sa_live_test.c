@@ -46,8 +46,30 @@
 // The STM32F405 driver's scan (src/hardware/stm32f405xx/analog.c): the
 // board's own columns; settle, one conversion, what the interrupts add to a
 // column (check_r7_parallel_emu.py, tools/check_keychron_quick_emu.py), us
+#if defined(SOUL_AT32_UNIVERSAL)
+// A universal build: its chip's times (the board's emulator test, speed=1)
+static uint16_t mux_matrix[CHAIN_ADDRESSES][ADC_NUM_MUX_INPUTS];
+#define B_LIVE_TIMES 4
+#if defined(SA_CHAIN_PACK) // (soul-ch32v: ADC1 and ADC2 together, 12 MHz)
+#define B_ADCS 2
+static double b_settle = 20, b_conv = 26 / 12.0, b_irq = 1.2;
+#elif defined(SA_CHAIN) // (soul-hpm: one ADC, 31 clocks of 40 MHz)
+#define B_ADCS 1
+static double b_settle = 20, b_conv = 31 / 40.0, b_irq = 0.5;
+#else // (soul-ch58x: one reading after the other)
+#define B_ADCS 1
+static double b_settle = B_SETTLE, b_conv = B_CONV, b_irq = 1;
+#endif
+// The scan's own time decides its constants (matrix_pace)
+uint32_t analog_scan_us(void) {
+  return (uint32_t)(CHAIN_ADDRESSES *
+                    (b_settle + ((ADC_NUM_MUX_INPUTS + B_ADCS - 1) / B_ADCS) * b_conv + b_irq));
+}
+#else
 static const uint16_t mux_matrix[][ADC_NUM_MUX_INPUTS] = ADC_MUX_INPUT_MATRIX;
-#if ADC_PARALLEL
+#endif
+#if defined(SOUL_AT32_UNIVERSAL)
+#elif ADC_PARALLEL
 #define B_ADCS 3
 static double b_settle = ADC_SAMPLE_DELAY, b_conv = 40 / 21.0, b_irq = 1.1;
 #elif defined(ADC_QUICK_SETTLE)
@@ -94,6 +116,12 @@ static void wiring(void) {
   // (No common-movement removal here: these boards' lights don't pull the
   // sensors, or there are none. LED= to see what they would do)
   COLS = sizeof(mux_matrix) / sizeof(mux_matrix[0]), led_usual = 0;
+#if defined(SOUL_AT32_UNIVERSAL)
+  for (int k = 0; k < NKEYS; k++)
+    mux_matrix[k % COLS][k / COLS] = (uint16_t)(k + 1);
+  if (getenv("SETTLE")) // (once it has learnt a shorter one)
+    b_settle = atof(getenv("SETTLE"));
+#endif
   return;
 #endif
   // fun60, x68: as they start. fun60l, x68l: once they have learnt their settle
@@ -228,7 +256,12 @@ static uint32_t convert(int k, double t) {
 // The scan: the driver's side of hardware/analog_api.h
 //--------------------------------------------------------------------+
 
+#if defined(LIVE_BOARD) && defined(SA_CHAIN)
+#define value sa_values // (matrix.c reads the scan's own values)
+uint16_t sa_values[NUM_KEYS];
+#else
 static uint16_t value[NKEYS];
+#endif
 static uint32_t seq[MAX_COLS], cyc[MAX_COLS], frames, live_visits;
 static uint8_t slot_key[3][3], slot_n[3], slots, every_, since, turn;
 static int cur, out_live = -1, last_at = -1;
@@ -388,7 +421,7 @@ static uint8_t fast_slots, held_turn, held_wait;
 #endif
 // Settle and read some keys of a column; the sum of each one's conversions
 static void b_read(const uint8_t *keys, int n, uint32_t *sum, int over) {
-  const int most = n * over, per = B_ADCS > 1 ? 3 : 1;
+  const int most = n * over, per = B_ADCS;
   t_now += b_settle;
   for (int j = 0; j < n; j++)
     sum[j] = 0;
@@ -397,6 +430,15 @@ static void b_read(const uint8_t *keys, int n, uint32_t *sum, int over) {
   int slots_used = (most + per - 1) / per;
   if (B_ADCS > 1 && slots_used < over)
     slots_used = over;
+#if defined(SA_CHAIN_PACK)
+  // (A live key stays on the ADC that reads it in the scan)
+  if (over > 1) {
+    int on[2] = {0, 0};
+    for (int j = 0; j < n; j++)
+      on[keys[j] / COLS & 1]++;
+    slots_used = over * (on[0] > on[1] ? on[0] : on[1]);
+  }
+#endif
   t_now += slots_used * b_conv + b_irq;
   now_us = (uint32_t)t_now;
 }
@@ -434,6 +476,30 @@ static void visit(void) {
   cur = (cur + 1) % COLS;
   if (!cur)
     frames++;
+#if defined(SA_LIVE_EVEN)
+  // (src/soul_at32.c sa_order_even)
+  if (slots) {
+    const int moves = every_ == 1 ? fast_slots : 0, n = COLS;
+    const int times = moves && n > 2 ? 2 : 1, own = col_of(slot_key[0][0]);
+    bool due = false;
+    for (int j = 0; j < times; j++)
+      due |= was_col == (slots == 1 ? own + (j + 1) * n / (times + 1)
+                                    : (2 * j + 1) * n / (2 * times)) % n;
+    if (!due)
+      return;
+    const bool slow = !moves || (moves < slots && ++held_wait % 3 == 0);
+    const int from = slow ? moves : 0, of = slow ? slots - moves : moves;
+    uint8_t *const at = slow ? &held_turn : &turn;
+    for (int i = 0; i < of; i++) {
+      const int s = from + (*at)++ % of;
+      if (col_of(slot_key[s][0]) != was_col) {
+        out_live = s;
+        break;
+      }
+    }
+    return;
+  }
+#endif
   if (!slots || ++since < every_)
     return;
   // The next live column in turn that is not the one just read or the next:

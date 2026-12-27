@@ -496,6 +496,9 @@ static void matrix_pace(void) {
     us = MATRIX_FILTER2;
 #if defined(MATRIX_LIVE) && MATRIX_FILTER2 > 550
   mf2_least = soul_settings->live_off ? MF2_LEAST(us) : MF2_LEAST_FAST;
+#if defined(SA_LIVE_EVEN)
+  mt_slow = us > 550;
+#endif
 #elif !defined(MATRIX_LIVE)
   mf2_least = MF2_LEAST(us);
 #endif

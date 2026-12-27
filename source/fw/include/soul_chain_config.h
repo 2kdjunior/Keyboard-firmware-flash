@@ -26,7 +26,7 @@
 #endif
 #define MATRIX_FILTER2 600
 
-#if defined(SA_CHAIN_LIVE)
+#if defined(SA_CHAIN_LIVE) && !defined(SA_NO_LIVE)
 // "Always reading" (3.1.2, src/matrix.c "Live read"): a key that moves or is
 // held is read again between the addresses of the scan, one or two a scan, and
 // checked against the scan's own readings all the time
