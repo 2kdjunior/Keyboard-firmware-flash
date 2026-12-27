@@ -10,6 +10,9 @@ next poll (every 125 us at khz=8), and TinyUSB's callback runs in the next
 tud_task, as on the board. tud_task itself is played (its own instructions
 are not counted), so is the USB interrupt that times the pick-up.
 
+(This is the blocking walk. The scan that runs by itself, with the real USB
+interrupt and a host at any phase: usb_chain_emu.py.)
+
 Every key is pressed and let go once, alone, at a random moment of the scan.
 Per change:
   reading -> armed   the key's own ADC conversion that made it change, to its
