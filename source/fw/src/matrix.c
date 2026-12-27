@@ -2577,7 +2577,15 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
   intent_state[i].sure = false;
   if (j == live_n || !live[j].track.on || !soul_intent_on(k) ||
       intent_state[i].phase != INTENT_IDLE)
-    return f->trend < MT_MOVING ? UINT32_MAX : us * MT_OTHERS;
+    return f->trend < MT_MOVING
+#if defined(MATRIX_LIVE_TURN_US)
+                   // (3 counts over its floor: noise that doubled at once was as
+                   // fast, and the floor still that of before)
+                   || km->adc_filtered <=
+                          km->adc_rest_value + noise_floor[i] + 3u
+#endif
+               ? UINT32_MAX
+               : us * MT_OTHERS;
   track_t *const t = &live[j].track;
   // The speed in travel units: how steep the curve is where the key is
   // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
