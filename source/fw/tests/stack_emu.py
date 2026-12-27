@@ -45,7 +45,9 @@ def main():
         worst = 0
         for uc, sp in boards:
             m = bytes(uc.mem_read(low, sp - low))
-            i = 0
+            # (2 KB nobody touched end it: some scripts keep buffers of their own
+            # further down)
+            i = max(m.rfind(PAINT * 512) + 2048, 0) if PAINT * 512 in m else 0
             while i < len(m) and m[i:i + 4] == PAINT:
                 i += 4
             worst = max(worst, top - low - i)

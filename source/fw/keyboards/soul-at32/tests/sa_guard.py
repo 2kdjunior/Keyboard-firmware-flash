@@ -7,6 +7,7 @@ change that only moves the numbers about does not.
     python3 sa_guard.py brush
     python3 sa_guard.py live mad68      # no wrong press at rest, held or typing
     python3 sa_guard.py two x68l        # two keys at once, default settings
+    python3 sa_guard.py noise mad68     # the noise doubles, nobody touches a key
     python3 sa_guard.py fuzz x68l       # random fingers, settings and faults
 
 A change that is meant to give up some delay changes the numbers here and says
@@ -139,6 +140,17 @@ def two(board):
     ok(not r.ghost and not r.stuck, f"{board}: no key that nobody touched, none left down")
 
 
+def noise(board):
+    # (the first scene of sa_tails_test.c, settings with a point of 0.1 mm)
+    from sa_tails import Run
+    pressed, ms = 0, 0
+    for seed in range(1, 5):
+        r = Run(run("sa_tails_test", 60, seed, WIRING=board, KIND="4"))
+        pressed += sum(t - r.t0 < 1000 * r.ms[0] for t, _ in r.ghost) // 2
+        ms += r.ms[0]
+    ok(not pressed, f"{board}: {pressed} presses in {ms / 1000:.0f} s of twice the noise")
+
+
 def fuzz(board):
     # (seeds that hold: about 1 in 100 presses a key nobody touches, when the
     # lights go off at once. More: OUT=.. TEST=sa_fuzz_test sh sa_live_run.sh 20 200 80)
@@ -171,6 +183,8 @@ if __name__ == "__main__":
         brush()
     elif what == "two":
         two(sys.argv[2])
+    elif what == "noise":
+        noise(sys.argv[2])
     elif what == "fuzz":
         fuzz(sys.argv[2])
     elif what == "live":

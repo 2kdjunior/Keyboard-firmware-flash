@@ -133,7 +133,7 @@ KEYCHRON_ONE = "keychron-q1he-ansi"
 # sa_guard.py: round 9's delays and touches that were not meant, with limits.
 # (arguments, in --quick too)
 GUARDS = [("delay ml2", True), ("delay x68l", False), ("delay mad68", False), ("delay " + KEYCHRON_ONE, False),
-          ("brush", False), ("two x68l", False), ("two mad68", False),
+          ("brush", False), ("two x68l", False), ("two mad68", False), ("noise mad68", False), ("noise " + KEYCHRON_ONE, False),
           ("fuzz ml2", False), ("fuzz x68l", False), ("fuzz mad68", False), ("fuzz " + KEYCHRON_ONE, False),
           ("live mad68", False), ("live " + KEYCHRON_ONE, False)]
 # Names (whole, or their start) that go in the group "slow"

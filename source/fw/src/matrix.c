@@ -2222,8 +2222,8 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
   // sees go down: a noisy sensor that has warmed up or a finger that shakes at
   // the point does neither. And after one wild reading of a key that is let go
   // slowly, the way back from it looked like a finger that comes down)
-  if (x > floor_ && speed >= limit && t->x - t->low > floor_ * 128 &&
-      f->trend * 4 > calm &&
+  if (x > floor_ + MT_SPARE && speed >= limit &&
+      t->x - t->low > floor_ * 128 && f->trend * 4 > calm &&
       matrix_distance(i, (uint16_t)adc) >= soul_intent_point(k)) {
     // (At the limit itself, by the key's noise and how many keys share the
     // readings: an eighth as long as by the filter for one quiet key)

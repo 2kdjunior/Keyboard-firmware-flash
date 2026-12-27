@@ -63,6 +63,10 @@ typedef struct {
 #define MT_MOVING 40
 #define MT_DEEPER 32
 #define MT_QUIET 0
+// (... and 2 counts more: when the noise doubled at once, 10 keys that nobody
+// touched pressed in 23 s with a point of 0.1 mm, before the floor had learnt
+// it. It costs 70 us there: sa_guard.py noise)
+#define MT_SPARE 2
 #else
 #define MT_HOLD(keys) (keys)
 #define MT_OTHERS 2
@@ -79,6 +83,9 @@ typedef struct {
 // the MAD68 HE and Keychron), 7/8 of the limit is over it. 3.1.1 pressed a
 // stroke of 94 to 150 mm/s there up to 4 ms before the finger was at the limit;
 // after waiting for the limit itself they came that much later than before
+#if !defined(MT_SPARE)
+#define MT_SPARE 0
+#endif
 #if !defined(MT_QUIET)
 // A key with a level over this keeps the whole floor (matrix.c matrix_live_sure)
 #define MT_QUIET MF2_NOISY
