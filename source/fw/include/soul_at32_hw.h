@@ -106,10 +106,17 @@ typedef struct {
   uint32_t cyc;  // when it was read
   uint32_t keys; // a key a byte, their number in the top one
   uint16_t v[SA_LIVE_KEYS * SA_LIVE_READS];
+#if defined(SA_EARLY_LIVE)
+  // Read before it had settled: the address read before it (NULL: it waited
+  // as long as any)
+  const sa_visit_t *before;
+#endif
 } sa_live_t;
 // The order everything is read in: a visit, a live slot (SA_SCHED_LIVE + k),
-// or the next live slot in turn (SA_SCHED_TURN)
+// the same after settle_live only (+ SA_SCHED_EARLY), or the next live slot in
+// turn (SA_SCHED_TURN)
 #define SA_SCHED_LIVE 0xF0
+#define SA_SCHED_EARLY 8
 #define SA_SCHED_TURN 0xFF
 #define SA_SCHED_MAX 224
 typedef struct {
@@ -129,6 +136,9 @@ typedef struct {
   // Cycles from the select change to the first sample: only the last stage
   // moved / another one did
   uint32_t settle, settle_bank;
+#if defined(SA_EARLY_LIVE)
+  uint32_t settle_live; // ... to that of an early live reading
+#endif
   uint32_t waited; // ... of the address out now
   uint32_t at;     // when its select lines changed
   const sa_visit_t *out; // the address out now

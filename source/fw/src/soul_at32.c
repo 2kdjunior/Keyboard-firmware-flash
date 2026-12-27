@@ -981,6 +981,9 @@ static sa_block_t sa_stage;
 #if defined(SA_CHAIN)
 // Learnt settle: what is added up for each multiplexer (ADC input)
 #define SA_LEARN_SETS 16
+#if defined(SA_EARLY_LIVE)
+#define SA_EARLY_ROWS 8 // most rows of a board with early live readings
+#endif
 typedef struct {
   float n, s, e, ss, se, ee; // s: step from the address before, e: error
 } sa_learn_set_t;
@@ -1016,6 +1019,26 @@ typedef struct {
     uint8_t state, level, key;
     bool banks; // sets 8..15: another bank before (counter boards)
   } learn;
+#if defined(SA_EARLY_LIVE)
+  struct {
+    uint8_t at[SA_EARLY_ROWS][SA_LEARN_SETS]; // the key (its place in the
+                                              // scan) of a row on an input
+    // (measuring: sums for the 1st, 2nd and 3rd key of a visit)
+    sa_learn_set_t set[SA_LEARN_SETS][SA_LIVE_KEYS];
+    float noise; // the readings' own, squared, added up
+    uint32_t shots;
+    uint16_t testing; // us
+    uint8_t level;
+    bool rows; // this board switches the power of its rows
+    bool due;  // to be measured
+    // In use: the inputs that may be read early, and for each what to put on
+    // the reading: this much of itself, less this much of the row before's
+    uint16_t good;
+    struct {
+      int16_t own, last; // 1/65536
+    } fix[SA_LEARN_SETS][SA_LIVE_KEYS], next[SA_LEARN_SETS][SA_LIVE_KEYS];
+  } early;
+#endif
 } sa_chain_ram_t;
 #endif
 
@@ -1303,6 +1326,16 @@ SA_COLD static bool sa_chain_load(void) {
     v->op = (uint8_t)o;
     v->ops = (uint8_t)n;
   }
+#if defined(SA_EARLY_LIVE)
+  r->early.rows = r->power && w->nstages == 1 && h->visits <= SA_EARLY_ROWS &&
+                  w->src.ninputs <= SA_LEARN_SETS;
+  if (r->early.rows) {
+    memset(r->early.at, SA_NONE, sizeof(r->early.at));
+    for (uint32_t c = 0, j = 0; c < h->visits; c++)
+      for (uint32_t i = 0; i < h->visit[c].n; i++, j++)
+        r->early.at[c][sa_site_input(sa_order_site[j])] = (uint8_t)j;
+  }
+#endif
   // (Two scans' worth, live reading included, on top)
   r->stall_ms = (uint16_t)(SA_CHAIN_STALL_MS +
                            h->visits * r->bank_us / 500u);
@@ -1310,6 +1343,11 @@ SA_COLD static bool sa_chain_load(void) {
 }
 
 static uint32_t sa_learnt_us(void);
+#if defined(SA_EARLY_LIVE)
+static void sa_early_start(void);
+static uint32_t sa_early_fix(uint32_t row, uint32_t j, uint32_t k,
+                             uint32_t raw16);
+#endif
 
 // The settle in use: the owner's (op 21), the learnt one, or the default
 SA_COLD static void sa_chain_settle(void) {
@@ -1330,6 +1368,9 @@ SA_COLD static void sa_chain_settle(void) {
   r->hw.settle = us * SA_HW_CYCLES_PER_US;
   r->hw.settle_bank = bank * SA_HW_CYCLES_PER_US;
   sa_hw_chain_hold(false);
+#if defined(SA_EARLY_LIVE)
+  sa_early_start();
+#endif
 }
 
 // The finished columns go to the matrix's side. One that is being read again
@@ -1365,13 +1406,39 @@ static uint32_t sa_live_tail;
 static struct {
   uint8_t key[ANALOG_LIVE_KEYS];
   uint8_t n, every;
+#if defined(SA_EARLY_LIVE)
+  uint8_t at[ANALOG_LIVE_KEYS]; // its place in the scan
+#endif
 } sa_live_set;
+#if defined(SA_EARLY_LIVE)
+// Live readings that did not agree with the scan's own (sa_live_agree): 1 = no
+// more early ones, 2 = none at all, until the next power-up
+static uint8_t sa_live_bad;
+
+// May live address `s` be read early right after row `c`? (Only then is it
+// known what is left there: every key of it has one before it)
+SA_COLD static bool sa_early_ok(uint32_t s, uint32_t c) {
+  const sa_chain_ram_t *const r = &sa_ram.chain;
+  const uint32_t keys = r->hw.live_keys[s];
+  for (uint32_t k = 0; k < keys >> 24; k++) {
+    uint32_t i = 0;
+    while (sa_live_set.key[i] != (uint8_t)(keys >> (8 * k)))
+      i++;
+    const uint32_t in = sa_site_input(sa_order_site[sa_live_set.at[i]]);
+    if (!((r->early.good >> in) & 1) || r->early.at[c][in] == SA_NONE)
+      return false;
+  }
+  return true;
+}
+#endif
 
 // The order everything is read in (under sa_hw_chain_hold). Every address
 // comes once a scan. With live addresses:
 // - selects on pins can jump anywhere: after every `every` addresses (8 on
 //   the board, with more as many times more: the other keys must not wait
 //   longer than they did with the old walk) one live address, in turn
+// - where live readings may be early (below) the addresses are few and slow: a
+//   live one after each but its own (every `every`th time if not early)
 // - a counter or shift register only goes forward: the scan is made in `k`
 //   sweeps over it, each with every k-th step, and each sweep reads all the
 //   live addresses on its way
@@ -1385,7 +1452,40 @@ SA_COLD static void sa_chain_order(uint32_t every) {
       at = at + 1u < h->sched_n ? at + 1u : 0;
     due = h->sched[at];
   }
+#if defined(SA_EARLY_LIVE)
+  const bool rows = live && sa_ram.chain.early.good;
+  // (Behind a counter every key is far away: one or two held keys are read as
+  // often as moving ones, their let-go starts from there. With more the others
+  // would wait too long)
+  if (h->step.clock != SA_NONE && live <= 2)
+    every = 1;
+#endif
   const uint32_t gap = every * ((h->visits + 7u) / 8u);
+#if defined(SA_EARLY_LIVE)
+  if (rows) {
+    uint32_t s = 0, g = 0;
+    // (as many scans as addresses: each gets its turn after each row)
+    for (uint32_t p = 0; p < live; p++)
+      for (uint32_t i = 0; i < h->visits; i++) {
+        h->sched[n++] = (uint8_t)i;
+        // The next in turn, or one after it that may be read early here
+        uint32_t pick = SA_NONE, code = 0;
+        for (uint32_t k = 0; k < live && !code; k++) {
+          const uint32_t l = (s + k) % live;
+          if (h->live[l].to == h->visit[i].to)
+            continue;
+          if (sa_early_ok(l, i))
+            pick = l, code = SA_SCHED_EARLY;
+          else if (pick == SA_NONE)
+            pick = l;
+        }
+        if (pick == SA_NONE || (!code && ++g % every))
+          continue;
+        h->sched[n++] = (uint8_t)(SA_SCHED_LIVE + pick + code);
+        s = pick + 1u;
+      }
+  } else
+#endif
   if (h->step.clock == SA_NONE || !live) {
     for (uint32_t i = 0, g = 0; i < h->visits; i++) {
       h->sched[n++] = (uint8_t)i;
@@ -1398,6 +1498,9 @@ SA_COLD static void sa_chain_order(uint32_t every) {
     uint32_t k = (h->visits + 16u * every - 1u) / (16u * every);
     if (k < 3u - every)
       k = 3u - every;
+#if defined(SA_EARLY_LIVE)
+    k += every - 1u;
+#endif
     if (k > 8)
       k = 8;
     for (uint32_t p = 0; p < k; p++) {
@@ -1503,10 +1606,53 @@ SA_COLD static uint32_t sa_visit_of(uint32_t j) {
 #if defined(MATRIX_LIVE)
 static bool sa_live_on(void) { return !soul_settings->live_off; }
 
+#if defined(SA_EARLY_LIVE)
+// Does a live reading say the same as the scan's own of that key? While the
+// key stands still the scan's reading is compared with the live ones before
+// and after it. Off by SA_AGREE_MOST counts on average (twice that where
+// both waited as long): no more early ones, or none at all.
+#define SA_AGREE_N 16
+#define SA_AGREE_MOST 4 // counts
+static struct {
+  uint32_t seq;
+  int32_t was, sum; // 1/16 counts
+  uint8_t n;
+} sa_agree[ANALOG_LIVE_KEYS];
+
+SA_COLD static void sa_live_agree(uint32_t k, int32_t raw16, bool early) {
+  const uint32_t j = sa_live_set.at[k];
+  uint32_t c = 0;
+  while (sa_col_start[c + 1] <= j)
+    c++;
+  const uint32_t seq = sa_ram.chain.hw.seq[c];
+  const int32_t was = sa_agree[k].was, d = raw16 - was;
+  if (sa_agree[k].seq && seq != sa_agree[k].seq && d < 8 * 16 && d > -8 * 16) {
+    sa_agree[k].sum += (int32_t)sa_order_val[j] * 16 - (raw16 + was) / 2;
+    if (++sa_agree[k].n == SA_AGREE_N) {
+      const int32_t most = SA_AGREE_MOST * 16 * SA_AGREE_N;
+      const int32_t sum = sa_agree[k].sum < 0 ? -sa_agree[k].sum : sa_agree[k].sum;
+      if (sum > (early ? most : 2 * most)) {
+        sa_live_bad = early ? 1 : 2;
+        sa_ram.chain.early.good = 0;
+        sa_live_set.n = 0xFF; // (the order is made again)
+      }
+      sa_agree[k].n = 0;
+      sa_agree[k].sum = 0;
+    }
+  }
+  sa_agree[k].seq = seq;
+  sa_agree[k].was = raw16;
+}
+#endif
+
 SA_COLD void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   sa_chain_t *const h = &sa_ram.chain.hw;
   if (sa_state != 1 || !sa_chain_started)
     return;
+#if defined(SA_EARLY_LIVE)
+  if (sa_live_bad > 1)
+    n = 0;
+#endif
   if (!sa_live_on())
     n = 0;
   if (n == sa_live_set.n && every == sa_live_set.every &&
@@ -1515,6 +1661,9 @@ SA_COLD void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   memcpy(sa_live_set.key, keys, n);
   sa_live_set.n = (uint8_t)n;
   sa_live_set.every = (uint8_t)every;
+#if defined(SA_EARLY_LIVE)
+  memset(sa_agree, 0, sizeof(sa_agree));
+#endif
 
   // Keys on the same address share a visit. (Few keys on an address: more
   // addresses, each is short)
@@ -1528,6 +1677,9 @@ SA_COLD void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
       j++;
     if (j == sa_order_n)
       continue;
+#if defined(SA_EARLY_LIVE)
+    sa_live_set.at[k] = (uint8_t)j;
+#endif
     c = sa_visit_of(j);
     // In the order of the addresses (a counter meets them so)
     while (s < used && at[s] < c)
@@ -1576,12 +1728,32 @@ bool analog_live_take(analog_live_t *out) {
     const sa_live_t *const r = &h->ring[sa_live_tail % SA_LIVE_RING];
     out->cycles = r->cyc;
     out->n = (uint8_t)(r->keys >> 24);
+#if defined(SA_EARLY_LIVE)
+    const sa_visit_t *const before = r->before;
+    const uint32_t row = (uint32_t)(before - h->visit);
+#endif
     for (uint32_t k = 0; k < out->n && k < SA_LIVE_KEYS; k++) {
       uint32_t sum = 0;
       for (uint32_t i = 0; i < SA_LIVE_READS; i++)
         sum += r->v[k * SA_LIVE_READS + i];
       out->key[k] = (uint8_t)(r->keys >> (8 * k));
-      out->raw16[k] = (uint16_t)sa_to_value(sum * 16u / SA_LIVE_READS, 16);
+      sum = sum * 16u / SA_LIVE_READS;
+#if defined(SA_EARLY_LIVE)
+      uint32_t s = 0;
+      while (s < sa_live_set.n && s < ANALOG_LIVE_KEYS &&
+             sa_live_set.key[s] != out->key[k])
+        s++;
+      if (s >= sa_live_set.n || s == ANALOG_LIVE_KEYS)
+        out->n = 0; // (off the list since)
+      else if (before)
+        sum = sa_early_fix(row, sa_live_set.at[s], k, sum);
+      if (!sum) // (not known what was there before)
+        out->n = 0;
+      if (!out->n)
+        break;
+      sa_live_agree(s, (int32_t)sum, before != NULL);
+#endif
+      out->raw16[k] = (uint16_t)sa_to_value(sum, 16);
     }
     sa_live_tail++;
     // (Written over meanwhile: the next one)
@@ -1602,6 +1774,16 @@ SA_COLD static bool sa_live_command(const uint8_t *in, uint8_t *out) {
     out[1] = 4;
   out[2] = sa_live_on();
   out[3] = sa_chain_started;
+#if defined(SA_EARLY_LIVE)
+  // How long an early live reading waits (us, 0 = they wait as long as any),
+  // the wait being measured, and what did not agree (1, 2)
+  const sa_chain_ram_t *const r = &sa_ram.chain;
+  if (sa_chain_started) {
+    out[4] = r->early.good ? (uint8_t)(r->hw.settle_live / SA_HW_CYCLES_PER_US) : 0;
+    out[5] = r->early.due ? (uint8_t)r->early.testing : 0;
+  }
+  out[6] = sa_live_bad;
+#endif
   return true;
 }
 #endif
@@ -1738,6 +1920,16 @@ SA_COLD static void sa_learn_start(bool forget) {
 
 static float sa_absf(float x) { return x < 0 ? -x : x; }
 
+// (w: 1, or what the part of `e` that has nothing to do with `x` goes with)
+static void sa_learn_add(sa_learn_set_t *a, float x, float e, float w) {
+  a->n += w * w;
+  a->s += x * w;
+  a->e += e * w;
+  a->ss += x * x;
+  a->se += x * e;
+  a->ee += e * e;
+}
+
 // A set's result: 1 clean, -1 not (twice as sure: it is asked every round), 0
 // more readings needed, 2 too close to the limit to be worth more. *var: the
 // noise
@@ -1817,6 +2009,130 @@ SA_COLD static void sa_learn_done(int32_t clean, float noise, float left) {
   sa_chain_settle();
 }
 
+#if defined(SA_EARLY_LIVE)
+//--------------------------------------------------------------------+
+// Early live reading (round 9): on a board that switches the power of its
+// rows a row takes 150 to 200 us to settle, so a key read live cost the others
+// most of a row's time and came round every half millisecond. What a reading
+// is made of sooner than that is simple: `last` of the reading of the row
+// before (its sensor dying away) and all but `own` of the key's own (its
+// sensor still coming up). Both shares are the same for every key of an ADC
+// input, whatever is pressed. The keyboard measures them itself as it does the
+// settle (pairs of readings between scans while nobody types), at 3/8 of the
+// settle in use, and takes them off every live reading. Where a line does not
+// go through the points (another kind of board), 1/2 and 3/4 are tried, and
+// failing that a live reading waits as long as any. An input with one key has
+// nothing to measure by: that key waits too.
+//
+// While you play, sa_live_agree compares the live readings with the scan's.
+//--------------------------------------------------------------------+
+
+#define SA_EARLY_SURE 0.002f // each share is known to this, twice the deviation
+#define SA_EARLY_MOST 0.12f  // and is not more than this
+#define SA_EARLY_SHOTS 2000u // give an input up after so many of each
+
+static void sa_early_test(uint32_t level) {
+  static const uint8_t part[] = {3, 4, 6}; // 8ths of the settle
+  sa_chain_ram_t *const r = &sa_ram.chain;
+  memset(r->early.set, 0, sizeof(r->early.set));
+  r->early.noise = 0;
+  r->early.shots = 0;
+  r->early.level = (uint8_t)level;
+  r->early.testing =
+      (uint16_t)(r->hw.settle / SA_HW_CYCLES_PER_US * part[level] / 8u);
+}
+
+SA_COLD static void sa_early_start(void) {
+  sa_chain_ram_t *const r = &sa_ram.chain;
+  r->early.good = 0;
+  sa_live_set.n = 0xFF; // (the order is made again)
+  r->early.due = r->early.rows && !sa_live_bad;
+  sa_early_test(0);
+}
+
+// A live reading of key `j`, the `k`th of its visit, right after `row`, made
+// what it would have been later (0: it is not known what was there before)
+static uint32_t sa_early_fix(uint32_t row, uint32_t j, uint32_t k,
+                             uint32_t raw16) {
+  const sa_chain_ram_t *const r = &sa_ram.chain;
+  const uint32_t in = sa_site_input(sa_order_site[j]);
+  if (row >= r->hw.visits || r->early.at[row][in] == SA_NONE)
+    return 0;
+  const int32_t last = (int32_t)sa_order_val[r->early.at[row][in]] * 16;
+  const int32_t v = (int32_t)raw16 +
+                    (((int32_t)raw16 * r->early.fix[in][k].own -
+                      last * r->early.fix[in][k].last) >>
+                     16);
+  return (uint32_t)M_MAX(1, M_MIN(v, SA_ADC_MAX * 16));
+}
+
+// A round of shots is over: are the shares known?
+SA_COLD static void sa_early_round(void) {
+  sa_chain_ram_t *const r = &sa_ram.chain;
+  // The noise an average of 4 less one of 6 should have
+  const float noise = r->early.noise / (float)r->early.shots * (5.0f / 12.0f);
+  uint32_t good = 0;
+  for (uint32_t in = 0; in < SA_LEARN_SETS; in++) {
+    if (!((r->learn.need & ~r->learn.alone) >> in & 1))
+      continue;
+    // Where the keys of this input rest
+    float rest = 0, keys = 0;
+    for (uint32_t j = 0; j < sa_order_n; j++)
+      if (sa_site_input(sa_order_site[j]) == in)
+        rest += (float)sa_order_val[j], keys += 1.0f;
+    rest /= keys;
+    bool sure = true, never = false;
+    for (uint32_t k = 0; k < SA_LIVE_KEYS; k++) {
+      const sa_learn_set_t *const a = &r->early.set[in][k];
+      // reading - key = last x (before - key) + own x key
+      const float n = a->n / (rest * rest);
+      if (n < SA_LEARN_LEAST) {
+        sure = false;
+        break;
+      }
+      const float ms = a->s / a->n, me = a->e / a->n;
+      const float sxx = a->ss - ms * a->s, sxy = a->se - ms * a->e;
+      const float last = sxx > 1.0f ? sxy / sxx : 0;
+      const float own = me - last * ms;
+      const float var = (a->ee - me * a->e - last * sxy) / (n - 2.0f);
+      if (sxx <= 1.0f ||
+          4.0f * var > SA_EARLY_SURE * SA_EARLY_SURE * sxx) {
+        sure = false;
+        break;
+      }
+      if (sa_absf(last) > SA_EARLY_MOST || sa_absf(own) > SA_EARLY_MOST ||
+          var > 2.0f * noise + 2.0f) {
+        // Not like that so soon: later, or not this input
+        if (r->early.level < 2) {
+          sa_early_test(r->early.level + 1u);
+          return;
+        }
+        never = true;
+        break;
+      }
+      const float all = 65536.0f / (1.0f - last + own);
+      // (in use only from the end of all of it on)
+      r->early.next[in][k].own = (int16_t)(all - 65536.0f);
+      r->early.next[in][k].last = (int16_t)(all * last);
+    }
+    if (never)
+      continue;
+    if (sure)
+      good |= 1u << in;
+    else if (r->early.shots < SA_EARLY_SHOTS * SA_LEARN_SETS)
+      return;
+  }
+  sa_hw_chain_hold(true);
+  memcpy(r->early.fix, r->early.next, sizeof(r->early.fix));
+  r->hw.settle_live = r->early.testing * SA_HW_CYCLES_PER_US;
+  sa_hw_chain_hold(false);
+  r->early.good = (uint16_t)good;
+  r->early.due = false;
+  sa_live_set.n = 0xFF;
+  r->learn.idle = timer_read();
+}
+#endif
+
 // Pairs of readings of one key (about 0.15 ms, 1 ms with row power switches),
 // at most every third scan and only while nothing moves. One key a time: the
 // first conversion after the wait has the least time of all in a scan, and a
@@ -1827,15 +2143,26 @@ SA_COLD static void sa_learn_task(void) {
 #endif
   sa_chain_ram_t *const r = &sa_ram.chain;
   sa_chain_t *const h = &r->hw;
-  if (r->learn.state == SA_LEARN_USED) {
+#if defined(SA_EARLY_LIVE)
+  const bool early = r->learn.state == SA_LEARN_USED && r->early.due;
+#else
+  const bool early = false;
+#endif
+  if (r->learn.state == SA_LEARN_USED && !early) {
     // Check it again now and then
     if (sa_learnt_us() && timer_elapsed(r->learn.idle) > SA_LEARN_AGAIN_MS) {
       r->learn.state = SA_LEARN_CHECKS;
       sa_learn_test(sa_learnt_us());
+#if defined(SA_EARLY_LIVE)
+      // (What is in use stays until there is something newer)
+      r->early.due = r->early.rows && !sa_live_bad;
+      sa_early_test(0);
+#endif
     }
     return;
   }
-  if ((r->learn.state != SA_LEARN_RUNS && r->learn.state != SA_LEARN_CHECKS) ||
+  if ((r->learn.state != SA_LEARN_RUNS && r->learn.state != SA_LEARN_CHECKS &&
+       !early) ||
       sa_frames - r->learn.frame < 2)
     return;
   r->learn.frame = sa_frames;
@@ -1878,11 +2205,29 @@ SA_COLD static void sa_learn_task(void) {
   from.osq1 = to.osq1 = 0;
   from.n = to.n = 1;
 
-  const uint32_t lng = sa_learn_long();
-  uint16_t fast, slow[6];
+  uint32_t lng = sa_learn_long(), sht = r->learn.testing;
+  uint16_t slow[6];
+#if defined(SA_EARLY_LIVE)
+  // (As a live reading comes about: the row before settled as ever, the
+  // readings of the 1st, 2nd and 3rd key one after the other. The input's
+  // number in the sequence's third word stays clear of its length)
+  uint16_t shot[SA_LIVE_KEYS * SA_LIVE_READS];
+#define fast shot[0]
+  if (early) {
+    if (alone)
+      return; // (nothing to tell its row before from)
+    lng = r->hw.settle / SA_HW_CYCLES_PER_US;
+    sht = r->early.testing;
+    to.osq2 = to.osq3;
+    to.osq1 = (SA_LIVE_KEYS * SA_LIVE_READS - 1u) << 20;
+    to.n = SA_LIVE_KEYS * SA_LIVE_READS;
+  }
+#else
+  uint16_t fast;
+#endif
   sa_hw_chain_pause();
   bool ok = sa_hw_chain_shot(&from, lng, &fast) &&
-            sa_hw_chain_shot(&to, r->learn.testing, &fast);
+            sa_hw_chain_shot(&to, sht, &fast);
   to.osq1 = 5u << 20; // (six of them: hardly any noise of its own)
   to.n = 6;
   ok = ok && sa_hw_chain_shot(&to, lng, slow);
@@ -1897,15 +2242,27 @@ SA_COLD static void sa_learn_task(void) {
     r->learn.idle = timer_read();
     return;
   }
+#if defined(SA_EARLY_LIVE)
+#undef fast
+  if (early) {
+    for (uint32_t k = 0; k < SA_LIVE_KEYS; k++) {
+      float sum = 0;
+      for (uint32_t i = 0; i < SA_LIVE_READS; i++)
+        sum += (float)shot[k * SA_LIVE_READS + i];
+      sa_learn_add(&r->early.set[in][k], (float)step,
+                   sum * (1.0f / SA_LIVE_READS) - now, now);
+    }
+    for (uint32_t i = 0; i < 6; i++)
+      r->early.noise += ((float)slow[i] - now) * ((float)slow[i] - now) * 0.2f;
+    if (++r->early.shots % sa_order_n == 0)
+      sa_early_round();
+    return;
+  }
+  const uint16_t fast = shot[0];
+#endif
   sa_learn_set_t *const a =
       &r->learn.set[in + (!alone && from.bank != to.bank ? 8u : 0u)];
-  const float x = (float)step, e = (float)fast - now;
-  a->n += 1.0f;
-  a->s += x;
-  a->e += e;
-  a->ss += x * x;
-  a->se += x * e;
-  a->ee += e * e;
+  sa_learn_add(a, (float)step, (float)fast - now, 1.0f);
 
   // Once a round: is it answered?
   if (++r->learn.shots % sa_order_n)

@@ -277,10 +277,183 @@ static void ok(bool c, const char *what) {
   printf("%s %s\n", c ? "ok  " : "FAIL", what);
 }
 
+// ---- early live reading (rows with switched power) --------------------------
+static double run_early(double s) {
+  const double from = now_us;
+  while (sa_ram.chain.early.due && sa_ram.chain.learn.state == SA_LEARN_USED &&
+         now_us - from < s * 1e6) {
+    scan();
+    sa_chain_task();
+  }
+  return (now_us - from) / 1e6;
+}
+// Key `j` at `level` over a row whose key of that input is at `before`: a live
+// reading as the `k`th of its visit, put right, less what the scan reads.
+// (No noise: what is left is the error of what was learnt)
+static double early_error(uint32_t j, uint32_t row, uint32_t k, double level,
+                          double before) {
+  const uint32_t in = sa_site_input(sa_order_site[j]);
+  const double t = sa_ram.chain.hw.settle_live / 216.0, s = sa_ram.chain.hw.settle / 216.0;
+  double v = 0;
+  for (uint32_t i = 0; i < SA_LIVE_READS; i++) {
+    const double at = t + (k * SA_LIVE_READS + i) * 41 / 27.0;
+    v += (level * (1 - exp(-at / B.tau[in])) + before * exp(-at / B.tau_off[in])) / SA_LIVE_READS;
+  }
+  const double scan = level * (1 - exp(-s / B.tau[in])) + before * exp(-s / B.tau_off[in]);
+  uint16_t *const p = &sa_order_val[sa_ram.chain.early.at[row][in]], was = *p;
+  *p = (uint16_t)lround(before);
+  const uint32_t x = sa_early_fix(row, j, k, (uint32_t)lround(v * 16));
+  *p = was;
+  return x / 16.0 - scan;
+}
+
+static void rows_board(uint32_t r) {
+  memset(&settings, 0, sizeof(settings));
+  memset(&B, 0, sizeof(B));
+  sa_live_bad = 0;
+  load(ROWS);
+  const double tau = 13 * (0.7 + 1.3 * rnd()), spread = 20 + 50 * rnd();
+  B.noise = 0.8 + 2.2 * rnd();
+  for (uint32_t i = 0; i < 16; i++) {
+    B.tau[i] = tau * (0.85 + 0.3 * rnd());
+    // (every third board: the row before goes sooner than the new one comes)
+    B.tau_off[i] = B.tau[i] * (r % 3 == 2 ? 0.8 + 0.15 * rnd() : 1);
+  }
+  for (uint32_t k = 0; k < nkeys; k++)
+    B.level[k] = 2700 + spread * gauss();
+}
+
+static double tau_most(void) {
+  double x = 0;
+  for (uint32_t i = 0; i < 14; i++)
+    x = fmax(x, B.tau[i]);
+  return x;
+}
+
+static void early_boards(uint32_t runs) {
+  uint32_t used = 0, bad = 0, inputs = 0;
+  double worst = 0, wait = 0, took = 0;
+  char msg[256];
+  for (uint32_t r = 0; r < runs; r++) {
+    rows_board(r);
+    begin();
+    run(3600);
+    const double t = run_early(600);
+    if (!sa_ram.chain.early.good) {
+      printf("  run %u: none (learner state %u, wait %.0f us, slowest %.0f us, noise %.1f)\n", r,
+             sa_ram.chain.learn.state, sa_ram.chain.hw.settle / 216.0, tau_most(), B.noise);
+      continue;
+    }
+    used++;
+    took += t;
+    wait += sa_ram.chain.hw.settle_live / 216.0 / (sa_ram.chain.hw.settle / 216.0);
+    double most = 0;
+    for (uint32_t j = 0; j < sa_order_n; j++) {
+      const uint32_t in = sa_site_input(sa_order_site[j]);
+      if (!((sa_ram.chain.early.good >> in) & 1))
+        continue;
+      inputs++;
+      for (uint32_t row = 0; row < sa_ram.chain.hw.visits; row++) {
+        const uint32_t q = sa_ram.chain.early.at[row][in];
+        if (q == SA_NONE || q == j)
+          continue;
+        // Both keys anywhere from up to all the way down (700 counts, INVERT)
+        for (uint32_t c = 0; c < 4 * SA_LIVE_KEYS; c++) {
+          const double x = early_error(j, row, c / 4, B.level[sa_order_key[j]] - 700 * (c & 1),
+                                       B.level[sa_order_key[q]] - 350 * (c & 2));
+          most = fabs(x) > most ? fabs(x) : most;
+        }
+      }
+    }
+    worst = most > worst ? most : worst;
+    if (most > 5) {
+      bad++;
+      printf("  run %u: %.1f counts off, waits %.0f of %.0f us\n", r, most,
+             sa_ram.chain.hw.settle_live / 216.0, sa_ram.chain.hw.settle / 216.0);
+    }
+  }
+  snprintf(msg, sizeof(msg),
+           "early live readings: %u of %u boards with power rows, after %.0f %% of the settle, %.0f s to learn; "
+           "%u keys at every depth over keys at every depth: at most %.1f counts off",
+           used, runs, used ? 100 * wait / used : 0, used ? took / used : 0, inputs, worst);
+  ok(used * 2 >= runs && !bad, msg);
+}
+
+// The live reading and the scan stop agreeing: found out from a key held down
+static uint32_t agree(double early_off, double late_off, uint32_t scans) {
+  const uint8_t key = sa_order_key[20];
+  const uint32_t j = 20;
+  sa_chain_t *const h = &sa_ram.chain.hw;
+  analog_live_t out;
+  uint32_t n = 0;
+  for (const uint8_t was = sa_live_bad; n < scans && sa_live_bad == was; n++) {
+    analog_live_set(&key, 1, 1);
+    const uint32_t c = sa_visit_of(j);
+    scan();
+    if (!h->live_n)
+      break;
+    for (uint32_t i = 0; i < h->sched_n; i++) {
+      const uint32_t e = h->sched[i];
+      if (e < SA_SCHED_LIVE)
+        continue;
+      const bool early = e & SA_SCHED_EARLY;
+      const uint32_t row = h->sched[i - 1];
+      if (row == c)
+        ok(false, "a live reading right after its own row");
+      sa_live_t *const to = &h->ring[h->live_head % SA_LIVE_RING];
+      to->before = early ? &h->visit[row] : NULL;
+      to->keys = h->live_keys[0];
+      // (what the pins would give: the reading before it is put right)
+      const uint32_t in = sa_site_input(sa_order_site[j]);
+      const double last = early ? sa_order_val[sa_ram.chain.early.at[row][in]] : 0;
+      const double own = early ? sa_ram.chain.early.fix[in][0].own / 65536.0 : 0;
+      const double off = early ? sa_ram.chain.early.fix[in][0].last / 65536.0 : 0;
+      const double v = (sa_order_val[j] + (early ? early_off : late_off) + last * off) / (1 + own);
+      for (uint32_t k = 0; k < SA_LIVE_READS; k++)
+        to->v[k] = (uint16_t)lround(v + B.noise * gauss());
+      h->live_head++;
+      analog_live_take(&out);
+      if (!sa_live_bad && fabs(out.raw16[0] / 16.0 - sa_order_val[j] - (early ? early_off : late_off)) > 8 * B.noise + 1)
+        ok(false, "a live reading that is not its key's");
+    }
+  }
+  return n;
+}
+static void early_disagrees(void) {
+  char msg[200];
+  do {
+    rows_board(0);
+    B.noise = 1.5;
+    begin();
+    run(3600);
+    run_early(600);
+  } while (!((sa_ram.chain.early.good >> sa_site_input(sa_order_site[20])) & 1));
+  agree(0, 0, 20000);
+  ok(!sa_live_bad, "live readings that agree: early ones for 20,000 scans of a held key");
+  agree(1.5, 0, 20000);
+  ok(!sa_live_bad, "... and 1.5 counts off is close enough");
+  uint32_t n = agree(8, 0, 200);
+  snprintf(msg, sizeof(msg), "early ones 8 counts off: they wait as long as any after %u scans", n);
+  ok(sa_live_bad == 1 && n < 60, msg);
+  agree(8, 0, 2000);
+  ok(sa_live_bad == 1 && sa_ram.chain.hw.live_n == 1 && !sa_ram.chain.early.good,
+     "... which agree, so there are live readings still");
+  n = agree(0, 12, 200);
+  ok(sa_live_bad == 2 && n < 60, "those 12 counts off too: no live readings at all");
+  analog_live_set(&sa_order_key[20], 1, 1);
+  ok(sa_ram.chain.hw.live_n == 0, "... the plain scan");
+  sa_live_bad = 0;
+}
+
 int main(int argc, char **argv) {
   const uint32_t runs = argc > 1 ? (uint32_t)atoi(argv[1]) : 10;
   char msg[256];
   srand(7);
+  if (getenv("EARLY")) { // only these
+    early_boards(runs);
+    early_disagrees();
+    return failed != 0;
+  }
   for (uint32_t kind = 0; kind < KINDS; kind++) {
     uint32_t used = 0, unclear = 0, shorter = 0, longer = 0, bad = 0, open = 0;
     double took = 0, longest = 0, sum = 0, worst = 0, dflt = 0;
@@ -336,6 +509,9 @@ int main(int argc, char **argv) {
              100 * worst, took / runs, longest);
     ok(!bad && !open && shorter * 5 >= runs, msg);
   }
+
+  early_boards(runs);
+  early_disagrees();
 
   // A key that moves: nothing is measured meanwhile, and it goes on after it
   memset(&settings, 0, sizeof(settings));

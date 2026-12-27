@@ -8,6 +8,7 @@
 #define SOUL_AT32_UNIVERSAL 1
 #define SA_CHAIN 1
 #define MATRIX_LIVE 1
+#define SA_EARLY_LIVE 1
 #define ANALOG_HAS_COLUMN_HOOK 1
 #define ANALOG_MAX_COLUMNS 16
 #define ANALOG_LIVE_KEYS 6
@@ -29,8 +30,8 @@ bool wear_leveling_write(uint32_t addr, const void *buf, uint32_t len);
 typedef struct {
   uint32_t cycles;
   uint8_t n;
-  uint8_t key[4];
-  uint16_t raw16[4];
+  uint8_t key[3];
+  uint16_t raw16[3];
 } analog_live_t;
 
 uint32_t timer_read(void);
