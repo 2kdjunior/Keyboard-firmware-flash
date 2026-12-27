@@ -154,7 +154,8 @@ export class Keyboard {
         else out[i++] = a & 255;
       }
       const r = await this.tx(out);
-      if (r[0] !== id) throw new Error(`The keyboard refused command 0x${id.toString(16)}`);
+      if (r[0] === 0xff) throw new Error(`The keyboard refused command 0x${id.toString(16)}`);
+      if (r[0] !== id) throw new Error("The keyboard did not answer");   // (the answer to another command)
       return r;
     };
     const p = this.queue.then(run, run);
@@ -691,22 +692,25 @@ export function encodeSoulKey(k) {
 // WebHID transport (browser only)
 export async function webHidTransport(device) {
   if (!device.opened) await device.open();
-  let waiting = null;
+  // late: a command was given up on, and its answer may still come. It must not
+  // be taken for the next one's (settings of other keys), so a plain question
+  // goes first and everything before its answer is thrown away
+  let waiting = null, late = false, lateId = 0;
   device.addEventListener("inputreport", (e) => {
     if (waiting) {
       const w = waiting;
-      waiting = null;
       w(new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength).slice(0, 64));
     }
   });
-  return (out) =>
+  const ask = (out, mine = (r) => r[0] === out[0] || r[0] === 0xff) =>
     new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        waiting = null;
+        waiting = null; late = true;
         reject(new Error("The keyboard did not answer"));
       }, 1500);
       waiting = (r) => {
-        clearTimeout(timer);
+        if (!mine(r)) return;
+        clearTimeout(timer); waiting = null;
         resolve(r);
       };
       device.sendReport(0, out).catch((e) => {
@@ -715,4 +719,14 @@ export async function webHidTransport(device) {
         reject(e);
       });
     });
+  return async (out) => {
+    if (late) {
+      const id = lateId === CMD.FIRMWARE_VERSION ? CMD.GET_PROFILE : CMD.FIRMWARE_VERSION, q = new Uint8Array(64);
+      q[0] = id;
+      await ask(q, (r) => r[0] === id);
+      late = false;
+    }
+    lateId = out[0];
+    return ask(out);
+  };
 }
