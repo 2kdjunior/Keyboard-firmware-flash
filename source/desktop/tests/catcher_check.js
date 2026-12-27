@@ -44,7 +44,13 @@ app.whenReady().then(() => srv.listen(0, "127.0.0.1", () => {
   let threw = false;
   try { openCatcher("http://example.com/", () => {}); } catch { threw = true; }
   ok(threw, "refuses a plain-http address on the internet");
-  setTimeout(() => {
+  // Up to 25 s for the two files on a busy computer, then two more seconds for anything that should not have come.
+  const t0 = Date.now();
+  const look = () => {
+    if (got.length < 2 && Date.now() - t0 < 25000) return void setTimeout(look, 200);
+    setTimeout(judge, 2000);
+  };
+  const judge = () => {
     const names = got.map((g) => g.name).sort();
     console.log("     caught:", names.join(", "), "in", folder);
     ok(got.some((g) => g.size === listed.length && fs.readFileSync(g.file).equals(listed)), "kept the file the update list named (without pressing update)");
@@ -53,5 +59,6 @@ app.whenReady().then(() => srv.listen(0, "127.0.0.1", () => {
     ok(fs.existsSync(path.join(folder, "caught.txt")) && /sha256/.test(fs.readFileSync(path.join(folder, "caught.txt"), "utf8")), "wrote caught.txt with each file's sha256");
     console.log(fails ? `${fails} FAILED` : "all ok");
     app.exit(fails ? 1 : 0);
-  }, 4000);
+  };
+  look();
 }));
