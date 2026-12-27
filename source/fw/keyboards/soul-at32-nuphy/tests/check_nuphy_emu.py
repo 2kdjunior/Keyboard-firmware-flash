@@ -689,6 +689,19 @@ if HAS_LIVE and "--speed" not in sys.argv:
     ok(not held.pressed(W_) and len(held.reports) == n + 1, "W let go: one report")
     held.play(250 * MS)
     ok(held.r32(SYMS["visits"]) & 0xFF == 0 and len(held.reports) == n + 1, "a quarter of a second later nothing is read live")
+    # The program's switch (SCAN 22), kept in the settings
+    r, out = command(held, bytes([0xDE, 22, 0])), held.mem(BUF_OUT, 64)
+    ok(r == 1 and out[1:4] == bytes([0, 1, 1]), f"SCAN 22: on, and it runs ({out[:4].hex()})")
+    r, out = command(held, bytes([0xDE, 22, 1, 0])), held.mem(BUF_OUT, 64)
+    ok(r == 1 and out[1:3] == bytes([0, 0]), "SCAN 22: turned off")
+    held.travel[W_] = lambda us, t0=held.t / US: min(1.0, (us - t0) / 5000)
+    held.play(8 * MS)
+    n0, t0, f0 = held.r32(SYMS["spi_adc_live_reads"]), held.t / US, held.r32(SYMS["spi_adc_frames"])
+    held.play(8 * MS)
+    ok(held.pressed(W_) and held.r32(SYMS["spi_adc_live_reads"]) == n0, "off: W goes down, nothing is read live")
+    ok(command(held, bytes([0xDE, 22, 2])) == 0, "SCAN 22: nonsense is refused")
+    r, out = command(held, bytes([0xB3])), held.mem(BUF_OUT, 64)
+    ok(r == 1 and out[23] & 4 and out[23] & 8 and out[39] == 0, "STATS says that the build has it, and that it was not at fault")
     # Live readings that lie: found out, and the scan alone reads the keys
     for what, bad in (("200 counts off", lambda r: (r & 0xF000) | max(0, (r & 0xFFF) - 200)),
                       ("of another channel", lambda r: r ^ 0x1000)):

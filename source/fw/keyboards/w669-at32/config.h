@@ -28,6 +28,8 @@
 // Keys that are only held: one live reading a scan, so that the other keys come
 // round 10 % later, not 40 (src/soul_at32.c)
 #define SA_LIVE_GAP_HELD 8
+// Live readings are checked against the scan's own (240 bytes of flash)
+#define SA_LIVE_CHECK 1
 #include "../soul-at32/config.h"
 #include "soul_vendor.h"
 
