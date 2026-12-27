@@ -127,9 +127,24 @@ function quiet(steps) {
   return steps.filter((s) => s.k !== "i" || !drop.has(s.key));
 }
 
+// Do all the pieces have the same byte at one place? No program has: then a
+// part of the messages themselves was taken for the file
+function ownHead({ image, n }) {
+  const rows = [];
+  for (let a = 0; a + n <= image.length; a += n) { const r = image.subarray(a, a + n); if (r.some((x) => x && x !== 0xff)) rows.push(r); }
+  if (n < 8 || rows.length < 24) return false;
+  for (let q = 0; q < n; q++) {
+    const had = new Map();
+    for (const r of rows) had.set(r[q], (had.get(r[q]) || 0) + 1);
+    for (const [v, k] of had) if (v && v !== 0xff && k > rows.length * 0.9) return true;
+  }
+  return false;
+}
+
 // A row of pieces as a program: as it is, with every bit flipped, or with the
 // first piece from a message with a longer head in front of it
 function asProgram(c, S) {
+  if (ownHead(c)) return null;
   const good = (b) => { const p = findProgram(b, { deep: false, strict: true }); return p && coherent(b) ? p : null; };
   const flip = (b) => b.map((v) => v ^ 0xff);
   if (good(c.image)?.at === 0) return c.image;
@@ -520,6 +535,8 @@ function wholeNumbers(ctx) {
       if (n === 1) {
         if (echo.length || whole.some((q) => !q.alts.some((z) => z.lit))) throw new LearnError(`One byte (${hx(part)}) in a message that is different for every file follows no rule Soul HE knows.`, "unexplained", { detail: { message: hx(b), at: o, n } });
         if (one?.length && sec.x.g > firstCar(X)) whole.push({ at: o, w: 1, alts: [{ lit: hx(part) }, ...dedupe(one.map((r) => ({ ...r, w: 1, be: false, at: o })))], say: ONE_BYTE });
+        // after the file it may be a check over it: right for the recorded file and for no other
+        else if (sec.x.g > firstCar(X) && !isCommand(sec.x, o)) whole.push({ at: o, w: 1, alts: [{ lit: hx(part) }], stock: ["crc:32:4c11db7:r", "crc:32:1edc6f41:r"].map((fn) => ({ fn, scope: "image", v: evalSum({ fn }, img) })), say: ONE_BYTE });
         else ctx.notes.push(`Byte ${o} of one message (${hx(part)}) is sent as it was recorded; what it means is not known`);
         continue;
       }

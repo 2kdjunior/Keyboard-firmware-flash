@@ -72,6 +72,7 @@ export function makePlan(t, img, { grow = false, turns = null } = {}) {
   // check numbers over the whole image, inside a finished message
   const fillWhole = (tp, b, n) => {
     for (const p of tp.whole || []) {
+      if (p.stock && !p.stock.every((x) => value(x) === x.v)) throw new LearnError(p.say, "ambiguous");   // only known for the recorded file
       let got = null;
       for (const a of p.alts) {
         const c = b.slice(p.at, p.at + p.w);
