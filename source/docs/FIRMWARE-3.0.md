@@ -87,6 +87,11 @@ The same sources and compilers give the same bytes: `python3 tools/build_all.py 
 | `any/stm32f401.bin` | STM32F401 / F411, any start address | 1.18.0 | 97876 | depends on the keyboard | 13720 | `a4fbed072f44889a85a8240ffecd0614784fff5bc0e58b77a4044510d6110e61` |
 | `any/gd32f303.bin` | GD32F303, any start address | 1.18.0 | 87340 | depends on the keyboard | 2680 | `1619fcc399617ea9db637d6fb385f6fba7dbe55799755548afdb2281fb3b8502` |
 | `any/n32g43x.bin` | N32G43x (N32G432 / N32G435), any start address | 1.18.0 | 86616 | depends on the keyboard | 2252 | `8d384cfa11a90992618dd501a3a0d08a5603cd47a6c3ebb884580458bcbae259` |
+| `any/at32f405-small.bin` | Artery AT32F402 / AT32F405, any start address | 1.18.0 | 65408 | depends on the keyboard | 29368 | `5fbc5a2ac15fce476d39d69d5133246d649998d73baa8b79ad38f6e51ed1ab88` |
+| `any/stm32f405-small.bin` | STM32F405 / F407, Geehy APM32F405 / F407, any start address | 1.18.0 | 60628 | depends on the keyboard | 51448 | `f0964202fb898b8d4a32078b1c0b45f50b236615d00bc67164c75df85369b9c7` |
+| `any/stm32f401-small.bin` | STM32F401 / F411, any start address | 1.18.0 | 60048 | depends on the keyboard | 18744 | `0a2f54c209d45176d97162fc7ae4866d22f30ef94ef36f5744f0c16358834989` |
+| `any/gd32f303-small.bin` | GD32F303, any start address | 1.18.0 | 54972 | depends on the keyboard | 4096 | `f6642307f517126eba469cd8d892714c5e1649bf1b7478158229abc5af6dfdbe` |
+| `any/n32g43x-small.bin` | N32G43x (N32G432 / N32G435), any start address | 1.18.0 | 54020 | depends on the keyboard | 3236 | `a8f9e9382cd0aa718cb17c49498146eb881e96f24dcd11c66f02f71912139712` |
 | `any/soul-ch32v.bin` | ch32v30x, starts at 0x08000000 | 1.18.0 | 130188 | 25460 | 3120 | `71e2a379d84357026f0e3f6b550f4df618f41064bd9db72e9e09c471370691a0` |
 | `any/soul-ch32v-96k.bin` | ch32v30x, starts at 0x08000000 | 1.18.0 | 130996 | 16460 | 18656 | `002ffc15c2d6726e2ecf2055b9b9e001ff5956e8ccaf37b5189f3cb4431e7719` |
 | `any/soul-ch32v-xsyd.bin` | ch32v30x, starts at 0x08004000 | 1.18.0 | 130236 | 9028 | 3120 | `1883f7b7ce174515d0fc7029f4395f915f33d9ec78f756147cdfd829b7f8fc49` |

@@ -119,6 +119,7 @@ FILES = [
 # app/firmware/any (docs/ANY-CHIP.md): build.py names these itself
 MOVABLE = {"at32f405": "soul-any-at32f405", "stm32f405": "soul-any-stm32f405", "stm32f401": "soul-any-stm32f401",
            "gd32f303": "soul-any-gd32f303", "n32g43x": "soul-any-n32g43x"}
+MOVABLE |= {f"{chip}-small": f"{kb}-small" for chip, kb in MOVABLE.items()}  # fw/include/soul_small.h
 FIXED = ["soul-ch32v", "soul-ch32v-96k", "soul-ch32v-xsyd", "soul-ch32v-mchose", "soul-hpm", "soul-hpm-sparklink",
          "soul-n32h", "soul-m480", "soul-ch58x", "soul-ch58x-hs"]
 # In app/firmware but built by another tool
@@ -335,7 +336,13 @@ def references() -> dict[Path, str]:
     new = text
     for chip in MOVABLE:
         if (ANY / f"{chip}.bin").exists():
-            new = re.sub(rf"(`any/{chip}` )\d+( KB)", rf"\g<1>{round((ANY / f'{chip}.bin').stat().st_size / 1024)}\g<2>", new)
+            size, full = (ANY / f"{chip}.bin").stat().st_size, chip.removesuffix("-small")
+            new = re.sub(rf"(`any/{full}` \d+ KB, small )\d+( KB)" if chip != full else rf"(`any/{full}` )\d+( KB)",
+                         rf"\g<1>{round(size / 1024)}\g<2>", new)
+            # "The small images": | chip | full | small |
+            row = {"at32f405": "AT32F402 / F405", "stm32f405": "STM32F405 / F407", "stm32f401": "STM32F401 / F411",
+                   "gd32f303": "GD32F303", "n32g43x": "N32G43x"}[full]
+            new = re.sub(rf"(\| {row} \| {'[0-9]+ [|] ' if chip != full else ''})\d+", rf"\g<1>{size}", new)
     if new != text:
         out[p] = new
     return out

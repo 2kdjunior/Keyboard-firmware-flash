@@ -73,7 +73,8 @@ bench-ahead: bench/ahead_bench.c bench/accuracy_bench.c soul_core.c soul_core.h 
 # The travel curve (fw/include/distance.h): as before with no switch picked
 TRAVEL_D = -DNUM_PROFILES=4 -DNUM_LAYERS=4 -DNUM_KEYS=68 -DNUM_ADVANCED_KEYS=32 \
   -DNUM_MACRO_NODES=8 -DNUM_DYNAMIC_KEYSTROKE_MAX_BINDINGS=4
+TRAVEL_TMP ?= /tmp/soul_travel
 test-travel: test_travel.c ../fw/include/distance.h bench/distance_lut.h
-	$(CC) -std=gnu17 -O2 -Wall -Wextra $(TRAVEL_D) -I../fw/include -o /tmp/soul_travel test_travel.c -lm
-	/tmp/soul_travel
+	$(CC) -std=gnu17 -O2 -Wall -Wextra $(TRAVEL_D) -I../fw/include -o $(TRAVEL_TMP) test_travel.c -lm
+	$(TRAVEL_TMP)
 .PHONY: test-travel

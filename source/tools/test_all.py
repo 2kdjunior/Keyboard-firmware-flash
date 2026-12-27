@@ -222,7 +222,8 @@ def find_tests() -> list[Test]:
              "core/test_soul.c", env={"CFLAGS": "-std=c11 -O2 -Wall -Wextra -Werror -Wconversion -fsanitize=address,undefined -g"}, quick=True))
     add(Test("core/test-window", "core", ["make", "-C", "core", "test-window", f"WINDOW_TMP={out}w"], "core/test_speed_window.c", quick=True))
     add(Test("core/test-filter2", "core", ["make", "-C", "core", "test-filter2", f"ACC_TMP={out}a"], "core/test_matrix_filter2.c", quick=True))
-    known = {"core/test_soul.c", "core/test_speed_window.c", "core/test_matrix_filter2.c"}
+    add(Test("core/test-travel", "core", ["make", "-C", "core", "test-travel", f"TRAVEL_TMP={out}t"], "core/test_travel.c", quick=True))
+    known = {"core/test_soul.c", "core/test_speed_window.c", "core/test_matrix_filter2.c", "core/test_travel.c"}
     for f in sorted((ROOT / "core").glob("test_*.c")):       # a new one: built on its own, with the core
         if rel(f) not in known:
             add(Test("core/" + f.stem, "core", ["sh", "-c", f'cc -std=gnu11 -O1 -g -Icore -Ifw/include -o "$TMPDIR/t" {rel(f)} core/soul_core.c -lm && "$TMPDIR/t"'], rel(f), quick=True))

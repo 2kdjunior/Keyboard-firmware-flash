@@ -2572,7 +2572,7 @@ f208.push(keyJobs); paintHooks.push(() => keyJobs.picked());
 // The Keys page: change by pressing, what differs, swap (remap.mjs)
 // SOCD: one-click pairs, the try-out, which games allow it (socdui.mjs)
 import { createSocdUi } from "./socdui.mjs";
-socdUi = createSocdUi(Object.create(ctx208, { page: { get: () => page },
+socdUi = createSocdUi(Object.create(ctx208, { page: { value: () => page },
   pickPair: { value: (a, b) => { sel = new Set([a, b]); lastClick = b; paintKeys(); fillKeyPanel(); drawSocd(); } } }));
 pageWatchers.push((name) => { if (name === "socd") socdUi.draw(); if (name !== "keymap") keyJobs.left(); });
 const remap = createRemap(Object.create(ctx208, {

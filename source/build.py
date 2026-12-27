@@ -873,8 +873,9 @@ def main() -> None:
     # ccache, where it is installed: the chip library compiles once for all the
     # boards with that chip
     cc = ([shutil.which("ccache")] if shutil.which("ccache") else []) + [tool("gcc")]
-    # The compact images (_soul.lto): the compiler sees the whole program at once
-    lto = ["-flto", "-fno-fat-lto-objects"] if soul_cfg.get("lto") else []
+    # The compact images (_soul.lto): the compiler sees the whole program at once.
+    # Without SRA the AT32F405 one is 164 bytes shorter: it has to stay under 64 KB
+    lto = ["-flto", "-fno-fat-lto-objects", "-fno-tree-sra"] if soul_cfg.get("lto") else []
     if lto:
         jobs = [(s, f + lto if s.suffix == ".c" else f) for s, f in jobs]
 
