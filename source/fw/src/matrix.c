@@ -2442,6 +2442,11 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     confirm_us = UINT32_MAX;
 #endif
   const uint8_t raw_distance = matrix_distance(i, key_matrix[i].adc_filtered);
+#if defined(MT_DEEP)
+  // Deeper than a brush goes, and still over the limit: it waits no longer
+  if (raw_distance >= MT_DEEP && !lp)
+    confirm_us = 0;
+#endif
   // Key Print reads the travel before the dead zones (it learns the rest
   // wobble from it)
   if (soul_kp.running && (soul->flags & SOUL_KEY_PRINT))

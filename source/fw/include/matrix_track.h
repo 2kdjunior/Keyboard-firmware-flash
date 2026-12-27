@@ -67,6 +67,12 @@ typedef struct {
 #define MT_MOVING 24
 #endif
 #endif
+// A key this deep (0.38 mm) and over its limit by the filter's speed is a
+// stroke, whatever is still being waited for: a finger that brushes a key or
+// slips onto it goes less deep. (Without this, with the default settings, a
+// real stroke waited 1 to 8 ms longer than in 3.1.1 wherever the wait had been
+// made longer, two keys at once above all: sa_tails.py)
+#define MT_DEEP 24
 #if !defined(MT_QUIET)
 // A key with a level over this keeps the whole floor (matrix.c matrix_live_sure)
 #define MT_QUIET MF2_NOISY

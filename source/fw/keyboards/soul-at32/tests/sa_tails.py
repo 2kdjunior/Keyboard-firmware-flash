@@ -54,6 +54,10 @@ def build(board, src, old, out, live):
     subprocess.run(["sh", str(HERE / "sa_live_run.sh")], check=True, env=env,
                    stdout=subprocess.DEVNULL)
     run = {"WIRING": board}
+    if board.startswith("keychron"):
+        # The magnets its table is for (distance_lut_keychron.h: 1 unit off at
+        # most down to 0.5 mm, 10 deeper)
+        run["SENSOR"] = os.environ.get("SENSOR", "3.5")
     if not live:
         run["ON"] = "0"
     if old:
