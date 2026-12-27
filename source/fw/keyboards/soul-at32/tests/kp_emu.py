@@ -97,14 +97,14 @@ class Keyboard:
         # SysTick does not run: in the calibration every timer_read is one
         # more millisecond; the scan loop sets the counter itself
         self.tick = True
-        self.calibrating = False
+        self.silent, self.calibrating = silent, False
         uc.hook_add(UC_HOOK_CODE, self._timer, begin=S["timer_read"] & ~1, end=S["timer_read"] & ~1)
         self.travel = [0.0] * NK_MAX
         self.target = [0.0] * NK_MAX
         self.rest = [1695 + ((k * 7) % 40) * 3 - 60 for k in range(NK_MAX)]
         self.nkeys = NK_MAX
         self.rng = random.Random(len(bpr or {}) + (0 if flash is None else 1))
-        self._boot(silent)
+        self._boot()
 
     # peripherals: as far as start-up polls them
     def _timer(self, uc, a, s, d):
@@ -167,7 +167,7 @@ class Keyboard:
             u.emu_stop()
         return self.uc.hook_add(UC_HOOK_CODE, hit, begin=addr & ~1, end=addr & ~1)
 
-    def _boot(self, silent):
+    def _boot(self):
         sp, reset = struct.unpack_from("<II", IMAGE, APP - ORIGIN)
         # The maker's stack, not ours; at 0x08000000 the chip loads ours itself
         self.uc.reg_write(UC_ARM_REG_SP, sp if ORIGIN == FLASH else 0x20000400)
@@ -191,7 +191,7 @@ class Keyboard:
         # one reading for all of it, a sensor that is off by up to 12 counts was
         # taken for a silent one that rests where that reading happened to be)
         self._values()
-        self.calibrating = not silent
+        self.calibrating = not self.silent
         self.call("matrix_init")
         self.calibrating = False
         self.tick = False
