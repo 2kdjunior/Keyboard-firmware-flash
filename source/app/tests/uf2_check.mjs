@@ -82,7 +82,7 @@ res = py("info", stockPath);
 ok(res.code === 0 && /family 0x5A17F0E5/.test(res.out), `Python info: ${res.out.trim()}`);
 
 // 6. A real Soul build (Keychron K2 HE, STM32F401, linked at 0x08000000)
-const real = path.join(root, "app", "firmware", "keychron", "Soul-Keychron-K2-HE-ANSI-v2.15.bin");
+const real = path.join(root, "app", "firmware", "keychron", "Soul-Keychron-K2-HE-ANSI-v2.16.bin");
 if (fs.existsSync(real)) {
   const b = new Uint8Array(fs.readFileSync(real));
   const uu = packUf2(b, { base: 0x08000000, familyId: fam });

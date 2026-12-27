@@ -5,8 +5,8 @@
   "base": "0x08000000",
   "flashKB": 192,
   "ramKB": 64,
-  "size": 130188,
-  "sha256": "843d33f60e7a0e4d673bb8b45c51b6529675fdf8c9cf16f3477bb2bec78e1a7f"
+  "size": 130348,
+  "sha256": "c8dcb7bea4ca79d6a2d89ecb30b3cb62cc5c087c0ef72167af133908f6dfadcf"
  },
  "soul-ch32v-96k": {
   "chip": "ch32v30x",
@@ -14,8 +14,8 @@
   "base": "0x08000000",
   "flashKB": 192,
   "ramKB": 96,
-  "size": 130996,
-  "sha256": "1276ca1e09b9244d8d3eaf6c2b4665afc5e722dfabe1127dd21f0b068dd69871"
+  "size": 131160,
+  "sha256": "8823c5758f8cd5b31a6226ef45a1bbbde252711a3488e0ab12af9c0d51a28dbc"
  },
  "soul-ch32v-xsyd": {
   "chip": "ch32v30x",
@@ -23,8 +23,8 @@
   "base": "0x08004000",
   "flashKB": 192,
   "ramKB": 64,
-  "size": 130236,
-  "sha256": "4ecfdb691d0bf36c24aaee11a3ac8c96b049e9960b00baf5138ba176859c6108"
+  "size": 130396,
+  "sha256": "a5140582cc7561fad34ab4c8fcc1b723040c11ff7ca0e3778646759139a5913b"
  },
  "soul-ch32v-mchose": {
   "chip": "ch32v30x",
@@ -32,8 +32,8 @@
   "base": "0x08005000",
   "flashKB": 192,
   "ramKB": 64,
-  "size": 130240,
-  "sha256": "2865953d835b5fef7c57ac689ac243d762fa1494dcd65ba2c8c51f455d94072c"
+  "size": 130400,
+  "sha256": "eaacf384e752c0b83991263e566ece561b55a60570df935ff7c873d89e515647"
  },
  "soul-hpm": {
   "chip": "hpm5300",
@@ -42,7 +42,7 @@
   "flashKB": 1024,
   "ramKB": 128,
   "size": 154624,
-  "sha256": "73b40919b9b43ca42209d53dc5a43aceba63ba747080d1d911135b0386f89054"
+  "sha256": "bea5529a370e4c113e097476742b4c748f21977e45b7fe6d46cb9c1f788e0ba8"
  },
  "soul-hpm-sparklink": {
   "chip": "hpm5300",
@@ -50,8 +50,8 @@
   "base": "0x80021000",
   "flashKB": 1024,
   "ramKB": 128,
-  "size": 143336,
-  "sha256": "6ca2f35be2cc68a19e9b2a1534e1a5c8edddd01cecf1703e0e313e7299d5eddd"
+  "size": 143376,
+  "sha256": "329332b28abdd732cb9aa58ae60d98cae38c73f29547e313cbf81c332212d253"
  },
  "soul-n32h": {
   "chip": "n32h48x",
@@ -60,7 +60,7 @@
   "flashKB": 512,
   "ramKB": 160,
   "size": 103356,
-  "sha256": "d03fea83b4b739fe604f4bfd41ea89465248225c07c76c1d749033f2495f7685"
+  "sha256": "714c66cb3a4a1d61d2fd26f7daf83b7482bbc4561f688593d3aa728d43fa8f1a"
  },
  "soul-m480": {
   "chip": "m480",
@@ -69,7 +69,7 @@
   "flashKB": 512,
   "ramKB": 160,
   "size": 98608,
-  "sha256": "971997d4644d6fc6770e36d20642afdb85fdd6f59c17528a26669373a0666a43"
+  "sha256": "a79b95b33bd7d94a9fe3c418729e959005dc40677483735ff62a9163224958b2"
  },
  "soul-ch58x": {
   "chip": "ch584",
@@ -77,8 +77,8 @@
   "base": "0x00005000",
   "flashKB": 448,
   "ramKB": 96,
-  "size": 114164,
-  "sha256": "3cab27d9d2ef52c7f276af5b882d1008387044a266bdf691fbf02d2e3530c1b7"
+  "size": 114204,
+  "sha256": "09cf680126a3b5e9b189b4dbe9a9ae07cfc78ddd015c3bd798b82e8011fc4492"
  },
  "soul-ch58x-hs": {
   "chip": "ch585",
@@ -86,7 +86,7 @@
   "base": "0x00005000",
   "flashKB": 448,
   "ramKB": 96,
-  "size": 118352,
-  "sha256": "dab95862eb8ce1d074294b827654bc27ff89aca1026973e4f0994f8f764412d2"
+  "size": 118392,
+  "sha256": "428626a70788c176eb080ac2ede0c35991e0daf19651035f5b2e0d1901bf6cd5"
  }
 }
