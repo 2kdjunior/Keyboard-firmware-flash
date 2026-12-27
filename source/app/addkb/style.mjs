@@ -32,6 +32,7 @@ export const CSS = `
 .akb-tag { font-size:12.5px; line-height:1.4; color:var(--dim); border:1px solid var(--line-2); border-radius:999px; padding:2px 10px; }
 .akb-tag.akb-warn { color:var(--warn); border-color:var(--warn-line); background:var(--warn-soft); }
 .akb-tag.akb-ok { color:var(--ok); border-color:var(--ok-line); background:var(--ok-soft); }
+.akb-who { margin-bottom:-10px !important; font-size:13px !important; color:var(--faint) !important; }
 .akb-small { font-size:13px !important; color:var(--faint) !important; }
 .akb-do { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; margin-top:8px; }
 .akb-do .akb-go { padding:11px 22px; font-size:15px; border-radius:10px; }
@@ -39,6 +40,7 @@ export const CSS = `
 .akb-list button { justify-content:space-between; text-align:left; padding:12px 16px; width:100%; }
 .akb-list small { color:var(--dim); font-size:12.5px; font-weight:400; }
 .akb-say { border:1px solid var(--line); background:var(--s2); border-radius:10px; padding:10px 14px; font-size:13.5px; color:var(--dim); }
+.akb-two { border:1px solid var(--warn-line); background:var(--warn-soft); border-radius:10px; padding:10px 14px; color:var(--text) !important; }
 .akb-say:empty { display:none; }
 .akb-say.akb-bad { border-color:var(--bad-line); background:var(--bad-soft); color:var(--text); }
 .akb-say.akb-good { border-color:var(--ok-line); background:var(--ok-soft); color:var(--ok); }
