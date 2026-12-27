@@ -1793,12 +1793,18 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
       mf2_key[i].trend * 2 + over * 4 > mf2_key[i].calm) {
     // The speed in travel units: how steep the curve is where the key is
     // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
-    const uint32_t speed =
-        (uint32_t)t->w * ((curve.scale >> 4) * (curve.k >> 8) >> 9);
+    distance_curve_t c = curve;
+#if defined(DISTANCE_LUT_HEADER)
+    // (The board's own table, distance_lut_keychron.h: k = 3 is about as
+    // steep)
+    if (!c.k)
+      c = (distance_curve_t){49200, 32640};
+#endif
+    const uint32_t speed = (uint32_t)t->w * ((c.scale >> 4) * (c.k >> 8) >> 9);
     const uint32_t span =
         (uint32_t)km->adc_bottom_out_value - km->adc_rest_value;
     const uint32_t limit = (k->it_speed ? k->it_speed : 1u) * 91u *
-                           (span + (curve.k * (uint32_t)x >> 14));
+                           (span + (c.k * (uint32_t)x >> 14));
     const uint16_t adc = (uint16_t)(km->adc_rest_value + x);
     if (speed >= limit && matrix_distance(i, adc) >= soul_intent_point(k)) {
       // (At the limit itself: half as long as by the filter)
