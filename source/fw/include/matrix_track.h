@@ -47,8 +47,17 @@ typedef struct {
 // for a key that is not followed: next to a struck one, with six keys up, some
 // pressed)
 #define MT_GAP_US 800u
+#if defined(SA_LIVE_EVEN)
+// (The universal builds on the other chips do not know how slow they are until
+// the wiring is learnt: matrix_pace. With a scan of up to 550 us a moving key is
+// read every 100 us or so, as on the Keychron boards)
+static bool mt_slow = true;
+#define MT_HOLD(keys) (mt_slow ? 8u : 6u)
+#define MT_OTHERS (mt_slow ? 4 : 2)
+#else
 #define MT_HOLD(keys) 8u
 #define MT_OTHERS 4
+#endif
 #define MT_MOVING 40
 #else
 // (Three addresses with live keys: each is read every 161 us)
