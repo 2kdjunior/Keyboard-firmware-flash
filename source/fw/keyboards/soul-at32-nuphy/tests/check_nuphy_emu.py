@@ -1,6 +1,7 @@
 """Run Soul AT32 for the NuPhy Air75 HE (keyboards/soul-at32-nuphy) in Unicorn.
 
-usage: python check_nuphy_emu.py build/soul-at32-nuphy/firmware.elf
+usage: python check_nuphy_emu.py build/soul-at32-nuphy/firmware.elf [--speed]
+  --speed: only how often the keys are read (also of an older build)
 
 Checks, without NuPhy's bootloader and without a keyboard:
   - the image layout NuPhy's bootloader needs (identity block, flag byte),
@@ -535,6 +536,172 @@ ok(KEYMAP[press]["key"] == "W", "key 33 is W in open-air75he's order")
 n2 = running(adcs=Adcs(level), spi_dead=True)
 n2.call("analog_task", count=200_000_000)
 ok(n2.stopped_at is not None and n2.r32(SYMS["spi_adc_timeouts"]) > 0, "a dead SPI bus: the scan ends, timeouts counted")
+
+# --- 7. The main loop in time: the scan by position, "always reading" ----------
+US, CPI, BUS, SPI_BITS = 216, 1.25, 6, 256   # cycles: 1 us, an instruction, a register, 16 bits at 13.5 MHz
+FULL = 1300                                  # counts from rest to the bottom
+LOOP = ("board_task", "hid_task", "command_task", "analog_task", "matrix_scan", "layout_task", "xinput_task",
+        "main_settings_task")
+HAS_LIVE = "spi_adc_live_reads" in SYMS
+
+
+class Play(Chip):
+    """The main loop, with the time that instructions, registers and the SPI
+    take. A key's sensor follows `travel` (key -> function of the time, 0..1)"""
+
+    def __init__(self):
+        self.timed = False
+        self.t = 0.0
+        self.travel, self.reads, self.reports, self.bad_live = {}, {}, [], None
+        super().__init__(adcs=Adcs(self.sensor))
+        self.adcs.frame, self._frame = self.framed, self.adcs.frame
+        self.spi_end = [0, 0]
+
+    def sensor(self, adc, pos, ch):
+        k = SITES.get((adc, pos, ch))
+        if k is None:
+            return 4000
+        us = self.t / US
+        if self.timed:
+            self.reads.setdefault(k, []).append(us)
+        x = self.travel[k](us) if k in self.travel else 0.0
+        return 2700 + (k * 37) % 97 - round(FULL * x)      # (a press lowers it)
+
+    def framed(self, adc, word, mux, cs_low):
+        self.spi_end[adc] = self.t + SPI_BITS
+        r = self._frame(adc, word, mux, cs_low)
+        # A live visit asks the same channel over and over
+        self.same = getattr(self, "same", [[0, 0], [0, 0]])
+        n = self.same[adc] = [word, self.same[adc][1] + 1 if self.same[adc][0] == word else 1]
+        if self.bad_live and self.timed and n[1] >= 4:
+            r = self.bad_live(r)
+        return r
+
+    def _rd(self, off, sz, base):
+        a = base + off
+        if self.timed:
+            self.t += BUS
+            if a & ~3 == 0xE0001004:
+                return int(self.t) & 0xFFFFFFFF
+            if (a & ~3) - 8 in SPI:
+                return int(self.t >= self.spi_end[SPI[(a & ~3) - 8]])
+        return super()._rd(off, sz, base)
+
+    def _wr(self, off, sz, v, base):
+        if self.timed:
+            self.t += BUS
+        self.cyc = int(self.t) if self.timed else self.cyc
+        super()._wr(off, sz, v, base)
+        self.log.clear()
+
+    def start(self):
+        self.stop_at(RUNNING)
+        self.boot()
+        self.clear_stops()
+        self.uc.reg_write(UC_ARM_REG_SP, self.uc.reg_read(UC_ARM_REG_SP) - 64)
+        self.call(RUNNING)
+        ms = self.uc.hook_add(UC_HOOK_CODE, lambda u, a, s, d: self.w32("counter", self.r32(SYMS["counter"]) + 1),
+                              begin=SYMS["timer_read"] & ~1, end=SYMS["timer_read"] & ~1)
+        self.call("matrix_init", count=400_000_000)
+        self.uc.hook_del(ms)
+        self.call("hid_init")
+        self.call("layout_init")
+        for name, v in (("tud_mounted", 1), ("tud_suspended", 0), ("tud_hid_n_ready", 1)):
+            self.fake(name, lambda v=v: v)
+        self.fake("tud_hid_n_report", self.report)
+        self.ms0 = self.r32(SYMS["counter"])
+        self.uc.hook_add(UC_HOOK_CODE, self._tick, begin=APP, end=ID_ADDR - 1)
+        self.adcs.first_after_mux.clear()
+        self.mux_changed_at = None
+        self.timed = True
+        return self
+
+    def w32(self, name, v):
+        self.uc.mem_write(SYMS[name], struct.pack("<I", v & 0xFFFFFFFF))
+
+    def _tick(self, u, a, s, d):
+        self.t += CPI
+
+    def report(self):
+        u = self.uc
+        p, n = u.reg_read(UC_ARM_REG_R0 + 2), u.reg_read(UC_ARM_REG_R0 + 3)
+        self.reports.append((self.t / US, self.mem(p, n)))
+        return 1
+
+    def play(self, us):
+        end, passes = self.t + us * US, 0
+        while self.t < end:
+            self.w32("counter", self.ms0 + int(self.t / US / 1000))
+            for f in LOOP:
+                self.call(f)
+            passes += 1
+        return passes
+
+    def every(self, k, since):
+        r = [x for x in self.reads.get(k, ()) if x >= since]
+        g = [b - a for a, b in zip(r, r[1:]) if b - a > 5]    # (the readings of one visit are 1.2 us apart)
+        return (sum(g) / len(g), max(g)) if g else (0, 0)
+
+    def pressed(self, k):
+        return self.r32(SYMS["matrix_pressed"] + k // 32 * 4) >> (k % 32) & 1
+
+
+W_, A_, FAR = 33, 46, 70
+MS = 1000
+
+
+def rates(moving, held):
+    b = Play().start()
+    b.play(8 * MS)
+    for i, k in enumerate(held):
+        b.travel[k] = lambda us, t0=b.t / US: min(1.0, (us - t0) / 5000)
+    b.play(12 * MS)
+    for i, k in enumerate(moving):
+        b.travel[k] = lambda us, i=i: abs(((us / 40000 + i / 4) % 1) * 2 - 1)
+    b.play(4 * MS)
+    t0, n0 = b.t / US, b.r32(SYMS["spi_adc_frames"])
+    b.play(20 * MS)
+    b.scan = (b.t / US - t0) / (b.r32(SYMS["spi_adc_frames"]) - n0)
+    b.since = t0
+    return b
+
+
+idle = rates((), ())
+held = rates((), (W_,))
+moves = rates((W_, A_), ())
+print(f"every key once in {idle.scan:.0f} us at rest; W held: W every {held.every(W_, held.since)[0]:.0f}, the others "
+      f"{held.scan:.0f}; W and A moving: W every {moves.every(W_, moves.since)[0]:.0f} (longest "
+      f"{moves.every(W_, moves.since)[1]:.0f}), the others {moves.scan:.0f}")
+
+if HAS_LIVE and "--speed" not in sys.argv:
+    ok(idle.r32(SYMS["spi_adc_live_reads"]) == 0, "nobody types: no live reading")
+    ok(held.every(W_, held.since)[0] < 0.7 * held.scan, "W held: read more often than the scan does")
+    ok(held.scan < 1.2 * idle.scan, "W held: the others wait at most a fifth longer")
+    ok(moves.every(W_, moves.since)[1] < 1.6 * idle.scan, "W and A moving: never much longer than a scan at rest")
+    ok(held.pressed(W_) and not held.pressed(A_), "W is down, A is not")
+    ok(held.adcs.cs_high_frames == 0 and held.adcs.bad_cmd == 0 and held.r32(SYMS["spi_adc_bad_replies"]) == 0,
+       "live visits: every frame framed, every reply of the channel asked for")
+    ok(min(held.adcs.first_after_mux) >= settle, "live visits: at least 3 us after every mux change")
+    ok(held.mem(SYMS["live_bad"], 1)[0] == 0, "live and scan agree")
+    n = len(held.reports)
+    held.travel = {}
+    held.play(4 * MS)
+    ok(not held.pressed(W_) and len(held.reports) == n + 1, "W let go: one report")
+    held.play(250 * MS)
+    ok(held.r32(SYMS["visits"]) & 0xFF == 0 and len(held.reports) == n + 1, "a quarter of a second later nothing is read live")
+    # Live readings that lie: found out, and the scan alone reads the keys
+    for what, bad in (("200 counts off", lambda r: (r & 0xF000) | max(0, (r & 0xFFF) - 200)),
+                      ("of another channel", lambda r: r ^ 0x1000)):
+        b = Play().start()
+        b.bad_live = bad
+        b.play(5 * MS)
+        b.travel[W_] = lambda us, t0=b.t / US: min(1.0, (us - t0) / 5000)
+        b.play(45 * MS)
+        ok(b.mem(SYMS["live_bad"], 1)[0] == 3, f"live readings {what}: no more of them")
+        t0 = b.t / US
+        b.play(8 * MS)
+        ok(b.pressed(W_) and abs(b.every(W_, t0)[0] - b.every(FAR, t0)[0]) < 5, f"live readings {what}: the scan reads on")
+        ok(len(b.reports) == 1, f"live readings {what}: one press, no more ({len(b.reports)})")
 
 print(f"NuPhy Air75 HE: {checks} checks, {fails} failed")
 sys.exit(1 if fails else 0)
