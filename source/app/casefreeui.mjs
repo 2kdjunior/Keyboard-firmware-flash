@@ -30,7 +30,7 @@ import {
   ml2StartVerdict, RY_VID, RY_OWN_VIDS, RY_BOOT_PID, RY_NORMAL_USAGE, RY_BOOT_USAGE, ryGetInfor, ryIspPrepare, ryEnterUpdater,
   ryParseInfor, ryBootIdIn, rySlice, ryUnpack, ryWrite, ryVerdict, sha256hex,
 } from "./casefree.mjs";
-import { onlyOne } from "./safewrite.mjs";
+import { newcomer, onlyOne } from "./safewrite.mjs";
 import { readRyPackage, matchRyPackage, MAX_FILE } from "./rypackage.mjs";
 import { ryModel } from "./ry_models.mjs";
 import { READY_MAPS } from "./at32maps.mjs";
@@ -231,7 +231,7 @@ export function createCaseFreeUI(ctx) {
     await ctx.sleepMs(2000);   // MadLions' own page waits 2 s after it opens the updater
     const before = await ctx.hidDevices();   // what is plugged in now is not the keyboard coming back
     onlyOne(before.filter(isUp), "in update mode");
-    const fresh = (d) => !before.includes(d);
+    const fresh = newcomer(before);
     let res;
     try {
       res = await writeImage(hidExchange(up, 64, 2000, { accept: updaterReply, log }), image, (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs, V2);
@@ -252,7 +252,7 @@ export function createCaseFreeUI(ctx) {
     for (;;) {
       await ctx.sleepMs(100);
       let devs; try { devs = await ctx.hidDevices(); } catch { devs = []; }
-      devs = devs.filter((d) => fresh(d) || isBoot(d));
+      devs = devs.filter((d, i, all) => fresh(d, i, all) || isBoot(d));
       const now = devs.some(isSoul) ? "soul" : devs.some(isApp) ? "app" : devs.some(isBoot) ? "updater" : "none";
       const t = at();
       if (now !== state) {
@@ -461,11 +461,11 @@ export function createCaseFreeUI(ctx) {
   }
   // Gives fresh(device): not plugged in while it wrote, so it can be the keyboard coming back
   async function ryWriteTo(up, slice, title) {
-    const before = await ctx.hidDevices();
+    const fresh = newcomer(await ctx.hidDevices());
     await ryWrite((f) => up.sendFeatureReport(0, f), async () => view(await up.receiveFeatureReport(0)), slice,
       (f, t) => ctx.flashShow(true, title, f, `${t} ${Math.round(f * 100)}%`), ctx.sleepMs);
     try { await up.close(); } catch { /* it restarts */ }
-    return (d) => !before.includes(d);
+    return fresh;
   }
 
   async function ryInstall(k, devId, { oneWay = false } = {}) {
@@ -524,14 +524,14 @@ export function createCaseFreeUI(ctx) {
     const up = await ryOpenUpdater(title, boot);
     noteSoulMode(RY_BOOT_PID, false);
     const fresh = await ryWriteTo(up, rySlice(stock.bytes), title);
-    const back = await ctx.waitFor((d) => fresh(d) && isRyStock(d, boot), 20000);
+    const back = await ctx.waitFor((d, i, all) => fresh(d, i, all) && isRyStock(d, boot), 20000);
     status(back ? "The stock firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
   }
 
   const isRyStock = (d, boot) => (d.vendorId === RY_VID || RY_OWN_VIDS.includes(d.vendorId)) && !isBoot(d, boot) && !isBoot(d, bootOf(null));
 
   async function afterSoul(fresh) {
-    const back = await ctx.waitFor((d) => fresh(d) && isSoul(d), 20000);
+    const back = await ctx.waitFor((d, i, all) => fresh(d, i, all) && isSoul(d), 20000);
     ctx.flashShow(false);
     if (!back) {
       status("Written. If Soul does not show up, unplug the keyboard and plug it back in. If it still doesn't, it went back to the maker's update mode by itself (its safety net): put the stock firmware back, or install Soul again, from there.", "bad");
@@ -592,7 +592,7 @@ export function createCaseFreeUI(ctx) {
       if (!kb && s?.id != null && !s.kb) setInstalled(s);
     }
     ctx.flashShow(true, title, 1, "Waiting for Soul to start");
-    const soulBack = await ctx.waitFor((d) => fresh(d) && isSoul(d), 20000);
+    const soulBack = await ctx.waitFor((d, i, all) => fresh(d, i, all) && isSoul(d), 20000);
     if (!soulBack)
       throw new Error(`Soul AT32 ${soul.version} was written, but Soul has not shown up yet. Unplug the keyboard and plug it back in. If it comes back in update mode, press Install Soul AT32 ${soul.version} on its card.`);
     ctx.flashShow(false);   // before it connects: that sets which buttons work
@@ -622,14 +622,14 @@ export function createCaseFreeUI(ctx) {
     if (vendor === VENDOR.madlions) {
       const title = "Putting the stock firmware back";
       const { fresh } = await ml2Write(inst.id, parseStockV2(stock.bytes, inst.id).image, title, { sent, onUpdater: (up) => noteSoulMode(up.productId, false) });
-      const back = await ctx.waitFor((d) => fresh(d) && d.vendorId === 0x373b && d.productId === inst.id, 15000);
+      const back = await ctx.waitFor((d, i, all) => fresh(d, i, all) && d.vendorId === 0x373b && d.productId === inst.id, 15000);
       status(back ? "The stock MadLions firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
     } else {
       const boot = bootOf(stock.boot ? stock : inst);
       const up = await ryOpenUpdater("Putting the stock firmware back", boot, sent);
       noteSoulMode(RY_BOOT_PID, false);
       const fresh = await ryWriteTo(up, rySlice(stock.bytes), "Putting the stock firmware back");
-      const back = await ctx.waitFor((d) => fresh(d) && isRyStock(d, boot), 20000);
+      const back = await ctx.waitFor((d, i, all) => fresh(d, i, all) && isRyStock(d, boot), 20000);
       status(back ? "The stock firmware is back on the keyboard." : "Written. If the keyboard does not start by itself, unplug it and plug it back in.", "ok");
     }
     ctx.scan();

@@ -20,7 +20,7 @@ import {
   NUPHY_VID, PID_AIR75HE, PID_UPDATE, NUPHY_MODELS, FIRMWARE_NUPHY, STOCK_ARCHIVE, STOCK_ARCHIVE_AIR75HE, NUPHY_UPDATER,
   nuphyKind, identityRecord, checkImage, flashNuphy, hidIo, enterUpdateMode,
 } from "./nuphy.mjs";
-import { oneKeyboard } from "./safewrite.mjs";
+import { newcomer, oneKeyboard } from "./safewrite.mjs";
 import { SOUL_USB } from "./devices.mjs";
 
 const KEY = { ack: "soulhe-nuphy-wayback", id: "soulhe-nuphy-identity", stock: "soulhe-nuphy-stock", inst: "soulhe-nuphy-installed" };
@@ -114,12 +114,12 @@ async function toUpdateMode(normals) {
   return d;
 }
 
-// Gives what was plugged in while it wrote: that is not the keyboard coming back
+// Gives fresh(device): not plugged in while it wrote, so it can be the keyboard coming back
 async function write(up, check, title) {
-  const before = await hidDevices();
+  const fresh = newcomer(await hidDevices());
   await flashNuphy(hidIo(up), check, { progress: (f, t) => progress(true, f, `${title}: ${t}`) });
   try { await up.close(); } catch { /* it restarts */ }
-  return before;
+  return fresh;
 }
 
 //--------------------------------------------------------------------+
@@ -175,11 +175,11 @@ async function install(devices, fromUpdate) {
   progress(true, 0, "Waiting for NuPhy's update mode");
   const up = fromUpdate ? oneKeyboard(devices.filter((d) => nuphyKind(d) === "update"), "in update mode") : await updateDevice(sent);
   if (!up.opened) await up.open();
-  const before = await write(up, check, title);
+  const fresh = await write(up, check, title);
   set(KEY.inst, { version: FIRMWARE_NUPHY.version, when: new Date().toISOString() });
   progress(true, 1, "Waiting for Soul to start");
   // (the update-mode device that took the file drops off USB first: a new one means the bootloader stayed)
-  const back = await waitFor((d) => !before.includes(d) && (isSoul(d) || nuphyKind(d) === "update"), 20000);
+  const back = await waitFor((d, i, all) => fresh(d, i, all) && (isSoul(d) || nuphyKind(d) === "update"), 20000);
   if (back && isSoul(back)) say(`${FIRMWARE_NUPHY.name} ${FIRMWARE_NUPHY.version} is on, with no case opening. Press Connect the keyboard at the top for its settings. The way back stays the same: NuPhy's updater with the stock file.`, "ok");
   else if (back) say("Written and checked, but NuPhy's bootloader stayed in update mode, so Soul did not start. The keyboard is safe there: put the stock firmware back (below, or NuPhy's updater).", "bad");
   else say("Written and checked. If Soul does not show up, unplug the keyboard and plug it back in. If it comes back in NuPhy's update mode, put the stock firmware back from there.", "bad");
@@ -196,9 +196,9 @@ async function putStock(devices, fromUpdate, file) {
   progress(true, 0, "Waiting for NuPhy's update mode");
   const up = fromUpdate ? oneKeyboard(devices.filter((d) => nuphyKind(d) === "update"), "in update mode") : await updateDevice(sent);
   if (!up.opened) await up.open();
-  const before = await write(up, check, title);
+  const fresh = await write(up, check, title);
   progress(true, 1, "Waiting for the stock firmware to start");
-  const back = await waitFor((d) => !before.includes(d) && d.vendorId === NUPHY_VID && d.productId === PID_AIR75HE, 20000);
+  const back = await waitFor((d, i, all) => fresh(d, i, all) && d.vendorId === NUPHY_VID && d.productId === PID_AIR75HE, 20000);
   if (back) { localStorage.removeItem(KEY.inst); say("The stock NuPhy firmware is back on the keyboard.", "ok"); }
   else say("Written and checked. If the keyboard does not start by itself, unplug it and plug it back in.", "bad");
 }

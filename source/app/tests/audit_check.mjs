@@ -31,6 +31,15 @@ const put = (k, bytes, from, more = {}) => caught(async () => { await engine(k).
   const E = keyboard({ name: "Other 75" });
   e = await put(E, stock, "stock");
   ok(/Other 75/.test(e?.message) && !E.log.length, `another model with the same USB ID: nothing is sent (${e?.message})`);
+  // One keyboard as Windows shows it: one device for each of its parts
+  const part = (name, ...cols) => ({ vendorId: 0x1234, productId: 0x5678, productName: name, opened: false, async open() { this.opened = true; }, async close() {}, addEventListener() {}, removeEventListener() {},
+    collections: cols.map(([usagePage, usage, ...r]) => ({ usagePage, usage, inputReports: r.map((reportId) => ({ reportId })), outputReports: [], featureReports: [] })) });
+  for (const [what, names] of [["the same name on every part", ["Mystery 65", "Mystery 65", "Mystery 65"]], ["a name for each part", ["Mystery 65 Keyboard", "Mystery 65 Mouse", "Mystery 65 Keyboard"]], ["no name on some", ["", "Mystery 65", ""]]]) {
+    const W = keyboard();
+    W.list.unshift(part(names[0], [1, 6, 0]), part(names[1], [1, 2, 1], [0x0c, 1, 2], [1, 0x80, 3])); W.list.push(part(names[2], [1, 6, 0]));
+    e = await put(W, stock, "stock");
+    ok(!e && same(W.flash, stock), `one keyboard with four parts, ${what}: never called two (${e?.message || "written"})`);
+  }
   const F = keyboard(), G = keyboard(); F.plug("soul"); G.plug("soul"); F.list.push(G.list[0]);
   e = await put(F, stock, "soul");
   ok(/[Tt]wo/.test(e?.message) && !F.left && !G.left, `two Soul keyboards: neither is taken to its updater (${e?.message})`);
@@ -78,6 +87,16 @@ t = clone(template); t.sections.unshift({ kind: "loop", count: 8, items: [{ k: "
   ok(await no({ where: "a", ask: () => false }) && !(await no({ where: "a", ask: () => true })), "a browser's download counts once the owner has seen it");
   const part = (u) => ({ collections: [{ usagePage: 0xff00, usage: u }] });
   ok(await caught(() => onlyOne([1, 2], "x")) && onlyOne([], "x") === null && await caught(() => oneKeyboard([part(1), part(1)], "x")) && oneKeyboard([part(1), part(2)], "x"), "two keyboards are not two parts of one");
+  const kb = (pid, ...c) => ({ vendorId: 0x373b, productId: pid, collections: c.map(([usagePage, usage]) => ({ usagePage, usage })) });
+  ok(!(await caught(() => onlyOne([kb(1, [0xff60, 0x61]), kb(1, [0xff60, 0x62], [0xff60, 0x63])], "x"))), "one keyboard whose maker's channel is split over two devices is one");
+  ok(await caught(() => onlyOne([kb(1, [0xff60, 0x61]), kb(1, [0xff60, 0x61], [1, 6])], "x")) && await caught(() => onlyOne([kb(1, [0xff, 1]), kb(2, [0xff, 2])], "x")), "the same channel twice, or two USB numbers, are two");
+  // The keyboard coming back after a write, on a PC that hands back the very same device
+  const { newcomer } = await import("../safewrite.mjs");
+  const L = new Set(); Object.defineProperty(globalThis, "navigator", { value: { hid: { addEventListener: (t, f) => t === "disconnect" && L.add(f) } }, configurable: true });
+  const a = {}, b = {}, c = {}, fresh = newcomer([a, b]), find = (l) => l.find(fresh) || null;
+  ok(find([a, b]) === null, "what was plugged in all along is not the one coming back");
+  ok(find([a, b, c]) === c && find([a]) === null && find([a, b]) === b, "a new device is, and so is the same one after it was gone");
+  L.forEach((f) => f({ device: a })); ok(find([a]) === a, "also when it was gone and back between two looks");
 }
 console.log(bad ? `${bad} of ${n} checks FAILED` : `all ${n} checks passed`);
 process.exit(bad ? 1 : 0);

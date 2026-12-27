@@ -7,7 +7,7 @@
 import { sha256 } from "./store.mjs";
 import { SOUL_USB } from "../devices.mjs";
 import { usbDescriptorsIn } from "../dfu.mjs";
-import { onlyOne, sameTwice } from "../safewrite.mjs";
+import { makersParts, onlyOne, sameTwice, two } from "../safewrite.mjs";
 
 export class Missing extends Error {}
 const LOAD = {
@@ -96,11 +96,12 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
   // USB can't tell two of the same keyboard apart, and two models may share an ID
   const nameOf = (x) => String(x?.productName ?? x?.name ?? "").trim().toLowerCase();
   function oneKeyboard(list, normal) {
-    if (new Set(list.map(nameOf).filter(Boolean)).size > 1 || (list.length > 1 && sameTwice(list, normal))) onlyOne(list, "plugged in that look the same to the PC");
+    // (one keyboard may call its typing parts something else)
+    if (new Set(makersParts(list).map(nameOf).filter(Boolean)).size > 1 || (list.length > 1 && sameTwice(list, normal))) throw two("plugged in that look the same to the PC");
   }
   // Another model with the same USB ID: what was learned may be wrong for it
   function sameModel(list, was) {
-    const d = list.find(nameOf);
+    const d = makersParts(list).find(nameOf);
     if (nameOf(was) && d && nameOf(d) !== nameOf(was)) throw new Error(`This keyboard is called "${d.productName.trim()}". What was learned is for "${String(was.name).trim()}", another one with the same USB number. Nothing was written.`);
   }
 

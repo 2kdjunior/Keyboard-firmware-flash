@@ -25,6 +25,7 @@ import {
   WOOTING_VID, CONFIG_PAGE, BOOT_PAGE, MODELS, GAPS, baseOf, isUpdateMode, modelOf, bootPidOf, blockingGaps,
   checkImage, parseIntelHex, WootingBootloader, stockAsk, stockToUpdate, STOCK, stockVersion, stockSerial,
 } from "./wooting.mjs";
+import { newcomer } from "./safewrite.mjs";
 
 const SAVED = (base) => `soulhe-wooting-saved-${base.toString(16)}`;
 const INSTALLED = "soulhe-wooting-installed";
@@ -211,6 +212,7 @@ export function mountWooting(box, env = {}) {
       list = await devices();
       if (list.filter(match).length > 1) throw new Error(`Two ${m.name}s are in update mode. Leave one plugged in. Nothing was written.`);
       if (!up.opened) await up.open();
+      const fresh = newcomer(list);
       const bl = new WootingBootloader(up);
       try {
         const st = await bl.state();
@@ -220,7 +222,7 @@ export function mountWooting(box, env = {}) {
       try { localStorage.setItem(INSTALLED, JSON.stringify({ base, version: im.version, when: new Date().toISOString() })); } catch { /* full */ }
       progress(true, title, 1, "Waiting for Soul to start");
       // (list: what was plugged in before the write is not the keyboard coming back)
-      const back = await waitFor((d) => !list.includes(d) && ((d.vendorId === SOUL.vendorId && d.productId === SOUL.productId)
+      const back = await waitFor((d, i, all) => fresh(d, i, all) && ((d.vendorId === SOUL.vendorId && d.productId === SOUL.productId)
         || (d.vendorId === WOOTING_VID && baseOf(d.productId) === base && !isUpdateMode(d.productId))), 20000);
       const still = !back && (await devices()).some(match);
       status(back ? `Soul ${im.version} is on the ${m.name}, written and checked through Wooting's own bootloader. To go back to stock, use Wootility (Back to stock on the card).`
