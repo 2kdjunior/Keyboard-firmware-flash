@@ -433,6 +433,7 @@ int main(int argc, char **argv) {
   const uint32_t seed = argc > 2 ? (uint32_t)atoi(argv[2]) : 1;
   // ONLY=rest|hold|strokes|edge|touch|taps|warm, KIND=number of the settings, SHOW=1
   const char *only = getenv("ONLY"), *kind = getenv("KIND");
+  const char *only_on = getenv("ON"); // ON=0 / 1: only without / with
   const double slowest = getenv("SLOWEST") ? atof(getenv("SLOWEST")) : 40;
   const double fastest = getenv("FASTEST") ? atof(getenv("FASTEST")) : 400;
 #define PART(name) (!only || !strcmp(only, name))
@@ -444,7 +445,7 @@ int main(int argc, char **argv) {
          "press ms (worst), let-go ms (worst) | visits/s scans/s\n", "");
   for (size_t i = 0; i < sizeof(kinds) / sizeof(kinds[0]); i++)
     for (int on = 0; on < 2; on++) {
-      if (kind && atoi(kind) != (int)i)
+      if ((kind && atoi(kind) != (int)i) || (only_on && atoi(only_on) != on))
         continue;
       fflush(stdout);
       const pid_t pid = fork();
