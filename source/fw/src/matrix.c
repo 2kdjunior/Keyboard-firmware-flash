@@ -1781,7 +1781,9 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
       intent_state[i].phase != INTENT_IDLE)
     return us;
   const int32_t x = (t->x - 64) >> 8;
-  if (x > noise_floor[i] && t->w > 0) {
+  // (The filter must see it go down too: on a noisy sensor that warms up, or
+  // under a finger that shakes at the point, the readings alone say so at times)
+  if (x > noise_floor[i] && t->w > 0 && mf2_key[i].trend * 2 > mf2_key[i].calm) {
     // The speed in travel units: how steep the curve is where the key is
     // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
     const uint32_t speed =
