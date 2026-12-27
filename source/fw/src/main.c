@@ -27,6 +27,9 @@
 #if defined(SOUL_BOARD_BLOCK)
 #include "soul_board.h"
 #endif
+#if defined(SOUL_INSTANT)
+#include "soul_instant.h"
+#endif
 #include "tusb.h"
 #include "wear_leveling.h"
 #include "xinput.h"
@@ -133,6 +136,10 @@ int main(void) {
 
   SOUL_STAGE(SOUL_STAGE_USB);
   tud_init(BOARD_TUD_RHPORT);
+#if defined(SOUL_INSTANT)
+  // Not on the bus before there is one (and not while the other talker is)
+  instant_usb_task();
+#endif
   SOUL_STAGE(SOUL_STAGE_LOOP);
 
   while (1) {

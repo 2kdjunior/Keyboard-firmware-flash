@@ -45,7 +45,7 @@ export function fnv(text) {
 
 // The firmware family a keyboard runs (from Soul INFO): Soul 68 HE's own
 // build, Soul V1 (a board block, built from the stock firmware) or Soul AT32
-export function modelKey(info) { return info.at32 ? "at32" : info.boardBlock ? "v1" : "soul68"; }
+export function modelKey(info) { return info.at32 ? "at32" : info.boardId === 5 ? "instant" : info.boardBlock ? "v1" : "soul68"; }
 
 // Which key is where: the default keymap's main layer
 export function layoutOf(board) { return fnv(`${board.numKeys}|${JSON.stringify(board.defaultKeymap?.[0] || [])}`); }

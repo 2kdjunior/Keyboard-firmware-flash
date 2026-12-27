@@ -48,9 +48,10 @@
  *    to the updater is to erase that one sector: the bootloader then stays
  *    in update mode. Soul never writes 0x08021800-0x08021FFF (Witmod's
  *    identity record, which the bootloader keeps too) nor below 0x08004000.
- *    The chip's ROM recovery mode is not used from Soul here: it talks on
- *    the full-speed pins (PA11 / PA12), and the W669 wires USB-C to the
- *    high-speed core (PB14 / PB15), so the W669 updater stands in for it.
+ *    The chip's ROM recovery mode is not used from Soul here: the W669
+ *    updater stands in for it. (It would talk on the W669's USB-C, the
+ *    high-speed core on PB14 / PB15, if the crystal is 12 MHz: Artery's
+ *    datasheet, section 2.5. Never tried on one.)
  *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU General Public License as published by the Free Software
@@ -68,6 +69,10 @@
 #define SOUL_VENDOR_NUPHY 3
 // Bytech "BY" boards (APM32F4, STM32F405 build): include/soul_bytech.h
 #define SOUL_VENDOR_BYTECH 4
+// The Soul Instant 68 (fw/keyboards/soul-instant): Soul's own board, no
+// maker's updater. The chip's own USB loader takes its place, and a small
+// check in the first 2 KB (instant_board.c) goes there when the image is bad
+#define SOUL_VENDOR_INSTANT 5
 // Witmod W669 (fw/keyboards/w669-at32). 0x69, not 5: other boards may take
 // the small numbers; this one only has to differ from them
 #define SOUL_VENDOR_W669 0x69

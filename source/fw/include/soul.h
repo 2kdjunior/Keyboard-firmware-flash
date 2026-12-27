@@ -149,6 +149,10 @@ void soul_lp_task(uint32_t now_us, bool active);
 // Quick Stop and Multi-tap, once per layout pass before the reports go out.
 // Returns true when they changed the keyboard report.
 bool soul_layout_task(void);
+#if defined(MATRIX_REPORT_FIRST)
+// Whether soul_layout_task can wait until the report is on its way
+bool soul_layout_idle(void);
+#endif
 // Ends any Quick Stop tap and Multi-tap now and forgets the keys seen down
 // (profile switch, profile reset). Returns true when the report changed.
 bool soul_layout_reset(void);

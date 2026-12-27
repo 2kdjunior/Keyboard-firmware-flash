@@ -90,9 +90,10 @@ vendor builds' net (`include/soul_vendor.h`):
    update packet -> NuPhy's updater.
 
 "NuPhy's updater" always means: erase the flag sector, reset. Nothing else is
-written. The chip's ROM recovery mode (LEAVE 2) is refused: its USB is on the
-full-speed pins, which are not wired to the socket on this board [guess from
-open-air75he's pin use].
+written. The chip's ROM recovery mode (LEAVE 2) is refused. Artery's datasheet
+(V2.03, section 2.5) says the ROM loader also listens on the high-speed pins
+when the chip has a 12 MHz crystal, so it may well work on this board, but
+nobody has tried it here.
 
 Not covered: a crash in the first instructions before the flag sector is
 erased (needs SWD, as for open-air75he), and a hang after USB has been up for

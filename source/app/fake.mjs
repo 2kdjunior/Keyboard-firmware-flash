@@ -11,6 +11,8 @@ import { fake210 } from "./fake210.mjs";
 // the Soul V1 firmware for that board (INFO says so, 0xCE hands the block back)
 // opts.at32: { numKeys, keymap, pairs, extra(out) } -> a pretend keyboard
 // running Soul AT32 (INFO byte 20 = 2; commands it does not know go to extra)
+// opts.instant: { extra(out) } -> a pretend Soul Instant 68 (INFO byte 25 = 5;
+// commands it does not know, 0xBA and READ_MEMORY among them, go to extra)
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
 // opts.options: its saved libhmk options (16 bits; .options() reads them back,
 // the Windows key lock is bit 4)
@@ -299,13 +301,14 @@ export function fakeKeyboard(opts = {}) {
         for (let i = 0; i < len; i++) st.keymap[p][l][off + i] = out[5 + i];
         break;
       }
-      case CMD.GET_RGB: r.set([...st.rgb.slice(0, 5), BOARD.effects.length, 255, st.rgb[5]], 1); break;
+      case CMD.GET_RGB: if (opts.instant) return refuse(); r.set([...st.rgb.slice(0, 5), BOARD.effects.length, 255, st.rgb[5]], 1); break;
       case CMD.SET_RGB: if (out[1] >= BOARD.effects.length) return refuse(); st.rgb = [...out.slice(1, 7)]; break;
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
         const s = Math.floor(recSeconds());
         r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? 7 : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }
+        if (opts.instant) r[25] = 5;
         break;
       }
       case 0xce: { // board block
@@ -665,6 +668,7 @@ export function fakeKeyboard(opts = {}) {
           if (h === true) return r;
           if (h === false) return refuse();
         }
+        if (opts.instant?.extra) return (await opts.instant.extra(out)) || refuse();
         if (a32?.extra) {
           const x = await a32.extra(out);
           // Soul AT32 INFO: the rate in effect follows the saved options on a
