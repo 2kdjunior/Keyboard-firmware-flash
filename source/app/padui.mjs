@@ -20,6 +20,10 @@
 //   and NO such guard: the pad's endpoint would not fit and the keyboard would
 //   not come up on USB, so it is never offered there (and a backup can't switch
 //   it on: share.mjs).
+// - Room on the other cores (counted, not run): the 512-byte packet memory of
+//   N32G43x and GD32F303 is filled exactly (64 table + 128 EP0 + 4 x 64 +
+//   2 x 32); the MAD68's OTG_HS, F446, AT32 and the high-speed chips have 6 or
+//   more endpoints.
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software

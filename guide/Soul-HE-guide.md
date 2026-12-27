@@ -4,7 +4,7 @@ Soul HE is a Windows program for Hall effect keyboards. It puts the **Soul firmw
 
 Never put firmware on anything before? That is fine. The program asks one thing at a time, and saves the way back first.
 
-This guide is for **Soul HE 3.0**.
+This guide is for **Soul HE 3.1**.
 
 ## Before you start
 
@@ -18,7 +18,7 @@ This guide is for **Soul HE 3.0**.
 
 ## 1. Get the program
 
-1. Download **Soul-HE-3.0.0.exe** from [the Releases page](https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest).
+1. Download **Soul-HE-3.1.0.exe** from [the Releases page](https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest).
 2. Double-click it. It is one file. Nothing is installed on your PC.
 3. Windows may say **Windows protected your PC**, because the program is not signed. Press **More info**, then **Run anyway**.
 
@@ -154,6 +154,8 @@ You can type any number, or use the arrow keys. Changed something? Press **Save 
 
 Click a key on the picture, then what it should do. **Fn** and the other layers are at the top. **Change by pressing** is quicker: press the key you want to change, then the key it should be. **Two jobs on one key** gives a key one job for a tap and one for a hold or a double tap, or plays keys you recorded.
 
+Turn on **On every profile** to change a key on all four profiles at once. A profile where you gave that key another job is left alone.
+
 ![Keys](images/32-keys.webp)
 
 ### Game keys
@@ -169,6 +171,10 @@ Click a key on the picture, then what it should do. **Fn** and the other layers 
 - **Switch by game:** picks a profile by the game in front, and can lock the Windows key. It only reads the name of the program in front.
 
 ![Switch by game](images/35-switch-by-game.webp)
+
+- **Controller:** the keyboard acts as an Xbox controller, and a deeper press steers further. Pick **Driving**, **Walking** or **Custom**. For racing, flying and third person games. Turn it off for CS2 and Valorant. The keyboard restarts once when you switch it. Some keyboards can't do it, and then this tab is not there.
+
+![Controller](images/43-controller.webp)
 
 ### Key Print
 
@@ -188,7 +194,7 @@ The keyboard learns how you press. It never keeps what you type.
 
 ### Lights
 
-Pick an effect and watch it on the picture before you save. You can also give every key its own colour. If Soul doesn't know your keyboard's lights yet, this page helps to find them. On some keyboards the lights stay off with Soul.
+Pick an effect and watch it on the picture before you save. You can also give every key its own colour. If Soul doesn't know your keyboard's lights yet, this page helps to find them. **Status lights** sets the colours for Caps Lock and the Fn layers. On some keyboards the lights stay off with Soul.
 
 ![Lights](images/39-lights.webp)
 
@@ -196,6 +202,7 @@ Pick an effect and watch it on the picture before you save. You can also give ev
 
 - **Watch keys:** see how deep each key goes, live. A key fires too easily? Press **Make this key stricter** on the graph.
 - **Check keys:** **Check my keys** finds how low each key can safely fire. **Recalibrate** if keys feel off. Pick your switches there, so every depth in mm is the real one.
+- **A key presses by itself?** (in Check keys): hands off for 5 seconds, then slide the keyboard over your desk. It says if a key or your desk looks like the cause. Metal and magnets in a desk can move the readings.
 - **What fired:** says why each press fired.
 
 ![Watch keys](images/40-watch-keys.webp)
@@ -207,12 +214,15 @@ Pick an effect and watch it on the picture before you save. You can also give ev
 - **Polling rate:** shows only what your keyboard can do. If your PC can't keep up with 8000 Hz, it goes back to 1000 Hz by itself.
 - **Back up and share:** Soul HE keeps copies of your settings by itself, and one press puts them back. You can also save a file, or send a friend a short code.
 - **Keyboard speed:** how often your keys are read.
+- **Mac keyboard** swaps Alt and Windows. **Both Shifts = Caps Word** types one word in capitals.
 - **Windows check:** finds Windows settings that slow a keyboard down.
 - **Firmware** (second tab): a newer Soul, and the way back to stock.
 
 ![Settings](images/42-settings.webp)
 
 A newer Soul shows up as a bar at the top. Press **Update now**. Your settings stay.
+
+**Tell us how it went** (Test, Settings, and after an install): shows the exact text first, then opens it on GitHub in your browser. You press Submit there. GitHub posts are public. Soul HE itself sends nothing.
 
 ## 6. Put the stock firmware back
 
