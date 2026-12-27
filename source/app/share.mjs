@@ -431,7 +431,7 @@ export function describeKeyboard(cur, next, words) {
     if (L.layerColors && C.layerColors && !same(L.layerColors.slice(0, C.layerColors.length), C.layerColors.slice(0, L.layerColors.length))) lines.push("Layer light colours");
     if (L.idle !== null && C.idle !== null && L.idle !== C.idle) lines.push(`Lights off after ${L.idle ? L.idle + " min" : "never"}`);
   }
-  if (next.options !== null && cur.options !== null && ((next.options ^ cur.options) & ~POLL_BITS & 0xffff)) lines.push("Keyboard options (Windows key lock, Mac mode, indicators). The polling rate stays as it is");
+  if (next.options !== null && cur.options !== null && ((next.options ^ cur.options) & ~POLL_BITS & 0xffff)) lines.push("Keyboard options (Windows key lock, Mac keyboard, Caps Word, status lights). The polling rate stays as it is");
   groups.push({ title: "Whole keyboard", lines });
   return groups.filter((g) => g.lines.length);
 }
