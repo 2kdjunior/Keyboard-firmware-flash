@@ -76,7 +76,7 @@ const mock = () => {
       }
     };
     const start = async (shape, enter, name) => { if (await p.$("#fenter")) await p.selectOption("#fenter", enter); await p.selectOption("#fshape", shape); await p.fill("#fname", name); await p.click("#fstart"); await p.waitForFunction(() => /^Press/.test(document.querySelector("#fask").textContent)); };
-    const finish = async (name) => { await p.click("#ffinish"); await p.waitForFunction((n) => document.querySelector("#devname").textContent === n, name); await p.waitForFunction(() => !document.querySelector("#settings").classList.contains("hidden")); };
+    const finish = async (name) => { await p.click("#ffinish"); await p.waitForSelector("#finderbox", { state: "hidden" }); await p.waitForFunction((n) => document.querySelector("#devname").textContent === n, name); await p.waitForFunction(() => !document.querySelector("#settings").classList.contains("hidden")); };
     // The picture in the settings: what each cap says and where it is, in keys
     const picture = () => p.evaluate(() => [...document.querySelectorAll("#kb .k")].map((k) => ({ t: k.querySelector(".lab").textContent, x: parseFloat(k.style.left) / 52, y: parseFloat(k.style.top), h: parseFloat(k.style.height), w: parseFloat(k.style.width) })));
     const keymap = () => p.evaluate(async () => { const { At32Finder } = await import("/at32finder.mjs"), { Keyboard } = await import("/protocol.mjs"), { decodeBlock } = await import("/at32block.mjs");
@@ -135,14 +135,19 @@ const mock = () => {
       const dead = at("KC_X");
       for (let i = at("KC_NONUS_BACKSLASH"); i < dead; i++) await d.press(i);
       await p.waitForFunction(() => /doesn't answer, press Skip this key/.test(document.querySelector("#fnote").textContent), null, { timeout: 20000 }); ok(true, "a key that doesn't answer: " + await d.note());
-      await p.click("#fskip");
+      await p.click("#fskip"); await p.waitForFunction(() => /skipped/.test(document.querySelector("#fnote").textContent));
       for (let i = dead + 1; i < keys.length; i++) await d.press(i);
       ok(/^All keys done/.test(await d.ask()), "all keys done"); await d.shot("iso60-done");
       await d.finish("My ISO"); await p.waitForTimeout(300); await d.shot("iso60-page");
       ok(await right(d, keys, [dead]), "ISO 60: every place types its own key, the dead one is left out");
       const pic = await d.picture(), enter = pic.find((k) => k.t === "Enter"), one = pic.find((k) => k.t === "Tab");
       ok(pic.length === 61 && enter.h > one.h * 1.9, `the picture after: 61 keys, Enter is tall (${enter.h} against ${one.h})`);
-      ok(await p.evaluate(() => !Object.keys(localStorage).some((k) => k.startsWith("soulhe-finder-"))), "nothing half done is left on the PC");
+      // one key turns out wrong a day later: only that one is done again
+      await p.click('.tabs button[data-tab="board"]'); await p.click('.subtabs button[data-tab="home"]'); await p.click("text=Forget the wiring and find the keys again");
+      await p.waitForSelector("#fresume:not(.hidden):not([disabled])"); ok(/61 keys done/.test(await p.textContent("#fresume")), "find the keys again: they are all still known");
+      await p.click("#fresume"); await p.waitForFunction(() => /^All keys done/.test(document.querySelector("#fask").textContent));
+      await p.click(`#fpic [data-i='${dead}']`); await p.waitForFunction(() => /^Press X /.test(document.querySelector("#fask").textContent)); await d.press(dead);
+      ok(/^All keys done/.test(await d.ask()), "one click, one press"); await d.finish("My ISO"); ok(await right(d, keys), "and all 62 are right");
       await d.end();
     }
     // ---- Another keyboard never gets the first one's keys
@@ -167,12 +172,14 @@ const mock = () => {
       await d.start(shape, enter, name); await d.shot(tag + "-first");
       const fits = await p.evaluate(() => { f = document.querySelector("#fpic").getBoundingClientRect(), b2 = document.querySelector("#finderbox").getBoundingClientRect(), s = document.querySelector("#fskip"), q = document.querySelector("#fask").getBoundingClientRect(); return { wide: f.right <= b2.right + 1, page: document.documentElement.scrollWidth <= innerWidth, both: q.top >= 56 && s.getBoundingClientRect().bottom <= innerHeight }; });
       ok(fits.wide && fits.page && fits.both, `${tag} at ${size.join("x")}: the question, the picture and the buttons fit (${JSON.stringify(fits)})`);
-      const skip = [];
+      const skip = [], asked = [];
       for (let i = 0; i < keys.length; i++) {
+        asked.push((await d.ask()).split(" all the way")[0]);
         // the knob is where the shape has Del: no key there, Del is one of its own
         if (tag === "knob75" && keys[i].code === KEYCODE.KC_DELETE) { await p.click("#fskip"); await p.waitForFunction(() => /skipped/.test(document.querySelector("#fnote").textContent)); skip.push(i); continue; }
         await d.press(i);
       }
+      if (tag === "full") ok(asked.includes("Press 7 (on the number pad)") && asked.includes("Press Shift (on the right)"), "keys there are two of are asked for by their place");
       ok(/^All keys done/.test(await d.ask()), `${tag}: all ${keys.length} keys asked for`);
       if (tag === "knob75") { ok(/a knob is no key/.test(await d.ask()), "the knob: said that it is no key"); await d.press(100); await d.press(101); await p.click("#fback"); await p.waitForFunction(() => document.querySelectorAll("#fpic > div").length === 83); ok(true, "an extra key by mistake can be taken out again"); }
       await d.shot(tag + "-done"); await d.finish(name); await p.waitForTimeout(300); await d.shot(tag + "-page");

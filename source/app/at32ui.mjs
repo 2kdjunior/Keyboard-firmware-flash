@@ -38,7 +38,7 @@ const PROGRAM_KB = 86, SETUP_AT = 0x08000000 + PROGRAM_KB * 1024, PAGE = 2048;
 const STOCK_KEY = "soulhe-at32-stock";        // the newest whole-chip copy of a stock firmware (base64)
 const STOCK_META = "soulhe-at32-stock-meta";  // { name, size, kind, sha, when, file, kb, kbName }; file: it is in Documents too
 const OTHERS_KEY = "soulhe-at32-stock-others"; // [{ ...the same, data }]: stock copies with no file, and the last copy of a chip with Soul on it
-const FOUND_KEY = (serial) => `soulhe-finder-${serial}`; // a key finder run that is not finished: { wiring, shape, enter, name, i, extras, skipped, keys: [{ index, place, delta }] }
+const FOUND_KEY = (serial) => `soulhe-finder-${serial}`; // the last key finder run on this keyboard (to go on with, or to put one key right later): { wiring, shape, enter, name, i, extras, skipped, keys: [{ index, place, delta }] }
 const UPDATING_KEY = "soulhe-at32-updating";  // { id, name, setUp, setup, build } while an update is not finished
 const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
 const unb64 = (t) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
@@ -523,11 +523,11 @@ export function createAt32UI(ctx) {
   // for the same chip: another keyboard has its keys elsewhere.
   const unfinished = () => { try { const v = fs?.store && JSON.parse(localStorage.getItem(fs.store)); return v?.v === 1 && v.keys?.length ? v : null; } catch { return null; } };
   function keep() {
-    if (!fs?.store || !fs.keys.length) return;
+    const wiring = fs?.store && fs.keys.length ? fs.finder.wiring() : "";
+    if (!wiring) return;
     const { finder, shape, enter, i, extras } = fs;
-    try { localStorage.setItem(fs.store, JSON.stringify({ v: 1, wiring: finder.wiring(), shape, enter, i, extras, name: $("fname")?.value || "", skipped: [...fs.skipped], keys: fs.keys.map((k) => ({ index: k.index, place: finder.placeOf(k.site), delta: k.delta })) })); } catch { /* full: not kept */ }
+    try { localStorage.setItem(fs.store, JSON.stringify({ v: 1, wiring, shape, enter, i, extras, name: $("fname")?.value || "", skipped: [...fs.skipped], keys: fs.keys.map((k) => ({ index: k.index, place: finder.placeOf(k.site), delta: k.delta })) })); } catch { /* full: not kept */ }
   }
-  function drop() { if (fs?.store) try { localStorage.removeItem(fs.store); } catch { /* none */ } }
 
   async function showFinder(finder, info) {
     const box = $("finderbox");
@@ -644,6 +644,7 @@ export function createAt32UI(ctx) {
   // A key by what this PC types with it: on AZERTY the owner is asked for the A
   // that is printed on the cap in that place, not for the US keyboard's Q
   const say = (k) => (k.code > 1 && pcKeys.get(k.code)) || k.label;
+  const sayWhere = (k) => say(k) + (k.where ? ` (${k.where})` : "");
 
   function drawPic() {
     const el = $("fpic"), U = 34;
@@ -773,7 +774,7 @@ export function createAt32UI(ctx) {
     const HINT = "Nothing yet. Press it all the way down. If your keyboard doesn't have this key, or it doesn't answer, press Skip this key.";
     for (;;) {
       if (fs.i >= total) {
-        $("fask").innerHTML = `All keys done. Press any key the picture did not have (it is added at the bottom; a knob is no key), or press <b>Finish and save</b>.`;
+        $("fask").innerHTML = `All keys done. Press any key the picture did not have (it is added at the bottom; a knob is no key), or press <b>Finish and save</b>. Was one wrong? Click it on the picture.`;
         $("ffinish").classList.remove("hidden");
       } else {
         const k = fs.list[fs.i];
@@ -812,7 +813,7 @@ export function createAt32UI(ctx) {
       const pair = got.two === undefined ? "" : [got.site, got.two].sort((a, b) => a - b).join();
       if (pair && !fs.echo && pair !== fs.pair) {
         fs.pair = pair;
-        $("fnote").textContent = `Two keys went down at once. ${fs.i < total ? `Press only ${say(fs.list[fs.i])}.` : "Press one at a time."}`;
+        $("fnote").textContent = `Two keys went down at once. ${fs.i < total ? `Press only ${sayWhere(fs.list[fs.i])}.` : "Press one at a time."}`;
         continue;
       }
       if (pair) fs.echo = true;
@@ -824,7 +825,7 @@ export function createAt32UI(ctx) {
         continue;
       }
       if (taken && taken.index !== fs.i) {
-        $("fnote").textContent = `That was ${say(taken)} again (already found). ${fs.i < total ? `Press ${say(fs.list[fs.i])}.` : ""} Was ${say(taken)} wrong? Click it on the picture to do it again.`;
+        $("fnote").textContent = `That was ${sayWhere(taken)} again (already found). ${fs.i < total ? `Press ${sayWhere(fs.list[fs.i])}.` : ""} Was ${say(taken)} wrong? Click it on the picture to do it again.`;
         continue;
       }
       if (fs.i < total) {
@@ -854,7 +855,6 @@ export function createAt32UI(ctx) {
     const timing = await fs.finder.tuneTiming(fs.keys.map((k) => k.site), travel, fs.keys);
     const block = fs.finder.buildBlock(fs.keys, { name: $("fname").value || "My keyboard", timing });
     await fs.finder.commit(block);
-    drop();
     ctx.onFound?.();
     try { await fs.finder.kb.cmd(1); } catch { /* restarting */ }   // libhmk COMMAND_REBOOT
     $("fask").textContent = "Saved. The keyboard restarts with its keys working.";

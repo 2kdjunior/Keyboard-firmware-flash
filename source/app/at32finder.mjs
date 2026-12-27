@@ -29,7 +29,7 @@ import {
   CMD, FLAG, MODE, SA, REASON, USB_PORT, ADC_PIN, adcChannelOf, addrStates, encodeBlock, encodeScan,
   planSites, site as siteAt, siteAddr, siteCount, siteInput, siteStep, pinName, WIRE_SCAN,
 } from "./at32block.mjs";
-import { decodeWire, describeWire, hasRows, numSites, valueModeOf, withKeys, PHASE, SW, SW_REASON } from "./at32wire.mjs";
+import { decodeWire, describeWire, hasRows, numSites, valueModeOf, withKeys, PHASE, SF, SW, SW_REASON } from "./at32wire.mjs";
 import { keyPos, KEYCODE } from "./at32layouts.mjs";
 import { describeMap, mapKeys, mapPlan } from "./at32maps.mjs";
 
@@ -617,8 +617,10 @@ export class At32Finder {
   // The keys found so far, kept while a run is not finished (at32ui.mjs)
   //--------------------------------------------------------------------
   // The wiring this run learnt, and one place in it, in words that still hold
-  // when the next run lists its inputs differently
+  // when the next run lists its inputs differently. "": a counter with no reset
+  // starts at another step every time, so the places mean nothing later
   wiring() {
+    if (this.wire?.stages.some((s) => s.flags & SF.SYNC)) return "";
     if (this.wire) return `wire ${[...this.wireRaw].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
     const p = this.plan;
     return `plan ${[p.addr, p.clock, p.reset, p.flags].join(" ")}`;

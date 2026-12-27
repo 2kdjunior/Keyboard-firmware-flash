@@ -47,9 +47,11 @@ const ROWS = {
 // (the 65% and 75% have Up under the right Shift, so theirs is one key narrower)
 ROWS.jis.shiftUp = ROWS.jis.shift.replace("KC_LEFT_SHIFT:2.25", "KC_LEFT_SHIFT:2");
 
-// Keys whose cap says something else in every country: the question says where
-// they sit
+// Keys there are two of, and keys whose cap says something else in every
+// country: the question says where they sit
 const WHERE = {
+  "": { ...Object.fromEntries(["SHIFT", "CTRL", "ALT"].flatMap((n) => [[`KC_LEFT_${n}`, "on the left"], [`KC_RIGHT_${n}`, "on the right"]])),
+    ...Object.fromEntries(Object.keys(KC).filter((n) => /^KC_KP_/.test(n)).map((n) => [n, "on the number pad"])) },
   iso: { KC_NONUS_BACKSLASH: "right of the left Shift", KC_NONUS_HASH: "left of Enter" },
   jis: { KC_INTERNATIONAL_3: "left of Backspace", KC_BACKSLASH: "left of Enter", KC_INTERNATIONAL_1: "left of the right Shift",
     KC_INTERNATIONAL_5: "left of Space", KC_INTERNATIONAL_4: "right of Space" },
@@ -178,7 +180,7 @@ export function likelyEnter(pcKeys) {
 export function shapeKeys(id) {
   const { s, r, kind } = partsOf(id);
   if (!s || !r) throw new Error(`unknown keyboard shape ${id}`);
-  const where = Object.fromEntries(Object.entries(WHERE[kind] || {}).map(([n, t]) => [KC[n], t]));
+  const where = Object.fromEntries(Object.entries({ ...WHERE[""], ...WHERE[kind] }).map(([n, t]) => [KC[n], t]));
   return withHeights(s.rows(r).flat()).map((k, i) => ({ ...k, ...(where[k.code] && { where: where[k.code] }), index: i, fn: FN_CODE[k.code] ?? FN_LIVE_CODE[k.code] ?? KC.KC_TRANSPARENT }));
 }
 

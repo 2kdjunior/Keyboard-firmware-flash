@@ -326,6 +326,11 @@ async function runWire(model, expect) {
   ok(s[2] === "0", `${model}: never touched a pin the board keeps off limits (${s[2]})`);
   await f.forget();
   ok((await f.info()).state === 0 && (await f.readWire()).every((x) => x === 0xff), `${model}: forget clears both blocks`);
+  if (model === "keychron" || model === "noreset") {   // a run gone on with after the cable was out
+    const was = f.wiring(); await b.line("B"); const later = new At32Finder(new Keyboard(b.tx, 110)); await later.discover();
+    if (model === "noreset") ok(was === "" && later.wiring() === "", `${model}: a counter that starts anywhere: nothing is kept for later`);
+    else ok(later.wiring() === was && found.every((k) => later.siteOf(f.placeOf(k.site)) === k.site), `${model}: looked at again, the same wiring and places`);
+  }
   b.close();
 }
 
