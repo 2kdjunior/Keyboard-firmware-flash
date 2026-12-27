@@ -1,0 +1,94 @@
+// Status lights on the Lights page, Mac keyboard and Caps Word in Settings,
+// with the pretend keyboard (3.1).
+//   PORT=8818 node app/tests/statuslights_ui.cjs   (app served there)
+const { chromium } = require("playwright");
+const fs = require("node:fs"), path = require("node:path");
+let fails = 0;
+const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++; };
+const file = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  // window.__st: the pretend keyboard's memory; __refuse: commands it refuses
+  await page.route("**/fake.mjs", (r) => r.fulfill({ contentType: "text/javascript", body: file("fake.mjs")
+    .replace("transport.typed = typed;", "transport.typed = typed; globalThis.__st = st;")
+    .replace("switch (id) {", "if ((globalThis.__refuse || []).includes(id)) return refuse(); switch (id) {") }));
+  const go = async (refuse = [], query = "?options=0x1044") => {
+    await page.goto(`http://127.0.0.1:${process.env.PORT || 8818}/index.html${query}`);
+    await page.evaluate((x) => { window.__refuse = x; }, refuse);
+    await page.click("#pretend");
+    await page.waitForSelector("#onnow .onbox", { state: "attached" });
+  };
+  const tab = (t) => page.click(`.tabs [data-tab="${t}"]`);
+  const opts = () => page.evaluate(() => window.pretendOptions());
+  const st = (k) => page.evaluate((k) => window.__st[k], k);
+  const until = (f, a) => page.waitForFunction(f, a, { timeout: 6000 }).then(() => true, () => false);
+  const optsAre = (v) => until((v) => window.pretendOptions() === v, v);
+  const pick = (id, hex) => page.$eval(id, (e, hex) => { e.value = hex; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); }, hex);
+  const tall = () => page.evaluate(() => { const s = document.querySelector(".app"); return s.scrollHeight - s.clientHeight; });
+
+  await go();
+  await tab("light");
+  ok(await page.isVisible("#stfold summary") && (await tall()) <= 1, "one folded line, the page still fits 1280x860");
+  await page.click("#stfold summary");
+  ok(await until(() => document.querySelector("#stcapson").checked), "Caps light is on as the keyboard has it");
+  ok(await page.$$eval("#stcols input[type=color]", (e) => e.length) === 3, "a colour for Fn, Layer 2 and Layer 3");
+  const was = await st("capsHsv");
+  await pick("#stcaps", "#00ff00");
+  ok(await until(() => window.__st.capsHsv.join() === "85,255,255"), "Caps colour written");
+  await page.click("#stundo");
+  ok(await until((w) => window.__st.capsHsv.join() === w, was.join()), "Undo: the colour as it was");
+  const l2 = (await st("layerHsv"))[1];
+  await pick("#stlayer2", "#0000ff");
+  ok(await until(() => window.__st.layerHsv[1].join() === "170,255,255" && window.__st.layerHsv[0].join() !== "170,255,255"), "Layer 2 colour written, only it");
+  await page.hover('[data-stshow="1"]');
+  ok(await page.$$eval("#kb .k[data-stlt]", (e) => e.length) > 5, "pointing at Fn shows its keys on the picture");
+  await page.hover("#stcaps");
+  const got = await page.$$eval("#kb .k[data-stlt]", (e) => e.map((x) => x.querySelector(".lab")?.textContent));
+  ok(got.join() === "Caps", "and Caps for Caps Lock: " + got.join());
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-lights.png`, fullPage: true });
+  await page.click("#stcapson");
+  ok(await optsAre(0x10c4), "Caps light off: its bit and no other");
+  await page.click("#stlayeron");
+  ok(await optsAre(0x11c4), "Layer light off: its bit and no other");
+  await page.selectOption("#stmode", "3");
+  ok(await optsAre(0x17c4), "other keys: the mode's two bits");
+  await page.click("#stundo"); ok(await optsAre(0x11c4), "Undo: the mode");
+  await page.click("#stundo"); ok(await optsAre(0x10c4), "Undo: the layer light");
+  await page.click("#stundo"); ok(await optsAre(0x1044), "Undo: the Caps light");
+  ok((await st("layerHsv"))[1].join() === "170,255,255", "earlier changes keep their own Undo");
+  await page.click("#stundo");
+  ok(await until((w) => window.__st.layerHsv[1].join() === w, l2.join()), "Undo: the layer colour");
+
+  await tab("board");
+  ok(await page.isVisible("#macrow") && await page.isChecked("#macon") && !(await page.isChecked("#cwordon")), "Settings shows the switches as they are (Mac on)");
+  ok(/Alt and the Windows key trade places.*Fn \+ \S+ flips it too/.test(await page.textContent("#macnote")), "says what it does: " + await page.textContent("#macnote"));
+  await page.click("#cwordon"); ok(await optsAre(0x1844), "Caps Word: bit 11 only");
+  await page.click("#macon"); ok(await optsAre(0x1804), "Mac off: bit 6 only");
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-settings.png` });
+  await page.click("#macundo"); ok(await optsAre(0x1844), "Undo: Mac back on");
+  // the Windows key lock changed meanwhile stays through an Undo
+  await page.evaluate(() => { window.__st.options |= 0x10; });
+  await page.click("#cwordundo"); ok(await optsAre(0x1054), "Undo: Caps Word off, the lock set since stays");
+
+  await go([0xe0]);
+  await tab("light");
+  ok(!(await page.isVisible("#stlights")), "no lights: no Status lights");
+  await tab("board");
+  ok(await page.isVisible("#macrow"), "the switches stay");
+  await go([0xe7, 0xeb]);
+  await tab("light");
+  ok(!(await page.isVisible("#stlights")), "colours refused: hidden");
+  await go([0xeb]);
+  await tab("light");
+  ok(await page.isVisible("#stlights") && await page.$eval("#stlayerrow", (e) => e.classList.contains("hidden")), "one colour a layer refused: Caps only");
+  await go([9]);
+  await tab("board");
+  ok(!(await page.isVisible("#macrow")) && !(await page.isVisible("#cwordrow")), "options refused: no switches");
+  ok(!errors.length, "no page errors " + errors.join(" / "));
+  await browser.close();
+  console.log(fails ? `${fails} FAILED` : "all passed");
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.log("FAIL " + e.message); process.exit(1); });

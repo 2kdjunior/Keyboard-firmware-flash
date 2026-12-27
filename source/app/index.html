@@ -2604,6 +2604,10 @@ const remap = createRemap(Object.create(ctx208, {
   pickOnly: { value: (k) => { sel = new Set(k === null ? [] : [k]); lastClick = k; paintKeys(); } },
 }));
 paintHooks.push(() => { if (page === "keymap") remap.render(); else remap.stop(); });
+// Status lights (Lights page), Mac keyboard and Caps Word (Settings): statuslights.mjs
+import { createStatusLights } from "./statuslights.mjs";
+const statusLights = createStatusLights(Object.create(ctx208, { layerName: { value: (l) => LAYER_NAMES[l] } }));
+f208.push(statusLights); pageWatchers.push((name) => statusLights.page(name));
 // Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
 import { createStrafe } from "./strafe.mjs";
 f208.push(createStrafe(Object.assign(Object.create(ctx208), { kpInfo: () => kpInfo() })));
