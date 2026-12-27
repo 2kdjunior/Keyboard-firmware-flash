@@ -133,7 +133,9 @@ KEYCHRON_ONE = "keychron-q1he-ansi"
 # sa_guard.py: round 9's delays and touches that were not meant, with limits.
 # (arguments, in --quick too)
 GUARDS = [("delay ml2", True), ("delay x68l", False), ("delay mad68", False), ("delay " + KEYCHRON_ONE, False),
-          ("brush", False), ("brush x68l", True), ("brush mad68", False), ("live mad68", False), ("live " + KEYCHRON_ONE, False)]
+          ("brush", False), ("brush x68l", True), ("brush mad68", False), ("two x68l", False), ("two mad68", False), ("noise mad68", False), ("noise " + KEYCHRON_ONE, False),
+          ("fuzz ml2", False), ("fuzz x68l", False), ("fuzz mad68", False), ("fuzz " + KEYCHRON_ONE, False),
+          ("live mad68", False), ("live " + KEYCHRON_ONE, False)]
 # Names (whole, or their start) that go in the group "slow"
 SLOW: tuple[str, ...] = ("host/sa_holds", "host/sa_live", "host/sa_learn", "host/sa_shift", "soul-at32-ml2/chain", "soul-at32-ry/chain_wiring",
                          "soul-ch32v/ch32v_chain", "mad68he-limited/31_live_long")

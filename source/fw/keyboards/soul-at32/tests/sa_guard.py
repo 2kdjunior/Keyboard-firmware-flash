@@ -6,6 +6,9 @@ change that only moves the numbers about does not.
     python3 sa_guard.py delay [ml2 | x68l | mad68 | keychron-q1he-ansi]
     python3 sa_guard.py brush [x68l | mad68]
     python3 sa_guard.py live mad68      # no wrong press at rest, held or typing
+    python3 sa_guard.py two x68l        # two keys at once, default settings
+    python3 sa_guard.py noise mad68     # the noise doubles, nobody touches a key
+    python3 sa_guard.py fuzz x68l       # random fingers, settings and faults
 
 A change that is meant to give up some delay changes the numbers here and says
 why. Better numbers: write them down here too, or the guard is too wide.
@@ -52,6 +55,12 @@ MORE, PLUS = 1.3, 80
 BRUSH = {"defaults": (60, 80, 60, 70, 110), "keen": (30, 30, 30, 30, 30), "keen, lowest": (25, 25, 25, 25, 30)}
 # ... of those that never were at the point, or never fast enough there
 NEVER, SLOW = 4, 24
+# Two keys at once with the default settings (sa_tails_test.c: diagonals, one down
+# as the other comes up), us from the true crossing to 95 of 100 presses. (3.1.1:
+# 4060 and 4210 on the X68, 2160 and 2360 on the MAD68. Before MT_DEEP, matrix_track.h:
+# 5140 and 5500, 6260 and 2250)
+TWO = {"x68l": {"diagonals": 2690, "strafe": 3130}, "mad68": {"diagonals": 1930, "strafe": 1790},
+       "ml2": {"diagonals": 1340, "strafe": 1360}}
 WAYS = ("brush", "dead stop", "drag", "shift", "knock")
 # The keen settings on other boards, all five ways together, of 1,000 those that
 # never were at the point, or never fast enough there: round 9 before a very
@@ -109,7 +118,7 @@ def brush():
     n = 500
     seen = 0
     for line in run("sa_brush_test", n, 1).splitlines():
-        m = re.match(r"(.+?)  +(brush|dead stop|drag|shift|knock) +\|(.*)\| all +([\d.]+) per 1,000(.*)", line)
+        m = re.match(r"(.+?)  +(brush|dead stop|drag|shift|knock) +\|(.*)\| all +([\d.]+), wrong +[\d.]+ per 1,000(.*)", line)
         if not m:
             continue
         seen += 1
@@ -135,6 +144,42 @@ def keen(board):
                                f"the early one, press (at most {KEEN[board]})")
 
 
+def two(board):
+    from sa_tails import Run
+    r = Run(run("sa_tails_test", 100, 1, WIRING=board, KIND="3"))
+    for scene, was in TWO[board].items():
+        n = next(k for k, v in r.scenes.items() if v == scene)
+        d = sorted(v for k, v in r.delay.items() if k[0] == n and k[4] and v is not None)
+        most = was * MORE
+        ok(len(d) > 100 and d[len(d) * 95 // 100] <= most,
+           f"{board}, {scene}: 95 of 100 presses within {d[len(d) * 95 // 100]:.0f} us (was {was}, at most {most:.0f})")
+        ok(not any(v is None for k, v in r.delay.items() if k[0] == n), f"{board}, {scene}: none missing of {len(d)}")
+    ok(not r.ghost and not r.stuck, f"{board}: no key that nobody touched, none left down")
+
+
+def noise(board):
+    # (the first scene of sa_tails_test.c, settings with a point of 0.1 mm)
+    from sa_tails import Run
+    pressed, ms = 0, 0
+    for seed in range(1, 5):
+        r = Run(run("sa_tails_test", 60, seed, WIRING=board, KIND="4"))
+        pressed += sum(t - r.t0 < 1000 * r.ms[0] for t, _ in r.ghost) // 2
+        ms += r.ms[0]
+    ok(not pressed, f"{board}: {pressed} presses in {ms / 1000:.0f} s of twice the noise")
+
+
+def fuzz(board):
+    # (seeds that hold: with `20 200 80` on the ml2, seeds 209 and 249 press a key
+    # nobody touches, as the lights go off at once; 3.1.1 did not in those)
+    n = 5
+    lines = run("sa_fuzz_test", 4, 1, n, WIRING=board).splitlines()
+    seeds = [x for x in lines if x.startswith("seed ")]
+    for x in seeds:
+        ok("FAULT" not in x, f"{board}, {x}")
+    ok(len(seeds) == n, f"{board}: all {n} are there")
+    print("\n".join(x for x in lines if x.startswith("  ") and "held:" not in x))
+
+
 def live(board):
     seen = 0
     for line in run("sa_live_test", 10, 1, WIRING=board, ON="1").splitlines():
@@ -153,6 +198,12 @@ if __name__ == "__main__":
         delay(sys.argv[2] if len(sys.argv) > 2 else "ml2")
     elif what == "brush":
         keen(sys.argv[2]) if len(sys.argv) > 2 else brush()
+    elif what == "two":
+        two(sys.argv[2])
+    elif what == "noise":
+        noise(sys.argv[2])
+    elif what == "fuzz":
+        fuzz(sys.argv[2])
     elif what == "live":
         live(sys.argv[2])
     else:

@@ -2535,11 +2535,11 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
   key_state_t *const km = &key_matrix[i];
   const mf2_key_t *const f = &mf2_key[i];
   const uint32_t j = matrix_live_index(i);
-  track_t *const t = &live[j].track;
   intent_state[i].sure = false;
-  if (j == live_n || !t->on || !soul_intent_on(k) ||
+  if (j == live_n || !live[j].track.on || !soul_intent_on(k) ||
       intent_state[i].phase != INTENT_IDLE)
     return f->trend < MT_MOVING ? UINT32_MAX : us * MT_OTHERS;
+  track_t *const t = &live[j].track;
   // The speed in travel units: how steep the curve is where the key is
   // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
   const int32_t x = (t->x - 64) >> 8;
@@ -2569,8 +2569,8 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
   // sees go down: a noisy sensor that has warmed up or a finger that shakes at
   // the point does neither. And after one wild reading of a key that is let go
   // slowly, the way back from it looked like a finger that comes down)
-  if (x > floor_ && speed >= limit && t->x - t->low > floor_ * 128 &&
-      f->trend * 4 > calm &&
+  if (x > floor_ + MT_SPARE && speed >= limit &&
+      t->x - t->low > floor_ * 128 && f->trend * 4 > calm &&
       matrix_distance(i, (uint16_t)adc) >= soul_intent_point(k)) {
     // (At the limit itself, by the key's noise and how many keys share the
     // readings: an eighth as long as by the filter for one quiet key)
@@ -2807,6 +2807,18 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     confirm_us = UINT32_MAX;
 #endif
   const uint8_t raw_distance = matrix_distance(i, key_matrix[i].adc_filtered);
+#if defined(MT_DEEP)
+  // Deeper than a brush goes, and still over the limit: it waits no longer
+  if (raw_distance >= MT_DEEP && !lp) {
+    confirm_us = 0;
+#if defined(MT_DEEPER) && defined(MATRIX_LIVE)
+    // (.. and at half a millimetre 7/8 of the limit will do: matrix_track.h)
+    if (raw_distance >= MT_DEEPER &&
+        intent_state[i].speed.last >= soul->it_speed * 14)
+      intent_state[i].sure = true;
+#endif
+  }
+#endif
   // Key Print reads the travel before the dead zones (it learns the rest
   // wobble from it)
   if (soul_kp.running && (soul->flags & SOUL_KEY_PRINT))

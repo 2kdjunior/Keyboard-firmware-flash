@@ -17,7 +17,8 @@
  * settings ask for a press, meant or not); down to the firm point. The first
  * two are false presses (`wrong` at the end), the third are brushes the
  * keyboard can still tell from a press only by waiting to see them stop.
- * VMIN=, VMAX=: at other speeds than 20 to 150 mm/s.
+ * VMIN=, VMAX=: at other speeds than 20 to 150 mm/s. DEEPEST=: down to that
+ * many mm instead of 0.3.
  */
 #define SA_LIVE_MAIN live_main
 #define SA_DELAY_MAIN delay_main
@@ -38,6 +39,7 @@ int main(int argc, char **argv) {
   live_on = !getenv("ON") || atoi(getenv("ON"));
   const double vmin = getenv("VMIN") ? atof(getenv("VMIN")) : 20;
   const double vmax = getenv("VMAX") ? atof(getenv("VMAX")) : 150;
+  const double deepest = getenv("DEEPEST") ? atof(getenv("DEEPEST")) : 0.3;
   wiring();
   printf("pressed of touches: never at the point | there, too slow | there and "
          "fast | firm point\n");
@@ -67,7 +69,7 @@ int main(int argc, char **argv) {
         const int nb = k % 15 ? k - 1 : k + 1;
         // (as many slow ones as fast ones)
         const double v = exp(rf(log(vmin), log(vmax)));
-        double to = rf(0.05, 0.3);
+        double to = rf(0.05, deepest);
         if (w == SHIFT) {
           go(k, rf(0.02, 0.08), 5);
           run_ms(60);
