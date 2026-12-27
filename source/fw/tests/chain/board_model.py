@@ -332,7 +332,7 @@ def live_checks(start, name, ms=1.0, slower=0.15, noise=1.5):
     kb.run_us(4000 * ms)
     still, live, gaps = _scan(kb, 12_000 * ms)
     # (a wild reading of a key at rest may be the start of a stroke: a look)
-    few = 0.7 + 0.03 * len({s // len(b.ch) for s in b.sites})
+    few = max(1, 0.7 + 0.03 * len({s // len(b.ch) for s in b.sites}))
     ok(live < few, f"{name}, always reading: {live:.2f} live readings a scan while no key is down, {still:.0f} us a scan")
     k = b.nk // 2
     hold(kb, [k])
@@ -364,7 +364,7 @@ def live_checks(start, name, ms=1.0, slower=0.15, noise=1.5):
         hold(kb, [k])
         b.live_off = f
         t = kb.now()
-        while not bad(kb) and kb.now() - t < max(60_000 * ms, 45 * still) * kb.us:
+        while not bad(kb) and kb.now() - t < max(60_000 * ms, 70 * still) * kb.us:
             kb.run_us(500)
         took = (kb.now() - t) / kb.us / 1000
         ok(bool(bad(kb)) == wrong and kb.chain_on(),

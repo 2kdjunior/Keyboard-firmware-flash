@@ -134,6 +134,9 @@ class Kb(Base):
             self.cycles = int(self.done)                 # (the code waits for it)
         if a == base.SYS + 0x5C and size >= 2 and not self.get(base.SYS + 0x59) & 0x08:
             return self.raw
+        if a in (GPIO + 4, GPIO + 0x24) and size == 4:   # PIN, all 32 of them
+            d, o, pu = (hs.u32(self, a - 4 + r) for r in (0, 8, 0x10))
+            return (o & d) | (pu & ~d) & 0xFFFFFFFF
         return super().rd(uc, off, size, _)
 
     def wr(self, uc, off, size, value, _):
