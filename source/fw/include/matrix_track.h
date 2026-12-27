@@ -43,10 +43,12 @@ typedef struct {
 // counts
 #if defined(MATRIX_FILTER2) && MATRIX_FILTER2 > 550
 // (A slow scan, 250 to 800 us between two readings of a moving key: longer,
-// or a finger that brushed two or three keys pressed one)
+// or a finger that brushed two or three keys pressed one; and four times as long
+// for a key that is not followed: next to a struck one, with six keys up, some
+// pressed)
 #define MT_GAP_US 800u
 #define MT_HOLD(keys) 8u
-#define MT_OTHERS 2
+#define MT_OTHERS 4
 #define MT_MOVING 40
 #else
 // (Three addresses with live keys: each is read every 161 us)
