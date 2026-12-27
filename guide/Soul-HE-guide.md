@@ -190,7 +190,7 @@ The keyboard learns how you press. It never keeps what you type.
 
 ![Lowest point mode](images/38-lowest-point.webp)
 
-- **Practice:** counter-strafe and stop-and-shoot drills. They only watch.
+- **Practice:** counter-strafe and stop-and-shoot drills. They only watch. **Blind test** finds out which of two profiles is better for you: the keyboard switches between them without telling you while you do a short drill (about 5 minutes), then you get the answer. It changes no setting.
 
 ### Lights
 

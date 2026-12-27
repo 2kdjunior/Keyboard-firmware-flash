@@ -281,5 +281,6 @@ export function createWatcher(ctx) {
     refresh() { if (!box?.contains(document.activeElement)) render(); else paintNow(); },
     woke() { lastKey = ""; tries = 0; follow(); },   // the PC slept: put the keyboard where the game in front wants it again
     follow, // for tests
+    get on() { return cfg.on && running; },
   };
 }

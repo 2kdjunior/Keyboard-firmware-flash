@@ -400,6 +400,7 @@
   <!-- Key Print: practice -->
   <section data-panel="practice" class="hidden">
     <h3 class="sr">Practice</h3>
+    <div class="auto hidden" id="blindbox"></div><!-- Blind test: which of two profiles is better for you (blindtest.mjs) -->
     <div class="auto hidden" id="strafebox"></div><!-- counter-strafe practice (strafe.mjs) -->
     <div class="auto hidden" id="shotbox"></div><!-- Stop-and-Shoot practice (shotdrill.mjs) -->
     <div class="auto hidden" id="costbox"></div><!-- Settings cost: fingers or settings? (settingscost.mjs) -->
@@ -2694,7 +2695,8 @@ const tryIt = createTryIt(ctx208);
 pageWatchers.push(() => tryIt.look());
 const firstRun = createFirstRun(ctx208);
 pageWatchers.push((name) => { firstRun.page(); if (name !== "home") document.body.classList.remove("fresh"); });   // fresh: right after the wizard, only what is next
-const f208 = [firstRun, tryIt, travel, calib, createPresets(ctx208), createGuard(ctx208), share, winLock, createWatcher(Object.create(ctx208, { winLock: { value: winLock } }))];
+const watcher = createWatcher(Object.create(ctx208, { winLock: { value: winLock } }));
+const f208 = [firstRun, tryIt, travel, calib, createPresets(ctx208), createGuard(ctx208), share, winLock, watcher];
 import { createLive } from "./live.mjs"; f208.push(createLive(ctx208)); // 2.10: live learning from the keyboard (live.mjs)
 // Two jobs on one key: tap-hold and toggle on the Keymap page (keyjobs.mjs)
 import { createKeyJobs } from "./keyjobs.mjs";
@@ -2724,6 +2726,10 @@ paintHooks.push(() => { if (page === "keymap") remap.render(); else remap.stop()
 import { createStatusLights } from "./statuslights.mjs";
 const statusLights = createStatusLights(Object.create(ctx208, { layerName: { value: (l) => LAYER_NAMES[l] } }));
 f208.push(statusLights); pageWatchers.push((name) => statusLights.page(name));
+// Blind test: which of two profiles is better for you, without knowing which is on (blindtest.mjs)
+import { createBlindTest } from "./blindtest.mjs";
+const blindTest = createBlindTest(Object.create(ctx208, { byGame: { get: () => watcher.on } }));
+f208.push(blindTest); pageWatchers.push((name) => blindTest.page(name));
 // Counter-strafe practice: each A/D and W/S switch timed by the keyboard (strafe.mjs)
 import { createStrafe } from "./strafe.mjs";
 f208.push(createStrafe(Object.assign(Object.create(ctx208), { kpInfo: () => kpInfo() })));
