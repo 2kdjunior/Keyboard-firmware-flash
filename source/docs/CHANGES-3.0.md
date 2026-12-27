@@ -143,6 +143,10 @@ Nothing you could set was removed.
 
 **Test page:** three questions with plain answers, and a report you can save.
 
+**Soul Instant 68** (`instant_check`, `instant_ui`): loading and updating the self-built keyboard, from 2.29.0
+(`CHANGES-2.29.md`, `INSTANT-68.md`). 2.29.0 never came out as a program of its own, so 3.0.0 is the first with it.
+A chip that waits in recovery mode always shows its card, on top. The file in here is the one 2.29.0 was tested with.
+
 **The program** (`kept_check`, `backup_check`)
 - Your settings are copied by themselves and can be put back with one press, also on another keyboard.
 - "Which keyboards work?" is a list you can search.

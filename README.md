@@ -71,7 +71,7 @@ MadLions' and other makers' stock firmware is not in here. The program saves you
 
 | Version | sha256 of the .exe |
 |---|---|
-| 3.0.0 | `2f86da5dc2e331b39dc0707e2537fb3add4a13889e6155241e34468e78271881` |
+| 3.0.0 | `bb79f7b734cdc13e1f72bfac783d94b6353f7423668be16a6bf8b1ca68627fd8` |
 | 2.28.0 | `ef07080cf401cc54f539eb356f414f540eebbe5ac6c17639b738d128a3991b2f` |
 | 2.27.0 | `51c976275822fcb45be031b4a56e603926f6ad09bbd6349af7e538797664872e` |
 | 2.26.0 | `0cd284d91a07e1e87dae5033781dca5428d8ac5ff5a1e7e997c93dbd4ac15268` |

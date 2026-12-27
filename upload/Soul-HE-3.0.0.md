@@ -32,6 +32,7 @@
 - **Lights:** watch each effect on the picture before you pick it. Own colours for every key.
 - **Test:** three questions with plain answers. Pick your switch type there and every depth in mm is the real one.
 - **Backups:** your settings are copied by themselves. One press puts them back.
+- **Soul Instant 68:** if you built this keyboard yourself, one press loads all four of its processors.
 - **Safer installs:** the wrong keyboard is refused, the PC stays awake, and an install that was cut off can go on.
 
 ## Try first

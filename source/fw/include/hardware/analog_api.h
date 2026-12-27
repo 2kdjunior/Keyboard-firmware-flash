@@ -176,7 +176,9 @@ uint16_t analog_read(uint8_t key);
  * Costs next to nothing when they are the ones it reads already. A key the
  * driver has no room for is read with its column only, as ever.
  */
+#if !defined(ANALOG_LIVE_KEYS)
 #define ANALOG_LIVE_KEYS 6
+#endif
 void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every);
 
 // One live visit: when it was read (`board_cycle_count`) and the average
@@ -283,6 +285,10 @@ uint32_t analog_scan_us(void);
  * @return Number of columns
  */
 uint32_t analog_num_columns(void);
+#if defined(ANALOG_LIVE_WAKE)
+// Columns converted so far, all together
+uint32_t analog_columns_done(void);
+#endif
 
 /**
  * @brief The keys read in a column

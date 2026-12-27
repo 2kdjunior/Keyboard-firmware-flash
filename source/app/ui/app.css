@@ -304,8 +304,11 @@ body.connected #home > h2 { display:none; }
 .step.now b i { background:var(--accent); color:var(--accent-ink); font-weight:600; } .step.done b i { background:var(--ok); color:var(--accent-ink); }
 #addkb:empty { display:none; } body.connected:not(.adding) #addkb { display:none; }
 #addkb { margin-bottom:12px; }
-/* With the wizard on the page it is the way in: what it doesn't bring in itself stays out of sight, the folds stay */
-body.wizard:not(.connected) #home > :is(#devs, #at32rec, #hometitle, #startsteps), body.wizard #kbboxes > div, body.wizard:not(.connected) #hero > :not(.heroalt) { display:none; }
+/* With the wizard on the page it is the way in: what it doesn't bring in itself stays out of sight, the folds stay.
+   A chip waiting in recovery mode (a new Soul Instant 68, an update cut short) always shows its card,
+   and the card is the way in then; inside a step of the wizard it stays where the wizard put it */
+body.wizard:not(.connected) #home > :is(#devs, #at32rec:not(:has(> .recovery)), #hometitle, #startsteps), body.wizard #kbboxes > div, body.wizard:not(.connected) #hero > :not(.heroalt) { display:none; }
+body.wizard:not(.connected) #home:has(> #at32rec > .recovery) > #addkb { display:none; }
 body.wizard:not(.connected) #home { display:flex; flex-direction:column; } body.wizard #hero { order:1; padding:0 0 24px; } body.wizard #kbboxes { order:2; }
 body.wizard.connected.adding #home > :is(#devs, #at32rec, #mlgroup) { display:none; }
 #kbboxes { margin-top:12px; } #kbboxes > div:empty { display:none; }

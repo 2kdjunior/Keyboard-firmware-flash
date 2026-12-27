@@ -224,6 +224,8 @@ export class Keyboard {
       // 3.0: the small images say what they leave out (small.mjs LEFT), after
       // the letters "SL" (older firmware leaves old bytes there)
       leftOut: r[24] >= 7 && r[58] === 0x53 && r[59] === 0x4c ? r[60] : 0,
+      // a board with its own build: which one (5 = Soul Instant 68, instant.mjs)
+      boardId: r[25],
     };
   }
 

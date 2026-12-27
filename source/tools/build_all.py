@@ -123,7 +123,8 @@ MOVABLE |= {f"{chip}-small": f"{kb}-small" for chip, kb in MOVABLE.items()}  # f
 FIXED = ["soul-ch32v", "soul-ch32v-96k", "soul-ch32v-xsyd", "soul-ch32v-mchose", "soul-hpm", "soul-hpm-sparklink",
          "soul-n32h", "soul-m480", "soul-ch58x", "soul-ch58x-hs"]
 # In app/firmware but built by another tool
-ELSEWHERE = {"sonix/soul-sonix-overlay.json"}  # tools/sonix_overlay.py build
+# tools/sonix_overlay.py build, and tools/bundle_instant.py (the version is in its name)
+ELSEWHERE = {"sonix/soul-sonix-overlay.json", *(p.relative_to(FW).as_posix() for p in (FW / "soul-instant").glob("*.bin"))}
 
 
 # --- building -----------------------------------------------------------------

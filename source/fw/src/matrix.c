@@ -360,6 +360,10 @@ static uint8_t live_n;
 static bool live_changed;
 // matrix_scan_key is working on a live reading
 bool matrix_live_pass;
+#if defined(MATRIX_REPORT_FIRST)
+// In matrix_scan_live
+static bool matrix_live_work;
+#endif
 // The common movement for live readings (x16): follows a jump of more than
 // LIVE_SHIFT_MIN within a few addresses, and cm16 otherwise. Once a scan is
 // too late for a key read every 50 us: lights that come on would look like a
@@ -1742,6 +1746,11 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
  * One scan is too late for that: lights that change looked like fingers on
  * keys with a very shallow point (sa_live_test.c).
  */
+#if defined(MATRIX_NO_COL_STEP)
+// (A board with no lights, whose sensors have a quiet supply of their own:
+// once a scan, cm16, is soon enough)
+#define matrix_col_step(keys, n, base) ((void)(keys), (void)(n), (void)(base), 0)
+#else
 MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
                                            int32_t base) {
   int32_t dev[16];
@@ -1776,6 +1785,7 @@ MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
   *usual = (int16_t)(*usual + (mid > 0 ? 1 : -1));
   return mid;
 }
+#endif
 
 // Live read: the common movement for live readings, from the address just read
 static void matrix_live_shift(const uint8_t *keys, uint32_t n) {
@@ -2145,11 +2155,27 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   if (soul_kp.running && key_matrix[i].is_pressed != was_pressed)
     kp_logical(&soul_kp, (uint8_t)i, key_matrix[i].is_pressed,
                intent && soul_early_fire(&intent_state[i]), now_us);
+#if defined(MATRIX_REPORT_FIRST)
+  // A key read live has changed: its report goes out first, what is written
+  // down about it comes after. (A layer or menu key looks that up: not those)
+  if (matrix_live_work && !plain && key_matrix[i].is_pressed != was_pressed) {
+#if SOUL_STATS
+    soul_stats_change(now_us);
+#endif
+    bitmap_set(matrix_pressed, i, key_matrix[i].is_pressed);
+    layout_key_changed = true;
+    layout_column_task();
+  }
+#endif
   // Neighbour shadow, per-key noise, the misclick key (reading before the
   // filter = filtered + err)
   soul_scan_key(i, (uint16_t)((int32_t)key_matrix[i].adc_filtered + err),
                 raw_distance, was_pressed, intent, now_us);
-  if (key_matrix[i].is_pressed != was_pressed) {
+  if (key_matrix[i].is_pressed != was_pressed
+#if defined(MATRIX_REPORT_FIRST)
+      && (!matrix_live_work || plain)
+#endif
+  ) {
 #if SOUL_STATS
     soul_stats_change(now_us);
 #endif
@@ -2373,11 +2399,52 @@ static uint32_t matrix_age_us(uint32_t cycles) {
   return (board_cycle_count() - cycles) / (F_CPU / 1000000);
 }
 
+#if defined(ANALOG_LIVE_WAKE)
+// Keys worked on ahead of their turn in this pass (matrix_scan_wake), while
+// their column may be waiting: analog_read still gives that same reading, and
+// a single wrong one must not count as two that agree
+static uint32_t woke[(NUM_KEYS + 31) / 32];
+static bool woke_any;
+
+/**
+ * @brief A key that was at rest has moved, and its reading came in before its
+ * turn: work on it now. If it can fire, let go or start a press on it, it has
+ * the whole work and is live from here on.
+ */
+__attribute__((noinline)) static void
+matrix_scan_wake(uint32_t i, uint32_t raw16, uint32_t now_us, bool lowest) {
+  woke[i / 32] |= 1u << (i & 31u);
+  woke_any = true;
+  const int32_t v = (int32_t)raw16 - (live_n ? live16 : cm16);
+  const int32_t err = matrix_filter2(
+      i, (uint32_t)M_MAX(0, M_MIN(v, ADC_MAX_VALUE * 16)));
+  const key_state_t *const km = &key_matrix[i];
+  const uint32_t f = km->adc_filtered;
+  WINDOW_MIN(i) = (uint16_t)M_MIN(WINDOW_MIN(i), f);
+  WINDOW_MAX(i) = (uint16_t)M_MAX(WINDOW_MAX(i), f);
+  const quiet_t *const q = &quiet[i];
+  if (f >= q->adc) {
+    const uint32_t d =
+        adc_to_distance((uint16_t)f, km->adc_rest_value,
+                        km->adc_bottom_out_value, curve);
+    if (d - q->lo <= q->span)
+      return;
+  }
+  matrix_scan_key(i, now_us, lowest, err);
+}
+#define LIVE_LOOK true
+#else
+#define LIVE_LOOK live_n
+#endif
+
 /**
  * @brief Live read: work on the live readings that have come in
  */
 __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
   analog_live_t r;
+#if defined(MATRIX_REPORT_FIRST)
+  matrix_live_work = true;
+#endif
   while (analog_live_take(&r)) {
     const uint32_t age_us = matrix_age_us(r.cycles);
     if (age_us >= MATRIX_COLUMN_MAX_AGE_US)
@@ -2385,6 +2452,12 @@ __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
     const uint32_t now_us = soul_now_us() - age_us;
     for (uint32_t k = 0; k < r.n; k++) {
       const uint32_t i = r.key[k], j = matrix_live_index(i);
+#if defined(ANALOG_LIVE_WAKE)
+      if (j == live_n) {
+        matrix_scan_wake(i, r.raw16[k], now_us, lowest);
+        continue;
+      }
+#endif
       // (Off the list since, or older than the reading its turn worked on)
       if (j == live_n || (int32_t)(now_us - live[j].us) <= 0)
         continue;
@@ -2407,6 +2480,9 @@ __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
     }
     layout_column_task();
   }
+#if defined(MATRIX_REPORT_FIRST)
+  matrix_live_work = false;
+#endif
 }
 
 /**
@@ -2424,6 +2500,10 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
     if (j < live_n && live[j].fresh) {
       live[j].fresh = 0;
       again[a++] = keys[k];
+#if defined(ANALOG_LIVE_WAKE)
+    } else if (woke[keys[k] / 32] >> (keys[k] & 31u) & 1u) {
+      // (Its newest reading has been worked on a moment ago)
+#endif
     } else {
       other[m++] = keys[k];
     }
@@ -2487,11 +2567,41 @@ static bool matrix_scan_columns(void) {
       // and the neighbour shadow was a frame old (2.10)
       matrix_frame_begin();
   }
+#if defined(ANALOG_LIVE_WAKE)
+  // The one waited for is not in but another is: go there. (After a stop of
+  // just under a frame it would wait here for column 0 for good, and then
+  // work on all of them at once, every time)
+  static uint32_t none_at;
+  if (analog_column_seq(col_next) == col_seen[col_next] &&
+      analog_columns_done() != none_at) {
+    none_at = analog_columns_done();
+    const uint32_t now = board_cycle_count();
+    uint32_t oldest_age = 0;
+    for (uint32_t c = 0; c < col_count; c++) {
+      const uint32_t age = now - analog_column_cycles(c);
+      if (analog_column_seq(c) != col_seen[c] && age >= oldest_age) {
+        oldest_age = age;
+        col_next = (uint8_t)c;
+        none_at--; // (more may be waiting: look again)
+      }
+    }
+  }
+#endif
+#if defined(ANALOG_LIVE_WAKE)
+  if (woke_any) {
+    // (Since then every column that is waiting has got new readings)
+    memset(woke, 0, sizeof(woke));
+    woke_any = false;
+  }
+#define TURN_LOOK (live_n || woke_any)
+#else
+#define TURN_LOOK live_n
+#endif
   // At most one frame: a column converted twice since is still worked on
   // once, with its newest readings
   for (uint32_t n = 0; n < col_count; n++) {
 #if defined(MATRIX_LIVE)
-    if (live_n)
+    if (LIVE_LOOK)
       matrix_scan_live(lowest);
 #endif
     const uint32_t c = col_next;
@@ -2514,7 +2624,7 @@ static bool matrix_scan_columns(void) {
 #endif
 #if defined(MATRIX_LIVE)
     col_now = (uint8_t)c;
-    if (live_n)
+    if (TURN_LOOK)
       matrix_scan_turn(&col_keys[col_start[c]],
                        (uint32_t)(col_start[c + 1] - col_start[c]), now_us,
                        lowest);
@@ -2545,6 +2655,13 @@ static bool matrix_scan_columns(void) {
 #endif
     col_next = (uint8_t)(c + 1 == col_count ? 0 : c + 1);
   }
+#if defined(MATRIX_LIVE_ROUNDS)
+  // Nothing else to do: keep looking at the live readings, so that one waits
+  // less than it does for the rest of the main loop
+  if (!any)
+    for (uint32_t n = 1; n < MATRIX_LIVE_ROUNDS; n++)
+      matrix_scan_live(lowest);
+#endif
   return any;
 }
 #endif
@@ -2568,6 +2685,45 @@ void matrix_column_hook(void) {
 #endif
   if (matrix_scan_columns())
     col_live = true;
+}
+#endif
+
+#if defined(ANALOG_HAS_KEY_RELEASE)
+/**
+ * @brief Start a key again at a rest reading: not pressed, nothing under way
+ */
+MATRIX_COLD static void matrix_key_at_rest(uint32_t i, uint16_t rest) {
+  key_matrix[i].adc_rest_value = rest;
+  key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, rest);
+  const uint8_t calm = mf2_key[i].calm;
+  matrix_filter_seed(i, rest);
+  mf2_key[i].calm = calm;
+  if (key_matrix[i].is_pressed)
+    layout_key_changed = true;
+  key_matrix[i].is_pressed = false;
+  key_matrix[i].key_dir = KEY_DIR_INACTIVE;
+  key_matrix[i].distance = key_matrix[i].extremum = 0;
+  intent_state[i] = (intent_state_t){0};
+  bitmap_set(matrix_pressed, i, false);
+  quiet[i].adc = QUIET_AWAKE;
+  WINDOW_MIN(i) = UINT16_MAX;
+  WINDOW_MAX(i) = 0;
+  matrix_live_note(i, false, false, 0, 0);
+}
+
+void matrix_release_key(uint8_t key) {
+  matrix_key_at_rest(key, key_matrix[key].adc_rest_value);
+}
+
+void matrix_rest_here(uint8_t key, uint16_t rest) {
+  boot_rest[key] = rest;
+  bitmap_set(boot_held, key, false);
+  matrix_key_at_rest(key, rest);
+}
+
+void matrix_mirror_key(uint8_t key) {
+  boot_rest[key] = ADC_MAX_VALUE - boot_rest[key];
+  matrix_key_at_rest(key, ADC_MAX_VALUE - key_matrix[key].adc_rest_value);
 }
 #endif
 

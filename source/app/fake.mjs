@@ -11,6 +11,8 @@ import { fake210 } from "./fake210.mjs";
 // the Soul V1 firmware for that board (INFO says so, 0xCE hands the block back)
 // opts.at32: { numKeys, keymap, pairs, extra(out) } -> a pretend keyboard
 // running Soul AT32 (INFO byte 20 = 2; commands it does not know go to extra)
+// opts.instant: { extra(out) } -> a pretend Soul Instant 68 (INFO byte 25 = 5;
+// commands it does not know, 0xBA and READ_MEMORY among them, go to extra)
 // opts.fw: "2.07" -> a keyboard on 2.07 (no 2.08 commands, INFO byte 24 = 0)
 // opts.options: its saved libhmk options (16 bits; .options() reads them back,
 // the Windows key lock is bit 4)
@@ -302,7 +304,7 @@ export function fakeKeyboard(opts = {}) {
         for (let i = 0; i < len; i++) st.keymap[p][l][off + i] = out[5 + i];
         break;
       }
-      case CMD.GET_RGB: r.set([...st.rgb.slice(0, 5), BOARD.effects.length, 255, st.rgb[5]], 1); break;
+      case CMD.GET_RGB: if (opts.instant) return refuse(); r.set([...st.rgb.slice(0, 5), BOARD.effects.length, 255, st.rgb[5]], 1); break;
       case CMD.SET_RGB: if (out[1] >= BOARD.effects.length) return refuse(); st.rgb = [...out.slice(1, 7)]; break;
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 3, N, P, 4, st.rec ? 1 : 0], 1);
@@ -313,6 +315,7 @@ export function fakeKeyboard(opts = {}) {
         if (onboard && fx) { r[29] = 1; const um = (st.sw.t20 || 200) * 20; r[18] = um & 255; r[19] = um >> 8; }
         // ?pretend=small: a small Soul image (small.mjs), which refuses what it leaves out
         if (opts.fw === "small") { r[21] = 0; r[28] = 0; r[58] = 0x53; r[59] = 0x4c; r[60] = 63; }
+        if (opts.instant) r[25] = 5;
         break;
       }
       case 0xce: { // board block
@@ -673,6 +676,7 @@ export function fakeKeyboard(opts = {}) {
           if (h === true) return r;
           if (h === false) return refuse();
         }
+        if (opts.instant?.extra) return (await opts.instant.extra(out)) || refuse();
         if (a32?.extra) {
           const x = await a32.extra(out);
           // Soul AT32 INFO: the rate in effect follows the saved options on a

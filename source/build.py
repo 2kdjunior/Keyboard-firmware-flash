@@ -221,6 +221,16 @@ def finish_vendor_image(elf: Path, raw: Path, vendor: dict, kb: str) -> None:
         data = bytes.fromhex(block["hex"])
         assert at >= origin + len(img), "tail block overlaps the image"
         img += b"\xff" * (at - origin - len(img)) + data
+    if "header_sha256" in vendor:
+        # What is before the program also starts it, and is what goes back to
+        # the USB loader after an update that was cut off. An update writes
+        # the same bytes over it, so losing power then is harmless as long as
+        # they never change between two builds
+        import hashlib
+        got = hashlib.sha256(img[:hdr]).hexdigest()
+        if got != vendor["header_sha256"]:
+            sys.exit(f"the first {hdr} bytes have changed (sha256 {got}): boards out there would not survive "
+                     "an update that is cut off while they are written")
     raw.write_bytes(bytes(img))
     named = raw.parent / f"{kb}.bin"
     named.write_bytes(bytes(img))
@@ -677,6 +687,8 @@ def main() -> None:
         inc += [f"-I{tusb / 'portable' / 'synopsys' / 'dwc2'}"]
     if getattr(drv.tinyusb, "fsdev_port_header", None):
         inc += [f"-I{tusb / 'portable' / 'st' / 'stm32_fsdev'}", f"-I{FW / 'hardware' / driver}"]
+    if soul_cfg.get("instant"):
+        inc += [f"-I{ROOT / 'instant' / 'loader'}", f"-I{ROOT / 'instant' / 'common'}"]
     mcu = list(drv.toolchain.mcu_flags)
     sdk_srcs: list[Path] = []
     asm: list[Path] = []
@@ -870,6 +882,12 @@ def main() -> None:
     for s in asm:
         jobs.append((Path(s), mcu + ["-x", "assembler-with-cpp"]))
 
+    if soul_cfg.get("instant"):
+        # Soul Instant 68: the readers' programmer and the readers' program
+        # it carries (instant/PLAN.md)
+        inst = ROOT / "instant"
+        for s in sorted((inst / "loader").glob("*.c")):
+            jobs.append((s, common + warn_src))
     # ccache, where it is installed: the chip library compiles once for all the
     # boards with that chip
     cc = ([shutil.which("ccache")] if shutil.which("ccache") else []) + [tool("gcc")]
