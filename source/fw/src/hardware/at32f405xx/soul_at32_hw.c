@@ -330,8 +330,9 @@ sa_chain_kick(sa_chain_t *h, const sa_visit_t *v, uint32_t cur, uint16_t *to,
              : v->op == h->op_out && v->step == h->step_out     ? SA_SAME_CYCLES
                                                                 : h->settle;
 #if defined(SA_EARLY_LIVE)
-  // (After an early live reading of the same address: the rest of its settle)
-  if (settle == SA_SAME_CYCLES) {
+  // (After an early live reading of the same address: the rest of its settle.
+  // Only then: `at` is new at every visit, the address may be out for long)
+  if (settle == SA_SAME_CYCLES && h->waited == h->settle_live) {
     const uint32_t ago = DWT->CYCCNT - h->at;
     if (ago + SA_SAME_CYCLES < h->settle)
       settle = h->settle - ago;

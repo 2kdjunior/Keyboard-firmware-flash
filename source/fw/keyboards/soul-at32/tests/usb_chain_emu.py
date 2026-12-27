@@ -5,6 +5,7 @@ the real USB code (Unicorn): when does the host fetch, what is ready then?
         [jitter=0.5] [seconds=0.1] [keys=1] [hold=0] [lights=1] [asks=2] [khz=8] [cpi=1.25] [seed=1]
         [--json out]
     python usb_chain_emu.py ELF --phases [seconds=]   # over four phases, drift both ways
+    python usb_chain_emu.py ELF --check [hold=1]      # fails when it is clearly slower than in round 9 (1 minute)
 
 usb_latency_emu.py plays the blocking walk, one scan a pass, and TinyUSB's
 part. Here the chain runs (chain_emu.py: timer, ADC, DMA and its interrupt)
@@ -448,7 +449,32 @@ def summary(r):
                                              ("age", "last usable reading"), ("change", "a change -> PC"))}
 
 
+# --check: one key at 340 mm/s, alone (or with another held: hold=1), 50 ms, us:
+# (what, how, round 9, at most). Before round 9 a change took 108 (132) to the
+# PC on average, and the last usable reading was 46 (70) old
+CHECK = (("change", "mean", (90, 92), (99, 101)), ("change", "95 %", (147, 148), (162, 163)),
+         ("age", "mean", (28, 29), (36, 40)), ("work", "mean", (18, 18), (26, 26)))
+
+
+def check():
+    held = int(_opts.get("hold", 0))
+    r = measure(0.05, 1, hold=held, phase=6.0, ppm=50.0, jitter=0.5, seed=1)
+    bad = 0
+    for k, how, was, most in CHECK:
+        v = r[k]
+        got = sum(v) / len(v) if how == "mean" else pct(v, .95)
+        fine = len(v) > 5 and got <= most[held]
+        bad += not fine
+        name = {"change": "a change -> PC", "age": "last usable reading", "work": "reading -> armed"}[k]
+        print(f"{'ok  ' if fine else 'FAIL'} {name}, {how}: {got:.1f} us (round 9: {was[held]}, at most {most[held]})")
+    fine = r["scan"] < 560
+    print(f"{'ok  ' if fine else 'FAIL'} a scan meanwhile: {r['scan']:.0f} us (at most 560)")
+    sys.exit(1 if bad or not fine else 0)
+
+
 def usb_main():
+    if "--check" in _argv:
+        check()
     o = lambda k, d: type(d)(_opts.get(k, d))  # noqa: E731
     seconds, keys = o("seconds", 0.1), o("keys", 1)
     kw = dict(lights="lights" in _opts, hold=o("hold", 0), khz=o("khz", 8))

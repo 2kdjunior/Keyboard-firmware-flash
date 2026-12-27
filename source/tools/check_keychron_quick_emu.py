@@ -451,9 +451,17 @@ def start(**kw):
 
 
 def scan_us(c, ms=20):
-    f0, t0 = c.frames(), c.t
+    """From the end of one scan to that of another: whole scans only (over 20
+    ms one more or less made 17 us on the Q6)"""
+    def end():
+        f = c.frames()
+        while c.frames() == f:
+            c.play(0.005)
+        return c.frames(), c.t
+    f0, t0 = end()
     c.play(ms)
-    return (c.t - t0) / MHZ / (c.frames() - f0)
+    f, t = end()
+    return (t - t0) / MHZ / (f - f0)
 
 
 name = ELF.parent.name

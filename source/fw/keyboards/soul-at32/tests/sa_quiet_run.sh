@@ -5,9 +5,12 @@
 #
 # EXACT=1: the two background statistics (a key's noise, its rest) are taken
 # at the same scans as without quiet keys, so that every press and let-go has
-# to come out the same: this is the test of the quiet range itself. Without
-# it, the build as it is on the board: those statistics come from other scans
-# and may end a count apart, and with them now and then a press by a scan.
+# to come out the same (else it fails): this is the test of the quiet range
+# itself. What it is held against is the same file in which no key is ever
+# quiet, not a build without MATRIX_QUIET_KEYS: since 3.1.1 that one also has
+# no common movement that goes into the rests. Without EXACT, the build as it
+# is on the board: those statistics come from other scans and may end a count
+# apart, and with them now and then a press by a scan.
 set -e
 cd "$(dirname "$0")/../../../.."
 OUT=${OUT:-/tmp/sa_quiet}
@@ -28,6 +31,7 @@ for a, b in (
     ("if (((i + noise) & (QUIET_NOISE_EVERY - 1)) == 0 &&", "if ("),
     ("(uint8_t)d, false, now_us, true);",
      "(uint8_t)d, false, now_us, ((i + noise) & (QUIET_NOISE_EVERY - 1)) == 0);"),
+    ("  q->adc = QUIET_AWAKE;\n", "  q->adc = QUIET_AWAKE;\n#if defined(QUIET_NEVER)\n  return;\n#endif\n"),
 ):
     assert s.count(a) == 1, a
     s = s.replace(a, b)
@@ -37,7 +41,9 @@ EOF
 fi
 for q in 0 1; do
   D="-DHOLDS_LIT -DSOUL_SPEED_MIN_DT_US=200u"
-  [ $q = 0 ] && D="$D -DMATRIX_NO_QUIET_KEYS"
+  if [ $q = 0 ]; then
+    [ -n "${EXACT:-}" ] && D="$D -DQUIET_NEVER" || D="$D -DMATRIX_NO_QUIET_KEYS"
+  fi
   for f in "$MATRIX" fw/src/soul.c core/soul_core.c \
            fw/src/eeconfig.c fw/src/soul_live.c fw/src/soul_events.c \
            $T/sa_quiet_test.c; do
@@ -49,4 +55,4 @@ for q in 0 1; do
     -o "$OUT/sa_quiet_$q"
   "$OUT/sa_quiet_$q" "$@" > "$OUT/$q.txt"
 done
-python3 $T/sa_quiet_compare.py "$OUT/0.txt" "$OUT/1.txt"
+python3 $T/sa_quiet_compare.py ${EXACT:+--exact} "$OUT/0.txt" "$OUT/1.txt"

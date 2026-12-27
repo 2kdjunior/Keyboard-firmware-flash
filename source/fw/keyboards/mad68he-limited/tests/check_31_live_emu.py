@@ -2,8 +2,9 @@
 chip model of check_r7_parallel_emu.py (three ADCs, their DMA, the settle timer,
 the interrupts where they fall) with the real analog_task and matrix_scan.
 
-usage: python check_31_live_emu.py firmware.elf [cpi=1.25] [--full]
-       (raw.bin next to it; --full: every fault and 700 ms of strokes, 9 minutes)
+usage: python check_31_live_emu.py firmware.elf [cpi=1.25] [--full | --short]
+       (raw.bin next to it; --full: every fault and 700 ms of strokes, 9 minutes;
+       --short: 1, 2, 6 and one fault of 4 on one power-up, 1 minute)
 
 Every conversion is checked as there: 10 us of settle or more before the first
 sample, one column driven, no pin on two ADCs at once, ADC3 only on its pins.
@@ -30,7 +31,7 @@ if "adc_live_n" not in S:
     print("(no live readings in this build)")
     raise SystemExit(0)
 
-FULL = "--full" in sys.argv
+FULL, SHORT = "--full" in sys.argv, "--short" in sys.argv
 COL = {KEYMAP[r][c] - 1: c for r in range(5) for c in range(15) if KEYMAP[r][c]}
 
 
@@ -163,11 +164,43 @@ for name, held in (("one key moves", []), ("one key moves, W held", [17])):
 check(c.par() and c.faults() == 0 and not c.problems, f"2 {c.faults()} {c.problems[:3]}")
 check(not c.flag("adc_live_bad"), "2 the check said no")
 
+# 6 (called below)
+def scan22(c, put, on):
+    a = RAM + 0x18000
+    c.uc.mem_write(a, bytes([0xDE, 22, put, on]) + bytes(60) + bytes(64))
+    ctx = c.uc.context_save()
+    c.uc.reg_write(UC_ARM_REG_R0, a)
+    c.uc.reg_write(UC_ARM_REG_R0 + 1, a + 64)
+    c.uc.reg_write(UC_ARM_REG_R0 + 2, a + 128)
+    c.call("soul_command")
+    ok = c.uc.reg_read(UC_ARM_REG_R0) & 0xFF
+    c.uc.context_restore(ctx)
+    return ok, list(c.uc.mem_read(a + 64, 4))
+
+
+def six(c):
+    c.down(17)
+    c.loop(8_000)
+    got = [scan22(c, 0, 0)]
+    for on in (0, 1):
+        got.append(scan22(c, 1, on))
+        c.loop(2_000)
+        got.append((visits(c)[0] > 0, c.isp(17)))
+    check(got == [(1, [0, 0, 1, 1]), (1, [0, 0, 0, 1]), (False, True), (1, [0, 0, 1, 1]), (True, True)], f"6 {got}")
+    check(scan22(c, 0, 2)[0] == 0 and not c.problems, "6 a bad request")
+    print("6 SCAN 22: on, off (no live readings, W still down), on again")
+    c.down(17, False)
+    c.loop(8_000)
+
+
+if SHORT:
+    six(c)
+
 # 3
-c = play(offset={1: 0, 2: 6, 3: -7}, noise={1: 2.0, 2: 2.0, 3: 2.0})
+c = c if SHORT else play(offset={1: 0, 2: 6, 3: -7}, noise={1: 2.0, 2: 2.0, 3: 2.0})
 r = random.Random(4)
 moves, t0 = {}, c.t
-while c.t < t0 + (700_000 if FULL else 60_000) * MHZ:
+while not SHORT and c.t < t0 + (700_000 if FULL else 60_000) * MHZ:
     for k in r.sample(range(N_KEYS), 2):           # up or down again, 350 to 800 mm/s
         if k not in moves or c.t > moves[k][2] + moves[k][3]:
             a = moves[k][1] if k in moves else 0
@@ -181,16 +214,17 @@ while c.t < t0 + (700_000 if FULL else 60_000) * MHZ:
         c.loop(40)
 n = c.r32(S["adc_live_head"])
 check(not c.flag("adc_live_bad") and c.par() and not c.problems and state(c)[7] == 0, f"3 {state(c)} {c.problems[:3]}")
-print(f"3 {(c.t - t0) / MHZ / 1000:.0f} ms of fast strokes, ADCs 13 counts apart: {n} live readings, nothing wrong with them")
+if not SHORT:
+    print(f"3 {(c.t - t0) / MHZ / 1000:.0f} ms of fast strokes, ADCs 13 counts apart: {n} live readings, nothing wrong with them")
 
 # 4
 for name, kw, caught in (("40 off", dict(live_off={17: 40}), True), ("40 the other way", dict(live_off={17: -40}), True),
                          ("20 off", dict(live_off={17: 20}), True), ("wild (+-250)", dict(live_wild=250), True),
                          ("its column's own readings 60 off", dict(own_off={17: 60}), True),
                          ("6 off", dict(live_off={17: 6}), False)):
-    if not FULL and name not in ("20 off", "wild (+-250)", "6 off"):
+    if not FULL and name not in ("20 off", "wild (+-250)", "6 off") or SHORT and name != "20 off":
         continue
-    c = play(noise={1: 1.0, 2: 1.0, 3: 1.0})
+    c = c if SHORT else play(noise={1: 1.0, 2: 1.0, 3: 1.0})
     c.down(17)
     c.loop(8_000)
     check(c.isp(17), f"4 {name}: W not down")
@@ -220,7 +254,7 @@ for name, kw, caught in (("40 off", dict(live_off={17: 40}), True), ("40 the oth
 # 5
 for name, what in (("ADC2 stops", "adc2"), ("ADC3 stops", "adc3"), ("ADC1 stops", "adc1"),
                    ("DMA stream 1 stops", "dma1"), ("the timer misses once", "tim")):
-    if not FULL and what not in ("adc3", "tim"):
+    if not FULL and what not in ("adc3", "tim") or SHORT:
         continue
     c = play()
     c.down(17)
@@ -241,33 +275,8 @@ for name, what in (("ADC2 stops", "adc2"), ("ADC3 stops", "adc3"), ("ADC1 stops"
     check(not c.isp(17) and not c.problems, f"5 {name}: {c.problems[:3]}")
     print(f"5 {name} in a live reading: ADC1 alone, no live readings, every key right")
 
-# 6
-c = play()
-
-
-def scan22(put, on):
-    a = RAM + 0x18000
-    c.uc.mem_write(a, bytes([0xDE, 22, put, on]) + bytes(60) + bytes(64))
-    ctx = c.uc.context_save()
-    c.uc.reg_write(UC_ARM_REG_R0, a)
-    c.uc.reg_write(UC_ARM_REG_R0 + 1, a + 64)
-    c.uc.reg_write(UC_ARM_REG_R0 + 2, a + 128)
-    c.call("soul_command")
-    ok = c.uc.reg_read(UC_ARM_REG_R0) & 0xFF
-    c.uc.context_restore(ctx)
-    return ok, list(c.uc.mem_read(a + 64, 4))
-
-
-c.down(17)
-c.loop(8_000)
-got = [scan22(0, 0)]
-for on in (0, 1):
-    got.append(scan22(1, on))
-    c.loop(2_000)
-    got.append((visits(c)[0] > 0, c.isp(17)))
-check(got == [(1, [0, 0, 1, 1]), (1, [0, 0, 0, 1]), (False, True), (1, [0, 0, 1, 1]), (True, True)], f"6 {got}")
-check(scan22(0, 2)[0] == 0 and not c.problems, "6 a bad request")
-print("6 SCAN 22: on, off (no live readings, W still down), on again")
+if not SHORT:
+    six(play())
 if FAILS:
     print(f"FAILED: {len(FAILS)}")
     raise SystemExit(1)

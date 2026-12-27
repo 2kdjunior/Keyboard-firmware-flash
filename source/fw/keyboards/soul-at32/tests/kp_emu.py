@@ -72,7 +72,8 @@ class Keyboard:
     """One power-on of the firmware; flash (and the battery-domain registers)
     carried over from the last one"""
 
-    def __init__(self, flash=None, bpr=None, noise=None):
+    def __init__(self, flash=None, bpr=None, noise=None, silent=False):
+        """silent: the noise starts only after the calibration (the lights)"""
         self.noise = NOISE if noise is None else noise
         uc = self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         uc.mem_map(FLASH, FLASH_SIZE)
@@ -96,6 +97,7 @@ class Keyboard:
         # SysTick does not run: in the calibration every timer_read is one
         # more millisecond; the scan loop sets the counter itself
         self.tick = True
+        self.silent, self.calibrating = silent, False
         uc.hook_add(UC_HOOK_CODE, self._timer, begin=S["timer_read"] & ~1, end=S["timer_read"] & ~1)
         self.travel = [0.0] * NK_MAX
         self.target = [0.0] * NK_MAX
@@ -108,6 +110,8 @@ class Keyboard:
     def _timer(self, uc, a, s, d):
         if self.tick:
             self.w32(S["counter"], self.r32(S["counter"]) + 1)
+            if self.calibrating:
+                self._values()
 
     def _rd(self, off, sz, base):
         a = base + off
@@ -183,8 +187,13 @@ class Keyboard:
             self.uc.mem_write(S["sa_state"], b"\x01")
         if self.u8(S["sa_state"]) == 1:
             self.nkeys = self.u8(self.r32(S["sa_active"]) + 11)
+        # (A scan a millisecond while it calibrates too, as when it plays. With
+        # one reading for all of it, a sensor that is off by up to 12 counts was
+        # taken for a silent one that rests where that reading happened to be)
         self._values()
+        self.calibrating = bool(self.noise) and not self.silent
         self.call("matrix_init")
+        self.calibrating = False
         self.tick = False
         self.ms = self.r32(S["counter"])
         for _ in range(20):
@@ -356,8 +365,8 @@ def press(kb, keys, pct=60, hold=60, rest=80):
         kb.frame()
 
 
-def record(kb, noise):
-    tag = f"[noise {noise}]"
+def record(kb, noise, silent=False):
+    tag = f"[noise {noise}{' after a silent start' if silent else ''}]"
     r = kb.cmd([0xC3, 1])
     ok(r[0] == 0xC3 and r[1] == 1, f"{tag} Key Print starts")
     PRESSED = [0, 5, 16, 17, 22, 47, 60, 67]
@@ -428,10 +437,11 @@ def checks_main():
     # clean, then with the noise of an X68's sensors (some keys then read a
     # little pressed at rest for good, as the matrix takes their rest for one
     # held at plug-in: Key Print must still count every press, and nothing on
-    # the keys left alone)
+    # the keys left alone). Off by up to 8 counts, evenly, is a noise (SD) of
+    # 4.6, 12 one of 6.9: two to four times that of a noisy board
     flash, bpr = kb.flash(), kb.bpr()
-    for noise in (0, 8, 12):
-        record(Keyboard(flash, bpr, noise), noise)
+    for noise, silent in ((0, False), (8, False), (12, False), (8, True)):
+        record(Keyboard(flash, bpr, noise, silent), noise, silent)
     print(f"{checks - fails}/{checks} checks passed")
     return fails
 
