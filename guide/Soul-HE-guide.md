@@ -4,7 +4,7 @@ Soul HE is a Windows program for Hall effect keyboards. It puts the **Soul firmw
 
 Never put firmware on anything before? That is fine. The program asks one thing at a time, and saves the way back first.
 
-This guide is for **Soul HE 3.1**.
+This guide is for **Soul HE 3.2**.
 
 ## Before you start
 
@@ -18,7 +18,7 @@ This guide is for **Soul HE 3.1**.
 
 ## 1. Get the program
 
-1. Download **Soul-HE-3.1.0.exe** from [the Releases page](https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest).
+1. Download **Soul-HE-3.2.0.exe** from [the Releases page](https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest).
 2. Double-click it. It is one file. Nothing is installed on your PC.
 3. Windows may say **Windows protected your PC**, because the program is not signed. Press **More info**, then **Run anyway**.
 
@@ -211,9 +211,10 @@ Pick an effect and watch it on the picture before you save. You can also give ev
 
 ### Settings
 
-- **Polling rate:** shows only what your keyboard can do. If your PC can't keep up with 8000 Hz, it goes back to 1000 Hz by itself.
+- **Polling rate:** shows only what your keyboard can do. The MAD68 HE Limited and other older MadLions boards start at 1000 Hz. Soul HE offers them 8000 Hz: press **Use 8000 Hz** and keep your hands off the keys until the keyboard is back. A press then waits up to 0.13 ms for your PC, not up to 1 ms. If your PC can't keep up, it goes back to 1000 Hz by itself.
 - **Back up and share:** Soul HE keeps copies of your settings by itself, and one press puts them back. You can also save a file, or send a friend a short code.
-- **Keyboard speed:** how often your keys are read.
+- **Keyboard speed:** how often your keys are read, and one line that says if it could be faster. Press **Measure** and type to see your own numbers.
+- **Always reading** (in Keyboard speed): a key you press is read again and again. It is on by itself, and shows only on keyboards that can do it. If a key presses by itself, turn it off and see if that stops it.
 - **Mac keyboard** swaps Alt and Windows. **Both Shifts = Caps Word** types one word in capitals.
 - **Windows check:** finds Windows settings that slow a keyboard down.
 - **Firmware** (second tab): a newer Soul, and the way back to stock.
