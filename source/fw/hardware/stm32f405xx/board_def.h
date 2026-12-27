@@ -58,6 +58,13 @@
 // The fault handler: true if the crash came during the first try of the
 // three ADCs since the power came on (the next start leaves them alone)
 bool analog_par_fault(void);
+#if defined(MATRIX_LIVE)
+// Keys that matter now are read again between the columns (`analog_live_set`)
+#define ANALOG_HAS_LIVE 1
+// ... those that move more often than those that are held (`analog_live_fast`):
+// every third live reading is of a held one
+#define ANALOG_LIVE_FAST 3
+#endif
 #endif
 
 // ADC resolution in bits, set by `scripts/make.py`

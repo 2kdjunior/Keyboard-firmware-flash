@@ -103,6 +103,21 @@
 // Counted in scans, which are twice as short now: a bottomed-out key has to
 // be settled for the same 5 ms as before (a slam's overshoot is not its bottom)
 #define MATRIX_BOTTOM_OUT_SETTLE_FRAMES 17
+// "Always reading" (3.1): a key that moves or is held is read again between
+// the columns, with its column's full settle time and the same 3 readings
+// (analog.c). How many columns between two of them: enough that a key nobody
+// has touched yet is not found much later (sa_live_run.sh WIRING=mad68)
+#define MATRIX_LIVE 1
+#define MATRIX_LIVE_SWITCH 1 // (the program can turn it off)
+#if !defined(MATRIX_LIVE_EVERY_MOVING)
+#define MATRIX_LIVE_EVERY_MOVING 2
+#define MATRIX_LIVE_EVERY_HELD 6
+#endif
+#define MATRIX_LIVE_TURN_US 10
+// Read three times as often, a finger that shakes at the point would find the
+// Rapid Trigger distance in the noise more often: a key that hardly moves
+// (under 16 mm/s) needs 6 counts and its noise, not 5
+#define MATRIX_RT_GUARD_SLOW 6
 #else
 #define MATRIX_FILTER2 608
 #endif

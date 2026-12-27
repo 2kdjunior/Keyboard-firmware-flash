@@ -213,6 +213,12 @@ uint32_t analog_column_cycles(uint32_t c) { return cyc[c]; }
 uint32_t analog_frame_count(void) { return frames; }
 uint16_t __wrap_analog_read(uint8_t key) { return key < NKEYS ? value[key] : 0; }
 
+#if defined(ANALOG_LIVE_FAST)
+// Of the keys handed over next, the first n move (ANALOG_LIVE_FAST)
+static uint32_t fast_n;
+static uint8_t fast_slots, held_turn, held_wait;
+void analog_live_fast(uint32_t n) { fast_n = n; }
+#endif
 void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   slots = 0;
   every_ = (uint8_t)every;
@@ -230,7 +236,15 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
     }
     if (slot_n[s] < 3)
       slot_key[s][slot_n[s]++] = keys[j];
+#if defined(ANALOG_LIVE_FAST)
+    if (j + 1 == fast_n)
+      fast_slots = slots;
+#endif
   }
+#if defined(ANALOG_LIVE_FAST)
+  if (!fast_n)
+    fast_slots = 0;
+#endif
 }
 bool analog_live_take(analog_live_t *out) {
   if (head == tail)
@@ -242,6 +256,10 @@ bool analog_live_take(analog_live_t *out) {
 }
 
 #if defined(LIVE_BOARD)
+#if !defined(ANALOG_LIVE_FAST)
+#define ANALOG_LIVE_FAST 1
+static uint8_t fast_slots, held_turn, held_wait;
+#endif
 // Settle and read some keys of a column; the sum of each one's conversions
 static void b_read(const uint8_t *keys, int n, uint32_t *sum) {
   const int over = ADC_OVERSAMPLE;
@@ -293,13 +311,20 @@ static void visit(void) {
     frames++;
   if (!slots || ++since < every_)
     return;
-  // The next live column in turn that is not the one just read or the next
-  for (int i = 0; i < slots; i++) {
-    if (turn >= slots)
-      turn = 0;
-    const int s = turn++, c = col_of(slot_key[s][0]);
+  // The next live column in turn that is not the one just read or the next:
+  // one with a moving key, every ANALOG_LIVE_FASTth time a held one
+  const bool hold = fast_slots && fast_slots < slots && ++held_wait >= ANALOG_LIVE_FAST;
+  const int first = hold ? fast_slots : 0;
+  const int many = hold ? slots - fast_slots : fast_slots ? fast_slots : slots;
+  uint8_t *const at = hold ? &held_turn : &turn;
+  for (int i = 0; i < many; i++) {
+    if (*at >= many)
+      *at = 0;
+    const int s = first + (*at)++, c = col_of(slot_key[s][0]);
     if (c != was_col && c != cur) {
       out_live = s, since = 0;
+      if (hold)
+        held_wait = 0;
       return;
     }
   }

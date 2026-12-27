@@ -342,9 +342,16 @@ static uint32_t quiet_store_us;
 // turn, with its newest live reading.
 //--------------------------------------------------------------------+
 #if !defined(MATRIX_QUIET_KEYS) || !defined(MATRIX_FILTER2) ||                \
-    !defined(MATRIX_COMMON_MODE) || !defined(MATRIX_CHANGE_HOOK) ||            \
-    !defined(ANALOG_HAS_LIVE)
-#error "MATRIX_LIVE: only tried with soul-at32-ml2"
+    !defined(MATRIX_CHANGE_HOOK) || !defined(ANALOG_HAS_LIVE)
+#error "MATRIX_LIVE: only tried with soul-at32-ml2 and mad68he-limited"
+#endif
+// A live reading after every so many columns, while a key on the list moves /
+// while they are only held
+#if !defined(MATRIX_LIVE_EVERY_MOVING)
+#define MATRIX_LIVE_EVERY_MOVING 1
+#endif
+#if !defined(MATRIX_LIVE_EVERY_HELD)
+#define MATRIX_LIVE_EVERY_HELD 2
 #endif
 #define LIVE_MAX ANALOG_LIVE_KEYS
 typedef struct {
@@ -368,7 +375,14 @@ static bool matrix_live_work;
 // LIVE_SHIFT_MIN within a few addresses, and cm16 otherwise. Once a scan is
 // too late for a key read every 50 us: lights that come on would look like a
 // finger (R3: thousands of false let-gos an hour in the model, 5 with this)
+#if defined(MATRIX_COMMON_MODE)
 static int32_t live16, live_shift;
+#else
+// (Nothing is taken off the readings on this board)
+#define cm16 0
+#define live16 0
+#define live_shift 0
+#endif
 #define LIVE_SHIFT_MIN 40
 // The address being worked on, and how far its resting keys usually are from
 // the common movement (x16): their rests may all be a few counts off the
@@ -928,6 +942,13 @@ static bool matrix_in_noise(uint32_t key, bool in_noise) {
  */
 static uint8_t matrix_rt_guard(uint32_t key) {
   uint32_t g = MATRIX_RT_GUARD;
+#if defined(MATRIX_RT_GUARD_SLOW)
+  // (Read more often, a finger that shakes at the point and the noise on top
+  // meet the distance more often: a key that hardly moves needs more)
+  const int32_t v = intent_state[key].speed.last;
+  if (v < 16 && v > -16)
+    g = MATRIX_RT_GUARD_SLOW + noise_floor[key];
+#endif
 #if defined(MATRIX_MEAN_REST)
   if (gate16[key]) {
     const uint32_t pp = ((uint32_t)gate16[key] * 2u + 15u) >> 4;
@@ -1535,7 +1556,7 @@ static void matrix_frame_end(void) {
   mf2_shift = (cm16 > cm_was ? cm16 - cm_was : cm_was - cm16) >> 1;
 #endif
 #endif
-#if defined(MATRIX_LIVE)
+#if defined(MATRIX_LIVE) && defined(MATRIX_COMMON_MODE)
   live16 += (cm16 - live16) / 2;
 #endif
 #if defined(SOUL_SETTINGS_OFFSET)
@@ -1722,8 +1743,10 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
       if (j == LIVE_MAX)
         return;
     } else {
+#if defined(MATRIX_COMMON_MODE)
       if (!live_n)
         live16 = cm16, live_shift = 0;
+#endif
       live_n++;
     }
     live_key[j] = (uint8_t)key;
@@ -1746,7 +1769,7 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
  * One scan is too late for that: lights that change looked like fingers on
  * keys with a very shallow point (sa_live_test.c).
  */
-#if defined(MATRIX_NO_COL_STEP)
+#if defined(MATRIX_NO_COL_STEP) || !defined(MATRIX_COMMON_MODE)
 // (A board with no lights, whose sensors have a quiet supply of their own:
 // once a scan, cm16, is soon enough)
 #define matrix_col_step(keys, n, base) ((void)(keys), (void)(n), (void)(base), 0)
@@ -1787,6 +1810,9 @@ MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
 }
 #endif
 
+#if !defined(MATRIX_COMMON_MODE)
+#define matrix_live_shift(keys, n) ((void)(keys), (void)(n))
+#else
 // Live read: the common movement for live readings, from the address just read
 static void matrix_live_shift(const uint8_t *keys, uint32_t n) {
   const int32_t was = live16;
@@ -1795,6 +1821,7 @@ static void matrix_live_shift(const uint8_t *keys, uint32_t n) {
                        MATRIX_COMMON_MODE * 16));
   live_shift = (live16 > was ? live16 - was : was - live16) / 2;
 }
+#endif
 #else
 #define MATRIX_LIVE_PASS false
 #endif
@@ -2318,7 +2345,7 @@ matrix_scan_keys(const uint8_t *keys, uint32_t n, uint32_t now_us,
   cm_n = (uint8_t)(cm_n + counted);
   cm_under = (uint8_t)(cm_under + (counted >> 16));
 #endif
-#if defined(MATRIX_LIVE)
+#if defined(MATRIX_LIVE) && defined(MATRIX_COMMON_MODE)
   mf2_shift = shift;
 #endif
 }
@@ -2497,7 +2524,12 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
   uint32_t m = 0, a = 0;
   for (uint32_t k = 0; k < n; k++) {
     const uint32_t j = matrix_live_index(keys[k]);
-    if (j < live_n && live[j].fresh) {
+    if (j < live_n && live[j].fresh
+#if defined(MATRIX_LIVE_TURN_US)
+        // (Live readings this far apart: the column's own is one more)
+        && (int32_t)(now_us - live[j].us) < MATRIX_LIVE_TURN_US
+#endif
+    ) {
       live[j].fresh = 0;
       again[a++] = keys[k];
 #if defined(ANALOG_LIVE_WAKE)
@@ -2530,7 +2562,28 @@ MATRIX_COLD static void matrix_live_send(void) {
   bool moving = false;
   for (uint32_t j = 0; j < live_n; j++)
     moving |= live[j].moving;
-  analog_live_set(live_key, live_n, moving ? 1 : 2);
+#if defined(ANALOG_LIVE_FAST)
+  // The moving ones first, and how many: the driver reads those more often
+  uint8_t keys[LIVE_MAX];
+  uint32_t n = 0;
+  for (uint32_t j = 0; j < live_n; j++)
+    if (live[j].moving)
+      keys[n++] = live_key[j];
+  analog_live_fast(n);
+  for (uint32_t j = 0; j < live_n; j++)
+    if (!live[j].moving)
+      keys[n++] = live_key[j];
+#else
+  const uint8_t *const keys = live_key;
+  const uint32_t n = live_n;
+#endif
+  analog_live_set(keys,
+#if defined(MATRIX_LIVE_SWITCH)
+                  // ("Always reading" turned off in the program)
+                  soul_settings->live_off ? 0 :
+#endif
+                  n,
+                  moving ? MATRIX_LIVE_EVERY_MOVING : MATRIX_LIVE_EVERY_HELD);
 }
 #endif
 

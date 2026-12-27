@@ -132,7 +132,8 @@ enum {
  * this build has [2] why not that one (ANALOG_SCAN_OK ..) [3] times the check
  * while playing went over all keys and passed since power-up (up to 255) [4] the largest
  * average difference of a key the last time, 1/4 counts [5] settle time
- * after a select change, us [6] ADCs in use [7] 0
+ * after a select change, us [6] ADCs in use [7] why keys are no longer read
+ * live between the columns (ANALOG_SCAN_DIFFERS), 0 = they are, or never were
  */
 void analog_scan_state(uint8_t *out);
 #endif
@@ -180,6 +181,13 @@ uint16_t analog_read(uint8_t key);
 #define ANALOG_LIVE_KEYS 6
 #endif
 void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every);
+#if defined(ANALOG_LIVE_FAST)
+/**
+ * @brief Of the keys the next analog_live_set hands over, the first n move:
+ * the driver reads those more often than the ones that are only held
+ */
+void analog_live_fast(uint32_t n);
+#endif
 
 // One live visit: when it was read (`board_cycle_count`) and the average
 // reading of each of its keys, 1/16 counts
