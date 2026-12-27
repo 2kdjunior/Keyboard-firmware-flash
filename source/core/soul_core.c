@@ -1376,7 +1376,7 @@ void lp_reset_key_as(lp_key_t *k, lp_learned_t *l, bool reach) {
 
 void lp_reset_key(lp_key_t *k, lp_learned_t *l) { lp_reset_key_as(k, l, false); }
 
-KP_SMALL bool lp_clamp(lp_learned_t *l) {
+bool lp_clamp(lp_learned_t *l) {
   const lp_learned_t before = *l;
   // (firm only is kept; anything past it is an old or broken value)
   if (l->speed > LP_FIRM_ONLY)

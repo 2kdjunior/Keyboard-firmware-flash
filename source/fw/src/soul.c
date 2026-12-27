@@ -53,8 +53,7 @@ soul_echo_t soul_echo;
 #else
 #define SOUL_COLD
 #endif
-// More of the same, only where the room is needed: the MadLions V2 build has
-// 80 bytes of flash left (3.1.1)
+// More of the same, only where the room is needed: the MadLions V2 build
 #if defined(SOUL_AT32_VENDOR)
 #define SOUL_COLD_AT32 SOUL_COLD
 #else

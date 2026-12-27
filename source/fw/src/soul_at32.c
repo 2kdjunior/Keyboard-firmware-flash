@@ -47,14 +47,20 @@
 // Command handling runs once per HID request: small beats fast
 #if defined(__arm__) && !defined(__clang__)
 #define SA_COLD __attribute__((optimize("Os", "no-move-loop-invariants")))
+// Small too, but it runs while you play (moving a loop's constants out of it
+// is worth its few bytes)
+#define SA_LIVE __attribute__((optimize("Os")))
 #else
 #define SA_COLD
+#define SA_LIVE
 #endif
 // Set-up code (once at the start) is small too where the chain needs the room
 #if defined(SA_CHAIN)
 #define SA_SETUP SA_COLD
+#define SA_WALK SA_LIVE
 #else
 #define SA_SETUP
+#define SA_WALK
 #endif
 
 static void put16(uint8_t *p, uint16_t v) {
@@ -542,7 +548,7 @@ static void sa_settle_from(const sa_scan_t *s, uint32_t at) {
 // Read the given sites (sorted by step, then address) into out[]. play: the
 // playing scan (head start), not one of the key finder's walks.
 // (With the chain only the fallback and the finder's: small)
-SA_SETUP static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t n,
+SA_WALK static void sa_walk(const sa_scan_t *s, const uint16_t *sites, uint32_t n,
                     uint16_t *out, bool play) {
 #if defined(SOUL_ONLY_WIRE)
   return;
@@ -1451,7 +1457,7 @@ SA_COLD static bool sa_early_ok(uint32_t s, uint32_t c) {
 // - a counter or shift register only goes forward: the scan is made in `k`
 //   sweeps over it, each with every k-th step, and each sweep reads all the
 //   live addresses on its way
-SA_COLD static void sa_chain_order(uint32_t every) {
+SA_LIVE static void sa_chain_order(uint32_t every) {
   sa_chain_t *const h = &sa_ram.chain.hw;
   const uint32_t live = h->live_n;
   uint32_t due = 0, n = 0;
@@ -1598,7 +1604,7 @@ uint32_t analog_scan_us(void) {
 }
 
 // Which address key `j` of the scan's order is on
-SA_COLD static uint32_t sa_visit_of(uint32_t j) {
+SA_LIVE static uint32_t sa_visit_of(uint32_t j) {
   const sa_chain_t *const h = &sa_ram.chain.hw;
   uint32_t c = 0;
   while (h->visit[c].to + h->visit[c].n <= &sa_order_val[j])
@@ -1628,7 +1634,7 @@ static struct {
   uint8_t n;
 } sa_agree[ANALOG_LIVE_KEYS];
 
-SA_COLD static void sa_live_agree(uint32_t k, int32_t raw16, bool early) {
+SA_LIVE static void sa_live_agree(uint32_t k, int32_t raw16, bool early) {
   const uint32_t j = sa_live_set.at[k];
   uint32_t c = 0;
   while (sa_col_start[c + 1] <= j)
@@ -1654,7 +1660,7 @@ SA_COLD static void sa_live_agree(uint32_t k, int32_t raw16, bool early) {
 }
 #endif
 
-SA_COLD void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
+SA_LIVE void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
   sa_chain_t *const h = &sa_ram.chain.hw;
   if (sa_state != 1 || !sa_chain_started)
     return;
