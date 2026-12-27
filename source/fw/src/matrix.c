@@ -2093,7 +2093,8 @@ MATRIX_COLD static void matrix_shift_frame(void) {
     // (Of two readings, against the noise)
     const int16_t v = (int16_t)(((raw + was - (cm16 >> 3)) >> 1) -
                                 (rests ? rest : km->adc_filtered));
-    own[i] = (int16_t)(v * 2 + (!rests && was - raw > SHIFT_UP));
+    // (Bit 0: a finger may be on it, bit 1: it is on its way up)
+    own[i] = (int16_t)(v * 4 + (rests ? 0 : was - raw > SHIFT_UP ? 3 : 1));
     uint32_t j = n++;
     for (; j && d[j - 1] > v; j--)
       d[j] = d[j - 1];
@@ -2131,8 +2132,8 @@ MATRIX_COLD static void matrix_shift_frame(void) {
   }
   live16 = sh.from = cm16 = to;
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    const bool up = own[i] & 1;
-    int32_t o = (own[i] >> 1) - by;
+    const bool up = own[i] & 2;
+    int32_t o = (own[i] >> 2) - by;
     uint32_t more = 0;
     if (o > near || o < (up ? 0 : -near)) {
       // A finger's, and how much of it is not known. For one on its way up a
@@ -2140,6 +2141,11 @@ MATRIX_COLD static void matrix_shift_frame(void) {
       // too low is a key that looks pressed
       o = 0;
       more = up ? (uint32_t)all / 4 : 0;
+    } else if (o < 0 && (own[i] & 1)) {
+      // It came up a little: its sensor or the finger. The rest stays: taken
+      // down with a finger that let go, it was up to 11 counts too low, and a key
+      // with a very shallow point pressed by itself until the rest was found
+      more = (uint32_t)-o;
     }
     if (o > SHIFT_SAME || o < -SHIFT_SAME || more)
       matrix_rebase_key(i, o, more, false);
