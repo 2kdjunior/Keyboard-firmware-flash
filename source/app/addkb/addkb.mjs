@@ -16,7 +16,7 @@
 //   link()          the connection to it (app/protocol.mjs Keyboard)
 //   done()          the owner is finished: go to the settings
 import { waysFor, bestWay, describe, NEED, BADGE, BACK, partOf } from "../route.mjs";
-import { SOUL_USB, identify, KNOWN_VIDS } from "../devices.mjs";
+import { SOUL_USB, identify, notKeyboard, KNOWN_VIDS } from "../devices.mjs";
 import { cleanSerial } from "../kbid.mjs";
 import { fingerprint } from "../chipid.mjs";
 import { openFeedback, loadTried, triedFor, triedLine } from "../feedback.mjs";
@@ -36,14 +36,13 @@ const MS = { poll: 250, back: 25000, soul: 25000, tick: 400, attach: 4000, settl
 const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const isSoul = (d) => d.vendorId === SOUL_USB.vendorId && d.productId === SOUL_USB.productId;
-const NOT_KB = /mouse|headset|webcam|camera|speaker|microphone|controller|gamepad|joystick|dongle|receiver|tablet|CMSIS-DAP|monitor|hub\b/i;
 
 // A device nobody listed that may be a keyboard: it has a channel of its own
 // (what makers' updaters talk through) and does not call itself something else
 function maybeKeyboard(d) {
   const c = d.collections || [];
   const kb = c.some((x) => x.usagePage === 1 && x.usage === 6), mouse = c.some((x) => x.usagePage === 1 && x.usage === 2);
-  return !NOT_KB.test(d.productName || "") && (kb || (!mouse && c.some((x) => x.usagePage >= 0xff00)));
+  return !notKeyboard(d.vendorId, d.productId, d.productName) && (kb || (!mouse && c.some((x) => x.usagePage >= 0xff00)));
 }
 
 const openCheck = async () => (await import("../kbcheck.mjs")).openKeyboardCheck();
@@ -67,7 +66,7 @@ export function mountAddKb(el, env = {}) {
   async function look() {
     const seen = new Map();
     for (const d of [...await hidList(), ...(await usbList()).filter((x) => identify(x.vendorId, x.productId))]) {
-      const id = identify(d.vendorId, d.productId);
+      const id = identify(d.vendorId, d.productId, d.productName);
       if (!id && !maybeKeyboard(d)) continue;
       const k = keyOf(d.vendorId, d.productId);
       if (!seen.has(k)) seen.set(k, { key: k, vid: d.vendorId, pid: d.productId, name: d.productName || "", collections: [], listed: !!id });
@@ -87,7 +86,7 @@ export function mountAddKb(el, env = {}) {
 
   function factsFor(f) {
     const learned = st.learned(f.key);
-    const devId = f.devId ?? st.progress(f.key)?.devId;
+    const devId = f.devId;   // only as this keyboard said it itself: another model can have the same USB number
     return { ...f, ...(devId != null ? { devId } : {}), template: learned?.template || null, copy: savedCopy(ls, { ...f, devId, box: "devs" }), learned: S.learnResult?.key === f.key ? S.learnResult : null };
   }
   function choose(f) {
@@ -725,6 +724,17 @@ export function mountAddKb(el, env = {}) {
   let soon = null;
   const later = () => { clearTimeout(soon); soon = setTimeout(() => refresh().catch(() => {}), ms.settle); };
   for (const bus of [hid, usb]) { bus?.addEventListener?.("connect", later); bus?.addEventListener?.("disconnect", later); }
+  // A RongYuan keyboard just said which model it is (app/casefreeui.mjs): many
+  // models share one USB number, so the ways are looked at again. Another way
+  // is best now, or none: say so instead of waiting in front of a dead button.
+  addEventListener("soulhe-ry-model", ({ detail: m }) => {
+    if (!S.facts || S.facts.vid !== m.vid || S.facts.pid !== m.pid || S.facts.devId === m.devId || !["found", "never", "save"].includes(S.screen)) return;
+    S.facts = { ...S.facts, devId: m.devId }; rethink(); S.info = describe(S.facts);
+    const best = bestWay(S.ways);
+    if (best.id === S.way?.id) return;
+    S.way = best; S.began = null;
+    go(S.ways.some((w) => w.id === "never") ? "never" : "found");
+  });
   refresh();
   return { refresh, setPage(p) { page = p || {}; later(); }, get screen() { return S.screen; }, get state() { return S; }, store: st };
 }

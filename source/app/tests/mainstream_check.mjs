@@ -44,7 +44,7 @@ ok(id(0x1038, 0x1702).kind === "none" && id(0x1038, 0x1836).kind === "none", "a 
 
 // 4. Corsair / Logitech
 ok(/LPC55/.test(id(0x1b1c, 0x1bc0).chip) && /USB recording/.test(id(0x1b1c, 0x1bc0).note), "K70 MAX: LPC55 class, owed listed");
-ok(/second/.test(id(0x1b1c, 0x2b14).chip), "K70 PRO TKL: second key-reading chip named");
+ok(/not known/.test(id(0x1b1c, 0x2b14).chip) && /second/.test(id(0x1b1c, 0x2b14).note), "K70 PRO TKL: chip not known, the likely second key-reading chip named in the note");
 ok(/GD32F470/.test(id(0x1b1c, 0x2b0e).note) && /AT32F437/.test(id(0x1b1c, 0x2b0e).note), "VANGUARD PRO 96: candidate chips named");
 ok(id(0x046d, 0xc364).status === "no" && id(0x046d, 0xabdb).updater && id(0x046d, 0xc077).kind === "none", "Logitech PRO X2 RAPID and the RAPID update mode: no; a Logitech mouse is not listed");
 

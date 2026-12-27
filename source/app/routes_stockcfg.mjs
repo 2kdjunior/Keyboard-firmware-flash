@@ -21,7 +21,7 @@ export const STOCKCFG_TEXT = {
 };
 
 // Vendor IDs under which RongYuan Hall effect boards are listed
-const RY_VIDS = new Set([0x3151, 0x39ab, 0x38ee, 0x374a, 0x379a, 0x046a, 0x0db0, 0x391d]);
+const RY_VIDS = new Set([0x3151, 0x39ab, 0x38ee, 0x374a, 0x379a, 0x046a, 0x0db0, 0x391d, 0x38a9, 0x39a8, 0x3984, 0x0984, 0x14a5, 0x2ea8, 0x3299, 0x331a, 0x54ab]);
 
 export function stockcfgFor(row) {
   if (!row || row.updater) return null;   // in update mode the settings channel is gone
@@ -29,6 +29,7 @@ export function stockcfgFor(row) {
   if (row.vid === 0x373b) return MADLIONS_PIDS.includes(row.pid) ? "madlions" : null;
   if (row.vid === 0x0c45) return row.pids?.includes(0x80a2) && row.pids?.includes(0x80b2) ? "aula" : null;
   if (!RY_VIDS.has(row.vid)) return null;
+  if (/not Hall/i.test(row.chip || "")) return null;
   const text = `${row.name || ""} ${row.chip || ""}`;
   if (!/RongYuan|RY5088/i.test(text)) return null;
   if (row.pids && /RY5088/.test(row.chip || "")) return "rongyuan";

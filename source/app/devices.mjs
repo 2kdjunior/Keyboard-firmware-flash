@@ -188,6 +188,7 @@ const RY_CF_NOTE = "Made on RongYuan's Hall effect board (Attack Shark, MonsGeek
 // confirmed on 3151 (3151:502A), so no case-free install on these, and say so
 const RY_OWNID_HOW = "Press Check which model it is: the keyboard is only asked its model number. If it is an Artery AT32F405, Soul AT32 goes on through RongYuan's own updater with no case opening once a whole stock copy is saved: from RongYuan's server, the maker's update file, or a copy another owner of the same model made. That copy is the way back, and it also says how this keyboard shows up in update mode; if the keyboard shows up any other way, nothing is written. With no such copy: open the case once (BOOT pad), and the whole chip is saved first. By cable only, lights off, with Soul AT32. Not tried on a real one yet.";
 const RY_NEWID_NOTE = "A RongYuan Hall effect board on a newer USB ID. Some boards with this ID are not Artery chips. " + RY_OWNID_HOW;
+const RY_UNKNOWN_NOTE = "Nobody has reported this USB ID yet, so which chip is inside is not known and Soul HE offers no install. If this is a wireless receiver, plug the keyboard in by its cable instead. Press Save keyboard info: the file has what is needed to look into it.";
 const RY_OWN_NOTE = (brand) => `${brand} has it made on RongYuan's Hall effect board (Artery AT32F405), under ${brand}'s own USB ID. ` + RY_OWNID_HOW;
 const KC_NOTE = "Keychron's and Lemokey's Hall effect boards use an STM32F401 whose update mode is built into the chip (Cable mode, hold Esc or the reset button under the spacebar while plugging in), so no case opening, and a bad install can always be undone. Use the Keychron / Lemokey box on the Home page: it saves the whole chip twice first, installs the Soul build for your model, and puts the saved copy back on request. Wired only with Soul (the wireless module keeps its own firmware). Beta: not yet run on a real board.";
 const KC_NEW_NOTE = "A newer Keychron HE revision or model that is not in Keychron's public source: its sensors and wiring are not known (some use TMR sensors). Press \"Ask the keyboard which chip it has\" in the Keychron / Lemokey box: if it answers STM32F401 a build with the key finder may follow.";
@@ -227,7 +228,9 @@ export const OTHER_BOARDS = [
   // RongYuan RY5088 (Attack Shark and many more)
   // The product IDs do not tell the chip apart: the card asks the model
   // number (GET_INFOR) and decides by it (app/ry_platforms.mjs)
-  { vid: 0x3151, pids: [0x5025, 0x5027, 0x5028, 0x5029, 0x502d, 0x502e, 0x502f, 0x5030, 0x5033, 0x5054], name: "RongYuan Hall effect keyboard (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, ...)", chip: RY_CHIP, status: "casefree", casefree: true, note: RY_CF_NOTE },
+  { vid: 0x3151, pids: [0x5025, 0x5027, 0x5028, 0x5029, 0x502d, 0x502e, 0x502f, 0x5030, 0x5054], name: "RongYuan Hall effect keyboard (Attack Shark, MonsGeek, Akko, Ajazz, Epomaker, ...)", chip: RY_CHIP, status: "casefree", casefree: true, note: RY_CF_NOTE },
+  // Only mechanical boards are known on this ID (RongYuan's registry; ry_platforms.mjs RY_NOT_HALL)
+  { vid: 0x3151, pids: [0x5033], name: "RongYuan mechanical keyboard (GVSTONE GV8M-8K / GV10M-8K, FF101)", chip: "Artery AT32F405 in a keyboard that is not Hall effect", status: "no", note: "Not possible: its keys are mechanical switches, not Hall effect ones, so Soul can't read them." },
   { vid: 0x3151, pids: [0x502a], updater: true, name: "RongYuan Hall effect keyboard in update mode", chip: RY_CHIP, status: "casefree", casefree: true, note: "Its program was erased when it went into update mode: a firmware has to be installed here (the stock one, Soul AT32, or the maker's own driver finishes the update). " + RY_CF_NOTE },
   { vid: 0x3151, pids: [0x4010, 0x4015, 0x4035, 0x5002, 0x502c], name: "RongYuan Hall effect keyboard (YiChip board)", chip: "YiChip YC3121 / YC3123", status: "no", note: "A RongYuan board on a YiChip chip (FL Esports GP87HE / FL750 / D75HE, Yunzii RT68 / RT75 / RT80, MonsGeek MG75S HE, Akko MOD007B HE, VGN A75, Epomaker HE60 Lite, Attack Shark K85, ...). " + YICHIP_NOTE },
   { vid: 0x3151, pids: [0x4016], updater: true, name: "RongYuan YiChip keyboard in update mode", chip: "YiChip YC3121 / YC3123", status: "no", note: "RongYuan's own boot on its YiChip boards (seen as 3151:4016). The maker's driver finishes the update with the stock firmware; this program sends nothing to it. " + YICHIP_NOTE },
@@ -239,10 +242,15 @@ export const OTHER_BOARDS = [
   { vid: 0x3151, pids: null, name: "RongYuan keyboard (not a model this program knows)", status: "no", note: "Many brands use RongYuan boards. Press Save keyboard info: the file has what is needed to look into it." },
   { vid: 0x39ab, pids: [0x9016], name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X68 HE V2, X68 MAX, X83 HE, Womier M68 HE Pro)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_NEWID_NOTE },
   { vid: 0x39ab, pids: [0x9007, 0x9008], name: "RongYuan Hall effect keyboard, newer ID (Attack Shark X83 Pro / Air / Ultra, ...)", chip: "Artery AT32F405, or a WCH CH584M (marked RY6602) / ry6609 (the model number tells)", status: "casefree", ryCheck: true, note: RY_NEWID_NOTE },
-  { vid: 0x39ab, pids: null, name: "RongYuan Hall effect keyboard, newer ID", chip: "probably Artery AT32F405 (RongYuan board); the model number tells", status: "casefree", ryCheck: true, note: RY_NEWID_NOTE },
-  { vid: 0x38ee, pids: null, name: "MonsGeek or Akko keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("MonsGeek and Akko") },
-  { vid: 0x374a, pids: null, name: "VKMS keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("VKMS") },
-  { vid: 0x379a, pids: null, name: "Hator keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("Hator") },
+  // 39AB:9005 is also an optical board (RongYuan "RY8016" / KF109): the model number tells
+  { vid: 0x39ab, pids: [0x9005], name: "RongYuan keyboard, newer ID (KF109, NYX60)", chip: "not Hall effect (optical switches)", status: "no", note: "Not possible: the boards known on this USB ID have optical switches, not Hall effect ones, so Soul can't read their keys." },
+  // Exact product IDs, from RongYuan's own registry (app/stockcfg/ry_registry.mjs).
+  // Any other product of these vendors may be a mouse, a wireless receiver or a
+  // keyboard on another chip: looked at, never offered an install.
+  { vid: 0x38ee, pids: [0x0001, 0x0009, 0x0040], name: "MonsGeek or Akko keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("MonsGeek and Akko") },
+  { vid: 0x374a, pids: [0xa213, 0xa216, 0xa219, 0xa225, 0xa228, 0xa232, 0xa233, 0xa236, 0xa264], name: "VKMS keyboard (RongYuan board)", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("VKMS") },
+  ...[[0x39ab, "RongYuan keyboard, newer ID"], [0x38ee, "MonsGeek or Akko keyboard"], [0x374a, "VKMS keyboard"], [0x379a, "Hator keyboard"]]
+    .map(([vid, name]) => ({ vid, pids: null, name: `${name} (not a model this program knows)`, chip: "not known (maybe a RongYuan board)", status: "research", note: RY_UNKNOWN_NOTE })),
   // RongYuan-made boards under their brand's own USB ID: exact product IDs
   // only (these vendor IDs also cover mice and motherboards).
   // research/any-keyboard-r2/other-brands.md table A and B
@@ -251,7 +259,14 @@ export const OTHER_BOARDS = [
   { vid: 0x046a, pids: [0x012d], name: "Cherry Xtrfy MX 8.2 Pro TMR", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("Cherry") },
   { vid: 0x046a, pids: [0x0141], name: "Cherry Xtrfy K5 Pro TMR", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("Cherry") },
   { vid: 0x0db0, pids: [0x32c0, 0xebbe], name: "MSI STRIKE 700 HE", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("MSI") },
-  { vid: 0x391d, pids: [0x2001], name: "VGN Neon75 / Neon HE / 8670", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("VGN") },
+  { vid: 0x391d, pids: [0x2001, 0x200d, 0x200f], name: "VGN Neon75 / Neon75 Air / Neon68 Turbo / Neon HE / 8670", chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE("VGN") },
+  // 2026-12-27: the rest of RongYuan's registry on a brand's own USB ID (github.com/dniminenn/sharkfin
+  // data/devices.json, internal names "ry5088_..."). Not here: 391D:2017 / 2023 (a Neon75 Turbo, reported
+  // elsewhere as a board with several chips), 3151:502C and 3151:9016 (update mode or chip not sure)
+  ...[[0x38a9, [0x0000, 0x0023], "FL Esports Q75HE / T80HE / CMK75 / APEX75 / GEO75HE / Alpha75, Lomz MVP or Hawk HK560", "FL Esports"], [0x38a9, [0x0015], "Womier K75 TMR", "Womier"], [0x38a9, [0x9016], "Epomaker HE68 Lite", "Epomaker"],
+    [0x39a8, [0x9016], "AKETE GT60 V2 / K808 / K810 or Aurora 80", "AKETE"], [0x3984, [0x03e8, 0x03e9, 0x03ea, 0x03ec, 0x03ee], "strayfe 75% HE Pro, RXD 60 Pro HE or CNC60", "strayfe"], [0x0984, [0x03ed], "strayfe x PietSmiet 100 HE", "strayfe"],
+    [0x14a5, [0xc046], "K114R magnetic keyboard", "K114R"], [0x2ea8, [0x2124], "Hammerwolf keyboard", "Hammerwolf"], [0x3299, [0x273f], "Krux Morr", "Krux"], [0x331a, [0x3010], "Fury Kanabo K6", "Fury"], [0x54ab, [0xd022], "K1 magnetic keyboard", "The brand"]]
+    .map(([vid, pids, name, brand]) => ({ vid, pids, name: `${name} (RongYuan board)`, chip: RY_CHIP, status: "casefree", ryCheck: true, note: RY_OWN_NOTE(brand) })),
   { vid: 0x2e3c, pids: [0xdf11], updater: true, name: "Artery chip in its built-in recovery mode", chip: "Artery AT32", status: "recovery", note: "A keyboard on an Artery chip started with its BOOT pad held: the chip's own recovery mode, built into the chip so nothing can remove it. Soul HE saves the whole chip here, installs Soul AT32, and puts the saved copy back on request." },
   // Keychron / Lemokey (app/keychron_models.mjs: 35 variants from Keychron's GPL source)
   ...KEYCHRON_VARIANTS.map((v) => ({ vid: v.vid, pids: [v.pid], name: v.name, chip: "ST STM32F401", status: "romdfu", keychron: v.id, note: KC_NOTE })),
@@ -332,8 +347,8 @@ export const OTHER_BOARDS = [
   ...MCHOSE_ROWS,
   { vid: 0x41e4, pids: [0x2103, 0x2112, 0x2114, 0x2116, 0x2118, 0x211a, 0x211c, 0x2120, 0x2122, 0x2126], name: "MCHOSE Jet 75 / Zero75X / Ace 68 / Ace 68 Pro / Ace 60 Pro / Ace 60X / Mix 87 (first versions)", chip: "WCH RISC-V (CH32V30x class)", status: "research", note: MCHOSE_RISCV_NOTE },
   { vid: 0x3837, pids: [0x3002], name: "MCHOSE keyboard (WCH RISC-V)", chip: "WCH RISC-V (CH32V30x class)", status: "research", note: MCHOSE_RISCV_NOTE },
-  { vid: 0x3837, pids: [0x3007, 0x3026], name: "MCHOSE Ace 68 GT / Ace 68 Turbo 16K", chip: "newer WCH RISC-V chip (two programs)", status: "no", note: "Not possible for now: a newer WCH RISC-V chip that runs two programs. Soul CH32V was not made for it, and nobody has checked whether it could be." },
-  { vid: 0x3837, pids: [0x3040, 0x301d, 0x3020, 0x3008, 0x302d], name: "MCHOSE Ace 60 Pro ISO / Ace 75 16K / GOD 60 / Jet 75 III / GT75", chip: "not known", status: "research", note: "Needs a closer look: MCHOSE makes boards on ARM and on RISC-V chips, and no update file for this one has been checked yet." },
+  { vid: 0x3837, pids: [0x3007, 0x3026, 0x302d], name: "MCHOSE Ace 68 GT / Ace 68 Turbo 16K / GT75", chip: "newer WCH RISC-V chip (two programs)", status: "no", note: "Not possible for now: a newer WCH RISC-V chip that runs two programs. Soul CH32V was not made for it, and nobody has checked whether it could be." },
+  { vid: 0x3837, pids: [0x3040, 0x301d, 0x3020, 0x3008], name: "MCHOSE Ace 60 Pro ISO / Ace 75 16K / GOD 60 / Jet 75 III", chip: "not known", status: "research", note: "Needs a closer look: MCHOSE makes boards on ARM and on RISC-V chips, and no update file for this one has been checked yet." },
   // Luminkey Magger60 HE (on NuPhy's USB vendor ID): Nations N32H48x, confirmed by open-magger60
   // Round 4: Soul N32H HE through Luminkey's own update mode (beta, the Luminkey box: app/nationsui.mjs)
   ...NATIONS_ROWS.map((r) => ({ ...r, nations: true })),
@@ -463,16 +478,30 @@ export const FIRMWARE_CASEFREE = {
 // stock firmware has them.
 export const FIRMWARE_ML2_TEST = { version: "1.18.1", file: "firmware/soul-at32/Soul-AT32-ML2-test-v1.18.1.bin", maker: "MadLions" };
 
-// What a HID device (vendorId, productId) is, as far as this program knows
-export function identify(vendorId, productId) {
+// Not keyboards, though their maker's keyboards are on the list: mice and
+// wireless receivers. A receiver passes questions on to the keyboard behind
+// it, so it must never be taken for the keyboard on its cable.
+//  - RongYuan mice and receiver (3151): research/ry5088_devices.json,
+//    docs/research/attackshark.md ("8K-DGKB", 5038 and its update mode 5039)
+//  - Bytech, Sonix, MelGeek, ASUS receivers: docs/research/
+const NOT_KEYBOARDS = { 0x3151: [0x4026, 0x402a, 0x5032, 0x5038, 0x5039, 0x503a, 0x5043], 0x372e: [0x1000], 0x0c45: [0xfefe], 0x0416: [0xe324], 0x0b05: [0x1ad0, 0x1ad1] };
+const NOT_KB_NAME = /mouse|mice\b|headset|webcam|camera|speaker|microphone|controller|gamepad|joystick|dongle|receiver|tablet|CMSIS-DAP|monitor|hub\b/i;
+// name: what the device calls itself, for a device not known by its exact ID
+export const notKeyboard = (vendorId, productId, name = "") => !!NOT_KEYBOARDS[vendorId]?.includes(productId) || NOT_KB_NAME.test(name || "");
+
+// What a HID device (vendorId, productId) is, as far as this program knows.
+// name (optional): a maker's product nobody listed is left out when it calls
+// itself a mouse, a receiver or the like
+export function identify(vendorId, productId, name = "") {
   if (vendorId === SOUL_USB.vendorId && productId === SOUL_USB.productId)
     return { kind: "soul", status: "ready", name: "Keyboard with the Soul (or another libhmk) firmware" };
   const byNormal = KEYBOARDS.find((k) => k.vid === vendorId && k.pid === productId);
   if (byNormal) return { kind: "stock", ...byNormal };
   const byBoot = KEYBOARDS.find((k) => k.vid === vendorId && k.boot === productId);
   if (byBoot) return { kind: "updater", ...byBoot };
-  const other = OTHER_BOARDS.find((b) => b.vid === vendorId && b.pids?.includes(productId))
-    || OTHER_BOARDS.find((b) => b.vid === vendorId && !b.pids);
+  const listed = OTHER_BOARDS.find((b) => b.vid === vendorId && b.pids?.includes(productId));
+  if (!listed && notKeyboard(vendorId, productId, name)) return null;
+  const other = listed || OTHER_BOARDS.find((b) => b.vid === vendorId && !b.pids);
   if (other) return { kind: "other", vid: vendorId, pid: productId, ...other };
   if (vendorId === MADLIONS_VID)
     return { kind: "unknown", vid: vendorId, pid: productId, status: "no", name: "MadLions keyboard (not on this program's list)",

@@ -1457,7 +1457,7 @@ async function hidDevices() {
 async function findKeyboards() {
   const seen = new Map();
   for (const d of await hidDevices()) {
-    const id = identify(d.vendorId, d.productId);
+    const id = identify(d.vendorId, d.productId, d.productName);
     if (!id) continue;
     const key = `${d.vendorId}:${d.productId}`;
     if (!seen.has(key)) seen.set(key, { ...id, vendorId: d.vendorId, productId: d.productId, devices: [] });
