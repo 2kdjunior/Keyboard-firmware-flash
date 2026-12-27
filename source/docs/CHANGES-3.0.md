@@ -109,9 +109,48 @@ picture, profiles 1 to 4 at the top (`UI-3.0.md`).
 
 Nothing you could set was removed.
 
-## Wave two
+## Every feature, gone through once
 
-<!-- WAVE TWO: fill in here (what each part changed, with its test). Delete this line. -->
+**Safety** (`audit_check`, `audit_ui`, `keep_check`, `writing_electron_check`)
+- The wrong keyboard is refused: another model with the same USB number, a second keyboard in the same update
+  mode, or another Soul keyboard.
+- A program closed in the middle of a write finds the waiting keyboard again.
+- The PC stays awake while a keyboard is written, and closing the program asks first.
+- Stock copies are read back after saving and never replaced.
+- A watchdog the maker's bootloader left running no longer restarts Soul while it checks itself.
+
+**Firmware** (`tools/test_all.py`, `docs/FIRMWARE-3.0.md` lists every file)
+- Pick your switch type under Test, Check keys, and the depths in mm are the real ones. Every key keeps firing
+  at the same place.
+- RongYuan boards see a press about 1 ms sooner. A noisy key keeps the old filter.
+- Smaller Soul files for five chips, so keyboards with less room fit. The program hides what they leave out.
+- SOCD "deeper key wins" no longer flickers. Macros play to the end. Full press sends Alt and Space.
+
+**Keys and games** (`docs/GAME-RULES.md`)
+- Change a key by pressing it, put it back, swap two keys. A dot marks what differs from the start.
+- Double tap, and a recorder for macros.
+- A place to try SOCD before you save. 18 more games in Switch by game.
+
+**Actuation and Key Print** (`tune_ui`, `tune_check`)
+- Type a number, use the arrow keys or the wheel. Unsaved changes show on the picture.
+- Try it: press a key and see where it fires and lets go.
+- One Undo that goes back change by change.
+- Key Print says what it still needs while it records.
+
+**Keyboard speed** (`speedinfo_check`): one number, one verdict, and the learned wait in words.
+
+**Lights** (`lights_ui`): pick an effect by watching it on the picture, and your own colour for every key.
+
+**Test page:** three questions with plain answers, and a report you can save.
+
+**The program** (`kept_check`, `backup_check`)
+- Your settings are copied by themselves and can be put back with one press, also on another keyboard.
+- "Which keyboards work?" is a list you can search.
+- A line says when a new version is out. You can turn it off.
+- Starts in about 1.25 s instead of 1.75 s (measured on our test PC).
+
+**Working on it:** `tools/build_all.py` builds every firmware file, `tools/test_all.py` runs every check,
+`tools/package_all.sh` makes the program. The same sources give the same bytes.
 
 ## Not tested, and what could go wrong
 

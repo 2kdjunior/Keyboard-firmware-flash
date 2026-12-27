@@ -24,7 +24,15 @@
 
 **Fewer wrong presses** on the Wooting builds (PC model). They press a little later in return.
 
-<!-- WAVE TWO: fill in here. Delete this line. -->
+**Every feature got better:**
+
+- **Keys:** change a key by pressing it. Double tap and a macro recorder are new.
+- **Actuation:** type the number you want, then press a key to see where it fires. Undo goes back one change at a time.
+- **Games:** 18 more games in Switch by game, and you can try SOCD before you save it.
+- **Lights:** watch each effect on the picture before you pick it. Own colours for every key.
+- **Test:** three questions with plain answers. Pick your switch type there and every depth in mm is the real one.
+- **Backups:** your settings are copied by themselves. One press puts them back.
+- **Safer installs:** the wrong keyboard is refused, the PC stays awake, and an install that was cut off can go on.
 
 ## Try first
 

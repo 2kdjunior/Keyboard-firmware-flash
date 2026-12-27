@@ -16,7 +16,7 @@
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
 const URL = `http://127.0.0.1:${PORT}/?boxes`;
-const SOUL = "firmware/nuphy/Soul-NuPhy-Air75HE-v2.10.bin";
+const SOUL = "firmware/nuphy/Soul-NuPhy-Air75HE-v2.15.bin";
 
 const mock = ({ desktop, extra, grantNeeded }) => {
   const L = { connect: [], disconnect: [] };
