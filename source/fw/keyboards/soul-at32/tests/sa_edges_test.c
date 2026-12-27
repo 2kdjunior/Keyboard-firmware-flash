@@ -9,7 +9,7 @@
  *
  *   sa_edges_test quick|full [seed]
  *   KIND=n one kind of settings, PART=letters (o hands off, w held keys,
- *   m moving keys, l lights), SHOW=1 every case with a fault, LIVE=0
+ *   m moving keys, l lights, c the same strokes with no shift), SHOW=1 every case with a fault, LIVE=0
  *   "always reading" off, SD=noise
  *
  *   sh fw/keyboards/soul-at32/tests/sa_edges_run.sh [quick|full]
@@ -82,34 +82,38 @@ static int hands_off(const try_t *c) {
   return all_changes();
 }
 
-static const int finger[10] = {31, 46, 17, 33, 20, 50, 8, 62, 5, 40};
+// Up to ten keys that fingers hold, or a palm on those next to each other
+static int at(const try_t *c, int j) {
+  static const int finger[10] = {31, 46, 17, 33, 20, 50, 8, 62, 5, 40};
+  return c->n > 10 ? 15 + j : finger[j];
+}
 
 // Keys held down all through it, then let go: one edge each
 static int held(const try_t *c) {
   for (int j = 0; j < c->n; j++)
-    go(finger[j], 3.6 - 0.2 * (j % 4), 150);
+    go(at(c, j), 3.6 - 0.2 * (j % 4), 150);
   run_ms(300);
   ready(c);
   shift(c->by, c->ms);
   run_shift(c->ms + 1000);
   int e = all_changes();
   for (int j = 0; j < c->n; j++)
-    e += !was[finger[j]];
+    e += !was[at(c, j)];
   memset(changes, 0, sizeof(changes));
   for (int j = 0; j < c->n; j++)
-    go(finger[j], 0, 150);
+    go(at(c, j), 0, 150);
   run_ms(300);
   for (int j = 0; j < c->n; j++)
-    e += abs(changes[finger[j]] - 1) + was[finger[j]];
+    e += abs(changes[at(c, j)] - 1) + was[at(c, j)];
   return e + all_changes() - c->n;
 }
 
-static int count_strokes(int n, int each) {
+static int count_strokes(const try_t *c, int each) {
   int e = 0;
   for (int k = 0; k < NKEYS; k++) {
     int want = 0;
-    for (int j = 0; j < n; j++)
-      want |= finger[j] == k;
+    for (int j = 0; j < c->n; j++)
+      want |= at(c, j) == k;
     e += abs(changes[k] - want * each);
   }
   return e;
@@ -121,35 +125,35 @@ static int pressed_in_it(const try_t *c) {
   if (c->when >= 0)
     shift(c->by, c->ms);
   for (int j = 0; j < c->n; j++)
-    go(finger[j], 3.6, 150);
+    go(at(c, j), 3.6, 150);
   for (int j = 0; j < c->n; j++)
-    hand[finger[j]].t0 += (c->when > 0 ? c->when : 0) * 1000 + rf(0, 3000);
+    hand[at(c, j)].t0 += (c->when > 0 ? c->when : 0) * 1000 + rf(0, 3000);
   if (c->when < 0)
     run_ms(-c->when), shift(c->by, c->ms);
   run_shift(120 + (c->when > 0 ? c->when : 0));
-  int e = count_strokes(c->n, 1);
+  int e = count_strokes(c, 1);
   for (int j = 0; j < c->n; j++)
-    go(finger[j], 0, 150), hand[finger[j]].t0 += rf(0, 3000);
+    go(at(c, j), 0, 150), hand[at(c, j)].t0 += rf(0, 3000);
   run_shift(1000);
-  return e + count_strokes(c->n, 2) * !e;
+  return e + count_strokes(c, 2) * !e;
 }
 
 // Keys that are down and go up around the time of it
 static int let_go_in_it(const try_t *c) {
   for (int j = 0; j < c->n; j++)
-    go(finger[j], 3.6, 150);
+    go(at(c, j), 3.6, 150);
   run_ms(200);
   ready(c);
   if (c->when >= 0)
     shift(c->by, c->ms);
   for (int j = 0; j < c->n; j++)
-    go(finger[j], 0, 150), hand[finger[j]].t0 += (c->when > 0 ? c->when : 0) * 1000;
+    go(at(c, j), 0, 150), hand[at(c, j)].t0 += (c->when > 0 ? c->when : 0) * 1000;
   if (c->when < 0)
     run_ms(-c->when), shift(c->by, c->ms);
   run_shift(120 + (c->when > 0 ? c->when : 0));
-  int e = count_strokes(c->n, 1);
+  int e = count_strokes(c, 1);
   run_shift(1000);
-  return e + (count_strokes(c->n, 1) && !e);
+  return e + (count_strokes(c, 1) && !e);
 }
 
 // A drum roll of four fingers, 12 ms apart, through it
@@ -159,15 +163,15 @@ static int roll(const try_t *c) {
   for (int s = 0; s < 40; s++) {
     if (s == 12)
       shift(c->by, c->ms);
-    const int k = finger[s % 4], up = finger[(s + 2) % 4];
+    const int k = at(c, s % 4), up = at(c, (s + 2) % 4);
     go(k, 3.2, 250), want[k]++;
     if (s > 1)
       go(up, 0, 250), want[up]++;
     run_shift(26);
   }
   for (int j = 0; j < 4; j++)
-    if (hand[finger[j]].to > 0)
-      go(finger[j], 0, 250), want[finger[j]]++;
+    if (hand[at(c, j)].to > 0)
+      go(at(c, j), 0, 250), want[at(c, j)]++;
   run_shift(300);
   int e = 0;
   for (int k = 0; k < NKEYS; k++)
@@ -272,6 +276,15 @@ int main(int argc, char **argv) {
       PARTS('l', "lights that change",
             for (size_t b = 0; b < nms; b++) for (int u = 0; u < 2; u++)
                 job(lights, &(try_t){60, ms[b], u * 0.25, 0, 0}));
+      // (Every finger at once, a palm: what looks most like a shift is none)
+      PARTS('c', "no shift at all",
+            for (int n = 0; n < 6; n++) for (int up = 0; up < 2; up++) {
+              static const int keys[] = {1, 6, 10, 20, 30, 34};
+              job(up ? let_go_in_it : pressed_in_it, &(try_t){0, 0, 0, keys[n], 0});
+            });
+      PARTS('w', "a palm through it",
+            for (size_t a = 0; a < nby; a++)
+                job(held, &(try_t){by[a], 0, 0.25, 20, 0}));
       const int r[2] = {sum, sum_bad};
       if (write(out[1], r, sizeof(r)) != sizeof(r))
         _exit(1);

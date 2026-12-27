@@ -485,8 +485,8 @@ static bool shift_stood;
 static int32_t shift_from, shift_at, shift_room;
 // Per key (x16): how far its own sensor has moved, in all
 static int16_t shift_key[NUM_KEYS];
-// Keys under a finger that moves
-static bitmap_t shift_free[] = MAKE_BITMAP(NUM_KEYS);
+// Keys under a finger that moves (+2: read since the last movement of all)
+static uint8_t shift_free[NUM_KEYS];
 static bool matrix_shift_step(uint32_t i, uint32_t *raw16);
 #define ABS(v) ((v) < 0 ? -(v) : (v))
 #define CLAMP(v, most) M_MAX(-(most), M_MIN(v, most))
@@ -855,14 +855,14 @@ MATRIX_COLD static void matrix_find_held_keys(void) {
   for (uint32_t held = 0, pass = 0; pass < 2; pass++) {
     for (uint32_t i = 0; i < NUM_KEYS; i++) {
       const uint16_t rest = key_matrix[i].adc_rest_value;
-      const uint16_t to = (uint16_t)(MATRIX_REST_HINT(i) + median);
-      if (rest > ADC_MAX_VALUE - 64 || rest <= to + MATRIX_BOOT_HELD_MARGIN)
+      const int32_t to = MATRIX_REST_HINT(i) + median;
+      if (rest > ADC_MAX_VALUE - 64 || (int32_t)rest <= to + MATRIX_BOOT_HELD_MARGIN)
         continue;
       held++;
       if (pass) {
-        key_matrix[i].adc_rest_value = to;
-        key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, to);
-        boot_rest[i] = to;
+        key_matrix[i].adc_rest_value = (uint16_t)to;
+        key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, (uint16_t)to);
+        boot_rest[i] = (uint16_t)to;
         rest_is[i] = REST_HELD | REST_MOVED;
       }
     }
@@ -1473,7 +1473,7 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
 #if defined(MATRIX_SHIFTS)
   // (A shift is through, matrix_shift_frame: only what each key took more or
   // less than the others)
-  const bool through = shift_n && !lost;
+  const bool through = !by && !lost;
   const int32_t most = ABS(cm16 - shift_from) / 64;
   shift_left = shift_n = 0;
 #endif
@@ -1508,7 +1508,7 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
       // high is found as soon as the key is up, one that is too low is a key
       // that looks pressed: so it goes up as far as a key may be off, and that
       // of a key that has not moved at least not down
-      const bool moves = bitmap_get(shift_free, i);
+      const bool moves = shift_free[i];
       if (km->is_pressed && !(moves && mf2_key[i].trend < 0)
               ? km->adc_filtered + by >
                     km->adc_rest_value + 2 * MATRIX_REBASE_LEFT
@@ -1587,7 +1587,7 @@ MATRIX_COLD static void matrix_shift_begin(void) {
       own = moves ? 0 : CLAMP(own - MATRIX_REST_TRACK_MARGIN, most);
       km->adc_filtered = (uint16_t)(km->adc_filtered - own);
     }
-    bitmap_set(shift_free, i, moves);
+    shift_free[i] = moves;
     shift_key[i] = (int16_t)(cm16 + own * 16);
   }
 }
@@ -1601,24 +1601,37 @@ MATRIX_COLD static void matrix_shift_begin(void) {
 MATRIX_COLD static bool matrix_shift_step(uint32_t i, uint32_t *raw16) {
   const uint32_t last = mf2_key[i].last;
   const int32_t trend = mf2_key[i].trend, all = ABS(shift_at - shift_from);
-  const bool moves = bitmap_get(shift_free, i);
+  const bool moves = shift_free[i];
   int32_t at = key_matrix[i].adc_filtered * 16;
   if (moves && (trend > 32 || trend < -32))
     // (Under a finger: where its last two readings say it is by now)
     at = 2 * (int32_t)(last & 0xFFFF) - (int32_t)(last >> 16);
   int32_t e = (int32_t)*raw16 - shift_key[i] - at;
-  int32_t own = CLAMP(e, shift_room);
+  int32_t own = CLAMP(e, shift_free[i] & 2 ? 0 : shift_room);
   e -= own;
   const bool still = !moves && ABS(e) <= SHIFT_NEAR + all / 8;
   if (still)
     // (The noise of that one reading: a count a scan, a finger is faster)
     own += CLAMP(e / 4, 16);
   else
-    bitmap_set(shift_free, i, true);
+    shift_free[i] = 3;
   own += shift_key[i] - shift_at;
   shift_key[i] = (int16_t)(shift_at + CLAMP(own, all * 3 / 8 + 32));
   *raw16 = (uint32_t)M_MAX(0, (int32_t)*raw16 - shift_key[i]);
   return still;
+}
+
+/**
+ * @brief Whether three in four of an address's keys went the same way
+ *
+ * @param dev How far each of the m keys went (sorted)
+ * @param off How far they are usually
+ */
+MATRIX_COLD static bool matrix_shift_all(const int32_t *dev, uint32_t m,
+                                         int32_t off) {
+  const int32_t mid = dev[m / 2] - off;
+  return mid > 0 ? (dev[m / 4] - off) * 2 > mid
+                 : (dev[m - 1 - m / 4] - off) * 2 < mid;
 }
 
 /**
@@ -1636,6 +1649,8 @@ MATRIX_COLD static void matrix_shift_more(const uint8_t *keys, uint32_t n,
   for (uint32_t k = 0; k < n; k++) {
     const uint32_t i = n == NUM_KEYS ? k : keys[k];
     shift_key[i] = (int16_t)(shift_key[i] + by);
+    if (n == NUM_KEYS)
+      shift_free[i] &= 1;
   }
 }
 #endif
@@ -2108,12 +2123,6 @@ MATRIX_COLD static void matrix_common_lost(void) {
   } else if (now - lost_ms >= MATRIX_LOST_MS) {
     matrix_rebase(by, true);
   }
-#if defined(MATRIX_SHIFTS)
-  // (An address has seen it come: at once)
-  if (shift_left && same * 4 >= n * 3 &&
-      by * 4 <= (int32_t)eeconfig->calibration.initial_bottom_out_threshold * 3)
-    cm16 = CLAMP(cm16 + by * 16, MATRIX_COMMON_MOST * 16);
-#endif
 }
 #endif
 
@@ -2124,10 +2133,9 @@ MATRIX_COLD static void matrix_common_lost(void) {
  * @param cm_by How far the common movement went in it (x16)
  */
 MATRIX_COLD static void matrix_shift_frame(int32_t cm_by) {
-  const int32_t all = ABS(cm16 - shift_from);
   if (!shift_left) {
     shift_n += shift_n != 0;
-    if (all > SHIFT_SLOW)
+    if (ABS(cm16 - shift_from) > SHIFT_SLOW)
       matrix_shift_begin();
     return;
   }
@@ -2135,6 +2143,9 @@ MATRIX_COLD static void matrix_shift_frame(int32_t cm_by) {
   // (Its first scan shows in the common movement only once every address has
   // been read since)
   shift_stood = shift_moved_last && cm_by <= LIVE_SHIFT_MIN;
+  if (shift_n && lost_by)
+    // (Too far for it: matrix_common_lost would take MATRIX_LOST_MS)
+    cm16 = CLAMP(shift_at, MATRIX_COMMON_MOST * 16);
   if (!shift_moved || shift_stood)
     shift_at = cm16;
   if (shift_moved || cm_by > LIVE_SHIFT_MIN)
@@ -2144,7 +2155,7 @@ MATRIX_COLD static void matrix_shift_frame(int32_t cm_by) {
   shift_moved_last = shift_moved;
   shift_moved = false;
   shift_left--;
-  if (++shift_n == 2 && all < LIVE_SHIFT_MIN) {
+  if (++shift_n == 2 && ABS(cm16 - shift_from) < SHIFT_FROM * 3 / 4) {
     // Not the others: a hand on the keys of one address
     shift_left = 0;
     shift_n = (uint8_t)-SHIFT_NOT;
@@ -2648,7 +2659,7 @@ MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
       continue;
     if (shift_left) {
       // (From where each one stood, pressed or not)
-      if (bitmap_get(shift_free, i))
+      if (shift_free[i])
         continue;
       at = km->adc_filtered * 16 + shift_key[i];
     } else if (km->is_pressed ||
@@ -2661,15 +2672,14 @@ MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
     dev[j] = v;
   }
   // (Few keys at rest: they may be fingers)
-  const bool few = m < 3 || m * 2 < n;
+  // (In a shift nothing is taken off but in matrix_shift_step)
+  if (m < 3 || m * 2 < n)
+    return shift_left ? -base : 0;
   if (shift_left) {
-    if (!few)
+    if (matrix_shift_all(dev, m, 0))
       matrix_shift_more(keys, n, dev[m / 2]);
-    // (Nothing is taken off but in matrix_shift_step)
     return -base;
   }
-  if (few)
-    return 0;
   int16_t *const usual = &col_usual[col_now];
   // After the rests moved (matrix_rebase), or back with the other addresses
   // after something else (a hand flat on a whole row): no step from here
@@ -2683,9 +2693,7 @@ MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
   }
   // All of them, that far: it is every sensor, or a hand on this address. The
   // others will tell
-  if (!shift_n &&
-      (mid > 0 ? mid > SHIFT_FROM && (dev[m / 4] - *usual) * 2 > mid
-               : mid < -SHIFT_FROM && (dev[m - 1 - m / 4] - *usual) * 2 < mid)) {
+  if (!shift_n && ABS(mid) > SHIFT_FROM && matrix_shift_all(dev, m, *usual)) {
     matrix_shift_begin();
     matrix_shift_more(keys, n, mid);
     return -base;
