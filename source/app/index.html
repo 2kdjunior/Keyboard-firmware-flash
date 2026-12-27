@@ -3089,8 +3089,9 @@ async function connected(transport, isPretend, device = null) {
     }
     useBoard(null, r.board);
   } else if (info.boardId === INSTANT_ID && info.numKeys === INSTANT_BOARD.numKeys) useBoard(null, INSTANT_BOARD);
-  else if (!info.boardBlock && (device?.productName || pretendAs) && device?.productName !== "Soul 68 HE") {
-    // Keychron, Lemokey and Wooting builds: the picture by the USB name (ui/boards.mjs)
+  else if (!info.boardBlock && (!isPretend || pretendAs) && device?.productName !== "Soul 68 HE") {
+    // Keychron, Lemokey and Wooting builds: the picture by the USB name
+    // (ui/boards.mjs). No name: nobody knows which one it is, plain rows
     const { UI_BOARDS } = await import("./ui/boards.mjs");
     const b = UI_BOARDS[device?.productName || pretendAs];
     noPicture = b?.numKeys !== info.numKeys;
@@ -3165,7 +3166,7 @@ async function connected(transport, isPretend, device = null) {
   else goPage(page);
   justInstalled = false;
   if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true, true);
-  status(pretend ? "Connected to the pretend keyboard." : `Connected to ${BOARD.instant ? BOARD.name : BOARD.generic || BOARD.named ? "Soul on the " + BOARD.name : "Soul 68 HE"}.${gone ? ` ${gone}` : ""}`, gone ? "" : "ok");
+  status(pretend ? "Connected to the pretend keyboard." : `Connected to ${BOARD.instant ? BOARD.name : BOARD.generic || BOARD.named ? `Soul on the ${BOARD.name}`.replace(/the (?=(?:my|your) )/i, "").replace("Your keyboard", "your keyboard") : "Soul 68 HE"}.${gone ? ` ${gone}` : ""}`, gone ? "" : "ok");
   // the 2.08 modules draw themselves after start() has finished
   setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });
 }
@@ -3246,6 +3247,7 @@ wireFeedback({ desktop, info: program.info, details: async () => (kb ? testRepor
 // The wizard for any other keyboard, when this program has it (app/addkb)
 shell.addKb({ scan, connectSoul, link: () => kb || at32Kb, soul: () => (at32Kb ? { setUp: false } : kb && document.body.classList.contains("connected") ? { setUp: true } : null),
   // Finished: the old settings first when they wait to be brought across, else the first steps on Actuation
+  picture: () => (kb && !pretend ? { layout: BOARD.layout, codes: keymap[0] || BOARD.defaultKeymap[0], name: keyName } : null),
   findAgain: () => at32ui.forget(kb || at32Kb), done: () => { $("nextstep").classList.remove("hidden"); $("caliboffer").innerHTML = "";
     if (!kb || $("importbox").classList.contains("hidden")) $("nextgo").click(); else { goPage("home"); document.body.classList.add("fresh"); document.querySelector(".app").scrollTop = 0; } } });
 paintKeys(); drawPairs(); showMode(); drawSocd(); drawGame();
