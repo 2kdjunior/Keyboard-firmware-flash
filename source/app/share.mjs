@@ -49,9 +49,11 @@ const isFullPress = (b) => b[0] === 0 && b[2] === AK.DKS && b[7] === FP_PRESS &&
 const EMPTY_AK = () => new Array(AK_SIZE).fill(0);
 const EMPTY_NODE = [0, 0, 0, 255];
 const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
-// Reads that some firmware refuses (older Soul, a build without lights): null.
-// No answer is something else: that backup would miss a part, so it stops
-const opt = async (f) => { try { return await f(); } catch (e) { if (/refused command/.test(e?.message)) return null; throw e; } };
+// Reads that some firmware refuses (older Soul, a build without lights): null,
+// once it said so twice. No answer is something else: that backup would miss a
+// part, so it stops
+const refused = (e) => { if (!/refused command/.test(e?.message)) throw e; return null; };
+const opt = async (f) => { try { return await f(); } catch (e) { refused(e); return f().catch(refused); } };
 const samePair = (x, y) => (x[0] === y[0] && x[1] === y[1]) || (x[0] === y[1] && x[1] === y[0]);
 // The four pairs Quick Stop goes by, [key, key] or null for an empty slot
 const pairsOf = (list, N) => (Array.isArray(list) ? [0, 1, 2, 3].map((i) => list[i]).map((p) => (Array.isArray(p) && p.length === 2 && p[0] !== p[1] && p.every((k) => Number.isInteger(k) && k >= 0 && k < N) ? [p[0], p[1]] : null)) : null);
@@ -645,8 +647,11 @@ addStyle("f8-share", `
 export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}) {
   const { $ } = ctx;
   const box = $("sharebox");
-  // pending: what the preview would put on; undo: how to go back
+  // pending: what the preview would put on, make(cur): the same for what is on
+  // the keyboard by then; undo: how to go back
   let pending = null, undo = null;
+  // One at a time with the page's saves and profile changes (index.html)
+  const inTurn = ctx.inTurn || ((f) => f());
   const caps = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, gameKeys: ctx.gameKeys, v207: ctx.v207, v208: ctx.v208, echoGuard: ctx.echoGuard, proof: ctx.proof, numProfiles: ctx.numProfiles || 1 });
   const here = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, numProfiles: ctx.numProfiles || 1, layout: layoutOf(ctx.BOARD), name: ctx.kbName, caps: ctx.BOARD.defaultKeymap[0].slice(0, ctx.N), travelUm: ctx.travelUm });
   const words = () => ({ keyName: ctx.keyName, label: (c) => ctx.label(c) || (c === 42 ? "Space" : ""), mm: (u) => ctx.toMm(u, ctx.travelUm).toFixed(2) + " mm" });
@@ -702,15 +707,17 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
     $("shkept").querySelectorAll("details").forEach((d) => { d.open = open.has(d.dataset.fold); });
     $("shkept").querySelectorAll("[data-kept]").forEach((b) => b.addEventListener("click", () => putBack(b.dataset.kept)));
   }
+  const swapped = () => new Error("The keyboard was unplugged meanwhile");
   async function putBack(name) {
     $("shkept")?.querySelectorAll("button").forEach((b) => { b.disabled = true; });
     $("shpreview") && ($("shpreview").innerHTML = "");
     try {
-      const next = await kept.read(name);
+      const next = await kept.read(name), kb = ctx.kb;
       ctx.status("Putting your settings back…");
-      const cur = await collectKeyboard(ctx.kb, caps()), fit = await fitted(next, cur);
+      const make = (cur) => fitted(next, cur), cur = await collectKeyboard(kb, caps()), fit = await make(cur);
       if (!describeKeyboard(cur, fit.next, words()).length) return ctx.status("The keyboard already has these settings.", "ok");
-      pending = { kind: "keyboard", next: fit.next, cur, lost: fit.lost, back: true };
+      if (kb !== ctx.kb) throw swapped();
+      pending = { kind: "keyboard", kb, make, lost: fit.lost, back: true };
       await doImport();
     } catch (e) { ctx.status(e.message, "bad"); } finally { paintKept(); }
   }
@@ -786,10 +793,10 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
 
   async function preview(read, from) {
     try {
-      const raw = await read(), whole = raw.kind === "keyboard";
+      const raw = await read(), whole = raw.kind === "keyboard", kb = ctx.kb, to = ctx.profile;   // where it goes: said in the title, and kept
       if (whole) ctx.status("Reading every profile…");
-      const cur = whole ? await collectKeyboard(ctx.kb, caps()) : await collect(ctx.kb, ctx.profile, caps());
-      let { next, lost, guess, moved } = await fitted(raw, cur);
+      const cur = whole ? await collectKeyboard(kb, caps()) : await collect(kb, to, caps());
+      const { next, lost, guess, moved } = await fitted(raw, cur);
       const line = (t) => `<p class="note" style="margin:0 0 6px">${t}</p>`, name = raw.from?.board;
       const other = moved ? line(`${name ? `Saved on ${esc(name)}, which` : "It comes from a keyboard that"} has other keys. Each setting goes to the same key here${lost ? `; ${lost} key${lost === 1 ? "" : "s"} this one doesn't have ${lost === 1 ? "is" : "are"} left out` : ""}.${guess ? " It is an older one that doesn't name its keys, so check the list." : ""}`)
         : !saysKeys(raw) ? line("It is an older one that doesn't say which key is which. The keys look the same as here, but check the list.")
@@ -797,19 +804,19 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       let less = leftWords(leftOut(cur, next), words()).map((t) => line(esc(t))).join("");
       const old = next.from?.format === 1 ? line("An older file: tap-hold, toggle, macros and lighting on the keyboard stay as they are.") : "";
       if (next.kind === "keyboard") {
-        pending = { kind: "keyboard", next, cur };
+        if (kb !== ctx.kb) throw swapped();
+        pending = { kind: "keyboard", kb, make: (now) => fitted(raw, now) };
         const lessP = next.profiles.length < cur.profiles.length ? `<p class="note" style="margin:0 0 6px">It has ${next.profiles.length} profiles; the others stay as they are.</p>` : "";
         showPreview(`Restore ${from} onto the whole keyboard?`, describeKeyboard(cur, next, words()), "Restore everything", other + lessP + less);
         ctx.status("");
       } else {
         // The depth floor is as deep in every profile: another that uses it keeps its depth
-        const deep = toCurve(next, cur.sw).floorUnits;
-        if (next.floor && deep && cur.floorUnits && deep !== cur.floorUnits && (await ctx.kb.proof()).floorBits & ~(1 << ctx.profile)) {
-          next = { ...next, floorUnits: null };
-          less += line(`The depth floor stays at ${words().mm(cur.floorUnits)}: another profile uses it too.`);
-        }
-        pending = { kind: "profile", next, cur, profile: ctx.profile };
-        showPreview(`Load ${from} onto profile ${ctx.profile + 1}?`, [{ lines: describeChanges(cur, next, words()) }], `Put it on profile ${ctx.profile + 1}`, other + old + less);
+        const deep = toCurve(next, cur.sw).floorUnits, stays = next.floor && deep && cur.floorUnits && deep !== cur.floorUnits && (await kb.proof()).floorBits & ~(1 << to);
+        if (stays) less += line(`The depth floor stays at ${words().mm(cur.floorUnits)}: another profile uses it too.`);
+        if (kb !== ctx.kb) throw swapped();
+        if (to !== ctx.profile) throw new Error("The profile changed while this was read. Load it again.");
+        pending = { kind: "profile", kb, make: (now) => fitted(raw, now), profile: to };
+        showPreview(`Load ${from} onto profile ${to + 1}?`, [{ lines: describeChanges(cur, stays ? { ...next, floorUnits: null } : next, words()) }], `Put it on profile ${to + 1}`, other + old + less);
       }
     } catch (e) { pending = null; $("shpreview").innerHTML = `<p class="note f8-old">${esc(e.message)}</p>`; }
   }
@@ -818,8 +825,9 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
     const from = +$("shfrom").value, to = +$("shto").value;
     if (from === to) { $("shpreview").innerHTML = `<p class="note f8-old">Pick two different profiles.</p>`; return; }
     try {
-      const next = await collect(ctx.kb, from, caps()), cur = await collect(ctx.kb, to, caps());
-      pending = { kind: "profile", next, cur, profile: to, copy: from };
+      const kb = ctx.kb, next = await collect(kb, from, caps()), cur = await collect(kb, to, caps());
+      if (kb !== ctx.kb) throw swapped();
+      pending = { kind: "profile", kb, make: async () => ({ next: await collect(kb, from, caps()) }), profile: to, copy: from };
       showPreview(`Copy profile ${from + 1} onto profile ${to + 1}?`, [{ lines: describeChanges(cur, next, words()) }], `Copy onto profile ${to + 1}`,
         `<p class="note" style="margin:0 0 6px">Profile ${to + 1} becomes the same as profile ${from + 1}. Profile ${from + 1} doesn't change.</p>`);
     } catch (e) { pending = null; $("shpreview").innerHTML = `<p class="note f8-old">${esc(e.message)}</p>`; }
@@ -828,34 +836,48 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
   async function doImport() {
     const p = pending;
     if (!p) return;
-    let safe = false;
+    let safe = false, skipped = [], flip = null, began = false;
     try {
-      // A copy of what is on it now first (Undo is gone once the program is closed)
-      safe = !!kept && (await kept.before(p.kind === "keyboard" ? "restore" : "auto")) === true;
-      if (kept && !safe && p.kind === "keyboard" && !confirm("A copy of what is on the keyboard now could not be saved. Undo works until you close the program, but not after that.\n\nGo on anyway?")) {
-        pending = null; $("shpreview") && ($("shpreview").innerHTML = "");
-        return ctx.status("Nothing was changed.");
-      }
-      let skipped;
-      if (p.kind === "keyboard") {
-        ctx.status("Restoring every profile…");
-        undo = { id: ctx.kbId, kind: "keyboard", data: p.cur, what: "Puts the whole keyboard back to how it was before the restore." };
-        skipped = await applyKeyboard(ctx.kb, p.next, p.cur, caps());
-        await restartIfSwitched(p.next.options, p.cur.options);
-        await ctx.afterRestore?.();
-      } else {
-        undo = { id: ctx.kbId, kind: "profile", profile: p.profile, data: p.cur, what: `Puts profile ${p.profile + 1} back to how it was.` };
-        skipped = await applyProfile(ctx.kb, p.profile, p.next, p.cur, caps());
-      }
-      pending = null;
-      await ctx.loadProfile();
+      const went = await inTurn(async () => {
+        if (pending !== p) return false;
+        // A copy of what is on it now first (Undo is gone once the program is closed)
+        safe = !!kept && (await kept.before(p.kind === "keyboard" ? "restore" : "auto")) === true;
+        if (kept && !safe && p.kind === "keyboard" && !confirm("A copy of what is on the keyboard now could not be saved. Undo works until you close the program, but not after that.\n\nGo on anyway?")) {
+          pending = null; $("shpreview") && ($("shpreview").innerHTML = "");
+          ctx.status("Nothing was changed.");
+          return false;
+        }
+        // what is on it now: something may have been changed since the preview
+        const kb = p.kb;
+        if (kb !== ctx.kb) throw swapped();
+        // one that stopped half way, and now again: Undo still goes back to before the first
+        const back = (kind, cur, profile) => ({ id: ctx.kbId, kind, profile, half: true, data: undo?.half && undo.id === ctx.kbId && undo.kind === kind && undo.profile === profile ? undo.data : cur });
+        if (p.kind === "keyboard") {
+          ctx.status("Restoring every profile…");
+          const cur = await collectKeyboard(kb, caps()), { next } = await p.make(cur);
+          began = true; undo = { ...back("keyboard", cur), what: "Puts the whole keyboard back to how it was before the restore." };
+          skipped = await applyKeyboard(kb, next, cur, caps());
+          flip = [next.options, cur.options];
+        } else {
+          const cur = await collect(kb, p.profile, caps()), { next } = await p.make(cur);
+          began = true; undo = { ...back("profile", cur, p.profile), what: `Puts profile ${p.profile + 1} back to how it was.` };
+          skipped = await applyProfile(kb, p.profile, next, cur, caps());
+        }
+        return true;
+      });
+      if (!went) return;
+      // (not in the turn: a keyboard that connects again waits for that)
+      if (flip) await restartIfSwitched(...flip);
+      await inTurn(async () => { if (flip) await ctx.afterRestore?.(); await ctx.loadProfile(); });
+      pending = null; undo.half = false;
       render();
       const what = p.back ? `Your settings are back on the keyboard.${p.lost ? ` ${p.lost} keys this keyboard doesn't have were left out.` : ""}` : p.kind === "keyboard" ? "Backup restored onto the whole keyboard." : p.copy !== undefined ? `Profile ${p.copy + 1} copied onto profile ${p.profile + 1}.` : `Loaded onto profile ${p.profile + 1}.`;
       ctx.status(`${what}${leftWords(skipped, words()).map((t) => " " + t).join("")} Press Undo to go back.`, "ok");
     } catch (e) {
       // half of it may be on: Undo is there for that
-      ctx.status(`Loading stopped: ${e.message.replace(/\.$/, "")}. ${ctx.kb ? "Press Undo" : "Plug the keyboard back in, then press Undo"} to go back to how it was.${safe ? " If you close the program first, the copy from before is in this list." : ""}`, "bad");
-      if (ctx.kb) { pending = null; await ctx.loadProfile().catch(() => {}); render(); }
+      if (!began) ctx.status(`Not loaded: ${e.message.replace(/\.$/, "")}. Nothing was changed.`, "bad");
+      else ctx.status(`Loading stopped: ${e.message.replace(/\.$/, "")}. ${ctx.kb ? "Press Undo" : "Plug the keyboard back in, then press Undo"} to go back to how it was.${safe ? " If you close the program first, the copy from before is in this list." : ""}`, "bad");
+      if (ctx.kb) { pending = null; await inTurn(ctx.loadProfile).catch(() => {}); render(); }
     }
   }
   // The controller switched on or off: it takes effect after a restart
@@ -868,17 +890,20 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
     const u = undo, whole = u?.kind === "keyboard";
     if (!u) return;
     try {
-      if (whole) {
-        const now = await collectKeyboard(ctx.kb, caps());
-        await applyKeyboard(ctx.kb, u.data, now, caps());
-        await restartIfSwitched(u.data.options, now.options);
-        await ctx.afterRestore?.();
-      } else await applyProfile(ctx.kb, u.profile, u.data, await collect(ctx.kb, u.profile, caps()), caps());
-      // Read it back: Undo stays until all of it is
-      const off = whole ? describeKeyboard(await collectKeyboard(ctx.kb, caps()), u.data, words()).flatMap((g) => g.lines) : describeChanges(await collect(ctx.kb, u.profile, caps()), u.data, words());
-      if (off.length) { await ctx.loadProfile(); throw new Error(`not everything went back (${off[0]}${off.length > 1 ? ` and ${off.length - 1} more` : ""}). Press Undo again.`); }
-      undo = null;
-      await ctx.loadProfile();
+      let now = null;
+      await inTurn(async () => {
+        if (whole) await applyKeyboard(ctx.kb, u.data, now = await collectKeyboard(ctx.kb, caps()), caps());
+        else await applyProfile(ctx.kb, u.profile, u.data, await collect(ctx.kb, u.profile, caps()), caps());
+      });
+      if (whole) await restartIfSwitched(u.data.options, now.options);
+      await inTurn(async () => {
+        if (whole) await ctx.afterRestore?.();
+        // Read it back: Undo stays until all of it is
+        const off = whole ? describeKeyboard(await collectKeyboard(ctx.kb, caps()), u.data, words()).flatMap((g) => g.lines) : describeChanges(await collect(ctx.kb, u.profile, caps()), u.data, words());
+        if (off.length) { await ctx.loadProfile(); throw new Error(`not everything went back (${off[0]}${off.length > 1 ? ` and ${off.length - 1} more` : ""}). Press Undo again.`); }
+        undo = null;
+        await ctx.loadProfile();
+      });
       render();
       ctx.status(whole ? "Restore undone. The keyboard is back to how it was." : `Undone. Profile ${u.profile + 1} is back to how it was.`, "ok");
     } catch (e) { ctx.status("Undo failed: " + e.message, "bad"); }
