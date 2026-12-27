@@ -553,12 +553,17 @@ let kb = null, travelUm = 4000, ultraPoint = 6, profile = 0;
 // changes half way: saves and profile changes take turns. A press while a
 // changed profile is still being read was meant for the last one: not done.
 let turn = Promise.resolve(), switching = 0, meeting = false;   // meeting: a keyboard just connected and is being read
+let missed = false;   // something was pressed meanwhile: said again when the profile is there
 const inTurn = (job) => { const p = turn.then(() => job()); turn = p.catch(() => {}); return p; };
-const save = (job) => (switching || meeting ? Promise.resolve(status("Not done: the profile was just changing. Press it again.", "bad")) : inTurn(job));
+const save = (job) => {
+  if (!switching && !meeting) return inTurn(job);
+  missed = true;
+  return Promise.resolve(status("Not done: the profile was just changing. Press it again.", "bad"));
+};
 // For a button that says nothing itself when it goes wrong
 const press = (job) => save(job).catch((e) => status(`Not saved: ${goneWords(e)}.`, "bad"));
 function showProfile(p) {
-  switching++;
+  if (!switching++) missed = false;
   return inTurn(async () => { $("profile").value = p; try { await loadProfile(p); } finally { $("profile").value = profile; shell.profiles(); } }).finally(() => { switching--; });
 }
 // Which keyboard is connected (app/kbid.mjs): its id, and its name as shown
@@ -3146,7 +3151,8 @@ async function connected(transport, isPretend, device = null) {
 }
 $("profile").addEventListener("change", async () => { const p = +$("profile").value, lost = $("savebar").classList.contains("dirty");
   try { await showProfile(p); } catch (e) { return status(`Profile ${p + 1} could not be read: ${goneWords(e)}.`, "bad"); }
-  status(lost ? `Showing profile ${p + 1}. The change you had not saved is gone.` : `Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
+  if (missed) status(`Showing profile ${p + 1}. What you pressed while it was changing was not done. Press it again.${lost ? " The change you had not saved is gone." : ""}`, "bad");
+  else status(lost ? `Showing profile ${p + 1}. The change you had not saved is gone.` : `Showing profile ${p + 1}. Switch the active profile on the keyboard with your profile key.`); });
 // ?pretend=2.07 starts a pretend keyboard on the older firmware (tests)
 // ?pretend=2.07 etc.: an older pretend firmware; ?ghost=5: the pretend
 // keyboard carries 5% of a key's reading into the next key (ghostcheck.mjs)

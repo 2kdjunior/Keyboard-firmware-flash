@@ -87,6 +87,7 @@ const ok = (c, m) => { console.log((c ? "ok   " : "FAIL ") + m); if (!c) fails++
   await until((o) => [...document.querySelectorAll("#dnabox [data-sugg]")].map((x) => x.parentElement.textContent.replace(/\s+/g, " ")).join("|") !== o, one).catch(() => {});
   ok((await suggestions()) !== one, "another profile: the suggestions are worked out again");
   await page.click('[data-prof="0"]');
+  await until(() => /Showing profile 1/.test(document.querySelector("#status").textContent));   // a press before that is not done, and says so (saveprofile_ui)
   await until((o) => [...document.querySelectorAll("#dnabox [data-sugg]")].map((x) => x.parentElement.textContent.replace(/\s+/g, " ")).join("|") === o, one).catch(() => {});
   await page.click("#dnabox [data-sugg]");
   await until(() => document.querySelector("#autoundo").textContent === "Undo this suggestion" && !document.querySelector("#autoundo").classList.contains("hidden"));

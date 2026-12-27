@@ -66,6 +66,7 @@ const SET_ACT = 131, GET_ACT = 130, SET_MACROS = 141, GET_AK = 132;
   ok(await has(/Not done: the profile was just changing/), "pressed in the middle of a change: says to press again");
   await page.evaluate(() => window.__go());
   ok(await has(/Showing profile 2/) && (await all(1)) === two && (await all(2)) === three, "and nothing was written");
+  ok(/was not done. Press it again/.test(await page.textContent("#status")), "said again once the profile is there: the first words are gone in a moment");
   await page.click("#presetmove");
   ok(await has(/Movement keys set in profile 2/), "pressed again: done");
 
