@@ -33,13 +33,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// All levels in 1/16 counts
-typedef struct {
-  uint8_t thr;   // least trend that is no longer noise (a quiet key's)
-  uint8_t spike; // whole counts, see the spike gate
-  uint8_t two;   // the trend must be past the level two readings in a row
-} mf2_cfg_t;
-
 // Per key, 8 bytes
 typedef struct {
   uint32_t last; // the last reading (low half) and the one before, 1/16 counts
@@ -49,24 +42,29 @@ typedef struct {
   uint8_t calm;  // this key's own noise level for the trend, 1/16 counts
 } mf2_key_t;
 
+// The spike gate, 1/16 counts: a lone wild reading that passes moves the trend
+// by a quarter of it, so not past the level. (At most 16 counts, as before)
+#define MF2_SPIKE(calm) (4 * ((calm) > 64 ? 64 : (calm)))
 // Gain of a key at rest, 1/64; the trend moves 1/4 of the way a reading
 #define MF2_SLOW 8
 #define MF2_TREND_SHIFT 2
 
 /**
- * Constants for the time between two readings of one key, in us
+ * The least level, 1/16 counts (a quiet key's), for the time between two
+ * readings of one key, in us
  *
  * The noise of one reading does not depend on how often the key is read, so
  * neither does the number of readings it takes to tell a finger from noise:
  * the constants count scans, and a faster scan makes everything faster in ms.
  *
- * Read often, a key waits for a second reading that agrees: lights that come
- * on move every key at once, and the common movement (matrix.c) shows it only
- * in the next. On a slow board that would be a whole scan of delay; there a
- * finger's steps are large and the spike gate is closer instead.
+ * Read often (the first one), a key waits for a second reading that agrees:
+ * lights that come on move every key at once, and the common movement
+ * (matrix.c) shows it only in the next. On a slow board that would be a whole
+ * scan of delay. There a finger's steps are large, and the level is higher.
  */
-#define MF2_CFG(us)                                                            \
-  ((us) <= 550 ? (mf2_cfg_t){32, 16, 1} : (mf2_cfg_t){48, 14, 0})
+#define MF2_LEAST_FAST 32
+#define MF2_LEAST_SLOW 48
+#define MF2_LEAST(us) ((us) <= 550 ? MF2_LEAST_FAST : MF2_LEAST_SLOW)
 
 // A key's own level (`calm`, one byte a key) at this or anything over 127: the
 // trend never gets there, so the filter is the old one. While the keyboard
@@ -84,9 +82,9 @@ typedef struct {
  * A key's level from the boot calibration: `peak` is the largest trend (either
  * way) it showed at rest with MF2_CALM_OFF. A quiet key gets the least level.
  */
-static inline uint8_t mf2_calm_boot(uint32_t peak, const mf2_cfg_t c) {
+static inline uint8_t mf2_calm_boot(uint32_t peak, int32_t least) {
   const uint32_t v = peak + peak / 2;
-  return (uint8_t)(v < c.thr ? c.thr : v > MF2_CALM_MOST ? MF2_CALM_OFF : v);
+  return (uint8_t)(v < (uint32_t)least ? (uint32_t)least : v > MF2_CALM_MOST ? MF2_CALM_OFF : v);
 }
 
 /**
@@ -94,15 +92,14 @@ static inline uint8_t mf2_calm_boot(uint32_t peak, const mf2_cfg_t c) {
  * raw readings x10 (soul_noise_sd10). (The trend's own is 0.4 of that, so
  * this is 4.7 of them)
  */
-static inline uint8_t mf2_calm_noise(uint32_t sd10, const mf2_cfg_t c) {
+static inline uint8_t mf2_calm_noise(uint32_t sd10, int32_t least) {
   const uint32_t v = 3 * sd10;
-  return (uint8_t)(v < c.thr ? c.thr : v > MF2_CALM_MOST ? MF2_CALM_OFF : v);
+  return (uint8_t)(v < (uint32_t)least ? (uint32_t)least : v > MF2_CALM_MOST ? MF2_CALM_OFF : v);
 }
 
-/** The level for a reading that is the average of 4: half the noise */
-static inline uint32_t mf2_calm_live(uint32_t calm) {
-  return calm > MF2_CALM_MOST ? calm : calm / 2;
-}
+/** The level for a reading that is the average of 4: half the noise. (Off
+ * stays off: 128) */
+static inline uint32_t mf2_calm_live(uint32_t calm) { return (calm + 1) / 2; }
 
 /** Start a key at a reading (whole counts). `calm` is left as it is */
 static inline void mf2_seed(mf2_key_t *k, uint16_t *filtered, uint32_t raw) {
@@ -114,6 +111,43 @@ static inline void mf2_seed(mf2_key_t *k, uint16_t *filtered, uint32_t raw) {
 }
 
 /**
+ * One new reading of a key at rest: mf2_step for nearly every key in every
+ * scan, in half the time
+ *
+ * @param off What mf2_step returns
+ * @return false: it is more than that (it moves, a spike, lights), nothing is
+ * done yet, mf2_step has to do it
+ */
+__attribute__((always_inline)) static inline bool
+mf2_rest(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
+         int32_t shift, int32_t *off) {
+  const uint32_t last = k->last;
+  const int32_t r = (int32_t)raw16, gate = MF2_SPIKE(calm);
+  if (__builtin_expect(
+          (uint32_t)(r - 2 * (int32_t)(last & 0xFFFF) + (int32_t)(last >> 16) +
+                     gate) > 2u * (uint32_t)gate, 0))
+    return false;
+  const int32_t acc = (int32_t)*filtered * 16 + k->frac, err = r - acc;
+  int32_t t = k->trend;
+  t += (err - t) >> MF2_TREND_SHIFT;
+  // (while the common shift moves the level is higher: mf2_step knows)
+  if (__builtin_expect((uint32_t)(t + calm) > 2u * (uint32_t)calm, 0) ||
+      __builtin_expect(((int32_t)k->lead | (shift & ~7)) != 0, 0) ||
+      __builtin_expect((uint32_t)(err + MF2_FAR - 1) > 2u * (MF2_FAR - 1), 0))
+    return false;
+  t = t > 127 ? 127 : t;
+  t = t < -128 ? -128 : t;
+  k->last = last << 16 | raw16;
+  k->trend = (int8_t)t;
+  const int32_t now = acc + ((err * MF2_SLOW + (63 & ~(err >> 31))) >> 6);
+  const int32_t f = (now + 8) >> 4;
+  *filtered = (uint16_t)f;
+  k->frac = (int8_t)(now - f * 16);
+  *off = (r >> 4) - f;
+  return true;
+}
+
+/**
  * One new reading of one key
  *
  * @param filtered The key's filtered value, whole counts (adc_filtered)
@@ -122,30 +156,34 @@ static inline void mf2_seed(mf2_key_t *k, uint16_t *filtered, uint32_t raw) {
  * @param calm k->calm, or mf2_calm_live of it
  * @param shift More while something moves every key at once: half of how far
  * the common shift moved since the last scan. The level is that much higher,
- * and after more than a count of it what the trend has seen is forgotten (a
+ * and after a count of it what the trend has seen is forgotten (a
  * lighting step is not a finger)
  * @param still The key has not left its rest (filtered within its noise floor).
  * Then the trend must have been past the level in the last reading too, on a
  * slow board as well (sa_holds_test.c: a 3 ms press on 2 of 80 keys when
  * lights came on without this)
+ * @param least MF2_LEAST: how often the key is read
  *
  * @return The reading let through minus the filtered value, whole counts
  */
 __attribute__((always_inline)) static inline int32_t
 mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
-         int32_t shift, uint32_t still, const mf2_cfg_t c) {
+         int32_t shift, uint32_t still, int32_t least) {
   const uint32_t last = k->last;
   const int32_t p1 = (int32_t)(last & 0xFFFF), p2 = (int32_t)(last >> 16);
   int32_t r = (int32_t)raw16;
   k->last = last << 16 | raw16;
   const int32_t was = k->trend, level = calm + shift;
+  const bool often = least == MF2_LEAST_FAST;
   // Spike gate, as before: off the straight line through the last two by more
-  // than this -> the median of the last three. Not on a key that is known to
-  // move that way: a finger that speeds up on a slow board, or a reading that
-  // is a jump because the sensor's curve is steep, was a whole scan late
-  const int32_t gate = c.spike * 16;
-  if (__builtin_expect((uint32_t)(r - 2 * p1 + p2 + gate) > 2u * (uint32_t)gate, 0) &&
-      !(r > p1 ? was > level && p1 >= p2 : -was > level && p1 <= p2)) {
+  // than this -> the median of the last three. On a slow board a finger that
+  // speeds up does that as well, and came a whole scan late: not on a key that
+  // is known to move that way, and a little wider. (Read often, a finger never
+  // does, but lights that change do)
+  const int32_t gate = MF2_SPIKE(calm) + (often ? 0 : 32);
+  if ((uint32_t)(r - 2 * p1 + p2 + gate) > 2u * (uint32_t)gate &&
+      (often ||
+       !(r > p1 ? was > level && p1 >= p2 : -was > level && p1 <= p2))) {
     const int32_t lo = p1 < p2 ? p1 : p2, hi = p1 < p2 ? p2 : p1;
     r = r < lo ? lo : r > hi ? hi : r;
   }
@@ -155,19 +193,20 @@ mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
   // The trend, kept within a signed byte (8 counts, one SSAT): a stroke that
   // ended is forgotten soon and a turn is seen sooner
   int32_t t = was + ((err - was) >> MF2_TREND_SHIFT);
-  const int32_t most = shift > 8 ? calm : 127;
-  t = t > most ? most : t;
-  t = t < -most ? -most : t;
+  t = t > 127 ? 127 : t;
+  t = t < -128 ? -128 : t;
+  if (shift > 7)
+    t = 0;
   k->trend = (int8_t)t;
 
   int32_t gain = MF2_SLOW, lead = 0;
   const int32_t down = err >> 31, back = t >> 31; // 0 or -1
   const int32_t size = (t ^ back) - back, past = size - level;
-  if (__builtin_expect(past > 0, 0)) {
+  if (past > 0) {
     // Moving: 1/32 more for every 1/16 count past the level, if this error
     // points the same way (a key that stops is not pushed past its stop)
     const bool twice = (was ^ back) - back > level;
-    if (down == back && (twice || !(still | c.two))) {
+    if (down == back && (twice || !(still || often))) {
       gain += 2 * past;
       if (gain > 64)
         gain = 64;
@@ -175,28 +214,22 @@ mf2_step(mf2_key_t *k, uint16_t *filtered, uint32_t raw16, int32_t calm,
     if (twice)
       lead = 2 * past < size ? 2 * past : size;
   }
-  if (__builtin_expect((uint32_t)(err + MF2_FAR - 1) > 2u * (MF2_FAR - 1), 0) &&
-      gain < MF2_FAR_GAIN)
+  if ((uint32_t)(err + MF2_FAR - 1) > 2u * (MF2_FAR - 1) && gain < MF2_FAR_GAIN)
     gain = MF2_FAR_GAIN;
   // Rounded away from zero, as before: it always arrives at its input (>> of
   // a negative number rounds down on every compiler used here)
   const int32_t now = acc + ((err * gain + (63 & ~down)) >> 6);
-  int32_t out = now;
-  if (__builtin_expect(lead, 0)) {
-    // What is still missing after this step, up to the further of the last two
-    // readings (one alone is as often short of the key as past it)
-    lead = (lead * (64 - gain)) >> 6;
-    if (back) {
-      const int32_t end = r < p1 ? r : p1;
-      out = now - lead < end ? end : now - lead;
-      out = out > now ? now : out;
-    } else {
-      const int32_t end = r > p1 ? r : p1;
-      out = now + lead > end ? end : now + lead;
-      out = out < now ? now : out;
-    }
-  }
-  k->lead = (int8_t)(out - now);
+  // The lead: what is still missing after this step, up to the further of the
+  // last two readings (one alone is as often short of the key as past it)
+  const int32_t to_r = ((r - now) ^ back) - back;
+  const int32_t to_p = ((p1 - now) ^ back) - back;
+  const int32_t room = to_r > to_p ? to_r : to_p;
+  lead = (lead * (64 - gain)) >> 6;
+  lead = lead > room ? room : lead;
+  lead = lead < 0 ? 0 : lead;
+  lead = (lead ^ back) - back;
+  k->lead = (int8_t)lead;
+  const int32_t out = now + lead;
   const int32_t f = (out + 8) >> 4;
   *filtered = (uint16_t)f;
   k->frac = (int8_t)(out - f * 16);

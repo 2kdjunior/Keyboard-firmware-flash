@@ -445,6 +445,9 @@ int main(int argc, char **argv) {
           run_ms(600);
           for (int k = first; k < 68; k += 17) {
             flips += changes[k];
+            if (changes[k] && getenv("SHOW"))
+              printf("  key %d at %.2f mm: %d changes, the last at %.1f ms\n", k,
+                     hand[k].to, changes[k], changed_at[k] / 1000);
             hand[k].trem = 0;
             go(k, 0, 150);
           }

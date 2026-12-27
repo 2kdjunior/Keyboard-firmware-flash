@@ -109,15 +109,15 @@ static bitmap_t rapid_trigger_disabled[] = MAKE_BITMAP(NUM_KEYS);
 // `adc_filtered * 16 + ema_frac` (-8..7), so `adc_filtered` stays the rounded
 // 12-bit value and the filter still settles exactly on its input
 #if defined(MATRIX_FILTER2)
-// Key filter 2 (matrix_filter2.h): the constants for this many us a scan
+// Key filter 2 (matrix_filter2.h): for this many us a scan
 static mf2_key_t mf2_key[NUM_KEYS];
 #if defined(ANALOG_HAS_SCAN_US)
 // ... or, where the board and what it has learnt decide that, for the scan
 // that runs (matrix_pace)
-static mf2_cfg_t mf2_now = {32, 16, 1};
-#define MF2_NOW mf2_now
+static uint8_t mf2_least = MF2_LEAST_FAST;
+#define MF2_NOW mf2_least
 #else
-#define MF2_NOW MF2_CFG(MATRIX_FILTER2)
+#define MF2_NOW MF2_LEAST(MATRIX_FILTER2)
 #endif
 #define EMA_FRAC(i) (mf2_key[i].frac)
 // Added to every key's level this frame: half of how far the common shift
@@ -448,7 +448,7 @@ static void matrix_pace(void) {
 #if defined(MATRIX_FILTER2)
   if (!us)
     us = MATRIX_FILTER2;
-  mf2_now = MF2_CFG(us);
+  mf2_least = MF2_LEAST(us);
 #else
   if (!us)
     us = 1000;
@@ -475,6 +475,18 @@ static void matrix_filter_seed(uint32_t key, uint16_t raw) {
 
 #if defined(MATRIX_FILTER2)
 /**
+ * @brief One new reading of one key through key filter 2, whatever it does
+ */
+MATRIX_COLD static int32_t matrix_filter2_step(uint32_t i, uint32_t raw16,
+                                               uint32_t calm, bool live) {
+  key_state_t *const km = &key_matrix[i];
+  return mf2_step(&mf2_key[i], &km->adc_filtered, raw16, (int32_t)calm,
+                  mf2_shift,
+                  km->adc_filtered <= km->adc_rest_value + noise_floor[i],
+                  live ? MF2_LEAST_FAST : MF2_NOW);
+}
+
+/**
  * @brief One new reading of one key (1/16 counts) through key filter 2
  *
  * Its own function: built into the big key loop it costs more (registers)
@@ -484,16 +496,12 @@ static void matrix_filter_seed(uint32_t key, uint16_t raw) {
 __attribute__((noinline)) static int32_t
 matrix_filter2(uint32_t i, uint32_t raw16, bool live) {
   mf2_key_t *const k = &mf2_key[i];
-  key_state_t *const km = &key_matrix[i];
-  mf2_cfg_t c = MF2_NOW;
-  uint32_t calm = k->calm;
-  if (live) {
-    calm = mf2_calm_live(calm);
-    c = MF2_CFG(0);
-  }
-  return mf2_step(k, &km->adc_filtered, raw16, (int32_t)calm, mf2_shift,
-                  km->adc_filtered <= km->adc_rest_value + noise_floor[i],
-                  c);
+  const uint32_t calm = live ? mf2_calm_live(k->calm) : k->calm;
+  int32_t off;
+  if (mf2_rest(k, &key_matrix[i].adc_filtered, raw16, (int32_t)calm, mf2_shift,
+               &off))
+    return off;
+  return matrix_filter2_step(i, raw16, calm, live);
 }
 #else
 /**
@@ -1385,11 +1393,10 @@ MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
       else
 #if defined(MATRIX_FILTER2)
       {
-        mf2_key_t *const k = &mf2_key[i];
-        mf2_step(k, &key_matrix[i].adc_filtered, (uint32_t)raw << 4, k->calm, 0,
-                 0, MF2_NOW);
+        matrix_filter2(i, (uint32_t)raw << 4, false);
         // (the largest trend waits in noise_floor, which is worked out below)
-        const uint8_t t = (uint8_t)(k->trend < 0 ? -k->trend : k->trend);
+        const int32_t trend = mf2_key[i].trend;
+        const uint8_t t = (uint8_t)(trend < 0 ? -trend : trend);
         if (frames < MATRIX_CALIBRATION_WARMUP_FRAMES)
           noise_floor[i] = 0;
         else if (t > noise_floor[i])
@@ -1558,11 +1565,7 @@ static void matrix_frame_end(void) {
 #endif
 #endif
 #if defined(MATRIX_LIVE)
-  // (A count at most: after a step in the middle of a scan the addresses have
-  // seen more of it than the whole scan has, and pulled back to cm16 the live
-  // keys were wrong again)
-  const int32_t gap = (cm16 - live16) / 2;
-  live16 += M_MAX(-16, M_MIN(gap, 16));
+  live16 += (cm16 - live16) / 2;
 #endif
 #if defined(SOUL_SETTINGS_OFFSET)
   const uint32_t now_us = soul_now_us();
@@ -1752,6 +1755,9 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
         live16 = cm16, live_shift = 0;
       live_n++;
     }
+    // (Its level is half as high from now on, and so is what the noise of
+    // single readings has put in the trend: that alone was past it)
+    mf2_key[key].trend /= 2;
     live_key[j] = (uint8_t)key;
     live[j].fresh = 0;
     live[j].moving = !moving;
