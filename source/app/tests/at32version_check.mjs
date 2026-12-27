@@ -21,5 +21,6 @@ for (const [vendor, f] of [[0, FIRMWARE_AT32], ...Object.entries(FIRMWARE_CASEFR
 }
 ok(compareVersions("1.9.1", "1.13.0") < 0 && compareVersions("2.09", "2.11") < 0 && compareVersions("1.13", "1.13.0") === 0 && compareVersions("2.11", "2.10") > 0, "versions compare by number");
 ok(settingsKept(1, "1.4") === false && settingsKept(2, "1.9.1") === "check" && settingsKept(1, "1.10") === true && settingsKept(1, "1.12.0") === true, "which updates keep the settings");
+ok(settingsKept(1, null) === "check" && settingsKept(2, undefined) === "check" && settingsKept(0, null) === true, "a version that can't be read is not a promise that they stay");
 console.log(bad ? `${bad} FAILED` : "ALL OK");
 process.exit(bad ? 1 : 0);

@@ -56,9 +56,11 @@ export const buildVersion = (key) => (key && AT32_BUILDS[key]) || null;
 
 // Whether the settings (not the key setup, which always does) survive an
 // update from this version: true, "check" (the newest changes may be missing:
-// the settings area got 2 KB shorter in 1.10) or false (they moved in 1.5).
+// the settings area got 2 KB shorter in 1.10; or which version it is could
+// not be read) or false (they moved in 1.5).
 export function settingsKept(vendor, from) {
-  if (!vendor || !from) return true;
+  if (!vendor) return true;
+  if (!from) return "check";
   return compareVersions(from, "1.5") < 0 ? false : compareVersions(from, "1.10") < 0 ? "check" : true;
 }
 

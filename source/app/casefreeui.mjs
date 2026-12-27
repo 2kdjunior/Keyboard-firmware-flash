@@ -580,7 +580,7 @@ export function createCaseFreeUI(ctx) {
     const lost = wasSetUp && now && (await now.cmd(0xd8).catch(() => null))?.[2] !== 1;
     if (lost) status(`Soul AT32 ${soul.version} is on, but it could not use the old key setup: set the keys up again below.`, "bad");
     else status(!key ? `Soul AT32 ${soul.version} was written, and Soul is running.`
-      : `Done: Soul AT32 ${soul.version} is on the keyboard.${!wasSetUp ? "" : !kept ? " Your keys stayed set up; the settings start fresh." : kept === "check" ? " Your keys and settings stayed on it. Have a quick look at the settings you changed last: they moved a little in this version." : " Your keys and settings stayed on it."}`, "ok");
+      : `Done: Soul AT32 ${soul.version} is on the keyboard.${!wasSetUp ? "" : !kept ? " Your keys stayed set up; the settings start fresh." : kept === "check" ? " Your keys stayed set up. Have a quick look at the settings you changed last: they may not all have come across." : " Your keys and settings stayed on it."}`, "ok");
   }
 
   async function soulBackToStock(kb, vendor) {
