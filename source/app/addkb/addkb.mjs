@@ -14,6 +14,7 @@
 //   connectSoul()   connect to a keyboard that runs Soul
 //   soul()          null, or { setUp } for the Soul keyboard connected now
 //   link()          the connection to it (app/protocol.mjs Keyboard)
+//   picture()       the keyboard on the page: { layout, codes, name(k) }
 //   done()          the owner is finished: go to the settings
 //   leave()         the owner does not want to add a keyboard after all
 import { waysFor, bestWay, describe, NEED, BADGE, BACK, partOf } from "../route.mjs";
@@ -25,7 +26,7 @@ import { createStore, keyOf, savedCopy } from "./store.mjs";
 import { exportLearned, readLearned } from "./share.mjs";
 import { createEngine, Missing } from "./engine.mjs";
 import { createHost, BOXES } from "./boxes.mjs";
-import { board, shapeOf, keyCodeOf, countable } from "./draw.mjs";
+import { board, shapeOf, keysOf, keyCodeOf, sameKey, countable } from "./draw.mjs";
 import { CSS } from "./style.mjs";
 
 const STEPS = ["Plug in", "Save the way back", "Install", "Check your keys"];
@@ -185,7 +186,7 @@ export function mountAddKb(el, env = {}) {
     if (S.screen in TELL && (S.screen !== "back" || S.why === "keys")) more.push(["Tell us how it went", tell]);
     const buttons = v.main || more.length ? `<div class="akb-do">${v.main ? `<button type="button" class="primary akb-go" ${v.main[2] ? "disabled" : ""}>${esc(v.main[0])}</button>` : ""}${act(more)}</div>` : "";
     el.innerHTML = `<div class="akb" data-screen="${S.screen}">
-      <ol class="akb-steps${step && !["back", "backing", "backdone", "backfail"].includes(S.screen) ? "" : " hidden"}">${STEPS.map((t, i) => `<li class="${i + 1 < step ? "akb-past" : i + 1 === step ? "akb-now" : ""}${S.screen === "never" && i ? " akb-off" : ""}" ${i + 1 === step ? 'aria-current="step"' : ""}>${i + 1}. ${t}</li>`).join("")}</ol>
+      <ol class="akb-steps${step && !["never", "back", "backing", "backdone", "backfail"].includes(S.screen) ? "" : " hidden"}">${STEPS.map((t, i) => `<li class="${i + 1 < step ? "akb-past" : i + 1 === step ? "akb-now" : ""}" ${i + 1 === step ? 'aria-current="step"' : ""}>${i + 1}. ${t}</li>`).join("")}</ol>
       <div class="akb-main${v.mid ? " akb-mid" : ""}">${NAMED.includes(S.screen) && S.info?.name ? `<p class="akb-who">${esc(S.info.name)}</p>` : ""}${v.html}
         <div class="akb-flash"></div>
         <div class="akb-box"></div>
@@ -481,18 +482,20 @@ export function mountAddKb(el, env = {}) {
       };
     },
     keys: () => {
-      const shape = shapeOf(S.info?.name);
+      const known = pictured(), shape = known || shapeOf(S.info?.name);
       S.hits = new Set();
       return {
-        html: `<div><h2>Press every key once</h2><p>Each key turns green when it works. Fn never shows up here, and keys your keyboard does not have stay dark.</p></div>${board(shape, { labels: true })}<p><b class="akb-count">0 keys seen</b></p>`,
+        html: `<div><h2>Press every key once</h2><p>Each key turns green when it works. ${known ? "Fn never shows up here." : "Fn never shows up here, and keys your keyboard does not have stay dark."} No mouse? Press Tab a second time.</p></div>${board(shape, { labels: true })}<p><b class="akb-count">0 keys seen</b></p>`,
         main: ["All my keys work", () => go("done")], more: [["Some keys are wrong", () => go("back", { why: "keys" })]],
         ready() {
           keyWatch = (e) => {
             const h = keyCodeOf(e.code); if (h == null || !el.offsetParent) return;   // only while the step is on screen
             if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || "") && e.target.type !== "checkbox") return;
+            // (seen already: Tab goes to the buttons, Enter and Space press them)
+            if (S.hits.has(h) && !e.repeat && (e.code === "Tab" || (/^(Enter|NumpadEnter|Space)$/.test(e.code) && e.target?.closest?.("button, summary")))) return;
             e.preventDefault(); S.hits.add(h);
-            el.querySelectorAll(`[data-code="${h}"]`).forEach((k) => k.classList.add("akb-hit"));
-            $(".akb-count").textContent = `${S.hits.size} ${S.hits.size === 1 ? "key" : "keys"} seen, about ${countable(shape)} to go through`;
+            for (const c of sameKey(h)) el.querySelectorAll(`[data-code="${c}"]`).forEach((k) => k.classList.add("akb-hit"));
+            $(".akb-count").textContent = `${S.hits.size} ${S.hits.size === 1 ? "key" : "keys"} seen, ${known ? "of" : "about"} ${countable(shape)}${known ? "" : " to go through"}`;
           };
           addEventListener("keydown", keyWatch, true);
           // Not set up after all: its keys have to be found first
@@ -502,7 +505,7 @@ export function mountAddKb(el, env = {}) {
       };
     },
     done: () => ({
-      mid: true, html: `${board(shapeOf(S.info?.name)).replace("akb-kb", "akb-kb akb-lit")}<div><h2>Your keyboard is ready</h2><p>Soul is on it and your keys work.</p></div>`,
+      mid: true, html: `${board(pictured() || shapeOf(S.info?.name)).replace("akb-kb", "akb-kb akb-lit")}<div><h2>Your keyboard is ready</h2><p>Soul is on it and your keys work.</p></div>`,
       main: page.done ? ["Set up my keys", () => { S.others = null; page.done(); }] : null,
       more: [S.learned?.template && S.learned.from !== "file" ? ["Share what I learned", share] : null, ["Put my stock firmware back", () => goBack()]],
     }),
@@ -529,6 +532,8 @@ export function mountAddKb(el, env = {}) {
       main: ["Try again", async () => backLearned((await soulHere()) ? "soul" : "updater")],
     }),
   };
+  // The real keyboard, once Soul on it says where its keys are. Only then: a guess stays a guess
+  function pictured() { try { const p = soulState()?.setUp && page.picture?.(); return p ? keysOf(p) : null; } catch { return null; } }
   function progress(title, line) {
     return { html: `<div><h2>${title}</h2><p>${line}</p></div><div class="akb-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div><p class="akb-small akb-now2">Starting</p>` };
   }

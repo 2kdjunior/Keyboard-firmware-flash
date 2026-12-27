@@ -154,6 +154,31 @@ await run("v2", "65", (i) => site(0, i % 8, Math.floor(i / 8)),
   { addr: [P(2, 1), P(2, 2), P(2, 3)], clock: 255, reset: 255, inputs: V2_SORTED, sign: 1 },
   (i) => site(0, i % 8, V2_SORTED.indexOf(V2[Math.floor(i / 8)])));
 
+// Two keys at once, one rolled into the next, and a run gone on with later
+{
+  const b = bridge(); await b.line("M ry");
+  const f = new At32Finder(new Keyboard(b.tx, 110)); await f.discover();
+  // go(f): what happens to the keys while the finder waits for one
+  const looks = async (go) => { const look = f.top; let n = 0, seen = () => {}; f.top = async (...a) => { const r = await look.apply(f, a); n++; seen(); return r; };
+    const after = (k) => new Promise((res) => { const at = n + k; seen = () => { if (n >= at) res(); }; });
+    const got = f.waitForKey({ poll: 1 }); try { await go((k) => Promise.race([after(k), got])); return await got; } finally { f.top = look; } };
+  const Q = site(3, 1, 0), W = site(4, 1, 0), A = site(3, 2, 0);
+  const both = (x, y) => looks(async (after) => { await b.line(`P ${x} 100`); await b.line(`P ${y} 95`); await after(4); await b.line(`P ${x} 0`); await after(3); await b.line(`P ${y} 0`); });
+  let g = await both(Q, W); ok(g.two === W || g.site === W, `two keys side by side at once: said (${g.site}, ${g.two})`);
+  g = await both(Q, A); ok(g.two === A || g.site === A, `two keys above each other: said (${g.site}, ${g.two})`);
+  g = await looks(async (after) => { await b.line(`P ${Q} 100`); await after(5); await b.line(`P ${W} 100`); await after(4); await b.line(`P ${Q} 0`); await after(3); });
+  ok(g.site === Q && g.two === undefined, "the next key pressed before the first is up: still the first one"); await b.line(`P ${W} 0`);
+  g = await looks(async (after) => { await b.line(`P ${Q} 100`); await b.line(`P ${W} 40`); await after(4); await b.line(`P ${W} 0`); await b.line(`P ${Q} 0`); });
+  ok(g.site === Q && g.two === undefined, "a finger that brushes the next key doesn't count");
+  // unplugged, and looked at again
+  const was = f.wiring(), place = f.placeOf(W);
+  await b.line("B"); const f2 = new At32Finder(new Keyboard(b.tx, 110)); await f2.discover();
+  ok(f2.wiring() === was && f2.siteOf(place) === W, "the same keyboard later: the same wiring, the key at its place");
+  f2.plan = { ...f2.plan, inputs: [5, ...f2.plan.inputs] }; f2.sites = [W, W + 1];
+  ok(f2.siteOf(place) === W + 1 && f2.siteOf([4, 1, 9]) === null, "also when the inputs come in another order; an input that is gone is no place");
+  b.close();
+}
+
 // The MAD Light 60 HE (sensors that all rest alike, three ADC pins that are
 // no sensors, one of them jumping by 1100): the finder gets every key, at its
 // own place and not at the empty place after it
@@ -301,6 +326,11 @@ async function runWire(model, expect) {
   ok(s[2] === "0", `${model}: never touched a pin the board keeps off limits (${s[2]})`);
   await f.forget();
   ok((await f.info()).state === 0 && (await f.readWire()).every((x) => x === 0xff), `${model}: forget clears both blocks`);
+  if (model === "keychron" || model === "noreset") {   // a run gone on with after the cable was out
+    const was = f.wiring(); await b.line("B"); const later = new At32Finder(new Keyboard(b.tx, 110)); await later.discover();
+    if (model === "noreset") ok(was === "" && later.wiring() === "", `${model}: a counter that starts anywhere: nothing is kept for later`);
+    else ok(later.wiring() === was && found.every((k) => later.siteOf(f.placeOf(k.site)) === k.site), `${model}: looked at again, the same wiring and places`);
+  }
   b.close();
 }
 

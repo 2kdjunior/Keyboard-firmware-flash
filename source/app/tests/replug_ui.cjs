@@ -29,6 +29,7 @@ const mock = () => {
     const d = all[name]; d.opened = false; d.ls = []; d.fail = o.fail || 0; hid.push(d); L.connect.forEach((f) => f({ device: d }));
   };
   window.unplug = (n) => { const d = all[n]; hid.splice(hid.indexOf(d), 1); d.opened = false; L.disconnect.forEach((f) => f({ device: d })); };
+  window.nameless = (n) => { all[n].productName = ""; };
   window.deafen = (n) => { all[n].deaf = 1; };
   Object.defineProperty(navigator, "hid", { value: { getDevices: async () => [...hid], requestDevice: async () => [...hid], addEventListener: (t, f) => L[t]?.push(f), removeEventListener() {} } });
   Object.defineProperty(navigator, "usb", { value: { getDevices: async () => [], requestDevice: async () => { throw new Error("none"); }, addEventListener() {} } });
@@ -86,6 +87,10 @@ const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ?
   await p.click("#backgo"); ok(await says(/Your settings are back/, 30000) && /Typing/.test(await p.textContent("#devprof")), "yes: they are back");
   await p.evaluate(() => unplug("A at its defaults")); await p.waitForTimeout(3200);
   ok(!(await p.evaluate(() => document.body.classList.contains("connected"))) && /was unplugged/.test(await p.innerText("#status")), "the last one unplugged: said plainly");
+  // a Soul keyboard that gives no USB name: 68 keys, but whose? Plain rows, never the MAD68 HE's picture
+  await p.evaluate(async (usb) => { await make("no name", { serial: "CCCC00001111222233334444", usb }); nameless("no name"); plug("no name"); }, "Keychron K6 HE ANSI (Soul)");
+  ok(await is("Your keyboard") && (await p.$$eval("#kb .k", (k) => new Set(k.map((x) => x.style.width)).size === 1 && k.length === 68)), "no USB name: its 68 keys in plain rows, no other keyboard's picture or name", await name());
+  ok(await p.waitForFunction(() => /Connected to Soul on your keyboard/.test(document.querySelector("#status").textContent), null, { timeout: 5000 }).then(() => true, () => false), "and it is called your keyboard", await p.textContent("#status") + " / " + (await p.getAttribute("#status", "class")));
   ok(!errs.length, "no page errors", errs.join(" | "));
   await b.close(); console.log(fails ? `${fails} FAILED` : "all ok"); process.exitCode = fails ? 1 : 0;
 })().catch((e) => { console.error("FAIL", e.message); process.exit(1); });

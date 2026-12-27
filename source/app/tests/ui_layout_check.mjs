@@ -6,7 +6,9 @@ import { placeKeys } from "../ui/layout.mjs";
 import { UI_BOARDS } from "../ui/boards.mjs";
 import { BOARD } from "../board.js";
 import { KEYCHRON_VARIANTS } from "../keychron_models.mjs";
-import { SHAPE_IDS, shapeKeys, keyPos, KEYCODE } from "../at32layouts.mjs";
+import { ALL_SHAPES, shapeKeys, keyPos, likelyEnter, KEYCODE } from "../at32layouts.mjs";
+import { boardFromAt32 } from "../at32ui.mjs";
+import { decodeBlock, encodeBlock, WIRE_SCAN } from "../at32block.mjs";
 import { READY_MAPS, mapKeys } from "../at32maps.mjs";
 import { boardFromBlock } from "../boardpatch.mjs";
 import { INSTANT_BOARD } from "../instantbuild.mjs";
@@ -31,7 +33,7 @@ const iso = placeKeys(UI_BOARDS["Keychron Q1 HE ISO (Soul)"].layout).keys.find((
 ok(iso.x === 13.75 && iso.y === 2.25 && iso.w === 1.25, `the ISO Enter spans two rows at the right edge (${JSON.stringify(iso)})`);
 ok(placeKeys(UI_BOARDS["Keychron Q1 HE ANSI (Soul)"].layout).keys.filter((k) => k.knob).length === 1, "a knob board has one knob");
 ok(!overlaps(placeKeys(BOARD.layout).keys).length && placeKeys(BOARD.layout).height === 5, "the MAD68 HE as before: 5 rows");
-for (const id of SHAPE_IDS) ok(!overlaps(shapeKeys(id).map((k) => ({ ...k, key: k.index, h: 1 }))).length, `finder shape ${id}`);
+for (const id of ALL_SHAPES) ok(!overlaps(shapeKeys(id).map((k) => ({ ...k, key: k.index }))).length && shapeKeys(id).length <= 110, `finder shape ${id}: ${shapeKeys(id).length} keys`);
 ok(overlaps([{ key: 0, x: 0, y: 0, w: 1, h: 2 }, { key: 1, x: 0.5, y: 1, w: 1, h: 1 }]).length === 1, "the overlap check itself sees an overlap");
 
 // ---- 3.1.1: one table over every layout there is. A key's place on the
@@ -41,7 +43,14 @@ ok(overlaps([{ key: 0, x: 0, y: 0, w: 1, h: 2 }, { key: 1, x: 0.5, y: 1, w: 1, h
   const block = (name, keys) => { const at = (c) => keys.findIndex((k) => k.code === KEYCODE[c]), map = keys.map((k) => k.code);
     return boardFromBlock({ name, numKeys: keys.length, pos: keys.map((k) => { const [x, w, y] = keyPos(k); return { x: x / 4, w: w / 4, y }; }), keymap: [map, map, map, map], keySlot: null, stockPid: 0, keys: { a: at("KC_A"), d: at("KC_D"), w: at("KC_W"), s: at("KC_S") } }, BOARD); };
   const all = { ...UI_BOARDS, "MAD68 HE": BOARD, "Soul Instant 68": INSTANT_BOARD };
-  for (const id of SHAPE_IDS) all[`finder ${id}`] = block(id, shapeKeys(id));
+  for (const id of ALL_SHAPES) {
+    // (through the bytes on the keyboard: they have no room for a key's height)
+    const keys = shapeKeys(id), at = (c) => keys.findIndex((k) => k.code === KEYCODE[c]);
+    const b = boardFromAt32(decodeBlock(encodeBlock({ name: id, numKeys: keys.length, scan: WIRE_SCAN, keys: { a: at("KC_A"), d: at("KC_D"), w: at("KC_W"), s: at("KC_S") }, keySite: keys.map((_, i) => i), keymap: [keys.map((k) => k.code), keys.map((k) => k.fn)], keyPos: keys.map(keyPos) })));
+    const drawn = placeKeys(b.layout).keys;
+    ok(keys.every((k, i) => { const d = drawn.find((x) => x.key === i); return d.x === k.x && d.y === k.y && d.w === k.w && d.h === k.h; }), `finder ${id}: saved and read back, every key where it was`);
+    all[`finder ${id.toUpperCase()}`] = b;
+  }
   for (const m of READY_MAPS) all[`map ${m.id}`] = block(m.name, mapKeys(m));
   const known = new Set(BOARD.keycodes.map(([, c]) => c)), odd = [];
   for (const [name, b] of Object.entries(all)) {
@@ -87,6 +96,8 @@ ok(overlaps([{ key: 0, x: 0, y: 0, w: 1, h: 2 }, { key: 1, x: 0.5, y: 1, w: 1, h
     await read(m);
     const off = Object.entries(want).filter(([k, v]) => pcKeys.get(kc(k)) !== v), html = [...pcKeys.values()].filter((v) => /[<>&"]/.test(v) || [...v].length !== 1);
     ok(!off.length && !html.length && pcText("W A S D") === move && (name !== "US" || !pcKeys.size), `${name}: names as the PC types, movement is ${move}`, JSON.stringify([...pcKeys]));
+    const enter = { US: "", UK: "iso", AZERTY: "iso", Japanese: "jis", "nothing told": "" }[name];
+    if (enter !== undefined) ok(likelyEnter(pcKeys) === enter, `${name}: the key finder starts on the ${enter || "US"} Enter`);
     ok(keycodeOf("KeyQ", BOARD.keycodes) === kc("Q") && keycodeOf("Backslash", BOARD.keycodes) === kc("BACKSLASH"), `${name}: a pressed key is the same key`);
   }
   ok(!(await readPcKeys(BOARD.keycodes, undefined)) && !(await readPcKeys(BOARD.keycodes, { getLayoutMap: async () => { throw new Error("no"); } })) && !pcKeys.size, "a browser that doesn't tell: the US names");
