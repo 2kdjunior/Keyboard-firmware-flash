@@ -471,7 +471,7 @@ static int16_t col_usual[ANALOG_MAX_COLUMNS];
 // ... and goes on with this much
 #define SHIFT_MORE 40
 // A key stands still within this, and an eighth of the movement
-#define SHIFT_NEAR (8 * 16)
+#define SHIFT_NEAR (10 * 16)
 // One key further than this from where its last two live readings lead
 #define SHIFT_WILD (20 * 16)
 // Scans without, after one that was none
