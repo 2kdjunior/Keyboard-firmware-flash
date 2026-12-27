@@ -31,6 +31,11 @@ average the ADC delivers) and a finger tremor.
 6 a key whose rest was taken some other way (well over its boot value plus
   the 10-count tracking limit) keeps it: the mean never pulls it down to the
   limit (the limit only stops a rise)
+
+Each part is checked on a build that has it, by its own symbol (3.1.1 asked
+one symbol, gate16, for all of them: the MAD68 builds have no mean rest since
+2.10.2, so none of parts 1 to 5 was ever checked there). The MAD68 has to have
+3 to 6; a build with none of them fails.
 """
 import math
 import re
@@ -41,7 +46,12 @@ _src = (_here / "check_207_matrix_emu.py").read_text()
 exec(compile(_src[: _src.index("# 1. filter")], str(_here / "check_207_matrix_emu.py"), "exec"))
 
 KEY_STATS = 0xD6
-NEW = "gate16" in S                       # the 2.10 build (the checks below also run on 2.09 for numbers)
+COMMON = "cm16" in S                      # 1 (MATRIX_COMMON_MODE)
+MEAN = "gate16" in S                      # 2 (MATRIX_MEAN_REST)
+GUARD = "rt_ext_adc" in S                 # 3 (MATRIX_RT_GUARD)
+REBOUND = "rebound" in S                  # 4 (SOUL_REBOUND)
+CAPTURE = "capture_on" in S               # 5 (MATRIX_BOTTOM_CAPTURE_MS)
+checked = []
 _lut_src = (_here.parents[3] / "core" / "bench" / "distance_lut.h").read_text()
 LUT = [int(x) for x in re.findall(r"\d+", _lut_src[_lut_src.index("distance_lut[] = {"):].split("}")[0])]
 assert len(LUT) == 1024, len(LUT)
@@ -113,7 +123,9 @@ def start(sig=None, others=0.3, tremor=None, settle=True):
 P01 = 6                                   # 0.10 mm on a 4.0 mm switch (Ultra Click point)
 C01 = counts_for(P01)
 print(f"(0.10 mm = {P01} units = {C01} counts past rest at the initial travel {INIT}; "
-      f"{'2.10 build' if NEW else 'base build, numbers only'})")
+      f"checked here: {[n for n, on in enumerate((COMMON, MEAN, GUARD, REBOUND, CAPTURE, True), 1) if on]})")
+if "mad68" in str(ELF):
+    assert GUARD and REBOUND and CAPTURE, "the MAD68 build has lost a guard (or its symbol a name)"
 
 # 1. common shift: every key 60 counts up over 1 s, every key at 0.1 mm
 start(others=0.0)
@@ -134,8 +146,9 @@ fired |= frames(100, watch=range(N_KEYS))
 worst = max(ks(k)[3] for k in range(N_KEYS))
 print(f"1 every key 60 counts up together over 1 s, every point at 0.1 mm: {len(fired)} keys fired, "
       f"deepest reading after {worst}")
-if NEW:
+if COMMON:
     assert not fired, sorted(fired)
+    checked.append(1)
 
 # 2. mean rest: a quiet and a noisy key
 Q, N = 20, 22
@@ -147,10 +160,10 @@ for _ in range(int(400_000 / FRAME_US)):              # the first 0.4 s: the old
     frame()
     for k in (Q, N):
         early[k] = max(early[k], ks(k)[3])
-if NEW:
+if MEAN:
     assert u16("gate16", Q) == 0 and u16("gate16", N) == 0, "ready too soon"
 frames(200, 10_000)
-if NEW:
+if MEAN:
     gq, gn = u16("gate16", Q), u16("gate16", N)
     assert gq and gn, "not ready after 2.4 s"
     assert all(abs(ks(k)[1] - LEVEL[k]) <= 1 for k in (Q, N)), [ks(k)[1] - LEVEL[k] for k in (Q, N)]
@@ -194,13 +207,16 @@ for k in (Q, N):
     frames(40)
 rest_off = {k: ks(k)[1] - LEVEL[k] for k in (Q, N)}
 print(f"2 quiet key (noise 0.4) / noisy key (1.2): rest {rest_off[Q]:+d} / {rest_off[N]:+d} from the true mean"
-      + (f", gate {u16('gate16', Q) / 16:.1f} / {u16('gate16', N) / 16:.1f} counts" if NEW else "")
+      + (f", gate {u16('gate16', Q) / 16:.1f} / {u16('gate16', N) / 16:.1f} counts" if MEAN else "")
       + f"; 2 s at rest: {at_rest[Q]} / {at_rest[N]} frames read above 0 (deepest {deep_rest[Q]} / "
       f"{deep_rest[N]}); first 0.4 s deepest {early[Q]} / {early[N]}; the 0.1 mm point is {exact[Q]} / "
       f"{exact[N]} counts past the true rest ({C01} expected); with the noise, 6 slow presses fired "
       f"{avg[Q]:.2f} / {avg[N]:.2f} counts past it on average")
-if NEW:
-    assert at_rest[Q] == 0 and at_rest[N] == 0, at_rest
+assert at_rest[Q] == 0 and at_rest[N] == 0, at_rest
+# (Without the mean the rest is the low edge of the noise: 2 counts under)
+assert all(abs(exact[k] - C01) <= 2 for k in (Q, N)), (exact, C01)
+if MEAN:
+    checked.append(2)
     assert exact[Q] == exact[N] and abs(exact[Q] - C01) <= 1, (exact, C01)
     assert abs(avg[Q] - avg[N]) <= 1.5, avg
 
@@ -227,21 +243,44 @@ for _ in range(int(3_000_000 / FRAME_US)):
     flips += p != was
     was = p
 held_d = ks(R)[3]
-# A real re-press and let-go from there
-for i in range(1, 11):
-    POS[R] = c03 + 12 * i / 10
-    frame()
-re_pressed = bool(ks(R)[4])
-for i in range(1, 11):
-    POS[R] = c03 + 12 - 12 * i / 10
-    frame()
-let_go = not ks(R)[4]
+# A real re-press and let-go from there, 12 counts (0.15 mm) as in 2.10 and 4
+# more than the noise takes: a change inside the key's noise floor is none (10
+# counts at this noise), so 12 is where it only just counts. How many frames
+# after the end of the way there (and back) it comes
+def there_and_back(push):
+    b.restore(snap3)
+    set_time(T3)
+    late = []
+    for way in (1, 0):
+        for i in range(1, 41):
+            x = min(i, 10) / 10
+            POS[R] = c03 + push * (x if way else 1 - x)
+            frame()
+            if bool(ks(R)[4]) == bool(way):
+                late.append(i - 10)
+                break
+        else:
+            late.append(None)
+        # (Held a moment: turned round while the reading still goes down, 14
+        # counts of finger are 8 of reading, less than the noise takes)
+        frames(20)
+    return late
+
+
+snap3, T3 = b.snapshot(), T_US[0]
+FLOOR = b.uc.mem_read(S["noise_floor"] + R, 1)[0] if "noise_floor" in S else 0
+real = max(12, FLOOR + 4)
+# (6 counts are more than the 0.06 mm asked for, but less than the noise takes:
+# only the guard says no)
+six, twelve, more = there_and_back(6), there_and_back(12), [there_and_back(real) for _ in range(3)]
 print(f"3 Rapid Trigger 0.06 mm, let go to 0.3 mm ({c03} counts, reads {held_d}) and held 3 s with noise "
-      f"0.7 and a 0.01 mm tremor: {flips} flips; a 12-count push presses again: {re_pressed}, "
-      f"back up lets go: {let_go}"
-      + (f" (guard {max(5, (u16('gate16', R) * 2 + 15) >> 4)} counts)" if NEW else ""))
-if NEW:
-    assert flips == 0 and re_pressed and let_go, (flips, re_pressed, let_go)
+      f"0.7 and a 0.01 mm tremor: {flips} flips; noise floor {FLOOR}; [press, let-go] in frames after the "
+      f"end of the way: 6 counts {six}, 12 counts {twelve}, {real} counts {more}")
+if GUARD:
+    checked.append(3)
+    assert flips == 0, flips
+    assert six[0] is None, six
+    assert all(x is not None and x <= 3 for run in more for x in run), more
 
 # 4. release rebound after a fast let-go
 SPAN = INIT
@@ -341,13 +380,14 @@ print(f"4 rebound after a fast let-go (0.11-0.30 mm, 1.5-3 ms, then a 40 % secon
       f"after the top-out (filter lag included); a re-tap 10 / 15 ms after the top-out fired at: "
       + ", ".join(f"{nm} {at if n == 2 else f'({n} presses)'} / {at15 if n15 == 2 else f'({n15} presses)'} "
                   f"(from rest {first})" for nm, n, at, n15, at15, first in retaps))
-if NEW:
+if REBOUND:
+    checked.append(4)
     assert not ghosts, ghosts
     # 10 ms: fires, at worst at the guard's 0.3 mm (the filtered reading came
     # back to rest only after the bounce, and the 8 ms count from there)
     assert all(n == 2 and at is not None and at <= 20 + 4 for _, n, at, _, _, _ in retaps), retaps
-    # 15 ms: as from rest
-    assert all(n15 == 2 and at15 is not None and at15 <= first + 2 for _, _, _, n15, at15, first in retaps), retaps
+    # 15 ms: as from rest, or a scan later (0.65 ms at 0.1 mm/ms: 5 units)
+    assert all(n15 == 2 and at15 is not None and at15 <= first + 2 + 5 for _, _, _, n15, at15, first in retaps), retaps
 
 # 5. "Check my keys": a key whose real travel (600) is shorter than the
 # initial 740
@@ -389,6 +429,7 @@ print(f"5 a key with 600 counts of travel: outside the check it reads {d_before}
       f"(reads {d1} at the bottom), a shorter press after it keeps {span2}; saved {thr} after 30 s idle; "
       f"after the check a 500 press keeps {span3}")
 if CAPTURE:
+    checked.append(5)
     assert short_span == INIT and abs(span1 - 600) <= 3 and d1 == 255 and span2 == span1, \
         (short_span, span1, d1, span2)
     assert thr == span1 and span3 == span1, (thr, span3)
@@ -404,4 +445,8 @@ rest1 = ks(X)[1]
 print(f"6 boot value 100 under the rest: after 2 s at rest the rest is {rest1 - rest0:+d} from where it was, "
       f"{'pressed' if fired else 'nothing pressed'}")
 assert abs(rest1 - rest0) <= 1 and not fired, (rest0, rest1, fired)
+checked.append(6)
+print("checked:", *checked)
+# (Part 6 is every build's: on its own it is not a check of a guard)
+assert len(checked) > 1, "nothing of this build was checked"
 print("all ok")
