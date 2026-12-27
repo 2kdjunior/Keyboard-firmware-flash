@@ -63,7 +63,12 @@ static inline uint32_t sa_hw_pin_epoch(void) { return 0; }
 // keys, in the order they are read. A visit is register words worked out
 // once at the start: which select pins move, which inputs the ADC converts,
 // where DMA puts them. The interrupt only copies them into registers.
+#if defined(SA_CHAIN_PACK) && NUM_KEYS < SA_MAX_KEYS
+// (Less RAM; with more addresses than that the old walk reads them)
+#define SA_VISITS NUM_KEYS
+#else
 #define SA_VISITS SA_MAX_KEYS // at worst every key has an address of its own
+#endif
 #define SA_CHAIN_COLS ANALOG_MAX_COLUMNS
 #define SA_CHAIN_INPUTS 16 // most keys on one address (the ADC's sequence)
 #define SA_CHAIN_OPS 192
@@ -85,6 +90,11 @@ typedef struct {
   uint8_t n;       // conversions
   uint8_t col;     // the matrix's column its keys belong to
   bool last;       // the last visit of that column
+#if defined(SA_CHAIN_PACK)
+  // The same as the chip wants it, worked out beforehand (sa_hw_chain_pack)
+  uint8_t two;
+  uint32_t reg[5];
+#endif
 } sa_visit_t;
 // A counter or shift register, as in soul_wiring.h
 typedef struct {
@@ -98,6 +108,13 @@ typedef struct {
 // many keys of each, every key converted SA_LIVE_READS times a visit (the
 // matrix gets the average: a key read this often gives the noise as many more
 // chances, research/round8-2026-12-24/R3)
+//
+// SA_LIVE_EVEN: spread evenly, one or two a scan (sa_order_even), and
+// SA_LIVE_PROVED: checked against the scan's own readings all the time, for
+// boards nobody has tried it on (sa_live_agree)
+#if defined(SA_EARLY_LIVE) && !defined(SA_LIVE_PROVED)
+#define SA_LIVE_PROVED 1
+#endif
 #define SA_LIVE_SLOTS 6
 #define SA_LIVE_KEYS 3
 #define SA_LIVE_READS 4
@@ -189,6 +206,9 @@ void sa_lock_ask(void);
 volatile uint32_t *sa_hw_chain_port(uint8_t pin);
 volatile uint32_t *sa_hw_chain_pull(uint8_t pin);
 void sa_hw_chain_start(sa_chain_t *h);
+#if defined(SA_CHAIN_PACK)
+void sa_hw_chain_pack(sa_visit_t *v, const sa_visit_t *own);
+#endif
 void sa_hw_chain_stop(void);
 // Between two of these the interrupt waits (a settle gets longer): the live
 // addresses and the order may be changed

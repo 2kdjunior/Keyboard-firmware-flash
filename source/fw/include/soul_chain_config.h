@@ -26,6 +26,18 @@
 #endif
 #define MATRIX_FILTER2 600
 
+#if defined(SA_CHAIN_LIVE)
+// "Always reading" (3.1.2, src/matrix.c "Live read"): a key that moves or is
+// held is read again between the addresses of the scan, one or two a scan, and
+// checked against the scan's own readings all the time
+#define MATRIX_LIVE 1
+#define SA_LIVE_EVEN 1
+#define SA_LIVE_PROVED 1
+// A key that hardly moves needs this many counts and its noise floor for a
+// Rapid Trigger let-go or press (keyboards/soul-at32-ry/config.h says why)
+#define MATRIX_RT_GUARD_SLOW 6
+#endif
+
 // These builds have only ever had this version of the settings. (A migration
 // takes two copies of them on the stack, more than a 64 KB chip has left)
 #define EECONFIG_NO_MIGRATION 1
