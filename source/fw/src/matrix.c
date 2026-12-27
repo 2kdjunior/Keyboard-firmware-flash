@@ -790,26 +790,23 @@ MATRIX_COLD static void matrix_find_held_keys(void) {
     return;
   const matrix_rest_d_t median = sorted[n / 2];
 
-  uint32_t held = 0;
-  for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    const uint16_t rest = key_matrix[i].adc_rest_value;
-    if (rest <= ADC_MAX_VALUE - 64 &&
-        rest - MATRIX_REST_HINT(i) > median + MATRIX_BOOT_HELD_MARGIN)
-      held++;
-  }
-  if (held == 0 || held > MATRIX_BOOT_HELD_MAX_KEYS)
-    return;
-
-  for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    const uint16_t rest = key_matrix[i].adc_rest_value;
-    if (rest <= ADC_MAX_VALUE - 64 &&
-        rest - MATRIX_REST_HINT(i) > median + MATRIX_BOOT_HELD_MARGIN) {
+  // How many there are, then (if it is a few) each one
+  for (uint32_t held = 0, pass = 0; pass < 2; pass++) {
+    for (uint32_t i = 0; i < NUM_KEYS; i++) {
+      const uint16_t rest = key_matrix[i].adc_rest_value;
       const uint16_t to = (uint16_t)(MATRIX_REST_HINT(i) + median);
-      key_matrix[i].adc_rest_value = to;
-      key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, to);
-      boot_rest[i] = to;
-      rest_is[i] = REST_HELD | REST_MOVED;
+      if (rest > ADC_MAX_VALUE - 64 || rest <= to + MATRIX_BOOT_HELD_MARGIN)
+        continue;
+      held++;
+      if (pass) {
+        key_matrix[i].adc_rest_value = to;
+        key_matrix[i].adc_bottom_out_value = matrix_bottom_out_value(i, to);
+        boot_rest[i] = to;
+        rest_is[i] = REST_HELD | REST_MOVED;
+      }
     }
+    if (held > MATRIX_BOOT_HELD_MAX_KEYS)
+      return;
   }
 }
 
@@ -1231,9 +1228,7 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
   const bool shallow =
       (int32_t)(hi - rest) * 2 < (int32_t)matrix_bottom_out_threshold(key);
   const int32_t range =
-      shallow && matrix_distance(key, hi) >= MATRIX_REST_TRACK_MAX_DISTANCE
-          ? 2 * MATRIX_REST_STILL_RANGE
-          : MATRIX_REST_STILL_RANGE;
+      shallow && !near ? 2 * MATRIX_REST_STILL_RANGE : MATRIX_REST_STILL_RANGE;
 #else
   const int32_t range = MATRIX_REST_STILL_RANGE;
 #endif
@@ -1389,6 +1384,11 @@ MATRIX_COLD static void matrix_autosave(uint32_t now) {
 
 #if defined(MATRIX_QUIET_KEYS)
 #if defined(MATRIX_COMMON_MODE)
+__attribute__((noinline)) static uint16_t matrix_plus(int32_t by, uint32_t v) {
+  by += (int32_t)v;
+  return (uint16_t)(by < 0 ? 0 : by > ADC_MAX_VALUE ? ADC_MAX_VALUE : by);
+}
+
 /**
  * @brief Every key's rest moves by `by` counts
  *
@@ -1419,15 +1419,14 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
   lost_by = 0;
   cm_was_lost = lost;
   cm_settle = MATRIX_REBASE_SETTLE;
-#define REBASED(v) ((uint16_t)M_MAX(0, M_MIN((int32_t)(v) + by, ADC_MAX_VALUE)))
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     key_state_t *const km = &key_matrix[i];
     intent_state_t *const st = &intent_state[i];
     if (km->adc_rest_value < 64)
       continue;
-    matrix_move_rest(i, REBASED(km->adc_rest_value));
+    matrix_move_rest(i, matrix_plus(by, km->adc_rest_value));
     boot_rest[i] = km->adc_rest_value;
-    uint32_t f = REBASED(km->adc_filtered);
+    uint32_t f = matrix_plus(by, km->adc_filtered);
     if (lost) {
       f = (uint32_t)M_MAX(0, (int32_t)matrix_analog_read((uint8_t)i) - cm16 / 16);
       rt_ext_adc[i] = st->ext_adc = (uint16_t)f;
@@ -1436,8 +1435,8 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
       km->extremum = d;
       st->extremum = d;
     } else {
-      rt_ext_adc[i] = REBASED(rt_ext_adc[i]);
-      st->ext_adc = REBASED(st->ext_adc);
+      rt_ext_adc[i] = matrix_plus(by, rt_ext_adc[i]);
+      st->ext_adc = matrix_plus(by, st->ext_adc);
     }
     km->adc_filtered = (uint16_t)f;
 #if defined(MATRIX_FILTER2)
@@ -1453,7 +1452,7 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
     // it has gone). One that is pressed that little is as a key held at
     // plug-in: only after 3 s without moving, unless they all looked pressed
     // (and not at all while the finger that pressed it is on it)
-    stuck_at[i] = REBASED(stuck_at[i]);
+    stuck_at[i] = matrix_plus(by, stuck_at[i]);
     rest_is[i] = matrix_own_press(i, f, rest_is[i] & REST_OWN) | REST_MOVED;
     if (!km->is_pressed ||
         (!(rest_is[i] & REST_OWN) &&
@@ -1462,7 +1461,6 @@ MATRIX_COLD static void matrix_rebase(int32_t by, bool lost) {
       still_windows[i] = 0;
     }
   }
-#undef REBASED
 }
 #endif
 
