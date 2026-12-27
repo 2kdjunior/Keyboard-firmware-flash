@@ -235,3 +235,106 @@ static void tests_30(void) {
   test_30_macro();
   test_30_never_stuck();
 }
+
+//--------------------------------------------------------------------+
+// The audit of 3.1.1
+//--------------------------------------------------------------------+
+
+// What the next start reads
+static void power_cycle(void) {
+  fake_flash_fail = fake_flash_off = fake_flash_ops = 0;
+  wear_leveling_init();
+  eeconfig_init();
+}
+
+// F1: a flash write that fails is saved another way at once, or while playing
+// with the next clean-up; and a save that really failed never reads as done
+static void test_failed_save(void) {
+  const uint8_t v[] = {42, 43, 44, 45, 46, 47, 48};
+  const unsigned at = WL_VIRTUAL_SIZE - 16;
+  for (int busy = 0; busy < 2; busy++)
+    for (int n = 1; n <= 4; n++) {
+      boot();
+      wear_leveling_write(at + 8, v, 1);
+      fake_busy = busy;
+      fake_flash_ops = 0, fake_flash_fail = n;
+      const bool ok = wear_leveling_write(at, v, sizeof(v));
+      const bool again = wear_leveling_write(at, v, sizeof(v));
+      wear_leveling_write(at + 9, v, 1);
+      fake_busy = false;
+      wear_leveling_task(true); // idle
+      power_cycle();
+      CHECK(ok && again && !memcmp(&wl_cache[at], v, sizeof(v)) && wl_cache[at + 8] == 42 &&
+                wl_cache[at + 9] == 42,
+            "F1 write %d failed (%s): %d, again %d, after a restart %d %d %d", n,
+            busy ? "playing" : "idle", ok, again, wl_cache[at], wl_cache[at + 6], wl_cache[at + 9]);
+    }
+  // The flash takes nothing at all, then it does
+  boot();
+  fake_flash_ops = 0, fake_flash_off = 1;
+  CHECK(!wear_leveling_write(at, v, 1) && !wear_leveling_write(at, v, 1),
+        "F1 nothing goes in: the retry fails too");
+  fake_busy = true, wear_leveling_write(at, v, 1), fake_busy = false;
+  wear_leveling_task(true); // does not stop the keyboard
+  fake_flash_off = 0;
+  CHECK(wear_leveling_write(at, v, 1), "F1 then the retry saves it");
+  power_cycle();
+  CHECK(wl_cache[at] == 42, "F1 and it is there after a restart");
+  // What Lowest point mode learned, saved by itself, with a write failing
+  boot();
+  soul_lp_learned[5].speed ^= 1;
+  const uint8_t learned = soul_lp_learned[5].speed;
+  fake_flash_ops = 0, fake_flash_fail = 1;
+  soul_lp_save();
+  power_cycle();
+  CHECK(soul_settings->learned[5].speed == learned, "F1 learned values after a failed write");
+}
+
+// F6: a factory reset with a write failing anywhere, and the power going off
+// anywhere after it: the old settings or the defaults, never some of each
+static void reset_setup(void) {
+  boot();
+  setkm(0, 1, KC_A), setkm(1, 1, KC_B), setkm(3, 60, KC_C);
+  soul_key_t k = soul_settings->keys[0][1];
+  k.top_dz = 33;
+  for (int p = 0; p < NUM_PROFILES; p++)
+    wear_leveling_write(SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, keys[p][1]), &k, sizeof(k));
+}
+static int reset_state(bool soul) {
+  int old = 0;
+  if (soul) {
+    for (int p = 0; p < NUM_PROFILES; p++)
+      old += soul_settings->keys[p][1].top_dz == 33;
+    return old;
+  }
+  old += eeconfig->profiles[0].keymap[0][1] == KC_A;
+  old += eeconfig->profiles[1].keymap[0][1] == KC_B;
+  old += eeconfig->profiles[3].keymap[0][60] == KC_C;
+  return old == 3 ? 4 : old;
+}
+static void test_failed_reset(void) {
+  int mixed = 0, not_done = 0, runs = 0;
+  for (int soul = 0; soul < 2; soul++)
+    for (int fail = 0; fail < 14; fail++)
+      for (int off = 0; off < 90; off++) {
+        reset_setup();
+        fake_flash_ops = 0, fake_flash_fail = fail, fake_flash_off = off;
+        const bool ok = soul ? soul_reset() : eeconfig_reset();
+        const bool cut = off && fake_flash_ops >= off;
+        power_cycle();
+        const int old = reset_state(soul);
+        runs++;
+        mixed += old != 0 && old != 4;
+        not_done += (ok || !cut) && old != 0;
+        if (off && !cut)
+          break; // over before the power went
+      }
+  CHECK(!mixed, "F6 factory reset, a write failed or the power went: old and default settings "
+        "mixed in %d of %d", mixed, runs);
+  CHECK(!not_done, "F6 factory reset said done, or had its power, and was not: %d of %d", not_done, runs);
+}
+
+static void tests_audit(void) {
+  test_failed_save();
+  test_failed_reset();
+}

@@ -43,7 +43,17 @@ uint32_t flash_sector_size(uint32_t s) {
   (void)s;
   return FLASH_SECTOR_SIZE;
 }
+int fake_flash_ops, fake_flash_fail, fake_flash_off;
+// Counts one write or erase: 0 = goes in, 1 = fails, 2 = the power is off
+static int flash_op(void) {
+  fake_flash_ops++;
+  if (fake_flash_off && fake_flash_ops >= fake_flash_off)
+    return 2;
+  return fake_flash_fail && fake_flash_ops == fake_flash_fail;
+}
 bool flash_erase(uint32_t s) {
+  if (flash_op())
+    return false;
   memset(&flashmem[s * FLASH_SECTOR_SIZE], 0xFF, FLASH_SECTOR_SIZE);
   return true;
 }
@@ -52,7 +62,22 @@ bool flash_read(uint32_t a, void *b, uint32_t l) {
   return true;
 }
 bool flash_write(uint32_t a, const void *b, uint32_t l) {
-  memcpy(&flashmem[a], b, l * 4);
+  const int op = flash_op();
+  if (op == 2)
+    return false;
+  for (uint32_t i = 0; i < l; i++) {
+    uint32_t now, want;
+    memcpy(&now, &flashmem[a + i * 4], 4);
+    memcpy(&want, (const uint8_t *)b + i * 4, 4);
+    if (op)
+      want |= 0xFFFF0000u; // half of the word goes in
+    // As the chips: a word that is not erased does not program
+    if (now != 0xFFFFFFFFu)
+      return false;
+    memcpy(&flashmem[a + i * 4], &want, 4);
+    if (op)
+      return false;
+  }
   return true;
 }
 bool wear_leveling_busy(void) { return fake_busy; }
