@@ -206,8 +206,10 @@ def find_tests() -> list[Test]:
         if n == "desktop/web_files_check":
             add(Test(n, "desktop", ["sh", "desktop/build-web.sh"], r, tree=True, quick=True))
         elif re.search(r'require\("electron"\)', src):       # runs inside Electron
-            add(Test(n, "desktop", ["xvfb-run", "-a", "{electron}", "--no-sandbox", r], r,
-                     env={"SOULHE_CATCHER_TEST": "1"}, needs=["electron", "bin:xvfb-run"], tree=True))
+            web = "build-web.sh" in src                      # loads the staged pages: stage them first
+            run = f"xvfb-run -a {{electron}} --no-sandbox {r}"
+            add(Test(n, "desktop", ["sh", "-c", f"sh desktop/build-web.sh >/dev/null && exec {run}"] if web else run.split(), r,
+                     env={"SOULHE_CATCHER_TEST": "1"}, needs=["electron", "bin:xvfb-run"], tree=True, lock="web" if web else ""))
         elif "process.env.ELECTRON" in src:                  # starts Electron with the pages in web/
             add(Test(n, "desktop", ["sh", "-c", f"sh desktop/build-web.sh >/dev/null && exec xvfb-run -a node {r}"], r,
                      needs=["electron", "playwright", "bin:xvfb-run"], tree=True, lock="web"))
