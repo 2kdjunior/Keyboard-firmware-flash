@@ -102,6 +102,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   ok(/8 times as often.*Pick 8000 Hz/s.test(await text(page, "#speedverdict")), "a MAD68 at 1000 Hz: the verdict says what would be faster");
   ok(/Your keyboard is answering every poll\./.test(await speed(page)) && /0\.48 ms/.test(await speed(page)), "USB link: healthy port in words, with the wait");
   await page.click("#speedcopy");
+  await page.waitForFunction(() => /speed report is copied|Copy the text in the box/.test(document.querySelector("#status").innerText));   // it asks the keyboard first
   const report = await page.evaluate(() => navigator.clipboard.readText().catch(() => ""));
   const box = await page.$eval("#speedtext", (e) => e.value);
   ok(/Soul HE speed report[\s\S]*Scans a second: 1540[\s\S]*STATS: b3/.test(report || box) && !/undefined|NaN|5052455/.test(report || box), "Copy speed report: the numbers as text, no chip ID");
