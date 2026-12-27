@@ -339,7 +339,7 @@ uint8_t layout_active_keycode(uint8_t key) {
   return key < NUM_KEYS ? active_keycodes[key] : KC_NO;
 }
 
-bool layout_keycode_held(uint8_t keycode) {
+__attribute__((noinline)) bool layout_keycode_held(uint8_t keycode) {
   if (keycode == KC_NO)
     return false;
   for (uint32_t i = 0; i < NUM_KEYS; i++)
@@ -940,6 +940,22 @@ void layout_unregister(uint8_t key, uint8_t keycode) {
   if (keycode == KC_NO)
     return;
 
+#if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE_MENU
+  // The menu keys' hold is each key's own (any other keycode: nothing)
+  soul_live_release(key, keycode);
+#endif
+  if (SP_OSL_MIN <= keycode && keycode <= SP_OSM_MAX) {
+    if (oneshot_held)
+      oneshot_held--;
+    if (!oneshot_interrupted)
+      // Tapped: stays on for the next key
+      return;
+  }
+  // Another key held down does the same (two Fn keys, two Shifts): it goes on
+  // until the last of them is let go
+  if (layout_keycode_held(keycode))
+    return;
+
   switch (keycode) {
   case HID_KEYCODE_RANGE:
     hid_keycode_remove(keycode);
@@ -960,34 +976,17 @@ void layout_unregister(uint8_t key, uint8_t keycode) {
     layout_layer_off(MO_GET_LAYER(keycode));
     break;
 
-#if defined(SOUL_SETTINGS_OFFSET) && SOUL_LIVE_MENU
-  case SP_LEARN ... SP_NOISE_CHECK:
-#if SOUL_ONBOARD
-  case SP_ACTUATION_DEEPER ... SP_RAPID_TRIGGER_MORE:
-#endif
-    soul_live_release(key, keycode);
-    break;
-#endif
-
   case ONE_SHOT_LAYER_RANGE:
-    if (oneshot_held)
-      oneshot_held--;
-    if (oneshot_interrupted) {
-      // Used like MO: off with the key
-      layout_layer_off(LAYER_KEY_GET_LAYER(keycode));
-      oneshot_layers &= ~(1 << LAYER_KEY_GET_LAYER(keycode));
-    }
+    // Used like MO: off with the key
+    layout_layer_off(LAYER_KEY_GET_LAYER(keycode));
+    oneshot_layers &= ~(1 << LAYER_KEY_GET_LAYER(keycode));
     break;
 
   case ONE_SHOT_MOD_RANGE:
-    if (oneshot_held)
-      oneshot_held--;
-    if (oneshot_interrupted) {
-      // Used like the plain modifier: released with the key
-      hid_keycode_remove(OSM_GET_MODIFIER(keycode));
-      oneshot_mods &= ~(1 << (keycode & 0x07));
-      should_send_reports = true;
-    }
+    // Used like the plain modifier: released with the key
+    hid_keycode_remove(OSM_GET_MODIFIER(keycode));
+    oneshot_mods &= ~(1 << (keycode & 0x07));
+    should_send_reports = true;
     break;
 
   case SP_TRI_LAYER_LOWER:

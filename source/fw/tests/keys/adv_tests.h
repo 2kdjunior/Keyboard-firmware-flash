@@ -240,6 +240,159 @@ static void tests_30(void) {
 // The audit of 3.1.1
 //--------------------------------------------------------------------+
 
+// F2: two keys with one keycode (two Fn keys, two Shifts, a spare A): it goes
+// on until the last of them is let go, in either order
+static void test_shared_keycode(void) {
+  static const uint8_t kc[] = {KC_A, KC_LEFT_CTRL};
+  for (int c = 0; c < 2; c++)
+    for (int first = 1; first <= 2; first++) {
+      boot();
+      setkm(0, 1, kc[c]), setkm(0, 2, kc[c]);
+      press(1, 1), press(2, 1);
+      press(first, 0);
+      CHECK(pc_has(kc[c]), "F2 two keys 0x%x: key %d let go, the other held", kc[c], first);
+      press(3 - first, 0);
+      CHECK(!host_any(), "F2 two keys 0x%x: both let go", kc[c]);
+      // Both in one scan
+      hold(1, true, 200), hold(2, true, 200), tick(2);
+      hold(1, false, 0), hold(2, false, 0), tick(2);
+      CHECK(!host_any(), "F2 two keys 0x%x: both let go at once", kc[c]);
+    }
+  static const uint8_t layer_kc[] = {MO(1), SP_TRI_LAYER_LOWER};
+  for (int c = 0; c < 2; c++) {
+    boot();
+    setkm(0, 1, layer_kc[c]), setkm(0, 2, layer_kc[c]), setkml(1, 2, KC_TRANSPARENT);
+    press(1, 1), press(2, 1), press(1, 0);
+    CHECK(layout_current_layer() == 1, "F2 two layer keys 0x%x: one let go, on layer %d (1)",
+          layer_kc[c], layout_current_layer());
+    press(2, 0);
+    CHECK(layout_current_layer() == 0, "F2 two layer keys 0x%x: both let go", layer_kc[c]);
+  }
+}
+
+// F2: a key of a SOCD pair and a tap-hold count too, and the pair can still
+// let go of its own key
+static void test_shared_advanced(void) {
+  boot();
+  setkm(0, 1, KC_A), setkm(0, 2, KC_D), setkm(0, 3, KC_A);
+  setak(0, pair(1, 2, NB_BEHAVIOR_LAST));
+  tick(3);
+  press(1, 1), press(2, 1);
+  CHECK(!pc_has(KC_A) && pc_has(KC_D), "F2 SOCD: D takes over from A");
+  press(2, 0), press(3, 1), press(3, 0);
+  CHECK(pc_has(KC_A), "F2 SOCD holds A: a second A pressed and let go");
+  press(3, 1), press(2, 1);
+  CHECK(pc_has(KC_A) && pc_has(KC_D), "F2 SOCD lets go of A: the second A is still held");
+  press(3, 0);
+  CHECK(!pc_has(KC_A) && pc_has(KC_D), "F2 ... and let go: only D");
+  // Settings written with everything held (the pair is cleared)
+  press(3, 1), press(2, 0);
+  setak(0, pair(1, 2, NB_BEHAVIOR_PRIMARY)), tick(3);
+  CHECK(pc_has(KC_A), "F2 the pair written again: the second A is held");
+  press(3, 0), press(1, 0);
+  CHECK(!host_any(), "F2 SOCD: all let go");
+  press(1, 1);
+  layout_select_profile(1), tick(3);
+  CHECK(!host_any(), "F2 SOCD: a profile change lets go of A");
+  press(1, 0);
+
+  for (int layer = 0; layer < 2; layer++)
+    for (int first = 4; first <= 5; first++) {
+      boot();
+      const uint8_t kc = layer ? MO(1) : KC_LEFT_CTRL;
+      setkm(0, 4, KC_CAPS_LOCK), setkm(0, 5, kc);
+      setkml(1, 4, KC_TRANSPARENT), setkml(1, 5, KC_TRANSPARENT);
+      advanced_key_t th = {.layer = 0, .key = 4, .type = AK_TYPE_TAP_HOLD};
+      th.tap_hold = (tap_hold_t){KC_ESCAPE, kc, 50, false};
+      setak(0, th);
+      tick(3);
+      press(4, 1), tick(60), press(5, 1), press(first, 0);
+      CHECK(layer ? layout_current_layer() == 1 : pc_has(kc),
+            "F2 tap-hold and a plain key 0x%x: key %d let go, the other held", kc, first);
+      press(9 - first, 0);
+      CHECK(!host_any() && layout_current_layer() == 0, "F2 tap-hold 0x%x: all let go", kc);
+      press(4, 1), tick(60);
+      setak(0, th), tick(3);
+      CHECK(!host_any() && layout_current_layer() == 0, "F2 tap-hold 0x%x: written again while held", kc);
+      press(4, 0);
+    }
+}
+
+// F2 with everything that shares keycodes, at random: a plain key counts
+// whatever the others do, and with every key up nothing stays, neither a key
+// nor a layer
+static void test_shared_never_stuck(void) {
+  static const uint8_t base[] = {KC_A, KC_D, KC_A, KC_D, KC_LEFT_CTRL, KC_LEFT_CTRL, KC_CAPS_LOCK,
+                                 KC_E, KC_E, KC_F13, MO(1), MO(1), OSM(0), OSM(0), OSL(1),
+                                 OSL(1), SP_GRAVE_ESCAPE, SP_GRAVE_ESCAPE, SP_REPEAT_KEY,
+                                 SP_REPEAT_KEY, SP_TRI_LAYER_LOWER, SP_TRI_LAYER_UPPER,
+                                 KC_Q, KC_R, KC_T, KC_Y, PF(0), PF(1)};
+  enum { KEYS = sizeof(base) };
+  int stuck = 0, lost = 0, layers = 0;
+  for (int run = 0; run < 200; run++) {
+    rnd_state = 991u + (uint32_t)run * 6007u;
+    const bool plain = run & 8;
+    boot();
+    eeconfig_options_t o = eeconfig->options;
+    o.nkro_disabled = run & 1;
+    EECONFIG_WRITE(options, &o);
+    for (int p = 0; p < 2; p++)
+      for (int k = 0; k < KEYS; k++) {
+        // Half of the runs without the keys that let go of a layer or
+        // a keycode in their own way (One Shot, Repeat, Tri Layer): only
+        // there every held key can be told
+        setkm(p, k, plain && k >= 12 && k <= 21 ? KC_NO : base[k]);
+        for (int l = 1; l < 4; l++) {
+          const uint8_t t = KC_TRANSPARENT;
+          EECONFIG_WRITE_N(profiles[p].keymap[l][k], &t, 1);
+        }
+      }
+    advanced_key_t th = {.key = 6, .type = AK_TYPE_TAP_HOLD};
+    th.tap_hold = (tap_hold_t){KC_E, run & 2 ? KC_LEFT_CTRL : MO(1), 40, run & 4};
+    advanced_key_t dks = {.key = 7, .type = AK_TYPE_DYNAMIC_KEYSTROKE};
+    dks.dynamic_keystroke.keycodes[0] = KC_E;
+    dks.dynamic_keystroke.bitmap[0] = DKS_ACTION_PRESS | DKS_ACTION_PRESS << 2 | DKS_ACTION_RELEASE << 6;
+    dks.dynamic_keystroke.bottom_out_point = 190;
+    advanced_key_t mac = {.key = 9, .type = AK_TYPE_MACRO};
+    mac.macro.head = 0;
+    setnode(0, KC_A, MACRO_ACTION_TAP, 3, 1);
+    setnode(1, KC_LEFT_CTRL, MACRO_ACTION_PRESS, 3, 255);
+    setak(0, pair(0, 1, run % 5)), setak(1, th), setak(2, dks), setak(3, mac);
+    tick(3);
+    bool down[KEYS] = {0};
+    int prof = 0;
+    bool fresh[KEYS] = {0}; // pressed in this profile
+    for (int n = 0; n < 500; n++) {
+      const int k = (int)rnd(rnd(25) ? KEYS - 2 : KEYS);
+      fresh[k] = down[k] = !down[k];
+      hold(k, down[k], down[k] ? 120 + (uint8_t)rnd(120) : 0);
+      for (uint32_t w = 3 + (rnd(10) ? rnd(12) : rnd(700)); w; w--)
+        pass();
+      if (eeconfig->current_profile != prof) {
+        prof = eeconfig->current_profile;
+        memset(fresh, 0, sizeof(fresh));
+      }
+      if (!rnd(60))
+        setak(0, pair(0, 1, (int)rnd(5)));
+      if (!plain)
+        continue;
+      // (6KRO drops a 7th key, by design)
+      lost += !(run & 1) && ((fresh[2] && !pc_has(KC_A)) || (fresh[3] && !pc_has(KC_D)));
+      lost += (fresh[4] || fresh[5]) && !pc_has(KC_LEFT_CTRL);
+      lost += (fresh[10] || fresh[11]) && layout_current_layer() == 0;
+    }
+    for (int k = 0; k < KEYS; k++)
+      hold(k, false, 0), pass();
+    tick(200);
+    // What a One Shot key left armed goes with the next key
+    press(22, 1), press(22, 0);
+    stuck += !!host_any();
+    layers += layout_current_layer() != 0;
+  }
+  CHECK(!stuck && !layers, "F2 random: a key left down in %d, a layer left on in %d of 200 runs", stuck, layers);
+  CHECK(!lost, "F2 random: a held key missing on the PC %d times", lost);
+}
+
 // F4: down to one profile and back up: the Profile Swap key has a profile to
 // go to, after a restart too (0 may be stored from before)
 static void test_swap_after_one_profile(void) {
@@ -394,6 +547,9 @@ static void test_failed_reset(void) {
 }
 
 static void tests_audit(void) {
+  test_shared_keycode();
+  test_shared_advanced();
+  test_shared_never_stuck();
   test_swap_after_one_profile();
   test_oneshot_profile_switch();
   test_failed_save();
