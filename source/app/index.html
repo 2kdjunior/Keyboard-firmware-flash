@@ -3090,6 +3090,7 @@ async function connected(transport, isPretend, device = null) {
       $("devfw").textContent = "Run the key finder";
       onlyHome("Find its keys first");
       $("connect").classList.add("hidden"); $("pretend").classList.add("hidden");
+      if (gone) status(`${$("status").textContent} ${gone}`);
       await readSoulUpdate(info, ""); showUpdate();
       return;
     }

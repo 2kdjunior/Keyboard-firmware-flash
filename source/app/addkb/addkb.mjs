@@ -21,6 +21,7 @@ import { waysFor, bestWay, describe, NEED, BADGE, BACK, partOf } from "../route.
 import { SOUL_USB, identify, notKeyboard, KNOWN_VIDS } from "../devices.mjs";
 import { cleanSerial } from "../kbid.mjs";
 import { fingerprint } from "../chipid.mjs";
+import { sameTwice } from "../safewrite.mjs";
 import { openFeedback, loadTried, triedFor, triedLine } from "../feedback.mjs";
 import { createStore, keyOf, savedCopy } from "./store.mjs";
 import { exportLearned, readLearned } from "./share.mjs";
@@ -77,12 +78,11 @@ export function mountAddKb(el, env = {}) {
       const k = keyOf(d.vendorId, d.productId);
       if (!seen.has(k)) seen.set(k, { key: k, vid: d.vendorId, pid: d.productId, name: d.productName || "", collections: [], listed: !!id, two: false });
       const f = seen.get(k);
-      // The same maker's channel twice: two of these keyboards
-      const own = (d.collections || []).some((c) => c.usagePage >= 0xff00) && d.collections.map((c) => `${c.usagePage}/${c.usage}`).join();
-      if (own) { f.own ||= new Set(); f.two ||= f.own.has(own); f.own.add(own); }
+      (f.parts ||= []).push(d);
       f.name ||= d.productName || "";
       f.collections.push(...(d.collections || []));
     }
+    for (const f of seen.values()) f.two = f.parts.some((d) => (d.collections || []).some((c) => c.usagePage >= 0xff00)) && sameTwice(f.parts);
     const list = [...seen.values()], known = list.filter((f) => f.listed);
     // (while another one is added, the Soul ones that are there don't hide one nobody listed)
     return known.length && !(S.others && known.every(soulKind)) ? known : list;

@@ -262,6 +262,10 @@ const world = (opt) => {
     // A4g. "Add another keyboard" next to a Soul one: one nobody listed is seen too, and one that waits for a firmware
     p = await open({ start: "soul" }, p); await scr(p, "keys"); await p.evaluate(() => W.ui.add()); await scr(p, "wait"); await p.evaluate(() => W.add(W.maker())); await scr(p, "pick");
     ok((await p.$$("[data-pick]")).length === 1 && /Mystery 65 HE/.test(await txt(p)), "add another: a keyboard nobody listed shows up next to the Soul one, and only that");
+    // One keyboard with two parts of its maker's kind (other report numbers) is not two; two the same are
+    const part = (id) => `W.add((() => { const d = W.maker(); d.collections = d.collections.map((c) => ({ ...c, inputReports: [{ reportId: ${id} }], outputReports: [], featureReports: [] })); return d; })())`;
+    p = await open({ none: true }, p); await p.evaluate(part(4)); await p.evaluate(part(7)); await start(p); await scr(p, "found"); ok(!/two of these/.test(await txt(p)), "one keyboard with two alike parts is not called two");
+    p = await open({ none: true }, p); await p.evaluate(part(4)); await p.evaluate(part(4)); await start(p); await scr(p, "found"); ok(/two of these are plugged in/.test(await txt(p)), "two of the same still are");
     const closed = async (opt) => { p = await open({}, p); await start(p); await toReady(p); await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "writing"); await p.waitForTimeout(150); p = await open({ stay: true, none: true, ...opt }, p); await scr(p, "wait"); };
     await closed({}); await soulPage(true); await p.evaluate(() => W.add(W.soul())); await scr(p, "keys"); ok(await p.evaluate(() => W.ui.state.key === null), "started again with only the other Soul keyboard: it is not called the half written one");
     await p.evaluate(() => { W.add(W.updater()); W.ui.add(); }); await scr(p, "cut"); await main(p); await scr(p, "keys"); ok(/^replay:updater:soul$/.test(await log(p)), "add another: the one that waits for a firmware is known, and finished");

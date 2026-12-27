@@ -162,9 +162,11 @@ const mock = () => {
       // One is set up and on its Actuation page; then the other one, not set up yet, is plugged in instead
       await d.start("60", "", "One"); for (let i = 0; i < 18; i++) await d.press(i);
       await d.finish("One"); await p.click('.tabs button[data-tab="keys"]');
+      await p.evaluate(() => { const e = document.querySelector("#ap"); e.value = +e.value + 40; e.dispatchEvent(new Event("input", { bubbles: true })); }); await p.waitForSelector("#savebar.dirty");
       await p.evaluate(() => window.__unplug()); await d.br.line("M ry"); await d.br.line("B"); await p.evaluate(() => window.__plug("50524554454E440000000003"));
       await p.waitForFunction(() => /not set up/.test(document.querySelector("#devname").textContent)); await p.waitForTimeout(400);
       ok(await p.isVisible("#finderbox #fstart") && await p.isHidden("#kb") && await p.isDisabled('.tabs button[data-tab="keys"]'), "a keyboard that is not set up, plugged in for one that is: its key finder shows, not the last one's keys");
+      ok(/not saved, so it is gone/.test(await p.textContent("#status")), "and the change not saved on the last one is not dropped without a word: " + await p.textContent("#status"));
       await d.end();
     }
     // ---- The others, straight through
