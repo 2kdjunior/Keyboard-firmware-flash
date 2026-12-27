@@ -370,7 +370,7 @@ def finish_wooting_image(elf: Path, raw: Path, w: dict, kb: str) -> None:
         assert struct.pack("<I", key) not in img, f"option byte key {key:#010x} in the image"
     # (ob_* here are Soul's own on-board actuation steps, core/soul_core.h and
     # fw/src/soul_live.c, not GigaDevice's option-byte calls)
-    own = {"ob_move", "ob_add", "ob_readout", "ob_ref", "ob_step", "ob_save", "ob_task", "ob_press", "ob_release"}
+    own = {"ob_move", "ob_shift", "ob_add", "ob_readout", "ob_ref", "ob_step", "ob_save", "ob_task", "ob_press", "ob_release"}
     bad = [n for n in syms if (re.match(r"(fmc_|ob_)", n) and n not in own) or "mass_erase" in n]
     assert not bad, f"flash library functions linked in: {bad}"
     crc = wooting_crc24(bytes(img))
