@@ -5,6 +5,7 @@
 // chips Soul runs on, only after a save), put a saved copy back (same chip
 // only). The protocol and the safety rules live in probe/ (see
 // probe/guard.mjs); this file is only the screens.
+import { kept } from "./safewrite.mjs";
 import { ProbeSession, reportText } from "./probe/probe.mjs";
 import { PROBE_USB, isProbeUsb, isProbeHid } from "./probe/transport.mjs";
 import { parseCopyName, sha256 } from "./probe/backup.mjs";
@@ -103,7 +104,7 @@ NRST (Pico GP1, optional) ───  NRST
   function keep(c, where) {
     const list = copies().filter((x) => x.uid !== c.uid);
     list.push({ uid: c.uid, name: c.name, sha: c.sha, kb: c.kb, kind: c.kind, text: c.text, family: c.family, when: new Date().toISOString(), where });
-    try { localStorage.setItem(copyKey(c.uid), b64(c.bytes)); localStorage.setItem(COPIES, JSON.stringify(list)); } catch { /* full: the Documents copy still exists */ }
+    try { localStorage.setItem(copyKey(c.uid), b64(c.bytes)); localStorage.setItem(COPIES, JSON.stringify(list)); return true; } catch { return false; /* full: the Documents copy still exists */ }
   }
   function stored(uid) {
     const meta = copies().find((x) => x.uid === uid);
@@ -190,9 +191,10 @@ NRST (Pico GP1, optional) ───  NRST
     let where = "";
     if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", copy.name, copy.bytes).catch(() => "");
     else download(copy.name, copy.bytes);
-    keep(copy, where);
+    try { kept({ where: desktop ? where : copy.name, inProgram: keep(copy, where), desktop: !!desktop, name: copy.name }); }
+    catch (e) { session.copy = null; actions(); throw e; }
     actions();
-    say(`Saved the whole chip (${copy.bytes.length / 1024} KB, read twice and matched, SHA-256 ${copy.sha.slice(0, 16)}…). ${copy.text}${where ? ` Kept in ${where}.` : " Kept in your downloads."}${session.card.verdict === "soul" || session.card.any ? " Now you can install Soul." : ""}`, "ok");
+    say(`Saved the whole chip (${copy.bytes.length / 1024} KB, read twice and matched, SHA-256 ${copy.sha.slice(0, 16)}…). ${copy.text}${where ? ` Kept in ${where}.` : desktop ? " Kept in this program." : " Kept in your downloads."}${session.card.verdict === "soul" || session.card.any ? " Now you can install Soul." : ""}`, "ok");
   }
 
   async function install() {

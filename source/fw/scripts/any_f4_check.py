@@ -56,6 +56,10 @@ def main(chip: str, ram_kb: int, hs: bool):
         e = start(app, img, low=hs_pins)
         ok(e.stopped_at == "board_task", f"power-on reaches the main loop ({e.stopped_at} {e.error})")
         ok(e.shadow.get(VTOR) == app and e.boot_kept(), "own vector table; the maker's bootloader as it was")
+        # The maker's bootloader may leave its watchdog running: it is fed all through the check of the image
+        dog = [x[2] for x in e.log if x[0] == "reg" and x[1] == 0x40003000]
+        fed = dog[:dog.index(0xCCCC)].count(0xAAAA) if 0xCCCC in dog else 0
+        ok(fed >= len(img) // 4096, f"a watchdog left running by the maker never bites while the image is checked ({fed} times fed)")
         wrote = [x[1] for x in e.log if x[0] in ("erase", "program", "over")]
         ok(wrote and all(pages <= x < end for x in wrote), "writes only its own sectors")
         ok(not any(x[0] in ("bad-write", "over") for x in e.log), "every write into erased, unlocked flash")

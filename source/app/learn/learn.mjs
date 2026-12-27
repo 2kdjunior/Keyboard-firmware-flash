@@ -844,3 +844,4 @@ export function describe(t) {
   return out;
 }
 export { entropy, putN };
+export { vet } from "./vet.mjs";

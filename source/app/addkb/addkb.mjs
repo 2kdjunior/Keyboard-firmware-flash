@@ -17,6 +17,7 @@
 //   done()          the owner is finished: go to the settings
 import { waysFor, bestWay, describe, NEED, BADGE, BACK, partOf } from "../route.mjs";
 import { SOUL_USB, identify, KNOWN_VIDS } from "../devices.mjs";
+import { cleanSerial } from "../kbid.mjs";
 import { fingerprint } from "../chipid.mjs";
 import { createStore, keyOf, savedCopy } from "./store.mjs";
 import { exportLearned, readLearned } from "./share.mjs";
@@ -95,6 +96,20 @@ export function mountAddKb(el, env = {}) {
   }
   const rethink = () => { S.facts = factsFor(S.facts); S.ways = waysFor(S.facts); };
 
+  // The program was closed, or the PC went off, while this keyboard was being
+  // written: it waits in its updater, with another USB number and no keys
+  const MID = { proof: "prooffail", prooffail: "prooffail", writing: "cut", cut: "cut", nosoul: "cut", backing: "backfail", backfail: "backfail" };
+  async function halfWay(list) {
+    const last = st.last(), to = MID[last?.screen] && st.learned(last.key)?.template?.device;
+    if (S.screen && STEP_OF[S.screen] !== 1) return false;
+    if (!to || last.vid == null || keyOf(to.vid, to.pid) === last.key || list.some((f) => f.key === last.key || identify(f.vid, f.pid)?.kind === "soul") || !(await here(keyOf(to.vid, to.pid)))) return false;
+    choose({ key: last.key, vid: last.vid, pid: last.pid, name: last.name, collections: [], listed: false });
+    S.way = S.ways.find((w) => w.id === "learned") || S.way; S.wrote = true;
+    if (MID[last.screen] === "cut") { await prepare(); if (S.screen !== "ready") return true; }
+    go(MID[last.screen], { why: "Soul HE was closed before this was finished." });
+    return true;
+  }
+
   // Look around and show the right first screen. Never pulls the owner out of
   // a step that expects the keyboard to come and go.
   async function refresh() {
@@ -102,6 +117,7 @@ export function mountAddKb(el, env = {}) {
     const list = await look();
     if (run !== S.run) return;
     S.list = list;
+    if (await halfWay(list)) return;
     if (list.some((f) => identify(f.vid, f.pid)?.kind === "soul") && !["finder", "keys", "done", "back", "backing", "backfail", "start"].includes(S.screen)) {
       if (["writing", "proof", "reading"].includes(S.screen)) return;   // that step waits for it by itself
       const last = st.last();
@@ -169,7 +185,7 @@ export function mountAddKb(el, env = {}) {
     const rest = S.ways.filter((w) => w !== S.way && w.id !== S.way?.id);
     const one = (w) => `<div class="akb-alt"><div><b>${esc(w.title)}</b><p>${esc(w.line)}${w.refused ? ` ${esc(w.refused)}` : ""}</p></div>${w.go ? `<button type="button" class="small" data-way="${w.id}">Use this way</button>` : ""}</div>`;
     return `<details class="akb-fold"><summary>Other ways</summary><div class="akb-foldin">${rest.map(one).join("")}
-      <div class="akb-alt"><div><b>Got a file from another owner?</b><p>If somebody shared what they learned about this keyboard, open it here.</p></div><button type="button" class="small" data-open-learned>Open the file</button></div></div></details>`;
+      <div class="akb-alt"><div><b>Got a file from another owner?</b><p>If somebody shared what they learned about this keyboard, open it here. It tells Soul HE what to send to your keyboard, so only use one from a person you trust.</p></div><button type="button" class="small" data-open-learned>Open the file</button></div></div></details>`;
   }
   const wireFold = () => { const b = $("[data-open-learned]"); if (b) b.onclick = () => run(importLearned); };
 
@@ -377,6 +393,7 @@ export function mountAddKb(el, env = {}) {
         tick = setInterval(() => {
           const s = soulState();
           same = s && s.setUp === last ? same + 1 : 0; last = s?.setUp;
+          if (same >= 2) remember();
           if (same >= 2) go(s.setUp ? "keys" : "finder");   // the page may still be connecting: only a steady answer counts
           else if (Date.now() - t0 > ms.attach) go(finderBox() || page.soul ? "finder" : "keys");
         }, ms.tick / 2);
@@ -473,7 +490,11 @@ export function mountAddKb(el, env = {}) {
     S.way = w; S.stay = false;
     if (w.kind === "settings") return go("settings");
     if (w.kind !== "learn") return go(saved() ? "install" : "save");
-    const l = S.learned = st.learned(S.key);
+    const l = S.learned = st.learned(S.key), was = (l?.usbName || l?.template?.enter?.from?.name)?.trim(), now = S.facts.name?.trim();
+    if (was && now && was.toLowerCase() !== now.toLowerCase() && !l.template.enter?.sameId) {
+      go("record");   // another model with the same USB number: nothing learned or saved for the other one counts here
+      return say(`Soul HE knows a "${was}" with this USB number, and this one is a "${now}". It learns this one by itself, to be safe.`);
+    }
     if (!l?.template) return S.facts.trace ? read(S.facts.trace) : go("record");
     const s = await st.stock(S.key);
     if (!s) return go("needstock");
@@ -513,8 +534,10 @@ export function mountAddKb(el, env = {}) {
     const name = S.info.name, base = ([r.template.image?.info?.base, r.stock.base].find((b) => b >= 0x08000000) ?? r.stock.base ?? 0) >>> 0;
     const kept = await st.keepStock(S.key, r.stock.bytes, { base, name }, desktop).catch((e) => ({ error: e.message }));
     if (kept.error) return go("refused", { why: kept.error });
-    S.learned = { template: r.template, chip: chipFor(r), name, from: "recording", proven: false, packets: r.proof.packets, stock: { sha256: kept.sha256, size: r.stock.bytes.length, base }, wiring: null };
-    st.keepLearned(S.key, S.learned);
+    S.learned = { template: r.template, chip: chipFor(r), name, usbName: S.facts.name || "", from: "recording", proven: false, packets: r.proof.packets, stock: { sha256: kept.sha256, size: r.stock.bytes.length, base }, wiring: null };
+    if (!st.keepLearned(S.key, S.learned)) return go("refused", { why: "This PC's storage is full, so what was learned could not be kept. Nothing was changed on the keyboard." });
+    // Next to the stock firmware in Documents too: the copy alone does not say how it goes back on
+    try { await desktop?.saveSettings?.(kept.file.replace(/-stock\.bin$/, "-learned.json"), exportLearned({ vid: S.facts.vid, pid: S.facts.pid, name, chip: S.learned.chip, template: r.template, stock: { ...S.learned.stock, bytes: r.stock.bytes }, wiring: null })); } catch (e) { console.debug("[addkb]", e); }
     S.learnResult = null; rethink();
     S.way = S.ways.find((w) => w.id === "learned") || S.way;
     go("learned", { where: kept.where, packets: r.proof.packets });
@@ -552,7 +575,8 @@ export function mountAddKb(el, env = {}) {
     if (!f) return;
     const r = readLearned(f.bytes.length > 300000 ? "" : new TextDecoder().decode(f.bytes), S.facts);
     if (!r.ok) return say(r.why, "bad");
-    const d = r.data, w = d.wiring;
+    const d = r.data, w = d.wiring, v = await eng.vet?.(d.template);
+    if (v && !v.ok) return say(v.why, "bad");
     S.learned = { template: d.template, chip: d.chip, name: d.name, from: "file", proven: false, packets: 0, stock: d.stock,
       wiring: w ? { block: [...w.block], wire: w.wire ? [...w.wire] : null } : null };
     if (!st.keepLearned(S.key, S.learned)) return say("This PC's storage is full, so the file was not kept.", "bad");
@@ -629,12 +653,22 @@ export function mountAddKb(el, env = {}) {
     }
     bar(1, "Waiting for Soul to start");
     if (!(await waitFor(soulHere, ms.soul))) return go("nosoul");
+    S.fresh = true;   // the Soul keyboard that shows up now is this one
     go("start");
     page.connectSoul?.();
   }
+  // The chip's own number: Soul keyboards all look the same on USB
+  async function serial() { try { return cleanSerial(await page.link?.()?.serial?.()); } catch { return ""; } }
+  async function remember() {
+    if (!S.fresh || !S.learned) return;
+    S.fresh = false;
+    const l = S.learned, key = S.key, id = await serial();
+    if (id) { l.soul = id; st.keepLearned(key, l); }
+  }
   const goBack = () => go("back", { why: "" });
   async function backLearned(from) {
-    const s = await check(true);
+    const s = await check(true), id = from === "soul" && S.learned?.soul ? await serial() : "";
+    if (id && id !== S.learned.soul) throw new Error(`This is another keyboard with Soul on it, not the ${S.info.name}. Nothing was written.`);
     go("backing");
     try { await write(s.bytes, from, "Writing your firmware"); }
     catch (e) { return go("backfail", { why: e.message }); }

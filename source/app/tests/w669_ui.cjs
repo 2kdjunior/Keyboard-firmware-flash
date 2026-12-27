@@ -126,7 +126,7 @@ const mock = () => {
     await p.click('#w669card button:has-text("Put the stock firmware back")');
     await msg(p, /stock firmware is back/);
     const kb2 = await p.evaluate(() => ({ log: window.__kb.log, bad: window.__kb.bad, untouched: window.__kb.untouched(), cmds: window.__soulCmds }));
-    ok(JSON.stringify(kb2.cmds.filter((c) => c[0] === 0xd7)) === "[[215,1]]" && kb2.cmds.every((c) => c[0] === 0xd7 || c[0] === 0) && kb2.log.slice(-4).join() === "update-mode,erase,end,app:stock" && kb2.bad.length === 0 && kb2.untouched,
+    ok(JSON.stringify(kb2.cmds.filter((c) => c[0] === 0xd7)) === "[[215,1]]" && kb2.cmds.every((c) => [0, 0xd7, 0xd8].includes(c[0])) && kb2.log.slice(-4).join() === "update-mode,erase,end,app:stock" && kb2.bad.length === 0 && kb2.untouched,
       "Soul LEAVE 1 -> update mode -> the kept stock program -> the stock keyboard: " + kb2.log.join() + " cmds=" + JSON.stringify(kb2.cmds) + " bad=" + JSON.stringify(kb2.bad) + " untouched=" + kb2.untouched);
     ok(await p.evaluate(() => { const m = window.__kb.mem, s = window.__stock; for (let i = 0; i < s.length; i++) { const a = 0x4000 + i; if (a >= 0x21800 && a < 0x22000) continue; if (m[a] !== s[i]) return false; } return true; }), "the stock program is back at 0x08004000, byte for byte");
     await (await p.$("#home")).screenshot({ path: "/tmp/ui-w669.png" });

@@ -6,6 +6,8 @@
 // A missing part gives a plain sentence, never a broken page.
 import { sha256 } from "./store.mjs";
 import { SOUL_USB } from "../devices.mjs";
+import { usbDescriptorsIn } from "../dfu.mjs";
+import { onlyOne, sameTwice } from "../safewrite.mjs";
 
 export class Missing extends Error {}
 const LOAD = {
@@ -53,7 +55,11 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
     const m = await part("learn");
     if ((await sha256(bytes)) === learned.stock?.sha256) return { ok: true, same: true };
     // Another version for the same keyboard is fine as long as the description can carry it
-    const c = m.canCarry(learned.template, bytes);
+    const c = m.canCarry(learned.template, bytes), t = learned.template;
+    // The file names the keyboard it is for: another model's would not come back to life
+    const mine = [t?.enter?.from, t?.device].filter(Boolean), says = usbDescriptorsIn(bytes);
+    if (c.ok && mine.length && says.length && !says.some((u) => mine.some((x) => x.vid === u.vid && x.pid === u.pid)))
+      return { ok: false, why: "That file is for another keyboard. Nothing was changed." };
     return c.ok ? { ok: true, same: false } : { ok: false, why: "That file does not fit what was learned about this keyboard. Nothing was changed." };
   }
 
@@ -67,7 +73,8 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
     // How long a file the maker's updater takes: as recorded, or longer where
     // the recording shows how. (Flash size: anyfw's flashSize, from the stock file)
     const room = l.room?.(template);
-    const ask = { chip, appOrigin, stock: { bytes: stock.bytes, base }, flashKB: template.flashKB, ramKB: template.ramKB, room };
+    const D = template.device, romUpdater = D?.pid === 0xdf11 && [0x0483, 0x2e3c].includes(D.vid);   // the chip's own recovery mode
+    const ask = { chip, appOrigin, romUpdater, stock: { bytes: stock.bytes, base }, flashKB: template.flashKB, ramKB: template.ramKB, room };
     let s = await m.soulFor(ask);
     if (!s?.ok && s?.need === "selfErase") s = await m.soulFor({ ...ask, selfErase: true });
     if (!s?.ok) return { ok: false, why: s?.why || "Soul does not fit this keyboard." };
@@ -86,12 +93,24 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
   const onUsb = (what) => channels(what).some((c) => /^(ctl|bulk)/.test(c.k));
   const parts = async (id, viaUsb) => (await (viaUsb ? usb : hid)?.getDevices() || []).filter((d) => isId(d, id));
 
+  // USB can't tell two of the same keyboard apart, and two models may share an ID
+  const nameOf = (x) => String(x?.productName ?? x?.name ?? "").trim().toLowerCase();
+  function oneKeyboard(list, normal) {
+    if (new Set(list.map(nameOf).filter(Boolean)).size > 1 || (list.length > 1 && sameTwice(list, normal))) onlyOne(list, "plugged in that look the same to the PC");
+  }
+  // Another model with the same USB ID: what was learned may be wrong for it
+  function sameModel(list, was) {
+    const d = list.find(nameOf);
+    if (nameOf(was) && d && nameOf(d) !== nameOf(was)) throw new Error(`This keyboard is called "${d.productName.trim()}". What was learned is for "${String(was.name).trim()}", another one with the same USB number. Nothing was written.`);
+  }
+
   // Its channels as one link. not: devices that were there before it restarted
   async function open(k, id, viaUsb, wait, not = new Set()) {
     const until = Date.now() + wait;
     let refused = false;
     for (;;) {
       const list = (await parts(id, viaUsb)).filter((d) => !not.has(d)), on = [];
+      oneKeyboard(list, id.collections);
       for (const d of list) try { if (viaUsb) await claim(d, id.eps || []); else if (!d.opened) await d.open(); on.push(d); } catch { refused = true; /* a part Windows keeps, or not ready yet */ }
       if (on.length) {
         const link = viaUsb ? k.usbLink(on[0]) : k.hidLink(on, { collections: id.collections });
@@ -114,7 +133,7 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
 
   // Soul hands the keyboard over to the maker's updater (its LEAVE command)
   async function leaveSoul() {
-    const d = (await hid.getDevices()).find((x) => x.vendorId === SOUL_USB.vendorId && x.productId === SOUL_USB.productId && x.collections?.some((c) => c.usagePage === SOUL_USB.usagePage));
+    const d = onlyOne((await hid.getDevices()).filter((x) => x.vendorId === SOUL_USB.vendorId && x.productId === SOUL_USB.productId && x.collections?.some((c) => c.usagePage === SOUL_USB.usagePage)), "running Soul");
     if (!d) return;
     if (!d.opened) await d.open();
     const p = new Uint8Array(64); p[0] = 0xd7;
@@ -129,6 +148,7 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
     const lost = () => new Error(from === "stock" && e ? "The keyboard went into its update mode, but it did not show up again. Unplug it, plug it back in and try again." : "The keyboard is not in its update mode. Unplug it, plug it back in and try again.");
     if (from === "stock" && e) {
       const now = await parts(e.from, onUsb(e.steps));
+      if (!e.sameId) sameModel(now, e.from);
       const there = e.sameId ? now.length && !viaUsb && uses(e.to.collections) !== uses(e.from.collections) && now.some((d) => uses(d.collections) === uses(e.to.collections)) : !now.length && (await parts(to, viaUsb)).length;
       if (!there) {
         const old = new Set(await parts(to, viaUsb));
@@ -160,5 +180,7 @@ export function createEngine({ mods = {}, hid = globalThis.navigator?.hid, usb =
     catch (e) { if (e.wrote) e.written = true; throw e; }
     finally { await link.close().catch(() => {}); /* it restarted */ }
   }
-  return { part, checkStock, soulFor, write };
+  // A description from another owner, looked over before it is believed
+  async function vet(template) { const l = await part("learn"); return l.vet ? l.vet(template) : { ok: true }; }
+  return { part, checkStock, vet, soulFor, write };
 }

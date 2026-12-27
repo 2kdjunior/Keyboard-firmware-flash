@@ -150,6 +150,13 @@ const mock = () => {
   // 2. Install Soul AT32
   await p.waitForSelector(".dev.recovery button:has-text('2. Install Soul AT32'):not([disabled])");
   await shot(".dev.recovery", "24-chip-saved.png", ".dev.recovery button:nth-of-type(2)");
+  // another keyboard of the same model in recovery mode now: the copy is not its way back
+  await p.evaluate(() => { window.__dfu.mem[200001] ^= 1; window.__was = window.__dfu.mem.slice(); });
+  await p.click(".dev.recovery >> text=2. Install Soul AT32");
+  await p.waitForFunction(() => /not the chip you saved/.test(document.querySelector("#status").textContent));
+  ok(await p.evaluate(() => window.__dfu.mem.every((v, i) => v === window.__was[i])), "another chip than the saved one: nothing written");
+  await p.evaluate(() => { window.__dfu.mem[200001] ^= 1; });
+  await p.waitForSelector(".dev.recovery button:has-text('2. Install Soul AT32'):not([disabled])");
   await p.click(".dev.recovery >> text=2. Install Soul AT32");
   await p.waitForSelector("#finderbox:not(.hidden)", { timeout: 30000 });
   const chip = await p.evaluate(async () => {

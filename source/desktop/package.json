@@ -23,6 +23,7 @@
       "usbrec.js",
       "pcapfilter.js",
       "logbook.js",
+      "keep.js",
       "watcher.js",
       "tray.js",
       "wincheck.js",

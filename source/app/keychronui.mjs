@@ -13,6 +13,7 @@
 // Self-contained: index.html has only <div id="keychronbox"> and the import.
 // Optional, read-only: a board in normal mode is asked which chip it has
 // (Keychron raw HID A7 02, DFU_INFO_GET).
+import { kept } from "./safewrite.mjs";
 import { Dfu, STM32_DFU, describeDump } from "./dfu.mjs";
 import {
   KEYCHRON_VARIANTS, KEYCHRON_RESEARCH, KEYCHRON_8K, KEYCHRON_VID, LEMOKEY_VID, SOUL_KEYCHRON_VERSION,
@@ -86,7 +87,8 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     try {
       store.setItem(STOCK_KEY(id), b64(c.bytes));
       store.setItem(STOCK_KEY(id) + "-meta", JSON.stringify({ name: c.name, sha: c.sha, when: c.when }));
-    } catch { /* storage full: the file copy still exists */ }
+      return true;
+    } catch { return false; /* storage full: the file copy still exists */ }
   }
 
   //--------------------------------------------------------------------
@@ -315,10 +317,12 @@ export function createKeychronUI({ root, desktop = null, usb = null, hid = null,
     let where = "";
     if (desktop?.saveFirmware) where = await desktop.saveFirmware("stock", name, bytes).catch(() => "");
     else download(name, bytes);
-    session = { bytes, sha, name, when, kind: rec.kind, what: rec.what, variant: rec.variant, installable, why };
-    if (rec.kind === "keychron" && rec.variant) keepCopy(rec.variant.id, session);
+    const copy = { bytes, sha, name, when, kind: rec.kind, what: rec.what, variant: rec.variant, installable, why };
+    const inProgram = rec.kind === "keychron" && rec.variant ? keepCopy(rec.variant.id, copy) : false;
+    if (installable && rec.kind !== "soul") kept({ where: desktop ? where : name, inProgram, desktop: !!desktop, name });   // throws: then there is nothing to install from
+    session = copy;
     if ($("kcmodel")) $("kcmodel").value = pickId;
-    status(`Saved the whole chip (256 KB, read twice and matched). ${rec.what.text}${note}${where ? ` Kept in ${where}.` : " Kept in your downloads."}${installable ? (v ? ` Now press Install Soul for ${v.name}.` : "") : " " + why}`, installable ? "ok" : "bad");
+    status(`Saved the whole chip (256 KB, read twice and matched). ${rec.what.text}${note}${where ? ` Kept in ${where}.` : desktop ? " Kept in this program." : " Kept in your downloads."}${installable ? (v ? ` Now press Install Soul for ${v.name}.` : "") : " " + why}`, installable ? "ok" : "bad");
   }
 
   function download(name, bytes) {

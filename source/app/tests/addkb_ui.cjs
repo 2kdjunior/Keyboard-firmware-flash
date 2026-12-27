@@ -69,6 +69,7 @@ const world = (opt) => {
     learn: async () => ({
       readTrace: async (t) => (t instanceof Uint8Array ? JSON.parse(new TextDecoder().decode(t)) : t),
       learn: async (_t, o) => W.opt.needfile && !o?.stock?.length ? { ok: false, code: "not-found", why: "Pieces are missing." } : W.opt.refuse ? { ok: false, why: W.opt.refuse } : { ok: true, template: { v: 1, app: 0x08005000, say: ["a5"], sections: [{ ch: { k: "out", r: 0 } }], device: { vid: 0x1234, pid: 0x0bad, collections: [{ usagePage: 0xff01, usage: 1 }] }, enter: { from: { vid: 0x1234, pid: 0x5678 }, to: { vid: 0x1234, pid: 0x0bad }, sameId: false, steps: [{ k: "o", ch: { k: "out", r: 0 }, b: "a5" }] } }, chip: W.opt.chip ?? "at32f405", stock: { bytes: stock, base: 0x08005000 }, proof: { packets: 420, explained: W.opt.explained ?? 420 } },
+      vet: () => ({ ok: !W.opt.vet, why: "This file is not safe to use." }),
       canCarry: (t, b) => ({ ok: b.length < 0x20000, why: "too big" }),
       enter: async (t, link) => {
         if (W.opt.noenter) throw new Error("The keyboard did not go into its update mode.");
@@ -94,7 +95,7 @@ const world = (opt) => {
   for (const id of W.opt.missing || []) W.mods[id] = async () => { throw new Error("404"); };
   W.start = async () => {
     const { mountAddKb } = await import("/addkb/addkb.mjs");
-    const env = { mods: W.mods, desktop: W.opt.web ? null : { saveFirmware: async (k, n) => { W.log.push("save:" + n); return "Documents\\Soul HE\\stock-backup"; }, saveInfo: async (n, t) => { W.shared = t; return n; } },
+    const env = { mods: W.mods, desktop: W.opt.web ? null : { saveFirmware: async (k, n) => { W.log.push("save:" + n); return "Documents\\Soul HE\\stock-backup"; }, saveInfo: async (n, t) => { W.shared = t; return n; }, saveSettings: async (n, t) => { W.how = [n, t]; return n; } },
       ms: { poll: 20, back: 600, soul: 600, tick: 40, attach: 150, settle: 40 }, wait: { look: 15, first: 500, restart: 500, leave: 900 }, page: W.page || {} };
     W.ui = mountAddKb(document.getElementById("addkb"), env);
   };
@@ -157,6 +158,7 @@ const world = (opt) => {
     ok(/420 messages/.test(t) && /stock-backup/.test(t), "learned: says how much was checked and where the copy is"); await tidy(p, "learned"); await shot(p, "2-learned");
     ok(!(await log(p)).includes("replay"), "nothing written before the owner says so");
     ok(await p.evaluate(async () => { const v = JSON.parse(localStorage.getItem("soulhe-addkb-stock-1234-5678")); return atob(v.b64).length === W.stock.length && W.log.some((l) => /^save:.*stock\.bin$/.test(l)); }), "stock firmware kept in the program and in Documents first");
+    ok(await p.evaluate(() => /-learned\.json$/.test(W.how?.[0]) && JSON.parse(W.how[1]).stock.sha256.length === 64), "how it goes back on is kept next to it, for when this program's own memory is cleared");
     await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "proof"); await p.waitForTimeout(350); await tidy(p, "proof"); await shot(p, "2-proof"); await p.evaluate(() => { W.opt.slow = 0; });
     await scr(p, "proofgood"); ok((await log(p)).match(/replay\S*/g).join() === "replay:stock:stock", "the first thing written is the owner's own firmware"); await shot(p, "2-proofgood");
     await main(p); await scr(p, "ready"); await tidy(p, "ready"); await shot(p, "3-ready");
@@ -225,6 +227,28 @@ const world = (opt) => {
     await toLearned(p); await scr(p, "refused"); ok(/could not be kept/.test(await txt(p)), "PC full: stops before the keyboard is touched");
     p = await open({ web: true, none: true }, p); await scr(p, "wait"); await main(p); ok(await p.evaluate(() => W.asked === 1), "in a browser: asks for the keyboard with the browser's own list");
     ok(!p.errs.length, "no page errors " + p.errs);
+    // A4b. closed, or the PC off, in the middle of a write: the keyboard waits
+    // under its updater's USB number, and the wizard still knows it
+    const start = async (q) => { await scr(q, "pick"); await q.click("[data-pick='0']"); };
+    p = await open({}, p); await start(p); await toReady(p); await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "writing"); await p.waitForTimeout(150);
+    p = await open({ stay: true, none: true }, p); await scr(p, "wait"); await p.evaluate(() => W.add(W.updater())); await scr(p, "cut");
+    ok(/was closed before this was finished/.test(await txt(p)), "closed while Soul went on: it knows the waiting keyboard"); await tidy(p, "closed half way");
+    await main(p); await scr(p, "keys"); ok(/replay:updater:soul$/.test(await log(p)), "and finishes it");
+    p = await open({}, p); await start(p); await toLearned(p); await scr(p, "learned"); await p.evaluate(() => { W.opt.slow = 60; }); await main(p); await scr(p, "proof"); await p.waitForTimeout(150);
+    p = await open({ stay: true, none: true }, p); await p.evaluate(() => W.add(W.updater())); await scr(p, "prooffail"); await main(p); await scr(p, "proofgood"); ok(/replay:updater:stock$/.test(await log(p)), "closed during the proof: Try again finishes it");
+    // A4c. another model with the same USB number: nothing learned for the first one counts
+    p = await open({ stay: true, none: true }, p); await p.evaluate(() => { const d = W.maker(); d.productName = "Mystery 75 Pro"; W.add(d); }); await scr(p, "found"); await main(p); await scr(p, "record");
+    ok(/Mystery 75 Pro/.test(await txt(p)) && !/replay/.test(await log(p)), "another model with the same USB number: learned on its own, nothing written");
+    // A4d. two keyboards with Soul: the learned firmware only goes back on its own
+    const board = (id) => p.evaluate((x) => { const k = { serial: async () => x }; W.ui.setPage({ link: () => k, soul: () => ({ setUp: true }) }); }, id);
+    p = await open({}, p); await start(p); await board("0123456789ABCDEF01234567"); await start(p).catch(() => {}); await toReady(p); await main(p); await scr(p, "keys");
+    ok(await p.evaluate(() => JSON.parse(localStorage.getItem("soulhe-addkb-learned-1234-5678")).soul === "0123456789ABCDEF01234567"), "the chip's own number is remembered");
+    await board("FFFF456789ABCDEF01234567"); await p.waitForTimeout(150); await more(p, "Some keys are wrong"); await scr(p, "back"); await main(p); await p.waitForSelector(".akb-say.akb-bad");
+    ok(/another keyboard with Soul/.test(await txt(p)) && !/cmd:d7/.test(await log(p)), "another Soul keyboard: the stock firmware does not go on it");
+    await board("0123456789ABCDEF01234567"); await p.waitForTimeout(150); await main(p); await scr(p, "backdone"); ok(true, "its own: goes back");
+    // A4e. a shared file that is not safe
+    p = await open({ vet: true }, p); await start(p); await scr(p, "found"); await p.click(".akb-fold summary"); await give(() => p.click("[data-open-learned]"), file("x.json", shared)); await p.waitForSelector(".akb-say.akb-bad");
+    ok(/not safe/.test(await txt(p)) && !(await p.evaluate(() => localStorage.getItem("soulhe-addkb-learned-1234-5678"))), "a file that would harm: refused, nothing kept");
     // A5. keyboards that can't
     for (const [vid, pid, name, re, set] of [[0x352d, 0x2382, "A75", /scrambles/, true], [0x1532, 0x02a6, "Huntsman", /never sends them anything/], [0x31e3, 0x1300, "60HE", /too small/], [0x3151, 0x4015, "K86", /no version for the chip/, true]]) {
       p = await open({ none: true }, p); await p.evaluate(([v, q, m]) => { const d = W.maker(); Object.assign(d, { vendorId: v, productId: q, productName: m }); W.add(d); }, [vid, pid, name]); await scr(p, "never");

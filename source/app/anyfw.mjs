@@ -323,7 +323,12 @@ export async function soulFor(o) {
   const id = chipId(o.chip);
   if (!id) return no(`There is no Soul for this chip yet (${o.chip || "chip not known"}).`);
   const chip = CHIPS[id];
-  if (chip.starts !== "any") return fixedFor(id, o.appOrigin >>> 0, o);
+  // A firmware from the very start of the chip is the maker's updater and
+  // program in one: with Soul in its place nothing would take updates any more
+  const at = o.appOrigin >>> 0;
+  if ((o.route || "updater") === "updater" && !o.romUpdater && (at === 0x08000000 || at === 0))
+    return no("This keyboard's firmware starts at the very start of the chip, where its updater is. Soul HE never writes there.");
+  if (chip.starts !== "any") return fixedFor(id, at, o);
   if (o.small === true && chip.small) return soulOne(o, id, true);
   const full = await soulOne(o, id, false);
   if (!chip.small || o.small === false) return full;

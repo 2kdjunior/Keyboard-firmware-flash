@@ -1,7 +1,7 @@
 // Soul HE desktop program: the Soul 68 HE app in its own window, with USB
 // (WebHID) access to keyboards, the bundled firmware, and a stock backup.
 const T0 = Date.now();
-const { app, BrowserWindow, protocol, net, ipcMain: ipc, session, shell, dialog, Tray, Menu } = require("electron");
+const { app, BrowserWindow, protocol, net, ipcMain: ipc, session, shell, dialog, Tray, Menu, powerSaveBlocker } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
@@ -12,6 +12,9 @@ const { registerPcScanIpc } = require("./pcscan");
 const { createBackground } = require("./tray");
 const { registerRecordIpc } = require("./record");
 const { createLog, scrubber, reportText } = require("./logbook");
+const { docsOf, keepFile, createWriting } = require("./keep");
+let docsAt = "";
+const docs = () => docsAt || (docsAt = docsOf(app));
 
 // One copy at a time (2.25): a second copy would fight the first for the
 // keyboard. Opening it again shows the copy that runs (perhaps in the tray).
@@ -22,7 +25,7 @@ const ORIGIN = "app://soul";
 
 // The program's own log (3.0): what went wrong, for "Save a report". It stays
 // on this PC, with names and folders taken out as it is written.
-const scrub = scrubber({ more: [app.getPath("userData"), app.getPath("documents"), process.env.PORTABLE_EXECUTABLE_DIR] });
+const scrub = scrubber({ more: [app.getPath("userData"), docs(), process.env.PORTABLE_EXECUTABLE_DIR] });
 const log = createLog({ dir: path.join(app.getPath("userData"), "logs"), scrub });
 log.write("start", `Soul HE ${app.getVersion()}`);
 process.on("uncaughtException", (e) => log.write("program error", e));
@@ -126,6 +129,9 @@ const PAGE_MAY = new Set(["hid", "usb", "clipboard-sanitized-write"]);
 const CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'";
 
 let mainWin = null;
+// A box in the page is writing to a keyboard: awake, and closing asks first
+const writing = createWriting({ powerSaveBlocker, ask: () => dialog.showMessageBoxSync(mainWin, { type: "warning", buttons: ["Keep going", "Close anyway"], defaultId: 0, cancelId: 0, title: "Your keyboard is being written", message: "Soul HE is still writing to your keyboard.", detail: "If you close it now, the keyboard does not type until this is finished. It would wait for a firmware, and Soul HE can finish it later." }) === 1 });
+ipcMain.handle("writing", (e, on) => writing.set(on === true));
 function createWindow() {
   const win = mainWin = new BrowserWindow({
     width: 1180, height: 900, minWidth: 900, minHeight: 640,
@@ -140,6 +146,8 @@ function createWindow() {
   wc.once("did-finish-load", () => log.write("start", `page ready after ${Date.now() - T0} ms`));
   wc.on("console-message", (e) => { if (e.level === "error") log.write("page error", `${e.message} (${String(e.sourceId).split("/").pop()}:${e.lineNumber})`); });
   wc.on("did-fail-load", (e, code, why, url, main) => { if (main) log.write("page did not open", `${why} ${code}`); });
+  wc.on("did-finish-load", () => writing.set(false));
+  wc.on("will-prevent-unload", (e) => { if (writing.mayLeave()) e.preventDefault(); });   // reload or close: this lets it go
   wc.on("unresponsive", () => log.write("page", "not answering"));
   // A page that crashed comes back by itself, once a minute at most
   let again = 0;
@@ -157,9 +165,11 @@ function createWindow() {
       const n = dialog.showMessageBoxSync(win, { type: "warning", buttons: ["Keep going", "Close anyway"], defaultId: 0, cancelId: 0, title: "The update is still running", message: "Your keyboard's update is still running.", detail: "Closing Soul HE now closes the maker's page too, and can leave the keyboard without firmware." });
       if (n === 0) { e.preventDefault(); return; }
     }
+    if (!writing.mayLeave()) { e.preventDefault(); return; }
     bg.onClose(e, win);
   });
   win.on("closed", () => app.quit());        // a maker's window left open does not keep the program running
+  win.on("query-session-end", (e) => { if (writing.on) e.preventDefault(); });   // Windows says that this program is busy
   win.on("session-end", () => { bg.quitting = true; });   // Windows signing out or shutting down
   win.on("show", () => bg.update());
   win.on("hide", () => bg.update());
@@ -202,7 +212,7 @@ app.whenReady().then(() => {
   bg.update();
 });
 app.on("window-all-closed", () => app.quit());
-app.on("before-quit", () => { bg.quitting = true; recording.quit(); });
+app.on("before-quit", (e) => { if (!writing.mayLeave()) { e.preventDefault(); return; } bg.quitting = true; recording.quit(); });
 app.on("second-instance", () => bg.show());
 
 // Game watcher (off until the page turns it on): the name of the program in
@@ -257,7 +267,7 @@ ipcMain.handle("allow-device", (e, vid, pid) => {
 function saveReport(info = {}) {
   const list = (v) => (Array.isArray(v) ? v : []);
   const text = reportText({ version: app.getVersion(), devices: list(info.devices), usb: list(info.usb), notes: info.notes || "", log: log.tail(200), scrub });
-  const folder = path.join(app.getPath("documents"), "Soul HE", "reports");
+  const folder = path.join(docs(), "Soul HE", "reports");
   fs.mkdirSync(folder, { recursive: true });
   const file = path.join(folder, `soul-he-report-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.txt`);
   fs.writeFileSync(file, text);
@@ -272,7 +282,7 @@ async function reportFromMenu() {
   try { info = await Promise.race([mainWin.webContents.executeJavaScript(SEEN), new Promise((r) => setTimeout(() => r({}), 3000))]); } catch { /* the page is gone: the log says why */ }
   shell.showItemInFolder(saveReport(info));
 }
-const openDocs = (sub) => { const f = path.join(app.getPath("documents"), "Soul HE", sub); fs.mkdirSync(f, { recursive: true }); shell.openPath(f); };
+const openDocs = (sub) => { const f = path.join(docs(), "Soul HE", sub); fs.mkdirSync(f, { recursive: true }); shell.openPath(f); };
 // The menu (press Alt). The usual copy and paste keys come with "Edit".
 const menu = () => Menu.buildFromTemplate([
   { label: "Soul HE", submenu: [
@@ -302,13 +312,13 @@ app.on("will-quit", () => pcScan.stop());
 
 // Read back a file this program saved (stock downloads), to check it
 ipcMain.handle("read-saved", (e, file) => {
-  const root = path.join(app.getPath("documents"), "Soul HE");
+  const root = path.join(docs(), "Soul HE");
   const p = path.normalize(String(file));
   if (!p.startsWith(root + path.sep)) throw new Error("not a file this program saved");
   return new Uint8Array(fs.readFileSync(p));
 });
 ipcMain.handle("show-folder", (e, folder) => {
-  const root = path.join(app.getPath("documents"), "Soul HE");
+  const root = path.join(docs(), "Soul HE");
   const p = path.normalize(String(folder));
   if (p === root || p.startsWith(root + path.sep)) shell.openPath(p);
 });
@@ -317,7 +327,7 @@ ipcMain.handle("show-folder", (e, folder) => {
 // Documents\Soul HE\settings-backup (plain JSON, a name the page picks)
 ipcMain.handle("save-settings", (e, name, text) => {
   if (!/^[\w.-]{1,80}\.json$/.test(name) || typeof text !== "string" || text.length > 1e6) throw new Error("bad settings file");
-  const folder = path.join(app.getPath("documents"), "Soul HE", "settings-backup");
+  const folder = path.join(docs(), "Soul HE", "settings-backup");
   fs.mkdirSync(folder, { recursive: true });
   const file = path.join(folder, name);
   fs.writeFileSync(file, text);
@@ -328,23 +338,20 @@ ipcMain.handle("save-settings", (e, name, text) => {
 // Documents\Soul HE\stock-backup, the Soul file built for it in ...\built
 ipcMain.handle("save-firmware", (e, kind, name, bytes) => {
   const sub = { stock: "stock-backup", built: "built" }[kind];
-  if (!sub || !/^[\w.-]{1,100}\.bin$/.test(String(name)) || !(bytes instanceof Uint8Array) || bytes.length > 1 << 20) throw new Error("bad firmware file");
-  const folder = path.join(app.getPath("documents"), "Soul HE", sub);
-  fs.mkdirSync(folder, { recursive: true });
-  const file = path.join(folder, name);
-  fs.writeFileSync(file, bytes);
-  return file;
+  if (!sub || !/^[\w.-]{1,100}\.bin$/.test(String(name)) || !(bytes instanceof Uint8Array) || bytes.length > 4 << 20) throw new Error("bad firmware file");
+  const folder = path.join(docs(), "Soul HE", sub);
+  return keepFile(folder, name, bytes, { replace: kind === "built" });   // read back from the disk
 });
 
 // Keyboard info as a text file in Documents\Soul HE\keyboard-info, opened in
 // Notepad (or whatever opens .txt files) so it can be read or sent on
 ipcMain.handle("save-info", async (e, name, text) => {
-  if (!/^[\w.-]{1,80}\.txt$/.test(name) || typeof text !== "string" || text.length > 1e6) throw new Error("bad info file");
-  const folder = path.join(app.getPath("documents"), "Soul HE", "keyboard-info");
+  if (!/^[\w.-]{1,80}\.(txt|json)$/.test(name) || typeof text !== "string" || text.length > 1e6) throw new Error("bad info file");
+  const folder = path.join(docs(), "Soul HE", "keyboard-info");
   fs.mkdirSync(folder, { recursive: true });
   const file = path.join(folder, name);
   fs.writeFileSync(file, text.replace(/\r?\n/g, "\r\n"));
-  shell.openPath(file);
+  if (/txt$/.test(name)) shell.openPath(file); else shell.showItemInFolder(file);   // .json: to pass on
   return file;
 });
 
@@ -358,7 +365,7 @@ ipcMain.handle("download-stock", async (e, vid, boot, name = "", given = []) => 
   if (vid !== 0x373b || !Number.isInteger(boot) || boot < 0 || boot > 0xffff) throw new Error("not a MadLions keyboard");
   const ok = Array.isArray(given) && given.length <= 6 && given.every((m) => typeof m === "string" && /^[A-Za-z0-9-]{1,32}$/.test(m));
   const marks = ok && given.length ? given : /60|63/.test(String(name)) ? ["Mad60", "Mad68"] : ["Mad68", "Mad60"];
-  const folder = path.join(app.getPath("documents"), "Soul HE", "stock-backup");
+  const folder = path.join(docs(), "Soul HE", "stock-backup");
   fs.mkdirSync(folder, { recursive: true });
   const files = [];
   const model = String(name).replace(/^MADLIONS /, "").replace(/[^\w]+/g, "-");
@@ -375,8 +382,7 @@ ipcMain.handle("download-stock", async (e, vid, boot, name = "", given = []) => 
         const bin = await net.fetch(entry.file);
         if (!bin.ok) continue;
         const dest = path.join(folder, `${model || mark}_${suffix.replace(/[/-]/g, "")}_v${String(entry.version).replace(/[^\w.]/g, "")}.bin`);
-        fs.writeFileSync(dest, Buffer.from(await bin.arrayBuffer()));
-        files.push(dest);
+        files.push(keepFile(folder, path.basename(dest), Buffer.from(await bin.arrayBuffer())));
       }
     }
     if (files.length) break;

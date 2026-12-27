@@ -478,6 +478,7 @@ import { BOARD } from "./board.js";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
 import { checkFirmwareFile } from "./fwcheck.mjs";
 import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
+import { onlyOne } from "./safewrite.mjs";   // no sleep, no closing while a keyboard is written; one keyboard at a time
 import { readStockBoard } from "./boardread.mjs";
 import { blockFromRead, patchFirmware, parseBlock, boardFromBlock } from "./boardpatch.mjs";
 import { FIRMWARE_V1, FIRMWARE_AT32, FIRMWARE_CASEFREE } from "./devices.mjs";
@@ -1621,6 +1622,12 @@ async function install(k, bytes, update = false) {
   busy = true;
   flashShow(true, `Installing ${file.version}`, 0, "Switching the keyboard to update mode");
   const isUpdater = (d) => d.vendorId === target.vid && d.productId === target.boot && hasPage(d, UPDATER_USAGE.usagePage);
+  try {
+    const all = await hidDevices(), waiting = all.filter(isUpdater);
+    if (k.kind === "updater") onlyOne(waiting, "plugged in and in update mode");
+    else if (waiting.length) throw new Error("Another keyboard is plugged in and in update mode. Unplug it first, so the right one gets the firmware. Nothing was written.");
+    else onlyOne(all.filter((d) => d.vendorId === k.vendorId && d.productId === k.productId && hasPage(d, k.kind === "soul" ? SOUL_USB.usagePage : STOCK_RAW.usagePage)), "plugged in that look the same on USB");
+  } catch (e) { busy = false; flashShow(false); throw e; }
   if (k.kind !== "updater") {
     if (k.kind === "soul") {
       const d = kbDevice || k.devices.find((x) => hasPage(x, SOUL_USB.usagePage));
