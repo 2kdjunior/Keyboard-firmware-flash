@@ -78,9 +78,10 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
   await page.click("#caldone");
   await page.waitForSelector("#caluse");
   const res = await text(page, "#calibbox");
+  if (process.env.SHOW) console.log(res.slice(0, 900));
   ok(/10\s*noisy/.test(res) && /1\s*not pressed all the way/.test(res) && /1\s*read differently/.test(res), "result: 10 noisy (bottom row), 1 not pressed all the way, 1 reads differently");
   ok(/Not pressed all the way: N/.test(res) && /Reads differently from the others: I/.test(res) && /moving lighting effect/.test(res), "result in plain words");
-  ok((await page.$$("#calmini .mk")).length === 68, "result picture: 68 keys");
+  ok((await page.$$("#kb .k:is(.mk-ok, .mk-some, .mk-bad)")).length === 68, "result picture: 68 keys");
   const row = async (name) => page.$$eval("#calibbox tbody tr", (rs, n) => rs.map((r) => [...r.cells].map((c) => c.textContent)).find((c) => c[0] === n), name);
   ok((await row("Space"))[5] === "1.82 mm", "nothing changed before Use these points");
   ok(await page.isChecked('input[name=calmode][value="raise"]'), "keeps the keys that are fine unless you ask for all of them");

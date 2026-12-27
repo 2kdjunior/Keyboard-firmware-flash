@@ -337,8 +337,8 @@ const mock = ({ mode, variant }) => {
   await p.fill("#val", "120");
   const L0 = br ? parseL(await br.line("L")) : null;
   await p.click("#rgbsave");
-  await p.waitForFunction(() => /Lighting saved/.test(document.querySelector("#status").textContent), null, { timeout: 10000 });
-  ok(true, "Lighting saved");
+  await p.waitForFunction(() => /Lights saved/.test(document.querySelector("#status").textContent), null, { timeout: 10000 });
+  ok(true, "Lights saved");
   if (br) {
     const viaBridge = (await p.evaluate(() => window.__log)).includes("rgb-bridge");
     if (viaBridge) {

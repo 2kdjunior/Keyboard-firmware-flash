@@ -703,15 +703,20 @@ export function createAt32UI(ctx) {
     const saved = lt.info.saved;
     box.innerHTML = `<h4>Lights</h4>
       <p class="note" style="margin:0" id="lwhat">${saved
-        ? `The lights are set up: ${lt.info.count} light${lt.info.count === 1 ? "" : "s"}. Pick the effect and colour above.`
-        : "This keyboard's lights are off: Soul doesn't know how they are wired yet. Finding them takes a few minutes. Soul turns the lights on and asks what you see, then lights one light at a time and you press the key under it. The keys still type while you do this, so keep this window in front."}</p>
+        ? `The lights are set up: ${lt.info.count} light${lt.info.count === 1 ? "" : "s"}. Pick a light effect above.`
+        : "This keyboard's lights are off: Soul doesn't know how they are wired yet. Finding them takes a few minutes and has three steps:"}</p>
+      <ol class="lsteps${saved ? " hidden" : ""}" id="lsteps">
+        <li>Soul turns the lights on. You say if you see them.</li>
+        <li>You say which colour you see.</li>
+        <li>One light comes on at a time. Press the key under it. The keys still type, so keep this window in front.</li>
+      </ol>
       <div class="row" style="margin-top:8px">
         <button id="lstart" class="${saved ? "" : "primary"}">${saved ? "Find the lights again" : "Find the lights"}</button>
         ${saved ? `<button id="lforget">Forget the lights</button>` : ""}
       </div>
       <div id="lstage" class="hidden" style="margin-top:10px">
         <div class="bar"><i id="lbar"></i></div>
-        <p id="lask" style="font-size:18px;margin:6px 0"></p>
+        <p id="lask" role="status" style="font-size:18px;margin:6px 0"></p>
         <div id="lpic" style="position:relative;margin:8px 0"></div>
         <div class="row hidden" id="lbtns">
           <button id="lnokey">No key under this light</button>
@@ -742,7 +747,7 @@ export function createAt32UI(ctx) {
     const what = !able ? `Soul can light this keyboard, but it needs a newer Soul AT32 on it (${CHIP_VERSION} or later). To put it on: press Update on this page. Its keys stay set up.`
       : !saved ? "This keyboard's lights are off. Soul already knows where they all are, so there is nothing to find."
       : lt.info.state === STATE.UNUSED ? `The lights are saved on the keyboard, but they are not on: ${lightReason(lt.info.reason)}.`
-      : `The lights are set up: ${lt.info.count} lights. Pick the effect and colour above.`;
+      : `The lights are set up: ${lt.info.count} lights. Pick a light effect above.`;
     box.innerHTML = `<h4>Lights</h4>
       <p class="note" style="margin:0" id="lwhat">${esc(what)}</p>
       ${able ? `<div class="row" style="margin-top:8px">
@@ -750,7 +755,7 @@ export function createAt32UI(ctx) {
         ${saved ? `<button id="lforget">Turn the lights off for good</button>` : ""}
       </div>
       <div id="lstage" class="hidden" style="margin-top:10px">
-        <p id="lask" style="font-size:18px;margin:6px 0"></p>
+        <p id="lask" role="status" style="font-size:18px;margin:6px 0"></p>
         <p class="note" id="lnote"></p>
       </div>
       <div class="row${saved ? "" : " hidden"}" id="lrepbox" style="margin-top:8px">
@@ -788,7 +793,7 @@ export function createAt32UI(ctx) {
     showLights();
     await ctx.onLights?.();
     if (seen) {
-      status(`The lights are on: ${count} lights, ${matched} keys lit. Pick the effect and colour above.`, "ok");
+      status(`The lights are on: ${count} lights, ${matched} keys lit. Pick a light effect above.`, "ok");
       return;
     }
     $("lstage").classList.remove("hidden");
@@ -831,8 +836,18 @@ export function createAt32UI(ctx) {
     el.style.height = maxY + "px"; el.style.width = maxX + "px";
   }
 
+  // Which of the three steps the search is at (3: past the last one)
+  const lightStep = (n) => {
+    $("lsteps")?.classList.remove("hidden");
+    $("lsteps")?.querySelectorAll("li").forEach((li, i) => {
+      li.classList.toggle("now", i === n); li.classList.toggle("done", i < n);
+      if (i === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+    });
+  };
+
   async function findLights() {
     if (!lt) return;
+    lightStep(0);
     const { lights } = lt;
     $("lstart").disabled = true;
     $("lforget")?.setAttribute("disabled", "");
@@ -876,8 +891,10 @@ export function createAt32UI(ctx) {
     }
     $("lbar").style.width = "35%";
     $("lask").textContent = "Found the lights. Now the colours.";
+    lightStep(1);
     const order = await lights.findOrder(pin, ask);
     // One light at a time: press the key under it
+    lightStep(2);
     $("lbtns").classList.remove("hidden");
     const numKeys = lt.blk.numKeys;
     const max = lights.max;
@@ -886,6 +903,8 @@ export function createAt32UI(ctx) {
       $("lask").innerHTML = `Light ${i + 1} is on. Press the key under it, all the way down, then let go.`;
       $("lnote").textContent = why.taken !== undefined ? `${keyLabel(why.taken)} already has a light. Press the key under light ${i + 1}, or press No key under this light.`
         : i > 0 && ledKey[i - 1] !== undefined ? (ledKey[i - 1] >= 0 ? `Light ${i}: under ${keyLabel(ledKey[i - 1])}.` : `Light ${i}: no key.`) : "";
+      const left = numKeys - new Set(ledKey.slice(0, i).filter((k) => k >= 0)).size;
+      if (why.taken === undefined) $("lnote").textContent += `${i > 0 ? " " : ""}${left > 0 ? `${left} key${left === 1 ? "" : "s"} without a light yet.` : "Every key has a light. If no light is on now, press There's no light on now."}`;
       drawLightPic(ledKey, i);
       $("lback").disabled = i === 0;
       if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
@@ -918,7 +937,7 @@ export function createAt32UI(ctx) {
     if (!lt.info.saved || !back?.checkOk) throw new LightError("The keyboard did not keep the lights. Try again.");
     const under = mapped.ledKey.filter((k) => k >= 0).length;
     $("lbar").style.width = "100%";
-    status(`Lights saved: ${mapped.count} light${mapped.count === 1 ? "" : "s"}, ${under} under keys. Pick the effect and colour above.`, "ok");
+    status(`Lights saved: ${mapped.count} light${mapped.count === 1 ? "" : "s"}, ${under} under keys. Pick a light effect above.`, "ok");
     showLights();
     await ctx.onLights?.();
   }

@@ -88,7 +88,7 @@ export function createTryIt(ctx) {
     return t - seen < 1500;
   }
   // Runs while this page is in view, and only then
-  const wanted = () => !!box && ctx.page === "keys" && !!ctx.kb && !document.hidden;
+  const wanted = () => !!box && ctx.page() === "keys" && !!ctx.kb && !document.hidden;
   function look() {
     clearTimeout(timer);
     const my = ++gen;

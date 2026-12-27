@@ -30,7 +30,7 @@ export function createFirstRun(ctx) {
       ${ctx.v208 ? `<span class="${cls("check")}"><i>2</i>Check my keys (20 seconds)</span>` : ""}<span class="grow"></span>
       <button class="small" id="firstskip" type="button">${step === "setup" && ctx.v208 ? `Keep ${setup() || "my settings"}, next` : "Done"}</button>`;
     $("firstskip").addEventListener("click", () => (step === "setup" ? next() : stop()));
-    if (step === "check" && ctx.page === "keys" && !box.contains(calib)) box.append(calib);
+    if (step === "check" && ctx.page() === "keys" && !box.contains(calib)) box.append(calib);
   }
   function next() { step = ctx.v208 ? "check" : ""; draw(); }
   function stop() { step = ""; draw(); }
@@ -41,7 +41,7 @@ export function createFirstRun(ctx) {
   calib.addEventListener("calibused", stop);
   return {
     start() { step = "setup"; draw(); },
-    page() { if (step) { if (ctx.page !== "keys") back(); draw(); } },
+    page() { if (step) { if (ctx.page() !== "keys") back(); draw(); } },
     refresh() { if (step === "setup") draw(); }, connect() {},
     stop,
   };

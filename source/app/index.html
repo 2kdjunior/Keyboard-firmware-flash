@@ -82,8 +82,8 @@
   <div id="caliboffer"></div><!-- 2.08: Check my keys, offered after an install -->
   <section id="keytest" class="auto hidden" aria-labelledby="keytesttitle">
     <h4 id="keytesttitle">Press every key once</h4>
-    <p class="note" style="margin:0">Each key turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p>
-    <details class="tuck"><summary>Why test?</summary><p class="note">Soul was set up for this keyboard from its own stock firmware. Press every key once: each one turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p></details>
+    <p class="note" style="margin:0">Each key turns green on the picture when the keyboard sees it. <span id="keytestelse">If a key stays grey, or the wrong key lights up, put the stock firmware back.</span></p>
+    <details class="tuck" id="keytestwhy"><summary>Why test?</summary><p class="note">Soul was set up for this keyboard from its own stock firmware. Press every key once: each one turns green on the picture below when the keyboard sees it. If a key stays grey, or the wrong key lights up, put the stock firmware back.</p></details>
     <p style="margin:12px 0 12px"><b id="keytestcount">0 keys seen</b></p>
     <div class="row">
       <button id="keytestdone" class="primary">All keys work</button>
@@ -401,22 +401,20 @@
   <!-- Live -->
   <section data-panel="live" class="hidden">
     <h3 class="sr">Test keys</h3>
-    <div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:nowrap;gap:24px">
-      <p class="note" style="margin:0">Press keys and watch them fill on the picture: blue when pressed, purple when Intent Trigger fired it.</p>
-      <button id="livebtn" style="white-space:nowrap" disabled>Start live view</button>
-    </div>
     <div id="travelbox" class="f8-box"></div><!-- travel graph (travel.mjs) -->
+    <button id="livebtn" class="small" disabled>Start live view</button>
     <p class="note" id="bumpline">Desk-knock guard on now: <b id="bumpnow">No</b>. Knocks caught since plugged in: <b id="bumptrips">0</b>.</p>
   </section>
 
   <!-- Test: check keys -->
   <section data-panel="check" class="hidden">
     <h3 class="sr">Check keys</h3>
-      <div class="lrow"><div><b>Test every key</b><small>Press each key once and watch it turn green.</small></div><button id="keytestopen" disabled>Test every key</button></div>
-      <div class="lrow"><div><b>Recalibrate</b><small>Take your hands off the keyboard first. Keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
-      <div class="auto f8-box" id="calibbox"></div><!-- 2.08: Check my keys (calib.mjs) -->
-      <div id="switchbox" class="hidden"></div><!-- 3.0: your switches (switchpick.mjs) -->
-    <div id="ghostbox" class="auto f8-box"></div><!-- 2.18: lowest point and ghost check (ghostcheck.mjs) -->
+    <div class="lrow"><div><b>Does every key work?</b><small id="keytestverdict">Press each key once and watch it turn green.</small></div><button id="keytestopen" disabled>Test every key</button></div>
+    <div class="f8-box" id="calibbox"></div><!-- is any key noisy or weak (calib.mjs) -->
+    <div class="f8-box" id="ghostbox"></div><!-- ghost check (ghostcheck.mjs) -->
+    <div id="switchbox" class="hidden"></div><!-- 3.0: your switches (switchpick.mjs) -->
+    <div class="lrow"><div><b>Did you move, clean or change a switch?</b><small>Take your hands off first. The keys read their resting level again.</small></div><button id="recal" disabled>Recalibrate the keys</button></div>
+    <div class="lrow"><div><b>Asking someone for help?</b><small>A text file with what these checks found. Never what you typed.</small></div><button id="testreport">Save a report</button></div>
   </section>
 
   <!-- Test: what fired and why -->
@@ -442,12 +440,20 @@
   <section data-panel="light" class="hidden">
     <h2 class="sr">Lights</h2>
     <div class="lightgrid">
-        <div class="row"><label for="eff">Effect</label><select id="eff" class="wide"></select></div>
-        <div class="row"><label for="hue">Colour</label><input type="range" id="hue" min="0" max="255"></div>
+      <div>
+        <div class="fxtabs"><b id="fxname">Effect</b><span class="seg" id="fxgroups" role="group" aria-labelledby="fxname"></span></div>
+        <div class="fxlist" id="fxlist" role="group" aria-label="Effects"></div>
+        <select id="eff" class="sr" aria-hidden="true" tabindex="-1"></select>
+      </div>
+      <div class="lightset">
         <div class="row"><label for="val">Brightness</label><input type="range" id="val" min="0" max="255"></div>
+        <div class="row"><label for="hue" id="huename">Colour</label><input type="range" id="hue" min="0" max="255"></div>
         <div class="row"><label for="sat">Colour strength</label><input type="range" id="sat" min="0" max="255"></div>
-        <div class="row"><label for="spd">Speed</label><input type="range" id="spd" min="0" max="255"></div>
-        <div class="row"><span></span><span><button id="rgbsave" class="primary" disabled>Save lights</button></span></div>
+        <div class="row"><label for="spd" id="spdname">Speed</label><input type="range" id="spd" min="0" max="255"></div>
+        <div class="row"><label for="lightidle">Go dark after</label><span><select id="lightidle"><option value="0">Never</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option></select></span></div>
+        <div class="lightsave"><button id="rgbsave" class="primary" disabled>Save lights</button><span class="note" id="lightdirty" role="status"></span></div>
+      </div>
+      <div id="lightnoise"></div>
     </div>
     <section id="lightbox" class="auto hidden" aria-label="Set up the lights"></section><!-- Soul AT32: find the lights, forget them (at32ui.mjs) -->
   </section>
@@ -485,6 +491,7 @@ import { retireTournament, GONE_TEXT, STUCK_TEXT } from "./tournoff.mjs";
 import { identify, KEYBOARDS, FIRMWARE, STATUS_TEXT, SOUL_USB, MADLIONS_VID, OTHER_VENDORS, OTHER_BOARDS, KNOWN_VIDS } from "./devices.mjs";
 import { parseFirmware, writeImage, hidExchange, stockToUpdaterPacket, UPDATER_USAGE, STOCK_RAW } from "./flasher.mjs";
 import { BOARD } from "./board.js";
+import { createLights } from "./lightsui.mjs";
 import { STOCK_HID, stockExchange, readStock, stockToSoul, looksRight } from "./stock.mjs";
 import { checkFirmwareFile } from "./fwcheck.mjs";
 import "./sendguard.mjs";   // never sends a forbidden command (e.g. anything to Razer)
@@ -602,8 +609,8 @@ drawKeyboard();
 function fitKb() {
   const box = document.querySelector("#kbsec .kbscroll"), el = $("kb");
   if (!box || !box.clientWidth) return;
-  const most = innerHeight < 760 ? 0.86 : innerHeight >= 1000 ? 1.2 : 1;
-  el.style.zoom = Math.min(most, (box.clientWidth - 24) / kbW, (innerHeight * 0.38) / kbH).toFixed(3);
+  const most = innerHeight < 760 ? 0.86 : innerHeight >= 1300 && innerWidth >= 1900 ? 1.6 : innerHeight >= 1000 ? 1.2 : 1;
+  el.style.zoom = Math.min(most, (box.clientWidth - 24) / kbW, (innerHeight * (innerHeight < 800 ? 0.31 : 0.38)) / kbH).toFixed(3);
 }
 new ResizeObserver(fitKb).observe(document.querySelector("#kbsec .kbscroll"));
 addEventListener("resize", fitKb);
@@ -766,9 +773,12 @@ function paintKeys() {
   // The legend names only what is on the picture
   document.querySelectorAll("[data-leg]").forEach((e) => e.classList.toggle("hidden", !document.querySelector("#kb ." + e.dataset.leg)));
   paintOnNow();
-  const names = [...sel].sort((a, b) => a - b).map(keyName);
   for (const h of paintHooks) h();
-  $("selinfo").innerHTML = page === "light" ? (document.body.classList.contains("nolights") ? "" : "The keys show the colour and brightness you pick.")
+  paintSelInfo();
+}
+function paintSelInfo() {
+  const names = [...sel].sort((a, b) => a - b).map(keyName);
+  $("selinfo").innerHTML = page === "light" ? lights?.say() ?? ""
     : page === "check" || page === "fired" || page === "bygame" ? ""
     : sel.size ? `<span class="picked">${sel.size} key${sel.size > 1 ? "s" : ""} picked</span>${sel.size <= 10 ? ": " + names.join(" ") : ""}`
     : page === "keys" ? `<span class="picked">Changing all ${N} keys.</span> Click keys to change only those.`
@@ -777,6 +787,8 @@ function paintKeys() {
 }
 
 function pick(k, range) {
+  if (page === "fired") return eventLog.pickKey?.(k);
+  if (!PICK_PAGES.has(page) && page !== "live" && !lights?.painting()) return;   // nothing to pick for here
   if (remap.on) { sel.delete(k) || sel.clear(); range = false; }   // one key at a time
   if (range && lastClick !== null) {
     const [a, b] = [Math.min(lastClick, k), Math.max(lastClick, k)];
@@ -808,7 +820,9 @@ const PICK_PAGES = new Set(["keys", "keymap", "socd", "extras"]);   // where a c
 function showKb() {
   const pic = KB_PAGES.has(page), b = document.body.classList;
   $("kbsec").classList.toggle("hidden", !pic);
-  b.toggle("nopic", !pic); b.toggle("nopick", !PICK_PAGES.has(page)); b.toggle("nobar", pic && !GROUPS[groupOf(page)]);
+  b.toggle("nopic", !pic); b.toggle("nopick", !PICK_PAGES.has(page) && !(page === "light" && lights?.painting())); b.toggle("nobar", pic && !GROUPS[groupOf(page)]);
+  const small = pic && document.querySelector(".subtabs:not(.hidden)");   // these share the line under the picture
+  $("kbsec").style.setProperty("--subw", small ? `${small.offsetWidth + 20}px` : "0px");
   b.toggle("plaincaps", ["keymap", "light", "check", "fired", "bygame"].includes(page));
 }
 // Called with the new page's name on every page change (cards that stop when you leave)
@@ -829,8 +843,9 @@ function goPage(name) {
   // Each page reads the picture its own way (Keys: what they do; Test: depth)
   if (was !== name) paintKeys();
   // Test keys starts watching by itself (not during the key test, which has its own)
-  if (name === "live" && kb && !liveOn && !keyTestOn && !livePaused) toggleLive();
-  if (name !== was) window.scrollTo({ top: 0 });
+  if (keyTestOn && name !== "check") keyTest(false);
+  if (name === "live" && kb && !liveOn && !livePaused) toggleLive();
+  if (name !== was) document.querySelector(".app").scrollTop = 0;
   for (const w of pageWatchers) w(name);
 }
 document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => goPage(b.dataset.tab)));
@@ -839,7 +854,8 @@ document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click
 // picture. While it is on, key presses don't reach this window (a Space or
 // Enter would otherwise press the focused button).
 let pressPick = false;
-const swallowKeys = (e) => { if (pressPick) { e.preventDefault(); e.stopPropagation(); } };
+const checks = [];   // the checks on the Test page that ask for key presses (busy while they do)
+const swallowKeys = (e) => { if (pressPick || (keyTestOn && keyTestLeft().length) || checks.some((c) => c.busy)) { e.preventDefault(); e.stopPropagation(); } };
 window.addEventListener("keydown", swallowKeys, true); window.addEventListener("keypress", swallowKeys, true);
 function togglePressPick() {
   pressPick = !pressPick && !!kb;
@@ -1353,6 +1369,7 @@ async function toggleLive() {
     if (!liveOn) return;
     try {
       const l = await kb.live();
+      if (!liveOn) return;   // left the page while the answer was on its way
       travel.feed(l);
       l.forEach((s, k) => {
         const d = keyEls[k]; if (!d) return;
@@ -1383,23 +1400,8 @@ $("kcset").addEventListener("click", async () => {
   await setKeycode(+$("kc").value);
 });
 
-// Lighting
-const effName = (e) => { const t = e.replace("RGB_EFFECT_", "").replace(/_/g, " ").toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
-$("eff").innerHTML = BOARD.effects.map((e, i) => `<option value="${i}">${effName(e)}</option>`).join("");
-// The picture shows the colour at the chosen brightness (plain when it is off)
-function paintLight() {
-  const h = (+$("hue").value / 255) * 360, sa = (+$("sat").value / 255) * 100, v = +$("val").value / (+$("val").max || 255);
-  const off = +$("eff").value === 0 || v === 0;
-  // on the big picture: the colour, as strong as it is bright
-  $("kb").style.setProperty("--lit", `hsl(${h.toFixed(0)} ${sa.toFixed(0)}% 55%)`);
-  $("kb").style.setProperty("--litp", off ? "0%" : `${(20 + 75 * v).toFixed(0)}%`);
-}
-for (const id of ["eff", "val", "spd", "hue", "sat"]) $(id).addEventListener("input", paintLight);
-let rgbRange = 255;
-$("rgbsave").addEventListener("click", async () => {
-  await kb.setRgb({ effect: +$("eff").value, hue: +$("hue").value, sat: +$("sat").value, val: +$("val").value, speed: +$("spd").value, range: rgbRange });
-  status("Lighting saved.", "ok");
-});
+// Lighting: lightsui.mjs (made below, with the other features)
+let lights = null;
 
 // Keyboard
 $("recal").addEventListener("click", async () => { await kb.cmd(4); status("Recalibrated. Keys read their resting level again.", "ok"); calib.offer("recal"); });
@@ -2093,31 +2095,51 @@ async function autoInstall() {
 }
 
 // Key test after an auto-build: every key the keyboard reports turns green
-let keyTestOn = false;
-function keyTest(on) {
+let keyTestOn = false, keyTestResult = null, keyTestSeen = new Set(), keyTestLast = false;
+// fresh: right after an install (then the way back is offered too)
+function keyTest(on, fresh = false) {
   keyTestOn = on;
   document.body.classList.toggle("keytesting", on);
-  // The test box sits right above the keyboard picture, so it opens Watch keys
-  if (on) { $("pagebar").after($("keytest")); goPage("live"); }
+  // The test box takes the place of the list of checks, under the picture
+  if (on) { $("pagebar").after($("keytest")); goPage("check"); }
   $("keytest").classList.toggle("hidden", !on);
+  for (const id of ["keytestwhy", "keytestback"]) $(id).classList.toggle("hidden", !fresh);
+  $("keytestelse").textContent = fresh ? "If a key stays grey, or the wrong key lights up, put the stock firmware back." : "";
+  $("keytestdone").textContent = fresh ? "All keys work" : "Done";
   showKb();
   for (const d of keyEls) d?.classList.remove("tested");
   if (!on) return;
-  const seen = new Set();
+  keyTestLast = fresh;
+  const seen = keyTestSeen = new Set();
   const tick = async () => {
-    if (!keyTestOn || !kb) return;
+    if (!keyTestOn || !kb || keyTestSeen !== seen) return;
     try {
       (await kb.live()).forEach((st, k) => {
         if ((st.pressed || st.travel > 60) && !seen.has(k)) { seen.add(k); keyEls[k]?.classList.add("tested"); }
       });
-      $("keytestcount").textContent = seen.size >= N ? `All ${N} keys seen. If each lit up where you pressed, the keyboard is ready.` : `${seen.size} of ${N} keys seen`;
+      const left = keyTestLeft();
+      $("keytestcount").textContent = !left.length ? `All ${N} keys seen. ${fresh ? "If each lit up where you pressed, the keyboard is ready." : "Every key works."}`
+        : `${seen.size} of ${N} keys seen${left.length <= 10 ? `. Left: ${left.map(keyName).join(", ")}` : ""}`;
     } catch { /* keyboard went away */ }
     setTimeout(tick, 40);
   };
   tick();
 }
+const keyTestLeft = () => [...Array(N).keys()].filter((k) => !keyTestSeen.has(k));
+function paintKeyTest() {
+  const r = keyTestResult, miss = r?.missing || [];
+  $("keytestverdict").innerHTML = !r ? "Press each key once and watch it turn green." : !miss.length ? `<span class="ok">Yes, all ${N} keys work.</span>`
+    : `<span class="warn">${miss.length} key${miss.length > 1 ? "s" : ""} did not answer${miss.length <= 8 ? `: ${miss.map(keyName).join(", ")}` : ""}.</span> Press the switch in firmly, recalibrate, then test again.`;
+}
 $("keytestopen").addEventListener("click", () => keyTest(true));
-$("keytestdone").addEventListener("click", () => { keyTest(false); localStorage.removeItem(KEYTEST_KEY); const more = !$("importbox").classList.contains("hidden"); goPage(more ? "home" : "keys"); status(`Key test done. Next: ${more ? "bring your settings across" : "pick a quick setup"}.`, "ok"); });
+$("keytestdone").addEventListener("click", () => {
+  const fresh = keyTestLast;
+  keyTestResult = keyTestSeen.size ? { missing: fresh ? [] : keyTestLeft() } : null;
+  keyTest(false); paintKeyTest(); paintKeys();
+  if (!fresh) return;
+  localStorage.removeItem(KEYTEST_KEY);
+  const more = !$("importbox").classList.contains("hidden"); goPage(more ? "home" : "keys"); status(`Key test done. Next: ${more ? "bring your settings across" : "pick a quick setup"}.`, "ok");
+});
 $("keytestback").addEventListener("click", async () => {
   const list = (await findKeyboards()).filter((x) => x.kind === "soul");
   keyTest(false);
@@ -2433,7 +2455,8 @@ async function at32LightTab(reload = false) {
   paintKeys();
   if (on && reload) {
     const rgb = await kb.rgb().catch(() => null);
-    if (rgb) { $("eff").value = rgb.effect; $("val").max = rgb.max; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range; paintLight(); }
+    if (rgb) await lights.show(rgb);
+    lights.page(page); paintRanges();
   }
 }
 // Soul AT32 on high-speed USB: the polling rate (Settings page). A new rate
@@ -2477,6 +2500,27 @@ $("addother").addEventListener("click", boxes);
 navigator.usb?.addEventListener("connect", boxes);
 pageWatchers.push((name) => { if (name === "home") boxes(); });
 
+// Checks colour the big picture: fn(k) gives { cls, text, title } (ok, some,
+// bad, done, part, ask), null takes the colours off again (who: only its own)
+let markFn = null, markWho = "";
+const MARKS = ["ok", "some", "bad", "done", "part", "ask"].map((c) => "mk-" + c);
+function paintMarks() {
+  keyEls.forEach((el, k) => {
+    const m = markFn(k) || {};
+    el.classList.remove(...MARKS); if (m.cls) el.classList.add("mk-" + m.cls);
+    el.querySelector(".sub").textContent = m.text || "";
+    el.title = m.title || keyName(k);
+  });
+}
+function markKeys(fn, who = "") {
+  if (!fn && who !== markWho) return;
+  markFn = fn; markWho = fn ? who : "";
+  document.body.classList.toggle("marked", !!fn);
+  if (fn) paintMarks(); else { for (const el of keyEls) el?.classList.remove(...MARKS); paintKeys(); }
+}
+paintHooks.push(() => { if (markFn) paintMarks(); });
+pageWatchers.push(() => markKeys(null, markWho));
+
 // Soul 2.08 features (travel.mjs, calib.mjs, presets.mjs, guard.mjs,
 // share.mjs, watcher.mjs): what they may read and call on this page
 const ctx208 = {
@@ -2486,15 +2530,20 @@ const ctx208 = {
   get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
   get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get socdAll() { return socdAll; }, get multi() { return multi; }, get aks() { return aks; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
-  keyName, label, lowestOn, lpPoint, loadProfile, goPage, undoAll, get page() { return page; }, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
+  keyName, label, lowestOn, lpPoint, loadProfile, goPage, undoAll, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
+  page: () => page, keyEls: () => keyEls, mark: markKeys,
+  // Actuation with this one key picked
+  openKey(k) { sel = new Set([k]); goPage("keys"); paintKeys(); fillKeyPanel(); },
   get numProfiles() { return $("profile").options.length || 1; },
   // after a whole-keyboard restore: lighting as the keyboard has it now
   async afterRestore() {
     const rgb = await kb.rgb().catch(() => null);
-    if (rgb && rgb.count) { $("eff").value = rgb.effect; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range; paintLight(); }
+    if (rgb && rgb.count) { await lights.show(rgb); paintRanges(); }
   },
   async showProfile(p) { profile = p; $("profile").value = p; await loadProfile(); },
 };
+lights = createLights(Object.create(ctx208, { repaint: { value: () => { showKb(); if (page === "light") paintSelInfo(); } } }));
+pageWatchers.push((name) => lights.page(name));
 const travel = createTravelGraph(ctx208), calib = createCalib(ctx208);
 // 2.25: the Windows key lock, which Switch by game can set per game
 const winLock = createWinLock(ctx208);
@@ -2555,7 +2604,9 @@ pageWatchers.push(async (name) => {
 import { createSettingsCost } from "./settingscost.mjs";
 f208.push(createSettingsCost(Object.create(ctx208, { kpInfo: { value: () => kpInfo() }, socdAll: { get: () => socdAll } })));
 // Lowest point and ghost check, reads only (ghostcheck.mjs, Test page)
-import { createGhostCheck } from "./ghostcheck.mjs"; f208.push(createGhostCheck(ctx208));
+import { createGhostCheck } from "./ghostcheck.mjs";
+const ghost = createGhostCheck(ctx208);
+f208.push(ghost); checks.push(calib, ghost); pageWatchers.push((name) => { calib.page(name); ghost.page(name); });
 // 3.0: which switches are in the keyboard, for real mm (switchpick.mjs, Test page)
 import { createSwitchPick } from "./switchpick.mjs";
 f208.push(createSwitchPick(Object.create(ctx208, { useCurve: { value: useCurve }, setTravel: { value: async (s) => {
@@ -2565,7 +2616,15 @@ f208.push(createSwitchPick(Object.create(ctx208, { useCurve: { value: useCurve }
 } } })));
 // Soul 2.10 tools: what fired and why, USB link, Windows check
 import { createTools210 } from "./tools210.mjs";
-f208.push(...createTools210(ctx208));
+const [eventLog, ...tools210] = createTools210(ctx208);
+f208.push(eventLog, ...tools210); pageWatchers.push((name) => eventLog.page(name));
+import { testReport, saveText } from "./testreport.mjs";
+$("testreport").addEventListener("click", async () => {
+  try {
+    const text = testReport(ctx208, { keyTest: keyTestResult, calib, ghost, events: eventLog, firmware: $("devfw").textContent, program: document.title, settings: setupName() === "Custom" ? "own setup" : setupName() });
+    status(await saveText(ctx208, `keyboard-report-${new Date().toISOString().slice(0, 10)}.txt`, text), "ok");
+  } catch (e) { status("The report was not saved: " + e.message, "bad"); }
+});
 f208.push({ connect: () => { kept.connect(); }, refresh() {} });
 // 2.10: 8000 Hz on the MAD68 HE Limited (usbspeed.mjs, command 0xB7)
 import { createUsbSpeed } from "./usbspeed.mjs";
@@ -2828,7 +2887,7 @@ async function start(transport, isPretend, device = null) {
   await loadProfile();
   // Soul AT32: lighting once the lights are found (at32LightTab)
   const rgb = await kb.rgb().catch(() => ({ effect: 0, max: 0, val: 0, speed: 0, hue: 0, sat: 0, range: 0, none: true }));
-  $("eff").value = rgb.effect; $("val").max = rgb.max; $("val").value = rgb.val; $("spd").value = rgb.speed; $("hue").value = rgb.hue; $("sat").value = rgb.sat; rgbRange = rgb.range;
+  await lights.show(rgb);
   pairData = await kb.pairs(); drawPairs();
   await kpInfo();
   // Soul's own version, the same one the sidebar shows (the firmware reports libhmk's)
@@ -2859,7 +2918,7 @@ async function start(transport, isPretend, device = null) {
   $("pretendbar").classList.toggle("hidden", !pretend);
   $("home").classList.remove("empty");
   document.body.classList.add("connected");
-  paintRanges(); paintLight(); paintGlance();
+  paintRanges(); paintGlance();
   if (pretend) scan().catch(() => {});
   setSteps([]);
   $("nextstep").classList.toggle("hidden", !justInstalled);
@@ -2868,7 +2927,7 @@ async function start(transport, isPretend, device = null) {
   if (page === "home" && !wizard && !justInstalled && $("importbox").classList.contains("hidden")) goPage("keys");
   else goPage(page);
   justInstalled = false;
-  if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true);
+  if (BOARD.generic && localStorage.getItem(KEYTEST_KEY) === String(BOARD.stockPid)) keyTest(true, true);
   status(pretend ? "Connected to the pretend keyboard." : `Connected to ${BOARD.generic ? "Soul on the " + BOARD.name : "Soul 68 HE"}.`, "ok");
   // the 2.08 modules draw themselves after start() has finished
   setTimeout(async () => { for (const f of f208) { try { await f.connect(); } catch (e) { status(e.message, "bad"); } } });

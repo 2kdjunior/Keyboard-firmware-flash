@@ -66,7 +66,7 @@ export function createSocdUi(ctx) {
     if (!p) forPair = "";
     run();
   }
-  const wanted = () => ctx.page === "socd" && !!ctx.kb && !!pair() && !document.hidden;
+  const wanted = () => ctx.page() === "socd" && !!ctx.kb && !!pair() && !document.hidden;
   function run() {
     if (timer || !wanted()) return;
     timer = setTimeout(async () => {

@@ -49,7 +49,7 @@ export function fakeKeyboard(opts = {}) {
       : [[31, 33], [17, 32], [255, 255], [255, 255]],
     options: opts.options ?? 0x0004, // libhmk default: 8000 Hz on high speed
     rec: false, recStart: 0, recMs: 0,
-    rgb: [13, 0, 255, 210, 70, 0],
+    rgb: [13, 0, 255, 210, 70, 255],
     bumpTrips: 0,
     lowest: 0, // bit per profile
     tournament: opts.tournament || 0, // left on by an older program (tournoff.mjs): flags (1 on, 2 keep SOCD)
@@ -230,7 +230,7 @@ export function fakeKeyboard(opts = {}) {
   // lighting effect), Caps a little, key 23 (I) has a weak magnet
   const keyStat = (k) => {
     const rest = 1980 + ((k * 37) % 70), span = k === 23 ? 470 : 820 + ((k * 53) % 90) - 45;
-    const bottomRow = k >= 58 && N === 68;
+    const bottomRow = k >= 58 && N === 68 && st.rgb[0] > 5 && st.rgb[3] > 60;
     const pp = bottomRow ? 14 + (k % 6) : k === 30 ? 8 : 3 + (k % 3);
     const sd = bottomRow ? 22 + (k % 5) : k === 30 ? 12 : 4 + (k % 3);
     return [rest & 255, rest >> 8, (rest - span) & 255, (rest - span) >> 8, pp, sd, Math.round(pp * 1.1), 0];
