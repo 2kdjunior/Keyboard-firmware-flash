@@ -466,7 +466,7 @@ static int16_t col_usual[ANALOG_MAX_COLUMNS];
 static struct {
   uint8_t on;    // scans it has lasted and one, 0: none
   uint8_t still; // ... the last of them without movement
-  uint8_t wait;  // scans until an address may begin the next one
+  uint8_t wait;  // scans until the next one may begin
   uint8_t ms;    // when `from` last went on
   int32_t by;    // how far it had gone when it last moved
   int32_t from;  // follows cm16 slowly (x16): lights that breathe are no shift
@@ -2017,7 +2017,7 @@ MATRIX_COLD static void matrix_shift_frame(void) {
       sh.from += (off + 16) >> 5;
     }
     sh.wait -= sh.wait != 0;
-    if (off > SHIFT_SLOW || off < -SHIFT_SLOW)
+    if (!sh.wait && (off > SHIFT_SLOW || off < -SHIFT_SLOW))
       sh.on = 1;
     return;
   }
@@ -2058,14 +2058,17 @@ MATRIX_COLD static void matrix_shift_frame(void) {
   // Not the others: a hand on the keys of one address, or on most of them (or
   // a flat thing, matrix_common_lost)
   const bool none =
-      (sh.on == 3 && all < 5) || (sh.on > 3 && same * 8 < n * 5) ||
+      (sh.on == 3 && all < 5) || (sh.on > 3 && same * 4 < n * 3) ||
       by * 4 > (int32_t)eeconfig->calibration.initial_bottom_out_threshold * 3;
   if (!none && sh.still < SHIFT_STILL && sh.on < SHIFT_MOST)
     return;
   sh.on = sh.still = 0;
   sh.by = 0;
   if (none) {
-    sh.wait = SHIFT_NOT;
+    // (So little may be the start of one)
+    sh.wait = all < 5 ? 2 : SHIFT_NOT;
+    if (all >= 5)
+      sh.from = cm16;
     return;
   }
   live16 = sh.from = cm16 = to;
@@ -2149,6 +2152,11 @@ static void matrix_frame_end(void) {
     matrix_common_lost();
 #endif
   }
+#if defined(MATRIX_SHIFTS)
+  // (Hands flat on the keys: what most of them do is no shift)
+  if (cm_n * 3u < used * 2u && !sh.on)
+    sh.wait |= 2;
+#endif
   cm_n = 0;
 #if defined(MATRIX_QUIET_KEYS)
   cm_under = 0;
