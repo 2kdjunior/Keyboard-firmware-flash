@@ -34,6 +34,14 @@ function inbox() {
   };
 }
 
+// A browser waits without end for a keyboard that takes nothing more
+const STUCK = 30000;
+function inTime(job) {
+  let t;
+  return Promise.race([job, new Promise((_, no) => { t = setTimeout(() => no(new Error("The keyboard takes no more messages. Unplug it, plug it back in and try again.")), STUCK); })]).finally(() => clearTimeout(t));
+}
+const ends = (l) => ({ ...l, send: (...a) => inTime(l.send(...a)), read: (...a) => inTime(l.read(...a)) });
+
 const LISTS = { out: "outputReports", in: "inputReports", fout: "featureReports", fin: "featureReports" };
 const idsOf = (d, l) => (d.collections || []).flatMap((c) => (c[l] || []).map((r) => r.reportId || 0));
 
@@ -58,7 +66,7 @@ export function hidLink(devices, { collections = null } = {}) {
     return cache.get(key);
   };
   const on = list.map((d) => { const f = (e) => box.put({ r: e.reportId || 0, b: Uint8Array.from(u8(e.data)) }); d.addEventListener("inputreport", f); return () => d.removeEventListener?.("inputreport", f); });
-  return {
+  return ends({
     async send(ch, b) {
       const { dev, inside } = pick(ch.k, ch.r || 0);
       const r = inside ? b[0] : ch.r || 0, d = inside ? b.slice(1) : b;
@@ -78,7 +86,7 @@ export function hidLink(devices, { collections = null } = {}) {
     },
     drop() { return box.clear().map((x) => ({ ch: { k: "in", r: x.r }, bytes: x.b })); },
     close() { for (const f of on) f(); },
-  };
+  });
 }
 
 const TYPES = ["standard", "class", "vendor"], WHO = ["device", "interface", "endpoint", "other"];
@@ -87,7 +95,7 @@ export function usbLink(dev, { packet = 512 } = {}) {
   const pend = new Map();
   const setup = (ch, b) => ({ requestType: TYPES[(ch.bm >> 5) & 3], recipient: WHO[Math.min(3, ch.bm & 31)], request: ch.req, value: b[0] | (b[1] << 8), index: b[2] | (b[3] << 8) });
   const ok = (r, what) => { if (r && r.status && r.status !== "ok") throw new Error(`The keyboard refused ${what} (${r.status}).`); return r; };
-  return {
+  return ends({
     async send(ch, b) {
       if (ch.k === "bulkout") return void ok(await dev.transferOut(ch.ep, b), "a message");
       if (ch.k !== "ctlout") throw new Error("This recording needs a USB connection of another kind (WebHID).");
@@ -119,7 +127,7 @@ export function usbLink(dev, { packet = 512 } = {}) {
       return out;
     },
     close() {},
-  };
+  });
 }
 
 // device: { send(ch, bytes, say), read(ch, bytes) } where say(ch, bytes) is the

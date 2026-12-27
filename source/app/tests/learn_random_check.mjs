@@ -138,7 +138,7 @@ class Keyboard {
   get works() { return this.app && same(this.app, this.stock) ? "stock" : this.app && same(this.app, this.soul) ? "soul" : this.app && this.old && same(this.app, this.old) ? "old" : ""; }
   get in() { return W.plugged.includes(this); }
   show() { this.dev = this.device(); W.tell("connect", this.dev); }
-  hide() { const d = this.dev; this.dev = null; if (d) { d.leave?.(); W.tell("disconnect", d); } }
+  hide() { const d = this.dev; this.dev = null; if (d) { d.leave?.(); d.stuck?.(new Error("The device was disconnected.")); W.tell("disconnect", d); } }
   plug() { if (this.in) return; W.plugged.push(this); if (this.waits) { this.waits = false; this.mode = "boot"; } else this.mode = { stock: "normal", old: "normal", soul: "soul", "": "boot" }[this.works]; this.power(); this.show(); W.log(`plug ${this.who} (${this.mode})`); }
   pull() { if (!this.in) return; W.plugged.splice(W.plugged.indexOf(this), 1); this.hide(); W.log(`pull ${this.who}`); }
   power() { this.board = new S.Board(this.p, W.seed + this.n++); this.board.flash = this.flash; this.last = null; }
@@ -149,6 +149,7 @@ class Keyboard {
     if (f) { this.fault = null; W.log(`   (${this.who}: ${f.kind} at ${cmd === p.cmd.data ? `piece at ${this.board.at}` : `command ${cmd}`})`); }
     if (f?.kind === "cable out") { this.pull(); throw new Error("The device was disconnected."); }
     if (f?.kind === "program closed") { W.close(); return; }
+    if (f?.kind === "takes nothing") return new Promise((_, no) => { const d = this.dev; d.stuck = no; });
     const open = this.board.state === "open", was = this.board.at, a = this.board.handle(b);
     if (this.board.state === "open" && !open) { this.app = null; this.writes.push({ size: this.board.total, on: W.plugged.length, stock: true, soul: true }); W.erased(this); }
     if (cmd === p.cmd.data && this.board.at > was) { const w = this.writes.at(-1), d = this.flash.subarray(was, this.board.at); for (const k of ["stock", "soul"]) if (!d.every((v, i) => v === this[k][was + i])) w[k] = false; W.wrote(this, w); }
@@ -168,9 +169,9 @@ class Keyboard {
     if (mode === "boot" && (p.via === "bulk" || p.via === "ctl")) {
       let wait = null; const q = [], hear = (a) => { const r = { status: "ok", data: new DataView(Uint8Array.from(a).buffer) }; if (wait) { wait[0](r); wait = null; } else q.push(r); };
       d = { ...base, usb: true, configuration: { interfaces: [{ interfaceNumber: 0, claimed: false, alternates: [{ endpoints: [{ endpointNumber: 1 }, { endpointNumber: 2 }] }] }] }, async selectConfiguration() {}, async claimInterface() {},
-        async transferOut(ep, b) { await alive(); me.message(Uint8Array.from(b), hear); await alive(); return { status: "ok" }; },
+        async transferOut(ep, b) { await alive(); await me.message(Uint8Array.from(b), hear); await alive(); return { status: "ok" }; },
         async transferIn() { await alive(); return q.shift() || new Promise((ok, no) => { wait = [ok, no]; }); },
-        async controlTransferOut(s, b) { await alive(); me.message(Uint8Array.from(b), (a) => { me.last = a; }); await alive(); return { status: "ok" }; },
+        async controlTransferOut(s, b) { await alive(); await me.message(Uint8Array.from(b), (a) => { me.last = a; }); await alive(); return { status: "ok" }; },
         async controlTransferIn(s, n) { await alive(); return me.last ? { status: "ok", data: new DataView(Uint8Array.from(me.last).slice(0, n).buffer) } : { status: "stall" }; },
         leave() { wait?.[1](new Error("The device was disconnected.")); } };
       return d;
@@ -182,10 +183,10 @@ class Keyboard {
         await alive(); b = Uint8Array.from(b);
         if (mode === "normal") { if (b[0] === 5 && b[1] === 0xb0) { if (me.wipes) me.app = null; me.restart("boot"); } return; }
         if (mode === "soul") { if (b[0] === 0xd7) me.restart("boot"); return; }
-        me.message(b, (a) => setTimeout(() => { if (me.dev === d) for (const f of [...on]) f({ reportId: p.rid, data: new DataView(Uint8Array.from(a).buffer) }); }, 1));
+        await me.message(b, (a) => setTimeout(() => { if (me.dev === d) for (const f of [...on]) f({ reportId: p.rid, data: new DataView(Uint8Array.from(a).buffer) }); }, 1));
         await alive();
       },
-      async sendFeatureReport(r, b) { await alive(); if (mode === "boot") me.message(Uint8Array.from(b), (a) => { me.last = a; }); await alive(); },
+      async sendFeatureReport(r, b) { await alive(); if (mode === "boot") await me.message(Uint8Array.from(b), (a) => { me.last = a; }); await alive(); },
       async receiveFeatureReport() { await alive(); return new DataView(Uint8Array.from(me.last || new Uint8Array(32)).buffer); } };
     return d;
   }
@@ -240,7 +241,7 @@ async function owner(seed) {
   }
   const text = () => root.textContent.replace(/\s+/g, " ").trim(), screen = () => ui.screen;
   const button = (re) => root.querySelectorAll("button").find((b) => !b.disabled && b.onclick && re.test(b.textContent));
-  async function settle() { for (let i = 0; i < 700 && !w.shut; i++) { await nap(100); if (i > 6 && !/^(proof|writing|backing|reading|start|)$/.test(screen())) break; } }
+  async function settle() { for (let i = 0; i < 2000 && !w.shut; i++) { await nap(100); if (i > 6 && !/^(proof|writing|backing|reading|start|)$/.test(screen())) return; } if (!w.shut) fail(`the screen "${screen()}" never ends`, trace); }
   const press = async (b) => { w.log(`press "${b.textContent}" on ${screen()}`); b.onclick(); await settle(); if (!w.shut) w.log(`-> ${screen()}${/fail|cut|nosoul|cantfit|refused/.test(screen()) || root.querySelector(".akb-bad") ? `: ${ui.state.why || ""} ${root.querySelector(".akb-say")?.textContent || ""}` : ""}`); };
   const replug = async (k) => { k.pull(); await nap(5000); k.plug(); await nap(1500); };
   const tried = {};
@@ -273,7 +274,7 @@ async function owner(seed) {
     if (go) return press(go);
     await replug(A);
   }
-  const KINDS = ["cable out", "cable out", "program closed", "no answer", "wrong answer", "answer twice", "answer late"];
+  const KINDS = ["cable out", "cable out", "program closed", "no answer", "wrong answer", "answer twice", "answer late", "takes nothing"];
   start(); A.plug(); await nap(1500);
   let faults = 0;
   for (let i = 0, n = r.int(6, 16); i < n; i++) {
