@@ -1034,7 +1034,15 @@ static uint8_t matrix_rt_guard(uint32_t key) {
 #endif
 #if defined(MATRIX_FILTER2)
   const int32_t lead = mf2_key[key].lead;
-  if (g == MATRIX_RT_GUARD && (key_matrix[key].is_pressed ? lead < -8 : lead > 8))
+  int32_t least = 8;
+#if defined(MATRIX_RT_GUARD_SLOW)
+  // (A noisy sensor's own noise makes that much: a finger that stopped let go
+  // and pressed again, sa_live_test.c with 3 counts of noise)
+  if (mf2_key[key].calm > 52)
+    least = 26;
+#endif
+  if (g == MATRIX_RT_GUARD &&
+      (key_matrix[key].is_pressed ? lead < -least : lead > least))
     return MATRIX_RT_GUARD + 1;
 #endif
 #if defined(MATRIX_MEAN_REST)
@@ -2182,6 +2190,7 @@ MATRIX_COLD static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
  * @param us How long a fast press must stay fast by the filter's rule
  *
  * @return `us`, or UINT32_MAX: this key goes by intent_state[i].sure instead
+ * (MT_OVER, never either: it is past its point and over its limit)
  */
 MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
                                              uint32_t us, uint32_t now_us) {
@@ -2233,8 +2242,9 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
       if (adc > km->adc_filtered)
         km->adc_filtered = (uint16_t)adc;
     }
-  } else
-    t->over = false;
+    return MT_OVER;
+  }
+  t->over = false;
   return UINT32_MAX;
 }
 
@@ -2484,8 +2494,28 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     // following it: its first press waits for the echo depth
     intent_state[i].echo_min =
         soul_echo_min(i, firm, intent_state[i].pressed, now_us);
+    uint8_t first = firm;
+#if defined(MATRIX_FILTER2)
+    // Near the top a count is more than a travel unit, the rest is the low
+    // edge of the noise, and the filter is right behind the finger: one that
+    // stopped a few hundredths of a millimetre short of a very shallow point
+    // (up to half a millimetre) pressed the key. The first press there takes
+    // three quarters of a count more, or a whole one on a noisy key. (Not one
+    // that comes down over its speed limit: that is no finger that stops)
+    if (intent_state[i].phase == INTENT_IDLE && confirm_us != MT_OVER &&
+        firm - 1u < 32u) {
+      first = (uint8_t)(firm + (EMA_FRAC(i) < mf2_key[i].calm / 4 - 4));
+#if defined(MATRIX_RT_GUARD_SLOW)
+      // (Not read as often as on the 8000 Hz boards: also a count over its
+      // noise)
+      if (key_matrix[i].adc_filtered <=
+          key_matrix[i].adc_rest_value + noise_floor[i] + 1u)
+        first = UINT8_MAX;
+#endif
+    }
+#endif
     key_matrix[i].is_pressed = intent_step_cfm(
-        &intent_state[i], soul, firm, rt_off ? 0 : actuation->rt_down,
+        &intent_state[i], soul, first, rt_off ? 0 : actuation->rt_down,
         actuation->rt_up,
         // Lowest point mode: a press stays a press until the key is back
         // near the top or Rapid Trigger lets it go, whichever point it fired
