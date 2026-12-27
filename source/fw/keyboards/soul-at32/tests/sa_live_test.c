@@ -19,13 +19,18 @@
  * SLOWEST=, FASTEST=: the strokes' speeds, mm/s (40, 400).
  *
  * WIRING=ml2 (the MAD Light), fun60 or x68: the times of those wirings
- * (chain_wiring_emu.py --speed). SENSOR=k: the magnet's curve (distance.h),
- * 8.488 unless said; SENSOR=old: the bent-the-wrong-way one this test had up
+ * (chain_wiring_emu.py --speed); mad68, soul-v1 or a keychron-... folder: that
+ * keyboard's own build, its columns and the times of its scan. SENSOR=k: the
+ * magnet's curve (distance.h), 8.488 unless said; SENSOR=old: the bent-the-wrong-way one this test had up
  * to 3.0, on which every key is far too keen near the top.
  */
+#if defined(LIVE_BOARD) // (another keyboard's build: sa_live_run.sh WIRING=)
+#include "sa_live_board.h"
+#else
 #define main holds_main
 #include "sa_holds_test.c"
 #undef main
+#endif
 #if defined(SA_LIVE_MAIN) // (sa_delay_test.c has its own)
 #define main SA_LIVE_MAIN
 #endif
@@ -34,16 +39,43 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#define MAX_COLS 16
 #define IN 16
+#if defined(LIVE_BOARD)
+#define MAX_COLS ANALOG_MAX_COLUMNS
+// The STM32F405 driver's scan (src/hardware/stm32f405xx/analog.c): the
+// board's own columns; settle, one conversion, what the interrupts add to a
+// column (check_r7_parallel_emu.py, tools/check_keychron_quick_emu.py), us
+static const uint16_t mux_matrix[][ADC_NUM_MUX_INPUTS] = ADC_MUX_INPUT_MATRIX;
+#if ADC_PARALLEL
+#define B_ADCS 3
+static double b_settle = ADC_SAMPLE_DELAY, b_conv = 40 / 21.0, b_irq = 1.1;
+#elif defined(ADC_QUICK_SETTLE)
+#define B_ADCS 1
+static double b_settle = 12, b_conv = 40 / 18.0, b_irq = 1.5;
+#else
+#define B_ADCS 1
+static double b_settle = ADC_SAMPLE_DELAY, b_conv = 40 / 21.0, b_irq = 2;
+#endif
+#if !defined(B_LIVE_EXTRA)
+#define B_LIVE_EXTRA 0 // (a shift register has to go there and back)
+#endif
+#else
+#define MAX_COLS 16
+#endif
 #define CYC 216.0
 static int COLS = 8, live_gap = 1; // (columns between two live reads)
 static double SETTLE = 16.5, CONV = 41 / 27.0; // us
-static double live_settle = 16.5, sensor = 8.488;
+static double live_settle = 16.5, sensor = 8.488, led_usual = 25;
 static void wiring(void) {
   const char *w = getenv("WIRING"), *c = getenv("SENSOR");
   if (c)
     sensor = strcmp(c, "old") ? atof(c) : 0;
+#if defined(LIVE_BOARD)
+  // (No common-movement removal here: these boards' lights don't pull the
+  // sensors, or there are none. LED= to see what they would do)
+  COLS = sizeof(mux_matrix) / sizeof(mux_matrix[0]), led_usual = 0;
+  return;
+#endif
   if (w && !strcmp(w, "fun60")) {
     // An address a key, 26 us each, four keys a column; a live key is met in
     // each of four sweeps
@@ -153,9 +185,24 @@ static uint32_t head, tail;
 
 static int col_keys_of(int c, uint8_t *keys) {
   int n = 0;
+#if defined(LIVE_BOARD)
+  for (int i = 0; i < ADC_NUM_MUX_INPUTS; i++)
+    if (mux_matrix[c][i])
+      keys[n++] = (uint8_t)(mux_matrix[c][i] - 1);
+#else
   for (int k = c; k < NKEYS; k += COLS)
     keys[n++] = (uint8_t)k;
+#endif
   return n;
+}
+static int col_of(int k) {
+#if defined(LIVE_BOARD)
+  for (int c = 0; c < COLS; c++)
+    for (int i = 0; i < ADC_NUM_MUX_INPUTS; i++)
+      if (mux_matrix[c][i] == k + 1)
+        return c;
+#endif
+  return k % COLS;
 }
 uint32_t analog_num_columns(void) { return (uint32_t)COLS; }
 uint32_t analog_column_keys(uint32_t c, uint8_t *keys) {
@@ -173,7 +220,7 @@ void analog_live_set(const uint8_t *keys, uint32_t n, uint32_t every) {
     return;
   for (uint32_t j = 0; j < n; j++) {
     int s = 0;
-    while (s < slots && slot_key[s][0] % COLS != keys[j] % COLS)
+    while (s < slots && col_of(slot_key[s][0]) != col_of(keys[j]))
       s++;
     if (s == slots) {
       if (slots == 3)
@@ -194,6 +241,70 @@ bool analog_live_take(analog_live_t *out) {
   return true;
 }
 
+#if defined(LIVE_BOARD)
+// Settle and read some keys of a column; the sum of each one's conversions
+static void b_read(const uint8_t *keys, int n, uint32_t *sum) {
+  const int over = ADC_OVERSAMPLE;
+  const int most = n * over, per = B_ADCS > 1 ? 3 : 1;
+  t_now += b_settle;
+  for (int j = 0; j < n; j++)
+    sum[j] = 0;
+  for (int m = 0; m < most; m++)
+    sum[m % n] += convert(keys[m % n], t_now + (m / per + 0.7) * b_conv);
+  int slots_used = (most + per - 1) / per;
+  if (B_ADCS > 1 && slots_used < over)
+    slots_used = over;
+  t_now += slots_used * b_conv + b_irq;
+  now_us = (uint32_t)t_now;
+}
+static void visit(void) {
+  uint8_t keys[IN];
+  uint32_t sum[IN];
+  if (out_live >= 0) {
+    analog_live_t *r = &ring[head % 4];
+    const int s = out_live;
+    t_now += B_LIVE_EXTRA;
+    b_read(slot_key[s], r->n = slot_n[s], sum);
+    for (int j = 0; j < r->n; j++) {
+      r->key[j] = slot_key[s][j];
+      r->raw16[j] = (uint16_t)(sum[j] * 16 / ADC_OVERSAMPLE);
+    }
+    r->cycles = now_us * (uint32_t)(F_CPU / 1000000);
+    head++;
+    live_visits++;
+    out_live = -1;
+    return;
+  }
+  const int n = col_keys_of(cur, keys);
+  b_read(keys, n, sum);
+  for (int j = 0; j < n; j++) {
+    const uint32_t v = (sum[j] + ADC_OVERSAMPLE / 2) / ADC_OVERSAMPLE;
+#if defined(MATRIX_INVERT_ADC_VALUES)
+    value[keys[j]] = (uint16_t)(ADC_MAX_VALUE - v);
+#else
+    value[keys[j]] = (uint16_t)v;
+#endif
+  }
+  cyc[cur] = now_us * (uint32_t)(F_CPU / 1000000);
+  seq[cur]++;
+  const int was_col = cur;
+  cur = (cur + 1) % COLS;
+  if (!cur)
+    frames++;
+  if (!slots || ++since < every_)
+    return;
+  // The next live column in turn that is not the one just read or the next
+  for (int i = 0; i < slots; i++) {
+    if (turn >= slots)
+      turn = 0;
+    const int s = turn++, c = col_of(slot_key[s][0]);
+    if (c != was_col && c != cur) {
+      out_live = s, since = 0;
+      return;
+    }
+  }
+}
+#else
 // The next address, start to end: its readings are in at t_now
 static void visit(void) {
   t_now += out_live >= 0 ? live_settle : SETTLE;
@@ -232,6 +343,7 @@ static void visit(void) {
     out_live = turn++;
   }
 }
+#endif
 // (what waits for the ADC in the calibration: a whole scan a call)
 static bool playing;
 void __wrap_analog_task(void) {
@@ -284,7 +396,14 @@ static void start(const settings_t *s, uint32_t seed) {
   rs = seed * 2654435761u | 1;
   gauss_init();
   playing = false;
+#if defined(LIVE_BOARD)
+  // (analog_init waits for the first whole scan; 0 is a pressed key here)
+  now_us = 1000000;
+#endif
   t_now = now_us;
+#if defined(LIVE_BOARD)
+  __wrap_analog_task();
+#endif
   boot(s, 1);
   if (getenv("PICK")) { // the switch picked in the program (0xBD), feel kept
     const uint8_t in[8] = {0xBD, 1, (uint8_t)atoi(getenv("PICK")), 0, 1};
@@ -305,7 +424,7 @@ static void start(const settings_t *s, uint32_t seed) {
       run_ms(130);
     }
   run_ms(3000);
-  led_step = getenv("LED") ? atof(getenv("LED")) : 25;
+  led_step = getenv("LED") ? atof(getenv("LED")) : led_usual;
   memset(changes, 0, sizeof(changes));
 }
 

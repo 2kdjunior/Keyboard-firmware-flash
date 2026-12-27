@@ -10,8 +10,9 @@
  * For each kind of settings and speed: press, let-go and re-press, us after the
  * true crossing: mean, half, 95 of 100, worst; in between, when the filtered
  * reading was there. `early`: decided before the crossing (noise). `wrong`:
- * missing or one too many. ON=0: without live readings. JSON=1: one line of
- * JSON a row.
+ * missing or one too many. ON=0: without live readings. HELD=n: n other keys
+ * are held down meanwhile; BUSY=1: another key is tapped all the time. JSON=1:
+ * one line of JSON a row.
  */
 #define SA_LIVE_MAIN live_main
 #include "sa_live_test.c"
@@ -100,12 +101,33 @@ static void show(const char *what, set_t *s) {
            n + s->wrong);
 }
 
+// The others: held, or one that goes up and down
+#define HELD_MOST 4
+static const uint8_t others[HELD_MOST] = {17, 31, 45, 60};
+static int held;
+static bool busy;
+static void others_move(void) {
+  if (busy && t_now > hand[30].t0 + hand[30].move + 20e3)
+    go(30, hand[30].to > 1 ? 0.2 : 3, 120);
+}
+static int pick(void) {
+  for (;;) {
+    const int k = (int)rn(NKEYS);
+    bool other = busy && k == 30;
+    for (int i = 0; i < held; i++)
+      other |= k == others[i];
+    if (!other)
+      return k;
+  }
+}
+
 // Runs until key k's state changed or `ms` have passed. *filt: when the
 // filtered travel was first at `d`
 static double until_change(int k, double ms, int d, bool down, double *filt) {
   *filt = -1e9;
   memset(changes, 0, sizeof(changes));
   for (const double end = t_now + ms * 1000; t_now < end;) {
+    others_move();
     step_scan();
     const int f = adc_to_distance(key_matrix[k].adc_filtered,
                                   key_matrix[k].adc_rest_value,
@@ -139,6 +161,14 @@ int main(int argc, char **argv) {
     }
     const settings_t *s = &kinds[i];
     start(s, seed);
+    held = getenv("HELD") ? atoi(getenv("HELD")) : 0;
+    busy = getenv("BUSY") != NULL;
+    for (int j = 0; j < held && j < HELD_MOST; j++) {
+      hand[others[j]].trem = 0.01;
+      go(others[j], 3, 100);
+    }
+    if (held)
+      run_ms(200);
     const int up = s->rt_up ? s->rt_up : s->rt_down;
     const bool early = s->flags & (SOUL_KEY_INTENT | SOUL_KEY_ULTRA);
     for (size_t q = 0; q < sizeof(speeds) / sizeof(speeds[0]); q++) {
@@ -147,7 +177,7 @@ int main(int argc, char **argv) {
       memset(&again, 0, sizeof again);
       const double v = speeds[q];
       for (int n = 0; n < strokes; n++) {
-        const int k = (int)rn(NKEYS);
+        const int k = pick();
         double filt;
         run_ms(rf(5, 30));
         // Down

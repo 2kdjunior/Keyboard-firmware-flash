@@ -4,12 +4,34 @@
 # Arguments: [seconds per run] [seed]; SD=noise of a conversion, counts;
 # SENSOR=k the switch's own curve, PICK=the one picked in the program (k x 8);
 # TEST=sa_delay_test: where the delay is (its own arguments);
-# WIRING=fun60 / x68 the RongYuan boards' scans; MATRIX=another matrix.c
+# WIRING=fun60 / x68 the RongYuan boards' scans; mad68, soul-v1 or a keyboard's
+# folder (keychron-q1he-ansi): that build's own settings, scan and driver;
+# MATRIX=another matrix.c
 set -e
 cd "$(dirname "$0")/../../../.."
 OUT=${OUT:-/tmp/${TEST:-sa_live}}
 mkdir -p "$OUT/p"
 T=fw/keyboards/soul-at32/tests
+case "${WIRING:-ml2}" in ml2 | fun60 | x68) ;; *)
+  # Another board: its config.h and what scripts/make.py gives it
+  KB=$WIRING
+  [ "$KB" = mad68 ] && KB=mad68he-limited
+  J=fw/keyboards/$KB/keyboard.json
+  python3 fw/tests/boards/flags.py . "$KB" > "$OUT/config.h" 2> "$OUT/flags.log"
+  KEYS=$(python3 -c "import json;print(json.load(open('$J'))['keyboard']['num_keys'])")
+  DRIVER=$(python3 -c "import json;print(json.load(open('$J'))['hardware']['driver'])")
+  for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c core/soul_core.c \
+           fw/src/eeconfig.c fw/src/soul_live.c fw/src/soul_events.c \
+           $T/${TEST:-sa_live_test}.c; do
+    cc ${CFLAGS:-} -O2 -g -std=gnu17 -w -DLIVE_BOARD=1 -DLIVE_BOARD_KEYS=$KEYS \
+      -include "$OUT/config.h" -I fw/hardware/$DRIVER -I fw/keyboards/$KB \
+      -I fw/include -I core -I $T -c "$f" -o "$OUT/p/$(basename "$f" .c).o"
+  done
+  cc "$OUT"/p/*.o -Wl,--wrap=analog_read,--wrap=analog_task -lm \
+    -o "$OUT/${TEST:-sa_live_test}"
+  exec "$OUT/${TEST:-sa_live_test}" "$@"
+  ;;
+esac
 for f in fw/src/soul_at32.c fw/src/soul_rescue.c fw/src/soul_wiring.c \
          fw/src/soul_finder.c $T/sa_universal_board.c; do
   cc -O2 -g -DSA_HOST_TEST -I fw/include -c "$f" -o "$OUT/$(basename "$f" .c).o"
