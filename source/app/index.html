@@ -2096,7 +2096,7 @@ function useBoard(raw, at32Board = null) {
   if (at32Board) Object.assign(BOARD, at32Board);
   if (raw) {
     const blk = parseBlock(raw);
-    if (!blk || !blk.ok) throw new Error("The keyboard's Soul board settings are damaged. Put the stock MadLions firmware back: Settings, Firmware.");
+    if (!blk || !blk.ok) throw new Error("The keyboard's Soul board settings are damaged. Unplug it, hold Esc while you plug it back in, then press Install the stock firmware file on its card.");
     Object.assign(BOARD, boardFromBlock(blk, BASE_BOARD), { stockBoot: blk.stockBoot });
   }
   N = BOARD.numKeys;
