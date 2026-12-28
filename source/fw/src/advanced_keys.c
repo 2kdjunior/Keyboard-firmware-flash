@@ -694,7 +694,7 @@ bool advanced_key_tap_dance_busy(void) {
   return false;
 }
 
-static void advanced_key_reset_states(void) {
+ROOM_COLD static void advanced_key_reset_states(void) {
   // Zero is "nothing going on" for every kind but a macro's current step
   memset(ak_states, 0, sizeof(ak_states));
   _Static_assert(offsetof(advanced_key_state_t, macro) ==
@@ -707,9 +707,9 @@ static void advanced_key_reset_states(void) {
   }
 }
 
-void advanced_key_init(void) { advanced_key_reset_states(); }
+ROOM_COLD void advanced_key_init(void) { advanced_key_reset_states(); }
 
-void advanced_key_clear(void) {
+ROOM_COLD void advanced_key_clear(void) {
   // Release any keys that are currently pressed
   for (uint32_t i = 0; i < NUM_ADVANCED_KEYS; i++) {
     const advanced_key_t *ak = &CURRENT_PROFILE.advanced_keys[i];

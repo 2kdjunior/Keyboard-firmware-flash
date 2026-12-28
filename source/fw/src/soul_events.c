@@ -334,7 +334,7 @@ static void ev_key_on(uint32_t key, uint8_t raw, uint32_t bits,
           (e->flags & K_FAST) != 0, now_us);
 }
 
-void soul_ev_mark(uint8_t key, uint8_t kind, uint8_t value) {
+ROOM_COLD void soul_ev_mark(uint8_t key, uint8_t kind, uint8_t value) {
   if (key >= NUM_KEYS)
     return;
   if (key_matrix[key].is_pressed ||
@@ -374,7 +374,7 @@ void soul_ev_mark(uint8_t key, uint8_t kind, uint8_t value) {
   *e = keep;
 }
 
-bool soul_proof_command(const uint8_t *in, uint8_t *out) {
+ROOM_COLD bool soul_proof_command(const uint8_t *in, uint8_t *out) {
   // PROOF (0xB9): in [1] 0 get / 1 set the trial floor [2] (units, 0 = no
   // trial, at most 128) / 2 start the counts again (3, the depth floor
   // switch: soul.c); out [1] the trial floor
@@ -402,7 +402,7 @@ bool soul_proof_command(const uint8_t *in, uint8_t *out) {
   return true;
 }
 
-bool soul_ev_command(const uint8_t *in, uint8_t *out) {
+ROOM_COLD bool soul_ev_command(const uint8_t *in, uint8_t *out) {
   if (in[0] == 0xB4) {
     // EVENTS: in [1] 0 = read from cursor [2..3], 1 = clear; out [1..2]
     // next cursor [3] events in packet (up to 4) [4] 1 = events before the

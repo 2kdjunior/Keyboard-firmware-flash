@@ -92,7 +92,7 @@ wear_leveling_flash_write(uint32_t addr, const void *buf, uint32_t len) {
   return flash_write(base_address + addr, buf, len);
 }
 
-static void wear_leveling_clear_cache(void) {
+ROOM_COLD static void wear_leveling_clear_cache(void) {
   // Fill the cache with flash empty values
   uint32_t *wl_cache32 = (uint32_t *)wl_cache;
   for (uint32_t i = 0; i < WL_VIRTUAL_SIZE / 4; i++)
@@ -108,7 +108,7 @@ static void wear_leveling_clear_cache(void) {
  *
  * @return Wear leveling status
  */
-static wear_leveling_status_t wear_leveling_read_consolidated(void) {
+ROOM_COLD static wear_leveling_status_t wear_leveling_read_consolidated(void) {
   wear_leveling_status_t status = WL_STATUS_OK;
 
   // Read the consolidated data from flash
@@ -140,7 +140,7 @@ static wear_leveling_status_t wear_leveling_read_consolidated(void) {
  *
  * @return Wear leveling status
  */
-static wear_leveling_status_t wear_leveling_write_consolidated(void) {
+ROOM_COLD static wear_leveling_status_t wear_leveling_write_consolidated(void) {
   wear_leveling_status_t status = WL_STATUS_CONSOLIDATED;
 
   // Write the cache to flash
@@ -158,7 +158,7 @@ static wear_leveling_status_t wear_leveling_write_consolidated(void) {
   return status;
 }
 
-static wear_leveling_status_t wear_leveling_consolidate_force(void) {
+ROOM_COLD static wear_leveling_status_t wear_leveling_consolidate_force(void) {
   // The cache holds everything, so a clean-up that was waiting is done too
   consolidate_pending = false;
   write_address = WL_LOG_CLOSED;
@@ -181,7 +181,7 @@ static wear_leveling_status_t wear_leveling_consolidate_force(void) {
  * @return WL_STATUS_CONSOLIDATED either way (the cache has the bytes: stop
  * writing them to the log), or WL_STATUS_FAILED
  */
-static wear_leveling_status_t wear_leveling_consolidate_full(void) {
+ROOM_COLD static wear_leveling_status_t wear_leveling_consolidate_full(void) {
   write_address = WL_LOG_CLOSED;
   if (wl_open)
     return WL_STATUS_CONSOLIDATED;
@@ -194,7 +194,8 @@ static wear_leveling_status_t wear_leveling_consolidate_full(void) {
   return wear_leveling_consolidate_force();
 }
 
-static wear_leveling_status_t wear_leveling_consolidate_if_needed(void) {
+ROOM_COLD static wear_leveling_status_t
+wear_leveling_consolidate_if_needed(void) {
   if (write_address + WL_LOG_ENTRY_SIZE > WL_BACKING_STORE_SIZE)
     // Consolidate the cache if the write log cannot take one more entry
     return wear_leveling_consolidate_full();
@@ -227,7 +228,8 @@ typedef struct {
  *
  * @return What was found
  */
-static wear_leveling_scan_t wear_leveling_scan(uint32_t stop, bool apply) {
+ROOM_COLD static wear_leveling_scan_t wear_leveling_scan(uint32_t stop,
+                                                         bool apply) {
   wear_leveling_scan_t scan = {.end = WL_LOG_START_ADDR};
   uint32_t addr = WL_LOG_START_ADDR;
 
@@ -301,7 +303,7 @@ static wear_leveling_scan_t wear_leveling_scan(uint32_t stop, bool apply) {
  *
  * @return Wear leveling status
  */
-static wear_leveling_status_t wear_leveling_replay_log(void) {
+ROOM_COLD static wear_leveling_status_t wear_leveling_replay_log(void) {
   const wear_leveling_scan_t scan =
       wear_leveling_scan(WL_BACKING_STORE_SIZE, false);
   wear_leveling_scan(scan.open_begin ? scan.open_begin : scan.end, true);
@@ -323,8 +325,8 @@ static wear_leveling_status_t wear_leveling_replay_log(void) {
  *
  * @return Wear leveling status
  */
-static wear_leveling_status_t wear_leveling_append(const wl_log_entry_t *entry,
-                                                   uint32_t words) {
+ROOM_COLD static wear_leveling_status_t
+wear_leveling_append(const wl_log_entry_t *entry, uint32_t words) {
   if (write_address + words * 4 > WL_BACKING_STORE_SIZE ||
       (words == 2 &&
        !wear_leveling_flash_write(write_address + 4, &entry->raw[1], 1)) ||
@@ -336,7 +338,7 @@ static wear_leveling_status_t wear_leveling_append(const wl_log_entry_t *entry,
   return wear_leveling_consolidate_if_needed();
 }
 
-static wear_leveling_status_t
+ROOM_COLD static wear_leveling_status_t
 wear_leveling_write_raw(uint32_t addr, const void *buf, uint32_t len) {
   const uint8_t *buf8 = buf;
 
@@ -379,7 +381,7 @@ _Static_assert(WL_LEGACY_VIRTUAL_SIZE <= 8192 && WL_VIRTUAL_SIZE > 8192,
  *
  * @return Whether the legacy store was there (CRC good)
  */
-static bool wear_leveling_read_legacy(void) {
+ROOM_COLD static bool wear_leveling_read_legacy(void) {
   wear_leveling_clear_cache();
   uint32_t crc;
   if (!wear_leveling_flash_read(0, wl_cache, WL_LEGACY_VIRTUAL_SIZE / 4) ||
@@ -413,7 +415,7 @@ static bool wear_leveling_read_legacy(void) {
 }
 #endif
 
-void wear_leveling_init(void) {
+ROOM_COLD void wear_leveling_init(void) {
   // Find the first sector from the end of the flash that is large enough to
   // hold the backing store
   uint32_t reserved_size = 0;
@@ -447,7 +449,7 @@ void wear_leveling_init(void) {
     board_error_handler();
 }
 
-bool wear_leveling_erase(void) {
+ROOM_COLD bool wear_leveling_erase(void) {
   wear_leveling_clear_cache();
 
   return wear_leveling_consolidate_force() != WL_STATUS_FAILED;
@@ -462,7 +464,8 @@ bool wear_leveling_read(uint32_t addr, void *buf, uint32_t len) {
   return true;
 }
 
-bool wear_leveling_write(uint32_t addr, const void *buf, uint32_t len) {
+ROOM_COLD bool wear_leveling_write(uint32_t addr, const void *buf,
+                                   uint32_t len) {
   if (addr + len > WL_VIRTUAL_SIZE)
     return false;
 
@@ -498,7 +501,7 @@ void wear_leveling_task(bool idle) {
 }
 
 // Put a transaction mark in the log, or close the log if it does not go in
-static void wear_leveling_mark(uint32_t mark) {
+ROOM_COLD static void wear_leveling_mark(uint32_t mark) {
   if (write_address != WL_LOG_CLOSED &&
       wear_leveling_flash_write(write_address, &mark, 1))
     write_address += 4;
@@ -506,7 +509,7 @@ static void wear_leveling_mark(uint32_t mark) {
     write_address = WL_LOG_CLOSED;
 }
 
-bool wear_leveling_begin(uint32_t len) {
+ROOM_COLD bool wear_leveling_begin(uint32_t len) {
   // Room for the whole transaction, so that it is never cut by a
   // consolidation (which would keep only the part written so far)
   const uint32_t words =
@@ -523,7 +526,7 @@ bool wear_leveling_begin(uint32_t len) {
   return true;
 }
 
-bool wear_leveling_commit(void) {
+ROOM_COLD bool wear_leveling_commit(void) {
   wl_open = false;
   wear_leveling_mark(WL_MARK_COMMIT);
   return wear_leveling_consolidate_if_needed() != WL_STATUS_FAILED;
