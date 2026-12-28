@@ -23,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OUT = os.environ.get("OUT", "/tmp/sa_guard")
 
-# us after the finger is really there, mean of 60 strokes, seed 1, noise 1.5,
+# us after the finger is really there, mean of 60 strokes or more, seed 1, noise 1.5,
 # at 50 / 150 / 350 mm/s: (press, let-go, press again;
 # a plain key has no press again)
 DELAY = {
@@ -99,8 +99,11 @@ def delay(board):
     env = {"SPEEDS": "50,150,350"} | ({} if len(want) > 1 else {"KIND": "2"})
     if board != "ml2":
         env["WIRING"] = board
+    # (240 strokes where it is quick: a stroke that falls into a change of the lights
+    # waits for it, up to 6 ms on the X68, and two of those in 60 are 150 us more)
+    n = 60 if len(want) > 1 else 240
     got, name = {}, ""
-    for line in run("sa_delay_test", 60, 1, JSON="1", **env).splitlines():
+    for line in run("sa_delay_test", n, 1, JSON="1", **env).splitlines():
         if line.startswith("{"):
             got.setdefault(name.rsplit(", ", 1)[0], []).append(json.loads(line))
         else:
@@ -108,13 +111,13 @@ def delay(board):
     if "--print" in sys.argv:
         print(f'    "{board}": {{')
         for kind, rows in got.items():
-            v, n = [round(x["mean"]) for x in rows], len(rows) // 3
-            print(f'        "{kind}": ({", ".join(str(tuple(v[i * n:i * n + n])) for i in range(3))}),')
+            v, m = [round(x["mean"]) for x in rows], len(rows) // 3
+            print(f'        "{kind}": ({", ".join(str(tuple(v[i * m:i * m + m])) for i in range(3))}),')
         print("    },")
         return
     for kind, by_speed in want.items():
         rows, a = got.get(kind, []), len(by_speed[0])
-        ok(len(rows) == 3 * a and all(x["n"] == 60 for x in rows), f"{board}, {kind}: every stroke is there")
+        ok(len(rows) == 3 * a and all(x["n"] == n for x in rows), f"{board}, {kind}: every stroke is there")
         ok(not sum(x["wrong"] for x in rows), f"{board}, {kind}: none missing, none too many")
         for i, x in enumerate(rows):
             was = by_speed[i // a][i % a]
