@@ -52,7 +52,16 @@ MORE, PLUS = 1.3, 80
 # Pressed of 1,000 touches with the noise of a usual board: brush, dead stop,
 # drag, shift, knock. (3.1.1 in this test: 130 158 118 160 for the first four
 # with the defaults, 92 104 50 70 with the keen settings' lowest point)
-BRUSH = {"defaults": (60, 80, 60, 70, 110), "keen": (30, 30, 30, 30, 30), "keen, lowest": (25, 25, 25, 25, 30)}
+# (Dead stop and shift with the defaults and the lowest point: set anew when the
+# branches of round 9 were joined, from 6,000 to 12,000 touches each: 82, 65, 41
+# and 29, and in 3.1.1 159, 150, 95 and 82, and about twice what 500 touches differ
+# by. The 80, 70, 25 and 25 up to then were measured on the early press alone. The
+# joined code never had them, and nobody saw it: this guard read no line for a while)
+BRUSH = {"defaults": (60, 110, 60, 90, 110), "keen": (30, 30, 30, 30, 30), "keen, lowest": (25, 60, 25, 45, 30)}
+# So many knocks on six keys with the keen settings, and no other key presses.
+# (Lights that changed as a finger let go took the key's rest down with it, and it
+# pressed by itself: 26 of 10,000 on the X68, 9 on the ML2. 3.1.1: none)
+KNOCKS = 5000
 # ... of those that never were at the point, or never fast enough there
 NEVER, SLOW = 4, 24
 # Two keys at once with the default settings (sa_tails_test.c: diagonals, one down
@@ -128,6 +137,13 @@ def brush():
         ok(float(all_) <= most and never <= NEVER and slow <= SLOW and not other,
            f"{kind}, {way}: {all_} of 1,000 press (at most {most}), {never:.0f} never at the point, {slow:.0f} too slow{other}")
     ok(seen == 15, f"all 15 lines are there ({seen})")
+    knocks("ml2")
+
+
+def knocks(board):
+    env = {"WIRING": board} if board != "ml2" else {}
+    line = run("sa_brush_test", KNOCKS, 11, KIND="4", WAY="4", **env)
+    ok("keen" in line and "OTHER" not in line, f"{board}, keen: {KNOCKS} knocks, no other key pressed")
 
 
 def keen(board):
@@ -142,6 +158,7 @@ def keen(board):
     of_1000 = bad_ones * 1000 / (n * max(rows, 1))
     ok(of_1000 <= KEEN[board], f"{board}, keen: {of_1000:.1f} of 1,000 that stop short of the point, or are too slow for "
                                f"the early one, press (at most {KEEN[board]})")
+    knocks(board)
 
 
 def two(board):
