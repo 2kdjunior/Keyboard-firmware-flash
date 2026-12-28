@@ -30,7 +30,8 @@ export function fakeKeyboard(opts = {}) {
   const v209 = v208 && opts.fw !== "2.08";
   const v210 = v209 && opts.fw !== "2.09"; // 2.10: 0xB5 live learning, 0xB7 USB speed
   const v211 = v210 && opts.fw !== "2.10"; // 2.11: 0xB8 Echo Guard
-  const v216 = !opts.fw || opts.fw === "newest" || (opts.fw !== "2.28" && +opts.fw.split(".")[1] >= 16); // 2.16: 0xD6 [1] = 2 ends the bottom capture
+  const newest = !opts.fw || opts.fw === "newest" || (opts.fw !== "2.28" && +opts.fw.split(".")[1] >= 16);
+  const stops = !opts.fw || +opts.fw.split(".")[1] >= 17; // 0xD6 [1] = 2 ends the bottom capture: agreed for the firmware after 2.16
   // Counter-strafe practice: PAIRS also tells the last switch per pair
   // (opts.fw "2.11" = a 2.11 build from before it)
   const strafe = v211 && opts.fw !== "2.11";
@@ -319,7 +320,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SOUL_INFO: {
         r.set([83, 79, 85, 76, 3, a32 ? 110 : N, P, 4, st.rec ? 1 : 0], 1);   // (Soul AT32 has room for 110 keys, whatever its wiring says)
         const s = Math.floor(recSeconds());
-        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? (v216 ? 9 : opts.fw < "2.15" ? 7 : 8) : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
+        r.set([s & 255, (s >> 8) & 255, 0, 0, st.bumpTrips, 0, 0, 6, 4000 & 255, 4000 >> 8, a32 ? 2 : blk ? 1 : 0, 1, 1, st.tournament, onboard ? (newest ? 9 : opts.fw < "2.15" ? 7 : 8) : strafe ? 5 : v211 ? 4 : v210 ? 3 : v209 ? 2 : v208 ? 1 : 0], 10);
         if (v211) { r[27] = 1; r[28] = 1; }
         // 3.0: the switches can be picked (0xBD, fake210.mjs)
         if (onboard && fx) { r[29] = 1; const um = (st.sw.t20 || 200) * 20; r[18] = um & 255; r[19] = um >> 8; }
@@ -545,7 +546,7 @@ export function fakeKeyboard(opts = {}) {
         break;
       }
       case CMD.KEY_STATS: {
-        if (!v208 || out[1] > (v216 ? 2 : 1)) return refuse();
+        if (!v208 || out[1] > (stops ? 2 : 1)) return refuse();
         if (out[1] === 2) break;   // stop the bottom capture (2.16)
         if (out[1] === 1) { st.statsT0 = now(); break; }
         const off = out[2];

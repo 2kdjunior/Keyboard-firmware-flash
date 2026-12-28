@@ -33,7 +33,14 @@
 
 // Never while a key is on its way to the PC: small rather than fast (the
 // MadLions V2 build has next to no flash left)
+// (the compact images are Os as a whole: there it only costs)
+#if defined(SOUL_LTO)
+#define LAYOUT_COLD
+#define LAYOUT_SHARED
+#else
 #define LAYOUT_COLD __attribute__((noinline, optimize("Os")))
+#define LAYOUT_SHARED __attribute__((noinline))
+#endif
 
 // Layer mask. Each bit represents whether a layer is active or not.
 static uint16_t layer_mask;
@@ -339,7 +346,7 @@ uint8_t layout_active_keycode(uint8_t key) {
   return key < NUM_KEYS ? active_keycodes[key] : KC_NO;
 }
 
-__attribute__((noinline)) bool layout_keycode_held(uint8_t keycode) {
+LAYOUT_SHARED bool layout_keycode_held(uint8_t keycode) {
   if (keycode == KC_NO)
     return false;
   for (uint32_t i = 0; i < NUM_KEYS; i++)

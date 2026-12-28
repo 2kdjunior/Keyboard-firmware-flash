@@ -101,7 +101,7 @@ Nothing picked means every key. `docs/UI-3.0.md` has the rest. The icon is `art/
 - **Intent Trigger** (from Soul Mouse): a fast, deliberate press fires at a shallow intent
   point. A finger resting or sinking slowly has to reach the key's actuation point (the firm
   point). Without Rapid Trigger, a quick lift lets go early, and pushing back down presses
-  again; a steady hold stays held. A press must be fast on two readings in a row, so a single noisy reading
+  again. A steady hold stays held, except on Soul AT32 in the first minute after plugging in (`docs/CHANGES-3.2.0.md`, S1). A press must be fast on two readings in a row, so a single noisy reading
   can't fire a key.
 - **Ultra Click**: Intent Trigger with the intent point locked at 0.10 mm.
 - **Bump guard**: when 5 or more Intent keys move fast at the same moment (the desk was
