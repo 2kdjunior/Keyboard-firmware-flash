@@ -169,7 +169,7 @@ SA_SETUP static bool sa_pin_usable(uint8_t pin) {
   }
 }
 
-static int sa_adc_channel_of(uint8_t pin) {
+ROOM_COLD static int sa_adc_channel_of(uint8_t pin) {
   for (int c = 0; c < 16; c++)
     if (sa_adc_pin[c] == pin)
       return c;
@@ -179,7 +179,7 @@ static int sa_adc_channel_of(uint8_t pin) {
 // Pins that have just proved nothing else drives them (followed both pulls)
 static uint8_t sa_proven[96 / 8];
 
-static bool sa_is_proven(uint8_t pin) {
+ROOM_COLD static bool sa_is_proven(uint8_t pin) {
   return pin < 96 && (sa_proven[pin / 8] >> (pin % 8)) & 1;
 }
 
@@ -194,7 +194,7 @@ static void sa_set_proven(uint8_t pin, bool on) {
 
 // Weak pull-up, read, weak pull-down, read, back to floating.
 // bit0 = high with pull-up, bit1 = high with pull-down, bit2 = followed both
-SA_SETUP static uint8_t sa_probe(uint8_t pin) {
+SA_SETUP ROOM_COLD static uint8_t sa_probe(uint8_t pin) {
   sa_hw_pin_mode(pin, SA_MODE_PULL_UP);
   sa_hw_delay_us(30);
   const bool u = sa_hw_pin_read(pin);
@@ -208,7 +208,7 @@ SA_SETUP static uint8_t sa_probe(uint8_t pin) {
 }
 
 // The one gate every mode change from the key finder goes through
-SA_SETUP static bool sa_mode_allowed(uint8_t pin, uint8_t mode) {
+SA_SETUP ROOM_COLD static bool sa_mode_allowed(uint8_t pin, uint8_t mode) {
   if (!sa_pin_usable(pin))
     return false;
   switch (mode) {
@@ -394,7 +394,7 @@ uint8_t sa_key(uint8_t which) {
   return which < 6 ? keys[which] : SA_NONE;
 }
 
-SA_SETUP static bool sa_block_blank(const sa_block_t *b) {
+SA_SETUP ROOM_COLD static bool sa_block_blank(const sa_block_t *b) {
   const uint8_t *p = (const uint8_t *)b;
   for (uint32_t i = 0; i < sizeof(sa_block_t); i++)
     if (p[i] != 0xFF)
@@ -465,7 +465,7 @@ SA_SETUP static void sa_counter_restart(const sa_scan_t *s) {
 
 // Put every scan pin in its starting state. Push-pull pins are set to their
 // level BEFORE they become outputs, so they never glitch.
-SA_SETUP static void sa_scan_prepare(const sa_scan_t *s) {
+SA_SETUP ROOM_COLD static void sa_scan_prepare(const sa_scan_t *s) {
 #if defined(SOUL_ONLY_WIRE)
   return;
 #endif
@@ -749,7 +749,8 @@ static const sw_wiring_t *sa_wire_page(void) {
 }
 
 // The two blocks belong together: same keys at the same sites
-SA_SETUP static bool sa_wire_matches(const sa_block_t *b, const sw_wiring_t *w) {
+SA_SETUP ROOM_COLD static bool sa_wire_matches(const sa_block_t *b,
+                                               const sw_wiring_t *w) {
   if (w->nkeys != b->num_keys)
     return false;
   for (uint32_t k = 0; k < b->num_keys; k++)
@@ -758,7 +759,7 @@ SA_SETUP static bool sa_wire_matches(const sa_block_t *b, const sw_wiring_t *w) 
   return true;
 }
 
-SA_SETUP static void sa_wire_float(const sw_wiring_t *w) {
+SA_SETUP ROOM_COLD static void sa_wire_float(const sw_wiring_t *w) {
   uint8_t pins[SW_MAX_CONTROL];
   const uint32_t n = sw_control_pins(w, pins);
   for (uint32_t i = 0; i < n; i++)
@@ -791,7 +792,7 @@ __attribute__((unused)) static uint32_t sa_site_input(uint16_t site) {
 // sorted by address): one column per select address, or several addresses
 // where they have few keys each (3.0: a counter with one ADC input has an
 // address for every key). At most ANALOG_MAX_COLUMNS.
-SA_SETUP static void sa_columns_load(void) {
+SA_SETUP ROOM_COLD static void sa_columns_load(void) {
   sa_col_n = 0;
   const uint32_t keys = sa_order_n;
   if (!keys)
@@ -843,7 +844,7 @@ static void sa_column_in(uint32_t c) {
 
 uint32_t analog_num_columns(void) { return sa_state == 1 ? sa_col_n : 0; }
 
-SA_SETUP uint32_t analog_column_keys(uint32_t column, uint8_t *keys) {
+SA_SETUP ROOM_COLD uint32_t analog_column_keys(uint32_t column, uint8_t *keys) {
   if (column >= analog_num_columns())
     return 0;
   uint32_t n = 0;
@@ -870,7 +871,7 @@ uint32_t analog_scan_us(void) {
 }
 #endif
 
-SA_SETUP static void sa_load(void) {
+SA_SETUP ROOM_COLD static void sa_load(void) {
   sa_active = sa_hw_page();
   sa_order_n = 0;
 #if defined(ANALOG_HAS_COLUMN_HOOK)
@@ -939,7 +940,7 @@ SA_SETUP static void sa_load(void) {
 void sa_test_reload(void) { sa_load(); }
 #endif
 
-void analog_init(void) {
+ROOM_COLD void analog_init(void) {
   memset(sa_values, 0, sizeof(sa_values));
   sa_load();
 }
@@ -1195,7 +1196,7 @@ static uint8_t sa_chain_stored(void) {
 // own firmware leaves its sensors 9 to 15 us (read from its v1.03 file,
 // research/round7), so 16 is safe there. Any other board: at least
 // SA_PLAY_SETTLE_US. A longer one the key finder had to use (40, 80) stays.
-SA_COLD static uint32_t sa_play_settle(const sa_scan_t *s) {
+SA_COLD ROOM_COLD static uint32_t sa_play_settle(const sa_scan_t *s) {
   uint32_t pins = 0;
   for (uint32_t i = 0; i < s->num_addr; i++)
     pins |= 1u << (s->addr[i] & 31u);
@@ -1206,8 +1207,9 @@ SA_COLD static uint32_t sa_play_settle(const sa_scan_t *s) {
 }
 
 // One pin's level into the writes from op[from] on: one write a port
-SA_COLD static uint32_t sa_op_pin(sa_op_t *op, uint32_t from, uint32_t n,
-                                  uint8_t pin, bool level, bool weak) {
+SA_COLD ROOM_COLD static uint32_t sa_op_pin(sa_op_t *op, uint32_t from,
+                                            uint32_t n, uint8_t pin, bool level,
+                                            bool weak) {
   const uint32_t b = pin % 16;
   volatile uint32_t *const reg =
       weak ? sa_hw_chain_pull(pin) : sa_hw_chain_port(pin);
@@ -1226,10 +1228,9 @@ SA_COLD static uint32_t sa_op_pin(sa_op_t *op, uint32_t from, uint32_t n,
 }
 
 // The writes that put `state` out on a select (binary) or one-hot stage
-SA_COLD static uint32_t sa_op_stage(sa_op_t *op, uint32_t n,
-                                    const uint8_t *pins, uint32_t npins,
-                                    uint32_t state, bool one_hot, bool on,
-                                    bool weak) {
+SA_COLD ROOM_COLD static uint32_t
+sa_op_stage(sa_op_t *op, uint32_t n, const uint8_t *pins, uint32_t npins,
+            uint32_t state, bool one_hot, bool on, bool weak) {
   const uint32_t from = n;
   if (!one_hot) {
     for (uint32_t i = 0; i < npins; i++)
@@ -1272,7 +1273,7 @@ static uint32_t sa_learn_long(void) {
   return us < 60 ? 60 : us;
 }
 
-SA_COLD static bool sa_chain_load(void) {
+SA_COLD ROOM_COLD static bool sa_chain_load(void) {
   sa_chain_ram_t *const r = &sa_ram.chain;
   sa_chain_t *const h = &r->hw;
   memset(r, 0, sizeof(*r));
@@ -1741,7 +1742,7 @@ SA_LIVE static void sa_chain_order(uint32_t every) {
 static void sa_learn_start(bool forget);
 
 // The blocking walk, whichever block it is
-SA_COLD static void sa_walk_now(uint16_t *out) {
+SA_COLD ROOM_COLD static void sa_walk_now(uint16_t *out) {
   if (sa_wire) {
     sw_read(&sa_wire_walk, sa_order_site, sa_order_n, out);
     return;
@@ -1754,7 +1755,7 @@ SA_COLD static void sa_walk_now(uint16_t *out) {
   sa_walk(&slow, sa_order_site, sa_order_n, out, false);
 }
 
-SA_COLD __attribute__((noinline)) static bool sa_chain_start(void) {
+SA_COLD ROOM_COLD __attribute__((noinline)) static bool sa_chain_start(void) {
   sa_chain_ram_t *const r = &sa_ram.chain;
   if (!sa_chain_load()) {
     sa_chain_fails = SA_CHAIN_TRIES;
@@ -2082,7 +2083,7 @@ bool analog_live_take(analog_live_t *out) {
 }
 
 // SCAN op 22 (docs/PROTOCOL.md)
-SA_COLD static bool sa_live_command(const uint8_t *in, uint8_t *out) {
+SA_COLD ROOM_COLD static bool sa_live_command(const uint8_t *in, uint8_t *out) {
   if (in[2] > 1 || in[3] > 1)
     return false;
   const uint8_t off = !in[3];
@@ -2624,7 +2625,8 @@ SA_LIVE static void sa_learn_task(void) {
 }
 
 // SCAN ops 20 (learnt settle) and 21 (the owner's settle), docs/PROTOCOL.md
-SA_COLD static bool sa_settle_command(const uint8_t *in, uint8_t *out) {
+SA_COLD ROOM_COLD static bool sa_settle_command(const uint8_t *in,
+                                                uint8_t *out) {
   sa_chain_ram_t *const r = &sa_ram.chain;
   const uint8_t op = in[2], v = in[3];
   if (in[1] > 21 || op > 2)
@@ -2743,7 +2745,7 @@ static uint16_t get16(const uint8_t *p) {
 // found, push-pull (after the pin proof) for the timing check. A counter
 // without reset keeps its position across plans (the proof's pull-up would
 // clock it, so it locks on again from the staged keys' rest readings).
-SA_SETUP static uint8_t sa_wire_plan(bool weak, uint8_t *detail) {
+SA_SETUP ROOM_COLD static uint8_t sa_wire_plan(bool weak, uint8_t *detail) {
   // A scan with drive-checked pins is always walked push-pull (sw_prepare)
   if (sw_work.src.flags & SW_SRCF_DRIVEN)
     weak = false;
@@ -2782,7 +2784,7 @@ SA_SETUP static uint8_t sa_wire_plan(bool weak, uint8_t *detail) {
 }
 
 // Plan check + the full site list, in walking order
-SA_SETUP static uint8_t sa_plan_ready(void) {
+SA_SETUP ROOM_COLD static uint8_t sa_plan_ready(void) {
   if (sa_use_wire) {
     uint32_t n = 0;
     if (sw_validate_scan(&sw_work, &n) != SW_OK || n > SA_MAX_SITES)
@@ -2817,7 +2819,7 @@ SA_SETUP static uint8_t sa_plan_ready(void) {
   return SA_OK;
 }
 
-SA_SETUP static void sa_plan_scan(uint16_t *dst, uint32_t samples) {
+SA_SETUP ROOM_COLD static void sa_plan_scan(uint16_t *dst, uint32_t samples) {
   uint32_t *const acc = sa_ram.plan.acc;
   memset(acc, 0, sa_plan_n * sizeof(acc[0]));
   if (!sa_use_wire)
@@ -2834,7 +2836,7 @@ SA_SETUP static void sa_plan_scan(uint16_t *dst, uint32_t samples) {
     dst[i] = (uint16_t)(acc[i] / samples);
 }
 
-static bool sa_finder_free(void) {
+ROOM_COLD static bool sa_finder_free(void) {
   return sa_state != 1 && sa_job != SA_JOB_PENDING && sa_job != SA_JOB_RUNNING;
 }
 
@@ -2844,7 +2846,7 @@ bool sa_finder_busy(void) {
 
 // A control or input pin of the saved key wiring (the wiring block, and the
 // SOULWIRE block it points at), whether or not it is scanning now
-SA_SETUP bool sa_wiring_has_pin(uint8_t pin) {
+SA_SETUP ROOM_COLD bool sa_wiring_has_pin(uint8_t pin) {
   const sa_block_t *b = sa_block_written();
   if (!b)
     return false;
@@ -2879,7 +2881,7 @@ SA_SETUP bool sa_wiring_has_pin(uint8_t pin) {
 
 // Universal finder status and the SOULWIRE block in parts: SCAN ops 5..9;
 // op 10 drives and samples for the finder report
-SA_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
+SA_COLD ROOM_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
   const uint8_t op = in[1];
   const uint32_t size = sizeof(sw_wiring_t);
   switch (op) {
@@ -3110,7 +3112,7 @@ SA_COLD static bool sa_wire_command(const uint8_t *in, uint8_t *out) {
 // Commit the staged wiring block (SA_FLAG_WIRE) together with the working
 // SOULWIRE block: both checked, every control pin proved, both pages written
 // and read back. BOARD op 4.
-SA_SETUP static uint8_t sa_wire_commit(uint8_t *detail) {
+SA_SETUP ROOM_COLD static uint8_t sa_wire_commit(uint8_t *detail) {
   uint8_t r = sa_block_validate(&sa_stage);
   *detail = SW_OK;
   if (r == SA_OK &&
@@ -3140,7 +3142,8 @@ SA_SETUP static uint8_t sa_wire_commit(uint8_t *detail) {
   return r;
 }
 
-SA_COLD bool sa_command(const uint8_t *in, uint8_t *out, bool *handled) {
+SA_COLD ROOM_COLD bool sa_command(const uint8_t *in, uint8_t *out,
+                                  bool *handled) {
   *handled = true;
   // While the universal finder runs (the command came in through its USB
   // poll) only INFO and its status are answered
