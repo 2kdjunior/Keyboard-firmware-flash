@@ -321,7 +321,10 @@ bool intent_step_cfm(intent_state_t *st, const soul_key_t *k, uint8_t actuation,
     } else if (((rt_down && distance < rt_under) ||
                 soul_letgo(st->extremum, distance,
                           rt_down ? (uint32_t)rt_up + 1 : lift, speed,
-                          rt_down ? 0 : commit,
+                          rt_down ? 0
+                          : k->flags & SOUL_KEY_LIFT && commit > LP_LIFT_SPEED * 16
+                              ? LP_LIFT_SPEED * 16
+                              : commit,
                           now_us - st->down_us >= SOUL_HOLD_US)) &&
                (!rt_down || rt_moved(st, true))) {
       // Rapid Trigger: let go as soon as the key has risen more than rt_up
@@ -1341,37 +1344,78 @@ uint8_t lp_point(const lp_learned_t *l) {
 // lowest point. (Up to 2.09 it never went past the key's own actuation point;
 // with a low actuation, as Auto optimise can write, the firm point could then
 // never tighten and resting-finger sinks kept firing.)
-static uint32_t lp_firm(const lp_learned_t *l, uint32_t point) {
+static uint32_t lp_firm(const lp_learned_t *l, const lp_key_t *k,
+                        uint32_t point) {
   uint32_t f = CLAMP(l->firm, LP_FIRM_MIN, LP_FIRM_MAX);
+  // 4.0: and LP_SINK_GAP over the deepest movement the key has seen that was
+  // no press, without waiting for one of those to fire it first
+  if (k && k->more.ev[LP_K_FIRM]) {
+    uint32_t seen = k->more.ev[LP_K_FIRM] + (uint32_t)LP_SINK_GAP;
+    // (only up to where the firm point starts: past that it takes a
+    // misclick, as it always did, or every light tap under 0.8 mm is lost
+    // to a key that was brushed once)
+    if (seen > LP_FIRM_DEFAULT)
+      seen = LP_FIRM_DEFAULT;
+    if (f < seen)
+      f = seen;
+  }
   if (f < point + 2)
     f = point + 2;
   return f > 255 ? 255 : f;
 }
 
-void lp_effective(const soul_key_t *user, const lp_learned_t *l,
-                  uint8_t actuation, soul_key_t *out, uint8_t *firm) {
-  (void)actuation;
-  uint32_t point = lp_point(l);
-  *out = *user;
-  out->flags = (uint8_t)((user->flags & SOUL_KEY_PRINT) | SOUL_KEY_INTENT);
-  out->it_speed = lp_speed_limit(l);
-  // Top dead zone: the learned rest movement, or the user's own zone if that
-  // is larger (the lowest point then sits just past it)
+// The top dead zone a learning key plays with: the learned rest movement
+// (under `point`), or the user's own zone if that is larger
+static uint32_t lp_top(const soul_key_t *user, const lp_learned_t *l,
+                       uint32_t point) {
   uint32_t top = l->rest < point ? l->rest : point - 1;
   if (user->top_dz > top)
     top = user->top_dz > 253 ? 253 : user->top_dz;
+  return top;
+}
+
+void lp_effective_key(const soul_key_t *user, const lp_learned_t *l,
+                      const lp_key_t *k, soul_key_t *out, uint8_t *firm) {
+  uint32_t point = lp_point(l);
+  *out = *user;
+  // (the flags other parts keep on the key stay; the press mode is Intent)
+  out->flags = (uint8_t)((user->flags & (uint8_t)~SOUL_KEY_ULTRA) | SOUL_KEY_INTENT |
+                         (k && LP_LIFT_SPEED ? SOUL_KEY_LIFT : 0));
+  out->it_speed = lp_speed_limit(l);
+  // Top dead zone: the learned rest movement, or the user's own zone if that
+  // is larger (the lowest point then sits just past it)
+  const uint32_t top = lp_top(user, l, point);
   if (point <= top)
     point = top + 1;
   out->top_dz = (uint8_t)top;
   out->it_point = (uint8_t)point;
-  if (!out->it_lift)
-    out->it_lift = 8;
-  *firm = (uint8_t)lp_firm(l, point);
+  // (the lift lets go at that rise, Rapid Trigger past it: one unit apart)
+  out->it_lift = (uint8_t)(lp_rt(k, (uint8_t)((out->it_lift ? out->it_lift : 8) - 1)) + 1);
+  *firm = (uint8_t)lp_firm(l, k, point);
   // Firm only: the intent point sits on the firm point, which is checked
   // first, so no press fires before it (the speed limit and the let-go stay
   // those of the strictest step)
   if (lp_firm_only(l))
     out->it_point = *firm;
+}
+
+void lp_effective(const soul_key_t *user, const lp_learned_t *l,
+                  uint8_t actuation, soul_key_t *out, uint8_t *firm) {
+  (void)actuation;
+  lp_effective_key(user, l, NULL, out, firm);
+}
+
+uint8_t lp_plain(const soul_key_t *user, const lp_learned_t *l,
+                 const lp_key_t *k, uint8_t own, soul_key_t *out) {
+  *out = *user;
+  lp_learned_t t = *l;
+  // Not played yet since it learns: a key set lower than the learner's
+  // start keeps its own point
+  if (!(k->more.back & LP_STARTED) && own < t.firm)
+    t.firm = own;
+  const uint32_t top = lp_top(user, l, lp_point(l));
+  out->top_dz = (uint8_t)top;
+  return (uint8_t)lp_firm(&t, k, top);
 }
 
 KP_SMALL uint8_t lp_trim_step(uint8_t speed, int32_t trim) {
@@ -1392,9 +1436,12 @@ void lp_reset_key(lp_key_t *k, lp_learned_t *l) { lp_reset_key_as(k, l, false); 
 
 KP_SMALL void lp_load(lp_key_t *k, const lp_more_t *m) {
   k->more = *m;
-  // (not a value this firmware writes: the key's own distances)
+  // (not values this firmware writes: the key's own distances, nothing seen)
   if (m->rt < -LP_RT_MAX || m->rt > LP_RT_MAX)
     k->more.rt = 0;
+  if (m->ev[LP_K_SPEED] > LP_EV_SPEED_MAX || m->ev[LP_K_FIRM] > LP_FIRM_MAX ||
+      m->ev[LP_K_RT] > LP_RT_MAX)
+    memset(k->more.ev, 0, sizeof(k->more.ev));
   if (m->depth) {
     k->depth_x16 = (uint16_t)(m->depth * 16);
     k->depth_n = 4;
@@ -1402,9 +1449,13 @@ KP_SMALL void lp_load(lp_key_t *k, const lp_more_t *m) {
 }
 
 uint8_t lp_rt(const lp_key_t *k, uint8_t own) {
-  if (!own)
-    return 0;
-  const int32_t v = (int32_t)own + k->more.rt;
+  if (!own || !k)
+    return own;
+  int32_t v = (int32_t)own + k->more.rt;
+  // ... and over the bounce the key has seen, without waiting for one to let
+  // it go first
+  if (k->more.ev[LP_K_RT] && v < k->more.ev[LP_K_RT] + LP_RT_GAP)
+    v = k->more.ev[LP_K_RT] + LP_RT_GAP;
   return (uint8_t)CLAMP(v, LP_RT_MIN, 255);
 }
 
@@ -1462,6 +1513,15 @@ static void lp_back_set(lp_key_t *k, uint32_t kind, uint32_t back) {
                            (back << (2 * kind)));
 }
 
+// A press that should have fired and did not: what spoke for a strict kind
+// is forgotten
+static void lp_forgive(lp_key_t *k, uint32_t kind) {
+  k->once &= (uint8_t)~(1u << kind);
+  k->probe[kind] = 0;
+  k->more.ev[kind] = 0;
+  lp_back_set(k, kind, 0);
+}
+
 // What the key did that was no press: no step lower goes past it
 static void lp_seen(lp_key_t *k, uint32_t kind, uint32_t v) {
   // (more than the kind's whole range says nothing more, and would take
@@ -1469,8 +1529,8 @@ static void lp_seen(lp_key_t *k, uint32_t kind, uint32_t v) {
   static const uint8_t most[LP_KINDS] = {LP_EV_SPEED_MAX, LP_FIRM_MAX, LP_RT_MAX};
   if (v > most[kind])
     v = most[kind];
-  if (v > k->ev[kind])
-    k->ev[kind] = (uint8_t)v;
+  if (v > k->more.ev[kind])
+    k->more.ev[kind] = (uint8_t)v;
 }
 
 // One step of a kind, up (stricter, deeper, wider) or down. `rt`: the Rapid
@@ -1500,7 +1560,14 @@ static bool lp_move(lp_key_t *k, lp_learned_t *l, uint32_t kind, bool up,
 // unless what the key did that was no press is in the way
 static void lp_good(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_t rt) {
   const uint32_t back = lp_back(k, kind);
-  if (k->tick & ((1u << (2 * back)) - 1u))
+  // Over where the key starts (misclicks took it there): it comes back a
+  // step after LP_QUIET clean presses, as it always did, whatever it has
+  // seen and however careful it is under its start. Or one bad minute would
+  // keep it slow for good.
+  const bool over = kind == LP_K_SPEED  ? l->speed > k->base
+                    : kind == LP_K_FIRM ? l->firm >= LP_FIRM_DEFAULT + LP_FIRM_STEP
+                                        : false;
+  if (k->tick & (over ? LP_QUIET / LP_LOWER_AFTER - 1u : (1u << (2 * back)) - 1u))
     return;
   // The last step lower held for as long as it took to earn: less careful
   // again
@@ -1508,17 +1575,18 @@ static void lp_good(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_t rt) {
     lp_back_set(k, kind, back - 1);
   if (k->run[kind] < LP_LOWER_AFTER && ++k->run[kind] < LP_LOWER_AFTER)
     return;
-  const uint32_t ev = k->ev[kind];
+  const uint32_t ev = k->more.ev[kind];
   // (the speed: the limit of the step below stays over the fastest brush)
-  const bool free = kind == LP_K_SPEED
-                        ? l->speed > LP_SPEED_MIN &&
-                              lp_ladder_limit[l->speed - 1] > ev
-                        : kind == LP_K_FIRM
-                              ? l->firm >= ev + LP_SINK_GAP + LP_FIRM_STEP
-                              : rt > ev + LP_RT_GAP;
+  const bool free = over || (kind == LP_K_SPEED
+                                 ? l->speed > LP_SPEED_MIN &&
+                                       lp_ladder_limit[l->speed - 1] > ev
+                                 : kind == LP_K_FIRM
+                                       ? l->firm >= ev + LP_SINK_GAP + LP_FIRM_STEP
+                                       : rt > ev + LP_RT_GAP);
   if (free && lp_move(k, l, kind, false, rt)) {
     k->run[kind] = 0;
-    k->probe[kind] = LP_PROBE;
+    // (a step back to where it was before is no trial)
+    k->probe[kind] = over ? 0 : LP_PROBE;
   }
 }
 
@@ -1544,7 +1612,7 @@ static void lp_bad(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_t rt) {
   const uint32_t back = lp_back(k, kind);
   if (back < LP_BACK_MAX)
     lp_back_set(k, kind, back + 1);
-  const uint32_t ev = k->ev[kind];
+  const uint32_t ev = k->more.ev[kind];
   if (kind == LP_K_RT) {
     // Wider, in one go past the bounce that let the key go
     int32_t add = (int32_t)ev + LP_RT_GAP - (int32_t)rt;
@@ -1556,10 +1624,14 @@ static void lp_bad(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_t rt) {
     return;
   }
   lp_move(k, l, kind, true, rt);
-  // The firm point goes past the sink that fired it in one go
-  if (kind == LP_K_FIRM && l->firm < ev + LP_FIRM_STEP)
-    l->firm = (uint8_t)(ev + LP_FIRM_STEP < LP_FIRM_MAX ? ev + LP_FIRM_STEP
-                                                        : LP_FIRM_MAX);
+  if (kind == LP_K_FIRM) {
+    // The firm point goes its whole gap past the sink that fired it in one
+    // go, up to where it starts (past that: a step at a time)
+    const uint32_t to = ev + LP_SINK_GAP < LP_FIRM_DEFAULT ? ev + LP_SINK_GAP
+                                                           : LP_FIRM_DEFAULT;
+    if (l->firm < to)
+      l->firm = (uint8_t)to;
+  }
 }
 
 // What the learning changed: the LP_CHG_* bits, and whether anything kept on
@@ -1578,6 +1650,8 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
                                    uint8_t raw, bool still) {
   const lp_learned_t before = *l;
   const lp_more_t more = k->more;
+  // A key without early presses: its one point is the firm point
+  const bool plain = (k->once & LP_ONCE_PLAIN) != 0;
   const int32_t limit = (int32_t)lp_speed_limit(l) * 16;
   // Its fastest moment, units/ms rounded up
   const uint32_t fastest = ((uint32_t)k->max_speed + 15u) / 16u;
@@ -1597,13 +1671,17 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
       // LP_MISS_STEPS speed steps looser (a lost input is worse than a
       // misclick), and what spoke for a strict key forgotten
       k->missed = lp_inc16(k->missed);
-      k->once &= (uint8_t)~(1u << LP_K_SPEED);
-      k->probe[LP_K_SPEED] = 0;
-      k->ev[LP_K_SPEED] = 0;
-      lp_back_set(k, LP_K_SPEED, 0);
-      l->speed = (uint8_t)(l->speed > LP_SPEED_MIN + LP_MISS_STEPS
-                               ? l->speed - LP_MISS_STEPS
-                               : LP_SPEED_MIN);
+      lp_forgive(k, plain ? LP_K_FIRM : LP_K_SPEED);
+      if (plain) {
+        // (no speed to loosen: the point comes up to just over where the
+        // press stopped)
+        if (l->firm + LP_FIRM_STEP > k->peak)
+          l->firm = (uint8_t)(k->peak - LP_FIRM_STEP);
+      } else {
+        l->speed = (uint8_t)(l->speed > LP_SPEED_MIN + LP_MISS_STEPS
+                                 ? l->speed - LP_MISS_STEPS
+                                 : LP_SPEED_MIN);
+      }
     } else {
       if (still) {
         // Sitting still without firing: a resting finger or drift
@@ -1619,7 +1697,7 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
       // them)
       if (!k->blocked) {
         lp_seen(k, LP_K_FIRM, k->peak);
-        if (k->peak >= lp_point(l))
+        if (!plain && k->peak >= lp_point(l))
           lp_seen(k, LP_K_SPEED, fastest);
       }
     }
@@ -1634,7 +1712,7 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
     // one barely past the firm point
     const bool usual =
         k->depth_n >= 4 ? (uint32_t)k->peak * 3 * 16 < k->depth_x16 : true;
-    const uint32_t firm = lp_firm(l, lp_point(l));
+    const uint32_t firm = lp_firm(l, k, lp_point(l));
     // Only just fast enough to fire: even its fastest moment was under twice
     // the limit. (The speed at the moment it fired is nearly always just
     // over the limit: it fires the moment it gets there.)
@@ -1643,17 +1721,26 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
     // real quick taps for misclicks
     const bool marginal =
         k->max_speed < (int32_t)lp_ladder_limit[k->base < LP_SPEED_STEPS ? k->base : LP_SPEED_MAX] * 2 * 16;
+    // 4.0: a press that fired at the firm point but was fast at some moment
+    // is judged like an early one: with a firm point as low as 0.2 mm a
+    // real quick tap often gets there before its speed is confirmed. A slow
+    // one is measured from where the firm point starts, not from where it
+    // is now: under that, a finger sinking 0.4 mm into the key went as a
+    // clean press (and so let the point go lower still).
+    const bool quick = k->fired_intent || k->max_speed >= limit;
     const bool shallow =
-        usual && (k->fired_intent ? k->peak < LP_SHALLOW_MAX && marginal
-                                  : k->peak < firm + LP_FIRM_MARGIN);
+        usual &&
+        (quick ? k->peak < LP_SHALLOW_MAX && marginal
+               : k->peak < (firm > LP_FIRM_DEFAULT ? firm : (uint32_t)LP_FIRM_DEFAULT) +
+                               LP_FIRM_MARGIN);
     // Held a while: meant, whatever the depth. Not a slow press under where
     // the firm point starts: a finger that rests on the key and sinks stays
     // there just as long, and so far up the two cannot be told apart. (Up to
     // 3.3 the firm point never went under 0.4 mm, where a finger rarely sinks
     // to.)
     const bool held =
-        k->fired_intent ? k->held_us >= LP_HOLD_US
-                        : k->held_us >= LP_HOLD_FIRM_US && l->firm >= LP_FIRM_DEFAULT;
+        quick ? k->held_us >= LP_HOLD_US
+              : k->held_us >= LP_HOLD_FIRM_US && l->firm >= LP_FIRM_DEFAULT;
     k->holding = false;
     if (shallow)
       k->outcome = held ? LP_OUT_MEANT : LP_OUT_MISCLICK;
@@ -1679,11 +1766,12 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
         k->more.depth = (uint8_t)depth;
       // Fast or slow, it speaks for both: a clean slow press would have fired
       // sooner with a lower limit, and nothing went wrong at the firm point
-      lp_good(k, l, LP_K_SPEED, rt);
+      if (!plain)
+        lp_good(k, l, LP_K_SPEED, rt);
       lp_good(k, l, LP_K_FIRM, rt);
     }
-    // Rapid Trigger: a stroke that let go and pressed again at once had it
-    // too fine
+    // The let-go distance: a stroke that let go and pressed again at once
+    // had it too fine
     if (rt) {
       if (k->flutter) {
         lp_bad(k, l, LP_K_RT, rt);
@@ -1695,10 +1783,11 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
     // it is still there, the rest lets the key try a step lower later
     if (!(k->tick % LP_DECAY_EVERY) && l->rest)
       l->rest--;
-    if (!(k->tick % LP_EV_DECAY))
-      for (uint32_t i = 0; i < LP_KINDS; i++)
-        if (k->ev[i])
-          k->ev[i]--;
+    static const uint16_t fade[LP_KINDS] = {LP_FADE_SPEED, LP_FADE_FIRM,
+                                            LP_FADE_RT};
+    for (uint32_t i = 0; i < LP_KINDS; i++)
+      if (!(k->tick & (fade[i] - 1u)) && k->more.ev[i])
+        k->more.ev[i]--;
   }
   k->in_stroke = false;
   return lp_changed(k, &before, l, &more);
@@ -1710,8 +1799,9 @@ KP_SMALL bool lp_mark_misclick(lp_key_t *k, lp_learned_t *l) {
   k->misclicks = lp_inc16(k->misclicks);
   // As a misclick after a step lower: one step stricter now, and more
   // careful
-  k->probe[LP_K_SPEED] = 1;
-  lp_bad(k, l, LP_K_SPEED, 0);
+  const uint32_t kind = k->once & LP_ONCE_PLAIN ? LP_K_FIRM : LP_K_SPEED;
+  k->probe[kind] = 1;
+  lp_bad(k, l, kind, 0);
   return memcmp(&before, l, sizeof(before)) != 0;
 }
 
@@ -1720,20 +1810,31 @@ KP_SMALL bool lp_mark_missed(lp_key_t *k, lp_learned_t *l) {
   lp_clamp(l);
   // As a dropped press: what spoke for a strict key is forgotten
   k->missed = lp_inc16(k->missed);
-  k->once &= (uint8_t)~(1u << LP_K_SPEED);
-  k->probe[LP_K_SPEED] = 0;
-  k->ev[LP_K_SPEED] = 0;
-  lp_back_set(k, LP_K_SPEED, 0);
+  const bool plain = (k->once & LP_ONCE_PLAIN) != 0;
+  lp_forgive(k, plain ? LP_K_FIRM : LP_K_SPEED);
   k->near = false;
-  if (l->speed > LP_SPEED_MIN)
+  if (!plain && l->speed > LP_SPEED_MIN)
     l->speed--;
   else
     l->firm = lp_firm_down(l->firm, LP_FIRM_MIN);
   return memcmp(&before, l, sizeof(before)) != 0;
 }
 
-bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t rt,
-             const intent_state_t *st, uint32_t now_us) {
+// One scan of a key that learns, whatever decides its presses
+typedef struct {
+  uint8_t raw;      // travel before dead zones
+  uint8_t rt;       // the let-go distance in use (0: nothing learned about it)
+  bool pressed;
+  bool by_intent;   // the press came early, by its speed
+  bool held_back;   // a guard kept an early press from firing
+  bool repress;     // the press came after a lift, without a fresh stroke
+  int32_t speed;    // downward, x16
+  uint32_t down_us; // when it was last pressed
+} lp_in_t;
+
+static bool lp_scan(lp_key_t *k, lp_learned_t *l, const lp_in_t *st,
+                    uint32_t now_us) {
+  const uint8_t raw = st->raw, rt = st->rt;
   // Values saved by older firmware come into the current bounds (and are
   // saved again)
   const bool changed = lp_clamp(l);
@@ -1767,8 +1868,8 @@ bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t rt,
   } else if (now_us - k->deep_us >= LP_MISS_HOLD_US) {
     k->deep_held = true;
   }
-  if (st->speed.last > k->max_speed)
-    k->max_speed = (int16_t)(st->speed.last < INT16_MAX ? st->speed.last : INT16_MAX);
+  if (st->speed > k->max_speed)
+    k->max_speed = (int16_t)(st->speed < INT16_MAX ? st->speed : INT16_MAX);
   if (rising) {
     if (!k->fired) {
       // Only the first press of a stroke is judged (Rapid Trigger re-presses
@@ -1830,6 +1931,35 @@ bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t rt,
     return lp_stroke_end(k, l, rt, raw, true) || changed;
   }
   return changed;
+}
+
+bool lp_feed(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t rt,
+             const intent_state_t *st, uint32_t now_us) {
+  const lp_in_t in = {raw,           rt,          st->pressed,    st->by_intent,
+                      st->held_back, st->repress, st->speed.last, st->down_us};
+  k->once &= (uint8_t)~LP_ONCE_PLAIN;
+  return lp_scan(k, l, &in, now_us);
+}
+
+bool lp_feed_plain(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t own,
+                   uint8_t rt, bool pressed, int32_t speed, uint32_t held_us,
+                   uint32_t now_us) {
+  bool changed = false;
+  if (!(k->more.back & LP_STARTED)) {
+    // Its first stroke since it learns: a key set lower than the learner's
+    // start begins at its own point
+    k->more.back |= LP_STARTED;
+    if (own < l->firm)
+      l->firm = own;
+    changed = true;
+  }
+  const uint32_t down_us = now_us - held_us;
+  const lp_in_t in = {raw, rt, pressed, false, false,
+                      // (pressed again later than the stroke's first press)
+                      k->fired && (int32_t)(down_us - k->fire_us) > 1000,
+                      speed, down_us};
+  k->once |= LP_ONCE_PLAIN;
+  return lp_scan(k, l, &in, now_us) || changed;
 }
 
 //--------------------------------------------------------------------+

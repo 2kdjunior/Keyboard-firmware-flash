@@ -64,6 +64,19 @@
 #define NEW_CORE 0
 #define CORE_NAME "old"
 #endif
+// 4.0: what the key has seen is kept in lp_more_t and holds the values in
+// use; the let-go distance is learned without Rapid Trigger too
+#ifdef LP_STARTED
+#define CORE_40 1
+#define SIM_EV(s) ((s)->k.more.ev)
+#define SIM_EFFECTIVE(s, eff, firm)                                            \
+  lp_effective_key(&(s)->user, &(s)->l, &(s)->k, eff, firm)
+#else
+#define CORE_40 0
+#define SIM_EV(s) ((s)->k.ev)
+#define SIM_EFFECTIVE(s, eff, firm)                                            \
+  lp_effective(&(s)->user, &(s)->l, AP_OWN, eff, firm)
+#endif
 
 #define PI 3.14159265358979323846
 #define U_PER_MM (255.0 * 1000.0 / SOUL_TRAVEL_UM)
@@ -298,7 +311,7 @@ static void trace_state(const sim_t *s) {
 #if NEW_CORE
   printf(" rt %+d back %d/%d/%d seen %u/%u/%u", s->k.more.rt,
          sim_back(s, LP_K_SPEED), sim_back(s, LP_K_FIRM), sim_back(s, LP_K_RT),
-         s->k.ev[LP_K_SPEED], s->k.ev[LP_K_FIRM], s->k.ev[LP_K_RT]);
+         SIM_EV(s)[LP_K_SPEED], SIM_EV(s)[LP_K_FIRM], SIM_EV(s)[LP_K_RT]);
 #endif
 }
 
@@ -321,7 +334,7 @@ static void sim_step(sim_t *s, double pos) {
   const uint32_t now = (uint32_t)(s->t + T0_US);
   soul_key_t eff;
   uint8_t firm;
-  lp_effective(&s->user, &s->l, AP_OWN, &eff, &firm);
+  SIM_EFFECTIVE(s, &eff, &firm);
   const uint8_t rt = sim_rt(s);
   const lp_learned_t l0 = s->l;
   const int rt0 = sim_rt_learned(s);
@@ -330,7 +343,10 @@ static void sim_step(sim_t *s, double pos) {
       intent_step_cfm(&s->st, &eff, firm, rt, rt, true,
                       soul_dead_zone(&eff, (uint8_t)raw), (uint8_t)raw, now,
                       false, lp_confirm_us(&s->l));
-#if NEW_CORE
+#if CORE_40
+  lp_feed(&s->k, &s->l, (uint8_t)raw, rt ? rt : (uint8_t)(eff.it_lift - 1),
+          &s->st, now);
+#elif NEW_CORE
   lp_feed(&s->k, &s->l, (uint8_t)raw, rt, &s->st, now);
 #else
   lp_feed(&s->k, &s->l, (uint8_t)raw, AP_OWN, &s->st, now);
@@ -484,7 +500,7 @@ static void mv_begin(sim_t *s, int kind, double start_us, double depth) {
     agg_t *a = &s->agg[s->phase];
     soul_key_t eff;
     uint8_t firm;
-    lp_effective(&s->user, &s->l, AP_OWN, &eff, &firm);
+    SIM_EFFECTIVE(s, &eff, &firm);
     a->limit += lp_speed_limit(&s->l);
     a->firm += firm;
     a->point += eff.it_point;
