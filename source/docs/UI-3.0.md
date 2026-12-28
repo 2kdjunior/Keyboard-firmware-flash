@@ -128,6 +128,23 @@ some pages still scroll a little.
 - **SOCD:** A + D and W + S are one click. A try-out follows the real keys and shows what the game
   would get with the rule picked, before it is saved. Which games allow it: `docs/GAME-RULES.md`.
 
+## Rapid Trigger + (4.0)
+
+Only when the keyboard has it (`docs/RAPID-TRIGGER-PLUS.md`); on older firmware nothing below shows
+and no page changes.
+
+- **Actuation**, under Rapid Trigger: one row (the name, a "?", the switch) and one line under it
+  that says why the switch is greyed out, or what the picked key has learned. "Forget what this key
+  learned" sits in the row once there is something to forget. "Off the floor only", for the whole
+  keyboard, is one row in "More for these keys".
+- **Test, Check keys:** a seventh row, "How much does the floor under a key give?" (the Pressure
+  check; it shows on every firmware). The rows of that list are 10 px closer so that all seven fit
+  1280 x 860 (`[data-panel=check] .lrow` in `app/ui/app.css`).
+- **Heights at 1280 x 860, pretend 4.0:** the main controls and the switch are in the window. The
+  page itself is 16 px higher than the window with a key picked and the switch off, 39 px with the
+  one line under it, 61 px when that line needs two (a key whose let-gos were taken back, a stiff
+  floor). Without Rapid Trigger + it is 0, and 36 px while something is not saved yet.
+
 ## Checked
 
 `tests/layout_300_ui.cjs` and `tests/ui_layout_check.mjs`, and every older page test moved to the new
