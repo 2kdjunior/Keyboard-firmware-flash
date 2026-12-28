@@ -29,6 +29,8 @@
 const { chromium } = require("playwright");
 const { spawn, execFileSync } = require("node:child_process");
 const path = require("node:path");
+// The two Soul AT32 files for MadLions keyboards (devices.mjs `setup`)
+const S = require("./at32_setup.cjs");
 
 const root = path.resolve(__dirname, "../..");
 const T = path.join(root, "fw/keyboards/soul-at32/tests");
@@ -71,9 +73,6 @@ const pkgSlice = fs.readFileSync(`${pkgDir}/slice.bin`);
 const ryZip = execFileSync("python3", ["-c", `import zipfile,io,sys
 s=sys.stdin.buffer.read();b=io.BytesIO();z=zipfile.ZipFile(b,'w',zipfile.ZIP_DEFLATED)
 z.writestr('firmwareRFFile.bin',b'r'*64);z.writestr('firmwareFile.bin',s);z.close();sys.stdout.buffer.write(b.getvalue())`], { input: ryStock });
-
-// The two Soul AT32 files for MadLions keyboards (devices.mjs `setup`)
-const S = require("./at32_setup.cjs");
 
 const mock = ({ scenario, ryZipB64, ryStockB64, pkgSliceB64, ml = {} }) => {
   const L = { connect: [], disconnect: [] };

@@ -14,6 +14,7 @@
 const { chromium } = require("playwright");
 const http = require("node:http"), fs = require("node:fs"), path = require("node:path");
 const { execFileSync, spawn } = require("node:child_process");
+const S = require("./at32_setup.cjs");
 const APP = path.resolve(__dirname, ".."), PORT = +(process.env.PORT || 8803), SHOTS = process.env.SHOTS;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -313,7 +314,8 @@ const world = (opt) => {
         await line("M ry");
         p = await b.newPage({ viewport: { width: 1280, height: 860 } }); p.errs = []; p.setDefaultTimeout(40000); p.on("pageerror", (e) => p.errs.push(String(e)));
         await p.exposeFunction("__bridge", line);
-        await p.addInitScript(mock, { scenario, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64"), pkgSliceB64: "" });
+        await S.serve(p); await p.addInitScript(S.mock);
+        await p.addInitScript(mock, { scenario, ml: { files: [S.file("ml2"), S.file("ml2", "setup")] }, ryZipB64: ryZip.toString("base64"), ryStockB64: ryStock.toString("base64"), pkgSliceB64: "" });
         await p.goto(URL + "/");
         await scr(p, "found"); await tidy(p, `${name}: found`); await shot(p, `b-${scenario}-1-found`);
         const home = await p.evaluate(() => [...document.getElementById("home").children].map((x) => x.id).join());
@@ -336,7 +338,8 @@ const world = (opt) => {
       // nothing is saved or written, and the wizard goes to the way that is left
       {
         const p = await b.newPage({ viewport: { width: 1100, height: 900 } });
-        await p.addInitScript(mock, { scenario: "ry-other", ryZipB64: "", ryStockB64: "", pkgSliceB64: "" });
+        await S.serve(p); await p.addInitScript(S.mock);
+        await p.addInitScript(mock, { scenario: "ry-other", ml: { files: [S.file("ml2"), S.file("ml2", "setup")] }, ryZipB64: "", ryStockB64: "", pkgSliceB64: "" });
         await p.goto(URL + "/"); await scr(p, "found"); await main(p); await scr(p, "save");
         await p.waitForSelector(".akb-go:has-text('Check which model it is'):not([disabled])"); await main(p);
         await p.waitForFunction(() => document.querySelector(".akb")?.dataset.screen !== "save", null, { timeout: 8000 }).catch(() => {});
