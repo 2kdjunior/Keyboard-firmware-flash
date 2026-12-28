@@ -143,7 +143,7 @@ class Board:
         self.both = 0
         self.gains = {}                  # ADC number: a gain error
         self.lie, self.last = 0, (None, 0)   # counts a live reading is off (one channel, over and over)
-        self.seen = None                # {key: [cycle of each reading]} while it is a dict
+        self.seen = None                 # {key: [cycle of each reading]} while it is a dict
         self.read_from = []              # (time, us since the change, site address)
         # The sequences told apart (sequence()): the scan's and the live readings
         self.scans = self.lives = 0
@@ -276,7 +276,7 @@ def scan_us(kb, us=20_000):
     return (us * visits / (kb.isrs - i) if kb.chain_on() else seen), seen
 
 
-def live_checks(start, name="mux", slower=1.17):
+def held_checks(start, name="mux", slower=1.17):
     """Keys that are held are read again between the addresses (matrix.c "Live
     read"): each its own, more often than once a scan, the others at most `slower`
     times as rarely. (Presses of 3 times the usual travel: these keyboards have
@@ -396,7 +396,11 @@ def live_checks(start, name, ms=1.0, slower=0.15, noise=1.5):
     while int.from_bytes(kb.uc.mem_read(kb.S["key_matrix"] + 4, 2), "little") == 4095:
         kb.run_us(5000)
     kb.run_us(4000 * ms)
+    # What noise and chance decide is measured over many scans, not over so many
+    # ms: 12 ms are 10 scans on a slow board, and the same image then gave 0.4
+    # to 1.2 live readings a scan at rest, by the seed (0.7 +- 0.1 over 150)
     still, live, gaps = _scan(kb, 12_000 * ms)
+    still, live, gaps = _scan(kb, 150 * still)
     # (a wild reading of a key at rest may be the start of a stroke: a look)
     visits = len({s // len(b.ch) for s in b.sites})
     few = max(1, 0.7 + 0.03 * visits)
@@ -404,13 +408,13 @@ def live_checks(start, name, ms=1.0, slower=0.15, noise=1.5):
     ok(live < few, f"{name}, always reading: {live:.2f} live readings a scan while no key is down, {still:.0f} us a scan")
     k = b.nk // 2
     hold(kb, [k])
-    us, live, gaps = _scan(kb, 12_000 * ms)
+    us, live, gaps = _scan(kb, 40 * still)
     ok(_pressed(kb, k) and live > (0.4 if rare else 0.8), f"  one key held: {live:.1f} live readings a scan, it is read every {gaps[k]:.0f} us")
     ok(us <= still * (1 + slower), f"  the others' scan {us:.0f} us (+{(us / still - 1) * 100:.0f} %)")
     # Up and down for a while: the readings a moving key gets
     n, r, t0 = 0, 0, kb.now()
     b.reads.clear()
-    for i in range(3):
+    for i in range(max(3, math.ceil(40 * still / 4800))):
         for j in range(12):
             b.press[k] = 0.7 - 0.05 * (j if i % 2 == 0 else 11 - j)
             kb.run_us(400)
@@ -424,11 +428,13 @@ def live_checks(start, name, ms=1.0, slower=0.15, noise=1.5):
        f"  seven keys held: {us:.0f} us a scan, {live:.1f} live readings, still trusted")
     b.press = {}
     kb.run_us(25_000)
-    us, live, gaps = _scan(kb, 8000 * ms)
+    us, live, gaps = _scan(kb, 150 * still)
     ok(live < few and not any(_pressed(kb, i) for i in range(b.nk)), f"  all up: {live:.2f} live readings a scan again")
-    # Live readings that are wrong: by a few counts nothing happens
+    # Live readings that are wrong: by a few counts nothing happens. (Wild ones
+    # were -900 and +300, by the time: one and three of those are 0 on average,
+    # so for up to 30 scans at a time nothing was wrong with them)
     for what, f, wrong in (("3 counts off", lambda t: 3, False), ("20 counts off", lambda t: 20, True),
-                           ("wild", lambda t: -900 if int(t) * 7919 % 1000 < 400 else 300, True)):
+                           ("wild", lambda t: -900 if b.rand.random() < 0.4 else 500, True)):
         hold(kb, [k])
         b.live_off = f
         t = kb.now()

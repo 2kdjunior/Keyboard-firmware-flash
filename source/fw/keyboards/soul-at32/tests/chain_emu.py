@@ -651,10 +651,17 @@ def check_live():
         """The keys' live gaps, and the scan's period"""
         kb.play = (lambda k, t: 0.5 + 0.4 * math.sin(t / 2500 + k) if k in keys else 0.0) if moving else None
         kb.press = {} if moving else {k: 0.8 for k in keys}
+
+        def to_frame():             # (from the end of a scan to the end of one: counted over
+            n = kb.r32(S["sa_frames"])          # 20 ms, 369 us came out as 364 or 370.4)
+            while kb.r32(S["sa_frames"]) == n:
+                kb.run_us(2)
         kb.run_us(60_000)
+        to_frame()
         kb.settles.clear()
         n, t, kb.reads = kb.r32(S["sa_frames"]), kb.cyc, {}
         kb.run_us(us)
+        to_frame()
         out = {k: gaps(kb.reads.get(k, [])) for k in keys}
         scan = (kb.cyc - t) / US / (kb.r32(S["sa_frames"]) - n)
         kb.reads = kb.play = None

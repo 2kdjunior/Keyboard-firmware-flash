@@ -120,7 +120,8 @@ EMU = {
     "soul-ch32v/tests/check_ch32v_image.py": [(k, ["{b:%s}/%s.bin" % (k, k)]) for k in
                                               ("soul-ch32v", "soul-ch32v-96k", "soul-ch32v-xsyd", "soul-ch32v-mchose")],
     "soul-ch32v/tests/check_ch32v_chain_emu.py": [("soul-ch32v", ["{b:soul-ch32v}"]),
-                                                  ("soul-ch32v", ["{b:soul-ch32v}", "live=mux,counter"], "_live")],
+                                                  ("soul-ch32v", ["{b:soul-ch32v}", "live=mux,counter"], "_live"),
+                                                  ("soul-ch32v", ["{b:soul-ch32v}", "reset=1"], "_reset")],
     "soul-n32h/tests/check_n32h_emu.py": [("soul-n32h", ["{b:soul-n32h}"])],
     "soul-n32h/tests/check_n32h_chain_emu.py": [("soul-n32h", ["{b:soul-n32h}"])],
     "soul-ch58x/tests/check_ch58x_emu.py": [("soul-ch58x", ["{b:soul-ch58x}"])],
