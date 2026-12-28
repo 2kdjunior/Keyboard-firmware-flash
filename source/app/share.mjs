@@ -109,7 +109,7 @@ export async function collectKeyboard(kb, caps) {
   for (let p = 0; p < caps.numProfiles; p++) profiles.push(await collect(kb, p, caps));
   return { kind: "keyboard", keys: caps.N, layers: caps.layers, profiles, ...(await collectShared(kb, caps)) };
 }
-async function collectShared(kb, { N, layers }) {
+async function collectShared(kb, { N, layers, rtPlus }) {
   const rgb = await opt(() => kb.rgb());
   let light = null;
   if (rgb && rgb.count) {
@@ -121,7 +121,9 @@ async function collectShared(kb, { N, layers }) {
     light.layerColors = lay.length ? lay : null;
     light.idle = await opt(() => kb.rgbIdle());
   }
-  return { light, options: await opt(() => kb.options()), pairs: await readPairs(kb, N) };
+  // 4.0: Rapid Trigger +'s one option for the whole keyboard (null: this firmware has none, or it was not asked for)
+  const rtPlusOptions = rtPlus ? await opt(async () => (await kb.rtPlus(0)).options) : null;
+  return { light, options: await opt(() => kb.options()), pairs: await readPairs(kb, N), rtPlusOptions };
 }
 
 const bool = (v) => (typeof v === "boolean" ? v : null);
@@ -147,8 +149,9 @@ export function normalise(o) {
     keys: N, layers: L,
     act: o.act.map((a) => ({ point: clamp(a.point, 4, 250), rtDown: clamp(a.rtDown, 0, 255), rtUp: clamp(a.rtUp, 0, 255), continuous: !!a.continuous })),
     soul: o.soul.map((s) => {
+      // (rtPlus: Rapid Trigger +, 4.0. Last, as decodeSoulKey has it; a file from before it has none: off)
       const k = { intent: !!s.intent, keyPrint: !!s.keyPrint, ultra: !!s.ultra, topDz: clamp(s.topDz, 0, 200), bottomDz: clamp(s.bottomDz, 0, 200),
-        itSpeed: clamp(s.itSpeed, 3, 255), itPoint: clamp(s.itPoint, 4, 255), itLift: clamp(s.itLift, 0, 255) };
+        itSpeed: clamp(s.itSpeed, 3, 255), itPoint: clamp(s.itPoint, 4, 255), itLift: clamp(s.itLift, 0, 255), rtPlus: !!s.rtPlus };
       if (k.topDz + k.bottomDz > 200) k.bottomDz = 200 - k.topDz;
       return k;
     }),
@@ -201,7 +204,7 @@ function normaliseShared(o) {
       idle: o.light.idle == null ? null : clamp(o.light.idle, 0, 255),
     };
   }
-  return { light, options: o.options == null ? null : clamp(o.options, 0, 0xffff) };
+  return { light, options: o.options == null ? null : clamp(o.options, 0, 0xffff), rtPlusOptions: o.rtPlusOptions == null ? null : clamp(o.rtPlusOptions, 0, 255) & 1 };
 }
 
 // File form. meta: board, layout, profile, saved
@@ -214,7 +217,7 @@ export function toJson(o, meta = {}) {
   if (o.kind === "keyboard") {
     const light = o.light && { ...o.light, keyColors: o.light.keyColors && toHex(o.light.keyColors.flat()) };
     const own = ({ floorUnits, qs, ...p }) => prof({ ...p, qs: qs && { mask: qs.mask, ms: qs.ms } });   // the rest of it is shared, below
-    return JSON.stringify({ soulhe: FORMAT, kind: "keyboard", ...meta, keys: o.keys, layers: o.layers, profiles: o.profiles.map(own), light, options: o.options, pairs: o.pairs, floorUnits: o.profiles[0].floorUnits }, null, 1);
+    return JSON.stringify({ soulhe: FORMAT, kind: "keyboard", ...meta, keys: o.keys, layers: o.layers, profiles: o.profiles.map(own), light, options: o.options, pairs: o.pairs, floorUnits: o.profiles[0].floorUnits, rtPlusOptions: o.rtPlusOptions ?? undefined }, null, 1);
   }
   return JSON.stringify({ soulhe: FORMAT, kind: "profile", ...meta, keys: o.keys, layers: o.layers, ...prof(o) }, null, 1);
 }
@@ -465,6 +468,15 @@ function ready(o, cur, pairs = cur.qs?.pairs) {
   }
   return { o, left };
 }
+// Rapid Trigger + (4.0) as a keyboard can have it: on `slots` keys of a profile
+// at once (8, 2 on a small chip, 0: its firmware has none). The lowest keys
+// keep it, the ones the keyboard itself would pick. -> [the profile, the keys
+// it comes off]
+export function fitRtPlus(p, slots) {
+  let n = 0;
+  const off = [], soul = p.soul.map((s, k) => (s.rtPlus && n++ >= slots ? (off.push(k), { ...s, rtPlus: false }) : s));
+  return off.length ? [{ ...p, soul }, off] : [p, off];
+}
 // Are all steps a macro key or tap dance runs in the file? (a step past the
 // keyboard's last one ends a macro)
 function stepsThere(b, macros) {
@@ -508,8 +520,13 @@ export function describeChanges(cur, next, words, pairs = cur.qs?.pairs) {
   const modeOf = (s) => (s.ultra ? "Ultra Click" : s.intent ? "Intent Trigger" : "actuation point");
   const md = keys.filter((k) => modeOf(cur.soul[k]) !== modeOf(next.soul[k]));
   if (md.length) out.push(`How a press fires on ${md.length} key${md.length === 1 ? "" : "s"} (${list(md)}), for example ${keyName(md[0])}: ${modeOf(cur.soul[md[0]])} → ${modeOf(next.soul[md[0]])}`);
-  const sk = keys.filter((k) => !md.includes(k) && JSON.stringify(cur.soul[k]) !== JSON.stringify(next.soul[k]));
+  const rest = ({ rtPlus, ...s }) => JSON.stringify(s);
+  const sk = keys.filter((k) => !md.includes(k) && rest(cur.soul[k]) !== rest(next.soul[k]));
   if (sk.length) out.push(`Intent Trigger numbers, dead zones or Key Print on ${sk.length} key${sk.length === 1 ? "" : "s"} (${list(sk)})`);
+  // Rapid Trigger + (4.0): the keys it goes on, and the keys it comes off
+  const plusOn = keys.filter((k) => next.soul[k].rtPlus && !cur.soul[k].rtPlus), plusOff = keys.filter((k) => !next.soul[k].rtPlus && cur.soul[k].rtPlus);
+  if (plusOn.length) out.push(`Rapid Trigger + on for ${list(plusOn)}`);
+  if (plusOff.length) out.push(`Rapid Trigger + off for ${list(plusOff)}`);
   const pairText = (x) => `${keyName(x.a)} + ${keyName(x.b)}`;
   const two = (x) => [x.a, x.b], wins = (x) => (x.mode === SOCD.FIRST ? x.a : x.mode === SOCD.SECOND ? x.b : null);   // the key that always wins
   const gone = cur.socd.filter((x) => !next.socd.some((y) => samePair(two(x), two(y))));
@@ -561,6 +578,7 @@ export function describeKeyboard(cur, next, words) {
     if (L.layerColors && C.layerColors && !same(L.layerColors.slice(0, C.layerColors.length), C.layerColors.slice(0, L.layerColors.length))) lines.push("Layer light colours");
     if (L.idle !== null && C.idle !== null && L.idle !== C.idle) lines.push(`Lights off after ${L.idle ? L.idle + " min" : "never"}`);
   }
+  if (next.rtPlusOptions != null && cur.rtPlusOptions != null && next.rtPlusOptions !== cur.rtPlusOptions) lines.push(`Rapid Trigger +: off the floor only ${next.rtPlusOptions & 1 ? "on" : "off"}`);
   if (next.options !== null && cur.options !== null && ((next.options ^ cur.options) & OPT.XINPUT)) lines.push(`Controller ${next.options & OPT.XINPUT ? "on" : "off"} (the keyboard restarts once)`);
   if (next.options !== null && cur.options !== null && ((next.options ^ cur.options) & ~(POLL_BITS | OPT.XINPUT) & 0xffff)) lines.push("Keyboard options (Windows key lock, Mac keyboard, Caps Word, status lights). The polling rate stays as it is");
   groups.push({ title: "Whole keyboard", lines });
@@ -654,6 +672,7 @@ export async function applyKeyboard(kb, o, cur, caps) {
     const want = (o.options & ~POLL_BITS & 0xffff) | (cur.options & POLL_BITS);
     if (want !== cur.options) await kb.setOptions(want);
   }
+  if (o.rtPlusOptions != null && cur.rtPlusOptions != null && o.rtPlusOptions !== cur.rtPlusOptions) await kb.setRtPlusOptions(o.rtPlusOptions & 1);
   return skipped;
 }
 
@@ -677,7 +696,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
   let pending = null, undo = null;
   // One at a time with the page's saves and profile changes (index.html)
   const inTurn = ctx.inTurn || ((f) => f());
-  const caps = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, gameKeys: ctx.gameKeys, v207: ctx.v207, v208: ctx.v208, echoGuard: ctx.echoGuard, proof: ctx.proof, numProfiles: ctx.numProfiles || 1 });
+  const caps = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, gameKeys: ctx.gameKeys, v207: ctx.v207, v208: ctx.v208, echoGuard: ctx.echoGuard, proof: ctx.proof, rtPlus: !!ctx.rtPlus, numProfiles: ctx.numProfiles || 1 });
   const here = () => ({ N: ctx.N, layers: ctx.BOARD.numLayers, numProfiles: ctx.numProfiles || 1, layout: layoutOf(ctx.BOARD), name: ctx.kbName, caps: ctx.BOARD.defaultKeymap[0].slice(0, ctx.N), def: ctx.BOARD.defaultKeymap, travelUm: ctx.travelUm });
   const words = () => ({ keyName: ctx.keyName, label: (c) => ctx.label(c) || (c === 42 ? "Space" : ""), mm: (u) => ctx.toMm(u, ctx.travelUm).toFixed(2) + " mm" });
   const meta = (extra = {}) => ({ board: ctx.kbName || ctx.BOARD.name, layout: layoutOf(ctx.BOARD), caps: here().caps, travel: ctx.travelUm, ...extra, saved: new Date().toISOString() });
@@ -702,7 +721,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
         <div id="shcodebox" class="hidden"><textarea id="shcode" readonly aria-label="Share code"></textarea><div class="row" style="margin-top:6px"><button class="small" id="shcopy">Copy</button><span class="note" style="margin:0" id="shcodenote"></span></div></div>
         <div class="row" style="margin-top:8px"><input type="text" id="shpaste" placeholder="Paste a share code (${CODE_PREFIX}…)" aria-label="Share code to load"><button id="shcheck">Check it</button></div>
       </details>
-      <details class="tuck" id="shwhat" data-fold="shwhat"><summary>What is in a backup</summary><p class="note">Every profile: actuation and Rapid Trigger, how each key fires, dead zones, the keymap, SOCD pairs, game keys, tap-hold and toggle keys,
+      <details class="tuck" id="shwhat" data-fold="shwhat"><summary>What is in a backup</summary><p class="note">Every profile: actuation and Rapid Trigger${ctx.rtPlus ? " (and the keys that have Rapid Trigger +)" : ""}, how each key fires, dead zones, the keymap, SOCD pairs, game keys, tap-hold and toggle keys,
         macros and other advanced keys, Lowest point mode${ctx.v208 ? ", neighbour guard" : ""}${ctx.echoGuard ? ", Echo Guard" : ""}, gamepad buttons and the tick rate. The whole-keyboard backup also keeps the lighting and the keyboard options.
         Not kept: calibration (it belongs to this keyboard's switches) and the polling rate. On a keyboard with other keys every setting goes to the same key; keys it doesn't have are left out. Files and codes from older versions still load.</p></details>
       <div class="f8-undo ${undo ? "" : "hidden"}" id="shundorow"><button id="shundo">Undo</button><span class="note">${esc(undo?.what || "")}</span></div>`;
@@ -770,7 +789,11 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       next = { ...next, options: withOption(next.options, OPT.XINPUT, !!(cur.options & OPT.XINPUT)) };
     const problem = fitProblem(next, kb);
     if (problem) throw new Error(problem);
-    return { next, guess, moved, notes };
+    // Rapid Trigger + only where this keyboard has it, on as many keys as it can watch
+    const slots = ctx.rtPlus ? ctx.rtPlusSlots : 0, plusOff = [];
+    const fit = (p) => { const [q, off] = fitRtPlus(p, slots); plusOff.push(...off); return q; };
+    next = next.kind === "keyboard" ? { ...next, profiles: next.profiles.map(fit) } : fit(next);
+    return { next, guess, moved, notes, plusOff: [...new Set(plusOff)], slots };
   }
 
   function download(text, name) {
@@ -842,12 +865,14 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
       const raw = await read(), whole = raw.kind === "keyboard", kb = ctx.kb, to = ctx.profile;   // where it goes: said in the title, and kept
       if (whole) ctx.status("Reading every profile…");
       const cur = whole ? await collectKeyboard(kb, caps()) : await collect(kb, to, caps());
-      const { next, moved, guess, notes } = await fitted(raw, cur);
+      const { next, moved, guess, notes, plusOff, slots } = await fitted(raw, cur);
       const line = (t) => `<p class="note" style="margin:0 0 6px">${t}</p>`, name = raw.from?.board;
       const other = moved ? movedLines(name, notes, guess).map(line).join("")
         : !saysKeys(raw) ? line("It is an older one that doesn't say which key is which. The keys look the same as here, but check the list.")
         : name && name !== (ctx.kbName || ctx.BOARD.name) ? line(`Saved on ${esc(name)}. Same key order as this keyboard.`) : "";
       let less = leftWords(leftOut(cur, next), words()).map((t) => line(esc(t))).join("");
+      if (plusOff.length) less += line(esc(slots ? `Rapid Trigger + stays off for ${plusOff.slice(0, 6).map(ctx.keyName).join(", ")}${plusOff.length > 6 ? ` and ${plusOff.length - 6} more` : ""}: this keyboard can have it on ${slots} keys at once.`
+        : "Rapid Trigger + is left out: this keyboard's firmware does not have it."));
       const old = next.from?.format === 1 ? line("An older file: tap-hold, toggle, macros and lighting on the keyboard stay as they are.") : "";
       if (next.kind === "keyboard") {
         if (kb !== ctx.kb) throw swapped();
