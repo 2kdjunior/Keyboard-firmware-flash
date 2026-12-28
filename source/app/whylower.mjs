@@ -11,8 +11,7 @@ const CONFIRM_MS = [0.5, 0.5, 0.5, 0.5, 0.5, 1, 1, 1.5, 1.5];
 export const LP = {
   LOWER_AFTER: 32,   // clean presses for a step lower, times 4 for each time a step had to be taken back
   QUIET: 256,        // clean presses that bring a value over its start back a step
-  SPEED_START: 2, REACH_STEPS: 2,   // where a home key starts on the ladder; reach keys this much stricter
-  FIRM_START: 38, FIRM_MIN: 13, FIRM_STEP: 3,   // the slow press point: 0.6 mm, 0.2 mm, a step (4 mm travel)
+  FIRM_MIN: 13, FIRM_STEP: 3,   // the slow press point: 0.2 mm at the lowest, a step (4 mm travel)
   SINK_GAP: 8,       // the slow press point stays this far over the deepest movement that was no press
   RT_MIN: 3, RT_GAP: 3,   // the let-go distance: the least, and how far it stays over the finger's bounce
 };
@@ -29,11 +28,12 @@ export function stepOf(limit, confirmMs = 0.5) {
   return same >= 0 ? same : LADDER.findLastIndex((v) => v < limit);
 }
 
-// cf: the key in Keyboard.lowest() ({ speed, firm, confirmMs, reach });
-// more: the key in Keyboard.lowestMore(); lift: its let-go distance is the
-// Intent lift (no Rapid Trigger), which lets go a unit sooner.
-// Returns one entry for each value the key learns in this profile (none: it
-// does not learn here): { kind: "speed" | "slow" | "letGo", why, ... }
+// cf: the key in Keyboard.lowest() ({ speed, firm, confirmMs });
+// more: the key in Keyboard.lowestMore(). The keyboard says itself (more.over)
+// whether a value is over where the key starts, and (more.lift) whether its
+// let-go distance is the lift, which lets go a unit sooner.
+// Returns one entry for each value the key learns in the profile the keyboard
+// is on (none: it does not learn there): { kind: "speed" | "slow" | "letGo", why, ... }
 //   why "trial": a step lower is on trial
 //       "lowest": as low as it goes
 //       "seen": something that was no press is in the way; seen: how fast
@@ -41,20 +41,20 @@ export function stepOf(limit, confirmMs = 0.5) {
 //       "wait": nothing is in the way; the next step comes after `after`
 //         clean presses. careful: it had to take steps back. over: it is over
 //         where it started (misclicks took it there) and comes back
-export function lowerReasons(cf, more, { lift = false } = {}) {
+export function lowerReasons(cf, more) {
   if (!cf || !more || !more.slow) return [];
   const wait = (careful) => ({ why: "wait", after: LP.LOWER_AFTER << (2 * careful), careful: careful > 0 });
   const back = { why: "wait", after: LP.QUIET, over: true };
   const out = [];
   if (!more.plain) {
-    const step = stepOf(cf.speed, cf.confirmMs), start = LP.SPEED_START + (cf.reach ? LP.REACH_STEPS : 0);
-    out.push({ kind: "speed", ...(more.trial.speed ? { why: "trial" } : step <= 0 ? { why: "lowest" } : step > start ? back
+    const step = stepOf(cf.speed, cf.confirmMs);
+    out.push({ kind: "speed", ...(more.trial.speed ? { why: "trial" } : step <= 0 ? { why: "lowest" } : more.over?.speed ? back
       : LADDER[step - 1] <= more.seen.speed ? { why: "seen", seen: more.seen.speed } : wait(more.careful.speed)) });
   }
-  out.push({ kind: "slow", ...(more.trial.slow ? { why: "trial" } : cf.firm <= LP.FIRM_MIN ? { why: "lowest" } : cf.firm >= LP.FIRM_START + LP.FIRM_STEP ? back
+  out.push({ kind: "slow", ...(more.trial.slow ? { why: "trial" } : cf.firm <= LP.FIRM_MIN ? { why: "lowest" } : more.over?.slow ? back
     : more.seen.deep && cf.firm < more.seen.deep + LP.SINK_GAP + LP.FIRM_STEP ? { why: "seen", seen: more.seen.deep } : wait(more.careful.slow)) });
   if (more.letGo) {
-    const rt = more.letGo - (lift ? 1 : 0);
+    const rt = more.letGo - (more.lift ? 1 : 0);
     out.push({ kind: "letGo", ...(more.trial.letGo ? { why: "trial" } : rt <= LP.RT_MIN ? { why: "lowest" }
       : more.seen.bounce && rt <= more.seen.bounce + LP.RT_GAP ? { why: "seen", seen: more.seen.bounce } : wait(more.careful.letGo)) });
   }

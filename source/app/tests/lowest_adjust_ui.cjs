@@ -41,6 +41,17 @@ const table = async (page) => {
     return { heads: heads.filter(Boolean), rows, count: box.querySelectorAll("tbody tr").length, resets: box.querySelectorAll("[data-lpreset]").length, notes: [...box.querySelectorAll("p.note")].map((p) => p.innerText).join(" ") };
   });
 };
+// A key's tooltip on the picture, and W set to fire at 0.20 mm (13 units), saved
+const tip = (page, k) => page.evaluate((n) => document.querySelectorAll("#kb .k")[n].title, k);
+const ADJ_TIP = "Adjusts itself: it plays with what it learned (Key Print, Lowest point mode)";
+const lowW = async (page) => {
+  await tab(page, "keys");
+  await page.evaluate((k) => document.querySelectorAll("#kb .k")[k].click(), W);
+  await page.$eval("#ap", (e) => { e.dataset.exact = "1"; e.value = 13; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); });
+  await page.click("#savekeys"); await said(page, /^Saved 1 key /);
+  await page.click('[data-sel="none"]');
+  await tab(page, "print", "lowest");
+};
 const OLD_HEADS = ["Key", "Presses", "Misclicks caught", "How strict", "Fires on purpose at", "Slow press fires at", "Top dead zone"];
 const NEW_HEADS = ["Key", "Presses", "Misclicks caught", "How strict", "Fires on purpose at", "Slow press fires at", "Lets go after", "Usual depth", "Top dead zone", "Why not lower"];
 const DASH = "\u2013";
@@ -65,6 +76,7 @@ const DASH = "\u2013";
   ok(await page.isVisible("#lphow") && !(await page.isVisible("#lphowold")) && /Every 32 clean presses a key goes one step lower/.test(await text(page, "#lphow")), "How it learns tells of the steps lower");
   await page.click("#lpbox details.tuck > summary");
   ok(!/Every key adjusts itself\s*on/.test(await onnow(page)) && /Every key adjusts itself\s*off/.test(await onnow(page)), "Everything that is on: off");
+  ok(!(await tip(page, W)).includes("Adjusts itself") && /Ultra Click|Intent Trigger/.test(await tip(page, W)), "W's tooltip: its own numbers, no word about adjusting");
 
   // on
   await page.check("#adjon");
@@ -72,6 +84,9 @@ const DASH = "\u2013";
   ok(await page.isChecked("#adjon") && (await text(page, "#adjchip")) === "on in profile 1" && await page.isVisible("#adjchip"), "switched on: the chip says on in profile 1");
   ok(!(await page.isChecked("#lpon")) && /Lowest point mode\s*off/.test(await onnow(page)) && /Every key adjusts itself\s*on/.test(await onnow(page)), "Lowest point mode stays off; Everything that is on says it");
   ok(await page.isVisible("#lpfacts"), "the counts show while keys learn");
+  const tw = (await tip(page, W)).split("\n");
+  ok(tw[0] === "W" && tw[1] === ADJ_TIP && tw.length > 3 && /Ultra Click|Intent Trigger/.test(tw[2]), "W's tooltip says it adjusts itself, before its own numbers", tw.slice(0, 3).join(" / "));
+  ok(!(await tip(page, FN)).includes("Adjusts itself"), "the Fn key's does not: it never learns");
   await page.waitForFunction(() => /learning in profile 1/.test(document.querySelector("#livebox")?.innerText || ""), null, { timeout: 15000 });
   ok(true, "the keyboard-only card says learning in profile 1");
 
@@ -112,6 +127,7 @@ const DASH = "\u2013";
   ok(/^0\.\d\d mm$/.test(t.rows[W]["Slow press fires at"]) && parseFloat(t.rows[W]["Slow press fires at"]) <= 0.6 && /^0\.\d\d mm/.test(t.rows[W]["Lets go after"]), "it fires at what it learned (0.60 mm or lower, not at its 2 mm) and has its let-go", JSON.stringify(t.rows[W]));
   ok(!/How strict/.test(t.rows[W]["Why not lower"]) && t.rows[W]["Why not lower"] !== DASH, "and its why not lower is about its point and its let-go only", t.rows[W]["Why not lower"]);
   ok(t.rows[D]["How strict"] !== DASH && t.rows[D]["Fires on purpose at"] !== DASH, "the keys with early presses as before");
+  ok((await tip(page, W)).split("\n").slice(1, 3).join("/") === `${ADJ_TIP}/No Intent Trigger`, "W's tooltip: it adjusts itself, without early presses too", (await tip(page, W)).split("\n").slice(0, 4).join(" / "));
   ok(/A key without Intent Trigger or Ultra Click has one point: it is the one under Slow press\./.test(t.notes), "and the note under the table says where its one point is");
 
   // another profile
@@ -120,7 +136,7 @@ const DASH = "\u2013";
   t = await table(page);
   ok(/in profile 1, the one it is on now/.test(t.notes) && t.rows[D]["Slow press fires at"] !== DASH, "the table says it shows profile 1, the one the keyboard is on", t.notes.slice(-330));
   await tab(page, "keys");
-  ok(!(await page.isVisible("#lpkeynote")), "Actuation, profile 2: no note");
+  ok(!(await page.isVisible("#lpkeynote")) && !(await tip(page, D)).includes("Adjusts itself"), "Actuation, profile 2: no note, and no word in the tooltips");
   await tab(page, "print", "lowest");
   await page.check("#adjon");
   await said(page, /Every key adjusts itself in profile 2 now/);
@@ -133,6 +149,7 @@ const DASH = "\u2013";
   ok(await page.isChecked("#adjon") && /Lowest point mode\s*on/.test(await onnow(page)) && /Every key adjusts itself\s*on/.test(await onnow(page)), "Lowest point mode on: the switch stays on");
   await tab(page, "keys");
   ok(/^Lowest point mode is on/.test(await text(page, "#lpkeynote")), "Actuation: Lowest point mode is on");
+  ok(/^D\nLowest point mode: a press on purpose fires at 0\.10 mm\nLearned: a slow press fires at 0\.60 mm, /.test(await tip(page, D)) && !(await tip(page, D)).includes("Adjusts itself"), "the tooltips are Lowest point mode's then", (await tip(page, D)).split("\n").slice(0, 3).join(" / "));
   await tab(page, "print", "lowest");
   await page.uncheck("#lpon"); await said(page, /Lowest point mode is off in profile 1/);
   ok(await page.isChecked("#adjon"), "Lowest point mode off again: the switch stays on");
@@ -145,7 +162,7 @@ const DASH = "\u2013";
   ok(Object.values(t.rows).every((r) => r["Slow press fires at"] === DASH && r["Lets go after"] === DASH && r["Why not lower"] === DASH), "no key learns in this profile now: dashes");
   ok(t.rows[D]["Usual depth"] === "2.76 mm" && /mm\/s/.test(t.rows[D]["How strict"]), "what they learned is kept, and still shown", JSON.stringify(t.rows[D]));
   await tab(page, "keys");
-  ok(!(await page.isVisible("#lpkeynote")), "Actuation: the note is gone");
+  ok(!(await page.isVisible("#lpkeynote")) && !(await tip(page, D)).includes("Adjusts itself"), "Actuation: the note is gone, and the word in the tooltips");
   await page.click('[data-prof="1"]'); await said(page, /Showing profile 2/);
   await tab(page, "print", "lowest");
   ok(await page.isChecked("#adjon"), "profile 2 is still on");
@@ -162,9 +179,14 @@ const DASH = "\u2013";
   await page.click("#lpbox details.tuck > summary");
   ok(await page.isVisible("#lphowold") && !(await page.isVisible("#lphow")) && /a run of clean presses loosens it again/.test(await text(page, "#lphowold")), "How it learns is the one for this firmware");
   ok(!/Every key adjusts itself/.test(await onnow(page)), "Everything that is on has no line for it");
+  await lowW(page);
   await page.check("#lpon"); await said(page, /Lowest point mode is on in profile 1/);
   t = await table(page);
-  ok(JSON.stringify(t.heads) === JSON.stringify(OLD_HEADS) && t.count === 68 && /never fires later than the key's own actuation point/.test(t.notes), "the table is the one it had", t.heads.join(", "));
+  ok(JSON.stringify(t.heads) === JSON.stringify(OLD_HEADS) && t.count === 68, "the table is the one it had", t.heads.join(", "));
+  // from 2.10 a slow press fires where the key learned (0.60 mm to start), not at its own actuation point when that is higher up (0.20 mm)
+  ok(t.rows[W]["Slow press fires at"] === "0.60 mm" && t.rows[D]["Slow press fires at"] === "0.60 mm", "W, set to fire at 0.20 mm: a slow press fires at the 0.60 mm it learned", JSON.stringify(t.rows[W]));
+  ok(/A slow press fires at the point the key learned, also when that is deeper than the key's own actuation point\./.test(t.notes) && !/never fires later/.test(t.notes), "and the note under the table says so", t.notes.slice(-140));
+  ok(/\nLearned: a slow press fires at 0\.60 mm, top dead zone /.test(await tip(page, W)) && !(await tip(page, W)).includes("Adjusts itself"), "W's tooltip the same", (await tip(page, W)).split("\n").slice(0, 3).join(" / "));
   await tab(page, "keys");
   ok(/^Lowest point mode is on/.test(await text(page, "#lpkeynote")), "Actuation: Lowest point mode is on, as before");
   await tab(page, "print", "lowest");
@@ -180,6 +202,13 @@ const DASH = "\u2013";
     await tab(page, "print", "lowest");
     await page.waitForTimeout(400);
     ok(await page.isDisabled("#adjon") && /needs Soul firmware 2\.18 or newer/.test(await text(page, "#adjold")) && (await page.$$("#adjold")).length === 1, `${fw}: greyed out, with its line`);
+    if (fw === "2.09") {   // up to 2.09 a slow press never fired deeper than the key's own actuation point: said as it was
+      await lowW(page);
+      await page.check("#lpon"); await said(page, /Lowest point mode is on in profile 1/);
+      t = await table(page);
+      ok(t.rows[W]["Slow press fires at"] === "0.20 mm" && /A slow press never fires later than the key's own actuation point\./.test(t.notes), "2.09: W fires at its own 0.20 mm, and the note is the one for it", JSON.stringify(t.rows[W]));
+      ok(/\nLearned: a slow press fires at 0\.20 mm, /.test(await tip(page, W)), "2.09: W's tooltip the same");
+    }
     ok(!page.errors.length, `${fw}: no page errors ` + page.errors.join(" | "));
     await page.close();
   }

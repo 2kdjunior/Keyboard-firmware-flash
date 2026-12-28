@@ -126,13 +126,16 @@ export function fakeKeyboard(opts = {}) {
     const p = st.profile, m = st.more[k], l = st.learned[k], [point, rtDown, rtUp] = st.act[p][k], u = st.soul[p][k];
     const all = !!(st.learn[p] & 2), menu = st.keymap[p][0][k] >= 0xa0;   // (layer, profile and menu keys never learn)
     const lp = !menu && (!!(st.lowest >> p & 1) || (all && !!(u[0] & (FLAG.INTENT | FLAG.ULTRA))));
+    // (over: stricter, or a deeper slow press, than where a key starts: 6 units/ms, 0.6 mm and a step)
     const out = { letGoLearned: m.rt, depth: m.depth, careful: { speed: m.back[0], slow: m.back[1], letGo: m.back[2] },
-      seen: { speed: m.ev[0], deep: m.ev[1], bounce: m.ev[2] }, trial: { speed: m.trial & 1, slow: m.trial & 2, letGo: m.trial & 4 } };
+      seen: { speed: m.ev[0], deep: m.ev[1], bounce: m.ev[2] }, trial: { speed: m.trial & 1, slow: m.trial & 2, letGo: m.trial & 4 },
+      over: { speed: l.speed > 6, slow: l.firm >= 41 } };
     if (!lp && !(all && !menu)) return out;
     const rest = Math.min(l.rest, 20), early = Math.max(6, rest + 2), top = Math.max(Math.min(rest, early - 1), u[1]);
     if (lp) out.slow = lpFirm(l.firm, m, Math.max(early, top + 1));
     else { out.slow = lpFirm(Math.min(l.firm, point), m, top); out.plain = true; }
     out.letGo = rtDown ? lpRt(m, rtUp || rtDown) : lp ? lpRt(m, (u[5] || 8) - 1) + 1 : 0;
+    out.lift = lp && !rtDown;   // (its let-go is the lift: it has no Rapid Trigger)
     return out;
   };
   // 2.10 tools (fake210.mjs): event log, traces, Tournament per profile, USB
@@ -503,7 +506,7 @@ export function fakeKeyboard(opts = {}) {
         if (!adjusts || off >= N) return refuse();
         let bits = 0;
         st.learn.forEach((v, p) => { if (v & 2) bits |= 1 << p; });
-        return encodeLearned({ bits, keys: [...Array(Math.min(6, N - off))].map((_, i) => learnedKey(off + i)) });
+        return encodeLearned({ bits, current: st.profile, keys: [...Array(Math.min(6, N - off))].map((_, i) => learnedKey(off + i)) });
       }
       case CMD.QSTOP: {
         const p = out[1];

@@ -47,7 +47,7 @@ export function createTravelGraph(ctx) {
     const a = ctx.act[k], s = ctx.soul[k];
     if (!a || !s) return [];
     if (ctx.lowestOn()) {
-      const firm = Math.min(ctx.lp.keys[k]?.firm ?? 38, a.point);
+      const firm = ctx.lpSlow(k);   // (what it learned: from Soul 2.10 not held to the key's own actuation point)
       return [{ u: ctx.lpPoint(k), label: "on purpose", kind: "fast" }, { u: firm, label: "slow press", kind: "firm" }];
     }
     if (s.ultra) return [{ u: ctx.ultraPoint, label: "fast press", kind: "fast" }, { u: a.point, label: "slow press", kind: "firm" }];

@@ -139,6 +139,12 @@ export const LP_MORE_SIZE = 9, LP_MORE_KEYS = 6;
 //     not fire, the deepest one, the most a pressed key rose and came back
 //   trial: that kind is on trial after a step lower
 //   plain: it learns as a key without early presses (its one point, its let-go)
+//   lift: letGo is the key's lift (it has no Rapid Trigger), which lets go one
+//     unit sooner than what it learned
+//   over: how strict it is (speed) or its slow press point is over where the
+//     key starts, and comes back a step every 256 clean presses
+// letGo, slow, plain and lift are for the profile the keyboard is on
+// (decodeLearned's current); the rest is the key's, whatever the profile.
 export function decodeLearnedKey(b, o = 0) {
   const c = b[o + 4], f = b[o + 8];
   return {
@@ -146,28 +152,31 @@ export function decodeLearnedKey(b, o = 0) {
     careful: { speed: c & 3, slow: (c >> 2) & 3, letGo: (c >> 4) & 3 },
     seen: { speed: b[o + 5], deep: b[o + 6], bounce: b[o + 7] },
     trial: { speed: !!(f & 1), slow: !!(f & 2), letGo: !!(f & 4) },
-    plain: !!(f & 8),
+    plain: !!(f & 8), lift: !!(f & 16),
+    over: { speed: !!(f & 32), slow: !!(f & 64) },
   };
 }
 export function encodeLearnedKey(k) {
-  const c = k.careful || {}, s = k.seen || {}, t = k.trial || {};
+  const c = k.careful || {}, s = k.seen || {}, t = k.trial || {}, v = k.over || {};
   return [(k.letGoLearned || 0) & 255, k.letGo || 0, k.slow || 0, k.depth || 0,
     ((c.speed || 0) & 3) | (((c.slow || 0) & 3) << 2) | (((c.letGo || 0) & 3) << 4),
     s.speed || 0, s.deep || 0, s.bounce || 0,
-    (t.speed ? 1 : 0) | (t.slow ? 2 : 0) | (t.letGo ? 4 : 0) | (k.plain ? 8 : 0)];
+    (t.speed ? 1 : 0) | (t.slow ? 2 : 0) | (t.letGo ? 4 : 0) | (k.plain ? 8 : 0) | (k.lift ? 16 : 0) | (v.speed ? 32 : 0) | (v.slow ? 64 : 0)];
 }
 // One answer: { layout (1 = the one above), bits (per profile: every key
-// adjusts itself), keys }
+// adjusts itself), current (the profile the keyboard is on: byte 58), keys }
+export const LP_MORE_CURRENT = 58;
 export function decodeLearned(r) {
   const keys = [];
   for (let i = 0; i < Math.min(r[3], LP_MORE_KEYS); i++) keys.push(decodeLearnedKey(r, 4 + i * LP_MORE_SIZE));
-  return { layout: r[1], bits: r[2], keys };
+  return { layout: r[1], bits: r[2], current: r[LP_MORE_CURRENT], keys };
 }
 // The answer itself (the pretend keyboards and the tests): up to 6 keys
-export function encodeLearned({ bits = 0, keys = [] }) {
+export function encodeLearned({ bits = 0, current = 0, keys = [] }) {
   const r = new Uint8Array(64), list = keys.slice(0, LP_MORE_KEYS);
   r.set([CMD.LP_MORE, 1, bits & 255, list.length]);
   list.forEach((k, i) => r.set(encodeLearnedKey(k), 4 + i * LP_MORE_SIZE));
+  r[LP_MORE_CURRENT] = current;
   return r;
 }
 
@@ -377,23 +386,24 @@ export class Keyboard {
   // as learn(). Lock and trim stay as they are (and setLearn leaves this
   // switch as it is). Refused by older firmware.
   async setAdjust(profile, on) { return learnReply(await this.cmd(CMD.LEARN, 3, profile, on ? 1 : 0)); }
-  // Firmware 2.18: what else every key learned (decodeLearnedKey), and the
-  // bit per profile where every key adjusts itself. Older firmware, and a
+  // Firmware 2.18: what else every key learned (decodeLearnedKey), the bit
+  // per profile where every key adjusts itself, and the profile the keyboard
+  // is on (what a key plays with is for that one). Older firmware, and a
   // build without Lowest point mode, refuses 0xBB. null: an answer laid out
   // another way than this program knows.
   async lowestMore() {
     const keys = [];
-    let bits = 0;
+    let bits = 0, current = 0;
     for (let off = 0; off < this.n;) {
       const a = decodeLearned(await this.cmd(CMD.LP_MORE, off));
       if (a.layout !== 1) return null;
-      bits = a.bits;
+      bits = a.bits; current = a.current;
       const part = a.keys.slice(0, this.n - off);
       if (!part.length) break;
       keys.push(...part);
       off += part.length;
     }
-    return { bits, keys };
+    return { bits, current, keys };
   }
 
   // 2.08: neighbour guard (a key can't fire early while a neighbour is going

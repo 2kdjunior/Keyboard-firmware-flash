@@ -608,6 +608,10 @@ const lowestOn = () => gameKeys && !!(lp.bits & (1 << profile));
 let adj = { can: false, bits: 0 }, lpMore = null;
 const adjustOn = () => adj.can && !!(adj.bits & (1 << profile));
 const lpPoint = (k) => Math.max(ultraPoint, ((lp.keys[k]?.rest) ?? 0) + 2);
+// Lowest point mode: where a slow press of key k fires. From Soul 2.10 that
+// is the point the key learned, always a little past its lowest point; up to
+// 2.09 it was never deeper than the key's own actuation point.
+const lpSlow = (k) => { const firm = lp.keys[k]?.firm ?? 38; return soulMinor >= 10 ? Math.max(firm, lpPoint(k) + 2) : Math.min(firm, act[k]?.point ?? 255); };
 // Ultra Click's 6 units are 0.094 mm on 4 mm travel; shown as 0.10 like everywhere else
 const lpMm = (k) => (lpPoint(k) === ultraPoint && ultraPoint === 6 && travelUm === 4000 ? "0.10" : toMm(lpPoint(k), travelUm).toFixed(2));
 for (const [n, v] of BOARD.keycodes) if (!kcName.has(v)) kcName.set(v, n);
@@ -702,10 +706,13 @@ function keyTitle(k) {
   if (p === "lp") {
     const l = lp.keys[k] || {};
     lines.push(`Lowest point mode: a press on purpose fires at ${lpMm(k)} mm`);
-    lines.push(`Learned: a slow press fires at ${mm(Math.min(l.firm ?? 38, a.point))}, top dead zone ${mm(l.rest ?? 0)}, ${l.misclicks ?? 0} misclicks caught`);
-  } else
+    lines.push(`Learned: a slow press fires at ${mm(lpSlow(k))}, top dead zone ${mm(l.rest ?? 0)}, ${l.misclicks ?? 0} misclicks caught`);
+  } else {
+  // Soul 2.18, every key adjusts itself in this profile (Fn and other layer keys never do): the numbers below are where it starts
+  if (adjustOn() && keymap[0]?.[k] < 0xa0) lines.push("Adjusts itself: it plays with what it learned (Key Print, Lowest point mode)");
   lines.push(p === "ultra" ? "Ultra Click: a fast press fires at 0.10 mm"
     : p === "intent" ? `Intent Trigger: a fast press fires at ${mm(s.itPoint)}` : "No Intent Trigger");
+  }
   if (p !== "lp") lines.push(`${p === "normal" ? "Actuation point" : "Slow press fires at"} ${mm(a.point)}`);
   lines.push(a.rtDown ? `Rapid Trigger on: press again after ${mm(a.rtDown)}, let go after ${mm(a.rtUp || a.rtDown)}` : "Rapid Trigger off");
   if (s.topDz || s.bottomDz) lines.push(`Dead zones: top ${mm(s.topDz)}, bottom ${mm(s.bottomDz)}`);
@@ -2367,12 +2374,12 @@ const readLpMore = () => (adj.can ? kb.lowestMore().catch(() => null) : null);
 function drawLowestTable() {
   const more = lpMore && lpMore.keys.length >= Math.min(N, lp.keys.length) ? lpMore.keys : null;
   const rows = lp.keys.slice(0, N).map((x, k) => ({ k, ...x, more: more?.[k] })).sort((a, b) => b.misclicks - a.misclicks || b.presses - a.presses);
-  const none = "–", here = lp.current === profile;
+  const none = "–", on = more ? lpMore.current : lp.current, here = on === profile;   // (the profile the keyboard is on: 0xBB says which its values are for)
   // 2.18: what the key plays with now, in the profile that is on on the keyboard
   const cells = (r) => {
     const m = r.more;
-    if (!m) return { strict: `${strictWord(r.speed)} (${mmms(r.speed)})`, early: `${lpMm(r.k)} mm`, slow: mm(Math.min(r.firm, act[r.k]?.point ?? 255)) };
-    const why = lowerWords(lowerReasons(r, m, { lift: here && !rtOf(r.k) }), { mm, speed: mmms });
+    if (!m) return { strict: `${strictWord(r.speed)} (${mmms(r.speed)})`, early: `${lpMm(r.k)} mm`, slow: mm(lpSlow(r.k)) };
+    const why = lowerWords(lowerReasons(r, m), { mm, speed: mmms });
     return { strict: m.plain ? none : `${strictWord(r.speed)} (${mmms(r.speed)})`, early: m.plain ? none : `${lpMm(r.k)} mm`, slow: m.slow ? mm(m.slow) : none,
       letGo: m.letGo ? mm(m.letGo) + (m.letGoLearned ? `, ${mmText(Math.abs(m.letGoLearned), travelUm)} ${m.letGoLearned < 0 ? "finer" : "wider"}` : "") : none,
       depth: m.depth ? mm(m.depth) : none, why: why.length ? why.map(esc).join("<br>") : none };
@@ -2383,8 +2390,8 @@ function drawLowestTable() {
       <td>${c.early}</td><td>${c.slow}</td>${more ? `<td>${c.letGo}</td><td>${c.depth}</td>` : ""}<td>${mm(r.rest)}</td>${more ? `<td class="why">${c.why}</td>` : ""}
       <td><button class="small" data-lpreset="${r.k}">Reset</button></td></tr>`; }).join("")}</tbody></table>
     ${more ? `<p class="note">Presses and misclicks count since the keyboard was plugged in. Everything else is kept on the keyboard (saved when your keys have been still for a few seconds, at most every 2 minutes).</p>
-    <p class="note">Slow press, Lets go and Why not lower are what the keyboard plays with ${here ? "in this profile" : `in profile ${lp.current + 1}, the one it is on now`}. A dash: the key does not learn there.${rows.some((r) => r.more?.plain) ? " A key without Intent Trigger or Ultra Click has one point: it is the one under Slow press." : ""} Lets go is the key's own distance with what it learned on top. A key goes a step lower every 32 clean presses, but never lower than its own brushes, a resting finger or the finger's bounce allow.</p>`
-    : `<p class="note">Presses and misclicks count since the keyboard was plugged in. How strict, the slow-press point and the dead zone are kept on the keyboard (saved when your keys have been still for a few seconds, at most every 2 minutes). A slow press never fires later than the key's own actuation point.</p>`}`;
+    <p class="note">Slow press, Lets go and Why not lower are what the keyboard plays with ${here ? "in this profile" : `in profile ${on + 1}, the one it is on now`}. A dash: the key does not learn there.${rows.some((r) => r.more?.plain) ? " A key without Intent Trigger or Ultra Click has one point: it is the one under Slow press." : ""} Lets go is the key's own distance with what it learned on top. A key goes a step lower every 32 clean presses, but never lower than its own brushes, a resting finger or the finger's bounce allow.</p>`
+    : `<p class="note">Presses and misclicks count since the keyboard was plugged in. How strict, the slow-press point and the dead zone are kept on the keyboard (saved when your keys have been still for a few seconds, at most every 2 minutes). ${soulMinor >= 10 ? "A slow press fires at the point the key learned, also when that is deeper than the key's own actuation point." : "A slow press never fires later than the key's own actuation point."}</p>`}`;
   document.querySelectorAll("[data-lpreset]").forEach((b) => b.addEventListener("click", async () => {
     await kb.resetLowest(+b.dataset.lpreset); lp = await kb.lowest(); lpMore = await readLpMore(); drawLowest(); paintKeys();
     status(`${keyName(+b.dataset.lpreset)} starts learning again.`, "ok");
@@ -2767,7 +2774,7 @@ const ctx208 = {
   get lp() { return lp; }, get keymap() { return keymap; }, get gameKeys() { return gameKeys; }, get v207() { return v207; },
   get v208() { return v208; }, get echoGuard() { return echoGuardOn; }, get proof() { return proofOn; }, get socdAll() { return socdAll; }, get multi() { return multi; }, get aks() { return aks; },
   get kbId() { return kbId; }, get kbName() { return kbName; }, get pretend() { return pretend; },
-  keyName, label, lowestOn, lpPoint, loadProfile, goPage, undoAll, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
+  keyName, label, lowestOn, lpPoint, lpSlow, loadProfile, goPage, undoAll, edits: (k) => ($("savebar").classList.contains("dirty") && targets().includes(k) ? edits(k) : null),
   page: () => page, keyEls: () => keyEls, mark: markKeys,
   exampleKey: () => Math.max(0, keyWith("KC_W")),
   // Actuation with this one key picked
