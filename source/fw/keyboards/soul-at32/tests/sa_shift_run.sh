@@ -2,7 +2,8 @@
 # Every sensor moves at once and stays there (sa_shift_test.c), on the PC: the
 # real key pipeline as the RongYuan build has it, on the X68 HE's scan.
 # WIRING=ml2 for the MAD Light 60 HE's; MATRIX=another matrix.c; TEST=another
-# test of the same (sa_steady_test); BUILD_ONLY=1
+# test of the same (sa_steady_test); BUILD_ONLY=1. Arguments go to the test:
+# "hands 1 24" is only hands, a book and lights that breathe, seeds 1 to 24
 set -e
 cd "$(dirname "$0")/../../../.."
 OUT=${OUT:-/tmp/${TEST:-sa_shift}}
@@ -28,4 +29,4 @@ for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c core/soul_core.c fw/src/eeconf
 done
 cc "$OUT"/*.o "$OUT"/p/*.o -Wl,--wrap=analog_read,--wrap=analog_task -lm \
   -o "$OUT/${TEST:-sa_shift_test}"
-[ -n "${BUILD_ONLY:-}" ] || "$OUT/${TEST:-sa_shift_test}"
+[ -n "${BUILD_ONLY:-}" ] || "$OUT/${TEST:-sa_shift_test}" "$@"

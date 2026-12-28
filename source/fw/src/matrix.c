@@ -258,6 +258,10 @@ static uint32_t cm_step;
 // Most the common movement may be, counts (it goes into the keys' rests long
 // before, matrix_rebase)
 #define MATRIX_COMMON_MOST 1000
+// A fifth of the keys this far under the others (and a quarter of what they
+// all moved): hands, not a shared movement
+#define HANDS_FROM 8
+#define HANDS_PART 5u
 #else
 static int16_t cm_dev[NUM_KEYS];
 #define MATRIX_COMMON_MOST MATRIX_COMMON_MODE
@@ -1282,11 +1286,13 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
                                  MATRIX_REST_TRACK_MAX_DISTANCE;
 #if defined(MATRIX_COMMON_MODE) && defined(MATRIX_QUIET_KEYS)
   // What a shared movement may have done to this key alone: half of it
-  const int32_t share = (cm16 < 0 ? -cm16 : cm16) / 32;
+  const int32_t share = (cm16 < 0 ? -cm16 : cm16) >> 5;
   uint8_t is = rest_is[key];
   // (While most keys are off: wait for matrix_common_lost)
   if (!lost_by) {
     const bool jump = cm_step > MATRIX_JUMP * 16;
+    // Further down than what a shared movement may have done to it
+    const bool far = lo > rest + share + 8;
     if (jump)
       is |= REST_MOVED;
     if (!down) {
@@ -1299,16 +1305,27 @@ MATRIX_COLD static void matrix_track_rest(uint32_t key) {
     } else if (is & REST_OWN) {
       if (!jump)
         is = matrix_own_press(key, lo, is);
-    } else if (((is & REST_GOES) && !jump) || (!is && lo > rest + share + 8)) {
+    } else if (!jump && (far ? !is || (is & REST_GOES)
+                             : (is & (REST_GOES | REST_MOVED)) == REST_GOES)) {
       stuck_at[key] = hi;
       is = matrix_own_press(key, lo, (is & ~REST_GOES) | REST_OWN);
-    } else if ((uint32_t)(hi - lo) > MATRIX_STUCK_RANGE + cm_step / 16 &&
-               key_matrix[key].adc_filtered * 2 > lo + hi) {
-      // Further than what the others did, or may have left of it
-      is |= REST_GOES;
+    } else {
+      // (Let go while every sensor moved: what is left is its share of that)
+      if (!jump)
+        is &= ~REST_GOES;
+      if ((uint32_t)(hi - lo) > MATRIX_STUCK_RANGE + cm_step / 8 &&
+          key_matrix[key].adc_filtered * 2 > lo + hi)
+        // Further than what the others did, or may have left of it (up to
+        // twice cm_step, which is measured from a mark that comes after. Hands
+        // lifted off most of the keys at once: a key that nobody touched
+        // looked pressed by a finger, for good)
+        is |= REST_GOES;
     }
     rest_is[key] = is;
-  }
+  } else if (hi < rest)
+    // Nobody sees a shared movement then, and what one did to this key would
+    // be a press once the hands have gone
+    return;
   if (is & REST_OWN)
     return;
 #else
@@ -2078,6 +2095,7 @@ MATRIX_COLD static void matrix_shift_frame(void) {
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     const key_state_t *const km = &key_matrix[i];
     const int32_t rest = km->adc_rest_value;
+    own[i] = 0;
     if (rest < 64)
       continue;
     const int32_t raw = matrix_analog_read((uint8_t)i);
@@ -2143,6 +2161,34 @@ MATRIX_COLD static void matrix_shift_frame(void) {
 }
 #endif
 
+#if defined(MATRIX_COMMON_MODE) && defined(MATRIX_QUIET_KEYS)
+/**
+ * @brief How far the keys at rest have moved since the last scan, counts: the
+ * middle one, or those that stay behind when that one is under a hand
+ */
+MATRIX_COLD static int32_t matrix_common_off(void) {
+  // The median, the (cm_n / 2)th of the sorted values from 0 on: `under` of
+  // them are less than at - MATRIX_COMMON_MODE. It is near 0, so a few steps
+  // find it
+  const uint32_t rank = cm_n / 2;
+  uint32_t under = cm_under, at = MATRIX_COMMON_MODE;
+  while (under > rank)
+    under -= cm_count[--at];
+  while (under + cm_count[at] <= rank)
+    under += cm_count[at++];
+  const int32_t off = (int32_t)at - MATRIX_COMMON_MODE;
+  // A finger only presses down: when a fifth of the keys stay well under the
+  // middle one it is hands on the others, and those that stay are what the
+  // common movement is (45 keys under two hands took it 150 counts along, and
+  // the untouched ones read as pressed for good once the hands had gone)
+  int32_t by = 0;
+  while (under * HANDS_PART > cm_n)
+    under -= cm_count[at - (uint32_t)++by];
+  const int32_t cm = cm16 < 0 ? -cm16 : cm16;
+  return by * 4 > off + (cm >> 4) + HANDS_FROM * 4 ? off - by : off;
+}
+#endif
+
 /**
  * @brief End of a frame: bump guard, Lowest point save, rest tracking and
  * the threshold save
@@ -2166,16 +2212,7 @@ static void matrix_frame_end(void) {
   }
   const uint32_t used = cm_used;
   if (cm_n >= 8 && cm_n * 2u >= used) {
-    // The median, the (cm_n / 2)th of the sorted values from 0 on: `under`
-    // of them are less than at - MATRIX_COMMON_MODE. It is near 0, so a few
-    // steps find it
-    const uint32_t rank = cm_n / 2;
-    uint32_t under = cm_under, at = MATRIX_COMMON_MODE;
-    while (under > rank)
-      under -= cm_count[--at];
-    while (under + cm_count[at] <= rank)
-      under += cm_count[at++];
-    const int32_t off = (int32_t)at - MATRIX_COMMON_MODE;
+    const int32_t off = matrix_common_off();
 #else
   uint32_t used = 0;
   const uint32_t keys = matrix_keys();

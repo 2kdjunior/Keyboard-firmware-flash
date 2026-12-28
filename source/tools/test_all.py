@@ -285,6 +285,13 @@ def find_tests() -> list[Test]:
         add(Test(f"host/edges full {w}", "slow", ["sh", f"{T}/sa_edges_run.sh", "full"], f"{T}/sa_edges_run.sh",
                  env={"OUT": out + "o", "WIRING": w}, timeout=7200))
 
+    # Hands or a book on the keys, lights that breathe: no key may stay held. A
+    # few seeds here, more in slow (seed 2 alone, in host/sa_shift, showed none)
+    for w, few in (("x68", "8"), ("ml2", "3")):
+        for name, group, to, limit in ((f"host/hands {w}", "host", few, 240), (f"host/hands full {w}", "slow", "24", 1800)):
+            add(Test(name, group, ["sh", f"{T}/sa_shift_run.sh", "hands", "1", to], f"{T}/sa_shift_run.sh",
+                     env={"OUT": out + "o", "WIRING": w}, timeout=limit, quick=group == "host"))
+
     # Soul Instant 68: the frames, the loader's debug wires, the readers' program
     # in their chip, the talker's in its own, and all of it together
     I = "fw/keyboards/soul-instant/tests"
