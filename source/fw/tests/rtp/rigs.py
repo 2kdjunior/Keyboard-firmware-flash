@@ -1012,7 +1012,8 @@ def wooting(root, build, slow=None):
     r.uc = uc
     r.sizes = sizes(out / "firmware.elf", *SIZED)
     where = {matrix[i][a] - 1: (a, i) for i in range(n_in) for a in range(16) if matrix[i][a]}
-    r.keys = tuple(k for k in Rig.keys if k in where)
+    # (the 80HE's key 13 is PF_NEXT: a tap of it changes the profile. F11 and F12 instead of F12 and it)
+    r.keys = tuple(k for k in ((5, 11, 12) + Rig.keys[3:] if build == "wooting-80he" else Rig.keys) if k in where)
     assert len(r.keys) == len(Rig.keys), "the test's keys are keys"
     r.at = where[r.keys[0]]
     r.run(30000)

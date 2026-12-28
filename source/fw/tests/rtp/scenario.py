@@ -162,7 +162,7 @@ class Player:
         self.shapes = {}            # key: f(now us) -> counts
         self.edges = {}             # key: [(us, down)] as reported (is_pressed)
         self.rules = {}             # key: [(us, down)] as the usual rules have it
-        self.splits = {}            # key: [(us, reported, rules)] where the two came apart
+        self.splits = {}            # key: [[us, reported, rules, us it ended]] where the two came apart
         self.state = {}
         self.plain = set()          # keys without Intent Trigger
         self.calls = []             # (time, f): called once when the time has come
@@ -215,8 +215,12 @@ class Player:
                     self.edges[k].append((t, new[0]))
                 if new[1] != was[1]:
                     self.rules[k].append((t, new[1]))
-                if new != was and new[1] is not None and new[0] != new[1]:
-                    self.splits[k].append((t, new[0], new[1]))
+                if new != was:
+                    v = self.splits[k]
+                    if v and v[-1][3] is None:
+                        v[-1][3] = t
+                    if new[1] is not None and new[0] != new[1]:
+                        v.append([t, new[0], new[1], None])
                 self.state[k] = new
 
 
@@ -370,8 +374,10 @@ class Scenario:
         apart since this was last asked -> (times the key was reported down
         while they had it up, times it was up while they had it down)"""
         v = self.p.splits[k]
-        got = sum(1 for _, d, c in v if d and not c), sum(1 for _, d, c in v if c and not d)
-        del v[:]
+        got = sum(1 for t, d, c, e in v if d and not c), sum(1 for t, d, c, e in v if c and not d)
+        del v[:-1]
+        if v and v[-1][3] is not None:
+            del v[:]
         return got
 
     def after_rules(self, taps):
@@ -379,6 +385,7 @@ class Scenario:
         let-go in the same tap (None: this image does not show their state)"""
         v = [t.letgo - t.rule_letgo for t in taps if t.letgo is not None and t.rule_letgo is not None]
         return max(v) if v else None
+
 
     # ---- the checks
 
@@ -465,6 +472,19 @@ class Scenario:
         if has:
             ok("a", not rig.slots_ram(), "flag off: no slot is taken")
         if shown:
+            if self.verbose:
+                for k in (K, M, G, X):
+                    if self.p.splits[k]:
+                        print(f"      key {k} apart (ms, reported, rules, for ms): "
+                              + " ".join(f"{t / 1000:.1f}/{int(d)}/{int(c)}/{(e - t) / 1000 if e else -1:.2f}"
+                                         for t, d, c, e in self.p.splits[k][:12]), flush=True)
+            # A key whose rule state never goes down while it reports presses
+            # is a layer, profile or menu key in this board's keymap (the
+            # firmware keeps those plain). A tap of it may change the profile
+            # under the test (PF_NEXT is key 13 on the Wooting 80HE): no key for this
+            odd = [k for k in (K, M, G, X) if self.p.edges[k] and not any(d for _, d in self.p.rules[k])]
+            if odd:
+                raise SystemExit(f"key(s) {odd} are layer, profile or menu keys on this board: the rig must name other keys")
             got = [self.apart_from_rules(k) for k in (K, M, G, X)]
             ok("a", not any(a or b for a, b in got),
                f"flag off: what a key reports is the usual rules' own answer (read from the image's memory) at every look: "
