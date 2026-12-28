@@ -206,7 +206,7 @@ ARM chips build with `gcc-arm-none-eabi`. CH32V, CH58x and HPM5300 are RISC-V: p
 the PATH.
 
     sudo apt install gcc-arm-none-eabi libnewlib-arm-none-eabi
-    pip install unicorn==2.1.1
+    pip install unicorn==2.1.1 pydantic==2.13.5
     python3 build.py -k mad68he-limited --deps ~/deps      # one keyboard; names are the folders in fw/keyboards
     PATH=~/xpack-riscv/bin:$PATH python3 build.py -k soul-ch32v --deps ~/deps
     python3 build.py -k soul-any-at32f405 --deps ~/deps    # one Soul for a chip, any start address

@@ -24,7 +24,8 @@ case "${WIRING:-ml2}" in ml2 | fun60* | x68* | slow | m1v5 | w669 | n32h | m480)
   KB=$WIRING
   [ "$KB" = mad68 ] && KB=mad68he-limited
   J=fw/keyboards/$KB/keyboard.json
-  python3 fw/tests/boards/flags.py . "$KB" > "$OUT/config.h" 2> "$OUT/flags.log"
+  python3 fw/tests/boards/flags.py . "$KB" > "$OUT/config.h" 2> "$OUT/flags.log" ||
+    { tail -n 3 "$OUT/flags.log" >&2; exit 1; }
   KEYS=$(python3 -c "import json;print(json.load(open('$J'))['keyboard']['num_keys'])")
   DRIVER=$(python3 -c "import json;print(json.load(open('$J'))['hardware']['driver'])")
   for f in ${MATRIX:-fw/src/matrix.c} fw/src/soul.c core/soul_core.c \

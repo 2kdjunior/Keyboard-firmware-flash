@@ -20,7 +20,8 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: ["upload/**"]
+    # (the workflows: a repair of the checks that held a release back tries it again)
+    paths: ["upload/**", ".github/workflows/checks.yml", ".github/workflows/release.yml"]
   workflow_dispatch:
     inputs:
       version:
