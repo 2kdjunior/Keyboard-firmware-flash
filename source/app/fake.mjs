@@ -31,7 +31,7 @@ export function fakeKeyboard(opts = {}) {
   const v210 = v209 && opts.fw !== "2.09"; // 2.10: 0xB5 live learning, 0xB7 USB speed
   const v211 = v210 && opts.fw !== "2.10"; // 2.11: 0xB8 Echo Guard
   const newest = !opts.fw || opts.fw === "newest" || (opts.fw !== "2.28" && +opts.fw.split(".")[1] >= 16);
-  const stops = !opts.fw || +opts.fw.split(".")[1] >= 17; // 0xD6 [1] = 2 ends the bottom capture: Soul 2.17
+  const stops = newest && !(+opts.fw?.split(".")[1] < 17); // 0xD6 [1] = 2 ends the bottom capture: Soul 2.17
   // Counter-strafe practice: PAIRS also tells the last switch per pair
   // (opts.fw "2.11" = a 2.11 build from before it)
   const strafe = v211 && opts.fw !== "2.11";

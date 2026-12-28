@@ -169,7 +169,18 @@ neighbours, shifting fingers and knocks (noise 0.8):
 
 ## Checks
 
-@@CHECKS@@
+All on the PC, 2026-12-28, `tools/test_all.py`:
+
+- **Firmware, 161 checks** (core, host, build, emulator) on the final files: all pass. **Long checks, 115:** 113 passed. The other two
+  (`sa_holds`, `sa_learn`) had stopped compiling when the recovery-mode build got Always reading. Mended, both pass.
+- **Program, 180 checks:** all pass. 175 in the full run. Of the other five, three failed on a busy PC and pass alone, one was the
+  small-window fault above, and one was the pretend keyboard, which still called the newest firmware 2.16. Both repaired since, and pass.
+- All 101 firmware files built from the sources, compared byte for byte with the ones in the program. The MAD Light 60 HE file has
+  80 bytes left.
+- The try-out .exe: packed, started, hidden in the tray and closed with Electron on Linux. Not on Windows.
+- **Found by the checks in the last round and repaired, never released:** slow presses at half the speed limit counted at the early point (97 of 100 on
+  the X68), and with the repair of that, 1 of 90 strokes with very shallow settings pressed twice on the MAD Light 60 HE.
+  `sa_guard.py slow` and `sa_shift_run.sh hands` watch for them.
 
 ## What only the keyboard can confirm
 
