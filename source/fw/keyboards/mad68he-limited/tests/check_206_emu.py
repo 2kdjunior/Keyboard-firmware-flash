@@ -46,7 +46,14 @@ fast = ramp([K, W], 0.7, 60)
 # units/ms press fires at 14-17, 2.07 at 6-9; at the real ~650 us scan the
 # same press fires at the same travel in both. K, a reach key, also starts
 # two ladder steps stricter than W)
-assert 6 <= fast[K] <= 20 and 6 <= fast[W] <= 16, f"lowest point: fast press fired at {fast[K]} / {fast[W]}"
+# (r9: no live readings come in here, as with always reading switched off, and
+# in this mode a key then has to stay fast for twice as long: 0.5 ms or 4 to 5
+# units more at this speed, and at 24 units, 0.38 mm, it waits no longer. On a
+# keyboard the new key filter makes up for that, it is that much closer to the
+# finger; here the filter is put where the finger is, so only the wait shows.
+# In the finger model, sa_delay_test.c ON=0, a press is as early as in 3.1.1 or
+# earlier at every speed, with fewer accidental touches)
+assert 6 <= fast[K] <= 24 and 6 <= fast[W] <= 20, f"lowest point: fast press fired at {fast[K]} / {fast[W]}"
 ramp([K, W], 0.0, 30, frm=0.7)
 for _ in range(40):
     step({})

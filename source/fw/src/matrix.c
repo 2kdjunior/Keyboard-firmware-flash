@@ -433,6 +433,10 @@ static uint8_t live_key[LIVE_MAX];
 static uint8_t live_n;
 // The list changed: tell the driver
 static bool live_changed;
+#if defined(MT_ALONE)
+// When the last live reading was worked on
+static uint32_t live_last_us;
+#endif
 // matrix_scan_key is working on a live reading
 bool matrix_live_pass;
 #if defined(MATRIX_REPORT_FIRST)
@@ -500,6 +504,8 @@ static struct {
 #define SHIFT_NOT 32
 // Up to this many counts more or less than the others are noise
 #define SHIFT_SAME 2
+// Less than this is what lights do (about 25 counts)
+#define SHIFT_LIGHTS 32
 // A pressed key that came up more than this meanwhile is being let go
 #define SHIFT_UP 5
 #endif
@@ -2107,7 +2113,8 @@ MATRIX_COLD static void matrix_shift_frame(void) {
     // (Of two readings, against the noise)
     const int16_t v = (int16_t)(((raw + was - (cm16 >> 3)) >> 1) -
                                 (rests ? rest : km->adc_filtered));
-    own[i] = (int16_t)(v * 2 + (!rests && was - raw > SHIFT_UP));
+    // (Bit 0: a finger may be on it, bit 1: it is on its way up)
+    own[i] = (int16_t)(v * 4 + (rests ? 0 : was - raw > SHIFT_UP ? 3 : 1));
     uint32_t j = n++;
     for (; j && d[j - 1] > v; j--)
       d[j] = d[j - 1];
@@ -2145,8 +2152,8 @@ MATRIX_COLD static void matrix_shift_frame(void) {
   }
   live16 = sh.from = cm16 = to;
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    const bool up = own[i] & 1;
-    int32_t o = (own[i] >> 1) - by;
+    const bool up = own[i] & 2;
+    int32_t o = (own[i] >> 2) - by;
     uint32_t more = 0;
     if (o > near || o < (up ? 0 : -near)) {
       // A finger's, and how much of it is not known. For one on its way up a
@@ -2154,6 +2161,14 @@ MATRIX_COLD static void matrix_shift_frame(void) {
       // too low is a key that looks pressed
       o = 0;
       more = up ? (uint32_t)all / 4 : 0;
+    } else if (o < 0 && (own[i] & 1) &&
+               (all < SHIFT_LIGHTS || mf2_key[i].trend < 16)) {
+      // It came up a little: its sensor or the finger. The rest stays: taken
+      // down with a finger that let go, it was up to 11 counts too low, and a key
+      // with a very shallow point pressed by itself until the rest was found.
+      // (In a large one a key that was going down goes by its sensor: with 60
+      // counts less it would be let go and press again)
+      more = (uint32_t)-o;
     }
     if (o > SHIFT_SAME || o < -SHIFT_SAME || more)
       matrix_rebase_key(i, o, more, false);
@@ -2592,19 +2607,34 @@ MATRIX_COLD static uint32_t live_up(void) {
  * If so the filter goes on from where the key is.
  *
  * @param us How long a fast press must stay fast by the filter's rule
+ * @param lp Lowest point mode
  *
  * @return `us`, or UINT32_MAX: this key goes by intent_state[i].sure instead
  * (MT_OVER, never either: it is past its point and over its limit, or close)
  */
 MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
-                                             uint32_t us, uint32_t now_us) {
+                                             uint32_t us, uint32_t now_us,
+                                             bool lp) {
+  (void)lp;
   key_state_t *const km = &key_matrix[i];
   const mf2_key_t *const f = &mf2_key[i];
   const uint32_t j = matrix_live_index(i);
   intent_state[i].sure = false;
   if (j == live_n || !live[j].track.on || !soul_intent_on(k) ||
-      intent_state[i].phase != INTENT_IDLE)
+      intent_state[i].phase != INTENT_IDLE) {
+#if defined(MATRIX_LIVE_TURN_US)
+    // (3 counts over its floor: noise that doubled at once was as fast, and the
+    // floor still that of before)
+    if (km->adc_filtered <= km->adc_rest_value + noise_floor[i] + MT_SPARE)
+      return UINT32_MAX;
+#endif
+#if defined(MT_ALONE)
+    // (No key is read live: matrix_track.h)
+    if (!lp && now_us - live_last_us > MT_ALONE_US)
+      return f->trend < MT_ALONE(f->calm) ? UINT32_MAX : us;
+#endif
     return f->trend < MT_MOVING ? UINT32_MAX : us * MT_OTHERS;
+  }
   track_t *const t = &live[j].track;
   // The speed in travel units: how steep the curve is where the key is
   // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
@@ -2865,9 +2895,13 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   // How long a fast press must stay fast: Lowest point mode's strict steps
   // confirm it for longer
   uint32_t confirm_us = lp ? lp_confirm_us(&lp_l) : INTENT_CONFIRM_US;
+#if defined(MT_DEEP)
+  // (... all of it, also where the others wait no longer)
+  const uint32_t strict_us = confirm_us > INTENT_CONFIRM_US ? confirm_us : 0;
+#endif
 #if defined(MATRIX_LIVE)
   // A key that is always read: from where it is, not from the filter
-  confirm_us = matrix_live_sure(i, soul, confirm_us, now_us);
+  confirm_us = matrix_live_sure(i, soul, confirm_us, now_us, lp);
 #elif defined(MATRIX_FILTER2)
   if (mf2_key[i].trend < MT_MOVING)
     confirm_us = UINT32_MAX;
@@ -2875,11 +2909,15 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   const uint8_t raw_distance = matrix_distance(i, key_matrix[i].adc_filtered);
 #if defined(MT_DEEP)
   // Deeper than a brush goes, and still over the limit: it waits no longer
-  if (raw_distance >= MT_DEEP && !lp) {
-    confirm_us = 0;
+  // (Lowest point mode too: without this it was up to half a millisecond later
+  // than in 3.1.1 at 150 to 200 mm/s with always reading off, and up to a
+  // millisecond with two keys at once. A key that has learnt to be strict
+  // still waits for the longer time its step asks for)
+  if (raw_distance >= MT_DEEP) {
+    confirm_us = strict_us;
 #if defined(MT_DEEPER) && defined(MATRIX_LIVE)
     // (.. and at half a millimetre 7/8 of the limit will do: matrix_track.h)
-    if (raw_distance >= MT_DEEPER &&
+    if (raw_distance >= MT_DEEPER && !strict_us &&
         intent_state[i].speed.last >= soul->it_speed * 14)
       intent_state[i].sure = true;
 #endif
@@ -3490,6 +3528,9 @@ __attribute__((noinline)) static void matrix_scan_live(bool lowest) {
           true);
       mf2_shift = shift;
       matrix_live_follow(i, v, (int32_t)r.raw16[k] - live16, now_us);
+#if defined(MT_ALONE)
+      live_last_us = now_us;
+#endif
       v->us = now_us;
       if (v->fresh < 255)
         v->fresh++;
