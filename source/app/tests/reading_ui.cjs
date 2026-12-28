@@ -35,6 +35,9 @@ const URL = "http://127.0.0.1:" + (process.env.PORT || 8768) + "/index.html";
   const page = await open({ on: true });
   await page.waitForSelector("#liverow");
   ok(await page.isChecked("#liveon"), "on, as it comes");
+  // (each key learns how surely it is pressed from Soul 2.18 on: said there, and only there)
+  const soul = +(await page.textContent("#devfw")).match(/(\d+)\.(\d+)/)[2];
+  ok(/how surely you press it/.test(await card(page)) === soul >= 18, `the learning is ${soul >= 18 ? "" : "not "}named on Soul 2.${soul}`);
   ok(/21,300\s*Times a second a key you press is read/.test(await measured(page)), "the number: 47 us apart is 21,300 a second");
   if (process.env.SHOT) await (await page.$("#usbbox")).screenshot({ path: `${process.env.SHOT}-live.png` });
   await page.click("#liveon");

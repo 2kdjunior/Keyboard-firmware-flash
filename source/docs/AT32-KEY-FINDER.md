@@ -89,6 +89,28 @@ pretend keyboards (see Checks).
 - Finder commands are refused while a working block is active, except read
   and erase.
 
+## Two files (Soul HE 4.0)
+
+The key finder runs once in the life of a keyboard, and it takes 7 KB. Three keyboards had no room left for
+what 4.0 adds, so they have two files that share the same places in flash:
+
+| Everyday file | Setup file | Everyday, flash free | Setup, flash free |
+|---|---|---|---|
+| `soul-at32-ml2` (MadLions V2) | `soul-at32-ml2-setup` | 7,036 B | 7,580 B |
+| `soul-at32` (recovery mode) | `soul-at32-setup` | 8,436 B | 8,200 B |
+| `w669-at32` (Witmod W669) | `w669-at32-setup` | 200 + 7,496 B | 1,032 + 7,008 B |
+
+- **Everyday** (`SOUL_NO_FINDER`): everything but the universal finder.
+- **Setup**: the finder and the whole keyboard, without the gamepad, Dynamic Keystroke, macros, Tap Dance and
+  Lowest point mode. It types, so a keyboard left on it still works.
+- The program picks (`app/soulparts.mjs`): keys not known yet = setup file, then the keys, then the everyday file
+  over it, the same way as any update in place. The key map, settings and lights are in pages both files leave
+  alone. A keyboard whose keys are known never sees the setup file.
+- INFO (0xC0) says which one is on: byte 60, bit 64 = everyday; bits 1, 2 and 4 without 64 = setup.
+- The RongYuan build, NuPhy and the "any keyboard" images keep one file.
+- **Both files must be in the program.** With a setup file missing it falls back to the everyday one, which can't
+  find keys: never ship it like that.
+
 ## The wiring block ("SOULAT32", 880 bytes, `fw/include/soul_at32.h`)
 
 magic, size, version, key count, USB port, Esc / Caps / A / D / W / S key

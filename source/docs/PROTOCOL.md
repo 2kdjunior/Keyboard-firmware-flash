@@ -14,7 +14,7 @@ unless noted.
 
 | ID | Name | In | Out |
 |---|---|---|---|
-| C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16). 3.0, small images: [58] 0x53 "S" [59] 0x4C "L" [60] what this build leaves out, a bit each: 1 gamepad, 2 Dynamic Keystroke, macros and Tap Dance, 4 Lowest point mode, 8 neighbour shadow, 16 Quick Stop, Multi-tap, the misclick key and D3, 32 the first key finder (D9 to DD, DE ops 10 and 11). Their commands are refused. Without the two letters [60] means nothing (before 2.17 it could be an old byte) |
+| C0 | Info | - | "SOUL", settings version, keys, profiles, pairs, recording, record seconds (u32), bump trips (u16), bump active, Ultra point, travel um (u16). 3.0, small images: [58] 0x53 "S" [59] 0x4C "L" [60] what this build leaves out, a bit each: 1 gamepad, 2 Dynamic Keystroke, macros and Tap Dance, 4 Lowest point mode, 8 neighbour shadow, 16 Quick Stop, Multi-tap, the misclick key and D3, 32 the first key finder (D9 to DD, DE ops 10 and 11), 64 (2.18, Soul AT32) the universal finder (DE op 5): the everyday file of a keyboard that has a setup file too. Their commands are refused. A setup file is one with 1, 2 and 4 set and 64 clear. Without the two letters [60] means nothing (before 2.17 it could be an old byte) |
 | C1 | Get keys | profile, offset | up to 10 x key (6 bytes) |
 | C2 | Set keys | profile, offset, len <= 10, keys | - (refused if top + bottom dead zone > 200; intent speed and point clamped, see Value checks) |
 | C3 | Key Print | 0 stop / 1 start new | recording |
@@ -304,6 +304,8 @@ speak this.
 | DF | 5 read | [2..3] offset | the SOULWIRE page, as op 0 |
 | DF | 3 erase | - | erases the wiring block page and, if not blank, the SOULWIRE page |
 
+- 2.18: a build with INFO (C0) [60] bit 64 set has no finder. Op 5 answers 0xFF and op 6 job 0; ops 7 to 12,
+  BOARD and the rest work as before. The program puts the setup file on first (`AT32-KEY-FINDER.md`, "Two files").
 - The finder runs from the main loop. While it runs, USB is served from its poll
   (about every 1 ms) and only INFO and SCAN op 6 are answered; everything else in
   0xD7-0xDF is refused with reason 21 (busy).
