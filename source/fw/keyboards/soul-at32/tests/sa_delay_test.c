@@ -18,7 +18,7 @@
  * OTHER=1: another key is held down meanwhile, OTHER=2: goes up and down all
  * the time at 250 mm/s.
  * HELD=n: n other keys are held down meanwhile; BUSY=1: another key is tapped
- * all the time.
+ * all the time; HOLD=ms: how long each key is held (3 to 20 ms).
  */
 #if !defined(SA_LIVE_MAIN)
 #define SA_LIVE_MAIN live_main
@@ -267,6 +267,7 @@ int main(int argc, char **argv) {
     }
     held = getenv("HELD") ? atoi(getenv("HELD")) : 0;
     busy = getenv("BUSY") != NULL;
+    const double hold = getenv("HOLD") ? atof(getenv("HOLD")) : 0;
     for (int j = 0; j < held && j < HELD_MOST; j++) {
       hand[others[j]].trem = 0.01;
       go(others[j], 3, 100);
@@ -307,7 +308,7 @@ int main(int argc, char **argv) {
           add(&press, c - x, filt > 0 ? filt - x : -1e9, c);
         while (t_now < hand[k].t0 + hand[k].move)
           step_scan();
-        run_ms(rf(3, 20));
+        run_ms(hold > 0 ? hold : rf(3, 20));
         if (!up) {
           go(k, 0, v);
           const int off = pt - (pt / 2 < 6 ? pt / 2 : 6);
