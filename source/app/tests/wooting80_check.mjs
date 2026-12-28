@@ -38,7 +38,7 @@ ok(M.installable && M.offered !== false && W.blockingGaps(0x1400).length === 0, 
 ok(M.appBase === 0x08008000 && M.boot === 0x140f && M.maxBlocks === 3936 && M.serialPage === 0x080fe000 && M.zeroWaitEnd === 0x08080000,
   "80HE: app at 0x08008000, update mode 140F, at most 3936 blocks (below the serial page), zero-wait limit 0x08080000");
 ok(M.combo === "Pause (the top-right key) + Right arrow" && M.soulName === "Soul 80HE", "80HE: Pause + Right arrow, Soul's USB name 'Soul 80HE'");
-ok(M.firmware.version === "2.16" && /Soul-Wooting-80HE-v2\.16\.bin$/.test(M.firmware.file), "bundled Soul 2.16 for the 80HE");
+ok(M.firmware.version === "2.17" && /Soul-Wooting-80HE-v2\.17\.bin$/.test(M.firmware.file), "bundled Soul 2.17 for the 80HE");
 
 // Image
 const img = W.checkImage(bin, 0x1400);

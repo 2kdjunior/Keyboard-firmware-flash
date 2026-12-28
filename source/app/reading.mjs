@@ -2,7 +2,7 @@
 // between the others instead of once a round. On unless it was turned off.
 // Which keyboards have it is not listed here: the keyboard says so (STATS
 // [23] bit 2, proto210.mjs liveUs is not null). So far the MAD Light 60 HE and
-// the RongYuan boards, from 3.2 also the MAD68 HE Limited, the other MadLions V1
+// the RongYuan boards, from 3.3 also the MAD68 HE Limited, the other MadLions V1
 // boards and most Keychron / Lemokey boards.
 // No browser APIs in here, so the tests can run it in Node.
 

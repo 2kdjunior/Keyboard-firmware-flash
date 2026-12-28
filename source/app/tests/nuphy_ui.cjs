@@ -18,7 +18,7 @@ const SOUL_V = /SOUL_KEYCHRON_VERSION = "([\d.]+)"/.exec(require("fs").readFileS
 const { chromium } = require("playwright");
 const PORT = process.env.PORT || 8768;
 const URL = `http://127.0.0.1:${PORT}/?boxes`;
-const SOUL = "firmware/nuphy/Soul-NuPhy-Air75HE-v2.16.bin";
+const SOUL = "firmware/nuphy/Soul-NuPhy-Air75HE-v2.17.bin";
 
 const mock = ({ desktop, extra, grantNeeded }) => {
   const L = { connect: [], disconnect: [] };

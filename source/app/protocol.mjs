@@ -233,7 +233,7 @@ export class Keyboard {
       v212: r[24] >= 5,
       v213: r[24] >= 6,
       v214: r[24] >= 7,
-      v216: r[24] >= 9,   // the quicker early press (settingscost.mjs)
+      v217: r[24] >= 10,  // the quicker early press (settingscost.mjs), a change of profile without a light (0xB0)
       // The version itself from 2.08 on (tools/fwversions.py)
       soul: r[24] ? `2.${String(r[24] + 7).padStart(2, "0")}` : v < 2 && r[20] < 2 ? "2.05" : null,   // (2.04 and older leave a letter of the chip ID in 20)
       echoGuard: r[24] >= 4 && r[27] === 1,
@@ -362,7 +362,7 @@ export class Keyboard {
   }
   async resetKeyStats() { await this.cmd(CMD.KEY_STATS, 1); }
   // Ends the bottom capture resetKeyStats() started and puts every key's old
-  // bottom back (2.16 and newer; true too when none was going on). false: this
+  // bottom back (2.17 and newer; true too when none was going on). false: this
   // firmware can't, the capture runs out by itself.
   async stopBottomCapture() { try { await this.cmd(CMD.KEY_STATS, 2); return true; } catch { return false; } }
 

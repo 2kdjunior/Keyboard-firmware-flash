@@ -54,7 +54,7 @@ const at = (span) => ({ rest: 2000, bottom: 2000 + span });
   ctx.kb.live = async () => { on.calcancel(); return []; };
   await c.start();
   ok(said.length === 1 && /up to 3 minutes/.test(said[0]) && !/Nothing was changed/.test(said[0]), "Cancel, firmware that learns: " + said[0]);
-  // 2.16: the keyboard stops at once and has its old bottoms back; a check that ran to its result keeps the new ones
+  // 2.17: the keyboard stops at once and has its old bottoms back; a check that ran to its result keeps the new ones
   let stops = 0; said.length = 0;
   ctx.kb.stopBottomCapture = async () => (stops++, true);
   await c.start();

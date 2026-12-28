@@ -22,7 +22,7 @@
 // says so.
 //
 // What this port adds to the bench's advisor (the bench never needed them):
-//   - Soul from 3.2 on a keyboard that reads a pressed key all the time decides
+//   - Soul from 3.3 on a keyboard that reads a pressed key all the time decides
 //     on an early press sooner (tSure). The bench reckons with the older way,
 //     which is still right for every other keyboard
 //   - each logged stroke keeps the settings it was logged with (a stroke read
@@ -48,7 +48,7 @@ export const EV_MIN_UNFIRED = 10; // strokes that never fired, logged from here
 export const INTENT_CONFIRM_US = 480;
 // How long after a press is fast enough an early press (Intent Trigger, Ultra
 // Click) is sure of it, ms. By the filter: the speed is that of the last 1.5 ms,
-// so 0.75 behind, and it has to last INTENT_CONFIRM_US. From Soul 2.16 a key read live at
+// so 0.75 behind, and it has to last INTENT_CONFIRM_US. From Soul 2.17 a key read live at
 // most MT_GAP_US apart (matrix_track.h, matrix_live_sure in matrix.c) is
 // followed on its readings: its speed is about 0.5 behind, and right at the limit it has to
 // last half of that, at twice the limit no time at all.
@@ -529,7 +529,7 @@ export function createSettingsCost(ctx) {
       }
       // The keyboard's own count: how far apart a pressed key is read. A finger
       // that only holds a key is read less often, so the closest second counts
-      if (!live && info.v216) { const s = await usbStats(ctx.kb).catch(() => null); live = !!s?.liveUs && s.liveUs <= LIVE_GAP_US; }
+      if (!live && info.v217) { const s = await usbStats(ctx.kb).catch(() => null); live = !!s?.liveUs && s.liveUs <= LIVE_GAP_US; }
       if (dirty && Date.now() - lastCalc >= CALC_EVERY) await calc();
     } catch (err) { await stop(false); ctx.status(err.message, "bad"); return; }
     timer = setTimeout(poll, POLL);

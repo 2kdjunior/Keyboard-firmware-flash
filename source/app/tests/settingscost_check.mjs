@@ -111,7 +111,7 @@ const p = profileOf({ point: 116, rtDown: 11, rtUp: 11, continuous: false }, { i
 ok(p.ap === 116 && p.flags === (FLAG.INTENT | FLAG.PRINT) && p.itSpeed === 6 && !p.lowest, "profileOf: the app's key settings as the bench's profile");
 ok(pressModel(p, 3, 20) === Infinity && brushFires(p, 120, 1) && !brushFires(p, 20, 1), "model: a 3-unit stroke never fires; a 1.9 mm stroke reaches the firm point");
 
-// Soul 2.16 on a keyboard that always reads a pressed key: an early press is sure
+// Soul 2.17 on a keyboard that always reads a pressed key: an early press is sure
 // sooner, the more so the faster the finger; every other press is the same
 {
   const live = fixedPoints(4000, true), old = fixedPoints(4000), early = { ...p, itSpeed: 6, itPoint: 8 }, plain = { ...early, flags: 0 };

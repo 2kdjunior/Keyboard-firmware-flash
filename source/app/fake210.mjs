@@ -18,7 +18,7 @@ const PLAY = [
   [17, WHY.CLEAN, true, 190, 12], [18, WHY.HELD_BACK, false, 18, 0], [31, WHY.CLEAN, true, 170, 13],
 ];
 
-// Soul 2.16 (3.2): one key held, as counted in the emulator. us: one round over
+// Soul 2.17 (3.3): one key held, as counted in the emulator. us: one round over
 // all keys, a held key's readings; the scan's [now, best, why, checks, worst,
 // settle us, ADCs, live reading stopped]
 const READS = {
@@ -88,7 +88,7 @@ export function fake210({ N, P, now, st, setRate, reads = null }) {
       const brush = rnd(i, 1) < 0.17;
       const depth = Math.round(brush ? 13 + 19 * rnd(i, 2) : 102 + 153 * rnd(i, 2));
       const speed = brush ? 1.5 + 3 * rnd(i, 3) : 10 + 30 * rnd(i, 3);
-      const live = way && st.live.on && way.live <= 180;   // (2.16 decides sooner on a key it always reads)
+      const live = way && st.live.on && way.live <= 180;   // (2.17 decides sooner on a key it always reads)
       const ttf = pressModel(p, depth, speed, fixedPoints(4000, live));
       const fired = ttf !== Infinity;
       const early = fired && intentOn(p) && speed >= p.itSpeed * 1.05 && ttf < pressModel({ ...p, flags: 0 }, depth, speed);
@@ -161,7 +161,7 @@ export function fake210({ N, P, now, st, setRate, reads = null }) {
           r[1] = 0; r[2] = live.on ? 1 : 0;
           const scan = globalThis.__soulFakeScan || way?.scan;
           r[3] = at32 || (scan[0] === scan[1] && !scan[7]) ? 1 : 0;
-          // RongYuan boards (3.2): { early: us, bad: 1 or 2 }. The others leave
+          // RongYuan boards (3.3): { early: us, bad: 1 or 2 }. The others leave
           // what was there: INFO's MAX_KEYS and number of keys
           if (at32) r.set("bad" in at32 ? [at32.early || 0, 0, at32.bad] : [0, 126, N], 4);
           return true;

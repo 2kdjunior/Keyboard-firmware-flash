@@ -37,11 +37,11 @@ assert.equal(kindCode({ kind: "backup", width: 2 }), KINDS.backup | 0x200);
 
 const fw = here + "../firmware/";
 for (const [f, base, want] of [
-  ["soul-at32/Soul-AT32-ML2-v1.19.0.bin", 0x08010000, { kind: "ram", addr: "0x20017ffc", value: "0x96969696", width: 4 }],
-  ["soul-at32/Soul-AT32-RY-v1.19.0.bin", 0x08005000, { kind: "flash", addr: "0x8004800", value: "0x55aa55aa", width: 4 }],
-  ["nuphy/Soul-NuPhy-Air75HE-v2.16.bin", 0x08005000, { kind: "erase", addr: "0x8020800", value: "0x0", width: 4 }],
-  ["wooting/Soul-Wooting-60HEplus-v2.16.bin", 0x08007000, { kind: "backup", addr: "0x40006c04", value: "0x504", width: 2 }],
-  ["wooting/Soul-Wooting-80HE-v2.16.bin", 0x08008000, { kind: "backup", addr: "0x40002850", value: "0x504", width: 4 }],
+  ["soul-at32/Soul-AT32-ML2-v1.20.0.bin", 0x08010000, { kind: "ram", addr: "0x20017ffc", value: "0x96969696", width: 4 }],
+  ["soul-at32/Soul-AT32-RY-v1.20.0.bin", 0x08005000, { kind: "flash", addr: "0x8004800", value: "0x55aa55aa", width: 4 }],
+  ["nuphy/Soul-NuPhy-Air75HE-v2.17.bin", 0x08005000, { kind: "erase", addr: "0x8020800", value: "0x0", width: 4 }],
+  ["wooting/Soul-Wooting-60HEplus-v2.17.bin", 0x08007000, { kind: "backup", addr: "0x40006c04", value: "0x504", width: 2 }],
+  ["wooting/Soul-Wooting-80HE-v2.17.bin", 0x08008000, { kind: "backup", addr: "0x40002850", value: "0x504", width: 4 }],
 ]) {
   if (!fs.existsSync(fw + f)) { console.log("skip", f); continue; }
   is(f, findBootEntry(new Uint8Array(fs.readFileSync(fw + f)), base), want);

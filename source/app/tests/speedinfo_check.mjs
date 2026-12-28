@@ -59,7 +59,7 @@ ok(/plug it back in/.test(said), "forget while it can't learn: says what to do")
 // "Always reading": the keyboard says it has it (no list of keyboards here)
 {
   const kb = new Keyboard(fakeKeyboard()), st = decodeStats(await kb.cmd(0xb3)), l = await readLive(kb, st);
-  ok(st.liveUs === 99 && st.scan.now === 2 && !st.scan.liveStopped && l.on && l.runs && !l.stopped && !l.earlyUs, "a MAD68 on 2.16 says it has it");
+  ok(st.liveUs === 99 && st.scan.now === 2 && !st.scan.liveStopped && l.on && l.runs && !l.stopped && !l.earlyUs, "a MAD68 on 2.17 says it has it");
   const x = await readSpeedExtras(kb);
   ok(offers8k(x.usb) && speedVerdict(st, { ...x, live: l }).use8k, "and at 1000 Hz: 8000 Hz is offered");
   const kept = speedVerdict(st, { ...x, live: l, stay: true });
@@ -72,7 +72,7 @@ ok(/plug it back in/.test(said), "forget while it can't learn: says what to do")
     const e = await readSpeedExtras(k);
     ok((t.liveUs !== null) === has && e.usb === null && !offers8k(e.usb), `${name}: ${has ? "has" : "does not have"} it, and is not offered 8000 Hz`);
   }
-  ok(decodeStats(await new Keyboard(fakeKeyboard({ fw: "2.28" })).cmd(0xb3)).liveUs === null, "Soul before 2.16: not there");
+  ok(decodeStats(await new Keyboard(fakeKeyboard({ fw: "2.28" })).cmd(0xb3)).liveUs === null, "Soul before 2.17: not there");
 }
 // It stopped itself: STATS [39] on the MAD68, [6] = 2 on RongYuan boards
 {

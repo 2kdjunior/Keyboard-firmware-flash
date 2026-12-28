@@ -74,7 +74,7 @@ const mock = () => {
   Object.defineProperty(navigator, "hid", { value: { getDevices: async () => hidDevs, requestDevice: async () => hidDevs, addEventListener() {} } });
   window.soulDesktop = {
     readBundled: async (rel) => {
-      if (rel === "firmware/keychron/Soul-Keychron-Q1-HE-ISO-v2.16.bin") return soul();
+      if (rel === "firmware/keychron/Soul-Keychron-Q1-HE-ISO-v2.17.bin") return soul();
       if (/^firmware\/keychron\//.test(rel)) throw new Error("ENOENT " + rel);
       return new Uint8Array(await (await fetch("/" + rel)).arrayBuffer());
     },

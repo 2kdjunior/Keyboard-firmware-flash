@@ -230,7 +230,7 @@ else {
   ok(st.pollKhz === (st.highSpeed ? 8 : 1) && pollHz(st) === st.pollKhz * 1000 && !st.waitInIrq,
     `STATS: ${st.pollKhz} kHz in effect (high speed ${st.highSpeed}), wait timed in the main loop on the MAD68`);
 }
-// "Always reading" (SCAN 22) from 2.16: the build says it has it, the switch works
+// "Always reading" (SCAN 22) from 2.17: the build says it has it, the switch works
 {
   const { readLive, setLive } = await import("../reading.mjs");
   const st = decodeStats(await kb.cmd(0xb3));

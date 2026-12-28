@@ -87,7 +87,7 @@ const mock = () => {
   await waitMsg("is written|bad");
   await p.waitForFunction(() => window.__handover === 1, null, { timeout: 5000 }).catch(() => {});
   const st = await p.evaluate(async () => {
-    const soul = new Uint8Array(await (await fetch("/firmware/m480/Soul-M480-v1.19.0.bin")).arrayBuffer());
+    const soul = new Uint8Array(await (await fetch("/firmware/m480/Soul-M480-v1.20.0.bin")).arrayBuffer());
     const c = window.__chip;
     return { soul: soul.every((x, i) => c.mem[i] === x), above: c.mem.subarray(0x40000).every((x, i) => x === window.__stock[0x40000 + i]), bad: c.bad.length, hand: window.__handover };
   });
@@ -109,7 +109,7 @@ const mock = () => {
   ok(/M484,01,KB/.test(await msg()), "D: the stock file is checked (Witmod identity) and kept");
   await p.click("#ocnuvoinstall");
   await waitMsg("is written|bad");
-  ok(/Soul M480 is written/.test(await msg()) && (await p.evaluate(async () => { const s = new Uint8Array(await (await fetch("/firmware/m480/Soul-M480-v1.19.0.bin")).arrayBuffer()); return s.every((x, i) => window.__ldr.aprom[i] === x) && window.__ldr.bad.length === 0; })), "D: Soul M480 goes on through the loader, nothing forbidden");
+  ok(/Soul M480 is written/.test(await msg()) && (await p.evaluate(async () => { const s = new Uint8Array(await (await fetch("/firmware/m480/Soul-M480-v1.20.0.bin")).arrayBuffer()); return s.every((x, i) => window.__ldr.aprom[i] === x) && window.__ldr.bad.length === 0; })), "D: Soul M480 goes on through the loader, nothing forbidden");
   await p.waitForFunction(() => window.__handover === 2, null, { timeout: 5000 }).catch(() => {});
   await p.waitForTimeout(200);
   await p.evaluate(() => window.__loader());

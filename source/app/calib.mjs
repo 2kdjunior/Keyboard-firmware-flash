@@ -63,7 +63,7 @@ export function analyse(idle, after, deepest, travelUm) {
 
 // Does this keyboard's firmware learn the bottoms while it is checked, and go
 // on for up to 3 minutes whatever the page does (MATRIX_BOTTOM_CAPTURE_MS,
-// 2.10 and newer)? Before 2.16 nothing stops it but the time. info: soulInfo(); vendor:
+// 2.10 and newer)? Before 2.17 nothing stops it but the time. info: soulInfo(); vendor:
 // which maker's updater a Soul AT32 sits behind; mad68: Soul 68 HE's own build
 const CAPTURE_VENDORS = [1, 2, 0x41, 0x69];   // fw/include/soul_vendor.h
 export const learnsBottom = (info, { vendor = 0, mad68 = false } = {}) => !!info.v210
@@ -169,7 +169,7 @@ export function createCalib(ctx) {
       }
     } catch (e) { if (my !== run) return; state = "idle"; render(); await over(`stopped: ${goneWords(e)}`, "bad"); }
   }
-  // Ended before its result: what the keyboard learnt meanwhile goes too (2.16)
+  // Ended before its result: what the keyboard learnt meanwhile goes too (2.17)
   async function cancel(how = "cancelled") { run++; state = "idle"; render(); await over(how); }
   async function over(how, bad = "") {
     const kb = ctx.kb, my = run, learns = kb && ctx.learnsBottom && !(await kb.stopBottomCapture());

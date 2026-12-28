@@ -23,7 +23,7 @@ import { flashNuvoton, hidIo } from "../nuvoton.mjs";
 let fails = 0, n = 0;
 const ok = (c, m) => { n++; console.log(`${c ? "ok  " : "FAIL"} ${m}`); if (!c) fails++; };
 const rejects = async (p, re, m) => { try { await p; ok(false, m + " (no error)"); return null; } catch (e) { ok(re.test(e.message), `${m}: ${e.message.slice(0, 120)}`); return e; } };
-const SOUL = new Uint8Array(readFileSync(new URL("../firmware/m480/Soul-M480-v1.19.0.bin", import.meta.url)));
+const SOUL = new Uint8Array(readFileSync(new URL("../firmware/m480/Soul-M480-v1.20.0.bin", import.meta.url)));
 const writesTo = (chip, a) => chip.log.filter((l) => l[0] === "w" && l[1] === a);
 const flashOps = (chip) => chip.log.filter((l) => l[0] === "erase" || l[0] === "program");
 async function session(opts = {}) {
