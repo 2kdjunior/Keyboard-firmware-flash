@@ -1,7 +1,7 @@
 // A pretend Soul 68 HE, so the app can be tried (and tested) without the
 // keyboard. It answers the same 64-byte commands as the firmware. Its numbers
 // are made up: they only show what the pages look like.
-import { CMD, FLAG, SOCD, AK } from "./protocol.mjs";
+import { CMD, FLAG, SOCD, AK, RTP_ROW, RTP_ROWS, RTP_OPT } from "./protocol.mjs";
 import { BOARD } from "./board.js";
 import { parseBlock } from "./boardpatch.mjs";
 import { RATES, optionsWithRate, rateFromOptions } from "./polling.mjs";
@@ -24,11 +24,43 @@ import { fake210 } from "./fake210.mjs";
 // opts.ghost: ADC carry-over, 0..1 (Ghost Check, ghostcheck.mjs): this share
 // of a key's change also shows on the next key in key order (the order the
 // pretend scan reads them), as on a scan whose sample time is too short.
-// The returned function has .hand { hold(k), release(k) }: a pretend finger
-// for the sensor readings (ANALOG_INFO); without it every key sits still.
+// opts.fw: "4.0" -> Soul 4.0: all of the newest, and Rapid Trigger + (INFO
+// byte 30 = 1 and 31 = opts.rtSlots, 8 unless given; the per-key flag bit 3 is
+// kept; command 0xBF). Every other level answers as older firmware does: 0 in
+// both INFO bytes, bit 3 dropped, 0xBF refused. .rtp (4.0 only): what tests
+// may put into a key's slot.
+// opts.floor (or window.pretendFloor): how much the floor under a held key
+// gives, for the Pressure check (pressurecheck.mjs): { give, noise, keys: {
+// 33: { give, noise } } }, in counts per unit of the hand's force.
+// The returned function has .hand { hold(k, how), release(k) }: a pretend
+// finger for the sensor readings (ANALOG_INFO); without it every key sits
+// still. how: { force } (0 = the lightest hold that keeps the key down, 1 =
+// a normal hold, more = harder; the floor's give times this is how far the
+// reading goes past the seat), or { push } in counts, and { noise } in
+// counts on top of the key's own.
 // .typed(k, down): a key typed in the page's window (pretend mode), so A/D
 // and W/S switch timing (PAIRS) follows the real presses while recording.
+
+// THE ONE PLACE that says which firmware a pretend keyboard has when none is
+// asked for. "" = the newest before 4.0 (what the bundled firmware is today:
+// the update bar's page tests compare with it). "4.0" = with Rapid Trigger +.
+export const FAKE_DEFAULT_FW = "";
+// The floor of a pretend key when nothing else is said (counts per unit of force)
+export const FAKE_FLOOR_GIVE = 14;
+
+// One Rapid Trigger + row (18 bytes, docs/RAPID-TRIGGER-PLUS.md) from its
+// fields; what is left out is 0. key: the key it belongs to (none: a free slot)
+export function encodeRtpRow(f = {}) {
+  const b = new Uint8Array(RTP_ROW), seat = f.seat || 0;
+  b.set([seat & 255, seat >> 8, f.spread, f.squash, f.noise, f.lead, f.score, f.step, f.seats, f.flags, f.clean, f.odd, f.wrongs, f.trim,
+    f.key == null ? 0 : f.key + 1, 0, f.state, f.bits].map((v) => (v || 0) & 255));
+  return b;
+}
+
 export function fakeKeyboard(opts = {}) {
+  // 4.0: Rapid Trigger +, on top of everything the newest has
+  const rtp = (opts.fw || FAKE_DEFAULT_FW) === "4.0";
+  if (opts.fw === "4.0") opts = { ...opts, fw: "" };
   const v208 = opts.fw !== "2.07";
   const v209 = v208 && opts.fw !== "2.08";
   const v210 = v209 && opts.fw !== "2.09"; // 2.10: 0xB5 live learning, 0xB7 USB speed
@@ -92,6 +124,8 @@ export function fakeKeyboard(opts = {}) {
     // 2.10 USB speed (usbspeed.mjs): setting, link high speed now, the last
     // try fell back, this start on the high-speed port. opts.usb overrides.
     usb: { setting: 0, high: 0, fell: 0, hsPort: 0, ...(opts.usb || {}) },
+    // 4.0 Rapid Trigger +: the options byte and a row per slot (key + 1 at 14: 0 = free)
+    rtp: { opts: 0, rows: [...Array(rtp ? Math.max(1, Math.min(8, opts.rtSlots ?? 8)) : 0)].map(() => new Uint8Array(RTP_ROW)) },
   };
   const now = () => Date.now() - st.t0;
   // 2.10 tools (fake210.mjs): event log, traces, Tournament per profile, USB
@@ -128,6 +162,23 @@ export function fakeKeyboard(opts = {}) {
     for (const i of remove) aks[i] = new Uint8Array(12);
     if (idx >= 0) { const x = new Uint8Array(12); if (mode !== 0) x.set([0, a, AK.NULL_BIND, b, NB_OF[mode], 0]); aks[idx] = x; }
     return [0, [255, 255]];
+  };
+  // Rapid Trigger + as the firmware keeps it (fw/src/soul_plus.c, core/soul_rtp.c):
+  // a key forgets everything but which key it is and its trim
+  const rtpForget = (row) => { const key1 = row[14], trim = row[13]; row.fill(0); row[14] = key1; row[13] = trim; row[7] = 2; row[4] = 16; };
+  // The keys that have it: a slot whose key lost the flag (in the profile that
+  // is on) is given back, then the flagged keys, lowest first, each take a free
+  // one. A key that has a slot keeps it. (The firmware does this four times a
+  // second; here before each 0xBF answer.)
+  const rtpRefresh = () => {
+    const soul = st.soul[st.profile], rows = st.rtp.rows;
+    for (const row of rows) { const k = row[14] - 1; if (k < 0 || k >= N || !(soul[k][0] & FLAG.RTP)) row[14] = 0; }
+    for (let k = 0; k < N; k++) {
+      if (!(soul[k][0] & FLAG.RTP) || rows.some((row) => row[14] === k + 1)) continue;
+      const free = rows.find((row) => !row[14]);
+      if (!free) break;
+      free[13] = 0; free[14] = k + 1; rtpForget(free);
+    }
   };
   const recSeconds = () => (st.rec ? (now() - st.recStart) / 1000 : st.recMs / 1000);
   // Made-up typing: the movement keys get the most strokes
@@ -252,7 +303,12 @@ export function fakeKeyboard(opts = {}) {
   // a little noise (its peak-to-peak), keys the pretend hand holds at the
   // bottom, and the carry-over of opts.ghost onto the next key
   const ghost = Math.max(0, Math.min(1, +opts.ghost || 0));
-  const hand = new Set();
+  const hand = new Map();   // key -> { force, push, noise } of the finger holding it down
+  // How far past its seat a held key reads: the hand's push, through a floor that gives
+  const squash = (k) => {
+    const h = hand.get(k), fl = opts.floor || globalThis.pretendFloor, give = fl?.keys?.[k]?.give ?? fl?.give ?? FAKE_FLOOR_GIVE;
+    return h ? [h.push ?? (h.force || 0) * give, (h.noise || 0) + (fl?.keys?.[k]?.noise ?? fl?.noise ?? 0)] : [0, 0];
+  };
   let seed = 0x50f1;
   const rnd = () => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) / 2 ** 32;
   const restSpan = (k) => { const s = keyStat(k), rest = s[0] | (s[1] << 8); return [rest, rest - (s[2] | (s[3] << 8)), s[4]]; };
@@ -262,7 +318,8 @@ export function fakeKeyboard(opts = {}) {
     // (tests: a stuck key, a desk or a finger as counts toward "pressed" on
     // key k, extra noise, or the cable pulled; deskcheck.mjs)
     const d = opts.desk || globalThis.pretendDesk;
-    const adc = Math.round(rest - (hand.has(k) ? span : 0) - carry - (d?.shift?.[k] || 0) + (rnd() - 0.5) * (pp + (d?.noise?.[k] || 0)));
+    const [push, wobble] = squash(k);
+    const adc = Math.round(rest - (hand.has(k) ? span + push : 0) - carry - (d?.shift?.[k] || 0) + (rnd() - 0.5) * (pp + wobble + (d?.noise?.[k] || 0)));
     const f = (rest - adc) / span;
     return [adc & 255, adc >> 8, f < 0.02 ? 0 : Math.min(255, Math.round(f * 255))];
   };
@@ -290,6 +347,7 @@ export function fakeKeyboard(opts = {}) {
       case CMD.SET_OPTIONS: st.options = out[1] | (out[2] << 8); opts.onOptions?.(st.options); break;
       case CMD.BOOTLOADER: case CMD.REBOOT: case CMD.RECALIBRATE: break;
       case CMD.FACTORY_RESET:
+        st.rtp.opts = 0;
         for (let p = 0; p < P; p++) for (let k = 0; k < N; k++) {
           st.act[p][k] = [116, 11, 11, 0];
           st.soul[p][k] = [FLAG.INTENT | FLAG.PRINT, 0, 0, 6, 8, 8];
@@ -334,6 +392,8 @@ export function fakeKeyboard(opts = {}) {
         if (part === "setup" || part === "everyday") { r[58] = 0x53; r[59] = 0x4c; r[60] = part === "setup" ? 7 : 64; }
         if (part === "setup") r[21] = 0;   // (as fw/ does without Lowest point mode)
         if (opts.instant) r[25] = 5;
+        // 4.0: Rapid Trigger +, and how many keys can have it at once
+        if (rtp) { r[30] = 1; r[31] = st.rtp.rows.length; }
         break;
       }
       case 0xce: { // board block
@@ -356,7 +416,7 @@ export function fakeKeyboard(opts = {}) {
         for (let i = 0; i < len; i++) {
           const k = [...out.slice(4 + i * 6, 10 + i * 6)];
           if (k[1] + k[2] > 200) return refuse();
-          k[0] &= 7;
+          k[0] &= rtp ? 15 : 7;   // (unknown flag bits are dropped: bit 3 is Rapid Trigger +, 4.0)
           st.soul[p][off + i] = k;
         }
         break;
@@ -447,6 +507,19 @@ export function fakeKeyboard(opts = {}) {
           const k = off + i, l = st.learned[k];
           r.set([l.speed, l.firm, l.rest, st.presses[k] & 255, st.presses[k] >> 8, st.misclicks[k] & 255, st.misclicks[k] >> 8], 4 + i * 7);
         }
+        break;
+      }
+      case CMD.RTP: { // Rapid Trigger + (4.0): 0 read from slot [2], 1 forget key [2] (255: all), 2 set the options
+        if (!rtp) return refuse();
+        rtpRefresh();
+        const rows = st.rtp.rows, v = out[2];
+        let slot = 0;
+        if (out[1] === 0) slot = v;
+        else if (out[1] === 1) { for (const row of rows) if (v === 255 || v + 1 === row[14]) rtpForget(row); }
+        else if (out[1] === 2 && !(v & ~RTP_OPT.FLOOR_ONLY)) st.rtp.opts = v;
+        else return refuse();
+        r.set([rows.length, st.rtp.opts, RTP_ROW], 1);
+        for (let n = 0; n < RTP_ROWS && slot < rows.length; n++, slot++) r.set(rows[slot], 4 + n * RTP_ROW);
         break;
       }
       case CMD.LP_SET:
@@ -723,6 +796,15 @@ export function fakeKeyboard(opts = {}) {
   transport.st = st;
   // its saved options as they are now (the Windows key lock is bit 4, OPT.GUI_LOCK)
   transport.options = () => st.options;
-  transport.hand = { hold: (k) => { hand.add(k); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
+  transport.hand = { hold: (k, how = {}) => { hand.set(k, how); }, release: (k) => { if (k == null) hand.clear(); else hand.delete(k); } };
+  // 4.0, for tests: what a key has learned. set(key, fields) writes the
+  // fields of encodeRtpRow into the key's slot (false: the key has none),
+  // row(key) is its 18 bytes, keys() the keys that have a slot, in slot order
+  if (rtp) transport.rtp = {
+    get slots() { return st.rtp.rows.length; }, get options() { return st.rtp.opts; },
+    keys() { rtpRefresh(); return st.rtp.rows.map((row) => row[14] - 1); },
+    row(key) { rtpRefresh(); return st.rtp.rows.find((row) => row[14] === key + 1) || null; },
+    set(key, fields) { const row = this.row(key); if (!row) return false; row.set(encodeRtpRow({ ...fields, key })); return true; },
+  };
   return transport;
 }
