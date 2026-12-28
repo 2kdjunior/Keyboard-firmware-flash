@@ -419,7 +419,8 @@ typedef struct {
   uint32_t us;   // when its last worked-on reading was taken
   int16_t err;   // ... that reading minus the filtered value
   uint8_t fresh; // live readings since its last turn (up to 255)
-  bool moving;
+  bool moving : 1;
+  uint8_t busy : 7; // ms it still counts as moving (LIVE_BUSY_MS)
   track_t track; // where it is and how fast it goes (matrix_track.h)
 #if defined(MATRIX_LIVE_TURN_US)
   uint32_t track_us; // the last reading that went into it
@@ -427,16 +428,16 @@ typedef struct {
 #if defined(SA_USB_LOCK)
   bool fast; // matrix_live_fast
 #endif
-  uint8_t col; // its address (LIVE_NO_COL: not looked up yet)
-  uint16_t moved_ms; // when it last moved
 } live_t;
-#define LIVE_NO_COL 0xFF
 // A key that moved this long ago still goes before keys that are only held
 #if !defined(LIVE_BUSY_MS)
 #define LIVE_BUSY_MS 30
 #endif
 static live_t live[LIVE_MAX];
 static uint8_t live_key[LIVE_MAX];
+#if !defined(ANALOG_LIVE_FAST)
+static uint8_t live_ms; // when it last counted `busy` down
+#endif
 static uint8_t live_n;
 // The list changed: tell the driver
 static bool live_changed;
@@ -2598,7 +2599,7 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     live[j].track_us = now_us;
 #endif
     live[j].moving = !moving;
-    live[j].col = LIVE_NO_COL;
+    live[j].busy = 0;
 #if defined(SA_USB_LOCK)
     live[j].fast = false;
 #endif
@@ -2608,7 +2609,7 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     live_changed = true;
   }
   if (moving)
-    live[j].moved_ms = (uint16_t)timer_read();
+    live[j].busy = LIVE_BUSY_MS;
   live[j].us = now_us;
   live[j].err = (int16_t)err;
 }
@@ -3754,73 +3755,36 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
 #endif
 
 /**
- * @brief Live read: the keys to hand to the driver, in keys[0..n-1], and which
- * of live[] they are
+ * @brief Live read: tell the driver which keys, and how often
  *
  * While a key moves, or did a moment ago, the ones that are only held leave the
  * readings to it: with W and shift down the X68 HE read a key that moves every
- * third time only, and let it go 1 ms later. Where they are on its address they
- * cost no time and stay. The others are read with their column meanwhile, and
- * the first one that starts to rise is back at once. A key that is up and on the
- * list is one that may just be starting: it stays (a slow press right after
- * another key was 0.25 ms later without its readings).
- *
- * (ANALOG_LIVE_FAST: the driver itself does that)
- */
-MATRIX_COLD static uint32_t matrix_live_pick(uint8_t *keys, uint8_t *from) {
-  uint32_t n = 0;
-#if defined(ANALOG_LIVE_FAST)
-  for (uint32_t j = 0; j < live_n; j++)
-    keys[n] = live_key[j], from[n++] = (uint8_t)j;
-#else
-  uint32_t busy = 0; // (addresses)
-  const uint32_t ms = timer_read();
-  for (uint32_t j = 0; j < live_n; j++) {
-    live_t *const v = &live[j];
-    if (v->col == LIVE_NO_COL) {
-      for (uint32_t c = 0; c < col_count; c++)
-        for (uint32_t k = col_start[c]; k < col_start[c + 1]; k++)
-          if (col_keys[k] == live_key[j])
-            v->col = (uint8_t)c;
-    }
-    if (v->moving || (uint16_t)(ms - v->moved_ms) < LIVE_BUSY_MS)
-      busy |= 1u << (v->col & 31u);
-  }
-  for (uint32_t j = 0; j < live_n; j++)
-    if (!busy || busy >> (live[j].col & 31u) & 1u ||
-        !key_matrix[live_key[j]].is_pressed)
-      keys[n] = live_key[j], from[n++] = (uint8_t)j;
-#endif
-  return n;
-}
-
-/**
- * @brief Live read: tell the driver which keys, and how often
+ * third time only, and let it go 1 ms later. They are read with their column
+ * meanwhile, and one that starts to rise is back at once. A key that is up and
+ * on the list may just be starting: it stays. (ANALOG_LIVE_FAST: the driver
+ * itself does that)
  */
 MATRIX_COLD static void matrix_live_send(void) {
   live_changed = false;
-  uint8_t keys[LIVE_MAX], from[LIVE_MAX];
-  uint32_t n = matrix_live_pick(keys, from);
-  bool any = false, wants = false;
+  uint8_t keys[LIVE_MAX];
+  uint32_t n = 0;
+  bool any = false, moving = false;
+#if !defined(ANALOG_LIVE_FAST)
+  uint32_t busy = 0;
+  const uint8_t passed = (uint8_t)((uint8_t)timer_read() - live_ms);
+  live_ms += passed;
+#endif
   for (uint32_t j = 0; j < live_n; j++) {
     any |= live[j].moving;
-    wants |= SOUL_RTP_WANTS(live_key[j]);
+    moving |= live[j].moving || SOUL_RTP_WANTS(live_key[j]);
+#if !defined(ANALOG_LIVE_FAST)
+    const uint32_t left = live[j].busy;
+    live[j].busy = left > passed ? (left - passed) & 0x7Fu : 0;
+    busy |= live[j].busy;
+#endif
   }
-  const bool moving = any || wants;
-#if defined(SA_USB_LOCK)
-  // The fast ones, a bit each from bit 8 on: the driver reads them in step with
-  // the PC. None with another one on its way, which would be read less often
-  uint32_t fast = 0;
-  bool slow = false;
-  for (uint32_t k = 0; k < n; k++) {
-    slow |= live[from[k]].moving && !live[from[k]].fast;
-    fast |= (uint32_t)live[from[k]].fast << (8 + k);
-  }
-  analog_live_set(keys, n, (moving ? 1u : 2u) | (slow ? 0 : fast));
-#else
 #if defined(ANALOG_LIVE_FAST)
   // The moving ones first, and how many: the driver reads those more often
-  n = 0;
   for (uint32_t pass = 0; pass < 2; pass++) {
     for (uint32_t j = 0; j < live_n; j++)
       if ((any ? live[j].moving : SOUL_RTP_WANTS(live_key[j])) == !pass)
@@ -3828,7 +3792,27 @@ MATRIX_COLD static void matrix_live_send(void) {
     if (!pass)
       analog_live_fast(n);
   }
+#else
+  (void)any;
+#if defined(SA_USB_LOCK)
+  // The fast ones, a bit each from bit 8 on: the driver reads them in step with
+  // the PC. None with another one on its way, which would be read less often
+  uint32_t fast = 0;
+  bool slow = false;
 #endif
+  for (uint32_t j = 0; j < live_n; j++) {
+    if (busy && !live[j].busy && key_matrix[live_key[j]].is_pressed)
+      continue;
+#if defined(SA_USB_LOCK)
+    slow |= live[j].moving && !live[j].fast;
+    fast |= (uint32_t)live[j].fast << (8 + n);
+#endif
+    keys[n++] = live_key[j];
+  }
+#endif
+#if defined(SA_USB_LOCK)
+  analog_live_set(keys, n, (moving ? 1u : 2u) | (slow ? 0 : fast));
+#else
 #if defined(SA_LIVE_EVEN)
   // (More keys down than fingers: a hand or the desk. The main loop of the
   // slower chips has enough to do with them)
