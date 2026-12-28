@@ -69,6 +69,12 @@ soul_echo_t soul_echo;
   wear_leveling_write(SOUL_SETTINGS_OFFSET + offsetof(soul_settings_t, field), \
                       value, len)
 
+#if !defined(SOUL_NO_LOWEST)
+// 4.0: what else the keys learned, kept beside the settings (see
+// SOUL_MORE_OFFSET): written with nothing learned in it
+static bool soul_more_clear(void);
+#endif
+
 //--------------------------------------------------------------------+
 // Time
 //--------------------------------------------------------------------+
@@ -780,15 +786,67 @@ SOUL_COLD_AT32 static bool soul_lp_defaults(void) {
     lp_reset_key_as(&soul_lp_keys[i], &soul_lp_learned[i], !soul_is_home(i));
     ok &= SOUL_WRITE(learned[i], &soul_lp_learned[i], sizeof(lp_learned_t));
   }
+#if !defined(SOUL_NO_LOWEST)
+  ok &= soul_more_clear();
+#endif
   return ok;
 }
 
+#if !defined(SOUL_NO_LOWEST)
+// 4.0: what else each key learned (lp_more_t: its let-go distance, how deep
+// it is pressed, how careful it is, what it has seen that was no press), in
+// a block of its own at the very end of the settings space, so
+// soul_settings_t keeps its layout and its version: two bytes that say the
+// block was written (older firmware left 0xFF there), then a lp_more_t per
+// key. Firmware before 2.18 never looks at it.
+#define SOUL_MORE_MAGIC 0x344Du
+#define SOUL_MORE_SIZE (2u + NUM_KEYS * sizeof(lp_more_t))
+#define SOUL_MORE_OFFSET ((uint32_t)(WL_VIRTUAL_SIZE - SOUL_MORE_SIZE) & ~3u)
+_Static_assert(SOUL_SETTINGS_OFFSET + sizeof(soul_settings_t) <= SOUL_MORE_OFFSET,
+               "what the keys learned (lp_more_t) runs into the Soul settings");
+
+static const lp_more_t *soul_more_saved(uint32_t key) {
+  return (const lp_more_t *)&wl_cache[SOUL_MORE_OFFSET + 2u + key * sizeof(lp_more_t)];
+}
+
+// The block with nothing learned in it (the first start of 2.18, and with
+// the defaults)
+SOUL_COLD ROOM_COLD static bool soul_more_clear(void) {
+  static const uint8_t zero[8 * sizeof(lp_more_t)];
+  bool ok = true;
+  for (uint32_t at = 2; at < SOUL_MORE_SIZE; at += sizeof(zero))
+    ok &= wear_leveling_write(SOUL_MORE_OFFSET + at, zero,
+                              M_MIN(sizeof(zero), SOUL_MORE_SIZE - at));
+  const uint16_t magic = SOUL_MORE_MAGIC;
+  return ok & wear_leveling_write(SOUL_MORE_OFFSET, &magic, 2);
+}
+
+// One key's part of it, if it differs from what is kept
+static bool soul_more_save(uint32_t key, bool *wrote) {
+  const lp_more_t *m = &soul_lp_keys[key].more;
+  if (memcmp(m, soul_more_saved(key), sizeof(*m)) == 0)
+    return true;
+  *wrote = true;
+  return wear_leveling_write(
+      SOUL_MORE_OFFSET + 2u + key * (uint32_t)sizeof(lp_more_t), m, sizeof(*m));
+}
+#endif
+
 SOUL_COLD ROOM_COLD static void soul_lp_load(void) {
+#if !defined(SOUL_NO_LOWEST)
+  uint16_t magic;
+  memcpy(&magic, &wl_cache[SOUL_MORE_OFFSET], 2);
+  if (magic != SOUL_MORE_MAGIC)
+    soul_more_clear();
+#endif
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     lp_learned_t l;
     // (sets the key's start step: home or reach)
     lp_reset_key_as(&soul_lp_keys[i], &l, !soul_is_home(i));
     soul_lp_learned[i] = soul_settings->learned[i];
+#if !defined(SOUL_NO_LOWEST)
+    lp_load(&soul_lp_keys[i], soul_more_saved(i));
+#endif
   }
 }
 
@@ -1011,9 +1069,10 @@ SOUL_COLD ROOM_COLD static void soul_repair(void) {
 #if !defined(SOUL_LEAN)
   for (uint32_t p = 0; p < NUM_PROFILES; p++) {
     // Unknown bits (2, 3) or a trim outside -4..+4: learning on, no trim
+    // (bit 1, 4.0: every setting adjusts itself)
     const uint8_t v = soul_settings->learn[p];
     const int8_t trim = (int8_t)(v & 0xF0) >> 4;
-    if ((v & 0x0E) || trim < -4 || trim > 4) {
+    if ((v & 0x0C) || trim < -4 || trim > 4) {
       const uint8_t off = 0;
       SOUL_WRITE(learn[p], &off, 1);
     }
@@ -1198,11 +1257,16 @@ SOUL_COLD static bool soul_lp_save_from(uint8_t *next, uint32_t most) {
   bool ok = true;
   for (uint32_t n = 0; *next < NUM_KEYS && n < most; (*next)++) {
     const uint32_t i = *next;
+    bool wrote = false;
     if (memcmp(&soul_lp_learned[i], &soul_settings->learned[i],
                sizeof(lp_learned_t)) != 0) {
       ok &= SOUL_WRITE(learned[i], &soul_lp_learned[i], sizeof(lp_learned_t));
-      n++;
+      wrote = true;
     }
+#if !defined(SOUL_NO_LOWEST)
+    ok &= soul_more_save(i, &wrote);
+#endif
+    n += wrote;
   }
   return ok;
 }
@@ -1214,10 +1278,15 @@ bool soul_lp_save(void) {
 #endif
 #if defined(SOUL_LEAN)
   bool ok = true;
-  for (uint32_t i = 0; i < NUM_KEYS; i++)
+  for (uint32_t i = 0; i < NUM_KEYS; i++) {
     if (memcmp(&soul_lp_learned[i], &soul_settings->learned[i],
                sizeof(lp_learned_t)) != 0)
       ok &= SOUL_WRITE(learned[i], &soul_lp_learned[i], sizeof(lp_learned_t));
+#if !defined(SOUL_NO_LOWEST)
+    bool wrote;
+    ok &= soul_more_save(i, &wrote);
+#endif
+  }
   return ok;
 #else
   uint8_t next = 0;
@@ -1583,6 +1652,7 @@ enum {
   SOUL_CMD_SNAPSHOT = 0xB6, // (2.10)
   SOUL_CMD_ECHO = 0xB8,     // (2.11)
   SOUL_CMD_PROOF = 0xB9,    // (2.11, src/soul_events.c)
+  SOUL_CMD_LP_MORE = 0xBB,  // (4.0)
 };
 
 // Switch the active profile (2.08; used by the app's game watcher)
@@ -2348,6 +2418,66 @@ SOUL_COLD ROOM_COLD bool soul_command(const uint8_t *in, uint8_t *out,
       if (soul_settings->lowest[p] == 1)
         bits |= (uint8_t)(1u << p);
     out[1] = bits;
+    return true;
+  }
+  case SOUL_CMD_LP_MORE: {
+    // 4.0, what else the keys learned and what they play with now.
+    // in: [1] offset; out: [1] 1 (this layout) [2] bit per profile: every
+    // setting adjusts itself [3] keys in this packet, then up to 6 x 9 bytes:
+    // [0] the let-go distance learned (signed: travel units added to the
+    //     key's own Rapid Trigger distances, or to its Intent lift)
+    // [1] the let-go distance it plays with in the current profile (Rapid
+    //     Trigger's, or the lift; 0 = it has none)
+    // [2] the point a slow press fires at in the current profile (the firm
+    //     point, or a plain key's actuation point; 0 = the key does not
+    //     learn in this profile)
+    // [3] how deep a clean press usually goes (0 = not known yet)
+    // [4] how careful: two bits each for the speed step, the firm point and
+    //     the let-go distance (0-3: a step lower after 32, 128, 512, 2048
+    //     clean presses)
+    // [5] the fastest movement that did not fire (units/ms), [6] the deepest
+    //     (travel), [7] the most a pressed key rose and came back (travel):
+    //     no value goes lower than these allow
+    // [8] bit 0-2: that kind is on trial after a step lower; bit 3: the key
+    //     learns as a plain key (no early press) in the current profile
+    const uint8_t offset = in[1];
+    if (offset >= NUM_KEYS)
+      return false;
+    out[1] = 1;
+    for (uint32_t p = 0; p < NUM_PROFILES; p++)
+      if (soul_learn_all((uint8_t)p))
+        out[2] |= (uint8_t)(1u << p);
+    const uint32_t n = M_MIN(6, NUM_KEYS - offset);
+    out[3] = (uint8_t)n;
+    const bool all = soul_learn_all(eeconfig->current_profile);
+    for (uint32_t i = 0; i < n; i++) {
+      const uint32_t key = offset + i;
+      const lp_key_t *k = &soul_lp_keys[key];
+      uint8_t *o = &out[4 + i * 9];
+      o[0] = (uint8_t)k->more.rt;
+      const soul_key_t *u = SOUL_KEY(key);
+      const actuation_t *a = &CURRENT_PROFILE.actuation_map[key];
+      const bool plain = soul_plain_key(key);
+      const bool lp = !plain && (soul_lowest_on() || (all && soul_intent_on(u)));
+      if (lp || (all && !plain)) {
+        soul_key_t e;
+        if (lp)
+          lp_effective_key(u, &soul_lp_learned[key], k, &e, &o[2]);
+        else
+          o[2] = lp_plain(u, &soul_lp_learned[key], k, a->actuation_point, &e);
+        o[1] = a->rt_down ? lp_rt(k, a->rt_up ? a->rt_up : a->rt_down)
+               : lp       ? e.it_lift
+                          : 0;
+      }
+      o[3] = k->more.depth;
+      o[4] = k->more.back & 0x3F;
+      memcpy(&o[5], k->more.ev, 3);
+      for (uint32_t j = 0; j < LP_KINDS; j++)
+        if (k->probe[j])
+          o[8] |= (uint8_t)(1u << j);
+      if (!lp && all && !plain)
+        o[8] |= 8;
+    }
     return true;
   }
   case SOUL_CMD_LP_RESET: {

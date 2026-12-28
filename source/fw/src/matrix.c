@@ -2034,6 +2034,8 @@ static bool frame_lp_active;
 static int8_t frame_lp_trim;
 #endif
 static bool frame_lp_frozen;
+// 4.0: every setting adjusts itself in the frame's profile (SOUL_LEARN_ALL)
+static bool frame_learn;
 #if SOUL_EVENTS
 // Depth floor (2.11) for the frame's profile, units (0 = off)
 static uint8_t frame_floor;
@@ -2054,6 +2056,7 @@ static void matrix_frame_begin(void) {
   frame_lp_trim = soul_learn_trim(eeconfig->current_profile);
 #endif
   frame_lp_frozen = soul_lp_frozen();
+  frame_learn = soul_learn_all(eeconfig->current_profile);
 #if SOUL_EVENTS
   frame_floor = (soul_settings->floor_on >> eeconfig->current_profile) & 1u
                     ? (soul_settings->floor_units ? soul_settings->floor_units
@@ -2347,7 +2350,8 @@ static void matrix_frame_end(void) {
  */
 MATRIX_COLD static void
 matrix_quiet_set(uint32_t i, int32_t d, uint32_t now_us, const soul_key_t *k,
-                 int32_t firm, bool intent, bool plain, bool lp, bool rt_off) {
+                 const actuation_t *a, int32_t firm, bool intent, bool plain,
+                 bool lp, bool learns, bool rt_off) {
   quiet_t *q = &quiet[i];
   const key_state_t *km = &key_matrix[i];
   const intent_state_t *st = &intent_state[i];
@@ -2380,7 +2384,8 @@ matrix_quiet_set(uint32_t i, int32_t d, uint32_t now_us, const soul_key_t *k,
   }
   if ((intent ? &st->rebound : REBOUND(i))->armed)
     return;
-  const actuation_t *a = &CURRENT_PROFILE.actuation_map[i];
+  // (`a`: the key's actuation and Rapid Trigger distances in use, which a key
+  // that learns has made its own, 4.0)
   uint32_t adc = 0;
   int32_t point = plain ? M_MAX(firm, SOUL_PLAIN_POINT) : firm;
   if (!intent)
@@ -2415,8 +2420,9 @@ matrix_quiet_set(uint32_t i, int32_t d, uint32_t now_us, const soul_key_t *k,
 #if SOUL_EVENTS
   const uint32_t busy = soul_ev_busy[i];
 #endif
-  if (lp) {
-    // Lowest point mode: its stroke starts, ends, goes deeper, sits still
+  if (learns) {
+    // Lowest point mode (4.0: any key that learns): its stroke starts, ends,
+    // goes deeper, sits still
     const lp_key_t *p = &soul_lp_keys[i];
     const int32_t gate = (int32_t)soul_lp_learned[i].rest + 2;
     if (!p->in_stroke) {
@@ -2903,6 +2909,38 @@ static void matrix_live_shift(const uint8_t *keys, uint32_t n) {
 // (its own function, so the loop over the quiet keys has the registers)
 __attribute__((noinline))
 #endif
+#if defined(SOUL_SETTINGS_OFFSET) && !defined(SOUL_NO_LOWEST)
+/**
+ * @brief A key that learns changed what it learned in this scan: it is saved
+ * later and its light shows it, or, in a locked profile, it is put back
+ *
+ * @param i The key
+ * @param before Its learned values before the scan
+ * @param more What else it had learned before the scan
+ */
+static void matrix_lp_changed(uint32_t i, const lp_learned_t *before,
+                              const lp_more_t *more) {
+  lp_learned_t *const l = &soul_lp_learned[i];
+  lp_key_t *const k = &soul_lp_keys[i];
+  if (frame_lp_frozen) {
+    // Locked: the counts go on, nothing changes (4.0: nor what it has seen,
+    // which the values in use follow)
+    *l = *before;
+    k->more = *more;
+    return;
+  }
+  soul_lp_dirty = true;
+  // Its light flashes red when it gets stricter, green when looser (4.0:
+  // the let-go distance too)
+  if (l->speed > before->speed || l->firm > before->firm ||
+      k->more.rt > more->rt)
+    soul_live_changed((uint8_t)i, 1);
+  else if (l->speed < before->speed || l->firm < before->firm ||
+           k->more.rt < more->rt)
+    soul_live_changed((uint8_t)i, -1);
+}
+#endif
+
 static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
 #if defined(MATRIX_QUIET_KEYS)
                             ,
@@ -2997,24 +3035,44 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   // must not open the Fn layer
   plain = soul_plain_key(i);
 #if defined(SOUL_NO_LOWEST)
-  const bool lp = false;
+  const bool lp = false, learns = false;
 #else
-  const bool lp = lowest && !plain;
+  // 4.0: where every setting adjusts itself, a key with early presses plays
+  // and learns as in Lowest point mode, and any other key learns its
+  // actuation point and its Rapid Trigger distances
+  const bool learn_all = frame_learn && !plain;
+  const bool lp = !plain && (lowest || (learn_all && soul_intent_on(soul)));
+  const bool learns = lp || learn_all;
 #endif
+  // The key's own actuation point (a plain key that learns starts from it)
+  const uint8_t own_point = actuation->actuation_point;
+  (void)own_point;
+  (void)learns;
   // What the key learned, with the profile's stricter / looser trim (2.10)
   lp_learned_t lp_l = soul_lp_learned[i];
-  if (lp) {
+  // The actuation and Rapid Trigger distances it plays with
+  actuation_t act;
+  if (learns) {
+    const lp_key_t *const lk = &soul_lp_keys[i];
+    act = *actuation;
+    act.rt_down = lp_rt(lk, act.rt_down);
+    act.rt_up = lp_rt(lk, act.rt_up);
+    if (lp) {
 #if SOUL_LIVE
-    lp_l.speed = lp_trim_step(lp_l.speed, frame_lp_trim);
+      lp_l.speed = lp_trim_step(lp_l.speed, frame_lp_trim);
 #endif
-    lp_effective(soul, &lp_l, actuation->actuation_point, &lp_key, &firm);
+      lp_effective_key(soul, &lp_l, lk, &lp_key, &firm);
 #if SOUL_EVENTS
-    // Depth floor (2.11): no early fire shallower than the floor, in the
-    // profiles where it is on (the Proof Recorder showed it pays)
-    if (frame_floor)
-      lp_key.it_point = soul_floor_point(lp_key.it_point, firm, frame_floor);
+      // Depth floor (2.11): no early fire shallower than the floor, in the
+      // profiles where it is on (the Proof Recorder showed it pays)
+      if (frame_floor)
+        lp_key.it_point = soul_floor_point(lp_key.it_point, firm, frame_floor);
 #endif
+    } else {
+      firm = act.actuation_point = lp_plain(soul, &lp_l, lk, own_point, &lp_key);
+    }
     soul = &lp_key;
+    actuation = &act;
   }
   // How long a fast press must stay fast: Lowest point mode's strict steps
   // confirm it for longer
@@ -3139,22 +3197,16 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     if (!shadowed && !MATRIX_LIVE_PASS)
       soul_bump_note(&soul_bump, &intent_state[i]);
     if (lp) {
-      lp_learned_t *l = &soul_lp_learned[i];
-      const lp_learned_t before = *l;
-      if (lp_feed(&soul_lp_keys[i], l, raw_distance,
-                  actuation->actuation_point, &intent_state[i], now_us)) {
-        if (frame_lp_frozen) {
-          // Locked: the counts go on, nothing changes
-          *l = before;
-        } else {
-          soul_lp_dirty = true;
-          // Its light flashes red when it gets stricter, green when looser
-          if (l->speed > before.speed || l->firm > before.firm)
-            soul_live_changed((uint8_t)i, 1);
-          else if (l->speed < before.speed || l->firm < before.firm)
-            soul_live_changed((uint8_t)i, -1);
-        }
-      }
+      const lp_learned_t before = soul_lp_learned[i];
+      const lp_more_t more = soul_lp_keys[i].more;
+      // (4.0: with the let-go distance it plays with: Rapid Trigger's, or
+      // the lift, which lets go a unit sooner)
+      if (lp_feed(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
+                  rt_off || !actuation->rt_down
+                      ? (uint8_t)(soul->it_lift - 1)
+                      : actuation->rt_up ? actuation->rt_up : actuation->rt_down,
+                  &intent_state[i], now_us))
+        matrix_lp_changed(i, &before, &more);
       // Playing: a key down or moving down fast (a key at rest with a
       // stroke left open does not hold back the save)
       frame_lp_active |= intent_state[i].pressed || intent_state[i].run > 0;
@@ -3311,6 +3363,24 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
     }
   }
 #if defined(SOUL_SETTINGS_OFFSET)
+#if !defined(SOUL_NO_LOWEST)
+  if (learns && !lp) {
+    // 4.0: a key without early presses that learns: its actuation point and,
+    // with Rapid Trigger on, its distances
+    const lp_learned_t before = soul_lp_learned[i];
+    const lp_more_t more = soul_lp_keys[i].more;
+    const bool rt_on = !rt_off && actuation->rt_down;
+    if (lp_feed_plain(&soul_lp_keys[i], &soul_lp_learned[i], raw_distance,
+                      own_point,
+                      !rt_on             ? 0
+                      : actuation->rt_up ? actuation->rt_up
+                                         : actuation->rt_down,
+                      key_matrix[i].is_pressed, intent_state[i].speed.last,
+                      now_us - rt_down_us[i], now_us))
+      matrix_lp_changed(i, &before, &more);
+    frame_lp_active |= key_matrix[i].is_pressed;
+  }
+#endif
   if (soul_kp.running && key_matrix[i].is_pressed != was_pressed)
     kp_logical(&soul_kp, (uint8_t)i, key_matrix[i].is_pressed,
                intent && soul_early_fire(&intent_state[i]), now_us);
@@ -3365,8 +3435,8 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
       st->speed.last <= -SOUL_ECHO_STRIKE_SPEED)
     quiet[i].adc = QUIET_AWAKE;
   else
-    matrix_quiet_set(i, raw_distance, now_us, soul, firm, intent, plain, lp,
-                     rt_off);
+    matrix_quiet_set(i, raw_distance, now_us, soul, actuation, firm, intent,
+                     plain, lp, learns, rt_off);
 #if defined(MATRIX_LIVE)
   matrix_live_note(i, quiet[i].adc == QUIET_AWAKE &&
                           (key_matrix[i].is_pressed || raw_distance),

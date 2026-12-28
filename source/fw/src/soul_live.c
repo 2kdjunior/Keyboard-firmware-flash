@@ -44,11 +44,37 @@ int8_t soul_learn_trim(uint8_t profile) {
 ROOM_COLD bool soul_learn_set(uint8_t profile, bool locked, int32_t trim) {
   if (profile >= NUM_PROFILES || trim < -LP_TRIM_MAX || trim > LP_TRIM_MAX)
     return false;
+  // (4.0: "every setting adjusts itself" is not this call's to change)
   const uint8_t v =
-      (uint8_t)(((uint32_t)trim & 0x0F) << 4 | (locked ? SOUL_LEARN_LOCKED : 0));
+      (uint8_t)(((uint32_t)trim & 0x0F) << 4 | (locked ? SOUL_LEARN_LOCKED : 0) |
+                (soul_settings->learn[profile] & SOUL_LEARN_ALL));
   if (soul_settings->learn[profile] == v)
     return true;
   return LIVE_WRITE(learn[profile], &v, 1);
+}
+
+bool soul_learn_all(uint8_t profile) {
+#if defined(SOUL_NO_LOWEST)
+  (void)profile;
+  return false;
+#else
+  return soul_settings->learn[profile] & SOUL_LEARN_ALL;
+#endif
+}
+
+ROOM_COLD bool soul_learn_all_set(uint8_t profile, bool on) {
+#if defined(SOUL_NO_LOWEST)
+  (void)profile;
+  return !on;
+#else
+  if (profile >= NUM_PROFILES)
+    return false;
+  const uint8_t v = (uint8_t)((soul_settings->learn[profile] & ~SOUL_LEARN_ALL) |
+                              (on ? SOUL_LEARN_ALL : 0));
+  if (soul_settings->learn[profile] == v)
+    return true;
+  return LIVE_WRITE(learn[profile], &v, 1);
+#endif
 }
 
 bool soul_lp_frozen(void) {
@@ -150,23 +176,32 @@ ROOM_COLD bool soul_live_command(const uint8_t *in, uint8_t *out) {
   // mode) on [2] bit per profile: locked [3] current profile [4] 1 = nothing
   // is learned now (locked) [5] 1 = this build has the keyboard-only
   // controls [6] profiles [7] bit 0: this build has the
-  // actuation and Rapid Trigger keys (2.25), [8..] trim per profile (signed)
+  // actuation and Rapid Trigger keys (2.25), bit 1: every setting can adjust
+  // itself (4.0), [8..] trim per profile (signed), [20] bit per profile:
+  // every setting adjusts itself (4.0).
+  // 4.0: 3 = set "every setting adjusts itself" for profile [2] to [3]
+  // (0 or 1); answers as a read.
   if (in[1] == 2) {
     out[1] = soul_missed(255, &out[2]);
     return true;
   }
-  if (in[1] > 1)
+  if (in[1] == 3) {
+    if (in[3] > 1 || !soul_learn_all_set(in[2], in[3]))
+      return false;
+  } else if (in[1] > 1)
     return false;
   if (in[1] == 1 && (in[3] & ~SOUL_LEARN_LOCKED ||
                      !soul_learn_set(in[2], in[3] & SOUL_LEARN_LOCKED,
                                      (int8_t)in[4])))
     return false;
-  uint8_t on = 0, locked = 0;
+  uint8_t on = 0, locked = 0, all = 0;
   for (uint32_t p = 0; p < NUM_PROFILES; p++) {
     if (soul_settings->lowest[p] == 1)
       on |= (uint8_t)(1u << p);
     if (soul_learn_locked((uint8_t)p))
       locked |= (uint8_t)(1u << p);
+    if (soul_learn_all((uint8_t)p))
+      all |= (uint8_t)(1u << p);
     out[8 + p] = (uint8_t)soul_learn_trim((uint8_t)p);
   }
   out[1] = on;
@@ -175,7 +210,12 @@ ROOM_COLD bool soul_live_command(const uint8_t *in, uint8_t *out) {
   out[4] = soul_lp_frozen();
   out[5] = SOUL_LIVE_MENU ? 1 : 0;
   out[6] = NUM_PROFILES;
+#if defined(SOUL_NO_LOWEST)
   out[7] = SOUL_ONBOARD ? 1 : 0;
+#else
+  out[7] = (uint8_t)((SOUL_ONBOARD ? 1 : 0) | 2);
+#endif
+  out[20] = all;
   return true;
 }
 
