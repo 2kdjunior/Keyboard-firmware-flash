@@ -1,7 +1,7 @@
 // A pretend Soul 68 HE, so the app can be tried (and tested) without the
 // keyboard. It answers the same 64-byte commands as the firmware. Its numbers
 // are made up: they only show what the pages look like.
-import { CMD, FLAG, SOCD, AK } from "./protocol.mjs";
+import { CMD, FLAG, SOCD, AK, encodeLearned } from "./protocol.mjs";
 import { BOARD } from "./board.js";
 import { parseBlock } from "./boardpatch.mjs";
 import { RATES, optionsWithRate, rateFromOptions } from "./polling.mjs";
@@ -32,6 +32,10 @@ export function fakeKeyboard(opts = {}) {
   const v211 = v210 && opts.fw !== "2.10"; // 2.11: 0xB8 Echo Guard
   const newest = !opts.fw || opts.fw === "newest" || (opts.fw !== "2.28" && +opts.fw.split(".")[1] >= 16);
   const stops = newest && !(+opts.fw?.split(".")[1] < 17); // 0xD6 [1] = 2 ends the bottom capture: Soul 2.17
+  // Every key adjusts itself (0xB5 [1] = 3, byte 7 bit 1 and byte 20) and what
+  // else the keys learned (0xBB): agreed for the firmware after 2.17 (INFO byte
+  // 24 says 2.18 once its files are built). opts.fw "2.17" = a build from before
+  const adjusts = stops && !(+opts.fw?.split(".")[1] < 18);
   // Counter-strafe practice: PAIRS also tells the last switch per pair
   // (opts.fw "2.11" = a 2.11 build from before it)
   const strafe = v211 && opts.fw !== "2.11";
@@ -67,12 +71,18 @@ export function fakeKeyboard(opts = {}) {
     echoOff: 0, echoCaught: 12, echoPassed: 3, echoChanged: 1,
     // Proof Recorder (2.11): fires, refused, marked, marked and refused
     trialFloor: 26, proof: [1840, 18, 34, 15], floorOn: 0, floorUnits: 0, // Echo Guard (2.11)
-    learn: [...Array(P)].fill(0), // 2.10: per profile, bit 0 locked, bits 4-7 trim (signed)
+    learn: [...Array(P)].fill(0), // 2.10: per profile, bit 0 locked, bits 4-7 trim (signed); 2.18: bit 1 every key adjusts itself
     lastNear: 19, // the last key that should have fired (made up: R)
     lastEarly: 18, // the last key that fired early (made up: E)
     statsT0: -1e9, // when the idle measurement started (0xD6 reset)
     learned: [...Array(N)].map((_, k) => ({ speed: 6 + (k % 5 === 0 ? 3 : 0), firm: 38 + (k % 9 === 0 ? 8 : 0), rest: k % 4 })),
     presses: [...Array(N)].map((_, k) => (k * 13) % 120), misclicks: [...Array(N)].map((_, k) => (k % 9 === 0 ? 3 : 0)),
+    // 2.18, what else each key learned (0xBB): rt = its let-go distance
+    // (signed, on top of the key's own), depth = how deep it is usually
+    // pressed, back = how careful per kind (speed, slow press, let-go), ev =
+    // what it did that was no press (fastest, deepest, bounce), trial = bit
+    // per kind on trial after a step lower
+    more: [...Array(N)].map(() => ({ rt: 0, depth: 0, back: [0, 0, 0], ev: [0, 0, 0], trial: 0 })),
     qstop: [...Array(P)].map(() => ({ mask: 0, ms: 40 })), qcount: 0,
     multi: [...Array(P)].map(() => []),
     // advanced keys, 32 x 12 bytes per profile; SOCD pairs are Null Binds
@@ -91,6 +101,40 @@ export function fakeKeyboard(opts = {}) {
     usb: { setting: 0, high: 0, fell: 0, hsPort: 0, ...(opts.usb || {}) },
   };
   const now = () => Date.now() - st.t0;
+  // 2.18: a learner that tends lower has made-up keys to show (MAD68 numbers):
+  // W lower and finer with nothing in its way, A on trial after a step lower,
+  // D careful after a misclick, Q held up by a resting finger that sinks, E by
+  // a brush, Space by the finger's bounce, S as low as it goes
+  if (adjusts) for (const [k, learned, more] of [
+    [17, { speed: 5, firm: 26 }, { rt: -4, depth: 180 }],
+    [31, { firm: 32 }, { rt: -2, depth: 170, trial: 2 }],
+    [33, {}, { depth: 176, back: [2, 0, 0] }],
+    [16, {}, { depth: 150, ev: [0, 29, 0] }],
+    [18, {}, { depth: 140, ev: [6, 0, 0], back: [0, 1, 0] }],
+    [61, {}, { rt: 1, depth: 230, ev: [0, 0, 9] }],
+    [32, { speed: 4, firm: 13 }, { rt: -8, depth: 185 }],
+  ]) if (k < N) { Object.assign(st.learned[k], learned); Object.assign(st.more[k], more); }
+  // What a key plays with (core/soul_core.c lp_firm, lp_rt, lp_plain,
+  // lp_effective_key), and the 9 bytes of 0xBB
+  const lpFirm = (firm, m, point) => {
+    let f = Math.max(13, Math.min(51, firm));
+    if (m.ev[1]) f = Math.max(f, Math.min(m.ev[1] + 8, 38));
+    return Math.min(255, Math.max(f, point + 2));
+  };
+  const lpRt = (m, own) => (own ? Math.max(3, Math.min(255, Math.max(own + m.rt, m.ev[2] ? m.ev[2] + 3 : 0))) : 0);
+  const learnedKey = (k) => {
+    const p = st.profile, m = st.more[k], l = st.learned[k], [point, rtDown, rtUp] = st.act[p][k], u = st.soul[p][k];
+    const all = !!(st.learn[p] & 2), menu = st.keymap[p][0][k] >= 0xa0;   // (layer, profile and menu keys never learn)
+    const lp = !menu && (!!(st.lowest >> p & 1) || (all && !!(u[0] & (FLAG.INTENT | FLAG.ULTRA))));
+    const out = { letGoLearned: m.rt, depth: m.depth, careful: { speed: m.back[0], slow: m.back[1], letGo: m.back[2] },
+      seen: { speed: m.ev[0], deep: m.ev[1], bounce: m.ev[2] }, trial: { speed: m.trial & 1, slow: m.trial & 2, letGo: m.trial & 4 } };
+    if (!lp && !(all && !menu)) return out;
+    const rest = Math.min(l.rest, 20), early = Math.max(6, rest + 2), top = Math.max(Math.min(rest, early - 1), u[1]);
+    if (lp) out.slow = lpFirm(l.firm, m, Math.max(early, top + 1));
+    else { out.slow = lpFirm(Math.min(l.firm, point), m, top); out.plain = true; }
+    out.letGo = rtDown ? lpRt(m, rtUp || rtDown) : lp ? lpRt(m, (u[5] || 8) - 1) + 1 : 0;
+    return out;
+  };
   // 2.10 tools (fake210.mjs): event log, traces, Tournament per profile, USB
   // link; opts.fw "2.09" -> without them
   const setRate = (slower) => { st.options = optionsWithRate(st.options, RATES[slower]); opts.onOptions?.(st.options); };
@@ -451,8 +495,16 @@ export function fakeKeyboard(opts = {}) {
         if (out[1] !== 255 && out[1] >= N) return refuse();
         for (let k = 0; k < N; k++) if (out[1] === 255 || out[1] === k) {
           st.learned[k] = { speed: 6, firm: 38, rest: 0 }; st.presses[k] = 0; st.misclicks[k] = 0;
+          st.more[k] = { rt: 0, depth: 0, back: [0, 0, 0], ev: [0, 0, 0], trial: 0 };
         }
         break;
+      case CMD.LP_MORE: { // 2.18: what else the keys learned
+        const off = out[1];
+        if (!adjusts || off >= N) return refuse();
+        let bits = 0;
+        st.learn.forEach((v, p) => { if (v & 2) bits |= 1 << p; });
+        return encodeLearned({ bits, keys: [...Array(Math.min(6, N - off))].map((_, i) => learnedKey(off + i)) });
+      }
       case CMD.QSTOP: {
         const p = out[1];
         if (p >= P || out[2] > 1) return refuse();
@@ -496,13 +548,17 @@ export function fakeKeyboard(opts = {}) {
         const l = st.learned[k];
         st.learned[k] = { ...l, speed: Math.min(12, l.speed + 1), firm: Math.min(80, l.firm + 4) };
         st.misclicks[k]++;
+        // (2.18: the step back makes the key more careful, and ends its trial:
+        // how strict it is, or the one point of a key without early presses)
+        const kind = learnedKey(k).plain ? 1 : 0;
+        st.more[k].back[kind] = Math.min(3, st.more[k].back[kind] + 1); st.more[k].trial &= ~(1 << kind);
         if (out[1] === 255) st.lastEarly = 255;
         fx?.mark(k, st.learned[k].speed);
         r[1] = k;
         break;
       }
       case CMD.LEARN: {
-        if (!v210 || out[1] > 2) return refuse();
+        if (!v210 || out[1] > (adjusts ? 3 : 2)) return refuse();
         if (out[1] === 2) {
           const k = st.lastNear;
           if (k === 255 || !(st.lowest >> st.profile & 1) || st.learn[st.profile] & 1 || st.tournament & 1) { r[1] = 255; break; }
@@ -515,11 +571,17 @@ export function fakeKeyboard(opts = {}) {
         const trim = (out[4] << 24) >> 24;
         if (out[1] === 1) {
           if (out[2] >= P || out[3] & ~1 || trim < -4 || trim > 4) return refuse();
-          st.learn[out[2]] = ((trim & 15) << 4) | out[3];
+          st.learn[out[2]] = ((trim & 15) << 4) | out[3] | (st.learn[out[2]] & 2);   // (the 2.18 switch is not this call's to change)
         }
-        let locked = 0;
-        st.learn.forEach((v, p) => { if (v & 1) locked |= 1 << p; r[8 + p] = ((v << 24) >> 28) & 255; });
-        r.set([st.lowest, locked, st.profile, (locked >> st.profile & 1) | (st.tournament & 1), 1, P, onboard ? 1 : 0], 1);
+        // 2.18: every key adjusts itself in profile [2], or not; answers as a read
+        if (out[1] === 3) {
+          if (out[2] >= P || out[3] > 1) return refuse();
+          st.learn[out[2]] = (st.learn[out[2]] & ~2) | (out[3] ? 2 : 0);
+        }
+        let locked = 0, all = 0;
+        st.learn.forEach((v, p) => { if (v & 1) locked |= 1 << p; if (v & 2) all |= 1 << p; r[8 + p] = ((v << 24) >> 28) & 255; });
+        r.set([st.lowest, locked, st.profile, (locked >> st.profile & 1) | (st.tournament & 1), 1, P, (onboard ? 1 : 0) | (adjusts ? 2 : 0)], 1);
+        if (adjusts) r[20] = all;
         break;
       }
       case CMD.NEIGHBOUR:

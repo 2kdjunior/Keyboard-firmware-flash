@@ -1,6 +1,6 @@
 // Soul 68 HE control app: the keyboard's raw HID protocol (64-byte reports
 // on usage page 0xFFAB). libhmk commands 0-0xF0 plus the Soul commands
-// 0xC0-0xD6, 0xB0-0xB2 and 0xB5 (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
+// 0xC0-0xD6, 0xB0-0xB2, 0xB5 and 0xBB (docs/PROTOCOL.md). No browser APIs here, so the tests can run it
 // in Node against the pretend keyboard.
 
 export const KP_APPLY_INTENT = 1, KP_APPLY_DEAD_ZONES = 2, KP_APPLY_ULTRA = 4;
@@ -30,6 +30,8 @@ export const CMD = {
   PROOF: 0xB9,
   // 3.0
   KEYS: 0xBE,
+  // Firmware 2.18 (Soul HE 4.0): what else the keys learned
+  LP_MORE: 0xBB,
 };
 // libhmk advanced keys (12 bytes each: layer, key, type, then the type's data)
 export const AK = { NONE: 0, NULL_BIND: 1, DKS: 2, TAP_HOLD: 3, TOGGLE: 4, MACRO: 5, TAP_DANCE: 6 };
@@ -110,11 +112,63 @@ export const toUnits = (mm, travelUm) =>
   Math.max(0, Math.min(255, Math.round((mm * 1000 * 255) / travelUm)));
 
 // 0xB5 read / set reply (2.10)
-function learnReply(r) {
+export function learnReply(r) {
   const n = Math.min(r[6], 8), trim = [];
   for (let p = 0; p < n; p++) trim.push((r[8 + p] << 24) >> 24);
-  // onboard (2.25): this build has the actuation and Rapid Trigger keys
-  return { on: r[1], locked: r[2], current: r[3], frozen: !!r[4], menu: !!r[5], profiles: n, trim, onboard: !!(r[7] & 1) };
+  // onboard (2.25): this build has the actuation and Rapid Trigger keys.
+  // adjusts (firmware 2.18): this build can let every key adjust itself, and
+  // adjustOn is the bit per profile where it does. Byte 20 is only read from
+  // a build that says so: older firmware leaves there what its last answer had.
+  const adjusts = !!(r[7] & 2);
+  return { on: r[1], locked: r[2], current: r[3], frozen: !!r[4], menu: !!r[5], profiles: n, trim, onboard: !!(r[7] & 1),
+    adjusts, adjustOn: adjusts ? r[20] : 0 };
+}
+
+// 0xBB (firmware 2.18): what else each key learned, and what it plays with in
+// the current profile. 9 bytes a key, up to 6 keys an answer.
+export const LP_MORE_SIZE = 9, LP_MORE_KEYS = 6;
+// One key, in the words the page uses. Distances are travel units (255 = the
+// full travel), speeds units/ms.
+//   letGoLearned: added to the key's own let-go distance (negative: finer)
+//   letGo: the let-go distance it plays with now (Rapid Trigger's, or its
+//     lift; 0 = it has none)
+//   slow: where a slow press fires now (0 = the key does not learn in this profile)
+//   depth: how deep a clean press usually goes (0 = not known yet)
+//   careful: per kind 0-3, a step lower after 32 / 128 / 512 / 2048 clean presses
+//   seen: what the key did that was no press: the fastest movement that did
+//     not fire, the deepest one, the most a pressed key rose and came back
+//   trial: that kind is on trial after a step lower
+//   plain: it learns as a key without early presses (its one point, its let-go)
+export function decodeLearnedKey(b, o = 0) {
+  const c = b[o + 4], f = b[o + 8];
+  return {
+    letGoLearned: (b[o] << 24) >> 24, letGo: b[o + 1], slow: b[o + 2], depth: b[o + 3],
+    careful: { speed: c & 3, slow: (c >> 2) & 3, letGo: (c >> 4) & 3 },
+    seen: { speed: b[o + 5], deep: b[o + 6], bounce: b[o + 7] },
+    trial: { speed: !!(f & 1), slow: !!(f & 2), letGo: !!(f & 4) },
+    plain: !!(f & 8),
+  };
+}
+export function encodeLearnedKey(k) {
+  const c = k.careful || {}, s = k.seen || {}, t = k.trial || {};
+  return [(k.letGoLearned || 0) & 255, k.letGo || 0, k.slow || 0, k.depth || 0,
+    ((c.speed || 0) & 3) | (((c.slow || 0) & 3) << 2) | (((c.letGo || 0) & 3) << 4),
+    s.speed || 0, s.deep || 0, s.bounce || 0,
+    (t.speed ? 1 : 0) | (t.slow ? 2 : 0) | (t.letGo ? 4 : 0) | (k.plain ? 8 : 0)];
+}
+// One answer: { layout (1 = the one above), bits (per profile: every key
+// adjusts itself), keys }
+export function decodeLearned(r) {
+  const keys = [];
+  for (let i = 0; i < Math.min(r[3], LP_MORE_KEYS); i++) keys.push(decodeLearnedKey(r, 4 + i * LP_MORE_SIZE));
+  return { layout: r[1], bits: r[2], keys };
+}
+// The answer itself (the pretend keyboards and the tests): up to 6 keys
+export function encodeLearned({ bits = 0, keys = [] }) {
+  const r = new Uint8Array(64), list = keys.slice(0, LP_MORE_KEYS);
+  r.set([CMD.LP_MORE, 1, bits & 255, list.length]);
+  list.forEach((k, i) => r.set(encodeLearnedKey(k), 4 + i * LP_MORE_SIZE));
+  return r;
 }
 
 // 0xB8 reply (2.11)
@@ -318,6 +372,28 @@ export class Keyboard {
   async missed() {
     const r = await this.cmd(CMD.LEARN, 2);
     return r[1] === 255 ? null : { key: r[1], step: r[2] };
+  }
+  // Firmware 2.18: every key adjusts itself in that profile, or not. Answers
+  // as learn(). Lock and trim stay as they are (and setLearn leaves this
+  // switch as it is). Refused by older firmware.
+  async setAdjust(profile, on) { return learnReply(await this.cmd(CMD.LEARN, 3, profile, on ? 1 : 0)); }
+  // Firmware 2.18: what else every key learned (decodeLearnedKey), and the
+  // bit per profile where every key adjusts itself. Older firmware, and a
+  // build without Lowest point mode, refuses 0xBB. null: an answer laid out
+  // another way than this program knows.
+  async lowestMore() {
+    const keys = [];
+    let bits = 0;
+    for (let off = 0; off < this.n;) {
+      const a = decodeLearned(await this.cmd(CMD.LP_MORE, off));
+      if (a.layout !== 1) return null;
+      bits = a.bits;
+      const part = a.keys.slice(0, this.n - off);
+      if (!part.length) break;
+      keys.push(...part);
+      off += part.length;
+    }
+    return { bits, keys };
   }
 
   // 2.08: neighbour guard (a key can't fire early while a neighbour is going

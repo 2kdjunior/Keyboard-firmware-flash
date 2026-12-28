@@ -166,6 +166,19 @@ else {
   let badTrim = false; try { await kb.setLearn(1, false, 5); } catch { badTrim = true; }
   ok(badTrim && (await kb.learn()).trim[1] === -3, "learn: trim 5 refused, nothing changed");
   ok((await kb.setLearn(1, false, 0)).locked === 0, "learn: back to unlocked, no trim");
+  // 2.18: every key adjusts itself (0xB5 with 3) and what else the keys learned (0xBB); byte 7 bit 1 says the build can
+  if (!ln.adjusts) console.log("skip 2.18 checks: this build can't let every key adjust itself (0xB5 byte 7 bit 1 is 0)");
+  else {
+    ok(ln.adjustOn === 0, "adjust: off in every profile (0xB5 byte 20)");
+    const a1 = await kb.setAdjust(1, true);
+    ok(a1.adjustOn === 2 && a1.locked === 0 && a1.trim[1] === 0, "adjust: on in profile 2, answered as a read; lock and trim as they were");
+    const a2 = await kb.setLearn(1, true, 2);
+    ok(a2.adjustOn === 2 && a2.locked === 2 && a2.trim[1] === 2, "adjust: a lock and a trim leave it on");
+    const more = await kb.lowestMore();
+    ok(more !== null && more.bits === 2 && more.keys.length === 68, "learned: 68 keys, six an answer, and the bit per profile (0xBB)");
+    ok((await kb.setLearn(1, false, 0)).adjustOn === 2, "adjust: and so does taking them off");
+    ok((await kb.setAdjust(1, false)).adjustOn === 0 && (await kb.lowestMore()).bits === 0, "adjust: off again (0xB5 and 0xBB)");
+  }
   ok((await kb.missed()) === null, "missed it: no key to loosen yet");
 }
 // 2.10 tools (proto210.mjs): event log, traces, the profile switch answer (skipped on firmware without the event log)
