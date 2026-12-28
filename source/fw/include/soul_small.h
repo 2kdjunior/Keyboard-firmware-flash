@@ -10,6 +10,9 @@
  *                       strokes that never fired
  *   SOUL_ONLY_WIRE      the first key finder, which the program drove pin by
  *                       pin (SOULWIRE boards only: the finder on the keyboard)
+ *   SOUL_NO_FINDER      the key finder on the keyboard: it is used once, so where
+ *                       the flash is full it has a file of its own (the
+ *                       keyboards that end in -setup, docs/AT32-KEY-FINDER.md)
  *   SOUL_NO_LEARN_SETTLE the learnt select-line wait (the default one stays)
  * Lights, the live learning keys, the event log and the main-loop speed
  * counters have their own switches (SOUL_LIGHT, SOUL_LIVE, SOUL_EVENTS,
@@ -30,6 +33,7 @@
 #define SOUL_LEFT_NEIGHBOURS 0x08u
 #define SOUL_LEFT_EXTRAS 0x10u
 #define SOUL_LEFT_OLD_FINDER 0x20u
+#define SOUL_LEFT_FINDER 0x40u
 
 // INFO [58] [59] "SL", then [60] what is left out. (Up to 3.1.1 the
 // answer buffer kept old bytes, so an older build may have anything here: the
@@ -53,6 +57,9 @@ static inline void soul_left_out(uint8_t *out) {
 #endif
 #if defined(SOUL_ONLY_WIRE)
   bits |= SOUL_LEFT_OLD_FINDER;
+#endif
+#if defined(SOUL_NO_FINDER)
+  bits |= SOUL_LEFT_FINDER;
 #endif
   out[58] = 'S';
   out[59] = 'L';
