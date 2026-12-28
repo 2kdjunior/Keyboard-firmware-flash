@@ -433,6 +433,38 @@ static uint8_t live_key[LIVE_MAX];
 static uint8_t live_n;
 // The list changed: tell the driver
 static bool live_changed;
+//--------------------------------------------------------------------+
+// How surely each key is pressed (4.0)
+//
+// A press near the top waits a moment until it is no finger that only brushed
+// the key: 0.2 to 1.5 ms, the one long wait left. How long it has to be goes by
+// how often that happens, and that is a matter of the hand, not the keyboard. So
+// each key counts its strokes: one that went on down (TRUST_REAL) is one more, a
+// touch that was nearly as fast as a press and turned back takes TRUST_TOUCH of
+// them away. From TRUST_HALF on the wait is half as long, from TRUST_QUARTER on
+// a quarter (not on a slow scan): only a key that is touched like that less
+// than once in a hundred strokes gets there and stays there. Never longer than
+// before. In RAM only: every key starts careful.
+//--------------------------------------------------------------------+
+#if !defined(MATRIX_NO_TRUST)
+#define MATRIX_TRUST 1
+#define TRUST_REAL 48 // 0.75 mm
+#define TRUST_TOUCH 64
+#if !defined(TRUST_HALF) // (the checks: 0, every key as sure as can be)
+#define TRUST_HALF 48
+#endif
+#if defined(MATRIX_FILTER2) && MATRIX_FILTER2 > 550
+// (A slow scan: 0.3 ms between two readings. A quarter is one reading less, and a
+// press at half of the speed limit went by the early point: sa_guard.py slow)
+#undef TRUST_QUARTER
+#elif !defined(TRUST_QUARTER)
+#define TRUST_QUARTER 96
+#endif
+#define TRUST_MOST 160
+// This stroke went on down / was nearly as fast as a press at its point
+#define TRUST_WENT 1
+#define TRUST_TOUCHED 2
+#endif
 #if defined(MT_ALONE)
 // When the last live reading was worked on
 static uint32_t live_last_us;
@@ -2486,6 +2518,28 @@ static int32_t matrix_over_rest(uint32_t i) {
          16;
 }
 
+#if defined(MATRIX_TRUST)
+/**
+ * @brief Count a key's stroke: once it is far enough down, or once it is back
+ * at the top without. (A slow one can be off the list in between)
+ */
+MATRIX_COLD static void matrix_trust(uint32_t i) {
+  const key_state_t *const km = &key_matrix[i];
+  intent_state_t *const st = &intent_state[i];
+  if (km->distance >= TRUST_REAL) {
+    if (!(st->trust_now & TRUST_WENT) && st->trust < TRUST_MOST)
+      st->trust++;
+    st->trust_now = TRUST_WENT;
+  } else if (km->adc_filtered <= km->adc_rest_value + 1u) {
+    if (st->trust_now == TRUST_TOUCHED)
+      st->trust = (uint8_t)M_MAX(st->trust - TRUST_TOUCH, 0);
+    st->trust_now = 0;
+  }
+}
+#else
+#define matrix_trust(i) ((void)0)
+#endif
+
 /**
  * @brief Live read: after a key's turn in the scan, on or off the list
  *
@@ -2494,6 +2548,7 @@ static int32_t matrix_over_rest(uint32_t i) {
 MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
                                          uint32_t now_us, int32_t err) {
   uint32_t j = matrix_live_index(key);
+  matrix_trust(key);
   if (!want) {
     if (j < live_n) {
       live_n--;
@@ -2698,6 +2753,18 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
     return f->trend < MT_MOVING ? UINT32_MAX : us * MT_OTHERS;
   }
   const int32_t speed = t->w * steep;
+#if defined(MATRIX_TRUST)
+  if (speed >= limit - limit / 4 && x > 0 &&
+      matrix_distance(i, (uint16_t)(km->adc_rest_value + x)) >=
+          soul_intent_point(k))
+    intent_state[i].trust_now |= TRUST_TOUCHED;
+  if (intent_state[i].trust >= TRUST_HALF)
+    us /= 2;
+#if defined(TRUST_QUARTER)
+  if (intent_state[i].trust >= TRUST_QUARTER)
+    us /= 2;
+#endif
+#endif
   // The floor is the noise and as much again for a finger that brushes the
   // key. One that is really fast is hardly that: half (all of the noise). From
   // 8 units/ms on (125 mm/s) with the default limit of 6, later with a lower

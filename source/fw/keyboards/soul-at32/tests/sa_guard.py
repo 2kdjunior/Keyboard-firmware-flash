@@ -11,6 +11,8 @@ change that only moves the numbers about does not.
     python3 sa_guard.py slow x68l       # strokes well under the speed limit
     python3 sa_guard.py noise mad68     # the noise doubles, nobody touches a key
     python3 sa_guard.py fuzz x68l       # random fingers, settings and faults
+    python3 sa_guard.py trust mad68     # the wait of a key that is pressed surely
+    python3 sa_guard.py sure mad68      # slow, two and noise with every key like that
 
 A change that is meant to give up some delay changes the numbers here and says
 why. Better numbers: write them down here too, or the guard is too wide.
@@ -220,6 +222,36 @@ def noise(board):
     ok(not pressed, f"{board}: {pressed} presses in {ms / 1000:.0f} s of twice the noise")
 
 
+# How surely a key is pressed (matrix.c TRUST_*, sa_trust_test.c), default
+# settings: over the last quarter of 2,400 strokes without a brush a press comes
+# this many us sooner than without it (it was 590, 270 and 180), and of the
+# brushes of a hand that brushes a key every third stroke this many in 100 press
+# it at most (without it: 8, 9 and 1)
+TRUST = {"mad68": (300, 12), "ml2": (140, 13), "x68l": (90, 4)}
+
+
+def trust(board):
+    def one(rate, **env):
+        m = re.search(r"at the end +(-?\d+) \| +(\d+) of +(\d+) brushes pressed \| wrong (\d+)",
+                      run("sa_trust_test", 2400 if rate == "0" else 1200, 1, WIRING=board, KIND="3", RATE=rate, **env))
+        return map(int, m.groups())
+    sooner, brushes = TRUST[board]
+    was, *_ = one("0", CFLAGS="-DMATRIX_NO_TRUST")
+    now, _, _, wrong = one("0")
+    ok(not wrong, f"{board}: every press is there")
+    ok(was - now >= sooner, f"{board}: a press {now} us after, {was} without it ({sooner} sooner at least)")
+    _, pressed, of, wrong = one("3")
+    ok(not wrong, f"{board}, a brush in 3 strokes: every press is there")
+    ok(of > 300 and pressed * 100 <= brushes * of, f"{board}: {pressed} of {of} brushes press (at most {brushes} in 100)")
+
+
+def sure(board):
+    os.environ["CFLAGS"] = "-DTRUST_HALF=0" + (" -DTRUST_QUARTER=0" if board != "x68l" else "")
+    slow(board)
+    two(board)
+    noise(board)
+
+
 def fuzz(board):
     # (seeds that hold: with `20 200 80` on the ml2, seeds 209 and 249 press a key
     # nobody touches, as the lights go off at once; 3.1.1 did not in those)
@@ -260,6 +292,10 @@ if __name__ == "__main__":
         noise(sys.argv[2])
     elif what == "fuzz":
         fuzz(sys.argv[2])
+    elif what == "trust":
+        trust(sys.argv[2])
+    elif what == "sure":
+        sure(sys.argv[2])
     elif what == "live":
         live(sys.argv[2])
     else:

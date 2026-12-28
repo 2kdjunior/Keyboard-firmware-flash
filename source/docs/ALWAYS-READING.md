@@ -1,6 +1,6 @@
-# Always reading: which keyboards have it (Soul HE 3.3.0)
+# Always reading: which keyboards have it (Soul HE 4.0)
 
-Soul 2.17 / Soul AT32 1.20.0. "Always reading" means a key you press is read again and again in
+Soul 2.18 / Soul AT32 1.21.0. "Always reading" means a key you press is read again and again in
 between the others. It is on when you install, and it is a switch in Settings, Keyboard speed.
 It checks itself: if its readings don't match the normal ones, it stops until you plug in again, and the
 keys are read the normal way.
@@ -12,6 +12,31 @@ keys are read the normal way.
 Soul can be installed on 427 keyboards of the list today (358 with the case shut, 69 after opening it once).
 **413 of them have Always reading. 14 don't.** For the 194 keyboards Soul HE has to learn first, it depends on the
 chip and on how much room the maker left: see the second table.
+
+## New in 4.0: each key learns how surely you press it
+
+Reading a key more often no longer makes a press sooner: a key that moves is already read as fast as its chip
+allows. What was left is a wait. Near the top the keyboard waits a moment to see whether a finger presses the key or
+only brushes it, and that wait was the same for everybody.
+
+Now each key counts. A press that goes on down is one more. A touch that was nearly as fast as a press and turned back
+takes 64 away. After 48 clean presses the wait of that key is half as long, after 96 a quarter (keyboards with a slow
+scan, like the X68 HE and FUN60: half at most). A hand that often brushes its keys stays at the careful wait of 3.3.0,
+and no key ever waits longer than it did there.
+
+PC model, default settings, 120 to 350 mm/s, after some hundred clean presses:
+
+| Keyboard | Press after the point, 3.3.0 | 4.0 | Brushes that press, one brush in three strokes |
+|---|---|---|---|
+| MAD68 HE | 0.95 ms | 0.35 ms | 9 of 100, was 8 |
+| MAD Light 60 HE | 0.75 ms | 0.48 ms | 10 of 100, was 9 |
+| X68 HE | 1.69 ms | 1.51 ms | 1 of 100, was 1 |
+
+- Works where presses can come early (Intent Trigger, Ultra Click, Lowest point mode) on every keyboard with Always
+  reading. A plain key presses at its point as before: there is no such wait.
+- Kept only while the keyboard has power. It starts careful again after that.
+- Tried and left out: reading the keys you play with before they move. On the fast boards it won nothing in play, on
+  the X68 it made the other keys later.
 
 ## The 14 without it
 
