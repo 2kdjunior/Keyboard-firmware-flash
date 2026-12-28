@@ -686,7 +686,7 @@ static uint32_t sa_page_sector(const uint8_t *page) {
   return ((uint32_t)page - FLASH_BASE) / FLASH_SECTOR_SIZE;
 }
 
-static bool sa_write_page(const uint8_t *page, const void *data, uint32_t len) {
+SA_SMALL static bool sa_write_page(const uint8_t *page, const void *data, uint32_t len) {
   if (len > SA_PAGE_SIZE || !flash_erase(sa_page_sector(page)))
     return false;
   // (In small pieces: a page of RAM for it would be 2 KB. What is not
@@ -1037,7 +1037,7 @@ void sl_hw_send(const uint8_t *bytes, uint32_t n) {
   DMA1_CHANNEL1->ctrl_bit.chen = TRUE;
 }
 
-void sl_hw_stop(uint8_t pin) {
+SA_SMALL void sl_hw_stop(uint8_t pin) {
   if (sl_bitbang) {
     sl_bitbang = false;
     sa_hw_pin_mode(pin, SA_MODE_PULL_DOWN);

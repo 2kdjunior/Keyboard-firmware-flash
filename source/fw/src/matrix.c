@@ -2678,7 +2678,7 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
   // (Not while no key is read live: matrix_track.h MT_ALONE)
   if (idle && now_us - live_step.us < 4000) {
     if (live_step.dt && live_step.key == i)
-      mt_ahead(t, live_step.dx, live_step.dt, limit / steep * MT_PACE / 16,
+      mt_ahead(t, live_step.dx, live_step.dt, limit / steep * MT_PACE >> 4,
                live_step.most);
     live_step.dt = 0;
     live_pace = t->ahead >= MT_AHEAD * 16 ? LIVE_PACE_NEAR : LIVE_PACE_SLOW;

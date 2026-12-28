@@ -413,7 +413,7 @@ static void sa_drive(const sa_scan_t *s, uint8_t pin, bool level) {
     sa_hw_pin_write(pin, level);
 }
 
-static void sa_set_addr(const sa_scan_t *s, uint32_t addr) {
+SA_SETUP static void sa_set_addr(const sa_scan_t *s, uint32_t addr) {
   if (s->flags & SA_FLAG_ONE_HOT) {
     const bool on = !(s->flags & SA_FLAG_ONE_HOT_LOW);
     // Break before make: everything off, then the one
@@ -433,7 +433,7 @@ static uint32_t sa_edge_us(const sa_scan_t *s) {
   return (s->flags & SA_FLAG_WEAK) ? 10 : 1;
 }
 
-static void sa_clock_pulse(const sa_scan_t *s) {
+SA_SETUP static void sa_clock_pulse(const sa_scan_t *s) {
   const bool idle = (s->flags & SA_FLAG_CLOCK_FALLING) != 0;
   const uint32_t us = sa_edge_us(s);
   sa_drive(s, s->clock, !idle);
@@ -448,7 +448,7 @@ static void sa_clock_pulse(const sa_scan_t *s) {
 }
 
 // Back to step 0: a reset pulse, or a single "1" shifted in
-static void sa_counter_restart(const sa_scan_t *s) {
+SA_SETUP static void sa_counter_restart(const sa_scan_t *s) {
   if (s->reset != SA_NONE) {
     const bool active = !(s->flags & SA_FLAG_RESET_LOW);
     sa_drive(s, s->reset, active);
