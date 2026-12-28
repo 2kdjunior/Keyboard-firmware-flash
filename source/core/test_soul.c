@@ -708,11 +708,12 @@ static void lps_move(lps_t *s, int to, double ms) {
     s->t += DT;
     s->d = (uint8_t)d;
     const bool before = s->st.pressed;
+    const uint8_t rt_up = lp_rt(&s->k, s->rt_up ? s->rt_up : s->rt_down);
     const bool now =
-        intent_step_cfm(&s->st, &eff, firm, s->rt_down, s->rt_up, true,
-                        soul_dead_zone(&eff, s->d), s->d, s->t, false,
+        intent_step_cfm(&s->st, &eff, firm, lp_rt(&s->k, s->rt_down), rt_up,
+                        true, soul_dead_zone(&eff, s->d), s->d, s->t, false,
                         lp_confirm_us(&s->l));
-    lp_feed(&s->k, &s->l, s->d, s->ap, &s->st, s->t);
+    lp_feed(&s->k, &s->l, s->d, rt_up, &s->st, s->t);
     if (!before && now) {
       s->fires++;
       if (s->fired_at < 0)
@@ -774,11 +775,12 @@ static void lps_ease(lps_t *s, int to, double ms) {
     s->t += DT;
     s->d = (uint8_t)(d + 0.5);
     const bool before = s->st.pressed;
+    const uint8_t rt_up = lp_rt(&s->k, s->rt_up ? s->rt_up : s->rt_down);
     const bool now =
-        intent_step_cfm(&s->st, &eff, firm, s->rt_down, s->rt_up, true,
-                        soul_dead_zone(&eff, s->d), s->d, s->t, false,
+        intent_step_cfm(&s->st, &eff, firm, lp_rt(&s->k, s->rt_down), rt_up,
+                        true, soul_dead_zone(&eff, s->d), s->d, s->t, false,
                         lp_confirm_us(&s->l));
-    lp_feed(&s->k, &s->l, s->d, s->ap, &s->st, s->t);
+    lp_feed(&s->k, &s->l, s->d, rt_up, &s->st, s->t);
     if (!before && now) {
       s->fires++;
       if (s->fired_at < 0)
@@ -807,50 +809,305 @@ static void test_lowest_fires_low_and_loosens(void) {
   }
   CHECK(s.k.presses == 32 && s.k.misclicks == 0,
         "lp presses %d misclicks %d", s.k.presses, s.k.misclicks);
-  // Clean play: a step looser after LP_LOOSEN_AFTER clean presses of a kind,
-  // a step back up every LP_DECAY_EVERY presses: they balance, so a clean key
-  // stays at its start (2.07 drifted to the floor: 73 % of rare brushes
-  // fired there in the simulation, 50 % at the start)
+  // 3.4: clean play tends lower. Nothing the key did speaks against it, so
+  // every kind goes down a step per LP_LOWER_AFTER clean presses, to its
+  // least (until 3.3 a clean key stayed at its start)
   for (int i = 0; i < 2000; i++)
     lps_press(&s, 128, 10, 40);
-  CHECK(s.l.speed >= LP_SPEED_DEFAULT - 1 && s.l.speed <= LP_SPEED_DEFAULT &&
-            s.l.firm == LP_FIRM_DEFAULT,
-        "lp clean fast play: speed stays at its start, firm point untouched (%d/%d)",
+  CHECK(s.l.speed == LP_SPEED_MIN && s.l.firm == LP_FIRM_MIN,
+        "lp clean play: the speed step and the firm point reach their least (%d/%d)",
         s.l.speed, s.l.firm);
   CHECK(s.k.misclicks == 0, "lp: no misclicks on clean play");
-  // Loosened by hand (an old value): drifts back up to the start, one step
-  // every LP_DECAY_EVERY presses
+  // The first step lower comes after exactly LP_LOWER_AFTER clean presses,
+  // fast or slow, one step of each kind
   lps_init(&s, 128);
-  s.l.speed = LP_SPEED_MIN;
-  s.l.firm = LP_FIRM_MIN;
-  for (int i = 0; i < 2 * LP_DECAY_EVERY; i++)
+  for (int i = 0; i < LP_LOWER_AFTER - 1; i++)
     lps_press(&s, 128, 10, 40);
-  CHECK(s.l.speed == LP_SPEED_MIN + 2 && s.l.firm == LP_FIRM_MIN + 2 * LP_FIRM_STEP,
-        "lp: looser than the start drifts back up (%d/%d)", s.l.speed, s.l.firm);
-  // A clean run of slow presses loosens only the firm point (and the decay
-  // brings it back): the speed step never moves
-  lps_init(&s, 128);
-  s.k.decay_run = 1; // (so the two do not fall on the same press)
-  for (int i = 0; i < LP_LOOSEN_AFTER; i++)
-    lps_press(&s, 160, 200, 40);
-  CHECK(s.l.speed == LP_SPEED_DEFAULT && s.l.firm == LP_FIRM_DEFAULT - LP_FIRM_STEP,
-        "lp clean slow play loosens only the firm point (%d/%d)", s.l.speed, s.l.firm);
-  // Tightened (by hand here): no step back until LP_QUIET presses went by with
-  // no misclick of that kind, then one step of each kind
-  lps_init(&s, 128);
-  for (int i = 0; i < 8; i++)
-    lps_press(&s, 128, 10, 40);
-  s.l.speed = 6;
-  s.l.firm = LP_FIRM_DEFAULT + 2 * LP_FIRM_STEP;
-  for (int i = 8; i < LP_QUIET - 1; i++)
-    lps_press(&s, 128, 10, 40);
-  CHECK(s.l.speed == 6 && s.l.firm == LP_FIRM_DEFAULT + 2 * LP_FIRM_STEP,
-        "lp: a tightened key keeps its step for %d clean presses (%d/%d)", LP_QUIET - 1,
+  CHECK(s.l.speed == LP_SPEED_DEFAULT && s.l.firm == LP_FIRM_DEFAULT,
+        "lp: nothing moves for %d clean presses (%d/%d)", LP_LOWER_AFTER - 1,
         s.l.speed, s.l.firm);
   lps_press(&s, 128, 10, 40);
+  CHECK(s.l.speed == LP_SPEED_DEFAULT - 1 && s.l.firm == LP_FIRM_DEFAULT - LP_FIRM_STEP &&
+            s.k.changed == (LP_CHG_LOOSER | LP_CHG_FIRM_SHALLOWER),
+        "lp: then one step lower of each kind (%d/%d, changed %02x)", s.l.speed, s.l.firm,
+        s.k.changed);
+  lps_init(&s, 128);
+  for (int i = 0; i < LP_LOWER_AFTER; i++)
+    lps_press(&s, 160, 200, 40);
+  CHECK(s.l.speed == LP_SPEED_DEFAULT - 1 && s.l.firm == LP_FIRM_DEFAULT - LP_FIRM_STEP,
+        "lp: clean slow presses count the same (%d/%d)", s.l.speed, s.l.firm);
+  // A key that is stricter than its start (by hand here) comes down the same
+  // way: no waiting for hundreds of presses first
+  lps_init(&s, 128);
+  s.l.speed = 6;
+  s.l.firm = LP_FIRM_DEFAULT + 2 * LP_FIRM_STEP;
+  for (int i = 0; i < LP_LOWER_AFTER; i++)
+    lps_press(&s, 128, 10, 40);
   CHECK(s.l.speed == 5 && s.l.firm == LP_FIRM_DEFAULT + LP_FIRM_STEP,
-        "lp: one step back of each kind after %d presses with no misclick (%d/%d)",
-        LP_QUIET, s.l.speed, s.l.firm);
+        "lp: a strict key steps lower after %d clean presses (%d/%d)", LP_LOWER_AFTER,
+        s.l.speed, s.l.firm);
+}
+
+static void lps_init_reach(lps_t *s, uint8_t ap);
+
+// 3.4: what the key did that was no press stops the steps lower
+static void test_34_evidence(void) {
+  lps_t s;
+  // A finger that sinks slowly to 0.38 mm (24) and comes back, now and then,
+  // never firing: the firm point comes down, but stays LP_SINK_GAP under it
+  lps_init(&s, 128);
+  int fired = 0;
+  for (int i = 0; i < 3000; i++) {
+    lps_press(&s, 160, 12, 40);
+    if (i % 20 == 19) {
+      const int before = s.fires;
+      lps_move(&s, 24, 300);
+      lps_move(&s, 24, 200);
+      lps_move(&s, 0, 300);
+      lps_move(&s, 0, 30);
+      fired += s.fires - before;
+    }
+  }
+  CHECK(fired == 0, "3.4: the sinks never fired (%d)", fired);
+  // (what was seen fades a unit between two sinks, so the gap can be one less)
+  CHECK(s.l.firm >= 24 + LP_SINK_GAP - 1 && s.l.firm < 24 + LP_SINK_GAP + LP_FIRM_STEP &&
+            s.k.ev[LP_K_FIRM] >= 23,
+        "3.4: the firm point stops %d over a 24 deep sink (%d, seen %d)", LP_SINK_GAP,
+        s.l.firm, s.k.ev[LP_K_FIRM]);
+  CHECK(s.l.speed == LP_SPEED_MIN, "3.4: slow sinks do not hold the speed step (%d)", s.l.speed);
+  // The sinks stop: what was seen fades, a unit per LP_EV_DECAY presses, and
+  // the firm point follows it down
+  for (int i = 0; i < 3 * LP_EV_DECAY; i++)
+    lps_press(&s, 160, 12, 40);
+  CHECK(s.k.ev[LP_K_FIRM] <= 22 && s.l.firm <= 24 + LP_SINK_GAP - 1,
+        "3.4: without sinks it tries lower again (%d, seen %d)", s.l.firm, s.k.ev[LP_K_FIRM]);
+  // Brushes that do not fire (a reach key at limit 8, brushes to 0.44 mm
+  // peaking at 7 units/ms; deeper than rest movement, so the top dead zone
+  // does not take them): the speed step stays over them
+  lps_init_reach(&s, 128);
+  fired = 0;
+  for (int i = 0; i < 1500; i++) {
+    lps_press(&s, 160, 12, 40);
+    if (i % 20 == 19) {
+      const int before = s.fires;
+      lps_ease(&s, 28, 7.5);
+      lps_ease(&s, 0, 7.5);
+      lps_move(&s, 0, 30);
+      fired += s.fires - before;
+    }
+  }
+  // (what was seen fades a unit between two brushes: 7 is as low as it gets)
+  CHECK(fired == 0 && lp_speed_limit(&s.l) >= 7 && s.k.ev[LP_K_SPEED] >= 6,
+        "3.4: brushes at 7 units/ms keep the limit over them (%d, fired %d, seen %d)",
+        lp_speed_limit(&s.l), fired, s.k.ev[LP_K_SPEED]);
+  CHECK(s.l.firm >= 28 + LP_SINK_GAP - 1 && s.l.rest == 0,
+        "3.4: and the firm point under them (%d, rest %d)", s.l.firm, s.l.rest);
+  // Shallow slow ones (to 0.31 mm) are the top dead zone's, as before: it
+  // grows over them and they stay out of sight. Each time it fades and one
+  // shows again, the key must not fire on its tail more than now and then
+  lps_init_reach(&s, 128);
+  fired = 0;
+  for (int i = 0; i < 3000; i++) {
+    lps_press(&s, 160, 12, 40);
+    if (i % 20 == 19) {
+      const int before = s.fires;
+      lps_ease(&s, 20, 5);
+      lps_ease(&s, 0, 5);
+      lps_move(&s, 0, 30);
+      fired += s.fires - before;
+    }
+  }
+  printf("3.4 evidence: 150 shallow brushes in 3,000 presses on a reach key: fired %d, limit %d, rest %d\n",
+         fired, lp_speed_limit(&s.l), s.l.rest);
+  CHECK(fired <= 4, "3.4: shallow brushes under a fading dead zone fired %d of 150", fired);
+}
+
+// 3.4: a misclick after a step lower takes that step back at once, and the
+// key is more careful with that kind from then on
+static void test_34_probe(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  for (int i = 0; i < LP_LOWER_AFTER; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  CHECK(s.l.speed == LP_SPEED_DEFAULT - 1 && s.k.probe[LP_K_SPEED] == LP_PROBE,
+        "3.4: a step lower is on trial (%d, %d)", s.l.speed, s.k.probe[LP_K_SPEED]);
+  // (the trial over: still under its start, where one misclick is enough)
+  for (int i = 0; i < 2 * LP_PROBE; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  s.l.speed = LP_SPEED_DEFAULT - 1;
+  s.k.run[LP_K_SPEED] = 0;
+  CHECK(s.k.probe[LP_K_SPEED] != LP_PROBE || s.l.speed == LP_SPEED_DEFAULT - 1,
+        "3.4: trial state (%d)", s.k.probe[LP_K_SPEED]);
+  // One brush fires at the lower limit: back up at once (one misclick, not
+  // two), and the next step lower needs four times the run
+  const int f = s.fires;
+  lps_ease(&s, 20, 5);
+  lps_ease(&s, 0, 5);
+  lps_move(&s, 0, 30);
+  CHECK(s.fires == f + 1 && s.k.misclicks == 1 && s.l.speed == LP_SPEED_DEFAULT &&
+            (s.k.more.back & 3) == 1 && s.k.changed == LP_CHG_STRICTER,
+        "3.4: one misclick on trial takes the step back (%d, back %d)", s.l.speed,
+        s.k.more.back & 3);
+  int n = 0;
+  while (s.l.speed == LP_SPEED_DEFAULT && n < 2000) {
+    lps_tap(&s, 160, 14, 40, 14);
+    n++;
+  }
+  // (what the brush showed, 8 units/ms, has to fade under the next limit, 5,
+  // first: that is what takes the time here)
+  CHECK(n > 4 * LP_LOWER_AFTER - 4 && n <= 4 * LP_EV_DECAY,
+        "3.4: the next step lower comes later (%d presses)", n);
+  // A step lower that holds for as long as it took to earn makes the key less
+  // careful again
+  CHECK((s.k.more.back & 3) == 1, "3.4: still careful right after the step (%d)",
+        s.k.more.back & 3);
+  for (int i = 0; i < 4 * LP_PROBE; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  CHECK((s.k.more.back & 3) == 0, "3.4: a step that held: back %d", s.k.more.back & 3);
+  // Never more careful than LP_BACK_MAX
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_tap(&s, 160, 14, 40, 14);
+  for (int i = 0; i < 40; i++) {
+    lps_ease(&s, 20, 5);
+    lps_ease(&s, 0, 5);
+    lps_move(&s, 0, 30);
+  }
+  CHECK((s.k.more.back & 3) <= LP_BACK_MAX && (s.k.more.back & 3) >= 1,
+        "3.4: back stays in its bounds (%d)", s.k.more.back & 3);
+}
+
+// 3.4: Rapid Trigger is learned too
+static void test_34_rapid_trigger(void) {
+  lps_t s;
+  // Rapid Trigger off for the key: stays off, nothing is learned about it
+  lps_init(&s, 128);
+  for (int i = 0; i < 200; i++)
+    lps_press(&s, 160, 12, 40);
+  CHECK(s.k.more.rt == 0 && lp_rt(&s.k, 0) == 0, "3.4: Rapid Trigger off stays off (%d)",
+        s.k.more.rt);
+  // On, 0.17 mm (11): steady presses take it finer, a unit per run, down to
+  // its least
+  lps_init(&s, 128);
+  s.rt_down = s.rt_up = 11;
+  for (int i = 0; i < LP_LOWER_AFTER; i++)
+    lps_press(&s, 160, 12, 40);
+  CHECK(s.k.more.rt == -1 && lp_rt(&s.k, 11) == 10 && (s.k.changed & LP_CHG_RT_FINER),
+        "3.4: one unit finer after %d clean presses (%d)", LP_LOWER_AFTER, s.k.more.rt);
+  for (int i = 0; i < 600; i++)
+    lps_press(&s, 160, 12, 40);
+  CHECK(lp_rt(&s.k, 11) == LP_RT_MIN && s.k.misclicks == 0,
+        "3.4: a steady key reaches the finest Rapid Trigger (%d)", lp_rt(&s.k, 11));
+  // The profile's own distance moves it too: what is learned is added
+  CHECK(lp_rt(&s.k, 20) == 20 + s.k.more.rt && lp_rt(&s.k, 2) == LP_RT_MIN,
+        "3.4: learned on top of the key's own (%d)", lp_rt(&s.k, 20));
+  // A finger that bounces: down to 200, back up 6 and down again within the
+  // first moments of every press. Rapid Trigger stays LP_RT_GAP over it and
+  // the key never lets go by itself
+  lps_init(&s, 128);
+  s.rt_down = s.rt_up = 11;
+  int extra = 0;
+  for (int i = 0; i < 1200; i++) {
+    const int before = s.fires;
+    lps_move(&s, 200, 12);
+    lps_move(&s, 194, 3);
+    lps_move(&s, 200, 3);
+    lps_move(&s, 200, 40);
+    lps_move(&s, 0, 12);
+    lps_move(&s, 0, 20);
+    extra += s.fires - before - 1;
+  }
+  CHECK(extra == 0, "3.4: the bounce never let the key go (%d)", extra);
+  CHECK(lp_rt(&s.k, 11) == 6 + LP_RT_GAP && s.k.ev[LP_K_RT] == 6,
+        "3.4: Rapid Trigger stays %d over a bounce of 6 (%d, seen %d)", LP_RT_GAP,
+        lp_rt(&s.k, 11), s.k.ev[LP_K_RT]);
+  // Too fine for a bounce it has not seen before (learned by hand here): the
+  // key lets go and presses again at once. That is caught, and the second
+  // time it is made wider
+  lps_init(&s, 128);
+  s.rt_down = s.rt_up = 11;
+  s.k.more.rt = -8;
+  for (int i = 0; i < 8; i++)
+    lps_press(&s, 160, 12, 40);
+  int8_t rt0 = s.k.more.rt;
+  int flutters = 0;
+  for (int i = 0; i < 6; i++) {
+    const int before = s.fires;
+    lps_move(&s, 200, 12);
+    lps_move(&s, 192, 3);
+    lps_move(&s, 200, 3);
+    lps_move(&s, 200, 40);
+    lps_move(&s, 0, 12);
+    lps_move(&s, 0, 20);
+    flutters += s.fires - before - 1;
+  }
+  CHECK(flutters == 1 && s.k.more.rt > rt0 && lp_rt(&s.k, 11) >= 8 + LP_RT_GAP &&
+            (s.k.more.back >> 4) == 1,
+        "3.4: a bounce of 8 let it go %d time, then Rapid Trigger was wider (%d -> %d)",
+        flutters, rt0, s.k.more.rt);
+  CHECK(s.k.misclicks == 0, "3.4: that is no misclick of the press (%d)", s.k.misclicks);
+  // A deliberate second press 60 ms later is no bounce
+  lps_init(&s, 128);
+  s.rt_down = s.rt_up = 11;
+  for (int i = 0; i < 100; i++) {
+    lps_move(&s, 200, 12);
+    lps_move(&s, 200, 40);
+    lps_move(&s, 150, 8);
+    lps_move(&s, 150, 60);
+    lps_move(&s, 200, 8);
+    lps_move(&s, 200, 40);
+    lps_move(&s, 0, 12);
+    lps_move(&s, 0, 20);
+  }
+  CHECK(s.k.more.rt < 0 && !(s.k.once & (1u << LP_K_RT)),
+        "3.4: slow double presses are not taken for bounces (%d)", s.k.more.rt);
+  // What was kept on the keyboard comes back into a key after a reset
+  lp_key_t k;
+  lp_learned_t l;
+  lp_reset_key(&k, &l);
+  const lp_more_t m = {.rt = -5, .depth = 180, .back = 0x15};
+  lp_load(&k, &m);
+  CHECK(k.more.rt == -5 && k.depth_x16 == 180 * 16 && k.depth_n >= 4 && lp_rt(&k, 11) == 6,
+        "3.4: lp_load (%d, %d)", k.more.rt, k.depth_x16);
+  const lp_more_t bad = {.rt = -100, .depth = 0, .back = 0};
+  lp_load(&k, &bad);
+  CHECK(k.more.rt == 0, "3.4: a value it never writes is not used (%d)", k.more.rt);
+}
+
+// 3.4: a slow, shallow hold under where the firm point starts cannot be told
+// from a resting finger, so there it counts against the firm point
+static void test_34_low_firm_sinks(void) {
+  lps_t s;
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_press(&s, 160, 12, 40);
+  s.l.firm = LP_FIRM_MIN;
+  // A finger comes to rest on the key and sinks to 0.38 mm, for 2 s
+  int fired = 0;
+  for (int i = 0; i < 6; i++) {
+    const int before = s.fires;
+    lps_move(&s, 24, 300);
+    lps_move(&s, 24, 2000);
+    lps_move(&s, 0, 300);
+    lps_move(&s, 0, 30);
+    fired += s.fires - before;
+  }
+  CHECK(fired == 1 && s.l.firm == 24 + LP_FIRM_STEP,
+        "3.4: a resting finger fired the low firm point %d time, then it was past it (%d)",
+        fired, s.l.firm);
+  CHECK(s.k.misclicks == 1, "3.4: counted as a misclick (%d)", s.k.misclicks);
+  // At its start (0.6 mm) or deeper a slow hold is meant, as before
+  lps_init(&s, 128);
+  for (int i = 0; i < 8; i++)
+    lps_press(&s, 160, 12, 40);
+  for (int i = 0; i < 6; i++) {
+    lps_move(&s, 44, 300);
+    lps_move(&s, 44, 2000);
+    lps_move(&s, 0, 300);
+    lps_move(&s, 0, 30);
+  }
+  CHECK(s.k.misclicks == 0 && s.l.firm == LP_FIRM_DEFAULT,
+        "3.4: a slow hold at the start point is meant (%d, %d)", s.k.misclicks, s.l.firm);
 }
 
 static void test_lowest_catches_brushes(void) {
@@ -1012,21 +1269,23 @@ static void test_lowest_bounds_and_recovery(void) {
   CHECK(s.l.speed <= LP_FIRM_ONLY && s.l.firm <= LP_FIRM_MAX,
         "lp: bounded (%d/%d)", s.l.speed, s.l.firm);
   CHECK(s.l.firm > LP_FIRM_DEFAULT, "lp: firm point raised (%d)", s.l.firm);
-  // Clean play brings it back, one step per LP_QUIET presses (no forced
-  // re-learning: 2.07 stepped back every 8, so a key that needed to be
-  // stricter had to misclick again and again)
-  const uint8_t tight = s.l.speed;
+  // Clean play brings it down again. It has become careful (it stepped back
+  // up many times), so the first step lower takes 64 runs, and what the
+  // brushes and sinks showed has to fade first
+  CHECK((s.k.more.back & 3) == LP_BACK_MAX && ((s.k.more.back >> 2) & 3) >= 1,
+        "lp: as careful as it gets after a storm (%02x)", s.k.more.back);
+  const uint8_t tight = s.l.speed, deep = s.l.firm;
   int n = 0, first_step = -1;
-  while ((s.l.speed > LP_SPEED_DEFAULT || s.l.firm > LP_FIRM_DEFAULT) && n < 4000) {
+  while ((s.l.speed > LP_SPEED_DEFAULT || s.l.firm > LP_FIRM_DEFAULT) && n < 20000) {
     lps_tap(&s, 160, 14, 40, 14);
     n++;
+    CHECK(s.l.speed <= tight && s.l.firm <= deep, "lp: clean play never tightens");
     if (first_step < 0 && s.l.speed < tight)
       first_step = n;
   }
-  CHECK(tight > LP_SPEED_DEFAULT && first_step == LP_QUIET,
-        "lp: tightened to %d, first step back after %d clean presses", tight, first_step);
-  CHECK(n <= (LP_FIRM_ONLY - LP_SPEED_DEFAULT) * LP_QUIET && s.k.misclicks > 0,
-        "lp: back to the defaults after %d clean presses", n);
+  CHECK(tight > LP_SPEED_DEFAULT && first_step > 32 * LP_LOWER_AFTER && first_step <= 2100,
+        "lp: tightened to %d, first step lower after %d clean presses", tight, first_step);
+  CHECK(n < 20000 && s.k.misclicks > 0, "lp: back to its start after %d clean presses", n);
   // Values saved by older firmware are brought into the bounds (and the
   // change is reported so they get saved)
   lp_key_t k;
@@ -1037,10 +1296,10 @@ static void test_lowest_bounds_and_recovery(void) {
   l.rest = 50;
   intent_state_t st;
   memset(&st, 0, sizeof(st));
-  CHECK(lp_feed(&k, &l, 0, 128, &st, 1000), "lp: old values reported changed");
+  CHECK(lp_feed(&k, &l, 0, 0, &st, 1000), "lp: old values reported changed");
   CHECK(l.speed == LP_SPEED_MAX && l.firm == LP_FIRM_MAX && l.rest == LP_REST_MAX,
         "lp: old values clamped (%d/%d/%d)", l.speed, l.firm, l.rest);
-  CHECK(!lp_feed(&k, &l, 0, 128, &st, 2000), "lp: then unchanged");
+  CHECK(!lp_feed(&k, &l, 0, 0, &st, 2000), "lp: then unchanged");
 }
 
 // A finger resting on a key (or drift) without firing: the stroke ends and
@@ -1055,7 +1314,7 @@ static void test_lowest_resting_finger(void) {
   bool ended = false, changed = false;
   for (int i = 0; i < 4 * 4000; i++) { // 4 s at 4 kHz
     t += 250;
-    changed |= lp_feed(&k, &l, 4, 128, &st, t);
+    changed |= lp_feed(&k, &l, 4, 0, &st, t);
     if (!k.in_stroke)
       ended = true;
   }
@@ -1065,7 +1324,7 @@ static void test_lowest_resting_finger(void) {
   lp_reset_key(&k, &l);
   for (int i = 0; i < 20 * 4000; i++) {
     t += 250;
-    lp_feed(&k, &l, 30, 128, &st, t);
+    lp_feed(&k, &l, 30, 0, &st, t);
   }
   CHECK(l.rest == LP_REST_MAX, "lp: rest learned at most %d (%d)", LP_REST_MAX, l.rest);
 }
@@ -1131,7 +1390,7 @@ static void test_lowest_noise(void) {
     const uint8_t d = (uint8_t)(rand() % 6);
     intent_step_rt(&s.st, &eff, firm, 0, 0, true, soul_dead_zone(&eff, d), d,
                    s.t, false);
-    lp_feed(&s.k, &s.l, d, s.ap, &s.st, s.t);
+    lp_feed(&s.k, &s.l, d, 0, &s.st, s.t);
     if (s.st.pressed) {
       CHECK(false, "lp noise fired at sample %d", i);
       break;
@@ -1865,12 +2124,12 @@ static void test_208_reach_keys(void) {
   lps_ease(&h, 0, 5);
   lps_move(&h, 0, 30);
   CHECK(h.fires == g0 + 1, "home key: the same brush fires (the default step)");
-  // A reach key's start is where it drifts back to
-  s.l.speed = LP_SPEED_MIN;
-  for (int i = 0; i < 4 * LP_DECAY_EVERY; i++)
+  // 3.4: a reach key tends lower from its start like any other, as long
+  // as its brushes are forgotten (until 3.3 it drifted back to its start)
+  lps_init_reach(&s, 128);
+  for (int i = 0; i < 6 * LP_LOWER_AFTER; i++)
     lps_press(&s, 128, 10, 40);
-  CHECK(s.l.speed >= s.k.base - 1 && s.l.speed <= s.k.base,
-        "reach key drifts back to its start (%u)", s.l.speed);
+  CHECK(s.l.speed == LP_SPEED_MIN, "reach key: clean play takes it lower too (%u)", s.l.speed);
 }
 
 // Quick deliberate shallow taps (0.47 mm, held 50 ms) among brushes: every
@@ -1950,22 +2209,22 @@ static void test_208_dropped_press_loosens(void) {
 }
 
 // The misclick key: one speed step stricter at once, counted as a misclick,
-// and not stepped back for LP_QUIET presses
+// and the key is more careful: the next step lower needs four runs
 static void test_208_mark_misclick(void) {
   lps_t s;
   lps_init(&s, 128);
   for (int i = 0; i < 8; i++)
     lps_tap(&s, 160, 14, 40, 14);
   CHECK(lp_mark_misclick(&s.k, &s.l) && s.l.speed == LP_SPEED_DEFAULT + 1 &&
-            s.k.misclicks == 1 && s.k.quiet_speed == 0,
+            s.k.misclicks == 1 && s.k.quiet[LP_K_SPEED] == 0 && (s.k.more.back & 3) == 1,
         "2.08 misclick key: one step (%u)", s.l.speed);
-  for (int i = 0; i < LP_QUIET - 1; i++)
+  int kept = 0;
+  while (s.l.speed == LP_SPEED_DEFAULT + 1 && kept < 1000) {
     lps_tap(&s, 160, 14, 40, 14);
-  CHECK(s.l.speed == LP_SPEED_DEFAULT + 1, "2.08 misclick key: kept for %d presses",
-        LP_QUIET - 1);
-  lps_tap(&s, 160, 14, 40, 14);
-  CHECK(s.l.speed == LP_SPEED_DEFAULT, "2.08 misclick key: then one step back (%u)",
-        s.l.speed);
+    kept++;
+  }
+  CHECK(kept > 4 * LP_LOWER_AFTER - 4 && kept <= 4 * LP_LOWER_AFTER,
+        "2.08 misclick key: kept for %d presses, then a step lower (%u)", kept, s.l.speed);
   // 2.10: from the strictest step to firm only, and not past that
   s.l.speed = LP_SPEED_MAX;
   CHECK(lp_mark_misclick(&s.k, &s.l) && s.l.speed == LP_FIRM_ONLY,
@@ -2044,7 +2303,7 @@ static void test_210_outcomes(void) {
     s.d = (uint8_t)(i <= 10 ? i * 30 / 10 : (20 - i) * 30 / 10);
     intent_step_cfm(&s.st, &eff, firm, 0, 0, true, soul_dead_zone(&eff, s.d),
                     s.d, s.t, true, lp_confirm_us(&s.l));
-    lp_feed(&s.k, &s.l, s.d, s.ap, &s.st, s.t);
+    lp_feed(&s.k, &s.l, s.d, 0, &s.st, s.t);
   }
   lps_move(&s, 0, 30);
   CHECK(s.k.outcome == LP_OUT_HELD_BACK && s.fires == 8,
@@ -2100,14 +2359,18 @@ static void test_210_firm_only(void) {
   lps_tap(&s, 160, 12, 40, 12);
   CHECK(s.fired_at >= LP_FIRM_DEFAULT && s.fired_at <= LP_FIRM_DEFAULT + 6,
         "2.10 firm only: a real press fires at the firm point (%d)", s.fired_at);
-  // Steps back to the strictest step after LP_QUIET clean presses
+  // Steps back to the strictest step once the fast stroke that did not fire
+  // (15 units/ms: over every limit) has faded under the top limit, 12
+  CHECK(s.k.ev[LP_K_SPEED] == LP_EV_SPEED_MAX, "3.4 firm only: the fast stroke was seen (%u)",
+        s.k.ev[LP_K_SPEED]);
   int n = 0;
-  while (s.l.speed == LP_FIRM_ONLY && n < 2 * LP_QUIET) {
+  while (s.l.speed == LP_FIRM_ONLY && n < 2000) {
     lps_tap(&s, 160, 14, 40, 14);
     n++;
   }
-  CHECK(s.l.speed == LP_SPEED_MAX && n <= LP_QUIET,
+  CHECK(s.l.speed == LP_SPEED_MAX && n > LP_EV_DECAY && n <= 2 * LP_EV_DECAY,
         "2.10 firm only: back to step 8 after %d clean presses", n);
+  s.k.ev[LP_K_SPEED] = 0;
   // A dropped press (fast, held 0.47 mm, under the firm point) loosens it
   s.l.speed = LP_FIRM_ONLY;
   f = s.fires;
@@ -2168,7 +2431,7 @@ static void test_210_missed(void) {
   CHECK(s.fires == f && s.k.near, "2.10 missed: a 0.5 mm press that did not fire is one");
   const uint16_t missed = s.k.missed;
   CHECK(lp_mark_missed(&s.k, &s.l) && s.l.speed == LP_SPEED_MAX - 1 && !s.k.near &&
-            s.k.missed == missed + 1 && s.k.miss_speed == 0,
+            s.k.missed == missed + 1 && !(s.k.once & 1),
         "2.10 missed: one step looser (%u)", s.l.speed);
   // A press that fires clears it; firm only goes to the strictest step
   s.k.near = true;
@@ -2215,10 +2478,11 @@ static void test_210_soak(void) {
         lp_effective(&s.user, &s.l, s.ap, &eff, &firm);
         s.t += DT;
         s.d = (uint8_t)(p + 0.5);
-        intent_step_cfm(&s.st, &eff, firm, s.rt_down, s.rt_up, true,
+        const uint8_t rt = lp_rt(&s.k, s.rt_up);
+        intent_step_cfm(&s.st, &eff, firm, rt, rt, true,
                         soul_dead_zone(&eff, s.d), s.d, s.t, false, lp_confirm_us(&s.l));
         const bool down_now = s.st.pressed;
-        lp_feed(&s.k, &s.l, s.d, s.ap, &s.st, s.t);
+        lp_feed(&s.k, &s.l, s.d, rt, &s.st, s.t);
         if (memcmp(&prev, &s.l, sizeof(prev)) != 0) {
           changed_pressed += down_now;
           if (s.l.speed != prev.speed || s.l.firm != prev.firm)
@@ -3839,6 +4103,10 @@ int main(void) {
   test_intent_with_rapid_trigger();
   test_lowest_effective();
   test_lowest_fires_low_and_loosens();
+  test_34_evidence();
+  test_34_probe();
+  test_34_rapid_trigger();
+  test_34_low_firm_sinks();
   test_lowest_catches_brushes();
   test_lowest_fast_shallow_tap_is_kept();
   test_lowest_ad_taps_kept();
