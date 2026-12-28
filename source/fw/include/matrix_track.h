@@ -79,10 +79,11 @@ static bool mt_slow = true;
 #define MT_MOVING 40
 #define MT_DEEPER 32
 #define MT_QUIET 0
-// (... and 2 counts more: when the noise doubled at once, 10 keys that nobody
+// (... and 3 counts more: when the noise doubled at once, 10 keys that nobody
 // touched pressed in 23 s with a point of 0.1 mm, before the floor had learnt
-// it. It costs 70 us there: sa_guard.py noise)
-#define MT_SPARE 2
+// it, and with 2 more still 4 in half an hour. 3.1.1: none. It costs 100 us
+// there: sa_guard.py noise)
+#define MT_SPARE 3
 #else
 #define MT_HOLD(keys) (keys)
 #define MT_OTHERS 2
