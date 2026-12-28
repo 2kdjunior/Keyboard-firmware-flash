@@ -2,7 +2,9 @@
 // profile with tap-hold, toggle, a macro key and its steps, SOCD, full press,
 // gamepad, tick rate and the per-profile switches; a whole-keyboard backup
 // with lighting; copy a profile; format 1 files and share codes still load;
-// what a keyboard can't hold is refused. usage: node backup_check.mjs
+// what a keyboard can't hold is refused; firmware 2.18's "every key adjusts
+// itself" goes along, and stays as it is where a backup or the firmware
+// doesn't have it. usage: node backup_check.mjs
 import { Keyboard, AK, SOCD, encodeTapHold, encodeToggle, decodeAk, DKS, dksBits } from "../protocol.mjs";
 import { fakeKeyboard } from "../fake.mjs";
 import { BOARD } from "../board.js";
@@ -41,15 +43,18 @@ await kb.setKey(0, 2, 5, 0x10);
 await kb.setEchoGuard(0, false);
 await kb.setDepthFloor(0, true, 20);
 await kb.setLearn(0, true, 2);
+await kb.setAdjust(0, true);   // firmware 2.18: every key adjusts itself in this profile
 await kb.setQuickStop(0, 1, 30);
 await kb.setMultiTap(0, [{ key: 44, count: 3, gapMs: 10 }]);
 
 const p0 = await collect(kb, 0, caps);
 ok(p0.ak.length === 32 && p0.ak[3][2] === AK.TAP_HOLD && p0.macros.length === 512 && p0.tick === 12 && p0.gamepad.buttons[A] === 18, "collect reads advanced keys, macros, tick rate and gamepad");
 ok(p0.echo === false && p0.floor === true && same(p0.learn, { locked: true, trim: 2 }) && !("tour" in p0), "collect reads Echo Guard, depth floor and learning");
+ok(p0.adjust === true && (await collect(kb, 1, caps)).adjust === false, "collect reads whether every key adjusts itself, per profile");
 const text = toJson(p0, { board: "Soul 68 HE", layout: layoutOf(BOARD), profile: 1 });
 const file = JSON.parse(text);
 ok(file.soulhe === FORMAT && FORMAT === 2 && file.kind === "profile" && file.keys === N && typeof file.ak[0] === "string" && file.ak[3].length === 24, "file: format 2, advanced keys as hex");
+ok(file.adjust === true && same(file.learn, { locked: true, trim: 2 }), "file: every key adjusts itself is in it, next to the lock and the trim");
 ok(text.length < 60000, `file size ${text.length} bytes`);
 const back = fromJson(text);
 ok(back.kind === "profile" && same(back.ak, p0.ak) && same(back.macros, p0.macros) && same(back.gamepad, p0.gamepad) && back.tick === 12, "file reads back the same");
@@ -62,10 +67,11 @@ const lines = describeChanges(cur1, back, words);
 ok(lines.some((l) => /Two jobs on one key.*set #30: tap ESCAPE, hold LEFT_CTRL/.test(l)) && lines.some((l) => /#16 \(Fn\): tap to keep LEFT_SHIFT down/.test(l)), "preview names the tap-hold and the toggle " + JSON.stringify(lines));
 ok(lines.includes("Macro steps") && lines.some((l) => /Tick rate 30 → 12/.test(l)) && lines.includes("Gamepad buttons and options"), "preview names macros, tick rate, gamepad");
 ok(lines.some((l) => /Echo Guard on → off/.test(l)) && lines.some((l) => /Depth floor off → on/.test(l)), "preview names the per-profile switches");
+ok(lines.includes("Every key adjusts itself off → on"), "preview: Every key adjusts itself off → on");
 ok((await applyProfile(kb, 1, back, cur1, caps)).length === 0, "applied onto profile 1, nothing skipped");
 const p1 = await collect(kb, 1, caps);
 const strip = (o) => ({ ...o, qs: o.qs && { mask: o.qs.mask, ms: o.qs.ms } });
-for (const f of ["act", "soul", "keymap", "ak", "macros", "gamepad", "tick", "socd", "full", "multi", "lowest", "guard", "echo", "floor", "learn"])
+for (const f of ["act", "soul", "keymap", "ak", "macros", "gamepad", "tick", "socd", "full", "multi", "lowest", "guard", "echo", "floor", "learn", "adjust"])
   ok(same(strip(p1)[f], strip(p0)[f]), `round trip: ${f}`);
 ok(same(p1.qs, p0.qs), "round trip: Quick Stop");
 ok(describeChanges(p1, back, words).length === 0, "after loading, nothing would change");
@@ -73,6 +79,7 @@ ok(describeChanges(p1, back, words).length === 0, "after loading, nothing would 
 // Undo: the old profile 1 goes back
 await applyProfile(kb, 1, cur1, await collect(kb, 1, caps), caps);
 ok(same(await collect(kb, 1, caps), cur1), "Undo puts profile 1 back exactly");
+ok((await kb.learn()).adjustOn === 1 && cur1.adjust === false, "Undo: every key adjusts itself is off again in profile 2, still on in profile 1");
 
 // Copy profile 0 onto profile 2 (what the Copy button does)
 await applyProfile(kb, 2, await collect(kb, 0, caps), await collect(kb, 2, caps), caps);
@@ -105,6 +112,7 @@ ok(whole.some((l) => /Lighting effect/.test(l)) && whole.some((l) => /Colours of
 await applyKeyboard(kb, kback, before, caps);
 const after = await collectKeyboard(kb, caps);
 ok(same(after.profiles, all.profiles), "restore: every profile back as backed up");
+ok(same(JSON.parse(ktext).profiles.map((p) => p.adjust), [true, false, true, false]) && same(after.profiles.map((p) => p.adjust), [true, false, true, false]), "whole keyboard: every key adjusts itself per profile, in the file and back on");
 ok(same(after.light, all.light), "restore: lighting back");
 ok((after.options & ~0x3004) === (all.options & ~0x3004) && (after.options & 0x3004) === 0x2004, "restore: options back, the polling rate left as it is");
 // Undo of the restore
@@ -116,9 +124,13 @@ const v1 = { soulhe: 1, board: "Soul 68 HE", layout: layoutOf(BOARD), profile: 1
   socd: [{ a: W, b: 32, mode: 2 }], keymap: p0.keymap, qs: { mask: 0, ms: 40 }, multi: [], full: [], lowest: false, guard: true };
 const o1 = fromJson(JSON.stringify(v1));
 ok(o1.kind === "profile" && o1.from.format === 1 && o1.ak === null && o1.macros === null && fitProblem(o1, here) === "", "a format 1 file loads");
+await kb.setAdjust(3, true);
 const c3 = await collect(kb, 3, caps);
+ok(o1.adjust === null && !describeChanges(c3, o1, words).some((l) => /adjusts itself/.test(l)), "format 1: nothing in it about every key adjusting itself, and the preview says nothing");
 await applyProfile(kb, 3, o1, c3, caps);
 const p3 = await collect(kb, 3, caps);
+ok(p3.adjust === true, "format 1: the switch stays as it was (on)");
+await kb.setAdjust(3, false);
 ok(p3.act.every((a) => a.point === 77) && p3.socd.length === 1 && p3.socd[0].mode === 2, "format 1: actuation and SOCD on");
 ok(p3.ak.some((b) => b[2] === AK.TOGGLE && b[1] === 5) && p3.full.length === 0, "format 1: a toggle it doesn't know about stays, its full press list (none) applies");
 
@@ -126,6 +138,30 @@ ok(p3.ak.some((b) => b[2] === AK.TOGGLE && b[1] === 5) && p3.full.length === 0, 
 const code = await toCode(p0);
 const fc = await fromCode(code);
 ok(code.startsWith("SOUL1-") && fc.ak === null && fc.socd.length === 1 && fc.full.length === 1, `share code from a format 2 profile (${code.length} characters)`);
+ok(fc.adjust === true && (await fromCode(await toCode({ ...p0, adjust: false }))).adjust === false && (await fromCode(await toCode({ ...p0, adjust: null }))).adjust === null, "share code: every key adjusts itself on, off, or not in it");
+{ // the code onto a profile where it is off, and Undo
+  const c = await collect(kb, 1, caps), was = describeChanges(c, fc, words);
+  ok(was.includes("Every key adjusts itself off → on"), "share code: the preview says it");
+  await applyProfile(kb, 1, fc, c, caps);
+  ok((await collect(kb, 1, caps)).adjust === true, "share code: loading it switches it on");
+  await applyProfile(kb, 1, c, await collect(kb, 1, caps), caps);
+  ok(same(await collect(kb, 1, caps), c), "share code: Undo puts the profile back, the switch too");
+}
+{ // a keyboard whose firmware can't (2.17), and one that has no live learning at all (2.09)
+  for (const fw of ["2.17", "2.09"]) {
+    const sent = [], fk = fakeKeyboard({ fw }), old = new Keyboard(async (q) => { sent.push([q[0], q[1]]); return fk(q); }, N);
+    const oc = { ...caps, echoGuard: false, proof: false };
+    const cur = await collect(old, 0, oc);
+    ok(cur.adjust === null && (fw === "2.09" ? cur.learn === null : cur.learn !== null), `${fw}: a backup made there says nothing about it`);
+    ok(JSON.parse(toJson(cur, {})).adjust === null && fromJson(toJson(cur, {})).adjust === null && (await fromCode(await toCode(cur))).adjust === null, `${fw}: not in its file, not in its code`);
+    const next = { ...structuredClone(cur), adjust: true };
+    ok(!describeChanges(cur, next, words).length, `${fw}: a backup with it on: the preview says nothing about it`);
+    sent.length = 0;
+    let err = "";
+    try { await applyProfile(old, 0, next, cur, oc); } catch (e) { err = e.message; }
+    ok(!err && !sent.some(([id, a]) => id === 0xb5 && a === 3), `${fw}: it goes on without a word, and 0xB5 with 3 is never sent ${err}`);
+  }
+}
 
 // What can't go on
 const no = (o, re, m) => { const p = fitProblem(o, here); ok(re.test(p), m + ": " + p); };

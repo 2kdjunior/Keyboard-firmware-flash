@@ -1,7 +1,8 @@
 // Soul 2.18, "Let every key adjust itself", with the pretend keyboard: the
 // switch per profile on Key Print, Lowest point mode (on, off, another
 // profile, older firmware), what each key learned with the new columns
-// (lets go after, usual depth, why not lower), and the note on Actuation.
+// (lets go after, usual depth, why not lower), the note on Actuation and the
+// keys' tooltips, and a share code that carries the switch (preview, load, Undo).
 // usage: node lowest_adjust_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py)
 const { chromium } = require("playwright");
 let fails = 0;
@@ -169,6 +170,42 @@ const DASH = "\u2013";
   ok(!page.errors.length, "no page errors " + page.errors.join(" | "));
   await page.close();
 
+  // ---- a share code carries the switch: made on profile 1 (on), loaded onto profile 2 (off), and Undo
+  page = await open(browser);
+  await tab(page, "print", "lowest");
+  await page.waitForFunction(() => !document.querySelector("#adjon").disabled);
+  await page.check("#adjon"); await said(page, /Every key adjusts itself in profile 1 now/);
+  await tab(page, "board");
+  await page.waitForSelector("#shmake", { state: "attached" });
+  ok(/Lowest point mode, whether every key adjusts itself, /.test(await page.textContent("#shwhat")), "What is in a backup names it");
+  await page.click("#shcodefold summary");
+  await page.click("#shmake");
+  await page.waitForFunction(() => document.querySelector("#shcode").value.length > 20);
+  const code = await page.$eval("#shcode", (e) => e.value);
+  await page.click('[data-prof="1"]'); await said(page, /Showing profile 2/);
+  await page.fill("#shpaste", code);
+  await page.click("#shcheck");
+  await page.waitForSelector("#shgo");
+  ok((await text(page, "#shpreview")).includes("Every key adjusts itself off → on"), "the code onto profile 2: the preview says Every key adjusts itself off → on", await text(page, "#shpreview"));
+  await page.click("#shgo"); await said(page, /Loaded onto profile 2\. Press Undo/);
+  await tab(page, "print", "lowest");
+  ok(await page.isChecked("#adjon") && (await text(page, "#adjchip")) === "on in profile 2" && /Every key adjusts itself\s*on/.test(await onnow(page)), "loaded: it is on in profile 2");
+  await tab(page, "board");
+  await page.click("#shundo"); await said(page, /Undone\. Profile 2 is back/);
+  await tab(page, "print", "lowest");
+  ok(!(await page.isChecked("#adjon")) && !(await page.isVisible("#adjchip")), "Undo: off again in profile 2");
+  await page.click('[data-prof="0"]'); await said(page, /Showing profile 1/);
+  ok(await page.isChecked("#adjon"), "and still on in profile 1");
+  // a quick setup, and its Undo, leave the switch as it is
+  await tab(page, "keys");
+  await page.click("#presettype"); await said(page, /Typing setup in profile 1: every key presses at 1\.50 mm/);
+  ok(/Every key adjusts itself\s*on/.test(await onnow(page)) && await page.isVisible("#lpkeynote"), "the Typing quick setup leaves it on");
+  await page.click("#presetundo"); await said(page, /Typing undone/);
+  await tab(page, "print", "lowest");
+  ok(await page.isChecked("#adjon") && /Every key adjusts itself\s*on/.test(await onnow(page)), "and so does its Undo");
+  ok(!page.errors.length, "no page errors " + page.errors.join(" | "));
+  await page.close();
+
   // ---- firmware 2.17: it can't
   page = await open(browser, "?pretend=2.17");
   await tab(page, "print", "lowest");
@@ -193,6 +230,16 @@ const DASH = "\u2013";
   await page.uncheck("#lpon"); await said(page, /Lowest point mode is off in profile 1/);
   await tab(page, "keys");
   ok(!(await page.isVisible("#lpkeynote")), "and no note with it off");
+  // the code made above, with the switch on in it: this firmware can't, so nothing is said or done about it
+  await tab(page, "board");
+  await page.waitForSelector("#shmake", { state: "attached" });
+  ok(!/adjusts itself/.test(await page.textContent("#shwhat")), "2.17: What is in a backup does not name it");
+  await page.click("#shcodefold summary");
+  await page.fill("#shpaste", code);
+  await page.click("#shcheck");
+  await page.waitForFunction(() => /Load the share code onto profile 1\?/.test(document.querySelector("#shpreview").innerText));
+  ok(!/adjusts itself/.test(await text(page, "#shpreview")), "2.17: a code with the switch on: the preview says nothing about it", await text(page, "#shpreview"));
+  if (await page.$("#shgo")) { await page.click("#shgo"); await said(page, /Loaded onto profile 1\. Press Undo/); }
   ok(!page.errors.length, "2.17: no page errors " + page.errors.join(" | "));
   await page.close();
 

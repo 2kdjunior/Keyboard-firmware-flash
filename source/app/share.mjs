@@ -34,6 +34,11 @@
 // Quick Stop's slots stand for ("pairs", in a share code after the key names)
 // and how deep the depth floor is ("floorUnits"). Both are shared by every
 // profile, so a whole-keyboard backup has them once.
+//
+// 4.0 (Soul firmware 2.18), still format 2: whether every key adjusts itself
+// in the profile ("adjust": true or false; in a share code at its very end).
+// Not in it (every older file and code), or a keyboard whose firmware can't:
+// the switch stays as it is.
 import { AK, SOCD, DKS, dksBits, encodeSoulKey, decodeSoulKey, decodeAk, AK_SIZE, NUM_AK, NUM_MACRO_NODES, MACRO_NODE_SIZE, GAMEPAD_OPTIONS_SIZE, OPT, withOption } from "./protocol.mjs";
 import { withoutRetiredKey } from "./tournoff.mjs";
 import { POLL_BITS } from "./polling.mjs";
@@ -99,7 +104,10 @@ export async function collect(kb, p, { N, layers, gameKeys, v208, echoGuard, pro
   // 3.0: the travel curve the depths are on (switchpick.mjs; 0 = standard)
   out.sw = (await opt(async () => (await kb.cmd(CMD_TRAVEL, 0))[1])) || 0;
   // 2.10: live-learning lock and trim (older firmware refuses it)
-  out.learn = await opt(async () => { const l = await kb.learn(); return p < l.profiles ? { locked: !!((l.locked >> p) & 1), trim: l.trim[p] || 0 } : null; });
+  const ln = await opt(() => kb.learn());
+  out.learn = ln && p < ln.profiles ? { locked: !!((ln.locked >> p) & 1), trim: ln.trim[p] || 0 } : null;
+  // 2.18: every key adjusts itself in this profile (null: this firmware can't)
+  out.adjust = ln && ln.adjusts && p < ln.profiles ? !!((ln.adjustOn >> p) & 1) : null;
   return out;
 }
 
@@ -163,6 +171,8 @@ export function normalise(o) {
     // format 2 (null: not in the file, left as it is on the keyboard)
     ak: null, macros: null, tick: null, gamepad: null, echo: bool(o.echo), floor: bool(o.floor), floorUnits: o.floorUnits >= 1 ? clamp(o.floorUnits, 1, 128) : null,
     sw: o.sw >= 8 ? clamp(o.sw, 8, 255) : 0, learn: null,
+    // firmware 2.18: every key adjusts itself (null: not in it, the switch stays as it is)
+    adjust: bool(o.adjust),
   };
   if (o.ak != null) {
     if (!Array.isArray(o.ak) || o.ak.length > 64) throw new Error("This backup is damaged (advanced keys).");
@@ -383,6 +393,8 @@ export function pack(o, { caps = null, travelUm = 4000 } = {}) {
   }
   // After 3.1.1: the pairs Quick Stop is on for
   if (o.qs?.mask && o.qs.pairs) { b.push(0x51); for (const p of o.qs.pairs) b.push(...(p || [255, 255])); }
+  // 4.0: every key adjusts itself, or not (left out when the keyboard it was made on can't)
+  if (typeof o.adjust === "boolean") b.push(0x41, o.adjust ? 1 : 0);
   return Uint8Array.from(b, (v) => v & 255);
 }
 export function unpack(u) {
@@ -408,6 +420,7 @@ export function unpack(u) {
     from = { board: "", layout: "", caps, travelUm };
   }
   if (o.qs && u[i] === 0x51) { i++; o.qs.pairs = [0, 1, 2, 3].map(() => [take(), take()]); }
+  if (u[i] === 0x41) { i++; o.adjust = take() === 1; }
   return { kind: "profile", ...normalise(o), ...(from && { from }) };
 }
 
@@ -522,6 +535,7 @@ export function describeChanges(cur, next, words, pairs = cur.qs?.pairs) {
   const onOff = (v) => (v ? "on" : "off");
   const flip = (name, a, b) => { if (a !== null && a !== undefined && b !== null && b !== undefined && a !== b) out.push(`${name} ${onOff(a)} → ${onOff(b)}`); };
   flip("Lowest point mode", cur.lowest, next.lowest);
+  flip("Every key adjusts itself", cur.adjust, next.adjust);
   flip("Neighbour guard", cur.guard, next.guard);
   if (next.qs && cur.qs) {
     const on = (mask, list) => [0, 1, 2, 3].filter((i) => (mask >> i) & 1 && (!list || list[i])).map((i) => (list ? [...list[i]].sort((x, y) => x - y) : [i]));
@@ -630,6 +644,8 @@ export async function applyProfile(kb, p, o, cur, { gameKeys, v208, whole = fals
     await kb.setDepthFloor(p, o.floor, o.floor ? (o.floorUnits && (whole || !others) ? o.floorUnits : now.floorUnits) : 0);
   }
   if (has("learn")) await kb.setLearn(p, o.learn.locked, o.learn.trim);
+  // 2.18: only where it is in the backup and this firmware can (cur.adjust is null where it can't)
+  if (has("adjust")) await kb.setAdjust(p, o.adjust);
   return skipped;
 }
 
@@ -703,7 +719,7 @@ export function createShare(ctx, { kept = null, boards = async () => ({}) } = {}
         <div class="row" style="margin-top:8px"><input type="text" id="shpaste" placeholder="Paste a share code (${CODE_PREFIX}…)" aria-label="Share code to load"><button id="shcheck">Check it</button></div>
       </details>
       <details class="tuck" id="shwhat" data-fold="shwhat"><summary>What is in a backup</summary><p class="note">Every profile: actuation and Rapid Trigger, how each key fires, dead zones, the keymap, SOCD pairs, game keys, tap-hold and toggle keys,
-        macros and other advanced keys, Lowest point mode${ctx.v208 ? ", neighbour guard" : ""}${ctx.echoGuard ? ", Echo Guard" : ""}, gamepad buttons and the tick rate. The whole-keyboard backup also keeps the lighting and the keyboard options.
+        macros and other advanced keys, Lowest point mode${ctx.adjusts ? ", whether every key adjusts itself" : ""}${ctx.v208 ? ", neighbour guard" : ""}${ctx.echoGuard ? ", Echo Guard" : ""}, gamepad buttons and the tick rate. The whole-keyboard backup also keeps the lighting and the keyboard options.
         Not kept: calibration (it belongs to this keyboard's switches) and the polling rate. On a keyboard with other keys every setting goes to the same key; keys it doesn't have are left out. Files and codes from older versions still load.</p></details>
       <div class="f8-undo ${undo ? "" : "hidden"}" id="shundorow"><button id="shundo">Undo</button><span class="note">${esc(undo?.what || "")}</span></div>`;
     box.querySelectorAll("details[data-fold]").forEach((d) => { d.open = open.has(d.dataset.fold); });
