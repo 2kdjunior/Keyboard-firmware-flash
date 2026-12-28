@@ -17,6 +17,7 @@
  * settings ask for a press, meant or not); down to the firm point. The first
  * two are false presses (`wrong` at the end), the third are brushes the
  * keyboard can still tell from a press only by waiting to see them stop.
+ * SHOW=1: each press of another key, and when.
  * VMIN=, VMAX=: at other speeds than 20 to 150 mm/s. DEEPEST=: down to that
  * many mm instead of 0.3.
  */
@@ -77,6 +78,7 @@ int main(int argc, char **argv) {
         }
         run_ms(rf(8, 20));
         memset(changes, 0, sizeof(changes));
+        const double began = t_now;
         if (w == DRAG) {
           go(nb, rf(2.5, 3.8), rf(100, 350));
           run_ms(rf(0, 4));
@@ -116,8 +118,16 @@ int main(int argc, char **argv) {
           go(j, 0, 100);
         run_ms(fmax(hand[k].move, hand[nb].move) / 1000 + 15);
         for (int j = 0; j < NKEYS; j++)
-          other += j != k && !(w == DRAG && j == nb) &&
-                   !(w == KNOCK && j >= first && j < first + 6) && changes[j];
+          if (changes[j] && j != k && !(w == DRAG && j == nb) &&
+              !(w == KNOCK && j >= first && j < first + 6)) {
+            other++;
+            if (getenv("SHOW"))
+              printf("  key %d at %.1f ms, touch %d of key %d, %.2f mm (from "
+                     "%.1f ms on), lights %.0f, rest %+d, reads %+d\n",
+                     j, changed_at[j] / 1e3, m, k, to, began / 1e3, led,
+                     key_matrix[j].adc_rest_value - 1300 - (j * 37) % 97,
+                     key_matrix[j].adc_filtered - key_matrix[j].adc_rest_value);
+          }
       }
       printf("%-13s %-9s", s.name, ways[w]);
       for (int c = 0; c < CLASSES; c++)

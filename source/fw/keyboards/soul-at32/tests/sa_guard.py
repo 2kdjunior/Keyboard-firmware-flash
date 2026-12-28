@@ -24,7 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 OUT = os.environ.get("OUT", "/tmp/sa_guard")
 
-# us after the finger is really there, mean of 60 strokes, seed 1, noise 1.5,
+# us after the finger is really there, mean of 60 strokes or more, seed 1, noise 1.5,
 # at 50 / 150 / 350 mm/s: (press, let-go, press again;
 # a plain key has no press again)
 DELAY = {
@@ -53,7 +53,16 @@ MORE, PLUS = 1.3, 80
 # Pressed of 1,000 touches with the noise of a usual board: brush, dead stop,
 # drag, shift, knock. (3.1.1 in this test: 130 158 118 160 for the first four
 # with the defaults, 92 104 50 70 with the keen settings' lowest point)
-BRUSH = {"defaults": (60, 80, 60, 70, 110), "keen": (30, 30, 30, 30, 30), "keen, lowest": (25, 25, 25, 25, 30)}
+# (Dead stop and shift with the defaults and the lowest point: set anew when the
+# branches of round 9 were joined, from 6,000 to 12,000 touches each: 82, 65, 41
+# and 29, and in 3.1.1 159, 150, 95 and 82, and about twice what 500 touches differ
+# by. The 80, 70, 25 and 25 up to then were measured on the early press alone. The
+# joined code never had them, and nobody saw it: this guard read no line for a while)
+BRUSH = {"defaults": (60, 110, 60, 90, 110), "keen": (30, 30, 30, 30, 30), "keen, lowest": (25, 60, 25, 45, 30)}
+# So many knocks on six keys with the keen settings, and no other key presses.
+# (Lights that changed as a finger let go took the key's rest down with it, and it
+# pressed by itself: 26 of 10,000 on the X68, 9 on the ML2. 3.1.1: none)
+KNOCKS = 5000
 # ... of those that never were at the point, or never fast enough there
 NEVER, SLOW = 4, 24
 # Two keys at once with the default settings (sa_tails_test.c: diagonals, one down
@@ -97,8 +106,11 @@ def delay(board):
     env = {"SPEEDS": "50,150,350"} | ({} if len(want) > 1 else {"KIND": "2"})
     if board != "ml2":
         env["WIRING"] = board
+    # (240 strokes where it is quick: a stroke that falls into a change of the lights
+    # waits for it, up to 6 ms on the X68, and two of those in 60 are 150 us more)
+    n = 60 if len(want) > 1 else 240
     got, name = {}, ""
-    for line in run("sa_delay_test", 60, 1, JSON="1", **env).splitlines():
+    for line in run("sa_delay_test", n, 1, JSON="1", **env).splitlines():
         if line.startswith("{"):
             got.setdefault(name.rsplit(", ", 1)[0], []).append(json.loads(line))
         else:
@@ -106,13 +118,13 @@ def delay(board):
     if "--print" in sys.argv:
         print(f'    "{board}": {{')
         for kind, rows in got.items():
-            v, n = [round(x["mean"]) for x in rows], len(rows) // 3
-            print(f'        "{kind}": ({", ".join(str(tuple(v[i * n:i * n + n])) for i in range(3))}),')
+            v, m = [round(x["mean"]) for x in rows], len(rows) // 3
+            print(f'        "{kind}": ({", ".join(str(tuple(v[i * m:i * m + m])) for i in range(3))}),')
         print("    },")
         return
     for kind, by_speed in want.items():
         rows, a = got.get(kind, []), len(by_speed[0])
-        ok(len(rows) == 3 * a and all(x["n"] == 60 for x in rows), f"{board}, {kind}: every stroke is there")
+        ok(len(rows) == 3 * a and all(x["n"] == n for x in rows), f"{board}, {kind}: every stroke is there")
         ok(not sum(x["wrong"] for x in rows), f"{board}, {kind}: none missing, none too many")
         for i, x in enumerate(rows):
             was = by_speed[i // a][i % a]
@@ -135,6 +147,13 @@ def brush():
         ok(float(all_) <= most and never <= NEVER and slow <= SLOW and not other,
            f"{kind}, {way}: {all_} of 1,000 press (at most {most}), {never:.0f} never at the point, {slow:.0f} too slow{other}")
     ok(seen == 15, f"all 15 lines are there ({seen})")
+    knocks("ml2")
+
+
+def knocks(board):
+    env = {"WIRING": board} if board != "ml2" else {}
+    line = run("sa_brush_test", KNOCKS, 11, KIND="4", WAY="4", **env)
+    ok("keen" in line and "OTHER" not in line, f"{board}, keen: {KNOCKS} knocks, no other key pressed")
 
 
 def keen(board):
@@ -149,6 +168,7 @@ def keen(board):
     of_1000 = bad_ones * 1000 / (n * max(rows, 1))
     ok(of_1000 <= KEEN[board], f"{board}, keen: {of_1000:.1f} of 1,000 that stop short of the point, or are too slow for "
                                f"the early one, press (at most {KEEN[board]})")
+    knocks(board)
 
 
 def two(board):

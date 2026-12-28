@@ -452,6 +452,7 @@ static int32_t live16, live_shift;
 #define live_shift 0
 #endif
 #define LIVE_SHIFT_MIN 40
+#define LIVE_SHIFT_MOST (64 * 16)
 // The address being worked on, and how far its resting keys usually are from
 // the common movement (x16): their rests may all be a few counts off the
 // same way
@@ -486,6 +487,7 @@ static struct {
   uint8_t still; // ... the last of them without movement
   uint8_t wait;  // scans until the next one may begin
   uint8_t ms;    // when `from` last went on
+  uint8_t again; // ms after a small one that was none: a second is no start
   int32_t by;    // how far it had gone when it last moved
   int32_t from;  // follows cm16 slowly (x16): lights that breathe are no shift
   int16_t last[NUM_KEYS]; // the readings when it last moved
@@ -500,6 +502,8 @@ static struct {
 #define SHIFT_NOT 32
 // Up to this many counts more or less than the others are noise
 #define SHIFT_SAME 2
+// Less than this is what lights do (about 25 counts)
+#define SHIFT_LIGHTS 32
 // A pressed key that came up more than this meanwhile is being let go
 #define SHIFT_UP 5
 #endif
@@ -2076,6 +2080,7 @@ MATRIX_COLD static void matrix_shift_frame(void) {
     if (sh.ms != ms) {
       sh.ms = ms;
       sh.from += (off + 16) >> 5;
+      sh.again -= sh.again != 0;
     }
     sh.wait -= sh.wait != 0;
     if (!sh.wait && (off > SHIFT_SLOW || off < -SHIFT_SLOW))
@@ -2097,7 +2102,8 @@ MATRIX_COLD static void matrix_shift_frame(void) {
     // (Of two readings, against the noise)
     const int16_t v = (int16_t)(((raw + was - (cm16 >> 3)) >> 1) -
                                 (rests ? rest : km->adc_filtered));
-    own[i] = (int16_t)(v * 2 + (!rests && was - raw > SHIFT_UP));
+    // (Bit 0: a finger may be on it, bit 1: it is on its way up)
+    own[i] = (int16_t)(v * 4 + (rests ? 0 : was - raw > SHIFT_UP ? 3 : 1));
     uint32_t j = n++;
     for (; j && d[j - 1] > v; j--)
       d[j] = d[j - 1];
@@ -2127,16 +2133,19 @@ MATRIX_COLD static void matrix_shift_frame(void) {
   sh.on = sh.still = 0;
   sh.by = 0;
   if (none) {
-    // (So little may be the start of one)
-    sh.wait = all < 5 ? 2 : SHIFT_NOT;
+    // (So little may be the start of one. Not twice in a row: under a hand the
+    // keys of one address can stay away from the others, and with a new one
+    // every few scans the rest of the keys were hardly worked on)
+    sh.wait = all < 5 && !sh.again ? 2 : SHIFT_NOT;
+    sh.again = 8;
     if (all >= 5)
       sh.from = cm16;
     return;
   }
   live16 = sh.from = cm16 = to;
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
-    const bool up = own[i] & 1;
-    int32_t o = (own[i] >> 1) - by;
+    const bool up = own[i] & 2;
+    int32_t o = (own[i] >> 2) - by;
     uint32_t more = 0;
     if (o > near || o < (up ? 0 : -near)) {
       // A finger's, and how much of it is not known. For one on its way up a
@@ -2144,6 +2153,14 @@ MATRIX_COLD static void matrix_shift_frame(void) {
       // too low is a key that looks pressed
       o = 0;
       more = up ? (uint32_t)all / 4 : 0;
+    } else if (o < 0 && (own[i] & 1) &&
+               (all < SHIFT_LIGHTS || mf2_key[i].trend < 16)) {
+      // It came up a little: its sensor or the finger. The rest stays: taken
+      // down with a finger that let go, it was up to 11 counts too low, and a key
+      // with a very shallow point pressed by itself until the rest was found.
+      // (In a large one a key that was going down goes by its sensor: with 60
+      // counts less it would be let go and press again)
+      more = (uint32_t)-o;
     }
     if (o > SHIFT_SAME || o < -SHIFT_SAME || more)
       matrix_rebase_key(i, o, more, false);
@@ -2578,6 +2595,12 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
   intent_state[i].sure = false;
   if (j == live_n || !live[j].track.on || !soul_intent_on(k) ||
       intent_state[i].phase != INTENT_IDLE) {
+#if defined(MATRIX_LIVE_TURN_US)
+    // (3 counts over its floor: noise that doubled at once was as fast, and the
+    // floor still that of before)
+    if (km->adc_filtered <= km->adc_rest_value + noise_floor[i] + MT_SPARE)
+      return UINT32_MAX;
+#endif
 #if defined(MT_ALONE)
     // (No key is read live: matrix_track.h)
     if (!lp && now_us - live_last_us > MT_ALONE_US)
@@ -2696,7 +2719,11 @@ MATRIX_COLD static int32_t matrix_col_step(const uint8_t *keys, uint32_t n,
 #endif
   // (One that stays is no step: about 10 ms a count)
   *usual = (int16_t)(*usual + (mid > 0 ? 1 : -1));
-  return mid;
+  // (Further than lights go, and not every sensor, or no key would be worked on
+  // now: held while the keyboard calibrated, and let go. They read 450 counts
+  // under their rests, and the live readings of all keys were half of that too
+  // deep: keys that nobody touched pressed)
+  return mid > LIVE_SHIFT_MOST || mid < -LIVE_SHIFT_MOST ? 0 : mid;
 }
 #endif
 

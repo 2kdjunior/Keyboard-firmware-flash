@@ -84,10 +84,11 @@ static bool mt_slow = true;
 #else
 #define MT_ALONE(calm) (21 + ((calm) & 127) * 3 / 4)
 #endif
-// (... and 2 counts more: when the noise doubled at once, 10 keys that nobody
+// (... and 3 counts more: when the noise doubled at once, 10 keys that nobody
 // touched pressed in 23 s with a point of 0.1 mm, before the floor had learnt
-// it. It costs 70 us there: sa_guard.py noise)
-#define MT_SPARE 2
+// it, and with 2 more still 4 in half an hour. 3.1.1: none. It costs 100 us
+// there: sa_guard.py noise)
+#define MT_SPARE 3
 #else
 #define MT_HOLD(keys) (keys)
 #define MT_OTHERS 2
@@ -100,8 +101,9 @@ static bool mt_slow = true;
 // MT_OTHERS times as long was up to 0.8 ms later than 3.1.1 at 200 mm/s, with a
 // tenth of its accidental touches. So: the time of 3.1.1, and a trend of
 // MT_ALONE at least (more on a noisy key, by its level), which costs a real press
-// next to nothing and leaves many of those touches out. Not in Lowest point mode, which is as early as 3.1.1
-// without it. (Not set on a slow scan: it has nothing to win there)
+// next to nothing and leaves many of those touches out. Not in Lowest point
+// mode, which is as early as 3.1.1 without it. (Not set on a slow scan: it has
+// nothing to win there)
 #if defined(MT_ALONE)
 #define MT_ALONE_US 2000u
 #endif
