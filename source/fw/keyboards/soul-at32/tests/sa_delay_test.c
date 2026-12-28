@@ -18,7 +18,7 @@
  * OTHER=1: another key is held down meanwhile, OTHER=2: goes up and down all
  * the time at 250 mm/s.
  * HELD=n: n other keys are held down meanwhile; BUSY=1: another key is tapped
- * all the time.
+ * all the time; HOLD=ms: how long each key is held (3 to 20 ms).
  */
 #if !defined(SA_LIVE_MAIN)
 #define SA_LIVE_MAIN live_main
@@ -125,7 +125,16 @@ static void learn_strokes(const settings_t *s) {
              soul_lp_learned[learners[j]].firm, soul_lp_learned[learners[j]].rest);
 }
 static bool wad_held;
+// GAME=1: the keys of a game, as often as they are pressed there. GAME=2: any
+// key, right after some of those (one that is not played with)
+static int game;
+static int game_key(void) {
+  static const uint8_t keys[] = {K_W, K_A, K_A, K_A, K_D, K_D, K_D, K_S, K_W, K_E, 40};
+  return keys[rn(sizeof(keys))];
+}
 static int a_key(const settings_t *s) {
+  if (game == 1)
+    return game_key();
   for (;;) {
     const int k = s->lowest ? learners[rn(sizeof(learners))] : (int)rn(NKEYS);
     if (!wad_held || (k != K_W && k != K_A && k != K_D))
@@ -244,6 +253,7 @@ int main(int argc, char **argv) {
     const settings_t *s = &kinds[i];
     start(s, seed);
     learn_strokes(s);
+    game = getenv("GAME") ? atoi(getenv("GAME")) : 0;
     wad_held = getenv("WAD");
     if (wad_held) {
       go(K_W, 3, 200), go(K_A, 3.2, 200), go(K_D, 2.9, 200);
@@ -257,6 +267,7 @@ int main(int argc, char **argv) {
     }
     held = getenv("HELD") ? atoi(getenv("HELD")) : 0;
     busy = getenv("BUSY") != NULL;
+    const double hold = getenv("HOLD") ? atof(getenv("HOLD")) : 0;
     for (int j = 0; j < held && j < HELD_MOST; j++) {
       hand[others[j]].trem = 0.01;
       go(others[j], 3, 100);
@@ -275,6 +286,15 @@ int main(int argc, char **argv) {
         while ((other && k % COLS == 1) || taken(k)) // (its address)
           k = a_key(s);
         double filt;
+        for (int g = 0; g < 4 && game == 2; g++) {
+          const int o = game_key();
+          if (o == k || taken(o))
+            continue;
+          go(o, 3, 250);
+          run_ms(hand[o].move / 1000 + 5);
+          go(o, 0, 250);
+          run_ms(hand[o].move / 1000 + 5);
+        }
         run_ms(rf(5, 30));
         // Down
         const double a = t_now;
@@ -288,7 +308,7 @@ int main(int argc, char **argv) {
           add(&press, c - x, filt > 0 ? filt - x : -1e9, c);
         while (t_now < hand[k].t0 + hand[k].move)
           step_scan();
-        run_ms(rf(3, 20));
+        run_ms(hold > 0 ? hold : rf(3, 20));
         if (!up) {
           go(k, 0, v);
           const int off = pt - (pt / 2 < 6 ? pt / 2 : 6);

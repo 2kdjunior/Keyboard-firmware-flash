@@ -102,9 +102,16 @@ SECTIONS
     . = ALIGN(4);
   } >FLASH_A
 
+  /* (The big ones first: the first function that does not fit leaves the rest of
+     FLASH_A empty, and one of 944 bytes made FLASH_B run over) */
   .text_a :
   {
     . = ALIGN(4);
+    *(.text.rgb_task .text.sa_command .text.matrix_scan_key .text.soul_command)
+    *(.text.run_passes .text.command_process .text.sw_find .text.tud_task_ext)
+    *(.text.sa_chain_start .text.sa_learn_task .text.intent_step_cfm*)
+    *(.text.soul_init .text.advanced_key_process .text.layout_process_key)
+    *(.text.dcd_int_handler .text.soul_layout_task .text.sl_command)
     *(.text)
     *(.text*)
     *(.glue_7)

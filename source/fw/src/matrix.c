@@ -419,7 +419,8 @@ typedef struct {
   uint32_t us;   // when its last worked-on reading was taken
   int16_t err;   // ... that reading minus the filtered value
   uint8_t fresh; // live readings since its last turn (up to 255)
-  bool moving;
+  bool moving : 1;
+  uint8_t busy : 7; // ms it still counts as moving (LIVE_BUSY_MS)
   track_t track; // where it is and how fast it goes (matrix_track.h)
 #if defined(MATRIX_LIVE_TURN_US)
   uint32_t track_us; // the last reading that went into it
@@ -428,11 +429,50 @@ typedef struct {
   bool fast; // matrix_live_fast
 #endif
 } live_t;
+// A key that moved this long ago still goes before keys that are only held
+#if !defined(LIVE_BUSY_MS)
+#define LIVE_BUSY_MS 30
+#endif
 static live_t live[LIVE_MAX];
 static uint8_t live_key[LIVE_MAX];
+#if !defined(ANALOG_LIVE_FAST)
+static uint8_t live_ms; // when it last counted `busy` down
+#endif
 static uint8_t live_n;
 // The list changed: tell the driver
 static bool live_changed;
+//--------------------------------------------------------------------+
+// How surely each key is pressed (4.0)
+//
+// A press near the top waits a moment until it is no finger that only brushed
+// the key: 0.2 to 1.5 ms, the one long wait left. How long it has to be goes by
+// how often that happens, and that is a matter of the hand, not the keyboard. So
+// each key counts its strokes: one that went on down (TRUST_REAL) is one more, a
+// touch that was nearly as fast as a press and turned back takes TRUST_TOUCH of
+// them away. From TRUST_HALF on the wait is half as long, from TRUST_QUARTER on
+// a quarter (not on a slow scan): only a key that is touched like that less
+// than once in a hundred strokes gets there and stays there. Never longer than
+// before. In RAM only: every key starts careful.
+//--------------------------------------------------------------------+
+#if !defined(MATRIX_NO_TRUST)
+#define MATRIX_TRUST 1
+#define TRUST_REAL 48 // 0.75 mm
+#define TRUST_TOUCH 64
+#if !defined(TRUST_HALF) // (the checks: 0, every key as sure as can be)
+#define TRUST_HALF 48
+#endif
+#if defined(MATRIX_FILTER2) && MATRIX_FILTER2 > 550
+// (A slow scan: 0.3 ms between two readings. A quarter is one reading less, and a
+// press at half of the speed limit went by the early point: sa_guard.py slow)
+#undef TRUST_QUARTER
+#elif !defined(TRUST_QUARTER)
+#define TRUST_QUARTER 96
+#endif
+#define TRUST_MOST 160
+// This stroke went on down / was nearly as fast as a press at its point
+#define TRUST_WENT 1
+#define TRUST_TOUCHED 2
+#endif
 #if defined(MT_ALONE)
 // When the last live reading was worked on
 static uint32_t live_last_us;
@@ -2486,6 +2526,28 @@ static int32_t matrix_over_rest(uint32_t i) {
          16;
 }
 
+#if defined(MATRIX_TRUST)
+/**
+ * @brief Count a key's stroke: once it is far enough down, or once it is back
+ * at the top without. (A slow one can be off the list in between)
+ */
+MATRIX_COLD static void matrix_trust(uint32_t i) {
+  const key_state_t *const km = &key_matrix[i];
+  intent_state_t *const st = &intent_state[i];
+  if (km->distance >= TRUST_REAL) {
+    if (!(st->trust_now & TRUST_WENT) && st->trust < TRUST_MOST)
+      st->trust++;
+    st->trust_now = TRUST_WENT;
+  } else if (km->adc_filtered <= km->adc_rest_value + 1u) {
+    if (st->trust_now == TRUST_TOUCHED)
+      st->trust = (uint8_t)M_MAX(st->trust - TRUST_TOUCH, 0);
+    st->trust_now = 0;
+  }
+}
+#else
+#define matrix_trust(i) ((void)0)
+#endif
+
 /**
  * @brief Live read: after a key's turn in the scan, on or off the list
  *
@@ -2494,6 +2556,7 @@ static int32_t matrix_over_rest(uint32_t i) {
 MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
                                          uint32_t now_us, int32_t err) {
   uint32_t j = matrix_live_index(key);
+  matrix_trust(key);
   if (!want) {
     if (j < live_n) {
       live_n--;
@@ -2536,6 +2599,7 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     live[j].track_us = now_us;
 #endif
     live[j].moving = !moving;
+    live[j].busy = 0;
 #if defined(SA_USB_LOCK)
     live[j].fast = false;
 #endif
@@ -2544,6 +2608,8 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     live[j].moving = moving;
     live_changed = true;
   }
+  if (moving)
+    live[j].busy = LIVE_BUSY_MS;
   live[j].us = now_us;
   live[j].err = (int16_t)err;
 }
@@ -2698,6 +2764,18 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
     return f->trend < MT_MOVING ? UINT32_MAX : us * MT_OTHERS;
   }
   const int32_t speed = t->w * steep;
+#if defined(MATRIX_TRUST)
+  if (speed >= limit - limit / 4 && x > 0 &&
+      matrix_distance(i, (uint16_t)(km->adc_rest_value + x)) >=
+          soul_intent_point(k))
+    intent_state[i].trust_now |= TRUST_TOUCHED;
+  if (intent_state[i].trust >= TRUST_HALF)
+    us /= 2;
+#if defined(TRUST_QUARTER)
+  if (intent_state[i].trust >= TRUST_QUARTER)
+    us /= 2;
+#endif
+#endif
   // The floor is the noise and as much again for a finger that brushes the
   // key. One that is really fast is hardly that: half (all of the noise). From
   // 8 units/ms on (125 mm/s) with the default limit of 6, later with a lower
@@ -3669,41 +3747,72 @@ matrix_scan_turn(const uint8_t *keys, uint32_t n, uint32_t now_us,
   matrix_live_shift(keys, n);
 }
 
+// Rapid Trigger + looks for a held key that is let go before it rises: while
+// nothing moves it reads such a key as often as one that does
+// (SOUL_RTP_WANTS(key), soul_rtp.h)
+#if !defined(SOUL_RTP_WANTS)
+#define SOUL_RTP_WANTS(key) false
+#endif
+
 /**
  * @brief Live read: tell the driver which keys, and how often
+ *
+ * While a key moves, or did a moment ago, the ones that are only held leave the
+ * readings to it: with W and shift down the X68 HE read a key that moves every
+ * third time only, and let it go 1 ms later. They are read with their column
+ * meanwhile, and one that starts to rise is back at once. A key that is up and
+ * on the list may just be starting: it stays. (ANALOG_LIVE_FAST: the driver
+ * itself does that)
  */
 MATRIX_COLD static void matrix_live_send(void) {
   live_changed = false;
-  bool moving = false;
+  uint8_t keys[LIVE_MAX];
+  uint32_t n = 0;
+  bool any = false, moving = false;
+#if !defined(ANALOG_LIVE_FAST)
+  uint32_t busy = 0;
+  const uint8_t passed = (uint8_t)((uint8_t)timer_read() - live_ms);
+  live_ms += passed;
+#endif
+  for (uint32_t j = 0; j < live_n; j++) {
+    any |= live[j].moving;
+    moving |= live[j].moving || SOUL_RTP_WANTS(live_key[j]);
+#if !defined(ANALOG_LIVE_FAST)
+    const uint32_t left = live[j].busy;
+    live[j].busy = left > passed ? (left - passed) & 0x7Fu : 0;
+    busy |= live[j].busy;
+#endif
+  }
+#if defined(ANALOG_LIVE_FAST)
+  // The moving ones first, and how many: the driver reads those more often
+  for (uint32_t pass = 0; pass < 2; pass++) {
+    for (uint32_t j = 0; j < live_n; j++)
+      if ((any ? live[j].moving : SOUL_RTP_WANTS(live_key[j])) == !pass)
+        keys[n++] = live_key[j];
+    if (!pass)
+      analog_live_fast(n);
+  }
+#else
+  (void)any;
 #if defined(SA_USB_LOCK)
   // The fast ones, a bit each from bit 8 on: the driver reads them in step with
   // the PC. None with another one on its way, which would be read less often
   uint32_t fast = 0;
   bool slow = false;
-  for (uint32_t j = 0; j < live_n; j++) {
-    moving |= live[j].moving;
-    slow |= live[j].moving && !live[j].fast;
-    fast |= (uint32_t)live[j].fast << (8 + j);
-  }
-  analog_live_set(live_key, live_n, (moving ? 1u : 2u) | (slow ? 0 : fast));
-#else
-  for (uint32_t j = 0; j < live_n; j++)
-    moving |= live[j].moving;
-#if defined(ANALOG_LIVE_FAST)
-  // The moving ones first, and how many: the driver reads those more often
-  uint8_t keys[LIVE_MAX];
-  uint32_t n = 0;
-  for (uint32_t j = 0; j < live_n; j++)
-    if (live[j].moving)
-      keys[n++] = live_key[j];
-  analog_live_fast(n);
-  for (uint32_t j = 0; j < live_n; j++)
-    if (!live[j].moving)
-      keys[n++] = live_key[j];
-#else
-  const uint8_t *const keys = live_key;
-  const uint32_t n = live_n;
 #endif
+  for (uint32_t j = 0; j < live_n; j++) {
+    if (busy && !live[j].busy && key_matrix[live_key[j]].is_pressed)
+      continue;
+#if defined(SA_USB_LOCK)
+    slow |= live[j].moving && !live[j].fast;
+    fast |= (uint32_t)live[j].fast << (8 + n);
+#endif
+    keys[n++] = live_key[j];
+  }
+#endif
+#if defined(SA_USB_LOCK)
+  analog_live_set(keys, n, (moving ? 1u : 2u) | (slow ? 0 : fast));
+#else
 #if defined(SA_LIVE_EVEN)
   // (More keys down than fingers: a hand or the desk. The main loop of the
   // slower chips has enough to do with them)

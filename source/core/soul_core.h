@@ -255,6 +255,11 @@ typedef struct {
   // `still`: the struct does not grow (88 bytes, RAM on the 64 KB Keychron
   // builds).
   bool repress;
+  // How surely this key is pressed (matrix.c matrix_trust, 4.0), in the padding
+  // after `repress`: strokes that went on down less touches that turned back,
+  // and what this stroke was so far (TRUST_WENT, TRUST_TOUCHED)
+  uint8_t trust;
+  uint8_t trust_now;
   uint32_t still_us;
   // When the current press started (a press from INTENT_DOWN; the hold
   // guard counts from it)
