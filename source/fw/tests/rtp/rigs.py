@@ -603,11 +603,374 @@ def ch58x(root, build, slow=None):
                     root / "build" / build / "firmware.elf")
 
 
+class CodeClock:
+    """In front of a chip test that counts every instruction in Python
+    (`attr`, read and set to 0 by the test): counted in C"""
+    _st = None
+
+    def swap(self, uc, pc_reg, begin=1, end=0):
+        st = fast.native(uc, pc_reg, code=True, begin=begin, end=end)
+        if st is not None:
+            self._st = st
+        return st
+
+
+def code_hooks():
+    """As block_hooks(), for the functions called for every instruction"""
+    from unicorn import UC_HOOK_CODE
+    from unicorn.unicorn_py3 import unicorn as U
+    seen, first = [], U.Uc.hook_add
+
+    def spy(self, kind, fn, *a, **k):
+        h = first(self, kind, fn, *a, **k)
+        if kind == UC_HOOK_CODE and not a and not k:
+            seen.append((self, h))
+        return h
+    U.Uc.hook_add = spy
+    return seen, lambda: setattr(U.Uc, "hook_add", first)
+
+
+class TaskRig(Rig):
+    """A keyboard whose test calls the main loop's functions in turn, timed
+    by the instructions they take"""
+    kind = "timed"
+
+    def read(self, a, n): return self.uc.mem_read(a, n)
+    def write(self, a, d): self.uc.mem_write(a, bytes(d))
+
+
+def keychron(root, build, slow=None):
+    """keychron-*: tools/check_keychron_quick_emu.py (its loop(): analog_task
+    and matrix_scan in turn, the scan's interrupts in between; 1.25 cycles an
+    instruction at 72 MHz). command_task is called for a command."""
+    elf = root / "build" / build / "firmware.elf"
+    mod = load(root, "tools/check_keychron_quick_emu.py", elf, "only=0")
+    from unicorn.arm_const import UC_ARM_REG_PC
+    S = mod.S
+
+    class Chip(CodeClock, mod.Chip):
+        @property
+        def n(self):
+            return self._st.count if self._st is not None else self.__dict__.get("_n", 0)
+
+        @n.setter
+        def n(self, v):
+            if self._st is not None:
+                self._st.count = v
+            else:
+                self.__dict__["_n"] = v
+
+    seen, undo = code_hooks()
+    try:
+        c = Chip(tau=1.0, noise=1.0, quick_noise=1.0, spread=30)
+    finally:
+        undo()
+    if c.swap(c.uc, UC_ARM_REG_PC) is not None:
+        for uc, h in seen:
+            if uc is c.uc:
+                uc.hook_del(h)
+    c.main("analog_init")
+    c.main("matrix_init")
+    c.loop(20)
+
+    class R(TaskRig):
+        name, uc = build, c.uc
+        note = ("check_keychron_quick_emu.py: analog_task and matrix_scan in turn with the scan's interrupts, "
+                "72 cycles a us, 1.25 cycles an instruction, noise 1 count")
+        sizes_ = sizes(elf, "rtp_slots")
+
+        def now(self): return c.t / mod.MHZ
+        def run(self, us): c.loop(us / 1000)
+        def set(self, k, counts): c.level[k] = self.level0[k] - counts      # (a press lowers it)
+
+        def command(self, *data, most_ms=0):
+            uc = c.uc
+            uc.mem_write(S["in_buf"], bytes(data).ljust(64, b"\0"))
+            uc.mem_write(S["out_buf"], bytes(64))
+            uc.mem_write(S["command_response_pending"], b"\0")
+            uc.mem_write(S["command_request_pending"], b"\1")
+            ctx = uc.context_save()
+            c.call("command_task", keep_sp=True)
+            uc.context_restore(ctx)
+            assert not uc.mem_read(S["command_request_pending"], 1)[0], "command_task took the command"
+            uc.mem_write(S["command_response_pending"], b"\0")
+            out = bytes(uc.mem_read(S["out_buf"], 64))
+            return out if out[0] == data[0] else None
+
+        def meter_begin(self):
+            c.live_seen = []
+            self._m = c.frames(), c.t
+
+        def meter_end(self, k):
+            n, t = self._m
+            frames = c.frames() - n
+            us = (c.t - t) / mod.MHZ
+            mine = frames + sum(1 for x in c.live_seen if x[1] == k)
+            return us / frames if frames else None, us / mine if mine else None
+    r = R()
+    r.S, r.sizes = S, R.sizes_
+    r.level0 = list(c.level)
+    r.keys = tuple(k for k in Rig.keys if k not in mod.KNOB)
+    assert len(r.keys) == len(Rig.keys), "the test's keys are keys"
+    for _ in range(400):                    # (the start's half second of rest readings)
+        if r.key(0)[2] != 4095:
+            break
+        c.loop(5)
+    c.loop(30)
+    r.c = c
+    return r
+
+
+def nuphy(root, build, slow=None):
+    """soul-at32-nuphy: check_nuphy_emu.py's Play (the whole main loop, timed
+    by its instructions, register accesses and the SPI). That file runs its
+    checks when it is loaded, so its classes are taken from its text."""
+    import random
+    elf = root / "build" / build / "firmware.elf"
+    path = root / "fw/keyboards/soul-at32-nuphy/tests/check_nuphy_emu.py"
+    src = path.read_text()
+    cut = 'RUNNING = "analog_init"'
+    src = (src[:src.index(cut)] + cut + '\nSITES = {(k["adc"], k["pos"], k["ch"]): i for i, k in enumerate(KEYMAP)}\n'
+           + src[src.index("US, CPI, BUS, SPI_BITS"):src.index("W_, A_, FAR")])
+    sys.argv = [str(path), str(elf)]
+    g = {"__name__": "check_nuphy_emu", "__file__": str(path)}
+    exec(compile(src, str(path), "exec"), g)
+    from unicorn.arm_const import UC_ARM_REG_PC
+    CPI, US, FULL, SYMS = g["CPI"], g["US"], g["FULL"], g["SYMS"]
+    rng = random.Random(1)
+
+    class Play(CodeClock, g["Play"]):
+        pos = {}
+
+        @property
+        def t(self):
+            return self.__dict__["_t0"] + (self._st.count * CPI if self._st is not None else 0)
+
+        @t.setter
+        def t(self, v):
+            self.__dict__["_t0"] = v - (self._st.count * CPI if self._st is not None else 0)
+
+        def sensor(self, adc, pos, ch):
+            v = super().sensor(adc, pos, ch)
+            return v + round(rng.gauss(0, 1.0)) if v != 4000 else v
+
+        def start(self):
+            uc, add = self.uc, self.uc.hook_add
+
+            def hook_add(kind, fn, *a, **k):
+                if fn == self._tick and self.swap(uc, UC_ARM_REG_PC, k["begin"], k["end"]) is not None:
+                    return 0
+                return add(kind, fn, *a, **k)
+            uc.hook_add = hook_add
+            try:
+                return super().start()
+            finally:
+                uc.hook_add = add
+
+    b = Play().start()
+
+    class R(TaskRig):
+        name, uc, S = build, b.uc, SYMS
+        note = ("check_nuphy_emu.py's Play: the whole main loop, 216 cycles a us, 1.25 cycles an instruction, "
+                "6 a register, the SPI's own time; 1300 counts of travel, noise 1 count")
+
+        def now(self): return b.t / US
+        def run(self, us): b.play(us)
+
+        def set(self, k, counts):
+            if k not in b.travel:
+                b.travel[k] = lambda us, k=k: b.pos[k]
+            b.pos[k] = counts / FULL
+
+        def meter_begin(self):
+            self._m = b.r32(SYMS["spi_adc_frames"]), b.t / US
+
+        def meter_end(self, k):
+            n, t = self._m
+            frames = b.r32(SYMS["spi_adc_frames"]) - n
+            gap = b.every(k, t)[0]
+            return (b.t / US - t) / frames if frames else None, gap or None
+    r = R()
+    r.sizes = sizes(elf, "rtp_slots")
+    r.keys = tuple(k for k in Rig.keys if k in set(g["SITES"].values()))
+    assert len(r.keys) == len(Rig.keys), "the test's keys are keys"
+    for _ in range(400):
+        if r.key(0)[2] != 4095:
+            break
+        b.play(5000)
+    b.play(30000)
+    r.b = b
+    return r
+
+
+WOOTING = {  # build: its test, the scan's interrupt, us a scan (docs/SPEED-3.0-other-chips.md), cycles a us
+    "wooting-80he": ("check_80he_emu.py", "DMA1_Channel0_IRQHandler", 218, 200),
+    "wooting-60he-plus": ("check_60heplus_emu.py", "DMA0_Channel0_IRQHandler", 310, 120),
+}
+
+
+def wooting(root, build, slow=None):
+    """wooting-80he, wooting-60he-plus: their emulator has no clock and no
+    interrupts (check_80he_emu.py, scripts/wooting_live.py: the scan's
+    interrupt is run by hand, address after address). The same here, with a
+    clock that is the test's: an address takes a sixteenth of the scan time
+    measured on the board, and analog_task and matrix_scan are called once a
+    scan. What the firmware does with the readings is its own code; how fast
+    it would get around is not measured."""
+    import json
+    import random
+    import struct
+    from unicorn import UC_HOOK_CODE
+    from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC
+    file, isr, scan_us, mhz = WOOTING[build]
+    out = root / "build" / build
+    mod = load(root, f"fw/keyboards/{build}/tests/{file}", out)
+    matrix = json.loads((root / "fw/keyboards" / build / "keyboard.json").read_text())["analog"]["mux"]["matrix"]
+    n_in = len(matrix)
+    seen, undo = code_hooks()
+    try:
+        b = mod.Board(out)
+    finally:
+        undo()
+    s, uc = b.syms, b.uc
+    rng = random.Random(1)
+    depth = {}
+    DWT, RET = 0xE0001004, mod.RET
+
+    def value(a, i):
+        k = matrix[i][a] - 1
+        return 2048 + (round(k * 37 % 97 + depth.get(k, 0) + rng.gauss(0, 1.0)) if k >= 0 else 0)
+
+    if build == "wooting-80he":
+        def lines(): return b.shadow.get(mod.GPIOA + 0x14, 0) >> 8 & 0xF
+
+        def fill(v):
+            for n in range(2):                          # (two readings of each)
+                for i, x in enumerate(v):
+                    b.w16(s["adc_buffer"] + 2 * (n * 6 + i), x)
+            b.shadow[mod.DMA1_INTF0] = 1 << 5
+    else:
+        def lines():
+            o = b.shadow.get(mod.GPIOB + 0x0C, 0)
+            return (o & 3) | (o >> 10 & 3) << 2
+
+        def fill(v):
+            for i, x in enumerate(v):
+                b.w16(s["adc_buffer"] + 2 * i, 2400 + x - 2048)
+            b.w16(s["adc_buffer"] + 2 * n_in, 2400)     # (the reference reading)
+            b.shadow[mod.DMA0_INTF] = 1 << 1
+
+    def call(name, count=4_000_000):
+        uc.reg_write(UC_ARM_REG_LR, RET | 1)
+        uc.emu_start(s[name] | 1, RET, count=count)
+        assert uc.reg_read(UC_ARM_REG_PC) & ~1 == RET, f"{name} came back ({uc.reg_read(UC_ARM_REG_PC):#x})"
+
+    # The start, as the board's test does it, up to the matrix. From there the
+    # scan runs (by hand) while matrix_init learns the rests, as on the board.
+    h = [uc.hook_add(UC_HOOK_CODE, lambda u, a, sz, d: b.w8(s["adc_initialized"], 1),
+                     begin=s["analog_init"], end=s["analog_init"] + 0x400)]
+    tm = s["timer_ms"]
+    h.append(uc.hook_add(UC_HOOK_CODE, lambda u, a, sz, d: u.mem_write(
+        tm, struct.pack("<I", (struct.unpack("<I", bytes(u.mem_read(tm, 4)))[0] + 1) & 0xFFFFFFFF)),
+        begin=s["timer_read"], end=s["timer_read"]))
+    b.stop.add(s["matrix_init"])
+    b.run()
+    assert uc.reg_read(UC_ARM_REG_PC) & ~1 == s["matrix_init"] & ~1, "the start gets to the matrix"
+    for x in h + [x for u, x in seen if u is uc]:
+        uc.hook_del(x)
+    b.step = 0
+    loop = s["hid_task"] & ~1
+    stop = uc.hook_add(UC_HOOK_CODE, lambda u, a, sz, d: u.emu_stop(), begin=loop, end=loop)
+    clock = [float(struct.unpack("<I", bytes(uc.mem_read(tm, 4)))[0]) * 1000, 0]
+
+    def visit(watch=None):
+        a = lines()
+        if watch is not None and a == watch[0]:
+            watch[1].append(clock[0])
+        fill([value(a, i) for i in range(n_in)])
+        call(isr, 20000)
+        clock[0] += scan_us / 16
+        clock[1] += 1
+        b.shadow[DWT] = int(clock[0] * mhz) & 0xFFFFFFFF
+        uc.mem_write(tm, struct.pack("<I", int(clock[0] / 1000) & 0xFFFFFFFF))
+
+    pc = s["matrix_init"] | 1
+    for _ in range(400_000):
+        uc.emu_start(pc, 0xFFFFFFFF, count=2000)
+        pc = uc.reg_read(UC_ARM_REG_PC) | 1
+        if pc & ~1 == loop:
+            break
+        ctx = uc.context_save()
+        visit()
+        uc.context_restore(ctx)
+        b.log.clear()
+    assert pc & ~1 == loop, "the start gets to the main loop"
+    uc.hook_del(stop)
+
+    class R(TaskRig):
+        name, S = build, s
+        kind = "stepped"
+        note = (f"{file}'s board, stepped by the test: the scan's interrupt by hand, {scan_us / 16:.1f} us an address "
+                f"({scan_us} us a scan, as measured on the board), analog_task and matrix_scan once a scan; noise 1 count")
+        times = None
+
+        def now(self): return clock[0]
+
+        def run(self, us):
+            end = clock[0] + us - 1e-6
+            while clock[0] < end:
+                visit((self.at[0], self.times) if self.times is not None else None)
+                if clock[1] % 16 == 0:
+                    call("analog_task")
+                    call("matrix_scan")
+                    b.log.clear()
+
+        def set(self, k, counts): depth[k] = counts
+
+        def command(self, *data, most_ms=0):
+            uc.mem_write(s["in_buf"], bytes(data).ljust(64, b"\0"))
+            uc.mem_write(s["out_buf"], bytes(64))
+            uc.mem_write(s["command_response_pending"], b"\0")
+            uc.mem_write(s["command_request_pending"], b"\1")
+            call("command_task", 40_000_000)
+            assert not uc.mem_read(s["command_request_pending"], 1)[0], "command_task took the command"
+            uc.mem_write(s["command_response_pending"], b"\0")
+            out = bytes(uc.mem_read(s["out_buf"], 64))
+            return out if out[0] == data[0] else None
+
+        def meter_begin(self):
+            self.times = []
+            self._m = clock[0], struct.unpack("<I", bytes(uc.mem_read(s["adc_frame_count"], 4)))[0]
+
+        def meter_end(self, k):
+            t, n = self._m
+            frames = struct.unpack("<I", bytes(uc.mem_read(s["adc_frame_count"], 4)))[0] - n
+            v, self.times = self.times, None
+            return ((clock[0] - t) / frames if frames else None,
+                    (v[-1] - v[0]) / (len(v) - 1) if len(v) > 1 else None)
+    r = R()
+    r.uc = uc
+    r.sizes = sizes(out / "firmware.elf", "rtp_slots")
+    where = {matrix[i][a] - 1: (a, i) for i in range(n_in) for a in range(16) if matrix[i][a]}
+    r.keys = tuple(k for k in Rig.keys if k in where)
+    assert len(r.keys) == len(Rig.keys), "the test's keys are keys"
+    r.at = where[r.keys[0]]
+    r.run(30000)
+    r.b = b
+    return r
+
+
 def make(build, root, slow=None):
     if build in ("soul-ch32v", "soul-ch32v-96k"):
         return ch32v(root, build, slow)
     if build == "soul-ch58x":
         return ch58x(root, build, slow)
+    if build.startswith("keychron-"):
+        return keychron(root, build, slow)
+    if build == "soul-at32-nuphy":
+        return nuphy(root, build, slow)
+    if build in WOOTING:
+        return wooting(root, build, slow)
     if build.startswith("soul-any-"):
         return any_chip(root, build, slow)
     if build in CHAINS:

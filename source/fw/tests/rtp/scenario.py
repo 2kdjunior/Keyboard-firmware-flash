@@ -217,8 +217,9 @@ def mean(v):
 
 
 class Scenario:
-    def __init__(self, rig, quick=False, only="", verbose=False):
+    def __init__(self, rig, quick=False, only="", verbose=False, more=6):
         self.rig, self.quick, self.only, self.verbose = rig, quick, only, verbose
+        self.more = more                # taps past the first 14 a key may take to learn
         self.fails = []
         self.out = {"build": rig.name}
         self.p = Player(rig)
@@ -460,7 +461,7 @@ class Scenario:
         trace = []
         n1 = 6 if quick else 14
         t1 = self.taps(K, n1, trace)
-        for _ in range(0 if quick else 6):
+        for _ in range(0 if quick else self.more):
             if trace[-1].get("flags", 0) & 1:
                 break
             del trace[-1]

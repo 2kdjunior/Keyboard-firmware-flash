@@ -145,6 +145,13 @@ EMU_FILES = ("check_*.py", "kp_emu.py", "chain_emu.py", "chain_wiring_emu.py", "
 BOARDS = [("mad68he-limited", 296, 68, 15), ("keychron-q1he-ansi", 444, 81, 16), ("soul-hpm", 215, 64, 8),
           ("soul-ch32v", 252, 64, 8), ("wooting-80he", 218, 84, 14), ("wooting-60he-plus", 310, 61, 14)]
 KEYCHRON_ONE = "keychron-q1he-ansi"
+# Rapid Trigger + on the compiled image, in the chip's own emulator (fw/tests/rtp/check_rtp_emu.py BUILD):
+# a finger taps for 20 s of keyboard, which takes 5 to 60 minutes. (mad68he-limited and the soul-at32
+# boards have tests of their own; soul-any-at32f405*: no emulator runs their scan, commands only)
+RTP = ("soul-any-at32f405", "soul-any-stm32f405", "soul-any-stm32f401", "soul-any-gd32f303", "soul-any-n32g43x",
+       "soul-any-at32f405-small", "soul-any-stm32f405-small", "soul-any-stm32f401-small", "soul-any-gd32f303-small",
+       "soul-any-n32g43x-small", KEYCHRON_ONE, "soul-at32-nuphy", "soul-ch32v", "soul-ch32v-96k", "soul-ch58x",
+       "soul-hpm", "soul-m480", "soul-n32h", "wooting-80he", "wooting-60he-plus")
 # sa_guard.py: round 9's delays and touches that were not meant, with limits.
 # (arguments, in --quick too)
 GUARDS = [("delay ml2", True), ("delay x68l", False), ("delay mad68", False), ("delay " + KEYCHRON_ONE, False),
@@ -349,6 +356,9 @@ def find_tests() -> list[Test]:
             t = Test(f"{kb}/{'quick' if 'quick' in f else 'scan'}", "emu" if kb == KEYCHRON_ONE else "slow",
                      ["python3", f"tools/{f}.py", E % kb], f"tools/{f}.py", builds=[kb], needs=["py:unicorn"], tree=True, timeout=600)
             add(t)
+    for kb in RTP:
+        add(Test(f"{kb}/rtp", "slow", ["python3", "fw/tests/rtp/check_rtp_emu.py", kb], "fw/tests/rtp/check_rtp_emu.py",
+                 builds=[kb], needs=["py:unicorn"], tree=True, timeout=7200))
 
     # Every build a test needs, as a test of its own (and boards nobody tests)
     used = {b for t in tests for b in t.builds}

@@ -6,6 +6,7 @@
 
     python3 fw/tests/rtp/check_rtp_emu.py BUILD [root=<checkout with build/BUILD>]
         [quick=1] [slow=<cycles an instruction>] [only=ref] [out=<file>] [before=<file>]
+        [more=<taps past the first 14 the key may take to learn, 6>] [verbose=1]
 
 only=ref out=F: the taps without the flag only, their times written to F (run
 on a checkout from before the feature); before=F: (a) is compared with them.
@@ -34,7 +35,8 @@ def main():
     if rig is None:
         print(f"{build}: no emulator runs this build's scan")
         sys.exit(2)
-    sc = scenario.Scenario(rig, quick="quick" in OPT, only=OPT.get("only", ""), verbose="verbose" in OPT)
+    sc = scenario.Scenario(rig, quick="quick" in OPT, only=OPT.get("only", ""), verbose="verbose" in OPT,
+                           more=int(OPT.get("more", 6)))
     t0 = rig.now()
     try:
         sc.run()
