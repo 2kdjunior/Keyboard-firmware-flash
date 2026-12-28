@@ -8,6 +8,7 @@ change that only moves the numbers about does not.
     python3 sa_guard.py live mad68      # no wrong press at rest, held or typing
     python3 sa_guard.py off mad68       # always reading switched off (or ml2)
     python3 sa_guard.py two x68l        # two keys at once, default settings
+    python3 sa_guard.py slow x68l       # strokes well under the speed limit
     python3 sa_guard.py noise mad68     # the noise doubles, nobody touches a key
     python3 sa_guard.py fuzz x68l       # random fingers, settings and faults
 
@@ -184,6 +185,16 @@ def two(board):
     ok(not r.ghost and not r.stuck, f"{board}: no key that nobody touched, none left down")
 
 
+def slow(board):
+    # (The default settings: strokes at 50 and 60 mm/s, their limit is 94. Keys that
+    # have been in use a while, too: the X68's settle time is learnt by then)
+    rows = [json.loads(x) for x in run("sa_delay_test", 150, 7, JSON="1", SPEEDS="50,60,150", WIRING=board, KIND="3").splitlines()
+            if x.startswith("{") and '"press"' in x]
+    ok(len(rows) == 3 and not sum(x["wrong"] for x in rows), f"{board}: every press is there")
+    for x, v in zip(rows[:2], (50, 60)):
+        ok(x["soon"] <= 9, f"{board}, {v} mm/s: {x['soon']} of 150 slow presses go by the early point (3.1.1: 0 or 1, at most 9)")
+
+
 def off(board):
     for kind, (late, touches) in OFF[board].items():
         env = {"WIRING": board, "KIND": kind, "ON": "0"}
@@ -241,6 +252,8 @@ if __name__ == "__main__":
         keen(sys.argv[2]) if len(sys.argv) > 2 else brush()
     elif what == "two":
         two(sys.argv[2])
+    elif what == "slow":
+        slow(sys.argv[2])
     elif what == "off":
         off(sys.argv[2])
     elif what == "noise":

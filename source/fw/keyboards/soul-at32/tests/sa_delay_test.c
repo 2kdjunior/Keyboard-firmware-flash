@@ -162,12 +162,16 @@ static double mean(const double *v, int n) {
 static void show(const char *what, set_t *s) {
   qsort(s->v, (size_t)s->n, sizeof(double), cmp);
   const int n = s->n;
+  // (well before the crossing: a slow press that went by the early point)
+  int soon = 0;
+  for (int i = 0; i < n; i++)
+    soon += s->v[i] < -2000;
   if (getenv("JSON"))
     printf("{\"what\":\"%s\",\"n\":%d,\"mean\":%.1f,\"p50\":%.1f,\"p95\":%.1f,"
-           "\"max\":%.1f,\"pc\":%.1f,\"early\":%d,\"wrong\":%d,\"filter\":%.1f}\n",
+           "\"max\":%.1f,\"pc\":%.1f,\"early\":%d,\"wrong\":%d,\"filter\":%.1f,\"soon\":%d}\n",
            what, n, mean(s->v, n), n ? s->v[n / 2] : 0, n ? s->v[n * 95 / 100] : 0,
            n ? s->v[n - 1] : 0, n ? s->pc / n : 0, s->early, s->wrong,
-           mean(s->f, s->fn));
+           mean(s->f, s->fn), soon);
   else
     printf("  %-8s %6.0f (half %5.0f, 95%% %5.0f, worst %6.0f) | filter there %5.0f | PC %6.1f | "
            "early %3d wrong %3d of %d\n",

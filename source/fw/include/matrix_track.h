@@ -30,8 +30,10 @@ typedef struct {
   int32_t w;        // how far it goes in 256 us, 1/256 counts
   int32_t low;      // the highest up it was since it set off, 1/256 counts
   uint32_t over_us; // since when it is over its limit at its point
-  bool on;          // followed (false: starts afresh at the next reading)
-  bool over;
+  bool on : 1;      // followed (false: starts afresh at the next reading)
+  bool over : 1;
+  uint8_t ahead;    // how far it is ahead of its limit (mt_ahead), 1/16 counts
+  int16_t at;       // the last reading, 1/8 counts over its rest
 } track_t;
 
 // Readings further apart than this are too few to go by, us; how long a speed
@@ -66,7 +68,6 @@ static bool mt_slow = true;
 #define MT_OTHERS 4
 #endif
 #define MT_MOVING 40
-#define MT_DEEPER 32
 #else
 // (Three addresses with live keys: each is read every 161 us)
 #define MT_GAP_US 180u
@@ -77,7 +78,6 @@ static bool mt_slow = true;
 #define MT_HOLD(keys) 6u
 #define MT_OTHERS 2
 #define MT_MOVING 40
-#define MT_DEEPER 32
 #define MT_QUIET 0
 #if defined(ADC_QUICK_SETTLE) // (Keychron)
 #define MT_ALONE(calm) (52 + ((calm) & 127) / 2)
@@ -107,16 +107,28 @@ static bool mt_slow = true;
 #if defined(MT_ALONE)
 #define MT_ALONE_US 2000u
 #endif
-// A key this deep (0.38 mm) and over its limit by the filter's speed is a
-// stroke, whatever is still being waited for: a finger that brushes a key or
-// slips onto it goes less deep. (Without this, with the default settings, a
-// real stroke waited 1 to 8 ms longer than in 3.1.1 wherever the wait had been
-// made longer, two keys at once above all: sa_tails.py)
+// A key this deep (0.38 mm) that goes down over its limit is a stroke, whatever
+// is still being waited for: a finger that brushes a key or slips onto it goes
+// less deep. (Without this, with the default settings, a real stroke waited 1 to
+// 8 ms longer than in 3.1.1 wherever the wait had been made longer, two keys at
+// once above all: sa_tails.py)
 #define MT_DEEP 24
-// ... and from MT_DEEPER on (0.5 mm, only where it is set above: a slow scan,
-// the MAD68 HE and Keychron), 7/8 of the limit is over it. 3.1.1 pressed a
-// stroke of 94 to 150 mm/s there up to 4 ms before the finger was at the limit;
-// after waiting for the limit itself they came that much later than before
+// "Over its limit" there: MT_AHEAD counts further than a key at MT_PACE / 16 of
+// it would have come (mt_ahead). The filter's speed is that over 1.5 ms, in whole
+// units of travel, and asked once: by that, slow presses at 50 mm/s went by the
+// early point too, at half of the default limit (97 of 100 on the X68 HE, 17 on
+// the MAD68 HE; 3.1.1: none; sa_guard.py slow)
+#define MT_PACE 13
+#define MT_AHEAD 3
+// ... by where the key is followed, where it is read that often. Else, and on a
+// slow scan always, by the readings themselves, and then one of them counts for
+// MT_GAIN / 16 counts at most: lights that come on are one large step
+#if defined(MATRIX_FILTER2) && MATRIX_FILTER2 > 550
+#define MT_GAIN 20
+#else
+#define MT_BY_PLACE 1
+#define MT_GAIN 8
+#endif
 #if !defined(MT_SPARE)
 #define MT_SPARE 0
 #endif
@@ -164,6 +176,22 @@ static inline void mt_step(track_t *k, int32_t z, uint32_t dt) {
   k->w += e >> 1;
   if (k->x < k->low)
     k->low = k->x;
+}
+
+/**
+ * How far a key has come more than one at `pace` (1/256 counts in 256 us) would
+ * have, since it was last no faster. Noise is only in where it is, not in the
+ * time: a finger under that pace never gets ahead by more than that, however long
+ * it takes, one that is over it soon does.
+ *
+ * @param dx, dt What the last reading brought, 1/8 counts and us
+ * @param most It counts for this much at most, 1/16 counts
+ */
+static inline void mt_ahead(track_t *k, int32_t dx, uint32_t dt, int32_t pace,
+                            int32_t most) {
+  const int32_t gain = 2 * dx - ((pace * (int32_t)dt + 2048) >> 12);
+  const int32_t a = k->ahead + (gain < most ? gain : most);
+  k->ahead = (uint8_t)(a < 0 ? 0 : a > UINT8_MAX ? UINT8_MAX : a);
 }
 
 /**

@@ -2479,6 +2479,13 @@ MATRIX_COLD static bool matrix_live_flood(uint32_t now_us) {
 }
 #endif
 
+// Where the filter has a key, 1/256 counts over its rest
+static int32_t matrix_over_rest(uint32_t i) {
+  return ((key_matrix[i].adc_filtered - key_matrix[i].adc_rest_value) * 16 +
+          EMA_FRAC(i)) *
+         16;
+}
+
 /**
  * @brief Live read: after a key's turn in the scan, on or off the list
  *
@@ -2523,6 +2530,8 @@ MATRIX_COLD static void matrix_live_note(uint32_t key, bool want, bool moving,
     live_key[j] = (uint8_t)key;
     live[j].fresh = 0;
     live[j].track.on = false;
+    live[j].track.ahead = 0;
+    live[j].track.at = (int16_t)(matrix_over_rest(key) >> 5);
 #if defined(MATRIX_LIVE_TURN_US)
     live[j].track_us = now_us;
 #endif
@@ -2561,6 +2570,14 @@ static void matrix_live_fast(uint32_t key, int32_t speed) {
 }
 #endif
 
+// What the last live reading brought, for matrix_live_sure (dt 0: taken)
+static struct {
+  uint32_t us;  // when
+  uint16_t dt;  // since the one before, us
+  int16_t dx;   // how far it went, 1/8 counts
+  int16_t most; // mt_ahead
+  uint8_t key;
+} live_step;
 /**
  * @brief Live read: a live key's new reading for the early press
  *
@@ -2579,13 +2596,28 @@ MATRIX_COLD static void matrix_live_follow(uint32_t i, live_t *v, int32_t at,
 #endif
   const key_state_t *const km = &key_matrix[i];
   at -= km->adc_rest_value * 16;
+  // How far it went, for matrix_live_sure
+  live_step.us = now_us;
+  live_step.key = (uint8_t)i;
+  live_step.dt = (uint16_t)M_MIN(dt, 8000u);
+  live_step.dx = (int16_t)((at >> 1) - v->track.at);
+  live_step.most = MT_GAIN;
+  v->track.at = (int16_t)(at >> 1);
+  if (km->is_pressed)
+    v->track.ahead = 0;
   if (km->is_pressed || dt > MT_GAP_US)
     v->track.on = false;
-  else if (v->track.on)
+  else if (v->track.on) {
+#if defined(MT_BY_PLACE)
+    const int32_t was = v->track.x;
+#endif
     mt_step(&v->track, at * 16, dt);
-  else
-    mt_start(&v->track, (km->adc_filtered - km->adc_rest_value) * 16 + EMA_FRAC(i),
-             mf2_key[i].trend);
+#if defined(MT_BY_PLACE)
+    live_step.dx = (int16_t)((v->track.x - was) >> 5);
+    live_step.most = INT16_MAX;
+#endif
+  } else
+    mt_start(&v->track, matrix_over_rest(i) / 16, mf2_key[i].trend);
 }
 
 #if defined(SA_LIVE_EVEN)
@@ -2599,6 +2631,10 @@ MATRIX_COLD static uint32_t live_up(void) {
 #else
 #define live_up() live_n
 #endif
+
+// What matrix_live_sure made of the key's speed (matrix_track.h MT_DEEP): not
+// read live, under its limit, or ahead of it
+static enum { LIVE_PACE_NONE, LIVE_PACE_SLOW, LIVE_PACE_NEAR } live_pace;
 
 /**
  * @brief Live read: is this key past its early point (and out of its noise),
@@ -2616,12 +2652,38 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
                                              uint32_t us, uint32_t now_us,
                                              bool lp) {
   (void)lp;
+  live_pace = LIVE_PACE_NONE;
   key_state_t *const km = &key_matrix[i];
   const mf2_key_t *const f = &mf2_key[i];
   const uint32_t j = matrix_live_index(i);
   intent_state[i].sure = false;
-  if (j == live_n || !live[j].track.on || !soul_intent_on(k) ||
-      intent_state[i].phase != INTENT_IDLE) {
+  const bool idle = j != live_n && soul_intent_on(k) &&
+                    intent_state[i].phase == INTENT_IDLE;
+  track_t *const t = &live[j].track; // (only read if there is one)
+  distance_curve_t c = curve;
+#if defined(DISTANCE_LUT_HEADER)
+  // (The board's own table, distance_lut_keychron.h: k = 3 and 8 % more is as
+  // steep, within 3 % down to 1.2 mm)
+  if (!c.k)
+    c = (distance_curve_t){49200, 35250};
+#endif
+  // The speed in travel units: how steep the curve is where the key is
+  // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
+  const int32_t x = idle ? (t->x - 64) >> 8 : 0;
+  const int32_t steep = (int32_t)((c.scale >> 4) * (c.k >> 8) >> 9);
+  const int32_t unit =
+      91 * (km->adc_bottom_out_value - km->adc_rest_value +
+            (int32_t)(c.k * (uint32_t)(x > 0 ? x : 0) >> 14));
+  const int32_t limit = k->it_speed * unit; // (3 at least: soul_key_fix)
+  // (Not while no key is read live: matrix_track.h MT_ALONE)
+  if (idle && now_us - live_step.us < 4000) {
+    if (live_step.dt && live_step.key == i)
+      mt_ahead(t, live_step.dx, live_step.dt, limit / steep * MT_PACE / 16,
+               live_step.most);
+    live_step.dt = 0;
+    live_pace = t->ahead >= MT_AHEAD * 16 ? LIVE_PACE_NEAR : LIVE_PACE_SLOW;
+  }
+  if (!idle || !t->on) {
 #if defined(MATRIX_LIVE_TURN_US)
     // (3 counts over its floor: noise that doubled at once was as fast, and the
     // floor still that of before)
@@ -2635,23 +2697,7 @@ MATRIX_COLD static uint32_t matrix_live_sure(uint32_t i, const soul_key_t *k,
 #endif
     return f->trend < MT_MOVING ? UINT32_MAX : us * MT_OTHERS;
   }
-  track_t *const t = &live[j].track;
-  // The speed in travel units: how steep the curve is where the key is
-  // (255 k / log(1 + k) / (span + k x); 91 / 512 for 256 us and the units)
-  const int32_t x = (t->x - 64) >> 8;
-  distance_curve_t c = curve;
-#if defined(DISTANCE_LUT_HEADER)
-  // (The board's own table, distance_lut_keychron.h: k = 3 and 8 % more is as
-  // steep, within 3 % down to 1.2 mm)
-  if (!c.k)
-    c = (distance_curve_t){49200, 35250};
-#endif
-  const int32_t speed =
-      t->w * (int32_t)((c.scale >> 4) * (c.k >> 8) >> 9);
-  const int32_t unit =
-      91 * (km->adc_bottom_out_value - km->adc_rest_value +
-            (int32_t)(c.k * (uint32_t)x >> 14));
-  const int32_t limit = k->it_speed * unit; // (3 at least: soul_key_fix)
+  const int32_t speed = t->w * steep;
   // The floor is the noise and as much again for a finger that brushes the
   // key. One that is really fast is hardly that: half (all of the noise). From
   // 8 units/ms on (125 mm/s) with the default limit of 6, later with a lower
@@ -2914,12 +2960,20 @@ static void matrix_scan_key(uint32_t i, uint32_t now_us, bool lowest
   // millisecond with two keys at once. A key that has learnt to be strict
   // still waits for the longer time its step asks for)
   if (raw_distance >= MT_DEEP) {
-    confirm_us = strict_us;
-#if defined(MT_DEEPER) && defined(MATRIX_LIVE)
-    // (.. and at half a millimetre 7/8 of the limit will do: matrix_track.h)
-    if (raw_distance >= MT_DEEPER && !strict_us &&
-        intent_state[i].speed.last >= soul->it_speed * 14)
+#if defined(MATRIX_LIVE)
+    // (.. by how far it is ahead, where it is read live)
+    if (live_pace == LIVE_PACE_NEAR && !strict_us)
       intent_state[i].sure = true;
+    else if (live_pace != LIVE_PACE_SLOW)
+      confirm_us = strict_us;
+#if defined(MT_BY_PLACE)
+    // (.. or by 3.1.1's own rule: with two keys on their way on the MAD68 HE one
+    // press in 20 was 5 ms later than that)
+    else if (confirm_us > INTENT_CONFIRM_US)
+      confirm_us = strict_us ? strict_us : INTENT_CONFIRM_US;
+#endif
+#else
+    confirm_us = strict_us;
 #endif
   }
 #endif

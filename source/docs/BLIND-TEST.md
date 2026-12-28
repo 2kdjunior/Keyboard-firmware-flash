@@ -61,8 +61,8 @@ with how much could still be hiding. That is an answer too: the safer one costs 
 
 ## Limits
 
-- **Key lights gave the profile away.** Soul lights the number of the new profile for a second after a change. From Soul 2.16
-  and Soul AT32 1.19.0 it stays dark in this test (`in[2] = 1` with 0xB0). On older firmware with lights the program says to
+- **Key lights gave the profile away.** Soul lights the number of the new profile for a second after a change. From Soul 2.17
+  and Soul AT32 1.20.0 it stays dark in this test (`in[2] = 1` with 0xB0). On older firmware with lights the program says to
   cover the 1 to 4 keys.
 - Very different profiles can be felt, so the last question asks if you could tell. If so, the result says the pick was not blind.
 - Both profiles must send the same two keys for left and right.

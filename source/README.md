@@ -10,7 +10,8 @@ in emulators and with pretend keyboards only: read `docs/NOT-TESTED.md`.
 | `../firmware/` | the Soul 68 HE file for the MadLions web updater |
 | `docs/CHANGES-3.2.0.md` | **what 3.2.0 changed**: the repairs after an outside check of 3.1.1, one line each with its test |
 | `docs/BLIND-TEST.md` | the Blind test: how it works, how sure it is, what it can't find |
-| `docs/CHANGES-3.2.md` | less delay: the key filter, early presses, always reading on more keyboards, 8000 Hz in one press; before and after, and what is unproven |
+| `docs/CHANGES-3.3.md` | **what 3.3.0 changed**: less delay (the key filter, early presses, always reading on nearly every keyboard, 8000 Hz in one press), the audit's firmware faults; before and after, and what is unproven |
+| `docs/ALWAYS-READING.md` | which keyboards have always reading, which don't, and why |
 | `docs/CHANGES-3.1.1.md` | keys that read as held after a start: the cause, the fix, the checks |
 | `docs/CHANGES-3.1.md` | what 3.1 changed: one key on every profile, controller mode, the desk check |
 | `docs/CHANGES-3.0.md` | **what 3.0 changed**: the wizard, learning a maker's updater, one Soul per chip, faster scans, the new layout |
@@ -101,8 +102,8 @@ Nothing picked means every key. `docs/UI-3.0.md` has the rest. The icon is `art/
 - **Intent Trigger** (from Soul Mouse): a fast, deliberate press fires at a shallow intent
   point. A finger resting or sinking slowly has to reach the key's actuation point (the firm
   point). Without Rapid Trigger, a quick lift lets go early, and pushing back down presses
-  again. A steady hold stays held, except on Soul AT32 in the first minute after plugging in (`docs/CHANGES-3.2.0.md`, S1). A press must be fast on two readings in a row, so a single noisy reading
-  can't fire a key.
+  again. A steady hold stays held. A press must be fast on two readings in a row, so a single noisy
+  reading can't fire a key.
 - **Ultra Click**: Intent Trigger with the intent point locked at 0.10 mm.
 - **Bump guard**: when 5 or more Intent keys move fast at the same moment (the desk was
   knocked), only firm points count for 40 ms.

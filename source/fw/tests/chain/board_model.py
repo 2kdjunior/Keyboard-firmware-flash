@@ -286,9 +286,16 @@ def held_checks(start, name="mux", slower=1.17):
     kb.run_us(560_000)                      # the start's half second of rest readings
     kb.slow = 1
 
+    def to_frame():             # (from the end of a scan to the end of one: counted
+        n = kb.frames()         # over 15 ms alone, 254 us came out as 250)
+        while kb.frames() == n:
+            kb.run_us(2)
+
     def scan(us=15_000):
+        to_frame()
         n, t, b.seen = kb.frames(), kb.now(), {}
         kb.run_us(us)
+        to_frame()
         return (kb.now() - t) / kb.us / max(1, kb.frames() - n)
 
     def filtered(k, size=0):
@@ -304,7 +311,7 @@ def held_checks(start, name="mux", slower=1.17):
         every = [b.every(k)[0] for k in keys]
         off = max(abs(filtered(k) - b.want()[k]) for k in keys)
         ok(kb.u8(kb.S["live_n"]) == len(keys) and off <= 3 and us < slower * rest
-           and max(every) < (0.62 if len(keys) == 1 else 1.12) * rest,
+           and max(every) < (0.62 * rest if len(keys) == 1 else us + 2),   # (of four, none more seldom than the others)
            f"  {len(keys)} held: each read every {min(every):.0f} to {max(every):.0f} us (within {off} counts), the others every {us:.0f}")
         b.press = {}
         kb.run_us(20_000)

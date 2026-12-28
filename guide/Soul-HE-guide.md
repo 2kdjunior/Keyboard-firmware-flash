@@ -4,7 +4,7 @@ Soul HE is a Windows program for Hall effect keyboards. It puts the **Soul firmw
 
 Never put firmware on anything before? That is fine. The program asks one thing at a time, and tells you how to go back before it writes anything. Many keyboards can go back to the maker's firmware. Some can't, and then it asks you first: see [Can I go back?](#can-i-go-back)
 
-This guide is for **Soul HE 3.2**.
+This guide is for **Soul HE 3.3**.
 
 ## Before you start
 
@@ -15,7 +15,7 @@ This guide is for **Soul HE 3.2**.
 
 > **"Not tried on a real one yet"** is on almost every keyboard in Soul HE. It means: it works in our tests on a PC with a pretend keyboard, and nobody has done it on that real keyboard yet. It can go wrong. If you need your keyboard tonight, wait.
 >
-> Soul has run on three real keyboards so far: the MadLions **MAD68 HE Limited**, the MadLions **MAD Light 60 HE**, and the Attack Shark **X68 HE** (that one with its case opened once). What is new in 3.2 has only run on pretend keyboards.
+> Soul has run on three real keyboards so far: the MadLions **MAD68 HE Limited**, the MadLions **MAD Light 60 HE**, and the Attack Shark **X68 HE** (that one with its case opened once). What is new in 3.2 and 3.3 has only run on pretend keyboards.
 
 ## Can I go back?
 
@@ -42,7 +42,7 @@ This guide is for **Soul HE 3.2**.
 
 ## 1. Get the program
 
-1. Download **Soul-HE-3.2.0.exe** from [the Releases page](https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest).
+1. Download **Soul-HE-3.3.0.exe** from [the Releases page](https://github.com/2kdjunior/Keyboard-firmware-flash/releases/latest).
 2. Double-click it. It is one file, you don't have to install it.
 3. Windows may say **Windows protected your PC**, because the program is not signed. Press **More info**, then **Run anyway**.
 
