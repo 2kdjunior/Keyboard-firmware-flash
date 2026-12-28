@@ -88,7 +88,7 @@ static bool ch32_wait(volatile uint32_t *reg, uint32_t mask, uint32_t want,
   return false;
 }
 
-static bool ch32_sysclk(uint32_t sw, uint32_t sws) {
+ROOM_COLD static bool ch32_sysclk(uint32_t sw, uint32_t sws) {
   RCC->CFGR0 = (RCC->CFGR0 & ~RCC_SW_MASK) | sw;
   return ch32_wait(&RCC->CFGR0, RCC_SWS_MASK, sws, 100000);
 }
@@ -138,7 +138,7 @@ static const uint32_t board_crystals[] = {8000000,  12000000, 16000000,
                                           24000000, 25000000, 20000000,
                                           10000000, 32000000};
 
-static void board_measure_hse(void) {
+ROOM_COLD static void board_measure_hse(void) {
   board_hse_hz = 0;
   RCC->CTLR |= RCC_HSEON;
   bool up = false;
@@ -183,7 +183,7 @@ static void board_measure_hse(void) {
 
 uint32_t ch32_hse_hz(void) { return board_hse_hz; }
 
-static void board_clock_init(void) {
+ROOM_COLD static void board_clock_init(void) {
   // Whatever ran before (WCH's loader, a maker's bootloader): back to the
   // internal oscillator, PLL off
   RCC->CTLR |= RCC_HSION;
@@ -249,7 +249,7 @@ static bool board_hs_possible(void) {
 }
 
 // Pull-ups on PA11 / PA12: how many read low (held by the PC's pull-downs)
-static uint32_t board_fs_pair_low(void) {
+ROOM_COLD static uint32_t board_fs_pair_low(void) {
   RCC->APB2PCENR |= RCC_APB2_GPIOA;
   GPIOA->BSHR = (1u << 11) | (1u << 12);
   GPIOA->CFGHR = (GPIOA->CFGHR & ~((0xFu << 12) | (0xFu << 16))) |
@@ -277,7 +277,7 @@ static uint8_t board_pick_usb(void) {
   return board_fs_pair_low() >= 2 ? 0 : 1;
 }
 
-static void board_usb_init(void) {
+ROOM_COLD static void board_usb_init(void) {
   board_rhport = board_pick_usb();
   uint32_t div = 0, ref = 0;
   const bool hs_clock = board_hs_possible() && ch32_usbhs_ref(board_hse_hz, &div, &ref);
@@ -358,7 +358,7 @@ void sa_hw_usb_rate(uint8_t *out) {
 
 void ch32_watchdog_feed(void) { IWDG->CTLR = IWDG_RELOAD_KEY; }
 
-void board_init(void) {
+ROOM_COLD void board_init(void) {
   // A watchdog the maker turned on in the option bytes keeps running: fed
   // here, in board_task and around flash erases
   ch32_watchdog_feed();
