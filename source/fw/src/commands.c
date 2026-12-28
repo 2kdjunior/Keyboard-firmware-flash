@@ -663,7 +663,9 @@ ROOM_COLD static void command_process(void) {
   out->command_id = success ? in->command_id : COMMAND_UNKNOWN;
 }
 
-void command_task(void) {
+// (A function of its own in every build, also where only the main loop calls it:
+// the emulator checks play that loop one call at a time)
+__attribute__((noinline)) void command_task(void) {
   if (command_request_pending) {
     command_process();
     command_request_pending = false;
