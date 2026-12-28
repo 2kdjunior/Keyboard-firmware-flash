@@ -840,7 +840,7 @@ typedef uint16_t matrix_rest_d_t;
  * no sensor) are left out. With more than `MATRIX_BOOT_HELD_MAX_KEYS` such
  * keys the sensors simply rest at different levels and nothing changes.
  */
-MATRIX_COLD static void matrix_find_held_keys(void) {
+MATRIX_COLD ROOM_COLD static void matrix_find_held_keys(void) {
   // Rest values (minus the hint, where there is one), sorted
   matrix_rest_d_t sorted[NUM_KEYS];
   uint32_t n = 0;
@@ -1770,7 +1770,7 @@ void matrix_init(void) { matrix_recalibrate(false); }
  * seen). Only one (deep_now, which has nothing to do yet): what comes again is
  * noise
  */
-MATRIX_COLD static void matrix_calibration_part(void) {
+MATRIX_COLD ROOM_COLD static void matrix_calibration_part(void) {
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     int32_t lo = WINDOW_MIN(i), hi = WINDOW_MAX(i);
     const int32_t rest = key_matrix[i].adc_rest_value, top = boot_rest[i];
@@ -1796,7 +1796,7 @@ MATRIX_COLD static void matrix_calibration_part(void) {
 }
 #endif
 
-MATRIX_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
+MATRIX_COLD ROOM_COLD void matrix_recalibrate(bool reset_bottom_out_threshold) {
 #if defined(ANALOG_HAS_COLUMN_HOOK)
   // The calibration calls analog_task: no column work from its walks
   // (matrix_columns_init below starts it again)
@@ -3465,7 +3465,7 @@ static bool col_live;
  * @brief Set up the work by column (if the ADC driver can tell columns
  * apart), starting from the readings there are now
  */
-MATRIX_COLD static void matrix_columns_init(void) {
+MATRIX_COLD ROOM_COLD static void matrix_columns_init(void) {
 #if defined(ANALOG_HAS_COLUMN_SEQ)
   col_count = 0;
   col_live = false;
@@ -4034,7 +4034,7 @@ bool matrix_scan(void) {
 }
 
 #if defined(BOOTMAGIC_KEY)
-MATRIX_COLD void matrix_bootmagic(void) {
+MATRIX_COLD ROOM_COLD void matrix_bootmagic(void) {
   // (On a board-block build the key comes from the block)
   if (BOOTMAGIC_KEY >= NUM_KEYS)
     return;
@@ -4091,7 +4091,8 @@ static uint8_t matrix_travel_map(const uint8_t *map, uint8_t v) {
  * depths where the finger knows them (their numbers change), 0 = keep the
  * numbers. Answer: [1] curve [2] travel [3] 1 = [4] is known here
  */
-MATRIX_COLD bool matrix_travel_command(const uint8_t *in, uint8_t *out) {
+MATRIX_COLD ROOM_COLD bool matrix_travel_command(const uint8_t *in,
+                                                 uint8_t *out) {
   const uint8_t to[2] = {in[2], in[3]};
   if (in[1] > 1 || (in[1] && ((to[0] && to[0] < 8) ||
                               (to[1] && (to[1] < 100 || to[1] > 250)))))

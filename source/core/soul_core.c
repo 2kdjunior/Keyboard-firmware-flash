@@ -17,6 +17,17 @@
 #else
 #define KP_SMALL
 #endif
+// What only a command or a power-up runs is small on a CH32V build at its
+// flash limit as well (ROOM_COLD of fw/include/soul_room.h, which this file,
+// built on a PC too, does not include). Never what a press or a scan runs
+#if defined(SOUL_ROOM) && defined(__riscv) && !defined(__clang__) &&           \
+    !defined(__OPTIMIZE_SIZE__)
+#define KP_COLD                                                                \
+  __attribute__((                                                              \
+      optimize("Os", "no-move-loop-invariants", "no-schedule-insns2")))
+#else
+#define KP_COLD
+#endif
 
 //--------------------------------------------------------------------+
 // Dead zones
@@ -462,15 +473,16 @@ static bool soul_nb_pair(uint32_t xa, uint32_t wa, uint32_t ra, uint32_t xb,
   return true;
 }
 
-uint32_t soul_nb_build(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
-                       const uint8_t *w4, const uint8_t *row,
-                       uint32_t stride) {
+KP_COLD uint32_t soul_nb_build(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
+                               const uint8_t *w4, const uint8_t *row,
+                               uint32_t stride) {
   return soul_nb_build_reach(nb, n, x4, w4, row, stride, 0);
 }
 
-uint32_t soul_nb_build_reach(soul_nb_t *nb, uint32_t n, const uint8_t *x4,
-                             const uint8_t *w4, const uint8_t *row,
-                             uint32_t stride, uint32_t reach) {
+KP_COLD uint32_t soul_nb_build_reach(soul_nb_t *nb, uint32_t n,
+                                     const uint8_t *x4, const uint8_t *w4,
+                                     const uint8_t *row, uint32_t stride,
+                                     uint32_t reach) {
   if (n > SOUL_NB_NONE)
     n = SOUL_NB_NONE;
   memset(nb, SOUL_NB_NONE, n * sizeof(soul_nb_t));
@@ -868,7 +880,7 @@ void kp_init(key_print_t *kp) {
   }
 }
 
-KP_SMALL void kp_start(key_print_t *kp, uint32_t now_us) {
+KP_SMALL KP_COLD void kp_start(key_print_t *kp, uint32_t now_us) {
   kp_pair_t pairs[SOUL_NUM_PAIRS];
   memcpy(pairs, kp->pairs, sizeof(pairs));
   kp_init(kp);
@@ -944,7 +956,7 @@ KP_SMALL static void kp_stroke_end(kp_key_t *k, uint32_t end_us) {
   }
 }
 
-KP_SMALL void kp_stop(key_print_t *kp) {
+KP_SMALL KP_COLD void kp_stop(key_print_t *kp) {
   if (!kp->running)
     return;
   kp->running = false;
@@ -957,7 +969,8 @@ KP_SMALL void kp_stop(key_print_t *kp) {
   }
 }
 
-KP_SMALL void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a, uint8_t b) {
+KP_SMALL KP_COLD void kp_set_pair(key_print_t *kp, uint8_t slot, uint8_t a,
+                                  uint8_t b) {
   if (slot >= SOUL_NUM_PAIRS)
     return;
   memset(&kp->pairs[slot], 0, sizeof(kp->pairs[slot]));
@@ -1141,7 +1154,8 @@ static uint32_t isqrt(uint32_t v) {
   return r;
 }
 
-KP_SMALL void kp_summary(const key_print_t *kp, uint8_t key, kp_summary_t *out) {
+KP_SMALL KP_COLD void kp_summary(const key_print_t *kp, uint8_t key,
+                                 kp_summary_t *out) {
   memset(out, 0, sizeof(*out));
   if (key >= SOUL_KP_KEYS)
     return;
@@ -1185,7 +1199,8 @@ uint8_t kp_pair_socd(const kp_pair_t *p) {
   return p->sum_overlap_ms / p->overlaps >= 40 ? KP_SOCD_DEEPER : KP_SOCD_LAST;
 }
 
-KP_SMALL bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out) {
+KP_SMALL KP_COLD bool kp_suggest(const key_print_t *kp, uint8_t key,
+                                 kp_suggestion_t *out) {
   // Safe starting point: 1.0 mm actuation, 0.15 mm Rapid Trigger
   out->actuation = 73;
   out->rt_down = 11;

@@ -41,7 +41,7 @@ int8_t soul_learn_trim(uint8_t profile) {
   return (int8_t)((int8_t)(soul_settings->learn[profile] & 0xF0) / 16);
 }
 
-bool soul_learn_set(uint8_t profile, bool locked, int32_t trim) {
+ROOM_COLD bool soul_learn_set(uint8_t profile, bool locked, int32_t trim) {
   if (profile >= NUM_PROFILES || trim < -LP_TRIM_MAX || trim > LP_TRIM_MAX)
     return false;
   const uint8_t v =
@@ -98,7 +98,7 @@ void soul_live_near(uint8_t key, uint32_t now_us) {
   near_us = now_us;
 }
 
-uint8_t soul_missed(uint8_t except, uint8_t *value) {
+ROOM_COLD uint8_t soul_missed(uint8_t except, uint8_t *value) {
   *value = 0;
 #if SOUL_ECHO_ON
   if (!soul_lowest_on()) {
@@ -142,7 +142,7 @@ uint8_t soul_missed(uint8_t except, uint8_t *value) {
 // Command 0xB5 LEARN
 //--------------------------------------------------------------------+
 
-bool soul_live_command(const uint8_t *in, uint8_t *out) {
+ROOM_COLD bool soul_live_command(const uint8_t *in, uint8_t *out) {
   // in [1] 0 = read, 1 = set profile [2]: [3] bit 0 locked, [4] trim
   // (signed, -4..+4), 2 = missed it (the last key that should have fired,
   // as the SP_MISSED key; out [1] the key, 255 = none, [2] its new step).
@@ -236,7 +236,7 @@ static struct {
 #endif
 } ui;
 
-void soul_live_init(void) {
+ROOM_COLD void soul_live_init(void) {
   memset(&ui, 0, sizeof(ui));
   ui.note_key = 255;
   memset(ui.fl_key, 255, sizeof(ui.fl_key));
@@ -312,7 +312,7 @@ static bool ob_apply(actuation_t *a) {
                  ob.ap * OB_AP_STEP, ob.rt * OB_RT_STEP);
 }
 
-static void ob_save(void) {
+ROOM_COLD static void ob_save(void) {
   const uint8_t p = ob.profile;
   // Every key or none (a power loss halfway leaves the old map)
   const bool tx = wear_leveling_begin(2 * NUM_KEYS * sizeof(actuation_t));
@@ -326,7 +326,7 @@ static void ob_save(void) {
   ob.ap = ob.rt = 0;
 }
 
-static void ob_step(uint8_t key, uint8_t keycode) {
+ROOM_COLD static void ob_step(uint8_t key, uint8_t keycode) {
   const uint8_t p = eeconfig->current_profile;
   const bool rt = keycode >= SP_RAPID_TRIGGER_LESS;
   // Refused while live learning is locked, and Rapid Trigger with no key

@@ -78,7 +78,7 @@ static void command_reconnect_task(void) {
 }
 #endif
 
-static void command_reset_staged_buffer(void) {
+ROOM_COLD static void command_reset_staged_buffer(void) {
   staged_buffer.staged_id = COMMAND_STAGED_NONE;
   staged_buffer.profile = 0;
   staged_buffer.offset = 0;
@@ -91,7 +91,7 @@ static void command_reset_staged_buffer(void) {
  *
  * @return `true` if the write was successful
  */
-static bool command_write_staged_advanced_key(void) {
+ROOM_COLD static bool command_write_staged_advanced_key(void) {
   if (staged_buffer.staged_id != COMMAND_STAGED_ADVANCED_KEYS)
     return false;
 
@@ -135,7 +135,7 @@ static bool command_write_staged_advanced_key(void) {
 #if defined(SOUL_NO_TRICKS)
 __attribute__((unused))
 #endif
-static bool command_write_staged_macro(void) {
+ROOM_COLD static bool command_write_staged_macro(void) {
   if (staged_buffer.staged_id != COMMAND_STAGED_MACROS)
     return false;
 
@@ -213,7 +213,7 @@ fail:
   return false;
 }
 
-void command_init(void) {
+ROOM_COLD void command_init(void) {
   command_request_pending = false;
   command_response_pending = false;
   command_reset_staged_buffer();
@@ -246,7 +246,7 @@ static inline void command_settings_flush(void) {
  *
  * @return None
  */
-static void command_process(void) {
+ROOM_COLD static void command_process(void) {
   const command_in_buffer_t *in = (const command_in_buffer_t *)in_buf;
   command_out_buffer_t *out = (command_out_buffer_t *)out_buf;
 

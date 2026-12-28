@@ -30,6 +30,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// ROOM_COLD (src/soul_at32.c and src/soul_light.c are tested on a PC without
+// common.h)
+#include "soul_room.h"
+
 #define SA_MAGIC "SOULAT32"
 #define SA_VERSION 1
 #define SA_MAX_KEYS 110

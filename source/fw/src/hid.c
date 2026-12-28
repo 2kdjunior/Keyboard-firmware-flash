@@ -875,7 +875,7 @@ void tud_hid_set_report_cb(uint8_t instance, uint8_t report_id,
  * again in the first report (2.10: a key held through a bus reset was never
  * sent again until it was pressed again)
  */
-void tud_mount_cb(void) {
+ROOM_COLD void tud_mount_cb(void) {
 #if SOUL_TWO_LANES
   memset(kb_sent_list, 0, sizeof(kb_sent_list));
   memset(lane2_own, 0, sizeof(lane2_own));

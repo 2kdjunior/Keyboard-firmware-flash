@@ -127,14 +127,14 @@ CFG_TUSB_MEM_SECTION CFG_TUSB_MEM_ALIGN static xinput_report_t tx_report = {
 // The last report queued, to send only changes
 static xinput_report_t last_report = {.report_size = sizeof(xinput_report_t)};
 
-static void xinput_reset_state(void) {
+ROOM_COLD static void xinput_reset_state(void) {
   pending_buttons = 0;
   memset(analog_states, 0, sizeof(analog_states));
   memset(&last_report, 0, sizeof(last_report));
   last_report.report_size = sizeof(xinput_report_t);
 }
 
-void xinput_init(void) { xinput_reset_state(); }
+ROOM_COLD void xinput_init(void) { xinput_reset_state(); }
 
 bool xinput_is_active(void) { return endpoint_in != 0; }
 
@@ -291,16 +291,16 @@ void xinput_task(void) {
 
 static void xinput_driver_init(void) {}
 
-static void xinput_driver_reset(uint8_t rhport) {
+ROOM_COLD static void xinput_driver_reset(uint8_t rhport) {
   (void)rhport;
   // Bus reset: the gamepad is gone until the host sets it up again
   endpoint_in = endpoint_out = 0;
   xinput_reset_state();
 }
 
-static uint16_t xinput_driver_open(uint8_t rhport,
-                                   const tusb_desc_interface_t *desc_intf,
-                                   uint16_t max_len) {
+ROOM_COLD static uint16_t
+xinput_driver_open(uint8_t rhport, const tusb_desc_interface_t *desc_intf,
+                   uint16_t max_len) {
   if (desc_intf->bInterfaceClass == TUSB_CLASS_VENDOR_SPECIFIC &&
       desc_intf->bInterfaceSubClass == XINPUT_SUBCLASS_DEFAULT &&
       desc_intf->bInterfaceProtocol == XINPUT_PROTOCOL_DEFAULT) {

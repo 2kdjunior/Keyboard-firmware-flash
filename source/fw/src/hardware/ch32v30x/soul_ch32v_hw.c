@@ -380,7 +380,7 @@ static void sa_port_off(void) {
   ch32_adc_ready = false;
 }
 
-static void ch32_adc2_init(void) {
+ROOM_COLD static void ch32_adc2_init(void) {
   RCC->APB2PCENR |= RCC_APB2_ADC1 << 1;
   RCC->APB2PRSTR |= RCC_APB2_ADC1 << 1;
   RCC->APB2PRSTR &= ~(RCC_APB2_ADC1 << 1);
@@ -397,7 +397,7 @@ static void ch32_adc2_init(void) {
     ;
 }
 
-static bool sa_port_setup(sa_chain_t *h) {
+ROOM_COLD static bool sa_port_setup(sa_chain_t *h) {
   ch32_adc_init();
   ch_dual = !ch_dual_bad;
   // The sample times soul_at32.c asks for are cycles of the AT32F405's 27 MHz

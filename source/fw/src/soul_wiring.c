@@ -13,6 +13,11 @@
 #include <stddef.h>
 #include <string.h>
 
+// What runs for a command or once at the start (checking a wiring, taking its
+// pins, finding the counter's phase) is ROOM_COLD. Never the walk: sw_read and
+// what it calls are the scan of a board whose wiring the chain can't run
+#include "soul_room.h"
+
 uint32_t sw_fnv1a(const void *data, uint32_t len) {
   const uint8_t *p = data;
   uint32_t h = 2166136261u;
@@ -23,7 +28,7 @@ uint32_t sw_fnv1a(const void *data, uint32_t len) {
   return h;
 }
 
-void sw_seal(sw_wiring_t *w) {
+ROOM_COLD void sw_seal(sw_wiring_t *w) {
   memcpy(w->magic, SW_MAGIC, 8);
   w->size = sizeof(*w);
   w->version = SW_VERSION;
@@ -68,7 +73,7 @@ void sw_site_split(const sw_wiring_t *w, uint16_t site, uint8_t *state,
 //--------------------------------------------------------------------+
 
 // Every pin the scan drives
-uint32_t sw_control_pins(const sw_wiring_t *w, uint8_t *out) {
+ROOM_COLD uint32_t sw_control_pins(const sw_wiring_t *w, uint8_t *out) {
   uint32_t n = 0;
   for (uint8_t i = 0; i < w->nstages && i < SW_MAX_STAGES; i++) {
     const sw_stage_t *s = &w->stage[i];
@@ -139,7 +144,7 @@ uint16_t sw_spi_read(const uint8_t bus_pins[3], uint8_t cs, uint8_t ch,
 }
 
 
-static uint8_t sw_validate_stage(const sw_stage_t *s, uint8_t index) {
+ROOM_COLD static uint8_t sw_validate_stage(const sw_stage_t *s, uint8_t index) {
   // Only a one-hot stage switches row power (its lines are never driven)
   if (s->settle_us == 0 || s->settle_us > 200 || s->states == 0 ||
       s->states > SW_MAX_STATES ||
@@ -178,7 +183,7 @@ static uint8_t sw_validate_stage(const sw_stage_t *s, uint8_t index) {
   }
 }
 
-uint8_t sw_validate_scan(const sw_wiring_t *w, uint32_t *num_sites) {
+ROOM_COLD uint8_t sw_validate_scan(const sw_wiring_t *w, uint32_t *num_sites) {
   if (w->nstages > SW_MAX_STAGES || w->nhold > SW_MAX_HOLD ||
       w->src.ninputs == 0 || w->src.ninputs > SW_MAX_INPUTS ||
       w->value_mode > SW_VALUE_FOLD)
@@ -243,7 +248,7 @@ uint8_t sw_validate_scan(const sw_wiring_t *w, uint32_t *num_sites) {
   return SW_OK;
 }
 
-uint8_t sw_validate(const sw_wiring_t *w) {
+ROOM_COLD uint8_t sw_validate(const sw_wiring_t *w) {
   if (memcmp(w->magic, SW_MAGIC, 8) != 0 || w->size != sizeof(*w) ||
       w->version != SW_VERSION)
     return SW_E_MAGIC;
@@ -271,7 +276,7 @@ uint8_t sw_validate(const sw_wiring_t *w) {
 // Pins
 //--------------------------------------------------------------------+
 
-uint8_t sw_probe(uint8_t pin) {
+ROOM_COLD uint8_t sw_probe(uint8_t pin) {
   if (!sw_hw_pin_usable(pin))
     return 0;
   sw_hw_pin_mode(pin, SW_MODE_PULL_UP);
@@ -300,7 +305,7 @@ static uint32_t sw_edge_us(const sw_walk_t *k) { return k->weak ? 10 : 1; }
 // Walk
 //--------------------------------------------------------------------+
 
-void sw_power_on(const sw_wiring_t *w) {
+ROOM_COLD void sw_power_on(const sw_wiring_t *w) {
   bool any = false;
   for (uint8_t i = 0; i < w->nhold && i < SW_MAX_HOLD; i++)
     if ((w->hold_weak >> i) & 1) {
@@ -312,7 +317,7 @@ void sw_power_on(const sw_wiring_t *w) {
     sw_hw_delay_us(SW_POWER_SETTLE_US);
 }
 
-bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin) {
+ROOM_COLD bool sw_weak_hold(const sw_wiring_t *w, uint8_t pin) {
   for (uint8_t i = 0; i < w->nhold && i < SW_MAX_HOLD; i++)
     if (w->hold_pin[i] == pin && ((w->hold_weak >> i) & 1))
       return true;
@@ -350,8 +355,8 @@ uint8_t sw_pin_channel(uint8_t pin) {
   return SW_NONE;
 }
 
-uint16_t sw_adc_steady(uint8_t ch, uint8_t n, uint16_t *spread,
-                       uint16_t *raw) {
+ROOM_COLD uint16_t sw_adc_steady(uint8_t ch, uint8_t n, uint16_t *spread,
+                                 uint16_t *raw) {
   uint16_t v[32];
   if (n == 0 || n > 32)
     n = 32;
@@ -377,7 +382,8 @@ uint16_t sw_adc_steady(uint8_t ch, uint8_t n, uint16_t *spread,
 // readings each (sw_adc_steady) within SW_QUIET_SPREAD of each other, their
 // median within SW_QUIET_RAIL of the `high` rail. *rest = the floating
 // median. A failure is noted (SW_NOTE_QUIET_*) while the finder runs.
-static bool sw_quiet(uint8_t pin, uint8_t ch, bool high, uint16_t *rest) {
+ROOM_COLD static bool sw_quiet(uint8_t pin, uint8_t ch, bool high,
+                               uint16_t *rest) {
   static const uint8_t modes[3] = {SW_MODE_FLOAT, SW_MODE_PULL_UP,
                                    SW_MODE_PULL_DOWN};
   bool ok = true;
@@ -398,7 +404,7 @@ static bool sw_quiet(uint8_t pin, uint8_t ch, bool high, uint16_t *rest) {
 
 // Driven at `level`, its own channel reads within a quarter of the scale of
 // that rail (a resistor holds it, nothing as strong as the pin)
-static bool sw_drive_reads(uint8_t pin, uint8_t ch, bool level) {
+ROOM_COLD static bool sw_drive_reads(uint8_t pin, uint8_t ch, bool level) {
   const uint16_t v = sw_hw_drive_adc(pin, level, ch);
   const bool ok = v != SW_DRIVE_ADC_NO &&
                   (level ? v >= SW_ADC_MAX - SW_ADC_MAX / 4 : v <= SW_ADC_MAX / 4);
@@ -407,7 +413,7 @@ static bool sw_drive_reads(uint8_t pin, uint8_t ch, bool level) {
   return ok;
 }
 
-static bool sw_drive_both(uint8_t pin, bool nat) {
+ROOM_COLD static bool sw_drive_both(uint8_t pin, bool nat) {
   for (uint8_t i = 0; i < 2; i++) {
     const bool lv = i ? nat : !nat;
     if (!sw_hw_drive_test(pin, lv)) {
@@ -418,7 +424,7 @@ static bool sw_drive_both(uint8_t pin, bool nat) {
   return true;
 }
 
-bool sw_drive_ok(uint8_t pin) {
+ROOM_COLD bool sw_drive_ok(uint8_t pin) {
   if (!sw_hw_pin_usable(pin))
     return false;
   sw_hw_pin_mode(pin, SW_MODE_FLOAT);
@@ -439,7 +445,7 @@ bool sw_drive_ok(uint8_t pin) {
   return true;
 }
 
-uint8_t sw_prove(const sw_wiring_t *w) {
+ROOM_COLD uint8_t sw_prove(const sw_wiring_t *w) {
   uint8_t pins[SW_MAX_CONTROL];
   const uint32_t n = sw_control_pins(w, pins);
   const bool driven = (w->src.flags & SW_SRCF_DRIVEN) != 0;
@@ -453,7 +459,7 @@ uint8_t sw_prove(const sw_wiring_t *w) {
   return SW_OK;
 }
 
-uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak) {
+ROOM_COLD uint8_t sw_prepare(sw_walk_t *k, const sw_wiring_t *w, bool weak) {
   // A scan with drive-checked pins can't be walked with the weak pulls
   if (w->src.flags & SW_SRCF_DRIVEN)
     weak = false;
@@ -658,7 +664,7 @@ uint16_t sw_value(const sw_wiring_t *w, uint16_t raw) {
 // Counter without reset: lock the phase on the keys' rest readings
 //--------------------------------------------------------------------+
 
-uint8_t sw_sync(sw_walk_t *k) {
+ROOM_COLD uint8_t sw_sync(sw_walk_t *k) {
   const sw_wiring_t *w = k->w;
   if (w->nstages == 0 || w->stage[0].kind != SW_STAGE_COUNTER ||
       !(w->stage[0].flags & SW_SF_SYNC))

@@ -275,7 +275,7 @@ void soul_stats_kb_taken(void) {
 #undef SOUL_KEY_S
 static uint8_t default_pairs[SOUL_NUM_PAIRS][2] = {
     {255, 255}, {255, 255}, {255, 255}, {255, 255}};
-static void soul_fill_default_pairs(void) {
+ROOM_COLD static void soul_fill_default_pairs(void) {
   default_pairs[0][0] = sa_key(2);
   default_pairs[0][1] = sa_key(3);
   default_pairs[1][0] = sa_key(4);
@@ -293,7 +293,7 @@ static void soul_fill_default_pairs(void) {
 #undef SOUL_KEY_S
 static uint8_t default_pairs[SOUL_NUM_PAIRS][2] = {
     {255, 255}, {255, 255}, {255, 255}, {255, 255}};
-static void soul_fill_default_pairs(void) {
+ROOM_COLD static void soul_fill_default_pairs(void) {
   default_pairs[0][0] = soul_board.key_a;
   default_pairs[0][1] = soul_board.key_d;
   default_pairs[1][0] = soul_board.key_w;
@@ -328,7 +328,7 @@ static const uint8_t default_pairs[SOUL_NUM_PAIRS][2] = {
 // 255 = none. The neighbour shadow never acts between two of them.
 static uint8_t soul_move[4] = {255, 255, 255, 255};
 
-SOUL_COLD static void soul_load_move(void) {
+SOUL_COLD ROOM_COLD static void soul_load_move(void) {
   soul_fill_default_pairs();
   for (uint32_t p = 0; p < 2; p++)
     for (uint32_t i = 0; i < 2; i++)
@@ -397,7 +397,7 @@ static const soul_nb_t *soul_nb;
 static soul_nb_t soul_echo_nb_table[NUM_KEYS];
 static const soul_nb_t *soul_echo_nb;
 #endif
-SOUL_COLD static void soul_load_neighbours(void) {
+SOUL_COLD ROOM_COLD static void soul_load_neighbours(void) {
   soul_nb = NULL;
 #if SOUL_ECHO_ON
   soul_echo_nb = NULL;
@@ -751,7 +751,7 @@ SOUL_COLD uint8_t soul_misclick(uint8_t key, uint8_t except, uint8_t *kind,
   return key;
 }
 
-static void soul_load_pairs(void) {
+ROOM_COLD static void soul_load_pairs(void) {
   for (uint8_t p = 0; p < SOUL_NUM_PAIRS; p++)
     kp_set_pair(&soul_kp, p, soul_settings->pairs[p][0],
                 soul_settings->pairs[p][1]);
@@ -783,7 +783,7 @@ SOUL_COLD_AT32 static bool soul_lp_defaults(void) {
   return ok;
 }
 
-SOUL_COLD static void soul_lp_load(void) {
+SOUL_COLD ROOM_COLD static void soul_lp_load(void) {
   for (uint32_t i = 0; i < NUM_KEYS; i++) {
     lp_learned_t l;
     // (sets the key's start step: home or reach)
@@ -793,7 +793,7 @@ SOUL_COLD static void soul_lp_load(void) {
 }
 
 // Neighbour shadow on in every profile
-static bool soul_shadow_defaults(void) {
+ROOM_COLD static bool soul_shadow_defaults(void) {
   uint8_t on[NUM_PROFILES];
   memset(on, 1, sizeof(on));
   return SOUL_WRITE(shadow, on, sizeof(on));
@@ -813,7 +813,7 @@ static bool soul_v5_defaults(void) {
   return SOUL_WRITE(learn, zero, sizeof(zero));
 }
 
-SOUL_COLD_AT32 bool soul_reset(void) {
+SOUL_COLD_AT32 ROOM_COLD bool soul_reset(void) {
   static const soul_key_t def = SOUL_KEY_DEFAULT;
   bool ok = true;
   // All of it or nothing: a reset cut short by a power loss is left out at
@@ -844,7 +844,7 @@ SOUL_COLD_AT32 bool soul_reset(void) {
 
 // Quick Stop and Multi-tap of the current profile start over before its
 // tables change
-SOUL_COLD static void soul_profile_changing(uint8_t profile) {
+SOUL_COLD ROOM_COLD static void soul_profile_changing(uint8_t profile) {
   if (profile == eeconfig->current_profile && soul_layout_reset())
     hid_send_reports();
 }
@@ -856,7 +856,7 @@ static uint8_t soul_bit_set(uint8_t v, uint8_t to, uint8_t bit) {
 }
 #endif
 
-SOUL_COLD bool soul_profile_copy(uint8_t from, uint8_t to) {
+SOUL_COLD ROOM_COLD bool soul_profile_copy(uint8_t from, uint8_t to) {
   if (from >= NUM_PROFILES || to >= NUM_PROFILES)
     return false;
   if (from == to)
@@ -887,7 +887,7 @@ SOUL_COLD bool soul_profile_copy(uint8_t from, uint8_t to) {
   return ok;
 }
 
-SOUL_COLD_AT32 bool soul_profile_reset(uint8_t profile) {
+SOUL_COLD_AT32 ROOM_COLD bool soul_profile_reset(uint8_t profile) {
   static const soul_key_t def = SOUL_KEY_DEFAULT;
   if (profile >= NUM_PROFILES)
     return false;
@@ -937,7 +937,7 @@ SOUL_COLD_AT32 bool soul_profile_reset(uint8_t profile) {
  * @return false (nothing changed) when the dead zones together cover more
  * than 200 of the 255 travel units
  */
-static bool soul_key_fix(soul_key_t *k) {
+ROOM_COLD static bool soul_key_fix(soul_key_t *k) {
   if ((uint32_t)k->top_dz + k->bottom_dz > SOUL_DZ_MAX_SUM)
     return false;
   k->flags &= SOUL_KEY_FLAGS;
@@ -960,7 +960,7 @@ static bool soul_key_fix(soul_key_t *k) {
  *
  * @return None
  */
-SOUL_COLD static void soul_repair(void) {
+SOUL_COLD ROOM_COLD static void soul_repair(void) {
   static const soul_key_t def = SOUL_KEY_DEFAULT;
   static const uint8_t erased[sizeof(soul_key_t)] = {0xFF, 0xFF, 0xFF,
                                                      0xFF, 0xFF, 0xFF};
@@ -1094,7 +1094,7 @@ SOUL_COLD static void soul_repair(void) {
  *
  * @return true when the settings were updated
  */
-SOUL_COLD_AT32 static bool soul_migrate(void) {
+SOUL_COLD_AT32 ROOM_COLD static bool soul_migrate(void) {
 #if defined(EECONFIG_NO_MIGRATION) && defined(SOUL_ANY)
   // (there is no older version of these builds)
   return false;
@@ -1141,7 +1141,7 @@ SOUL_COLD_AT32 static bool soul_migrate(void) {
   return true;
 }
 
-SOUL_COLD void soul_init(void) {
+SOUL_COLD ROOM_COLD void soul_init(void) {
   soul_settings = (const soul_settings_t *)&wl_cache[SOUL_SETTINGS_OFFSET];
   kp_init(&soul_kp);
   soul_load_move();
@@ -1412,7 +1412,7 @@ static bool soul_multi_end(uint32_t i) {
   return true;
 }
 
-static bool soul_multi_reset(void) {
+ROOM_COLD static bool soul_multi_reset(void) {
   bool changed = false;
   for (uint32_t i = 0; i < SOUL_NUM_MULTI; i++) {
     changed |= soul_multi_end(i);
@@ -1465,7 +1465,7 @@ static bool soul_multi_task(void) {
   return changed;
 }
 
-SOUL_COLD bool soul_layout_reset(void) {
+SOUL_COLD ROOM_COLD bool soul_layout_reset(void) {
   bool changed = soul_qstop_reset();
   changed |= soul_multi_reset();
   return changed;
@@ -1688,8 +1688,10 @@ static bool ak_is_pair(const advanced_key_t *ak, uint8_t a, uint8_t b) {
 // key per layer: with `replace` other SOCD pairs using a or b are removed,
 // else they are reported in `clash` and nothing changes. Other advanced keys
 // (tap-hold, macros...) on a or b are never touched.
-SOUL_COLD static uint8_t soul_write_socd(uint8_t profile, uint8_t a, uint8_t b,
-                               uint8_t mode, bool replace, uint8_t clash[2]) {
+SOUL_COLD ROOM_COLD static uint8_t soul_write_socd(uint8_t profile, uint8_t a,
+                                                   uint8_t b, uint8_t mode,
+                                                   bool replace,
+                                                   uint8_t clash[2]) {
   if (profile >= NUM_PROFILES || a >= NUM_KEYS || b >= NUM_KEYS || a == b ||
       mode > SOCD_NEUTRAL)
     return SOCD_BAD;
@@ -1777,7 +1779,8 @@ static bool soul_apply_socd(uint8_t profile, uint8_t slot, uint8_t mode,
   return true;
 }
 
-SOUL_COLD bool soul_command(const uint8_t *in, uint8_t *out, bool *handled) {
+SOUL_COLD ROOM_COLD bool soul_command(const uint8_t *in, uint8_t *out,
+                                      bool *handled) {
   *handled = true;
   switch (in[0]) {
   case SOUL_CMD_INFO: {

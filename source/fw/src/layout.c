@@ -286,7 +286,7 @@ static void layout_release_active_normal_keys(void) {
   }
 }
 
-void layout_init(void) {
+ROOM_COLD void layout_init(void) {
   layout_load_advanced_keys();
 #if defined(BOARD_DEFAULT_LAYER)
   // A slide switch on the board picks the default layer (Keychron Mac/Win)
@@ -296,7 +296,7 @@ void layout_init(void) {
 #endif
 }
 
-void layout_load_advanced_keys(void) {
+ROOM_COLD void layout_load_advanced_keys(void) {
   advanced_key_init();
 
   // The advanced key slots may hold other advanced keys now: held keys no
