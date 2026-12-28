@@ -686,10 +686,13 @@
     "keys": []
   },
   "_soul": {
+    "defines": {
+      "SOUL_ROOM": "1"
+    },
     "pins_verified": false,
     "at32_universal": true,
     "ldscript": "ch32v30x-soul.ld",
-    "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "wear_leveling", "soul_events", "soul_live", "xinput", "usb_descriptors"],
+    "size_opt": ["soul_finder", "soul_wiring", "commands", "eeconfig", "migration", "wear_leveling", "soul_events", "soul_live", "xinput", "usb_descriptors", "crc32", "usbd_control", "startup", "flash"],
     "ch32v": {
       "app_origin": "0x5000",
       "ram_kb": 64,
