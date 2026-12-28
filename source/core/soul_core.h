@@ -893,7 +893,7 @@ bool kp_suggest(const key_print_t *kp, uint8_t key, kp_suggestion_t *out);
 //     that did not fire, the deepest one, and how far a pressed key rises and
 //     comes back in its first moments. No step lower goes past these: the
 //     speed limit stays over the fastest brush, the firm point LP_SINK_GAP
-//     over the deepest sink, the let-go distance LP_RT_GAP over the finger's
+//     over the deepest sink, the let-go distance 1 to LP_RT_GAP over the finger's
 //     bounce. 4.0: the firm point and the let-go distance in use stay that
 //     far from them too, before anything fired; they are kept on the
 //     keyboard, and fade slowly (LP_FADE_*), so a key tries again later.
@@ -1036,7 +1036,8 @@ enum {
 // Rapid Trigger: the distances the key plays with are its own (the profile's)
 // plus what it learned, never finer than LP_RT_MIN (about 0.05 mm) and never
 // made wider than LP_RT_MAX (about 0.45 mm) by the learning. They stay
-// LP_RT_GAP over how far the pressed key rises and comes back.
+// over how far the pressed key rises and comes back: by a third of that
+// rise, 1 to LP_RT_GAP.
 // (the quick lift's speed: the lowest limit on the ladder)
 #define LP_LIFT_SPEED 4
 #define LP_RT_MIN 3
@@ -1048,6 +1049,8 @@ enum {
 // Let go and pressed again (or pressed again and let go) within this time:
 // not a finger's doing, Rapid Trigger was too fine
 #define LP_FLUTTER_US 15000u
+#define LP_FL_SEEN 1u
+#define LP_FL_FAR 2u
 // A fast press held this long was meant (a brush has almost no hold, a
 // quick tap you meant does)
 #define LP_HOLD_US 40000u
@@ -1092,8 +1095,10 @@ typedef struct {
   bool near;
   bool holding;        // still down at least as deep as where it fired
   uint8_t fire_raw;    // travel where it fired
-  // 4.0: the stroke let go and pressed again at once (LP_FLUTTER_US)
-  bool flutter;
+  // 4.0: the stroke let go and pressed again at once (LP_FLUTTER_US): bit 0.
+  // Bit 1: the press it is in now came after a rise of more than LP_RT_MAX,
+  // which no let-go distance the learner may pick would have held (LP_FL_*)
+  uint8_t flutter;
   uint32_t still_us;
   uint32_t fire_us;    // when the stroke's first press fired
   uint32_t held_us;    // how long it stayed down that deep
@@ -1207,7 +1212,7 @@ bool lp_feed_plain(lp_key_t *k, lp_learned_t *l, uint8_t raw, uint8_t own,
                    uint8_t rt, bool pressed, int32_t speed, uint32_t held_us,
                    uint32_t now_us);
 // 4.0: the let-go distance a key plays with: its own (`own`, 0 = off, stays
-// off) plus what it learned, LP_RT_MIN or more, and LP_RT_GAP over the
+// off) plus what it learned, LP_RT_MIN or more, and 1 to LP_RT_GAP over the
 // bounce it has seen. `k` may be NULL (the key's own).
 uint8_t lp_rt(const lp_key_t *k, uint8_t own);
 // 4.0: what was kept on the keyboard goes into a key that was just reset

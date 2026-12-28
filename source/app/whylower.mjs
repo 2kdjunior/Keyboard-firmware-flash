@@ -13,8 +13,10 @@ export const LP = {
   QUIET: 256,        // clean presses that bring a value over its start back a step
   FIRM_MIN: 13, FIRM_STEP: 3,   // the slow press point: 0.2 mm at the lowest, a step (4 mm travel)
   SINK_GAP: 8,       // the slow press point stays this far over the deepest movement that was no press
-  RT_MIN: 3, RT_GAP: 3,   // the let-go distance: the least, and how far it stays over the finger's bounce
+  RT_MIN: 3, RT_GAP: 3,   // the let-go distance: the least, and the most it stays over the finger's bounce
 };
+// How far the let-go distance stays over a bounce: a third of it, 1 to RT_GAP (lp_rt_gap in soul_core.c)
+export const rtGap = (bounce) => Math.min(LP.RT_GAP, Math.max(1, Math.floor(bounce / 3)));
 
 // The ladder step of a key, from what 0xCF tells: its limit and how long it
 // confirms. A limit that is on no step (older firmware saved those): the
@@ -56,7 +58,7 @@ export function lowerReasons(cf, more) {
   if (more.letGo) {
     const rt = more.letGo - (more.lift ? 1 : 0);
     out.push({ kind: "letGo", ...(more.trial.letGo ? { why: "trial" } : rt <= LP.RT_MIN ? { why: "lowest" }
-      : more.seen.bounce && rt <= more.seen.bounce + LP.RT_GAP ? { why: "seen", seen: more.seen.bounce } : wait(more.careful.letGo)) });
+      : more.seen.bounce && rt <= more.seen.bounce + rtGap(more.seen.bounce) ? { why: "seen", seen: more.seen.bounce } : wait(more.careful.letGo)) });
   }
   return out;
 }

@@ -120,9 +120,10 @@ static void learn_strokes(const settings_t *s) {
     soul_lp_learned[learners[j]].speed = (uint8_t)atoi(getenv("STEP"));
   if (getenv("SHOW"))
     for (int j = 0; j < all; j++)
-      printf("  key %d: step %d, point %d, firm %d, rest %d\n", learners[j],
+      printf("  key %d: step %d, point %d, firm %d, rest %d, let-go %+d (rise seen %d)\n", learners[j],
              soul_lp_learned[learners[j]].speed, lp_point(&soul_lp_learned[learners[j]]),
-             soul_lp_learned[learners[j]].firm, soul_lp_learned[learners[j]].rest);
+             soul_lp_learned[learners[j]].firm, soul_lp_learned[learners[j]].rest,
+             soul_lp_keys[learners[j]].more.rt, soul_lp_keys[learners[j]].more.ev[LP_K_RT]);
 }
 static bool wad_held;
 // GAME=1: the keys of a game, as often as they are pressed there. GAME=2: any
@@ -351,6 +352,11 @@ int main(int argc, char **argv) {
       show("let-go", &letgo);
       if (up)
         show("again", &again);
+      if (getenv("SHOW") && s->lowest)
+        for (size_t j = 0; j < sizeof(learners); j++)
+          printf("  key %d: let-go %+d (rise seen %d), in use %d\n", learners[j],
+                 soul_lp_keys[learners[j]].more.rt, soul_lp_keys[learners[j]].more.ev[LP_K_RT],
+                 lp_rt(&soul_lp_keys[learners[j]], (uint8_t)up));
       fflush(stdout);
     }
     _exit(0);

@@ -1017,8 +1017,8 @@ static void test_34_rapid_trigger(void) {
   CHECK(lp_rt(&s.k, 20) == 20 + s.k.more.rt && lp_rt(&s.k, 2) == LP_RT_MIN,
         "3.4: learned on top of the key's own (%d)", lp_rt(&s.k, 20));
   // A finger that bounces: down to 200, back up 6 and down again within the
-  // first moments of every press. Rapid Trigger stays LP_RT_GAP over it and
-  // the key never lets go by itself
+  // first moments of every press. Rapid Trigger stays a third of that over it
+  // (2) and the key never lets go by itself
   lps_init(&s, 128);
   s.rt_down = s.rt_up = 11;
   int extra = 0;
@@ -1033,9 +1033,24 @@ static void test_34_rapid_trigger(void) {
     extra += s.fires - before - 1;
   }
   CHECK(extra == 0, "3.4: the bounce never let the key go (%d)", extra);
-  CHECK(lp_rt(&s.k, 11) == 6 + LP_RT_GAP && s.k.more.ev[LP_K_RT] == 6,
-        "3.4: Rapid Trigger stays %d over a bounce of 6 (%d, seen %d)", LP_RT_GAP,
+  CHECK(lp_rt(&s.k, 11) == 6 + 2 && s.k.more.ev[LP_K_RT] == 6,
+        "3.4: Rapid Trigger stays 2 over a bounce of 6 (%d, seen %d)",
         lp_rt(&s.k, 11), s.k.more.ev[LP_K_RT]);
+  // The margin is a third of the rise, 1 to LP_RT_GAP: the 2 units of a still
+  // finger and the sensor leave a key set to 4 at 4, a bounce of 12 asks for 15
+  {
+    lp_key_t kk;
+    lp_learned_t ll;
+    lp_reset_key(&kk, &ll);
+    lp_more_t m = {.ev = {0, 0, 2}};
+    lp_load(&kk, &m);
+    const int small = lp_rt(&kk, 4), least = lp_rt(&kk, 1);
+    m.ev[LP_K_RT] = 12;
+    lp_load(&kk, &m);
+    CHECK(small == 4 && least == 3 && lp_rt(&kk, 4) == 12 + LP_RT_GAP,
+          "4.0: the margin over a rise of 2 is 1, over 12 it is %d (%d, %d, %d)", LP_RT_GAP,
+          small, least, lp_rt(&kk, 4));
+  }
   // Too fine for a bounce it has not seen before (learned by hand here): the
   // key lets go and presses again at once. That is caught, and the second
   // time it is made wider
@@ -1056,7 +1071,7 @@ static void test_34_rapid_trigger(void) {
     lps_move(&s, 0, 20);
     flutters += s.fires - before - 1;
   }
-  CHECK(flutters == 1 && s.k.more.rt > rt0 && lp_rt(&s.k, 11) >= 8 + LP_RT_GAP &&
+  CHECK(flutters == 1 && s.k.more.rt > rt0 && lp_rt(&s.k, 11) >= 8 + 2 &&
             (s.k.more.back >> 4) == 1,
         "3.4: a bounce of 8 let it go %d time, then Rapid Trigger was wider (%d -> %d)",
         flutters, rt0, s.k.more.rt);
@@ -1076,6 +1091,24 @@ static void test_34_rapid_trigger(void) {
   }
   CHECK(s.k.more.rt < 0 && !(s.k.once & (1u << LP_K_RT)),
         "3.4: slow double presses are not taken for bounces (%d)", s.k.more.rt);
+  // Nor is a second press right after a rise of 1 mm, however quick it is and
+  // however short: no let-go distance would have held that one (the delay
+  // test's strokes, which made the 4.0 learner let go 0.5 mm late)
+  lps_init(&s, 128);
+  s.rt_down = s.rt_up = 11;
+  for (int i = 0; i < 100; i++) {
+    lps_move(&s, 200, 12);
+    lps_move(&s, 200, 40);
+    lps_move(&s, 136, 5);
+    lps_move(&s, 190, 5);
+    lps_move(&s, 190, 3);
+    lps_move(&s, 0, 12);
+    lps_move(&s, 0, 20);
+  }
+  CHECK(s.k.more.rt <= 0 && !s.k.more.ev[LP_K_RT] && !(s.k.once & (1u << LP_K_RT)) &&
+            lp_rt(&s.k, 11) <= 11,
+        "4.0: a quick second press after a rise of 1 mm is no bounce (%d, seen %d, lets go after %d)",
+        s.k.more.rt, s.k.more.ev[LP_K_RT], lp_rt(&s.k, 11));
   // What was kept on the keyboard comes back into a key after a reset
   lp_key_t k;
   lp_learned_t l;
@@ -1130,7 +1163,7 @@ static void test_40_floors(void) {
   lp_load(&s.k, &m);
   s.l.firm = LP_FIRM_MIN;
   lp_effective_key(&s.user, &s.l, &s.k, &eff, &firm);
-  CHECK(firm == 20 + LP_SINK_GAP && lp_rt(&s.k, 5) == 6 + LP_RT_GAP,
+  CHECK(firm == 20 + LP_SINK_GAP && lp_rt(&s.k, 5) == 6 + 2,
         "4.0: loaded, it holds the values again (%d, %d)", firm, lp_rt(&s.k, 5));
   const lp_more_t bad = {.rt = 0, .depth = 0, .back = 0, .ev = {200, 20, 6}};
   lp_load(&s.k, &bad);
@@ -1183,7 +1216,7 @@ static void test_40_lift(void) {
     extra += s.fires - before - 1;
   }
   lp_effective_key(&s.user, &s.l, &s.k, &eff, &firm);
-  CHECK(extra == 0 && eff.it_lift == 6 + LP_RT_GAP + 1 && s.k.more.ev[LP_K_RT] == 6,
+  CHECK(extra == 0 && eff.it_lift == 6 + 2 + 1 && s.k.more.ev[LP_K_RT] == 6,
         "4.0: the lift stays over a bounce of 6 (%d, seen %d, extra presses %d)", eff.it_lift,
         s.k.more.ev[LP_K_RT], extra);
   // A key that brushes made strict (limit 12 units/ms) lets go on a quick
@@ -1399,7 +1432,7 @@ static void test_40_plain(void) {
     lpp_move(&s, 0, 20);
     extra += s.fires - before - 1;
   }
-  CHECK(extra == 1 && lp_rt(&s.k, 11) >= 8 + LP_RT_GAP,
+  CHECK(extra == 1 && lp_rt(&s.k, 11) >= 8 + 2,
         "4.0 plain: a bounce of 8 let it go %d time, then Rapid Trigger was wider (%d)", extra,
         lp_rt(&s.k, 11));
   // A key that also plays in Lowest point mode keeps one set of values:

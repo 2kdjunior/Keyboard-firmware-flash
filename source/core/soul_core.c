@@ -1448,14 +1448,24 @@ KP_SMALL void lp_load(lp_key_t *k, const lp_more_t *m) {
   }
 }
 
+// How far the let-go distance stays over a rise the pressed key has shown: a
+// third of it, 1 to LP_RT_GAP. (A big bounce differs more from one press to
+// the next than the 2 units a still finger and the sensor make. With the whole
+// gap over those 2, a key set to 0.06 mm let go 0.3 to 0.6 ms later than it
+// was set to, for nothing it had seen go wrong.)
+static uint32_t lp_rt_gap(uint32_t ev) {
+  return CLAMP(ev / 3, 1u, (uint32_t)LP_RT_GAP);
+}
+
 uint8_t lp_rt(const lp_key_t *k, uint8_t own) {
   if (!own || !k)
     return own;
   int32_t v = (int32_t)own + k->more.rt;
   // ... and over the bounce the key has seen, without waiting for one to let
   // it go first
-  if (k->more.ev[LP_K_RT] && v < k->more.ev[LP_K_RT] + LP_RT_GAP)
-    v = k->more.ev[LP_K_RT] + LP_RT_GAP;
+  const int32_t ev = k->more.ev[LP_K_RT];
+  if (ev && v < ev + (int32_t)lp_rt_gap((uint32_t)ev))
+    v = ev + (int32_t)lp_rt_gap((uint32_t)ev);
   return (uint8_t)CLAMP(v, LP_RT_MIN, 255);
 }
 
@@ -1582,7 +1592,7 @@ static void lp_good(lp_key_t *k, lp_learned_t *l, uint32_t kind, uint32_t rt) {
                                        lp_ladder_limit[l->speed - 1] > ev
                                  : kind == LP_K_FIRM
                                        ? l->firm >= ev + LP_SINK_GAP + LP_FIRM_STEP
-                                       : rt > ev + LP_RT_GAP);
+                                       : rt > ev + lp_rt_gap(ev));
   if (free && lp_move(k, l, kind, false, rt)) {
     k->run[kind] = 0;
     // (a step back to where it was before is no trial)
@@ -1773,7 +1783,7 @@ KP_SMALL static bool lp_stroke_end(lp_key_t *k, lp_learned_t *l, uint8_t rt,
     // The let-go distance: a stroke that let go and pressed again at once
     // had it too fine
     if (rt) {
-      if (k->flutter) {
+      if (k->flutter & LP_FL_SEEN) {
         lp_bad(k, l, LP_K_RT, rt);
       } else {
         lp_good(k, l, LP_K_RT, rt);
@@ -1853,7 +1863,8 @@ static bool lp_scan(lp_key_t *k, lp_learned_t *l, const lp_in_t *st,
     k->holding = false;
     k->still_ref = raw;
     k->still_us = now_us;
-    k->deep = k->deep_held = k->blocked = k->flutter = false;
+    k->deep = k->deep_held = k->blocked = false;
+    k->flutter = 0;
     k->start_us = now_us;
     k->outcome = LP_OUT_NONE;
   }
@@ -1879,11 +1890,22 @@ static bool lp_scan(lp_key_t *k, lp_learned_t *l, const lp_in_t *st,
       k->fire_us = now_us;
       k->fire_raw = raw;
       k->holding = true;
-    } else if (now_us - k->letgo_us < LP_FLUTTER_US) {
+    } else {
       // ... unless it comes this soon after the let-go: no finger does that,
-      // the let-go was the finger's bounce (and `pend` how far it went)
-      k->flutter = true;
-      lp_seen(k, LP_K_RT, k->pend);
+      // the let-go was the finger's bounce (and `pend` how far it went).
+      // A bounce is small: after a rise of more than LP_RT_MAX the press is
+      // one more press, however soon (the widest let-go distance would have
+      // let go too: nothing for the learner to mend)
+      const uint32_t rise = k->ext > raw ? (uint32_t)k->ext - raw : 0;
+      if (rise > LP_RT_MAX || k->pend > LP_RT_MAX) {
+        k->flutter |= LP_FL_FAR;
+      } else {
+        k->flutter &= (uint8_t)~LP_FL_FAR;
+        if (now_us - k->letgo_us < LP_FLUTTER_US) {
+          k->flutter |= LP_FL_SEEN;
+          lp_seen(k, LP_K_RT, k->pend);
+        }
+      }
     }
     k->ext = raw;
     k->pend = 0;
@@ -1906,8 +1928,9 @@ static bool lp_scan(lp_key_t *k, lp_learned_t *l, const lp_in_t *st,
       k->letgo_us = now_us;
       k->pend = 0;
       // A press after a lift that is over this soon was the same bounce
-      if (st->repress && now_us - st->down_us < LP_FLUTTER_US)
-        k->flutter = true;
+      if (st->repress && !(k->flutter & LP_FL_FAR) &&
+          now_us - st->down_us < LP_FLUTTER_US)
+        k->flutter |= LP_FL_SEEN;
     }
     if (k->ext > raw && k->ext - raw > k->pend &&
         now_us - k->letgo_us < LP_FLUTTER_US)

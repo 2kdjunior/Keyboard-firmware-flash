@@ -208,11 +208,12 @@ for (const [version, can] of [["2.10", false], ["2.13", false], ["2.15", false],
   // a resting finger: the next point must stay 8 over the deepest sink
   ok(/slow seen 28,/.test(why(cf(), more({ seen: { deep: 28 } }))) && /slow wait 32,/.test(why(cf(), more({ seen: { deep: 27 } }))), "a sink that the next step would come too close to holds it, a shallower one does not");
   ok(same(words(cf(), more({ seen: { deep: 29 } })), ["Slow press: held by a resting finger that sank 0.45 mm"]), "held by a resting finger, in mm");
-  // the bounce: let-go stays more than 3 over it
-  ok(/letGo seen 8$/.test(why(cf(), more({ seen: { bounce: 8 } }))) && /letGo wait 32$/.test(why(cf(), more({ seen: { bounce: 7 } }))), "a bounce the next step would not clear holds it, a smaller one does not");
+  // the bounce: let-go stays a third of it over it, 1 to 3 (11 is held by a bounce of 9, not by one of 8)
+  ok(/letGo seen 9$/.test(why(cf(), more({ seen: { bounce: 9 } }))) && /letGo wait 32$/.test(why(cf(), more({ seen: { bounce: 8 } }))), "a bounce the next step would not clear holds it, a smaller one does not");
+  ok(/letGo seen 2$/.test(why(cf(), more({ letGo: 3 + 1, seen: { bounce: 2 } }))) === false && /letGo wait 32$/.test(why(cf(), more({ letGo: 5, seen: { bounce: 2 } }))) && /letGo seen 4$/.test(why(cf(), more({ letGo: 5, seen: { bounce: 4 } }))), "a small rise holds it by 1, not by 3");
   ok(same(words(cf(), more({ letGo: 12, seen: { bounce: 9 } })), ["Let go: held by the finger's bounce (0.14 mm)"]), "held by the finger's bounce");
   // (the keyboard says when the let-go distance is the lift: flag bit 4)
-  ok(/letGo seen 8$/.test(why(cf(), more({ letGo: 12, lift: true, seen: { bounce: 8 } }))) && /letGo wait 32$/.test(why(cf(), more({ letGo: 12, lift: true, seen: { bounce: 7 } }))) && /letGo wait 32$/.test(why(cf(), more({ letGo: 12, seen: { bounce: 8 } }))), "a key that lets go by its lift: one unit sooner than what it learned");
+  ok(/letGo seen 8$/.test(why(cf(), more({ letGo: 11, lift: true, seen: { bounce: 8 } }))) && /letGo wait 32$/.test(why(cf(), more({ letGo: 11, lift: true, seen: { bounce: 7 } }))) && /letGo wait 32$/.test(why(cf(), more({ letGo: 11, seen: { bounce: 8 } }))), "a key that lets go by its lift: one unit sooner than what it learned");
   ok(/letGo lowest$/.test(why(cf(), more({ letGo: 4, lift: true }))) && /letGo wait 32$/.test(why(cf(), more({ letGo: 4 }))), "and at its lowest one unit sooner too");
 
   // as low as it goes
