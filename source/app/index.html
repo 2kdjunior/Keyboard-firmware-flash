@@ -37,7 +37,6 @@
   <div class="ribbon kbswap hidden" id="updbar" role="status"><span id="updtext"></span><button class="small primary" id="updgo">Update now</button><button class="small ghost" id="updlater">Later</button></div>
   <div class="ribbon kbswap hidden" id="backbar" role="status"><span id="backtext"></span><button class="small primary" id="backgo">Put them back</button><button class="small ghost" id="backno">Keep the defaults</button></div>
   <div class="ribbon kbswap hidden" id="newbar" role="status"><span id="newtext"></span><button class="small" id="newgo">Open the download page</button><button class="small ghost" id="newlater">Not now</button></div>
-  <div class="ribbon hidden" id="fastbar" role="region" aria-label="A faster polling rate"><span id="fasttext"></span><button class="small primary" id="fastgo">Use 8000 Hz</button><button class="small ghost" id="fastno">Don't ask again</button></div><!-- usbspeed.mjs -->
   <p id="status" role="status" aria-live="polite"></p>
 
   <div id="pages">
@@ -200,6 +199,7 @@
   <!-- Actuation -->
   <section data-panel="keys" class="hidden">
     <h2 class="sr" id="keystitle">Actuation</h2>
+    <div class="ribbon hidden" id="fastbar" role="region" aria-label="A faster polling rate"><span id="fasttext"></span><button class="small primary" id="fastgo">Use 8000 Hz</button><button class="small ghost" id="fastno">Don't ask again</button></div><!-- usbspeed.mjs -->
     <div id="firstrun" class="hidden" role="group" aria-label="First steps"></div><!-- after an install (firstrun.mjs) -->
     <div class="quick" role="group" aria-labelledby="presettitle">
       <b id="presettitle">Quick setup</b><button class="q" type="button" popovertarget="h-quick" aria-label="What the quick setups do">?</button>
@@ -2982,7 +2982,13 @@ function attach(d) {
   if (attaching && attaching.device === d) return attaching.p;
   const p = (async () => {
     try { await start(await webHidTransport(d), false, d); }
-    catch (e) { if (kbDevice === d) { kb = null; kbDevice = null; } throw e; }   // half connected is not connected: the next try starts over
+    catch (e) {   // half connected is not connected: the next try starts over
+      if (kbDevice === d) { kb = null; kbDevice = null; }
+      // Unplugged while the page was still reading it: the page lets go of it as of any other
+      // (the unplugging itself was before that was over, or not seen: the pages stayed open for a keyboard that was gone)
+      if (!kb && document.body.classList.contains("connected") && !(await hidDevices().catch(() => [d])).includes(d)) unplugged();
+      throw e;
+    }
     finally { if (attaching?.device === d) attaching = null; }
   })();
   attaching = { device: d, p };

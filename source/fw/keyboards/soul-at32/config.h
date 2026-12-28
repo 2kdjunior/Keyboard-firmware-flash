@@ -43,7 +43,6 @@
 // The scan runs by itself (3.0, src/soul_at32.c "The chain")
 #if !defined(SA_NO_CHAIN)
 #define SA_CHAIN 1
-#endif
 // Quiet keys and "always reading" (round 9: the room for them comes from the
 // compiler seeing the whole program at once, keyboard.json "lto"). No lights in
 // this build, so nothing is taken off the readings (no MATRIX_COMMON_MODE)
@@ -51,6 +50,7 @@
 #define MATRIX_LIVE 1
 #define SA_LIVE_GAP_HELD 8
 #define MATRIX_RT_GUARD 5
+#endif
 #endif
 #include "soul_at32.h"
 #if defined(SOUL_KEEP_CALLS)

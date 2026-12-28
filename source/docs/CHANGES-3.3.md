@@ -126,13 +126,14 @@ neighbours, shifting fingers and knocks (noise 0.8):
 
 - **8000 Hz in one press.** The MAD68 HE Limited and the other MadLions V1 boards start at 1000 Hz. The wait for the
   PC is then the largest part of the delay: about 0.4 ms on average and up to 1 ms, in place of about 0.06 and up to
-  0.13. A bar at the top and a button in Settings, Keyboard speed switch it. "Don't ask again" is for good,
+  0.13. A bar on the Actuation page and a button in Settings, Keyboard speed switch it. "Don't ask again" is for good,
   and picking a rate by hand counts as an answer. Nothing is switched by itself. Every other keyboard that can do
   8000 Hz starts with it.
 - **Always reading** shows wherever the keyboard says it has it. There is no list of keyboards in the program.
 - **When it stopped by itself**, Keyboard speed says so in one line, and so does the saved report.
 - **Blind test:** with this firmware the number of the profile no longer lights up during the test.
 - **Cancel in Check my keys** now really stops it in the keyboard.
+- **A keyboard unplugged while the program was still reading it** could stay on the pages as if it were connected. In 3.2.0 too.
 
 ## Tried and dropped
 

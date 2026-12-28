@@ -2,7 +2,7 @@
 // pretend keyboard: the row shows on the Keyboard page with the plain-words
 // help, 8000 Hz can be picked and saved, the row says what runs now, and it
 // goes back to 1000 Hz. On 2.09 firmware (no 0xB7) the row stays hidden.
-// The bar and the button in the Keyboard speed card that
+// The bar on the Actuation page and the button in the Keyboard speed card that
 // offer 8000 Hz: one press, "Don't ask again" for good, only where it can.
 // usage: node usbspeed_ui.cjs   (app served on 127.0.0.1:8768 by app/run.py;
 // SHOT=/tmp/x saves pictures)
@@ -63,7 +63,7 @@ const statusIs = (page, re) => page.waitForFunction((src) => new RegExp(src).tes
     ok(/8000 times a second instead of 1000/.test(t) && /goes back by itself/.test(t) && t.length < 200, "in two or three short sentences: " + t);
     await shot(p, "bar");
     await p.click('.tabs button[data-tab="keymap"]');
-    ok(await p.isVisible(bar), "on Keys too: the picture does not jump");
+    ok(await p.isHidden(bar), "only there: not on Keys");
     await p.click('.tabs button[data-tab="keys"]');
     await p.click("#fastgo");
     await statusIs(p, /8,000 Hz saved/);
