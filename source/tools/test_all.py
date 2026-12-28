@@ -589,8 +589,10 @@ class Runner:
         name = ["-k", kb]
         if m := re.fullmatch(r"(soul-v1)-k(\d+)", kb):
             name = ["-k", m.group(1), "--keys", m.group(2)]
+        # (SOUL_ANY_DEST set outside would send a movable image elsewhere, and the
+        # tests would run the file that was in app/firmware/any before)
         code, out = self.spawn([sys.executable, "build.py", *name, "--deps", str(self.deps), "-j", str(self.a.build_jobs)],
-                               own, self.environ, t.timeout)
+                               own, {**self.environ, "SOUL_ANY_DEST": str(own / "app/firmware/any")}, t.timeout)
         src = own / "build" / kb
         if code == 0:
             shutil.rmtree(src / "obj", ignore_errors=True)
