@@ -78,3 +78,35 @@ test-travel: test_travel.c ../fw/include/distance.h bench/distance_lut.h
 	$(CC) -std=gnu17 -O2 -Wall -Wextra $(TRAVEL_D) -I../fw/include -o $(TRAVEL_TMP) test_travel.c -lm
 	$(TRAVEL_TMP)
 .PHONY: test-travel
+
+# Lowest point mode's learner on made-up players (3.4): a clean player,
+# brushes, a resting finger, a key that bounces at the bottom, a change of
+# habit, rare events; on a home key and a reach key, Rapid Trigger off and
+# on, at two scan rates. bench_lp.c says what is played and measured, and
+# its env (MODELS, KEY, RT, DT, NOISE, SEEDS, SESSION, DETAIL, TRACE ...).
+# The tests' warnings, without the sanitizers (they make it 5 times slower).
+#   make bench-lp                       this core
+#   make bench-lp-old OLD=/tmp/oldcore  the same players on another copy of
+#                                       the core (the learner before 3.4, or
+#                                       a copy with other constants)
+#   make bench-lp-cmp OLD=/tmp/oldcore  both, side by side
+# About 12 s for each core. LP_TMP is where the programs and OLD's results go.
+LP_TMP ?= /tmp/soul_lp_bench
+LP_CFLAGS = -std=c11 -O2 -Wall -Wextra -Werror -Wconversion
+$(LP_TMP): soul_core.c soul_core.h bench_lp.c
+	$(CC) $(LP_CFLAGS) -o $@ bench_lp.c soul_core.c -lm
+bench-lp: $(LP_TMP)
+	$(LP_TMP)
+lp-old-given:
+	@test -f "$(OLD)/soul_core.c" || { echo "bench-lp-old: OLD=<the directory with the other soul_core.c and soul_core.h>"; exit 1; }
+# (a copy of the source, so "soul_core.h" is OLD's and not the one beside it)
+$(LP_TMP)_old: bench_lp.c $(OLD)/soul_core.c $(OLD)/soul_core.h
+	mkdir -p $(LP_TMP).d
+	cp bench_lp.c $(LP_TMP).d/bench_lp.c
+	$(CC) $(LP_CFLAGS) -I$(OLD) -o $@ $(LP_TMP).d/bench_lp.c $(OLD)/soul_core.c -lm
+bench-lp-old: lp-old-given $(LP_TMP)_old
+	SAVE=$(LP_TMP)_old.txt $(LP_TMP)_old
+bench-lp-cmp: lp-old-given $(LP_TMP) $(LP_TMP)_old
+	SAVE=$(LP_TMP)_old.txt $(LP_TMP)_old > /dev/null
+	CMP=$(LP_TMP)_old.txt $(LP_TMP)
+.PHONY: bench-lp bench-lp-old bench-lp-cmp lp-old-given
