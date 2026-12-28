@@ -11,7 +11,7 @@ const WORD = { TRICKS: "tricks", LOWEST: "lowest", NEIGHBOURS: "neighbours", EXT
 // What goes with each of them on the page
 const GONE = {
   tricks: ["#cardfp"],
-  lowest: ['[data-tab="lowest"]', "#pr-low", "#lpbox"],
+  lowest: ['[data-tab="lowest"]', "#pr-low", "#lpbox", "#adjbox"],
   neighbours: ["#gd-neighbour"],
   extras: ["#cardqs", "#cardmt", "#gd-misclick"],
 };

@@ -11,7 +11,7 @@ let fails = 0;
 const ok = (c, m, more = "") => { console.log((c ? "ok   " : "FAIL ") + m + (c ? "" : "  " + more)); if (!c) fails++; };
 // Controls and the 2.x they came with; keycodes of Soul's own keys the same
 const SINCE = { "#lpon": 6, "#lpshow": 6, "#presetlow": 6, "#nguard": 8, "#btgo": 8, "#lngo": 8, "#calgo": 8, "#mckeymap": 8, "#lvlock": 10, "#evgo": 10, "#usbspeedrate": 10, "#speedcopy": 10,
-  "#eguard": 11, "#flooron": 11, "#sfgo": 11, "#csgo": 10, "#swpick": 15, "#savekeys, #presettype": 3, "#rgbsave, #lights select": 3 };
+  "#eguard": 11, "#flooron": 11, "#sfgo": 11, "#csgo": 10, "#swpick": 15, "#adjon": 18, "#savekeys, #presettype": 3, "#rgbsave, #lights select": 3 };
 const CODES = { 0xf9: 8, 0xe1: 10, 0xfa: 10, 0xfb: 10, 0xfc: 10, 0xfd: 10, 0xfe: 10, 0xe2: 13, 0xe3: 13, 0xe4: 13, 0xe5: 13 };
 const minor = (v) => +v.split(".")[1];
 
@@ -86,7 +86,7 @@ const mock = ({ version, left, name }) => {
       const codes = await p.$$eval("#kc option", (l) => l.map((o) => +o.value)), off = Object.entries(CODES).filter(([c, n]) => codes.includes(+c) !== v >= n).map(([c]) => (+c).toString(16));
       ok(!off.length && codes.length > 150, `${version}: so are the keys only a newer Soul knows`, off.join(" "));
       const stale = [...new Set(words)].filter((w) => !/or newer/.test(w));
-      ok(stale.length === 0 && (v < 10 === words.length > 0), `${version}: what needs a newer Soul says "or newer"`, stale.join(" | "));
+      ok(stale.length === 0 && (v < 18 === words.length > 0), `${version}: what needs a newer Soul says "or newer"`, stale.join(" | "));
 
       // a change is saved, and is there after the program was closed
       await p.click('.tabs [data-tab="keys"]');
